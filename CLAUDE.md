@@ -1,0 +1,217 @@
+# CLAUDE.md
+
+Guidance for working with this repo.
+
+## Build & Run
+
+```bash
+mvn -pl freeway-agent-app exec:java -Dexec.mainClass=com.jujin.agent.app.AgentApp  # start backend
+mvn -pl freeway-agent-app package -DskipTests && java -jar target/freeway-agent.jar  # uber-jar
+mvn -pl freeway-agent-cli package -DskipTests
+java -jar freeway-agent-cli/target/freeway-agent-cli-*.jar diagnose 600519  # CLI
+cd freeway-agent-frontend && npm install && npm run dev  # frontend :3000, proxies /api → :8080
+mvn test                                           # all tests
+mvn -pl freeway-agent-app test -Dtest=XxxTest  # single test
+```
+
+**Tests:** Real integration tests (live APIs, no mocks/stubs). Located in `src/test/java/com/jujin/agent/{data,app,profile}/`.
+
+**Logging:** SLF4J → JUL (java.util.logging), configured by `freeway-agent-app/src/main/resources/logging.properties` (root INFO; `com.jujin.freeway`=WARNING; `com.jujin.agent`=INFO). Levels come from that file (or a custom one via `-Djava.util.logging.config.file`), using JUL names — DEBUG=FINE. Enable file logging (with rotation) via `-Dfreeway.log.file=...`. See `docs/configuration.md` for the full logging surface.
+
+## Required Config
+
+```bash
+# LLM (optional, set any of these)
+LLM_API_KEY | DEEPSEEK_API_KEY  # required for diagnosis
+LLM_BASE_URL                     # default https://api.deepseek.com/v1
+LLM_FAST_MODEL | LLM_DEEP_MODEL  # default deepseek-v4-flash / deepseek-v4-pro
+LLM_BACKUP_URL                   # optional failover gateway
+NOTIFY_WEBHOOK_URL               # 企业微信通知
+INFOWAY_API_KEY                  # optional enhanced data
+DIAGNOSIS_DEBATE_ROUNDS=3        # bull/bear rounds
+DIAGNOSIS_RISK_ROUNDS=2          # risk debate rounds
+```
+
+**Config provider = app entry point.** `AgentConfigLoader` (`app/AgentConfigLoader.java`, wired at `AgentApp.main` via `.config(...)`) is the sole provider: it produces a complete `AppConfig` — merging `~/.freeway-agent/config.json` (nested keys flattened + UPPER_SNAKE aliased), the framework cascade (application.* → profiles → `FREEWAY_*` env → CLI), and api-key completion (`FREEWAY_` prefix + `DEEPSEEK→LLM` fallback). Every layer then **consumes config via `@Value`/injection** from the container — no layer imports a config class. Resolution cascade lives in `app/ConfigBootstrap.java` (`sysprop → FREEWAY_sysprop → env → FREEWAY_env → config.json`), used by `AgentConfigLoader` and by pre-container bind-time gates (`AppModule`/`AnalysisModule`/`AgentApp`). The old `ConfigStore` (data-store) and `Config` (app) have been removed.
+
+**JDK 25+**
+
+## Architecture Overview
+
+Five Maven modules under `com.jujin.agent.*` (parent: `com.jujin8.freeway:freeway-parent:1.3.1`), with the data layer split into 4 sub-modules:
+
+| Module | Files | Role |
+|---|---|---|
+| `freeway-agent-data-model` | 25 | POJO + SPI interfaces + utilities, **zero dependencies** |
+| `freeway-agent-data-store` | 15 | Storage layer, cache, collection services (depends on model) |
+| `freeway-agent-data-client` | 21 | HTTP clients + adapters (depends on model) |
+| `freeway-agent-data` (combined) | 37 | Orchestration, metrics, stock pickers, cross-layer coordination |
+| `freeway-agent-strategy` | 1,888 | Quantitative scoring: batch scoring, recommendations, strategy defs, factor utils |
+| `freeway-agent-analyst` | 7,235 | LLM diagnosis engine: AnalyseGraph, analysts, debates, memory |
+| `freeway-agent-backtest` | 2,379 | Portfolio backtesting: engine, 3 trading strategies, weight calibration |
+| `freeway-agent-app` (umbrella) | 5,648 | Agent app: HTTP handlers, chat, profile, AnalysisModule, AgentApp.main() |
+| `freeway-agent-cli` | 1,350 | Standalone picocli CLI — talks to backend via HTTP (pure JDK HttpClient) |
+
+**Dependency chain:** `model ←{store,client} ← data ← strategy` · `data ← analyst` · `data+strategy ← backtest` · `all ← app(umbrella)`
+
+**Module wiring** (`AgentApp.main()`): `AppModule` + `DataModule` + `AnalysisModule` + `FlowModule` + `HttpModule`.
+
+### Working in a sub-module
+
+```bash
+mvn -pl freeway-agent-data-model compile     # POJO layer only
+mvn -pl freeway-agent-data-store compile     # storage layer
+mvn -pl freeway-agent-data compile           # combined data module
+mvn -pl freeway-agent-strategy test          # scoring tests only
+mvn -pl freeway-agent-app test               # full integration tests
+mvn install -DskipTests                      # build everything
+```
+
+### Freeway IoC Patterns
+
+`ModuleEx.bind(Binder)` — three operations:
+- `b.bind(Iface.class).to(Impl.class)` — service binding
+- `b.contribute(Route.class).add(Route.get("/path", handler))` — HTTP routes
+- `b.contribute(RuntimeHook.class).add(...)` — startup/shutdown hooks
+
+**Conventions:** `@Inject` constructors, `.to(Xxx.class)` only (no lambdas), `@Inject("name")` for qualified bindings. `List<T>` and `Extension<T>` are injectable. FlowDriver uses virtual threads for DAG parallelism.
+
+### Package Map
+
+```text
+backend/src/main/java/com/jujin/agent/
+├── app/          AgentApp, Config, MetricsCollector, DiagnosticContext, MetricEvent,
+│                 ApiVersioning, ProfileHandlers
+├── analysis/     Diagnosis engine (AnalyseGraph, LlmClient×3, DiagnosisMemory,
+│                 DiagnosisStoreV2, InvestStyleProfile, BacktestService,
+│                 PortfolioService, KEY, NodeOutput, CompletenessGate...)
+│   ├── analyst/  8 analysts (Market, Fundamentals, Sentiment, News, Policy, Lockup,
+│   │              HotMoney + PreSearch, CatalystHunter, AssumptionExtractor, Tools)
+│   ├── debate/   BullBearDebate, NeutralDebate, Observer, RiskDebate, DebateSummarizer
+│   ├── manager/  ResearchManager
+│   └── handler/  ~12 route handler groups
+├── chat/         ChatAgent, IntentClassifier, ChatMemory, ChatMessage, ChatHandlers
+├── profile/      InvestorProfile, ProfileGuidanceAgent, ProfileStore, StyleMatcher,
+│                 StyleBasedStockPicker(V2)
+└── data/         Market data layer (see below)
+```
+
+### Data Layer
+
+**Two patterns:** (a) legacy direct clients — own HTTP/TCP per class; (b) `SourceAdapter` SPI → `DataFeed` → `TopicNormalizer` dedup by credibility.
+
+DataFeed features:
+- **Parallel collect**: runs ALL matching adapters concurrently, merges by credibility
+- **Failover chain**: `fetch()` tries adapters in priority order, returns first hit
+- **Health-aware routing**: adapters disabled after 3 consecutive failures, auto-recovered every 5 minutes
+- See `dataFeed.adapterHealth()` via `/api/datafeed?detail=adapters`
+
+Key types: `DataCategory` (7), `DataTopic` (11), `DataItem` (credibility 1-10).
+
+**18 adapters** (fallback priority, registered in `DataModule`):
+`TencentQuoteAdapter` → `SinaQuoteAdapter` → `DbKLineAdapter` → `SinaKLineAdapter` → `YahooKLineAdapter` → `MootdxKLineAdapter` → `CailianPressNewsAdapter` → `NewsCacheAdapter` → `FundamentalsCacheAdapter` → `EastMoneyNewsAdapter` → `GubaSentimentAdapter` → `EastMoneyFundamentalsAdapter` → `FundFlowAdapter` → `SignalDataAdapter` → `CninfoAnnouncementAdapter` → `InfowayFundamentalsAdapter` → `InfowayMarketSentimentAdapter` → `FuyaoDataAdapter`
+
+Note: `XueqiuSentimentAdapter` removed (Xueqiu public API permanently closed, 404 on all endpoints).
+
+**Direct clients:** `TencentQuoteClient`, `MootdxClient`, `BaiduKLineClient`, `UsQuoteClient`, `UsKLineClient`, `HkQuoteClient`, `HkKLineClient`, `NewsClient`, `FundFlowClient`, `FundamentalsClient`, `CailianPressClient`, `SignalDataClient`, `CninfoClient`, `InfowayClient`, `FuyaoClient`.
+
+**Persistence:**
+- **KLineStore**: binary, `~/.freeway-agent/market/kline/{M}/{code}.bin`, 56 bytes/record
+- **Diagnosis history**: `diagnosis/history/{market}_{code}.jsonl` (per-stock, append-only)
+- **Diagnosis index**: `diagnosis/index/{market}_{style}.jsonl` (per-style, cross-stock queries)
+- **Memory/Reflection**: `diagnosis/memory/{code}_{style}.json`
+- **Checkpoint**: `diagnosis/checkpoint/{code}_{market}.json` (24h TTL auto-cleanup)
+- **JSONL caches**: `market/{news,fundamentals,fundflow,consensus,announcements}/{code}.jsonl`
+- **Sector snapshots**: `market/sectors/{source}_{type}.jsonl`
+- All caches filterable by `asOfDate`. See `STORAGE.md`.
+
+**HTTP client note:** East Money `push2.*` subdomain is intermittently blocked by CDN. SignalDataClient, SectorCollector, and FundFlowClient each use their own `HttpClient` with 3× retry. For sector collection, `SectorDerivedService` uses the reliable Tencent quote API (`qt.gtimg.cn`) as a fallback to derive sector performance from component stock prices.
+
+### Stock Identity Model
+
+`StockIdentity(code, name, market)` → canonical pointer. `StockInfo` adds `Exchange`, `Board`, `area`, `industry`, `conceptTags`. `StockInfoIndex` (~6000 CN stocks, 5-phase search). `StockInfoEnricher` (lazy via FuyaoClient). `DataService` assembly point. `TickerNormalizer` canonizes codes across CN/US/HK. `GlobalQuote` (builder).
+
+### Diagnosis Engine
+
+DAG defined in `graphs/stock-diagnosis.json` (~30 nodes), loaded via `GraphSpec2.fromText()`. Three modes:
+- **light** (8 nodes): collect → analysts → qualityGate → manager → plan → trader → completenessGate → PM
+- **medium**: adds 1 debate round to light
+- **full** (30 nodes): adds 3 debate rounds + neutralDebate + observer + catalyst + 2 risk rounds
+
+**8 analysts:** Market(技术), Fundamentals(基本面), Sentiment(情绪), News(新闻), Policy(政策, CN), Lockup(解禁, CN), HotMoney(游资, CN), plus CatalystHunter/AssumptionExtractor helpers.
+
+Analyst failures are retried:
+- FundamentalsAnalyst: maxAttempts=3
+- MarketAnalyst: maxAttempts=2
+- Others: maxAttempts=2 (base: 1)
+- Fail message uses "暂不可用" (not "重试后仍失败" — retry is now real)
+
+**Debate:** BullBearDebate (configurable rounds), NeutralDebate (referee), Observer (meta-review), RiskDebate (3-way).
+
+**PM** receives everything → BUY/HOLD/SELL + position% + confidence%. Position hard-capped at `investStyle.maxPositionPct()`.
+
+**3 LlmClient** impls (all in one file): `FastLlmClient` (analysts, 4096 tokens), `DeepLlmClient` (manager/plan), `ThinkingLlmClient` (PM final).
+
+**InvestStyleProfile** — 4 profiles (momentum/value/garp/quant).
+
+**Memory/Reflection:** Phase A store → Phase B resolve. Auto-reflect 06:00 daily. `lastReflections` persisted to disk for restart-surviving continuity.
+
+### Chat Agent & Profile System
+
+- **Chat** (`chat/`): `ChatAgent`, `IntentClassifier`, `ChatMemory`, `ChatHandlers`
+- **Profile** (`profile/`): `ProfileGuidanceAgent`, `ProfileStore`, `StyleMatcher`, `StockPicker`
+
+### CLI
+
+picocli CLI (`Fa.java`) — 30+ subcommands: `diagnose|d|diag`, `quote|q`, `kline|k`, `indicator|i`, `search|s`, `watchlist|w`, `portfolio|pf`, `overview`, `screen`, `backtest|b`, `compare`, `sentiment`, `alerts`, `collect`, `pulse`, `dag`, `datafeed|df`, `status`, `metrics`, `memory|mem`, `history|hist`, `rerun`, `sector`, `trend`, `report`, `batch`, `latest`, `health-all`, `stats`, `recent`, `profile`, `data`, **`calibrate|cal`**, **`weights`**.
+
+Key new commands:
+- `fa b --strategy momentum --from 2025-10 --to 2026-07 --topN 5` — strategy backtest
+- `fa cal --strategy value --steps 2` — weight calibration (grid search + auto-save)
+- `fa weights` — show current effective weights
+- `fa weights --reset momentum` — reset to built-in defaults
+
+### Frontend
+
+Vue 3 + TS + Vite 8. Dependencies: naive-ui ^2.44, lightweight-charts ^5.2, pinia ^3.0, vue-router ^4.6, vue-tsc ^3.3.
+
+**Vue Router** (lazy-loaded views) — `router/index.ts` with 7 routes: Home, Diagnosis, Chat, Backtest, Batch, Sector, Settings.
+
+**Pinia stores** split into 4 files:
+- `stores/market.ts` — quote snapshots, kline data, watchlist
+- `stores/diagnosis.ts` — diagnosis state, event stream, history
+- `stores/ui.ts` — theme (light/dark), layout state
+- `stores/notification.ts` — toast/notification stack (`connectEvents()` via SSE)
+
+**Views** (`views/`): `HomeView.vue`, `DiagnosisView.vue`, `ChatView.vue`, `BacktestView.vue`, `BatchView.vue`, `SectorView.vue`, `SettingsView.vue` (independent Naive UI config panel + localStorage).
+
+**Components** (`components/`): `layout/AppHeader.vue`, `KLineChart.vue`, `ChatView.vue`, `SectorPanel.vue`.
+
+**App.vue** — lightweight shell: `NConfigProvider` wrapping `AppHeader` + `<router-view>` with `keep-alive` support.
+
+Dev server proxies `/api` → `:8080`.
+
+## API Endpoints Quick Reference
+
+Routes in 3 modules — grep `Route.get/post/delete` for exact params:
+
+**DataModule** — CN quotes/batch/kline/indicator/screen/collect/stats/freshness/sectors, US/HK quotes/batch/kline/indicator/watchlist, alerts CRUD, watchlist.
+
+**AnalysisModule** — diagnosis CN/US/HK (all with `/stream`), `/latest`, `/history`, `/trend`, `/report`, `/rerun`, `/batch/{market}`, `/batch/status`, `/compare`, `/backtest`, `/portfolio/execute`, `/memory`, `/memory/{code}/reflect`, `/search`, `/sentiment`, `/pulse`, `/watchlist/overview`, `/dag`, `/analysis/health`, `/health/all`, `/datafeed` (supports `?detail=adapters`), `/analysis/stats`, `/analysis/latest`.
+
+Strategy backtest & calibration (new in v0.0.10):
+- `POST /api/backtest/run?strategy=momentum&topN=5&start=...&end=...&timing5=75&timing3=60&timing1=45` — strategy backtest
+- `GET /api/backtest/latest` — latest backtest result
+- `POST /api/batch/calibrate?strategy=value&steps=2&trainStart=...&trainEnd=...&testStart=...&testEnd=...` — weight calibration
+- `GET /api/batch/weights` — current effective weights (builtin/calibrated/effective)
+- `POST /api/batch/weights/reset?strategy=momentum` — reset to defaults
+
+**AppModule** — `/api/profile`, `/api/profile/guidance/*`, `/api/chat`, `/api/chat/history`, `/api/chat/session`, `/api/metrics`, `/api/events/stream`.
+
+Infrastructure: `GET /healthz`.
+
+## Supplemental Documentation
+
+`STORAGE.md` — full data model: directory layout, K-line binary format, cache JSONL formats, file lifecycle.
+`docs/strategy-design.md` — strategy & backtest architecture: three strategies, factor system, calibration flow.
+`docs/configuration.md` — full config reference: every config key (LLM/diagnosis/HTTP/CLI), defaults, and how the app-as-provider resolution works.
