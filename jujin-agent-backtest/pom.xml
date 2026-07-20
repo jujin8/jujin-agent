@@ -6,20 +6,22 @@
 
     <parent>
         <groupId>com.jujin8.freeway</groupId>
-        <artifactId>freeway-agent-parent</artifactId>
-        <version>0.0.10</version>
+        <artifactId>jujin-agent</artifactId>
+        <version>0.0.11</version>
     </parent>
 
-    <artifactId>freeway-agent-strategy</artifactId>
-    <name>Freeway :: Agent :: Stock Picking</name>
-    <description>Quantitative scoring engine — batch scoring, recommendations, sector heat</description>
+    <artifactId>jujin-agent-backtest</artifactId>
+    <name>jujin-agent :: Backtesting</name>
+    <description>Portfolio backtesting engine and Kelly calibration</description>
 
     <dependencies>
-        <dependency><groupId>com.jujin8.freeway</groupId><artifactId>freeway-agent-data-model</artifactId>
+        <dependency><groupId>com.jujin8.freeway</groupId><artifactId>jujin-agent-data-model</artifactId>
             <version>${project.version}</version></dependency>
-        <dependency><groupId>com.jujin8.freeway</groupId><artifactId>freeway-agent-data-store</artifactId>
+        <dependency><groupId>com.jujin8.freeway</groupId><artifactId>jujin-agent-data-store</artifactId>
             <version>${project.version}</version></dependency>
-        <dependency><groupId>com.jujin8.freeway</groupId><artifactId>freeway-agent-data</artifactId>
+        <dependency><groupId>com.jujin8.freeway</groupId><artifactId>jujin-agent-data</artifactId>
+            <version>${project.version}</version></dependency>
+        <dependency><groupId>com.jujin8.freeway</groupId><artifactId>jujin-agent-strategy</artifactId>
             <version>${project.version}</version></dependency>
         <dependency><groupId>com.jujin8.freeway</groupId><artifactId>freeway-commons</artifactId></dependency>
         <dependency><groupId>com.jujin8.freeway</groupId><artifactId>freeway-ioc</artifactId></dependency>

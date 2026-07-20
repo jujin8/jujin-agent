@@ -6,17 +6,17 @@
 
     <parent>
         <groupId>com.jujin8.freeway</groupId>
-        <artifactId>freeway-agent-parent</artifactId>
-        <version>0.0.10</version>
+        <artifactId>jujin-agent</artifactId>
+        <version>0.0.11</version>
     </parent>
 
-    <artifactId>freeway-agent-data-store</artifactId>
-    <name>Freeway :: Agent :: Data Store</name>
+    <artifactId>jujin-agent-data-store</artifactId>
+    <name>jujin-agent :: Data Store</name>
     <description>Persistence layer — caches, collectors, data sessions</description>
 
     <dependencies>
-        <dependency><groupId>com.jujin8.freeway</groupId><artifactId>freeway-agent-data-model</artifactId><version>${project.version}</version></dependency>
-        <dependency><groupId>com.jujin8.freeway</groupId><artifactId>freeway-agent-data-client</artifactId><version>${project.version}</version></dependency>
+        <dependency><groupId>com.jujin8.freeway</groupId><artifactId>jujin-agent-data-model</artifactId><version>${project.version}</version></dependency>
+        <dependency><groupId>com.jujin8.freeway</groupId><artifactId>jujin-agent-data-client</artifactId><version>${project.version}</version></dependency>
         <dependency><groupId>com.jujin8.freeway</groupId><artifactId>freeway-ioc</artifactId></dependency>
         <dependency><groupId>com.jujin8.freeway</groupId><artifactId>freeway-commons</artifactId></dependency>
         <dependency><groupId>com.jujin8.freeway</groupId><artifactId>freeway-db</artifactId></dependency>

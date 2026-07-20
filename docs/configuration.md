@@ -1,4 +1,4 @@
-# freeway-agent 配置说明
+# jujin-agent 配置说明
 
 > 本文档由源码核对生成(`@Value`/`@Symbol` 注解、`config-default.json`、CLI 与框架 HttpModule)。
 > 配置架构见文末「配置提供机制」。

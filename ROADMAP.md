@@ -1,4 +1,4 @@
-# freeway-agent 演进路线
+# jujin-agent 演进路线
 
 > last updated: 2026-07-05 | v0.0.7
 
