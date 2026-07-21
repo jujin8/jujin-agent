@@ -457,7 +457,7 @@ public final class ApiClient {
 
     public static List<KLineBar> kline(String code, String market) {
         var prefix = "CN".equals(market) ? "" : "/" + market.toLowerCase();
-        var json = get(prefix + "/quote/" + code + "/kline");
+        var json = get(prefix + "/quote/" + code + "/kline?bars=200");
         if (json == null) return List.of();
         var list = new ArrayList<KLineBar>();
         for (var o : array(json, null)) list.add(new KLineBar(

@@ -146,16 +146,16 @@ public class Fa implements Runnable {
         @CommandLine.Option(names = {"-b", "--bars"}, description = "条数 (默认 30)")
         int bars = 30;
         @Override public void run() {
-            String json = get(kPath(code, bars));
-            if (json == null) return;
-            var items = extractArray(json, null);
+            var items = ApiClient.kline(code, mkt(code));
             if (items.isEmpty()) { println(YELLOW + "无数据" + RESET); return; }
             println(CYAN + BOLD + "━━━ " + code + " K线 (最近" + items.size() + "条) ━━━" + RESET);
-            for (String item : items) {
-                String d = attr(item, "date"), o = attr(item, "open"), h = attr(item, "high");
-                String l = attr(item, "low"), c = attr(item, "close"), v = attr(item, "volume");
-                String ch = !o.isEmpty() ? fmtChg(c, o) : "";
-                println("  " + d + "  O:" + pad(o,8) + " H:" + pad(h,8) + " L:" + pad(l,8) + " C:" + pad(c,8) + ch + (!v.isEmpty() ? "  Vol:" + v : ""));
+            for (var b : items) {
+                String ch = fmtChg(String.format("%.2f", b.close()), String.format("%.2f", b.open()));
+                println("  " + b.date() + "  O:" + pad(String.format("%.2f", b.open()), 8)
+                    + " H:" + pad(String.format("%.2f", b.high()), 8)
+                    + " L:" + pad(String.format("%.2f", b.low()), 8)
+                    + " C:" + pad(String.format("%.2f", b.close()), 8) + ch
+                    + "  Vol:" + b.volume());
             }
         }
     }
@@ -278,17 +278,14 @@ public class Fa implements Runnable {
     static class Overview implements Runnable {
         @CommandLine.Parameters(paramLabel = "MARKET") String market;
         @Override public void run() {
-            String json = get("/watchlist/overview/" + market);
-            if (json == null) return;
-            var stocks = extractArray(json, "stocks");
+            var stocks = ApiClient.overview(market);
             if (stocks.isEmpty()) { println(YELLOW + "无数据" + RESET); return; }
             println(CYAN + BOLD + "━━━ " + market + " 概览 ━━━" + RESET);
-            for (String s : stocks) {
-                String c = extractStr(s, "code"), n = extractStr(s, "name");
-                String p = extractStr(s, "price"), ch = extractStr(s, "changePct");
-                String pe = extractStr(s, "pe"), dec = extractStr(s, "lastDecision");
-                String color = ch.startsWith("-") ? "" : GREEN;
-                println("  " + c + "  " + n + "  " + (!p.isEmpty() ? p : "") + color + (!ch.isEmpty() ? " " + ch : "") + RESET + (!dec.isEmpty() ? " " + dec : ""));
+            for (var s : stocks) {
+                String ch = String.format("%+.2f%%", s.changePct());
+                String color = s.changePct() > 0 ? GREEN : "";
+                println("  " + s.code() + "  " + s.name() + "  " + String.format("%.2f", s.price())
+                    + color + " " + ch + RESET + " " + s.decision());
             }
         }
     }
@@ -750,20 +747,14 @@ public class Fa implements Runnable {
         @Command(name = "list", aliases = "l", description = "列出所有记忆条目")
         static class List implements Runnable {
             @Override public void run() {
-                String json = get("/memory");
-                if (json == null) return;
-                var entries = extractArray(json, "entries");
+                var entries = ApiClient.memoryList();
                 if (entries.isEmpty()) { println(YELLOW + "无记忆条目" + RESET); return; }
-                println(CYAN + BOLD + "━━━ 记忆条目 (" + extractStr(json, "count") + ") ━━━" + RESET);
-                for (String e : entries) {
-                    String c = extractStr(e, "ticker"), d = extractStr(e, "date");
-                    String dec = extractStr(e, "decision"), conf = extractStr(e, "confidence");
-                    String pending = extractStr(e, "pending");
-                    String rr = extractStr(e, "rawReturn");
-                    String color = dec.contains("SELL") ? RED : dec.contains("BUY") ? GREEN : YELLOW;
-                    String tag = "true".equals(pending) ? YELLOW + " [待反思]" + RESET : "";
-                    println("  " + c + "  " + d + "  " + color + dec + RESET + "  " + conf + "%"
-                        + (!rr.isEmpty() ? "  收益:" + rr : "") + tag);
+                println(CYAN + BOLD + "━━━ 记忆条目 (" + entries.size() + ") ━━━" + RESET);
+                for (var e : entries) {
+                    String dec = e.decision(), color = dec.contains("SELL") ? RED : dec.contains("BUY") ? GREEN : YELLOW;
+                    String tag = e.pending() ? YELLOW + " [待反思]" + RESET : "";
+                    println("  " + e.code() + "  " + e.date() + "  " + color + dec + RESET + "  " + e.confidence() + "%"
+                        + (!e.rawReturn().isEmpty() ? "  收益:" + e.rawReturn() : "") + tag);
                 }
             }
         }
@@ -772,23 +763,15 @@ public class Fa implements Runnable {
         static class Show implements Runnable {
             @CommandLine.Parameters(paramLabel = "CODE") String code;
             @Override public void run() {
-                String json = get("/memory/" + code);
-                if (json == null) return;
-                if (json.contains("\"error\"")) { err(json); return; }
-                println(GREEN + BOLD + "━━━ 记忆: " + attr(json, "ticker") + " ━━━" + RESET);
-                println("日期:     " + attr(json, "date"));
-                println("决策:     " + attr(json, "decision") + "  置信度: " + attr(json, "confidence") + "%  仓位: " + attr(json, "position") + "%");
-                String pending = attr(json, "pending");
-                if ("true".equals(pending)) println(YELLOW + "状态:     待反思中" + RESET);
-                String rr = attr(json, "rawReturn");
-                if (!rr.isEmpty()) println("收益:     " + rr + "  α收益: " + attr(json, "alphaReturn") + "  持有: " + attr(json, "holdingDays") + "天");
-                String rfl = attr(json, "reflection");
-                if (!rfl.isEmpty()) {
-                    println(BOLD + "反思:" + RESET);
-                    printWrapped(rfl, 80, "  ");
-                }
-                println(BOLD + "推理:" + RESET);
-                printWrapped(attr(json, "reasoning"), 80, "  ");
+                var entries = ApiClient.memoryGet(code);
+                if (entries.isEmpty()) { println(YELLOW + "无此记忆" + RESET); return; }
+                var m = entries.get(0);
+                println(GREEN + BOLD + "━━━ 记忆: " + m.code() + " ━━━" + RESET);
+                println("日期:     " + m.date());
+                println("决策:     " + m.decision() + "  置信度: " + m.confidence() + "%");
+                if (m.pending()) println(YELLOW + "状态:     待反思中" + RESET);
+                if (!m.rawReturn().isEmpty()) println("收益:     " + m.rawReturn());
+                if (!m.reflection().isEmpty()) { println(BOLD + "反思:" + RESET); printWrapped(m.reflection(), 80, "  "); }
             }
         }
 
