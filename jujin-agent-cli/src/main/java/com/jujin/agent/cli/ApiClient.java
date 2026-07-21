@@ -31,7 +31,7 @@ public final class ApiClient {
     public static String get(String path) { return call(path, "GET", null); }
     public static String post(String path) { return call(path, "POST", null); }
 
-    private static String call(String path, String method, Integer timeoutMs) {
+    static String call(String path, String method, Integer timeoutMs) {
         try {
             int t = timeoutMs != null ? timeoutMs : 180_000;
             var req = HttpRequest.newBuilder()
@@ -388,6 +388,65 @@ public final class ApiClient {
             }
             return new SchedulerStatus(running, tasks);
         } catch (Exception e) { return new SchedulerStatus(false, List.of()); }
+    }
+
+    // ── Diagnosis ────────────────────────────────────────────
+
+    public record DiagAnalyst(String role, String summary, String sentiment, int confidence) {}
+    public record DiagResult(String code, String name, String date, String decision,
+                              int confidence, int position, String reasoning,
+                              List<DiagAnalyst> analysts, String debateSummary,
+                              String investmentPlan, String tradingPlan,
+                              String riskDebateSummary) {}
+
+    /** Full LLM diagnosis (can take 2-5 min). Returns null on timeout/no-LLM. */
+    public static DiagResult diagnose(String code, String mode) {
+        var path = "/analysis/" + code;
+        if (mode != null) path += "?mode=" + mode;
+        var json = call(path, "GET", 600_000);
+        return parseDiagResult(json);
+    }
+
+    /** Cached latest diagnosis result. Fast, no LLM call. */
+    public static DiagResult diagnoseLatest(String code) {
+        var json = get("/analysis/" + code + "/latest");
+        return parseDiagResult(json);
+    }
+
+    /** Full report with trend data. */
+    public static DiagResult diagnoseReport(String code) {
+        var json = get("/analysis/" + code + "/report");
+        return parseDiagResult(json);
+    }
+
+    private static DiagResult parseDiagResult(String json) {
+        try {
+            var o = JsonUtils.parseObject(json);
+            if (o == null) return null;
+            // Parse analyst reports (stored as JSON string)
+            var analysts = new ArrayList<DiagAnalyst>();
+            var reportsStr = o.getString("analystReports");
+            if (reportsStr != null && !reportsStr.isBlank()) {
+                try {
+                    var arr = JsonUtils.parse(reportsStr);
+                    if (arr instanceof com.jujin.freeway.commons.json.JsonArray a) {
+                        for (int i = 0; i < a.size(); i++) {
+                            var ro = a.getObject(i);
+                            if (ro != null) analysts.add(new DiagAnalyst(
+                                nvl(ro.getString("role")), nvl(ro.getString("summary")),
+                                nvl(ro.getString("sentiment")), nvlInt(ro.getInt("confidence"))));
+                        }
+                    }
+                } catch (Exception ignored) {}
+            }
+            return new DiagResult(
+                nvl(o.getString("code")), nvl(o.getString("name")), nvl(o.getString("date")),
+                nvl(o.getString("decision")), nvlInt(o.getInt("confidence")),
+                nvlInt(o.getInt("position")), nvl(o.getString("reasoning")),
+                analysts,
+                nvl(o.getString("debateSummary")), nvl(o.getString("investmentPlan")),
+                nvl(o.getString("tradingPlan")), nvl(o.getString("riskDebateSummary")));
+        } catch (Exception e) { return null; }
     }
 
     // ── Health ─────────────────────────────────────────────────

@@ -88,17 +88,41 @@ public class Fa implements Runnable {
         @CommandLine.Option(names = {"-m", "--mode"}, description = "full/medium/light")
         String mode;
         @Override public void run() {
-            String json = get(aPath(code, mode));
-            if (json == null) return;
-            if (json.contains("\"error\"")) { err(json); return; }
-            println(BOLD + "━━━ 诊股报告 ━━━" + RESET);
-            println("股票:   " + attr(json, "tickerName") + " (" + attr(json, "ticker") + ")");
-            println("日期:   " + attr(json, "date"));
-            String dec = attr(json, "decision"), conf = attr(json, "confidence"), pos = attr(json, "position");
-            String color = dec.contains("SELL") || dec.contains("UNDERWEIGHT") ? RED
-                : dec.contains("BUY") || dec.contains("OVERWEIGHT") ? GREEN : YELLOW;
-            println("决策:   " + color + BOLD + dec + RESET + "  置信度 " + conf + "%  仓位 " + pos + "%\n");
-            printWrapped(attr(json, "reasoning"), 80, "    ");
+            var r = ApiClient.diagnose(code, mode);
+            if (r == null) { println(RED + "诊断失败" + RESET); return; }
+            String color = r.decision().contains("SELL") || r.decision().contains("UNDERWEIGHT") ? RED
+                : r.decision().contains("BUY") || r.decision().contains("OVERWEIGHT") ? GREEN : YELLOW;
+            println(BOLD + "━━━ " + r.name() + " (" + r.code() + ") 诊股报告 ━━━" + RESET);
+            println("日期:   " + r.date());
+            println("决策:   " + color + BOLD + r.decision() + RESET
+                + "  置信度 " + r.confidence() + "%  仓位 " + r.position() + "%");
+            // Analyst reports
+            if (!r.analysts().isEmpty()) {
+                println("\n" + BOLD + "── 分析师报告 ──" + RESET);
+                for (var a : r.analysts()) {
+                    String s = a.sentiment();
+                    String sc = "bullish".equals(s) ? GREEN + "▲" + RESET :
+                        "bearish".equals(s) ? RED + "▼" + RESET : "—";
+                    String label = switch (a.role()) {
+                        case "market" -> "技术面"; case "fundamentals" -> "基本面";
+                        case "sentiment" -> "情绪面"; case "news" -> "新闻";
+                        case "policy" -> "政策"; case "lockup" -> "解禁";
+                        case "hotmoney" -> "游资"; case "catalyst" -> "催化剂";
+                        case "assumption" -> "预搜索";
+                        default -> a.role();
+                    };
+                    println("  " + label + " " + sc + " (置信度 " + a.confidence() + "%)");
+                    if (!a.summary().isBlank()) printWrapped(a.summary(), 80, "    ");
+                }
+            }
+            // Decision reasoning
+            println("\n" + BOLD + "── PM决策 ──" + RESET);
+            printWrapped(r.reasoning(), 80, "  ");
+            // Plans
+            if (!r.investmentPlan().isBlank())
+                println("\n" + BOLD + "── 投资计划 ──" + RESET + "\n" + r.investmentPlan());
+            if (!r.tradingPlan().isBlank())
+                println("\n" + BOLD + "── 交易计划 ──" + RESET + "\n" + r.tradingPlan());
         }
     }
 
@@ -902,27 +926,35 @@ public class Fa implements Runnable {
     static class Report implements Runnable {
         @CommandLine.Parameters(paramLabel = "CODE") String code;
         @Override public void run() {
-            String json = get("/analysis/" + code + "/report");
-            if (json == null) return;
-            if (json.contains("\"error\"")) { err(json); return; }
-            println(BOLD + "━━━ " + code + " 诊断报告 ━━━" + RESET);
-            println("股票:   " + attr(json, "tickerName") + " (" + attr(json, "ticker") + ")");
-            println("日期:   " + attr(json, "date") + "  模式: " + attr(json, "mode"));
-            String dec = attr(json, "decision"), conf = attr(json, "confidence"), pos = attr(json, "position");
-            String color = dec.contains("SELL") ? RED : dec.contains("BUY") ? GREEN : YELLOW;
-            println("决策:   " + color + BOLD + dec + RESET + "  置信度 " + conf + "%  仓位 " + pos + "%");
-            String exec = attr(json, "executionAdvice");
-            if (!exec.isEmpty()) { println(BOLD + "执行建议:" + RESET); printWrapped(exec, 80, "  "); }
-            // Try to print analyst sections
-            var sections = extractArray(json, "sections");
-            if (!sections.isEmpty()) {
-                println(BOLD + "分析章节 (" + sections.size() + "):" + RESET);
-                for (String sec : sections)
-                    println("  " + BOLD + extractStr(sec, "title") + RESET + "  —  " + extractStr(sec, "summary"));
-            }
-            String reasoning = attr(json, "reasoning");
-            if (!reasoning.isEmpty()) { println(BOLD + "推理:" + RESET); printWrapped(reasoning, 80, "  "); }
+            var r = ApiClient.diagnoseReport(code);
+            if (r == null) { println(YELLOW + "无诊断报告" + RESET); return; }
+            displayDiagnosis(r);
         }
+    }
+
+    // ── Shared diagnosis display ──────────────────────────────
+
+    static void displayDiagnosis(ApiClient.DiagResult r) {
+        String color = r.decision().contains("SELL") || r.decision().contains("UNDERWEIGHT") ? RED
+            : r.decision().contains("BUY") || r.decision().contains("OVERWEIGHT") ? GREEN : YELLOW;
+        println(BOLD + "━━━ " + r.name() + " (" + r.code() + ") 诊股报告 ━━━" + RESET);
+        println("日期:   " + r.date());
+        println("决策:   " + color + BOLD + r.decision() + RESET
+            + "  置信度 " + r.confidence() + "%  仓位 " + r.position() + "%");
+        if (!r.analysts().isEmpty()) {
+            println("\n" + BOLD + "── 分析师报告 ──" + RESET);
+            for (var a : r.analysts()) {
+                String s = a.sentiment();
+                String sc = "bullish".equals(s) ? GREEN + "▲" + RESET :
+                    "bearish".equals(s) ? RED + "▼" + RESET : "—";
+                println("  " + a.role() + " " + sc + " (" + a.confidence() + "%)");
+                if (!a.summary().isBlank()) printWrapped(a.summary(), 80, "    ");
+            }
+        }
+        println("\n" + BOLD + "── PM决策 ──" + RESET);
+        printWrapped(r.reasoning(), 80, "  ");
+        if (!r.investmentPlan().isBlank())
+            println("\n" + BOLD + "── 投资计划 ──" + RESET + "\n" + r.investmentPlan());
     }
 
     @Command(name = "batch", description = "批量诊股 / 量化评分")
@@ -1032,16 +1064,9 @@ public class Fa implements Runnable {
     static class Latest implements Runnable {
         @CommandLine.Parameters(paramLabel = "CODE") String code;
         @Override public void run() {
-            String json = get("/analysis/" + code + "/latest");
-            if (json == null) return;
-            if (json.contains("\"error\"")) { err(json); return; }
-            println(BOLD + "━━━ " + code + " 最新诊断 ━━━" + RESET);
-            println("日期:   " + attr(json, "date") + "  风格: " + attr(json, "style"));
-            String dec = attr(json, "decision"), conf = attr(json, "confidence"), pos = attr(json, "position");
-            String color = dec.contains("SELL") ? RED : dec.contains("BUY") ? GREEN : YELLOW;
-            println("决策:   " + color + BOLD + dec + RESET + "  置信度 " + conf + "%  仓位 " + pos + "%");
-            String reason = attr(json, "reasoning");
-            if (!reason.isEmpty()) { println(BOLD + "推理:" + RESET); printWrapped(reason, 80, "  "); }
+            var r = ApiClient.diagnoseLatest(code);
+            if (r == null) { println(YELLOW + "无诊断记录" + RESET); return; }
+            displayDiagnosis(r);
         }
     }
 
