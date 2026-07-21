@@ -171,13 +171,11 @@ public class Fa implements Runnable {
         @CommandLine.Option(names = {"-l", "--limit"}, description = "最大结果数 (默认 10)")
         int limit = 10;
         @Override public void run() {
-            String json = get("/search?q=" + encode(query) + "&limit=" + limit);
-            if (json == null) return;
-            var results = extractArray(json, "results");
-            if (results.isEmpty()) { println(YELLOW + "无匹配结果" + RESET); return; }
-            println(CYAN + BOLD + "━━━ 搜索结果: " + extractStr(json, "count") + " 条 ━━━" + RESET);
-            for (String r : results)
-                println("  " + extractStr(r, "code") + "  " + extractStr(r, "name") + "  [" + extractStr(r, "market") + "]");
+            var items = ApiClient.search(query);
+            if (items.isEmpty()) { println(YELLOW + "无匹配结果" + RESET); return; }
+            println(CYAN + BOLD + "━━━ 搜索结果: " + items.size() + " 条 ━━━" + RESET);
+            for (var r : items)
+                println("  " + r.code() + "  " + r.name() + "  [" + r.market() + "]");
         }
     }
 
@@ -917,56 +915,42 @@ public class Fa implements Runnable {
         @Override public void run() {
             // ── 今日荐股 ──
             if (recommend) {
-                String json = get("/batch/recommendations");
-                if (json == null) return;
+                var picks = ApiClient.recommendations();
+                if (picks.isEmpty()) { println(YELLOW + "暂无荐股数据" + RESET); return; }
                 println(BOLD + "━━━ 今日荐股 ━━━" + RESET);
-                var overall = extractArray(json, "overall");
-                if (overall.isEmpty()) { println(YELLOW + "暂无荐股数据" + RESET); return; }
-                for (String r : overall) {
-                    String c = extractStr(r, "code"), n = extractStr(r, "name");
-                    String sig = extractStr(r, "signal"), score = extractStr(r, "score");
-                    String reason = extractStr(r, "reason");
-                    String color = "SELL".equals(sig) ? RED : "BUY".equals(sig) ? GREEN
-                        : "OVERWEIGHT".equals(sig) ? GREEN : YELLOW;
-                    println("  " + c + " " + n + "  " + color + sig + RESET + " (" + score + ")");
-                    println("    " + reason);
+                for (var r : picks) {
+                    String color = "SELL".equals(r.signal()) ? RED : "BUY".equals(r.signal()) ? GREEN
+                        : "OVERWEIGHT".equals(r.signal()) ? GREEN : YELLOW;
+                    println("  " + r.code() + " " + r.name() + "  " + color + r.signal() + RESET + " (" + String.format("%.1f", r.score()) + ")");
+                    println("    " + r.reason());
                 }
                 return;
             }
             // ── 全量量化评分 ──
             if (score) {
-                String json = get("/batch/run", "POST");
-                if (json == null) return;
+                var status = ApiClient.batchRun();
+                if (status == null) return;
                 println(GREEN + "量化评分已启动" + RESET);
-                println("状态: " + extractStr(json, "status"));
-                println("已评分: " + extractStr(json, "totalScored") + " 只股票");
+                println("状态: " + status);
+                println("已评分: " + ApiClient.batchTotalScored() + " 只股票");
                 return;
             }
             if (queryScores) {
-                String q = "?topN=" + topN;
-                if (strategy != null) q += "&strategy=" + strategy;
-                if (scoreDate != null) q += "&date=" + scoreDate;
-                String json = get("/batch/scores" + q);
-                if (json == null) return;
+                var scores = ApiClient.scores(topN, strategy, scoreDate);
+                if (scores.isEmpty()) { println(YELLOW + "暂无评分数据" + RESET); return; }
                 println(BOLD + "━━━ 量化评分 Top " + topN + " ━━━" + RESET);
                 println("策略: " + (strategy != null ? strategy : "全部"));
-                var scores = extractArray(json, "scores");
-                if (scores.isEmpty()) { println(YELLOW + "暂无评分数据" + RESET); return; }
-                // 根据策略选正确的综合分字段
-                String scoreField = strategy != null ? switch (strategy) {
-                    case "momentum" -> "momentumScore";
-                    case "garp" -> "garpScore";
-                    default -> "valueScore";
-                } : "valueScore";
                 for (int i = 0; i < scores.size() && i < topN; i++) {
-                    String s = scores.get(i);
-                    String c = extractStr(s, "code"), n = extractStr(s, "name");
-                    String comp = extractStr(s, scoreField), tech = extractStr(s, "techScore");
-                    String fund = extractStr(s, "fundamentalScore");
-                    double cs = comp.isEmpty() ? 0 : Double.parseDouble(comp);
+                    var s = scores.get(i);
+                    // 根据策略选正确的综合分字段
+                    double cs = strategy != null ? switch (strategy) {
+                        case "momentum" -> s.momentumScore();
+                        case "garp" -> s.garpScore();
+                        default -> s.valueScore();
+                    } : s.valueScore();
                     String color = cs >= 70 ? GREEN : cs >= 55 ? YELLOW : RESET;
-                    println("  " + (i+1) + ". " + c + " " + n + "  " + color + comp + RESET
-                        + " (技术:" + tech + " 基本:" + fund + ")");
+                    println("  " + (i+1) + ". " + s.code() + " " + s.name() + "  " + color + String.format("%.1f", cs) + RESET
+                        + " (技术:" + String.format("%.0f", s.techScore()) + " 基本:" + String.format("%.0f", s.fundamentalScore()) + ")");
                 }
                 return;
             }
