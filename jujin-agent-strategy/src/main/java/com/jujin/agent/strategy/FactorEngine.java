@@ -505,11 +505,15 @@ public final class FactorEngine {
         return past > 0 ? now / past - 1 : 0;
     }
 
-    /** 反者道之动: |动量| 越大, 趋势确认→反转概率越高。0=无反转信号, 100=极值待反转。 */
+    /**
+     * 反者道之动: 跌幅越深→反弹概率越高。
+     * <p>仅下跌才给反转分(上涨的"反转"是下行,非选股信号)。
+     * 0=无反转信号, 100=极值待反弹。上涨时返回 0。
+     */
     private static double reversalIntensity(double momRaw) {
-        double absMom = Math.abs(momRaw);  // 0% ~ 50%+
-        // 涨幅绝对值越大→越极端→反转概率越高
-        return clamp(absMom / 0.50 * 100);
+        if (momRaw >= 0) return 0;              // 上涨不做反转
+        double absMom = Math.abs(momRaw);        // e.g. -30% → 0.30
+        return clamp(absMom / 0.50 * 100);       // -50% → 满分 100
     }
 
     /**
@@ -555,8 +559,9 @@ public final class FactorEngine {
     }
 
     /**
-     * 路线图阶段: 分类股票在庄运作五阶段中的位置。
-     * <p>返回阶段分数: 0=出货/混沌, 20=吸筹, 40=试盘, 60=洗盘回踩, 80=主升浪。
+     * 路线图阶段: 基于价格分位、量比、趋势三轴定位。
+     * <p>返回 0-80 分: 0=出货, 20=吸筹, 40=试盘, 60=洗盘回踩, 80=主升浪。
+     * <p>覆盖全部 (position, volRatio, trend60d) 组合，避免大量股票落入盲区混沌。
      */
     private static double roadmapStage(List<? extends KLineBar> bars) {
         int n = bars.size();
@@ -583,23 +588,35 @@ public final class FactorEngine {
         // 60日涨跌
         double trend60d = close60d > 0 ? (close - close60d) / close60d : 0;
 
-        // 分类
-        if (position > 0.85 && volRatio > 1.2 && trend60d > 0.1) {
-            return 80;  // 主升浪: 高位+放量+上涨
-        }
-        if (position > 0.70 && volRatio > 0.8 && trend60d < 0.05 && trend60d > -0.10) {
-            return 60;  // 洗盘回踩: 中高位+量不萎缩太多+不涨不跌
-        }
-        if (position > 0.30 && volRatio > 1.0 && trend60d > 0.05) {
-            return 40;  // 试盘拉升: 中位+放量+上涨
-        }
-        if (position < 0.30 && volRatio < 0.9) {
-            return 20;  // 吸筹: 低位+缩量
-        }
-        if (position > 0.90 && volRatio > 1.5) {
-            return 0;   // 出货: 极高位+巨量
-        }
-        return 10;  // 混沌/过渡
+        // ── 分类 (按优先级从高到低) ──
+
+        // 主升浪: 高位 + 放量 + 明显上涨
+        if (position > 0.85 && volRatio > 1.2 && trend60d > 0.1) return 80;
+
+        // 出货: 极高位 + 巨量 (无论涨跌, 高位天量是派发信号)
+        if (position > 0.90 && volRatio > 1.5) return 0;
+        // 高位退潮: 高位 + 缩量 + 不涨 → 追高动力枯竭
+        if (position > 0.85 && volRatio < 0.85 && trend60d < 0.05) return 5;
+
+        // 洗盘回踩: 中高位 + 量不萎缩太多 + 窄幅整理
+        if (position > 0.70 && volRatio > 0.8 && trend60d < 0.05 && trend60d > -0.10) return 60;
+
+        // 试盘拉升: 中位 + 放量 + 上涨
+        if (position > 0.30 && volRatio > 1.0 && trend60d > 0.05) return 40;
+        // 中位蓄势: 中位 + 缩量 → 等待突破 (25 分略高于吸筹)
+        if (position > 0.30 && position <= 0.85 && volRatio < 0.9) return 25;
+
+        // 吸筹: 低位 + 缩量 (经典底部特征)
+        if (position < 0.30 && volRatio < 0.9) return 20;
+        // 低位放量启动: 低位 + 放量 + 上涨 → 底部确认, 比普通吸筹更积极
+        if (position < 0.30 && volRatio > 1.0 && trend60d > 0) return 30;
+
+        // ── 兜底: 剩余组合用 linear 得分, 避免集中在混沌 10 ──
+        // position 越高 + 趋势越弱 + 量能不足 → 越接近 0 (出货)
+        // position 越低 + 放量 + 上涨 → 越接近 40 (试盘)
+        // 以此避免大量股票都落在同一个 bucket
+        return Math.round(clamp((1 - position) * 30 + clamp((volRatio - 0.5) * 20)
+            + clamp((trend60d + 0.3) * 30)));
     }
 
     // ═══════════════════════════════════════════════════
