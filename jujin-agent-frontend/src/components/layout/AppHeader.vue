@@ -121,9 +121,16 @@ function topicLabel(t: string) {
 
 function refresh() { marketStore.fetchQuotes() }
 async function collect() {
-  const r = await fetch('/api/data/collect', { method: 'POST' })
+  const r = await fetch('/api/scheduler/collect/run', { method: 'POST' })
   const data = await r.json()
-  alert('采集: ' + data.collected + ' 条')
+  if (data.status === 'skipped') {
+    alert('采集任务已在运行中')
+  } else if (data.status === 'ok') {
+    const secs = (data.durationMs / 1000).toFixed(1)
+    alert('采集完成 (' + secs + 's)')
+  } else {
+    alert('采集失败: ' + (data.error || '未知错误'))
+  }
 }
 
 onMounted(() => { fetchHealth() })

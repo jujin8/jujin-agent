@@ -204,6 +204,17 @@ public final class AnalysisModule implements ModuleEx {
             ctx.sendJson(200, m);
         }));
 
+        // Scheduler manual trigger
+        r.add(Route.post("/api/scheduler/{id}/run", ctx -> {
+            if (schedulerRef == null) {
+                ctx.sendJson(503, Map.of("error", "scheduler not started"));
+                return;
+            }
+            String id = DataUtils.pathVar(ctx, "id");
+            var result = schedulerRef.runNow(id);
+            ctx.sendJson(result.containsKey("error") && !result.containsKey("status") ? 400 : 200, result);
+        }));
+
         // ── LLM health check (aggregated at /health) ────────
         b.contribute(com.jujin.freeway.http.filter.HealthCheck.class).add("llm", () -> {
             var m = new LinkedHashMap<String, Object>();

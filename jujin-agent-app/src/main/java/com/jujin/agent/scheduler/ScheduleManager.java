@@ -18,6 +18,7 @@ import java.util.Map;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
  * Central scheduler for periodic agent tasks (data collection, batch scoring,
@@ -87,6 +88,40 @@ public final class ScheduleManager {
     public int taskCount() { return tasks.size(); }
     public boolean isRunning() { return running; }
 
+    /**
+     * Immediately run a registered task by id, blocking until completion.
+     * Returns null if the task is not registered; returns an error map if
+     * the task is already executing (idempotency guard).
+     */
+    public Map<String, Object> runNow(String id) {
+        var task = tasks.stream().filter(t -> t.id.equals(id)).findFirst().orElse(null);
+        if (task == null) {
+            return Map.of("error", "unknown task '" + id + "'");
+        }
+        if (!task.running.compareAndSet(false, true)) {
+            return Map.of("status", "skipped", "reason", "task '" + id + "' already running");
+        }
+        long start = System.currentTimeMillis();
+        task.lastRan = Instant.now();
+        task.lastOk = true;
+        try {
+            LOG.info("[{}] manual run starting", task.id);
+            task.action.run();
+            task.lastDurationMs = System.currentTimeMillis() - start;
+            LOG.info("[{}] manual run completed in {}ms", task.id, task.lastDurationMs);
+            return Map.of("status", "ok", "durationMs", task.lastDurationMs);
+        } catch (Exception e) {
+            task.lastOk = false;
+            task.lastDurationMs = System.currentTimeMillis() - start;
+            LOG.error("[{}] manual run failed after {}ms: {}", task.id,
+                task.lastDurationMs, e.getMessage());
+            return Map.of("status", "error", "durationMs", task.lastDurationMs,
+                "error", e.getMessage());
+        } finally {
+            task.running.set(false);
+        }
+    }
+
     /** Return observable status for all registered tasks. */
     public List<Map<String, Object>> status() {
         var list = new ArrayList<Map<String, Object>>();
@@ -120,6 +155,11 @@ public final class ScheduleManager {
 
     private void runTask(ScheduledTask task) {
         if (!running) return;
+        if (!task.running.compareAndSet(false, true)) {
+            LOG.debug("[{}] cron trigger skipped — already running", task.id);
+            scheduleNext(task);
+            return;
+        }
         long start = System.currentTimeMillis();
         task.lastRan = Instant.now();
         task.lastOk = true;
@@ -133,6 +173,8 @@ public final class ScheduleManager {
             task.lastDurationMs = System.currentTimeMillis() - start;
             LOG.error("[{}] failed after {}ms: {}", task.id,
                 task.lastDurationMs, e.getMessage());
+        } finally {
+            task.running.set(false);
         }
         scheduleNext(task);
     }
@@ -218,6 +260,7 @@ public final class ScheduleManager {
         final String id;
         final String cron;
         final Runnable action;
+        final AtomicBoolean running = new AtomicBoolean(false);
         volatile Instant lastRan;
         volatile long lastDurationMs;
         volatile boolean lastOk;

@@ -28,8 +28,8 @@ public final class ApiClient {
     private static final String API_BASE = System.getenv().getOrDefault(
         "FA_API_URL", "http://localhost:8080/api");
 
-    static String get(String path) { return call(path, "GET", null); }
-    static String post(String path) { return call(path, "POST", null); }
+    public static String get(String path) { return call(path, "GET", null); }
+    public static String post(String path) { return call(path, "POST", null); }
 
     private static String call(String path, String method, Integer timeoutMs) {
         try {

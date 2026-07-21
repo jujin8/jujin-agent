@@ -689,9 +689,19 @@ public class Fa implements Runnable {
         }
     }
 
-    @Command(name = "scheduler", description = "调度任务状态")
+    @Command(name = "scheduler", description = "调度任务状态，--run 立即触发")
     static class Scheduler implements Runnable {
+        @CommandLine.Option(names = {"--run"}, description = "立即触发指定任务: collect|batch|reflect")
+        String runTask;
         @Override public void run() {
+            if (runTask != null) {
+                String json = ApiClient.post("/scheduler/" + runTask + "/run");
+                if (json == null) return;
+                println(extractStr(json, "status") + " — " + extractStr(json, "durationMs") + "ms");
+                if (!"ok".equals(extractStr(json, "status")))
+                    println(YELLOW + extractStr(json, "reason") + RESET);
+                return;
+            }
             var s = ApiClient.scheduler();
             println(BOLD + "━━━ 调度器 " + (s.running() ? GREEN + "运行中" + RESET : RED + "已停止" + RESET) + " ━━━" + RESET);
             if (s.tasks().isEmpty()) { println(YELLOW + "无注册任务" + RESET); return; }
