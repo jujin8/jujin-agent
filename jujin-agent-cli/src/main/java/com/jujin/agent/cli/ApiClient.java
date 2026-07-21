@@ -164,25 +164,54 @@ public final class ApiClient {
                           double techScore, double fundamentalScore) {}
 
     public static List<RecItem> recommendations() {
+        return recommendations("overall");
+    }
+
+    /** Get recommendations filtered by source: "overall" or strategy name ("value","momentum","garp"). */
+    public static List<RecItem> recommendations(String source) {
         var json = get("/batch/recommendations");
         if (json == null) return List.of();
         try {
             var root = JsonUtils.parseObject(json);
-            var arr = root != null ? root.getArray("overall") : null;
-            if (arr == null) return List.of();
-            var list = new ArrayList<RecItem>(arr.size());
-            for (int i = 0; i < arr.size(); i++) {
-                var o = arr.getObject(i);
-                if (o == null) continue;
-                list.add(new RecItem(
-                    nvl(o.getString("code")), nvl(o.getString("name")),
-                    nvl(o.getString("industry")), nvl(o.getString("strategy")),
-                    ndv(o.getDouble("score")), nvl(o.getString("signal")),
-                    nvl(o.getString("reason")), nvlInt(o.getInt("rank")),
-                    ndv(o.getDouble("techScore")), ndv(o.getDouble("fundamentalScore"))));
+            List<RecItem> list;
+            if ("overall".equals(source)) {
+                var arr = root != null ? root.getArray("overall") : null;
+                if (arr == null) return List.of();
+                list = new ArrayList<>(arr.size());
+                for (int i = 0; i < arr.size(); i++) {
+                    var o = arr.getObject(i);
+                    if (o == null) continue;
+                    list.add(parseRec(o));
+                }
+            } else {
+                var strategies = root != null ? root.getArray("strategies") : null;
+                if (strategies == null) return List.of();
+                list = new ArrayList<>();
+                for (int i = 0; i < strategies.size(); i++) {
+                    var so = strategies.getObject(i);
+                    if (so == null) continue;
+                    String name = nvl(so.getString("strategy"));
+                    if (!source.equals(name)) continue;
+                    var picks = so.getArray("picks");
+                    if (picks == null) continue;
+                    for (int j = 0; j < picks.size(); j++) {
+                        var o = picks.getObject(j);
+                        if (o != null) list.add(parseRec(o));
+                    }
+                    break;
+                }
             }
             return list;
         } catch (Exception e) { return List.of(); }
+    }
+
+    private static RecItem parseRec(com.jujin.freeway.commons.json.JsonObject o) {
+        return new RecItem(
+            nvl(o.getString("code")), nvl(o.getString("name")),
+            nvl(o.getString("industry")), nvl(o.getString("strategy")),
+            ndv(o.getDouble("score")), nvl(o.getString("signal")),
+            nvl(o.getString("reason")), nvlInt(o.getInt("rank")),
+            ndv(o.getDouble("techScore")), ndv(o.getDouble("fundamentalScore")));
     }
 
     // ── Batch run status ───────────────────────────────────────
@@ -329,6 +358,36 @@ public final class ApiClient {
             }
             return list;
         } catch (Exception e) { return List.of(); }
+    }
+
+    // ── Scheduler ─────────────────────────────────────────────
+
+    public record SchedulerTask(String id, String cron, String nextRun,
+                                 String lastRan, long lastDurationMs, boolean lastOk) {}
+
+    public record SchedulerStatus(boolean running, List<SchedulerTask> tasks) {}
+
+    public static SchedulerStatus scheduler() {
+        var json = get("/scheduler");
+        if (json == null) return new SchedulerStatus(false, List.of());
+        try {
+            var root = JsonUtils.parseObject(json);
+            boolean running = root.getBoolean("running") != null && root.getBoolean("running");
+            var arr = root.getArray("tasks");
+            var tasks = new ArrayList<SchedulerTask>();
+            if (arr != null) {
+                for (int i = 0; i < arr.size(); i++) {
+                    var o = arr.getObject(i);
+                    if (o == null) continue;
+                    tasks.add(new SchedulerTask(
+                        nvl(o.getString("id")), nvl(o.getString("cron")),
+                        nvl(o.getString("nextRun")), nvl(o.getString("lastRan")),
+                        o.getLong("lastDurationMs") != null ? o.getLong("lastDurationMs") : 0,
+                        o.getBoolean("lastOk") != null && o.getBoolean("lastOk")));
+                }
+            }
+            return new SchedulerStatus(running, tasks);
+        } catch (Exception e) { return new SchedulerStatus(false, List.of()); }
     }
 
     // ── Health ─────────────────────────────────────────────────

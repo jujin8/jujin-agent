@@ -32,6 +32,7 @@ import java.util.Map;
              Fa.AnalysisStats.class, Fa.Recent.class,
              Fa.Profile.class, Fa.Data.class,
              Fa.Calibrate.class, Fa.Weights.class,
+             Fa.Scheduler.class,
              CommandLine.HelpCommand.class
          },
          mixinStandardHelpOptions = true)
@@ -688,6 +689,30 @@ public class Fa implements Runnable {
         }
     }
 
+    @Command(name = "scheduler", description = "调度任务状态")
+    static class Scheduler implements Runnable {
+        @Override public void run() {
+            var s = ApiClient.scheduler();
+            println(BOLD + "━━━ 调度器 " + (s.running() ? GREEN + "运行中" + RESET : RED + "已停止" + RESET) + " ━━━" + RESET);
+            if (s.tasks().isEmpty()) { println(YELLOW + "无注册任务" + RESET); return; }
+            for (var t : s.tasks()) {
+                String next = t.nextRun();
+                String last = t.lastRan() != null && !t.lastRan().isEmpty()
+                    ? t.lastRan().replace("T", " ").substring(0, 19) : "—";
+                String dur = t.lastDurationMs() > 0
+                    ? (t.lastDurationMs() >= 1000
+                        ? String.format("%.1fs", t.lastDurationMs() / 1000.0)
+                        : t.lastDurationMs() + "ms")
+                    : "—";
+                String status = t.lastRan() == null || t.lastRan().isEmpty() ? "" :
+                    (t.lastOk() ? GREEN + "✓" + RESET : RED + "✗" + RESET);
+                println(String.format("  %-10s %-14s next:%s  last:%s %-6s %s",
+                    t.id(), t.cron(), next.replace("T"," ").substring(0,19),
+                    last, dur, status));
+            }
+        }
+    }
+
     // ── Memory ─────────────────────────────────────────────
 
     @Command(name = "memory", aliases = "mem", description = "记忆与反思管理",
@@ -915,9 +940,11 @@ public class Fa implements Runnable {
         @Override public void run() {
             // ── 今日荐股 ──
             if (recommend) {
-                var picks = ApiClient.recommendations();
+                String source = strategy != null ? strategy : "overall";
+                var picks = ApiClient.recommendations(source);
                 if (picks.isEmpty()) { println(YELLOW + "暂无荐股数据" + RESET); return; }
-                println(BOLD + "━━━ 今日荐股 ━━━" + RESET);
+                String title = "overall".equals(source) ? "今日荐股" : source + " 荐股";
+                println(BOLD + "━━━ " + title + " ━━━" + RESET);
                 for (var r : picks) {
                     String color = "SELL".equals(r.signal()) ? RED : "BUY".equals(r.signal()) ? GREEN
                         : "OVERWEIGHT".equals(r.signal()) ? GREEN : YELLOW;
@@ -942,15 +969,18 @@ public class Fa implements Runnable {
                 println("策略: " + (strategy != null ? strategy : "全部"));
                 for (int i = 0; i < scores.size() && i < topN; i++) {
                     var s = scores.get(i);
-                    // 根据策略选正确的综合分字段
                     double cs = strategy != null ? switch (strategy) {
                         case "momentum" -> s.momentumScore();
                         case "garp" -> s.garpScore();
                         default -> s.valueScore();
                     } : s.valueScore();
                     String color = cs >= 70 ? GREEN : cs >= 55 ? YELLOW : RESET;
-                    println("  " + (i+1) + ". " + s.code() + " " + s.name() + "  " + color + String.format("%.1f", cs) + RESET
-                        + " (技术:" + String.format("%.0f", s.techScore()) + " 基本:" + String.format("%.0f", s.fundamentalScore()) + ")");
+                    println("  " + (i+1) + ". " + s.code() + " " + s.name()
+                        + "  " + color + String.format("%.1f", cs) + RESET
+                        + "  技术:" + String.format("%.0f", s.techScore())
+                        + " 基本:" + String.format("%.0f", s.fundamentalScore())
+                        + " 情绪:" + String.format("%.0f", s.sentimentScore())
+                        + " 资金:" + String.format("%.0f", s.flowScore()));
                 }
                 return;
             }
