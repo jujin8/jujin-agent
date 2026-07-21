@@ -4,13 +4,17 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.time.DayOfWeek;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
+import java.time.ZoneId;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.BitSet;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
@@ -83,6 +87,25 @@ public final class ScheduleManager {
     public int taskCount() { return tasks.size(); }
     public boolean isRunning() { return running; }
 
+    /** Return observable status for all registered tasks. */
+    public List<Map<String, Object>> status() {
+        var list = new ArrayList<Map<String, Object>>();
+        var now = LocalDateTime.now();
+        for (var t : tasks) {
+            var m = new LinkedHashMap<String, Object>();
+            m.put("id", t.id);
+            m.put("cron", t.cron);
+            m.put("nextRun", formatNextRun(t.cron, now));
+            if (t.lastRan != null) {
+                m.put("lastRan", t.lastRan.toString());
+                m.put("lastDurationMs", t.lastDurationMs);
+                m.put("lastOk", t.lastOk);
+            }
+            list.add(m);
+        }
+        return list;
+    }
+
     // ── scheduling ─────────────────────────────────────────────────
 
     private void scheduleNext(ScheduledTask task) {
@@ -98,15 +121,19 @@ public final class ScheduleManager {
     private void runTask(ScheduledTask task) {
         if (!running) return;
         long start = System.currentTimeMillis();
+        task.lastRan = Instant.now();
+        task.lastOk = true;
         try {
             LOG.info("[{}] starting", task.id);
             task.action.run();
-            LOG.info("[{}] completed in {}ms", task.id, System.currentTimeMillis() - start);
+            task.lastDurationMs = System.currentTimeMillis() - start;
+            LOG.info("[{}] completed in {}ms", task.id, task.lastDurationMs);
         } catch (Exception e) {
+            task.lastOk = false;
+            task.lastDurationMs = System.currentTimeMillis() - start;
             LOG.error("[{}] failed after {}ms: {}", task.id,
-                System.currentTimeMillis() - start, e.getMessage());
+                task.lastDurationMs, e.getMessage());
         }
-        // Always re-schedule, even on failure
         scheduleNext(task);
     }
 
@@ -175,7 +202,28 @@ public final class ScheduleManager {
         return set;
     }
 
+    // ── helpers ─────────────────────────────────────────────────
+
+    private static String formatNextRun(String cron, LocalDateTime now) {
+        long delay = computeDelay(cron);
+        if (delay < 0) return "none";
+        return now.plus(delay, ChronoUnit.MILLIS)
+            .atZone(ZoneId.systemDefault())
+            .toInstant().toString();
+    }
+
     // ── data model ─────────────────────────────────────────────────
 
-    private record ScheduledTask(String id, String cron, Runnable action) {}
+    private static final class ScheduledTask {
+        final String id;
+        final String cron;
+        final Runnable action;
+        volatile Instant lastRan;
+        volatile long lastDurationMs;
+        volatile boolean lastOk;
+
+        ScheduledTask(String id, String cron, Runnable action) {
+            this.id = id; this.cron = cron; this.action = action;
+        }
+    }
 }

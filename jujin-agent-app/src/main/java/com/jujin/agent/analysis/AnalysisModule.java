@@ -26,6 +26,7 @@ import java.util.Map;
 public final class AnalysisModule implements ModuleEx {
 
     private static final Logger LOG = LoggerFactory.getLogger(AnalysisModule.class);
+    private volatile com.jujin.agent.scheduler.ScheduleManager schedulerRef;
 
 
     @Override
@@ -195,6 +196,14 @@ public final class AnalysisModule implements ModuleEx {
         // DataFeed info
         r.add(Route.get("/api/datafeed", AnalysisSystemHandlers.DataFeedInfo.class));
 
+        // Scheduler status
+        r.add(Route.get("/api/scheduler", ctx -> {
+            var m = new LinkedHashMap<String, Object>();
+            m.put("running", schedulerRef != null && schedulerRef.isRunning());
+            m.put("tasks", schedulerRef != null ? schedulerRef.status() : List.of());
+            ctx.sendJson(200, m);
+        }));
+
         // ── LLM health check (aggregated at /health) ────────
         b.contribute(com.jujin.freeway.http.filter.HealthCheck.class).add("llm", () -> {
             var m = new LinkedHashMap<String, Object>();
@@ -215,11 +224,11 @@ public final class AnalysisModule implements ModuleEx {
         //   cleanup   0  3  * * *    purge old checkpoints + stale data
         //   backtest  0  4  * * 1    run strategy backtest
         b.contribute(RuntimeHook.class).add("agent.scheduler", new RuntimeHook() {
-            private com.jujin.agent.scheduler.ScheduleManager mgr;
 
             @Override
             public void start(Container c) {
-                mgr = new com.jujin.agent.scheduler.ScheduleManager();
+                var mgr = new com.jujin.agent.scheduler.ScheduleManager();
+                schedulerRef = mgr;
 
                 // ── collect: K-line + sector + alerts ──
                 mgr.register("collect", cfg("agent.scheduler.collect", "30 15 * * 1-5"), () -> {
@@ -275,7 +284,7 @@ public final class AnalysisModule implements ModuleEx {
 
             @Override
             public void stop(Container c) {
-                if (mgr != null) mgr.stop();
+                if (schedulerRef != null) { schedulerRef.stop(); schedulerRef = null; }
             }
         }).after("data.warmup");
     }
