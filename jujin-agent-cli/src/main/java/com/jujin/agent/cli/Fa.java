@@ -54,22 +54,6 @@ public class Fa implements Runnable {
         if (code.matches("^[A-Za-z]{1,5}$")) return "US";
         return "CN";
     }
-    static String qPath(String code) {
-        return switch (mkt(code)) { case "US" -> "/us/quote/" + code; case "HK" -> "/hk/quote/" + code; default -> "/quote/" + code; };
-    }
-    static String kPath(String code, int bars) {
-        return switch (mkt(code)) {
-            case "US" -> "/us/kline/" + code + "?bars=" + bars;
-            case "HK" -> "/hk/kline/" + code + "?range=6mo";
-            default -> "/quote/" + code + "/kline?bars=" + bars;
-        };
-    }
-    static String aPath(String code, String mode) {
-        String m = switch (mkt(code)) {
-            case "US" -> "/us/analysis/"; case "HK" -> "/hk/analysis/"; default -> "/analysis/";
-        };
-        return m + code + (mode != null ? "?mode=" + mode : "");
-    }
     static String indPath(String code, String name, int bars) {
         return switch (mkt(code)) {
             case "US" -> "/us/indicator/" + code + "/" + name + "?bars=" + bars;
