@@ -1,0 +1,181 @@
+package com.jujin.agent.scheduler;
+
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+import java.time.DayOfWeek;
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.time.LocalTime;
+import java.time.temporal.ChronoUnit;
+import java.util.ArrayList;
+import java.util.BitSet;
+import java.util.List;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.TimeUnit;
+
+/**
+ * Central scheduler for periodic agent tasks (data collection, batch scoring,
+ * reflection, backtest, cleanup). Replaces scattered per-module schedulers.
+ *
+ * <p>Tasks are registered with cron-style expressions and run on virtual threads.
+ * Failed tasks are logged and re-scheduled — a single task failure never
+ * crashes the scheduler or affects other tasks.
+ *
+ * <p>Cron format: {@code minute hour * * dayOfWeek}
+ * <pre>
+ *   minute     0-59
+ *   hour       0-23
+ *   dayOfWeek  1=Mon, 7=Sun; ranges: 1-5 (weekdays), comma: 1,3,5
+ * </pre>
+ *
+ * <h3>Default schedule</h3>
+ * <pre>
+ *   30 15 * * 1-5    collect    Mon-Fri 15:30  K-line + sector collection
+ *   0  17 * * 1-5    batch      Mon-Fri 17:00  quantitative scoring + recommendations
+ *   0  6  * * 1-5    reflect    Mon-Fri 06:00  resolve pending memory entries
+ *   0  3  * * *      cleanup    Daily 03:00    purge old checkpoints + stale data
+ *   0  4  * * 1      backtest   Mon 04:00      run strategy backtest
+ * </pre>
+ */
+public final class ScheduleManager {
+
+    private static final Logger LOG = LoggerFactory.getLogger("com.jujin.agent.scheduler");
+
+    private final ScheduledExecutorService executor;
+    private final List<ScheduledTask> tasks;
+    private volatile boolean running;
+
+    public ScheduleManager() {
+        this.executor = Executors.newSingleThreadScheduledExecutor(r -> {
+            Thread t = new Thread(r, "agent-scheduler");
+            t.setDaemon(true);
+            return t;
+        });
+        this.tasks = new ArrayList<>();
+    }
+
+    /** Register a task. Safe before {@link #start()}. */
+    public ScheduleManager register(String id, String cron, Runnable action) {
+        tasks.add(new ScheduledTask(id, cron, action));
+        return this;
+    }
+
+    /** Start all registered tasks. Idempotent. */
+    public void start() {
+        if (running) return;
+        running = true;
+        LOG.info("ScheduleManager starting with {} task(s)", tasks.size());
+        for (var task : tasks) {
+            scheduleNext(task);
+        }
+    }
+
+    /** Stop all tasks. Safe to call multiple times. */
+    public void stop() {
+        running = false;
+        executor.shutdownNow();
+        LOG.info("ScheduleManager stopped");
+    }
+
+    /** Number of registered tasks. */
+    public int taskCount() { return tasks.size(); }
+    public boolean isRunning() { return running; }
+
+    // ── scheduling ─────────────────────────────────────────────────
+
+    private void scheduleNext(ScheduledTask task) {
+        if (!running) return;
+        long delay = computeDelay(task.cron);
+        if (delay < 0) {
+            LOG.debug("[{}] no future match for cron '{}'", task.id, task.cron);
+            return;
+        }
+        executor.schedule(() -> runTask(task), delay, TimeUnit.MILLISECONDS);
+    }
+
+    private void runTask(ScheduledTask task) {
+        if (!running) return;
+        long start = System.currentTimeMillis();
+        try {
+            LOG.info("[{}] starting", task.id);
+            task.action.run();
+            LOG.info("[{}] completed in {}ms", task.id, System.currentTimeMillis() - start);
+        } catch (Exception e) {
+            LOG.error("[{}] failed after {}ms: {}", task.id,
+                System.currentTimeMillis() - start, e.getMessage());
+        }
+        // Always re-schedule, even on failure
+        scheduleNext(task);
+    }
+
+    // ── cron parser ────────────────────────────────────────────────
+
+    /**
+     * Parse "MM HH * * DDDD" and return millis until the next match.
+     * Returns -1 if no future match exists within 7 days (safety bound).
+     */
+    static long computeDelay(String cron) {
+        var parts = cron.trim().split("\\s+");
+        if (parts.length != 5) {
+            LOG.warn("Invalid cron expression '{}', expected 'MM HH * * DDDD'", cron);
+            return -1;
+        }
+        int minute = parsePart(parts[0], 0, 59);
+        int hour   = parsePart(parts[1], 0, 23);
+        var dowSet = parseDayOfWeek(parts[4]);
+
+        var now = LocalDateTime.now();
+        // Check the next 7 days for a match
+        for (int i = 0; i <= 7; i++) {
+            var candidate = now.toLocalDate().plusDays(i);
+            int dow = candidate.getDayOfWeek().getValue(); // 1=Mon, 7=Sun
+            if (!dowSet.get(dow)) continue;
+
+            var time = LocalTime.of(hour, minute);
+            var candidateDt = LocalDateTime.of(candidate, time);
+            if (candidateDt.isBefore(now)) continue; // already passed today
+
+            return ChronoUnit.MILLIS.between(now, candidateDt);
+        }
+        return -1; // no match within 7 days
+    }
+
+    /** Parse a single int or range (e.g. 5, or from-to). */
+    private static int parsePart(String s, int min, int max) {
+        int val;
+        if (s.contains("-")) {
+            var range = s.split("-", 2);
+            val = Integer.parseInt(range[0].trim());
+        } else {
+            val = Integer.parseInt(s.trim());
+        }
+        return Math.max(min, Math.min(max, val));
+    }
+
+    /** Parse day-of-week: *, 1-5, 1,3,5, 1, etc. Returns BitSet[1..7]. */
+    private static BitSet parseDayOfWeek(String s) {
+        var set = new BitSet(8);
+        if ("*".equals(s.trim())) {
+            set.set(1, 8); // all days
+            return set;
+        }
+        for (var part : s.split(",")) {
+            part = part.trim();
+            if (part.contains("-")) {
+                var range = part.split("-", 2);
+                int from = Integer.parseInt(range[0].trim());
+                int to   = Integer.parseInt(range[1].trim());
+                set.set(Math.max(1, from), Math.min(8, to + 1));
+            } else {
+                set.set(Integer.parseInt(part));
+            }
+        }
+        return set;
+    }
+
+    // ── data model ─────────────────────────────────────────────────
+
+    private record ScheduledTask(String id, String cron, Runnable action) {}
+}

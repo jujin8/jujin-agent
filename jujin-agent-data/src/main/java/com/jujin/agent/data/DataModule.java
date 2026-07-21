@@ -27,7 +27,6 @@ import org.slf4j.LoggerFactory;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.time.LocalTime;
 import java.util.*;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
@@ -40,7 +39,6 @@ import java.util.concurrent.TimeUnit;
 public final class DataModule implements ModuleEx {
 
     private static final Logger LOG = LoggerFactory.getLogger(DataModule.class);
-    private static final LocalTime COLLECT_TIME = LocalTime.of(15, 30);
 
     @Override
     public void bind(Binder b) {
@@ -227,45 +225,6 @@ public final class DataModule implements ModuleEx {
             }
         }).after("data.warmup");
 
-        // Scheduled collect + alerts
-        b.contribute(RuntimeHook.class).add("data.scheduler", new RuntimeHook() {
-            private java.util.concurrent.ScheduledExecutorService exec;
-
-            @Override public void start(Container c) {
-                exec = Executors.newSingleThreadScheduledExecutor();
-                exec.scheduleAtFixedRate(() -> {
-                    try {
-                        int n = c.get(DataCollector.class).collectAll();
-                        LOG.info("Auto-collected {} K-line bars", n);
-                        // Collect sector performance snapshots (daily)
-                        try {
-                            int s = c.get(SectorCollector.class).collectAll();
-                            LOG.info("Auto-collected {} sector entries", s);
-                        } catch (Exception e) {
-                            LOG.warn("Sector collection failed: {}", e.getMessage());
-                        }
-                        var triggered = c.get(AlertService.class)
-                            .check(c.get(TencentQuoteClient.class));
-                        for (var a : triggered) {
-                            String msg = "预警: " + a.name() + "(" + a.code() + ")"
-                                + a.direction() + " " + a.targetPrice();
-                            c.get(EventBus.class).publish(
-                                new AgentEvent.PriceAlert(a.code(), a.name(),
-                                    a.direction(), a.targetPrice(), msg));
-                            c.get(WebhookClient.class).send("价格预警: " + a.name()
-                                + "(" + a.code() + ") " + a.direction() + " " + a.targetPrice());
-                        }
-                    } catch (Exception e) {
-                        LOG.warn("Scheduled task failed: {}", e.getMessage());
-                    }
-                }, delayTo(COLLECT_TIME), 60, TimeUnit.MINUTES);
-            }
-
-            @Override public void stop(Container c) {
-                if (exec != null) exec.shutdownNow();
-            }
-        }).after("data.warmup");
-
         // Flush and close async JSONL cache writers on shutdown
         b.contribute(RuntimeHook.class).add("data.cache.shutdown", new RuntimeHook() {
             @Override public void start(Container c) {}
@@ -283,8 +242,7 @@ public final class DataModule implements ModuleEx {
                     LOG.warn("Failed to close {}: {}", type.getSimpleName(), e.getMessage());
                 }
             }
-        }).after("data.scheduler");
+        }).after("data.warmup");
     }
 
-    private static long delayTo(LocalTime target) { return TimeUtils.minutesUntil(target); }
 }

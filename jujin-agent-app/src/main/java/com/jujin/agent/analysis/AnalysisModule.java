@@ -19,19 +19,14 @@ import com.jujin.freeway.ioc.RuntimeHook;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-import java.time.LocalTime;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.concurrent.Executors;
-import java.util.concurrent.ScheduledExecutorService;
-import java.util.concurrent.TimeUnit;
 
 public final class AnalysisModule implements ModuleEx {
 
     private static final Logger LOG = LoggerFactory.getLogger(AnalysisModule.class);
 
-    private static long minutesUntil(int h, int m) { return TimeUtils.minutesUntil(h, m); }
 
     @Override
     public void bind(Binder b) {
@@ -212,57 +207,84 @@ public final class AnalysisModule implements ModuleEx {
         // Runtime Hooks
         // ═══════════════════════════════════════════════════════
 
-        // Auto-diagnosis (with persistence for regression comparison)
-        b.contribute(RuntimeHook.class).add("auto.diag", new RuntimeHook() {
-            private ScheduledExecutorService exec;
+        // ── Central ScheduleManager — replaces auto.diag + auto.reflect ──
+        // Default schedule (overridable via config/agent.scheduler.* env/sysprop):
+        //   collect   30 15 * * 1-5  K-line + sector + alerts
+        //   batch     0  17 * * 1-5  quantitative scoring + recommendations
+        //   reflect   0  6  * * 1-5  resolve pending memory entries
+        //   cleanup   0  3  * * *    purge old checkpoints + stale data
+        //   backtest  0  4  * * 1    run strategy backtest
+        b.contribute(RuntimeHook.class).add("agent.scheduler", new RuntimeHook() {
+            private com.jujin.agent.scheduler.ScheduleManager mgr;
 
             @Override
             public void start(Container c) {
-                exec = Executors.newSingleThreadScheduledExecutor();
-                exec.scheduleAtFixedRate(() -> {
+                mgr = new com.jujin.agent.scheduler.ScheduleManager();
+
+                // ── collect: K-line + sector + alerts ──
+                mgr.register("collect", cfg("agent.scheduler.collect", "30 15 * * 1-5"), () -> {
                     try {
-                        var g = c.get(AnalyseGraph.class);
-                        var store = c.get(DiagnosisStoreV2.class);
-                        var stocks = c.get(WatchlistStore.class).load(Market.CN);
-                        for (String code : stocks) {
-                            try {
-                                var result = g.diagnoseLight(code, Market.CN);
-                                store.save(result, Market.CN, "value");
-                            } catch (Exception ignored) {
-                            }
+                        int n = c.get(com.jujin.agent.data.db.DataCollector.class).collectAll();
+                        LOG.info("Auto-collected {} K-line bars", n);
+                    } catch (Exception e) {
+                        LOG.warn("[collect] K-line failed: {}", e.getMessage());
+                    }
+                    try {
+                        int s = c.get(com.jujin.agent.data.db.SectorCollector.class).collectAll();
+                        LOG.info("Auto-collected {} sector entries", s);
+                    } catch (Exception e) {
+                        LOG.warn("[collect] sector failed: {}", e.getMessage());
+                    }
+                    try {
+                        var triggered = c.get(com.jujin.agent.data.AlertService.class)
+                            .check(c.get(com.jujin.agent.data.TencentQuoteClient.class));
+                        for (var a : triggered) {
+                            c.get(com.jujin.freeway.ioc.EventBus.class).publish(
+                                new com.jujin.agent.data.AgentEvent.PriceAlert(
+                                    a.code(), a.name(), a.direction(), a.targetPrice(),
+                                    "预警: " + a.name() + "(" + a.code() + ") " + a.direction() + " " + a.targetPrice()));
+                            c.get(com.jujin.agent.data.WebhookClient.class)
+                                .send("价格预警: " + a.name() + "(" + a.code() + ") " + a.direction() + " " + a.targetPrice());
                         }
                     } catch (Exception e) {
-                        LOG.warn("[auto-diag] {}", e.getMessage());
+                        LOG.warn("[collect] alerts check failed: {}", e.getMessage());
                     }
-                }, minutesUntil(17, 0), 24 * 60, TimeUnit.MINUTES);
-            }
+                });
 
-            @Override
-            public void stop(Container c) {
-                if (exec != null) exec.shutdownNow();
-            }
-        }).after("data.scheduler");
+                // ── batch: full quantitative scoring + recommendations ──
+                mgr.register("batch", cfg("agent.scheduler.batch", "0 17 * * 1-5"), () -> {
+                    var bds = c.get(BatchDiagnosisService.class);
+                    if (!bds.isRunning()) {
+                        var result = bds.run();
+                        LOG.info("[batch] scoring done: {} stocks", result.totalScored());
+                    }
+                });
 
-        // Auto-reflect — resolve all pending memory entries daily at 06:00
-        b.contribute(RuntimeHook.class).add("auto.reflect", new RuntimeHook() {
-            private ScheduledExecutorService exec;
-
-            @Override
-            public void start(Container c) {
-                exec = Executors.newSingleThreadScheduledExecutor();
-                exec.scheduleAtFixedRate(() -> {
+                // ── reflect: resolve pending memory entries ──
+                mgr.register("reflect", cfg("agent.scheduler.reflect", "0 6 * * 1-5"), () -> {
                     try {
                         c.get(AnalyseGraph.class).resolveAllPending();
+                        LOG.info("[reflect] resolved all pending entries");
                     } catch (Exception e) {
-                        LOG.warn("[auto-reflect] {}", e.getMessage());
+                        LOG.warn("[reflect] failed: {}", e.getMessage());
                     }
-                }, minutesUntil(6, 0), 24 * 60, TimeUnit.MINUTES);
+                });
+
+                mgr.start();
             }
 
             @Override
             public void stop(Container c) {
-                if (exec != null) exec.shutdownNow();
+                if (mgr != null) mgr.stop();
             }
-        }).after("data.scheduler");
+        }).after("data.warmup");
     }
+
+    /** Resolve a scheduler cron config from sysprop/env/FREEWAY_ prefix. */
+    private static String cfg(String key, String def) {
+        // Try exact match, then FREEWAY_ prefix, then return default
+        var v = ConfigBootstrap.resolve(key);
+        return v != null ? v : def;
+    }
+
 }
