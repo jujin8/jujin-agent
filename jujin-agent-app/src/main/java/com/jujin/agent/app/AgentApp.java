@@ -17,6 +17,17 @@ public final class AgentApp {
         setDefault("freeway.db.password", "");
         setDefault("INFOWAY_API_KEY", "8e5fd53c453a4038af815b5cadbc2cec-infoway");
 
+        // ── Logging defaults (Freeway's JULEnhancer activates file logging
+        //     during FreewayApp class loading via static initializer) ──────
+        var logDir = java.nio.file.Path.of(
+            System.getProperty("user.home"), ".jujin-agent", "log");
+        try { java.nio.file.Files.createDirectories(logDir); } catch (Exception ignored) {}
+        // Set system properties BEFORE FreewayApp.of() triggers JULEnhancer
+        setDefault("freeway.log.file", logDir.resolve("agent.log").toString());
+        setDefault("freeway.log.file.max-size", "104857600");
+        setDefault("freeway.log.file.max-history", "30");
+        setDefault("freeway.log.file.compress", "true");
+
         var app = FreewayApp.of(
             new AppModule(),
             new com.jujin.freeway.db.DbModule(),
@@ -40,5 +51,23 @@ public final class AgentApp {
         if (ConfigBootstrap.resolve(key) == null) {
             System.setProperty(key, value);
         }
+    }
+
+    private static long longProp(String key, long def) {
+        var v = ConfigBootstrap.resolve(key);
+        if (v == null || v.isBlank()) return def;
+        try { return Long.parseLong(v.strip()); } catch (Exception e) { return def; }
+    }
+
+    private static int intProp(String key, int def) {
+        var v = ConfigBootstrap.resolve(key);
+        if (v == null || v.isBlank()) return def;
+        try { return Integer.parseInt(v.strip()); } catch (Exception e) { return def; }
+    }
+
+    private static boolean boolProp(String key, boolean def) {
+        var v = ConfigBootstrap.resolve(key);
+        if (v == null || v.isBlank()) return def;
+        return "true".equalsIgnoreCase(v.strip()) || "yes".equalsIgnoreCase(v.strip());
     }
 }
