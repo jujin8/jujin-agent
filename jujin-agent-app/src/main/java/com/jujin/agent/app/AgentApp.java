@@ -27,15 +27,27 @@ public final class AgentApp {
         setDefault("freeway.db.password", "");
         setDefault("INFOWAY_API_KEY", "8e5fd53c453a4038af815b5cadbc2cec-infoway");
 
-        // ── Logging defaults (Freeway's JULEnhancer activates file logging
-        //     during FreewayApp class loading via static initializer) ──────
+        // ── Logging defaults ──────────────────────────────────
+        // Set system properties BEFORE FreewayApp class loading
+        // triggers JULEnhancer (handles agent.log for everything).
         var logDir = Path.of(System.getProperty("user.home"), ".jujin-agent", "log");
         try { Files.createDirectories(logDir); } catch (Exception ignored) {}
-        // Set system properties BEFORE FreewayApp.of() triggers JULEnhancer
         setDefault("freeway.log.file", logDir.resolve("agent.log").toString());
         setDefault("freeway.log.file.max-size", "104857600");
         setDefault("freeway.log.file.max-history", "30");
         setDefault("freeway.log.file.compress", "true");
+
+        // ── Topic-specific handlers (must be added before start
+        //     so they catch startup messages from these loggers) ──
+        try {
+            var fh = new com.jujin.freeway.commons.logging.JULFileHandler(
+                logDir.resolve("scheduler.log").toString(),
+                104857600, 30, true);
+            fh.setFilter(r -> "com.jujin.agent.scheduler".equals(r.getLoggerName()));
+            java.util.logging.Logger.getLogger("").addHandler(fh);
+        } catch (Exception e) {
+            System.err.println("Failed to init scheduler log: " + e.getMessage());
+        }
 
         var app = FreewayApp.of(
             new AppModule(),
@@ -76,23 +88,5 @@ public final class AgentApp {
         if (ConfigBootstrap.resolve(key) == null) {
             System.setProperty(key, value);
         }
-    }
-
-    private static long longProp(String key, long def) {
-        var v = ConfigBootstrap.resolve(key);
-        if (v == null || v.isBlank()) return def;
-        try { return Long.parseLong(v.strip()); } catch (Exception e) { return def; }
-    }
-
-    private static int intProp(String key, int def) {
-        var v = ConfigBootstrap.resolve(key);
-        if (v == null || v.isBlank()) return def;
-        try { return Integer.parseInt(v.strip()); } catch (Exception e) { return def; }
-    }
-
-    private static boolean boolProp(String key, boolean def) {
-        var v = ConfigBootstrap.resolve(key);
-        if (v == null || v.isBlank()) return def;
-        return "true".equalsIgnoreCase(v.strip()) || "yes".equalsIgnoreCase(v.strip());
     }
 }
