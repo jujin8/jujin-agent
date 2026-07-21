@@ -1,52 +1,50 @@
 # 本地存储命名规范
 
-> freeway-agent v0.0.8+ | 根目录: `~/.freeway-agent/`
+> jujin-agent v0.0.11 | 根目录: `~/.jujin-agent/`
 
 ---
 
 ## 目录结构
 
 ```
-~/.freeway-agent/
-├── market/                     # 全量市场数据 (按数据域分目录)
-│   │
-│   ├── kline/                  # K线 — 固定二进制格式 (56 bytes/record)
-│   │   ├── CN/{code}.bin       #   A股日线
-│   │   ├── US/{code}.bin       #   美股日线
-│   │   └── HK/{code}.bin       #   港股日线
-│   │
-│   ├── news/{code}.jsonl       # 新闻缓存 — 每股票一个JSONL
-│   ├── fundamentals/{code}.jsonl  # 基本面缓存 — 每股票一个JSONL
-│   ├── fundflow/{code}.jsonl   # 资金流缓存 — 每股票一个JSONL
-│   ├── consensus/{code}.jsonl  # 分析师一致预期 — 每股票一个JSONL (v0.0.8+)
-│   ├── announcements/{code}.jsonl  # 巨潮公告 — 每股票一个JSONL (v0.0.8+)
-│   │
-│   ├── sectors/                # 板块/行业时序快照 — 全局文件 (v0.0.8+)
-│   │   ├── eastmoney_concept.jsonl   # 东方财富概念板块日快照
-│   │   ├── eastmoney_industry.jsonl  # 申万行业日排名
-│   │   └── fuyao_concept.jsonl       # 同花顺概念日快照
-│   │
-│   ├── watchlist/{market}.json # 自选列表 — 每市场一个JSON
-│   └── stocks.jsonl            # 股票名索引 (全量A股~6000只)
+~/.jujin-agent/
+├── cache/                      # 可重建数据 (来源API)
+│   ├── kline/{M}/{C}.bin       # K线 — 56 bytes/record
+│   ├── news/{C}.jsonl          # 新闻缓存
+│   ├── fundflow/{C}.jsonl      # 资金流缓存
+│   ├── announcements/{C}.jsonl # 巨潮公告缓存
+│   ├── consensus/{C}.jsonl     # 分析师一致预期
+│   ├── sectors/{S}_{T}.jsonl   # 板块/行业时序快照
+│   └── stocks.jsonl            # 股票名索引 (~6000只)
 │
-├── diagnosis/                  # 诊断系统数据
-│   ├── history/{M}_{CODE}.jsonl    # 诊断历史 — 每股票一个JSONL追加
-│   ├── index/{M}_{STYLE}.jsonl     # 风格索引 — 按投资风格组织，方便跨股票查询
-│   ├── memory/{code}_{investStyle}.json  # 反思记忆 — 每股票每风格一个JSON
-│   └── checkpoint/{code}_{market}.json  # 诊断检查点 (诊断中断恢复用，24h 自动清理)
-│   ├── backfill/progress.json      # 数据预采集进度 — JSON (v0.0.8+)
-│   ├── backtest/latest_result.json # 策略回测最新结果 — JSON (v0.0.8+)
-│   ├── batch/{date}/               # 批量评分按日分目录 (v0.0.8+)
-│   │   └── scores.jsonl            #   全量评分JSONL
-│   ├── batch/latest → {date}       #   符号链接指向最近一次
-│   ├── calibration/kelly.json      # 凯利公式校准表 — JSON (v0.0.8+)
-│   └── recommendations/            # 每日荐股 (v0.0.8+)
-│       ├── daily.jsonl             #   追加历史
-│       └── today.json              #   当日覆盖（快速读取）
+├── config/                     # 用户配置
+│   ├── config.json             # 主配置
+│   ├── watchlist/{M}.json      # 自选列表
+│   ├── profiles/{uid}.json     # 投资画像
+│   ├── portfolio.json          # 虚拟持仓
+│   └── alerts.json             # 价格预警
 │
-├── portfolio.json              # 虚拟持仓
-├── alerts.json                 # 价格预警
-└── config.json                 # 统一配置 (CLAUDE.md → env → sysprop)
+├── db/                         # 结构化数据库
+│   └── fundamentals.{mv.db,lock.db}  # H2 基本面
+│
+├── state/                      # Agent持久状态 (不可丢)
+│   ├── diagnosis/
+│   │   ├── history/{M}_{C}.jsonl      # 诊断历史
+│   │   ├── memory/{C}_{S}.json        # 反思记忆
+│   │   ├── index/{M}_{S}.jsonl        # 风格索引
+│   │   ├── checkpoint/{C}_{M}.json    # 诊断检查点
+│   │   ├── backfill/progress.json     # 回填进度
+│   │   ├── backtest/*.json            # 回测结果
+│   │   ├── calibration/weights/{S}.json # 权重校准
+│   │   └── recommendations/today.json # 每日荐股
+│   └── batch/{date}/scores.jsonl      # 批量评分按日分目录
+│
+├── log/                        # 日志 (运行时生成)
+│   ├── agent.log               # 全量日志 100MB轮转
+│   └── scheduler.log           # 调度器专用
+│
+└── run/                        # 运行时产物
+    └── agent.pid               # 进程PID
 ```
 
 ---
@@ -55,19 +53,19 @@
 
 | 规则 | 模式 | 示例 |
 |---|---|---|
-| **行情/K线** | `market/kline/{MARKET}/{TICKER}.bin` | `market/kline/CN/600519.bin` |
-| **反思记忆** | `diagnosis/memory/{TICKER}_{INVESTSTYLE}.json` | `diagnosis/memory/600519_value.json` |
-| **新闻缓存** | `market/news/{TICKER}.jsonl` | `market/news/600519.jsonl` |
-| **资金流缓存** | `market/fundflow/{TICKER}.jsonl` | `market/fundflow/600519.jsonl` |
-| **基本面缓存** | `market/fundamentals/{TICKER}.jsonl` | `market/fundamentals/600519.jsonl` |
-| **分析师预期** | `market/consensus/{TICKER}.jsonl` | `market/consensus/600519.jsonl` |
-| **公告缓存** | `market/announcements/{TICKER}.jsonl` | `market/announcements/600519.jsonl` |
-| **板块时序** | `market/sectors/{source}_{type}.jsonl` | `market/sectors/eastmoney_concept.jsonl` |
-| **自选列表** | `market/watchlist/{market_lower}.json` | `market/watchlist/cn.json` |
-| **股票名索引** | `market/stocks.jsonl` | `StockInfoIndex` 管理。全量A股(~6000只)，JSONL缓存，首次自动拉取 |
-| **诊断检查点** | `diagnosis/checkpoint/{code}_{market}.json` | 诊断中断后可从此恢复，24h 自动清理 |
-| **诊断历史** | `diagnosis/history/{MARKET}_{CODE}.jsonl` | `diagnosis/history/CN_600519.jsonl` — 每股票独立文件，按时间追加 |
-| **风格索引** | `diagnosis/index/{MARKET}_{STYLE}.jsonl` | `diagnosis/index/CN_value.jsonl` — 按投资风格组织，含 `code` + `date` + `decision` |
+| **行情/K线** | `cache/kline/{MARKET}/{TICKER}.bin` | `cache/kline/CN/600519.bin` |
+| **反思记忆** | `state/diagnosis/memory/{TICKER}_{INVESTSTYLE}.json` | `state/diagnosis/memory/600519_value.json` |
+| **新闻缓存** | `cache/news/{TICKER}.jsonl` | `cache/news/600519.jsonl` |
+| **资金流缓存** | `cache/fundflow/{TICKER}.jsonl` | `cache/fundflow/600519.jsonl` |
+| **基本面缓存** | `cache/fundamentals/{TICKER}.jsonl` | `cache/fundamentals/600519.jsonl` |
+| **分析师预期** | `cache/consensus/{TICKER}.jsonl` | `cache/consensus/600519.jsonl` |
+| **公告缓存** | `cache/announcements/{TICKER}.jsonl` | `cache/announcements/600519.jsonl` |
+| **板块时序** | `cache/sectors/{source}_{type}.jsonl` | `cache/sectors/eastmoney_concept.jsonl` |
+| **自选列表** | `config/watchlist/{market_lower}.json` | `config/watchlist/cn.json` |
+| **股票名索引** | `cache/stocks.jsonl` | `StockInfoIndex` 管理。全量A股(~6000只)，JSONL缓存，首次自动拉取 |
+| **诊断检查点** | `state/diagnosis/checkpoint/{code}_{market}.json` | 诊断中断后可从此恢复，24h 自动清理 |
+| **诊断历史** | `state/diagnosis/history/{MARKET}_{CODE}.jsonl` | `state/diagnosis/history/CN_600519.jsonl` — 每股票独立文件，按时间追加 |
+| **风格索引** | `state/diagnosis/index/{MARKET}_{STYLE}.jsonl` | `state/diagnosis/index/CN_value.jsonl` — 按投资风格组织，含 `code` + `date` + `decision` |
 | **持仓** | `portfolio.json` | 根目录单例 |
 | **预警** | `alerts.json` | 根目录单例 |
 | **配置** | `config.json` | 根目录单例 |
@@ -86,15 +84,15 @@
 | 数据类型 | 加载时机 | 缓存策略 | 查找复杂度 |
 |---|---|---|---|
 | K-line `.bin` | 首次查询时 `ByteBuffer.allocate()` + `FileChannel.read()` | 用后即弃（OS page cache 自动缓存；避免 Windows `MappedByteBuffer` 文件锁） | 二分搜索 O(log n) |
-| 记忆 `diagnosis/memory/*.json` | `DiagnosisMemory` 启动时全量加载到 `ConcurrentHashMap` | 内存常驻（总量 < 1MB） | O(1) |
+| 记忆 `state/diagnosis/memory/*.json` | `DiagnosisMemory` 启动时全量加载到 `ConcurrentHashMap` | 内存常驻（总量 < 1MB） | O(1) |
 | 自选 `.json` | `WatchlistStore` 构造时加载 | 内存常驻 | O(1) |
-| 诊断历史 `diagnosis/history/` | 按股票查询时 `Files.readAllLines()` | 用后即弃（单文件通常 <100行） | O(n) 扫描单文件 |
-| 风格索引 `diagnosis/index/` | `loadByStyle()` 时 `Files.readAllLines()` | 用后即弃 | O(n) 线性扫描 |
+| 诊断历史 `state/diagnosis/history/` | 按股票查询时 `Files.readAllLines()` | 用后即弃（单文件通常 <100行） | O(n) 扫描单文件 |
+| 风格索引 `state/diagnosis/index/` | `loadByStyle()` 时 `Files.readAllLines()` | 用后即弃 | O(n) 线性扫描 |
 | 持仓/预警/配置 `.json` | 构造时加载到内存 | 内存常驻 + 写时同步落盘 | O(1) |
 | 缓存 `.jsonl` (news/fundamentals/fundflow/consensus/announcements) | 按 asOfDate 查询时逐行扫描 | 用后即弃 | O(n) 线性扫描 |
 | 板块 `.jsonl` (sectors) | 按需查询 `Files.readAllLines()` | 用后即弃 | O(n) 线性扫描 |
-| 股票索引 `stocks.jsonl` | `StockInfoIndex` 首次查询时批量拉取并缓存 | 内存常驻 + JSONL 持久化 | O(1) HashMap |
-| 检查点 `diagnosis/checkpoint/*.json` | `DiagnosisCheckpoint` 按需读写 | 用后即弃（24h 自动清理） | O(1) 直接路径 |
+| 股票索引 `cache/stocks.jsonl` | `StockInfoIndex` 首次查询时批量拉取并缓存 | 内存常驻 + JSONL 持久化 | O(1) HashMap |
+| 检查点 `state/diagnosis/checkpoint/*.json` | `DiagnosisCheckpoint` 按需读写 | 用后即弃（24h 自动清理） | O(1) 直接路径 |
 
 ---
 
@@ -106,7 +104,7 @@
 
 ### 核心数据模型
 
-每股票一个 JSON 文件 `diagnosis/memory/{TICKER}.json`，包含完整诊断快照：
+每股票一个 JSON 文件 `state/diagnosis/memory/{TICKER}.json`，包含完整诊断快照：
 
 ```json
 {
@@ -158,7 +156,7 @@ Phase A (诊断完成时)                          Phase B (下次诊断/手动/
 |    -> reportsJson        |  --pending-->  |    用 pending.date 查收盘价     |
 | 2. 快照前次反思到         |                | 2. fetchCurrentPrice(今日)      |
 |    lastReflections       |                | 3. rawReturn = (now-then)/then |
-| 3. 写 diagnosis/memory/*.json|                | 4. benchmarkReturn             |
+| 3. 写 state/diagnosis/memory/*.json|                | 4. benchmarkReturn             |
 |    {pending: true}       |                |    - CN -> 沪深300(000300)     |
 | 4. 轮转: 超 maxEntries(50)|                |    - US -> SPY                 |
 |    的 resolved 条目被清理 |                |    - HK -> HSI                 |

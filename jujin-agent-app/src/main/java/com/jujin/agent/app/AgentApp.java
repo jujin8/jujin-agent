@@ -68,7 +68,7 @@ public final class AgentApp {
             try { Files.deleteIfExists(PID_FILE); } catch (Exception ignored) {}
         }));
 
-        System.out.println("Freeway Agent started on http://localhost:8080");
+        System.out.println("jujin-agent started on http://localhost:8080");
         System.out.println("  PID: " + ProcessHandle.current().pid());
         System.out.println(
             "  LLM: " +
