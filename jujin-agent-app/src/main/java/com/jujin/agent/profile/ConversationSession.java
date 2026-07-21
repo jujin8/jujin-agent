@@ -10,7 +10,7 @@ import java.util.UUID;
  *
  * <p>追踪用户在画像构建流程中的进度和答案。
  */
-public class ConversationSession {
+public final class ConversationSession {
 
     private final String sessionId;
     private final String userId;
