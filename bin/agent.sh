@@ -1,0 +1,112 @@
+#!/bin/bash
+# jujin-agent daemon control
+# Usage: bin/agent.sh {start|stop|restart|status|log}
+set -e
+
+APP_DIR="$(cd "$(dirname "$0")/.." && pwd)"
+DATA_DIR="$HOME/.jujin-agent"
+PID_FILE="$DATA_DIR/run/agent.pid"
+LOG_DIR="$DATA_DIR/log"
+JAR="$APP_DIR/jujin-agent-app/target/jujin-agent.jar"
+
+# ── helpers ──────────────────────────────────────────────
+
+running() {
+    [ -f "$PID_FILE" ] && kill -0 "$(cat "$PID_FILE")" 2>/dev/null
+}
+
+health() {
+    curl -sf http://localhost:8080/healthz >/dev/null 2>&1
+}
+
+# ── build ────────────────────────────────────────────────
+
+build() {
+    if [ ! -f "$JAR" ]; then
+        echo "Building $JAR ..."
+        cd "$APP_DIR" && mvn -pl jujin-agent-app package -DskipTests -q
+    fi
+}
+
+# ── commands ─────────────────────────────────────────────
+
+cmd_start() {
+    if running && health; then
+        echo "agent already running (PID $(cat "$PID_FILE"))"
+        return 0
+    fi
+    build
+    mkdir -p "$DATA_DIR"/{run,log}
+    echo "Starting jujin-agent ..."
+    nohup java -jar "$JAR" > "$LOG_DIR/stdout.log" 2>&1 &
+    # Wait for health
+    for i in $(seq 1 30); do
+        sleep 1
+        if health; then
+            echo "Started (PID $(cat "$PID_FILE" 2>/dev/null || echo $!))"
+            return 0
+        fi
+    done
+    echo "ERROR: agent did not become healthy within 30s"
+    return 1
+}
+
+cmd_stop() {
+    if ! running; then
+        echo "agent not running"
+        rm -f "$PID_FILE"
+        return 0
+    fi
+    local pid=$(cat "$PID_FILE")
+    echo "Stopping agent (PID $pid) ..."
+    kill "$pid" 2>/dev/null || true
+    for i in $(seq 1 15); do
+        running || { echo "Stopped"; rm -f "$PID_FILE"; return 0; }
+        sleep 1
+    done
+    echo "Force killing ..."
+    kill -9 "$pid" 2>/dev/null || true
+    rm -f "$PID_FILE"
+    echo "Stopped"
+}
+
+cmd_restart() {
+    cmd_stop
+    sleep 1
+    cmd_start
+}
+
+cmd_status() {
+    if running; then
+        local pid=$(cat "$PID_FILE")
+        echo "agent running (PID $pid)"
+        if health; then
+            echo "health: ok"
+        else
+            echo "health: degraded (port not responding)"
+        fi
+        # Show scheduler if available
+        curl -sf http://localhost:8080/api/scheduler | python3 -m json.tool 2>/dev/null || true
+    else
+        echo "agent stopped"
+        rm -f "$PID_FILE"
+    fi
+}
+
+cmd_log() {
+    tail -f "$LOG_DIR/agent.log"
+}
+
+# ── main ─────────────────────────────────────────────────
+
+case "${1:-}" in
+    start)    cmd_start ;;
+    stop)     cmd_stop ;;
+    restart)  cmd_restart ;;
+    status)   cmd_status ;;
+    log)      cmd_log ;;
+    *)
+        echo "Usage: $0 {start|stop|restart|status|log}"
+        exit 1
+        ;;
+esac

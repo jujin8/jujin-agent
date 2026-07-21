@@ -84,7 +84,7 @@ export const useMarketStore = defineStore('market', () => {
 
   // ── Data collection ───────────────────────────────────
   async function collectData() {
-    const r = await fetch(`${apiBase}/data/collect`, { method: 'POST' })
+    const r = await fetch(`${apiBase}/scheduler/collect/run`, { method: 'POST' })
     return await r.json()
   }
 
