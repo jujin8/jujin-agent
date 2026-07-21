@@ -5,7 +5,7 @@ import com.jujin.agent.data.WebhookClient;
 import com.jujin.agent.profile.ProfileGuidanceAgent;
 import com.jujin.agent.profile.ProfileHandlers;
 import com.jujin.freeway.http.filter.ExceptionMapper;
-import com.jujin.freeway.http.filter.HealthCheck;
+import com.jujin.agent.app.ConfigBootstrap;
 import com.jujin.freeway.http.route.Route;
 import com.jujin.freeway.http.sse.SseEmitter;
 import com.jujin.freeway.http.staticfile.StaticResourceMount;
@@ -152,13 +152,6 @@ public final class AppModule implements ModuleEx {
                 ex.getMessage() != null ? ex.getMessage() : "internal error");
             ctx.sendJson(500, msg);
             return true;
-        });
-
-        // ── Health checks (aggregated at /health by HealthFilter) ──
-        binder.contribute(HealthCheck.class).add("server", () -> {
-            var m = new LinkedHashMap<String, Object>();
-            m.put("status", "ok");
-            return m;
         });
 
         // ── Static frontend (SPA fallthrough) ───────────────

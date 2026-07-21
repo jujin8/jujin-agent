@@ -6,9 +6,19 @@ import com.jujin.freeway.boot.FreewayApp;
 import com.jujin.freeway.flow.FlowModule;
 import com.jujin.freeway.http.HttpModule;
 
+import java.nio.file.Files;
+import java.nio.file.Path;
+
 public final class AgentApp {
 
+    private static final Path RUN_DIR = Path.of(
+        System.getProperty("user.home"), ".jujin-agent", "run");
+    private static final Path PID_FILE = RUN_DIR.resolve("agent.pid");
+
     public static void main(String[] args) throws Exception {
+        // ── Create run directory early (PID file, lock files) ──
+        Files.createDirectories(RUN_DIR);
+
         // ── Embedded H2 defaults (only if not explicitly configured) ──
         setDefault("freeway.db.url",
             "jdbc:h2:file:" + System.getProperty("user.home")
@@ -19,9 +29,8 @@ public final class AgentApp {
 
         // ── Logging defaults (Freeway's JULEnhancer activates file logging
         //     during FreewayApp class loading via static initializer) ──────
-        var logDir = java.nio.file.Path.of(
-            System.getProperty("user.home"), ".jujin-agent", "log");
-        try { java.nio.file.Files.createDirectories(logDir); } catch (Exception ignored) {}
+        var logDir = Path.of(System.getProperty("user.home"), ".jujin-agent", "log");
+        try { Files.createDirectories(logDir); } catch (Exception ignored) {}
         // Set system properties BEFORE FreewayApp.of() triggers JULEnhancer
         setDefault("freeway.log.file", logDir.resolve("agent.log").toString());
         setDefault("freeway.log.file.max-size", "104857600");
@@ -39,11 +48,27 @@ public final class AgentApp {
             .config(new AgentConfigLoader())
             .start();
 
+        // ── PID file ──────────────────────────────────────────
+        writePid(ProcessHandle.current().pid());
+
+        // ── Shutdown hook: clean PID file ─────────────────────
+        Runtime.getRuntime().addShutdownHook(new Thread(() -> {
+            try { Files.deleteIfExists(PID_FILE); } catch (Exception ignored) {}
+        }));
+
         System.out.println("Freeway Agent started on http://localhost:8080");
+        System.out.println("  PID: " + ProcessHandle.current().pid());
         System.out.println(
             "  LLM: " +
                 (ConfigBootstrap.resolveApiKey() != null ? "enabled" : "disabled")
         );
+    }
+
+    private static void writePid(long pid) {
+        try { Files.writeString(PID_FILE, String.valueOf(pid)); }
+        catch (Exception e) {
+            System.err.println("Failed to write PID file: " + e.getMessage());
+        }
     }
 
     /** Set a system property only if no existing value in the config cascade. */
