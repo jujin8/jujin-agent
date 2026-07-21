@@ -130,19 +130,13 @@ public class Fa implements Runnable {
     static class Quote implements Runnable {
         @CommandLine.Parameters(paramLabel = "CODE") String code;
         @Override public void run() {
-            String json = get(qPath(code));
-            if (json == null) return;
-            if (json.contains("\"error\"")) { err(json); return; }
-            String name = attr(json, "name"), c = attr(json, "code"), m = attr(json, "market");
-            println(GREEN + BOLD + "━━━ " + name + " (" + c + ") [" + m + "]" + RESET);
-            println("现价:   " + attr(json, "curPrice") + "  昨收: " + attr(json, "lastClose"));
-            println("最高:   " + attr(json, "high") + "  最低: " + attr(json, "low"));
-            if (!attr(json, "pe").isEmpty()) println("PE:     " + attr(json, "pe") + "  PB: " + attr(json, "pb"));
-            if (!attr(json, "peTtm").isEmpty()) println("PE(TTM): " + attr(json, "peTtm"));
-            if (!attr(json, "marketCap").isEmpty()) println("市值:   " + fmtCap(attr(json, "marketCap")));
-            if (!attr(json, "changePct").isEmpty()) println("涨跌:   " + attr(json, "changePct") + "%");
-            if (!attr(json, "volume").isEmpty()) println("成交量: " + attr(json, "volume"));
-            if (!attr(json, "high52w").isEmpty()) println("52周高: " + attr(json, "high52w") + "  52周低: " + attr(json, "low52w"));
+            var q = ApiClient.quote(code);
+            if (q == null) { println(RED + "查询失败" + RESET); return; }
+            println(GREEN + BOLD + "━━━ " + q.name() + " (" + q.code() + ") [" + q.market() + "]" + RESET);
+            println("现价:   " + fmt(q.price()) + "  昨收: " + fmt(q.prevClose()));
+            println("最高:   " + fmt(q.high()) + "  最低: " + fmt(q.low()));
+            println("PE:     " + fmt(q.pe()) + "  PB: " + fmt(q.pb()));
+            println("PE(TTM): " + fmt(q.peTtm()));
         }
     }
 
@@ -704,12 +698,11 @@ public class Fa implements Runnable {
     @Command(name = "metrics", description = "系统指标")
     static class Metrics implements Runnable {
         @Override public void run() {
-            String json = get("/metrics");
-            if (json == null) return;
+            var m = ApiClient.metrics();
+            if (m == null) { println(RED + "查询失败" + RESET); return; }
             println(BOLD + "━━━ 系统指标 ━━━" + RESET);
-            println("诊股次数: " + extractStr(json, "analysis_count"));
-            println("LLM:      " + extractStr(json, "llm"));
-            println("辩论轮次: " + extractStr(json, "debate_rounds") + "  风险轮次: " + extractStr(json, "risk_rounds"));
+            println("诊股次数: " + m.analysisCount());
+            println("辩论轮次: " + m.debateRounds() + "  风险轮次: " + m.riskRounds());
         }
     }
 
@@ -1482,5 +1475,6 @@ public class Fa implements Runnable {
         if (!help.isBlank()) println(YELLOW + help + RESET);
     }
 
+    static String fmt(double v) { return String.format("%.2f", v); }
     static void println(String s) { System.out.println(s); }
 }

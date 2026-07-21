@@ -10,6 +10,7 @@ import java.net.http.HttpResponse;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 
 /**
  * Typed API client for the jujin-agent backend.
@@ -96,7 +97,7 @@ public final class ApiClient {
             return new Quote(
                 nvl(o.getString("code")), nvl(o.getString("name")),
                 nvl(o.getString("market")),
-                ndv(o.getDouble("price")), ndv(o.getDouble("prevClose")),
+                ndv(o.getDouble("curPrice")), ndv(o.getDouble("lastClose")),
                 ndv(o.getDouble("high")), ndv(o.getDouble("low")),
                 ndv(o.getDouble("pe")), ndv(o.getDouble("pb")),
                 ndv(o.getDouble("peTtm")));
@@ -448,6 +449,243 @@ public final class ApiClient {
                 nvl(o.getString("tradingPlan")), nvl(o.getString("riskDebateSummary")));
         } catch (Exception e) { return null; }
     }
+
+    // ── K-line ───────────────────────────────────────────────
+
+    public record KLineBar(String date, double open, double high, double low,
+                            double close, long volume, double amount) {}
+
+    public static List<KLineBar> kline(String code, String market) {
+        var prefix = "CN".equals(market) ? "" : "/" + market.toLowerCase();
+        var json = get(prefix + "/quote/" + code + "/kline");
+        if (json == null) return List.of();
+        var list = new ArrayList<KLineBar>();
+        for (var o : array(json, null)) list.add(new KLineBar(
+            nvl(o.getString("date")), ndv(o.getDouble("open")), ndv(o.getDouble("high")),
+            ndv(o.getDouble("low")), ndv(o.getDouble("close")),
+            (long)ndv(o.getDouble("volume")), ndv(o.getDouble("amount"))));
+        return list;
+    }
+
+    // ── Indicator ─────────────────────────────────────────────
+
+    public record IndicatorResult(String name, List<String> labels, List<Double> values) {}
+
+    public static IndicatorResult indicator(String code, String name, String market) {
+        var prefix = "CN".equals(market) ? "/cn" : "/" + market.toLowerCase();
+        var json = get(prefix + "/indicator/" + code + "/" + name);
+        if (json == null) return null;
+        try {
+            var o = JsonUtils.parseObject(json);
+            var labels = new ArrayList<String>(); var vals = new ArrayList<Double>();
+            var la = o.getArray("labels"); if (la != null) for (int i=0;i<la.size();i++) labels.add(la.getString(i));
+            var va = o.getArray("values"); if (va != null) for (int i=0;i<va.size();i++) vals.add(ndv(va.getDouble(i)));
+            return new IndicatorResult(nvl(o.getString("name")), labels, vals);
+        } catch (Exception e) { return null; }
+    }
+
+    // ── Portfolio ─────────────────────────────────────────────
+
+    public record PortfolioHolding(String code, String name, double shares, double avgCost,
+                                     double price, double returnPct, double weight) {}
+
+    public static List<PortfolioHolding> portfolio() {
+        var json = get("/portfolio");
+        if (json == null) return List.of();
+        var list = new ArrayList<PortfolioHolding>();
+        var holdings = array(json, "holdings");
+        for (var o : holdings) list.add(new PortfolioHolding(
+            nvl(o.getString("code")), nvl(o.getString("name")),
+            ndv(o.getDouble("shares")), ndv(o.getDouble("avgCost")),
+            ndv(o.getDouble("price")), ndv(o.getDouble("returnPct")),
+            ndv(o.getDouble("weight"))));
+        return list;
+    }
+
+    // ── Watchlist overview ────────────────────────────────────
+
+    public record OverviewStock(String code, String name, double price, double changePct,
+                                  double pe, String decision, int confidence) {}
+
+    public static List<OverviewStock> overview(String market) {
+        var json = get("/watchlist/overview/" + market);
+        if (json == null) return List.of();
+        var list = new ArrayList<OverviewStock>();
+        for (var o : array(json, "stocks")) list.add(new OverviewStock(
+            nvl(o.getString("code")), nvl(o.getString("name")),
+            ndv(o.getDouble("price")), ndv(o.getDouble("changePct")),
+            ndv(o.getDouble("pe")), nvl(o.getString("decision")),
+            nvlInt(o.getInt("confidence"))));
+        return list;
+    }
+
+    // ── Screen ────────────────────────────────────────────────
+
+    public record ScreenSignal(String code, String name, String signal, double score, String reason) {}
+
+    public static List<ScreenSignal> screen() {
+        var json = get("/screen");
+        if (json == null) return List.of();
+        var list = new ArrayList<ScreenSignal>();
+        for (var o : array(json, null)) list.add(new ScreenSignal(
+            nvl(o.getString("code")), nvl(o.getString("name")),
+            nvl(o.getString("signal")), ndv(o.getDouble("score")),
+            nvl(o.getString("reason"))));
+        return list;
+    }
+
+    // ── Pulse ─────────────────────────────────────────────────
+
+    public static String pulse(String code) {
+        var json = get("/pulse/" + code);
+        return json;
+    }
+
+    // ── DAG ───────────────────────────────────────────────────
+
+    public static String dag() { return get("/dag"); }
+
+    // ── DataFeed ──────────────────────────────────────────────
+
+    public static List<DataFeedStatus> dataFeedDetail() { return dataFeedHealth(); }
+
+    // ── Status ────────────────────────────────────────────────
+
+    public static String status() { return call("/analysis/health", "GET", 5000); }
+
+    // ── Metrics ───────────────────────────────────────────────
+
+    public record SysMetrics(int analysisCount, int debateRounds, int riskRounds) {}
+
+    public static SysMetrics metrics() {
+        var json = get("/metrics");
+        if (json == null) return null;
+        try {
+            var o = JsonUtils.parseObject(json);
+            return new SysMetrics(nvlInt(o.getInt("analysis_count")),
+                nvlInt(o.getInt("debate_rounds")), nvlInt(o.getInt("risk_rounds")));
+        } catch (Exception e) { return null; }
+    }
+
+    // ── Memory ────────────────────────────────────────────────
+
+    public static List<MemoryItem> memoryGet(String code) {
+        var json = code != null ? get("/memory/" + code) : get("/memory");
+        if (json == null) return List.of();
+        if (code != null) {
+            try {
+                var o = JsonUtils.parseObject(json);
+                return o != null ? List.of(new MemoryItem(
+                    nvl(o.getString("code")), nvl(o.getString("investStyle")),
+                    nvl(o.getString("decision")), nvlInt(o.getInt("confidence")),
+                    nvl(o.getString("date")), o.getBoolean("pending") != null && o.getBoolean("pending"),
+                    nvl(o.getString("rawReturn")), nvl(o.getString("reflection")))) : List.of();
+            } catch (Exception e) { return List.of(); }
+        }
+        return memoryList();
+    }
+
+    public static String memoryReflect(String code) {
+        return post("/memory/" + code + "/reflect");
+    }
+
+    public static String memoryDelete(String code) {
+        return call("/memory/" + code, "DELETE", 10000);
+    }
+
+    // ── History ───────────────────────────────────────────────
+
+    public record HistoryEntry(String code, String date, String decision,
+                                int confidence, double rawReturn) {}
+
+    public static List<HistoryEntry> history(String code, int limit) {
+        var path = code != null ? "/analysis/" + code + "/history?limit=" + limit
+            : "/analysis/history?limit=" + limit;
+        var json = get(path);
+        if (json == null) return List.of();
+        var list = new ArrayList<HistoryEntry>();
+        var key = code != null ? "entries" : "results";
+        for (var o : array(json, key)) list.add(new HistoryEntry(
+            nvl(o.getString("code")), nvl(o.getString("date")),
+            nvl(o.getString("decision")), nvlInt(o.getInt("confidence")),
+            ndv(o.getDouble("rawReturn"))));
+        return list;
+    }
+
+    public static DiagResult rerun(String code) {
+        var json = post("/analysis/" + code + "/rerun");
+        return parseDiagResult(json);
+    }
+
+    // ── Trend ─────────────────────────────────────────────────
+
+    public static String trend(String code) { return get("/analysis/" + code + "/trend"); }
+
+    // ── Health-all ────────────────────────────────────────────
+
+    public static String healthAll() { return get("/health/all"); }
+
+    // ── Stats ─────────────────────────────────────────────────
+
+    public static String analysisStats() { return get("/analysis/stats"); }
+
+    // ── Recent ────────────────────────────────────────────────
+
+    public static List<HistoryEntry> recent(int limit) {
+        return history(null, limit);
+    }
+
+    // ── Data stats ────────────────────────────────────────────
+
+    public record DataStats(String code, int bars, String storePath) {}
+
+    public static DataStats dataStats() {
+        var json = get("/data/stats");
+        if (json == null) return null;
+        try {
+            var o = JsonUtils.parseObject(json);
+            return new DataStats(nvl(o.getString("code")),
+                nvlInt(o.getInt("bars")), nvl(o.getString("storePath")));
+        } catch (Exception e) { return null; }
+    }
+
+    // ── Data freshness ────────────────────────────────────────
+
+    public static List<String> dataFreshness() {
+        var json = get("/data/freshness");
+        return json != null ? array(json, null).stream()
+            .map(o -> nvl(o.getString("code")) + " " + nvl(o.getString("name"))
+                + " " + nvl(o.getString("latestDate")) + " " + nvl(o.getString("status")))
+            .toList() : List.of();
+    }
+
+    // ── Collect ───────────────────────────────────────────────
+
+    /** POST /api/scheduler/collect/run — idempotent manual trigger */
+    public static Map<String, Object> collectRun() {
+        var json = post("/scheduler/collect/run");
+        if (json == null) return Map.of("status", "error");
+        try {
+            var o = JsonUtils.parseObject(json);
+            return Map.of("status", nvl(o.getString("status")),
+                "durationMs", o.getDouble("durationMs"));
+        } catch (Exception e) { return Map.of("status", "error"); }
+    }
+
+    // ── Profile ───────────────────────────────────────────────
+
+    public static String profileGet() { return get("/profile"); }
+
+    // ── Weights ───────────────────────────────────────────────
+
+    public static String weightsGet() { return get("/batch/weights"); }
+    public static String weightsReset(String strategy) {
+        return post("/batch/weights/reset?strategy=" + strategy);
+    }
+
+    // ── Backtest latest ───────────────────────────────────────
+
+    public static String backtestLatest() { return get("/backtest/latest"); }
 
     // ── Health ─────────────────────────────────────────────────
 
