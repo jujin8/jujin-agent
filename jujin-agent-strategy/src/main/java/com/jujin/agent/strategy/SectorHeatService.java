@@ -44,8 +44,8 @@ public final class SectorHeatService {
     public SectorHeatService(@Inject("appDir") Path baseDir,
                               StockInfoIndex stockInfoIndex,
                               StockInfoEnricher stockInfoEnricher) {
-        this.marketDir = baseDir.resolve("market/sectors");
-        this.infoFile = baseDir.resolve("market/stock_info.jsonl");
+        this.marketDir = baseDir.resolve("cache/sectors");
+        this.infoFile = baseDir.resolve("cache/stock_info.jsonl");
         this.stockInfoIndex = stockInfoIndex;
         this.stockInfoEnricher = stockInfoEnricher;
     }

@@ -192,7 +192,7 @@ public final class RecommendationService {
         if (!Files.exists(link)) return List.of();
         try {
             var dateDir = Files.readSymbolicLink(link);
-            var scoresFile = appDir.resolve("diagnosis/batch").resolve(dateDir).resolve("scores.jsonl");
+            var scoresFile = appDir.resolve("state/batch").resolve(dateDir).resolve("scores.jsonl");
             if (!Files.exists(scoresFile)) return List.of();
             var all = Files.readAllLines(scoresFile);
             return all.stream()
@@ -231,7 +231,7 @@ public final class RecommendationService {
     /** 持久化荐股。 */
     private void persist(DailyRecommendation rec, List<StockScore> scores) {
         try {
-            var dir = appDir.resolve("diagnosis/recommendations");
+            var dir = appDir.resolve("state/recommendations");
             Files.createDirectories(dir);
             var json = JsonUtils.stringify(rec.toJson());
             Files.writeString(dir.resolve("daily.jsonl"),

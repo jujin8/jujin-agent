@@ -26,9 +26,9 @@ final class DiagnosisCheckpoint {
 
     private static final Logger LOG = LoggerFactory.getLogger(DiagnosisCheckpoint.class);
     private static final Path DIR = Path.of(System.getProperty("user.home"),
-        ".freeway-agent", "diagnosis", "checkpoint");
+        ".jujin-agent", "state", "diagnosis", "checkpoint");
     private static final Path OLD_DIR = Path.of(System.getProperty("user.home"),
-        ".freeway-agent", "market", "checkpoint");
+        ".jujin-agent", "cache", "checkpoint");
 
     /** Max age for checkpoint files — older files are considered abandoned. */
     private static final Duration MAX_AGE = Duration.ofHours(24);

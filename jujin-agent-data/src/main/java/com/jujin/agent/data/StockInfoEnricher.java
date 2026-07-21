@@ -53,7 +53,7 @@ public final class StockInfoEnricher {
     @Inject
     public StockInfoEnricher(@Inject("appDir") Path baseDir, @Inject FuyaoClient fuyaoClient) {
         this.fuyaoClient = fuyaoClient;
-        this.infoFile = baseDir.resolve("market").resolve("stock_info.jsonl");
+        this.infoFile = baseDir.resolve("cache").resolve("stock_info.jsonl");
     }
 
     // ═══════════════════════════════════════════════════════════════

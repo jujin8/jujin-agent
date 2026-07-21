@@ -55,7 +55,7 @@ public final class PortfolioService {
                                   BigDecimal totalValue, BigDecimal pnl, double pnlPct) {}
 
     public PortfolioService(@Inject("appDir") Path baseDir) {
-        this.file = baseDir.resolve("portfolio.json");
+        this.file = baseDir.resolve("config/portfolio.json");
         load();
     }
 

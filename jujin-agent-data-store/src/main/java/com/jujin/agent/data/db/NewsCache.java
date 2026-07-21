@@ -31,7 +31,7 @@ public final class NewsCache extends JsonlCacheBase {
 
     @com.jujin.freeway.ioc.annotation.Inject
     public NewsCache(@com.jujin.freeway.ioc.annotation.Inject("appDir") Path baseDir) {
-        this.dir = baseDir.resolve("market/news");
+        this.dir = baseDir.resolve("cache/news");
         try { Files.createDirectories(dir); } catch (IOException ignored) {}
     }
 

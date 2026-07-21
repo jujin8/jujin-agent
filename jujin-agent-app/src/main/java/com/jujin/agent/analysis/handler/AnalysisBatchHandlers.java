@@ -261,7 +261,7 @@ public final class AnalysisBatchHandlers {
         @Override public void handle(HttpContext ctx) throws Exception {
             try {
                 var f = java.nio.file.Path.of(
-                    System.getProperty("user.home"), ".freeway-agent",
+                    System.getProperty("user.home"), ".jujin-agent", "state",
                     "diagnosis/backtest/latest_result.json");
                 if (!java.nio.file.Files.exists(f)) {
                     ctx.sendJson(404, Map.of("error", "no backtest result"));

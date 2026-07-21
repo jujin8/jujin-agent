@@ -32,7 +32,7 @@ public final class AlertService {
     private final Path file;
 
     public AlertService(@Inject("appDir") Path baseDir) {
-        this.file = baseDir.resolve("alerts.json");
+        this.file = baseDir.resolve("config/alerts.json");
         load();
     }
 

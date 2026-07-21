@@ -18,7 +18,7 @@ import java.util.List;
 import java.util.Map;
 
 @Command(name = "fa", version = "0.0.2",
-         description = "Freeway Agent CLI — multi-market stock analysis",
+         description = "jujin-agent CLI — multi-market stock analysis",
          subcommands = {
              Fa.Diagnose.class, Fa.Quote.class, Fa.KLine.class,
              Fa.Indicator.class, Fa.Search.class, Fa.Watchlist.class,
@@ -952,10 +952,16 @@ public class Fa implements Runnable {
                 println("策略: " + (strategy != null ? strategy : "全部"));
                 var scores = extractArray(json, "scores");
                 if (scores.isEmpty()) { println(YELLOW + "暂无评分数据" + RESET); return; }
+                // 根据策略选正确的综合分字段
+                String scoreField = strategy != null ? switch (strategy) {
+                    case "momentum" -> "momentumScore";
+                    case "garp" -> "garpScore";
+                    default -> "valueScore";
+                } : "valueScore";
                 for (int i = 0; i < scores.size() && i < topN; i++) {
                     String s = scores.get(i);
                     String c = extractStr(s, "code"), n = extractStr(s, "name");
-                    String comp = extractStr(s, "compositeScore"), tech = extractStr(s, "techScore");
+                    String comp = extractStr(s, scoreField), tech = extractStr(s, "techScore");
                     String fund = extractStr(s, "fundamentalScore");
                     double cs = comp.isEmpty() ? 0 : Double.parseDouble(comp);
                     String color = cs >= 70 ? GREEN : cs >= 55 ? YELLOW : RESET;

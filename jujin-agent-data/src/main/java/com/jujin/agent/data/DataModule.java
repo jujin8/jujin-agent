@@ -25,6 +25,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.io.IOException;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.LocalTime;
 import java.util.*;
@@ -43,7 +44,13 @@ public final class DataModule implements ModuleEx {
 
     @Override
     public void bind(Binder b) {
-        var appDir = Path.of(System.getProperty("user.home"), ".freeway-agent");
+        var appDir = Path.of(System.getProperty("user.home"), ".jujin-agent");
+        var legacyDir = Path.of(System.getProperty("user.home"), ".freeway-agent");
+        // 首次启动时：若新目录不存在但旧目录有数据，symlink 保证旧数据可见
+        if (Files.notExists(appDir) && Files.isDirectory(legacyDir)) {
+            try { Files.createSymbolicLink(appDir, legacyDir); }
+            catch (Exception e) { appDir = legacyDir; }
+        }
 
         // DbModule 由 SPI 自动加载 (META-INF/services/...ModuleEx)
         // H2 默认配置在 AgentConfigLoader + AgentApp 中提供

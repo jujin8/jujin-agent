@@ -20,7 +20,7 @@ public final class BacktestSerializer {
 
     @Inject
     public BacktestSerializer(@Inject("appDir") Path appDir) {
-        this.outputDir = appDir.resolve("diagnosis/backtest");
+        this.outputDir = appDir.resolve("state/diagnosis/backtest");
     }
 
     /** 持久化完整的回测结果。 */

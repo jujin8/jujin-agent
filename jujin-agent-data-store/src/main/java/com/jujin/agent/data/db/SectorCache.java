@@ -40,7 +40,7 @@ public final class SectorCache extends JsonlCacheBase {
 
     @com.jujin.freeway.ioc.annotation.Inject
     public SectorCache(@com.jujin.freeway.ioc.annotation.Inject("appDir") Path baseDir) {
-        this.dir = baseDir.resolve("market/sectors");
+        this.dir = baseDir.resolve("cache/sectors");
         try { Files.createDirectories(dir); } catch (IOException ignored) {}
     }
 
