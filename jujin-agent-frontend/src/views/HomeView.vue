@@ -147,7 +147,7 @@
           <div class="bt-metric"><span class="bt-label">胜率</span><span class="bt-val">{{ fmtPct(btResult.metrics?.winRate) }}</span></div>
         </div>
         <div v-if="btLoading" style="padding:20px;text-align:center;color:#888">回测计算中（约 1-2 分钟）...</div>
-        <div v-if="btResult?.periods?.length" style="margin-top:8px">
+        <div v-if="btResult?.records?.length" style="margin-top:8px">
           <NDataTable size="small" :columns="btPeriodColumns" :data="btPeriodData" :max-height="200" />
         </div>
       </NCard>
@@ -228,9 +228,14 @@ async function runBatch() {
   batchLoading.value = true
   batchResult.value = null
   try {
-    await fetch('/api/batch/run', { method: 'POST' })
+    const r0 = await fetch('/api/batch/run', { method: 'POST' })
+    if (r0.status === 409) throw new Error('已有评分任务在运行，请稍候')
+    if (!r0.ok) {
+      const err = await r0.json().catch(() => ({}))
+      throw new Error(err.error || '评分启动失败')
+    }
     const r = await fetch('/api/batch/recommendations')
-    if (!r.ok) throw new Error('评分失败')
+    if (!r.ok) throw new Error('评分完成但荐股数据不可用')
     const data = await r.json()
     batchResult.value = data
     batchDate.value = data.date || new Date().toLocaleDateString('zh-CN')
@@ -255,15 +260,15 @@ const btResult = ref<any>(null)
 
 const btPeriodColumns: DataTableColumns = [
   { title:'日期', key:'date', width:88 },
-  { title:'组合净值', key:'portfolioNav', width:80, render:(r: any) => r.portfolioNav?.toFixed?.(4) },
+  { title:'组合净值', key:'nav', width:80, render:(r: any) => r.nav?.toFixed?.(4) },
   { title:'基准净值', key:'benchmarkNav', width:80, render:(r: any) => r.benchmarkNav?.toFixed?.(4) },
-  { title:'本期收益', key:'periodReturn', width:72, render:(r: any) => h('span',{
-    style:{color:r.periodReturn >= 0 ? '#d03050' : '#18a058'}
-  }, (r.periodReturn >= 0 ? '+' : '') + (r.periodReturn * 100)?.toFixed?.(1) + '%') },
-  { title:'基准收益', key:'benchReturn', width:72, render:(r: any) => ((r.benchReturn * 100)?.toFixed?.(1) ?? '') + '%' },
-  { title:'持仓', key:'holdings', ellipsis:{tooltip:true}, render:(r: any) => r.holdings?.length ?? 0 },
+  { title:'仓位%', key:'weight', width:68,
+    render:(r: any) => r.nav > 0 ? ((r.positionValue / r.nav) * 100).toFixed(1) + '%' : '-' },
+  { title:'现金%', key:'cash', width:68,
+    render:(r: any) => r.nav > 0 ? ((r.cash / r.nav) * 100).toFixed(1) + '%' : '-' },
+  { title:'持仓数', key:'positionCount', width:56 },
 ]
-const btPeriodData = computed(() => btResult.value?.periods?.slice() ?? [])
+const btPeriodData = computed(() => btResult.value?.records?.slice() ?? [])
 
 function fmtPct(v: any) {
   if (v == null) return '-'

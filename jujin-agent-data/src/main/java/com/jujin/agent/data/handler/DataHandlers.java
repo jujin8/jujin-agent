@@ -5,6 +5,7 @@ import com.jujin.agent.data.db.DataBackfillService;
 import com.jujin.agent.data.db.DataCollector;
 import com.jujin.agent.data.db.DataReadinessChecker;
 import com.jujin.agent.data.db.SectorCollector;
+import com.jujin.agent.data.FundamentalsRefreshService;
 import com.jujin.agent.data.db.KlineStore;
 import com.jujin.agent.data.SectorAccelerationService;
 import com.jujin.agent.data.SectorDerivedService;
@@ -96,18 +97,26 @@ public final class DataHandlers {
         private final DataCollector col;
         private final SectorCollector secCol;
         private final SectorDerivedService derivedService;
-        public DataCollect(@Inject DataCollector col, @Inject SectorCollector secCol, @Inject SectorDerivedService derivedService) {
+        private final FundamentalsRefreshService fundamentalsService;
+        public DataCollect(@Inject DataCollector col, @Inject SectorCollector secCol,
+                           @Inject SectorDerivedService derivedService,
+                           @Inject FundamentalsRefreshService fundamentalsService) {
             this.col = col; this.secCol = secCol; this.derivedService = derivedService;
+            this.fundamentalsService = fundamentalsService;
         }
         @Override public void handle(HttpContext ctx) throws Exception {
             String code = queryParam(ctx, "code");
             if (code != null && !code.isBlank()) {
                 int n = col.collectOne(code);
+                fundamentalsService.refreshAll(Set.of(code));
                 ctx.sendJson(200, Map.of("collected", n, "code", code));
             } else {
                 int count = col.collectAll();
                 int sec = secCol.collectAll();
                 if (sec == 0) sec = derivedService.deriveAndStore();
+                // 异步触发基本面采集
+                var watchlist = col.watchlist();
+                fundamentalsService.refreshAll(watchlist);
                 ctx.sendJson(200, Map.of("collected", count, "watchlist", col.watchlist().size(),
                     "sectors", sec));
             }

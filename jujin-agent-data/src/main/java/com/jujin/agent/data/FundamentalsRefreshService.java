@@ -7,6 +7,7 @@ import org.slf4j.LoggerFactory;
 
 import java.io.IOException;
 import java.time.Instant;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicInteger;
 
@@ -87,5 +88,51 @@ public final class FundamentalsRefreshService {
     /** 重置批跑计数器(新的批量评分开始时调用)。 */
     public void resetBatch() {
         batchCount.set(0);
+    }
+
+    /**
+     * 手动触发全量基本面采集 — 跳过 MIN_RECORDS 检查，
+     * 用于前端"采集"按钮主动拉取。仍遵守单只股票冷却和全局上限。
+     *
+     * @param codes 待采集的股票代码集合
+     */
+    public void refreshAll(Set<String> codes) {
+        resetBatch();
+        for (String code : codes) {
+            doRefresh(code);
+        }
+    }
+
+    private void doRefresh(String code) {
+        // 节流检查
+        if (batchCount.get() >= MAX_PER_BATCH) return;
+        var last = lastRefresh.get(code);
+        if (last != null && java.time.Duration.between(last, Instant.now()).getSeconds() < COOLDOWN_SECONDS) {
+            return;
+        }
+
+        int current = batchCount.incrementAndGet();
+        if (current > MAX_PER_BATCH) {
+            batchCount.decrementAndGet();
+            return;
+        }
+        lastRefresh.put(code, Instant.now());
+
+        Thread.ofVirtual().name("fund-refresh-" + code).start(() -> {
+            try {
+                var stock = StockIdentity.of(code, Market.CN);
+                var indicators = client.fetch(stock);
+                if (!indicators.isEmpty()) {
+                    finDataStore.append(code, indicators);
+                    LOG.info("Fundamentals collected: {} ({} records)", code, indicators.size());
+                }
+            } catch (IOException | InterruptedException e) {
+                LOG.debug("Fundamentals collect failed for {}: {}", code, e.getMessage());
+            } catch (Exception e) {
+                LOG.warn("Fundamentals collect error for {}: {}", code, e.getMessage());
+            } finally {
+                batchCount.decrementAndGet();
+            }
+        });
     }
 }
