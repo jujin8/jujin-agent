@@ -132,6 +132,10 @@ public final class SectorHeatService {
     }
 
     private synchronized Map<String, SectorEntry> loadHeat() {
+        // 双检锁：外层 getLatestHeat 可能有多个线程同时通过，进入 synchronized 后重查缓存
+        if (heatCache != null && heatDate != null && heatDate.equals(LocalDate.now())) {
+            return heatCache;
+        }
         Map<String, SectorEntry> best = Map.of();
         LocalDate bestDate = null;
 
@@ -166,7 +170,7 @@ public final class SectorHeatService {
                 if (snapshot == null || snapshot.isEmpty()) continue;
 
                 var parsed = parseSnapshot(snapshot);
-                LOG.info("  {} sectors from {} (date={})", parsed.size(), f.getName(), date);
+                LOG.debug("  {} sectors from {} (date={})", parsed.size(), f.getName(), date);
                 // 选日期最新且条目最多的
                 if (bestDate == null || date.isAfter(bestDate) || (date.equals(bestDate) && parsed.size() > best.size())) {
                     best = parsed;

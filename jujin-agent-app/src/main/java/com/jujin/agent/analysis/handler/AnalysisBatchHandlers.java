@@ -2,9 +2,11 @@ package com.jujin.agent.analysis.handler;
 
 import com.jujin.agent.strategy.BatchDiagnosisService;
 import com.jujin.agent.strategy.FactorPrecomputeService;
+import com.jujin.agent.strategy.PrecomputeGlobals;
 import com.jujin.agent.strategy.RecommendationService;
 import com.jujin.agent.strategy.SectorHeatService;
 import com.jujin.agent.strategy.StrategyDef;
+import com.jujin.agent.strategy.TechPrecomputeService;
 import com.jujin.agent.strategy.StrategyWeights;
 import com.jujin.agent.backtest.BacktestEngine;
 import com.jujin.agent.backtest.BacktestConfig;
@@ -194,21 +196,19 @@ public final class AnalysisBatchHandlers {
 
     /** GET /api/precompute/status — 查看预计算状态（覆盖范围 + 运行进度）。 */
     public static final class PrecomputeStatus implements RouteHandler {
-        private final FactorPrecomputeService precomputeService;
-        public PrecomputeStatus(@Inject FactorPrecomputeService precomputeService) {
-            this.precomputeService = precomputeService;
+        private final FactorPrecomputeService factorService;
+        public PrecomputeStatus(@Inject FactorPrecomputeService factorService) {
+            this.factorService = factorService;
         }
         @Override public void handle(HttpContext ctx) throws Exception {
             try {
-                var s = precomputeService.getStatus();
-                var p = precomputeService.getProgress();
+                var s = factorService.getStatus();
+                var p = factorService.getProgress();
                 var m = new LinkedHashMap<String, Object>();
-                // 覆盖范围
                 m.put("earliestDate", s.earliestDate() != null ? s.earliestDate().toString() : "无");
                 m.put("latestDate", s.latestDate() != null ? s.latestDate().toString() : "无");
                 m.put("tradingDays", s.tradingDays());
                 m.put("totalFactorRows", s.totalFactorRows());
-                // 运行进度
                 m.put("running", p.running());
                 m.put("phase", p.phase());
                 m.put("totalStocks", p.totalStocks());
@@ -232,6 +232,76 @@ public final class AnalysisBatchHandlers {
             } catch (Exception e) {
                 ctx.sendJson(500, Map.of("error", e.getMessage()));
             }
+        }
+    }
+
+    /** POST /api/precompute/factor — 只算策略因子。 */
+    public static final class PrecomputeFactor implements RouteHandler {
+        private final FactorPrecomputeService precomputeService;
+        public PrecomputeFactor(@Inject FactorPrecomputeService precomputeService) {
+            this.precomputeService = precomputeService;
+        }
+        @Override public void handle(HttpContext ctx) throws Exception {
+            try {
+                String fromStr = queryParam(ctx, "from", LocalDate.now().minusYears(3).toString());
+                String toStr = queryParam(ctx, "to", LocalDate.now().toString());
+                var from = LocalDate.parse(fromStr); var to = LocalDate.parse(toStr);
+                var p = precomputeService.getProgress();
+                if (p.running()) { ctx.sendJson(409, Map.of("error", "预计算正在运行中")); return; }
+                ctx.sendJson(202, Map.of("status","started","from",from.toString(),"to",to.toString()));
+                Thread.ofVirtual().name("precompute-factor").start(() -> {
+                    try { precomputeService.precomputeAllStockFactors(from, to); }
+                    catch (Exception e) { LOG.error("Factor precompute failed", e); }
+                });
+            } catch (Exception e) { ctx.sendJson(500, Map.of("error", e.getMessage())); }
+        }
+    }
+
+    /** POST /api/precompute/tech — 只算技术指标。 */
+    public static final class PrecomputeTech implements RouteHandler {
+        private final TechPrecomputeService techPrecomputeService;
+        public PrecomputeTech(@Inject TechPrecomputeService techPrecomputeService) {
+            this.techPrecomputeService = techPrecomputeService;
+        }
+        @Override public void handle(HttpContext ctx) throws Exception {
+            try {
+                String fromStr = queryParam(ctx, "from", LocalDate.now().minusYears(3).toString());
+                String toStr = queryParam(ctx, "to", LocalDate.now().toString());
+                var from = LocalDate.parse(fromStr); var to = LocalDate.parse(toStr);
+                ctx.sendJson(202, Map.of("status","started","from",from.toString(),"to",to.toString()));
+                Thread.ofVirtual().name("precompute-tech").start(() -> {
+                    try { techPrecomputeService.precomputeAll(from, to); }
+                    catch (Exception e) { LOG.error("Tech precompute failed", e); }
+                });
+            } catch (Exception e) { ctx.sendJson(500, Map.of("error", e.getMessage())); }
+        }
+    }
+
+    /** POST /api/precompute/reset/tech — 清空 tech_indicators 表。 */
+    public static final class PrecomputeResetTech implements RouteHandler {
+        private final PrecomputedFactorStore store;
+        public PrecomputeResetTech(@Inject PrecomputedFactorStore store) { this.store = store; }
+        @Override public void handle(HttpContext ctx) throws Exception {
+            try {
+                store.truncateTech();
+                ctx.sendJson(200, Map.of("status", "tech_truncated"));
+            } catch (Exception e) { ctx.sendJson(500, Map.of("error", e.getMessage())); }
+        }
+    }
+
+    /** GET /api/precompute/tech-status — 技术指标独立进度。 */
+    public static final class PrecomputeTechStatus implements RouteHandler {
+        @Inject public PrecomputeTechStatus() {}
+        @Override public void handle(HttpContext ctx) throws Exception {
+            try {
+                var m = new LinkedHashMap<String, Object>();
+                var tech = PrecomputeGlobals.step("tech");
+                m.put("running", tech.running);
+                m.put("progressPct", tech.total > 0 ? tech.done * 100 / tech.total : 0);
+                m.put("totalStocks", tech.total);
+                m.put("doneStocks", tech.done);
+                ctx.sendJson(200, m);
+            } catch (Exception e) { ctx.sendJson(500, Map.of("error", e.getMessage())); }
         }
     }
 
@@ -296,9 +366,11 @@ public final class AnalysisBatchHandlers {
                         StrategyParams.defaultsFor("value").timing(),
                         sectorRSService);
                     case "garp", "growth" -> new GarpStrategy();
-                    default -> new MomentumStrategy(
+                    case "momentum", "mom" -> new MomentumStrategy(
                         StrategyParams.momentum().trade(),
                         StrategyParams.momentum().timing());
+                    default -> throw new IllegalArgumentException(
+                        "未知策略: " + strategyId + " (可选: momentum, value, garp)");
                 };
 
                 var def = tradingStrategy.definition();

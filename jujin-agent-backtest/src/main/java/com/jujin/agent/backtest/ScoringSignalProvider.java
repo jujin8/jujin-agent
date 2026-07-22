@@ -113,6 +113,10 @@ public final class ScoringSignalProvider implements SignalProvider {
         var def = strategy.definition();
 
         var allFactors = precomputedStore.getAllFactorsForDate(asOf);
+        var techFactors = precomputedStore.getAllTechForDate(asOf);
+        for (var e : techFactors.entrySet()) {
+            allFactors.merge(e.getKey(), e.getValue(), (a, b) -> { a.putAll(b); return a; });
+        }
         if (allFactors.isEmpty()) {
             throw new IllegalStateException("缺少 " + asOf + " 的预计算因子数据。请运行 fa precompute。");
         }

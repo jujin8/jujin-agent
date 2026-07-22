@@ -5,7 +5,6 @@ import com.jujin.agent.data.Market;
 import com.jujin.agent.data.StockIdentity;
 import com.jujin.agent.data.FundamentalsRefreshService;
 import com.jujin.agent.data.SectorRSService;
-import com.jujin.agent.data.indicator.IndicatorCalc;
 import com.jujin.agent.data.db.FundFlowCache;
 import com.jujin.agent.data.db.FinDataStore;
 import com.jujin.agent.data.db.KlineStore;
@@ -15,7 +14,6 @@ import com.jujin.freeway.ioc.annotation.Inject;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.*;
 import java.util.stream.Collectors;
@@ -23,9 +21,9 @@ import java.util.stream.Collectors;
 /**
  * 客观因子引擎 — 从本地缓存一次性算出 {@link StockFactors}(各因子 0-100 强度)。
  *
- * <p><strong>PC 合规性</strong>：本类所有因子都是原始 K 线 + 基本面的纯数学变换，
- * 不依赖策略权重/截面排名/组合状态。计算结果可放入 {@link PrecomputedFactorStore}，
- * 基础数据不变则无需重算。如需新增因子，请确保它只依赖已有入参（{@code bars, fundLines}）
+ * <p><strong>预处理 Step 1（策略因子）</strong>：本类所有因子都是原始 K 线 + 基本面的纯数学变换，
+ * 不依赖策略权重/截面排名/组合状态。计算结果写入 {@link PrecomputedFactorStore}，
+ * 回测不重复计算。如需新增因子，请确保它只依赖已有入参（{@code bars, fundLines}）
  * 或现有 cache（newsCache/fundFlowCache 等），不要引入策略层概念。
  *
  * <p>三种投资哲学共享同一份因子;因子强度保持客观(越高=该因子越显著),
@@ -57,6 +55,12 @@ public final class FactorEngine {
     /** 限制并发 H2 查询数（连接池很小，VT 太多会撑爆）。 */
     private static final java.util.concurrent.Semaphore H2_QUOTA = new java.util.concurrent.Semaphore(2);
 
+    /** 所有因子计算需要的最大 K 线根数。新增指标需更多数据时更新此值即可。 */
+    private static final int MAX_REQUIRED_BARS = 250;  // roadmapStage 需要最多
+
+    /** 从 MAX_REQUIRED_BARS 推导的日历日回看窗口。250 交易日 ≈ 365 日历日。 */
+    private static final int LOOKBACK_CALENDAR_DAYS = MAX_REQUIRED_BARS * 2;  // 500天，含周末假日余量
+
     private final KlineStore klineStore;
     private final FinDataStore finDataStore;
     private final FundFlowCache fundFlowCache;
@@ -85,7 +89,7 @@ public final class FactorEngine {
     /** 算某股票在 asOf 时点的全部客观因子强度。 */
     public StockFactors compute(StockIdentity stock, LocalDate asOf) {
         var bars = klineStore.query(stock.code(), Market.CN, KlineStore.Period.DAILY,
-            asOf.minusDays(400), asOf);
+            asOf.minusDays(LOOKBACK_CALENDAR_DAYS), asOf);
         var fundLines = finDataStore.queryHistory(stock.code(), asOf, 90, 16);
         fundamentalsRefreshService.ensureFresh(stock.code());
         return computeWithData(stock, asOf, bars, fundLines);
@@ -125,12 +129,31 @@ public final class FactorEngine {
         LocalDate first = dates.get(0);
         LocalDate last = dates.get(dates.size() - 1);
 
-        // 1. 一次性加载全量 K 线（回看 400 天保证动量有足够数据）
+        // 1. 一次性加载全量 K 线（回看=MAX_REQUIRED_BARS×2 日历日，保证所有指标有足够数据）
         var allBars = klineStore.query(code, Market.CN, KlineStore.Period.DAILY,
-            first.minusDays(400), last);
+            first.minusDays(LOOKBACK_CALENDAR_DAYS), last);
         if (allBars == null || allBars.isEmpty()) return Map.of();
 
-        // 2. 基本面：优先使用外部传入的预加载数据，避免并发查 H2
+        return computeBatch(stock, dates, fundLines, allBars);
+    }
+
+    /**
+     * 批量计算 — 支持外部传入预加载的基本面+K线数据。
+     *
+     * <p>如果调用方已经加载了 K 线数据（如 {@code FactorPrecomputeService.computeStock}
+     * 已为提取股价加载过），传进来避免重复 IO。
+     */
+    public Map<LocalDate, StockFactors> computeBatch(StockIdentity stock, List<LocalDate> dates,
+                                                      List<String> fundLines, List<KLineBar> allBars) {
+        if (dates.isEmpty()) return Map.of();
+        String code = stock.code();
+        LocalDate last = dates.get(dates.size() - 1);
+
+        // 检查 K 线是否足够各指标计算，不足时打一次日志
+        int maxBars = allBars.size();
+        checkInsufficientBars(code, maxBars);
+
+        // 基本面：优先使用外部传入的预加载数据，避免并发查 H2
         List<String> allFundLines = fundLines;
         if (allFundLines == null) {
             try {
@@ -144,10 +167,10 @@ public final class FactorEngine {
             }
         }
 
-        // 3. 把基本面按 reportDate 排序备用（用于按 asOf 过滤）
+        // 把基本面按 reportDate 排序备用（用于按 asOf 过滤）
         var sortedFundLines = sortFundLinesByDate(allFundLines);
 
-        // 4. 逐日计算（内存操作，无 IO）
+        // 逐日计算（内存操作，无 IO）
         Map<LocalDate, StockFactors> results = new HashMap<>();
         for (LocalDate d : dates) {
             try {
@@ -170,8 +193,27 @@ public final class FactorEngine {
     }
 
     /**
+     * 检查 K 线根数是否足够计算所有策略因子，不足时写日志说明哪些因子缺失。
+     * 每只股票在批处理开始时只打一次。
+     */
+    private static void checkInsufficientBars(String code, int maxBars) {
+        if (maxBars >= MAX_REQUIRED_BARS) return;
+        var missing = new ArrayList<String>();
+        if (maxBars < 250) missing.add("ROADMAP(需250)");
+        if (maxBars < 120) missing.add("MOMENTUM/PRICE52W/REVERSAL/ACCEL(需120)");
+        if (maxBars < 60)  missing.add("ACCUMULATION(需60)");
+        if (maxBars < 20)  missing.add("VOLUME/VOL_PRICE_DIV/LEADERSHIP(需20)");
+        if (!missing.isEmpty()) {
+            LOG.warn("{}: 仅{}根K线，以下策略因子无法计算: {}", code, maxBars, String.join(", ", missing));
+        }
+    }
+
+    /**
      * 纯因子计算（数据已加载好，只做数学运算）。
      * 与 {@link #compute} 的计算逻辑完全一致，区别是不再查 IO。
+     *
+     * <p>只计算策略因子（动量/估值/质量/成长/情绪/资金流等）。
+     * 技术指标（MACD/RSI/KDJ/Bollinger）由 {@link TechPrecomputeService} 独立计算。
      */
     private StockFactors computeWithData(StockIdentity stock, LocalDate asOf,
                                           List<KLineBar> bars, List<String> fundLines) {
@@ -201,52 +243,6 @@ public final class FactorEngine {
                 if (bars.size() >= 250) {
                     f.put(Factor.ROADMAP, roadmapStage(bars));
                 }
-
-                // ── 技术指标（纯数学计算，无 IO）──
-                if (bars.size() >= 26) {
-                    f.put(Factor.MACD_DIF, macdDif(bars, 12, 26));
-                }
-                if (bars.size() >= 200) {
-                    f.put(Factor.MACD200_DIF, macdDif(bars, 12, 200));
-                }
-                if (bars.size() >= 15) {
-                    f.put(Factor.RSI, rsi(bars, 14));
-                }
-                // KDJ(9,3,3) + Bollinger(20,2) — 基于 IndicatorCalc，需 BigDecimal 列表
-                if (bars.size() >= 9) {
-                    var closes = new ArrayList<BigDecimal>(bars.size());
-                    var highs = new ArrayList<BigDecimal>(bars.size());
-                    var lows = new ArrayList<BigDecimal>(bars.size());
-                    for (var b : bars) {
-                        closes.add(b.close());
-                        highs.add(b.high());
-                        lows.add(b.low());
-                    }
-                    var kdjPts = IndicatorCalc.kdj(highs, lows, closes);
-                    var lastKdj = kdjPts.get(kdjPts.size() - 1);
-                    if (lastKdj.k() != null) f.put(Factor.KDJ_K, clamp(lastKdj.k().doubleValue()));
-                    if (lastKdj.d() != null) f.put(Factor.KDJ_D, clamp(lastKdj.d().doubleValue()));
-
-                    if (bars.size() >= 20) {
-                        var bollPts = IndicatorCalc.bollinger(closes);
-                        var lastBoll = bollPts.get(bollPts.size() - 1);
-                        if (lastBoll.upper() != null && lastBoll.lower() != null) {
-                            double close = bars.get(bars.size() - 1).close().doubleValue();
-                            double upper = lastBoll.upper().doubleValue();
-                            double lower = lastBoll.lower().doubleValue();
-                            double middle = lastBoll.middle().doubleValue();
-                            if (upper > lower) {
-                                double pctB = (close - lower) / (upper - lower) * 100;
-                                f.put(Factor.BOLL_PCT_B, clamp(pctB));
-                            }
-                            if (middle > 0) {
-                                double bw = (upper - lower) / middle * 100;
-                                f.put(Factor.BOLL_WIDTH, clamp(bw));
-                            }
-                        }
-                    }
-                }
-
                 boolean latestLossMaking = latestHasLoss(fundLines);
                 Double ttmEps = ValuationScoreUtil.ttmEpsFromCacheLines(fundLines);
                 if (!latestLossMaking && ttmEps != null && ttmEps > 0) {
@@ -811,60 +807,6 @@ public final class FactorEngine {
     // ═══════════════════════════════════════════════════
     // 技术指标
     // ═══════════════════════════════════════════════════
-
-    /** EMA 计算。给定 K 线列表（从旧到新），返回最后一个 bar 的 EMA(period)。 */
-    private static double computeEMA(List<? extends KLineBar> bars, int period) {
-        if (bars.size() < period) return 0;
-        double k = 2.0 / (period + 1);
-        // 初始 SMA
-        double ema = 0;
-        for (int i = 0; i < period; i++) ema += bars.get(i).close().doubleValue();
-        ema /= period;
-        // 向前递推
-        for (int i = period; i < bars.size(); i++) {
-            ema = bars.get(i).close().doubleValue() * k + ema * (1 - k);
-        }
-        return ema;
-    }
-
-    /**
-     * MACD DIF 值 = EMA(fast) − EMA(slow)，归一化到 0-100。
-     *
-     * <p>DIF/Price 映射: [-3%, +3%] → [0, 100]，DIF=0 → 50（中性）。
-     */
-    private static double macdDif(List<? extends KLineBar> bars, int fast, int slow) {
-        if (bars.size() < slow) return Factor.NEUTRAL;
-        double emaFast = computeEMA(bars, fast);
-        double emaSlow = computeEMA(bars, slow);
-        double dif = emaFast - emaSlow;
-        double price = bars.get(bars.size() - 1).close().doubleValue();
-        if (price <= 0) return Factor.NEUTRAL;
-        double difPct = dif / price;
-        return clamp((difPct + 0.03) / 0.06 * 100);
-    }
-
-    /**
-     * RSI(period): 相对强弱指数，本身 0-100 无需额外归一化。
-     *
-     * <p>RS = 平均涨幅 / 平均跌幅。
-     * Wilder 平滑法: 首 period 根取简单平均，后续用平滑递推。
-     * 这里用简单 SMA 计算（数据够长时两者收敛）。
-     */
-    private static double rsi(List<? extends KLineBar> bars, int period) {
-        if (bars.size() < period + 1) return Factor.NEUTRAL;
-        double gain = 0, loss = 0;
-        for (int i = bars.size() - period; i < bars.size(); i++) {
-            double change = bars.get(i).close().doubleValue()
-                          - bars.get(i - 1).close().doubleValue();
-            if (change > 0) gain += change;
-            else loss -= change;
-        }
-        double avgGain = gain / period;
-        double avgLoss = loss / period;
-        if (avgLoss == 0) return avgGain > 0 ? 100 : 50;
-        double rs = avgGain / avgLoss;
-        return 100.0 - 100.0 / (1 + rs);
-    }
 
     // ═══════════════════════════════════════════════════
     // 基础工具

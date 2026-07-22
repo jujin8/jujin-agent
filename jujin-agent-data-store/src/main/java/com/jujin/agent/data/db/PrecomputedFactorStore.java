@@ -9,14 +9,13 @@ import java.time.LocalDate;
 import java.util.*;
 
 /**
- * H2 持久化的不变因子预计算结果存储。
+ * H2 持久化的预处理结果存储。
  *
- * <p>两步骤回测的「步骤一」产物：把只依赖原始行情/基本面数据、
- * 不依赖任何策略权重和参数的因子强度预计算出来存到 H2 中。
- * 回测时（步骤二）直接从这读，不再反复调用 {@code FactorEngine}。
+ * <p>预处理（Precomputation）把已缓存的原始行情/基本面数据转为派生数据，
+ * 写入此库。回测（Backtesting）只从此库读取，不访问原始数据。
  *
  * <h3>数据边界</h3>
- * 本库只存"原始数据 → 纯数学变换"的结果，不存任何策略相关数据。
+ * 只存"原始数据 → 纯数学变换"的结果，不存任何策略相关数据。
  * <ul>
  *   <li>✅ 因子强度（动量/估值/质量/成长/技术指标）</li>
  *   <li>✅ 技术指标（MACD DIF / RSI / KDJ / Bollinger %B）</li>
@@ -79,6 +78,15 @@ public final class PrecomputedFactorStore {
             PRIMARY KEY (code, as_of)
         )""";
 
+    private static final String DDL_TECH = """
+        CREATE TABLE IF NOT EXISTS tech_indicators (
+            code              VARCHAR(6)  NOT NULL,
+            as_of             DATE        NOT NULL,
+            indicators_json   CLOB        NOT NULL,
+            computed_at       TIMESTAMP   DEFAULT CURRENT_TIMESTAMP,
+            PRIMARY KEY (code, as_of)
+        )""";
+
     // ═══════════════════════════════════════════════════════════════
     // SQL 常量
     // ═══════════════════════════════════════════════════════════════
@@ -125,13 +133,15 @@ public final class PrecomputedFactorStore {
         db.execute(DDL_FACTORS);
         db.execute(DDL_MARKET);
         db.execute(DDL_META);
-        // 兼容已有库：旧表无 close_price/open_price 列时加上
+        db.execute(DDL_TECH);
         db.execute("ALTER TABLE stock_daily_meta ADD COLUMN IF NOT EXISTS close_price DOUBLE DEFAULT 0");
         db.execute("ALTER TABLE stock_daily_meta ADD COLUMN IF NOT EXISTS open_price DOUBLE DEFAULT 0");
         db.execute("CREATE INDEX IF NOT EXISTS idx_pcf_asof   ON precomputed_factors(as_of)");
         db.execute("CREATE INDEX IF NOT EXISTS idx_pcf_code   ON precomputed_factors(code)");
         db.execute("CREATE INDEX IF NOT EXISTS idx_mctx_asof  ON market_context(as_of)");
         db.execute("CREATE INDEX IF NOT EXISTS idx_sdm_asof   ON stock_daily_meta(as_of)");
+        db.execute("CREATE INDEX IF NOT EXISTS idx_ti_asof    ON tech_indicators(as_of)");
+        db.execute("CREATE INDEX IF NOT EXISTS idx_ti_code    ON tech_indicators(code)");
         LOG.info("PrecomputedFactorStore tables ensured");
     }
 
@@ -217,10 +227,76 @@ public final class PrecomputedFactorStore {
     }
 
     private String dbUrl() {
-        // 复用 FinDataStore 相同的 H2 路径
         return "jdbc:h2:file:" + System.getProperty("user.home")
             + "/.jujin-agent/db/fundamentals;AUTO_SERVER=TRUE";
     }
+
+    // ═══════════════════════════════════════════════════════════════
+    // 技术指标独立表 — 与策略因子互不影响
+    // ═══════════════════════════════════════════════════════════════
+
+    /** 技术指标批量写入。幂等，相同主键覆盖。 */
+    public void upsertTechBatch(List<TechRow> rows) {
+        if (rows.isEmpty()) return;
+        try (var conn = java.sql.DriverManager.getConnection(dbUrl(), "sa", "");
+             var stmt = conn.prepareStatement(
+                "MERGE INTO tech_indicators (code, as_of, indicators_json) "
+                + "KEY (code, as_of) VALUES (?, ?, ?)")) {
+            conn.setAutoCommit(false);
+            for (int i = 0; i < rows.size(); i++) {
+                var r = rows.get(i);
+                stmt.setString(1, r.code);
+                stmt.setObject(2, r.asOf);
+                stmt.setString(3, r.indicatorsJson);
+                stmt.addBatch();
+                if ((i + 1) % 5000 == 0 || i == rows.size() - 1) { stmt.executeBatch(); conn.commit(); }
+            }
+        } catch (java.sql.SQLException e) {
+            LOG.error("batch upsert tech failed: {}", e.getMessage(), e);
+            for (TechRow r : rows) upsertTech(r.code, r.asOf, r.indicatorsJson);
+        }
+    }
+
+    /** 单行写入技术指标。 */
+    public void upsertTech(String code, LocalDate asOf, String indicatorsJson) {
+        db.query("MERGE INTO tech_indicators (code, as_of, indicators_json) "
+            + "KEY (code, as_of) VALUES (:code, :as_of, :indicators_json)")
+            .param("code", code)
+            .param("as_of", asOf)
+            .param("indicators_json", indicatorsJson)
+            .execute();
+    }
+
+    /** 查询某日全部技术指标（回测读取用）。 */
+    public Map<String, Map<String, Double>> getAllTechForDate(LocalDate asOf) {
+        try {
+            var rows = db.query("SELECT code, CAST(indicators_json AS VARCHAR) AS indicatorsJson"
+                + " FROM tech_indicators WHERE as_of = :as_of")
+                .param("as_of", asOf)
+                .list(TechRowEntity.class);
+            var result = new HashMap<String, Map<String, Double>>(rows.size());
+            for (var r : rows) {
+                var map = deserializeFactorMap(r.indicatorsJson());
+                if (!map.isEmpty()) result.put(r.code(), map);
+            }
+            return result;
+        } catch (Exception e) {
+            LOG.debug("getAllTechForDate failed {}: {}", asOf, e.getMessage());
+            return Map.of();
+        }
+    }
+
+    /** 清空技术指标表（CLI: pc-reset --tech）。 */
+    public void truncateTech() {
+        db.execute("DROP TABLE IF EXISTS tech_indicators");
+        db.execute(DDL_TECH);
+        db.execute("CREATE INDEX IF NOT EXISTS idx_ti_asof ON tech_indicators(as_of)");
+        db.execute("CREATE INDEX IF NOT EXISTS idx_ti_code ON tech_indicators(code)");
+        LOG.info("Truncated tech_indicators");
+    }
+
+    public record TechRow(String code, LocalDate asOf, String indicatorsJson) {}
+    public record TechRowEntity(String code, String indicatorsJson) {}
 
     /** 写入每日市场上下文。 */
     public void upsertMarketContext(MarketContextRow ctx) {
@@ -416,18 +492,19 @@ public final class PrecomputedFactorStore {
             .one(Long.class).orElse(0L);
     }
 
-    /** 全量预计算前清空旧数据（基于 MERGE，已不需要预删）。 */
+    /** 范围删除不可用。设计上只有全清(truncateAll) + 逐行覆写(MERGE) 两种能力。 */
     public void deleteRange(LocalDate from, LocalDate to) {
-        // 写入使用 MERGE INTO ... KEY (code, as_of)，相同主键自动覆盖，
-        // 无需先删再写。此方法保留空实现保持接口兼容。
+        throw new UnsupportedOperationException(
+            "预计算不支持范围删除。需要重置请调 truncateAll() 后重跑 precompute。");
     }
 
-    /** 清空所有预计算数据（CLI: fa precompute --reset。删表重建）。 */
+    /** 清空所有预计算数据。删表重建。 */
     public void truncateAll() {
         db.execute("DROP TABLE IF EXISTS precomputed_factors");
         db.execute("DROP TABLE IF EXISTS market_context");
         db.execute("DROP TABLE IF EXISTS stock_daily_meta");
-        ensureTables(); // 重建空表
+        db.execute("DROP TABLE IF EXISTS tech_indicators");
+        ensureTables();
         LOG.info("Reset all precomputed tables");
     }
 
@@ -435,7 +512,7 @@ public final class PrecomputedFactorStore {
     // 序列化
     // ═══════════════════════════════════════════════════════════════
 
-    static String serializeFactorMap(Map<String, Double> factors) {
+    public static String serializeFactorMap(Map<String, Double> factors) {
         if (factors.isEmpty()) return "{}";
         var sb = new StringBuilder(256);
         sb.append('{');

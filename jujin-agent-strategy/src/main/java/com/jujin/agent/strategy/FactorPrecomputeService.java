@@ -18,34 +18,39 @@ import java.util.concurrent.*;
 import java.util.concurrent.atomic.AtomicInteger;
 
 /**
- * 不变因子预计算服务 — 两步骤回测的「步骤一」。
+ * 预处理（Precomputation）总入口。
  *
- * <p>用虚拟线程并发计算全市场所有股票在所有交易日的不变因子强度，
- * 结果写入 {@link PrecomputedFactorStore}。只依赖原始行情/基本面数据，
- * 不依赖任何策略权重。
+ * <p>整个系统分三大块：<b>数据层（准备数据）→ 预处理 → 回测</b>。
+ * 本类负责预处理阶段，产出回测所需的全部派生数据。
  *
- * <h3>PC 原则：什么可以放进来？</h3>
- * 凡只依赖原始 K 线（OHLCV）+ 基本面数据的纯数学变换，
- * 不依赖策略权重/参数/截面排名/组合信息的，都可以提前算。
- * 基础数据不变就不需要重算。
+ * <h3>预处理是什么？</h3>
+ * 把<b>已存在于本地缓存</b>的原始行情/基本面数据做纯数学变换，
+ * 产出回测可直接读取的派生数据。基础数据不变就不需要重算。
+ * "拉数据"（下载 K 线/基本面到本地缓存）不属于预处理，
+ * 由数据层（{@code KlineStore} / {@code FinDataStore} 等）在首次调用时自动完成。
+ *
+ * <h3>预处理包含两个独立步骤</h3>
  * <ul>
- *   <li>✅ 因子强度（动量/估值/质量/成长/技术指标等）</li>
- *   <li>✅ 技术指标（MACD/RSI/KDJ/Bollinger）</li>
- *   <li>✅ 每日元信息（ST/可交易/流动性）</li>
- *   <li>✅ 市场上下文（择时分/回撤/趋势）</li>
- *   <li>✅ 收盘/开盘价格</li>
- *   <li>❌ 策略加权分 — 依赖权重参数，calibrate 改了权重必须重算</li>
- *   <li>❌ 截面排名/分位数 — 需要全市场同日期对比</li>
- *   <li>❌ 组合层面指标 — 收益率/夏普/最大回撤</li>
- *   <li>❌ 择时持仓比例 — 如 deployMultiplier(timingScore)</li>
+ *   <li><b>策略因子</b>（含市场上下文 + 股价/元信息）— {@link FactorEngine}</li>
+ *   <li><b>技术指标</b> — {@link TechPrecomputeService}</li>
  * </ul>
+ * 两步骤各自独立运行（可并发）、写入不同表，互不依赖。
+ * {@code fa pc-factor} 只跑第一步，{@code fa pc-tech} 只跑第二步。
  *
- * <h3>计算内容</h3>
- * <ol>
- *   <li>{@code factorEngine.compute()} 输出的全部因子强度（~40个/股票/日）</li>
- *   <li>每交易日的市场上下文（择时分、回撤、趋势、板块热度）</li>
- *   <li>每只股票每日元信息（ST/可交易/流动性、价格）</li>
- * </ol>
+ * <h3>预处理不包含</h3>
+ * <ul>
+ *   <li>拉取外部数据（属于数据层）</li>
+ *   <li>策略加权分 — 依赖权重，calibrate 后必须重算</li>
+ *   <li>截面排名/分位数 — 需全市场同日期对比</li>
+ *   <li>组合绩效 — 收益率/夏普/最大回撤</li>
+ *   <li>择时持仓比例 — 如 deployMultiplier(timingScore)</li>
+ * </ul>
+ * 以上在回测阶段实时计算。
+ *
+ * <h3>回测的关键约束</h3>
+ * <strong>回测不能从基础数据（K 线文件/基本面缓存等）直接计算任何东西，
+ * 只能从预处理结果读取。</strong>如果预处理结果缺少某只股票某日期的数据，
+ * 回测应报错提示先跑 {@code fa precompute}，而不是自己临时去算。
  *
  * <h3>并发模型</h3>
  * 每只股票一个虚拟线程，批次写入 H2（每 200 只股票算完统一刷一次），
@@ -53,7 +58,7 @@ import java.util.concurrent.atomic.AtomicInteger;
  *
  * <h3>增量模式</h3>
  * 指定 {@code from} 为已有数据的最新日期+1 即可只算新数据。
- * 清除某范围用 {@link PrecomputedFactorStore#deleteRange}。
+ * 范围外旧数据保留不变。如需从零开始请调 {@link PrecomputedFactorStore#truncateAll()} 后重跑。
  */
 public final class FactorPrecomputeService {
 
@@ -67,7 +72,7 @@ public final class FactorPrecomputeService {
     private volatile int progressTotal = 0;
     private volatile int progressDone = 0;
     private volatile int progressBatch = 0;
-    private volatile String progressPhase = "idle"; // idle / market-ctx / factors / done
+    private volatile String progressPhase = "idle"; // idle / market-ctx / factors / writing / done
 
     private final FactorEngine factorEngine;
     private final StockInfoIndex stockInfoIndex;
@@ -76,6 +81,7 @@ public final class FactorPrecomputeService {
     private final PrecomputedFactorStore store;
     private final SectorHeatService sectorHeatService;
     private final SectorRSService sectorRSService;
+    private final TechPrecomputeService techPrecomputeService;
 
     @Inject
     public FactorPrecomputeService(FactorEngine factorEngine,
@@ -84,7 +90,8 @@ public final class FactorPrecomputeService {
                                     FinDataStore finDataStore,
                                     PrecomputedFactorStore store,
                                     SectorHeatService sectorHeatService,
-                                    SectorRSService sectorRSService) {
+                                    SectorRSService sectorRSService,
+                                    TechPrecomputeService techPrecomputeService) {
         this.factorEngine = factorEngine;
         this.stockInfoIndex = stockInfoIndex;
         this.klineStore = klineStore;
@@ -92,6 +99,7 @@ public final class FactorPrecomputeService {
         this.store = store;
         this.sectorHeatService = sectorHeatService;
         this.sectorRSService = sectorRSService;
+        this.techPrecomputeService = techPrecomputeService;
     }
 
     // ═══════════════════════════════════════════════════════════════
@@ -99,29 +107,26 @@ public final class FactorPrecomputeService {
     // ═══════════════════════════════════════════════════════════════
 
     /**
-     * 预计算指定日期范围内全市场股票的因子。
-     * 幂等 — 会先清除该范围旧数据再写入。
-     *
-     * @param from 起始日期（含）
-     * @param to   截止日期（含）
-     */
-    /**
      * 全量预计算入口 — 两步骤回测的「步骤一」。
      *
      * <p>执行流程：
      * <ol>
-     *   <li>计算每日市场上下文（择时分/回撤/趋势/板块热度，VT 并发每日数天）</li>
+     *   <li>计算每日市场上下文（择时分/回撤/趋势/板块热度）</li>
      *   <li>计算全市场全部股票的因子强度 + 元信息（每只股票一个 VT）</li>
      * </ol>
      *
-     * <p>进度通过 {@link #getProgress()} 供外部轮询（CLI {@code fa precompute} 调用）。
-     * 幂等：写入使用 MERGE INTO，相同主键自动覆盖。
+     * <p>幂等：写入使用 {@code MERGE INTO ... KEY (code, as_of)}，
+     * 相同主键自动覆盖，范围外旧数据保留不变。
+     * 如需从零开始请调 {@link PrecomputedFactorStore#truncateAll()} 后重跑。
+     *
+     * @param from 起始日期（含）
+     * @param to   截止日期（含）
      */
     public void precomputeAll(LocalDate from, LocalDate to) {
         if (running) {
-            throw new IllegalStateException("预计算正在运行中，请等待完成后再试");
-        }
-        long t0 = System.currentTimeMillis();
+                throw new IllegalStateException("预计算正在运行中，请等待完成后再试");
+            }
+            long t0 = System.currentTimeMillis();
         LOG.info("=== FactorPrecomputeService: precomputing [{}, {}] ===", from, to);
 
         running = true;
@@ -135,6 +140,11 @@ public final class FactorPrecomputeService {
         // 因子用 FactorEngine.computeBatch() 一次加载全量 K 线，内存逐日切片算
         progressPhase = "factors";
         precomputeAllStockFactors(from, to);
+
+        // Step 3: 技术指标预计算（MACD/RSI/KDJ/Bollinger），独立于策略因子
+        // 只依赖 K 线 OHLCV，不依赖策略权重
+        progressPhase = "tech";
+        techPrecomputeService.precomputeAll(from, to);
 
         long elapsed = System.currentTimeMillis() - t0;
         long count = store.totalFactorCount();
@@ -275,7 +285,17 @@ public final class FactorPrecomputeService {
      *   <li>全部 VT 完成后，一次性写入 H2（减少事务开销）</li>
      * </ol>
      */
-    private void precomputeAllStockFactors(LocalDate from, LocalDate to) {
+    /** 只算策略因子（含市场上下文）。供 POST /api/precompute/factor 单独调用。 */
+    public void precomputeAllStockFactors(LocalDate from, LocalDate to) {
+        if (running) {
+            throw new IllegalStateException("策略因子预计算正在运行中，请等待完成后再试");
+        }
+        running = true;
+        PrecomputeGlobals.step("factor").running = true;
+        progressPhase = "market-ctx";
+        precomputeMarketContext(from, to);
+        progressPhase = "factors";
+        try {
         var allCodes = stockInfoIndex.allCnCodes();
         var tradingDays = collectTradingDays(from, to);
         progressTotal = allCodes.size();
@@ -369,6 +389,10 @@ public final class FactorPrecomputeService {
             }
         }
         LOG.info("H2 write done ({} factors + {} metas)", factorTotal, metaTotal);
+        } finally {
+            PrecomputeGlobals.step("factor").running = false;
+            running = false;
+        }
     }
 
     /** 一个股票在批次中的计算结果：因子行 + 元信息行。 */

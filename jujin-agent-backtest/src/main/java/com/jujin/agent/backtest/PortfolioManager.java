@@ -249,15 +249,22 @@ public final class PortfolioManager {
         double fee = cashSlice * (config.commission() + config.slippage());
         double invest = cashSlice - fee;
         if (invest <= 0) return;
-        double shares = invest / price;
-        cash -= cashSlice;
-        todayFees += fee;
+        // A 股买入必须 100 股（1手）整数倍
+        long shares = (long) Math.floor(invest / price / 100) * 100;
+        if (shares < 100) {
+            LOG.debug("  跳过买入 {}({}) — 不足1手(可买{}股)", e.code(), e.name(), (long)(invest / price));
+            return;
+        }
+        double actualInvest = shares * price;
+        double actualFee = actualInvest * (config.commission() + config.slippage());
+        cash -= (actualInvest + actualFee);
+        todayFees += actualFee;
         var pos = new Position(e.code(), e.name(), "", shares, price,
             snapshot.date(), snapshot.date().plusDays(1), price);
         holdings.put(e.code(), pos);
         todayOrders.add(e);
-        LOG.info(String.format("  买入 %s(%s) %.0f股 @%.2f 投入%.2f 费%.2f 剩现金%.2f [%s]",
-            e.code(), e.name(), shares, price, invest, fee, cash, e.reason()));
+        LOG.info(String.format("  买入 %s(%s) %d股 @%.2f 投入%.2f 费%.2f 剩现金%.2f [%s]",
+            e.code(), e.name(), shares, price, actualInvest, actualFee, cash, e.reason()));
     }
 
     private void applyExit(Exit x, MarketSnapshot snapshot, BacktestConfig config,

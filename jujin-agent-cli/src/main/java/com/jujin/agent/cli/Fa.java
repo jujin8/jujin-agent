@@ -31,7 +31,9 @@ import java.util.Map;
              Fa.Batch.class, Fa.Latest.class, Fa.HealthAll.class,
              Fa.AnalysisStats.class, Fa.Recent.class,
              Fa.Profile.class, Fa.Data.class,
-             Fa.Precompute.class, Fa.Calibrate.class, Fa.Weights.class,
+             Fa.PcFactor.class, Fa.PcTech.class,
+             Fa.PcStatus.class, Fa.PcReset.class,
+             Fa.Calibrate.class, Fa.Weights.class,
              Fa.Scheduler.class,
              CommandLine.HelpCommand.class
          },
@@ -288,124 +290,150 @@ public class Fa implements Runnable {
         }
     }
 
-    /**
-     * fa precompute — 预计算全市场因子。
-     *
-     * <p>流程：
-     * <ol>
-     *   <li>POST /api/precompute/run 提交任务（异步，202 立即返回）</li>
-     *   <li>轮询 GET /api/precompute/status 每秒一次，打印阶段/进度</li>
-     *   <li>当 running=false 时，打印最终覆盖范围 → 完成</li>
-     * </ol>
-     *
-     * <p>三个阶段：market-ctx（市场上下文）→ factors（计算因子）→ writing（写库）。
-     * 每 200 只股票输出一行进度，避免刷屏。
-     */
-    @Command(name = "precompute", aliases = "pc", description = "预计算全市场因子（回测前必须先执行）")
-    static class Precompute implements Runnable {
+    @Command(name = "pc-factor", aliases = "pcf", description = "只算策略因子（不含技术指标）")
+    static class PcFactor implements Runnable {
         @CommandLine.Option(names = {"-f", "--from"}, description = "开始日期 YYYY-MM-DD (默认 3年前)")
         String from;
         @CommandLine.Option(names = {"-t", "--to"}, description = "结束日期 YYYY-MM-DD (默认 今天)")
         String to;
-        @CommandLine.Option(names = {"--status"}, description = "查看预计算覆盖状态")
-        boolean status;
         @CommandLine.Option(names = {"--no-wait"}, description = "提交后不等待完成，立即返回")
         boolean noWait;
-        @CommandLine.Option(names = {"--reset"}, description = "清空所有预计算数据")
-        boolean reset;
-
         @Override public void run() {
-            if (reset) {
-                println("清空预计算数据...");
-                String json = get("/precompute/reset", "POST");
-                if (json == null) return;
-                println(GREEN + "已清空" + RESET);
-                return;
-            }
-            if (status) {
-                printStatus();
-                return;
-            }
-            String q = "";
-            if (from != null) q += (q.isEmpty() ? "?" : "&") + "from=" + from;
-            if (to != null) q += (q.isEmpty() ? "?" : "&") + "to=" + to;
-
-            println("启动全市场因子预计算" + (from != null ? " " + from : "") + (to != null ? " → " + to : "") + " ...");
-            String json = get("/precompute/run" + q, "POST");
+            String q = buildQuery(from, to);
+            println("启动策略因子预计算...");
+            String json = get("/precompute/factor" + q, "POST");
             if (json == null) return;
-
             println(GREEN + "已启动" + RESET + " 范围: " + extractStr(json, "from") + " → " + extractStr(json, "to"));
             if (noWait) return;
-
-            // 轮询等待完成，每步一行新输出
-            String lastPhase = "";
-            int lastShownPct = -1;
-            while (true) {
-                try { Thread.sleep(2000); } catch (InterruptedException e) { break; }
-                json = getStatusJson();
-                if (json == null) break;
-
-                boolean running = "true".equals(extractStr(json, "running"));
-                String phase = extractStr(json, "phase");
-                String pct = extractStr(json, "progressPct");
-                String done = extractStr(json, "doneStocks");
-                String total = extractStr(json, "totalStocks");
-                String rows = extractStr(json, "totalFactorRows");
-                String days = extractStr(json, "tradingDays");
-
-                if (!running) {
-                    println(GREEN + "完成" + RESET +
-                        "  交易日: " + days + "  因子行: " + rows +
-                        "  " + extractStr(json, "earliestDate") + " → " + extractStr(json, "latestDate"));
-                    return;
-                }
-
-                int curPct = parseInt(pct, 0);
-                boolean phaseChanged = !phase.equals(lastPhase);
-                boolean pctChanged = curPct != lastShownPct;
-
-                if (curPct > 0 && (phaseChanged || pctChanged)) {
-                    lastPhase = phase;
-                    lastShownPct = curPct;
-                    String phaseLabel = switch (phase) {
-                        case "market-ctx" -> "市场上下文";
-                        case "factors"  -> "计算因子";
-                        case "writing"  -> "写入数据库";
-                        default -> phase;
-                    };
-                    if ("factors".equals(phase)) {
-                        System.out.print("\r" + phaseLabel + "  " + done + "/" + total + " (" + pct + "%)  ");
-                    } else if ("writing".equals(phase)) {
-                        System.out.println();
-                        System.out.print("\r" + phaseLabel + "  " + pct + "%  ");
-                    } else {
-                        System.out.print(phaseLabel + "  " + pct + "%");
-                    }
-                }
-            }
+            pollUntilDone("策略因子");
         }
+    }
 
-        private void printStatus() {
-            String json = getStatusJson();
+    @Command(name = "pc-tech", aliases = "pct", description = "只算技术指标（MACD/RSI/KDJ/Bollinger）")
+    static class PcTech implements Runnable {
+        @CommandLine.Option(names = {"-f", "--from"}, description = "开始日期 YYYY-MM-DD (默认 3年前)")
+        String from;
+        @CommandLine.Option(names = {"-t", "--to"}, description = "结束日期 YYYY-MM-DD (默认 今天)")
+        String to;
+        @CommandLine.Option(names = {"--no-wait"}, description = "提交后不等待完成，立即返回")
+        boolean noWait;
+        @Override public void run() {
+            String q = buildQuery(from, to);
+            println("启动技术指标预计算...");
+            String json = get("/precompute/tech" + q, "POST");
+            if (json == null) return;
+            println(GREEN + "已启动" + RESET + " 范围: " + extractStr(json, "from") + " → " + extractStr(json, "to"));
+            if (noWait) return;
+            pollTechDone("技术指标");
+        }
+    }
+
+    @Command(name = "pc-status", aliases = "pcs", description = "查看预计算覆盖状态")
+    static class PcStatus implements Runnable {
+        @Override public void run() {
+            String json = get("/precompute/status");
             if (json == null) return;
             println(GREEN + "━━━ 预计算状态 ━━━" + RESET);
-            if ("true".equals(extractStr(json, "running"))) {
+            if ("true".equals(extractStr(json, "running")))
                 println(YELLOW + "运行中: " + extractStr(json, "doneStocks") + "/" + extractStr(json, "totalStocks")
                     + " (" + extractStr(json, "progressPct") + "%)" + RESET);
-            }
             println("最早日期: " + extractStr(json, "earliestDate"));
             println("最晚日期: " + extractStr(json, "latestDate"));
             println("交易天数: " + extractStr(json, "tradingDays"));
             println("因子行数: " + extractStr(json, "totalFactorRows"));
         }
+    }
 
-        private String getStatusJson() {
-            return get("/precompute/status");
+    @Command(name = "pc-reset", aliases = "pcr", description = "清空预计算数据")
+    static class PcReset implements Runnable {
+        @CommandLine.Option(names = {"-f", "--factor"}, description = "清空策略因子")
+        boolean factor;
+        @CommandLine.Option(names = {"-t", "--tech"}, description = "清空技术指标（策略因子保留）")
+        boolean tech;
+        @Override public void run() {
+            if (tech) {
+                println("清空技术指标...");
+                String json = get("/precompute/reset/tech", "POST");
+                if (json == null) return;
+                println(GREEN + "技术指标已清空" + RESET);
+                return;
+            }
+            println("清空全部预计算数据...");
+            String json = get("/precompute/reset", "POST");
+            if (json == null) return;
+            println(GREEN + "已清空" + RESET);
+            if (factor) println("--factor 即全清（策略因子和技术指标同表）");
         }
+    }
 
-        private static int parseInt(String s, int def) {
-            try { return Integer.parseInt(s); } catch (NumberFormatException e) { return def; }
+    private static String buildQuery(String from, String to) {
+        String q = "";
+        if (from != null) q += "?from=" + from;
+        if (to != null) q += (q.isEmpty() ? "?" : "&") + "to=" + to;
+        return q;
+    }
+
+    private static void pollTechDone(String label) {
+        int lastPct = -1;
+        while (true) {
+            try { Thread.sleep(2000); } catch (InterruptedException e) { break; }
+            String json = get("/precompute/tech-status");
+            if (json == null) break;
+            if (!"true".equals(extractStr(json, "running"))) {
+                System.out.println();
+                println(GREEN + label + " 完成" + RESET);
+                return;
+            }
+            int curPct = parseInt(extractStr(json, "progressPct"), 0);
+            if (curPct != lastPct) {
+                lastPct = curPct;
+                System.out.print("\r" + String.format("%-55s", label + "  " + curPct + "%"));
+            }
         }
+    }
+
+    private static void pollUntilDone(String label) {
+        String lastPhase = "";
+        int lastPct = -1;
+        while (true) {
+            try { Thread.sleep(2000); } catch (InterruptedException e) { break; }
+            String json = get("/precompute/status");
+            if (json == null) break;
+            if (!"true".equals(extractStr(json, "running"))) {
+                System.out.println();
+                println(GREEN + label + " 完成" + RESET +
+                    "  交易日: " + extractStr(json, "tradingDays") +
+                    "  因子行: " + extractStr(json, "totalFactorRows"));
+                return;
+            }
+            String phase = extractStr(json, "phase");
+            int curPct = parseInt(extractStr(json, "progressPct"), 0);
+            String done = extractStr(json, "doneStocks");
+            String total = extractStr(json, "totalStocks");
+
+            boolean phaseChanged = !phase.equals(lastPhase);
+            boolean pctChanged = curPct != lastPct;
+            if (!phaseChanged && !pctChanged) continue;
+
+            lastPhase = phase;
+            lastPct = curPct;
+            String phaseLabel = switch (phase) {
+                case "market-ctx" -> "市场上下文";
+                case "factors"  -> "计算因子";
+                case "writing"  -> "写入数据库";
+                default -> label;
+            };
+            if ("factors".equals(phase)) {
+                if (phaseChanged) System.out.println();
+                System.out.print("\r" + String.format("%-55s", phaseLabel + "  " + done + "/" + total + " (" + curPct + "%)"));
+            } else {
+                System.out.println(phaseLabel + "  " + curPct + "%");
+            }
+        }
+    }
+
+    private static int parseInt(String s, int def) {
+        try { return Integer.parseInt(s); } catch (NumberFormatException e) { return def; }
     }
 
     /**
@@ -488,7 +516,7 @@ public class Fa implements Runnable {
                     println("超额:   " + pct(extractStr(m, "alpha")));
                     println("夏普:   " + extractStr(m, "sharpe"));
                     println("Sortino:" + extractStr(m, "sortino"));
-                    println("最大回撤:" + pct(extractStr(m, "maxDrawdown")));
+                    println("最大回撤:" + pct(extractStr(m, "maxDrawdown"), true));
                     println("胜率:   " + pct(extractStr(m, "winRate")));
                     println("交易:   " + extractStr(m, "totalTrades"));
                     return;
@@ -581,7 +609,7 @@ public class Fa implements Runnable {
             System.out.println("总收益: " + pct(tr) + "  基准: " + pct(br));
             System.out.println("超额:   " + pct(al) + "  夏普: " + sh);
             System.out.println("Sortino:" + so + "  Calmar:" + ca);
-            System.out.println("最大回撤:" + pct(dd) + "  胜率: " + pct(wr));
+            System.out.println("最大回撤:" + pct(dd, true) + "  胜率: " + pct(wr));
             System.out.println("交易:   " + tt + "  周期: " + tp);
 
             var records = extractArray(json, "records");
@@ -1593,8 +1621,16 @@ public class Fa implements Runnable {
         return json.substring(start, i);
     }
     static String pct(String s) {
+        return pct(s, false);
+    }
+
+    static String pct(String s, boolean negate) {
         if (s == null || s.isBlank()) return "—";
-        try { return String.format("%+.2f%%", Double.parseDouble(s) * 100); }
+        try {
+            double v = Double.parseDouble(s);
+            if (negate) v = -v;
+            return String.format("%+.2f%%", v * 100);
+        }
         catch (NumberFormatException e) { return s; }
     }
 

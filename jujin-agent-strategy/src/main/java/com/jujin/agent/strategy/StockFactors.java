@@ -7,7 +7,24 @@ import java.util.Map;
  * 一只股票在某时点的客观因子强度集合(0-100, 中性 50)。
  *
  * <p>由 {@link FactorEngine} 一次性算出自本地缓存,三种哲学共享同一份,
- * 各自用带符号权重读取。无数据的因子留缺省(中性 50),读取时跳过或按中性计。
+ * 各自用带符号权重读取。
+ *
+ * <h3>缺失因子约定</h3>
+ * 因子可能因基础数据不足而未计算（如 MACD200_DIF 需要 200+ 根 K 线，
+ * 刚上市股票不满足）。未计算的因子<strong>不会出现在 map 中</strong>
+ * （H2 的 factors_json 里没有该 key），序列化回来后需用 {@link #has(Factor)}
+ * 判断存在性，不要依赖 {@link #get(Factor)} 返回 50 来推断"有数据"。
+ * <pre>{@code
+ *   // ✅ 正确
+ *   if (factors.has(Factor.MACD200_DIF)) {
+ *       double macd = factors.get(Factor.MACD200_DIF);
+ *       score += weight * (macd - 50);
+ *   }
+ *
+ *   // ❌ 错误：get 返回 NEUTRAL(50) 无法区分"有值=50"和"没算"
+ *   double macd = factors.get(Factor.MACD200_DIF);
+ *   score += weight * (macd - 50);  // 没算时也参与了
+ * }</pre>
  */
 public final class StockFactors {
 
@@ -17,12 +34,18 @@ public final class StockFactors {
         this.intensities = intensities;
     }
 
-    /** 因子强度;无数据返回中性 50。 */
+    /**
+     * 因子强度;无数据返回中性 50。
+     *
+     * <p>注意：返回 50 不代表因子被算出来且恰好为 50，
+     * 也可能是该因子因数据不足未计算。如需区分请用 {@link #has(Factor)}。
+     */
     public double get(Factor f) {
         Double v = intensities.get(f);
         return v != null ? v : Factor.NEUTRAL;
     }
 
+    /** 该因子是否有真实计算值（而非缺省填充）。 */
     public boolean has(Factor f) {
         return intensities.containsKey(f);
     }
