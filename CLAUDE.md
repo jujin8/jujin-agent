@@ -2,6 +2,15 @@
 
 Guidance for working with this repo.
 
+## Pre-Instructions
+
+> **Freeway 框架**: 自研 IoC/HTTP/Boot 框架，不是 Spring。源码在隔壁 `../freeway-2/`。
+> 1. 只改 jujin-agent，不动 freeway-2。框架能力通过版本升级获取。
+> 2. 优先使用 Freeway 原生机制（freeway-log.properties、Route、RuntimeHook），不要绕过框架手动造 handler/route。
+> 3. Freeway snapshot 从 Central Snapshots 拉：`https://central.sonatype.com/repository/maven-snapshots/`
+> 4. 实现前先读 freeway-2 的测试用例——测试代码就是 API 文档。
+> 5. 代码审查要验证计算逻辑，不只眼看表面命名。
+
 ## Build & Run
 
 ```bash
