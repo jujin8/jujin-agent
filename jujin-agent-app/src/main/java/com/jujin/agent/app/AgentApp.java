@@ -28,26 +28,16 @@ public final class AgentApp {
         setDefault("INFOWAY_API_KEY", "8e5fd53c453a4038af815b5cadbc2cec-infoway");
 
         // ── Logging defaults ──────────────────────────────────
-        // Set system properties BEFORE FreewayApp class loading
-        // triggers JULEnhancer (handles agent.log for everything).
+        // freeway-log.properties (classpath) provides defaults;
+        // system properties here override paths to ~/.jujin-agent/log/.
+        // Set BEFORE FreewayApp class loading triggers JULEnhancer.
         var logDir = Path.of(System.getProperty("user.home"), ".jujin-agent", "log");
         try { Files.createDirectories(logDir); } catch (Exception ignored) {}
         setDefault("freeway.log.file", logDir.resolve("agent.log").toString());
-        setDefault("freeway.log.file.max-size", "104857600");
-        setDefault("freeway.log.file.max-history", "30");
-        setDefault("freeway.log.file.compress", "true");
-
-        // ── Topic-specific handlers (must be added before start
-        //     so they catch startup messages from these loggers) ──
-        try {
-            var fh = new com.jujin.freeway.commons.logging.JULFileHandler(
-                logDir.resolve("scheduler.log").toString(),
-                104857600, 30, true);
-            fh.setFilter(r -> "com.jujin.agent.scheduler".equals(r.getLoggerName()));
-            java.util.logging.Logger.getLogger("").addHandler(fh);
-        } catch (Exception e) {
-            System.err.println("Failed to init scheduler log: " + e.getMessage());
-        }
+        setDefault("freeway.log.files", "scheduler");
+        setDefault("freeway.log.file.scheduler.path",
+            logDir.resolve("scheduler.log").toString());
+        setDefault("freeway.log.file.scheduler.logger", "com.jujin.agent.scheduler");
 
         var app = FreewayApp.of(
             new AppModule(),
