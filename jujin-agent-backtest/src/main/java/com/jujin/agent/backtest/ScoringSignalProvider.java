@@ -1,7 +1,6 @@
 package com.jujin.agent.backtest;
 
 import com.jujin.agent.strategy.StockScore;
-import com.jujin.agent.strategy.FactorEngine;
 import com.jujin.agent.strategy.StockFactors;
 import com.jujin.agent.strategy.Factor;
 import com.jujin.agent.strategy.SectorHeatService;
@@ -14,11 +13,14 @@ import com.jujin.agent.data.StockInfoIndex;
 import com.jujin.agent.data.TradingCalendar;
 import com.jujin.agent.data.db.FinDataStore;
 import com.jujin.agent.data.db.KlineStore;
+import com.jujin.agent.data.db.PrecomputedFactorStore;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.time.LocalDate;
 import java.util.*;
+import java.util.concurrent.ConcurrentLinkedQueue;
+import java.util.concurrent.Executors;
 import java.util.stream.Collectors;
 
 /**
@@ -36,10 +38,10 @@ public final class ScoringSignalProvider implements SignalProvider {
 
     private final TradingStrategy strategy;
     private final StockInfoIndex stockInfoIndex;
-    private final FactorEngine factorEngine;
     private final KlineStore klineStore;
     private final FinDataStore finDataStore;
     private final SectorHeatService sectorHeatService;
+    private final PrecomputedFactorStore precomputedStore;
 
     /** 评分刷新间隔（交易日），可配置。动量 5天/价值 20天/GARP 10天 */
     private int scoreRefreshInterval = 5;
@@ -49,16 +51,16 @@ public final class ScoringSignalProvider implements SignalProvider {
     private List<StockScore> scoreCache;
 
     public ScoringSignalProvider(TradingStrategy strategy, StockInfoIndex stockInfoIndex,
-                                  FactorEngine factorEngine,
                                   KlineStore klineStore,
                                   FinDataStore finDataStore,
-                                  SectorHeatService sectorHeatService) {
+                                  SectorHeatService sectorHeatService,
+                                  PrecomputedFactorStore precomputedStore) {
         this.strategy = strategy;
         this.stockInfoIndex = stockInfoIndex;
-        this.factorEngine = factorEngine;
         this.klineStore = klineStore;
         this.finDataStore = finDataStore;
         this.sectorHeatService = sectorHeatService;
+        this.precomputedStore = precomputedStore;
     }
 
     public ScoringSignalProvider withRefreshInterval(int days) {
@@ -69,7 +71,7 @@ public final class ScoringSignalProvider implements SignalProvider {
     /** 创建新实例同时继承数据依赖 — 供回测引擎多日期复用。 */
     public ScoringSignalProvider freshCopy() {
         return new ScoringSignalProvider(strategy, stockInfoIndex,
-            factorEngine, klineStore, finDataStore, sectorHeatService);
+            klineStore, finDataStore, sectorHeatService, precomputedStore);
     }
 
     /** 返回关联的策略定义。 */
@@ -105,65 +107,111 @@ public final class ScoringSignalProvider implements SignalProvider {
     // ═══════════════════════════════════════════════════════════════
 
     private List<StockScore> computeScoresAsOf(LocalDate asOf) {
-        var codes = stockInfoIndex.allCnCodes();
+        if (precomputedStore == null) {
+            throw new IllegalStateException("PrecomputedFactorStore 未配置。先运行 fa precompute。");
+        }
         var def = strategy.definition();
-        var scored = new ArrayList<Map.Entry<StockScore, Double>>();
 
-        for (String code : codes) {
-            try {
-                var identity = stockInfoIndex.getIdentity(code);
-                if (identity == null) continue;
-                // 跳过 ST/*ST/退市
-                if (UniverseFilter.isStStock(identity.name())) continue;
-                // 流动性门槛: 日均成交额 <1000万 → 无法实盘交易
-                if (!UniverseFilter.isLiquid(code, asOf, klineStore)) continue;
-                // 价值型：基本面质量闸门（利润崩塌 / ROE 为负的低质"假便宜"股）
-                if (def == StrategyDef.VALUE && !qualityGateOk(code, asOf)) continue;
-                // 价值型：规模闸门 — 营收<50亿不是百亿龙头,排除
-                if (def == StrategyDef.VALUE && !scaleGateOk(code, asOf)) continue;
-                if (def == StrategyDef.MOMENTUM && !momentumGateOk(code, asOf)) continue;
-                var sid = identity;
-                StockFactors factors = factorEngine.compute(sid, asOf);
-
-                // 质量闸门
-                if (factors.available() < 3) continue;
-
-                double custom = def.score(factors);
-
-                double tech = factors.get(Factor.MOMENTUM);
-                double fund = mean(factors, Factor.ROE, Factor.GROSS_MARGIN,
-                    Factor.NET_MARGIN, Factor.STABILITY, Factor.CURRENT_RATIO);
-                double sent = factors.get(Factor.SENTIMENT);
-                double flow = factors.get(Factor.FLOW);
-
-                double vs = StrategyDef.VALUE.score(factors);
-                double ms = StrategyDef.MOMENTUM.score(factors);
-                double gs = StrategyDef.GARP.score(factors);
-                double valScore = cheapness(factors);
-
-                double roadmap = factors.has(Factor.ROADMAP) ? factors.get(Factor.ROADMAP) : 10;
-                var ss = new StockScore(code, identity.name(),
-                    "", tech, fund, sent, flow, vs, ms, gs, valScore, roadmap);
-                scored.add(new AbstractMap.SimpleEntry<>(ss, custom));
-            } catch (Exception e) { /* skip */ }
+        var allFactors = precomputedStore.getAllFactorsForDate(asOf);
+        if (allFactors.isEmpty()) {
+            throw new IllegalStateException("缺少 " + asOf + " 的预计算因子数据。请运行 fa precompute。");
         }
 
-        // 跨行业标准化: 同行业内的PE/PB才有可比性
-        if (def == StrategyDef.VALUE) {
-            applyIndustryNormalization(scored);
-        }
-        scored.sort(Map.Entry.<StockScore, Double>comparingByValue().reversed());
+        var scored = new ConcurrentLinkedQueue<Map.Entry<StockScore, Double>>();
+        var entries = new ArrayList<>(allFactors.entrySet());
+        int batchSize = 500;
 
-        if (LOG.isInfoEnabled() && !scored.isEmpty()) {
-            String top = scored.stream().limit(10)
-                .map(en -> String.format("%s(%s)=%.1f", en.getKey().code(),
-                    en.getKey().name(), en.getValue()))
+        for (int bs = 0; bs < entries.size(); bs += batchSize) {
+            int end = Math.min(bs + batchSize, entries.size());
+            try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
+                for (int i = bs; i < end; i++) {
+                    String code = entries.get(i).getKey();
+                    Map<String, Double> rawFactors = entries.get(i).getValue();
+                    executor.execute(() -> {
+                        try {
+                            var identity = stockInfoIndex.getIdentity(code);
+                            if (identity == null) {
+                                if ("601857".equals(code)) LOG.warn("601857: identity null");
+                                return;
+                            }
+                            if (UniverseFilter.isStStock(identity.name())) {
+                                if ("601857".equals(code)) LOG.warn("601857: isStStock, name={}", identity.name());
+                                return;
+                            }
+                            if (!UniverseFilter.isLiquid(code, asOf, klineStore)) {
+                                if ("601857".equals(code)) LOG.warn("601857: isLiquid false");
+                                return;
+                            }
+                            if (def == StrategyDef.VALUE && !qualityGateOk(code, asOf)) {
+                                if ("601857".equals(code)) LOG.warn("601857: qualityGate false");
+                                return;
+                            }
+                            if (def == StrategyDef.VALUE && !scaleGateOk(code, asOf)) {
+                                if ("601857".equals(code)) LOG.warn("601857: scaleGate false");
+                                return;
+                            }
+                            if (def == StrategyDef.MOMENTUM && !momentumGateOk(code, asOf)) return;
+
+                            if ("601857".equals(code)) {
+                                LOG.warn("601857: rawFactors size={} keys={}", rawFactors.size(), rawFactors.keySet());
+                                // 从 allFactors 直接拿原始 JSON 字符串
+                                // rawFactors 来自 entries.get(i).getValue()，即 deserializeFactorMap 的输出
+                                // 如果为空，说明 deserializeFactorMap 解析 H2 的 factors_json 失败了
+                            }
+
+                            var factors = toStockFactors(rawFactors);
+                            if (factors.available() < 3) {
+                                if ("601857".equals(code)) LOG.warn("601857: factors available={}", factors.available());
+                                return;
+                            }
+
+                            double custom = def.score(factors);
+                            double tech = factors.get(Factor.MOMENTUM);
+                            double fund = mean(factors, Factor.ROE, Factor.GROSS_MARGIN,
+                                Factor.NET_MARGIN, Factor.STABILITY, Factor.CURRENT_RATIO);
+                            double sent = factors.get(Factor.SENTIMENT);
+                            double flow = factors.get(Factor.FLOW);
+                            double vs = StrategyDef.VALUE.score(factors);
+                            double ms = StrategyDef.MOMENTUM.score(factors);
+                            double gs = StrategyDef.GARP.score(factors);
+                            double valScore = cheapness(factors);
+                            double roadmap = factors.has(Factor.ROADMAP) ? factors.get(Factor.ROADMAP) : 10;
+                            var ss = new StockScore(code, identity.name(),
+                                "", tech, fund, sent, flow, vs, ms, gs, valScore, roadmap);
+                            if ("601857".equals(code)) LOG.warn("601857: PASSED vs={} val={}", vs, valScore);
+                            scored.add(new AbstractMap.SimpleEntry<>(ss, custom));
+                        } catch (Exception e) {
+                            if ("601857".equals(code)) LOG.warn("601857: EXCEPTION {}", e.getMessage());
+                        }
+                    });
+                }
+            }
+        }
+
+        var scoredList = new ArrayList<>(scored);
+        if (def == StrategyDef.VALUE) applyIndustryNormalization(scoredList);
+        scoredList.sort((a, b) -> {
+            int cmp = Double.compare(b.getValue(), a.getValue());
+            return cmp != 0 ? cmp : a.getKey().code().compareTo(b.getKey().code());
+        });
+
+        if (LOG.isInfoEnabled() && !scoredList.isEmpty()) {
+            String top = scoredList.stream().limit(10)
+                .map(en -> String.format("%s(%s)=%.1f", en.getKey().code(), en.getKey().name(), en.getValue()))
                 .collect(Collectors.joining(", "));
             LOG.info("选股@{} 策略[{}] 全市场{}只评分完成, Top10(综合分): {}",
-                asOf, def.id(), scored.size(), top);
+                asOf, def.id(), scoredList.size(), top);
         }
+        return scoredList.stream().map(Map.Entry::getKey).toList();
+    }
 
-        return scored.stream().map(Map.Entry::getKey).toList();
+    private static StockFactors toStockFactors(Map<String, Double> raw) {
+        var map = new EnumMap<Factor, Double>(Factor.class);
+        for (var e : raw.entrySet()) {
+            try { map.put(Factor.valueOf(e.getKey()), e.getValue()); }
+            catch (IllegalArgumentException ignored) {}
+        }
+        return StockFactors.of(map);
     }
 
     /**

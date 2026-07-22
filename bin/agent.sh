@@ -1,6 +1,6 @@
 #!/bin/bash
 # jujin-agent daemon control
-# Usage: bin/agent.sh {start|stop|restart|status|log}
+# Usage: bin/agent.sh {start|stop|restart|status|log|rebuild}
 set -e
 
 APP_DIR="$(cd "$(dirname "$0")/.." && pwd)"
@@ -30,13 +30,26 @@ build() {
 
 # ── commands ─────────────────────────────────────────────
 
+cmd_rebuild() {
+    echo "Building ..."
+    if cd "$APP_DIR" && mvn clean install -DskipTests -T 1C > /tmp/jujin-build.log 2>&1; then
+        echo "Build successful"
+        rm -f /tmp/jujin-build.log
+    else
+        echo "Build failed"
+        tail -30 /tmp/jujin-build.log 2>/dev/null || true
+        exit 1
+    fi
+}
+
 cmd_start() {
     if running && health; then
         echo "agent already running (PID $(cat "$PID_FILE"))"
         return 0
     fi
     build
-    mkdir -p "$DATA_DIR"/{run,log}
+    mkdir -p "$DATA_DIR"/{run,log,db}
+    rm -f "$DATA_DIR/db/fundamentals.lock.db" "$DATA_DIR/db/fundamentals.trace.db"
     echo "Starting jujin-agent ..."
     nohup java -jar "$JAR" > "$LOG_DIR/stdout.log" 2>&1 &
     # Wait for health
@@ -105,8 +118,9 @@ case "${1:-}" in
     restart)  cmd_restart ;;
     status)   cmd_status ;;
     log)      cmd_log ;;
+    rebuild)  cmd_rebuild ;;
     *)
-        echo "Usage: $0 {start|stop|restart|status|log}"
+        echo "Usage: $0 {start|stop|restart|status|log|rebuild}"
         exit 1
         ;;
 esac

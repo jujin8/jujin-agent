@@ -4,8 +4,10 @@ logs/
 *.log.lck
 
 .soloncode/
-target/
+*.iml
+target
 .DS_Store
+.idea/
 
 # frontend build artifacts (committed in remote, but generated locally)
 freeway-agent-web/dist/

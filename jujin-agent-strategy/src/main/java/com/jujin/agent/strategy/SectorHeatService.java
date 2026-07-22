@@ -146,12 +146,12 @@ public final class SectorHeatService {
             LOG.warn("No sector files found in {}", marketDir);
             return best;
         }
-        LOG.info("Loading sector heat from {} files", files.length);
+        LOG.debug("Loading sector heat from {} files", files.length);
 
         for (var f : files) {
             try {
                 var lines = Files.readAllLines(f.toPath());
-                LOG.info("  file {}: {} lines", f.getName(), lines.size());
+                LOG.debug("  file {}: {} lines", f.getName(), lines.size());
                 if (lines.isEmpty()) continue;
                 var last = lines.get(lines.size() - 1).strip();
                 if (last.isBlank()) continue;
@@ -162,7 +162,7 @@ public final class SectorHeatService {
                 var date = LocalDate.parse(dateStr);
 
                 var snapshot = obj.getArray("snapshot");
-                LOG.info("  snapshot entries: {}", snapshot != null ? snapshot.size() : "null");
+                LOG.debug("  snapshot entries: {}", snapshot != null ? snapshot.size() : "null");
                 if (snapshot == null || snapshot.isEmpty()) continue;
 
                 var parsed = parseSnapshot(snapshot);
@@ -180,7 +180,7 @@ public final class SectorHeatService {
         if (!best.isEmpty()) {
             heatCache = best;
             heatDate = bestDate;
-            LOG.info("Sector heat loaded: {} sectors from {}", best.size(), bestDate);
+            LOG.debug("Sector heat loaded: {} sectors from {}", best.size(), bestDate);
         } else {
             LOG.warn("Sector heat NOT loaded - no data found");
         }

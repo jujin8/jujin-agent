@@ -1,0 +1,538 @@
+package com.jujin.agent.strategy;
+
+import com.jujin.agent.data.Market;
+import com.jujin.agent.data.SectorRSService;
+import com.jujin.agent.data.StockInfoIndex;
+import com.jujin.agent.data.TradingCalendar;
+import com.jujin.agent.data.db.FinDataStore;
+import com.jujin.agent.data.db.KlineStore;
+import com.jujin.agent.data.db.PrecomputedFactorStore;
+import com.jujin.agent.data.db.PrecomputedFactorStore.MarketContextRow;
+import com.jujin.freeway.ioc.annotation.Inject;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+import java.time.LocalDate;
+import java.util.*;
+import java.util.concurrent.*;
+import java.util.concurrent.atomic.AtomicInteger;
+
+/**
+ * 不变因子预计算服务 — 两步骤回测的「步骤一」。
+ *
+ * <p>用虚拟线程并发计算全市场所有股票在所有交易日的不变因子强度，
+ * 结果写入 {@link PrecomputedFactorStore}。只依赖原始行情/基本面数据，
+ * 不依赖任何策略权重。
+ *
+ * <h3>PC 原则：什么可以放进来？</h3>
+ * 凡只依赖原始 K 线（OHLCV）+ 基本面数据的纯数学变换，
+ * 不依赖策略权重/参数/截面排名/组合信息的，都可以提前算。
+ * 基础数据不变就不需要重算。
+ * <ul>
+ *   <li>✅ 因子强度（动量/估值/质量/成长/技术指标等）</li>
+ *   <li>✅ 技术指标（MACD/RSI/KDJ/Bollinger）</li>
+ *   <li>✅ 每日元信息（ST/可交易/流动性）</li>
+ *   <li>✅ 市场上下文（择时分/回撤/趋势）</li>
+ *   <li>✅ 收盘/开盘价格</li>
+ *   <li>❌ 策略加权分 — 依赖权重参数，calibrate 改了权重必须重算</li>
+ *   <li>❌ 截面排名/分位数 — 需要全市场同日期对比</li>
+ *   <li>❌ 组合层面指标 — 收益率/夏普/最大回撤</li>
+ *   <li>❌ 择时持仓比例 — 如 deployMultiplier(timingScore)</li>
+ * </ul>
+ *
+ * <h3>计算内容</h3>
+ * <ol>
+ *   <li>{@code factorEngine.compute()} 输出的全部因子强度（~40个/股票/日）</li>
+ *   <li>每交易日的市场上下文（择时分、回撤、趋势、板块热度）</li>
+ *   <li>每只股票每日元信息（ST/可交易/流动性、价格）</li>
+ * </ol>
+ *
+ * <h3>并发模型</h3>
+ * 每只股票一个虚拟线程，批次写入 H2（每 200 只股票算完统一刷一次），
+ * 避免 H2 连接争用。
+ *
+ * <h3>增量模式</h3>
+ * 指定 {@code from} 为已有数据的最新日期+1 即可只算新数据。
+ * 清除某范围用 {@link PrecomputedFactorStore#deleteRange}。
+ */
+public final class FactorPrecomputeService {
+
+    private static final Logger LOG = LoggerFactory.getLogger(FactorPrecomputeService.class);
+
+    /** 每批并发股票数 */
+
+
+    // ── 进度跟踪（volatile，允许外部轮询） ──
+    private volatile boolean running = false;
+    private volatile int progressTotal = 0;
+    private volatile int progressDone = 0;
+    private volatile int progressBatch = 0;
+    private volatile String progressPhase = "idle"; // idle / market-ctx / factors / done
+
+    private final FactorEngine factorEngine;
+    private final StockInfoIndex stockInfoIndex;
+    private final KlineStore klineStore;
+    private final FinDataStore finDataStore;
+    private final PrecomputedFactorStore store;
+    private final SectorHeatService sectorHeatService;
+    private final SectorRSService sectorRSService;
+
+    @Inject
+    public FactorPrecomputeService(FactorEngine factorEngine,
+                                    StockInfoIndex stockInfoIndex,
+                                    KlineStore klineStore,
+                                    FinDataStore finDataStore,
+                                    PrecomputedFactorStore store,
+                                    SectorHeatService sectorHeatService,
+                                    SectorRSService sectorRSService) {
+        this.factorEngine = factorEngine;
+        this.stockInfoIndex = stockInfoIndex;
+        this.klineStore = klineStore;
+        this.finDataStore = finDataStore;
+        this.store = store;
+        this.sectorHeatService = sectorHeatService;
+        this.sectorRSService = sectorRSService;
+    }
+
+    // ═══════════════════════════════════════════════════════════════
+    // 主入口
+    // ═══════════════════════════════════════════════════════════════
+
+    /**
+     * 预计算指定日期范围内全市场股票的因子。
+     * 幂等 — 会先清除该范围旧数据再写入。
+     *
+     * @param from 起始日期（含）
+     * @param to   截止日期（含）
+     */
+    /**
+     * 全量预计算入口 — 两步骤回测的「步骤一」。
+     *
+     * <p>执行流程：
+     * <ol>
+     *   <li>计算每日市场上下文（择时分/回撤/趋势/板块热度，VT 并发每日数天）</li>
+     *   <li>计算全市场全部股票的因子强度 + 元信息（每只股票一个 VT）</li>
+     * </ol>
+     *
+     * <p>进度通过 {@link #getProgress()} 供外部轮询（CLI {@code fa precompute} 调用）。
+     * 幂等：写入使用 MERGE INTO，相同主键自动覆盖。
+     */
+    public void precomputeAll(LocalDate from, LocalDate to) {
+        if (running) {
+            throw new IllegalStateException("预计算正在运行中，请等待完成后再试");
+        }
+        long t0 = System.currentTimeMillis();
+        LOG.info("=== FactorPrecomputeService: precomputing [{}, {}] ===", from, to);
+
+        running = true;
+
+        // Step 1: 预计算每日市场上下文 — 基准指数择时分+回撤+趋势+板块热度
+        // 全市场共一份，每日期独立 VT 并发，结果汇总后写入 H2
+        progressPhase = "market-ctx";
+        precomputeMarketContext(from, to);
+
+        // Step 2: 预计算全市场股票因子 — 每只股票一个 VT，5534 只同时提交
+        // 因子用 FactorEngine.computeBatch() 一次加载全量 K 线，内存逐日切片算
+        progressPhase = "factors";
+        precomputeAllStockFactors(from, to);
+
+        long elapsed = System.currentTimeMillis() - t0;
+        long count = store.totalFactorCount();
+        progressPhase = "done";
+        running = false;
+        LOG.info("=== FactorPrecomputeService: done ({} rows, {}ms) ===", count, elapsed);
+    }
+
+    /**
+     * 增量添加 — 只计算 {@code from} 到 {@code to} 的新数据，
+     * 不清除已有数据（假设旧数据完好）。
+     */
+    public void precomputeIncremental(LocalDate from, LocalDate to) {
+        if (running) {
+            throw new IllegalStateException("预计算正在运行中，请等待完成后再试");
+        }
+        long t0 = System.currentTimeMillis();
+        running = true;
+        progressPhase = "market-ctx";
+
+        precomputeMarketContext(from, to);
+
+        progressPhase = "factors";
+        precomputeAllStockFactors(from, to);
+
+        progressPhase = "done";
+        running = false;
+        LOG.info("=== FactorPrecomputeService: incremental done ({}ms) ===", System.currentTimeMillis() - t0);
+    }
+
+    /** 当前进度快照。 */
+    public PrecomputeProgress getProgress() {
+        return new PrecomputeProgress(running, progressPhase,
+            progressTotal, progressDone, progressBatch);
+    }
+
+    public record PrecomputeProgress(boolean running, String phase,
+                                      int totalStocks, int doneStocks,
+                                      int pct) {}
+
+    // ═══════════════════════════════════════════════════════════════
+    // 市场上下文（每日一次，与个股无关）
+    // ═══════════════════════════════════════════════════════════════
+
+    private void precomputeMarketContext(LocalDate from, LocalDate to) {
+        LOG.info("Precomputing market context [{}, {}]...", from, to);
+        var tradingDays = collectTradingDays(from, to);
+        if (tradingDays.isEmpty()) return;
+
+        // 板块热度全市场共一份，算一次
+        var sectorHeat = loadSectorHeat();
+
+        // 串行执行（H2 连接池很小，VT 并发会撑爆）
+        int count = 0;
+        for (LocalDate d : tradingDays) {
+            try {
+                var ctx = computeMarketContext(d, sectorHeat);
+                store.upsertMarketContext(ctx);
+                count++;
+            } catch (Exception e) {
+                LOG.warn("Failed to compute market context for {}: {}", d, e.getMessage());
+            }
+        }
+        LOG.info("Market context done: {} trading days", count);
+    }
+
+    private MarketContextRow computeMarketContext(LocalDate date,
+                                                   Map<String, Double> sectorHeat) {
+        var bars = klineStore.query("000905", Market.CN, KlineStore.Period.DAILY,
+            date.minusDays(400), date);
+
+        double timingScore = TimingScoreUtil.score(bars);
+
+        double drawdown = 0;
+        if (bars != null && !bars.isEmpty()) {
+            int n = bars.size();
+            double today = bars.get(n - 1).close().doubleValue();
+            double max60 = today;
+            for (int i = Math.max(0, n - 60); i < n; i++) {
+                double v = bars.get(i).close().doubleValue();
+                if (v > max60) max60 = v;
+            }
+            drawdown = max60 > 0 ? (max60 - today) / max60 : 0;
+        }
+
+        int regime = 1;
+        if (bars != null && bars.size() >= 200) {
+            var r = TimingScoreUtil.regime(bars);
+            regime = switch (r) {
+                case BULL -> 2;
+                case BEAR -> 0;
+                default  -> 1;
+            };
+        }
+
+        double benchChange = 0;
+        if (bars != null && bars.size() >= 2) {
+            int n = bars.size();
+            double p1 = bars.get(n - 2).close().doubleValue();
+            double p2 = bars.get(n - 1).close().doubleValue();
+            benchChange = p1 > 0 ? (p2 - p1) / p1 : 0;
+        }
+
+        return new MarketContextRow(date, timingScore, drawdown, regime, benchChange, sectorHeat);
+    }
+
+    private Map<String, Double> loadSectorHeat() {
+        try {
+            var heatMap = sectorHeatService.getHeatMap();
+            @SuppressWarnings("unchecked")
+            var sectors = (List<Map<String, Object>>) heatMap.get("sectors");
+            if (sectors != null) {
+                var result = new HashMap<String, Double>();
+                for (var s : sectors) {
+                    result.put((String) s.get("name"),
+                        ((Number) s.getOrDefault("changePct", 0.0)).doubleValue());
+                }
+                return result;
+            }
+        } catch (Exception e) {
+            LOG.debug("loadSectorHeat failed: {}", e.getMessage());
+        }
+        return Map.of();
+    }
+
+    // ═══════════════════════════════════════════════════════════════
+    // 全市场股票因子（虚拟线程并发）
+    // ═══════════════════════════════════════════════════════════════
+
+    /**
+     * 全市场股票因子并发计算。
+     *
+     * <p>流程：
+     * <ol>
+     *   <li>获取全部 A 股代码列表（~5534 只）</li>
+     *   <li>每只股票提交一个 VT，调用 {@link #computeStock} 批量计算</li>
+     *   <li>每 200 只股票算完打一次进度日志</li>
+     *   <li>全部 VT 完成后，一次性写入 H2（减少事务开销）</li>
+     * </ol>
+     */
+    private void precomputeAllStockFactors(LocalDate from, LocalDate to) {
+        var allCodes = stockInfoIndex.allCnCodes();
+        var tradingDays = collectTradingDays(from, to);
+        progressTotal = allCodes.size();
+        progressDone = 0;
+        LOG.info("Precomputing factors for {} stocks across {} trading days [{}, {}]...",
+            allCodes.size(), tradingDays.size(), from, to);
+
+        var allRows = Collections.synchronizedList(
+            new ArrayList<PrecomputedFactorStore.FactorRow>());
+        var allMetaRows = Collections.synchronizedList(
+            new ArrayList<PrecomputedFactorStore.StockMetaRow>());
+        var doneCounter = new AtomicInteger(0);
+
+        // 预加载全市场基本面数据（串行查 H2，避免 5534 个 VT 并发撑爆连接池）
+        LOG.info("Pre-loading fundamental data for {} stocks...", allCodes.size());
+        var fundCache = new ConcurrentHashMap<String, List<String>>();
+        var lastDate = tradingDays.get(tradingDays.size() - 1);
+        for (int i = 0; i < allCodes.size(); i++) {
+            String code = allCodes.get(i);
+            try {
+                var lines = finDataStore.queryHistory(code, lastDate, 90, 32);
+                if (!lines.isEmpty()) fundCache.put(code, lines);
+            } catch (Exception e) {
+                LOG.debug("No fund data for {}: {}", code, e.getMessage());
+            }
+            if (i % 500 == 0 && i > 0) {
+                LOG.info("  loaded {}/{} fundamentals", i, allCodes.size());
+            }
+        }
+        LOG.info("Fundamental data loaded: {} stocks with data", fundCache.size());
+
+        // 全量 VT 并行：5534 只股票同时提交，每只一个虚拟线程
+        try (var executor = Executors.newThreadPerTaskExecutor(
+                Thread.ofVirtual().name("pref-", 0).factory())) {
+
+            var futures = new ArrayList<CompletableFuture<Void>>(allCodes.size());
+            for (String code : allCodes) {
+                String taskCode = code;
+                futures.add(CompletableFuture.runAsync(() -> {
+                    Thread.currentThread().setName("pref-" + taskCode);
+                    var result = computeStock(taskCode, tradingDays, fundCache.get(taskCode));
+                    allRows.addAll(result.factors);
+                    allMetaRows.addAll(result.metas);
+                    int done = doneCounter.incrementAndGet();
+                    if (done % 100 == 0 || done == progressTotal) {
+                        progressDone = done;
+                        progressBatch = done * 100 / progressTotal;
+                        LOG.info("  progress: {}/{} ({}%)", done, progressTotal, progressBatch);
+                    }
+                }, executor).exceptionally(ex -> {
+                    LOG.warn("Failed to precompute {}: {}", code, ex.getMessage());
+                    return null;
+                }));
+            }
+
+            // 等全部跑完
+            for (var f : futures) f.join();
+            progressDone = progressTotal;
+            progressBatch = 100;
+            LOG.info("  progress: {}/{} (100%)", progressTotal, progressTotal);
+        }
+
+        // 写入 H2：分块写入 + 逐块更新进度
+        progressPhase = "writing";
+        progressBatch = 1;
+        LOG.info("Writing {} factor rows, {} meta rows to H2...", allRows.size(), allMetaRows.size());
+        int chunkSize = 100000;
+        int factorTotal = allRows.size();
+        int metaTotal = allMetaRows.size();
+
+        // factor rows 分块写入
+        if (factorTotal > 0) {
+            int factorBatches = (factorTotal + chunkSize - 1) / chunkSize;
+            for (int b = 0; b < factorBatches; b++) {
+                int start = b * chunkSize;
+                int end = Math.min(start + chunkSize, factorTotal);
+                store.upsertFactorsBatch(allRows.subList(start, end));
+                progressBatch = (b + 1) * 100 / factorBatches;
+                LOG.info("  write factors: batch {}/{} ({}%)", b + 1, factorBatches, progressBatch);
+            }
+        }
+        // meta rows 分块写入
+        if (metaTotal > 0) {
+            int metaBatches = (metaTotal + chunkSize - 1) / chunkSize;
+            for (int b = 0; b < metaBatches; b++) {
+                int start = b * chunkSize;
+                int end = Math.min(start + chunkSize, metaTotal);
+                store.upsertStockMetaBatch(allMetaRows.subList(start, end));
+                progressBatch = (b + 1) * 100 / metaBatches;
+                LOG.info("  write meta: batch {}/{} ({}%)", b + 1, metaBatches, progressBatch);
+            }
+        }
+        LOG.info("H2 write done ({} factors + {} metas)", factorTotal, metaTotal);
+    }
+
+    /** 一个股票在批次中的计算结果：因子行 + 元信息行。 */
+    private record StockResult(List<PrecomputedFactorStore.FactorRow> factors,
+                               List<PrecomputedFactorStore.StockMetaRow> metas) {}
+
+    /**
+     * 单股票批量计算 — 一只股票在所有交易日范围内的因子 + 每日元信息。
+     *
+     * <p>流程：
+     * <ol>
+     *   <li>查 K 线覆盖范围，筛选实际可算的交易日</li>
+     *   <li>调用 {@link FactorEngine#computeBatch} — 一次 IO 加载全量 K 线 + 基本面，
+     *       然后在内存中逐日切片计算 40+ 因子强度</li>
+     *   <li>对每个交易日判断 ST/可交易/流动性，生成元信息行</li>
+     * </ol>
+     *
+     * <p>不触发网络请求（只读本地缓存），适合 VT 全量并发。
+     */
+    private StockResult computeStock(String code, List<LocalDate> tradingDays,
+                                      List<String> preloadedFunds) {
+        var earliestOpt = klineStore.earliestDate(code, Market.CN, KlineStore.Period.DAILY);
+        var latestOpt = klineStore.latestDate(code, Market.CN, KlineStore.Period.DAILY);
+        if (earliestOpt.isEmpty() || latestOpt.isEmpty())
+            return new StockResult(List.of(), List.of());
+
+        LocalDate stockFrom = earliestOpt.get();
+        LocalDate stockTo = latestOpt.get();
+        var identity = stockInfoIndex.getIdentity(code);
+        if (identity == null) return new StockResult(List.of(), List.of());
+
+        // 筛选该股票的实际交易日
+        var actualDays = new ArrayList<LocalDate>();
+        for (LocalDate d : tradingDays) {
+            if (!d.isBefore(stockFrom) && !d.isAfter(stockTo)) actualDays.add(d);
+        }
+        if (actualDays.isEmpty()) return new StockResult(List.of(), List.of());
+
+        // 批量计算因子（基本面已预加载，只读 K 线文件）
+        var batchResults = factorEngine.computeBatch(identity, actualDays, preloadedFunds);
+
+        // 一次性读取该股票的 K 线，建立日期→{收盘价, 开盘价} 映射
+        var priceMap = new HashMap<LocalDate, double[]>();
+        try {
+            var bars = klineStore.query(code, Market.CN, KlineStore.Period.DAILY, stockFrom, stockTo);
+            if (bars != null) {
+                for (var b : bars) {
+                    priceMap.put(b.date(), new double[]{b.close().doubleValue(), b.open().doubleValue()});
+                }
+            }
+        } catch (Exception e) {
+            LOG.debug("Failed to load prices for {}: {}", code, e.getMessage());
+        }
+
+        String stockName = identity.name();
+        boolean nameIsSt = isStStock(stockName);
+
+        var factorRows = new ArrayList<PrecomputedFactorStore.FactorRow>();
+        var metaRows = new ArrayList<PrecomputedFactorStore.StockMetaRow>();
+
+        for (LocalDate d : actualDays) {
+            try {
+                // ── 因子（已从批量结果取） ──
+                var sf = batchResults.get(d);
+                if (sf != null && sf.available() >= 3) {
+                    var map = new HashMap<String, Double>();
+                    for (Factor f : Factor.values()) {
+                        if (sf.has(f)) map.put(f.name(), sf.get(f));
+                    }
+                    factorRows.add(new PrecomputedFactorStore.FactorRow(code, d, map, sf.available()));
+                }
+
+                // ── 每日元信息 ──
+                boolean tradeable = isTradeable(code, stockName, d);
+                boolean liquid = isLiquid(code, d);
+                var px = priceMap.get(d);
+                double closePx = px != null ? px[0] : 0;
+                double openPx = px != null ? px[1] : 0;
+                metaRows.add(new PrecomputedFactorStore.StockMetaRow(
+                    code, d, nameIsSt, tradeable, liquid, closePx, openPx));
+
+            } catch (Exception e) {
+                LOG.debug("computeStock {}@{}: {}", code, d, e.getMessage());
+            }
+        }
+        return new StockResult(factorRows, metaRows);
+    }
+
+    // ═══════════════════════════════════════════════════════════════
+    // 工具 — 以下判断逻辑与 UniverseFilter 保持一致（避免跨模块引用）
+    // ═══════════════════════════════════════════════════════════════
+
+    private static final String[] ST_PREFIXES = {"ST", "*ST", "SST", "S*ST", "NST"};
+
+    /** 快速判断: 股票名称是否 ST/*ST/退市。 */
+    private static boolean isStStock(String name) {
+        if (name == null || name.isBlank()) return true;
+        String u = name.toUpperCase().strip();
+        if (u.contains("退")) return true;
+        for (String p : ST_PREFIXES) {
+            if (u.startsWith(p)) return true;
+        }
+        return false;
+    }
+
+    /** 是否可交易: 非ST 且 上市≥60天。 */
+    private boolean isTradeable(String code, String name, LocalDate asOf) {
+        if (isStStock(name)) return false;
+        try {
+            var bars = klineStore.query(code, Market.CN, KlineStore.Period.DAILY,
+                asOf.minusDays(365), asOf);
+            if (bars == null) return false;
+            return bars.size() >= 60;
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    /** 流动性门槛: 近20日均成交额 > 1000万。 */
+    private boolean isLiquid(String code, LocalDate asOf) {
+        try {
+            var bars = klineStore.query(code, Market.CN, KlineStore.Period.DAILY,
+                asOf.minusDays(40), asOf);
+            if (bars == null || bars.size() < 20) return false;
+            double sum = 0; int n = 0;
+            for (int i = Math.max(0, bars.size() - 20); i < bars.size(); i++) {
+                var b = bars.get(i);
+                if (b.date().isAfter(asOf)) break;
+                double amount = b.amount() != null ? b.amount().doubleValue() : 0;
+                if (amount > 0) { sum += amount; n++; }
+            }
+            return n >= 10 && sum / n > 10_000_000;
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    /** 收集日期范围内的所有交易日。 */
+    private List<LocalDate> collectTradingDays(LocalDate from, LocalDate to) {
+        var days = new ArrayList<LocalDate>();
+        LocalDate d = from;
+        while (!d.isAfter(to)) {
+            if (TradingCalendar.isTradingDay(d, Market.CN)) {
+                days.add(d);
+            }
+            d = d.plusDays(1);
+        }
+        return days;
+    }
+
+    /** 获取预计算覆盖范围。 */
+    public PrecomputeStatus getStatus() {
+        var dates = store.availableDates();
+        long total = store.totalFactorCount();
+        return new PrecomputeStatus(
+            dates.isEmpty() ? null : dates.get(0),
+            dates.isEmpty() ? null : dates.get(dates.size() - 1),
+            dates.size(),
+            total);
+    }
+
+    public record PrecomputeStatus(
+            LocalDate earliestDate,
+            LocalDate latestDate,
+            int tradingDays,
+            long totalFactorRows) {}
+}

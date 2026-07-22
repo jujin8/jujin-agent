@@ -1,7 +1,7 @@
 package com.jujin.agent.analysis.handler;
 
 import com.jujin.agent.strategy.BatchDiagnosisService;
-import com.jujin.agent.strategy.FactorEngine;
+import com.jujin.agent.strategy.FactorPrecomputeService;
 import com.jujin.agent.strategy.RecommendationService;
 import com.jujin.agent.strategy.SectorHeatService;
 import com.jujin.agent.strategy.StrategyDef;
@@ -18,12 +18,17 @@ import com.jujin.agent.backtest.trade.GarpStrategy;
 import com.jujin.agent.backtest.trade.ValueStrategy;
 import com.jujin.agent.data.SectorRSService;
 import com.jujin.agent.data.StockInfoIndex;
+import com.jujin.agent.data.db.BacktestResultStore;
+import com.jujin.agent.data.db.PrecomputedFactorStore;
 import com.jujin.agent.data.Market;
 import com.jujin.agent.data.db.FinDataStore;
 import com.jujin.agent.data.db.KlineStore;
 import com.jujin.freeway.http.HttpContext;
 import com.jujin.freeway.http.route.RouteHandler;
 import com.jujin.freeway.ioc.annotation.Inject;
+
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 import java.time.LocalDate;
 import java.util.LinkedHashMap;
@@ -37,6 +42,8 @@ import static com.jujin.agent.data.DataUtils.queryParam;
  * Batch diagnosis route handlers — scoring, status, and query.
  */
 public final class AnalysisBatchHandlers {
+
+    private static final Logger LOG = LoggerFactory.getLogger(AnalysisBatchHandlers.class);
 
     private AnalysisBatchHandlers() {}
 
@@ -141,36 +148,138 @@ public final class AnalysisBatchHandlers {
         }
     }
 
-    /** POST /api/backtest/run — 运行策略回测。 */
+    /**
+     * POST /api/precompute/run — 运行全市场因子预计算。
+     *
+     * <p>流程：检查 running → 202 Accepted → 异步 VT 执行。
+     * CLI 通过轮询 GET /api/precompute/status 查看进度。
+     */
+    public static final class PrecomputeRun implements RouteHandler {
+        private final FactorPrecomputeService precomputeService;
+        public PrecomputeRun(@Inject FactorPrecomputeService precomputeService) {
+            this.precomputeService = precomputeService;
+        }
+        @Override public void handle(HttpContext ctx) throws Exception {
+            try {
+                String fromStr = queryParam(ctx, "from", LocalDate.now().minusYears(3).toString());
+                String toStr = queryParam(ctx, "to", LocalDate.now().toString());
+                var from = LocalDate.parse(fromStr);
+                var to = LocalDate.parse(toStr);
+
+                // 先检查是否正在运行（防重复提交）
+                var p = precomputeService.getProgress();
+                if (p.running()) {
+                    ctx.sendJson(409, Map.of("error", "预计算正在运行中，请等待完成后再试"));
+                    return;
+                }
+
+                // 202 Accepted + 异步 VT 执行，HTTP 请求不阻塞
+                ctx.sendJson(202, Map.of(
+                    "status", "started",
+                    "from", from.toString(),
+                    "to", to.toString(),
+                    "message", "预计算已启动，请等待完成"));
+                Thread.ofVirtual().name("precompute-run").start(() -> {
+                    try {
+                        precomputeService.precomputeAll(from, to);
+                    } catch (Exception e) {
+                        LOG.error("Precompute failed", e);
+                    }
+                });
+            } catch (Exception e) {
+                ctx.sendJson(500, Map.of("error", e.getMessage()));
+            }
+        }
+    }
+
+    /** GET /api/precompute/status — 查看预计算状态（覆盖范围 + 运行进度）。 */
+    public static final class PrecomputeStatus implements RouteHandler {
+        private final FactorPrecomputeService precomputeService;
+        public PrecomputeStatus(@Inject FactorPrecomputeService precomputeService) {
+            this.precomputeService = precomputeService;
+        }
+        @Override public void handle(HttpContext ctx) throws Exception {
+            try {
+                var s = precomputeService.getStatus();
+                var p = precomputeService.getProgress();
+                var m = new LinkedHashMap<String, Object>();
+                // 覆盖范围
+                m.put("earliestDate", s.earliestDate() != null ? s.earliestDate().toString() : "无");
+                m.put("latestDate", s.latestDate() != null ? s.latestDate().toString() : "无");
+                m.put("tradingDays", s.tradingDays());
+                m.put("totalFactorRows", s.totalFactorRows());
+                // 运行进度
+                m.put("running", p.running());
+                m.put("phase", p.phase());
+                m.put("totalStocks", p.totalStocks());
+                m.put("doneStocks", p.doneStocks());
+                m.put("progressPct", p.pct());
+                ctx.sendJson(200, m);
+            } catch (Exception e) {
+                ctx.sendJson(500, Map.of("error", e.getMessage()));
+            }
+        }
+    }
+
+    /** POST /api/precompute/reset — 清空所有预计算数据。 */
+    public static final class PrecomputeReset implements RouteHandler {
+        private final PrecomputedFactorStore store;
+        public PrecomputeReset(@Inject PrecomputedFactorStore store) { this.store = store; }
+        @Override public void handle(HttpContext ctx) throws Exception {
+            try {
+                store.truncateAll();
+                ctx.sendJson(200, Map.of("status", "truncated"));
+            } catch (Exception e) {
+                ctx.sendJson(500, Map.of("error", e.getMessage()));
+            }
+        }
+    }
+
+    /**
+     * POST /api/backtest/run — 运行策略回测。
+     *
+     * <p>流程：初始化参数 → initProgress 获取 runId → 202 → VT 执行。
+     * VT 内部流程：
+     * <ol>
+     *   <li>new KlineMarketDataAccess（独立实例，互不干扰）</li>
+     *   <li>preloadRange 预加载市场上下文到内存</li>
+     *   <li>engine.run() 逐日推进，每日回调 updateProgress</li>
+     *   <li>serializer.persist() 写入 JSON 文件</li>
+     *   <li>saveResult() 写入 H2 BacktestResultStore</li>
+     *   <li>finally finishProgress 清理进度</li>
+     * </ol>
+     *
+     * <p>每个回测独立实例 + 独立进度跟踪，支持多 VT 并发。
+     */
     public static final class BacktestRun implements RouteHandler {
         private final BacktestEngine engine;
-        private final KlineMarketDataAccess marketData;
         private final BacktestSerializer serializer;
         private final StockInfoIndex stockInfoIndex;
-        private final FactorEngine factorEngine;
         private final KlineStore klineStore;
         private final FinDataStore finDataStore;
         private final SectorHeatService sectorHeatService;
         private final SectorRSService sectorRSService;
+        private final PrecomputedFactorStore precomputedStore;
+        private final BacktestResultStore resultStore;
 
         public BacktestRun(@Inject BacktestEngine engine,
-                           @Inject KlineMarketDataAccess marketData,
                            @Inject BacktestSerializer serializer,
                            @Inject StockInfoIndex stockInfoIndex,
-                           @Inject FactorEngine factorEngine,
                            @Inject KlineStore klineStore,
                            @Inject FinDataStore finDataStore,
                            @Inject SectorHeatService sectorHeatService,
-                           @Inject SectorRSService sectorRSService) {
+                           @Inject SectorRSService sectorRSService,
+                           @Inject PrecomputedFactorStore precomputedStore,
+                           @Inject BacktestResultStore resultStore) {
             this.engine = engine;
-            this.marketData = marketData;
             this.serializer = serializer;
             this.stockInfoIndex = stockInfoIndex;
-            this.factorEngine = factorEngine;
             this.klineStore = klineStore;
             this.finDataStore = finDataStore;
             this.sectorHeatService = sectorHeatService;
             this.sectorRSService = sectorRSService;
+            this.precomputedStore = precomputedStore;
+            this.resultStore = resultStore;
         }
 
         @Override public void handle(HttpContext ctx) throws Exception {
@@ -193,24 +302,137 @@ public final class AnalysisBatchHandlers {
                 };
 
                 var def = tradingStrategy.definition();
+                var start = LocalDate.parse(startStr);
+                var end = LocalDate.parse(endStr);
                 var config = new BacktestConfig(
-                    LocalDate.parse(startStr), LocalDate.parse(endStr),
-                    capital,
+                    start, end, capital,
                     BacktestConfig.DEFAULT_STAMP_TAX,
                     BacktestConfig.DEFAULT_COMMISSION,
                     BacktestConfig.DEFAULT_SLIPPAGE,
-                    def.benchmarkCode());  // 每种策略用自己的基准
+                    def.benchmarkCode());
 
                 var provider = new ScoringSignalProvider(tradingStrategy, stockInfoIndex,
-                    factorEngine, klineStore, finDataStore, sectorHeatService);
+                    klineStore, finDataStore, sectorHeatService, precomputedStore);
                 boolean contrarian = "value".equals(strategyId);
                 var portfolio = new PortfolioManager(config.initialCapital(),
                     StrategyParams.defaultsFor(strategyId).trade().singleMaxPct() / 100.0,
                     StrategyParams.defaultsFor(strategyId).trade().cashBufferPct() / 100.0,
                     contrarian);
-                var result = engine.run(config, provider, marketData, portfolio);
-                serializer.persist(result);
-                ctx.sendJson(200, result.toJson());
+
+                // 每个回测独立实例 + 独立进度跟踪，支持并发
+                int totalDays = (int) java.time.temporal.ChronoUnit.DAYS.between(start, end);
+                String runId = BacktestEngine.initProgress(strategyId, totalDays);
+
+                ctx.sendJson(202, Map.of(
+                    "status", "started",
+                    "strategy", strategyId,
+                    "runId", runId,
+                    "totalDays", totalDays));
+
+                Thread.ofVirtual().name("backtest-" + runId).start(() -> {
+                    try {
+                        var md = new KlineMarketDataAccess(klineStore, stockInfoIndex,
+                            sectorHeatService, def.benchmarkCode(), precomputedStore);
+                        md.preloadRange(start, end);
+                        var dayCounter = new java.util.concurrent.atomic.AtomicInteger(0);
+                        var result = engine.run(config, provider, md, portfolio,
+                            d -> BacktestEngine.updateProgress(runId,
+                                dayCounter.incrementAndGet(), d.toString()));
+                        serializer.persist(result);
+                        // 持久化到 H2
+                        saveResult(runId, strategyId, start, end, config, result);
+                        LOG.info("Backtest done: runId={}, return={}",
+                            runId, result.metrics().totalReturn());
+                    } catch (Exception e) {
+                        LOG.error("Backtest failed runId={}", runId, e);
+                    } finally {
+                        BacktestEngine.finishProgress(runId);
+                    }
+                });
+            } catch (Exception e) {
+                ctx.sendJson(500, Map.of("error", e.getMessage()));
+            }
+        }
+
+        /**
+         * 回测完成后持久化到 H2 — 供后续按 runId/策略/时间查询。
+         * records 序列化为 JSON 存储到 records_json 字段，
+         * 包含每日净值/持仓/订单序列，用于前端图表展示。
+         */
+        private void saveResult(String runId, String strategyId, LocalDate start, LocalDate end,
+                                 BacktestConfig config,
+                                 com.jujin.agent.backtest.BacktestResult result) {
+            try {
+                var m = result.metrics();
+                var recordsJson = result.records().stream()
+                    .map(r -> r.toJson(config.initialCapital()))
+                    .collect(java.util.stream.Collectors.toList());
+                String json = com.jujin.freeway.commons.json.JsonUtils.stringify(recordsJson);
+                String params = "{\"topN\":" + 0 + "}"; // topN not available here, could add to config
+                resultStore.save(new BacktestResultStore.BacktestResultRow(
+                    runId, strategyId, start, end, config.initialCapital(), params,
+                    m.totalReturn(), m.annualizedReturn(), m.benchmarkReturn(), m.alpha(),
+                    m.sharpe(), m.sortino(), m.maxDrawdown(), m.calmar(), m.winRate(),
+                    m.totalPeriods(), m.totalTrades(), json, null));
+            } catch (Exception e) {
+                LOG.warn("Failed to save backtest result: {}", e.getMessage());
+            }
+        }
+    }
+
+    /**
+     * GET /api/backtest/progress?runId=xxx — 查看回测进度。
+     *
+     * <p>按 runId 查询 {@link BacktestEngine#allProgress} 中的进度快照，
+     * 返回 {running, strategyId, currentDay, totalDays, date}。
+     * CLI {@code fa backtest --strategy} 在提交后轮询此接口，
+     * 每秒请求一次，实时显示当前到达的日期。
+     *
+     * <p>进度信息由 VT 内的每日回调 {@link BacktestEngine#updateProgress} 更新。
+     */
+    public static final class BacktestProgress implements RouteHandler {
+        public BacktestProgress() {}
+        @Override public void handle(HttpContext ctx) throws Exception {
+            String runId = queryParam(ctx, "runId", "");
+            var p = com.jujin.agent.backtest.BacktestEngine.getProgress(runId);
+            var m = new LinkedHashMap<String, Object>();
+            m.put("running", p.running());
+            m.put("strategyId", p.strategyId());
+            m.put("currentDay", p.currentDay());
+            m.put("totalDays", p.totalDays());
+            m.put("date", p.date());
+            ctx.sendJson(200, m);
+        }
+    }
+
+    /** GET /api/backtest/results — 查看最近回测结果列表。 */
+    public static final class BacktestResultsList implements RouteHandler {
+        private final BacktestResultStore store;
+        public BacktestResultsList(@Inject BacktestResultStore store) { this.store = store; }
+        @Override public void handle(HttpContext ctx) throws Exception {
+            try {
+                int limit = com.jujin.agent.data.DataUtils.intParam(ctx, "limit", 20);
+                var list = store.listRecent(limit);
+                ctx.sendJson(200, Map.of("results", list));
+            } catch (Exception e) {
+                ctx.sendJson(500, Map.of("error", e.getMessage()));
+            }
+        }
+    }
+
+    /** GET /api/backtest/results/{runId} — 按 runId 查看完整回测结果。 */
+    public static final class BacktestResultGet implements RouteHandler {
+        private final BacktestResultStore store;
+        public BacktestResultGet(@Inject BacktestResultStore store) { this.store = store; }
+        @Override public void handle(HttpContext ctx) throws Exception {
+            try {
+                String runId = com.jujin.agent.data.DataUtils.pathVar(ctx, "runId");
+                var row = store.get(runId);
+                if (row.isEmpty()) {
+                    ctx.sendJson(404, Map.of("error", "not found"));
+                    return;
+                }
+                ctx.sendJson(200, row.get());
             } catch (Exception e) {
                 ctx.sendJson(500, Map.of("error", e.getMessage()));
             }

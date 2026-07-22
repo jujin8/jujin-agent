@@ -44,14 +44,16 @@ public final class UniverseFilter {
             var bars = store.query(code, Market.CN, KlineStore.Period.DAILY,
                 asOf.minusDays(40), asOf);
             if (bars == null || bars.size() < 20) return false;
-            double sum = 0; int n = 0;
-            for (int i = Math.max(0, bars.size()-20); i < bars.size(); i++) {
+            // 从后往前找 asOf 之前的 bar（缓存可能含未来数据）
+            double sum = 0; int n = 0, found = 0;
+            for (int i = bars.size() - 1; i >= 0 && found < 20; i--) {
                 var b = bars.get(i);
-                if (b.date().isAfter(asOf)) break;
+                if (b.date().isAfter(asOf)) continue;
+                found++;
                 double amount = b.amount() != null ? b.amount().doubleValue() : 0;
                 if (amount > 0) { sum += amount; n++; }
             }
-            return n >= 10 && sum / n > 10_000_000; // 日均 >1000万
+            return found >= 20 && n >= 10 && sum / n > 10_000_000; // 近20日中有10日成交>0,日均>1000万
         } catch (Exception e) { return false; }
     }
 

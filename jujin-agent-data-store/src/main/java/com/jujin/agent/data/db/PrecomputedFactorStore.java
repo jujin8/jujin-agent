@@ -1,0 +1,621 @@
+package com.jujin.agent.data.db;
+
+import com.jujin.freeway.db.Database;
+import com.jujin.freeway.ioc.annotation.Inject;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+import java.time.LocalDate;
+import java.util.*;
+
+/**
+ * H2 持久化的不变因子预计算结果存储。
+ *
+ * <p>两步骤回测的「步骤一」产物：把只依赖原始行情/基本面数据、
+ * 不依赖任何策略权重和参数的因子强度预计算出来存到 H2 中。
+ * 回测时（步骤二）直接从这读，不再反复调用 {@code FactorEngine}。
+ *
+ * <h3>数据边界</h3>
+ * 本库只存"原始数据 → 纯数学变换"的结果，不存任何策略相关数据。
+ * <ul>
+ *   <li>✅ 因子强度（动量/估值/质量/成长/技术指标）</li>
+ *   <li>✅ 技术指标（MACD DIF / RSI / KDJ / Bollinger %B）</li>
+ *   <li>✅ 市场上下文（择时分/回撤/趋势/板块热度）</li>
+ *   <li>✅ 价格（close_price / open_price）</li>
+ *   <li>✅ 每日元信息（ST/可交易/流动性）</li>
+ *   <li>❌ 不存策略加权分 — 权重变了就要重算</li>
+ *   <li>❌ 不存截面排名 — 需全市场同日期对比</li>
+ *   <li>❌ 不存组合绩效 — 夏普/回撤等</li>
+ * </ul>
+ *
+ * <p>三张表：
+ * <ul>
+ *   <li>{@code precomputed_factors} — 每只股票每交易日的 40+ 因子强度 (JSON)</li>
+ *   <li>{@code market_context} — 每日市场全景（择时分/回撤/趋势/板块热度）</li>
+ *   <li>{@code stock_daily_meta} — 每日股票元信息（ST/可交易/流动性/价格）</li>
+ * </ul>
+ *
+ * <p>写入使用 {@code MERGE INTO ... KEY (code, as_of)}，相同主键自动覆盖，
+ * 幂等安全。预计算完成后批量刷入，减少事务开销。
+ */
+public final class PrecomputedFactorStore {
+
+    private static final Logger LOG = LoggerFactory.getLogger(PrecomputedFactorStore.class);
+
+    // ═══════════════════════════════════════════════════════════════
+    // DDL
+    // ═══════════════════════════════════════════════════════════════
+
+    private static final String DDL_FACTORS = """
+        CREATE TABLE IF NOT EXISTS precomputed_factors (
+            code              VARCHAR(6)  NOT NULL,
+            as_of             DATE        NOT NULL,
+            factors_json      CLOB        NOT NULL,
+            available_count   INT         DEFAULT 0,
+            computed_at       TIMESTAMP   DEFAULT CURRENT_TIMESTAMP,
+            PRIMARY KEY (code, as_of)
+        )""";
+
+    private static final String DDL_MARKET = """
+        CREATE TABLE IF NOT EXISTS market_context (
+            as_of               DATE    NOT NULL PRIMARY KEY,
+            timing_score        DOUBLE DEFAULT 50,
+            drawdown_60d        DOUBLE DEFAULT 0,
+            trend_regime        INT    DEFAULT 1,
+            benchmark_change    DOUBLE DEFAULT 0,
+            sector_heat_json    CLOB,            -- [{"name":"...","changePct":...},...]
+            computed_at         TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+        )""";
+
+    private static final String DDL_META = """
+        CREATE TABLE IF NOT EXISTS stock_daily_meta (
+            code         VARCHAR(6) NOT NULL,
+            as_of        DATE       NOT NULL,
+            is_st        BOOLEAN    DEFAULT FALSE,
+            tradeable    BOOLEAN    DEFAULT FALSE,
+            liquid       BOOLEAN    DEFAULT FALSE,
+            close_price  DOUBLE     DEFAULT 0,
+            open_price   DOUBLE     DEFAULT 0,
+            PRIMARY KEY (code, as_of)
+        )""";
+
+    // ═══════════════════════════════════════════════════════════════
+    // SQL 常量
+    // ═══════════════════════════════════════════════════════════════
+
+    private static final String MERGE_FACTORS = """
+        MERGE INTO precomputed_factors (code, as_of, factors_json, available_count)
+        KEY (code, as_of)
+        VALUES (:code, :as_of, :factors_json, :available_count)""";
+
+    private static final String MERGE_MARKET = """
+        MERGE INTO market_context (as_of, timing_score, drawdown_60d, trend_regime,
+            benchmark_change, sector_heat_json)
+        KEY (as_of)
+        VALUES (:as_of, :timing_score, :drawdown_60d, :trend_regime,
+            :benchmark_change, :sector_heat_json)""";
+
+    private static final String MERGE_META = """
+        MERGE INTO stock_daily_meta (code, as_of, is_st, tradeable, liquid, close_price, open_price)
+        KEY (code, as_of)
+        VALUES (:code, :as_of, :is_st, :tradeable, :liquid, :close_price, :open_price)""";
+
+    private static final String GET_FACTORS = """
+        SELECT factors_json FROM precomputed_factors
+        WHERE code = :code AND as_of = :as_of""";
+
+    private static final String GET_MARKET = """
+        SELECT as_of, timing_score, drawdown_60d, trend_regime, benchmark_change,
+        CAST(sector_heat_json AS VARCHAR) AS sectorHeatJson
+        FROM market_context WHERE as_of = :as_of""";
+
+    private static final String GET_META = """
+        SELECT is_st, tradeable, liquid, close_price, open_price FROM stock_daily_meta
+        WHERE code = :code AND as_of = :as_of""";
+
+    private final Database db;
+
+    @Inject
+    public PrecomputedFactorStore(Database db) {
+        this.db = db;
+        ensureTables();
+    }
+
+    private void ensureTables() {
+        db.execute(DDL_FACTORS);
+        db.execute(DDL_MARKET);
+        db.execute(DDL_META);
+        // 兼容已有库：旧表无 close_price/open_price 列时加上
+        db.execute("ALTER TABLE stock_daily_meta ADD COLUMN IF NOT EXISTS close_price DOUBLE DEFAULT 0");
+        db.execute("ALTER TABLE stock_daily_meta ADD COLUMN IF NOT EXISTS open_price DOUBLE DEFAULT 0");
+        db.execute("CREATE INDEX IF NOT EXISTS idx_pcf_asof   ON precomputed_factors(as_of)");
+        db.execute("CREATE INDEX IF NOT EXISTS idx_pcf_code   ON precomputed_factors(code)");
+        db.execute("CREATE INDEX IF NOT EXISTS idx_mctx_asof  ON market_context(as_of)");
+        db.execute("CREATE INDEX IF NOT EXISTS idx_sdm_asof   ON stock_daily_meta(as_of)");
+        LOG.info("PrecomputedFactorStore tables ensured");
+    }
+
+    // ═══════════════════════════════════════════════════════════════
+    // 写入
+    // ═══════════════════════════════════════════════════════════════
+
+    /** 写入一只股票一个交易日的因子快照。幂等。 */
+    public void upsertFactors(String code, LocalDate asOf,
+                               Map<String, Double> factors, int availableCount) {
+        String json = serializeFactorMap(factors);
+        db.query(MERGE_FACTORS)
+            .param("code", code)
+            .param("as_of", asOf)
+            .param("factors_json", json)
+            .param("available_count", availableCount)
+            .execute();
+    }
+
+    /** 批量写入每日元信息。 */
+    public void upsertStockMetaBatch(List<StockMetaRow> rows) {
+        if (rows.isEmpty()) return;
+        try (var conn = java.sql.DriverManager.getConnection(
+                dbUrl(), "sa", "");
+             var stmt = conn.prepareStatement(
+                "MERGE INTO stock_daily_meta (code, as_of, is_st, tradeable, liquid, close_price, open_price) "
+                + "KEY (code, as_of) VALUES (?, ?, ?, ?, ?, ?, ?)")) {
+            conn.setAutoCommit(false);
+            int batchSize = 5000;
+            for (int i = 0; i < rows.size(); i++) {
+                var r = rows.get(i);
+                stmt.setString(1, r.code);
+                stmt.setObject(2, r.asOf);
+                stmt.setBoolean(3, r.isSt);
+                stmt.setBoolean(4, r.tradeable);
+                stmt.setBoolean(5, r.liquid);
+                stmt.setDouble(6, r.closePrice);
+                stmt.setDouble(7, r.openPrice);
+                stmt.addBatch();
+                if ((i + 1) % batchSize == 0 || i == rows.size() - 1) {
+                    stmt.executeBatch();
+                    conn.commit();
+                }
+            }
+        } catch (java.sql.SQLException e) {
+            LOG.error("batch upsert meta failed: {}", e.getMessage(), e);
+            for (StockMetaRow r : rows) {
+                upsertStockMeta(r.code, r.asOf, r.isSt, r.tradeable, r.liquid,
+                    r.closePrice, r.openPrice);
+            }
+        }
+    }
+
+    /** 批量写入因子 — 预计算完成后批量刷入。使用 JDBC batch 加速。 */
+    public void upsertFactorsBatch(List<FactorRow> rows) {
+        if (rows.isEmpty()) return;
+        try (var conn = java.sql.DriverManager.getConnection(
+                dbUrl(), "sa", "");
+             var stmt = conn.prepareStatement(
+                "MERGE INTO precomputed_factors (code, as_of, factors_json, available_count) "
+                + "KEY (code, as_of) VALUES (?, ?, ?, ?)")) {
+            conn.setAutoCommit(false);
+            int batchSize = 5000;
+            for (int i = 0; i < rows.size(); i++) {
+                var r = rows.get(i);
+                stmt.setString(1, r.code);
+                stmt.setObject(2, r.asOf);
+                stmt.setString(3, serializeFactorMap(r.factors));
+                stmt.setInt(4, r.availableCount);
+                stmt.addBatch();
+                if ((i + 1) % batchSize == 0 || i == rows.size() - 1) {
+                    stmt.executeBatch();
+                    conn.commit();
+                }
+            }
+        } catch (java.sql.SQLException e) {
+            LOG.error("batch upsert failed: {}", e.getMessage(), e);
+            // 回退到逐条写入
+            for (FactorRow r : rows) {
+                upsertFactors(r.code, r.asOf, r.factors, r.availableCount);
+            }
+        }
+    }
+
+    private String dbUrl() {
+        // 复用 FinDataStore 相同的 H2 路径
+        return "jdbc:h2:file:" + System.getProperty("user.home")
+            + "/.jujin-agent/db/fundamentals;AUTO_SERVER=TRUE";
+    }
+
+    /** 写入每日市场上下文。 */
+    public void upsertMarketContext(MarketContextRow ctx) {
+        String sectorJson = serializeSectorHeat(ctx.sectorHeat);
+        db.query(MERGE_MARKET)
+            .param("as_of", ctx.asOf)
+            .param("timing_score", ctx.timingScore)
+            .param("drawdown_60d", ctx.drawdown60d)
+            .param("trend_regime", ctx.trendRegime)
+            .param("benchmark_change", ctx.benchmarkChange)
+            .param("sector_heat_json", sectorJson)
+            .execute();
+    }
+
+    /** 写入每日股票元信息（ST/可交易/流动性/价格）。 */
+    public void upsertStockMeta(String code, LocalDate asOf,
+                                 boolean isSt, boolean tradeable, boolean liquid,
+                                 double closePrice, double openPrice) {
+        db.query(MERGE_META)
+            .param("code", code)
+            .param("as_of", asOf)
+            .param("is_st", isSt)
+            .param("tradeable", tradeable)
+            .param("liquid", liquid)
+            .param("close_price", closePrice)
+            .param("open_price", openPrice)
+            .execute();
+    }
+
+    // ═══════════════════════════════════════════════════════════════
+    // 读取
+    // ═══════════════════════════════════════════════════════════════
+
+    /** 读取某股票某日期的预计算因子。返回空 Map 表示无数据。 */
+    public Map<String, Double> getFactors(String code, LocalDate asOf) {
+        try {
+            return db.query(GET_FACTORS)
+                .param("code", code)
+                .param("as_of", asOf)
+                .one(String.class)
+                .map(PrecomputedFactorStore::deserializeFactorMap)
+                .orElse(Map.of());
+        } catch (Exception e) {
+            LOG.debug("getFactors failed {}@{}: {}", code, asOf, e.getMessage());
+            return Map.of();
+        }
+    }
+
+    /** 批量读取多只股票同一天的因子（用于回测每日评分）。 */
+    public Map<String, Map<String, Double>> getFactorsBatch(Collection<String> codes, LocalDate asOf) {
+        // H2 不支持 array binding，逐个查询后组装
+        Map<String, Map<String, Double>> result = new HashMap<>();
+        for (String code : codes) {
+            Map<String, Double> f = getFactors(code, asOf);
+            if (!f.isEmpty()) result.put(code, f);
+        }
+        return result;
+    }
+
+    /** 一次查询获取某日全部股票的因子（回测评分用）。 */
+    public Map<String, Map<String, Double>> getAllFactorsForDate(LocalDate asOf) {
+        try {
+            var rows = db.query(
+                "SELECT code, CAST(factors_json AS VARCHAR) AS factorsJson FROM precomputed_factors WHERE as_of = :as_of")
+                .param("as_of", asOf)
+                .list(FactorRowEntity.class);
+            var result = new HashMap<String, Map<String, Double>>(rows.size());
+            int emptyCount = 0;
+            for (var r : rows) {
+                var factors = deserializeFactorMap(r.factorsJson());
+                if (factors.isEmpty() && r.factorsJson() != null && !r.factorsJson().isBlank()) {
+                    emptyCount++;
+                    if (emptyCount <= 5) {
+                        LOG.warn("getAllFactorsForDate: empty factors for {}@{}, jsonLen={}",
+                            r.code(), asOf, r.factorsJson().length());
+                    }
+                }
+                result.put(r.code(), factors);
+            }
+            if (emptyCount > 0) {
+                LOG.warn("getAllFactorsForDate: {}/{} stocks have empty factors for {}",
+                    emptyCount, rows.size(), asOf);
+            }
+            return result;
+        } catch (Exception e) {
+            LOG.debug("getAllFactorsForDate failed {}: {}", asOf, e.getMessage());
+            return Map.of();
+        }
+    }
+
+    /** 一次查询获取某范围的全部 market_context，供回测预加载。 */
+    public Map<LocalDate, MarketContextRow> getAllMarketContexts(LocalDate from, LocalDate to) {
+        try {
+            var rows = db.query(
+                "SELECT as_of, timing_score, drawdown_60d, trend_regime,"
+                + " benchmark_change, CAST(sector_heat_json AS VARCHAR) AS sectorHeatJson"
+                + " FROM market_context WHERE as_of BETWEEN :from AND :to")
+                .param("from", from).param("to", to)
+                .list(MarketContextEntity.class);
+            var result = new HashMap<LocalDate, MarketContextRow>(rows.size());
+            for (var e : rows) {
+                result.put(e.asOf(), new MarketContextRow(
+                    e.asOf(), e.timingScore(), e.drawdown60d(),
+                    e.trendRegime(), e.benchmarkChange(),
+                    deserializeSectorHeat(e.sectorHeatJson())));
+            }
+            return result;
+        } catch (Exception e) {
+            LOG.debug("getAllMarketContexts failed {}~{}: {}", from, to, e.getMessage());
+            return Map.of();
+        }
+    }
+
+    /** 读取每日市场上下文。 */
+    public Optional<MarketContextRow> getMarketContext(LocalDate asOf) {
+        try {
+            return db.query(GET_MARKET)
+                .param("as_of", asOf)
+                .one(MarketContextEntity.class)
+                .map(e -> new MarketContextRow(
+                    e.asOf, e.timingScore, e.drawdown60d,
+                    e.trendRegime, e.benchmarkChange,
+                    deserializeSectorHeat(e.sectorHeatJson)));
+        } catch (Exception e) {
+            return Optional.empty();
+        }
+    }
+
+    /** 读取股票元信息。 */
+    public Optional<StockMetaRow> getStockMeta(String code, LocalDate asOf) {
+        try {
+            return db.query(GET_META)
+                .param("code", code)
+                .param("as_of", asOf)
+                .one(StockMetaEntity.class)
+                .map(e -> new StockMetaRow(
+                    code, asOf, e.isSt(), e.tradeable(), e.liquid(),
+                    e.closePrice(), e.openPrice()));
+        } catch (Exception e) {
+            return Optional.empty();
+        }
+    }
+
+    /** 读取某只股票某日期的收盘/开盘价。 */
+    public Optional<PriceRow> getPrice(String code, LocalDate asOf) {
+        try {
+            return db.query(
+                "SELECT close_price, open_price FROM stock_daily_meta WHERE code = :code AND as_of = :as_of")
+                .param("code", code)
+                .param("as_of", asOf)
+                .one(PriceEntity.class)
+                .map(e -> new PriceRow(e.closePrice(), e.openPrice()));
+        } catch (Exception e) {
+            return Optional.empty();
+        }
+    }
+
+    /** 一次查询获取某日全部股票的收盘/开盘价（回测用）。 */
+    public Map<String, PriceRow> getAllPricesForDate(LocalDate asOf) {
+        try {
+            var rows = db.query(
+                "SELECT code, close_price, open_price FROM stock_daily_meta WHERE as_of = :as_of")
+                .param("as_of", asOf)
+                .list(PriceEntity.class);
+            var result = new HashMap<String, PriceRow>(rows.size());
+            for (var r : rows) {
+                result.put(r.code(), new PriceRow(r.closePrice(), r.openPrice()));
+            }
+            return result;
+        } catch (Exception e) {
+            LOG.debug("getAllPricesForDate failed {}: {}", asOf, e.getMessage());
+            return Map.of();
+        }
+    }
+
+    /** 检查某股票某日期是否已预计算。 */
+    public boolean hasFactors(String code, LocalDate asOf) {
+        return db.query("SELECT COUNT(*) FROM precomputed_factors WHERE code = :code AND as_of = :as_of")
+            .param("code", code)
+            .param("as_of", asOf)
+            .one(Long.class).orElse(0L) > 0;
+    }
+
+    /** 获取预计算覆盖的所有日期。 */
+    public List<LocalDate> availableDates() {
+        return db.query("SELECT DISTINCT as_of FROM precomputed_factors ORDER BY as_of")
+            .list(LocalDate.class);
+    }
+
+    /** 统计预计算总行数。 */
+    public long totalFactorCount() {
+        return db.query("SELECT COUNT(*) FROM precomputed_factors")
+            .one(Long.class).orElse(0L);
+    }
+
+    /** 全量预计算前清空旧数据（基于 MERGE，已不需要预删）。 */
+    public void deleteRange(LocalDate from, LocalDate to) {
+        // 写入使用 MERGE INTO ... KEY (code, as_of)，相同主键自动覆盖，
+        // 无需先删再写。此方法保留空实现保持接口兼容。
+    }
+
+    /** 清空所有预计算数据（CLI: fa precompute --reset。删表重建）。 */
+    public void truncateAll() {
+        db.execute("DROP TABLE IF EXISTS precomputed_factors");
+        db.execute("DROP TABLE IF EXISTS market_context");
+        db.execute("DROP TABLE IF EXISTS stock_daily_meta");
+        ensureTables(); // 重建空表
+        LOG.info("Reset all precomputed tables");
+    }
+
+    // ═══════════════════════════════════════════════════════════════
+    // 序列化
+    // ═══════════════════════════════════════════════════════════════
+
+    static String serializeFactorMap(Map<String, Double> factors) {
+        if (factors.isEmpty()) return "{}";
+        var sb = new StringBuilder(256);
+        sb.append('{');
+        boolean first = true;
+        // 按 key 排序保证输出稳定
+        var sorted = new TreeMap<>(factors);
+        for (var e : sorted.entrySet()) {
+            if (!first) sb.append(',');
+            first = false;
+            sb.append('"').append(jsonEscape(e.getKey())).append("\":")
+              .append(String.format(Locale.US, "%.2f", e.getValue()));
+        }
+        sb.append('}');
+        return sb.toString();
+    }
+
+    static Map<String, Double> deserializeFactorMap(String json) {
+        if (json == null || json.isBlank()) return Map.of();
+        String trimmed = json.trim();
+        if (trimmed.length() <= 2) return Map.of();
+        String inner = trimmed.substring(1, trimmed.length() - 1).trim();
+        if (inner.isEmpty()) return Map.of();
+
+        Map<String, Double> result = new HashMap<>();
+        for (String pair : inner.split(",")) {
+            pair = pair.trim();
+            int colon = pair.indexOf(':');
+            if (colon < 0) continue;
+            String name = pair.substring(0, colon).trim();
+            String valStr = pair.substring(colon + 1).trim();
+            // 去掉 name 的引号
+            if (name.startsWith("\"") && name.endsWith("\""))
+                name = name.substring(1, name.length() - 1);
+            try {
+                result.put(name, Double.parseDouble(valStr));
+            } catch (NumberFormatException ignored) {}
+        }
+        return result;
+    }
+
+    static String serializeSectorHeat(Map<String, Double> sectorHeat) {
+        if (sectorHeat == null || sectorHeat.isEmpty()) return "[]";
+        var sb = new StringBuilder(256);
+        sb.append('[');
+        boolean first = true;
+        var sorted = new TreeMap<>(sectorHeat);
+        for (var e : sorted.entrySet()) {
+            if (!first) sb.append(',');
+            first = false;
+            sb.append("{\"name\":\"").append(jsonEscape(e.getKey()))
+              .append("\",\"changePct\":").append(String.format(Locale.US, "%.4f", e.getValue()))
+              .append('}');
+        }
+        sb.append(']');
+        return sb.toString();
+    }
+
+    static Map<String, Double> deserializeSectorHeat(String json) {
+        if (json == null || json.isBlank() || json.equals("[]")) return Map.of();
+        // 简单 JSON 数组解析: [{"name":"...","changePct":...},...]
+        Map<String, Double> result = new HashMap<>();
+        String trimmed = json.trim();
+        if (!trimmed.startsWith("[") || !trimmed.endsWith("]")) return result;
+        String inner = trimmed.substring(1, trimmed.length() - 1).trim();
+        if (inner.isEmpty()) return result;
+
+        // 逐段按 "},{" 分割
+        for (String segment : splitJsonArray(inner)) {
+            String s = segment.trim();
+            if (s.isEmpty()) continue;
+            String name = extractJsonString(s, "name");
+            Double change = extractJsonDouble(s, "changePct");
+            if (name != null && change != null) {
+                result.put(name, change);
+            }
+        }
+        return result;
+    }
+
+    private static List<String> splitJsonArray(String inner) {
+        List<String> parts = new ArrayList<>();
+        int depth = 0, start = 0;
+        for (int i = 0; i < inner.length(); i++) {
+            char c = inner.charAt(i);
+            if (c == '{') depth++;
+            else if (c == '}') depth--;
+            else if (c == ',' && depth == 0) {
+                parts.add(inner.substring(start, i));
+                start = i + 1;
+            }
+        }
+        if (start < inner.length()) parts.add(inner.substring(start));
+        return parts;
+    }
+
+    private static String extractJsonString(String json, String key) {
+        int idx = json.indexOf('"' + key + '"');
+        if (idx < 0) return null;
+        int colon = json.indexOf(':', idx + key.length() + 2);
+        if (colon < 0) return null;
+        int start = json.indexOf('"', colon + 1);
+        if (start < 0) return null;
+        int end = json.indexOf('"', start + 1);
+        return end > start ? json.substring(start + 1, end) : null;
+    }
+
+    private static Double extractJsonDouble(String json, String key) {
+        int idx = json.indexOf('"' + key + '"');
+        if (idx < 0) return null;
+        int colon = json.indexOf(':', idx + key.length() + 2);
+        if (colon < 0) return null;
+        int start = colon + 1;
+        int end = start;
+        while (end < json.length() && (Character.isDigit(json.charAt(end))
+            || json.charAt(end) == '.' || json.charAt(end) == '-')) end++;
+        try {
+            return Double.parseDouble(json.substring(start, end));
+        } catch (NumberFormatException e) {
+            return null;
+        }
+    }
+
+    private static String jsonEscape(String s) {
+        return s.replace("\\", "\\\\")
+                .replace("\"", "\\\"")
+                .replace("\n", "\\n")
+                .replace("\r", "\\r");
+    }
+
+    // ═══════════════════════════════════════════════════════════════
+    // 数据记录类型
+    // ═══════════════════════════════════════════════════════════════
+
+    /** 因子行 — 用于批量写入。 */
+    public record FactorRow(String code, LocalDate asOf,
+                             Map<String, Double> factors, int availableCount) {}
+
+    /** 市场上下文行。 */
+    public record MarketContextRow(
+            LocalDate asOf,
+            double timingScore,
+            double drawdown60d,
+            int trendRegime,
+            double benchmarkChange,
+            Map<String, Double> sectorHeat) {}
+
+    /** 股票元信息行。 */
+    public record StockMetaRow(
+            String code,
+            LocalDate asOf,
+            boolean isSt,
+            boolean tradeable,
+            boolean liquid,
+            double closePrice,
+            double openPrice) {}
+
+    // ═══════════════════════════════════════════════════════════════
+    // H2 查询结果映射实体
+    // ═══════════════════════════════════════════════════════════════
+
+    /** H2 查询结果: 从 precomputed_factors 读回 code + JSON。 */
+    public record FactorRowEntity(String code, String factorsJson) {}
+
+    public record MarketContextEntity(
+            LocalDate asOf,
+            double timingScore,
+            double drawdown60d,
+            int trendRegime,
+            double benchmarkChange,
+            String sectorHeatJson) {}
+
+    public record StockMetaEntity(
+            boolean isSt,
+            boolean tradeable,
+            boolean liquid,
+            double closePrice,
+            double openPrice) {}
+
+    /** 价格查询结果。 */
+    public record PriceRow(double closePrice, double openPrice) {}
+
+    public record PriceEntity(String code, double closePrice, double openPrice) {}
+}

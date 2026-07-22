@@ -27,6 +27,16 @@ public final class PortfolioManager {
     private final boolean contrarian;    // true=价值逆向(恐慌时加仓)
     private final LinkedHashMap<String, Position> holdings = new LinkedHashMap<>();
     private final List<Order> todayOrders = new ArrayList<>();
+    /**
+     * 退出订单的实际成交信息：code → (shares, price)。
+     *
+     * <p>退出（Exit）订单按 {@code FillModel.nextOpen()} 次日开盘价成交，
+     * {@link Order.Exit} 本身不含实际价格/股数，需要由本管理器在执行退出时
+     * 记录到此 map，供 {@link DailyRecord#orderToJson} 序列化时反查。
+     *
+     * <p>每次 {@link #apply(List, MarketSnapshot, BacktestConfig, Map)} 清空重建。
+     */
+    private final Map<String, ExitFill> exitFills = new HashMap<>();
     private double todayFees;
 
     /** 本次 apply 批次的买入指令数 — 用于等额资金分配。 */
@@ -80,6 +90,7 @@ public final class PortfolioManager {
                        Map<String, Double> fillPrices) {
         todayOrders.clear();
         todayFees = 0;
+        exitFills.clear();
 
         // Phase 1: 退出/调仓 — 释放现金
         for (Order o : orders) {
@@ -142,6 +153,9 @@ public final class PortfolioManager {
     public List<Position> positions() { return List.copyOf(holdings.values()); }
 
     public List<Order> executedToday() { return List.copyOf(todayOrders); }
+
+    public record ExitFill(String code, String name, double shares, double price) {}
+    public Map<String, ExitFill> exitFills() { return Map.copyOf(exitFills); }
 
     public double todayFees() { return todayFees; }
 
@@ -272,6 +286,9 @@ public final class PortfolioManager {
         double realizedRet = pos.avgCost() > 0 ? (price - pos.avgCost()) / pos.avgCost() : 0;
         cash += proceeds - fee;
         todayFees += fee;
+        // 记录退出成交 — 供 DailyRecord 序列化时反查实际卖出股数+价格
+        // Order.Exit 本身不含成交细节（按 FillModel.nextOpen 次日开盘价执行）
+        exitFills.put(x.code(), new ExitFill(x.code(), pos.name(), pos.shares(), price));
         holdings.remove(x.code());
         todayOrders.add(x);
         LOG.info(String.format("  卖出 %s(%s) %.0f股 @%.2f 得%.2f 费%.2f 收益%.1f%% 剩现金%.2f [%s]",
@@ -303,6 +320,7 @@ public final class PortfolioManager {
             cash -= (additionalInvest + fee);
             todayFees += fee;
             todayOrders.add(a);
+            exitFills.put(a.code(), new ExitFill(a.code(), pos.name(), newShares, price));
             LOG.info(String.format("  加仓 %s(%s) +%.0f股 @%.2f 追加%.2f 费%.2f 剩现金%.2f [%s]",
                 pos.code(), pos.name(), newShares, price, additionalInvest, fee, cash, a.reason()));
         } else if (a.type() == AdjustType.REDUCE) {
@@ -321,6 +339,7 @@ public final class PortfolioManager {
                 holdings.put(pos.code(), updated);
             }
             todayOrders.add(a);
+            exitFills.put(a.code(), new ExitFill(a.code(), pos.name(), -reduceShares, price));
             LOG.info(String.format("  减仓 %s(%s) -%.0f股 @%.2f 得%.2f 费%.2f 剩现金%.2f [%s]",
                 pos.code(), pos.name(), reduceShares, price, proceeds, fee, cash, a.reason()));
         }

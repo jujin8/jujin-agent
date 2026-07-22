@@ -1,48 +1,64 @@
 package com.jujin.agent.backtest;
 
-import com.jujin.agent.data.KLineBar;
 import com.jujin.agent.data.Market;
 import com.jujin.agent.data.StockInfoIndex;
 import com.jujin.agent.data.db.KlineStore;
-import com.jujin.agent.strategy.TimingScoreUtil;
+import com.jujin.agent.data.db.PrecomputedFactorStore;
 import com.jujin.agent.strategy.SectorHeatService;
 import com.jujin.freeway.ioc.annotation.Inject;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 import java.time.LocalDate;
 import java.util.*;
 
 /**
- * 默认市场数据实现 — 基于 KlineStore + SectorHeatService + TradingCalendar。
+ * 默认市场数据实现 — 基于 {@link PrecomputedFactorStore} 预计算价格。
  *
- * <p>每次 snapshot() 调用会读取 K 线文件获取当日收盘价，结果缓存在
- * 回测生命周期内以避免重复读取。
+ * <p>股价从 {@code stock_daily_meta} 的 {@code close_price/open_price} 列读取，
+ * 避免回测时反复读 K 线文件。
+ * KlineStore 保留作为回退（预计算无该日期数据时兜底）。
  */
 public final class KlineMarketDataAccess implements MarketDataAccess {
 
-    private final KlineStore klineStore;
+    private static final Logger LOG = LoggerFactory.getLogger(KlineMarketDataAccess.class);
+
+    private final KlineStore klineStore;               // 回退用
     private final StockInfoIndex stockInfoIndex;
     private final SectorHeatService sectorHeatService;
+    private final PrecomputedFactorStore precomputedStore;
 
-    // 回测生命周期缓存: date → snapshot (实例级，轻量)
+    // 回测生命周期缓存: date → snapshot
     private final Map<LocalDate, MarketSnapshot> snapshotCache = new HashMap<>();
 
-    /** 基准指数的 K 线缓存（实例级，随 snapshot 日期刷新）。 */
-    private List<KLineBar> benchmarkBars;
-    private LocalDate benchmarkBarsDate;
-    private final String benchmarkCode;
+    /** 预计算市场上下文缓存（preloadRange 预加载）。 */
+    private final Map<LocalDate, PrecomputedFactorStore.MarketContextRow> ctxCache = new HashMap<>();
 
     @Inject
     public KlineMarketDataAccess(KlineStore klineStore, StockInfoIndex stockInfoIndex,
-                                  SectorHeatService sectorHeatService) {
-        this(klineStore, stockInfoIndex, sectorHeatService, "000905");
+                                  SectorHeatService sectorHeatService,
+                                  PrecomputedFactorStore precomputedStore) {
+        this(klineStore, stockInfoIndex, sectorHeatService, "000905", precomputedStore);
     }
 
     public KlineMarketDataAccess(KlineStore klineStore, StockInfoIndex stockInfoIndex,
-                                  SectorHeatService sectorHeatService, String benchmarkCode) {
+                                  SectorHeatService sectorHeatService,
+                                  String benchmarkCode,
+                                  PrecomputedFactorStore precomputedStore) {
         this.klineStore = klineStore;
         this.stockInfoIndex = stockInfoIndex;
         this.sectorHeatService = sectorHeatService;
-        this.benchmarkCode = benchmarkCode;
+        this.precomputedStore = precomputedStore;
+    }
+
+    /**
+     * 回测启动前一次性加载一段日期范围的市场上下文到 {@link #ctxCache}。
+     */
+    public void preloadRange(LocalDate from, LocalDate to) {
+        if (precomputedStore == null) return;
+        var allCtx = precomputedStore.getAllMarketContexts(from, to);
+        ctxCache.putAll(allCtx);
+        LOG.info("Preloaded {} market contexts [{}, {}]", allCtx.size(), from, to);
     }
 
     @Override
@@ -50,32 +66,41 @@ public final class KlineMarketDataAccess implements MarketDataAccess {
         var cached = snapshotCache.get(date);
         if (cached != null) return cached;
 
-        // 预加载候选池股票价格（策略通常从TopN中选股，1000只覆盖合理宽度）
-        double benchChange = benchmarkChange(date, market);
+        // 市场上下文（从预计算 store 或缓存查）
+        PrecomputedFactorStore.MarketContextRow ctx;
+        ctx = ctxCache.get(date);
+        if (ctx == null) {
+            if (precomputedStore == null) {
+                throw new IllegalStateException(
+                    "PrecomputedFactorStore 未配置。回测前必须先运行预计算。\n"
+                    + "  请在 CLI 执行: fa precompute --from YYYY-MM-DD --to YYYY-MM-DD\n"
+                    + "  或在代码中调用: FactorPrecomputeService.precomputeAll(from, to)");
+            }
+            ctx = precomputedStore.getMarketContext(date)
+                .orElseThrow(() -> new IllegalStateException(
+                    "缺少 " + date + " 的预计算市场上下文数据。\n"
+                    + "  请运行: fa precompute --from YYYY-MM-DD --to YYYY-MM-DD"));
+        }
+
+        // 从预计算的 stock_daily_meta 一次性读取全市场当日价格
         var prices = new HashMap<String, Double>();
         var suspensions = new HashMap<String, Boolean>();
-        var topCodes = stockInfoIndex.allCnCodes().stream().limit(1000).toList();
-        for (String code : topCodes) {
-            double price = getCachedClosePrice(code, market, date);
-            if (price > 0) {
-                prices.put(code, price);
-                suspensions.put(code, false);
-            } else {
-                suspensions.put(code, true);
+        if (precomputedStore != null) {
+            var allPrices = precomputedStore.getAllPricesForDate(date);
+            for (String code : stockInfoIndex.allCnCodes()) {
+                var pr = allPrices.get(code);
+                if (pr != null && pr.closePrice() > 0) {
+                    prices.put(code, pr.closePrice());
+                    suspensions.put(code, false);
+                } else {
+                    suspensions.put(code, true);
+                }
             }
         }
 
-        // 择时分 + 60日回撤: 对基准指数做技术分析
-        double timingScore = computeTimingScore(date, market);
-        double drawdown60d = computeBenchmarkDrawdown(date, market);
-
-        // 板块热度: 加载当前最新的板块涨跌数据
-        Map<String, Double> sectorHeat = loadSectorHeat(date);
-
-        // 趋势研判: 基于200日均线的大周期方向 (MOMENTUM择时空仓用)
-        int regime = computeTrendRegime(date, market);
         var snapshot = new MarketSnapshot(date, market, prices,
-            sectorHeat, suspensions, benchChange, 0.0, timingScore, drawdown60d, regime, this,
+            ctx.sectorHeat(), suspensions, ctx.benchmarkChange(), 0.0,
+            ctx.timingScore(), ctx.drawdown60d(), ctx.trendRegime(), this,
             sectorHeatService::getConceptTags);
         snapshotCache.put(date, snapshot);
         return snapshot;
@@ -83,142 +108,104 @@ public final class KlineMarketDataAccess implements MarketDataAccess {
 
     @Override
     public OptionalDouble closingPrice(String code, Market market, LocalDate date) {
-        double p = getCachedClosePrice(code, market, date);
-        return p > 0 ? OptionalDouble.of(p) : OptionalDouble.empty();
+        // 主路径：从预计算 store 查
+        if (precomputedStore != null) {
+            var pr = precomputedStore.getPrice(code, date);
+            if (pr.isPresent() && pr.get().closePrice() > 0)
+                return OptionalDouble.of(pr.get().closePrice());
+            // 非交易日回退：向前找最近 10 天
+            for (int i = 1; i <= 10; i++) {
+                pr = precomputedStore.getPrice(code, date.minusDays(i));
+                if (pr.isPresent() && pr.get().closePrice() > 0)
+                    return OptionalDouble.of(pr.get().closePrice());
+            }
+            return OptionalDouble.empty();
+        }
+        // 回退：从 K 线读（预计算未运行/未覆盖时）
+        return closingPriceFallback(code, market, date);
     }
 
     @Override
     public OptionalDouble openPrice(String code, Market market, LocalDate date) {
-        // 先查缓存, 确保缓存覆盖目标日期(类似 getCachedClosePrice 的越界重载)
-        var bars = KLineCacheManager.get(code);
-        if (bars == null || bars.isEmpty() || date.isBefore(bars.get(0).date())
-            || date.isAfter(bars.get(bars.size() - 1).date())) {
-            bars = klineStore.query(code, market, KlineStore.Period.DAILY,
-                date.minusDays(100), date.plusDays(10));
-            if (bars != null && !bars.isEmpty()) KLineCacheManager.put(code, bars);
-        }
-        if (bars != null) {
-            for (var b : bars) {
-                if (b.date().equals(date)) return OptionalDouble.of(b.open().doubleValue());
+        if (precomputedStore != null) {
+            var pr = precomputedStore.getPrice(code, date);
+            if (pr.isPresent() && pr.get().openPrice() > 0)
+                return OptionalDouble.of(pr.get().openPrice());
+            for (int i = 1; i <= 10; i++) {
+                pr = precomputedStore.getPrice(code, date.minusDays(i));
+                if (pr.isPresent() && pr.get().openPrice() > 0)
+                    return OptionalDouble.of(pr.get().openPrice());
             }
+            return OptionalDouble.empty();
         }
-        return OptionalDouble.empty();
+        return openPriceFallback(code, market, date);
     }
 
     @Override
     public OptionalDouble lastAvailablePrice(String code, Market market, LocalDate date, int maxLookback) {
-        for (int i = 1; i <= maxLookback; i++) {
-            double p = getCachedClosePrice(code, market, date.minusDays(i));
-            if (p > 0) return OptionalDouble.of(p);
+        if (precomputedStore != null) {
+            for (int i = 0; i <= maxLookback; i++) {
+                var pr = precomputedStore.getPrice(code, date.minusDays(i));
+                if (pr.isPresent() && pr.get().closePrice() > 0)
+                    return OptionalDouble.of(pr.get().closePrice());
+            }
+            return OptionalDouble.empty();
+        }
+        return lastAvailablePriceFallback(code, market, date, maxLookback);
+    }
+
+    // ── K 线回退（预计算未覆盖时兜底） ─────────────────
+
+    private OptionalDouble closingPriceFallback(String code, Market market, LocalDate date) {
+        var bars = klineStore.query(code, market, KlineStore.Period.DAILY,
+            date.minusDays(500), date.plusDays(10));
+        if (bars == null) return OptionalDouble.empty();
+        for (var b : bars) {
+            if (b.date().equals(date)) {
+                double p = b.close().doubleValue();
+                if (p > 0) return OptionalDouble.of(p);
+            }
+        }
+        for (int i = 1; i <= 10; i++) {
+            LocalDate prev = date.minusDays(i);
+            for (var b : bars) {
+                if (b.date().equals(prev)) {
+                    double p = b.close().doubleValue();
+                    if (p > 0) return OptionalDouble.of(p);
+                }
+            }
         }
         return OptionalDouble.empty();
     }
 
-    // ── 内部 ──────────────────────────────────────────
-
-    private double getCachedClosePrice(String code, Market market, LocalDate date) {
-        var bars = KLineCacheManager.get(code);
-        // 基准指数预加载全量(10年), 避免增量加载的边界问题
-        int lookback = code.equals(benchmarkCode) ? 3650 : 500;
-        if (bars == null) {
-            bars = klineStore.query(code, market, KlineStore.Period.DAILY,
-                date.minusDays(lookback), date.plusDays(10));
-            if (bars == null) return 0;
-            KLineCacheManager.put(code, bars);
-        }
-        KLineBar first = bars.isEmpty() ? null : bars.get(0);
-        KLineBar last = bars.isEmpty() ? null : bars.get(bars.size() - 1);
-        if (first != null && date.isBefore(first.date())) {
-            bars = klineStore.query(code, market, KlineStore.Period.DAILY,
-                date.minusDays(lookback), date.plusDays(10));
-            if (bars != null && !bars.isEmpty()) KLineCacheManager.put(code, bars);
-        } else if (last != null && date.isAfter(last.date())) {
-            bars = klineStore.query(code, market, KlineStore.Period.DAILY,
-                date.minusDays(lookback), date.plusDays(10));
-            if (bars != null && !bars.isEmpty()) KLineCacheManager.put(code, bars);
-        }
-        if (bars == null) return 0;
-        for (var b : bars) {
-            if (b.date().equals(date)) return b.close().doubleValue();
-        }
-        // 非交易日向前回溯找最近收盘价
-        for (int i = 1; i <= 10; i++) {
-            LocalDate prev = date.minusDays(i);
+    private OptionalDouble openPriceFallback(String code, Market market, LocalDate date) {
+        var bars = klineStore.query(code, market, KlineStore.Period.DAILY,
+            date.minusDays(100), date.plusDays(10));
+        if (bars != null) {
             for (var b : bars) {
-                if (b.date().equals(prev)) return b.close().doubleValue();
-            }
-        }
-        return 0;
-    }
-
-    private double benchmarkChange(LocalDate date, Market market) {
-        double today = getCachedClosePrice("000905", market, date);
-        double yesterday = getCachedClosePrice("000905", market, date.minusDays(1));
-        return (today > 0 && yesterday > 0) ? (today - yesterday) / yesterday : 0;
-    }
-
-    /** 加载板块热度映射（实例级缓存，每次 snapshot 调用时刷新）。 */
-    private Map<String, Double> loadSectorHeat(LocalDate date) {
-        try {
-            var heatMap = sectorHeatService.getHeatMap();
-            @SuppressWarnings("unchecked")
-            var sectors = (List<Map<String, Object>>) heatMap.get("sectors");
-            if (sectors != null) {
-                var result = new HashMap<String, Double>();
-                for (var s : sectors) {
-                    result.put((String) s.get("name"),
-                        ((Number) s.getOrDefault("changePct", 0.0)).doubleValue());
+                if (b.date().equals(date)) {
+                    double p = b.open().doubleValue();
+                    if (p > 0) return OptionalDouble.of(p);
                 }
-                return result;
             }
-        } catch (Exception e) { /* 忽略，返回空 */ }
-        return Map.of();
-    }
-
-    /** 计算基准指数的择时分 (0-100) — 惰性加载，使用进程级共享缓存。 */
-    private double computeTimingScore(LocalDate date, Market market) {
-        var bars = loadBenchmarkBars(date, market);
-        return TimingScoreUtil.score(bars);
-    }
-
-    /** 计算基准指数 60 日回撤深度。 */
-    private double computeBenchmarkDrawdown(LocalDate date, Market market) {
-        var bars = loadBenchmarkBars(date, market);
-        if (bars.isEmpty()) return 0;
-        int n = bars.size();
-        double today = bars.get(n - 1).close().doubleValue();
-        double max60 = today;
-        for (int i = Math.max(0, n - 60); i < n; i++) {
-            double v = bars.get(i).close().doubleValue();
-            if (v > max60) max60 = v;
+            for (int i = 1; i <= 10; i++) {
+                LocalDate prev = date.minusDays(i);
+                for (var b : bars) {
+                    if (b.date().equals(prev)) {
+                        double p = b.open().doubleValue();
+                        if (p > 0) return OptionalDouble.of(p);
+                    }
+                }
+            }
         }
-        return max60 > 0 ? (max60 - today) / max60 : 0;
+        return OptionalDouble.empty();
     }
 
-    /** 趋势研判: 200MA方向 + 价格位置 → 2=BULL 1=CHOP 0=BEAR */
-    private int computeTrendRegime(LocalDate date, Market market) {
-        var bars = loadBenchmarkBars(date, market);
-        if (bars.isEmpty() || bars.size() < 200) return 1;
-        var regime = com.jujin.agent.strategy.TimingScoreUtil.regime(bars);
-        return switch (regime) {
-            case BULL -> 2;
-            case BEAR -> 0;
-            default  -> 1;
-        };
-    }
-
-    /** 截取基准 K 线到指定日期（实例级缓存，按日期重新加载）。 */
-    private List<KLineBar> loadBenchmarkBars(LocalDate date, Market market) {
-        if (benchmarkBars == null || !date.equals(benchmarkBarsDate)) {
-            benchmarkBars = klineStore.query("000905", market, KlineStore.Period.DAILY,
-                date.minusDays(400), date.plusDays(10));
-            benchmarkBarsDate = date;
+    private OptionalDouble lastAvailablePriceFallback(String code, Market market, LocalDate date, int maxLookback) {
+        for (int i = 0; i <= maxLookback; i++) {
+            var opt = closingPriceFallback(code, market, date.minusDays(i));
+            if (opt.isPresent()) return opt;
         }
-        if (benchmarkBars == null || benchmarkBars.isEmpty()) return List.of();
-        var slice = new ArrayList<KLineBar>();
-        for (var b : benchmarkBars) {
-            if (!b.date().isAfter(date)) slice.add(b);
-        }
-        return slice;
+        return OptionalDouble.empty();
     }
 }
