@@ -45,6 +45,8 @@ public final class AnalysisModule implements ModuleEx {
         b.bind(SectorHeatService.class).to(SectorHeatService.class);
         b.bind(BacktestEngine.class).to(BacktestEngine.class);
         b.bind(BacktestSerializer.class).to(BacktestSerializer.class);
+        b.bind(com.jujin.agent.strategy.FactorPrecomputeService.class)
+            .to(com.jujin.agent.strategy.FactorPrecomputeService.class);
         b.bind(com.jujin.agent.backtest.KlineMarketDataAccess.class).to(
             com.jujin.agent.backtest.KlineMarketDataAccess.class);
         b.bind(PortfolioService.class).to(PortfolioService.class);
@@ -89,7 +91,13 @@ public final class AnalysisModule implements ModuleEx {
         routes.add(Route.get("/api/batch/recommendations", AnalysisBatchHandlers.BatchRecommendations.class));
         routes.add(Route.get("/api/batch/weights", AnalysisBatchHandlers.WeightsStatus.class));
         routes.add(Route.post("/api/batch/weights/reset", AnalysisBatchHandlers.WeightsReset.class));
+        routes.add(Route.post("/api/precompute/run", AnalysisBatchHandlers.PrecomputeRun.class));
+        routes.add(Route.get("/api/precompute/status", AnalysisBatchHandlers.PrecomputeStatus.class));
+        routes.add(Route.post("/api/precompute/reset", AnalysisBatchHandlers.PrecomputeReset.class));
         routes.add(Route.post("/api/backtest/run", AnalysisBatchHandlers.BacktestRun.class));
+        routes.add(Route.get("/api/backtest/progress", AnalysisBatchHandlers.BacktestProgress.class));
+        routes.add(Route.get("/api/backtest/results", AnalysisBatchHandlers.BacktestResultsList.class));
+        routes.add(Route.get("/api/backtest/results/{runId}", AnalysisBatchHandlers.BacktestResultGet.class));
         routes.add(Route.get("/api/backtest/latest", AnalysisBatchHandlers.BacktestLatest.class));
 
         if (!ready) {

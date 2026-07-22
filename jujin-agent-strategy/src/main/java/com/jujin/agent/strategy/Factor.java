@@ -3,6 +3,11 @@ package com.jujin.agent.strategy;
 /**
  * 客观因子枚举 — 单一事实源,三种投资哲学共享、各自带符号读取。
  *
+ * <p><strong>PC 合规性</strong>：本枚举全部值均通过 {@link FactorEngine} 从
+ * 原始 K 线 + 基本面计算得出，是纯数学变换，不依赖策略权重/截面排名/组合状态。
+ * 新增枚举值时请确保它只依赖 {@code bars} / {@code fundLines} 或现有 cache，
+ * 不要引入策略层概念（如策略加权分、择时持仓比例、截面分位数等）。
+ *
  * <p>每个因子都被 {@link FactorEngine} 归一化为 0-100 的"强度"(intensity):
  * 强度越高 = 该因子本身越显著(如 PE 强度高=越贵、动量强度高=涨势越强、
  * ROE 强度高=盈利越强)。因子的"好/坏"完全由哲学在读取时通过符号决定,
@@ -64,7 +69,16 @@ public enum Factor {
     MOMENTUM_LEADERSHIP,// 板块领导: MOMENTUM × SECTOR_HEAT/50 强度: 越高越是板块龙头
 
     // ── 板块 RS 加速度 (value +, 逆向择时) ──
-    SECTOR_RS_ACCEL;   // 板块RS加速度(二阶导): 60→10天RS斜率变化, 越高=板块从冷转暖
+    SECTOR_RS_ACCEL,   // 板块RS加速度(二阶导): 60→10天RS斜率变化, 越高=板块从冷转暖
+
+    // ── 技术指标（从 K 线计算，归一化 0-100）──
+    MACD_DIF,    // MACD DIF(12,26): DIF/Price [-3%,+3%] → 0-100
+    MACD200_DIF, // MACD DIF(12,200): DIF/Price [-3%,+3%] → 0-100
+    RSI,         // 14日 RSI (0-100)
+    KDJ_K,       // KDJ K 值 (0-100)
+    KDJ_D,       // KDJ D 值 (0-100)
+    BOLL_PCT_B,  // Bollinger %B = (close-lower)/(upper-lower) × 100
+    BOLL_WIDTH;  // Bollinger bandwidth % = (upper-lower)/middle × 100
 
     /** 因子强度缺省值(无数据时视为中性)。 */
     public static final double NEUTRAL = 50.0;

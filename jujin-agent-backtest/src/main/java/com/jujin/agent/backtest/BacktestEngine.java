@@ -12,6 +12,8 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * 回测引擎 — 不关心信号来源，只管按交易日推进并记账。
@@ -34,6 +36,49 @@ public final class BacktestEngine {
 
     private static final Logger LOG = LoggerFactory.getLogger(BacktestEngine.class);
 
+    /**
+     * 多回测并发进度表（key = runId）。
+     *
+     * <p>{@code static} 是因为 {@link BacktestEngine} 是单例注入，
+     * 而多个 {@code BacktestRun} 线程同时跑不相互干扰。
+     * CLI {@code fa backtest --strategy} 通过 {@link #getProgress}
+     * 轮询进度并实时打印。
+     */
+    private static final ConcurrentHashMap<String, BacktestProgress> allProgress = new ConcurrentHashMap<>();
+
+    /**
+     * 初始化一次回测的进度追踪。
+     * 返回 8 字符唯一 runId，供后续进度查询和结果关联。
+     */
+    public static String initProgress(String strategyId, int totalDays) {
+        String runId = java.util.UUID.randomUUID().toString().substring(0, 8);
+        allProgress.put(runId, new BacktestProgress(true, strategyId, 0, totalDays, ""));
+        return runId;
+    }
+
+    /**
+     * 更新进度 — 由虚拟线程中的每日回调调用。
+     * VT 非阻塞特性允许同时数十个回测各自推进而不相互阻塞。
+     */
+    public static void updateProgress(String runId, int day, String date) {
+        var p = allProgress.get(runId);
+        if (p != null) allProgress.put(runId,
+            new BacktestProgress(true, p.strategyId(), day, p.totalDays(), date));
+    }
+
+    /**
+     * 完成时从进度表移除。
+     * 如果在 CLI 轮询到 running=false 之前被移除，轮询方会看到 running=false。
+     */
+    public static void finishProgress(String runId) { allProgress.remove(runId); }
+
+    public static BacktestProgress getProgress(String runId) {
+        return allProgress.getOrDefault(runId, new BacktestProgress(false, "", 0, 0, ""));
+    }
+
+    public record BacktestProgress(boolean running, String strategyId,
+                                    int currentDay, int totalDays, String date) {}
+
     public BacktestEngine() {}
 
     /**
@@ -49,6 +94,12 @@ public final class BacktestEngine {
 
     public BacktestResult run(BacktestConfig config, SignalProvider provider,
                                MarketDataAccess market, PortfolioManager portfolio) {
+        return run(config, provider, market, portfolio, null);
+    }
+
+    public BacktestResult run(BacktestConfig config, SignalProvider provider,
+                               MarketDataAccess market, PortfolioManager portfolio,
+                               java.util.function.Consumer<LocalDate> onDay) {
         LOG.info("Backtest starting: {}-{}, initialCapital={}, benchmark={}",
             config.startDate(), config.endDate(), config.initialCapital(), config.benchmarkCode());
 
@@ -61,12 +112,16 @@ public final class BacktestEngine {
         while (!d.isAfter(config.endDate())) {
             if (!TradingCalendar.isTradingDay(d, Market.CN)) { d = d.plusDays(1); continue; }
             tradeDays++;
+            if (onDay != null) onDay.accept(d);
 
             // 1. 获取今日市场快照(含收盘价)
             var snapshot = market.snapshot(d, Market.CN);
 
             // 2. 执行上交易日的待成交订单(次日开盘成交, 消除前视偏差)
             List<Order> todayExecuted;
+            // 捕获退出成交信息供 DailyRecord 序列化用
+            // PortfolioManager 在 applyExit 中写入 exitFills(code→股数+价格)
+            Map<String, PortfolioManager.ExitFill> todayExitFills = Map.of();
             if (!pendingOrders.isEmpty()) {
                 var fillPrices = new HashMap<String, Double>();
                 for (var o : pendingOrders) {
@@ -79,6 +134,7 @@ public final class BacktestEngine {
                 }
                 portfolio.apply(pendingOrders, snapshot, config, fillPrices);
                 todayExecuted = List.copyOf(portfolio.executedToday());
+                todayExitFills = portfolio.exitFills();
                 pendingOrders.clear();
             } else {
                 todayExecuted = List.of();
@@ -108,7 +164,7 @@ public final class BacktestEngine {
                 .mapToDouble(Position::marketValue).sum();
             records.add(new DailyRecord(d, portfolio.nav(), benchmarkNav,
                 portfolio.availableCash(), totalPositionValue,
-                portfolio.todayFees(), portfolio.positions(), todayExecuted));
+                portfolio.todayFees(), portfolio.positions(), todayExecuted, todayExitFills));
 
             if (tradeDays % 50 == 0) {
                 LOG.info("  day {}: nav={}, bench={}, positions={}",

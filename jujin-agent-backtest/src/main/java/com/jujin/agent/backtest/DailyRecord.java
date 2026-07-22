@@ -1,14 +1,23 @@
 package com.jujin.agent.backtest;
 
 import com.jujin.agent.backtest.trade.Order;
+import com.jujin.agent.backtest.PortfolioManager.ExitFill;
 
 import java.time.LocalDate;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.LinkedHashMap;
 
 /**
  * 回测每日记录 — 一天的持仓、净值、订单完整快照。
+ *
+ * <p>{@code exitFills} 记录退出订单的实际成交信息（code → 股数 + 价格）。
+ * 普通买入/卖出按收盘价计价，无需特殊字段；
+ * 但退出（Exit）按次日开盘价成交，（例如策略持有的排单在收盘前未被成交，
+ * 实际平仓通过 {@code FillModel.nextOpen()} 完成），
+ * 此时 {@code Order.Exit} 中不含实际成交价/股数，
+ * 需要从 {@link PortfolioManager#exitFills()} 反查实际成交数据。
  */
 public record DailyRecord(
     LocalDate      date,
@@ -18,8 +27,19 @@ public record DailyRecord(
     double         positionValue,      // 持仓市值
     double         fees,               // 当日费用
     List<Position> positions,          // 当日收市后持仓
-    List<Order>    orders              // 当日执行的订单
+    List<Order>    orders,             // 当日执行的订单
+    Map<String, ExitFill> exitFills    // 退出成交信息(code→股数+价格)
 ) {
+    public DailyRecord(LocalDate date, double nav, double benchmarkNav,
+                       double cash, double positionValue, double fees,
+                       List<Position> positions, List<Order> orders) {
+        this(date, nav, benchmarkNav, cash, positionValue, fees, positions, orders, Map.of());
+    }
+
+    private PortfolioManager.ExitFill exitFillOf(String code) {
+        return exitFills != null ? exitFills.get(code) : null;
+    }
+
     public Map<String, Object> toJson() {
         return toJson(1.0);
     }
@@ -68,6 +88,15 @@ public record DailyRecord(
                 m.put("code", x.code());
                 m.put("reason", x.reason().name());
                 m.put("detail", x.detail());
+                // 从 exitFills 反查实际成交数据 — Exit 订单按次日开盘价成交，
+                // Order.Exit 本身不含实际价格/股数，需从 PortfolioManager 的
+                // exitFills map 中取 fill（由 BacktestEngine 在 apply 后捕获传入）
+                var fill = exitFillOf(x.code());
+                if (fill != null) {
+                    m.put("name", fill.name());
+                    m.put("shares", Math.round(fill.shares()));
+                    m.put("price", Math.round(fill.price() * 100) / 100.0);
+                }
             }
             case Order.Adjust a -> {
                 m.put("type", "ADJUST");
@@ -75,6 +104,12 @@ public record DailyRecord(
                 m.put("delta", Math.round(a.deltaRatio() * 100) / 100.0);
                 m.put("direction", a.type().name());
                 m.put("reason", a.reason());
+                var fill = exitFillOf(a.code());
+                if (fill != null) {
+                    m.put("name", fill.name());
+                    m.put("shares", Math.round(fill.shares()));
+                    m.put("price", Math.round(fill.price() * 100) / 100.0);
+                }
             }
             default -> {}
         }

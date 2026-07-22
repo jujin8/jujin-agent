@@ -31,7 +31,7 @@ import java.util.Map;
              Fa.Batch.class, Fa.Latest.class, Fa.HealthAll.class,
              Fa.AnalysisStats.class, Fa.Recent.class,
              Fa.Profile.class, Fa.Data.class,
-             Fa.Calibrate.class, Fa.Weights.class,
+             Fa.Precompute.class, Fa.Calibrate.class, Fa.Weights.class,
              Fa.Scheduler.class,
              CommandLine.HelpCommand.class
          },
@@ -288,6 +288,141 @@ public class Fa implements Runnable {
         }
     }
 
+    /**
+     * fa precompute — 预计算全市场因子。
+     *
+     * <p>流程：
+     * <ol>
+     *   <li>POST /api/precompute/run 提交任务（异步，202 立即返回）</li>
+     *   <li>轮询 GET /api/precompute/status 每秒一次，打印阶段/进度</li>
+     *   <li>当 running=false 时，打印最终覆盖范围 → 完成</li>
+     * </ol>
+     *
+     * <p>三个阶段：market-ctx（市场上下文）→ factors（计算因子）→ writing（写库）。
+     * 每 200 只股票输出一行进度，避免刷屏。
+     */
+    @Command(name = "precompute", aliases = "pc", description = "预计算全市场因子（回测前必须先执行）")
+    static class Precompute implements Runnable {
+        @CommandLine.Option(names = {"-f", "--from"}, description = "开始日期 YYYY-MM-DD (默认 3年前)")
+        String from;
+        @CommandLine.Option(names = {"-t", "--to"}, description = "结束日期 YYYY-MM-DD (默认 今天)")
+        String to;
+        @CommandLine.Option(names = {"--status"}, description = "查看预计算覆盖状态")
+        boolean status;
+        @CommandLine.Option(names = {"--no-wait"}, description = "提交后不等待完成，立即返回")
+        boolean noWait;
+        @CommandLine.Option(names = {"--reset"}, description = "清空所有预计算数据")
+        boolean reset;
+
+        @Override public void run() {
+            if (reset) {
+                println("清空预计算数据...");
+                String json = get("/precompute/reset", "POST");
+                if (json == null) return;
+                println(GREEN + "已清空" + RESET);
+                return;
+            }
+            if (status) {
+                printStatus();
+                return;
+            }
+            String q = "";
+            if (from != null) q += (q.isEmpty() ? "?" : "&") + "from=" + from;
+            if (to != null) q += (q.isEmpty() ? "?" : "&") + "to=" + to;
+
+            println("启动全市场因子预计算" + (from != null ? " " + from : "") + (to != null ? " → " + to : "") + " ...");
+            String json = get("/precompute/run" + q, "POST");
+            if (json == null) return;
+
+            println(GREEN + "已启动" + RESET + " 范围: " + extractStr(json, "from") + " → " + extractStr(json, "to"));
+            if (noWait) return;
+
+            // 轮询等待完成，每步一行新输出
+            String lastPhase = "";
+            int lastShownPct = -1;
+            while (true) {
+                try { Thread.sleep(2000); } catch (InterruptedException e) { break; }
+                json = getStatusJson();
+                if (json == null) break;
+
+                boolean running = "true".equals(extractStr(json, "running"));
+                String phase = extractStr(json, "phase");
+                String pct = extractStr(json, "progressPct");
+                String done = extractStr(json, "doneStocks");
+                String total = extractStr(json, "totalStocks");
+                String rows = extractStr(json, "totalFactorRows");
+                String days = extractStr(json, "tradingDays");
+
+                if (!running) {
+                    println(GREEN + "完成" + RESET +
+                        "  交易日: " + days + "  因子行: " + rows +
+                        "  " + extractStr(json, "earliestDate") + " → " + extractStr(json, "latestDate"));
+                    return;
+                }
+
+                int curPct = parseInt(pct, 0);
+                boolean phaseChanged = !phase.equals(lastPhase);
+                boolean pctChanged = curPct != lastShownPct;
+
+                if (curPct > 0 && (phaseChanged || pctChanged)) {
+                    lastPhase = phase;
+                    lastShownPct = curPct;
+                    String phaseLabel = switch (phase) {
+                        case "market-ctx" -> "市场上下文";
+                        case "factors"  -> "计算因子";
+                        case "writing"  -> "写入数据库";
+                        default -> phase;
+                    };
+                    if ("factors".equals(phase)) {
+                        System.out.print("\r" + phaseLabel + "  " + done + "/" + total + " (" + pct + "%)  ");
+                    } else if ("writing".equals(phase)) {
+                        System.out.println();
+                        System.out.print("\r" + phaseLabel + "  " + pct + "%  ");
+                    } else {
+                        System.out.print(phaseLabel + "  " + pct + "%");
+                    }
+                }
+            }
+        }
+
+        private void printStatus() {
+            String json = getStatusJson();
+            if (json == null) return;
+            println(GREEN + "━━━ 预计算状态 ━━━" + RESET);
+            if ("true".equals(extractStr(json, "running"))) {
+                println(YELLOW + "运行中: " + extractStr(json, "doneStocks") + "/" + extractStr(json, "totalStocks")
+                    + " (" + extractStr(json, "progressPct") + "%)" + RESET);
+            }
+            println("最早日期: " + extractStr(json, "earliestDate"));
+            println("最晚日期: " + extractStr(json, "latestDate"));
+            println("交易天数: " + extractStr(json, "tradingDays"));
+            println("因子行数: " + extractStr(json, "totalFactorRows"));
+        }
+
+        private String getStatusJson() {
+            return get("/precompute/status");
+        }
+
+        private static int parseInt(String s, int def) {
+            try { return Integer.parseInt(s); } catch (NumberFormatException e) { return def; }
+        }
+    }
+
+    /**
+     * fa backtest --strategy — 策略回测（两步骤回测的「步骤二」）。
+     *
+     * <p>流程：
+     * <ol>
+     *   <li>POST /api/backtest/run 提交任务 → 获取 runId（202 立即返回）</li>
+     *   <li>轮询 GET /api/backtest/progress?runId=xxx 每秒一次，
+     *       实时显示当前到达的日期和进度</li>
+     *   <li>running=false 后，GET /api/backtest/latest 取回测结果</li>
+     *   <li>打印总收益/夏普/最大回撤/胜率 + 每日仓位变动明细</li>
+     * </ol>
+     *
+     * <p>要求回测前先执行 {@code fa precompute} 完成步骤一。
+     * 同 CLI 进程支持多次提交，每个回测独立 runId。
+     */
     @Command(name = "backtest", aliases = "b", description = "回测 [code] 或 batch [market] 或 --strategy")
     static class Backtest implements Runnable {
         @CommandLine.Parameters(paramLabel = "CODE/MARKET", arity = "0..1") String param;
@@ -312,22 +447,50 @@ public class Fa implements Runnable {
         int timing3 = 60;
         @CommandLine.Option(names = {"--timing1"}, description = "择时谨慎阈值 (默认 45)")
         int timing1 = 45;
+        @CommandLine.Option(names = {"--positions", "-p"}, description = "显示每日仓位变动")
+        boolean showPositions;
+        @CommandLine.Option(names = {"--list", "-l"}, description = "查看历史回测结果列表")
+        boolean listMode;
+        @CommandLine.Option(names = {"--result"}, description = "按 runId 查看某次回测详情")
+        String resultId;
         @Override public void run() {
+            if (listMode) {
+                String json = get("/backtest/results?limit=20");
+                if (json == null) return;
+                var results = extractArray(json, "results");
+                for (String r : results) {
+                    System.out.printf("  %s  %-8s  %s→%s  收益%s  夏普%s  交易%s%n",
+                        extractStr(r, "runId"),
+                        extractStr(r, "strategyId"),
+                        extractStr(r, "startDate"), extractStr(r, "endDate"),
+                        pct(extractStr(r, "totalReturn")),
+                        extractStr(r, "sharpe"),
+                        extractStr(r, "totalTrades"));
+                }
+                return;
+            }
+            if (resultId != null && !resultId.isBlank()) {
+                String json = get("/backtest/results/" + resultId);
+                if (json == null) return;
+                printBacktestResult(json);
+                return;
+            }
             // ── 策略回测 ──
             if (strategy != null || latest) {
                 if (latest) {
                     String json = get("/backtest/latest");
                     if (json == null) return;
+                    var m = extractObj(json, "metrics");
                     println(BOLD + "━━━ 最近策略回测 ━━━" + RESET);
                     println("策略: " + extractStr(json, "strategyId"));
-                    println("总收益: " + pct(extractStr(json, "metrics.totalReturn")));
-                    println("基准:   " + pct(extractStr(json, "metrics.benchmarkReturn")));
-                    println("超额:   " + pct(extractStr(json, "metrics.alpha")));
-                    println("夏普:   " + extractStr(json, "metrics.sharpe"));
-                    println("Sortino:" + extractStr(json, "metrics.sortino"));
-                    println("最大回撤:" + pct(extractStr(json, "metrics.maxDrawdown")));
-                    println("胜率:   " + pct(extractStr(json, "metrics.winRate")));
-                    println("交易:   " + extractStr(json, "metrics.totalTrades"));
+                    println("总收益: " + pct(extractStr(m, "totalReturn")));
+                    println("基准:   " + pct(extractStr(m, "benchmarkReturn")));
+                    println("超额:   " + pct(extractStr(m, "alpha")));
+                    println("夏普:   " + extractStr(m, "sharpe"));
+                    println("Sortino:" + extractStr(m, "sortino"));
+                    println("最大回撤:" + pct(extractStr(m, "maxDrawdown")));
+                    println("胜率:   " + pct(extractStr(m, "winRate")));
+                    println("交易:   " + extractStr(m, "totalTrades"));
                     return;
                 }
                 String q = "?strategy=" + strategy + "&topN=" + topN
@@ -337,12 +500,31 @@ public class Fa implements Runnable {
                 println("策略回测 " + strategy + " topN=" + topN + " ...");
                 String json = get("/backtest/run" + q, "POST");
                 if (json == null) return;
-                println(GREEN + "━━━ 回测完成 " + strategy + " ━━━" + RESET);
-                println("总收益: " + pct(extractStr(json, "metrics.totalReturn")) + "  基准: " + pct(extractStr(json, "metrics.benchmarkReturn")));
-                println("超额:   " + pct(extractStr(json, "metrics.alpha")) + "  夏普: " + extractStr(json, "metrics.sharpe"));
-                println("Sortino:" + extractStr(json, "metrics.sortino") + "  Calmar:" + extractStr(json, "metrics.calmar"));
-                println("最大回撤:" + pct(extractStr(json, "metrics.maxDrawdown")) + "  胜率: " + pct(extractStr(json, "metrics.winRate")));
-                println("交易:   " + extractStr(json, "metrics.totalTrades") + "  周期: " + extractStr(json, "metrics.totalPeriods"));
+                String runId = extractStr(json, "runId");
+                println("已启动 runId=" + runId + "，等待完成...");
+
+                // 轮询进度
+                String lastDate = "";
+                while (true) {
+                    try { Thread.sleep(1000); } catch (InterruptedException e) { break; }
+                    json = get("/backtest/progress?runId=" + runId);
+                    if (json == null) break;
+                    boolean running = "true".equals(extractStr(json, "running"));
+                    if (!running) break;
+                    String date = extractStr(json, "date");
+                    String cur = extractStr(json, "currentDay");
+                    String total = extractStr(json, "totalDays");
+                    if (!date.equals(lastDate)) {
+                        lastDate = date;
+                        System.out.print("\r  回测中  " + date + "  (" + cur + "/" + total + ")  ");
+                    }
+                }
+
+                System.out.println(); // 换行退出进度覆盖
+                // 取结果（并发场景下 latest 可能被覆盖，单跑时正常）
+                json = get("/backtest/latest");
+                if (json == null) return;
+                printBacktestResult(json);
                 return;
             }
             // ── 原有回测 ──
@@ -378,6 +560,77 @@ public class Fa implements Runnable {
                 println("总次数: " + extractStr(json, "totalRuns"));
                 println("胜率:   " + extractStr(json, "winRate"));
                 println("收益:   " + extractStr(json, "avgReturn"));
+            }
+        }
+
+        /** 显示回测结果（兼容 /backtest/latest 和 H2 存储两种格式）。 */
+        private static void printBacktestResult(String json) {
+            var m = extractObj(json, "metrics");
+            boolean hasMetrics = !"{}".equals(m);
+            var tr = hasMetrics ? extractStr(m, "totalReturn") : extractStr(json, "totalReturn");
+            var br = hasMetrics ? extractStr(m, "benchmarkReturn") : extractStr(json, "benchmarkReturn");
+            var al = hasMetrics ? extractStr(m, "alpha") : extractStr(json, "alpha");
+            var sh = hasMetrics ? extractStr(m, "sharpe") : extractStr(json, "sharpe");
+            var so = hasMetrics ? extractStr(m, "sortino") : extractStr(json, "sortino");
+            var ca = hasMetrics ? extractStr(m, "calmar") : extractStr(json, "calmar");
+            var dd = hasMetrics ? extractStr(m, "maxDrawdown") : extractStr(json, "maxDrawdown");
+            var wr = hasMetrics ? extractStr(m, "winRate") : extractStr(json, "winRate");
+            var tt = hasMetrics ? extractStr(m, "totalTrades") : extractStr(json, "totalTrades");
+            var tp = hasMetrics ? extractStr(m, "totalPeriods") : extractStr(json, "totalPeriods");
+            System.out.println(GREEN + "━━━ 回测结果 ━━━" + RESET);
+            System.out.println("总收益: " + pct(tr) + "  基准: " + pct(br));
+            System.out.println("超额:   " + pct(al) + "  夏普: " + sh);
+            System.out.println("Sortino:" + so + "  Calmar:" + ca);
+            System.out.println("最大回撤:" + pct(dd) + "  胜率: " + pct(wr));
+            System.out.println("交易:   " + tt + "  周期: " + tp);
+
+            var records = extractArray(json, "records");
+            if (records.isEmpty()) {
+                String rj = extractStr(json, "recordsJson");
+                if (rj != null && !rj.isBlank() && !"null".equals(rj)) {
+                    records = extractArray(rj, null);
+                }
+            }
+            if (!records.isEmpty()) {
+                System.out.println();
+                System.out.println(BOLD + "── 仓位变动 ──" + RESET);
+                for (String rec : records) {
+                    String date = extractStr(rec, "date");
+                    var orders = extractArray(rec, "orders");
+                    if (orders.isEmpty()) continue;
+                    for (String o : orders) {
+                        String type = extractStr(o, "type");
+                        String code = extractStr(o, "code");
+                        String name = extractStr(o, "name");
+                        String shares = extractStr(o, "shares");
+                        String price = extractStr(o, "price");
+                        String reason = extractStr(o, "reason");
+                        String label = switch (type) {
+                            case "ENTER" -> GREEN + "买" + RESET;
+                            case "EXIT"  -> RED + "卖" + RESET;
+                            case "ADJUST" -> YELLOW + "加仓" + RESET;
+                            default -> type;
+                        };
+                        if (price != null && !price.isBlank() && !"0.0".equals(price)
+                            && shares != null && !shares.isBlank()) {
+                            double p = 0;
+                            try { p = Double.parseDouble(price); } catch (NumberFormatException ignored) {}
+                            System.out.printf("  %s  %s  %s %s  %s股@%.2f  %s%n",
+                                date, label, code, name != null ? name : "", shares, p, reason);
+                        } else if ("EXIT".equals(type)) {
+                            System.out.printf("  %s  %s  %s %s  %s%n",
+                                date, label, code, name != null ? name : "", reason);
+                        } else if (price != null && !price.isBlank() && !"0.0".equals(price)) {
+                            double p = 0;
+                            try { p = Double.parseDouble(price); } catch (NumberFormatException ignored) {}
+                            System.out.printf("  %s  %s  %s %s  %s股@%.2f  %s%n",
+                                date, label, code, name != null ? name : "", shares != null ? shares : "?", p, reason);
+                        } else {
+                            System.out.printf("  %s  %s  %s %s  %s股  %s%n",
+                                date, label, code, name != null ? name : "", shares != null ? shares : "?", reason);
+                        }
+                    }
+                }
             }
         }
     }
@@ -444,6 +697,7 @@ public class Fa implements Runnable {
                 println("  → 生效:  " + extractStr(json, key + ".effective"));
             }
         }
+
     }
 
     @Command(name = "compare", description = "多股对比")
@@ -1320,6 +1574,24 @@ public class Fa implements Runnable {
     }
 
     static String extractStr(String json, String key) { return attr(json, key); }
+    /** 提取嵌套 JSON 对象（如 "metrics" → {"totalReturn":0.27,...}）。 */
+    static String extractObj(String json, String key) {
+        if (json == null) return "{}";
+        int i = json.indexOf('"' + key + "\":");
+        if (i < 0) return "{}";
+        i += key.length() + 3; // skip past "key":
+        while (i < json.length() && Character.isWhitespace(json.charAt(i))) i++;
+        if (i >= json.length() || json.charAt(i) != '{') return "{}";
+        int depth = 1, start = i;
+        i++;
+        while (i < json.length() && depth > 0) {
+            char c = json.charAt(i);
+            if (c == '{') depth++;
+            else if (c == '}') depth--;
+            i++;
+        }
+        return json.substring(start, i);
+    }
     static String pct(String s) {
         if (s == null || s.isBlank()) return "—";
         try { return String.format("%+.2f%%", Double.parseDouble(s) * 100); }

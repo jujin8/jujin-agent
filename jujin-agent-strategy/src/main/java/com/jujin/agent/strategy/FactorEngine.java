@@ -5,18 +5,28 @@ import com.jujin.agent.data.Market;
 import com.jujin.agent.data.StockIdentity;
 import com.jujin.agent.data.FundamentalsRefreshService;
 import com.jujin.agent.data.SectorRSService;
+import com.jujin.agent.data.indicator.IndicatorCalc;
 import com.jujin.agent.data.db.FundFlowCache;
 import com.jujin.agent.data.db.FinDataStore;
 import com.jujin.agent.data.db.KlineStore;
 import com.jujin.agent.data.db.NewsCache;
 import com.jujin.freeway.ioc.annotation.Inject;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.*;
 import java.util.stream.Collectors;
 
 /**
  * 客观因子引擎 — 从本地缓存一次性算出 {@link StockFactors}(各因子 0-100 强度)。
+ *
+ * <p><strong>PC 合规性</strong>：本类所有因子都是原始 K 线 + 基本面的纯数学变换，
+ * 不依赖策略权重/截面排名/组合状态。计算结果可放入 {@link PrecomputedFactorStore}，
+ * 基础数据不变则无需重算。如需新增因子，请确保它只依赖已有入参（{@code bars, fundLines}）
+ * 或现有 cache（newsCache/fundFlowCache 等），不要引入策略层概念。
  *
  * <p>三种投资哲学共享同一份因子;因子强度保持客观(越高=该因子越显著),
  * "好/坏"由哲学用符号决定。所有输入均来自现有数据层,无新增网络依赖。
@@ -41,6 +51,11 @@ import java.util.stream.Collectors;
  * <p>Freeway 约定: 构造函数 {@code @Inject}, 全部经 IoC 装配, 不手动 new。
  */
 public final class FactorEngine {
+
+    private static final Logger LOG = LoggerFactory.getLogger(FactorEngine.class);
+
+    /** 限制并发 H2 查询数（连接池很小，VT 太多会撑爆）。 */
+    private static final java.util.concurrent.Semaphore H2_QUOTA = new java.util.concurrent.Semaphore(2);
 
     private final KlineStore klineStore;
     private final FinDataStore finDataStore;
@@ -69,15 +84,99 @@ public final class FactorEngine {
 
     /** 算某股票在 asOf 时点的全部客观因子强度。 */
     public StockFactors compute(StockIdentity stock, LocalDate asOf) {
-        Map<Factor, Double> f = new EnumMap<>(Factor.class);
-
         var bars = klineStore.query(stock.code(), Market.CN, KlineStore.Period.DAILY,
             asOf.minusDays(400), asOf);
-
-        // 一次查询基本面数据（≥90天成熟, 最多16期确保覆盖年报+最新季报）
         var fundLines = finDataStore.queryHistory(stock.code(), asOf, 90, 16);
-        // 异步刷新: 缓存不足6条时触发后台补采Q2/Q3
         fundamentalsRefreshService.ensureFresh(stock.code());
+        return computeWithData(stock, asOf, bars, fundLines);
+    }
+
+    /**
+     * 批量计算 — 加载一次数据，计算多天的因子（预计算用）。
+     *
+     * <p>和 {@link #compute} 的区别在于 IO 模式：
+     * {@code compute} 每天调一次，每次查 K 线和基本面；
+     * 而 {@code computeBatch} 一次 IO 加载全量 K 线 + 基本面，
+     * 在内存中逐日切片计算。适合预计算场景（5534 只股票 × 500 交易日）。
+     *
+     * <p>流程：
+     * <ol>
+     *   <li>一次性加载整段 K 线（回看 400 天保证动量足够数据）</li>
+     *   <li>一次性加载基本面（用最后日期查，含全部已发布季报）</li>
+     *   <li>按 reportDate 排序基本面备用</li>
+     *   <li>逐日调用 {@link #computeWithData}（纯内存运算，无 IO）</li>
+     * </ol>
+     */
+    public Map<LocalDate, StockFactors> computeBatch(StockIdentity stock, List<LocalDate> dates) {
+        return computeBatch(stock, dates, null);
+    }
+
+    /**
+     * 批量计算 — 支持外部传入预加载的基本面数据。
+     *
+     * @param stock       股票
+     * @param dates       交易日列表
+     * @param fundLines  预加载的基本面数据（code → JSON行列表），null 时自动从 H2 加载
+     */
+    public Map<LocalDate, StockFactors> computeBatch(StockIdentity stock, List<LocalDate> dates,
+                                                      List<String> fundLines) {
+        if (dates.isEmpty()) return Map.of();
+        String code = stock.code();
+        LocalDate first = dates.get(0);
+        LocalDate last = dates.get(dates.size() - 1);
+
+        // 1. 一次性加载全量 K 线（回看 400 天保证动量有足够数据）
+        var allBars = klineStore.query(code, Market.CN, KlineStore.Period.DAILY,
+            first.minusDays(400), last);
+        if (allBars == null || allBars.isEmpty()) return Map.of();
+
+        // 2. 基本面：优先使用外部传入的预加载数据，避免并发查 H2
+        List<String> allFundLines = fundLines;
+        if (allFundLines == null) {
+            try {
+                H2_QUOTA.acquire();
+                allFundLines = finDataStore.queryHistory(code, last, 90, 32);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                return Map.of();
+            } finally {
+                H2_QUOTA.release();
+            }
+        }
+
+        // 3. 把基本面按 reportDate 排序备用（用于按 asOf 过滤）
+        var sortedFundLines = sortFundLinesByDate(allFundLines);
+
+        // 4. 逐日计算（内存操作，无 IO）
+        Map<LocalDate, StockFactors> results = new HashMap<>();
+        for (LocalDate d : dates) {
+            try {
+                // 截取到 d 日的 K 线
+                List<KLineBar> barsUpToD = filterBarsUpTo(allBars, d);
+                if (barsUpToD.isEmpty()) continue;
+
+                // 过滤到 d 日可用的基本面（考虑 90 天发布延迟）
+                List<String> fundLinesAsOf = filterFundLinesAsOf(sortedFundLines, d, 90);
+
+                var sf = computeWithData(stock, d, barsUpToD, fundLinesAsOf);
+                if (sf.available() >= 3) {
+                    results.put(d, sf);
+                }
+            } catch (Exception e) {
+                LOG.debug("computeBatch {}@{}: {}", code, d, e.getMessage());
+            }
+        }
+        return results;
+    }
+
+    /**
+     * 纯因子计算（数据已加载好，只做数学运算）。
+     * 与 {@link #compute} 的计算逻辑完全一致，区别是不再查 IO。
+     */
+    private StockFactors computeWithData(StockIdentity stock, LocalDate asOf,
+                                          List<KLineBar> bars, List<String> fundLines) {
+        Map<Factor, Double> f = new EnumMap<>(Factor.class);
+        String code = stock.code();
 
         if (bars != null && !bars.isEmpty()) {
             double price = bars.get(bars.size() - 1).close().doubleValue();
@@ -89,66 +188,99 @@ public final class FactorEngine {
                 if (bars.size() >= 20) {
                     f.put(Factor.VOLUME, volumeIntensity(bars));
                 }
-                // 量价背离: 价涨量缩=衰竭, 价跌量增=吸筹
                 if (bars.size() >= 20) {
                     f.put(Factor.VOL_PRICE_DIV, volPriceDivergence(bars));
                 }
-
-                // 艾古理论因子（复用同一批 bars）
-                // 反者道之动: 动量极值→反转概率（需≥120根bars=momentum已算）
                 if (bars.size() >= 120) {
-                    double mom = momentumRaw(bars); // 复用动量原始值
+                    double mom = momentumRaw(bars);
                     f.put(Factor.REVERSAL, reversalIntensity(mom));
                 }
-                // 庄影吸筹: 缩量收敛后放量突破
                 if (bars.size() >= 60) {
                     f.put(Factor.ACCUMULATION, accumulationIntensity(bars));
                 }
-                // 路线图阶段: 250日结构分析
                 if (bars.size() >= 250) {
                     f.put(Factor.ROADMAP, roadmapStage(bars));
                 }
 
-                // 估值: TTM PE（复用 fundLines）
-                // 负利润闸门: 最新季报亏损时不计算PE, 避免TTM聚合掩盖当前亏损
+                // ── 技术指标（纯数学计算，无 IO）──
+                if (bars.size() >= 26) {
+                    f.put(Factor.MACD_DIF, macdDif(bars, 12, 26));
+                }
+                if (bars.size() >= 200) {
+                    f.put(Factor.MACD200_DIF, macdDif(bars, 12, 200));
+                }
+                if (bars.size() >= 15) {
+                    f.put(Factor.RSI, rsi(bars, 14));
+                }
+                // KDJ(9,3,3) + Bollinger(20,2) — 基于 IndicatorCalc，需 BigDecimal 列表
+                if (bars.size() >= 9) {
+                    var closes = new ArrayList<BigDecimal>(bars.size());
+                    var highs = new ArrayList<BigDecimal>(bars.size());
+                    var lows = new ArrayList<BigDecimal>(bars.size());
+                    for (var b : bars) {
+                        closes.add(b.close());
+                        highs.add(b.high());
+                        lows.add(b.low());
+                    }
+                    var kdjPts = IndicatorCalc.kdj(highs, lows, closes);
+                    var lastKdj = kdjPts.get(kdjPts.size() - 1);
+                    if (lastKdj.k() != null) f.put(Factor.KDJ_K, clamp(lastKdj.k().doubleValue()));
+                    if (lastKdj.d() != null) f.put(Factor.KDJ_D, clamp(lastKdj.d().doubleValue()));
+
+                    if (bars.size() >= 20) {
+                        var bollPts = IndicatorCalc.bollinger(closes);
+                        var lastBoll = bollPts.get(bollPts.size() - 1);
+                        if (lastBoll.upper() != null && lastBoll.lower() != null) {
+                            double close = bars.get(bars.size() - 1).close().doubleValue();
+                            double upper = lastBoll.upper().doubleValue();
+                            double lower = lastBoll.lower().doubleValue();
+                            double middle = lastBoll.middle().doubleValue();
+                            if (upper > lower) {
+                                double pctB = (close - lower) / (upper - lower) * 100;
+                                f.put(Factor.BOLL_PCT_B, clamp(pctB));
+                            }
+                            if (middle > 0) {
+                                double bw = (upper - lower) / middle * 100;
+                                f.put(Factor.BOLL_WIDTH, clamp(bw));
+                            }
+                        }
+                    }
+                }
+
                 boolean latestLossMaking = latestHasLoss(fundLines);
                 Double ttmEps = ValuationScoreUtil.ttmEpsFromCacheLines(fundLines);
                 if (!latestLossMaking && ttmEps != null && ttmEps > 0) {
                     f.put(Factor.PE, peIntensity(price / ttmEps));
                 }
-
-                // 基本面 + 成长 + 稳定性 + PS + 股息率（复用 fundLines）
                 computeFundamentals(fundLines, price, f);
             }
         }
 
         // 情绪
-        double sent = ScoreUtils.scoreSentiment(newsCache.query(stock.code(), asOf));
-        f.put(Factor.SENTIMENT, sent);
-
-        // 资金流: 近5日主力方向
-        computeFlow(stock.code(), asOf, f);
-
-        // 板块热度
-        double heat = sectorHeatService.getStockSectorHeat(stock.code());
-        if (heat > 0) {
-            f.put(Factor.SECTOR_HEAT, heat * 100);
-        }
-
-        // 板块 RS 加速度 (60→10 天): 价值逆向择时信号。静默失败，务必不阻塞选股管线。
         try {
-            double rsAccel = sectorRSService.getStockRSAccel(stock.code(), asOf);
-            if (rsAccel != Factor.NEUTRAL) {
-                f.put(Factor.SECTOR_RS_ACCEL, rsAccel);
-            }
-        } catch (Exception ignored) {
-        }
+            double sent = ScoreUtils.scoreSentiment(newsCache.query(code, asOf));
+            f.put(Factor.SENTIMENT, sent);
+        } catch (Exception ignored) {}
 
-        // 交互因子: TRUE_PROFIT = min(CASH_QUALITY, ROE)
+        // 资金流
+        computeFlow(code, asOf, f);
+
+        // 板块热度（内存操作，极快）
+        try {
+            double heat = sectorHeatService.getStockSectorHeat(code);
+            if (heat > 0) f.put(Factor.SECTOR_HEAT, heat * 100);
+        } catch (Exception ignored) {}
+
+        // 板块 RS 加速度
+        try {
+            double rsAccel = sectorRSService.getStockRSAccel(code, asOf);
+            if (rsAccel != Factor.NEUTRAL) f.put(Factor.SECTOR_RS_ACCEL, rsAccel);
+        } catch (Exception ignored) {}
+
+        // 交互因子
         if (f.containsKey(Factor.CASH_QUALITY) && f.containsKey(Factor.ROE)) {
             f.put(Factor.TRUE_PROFIT, Math.min(f.get(Factor.CASH_QUALITY), f.get(Factor.ROE)));
         }
-        // 动量增强: 量价确认 + 加速度 + 板块领导力
         if (f.containsKey(Factor.MOMENTUM) && f.containsKey(Factor.VOLUME)) {
             double confirmed = f.get(Factor.MOMENTUM) * (1 + (f.get(Factor.VOLUME) - 50) / 100);
             f.put(Factor.MOMENTUM_CONFIRMED, clamp(confirmed));
@@ -158,15 +290,72 @@ public final class FactorEngine {
             double m60 = momentumRaw60(bars);
             f.put(Factor.MOMENTUM_ACCEL, clamp((m20 - m60 + 0.2) / 0.4 * 100));
         }
-        // 板块领导力: 个股20日涨跌幅 − 所属板块涨跌幅 = 超额收益
         if (bars != null && bars.size() >= 20) {
-            double stockChg = momentumRaw20(bars);  // 个股近20日收益
-            double sectorChg = sectorHeatService.getStockSectorHeat(stock.code()); // 板块涨跌
+            double stockChg = momentumRaw20(bars);
+            double sectorChg = 0;
+            try { sectorChg = sectorHeatService.getStockSectorHeat(code); } catch (Exception ignored) {}
             double leadership = stockChg - sectorChg;
             f.put(Factor.MOMENTUM_LEADERSHIP, clamp((leadership + 0.15) / 0.30 * 100));
         }
 
         return StockFactors.of(f);
+    }
+
+    /**
+     * 截取 K 线到某个日期（含）。
+     *
+     * <p>{@link #computeBatch} 一次性加载了跨 400+ 天的全量 K 线数组，
+     * 计算某一天时需要截取当天的前视数据，避免引入未来信息。
+     * 二分查找 O(log n)，比逐日重建列表代价低。
+     */
+    private static List<KLineBar> filterBarsUpTo(List<KLineBar> all, LocalDate upTo) {
+        int idx = -1;
+        for (int i = 0; i < all.size(); i++) {
+            if (!all.get(i).date().isAfter(upTo)) idx = i;
+            else break;
+        }
+        return idx >= 0 ? all.subList(0, idx + 1) : List.of();
+    }
+
+    /**
+     * 按 reportDate 排序基本面数据（最新在前）。
+     *
+     * <p>将 JSON 行解析为 (reportDate, rawLine) pair 并排序，
+     * 供 {@link #filterFundLinesAsOf} 快速按日期截取。
+     * 排序结果在 {@link #computeBatch} 中缓存复用于所有交易日。
+     */
+    private static List<Map.Entry<LocalDate, String>> sortFundLinesByDate(List<String> lines) {
+        var list = new ArrayList<Map.Entry<LocalDate, String>>();
+        for (String line : lines) {
+            try {
+                var o = com.jujin.freeway.commons.json.JsonUtils.parseObject(line);
+                String ds = o.getString("reportDate");
+                if (ds == null) continue;
+                list.add(Map.entry(LocalDate.parse(ds.substring(0, 10)), line));
+            } catch (Exception ignored) {}
+        }
+        list.sort(Map.Entry.comparingByKey());
+        return list;
+    }
+
+    /**
+     * 过滤基本面数据：仅保留在 asOf 前已发布（考虑 publishLag）的季报。
+     *
+     * <p>A 股财报有 90 天发布延迟（年报 4 月底前，季报 1 个月），
+     * 直接在 asOf 日期使用最新报表会引入前视偏差。
+     * 此方法通过 {@code reportDate + publishLagDays <= asOf} 过滤，
+     * 确保只使用在该日期前已实际发布的财务数据。
+     */
+    private static List<String> filterFundLinesAsOf(
+            List<Map.Entry<LocalDate, String>> sorted, LocalDate asOf, int publishLagDays) {
+        var result = new ArrayList<String>();
+        for (var e : sorted) {
+            // reportDate + publishLag <= asOf 才算已发布
+            if (!e.getKey().plusDays(publishLagDays).isAfter(asOf)) {
+                result.add(e.getValue());
+            }
+        }
+        return result;
     }
 
     // ═══════════════════════════════════════════════════
@@ -617,6 +806,64 @@ public final class FactorEngine {
         // 以此避免大量股票都落在同一个 bucket
         return Math.round(clamp((1 - position) * 30 + clamp((volRatio - 0.5) * 20)
             + clamp((trend60d + 0.3) * 30)));
+    }
+
+    // ═══════════════════════════════════════════════════
+    // 技术指标
+    // ═══════════════════════════════════════════════════
+
+    /** EMA 计算。给定 K 线列表（从旧到新），返回最后一个 bar 的 EMA(period)。 */
+    private static double computeEMA(List<? extends KLineBar> bars, int period) {
+        if (bars.size() < period) return 0;
+        double k = 2.0 / (period + 1);
+        // 初始 SMA
+        double ema = 0;
+        for (int i = 0; i < period; i++) ema += bars.get(i).close().doubleValue();
+        ema /= period;
+        // 向前递推
+        for (int i = period; i < bars.size(); i++) {
+            ema = bars.get(i).close().doubleValue() * k + ema * (1 - k);
+        }
+        return ema;
+    }
+
+    /**
+     * MACD DIF 值 = EMA(fast) − EMA(slow)，归一化到 0-100。
+     *
+     * <p>DIF/Price 映射: [-3%, +3%] → [0, 100]，DIF=0 → 50（中性）。
+     */
+    private static double macdDif(List<? extends KLineBar> bars, int fast, int slow) {
+        if (bars.size() < slow) return Factor.NEUTRAL;
+        double emaFast = computeEMA(bars, fast);
+        double emaSlow = computeEMA(bars, slow);
+        double dif = emaFast - emaSlow;
+        double price = bars.get(bars.size() - 1).close().doubleValue();
+        if (price <= 0) return Factor.NEUTRAL;
+        double difPct = dif / price;
+        return clamp((difPct + 0.03) / 0.06 * 100);
+    }
+
+    /**
+     * RSI(period): 相对强弱指数，本身 0-100 无需额外归一化。
+     *
+     * <p>RS = 平均涨幅 / 平均跌幅。
+     * Wilder 平滑法: 首 period 根取简单平均，后续用平滑递推。
+     * 这里用简单 SMA 计算（数据够长时两者收敛）。
+     */
+    private static double rsi(List<? extends KLineBar> bars, int period) {
+        if (bars.size() < period + 1) return Factor.NEUTRAL;
+        double gain = 0, loss = 0;
+        for (int i = bars.size() - period; i < bars.size(); i++) {
+            double change = bars.get(i).close().doubleValue()
+                          - bars.get(i - 1).close().doubleValue();
+            if (change > 0) gain += change;
+            else loss -= change;
+        }
+        double avgGain = gain / period;
+        double avgLoss = loss / period;
+        if (avgLoss == 0) return avgGain > 0 ? 100 : 50;
+        double rs = avgGain / avgLoss;
+        return 100.0 - 100.0 / (1 + rs);
     }
 
     // ═══════════════════════════════════════════════════

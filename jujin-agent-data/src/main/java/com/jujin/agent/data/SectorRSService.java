@@ -33,10 +33,18 @@ public final class SectorRSService {
     private final KlineStore klineStore;
     private final Path baseDir;
 
-    /** 缓存 per asOf: sectorName → RS_accel 0-100 */
-    private volatile LocalDate cacheDate;
-    private volatile Map<String, Double> sectorAccelCache;
-    private volatile boolean cacheFailed;
+    /**
+     * 缓存每日期板块 RS 加速度：asOf → sectorName → RS_accel 0-100。
+     *
+     * <p>从 {@link HashMap} 改为 {@link ConcurrentHashMap} 以支持并发多日期访问。
+     * 回测逐日调用 {@link #getStockRSAccel}（每个交易日是一个 VM 线程），
+     * {@code computeIfAbsent} 保证每个日期只计算一次，且线程安全。
+     * 预计算阶段多个 VT 并发不同的 asOf 也不会出错。
+     *
+     * <p>注意：缓存永不失效（回测生命周期内日期只增不减），
+     * 适用于回测场景（日期范围固定）；生产环境需考虑 TTL。
+     */
+    private final ConcurrentHashMap<LocalDate, Map<String, Double>> sectorAccelCache = new ConcurrentHashMap<>();
 
     /** 股票 → 行业 映射（懒加载） */
     private volatile Map<String, String> stockIndustryCache;
@@ -71,16 +79,19 @@ public final class SectorRSService {
      * @return 0=板块深度恶化, 50=中性/无数据, 100=板块快速转暖
      */
     public double getStockRSAccel(String code, LocalDate asOf) {
-        ensureCache(asOf);
-        if (sectorAccelCache == null || sectorAccelCache.isEmpty()) return 50;
+        var accelMap = sectorAccelCache.computeIfAbsent(asOf, k -> {
+            var computed = computeSectorAccel(k);
+            return computed.isEmpty() ? null : computed;
+        });
+        if (accelMap == null) return 50;
 
         // 获取股票所属行业
         String industry = getIndustry(code);
         if (industry != null && !industry.isBlank()) {
-            Double accel = sectorAccelCache.get(industry);
+            Double accel = accelMap.get(industry);
             if (accel != null) return accel;
             // 模糊匹配
-            for (var e : sectorAccelCache.entrySet()) {
+            for (var e : accelMap.entrySet()) {
                 if (e.getKey().contains(industry) || industry.contains(e.getKey())) {
                     return e.getValue();
                 }
@@ -92,13 +103,13 @@ public final class SectorRSService {
         if (concepts != null && !concepts.isEmpty()) {
             double best = 50;
             for (String tag : concepts) {
-                Double accel = sectorAccelCache.get(tag);
+                Double accel = accelMap.get(tag);
                 if (accel != null && accel != 50) {
                     best = Math.max(best, accel);
                 }
                 // 模糊匹配
                 if (accel == null) {
-                    for (var e : sectorAccelCache.entrySet()) {
+                    for (var e : accelMap.entrySet()) {
                         if (e.getKey().contains(tag) || tag.contains(e.getKey())) {
                             best = Math.max(best, e.getValue());
                             break;
@@ -114,12 +125,15 @@ public final class SectorRSService {
 
     /** 获取板块 RS 加速度全貌（用于调试）。 */
     public Map<String, Object> getSectorAccelMap(LocalDate asOf) {
-        ensureCache(asOf);
+        var accelMap = sectorAccelCache.computeIfAbsent(asOf, k -> {
+            var computed = computeSectorAccel(k);
+            return computed.isEmpty() ? null : computed;
+        });
         var result = new LinkedHashMap<String, Object>();
         result.put("date", asOf.toString());
         List<Map<String, Object>> list = new ArrayList<>();
-        if (sectorAccelCache != null) {
-            for (var e : sectorAccelCache.entrySet()) {
+        if (accelMap != null) {
+            for (var e : accelMap.entrySet()) {
                 var m = new LinkedHashMap<String, Object>();
                 m.put("sector", e.getKey());
                 m.put("rsAccel", e.getValue());
@@ -135,31 +149,6 @@ public final class SectorRSService {
     // ═══════════════════════════════════════════════════════════════════
     // 缓存构建
     // ═══════════════════════════════════════════════════════════════════
-
-    private void ensureCache(LocalDate asOf) {
-        if (cacheDate != null && cacheDate.equals(asOf)) return;
-        if (cacheFailed) return; // 避免重复失败
-        synchronized (this) {
-            if (cacheDate != null && cacheDate.equals(asOf)) return;
-            if (cacheFailed) return;
-            try {
-                var computed = computeSectorAccel(asOf);
-                if (!computed.isEmpty()) {
-                    sectorAccelCache = Collections.unmodifiableMap(computed);
-                    cacheDate = asOf;
-                    cacheFailed = false;
-                    LOG.info("SectorRSService: computed {} sector accels for {}",
-                        computed.size(), asOf);
-                } else {
-                    cacheFailed = true;
-                    LOG.warn("SectorRSService: no sector data for {}, returning neutral", asOf);
-                }
-            } catch (Exception e) {
-                cacheFailed = true;
-                LOG.warn("SectorRSService failed for {}: {}", asOf, e.getMessage());
-            }
-        }
-    }
 
     private Map<String, Double> computeSectorAccel(LocalDate asOf) {
         LocalDate from = asOf.minusDays(LOOKBACK_DAYS);
