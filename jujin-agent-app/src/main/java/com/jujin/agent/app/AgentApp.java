@@ -33,11 +33,10 @@ public final class AgentApp {
         // Set BEFORE FreewayApp class loading triggers JULEnhancer.
         var logDir = Path.of(System.getProperty("user.home"), ".jujin-agent", "log");
         try { Files.createDirectories(logDir); } catch (Exception ignored) {}
-        setDefault("freeway.log.file", logDir.resolve("agent.log").toString());
-        setDefault("freeway.log.files", "scheduler");
-        setDefault("freeway.log.file.scheduler.path",
+        // Override freeway-log.properties paths to ~/.jujin-agent/log/
+        System.setProperty("freeway.log.file", logDir.resolve("agent.log").toString());
+        System.setProperty("freeway.log.file.scheduler.path",
             logDir.resolve("scheduler.log").toString());
-        setDefault("freeway.log.file.scheduler.logger", "com.jujin.agent.scheduler");
 
         var app = FreewayApp.of(
             new AppModule(),

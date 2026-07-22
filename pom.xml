@@ -84,4 +84,14 @@
         <module>jujin-agent-app</module>
         <module>jujin-agent-cli</module>
     </modules>
+
+    <repositories>
+        <repository>
+            <id>central-snapshots</id>
+            <url>https://central.sonatype.com/repository/maven-snapshots/</url>
+            <snapshots>
+                <enabled>true</enabled>
+            </snapshots>
+        </repository>
+    </repositories>
 </project>
