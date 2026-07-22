@@ -27,29 +27,12 @@ public final class AgentApp {
         setDefault("freeway.db.password", "");
         setDefault("INFOWAY_API_KEY", "8e5fd53c453a4038af815b5cadbc2cec-infoway");
 
-        // ── Logging defaults ──────────────────────────────────
-        // freeway-log.properties (classpath) provides defaults;
-        // system properties here override paths to ~/.jujin-agent/log/.
-        // Set BEFORE FreewayApp class loading triggers JULEnhancer.
+        // ── Logging (freeway 1.3.5 handles via freeway-log.properties) ──
         var logDir = Path.of(System.getProperty("user.home"), ".jujin-agent", "log");
         try { Files.createDirectories(logDir); } catch (Exception ignored) {}
-        // Override freeway-log.properties paths to ~/.jujin-agent/log/
         System.setProperty("freeway.log.file", logDir.resolve("agent.log").toString());
-
-        // ── Scheduler log handler ────────────────────────────
-        // Must be attached BEFORE FreewayApp.start() triggers
-        // ScheduleManager startup.  JULEnhancer.configure() runs
-        // during FreewayApp class loading (static init), so its
-        // named-file support may race; we attach explicitly.
-        try {
-            var h = new SchedulerLogHandler(
-                logDir.resolve("scheduler.log").toString());
-            var sl = java.util.logging.Logger.getLogger("com.jujin.agent.scheduler");
-            sl.addHandler(h);
-            sl.setUseParentHandlers(false);
-        } catch (Exception e) {
-            System.err.println("scheduler log init failed: " + e.getMessage());
-        }
+        System.setProperty("freeway.log.file.scheduler.path",
+            logDir.resolve("scheduler.log").toString());
 
         var app = FreewayApp.of(
             new AppModule(),
@@ -76,25 +59,6 @@ public final class AgentApp {
             "  LLM: " +
                 (ConfigBootstrap.resolveApiKey() != null ? "enabled" : "disabled")
         );
-
-        // ── Scheduler log ───────────────────────────────────
-        // freeway-log.properties declares the named file, but
-        // JULEnhancer.configure() runs during FreewayApp class
-        // loading (static init) which races with our sysprop
-        // setup.  Fallback: attach handler after startup.
-        var schedLog = java.util.logging.Logger.getLogger("com.jujin.agent.scheduler");
-        if (java.util.Arrays.stream(schedLog.getHandlers())
-                .noneMatch(h -> h instanceof com.jujin.freeway.commons.logging.JULFileHandler)) {
-            try {
-                var fh = new com.jujin.freeway.commons.logging.JULFileHandler(
-                    logDir.resolve("scheduler.log").toString(),
-                    104857600, 30, true);
-                schedLog.addHandler(fh);
-                schedLog.setUseParentHandlers(false);
-            } catch (Exception e) {
-                System.err.println("scheduler log init failed: " + e.getMessage());
-            }
-        }
     }
 
     private static void writePid(long pid) {
