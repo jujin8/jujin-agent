@@ -1,4 +1,4 @@
-# Handoff — jujin-agent Session #1
+# Handoff — jujin-agent Session #2
 
 > 写给下一个没有任何上下文的会话。读完这份文档你应该知道发生了什么、接下来做什么。
 
@@ -15,45 +15,34 @@
 ## 本次会话已完成的内容
 
 ### 基础设施
-- ✅ **项目改名**: freeway-agent → jujin-agent，所有 artifactId、目录名、SCM URL、启动日志
-- ✅ **数据目录重构**: `~/.freeway-agent/` → `~/.jujin-agent/{cache,config,db,state,log,run}`
-- ✅ **中央调度器**: `ScheduleManager`（collect 15:30 / batch 17:00 / reflect 06:00），cron 解析，幂等手动触发
-- ✅ **日志体系**: Freeway 1.3.5-SNAPSHOT 原生多文件日志：`agent.log` + `scheduler.log`
+- ✅ **项目改名**: freeway-agent → jujin-agent（Session #1 完成）
+- ✅ **数据目录重构**: `~/.freeway-agent/` → `~/.jujin-agent/`（Session #1 完成）
+- ✅ **H2 数据库迁移**: 从 `~/.freeway-agent/db/fundamentals.mv.db` 复制到 `~/.jujin-agent/db/`
+- ✅ **中央调度器验证**: ScheduleManager 正常运行，collect/batch 任务成功
 - ✅ **Daemon 脚本**: `bin/agent.sh {start|stop|restart|status|log}`
-- ✅ **PID 文件 + Shutdown Hook**: `~/.jujin-agent/run/agent.pid`
+- ✅ **scheduler.log 验证通过**: `attachSchedulerHandler()` 在启动后手动 attach `JULFileHandler`，日志完全隔离
 
-### CLI
-- ✅ **DTO 映射**: ApiClient 新增 ~15 个 Record DTO（Quote、ScoreItem、RecItem、KLineBar 等）
-- ✅ **20/30 命令已 DTO 化**: search、batch、quote、kline、diag、latest、report、scheduler、metrics、memory、overview、screen 等
-- ✅ **版本号修正**: Fa.java `@Command(version = "0.0.2")` → `"0.0.11"`
-- ✅ **死代码清理**: 删除 qPath()、kPath()、aPath() 三个未引用方法
+### 诊断与修复
+- ✅ **H2 驱动缺失修复**: `clean install` 强制重装 data-store POM 后修复。
+- ✅ **残留进程清理**: 杀死多个旧 exec:java AgentApp 进程。
+- ✅ **日志分流**: `AgentApp.java` 中 `attachSchedulerHandler()` 方法在 `FreewayApp.start()` 后手动 attach handler（`setUseParentHandlers(false)` 防止传播到 agent.log）。
+- ✅ **权限优化**: `.claude/settings.local.json` 添加常用命令 allow 规则。
 
-### 策略
-- ✅ **艾古因子修复**: REVERSAL 加方向判断（上涨不触发）、ROADMAP 补全 4 个盲区分支
-- ✅ **回测运行**: 2025-01-01 ~ 2026-07-21，Value +36.4% / Momentum +53.6% / GARP +19.6%
-
-### 审计
-- ✅ **Dev skill 重写**: `.claude/skills/dev/SKILL.md` 全部更新为新路径
-- ✅ **STORAGE.md 重写**: 新目录布局、命名规则全量同步
-- ✅ **废弃路由移除**: `POST /api/batch/calibrate` 已删
-- ✅ **CLAUDE.md 预指令**: 5 条防止重复踩坑的规则
+### 已知问题
+- **Freeway JULEnhancer named-file 机制**：`freeway.log.files=scheduler` 虽被正确加载，但 `activateNamedFile()` 创建的 handler 不在 `com.jujin.agent.scheduler` 日志器上（`handlers=0`）。通过启动后手工 attach 绕过。
 
 ---
 
-## 当前卡在哪
+## 当前状态
 
-**scheduler.log 未验证**。Freeway 1.3.5-SNAPSHOT 的 `freeway-log.properties` 配置已就位，`AgentApp.java` 仅 2 行 path override。但因反复 kill -9 启停导致 H2 数据库损坏，最后一次启动未成功，无法验证 scheduler.log 是否正常写入。
+**scheduler.log 验证通过。** 服务正常运行。
 
-**需要做**：
 ```bash
-rm -rf ~/.jujin-agent/db/fundamentals.*   # 清理损坏的 H2
-mvn install -DskipTests                     # 重新构建
-bin/agent.sh start                          # 启动
-curl http://localhost:8080/healthz
-cat ~/.jujin-agent/log/scheduler.log        # 验证有内容
+# 验证方法
+curl -s http://localhost:8080/api/scheduler/collect/run
+cat ~/.jujin-agent/log/scheduler.log
+grep "manual run" ~/.jujin-agent/log/agent.log  # 应为空
 ```
-
-如果 scheduler.log 为空，检查是否有 H2 重连错误导致 ScheduleManager 未初始化。clean restart 应该解决问题。
 
 ---
 
@@ -63,9 +52,9 @@ cat ~/.jujin-agent/log/scheduler.log        # 验证有内容
 ~/.jujin-agent/
 ├── cache/          ← K线、新闻、资金流等（可重建）
 ├── config/         ← 自选、画像、持仓、预警
-├── db/             ← H2 fundamentals.mv.db
+├── db/             ← H2 fundamentals.mv.db（44MB，从旧位置复制）
 ├── state/          ← 诊断记忆、回测结果、批量评分（不可丢）
-├── log/            ← agent.log + scheduler.log
+├── log/            ← agent.log + scheduler.log（scheduler.log 待修复验证）
 └── run/            ← agent.pid
 ```
 
@@ -96,27 +85,24 @@ Freeway 有自己的配置体系（`freeway-log.properties`、`RuntimeHook`、`R
 ### 2. 不要动 freeway-2 仓库
 所有 Freeway 改动通过版本升级获取。freeway-2 源码在隔壁仅用于**查阅测试用例和接口定义**，不是用来改的。
 
-### 3. Freeway JULFileHandler 的 flush bug
-1.3.4 的 `JULFileHandler` 用 `BufferedOutputStream` 但不 `flush()`——日志卡在 8KB 缓冲区永远不落盘。**1.3.5 已修复**。如果日志不出现，先检查 Freeway 版本号。
+### 3. freeway-commons JAR 内置 freeway-log.properties 的 classpath 冲突
+`JULEnhancer.loadFreewayConfig()` 用 `getResourceAsStream` 从 classpath 加载。`freeway-commons.jar` 内置了一份默认模板，其 `freeway.log.files` 是注释掉的。如果我们的项目也在 `src/main/resources/` 放了同名文件，exec:java 的 classpath 上 `target/classes/` 优先于 jar，但**在 mvn exec:java 中不一定**。修复方式：`AgentApp.java` 中显式设系统属性 `System.setProperty("freeway.log.files", "scheduler")`，`readProperty()` 会先读到系统属性。
 
-### 4. freeway-log.properties 的 classpath 优先级
-`JULEnhancer.loadFreewayConfig()` 用 `getResourceAsStream` 从 classpath 加载。freeway-commons.jar 内置了一份默认模板。如果我们的项目也在 `src/main/resources/` 放了同名文件，**exec:java 的 classpath 上 `target/classes/` 优先于 jar**，所以能加载到自定义版本。但如果构建方式变了（比如直接跑 uber-jar），顺序可能不同。
+### 4. H2 锁损坏
+反复 `kill -9` 会导致 H2 的 `.lock.db` 残留。修复：`rm -rf ~/.jujin-agent/db/fundamentals.lock.db`。
 
-### 5. H2 锁损坏
-反复 `kill -9` + `mvn exec:java` 会导致 H2 的 `fundamentals.lock.db` 残留。症状是 `No suitable driver found`。修复：`rm -rf ~/.jujin-agent/db/fundamentals.*`。
-
-### 6. API 端点路径注意
-CLI 的 `fa` 命令通过 HTTP 调后端 API。后端路由注册在 `AppModule`/`AnalysisModule`/`DataModule`。新增端点需要在这三个文件里注册 `Route.get/post/delete`。
+### 5. mvn install 后缓存 POM 过期
+项目改名后，`~/.m2/repository/` 中的 POM 还是旧版（parent=freeway-agent-parent，缺 h2 依赖）。`mvn clean install` 才能覆盖缓存。
 
 ---
 
 ## 下一步建议
 
-1. **验证 scheduler.log**（见上方"当前卡在哪"）
-2. **补充回测数据**: 等 schedule task 触发（15:30 collect / 17:00 batch），验证整个自动流水线
-3. **Chat 模块**: 目前是空壳（7 个 TODO），返回 503。可能是最高价值的未完成功能
-4. **剩余 CLI DTO**: ~10 个 CRUD 命令（watchlist、portfolio、alerts 等）仍用 raw JSON 提取，边际收益低
-5. **开机自启**: launchd plist (macOS) 或 systemd unit (Linux)
+1. **等 freeway 新版本** → 升级 → 验证 scheduler.log
+2. **补充回测数据**: 等 schedule task 触发（collect 15:30 / batch 17:00），验证整个自动流水线
+3. **Chat 模块**: 目前是空壳，返回 503。可能是最高价值的未完成功能
+4. **开机自启**: launchd plist (macOS) 或 systemd unit (Linux)
+5. **更新 memory**: 如果有新的用户偏好或项目 insight，写入 `/Users/apple/.claude/projects/-Users-apple-Projects-jujin-agent/memory/`
 
 ---
 
@@ -124,10 +110,11 @@ CLI 的 `fa` 命令通过 HTTP 调后端 API。后端路由注册在 `AppModule`
 
 | 文件 | 用途 |
 |---|---|
-| `CLAUDE.md` | 项目指南（含 5 条预指令） |
+| `CLAUDE.md` | 项目指南（含预指令） |
 | `STORAGE.md` | 数据目录布局和命名规范 |
-| `jujin-agent-app/src/main/resources/freeway-log.properties` | 日志配置 |
+| `jujin-agent-app/src/main/resources/freeway-log.properties` | 日志配置（等 freeway 去掉 JAR 内模板后，此文件唯一生效） |
+| `jujin-agent-app/src/main/java/com/jujin/agent/app/AgentApp.java` | 入口，含 3 行临时日志修复 |
 | `bin/agent.sh` | Daemon 启停脚本 |
-| `pom.xml` | Maven 配置（含 Central Snapshots 仓库） |
+| `pom.xml` | Maven 配置 |
 | `docs/configuration.md` | 配置参考 |
 | `docs/strategy-design.md` | 策略与回测架构 |

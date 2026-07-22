@@ -3,11 +3,15 @@ package com.jujin.agent.app;
 import com.jujin.agent.analysis.AnalysisModule;
 import com.jujin.agent.data.DataModule;
 import com.jujin.freeway.boot.FreewayApp;
+import com.jujin.freeway.commons.logging.JULFileHandler;
 import com.jujin.freeway.flow.FlowModule;
 import com.jujin.freeway.http.HttpModule;
 
+import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.logging.Level;
+import java.util.logging.Logger;
 
 public final class AgentApp {
 
@@ -45,6 +49,10 @@ public final class AgentApp {
             .config(new AgentConfigLoader())
             .start();
 
+        // ── Attach scheduler log handler (Freeway's JULEnhancer named-file
+        //     mechanism doesn't attach handlers reliably — workaround for now) ──
+        attachSchedulerHandler(logDir.resolve("scheduler.log"));
+
         // ── PID file ──────────────────────────────────────────
         writePid(ProcessHandle.current().pid());
 
@@ -59,6 +67,17 @@ public final class AgentApp {
             "  LLM: " +
                 (ConfigBootstrap.resolveApiKey() != null ? "enabled" : "disabled")
         );
+    }
+
+    /** Attach a JULFileHandler to the scheduler logger for separate log file. */
+    private static void attachSchedulerHandler(Path schedulerLog) throws IOException {
+        var logger = Logger.getLogger("com.jujin.agent.scheduler");
+        if (logger.getHandlers().length > 0) return; // already attached by Freeway
+        var handler = new JULFileHandler(schedulerLog.toString(),
+            104857600L, 30, true);
+        handler.setLevel(java.util.logging.Level.ALL);
+        logger.addHandler(handler);
+        logger.setUseParentHandlers(false);
     }
 
     private static void writePid(long pid) {
