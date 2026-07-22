@@ -251,7 +251,7 @@ public final class AnalysisModule implements ModuleEx {
                 // ── collect: K-line + sector + alerts ──
                 mgr.register("collect", cfg("agent.scheduler.collect", "30 15 * * 1-5"), () -> {
                     try {
-                        int n = c.get(com.jujin.agent.data.db.DataCollector.class).collectAll();
+                        int n = c.get(com.jujin.agent.data.db.DataCollector.class).collectWatchlistIfStale(1);
                         LOG.info("Auto-collected {} K-line bars", n);
                     } catch (Exception e) {
                         LOG.warn("[collect] K-line failed: {}", e.getMessage());

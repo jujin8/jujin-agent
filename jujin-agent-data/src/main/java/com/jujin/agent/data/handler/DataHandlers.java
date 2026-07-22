@@ -111,7 +111,7 @@ public final class DataHandlers {
                 fundamentalsService.refreshAll(Set.of(code));
                 ctx.sendJson(200, Map.of("collected", n, "code", code));
             } else {
-                int count = col.collectAll();
+                int count = col.collectWatchlist();
                 int sec = secCol.collectAll();
                 if (sec == 0) sec = derivedService.deriveAndStore();
                 // 异步触发基本面采集

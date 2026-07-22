@@ -5,6 +5,7 @@ import com.jujin.agent.data.MetricEvent;
 import com.jujin.agent.data.AgentEvent;
 import com.jujin.agent.data.DataFeed;
 import com.jujin.agent.data.StockIdentity;
+import com.jujin.agent.data.StockInfoIndex;
 import com.jujin.agent.data.model.DataTopic;
 import com.jujin.freeway.ioc.EventBus;
 import org.slf4j.Logger;
@@ -15,59 +16,63 @@ import com.jujin.agent.data.WatchlistStore;
 
 import java.io.IOException;
 import java.time.LocalDate;
+import java.util.List;
 import java.util.Objects;
 import java.util.Set;
+import java.util.concurrent.TimeUnit;
 
 /**
  * Periodically collects K-line data via {@link DataFeed} (multi-source failover).
- * Incremental: only collects stocks whose latest stored bar is older than the cutoff.
- * Publishes progress events to EventBus when available.
+ *
+ * <p>Three tiers of collection:
+ * <ul>
+ *   <li><b>Watchlist</b> — user's watched stocks only, small set ({@link #collectWatchlist},
+ *       {@link #collectWatchlistIfStale})</li>
+ *   <li><b>Full market</b> — all ~5500 CN stocks ({@link #collectAll},
+ *       {@link #collectAllIfStale})</li>
+ * </ul>
  */
 public final class DataCollector {
 
     private static final Logger LOG = LoggerFactory.getLogger(DataCollector.class);
 
+    /** Throttle delay (ms) between individual stock collections to avoid rate-limiting. */
+    private static final long COLLECT_THROTTLE_MS = 200;
+
     private final DataFeed dataFeed;
     private final KlineStore repo;
     private final WatchlistStore watchlistStore;
+    private final StockInfoIndex stockInfoIndex;
     private final EventBus eventBus;
 
     @com.jujin.freeway.ioc.annotation.Inject
-    public DataCollector(DataFeed dataFeed, KlineStore repo, WatchlistStore watchlistStore) {
-        this(dataFeed, repo, watchlistStore, null);
+    public DataCollector(DataFeed dataFeed, KlineStore repo,
+                         WatchlistStore watchlistStore, StockInfoIndex stockInfoIndex) {
+        this(dataFeed, repo, watchlistStore, stockInfoIndex, null);
     }
 
-    public DataCollector(DataFeed dataFeed, KlineStore repo, WatchlistStore watchlistStore, EventBus eventBus) {
+    public DataCollector(DataFeed dataFeed, KlineStore repo,
+                         WatchlistStore watchlistStore, StockInfoIndex stockInfoIndex,
+                         EventBus eventBus) {
         this.dataFeed = Objects.requireNonNull(dataFeed, "dataFeed");
         this.repo = Objects.requireNonNull(repo, "repo");
         this.watchlistStore = Objects.requireNonNull(watchlistStore, "watchlistStore");
+        this.stockInfoIndex = Objects.requireNonNull(stockInfoIndex, "stockInfoIndex");
         this.eventBus = eventBus;
     }
 
-    /** Collect K-line for all watched stocks. Returns total bars upserted. */
-    public int collectAll() {
-        DiagnosticContext.put("task", "data-collection");
+    // ── Watchlist tier ──────────────────────────────────────────────────────
+
+    /** Collect K-line for all watched stocks (no staleness check). */
+    public int collectWatchlist() {
+        DiagnosticContext.put("task", "data-collection-watchlist");
         try {
             long startTime = System.currentTimeMillis();
-            Set<String> stocks = watchlist(); // always read latest from store
+            Set<String> stocks = watchlist();
             if (eventBus != null) eventBus.publish(new AgentEvent.DataCollectStarted(stocks.size()));
-            int total = 0, i = 0;
-            for (String code : stocks) {
-                try {
-                    int n = collectIncremental(code, 300);
-                    total += n;
-                    i++;
-                    if (eventBus != null) eventBus.publish(
-                        new AgentEvent.DataCollectProgress(code, i, stocks.size(), null));
-                } catch (Exception e) {
-                    LOG.warn("Failed to collect K-line for {}", code, e);
-                    if (eventBus != null)
-                        eventBus.publish(new AgentEvent.DataCollectFailed(
-                            "采集 " + code + " 失败: " + e.getMessage()));
-                }
-            }
+            int total = collectAllCodes(stocks, false, 0);
             long durationMs = System.currentTimeMillis() - startTime;
-            LOG.info("Collected {} K-line bars across {} stocks in {}ms", total, stocks.size(), durationMs);
+            LOG.info("Watchlist collect: {} bars from {} stocks in {}ms", total, stocks.size(), durationMs);
             if (eventBus != null) {
                 eventBus.publish(new AgentEvent.DataCollectDone(total, stocks.size()));
                 eventBus.publish(new MetricEvent.DataCollectionComplete(stocks.size(), durationMs));
@@ -79,45 +84,17 @@ public final class DataCollector {
     }
 
     /**
-     * Collect K-line only for stocks whose latest stored bar is older than
-     * {@code maxAgeDays}. Skips stocks that are already fresh, avoiding mootdx
-     * TCP connections for them.
-     *
-     * @param maxAgeDays  max allowed age in calendar days (e.g. 1 = skip if
-     *                    we have data from yesterday or today)
-     * @return total bars upserted
+     * Collect K-line for watched stocks whose latest stored bar is older than
+     * {@code maxAgeDays}.
      */
-    public int collectIfStale(int maxAgeDays) {
-        DiagnosticContext.put("task", "data-collection-stale");
+    public int collectWatchlistIfStale(int maxAgeDays) {
+        DiagnosticContext.put("task", "data-collection-watchlist-stale");
         try {
             long startTime = System.currentTimeMillis();
             Set<String> stocks = watchlist();
-            LocalDate cutoff = LocalDate.now().minusDays(maxAgeDays);
-            if (eventBus != null) eventBus.publish(new AgentEvent.DataCollectStarted(stocks.size()));
-            int total = 0, i = 0, skipped = 0;
-            for (String code : stocks) {
-                try {
-                    var latest = repo.latestDate(StockIdentity.of(code, Market.detect(code)));
-                    if (latest.isPresent() && latest.get().isAfter(cutoff)) {
-                        skipped++;
-                        i++;
-                        continue; // fresh enough, skip
-                    }
-                    int n = collectIncremental(code, 300);
-                    total += n;
-                    i++;
-                    if (eventBus != null) eventBus.publish(
-                        new AgentEvent.DataCollectProgress(code, i, stocks.size(), null));
-                } catch (Exception e) {
-                    LOG.warn("Failed to collect K-line for {}", code, e);
-                    if (eventBus != null)
-                        eventBus.publish(new AgentEvent.DataCollectFailed(
-                            "采集 " + code + " 失败: " + e.getMessage()));
-                }
-            }
+            int total = collectIfStale(stocks, maxAgeDays);
             long durationMs = System.currentTimeMillis() - startTime;
-            LOG.info("Stale collect: {} fresh/skipped, {} bars from {} stocks, {}ms",
-                skipped, total, stocks.size(), durationMs);
+            LOG.info("Watchlist stale collect: {} bars from {} stocks in {}ms", total, stocks.size(), durationMs);
             if (eventBus != null) {
                 eventBus.publish(new AgentEvent.DataCollectDone(total, stocks.size()));
                 eventBus.publish(new MetricEvent.DataCollectionComplete(stocks.size(), durationMs));
@@ -126,28 +103,129 @@ public final class DataCollector {
         } finally {
             DiagnosticContext.remove("task");
         }
+    }
+
+    // ── Full market tier ────────────────────────────────────────────────────
+
+    /** Collect K-line for all ~5500 CN stocks (no staleness check). Heavy! */
+    public int collectAll() {
+        DiagnosticContext.put("task", "data-collection-all");
+        try {
+            long startTime = System.currentTimeMillis();
+            List<String> codes = allMarketCodes();
+            int total = collectAllCodes(codes, true, 0);
+            long durationMs = System.currentTimeMillis() - startTime;
+            LOG.info("Full market collect: {} bars from {} stocks in {}ms", total, codes.size(), durationMs);
+            if (eventBus != null) {
+                eventBus.publish(new AgentEvent.DataCollectDone(total, codes.size()));
+                eventBus.publish(new MetricEvent.DataCollectionComplete(codes.size(), durationMs));
+            }
+            return total;
+        } finally {
+            DiagnosticContext.remove("task");
+        }
+    }
+
+    /**
+     * Collect K-line for CN stocks whose latest stored bar is older than
+     * {@code maxAgeDays}. Heavy but incremental.
+     */
+    public int collectAllIfStale(int maxAgeDays) {
+        DiagnosticContext.put("task", "data-collection-all-stale");
+        try {
+            long startTime = System.currentTimeMillis();
+            List<String> codes = allMarketCodes();
+            int total = collectIfStale(codes, maxAgeDays);
+            long durationMs = System.currentTimeMillis() - startTime;
+            LOG.info("Full market stale collect: {} bars from {} stocks in {}ms", total, codes.size(), durationMs);
+            if (eventBus != null) {
+                eventBus.publish(new AgentEvent.DataCollectDone(total, codes.size()));
+                eventBus.publish(new MetricEvent.DataCollectionComplete(codes.size(), durationMs));
+            }
+            return total;
+        } finally {
+            DiagnosticContext.remove("task");
+        }
+    }
+
+    // ── Internal helpers ────────────────────────────────────────────────────
+
+    /** All CN stock codes from StockInfoIndex. */
+    private List<String> allMarketCodes() {
+        stockInfoIndex.ensureLoaded();
+        return stockInfoIndex.allCnCodes();
+    }
+
+    /** Collect every code in the iterable, no staleness check. */
+    private int collectAllCodes(Iterable<String> codes, boolean throttleEach, int maxBars) {
+        int total = 0, i = 0, count = 0;
+        for (String code : codes) { count++; }
+        for (String code : codes) {
+            try {
+                int n = collectIncremental(code, maxBars > 0 ? maxBars : 300);
+                total += n;
+                i++;
+                if (eventBus != null)
+                    eventBus.publish(new AgentEvent.DataCollectProgress(code, i, count, null));
+                if (throttleEach) throttle();
+            } catch (Exception e) {
+                LOG.warn("Failed to collect K-line for {}", code, e);
+                if (eventBus != null)
+                    eventBus.publish(new AgentEvent.DataCollectFailed(
+                        "采集 " + code + " 失败: " + e.getMessage()));
+            }
+        }
+        return total;
+    }
+
+    /**
+     * Iterate codes, skip if latest bar is fresh enough, collect otherwise.
+     */
+    private int collectIfStale(Iterable<String> codes, int maxAgeDays) {
+        LocalDate cutoff = LocalDate.now().minusDays(maxAgeDays);
+        int total = 0, i = 0, skipped = 0, count = 0;
+        for (String code : codes) { count++; }
+        for (String code : codes) {
+            try {
+                var latest = repo.latestDate(StockIdentity.of(code, Market.detect(code)));
+                if (latest.isPresent() && latest.get().isAfter(cutoff)) {
+                    skipped++;
+                    i++;
+                    throttle();
+                    continue;
+                }
+                int n = collectIncremental(code, 300);
+                total += n;
+                i++;
+                if (eventBus != null)
+                    eventBus.publish(new AgentEvent.DataCollectProgress(code, i, count, null));
+                throttle();
+            } catch (Exception e) {
+                LOG.warn("Failed to collect K-line for {}", code, e);
+                if (eventBus != null)
+                    eventBus.publish(new AgentEvent.DataCollectFailed(
+                        "采集 " + code + " 失败: " + e.getMessage()));
+            }
+        }
+        LOG.info("Stale collect: {} fresh/skipped, {} bars from {} stocks", skipped, total, count);
+        return total;
+    }
+
+    /** Throttle between stock requests to avoid overwhelming data sources. */
+    private static void throttle() {
+        try { TimeUnit.MILLISECONDS.sleep(COLLECT_THROTTLE_MS); } catch (InterruptedException ignored) { Thread.currentThread().interrupt(); }
     }
 
     /**
      * Fetch and store K-line for a single stock via {@link DataFeed} failover chain.
-     * All matching adapters (DbKLine→Sina→Yahoo→Mootdx) run in parallel;
-     * each adapter that fetches successfully also persists to KlineStore.
-     * Health tracker auto-disables failed adapters after 3 consecutive failures,
-     * re-enabling every 5 minutes for recovery probes.
      */
     int collectIncremental(String code, int maxBars) throws IOException {
         Market market = Market.detect(code);
-        // DataFeed runs all matching K-line adapters in parallel (Db→Sina→Yahoo→Mootdx).
-        // Each adapter that fetches successfully persists to KlineStore internally.
-        // Health tracker auto-disables failed sources after 3 consecutive failures,
-        // re-enabling every 5 minutes for recovery probes.
         var item = dataFeed.collect(DataTopic.KLINE_DAILY, code, market);
         return (item != null && item.content() != null && !item.content().isEmpty()) ? 1 : 0;
     }
 
-    /**
-     * Collect K-line for a single stock. Returns bars upserted.
-     */
+    /** Collect K-line for a single stock. */
     public int collectOne(String code) throws IOException {
         return collectIncremental(code, 300);
     }

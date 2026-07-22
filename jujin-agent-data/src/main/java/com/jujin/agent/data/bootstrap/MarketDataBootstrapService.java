@@ -64,7 +64,7 @@ public final class MarketDataBootstrapService {
 
             // 2. K线数据（5-10分钟）
             LOG.info("[2/2] Bootstrapping K-line data...");
-            dataCollector.collectAll();
+            dataCollector.collectWatchlist();
 
             Duration elapsed = Duration.between(start, Instant.now());
             LOG.info("Bootstrap completed in {} minutes", elapsed.toMinutes());
@@ -97,7 +97,7 @@ public final class MarketDataBootstrapService {
             stockListService.incrementalSync(market);
 
             // 2. 增量K线数据
-            dataCollector.collectAll();
+            dataCollector.collectWatchlist();
 
             LOG.info("Incremental bootstrap completed");
 

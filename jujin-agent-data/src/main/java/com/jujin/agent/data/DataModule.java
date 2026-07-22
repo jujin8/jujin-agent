@@ -196,7 +196,7 @@ public final class DataModule implements ModuleEx {
                 c.get(StockInfoEnricher.class).warmup();
                 Thread.ofVirtual().name("data-warmup").start(() -> {
                     try {
-                        c.get(DataCollector.class).collectIfStale(1);
+                        c.get(DataCollector.class).collectWatchlistIfStale(1);
                     } catch (Exception e) {
                         LOG.warn("Warm-up collect failed: {}", e.getMessage());
                     }
