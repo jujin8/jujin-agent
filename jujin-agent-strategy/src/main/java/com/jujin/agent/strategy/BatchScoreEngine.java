@@ -71,10 +71,25 @@ public final class BatchScoreEngine {
         return scoreAll(maxStocks, "value");
     }
 
-    /** 单只股票评分。返回 null 表示数据不足以评分。 */
+    // ST/*ST/退市前缀名单
+    private static final String[] ST_PREFIXES = {"ST", "*ST", "SST", "S*ST", "NST", "退市"};
+
+    /** 快速判断: 股票名称是否 ST/*ST/退市。 */
+    private static boolean isSpecialTreatment(String name) {
+        if (name == null || name.isEmpty()) return false;
+        for (String p : ST_PREFIXES) {
+            if (name.startsWith(p)) return true;
+        }
+        return false;
+    }
+
+    /** 单只股票评分。返回 null 表示数据不足以评分或不可交易。 */
     public StockScore scoreStock(StockIdentity stock) {
         var info = stockInfoIndex.getCore(stock);
-        String industry = info != null ? info.area() : "";
+        if (info == null) return null;
+        String name = info.name();
+        if (isSpecialTreatment(name)) return null;
+        String industry = info.area();
 
         StockFactors factors = factorEngine.compute(stock, LocalDate.now());
 
