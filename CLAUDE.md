@@ -41,7 +41,7 @@ DIAGNOSIS_DEBATE_ROUNDS=3        # bull/bear rounds
 DIAGNOSIS_RISK_ROUNDS=2          # risk debate rounds
 ```
 
-**Config provider = app entry point.** `AgentConfigLoader` (`app/AgentConfigLoader.java`, wired at `AgentApp.main` via `.config(...)`) is the sole provider: it produces a complete `AppConfig` — merging `~/.jujin-agent/config/config.json` (nested keys flattened + UPPER_SNAKE aliased), the framework cascade (application.* → profiles → `FREEWAY_*` env → CLI), and api-key completion (`FREEWAY_` prefix + `DEEPSEEK→LLM` fallback). Every layer then **consumes config via `@Value`/injection** from the container — no layer imports a config class. Resolution cascade lives in `app/ConfigBootstrap.java` (`sysprop → FREEWAY_sysprop → env → FREEWAY_env → config.json`), used by `AgentConfigLoader` and by pre-container bind-time gates (`AppModule`/`AnalysisModule`/`AgentApp`). The old `ConfigStore` (data-store) and `Config` (app) have been removed.
+**Config provider = app entry point.** `AgentConfigLoader` (`app/AgentConfigLoader.java`, wired at `AgentApp.main` via `.config(...)`) is the sole provider: it produces a complete `AppConfig` — merging `~/.jujin-agent/config.json` (nested keys flattened + UPPER_SNAKE aliased), the framework cascade (application.* → profiles → `FREEWAY_*` env → CLI), and api-key completion (`FREEWAY_` prefix + `DEEPSEEK→LLM` fallback). Every layer then **consumes config via `@Value`/injection** from the container — no layer imports a config class. Resolution cascade lives in `app/ConfigBootstrap.java` (`sysprop → FREEWAY_sysprop → env → FREEWAY_env → config.json`), used by `AgentConfigLoader` and by pre-container bind-time gates (`AppModule`/`AnalysisModule`/`AgentApp`). The old `ConfigStore` (data-store) and `Config` (app) have been removed.
 
 **JDK 25+**
 
@@ -125,13 +125,14 @@ Note: `XueqiuSentimentAdapter` removed (Xueqiu public API permanently closed, 40
 **Direct clients:** `TencentQuoteClient`, `MootdxClient`, `BaiduKLineClient`, `UsQuoteClient`, `UsKLineClient`, `HkQuoteClient`, `HkKLineClient`, `NewsClient`, `FundFlowClient`, `FundamentalsClient`, `CailianPressClient`, `SignalDataClient`, `CninfoClient`, `InfowayClient`, `FuyaoClient`.
 
 **Persistence:**
-- **KLineStore**: binary, `~/.jujin-agent/cache/kline/{M}/{code}.bin`, 56 bytes/record
-- **Diagnosis history**: `diagnosis/history/{market}_{code}.jsonl` (per-stock, append-only)
-- **Diagnosis index**: `diagnosis/index/{market}_{style}.jsonl` (per-style, cross-stock queries)
-- **Memory/Reflection**: `diagnosis/memory/{code}_{style}.json`
-- **Checkpoint**: `diagnosis/checkpoint/{code}_{market}.json` (24h TTL auto-cleanup)
-- **JSONL caches**: `market/{news,fundamentals,fundflow,consensus,announcements}/{code}.jsonl`
+- **KLineStore**: binary, `~/.jujin-agent/market/kline/{M}/{code}.bin`, 56 bytes/record
+- **Diagnosis history**: `store/diagnosis/history/{market}_{code}.jsonl` (per-stock, append-only)
+- **Diagnosis index**: `store/diagnosis/index/{market}_{style}.jsonl` (per-style, cross-stock queries)
+- **Memory/Reflection**: `store/diagnosis/memory/{code}_{style}.json`
+- **Checkpoint**: `runtime/checkpoint/{code}_{market}.json` (24h TTL auto-cleanup)
+- **Market data**: `market/{news,fundamentals,fundflow,consensus,announcements}/{code}.jsonl`
 - **Sector snapshots**: `market/sectors/{source}_{type}.jsonl`
+- **Outputs**: `outputs/{backtest,batch,recommendations}/...`
 - All caches filterable by `asOfDate`. See `STORAGE.md`.
 
 **HTTP client note:** East Money `push2.*` subdomain is intermittently blocked by CDN. SignalDataClient, SectorCollector, and FundFlowClient each use their own `HttpClient` with 3× retry. For sector collection, `SectorDerivedService` uses the reliable Tencent quote API (`qt.gtimg.cn`) as a fallback to derive sector performance from component stock prices.
