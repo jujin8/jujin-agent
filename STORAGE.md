@@ -46,7 +46,7 @@
 │       ├── today.json          # 今日推荐
 │       └── daily.jsonl         # 推荐历史
 │
-└── log/                        # 日志
+└── logs/                        # 日志
     ├── agent.log               # 全量 (100MB x 30 轮转)
     ├── scheduler.log           # 调度器
     └── backtest-{S}-{ts}.log   # 回测交易日志 (每趟独立)
@@ -61,7 +61,7 @@
 | `store/` | 随使用演化，永久保留 | 不可 | 自选、画像、诊断历史、记忆、H2 数据库 |
 | `runtime/` | 24h TTL | 可 | 检查点、回填进度 |
 | `outputs/` | 按需重新计算 | 可 | 回测结果、批量评分、推荐 |
-| `log/` | 30天轮转 | 可 | 应用日志、调度日志、回测日志 |
+| `logs/` | 30天轮转 | 可 | 应用日志、调度日志、回测日志 |
 
 ## 命名规则
 
@@ -115,4 +115,4 @@ outputs/backtest/{strategy}_{start}_{end}_{timestamp}.json
 | `outputs/backtest/*.json` | 回测后 | BacktestSerializer | AnalysisBatchHandlers |
 | `outputs/batch/{date}/scores.jsonl` | 批量评分后 | BatchDiagnosisService | RecommendationService |
 | `outputs/recommendations/*.json` | 评分后 | RecommendationService | API / CLI |
-| `log/*.log` | 持续 | SLF4J→JUL | 运维 |
+| `logs/*.log` | 持续 | SLF4J→JUL | 运维 |

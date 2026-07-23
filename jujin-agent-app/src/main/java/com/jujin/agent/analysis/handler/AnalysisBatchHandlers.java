@@ -410,7 +410,7 @@ public final class AnalysisBatchHandlers {
                         var ts = java.time.LocalDateTime.now()
                             .format(java.time.format.DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss"));
                         var logPath = java.nio.file.Path.of(
-                            System.getProperty("user.home"), ".jujin-agent", "log",
+                            System.getProperty("user.home"), ".jujin-agent", "logs",
                             "backtest-" + strategyId + "-" + ts + ".log");
                         java.nio.file.Files.createDirectories(logPath.getParent());
                         btHandler = new JULFileHandler(logPath.toString(),

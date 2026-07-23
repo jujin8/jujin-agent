@@ -7,7 +7,7 @@
 ## v0.0.12 — 目录重构 + 文档中文化 + 版本规范
 
 ### 目录重构
-- **六层生命周期分层**替代旧平铺布局：`config.json`(根)/`market/`/`store/`/`runtime/`/`outputs/`/`log/`
+- **六层生命周期分层**替代旧平铺布局：`config.json`(根)/`market/`/`store/`/`runtime/`/`outputs/`/`logs/`
 - `agent.pid` 从 `run/` 迁入 `runtime/`，`run/` 目录去除
 - **24 个文件**路径常量全部更新，`STORAGE.md` 重写含分层说明 + 加载矩阵
 

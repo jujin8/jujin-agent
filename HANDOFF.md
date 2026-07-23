@@ -69,7 +69,7 @@ cat ~/.jujin-agent/config.json                       # 配置
 ├── store/                   # 持久数据 (diagnosis/watchlist/profiles/calibration/H2)
 ├── runtime/                 # 瞬态 (agent.pid + checkpoint + backfill)
 ├── outputs/                 # 产出 (backtest/batch/recommendations)
-└── log/                     # 日志
+└── logs/                     # 日志
 ```
 
 | 模块 | 用途 |

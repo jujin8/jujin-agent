@@ -34,7 +34,7 @@ bin/agent.sh start
 # 或直接: mvn -pl jujin-agent-app exec:java -Dexec.mainClass=com.jujin.agent.app.AgentApp
 ```
 
-后端监听 `http://localhost:8080`。数据目录 `~/.jujin-agent/`，日志 `~/.jujin-agent/log/agent.log`。
+后端监听 `http://localhost:8080`。数据目录 `~/.jujin-agent/`，日志 `~/.jujin-agent/logs/agent.log`。
 
 ### 4. 启动前端
 

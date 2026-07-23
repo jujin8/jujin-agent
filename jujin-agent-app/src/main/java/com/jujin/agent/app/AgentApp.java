@@ -31,7 +31,7 @@ public final class AgentApp {
         setDefault("INFOWAY_API_KEY", "8e5fd53c453a4038af815b5cadbc2cec-infoway");
 
         // ── Logging (freeway 1.3.5 handles via freeway-log.properties) ──
-        var logDir = Path.of(System.getProperty("user.home"), ".jujin-agent", "log");
+        var logDir = Path.of(System.getProperty("user.home"), ".jujin-agent", "logs");
         try { Files.createDirectories(logDir); } catch (Exception ignored) {}
         System.setProperty("freeway.log.file", logDir.resolve("agent.log").toString());
         System.setProperty("freeway.log.file.scheduler.path",

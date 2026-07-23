@@ -6,7 +6,7 @@ set -e
 APP_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 DATA_DIR="$HOME/.jujin-agent"
 PID_FILE="$DATA_DIR/runtime/agent.pid"
-LOG_DIR="$DATA_DIR/log"
+LOG_DIR="$DATA_DIR/logs"
 JAR="$APP_DIR/jujin-agent-app/target/jujin-agent.jar"
 
 # ── helpers ──────────────────────────────────────────────
