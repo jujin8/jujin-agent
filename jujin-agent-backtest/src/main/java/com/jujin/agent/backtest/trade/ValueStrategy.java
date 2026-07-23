@@ -8,6 +8,8 @@ import com.jujin.agent.backtest.StrategyParams.TimingPolicy;
 import com.jujin.agent.data.SectorRSService;
 import com.jujin.agent.strategy.StockScore;
 import com.jujin.agent.strategy.StrategyDef;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 import java.time.LocalDate;
 import java.util.*;
@@ -28,6 +30,8 @@ import java.util.*;
  * 可选传入 {@link SectorRSService}（null = 退化到 SCALING 模式，即原版行为）。
  */
 public final class ValueStrategy implements TradingStrategy {
+
+    private static final Logger LOG = LoggerFactory.getLogger("com.jujin.agent.backtest");
 
     private final TradeParams tp;
     private final TimingPolicy timing;

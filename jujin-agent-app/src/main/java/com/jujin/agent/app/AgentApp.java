@@ -37,6 +37,8 @@ public final class AgentApp {
         System.setProperty("freeway.log.file", logDir.resolve("agent.log").toString());
         System.setProperty("freeway.log.file.scheduler.path",
             logDir.resolve("scheduler.log").toString());
+        System.setProperty("freeway.log.file.backtest.path",
+            logDir.resolve("backtest.log").toString());
 
         var app = FreewayApp.of(
             new AppModule(),
@@ -52,6 +54,7 @@ public final class AgentApp {
         // ── Attach scheduler log handler (Freeway's JULEnhancer named-file
         //     mechanism doesn't attach handlers reliably — workaround for now) ──
         attachSchedulerHandler(logDir.resolve("scheduler.log"));
+        attachBacktestHandler(logDir.resolve("backtest.log"));
 
         // ── PID file ──────────────────────────────────────────
         writePid(ProcessHandle.current().pid());
@@ -74,6 +77,17 @@ public final class AgentApp {
         var logger = Logger.getLogger("com.jujin.agent.scheduler");
         if (logger.getHandlers().length > 0) return; // already attached by Freeway
         var handler = new JULFileHandler(schedulerLog.toString(),
+            104857600L, 30, true);
+        handler.setLevel(java.util.logging.Level.ALL);
+        logger.addHandler(handler);
+        logger.setUseParentHandlers(false);
+    }
+
+    /** Attach a JULFileHandler to the backtest logger for separate log file. */
+    private static void attachBacktestHandler(Path backtestLog) throws IOException {
+        var logger = Logger.getLogger("com.jujin.agent.backtest");
+        if (logger.getHandlers().length > 0) return;
+        var handler = new JULFileHandler(backtestLog.toString(),
             104857600L, 30, true);
         handler.setLevel(java.util.logging.Level.ALL);
         logger.addHandler(handler);

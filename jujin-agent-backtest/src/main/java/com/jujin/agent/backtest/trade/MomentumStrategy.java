@@ -7,6 +7,8 @@ import com.jujin.agent.backtest.StrategyParams.TradeParams;
 import com.jujin.agent.backtest.StrategyParams.TimingPolicy;
 import com.jujin.agent.strategy.StockScore;
 import com.jujin.agent.strategy.StrategyDef;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 import java.time.LocalDate;
 import java.util.*;
@@ -30,6 +32,8 @@ import java.util.*;
  * </pre>
  */
 public final class MomentumStrategy implements TradingStrategy {
+
+    private static final Logger LOG = LoggerFactory.getLogger("com.jujin.agent.backtest");
 
     private final TradeParams tp;
     private final TimingPolicy timing;

@@ -19,7 +19,7 @@ import java.util.*;
  */
 public final class PortfolioManager {
 
-    private static final Logger LOG = LoggerFactory.getLogger(PortfolioManager.class);
+    private static final Logger LOG = LoggerFactory.getLogger("com.jujin.agent.backtest");
 
     private double cash;
     private final double singleMaxPct;   // 单票上限(1.0=无限制)

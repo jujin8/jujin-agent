@@ -34,7 +34,7 @@ import java.util.concurrent.ConcurrentHashMap;
  */
 public final class BacktestEngine {
 
-    private static final Logger LOG = LoggerFactory.getLogger(BacktestEngine.class);
+    private static final Logger LOG = LoggerFactory.getLogger("com.jujin.agent.backtest");
 
     /**
      * 多回测并发进度表（key = runId）。
@@ -100,13 +100,20 @@ public final class BacktestEngine {
     public BacktestResult run(BacktestConfig config, SignalProvider provider,
                                MarketDataAccess market, PortfolioManager portfolio,
                                java.util.function.Consumer<LocalDate> onDay) {
-        LOG.info("Backtest starting: {}-{}, initialCapital={}, benchmark={}",
-            config.startDate(), config.endDate(), config.initialCapital(), config.benchmarkCode());
+        LOG.info("═══════════════════════════════════════");
+        LOG.info(" 回测开始: {} ~ {}", config.startDate(), config.endDate());
+        LOG.info(" 策略: {}, 初始资金: {}, 基准: {}",
+            strategyName(provider), formatMoney(config.initialCapital()), config.benchmarkCode());
+        LOG.info(String.format(" 费率: 佣金%.3f%% 印花税%.3f%% 滑点%.3f%%",
+            config.commission() * 100, config.stampTax() * 100, config.slippage() * 100));
+        LOG.info("═══════════════════════════════════════");
 
         var records = new ArrayList<DailyRecord>();
         double benchmarkNav = 1.0;
 
         int tradeDays = 0;
+        int orderDays = 0;
+        int totalOrders = 0;
         LocalDate d = config.startDate();
         var pendingOrders = new ArrayList<Order>();
         while (!d.isAfter(config.endDate())) {
@@ -119,8 +126,6 @@ public final class BacktestEngine {
 
             // 2. 执行上交易日的待成交订单(次日开盘成交, 消除前视偏差)
             List<Order> todayExecuted;
-            // 捕获退出成交信息供 DailyRecord 序列化用
-            // PortfolioManager 在 applyExit 中写入 exitFills(code→股数+价格)
             Map<String, PortfolioManager.ExitFill> todayExitFills = Map.of();
             if (!pendingOrders.isEmpty()) {
                 var fillPrices = new HashMap<String, Double>();
@@ -136,6 +141,8 @@ public final class BacktestEngine {
                 todayExecuted = List.copyOf(portfolio.executedToday());
                 todayExitFills = portfolio.exitFills();
                 pendingOrders.clear();
+                orderDays++;
+                totalOrders += todayExecuted.size();
             } else {
                 todayExecuted = List.of();
             }
@@ -143,11 +150,6 @@ public final class BacktestEngine {
             // 3. 调策略: 今日收盘后决策
             var orders = provider.evaluate(d, snapshot,
                 portfolio.positions(), portfolio.availableCash());
-
-            if (!orders.isEmpty()) {
-                LOG.info("── 交易日 {}: 策略产生 {} 笔指令 (持仓{}只, 可用现金{}) ──",
-                    d, orders.size(), portfolio.positionCount(), round2(portfolio.availableCash()));
-            }
 
             // 保存待成交(次日开盘再执行)
             pendingOrders.addAll(orders);
@@ -166,17 +168,32 @@ public final class BacktestEngine {
                 portfolio.availableCash(), totalPositionValue,
                 portfolio.todayFees(), portfolio.positions(), todayExecuted, todayExitFills));
 
-            if (tradeDays % 50 == 0) {
-                LOG.info("  day {}: nav={}, bench={}, positions={}",
-                    d, round4(portfolio.nav()), round4(benchmarkNav), portfolio.positionCount());
+            // 每日日志：有交易时打明细，每30天打快照
+            if (!orders.isEmpty() || !todayExecuted.isEmpty()) {
+                LOG.info("── {} (第{}日) 持仓{}只 NAV={} 现金={} ──",
+                    d, tradeDays, portfolio.positionCount(),
+                    formatMoney(portfolio.nav()), formatMoney(portfolio.availableCash()));
+            } else if (tradeDays % 30 == 0) {
+                LOG.info("   {} │ 第{}日 NAV={} 收益={}% 持仓={}",
+                    d, tradeDays, formatMoney(portfolio.nav()),
+                    pct1(portfolio.nav() / config.initialCapital() - 1), portfolio.positionCount());
             }
 
             d = d.plusDays(1);
         }
 
         var metrics = computeMetrics(config, records);
-        LOG.info("Backtest done: {} tradeDays, return={}%, sharpe={}",
-            tradeDays, round2(metrics.totalReturn() * 100), round2(metrics.sharpe()));
+        LOG.info("═══════════════════════════════════════");
+        LOG.info(" 回测完成");
+        LOG.info(" 交易日: {} │ 调仓日: {} │ 总交易笔数: {}", tradeDays, orderDays, totalOrders);
+        LOG.info(" 总收益: {}% (基准 {}%)",
+            pct1(metrics.totalReturn() * 100), pct1(metrics.benchmarkReturn() * 100));
+        LOG.info(" 年化: {}% │ Alpha: {}% │ 夏普: {} │ 卡玛: {}",
+            pct1(metrics.annualizedReturn() * 100), pct1(metrics.alpha() * 100),
+            round2(metrics.sharpe()), round2(metrics.calmar()));
+        LOG.info(" 最大回撤: {}% │ 胜率: {}%",
+            pct1(metrics.maxDrawdown() * 100), pct1(metrics.winRate() * 100));
+        LOG.info("═══════════════════════════════════════");
 
         // 确定 strategyId
         String strategyId = provider instanceof ScoringSignalProvider sp
@@ -272,6 +289,18 @@ public final class BacktestEngine {
         if (p1.isEmpty() || p2.isEmpty()) return 0;
         return (p2.getAsDouble() - p1.getAsDouble()) / p1.getAsDouble();
     }
+
+    private static String strategyName(SignalProvider provider) {
+        return provider instanceof ScoringSignalProvider sp ? sp.definition().id() : "unknown";
+    }
+
+    private static String formatMoney(double v) {
+        if (Math.abs(v) >= 1_0000_0000) return String.format("%.2f亿", v / 1_0000_0000);
+        if (Math.abs(v) >= 1_0000) return String.format("%.2f万", v / 1_0000);
+        return String.format("%.2f", v);
+    }
+
+    private static String pct1(double v) { return String.format("%.1f", Math.round(v * 10) / 10.0); }
 
     private static double round4(double v) { return Math.round(v * 10000) / 10000.0; }
     private static double round2(double v) { return Math.round(v * 100) / 100.0; }

@@ -34,7 +34,7 @@ import java.util.stream.Collectors;
  */
 public final class ScoringSignalProvider implements SignalProvider {
 
-    private static final Logger LOG = LoggerFactory.getLogger(ScoringSignalProvider.class);
+    private static final Logger LOG = LoggerFactory.getLogger("com.jujin.agent.backtest");
 
     private final TradingStrategy strategy;
     private final StockInfoIndex stockInfoIndex;
