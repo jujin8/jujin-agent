@@ -1,4 +1,4 @@
-# freeway-agent 对话型重新设计
+# jujin-agent 对话型重新设计
 
 ## 现状与目标
 
@@ -152,7 +152,7 @@ v2 的改进（TaskComponent 直接绑定、link(from,to) 显式）在诊股图�
 ## 需要新增的核心文件
 
 ```
-freeway-agent-backend/src/main/java/com/jujin/agent/
+jujin-agent-backend/src/main/java/com/jujin/agent/
 ├── chat/
 │   ├── ChatAgent.java          // 对话引擎
 │   ├── ChatMemory.java         // 对话记忆（session → history）
@@ -161,7 +161,7 @@ freeway-agent-backend/src/main/java/com/jujin/agent/
 │   └── handler/
 │       └── ChatHandler.java    // /api/chat SSE 端点
 ├── analysis/                   // 现有代码，基本不改
-freeway-agent-web/src/
+jujin-agent-web/src/
 ├── components/
 │   ├── ChatView.vue            // 对话界面
 │   └── ChatBubble.vue          // 聊天气泡

@@ -60,6 +60,6 @@ bin/agent.sh stop
 
 ## 注意事项
 
-- **LLM key**：设 `LLM_API_KEY` 或 `DEEPSEEK_API_KEY`（env / `-D` / `~/.jujin-agent/config/config.json`）
+- **LLM key**：设 `LLM_API_KEY` 或 `DEEPSEEK_API_KEY`（env / `-D` / `~/.jujin-agent/config.json`）
 - **数据持久化**：`~/.jujin-agent/` 下 `cache/`(市场数据)、`state/`(诊断状态)、`db/`(H2)、`config/`(用户配置)
 - 调度器：`bin/agent.sh status` 可查看 collect/batch/reflect 任务状态

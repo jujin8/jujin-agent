@@ -27,7 +27,7 @@
 
 ### 1.1 问题现状
 
-`freeway-agent-data` 是一个典型的 **God Module**，当前包含 **92 个 Java 源文件**，横跨以下多种职责：
+`jujin-agent-data` 是一个典型的 **God Module**，当前包含 **92 个 Java 源文件**，横跨以下多种职责：
 
 | 职责领域 | 文件数 | 所在包 |
 |----------|:------:|--------|
@@ -58,7 +58,7 @@
 
 | 属性 | 值 |
 |------|-----|
-| Maven artifact | `freeway-agent-data` |
+| Maven artifact | `jujin-agent-data` |
 | groupId | `com.jujin8.freeway` |
 | version | `0.0.9` (跟随 parent) |
 | Java 源文件 | 92 个 |
@@ -160,7 +160,7 @@ data.screener ──→ data
 
 ### 4.1 `data-model` —— 纯 POJO 模型 + SPI 接口
 
-**Maven artifact**: `freeway-agent-data-model`  
+**Maven artifact**: `jujin-agent-data-model`  
 **Maven 依赖**: 仅 `freeway-commons`（JsonUtils）、`slf4j-api`  
 **Java 包**: 保持 `com.jujin.agent.data.*`
 
@@ -209,7 +209,7 @@ data.screener ──→ data
 
 ### 4.2 `data-store` —— 存储层 + 采集服务
 
-**Maven artifact**: `freeway-agent-data-store`  
+**Maven artifact**: `jujin-agent-data-store`  
 **Maven 依赖**: `data-model`, `freeway-ioc`, `freeway-commons`, `slf4j-api`, `caffeine`
 
 #### 包含文件清单
@@ -249,7 +249,7 @@ data.screener ──→ data
 
 ### 4.3 `data-client` —— 数据源客户端 + 适配器实现
 
-**Maven artifact**: `freeway-agent-data-client`  
+**Maven artifact**: `jujin-agent-data-client`  
 **Maven 依赖**: `data-model`, `freeway-http`, `freeway-ioc`, `freeway-commons`, `slf4j-api`
 
 #### 包含文件清单
@@ -304,7 +304,7 @@ data.screener ──→ data
 
 ### 4.4 `data` —— 核心服务 + 公共引导
 
-**Maven artifact**: `freeway-agent-data`  
+**Maven artifact**: `jujin-agent-data`  
 **Maven 依赖**: `data-model`, `data-store`, `data-client`, `freeway-flow`, `freeway-ioc`, `freeway-http`, `freeway-commons`, `slf4j-api`
 
 #### 包含文件清单
@@ -364,10 +364,10 @@ data.screener ──→ data
 
 | 子模块 | Artifact ID | 文件数 | 外部依赖（非 JDK） |
 |--------|-------------|:------:|-------------------|
-| `data-model` | `freeway-agent-data-model` | 22 | freeway-commons, slf4j |
-| `data-store` | `freeway-agent-data-store` | 14 | data-model, freeway-ioc, freeway-commons, slf4j, caffeine |
-| `data-client` | `freeway-agent-data-client` | 34 | data-model, freeway-http, freeway-ioc, freeway-commons, slf4j |
-| `data` | `freeway-agent-data` | 22 | data-model, data-store, data-client, freeway-flow, freeway-ioc, freeway-http, freeway-commons, pinyin4j, slf4j |
+| `data-model` | `jujin-agent-data-model` | 22 | freeway-commons, slf4j |
+| `data-store` | `jujin-agent-data-store` | 14 | data-model, freeway-ioc, freeway-commons, slf4j, caffeine |
+| `data-client` | `jujin-agent-data-client` | 34 | data-model, freeway-http, freeway-ioc, freeway-commons, slf4j |
+| `data` | `jujin-agent-data` | 22 | data-model, data-store, data-client, freeway-flow, freeway-ioc, freeway-http, freeway-commons, pinyin4j, slf4j |
 | **合计** | | **92** | |
 
 ---
@@ -435,8 +435,8 @@ data
 
 ### 6.1 调整原则
 
-- `freeway-agent-data` 原 artifact **保留**为一个空壳 pom，聚合 4 个子模块（方便过渡期兼容）
-- 各上层模块**逐步**从依赖 `freeway-agent-data` 迁移到按需依赖子模块
+- `jujin-agent-data` 原 artifact **保留**为一个空壳 pom，聚合 4 个子模块（方便过渡期兼容）
+- 各上层模块**逐步**从依赖 `jujin-agent-data` 迁移到按需依赖子模块
 
 ### 6.2 analyst 模块
 
@@ -444,7 +444,7 @@ data
 ```xml
 <dependency>
     <groupId>com.jujin8.freeway</groupId>
-    <artifactId>freeway-agent-data</artifactId>
+    <artifactId>jujin-agent-data</artifactId>
     <version>${project.version}</version>
 </dependency>
 ```
@@ -454,13 +454,13 @@ data
 <!-- data-model: Market, KLineBar, StockIdentity, StockInfo, DataItem, DataTopic, DataSpec, DataSession, LocalDataStore -->
 <dependency>
     <groupId>com.jujin8.freeway</groupId>
-    <artifactId>freeway-agent-data-model</artifactId>
+    <artifactId>jujin-agent-data-model</artifactId>
     <version>${project.version}</version>
 </dependency>
 <!-- data-store: KlineStore, NewsCache, FundamentalsCache, AnnouncementsCache, SectorCache -->
 <dependency>
     <groupId>com.jujin8.freeway</groupId>
-    <artifactId>freeway-agent-data-store</artifactId>
+    <artifactId>jujin-agent-data-store</artifactId>
     <version>${project.version}</version>
 </dependency>
 <!-- data: SearchRouter, NewsClient, FundFlowClient, FundamentalsClient,
@@ -468,7 +468,7 @@ data
      TechnicalSummary, RiskMetrics, DataSession, LocalDataStore, LlmClient indirect -->
 <dependency>
     <groupId>com.jujin8.freeway</groupId>
-    <artifactId>freeway-agent-data</artifactId>
+    <artifactId>jujin-agent-data</artifactId>
     <version>${project.version}</version>
 </dependency>
 ```
@@ -482,19 +482,19 @@ data
 <!-- data-model: KLineBar, Market, StockInfoIndex, StockInfoEnricher -->
 <dependency>
     <groupId>com.jujin8.freeway</groupId>
-    <artifactId>freeway-agent-data-model</artifactId>
+    <artifactId>jujin-agent-data-model</artifactId>
     <version>${project.version}</version>
 </dependency>
 <!-- data-store: KlineStore, FundFlowCache, FundamentalsCache, NewsCache -->
 <dependency>
     <groupId>com.jujin8.freeway</groupId>
-    <artifactId>freeway-agent-data-store</artifactId>
+    <artifactId>jujin-agent-data-store</artifactId>
     <version>${project.version}</version>
 </dependency>
 <!-- data: DataUtils, TechnicalSummary -->
 <dependency>
     <groupId>com.jujin8.freeway</groupId>
-    <artifactId>freeway-agent-data</artifactId>
+    <artifactId>jujin-agent-data</artifactId>
     <version>${project.version}</version>
 </dependency>
 ```
@@ -508,24 +508,24 @@ data
 <!-- data-model: Market, KLineBar, TradingCalendar, StockInfoIndex -->
 <dependency>
     <groupId>com.jujin8.freeway</groupId>
-    <artifactId>freeway-agent-data-model</artifactId>
+    <artifactId>jujin-agent-data-model</artifactId>
     <version>${project.version}</version>
 </dependency>
 <!-- data-store: KlineStore, FundamentalsCache, NewsCache -->
 <dependency>
     <groupId>com.jujin8.freeway</groupId>
-    <artifactId>freeway-agent-data-store</artifactId>
+    <artifactId>jujin-agent-data-store</artifactId>
     <version>${project.version}</version>
 </dependency>
 <!-- data: StockInfoIndex -->
 <dependency>
     <groupId>com.jujin8.freeway</groupId>
-    <artifactId>freeway-agent-data</artifactId>
+    <artifactId>jujin-agent-data</artifactId>
     <version>${project.version}</version>
 </dependency>
 ```
 
-> **注意**: backtest 也依赖 `freeway-agent-strategy`，该依赖保持不变。
+> **注意**: backtest 也依赖 `jujin-agent-strategy`，该依赖保持不变。
 
 ### 6.5 app 模块
 
@@ -534,20 +534,20 @@ data
 <!-- data-model: Market, AgentEvent, MetricEvent, DataItem, DataTopic -->
 <dependency>
     <groupId>com.jujin8.freeway</groupId>
-    <artifactId>freeway-agent-data-model</artifactId>
+    <artifactId>jujin-agent-data-model</artifactId>
     <version>${project.version}</version>
 </dependency>
 <!-- data-store: KlineStore, NewsCache, FundamentalsCache, LocalDataStore -->
 <dependency>
     <groupId>com.jujin8.freeway</groupId>
-    <artifactId>freeway-agent-data-store</artifactId>
+    <artifactId>jujin-agent-data-store</artifactId>
     <version>${project.version}</version>
 </dependency>
 <!-- data: DataModule, ConfigStore, WatchlistStore, DataUtils,
      StockInfoIndex, TradingCalendar, WebhookClient, SearchRouter -->
 <dependency>
     <groupId>com.jujin8.freeway</groupId>
-    <artifactId>freeway-agent-data</artifactId>
+    <artifactId>jujin-agent-data</artifactId>
     <version>${project.version}</version>
 </dependency>
 ```
@@ -616,21 +616,21 @@ data
 1. **在根 pom.xml 注册新模块**
    - 编辑 `pom.xml`，在 `<modules>` 中添加:
      ```xml
-     <module>freeway-agent-data-model</module>
-     <module>freeway-agent-data-store</module>
-     <module>freeway-agent-data-client</module>
-     <module>freeway-agent-data</module>
+     <module>jujin-agent-data-model</module>
+     <module>jujin-agent-data-store</module>
+     <module>jujin-agent-data-client</module>
+     <module>jujin-agent-data</module>
      ```
-   - 暂时保留 `freeway-agent-data` 模块（过渡期兼容）
+   - 暂时保留 `jujin-agent-data` 模块（过渡期兼容）
 
-2. **创建 `freeway-agent-data-model/pom.xml`**
-   - artifactId: `freeway-agent-data-model`
+2. **创建 `jujin-agent-data-model/pom.xml`**
+   - artifactId: `jujin-agent-data-model`
    - 依赖: `freeway-commons`, `slf4j-api`, `junit-jupiter` (test)
-   - parent: `freeway-agent-parent`
+   - parent: `jujin-agent-parent`
 
 3. **创建目录结构并移动文件**
    ```
-   freeway-agent-data-model/
+   jujin-agent-data-model/
    └── src/main/java/com/jujin/agent/data/
        ├── Market.java
        ├── Exchange.java
@@ -657,28 +657,28 @@ data
            ├── SourceAdapter.java
            └── DataSpec.java
    ```
-   - 从 `freeway-agent-data/src/main/java` 中**移动**（非复制）上述文件到 `data-model` 对应目录
+   - 从 `jujin-agent-data/src/main/java` 中**移动**（非复制）上述文件到 `data-model` 对应目录
 
-4. **修改原 `freeway-agent-data/pom.xml`**
-   - 添加对 `freeway-agent-data-model` 的依赖（使 data 模块仍可编译）
+4. **修改原 `jujin-agent-data/pom.xml`**
+   - 添加对 `jujin-agent-data-model` 的依赖（使 data 模块仍可编译）
    ```xml
    <dependency>
        <groupId>com.jujin8.freeway</groupId>
-       <artifactId>freeway-agent-data-model</artifactId>
+       <artifactId>jujin-agent-data-model</artifactId>
        <version>${project.version}</version>
    </dependency>
    ```
 
 5. **编译验证**
    ```bash
-   mvn clean compile -pl freeway-agent-data-model,freeway-agent-data
+   mvn clean compile -pl jujin-agent-data-model,jujin-agent-data
    ```
 
 **验证方法**: `mvn clean compile` 全量编译通过，所有模块无编译错误。
 
 **文件移动数**: 22 个 Java 文件  
-**新建文件**: `freeway-agent-data-model/pom.xml`  
-**修改文件**: 根 `pom.xml`, `freeway-agent-data/pom.xml`
+**新建文件**: `jujin-agent-data-model/pom.xml`  
+**修改文件**: 根 `pom.xml`, `jujin-agent-data/pom.xml`
 
 ---
 
@@ -688,12 +688,12 @@ data
 
 #### Phase 2a: 抽出 data-store
 
-1. **创建 `freeway-agent-data-store/pom.xml`**
+1. **创建 `jujin-agent-data-store/pom.xml`**
    - 依赖: `data-model`, `freeway-ioc`, `freeway-commons`, `slf4j-api`, `caffeine`
 
 2. **移动文件** (14 个)
    ```
-   freeway-agent-data-store/src/main/java/com/jujin/agent/data/
+   jujin-agent-data-store/src/main/java/com/jujin/agent/data/
    ├── db/
    │   ├── KlineStore.java
    │   ├── JsonlCacheBase.java
@@ -713,18 +713,18 @@ data
        └── MarketDataBootstrapService.java
    ```
 
-3. **修改 `freeway-agent-data/pom.xml`**: 添加 `data-store` 依赖
+3. **修改 `jujin-agent-data/pom.xml`**: 添加 `data-store` 依赖
 
-4. **编译验证**: `mvn clean compile -pl freeway-agent-data-model,freeway-agent-data-store,freeway-agent-data`
+4. **编译验证**: `mvn clean compile -pl jujin-agent-data-model,jujin-agent-data-store,jujin-agent-data`
 
 #### Phase 2b: 抽出 data-client
 
-1. **创建 `freeway-agent-data-client/pom.xml`**
+1. **创建 `jujin-agent-data-client/pom.xml`**
    - 依赖: `data-model`, `freeway-http`, `freeway-ioc`, `freeway-commons`, `slf4j-api`
 
 2. **移动客户端文件** (16 个)
    ```
-   freeway-agent-data-client/src/main/java/com/jujin/agent/data/
+   jujin-agent-data-client/src/main/java/com/jujin/agent/data/
    ├── TencentQuoteClient.java
    ├── BaiduKLineClient.java
    ├── CailianPressClient.java
@@ -745,7 +745,7 @@ data
 
 3. **移动适配器文件** (18 个)
    ```
-   freeway-agent-data-client/src/main/java/com/jujin/agent/data/adapter/
+   jujin-agent-data-client/src/main/java/com/jujin/agent/data/adapter/
    ├── TencentQuoteAdapter.java
    ├── SinaQuoteAdapter.java
    ├── SinaKLineAdapter.java
@@ -769,36 +769,36 @@ data
 5. **`data-client/pom.xml` 添加 data-store 依赖**（如果保留上述 3 个 Adapter 在 client）
    - **推荐方案**: 不添加此依赖，将上述 3 个 Adapter 移到 data
 
-6. **修改 `freeway-agent-data/pom.xml`**: 添加 `data-client` 依赖
+6. **修改 `jujin-agent-data/pom.xml`**: 添加 `data-client` 依赖
 
 7. **编译验证**: `mvn clean compile` 全量通过
 
 **验证方法**: 
 - `mvn clean compile` 全量编译通过
-- `mvn test -pl freeway-agent-data-model` model 测试通过
-- `mvn test -pl freeway-agent-data-store` store 测试通过（如有）
-- `mvn test -pl freeway-agent-data-client` client 测试通过（如有）
+- `mvn test -pl jujin-agent-data-model` model 测试通过
+- `mvn test -pl jujin-agent-data-store` store 测试通过（如有）
+- `mvn test -pl jujin-agent-data-client` client 测试通过（如有）
 
 **文件移动数**: 
 - data-store: 14 个
 - data-client: 34 个（含 3 个跨层 Adapter 移至 data）
 **新建文件**: 2 个 pom.xml  
-**修改文件**: `freeway-agent-data/pom.xml`
+**修改文件**: `jujin-agent-data/pom.xml`
 
 ---
 
 ### Phase 3: 整理 data + 清理冗余（低风险）
 
-**目标**: 将剩余代码移入 data，移除原 freeway-agent-data 模块（或改为空壳聚合 pom）。
+**目标**: 将剩余代码移入 data，移除原 jujin-agent-data 模块（或改为空壳聚合 pom）。
 
 #### Phase 3a: 抽出 data
 
-1. **创建 `freeway-agent-data/pom.xml`**
+1. **创建 `jujin-agent-data/pom.xml`**
    - 依赖: `data-model`, `data-store`, `data-client`, `freeway-flow`, `freeway-ioc`, `freeway-http`, `freeway-commons`, `pinyin4j`, `slf4j-api`
 
 2. **移动剩余文件** (22 个)
    ```
-   freeway-agent-data/src/main/java/com/jujin/agent/data/
+   jujin-agent-data/src/main/java/com/jujin/agent/data/
    ├── DataModule.java
    ├── DataService.java
    ├── DataUtils.java
@@ -834,26 +834,26 @@ data
 
 #### Phase 3b: 更新上层模块依赖
 
-1. **更新 `freeway-agent-analyst/pom.xml`**: 替换 `freeway-agent-data` 为 model + store + data
-2. **更新 `freeway-agent-strategy/pom.xml`**: 同上
-3. **更新 `freeway-agent-backtest/pom.xml`**: 同上
-4. **更新 `freeway-agent-app/pom.xml`**: 同上
+1. **更新 `jujin-agent-analyst/pom.xml`**: 替换 `jujin-agent-data` 为 model + store + data
+2. **更新 `jujin-agent-strategy/pom.xml`**: 同上
+3. **更新 `jujin-agent-backtest/pom.xml`**: 同上
+4. **更新 `jujin-agent-app/pom.xml`**: 同上
 
 #### Phase 3c: 清理原 data 模块
 
-1. **将 `freeway-agent-data` 改为空壳聚合 pom**
+1. **将 `jujin-agent-data` 改为空壳聚合 pom**
    - 将 `<packaging>jar</packaging>` 改为 `<packaging>pom</packaging>`
    - 删除 `src/` 目录
    - 依赖改为聚合:
    ```xml
    <dependencies>
-       <dependency><groupId>com.jujin8.freeway</groupId><artifactId>freeway-agent-data-model</artifactId></dependency>
-       <dependency><groupId>com.jujin8.freeway</groupId><artifactId>freeway-agent-data-store</artifactId></dependency>
-       <dependency><groupId>com.jujin8.freeway</groupId><artifactId>freeway-agent-data-client</artifactId></dependency>
-       <dependency><groupId>com.jujin8.freeway</groupId><artifactId>freeway-agent-data</artifactId></dependency>
+       <dependency><groupId>com.jujin8.freeway</groupId><artifactId>jujin-agent-data-model</artifactId></dependency>
+       <dependency><groupId>com.jujin8.freeway</groupId><artifactId>jujin-agent-data-store</artifactId></dependency>
+       <dependency><groupId>com.jujin8.freeway</groupId><artifactId>jujin-agent-data-client</artifactId></dependency>
+       <dependency><groupId>com.jujin8.freeway</groupId><artifactId>jujin-agent-data</artifactId></dependency>
    </dependencies>
    ```
-   - **目的**: 上层模块如果暂时不想改 pom，仍可通过引用 `freeway-agent-data` 获得所有子模块的传递依赖
+   - **目的**: 上层模块如果暂时不想改 pom，仍可通过引用 `jujin-agent-data` 获得所有子模块的传递依赖
 
 2. **全量编译 + 测试验证**
    ```bash
@@ -885,28 +885,28 @@ data
 # 1. 从根 pom 移除新模块
 git checkout -- pom.xml
 # 2. 删除新目录
-rm -rf freeway-agent-data-model
+rm -rf jujin-agent-data-model
 # 3. 恢复被移动的文件
-git checkout -- freeway-agent-data/src/
+git checkout -- jujin-agent-data/src/
 # 4. 恢复 data pom
-git checkout -- freeway-agent-data/pom.xml
+git checkout -- jujin-agent-data/pom.xml
 ```
 
 #### Phase 2 回滚
 ```bash
 # 同 Phase 1，额外删除 store 和 client 目录
-rm -rf freeway-agent-data-store freeway-agent-data-client
-git checkout -- freeway-agent-data/src/
+rm -rf jujin-agent-data-store jujin-agent-data-client
+git checkout -- jujin-agent-data/src/
 ```
 
 #### Phase 3 回滚
 ```bash
 # 恢复所有上层 pom
-git checkout -- freeway-agent-analyst/pom.xml freeway-agent-strategy/pom.xml \
-               freeway-agent-backtest/pom.xml freeway-agent-app/pom.xml
+git checkout -- jujin-agent-analyst/pom.xml jujin-agent-strategy/pom.xml \
+               jujin-agent-backtest/pom.xml jujin-agent-app/pom.xml
 # 恢复 data 模块
-rm -rf freeway-agent-data
-git checkout -- freeway-agent-data/
+rm -rf jujin-agent-data
+git checkout -- jujin-agent-data/
 ```
 
 ### 9.3 关键风险点详解
@@ -928,9 +928,9 @@ Freeway IoC 基于 `@Inject` 注解 + 类路径扫描。拆分后，同一 Java 
 
 #### 风险 3: Maven Shade 打包
 
-`freeway-agent-app` 使用 `maven-shade-plugin` 打包 uber-jar。拆分后新增 4 个 artifact，需要确保 shade 插件能正确合并所有传递依赖。
+`jujin-agent-app` 使用 `maven-shade-plugin` 打包 uber-jar。拆分后新增 4 个 artifact，需要确保 shade 插件能正确合并所有传递依赖。
 
-**缓解措施**: Phase 3 完成后立即执行 `mvn package -pl freeway-agent-app` 验证。
+**缓解措施**: Phase 3 完成后立即执行 `mvn package -pl jujin-agent-app` 验证。
 
 ### 9.4 验证方法总览
 
@@ -938,8 +938,8 @@ Freeway IoC 基于 `@Inject` 注解 + 类路径扫描。拆分后，同一 Java 
 |--------|------|---------|
 | 编译检查 | `mvn clean compile` | 零错误 |
 | 单元测试 | `mvn test` | 全部通过 |
-| 打包检查 | `mvn package -pl freeway-agent-app` | uber-jar 生成成功 |
-| 启动检查 | `java -jar freeway-agent-app/target/freeway-agent.jar` | IoC 启动无异常，HTTP 路由全部注册 |
+| 打包检查 | `mvn package -pl jujin-agent-app` | uber-jar 生成成功 |
+| 启动检查 | `java -jar jujin-agent-app/target/jujin-agent.jar` | IoC 启动无异常，HTTP 路由全部注册 |
 | 冒烟测试 | 调用关键 API（行情查询、K线查询、搜索） | 返回预期数据 |
 
 ---
@@ -1028,15 +1028,15 @@ Phase 3:  ───────────────────────�
 
 | 当前 | 拆分后 |
 |------|--------|
-| `freeway-agent-data` (jar) | `freeway-agent-data` (pom 聚合壳, 可选) |
-| — | `freeway-agent-data-model` (jar) |
-| — | `freeway-agent-data-store` (jar) |
-| — | `freeway-agent-data-client` (jar) |
-| — | `freeway-agent-data` (jar) |
+| `jujin-agent-data` (jar) | `jujin-agent-data` (pom 聚合壳, 可选) |
+| — | `jujin-agent-data-model` (jar) |
+| — | `jujin-agent-data-store` (jar) |
+| — | `jujin-agent-data-client` (jar) |
+| — | `jujin-agent-data` (jar) |
 
 ### D. 参考
 
-- 根 pom.xml: `freeway-agent-parent` v0.0.9, parent `freeway-parent` v1.3.1
+- 根 pom.xml: `jujin-agent-parent` v0.0.9, parent `freeway-parent` v1.3.1
 - Freeway IoC 文档: 基于 `@Inject` + 类路径扫描的组件装配
 - Maven Shade Plugin: v3.6.0, 入口类 `com.jujin.agent.app.AgentApp`
 

@@ -11,7 +11,7 @@
 
 ```bash
 export DEEPSEEK_API_KEY=sk-xxxx      # 或 LLM_API_KEY，二选一
-mvn -pl freeway-agent-app exec:java -Dexec.mainClass=com.jujin.agent.app.AgentApp
+mvn -pl jujin-agent-app exec:java -Dexec.mainClass=com.jujin.agent.app.AgentApp
 ```
 
 启动 banner 打印 `LLM: enabled` 即表示 key 已被识别。其余配置项均有默认值,按需覆盖。
@@ -71,7 +71,7 @@ mvn -pl freeway-agent-app exec:java -Dexec.mainClass=com.jujin.agent.app.AgentAp
 
 ### 5. 日志
 
-**机制**:SLF4J → **JUL(java.util.logging)**(非 Logback)。基础配置在 `freeway-agent-app/src/main/resources/logging.properties`,由框架 `JULEnhancer` 在启动早期加载(装 `JULConsoleFormatter`,并按需加文件 Handler)。SLF4J→JUL 级别映射:`TRACE→FINEST`、`DEBUG→FINE`、`INFO→INFO`、`WARN→WARNING`、`ERROR→SEVERE`。
+**机制**:SLF4J → **JUL(java.util.logging)**(非 Logback)。基础配置在 `jujin-agent-app/src/main/resources/logging.properties`,由框架 `JULEnhancer` 在启动早期加载(装 `JULConsoleFormatter`,并按需加文件 Handler)。SLF4J→JUL 级别映射:`TRACE→FINEST`、`DEBUG→FINE`、`INFO→INFO`、`WARN→WARNING`、`ERROR→SEVERE`。
 
 **默认级别**(`logging.properties`,按包):
 
@@ -97,7 +97,7 @@ com.jujin.agent.backtest.level = FINE
 
 **格式**:`-Dfreeway.log.format=simple`(或 env `FREEWAY_LOG_FORMAT=simple`)→ 用 JUL 默认 SimpleFormatter 取代 Freeway 自带格式;其它值忽略并告警。
 
-### 6. CLI(仅 `freeway-agent-cli`)
+### 6. CLI(仅 `jujin-agent-cli`)
 
 | 配置项 | 作用 | 默认 |
 |---|---|---|
@@ -112,7 +112,7 @@ com.jujin.agent.backtest.level = FINE
 提供渠道(优先级 **低 → 高**):
 
 ```
-~/.freeway-agent/config.json  →  application.*(classpath)  →  FREEWAY_* 环境变量  →  CLI 参数(--key=value)
+~/.jujin-agent/config.json  →  application.*(classpath)  →  FREEWAY_* 环境变量  →  CLI 参数(--key=value)
 ```
 
 此外:
@@ -134,7 +134,7 @@ export DIAGNOSIS_DEBATE_ROUNDS=3
 export NOTIFY_WEBHOOK_URL=https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=xxx
 ```
 
-### `~/.freeway-agent/config.json` 示例
+### `~/.jujin-agent/config.json` 示例
 
 ```json
 {
@@ -158,7 +158,7 @@ export NOTIFY_WEBHOOK_URL=https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=x
 
 ## 配置提供机制(架构)
 
-freeway-agent 是建立在 Freeway 之上的单一应用,**应用入口即配置提供者**:
+jujin-agent 是建立在 Freeway 之上的单一应用,**应用入口即配置提供者**:
 
 - `app/AgentConfigLoader.java`(在 `AgentApp.main` 经 `.config(...)` 装配)是唯一 provider,产出**完整的** `AppConfig`:
   合并 `config.json`(嵌套扁平 + `UPPER_SNAKE` 别名)+ 框架级联(application.* → profiles → `FREEWAY_*` env → CLI)

@@ -1,4 +1,4 @@
-# TODO — freeway-agent 代办
+# TODO — jujin-agent 代办
 
 > 2026-07-07 | after spec audit — 清理 7 项已完成重复，修正三档→两档，更新建议顺序
 

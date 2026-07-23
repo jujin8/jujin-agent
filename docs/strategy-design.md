@@ -1,6 +1,6 @@
 # 策略与回测体系设计
 
-> 版本: v0.0.10 | 日期: 2026-07-11
+> 版本: v0.0.11 | 日期: 2026-07-11
 
 ## 架构总览
 
@@ -180,7 +180,7 @@ CalibrationScorer.score = sharpe×0.4 + sortino×0.2 + calmar×0.2 + (超额收�
 ### 权重存储
 
 ```
-~/.freeway-agent/diagnosis/calibration/weights/{strategy}.json
+~/.jujin-agent/diagnosis/calibration/weights/{strategy}.json
 ```
 
 `StrategyDef.effectiveWeights()` 优先读校准权重，无则用内置默认。

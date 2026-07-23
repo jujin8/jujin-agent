@@ -326,7 +326,7 @@ function investStyleLabel(s: string) {
 
 ## 八、验证方案
 
-1. **编译通过**: `mvn -pl freeway-agent-data compile`
+1. **编译通过**: `mvn -pl jujin-agent-data compile`
 2. **迁移验证**: 创建旧格式 `600519.json` → 重启 → 验证自动重命名为 `600519_value.json`
 3. **风格隔离**: 对同一 ticker 用不同风格各诊股一次 → 验证两个独立文件
 4. **跨风格回退**: 用风格 C 查看风格 A 的记忆 → 应返回带标注的结果

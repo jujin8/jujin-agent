@@ -15,25 +15,25 @@
 
 ```
 ┌──────────────────────────────────────────┐
-│ Layer 1: 评分层 (freeway-agent-strategy) │
+│ Layer 1: 评分层 (jujin-agent-strategy) │
 │ BatchScoreEngine + StockScore + StrategyDef │
 │ 每天运行，产出全量排名                      │
 └──────────────────┬───────────────────────┘
                    │
 ┌──────────────────┴───────────────────────┐
-│ Layer 2: 信号层 (freeway-agent-backtest)  │
+│ Layer 2: 信号层 (jujin-agent-backtest)  │
 │ SignalProvider → TradingStrategy          │
 │ 分析市场+持仓 → 输出买卖指令              │
 └──────────────────┬───────────────────────┘
                    │
 ┌──────────────────┴───────────────────────┐
-│ Layer 3: 组合管理层 (freeway-agent-backtest) │
+│ Layer 3: 组合管理层 (jujin-agent-backtest) │
 │ PortfolioManager + Position              │
 │ 订单执行/T+1验证/停牌检查/费用扣除        │
 └──────────────────┬───────────────────────┘
                    │
 ┌──────────────────┴───────────────────────┐
-│ Layer 4: 回测引擎 + 校准 (freeway-agent-backtest) │
+│ Layer 4: 回测引擎 + 校准 (jujin-agent-backtest) │
 │ BacktestEngine + WeightCalibrator        │
 │ 时空推进 + 每日记账 + 绩效统计            │
 └──────────────────────────────────────────┘
@@ -47,7 +47,7 @@ data ← analyst ──────────────┤
                               ├── backend (IoC 组装)
 ```
 
-`freeway-agent-analyst` 将来提供 `DiagnosisSignalProvider`，同样实现 `SignalProvider` 接口，复用一个 `BacktestEngine`。
+`jujin-agent-analyst` 将来提供 `DiagnosisSignalProvider`，同样实现 `SignalProvider` 接口，复用一个 `BacktestEngine`。
 
 ---
 
@@ -299,7 +299,7 @@ BacktestResult run(BacktestConfig config, SignalProvider provider,
 ## 文件清单
 
 ```
-freeway-agent-backtest/src/main/java/com/jujin/agent/analysis/
+jujin-agent-backtest/src/main/java/com/jujin/agent/analysis/
 
 新建 (16 文件):
 ├── BacktestEngine.java           # 回测编排
@@ -326,10 +326,10 @@ freeway-agent-backtest/src/main/java/com/jujin/agent/analysis/
 删除:
 └── StrategyBacktestService.java  # 旧实现
 
-freeway-agent-analyst/ (将来):
+jujin-agent-analyst/ (将来):
 └── DiagnosisSignalProvider.java  # LLM 信号源
 
-freeway-agent-backend/ (改动):
+jujin-agent-backend/ (改动):
 ├── AnalysisModule.java           # IoC + 路由更新
 └── handler/AnalysisBatchHandlers.java  # BacktestRun handler
 ```

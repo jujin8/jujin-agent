@@ -1,4 +1,4 @@
-# freeway-agent 记忆与反思体系
+# jujin-agent 记忆与反思体系
 
 > 让 AI 诊股从"一次性判断"进化到"持续学习的闭环"。
 >
@@ -52,7 +52,7 @@
 
 ```
 ┌──────────────────────────────────────────────────────────────┐
-│                     freeway-agent 诊股流程                      │
+│                     jujin-agent 诊股流程                      │
 ├──────────────────────────────────────────────────────────────┤
 │                                                              │
 │  诊断时 (Phase A)              诊断后 (Phase B)               │
@@ -89,7 +89,7 @@
 ### 文件映射
 
 ```
-~/.freeway-agent/
+~/.jujin-agent/
 └── market/
     └── memory/              # 反思记忆 — 每股票一个JSON
         ├── 600519.json      # 贵州茅台
@@ -595,13 +595,13 @@ async function triggerReflect(code: string) {
 
 | 类 | 文件 | 职责 |
 |---|---|---|
-| `DiagnosisMemory` | `freeway-agent-analysis/.../DiagnosisMemory.java` | 核心：两阶段存储/结算/查询/轮转 |
-| `DiagnosisStore` | `freeway-agent-analysis/.../DiagnosisStore.java` | JSONL 诊断历史（用于前端展示） |
-| `DiagnosisCheckpoint` | `freeway-agent-analysis/.../DiagnosisCheckpoint.java` | FlowContext 中断恢复 |
-| `AnalyseGraph` | `freeway-agent-analysis/.../AnalyseGraph.java` | 诊断 DAG：调用 resolvePending/markPending |
+| `DiagnosisMemory` | `jujin-agent-analysis/.../DiagnosisMemory.java` | 核心：两阶段存储/结算/查询/轮转 |
+| `DiagnosisStore` | `jujin-agent-analysis/.../DiagnosisStore.java` | JSONL 诊断历史（用于前端展示） |
+| `DiagnosisCheckpoint` | `jujin-agent-analysis/.../DiagnosisCheckpoint.java` | FlowContext 中断恢复 |
+| `AnalyseGraph` | `jujin-agent-analysis/.../AnalyseGraph.java` | 诊断 DAG：调用 resolvePending/markPending |
 | `AnalysisHandlers2` | `.../handler/AnalysisHandlers2.java` | Memory API 的 RouteHandler |
-| `AnalysisModule` | `freeway-agent-analysis/.../AnalysisModule.java` | 注册路由 + RuntimeHook (auto.reflect) |
-| `App.vue` | `freeway-agent-web/src/App.vue` | 前端反思面板 |
+| `AnalysisModule` | `jujin-agent-analysis/.../AnalysisModule.java` | 注册路由 + RuntimeHook (auto.reflect) |
+| `App.vue` | `jujin-agent-web/src/App.vue` | 前端反思面板 |
 
 ### 核心方法速查
 

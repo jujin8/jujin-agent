@@ -21,7 +21,7 @@
 ### 1.1 当前架构概览
 
 ```
-freeway-agent-frontend/src/
+jujin-agent-frontend/src/
 ├── App.vue                ← 1134行单体：模板(352行) + 脚本(606行) + 样式(172行)
 ├── main.ts                ← 仅 createApp + createPinia
 ├── stores/
@@ -73,7 +73,7 @@ freeway-agent-frontend/src/
 ### 2.2 安装依赖
 
 ```bash
-cd freeway-agent-frontend
+cd jujin-agent-frontend
 npm install vue-router@4
 ```
 

@@ -1,6 +1,6 @@
 # jujin-agent 演进路线
 
-> last updated: 2026-07-05 | v0.0.7
+> last updated: 2026-07-23 | v0.0.11
 
 ---
 
@@ -21,7 +21,7 @@
 - 移除 `fetchAllTopics()` / `topicCache` 旧推送式管线
 - `DataItem.stockCode` — 跨股数据身份标识 + `BaseAnalyst.filterByCode()` 防御过滤
 - 风格感知搜索缓存（momentum 10min / quant 8min / garp 20min / value 30min）
-- `DataCollector` watchlist 实时读取（不再启动时冻结）
+- `DataCollector` 三层采集体系（watchlist + 全市场，全量 + 陈旧增量），200ms 限流，ST 自动过滤
 - 多周期 K 线（WEEKLY_KLINE / MONTHLY_KLINE DataTopic + MootdxKLineAdapter + KlineStore Period 后缀 + MarketAnalyst 周线共振）
 
 ### 可靠性
@@ -81,3 +81,4 @@ A股: 行情 + K线(KlineStore) + 新闻 + 情绪(雪球/股吧) + 资金流 + �
 | v0.0.5 | 投资风格 + 推送→拉取数据架构 + DataItem.stockCode 跨股防御 + 风格感知搜索缓存 |
 | v0.0.6 | 规范审计 + bug修复 + IoC收敛 + KEY审计 + 7文档对齐 |
 | v0.0.7 | 月线多周期 + DeepSeek合规 + Plan结构化 + Manager深化 + 分析师置信度 + 诊股缓存 |
+| v0.0.11 | 全市场采集 + 200ms限流 + ST过滤 + 回测独立日志 + 六层目录重构 + 因子前瞻审计 |
