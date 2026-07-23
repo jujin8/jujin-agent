@@ -1,6 +1,37 @@
 # Changelog — 架构演进轮次
 
-> 2026-07-07 | freeway-agent
+> 最后更新: 2026-07-23 | jujin-agent v0.0.11
+
+---
+
+## v0.0.11 — 数据管线 + 回测日志 + 因子审计
+
+### 数据采集管线
+- **全市场采集**: `DataCollector` 从 watchlist-only 扩展到全市场三层体系
+  - `collectWatchlist()` / `collectWatchlistIfStale(1)` — 自选股
+  - `collectAll()` / `collectAllIfStale(1)` — 全市场 ~5500 只
+- **限流**: 每只 200ms sleep 避免 API 封禁
+- **调度**: 每日 15:30 自动全市场增量采集（skip fresh，只采陈旧）
+- **进度日志**: 每 500 只输出进度条
+- **ST 过滤**: `BatchScoreEngine` 自动跳过 ST/\*ST/退市股
+
+### 回测日志
+- 统一回测日志器 `com.jujin.agent.backtest`
+- 每轮回测独立日志文件: `backtest-{strategy}-{timestamp}.log`
+- `BacktestEngine` 输出完整建仓交易流程:
+  - 启动头: 策略名、初始资金、基准、费率
+  - 每日有交易时明细行 (NAV/现金/持仓)
+  - 完成总结: 总收益/年化/Alpha/夏普/卡玛/最大回撤/胜率
+
+### 因子审计
+- 全链路前瞻偏差审计通过: K线截断、基本面 90 天延迟、技术指标滑动窗口均为 asOf 时点隔离
+
+### 基础设施 (Session #1-2)
+- 项目改名 freeway-agent → jujin-agent
+- H2 数据库迁移 `~/.freeway-agent/` → `~/.jujin-agent/`
+- 调度器 2 个新任务: `collect-all`(手动) + `collect`(15:30 全市场)
+- `scheduler.log` 独立日志（`attachSchedulerHandler` 手工 attach）
+- Daemon 脚本 `bin/agent.sh`
 
 ---
 
