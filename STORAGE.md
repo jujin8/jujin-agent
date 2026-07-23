@@ -31,7 +31,8 @@
 │   ├── portfolio.json                 # 虚拟持仓
 │   └── alerts.json                    # 价格预警
 │
-├── runtime/                    # 瞬态 — 24h TTL，崩溃恢复用
+├── runtime/                    # 瞬态 — 进程生命周期 / 24h TTL
+│   ├── agent.pid               # 守护进程 PID
 │   ├── checkpoint/{C}_{M}.json # 诊断断点
 │   └── backfill/progress.json  # 回填进度
 │
@@ -46,13 +47,10 @@
 │       ├── today.json          # 今日推荐
 │       └── daily.jsonl         # 推荐历史
 │
-├── log/                        # 日志
-│   ├── agent.log               # 全量 (100MB x 30 轮转)
-│   ├── scheduler.log           # 调度器
-│   └── backtest-{S}-{ts}.log   # 回测交易日志 (每趟独立)
-│
-└── run/                        # 运行时
-    └── agent.pid
+└── log/                        # 日志
+    ├── agent.log               # 全量 (100MB x 30 轮转)
+    ├── scheduler.log           # 调度器
+    └── backtest-{S}-{ts}.log   # 回测交易日志 (每趟独立)
 ```
 
 ## 分层说明

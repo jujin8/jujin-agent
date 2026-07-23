@@ -15,13 +15,12 @@ import java.util.logging.Logger;
 
 public final class AgentApp {
 
-    private static final Path RUN_DIR = Path.of(
-        System.getProperty("user.home"), ".jujin-agent", "run");
-    private static final Path PID_FILE = RUN_DIR.resolve("agent.pid");
+    private static final Path RUNTIME_DIR = Path.of(
+        System.getProperty("user.home"), ".jujin-agent", "runtime");
+    private static final Path PID_FILE = RUNTIME_DIR.resolve("agent.pid");
 
     public static void main(String[] args) throws Exception {
-        // ── Create run directory early (PID file, lock files) ──
-        Files.createDirectories(RUN_DIR);
+        Files.createDirectories(RUNTIME_DIR);
 
         // ── Embedded H2 defaults (only if not explicitly configured) ──
         setDefault("freeway.db.url",
