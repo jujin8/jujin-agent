@@ -7,9 +7,11 @@
 ## v0.0.12 — 目录重构 + 文档中文化 + 版本规范
 
 ### 目录重构
-- **六层生命周期分层**替代旧平铺布局：`config.json`(根)/`market/`/`store/`/`runtime/`/`outputs/`/`logs/`
-- `agent.pid` 从 `run/` 迁入 `runtime/`，`run/` 目录去除
-- **24 个文件**路径常量全部更新，`STORAGE.md` 重写含分层说明 + 加载矩阵
+- **五层生命周期分层**替代旧平铺布局：`config.json`(根)/`market/`/`store/`/`runtime/`/`outputs/`/`logs/`
+- `cache/` → `market/`，`state/` + `config/` → `store/`，`db/` → `store/`（H2 并入），`run/` → `runtime/`
+- 新增 `outputs/`（回测结果/批量评分/推荐）、`runtime/`（checkpoint/backfill/pid）
+- `log/` → `logs/`，`config.json` 从 `config/config.json` 升至根目录
+- **26 个文件**路径常量全部更新，`STORAGE.md` 全量重写（含分层说明 + 生命周期表 + 加载矩阵）
 
 ### 文档
 - **全部 21 份文档统一中文**（CLAUDE.md、README.md、PIPELINE_PATTERNS.md 等全量翻译）
