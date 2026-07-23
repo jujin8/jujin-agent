@@ -23,6 +23,7 @@ import com.jujin.agent.data.StockInfoIndex;
 import com.jujin.agent.data.db.BacktestResultStore;
 import com.jujin.agent.data.db.PrecomputedFactorStore;
 import com.jujin.agent.data.Market;
+import com.jujin.freeway.commons.logging.JULFileHandler;
 import com.jujin.agent.data.db.FinDataStore;
 import com.jujin.agent.data.db.KlineStore;
 import com.jujin.freeway.http.HttpContext;
@@ -402,7 +403,21 @@ public final class AnalysisBatchHandlers {
                     "totalDays", totalDays));
 
                 Thread.ofVirtual().name("backtest-" + runId).start(() -> {
+                    var btLogger = java.util.logging.Logger.getLogger("com.jujin.agent.backtest");
+                    JULFileHandler btHandler = null;
                     try {
+                        // 为本次回测创建独立日志文件
+                        var ts = java.time.LocalDateTime.now()
+                            .format(java.time.format.DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss"));
+                        var logPath = java.nio.file.Path.of(
+                            System.getProperty("user.home"), ".jujin-agent", "log",
+                            "backtest-" + strategyId + "-" + ts + ".log");
+                        java.nio.file.Files.createDirectories(logPath.getParent());
+                        btHandler = new JULFileHandler(logPath.toString(),
+                            104857600L, 30, true);
+                        btHandler.setLevel(java.util.logging.Level.ALL);
+                        btLogger.addHandler(btHandler);
+
                         var md = new KlineMarketDataAccess(klineStore, stockInfoIndex,
                             sectorHeatService, def.benchmarkCode(), precomputedStore);
                         md.preloadRange(start, end);
@@ -411,13 +426,16 @@ public final class AnalysisBatchHandlers {
                             d -> BacktestEngine.updateProgress(runId,
                                 dayCounter.incrementAndGet(), d.toString()));
                         serializer.persist(result);
-                        // 持久化到 H2
                         saveResult(runId, strategyId, start, end, config, result);
                         LOG.info("Backtest done: runId={}, return={}",
                             runId, result.metrics().totalReturn());
                     } catch (Exception e) {
                         LOG.error("Backtest failed runId={}", runId, e);
                     } finally {
+                        if (btHandler != null) {
+                            btLogger.removeHandler(btHandler);
+                            btHandler.close();
+                        }
                         BacktestEngine.finishProgress(runId);
                     }
                 });
