@@ -27,7 +27,7 @@
   - `store/` ← state/ + config/ — 持久业务数据（diagnosis/watchlist/profiles/calibration/…）
   - `runtime/` ← state/checkpoint — 瞬态 24h TTL（checkpoint/backfill/agent.pid）
   - `outputs/` ← state/backtest + diagnosis/batch — 计算结果（backtest/batch/recommendations）
-  - `db/` `log/` — 不变
+  - `store/` 含 H2 数据库（`db/` 已并入）
 - ✅ **24 个文件**路径常量全部更新，`STORAGE.md` 重写
 - ✅ **数据迁移脚本**执行完成，旧 `cache/` `state/` `config/` `run/` `diagnosis/` 已清理
 - ✅ **config.json** 移至根目录，嵌套 JSON → flatten → UPPER_SNAKE 别名验证通过
@@ -66,9 +66,8 @@ cat ~/.jujin-agent/config.json                       # 配置
 ~/.jujin-agent/
 ├── config.json              # 机器配置 (LLM/DB/调度)
 ├── market/                  # 外部数据 (kline/news/fundflow/...)
-├── store/                   # 持久数据 (diagnosis/watchlist/profiles/calibration)
+├── store/                   # 持久数据 (diagnosis/watchlist/profiles/calibration/H2)
 ├── runtime/                 # 瞬态 (agent.pid + checkpoint + backfill)
-├── db/                      # H2
 ├── outputs/                 # 产出 (backtest/batch/recommendations)
 └── log/                     # 日志
 ```

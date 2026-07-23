@@ -228,7 +228,7 @@ public final class PrecomputedFactorStore {
 
     private String dbUrl() {
         return "jdbc:h2:file:" + System.getProperty("user.home")
-            + "/.jujin-agent/db/fundamentals;AUTO_SERVER=TRUE";
+            + "/.jujin-agent/store/fundamentals;AUTO_SERVER=TRUE";
     }
 
     // ═══════════════════════════════════════════════════════════════

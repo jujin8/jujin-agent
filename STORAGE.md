@@ -29,15 +29,14 @@
 │   ├── profiles/{uid}.json            # 投资画像
 │   ├── calibration/weights/{S}.json   # 策略权重校准
 │   ├── portfolio.json                 # 虚拟持仓
-│   └── alerts.json                    # 价格预警
+│   ├── alerts.json                    # 价格预警
+│   ├── fundamentals.mv.db             # H2 数据库 (基本面+预计算+回测)
+│   └── fundamentals.lock.db           # H2 锁文件
 │
 ├── runtime/                    # 瞬态 — 进程生命周期 / 24h TTL
 │   ├── agent.pid               # 守护进程 PID
 │   ├── checkpoint/{C}_{M}.json # 诊断断点
 │   └── backfill/progress.json  # 回填进度
-│
-├── db/                         # 结构化数据库
-│   └── fundamentals.mv.db      # H2 (基本面+预计算+回测结果)
 │
 ├── outputs/                    # 产出 — 可重建的计算结果
 │   ├── backtest/{S}_{start}_{end}_{ts}.json  # 回测结果
@@ -59,9 +58,8 @@
 |---|---|---|---|
 | `config.json` | 部署时设定 | 否 | LLM key、DB 连接、调度参数 |
 | `market/` | 按需采集，随时重建 | 可 | K线、新闻、资金流等外部数据 |
-| `store/` | 随使用演化，永久保留 | 不可 | 自选、画像、诊断历史、记忆 |
+| `store/` | 随使用演化，永久保留 | 不可 | 自选、画像、诊断历史、记忆、H2 数据库 |
 | `runtime/` | 24h TTL | 可 | 检查点、回填进度 |
-| `db/` | 永久 | 不可 | H2 数据库 |
 | `outputs/` | 按需重新计算 | 可 | 回测结果、批量评分、推荐 |
 | `log/` | 30天轮转 | 可 | 应用日志、调度日志、回测日志 |
 

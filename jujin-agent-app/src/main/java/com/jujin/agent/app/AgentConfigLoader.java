@@ -67,7 +67,7 @@ public final class AgentConfigLoader implements ConfigLoader {
         }
 
         // ── H2 embedded DB defaults (only if not already configured) ──
-        Path dbPath = Path.of(System.getProperty("user.home"), ".jujin-agent/db/fundamentals");
+        Path dbPath = Path.of(System.getProperty("user.home"), ".jujin-agent/store/fundamentals");
         merged.putIfAbsent("freeway.db.url",
             "jdbc:h2:file:" + dbPath + ";AUTO_SERVER=TRUE;MODE=MySQL");
         merged.putIfAbsent("freeway.db.username", "sa");
