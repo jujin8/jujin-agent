@@ -156,7 +156,7 @@
 
 ## 4. 两阶段反思流程
 
-### Phase A：诊断完成时存储
+### 阶段 A：诊断完成时存储
 
 当一次诊断完成时，`AnalyseGraph.diagnose()` 或 `runGraph()` 调用
 `memory.markPending(code, market, result)`：
@@ -187,7 +187,7 @@ void markPending(ticker, market, result) {
 - 按 `date` 排序，删最旧的
 - 最大保留 50 条（通过 `MEMORY_MAX_ENTRIES` 环境变量配置）
 
-### Phase B：下次诊断时结算
+### 阶段 B：下次诊断时结算
 
 在每次诊断**正式运行前**（DAG 启动前），系统检查该股票是否有 pending 条目：
 
@@ -227,7 +227,7 @@ memory.getPending(code).ifPresent(pending -> {
 
 ## 5. 四大核心机制
 
-### 5.1 分析师级记忆 (Per-Role Analyst Memory)
+### 5.1 分析师级记忆（按角色区分）
 
 #### 这是什么
 
@@ -278,7 +278,7 @@ if (memory != null) {
 - **纠错能力**：上次判断错误的分析师会看到误差，倾向于修正
 - **长期学习**：多次诊断后，读者能观察到分析师观点的演变
 
-### 5.2 置信度校准 (Confidence Calibration)
+### 5.2 置信度校准
 
 #### 这是什么
 
@@ -318,7 +318,7 @@ calibrationError: "8%"           ← |accuracyRate - avgConfidence| = 8%
 - 历史准确率 **60% + 平均置信度 85%** → PM 知道过度自信，应调低
 - 校准误差越小，LLM 越信任自己的置信度输出
 
-### 5.3 反思自我评估 (Reflection Self-Assessment)
+### 5.3 反思自我评估
 
 #### 这是什么
 
@@ -367,7 +367,7 @@ LLM 输出 `continuity` 字段：
 - **验证**：上次说的"不应在财报前建仓" — 这次财报后验证了对错
 - **进化**：教训从"避免 X"升级到"在 Y 条件下 X 是错的"
 
-### 5.4 自动批量反思 (Auto Batch Reflect)
+### 5.4 自动批量反思
 
 #### 这是什么
 
@@ -488,7 +488,7 @@ Original reasoning (thesis + analyst reports):
 
 ## 7. API 参考
 
-### Memory API
+### 记忆 API
 
 | 方法 | 路径 | 功能 | 返回 |
 |---|---|---|---|

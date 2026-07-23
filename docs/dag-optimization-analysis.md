@@ -76,7 +76,7 @@ eval(graph, context)
 
 ---
 
-### Tier 1 — 立即见效（低投入，高回报）
+### 级别 1 — 立即见效（低投入，高回报）
 
 #### ① FlowInterceptor 替代手动事件发射
 
@@ -167,7 +167,7 @@ GraphSpec2.create("stock-diagnosis", "AI诊股DAG", spec -> {
 
 ---
 
-### Tier 2 — 结构化提升（中等投入）
+### 级别 2 — 结构化提升（中等投入）
 
 #### ③ 用条件边统一 light/medium/full 三模式
 
@@ -231,9 +231,9 @@ engine.register(marketAnalyst);
 
 ---
 
-### Tier 3 — 架构演进（战略方向）
+### 级别 3 — 架构演进（战略方向）
 
-#### ⑤ Typed State（LangGraph 核心思想）
+#### ⑤ 类型化状态（LangGraph 核心思想）
 
 LangGraph 的核心设计：State 是 Schema，每个节点是 `State → State` 的函数。
 
@@ -280,7 +280,7 @@ DiagnosisState pmDecide(DiagnosisState s) { ... }
 - Node 的输入/输出契约一目了然
 - 注意：这需要定义 `ImmutableDiagnosisState`（Java record）和 `MutableDiagnosisState`（builder 模式），因为引擎在多线程并行节点间需要隔离状态修改
 
-#### ⑥ Checkpoint via Interceptor（替换 DiagnosisCheckpoint）
+#### ⑥ 通过拦截器实现检查点（替换 DiagnosisCheckpoint）
 
 ```java
 public class CheckpointInterceptor implements FlowInterceptor {
@@ -415,4 +415,4 @@ spec.addLoop("debate-loop")
 
 Freeway 1.3.1 带来的 **FlowInterceptor** 和 **v2 GraphSpec** 恰好解决了 agent 当前最突出的两个痛点：事件发射散落各处，以及 DAG 元数据与代码分离。这两个改动投入极小、风险很低，但代码质量提升显著——预计 **删除 ~200 行样板代码，新增 ~130 行集中逻辑**。
 
-更长远来看，**Typed State + 条件路由** 是 LangGraph 给 DAG-based agent 架构的最大启示：节点应当被建模为类型化的状态转换函数，而路由应当是运行时的、基于状态的决策，而非编译期的、硬编码的分支。
+更长远来看，**类型化状态 + 条件路由** 是 LangGraph 给基于 DAG 的 agent 架构的最大启示：节点应当被建模为类型化的状态转换函数，而路由应当是运行时的、基于状态的决策，而非编译期的、硬编码的分支。

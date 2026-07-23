@@ -1,4 +1,4 @@
-# Pipeline Patterns & Lessons Learned
+# 管道模式与经验教训
 
 ## 1. KEY 常量范式
 
@@ -19,7 +19,7 @@
 
 **禁止**: FlowContext 裸字符串。所有读写必须走 KEY 常量或 KEY 动态方法。
 
-## 2. DAG v2: Links 决定一切
+## 2. DAG v2：链接决定一切
 
 v2 JSON DAG 的 nodes 定义顺序**不决定执行顺序**。执行顺序由 links 的拓扑决定。
 
@@ -56,7 +56,7 @@ collect → 7analysts(parallel) → quality_gate → manager → assumptions
 
 **PEG 专项**: GARP 哲学的核心指标。在 PhilosophyProfile.coreBelief 定义公式和五档标准（≤0.5/0.5~1/1~1.5/>1.5/低增速），FundamentalsAnalyst 提示词要求输出 peg 数值字段。
 
-## 5. DAG 并行 Bug
+## 5. DAG 并行错误
 
 **根因**: FlowModule 创建 FlowDriverDefault 时传 null executor。FlowEngineImpl 检测 executor==null 时回退到顺序执行。
 

@@ -1,6 +1,6 @@
 # freeway-agent 对话型重新设计
 
-## 现状 vs 目标
+## 现状与目标
 
 ```
 现状:  HTTP API → 单次诊股 → JSON 报告 → 结束
@@ -123,27 +123,27 @@ event: error       → {"message":"..."}
 
 ## 实现路径
 
-### Phase 1: Tool Registry + Chat Agent 核心
+### 阶段 1：工具注册表 + Chat Agent 核心
 - ChatAgent 类：对话循环 + 工具执行 + SSE 流式
 - Tool 注册：包装现有的 7 个分析师、SearchRouter、WatchlistStore 等
 - `/api/chat` 端点：接受 SSE 连接，每轮对话返回流式结果
 - 多轮记忆：`ChatMemory`（类似 DiagnosisMemory，按 session 存储对话历史）
 
-### Phase 2: 前端对话 UI
+### 阶段 2：前端对话 UI
 - 聊天组件：气泡、Markdown 渲染、内嵌进度条
 - 诊股报告在对话中内嵌展示（复用现有 NCollapse）
 - 输入框支持快捷指令（/诊股 /自选 /回测）
 
-### Phase 3: 工具增强 + 定时任务 + 推送
+### 阶段 3：工具增强 + 定时任务 + 推送
 - 回测对话："过去3个月600519表现如何"→自动触发回测
 - 定时诊股 + 主动推送（已有 auto.diag，增加结果推送）
 - 情绪分析对话："市场现在什么情绪？"
 
-### Phase 4: 多模态（可选）
+### 阶段 4：多模态（可选）
 - K线图分析（截图→视觉理解）
 - 语音输入
 
-## 与 freeway-flow v2 的关系
+## 与 freeway-flow 第二版的关系
 
 当前 DAG 不改——诊股、回测这些固定流程仍然用 freeway-flow 图。对话层面用 LLM 路由 + 工具调用。
 
