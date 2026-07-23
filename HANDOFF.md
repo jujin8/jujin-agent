@@ -6,7 +6,7 @@
 
 ## 我们在做什么
 
-**jujin-agent**（原名 freeway-agent）是一个 A 股 AI 量化 Agent 平台。基于 Freeway 框架（自研 IoC/HTTP/Boot，不是 Spring）。v0.0.11。
+**jujin-agent**（原名 freeway-agent）是一个 A 股 AI 量化 Agent 平台。基于 Freeway 框架（自研 IoC/HTTP/Boot，不是 Spring）。v0.0.12。
 
 核心能力：全量 A 股量化评分（29 因子 × 3 策略）→ 回测引擎 → LLM 诊断（分析师/辩论/反思）→ 前端面板。附带 CLI 30+ 命令、调度器、daemon 脚本。
 

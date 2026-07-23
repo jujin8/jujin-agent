@@ -1,6 +1,25 @@
 # Changelog — 架构演进轮次
 
-> 最后更新: 2026-07-23 | jujin-agent v0.0.11
+> 最后更新: 2026-07-23 | jujin-agent v0.0.12
+
+---
+
+## v0.0.12 — 目录重构 + 文档中文化 + 版本规范
+
+### 目录重构
+- **六层生命周期分层**替代旧平铺布局：`config.json`(根)/`market/`/`store/`/`runtime/`/`outputs/`/`db/`/`log/`
+- `agent.pid` 从 `run/` 迁入 `runtime/`，`run/` 目录去除
+- **24 个文件**路径常量全部更新，`STORAGE.md` 重写含分层说明 + 加载矩阵
+
+### 文档
+- **全部 21 份文档统一中文**（CLAUDE.md、README.md、PIPELINE_PATTERNS.md 等全量翻译）
+- **全量过时引用修复**：`freeway-agent` → `jujin-agent`，版本号 → v0.0.12，`config/config.json` → `config.json`
+- CHANGELOG 新增 v0.0.11/v0.0.12 条目
+- HANDOFF.md 全量重写
+
+### 回测日志
+- 统一回测日志器，每趟独立文件 `backtest-{strategy}-{timestamp}.log`
+- BacktestEngine 完整建仓交易流程日志（启动头/每日明细/完成总结）
 
 ---
 
