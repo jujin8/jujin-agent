@@ -16,7 +16,7 @@
 
 ### 基础设施
 - ✅ **项目改名**: freeway-agent → jujin-agent（Session #1）
-- ✅ **H2 数据库迁移**: `~/.freeway-agent/db/` → `~/.jujin-agent/db/`
+- ✅ **H2 数据库迁移**: `~/.freeway-agent/db/` → `~/.jujin-agent/store/`
 - ✅ **scheduler.log 验证通过**: `attachSchedulerHandler()` 手工 attach `JULFileHandler`
 - ✅ **Daemon 脚本**: `bin/agent.sh` PID 路径同步到 `runtime/agent.pid`
 
