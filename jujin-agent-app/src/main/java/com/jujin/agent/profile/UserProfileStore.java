@@ -24,7 +24,7 @@ public final class UserProfileStore {
     private final Path profilesDir;
 
     public UserProfileStore(@Inject("appDir") Path appDir) {
-        this.profilesDir = appDir.resolve("config/profiles");
+        this.profilesDir = appDir.resolve("store/profiles");
         try {
             Files.createDirectories(this.profilesDir);
         } catch (IOException e) {
