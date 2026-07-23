@@ -26,8 +26,8 @@ import java.util.*;
 public final class StrategyWeights {
 
     private static final Path DIR = Path.of(
-        System.getProperty("user.home"), ".freeway-agent",
-        "diagnosis/calibration/weights");
+        System.getProperty("user.home"), ".jujin-agent",
+        "store/calibration/weights");
 
     private StrategyWeights() {}
 

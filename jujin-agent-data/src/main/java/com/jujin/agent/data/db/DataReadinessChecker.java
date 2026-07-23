@@ -162,7 +162,7 @@ public final class DataReadinessChecker {
             // 此处假设概念标签全覆盖。
             Path infoFile = Path.of(
                 System.getProperty("user.home"),
-                ".jujin-agent/cache/stock_info.jsonl");
+                ".jujin-agent/market/stock_info.jsonl");
             if (Files.exists(infoFile)) {
                 summary.sectorHeatReady = allCodes.size(); // 全部覆盖
             }
@@ -172,7 +172,7 @@ public final class DataReadinessChecker {
         summary.sectorSnapshots = new HashMap<>();
         var sectorDir = Path.of(
             System.getProperty("user.home"),
-            ".jujin-agent/cache/sectors");
+            ".jujin-agent/market/sectors");
         if (Files.exists(sectorDir)) {
             try {
                 var files = sectorDir.toFile().listFiles((d, n) -> n.endsWith(".jsonl"));

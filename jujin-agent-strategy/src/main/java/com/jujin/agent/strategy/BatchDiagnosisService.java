@@ -235,7 +235,7 @@ public final class BatchDiagnosisService {
     // ═══════════════════════════════════════════════════════════════
 
     private Path batchDir(LocalDate date) {
-        return appDir.resolve("diagnosis/batch/" + date);
+        return appDir.resolve("outputs/batch/" + date);
     }
 
     private Path scoresFile(LocalDate date) {

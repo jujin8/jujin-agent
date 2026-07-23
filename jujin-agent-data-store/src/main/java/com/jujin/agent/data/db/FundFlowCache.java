@@ -31,7 +31,7 @@ public final class FundFlowCache extends JsonlCacheBase {
 
     @com.jujin.freeway.ioc.annotation.Inject
     public FundFlowCache(@com.jujin.freeway.ioc.annotation.Inject("appDir") Path baseDir) {
-        this.dir = baseDir.resolve("cache/fundflow");
+        this.dir = baseDir.resolve("market/fundflow");
         try { Files.createDirectories(dir); } catch (IOException ignored) {}
     }
 

@@ -56,7 +56,7 @@ public final class DiagnosisStoreV2 {
     private final Path indexDir;
 
     public DiagnosisStoreV2(@Inject("appDir") Path baseDir) {
-        this.baseDir = baseDir.resolve("state/diagnosis");
+        this.baseDir = baseDir.resolve("store/diagnosis");
         this.historyDir = this.baseDir.resolve("history");
         this.indexDir = this.baseDir.resolve("index");
         try {
@@ -442,7 +442,7 @@ public final class DiagnosisStoreV2 {
      * <p>Idempotent: skips entries already present in history files (by dedup key).
      */
     public void migrateFromLegacy(Path appDir) {
-        Path oldV2Dir = appDir.resolve("state/diagnosis");
+        Path oldV2Dir = appDir.resolve("store/diagnosis");
         Path oldV1File = appDir.resolve("analysis").resolve("history.jsonl");
         Path migratedFlag = baseDir.resolve(".migrated");
         if (Files.exists(migratedFlag)) {

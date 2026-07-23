@@ -26,7 +26,7 @@ public final class ConfigBootstrap {
 
     /** {@code ~/.freeway-agent/config.json} — resolved per call so tests can redirect user.home. */
     private static Path configFile() {
-        return Path.of(System.getProperty("user.home"), ".jujin-agent", "config", "config.json");
+        return Path.of(System.getProperty("user.home"), ".jujin-agent", "config.json");
     }
 
     /** Read a top-level value from config.json, or null if absent/unreadable. */

@@ -31,7 +31,7 @@ public final class ConsensusCache extends JsonlCacheBase {
 
     @com.jujin.freeway.ioc.annotation.Inject
     public ConsensusCache(@com.jujin.freeway.ioc.annotation.Inject("appDir") Path baseDir) {
-        this.dir = baseDir.resolve("cache/consensus");
+        this.dir = baseDir.resolve("market/consensus");
         try { Files.createDirectories(dir); } catch (IOException ignored) {}
     }
 

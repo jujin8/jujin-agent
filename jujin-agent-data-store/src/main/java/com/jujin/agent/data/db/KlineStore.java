@@ -71,7 +71,7 @@ public final class KlineStore {
     private final Path baseDir;
 
     public KlineStore(@Inject("appDir") Path baseDir) {
-        this.baseDir = baseDir.resolve("cache/kline");
+        this.baseDir = baseDir.resolve("market/kline");
     }
 
     /** Simple K-line bar record used for I/O. Includes amount. */

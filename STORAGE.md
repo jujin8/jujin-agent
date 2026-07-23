@@ -4,380 +4,119 @@
 
 ---
 
-## 目录结构
+## 目录结构 (v0.0.11+ — 按内容生命周期分层)
 
 ```
 ~/.jujin-agent/
-├── cache/                      # 可重建数据 (来源API)
-│   ├── kline/{M}/{C}.bin       # K线 — 56 bytes/record
+├── config.json                 # 唯一机器配置 (LLM key/DB/调度参数)
+│
+├── market/                     # 市场数据 — 采集自外部API，可重建
+│   ├── kline/{M}/{C}.bin       # K线 — 56 bytes/record (日/周/月)
 │   ├── news/{C}.jsonl          # 新闻缓存
 │   ├── fundflow/{C}.jsonl      # 资金流缓存
-│   ├── announcements/{C}.jsonl # 巨潮公告缓存
-│   ├── consensus/{C}.jsonl     # 分析师一致预期
-│   ├── sectors/{S}_{T}.jsonl   # 板块/行业时序快照
-│   └── stocks.jsonl            # 股票名索引 (~6000只)
+│   ├── announcements/{C}.jsonl # 公告缓存
+│   ├── consensus/{C}.jsonl     # 一致预期
+│   ├── sectors/{S}_{T}.jsonl   # 板块快照
+│   ├── stock_info.jsonl        # 全量股票信息索引
+│   └── stocks.jsonl            # 股票名索引
 │
-├── config/                     # 用户配置
-│   ├── config.json             # 主配置
-│   ├── watchlist/{M}.json      # 自选列表
-│   ├── profiles/{uid}.json     # 投资画像
-│   ├── portfolio.json          # 虚拟持仓
-│   └── alerts.json             # 价格预警
+├── store/                      # 持久业务数据 — 应用写入，不可丢
+│   ├── diagnosis/
+│   │   ├── history/{M}_{C}.jsonl      # 诊断历史 (append-only)
+│   │   ├── memory/{C}_{S}.json        # 诊断记忆
+│   │   └── index/{M}_{S}.jsonl        # 风格索引
+│   ├── watchlist/{M}.json             # 自选列表
+│   ├── profiles/{uid}.json            # 投资画像
+│   ├── calibration/weights/{S}.json   # 策略权重校准
+│   ├── portfolio.json                 # 虚拟持仓
+│   └── alerts.json                    # 价格预警
+│
+├── runtime/                    # 瞬态 — 24h TTL，崩溃恢复用
+│   ├── checkpoint/{C}_{M}.json # 诊断断点
+│   └── backfill/progress.json  # 回填进度
 │
 ├── db/                         # 结构化数据库
-│   └── fundamentals.{mv.db,lock.db}  # H2 基本面
+│   └── fundamentals.mv.db      # H2 (基本面+预计算+回测结果)
 │
-├── state/                      # Agent持久状态 (不可丢)
-│   ├── diagnosis/
-│   │   ├── history/{M}_{C}.jsonl      # 诊断历史
-│   │   ├── memory/{C}_{S}.json        # 反思记忆
-│   │   ├── index/{M}_{S}.jsonl        # 风格索引
-│   │   ├── checkpoint/{C}_{M}.json    # 诊断检查点
-│   │   ├── backfill/progress.json     # 回填进度
-│   │   ├── backtest/*.json            # 回测结果
-│   │   ├── calibration/weights/{S}.json # 权重校准
-│   │   └── recommendations/today.json # 每日荐股
-│   └── batch/{date}/scores.jsonl      # 批量评分按日分目录
+├── outputs/                    # 产出 — 可重建的计算结果
+│   ├── backtest/{S}_{start}_{end}_{ts}.json  # 回测结果
+│   ├── backtest/latest_result.json           # 最新回测快照
+│   ├── batch/{date}/scores.jsonl             # 批量评分
+│   └── recommendations/
+│       ├── today.json          # 今日推荐
+│       └── daily.jsonl         # 推荐历史
 │
-├── log/                        # 日志 (运行时生成)
-│   ├── agent.log               # 全量日志 100MB轮转
-│   └── scheduler.log           # 调度器专用
+├── log/                        # 日志
+│   ├── agent.log               # 全量 (100MB x 30 轮转)
+│   ├── scheduler.log           # 调度器
+│   └── backtest-{S}-{ts}.log   # 回测交易日志 (每趟独立)
 │
-└── run/                        # 运行时产物
-    └── agent.pid               # 进程PID
+└── run/                        # 运行时
+    └── agent.pid
 ```
 
----
+## 分层说明
+
+| 层 | 生命周期 | 可丢？ | 说明 |
+|---|---|---|---|
+| `config.json` | 部署时设定 | 否 | LLM key、DB 连接、调度参数 |
+| `market/` | 按需采集，随时重建 | 可 | K线、新闻、资金流等外部数据 |
+| `store/` | 随使用演化，永久保留 | 不可 | 自选、画像、诊断历史、记忆 |
+| `runtime/` | 24h TTL | 可 | 检查点、回填进度 |
+| `db/` | 永久 | 不可 | H2 数据库 |
+| `outputs/` | 按需重新计算 | 可 | 回测结果、批量评分、推荐 |
+| `log/` | 30天轮转 | 可 | 应用日志、调度日志、回测日志 |
 
 ## 命名规则
 
-| 规则 | 模式 | 示例 |
-|---|---|---|
-| **行情/K线** | `cache/kline/{MARKET}/{TICKER}.bin` | `cache/kline/CN/600519.bin` |
-| **反思记忆** | `state/diagnosis/memory/{TICKER}_{INVESTSTYLE}.json` | `state/diagnosis/memory/600519_value.json` |
-| **新闻缓存** | `cache/news/{TICKER}.jsonl` | `cache/news/600519.jsonl` |
-| **资金流缓存** | `cache/fundflow/{TICKER}.jsonl` | `cache/fundflow/600519.jsonl` |
-| **基本面缓存** | `cache/fundamentals/{TICKER}.jsonl` | `cache/fundamentals/600519.jsonl` |
-| **分析师预期** | `cache/consensus/{TICKER}.jsonl` | `cache/consensus/600519.jsonl` |
-| **公告缓存** | `cache/announcements/{TICKER}.jsonl` | `cache/announcements/600519.jsonl` |
-| **板块时序** | `cache/sectors/{source}_{type}.jsonl` | `cache/sectors/eastmoney_concept.jsonl` |
-| **自选列表** | `config/watchlist/{market_lower}.json` | `config/watchlist/cn.json` |
-| **股票名索引** | `cache/stocks.jsonl` | `StockInfoIndex` 管理。全量A股(~6000只)，JSONL缓存，首次自动拉取 |
-| **诊断检查点** | `state/diagnosis/checkpoint/{code}_{market}.json` | 诊断中断后可从此恢复，24h 自动清理 |
-| **诊断历史** | `state/diagnosis/history/{MARKET}_{CODE}.jsonl` | `state/diagnosis/history/CN_600519.jsonl` — 每股票独立文件，按时间追加 |
-| **风格索引** | `state/diagnosis/index/{MARKET}_{STYLE}.jsonl` | `state/diagnosis/index/CN_value.jsonl` — 按投资风格组织，含 `code` + `date` + `decision` |
-| **持仓** | `portfolio.json` | 根目录单例 |
-| **预警** | `alerts.json` | 根目录单例 |
-| **配置** | `config.json` | 根目录单例 |
+### K线文件
+```
+market/kline/{M}/{code}{period}.bin
+  M = CN | US | HK
+  period = (空) | _W | _M
+```
 
-**TICKER 规范化**：大写、去前缀后缀，与 `TickerNormalizer.normalize()` 一致。
-- CN: `600519`, `000858`
-- US: `AAPL`, `TSLA`  
-- HK: `00700`, `09988`
+### JSONL 缓存文件
+```
+market/{type}/{code}.jsonl
+  type = news | fundflow | announcements | consensus
+```
 
-**MARKET 规范化**：`CN` / `US` / `HK`，大写两个字母，与 `Market.name()` 一致。
+### 诊断文件
+```
+store/diagnosis/history/{M}_{code}.jsonl     # 按 market_code 分区
+store/diagnosis/index/{M}_{style}.jsonl      # 跨股查询索引
+store/diagnosis/memory/{code}_{style}.json   # 反思记忆
+```
 
----
+### 板块快照
+```
+market/sectors/{source}_{type}.jsonl
+  source = eastmoney | derived | fuyao
+  type = industry | concept
+```
+
+### 回测结果
+```
+outputs/backtest/{strategy}_{start}_{end}_{timestamp}.json
+```
 
 ## 文件加载机制
 
-| 数据类型 | 加载时机 | 缓存策略 | 查找复杂度 |
+| 路径 | 加载时机 | 写入者 | 读取者 |
 |---|---|---|---|
-| K-line `.bin` | 首次查询时 `ByteBuffer.allocate()` + `FileChannel.read()` | 用后即弃（OS page cache 自动缓存；避免 Windows `MappedByteBuffer` 文件锁） | 二分搜索 O(log n) |
-| 记忆 `state/diagnosis/memory/*.json` | `DiagnosisMemory` 启动时全量加载到 `ConcurrentHashMap` | 内存常驻（总量 < 1MB） | O(1) |
-| 自选 `.json` | `WatchlistStore` 构造时加载 | 内存常驻 | O(1) |
-| 诊断历史 `state/diagnosis/history/` | 按股票查询时 `Files.readAllLines()` | 用后即弃（单文件通常 <100行） | O(n) 扫描单文件 |
-| 风格索引 `state/diagnosis/index/` | `loadByStyle()` 时 `Files.readAllLines()` | 用后即弃 | O(n) 线性扫描 |
-| 持仓/预警/配置 `.json` | 构造时加载到内存 | 内存常驻 + 写时同步落盘 | O(1) |
-| 缓存 `.jsonl` (news/fundamentals/fundflow/consensus/announcements) | 按 asOfDate 查询时逐行扫描 | 用后即弃 | O(n) 线性扫描 |
-| 板块 `.jsonl` (sectors) | 按需查询 `Files.readAllLines()` | 用后即弃 | O(n) 线性扫描 |
-| 股票索引 `cache/stocks.jsonl` | `StockInfoIndex` 首次查询时批量拉取并缓存 | 内存常驻 + JSONL 持久化 | O(1) HashMap |
-| 检查点 `state/diagnosis/checkpoint/*.json` | `DiagnosisCheckpoint` 按需读写 | 用后即弃（24h 自动清理） | O(1) 直接路径 |
-
----
-
----
-							
-## 记忆与反思体系
-
-> 基于两阶段反思 (Phase A/B) + 分析师级记忆 + 置信度校准 + 自我评估的闭环系统。
-
-### 核心数据模型
-
-每股票一个 JSON 文件 `state/diagnosis/memory/{TICKER}.json`，包含完整诊断快照：
-
-```json
-{
-  "ticker": "600519",
-  "investStyle": "value",
-  "market": "CN",
-  "date": "2026-06-01",
-  "decision": "BUY",
-  "confidence": 75,
-  "position": 30,
-  "reasoning": "原始诊断推理（7份分析师报告摘要+完整论点+辩论）",
-  "pending": false,
-  "rawReturn": "+12.3%",
-  "alphaReturn": "+5.1%",
-  "holdingDays": "27d",
-  "reflection": "方向判断: correct\n收益: raw +12.3% | alpha +5.1% | 持仓 27天\n\n=== 逐条验证 ===\n- 技术面(看多) v ...\n- 基本面(看多) v ...\n\n=== 教训 ===\n1. 技术面信号领先基本面约2周...\n\n置信度调整: +10 点\n\n=== 与上次反思的关联 ===\n延续上次对散户情绪的观察...",
-  "reports": "[{\"role\":\"market\",\"summary\":\"...\",\"sentiment\":\"bullish\"}, ...]"
-}
-```
-
-| 字段 | 类型 | 说明 |
-|---|---|---|
-| `ticker` | String | 规范化的股票代码（`600519`/`AAPL`/`00700`） |
-| `investStyle` | String | 投资风格 ID，如 `value`、`momentum`。文件名和内存 key 均按风格隔离 |
-| `market` | String | `CN` / `US` / `HK` |
-| `date` | String | 诊断日期 YYYY-MM-DD |
-| `decision` | String | BUY / OVERWEIGHT / HOLD / UNDERWEIGHT / SELL |
-| `confidence` | int | 0-100 置信度 |
-| `position` | int | 0-100 建议仓位占比 |
-| `reasoning` | String | 完整诊断推理（分析师报告+论点+辩论+计划） |
-| `pending` | bool | true = 等待反思揭晓，false = 已结算 |
-| `rawReturn` | String or null | 如 "+12.3%"，从决策日到当前的实际涨跌幅 |
-| `alphaReturn` | String or null | 如 "+5.1%"，相对市场基准的超额收益 |
-| `holdingDays` | String or null | 如 "27d"，持仓天数 |
-| `reflection` | String or null | LLM 生成的结构化反思文本 |
-| `reports` | String or null | JSON 数组：7 份分析师报告的 role/summary/sentiment |
-
----
-
-### 两阶段反思流程
-
-```
-Phase A (诊断完成时)                          Phase B (下次诊断/手动/定时)
-+--------------------------+                +--------------------------------+
-| markPending(code, mkt,   |                | resolvePending(code, mkt,     |
-|   result)                |                |   pending)                     |
-|                          |                |                                |
-| 1. 序列化 analystReports |                | 1. fetchPriceAtDate(决策日日期) |
-|    -> reportsJson        |  --pending-->  |    用 pending.date 查收盘价     |
-| 2. 快照前次反思到         |                | 2. fetchCurrentPrice(今日)      |
-|    lastReflections       |                | 3. rawReturn = (now-then)/then |
-| 3. 写 state/diagnosis/memory/*.json|                | 4. benchmarkReturn             |
-|    {pending: true}       |                |    - CN -> 沪深300(000300)     |
-| 4. 轮转: 超 maxEntries(50)|                |    - US -> SPY                 |
-|    的 resolved 条目被清理 |                |    - HK -> HSI                 |
-|    (pending 永不清理)     |                |    - 优雅降级: 数据不可用返回0 |
-+--------------------------+                | 5. alphaReturn = raw - bench   |
-                                            | 6. holdingDays = days between  |
-                                            | 7. generateReflection()         |
-                                            |    - 逐条验证7个分析师判断       |
-                                            |    - 自我评估 vs 前次反思       |
-                                            |    - 置信度调整建议             |
-                                            | 8. memory.resolve() -> resolved |
-                                            +----------+---------------------+
-                                                       |
-                                                       v
-                    +----------------------------------------------+
-                    |  下次诊断时注入 PM 上下文                       |
-                    |                                              |
-                    |  getPastContextFull(code, investStyle)            |
-                    |  +-- PastContext: 同股同风格≤3 + 同股异风格≤2    |
-                    |  |                + 跨股同风格≤2 + 跨股异风格≤1  |
-                    |  +-- Calibration: 历史准确率/平均置信度/校准误差 |
-                    |  +-- AnalystHistory: 每个 role 看到自己上次的判断 |
-                    +----------------------------------------------+
-```
-
----
-
-### 四大核心机制
-
-#### 1. 分析师级记忆 (Per-Role Analyst Memory)
-
-每次诊断时，7 个分析师的 summary + sentiment 被序列化为 JSON 数组存入 PastEntry.reportsJson。
-
-下次诊断同一个股票时，每个 analyst 在运行前会收到自己上次的判断回顾：
-
-```text
-【你上次的分析回顾】
-上次分析 600519 (2026-06-01):
-判断: MACD金叉、成交量放大、站上MA20...
-情绪: bullish
-实际收益: +12.3%
-反思: 方向判断: correct ... 技术面信号领先基本面约2周...
-请参考上次的判断结果, 做本次分析时保持一致性或修正错误。
-```
-
-**实现位置：**
-- 存储：DiagnosisMemory.markPending() -- 序列化 result.analystReports()
-- 注入：AnalyseGraph.runDataAnalyst() / runNewsDataAnalyst() 中调用
-  memory.getAnalystContextForPrompt(code, role) 将历史拼入 context
-
-#### 2. 置信度校准 (Confidence Calibration)
-
-DiagnosisMemory.accuracyStats(ticker) 计算该股票的历史决策统计：
-
-> **计分规则：** BUY/OVERWEIGHT + 正收益 → win；SELL/UNDERWEIGHT + 负收益 → win；
-> HOLD 始终计为 win（表示不建议交易，保守策略）。此规则为已知简化项，后续可用阈值判定优化。
-
-```text
-wins: 4, losses: 1, total: 5
-accuracyRate: "80%"
-avgConfidence: "72%"
-calibrationError: "8%"  (|80% - 72%| = 8%)
-```
-
-在 PM 最终决策前，校准上下文被注入：
-
-```text
-历史决策校准 (积累 5 次):
-准确率: 80% | 平均置信度: 72% | 校准误差: 8%
-在过往 5 次决策中, 实际区间收益为正的比例为 80%。
-请根据这一历史记录调整本次置信度, 避免过度自信或不足。
-```
-
-**实现位置：** DiagnosisMemory.getCalibrationContext(ticker) -> AnalyseGraph.finalDecide() 中注入
-
-#### 3. 反思自我评估 (Reflection Self-Assessment)
-
-每次生成反思时，如果该股票有过往的反思记录，新反思会包含与上次反思的关联评估：
-
-```text
-=== 上次反思回顾 ===
-你对上一次诊断的反思如下:
-方向判断: wrong ...
-教训: 1. 不应在财报前建仓...
-
-请评估: 上次反思中提到的教训在这次是否得到印证?
-哪些判断对了, 哪些错了? 这次的新教训和上次的有何关联?
-```
-
-新反思的 continuity 字段记录连续性。
-
-**实现位置：**
-- 快照：DiagnosisMemory.markPending() 在覆盖前快照 lastReflections
-- 注入：AnalyseGraph.generateReflection() 接收 prevReflection 参数
-- 存储：DiagnosisMemory.resolve() 完成时更新 lastReflections
-
-#### 4. 自动批量反思 (Auto Batch Reflect)
-
-RuntimeHook auto.reflect 每天早上 06:00 扫描所有 pending 条目。
-
-**实现位置：** AnalysisModule.java -- RuntimeHook named "auto.reflect"
-
----
-
-### 反思 Prompt 结构
-
-反思由 fastLlm 生成，要求输出结构化 JSON（使用 `llm_` 前缀以遵循项目 KEY 命名约定）：
-
-```json
-{
-  "llm_reflection_verdict": "correct",
-  "llm_reflection_thesis_breakdown": "技术面(看多) v 股价突破MA20后持续上行\n基本面(看多) v Q2业绩超预期验证增长逻辑\n情绪(看空) x 散户悲观未影响上涨",
-  "llm_reflection_lessons": "1. 技术面信号领先基本面约2周，应更重视价格行为\n2. 散户情绪在强势行情中为反向指标",
-  "llm_reflection_confidence_delta": 10,
-  "llm_reflection_continuity": "延续上次对散户情绪的观察，进一步确认其反向指标特性"
-}
-```
-
-最终格式化后的反思文本：
-
-```text
-方向判断: correct
-收益: raw +12.3% | alpha +5.1% | 持仓 27天
-
-=== 逐条验证 ===
-技术面(看多) v 股价突破MA20后持续上行
-基本面(看多) v Q2业绩超预期验证增长逻辑
-情绪(看空) x 散户悲观未影响上涨
-
-=== 教训 ===
-1. 技术面信号领先基本面约2周，应更重视价格行为
-2. 散户情绪在强势行情中为反向指标
-
-置信度调整: +10 点
-
-=== 与上次反思的关联 ===
-延续上次对散户情绪的观察，进一步确认其反向指标特性
-```
-
----
-
-### 关键 Bug 修复记录
-
-**fetchHistoricalPrice Bug (2026-06-28):**
-resolvePending() 中原来用 LocalDate.now() 查询 K 线收盘价，导致每次计算
-的 rawReturn 都接近 0%（总是拿今日价格 vs 今日价格）。所有反思数据基于错误
-的收益计算。
-
-修复：改为 fetchPriceAtDate(code, market, decisionDate)，用 pending.date()
-查决策日收盘价。同时增加 CN/HK 基准 alpha 计算。
-
----
-
-### Memory API 端点
-
-| 方法 | 路径 | 说明 |
-|---|---|---|
-| GET | /api/memory | 列出所有记忆条目 |
-| GET | /api/memory/{code} | 查看某股票的完整反思记录 |
-| POST | /api/memory/{code}/reflect | 手动触发反思 |
-| DELETE | /api/memory/{code} | 清除某股票的记忆 |
-
-### 前端记忆面板
-
-K 线下方增加「反思历史」卡片：
-- 显示决策标签、日期、实际收益、Alpha
-- pending 状态显示「反思」按钮，一键触发 LLM 反思
-- 已结算显示「展开反思」，查看完整反思文本
-- 反思文本带颜色标记（收益正值红色、负值绿色）
-
----
-
-### 文件生命周期
-
-| 阶段 | 文件状态 | 触发时机 |
-|---|---|---|
-| 创建 | {pending: true} | 诊断完成 -> markPending() |
-| 结算 | {pending: false, rawReturn: ...} | 下次诊断 / 手动 / 定时 -> resolvePending() |
-| 快照 | lastReflections 中保留上次反思 | markPending() 覆盖前 |
-| 轮转 | 超 50 条 resolved 时删最旧 | rotate() |
-| 删除 | 文件从磁盘移除 | DELETE /api/memory/{code} |
-
-## 索引策略
-
-- **K-line**：文件名即索引。给定 `(market, ticker)` 直接定位文件，无需目录遍历。文件内部按日期排序，heap buffer 读取后用二分搜索定位日期范围。
-- **诊断历史**：单文件，按时间自然追加。查询时线性扫描即可（年增长 ~7000 行，全量扫 <5ms）。
-- **记忆/自选/配置**：启动时全量加载到内存 Map，运行时 O(1) 访问。写操作同步落盘。
-
----
-
-## K-line 二进制格式
-
-### V2 (当前版本，56 bytes/record)
-
-```
-每个 record 56 bytes，固定宽度，big-endian（Java ByteBuffer 默认）：
-
-Offset  Size   Type     Field
-0       4      int32    trade_date (epoch days since 1970-01-01)
-4       8      float64  open
-12      8      float64  high
-20      8      float64  low
-28      8      float64  close
-36      8      int64    volume
-44      8      float64  amount (成交额，元)
-52      4      float32  _reserved (保留)
-```
-
-文件内 records 按 `trade_date` 升序排列。
-
-### V1 (历史版本，44 bytes/record — 透明兼容)
-
-旧格式无 amount 字段。读取时自动检测：若 `fileSize % 44 == 0 && fileSize % 56 != 0`，
-则按 V1 格式读取，amount 默认填 0。无需显式迁移——`upsert()` 写入时自动升级为 V2 格式。
-
-### Period 后缀约定
-
-| 周期 | 文件命名 | 示例 |
-|---|---|---|
-| 日线 | `{TICKER}.bin` | `600519.bin` |
-| 周线 | `{TICKER}_W.bin` | `600519_W.bin` |
-| 月线 | `{TICKER}_M.bin` | `600519_M.bin` |
-
-后缀通过 `KlineStore.Period` 枚举控制，`Period.DAILY` 为默认（无后缀）。
+| `config.json` | 启动时 | 用户 | AgentConfigLoader |
+| `market/kline/*.bin` | 采集/查询时 | DataCollector | KlineStore, FactorEngine |
+| `market/news/*.jsonl` | 采集时 | NewsCache | FactorEngine (sentiment) |
+| `market/sectors/*.jsonl` | 采集时 | SectorCollector | SectorHeatService |
+| `store/watchlist/*.json` | 查询时 | WatchlistStore | DataCollector |
+| `store/diagnosis/history/*.jsonl` | 诊断后 | DiagnosisStoreV2 | AnalysisHandlers |
+| `store/diagnosis/memory/*.json` | 反思后 | DiagnosisMemory | AnalyseGraph |
+| `store/diagnosis/index/*.jsonl` | 诊断后 | DiagnosisStoreV2 | History handlers |
+| `store/calibration/weights/*.json` | 校准后 | StrategyWeights | StrategyDef |
+| `runtime/checkpoint/*.json` | 诊断中途 | DiagnosisCheckpoint | AnalyseGraph (resume) |
+| `runtime/backfill/progress.json` | 回填时 | BackfillService | DataReadinessChecker |
+| `outputs/backtest/*.json` | 回测后 | BacktestSerializer | AnalysisBatchHandlers |
+| `outputs/batch/{date}/scores.jsonl` | 批量评分后 | BatchDiagnosisService | RecommendationService |
+| `outputs/recommendations/*.json` | 评分后 | RecommendationService | API / CLI |
+| `log/*.log` | 持续 | SLF4J→JUL | 运维 |
