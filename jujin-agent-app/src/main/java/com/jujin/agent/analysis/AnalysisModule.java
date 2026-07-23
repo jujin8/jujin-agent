@@ -253,11 +253,11 @@ public final class AnalysisModule implements ModuleEx {
                 var mgr = new com.jujin.agent.scheduler.ScheduleManager();
                 schedulerRef = mgr;
 
-                // ── collect: K-line + sector + alerts ──
+                // ── collect: full market stale-only K-line + sector + alerts ──
                 mgr.register("collect", cfg("agent.scheduler.collect", "30 15 * * 1-5"), () -> {
                     try {
-                        int n = c.get(com.jujin.agent.data.db.DataCollector.class).collectWatchlistIfStale(1);
-                        LOG.info("Auto-collected {} K-line bars", n);
+                        int n = c.get(com.jujin.agent.data.db.DataCollector.class).collectAllIfStale(1);
+                        LOG.info("[collect] full market stale: {} bars", n);
                     } catch (Exception e) {
                         LOG.warn("[collect] K-line failed: {}", e.getMessage());
                     }
