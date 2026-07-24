@@ -8,71 +8,105 @@
 
 - **JDK**: 25+
 - **Maven**: 3.9+（仅构建需要）
-- **磁盘**: ~2GB（全市场 K 线 ~16000 文件 + H2 数据库）
-- **网络**: 需访问腾讯行情 API、DeepSeek API
+- **磁盘**: ~2GB（全市场 K 线 ~16000 文件 + H2 ~200MB）
+- **网络**: 腾讯行情、DeepSeek API
 
 ## 快速启动
 
 ```bash
-# 1. 构建 & 部署 jar 到数据目录
+# 1. 构建
 mvn clean package -DskipTests
+
+# 2. 部署 jar
 cp jujin-agent-app/target/jujin-agent.jar ~/.jujin-agent/
 
-# 2. 准备数据目录（首次）
+# 3. 准备目录（首次）
 mkdir -p ~/.jujin-agent/{market,store,runtime,outputs,logs}
 
-# 3. 配置（选其一）
-# 方式 A: 环境变量
+# 4. 配置
 export LLM_API_KEY=sk-xxxx
-# 方式 B: config.json
-cat > ~/.jujin-agent/config.json << 'JSON'
-{
-  "llm": { "baseUrl": "https://api.deepseek.com/v1" }
-}
-JSON
 
-# 4. 启动
-bin/agent.sh start
+# 5. 启动
+./jujin-agent.sh start
 
-# 5. 验证
+# 6. 验证
 curl http://localhost:8080/healthz
-bin/agent.sh status
+./jujin-agent.sh status
 ```
 
-## Daemon 控制
+## 启停控制
 
 ```bash
-bin/agent.sh start      # 启动（自动构建并部署 jar 到 ~/.jujin-agent/）
-bin/agent.sh stop       # 优雅关闭
-bin/agent.sh restart    # 重启
-bin/agent.sh status     # 状态 + 调度器任务
-bin/agent.sh log        # 实时日志
-bin/agent.sh rebuild    # mvn clean package + 部署 jar
+./jujin-agent.sh start      # 启动
+./jujin-agent.sh stop       # 停止
+./jujin-agent.sh restart    # 重启
+./jujin-agent.sh status     # 状态 + 调度器
+./jujin-agent.sh log        # 实时日志
 ```
 
-jar 部署路径：`~/.jujin-agent/jujin-agent.jar`
+脚本可放入 `PATH` 全局调用。不依赖项目源码，只读 `~/.jujin-agent/jujin-agent.jar`。
+
+源码目录下另提供 `bin/agent.sh`，支持 `rebuild` 命令（自动 `mvn clean package` 并部署 jar）。
 
 ## 目录结构
 
 ```
 ~/.jujin-agent/
 ├── jujin-agent.jar      # 部署 jar
-├── config.json          # 机器配置
-├── market/              # 市场数据（K线/新闻/资金流）
-├── store/               # 持久数据（诊断历史/H2/自选/画像）
-├── runtime/             # 进程 PID + 检查点
-├── outputs/             # 计算结果（回测/评分/推荐）
-└── logs/                # 日志（auto-rotation）
+├── config.json          # 机器配置（可选，嵌套 JSON）
+├── market/              # 市场数据 — K 线/新闻/资金流/板块（可重建）
+├── store/               # 持久数据 — 诊断历史/记忆/自选/画像/H2（不可丢）
+├── runtime/             # 瞬态 — PID + 检查点 + 回填进度（24h TTL）
+├── outputs/             # 产出 — 回测结果/批量评分/推荐（可重建）
+└── logs/                # 日志（100MB × 30 轮转）
 ```
 
-## 配置项
+## 配置
+
+所有配置项支持三层级联，优先级：**-D 系统属性 > 环境变量 > config.json**。
+
+### 方式 A：环境变量
+
+```bash
+export LLM_API_KEY=sk-xxxx
+export LLM_BASE_URL=https://api.deepseek.com/v1
+```
+
+### 方式 B：config.json
+
+```json
+{
+  "llm": {
+    "apiKey": "sk-xxxx",
+    "baseUrl": "https://api.deepseek.com/v1",
+    "fastModel": "deepseek-v4-flash",
+    "deepModel": "deepseek-v4-pro"
+  },
+  "diagnosis": {
+    "debateRounds": 3,
+    "riskRounds": 2
+  },
+  "agent": {
+    "investStyle": "value",
+    "scheduler": {
+      "collect": "30 15 * * 1-5",
+      "batch": "0 17 * * 1-5",
+      "reflect": "0 6 * * 1-5"
+    }
+  }
+}
+```
+
+嵌套键自动展平为 `LLM_BASE_URL` 等大写键供 `@Value` 注入。
+
+### 配置项清单
 
 | 变量 | 默认值 | 说明 |
 |---|---|---|
-| `LLM_API_KEY` | - | LLM API 密钥（诊断/聊天必需） |
-| `DEEPSEEK_API_KEY` | - | `LLM_API_KEY` 的回退别名 |
+| `LLM_API_KEY` | - | API 密钥（诊断/聊天必需） |
+| `DEEPSEEK_API_KEY` | - | 回退别名 |
 | `LLM_BASE_URL` | `https://api.deepseek.com/v1` | API 端点 |
-| `LLM_FAST_MODEL` | `deepseek-v4-flash` | 分析师快速模型 |
+| `LLM_FAST_MODEL` | `deepseek-v4-flash` | 分析师模型 |
 | `LLM_DEEP_MODEL` | `deepseek-v4-pro` | 深度模型 |
 | `LLM_BACKUP_URL` | - | 故障转移网关 |
 | `NOTIFY_WEBHOOK_URL` | - | 企业微信通知 |
@@ -81,47 +115,118 @@ jar 部署路径：`~/.jujin-agent/jujin-agent.jar`
 | `DIAGNOSIS_RISK_ROUNDS` | `2` | 风险辩论轮数 |
 | `AGENT_INVEST_STYLE` | `value` | 默认投资风格 |
 
-以上变量均可写入 `~/.jujin-agent/config.json`（嵌套 JSON，自动展平为 `LLM_BASE_URL` 等 UPPER_SNAKE 键），也可通过环境变量或 `-D` 系统属性设置。优先级：**-D > 环境变量 > config.json**。
-
 ## 调度器
 
 | 任务 | Cron | 说明 |
 |---|---|---|
-| `collect` | `30 15 * * 1-5` | 全市场 K 线增量采集 |
-| `batch` | `0 17 * * 1-5` | 全市场量化评分 + 推荐生成 |
-| `reflect` | `0 6 * * 1-5` | 诊断记忆反思 |
+| `collect` | `30 15 * * 1-5` | 全市场 K 线增量采集（~5500 只，跳过已新鲜的） |
+| `batch` | `0 17 * * 1-5` | 全市场量化评分 + 三策略推荐 |
+| `reflect` | `0 6 * * 1-5` | 诊断记忆反思结算 |
 
 ```bash
-curl -s http://localhost:8080/api/scheduler          # 查看状态
-curl -s -X POST http://localhost:8080/api/scheduler/collect/run  # 手动触发采集
+curl http://localhost:8080/api/scheduler                     # 查看状态
+curl -X POST http://localhost:8080/api/scheduler/collect/run # 手动采集
+curl -X POST http://localhost:8080/api/batch/run             # 手动评分
 ```
 
 ## 首次数据初始化
 
-服务启动后自动触发 warmup 采集自选股。全市场数据建议手动跑一次：
-
 ```bash
-# 全市场 K 线（~30-60 分钟，首次慢，后续增量快）
+# 服务启动后 warmup 自动采集自选股。全市场数据手动跑一次：
+
+# 全市场 K 线（首次 ~60 分钟，后续增量 ~5 分钟）
 curl -s -X POST http://localhost:8080/api/scheduler/collect/run
 
-# 批量评分
+# 批量评分（~10 秒）
 curl -s -X POST http://localhost:8080/api/batch/run
 ```
 
 ## 健康检查
 
 ```bash
-curl http://localhost:8080/healthz                    # 基本健康
-curl http://localhost:8080/api/health/all             # 全量诊断
-curl http://localhost:8080/api/scheduler              # 调度器状态
-curl http://localhost:8080/api/datafeed?detail=adapters  # 数据源健康
+curl http://localhost:8080/healthz                          # 基本健康
+curl http://localhost:8080/api/health/all                   # 全量诊断
+curl http://localhost:8080/api/scheduler                    # 调度器
+curl 'http://localhost:8080/api/datafeed?detail=adapters'   # 数据源健康
 ```
 
 ## 故障处理
 
 | 症状 | 处理 |
 |---|---|
-| `No suitable driver found` | 删 `~/.jujin-agent/store/fundamentals.lock.db` |
-| 端口被占用 | `lsof -i :8080` 查进程，`kill` 后重启 |
-| LLM: disabled | 检查 `LLM_API_KEY` 或 `DEEPSEEK_API_KEY` 环境变量 |
-| scheduler.log 为空 | 重启即可（handler 启动时 attach） |
+| 启动失败 `No suitable driver found` | 删除 `~/.jujin-agent/store/fundamentals.lock.db` |
+| 端口被占用 | `lsof -i :8080` 查进程，kill 后重启 |
+| `LLM: disabled` | 检查 `LLM_API_KEY` 环境变量或 config.json |
+| scheduler.log 为空 | 正常现象，handler 在首次调度任务时 attach |
+
+## 日志
+
+```
+~/.jujin-agent/logs/
+├── agent.log               # 全量（100MB 轮转，保留 30 天）
+├── scheduler.log           # 调度器专用
+├── backtest-{S}-{ts}.log   # 回测交易日志（每趟独立）
+└── stdout.log              # 进程标准输出
+```
+
+```bash
+./jujin-agent.sh log        # agent.log 实时
+tail -f ~/.jujin-agent/logs/scheduler.log   # 调度器
+```
+
+## 开机自启（macOS）
+
+```bash
+cat > ~/Library/LaunchAgents/com.jujin.agent.plist << 'PLIST'
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN"
+  "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>Label</key>
+    <string>com.jujin.agent</string>
+    <key>ProgramArguments</key>
+    <array>
+        <string>/bin/bash</string>
+        <string>/path/to/jujin-agent/jujin-agent.sh</string>
+        <string>start</string>
+    </array>
+    <key>RunAtLoad</key>
+    <true/>
+    <key>KeepAlive</key>
+    <true/>
+    <key>StandardOutPath</key>
+    <string>/Users/$(whoami)/.jujin-agent/logs/stdout.log</string>
+    <key>StandardErrorPath</key>
+    <string>/Users/$(whoami)/.jujin-agent/logs/stdout.log</string>
+</dict>
+</plist>
+PLIST
+
+launchctl load ~/Library/LaunchAgents/com.jujin.agent.plist
+```
+
+## 开机自启（Linux systemd）
+
+```bash
+sudo cat > /etc/systemd/system/jujin-agent.service << 'UNIT'
+[Unit]
+Description=jujin-agent
+After=network.target
+
+[Service]
+Type=forking
+User=$(whoami)
+ExecStart=/path/to/jujin-agent/jujin-agent.sh start
+ExecStop=/path/to/jujin-agent/jujin-agent.sh stop
+Restart=on-failure
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target
+UNIT
+
+sudo systemctl daemon-reload
+sudo systemctl enable jujin-agent
+sudo systemctl start jujin-agent
+```
