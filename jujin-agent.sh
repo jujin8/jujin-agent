@@ -6,13 +6,13 @@
 #   jujin-agent.sh start 0      # 随机端口
 #   jujin-agent.sh start 9090   # 指定端口
 #
-# 部署 jar:  ~/.jujin-agent/jujin-agent.jar
+# 部署 jar:  ~/.jujin-agent/bin/jujin-agent.jar
 # PID/端口:  ~/.jujin-agent/runtime/agent.pid (格式: PID:PORT)
 
 set -e
 
 DATA_DIR="$HOME/.jujin-agent"
-JAR="$DATA_DIR/jujin-agent.jar"
+JAR="$DATA_DIR/bin/jujin-agent.jar"
 PID_FILE="$DATA_DIR/runtime/agent.pid"
 PORT_FILE="$DATA_DIR/runtime/agent.port"
 LOG_DIR="$DATA_DIR/logs"

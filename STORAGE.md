@@ -8,7 +8,9 @@
 
 ```
 ~/.jujin-agent/
-├── jujin-agent.jar             # 部署 jar
+├── bin/                        # 可执行文件
+│   ├── jujin-agent.jar         # 部署 jar
+│   └── jujin-agent.sh          # 启停脚本
 ├── config.json                 # 唯一机器配置 (LLM key/DB/调度参数)
 │
 ├── market/                     # 市场数据 — 采集自外部API，可重建
@@ -58,6 +60,7 @@
 | 层 | 生命周期 | 可丢？ | 说明 |
 |---|---|---|---|
 | `config.json` | 部署时设定 | 否 | LLM key、DB 连接、调度参数 |
+| `bin/` | 部署时放入 | 否 | jar + 启停脚本 |
 | `market/` | 按需采集，随时重建 | 可 | K线、新闻、资金流等外部数据 |
 | `store/` | 随使用演化，永久保留 | 不可 | 自选、画像、诊断历史、记忆、H2 数据库 |
 | `runtime/` | 24h TTL | 可 | 检查点、回填进度 |

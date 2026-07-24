@@ -18,7 +18,7 @@
 mvn clean package -DskipTests
 
 # 2. 部署 jar
-cp jujin-agent-app/target/jujin-agent.jar ~/.jujin-agent/
+cp jujin-agent-app/target/jujin-agent.jar ~/.jujin-agent/bin/
 
 # 3. 准备目录（首次）
 mkdir -p ~/.jujin-agent/{market,store,runtime,outputs,logs}
@@ -44,7 +44,7 @@ curl http://localhost:8080/healthz
 ./jujin-agent.sh log        # 实时日志
 ```
 
-脚本可放入 `PATH` 全局调用。不依赖项目源码，只读 `~/.jujin-agent/jujin-agent.jar`。
+脚本可放入 `PATH` 全局调用。不依赖项目源码，只读 `~/.jujin-agent/bin/jujin-agent.jar`。
 
 源码目录下另提供 `bin/agent.sh`，支持 `rebuild` 命令（自动 `mvn clean package` 并部署 jar）。
 
