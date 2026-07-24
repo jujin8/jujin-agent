@@ -8,6 +8,7 @@
 
 ```
 ~/.jujin-agent/
+├── jujin-agent.jar             # 部署 jar
 ├── config.json                 # 唯一机器配置 (LLM key/DB/调度参数)
 │
 ├── market/                     # 市场数据 — 采集自外部API，可重建

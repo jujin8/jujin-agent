@@ -14,8 +14,9 @@
 ## 快速启动
 
 ```bash
-# 1. 构建
+# 1. 构建 & 部署 jar 到数据目录
 mvn clean package -DskipTests
+cp jujin-agent-app/target/jujin-agent.jar ~/.jujin-agent/
 
 # 2. 准备数据目录（首次）
 mkdir -p ~/.jujin-agent/{market,store,runtime,outputs,logs}
@@ -41,18 +42,21 @@ bin/agent.sh status
 ## Daemon 控制
 
 ```bash
-bin/agent.sh start      # 启动（自动构建 jar）
+bin/agent.sh start      # 启动（自动构建并部署 jar 到 ~/.jujin-agent/）
 bin/agent.sh stop       # 优雅关闭
 bin/agent.sh restart    # 重启
 bin/agent.sh status     # 状态 + 调度器任务
 bin/agent.sh log        # 实时日志
-bin/agent.sh rebuild    # 重新构建
+bin/agent.sh rebuild    # mvn clean package + 部署 jar
 ```
+
+jar 部署路径：`~/.jujin-agent/jujin-agent.jar`
 
 ## 目录结构
 
 ```
 ~/.jujin-agent/
+├── jujin-agent.jar      # 部署 jar
 ├── config.json          # 机器配置
 ├── market/              # 市场数据（K线/新闻/资金流）
 ├── store/               # 持久数据（诊断历史/H2/自选/画像）

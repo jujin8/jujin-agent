@@ -7,7 +7,7 @@ APP_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 DATA_DIR="$HOME/.jujin-agent"
 PID_FILE="$DATA_DIR/runtime/agent.pid"
 LOG_DIR="$DATA_DIR/logs"
-JAR="$APP_DIR/jujin-agent-app/target/jujin-agent.jar"
+JAR="$DATA_DIR/jujin-agent.jar"
 
 # ── helpers ──────────────────────────────────────────────
 
@@ -22,9 +22,14 @@ health() {
 # ── build ────────────────────────────────────────────────
 
 build() {
-    if [ ! -f "$JAR" ]; then
-        echo "Building $JAR ..."
+    local src="$APP_DIR/jujin-agent-app/target/jujin-agent.jar"
+    if [ ! -f "$src" ]; then
+        echo "Building ..."
         cd "$APP_DIR" && mvn -pl jujin-agent-app package -DskipTests -q
+    fi
+    if [ "$src" -nt "$JAR" ] || [ ! -f "$JAR" ]; then
+        cp "$src" "$JAR"
+        echo "jar deployed to $JAR"
     fi
 }
 
@@ -32,12 +37,11 @@ build() {
 
 cmd_rebuild() {
     echo "Building ..."
-    if cd "$APP_DIR" && mvn clean install -DskipTests -T 1C > /tmp/jujin-build.log 2>&1; then
-        echo "Build successful"
-        rm -f /tmp/jujin-build.log
+    if cd "$APP_DIR" && mvn clean package -DskipTests -q 2>&1; then
+        cp "$APP_DIR/jujin-agent-app/target/jujin-agent.jar" "$JAR"
+        echo "Build successful, jar deployed to $JAR"
     else
         echo "Build failed"
-        tail -30 /tmp/jujin-build.log 2>/dev/null || true
         exit 1
     fi
 }
