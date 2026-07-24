@@ -48,8 +48,8 @@ cmd_start() {
         return 0
     fi
     build
-    mkdir -p "$DATA_DIR"/{run,log,db}
-    rm -f "$DATA_DIR/db/fundamentals.lock.db" "$DATA_DIR/db/fundamentals.trace.db"
+    mkdir -p "$DATA_DIR"/{runtime,logs,store,market,outputs}
+    rm -f "$DATA_DIR/store/fundamentals.lock.db"
     echo "Starting jujin-agent ..."
     nohup java -jar "$JAR" > "$LOG_DIR/stdout.log" 2>&1 &
     # Wait for health
