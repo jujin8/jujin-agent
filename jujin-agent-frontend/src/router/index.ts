@@ -52,7 +52,7 @@ const router = createRouter({
 })
 
 router.afterEach((to) => {
-  document.title = (to.meta.title as string) || 'Freeway Agent'
+  document.title = (to.meta.title as string) || 'jujin Agent'
 })
 
 export default router

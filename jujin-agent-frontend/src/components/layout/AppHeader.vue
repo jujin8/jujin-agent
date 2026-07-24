@@ -2,7 +2,7 @@
   <NLayoutHeader bordered>
     <div class="hdr">
       <div class="hdr-l">
-        <h2>Freeway Agent</h2>
+        <h2>jujin Agent</h2>
         <NTabs type="bar" :value="marketStore.activeMarket" @update:value="(v: any) => marketStore.switchMarket(v)"
           size="small" class="hdr-tabs">
           <NTab name="CN" :disabled="diagStore.diagLoading">A股</NTab>
