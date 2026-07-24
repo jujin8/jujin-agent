@@ -242,7 +242,7 @@ async function runBatch() {
     batchStrategy.value = 'all'
     const s = await fetch('/api/batch/status')
     if (s.ok) batchSummary.value = await s.json()
-  } catch (e: any) {
+  } catch (e: unknown) {
     alert('批量评分失败: ' + e.message)
   } finally {
     batchLoading.value = false
@@ -270,7 +270,7 @@ const btPeriodColumns: DataTableColumns = [
 ]
 const btPeriodData = computed(() => btResult.value?.records?.slice() ?? [])
 
-function fmtPct(v: any) {
+function fmtPct(v: number | null | undefined) {
   if (v == null) return '-'
   return (v >= 0 ? '+' : '') + (v * 100).toFixed(1) + '%'
 }
@@ -282,7 +282,7 @@ async function runBacktest() {
     const r = await fetch(`/api/backtest/run?strategy=${btStrategy.value}&topN=30&start=2025-10-01`, {method:'POST'})
     if (!r.ok) throw new Error('回测失败')
     btResult.value = await r.json()
-  } catch (e: any) {
+  } catch (e: unknown) {
     alert('回测失败: ' + e.message)
   } finally {
     btLoading.value = false
@@ -292,7 +292,7 @@ async function runBacktest() {
 // ── Search ──
 const searchQuery = ref('')
 const searchLoading = ref(false)
-let searchTimer: any = null
+let searchTimer: ReturnType<typeof setTimeout> | null = null
 
 const searchOptions = computed(() =>
   marketStore.searchResults.map(r => ({

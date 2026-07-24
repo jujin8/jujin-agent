@@ -40,7 +40,7 @@ const btStrategyOptions = [
   { label: 'GARP', value: 'garp' },
 ]
 const btLoading = ref(false)
-const btResult = ref<any>(null)
+const btResult = ref<Record<string, unknown> | null>(null)
 
 const btPeriodColumns: DataTableColumns = [
   { title: '日期', key: 'date', width: 96 },
@@ -55,7 +55,7 @@ const btPeriodColumns: DataTableColumns = [
 ]
 const btPeriodData = computed(() => btResult.value?.records?.slice() ?? [])
 
-function fmtPct(v: any) {
+function fmtPct(v: number | null | undefined) {
   if (v == null) return '-'
   return (v >= 0 ? '+' : '') + (v * 100).toFixed(1) + '%'
 }
@@ -67,7 +67,7 @@ async function runBacktest() {
     const r = await fetch(`/api/backtest/run?strategy=${btStrategy.value}&topN=30&start=2025-10-01`, { method: 'POST' })
     if (!r.ok) throw new Error('回测失败')
     btResult.value = await r.json()
-  } catch (e: any) {
+  } catch (e: unknown) {
     alert('回测失败: ' + e.message)
   } finally {
     btLoading.value = false

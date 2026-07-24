@@ -30,9 +30,9 @@ import { NCard, NDataTable, NButton, NSpace, NTag, NTabs, NTab } from 'naive-ui'
 import type { DataTableColumns } from 'naive-ui'
 
 const batchLoading = ref(false)
-const batchResult = ref<any>(null)
+const batchResult = ref<Record<string, unknown> | null>(null)
 const batchStrategy = ref('all')
-const batchSummary = ref<any>(null)
+const batchSummary = ref<Record<string, unknown> | null>(null)
 const batchDate = ref('')
 
 const batchColumns: DataTableColumns = [
@@ -76,7 +76,7 @@ async function runBatch() {
     batchStrategy.value = 'all'
     const s = await fetch('/api/batch/status')
     if (s.ok) batchSummary.value = await s.json()
-  } catch (e: any) {
+  } catch (e: unknown) {
     alert('批量评分失败: ' + e.message)
   } finally {
     batchLoading.value = false
