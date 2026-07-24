@@ -47,6 +47,57 @@
 
     <build>
         <plugins>
+            <!-- 前端构建 & 嵌入 classpath -->
+            <plugin>
+                <groupId>org.codehaus.mojo</groupId>
+                <artifactId>exec-maven-plugin</artifactId>
+                <version>3.6.3</version>
+                <executions>
+                    <execution>
+                        <id>frontend-install</id>
+                        <phase>generate-resources</phase>
+                        <goals><goal>exec</goal></goals>
+                        <configuration>
+                            <workingDirectory>${project.basedir}/../jujin-agent-frontend</workingDirectory>
+                            <executable>npm</executable>
+                            <arguments><argument>install</argument><argument>--silent</argument></arguments>
+                            <skip>${skipFrontend}</skip>
+                        </configuration>
+                    </execution>
+                    <execution>
+                        <id>frontend-build</id>
+                        <phase>generate-resources</phase>
+                        <goals><goal>exec</goal></goals>
+                        <configuration>
+                            <workingDirectory>${project.basedir}/../jujin-agent-frontend</workingDirectory>
+                            <executable>npx</executable>
+                            <arguments><argument>vite</argument><argument>build</argument></arguments>
+                            <skip>${skipFrontend}</skip>
+                        </configuration>
+                    </execution>
+                </executions>
+            </plugin>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-resources-plugin</artifactId>
+                <version>3.3.1</version>
+                <executions>
+                    <execution>
+                        <id>copy-frontend</id>
+                        <phase>generate-resources</phase>
+                        <goals><goal>copy-resources</goal></goals>
+                        <configuration>
+                            <outputDirectory>${project.build.directory}/classes/frontend</outputDirectory>
+                            <resources>
+                                <resource>
+                                    <directory>${project.basedir}/../jujin-agent-frontend/dist</directory>
+                                </resource>
+                            </resources>
+                            <skip>${skipFrontend}</skip>
+                        </configuration>
+                    </execution>
+                </executions>
+            </plugin>
             <plugin>
                 <groupId>org.apache.maven.plugins</groupId>
                 <artifactId>maven-shade-plugin</artifactId>
