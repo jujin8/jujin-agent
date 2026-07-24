@@ -3,6 +3,7 @@ package com.jujin.agent.strategy;
 import com.jujin.agent.data.DataUtils;
 import com.jujin.agent.data.StockInfoIndex;
 import com.jujin.agent.data.StockInfoEnricher;
+import com.jujin.agent.data.StoragePaths;
 import com.jujin.freeway.commons.json.JsonArray;
 import com.jujin.freeway.commons.json.JsonObject;
 import com.jujin.freeway.commons.json.JsonUtils;
@@ -44,8 +45,8 @@ public final class SectorHeatService {
     public SectorHeatService(@Inject("appDir") Path baseDir,
                               StockInfoIndex stockInfoIndex,
                               StockInfoEnricher stockInfoEnricher) {
-        this.marketDir = baseDir.resolve("cache/sectors");
-        this.infoFile = baseDir.resolve("cache/stock_info.jsonl");
+        this.marketDir = baseDir.resolve(StoragePaths.MARKET_SECTORS);
+        this.infoFile = baseDir.resolve(StoragePaths.MARKET_STOCK_INFO);
         this.stockInfoIndex = stockInfoIndex;
         this.stockInfoEnricher = stockInfoEnricher;
     }
@@ -131,8 +132,7 @@ public final class SectorHeatService {
         return loadHeat();
     }
 
-    private synchronized Map<String, SectorEntry> loadHeat() {
-        // 双检锁：外层 getLatestHeat 可能有多个线程同时通过，进入 synchronized 后重查缓存
+    private Map<String, SectorEntry> loadHeat() {
         if (heatCache != null && heatDate != null && heatDate.equals(LocalDate.now())) {
             return heatCache;
         }
@@ -182,8 +182,12 @@ public final class SectorHeatService {
         }
 
         if (!best.isEmpty()) {
-            heatCache = best;
-            heatDate = bestDate;
+            synchronized (this) {
+                if (bestDate != null && (heatDate == null || !heatDate.isAfter(bestDate))) {
+                    heatCache = best;
+                    heatDate = bestDate;
+                }
+            }
             LOG.debug("Sector heat loaded: {} sectors from {}", best.size(), bestDate);
         } else {
             LOG.warn("Sector heat NOT loaded - no data found");

@@ -1,5 +1,6 @@
 package com.jujin.agent.app;
 
+import com.jujin.agent.data.StoragePaths;
 import com.jujin.freeway.boot.AppConfig;
 import com.jujin.freeway.boot.AppConfigDefault;
 import com.jujin.freeway.boot.ConfigLoader;
@@ -37,9 +38,9 @@ import java.util.Map;
  */
 public final class AgentConfigLoader implements ConfigLoader {
 
-    /** {@code ~/.freeway-agent/config.json} — resolved per call so tests can redirect user.home. */
+    /** {@code ~/.jujin-agent/config.json} — resolved per call so tests can redirect user.home. */
     private static Path configFile() {
-        return Path.of(System.getProperty("user.home"), ".jujin-agent", "config.json");
+        return Path.of(System.getProperty("user.home"), ".jujin-agent", StoragePaths.CONFIG);
     }
 
     /** Keys whose value must reflect the full cascade (FREEWAY_ prefix + DEEPSEEK fallback). */
@@ -67,7 +68,7 @@ public final class AgentConfigLoader implements ConfigLoader {
         }
 
         // ── H2 embedded DB defaults (only if not already configured) ──
-        Path dbPath = Path.of(System.getProperty("user.home"), ".jujin-agent/store/fundamentals");
+        Path dbPath = StoragePaths.ROOT.resolve(StoragePaths.STORE_FUNDAMENTALS);
         merged.putIfAbsent("freeway.db.url",
             "jdbc:h2:file:" + dbPath + ";AUTO_SERVER=TRUE;MODE=MySQL");
         merged.putIfAbsent("freeway.db.username", "sa");

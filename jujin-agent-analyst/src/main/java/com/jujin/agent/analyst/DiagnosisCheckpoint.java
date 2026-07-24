@@ -1,6 +1,7 @@
 package com.jujin.agent.analyst;
 
 import com.jujin.agent.data.Market;
+import com.jujin.agent.data.StoragePaths;
 import com.jujin.freeway.commons.json.JsonUtils;
 import com.jujin.freeway.flow.FlowContext;
 import org.slf4j.Logger;
@@ -20,42 +21,18 @@ import java.util.Set;
  * Saves/resumes FlowContext state so interrupted diagnoses can continue
  * from the last completed node instead of restarting.
  *
- * <p>Checkpoint file: {@code diagnosis/checkpoint/{code}_{market}.json}
+ * <p>Checkpoint file: {@code runtime/checkpoint/{code}_{market}.json}
  */
 final class DiagnosisCheckpoint {
 
     private static final Logger LOG = LoggerFactory.getLogger(DiagnosisCheckpoint.class);
-    private static final Path DIR = Path.of(System.getProperty("user.home"),
-        ".jujin-agent", "runtime", "checkpoint");
-    private static final Path OLD_DIR = Path.of(System.getProperty("user.home"),
-        ".jujin-agent", "runtime", "checkpoint");
+    private static final Path DIR = StoragePaths.ROOT.resolve(StoragePaths.RUNTIME_CHECKPOINT);
 
     /** Max age for checkpoint files — older files are considered abandoned. */
     private static final Duration MAX_AGE = Duration.ofHours(24);
 
     static {
-        migrateFromOldLocation();
         cleanupStale();
-    }
-
-    /** One-time migration from old market/checkpoint to diagnosis/checkpoint. */
-    private static void migrateFromOldLocation() {
-        if (!Files.exists(OLD_DIR)) return;
-        if (Files.exists(DIR)) {
-            // New location already exists; old can be cleaned up
-            try (var files = Files.list(OLD_DIR)) {
-                files.forEach(f -> { try { Files.delete(f); } catch (IOException ignored) {} });
-            } catch (IOException ignored) {}
-            try { Files.delete(OLD_DIR); } catch (IOException ignored) {}
-            return;
-        }
-        try {
-            Files.createDirectories(DIR.getParent());
-            Files.move(OLD_DIR, DIR);
-            LOG.info("Migrated checkpoints: {} → {}", OLD_DIR, DIR);
-        } catch (IOException e) {
-            LOG.warn("Checkpoint migration failed: {}", e.getMessage());
-        }
     }
 
     private DiagnosisCheckpoint() {}

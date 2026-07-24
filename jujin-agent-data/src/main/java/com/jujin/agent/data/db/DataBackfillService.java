@@ -85,7 +85,7 @@ public final class DataBackfillService {
         this.finDataStore = finDataStore;
         this.fundFlowCache = fundFlowCache;
         this.announcementsCache = announcementsCache;
-        this.progressFile = appDir.resolve("diagnosis/backfill/progress.json");
+        this.progressFile = appDir.resolve(StoragePaths.RUNTIME_BACKFILL);
     }
 
     // ═══════════════════════════════════════════════════════════════

@@ -2,6 +2,7 @@ package com.jujin.agent.app;
 
 import com.jujin.agent.analysis.AnalysisModule;
 import com.jujin.agent.data.DataModule;
+import com.jujin.agent.data.StoragePaths;
 import com.jujin.freeway.boot.FreewayApp;
 import com.jujin.freeway.commons.logging.JULFileHandler;
 import com.jujin.freeway.flow.FlowModule;
@@ -15,9 +16,8 @@ import java.util.logging.Logger;
 
 public final class AgentApp {
 
-    private static final Path RUNTIME_DIR = Path.of(
-        System.getProperty("user.home"), ".jujin-agent", "runtime");
-    private static final Path PID_FILE = RUNTIME_DIR.resolve("agent.pid");
+    private static final Path RUNTIME_DIR = StoragePaths.ROOT.resolve("runtime");
+    private static final Path PID_FILE = StoragePaths.ROOT.resolve(StoragePaths.RUNTIME_PID);
 
     public static void main(String[] args) throws Exception {
         Files.createDirectories(RUNTIME_DIR);
@@ -31,7 +31,7 @@ public final class AgentApp {
         setDefault("INFOWAY_API_KEY", "8e5fd53c453a4038af815b5cadbc2cec-infoway");
 
         // ── Logging (freeway 1.3.5 handles via freeway-log.properties) ──
-        var logDir = Path.of(System.getProperty("user.home"), ".jujin-agent", "logs");
+        var logDir = StoragePaths.ROOT.resolve(StoragePaths.LOGS);
         try { Files.createDirectories(logDir); } catch (Exception ignored) {}
         System.setProperty("freeway.log.file", logDir.resolve("agent.log").toString());
         System.setProperty("freeway.log.file.scheduler.path",

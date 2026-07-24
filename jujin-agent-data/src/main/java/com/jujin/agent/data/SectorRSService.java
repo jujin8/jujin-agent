@@ -8,6 +8,8 @@ import com.jujin.freeway.ioc.annotation.Inject;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import com.jujin.agent.data.StoragePaths;
+
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -598,7 +600,7 @@ public final class SectorRSService {
             if (stockIndustryCache != null) return;
             var industryMap = new HashMap<String, String>();
             var conceptMap = new HashMap<String, List<String>>();
-            var infoFile = baseDir.resolve("cache/stock_info.jsonl");
+            var infoFile = baseDir.resolve(StoragePaths.MARKET_STOCK_INFO);
             if (Files.exists(infoFile)) {
                 try {
                     for (String line : Files.readAllLines(infoFile)) {

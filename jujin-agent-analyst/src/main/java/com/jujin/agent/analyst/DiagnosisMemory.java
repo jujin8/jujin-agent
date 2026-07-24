@@ -2,6 +2,7 @@ package com.jujin.agent.analyst;
 
 import com.jujin.agent.data.Market;
 import com.jujin.agent.data.StockIdentity;
+import com.jujin.agent.data.StoragePaths;
 import com.jujin.freeway.commons.json.JsonObject;
 import com.jujin.freeway.commons.json.JsonUtils;
 import com.jujin.freeway.ioc.annotation.Inject;
@@ -48,7 +49,7 @@ public final class DiagnosisMemory {
     public DiagnosisMemory(@Inject("appDir") Path baseDir,
                            @Value("${MEMORY_MAX_ENTRIES:50}") int maxEntries) {
         this.maxEntries = maxEntries;
-        this.baseDir = baseDir.resolve("store/diagnosis/memory");
+        this.baseDir = baseDir.resolve(StoragePaths.STORE_DIAGNOSIS_MEMORY);
         try { Files.createDirectories(this.baseDir); } catch (IOException ignored) {}
         this.io = new MemoryFileIO(this.baseDir, this.cache, this.lastReflections);
         io.migrateFromOldLocation(baseDir);

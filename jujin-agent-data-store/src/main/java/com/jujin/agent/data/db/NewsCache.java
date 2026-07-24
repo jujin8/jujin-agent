@@ -2,6 +2,7 @@ package com.jujin.agent.data.db;
 
 import com.jujin.agent.data.DataUtils;
 import com.jujin.agent.data.NewsClient;
+import com.jujin.agent.data.StoragePaths;
 import com.jujin.freeway.commons.json.JsonObject;
 import com.jujin.freeway.commons.json.JsonUtils;
 import org.slf4j.Logger;
@@ -31,7 +32,7 @@ public final class NewsCache extends JsonlCacheBase {
 
     @com.jujin.freeway.ioc.annotation.Inject
     public NewsCache(@com.jujin.freeway.ioc.annotation.Inject("appDir") Path baseDir) {
-        this.dir = baseDir.resolve("market/news");
+        this.dir = baseDir.resolve(StoragePaths.MARKET_NEWS);
         try { Files.createDirectories(dir); } catch (IOException ignored) {}
     }
 

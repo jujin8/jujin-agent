@@ -7,6 +7,8 @@ import com.jujin.freeway.ioc.annotation.Inject;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import com.jujin.agent.data.StoragePaths;
+
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -53,7 +55,7 @@ public final class StockInfoEnricher {
     @Inject
     public StockInfoEnricher(@Inject("appDir") Path baseDir, @Inject FuyaoClient fuyaoClient) {
         this.fuyaoClient = fuyaoClient;
-        this.infoFile = baseDir.resolve("cache").resolve("stock_info.jsonl");
+        this.infoFile = baseDir.resolve(StoragePaths.MARKET_STOCK_INFO);
     }
 
     // ═══════════════════════════════════════════════════════════════

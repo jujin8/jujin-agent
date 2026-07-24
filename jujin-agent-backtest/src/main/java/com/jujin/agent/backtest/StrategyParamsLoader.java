@@ -1,5 +1,6 @@
 package com.jujin.agent.backtest;
 
+import com.jujin.agent.data.StoragePaths;
 import com.jujin.freeway.commons.json.JsonObject;
 import com.jujin.freeway.commons.json.JsonUtils;
 
@@ -18,9 +19,7 @@ import java.util.Optional;
  */
 public final class StrategyParamsLoader {
 
-    private static final Path DIR = Path.of(
-        System.getProperty("user.home"), ".freeway-agent",
-        "diagnosis/calibration/params");
+    private static final Path DIR = StoragePaths.ROOT.resolve(StoragePaths.STORE_CALIBRATION_PARAMS);
 
     private StrategyParamsLoader() {}
 

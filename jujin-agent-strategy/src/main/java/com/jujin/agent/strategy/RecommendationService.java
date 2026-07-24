@@ -1,5 +1,6 @@
 package com.jujin.agent.strategy;
 
+import com.jujin.agent.data.StoragePaths;
 import com.jujin.freeway.commons.json.JsonObject;
 import com.jujin.freeway.commons.json.JsonUtils;
 import com.jujin.freeway.ioc.annotation.Inject;
@@ -188,7 +189,7 @@ public final class RecommendationService {
 
     /** 从文件加载最新评分。 */
     private List<StockScore> loadLatestScores() {
-        var link = appDir.resolve("diagnosis/batch/latest");
+        var link = appDir.resolve(StoragePaths.OUTPUTS_BATCH).resolve("latest");
         if (!Files.exists(link)) return List.of();
         try {
             var dateDir = Files.readSymbolicLink(link);

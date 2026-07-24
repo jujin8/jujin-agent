@@ -1,6 +1,7 @@
 package com.jujin.agent.data.db;
 
 import com.jujin.agent.data.DataUtils;
+import com.jujin.agent.data.StoragePaths;
 import com.jujin.freeway.commons.json.JsonObject;
 import com.jujin.freeway.commons.json.JsonUtils;
 
@@ -31,7 +32,7 @@ public final class FundFlowCache extends JsonlCacheBase {
 
     @com.jujin.freeway.ioc.annotation.Inject
     public FundFlowCache(@com.jujin.freeway.ioc.annotation.Inject("appDir") Path baseDir) {
-        this.dir = baseDir.resolve("market/fundflow");
+        this.dir = baseDir.resolve(StoragePaths.MARKET_FUNDFLOW);
         try { Files.createDirectories(dir); } catch (IOException ignored) {}
     }
 

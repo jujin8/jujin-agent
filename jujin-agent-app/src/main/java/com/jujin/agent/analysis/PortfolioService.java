@@ -3,6 +3,7 @@ package com.jujin.agent.analysis;
 import com.jujin.agent.analyst.DiagnosisResult;
 import com.jujin.agent.analyst.DiagnosisResult.Decision;
 import com.jujin.agent.data.Market;
+import com.jujin.agent.data.StoragePaths;
 import com.jujin.freeway.commons.json.JsonArray;
 import com.jujin.freeway.commons.json.JsonObject;
 import com.jujin.freeway.commons.json.JsonUtils;
@@ -55,7 +56,7 @@ public final class PortfolioService {
                                   BigDecimal totalValue, BigDecimal pnl, double pnlPct) {}
 
     public PortfolioService(@Inject("appDir") Path baseDir) {
-        this.file = baseDir.resolve("store/portfolio.json");
+        this.file = baseDir.resolve(StoragePaths.STORE_PORTFOLIO);
         load();
     }
 

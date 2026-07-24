@@ -1,5 +1,6 @@
 package com.jujin.agent.strategy;
 
+import com.jujin.agent.data.StoragePaths;
 import com.jujin.freeway.commons.json.JsonObject;
 import com.jujin.freeway.commons.json.JsonUtils;
 import com.jujin.freeway.ioc.annotation.Inject;
@@ -243,7 +244,7 @@ public final class BatchDiagnosisService {
     }
 
     private Path latestLink() {
-        return appDir.resolve("diagnosis/batch/latest");
+        return appDir.resolve(StoragePaths.OUTPUTS_BATCH).resolve("latest");
     }
 
     private void updateLatest(LocalDate date) throws IOException {

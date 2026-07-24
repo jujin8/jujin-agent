@@ -1,5 +1,6 @@
 package com.jujin.agent.profile;
 
+import com.jujin.agent.data.StoragePaths;
 import com.jujin.freeway.commons.json.JsonUtils;
 import com.jujin.freeway.ioc.annotation.Inject;
 import org.slf4j.Logger;
@@ -24,7 +25,7 @@ public final class UserProfileStore {
     private final Path profilesDir;
 
     public UserProfileStore(@Inject("appDir") Path appDir) {
-        this.profilesDir = appDir.resolve("store/profiles");
+        this.profilesDir = appDir.resolve(StoragePaths.STORE_PROFILES);
         try {
             Files.createDirectories(this.profilesDir);
         } catch (IOException e) {

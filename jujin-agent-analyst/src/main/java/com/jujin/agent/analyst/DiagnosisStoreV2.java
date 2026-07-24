@@ -2,6 +2,7 @@ package com.jujin.agent.analyst;
 
 import com.jujin.agent.data.Market;
 import com.jujin.agent.data.StockIdentity;
+import com.jujin.agent.data.StoragePaths;
 import com.jujin.freeway.commons.json.JsonObject;
 import com.jujin.freeway.commons.json.JsonUtils;
 import com.jujin.freeway.ioc.annotation.Inject;
@@ -57,8 +58,8 @@ public final class DiagnosisStoreV2 {
 
     public DiagnosisStoreV2(@Inject("appDir") Path baseDir) {
         this.baseDir = baseDir.resolve("store/diagnosis");
-        this.historyDir = this.baseDir.resolve("history");
-        this.indexDir = this.baseDir.resolve("index");
+        this.historyDir = baseDir.resolve(StoragePaths.STORE_DIAGNOSIS_HISTORY);
+        this.indexDir = baseDir.resolve(StoragePaths.STORE_DIAGNOSIS_INDEX);
         try {
             Files.createDirectories(historyDir);
             Files.createDirectories(indexDir);

@@ -44,7 +44,7 @@ public final class DataModule implements ModuleEx {
 
     @Override
     public void bind(Binder b) {
-        var appDir = Path.of(System.getProperty("user.home"), ".jujin-agent");
+        var appDir = StoragePaths.ROOT;
         var legacyDir = Path.of(System.getProperty("user.home"), ".freeway-agent");
         // 首次启动时：若新目录不存在但旧目录有数据，symlink 保证旧数据可见
         if (Files.notExists(appDir) && Files.isDirectory(legacyDir)) {

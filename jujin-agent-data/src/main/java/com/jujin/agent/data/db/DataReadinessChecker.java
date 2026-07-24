@@ -2,6 +2,7 @@ package com.jujin.agent.data.db;
 
 import com.jujin.agent.data.Market;
 import com.jujin.agent.data.StockInfoIndex;
+import com.jujin.agent.data.StoragePaths;
 import com.jujin.agent.data.model.DataTopic;
 import com.jujin.freeway.ioc.annotation.Inject;
 import org.slf4j.Logger;
@@ -45,14 +46,17 @@ public final class DataReadinessChecker {
     private final NewsCache newsCache;
     private final FundFlowCache fundFlowCache;
     private final SectorCache sectorCache;
+    private final Path appDir;
 
     @Inject
-    public DataReadinessChecker(StockInfoIndex stockInfoIndex,
+    public DataReadinessChecker(@Inject("appDir") Path appDir,
+                                StockInfoIndex stockInfoIndex,
                                 KlineStore klineStore,
                                 FinDataStore finDataStore,
                                 NewsCache newsCache,
                                 FundFlowCache fundFlowCache,
                                 SectorCache sectorCache) {
+        this.appDir = appDir;
         this.stockInfoIndex = stockInfoIndex;
         this.klineStore = klineStore;
         this.finDataStore = finDataStore;
@@ -160,9 +164,7 @@ public final class DataReadinessChecker {
             // 及 sector JSONL 是否有数据来间接评估。
             // 由于 stock_info.jsonl 已有 5534 条且有 conceptTags 字段，
             // 此处假设概念标签全覆盖。
-            Path infoFile = Path.of(
-                System.getProperty("user.home"),
-                ".jujin-agent/market/stock_info.jsonl");
+            Path infoFile = appDir.resolve(StoragePaths.MARKET_STOCK_INFO);
             if (Files.exists(infoFile)) {
                 summary.sectorHeatReady = allCodes.size(); // 全部覆盖
             }
@@ -170,9 +172,7 @@ public final class DataReadinessChecker {
 
         // 板块快照检查
         summary.sectorSnapshots = new HashMap<>();
-        var sectorDir = Path.of(
-            System.getProperty("user.home"),
-            ".jujin-agent/market/sectors");
+        var sectorDir = appDir.resolve(StoragePaths.MARKET_SECTORS);
         if (Files.exists(sectorDir)) {
             try {
                 var files = sectorDir.toFile().listFiles((d, n) -> n.endsWith(".jsonl"));

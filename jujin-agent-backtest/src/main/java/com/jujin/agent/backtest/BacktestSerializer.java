@@ -1,5 +1,6 @@
 package com.jujin.agent.backtest;
 
+import com.jujin.agent.data.StoragePaths;
 import com.jujin.freeway.commons.json.JsonUtils;
 import com.jujin.freeway.ioc.annotation.Inject;
 
@@ -20,7 +21,7 @@ public final class BacktestSerializer {
 
     @Inject
     public BacktestSerializer(@Inject("appDir") Path appDir) {
-        this.outputDir = appDir.resolve("outputs/backtest");
+        this.outputDir = appDir.resolve(StoragePaths.OUTPUTS_BACKTEST);
     }
 
     /** 持久化完整的回测结果。 */

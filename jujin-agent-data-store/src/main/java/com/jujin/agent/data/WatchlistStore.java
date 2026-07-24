@@ -22,7 +22,7 @@ public final class WatchlistStore {
     private final Path dir;
 
     public WatchlistStore(@Inject("appDir") Path baseDir) {
-        this.dir = baseDir.resolve("store/watchlist");
+        this.dir = baseDir.resolve(StoragePaths.STORE_WATCHLIST);
         try { Files.createDirectories(dir); } catch (IOException ignored) {}
     }
 

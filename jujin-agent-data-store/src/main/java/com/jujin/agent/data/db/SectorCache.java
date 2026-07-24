@@ -1,6 +1,7 @@
 package com.jujin.agent.data.db;
 
 import com.jujin.agent.data.DataUtils;
+import com.jujin.agent.data.StoragePaths;
 import com.jujin.freeway.commons.json.JsonArray;
 import com.jujin.freeway.commons.json.JsonObject;
 import com.jujin.freeway.commons.json.JsonUtils;
@@ -40,7 +41,7 @@ public final class SectorCache extends JsonlCacheBase {
 
     @com.jujin.freeway.ioc.annotation.Inject
     public SectorCache(@com.jujin.freeway.ioc.annotation.Inject("appDir") Path baseDir) {
-        this.dir = baseDir.resolve("market/sectors");
+        this.dir = baseDir.resolve(StoragePaths.MARKET_SECTORS);
         try { Files.createDirectories(dir); } catch (IOException ignored) {}
     }
 

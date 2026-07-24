@@ -1,5 +1,6 @@
 package com.jujin.agent.analysis.handler;
 
+import com.jujin.agent.data.StoragePaths;
 import com.jujin.agent.strategy.BatchDiagnosisService;
 import com.jujin.agent.strategy.FactorPrecomputeService;
 import com.jujin.agent.strategy.PrecomputeGlobals;
@@ -409,9 +410,8 @@ public final class AnalysisBatchHandlers {
                         // 为本次回测创建独立日志文件
                         var ts = java.time.LocalDateTime.now()
                             .format(java.time.format.DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss"));
-                        var logPath = java.nio.file.Path.of(
-                            System.getProperty("user.home"), ".jujin-agent", "logs",
-                            "backtest-" + strategyId + "-" + ts + ".log");
+                        var logPath = StoragePaths.ROOT.resolve("logs")
+                            .resolve("backtest-" + strategyId + "-" + ts + ".log");
                         java.nio.file.Files.createDirectories(logPath.getParent());
                         btHandler = new JULFileHandler(logPath.toString(),
                             104857600L, 30, true);

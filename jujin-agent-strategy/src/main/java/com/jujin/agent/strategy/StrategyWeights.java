@@ -1,5 +1,6 @@
 package com.jujin.agent.strategy;
 
+import com.jujin.agent.data.StoragePaths;
 import com.jujin.freeway.commons.json.JsonObject;
 import com.jujin.freeway.commons.json.JsonUtils;
 
@@ -25,9 +26,7 @@ import java.util.*;
 @Deprecated
 public final class StrategyWeights {
 
-    private static final Path DIR = Path.of(
-        System.getProperty("user.home"), ".jujin-agent",
-        "store/calibration/weights");
+    private static final Path DIR = StoragePaths.ROOT.resolve(StoragePaths.STORE_CALIBRATION_WEIGHTS);
 
     private StrategyWeights() {}
 

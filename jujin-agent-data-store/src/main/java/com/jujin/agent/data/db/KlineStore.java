@@ -1,6 +1,7 @@
 package com.jujin.agent.data.db;
 
 import com.jujin.agent.data.KLineBar;
+import com.jujin.agent.data.StoragePaths;
 import com.jujin.agent.data.Market;
 import com.jujin.agent.data.StockIdentity;
 import com.jujin.freeway.ioc.annotation.Inject;
@@ -71,7 +72,7 @@ public final class KlineStore {
     private final Path baseDir;
 
     public KlineStore(@Inject("appDir") Path baseDir) {
-        this.baseDir = baseDir.resolve("market/kline");
+        this.baseDir = baseDir.resolve(StoragePaths.MARKET_KLINE);
     }
 
     /** Simple K-line bar record used for I/O. Includes amount. */

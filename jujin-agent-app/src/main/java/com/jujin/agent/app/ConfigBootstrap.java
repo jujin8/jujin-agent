@@ -1,5 +1,6 @@
 package com.jujin.agent.app;
 
+import com.jujin.agent.data.StoragePaths;
 import com.jujin.freeway.commons.json.JsonObject;
 import com.jujin.freeway.commons.json.JsonUtils;
 
@@ -24,9 +25,9 @@ public final class ConfigBootstrap {
 
     private ConfigBootstrap() {}
 
-    /** {@code ~/.freeway-agent/config.json} — resolved per call so tests can redirect user.home. */
+    /** {@code ~/.jujin-agent/config.json} — resolved per call so tests can redirect user.home. */
     private static Path configFile() {
-        return Path.of(System.getProperty("user.home"), ".jujin-agent", "config.json");
+        return Path.of(System.getProperty("user.home"), ".jujin-agent", StoragePaths.CONFIG);
     }
 
     /** Read a top-level value from config.json, or null if absent/unreadable. */

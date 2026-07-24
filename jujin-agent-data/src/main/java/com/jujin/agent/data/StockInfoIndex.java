@@ -57,7 +57,7 @@ public final class StockInfoIndex {
     private final HttpGateway http;
 
     public StockInfoIndex(@Inject("appDir") Path baseDir, HttpGateway http) {
-        this.cacheFile = baseDir.resolve("market/stocks.jsonl");
+        this.cacheFile = baseDir.resolve(StoragePaths.MARKET_STOCKS);
         this.http = http;
     }
 

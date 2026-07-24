@@ -2,6 +2,7 @@ package com.jujin.agent.data.db;
 
 import com.jujin.agent.data.CninfoClient.Announcement;
 import com.jujin.agent.data.DataUtils;
+import com.jujin.agent.data.StoragePaths;
 import com.jujin.freeway.commons.json.JsonObject;
 import com.jujin.freeway.commons.json.JsonUtils;
 
@@ -33,7 +34,7 @@ public final class AnnouncementsCache extends JsonlCacheBase {
 
     @com.jujin.freeway.ioc.annotation.Inject
     public AnnouncementsCache(@com.jujin.freeway.ioc.annotation.Inject("appDir") Path baseDir) {
-        this.dir = baseDir.resolve("market/announcements");
+        this.dir = baseDir.resolve(StoragePaths.MARKET_ANNOUNCEMENTS);
         try { Files.createDirectories(dir); } catch (IOException ignored) {}
     }
 
