@@ -156,6 +156,10 @@ public final class AnalysisModule implements ModuleEx {
         b.bind(AnalyseGraph.class).to(AnalyseGraph.class);
         b.bind(com.jujin.agent.analyst.PlanMaker.class)
             .to(com.jujin.agent.analyst.PlanMaker.class);
+        b.bind(com.jujin.agent.analyst.TradePlanner.class)
+            .to(com.jujin.agent.analyst.TradePlanner.class);
+        b.bind(com.jujin.agent.analyst.PmDecider.class)
+            .to(com.jujin.agent.analyst.PmDecider.class);
         b.bind(SearchRouter.class).to(SearchRouter.class);
         b.bind(DiagnosisReplayService.class).to(DiagnosisReplayService.class);
         // LLM client bindings (fast / deep / thinking)

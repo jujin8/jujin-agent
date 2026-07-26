@@ -16,6 +16,8 @@ import com.jujin.agent.analyst.contract.TraderOutput;
 import com.jujin.agent.data.DiagnosticContext;
 import com.jujin.agent.data.MetricEvent;
 import com.jujin.agent.analyst.PlanMaker;
+import com.jujin.agent.analyst.TradePlanner;
+import com.jujin.agent.analyst.PmDecider;
 import com.jujin.agent.data.*;
 import com.jujin.agent.analyst.debate.DebateBullBear;
 import com.jujin.agent.analyst.debate.DebateSummarizer;
@@ -86,6 +88,8 @@ public final class AnalyseGraph implements DiagnosisEngine {
     @Inject private AnalystLockup lockupAnalyst;
     @Inject private AnalystHotMoney hotMoneyAnalyst;
     @Inject private PlanMaker planMaker;
+    @Inject private TradePlanner tradePlanner;
+    @Inject private PmDecider pmDecider;
     @Inject private ResearchManager researchManager;
     @Inject private DebateBullBear debateManager;
     @Inject private DebateRisk riskDebate;
@@ -291,10 +295,10 @@ public final class AnalyseGraph implements DiagnosisEngine {
         idx.register((c, n) -> assumptionExtractor.extract(c), Set.of("core:assumptions"));
         idx.register((c, n) -> researchManager.synthesize(c),  Set.of("core:manager"));
         idx.register((c, n) -> catalystHunter.hunt(c),         Set.of("core:catalyst"));
-        idx.register(planMaker::accept,              Set.of("core:plan"));
-        idx.register(this::trade,                  Set.of("core:trader"));
+        idx.register(planMaker::accept,        Set.of("core:plan"));
+        idx.register(tradePlanner::accept,     Set.of("core:trader"));
         idx.register((c, n) -> completenessGate.check(c), Set.of("core:completeness"));
-        idx.register(this::finalDecide,            Set.of("core:pm"));
+        idx.register(pmDecider::accept,        Set.of("core:pm"));
         idx.register((c, n) -> neutralDebate.evaluate(c, debateRounds), Set.of("core:neutral_debate"));
         idx.register((c, n) -> observer.observe(c, debateRounds),       Set.of("core:observer"));
         idx.register((c, n) -> marketAnalyst.analyze(c),        Set.of("analyst:market"));
@@ -604,37 +608,6 @@ public final class AnalyseGraph implements DiagnosisEngine {
     // ═══════════════════════════════════════════════════════════════
 
     // ═══════════════════════════════════════════════════════════════
-    // Phase 4: Final PM with Position
-    // ═══════════════════════════════════════════════════════════════
-
-    private void finalDecide(FlowContext ctx, Node node) {
-        var input = new PmInput(ctx);
-        String pmInput = input.styleCtx() + "\n\n"
-            + input.buildDecisionInput(memory, debateRounds, riskRounds, debateCompress, investStyle);
-        LOG.info("PM input context: {} chars, ~{} tokens", pmInput.length(), TokenCounter.estimate(pmInput));
-        var d = callLlmNode(ctx, "PM终判", thinkingLlm, DiagnosisPrompts.pm(input.market()),
-            () -> pmInput,
-            msg -> PmOutput.commitError(ctx, msg),
-            "pm");
-        if (d == null) {
-            PmOutput.commitNull(ctx);
-            return;
-        }
-        String dec = NodeOutput.nv(d, KEY.LLM_PM_DECISION, "HOLD").toUpperCase();
-        String reason = NodeOutput.nv(d, KEY.LLM_PM_REASONING, "");
-        int confidence = Integer.parseInt(NodeOutput.nv(d, KEY.LLM_PM_CONFIDENCE, "50"));
-        int pos = Integer.parseInt(NodeOutput.nv(d, KEY.LLM_PM_POSITION, "0"));
-
-        int maxPct = investStyle.risk().maxPositionPct();
-        if (pos > maxPct) {
-            LOG.warn("PM position {}%% exceeds philosophy limit {}%% for {} — clamping",
-                pos, maxPct, investStyle.id());
-        }
-        PmOutput.commit(ctx, dec, String.valueOf(confidence), reason, pos, maxPct);
-        LOG.info("PM decision for {}: {} (conf={}%, pos={}%)", input.code(), dec, confidence, pos);
-    }
-
-    // ═══════════════════════════════════════════════════════════════
     // Result assembly
     // ═══════════════════════════════════════════════════════════════
 
@@ -659,41 +632,7 @@ public final class AnalyseGraph implements DiagnosisEngine {
         }
     }
 
-    /** 通用 FlowMarker 辅助: LLM 调用 + 异常处理 + 日志模板。 */
-    private JsonObject callLlmNode(FlowContext ctx, String nodeName, LlmClient llm,
-                                    String prompt, java.util.function.Supplier<String> inputSupplier,
-                                    java.util.function.Consumer<String> errorOutput,
-                                    String errorMarker) {
-        long t0 = System.currentTimeMillis();
-        String code = ctx.getAs(KEY.CODE);
-        LOG.info("{} starting for {}", nodeName, code);
-        try {
-            var result = llm.chatStructured(prompt, inputSupplier.get());
-            if (result == null) {
-                errorOutput.accept(nodeName + "生成失败: LLM returned null");
-                ctx.put(KEY.error(errorMarker), "LLM returned null");
-                throw new Exception("LLM returned null");
-            }
-            LOG.info("{} done for {} ({} ms)", nodeName, code, System.currentTimeMillis() - t0);
-            return result;
-        } catch (Exception e) {
-            String msg = nodeName + "生成失败: " + e.getMessage();
-            LOG.error("{} failed for {}: {}", nodeName, code, e.getMessage(), e);
-            errorOutput.accept(msg);
-            ctx.put(KEY.error(errorMarker), e.getMessage());
-            ctx.stop();
-            return null;
-        }
-    }
-
-    private void trade(FlowContext ctx, Node node) {
-        var input = new TraderInput(ctx);
-        var result = callLlmNode(ctx, "交易方案", fastLlm, DiagnosisPrompts.trader(input.market()),
-            () -> input.styleCtx() + "\n\n" + input.buildInput(),
-            msg -> TraderOutput.commitError(ctx, msg),
-            "trader");
-        if (result == null) return;
-        String tp = NodeOutput.nv(result, KEY.LLM_TRADER_STRATEGY, "交易方案生成失败");
-        TraderOutput.commit(ctx, tp, "neutral");
-    }
+    // ═══════════════════════════════════════════════════════════════
+    // Collect / Quality Gate Done
+    // ═══════════════════════════════════════════════════════════════
 }
