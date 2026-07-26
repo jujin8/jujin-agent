@@ -96,4 +96,48 @@ public final class AnalysisSystemHandlers {
             ctx.sendJson(200, info);
         }
     }
+
+    /** Health check — GET /api/analysis/health */
+    public static final class Health implements RouteHandler {
+        private final com.jujin.agent.analyst.LlmClient fast;
+        public Health(@Inject("fast") com.jujin.agent.analyst.LlmClient fast) {
+            this.fast = fast;
+        }
+        @Override public void handle(HttpContext ctx) throws Exception {
+            boolean ready = fast != null;
+            ctx.sendJson(200, Map.of(
+                "analysis", ready ? "ready" : "disabled",
+                "llm", ready ? "configured" : "missing",
+                "markets", "CN,US,HK"));
+        }
+    }
+
+    /** Stock search — GET /api/search?q=xxx */
+    public static final class Search implements RouteHandler {
+        private final StockInfoIndex idx;
+        public Search(@Inject StockInfoIndex idx) { this.idx = idx; }
+        @Override public void handle(HttpContext ctx) throws Exception {
+            String q = com.jujin.agent.data.DataUtils.queryParam(ctx, "q");
+            if (q == null || q.isBlank()) {
+                ctx.sendJson(400, Map.of("error", "q required")); return;
+            }
+            int limit = Math.min(20, ctx.queryParam("limit").map(Integer::parseInt).orElse(10));
+            var results = idx.search(q, limit).stream()
+                .map(id -> {
+                    var core = idx.getCore(id);
+                    var m = new LinkedHashMap<String, Object>();
+                    m.put("code", id.code());
+                    m.put("name", id.name());
+                    m.put("market", id.market().name());
+                    if (core != null) {
+                        m.put("exchange", core.exchange().name());
+                        m.put("board", core.board().name());
+                        m.put("area", core.area());
+                    }
+                    return m;
+                })
+                .toList();
+            ctx.sendJson(200, Map.of("query", q, "count", results.size(), "results", results));
+        }
+    }
 }

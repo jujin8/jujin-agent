@@ -65,7 +65,7 @@ public final class AnalysisModule implements ModuleEx {
         var routes = b.contribute(Route.class);
 
         // Search
-        routes.add(Route.get("/api/search", AnalysisMetaHandlers.Search.class));
+        routes.add(Route.get("/api/search", AnalysisSystemHandlers.Search.class));
 
         // Memory API (list, get, delete — reflect needs AnalyseGraph)
         routes.add(Route.get("/api/memory", AnalysisMemoryHandlers.MemoryList.class));
@@ -188,7 +188,7 @@ public final class AnalysisModule implements ModuleEx {
         r.add(Route.get("/api/dag", AnalysisSystemHandlers.Dag.class));
 
         // Health
-        r.add(Route.get("/api/analysis/health", AnalysisMetaHandlers.Health.class));
+        r.add(Route.get("/api/analysis/health", AnalysisSystemHandlers.Health.class));
 
         // Diagnosis — CN
         r.add(Route.get("/api/analysis/{code}", AnalysisCnDiagnosisHandlers.Diagnose.class));
