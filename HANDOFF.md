@@ -337,3 +337,25 @@ AnalyseGraph (193 行)
 ├── Reflection 委托 (~8 行) — resolvePending × 2, resolveAllPending
 └── runGraph (~70 行) — 上下文设置 → ensureReady → eval → 事件 → memory → 结果
 ```
+
+---
+
+## Session #6 (2026-07-26) — 死代码清理 + CLI 废弃
+
+### 清理内容
+
+| 类别 | 文件 | 删除内容 | 原因 |
+|------|------|---------|------|
+| 死 handler | `AnalysisBatchHandlers.java` | `BatchCalibrate` (15行) | 从未在 AnalysisModule 注册路由，且返回 400 "calibration deprecated" |
+| 死 handler | `AnalysisBatchHandlers.java` | `PrecomputeRun` (43行) | 从未注册路由，功能已拆分为 `PrecomputeFactor` + `PrecomputeTech` |
+| 重复 import | `AnalysisBatchHandlers.java` | `ScoringSignalProvider` 重复 | 两行相同 import |
+| CLI 废弃 | `Fa.java` | `fa calibrate` 命令 | 改废弃提示（参数 hidden=true），指向 `fa weights` 替代方案 |
+
+### 验证
+- ✅ 全量 11 模块编译通过
+- ✅ 93 回测测试 + 56 app 测试全部通过
+- ✅ 所有 18 个 `AnalysisBatchHandlers` handler 均在 AnalysisModule 有对应路由注册
+- ✅ 无其他未注册的死 handler
+
+### 改动量
+- 2 文件，净减 74 行（新增 11 行，删除 85 行）

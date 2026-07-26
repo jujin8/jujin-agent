@@ -663,39 +663,25 @@ public class Fa implements Runnable {
         }
     }
 
-    @Command(name = "calibrate", aliases = "cal", description = "校准因子权重（网格搜索+自动保存）")
+    @Command(name = "calibrate", aliases = "cal", description = "校准因子权重（已废弃 — 见 fa weights）")
     static class Calibrate implements Runnable {
-        @CommandLine.Option(names = {"--strategy"}, description = "策略: value/momentum/garp (默认 momentum)")
+        @CommandLine.Option(names = {"--strategy"}, description = "策略: value/momentum/garp (默认 momentum)", hidden = true)
         String strategy = "momentum";
-        @CommandLine.Option(names = {"--steps"}, description = "网格步数 (默认 1, 约7个候选)")
+        @CommandLine.Option(names = {"--steps"}, description = "网格步数 (默认 1, 约7个候选)", hidden = true)
         int steps = 1;
-        @CommandLine.Option(names = {"--train-start"}, description = "训练集开始 YYYY-MM-DD")
+        @CommandLine.Option(names = {"--train-start"}, description = "训练集开始 YYYY-MM-DD", hidden = true)
         String trainStart;
-        @CommandLine.Option(names = {"--train-end"},   description = "训练集结束 YYYY-MM-DD")
+        @CommandLine.Option(names = {"--train-end"},   description = "训练集结束 YYYY-MM-DD", hidden = true)
         String trainEnd;
-        @CommandLine.Option(names = {"--test-start"},  description = "测试集开始 YYYY-MM-DD")
+        @CommandLine.Option(names = {"--test-start"},  description = "测试集开始 YYYY-MM-DD", hidden = true)
         String testStart;
-        @CommandLine.Option(names = {"--test-end"},    description = "测试集结束 YYYY-MM-DD")
+        @CommandLine.Option(names = {"--test-end"},    description = "测试集结束 YYYY-MM-DD", hidden = true)
         String testEnd;
         @Override public void run() {
-            String q = "?strategy=" + strategy + "&steps=" + steps;
-            if (trainStart != null) q += "&trainStart=" + trainStart;
-            if (trainEnd   != null) q += "&trainEnd=" + trainEnd;
-            if (testStart  != null) q += "&testStart=" + testStart;
-            if (testEnd    != null) q += "&testEnd=" + testEnd;
-            println("校准 " + strategy + " (steps=" + steps + ") ...");
-            String json = get("/batch/calibrate" + q, "POST");
-            if (json == null) return;
-            println(GREEN + "━━━ 校准完成" + RESET);
-            println("候选数:    " + extractStr(json, "candidates"));
-            println("基准:      " + extractStr(json, "benchmark"));
-            println("最优权重:  " + extractStr(json, "bestWeights"));
-            println("最优夏普:  " + extractStr(json, "bestSharpe"));
-            println("校准评分:  " + extractStr(json, "bestScore"));
-            println("过拟合:    " + extractStr(json, "overfit"));
-            println("自动保存:  " + extractStr(json, "autoSaved"));
-            println("训练:      " + extractStr(json, "trainStart") + " ~ " + extractStr(json, "trainEnd"));
-            println("测试:      " + extractStr(json, "testStart") + " ~ " + extractStr(json, "testEnd"));
+            println(YELLOW + "⚠ calibrate 已废弃。" + RESET);
+            println("4 维权重校准被因子权重模型取代。因子权重编码投资哲学，非可自动调优参数。");
+            println("使用 " + CYAN + "fa weights" + RESET + " 查看当前有效权重，");
+            println("使用 " + CYAN + "fa weights --reset <strategy>" + RESET + " 重置到内置默认值。");
         }
     }
 

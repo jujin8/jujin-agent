@@ -16,7 +16,6 @@ import com.jujin.agent.backtest.KlineMarketDataAccess;
 import com.jujin.agent.backtest.PortfolioManagerImpl;
 import com.jujin.agent.backtest.MultiStrategySignalProvider;
 import com.jujin.agent.backtest.ScoringSignalProvider;
-import com.jujin.agent.backtest.ScoringSignalProvider;
 import com.jujin.agent.backtest.StrategyParams;
 import com.jujin.agent.backtest.trade.MomentumStrategy;
 import com.jujin.agent.backtest.trade.GarpStrategy;
@@ -135,65 +134,6 @@ public final class AnalysisBatchHandlers {
                     return;
                 }
                 ctx.sendJson(200, rec.toJson());
-            } catch (Exception e) {
-                ctx.sendJson(500, Map.of("error", e.getMessage()));
-            }
-        }
-    }
-
-    /**
-     * POST /api/batch/calibrate — 已废弃。
-     * 4 维权重校准被因子权重模型取代。因子权重编码投资哲学,非可自动调优参数。
-     */
-    @Deprecated
-    public static final class BatchCalibrate implements RouteHandler {
-        public BatchCalibrate() {}
-        @Override public void handle(HttpContext ctx) throws Exception {
-            ctx.sendJson(400, Map.of(
-                "error", "calibration deprecated",
-                "reason", "4-dim weight calibration replaced by factor-weight model",
-                "migration", "factor weights encode investment philosophy and are not auto-tunable"));
-        }
-    }
-
-    /**
-     * POST /api/precompute/run — 运行全市场因子预计算。
-     *
-     * <p>流程：检查 running → 202 Accepted → 异步 VT 执行。
-     * CLI 通过轮询 GET /api/precompute/status 查看进度。
-     */
-    public static final class PrecomputeRun implements RouteHandler {
-        private final FactorPrecomputeService precomputeService;
-        public PrecomputeRun(@Inject FactorPrecomputeService precomputeService) {
-            this.precomputeService = precomputeService;
-        }
-        @Override public void handle(HttpContext ctx) throws Exception {
-            try {
-                String fromStr = queryParam(ctx, "from", LocalDate.now().minusYears(3).toString());
-                String toStr = queryParam(ctx, "to", LocalDate.now().toString());
-                var from = LocalDate.parse(fromStr);
-                var to = LocalDate.parse(toStr);
-
-                // 先检查是否正在运行（防重复提交）
-                var p = precomputeService.getProgress();
-                if (p.running()) {
-                    ctx.sendJson(409, Map.of("error", "预计算正在运行中，请等待完成后再试"));
-                    return;
-                }
-
-                // 202 Accepted + 异步 VT 执行，HTTP 请求不阻塞
-                ctx.sendJson(202, Map.of(
-                    "status", "started",
-                    "from", from.toString(),
-                    "to", to.toString(),
-                    "message", "预计算已启动，请等待完成"));
-                Thread.ofVirtual().name("precompute-run").start(() -> {
-                    try {
-                        precomputeService.precomputeAll(from, to);
-                    } catch (Exception e) {
-                        LOG.error("Precompute failed", e);
-                    }
-                });
             } catch (Exception e) {
                 ctx.sendJson(500, Map.of("error", e.getMessage()));
             }
