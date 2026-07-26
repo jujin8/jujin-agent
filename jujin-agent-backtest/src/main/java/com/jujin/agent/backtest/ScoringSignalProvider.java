@@ -66,10 +66,6 @@ public final class ScoringSignalProvider implements SignalProvider {
         this.precomputedStore = precomputedStore;
     }
 
-    public ScoringSignalProvider withRefreshInterval(int days) {
-        this.scoreRefreshInterval = days;
-        return this;
-    }
 
     /** 设置应用根目录，启用磁盘缓存。路径示例: ~/.jujin-agent */
     public ScoringSignalProvider withAppDir(java.nio.file.Path appDir) {

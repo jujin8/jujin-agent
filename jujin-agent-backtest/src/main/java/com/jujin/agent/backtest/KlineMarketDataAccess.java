@@ -25,7 +25,6 @@ public final class KlineMarketDataAccess implements MarketDataAccess {
 
     private final KlineStore klineStore;               // 回退用
     private final StockInfoIndex stockInfoIndex;
-    private final SectorHeatService sectorHeatService;
     private final PrecomputedFactorStore precomputedStore;
 
     // 回测生命周期缓存: date → snapshot
@@ -36,18 +35,15 @@ public final class KlineMarketDataAccess implements MarketDataAccess {
 
     @Inject
     public KlineMarketDataAccess(KlineStore klineStore, StockInfoIndex stockInfoIndex,
-                                  SectorHeatService sectorHeatService,
                                   PrecomputedFactorStore precomputedStore) {
-        this(klineStore, stockInfoIndex, sectorHeatService, "000905", precomputedStore);
+        this(klineStore, stockInfoIndex, "000905", precomputedStore);
     }
 
     public KlineMarketDataAccess(KlineStore klineStore, StockInfoIndex stockInfoIndex,
-                                  SectorHeatService sectorHeatService,
                                   String benchmarkCode,
                                   PrecomputedFactorStore precomputedStore) {
         this.klineStore = klineStore;
         this.stockInfoIndex = stockInfoIndex;
-        this.sectorHeatService = sectorHeatService;
         this.precomputedStore = precomputedStore;
     }
 

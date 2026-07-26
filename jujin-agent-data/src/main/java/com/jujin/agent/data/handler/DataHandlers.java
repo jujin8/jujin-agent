@@ -17,6 +17,7 @@ import com.jujin.freeway.http.route.RouteHandler;
 import com.jujin.freeway.ioc.annotation.Inject;
 
 import java.math.BigDecimal;
+import java.io.IOException;
 import java.nio.file.Path;
 import java.time.LocalDate;
 import java.util.*;
@@ -32,6 +33,10 @@ import static com.jujin.agent.data.DataUtils.queryParam;
 public final class DataHandlers {
 
     private DataHandlers() {}
+
+    private static void error(HttpContext ctx, Exception e) {
+        try { ctx.sendJson(500, Map.of("error", e.getMessage())); } catch (IOException ignored) {}
+    }
 
     // ── CN quote ────────────────────────────────────────────
 
@@ -215,7 +220,7 @@ public final class DataHandlers {
                 var q = client.fetch(pathVar(ctx, "ticker"));
                 if (q == null) { ctx.sendJson(404, Map.of("error", "not found")); return; }
                 ctx.sendJson(200, toMap(q));
-            } catch (Exception e) { ctx.sendJson(500, Map.of("error", e.getMessage())); }
+            } catch (Exception e) { error(ctx, e); }
         }
     }
 
@@ -230,7 +235,7 @@ public final class DataHandlers {
                 }
                 var quotes = client.fetchBatch(Arrays.asList(raw.split(",")));
                 ctx.sendJson(200, quotes.values().stream().map(DataHandlers::toMap).toList());
-            } catch (Exception e) { ctx.sendJson(500, Map.of("error", e.getMessage())); }
+            } catch (Exception e) { error(ctx, e); }
         }
     }
 
@@ -244,7 +249,7 @@ public final class DataHandlers {
             try {
                 var quotes = client.fetchBatch(new ArrayList<>(wl.load(Market.US)));
                 ctx.sendJson(200, quotes.values().stream().map(DataHandlers::toMap).toList());
-            } catch (Exception e) { ctx.sendJson(500, Map.of("error", e.getMessage())); }
+            } catch (Exception e) { error(ctx, e); }
         }
     }
 
@@ -255,7 +260,7 @@ public final class DataHandlers {
             try {
                 int bars = intParam(ctx, "bars", 120);
                 ctx.sendJson(200, toBarList(client.fetch(pathVar(ctx, "ticker"), bars)));
-            } catch (Exception e) { ctx.sendJson(500, Map.of("error", e.getMessage())); }
+            } catch (Exception e) { error(ctx, e); }
         }
     }
 
@@ -267,7 +272,7 @@ public final class DataHandlers {
                 int count = intParam(ctx, "bars", 120);
                 var bars = client.fetch(pathVar(ctx, "ticker"), count);
                 ctx.sendJson(200, IndicatorService.compute(pathVar(ctx, "name"), (List) bars));
-            } catch (Exception e) { ctx.sendJson(500, Map.of("error", e.getMessage())); }
+            } catch (Exception e) { error(ctx, e); }
         }
     }
 
@@ -281,7 +286,7 @@ public final class DataHandlers {
                 var q = client.fetch(pathVar(ctx, "code"));
                 if (q == null) { ctx.sendJson(404, Map.of("error", "not found")); return; }
                 ctx.sendJson(200, toMap(q));
-            } catch (Exception e) { ctx.sendJson(500, Map.of("error", e.getMessage())); }
+            } catch (Exception e) { error(ctx, e); }
         }
     }
 
@@ -296,7 +301,7 @@ public final class DataHandlers {
                 }
                 var quotes = client.fetchBatch(Arrays.asList(raw.split(",")));
                 ctx.sendJson(200, quotes.values().stream().map(DataHandlers::toMap).toList());
-            } catch (Exception e) { ctx.sendJson(500, Map.of("error", e.getMessage())); }
+            } catch (Exception e) { error(ctx, e); }
         }
     }
 
@@ -310,7 +315,7 @@ public final class DataHandlers {
             try {
                 var quotes = client.fetchBatch(new ArrayList<>(wl.load(Market.HK)));
                 ctx.sendJson(200, quotes.values().stream().map(DataHandlers::toMap).toList());
-            } catch (Exception e) { ctx.sendJson(500, Map.of("error", e.getMessage())); }
+            } catch (Exception e) { error(ctx, e); }
         }
     }
 
@@ -321,9 +326,7 @@ public final class DataHandlers {
             try {
                 String range = queryParam(ctx, "range", "6mo");
                 ctx.sendJson(200, toBarList(client.fetchHk(pathVar(ctx, "code"), range)));
-            } catch (Exception e) {
-                ctx.sendJson(500, Map.of("error", e.getMessage()));
-            }
+            } catch (Exception e) { error(ctx, e); }
         }
     }
 
@@ -335,7 +338,7 @@ public final class DataHandlers {
                 String range = queryParam(ctx, "range", "6mo");
                 var bars = client.fetchHk(pathVar(ctx, "code"), range);
                 ctx.sendJson(200, IndicatorService.compute(pathVar(ctx, "name"), (List) bars));
-            } catch (Exception e) { ctx.sendJson(500, Map.of("error", e.getMessage())); }
+            } catch (Exception e) { error(ctx, e); }
         }
     }
 
@@ -409,9 +412,7 @@ public final class DataHandlers {
                         "appearanceDays", h.appearanceDays(), "avgChangePct", h.avgChangePct()))
                     .toList());
                 ctx.sendJson(200, result);
-            } catch (Exception e) {
-                ctx.sendJson(500, Map.of("error", e.getMessage()));
-            }
+            } catch (Exception e) { error(ctx, e); }
         }
     }
 
@@ -433,9 +434,7 @@ public final class DataHandlers {
                 result.put("days", days);
                 result.put("entries", data);
                 ctx.sendJson(200, result);
-            } catch (Exception e) {
-                ctx.sendJson(500, Map.of("error", e.getMessage()));
-            }
+            } catch (Exception e) { error(ctx, e); }
         }
     }
 
@@ -456,9 +455,7 @@ public final class DataHandlers {
                 LocalDate sinceDate = sinceRaw != null ? LocalDate.parse(sinceRaw) : null;
                 var result = backfill.backfill(phases, codes, sinceDate);
                 ctx.sendJson(200, result.toJson());
-            } catch (Exception e) {
-                ctx.sendJson(500, Map.of("error", e.getMessage()));
-            }
+            } catch (Exception e) { error(ctx, e); }
         }
     }
 
@@ -471,9 +468,7 @@ public final class DataHandlers {
                 var m = progress.toJson();
                 m.put("running", backfill.isRunning());
                 ctx.sendJson(200, m);
-            } catch (Exception e) {
-                ctx.sendJson(500, Map.of("error", e.getMessage()));
-            }
+            } catch (Exception e) { error(ctx, e); }
         }
     }
 
@@ -495,9 +490,7 @@ public final class DataHandlers {
             try {
                 var report = checker.check();
                 ctx.sendJson(200, report.toJson());
-            } catch (Exception e) {
-                ctx.sendJson(500, Map.of("error", e.getMessage()));
-            }
+            } catch (Exception e) { error(ctx, e); }
         }
     }
 }

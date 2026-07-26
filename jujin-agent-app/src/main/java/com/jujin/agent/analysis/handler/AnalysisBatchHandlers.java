@@ -56,6 +56,10 @@ public final class AnalysisBatchHandlers {
 
     private AnalysisBatchHandlers() {}
 
+    private static void error(HttpContext ctx, Exception e) {
+        try { ctx.sendJson(500, Map.of("error", e.getMessage())); } catch (java.io.IOException ignored) {}
+    }
+
     /** POST /api/batch/run — 触发一次全量评分。 */
     public static final class BatchRun implements RouteHandler {
         private final BatchDiagnosisService service;
@@ -68,9 +72,7 @@ public final class AnalysisBatchHandlers {
                 }
                 var result = service.run();
                 ctx.sendJson(200, result.toJson());
-            } catch (Exception e) {
-                ctx.sendJson(500, Map.of("error", e.getMessage()));
-            }
+            } catch (Exception e) { error(ctx, e); }
         }
     }
 
@@ -84,9 +86,7 @@ public final class AnalysisBatchHandlers {
                 var m = status.toJson();
                 m.put("running", service.isRunning());
                 ctx.sendJson(200, m);
-            } catch (Exception e) {
-                ctx.sendJson(500, Map.of("error", e.getMessage()));
-            }
+            } catch (Exception e) { error(ctx, e); }
         }
     }
 
@@ -107,9 +107,7 @@ public final class AnalysisBatchHandlers {
                 result.put("strategy", strategy != null ? strategy : "all");
                 result.put("scores", scores.stream().map(s -> (Map<String, Object>) s.toJson()).toList());
                 ctx.sendJson(200, result);
-            } catch (Exception e) {
-                ctx.sendJson(500, Map.of("error", e.getMessage()));
-            }
+            } catch (Exception e) { error(ctx, e); }
         }
     }
 
@@ -136,9 +134,7 @@ public final class AnalysisBatchHandlers {
                     return;
                 }
                 ctx.sendJson(200, rec.toJson());
-            } catch (Exception e) {
-                ctx.sendJson(500, Map.of("error", e.getMessage()));
-            }
+            } catch (Exception e) { error(ctx, e); }
         }
     }
 
@@ -163,9 +159,7 @@ public final class AnalysisBatchHandlers {
                 m.put("doneStocks", p.doneStocks());
                 m.put("progressPct", p.pct());
                 ctx.sendJson(200, m);
-            } catch (Exception e) {
-                ctx.sendJson(500, Map.of("error", e.getMessage()));
-            }
+            } catch (Exception e) { error(ctx, e); }
         }
     }
 
@@ -177,9 +171,7 @@ public final class AnalysisBatchHandlers {
             try {
                 store.truncateAll();
                 ctx.sendJson(200, Map.of("status", "truncated"));
-            } catch (Exception e) {
-                ctx.sendJson(500, Map.of("error", e.getMessage()));
-            }
+            } catch (Exception e) { error(ctx, e); }
         }
     }
 
@@ -201,7 +193,7 @@ public final class AnalysisBatchHandlers {
                     try { precomputeService.precomputeAllStockFactors(from, to); }
                     catch (Exception e) { LOG.error("Factor precompute failed", e); }
                 });
-            } catch (Exception e) { ctx.sendJson(500, Map.of("error", e.getMessage())); }
+            } catch (Exception e) { error(ctx, e); }
         }
     }
 
@@ -221,7 +213,7 @@ public final class AnalysisBatchHandlers {
                     try { techPrecomputeService.precomputeAll(from, to); }
                     catch (Exception e) { LOG.error("Tech precompute failed", e); }
                 });
-            } catch (Exception e) { ctx.sendJson(500, Map.of("error", e.getMessage())); }
+            } catch (Exception e) { error(ctx, e); }
         }
     }
 
@@ -233,7 +225,7 @@ public final class AnalysisBatchHandlers {
             try {
                 store.truncateTech();
                 ctx.sendJson(200, Map.of("status", "tech_truncated"));
-            } catch (Exception e) { ctx.sendJson(500, Map.of("error", e.getMessage())); }
+            } catch (Exception e) { error(ctx, e); }
         }
     }
 
@@ -249,7 +241,7 @@ public final class AnalysisBatchHandlers {
                 m.put("totalStocks", tech.total);
                 m.put("doneStocks", tech.done);
                 ctx.sendJson(200, m);
-            } catch (Exception e) { ctx.sendJson(500, Map.of("error", e.getMessage())); }
+            } catch (Exception e) { error(ctx, e); }
         }
     }
 
@@ -272,12 +264,7 @@ public final class AnalysisBatchHandlers {
     public static final class BacktestRun implements RouteHandler {
         private final BacktestEngine engine;
         private final BacktestSerializer serializer;
-        private final StockInfoIndex stockInfoIndex;
-        private final KlineStore klineStore;
-        private final FinDataStore finDataStore;
-        private final SectorHeatService sectorHeatService;
         private final SectorRSService sectorRSService;
-        private final PrecomputedFactorStore precomputedStore;
         private final BacktestResultStore resultStore;
         private final BatchDiagnosisService batchService;
         private final ScoringSignalProviderFactory scoringSignalProviderFactory;
@@ -285,24 +272,14 @@ public final class AnalysisBatchHandlers {
 
         public BacktestRun(@Inject BacktestEngine engine,
                            @Inject BacktestSerializer serializer,
-                           @Inject StockInfoIndex stockInfoIndex,
-                           @Inject KlineStore klineStore,
-                           @Inject FinDataStore finDataStore,
-                           @Inject SectorHeatService sectorHeatService,
                            @Inject SectorRSService sectorRSService,
-                           @Inject PrecomputedFactorStore precomputedStore,
                            @Inject BacktestResultStore resultStore,
                            @Inject BatchDiagnosisService batchService,
                            @Inject ScoringSignalProviderFactory scoringSignalProviderFactory,
                            @Inject KlineMarketDataAccessFactory klineMarketDataAccessFactory) {
             this.engine = engine;
             this.serializer = serializer;
-            this.stockInfoIndex = stockInfoIndex;
-            this.klineStore = klineStore;
-            this.finDataStore = finDataStore;
-            this.sectorHeatService = sectorHeatService;
             this.sectorRSService = sectorRSService;
-            this.precomputedStore = precomputedStore;
             this.resultStore = resultStore;
             this.batchService = batchService;
             this.scoringSignalProviderFactory = scoringSignalProviderFactory;
@@ -445,9 +422,7 @@ public final class AnalysisBatchHandlers {
                         BacktestEngine.finishProgress(runId);
                     }
                 });
-            } catch (Exception e) {
-                ctx.sendJson(500, Map.of("error", e.getMessage()));
-            }
+            } catch (Exception e) { error(ctx, e); }
         }
 
         /**
@@ -510,9 +485,7 @@ public final class AnalysisBatchHandlers {
                 int limit = com.jujin.agent.data.DataUtils.intParam(ctx, "limit", 20);
                 var list = store.listRecent(limit);
                 ctx.sendJson(200, Map.of("results", list));
-            } catch (Exception e) {
-                ctx.sendJson(500, Map.of("error", e.getMessage()));
-            }
+            } catch (Exception e) { error(ctx, e); }
         }
     }
 
@@ -529,9 +502,7 @@ public final class AnalysisBatchHandlers {
                     return;
                 }
                 ctx.sendJson(200, row.get());
-            } catch (Exception e) {
-                ctx.sendJson(500, Map.of("error", e.getMessage()));
-            }
+            } catch (Exception e) { error(ctx, e); }
         }
     }
 
@@ -586,9 +557,7 @@ public final class AnalysisBatchHandlers {
                 }
                 var json = java.nio.file.Files.readString(f);
                 ctx.sendJson(200, com.jujin.freeway.commons.json.JsonUtils.parse(json));
-            } catch (Exception e) {
-                ctx.sendJson(500, Map.of("error", e.getMessage()));
-            }
+            } catch (Exception e) { error(ctx, e); }
         }
     }
 }
