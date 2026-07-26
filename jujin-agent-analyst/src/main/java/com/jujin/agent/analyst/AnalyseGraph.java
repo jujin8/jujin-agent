@@ -3,10 +3,14 @@ package com.jujin.agent.analyst;
 import com.jujin.agent.analyst.DiagnosisResult.AnalystReport;
 import com.jujin.agent.analyst.DiagnosisResult.Decision;
 import com.jujin.agent.analyst.analyst.*;
+import com.jujin.agent.analyst.contract.CollectInput;
+import com.jujin.agent.analyst.contract.CollectOutput;
 import com.jujin.agent.analyst.contract.PlanInput;
 import com.jujin.agent.analyst.contract.PlanOutput;
 import com.jujin.agent.analyst.contract.PmInput;
 import com.jujin.agent.analyst.contract.PmOutput;
+import com.jujin.agent.analyst.contract.QualityGateInput;
+import com.jujin.agent.analyst.contract.QualityGateOutput;
 import com.jujin.agent.analyst.contract.TraderInput;
 import com.jujin.agent.analyst.contract.TraderOutput;
 import com.jujin.agent.data.DiagnosticContext;
@@ -434,52 +438,43 @@ public final class AnalyseGraph implements DiagnosisEngine {
     // ═══════════════════════════════════════════════════════════════
 
     private void collectData(FlowContext ctx, Node node) {
+        var input = new CollectInput(ctx);
         long t0 = System.currentTimeMillis();
 
-        String code = ctx.getAs(KEY.CODE);
-        Market market = ctx.getAs(KEY.MARKET);
+        String code = input.code();
+        Market market = input.market();
         LOG.info("Data collection starting for {}@{}", code, market);
         try {
             LocalDate btDate = ctx.getAs(KEY.BACKTEST_DATE);
 
-            // 构建 StockIdentity（一次查表获取真实名称）
             var identity = dataService.resolveIdentity(code, market);
             String name = identity.name();
 
-            // Create data session — anchors this diagnosis for on-demand analyst queries
             if (store != null) {
-                ctx.put(KEY.DATA_SESSION, store.newSession(code, market, btDate));
-                ctx.put(KEY.DATA_STORE, store);
+                CollectOutput.putSession(ctx, store.newSession(code, market, btDate), store);
             }
 
-            // DataService — 统一 StockIdentity 入口
             var bars = btDate != null
                 ? klineRepo.query(code, market, btDate.minusDays(250), btDate)
                 : dataService.getKLine(identity);
-            ctx.put(KEY.NAME, name);
-            ctx.put(KEY.BARS, bars);
+            CollectOutput.putBars(ctx, name, identity, dataService.getStockInfo(identity), bars);
 
-            // StockInfo — 分类元数据注入管线
-            ctx.put(KEY.STOCK_IDENTITY, identity);
-            ctx.put(KEY.STOCK_INFO, dataService.getStockInfo(identity));
-
-            // Snapshot live PE/PB for PM prompt
             if (btDate == null) {
                 try {
                     var quote = dataService.getQuote(identity);
                     if (quote != null) {
-                        if (quote.pe() != null) ctx.put(KEY.QUOTE_PE, quote.pe().toString());
-                        if (quote.peTtm() != null) ctx.put(KEY.QUOTE_PE_TTM, quote.peTtm().toString());
-                        if (quote.pb() != null) ctx.put(KEY.QUOTE_PB, quote.pb().toString());
+                        CollectOutput.putQuote(ctx,
+                            quote.pe() != null ? quote.pe().toString() : null,
+                            quote.peTtm() != null ? quote.peTtm().toString() : null,
+                            quote.pb() != null ? quote.pb().toString() : null);
                     }
                 } catch (Exception e) {
                     LOG.debug("Quote PE/PB fetch failed: {}", e.getMessage());
                 }
             }
 
-            // Compute indicators (diagnosis concern, stays here)
-            computeIndicators(ctx, bars, code);
-            NodeOutput.put(ctx, "collect", name + " | K线: " + bars.size() + " 条", "neutral");
+            CollectOutput.putIndicators(ctx, bars);
+            CollectOutput.putSummary(ctx, name, bars.size());
             long elapsed = System.currentTimeMillis() - t0;
             LOG.info("Data collection done for {}@{} (K-line: {} bars, {} ms)", code, market,
                 bars.size(), elapsed);
@@ -487,22 +482,9 @@ public final class AnalyseGraph implements DiagnosisEngine {
         } catch (Exception e) {
             long elapsed = System.currentTimeMillis() - t0;
             LOG.error("Data collection failed for {} after {} ms: {}", code, elapsed, e.getMessage(), e);
-            ctx.put(KEY.ERROR_COLLECT, e.getMessage());
+            CollectOutput.commitError(ctx, e.getMessage());
             ctx.stop();
         }
-    }
-
-    private void computeIndicators(FlowContext ctx, List<? extends KLineBar> bars, String code) {
-        if (bars.isEmpty()) return;
-        var closes = new ArrayList<BigDecimal>();
-        for (var kb : bars) closes.add(kb.close());
-        ctx.put(KEY.VOLATILITY_METRICS, RiskMetrics.format(RiskMetrics.compute(closes)));
-        var ts = TechnicalSummary.compute(bars);
-        if (ts != null) ctx.put(KEY.TECHNICAL_SUMMARY, ts);
-        var ws = TechnicalSummary.computeWeekly(bars);
-        if (ws != null) ctx.put(KEY.WEEKLY_SUMMARY, ws);
-        var ms = TechnicalSummary.computeMonthly(bars);
-        if (ms != null) ctx.put(KEY.MONTHLY_SUMMARY, ms);
     }
 
     // ═══════════════════════════════════════════════════════════════
@@ -659,26 +641,19 @@ public final class AnalyseGraph implements DiagnosisEngine {
     // ── Plan / Trader / PM prompts ─────────────────────────
 
     private void qualityGate(FlowContext ctx, Node node) {
+        var input = new QualityGateInput(ctx);
         long t0 = System.currentTimeMillis();
-
         try {
-            String code = ctx.getAs(KEY.CODE);
-            Market market = ctx.getAs(KEY.MARKET);
-            LOG.info("Quality gate running for {}@{}", code, market);
-
-            var snapshot = qualityGateService.assess(ctx, AnalystRegistry.ALL, code);
-            ctx.put(KEY.QUALITY_SUMMARY, snapshot.summary());
-        NodeOutput.put(ctx, "quality_gate",
-                (7 - snapshot.failCount()) + "/7 通过, " + snapshot.totalChars() + " chars",
-                snapshot.failCount() == 0 ? "bullish" : snapshot.failCount() <= 2 ? "neutral" : "bearish");
-            ctx.put(KEY.QUALITY_FAILURE_COUNT, snapshot.failCount());
+            LOG.info("Quality gate running for {}@{}", input.code(), input.market());
+            var snapshot = qualityGateService.assess(ctx, AnalystRegistry.ALL, input.code());
+            QualityGateOutput.commit(ctx, snapshot.summary(), snapshot.failCount(),
+                7, snapshot.totalChars());
             long elapsed = System.currentTimeMillis() - t0;
-            LOG.info("Quality gate done for {}: {}/7 passing, {} chars ({} ms)", code, 7 - snapshot.failCount(), snapshot.totalChars(), elapsed);
-
+            LOG.info("Quality gate done for {}: {}/7 passing, {} chars ({} ms)",
+                input.code(), 7 - snapshot.failCount(), snapshot.totalChars(), elapsed);
         } catch (Exception e) {
             LOG.error("Quality gate failed: {}", e.getMessage(), e);
-            NodeOutput.put(ctx, "quality_gate", "质量门控异常: " + e.getMessage(), "neutral");
-            ctx.put(KEY.ERROR_QUALITY_GATE, e.getMessage());
+            QualityGateOutput.commitError(ctx, e.getMessage());
         }
     }
 

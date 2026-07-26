@@ -1,6 +1,8 @@
 package com.jujin.agent.analyst.manager;
 
 import com.jujin.agent.analyst.AnalystRegistry;
+import com.jujin.agent.analyst.contract.ManagerInput;
+import com.jujin.agent.analyst.contract.ManagerOutput;
 import com.jujin.agent.data.*;
 import com.jujin.agent.analyst.KEY;
 import com.jujin.agent.analyst.NodeOutput;
@@ -94,11 +96,10 @@ public final class ResearchManager {
     }
 
     public void synthesize(FlowContext ctx) {
+        var input = new ManagerInput(ctx);
         long t0 = System.currentTimeMillis();
-        String code = ctx.getAs(KEY.CODE);
-        Market market = ctx.getAs(KEY.MARKET);
-
-        LOG.info("Research manager synthesizing for {}@{}", code, market);
+        String code = input.code();
+        LOG.info("Research manager synthesizing for {}@{}", code, input.market());
 
         var session = ctx.<DataSession>getAs(KEY.DATA_SESSION);
         String memCtx = "";
@@ -112,38 +113,28 @@ public final class ResearchManager {
             LlmClient.ToolExecutor executor = (toolName, args) -> {
                 try {
                     if ("searchNews".equals(toolName)) {
-                        var articles = newsClient.search(args.getString("query"), market);
+                        var articles = newsClient.search(args.getString("query"), input.market());
                         return NewsClient.formatArticles(articles);
                     } else if ("getFundFlow".equals(toolName)) {
-                        if (market != Market.CN) return "Fund flow data only available for A-shares";
+                        if (input.market() != Market.CN) return "Fund flow data only available for A-shares";
                         var ff = fundFlowClient.fetch(code);
                         var nb = fundFlowClient.fetchNorthboundNet();
                         return FundFlowClient.format(ff, nb);
                     } else if ("deepenData".equals(toolName)) {
-                        return runDeepenData(args.getString("topic"), code, market, session);
+                        return runDeepenData(args.getString("topic"), code, input.market(), session);
                     }
-                } catch (Exception e) { /* best-effort, let LLM handle missing data */ }
+                } catch (Exception e) { /* best-effort */ }
                 return "Unknown tool: " + toolName;
             };
             JsonObject t = deepLlm.chatWithTools(
-                prompt(market), ctx2, TOOLS, executor, 3);
-            String thesisText = NodeOutput.nv(t, KEY.LLM_THESIS, ctx2);
-            ctx.put(KEY.THESIS, thesisText);
-            // Store identified conflicts for debate seeding
-            if (t.get(KEY.LLM_CONFLICTS) != null) {
-                ctx.put(KEY.THESIS_CONFLICTS, t.get(KEY.LLM_CONFLICTS).toString());
-            }
-            NodeOutput.put(ctx, "manager", thesisText,
-                NodeOutput.nv(t, KEY.LLM_OVERALL_SENTIMENT, "neutral"));
+                prompt(input.market()), ctx2, TOOLS, executor, 3);
+            ManagerOutput.commit(ctx, t, ctx2);
             long elapsed = System.currentTimeMillis() - t0;
             LOG.info("Research manager done for {} ({} ms)", code, elapsed);
-
         } catch (Exception e) {
             long elapsed = System.currentTimeMillis() - t0;
             LOG.error("Manager failed for {} after {} ms: {}", code, elapsed, e.getMessage(), e);
-            ctx.put(KEY.THESIS, ctx2);
-            NodeOutput.put(ctx, "manager", ctx2, "neutral");
-            ctx.put(KEY.ERROR_MANAGER, e.getMessage());
+            ManagerOutput.commitError(ctx, e.getMessage(), ctx2);
         }
     }
 

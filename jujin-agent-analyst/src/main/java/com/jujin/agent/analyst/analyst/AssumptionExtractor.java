@@ -3,6 +3,8 @@ package com.jujin.agent.analyst.analyst;
 import com.jujin.agent.analyst.KEY;
 import com.jujin.agent.analyst.LlmClient;
 import com.jujin.agent.analyst.NodeOutput;
+import com.jujin.agent.analyst.contract.AssumptionsInput;
+import com.jujin.agent.analyst.contract.AssumptionsOutput;
 import com.jujin.agent.analyst.debate.DebateBullBear;
 import com.jujin.freeway.commons.json.JsonObject;
 import com.jujin.freeway.flow.FlowContext;
@@ -29,17 +31,15 @@ public final class AssumptionExtractor {
     }
 
     public void extract(FlowContext ctx) {
+        var input = new AssumptionsInput(ctx);
+        LOG.info("Assumption extraction starting for {}", input.code());
 
-        String code = ctx.getAs(KEY.CODE);
-        LOG.info("Assumption extraction starting for {}", code);
+        var builder = new StringBuilder();
+        builder.append(DebateBullBear.buildAnalystReportContext(ctx));
+        builder.append("\n=== 投资论点 ===\n")
+            .append(input.thesis() != null ? input.thesis() : "(未生成)");
 
-        var input = new StringBuilder();
-        input.append(DebateBullBear.buildAnalystReportContext(ctx));
-        input.append("\n=== 投资论点 ===\n")
-            .append(ctx.<String>getAs(KEY.THESIS) != null
-                ? ctx.<String>getAs(KEY.THESIS) : "(未生成)");
-
-        String fullInput = input.toString();
+        String fullInput = builder.toString();
         JsonObject r = null;
         try {
             r = fastLlm.chatStructured(ASSUMPTION_PROMPT, fullInput);
@@ -52,20 +52,9 @@ public final class AssumptionExtractor {
             }
         }
         if (r != null) {
-            String summaryVal = NodeOutput.nv(r, KEY.LLM_ASSUMPTION_SUMMARY, "");
-            String assumptionsVal = NodeOutput.nv(r, KEY.LLM_CRITICAL_ASSUMPTIONS, "");
-            String risksVal = NodeOutput.nv(r, KEY.LLM_ASSUMPTION_KEY_RISKS, "");
-            String qualityVal = NodeOutput.nv(r, KEY.LLM_ASSUMPTION_QUALITY, "adequate");
-            ctx.put(KEY.ASSUMPTIONS, assumptionsVal);
-            ctx.put(KEY.ASSUMPTION_RISKS, risksVal);
-            NodeOutput.put(ctx, "assumptions", summaryVal, qualityVal);
-            LOG.info("Assumption extraction done: summary={} assumptions={} risks={} quality={}",
-                summaryVal.length(), assumptionsVal.length(), risksVal.length(), qualityVal);
-
+            AssumptionsOutput.commit(ctx, r);
         } else {
-            ctx.put(KEY.ASSUMPTIONS, "");
-            NodeOutput.put(ctx, "assumptions", "[假设提取] 失败", "neutral");
-            ctx.put(KEY.ERROR_ASSUMPTIONS, "both attempts failed");
+            AssumptionsOutput.commitError(ctx, "both attempts failed");
         }
     }
 

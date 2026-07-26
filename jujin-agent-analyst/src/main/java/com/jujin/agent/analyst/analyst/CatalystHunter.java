@@ -3,6 +3,8 @@ package com.jujin.agent.analyst.analyst;
 import com.jujin.agent.analyst.KEY;
 import com.jujin.agent.analyst.LlmClient;
 import com.jujin.agent.analyst.NodeOutput;
+import com.jujin.agent.analyst.contract.CatalystInput;
+import com.jujin.agent.analyst.contract.CatalystOutput;
 import com.jujin.agent.analyst.debate.DebateBullBear;
 import com.jujin.agent.data.NewsClient;
 import com.jujin.agent.data.StockIdentity;
@@ -46,12 +48,13 @@ public final class CatalystHunter {
     }
 
     public void hunt(FlowContext ctx) {
-        String code = ctx.getAs(KEY.CODE);
-        String name = ctx.getAs(KEY.NAME);
+        var ci = new CatalystInput(ctx);
+        String code = ci.code();
+        String name = ci.name();
         LOG.info("Catalyst hunter starting for {}", code);
 
-        var identity = ctx.<StockIdentity>getAs(KEY.STOCK_IDENTITY);
-        var info = ctx.<StockInfo>getAs(KEY.STOCK_INFO);
+        var identity = ci.identity();
+        var info = ci.stockInfo();
 
         var input = new StringBuilder(
             identity != null ? AnalystBase.anchor(identity, info)
@@ -60,13 +63,12 @@ public final class CatalystHunter {
         input.append("当前日期: ").append(java.time.LocalDate.now())
             .append("。请据此判断哪些财报已发布、哪些尚未发布。\n\n");
         // Pass latest fundamentals data so LLM can see actual report dates
-        var session = ctx.<DataSession>getAs(KEY.DATA_SESSION);
-        var store = ctx.<LocalDataStore>getAs(KEY.DATA_STORE);
+        var session = ci.dataSession();
+        var store = ci.dataStore();
         var fundItems = (session != null && store != null)
             ? AnalystBase.filterByCode(
                 store.query(session, DataSpec.of(DataTopic.FINANCIALS, DataSpec.Freshness.FUNDAMENTAL)), code)
-            : AnalystBase.filterByCode(
-                ctx.<List<DataItem>>getAs(KEY.CAT_FUNDAMENTALS), code);
+            : AnalystBase.filterByCode(ci.fundamentals(), code);
         if (!fundItems.isEmpty()) {
             input.append("=== 最新财报数据 ===\n");
             for (var item : fundItems) {
@@ -77,28 +79,18 @@ public final class CatalystHunter {
         input.append("=== 7份分析师报告 ===\n");
         input.append(DebateBullBear.buildAnalystReportContext(ctx));
         input.append("\n=== 综合投资论点 ===\n");
-        input.append(
-            ctx.<String>getAs(KEY.THESIS) != null
-                ? ctx.<String>getAs(KEY.THESIS)
-                : "(无)"
-        );
+        input.append(ci.thesis());
 
         try {
             JsonObject r = deepLlm.chatStructured(
                 CATALYST_PROMPT,
                 input.toString()
             );
-            String summary = NodeOutput.nv(r, KEY.LLM_CATALYST_SUMMARY, "");
-            NodeOutput.put(ctx, "catalyst", summary, "neutral");
-            ctx.put(KEY.CATALYST_EVENTS,
-                NodeOutput.nv(r, KEY.LLM_CATALYST_IDENTIFIED, "[]"));
-            ctx.put(KEY.CATALYST_NEAR_TERM_WATCH,
-                NodeOutput.nv(r, KEY.LLM_CATALYST_NEAR_TERM, ""));
+            CatalystOutput.commit(ctx, r);
             LOG.info("Catalyst hunter done for {}", code);
         } catch (Exception e) {
             LOG.error("Catalyst hunter failed: {}", e.getMessage(), e);
-            NodeOutput.put(ctx, "catalyst", "", "neutral");
-            ctx.put(KEY.ERROR_CATALYST, e.getMessage());
+            CatalystOutput.commitError(ctx, e.getMessage());
         }
     }
 
