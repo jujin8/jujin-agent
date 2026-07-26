@@ -1,4 +1,4 @@
-# Handoff — jujin-agent Session #3
+# Handoff — jujin-agent Session #4
 
 > 写给下一个没有任何上下文的会话。
 
@@ -169,3 +169,32 @@ mvn -Dmaven.repo.local=.m2-all -Dgpg.skip=true install -DskipTests              
 ```
 
 **注意**: `.m2` 仓库只读，使用项目内 `.m2-all` 快照仓库。
+
+---
+
+## Session #4 (2026-07-26) — 接手上轮，修复 & 提交
+
+**变更：** 接手上轮还未结束的会话，完成以下收尾工作：
+
+### 修复
+| # | 问题 | 文件 | 修复 |
+|---|------|------|------|
+| 1 | `var marketData = new ...KlineMarketDataAccess().preloadRange()` | `AnalysisBatchHandlers.java:431` | `preloadRange()` 返回 `void` → 拆分为两行 |
+| 2 | `resultStore.save(runId, result)` 签名不匹配 | `AnalysisBatchHandlers.java:435` | 改用已有的 `saveResult()` 辅助方法 |
+
+### 验证
+- ✅ 全量 11 模块编译通过（含新 `jujin-agent-scheduler` 模块）
+- ✅ 93 回测测试、56 app 测试、9 data-client 测试全部通过
+- ✅ 接口提取一致性：`AnalyseGraph implements DiagnosisEngine`、`DataService → DataServiceImpl`
+- ⚠️ `MootdxClientTest` 失败（通达信外部数据源暂不可用 — 已知瞬态问题）
+
+### 提交
+- Commit `a7aa459` — 67 files, 3916 insertions, 1308 deletions
+- 包含 Phase 1-12 全部重构（HANDOFF.md Session #3 内容）
+- `.gitignore` 新增 `.m2-all/`、`.m2-local/`、`.reasonix/`、`reasonix.toml`
+
+### 待做/建议
+1. **PipelineContract 深度化**（决策 #5 第二层）— 运行时契约校验集成到 FlowContext 访问
+2. **AnalyseGraph 拆分**（决策 #4）— 等 PipelineContract 成熟后执行
+3. **Mootdx 数据源替代** — 通达信服务不可用时寻找降级方案
+4. **ROADMAP.md 中的 #2 历史全量 JSON 导出 API** — 后端工作量极小
