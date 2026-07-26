@@ -37,9 +37,7 @@ public final class CailianPressClient {
     private final HttpClient http;
 
     public CailianPressClient() {
-        this.http = HttpClient.newBuilder()
-            .connectTimeout(Duration.ofSeconds(5))
-            .build();
+        this.http = DataUtils.HTTP;
     }
 
     public record CailianArticle(String title, String content, String time) {}

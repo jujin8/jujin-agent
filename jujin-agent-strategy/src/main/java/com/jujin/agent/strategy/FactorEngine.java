@@ -545,6 +545,19 @@ public final class FactorEngine {
         } catch (Exception ignored) {}
     }
 
+    /** 匹配个股概念标签与行业涨停分布，0-100归一化。 */
+    private double matchIndustryHeat(String code, Map<String, Integer> industryCount) {
+        var tags = sectorHeatService.getConceptTags(code);
+        int maxCount = 0;
+        for (String tag : tags) {
+            for (var e : industryCount.entrySet()) {
+                if (e.getKey().contains(tag) || tag.contains(e.getKey()))
+                    maxCount = Math.max(maxCount, e.getValue());
+            }
+        }
+        return clamp(maxCount * 10.0);
+    }
+
     // ═══════════════════════════════════════════════════
     // 打板/短线情绪因子: 实时领先信号
     // ═══════════════════════════════════════════════════
@@ -560,27 +573,26 @@ public final class FactorEngine {
 
         // 1. LIMIT_UP_HEAT: 个股概念中涨停家数最多的板块归一化
         try {
-            String dateStr = asOf.format(java.time.format.DateTimeFormatter.BASIC_ISO_DATE);
-            var zt = dabanClient.fetchZTPool(dateStr);
-            if (!zt.isEmpty()) {
-                // 统计每个行业的涨停家数
-                var industryCount = new java.util.HashMap<String, Integer>();
-                for (var s : zt) {
-                    if (!s.industry().isBlank())
-                        industryCount.merge(s.industry(), 1, Integer::sum);
-                }
-                // 匹配个股的板块标签
-                var tags = sectorHeatService.getConceptTags(code);
-                int maxCount = 0;
-                for (String tag : tags) {
-                    for (var e : industryCount.entrySet()) {
-                        if (e.getKey().contains(tag) || tag.contains(e.getKey()))
-                            maxCount = Math.max(maxCount, e.getValue());
+            if (isToday) {
+                // 实时模式：拉 DabanClient API 统计行业涨停分布
+                String dateStr = asOf.format(java.time.format.DateTimeFormatter.BASIC_ISO_DATE);
+                var zt = dabanClient.fetchZTPool(dateStr);
+                if (!zt.isEmpty()) {
+                    var industryCount = new java.util.HashMap<String, Integer>();
+                    for (var s : zt) {
+                        if (!s.industry().isBlank())
+                            industryCount.merge(s.industry(), 1, Integer::sum);
                     }
+                    double heat = matchIndustryHeat(code, industryCount);
+                    f.put(Factor.LIMIT_UP_HEAT, heat);
                 }
-                // 归一化: 最热门板块 >10 只涨停=100, 0=0
-                double heat = clamp(maxCount * 10.0);
-                f.put(Factor.LIMIT_UP_HEAT, heat);
+            } else {
+                // 回测模式：从 LimitUpCache 读历史行业分布
+                var snap = limitUpCache.query(asOf);
+                if (snap.isPresent() && !snap.get().industryHeat().isEmpty()) {
+                    double heat = matchIndustryHeat(code, snap.get().industryHeat());
+                    f.put(Factor.LIMIT_UP_HEAT, heat);
+                }
             }
         } catch (Exception e) {
             LOG.debug("LIMIT_UP_HEAT compute failed for {}: {}", code, e.getMessage());

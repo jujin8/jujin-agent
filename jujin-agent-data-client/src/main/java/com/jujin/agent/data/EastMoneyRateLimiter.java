@@ -112,8 +112,8 @@ public final class EastMoneyRateLimiter {
      */
     private void throttle() throws InterruptedException {
         long now = System.nanoTime();
-        long last = lastCallNanos.get();
-        long elapsedMs = (now - last) / 1_000_000;
+        long prev = lastCallNanos.getAndSet(now);
+        long elapsedMs = (now - prev) / 1_000_000;
         long waitMs = minIntervalMs - elapsedMs;
 
         if (waitMs > 0) {
@@ -123,8 +123,6 @@ public final class EastMoneyRateLimiter {
                 Thread.sleep(totalWait);
             }
         }
-
-        lastCallNanos.set(System.nanoTime());
     }
 
     /** Reset throttle timer (e.g. after a long pause in batch processing). */

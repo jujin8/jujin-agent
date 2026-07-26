@@ -40,14 +40,20 @@ public final class LimitUpCache extends JsonlCacheBase {
 
     /** 单日快照 */
     public record Snapshot(LocalDate date, int ztCount, int zbCount, int dtCount,
-                           double breakRate, int maxHeight, Map<Integer, Integer> ladder) {
+                           double breakRate, int maxHeight, Map<Integer, Integer> ladder,
+                           Map<String, Integer> industryHeat) {
         public static Snapshot empty(LocalDate date) {
-            return new Snapshot(date, 0, 0, 0, 0, 0, Map.of());
+            return new Snapshot(date, 0, 0, 0, 0, 0, Map.of(), Map.of());
         }
     }
 
-    /** 追加当日快照（收盘后调用）。 */
+    /** 追加当日快照（收盘后调用）。已存在当天记录则跳过去重。 */
     public void append(Snapshot snap) {
+        // 去重：当日已存在则跳过
+        if (query(snap.date()).isPresent()) {
+            LOG.debug("LimitUpCache: snapshot for {} already exists, skipping", snap.date());
+            return;
+        }
         try {
             var sb = new StringBuilder();
             sb.append("{\"date\":\"").append(snap.date()).append("\"")
@@ -58,13 +64,21 @@ public final class LimitUpCache extends JsonlCacheBase {
               .append(",\"maxHeight\":").append(snap.maxHeight())
               .append(",\"ladder\":{");
             boolean first = true;
-            var sorted = new TreeMap<>(snap.ladder());
-            for (var e : sorted.entrySet()) {
+            var sortedLadder = new TreeMap<>(snap.ladder());
+            for (var e : sortedLadder.entrySet()) {
                 if (!first) sb.append(',');
                 first = false;
                 sb.append('"').append(e.getKey()).append("\":").append(e.getValue());
             }
-            sb.append("}}\n");
+            sb.append("},\"industryHeat\":[");
+            first = true;
+            var sortedHeat = new TreeMap<>(snap.industryHeat());
+            for (var e : sortedHeat.entrySet()) {
+                if (!first) sb.append(',');
+                first = false;
+                sb.append("[\"").append(escapeJson(e.getKey())).append("\",").append(e.getValue()).append("]");
+            }
+            sb.append("]}\n");
 
             Files.createDirectories(cachePath.getParent());
             Files.writeString(cachePath, sb.toString(),
@@ -99,6 +113,11 @@ public final class LimitUpCache extends JsonlCacheBase {
 
     // ── internal ──────────────────────────────
 
+    private static String escapeJson(String s) {
+        if (s == null) return "";
+        return s.replace("\\", "\\\\").replace("\"", "\\\"");
+    }
+
     private List<Snapshot> loadAll() {
         List<Snapshot> result = new ArrayList<>();
         if (!Files.exists(cachePath)) return result;
@@ -126,7 +145,20 @@ public final class LimitUpCache extends JsonlCacheBase {
                             ladder.put(board, count);
                     }
                 }
-                result.add(new Snapshot(date, ztCount, zbCount, dtCount, breakRate, maxHeight, ladder));
+                var heatObj = obj.getArray("industryHeat");
+                Map<String, Integer> industryHeat = new LinkedHashMap<>();
+                if (heatObj != null) {
+                    for (int i = 0; i < heatObj.size(); i++) {
+                        var pair = heatObj.getArray(i);
+                        if (pair != null && pair.size() >= 2) {
+                            String name = pair.getString(0);
+                            Integer count = pair.getInt(1);
+                            if (name != null && count != null)
+                                industryHeat.put(name, count);
+                        }
+                    }
+                }
+                result.add(new Snapshot(date, ztCount, zbCount, dtCount, breakRate, maxHeight, ladder, industryHeat));
             }
         } catch (IOException e) {
             LOG.warn("LimitUpCache loadAll failed: {}", e.getMessage());
