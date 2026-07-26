@@ -3,7 +3,6 @@ package com.jujin.agent.analysis.handler;
 import com.jujin.agent.analyst.*;
 import com.jujin.agent.data.Market;
 import com.jujin.agent.data.db.FinDataStore;
-import com.jujin.freeway.commons.json.JsonObject;
 import com.jujin.freeway.commons.json.JsonUtils;
 import com.jujin.freeway.http.HttpContext;
 import com.jujin.freeway.http.route.RouteHandler;
