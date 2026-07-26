@@ -1,4 +1,4 @@
-# Handoff — jujin-agent Session #4
+# Handoff — jujin-agent Session #5
 
 > 写给下一个没有任何上下文的会话。
 
@@ -6,7 +6,24 @@
 
 ## 当前状态总览
 
-**jujin-agent v0.0.12 + Freeway 1.3.6-SNAPSHOT**。所有模块编译通过，93 个回测测试全绿。
+**jujin-agent v0.0.12 + Freeway 1.3.6-SNAPSHOT**。71 源文件编译通过，93+56 测试全绿。
+
+### 核心架构变化（Session #4–#5）
+
+```
+原始:  AnalyseGraph (830行) = DAG设置 + 7个节点实现 + 反射 + 结果组装 + 编排
+现在:  AnalyseGraph (193行) = DiagnosisEngine 接口 + runGraph 编排
+       ├── GraphSetup (164行)       DAG构建 + 引擎初始化 + 全部 marker 注册
+       ├── PlanMaker (65行)         core:plan
+       ├── TradePlanner (43行)      core:trader
+       ├── PmDecider (74行)         core:pm
+       ├── DataAssembler (88行)     core:collect
+       ├── QualityGuard (84行)      core:quality_gate
+       ├── ResultAssembler (104行)  结果组装（纯函数）
+       ├── ReflectionEngine (136行)  记忆反射
+       ├── LlmNodeRunner (60行)     LLM调用共享工具
+       ├── PipelineContract (472行)  两层契约校验
+       └── contract/ (16文件, 757行)  8对 Input/Output typed wrapper
 
 ### 本次会话全量改进清单
 
@@ -157,8 +174,9 @@ fa backtest --strategy multi --style aggressive  --from 2025-01 --to 2025-06
 1. **不碰策略约定**: 所有基础设施/因子/引擎改动不影响三种策略的核心逻辑风格
 2. **交易日历统一**: 所有策略时间计算改为 TradingCalendar.countTradingDays()
 3. **接口提取原则**: 不因"改动面大"而放弃好设计——PortfolioManager/DataService/DiagnosisEngine 三个核心接口已完成
-4. **AnalyseGraph 暂不拆分**: 60 个 KEY 常量 + FlowContext API 耦合度太高，需先统一契约再做结构提取
-5. **PipelineContract 第二层**: 第一层（启动时校验）→ 第二层（运行时节点级契约校验），`DiagnosisInterceptor.onNodeEnd()` 集成。第三层（FlowContext 访问代理）待定。
+4. **AnalyseGraph 拆分完成**: 830→193 行（-77%）。5 个 DAG 活动节点提取为独立类 + GraphSetup + ResultAssembler + ReflectionEngine + LlmNodeRunner。已不存在 60 个 KEY 常量耦合问题
+5. **PipelineContract 两层**: 第一层（启动时拓扑校验）→ 第二层（运行时 `validateNode` + `DiagnosisInterceptor` 集成）。`nodeContract(marker)` 支持动态辩论/风险节点推导
+6. **渐进式强类型包装**: 16 个 contract Input/Output 类覆盖全部 8 个核心节点。改变 KEY 只影响对应 wrapper，不影响无关节点
 
 ## 运行命令
 
@@ -258,3 +276,64 @@ mvn -Dmaven.repo.local=.m2-all -Dgpg.skip=true install -DskipTests              
 - ✅ 全量 11 模块编译通过
 - ✅ 93 回测测试 + 56 app 测试全部通过
 - Commit `e9df61d`
+
+---
+
+## Session #5 (2026-07-26) — AnalyseGraph 结构提取 + 审计打磨
+
+### 完整提取清单
+
+| 阶段 | 提取内容 | 新增类 | AnalyseGraph 行数 |
+|------|---------|--------|:------:|
+| typed wrapper | 8 Input + 8 Output 类型安全包装 | contract/* (16 文件) | 741 |
+| DAG 节点 | PlanMaker, TradePlanner, PmDecider, DataAssembler, QualityGuard | 5 类 | 620 |
+| 共享工具 | LlmNodeRunner (callLlmNode 替代) | 1 类 | 572 |
+| 记忆反射 | ReflectionEngine (resolvePending/fetchPrice/generateReflection) | 1 类 | 495 |
+| DAG 装配 | GraphSetup (buildGraph/ensureReady/registerMarkers + 20+ 组件) | 1 类 | 390 |
+| 结果组装 | ResultAssembler (buildResult/buildDebateText/buildRiskSummary) | 1 类 | 278 |
+| 死字段清理 | 6 个注入字段移除 (deepLlm/thinkingLlm/klineRepo/store/dataService/fastLlm) | — | 193 |
+| **最终** | | **10 新类 + 16 contract** | **193 (-77%)** |
+
+### 死字段去向
+
+| 字段 | 原用途 | 迁入 |
+|------|--------|------|
+| `deepLlm` | makePlan | PlanMaker + 已在 ResearchManager/DebateNeutral/Observer/CatalystHunter 中 |
+| `fastLlm` | trade + generateReflection | TradePlanner + ReflectionEngine + 7 分析师 + AssumptionExtractor + DebateBullBear/Risk |
+| `thinkingLlm` | finalDecide | PmDecider |
+| `klineRepo` | collectData + fetchPrice | DataAssembler + ReflectionEngine |
+| `dataService` | collectData | DataAssembler |
+| `store` | collectData | DataAssembler |
+
+### 结构修复
+
+| 问题 | 修复 |
+|------|------|
+| QualityGateService 1:1 委托 | 合并到 QualityGuard，删除 QualityGateService |
+| dataFeed/TencentQuoteClient 死引用 | 从 AnalyseGraph 删除 |
+| contract 包循环依赖 debate 子包 | PlanInput.buildContext() 不再引 DebateNeutral/Observer/CatalystHunter |
+| 7 分析师注册 7 行重复 | 改为 analystMap + AnalystRegistry.ALL 循环 |
+| ManagerInput 不完整（4 ctx.getAs 绕过） | 补全 qualityFailures/structuredFinancials/styleCtx |
+| isStructural 重复定义 | DiagnosisInterceptor 委托 PipelineContract.isStructural() |
+| PlanMaker 死字段 riskRounds | 删除 |
+| PipelineContract.activeMarkers(Graph) 死方法 | 删除 |
+
+### 审计打磨
+
+| 类别 | 数量 |
+|------|:--:|
+| 死字段/死方法 | 8 |
+| 死 import | 20+ |
+| 过期 Javadoc | 8 处 |
+| 方法重排 | AnalyseGraph 全文 |
+
+### 最终 AnalyseGraph 结构
+
+```
+AnalyseGraph (193 行)
+├── 字段 × 7 — investStyle, memory, eventBus, graphSetup, resultAssembler,
+│               engine, reflectionEngine
+├── DiagnosisEngine 接口 (~80 行) — diagnose × 7, diagnoseLight × 4, diagnoseWithDate
+├── Reflection 委托 (~8 行) — resolvePending × 2, resolveAllPending
+└── runGraph (~70 行) — 上下文设置 → ensureReady → eval → 事件 → memory → 结果
+```
