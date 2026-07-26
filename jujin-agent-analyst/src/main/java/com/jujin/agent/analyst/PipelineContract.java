@@ -1,7 +1,6 @@
 package com.jujin.agent.analyst;
 
 import com.jujin.freeway.flow.FlowContext;
-import com.jujin.freeway.flow.Graph;
 import com.jujin.freeway.flow.Node;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -343,23 +342,6 @@ public final class PipelineContract {
         }
 
         return Contract.empty();
-    }
-
-    /**
-     * 从 DAG 提取所有活跃节点 marker。
-     *
-     * <p>遍历 DAG 中每个 activity 节点，从 task 字段提取 {@code !markerName}。
-     * 用于 {@link #validate(Set)} 的第一层校验标注。
-     */
-    public static Set<String> activeMarkers(Graph graph) {
-        var markers = new HashSet<String>();
-        for (var node : graph.getNodes().values()) {
-            if (isStructural(node)) continue;
-            String task = node.getMetaAsString("task");
-            if (task == null || !task.startsWith("!")) continue;
-            markers.add(task.substring(1)); // 去掉 "!" 前缀
-        }
-        return Collections.unmodifiableSet(markers);
     }
 
     /** 判断是否为结构性/路由节点（无业务逻辑）。 */
