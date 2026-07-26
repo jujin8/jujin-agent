@@ -241,6 +241,7 @@ public final class DataModule implements ModuleEx {
                 closeCache(c, SectorCache.class);
                 closeCache(c, AnnouncementsCache.class);
                 closeCache(c, ConsensusCache.class);
+                closeCache(c, LimitUpCache.class);
             }
             private void closeCache(Container c, Class<? extends JsonlCacheBase> type) {
                 try {

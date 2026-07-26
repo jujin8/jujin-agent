@@ -546,8 +546,7 @@ public final class FactorEngine {
     }
 
     /** 匹配个股概念标签与行业涨停分布，0-100归一化。 */
-    private double matchIndustryHeat(String code, Map<String, Integer> industryCount) {
-        var tags = sectorHeatService.getConceptTags(code);
+    private double matchIndustryHeat(List<String> tags, Map<String, Integer> industryCount) {
         int maxCount = 0;
         for (String tag : tags) {
             for (var e : industryCount.entrySet()) {
@@ -570,6 +569,7 @@ public final class FactorEngine {
      */
     void computeLimitUpFactors(String code, LocalDate asOf, Map<Factor, Double> f) {
         boolean isToday = asOf.equals(LocalDate.now());
+        var tags = sectorHeatService.getConceptTags(code);
 
         // 1. LIMIT_UP_HEAT: 个股概念中涨停家数最多的板块归一化
         try {
@@ -583,14 +583,14 @@ public final class FactorEngine {
                         if (!s.industry().isBlank())
                             industryCount.merge(s.industry(), 1, Integer::sum);
                     }
-                    double heat = matchIndustryHeat(code, industryCount);
+                    double heat = matchIndustryHeat(tags, industryCount);
                     f.put(Factor.LIMIT_UP_HEAT, heat);
                 }
             } else {
                 // 回测模式：从 LimitUpCache 读历史行业分布
                 var snap = limitUpCache.query(asOf);
                 if (snap.isPresent() && !snap.get().industryHeat().isEmpty()) {
-                    double heat = matchIndustryHeat(code, snap.get().industryHeat());
+                    double heat = matchIndustryHeat(tags, snap.get().industryHeat());
                     f.put(Factor.LIMIT_UP_HEAT, heat);
                 }
             }
@@ -649,7 +649,6 @@ public final class FactorEngine {
                 // 匹配个股概念标签与 Top-3 题材
                 double alignment = 0;
                 if (!topReasons.isEmpty()) {
-                    var tags = sectorHeatService.getConceptTags(code);
                     int matches = 0;
                     for (String tag : tags) {
                         for (String reason : topReasons) {

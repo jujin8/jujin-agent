@@ -10,7 +10,6 @@ import org.slf4j.LoggerFactory;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.StandardOpenOption;
 import java.time.LocalDate;
 import java.util.*;
 
@@ -49,12 +48,14 @@ public final class LimitUpCache extends JsonlCacheBase {
 
     /** 追加当日快照（收盘后调用）。已存在当天记录则跳过去重。 */
     public void append(Snapshot snap) {
-        // 去重：当日已存在则跳过
         if (query(snap.date()).isPresent()) {
             LOG.debug("LimitUpCache: snapshot for {} already exists, skipping", snap.date());
             return;
         }
-        try {
+        appendAsync(cachePath, serialize(snap));
+    }
+
+    private String serialize(Snapshot snap) {
             var sb = new StringBuilder();
             sb.append("{\"date\":\"").append(snap.date()).append("\"")
               .append(",\"ztCount\":").append(snap.ztCount())
@@ -79,13 +80,7 @@ public final class LimitUpCache extends JsonlCacheBase {
                 sb.append("[\"").append(escapeJson(e.getKey())).append("\",").append(e.getValue()).append("]");
             }
             sb.append("]}\n");
-
-            Files.createDirectories(cachePath.getParent());
-            Files.writeString(cachePath, sb.toString(),
-                StandardOpenOption.CREATE, StandardOpenOption.APPEND);
-        } catch (IOException e) {
-            LOG.warn("LimitUpCache append failed: {}", e.getMessage());
-        }
+            return sb.toString();
     }
 
     /** 查询最近 N 天的快照集合（按日期升序）。 */
