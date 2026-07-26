@@ -48,15 +48,8 @@ public final class AnalyseGraph implements DiagnosisEngine {
     // DiagnosisEngine interface
     // ═══════════════════════════════════════════════════════════════
 
-    public DiagnosisResult diagnose(String ticker) { return diagnose(ticker, Market.CN, null); }
-
     public DiagnosisResult diagnose(String ticker, Market market) {
-        return diagnose(ticker, market, null);
-    }
-
-    public DiagnosisResult diagnose(String ticker, Market market,
-                                     DiagnosisEvent.Listener listener) {
-        return diagnose(ticker, market, listener, null);
+        return diagnose(ticker, market, null, null);
     }
 
     public DiagnosisResult diagnose(String ticker, Market market,
@@ -69,22 +62,9 @@ public final class AnalyseGraph implements DiagnosisEngine {
         return runGraph(code, market, "full", listener, investStyleOverride);
     }
 
-    public DiagnosisResult diagnose(StockIdentity stock) {
-        return diagnose(stock.code(), stock.market(), null);
-    }
-
-    public DiagnosisResult diagnose(StockIdentity stock, DiagnosisEvent.Listener listener,
-                                     String investStyleOverride) {
-        return diagnose(stock.code(), stock.market(), listener, investStyleOverride);
-    }
 
     public DiagnosisResult diagnoseLight(String ticker, Market market) {
-        return diagnoseLight(ticker, market, null);
-    }
-
-    public DiagnosisResult diagnoseLight(String ticker, Market market,
-                                         DiagnosisEvent.Listener listener) {
-        return diagnoseLight(ticker, market, listener, null);
+        return diagnoseLight(ticker, market, null, null);
     }
 
     public DiagnosisResult diagnoseLight(String ticker, Market market,
@@ -93,10 +73,6 @@ public final class AnalyseGraph implements DiagnosisEngine {
         final String code = resolved != null ? resolved : TickerNormalizer.normalize(ticker, market);
         LOG.info("Starting LIGHT diagnosis for {} ({})", ticker, code);
         return runGraph(code, market, "light", listener, investStyleOverride);
-    }
-
-    public DiagnosisResult diagnoseLight(StockIdentity stock, DiagnosisEvent.Listener listener) {
-        return diagnoseLight(stock.code(), stock.market(), listener);
     }
 
     public DiagnosisResult diagnoseWithDate(String ticker, Market market, LocalDate backtestDate) {
@@ -117,10 +93,6 @@ public final class AnalyseGraph implements DiagnosisEngine {
     // ═══════════════════════════════════════════════════════════════
     // Reflection (DiagnosisEngine interface)
     // ═══════════════════════════════════════════════════════════════
-
-    public void resolvePending(String code, Market market, DiagnosisMemory.PastEntry pending) {
-        reflectionEngine.resolvePending(code, market, pending);
-    }
 
     public void resolvePending(String code, Market market, DiagnosisMemory.PastEntry pending,
                                String investStyle) {
