@@ -15,6 +15,7 @@ import com.jujin.agent.analyst.contract.TraderInput;
 import com.jujin.agent.analyst.contract.TraderOutput;
 import com.jujin.agent.data.DiagnosticContext;
 import com.jujin.agent.data.MetricEvent;
+import com.jujin.agent.analyst.PlanMaker;
 import com.jujin.agent.data.*;
 import com.jujin.agent.analyst.debate.DebateBullBear;
 import com.jujin.agent.analyst.debate.DebateSummarizer;
@@ -84,6 +85,7 @@ public final class AnalyseGraph implements DiagnosisEngine {
     @Inject private AnalystPolicy policyAnalyst;
     @Inject private AnalystLockup lockupAnalyst;
     @Inject private AnalystHotMoney hotMoneyAnalyst;
+    @Inject private PlanMaker planMaker;
     @Inject private ResearchManager researchManager;
     @Inject private DebateBullBear debateManager;
     @Inject private DebateRisk riskDebate;
@@ -289,7 +291,7 @@ public final class AnalyseGraph implements DiagnosisEngine {
         idx.register((c, n) -> assumptionExtractor.extract(c), Set.of("core:assumptions"));
         idx.register((c, n) -> researchManager.synthesize(c),  Set.of("core:manager"));
         idx.register((c, n) -> catalystHunter.hunt(c),         Set.of("core:catalyst"));
-        idx.register(this::makePlan,               Set.of("core:plan"));
+        idx.register(planMaker::accept,              Set.of("core:plan"));
         idx.register(this::trade,                  Set.of("core:trader"));
         idx.register((c, n) -> completenessGate.check(c), Set.of("core:completeness"));
         idx.register(this::finalDecide,            Set.of("core:pm"));
@@ -682,25 +684,6 @@ public final class AnalyseGraph implements DiagnosisEngine {
             ctx.stop();
             return null;
         }
-    }
-
-    private void makePlan(FlowContext ctx, Node node) {
-        var input = new PlanInput(ctx);
-        var result = callLlmNode(ctx, "投资计划", deepLlm, DiagnosisPrompts.plan(input.market()),
-            () -> input.styleCtx() + "\n\n" + input.buildContext(debateRounds, riskRounds),
-            msg -> PlanOutput.commitError(ctx, msg),
-            "plan");
-        if (result == null) return;
-        PlanOutput.commit(ctx, new PlanOutput.PlanResult(
-            NodeOutput.nv(result, KEY.LLM_PLAN, "投资计划生成失败"),
-            NodeOutput.nv(result, KEY.LLM_PLAN_ENTRY_RANGE, ""),
-            NodeOutput.nv(result, KEY.LLM_PLAN_STOP_LOSS, ""),
-            NodeOutput.nv(result, KEY.LLM_PLAN_TARGET, ""),
-            NodeOutput.nv(result, KEY.LLM_PLAN_HORIZON, "中期"),
-            NodeOutput.nv(result, KEY.LLM_PLAN_RISK_REWARD, "中性"),
-            result.get(KEY.LLM_PLAN_CATALYSTS) != null
-                ? result.get(KEY.LLM_PLAN_CATALYSTS).toString() : null,
-            NodeOutput.nv(result, KEY.LLM_PLAN_OVERALL_BIAS, "neutral")));
     }
 
     private void trade(FlowContext ctx, Node node) {
