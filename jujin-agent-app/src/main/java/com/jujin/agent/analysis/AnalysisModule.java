@@ -164,6 +164,8 @@ public final class AnalysisModule implements ModuleEx {
             .to(com.jujin.agent.analyst.DataAssembler.class);
         b.bind(com.jujin.agent.analyst.QualityGuard.class)
             .to(com.jujin.agent.analyst.QualityGuard.class);
+        b.bind(com.jujin.agent.analyst.ReflectionEngine.class)
+            .to(com.jujin.agent.analyst.ReflectionEngine.class);
         b.bind(SearchRouter.class).to(SearchRouter.class);
         b.bind(DiagnosisReplayService.class).to(DiagnosisReplayService.class);
         // LLM client bindings (fast / deep / thinking)

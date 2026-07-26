@@ -107,6 +107,7 @@ public final class AnalyseGraph implements DiagnosisEngine {
     @Inject private TencentQuoteClient quoteClient;
     @Inject private DataService dataService;
     @Inject private FlowEngine engine;
+    @Inject private ReflectionEngine reflectionEngine;
     private volatile boolean engineReady;
     private volatile Graph cachedGraph;
 
@@ -131,89 +132,22 @@ public final class AnalyseGraph implements DiagnosisEngine {
     // ═══════════════════════════════════════════════════════════════
 
     /**
-     * Resolve a pending decision: fetch current price vs decision-date price,
-     * compute raw + alpha returns, generate LLM reflection, store in memory.
+     * Resolve a pending decision — delegated to {@link ReflectionEngine}.
      * Public for manual reflection API (called from handler).
      */
     public void resolvePending(String code, Market market, DiagnosisMemory.PastEntry pending) {
-        resolvePending(code, market, pending, pending.investStyle());
+        reflectionEngine.resolvePending(code, market, pending);
     }
 
-    /** Resolve pending with explicit investStyle for reflection continuity. */
+    /** Resolve pending with explicit investStyle — delegated to {@link ReflectionEngine}. */
     public void resolvePending(String code, Market market, DiagnosisMemory.PastEntry pending,
                                String investStyle) {
-        LocalDate decisionDate = LocalDate.parse(pending.date());
-        final BigDecimal priceNow = fetchCurrentPrice(code, market);
-        final BigDecimal priceThen = fetchPriceAtDate(code, market, decisionDate);
-        if (priceNow == null || priceThen == null || priceThen.signum() == 0) return;
-
-        double rawReturn = priceNow.subtract(priceThen)
-            .divide(priceThen, 4, RoundingMode.HALF_UP).doubleValue();
-        double alphaReturn = rawReturn - fetchBenchmarkReturn(market, decisionDate);
-        int holdingDays = (int) ChronoUnit.DAYS.between(decisionDate, LocalDate.now());
-
-        String style = investStyle != null ? investStyle : pending.investStyle();
-        try {
-            String reflection = generateReflection(pending, rawReturn, alphaReturn, holdingDays,
-                memory != null ? memory.getLastReflection(code, style) : null, style);
-            memory.resolve(code, style, new DiagnosisMemory.Outcome(rawReturn, alphaReturn, holdingDays, reflection));
-            LOG.info("Reflection resolved for {}: raw={:+.1%}", code, rawReturn * 100);
-        } catch (Exception e) {
-            LOG.warn("Reflection generation failed for {}: {}", code, e.getMessage());
-        }
+        reflectionEngine.resolvePending(code, market, pending, investStyle);
     }
 
-    private BigDecimal fetchCurrentPrice(String code, Market market) {
-        try {
-            var bars = klineRepo.query(code, market,
-                    LocalDate.now().minusDays(5), LocalDate.now());
-            return !bars.isEmpty() ? bars.get(bars.size() - 1).close() : null;
-        } catch (Exception e) { return null; }
-    }
-
-    /** Fetch close price closest to (and on or before) the given date. */
-    private BigDecimal fetchPriceAtDate(String code, Market market, LocalDate date) {
-        try {
-            var bars = klineRepo.query(code, market, date.minusDays(5), date.plusDays(1));
-            return !bars.isEmpty() ? bars.get(bars.size() - 1).close() : null;
-        } catch (Exception e) { return null; }
-    }
-
-    /** Market benchmark return over the same period. Falls back to 0 if benchmark data unavailable. */
-    private double fetchBenchmarkReturn(Market market, LocalDate fromDate) {
-        String benchCode = switch (market) {
-            case US -> "SPY";
-            case CN -> "000300";
-            case HK -> "HSI";
-        };
-        try {
-            BigDecimal thenPrice = fetchPriceAtDate(benchCode, market, fromDate);
-            BigDecimal nowPrice = fetchCurrentPrice(benchCode, market);
-            if (thenPrice == null || nowPrice == null || thenPrice.signum() == 0) return 0;
-            return nowPrice.subtract(thenPrice).divide(thenPrice, 4, RoundingMode.HALF_UP).doubleValue();
-        } catch (Exception e) {
-            LOG.debug("Benchmark unavailable for {}: {}", market, e.getMessage());
-            return 0;
-        }
-    }
-
-
-    /** Resolve all pending memory entries (for automated batch reflection). */
+    /** Resolve all pending memory entries — delegated to {@link ReflectionEngine}. */
     public void resolveAllPending() {
-        if (memory == null) return;
-        int count = 0;
-        for (var entry : memory.listEntries()) {
-            if (!entry.pending()) continue;
-            try {
-                Market market = entry.market() != null
-                    ? Market.valueOf(entry.market()) : Market.CN;
-                resolvePending(entry.ticker(), market, entry, entry.investStyle());
-                count++;
-            } catch (Exception e) {
-                LOG.warn("Auto-reflect failed for {}: {}", entry.ticker(), e.getMessage());
-            }
-        }
-        if (count > 0) LOG.info("Auto-reflect resolved {} pending entries", count);
+        reflectionEngine.resolveAllPending();
     }
 
     public DiagnosisResult diagnose(String ticker) { return diagnose(ticker, Market.CN, null); }
@@ -446,17 +380,6 @@ public final class AnalyseGraph implements DiagnosisEngine {
     // ═══════════════════════════════════════════════════════════════
     // Collect
     // ═══════════════════════════════════════════════════════════════
-
-    /** Generate LLM reflection on a past decision given the actual outcome. */
-    private String generateReflection(DiagnosisMemory.PastEntry e,
-                                       double raw, double alpha, int days,
-                                       String prevReflection, String investStyle) {
-        return DiagnosisPrompts.generateReflection(fastLlm,
-            e.ticker(), e.decision(), e.confidence(),
-            raw, alpha, days,
-            e.reasoning(), e.reportsJson(),
-            prevReflection, investStyle);
-    }
 
     // ═══════════════════════════════════════════════════════════════
     // Manager
