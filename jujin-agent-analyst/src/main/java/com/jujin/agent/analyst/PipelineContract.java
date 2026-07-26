@@ -1,84 +1,490 @@
 package com.jujin.agent.analyst;
 
+import com.jujin.freeway.flow.FlowContext;
 import com.jujin.freeway.flow.Graph;
+import com.jujin.freeway.flow.Node;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 import java.util.*;
+import java.util.stream.Collectors;
 
 /**
- * 管线数据契约 — 文档化每个 DAG 节点的 FlowContext 读写依赖。
- * 启动时调用 {@link #validate(Graph)} 校验拓扑完整性。
+ * 管线数据契约 — 文档化并校验每个 DAG 节点的 FlowContext 读写依赖。
+ *
+ * <h3>第一层 — 启动时静态校验</h3>
+ * {@link #validate(Set)} 在引擎启动时确保每个 consumed key 有对应 producer，
+ * 每个 produced key 至少有一个 downstream consumer。
+ *
+ * <h3>第二层 — 运行时节点校验</h3>
+ * {@link #validateNode(FlowContext, String)} 在每个节点完成后调用，
+ * 检查该节点声明的 produced keys 是否已写入（非 null），
+ * 以及该节点声明的 consumed keys 在上游是否可用。
+ *
+ * <p>系统注入的 KEY（CODE, MARKET, NAME, LISTENER 等）始终可用，不在 consumed 中声明。
+ * 动态节点（辩论轮次 bull_N/bear_N、风险轮次 risk_agg_N/risk_con_N/risk_neu_N）
+ * 通过 {@link #nodeContract(String)} 动态推导 key 模式。
+ *
+ * <p>校验模式：默认 {@link Mode#WARN}，可通过 {@link #setMode(Mode)} 切换。
  */
 public final class PipelineContract {
 
+    private static final Logger LOG = LoggerFactory.getLogger(PipelineContract.class);
+
     private PipelineContract() {}
 
-    /** 生产者：节点 → 写入 FlowContext 的 KEY。 */
+    /** 校验门控模式。 */
+    public enum Mode { QUIET, WARN, ERROR }
+
+    private static volatile Mode mode = Mode.WARN;
+
+    /** 设置校验门控模式（线程安全）。 */
+    public static void setMode(Mode m) { mode = m; }
+    public static Mode getMode() { return mode; }
+
+    /** 系统注入的 KEY — 由 runGraph 写入，非 DAG 节点产出，始终可用。 */
+    public static final Set<String> SYSTEM_KEYS = Set.of(
+        KEY.CODE, KEY.MARKET, KEY.NAME, KEY.LISTENER,
+        KEY.MODE, KEY.BACKTEST_DATE,
+        KEY.INVEST_STYLE_CTX, KEY.INVEST_STYLE_ID,
+        KEY.STOCK_IDENTITY, KEY.STOCK_INFO,
+        KEY.BARS, KEY.DATA_SESSION, KEY.DATA_STORE);
+
+    // ═══════════════════════════════════════════════════════════════
+    // 第一层：静态 produced / consumed 映射
+    // ═══════════════════════════════════════════════════════════════
+
+    /**
+     * 生产者：节点 marker → 写入 FlowContext 的 KEY。
+     * 仅包含静态节点，动态辩论/风险节点由 {@link #nodeContract(String)} 处理。
+     */
     public static Map<String, Set<String>> produced() {
         var m = new LinkedHashMap<String, Set<String>>();
-        m.put("core:collect", Set.of(KEY.NAME, KEY.BARS, KEY.STOCK_IDENTITY, KEY.STOCK_INFO,
-            KEY.VOLATILITY_METRICS, KEY.TECHNICAL_SUMMARY, KEY.QUOTE_PE, KEY.QUOTE_PB));
-        m.put("analyst:market", Set.of(KEY.summary("market"), KEY.sentiment("market")));
-        m.put("analyst:fundamentals", Set.of(KEY.summary("fundamentals"), KEY.sentiment("fundamentals"), KEY.STRUCTURED_FINANCIALS));
-        m.put("analyst:sentiment", Set.of(KEY.summary("sentiment"), KEY.sentiment("sentiment")));
-        m.put("analyst:news", Set.of(KEY.summary("news"), KEY.sentiment("news")));
-        m.put("core:quality_gate", Set.of(KEY.QUALITY_SUMMARY, KEY.QUALITY_FAILURE_COUNT));
-        m.put("core:manager", Set.of(KEY.THESIS));
-        m.put("core:assumption", Set.of(KEY.ASSUMPTIONS, KEY.ASSUMPTION_RISKS));
-        m.put("core:catalyst", Set.of(KEY.CATALYST_EVENTS, KEY.CATALYST_NEAR_TERM_WATCH));
-        m.put("core:plan", Set.of(KEY.INVESTMENT_PLAN));
-        m.put("core:trader", Set.of(KEY.TRADER_PLAN));
-        m.put("core:pm", Set.of(KEY.PM_DECISION, KEY.PM_CONFIDENCE, KEY.PM_REASONING, KEY.PM_POSITION));
-        return Collections.unmodifiableMap(m);
-    }
 
-    /** 消费者：节点 → 从 FlowContext 读取的 KEY。 */
-    public static Map<String, Set<String>> consumed() {
-        var m = new LinkedHashMap<String, Set<String>>();
-        m.put("core:quality_gate", Set.of(KEY.CODE, KEY.MARKET, KEY.BARS));
-        m.put("core:manager", Set.of(
-            KEY.summary("market"), KEY.summary("fundamentals"),
-            KEY.summary("sentiment"), KEY.summary("news"),
-            KEY.TECHNICAL_SUMMARY, KEY.QUOTE_PE, KEY.QUOTE_PB, KEY.STRUCTURED_FINANCIALS));
-        m.put("core:assumption", Set.of(KEY.THESIS));
-        m.put("core:catalyst", Set.of(KEY.THESIS, KEY.BARS, KEY.CODE));
-        m.put("core:plan", Set.of(KEY.QUALITY_SUMMARY, KEY.INVEST_STYLE_CTX, KEY.CODE, KEY.MARKET));
-        m.put("core:trader", Set.of(KEY.INVESTMENT_PLAN, KEY.INVEST_STYLE_CTX, KEY.CODE, KEY.MARKET));
-        m.put("core:pm", Set.of(KEY.INVESTMENT_PLAN, KEY.TRADER_PLAN, KEY.QUALITY_SUMMARY,
-            KEY.INVEST_STYLE_CTX, KEY.CODE, KEY.MARKET));
-        return Collections.unmodifiableMap(m);
-    }
-
-    /** 校验每个标记的读写 KEY 是否有生产者/消费者。 */
-    public static void validate(Set<String> activeMarkers) {
-        var prod = produced();
-        var cons = consumed();
-        var producedKeys = new HashSet<String>();
-        for (var keys : prod.values()) producedKeys.addAll(keys);
-        // 系统注入 KEY（由 runGraph 写入，非 DAG 节点产出）
-        producedKeys.addAll(Set.of(KEY.CODE, KEY.MARKET, KEY.NAME, KEY.LISTENER,
-            KEY.MODE, KEY.BACKTEST_DATE, KEY.INVEST_STYLE_CTX, KEY.INVEST_STYLE_ID,
-            KEY.STOCK_IDENTITY, KEY.STOCK_INFO, KEY.BARS,
+        // ── 数据采集 ──
+        m.put("core:collect", Set.of(
+            KEY.NAME, KEY.BARS, KEY.STOCK_IDENTITY, KEY.STOCK_INFO,
+            KEY.VOLATILITY_METRICS, KEY.TECHNICAL_SUMMARY,
+            KEY.WEEKLY_SUMMARY, KEY.MONTHLY_SUMMARY,
+            KEY.QUOTE_PE, KEY.QUOTE_PE_TTM, KEY.QUOTE_PB,
             KEY.DATA_SESSION, KEY.DATA_STORE));
 
+        // ── 7 位分析师 ──
+        for (var a : AnalystRegistry.ALL) {
+            var keys = new HashSet<>(Set.of(
+                KEY.summary(a.role()),
+                KEY.sentiment(a.role()),
+                KEY.confidence(a.role())));
+            // fundamentals 额外产出结构化财务数据
+            if ("fundamentals".equals(a.role())) {
+                keys.add(KEY.STRUCTURED_FINANCIALS);
+            }
+            m.put("analyst:" + a.role(), Collections.unmodifiableSet(keys));
+        }
+
+        // ── 核心节点 ──
+        m.put("core:quality_gate", Set.of(
+            KEY.QUALITY_SUMMARY, KEY.QUALITY_FAILURE_COUNT));
+        m.put("core:manager", Set.of(
+            KEY.THESIS, KEY.THESIS_CONFLICTS));
+        m.put("core:assumptions", Set.of(
+            KEY.ASSUMPTIONS, KEY.ASSUMPTION_RISKS));
+        m.put("core:catalyst", Set.of(
+            KEY.CATALYST_EVENTS, KEY.CATALYST_NEAR_TERM_WATCH));
+        m.put("core:plan", Set.of(
+            KEY.INVESTMENT_PLAN,
+            KEY.LLM_PLAN_ENTRY_RANGE, KEY.LLM_PLAN_STOP_LOSS,
+            KEY.LLM_PLAN_TARGET, KEY.LLM_PLAN_HORIZON,
+            KEY.LLM_PLAN_RISK_REWARD, KEY.LLM_PLAN_CATALYSTS));
+        m.put("core:trader", Set.of(KEY.TRADER_PLAN));
+        m.put("core:neutral_debate", Set.of(
+            KEY.NEUTRAL_NET_TILT, KEY.NEUTRAL_STRONGER_SIDE,
+            KEY.NEUTRAL_AGREEMENT, KEY.NEUTRAL_DISAGREEMENT,
+            KEY.NEUTRAL_BULL_STRONGEST, KEY.NEUTRAL_BEAR_STRONGEST,
+            KEY.NEUTRAL_BLIND_SPOTS, KEY.NEUTRAL_ADVICE,
+            KEY.NEUTRAL_CONFIDENCE));
+        m.put("core:observer", Set.of(
+            KEY.OBSERVER_INSIGHT, KEY.OBSERVER_INVERSION,
+            KEY.OBSERVER_FLAWS, KEY.OBSERVER_PRINCIPLES,
+            KEY.OBSERVER_QUALITY, KEY.OBSERVER_ADVICE));
+        m.put("core:pm", Set.of(
+            KEY.PM_DECISION, KEY.PM_CONFIDENCE,
+            KEY.PM_REASONING, KEY.PM_POSITION));
+
+        // completeness 不产出持久性 data key（只校验）
+        // 每个节点的 summary/sentiment 由 NodeOutput.put() 产出
+        return Collections.unmodifiableMap(m);
+    }
+
+    /**
+     * 消费者：节点 marker → 从 FlowContext 读取的 KEY。
+     * 仅包含数据依赖（非系统注入 KEY）。
+     * 动态辩论/风险节点由 {@link #nodeContract(String)} 处理。
+     */
+    public static Map<String, Set<String>> consumed() {
+        var m = new LinkedHashMap<String, Set<String>>();
+
+        // ── 数据采集（读系统注入）─ 无数据依赖
+
+        // ── 7 位分析师 ── 各自读不同的数据分类
+        m.put("analyst:market", Set.of(
+            KEY.BARS, KEY.TECHNICAL_SUMMARY,
+            KEY.WEEKLY_SUMMARY, KEY.MONTHLY_SUMMARY,
+            KEY.STOCK_IDENTITY, KEY.STOCK_INFO));
+        m.put("analyst:fundamentals", Set.of(
+            KEY.TECHNICAL_SUMMARY,
+            KEY.QUOTE_PE, KEY.QUOTE_PE_TTM, KEY.QUOTE_PB,
+            KEY.CAT_FUNDAMENTALS, KEY.CAT_CONTEXT,
+            KEY.STOCK_IDENTITY, KEY.STOCK_INFO));
+        m.put("analyst:sentiment", Set.of(
+            KEY.CAT_NEWS, KEY.CAT_SENTIMENT,
+            KEY.STOCK_IDENTITY, KEY.STOCK_INFO));
+        m.put("analyst:news", Set.of(
+            KEY.CAT_NEWS,
+            KEY.STOCK_IDENTITY, KEY.STOCK_INFO));
+        m.put("analyst:policy", Set.of(
+            KEY.CAT_NEWS, KEY.CAT_CONTEXT,
+            KEY.STOCK_IDENTITY, KEY.STOCK_INFO));
+        m.put("analyst:lockup", Set.of(
+            KEY.CAT_NEWS, KEY.CAT_POLICY,
+            KEY.STOCK_IDENTITY, KEY.STOCK_INFO));
+        m.put("analyst:hot_money", Set.of(
+            KEY.CAT_FLOW, KEY.CAT_NEWS, KEY.CAT_CONTEXT,
+            KEY.STOCK_IDENTITY, KEY.STOCK_INFO));
+
+        // ── 质量闸 ── 读所有分析师的 summary
+        var qgReads = new HashSet<String>();
+        for (var a : AnalystRegistry.ALL) qgReads.add(KEY.summary(a.role()));
+        m.put("core:quality_gate", Collections.unmodifiableSet(qgReads));
+
+        // ── 研报综合 ── 读分析师产出 + 结构化财务
+        var mgrReads = new HashSet<String>();
+        mgrReads.add(KEY.QUALITY_FAILURE_COUNT);
+        mgrReads.add(KEY.STRUCTURED_FINANCIALS);
+        mgrReads.add(KEY.TECHNICAL_SUMMARY);
+        mgrReads.add(KEY.QUOTE_PE);
+        mgrReads.add(KEY.QUOTE_PB);
+        for (var a : AnalystRegistry.ALL) {
+            mgrReads.add(KEY.summary(a.role()));
+            mgrReads.add(KEY.sentiment(a.role()));
+        }
+        m.put("core:manager", Collections.unmodifiableSet(mgrReads));
+
+        // ── 假设评估 ──
+        m.put("core:assumptions", Set.of(
+            KEY.THESIS, KEY.QUALITY_SUMMARY));
+
+        // ── 催化事件 ──
+        m.put("core:catalyst", Set.of(
+            KEY.THESIS, KEY.CAT_FUNDAMENTALS,
+            KEY.STOCK_IDENTITY, KEY.STOCK_INFO));
+
+        // ── 中立方裁判 ── 读所有辩论产出
+        m.put("core:neutral_debate", Set.of(
+            KEY.THESIS, KEY.QUALITY_SUMMARY));
+
+        // ── 观察员 ── 读辩论 + 中立 + 计划 + 交易方案
+        m.put("core:observer", Set.of(
+            KEY.THESIS, KEY.INVESTMENT_PLAN, KEY.TRADER_PLAN,
+            KEY.BARS, KEY.TECHNICAL_SUMMARY,
+            KEY.AIGU_FACTOR_DATA));
+
+        // ── 投资计划 ── 读分析师 + 技术 + 估值 + thesis
+        // 在 full 模式下还读 NEUTRAL_*、OBSERVER_*、CATALYST_*、辩论产出（动态 key）
+        var planReads = new HashSet<>(Set.of(
+            KEY.THESIS, KEY.INVEST_STYLE_CTX,
+            KEY.TECHNICAL_SUMMARY,
+            KEY.QUOTE_PE, KEY.QUOTE_PE_TTM, KEY.QUOTE_PB,
+            KEY.NEUTRAL_NET_TILT, KEY.NEUTRAL_STRONGER_SIDE,
+            KEY.NEUTRAL_AGREEMENT, KEY.NEUTRAL_DISAGREEMENT,
+            KEY.NEUTRAL_BULL_STRONGEST, KEY.NEUTRAL_BEAR_STRONGEST,
+            KEY.NEUTRAL_BLIND_SPOTS, KEY.NEUTRAL_ADVICE,
+            KEY.NEUTRAL_CONFIDENCE,
+            KEY.OBSERVER_INSIGHT, KEY.OBSERVER_INVERSION,
+            KEY.OBSERVER_FLAWS, KEY.OBSERVER_PRINCIPLES,
+            KEY.OBSERVER_QUALITY, KEY.OBSERVER_ADVICE,
+            KEY.CATALYST_EVENTS, KEY.CATALYST_NEAR_TERM_WATCH));
+        m.put("core:plan", Collections.unmodifiableSet(planReads));
+
+        // ── 交易方案 ──
+        m.put("core:trader", Set.of(
+            KEY.INVESTMENT_PLAN,
+            KEY.LLM_PLAN_ENTRY_RANGE, KEY.LLM_PLAN_STOP_LOSS,
+            KEY.LLM_PLAN_TARGET, KEY.LLM_PLAN_HORIZON));
+
+        // ── 完整性校验 ──
+        m.put("core:completeness", DiagnosisCheckpoint.prePmKeys());
+
+        // ── 最终决策 ── 几乎读全部（含中立/观察员/催化/假设）
+        var pmReads = new HashSet<>(Set.of(
+            KEY.THESIS, KEY.INVEST_STYLE_ID,
+            KEY.INVESTMENT_PLAN, KEY.TRADER_PLAN,
+            KEY.TECHNICAL_SUMMARY,
+            KEY.QUOTE_PE, KEY.QUOTE_PE_TTM, KEY.QUOTE_PB,
+            KEY.STRUCTURED_FINANCIALS,
+            KEY.VOLATILITY_METRICS,
+            KEY.ASSUMPTIONS, KEY.ASSUMPTION_RISKS,
+            KEY.CATALYST_EVENTS, KEY.CATALYST_NEAR_TERM_WATCH,
+            KEY.LLM_PLAN_HORIZON, KEY.LLM_PLAN_RISK_REWARD,
+            KEY.NEUTRAL_NET_TILT, KEY.NEUTRAL_STRONGER_SIDE,
+            KEY.NEUTRAL_AGREEMENT, KEY.NEUTRAL_DISAGREEMENT,
+            KEY.NEUTRAL_BULL_STRONGEST, KEY.NEUTRAL_BEAR_STRONGEST,
+            KEY.NEUTRAL_BLIND_SPOTS, KEY.NEUTRAL_ADVICE,
+            KEY.NEUTRAL_CONFIDENCE,
+            KEY.OBSERVER_INSIGHT, KEY.OBSERVER_INVERSION,
+            KEY.OBSERVER_FLAWS, KEY.OBSERVER_PRINCIPLES,
+            KEY.OBSERVER_QUALITY, KEY.OBSERVER_ADVICE));
+        m.put("core:pm", Collections.unmodifiableSet(pmReads));
+
+        return Collections.unmodifiableMap(m);
+    }
+
+    // ═══════════════════════════════════════════════════════════════
+    // 节点契约：统一入口（处理静态 + 动态节点）
+    // ═══════════════════════════════════════════════════════════════
+
+    /**
+     * 获取单个节点的读写契约。
+     *
+     * <p>处理三种情况：
+     * <ol>
+     *   <li>静态节点（analyst:xxx, core:xxx）— 从 maps 查表</li>
+     *   <li>辩论节点（bull_N / bear_N）— 动态推导 side+round</li>
+     *   <li>风险节点（risk_agg_N / risk_con_N / risk_neu_N）— 动态推导 stance+round</li>
+     * </ol>
+     *
+     * @param marker 节点 marker（如 "analyst:market", "debate:bull_0"）
+     * @return (produces, consumes) 对，空集表示无声明
+     */
+    public static Contract nodeContract(String marker) {
+        // 静态节点 — 查 produced/consumed maps
+        var p = produced().get(marker);
+        var c = consumed().get(marker);
+        if (p != null || c != null) {
+            return new Contract(
+                p != null ? p : Set.of(),
+                c != null ? c : Set.of());
+        }
+
+        // 辩论节点：marker 格式 "debate:bull_N" 或 "debate:bear_N"
+        if (marker.startsWith("debate:")) {
+            var dm = marker.substring(7); // "bull_0"
+            int underscore = dm.indexOf('_');
+            if (underscore > 0) {
+                String side = dm.substring(0, underscore); // "bull" / "bear"
+                int round;
+                try { round = Integer.parseInt(dm.substring(underscore + 1)); }
+                catch (NumberFormatException e) { return Contract.empty(); }
+
+                var produces = Set.of(
+                    KEY.debate_argument(side, round),
+                    KEY.debate_conviction(side, round),
+                    KEY.debate_confidence(side, round),
+                    KEY.debate_sentiment(side, round),
+                    KEY.debate_summary(side, round),
+                    KEY.summary(dm),
+                    KEY.sentiment(dm));
+
+                // 第一轮读 thesis; 后续轮读对方上一轮产出
+                var consumes = new HashSet<>(Set.of(KEY.THESIS, KEY.THESIS_CONFLICTS,
+                    KEY.QUALITY_SUMMARY, KEY.STOCK_INFO));
+                if (round > 0) {
+                    String otherSide = "bull".equals(side) ? "bear" : "bull";
+                    consumes.add(KEY.debate_argument(otherSide, round - 1));
+                    consumes.add(KEY.debate_sentiment(otherSide, round - 1));
+                    consumes.add(KEY.debate_conviction(otherSide, round - 1));
+                }
+                // 前一轮同方产出（非第一轮）
+                if (round > 0) {
+                    consumes.add(KEY.debate_argument(side, round - 1));
+                    consumes.add(KEY.debate_sentiment(side, round - 1));
+                }
+                return new Contract(produces, Collections.unmodifiableSet(consumes));
+            }
+        }
+
+        // 风险节点：marker 格式 "risk:agg_N" / "risk:con_N" / "risk:neu_N"
+        if (marker.startsWith("risk:")) {
+            var rm = marker.substring(5); // "agg_0"
+            String stance = switch (rm) {
+                case String s when s.startsWith("agg_") -> "aggressive";
+                case String s when s.startsWith("con_") -> "conservative";
+                case String s when s.startsWith("neu_") -> "neutral";
+                default -> null;
+            };
+            if (stance != null) {
+                int round;
+                try { round = Integer.parseInt(rm.substring(4)); }
+                catch (NumberFormatException e) { return Contract.empty(); }
+
+                var produces = Set.of(
+                    KEY.risk_argument(stance, round),
+                    KEY.risk_position(stance, round),
+                    KEY.risk_confidence(stance, round),
+                    KEY.risk_sentiment(stance, round),
+                    KEY.risk_summary(stance, round),
+                    KEY.summary(rm),
+                    KEY.sentiment(rm));
+
+                var consumes = new HashSet<>(Set.of(
+                    KEY.VOLATILITY_METRICS,
+                    KEY.INVESTMENT_PLAN, KEY.TRADER_PLAN,
+                    KEY.QUALITY_SUMMARY));
+                // 前一轮其他 stance 产出
+                if (round > 0) {
+                    for (var s : List.of("aggressive", "conservative", "neutral")) {
+                        if (!s.equals(stance)) {
+                            consumes.add(KEY.risk_argument(s, round - 1));
+                        }
+                    }
+                }
+                return new Contract(produces, Collections.unmodifiableSet(consumes));
+            }
+        }
+
+        return Contract.empty();
+    }
+
+    /**
+     * 从 DAG 提取所有活跃节点 marker。
+     *
+     * <p>遍历 DAG 中每个 activity 节点，从 task 字段提取 {@code !markerName}。
+     * 用于 {@link #validate(Set)} 的第一层校验标注。
+     */
+    public static Set<String> activeMarkers(Graph graph) {
+        var markers = new HashSet<String>();
+        for (var node : graph.getNodes().values()) {
+            if (isStructural(node)) continue;
+            String task = node.getMetaAsString("task");
+            if (task == null || !task.startsWith("!")) continue;
+            markers.add(task.substring(1)); // 去掉 "!" 前缀
+        }
+        return Collections.unmodifiableSet(markers);
+    }
+
+    /** 判断是否为结构性/路由节点（无业务逻辑）。 */
+    public static boolean isStructural(Node node) {
+        return switch (node.getType()) {
+            case START, END, EXCLUSIVE, INCLUSIVE, PARALLEL, LOOP -> true;
+            default -> false;
+        };
+    }
+
+    // ═══════════════════════════════════════════════════════════════
+    // 第一层校验：启动时拓扑完整性
+    // ═══════════════════════════════════════════════════════════════
+
+    /**
+     * 校验每个活跃标记的读写 KEY 是否有生产者/消费者。
+     * 在 {@code ensureEngineReady()} 启动时调用。
+     *
+     * <p>校验逻辑：
+     * <ol>
+     *   <li>Collect all produced keys (from static maps + system keys)</li>
+     *   <li>For each marker, check every consumed key has a producer</li>
+     *   <li>For each marker, check every produced key has a consumer</li>
+     * </ol>
+     */
+    public static void validate(Set<String> activeMarkers) {
+        var allProd = new HashSet<>(SYSTEM_KEYS);
         for (var marker : activeMarkers) {
-            var reads = cons.getOrDefault(marker, Set.of());
-            for (var key : reads) {
-                if (!producedKeys.contains(key)) {
-                    System.err.printf("[PipelineContract] %s reads '%s' — no producer found%n", marker, key);
+            var c = nodeContract(marker);
+            allProd.addAll(c.produces());
+        }
+
+        boolean hasViolation = false;
+        for (var marker : activeMarkers) {
+            var c = nodeContract(marker);
+
+            // 检查 consumed key 是否有 producer
+            for (var key : c.consumes()) {
+                if (!allProd.contains(key) && !SYSTEM_KEYS.contains(key)) {
+                    LOG.warn("[PipelineContract] {} consumes '{}' — no producer found", marker, key);
+                    hasViolation = true;
                 }
             }
 
-            var writes = prod.getOrDefault(marker, Set.of());
-            boolean hasConsumer = false;
-            for (var entry : cons.entrySet()) {
-                for (var k : entry.getValue()) {
-                    if (writes.contains(k)) { hasConsumer = true; break; }
+            // 检查 produced key 是否有 consumer（排除仅有 system keys 的节点）
+            if (!c.produces().isEmpty()) {
+                boolean hasConsumer = false;
+                for (var otherMarker : activeMarkers) {
+                    if (otherMarker.equals(marker)) continue;
+                    var oc = nodeContract(otherMarker);
+                    for (var k : c.produces()) {
+                        if (oc.consumes().contains(k)) {
+                            hasConsumer = true;
+                            break;
+                        }
+                    }
+                    if (hasConsumer) break;
                 }
-                if (hasConsumer) break;
-            }
-            if (!hasConsumer && !writes.isEmpty()) {
-                System.err.printf("[PipelineContract] %s writes %s — no downstream consumer%n", marker, writes);
+                if (!hasConsumer) {
+                    LOG.warn("[PipelineContract] {} produces {} — no downstream consumer found",
+                        marker, c.produces());
+                    hasViolation = true;
+                }
             }
         }
+
+        if (hasViolation && mode == Mode.ERROR) {
+            throw new IllegalStateException("PipelineContract validation failed — see log for details");
+        }
+    }
+
+    // ═══════════════════════════════════════════════════════════════
+    // 第二层校验：运行时节点级契约
+    // ═══════════════════════════════════════════════════════════════
+
+    /**
+     * 运行时校验单个节点的契约遵守情况。
+     *
+     * <p>在 {@code DiagnosisInterceptor.onNodeEnd()} 中调用，检查：
+     * <ol>
+     *   <li>该节点声明的 produced keys 是否已写入 FlowContext（非 null）</li>
+     *   <li>该节点声明的 consumed keys 是否在上游可用</li>
+     * </ol>
+     *
+     * @param ctx    FlowContext
+     * @param marker 节点 marker（如 "analyst:market", "debate:bull_0"）
+     */
+    public static void validateNode(FlowContext ctx, String marker) {
+        Mode currentMode = mode;
+        if (currentMode == Mode.QUIET) return;
+
+        var contract = nodeContract(marker);
+
+        // 检查 produced keys — 节点完成后应已写入
+        for (var key : contract.produces()) {
+            if (ctx.get(key) == null) {
+                String msg = "[PipelineContract] {} completed but produced key '{}' is null/missing";
+                switch (currentMode) {
+                    case ERROR -> throw new IllegalStateException(
+                        "Node " + marker + " did not produce required key: " + key);
+                    case WARN -> LOG.warn(msg, marker, key);
+                }
+            } else if (LOG.isDebugEnabled()) {
+                LOG.debug("[PipelineContract] {} produced '{}' OK", marker, key);
+            }
+        }
+
+        // 检查 consumed keys — 上游数据应可用
+        for (var key : contract.consumes()) {
+            if (SYSTEM_KEYS.contains(key)) continue; // 系统注入始终可用
+            if (ctx.get(key) == null) {
+                String msg = "[PipelineContract] {} consumes '{}' but upstream data is missing";
+                switch (currentMode) {
+                    case ERROR -> throw new IllegalStateException(
+                        "Node " + marker + " requires missing key: " + key);
+                    case WARN -> LOG.warn(msg, marker, key);
+                }
+            }
+        }
+    }
+
+    /**
+     * 节点契约数据：produced keys + consumed keys。
+     */
+    public record Contract(Set<String> produces, Set<String> consumes) {
+        static Contract empty() { return new Contract(Set.of(), Set.of()); }
     }
 }

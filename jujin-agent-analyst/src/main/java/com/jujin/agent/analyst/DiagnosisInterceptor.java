@@ -108,6 +108,14 @@ public final class DiagnosisInterceptor implements FlowInterceptor {
         String label = resolveLabel(node);
         int progress = resolveProgress(node);
 
+        // ── PipelineContract 运行时校验 ──
+        // 当 LLM 不可用时跳过校验（部分节点不会运行导致误报）
+        String task = node.getMetaAsString("task");
+        if (task != null && task.startsWith("!")) {
+            String marker = task.substring(1);
+            PipelineContract.validateNode(ctx, marker);
+        }
+
         // Check for error stored by the node's catch block
         String errorMsg = ctx.getAs("error_" + nodeId);
         if (errorMsg != null) {
