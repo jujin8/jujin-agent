@@ -5,6 +5,8 @@ import com.jujin.agent.analyst.DiagnosisResult.Decision;
 import com.jujin.agent.analyst.analyst.*;
 import com.jujin.agent.analyst.contract.PlanInput;
 import com.jujin.agent.analyst.contract.PlanOutput;
+import com.jujin.agent.analyst.contract.TraderInput;
+import com.jujin.agent.analyst.contract.TraderOutput;
 import com.jujin.agent.data.DiagnosticContext;
 import com.jujin.agent.data.MetricEvent;
 import com.jujin.agent.data.*;
@@ -416,30 +418,6 @@ public final class AnalyseGraph implements DiagnosisEngine {
         return riskSummary.toString();
     }
 
-    private String buildTraderInput(FlowContext ctx) {
-        var sb = new StringBuilder();
-        String planCtx = ctx.getAs(KEY.INVESTMENT_PLAN);
-        sb.append(planCtx != null ? planCtx : ctx.getAs(KEY.THESIS));
-
-        // Inject structured plan parameters for precise execution
-        String entryRange = ctx.getAs(KEY.LLM_PLAN_ENTRY_RANGE);
-        String stopLoss = ctx.getAs(KEY.LLM_PLAN_STOP_LOSS);
-        String target = ctx.getAs(KEY.LLM_PLAN_TARGET);
-        String horizon = ctx.getAs(KEY.LLM_PLAN_HORIZON);
-        if (entryRange != null && !entryRange.isBlank() || stopLoss != null && !stopLoss.isBlank()) {
-            sb.append("\n\n=== 计划参数（结构化，优先使用） ===");
-            if (entryRange != null && !entryRange.isBlank())
-                sb.append("\n入场区间: ").append(entryRange);
-            if (stopLoss != null && !stopLoss.isBlank())
-                sb.append("\n止损价: ").append(stopLoss);
-            if (target != null && !target.isBlank())
-                sb.append("\n目标价: ").append(target);
-            if (horizon != null && !horizon.isBlank())
-                sb.append("\n持仓周期: ").append(horizon);
-        }
-        return sb.toString();
-    }
-
     private String buildFinalDecisionInput(FlowContext ctx) {
         StringBuilder full = new StringBuilder();
         var pmTs = ctx.<TechnicalSummary>getAs(KEY.TECHNICAL_SUMMARY);
@@ -815,15 +793,13 @@ public final class AnalyseGraph implements DiagnosisEngine {
     }
 
     private void trade(FlowContext ctx, Node node) {
-        Market market = ctx.getAs(KEY.MARKET);
-        String styleCtx = ctx.<String>getOrDefault(KEY.INVEST_STYLE_CTX, investStyle.toContext());
-        var result = callLlmNode(ctx, "交易方案", fastLlm, DiagnosisPrompts.trader(market),
-            () -> styleCtx + "\n\n" + buildTraderInput(ctx),
-            msg -> ctx.put(KEY.TRADER_PLAN, msg),
+        var input = new TraderInput(ctx);
+        var result = callLlmNode(ctx, "交易方案", fastLlm, DiagnosisPrompts.trader(input.market()),
+            () -> input.styleCtx() + "\n\n" + input.buildInput(),
+            msg -> TraderOutput.commitError(ctx, msg),
             "trader");
         if (result == null) return;
         String tp = NodeOutput.nv(result, KEY.LLM_TRADER_STRATEGY, "交易方案生成失败");
-        ctx.put(KEY.TRADER_PLAN, tp);
-        NodeOutput.put(ctx, "trader", tp, "neutral");
+        TraderOutput.commit(ctx, tp, "neutral");
     }
 }
