@@ -1,6 +1,6 @@
 package com.jujin.agent.analysis.handler;
 
-import com.jujin.agent.analyst.AnalyseGraph;
+import com.jujin.agent.analyst.DiagnosisEngine;
 import com.jujin.agent.analyst.DiagnosisEvent;
 import com.jujin.agent.analyst.DiagnosisResult;
 import com.jujin.agent.data.Market;
@@ -20,7 +20,7 @@ final class AnalysisDiagnosisSupport {
 
     private AnalysisDiagnosisSupport() {}
 
-    static DiagnosisResult streamDiagnosis(AnalyseGraph graph, HttpContext ctx, Market market, SseEmitter emitter) {
+    static DiagnosisResult streamDiagnosis(DiagnosisEngine graph, HttpContext ctx, Market market, SseEmitter emitter) {
         String mode = queryParam(ctx, "mode");
         String investStyle = queryParam(ctx, "investStyle");
         var heartbeat = Executors.newSingleThreadScheduledExecutor();
@@ -43,7 +43,7 @@ final class AnalysisDiagnosisSupport {
         return result;
     }
 
-    static DiagnosisResult runDiagnosis(AnalyseGraph graph, HttpContext ctx, Market market) {
+    static DiagnosisResult runDiagnosis(DiagnosisEngine graph, HttpContext ctx, Market market) {
         String pathVar = market == Market.US ? "ticker" : "code";
         String ticker = decode(pathVar(ctx, pathVar));
         String mode = queryParam(ctx, "mode");

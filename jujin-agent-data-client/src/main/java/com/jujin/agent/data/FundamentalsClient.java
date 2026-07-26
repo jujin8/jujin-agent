@@ -1,5 +1,6 @@
 package com.jujin.agent.data;
 
+import com.jujin.agent.data.model.FinIndicator;
 import com.jujin.freeway.commons.json.JsonArray;
 import com.jujin.freeway.commons.json.JsonObject;
 import com.jujin.freeway.commons.json.JsonUtils;
@@ -38,19 +39,6 @@ public final class FundamentalsClient {
     public FundamentalsClient() {
         this.http = DataUtils.HTTP;
     }
-
-    public record FinIndicator(
-        String reportDate, String reportType,
-        Double revenue, Double revenueYoy,
-        Double netProfit, Double netProfitYoy,
-        Double grossMargin, Double netMargin,
-        Double roe, Double roa,
-        Double eps, Double bps,
-        Double debtRatio, Double currentRatio,
-        Double opCashFlowPerShare,  // 每股经营现金流 MGJYXJJE
-        Double totalAssets,         // 总资产 TOTAL_ASSETS
-        Double totalEquity          // 归母权益 TOTAL_EQUITY
-    ) {}
 
     /**
      * Compute trailing 12-month EPS for A-share stocks by decomposing cumulative

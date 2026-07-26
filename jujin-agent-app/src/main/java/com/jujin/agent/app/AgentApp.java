@@ -28,7 +28,6 @@ public final class AgentApp {
                 + "/.jujin-agent/store/fundamentals;AUTO_SERVER=TRUE;MODE=MySQL");
         setDefault("freeway.db.username", "sa");
         setDefault("freeway.db.password", "");
-        setDefault("INFOWAY_API_KEY", "8e5fd53c453a4038af815b5cadbc2cec-infoway");
 
         // ── Logging (freeway 1.3.5 handles via freeway-log.properties) ──
         var logDir = StoragePaths.ROOT.resolve(StoragePaths.LOGS);

@@ -1,6 +1,6 @@
 package com.jujin.agent.data.db;
 
-import com.jujin.agent.data.FundamentalsClient;
+import com.jujin.agent.data.model.FinIndicator;
 import com.jujin.freeway.db.Database;
 import com.jujin.freeway.db.Row;
 import com.jujin.freeway.ioc.annotation.Inject;
@@ -94,11 +94,11 @@ public final class FinDataStore {
     // Write
     // ═══════════════════════════════════════════════════════════════
 
-    public void append(String code, List<FundamentalsClient.FinIndicator> indicators) {
+    public void append(String code, List<FinIndicator> indicators) {
         upsert(code, indicators);
     }
 
-    public void upsert(String code, List<FundamentalsClient.FinIndicator> indicators) {
+    public void upsert(String code, List<FinIndicator> indicators) {
         if (indicators.isEmpty()) return;
         try {
             for (var ind : indicators) {

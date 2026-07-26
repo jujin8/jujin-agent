@@ -25,12 +25,12 @@ public final class AnalysisCnDiagnosisHandlers {
     private AnalysisCnDiagnosisHandlers() {}
 
     public static final class Diagnose implements RouteHandler {
-        private final AnalyseGraph graph;
+        private final DiagnosisEngine graph;
         private final GraphSetup graphSetup;
         private final DiagnosisStoreV2 store;
         private final DiagnosisFreshness freshness;
         private final FinDataStore finDataStore;
-        public Diagnose(@Inject AnalyseGraph graph, @Inject GraphSetup graphSetup,
+        public Diagnose(@Inject DiagnosisEngine graph, @Inject GraphSetup graphSetup,
                         @Inject DiagnosisStoreV2 store,
                         @Inject DiagnosisFreshness freshness,
                         @Inject FinDataStore finDataStore) {
@@ -89,11 +89,11 @@ public final class AnalysisCnDiagnosisHandlers {
     }
 
     public static final class DiagnoseStream implements RouteHandler {
-        private final AnalyseGraph graph;
+        private final DiagnosisEngine graph;
         private final GraphSetup graphSetup;
         private final DiagnosisStoreV2 store;
         private final DiagnosisFreshness freshness;
-        public DiagnoseStream(@Inject AnalyseGraph graph, @Inject GraphSetup graphSetup,
+        public DiagnoseStream(@Inject DiagnosisEngine graph, @Inject GraphSetup graphSetup,
                               @Inject DiagnosisStoreV2 store,
                               @Inject DiagnosisFreshness freshness) {
             this.graph = graph; this.graphSetup = graphSetup; this.store = store;

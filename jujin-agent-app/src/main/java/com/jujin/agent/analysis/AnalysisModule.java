@@ -51,6 +51,10 @@ public final class AnalysisModule implements ModuleEx {
             .to(com.jujin.agent.strategy.TechPrecomputeService.class);
         b.bind(com.jujin.agent.backtest.KlineMarketDataAccess.class).to(
             com.jujin.agent.backtest.KlineMarketDataAccess.class);
+        b.bind(com.jujin.agent.backtest.ScoringSignalProviderFactory.class)
+            .to(com.jujin.agent.backtest.ScoringSignalProviderFactory.class);
+        b.bind(com.jujin.agent.backtest.KlineMarketDataAccessFactory.class)
+            .to(com.jujin.agent.backtest.KlineMarketDataAccessFactory.class);
         b.bind(PortfolioService.class).to(PortfolioService.class);
         b.bind(LocalDataStore.class).to(LocalDataStore.class);
 
@@ -152,7 +156,7 @@ public final class AnalysisModule implements ModuleEx {
         b.bind(CatalystHunter.class).to(CatalystHunter.class);
         b.bind(CompletenessGate.class).to(CompletenessGate.class);
 
-        b.bind(AnalyseGraph.class).to(AnalyseGraph.class);
+        b.bind(DiagnosisEngine.class).to(AnalyseGraph.class);
         b.bind(com.jujin.agent.analyst.PlanMaker.class)
             .to(com.jujin.agent.analyst.PlanMaker.class);
         b.bind(com.jujin.agent.analyst.TradePlanner.class)
@@ -241,12 +245,7 @@ public final class AnalysisModule implements ModuleEx {
         }));
 
         // ── LLM health check (aggregated at /health) ────────
-        b.bind(com.jujin.freeway.http.filter.HealthCheck.class).to(() -> {
-            var m = new LinkedHashMap<String, Object>();
-            m.put("ready", ready);
-            m.put("markets", "CN,US,HK");
-            return m;
-        }).primary();
+        b.bind(com.jujin.freeway.http.filter.HealthCheck.class).to(new AnalysisHealthCheck(ready)).primary();
 
         // ═══════════════════════════════════════════════════════
         // Runtime Hooks
@@ -314,7 +313,7 @@ public final class AnalysisModule implements ModuleEx {
                 // ── reflect: resolve pending memory entries ──
                 mgr.register("reflect", cfg("agent.scheduler.reflect", "0 6 * * 1-5"), () -> {
                     try {
-                        c.get(AnalyseGraph.class).resolveAllPending();
+                        c.get(DiagnosisEngine.class).resolveAllPending();
                         LOG.info("[reflect] resolved all pending entries");
                     } catch (Exception e) {
                         LOG.warn("[reflect] failed: {}", e.getMessage());
@@ -336,6 +335,18 @@ public final class AnalysisModule implements ModuleEx {
         // Try exact match, then FREEWAY_ prefix, then return default
         var v = ConfigBootstrap.resolve(key);
         return v != null ? v : def;
+    }
+
+    /** Health check — LLM readiness + market coverage. Replaces former lambda binding. */
+    public static final class AnalysisHealthCheck implements com.jujin.freeway.http.filter.HealthCheck {
+        private final boolean ready;
+        public AnalysisHealthCheck(boolean ready) { this.ready = ready; }
+        @Override public Map<String, Object> check() {
+            var m = new LinkedHashMap<String, Object>();
+            m.put("ready", ready);
+            m.put("markets", "CN,US,HK");
+            return m;
+        }
     }
 
 }

@@ -16,6 +16,8 @@ import com.jujin.agent.backtest.KlineMarketDataAccess;
 import com.jujin.agent.backtest.PortfolioManagerImpl;
 import com.jujin.agent.backtest.MultiStrategySignalProvider;
 import com.jujin.agent.backtest.ScoringSignalProvider;
+import com.jujin.agent.backtest.ScoringSignalProviderFactory;
+import com.jujin.agent.backtest.KlineMarketDataAccessFactory;
 import com.jujin.agent.backtest.StrategyParams;
 import com.jujin.agent.backtest.trade.MomentumStrategy;
 import com.jujin.agent.backtest.trade.GarpStrategy;
@@ -278,6 +280,8 @@ public final class AnalysisBatchHandlers {
         private final PrecomputedFactorStore precomputedStore;
         private final BacktestResultStore resultStore;
         private final BatchDiagnosisService batchService;
+        private final ScoringSignalProviderFactory scoringSignalProviderFactory;
+        private final KlineMarketDataAccessFactory klineMarketDataAccessFactory;
 
         public BacktestRun(@Inject BacktestEngine engine,
                            @Inject BacktestSerializer serializer,
@@ -288,7 +292,9 @@ public final class AnalysisBatchHandlers {
                            @Inject SectorRSService sectorRSService,
                            @Inject PrecomputedFactorStore precomputedStore,
                            @Inject BacktestResultStore resultStore,
-                           @Inject BatchDiagnosisService batchService) {
+                           @Inject BatchDiagnosisService batchService,
+                           @Inject ScoringSignalProviderFactory scoringSignalProviderFactory,
+                           @Inject KlineMarketDataAccessFactory klineMarketDataAccessFactory) {
             this.engine = engine;
             this.serializer = serializer;
             this.stockInfoIndex = stockInfoIndex;
@@ -299,6 +305,8 @@ public final class AnalysisBatchHandlers {
             this.precomputedStore = precomputedStore;
             this.resultStore = resultStore;
             this.batchService = batchService;
+            this.scoringSignalProviderFactory = scoringSignalProviderFactory;
+            this.klineMarketDataAccessFactory = klineMarketDataAccessFactory;
         }
 
         @Override public void handle(HttpContext ctx) throws Exception {
@@ -347,12 +355,9 @@ public final class AnalysisBatchHandlers {
                             StrategyParams.momentum().trade(), StrategyParams.momentum().timing()));
 
                     var provMap = Map.<StrategyDef, ScoringSignalProvider>of(
-                        StrategyDef.VALUE, new ScoringSignalProvider(strategies.get(StrategyDef.VALUE),
-                            stockInfoIndex, klineStore, finDataStore, sectorHeatService, precomputedStore),
-                        StrategyDef.GARP, new ScoringSignalProvider(strategies.get(StrategyDef.GARP),
-                            stockInfoIndex, klineStore, finDataStore, sectorHeatService, precomputedStore),
-                        StrategyDef.MOMENTUM, new ScoringSignalProvider(strategies.get(StrategyDef.MOMENTUM),
-                            stockInfoIndex, klineStore, finDataStore, sectorHeatService, precomputedStore));
+                        StrategyDef.VALUE, scoringSignalProviderFactory.create(strategies.get(StrategyDef.VALUE)),
+                        StrategyDef.GARP, scoringSignalProviderFactory.create(strategies.get(StrategyDef.GARP)),
+                        StrategyDef.MOMENTUM, scoringSignalProviderFactory.create(strategies.get(StrategyDef.MOMENTUM)));
 
                     var multiProvider = new MultiStrategySignalProvider(multiCfg, strategies, provMap);
                     var multiBench = "000905";  // 中证500 作为多策略基准
@@ -368,7 +373,7 @@ public final class AnalysisBatchHandlers {
                         "runId", runId, "totalDays", totalDays));
 
                     Thread.ofVirtual().name("backtest-" + runId).start(() -> {
-                        var marketData = new KlineMarketDataAccess(klineStore, stockInfoIndex, sectorHeatService, multiBench, precomputedStore);
+                        var marketData = klineMarketDataAccessFactory.create(multiBench);
                         marketData.preloadRange(start, end);
                         var result = engine.run(multiConfig, multiProvider, marketData, portfolio);
                         serializer.persist(result);
@@ -388,8 +393,7 @@ public final class AnalysisBatchHandlers {
                     def.benchmarkCode(),
                     BacktestConfig.DEFAULT_MIN_COMMISSION);
 
-                var provider = new ScoringSignalProvider(tradingStrategy, stockInfoIndex,
-                    klineStore, finDataStore, sectorHeatService, precomputedStore);
+                var provider = scoringSignalProviderFactory.create(tradingStrategy);
                 boolean contrarian = "value".equals(strategyId);
                 var portfolio = new PortfolioManagerImpl(config.initialCapital(),
                     StrategyParams.defaultsFor(strategyId).trade().singleMaxPct() / 100.0,
@@ -421,8 +425,7 @@ public final class AnalysisBatchHandlers {
                         btHandler.setLevel(java.util.logging.Level.ALL);
                         btLogger.addHandler(btHandler);
 
-                        var md = new KlineMarketDataAccess(klineStore, stockInfoIndex,
-                            sectorHeatService, def.benchmarkCode(), precomputedStore);
+                        var md = klineMarketDataAccessFactory.create(def.benchmarkCode());
                         md.preloadRange(start, end);
                         var dayCounter = new java.util.concurrent.atomic.AtomicInteger(0);
                         var result = engine.run(config, provider, md, portfolio,

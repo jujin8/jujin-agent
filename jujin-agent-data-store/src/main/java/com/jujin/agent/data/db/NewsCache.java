@@ -1,7 +1,7 @@
 package com.jujin.agent.data.db;
 
 import com.jujin.agent.data.DataUtils;
-import com.jujin.agent.data.NewsClient;
+import com.jujin.agent.data.model.NewsArticle;
 import com.jujin.agent.data.StoragePaths;
 import com.jujin.freeway.commons.json.JsonObject;
 import com.jujin.freeway.commons.json.JsonUtils;
@@ -37,7 +37,7 @@ public final class NewsCache extends JsonlCacheBase {
     }
 
     /** Append articles for a stock. Filters to only the fetch date. */
-    public void append(String code, List<NewsClient.NewsArticle> articles, LocalDate fetchDate) {
+    public void append(String code, List<NewsArticle> articles, LocalDate fetchDate) {
         if (articles.isEmpty()) return;
 
         var sb = new StringBuilder();

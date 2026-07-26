@@ -17,9 +17,9 @@ public final class AnalysisMarketHandlers {
     private AnalysisMarketHandlers() {}
 
     public static final class UsDiagnoseStream implements RouteHandler {
-        private final AnalyseGraph graph;
+        private final DiagnosisEngine graph;
         private final DiagnosisStoreV2 store;
-        public UsDiagnoseStream(@Inject AnalyseGraph graph, @Inject DiagnosisStoreV2 store) {
+        public UsDiagnoseStream(@Inject DiagnosisEngine graph, @Inject DiagnosisStoreV2 store) {
             this.graph = graph; this.store = store;
         }
         @Override public void handle(HttpContext ctx) throws Exception {
@@ -31,9 +31,9 @@ public final class AnalysisMarketHandlers {
     }
 
     public static final class HkDiagnoseStream implements RouteHandler {
-        private final AnalyseGraph graph;
+        private final DiagnosisEngine graph;
         private final DiagnosisStoreV2 store;
-        public HkDiagnoseStream(@Inject AnalyseGraph graph, @Inject DiagnosisStoreV2 store) {
+        public HkDiagnoseStream(@Inject DiagnosisEngine graph, @Inject DiagnosisStoreV2 store) {
             this.graph = graph; this.store = store;
         }
         @Override public void handle(HttpContext ctx) throws Exception {
@@ -45,9 +45,9 @@ public final class AnalysisMarketHandlers {
     }
 
     public static final class UsDiagnose implements RouteHandler {
-        private final AnalyseGraph graph;
+        private final DiagnosisEngine graph;
         private final DiagnosisStoreV2 store;
-        public UsDiagnose(@Inject AnalyseGraph graph, @Inject DiagnosisStoreV2 store) {
+        public UsDiagnose(@Inject DiagnosisEngine graph, @Inject DiagnosisStoreV2 store) {
             this.graph = graph; this.store = store;
         }
         @Override public void handle(HttpContext ctx) throws Exception {
@@ -58,9 +58,9 @@ public final class AnalysisMarketHandlers {
     }
 
     public static final class HkDiagnose implements RouteHandler {
-        private final AnalyseGraph graph;
+        private final DiagnosisEngine graph;
         private final DiagnosisStoreV2 store;
-        public HkDiagnose(@Inject AnalyseGraph graph, @Inject DiagnosisStoreV2 store) {
+        public HkDiagnose(@Inject DiagnosisEngine graph, @Inject DiagnosisStoreV2 store) {
             this.graph = graph; this.store = store;
         }
         @Override public void handle(HttpContext ctx) throws Exception {

@@ -19,9 +19,9 @@ public final class AnalysisCnTrendHandlers {
     private AnalysisCnTrendHandlers() {}
 
     public static final class Trend implements RouteHandler {
-        private final AnalyseGraph graph;
+        private final DiagnosisEngine graph;
         private final DiagnosisMemory memory;
-        public Trend(@Inject AnalyseGraph graph, @Inject DiagnosisMemory memory) {
+        public Trend(@Inject DiagnosisEngine graph, @Inject DiagnosisMemory memory) {
             this.graph = graph; this.memory = memory;
         }
         @Override public void handle(HttpContext ctx) throws Exception {

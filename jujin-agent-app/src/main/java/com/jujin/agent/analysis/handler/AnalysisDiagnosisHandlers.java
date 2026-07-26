@@ -21,9 +21,9 @@ public final class AnalysisDiagnosisHandlers {
     private AnalysisDiagnosisHandlers() {}
 
     public static final class BatchDiagnose implements RouteHandler {
-        private final AnalyseGraph graph;
+        private final DiagnosisEngine graph;
         private final WatchlistStore wl;
-        public BatchDiagnose(@Inject AnalyseGraph graph, @Inject WatchlistStore wl) {
+        public BatchDiagnose(@Inject DiagnosisEngine graph, @Inject WatchlistStore wl) {
             this.graph = graph; this.wl = wl;
         }
         @Override public void handle(HttpContext ctx) throws Exception {
@@ -47,9 +47,9 @@ public final class AnalysisDiagnosisHandlers {
     }
 
     public static final class ReRun implements RouteHandler {
-        private final AnalyseGraph graph;
+        private final DiagnosisEngine graph;
         private final DiagnosisStoreV2 store;
-        public ReRun(@Inject AnalyseGraph graph, @Inject DiagnosisStoreV2 store) {
+        public ReRun(@Inject DiagnosisEngine graph, @Inject DiagnosisStoreV2 store) {
             this.graph = graph; this.store = store;
         }
         @Override public void handle(HttpContext ctx) throws Exception {

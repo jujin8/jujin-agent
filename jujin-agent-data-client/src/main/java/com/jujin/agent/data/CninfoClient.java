@@ -1,5 +1,6 @@
 package com.jujin.agent.data;
 
+import com.jujin.agent.data.model.Announcement;
 import com.jujin.freeway.commons.json.JsonArray;
 import com.jujin.freeway.commons.json.JsonObject;
 import com.jujin.freeway.commons.json.JsonUtils;
@@ -41,17 +42,6 @@ public final class CninfoClient {
     public CninfoClient() {
         this.http = DataUtils.HTTP;
     }
-
-    /** A single announcement record. */
-    public record Announcement(
-        String id,
-        String secCode,
-        String secName,
-        String title,
-        String typeName,
-        LocalDate date,
-        String pdfUrl
-    ) {}
 
     /**
      * Fetch recent announcements for a given A-share stock code.

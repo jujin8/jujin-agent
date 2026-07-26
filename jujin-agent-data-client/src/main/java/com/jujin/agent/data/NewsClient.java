@@ -1,5 +1,6 @@
 package com.jujin.agent.data;
 
+import com.jujin.agent.data.model.NewsArticle;
 import com.jujin.freeway.commons.json.JsonArray;
 import com.jujin.freeway.commons.json.JsonObject;
 import com.jujin.freeway.commons.json.JsonUtils;
@@ -42,15 +43,6 @@ public final class NewsClient {
     private final HttpClient http = DataUtils.HTTP;
 
     public NewsClient() {}
-
-    /** A single news article. */
-    public record NewsArticle(
-        String title,
-        String summary,
-        String source,
-        LocalDate date,
-        String url
-    ) {}
 
     // ═══════════════════════════════════════════════════════════════
     // Public API

@@ -1,6 +1,6 @@
 package com.jujin.agent.data.db;
 
-import com.jujin.agent.data.CninfoClient.Announcement;
+import com.jujin.agent.data.model.Announcement;
 import com.jujin.agent.data.DataUtils;
 import com.jujin.agent.data.StoragePaths;
 import com.jujin.freeway.commons.json.JsonObject;

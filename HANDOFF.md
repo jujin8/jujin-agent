@@ -359,3 +359,45 @@ AnalyseGraph (193 行)
 
 ### 改动量
 - 2 文件，净减 74 行（新增 11 行，删除 85 行）
+
+---
+
+## Session #7 (2026-07-26) — 架构审计 + 6 项修复
+
+基于上一轮全面的架构审计（10 模块、Freeway IoC、DAG 架构、代码异味、安全），修复了 6 个高/中优先级问题：
+
+### 🔴 高优先级修复
+
+**1. data-store → data-client 横向依赖消除**
+- 将 3 个纯数据 record（`Announcement`/`FinIndicator`/`NewsArticle`）从 data-client 提取到 `data-model/model/`
+- 更新 data-store 的 3 个 cache 类 + data-client 的 3 个 client 类 + SearchRouter 的引用
+- 删除 `jujin-agent-data-store/pom.xml` 中对 data-client 的依赖
+- 依赖链恢复为 `model ← store` 和 `model ← client`（兄弟模块互不依赖）
+
+**2. DiagnosisEngine 名义接口修复**
+- `AnalysisModule` IoC 绑定改为 `b.bind(DiagnosisEngine.class).to(AnalyseGraph.class)`
+- 补齐 `DiagnosisEngine` 接口签名至 13 个方法（原来只有 6 个），覆盖所有 handler 调用方
+- 12 个文件将 `AnalyseGraph` 字段/参数类型改为 `DiagnosisEngine`（handler×9 + ChatAgent + AnalysisModule + DiagnosisReplayService）
+
+**3. BacktestRun 手动 new 改为 Factory 注入**
+- 新增 `ScoringSignalProviderFactory` + `KlineMarketDataAccessFactory`（均 @Inject 构造器）
+- `AnalysisModule` 绑定两个 Factory
+- BacktestRun 注入 Factory，用 `factory.create(strategy)` / `factory.create(benchmark)` 替换 6 处 `new`
+
+### 🟡 中优先级修复
+
+**4. Infoway API Key 硬编码移除**
+- `AgentApp.java` 删除硬编码 `INFOWAY_API_KEY` 默认值
+
+**5. HealthCheck lambda 绑定修复**
+- `AnalysisModule` 中原 lambda `() -> m` 改为 `AnalysisHealthCheck` 内部类 + 实例绑定
+
+**6. 通配符 import** — 标记为已知但不紧急（项目级习惯，30+ 文件）
+
+### 改动量
+- 28 文件（23 修改 + 5 新增），净增 7 行（+116/-109）
+- 新增: `Announcement.java`, `FinIndicator.java`, `NewsArticle.java`, `ScoringSignalProviderFactory.java`, `KlineMarketDataAccessFactory.java`
+
+### 验证
+- ✅ 全量 11 模块编译通过
+- ✅ 93 回测测试 + 56 app 测试全部通过

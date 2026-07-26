@@ -1,6 +1,7 @@
 package com.jujin.agent.analyst;
 import com.jujin.agent.data.Market;
 import com.jujin.agent.data.NewsClient;
+import com.jujin.agent.data.model.NewsArticle;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -39,7 +40,7 @@ public final class SearchRouter {
      * then filter by freshness (default 7 days) and deduplicate.
      */
     public SearchResult search(String query, String role, Market market, int maxDays) {
-        List<NewsClient.NewsArticle> allArticles = new ArrayList<>();
+        List<NewsArticle> allArticles = new ArrayList<>();
 
         switch (role) {
             case "sentiment" -> {
@@ -64,11 +65,11 @@ public final class SearchRouter {
         }
 
         // Deduplicate by title similarity
-        List<NewsClient.NewsArticle> deduped = deduplicate(allArticles);
+        List<NewsArticle> deduped = deduplicate(allArticles);
         // Filter by freshness
-        List<NewsClient.NewsArticle> fresh = filterFresh(deduped, maxDays);
+        List<NewsArticle> fresh = filterFresh(deduped, maxDays);
         // Truncate to top 10
-        List<NewsClient.NewsArticle> top = fresh.size() > 10
+        List<NewsArticle> top = fresh.size() > 10
             ? fresh.subList(0, 10) : fresh;
 
         LOG.debug("Search route={} query='{}' raw={} deduped={} fresh={} top={}",
@@ -79,7 +80,7 @@ public final class SearchRouter {
 
     /** Result wrapper with dedup/freshness stats. */
     public record SearchResult(
-        List<NewsClient.NewsArticle> articles, // top 10 fresh deduped
+        List<NewsArticle> articles, // top 10 fresh deduped
         int rawCount, int dedupedCount, int freshCount
     ) {}
 
@@ -106,7 +107,7 @@ public final class SearchRouter {
     // ── source fetchers ──────────────────────────────────────
 
     private void fetchEastMoney(String query, Market market,
-                                 List<NewsClient.NewsArticle> out) {
+                                 List<NewsArticle> out) {
         try {
             out.addAll(newsClient.search(query, market));
         } catch (Exception e) { /* best-effort */ }
@@ -119,10 +120,10 @@ public final class SearchRouter {
 
     // ── dedup + freshness ────────────────────────────────────
 
-    private static List<NewsClient.NewsArticle> deduplicate(
-            List<NewsClient.NewsArticle> articles) {
+    private static List<NewsArticle> deduplicate(
+            List<NewsArticle> articles) {
         var seen = new HashSet<String>();
-        var result = new ArrayList<NewsClient.NewsArticle>();
+        var result = new ArrayList<NewsArticle>();
         for (var a : articles) {
             // Dedup by normalized title (first 20 chars, no spaces)
             String key = (a.title() != null ? a.title() : "")
@@ -133,8 +134,8 @@ public final class SearchRouter {
         return result;
     }
 
-    private static List<NewsClient.NewsArticle> filterFresh(
-            List<NewsClient.NewsArticle> articles, int maxDays) {
+    private static List<NewsArticle> filterFresh(
+            List<NewsArticle> articles, int maxDays) {
         if (maxDays <= 0) return articles; // no filter
         LocalDate cutoff = LocalDate.now().minusDays(maxDays);
         return articles.stream()

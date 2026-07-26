@@ -70,8 +70,8 @@ public final class AnalysisMemoryHandlers {
     /** POST /api/memory/{code}/reflect — manually trigger reflection on pending entry. */
     public static final class MemoryReflect implements RouteHandler {
         private final DiagnosisMemory memory;
-        private final AnalyseGraph graph;
-        public MemoryReflect(@Inject DiagnosisMemory memory, @Inject AnalyseGraph graph) {
+        private final DiagnosisEngine graph;
+        public MemoryReflect(@Inject DiagnosisMemory memory, @Inject DiagnosisEngine graph) {
             this.memory = memory; this.graph = graph;
         }
         @Override public void handle(HttpContext ctx) throws Exception {

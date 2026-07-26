@@ -31,7 +31,7 @@ public final class DiagnosisReplayService {
     private static final int LOOKBACK_DAYS = 60;
     private static final int FORWARD_DAYS = 5;
 
-    private final AnalyseGraph diagnosisGraph;
+    private final DiagnosisEngine diagnosisGraph;
     private final KlineStore klineStore;
     private final FundamentalsClient fundClient;
     private final NewsClient newsClient;
@@ -39,7 +39,7 @@ public final class DiagnosisReplayService {
     private final NewsCache newsCache;
 
     @Inject
-    public DiagnosisReplayService(AnalyseGraph diagnosisGraph, KlineStore klineStore,
+    public DiagnosisReplayService(DiagnosisEngine diagnosisGraph, KlineStore klineStore,
                            FundamentalsClient fundClient, NewsClient newsClient,
                            FinDataStore finDataStore, NewsCache newsCache) {
         this.diagnosisGraph = diagnosisGraph;

@@ -1,6 +1,6 @@
 package com.jujin.agent.analysis.handler;
 
-import com.jujin.agent.analyst.AnalyseGraph;
+import com.jujin.agent.analyst.DiagnosisEngine;
 import com.jujin.agent.data.Market;
 import com.jujin.freeway.http.HttpContext;
 import com.jujin.freeway.http.route.RouteHandler;
@@ -19,8 +19,8 @@ public final class AnalysisCompareHandlers {
     private AnalysisCompareHandlers() {}
 
     public static final class Compare implements RouteHandler {
-        private final AnalyseGraph graph;
-        public Compare(@Inject AnalyseGraph graph) { this.graph = graph; }
+        private final DiagnosisEngine graph;
+        public Compare(@Inject DiagnosisEngine graph) { this.graph = graph; }
         @Override public void handle(HttpContext ctx) throws Exception {
             String raw = queryParam(ctx, "codes");
             if (raw == null || raw.isBlank()) {

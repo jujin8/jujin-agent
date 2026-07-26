@@ -128,10 +128,10 @@ public final class AnalysisOpsHandlers {
     }
 
     public static final class PortfolioExecute implements RouteHandler {
-        private final AnalyseGraph graph;
+        private final DiagnosisEngine graph;
         private final PortfolioService pf;
         private final TencentQuoteClient tc;
-        public PortfolioExecute(@Inject AnalyseGraph graph, @Inject PortfolioService pf,
+        public PortfolioExecute(@Inject DiagnosisEngine graph, @Inject PortfolioService pf,
                                  @Inject TencentQuoteClient tc) {
             this.graph = graph; this.pf = pf; this.tc = tc;
         }

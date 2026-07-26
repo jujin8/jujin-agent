@@ -1,6 +1,6 @@
 package com.jujin.agent.chat;
 
-import com.jujin.agent.analyst.AnalyseGraph;
+import com.jujin.agent.analyst.DiagnosisEngine;
 import com.jujin.agent.analyst.DiagnosisResult;
 import com.jujin.agent.analyst.DiagnosisStoreV2;
 import com.jujin.agent.data.Market;
@@ -33,7 +33,7 @@ public final class ChatAgent {
     private static final Logger LOG = LoggerFactory.getLogger(ChatAgent.class);
 
     private final IntentClassifier intentClassifier;
-    private final AnalyseGraph analyseGraph;
+    private final DiagnosisEngine analyseGraph;
     private final ProfileGuidanceAgent profileGuidanceAgent;
     private final StyleBasedStockPicker stockPicker;
     private final StyleMatcher styleMatcher;
@@ -44,7 +44,7 @@ public final class ChatAgent {
     @com.jujin.freeway.ioc.annotation.Inject
     public ChatAgent(
         IntentClassifier intentClassifier,
-        AnalyseGraph analyseGraph,
+        DiagnosisEngine analyseGraph,
         ProfileGuidanceAgent profileGuidanceAgent,
         StyleBasedStockPicker stockPicker,
         StyleMatcher styleMatcher,
