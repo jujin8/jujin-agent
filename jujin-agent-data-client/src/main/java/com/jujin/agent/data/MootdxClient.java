@@ -207,11 +207,47 @@ public final class MootdxClient {
     private InetSocketAddress findServer() throws IOException {
         List<IOException> es = new ArrayList<>();
         for (String[] s : SERVERS) {
-            try { var a = new InetSocketAddress(s[0], PORT);
-                  try (var sk = new Socket()) { sk.connect(a, (int) CONNECT_TIMEOUT.toMillis()); }
-                  return a; }
-            catch (IOException e) { es.add(e); }
+            var addr = new InetSocketAddress(s[0], PORT);
+            try {
+                // 一阶段：TCP 握手探测（快速粗筛）
+                try (var sk = new Socket()) { sk.connect(addr, (int) CONNECT_TIMEOUT.toMillis()); }
+            } catch (IOException e) { es.add(e); continue; }
+
+            // 二阶段：真实取数验活（握手通过 ≠ 能取数，坏服务器回空 body）
+            try {
+                if (validateServer(addr)) return addr;
+            } catch (Exception e) {
+                LOG.debug("mootdx validate failed for {}: {}", s[0], e.getMessage());
+                es.add(new IOException(s[0] + " validate failed: " + e.getMessage()));
+            }
         }
         throw new IOException("All mootdx servers unreachable: " + es);
+    }
+
+    /**
+     * 验活：用候选服务器真实拉一根 K 线，确认返回非空。
+     * 对应 a-stock-data #43 的 _validate()：TCP 握手成功 ≠ 能取数。
+     */
+    private boolean validateServer(InetSocketAddress addr) {
+        try (var sock = new Socket()) {
+            sock.setSoTimeout((int) READ_TIMEOUT.toMillis());
+            sock.connect(addr, (int) CONNECT_TIMEOUT.toMillis());
+            var out = sock.getOutputStream();
+            var in = sock.getInputStream();
+
+            // Handshake
+            out.write(SETUP1); out.flush(); drain(in);
+            out.write(SETUP2); out.flush(); drain(in);
+            out.write(SETUP3); out.flush(); drain(in);
+
+            // 用 000001 (上证指数) 拉一根日 K 线验证
+            out.write(buildRequest("000001", Period.DAILY.code, 0, 1));
+            out.flush();
+            var bars = readBars(in, Period.DAILY);
+
+            return bars != null && !bars.isEmpty();
+        } catch (Exception e) {
+            return false;
+        }
     }
 }
