@@ -401,3 +401,28 @@ AnalyseGraph (193 行)
 ### 验证
 - ✅ 全量 11 模块编译通过
 - ✅ 93 回测测试 + 56 app 测试全部通过
+
+---
+
+## Session #8 (2026-07-26) — 死代码 + catch 块精简
+
+- 删除 StockScreener/QuoteService/SectorResolver 3 个冗余接口
+- 删除 BacktestRun 5 个僵尸字段 + KlineMarketDataAccess 级联死字段
+- 删除 computeQualityFlags+dbl (19行) + withRefreshInterval 死方法
+- AnalysisBatchHandlers + DataHandlers: 29 处 catch 块提取为私有 error() 方法
+- 移除 jujin-agent-data pom 中 2 个未使用依赖
+- **22 files, +117/-309, 净减 192 行**
+
+## Session #9 (2026-07-26) — 结构精简：Scheduler 模块合并
+
+- `jujin-agent-scheduler`（仅 1 个 Java 文件）合并到 `jujin-agent-app`
+- **10 Maven 模块 → 9 Maven 模块**
+
+### 审计建议（待执行，低复杂度）
+
+| 方案 | 节省 |
+|------|------|
+| AnalysisDiagnosisSupport 内联到 MarketHandlers | 1 文件 |
+| ReportHandlers/CompareHandlers/TrendHandlers 合并到相邻文件 | 3 文件 |
+| DebateBullBear + DebateRisk 提取 AbstractDebateRound 基类 | ~200 行重复 |
+| AnalystBase 提取 fetchData() DRY 方法 | ~60 行重复 |
