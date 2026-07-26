@@ -219,4 +219,44 @@ public final class AnalysisCnDiagnosisHandlers {
             ));
         }
     }
+
+    /** Report rendering — GET /api/analysis/{code}/report */
+    public static final class Report implements RouteHandler {
+        private final DiagnosisEngine graph;
+        public Report(@Inject DiagnosisEngine graph) { this.graph = graph; }
+        @Override public void handle(HttpContext ctx) throws Exception {
+            ctx.sendJson(200, Map.of("html",
+                ReportGenerator.toHtml(graph.diagnose(AnalysisSerialization.Serialize.decode(pathVar(ctx, "code")), Market.CN))));
+        }
+    }
+
+    /** Trend analysis — GET /api/analysis/{code}/trend */
+    public static final class Trend implements RouteHandler {
+        private final DiagnosisEngine graph;
+        private final DiagnosisMemory memory;
+        public Trend(@Inject DiagnosisEngine graph, @Inject DiagnosisMemory memory) {
+            this.graph = graph; this.memory = memory;
+        }
+        @Override public void handle(HttpContext ctx) throws Exception {
+            String code = AnalysisSerialization.Serialize.decode(pathVar(ctx, "code"));
+            Market market = Market.detect(code);
+            String investStyle = queryParam(ctx, "investStyle");
+            var result = graph.diagnose(code, market, null, investStyle);
+            String prevCtx = memory.getPastContextForPrompt(code);
+            boolean hasPrev = !prevCtx.isBlank();
+            String trend = "首次诊股";
+            if (hasPrev) {
+                var prevDec = prevCtx.contains("BUY") || prevCtx.contains("OVERWEIGHT") ? "bullish"
+                    : prevCtx.contains("SELL") || prevCtx.contains("UNDERWEIGHT") ? "bearish" : "neutral";
+                var curDec = result.decision() == DiagnosisResult.Decision.BUY
+                    || result.decision() == DiagnosisResult.Decision.OVERWEIGHT ? "bullish"
+                    : result.decision() == DiagnosisResult.Decision.SELL
+                    || result.decision() == DiagnosisResult.Decision.UNDERWEIGHT ? "bearish" : "neutral";
+                trend = prevDec.equals(curDec) ? "维持" + prevDec : prevDec + "→" + curDec;
+            }
+            ctx.sendJson(200, Map.of("code", code, "decision", result.decision().name(),
+                "confidence", result.confidence(), "position", result.position(),
+                "trend", trend, "hasPrevious", hasPrev));
+        }
+    }
 }

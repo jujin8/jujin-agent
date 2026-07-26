@@ -196,8 +196,8 @@ public final class AnalysisModule implements ModuleEx {
         r.add(Route.get("/api/analysis/{code}/stream", AnalysisCnDiagnosisHandlers.DiagnoseStream.class));
         r.add(Route.get("/api/analysis/{code}/latest", AnalysisCnDiagnosisHandlers.GetLatestDiagnosis.class));
         r.add(Route.post("/api/analysis/batch/status", AnalysisCnDiagnosisHandlers.BatchDiagnosisStatus.class));
-        r.add(Route.get("/api/analysis/{code}/trend", AnalysisCnTrendHandlers.Trend.class));
-        r.add(Route.get("/api/analysis/{code}/report", AnalysisReportHandlers.Report.class));
+        r.add(Route.get("/api/analysis/{code}/trend", AnalysisCnDiagnosisHandlers.Trend.class));
+        r.add(Route.get("/api/analysis/{code}/report", AnalysisCnDiagnosisHandlers.Report.class));
         r.add(Route.post("/api/analysis/{code}/rerun", AnalysisDiagnosisHandlers.ReRun.class));
 
         // Diagnosis — US
@@ -210,7 +210,7 @@ public final class AnalysisModule implements ModuleEx {
 
         // Batch / Compare
         r.add(Route.get("/api/analysis/batch/{market}", AnalysisDiagnosisHandlers.BatchDiagnose.class));
-        r.add(Route.get("/api/compare", AnalysisCompareHandlers.Compare.class));
+        r.add(Route.get("/api/compare", AnalysisHistoryHandlers.Compare.class));
 
         // Backtest
         r.add(Route.get("/api/backtest/{code}", AnalysisBacktestHandlers.Backtest.class));
