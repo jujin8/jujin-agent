@@ -5,6 +5,8 @@ import com.jujin.agent.analyst.DiagnosisResult.Decision;
 import com.jujin.agent.analyst.analyst.*;
 import com.jujin.agent.analyst.contract.PlanInput;
 import com.jujin.agent.analyst.contract.PlanOutput;
+import com.jujin.agent.analyst.contract.PmInput;
+import com.jujin.agent.analyst.contract.PmOutput;
 import com.jujin.agent.analyst.contract.TraderInput;
 import com.jujin.agent.analyst.contract.TraderOutput;
 import com.jujin.agent.data.DiagnosticContext;
@@ -418,54 +420,6 @@ public final class AnalyseGraph implements DiagnosisEngine {
         return riskSummary.toString();
     }
 
-    private String buildFinalDecisionInput(FlowContext ctx) {
-        StringBuilder full = new StringBuilder();
-        var pmTs = ctx.<TechnicalSummary>getAs(KEY.TECHNICAL_SUMMARY);
-        if (pmTs != null) {
-            full.append("=== 当前行情 ===\n最新收盘: ").append(pmTs.latestClose())
-                .append(" | 5日涨跌: ").append(pmTs.chg5d()).append("%")
-                .append(" | 60日最高: ").append(pmTs.high60d())
-                .append(" | 60日最低: ").append(pmTs.low60d()).append("\n");
-            String pmPe = ctx.getAs(KEY.QUOTE_PE);
-            String pmPeTtm = ctx.getAs(KEY.QUOTE_PE_TTM);
-            String pmPb = ctx.getAs(KEY.QUOTE_PB);
-            if (pmPe != null && !pmPe.isBlank())
-                full.append("PE(静): ").append(pmPe)
-                    .append(pmPeTtm != null && !pmPeTtm.isBlank() ? " | PE(TTM): " + pmPeTtm : "")
-                    .append(pmPb != null && !pmPb.isBlank() ? " | PB: " + pmPb : "")
-                    .append("\n");
-            full.append("\n");
-        }
-        String financials = ctx.<String>getAs(KEY.STRUCTURED_FINANCIALS);
-        if (financials != null && !financials.isBlank())
-            full.append(financials).append('\n');
-        appendSection(full, "风险量化指标", ctx.<String>getOrDefault(KEY.VOLATILITY_METRICS, ""));
-        appendSection(full, "投资论点", ctx.<String>getAs(KEY.THESIS));
-        if (memory != null) {
-            String styleId = ctx.<String>getOrDefault(KEY.INVEST_STYLE_ID, "value");
-            appendContext(full, memory.getPastContextForPrompt(ctx.getAs(KEY.CODE), styleId));
-            appendContext(full, memory.getPastContextFull(ctx.getAs(KEY.CODE), styleId));
-            appendContext(full, memory.getCalibrationContext(ctx.getAs(KEY.CODE), styleId));
-        }
-        appendContext(full, Observer.buildContext(ctx));
-        appendSection(full, "投资计划", ctx.<String>getOrDefault(KEY.INVESTMENT_PLAN, ""));
-        // Structured plan parameters for precise decision-making
-        String planHorizon = ctx.<String>getOrDefault(KEY.LLM_PLAN_HORIZON, "");
-        if (!planHorizon.isBlank())
-            full.append("[计划持仓周期: ").append(planHorizon)
-                .append(" | 风格要求: ").append(investStyle.time().defaultHorizon()).append("]\n");
-        String planRiskReward = ctx.<String>getOrDefault(KEY.LLM_PLAN_RISK_REWARD, "");
-        if (!planRiskReward.isBlank())
-            full.append("[风险收益比: ").append(planRiskReward).append("]\n");
-        appendSection(full, "交易方案", ctx.<String>getOrDefault(KEY.TRADER_PLAN, ""));
-        appendContext(full, DebateSummarizer.summarizeRisk(ctx, riskRounds, debateCompress));
-        appendContext(full, DebateSummarizer.summarizeDebate(ctx, debateRounds, debateCompress));
-        appendContext(full, AssumptionExtractor.buildContext(ctx));
-        appendContext(full, DebateNeutral.buildContext(ctx));
-        appendContext(full, CatalystHunter.buildContext(ctx));
-        return full.toString();
-    }
-
     private static void appendContext(StringBuilder sb, String text) {
         if (text != null && !text.isBlank()) sb.append(text).append("\n");
     }
@@ -670,27 +624,16 @@ public final class AnalyseGraph implements DiagnosisEngine {
     // ═══════════════════════════════════════════════════════════════
 
     private void finalDecide(FlowContext ctx, Node node) {
-        Market market = ctx.getAs(KEY.MARKET);
-        String code = ctx.getAs(KEY.CODE);
-        String styleCtx = ctx.<String>getOrDefault(KEY.INVEST_STYLE_CTX, investStyle.toContext());
-        String pmInput = styleCtx + "\n\n" + buildFinalDecisionInput(ctx);
+        var input = new PmInput(ctx);
+        String pmInput = input.styleCtx() + "\n\n"
+            + input.buildDecisionInput(memory, debateRounds, riskRounds, debateCompress, investStyle);
         LOG.info("PM input context: {} chars, ~{} tokens", pmInput.length(), TokenCounter.estimate(pmInput));
-        var d = callLlmNode(ctx, "PM终判", thinkingLlm, DiagnosisPrompts.pm(market),
+        var d = callLlmNode(ctx, "PM终判", thinkingLlm, DiagnosisPrompts.pm(input.market()),
             () -> pmInput,
-            msg -> {
-                ctx.put(KEY.PM_DECISION, "HOLD");
-                ctx.put(KEY.PM_CONFIDENCE, "50");
-                ctx.put(KEY.PM_REASONING, "异常: " + msg);
-                ctx.put(KEY.PM_POSITION, "0");
-            },
+            msg -> PmOutput.commitError(ctx, msg),
             "pm");
         if (d == null) {
-            if (!ctx.containsKey(KEY.PM_DECISION)) {
-                ctx.put(KEY.PM_DECISION, "HOLD");
-                ctx.put(KEY.PM_CONFIDENCE, "50");
-                ctx.put(KEY.PM_REASONING, "异常: callLlmNode returned null");
-                ctx.put(KEY.PM_POSITION, "0");
-            }
+            PmOutput.commitNull(ctx);
             return;
         }
         String dec = NodeOutput.nv(d, KEY.LLM_PM_DECISION, "HOLD").toUpperCase();
@@ -702,16 +645,9 @@ public final class AnalyseGraph implements DiagnosisEngine {
         if (pos > maxPct) {
             LOG.warn("PM position {}%% exceeds philosophy limit {}%% for {} — clamping",
                 pos, maxPct, investStyle.id());
-            pos = maxPct;
         }
-
-        ctx.put(KEY.PM_DECISION, dec);
-        ctx.put(KEY.PM_CONFIDENCE, String.valueOf(confidence));
-        ctx.put(KEY.PM_REASONING, reason);
-        NodeOutput.put(ctx, "pm", reason,
-            "BUY".equals(dec) ? "bullish" : "SELL".equals(dec) ? "bearish" : "neutral");
-        ctx.put(KEY.PM_POSITION, String.valueOf(pos));
-        LOG.info("PM decision for {}: {} (conf={}%, pos={}%)", code, dec, confidence, pos);
+        PmOutput.commit(ctx, dec, String.valueOf(confidence), reason, pos, maxPct);
+        LOG.info("PM decision for {}: {} (conf={}%, pos={}%)", input.code(), dec, confidence, pos);
     }
 
     // ═══════════════════════════════════════════════════════════════
