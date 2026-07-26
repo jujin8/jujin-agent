@@ -3,6 +3,8 @@ package com.jujin.agent.analyst;
 import com.jujin.agent.analyst.DiagnosisResult.AnalystReport;
 import com.jujin.agent.analyst.DiagnosisResult.Decision;
 import com.jujin.agent.analyst.analyst.*;
+import com.jujin.agent.analyst.contract.PlanInput;
+import com.jujin.agent.analyst.contract.PlanOutput;
 import com.jujin.agent.data.DiagnosticContext;
 import com.jujin.agent.data.MetricEvent;
 import com.jujin.agent.data.*;
@@ -414,43 +416,6 @@ public final class AnalyseGraph implements DiagnosisEngine {
         return riskSummary.toString();
     }
 
-    private String buildPlanContext(FlowContext ctx) {
-        var ts = ctx.<TechnicalSummary>getAs(KEY.TECHNICAL_SUMMARY);
-        StringBuilder debate = new StringBuilder();
-        if (ts != null) {
-            debate.append("=== 实时行情(基于此价格制定计划!) ===\n");
-            debate.append("当前价格: ").append(ts.latestClose()).append("\n");
-            debate.append("60日最高: ").append(ts.high60d()).append(" | 60日最低: ").append(ts.low60d()).append("\n");
-            debate.append("20日均价: ").append(ts.ma20()).append(" | 最近成交量: ").append(ts.latestVolume()).append("\n");
-            debate.append("RSI(14): ").append(ts.rsi14()).append("\n");
-            debate.append("近期支撑: ").append(ts.support()).append(" | 近期阻力: ").append(ts.resistance()).append("\n\n");
-        }
-        // Real-time valuation from current quote (avoids LLM hallucinating stale PE)
-        String quotePe = ctx.getAs(KEY.QUOTE_PE);
-        String quotePeTtm = ctx.getAs(KEY.QUOTE_PE_TTM);
-        String quotePb = ctx.getAs(KEY.QUOTE_PB);
-        if (quotePe != null && !quotePe.isBlank()) {
-            debate.append("=== 实时估值 (当前报价) ===\n");
-            debate.append("PE(静): ").append(quotePe);
-            if (quotePeTtm != null && !quotePeTtm.isBlank()) debate.append(" | PE(TTM): ").append(quotePeTtm);
-            if (quotePb != null && !quotePb.isBlank()) debate.append(" | PB: ").append(quotePb);
-            debate.append("\n\n");
-        }
-        debate.append("投资论点:\n").append(ctx.<String>getAs(KEY.THESIS)).append("\n\n");
-        debate.append("=== 多轮辩论 ===\n");
-        for (int r = 0; r < debateRounds; r++) {
-            String ba = ctx.getAs(KEY.debate_argument("bull", r));
-            String bea = ctx.getAs(KEY.debate_argument("bear", r));
-            debate.append("\n第").append(r + 1).append("轮:\n");
-            debate.append("多方: ").append(ba != null ? ba : "无").append("\n");
-            debate.append("空方: ").append(bea != null ? bea : "无").append("\n");
-        }
-        appendContext(debate, DebateNeutral.buildContext(ctx));
-        appendContext(debate, Observer.buildContext(ctx));
-        appendContext(debate, CatalystHunter.buildContext(ctx));
-        return debate.toString();
-    }
-
     private String buildTraderInput(FlowContext ctx) {
         var sb = new StringBuilder();
         String planCtx = ctx.getAs(KEY.INVESTMENT_PLAN);
@@ -831,24 +796,22 @@ public final class AnalyseGraph implements DiagnosisEngine {
     }
 
     private void makePlan(FlowContext ctx, Node node) {
-        Market market = ctx.getAs(KEY.MARKET);
-        String styleCtx = ctx.<String>getOrDefault(KEY.INVEST_STYLE_CTX, investStyle.toContext());
-        var result = callLlmNode(ctx, "投资计划", deepLlm, DiagnosisPrompts.plan(market),
-            () -> styleCtx + "\n\n" + buildPlanContext(ctx),
-            msg -> ctx.put(KEY.INVESTMENT_PLAN, msg),
+        var input = new PlanInput(ctx);
+        var result = callLlmNode(ctx, "投资计划", deepLlm, DiagnosisPrompts.plan(input.market()),
+            () -> input.styleCtx() + "\n\n" + input.buildContext(debateRounds, riskRounds),
+            msg -> PlanOutput.commitError(ctx, msg),
             "plan");
         if (result == null) return;
-        String ip = NodeOutput.nv(result, KEY.LLM_PLAN, "投资计划生成失败");
-        ctx.put(KEY.INVESTMENT_PLAN, ip);
-        ctx.put(KEY.LLM_PLAN_ENTRY_RANGE, NodeOutput.nv(result, KEY.LLM_PLAN_ENTRY_RANGE, ""));
-        ctx.put(KEY.LLM_PLAN_STOP_LOSS, NodeOutput.nv(result, KEY.LLM_PLAN_STOP_LOSS, ""));
-        ctx.put(KEY.LLM_PLAN_TARGET, NodeOutput.nv(result, KEY.LLM_PLAN_TARGET, ""));
-        ctx.put(KEY.LLM_PLAN_HORIZON, NodeOutput.nv(result, KEY.LLM_PLAN_HORIZON, "中期"));
-        ctx.put(KEY.LLM_PLAN_RISK_REWARD, NodeOutput.nv(result, KEY.LLM_PLAN_RISK_REWARD, "中性"));
-        if (result.get(KEY.LLM_PLAN_CATALYSTS) != null)
-            ctx.put(KEY.LLM_PLAN_CATALYSTS, result.get(KEY.LLM_PLAN_CATALYSTS).toString());
-        NodeOutput.put(ctx, "plan", ip,
-            NodeOutput.nv(result, KEY.LLM_PLAN_OVERALL_BIAS, "neutral"));
+        PlanOutput.commit(ctx, new PlanOutput.PlanResult(
+            NodeOutput.nv(result, KEY.LLM_PLAN, "投资计划生成失败"),
+            NodeOutput.nv(result, KEY.LLM_PLAN_ENTRY_RANGE, ""),
+            NodeOutput.nv(result, KEY.LLM_PLAN_STOP_LOSS, ""),
+            NodeOutput.nv(result, KEY.LLM_PLAN_TARGET, ""),
+            NodeOutput.nv(result, KEY.LLM_PLAN_HORIZON, "中期"),
+            NodeOutput.nv(result, KEY.LLM_PLAN_RISK_REWARD, "中性"),
+            result.get(KEY.LLM_PLAN_CATALYSTS) != null
+                ? result.get(KEY.LLM_PLAN_CATALYSTS).toString() : null,
+            NodeOutput.nv(result, KEY.LLM_PLAN_OVERALL_BIAS, "neutral")));
     }
 
     private void trade(FlowContext ctx, Node node) {
