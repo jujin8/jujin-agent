@@ -4,29 +4,28 @@ import com.jujin.agent.analyst.contract.QualityGateInput;
 import com.jujin.agent.analyst.contract.QualityGateOutput;
 import com.jujin.freeway.flow.FlowContext;
 import com.jujin.freeway.flow.Node;
-import com.jujin.freeway.ioc.annotation.Inject;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+
+import java.util.List;
 
 /**
  * {@code core:quality_gate} DAG 节点 — 数据质量门控。
  *
- * <p>检查 7 位分析师的数据质量，统计失败数，产出质量摘要。
- * 注册方式（{@code AnalyseGraph.registerMarkers()}）：
- * <pre>{code}
- * idx.register(qualityGuard::accept, Set.of("core:quality_gate"));
- * </pre>
+ * <p>检查 7 位分析师报告，按长度和失败标记评级 A-F，产出质量摘要。
+ * 评级逻辑从 {@link QualityGateService} 迁入（已删除），统一为一个类。
  */
 public final class QualityGuard {
 
     private static final Logger LOG = LoggerFactory.getLogger(QualityGuard.class);
 
-    private final QualityGateService qualityGateService;
+    private static final int MIN_REPORT_LENGTH = 200;
+    private static final List<String> FAILURE_MARKERS = List.of(
+        "无法获取", "I cannot retrieve", "I don't have access",
+        "unable to fetch", "工具调用失败", "无分析", "分析失败", "暂不可用");
 
-    @Inject
-    public QualityGuard(QualityGateService qualityGateService) {
-        this.qualityGateService = qualityGateService;
-    }
+    /** 评估结果快照。 */
+    public record Snapshot(String summary, int failCount, int totalChars) {}
 
     /** 执行数据质量门控。被 {@code FlowEngine} 调用。 */
     public void accept(FlowContext ctx, Node node) {
@@ -34,7 +33,7 @@ public final class QualityGuard {
         long t0 = System.currentTimeMillis();
         try {
             LOG.info("Quality gate running for {}@{}", input.code(), input.market());
-            var snapshot = qualityGateService.assess(ctx, AnalystRegistry.ALL, input.code());
+            var snapshot = assess(ctx, AnalystRegistry.ALL, input.code());
             QualityGateOutput.commit(ctx, snapshot.summary(), snapshot.failCount(),
                 7, snapshot.totalChars());
             long elapsed = System.currentTimeMillis() - t0;
@@ -44,5 +43,43 @@ public final class QualityGuard {
             LOG.error("Quality gate failed: {}", e.getMessage(), e);
             QualityGateOutput.commitError(ctx, e.getMessage());
         }
+    }
+
+    /** 评估所有分析师报告，按硬检查评级 A-F，返回快照。 */
+    public Snapshot assess(FlowContext ctx, List<AnalystRegistry.Entry> analysts, String code) {
+        var hardSummary = new StringBuilder();
+        int failCount = 0, totalChars = 0;
+
+        for (var a : analysts) {
+            String report = NodeOutput.output(ctx, a.role());
+            String reportText = report != null ? report : "";
+            int len = reportText.length();
+            totalChars += len;
+
+            boolean tooShort = len < MIN_REPORT_LENGTH;
+            int markers = 0;
+            for (String m : FAILURE_MARKERS) {
+                if (reportText.contains(m)) markers++;
+            }
+            boolean hasFailures = markers > 0 && (len - markers * 20) < MIN_REPORT_LENGTH;
+
+            String grade;
+            if (len == 0) { grade = "F"; failCount++; }
+            else if (hasFailures) { grade = "D"; failCount++; }
+            else if (tooShort) { grade = "C"; }
+            else if (markers > 0) { grade = "B"; }
+            else { grade = "A"; }
+
+            hardSummary.append("- ").append(a.label()).append(": [").append(grade).append("] ")
+                .append(len).append(" chars");
+            if (markers > 0) hardSummary.append(" (").append(markers).append(" failure markers)");
+            hardSummary.append("\n");
+        }
+
+        String summary = "## 数据质量门控\n\n"
+            + "**标的**: " + code + "\n\n"
+            + "### 硬检查\n" + hardSummary + "\n"
+            + (failCount >= 4 ? "(跳过LLM复审 — " + failCount + "/7 报告未通过硬检查)\n" : "");
+        return new Snapshot(summary, failCount, totalChars);
     }
 }

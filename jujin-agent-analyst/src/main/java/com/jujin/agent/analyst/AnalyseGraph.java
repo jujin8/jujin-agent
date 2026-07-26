@@ -74,7 +74,6 @@ public final class AnalyseGraph implements DiagnosisEngine {
     private final InvestStyleProfile investStyle;
     private final DiagnosisMemory memory;
     private final KlineStore klineRepo;
-    private final DataFeed dataFeed;
     private final EventBus eventBus;
     @Inject private LlmClient fastLlm;
     @Value("${DIAGNOSIS_DEBATE_ROUNDS:3}") private int debateRounds;
@@ -101,10 +100,8 @@ public final class AnalyseGraph implements DiagnosisEngine {
     @Inject private Observer observer;
     @Inject private AssumptionExtractor assumptionExtractor;
     @Inject private CatalystHunter catalystHunter;
-    @Inject private QualityGateService qualityGateService;
     @Inject private CompletenessGate completenessGate;
     @Inject private LocalDataStore store;
-    @Inject private TencentQuoteClient quoteClient;
     @Inject private DataService dataService;
     @Inject private FlowEngine engine;
     @Inject private ReflectionEngine reflectionEngine;
@@ -113,14 +110,12 @@ public final class AnalyseGraph implements DiagnosisEngine {
 
     public AnalyseGraph(@Inject("deep") LlmClient deepLlm,
                         @Inject("thinking") LlmClient thinkingLlm,
-                        @Inject DataFeed dataFeed,
                         @Inject DiagnosisMemory memory,
                         @Inject KlineStore klineRepo,
                         @Inject EventBus eventBus,
                         @Value("${AGENT_INVEST_STYLE:value}") String styleId) {
         this.deepLlm = deepLlm;
         this.thinkingLlm = thinkingLlm;
-        this.dataFeed = dataFeed;
         this.memory = memory;
         this.klineRepo = klineRepo;
         this.eventBus = eventBus;
@@ -239,13 +234,20 @@ public final class AnalyseGraph implements DiagnosisEngine {
         idx.register(pmDecider::accept,        Set.of("core:pm"));
         idx.register((c, n) -> neutralDebate.evaluate(c, debateRounds), Set.of("core:neutral_debate"));
         idx.register((c, n) -> observer.observe(c, debateRounds),       Set.of("core:observer"));
-        idx.register((c, n) -> marketAnalyst.analyze(c),        Set.of("analyst:market"));
-        idx.register((c, n) -> fundamentalsAnalyst.analyze(c),  Set.of("analyst:fundamentals"));
-        idx.register((c, n) -> sentimentAnalyst.analyze(c),     Set.of("analyst:sentiment"));
-        idx.register((c, n) -> newsAnalyst.analyze(c),          Set.of("analyst:news"));
-        idx.register((c, n) -> policyAnalyst.analyze(c),        Set.of("analyst:policy"));
-        idx.register((c, n) -> lockupAnalyst.analyze(c),        Set.of("analyst:lockup"));
-        idx.register((c, n) -> hotMoneyAnalyst.analyze(c),      Set.of("analyst:hot_money"));
+
+        // 7 analysts — map role → instance, iterate AnalystRegistry for registration
+        Map<String, java.util.function.Consumer<FlowContext>> analystMap = Map.of(
+            "market", marketAnalyst::analyze,
+            "fundamentals", fundamentalsAnalyst::analyze,
+            "sentiment", sentimentAnalyst::analyze,
+            "news", newsAnalyst::analyze,
+            "policy", policyAnalyst::analyze,
+            "lockup", lockupAnalyst::analyze,
+            "hot_money", hotMoneyAnalyst::analyze);
+        for (var a : AnalystRegistry.ALL) {
+            var handler = analystMap.get(a.role());
+            if (handler != null) idx.register((c, n) -> handler.accept(c), Set.of("analyst:" + a.role()));
+        }
         for (int r = 0; r < debateRounds; r++) {
             final int round = r;
             idx.register((c, n) -> debateManager.runDebateRound("bull", round, c), Set.of("debate:bull_" + round));

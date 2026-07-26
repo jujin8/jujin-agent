@@ -150,7 +150,6 @@ public final class AnalysisModule implements ModuleEx {
         b.bind(Observer.class).to(Observer.class);
         b.bind(AssumptionExtractor.class).to(AssumptionExtractor.class);
         b.bind(CatalystHunter.class).to(CatalystHunter.class);
-        b.bind(QualityGateService.class).to(QualityGateService.class);
         b.bind(CompletenessGate.class).to(CompletenessGate.class);
 
         b.bind(AnalyseGraph.class).to(AnalyseGraph.class);

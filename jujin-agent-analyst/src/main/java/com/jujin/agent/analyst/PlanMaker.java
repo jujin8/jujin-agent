@@ -2,6 +2,9 @@ package com.jujin.agent.analyst;
 
 import com.jujin.agent.analyst.contract.PlanInput;
 import com.jujin.agent.analyst.contract.PlanOutput;
+import com.jujin.agent.analyst.debate.DebateNeutral;
+import com.jujin.agent.analyst.debate.Observer;
+import com.jujin.agent.analyst.analyst.CatalystHunter;
 import com.jujin.freeway.flow.FlowContext;
 import com.jujin.freeway.flow.Node;
 import com.jujin.freeway.ioc.annotation.Inject;
@@ -40,9 +43,14 @@ public final class PlanMaker {
     /** 执行投资计划生成。被 {@code FlowEngine} 调用。 */
     public void accept(FlowContext ctx, Node node) {
         var input = new PlanInput(ctx);
+        String context = input.styleCtx() + "\n\n"
+            + input.buildContext(debateRounds)
+            + "\n=== 中立方裁判 ===\n" + DebateNeutral.buildContext(ctx)
+            + "\n=== 观察员 ===\n" + Observer.buildContext(ctx)
+            + "\n=== 催化事件 ===\n" + CatalystHunter.buildContext(ctx);
         var result = LlmNodeRunner.call(ctx, "投资计划", deepLlm,
             DiagnosisPrompts.plan(input.market()),
-            () -> input.styleCtx() + "\n\n" + input.buildContext(debateRounds, riskRounds),
+            () -> context,
             msg -> PlanOutput.commitError(ctx, msg),
             "plan");
         if (result == null) return;

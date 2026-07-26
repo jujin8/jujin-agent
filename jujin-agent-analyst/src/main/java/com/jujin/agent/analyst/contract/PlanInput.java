@@ -1,9 +1,6 @@
 package com.jujin.agent.analyst.contract;
 
 import com.jujin.agent.analyst.*;
-import com.jujin.agent.analyst.analyst.CatalystHunter;
-import com.jujin.agent.analyst.debate.DebateNeutral;
-import com.jujin.agent.analyst.debate.Observer;
 import com.jujin.agent.data.Market;
 import com.jujin.agent.data.indicator.TechnicalSummary;
 import com.jujin.freeway.flow.FlowContext;
@@ -55,13 +52,19 @@ public final class PlanInput {
     // ── 组合构建 ────────────────────────────────────────
 
     /**
-     * 构建传给 LLM 的完整上下文文本。
-     * 包含行情、估值、投资论点、多轮辩论、中立评审、观察员、催化事件。
+     * 构建 plan 节点自身的上下文文本（行情、估值、论点、辩论轮次）。
+     * 调用方在外部追加 DebateNeutral/Observer/CatalystHunter 的上下文。
      */
-    public String buildContext(int debateRounds, int riskRounds) {
+    public String buildContext(int debateRounds) {
         var sb = new StringBuilder();
+        appendMarketSection(sb);
+        appendValuationSection(sb);
+        appendThesisSection(sb);
+        appendDebateRounds(sb, debateRounds);
+        return sb.toString();
+    }
 
-        // 实时行情
+    private void appendMarketSection(StringBuilder sb) {
         if (ts != null) {
             sb.append("=== 实时行情(基于此价格制定计划!) ===\n");
             sb.append("当前价格: ").append(ts.latestClose()).append("\n");
@@ -70,8 +73,9 @@ public final class PlanInput {
             sb.append("RSI(14): ").append(ts.rsi14()).append("\n");
             sb.append("近期支撑: ").append(ts.support()).append(" | 近期阻力: ").append(ts.resistance()).append("\n\n");
         }
+    }
 
-        // 实时估值
+    private void appendValuationSection(StringBuilder sb) {
         String pe = quotePe();
         if (pe != null && !pe.isBlank()) {
             sb.append("=== 实时估值 (当前报价) ===\n");
@@ -82,12 +86,14 @@ public final class PlanInput {
             if (pb != null && !pb.isBlank()) sb.append(" | PB: ").append(pb);
             sb.append("\n\n");
         }
+    }
 
-        // 投资论点
+    private void appendThesisSection(StringBuilder sb) {
         String t = thesis();
         sb.append("投资论点:\n").append(t != null ? t : "无").append("\n\n");
+    }
 
-        // 多轮辩论
+    private void appendDebateRounds(StringBuilder sb, int debateRounds) {
         sb.append("=== 多轮辩论 ===\n");
         for (int r = 0; r < debateRounds; r++) {
             String ba = debateArgument("bull", r);
@@ -95,19 +101,6 @@ public final class PlanInput {
             sb.append("\n第").append(r + 1).append("轮:\n");
             sb.append("多方: ").append(ba != null ? ba : "无").append("\n");
             sb.append("空方: ").append(bea != null ? bea : "无").append("\n");
-        }
-
-        // 中立 + 观察员 + 催化
-        appendPrefix(sb, "=== 中立方裁判 ===", DebateNeutral.buildContext(ctx));
-        appendPrefix(sb, "=== 观察员 ===", Observer.buildContext(ctx));
-        appendPrefix(sb, "=== 催化事件 ===", CatalystHunter.buildContext(ctx));
-
-        return sb.toString();
-    }
-
-    private static void appendPrefix(StringBuilder sb, String prefix, String body) {
-        if (body != null && !body.isBlank()) {
-            sb.append('\n').append(prefix).append('\n').append(body).append('\n');
         }
     }
 }
