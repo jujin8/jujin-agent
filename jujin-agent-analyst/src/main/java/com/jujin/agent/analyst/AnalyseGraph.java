@@ -3,38 +3,9 @@ package com.jujin.agent.analyst;
 import com.jujin.agent.analyst.DiagnosisResult.AnalystReport;
 import com.jujin.agent.analyst.DiagnosisResult.Decision;
 import com.jujin.agent.analyst.analyst.*;
-import com.jujin.agent.analyst.contract.CollectInput;
-import com.jujin.agent.analyst.contract.CollectOutput;
-import com.jujin.agent.analyst.contract.PlanInput;
-import com.jujin.agent.analyst.contract.PlanOutput;
-import com.jujin.agent.analyst.contract.PmInput;
-import com.jujin.agent.analyst.contract.PmOutput;
-import com.jujin.agent.analyst.contract.QualityGateInput;
-import com.jujin.agent.analyst.contract.QualityGateOutput;
-import com.jujin.agent.analyst.contract.TraderInput;
-import com.jujin.agent.analyst.contract.TraderOutput;
-import com.jujin.agent.data.DiagnosticContext;
-import com.jujin.agent.data.MetricEvent;
-import com.jujin.agent.analyst.PlanMaker;
-import com.jujin.agent.analyst.TradePlanner;
-import com.jujin.agent.analyst.PmDecider;
-import com.jujin.agent.analyst.DataAssembler;
-import com.jujin.agent.analyst.QualityGuard;
 import com.jujin.agent.data.*;
-import com.jujin.agent.analyst.debate.DebateBullBear;
-import com.jujin.agent.analyst.debate.DebateSummarizer;
-import com.jujin.agent.analyst.debate.DebateNeutral;
-import com.jujin.agent.analyst.debate.Observer;
-import com.jujin.agent.analyst.debate.DebateRisk;
-import com.jujin.agent.analyst.manager.ResearchManager;
-import com.jujin.agent.data.TencentQuoteClient;
 import com.jujin.agent.data.db.KlineStore;
 import com.jujin.agent.data.store.LocalDataStore;
-import com.jujin.agent.data.indicator.RiskMetrics;
-import com.jujin.agent.data.indicator.TechnicalSummary;
-import com.jujin.agent.data.model.DataItem;
-import com.jujin.agent.data.model.DataTopic;
-import com.jujin.freeway.commons.json.JsonObject;
 import com.jujin.freeway.flow.*;
 import com.jujin.freeway.ioc.EventBus;
 import com.jujin.freeway.ioc.annotation.Inject;
@@ -43,16 +14,8 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.math.BigDecimal;
-import java.math.RoundingMode;
 import java.time.LocalDate;
-import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
-import java.util.EnumMap;
-import java.util.LinkedHashMap;
-import java.util.List;
-import java.util.Map;
-import java.util.Set;
-import java.util.concurrent.Executors;
 
 /**
  * Multi-market stock diagnosis as a freeway-flow DAG.
@@ -81,6 +44,7 @@ public final class AnalyseGraph implements DiagnosisEngine {
     @Inject private DataService dataService;
     @Inject private FlowEngine engine;
     @Inject private ReflectionEngine reflectionEngine;
+    private final ResultAssembler resultAssembler;
 
     public AnalyseGraph(@Inject("deep") LlmClient deepLlm,
                         @Inject("thinking") LlmClient thinkingLlm,
@@ -95,6 +59,7 @@ public final class AnalyseGraph implements DiagnosisEngine {
         this.klineRepo = klineRepo;
         this.eventBus = eventBus;
         this.graphSetup = graphSetup;
+        this.resultAssembler = new ResultAssembler(graphSetup.debateRounds(), graphSetup.riskRounds());
         this.investStyle = InvestStyleProfile.of(styleId);
     }
 
@@ -176,37 +141,6 @@ public final class AnalyseGraph implements DiagnosisEngine {
     public Graph getGraph()     { return graphSetup.getGraph(); }
 
     // mode: "light" | "full"
-    private DiagnosisResult buildResult(String code, FlowContext ctx, String mode) {
-        boolean isLight = "light".equals(mode);
-        boolean isFull = "full".equals(mode);
-
-        Decision dec = switch (ctx.<String>getOrDefault(KEY.PM_DECISION, "HOLD").toUpperCase()) {
-            case "BUY" -> Decision.BUY; case "OVERWEIGHT" -> Decision.OVERWEIGHT;
-            case "UNDERWEIGHT" -> Decision.UNDERWEIGHT; case "SELL" -> Decision.SELL;
-            default -> Decision.HOLD;
-        };
-        List<AnalystReport> reports = new ArrayList<>();
-        for (var a : AnalystRegistry.ALL) {
-            reports.add(new AnalystReport(a.role(),
-                NodeOutput.output(ctx, a.role()),
-                NodeOutput.sentiment(ctx, a.role()),
-                NodeOutput.confidence(ctx, a.role())));
-        }
-
-        String debateText = buildDebateText(ctx, !isLight);
-        String riskSummary = buildRiskSummary(ctx, isFull);
-        String plan = ctx.<String>getOrDefault(KEY.INVESTMENT_PLAN, "");
-        String trader = ctx.<String>getOrDefault(KEY.TRADER_PLAN, "");
-        String posStr = ctx.<String>getOrDefault(KEY.PM_POSITION, "0");
-        BigDecimal pos = posStr != null && !posStr.isBlank()
-            ? new BigDecimal(posStr) : BigDecimal.ZERO;
-
-        return new DiagnosisResult(code, ctx.getAs(KEY.NAME), LocalDate.now().toString(),
-            dec, new BigDecimal(ctx.<String>getOrDefault(KEY.PM_CONFIDENCE, "50")),
-            ctx.<String>getOrDefault(KEY.PM_REASONING, ""),
-            reports, debateText, plan, trader, riskSummary, pos,
-            ctx.<StockInfo>getAs(KEY.STOCK_INFO));
-    }
     public DiagnosisResult diagnose(String ticker, Market market) {
         return diagnose(ticker, market, null);
     }
@@ -224,67 +158,8 @@ public final class AnalyseGraph implements DiagnosisEngine {
         ctx.put(KEY.INVEST_STYLE_ID, investStyle.id());
         engine.eval(graphSetup.getGraph(), ctx);
         DiagnosisCheckpoint.clear(code, market);
-        return buildResult(code, ctx, "full");
+        return resultAssembler.build(code, ctx, "full");
     }
-
-
-    private String buildSynthesisContext(FlowContext ctx) {
-        StringBuilder synth = new StringBuilder();
-        appendContext(synth, DebateNeutral.buildContext(ctx));
-        appendContext(synth, Observer.buildContext(ctx));
-        return synth.toString();
-    }
-
-    private String buildDebateText(FlowContext ctx, boolean includeRounds) {
-        String synth = buildSynthesisContext(ctx);
-        if (!includeRounds) return synth + "(浅度诊断)";
-        StringBuilder debate = new StringBuilder(synth);
-        for (int r = 0; r < graphSetup.debateRounds(); r++) {
-            String ba = ctx.<String>getAs(KEY.debate_argument("bull", r));
-            String bea = ctx.<String>getAs(KEY.debate_argument("bear", r));
-            if (ba != null || bea != null) {
-                debate.append("第").append(r + 1).append("轮:\n");
-                debate.append("多方: ").append(ba).append("\n");
-                debate.append("空方: ").append(bea != null ? bea : "无").append("\n\n");
-            }
-        }
-        return debate.length() > synth.length() ? debate.toString() : synth + "(浅度诊断)";
-    }
-
-    private String buildRiskSummary(FlowContext ctx, boolean includeRounds) {
-        if (!includeRounds) return "";
-        StringBuilder riskSummary = new StringBuilder();
-        for (int r = 0; r < graphSetup.riskRounds(); r++) {
-            riskSummary.append("第").append(r + 1).append("轮:\n");
-            riskSummary.append("激进: ").append(ctx.<String>getOrDefault(KEY.risk_argument("aggressive", r), "")).append("\n");
-            riskSummary.append("保守: ").append(ctx.<String>getOrDefault(KEY.risk_argument("conservative", r), "")).append("\n");
-            riskSummary.append("中性: ").append(ctx.<String>getOrDefault(KEY.risk_argument("neutral", r), "")).append("\n\n");
-        }
-        return riskSummary.toString();
-    }
-
-    private static void appendContext(StringBuilder sb, String text) {
-        if (text != null && !text.isBlank()) sb.append(text).append("\n");
-    }
-
-    private static void appendSection(StringBuilder sb, String title, String body) {
-        if (body == null || body.isBlank()) return;
-        sb.append("=== ").append(title).append(" ===\n").append(body).append("\n\n");
-    }
-
-    // ═══════════════════════════════════════════════════════════════
-    // Collect
-    // ═══════════════════════════════════════════════════════════════
-
-    // ═══════════════════════════════════════════════════════════════
-    // Manager
-    // ═══════════════════════════════════════════════════════════════
-    // Multi-round Debate
-    // ═══════════════════════════════════════════════════════════════
-
-    // ═══════════════════════════════════════════════════════════════
-    // Phase 2: Investment Plan
-    // ═══════════════════════════════════════════════════════════════
 
     private DiagnosisResult runGraph(String code, Market market, Graph graph, String mode,
                                      DiagnosisEvent.Listener listener) {
@@ -332,7 +207,7 @@ public final class AnalyseGraph implements DiagnosisEngine {
                 }
                 throw e;
             }
-            var result = buildResult(code, ctx, mode);
+            var result = resultAssembler.build(code, ctx, mode);
             if (listener != null) listener.onEvent(DiagnosisEvent.result(result));
             if (memory != null && result != null) memory.markPending(code, activeStyle.id(), market, result);
 
