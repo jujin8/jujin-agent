@@ -30,7 +30,6 @@ public final class GraphSetup {
     // ── 配置 ──────────────────────────────────────────────
     @Value("${DIAGNOSIS_DEBATE_ROUNDS:3}") private int debateRounds;
     @Value("${DIAGNOSIS_RISK_ROUNDS:2}") private int riskRounds;
-    @Value("${DIAGNOSIS_DEBATE_COMPRESS:false}") private boolean debateCompress;
 
     // ── 引擎 + 缓存 ──────────────────────────────────────
     private final FlowEngine engine;
@@ -85,7 +84,6 @@ public final class GraphSetup {
     public String getDagJson()  { return dagJson; }
     public int debateRounds()   { return debateRounds; }
     public int riskRounds()     { return riskRounds; }
-    public boolean debateCompress() { return debateCompress; }
     public FlowEngine engine()  { return engine; }
 
     /** 构建并缓存 DAG 图。 */

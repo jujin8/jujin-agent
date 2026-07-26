@@ -4,7 +4,6 @@ import com.jujin.agent.analyst.DiagnosisResult.AnalystReport;
 import com.jujin.agent.analyst.DiagnosisResult.Decision;
 import com.jujin.agent.analyst.debate.DebateNeutral;
 import com.jujin.agent.analyst.debate.Observer;
-import com.jujin.agent.data.Market;
 import com.jujin.agent.data.StockInfo;
 import com.jujin.freeway.flow.FlowContext;
 
