@@ -17,10 +17,6 @@ import java.time.LocalDate;
  * {@code core:collect} DAG 节点 — 数据采集。
  *
  * <p>收集诊断所需全部初始数据：K线、StockIdentity、StockInfo、实时估值、技术指标。
- * 注册方式（{@code AnalyseGraph.registerMarkers()}）：
- * <pre>{code}
- * idx.register(dataAssembler::accept, Set.of("core:collect"));
- * </pre>
  */
 public final class DataAssembler {
 

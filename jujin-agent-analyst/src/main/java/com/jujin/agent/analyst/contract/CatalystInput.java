@@ -4,7 +4,6 @@ import com.jujin.agent.analyst.KEY;
 import com.jujin.agent.data.StockIdentity;
 import com.jujin.agent.data.StockInfo;
 import com.jujin.agent.data.model.DataItem;
-import com.jujin.agent.data.spi.DataSpec;
 import com.jujin.agent.data.store.DataSession;
 import com.jujin.agent.data.store.LocalDataStore;
 import com.jujin.freeway.flow.FlowContext;

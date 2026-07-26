@@ -13,10 +13,6 @@ import org.slf4j.LoggerFactory;
  * {@code core:pm} DAG 节点 — 最终决策（BUY/HOLD/SELL + 仓位 + 置信度）。
  *
  * <p>整合全部分析输出生成最终买卖判断。
- * 注册方式（{@code AnalyseGraph.registerMarkers()}）：
- * <pre>{code}
- * idx.register(pmDecider::accept, Set.of("core:pm"));
- * </pre>
  */
 public final class PmDecider {
 

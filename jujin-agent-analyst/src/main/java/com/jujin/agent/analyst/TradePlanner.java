@@ -12,10 +12,6 @@ import org.slf4j.LoggerFactory;
  * {@code core:trader} DAG 节点 — 交易方案生成。
  *
  * <p>根据投资计划生成结构化交易方案（含入场区间、止损、目标价等）。
- * 注册方式（{@code AnalyseGraph.registerMarkers()}）：
- * <pre>{code}
- * idx.register(tradePlanner::accept, Set.of("core:trader"));
- * </pre>
  */
 public final class TradePlanner {
 

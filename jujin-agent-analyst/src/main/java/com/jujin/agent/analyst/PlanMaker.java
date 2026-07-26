@@ -17,11 +17,6 @@ import org.slf4j.LoggerFactory;
  *
  * <p>根据分析师报告、辩论、中立评审、观察员意见、催化事件，
  * 生成结构化投资计划（入场区间、止损、目标价、持仓周期等）。
- *
- * <p>注册方式（在 {@code AnalyseGraph.registerMarkers()} 中）：
- * <pre>{code}
- * idx.register(planMaker::accept, Set.of("core:plan"));
- * </pre>
  */
 public final class PlanMaker {
 
@@ -29,15 +24,12 @@ public final class PlanMaker {
 
     private final LlmClient deepLlm;
     private final int debateRounds;
-    private final int riskRounds;
 
     @Inject
     public PlanMaker(@Inject("deep") LlmClient deepLlm,
-                     @Value("${DIAGNOSIS_DEBATE_ROUNDS:3}") int debateRounds,
-                     @Value("${DIAGNOSIS_RISK_ROUNDS:2}") int riskRounds) {
+                     @Value("${DIAGNOSIS_DEBATE_ROUNDS:3}") int debateRounds) {
         this.deepLlm = deepLlm;
         this.debateRounds = debateRounds;
-        this.riskRounds = riskRounds;
     }
 
     /** 执行投资计划生成。被 {@code FlowEngine} 调用。 */
