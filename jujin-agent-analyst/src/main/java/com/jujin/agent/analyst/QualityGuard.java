@@ -13,7 +13,6 @@ import java.util.List;
  * {@code core:quality_gate} DAG 节点 — 数据质量门控。
  *
  * <p>检查 7 位分析师报告，按长度和失败标记评级 A-F，产出质量摘要。
- * 评级逻辑从 {@link QualityGateService} 迁入（已删除），统一为一个类。
  */
 public final class QualityGuard {
 

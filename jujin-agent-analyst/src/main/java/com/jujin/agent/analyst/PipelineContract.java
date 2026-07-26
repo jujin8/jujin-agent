@@ -376,7 +376,7 @@ public final class PipelineContract {
 
     /**
      * 校验每个活跃标记的读写 KEY 是否有生产者/消费者。
-     * 在 {@code ensureEngineReady()} 启动时调用。
+     * 在 {@code GraphSetup.ensureReady()} 启动时调用。
      *
      * <p>校验逻辑：
      * <ol>
