@@ -80,6 +80,9 @@ public final class ValueStrategy implements TradingStrategy {
                                  List<StockScore> todayRanked) {
         var orders = new ArrayList<Order>();
         var heldCodes = holdingCodes(holdings);
+        // 预构建评分 map，避免 findScore 线性扫描 O(持仓×全量)→O(全量)
+        var scoreMap = new java.util.HashMap<String, StockScore>(todayRanked.size());
+        for (var s : todayRanked) scoreMap.put(s.code(), s);
 
         int targetCount = timing.targetCount(snapshot.timingScore(), snapshot.benchmarkDrawdown60d());
 
@@ -97,7 +100,12 @@ public final class ValueStrategy implements TradingStrategy {
                         String.format("止盈 +%.0f%%", pos.returnPct() * 100)));
                     continue;
                 }
-                var score = findScore(pos.code(), todayRanked);
+                if (tp.maxHolding() > 0 && countTradingDays(pos.entryDate(), date) >= tp.maxHolding()) {
+                    orders.add(new Order.Exit(pos.code(), ExitReason.TIME_STOP,
+                        "价值持仓到期 " + countTradingDays(pos.entryDate(), date) + "天"));
+                    continue;
+                }
+                var score = Optional.ofNullable(scoreMap.get(pos.code()));
                 if (score.isEmpty()) continue;
                 if (score.get().valuationScore() < OVERVALUATION_EXIT) {
                     orders.add(new Order.Exit(pos.code(), ExitReason.SIGNAL_REVERSAL,
@@ -121,7 +129,7 @@ public final class ValueStrategy implements TradingStrategy {
                 double trigger = DRAWDOWN_TIERS[tier];
 
                 if (pos.returnPct() <= trigger) {
-                    var score = findScore(pos.code(), todayRanked);
+                    var score = Optional.ofNullable(scoreMap.get(pos.code()));
                     if (score.isPresent() && score.get().valueScore() >= tp.addScoreMin()) {
                         // 底仓投资额 = 初始底仓股数 × 底仓入场均价
                         double monitoringInvestment = pos.initialShares() * pos.monitoringCost();
@@ -188,14 +196,20 @@ public final class ValueStrategy implements TradingStrategy {
     // 辅助
     // ═══════════════════════════════════════════════════════════════
 
-    private static Optional<StockScore> findScore(String code, List<StockScore> ranked) {
-        return ranked.stream().filter(s -> s.code().equals(code)).findFirst();
-    }
-
     private static Set<String> holdingCodes(List<Position> holdings) {
         var s = new HashSet<String>();
         holdings.forEach(p -> s.add(p.code()));
         return s;
+    }
+
+    private static int countTradingDays(java.time.LocalDate from, java.time.LocalDate to) {
+        int count = 0;
+        var d = from;
+        while (!d.isAfter(to)) {
+            if (com.jujin.agent.data.TradingCalendar.isTradingDay(d, com.jujin.agent.data.Market.CN)) count++;
+            d = d.plusDays(1);
+        }
+        return count;
     }
 
     private static Set<String> exitedCodes(List<Order> orders) {

@@ -51,7 +51,7 @@ import java.util.concurrent.Executors;
  *   → PM(position + decision)
  * </pre>
  */
-public final class AnalyseGraph {
+public final class AnalyseGraph implements DiagnosisEngine {
 
     private static final Logger LOG = LoggerFactory.getLogger(AnalyseGraph.class);
     private final LlmClient deepLlm;
@@ -251,6 +251,7 @@ public final class AnalyseGraph {
             engine.addInterceptor(new DiagnosisInterceptor());
             registerMarkers(engine);
             validateGraphMarkers(buildGraph(), engine);
+            PipelineContract.validate(engine.markerIndex().knownMarkers());
             engineReady = true;
         }
     }
@@ -615,71 +616,11 @@ public final class AnalyseGraph {
     private String generateReflection(DiagnosisMemory.PastEntry e,
                                        double raw, double alpha, int days,
                                        String prevReflection, String investStyle) {
-        try {
-            String styleNote = investStyle != null
-                ? "Invest style at time of decision: " + investStyle + "\n"
-                : "";
-            String selfCritique = "";
-            if (prevReflection != null && !prevReflection.isBlank()) {
-                selfCritique = String.format("""
-
-                    === 上次反思回顾 (同投资风格) ===
-                    你对上一次诊断的反思如下:
-                    %s
-
-                    请评估: 上次反思中提到的教训在这次是否得到印证?
-                    哪些判断对了, 哪些错了? 这次的新教训和上次的有何关联?
-                    请在 lessons 中标注 "延续上次" 或 "新发现"。
-                    """, prevReflection.length() > 300 ? prevReflection.substring(0, 300) + "..." : prevReflection);
-            }
-            String prompt = String.format("""
-                You are a trading analyst reviewing your own past decision now that the outcome is known.
-                Produce a structured self-reflection as JSON:
-                {
-                  "llm_reflection_verdict": "correct" or "wrong",
-                  "llm_reflection_thesis_breakdown": "<bullet points: each analyst thesis vs what actually happened>",
-                  "llm_reflection_lessons": "<1-2 concrete, specific lessons for next time>",
-                  "llm_reflection_confidence_delta": <integer -50 to +50, based on |originalConfidence - accuracy|>,
-                  "llm_reflection_continuity": "<how this connects to previous reflection, or '' if first time>"
-                }
-                %sStock: %s | Decision: %s | Original confidence: %d%%
-                Outcome after %d days: raw %+.1f%% | alpha %+.1f%%
-
-                Original reasoning (thesis + analyst reports):
-                %s
-
-                Analyst reports at decision time:
-                %s
-                %s
-                """, styleNote, e.ticker(), e.decision(), e.confidence(), days, raw * 100, alpha * 100,
-                e.reasoning() != null && e.reasoning().length() > 500
-                    ? e.reasoning().substring(0, 500) + "..." : e.reasoning(),
-                e.reportsJson() != null ? e.reportsJson() : "(no analyst reports)",
-                selfCritique);
-            JsonObject r = fastLlm.chatStructured("Output valid JSON with structured reflection.", prompt);
-            if (r == null) return "反思生成失败";
-            String verdict = NodeOutput.nv(r, KEY.LLM_REFLECTION_VERDICT, "unknown");
-            String breakdown = NodeOutput.nv(r, KEY.LLM_REFLECTION_THESIS_BREAKDOWN, "");
-            String lessons = NodeOutput.nv(r, KEY.LLM_REFLECTION_LESSONS, "");
-            String delta = r.get(KEY.LLM_REFLECTION_CONFIDENCE_DELTA) != null ? r.get(KEY.LLM_REFLECTION_CONFIDENCE_DELTA).toString() : "0";
-            String continuity = NodeOutput.nv(r, KEY.LLM_REFLECTION_CONTINUITY, "");
-            return String.format("""
-                方向判断: %s
-                收益: raw %+.1f%% | alpha %+.1f%% | 持仓 %d天
-
-                === 逐条验证 ===
-                %s
-
-                === 教训 ===
-                %s
-
-                置信度调整: %s 点
-                %s
-                """, verdict, raw * 100, alpha * 100, days, breakdown, lessons, delta,
-                continuity.isBlank() ? "" : "\n=== 与上次反思的关联 ===\n" + continuity);
-        } catch (Exception ex) {
-            return "反思生成失败: " + ex.getMessage();
-        }
+        return DiagnosisPrompts.generateReflection(fastLlm,
+            e.ticker(), e.decision(), e.confidence(),
+            raw, alpha, days,
+            e.reasoning(), e.reportsJson(),
+            prevReflection, investStyle);
     }
 
     // ═══════════════════════════════════════════════════════════════
@@ -786,49 +727,48 @@ public final class AnalyseGraph {
     // ═══════════════════════════════════════════════════════════════
 
     private void finalDecide(FlowContext ctx, Node node) {
-        long t0 = System.currentTimeMillis();
-
         Market market = ctx.getAs(KEY.MARKET);
         String code = ctx.getAs(KEY.CODE);
-        LOG.info("PM final decision starting for {}@{}", code, market);
-        try {
-            String styleCtx = ctx.<String>getOrDefault(KEY.INVEST_STYLE_CTX, investStyle.toContext());
-            String pmInput = styleCtx + "\n\n" + buildFinalDecisionInput(ctx);
-            LOG.info("PM input context: {} chars, ~{} tokens",
-                pmInput.length(), TokenCounter.estimate(pmInput));
-            JsonObject d = thinkingLlm.chatStructured(DiagnosisPrompts.pm(market), pmInput);
-            String dec = NodeOutput.nv(d, KEY.LLM_PM_DECISION, "HOLD").toUpperCase();
-            String reason = NodeOutput.nv(d, KEY.LLM_PM_REASONING, "");
-            int confidence = Integer.parseInt(NodeOutput.nv(d, KEY.LLM_PM_CONFIDENCE, "50"));
-            int pos = Integer.parseInt(NodeOutput.nv(d, KEY.LLM_PM_POSITION, "0"));
-
-            // ── Code-level safety cap: philosophy position limit is a HARD constraint
-            int maxPct = investStyle.risk().maxPositionPct();
-            if (pos > maxPct) {
-                LOG.warn("PM position {}%% exceeds philosophy limit {}%% for {} — clamping",
-                    pos, maxPct, investStyle.id());
-                pos = maxPct;
+        String styleCtx = ctx.<String>getOrDefault(KEY.INVEST_STYLE_CTX, investStyle.toContext());
+        String pmInput = styleCtx + "\n\n" + buildFinalDecisionInput(ctx);
+        LOG.info("PM input context: {} chars, ~{} tokens", pmInput.length(), TokenCounter.estimate(pmInput));
+        var d = callLlmNode(ctx, "PM终判", thinkingLlm, DiagnosisPrompts.pm(market),
+            () -> pmInput,
+            msg -> {
+                ctx.put(KEY.PM_DECISION, "HOLD");
+                ctx.put(KEY.PM_CONFIDENCE, "50");
+                ctx.put(KEY.PM_REASONING, "异常: " + msg);
+                ctx.put(KEY.PM_POSITION, "0");
+            },
+            "pm");
+        if (d == null) {
+            if (!ctx.containsKey(KEY.PM_DECISION)) {
+                ctx.put(KEY.PM_DECISION, "HOLD");
+                ctx.put(KEY.PM_CONFIDENCE, "50");
+                ctx.put(KEY.PM_REASONING, "异常: callLlmNode returned null");
+                ctx.put(KEY.PM_POSITION, "0");
             }
-
-            ctx.put(KEY.PM_DECISION, dec);
-            ctx.put(KEY.PM_CONFIDENCE, String.valueOf(confidence));
-            ctx.put(KEY.PM_REASONING, reason);
-            NodeOutput.put(ctx, "pm", reason,
-                "BUY".equals(dec) ? "bullish" : "SELL".equals(dec) ? "bearish" : "neutral");
-            ctx.put(KEY.PM_POSITION, String.valueOf(pos));
-            long elapsed = System.currentTimeMillis() - t0;
-            LOG.info("PM decision for {}: {} (conf={}%, pos={}%, {} ms)",
-                code, dec, confidence, pos, elapsed);
-
-        } catch (Exception e) {
-            long elapsed = System.currentTimeMillis() - t0;
-            LOG.error("PM failed for {} after {} ms: {}", code, elapsed, e.getMessage(), e);
-            ctx.put(KEY.PM_DECISION, "HOLD");
-            ctx.put(KEY.PM_CONFIDENCE, "50");
-            ctx.put(KEY.PM_REASONING, "异常: " + e.getMessage());
-            ctx.put(KEY.PM_POSITION, "0");
-            ctx.put(KEY.ERROR_PM, e.getMessage());
+            return;
         }
+        String dec = NodeOutput.nv(d, KEY.LLM_PM_DECISION, "HOLD").toUpperCase();
+        String reason = NodeOutput.nv(d, KEY.LLM_PM_REASONING, "");
+        int confidence = Integer.parseInt(NodeOutput.nv(d, KEY.LLM_PM_CONFIDENCE, "50"));
+        int pos = Integer.parseInt(NodeOutput.nv(d, KEY.LLM_PM_POSITION, "0"));
+
+        int maxPct = investStyle.risk().maxPositionPct();
+        if (pos > maxPct) {
+            LOG.warn("PM position {}%% exceeds philosophy limit {}%% for {} — clamping",
+                pos, maxPct, investStyle.id());
+            pos = maxPct;
+        }
+
+        ctx.put(KEY.PM_DECISION, dec);
+        ctx.put(KEY.PM_CONFIDENCE, String.valueOf(confidence));
+        ctx.put(KEY.PM_REASONING, reason);
+        NodeOutput.put(ctx, "pm", reason,
+            "BUY".equals(dec) ? "bullish" : "SELL".equals(dec) ? "bearish" : "neutral");
+        ctx.put(KEY.PM_POSITION, String.valueOf(pos));
+        LOG.info("PM decision for {}: {} (conf={}%, pos={}%)", code, dec, confidence, pos);
     }
 
     // ═══════════════════════════════════════════════════════════════
@@ -863,65 +803,64 @@ public final class AnalyseGraph {
         }
     }
 
-    private void makePlan(FlowContext ctx, Node node) {
+    /** 通用 FlowMarker 辅助: LLM 调用 + 异常处理 + 日志模板。 */
+    private JsonObject callLlmNode(FlowContext ctx, String nodeName, LlmClient llm,
+                                    String prompt, java.util.function.Supplier<String> inputSupplier,
+                                    java.util.function.Consumer<String> errorOutput,
+                                    String errorMarker) {
         long t0 = System.currentTimeMillis();
         String code = ctx.getAs(KEY.CODE);
-        LOG.info("Investment plan starting for {}", code);
-
-        Market market = ctx.getAs(KEY.MARKET);
-        String debate = buildPlanContext(ctx);
+        LOG.info("{} starting for {}", nodeName, code);
         try {
-            String styleCtx = ctx.<String>getOrDefault(KEY.INVEST_STYLE_CTX, investStyle.toContext());
-            JsonObject plan = deepLlm.chatStructured(
-                DiagnosisPrompts.plan(market), styleCtx + "\n\n" + debate);
-            if (plan == null) throw new Exception("LLM returned null");
-            String ip = NodeOutput.nv(plan, KEY.LLM_PLAN, "投资计划生成失败");
-            ctx.put(KEY.INVESTMENT_PLAN, ip);
-            // Structured plan fields — consumed by Trader, DebateRisk, PM
-            ctx.put(KEY.LLM_PLAN_ENTRY_RANGE, NodeOutput.nv(plan, KEY.LLM_PLAN_ENTRY_RANGE, ""));
-            ctx.put(KEY.LLM_PLAN_STOP_LOSS, NodeOutput.nv(plan, KEY.LLM_PLAN_STOP_LOSS, ""));
-            ctx.put(KEY.LLM_PLAN_TARGET, NodeOutput.nv(plan, KEY.LLM_PLAN_TARGET, ""));
-            ctx.put(KEY.LLM_PLAN_HORIZON, NodeOutput.nv(plan, KEY.LLM_PLAN_HORIZON, "中期"));
-            ctx.put(KEY.LLM_PLAN_RISK_REWARD, NodeOutput.nv(plan, KEY.LLM_PLAN_RISK_REWARD, "中性"));
-            if (plan.get(KEY.LLM_PLAN_CATALYSTS) != null)
-                ctx.put(KEY.LLM_PLAN_CATALYSTS, plan.get(KEY.LLM_PLAN_CATALYSTS).toString());
-            NodeOutput.put(ctx, "plan", ip,
-                NodeOutput.nv(plan, KEY.LLM_PLAN_OVERALL_BIAS, "neutral"));
-            long elapsed = System.currentTimeMillis() - t0;
-            LOG.info("Investment plan done for {} ({} ms)", code, elapsed);
-
+            var result = llm.chatStructured(prompt, inputSupplier.get());
+            if (result == null) {
+                errorOutput.accept(nodeName + "生成失败: LLM returned null");
+                ctx.put(KEY.error(errorMarker), "LLM returned null");
+                throw new Exception("LLM returned null");
+            }
+            LOG.info("{} done for {} ({} ms)", nodeName, code, System.currentTimeMillis() - t0);
+            return result;
         } catch (Exception e) {
-            long elapsed = System.currentTimeMillis() - t0;
-            LOG.error("Investment plan failed for {} after {} ms: {}", code, elapsed, e.getMessage(), e);
-            ctx.put(KEY.INVESTMENT_PLAN, "投资计划生成失败: " + e.getMessage());
-            ctx.put(KEY.ERROR_PLAN, e.getMessage());
+            String msg = nodeName + "生成失败: " + e.getMessage();
+            LOG.error("{} failed for {}: {}", nodeName, code, e.getMessage(), e);
+            errorOutput.accept(msg);
+            ctx.put(KEY.error(errorMarker), e.getMessage());
             ctx.stop();
+            return null;
         }
     }
 
-    private void trade(FlowContext ctx, Node node) {
-        long t0 = System.currentTimeMillis();
-        String code = ctx.getAs(KEY.CODE);
-        LOG.info("Trader starting for {}", code);
-
+    private void makePlan(FlowContext ctx, Node node) {
         Market market = ctx.getAs(KEY.MARKET);
         String styleCtx = ctx.<String>getOrDefault(KEY.INVEST_STYLE_CTX, investStyle.toContext());
-        String planCtx = styleCtx + "\n\n" + buildTraderInput(ctx);
-        try {
-            JsonObject tr = fastLlm.chatStructured(DiagnosisPrompts.trader(market), planCtx);
-            if (tr == null) throw new Exception("LLM returned null");
-            String tp = NodeOutput.nv(tr, KEY.LLM_TRADER_STRATEGY, "交易方案生成失败");
-            ctx.put(KEY.TRADER_PLAN, tp);
-            NodeOutput.put(ctx, "trader", tp, "neutral");
-            long elapsed = System.currentTimeMillis() - t0;
-            LOG.info("Trader done for {} ({} ms)", code, elapsed);
+        var result = callLlmNode(ctx, "投资计划", deepLlm, DiagnosisPrompts.plan(market),
+            () -> styleCtx + "\n\n" + buildPlanContext(ctx),
+            msg -> ctx.put(KEY.INVESTMENT_PLAN, msg),
+            "plan");
+        if (result == null) return;
+        String ip = NodeOutput.nv(result, KEY.LLM_PLAN, "投资计划生成失败");
+        ctx.put(KEY.INVESTMENT_PLAN, ip);
+        ctx.put(KEY.LLM_PLAN_ENTRY_RANGE, NodeOutput.nv(result, KEY.LLM_PLAN_ENTRY_RANGE, ""));
+        ctx.put(KEY.LLM_PLAN_STOP_LOSS, NodeOutput.nv(result, KEY.LLM_PLAN_STOP_LOSS, ""));
+        ctx.put(KEY.LLM_PLAN_TARGET, NodeOutput.nv(result, KEY.LLM_PLAN_TARGET, ""));
+        ctx.put(KEY.LLM_PLAN_HORIZON, NodeOutput.nv(result, KEY.LLM_PLAN_HORIZON, "中期"));
+        ctx.put(KEY.LLM_PLAN_RISK_REWARD, NodeOutput.nv(result, KEY.LLM_PLAN_RISK_REWARD, "中性"));
+        if (result.get(KEY.LLM_PLAN_CATALYSTS) != null)
+            ctx.put(KEY.LLM_PLAN_CATALYSTS, result.get(KEY.LLM_PLAN_CATALYSTS).toString());
+        NodeOutput.put(ctx, "plan", ip,
+            NodeOutput.nv(result, KEY.LLM_PLAN_OVERALL_BIAS, "neutral"));
+    }
 
-        } catch (Exception e) {
-            long elapsed = System.currentTimeMillis() - t0;
-            LOG.error("Trader failed for {} after {} ms: {}", code, elapsed, e.getMessage(), e);
-            ctx.put(KEY.TRADER_PLAN, "交易方案生成失败: " + e.getMessage());
-            ctx.put(KEY.ERROR_TRADER, e.getMessage());
-            ctx.stop();
-        }
+    private void trade(FlowContext ctx, Node node) {
+        Market market = ctx.getAs(KEY.MARKET);
+        String styleCtx = ctx.<String>getOrDefault(KEY.INVEST_STYLE_CTX, investStyle.toContext());
+        var result = callLlmNode(ctx, "交易方案", fastLlm, DiagnosisPrompts.trader(market),
+            () -> styleCtx + "\n\n" + buildTraderInput(ctx),
+            msg -> ctx.put(KEY.TRADER_PLAN, msg),
+            "trader");
+        if (result == null) return;
+        String tp = NodeOutput.nv(result, KEY.LLM_TRADER_STRATEGY, "交易方案生成失败");
+        ctx.put(KEY.TRADER_PLAN, tp);
+        NodeOutput.put(ctx, "trader", tp, "neutral");
     }
 }

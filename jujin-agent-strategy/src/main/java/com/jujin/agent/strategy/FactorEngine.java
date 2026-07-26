@@ -53,7 +53,8 @@ public final class FactorEngine {
     private static final Logger LOG = LoggerFactory.getLogger(FactorEngine.class);
 
     /** 限制并发 H2 查询数（连接池很小，VT 太多会撑爆）。 */
-    private static final java.util.concurrent.Semaphore H2_QUOTA = new java.util.concurrent.Semaphore(2);
+    private static final java.util.concurrent.Semaphore H2_QUOTA = new java.util.concurrent.Semaphore(
+        Math.max(2, Runtime.getRuntime().availableProcessors()));
 
     /** 所有因子计算需要的最大 K 线根数。新增指标需更多数据时更新此值即可。 */
     private static final int MAX_REQUIRED_BARS = 250;  // roadmapStage 需要最多

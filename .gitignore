@@ -9,7 +9,15 @@ target
 .DS_Store
 .idea/
 
+# local maven repo snapshot
+.m2-all/
+.m2-local/
+
 # frontend build artifacts (committed in remote, but generated locally)
 freeway-agent-web/dist/
 freeway-agent-web/node_modules/
 freeway-agent-web/.vite/
+# Reasonix tooling (developer-specific)
+.reasonix/
+reasonix.toml
+auto

@@ -55,6 +55,9 @@ public final class GarpStrategy implements TradingStrategy {
                                  List<StockScore> todayRanked) {
         var orders = new ArrayList<Order>();
         var heldCodes = holdingCodes(holdings);
+        // 预构建评分 map，避免 findScore 线性扫描
+        var scoreMap = new java.util.HashMap<String, StockScore>(todayRanked.size());
+        for (var s : todayRanked) scoreMap.put(s.code(), s);
 
         int targetCount = timing.targetCount(snapshot.timingScore(), snapshot.benchmarkDrawdown60d());
 
@@ -62,8 +65,8 @@ public final class GarpStrategy implements TradingStrategy {
         if (targetCount == 1 && holdings.size() > 1) {
             holdings.stream()
                 .sorted(Comparator.comparingDouble(p -> {
-                    var s = findScore(p.code(), todayRanked);
-                    return s.map(stock -> -stock.garpScore()).orElse(0.0);
+                    var s = scoreMap.get(p.code());
+                    return s != null ? -s.garpScore() : 0.0;
                 }))
                 .skip(1)
                 .forEach(pos -> orders.add(new Order.Exit(pos.code(), ExitReason.MANUAL,
@@ -73,7 +76,6 @@ public final class GarpStrategy implements TradingStrategy {
         for (Position pos : holdings) {
             if (orders.stream().anyMatch(o -> o instanceof Order.Exit e && e.code().equals(pos.code())))
                 continue;
-            int calendarDays = pos.holdingDays(date);
             int tradeDays = countTradingDays(pos.entryDate(), date);
 
             if (pos.returnPct() >= tp.takeProfit()) {
@@ -81,12 +83,12 @@ public final class GarpStrategy implements TradingStrategy {
                     String.format("止盈 +%.0f%%", pos.returnPct() * 100)));
                 continue;
             }
-            if (calendarDays >= tp.maxHolding()) {
+            if (tradeDays >= tp.maxHolding()) {
                 orders.add(new Order.Exit(pos.code(), ExitReason.TIME_STOP,
-                    "持仓到期 " + calendarDays + "天"));
+                    "持仓到期 " + tradeDays + "天"));
                 continue;
             }
-            var score = findScore(pos.code(), todayRanked);
+            var score = Optional.ofNullable(scoreMap.get(pos.code()));
             if (score.isPresent() && score.get().garpScore() < tp.scoreFloor()) {
                 orders.add(new Order.Exit(pos.code(), ExitReason.SIGNAL_REVERSAL,
                     "GARP评分跌破 " + tp.scoreFloor()));
@@ -99,7 +101,7 @@ public final class GarpStrategy implements TradingStrategy {
                 continue;
             }
             if (tradeDays >= tp.minHolding() && tradeDays % tp.reviewInterval() == 0) {
-                var better = findReplacement(pos, todayRanked, heldCodes);
+                var better = findReplacement(pos, todayRanked, heldCodes, scoreMap);
                 if (better.isPresent()) {
                     orders.add(new Order.Exit(pos.code(), ExitReason.RANK_DECLINE,
                         "月度升级: " + better.get().code()));
@@ -135,19 +137,15 @@ public final class GarpStrategy implements TradingStrategy {
     }
 
     private Optional<StockScore> findReplacement(Position pos, List<StockScore> ranked,
-                                                  Set<String> held) {
-        var cur = findScore(pos.code(), ranked);
-        if (cur.isEmpty()) return Optional.empty();
-        double curScore = cur.get().garpScore();
+                                                  Set<String> held, Map<String, StockScore> scoreMap) {
+        var cur = scoreMap.get(pos.code());
+        if (cur == null) return Optional.empty();
+        double curScore = cur.garpScore();
         for (StockScore s : ranked) {
             if (held.contains(s.code())) continue;
             if (s.garpScore() - curScore > tp.replaceDelta()) return Optional.of(s);
         }
         return Optional.empty();
-    }
-
-    private static Optional<StockScore> findScore(String code, List<StockScore> ranked) {
-        return ranked.stream().filter(s -> s.code().equals(code)).findFirst();
     }
 
     private static Set<String> holdingCodes(List<Position> holdings) {

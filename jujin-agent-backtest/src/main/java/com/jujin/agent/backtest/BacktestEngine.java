@@ -13,7 +13,6 @@ import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * 回测引擎 — 不关心信号来源，只管按交易日推进并记账。
@@ -37,43 +36,36 @@ public final class BacktestEngine {
     private static final Logger LOG = LoggerFactory.getLogger("com.jujin.agent.backtest");
 
     /**
-     * 多回测并发进度表（key = runId）。
-     *
-     * <p>{@code static} 是因为 {@link BacktestEngine} 是单例注入，
-     * 而多个 {@code BacktestRun} 线程同时跑不相互干扰。
-     * CLI {@code fa backtest --strategy} 通过 {@link #getProgress}
-     * 轮询进度并实时打印。
+     * 多回测并发进度表。
      */
-    private static final ConcurrentHashMap<String, BacktestProgress> allProgress = new ConcurrentHashMap<>();
+    private static final ProgressTracker DEFAULT_TRACKER = ProgressTracker.defaultTracker();
 
     /**
      * 初始化一次回测的进度追踪。
      * 返回 8 字符唯一 runId，供后续进度查询和结果关联。
      */
     public static String initProgress(String strategyId, int totalDays) {
-        String runId = java.util.UUID.randomUUID().toString().substring(0, 8);
-        allProgress.put(runId, new BacktestProgress(true, strategyId, 0, totalDays, ""));
-        return runId;
+        return DEFAULT_TRACKER.init(strategyId, totalDays);
     }
 
     /**
      * 更新进度 — 由虚拟线程中的每日回调调用。
-     * VT 非阻塞特性允许同时数十个回测各自推进而不相互阻塞。
      */
     public static void updateProgress(String runId, int day, String date) {
-        var p = allProgress.get(runId);
-        if (p != null) allProgress.put(runId,
-            new BacktestProgress(true, p.strategyId(), day, p.totalDays(), date));
+        var p = DEFAULT_TRACKER.get(runId);
+        if (p.running()) DEFAULT_TRACKER.update(runId, day, p.strategyId(), p.totalDays(), date);
     }
 
-    /**
-     * 完成时从进度表移除。
-     * 如果在 CLI 轮询到 running=false 之前被移除，轮询方会看到 running=false。
-     */
-    public static void finishProgress(String runId) { allProgress.remove(runId); }
+    /** 完成时从进度表移除。 */
+    public static void finishProgress(String runId) { DEFAULT_TRACKER.finish(runId); }
 
     public static BacktestProgress getProgress(String runId) {
-        return allProgress.getOrDefault(runId, new BacktestProgress(false, "", 0, 0, ""));
+        return DEFAULT_TRACKER.get(runId);
+    }
+
+    /** 是否有正在运行的回测（调度器用，避免重复启动）。 */
+    public static boolean hasActive() {
+        return DEFAULT_TRACKER.hasActive();
     }
 
     public record BacktestProgress(boolean running, String strategyId,
@@ -196,8 +188,7 @@ public final class BacktestEngine {
         LOG.info("═══════════════════════════════════════");
 
         // 确定 strategyId
-        String strategyId = provider instanceof ScoringSignalProvider sp
-            ? sp.definition().id() : "unknown";
+        String strategyId = provider.strategyId();
 
         return new BacktestResult(config, strategyId, records, metrics);
     }
@@ -223,10 +214,14 @@ public final class BacktestEngine {
 
         // 期间收益
         double[] returns = new double[records.size()];
+        double[] benchReturns = new double[records.size()];
         double prevNav = initialNav;
+        double prevBench = 1.0;
         for (int i = 0; i < records.size(); i++) {
             returns[i] = prevNav > 0 ? (records.get(i).nav() - prevNav) / prevNav : 0;
             prevNav = records.get(i).nav();
+            benchReturns[i] = prevBench > 0 ? (records.get(i).benchmarkNav() - prevBench) / prevBench : 0;
+            prevBench = records.get(i).benchmarkNav();
         }
 
         // 夏普
@@ -261,9 +256,10 @@ public final class BacktestEngine {
         long winDays = Arrays.stream(returns).filter(r -> r > 0).count();
         double winRate = returns.length > 0 ? (double) winDays / returns.length : 0;
 
-        // Alpha (beta=0.8 假设)
+        // Alpha — 用实际 β 替代硬编码假设
         double benchAnnReturn = Math.pow(1 + benchReturn, 1 / years) - 1;
-        double alpha = annReturn - (riskFree + (benchAnnReturn - riskFree) * 0.8);
+        double beta = computeBeta(returns, benchReturns);
+        double alpha = annReturn - (riskFree + (benchAnnReturn - riskFree) * beta);
 
         // 交易次数
         int trades = records.stream().mapToInt(r -> r.orders().size()).sum();
@@ -294,6 +290,29 @@ public final class BacktestEngine {
         return provider instanceof ScoringSignalProvider sp ? sp.definition().id() : "unknown";
     }
 
+    /**
+     * 用组合日收益率和基准日收益率计算实际 β。
+     * β = Cov(Rp, Rb) / Var(Rb) — 不足 2 个样本点时退化到 1.0。
+     */
+    static double computeBeta(double[] portfolioReturns, double[] benchmarkReturns) {
+        int n = Math.min(portfolioReturns.length, benchmarkReturns.length);
+        if (n < 2) return 1.0;
+
+        double avgP = 0, avgB = 0;
+        for (int i = 0; i < n; i++) { avgP += portfolioReturns[i]; avgB += benchmarkReturns[i]; }
+        avgP /= n; avgB /= n;
+
+        double cov = 0, varB = 0;
+        for (int i = 0; i < n; i++) {
+            double dp = portfolioReturns[i] - avgP;
+            double db = benchmarkReturns[i] - avgB;
+            cov += dp * db;
+            varB += db * db;
+        }
+        if (varB < 1e-15) return 1.0; // 基准无波动 → 退化
+        return cov / varB;
+    }
+
     private static String formatMoney(double v) {
         if (Math.abs(v) >= 1_0000_0000) return String.format("%.2f亿", v / 1_0000_0000);
         if (Math.abs(v) >= 1_0000) return String.format("%.2f万", v / 1_0000);
@@ -302,6 +321,5 @@ public final class BacktestEngine {
 
     private static String pct1(double v) { return String.format("%.1f", Math.round(v * 10) / 10.0); }
 
-    private static double round4(double v) { return Math.round(v * 10000) / 10000.0; }
     private static double round2(double v) { return Math.round(v * 100) / 100.0; }
 }

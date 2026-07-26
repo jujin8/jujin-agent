@@ -21,6 +21,22 @@ public interface MarketDataAccess {
     /** 获取单只股票在指定日期的开盘价（用于 NextOpenFill）。 */
     OptionalDouble openPrice(String code, Market market, LocalDate date);
 
+    /** 获取单只股票在指定日期的最高价（用于 VWAP）。默认退化到 max(open, close)。 */
+    default OptionalDouble highPrice(String code, Market market, LocalDate date) {
+        var o = openPrice(code, market, date);
+        var c = closingPrice(code, market, date);
+        if (o.isEmpty() && c.isEmpty()) return OptionalDouble.empty();
+        return OptionalDouble.of(Math.max(o.orElse(0), c.orElse(0)));
+    }
+
+    /** 获取单只股票在指定日期的最低价（用于 VWAP）。默认退化到 min(open, close)。 */
+    default OptionalDouble lowPrice(String code, Market market, LocalDate date) {
+        var o = openPrice(code, market, date);
+        var c = closingPrice(code, market, date);
+        if (o.isEmpty() && c.isEmpty()) return OptionalDouble.empty();
+        return OptionalDouble.of(Math.min(o.orElse(0), c.orElse(0)));
+    }
+
     /** 向前回溯最近的有效价格（停牌时用） */
     OptionalDouble lastAvailablePrice(String code, Market market, LocalDate date, int maxLookback);
 }

@@ -30,7 +30,7 @@ public enum Factor {
     PE,          // 市盈率(TTM) 强度: 越高越贵
     PB,          // 市净率 强度: 越高越贵
     PS,          // 市销率 强度: 越高越贵 (Infoway 才有)
-    DIVIDEND,    // 股息率 强度: 越高越好 (暂缺数据源)
+    DIVIDEND,    // 股息率 强度: 越高越好 (EPS×30% 估算)
 
     // ── 质量 (value 轻+, garp +) ──
     ROE,         // 净资产收益率 强度: 越高越好
@@ -54,7 +54,7 @@ public enum Factor {
 
     // ── 情绪/资金/板块 (momentum/garp 轻+) ──
     SENTIMENT,   // 新闻情绪 强度: 越高越正面
-    FLOW,        // 资金流 强度: 越高主力净流入越多 (数据待接通)
+    FLOW,        // 资金流 强度: 越高主力净流入越多 (近5日方向占比)
     SECTOR_HEAT, // 板块热度 强度: 越高越热
 
     // ── 艾古理论 (三种哲学均可+) ──
@@ -90,6 +90,74 @@ public enum Factor {
     KDJ_D,       // KDJ D 值 (0-100)
     BOLL_PCT_B,  // Bollinger %B = (close-lower)/(upper-lower) × 100
     BOLL_WIDTH;  // Bollinger bandwidth % = (upper-lower)/middle × 100
+
+    // ═══════════════════════════════════════════════════════════════
+    // 因子分组 — 供 UI/配置工具按类别浏览
+    // ═══════════════════════════════════════════════════════════════
+
+    public enum Category {
+        VALUATION,     // 估值便宜/贵
+        QUALITY,       // 盈利质量
+        GROWTH,        // 成长速度
+        FINANCIAL,     // 财务健康
+        MOMENTUM,      // 价格动量/趋势
+        TECHNICAL,     // 技术指标
+        SENTIMENT,     // 情绪/资金
+        AIGU,          // 艾古理论
+        SCALE,         // 规模
+        DEPTH          // 深度质量
+    }
+
+    /** 返回因子所属类别。 */
+    public Category category() { return CATEGORY_MAP.get(this); }
+
+    private static final java.util.Map<Factor, Category> CATEGORY_MAP = buildCategoryMap();
+
+    private static java.util.Map<Factor, Category> buildCategoryMap() {
+        var m = new java.util.EnumMap<Factor, Category>(Factor.class);
+        m.put(PE, Category.VALUATION);
+        m.put(PB, Category.VALUATION);
+        m.put(PS, Category.VALUATION);
+        m.put(DIVIDEND, Category.VALUATION);
+        m.put(ROE, Category.QUALITY);
+        m.put(GROSS_MARGIN, Category.QUALITY);
+        m.put(NET_MARGIN, Category.QUALITY);
+        m.put(STABILITY, Category.QUALITY);
+        m.put(EPS_GROWTH, Category.GROWTH);
+        m.put(REV_GROWTH, Category.GROWTH);
+        m.put(DEBT, Category.FINANCIAL);
+        m.put(CURRENT_RATIO, Category.FINANCIAL);
+        m.put(MOMENTUM, Category.MOMENTUM);
+        m.put(PRICE52W, Category.MOMENTUM);
+        m.put(VOLUME, Category.MOMENTUM);
+        m.put(VOL_PRICE_DIV, Category.MOMENTUM);
+        m.put(MOMENTUM_CONFIRMED, Category.MOMENTUM);
+        m.put(MOMENTUM_ACCEL, Category.MOMENTUM);
+        m.put(MOMENTUM_LEADERSHIP, Category.MOMENTUM);
+        m.put(SENTIMENT, Category.SENTIMENT);
+        m.put(FLOW, Category.SENTIMENT);
+        m.put(SECTOR_HEAT, Category.SENTIMENT);
+        m.put(REVERSAL, Category.AIGU);
+        m.put(ACCUMULATION, Category.AIGU);
+        m.put(ROADMAP, Category.AIGU);
+        m.put(SECTOR_RS_ACCEL, Category.MOMENTUM);
+        m.put(REVENUE_SCALE, Category.SCALE);
+        m.put(ASSET_SCALE, Category.SCALE);
+        m.put(CASH_QUALITY, Category.DEPTH);
+        m.put(ASSET_TURNOVER, Category.DEPTH);
+        m.put(EQUITY_MULTIPLIER, Category.DEPTH);
+        m.put(ROA, Category.DEPTH);
+        m.put(TRUE_PROFIT, Category.DEPTH);
+        m.put(SECTOR_EARNINGS, Category.GROWTH);
+        m.put(MACD_DIF, Category.TECHNICAL);
+        m.put(MACD200_DIF, Category.TECHNICAL);
+        m.put(RSI, Category.TECHNICAL);
+        m.put(KDJ_K, Category.TECHNICAL);
+        m.put(KDJ_D, Category.TECHNICAL);
+        m.put(BOLL_PCT_B, Category.TECHNICAL);
+        m.put(BOLL_WIDTH, Category.TECHNICAL);
+        return java.util.Collections.unmodifiableMap(m);
+    }
 
     /** 因子强度缺省值(无数据时视为中性)。 */
     public static final double NEUTRAL = 50.0;

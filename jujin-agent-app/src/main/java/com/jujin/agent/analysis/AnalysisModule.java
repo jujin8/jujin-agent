@@ -228,16 +228,18 @@ public final class AnalysisModule implements ModuleEx {
         }));
 
         // ── LLM health check (aggregated at /health) ────────
-        b.contribute(com.jujin.freeway.http.filter.HealthCheck.class).add("llm", () -> {
+        b.bind(com.jujin.freeway.http.filter.HealthCheck.class).to(() -> {
             var m = new LinkedHashMap<String, Object>();
             m.put("ready", ready);
             m.put("markets", "CN,US,HK");
             return m;
-        });
+        }).primary();
 
         // ═══════════════════════════════════════════════════════
         // Runtime Hooks
         // ═══════════════════════════════════════════════════════
+
+        b.bind(com.jujin.agent.scheduler.ScheduleManager.class).to(com.jujin.agent.scheduler.ScheduleManager.class);
 
         // ── Central ScheduleManager — replaces auto.diag + auto.reflect ──
         // Default schedule (overridable via config/agent.scheduler.* env/sysprop):
@@ -250,7 +252,7 @@ public final class AnalysisModule implements ModuleEx {
 
             @Override
             public void start(Container c) {
-                var mgr = new com.jujin.agent.scheduler.ScheduleManager();
+                var mgr = c.get(com.jujin.agent.scheduler.ScheduleManager.class);
                 schedulerRef = mgr;
 
                 // ── collect: full market stale-only K-line + sector + alerts ──
@@ -285,6 +287,10 @@ public final class AnalysisModule implements ModuleEx {
 
                 // ── batch: full quantitative scoring + recommendations ──
                 mgr.register("batch", cfg("agent.scheduler.batch", "0 17 * * 1-5"), () -> {
+                    if (BacktestEngine.hasActive()) {
+                        LOG.info("[batch] skipped — backtest in progress");
+                        return;
+                    }
                     var bds = c.get(BatchDiagnosisService.class);
                     if (!bds.isRunning()) {
                         var result = bds.run();

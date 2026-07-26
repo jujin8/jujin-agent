@@ -29,9 +29,9 @@ public abstract class AnalystBase implements Analyst {
 
     protected final LlmClient fastLlm;
     protected final DiagnosisMemory memory;
-    protected String mySummary;
-    protected String mySentiment;
-    protected int myConfidence = 50;
+    protected volatile String mySummary;
+    protected volatile String mySentiment;
+    protected volatile int myConfidence = 50;
     protected DataSession currentSession;
     protected LocalDataStore currentStore;
     protected String currentInvestStyle;

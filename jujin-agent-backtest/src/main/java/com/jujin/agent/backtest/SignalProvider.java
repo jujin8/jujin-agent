@@ -17,6 +17,11 @@ import java.util.List;
 public interface SignalProvider {
 
     /**
+     * 返回信号源的策略标识，用于回测结果归因。默认 "unknown"。
+     */
+    default String strategyId() { return "unknown"; }
+
+    /**
      * 每个交易日调用一次，返回当日操作指令。
      *
      * @param date          当天日期

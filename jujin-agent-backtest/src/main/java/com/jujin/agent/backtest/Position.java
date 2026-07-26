@@ -21,20 +21,20 @@ public final class Position {
     private final double initialShares;        // 初始底仓(监测)股数, 加仓时不变
     private final double monitoringCost;        // 初始底仓入场均价, 加仓时不变
 
-    Position(String code, String name, String strategyId,
+    public Position(String code, String name, String strategyId,
              double shares, double avgCost, LocalDate entryDate,
              LocalDate availableDate, double currentPrice) {
         this(code, name, strategyId, shares, avgCost, entryDate, availableDate, currentPrice, shares, avgCost);
     }
 
-    Position(String code, String name, String strategyId,
+    public Position(String code, String name, String strategyId,
              double shares, double avgCost, LocalDate entryDate,
              LocalDate availableDate, double currentPrice,
              double initialShares) {
         this(code, name, strategyId, shares, avgCost, entryDate, availableDate, currentPrice, initialShares, avgCost);
     }
 
-    Position(String code, String name, String strategyId,
+    public Position(String code, String name, String strategyId,
              double shares, double avgCost, LocalDate entryDate,
              LocalDate availableDate, double currentPrice,
              double initialShares, double monitoringCost) {
@@ -64,7 +64,7 @@ public final class Position {
     }
 
     /** 累加越跌越买次数。 */
-    void bumpAddCount() { this.addCount++; }
+    public void bumpAddCount() { this.addCount++; }
 
     /** 越跌越买次数。 */
     public int addCount() { return addCount; }
@@ -88,9 +88,21 @@ public final class Position {
     public boolean isSuspended() { return suspended; }
     public double peakScore() { return peakScore; }
 
-    /** 持仓天数 */
+    /** 持仓天数（日历日） */
     public int holdingDays(LocalDate now) {
         return (int) java.time.temporal.ChronoUnit.DAYS.between(entryDate, now);
+    }
+
+    /** 持仓天数（交易日，不含周末和节假日）。需外部传入 TradingCalendar。 */
+    public int tradingDayCount(LocalDate now, com.jujin.agent.data.TradingCalendar cal,
+                                com.jujin.agent.data.Market market) {
+        int count = 0;
+        var d = entryDate;
+        while (!d.isAfter(now)) {
+            if (cal.isTradingDay(d, market)) count++;
+            d = d.plusDays(1);
+        }
+        return count;
     }
 
     /** 当日浮盈 */

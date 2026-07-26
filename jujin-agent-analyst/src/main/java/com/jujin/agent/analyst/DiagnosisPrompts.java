@@ -1,6 +1,8 @@
 package com.jujin.agent.analyst;
 
 import com.jujin.agent.data.Market;
+import com.jujin.agent.analyst.LlmClient;
+import com.jujin.freeway.commons.json.JsonObject;
 
 /**
  * Prompt templates for the plan, trader, and PM stages of the diagnosis DAG.
@@ -158,5 +160,91 @@ public final class DiagnosisPrompts {
         "llm_pm_confidence":<1-100>,"llm_pm_reasoning":"<detailed reasoning in Chinese>",
         "llm_pm_position":<0-100>}
         """.formatted(label);
+    }
+
+    // ═══════════════════════════════════════════════════════════════
+    // 反思 — AI self-reflection
+    // ═══════════════════════════════════════════════════════════════
+
+    /**
+     * 生成反思 prompt 并调用 LLM，返回格式化的反思文本。
+     * 与原 AnalyseGraph.generateReflection 逻辑一致。
+     */
+    static String generateReflection(LlmClient llm,
+                                      String ticker, String decision, int confidence,
+                                      double rawReturn, double alphaReturn, int holdingDays,
+                                      String reasoning, String reportsJson,
+                                      String prevReflection, String investStyle) {
+        try {
+            String styleNote = investStyle != null
+                ? "Invest style at time of decision: " + investStyle + "\n"
+                : "";
+            String selfCritique = "";
+            if (prevReflection != null && !prevReflection.isBlank()) {
+                selfCritique = String.format("""
+
+                    === 上次反思回顾 (同投资风格) ===
+                    你对上一次诊断的反思如下:
+                    %s
+
+                    请评估: 上次反思中提到的教训在这次是否得到印证?
+                    哪些判断对了, 哪些错了? 这次的新教训和上次的有何关联?
+                    请在 lessons 中标注 "延续上次" 或 "新发现"。
+                    """, prevReflection.length() > 300 ? prevReflection.substring(0, 300) + "..." : prevReflection);
+            }
+            String prompt = String.format("""
+                You are a trading analyst reviewing your own past decision now that the outcome is known.
+                Produce a structured self-reflection as JSON:
+                {
+                  "llm_reflection_verdict": "correct" or "wrong",
+                  "llm_reflection_thesis_breakdown": "<bullet points: each analyst thesis vs what actually happened>",
+                  "llm_reflection_lessons": "<1-2 concrete, specific lessons for next time>",
+                  "llm_reflection_confidence_delta": <integer -50 to +50, based on |originalConfidence - accuracy|>,
+                  "llm_reflection_continuity": "<how this connects to previous reflection, or '' if first time>"
+                }
+                %sStock: %s | Decision: %s | Original confidence: %d%%
+                Outcome after %d days: raw %+.1f%% | alpha %+.1f%%
+
+                Original reasoning (thesis + analyst reports):
+                %s
+
+                Analyst reports at decision time:
+                %s
+                %s
+                """, styleNote, ticker, decision, confidence, holdingDays, rawReturn * 100, alphaReturn * 100,
+                reasoning != null && reasoning.length() > 500 ? reasoning.substring(0, 500) + "..." : reasoning,
+                reportsJson != null ? reportsJson : "(no analyst reports)",
+                selfCritique);
+            var r = llm.chatStructured("Output valid JSON with structured reflection.", prompt);
+            if (r == null) return "反思生成失败";
+            String verdict = nv(r, "llm_reflection_verdict", "unknown");
+            String breakdown = nv(r, "llm_reflection_thesis_breakdown", "");
+            String lessons = nv(r, "llm_reflection_lessons", "");
+            String delta = r.get("llm_reflection_confidence_delta") != null
+                ? r.get("llm_reflection_confidence_delta").toString() : "0";
+            String continuity = nv(r, "llm_reflection_continuity", "");
+            return String.format("""
+                方向判断: %s
+                收益: raw %+.1f%% | alpha %+.1f%% | 持仓 %d天
+
+                === 逐条验证 ===
+                %s
+
+                === 教训 ===
+                %s
+
+                置信度调整: %s 点
+                %s
+                """, verdict, rawReturn * 100, alphaReturn * 100, holdingDays,
+                breakdown, lessons, delta,
+                continuity.isBlank() ? "" : "\n=== 与上次反思的关联 ===\n" + continuity);
+        } catch (Exception ex) {
+            return "反思生成失败: " + ex.getMessage();
+        }
+    }
+
+    private static String nv(com.jujin.freeway.commons.json.JsonObject o, String k, String def) {
+        var v = o.getString(k);
+        return v != null ? v : def;
     }
 }

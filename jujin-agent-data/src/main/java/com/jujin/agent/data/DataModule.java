@@ -18,7 +18,6 @@ import com.jujin.agent.data.db.JsonlCacheBase;
 import com.jujin.agent.data.db.SectorCollector;
 import com.jujin.agent.data.handler.DataHandlers;
 import com.jujin.agent.data.spi.SourceAdapter;
-import com.jujin.freeway.flow.FlowDriverDefault;
 import com.jujin.freeway.http.route.Route;
 import com.jujin.freeway.ioc.*;
 import com.jujin.freeway.ioc.extension.Contributions;
@@ -65,7 +64,7 @@ public final class DataModule implements ModuleEx {
         b.bind(StockInfoEnricher.class).to(StockInfoEnricher.class);
         b.bind(AlertService.class).to(AlertService.class);
         b.bind(DataFeed.class).to(DataFeed.class);
-        b.bind(DataService.class).to(DataService.class);
+        b.bind(DataService.class).to(DataServiceImpl.class);
         b.bind(MootdxClient.class).to(MootdxClient.class);
         b.bind(TencentQuoteClient.class).to(TencentQuoteClient.class);
         b.bind(FundamentalsClient.class).to(FundamentalsClient.class);
@@ -77,10 +76,6 @@ public final class DataModule implements ModuleEx {
         b.bind(BaiduKLineClient.class).to(BaiduKLineClient.class);
         b.bind(TickFlowClient.class).to(TickFlowClient.class);
 
-        // Virtual-thread FlowDriver — enables true DAG parallelism (analysts, debates)
-        b.contribute(com.jujin.freeway.flow.FlowDriver.class).add("default",
-            new com.jujin.freeway.flow.FlowDriverDefault(null,
-                Executors.newVirtualThreadPerTaskExecutor()));
         b.bind(NewsClient.class).to(NewsClient.class);
         b.bind(FundFlowClient.class).to(FundFlowClient.class);
         b.bind(DataCollector.class).to(DataCollector.class);

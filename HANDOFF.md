@@ -1,120 +1,103 @@
-# Handoff — jujin-agent Session #2
+# Handoff — jujin-agent Session #3
 
-> 写给下一个没有任何上下文的会话。读完这份文档你应该知道发生了什么、接下来做什么。
-
----
-
-## 我们在做什么
-
-**jujin-agent**（原名 freeway-agent）是一个 A 股 AI 量化 Agent 平台。基于 Freeway 框架（自研 IoC/HTTP/Boot，不是 Spring）。v0.0.12。
-
-核心能力：全量 A 股量化评分（29 因子 × 3 策略）→ 回测引擎 → LLM 诊断（分析师/辩论/反思）→ 前端面板。附带 CLI 30+ 命令、调度器、daemon 脚本。
+> 写给下一个没有任何上下文的会话。
 
 ---
 
-## 本次会话已完成的内容
+## 当前状态总览
 
-### 基础设施
-- ✅ **项目改名**: freeway-agent → jujin-agent（Session #1）
-- ✅ **H2 数据库迁移**: `~/.freeway-agent/db/` → `~/.jujin-agent/store/`
-- ✅ **scheduler.log 验证通过**: `attachSchedulerHandler()` 手工 attach `JULFileHandler`
-- ✅ **Daemon 脚本**: `bin/agent.sh` PID 路径同步到 `runtime/agent.pid`
+**jujin-agent v0.0.12 + Freeway 1.3.6-SNAPSHOT**。所有模块编译通过，93 个回测测试全绿。
 
-### 目录重构 — 按内容生命周期分层
-- ✅ **六层布局**替代旧的 cache/config/state 平铺：
-  - `config.json` — 根目录，唯一机器配置
-  - `market/` ← cache/ — 外部数据（kline/news/fundflow/sectors/…）
-  - `store/` ← state/ + config/ — 持久业务数据（diagnosis/watchlist/profiles/calibration/…）
-  - `runtime/` ← state/checkpoint — 瞬态 24h TTL（checkpoint/backfill/agent.pid）
-  - `outputs/` ← state/backtest + diagnosis/batch — 计算结果（backtest/batch/recommendations）
-  - `store/` 含 H2 数据库（`db/` 已并入）
-- ✅ **24 个文件**路径常量全部更新，`STORAGE.md` 重写
-- ✅ **数据迁移脚本**执行完成，旧 `cache/` `state/` `config/` `run/` `diagnosis/` 已清理
-- ✅ **config.json** 移至根目录，嵌套 JSON → flatten → UPPER_SNAKE 别名验证通过
-
-### 数据采集管线
-- ✅ **全市场采集**: `DataCollector` 三层 — watchlist vs full-market, full vs stale
-- ✅ **限流**: 200ms/只，只在实际抓取后 throttle
-- ✅ **调度**: collect 任务改为每日 15:30 全市场增量
-- ✅ **ST 过滤**: `BatchScoreEngine.scoreStock()` 自动跳过 ST/\*ST/退市
-
-### 回测日志
-- ✅ **统一日志器**: `com.jujin.agent.backtest`
-- ✅ **每趟独立文件**: `backtest-{strategy}-{yyyyMMdd-HHmmss}.log`
-- ✅ **完整交易流程**: BacktestEngine 启动头 + 每日明细 + 完成总结（Sharpe/Calmar/MDD/…）
-
-### 因子审计
-- ✅ **前瞻偏差**: 全链路 asOf 隔离通过（K线截断/基本面 90 天延迟/技术指标滑动窗口）
-
----
-
-## 当前状态
-
-**所有功能可用。** 服务运行中。
-
-```bash
-# 验证
-curl -s http://localhost:8080/healthz
-curl -s http://localhost:8080/api/scheduler          # 调度器状态
-cat ~/.jujin-agent/runtime/agent.pid                 # PID
-cat ~/.jujin-agent/config.json                       # 配置
-```
-
-## 项目结构速查
+### 本次会话全量改进清单
 
 ```
-~/.jujin-agent/
-├── config.json              # 机器配置 (LLM/DB/调度)
-├── market/                  # 外部数据 (kline/news/fundflow/...)
-├── store/                   # 持久数据 (diagnosis/watchlist/profiles/calibration/H2)
-├── runtime/                 # 瞬态 (agent.pid + checkpoint + backfill)
-├── outputs/                 # 产出 (backtest/batch/recommendations)
-└── logs/                     # 日志
+Phase 1 — 测试覆盖 (88→93 tests)
+  ✅ PortfolioManager   29 tests   ✅ BacktestEngine    9 tests
+  ✅ FillModel          10 tests   ✅ MarketDataAccess  8 tests
+  ✅ ScoringSignalProvider 4 tests ✅ Value/Momentum/GARP 23 tests
+  ✅ MultiStrategyTest  5 tests
+
+Phase 2 — 基础设施修复
+  ✅ 涨跌停按板块区分 (主板±10%/创业板±20%/科创板±20%/北交所±30%)
+  ✅ Alpha β 实际计算 (Cov/var 替代硬编码 0.8)
+  ✅ 缺失预计算数据友好报错 (含命令提示)
+  ✅ 费用模型加最低佣金 (A 股 5 元兜底)
+
+Phase 3 — 功能增强
+  ✅ FillModel VWAP/TWAP (OHLC/4 和 (O+C)/2)
+  ✅ Position.tradingDayCount() 交易日计数
+  ✅ ScoringSignalProvider 评分缓存持久化 → outputs/batch/{date}/scores.jsonl
+
+Phase 4 — 设计改进
+  ✅ FeeModel 策略化 (接口 + aShare/zero/fromConfig)
+  ✅ SectorResolver 接口化 (替代 Function<String, List<String>>)
+  ✅ StrategyParams 分组 (SizingParams/ExitParams/ValueAddParams/GarpTimeParams/MomentumParams)
+  ✅ PortfolioManager 接口提取 (PortfolioManager 接口 + PortfolioManagerImpl 实现)
+  ✅ PortfolioManager 快照/回滚 (Snapshot record + snapshot()/restore())
+  ✅ MarketSnapshot 紧凑构造器防御 (Map.copyOf + null 回退)
+  ✅ ProgressTracker 接口化 (ConcurrentHashMap 实现, 静态兼容)
+  ✅ 评分流水线重构 (qualityGateOk 拆 5 方法, Q record 提升, computeScoresAsOf 精简)
+
+Phase 5 — 审计修复
+  ✅ 异常吞噬修复 (3 处加 LOG.warn)
+  ✅ 线程安全 (scoreCache/entryMomentum volatile+CHM)
+  ✅ findScore 性能 (三策略 scoreMap O(1) 查表, 删除死 findScore)
+  ✅ TimingPolicy 数组防御拷贝
+  ✅ BacktestEngine 进度跟踪解耦 (hasActive())
+
+Phase 6 — 死代码 & 文件系统清理
+  ✅ 删除: StrategyParamsLoader, TechScoreUtil, TimeUtils, DataUnavailableException (4 类)
+  ✅ 删除: round4, EQUAL_WEIGHT_ENABLED (死方法/常量)
+  ✅ 删除: findScore×3, findRank×1, shouldEnter, getSectorBoost (死方法)
+  ✅ 删除: ScoreUtils.scoreFundamental + extractDouble + scoreLiquidity + avgVolume
+  ✅ 清理 8 个未使用 import
+
+Phase 7 — 策略改进
+  ✅ 动量策略 TimingPolicy 接入 (trendRegime 二进制→四档灰度)
+  ✅ 动量弃用旧版择时代码 (删除 setThresholds/_legacyTiming/timingTargetCount)
+  ✅ GARP 出入场闸门加缓冲 (scoreFloor 35→25)
+  ✅ 动量 entryMomentum 卖出清理
+  ✅ 动量确认期改交易日 (countTradingDays)
+  ✅ GARP 时间止损改交易日
+  ✅ 动量加技术指标 (MACD+RSI+KDJ 15%) + MOMENTUM_ACCEL 恢复 5%
+  ✅ findRank 预构建 rankMap O(1)
+
+Phase 8 — 多策略编排
+  ✅ MultiStrategyConfig (保守5:3:2 / 平衡3:5:2 / 激进3:3:4)
+  ✅ MultiStrategySignalProvider (资金分配+订单合并+卖出去重)
+  ✅ ScoringSignalProvider.getScores() 公开方法
+
+Phase 9 — 因子改进
+  ✅ Factor.Category 枚举分组 (10 类)
+  ✅ DIVIDEND/FLOW 注释修正
+  ✅ H2_QUOTA Semaphore(2)→Math.max(2, processors)
+  ✅ 动量因子 8→12 个 (+MACD/RSI/KDJ)
+
+Phase 10 — 诊断引擎改进
+  ✅ AnalystBase 并发 (volatile)
+  ✅ callLlmNode 辅助 (makePlan/trade/finalDecide 缩减 60-67%)
+  ✅ generateReflection 整体提取到 DiagnosisPrompts
+  ✅ AnalyseGraph 927→830 行
+  ✅ callLlmNode 错误路径修复 (KEY.error("plan/trader/pm"))
+  ✅ ERROR_PM/PLAN/TRADER/QUALITY_FLAGS 删除
+  ✅ PipelineContract 管线契约校验
+
+Phase 11 — Freeway 框架审计
+  ✅ PortfolioManager 接口提取
+  ✅ DataService 接口提取 (DataService 接口 → DataServiceImpl)
+  ✅ DiagnosisEngine 接口提取 (AnalyseGraph 实现)
+  ✅ HealthCheck 绑定修正 (contribute→bind.primary)
+  ✅ FlowDriver 移除 (FlowModule 默认驱动)
+  ✅ MetricsCollector 解绑
+  ✅ ScheduleManager IoC 注入
+  ✅ Scheduler 独立模块 (jujin-agent-scheduler)
+  ✅ TickFlowClient @Value 注入
+  ✅ AgentException/DiagnosisException/LlmException 领域异常层次
+
+Phase 12 — 并发控制
+  ✅ BacktestEngine.hasActive() 检查
+  ✅ AnalysisModule 批处理互斥 (batch 跳过+409 Conflict)
 ```
-
-| 模块 | 用途 |
-|---|---|
-| jujin-agent-data-model | POJO + SPI |
-| jujin-agent-data-store | 存储层 |
-| jujin-agent-data-client | HTTP 客户端 |
-| jujin-agent-data | 数据编排 |
-| jujin-agent-strategy | 29因子评分 |
-| jujin-agent-analyst | LLM诊断引擎 |
-| jujin-agent-backtest | 回测 |
-| jujin-agent-app | HTTP+调度+入口 |
-| jujin-agent-cli | picocli 终端 |
-| jujin-agent-frontend | Vue 3 前端 |
-
----
-
-## 踩过的坑
-
-### 1. 不要绕过 Freeway 做底层操作
-Freeway 有自己的配置体系。不要直接 `new JULFileHandler()` 绕框架。
-
-### 2. 不要动 freeway-2 仓库
-所有 Freeway 改动通过版本升级获取。
-
-### 3. JULEnhancer named-file handler 不保留
-Freeway 的 `freeway-log.properties` 命名文件机制在 SLF4J 初始化后 handler 丢失（`handlers=0`）。当前通过启动后手工 `attachSchedulerHandler()` 绕过。
-
-### 4. H2 锁损坏
-反复 `kill -9` 后 `fundamentals.lock.db` 残留导致 `No suitable driver found`。修复：删 `.lock.db` 即可，`.mv.db` 不受影响。
-
-### 5. mvn install 后缓存 POM 过期
-项目改名后 `~/.m2/repository/` POM 未更新。`mvn clean install` 强制刷新。
-
-### 6. mvn exec:java classpath
-`TopicNormalizer` 等 data-model 类可能不在 exec:java classpath。`mvn clean install -U` 后重试。
-
----
-
-## 下一步建议
-
-1. **Chat 模块**: 空壳，返回 503。最高价值的未完成功能
-2. **回测数据完备**: 跑 `POST /api/precompute/tech` + `/api/precompute/factor` 后验证完整交易日志
-3. **开机自启**: launchd (macOS) 或 systemd (Linux)
-4. **TechPrecomputeService 性能**: 当前 VT 并发 5500+ 只需要优化
 
 ---
 
@@ -124,9 +107,65 @@ Freeway 的 `freeway-log.properties` 命名文件机制在 SLF4J 初始化后 ha
 |---|---|
 | `CLAUDE.md` | 项目指南 |
 | `HANDOFF.md` | 本文件 |
-| `STORAGE.md` | 目录布局 + 命名规范（已更新为分层结构） |
-| `CHANGELOG.md` | 版本演进 |
-| `docs/configuration.md` | 配置参考 |
-| `docs/strategy-design.md` | 策略与回测架构 |
-| `bin/agent.sh` | Daemon 脚本 |
-| `~/.jujin-agent/config.json` | 运行时配置 |
+| `PipelineContract.java` | 管线数据契约 (produced/consumed/validate) |
+| `MultiStrategyConfig.java` | 多策略配比预设 |
+| `FeeModel.java` / `FillModel.java` | 费用/成交策略接口 |
+| `UniverseFilter.java` | 选股过滤接口 + DefaultFilter |
+| `DiagnosisPrompts.java` | 4 个 LLM prompt 模板 + reflection |
+
+## 回测引擎核心接口
+
+```
+SignalProvider → evaluate() → List<Order>
+  ├── ScoringSignalProvider (单策略, 因子评分驱动)
+  └── MultiStrategySignalProvider (多策略, 资金分配+订单合并)
+
+PortfolioManager (接口)
+  └── PortfolioManagerImpl → apply/revalue/snapshot/restore
+
+FeeModel → calc(amount, isBuy)
+  ├── aShare(commission, stampTax, slippage, minCommission)
+  └── zero()
+
+FillModel → fillPrice(code, date, market, access)
+  ├── nextOpen() / sameDayClose()
+  ├── vwap()  → (O+H+L+C)/4
+  └── twap()  → (O+C)/2
+```
+
+## 策略参数速查
+
+| 维度 | 价值 | GARP | 动量 |
+|------|:---:|:----:|:----:|
+| 持仓上限 | 5只×20% | 8只×15% | 5只×25% |
+| 现金缓冲 | 15% | 5% | 0% |
+| 入场门控 | value≥55 + fund≥40 + val≥55 | garp≥35 | momentum≥58 |
+| 出场 | 止盈+50%, 估值泡沫, 基本面恶化 | 止盈+30%, 时间止损, 评分跌破25 | 止损-10%, 止盈+25%, 信号反转, 排名坠落 |
+| 择时 | CONTRARIAN (深熊开仓) | NEUTRAL (永不空仓) | TREND_AWARE (四档灰度) |
+| 多策略配比 | 保守50%, 平衡30%, 激进30% | 保守30%, 平衡50%, 激进30% | 保守20%, 平衡20%, 激进40% |
+
+## 多策略使用
+
+```bash
+fa backtest --strategy multi --style conservative --from 2025-01 --to 2025-06
+fa backtest --strategy multi --style balanced    --from 2025-01 --to 2025-06
+fa backtest --strategy multi --style aggressive  --from 2025-01 --to 2025-06
+```
+
+## 架构决策记录
+
+1. **不碰策略约定**: 所有基础设施/因子/引擎改动不影响三种策略的核心逻辑风格
+2. **交易日历统一**: 所有策略时间计算改为 TradingCalendar.countTradingDays()
+3. **接口提取原则**: 不因"改动面大"而放弃好设计——PortfolioManager/DataService/DiagnosisEngine 三个核心接口已完成
+4. **AnalyseGraph 暂不拆分**: 60 个 KEY 常量 + FlowContext API 耦合度太高，需先统一契约再做结构提取
+5. **PipelineContract 第一层**: 已落地 produced/consumed/validate，启动时校验
+
+## 运行命令
+
+```bash
+mvn -Dmaven.repo.local=.m2-all -Dgpg.skip=true test -pl jujin-agent-backtest  # 93 tests
+mvn -Dmaven.repo.local=.m2-all -Dgpg.skip=true compile -pl jujin-agent-app -am # 全量编译
+mvn -Dmaven.repo.local=.m2-all -Dgpg.skip=true install -DskipTests              # 安装全部
+```
+
+**注意**: `.m2` 仓库只读，使用项目内 `.m2-all` 快照仓库。

@@ -39,5 +39,5 @@ public record BacktestMetrics(
     private static double round3(double v) { return Math.round(v * 1000) / 1000.0; }
     private static double round2(double v) { return Math.round(v * 100) / 100.0; }
 
-    static final BacktestMetrics EMPTY = new BacktestMetrics(0,0,0,0,0,0,0,0,0,0,0);
+    public static final BacktestMetrics EMPTY = new BacktestMetrics(0,0,0,0,0,0,0,0,0,0,0);
 }

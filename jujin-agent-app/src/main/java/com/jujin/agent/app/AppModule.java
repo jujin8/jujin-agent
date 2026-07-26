@@ -26,9 +26,6 @@ public final class AppModule implements ModuleEx {
 
     @Override
     public void bind(Binder binder) {
-        // ── MetricsCollector ────────────────────────────────────
-        binder.bind(MetricsCollector.class).to(MetricsCollector.class);
-
         // ── User profile ─────────────────────────────────────
         binder.bind(com.jujin.agent.profile.UserProfileStore.class).to(com.jujin.agent.profile.UserProfileStore.class);
         binder.bind(com.jujin.agent.profile.ProfileGuidanceAgent.class).to(com.jujin.agent.profile.ProfileGuidanceAgent.class);

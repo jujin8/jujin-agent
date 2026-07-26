@@ -172,11 +172,7 @@ public final class KEY {
     // ── Error capture (debeggability) ───────────────────
     public static final String ERROR_COLLECT = "error_collect";
     public static final String ERROR_QUALITY_GATE = "error_quality_gate";
-    public static final String ERROR_PM = "error_pm";
-    public static final String ERROR_PLAN = "error_plan";
-    public static final String ERROR_TRADER = "error_trader";
     public static final String ERROR_NEUTRAL_DEBATE = "error_neutral_debate";
-    public static final String ERROR_OBSERVER = "error_observer";
     public static final String ERROR_MANAGER = "error_manager";
     public static final String ERROR_CATALYST = "error_catalyst";
     public static final String ERROR_ASSUMPTIONS = "error_assumptions";

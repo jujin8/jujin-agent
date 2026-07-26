@@ -29,7 +29,7 @@ public final class KlineMarketDataAccess implements MarketDataAccess {
     private final PrecomputedFactorStore precomputedStore;
 
     // 回测生命周期缓存: date → snapshot
-    private final Map<LocalDate, MarketSnapshot> snapshotCache = new HashMap<>();
+    private final Map<LocalDate, MarketSnapshot> snapshotCache = new java.util.concurrent.ConcurrentHashMap<>();
 
     /** 预计算市场上下文缓存（preloadRange 预加载）。 */
     private final Map<LocalDate, PrecomputedFactorStore.MarketContextRow> ctxCache = new HashMap<>();

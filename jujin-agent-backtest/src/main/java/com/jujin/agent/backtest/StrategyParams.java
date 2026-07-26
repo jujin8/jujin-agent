@@ -58,7 +58,7 @@ public record StrategyParams(
                 .signalFloor(30).rankFloor(200)
                 .entryGate(58).kellyFilter(0.05).sectorBoost(-3, 5)
                 .minHolding(5)
-                .weakCutCount(0)  // 待调优:当前过于激进,先禁用
+                .weakCutCount(1)
                 .build(),
             TimingPolicy.trendAware()
         );
@@ -76,7 +76,7 @@ public record StrategyParams(
                 .forceFill(false)
                 .noHardStop(true).takeProfit(0.50)
                 .scoreFloor(40)
-                .addDrawdown(-0.10).addScoreMin(65).addRatio(0.5)
+                .addDrawdown(-0.10).addScoreMin(65).addRatio(0.5).maxHolding(500)
                 .entryGateValue(55, 40)
                 .build(),
             TimingPolicy.contrarian()
@@ -95,7 +95,7 @@ public record StrategyParams(
                 .forceFill(false)
                 .noHardStop(true).takeProfit(0.30)
                 .minHolding(45).maxHolding(150)
-                .scoreFloor(35).reviewInterval(45).replaceDelta(20)
+                .scoreFloor(25).reviewInterval(45).replaceDelta(20)
                 .entryGate(35)
                 .build(),
             TimingPolicy.neutral()
@@ -156,6 +156,26 @@ public record StrategyParams(
     // 交易参数 (出场 + 仓位 + 特色因子), 每风格一份
     // ═══════════════════════════════════════════════════════════════
 
+    /** 仓位管理参数。 */
+    public record SizingParams(int topN, int holdCount, double singleMaxPct, double cashBufferPct,
+                                double firstEntryRatio, double scaleStep, int confirmDays,
+                                boolean rebalanceCalendar, boolean forceFill) {}
+
+    /** 出场触发参数（5 类出场条件）。 */
+    public record ExitParams(boolean noHardStop, double stopLoss, double takeProfit,
+                              double signalFloor, int rankFloor, double scoreFloor) {}
+
+    /** 价值策略加仓参数。 */
+    public record ValueAddParams(double addDrawdown, double addScoreMin, double addRatio,
+                                  int entryValueMin, int entryFundMin, double entryGate) {}
+
+    /** GARP 策略时间止损参数。 */
+    public record GarpTimeParams(int minHolding, int maxHolding, int reviewInterval, double replaceDelta) {}
+
+    /** 动量策略特色参数。 */
+    public record MomentumParams(double kellyFilter, double sectorBoostMin, double sectorBoostMax,
+                                  int weakCutCount) {}
+
     public record TradeParams(
         String  strategyId,
         int     topN,                 // 选股池大小(展示给用户)
@@ -186,6 +206,23 @@ public record StrategyParams(
         int     weakCutCount          // 去弱留强:每轮砍掉最弱的几只
     ) {
         public static Builder builder(String strategyId) { return new Builder(strategyId); }
+
+        /** 从分组子 record 构造。 */
+        public static TradeParams of(String strategyId, SizingParams sizing, ExitParams exit,
+                                      ValueAddParams valueAdd, GarpTimeParams garp,
+                                      MomentumParams momentum) {
+            return new TradeParams(strategyId,
+                sizing.topN(), sizing.holdCount(), sizing.singleMaxPct(), sizing.cashBufferPct(),
+                sizing.firstEntryRatio(), sizing.scaleStep(), sizing.confirmDays(),
+                sizing.rebalanceCalendar(), sizing.forceFill(),
+                exit.noHardStop(), exit.stopLoss(), exit.takeProfit(),
+                exit.signalFloor(), exit.rankFloor(), exit.scoreFloor(),
+                valueAdd.addDrawdown(), valueAdd.addScoreMin(), valueAdd.addRatio(),
+                valueAdd.entryValueMin(), valueAdd.entryFundMin(), valueAdd.entryGate(),
+                garp.minHolding(), garp.maxHolding(), garp.reviewInterval(), garp.replaceDelta(),
+                momentum.kellyFilter(), momentum.sectorBoostMin(), momentum.sectorBoostMax(),
+                momentum.weakCutCount());
+        }
         public static class Builder {
             final String strategyId;
             int topN = 10; int holdCount = 5; double singleMaxPct = 100; double cashBufferPct = 0;
@@ -252,6 +289,11 @@ public record StrategyParams(
         double   contrarianMild,     // 轻度回撤阈值 默认0.15
         int[]    contrarianSlots     // {常态, 轻度, 深熊} 目标仓位 默认 {3,4,5}
     ) {
+        // 防御性拷贝，防止外部修改数组内容破坏不可变性
+        public TimingPolicy {
+            directionalBands = directionalBands != null ? directionalBands.clone() : new double[0];
+            contrarianSlots = contrarianSlots != null ? contrarianSlots.clone() : new int[0];
+        }
         /** 动量: 跟趋势,4档+保底1只永不空仓。75→5, 60→3, 40→1, else→1 */
         public static TimingPolicy directional() {
             return new TimingPolicy(TimingMode.DIRECTIONAL,

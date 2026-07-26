@@ -28,7 +28,8 @@ public final class MomentumStrategyDef {
      * 因子权重 — 趋势跟随哲学:
      * <ul>
      *   <li>板块风口(35%): 站在光里 — 热板块+领涨股=动量核心
-     *   <li>趋势强度(44%): 价格趋势确认 — 方向对+量确认
+     *   <li>趋势强度(39%): 价格趋势确认 — 方向对+量确认
+     *   <li>技术指标(15%): MACD+RSI+KDJ — 纯价格信号强化
      *   <li>情绪+资金(15%): 众人拾柴 — 低权重辅助验证
      * </ul>
      */
@@ -38,11 +39,16 @@ public final class MomentumStrategyDef {
         w.put(Factor.SECTOR_HEAT, 0.15);
         w.put(Factor.MOMENTUM_LEADERSHIP, 0.12);
         w.put(Factor.SECTOR_EARNINGS, 0.08);
-        // 核心: 趋势强度 (44%)
+        // 核心: 趋势强度 (39%)
         w.put(Factor.MOMENTUM, 0.20);
         w.put(Factor.PRICE52W, 0.12);
         w.put(Factor.MOMENTUM_CONFIRMED, 0.12);
-        w.put(Factor.MOMENTUM_ACCEL, 0.0);       // 加速度=导数,放大噪音,弃用
+        w.put(Factor.MOMENTUM_ACCEL, 0.05);      // 趋势加速: 20D vs 60D 动量二阶导
+        // 技术指标: 趋势确认 (15%)
+        w.put(Factor.MACD_DIF, 0.05);
+        w.put(Factor.RSI, 0.05);
+        w.put(Factor.KDJ_K, 0.03);
+        w.put(Factor.BOLL_PCT_B, 0.02);
         // 情绪+资金: 辅助验证 (15%)
         w.put(Factor.SENTIMENT, 0.06);
         w.put(Factor.FLOW, 0.05);
@@ -69,6 +75,8 @@ public final class MomentumStrategyDef {
         w.put(Factor.REVERSAL, 0.0);
         w.put(Factor.ACCUMULATION, 0.0);
         w.put(Factor.ROADMAP, 0.0);
+        w.put(Factor.KDJ_D, 0.0);
+        w.put(Factor.BOLL_WIDTH, 0.0);
         return w;
     }
 }

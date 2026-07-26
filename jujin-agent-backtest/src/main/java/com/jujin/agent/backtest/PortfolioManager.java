@@ -1,354 +1,40 @@
 package com.jujin.agent.backtest;
 
 import com.jujin.agent.backtest.trade.Order;
-import com.jujin.agent.backtest.trade.Order.Enter;
-import com.jujin.agent.backtest.trade.Order.Exit;
-import com.jujin.agent.backtest.trade.Order.Adjust;
-import com.jujin.agent.backtest.trade.AdjustType;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 
 import java.time.LocalDate;
-import java.util.*;
+import java.util.List;
+import java.util.Map;
 
 /**
- * 组合管理器 — 持仓状态机。
+ * 组合管理器接口 — 持仓状态机。
  *
  * <p>职责：执行订单、扣除费用、T+1 验证、每日估值。
- * 不参与任何交易决策。
+ * 不参与任何交易决策。不依赖交易策略。
+ *
+ * <p>默认实现 {@link PortfolioManagerImpl} 包含完整的 A 股交易规则。
  */
-public final class PortfolioManager {
+public interface PortfolioManager {
 
-    private static final Logger LOG = LoggerFactory.getLogger("com.jujin.agent.backtest");
+    /** 退出订单的实际成交信息。 */
+    record ExitFill(String code, String name, double shares, double price) {}
 
-    private double cash;
-    private final double singleMaxPct;   // 单票上限(1.0=无限制)
-    private final double cashBufferPct;  // 现金缓冲(0.0=无缓冲)
-    private final boolean contrarian;    // true=价值逆向(恐慌时加仓)
-    private final LinkedHashMap<String, Position> holdings = new LinkedHashMap<>();
-    private final List<Order> todayOrders = new ArrayList<>();
-    /**
-     * 退出订单的实际成交信息：code → (shares, price)。
-     *
-     * <p>退出（Exit）订单按 {@code FillModel.nextOpen()} 次日开盘价成交，
-     * {@link Order.Exit} 本身不含实际价格/股数，需要由本管理器在执行退出时
-     * 记录到此 map，供 {@link DailyRecord#orderToJson} 序列化时反查。
-     *
-     * <p>每次 {@link #apply(List, MarketSnapshot, BacktestConfig, Map)} 清空重建。
-     */
-    private final Map<String, ExitFill> exitFills = new HashMap<>();
-    private double todayFees;
+    /** 组合状态的不可变快照。 */
+    record Snapshot(double cash, double todayFees, List<Position> positions,
+                    Map<String, ExitFill> exitFills) {}
 
-    /** 本次 apply 批次的买入指令数 — 用于等额资金分配。 */
-    private transient int pendingEnterCount;
-    /** 处理完退出/调仓后、买入前的可用现金 — 等额分配基数。 */
-    private transient double availableForEnters;
-
-    /** 等额分配: 按 enterCount 等分现金，每只最高限额由 singleMaxPct 控制。 */
-    static final boolean EQUAL_WEIGHT_ENABLED = true;
-
-    /** 无仓位上限(兼容旧调用方, 单票100%/无缓冲 = 现状行为)。 */
-    public PortfolioManager(double initialCapital) {
-        this(initialCapital, 1.0, 0.0, false);
-    }
-
-    /** 带风控上限。 */
-    public PortfolioManager(double initialCapital, double singleMaxPct, double cashBufferPct) {
-        this(initialCapital, singleMaxPct, cashBufferPct, false);
-    }
-
-    /** 全参数: 初始资金 + 风控 + 逆向模式(恐慌时加仓)。 */
-    public PortfolioManager(double initialCapital, double singleMaxPct,
-                             double cashBufferPct, boolean contrarian) {
-        this.cash = initialCapital;
-        this.singleMaxPct = singleMaxPct;
-        this.cashBufferPct = cashBufferPct;
-        this.contrarian = contrarian;
-    }
-
-    // ═══════════════════════════════════════════════════════════════
-    // 公开 API
-    // ═══════════════════════════════════════════════════════════════
-
-    /**
-     * 执行当日全部订单(使用正常收盘价=现状行为)。
-     * 等效于 {@link #apply(List, MarketSnapshot, BacktestConfig, Map)} 传入 null。
-     */
-    public void apply(List<Order> orders, MarketSnapshot snapshot, BacktestConfig config) {
-        apply(orders, snapshot, config, null);
-    }
-
-    /**
-     * 执行当日全部订单（两阶段: 先退出/调仓→再等额分配入场）。
-     *
-     * @param orders     订单列表
-     * @param snapshot   市场快照(含收盘价)
-     * @param config     交易费用
-     * @param fillPrices 填充价格覆盖(code→price), 无覆盖项用 snapshot.price()。null=全用收盘价
-     */
-    public void apply(List<Order> orders, MarketSnapshot snapshot, BacktestConfig config,
-                       Map<String, Double> fillPrices) {
-        todayOrders.clear();
-        todayFees = 0;
-        exitFills.clear();
-
-        // Phase 1: 退出/调仓 — 释放现金
-        for (Order o : orders) {
-            switch (o) {
-                case Exit  x -> applyExit(x, snapshot, config, fillPrices);
-                case Adjust a -> applyAdjust(a, snapshot, config, fillPrices);
-                default -> {}
-            }
-        }
-
-        // Phase 2: 按 EntryMode 权重分配入场资金 × 市场状态系数
-        int enterCount = 0;
-        double totalWeight = 0;
-        for (Order o : orders) {
-            if (o instanceof Order.Enter e) { enterCount++; totalWeight += weight(e); }
-        }
-        if (enterCount > 0 && totalWeight > 0) {
-            double pool = Math.min(availableCash(),
-                singleMaxPct < 1.0 ? singleMaxPct * nav() * enterCount : Double.MAX_VALUE);
-            double multiplier = contrarian ? deployMultiplier(snapshot) : 1.0;
-            for (Order o : orders) {
-                if (o instanceof Order.Enter e) {
-                    pendingEnterCount = enterCount;
-                    availableForEnters = pool * weight(e) / totalWeight * multiplier;
-                    applyEnter(e, snapshot, config, fillPrices);
-                }
-            }
-            pendingEnterCount = 0;
-            availableForEnters = 0;
-        }
-    }
-
-    /** 按当日收盘价重估全部持仓。 */
-    public void revalue(MarketSnapshot snapshot) {
-        for (var pos : holdings.values()) {
-            double price = snapshot.price(pos.code());
-            boolean suspended = snapshot.isSuspended(pos.code());
-            pos.markPrice(price > 0 ? price : pos.currentPrice(), suspended);
-        }
-    }
-
-    /** 更新持仓的评分峰值记录。 */
-    public void updateScores(Map<String, Double> scores) {
-        for (var e : scores.entrySet()) {
-            var pos = holdings.get(e.getKey());
-            if (pos != null) pos.updatePeakScore(e.getValue());
-        }
-    }
-
-    // ── 访问器 ──────────────────────────────────────
-
-    public double nav() {
-        double mv = 0;
-        for (var pos : holdings.values()) mv += pos.marketValue();
-        return cash + mv;
-    }
-
-    public double availableCash() { return cash; }
-
-    public List<Position> positions() { return List.copyOf(holdings.values()); }
-
-    public List<Order> executedToday() { return List.copyOf(todayOrders); }
-
-    public record ExitFill(String code, String name, double shares, double price) {}
-    public Map<String, ExitFill> exitFills() { return Map.copyOf(exitFills); }
-
-    public double todayFees() { return todayFees; }
-
-    public int positionCount() { return holdings.size(); }
-
-    // ═══════════════════════════════════════════════════════════════
-    // 涨跌停检测
-    // ═══════════════════════════════════════════════════════════════
-
-    /** 涨停 (±10% for A股主版, 近似) */
-    private boolean isLimitUp(String code, double price, MarketSnapshot snapshot) {
-        if (snapshot.fallback() == null) return false;
-        var prev = snapshot.fallback().closingPrice(code, snapshot.market(), snapshot.date().minusDays(1));
-        if (prev.isEmpty() || prev.getAsDouble() <= 0) return false;
-        double limitPrice = Math.round(prev.getAsDouble() * 1.10 * 100) / 100.0;
-        return price >= limitPrice - 0.001;
-    }
-
-    /** 跌停 */
-    private boolean isLimitDown(String code, double price, MarketSnapshot snapshot) {
-        if (snapshot.fallback() == null) return false;
-        var prev = snapshot.fallback().closingPrice(code, snapshot.market(), snapshot.date().minusDays(1));
-        if (prev.isEmpty() || prev.getAsDouble() <= 0) return false;
-        double limitPrice = Math.round(prev.getAsDouble() * 0.90 * 100) / 100.0;
-        return price <= limitPrice + 0.001;
-    }
-
-    // ═══════════════════════════════════════════════════════════════
-    // 内部 — 订单执行
-    // ═══════════════════════════════════════════════════════════════
-
-    /**
-     * 市场状态 → 入场资金倍率。
-     * <p>U 形曲线: 正常=1.0, 弱市=0.75(储备弹药), 熊市=0.5(保命),
-     * 极端恐慌=1.5(血溅街头→别人恐惧我贪婪)。
-     */
-    static double deployMultiplier(MarketSnapshot snapshot) {
-        double score = snapshot.timingScore();
-        double dd = snapshot.benchmarkDrawdown60d();
-        // 极端恐慌: 择时崩溃 + 深度回撤 → 加倍仓位 (别人恐惧我贪婪)
-        if (score < 20 || dd > 0.25) return 1.5;
-        // 熊市: 轻仓保命
-        if (score < 40 || dd > 0.15) return 0.5;
-        // 弱市/回调: 留弹药
-        if (score < 60) return 0.75;
-        return 1.0;
-    }
-
-    /** EntryMode → 资金分配权重：FULL=1.0, HALF=0.5, QUARTER=0.25, SCALING=0.5。 */
-    private static double weight(Order.Enter e) {
-        return switch (e.mode()) {
-            case FULL    -> 1.0;
-            case HALF    -> 0.5;
-            case QUARTER -> 0.25;
-            case SCALING -> 0.5;
-        };
-    }
-
-    /** 用匹配价格: 优先 fillPrices 覆盖, 否则用 snapshot.price(=收盘价)。 */
-    private double priceFor(String code, MarketSnapshot snapshot, Map<String, Double> fillPrices) {
-        if (fillPrices != null) {
-            var p = fillPrices.get(code);
-            if (p != null && p > 0) return p;
-        }
-        return snapshot.price(code);
-    }
-
-    private void applyEnter(Enter e, MarketSnapshot snapshot, BacktestConfig config,
-                             Map<String, Double> fillPrices) {
-        // 防御：已有持仓的股票不能再买入（策略层应已过滤，这里兜底）
-        if (holdings.containsKey(e.code())) {
-            LOG.debug("  跳过买入 {}({}) — 已持仓", e.code(), e.name());
-            return;
-        }
-        double price = priceFor(e.code(), snapshot, fillPrices);
-        if (price <= 0 || snapshot.isSuspended(e.code())) {
-            LOG.debug("  跳过买入 {}({}) — 停牌或无收盘价", e.code(), e.name());
-            return;
-        }
-        if (isLimitUp(e.code(), price, snapshot)) {
-            LOG.debug("  跳过买入 {}({}) — 涨停无法买入", e.code(), e.name());
-            return;
-        }
-
-        // 等额分配: 每只买入占 availableForEnters / pendingEnterCount
-        double cashSlice = pendingEnterCount > 0
-            ? Math.max(0, Math.min(availableForEnters, availableCash()))
-            : e.shares() * price;
-        if (cashSlice <= 0) return;
-
-        double fee = cashSlice * (config.commission() + config.slippage());
-        double invest = cashSlice - fee;
-        if (invest <= 0) return;
-        // A 股买入必须 100 股（1手）整数倍
-        long shares = (long) Math.floor(invest / price / 100) * 100;
-        if (shares < 100) {
-            LOG.debug("  跳过买入 {}({}) — 不足1手(可买{}股)", e.code(), e.name(), (long)(invest / price));
-            return;
-        }
-        double actualInvest = shares * price;
-        double actualFee = actualInvest * (config.commission() + config.slippage());
-        cash -= (actualInvest + actualFee);
-        todayFees += actualFee;
-        var pos = new Position(e.code(), e.name(), "", shares, price,
-            snapshot.date(), snapshot.date().plusDays(1), price);
-        holdings.put(e.code(), pos);
-        todayOrders.add(e);
-        LOG.info(String.format("  买入 %s(%s) %d股 @%.2f 投入%.2f 费%.2f 剩现金%.2f [%s]",
-            e.code(), e.name(), shares, price, actualInvest, actualFee, cash, e.reason()));
-    }
-
-    private void applyExit(Exit x, MarketSnapshot snapshot, BacktestConfig config,
-                            Map<String, Double> fillPrices) {
-        var pos = holdings.get(x.code());
-        if (pos == null) return;
-
-        // T+1 检查
-        if (snapshot.date().isBefore(pos.availableDate())) {
-            LOG.debug("  跳过卖出 {} — T+1未到 (可卖日 {})", x.code(), pos.availableDate());
-            return;
-        }
-
-        double price = priceFor(x.code(), snapshot, fillPrices);
-        if (price <= 0) {
-            LOG.debug("  跳过卖出 {} — 停牌或无收盘价", x.code());
-            return;
-        }
-        if (isLimitDown(x.code(), price, snapshot)) {
-            LOG.debug("  跳过卖出 {} — 跌停无法卖出", x.code());
-            return;
-        }
-
-        double proceeds = pos.shares() * price;
-        double fee = proceeds * (config.stampTax() + config.commission() + config.slippage());
-        double realizedRet = pos.avgCost() > 0 ? (price - pos.avgCost()) / pos.avgCost() : 0;
-        cash += proceeds - fee;
-        todayFees += fee;
-        // 记录退出成交 — 供 DailyRecord 序列化时反查实际卖出股数+价格
-        // Order.Exit 本身不含成交细节（按 FillModel.nextOpen 次日开盘价执行）
-        exitFills.put(x.code(), new ExitFill(x.code(), pos.name(), pos.shares(), price));
-        holdings.remove(x.code());
-        todayOrders.add(x);
-        LOG.info(String.format("  卖出 %s(%s) %.0f股 @%.2f 得%.2f 费%.2f 收益%.1f%% 剩现金%.2f [%s]",
-            x.code(), pos.name(), pos.shares(), price, proceeds, fee, realizedRet * 100, cash, x.detail()));
-    }
-
-    private void applyAdjust(Adjust a, MarketSnapshot snapshot, BacktestConfig config,
-                              Map<String, Double> fillPrices) {
-        var pos = holdings.get(a.code());
-        if (pos == null || snapshot.isSuspended(a.code())) return;
-
-        double price = priceFor(a.code(), snapshot, fillPrices);
-        if (price <= 0) return;
-
-        if (a.type() == AdjustType.ADD) {
-            double additionalInvest = pos.marketValue() * a.deltaRatio();
-            double fee = additionalInvest * (config.commission() + config.slippage());
-            additionalInvest -= fee;
-            if (additionalInvest > availableCash()) additionalInvest = availableCash();
-            if (additionalInvest <= 0) return;
-            double newShares = additionalInvest / price;
-            double newAvgCost = (pos.avgCost() * pos.shares() + price * newShares) / (pos.shares() + newShares);
-            var updated = new Position(pos.code(), pos.name(), pos.strategyId(),
-                pos.shares() + newShares, newAvgCost,
-                pos.entryDate(), pos.availableDate(), price,
-                pos.initialShares(), pos.monitoringCost()); // 保留初始底仓数据
-            updated.bumpAddCount();
-            holdings.put(pos.code(), updated);
-            cash -= (additionalInvest + fee);
-            todayFees += fee;
-            todayOrders.add(a);
-            exitFills.put(a.code(), new ExitFill(a.code(), pos.name(), newShares, price));
-            LOG.info(String.format("  加仓 %s(%s) +%.0f股 @%.2f 追加%.2f 费%.2f 剩现金%.2f [%s]",
-                pos.code(), pos.name(), newShares, price, additionalInvest, fee, cash, a.reason()));
-        } else if (a.type() == AdjustType.REDUCE) {
-            double reduceShares = pos.shares() * a.deltaRatio();
-            if (reduceShares <= 0) return;
-            double proceeds = reduceShares * price;
-            double fee = proceeds * (config.stampTax() + config.commission() + config.slippage());
-            cash += proceeds - fee;
-            todayFees += fee;
-            if (pos.shares() - reduceShares <= 0) {
-                holdings.remove(pos.code());
-            } else {
-                var updated = new Position(pos.code(), pos.name(), pos.strategyId(),
-                    pos.shares() - reduceShares, pos.avgCost(),
-                    pos.entryDate(), pos.availableDate(), price);
-                holdings.put(pos.code(), updated);
-            }
-            todayOrders.add(a);
-            exitFills.put(a.code(), new ExitFill(a.code(), pos.name(), -reduceShares, price));
-            LOG.info(String.format("  减仓 %s(%s) -%.0f股 @%.2f 得%.2f 费%.2f 剩现金%.2f [%s]",
-                pos.code(), pos.name(), reduceShares, price, proceeds, fee, cash, a.reason()));
-        }
-    }
+    void apply(List<Order> orders, MarketSnapshot snapshot, BacktestConfig config);
+    void apply(List<Order> orders, MarketSnapshot snapshot, BacktestConfig config,
+               Map<String, Double> fillPrices);
+    void revalue(MarketSnapshot snapshot);
+    void updateScores(Map<String, Double> scores);
+    double nav();
+    double availableCash();
+    List<Position> positions();
+    List<Order> executedToday();
+    Map<String, ExitFill> exitFills();
+    double todayFees();
+    int positionCount();
+    Snapshot snapshot();
+    void restore(Snapshot snap);
 }

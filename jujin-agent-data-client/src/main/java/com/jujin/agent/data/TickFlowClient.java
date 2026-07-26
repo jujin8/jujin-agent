@@ -3,6 +3,8 @@ package com.jujin.agent.data;
 import com.jujin.freeway.commons.json.JsonArray;
 import com.jujin.freeway.commons.json.JsonObject;
 import com.jujin.freeway.commons.json.JsonUtils;
+import com.jujin.freeway.ioc.annotation.Inject;
+import com.jujin.freeway.ioc.annotation.Value;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -38,11 +40,25 @@ public final class TickFlowClient {
     private final String baseUrl;
     private final String apiKey;
 
+    /** 无参构造（非 IoC 环境使用）。 */
     public TickFlowClient() {
-        this.http = DataUtils.HTTP;
-        this.baseUrl = System.getenv().getOrDefault(
-            "TICKFLOW_BASE_URL", "https://free-api.tickflow.org");
-        this.apiKey = System.getenv("TICKFLOW_API_KEY");
+        this(DataUtils.HTTP,
+            System.getenv().getOrDefault("TICKFLOW_BASE_URL", "https://free-api.tickflow.org"),
+            System.getenv("TICKFLOW_API_KEY"));
+    }
+
+    /** IoC 注入构造（Freeway 容器管理）。 */
+    @Inject
+    public TickFlowClient(
+            @Value("${TICKFLOW_BASE_URL:https://free-api.tickflow.org}") String baseUrl,
+            @Value("${TICKFLOW_API_KEY:}") String apiKey) {
+        this(DataUtils.HTTP, baseUrl, apiKey);
+    }
+
+    private TickFlowClient(HttpClient http, String baseUrl, String apiKey) {
+        this.http = http;
+        this.baseUrl = baseUrl;
+        this.apiKey = apiKey;
     }
 
     /** A single K-line bar from TickFlow. */

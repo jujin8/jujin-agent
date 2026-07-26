@@ -13,12 +13,16 @@ import com.jujin.agent.backtest.BacktestEngine;
 import com.jujin.agent.backtest.BacktestConfig;
 import com.jujin.agent.backtest.BacktestSerializer;
 import com.jujin.agent.backtest.KlineMarketDataAccess;
-import com.jujin.agent.backtest.PortfolioManager;
+import com.jujin.agent.backtest.PortfolioManagerImpl;
+import com.jujin.agent.backtest.MultiStrategySignalProvider;
+import com.jujin.agent.backtest.ScoringSignalProvider;
 import com.jujin.agent.backtest.ScoringSignalProvider;
 import com.jujin.agent.backtest.StrategyParams;
 import com.jujin.agent.backtest.trade.MomentumStrategy;
 import com.jujin.agent.backtest.trade.GarpStrategy;
 import com.jujin.agent.backtest.trade.ValueStrategy;
+import com.jujin.agent.backtest.trade.MultiStrategyConfig;
+import com.jujin.agent.backtest.trade.TradingStrategy;
 import com.jujin.agent.data.SectorRSService;
 import com.jujin.agent.data.StockInfoIndex;
 import com.jujin.agent.data.db.BacktestResultStore;
@@ -333,6 +337,7 @@ public final class AnalysisBatchHandlers {
         private final SectorRSService sectorRSService;
         private final PrecomputedFactorStore precomputedStore;
         private final BacktestResultStore resultStore;
+        private final BatchDiagnosisService batchService;
 
         public BacktestRun(@Inject BacktestEngine engine,
                            @Inject BacktestSerializer serializer,
@@ -342,7 +347,8 @@ public final class AnalysisBatchHandlers {
                            @Inject SectorHeatService sectorHeatService,
                            @Inject SectorRSService sectorRSService,
                            @Inject PrecomputedFactorStore precomputedStore,
-                           @Inject BacktestResultStore resultStore) {
+                           @Inject BacktestResultStore resultStore,
+                           @Inject BatchDiagnosisService batchService) {
             this.engine = engine;
             this.serializer = serializer;
             this.stockInfoIndex = stockInfoIndex;
@@ -352,11 +358,17 @@ public final class AnalysisBatchHandlers {
             this.sectorRSService = sectorRSService;
             this.precomputedStore = precomputedStore;
             this.resultStore = resultStore;
+            this.batchService = batchService;
         }
 
         @Override public void handle(HttpContext ctx) throws Exception {
+            if (batchService.isRunning()) {
+                ctx.sendJson(409, Map.of("error", "批量评分正在运行，请稍后再试"));
+                return;
+            }
             try {
                 String strategyId = queryParam(ctx, "strategy", "momentum");
+                String style = queryParam(ctx, "style", "balanced");
                 int topN = intParam(ctx, "topN", 30);
                 String startStr = queryParam(ctx, "start", "2025-01-01");
                 String endStr = queryParam(ctx, "end", LocalDate.now().toString());
@@ -371,24 +383,75 @@ public final class AnalysisBatchHandlers {
                     case "momentum", "mom" -> new MomentumStrategy(
                         StrategyParams.momentum().trade(),
                         StrategyParams.momentum().timing());
+                    case "multi" -> null;  // 多策略 — 后面单独处理
                     default -> throw new IllegalArgumentException(
-                        "未知策略: " + strategyId + " (可选: momentum, value, garp)");
+                        "未知策略: " + strategyId + " (可选: momentum, value, garp, multi)");
                 };
 
-                var def = tradingStrategy.definition();
+                // ── 多策略模式 ──
+                if ("multi".equalsIgnoreCase(strategyId)) {
+                    var start = LocalDate.parse(startStr);
+                    var end = LocalDate.parse(endStr);
+                    var multiCfg = switch (style.toLowerCase()) {
+                        case "conservative" -> MultiStrategyConfig.conservative();
+                        case "aggressive"  -> MultiStrategyConfig.aggressive();
+                        default            -> MultiStrategyConfig.balanced();
+                    };
+
+                    var strategies = Map.<StrategyDef, TradingStrategy>of(
+                        StrategyDef.VALUE, new ValueStrategy(
+                            StrategyParams.value().trade(), StrategyParams.value().timing(), sectorRSService),
+                        StrategyDef.GARP, new GarpStrategy(
+                            StrategyParams.garp().trade(), StrategyParams.garp().timing()),
+                        StrategyDef.MOMENTUM, new MomentumStrategy(
+                            StrategyParams.momentum().trade(), StrategyParams.momentum().timing()));
+
+                    var provMap = Map.<StrategyDef, ScoringSignalProvider>of(
+                        StrategyDef.VALUE, new ScoringSignalProvider(strategies.get(StrategyDef.VALUE),
+                            stockInfoIndex, klineStore, finDataStore, sectorHeatService, precomputedStore),
+                        StrategyDef.GARP, new ScoringSignalProvider(strategies.get(StrategyDef.GARP),
+                            stockInfoIndex, klineStore, finDataStore, sectorHeatService, precomputedStore),
+                        StrategyDef.MOMENTUM, new ScoringSignalProvider(strategies.get(StrategyDef.MOMENTUM),
+                            stockInfoIndex, klineStore, finDataStore, sectorHeatService, precomputedStore));
+
+                    var multiProvider = new MultiStrategySignalProvider(multiCfg, strategies, provMap);
+                    var multiBench = "000905";  // 中证500 作为多策略基准
+                    var multiConfig = new BacktestConfig(start, end, capital,
+                        BacktestConfig.DEFAULT_STAMP_TAX, BacktestConfig.DEFAULT_COMMISSION,
+                        BacktestConfig.DEFAULT_SLIPPAGE, multiBench,
+                        BacktestConfig.DEFAULT_MIN_COMMISSION);
+                    var portfolio = new PortfolioManagerImpl(capital, 0.20, 0.05, false);
+
+                    int totalDays = (int) java.time.temporal.ChronoUnit.DAYS.between(start, end);
+                    String runId = BacktestEngine.initProgress("multi-" + style, totalDays);
+                    ctx.sendJson(202, Map.of("status", "started", "strategy", "multi", "style", style,
+                        "runId", runId, "totalDays", totalDays));
+
+                    Thread.ofVirtual().name("backtest-" + runId).start(() -> {
+                        var marketData = new KlineMarketDataAccess(klineStore, stockInfoIndex, sectorHeatService, multiBench, precomputedStore);
+                        marketData.preloadRange(start, end);
+                        var result = engine.run(multiConfig, multiProvider, marketData, portfolio);
+                        serializer.persist(result);
+                        saveResult(runId, "multi-" + style, start, end, multiConfig, result);
+                        BacktestEngine.finishProgress(runId);
+                    });
+                    return;
+                }
                 var start = LocalDate.parse(startStr);
                 var end = LocalDate.parse(endStr);
+                var def = tradingStrategy.definition();
                 var config = new BacktestConfig(
                     start, end, capital,
                     BacktestConfig.DEFAULT_STAMP_TAX,
                     BacktestConfig.DEFAULT_COMMISSION,
                     BacktestConfig.DEFAULT_SLIPPAGE,
-                    def.benchmarkCode());
+                    def.benchmarkCode(),
+                    BacktestConfig.DEFAULT_MIN_COMMISSION);
 
                 var provider = new ScoringSignalProvider(tradingStrategy, stockInfoIndex,
                     klineStore, finDataStore, sectorHeatService, precomputedStore);
                 boolean contrarian = "value".equals(strategyId);
-                var portfolio = new PortfolioManager(config.initialCapital(),
+                var portfolio = new PortfolioManagerImpl(config.initialCapital(),
                     StrategyParams.defaultsFor(strategyId).trade().singleMaxPct() / 100.0,
                     StrategyParams.defaultsFor(strategyId).trade().cashBufferPct() / 100.0,
                     contrarian);

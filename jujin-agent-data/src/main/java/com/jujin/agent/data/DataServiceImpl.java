@@ -25,9 +25,9 @@ import java.util.List;
  *
  * <p>数据层内部实现细节对消费端完全不透明。
  */
-public final class DataService {
+public final class DataServiceImpl implements DataService {
 
-    private static final Logger LOG = LoggerFactory.getLogger(DataService.class);
+    private static final Logger LOG = LoggerFactory.getLogger(DataServiceImpl.class);
 
     private final KlineStore klineStore;
     private final DataFeed dataFeed;
@@ -36,7 +36,7 @@ public final class DataService {
     private final StockInfoIndex stockInfoIndex;
     private final StockInfoEnricher stockInfoEnricher;
 
-    public DataService(@Inject KlineStore klineStore,
+    public DataServiceImpl(@Inject KlineStore klineStore,
                        @Inject DataFeed dataFeed,
                        @Inject TencentQuoteClient quoteClient,
                        @Inject MootdxClient mootdxClient,
@@ -95,6 +95,16 @@ public final class DataService {
     /** 获取 K 线（默认日线 + 250 根 + 容忍 3 天）。 */
     public List<? extends KLineBar> getKLine(StockIdentity stock) {
         return getKLine(stock, KlineStore.Period.DAILY, 250, Freshness.RECENT);
+    }
+
+    @Override
+    public List<? extends KLineBar> getKLine(StockIdentity stock, String periodName) {
+        KlineStore.Period period = switch (periodName.toUpperCase()) {
+            case "WEEKLY" -> KlineStore.Period.WEEKLY;
+            case "MONTHLY" -> KlineStore.Period.MONTHLY;
+            default -> KlineStore.Period.DAILY;
+        };
+        return getKLine(stock, period, 250, Freshness.RECENT);
     }
 
     /** 获取 K 线数据（完整参数）。 */

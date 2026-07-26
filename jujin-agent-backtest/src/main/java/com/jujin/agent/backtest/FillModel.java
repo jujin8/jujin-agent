@@ -32,4 +32,40 @@ public interface FillModel {
     static FillModel sameDayClose() {
         return (code, date, mkt, m) -> m.closingPrice(code, mkt, date).orElse(-1);
     }
+
+    /**
+     * VWAP（成交量加权均价）— 用 OHLC 近似: (开盘+最高+最低+收盘)/4。
+     * 消除开盘/收盘单点噪声，比 sameDayClose 更贴近实际成交。
+     * 无最高/最低数据时退化到 (开盘+收盘)/2。
+     */
+    static FillModel vwap() {
+        return (code, date, mkt, m) -> {
+            var open = m.openPrice(code, mkt, date);
+            var close = m.closingPrice(code, mkt, date);
+            if (open.isEmpty() && close.isEmpty()) return -1;
+            double o = open.orElse(close.getAsDouble());
+            double c = close.orElse(open.getAsDouble());
+            var high = m.highPrice(code, mkt, date);
+            var low = m.lowPrice(code, mkt, date);
+            if (high.isPresent() && low.isPresent()) {
+                return (o + high.getAsDouble() + low.getAsDouble() + c) / 4.0;
+            }
+            return (o + c) / 2.0;
+        };
+    }
+
+    /**
+     * TWAP（时间加权均价）— (开盘+收盘)/2。
+     * 适用于需要平滑日内价格波动的场景。
+     */
+    static FillModel twap() {
+        return (code, date, mkt, m) -> {
+            var open = m.openPrice(code, mkt, date);
+            var close = m.closingPrice(code, mkt, date);
+            if (open.isEmpty() && close.isEmpty()) return -1;
+            double o = open.orElse(close.getAsDouble());
+            double c = close.orElse(open.getAsDouble());
+            return (o + c) / 2.0;
+        };
+    }
 }
