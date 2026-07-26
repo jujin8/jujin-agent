@@ -36,9 +36,7 @@ public final class SinaOptionClient {
 
     @Inject
     public SinaOptionClient() {
-        this.http = HttpClient.newBuilder()
-            .connectTimeout(Duration.ofSeconds(5))
-            .build();
+        this.http = DataUtils.HTTP;
     }
 
     // ═══════════════════════════════════════════════════════════
