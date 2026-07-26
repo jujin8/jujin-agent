@@ -158,7 +158,7 @@ fa backtest --strategy multi --style aggressive  --from 2025-01 --to 2025-06
 2. **交易日历统一**: 所有策略时间计算改为 TradingCalendar.countTradingDays()
 3. **接口提取原则**: 不因"改动面大"而放弃好设计——PortfolioManager/DataService/DiagnosisEngine 三个核心接口已完成
 4. **AnalyseGraph 暂不拆分**: 60 个 KEY 常量 + FlowContext API 耦合度太高，需先统一契约再做结构提取
-5. **PipelineContract 第一层**: 已落地 produced/consumed/validate，启动时校验
+5. **PipelineContract 第二层**: 第一层（启动时校验）→ 第二层（运行时节点级契约校验），`DiagnosisInterceptor.onNodeEnd()` 集成。第三层（FlowContext 访问代理）待定。
 
 ## 运行命令
 
@@ -193,8 +193,35 @@ mvn -Dmaven.repo.local=.m2-all -Dgpg.skip=true install -DskipTests              
 - 包含 Phase 1-12 全部重构（HANDOFF.md Session #3 内容）
 - `.gitignore` 新增 `.m2-all/`、`.m2-local/`、`.reasonix/`、`reasonix.toml`
 
-### 待做/建议
-1. **PipelineContract 深度化**（决策 #5 第二层）— 运行时契约校验集成到 FlowContext 访问
-2. **AnalyseGraph 拆分**（决策 #4）— 等 PipelineContract 成熟后执行
-3. **Mootdx 数据源替代** — 通达信服务不可用时寻找降级方案
-4. **ROADMAP.md 中的 #2 历史全量 JSON 导出 API** — 后端工作量极小
+---
+
+## Session #4b (2026-07-26) — PipelineContract 第二层
+
+**变更：** PipelineContract 从第一层（启动时静态校验）升级到第二层（运行时节点级契约校验）。
+
+### 核心改动
+
+| 方法 | 说明 |
+|------|------|
+| `produced()` | 补全全部 30 个活跃节点，使用 `AnalystRegistry.ALL` 动态构建 8 分析师条目 |
+| `consumed()` | 补全全部节点读取（含 `NEUTRAL_*`/`OBSERVER_*`/`CATALYST_*`/`STRUCTURED_FINANCIALS`） |
+| `nodeContract(marker)` | 统一入口——静态查表 + 辩论(`bull_N`/`bear_N`)动态推导 + 风险(`risk_agg_N`/`con_N`/`neu_N`)动态推导 |
+| `validateNode(ctx, marker)` | 运行时校验 produced keys 是否写入（非 null）和 consumed keys 是否可用 |
+| `activeMarkers(Graph)` | 从 DAG JSON `!markerName` 自动提取活跃标记 |
+| `setMode(Mode)` | 三种模式：`QUIET`/`WARN`(默认)/`ERROR` |
+| `isStructural(Node)` | 判断结构性/路由节点 |
+
+### 集成
+- `DiagnosisInterceptor.onNodeEnd()` 在节点完成后自动调用 `PipelineContract.validateNode(ctx, marker)`（第116行）
+- `AnalyseGraph.ensureEngineReady()` 仍调用 `validate(Set)` 做启动时校验
+
+### 动态节点推导
+
+| 节点模式 | marker 示例 | 推导逻辑 |
+|----------|-------------|----------|
+| 辩论 | `debate:bull_0` | → side=bull, round=0 → produces `bull_0_argument`/conviction/confidence/sentiment/summary, consumes thesis + 上轮对方产出 |
+| 风险 | `risk:agg_0` | → stance=aggressive, round=0 → produces `risk_aggressive_0_argument`/position/confidence/sentiment/summary, consumes plan/trader + 前轮其他 stance |
+
+### 验证
+- ✅ 全量 11 模块编译通过
+- ✅ 93 回测测试 + 56 app 测试全部通过
