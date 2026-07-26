@@ -73,7 +73,7 @@ public final class AnalysisSystemHandlers {
         private final AnalyseGraph graph;
         public Dag(@Inject AnalyseGraph graph) { this.graph = graph; }
         @Override public void handle(HttpContext ctx) throws Exception {
-            var g = graph.buildGraph();
+            var g = graph.getGraph();
             String puml = g.toPlantuml();
             ctx.headerSet("Content-Type", "text/plain;charset=utf-8");
             ctx.send(200, puml);
