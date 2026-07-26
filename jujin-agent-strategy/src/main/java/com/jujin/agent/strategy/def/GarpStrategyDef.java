@@ -36,9 +36,9 @@ public final class GarpStrategyDef {
      */
     public static Map<Factor, Double> factorWeights() {
         var w = new EnumMap<Factor, Double>(Factor.class);
-        // 成长: 降权减少季报噪音 (30%→22%)
-        w.put(Factor.EPS_GROWTH, 0.14);
-        w.put(Factor.REV_GROWTH, 0.08);
+        // 成长: 降权减少季报噪音 (30%→26%，含原 SECTOR_EARNINGS 0.06 合并)
+        w.put(Factor.EPS_GROWTH, 0.20);  // 14→20：合并原 SECTOR_EARNINGS 权重（底层同源 netProfitYoy）
+        w.put(Factor.REV_GROWTH, 0.06);
         // 质量: 提STABILITY过滤盈利波动 (28%→25%)
         w.put(Factor.ROE, 0.14);
         w.put(Factor.TRUE_PROFIT, 0.07);
@@ -58,7 +58,7 @@ public final class GarpStrategyDef {
         w.put(Factor.VOLUME, 0.02);
         w.put(Factor.VOL_PRICE_DIV, 0.0);
         // 行业+情绪+资金: 降低热度 (13%→5%)
-        w.put(Factor.SECTOR_EARNINGS, 0.06);
+        w.put(Factor.SECTOR_EARNINGS, 0.0); // 已合并到 EPS_GROWTH（底层同源 netProfitYoy）
         w.put(Factor.SECTOR_HEAT, 0.0);       // 去热度(动量替代)
         w.put(Factor.SENTIMENT, 0.02);
         w.put(Factor.FLOW, 0.02);

@@ -14,5 +14,9 @@ public enum DataTopic {
     FUND_FLOW,     // Capital flow, northbound money
     SIGNALS,       // Dragon tiger, consensus, concept blocks
     INDUSTRY,      // Industry ranking, hot stocks
-    POLICY         // Regulatory announcements, corporate disclosures
+    POLICY,        // Regulatory announcements, corporate disclosures
+    /** 打板数据: 涨停/炸板/跌停/昨涨停池 + 涨停原因题材 */
+    LIMIT_UP,
+    /** 热点强势股归因: 题材热度 + 归因标签 */
+    HOT_STOCKS
 }

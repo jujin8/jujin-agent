@@ -17,6 +17,38 @@ public final class TimingScoreUtil {
 
     private TimingScoreUtil() {}
 
+    // ═══════════════════════════════════════════════════════════════
+    // 🆕 打板情绪维度 — 第五维度, ±15 分
+    // ═══════════════════════════════════════════════════════════════
+
+    /**
+     * 打板情绪分 (0-15) — 基于全市场打板情绪温度计。
+     *
+     * <p>Input: DabanClient.Sentiment (from dabanClient.calcSentiment())
+     *
+     * <p>评分逻辑:
+     * <ul>
+     *   <li>炸板率 < 10% 且最高连板 > 5 → 主升期, +15
+     *   <li>炸板率 10-20% 且连板高度 3-5 → 活跃期, +8
+     *   <li>炸板率 20-30% → 分化期, 0
+     *   <li>炸板率 30-40% → 退潮期, -8
+     *   <li>炸板率 > 40% 或 最高连板 < 2 → 冰点期, -15
+     *   <li>无数据 → 0（中性，不影响择时）</li>
+     * </ul>
+     */
+    public static int dabanTimingScore(double breakRatePct, int maxBoardHeight) {
+        if (maxBoardHeight <= 0 && breakRatePct <= 0) return 0; // no data
+
+        if (maxBoardHeight >= 10 && breakRatePct < 10) return 15;   // 高潮: 10板+ 低炸板
+        if (maxBoardHeight >= 5 && breakRatePct < 15) return 12;    // 主升: 5板+ 低炸板
+        if (maxBoardHeight >= 3 && breakRatePct < 20) return 8;     // 活跃
+        if (breakRatePct > 40 || maxBoardHeight < 2) return -15;    // 冰点
+        if (breakRatePct > 30) return -8;                           // 退潮
+        if (breakRatePct > 20) return 0;                            // 分化
+
+        return 0; // default neutral
+    }
+
     /** 择时阈值参数(默认 = 现状 hardcode)。 */
     public record TimingParams(
         /* MA 周期 */

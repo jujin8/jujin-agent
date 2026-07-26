@@ -26,10 +26,12 @@ public final class FundFlowClient {
         "https://vip.stock.finance.sina.com.cn/quotes_service/api/json_v2.php/MoneyFlow.ssl_qsfx_zjlrqs";
 
     private final HttpGateway http;
+    private final EastMoneyRateLimiter emLimiter;
 
     @Inject
-    public FundFlowClient(HttpGateway http) {
+    public FundFlowClient(HttpGateway http, EastMoneyRateLimiter emLimiter) {
         this.http = http;
+        this.emLimiter = emLimiter;
     }
 
     /** Structured fund flow + northbound data for a CN stock. */
@@ -59,7 +61,7 @@ public final class FundFlowClient {
                 .header("User-Agent", DataUtils.UA)
                 .header("Referer", "https://quote.eastmoney.com/")
                 .GET().build();
-            var resp = http.send(req);
+            var resp = emLimiter.send(req);
             if (resp.statusCode() == 200) {
                 var data = parseFundFlow(code, resp.body());
                 if (data != null) return data;
@@ -144,7 +146,7 @@ public final class FundFlowClient {
             .header("Referer", "https://data.eastmoney.com/")
             .GET().build();
 
-        var resp = http.send(req);
+        var resp = emLimiter.send(req);
         if (resp.statusCode() != 200) return null;
 
         JsonObject root = JsonUtils.parseObject(resp.body());

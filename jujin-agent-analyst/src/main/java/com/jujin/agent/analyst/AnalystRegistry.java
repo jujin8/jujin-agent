@@ -24,7 +24,9 @@ public final class AnalystRegistry {
         e(AnalystNews.ROLE,         AnalystNews.LABEL),
         e(AnalystPolicy.ROLE,       AnalystPolicy.LABEL),
         e(AnalystLockup.ROLE,       AnalystLockup.LABEL),
-        e(AnalystHotMoney.ROLE,     AnalystHotMoney.LABEL)
+        e(AnalystHotMoney.ROLE,     AnalystHotMoney.LABEL),
+        e(AnalystLimitUp.ROLE,      AnalystLimitUp.LABEL),
+        e(AnalystOptions.ROLE,      AnalystOptions.LABEL)
     );
 
     private static Entry e(String role, String label) {

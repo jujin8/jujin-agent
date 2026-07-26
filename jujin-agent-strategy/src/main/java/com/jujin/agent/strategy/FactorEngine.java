@@ -5,10 +5,13 @@ import com.jujin.agent.data.Market;
 import com.jujin.agent.data.StockIdentity;
 import com.jujin.agent.data.FundamentalsRefreshService;
 import com.jujin.agent.data.SectorRSService;
+import com.jujin.agent.data.DabanClient;
+import com.jujin.agent.data.HotStocksClient;
 import com.jujin.agent.data.db.FundFlowCache;
 import com.jujin.agent.data.db.FinDataStore;
 import com.jujin.agent.data.db.KlineStore;
 import com.jujin.agent.data.db.NewsCache;
+import com.jujin.agent.data.db.LimitUpCache;
 import com.jujin.freeway.ioc.annotation.Inject;
 
 import org.slf4j.Logger;
@@ -69,6 +72,9 @@ public final class FactorEngine {
     private final SectorHeatService sectorHeatService;
     private final SectorRSService sectorRSService;
     private final FundamentalsRefreshService fundamentalsRefreshService;
+    private final DabanClient dabanClient;
+    private final HotStocksClient hotStocksClient;
+    private final LimitUpCache limitUpCache;
 
     @Inject
     public FactorEngine(KlineStore klineStore,
@@ -77,7 +83,10 @@ public final class FactorEngine {
                         NewsCache newsCache,
                         SectorHeatService sectorHeatService,
                         SectorRSService sectorRSService,
-                        FundamentalsRefreshService fundamentalsRefreshService) {
+                        FundamentalsRefreshService fundamentalsRefreshService,
+                        DabanClient dabanClient,
+                        HotStocksClient hotStocksClient,
+                        LimitUpCache limitUpCache) {
         this.klineStore = klineStore;
         this.finDataStore = finDataStore;
         this.fundFlowCache = fundFlowCache;
@@ -85,6 +94,9 @@ public final class FactorEngine {
         this.sectorHeatService = sectorHeatService;
         this.sectorRSService = sectorRSService;
         this.fundamentalsRefreshService = fundamentalsRefreshService;
+        this.dabanClient = dabanClient;
+        this.hotStocksClient = hotStocksClient;
+        this.limitUpCache = limitUpCache;
     }
 
     /** 算某股票在 asOf 时点的全部客观因子强度。 */
@@ -295,6 +307,65 @@ public final class FactorEngine {
             f.put(Factor.MOMENTUM_LEADERSHIP, clamp((leadership + 0.15) / 0.30 * 100));
         }
 
+        // ── 打板/短线情绪因子（全市场信号，实时领先指标）──
+        computeLimitUpFactors(code, asOf, f);
+
+        // 🆕 MOMENTUM_MOOD_ADJUSTED: 打板情绪缩放动量（仅极端时介入）
+        if (f.containsKey(Factor.MOMENTUM) && f.containsKey(Factor.BREAK_RATE_FEAR)
+            && f.containsKey(Factor.BOARD_HEIGHT)) {
+            double momentum = f.get(Factor.MOMENTUM);
+            double fear = f.get(Factor.BREAK_RATE_FEAR);
+            double height = f.get(Factor.BOARD_HEIGHT);
+
+            // 将 fear(0-100) 和 height(0-100) 还原为原始炸板率和连板高度
+            double breakRate = (100 - fear) / 2.0;  // fear = 100 - breakRate*2
+            int maxHeight = (int) Math.round(height / 10.0);
+
+            // P2: 移动平均 — 从缓存取近3日均值平滑单日噪声
+            double avgBreakRate = breakRate;
+            int avgMaxHeight = maxHeight;
+            try {
+                var recent = limitUpCache.queryRecent(3, asOf);
+                if (recent.size() >= 2) { // 至少有缓存数据
+                    double sumBr = breakRate;
+                    double sumMh = maxHeight;
+                    int n = 1;
+                    for (var s : recent) {
+                        if (!s.date().equals(asOf)) {
+                            sumBr += s.breakRate();
+                            sumMh += s.maxHeight();
+                            n++;
+                        }
+                    }
+                    avgBreakRate = sumBr / n;
+                    avgMaxHeight = (int) Math.round(sumMh / n);
+                }
+            } catch (Exception e) {
+                LOG.debug("LimitUpCache MA query failed: {}", e.getMessage());
+            }
+
+            // P2: 阈值触发 — 只在极端/显著时介入，平时中性
+            double moodMultiplier;
+            if (avgBreakRate < 10 && avgMaxHeight >= 5) {
+                moodMultiplier = 1.15;  // 主升：低炸板+高连板 → 动量信号可信，放大
+            } else if (avgBreakRate > 35 || avgMaxHeight < 2) {
+                moodMultiplier = 0.80;  // 退潮/冰点：高炸板或低连板 → 压缩动量
+            } else if (avgBreakRate < 20 && avgMaxHeight >= 3) {
+                moodMultiplier = 1.05;  // 活跃：轻微放大
+            } else if (avgBreakRate > 25) {
+                moodMultiplier = 0.95;  // 偏弱：轻微压缩
+            } else {
+                moodMultiplier = 1.0;   // 中性：不介入
+            }
+
+            // 缩放后的动量 = 偏离中性 × 系数 + 中性
+            double adjusted = clamp((momentum - Factor.NEUTRAL) * moodMultiplier + Factor.NEUTRAL);
+            f.put(Factor.MOMENTUM_MOOD_ADJUSTED, adjusted);
+
+            LOG.debug("MOMENTUM_MOOD: momentum={}, breakRate={}→avg={}, height={}→avg={}, multiplier={}, adjusted={}",
+                momentum, breakRate, avgBreakRate, maxHeight, avgMaxHeight, moodMultiplier, adjusted);
+        }
+
         return StockFactors.of(f);
     }
 
@@ -472,6 +543,117 @@ public final class FactorEngine {
             Double npy = dbl(o, "netProfitYoy");
             if (npy != null) f.put(Factor.SECTOR_EARNINGS, pctIntensity(Math.max(npy, 0), 50));
         } catch (Exception ignored) {}
+    }
+
+    // ═══════════════════════════════════════════════════
+    // 打板/短线情绪因子: 实时领先信号
+    // ═══════════════════════════════════════════════════
+
+    /**
+     * 计算打板因子。
+     *
+     * <p><b>P1 缓存策略</b>：asOf == today → 实时拉 DabanClient API；
+     * asOf < today → 从 LimitUpCache 读历史快照（解决回测不可用问题）。
+     */
+    void computeLimitUpFactors(String code, LocalDate asOf, Map<Factor, Double> f) {
+        boolean isToday = asOf.equals(LocalDate.now());
+
+        // 1. LIMIT_UP_HEAT: 个股概念中涨停家数最多的板块归一化
+        try {
+            String dateStr = asOf.format(java.time.format.DateTimeFormatter.BASIC_ISO_DATE);
+            var zt = dabanClient.fetchZTPool(dateStr);
+            if (!zt.isEmpty()) {
+                // 统计每个行业的涨停家数
+                var industryCount = new java.util.HashMap<String, Integer>();
+                for (var s : zt) {
+                    if (!s.industry().isBlank())
+                        industryCount.merge(s.industry(), 1, Integer::sum);
+                }
+                // 匹配个股的板块标签
+                var tags = sectorHeatService.getConceptTags(code);
+                int maxCount = 0;
+                for (String tag : tags) {
+                    for (var e : industryCount.entrySet()) {
+                        if (e.getKey().contains(tag) || tag.contains(e.getKey()))
+                            maxCount = Math.max(maxCount, e.getValue());
+                    }
+                }
+                // 归一化: 最热门板块 >10 只涨停=100, 0=0
+                double heat = clamp(maxCount * 10.0);
+                f.put(Factor.LIMIT_UP_HEAT, heat);
+            }
+        } catch (Exception e) {
+            LOG.debug("LIMIT_UP_HEAT compute failed for {}: {}", code, e.getMessage());
+        }
+
+        // 2. BREAK_RATE_FEAR + 3. BOARD_HEIGHT: 全市场打板情绪
+        try {
+            if (isToday) {
+                // 实时模式：拉 DabanClient API
+                String dateStr = asOf.format(java.time.format.DateTimeFormatter.BASIC_ISO_DATE);
+                var sent = dabanClient.calcSentiment(dateStr);
+                if (sent != null) {
+                    double fear = clamp(100 - sent.breakRate() * 2);
+                    f.put(Factor.BREAK_RATE_FEAR, fear);
+                    double height = clamp(sent.maxHeight() * 10.0);
+                    f.put(Factor.BOARD_HEIGHT, height);
+                    LOG.debug("打板情绪因子(实时): breakRate={}%, maxHeight={}板 → fear={}, height={}",
+                        sent.breakRate(), sent.maxHeight(), fear, height);
+                }
+            } else {
+                // P1 回测模式：读 LimitUpCache 历史快照
+                var snap = limitUpCache.query(asOf);
+                if (snap.isPresent()) {
+                    var s = snap.get();
+                    double fear = clamp(100 - s.breakRate() * 2);
+                    f.put(Factor.BREAK_RATE_FEAR, fear);
+                    double height = clamp(s.maxHeight() * 10.0);
+                    f.put(Factor.BOARD_HEIGHT, height);
+                    LOG.debug("打板情绪因子(缓存): breakRate={}%, maxHeight={}板 → fear={}, height={}",
+                        s.breakRate(), s.maxHeight(), fear, height);
+                }
+            }
+        } catch (Exception e) {
+            LOG.debug("BREAK_RATE_FEAR/BOARD_HEIGHT compute failed: {}", e.getMessage());
+        }
+
+        // 4. THEME_ALIGNMENT: 个股概念与主线涨停题材匹配度
+        try {
+            String dateStr = asOf.format(java.time.format.DateTimeFormatter.BASIC_ISO_DATE);
+            var ths = dabanClient.fetchThsLimitUp(dateStr);
+            if (!ths.isEmpty()) {
+                // 统计涨停原因 Top-3 高频题材
+                var reasonCount = new java.util.LinkedHashMap<String, Integer>();
+                for (var r : ths) {
+                    if (r.reason() != null && !r.reason().isBlank())
+                        reasonCount.merge(r.reason(), 1, Integer::sum);
+                }
+                // 取 Top-3 题材
+                var topReasons = reasonCount.entrySet().stream()
+                    .sorted((a, b) -> Integer.compare(b.getValue(), a.getValue()))
+                    .limit(3)
+                    .map(java.util.Map.Entry::getKey)
+                    .toList();
+                // 匹配个股概念标签与 Top-3 题材
+                double alignment = 0;
+                if (!topReasons.isEmpty()) {
+                    var tags = sectorHeatService.getConceptTags(code);
+                    int matches = 0;
+                    for (String tag : tags) {
+                        for (String reason : topReasons) {
+                            if (reason.contains(tag) || tag.contains(reason)) {
+                                matches++;
+                                break;
+                            }
+                        }
+                    }
+                    alignment = clamp(matches * 100.0 / Math.min(topReasons.size(), 3));
+                }
+                f.put(Factor.THEME_ALIGNMENT, alignment);
+            }
+        } catch (Exception e) {
+            LOG.debug("THEME_ALIGNMENT compute failed for {}: {}", code, e.getMessage());
+        }
     }
 
     // ═══════════════════════════════════════════════════

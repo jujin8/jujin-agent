@@ -72,7 +72,7 @@ public enum Factor {
     EQUITY_MULTIPLIER,// 权益乘数 totalAssets/totalEquity 强度: 越高杠杆越大
     ROA,             // 总资产收益率 netProfit/totalAssets 强度: 越高越好(不被杠杆扭曲)
     TRUE_PROFIT,     // 真实盈利: min(CASH_QUALITY, ROE) 强度: 两高才算高
-    SECTOR_EARNINGS, // 行业盈利增速: 个股revenueYoy作代理 强度: 越高行业越景俏
+    SECTOR_EARNINGS, // 个股盈利增速(备用, netProfitYoy): 与 EPS_GROWTH 同源，已合并入GARP策略的EPS_GROWTH权重
 
     // ── 动量增强 (momentum +) ──
     MOMENTUM_CONFIRMED,// 量价确认动量: MOMENTUM × (1 + (VOLUME-50)/100) 强度: 越高趋势越可靠
@@ -81,6 +81,13 @@ public enum Factor {
 
     // ── 板块 RS 加速度 (value +, 逆向择时) ──
     SECTOR_RS_ACCEL,   // 板块RS加速度(二阶导): 60→10天RS斜率变化, 越高=板块从冷转暖
+
+    // ── 打板/短线情绪因子 (momentum +, 实时领先) ──
+    LIMIT_UP_HEAT,     // 涨停强度: 个股所属行业今日涨停家数占比，0-100
+    BREAK_RATE_FEAR,   // 炸板恐惧: 全市场炸板率逆向指标(炸板率越低越好)，0-100
+    BOARD_HEIGHT,      // 连板高度: 全市场最高连板强度(2板=20,5板=50,10板=100)
+    THEME_ALIGNMENT,   // 题材共识: 个股概念与Top-3主线涨停题材的匹配度，0-100
+    MOMENTUM_MOOD_ADJUSTED, // 动量×打板情绪缩放: 炸板率过低→放大动量, 过高→压缩动量
 
     // ── 技术指标（从 K 线计算，归一化 0-100）──
     MACD_DIF,    // MACD DIF(12,26): DIF/Price [-3%,+3%] → 0-100
@@ -141,6 +148,11 @@ public enum Factor {
         m.put(ACCUMULATION, Category.AIGU);
         m.put(ROADMAP, Category.AIGU);
         m.put(SECTOR_RS_ACCEL, Category.MOMENTUM);
+        m.put(LIMIT_UP_HEAT, Category.SENTIMENT);
+        m.put(BREAK_RATE_FEAR, Category.SENTIMENT);
+        m.put(BOARD_HEIGHT, Category.SENTIMENT);
+        m.put(THEME_ALIGNMENT, Category.SENTIMENT);
+        m.put(MOMENTUM_MOOD_ADJUSTED, Category.MOMENTUM);
         m.put(REVENUE_SCALE, Category.SCALE);
         m.put(ASSET_SCALE, Category.SCALE);
         m.put(CASH_QUALITY, Category.DEPTH);

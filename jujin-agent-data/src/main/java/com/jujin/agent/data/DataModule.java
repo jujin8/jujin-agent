@@ -16,6 +16,7 @@ import com.jujin.agent.data.db.PrecomputedFactorStore;
 import com.jujin.agent.data.db.SectorCache;
 import com.jujin.agent.data.db.JsonlCacheBase;
 import com.jujin.agent.data.db.SectorCollector;
+import com.jujin.agent.data.db.LimitUpCache;
 import com.jujin.agent.data.handler.DataHandlers;
 import com.jujin.agent.data.spi.SourceAdapter;
 import com.jujin.freeway.http.route.Route;
@@ -58,6 +59,7 @@ public final class DataModule implements ModuleEx {
         b.bind(Path.class).id("appDir").to(appDir);
         b.bind(FinDataStore.class).to(FinDataStore.class);
         b.bind(HttpGateway.class).to(DefaultHttpGateway.class);   // 共享 HTTP 传输(单例、无状态)
+        b.bind(EastMoneyRateLimiter.class).to(EastMoneyRateLimiter.class); // 东财统一限流
         b.bind(KlineStore.class).to(KlineStore.class);
         b.bind(WatchlistStore.class).to(WatchlistStore.class);
         b.bind(StockInfoIndex.class).to(StockInfoIndex.class);
@@ -78,6 +80,7 @@ public final class DataModule implements ModuleEx {
 
         b.bind(NewsClient.class).to(NewsClient.class);
         b.bind(FundFlowClient.class).to(FundFlowClient.class);
+        b.bind(FundFlowDetailClient.class).to(FundFlowDetailClient.class);
         b.bind(DataCollector.class).to(DataCollector.class);
         b.bind(DataBackfillService.class).to(DataBackfillService.class);
         b.bind(DataReadinessChecker.class).to(DataReadinessChecker.class);
@@ -91,7 +94,11 @@ public final class DataModule implements ModuleEx {
         b.bind(SectorCache.class).to(SectorCache.class);
         b.bind(AnnouncementsCache.class).to(AnnouncementsCache.class);
         b.bind(ConsensusCache.class).to(ConsensusCache.class);
+        b.bind(LimitUpCache.class).to(LimitUpCache.class);
         b.bind(CailianPressClient.class).to(CailianPressClient.class);
+        b.bind(SinaOptionClient.class).to(SinaOptionClient.class);
+        b.bind(DabanClient.class).to(DabanClient.class);
+        b.bind(HotStocksClient.class).to(HotStocksClient.class);
         b.bind(SignalDataClient.class).to(SignalDataClient.class);
         b.bind(SectorCollector.class).to(SectorCollector.class);
         b.bind(SectorAccelerationService.class).to(SectorAccelerationService.class);
@@ -128,6 +135,7 @@ public final class DataModule implements ModuleEx {
         a.add(InfowayFundamentalsAdapter.class);
         a.add(InfowayMarketSentimentAdapter.class);
         a.add(FuyaoDataAdapter.class);
+        a.add(DabanAdapter.class);
 
         // ═══════════════════════════════════════════════════════
         // Routes — Class-based (container injects dependencies)

@@ -27,6 +27,7 @@ public final class TopicNormalizer {
             case FINANCIALS, FUND_FLOW, SIGNALS -> mergeFirst(items);
             case INDUSTRY -> mergeFirst(items);
             case POLICY -> mergeFirst(items);
+            case LIMIT_UP, HOT_STOCKS -> mergeFirst(items);
         };
     }
 

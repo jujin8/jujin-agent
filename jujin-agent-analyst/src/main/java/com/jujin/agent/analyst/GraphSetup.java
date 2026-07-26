@@ -45,6 +45,8 @@ public final class GraphSetup {
     @Inject private AnalystPolicy policyAnalyst;
     @Inject private AnalystLockup lockupAnalyst;
     @Inject private AnalystHotMoney hotMoneyAnalyst;
+    @Inject private AnalystLimitUp limitUpAnalyst;
+    @Inject private AnalystOptions optionsAnalyst;
     @Inject private PlanMaker planMaker;
     @Inject private TradePlanner tradePlanner;
     @Inject private PmDecider pmDecider;
@@ -127,7 +129,9 @@ public final class GraphSetup {
             "news", newsAnalyst::analyze,
             "policy", policyAnalyst::analyze,
             "lockup", lockupAnalyst::analyze,
-            "hot_money", hotMoneyAnalyst::analyze);
+            "hot_money", hotMoneyAnalyst::analyze,
+            "limit_up", limitUpAnalyst::analyze,
+            "options", optionsAnalyst::analyze);
         for (var a : AnalystRegistry.ALL) {
             var handler = analystMap.get(a.role());
             if (handler != null) idx.register((c, n) -> handler.accept(c), Set.of("analyst:" + a.role()));

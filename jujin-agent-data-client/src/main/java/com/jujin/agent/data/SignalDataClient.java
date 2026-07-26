@@ -20,10 +20,12 @@ import java.util.List;
 public final class SignalDataClient {
 
     private final HttpGateway http;
+    private final EastMoneyRateLimiter emLimiter;
 
     @Inject
-    public SignalDataClient(HttpGateway http) {
+    public SignalDataClient(HttpGateway http, EastMoneyRateLimiter emLimiter) {
         this.http = http;
+        this.emLimiter = emLimiter;
     }
 
     // ═══════════════════════════════════════════════════════════════
@@ -50,7 +52,7 @@ public final class SignalDataClient {
             .timeout(Duration.ofSeconds(8))
                 .header("User-Agent", DataUtils.UA)
             .header("Referer", "https://data.eastmoney.com/").GET().build();
-        var resp = http.send(req);
+        var resp = emLimiter.send(req);
         if (resp.statusCode() != 200) return List.of();
         return parseLhb(JsonUtils.parseObject(resp.body()));
     }
@@ -93,7 +95,7 @@ public final class SignalDataClient {
             .timeout(Duration.ofSeconds(8))
                 .header("User-Agent", DataUtils.UA)
             .header("Referer", "https://data.eastmoney.com/").GET().build();
-        var resp = http.send(req);
+        var resp = emLimiter.send(req);
         if (resp.statusCode() != 200) return List.of();
         return parseConsensus(JsonUtils.parseObject(resp.body()));
     }
@@ -136,7 +138,7 @@ public final class SignalDataClient {
             .timeout(Duration.ofSeconds(8))
                 .header("User-Agent", DataUtils.UA)
             .header("Referer", "https://quote.eastmoney.com/").GET().build();
-        var resp = http.send(req);
+        var resp = emLimiter.send(req);
         if (resp.statusCode() != 200) return List.of();
         return parseBlocks(JsonUtils.parseObject(resp.body()));
     }
@@ -214,7 +216,7 @@ public final class SignalDataClient {
         var req = HttpRequest.newBuilder().uri(URI.create(url))
             .timeout(Duration.ofSeconds(8))
                 .header("User-Agent", DataUtils.UA).header("Referer", "https://quote.eastmoney.com/").GET().build();
-        var resp = http.send(req);
+        var resp = emLimiter.send(req);
         if (resp.statusCode() != 200) return List.of();
         return parseIndustryRanking(JsonUtils.parseObject(resp.body()));
     }
@@ -262,7 +264,7 @@ public final class SignalDataClient {
         var req = HttpRequest.newBuilder().uri(URI.create(url))
             .timeout(Duration.ofSeconds(8))
                 .header("User-Agent", DataUtils.UA).header("Referer", "https://quote.eastmoney.com/").GET().build();
-        var resp = http.send(req);
+        var resp = emLimiter.send(req);
         if (resp.statusCode() != 200) return List.of();
         return parseHotStocks(JsonUtils.parseObject(resp.body()));
     }

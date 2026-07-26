@@ -107,6 +107,28 @@
       }
     },
     {
+      "id": "role_limit_up",
+      "type": "activity",
+      "title": "打板分析",
+      "task": "!analyst:limit_up",
+      "meta": {
+        "progress": "48",
+        "phase": "analyst",
+        "role": "role_limit_up"
+      }
+    },
+    {
+      "id": "role_options",
+      "type": "activity",
+      "title": "期权分析",
+      "task": "!analyst:options",
+      "meta": {
+        "progress": "49",
+        "phase": "analyst",
+        "role": "role_options"
+      }
+    }
+    {
       "id": "join",
       "type": "parallel",
       "meta": {
@@ -438,6 +460,14 @@
       "to": "role_hot_money"
     },
     {
+      "from": "fork",
+      "to": "role_limit_up"
+    },
+    {
+      "from": "fork",
+      "to": "role_options"
+    }
+    {
       "from": "role_market",
       "to": "join"
     },
@@ -465,6 +495,14 @@
       "from": "role_hot_money",
       "to": "join"
     },
+    {
+      "from": "role_limit_up",
+      "to": "join"
+    },
+    {
+      "from": "role_options",
+      "to": "join"
+    }
     {
       "from": "join",
       "to": "quality_gate"
