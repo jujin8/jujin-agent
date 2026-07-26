@@ -133,7 +133,8 @@ public final class DiagnosisInterceptor implements FlowInterceptor {
 
     /* ── Resolution helpers ─────────────────────────────────────── */
 
-    /** Skip structural / gateway nodes that have no business logic. */
+    /** Skip structural / gateway nodes that have no business logic.
+     *  Mirrors {@link PipelineContract#isStructural(Node)}. */
     private static boolean isStructural(Node node) {
         return switch (node.getType()) {
             case START, END, EXCLUSIVE, INCLUSIVE, PARALLEL, LOOP -> true;

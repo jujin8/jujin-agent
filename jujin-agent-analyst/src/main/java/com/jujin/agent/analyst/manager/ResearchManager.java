@@ -64,18 +64,18 @@ public final class ResearchManager {
         this.store = store;
     }
 
-    private static String buildSynthesisInput(FlowContext ctx) {
-        Integer failures = ctx.getAs(KEY.QUALITY_FAILURE_COUNT);
+    private static String buildSynthesisInput(ManagerInput input, FlowContext ctx) {
+        int failures = input.qualityFailures();
         var sb = new StringBuilder();
         // 结构化财务全景 — 来自 FundamentalsAnalyst
-        String financials = ctx.<String>getAs(KEY.STRUCTURED_FINANCIALS);
+        String financials = input.structuredFinancials();
         if (financials != null && !financials.isBlank())
             sb.append(financials).append('\n');
-        if (failures != null && failures > 0)
+        if (failures > 0)
             sb.append("⚠️ 数据质量: ").append(failures)
               .append(" 份分析师报告未通过质量检查, 请降低对应报告的权重\n\n");
         // Inject investment style as system-level guidance
-        String styleCtx = ctx.<String>getAs(KEY.INVEST_STYLE_CTX);
+        String styleCtx = input.styleCtx();
         if (styleCtx != null && !styleCtx.isBlank())
             sb.append(styleCtx).append("\n\n");
         // Analyst weighting table — translate role IDs to Chinese labels
@@ -101,13 +101,13 @@ public final class ResearchManager {
         String code = input.code();
         LOG.info("Research manager synthesizing for {}@{}", code, input.market());
 
-        var session = ctx.<DataSession>getAs(KEY.DATA_SESSION);
         String memCtx = "";
         if (memory != null) {
             String hist = memory.getAnalystContextForPrompt(code, "manager");
             if (!hist.isBlank()) memCtx = hist + "\n\n";
         }
-        String ctx2 = memCtx + buildSynthesisInput(ctx);
+        var session = ctx.<DataSession>getAs(KEY.DATA_SESSION);
+        String ctx2 = memCtx + buildSynthesisInput(input, ctx);
 
         try {
             LlmClient.ToolExecutor executor = (toolName, args) -> {

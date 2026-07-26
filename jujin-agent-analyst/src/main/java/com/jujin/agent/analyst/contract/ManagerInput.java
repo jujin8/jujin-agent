@@ -17,5 +17,12 @@ public final class ManagerInput {
 
     public String code()       { return ctx.getAs(KEY.CODE); }
     public Market market()     { return ctx.getAs(KEY.MARKET); }
-    public Object dataSession() { return ctx.getAs(KEY.DATA_SESSION); }
+
+    public int qualityFailures() {
+        Integer f = ctx.getAs(KEY.QUALITY_FAILURE_COUNT);
+        return f != null ? f : 0;
+    }
+
+    public String structuredFinancials() { return ctx.getAs(KEY.STRUCTURED_FINANCIALS); }
+    public String styleCtx()            { return ctx.getAs(KEY.INVEST_STYLE_CTX); }
 }
