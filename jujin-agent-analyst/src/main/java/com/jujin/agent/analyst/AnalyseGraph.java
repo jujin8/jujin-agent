@@ -135,11 +135,6 @@ public final class AnalyseGraph implements DiagnosisEngine {
 
     // ── DAG setup delegated to GraphSetup ───────────────────────
 
-    public String getDagJson()  { return graphSetup.getDagJson(); }
-    public int debateRounds()   { return graphSetup.debateRounds(); }
-    public int riskRounds()     { return graphSetup.riskRounds(); }
-    public Graph getGraph()     { return graphSetup.getGraph(); }
-
     // mode: "light" | "full"
     public DiagnosisResult diagnose(String ticker, Market market) {
         return diagnose(ticker, market, null);

@@ -26,13 +26,16 @@ public final class AnalysisCnDiagnosisHandlers {
 
     public static final class Diagnose implements RouteHandler {
         private final AnalyseGraph graph;
+        private final GraphSetup graphSetup;
         private final DiagnosisStoreV2 store;
         private final DiagnosisFreshness freshness;
         private final FinDataStore finDataStore;
-        public Diagnose(@Inject AnalyseGraph graph, @Inject DiagnosisStoreV2 store,
+        public Diagnose(@Inject AnalyseGraph graph, @Inject GraphSetup graphSetup,
+                        @Inject DiagnosisStoreV2 store,
                         @Inject DiagnosisFreshness freshness,
                         @Inject FinDataStore finDataStore) {
-            this.graph = graph; this.store = store; this.freshness = freshness;
+            this.graph = graph; this.graphSetup = graphSetup; this.store = store;
+            this.freshness = freshness;
             this.finDataStore = finDataStore;
         }
         @Override public void handle(HttpContext ctx) throws Exception {
@@ -42,10 +45,10 @@ public final class AnalysisCnDiagnosisHandlers {
             InvestStyleProfile style = InvestStyleProfile.of(investStyle);
 
             // Check cache
-            String dagJson = graph.getDagJson();
+            String dagJson = graphSetup.getDagJson();
             if (dagJson != null) {
                 Optional<String> fp = freshness.fingerprint(code, Market.CN, style, dagJson,
-                    graph.debateRounds(), graph.riskRounds());
+                    graphSetup.debateRounds(), graphSetup.riskRounds());
                 if (fp.isPresent()) {
                     Optional<Map<String, Object>> cached = store.findCached(code, Market.CN, investStyle, fp.get());
                     if (cached.isPresent()) {
@@ -58,7 +61,7 @@ public final class AnalysisCnDiagnosisHandlers {
             var result = "light".equals(mode) ? graph.diagnoseLight(code, Market.CN, null, investStyle)
                 : graph.diagnose(code, Market.CN, null, investStyle);
             Optional<String> fp = freshness.fingerprint(code, Market.CN, style,
-                graph.getDagJson(), graph.debateRounds(), graph.riskRounds());
+                graphSetup.getDagJson(), graphSetup.debateRounds(), graphSetup.riskRounds());
             store.save(result, Market.CN, investStyle, fp.orElse(null));
             ctx.sendJson(200, result);
         }
@@ -87,11 +90,14 @@ public final class AnalysisCnDiagnosisHandlers {
 
     public static final class DiagnoseStream implements RouteHandler {
         private final AnalyseGraph graph;
+        private final GraphSetup graphSetup;
         private final DiagnosisStoreV2 store;
         private final DiagnosisFreshness freshness;
-        public DiagnoseStream(@Inject AnalyseGraph graph, @Inject DiagnosisStoreV2 store,
+        public DiagnoseStream(@Inject AnalyseGraph graph, @Inject GraphSetup graphSetup,
+                              @Inject DiagnosisStoreV2 store,
                               @Inject DiagnosisFreshness freshness) {
-            this.graph = graph; this.store = store; this.freshness = freshness;
+            this.graph = graph; this.graphSetup = graphSetup; this.store = store;
+            this.freshness = freshness;
         }
         @Override public void handle(HttpContext ctx) throws Exception {
             String mode = queryParam(ctx, "mode");
@@ -100,10 +106,10 @@ public final class AnalysisCnDiagnosisHandlers {
 
             // ── Check for cached same-day result (before opening SSE) ──
             InvestStyleProfile style = InvestStyleProfile.of(investStyle);
-            String dagJson = graph.getDagJson();
+            String dagJson = graphSetup.getDagJson();
             if (dagJson != null) {
                 Optional<String> fp = freshness.fingerprint(code, Market.CN, style, dagJson,
-                    graph.debateRounds(), graph.riskRounds());
+                    graphSetup.debateRounds(), graphSetup.riskRounds());
                 if (fp.isPresent()) {
                     Optional<Map<String, Object>> cached = store.findCached(
                         code, Market.CN, investStyle, fp.get());
@@ -133,7 +139,7 @@ public final class AnalysisCnDiagnosisHandlers {
                 else result = graph.diagnose(code, Market.CN, listener, investStyle);
                 // Save with fingerprint for future cache hits
                 Optional<String> fp = freshness.fingerprint(code, Market.CN, style,
-                    graph.getDagJson(), graph.debateRounds(), graph.riskRounds());
+                    graphSetup.getDagJson(), graphSetup.debateRounds(), graphSetup.riskRounds());
                 store.save(result, Market.CN, investStyle, fp.orElse(null));
                 heartbeat.shutdown();
             }
