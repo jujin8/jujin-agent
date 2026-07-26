@@ -11,6 +11,7 @@ import com.jujin.agent.backtest.*;
 import com.jujin.agent.data.db.KlineStore;
 import com.jujin.agent.data.store.LocalDataStore;
 import com.jujin.agent.app.ConfigBootstrap;
+import com.jujin.agent.scheduler.ScheduleManager;
 import com.jujin.freeway.http.route.Route;
 import com.jujin.freeway.ioc.Binder;
 import com.jujin.freeway.ioc.Container;
@@ -26,7 +27,7 @@ import java.util.Map;
 public final class AnalysisModule implements ModuleEx {
 
     private static final Logger LOG = LoggerFactory.getLogger(AnalysisModule.class);
-    private volatile com.jujin.agent.scheduler.ScheduleManager schedulerRef;
+    private volatile ScheduleManager schedulerRef;
 
 
     @Override
@@ -251,7 +252,7 @@ public final class AnalysisModule implements ModuleEx {
         // Runtime Hooks
         // ═══════════════════════════════════════════════════════
 
-        b.bind(com.jujin.agent.scheduler.ScheduleManager.class).to(com.jujin.agent.scheduler.ScheduleManager.class);
+        b.bind(ScheduleManager.class).to(ScheduleManager.class);
 
         // ── Central ScheduleManager — replaces auto.diag + auto.reflect ──
         // Default schedule (overridable via config/agent.scheduler.* env/sysprop):
@@ -264,7 +265,7 @@ public final class AnalysisModule implements ModuleEx {
 
             @Override
             public void start(Container c) {
-                var mgr = c.get(com.jujin.agent.scheduler.ScheduleManager.class);
+                var mgr = c.get(ScheduleManager.class);
                 schedulerRef = mgr;
 
                 // ── collect: full market stale-only K-line + sector + alerts ──
