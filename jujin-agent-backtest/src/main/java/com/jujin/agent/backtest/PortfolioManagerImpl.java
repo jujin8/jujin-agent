@@ -18,6 +18,11 @@ import java.util.*;
  * <p>职责：执行订单、扣除费用、T+1 验证、每日估值。
  * 不参与任何交易决策。
  *
+ * <p><strong>生命周期：每次回测独立实例。</strong>
+ * 本类持有可变会话状态（现金、持仓、当日订单），不同回测之间不能共享。
+ * 因此不走 IoC 单例绑定，由调用方每次 {@code new} 独立实例。
+ * 这不是设计缺陷——DiagnosisEngine 是应用级单例服务，PortfolioManager 是回测会话级状态容器，二者生命周期根本不同。
+ *
  * @see PortfolioManager
  */
 public final class PortfolioManagerImpl implements PortfolioManager {
@@ -40,17 +45,27 @@ public final class PortfolioManagerImpl implements PortfolioManager {
 
     /** 等额分配: 按 enterCount 等分现金，每只最高限额由 singleMaxPct 控制。 */
 
-    /** 无仓位上限(兼容旧调用方, 单票100%/无缓冲 = 现状行为)。 */
+    /** 便捷构造 — 无仓位上限，兼容旧调用方和测试。初始资金 100 万，单票 100%，无缓冲。 */
     public PortfolioManagerImpl(double initialCapital) {
         this(initialCapital, 1.0, 0.0, false);
     }
 
-    /** 带风控上限。 */
+    /** 便捷构造 — 带风控上限，无逆向模式。 */
     public PortfolioManagerImpl(double initialCapital, double singleMaxPct, double cashBufferPct) {
         this(initialCapital, singleMaxPct, cashBufferPct, false);
     }
 
-    /** 全参数: 初始资金 + 风控 + 逆向模式(恐慌时加仓)。 */
+    /**
+     * 全参数构造。
+     *
+     * @param initialCapital 初始资金（元），来自 HTTP 请求参数或 BacktestConfig
+     * @param singleMaxPct  单票仓位上限，0.0~1.0 小数。调用方通过
+     *                      {@code StrategyParams.defaultsFor(strategyId).trade().singleMaxPct() / 100.0} 计算
+     * @param cashBufferPct 现金缓冲比例，0.0~1.0 小数。同上，来自
+     *                      {@code StrategyParams.defaultsFor(strategyId).trade().cashBufferPct() / 100.0}
+     * @param contrarian    true=价值逆向模式（恐慌时加仓）。当前仅 value 策略为 true，
+     *                      判断逻辑 {@code "value".equals(strategyId)} 由调用方负责
+     */
     public PortfolioManagerImpl(double initialCapital, double singleMaxPct,
                                  double cashBufferPct, boolean contrarian) {
         this.cash = initialCapital;
