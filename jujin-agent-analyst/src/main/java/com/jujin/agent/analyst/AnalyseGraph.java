@@ -18,6 +18,8 @@ import com.jujin.agent.data.MetricEvent;
 import com.jujin.agent.analyst.PlanMaker;
 import com.jujin.agent.analyst.TradePlanner;
 import com.jujin.agent.analyst.PmDecider;
+import com.jujin.agent.analyst.DataAssembler;
+import com.jujin.agent.analyst.QualityGuard;
 import com.jujin.agent.data.*;
 import com.jujin.agent.analyst.debate.DebateBullBear;
 import com.jujin.agent.analyst.debate.DebateSummarizer;
@@ -90,6 +92,8 @@ public final class AnalyseGraph implements DiagnosisEngine {
     @Inject private PlanMaker planMaker;
     @Inject private TradePlanner tradePlanner;
     @Inject private PmDecider pmDecider;
+    @Inject private DataAssembler dataAssembler;
+    @Inject private QualityGuard qualityGuard;
     @Inject private ResearchManager researchManager;
     @Inject private DebateBullBear debateManager;
     @Inject private DebateRisk riskDebate;
@@ -290,8 +294,8 @@ public final class AnalyseGraph implements DiagnosisEngine {
 
     private void registerMarkers(FlowEngine engine) {
         var idx = engine.markerIndex();
-        idx.register(this::collectData,            Set.of("core:collect"));
-        idx.register(this::qualityGate,            Set.of("core:quality_gate"));
+        idx.register(dataAssembler::accept,        Set.of("core:collect"));
+        idx.register(qualityGuard::accept,          Set.of("core:quality_gate"));
         idx.register((c, n) -> assumptionExtractor.extract(c), Set.of("core:assumptions"));
         idx.register((c, n) -> researchManager.synthesize(c),  Set.of("core:manager"));
         idx.register((c, n) -> catalystHunter.hunt(c),         Set.of("core:catalyst"));
@@ -443,60 +447,6 @@ public final class AnalyseGraph implements DiagnosisEngine {
     // Collect
     // ═══════════════════════════════════════════════════════════════
 
-    private void collectData(FlowContext ctx, Node node) {
-        var input = new CollectInput(ctx);
-        long t0 = System.currentTimeMillis();
-
-        String code = input.code();
-        Market market = input.market();
-        LOG.info("Data collection starting for {}@{}", code, market);
-        try {
-            LocalDate btDate = ctx.getAs(KEY.BACKTEST_DATE);
-
-            var identity = dataService.resolveIdentity(code, market);
-            String name = identity.name();
-
-            if (store != null) {
-                CollectOutput.putSession(ctx, store.newSession(code, market, btDate), store);
-            }
-
-            var bars = btDate != null
-                ? klineRepo.query(code, market, btDate.minusDays(250), btDate)
-                : dataService.getKLine(identity);
-            CollectOutput.putBars(ctx, name, identity, dataService.getStockInfo(identity), bars);
-
-            if (btDate == null) {
-                try {
-                    var quote = dataService.getQuote(identity);
-                    if (quote != null) {
-                        CollectOutput.putQuote(ctx,
-                            quote.pe() != null ? quote.pe().toString() : null,
-                            quote.peTtm() != null ? quote.peTtm().toString() : null,
-                            quote.pb() != null ? quote.pb().toString() : null);
-                    }
-                } catch (Exception e) {
-                    LOG.debug("Quote PE/PB fetch failed: {}", e.getMessage());
-                }
-            }
-
-            CollectOutput.putIndicators(ctx, bars);
-            CollectOutput.putSummary(ctx, name, bars.size());
-            long elapsed = System.currentTimeMillis() - t0;
-            LOG.info("Data collection done for {}@{} (K-line: {} bars, {} ms)", code, market,
-                bars.size(), elapsed);
-
-        } catch (Exception e) {
-            long elapsed = System.currentTimeMillis() - t0;
-            LOG.error("Data collection failed for {} after {} ms: {}", code, elapsed, e.getMessage(), e);
-            CollectOutput.commitError(ctx, e.getMessage());
-            ctx.stop();
-        }
-    }
-
-    // ═══════════════════════════════════════════════════════════════
-    // Quality Gate (P0)
-    // ═══════════════════════════════════════════════════════════════
-
     /** Generate LLM reflection on a past decision given the actual outcome. */
     private String generateReflection(DiagnosisMemory.PastEntry e,
                                        double raw, double alpha, int days,
@@ -615,22 +565,6 @@ public final class AnalyseGraph implements DiagnosisEngine {
 
     // ── Plan / Trader / PM prompts ─────────────────────────
 
-    private void qualityGate(FlowContext ctx, Node node) {
-        var input = new QualityGateInput(ctx);
-        long t0 = System.currentTimeMillis();
-        try {
-            LOG.info("Quality gate running for {}@{}", input.code(), input.market());
-            var snapshot = qualityGateService.assess(ctx, AnalystRegistry.ALL, input.code());
-            QualityGateOutput.commit(ctx, snapshot.summary(), snapshot.failCount(),
-                7, snapshot.totalChars());
-            long elapsed = System.currentTimeMillis() - t0;
-            LOG.info("Quality gate done for {}: {}/7 passing, {} chars ({} ms)",
-                input.code(), 7 - snapshot.failCount(), snapshot.totalChars(), elapsed);
-        } catch (Exception e) {
-            LOG.error("Quality gate failed: {}", e.getMessage(), e);
-            QualityGateOutput.commitError(ctx, e.getMessage());
-        }
-    }
 
     // ═══════════════════════════════════════════════════════════════
     // Collect / Quality Gate Done
