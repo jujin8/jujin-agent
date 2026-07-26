@@ -32,7 +32,7 @@ class MomentumStrategyTest {
             DATE, Market.CN,
             Map.of("000001", 10.0, "000002", 20.0),
             Map.of(), Map.of(),
-            0, 0, 65, 0.05, 2, null, null);
+            0, 0, 65, 0.05, 2, null);
 
         ranked = List.of(
             new StockScore("000001", "强势股A", "", 50, 50, 50, 50, 50, 70, 50, 50, 10),
@@ -55,7 +55,7 @@ class MomentumStrategyTest {
             DATE, Market.CN,
             Map.of("000001", 10.0),
             Map.of(), Map.of(),
-            0, 0, 30, 0.20, 0, null, null);  // trendRegime=0 熊市
+            0, 0, 30, 0.20, 0, null);  // trendRegime=0 熊市
 
         var orders = strategy.evaluate(DATE, bearSnapshot, List.of(), 1_000_000, ranked);
         var enters = orders.stream().filter(o -> o instanceof Order.Enter).toList();

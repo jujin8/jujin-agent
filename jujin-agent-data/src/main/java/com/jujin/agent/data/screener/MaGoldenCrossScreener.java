@@ -16,7 +16,7 @@ import java.util.Optional;
  * Screener that detects MA golden cross (short MA crosses above long MA).
  * Uses Baidu's pre-computed MA5/MA10/MA20 to avoid client-side calculation.
  */
-public final class MaGoldenCrossScreener implements StockScreener {
+public final class MaGoldenCrossScreener {
 
     private final BaiduKLineClient baidu;
 
@@ -24,10 +24,8 @@ public final class MaGoldenCrossScreener implements StockScreener {
         this.baidu = Objects.requireNonNull(baidu, "baidu");
     }
 
-    @Override
     public String name() { return "MA Golden Cross"; }
 
-    @Override
     public List<ScoringSignal> screen(List<GlobalQuote> quotes) {
         List<ScoringSignal> results = new ArrayList<>();
         for (var q : quotes) {

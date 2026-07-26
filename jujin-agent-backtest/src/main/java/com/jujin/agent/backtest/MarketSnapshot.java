@@ -20,8 +20,7 @@ public record MarketSnapshot(
     double                timingScore,        // 市场择时分 [0,100]
     double                benchmarkDrawdown60d, // 基准60日回撤深度 (用于 CONTRARIAN)
     int                   trendRegime,       // 2=BULL(价>200MA+60MA↑) 1=CHOP 0=BEAR
-    MarketDataAccess      fallback,           // 延迟加载fallback（null则无）
-    SectorResolver        tagResolver         // code→概念标签
+    MarketDataAccess      fallback           // 延迟加载fallback（null则无）
 ) {
     // 确保外部传入的 map 不被意外修改，同时保留内部延迟加载能力
     public MarketSnapshot {
@@ -31,11 +30,6 @@ public record MarketSnapshot(
     }
 
 
-    /** 获取板块热度 — 用内置 tagResolver 匹配当前股票。 */
-    public double sectorHeatFor(String code) {
-        if (tagResolver == null) return 0;
-        return sectorHeatFor(code, tagResolver);
-    }
 
     /** 获取价格：优先预加载池，miss 时从 fallback 延迟加载。 */
     public double price(String code) {
@@ -53,22 +47,5 @@ public record MarketSnapshot(
 
     public boolean isSuspended(String code) {
         return suspensions.getOrDefault(code, false);
-    }
-
-    /** 获取给定股票的板块热度。SectorResolver 提供 code→概念标签 的映射。 */
-    public double sectorHeatFor(String code, SectorResolver resolver) {
-        if (sectorHeat.isEmpty() || resolver == null) return 0;
-        var tags = resolver.tagsOf(code);
-        if (tags == null || tags.isEmpty()) return 0;
-        double best = 0;
-        for (String tag : tags) {
-            for (var e : sectorHeat.entrySet()) {
-                if (e.getKey().contains(tag) || tag.contains(e.getKey())) {
-                    double v = e.getValue();
-                    if (Math.abs(v) > Math.abs(best)) best = v;
-                }
-            }
-        }
-        return Math.max(-1, Math.min(1, best));
     }
 }

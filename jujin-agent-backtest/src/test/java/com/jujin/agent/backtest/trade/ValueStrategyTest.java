@@ -31,7 +31,7 @@ class ValueStrategyTest {
             DATE, Market.CN,
             Map.of("000001", 10.0, "000002", 20.0, "000003", 30.0),
             Map.of(), Map.of(),
-            0, 0, 50, 0.05, 1, null, null);
+            0, 0, 50, 0.05, 1, null);
 
         ranked = List.of(
             new StockScore("000001", "平安银行", "银行", 50, 60, 50, 50, 70, 50, 50, 65, 10),
@@ -139,7 +139,7 @@ class ValueStrategyTest {
             DATE, Market.CN,
             Map.of("000001", 10.0, "000002", 20.0, "000003", 30.0, "000004", 40.0),
             Map.of(), Map.of(),
-            0, 0, 70, 0.05, 1, null, null);
+            0, 0, 70, 0.05, 1, null);
 
         var manyRanked = List.of(
             new StockScore("000001", "A", "", 50, 60, 50, 50, 70, 50, 50, 65, 10),

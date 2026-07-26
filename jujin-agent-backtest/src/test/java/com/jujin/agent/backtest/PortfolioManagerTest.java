@@ -41,7 +41,7 @@ class PortfolioManagerTest {
             Map.of("000001", 10.0, "000002", 20.0, "000003", 30.0, "600000", 50.0),
             Map.of(),
             Map.of(),
-            0, 0, 50, 0, 1, null, null
+            0, 0, 50, 0, 1, null
         );
     }
 
@@ -94,7 +94,7 @@ class PortfolioManagerTest {
             TRADE_DATE, Market.CN,
             Map.of("000001", 10.0),
             Map.of(), Map.of("000001", true),
-            0, 0, 50, 0, 1, null, null);
+            0, 0, 50, 0, 1, null);
 
         var orders = List.<Order>of(new Order.Enter("000001", "平安银行", EntryMode.FULL, 0, 10.0, ""));
         pm.apply(orders, suspendedSnapshot, config);
@@ -108,7 +108,7 @@ class PortfolioManagerTest {
             TRADE_DATE, Market.CN,
             Map.of("000001", 0.0),
             Map.of(), Map.of(),
-            0, 0, 50, 0, 1, null, null);
+            0, 0, 50, 0, 1, null);
 
         var orders = List.<Order>of(new Order.Enter("000001", "平安银行", EntryMode.FULL, 0, 0.0, ""));
         pm.apply(orders, zeroPriceSnapshot, config);
@@ -123,7 +123,7 @@ class PortfolioManagerTest {
             TRADE_DATE, Market.CN,
             Map.of("000001", 1_000_000.0),
             Map.of(), Map.of(),
-            0, 0, 50, 0, 1, null, null);
+            0, 0, 50, 0, 1, null);
 
         var orders = List.<Order>of(new Order.Enter("000001", "平安银行", EntryMode.FULL, 0, 1_000_000.0, ""));
         pm.apply(orders, highPriceSnapshot, config);
@@ -147,7 +147,7 @@ class PortfolioManagerTest {
             NEXT_DATE, Market.CN,
             Map.of("000001", 11.0),  // 涨到 11 元
             Map.of(), Map.of(),
-            0, 0, 50, 0, 1, null, null);
+            0, 0, 50, 0, 1, null);
 
         var sellOrders = List.<Order>of(new Order.Exit("000001", ExitReason.TAKE_PROFIT, "止盈"));
         pm.apply(sellOrders, nextSnapshot, config);
@@ -196,7 +196,7 @@ class PortfolioManagerTest {
             0, 0, 50, 0, 1,
             new InMemoryMarketDataAccess(Map.of(
                 "000001", Map.of(TRADE_DATE, 10.0, NEXT_DATE, 9.0)
-            )), null
+            ))
         );
 
         var sellOrders = List.<Order>of(new Order.Exit("000001", ExitReason.STOP_LOSS, "止损"));
@@ -308,7 +308,7 @@ class PortfolioManagerTest {
             NEXT_DATE, Market.CN,
             Map.of("000001", 11.0, "000002", 20.0),
             Map.of(), Map.of(),
-            0, 0, 50, 0, 1, null, null);
+            0, 0, 50, 0, 1, null);
 
         var twoPhaseOrders = List.<Order>of(
             new Order.Exit("000001", ExitReason.TAKE_PROFIT, "止盈"),
@@ -348,7 +348,7 @@ class PortfolioManagerTest {
             TRADE_DATE, Market.CN,
             Map.of("000001", 12.0),
             Map.of(), Map.of(),
-            0, 0, 50, 0, 1, null, null);
+            0, 0, 50, 0, 1, null);
         pm.revalue(upSnapshot);
 
         assertEquals(12.0, pm.positions().get(0).currentPrice(), 0.01);
@@ -363,28 +363,28 @@ class PortfolioManagerTest {
     @Test
     void deployMultiplier_normal() {
         var snap = new MarketSnapshot(TRADE_DATE, Market.CN, Map.of(), Map.of(), Map.of(),
-            0, 0, 70, 0.05, 1, null, null);
+            0, 0, 70, 0.05, 1, null);
         assertEquals(1.0, PortfolioManagerImpl.deployMultiplier(snap), 0.01);
     }
 
     @Test
     void deployMultiplier_weakMarket() {
         var snap = new MarketSnapshot(TRADE_DATE, Market.CN, Map.of(), Map.of(), Map.of(),
-            0, 0, 50, 0.10, 1, null, null);
+            0, 0, 50, 0.10, 1, null);
         assertEquals(0.75, PortfolioManagerImpl.deployMultiplier(snap), 0.01);
     }
 
     @Test
     void deployMultiplier_bearMarket() {
         var snap = new MarketSnapshot(TRADE_DATE, Market.CN, Map.of(), Map.of(), Map.of(),
-            0, 0, 30, 0.18, 1, null, null);
+            0, 0, 30, 0.18, 1, null);
         assertEquals(0.5, PortfolioManagerImpl.deployMultiplier(snap), 0.01);
     }
 
     @Test
     void deployMultiplier_extremePanic() {
         var snap = new MarketSnapshot(TRADE_DATE, Market.CN, Map.of(), Map.of(), Map.of(),
-            0, 0, 15, 0.30, 1, null, null);
+            0, 0, 15, 0.30, 1, null);
         assertEquals(1.5, PortfolioManagerImpl.deployMultiplier(snap), 0.01);
     }
 
@@ -421,7 +421,7 @@ class PortfolioManagerTest {
         var smallSnapshot = new MarketSnapshot(
             LocalDate.of(2025, 6, 1), Market.CN,
             Map.of("000001", 5.0), Map.of(), Map.of(),
-            0, 0, 50, 0, 1, null, null);
+            0, 0, 50, 0, 1, null);
 
         var pm2 = new PortfolioManagerImpl(10_000.0, 1.0, 0.0);
         pm2.apply(List.of(new Order.Enter("000001", "低价股", EntryMode.FULL, 0, 5.0, "")),
@@ -445,7 +445,7 @@ class PortfolioManagerTest {
             NEXT_DATE, Market.CN,
             Map.of("000001", 10.0),
             Map.of(), Map.of(),
-            0, 0, 50, 0, 1, null, null);
+            0, 0, 50, 0, 1, null);
         pm.apply(List.of(new Order.Exit("000001", ExitReason.STOP_LOSS, "")), nextSnapshot, config);
 
         // 卖出费用 = proceeds * (stampTax + commission + slippage)
@@ -464,7 +464,7 @@ class PortfolioManagerTest {
             NEXT_DATE, Market.CN,
             Map.of("000001", 11.0),
             Map.of(), Map.of(),
-            0, 0, 50, 0, 1, null, null);
+            0, 0, 50, 0, 1, null);
         pm.apply(List.of(new Order.Exit("000001", ExitReason.TAKE_PROFIT, "止盈")), nextSnapshot, config);
 
         assertTrue(pm.exitFills().containsKey("000001"));
@@ -506,7 +506,7 @@ class PortfolioManagerTest {
             0, 0, 50, 0, 1,
             new InMemoryMarketDataAccess(Map.of(
                 "000001", Map.of(TRADE_DATE, 10.0)
-            )), null
+            ))
         );
         var orders = List.<Order>of(new Order.Enter("000001", "平安银行", EntryMode.FULL, 0, 11.0, ""));
         pm.apply(orders, limitUpSnapshot, config);

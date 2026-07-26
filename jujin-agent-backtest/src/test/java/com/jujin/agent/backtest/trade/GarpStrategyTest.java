@@ -31,7 +31,7 @@ class GarpStrategyTest {
             DATE, Market.CN,
             Map.of("000001", 10.0, "000002", 20.0, "000003", 30.0),
             Map.of(), Map.of(),
-            0, 0, 50, 0.05, 1, null, null);
+            0, 0, 50, 0.05, 1, null);
 
         ranked = List.of(
             new StockScore("000001", "成长A", "", 50, 50, 50, 50, 50, 50, 65, 50, 10),
@@ -119,7 +119,7 @@ class GarpStrategyTest {
             DATE, Market.CN,
             Map.of("000001", 10.0, "000002", 20.0, "000003", 30.0),
             Map.of(), Map.of(),
-            0, 0, 15, 0.30, 0, null, null);
+            0, 0, 15, 0.30, 0, null);
 
         var orders = strategy.evaluate(DATE, bearSnapshot, List.of(), 1_000_000, ranked);
         var enters = orders.stream().filter(o -> o instanceof Order.Enter).toList();

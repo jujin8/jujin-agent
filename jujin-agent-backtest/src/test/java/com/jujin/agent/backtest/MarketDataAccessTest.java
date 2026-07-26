@@ -75,31 +75,6 @@ class MarketDataAccessTest {
     }
 
     // ═══════════════════════════════════════════════════════════════
-    // MarketSnapshot sectorHeatFor
-    // ═══════════════════════════════════════════════════════════════
-
-    @Test
-    void sectorHeatFor_matchesTags() {
-        var heatMap = Map.of("银行", 0.5, "地产", -0.3);
-        var tagResolver = SectorResolver.of(
-            code -> code.equals("000001") ? List.of("银行") : List.of());
-        var snap = new MarketSnapshot(DATE, Market.CN,
-            Map.of("000001", 10.0), heatMap, Map.<String, Boolean>of(),
-            0.0, 0.0, 50.0, 0.0, 1, null, tagResolver);
-
-        double heat = snap.sectorHeatFor("000001");
-        assertEquals(0.5, heat, 0.01);
-    }
-
-    @Test
-    void sectorHeatFor_noTags_returnsZero() {
-        var snap = new MarketSnapshot(DATE, Market.CN,
-            Map.<String, Double>of(), Map.of("银行", 0.5), Map.<String, Boolean>of(),
-            0.0, 0.0, 50.0, 0.0, 1, null, SectorResolver.of(code -> List.of()));
-        assertEquals(0, snap.sectorHeatFor("000001"), 0.01);
-    }
-
-    // ═══════════════════════════════════════════════════════════════
     // 辅助实现
     // ═══════════════════════════════════════════════════════════════
 
@@ -131,7 +106,7 @@ class MarketDataAccessTest {
             }
 
             return new MarketSnapshot(date, market, p, Map.of(), Map.of(),
-                benchChange, 0.15, 50, 0.08, 1, null, null);
+                benchChange, 0.15, 50, 0.08, 1, null);
         }
 
         @Override

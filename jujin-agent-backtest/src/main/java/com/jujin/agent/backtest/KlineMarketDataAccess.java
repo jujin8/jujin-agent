@@ -100,8 +100,7 @@ public final class KlineMarketDataAccess implements MarketDataAccess {
 
         var snapshot = new MarketSnapshot(date, market, prices,
             ctx.sectorHeat(), suspensions, ctx.benchmarkChange(), 0.0,
-            ctx.timingScore(), ctx.drawdown60d(), ctx.trendRegime(), this,
-            sectorHeatService::getConceptTags);
+            ctx.timingScore(), ctx.drawdown60d(), ctx.trendRegime(), this);
         snapshotCache.put(date, snapshot);
         return snapshot;
     }
