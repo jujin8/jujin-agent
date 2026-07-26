@@ -225,3 +225,36 @@ mvn -Dmaven.repo.local=.m2-all -Dgpg.skip=true install -DskipTests              
 ### 验证
 - ✅ 全量 11 模块编译通过
 - ✅ 93 回测测试 + 56 app 测试全部通过
+
+---
+
+## Session #4c (2026-07-26) — 渐进式强类型包装试点 `core:plan`
+
+**变更：** 按照 HANDOFF.md 决策 #3（接口提取原则）的延续，为 `core:plan` 节点创建类型安全的 FlowContext 包装器，消除 `makePlan()` 方法中所有对 `ctx.put()`/`ctx.getAs()` 的直接调用。
+
+### 新增文件
+
+| 文件 | 包 | 职责 |
+|------|---|------|
+| `PlanInput.java` | `analyst.contract` | `makePlan` 的读契约——仅声明它真正需要的 KEY：`market()`、`styleCtx()`、`technicalSummary()`、`quotePe()`/`quotePeTtm()`/`quotePb()`、`thesis()`、`debateArgument(side, round)`、`buildContext(debateRounds, riskRounds)` |
+| `PlanOutput.java` | `analyst.contract` | `makePlan` 的写契约——`commit(ctx, PlanResult)` 结构化写入 + `commitError(ctx, msg)` LLM 回退。`PlanResult` record 与 `commit()` 保持同步 |
+
+### 重构效果
+
+| 指标 | 前 | 后 |
+|------|:--:|:--:|
+| `makePlan()` 行数 | 22 | 13 |
+| 直调 `ctx.put(KEY.xxx)` | 8 处 | **0**（全部经 `PlanOutput.commit()`） |
+| 直调 `ctx.getAs(KEY.xxx)` | 2 处 | **0**（全部经 `PlanInput` accessor） |
+| `buildPlanContext()` | 36 行（在 AnalyseGraph） | **删除**（迁入 `PlanInput.buildContext()`） |
+
+### 设计原则（后续节点遵循）
+1. **Input 类** — `private final FlowContext raw` + 类型安全 accessor + 可选组合方法
+2. **Output 类** — 静态 `commit(ctx, Result)` + `commitError(ctx, msg)`，`Result` record 同文件
+3. **提取时机** — 节点被提取到独立类时 Input/Output 一并迁移
+4. **不提前全改** — 只为正在处理的节点创建包装
+
+### 验证
+- ✅ 全量 11 模块编译通过
+- ✅ 93 回测测试 + 56 app 测试全部通过
+- Commit `e9df61d`
