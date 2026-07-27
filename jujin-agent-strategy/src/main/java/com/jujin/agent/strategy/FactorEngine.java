@@ -99,6 +99,10 @@ public final class FactorEngine {
         this.limitUpCache = limitUpCache;
     }
 
+    /** 设为 true 时所有因子仅用本地缓存数据，不发起网络请求（预计算/回测用）。 */
+    private volatile boolean cacheOnly = false;
+    public void setCacheOnly(boolean v) { this.cacheOnly = v; }
+
     /** 算某股票在 asOf 时点的全部客观因子强度。 */
     public StockFactors compute(StockIdentity stock, LocalDate asOf) {
         var bars = klineStore.query(stock.code(), Market.CN, KlineStore.Period.DAILY,
@@ -568,7 +572,7 @@ public final class FactorEngine {
      * asOf < today → 从 LimitUpCache 读历史快照（解决回测不可用问题）。
      */
     void computeLimitUpFactors(String code, LocalDate asOf, Map<Factor, Double> f) {
-        boolean isToday = asOf.equals(LocalDate.now());
+        boolean isToday = !cacheOnly && asOf.equals(LocalDate.now());
         var tags = sectorHeatService.getConceptTags(code);
 
         // 1. LIMIT_UP_HEAT: 个股概念中涨停家数最多的板块归一化

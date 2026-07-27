@@ -295,6 +295,7 @@ public final class FactorPrecomputeService {
         progressPhase = "market-ctx";
         precomputeMarketContext(from, to);
         progressPhase = "factors";
+        factorEngine.setCacheOnly(true);  // 预计算只用本地缓存，不拉实时 API
         try {
         var allCodes = stockInfoIndex.allCnCodes();
         var tradingDays = collectTradingDays(from, to);
@@ -327,7 +328,9 @@ public final class FactorPrecomputeService {
         }
         LOG.info("Fundamental data loaded: {} stocks with data", fundCache.size());
 
-        // 全量 VT 并行：5534 只股票同时提交，每只一个虚拟线程
+        // VT 并行，信号量限流避免 H2 连接池耗尽
+        int concurrency = Math.max(4, Runtime.getRuntime().availableProcessors() * 2);
+        var sem = new java.util.concurrent.Semaphore(concurrency);
         try (var executor = Executors.newThreadPerTaskExecutor(
                 Thread.ofVirtual().name("pref-", 0).factory())) {
 
@@ -335,6 +338,8 @@ public final class FactorPrecomputeService {
             for (String code : allCodes) {
                 String taskCode = code;
                 futures.add(CompletableFuture.runAsync(() -> {
+                    try { sem.acquire(); } catch (InterruptedException e) { Thread.currentThread().interrupt(); return; }
+                    try {
                     Thread.currentThread().setName("pref-" + taskCode);
                     var result = computeStock(taskCode, tradingDays, fundCache.get(taskCode));
                     allRows.addAll(result.factors);
@@ -345,7 +350,9 @@ public final class FactorPrecomputeService {
                         progressBatch = done * 100 / progressTotal;
                         LOG.info("  progress: {}/{} ({}%)", done, progressTotal, progressBatch);
                     }
+                    } finally { sem.release(); }
                 }, executor).exceptionally(ex -> {
+                    sem.release();
                     LOG.warn("Failed to precompute {}: {}", code, ex.getMessage());
                     return null;
                 }));
@@ -390,6 +397,7 @@ public final class FactorPrecomputeService {
         }
         LOG.info("H2 write done ({} factors + {} metas)", factorTotal, metaTotal);
         } finally {
+            factorEngine.setCacheOnly(false);  // 恢复正常模式
             PrecomputeGlobals.step("factor").running = false;
             running = false;
         }
