@@ -3,6 +3,7 @@ package com.jujin.agent.data.adapter;
 import com.jujin.agent.data.DabanClient;
 import com.jujin.agent.data.HotStocksClient;
 import com.jujin.agent.data.Market;
+import com.jujin.agent.data.db.LimitUpCache;
 import com.jujin.agent.data.model.DataCategory;
 import com.jujin.agent.data.model.DataItem;
 import com.jujin.agent.data.model.DataTopic;
@@ -15,6 +16,7 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Set;
 
@@ -41,11 +43,14 @@ public final class DabanAdapter implements SourceAdapter {
 
     private final DabanClient dabanClient;
     private final HotStocksClient hotStocksClient;
+    private final LimitUpCache limitUpCache;
 
     @Inject
-    public DabanAdapter(DabanClient dabanClient, HotStocksClient hotStocksClient) {
+    public DabanAdapter(DabanClient dabanClient, HotStocksClient hotStocksClient,
+                        LimitUpCache limitUpCache) {
         this.dabanClient = dabanClient;
         this.hotStocksClient = hotStocksClient;
+        this.limitUpCache = limitUpCache;
     }
 
     @Override public String name() { return "daban-adapter"; }
@@ -71,56 +76,61 @@ public final class DabanAdapter implements SourceAdapter {
 
         switch (topic) {
             case LIMIT_UP -> {
-                // 1. 东财涨停/炸板/跌停/昨涨停四池 + 情绪温度计
+                // 拉取所有数据源（先取结构化数据，再格式化为 LLM 文本）
+                List<DabanClient.ZTEntry> zt = List.of();
+                List<DabanClient.ZBEntry> zb = List.of();
+                List<DabanClient.DTEntry> dt = List.of();
+                List<DabanClient.YZTEntry> yzt = List.of();
+                DabanClient.Sentiment sent = null;
+                List<DabanClient.ThsLimitUpEntry> ths = List.of();
+                try { zt = dabanClient.fetchZTPool(date); } catch (Exception e) { LOG.debug("ZT pool failed: {}", e.getMessage()); }
+                try { zb = dabanClient.fetchZBPool(date); } catch (Exception e) { LOG.debug("ZB pool failed: {}", e.getMessage()); }
+                try { dt = dabanClient.fetchDTPool(date); } catch (Exception e) { LOG.debug("DT pool failed: {}", e.getMessage()); }
+                try { yzt = dabanClient.fetchYesterdayZTPool(date); } catch (Exception e) { LOG.debug("YZT pool failed: {}", e.getMessage()); }
+                try { sent = dabanClient.calcSentiment(date); } catch (Exception e) { LOG.debug("Sentiment calc failed: {}", e.getMessage()); }
+                try { ths = dabanClient.fetchThsLimitUp(date); } catch (Exception e) { LOG.debug("THS limit-up failed: {}", e.getMessage()); }
+
+                // ── 格式化为 LLM 文本 ──
+                if (!zt.isEmpty())
+                    items.add(new DataItem(DataCategory.MARKET, "limit-up-zt", "eastmoney", 7, now, code, DabanClient.formatZTPool(zt)));
+                if (!zb.isEmpty())
+                    items.add(new DataItem(DataCategory.MARKET, "limit-up-zb", "eastmoney", 7, now, code, DabanClient.formatZBPool(zb)));
+                if (!dt.isEmpty())
+                    items.add(new DataItem(DataCategory.MARKET, "limit-up-dt", "eastmoney", 7, now, code, DabanClient.formatDTPool(dt)));
+                if (!yzt.isEmpty())
+                    items.add(new DataItem(DataCategory.MARKET, "limit-up-yzt", "eastmoney", 7, now, code, DabanClient.formatYesterdayZTPool(yzt)));
+                if (sent != null)
+                    items.add(new DataItem(DataCategory.MARKET, "limit-up-sentiment", "eastmoney", 7, now, code, DabanClient.formatSentiment(sent)));
+                if (!ths.isEmpty())
+                    items.add(new DataItem(DataCategory.CONTEXT, "limit-up-reason", "10jqka", 6, now, code, DabanClient.formatThsLimitUp(ths)));
+
+                // ── 持久化结构化快照到 LimitUpCache（供回测/precompute 使用）──
                 try {
-                    var zt = dabanClient.fetchZTPool(date);
-                    if (!zt.isEmpty())
-                        items.add(new DataItem(DataCategory.MARKET, "limit-up-zt",
-                            "eastmoney", 7, now, code, DabanClient.formatZTPool(zt)));
+                    var snapDate = asOfDate != null ? asOfDate : LocalDate.now();
+                    var industryCount = new LinkedHashMap<String, Integer>();
+                    var ladder = new LinkedHashMap<Integer, Integer>();
+                    for (var s : zt) {
+                        if (!s.industry().isBlank()) industryCount.merge(s.industry(), 1, Integer::sum);
+                        int days = Math.max(1, s.limitDays());
+                        ladder.merge(days, 1, Integer::sum);
+                    }
+                    var reasonCount = new LinkedHashMap<String, Integer>();
+                    for (var r : ths) {
+                        if (r.reason() != null && !r.reason().isBlank())
+                            reasonCount.merge(r.reason(), 1, Integer::sum);
+                    }
+                    var topThemes = reasonCount.entrySet().stream()
+                        .sorted((a, b) -> Integer.compare(b.getValue(), a.getValue()))
+                        .limit(3)
+                        .map(java.util.Map.Entry::getKey)
+                        .toList();
+                    double br = sent != null ? sent.breakRate() : 0;
+                    int mh = sent != null ? sent.maxHeight() : 0;
+                    var snap = new LimitUpCache.Snapshot(snapDate, zt.size(), zb.size(), dt.size(),
+                        br, mh, ladder, industryCount, topThemes);
+                    limitUpCache.append(snap);
                 } catch (Exception e) {
-                    LOG.debug("ZT pool failed: {}", e.getMessage());
-                }
-                try {
-                    var zb = dabanClient.fetchZBPool(date);
-                    if (!zb.isEmpty())
-                        items.add(new DataItem(DataCategory.MARKET, "limit-up-zb",
-                            "eastmoney", 7, now, code, DabanClient.formatZBPool(zb)));
-                } catch (Exception e) {
-                    LOG.debug("ZB pool failed: {}", e.getMessage());
-                }
-                try {
-                    var dt = dabanClient.fetchDTPool(date);
-                    if (!dt.isEmpty())
-                        items.add(new DataItem(DataCategory.MARKET, "limit-up-dt",
-                            "eastmoney", 7, now, code, DabanClient.formatDTPool(dt)));
-                } catch (Exception e) {
-                    LOG.debug("DT pool failed: {}", e.getMessage());
-                }
-                try {
-                    var yzt = dabanClient.fetchYesterdayZTPool(date);
-                    if (!yzt.isEmpty())
-                        items.add(new DataItem(DataCategory.MARKET, "limit-up-yzt",
-                            "eastmoney", 7, now, code, DabanClient.formatYesterdayZTPool(yzt)));
-                } catch (Exception e) {
-                    LOG.debug("YZT pool failed: {}", e.getMessage());
-                }
-                // 2. 打板情绪温度计
-                try {
-                    var sent = dabanClient.calcSentiment(date);
-                    if (sent != null)
-                        items.add(new DataItem(DataCategory.MARKET, "limit-up-sentiment",
-                            "eastmoney", 7, now, code, DabanClient.formatSentiment(sent)));
-                } catch (Exception e) {
-                    LOG.debug("Sentiment calc failed: {}", e.getMessage());
-                }
-                // 3. 同花顺涨停原因题材（与板块热点挂钩的关键）
-                try {
-                    var ths = dabanClient.fetchThsLimitUp(date);
-                    if (!ths.isEmpty())
-                        items.add(new DataItem(DataCategory.CONTEXT, "limit-up-reason",
-                            "10jqka", 6, now, code, DabanClient.formatThsLimitUp(ths)));
-                } catch (Exception e) {
-                    LOG.debug("THS limit-up failed: {}", e.getMessage());
+                    LOG.debug("LimitUpCache write failed: {}", e.getMessage());
                 }
             }
             case HOT_STOCKS -> {

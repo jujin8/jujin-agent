@@ -42,7 +42,9 @@ public final class BacktestEngine {
 
     /**
      * 初始化一次回测的进度追踪。
-     * 返回 8 字符唯一 runId，供后续进度查询和结果关联。
+     *
+     * @return 8 字符唯一 runId，贯穿回测全生命周期：
+     *         进度轮询、结果持久化（嵌入文件名）、错误诊断
      */
     public static String initProgress(String strategyId, int totalDays) {
         return DEFAULT_TRACKER.init(strategyId, totalDays);
@@ -56,8 +58,14 @@ public final class BacktestEngine {
         if (p.running()) DEFAULT_TRACKER.update(runId, day, p.strategyId(), p.totalDays(), date);
     }
 
-    /** 完成时从进度表移除。 */
+    /** 成功完成时从进度表移除。 */
     public static void finishProgress(String runId) { DEFAULT_TRACKER.finish(runId); }
+
+    /**
+     * 失败时标记错误状态。不清除进度条目，保留供 CLI
+     * ({@code fa b --runId}) 读取 {@code "ERROR: ..."} 前缀的诊断信息。
+     */
+    public static void failProgress(String runId, String error) { DEFAULT_TRACKER.fail(runId, error); }
 
     public static BacktestProgress getProgress(String runId) {
         return DEFAULT_TRACKER.get(runId);

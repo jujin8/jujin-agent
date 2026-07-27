@@ -40,9 +40,9 @@ public final class LimitUpCache extends JsonlCacheBase {
     /** 单日快照 */
     public record Snapshot(LocalDate date, int ztCount, int zbCount, int dtCount,
                            double breakRate, int maxHeight, Map<Integer, Integer> ladder,
-                           Map<String, Integer> industryHeat) {
+                           Map<String, Integer> industryHeat, List<String> topThemes) {
         public static Snapshot empty(LocalDate date) {
-            return new Snapshot(date, 0, 0, 0, 0, 0, Map.of(), Map.of());
+            return new Snapshot(date, 0, 0, 0, 0, 0, Map.of(), Map.of(), List.of());
         }
     }
 
@@ -79,6 +79,13 @@ public final class LimitUpCache extends JsonlCacheBase {
                 first = false;
                 sb.append("[\"").append(escapeJson(e.getKey())).append("\",").append(e.getValue()).append("]");
             }
+            sb.append("],\"topThemes\":[");
+            first = true;
+            for (String theme : snap.topThemes()) {
+                if (!first) sb.append(',');
+                first = false;
+                sb.append('"').append(escapeJson(theme)).append('"');
+            }
             sb.append("]}\n");
             return sb.toString();
     }
@@ -111,6 +118,17 @@ public final class LimitUpCache extends JsonlCacheBase {
     private static String escapeJson(String s) {
         if (s == null) return "";
         return s.replace("\\", "\\\\").replace("\"", "\\\"");
+    }
+
+    private static List<String> parseStringList(com.jujin.freeway.commons.json.JsonObject obj, String key) {
+        var arr = obj.getArray(key);
+        if (arr == null) return List.of();
+        var list = new ArrayList<String>(arr.size());
+        for (int i = 0; i < arr.size(); i++) {
+            String s = arr.getString(i);
+            if (s != null && !s.isBlank()) list.add(s);
+        }
+        return List.copyOf(list);
     }
 
     private List<Snapshot> loadAll() {
@@ -153,7 +171,8 @@ public final class LimitUpCache extends JsonlCacheBase {
                         }
                     }
                 }
-                result.add(new Snapshot(date, ztCount, zbCount, dtCount, breakRate, maxHeight, ladder, industryHeat));
+                result.add(new Snapshot(date, ztCount, zbCount, dtCount, breakRate, maxHeight, ladder, industryHeat,
+                    parseStringList(obj, "topThemes")));
             }
         } catch (IOException e) {
             LOG.warn("LimitUpCache loadAll failed: {}", e.getMessage());

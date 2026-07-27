@@ -11,7 +11,21 @@ import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 
 /**
- * 回测结果持久化 — 写 JSON + JSONL。
+ * 回测结果持久化 — 写 outputs/backtest/ 目录。
+ *
+ * <h3>产出文件</h3>
+ * <ol>
+ *   <li>{@code latest_result.json} — 最新结果（每次覆盖，方便快速查看）</li>
+ *   <li>{@code {strategyId}_{start}_{end}_{timestamp}.{runId}.json}
+ *       — 版本快照，runId 由 {@link BacktestEngine#initProgress} 生成，
+ *       用于 {@code GET /api/backtest/results/{runId}} 精确查找</li>
+ *   <li>{@code log.jsonl} — 运行日志（JSONL 追加，每行一条摘要，含 runId）</li>
+ * </ol>
+ *
+ * <h3>并发安全</h3>
+ * <p>多个 virtual thread 可能同时完成回测。版本快照因包含唯一 runId 天然隔离；
+ * {@code latest_result.json} 和 {@code log.jsonl} 的写入在 {@code synchronized}
+ * 块内执行，防止行交错和文件损坏。
  */
 public final class BacktestSerializer {
 
@@ -24,8 +38,14 @@ public final class BacktestSerializer {
         this.outputDir = appDir.resolve(StoragePaths.OUTPUTS_BACKTEST);
     }
 
-    /** 持久化完整的回测结果。 */
-    public void persist(BacktestResult result) {
+    /**
+     * 持久化完整的回测结果。
+     *
+     * @param result 回测结果（含 metrics / records / config）
+     * @param runId  由 {@link BacktestEngine#initProgress} 返回的唯一标识，
+     *               嵌入文件名供 {@code GET /api/backtest/results/{runId}} 精确查找
+     */
+    public void persist(BacktestResult result, String runId) {
         try {
             Files.createDirectories(outputDir);
 
@@ -34,26 +54,30 @@ public final class BacktestSerializer {
             var now = LocalDateTime.now().format(TS_FMT);
             var metrics = result.metrics();
 
-            // 1. 最新结果（覆盖）
-            Files.writeString(outputDir.resolve("latest_result.json"), json);
+            // 并发保护：多个 virtual thread 同时写 log.jsonl / latest_result.json
+            // 时不会交错。版本快照因包含唯一 runId 天然隔离。
+            synchronized (BacktestSerializer.class) {
+                // 1. 最新结果（覆盖）
+                Files.writeString(outputDir.resolve("latest_result.json"), json);
 
-            // 2. 带时间戳的版本快照
-            var verName = String.format("%s_%s_%s_%s.json",
-                result.strategyId(), cfg.startDate(), cfg.endDate(), now);
-            Files.writeString(outputDir.resolve(verName), json);
+                // 2. 带时间戳 + runId 的版本快照（runId 确保并发安全 + 精确查找）
+                var verName = String.format("%s_%s_%s_%s.%s.json",
+                    result.strategyId(), cfg.startDate(), cfg.endDate(), now, runId);
+                Files.writeString(outputDir.resolve(verName), json);
 
-            // 3. 运行日志（追加摘要）
-            var logLine = String.format(
-                "{\"strategy\":\"%s\",\"start\":\"%s\",\"end\":\"%s\"," +
-                "\"totalReturn\":%.4f,\"annReturn\":%.4f,\"sharpe\":%.2f," +
-                "\"maxDrawdown\":%.4f,\"sortino\":%.2f,\"calmar\":%.2f," +
-                "\"winRate\":%.3f,\"trades\":%d,\"periods\":%d,\"timestamp\":\"%s\"}\n",
-                result.strategyId(), cfg.startDate(), cfg.endDate(),
-                metrics.totalReturn(), metrics.annualizedReturn(), metrics.sharpe(),
-                metrics.maxDrawdown(), metrics.sortino(), metrics.calmar(),
-                metrics.winRate(), metrics.totalTrades(), metrics.totalPeriods(), now);
-            Files.writeString(outputDir.resolve("log.jsonl"), logLine,
-                java.nio.file.StandardOpenOption.CREATE, java.nio.file.StandardOpenOption.APPEND);
+                // 3. 运行日志（追加摘要）
+                var logLine = String.format(
+                    "{\"runId\":\"%s\",\"strategy\":\"%s\",\"start\":\"%s\",\"end\":\"%s\"," +
+                    "\"totalReturn\":%.4f,\"annReturn\":%.4f,\"sharpe\":%.2f," +
+                    "\"maxDrawdown\":%.4f,\"sortino\":%.2f,\"calmar\":%.2f," +
+                    "\"winRate\":%.3f,\"trades\":%d,\"periods\":%d,\"timestamp\":\"%s\"}\n",
+                    runId, result.strategyId(), cfg.startDate(), cfg.endDate(),
+                    metrics.totalReturn(), metrics.annualizedReturn(), metrics.sharpe(),
+                    metrics.maxDrawdown(), metrics.sortino(), metrics.calmar(),
+                    metrics.winRate(), metrics.totalTrades(), metrics.totalPeriods(), now);
+                Files.writeString(outputDir.resolve("log.jsonl"), logLine,
+                    java.nio.file.StandardOpenOption.CREATE, java.nio.file.StandardOpenOption.APPEND);
+            }
 
         } catch (IOException e) {
             throw new RuntimeException("Failed to persist backtest result", e);

@@ -105,6 +105,7 @@ public final class AnalysisModule implements ModuleEx {
         routes.add(Route.get("/api/batch/recommendations", AnalysisBatchHandlers.BatchRecommendations.class));
         routes.add(Route.get("/api/batch/weights", AnalysisBatchHandlers.WeightsStatus.class));
         routes.add(Route.post("/api/batch/weights/reset", AnalysisBatchHandlers.WeightsReset.class));
+        routes.add(Route.get("/api/precompute/readiness", AnalysisBatchHandlers.PrecomputeReadiness.class));
         routes.add(Route.get("/api/precompute/status", AnalysisBatchHandlers.PrecomputeStatus.class));
         routes.add(Route.get("/api/precompute/tech-status", AnalysisBatchHandlers.PrecomputeTechStatus.class));
         routes.add(Route.post("/api/precompute/factor", AnalysisBatchHandlers.PrecomputeFactor.class));
@@ -302,6 +303,24 @@ public final class AnalysisModule implements ModuleEx {
                         }
                     } catch (Exception e) {
                         LOG.warn("[collect] alerts check failed: {}", e.getMessage());
+                        if (e instanceof InterruptedException) Thread.currentThread().interrupt();
+                    }
+                    // ── 增量预计算：L1 数据采集 → L2 预计算 ──
+                    // 15:30 K 线采集完成后，K 线文件已更新到最新交易日。
+                    // 此时调 sync() 对比 L1/L2 日期边界，有缺口则触发 precomputeIncremental。
+                    // 若 L2 为空（首次初始化），sync() 会跳过并提示手动跑 fa precompute。
+                    // 此步完成后的 L2 数据供 17:00 batch 评分使用。
+                    try {
+                        var syncResult = c.get(com.jujin.agent.strategy.FactorPrecomputeService.class).sync();
+                        if (syncResult.synced()) {
+                            LOG.info("[collect] precompute synced: {} → {}",
+                                syncResult.from(), syncResult.to());
+                        } else {
+                            LOG.debug("[collect] precompute sync skipped: {}", syncResult.message());
+                        }
+                    } catch (Exception e) {
+                        LOG.warn("[collect] precompute sync failed: {}", e.getMessage());
+                        if (e instanceof InterruptedException) Thread.currentThread().interrupt();
                     }
                 });
 

@@ -1,6 +1,7 @@
 package com.jujin.agent.data.db;
 
 import com.jujin.freeway.db.Database;
+import com.jujin.freeway.db.DatabaseHub;
 import com.jujin.freeway.ioc.annotation.Inject;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -9,10 +10,13 @@ import java.time.LocalDate;
 import java.util.*;
 
 /**
- * H2 持久化的预处理结果存储。
+ * H2 持久化的预处理结果存储，独立数据库文件 {@code store/precomputed.mv.db}。
  *
  * <p>预处理（Precomputation）把已缓存的原始行情/基本面数据转为派生数据，
  * 写入此库。回测（Backtesting）只从此库读取，不访问原始数据。
+ *
+ * <p>与 L1 基础数据（{@code store/fundamentals.mv.db} → {@link FinDataStore}）
+ * 分开存储，互不影响。预计算数据从 L1 可完全重建。
  *
  * <h3>数据边界</h3>
  * 只存"原始数据 → 纯数学变换"的结果，不存任何策略相关数据。
@@ -27,11 +31,12 @@ import java.util.*;
  *   <li>❌ 不存组合绩效 — 夏普/回撤等</li>
  * </ul>
  *
- * <p>三张表：
+ * <p>四张表（同一文件内）：
  * <ul>
  *   <li>{@code precomputed_factors} — 每只股票每交易日的 40+ 因子强度 (JSON)</li>
  *   <li>{@code market_context} — 每日市场全景（择时分/回撤/趋势/板块热度）</li>
  *   <li>{@code stock_daily_meta} — 每日股票元信息（ST/可交易/流动性/价格）</li>
+ *   <li>{@code tech_indicators} — 技术指标（MACD/RSI/KDJ/Bollinger）</li>
  * </ul>
  *
  * <p>写入使用 {@code MERGE INTO ... KEY (code, as_of)}，相同主键自动覆盖，
@@ -124,8 +129,8 @@ public final class PrecomputedFactorStore {
     private final Database db;
 
     @Inject
-    public PrecomputedFactorStore(Database db) {
-        this.db = db;
+    public PrecomputedFactorStore(DatabaseHub hub) {
+        this.db = hub.get("precomputed");
         ensureTables();
     }
 
@@ -228,7 +233,7 @@ public final class PrecomputedFactorStore {
 
     private String dbUrl() {
         return "jdbc:h2:file:" + System.getProperty("user.home")
-            + "/.jujin-agent/store/fundamentals;AUTO_SERVER=TRUE";
+            + "/.jujin-agent/store/precomputed;AUTO_SERVER=TRUE;MODE=MySQL";
     }
 
     // ═══════════════════════════════════════════════════════════════
@@ -486,16 +491,27 @@ public final class PrecomputedFactorStore {
             .list(LocalDate.class);
     }
 
+    /** 获取预计算最新覆盖日期（L2 边界），用于增量缺口检测。
+     *  <p>查询 {@code precomputed_factors} 表的 {@code MAX(as_of)}，
+     *  代表预计算已覆盖到哪一天。与 K 线文件最新日期（L1 边界）对比即可判断缺口。
+     *  @return 最新覆盖日期，表为空时返回 empty */
+    public Optional<LocalDate> latestAvailableDate() {
+        return db.query("SELECT MAX(as_of) FROM precomputed_factors")
+            .one(LocalDate.class);
+    }
+
     /** 统计预计算总行数。 */
     public long totalFactorCount() {
         return db.query("SELECT COUNT(*) FROM precomputed_factors")
             .one(Long.class).orElse(0L);
     }
 
-    /** 范围删除不可用。设计上只有全清(truncateAll) + 逐行覆写(MERGE) 两种能力。 */
+    /** 范围删除不可用 —— 不需要。写入只有 MERGE INTO 一种机制（按 (code, as_of) 主键幂等覆盖）。
+     *  truncateAll() 只是 MERGE 的前置清理动作，全量和增量本质相同。
+     *  增量预计算直接 MERGE 新日期即可，无需先删。 */
     public void deleteRange(LocalDate from, LocalDate to) {
         throw new UnsupportedOperationException(
-            "预计算不支持范围删除。需要重置请调 truncateAll() 后重跑 precompute。");
+            "预计算写入只有 MERGE INTO 一种机制，增量直接覆盖即可，无需范围删除。");
     }
 
     /** 清空所有预计算数据。删表重建。 */

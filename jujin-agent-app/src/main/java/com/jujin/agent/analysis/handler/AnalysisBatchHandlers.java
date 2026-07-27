@@ -23,7 +23,6 @@ import com.jujin.agent.backtest.trade.ValueStrategy;
 import com.jujin.agent.backtest.trade.MultiStrategyConfig;
 import com.jujin.agent.backtest.trade.TradingStrategy;
 import com.jujin.agent.data.SectorRSService;
-import com.jujin.agent.data.db.BacktestResultStore;
 import com.jujin.agent.data.db.PrecomputedFactorStore;
 import com.jujin.freeway.commons.logging.JULFileHandler;
 import com.jujin.freeway.http.HttpContext;
@@ -128,6 +127,26 @@ public final class AnalysisBatchHandlers {
                     return;
                 }
                 ctx.sendJson(200, rec.toJson());
+            } catch (Exception e) { error(ctx, e); }
+        }
+    }
+
+    /** GET /api/precompute/readiness — 检查预计算数据就绪状态。 */
+    public static final class PrecomputeReadiness implements RouteHandler {
+        private final FactorPrecomputeService service;
+        public PrecomputeReadiness(@Inject FactorPrecomputeService service) { this.service = service; }
+        @Override public void handle(HttpContext ctx) throws Exception {
+            try {
+                var today = LocalDate.now();
+                String fromStr = queryParam(ctx, "from", today.minusYears(1).toString());
+                String toStr = queryParam(ctx, "to", today.toString());
+                var report = service.checkReadiness(LocalDate.parse(fromStr), LocalDate.parse(toStr));
+                var m = new LinkedHashMap<String, Object>();
+                m.put("ready", report.ready());
+                m.put("issues", report.issues());
+                m.put("readyFactors", report.readyFactors());
+                m.put("skippedFactors", report.skippedFactors());
+                ctx.sendJson(200, m);
             } catch (Exception e) { error(ctx, e); }
         }
     }
@@ -242,15 +261,16 @@ public final class AnalysisBatchHandlers {
     /**
      * POST /api/backtest/run — 运行策略回测。
      *
-     * <p>流程：初始化参数 → initProgress 获取 runId → 202 → VT 执行。
+     * <p>流程：初始化参数 → initProgress 获取 8 字符 runId → 202 → VT 执行。
      * VT 内部流程：
      * <ol>
      *   <li>new KlineMarketDataAccess（独立实例，互不干扰）</li>
      *   <li>preloadRange 预加载市场上下文到内存</li>
      *   <li>engine.run() 逐日推进，每日回调 updateProgress</li>
-     *   <li>serializer.persist() 写入 JSON 文件</li>
-     *   <li>saveResult() 写入 H2 BacktestResultStore</li>
-     *   <li>finally finishProgress 清理进度</li>
+     *   <li>serializer.persist(result, runId) 写入 outputs/backtest/
+     *       （文件名格式 {@code {strategyId}_{start}_{end}_{timestamp}.{runId}.json}，
+     *       通过 {@code GET /api/backtest/results/{runId}} 精确查找）</li>
+     *   <li>成功: finishProgress(runId) 清理进度；失败: failProgress(runId, error) 保留错误信息</li>
      * </ol>
      *
      * <p>每个回测独立实例 + 独立进度跟踪，支持多 VT 并发。
@@ -259,7 +279,6 @@ public final class AnalysisBatchHandlers {
         private final BacktestEngine engine;
         private final BacktestSerializer serializer;
         private final SectorRSService sectorRSService;
-        private final BacktestResultStore resultStore;
         private final BatchDiagnosisService batchService;
         private final ScoringSignalProviderFactory scoringSignalProviderFactory;
         private final KlineMarketDataAccessFactory klineMarketDataAccessFactory;
@@ -267,14 +286,12 @@ public final class AnalysisBatchHandlers {
         public BacktestRun(@Inject BacktestEngine engine,
                            @Inject BacktestSerializer serializer,
                            @Inject SectorRSService sectorRSService,
-                           @Inject BacktestResultStore resultStore,
                            @Inject BatchDiagnosisService batchService,
                            @Inject ScoringSignalProviderFactory scoringSignalProviderFactory,
                            @Inject KlineMarketDataAccessFactory klineMarketDataAccessFactory) {
             this.engine = engine;
             this.serializer = serializer;
             this.sectorRSService = sectorRSService;
-            this.resultStore = resultStore;
             this.batchService = batchService;
             this.scoringSignalProviderFactory = scoringSignalProviderFactory;
             this.klineMarketDataAccessFactory = klineMarketDataAccessFactory;
@@ -344,12 +361,16 @@ public final class AnalysisBatchHandlers {
                         "runId", runId, "totalDays", totalDays));
 
                     Thread.ofVirtual().name("backtest-" + runId).start(() -> {
-                        var marketData = klineMarketDataAccessFactory.create(multiBench);
-                        marketData.preloadRange(start, end);
-                        var result = engine.run(multiConfig, multiProvider, marketData, portfolio);
-                        serializer.persist(result);
-                        saveResult(runId, "multi-" + style, start, end, multiConfig, result);
-                        BacktestEngine.finishProgress(runId);
+                        try {
+                            var marketData = klineMarketDataAccessFactory.create(multiBench);
+                            marketData.preloadRange(start, end);
+                            var result = engine.run(multiConfig, multiProvider, marketData, portfolio);
+                            serializer.persist(result, runId);
+                            BacktestEngine.finishProgress(runId);
+                        } catch (Exception e) {
+                            LOG.error("Backtest failed runId={}", runId, e);
+                            BacktestEngine.failProgress(runId, e.getMessage());
+                        }
                     });
                     return;
                 }
@@ -402,47 +423,23 @@ public final class AnalysisBatchHandlers {
                         var result = engine.run(config, provider, md, portfolio,
                             d -> BacktestEngine.updateProgress(runId,
                                 dayCounter.incrementAndGet(), d.toString()));
-                        serializer.persist(result);
-                        saveResult(runId, strategyId, start, end, config, result);
+                        serializer.persist(result, runId);
+                        BacktestEngine.finishProgress(runId);
                         LOG.info("Backtest done: runId={}, return={}",
                             runId, result.metrics().totalReturn());
                     } catch (Exception e) {
                         LOG.error("Backtest failed runId={}", runId, e);
+                        BacktestEngine.failProgress(runId, e.getMessage());
                     } finally {
                         if (btHandler != null) {
                             btLogger.removeHandler(btHandler);
                             btHandler.close();
                         }
-                        BacktestEngine.finishProgress(runId);
                     }
                 });
             } catch (Exception e) { error(ctx, e); }
         }
 
-        /**
-         * 回测完成后持久化到 H2 — 供后续按 runId/策略/时间查询。
-         * records 序列化为 JSON 存储到 records_json 字段，
-         * 包含每日净值/持仓/订单序列，用于前端图表展示。
-         */
-        private void saveResult(String runId, String strategyId, LocalDate start, LocalDate end,
-                                 BacktestConfig config,
-                                 com.jujin.agent.backtest.BacktestResult result) {
-            try {
-                var m = result.metrics();
-                var recordsJson = result.records().stream()
-                    .map(r -> r.toJson(config.initialCapital()))
-                    .collect(java.util.stream.Collectors.toList());
-                String json = com.jujin.freeway.commons.json.JsonUtils.stringify(recordsJson);
-                String params = "{\"topN\":" + 0 + "}"; // topN not available here, could add to config
-                resultStore.save(new BacktestResultStore.BacktestResultRow(
-                    runId, strategyId, start, end, config.initialCapital(), params,
-                    m.totalReturn(), m.annualizedReturn(), m.benchmarkReturn(), m.alpha(),
-                    m.sharpe(), m.sortino(), m.maxDrawdown(), m.calmar(), m.winRate(),
-                    m.totalPeriods(), m.totalTrades(), json, null));
-            } catch (Exception e) {
-                LOG.warn("Failed to save backtest result: {}", e.getMessage());
-            }
-        }
     }
 
     /**
@@ -470,32 +467,78 @@ public final class AnalysisBatchHandlers {
         }
     }
 
-    /** GET /api/backtest/results — 查看最近回测结果列表。 */
+    /**
+     * GET /api/backtest/results — 查看最近回测结果列表。
+     *
+     * <p>读 {@code outputs/backtest/log.jsonl}（JSONL 格式，每行一条摘要，含 runId），
+     * 取最后 N 条并倒序返回（最新在前）。
+     */
     public static final class BacktestResultsList implements RouteHandler {
-        private final BacktestResultStore store;
-        public BacktestResultsList(@Inject BacktestResultStore store) { this.store = store; }
+        public BacktestResultsList() {}
         @Override public void handle(HttpContext ctx) throws Exception {
             try {
                 int limit = com.jujin.agent.data.DataUtils.intParam(ctx, "limit", 20);
-                var list = store.listRecent(limit);
-                ctx.sendJson(200, Map.of("results", list));
+                var logFile = StoragePaths.ROOT.resolve(StoragePaths.OUTPUTS_BACKTEST).resolve("log.jsonl");
+                if (!java.nio.file.Files.exists(logFile)) {
+                    ctx.sendJson(200, Map.of("results", List.of()));
+                    return;
+                }
+                var lines = java.nio.file.Files.readAllLines(logFile);
+                // 取最后 N 条，倒序（最新在前）
+                var results = lines.stream()
+                    .skip(Math.max(0, lines.size() - limit))
+                    .map(line -> {
+                        try { return com.jujin.freeway.commons.json.JsonUtils.parse(line); }
+                        catch (Exception e) { return null; }
+                    })
+                    .filter(r -> r != null)
+                    .toList();
+                // 倒序
+                var reversed = new java.util.ArrayList<>(results);
+                java.util.Collections.reverse(reversed);
+                ctx.sendJson(200, Map.of("results", reversed));
             } catch (Exception e) { error(ctx, e); }
         }
     }
 
-    /** GET /api/backtest/results/{runId} — 按 runId 查看完整回测结果。 */
+    /**
+     * GET /api/backtest/results/{runId} — 按 runId 查看完整回测结果。
+     *
+     * <p>在 {@code outputs/backtest/} 目录中按 {@code .{runId}.json} 后缀精确匹配
+     * 版本快照文件（格式 {@code {strategyId}_{start}_{end}_{timestamp}.{runId}.json}，
+     * 由 {@link BacktestSerializer#persist} 生成）。
+     * 未命中时回退到 {@code latest_result.json}。
+     */
     public static final class BacktestResultGet implements RouteHandler {
-        private final BacktestResultStore store;
-        public BacktestResultGet(@Inject BacktestResultStore store) { this.store = store; }
+        public BacktestResultGet() {}
         @Override public void handle(HttpContext ctx) throws Exception {
             try {
                 String runId = com.jujin.agent.data.DataUtils.pathVar(ctx, "runId");
-                var row = store.get(runId);
-                if (row.isEmpty()) {
+                var dir = StoragePaths.ROOT.resolve(StoragePaths.OUTPUTS_BACKTEST);
+                if (!java.nio.file.Files.exists(dir)) {
                     ctx.sendJson(404, Map.of("error", "not found"));
                     return;
                 }
-                ctx.sendJson(200, row.get());
+                // 精确匹配: 文件名以 "runId.json" 结尾（含前缀 ".runId.json" 防止 abc 匹配 abcde）
+                var suffix = "." + runId + ".json";
+                try (var files = java.nio.file.Files.list(dir)) {
+                    var match = files
+                        .filter(f -> f.getFileName().toString().endsWith(suffix))
+                        .findFirst();
+                    if (match.isPresent()) {
+                        var json = java.nio.file.Files.readString(match.get());
+                        ctx.sendJson(200, com.jujin.freeway.commons.json.JsonUtils.parse(json));
+                    } else {
+                        // 回退: 查 latest_result.json
+                        var latest = dir.resolve("latest_result.json");
+                        if (java.nio.file.Files.exists(latest)) {
+                            var json = java.nio.file.Files.readString(latest);
+                            ctx.sendJson(200, com.jujin.freeway.commons.json.JsonUtils.parse(json));
+                        } else {
+                            ctx.sendJson(404, Map.of("error", "not found"));
+                        }
+                    }
+                }
             } catch (Exception e) { error(ctx, e); }
         }
     }

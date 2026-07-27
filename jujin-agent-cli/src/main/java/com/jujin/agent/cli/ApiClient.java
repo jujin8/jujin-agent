@@ -44,6 +44,12 @@ public final class ApiClient {
             else req = req.GET();
             var resp = HTTP.send(req.build(), HttpResponse.BodyHandlers.ofString());
             if (resp.statusCode() == 503) return null;
+            if (resp.statusCode() >= 400) {
+                String body = resp.body();
+                String err = extractError(body);
+                System.err.println("错误: HTTP " + resp.statusCode() + (err.isEmpty() ? "" : " — " + err));
+                return null;
+            }
             return resp.body();
         } catch (java.net.ConnectException e) {
             System.err.println("错误: 无法连接后端 — " + API_BASE.replace("/api",""));
@@ -51,6 +57,18 @@ public final class ApiClient {
         } catch (Exception e) {
             System.err.println("错误: " + e.getMessage());
             return null;
+        }
+    }
+
+    /** Extract "error" field from a JSON response body. */
+    private static String extractError(String body) {
+        if (body == null || body.isBlank()) return "";
+        try {
+            var obj = JsonUtils.parseObject(body);
+            var err = obj.getString("error");
+            return err != null ? err : "";
+        } catch (Exception e) {
+            return body.length() > 200 ? body.substring(0, 200) + "..." : body;
         }
     }
 

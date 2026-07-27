@@ -99,6 +99,111 @@ public enum Factor {
     BOLL_WIDTH;  // Bollinger bandwidth % = (upper-lower)/middle × 100
 
     // ═══════════════════════════════════════════════════════════════
+    // 数据依赖声明 — 每个因子明确它需要哪些数据源
+    // ═══════════════════════════════════════════════════════════════
+
+    /** 因子计算依赖的数据源类型。 */
+    public enum DataDep {
+        /** K线文件 (FileChannel 直读, 全量历史) */
+        KLINE,
+        /** 基本面 fin_data H2表 (持久化, 全量历史) */
+        FUNDAMENTALS,
+        /** 技术指标 tech_indicators H2表 (预计算产出) */
+        TECH_INDICATORS,
+        /** 打板快照 LimitUpCache JSONL (每日收盘后缓存) */
+        LIMIT_UP_CACHE,
+        /** 仅实时可用 (无历史数据源, precompute 自动跳过) */
+        REALTIME_ONLY
+    }
+
+    /** 返回计算该因子所需的全部数据源。precompute 启动前据此检查数据就绪状态。 */
+    public java.util.Set<DataDep> dataDeps() { return DATA_DEPS.get(this); }
+
+    private static final java.util.Map<Factor, java.util.Set<DataDep>> DATA_DEPS = buildDataDeps();
+
+    private static java.util.Map<Factor, java.util.Set<DataDep>> buildDataDeps() {
+        var m = new java.util.EnumMap<Factor, java.util.Set<DataDep>>(Factor.class);
+        var kline          = java.util.Set.of(DataDep.KLINE);
+        var fund           = java.util.Set.of(DataDep.KLINE, DataDep.FUNDAMENTALS);
+        var klineTech      = java.util.Set.of(DataDep.KLINE, DataDep.TECH_INDICATORS);
+        var klineFund      = java.util.Set.of(DataDep.KLINE, DataDep.FUNDAMENTALS);
+        var limitUp        = java.util.Set.of(DataDep.LIMIT_UP_CACHE, DataDep.REALTIME_ONLY);
+        var limitUpDerived = java.util.Set.of(DataDep.LIMIT_UP_CACHE);
+
+        // ── 估值 ──
+        m.put(PE, klineFund);
+        m.put(PB, klineFund);
+        m.put(PS, klineFund);
+        m.put(DIVIDEND, klineFund);
+        // ── 质量 ──
+        m.put(ROE, fund);
+        m.put(GROSS_MARGIN, fund);
+        m.put(NET_MARGIN, fund);
+        m.put(STABILITY, fund);
+        // ── 成长 ──
+        m.put(EPS_GROWTH, fund);
+        m.put(REV_GROWTH, fund);
+        // ── 财务健康 ──
+        m.put(DEBT, fund);
+        m.put(CURRENT_RATIO, fund);
+        // ── 价格/动量 ──
+        m.put(MOMENTUM, kline);
+        m.put(PRICE52W, kline);
+        m.put(VOLUME, kline);
+        m.put(VOL_PRICE_DIV, kline);
+        // ── 情绪/资金 ──
+        m.put(SENTIMENT, kline);
+        m.put(FLOW, kline);
+        m.put(SECTOR_HEAT, kline);
+        // ── 艾古 ──
+        m.put(REVERSAL, kline);
+        m.put(ACCUMULATION, kline);
+        m.put(ROADMAP, kline);
+        // ── 规模 ──
+        m.put(REVENUE_SCALE, fund);
+        m.put(ASSET_SCALE, fund);
+        // ── 深度质量 ──
+        m.put(CASH_QUALITY, fund);
+        m.put(ASSET_TURNOVER, fund);
+        m.put(EQUITY_MULTIPLIER, fund);
+        m.put(ROA, fund);
+        m.put(TRUE_PROFIT, klineFund);
+        m.put(SECTOR_EARNINGS, fund);
+        // ── 动量增强 ──
+        m.put(MOMENTUM_CONFIRMED, kline);
+        m.put(MOMENTUM_ACCEL, kline);
+        m.put(MOMENTUM_LEADERSHIP, kline);
+        // ── 板块 RS ──
+        m.put(SECTOR_RS_ACCEL, kline);
+        // ── 打板/短线情绪（实时 API，无历史回放）──
+        m.put(LIMIT_UP_HEAT, limitUp);
+        m.put(BREAK_RATE_FEAR, limitUp);
+        m.put(BOARD_HEIGHT, limitUp);
+        m.put(THEME_ALIGNMENT, limitUp);
+        m.put(MOMENTUM_MOOD_ADJUSTED, limitUpDerived);
+        // ── 技术指标 ──
+        m.put(MACD_DIF, klineTech);
+        m.put(MACD200_DIF, klineTech);
+        m.put(RSI, klineTech);
+        m.put(KDJ_K, klineTech);
+        m.put(KDJ_D, klineTech);
+        m.put(BOLL_PCT_B, klineTech);
+        m.put(BOLL_WIDTH, klineTech);
+        // 防御：确保每个 Factor 枚举值都有 DataDep 注册，防止新增因子遗漏导致 NPE
+        assert m.size() == Factor.values().length
+            : "DATA_DEPS 未覆盖全部因子！缺失: " + missingFactorNames(m);
+        return java.util.Collections.unmodifiableMap(m);
+    }
+
+    private static String missingFactorNames(java.util.Map<Factor, java.util.Set<DataDep>> m) {
+        var missing = new java.util.ArrayList<String>();
+        for (Factor f : Factor.values()) {
+            if (!m.containsKey(f)) missing.add(f.name());
+        }
+        return String.join(", ", missing);
+    }
+
+    // ═══════════════════════════════════════════════════════════════
     // 因子分组 — 供 UI/配置工具按类别浏览
     // ═══════════════════════════════════════════════════════════════
 

@@ -122,6 +122,137 @@ public final class FactorPrecomputeService {
      * @param from 起始日期（含）
      * @param to   截止日期（含）
      */
+    /**
+     * 预计算前检查基础数据就绪状态。
+     * 扫描所有因子的数据依赖（K线/基本面/打板缓存），
+     * 报告覆盖缺口并给出修复建议。
+     *
+     * @param from 回测起始日期（含）
+     * @param to   回测截止日期（含）
+     * @return 就绪报告
+     */
+    public ReadinessReport checkReadiness(LocalDate from, LocalDate to) {
+        var issues = new ArrayList<String>();
+        var tradingDays = collectTradingDays(from, to);
+        if (tradingDays.isEmpty()) {
+            return new ReadinessReport(false, List.of("日期范围内无交易日"), Map.of(), Map.of());
+        }
+        LocalDate firstDay = tradingDays.get(0);
+        // 给 5 天缓冲：周末+数据采集延迟可能导致最新K线比to参数早几天
+        LocalDate lastDay = tradingDays.get(tradingDays.size() - 1).minusDays(5);
+
+        // ── K 线覆盖率（随机抽样 50 只 + 诊断日志）──
+        var allCodes = stockInfoIndex.allCnCodes();
+        var sampled = new ArrayList<>(allCodes);
+        java.util.Collections.shuffle(sampled);
+        int klineOk = 0, klineTotal = Math.min(50, sampled.size());
+        int fileNotFound = 0, rangeFail = 0, ioError = 0;
+        for (int i = 0; i < klineTotal; i++) {
+            try {
+                var code = sampled.get(i);
+                var earliest = klineStore.earliestDate(code, Market.CN, KlineStore.Period.DAILY);
+                var latest = klineStore.latestDate(code, Market.CN, KlineStore.Period.DAILY);
+                if (earliest.isEmpty() || latest.isEmpty()) {
+                    fileNotFound++;
+                    if (i < 3) LOG.debug("K线文件缺失: {}", code);
+                    continue;
+                }
+                if (earliest.get().isAfter(firstDay) || latest.get().isBefore(lastDay)) {
+                    rangeFail++;
+                    if (i < 3) LOG.debug("K线范围不足: {} [{}, {}] need [{}, {}]",
+                        code, earliest.get(), latest.get(), firstDay, lastDay);
+                    continue;
+                }
+                klineOk++;
+            } catch (Exception e) {
+                ioError++;
+                if (ioError <= 2) LOG.warn("K线读取异常 ({}): {}", sampled.get(i), e.getMessage());
+            }
+        }
+        boolean klineReady = klineOk >= klineTotal * 0.9;
+        if (!klineReady) {
+            issues.add(String.format("K线覆盖率 %d/%d (文件缺失%d 范围不足%d IO异常%d)",
+                klineOk, klineTotal, fileNotFound, rangeFail, ioError));
+        }
+
+        // ── 基本面覆盖率（抽样 5 个交易日）──
+        int fundOk = 0, fundTotal = 0;
+        try {
+            int step = Math.max(1, tradingDays.size() / 5);
+            for (int i = 0; i < tradingDays.size() && fundTotal < 5; i += step) {
+                fundTotal++;
+                // 抽样 10 只股票查该日是否有基本面数据（fin_data 按季度存，查最近季度即可）
+                int codeSample = Math.min(10, allCodes.size());
+                int hasFund = 0;
+                for (int j = 0; j < codeSample; j++) {
+                    var lines = finDataStore.queryHistory(allCodes.get(j), tradingDays.get(i), 365, 1);
+                    if (!lines.isEmpty()) hasFund++;
+                }
+                if (hasFund >= codeSample * 0.5) fundOk++;
+            }
+        } catch (Exception e) {
+            LOG.debug("Fundamental readiness check failed: {}", e.getMessage());
+        }
+        boolean fundReady = fundOk >= fundTotal * 0.8;
+        if (!fundReady && fundTotal > 0) {
+            issues.add(String.format("基本面数据覆盖率 %d/%d（需≥80%%），请运行: fa collect",
+                fundOk, fundTotal));
+        }
+
+        // ── 按因子 DataDep 分类 ──
+        var readyFactors = new ArrayList<Factor>();
+        var skippedFactors = new ArrayList<Factor>();
+        for (Factor f : Factor.values()) {
+            var deps = f.dataDeps();
+            if (deps == null) {
+                LOG.warn("Factor.{} 未注册 DataDep，将跳过", f.name());
+                skippedFactors.add(f);
+                continue;
+            }
+            boolean ok = true;
+            StringBuilder skipReason = new StringBuilder();
+            if (deps.contains(Factor.DataDep.KLINE) && !klineReady) {
+                ok = false; skipReason.append("K线不足 ");
+            }
+            if (deps.contains(Factor.DataDep.FUNDAMENTALS) && !fundReady) {
+                ok = false; skipReason.append("基本面不足 ");
+            }
+            if (deps.contains(Factor.DataDep.LIMIT_UP_CACHE)) {
+                ok = false; skipReason.append("打板缓存(precompute自动跳过) ");
+            }
+            if (deps.contains(Factor.DataDep.REALTIME_ONLY)) {
+                ok = false; skipReason.append("仅实时可用 ");
+            }
+            if (ok) readyFactors.add(f);
+            else skippedFactors.add(f);
+        }
+
+        if (!issues.isEmpty() || !skippedFactors.isEmpty()) {
+            LOG.info("=== Precompute Readiness [{}, {}] ===", from, to);
+            LOG.info("  K线: {} (抽样 {} 只, 覆盖 {} 只)", klineReady ? "✅" : "❌", klineTotal, klineOk);
+            LOG.info("  基本面: {} (抽样 {} 日)", fundReady ? "✅" : "❌", fundTotal);
+            LOG.info("  可算因子: {} 个", readyFactors.size());
+            if (!skippedFactors.isEmpty()) {
+                var names = skippedFactors.stream().map(Enum::name).toList();
+                LOG.info("  跳过因子: {}", String.join(", ", names));
+            }
+            for (String issue : issues) LOG.warn("  ⚠ {}", issue);
+        }
+
+        return new ReadinessReport(klineReady && fundReady, List.copyOf(issues),
+            Map.copyOf(buildFactorMap(readyFactors, true)),
+            Map.copyOf(buildFactorMap(skippedFactors, false)));
+    }
+
+    private static Map<String, Boolean> buildFactorMap(List<Factor> factors, boolean ready) {
+        return factors.stream().collect(java.util.stream.Collectors.toMap(
+            Enum::name, f -> ready, (a, b) -> a, java.util.LinkedHashMap::new));
+    }
+
+    public record ReadinessReport(boolean ready, List<String> issues,
+                                   Map<String, Boolean> readyFactors,
+                                   Map<String, Boolean> skippedFactors) {}
+
     public void precomputeAll(LocalDate from, LocalDate to) {
         if (running) {
                 throw new IllegalStateException("预计算正在运行中，请等待完成后再试");
@@ -130,6 +261,14 @@ public final class FactorPrecomputeService {
         LOG.info("=== FactorPrecomputeService: precomputing [{}, {}] ===", from, to);
 
         running = true;
+
+        // 就绪检查（不阻断，只报告）
+        var report = checkReadiness(from, to);
+        if (!report.ready()) {
+            LOG.warn("预计算数据就绪检查未通过，以下因子将跳过:");
+            report.skippedFactors().forEach((name, _skip) -> LOG.warn("  - {}", name));
+            for (String issue : report.issues()) LOG.warn("  {}", issue);
+        }
 
         // Step 1: 预计算每日市场上下文 — 基准指数择时分+回撤+趋势+板块热度
         // 全市场共一份，每日期独立 VT 并发，结果汇总后写入 H2
@@ -567,4 +706,83 @@ public final class FactorPrecomputeService {
             LocalDate latestDate,
             int tradingDays,
             long totalFactorRows) {}
+
+    // ═══════════════════════════════════════════════════════════════
+    // 增量同步 — 数据管线内部联动（L1 采集 → L2 预计算）
+    // ═══════════════════════════════════════════════════════════════
+
+    /**
+     * 增量同步：检测 L1→L2 缺口，触发增量预计算。
+     *
+     * <h3>数据层级</h3>
+     * <ul>
+     *   <li><b>L1</b> — 基础数据：K 线文件 ({@code kline/CN/*.bin})，
+     *       由 {@code DataCollector} 每日 15:30 从外部 API 采集。</li>
+     *   <li><b>L2</b> — 预计算数据：{@code precomputed_factors} H2 表，
+     *       由本类的 {@link #precomputeIncremental} 从 L1 纯数学变换得出。</li>
+     * </ul>
+     *
+     * <h3>缺口检测</h3>
+     * <ol>
+     *   <li>查 {@code precomputed_factors} 的 {@code MAX(as_of)} → L2 边界</li>
+     *   <li>遍历全量 A 股 K 线文件尾部 4 字节 → L1 边界（O(5500) 次 4-byte 读，~50ms）</li>
+     *   <li>L1 > L2 → 存在缺口，L2+1 天到 L1 为待补范围</li>
+     * </ol>
+     *
+     * <h3>初始化 vs 增量</h3>
+     * L2 为空时不自动触发全量预计算（那是另一条路径：{@code fa precompute / POST /api/precompute/factor}）。
+     * 本方法只负责"L2 已有数据，追上 L1 进度"的增量场景。
+     *
+     * <p>同步执行（不额外开线程），调用者应放在合适的上下文里（如 15:30 collect 任务末尾）。
+     *
+     * @return 同步结果，包含是否执行、起止日期、描述信息
+     */
+    public SyncResult sync() {
+        // ── Step 1: L2 边界 — precomputed_factors 最新日期 ──
+        var l2Latest = store.latestAvailableDate();
+        if (l2Latest.isEmpty()) {
+            return new SyncResult(false, null, null,
+                "L2 预计算数据为空，请先执行初始化（fa precompute 或 POST /api/precompute/factor）");
+        }
+
+        // ── Step 2: L1 边界 — 全量 A 股 K 线文件最新日期（只读文件尾部 4 字节，极快） ──
+        var allCodes = stockInfoIndex.allCnCodes();
+        LocalDate l1Latest = null;
+        for (String code : allCodes) {
+            var d = klineStore.latestDate(code, Market.CN, KlineStore.Period.DAILY);
+            if (d.isPresent() && (l1Latest == null || d.get().isAfter(l1Latest))) {
+                l1Latest = d.get();
+            }
+        }
+        if (l1Latest == null) {
+            return new SyncResult(false, null, null, "L1 K 线数据为空，请先采集基础数据");
+        }
+
+        // ── Step 3: 对比 — L1 > L2 说明有缺口，L2+1 到 L1 需要补算 ──
+        if (!l1Latest.isAfter(l2Latest.get())) {
+            return new SyncResult(false, null, null, "已是最新 (L1=" + l1Latest + ", L2=" + l2Latest.get() + ")");
+        }
+
+        LocalDate from = l2Latest.get().plusDays(1);
+        LocalDate to = l1Latest;
+
+        // ── Step 4: 触发增量预计算 — MERGE INTO 幂等覆盖，无需先删 ──
+        LOG.info("L1→L2 gap detected: [{}, {}], syncing...", from, to);
+        try {
+            precomputeIncremental(from, to);
+            LOG.info("L1→L2 sync done: [{}, {}]", from, to);
+            return new SyncResult(true, from, to, "同步完成");
+        } catch (Exception e) {
+            LOG.error("L1→L2 sync failed: [{}, {}] — {}", from, to, e.getMessage(), e);
+            return new SyncResult(false, from, to, "同步失败: " + e.getMessage());
+        }
+    }
+
+    /**
+     * 增量同步结果。
+     * @param synced  是否实际执行了预计算
+     * @param from    补算起始日期（synced=false 时为 null）
+     * @param to      补算截止日期（synced=false 时为 null）
+     * @param message 描述信息（已是最新 / 同步完成 / 错误原因） */
+    public record SyncResult(boolean synced, LocalDate from, LocalDate to, String message) {}
 }

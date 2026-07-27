@@ -572,13 +572,15 @@ public final class FactorEngine {
      * asOf < today → 从 LimitUpCache 读历史快照（解决回测不可用问题）。
      */
     void computeLimitUpFactors(String code, LocalDate asOf, Map<Factor, Double> f) {
-        boolean isToday = !cacheOnly && asOf.equals(LocalDate.now());
+        // precompute 模式：不调用外部 API，只从本地缓存读取
+        if (cacheOnly) return;
+
+        boolean isToday = asOf.equals(LocalDate.now());
         var tags = sectorHeatService.getConceptTags(code);
 
         // 1. LIMIT_UP_HEAT: 个股概念中涨停家数最多的板块归一化
         try {
             if (isToday) {
-                // 实时模式：拉 DabanClient API 统计行业涨停分布
                 String dateStr = asOf.format(java.time.format.DateTimeFormatter.BASIC_ISO_DATE);
                 var zt = dabanClient.fetchZTPool(dateStr);
                 if (!zt.isEmpty()) {
@@ -591,7 +593,6 @@ public final class FactorEngine {
                     f.put(Factor.LIMIT_UP_HEAT, heat);
                 }
             } else {
-                // 回测模式：从 LimitUpCache 读历史行业分布
                 var snap = limitUpCache.query(asOf);
                 if (snap.isPresent() && !snap.get().industryHeat().isEmpty()) {
                     double heat = matchIndustryHeat(tags, snap.get().industryHeat());
@@ -605,7 +606,6 @@ public final class FactorEngine {
         // 2. BREAK_RATE_FEAR + 3. BOARD_HEIGHT: 全市场打板情绪
         try {
             if (isToday) {
-                // 实时模式：拉 DabanClient API
                 String dateStr = asOf.format(java.time.format.DateTimeFormatter.BASIC_ISO_DATE);
                 var sent = dabanClient.calcSentiment(dateStr);
                 if (sent != null) {
@@ -617,7 +617,6 @@ public final class FactorEngine {
                         sent.breakRate(), sent.maxHeight(), fear, height);
                 }
             } else {
-                // P1 回测模式：读 LimitUpCache 历史快照
                 var snap = limitUpCache.query(asOf);
                 if (snap.isPresent()) {
                     var s = snap.get();
@@ -635,35 +634,40 @@ public final class FactorEngine {
 
         // 4. THEME_ALIGNMENT: 个股概念与主线涨停题材匹配度
         try {
-            String dateStr = asOf.format(java.time.format.DateTimeFormatter.BASIC_ISO_DATE);
-            var ths = dabanClient.fetchThsLimitUp(dateStr);
-            if (!ths.isEmpty()) {
-                // 统计涨停原因 Top-3 高频题材
-                var reasonCount = new java.util.LinkedHashMap<String, Integer>();
-                for (var r : ths) {
-                    if (r.reason() != null && !r.reason().isBlank())
-                        reasonCount.merge(r.reason(), 1, Integer::sum);
+            List<String> topReasons;
+            if (isToday) {
+                String dateStr = asOf.format(java.time.format.DateTimeFormatter.BASIC_ISO_DATE);
+                var ths = dabanClient.fetchThsLimitUp(dateStr);
+                if (!ths.isEmpty()) {
+                    var reasonCount = new java.util.LinkedHashMap<String, Integer>();
+                    for (var r : ths) {
+                        if (r.reason() != null && !r.reason().isBlank())
+                            reasonCount.merge(r.reason(), 1, Integer::sum);
+                    }
+                    topReasons = reasonCount.entrySet().stream()
+                        .sorted((a, b) -> Integer.compare(b.getValue(), a.getValue()))
+                        .limit(3)
+                        .map(java.util.Map.Entry::getKey)
+                        .toList();
+                } else {
+                    topReasons = List.of();
                 }
-                // 取 Top-3 题材
-                var topReasons = reasonCount.entrySet().stream()
-                    .sorted((a, b) -> Integer.compare(b.getValue(), a.getValue()))
-                    .limit(3)
-                    .map(java.util.Map.Entry::getKey)
-                    .toList();
-                // 匹配个股概念标签与 Top-3 题材
+            } else {
+                var snap = limitUpCache.query(asOf);
+                topReasons = snap.map(LimitUpCache.Snapshot::topThemes).orElse(List.of());
+            }
+            if (!topReasons.isEmpty()) {
                 double alignment = 0;
-                if (!topReasons.isEmpty()) {
-                    int matches = 0;
-                    for (String tag : tags) {
-                        for (String reason : topReasons) {
-                            if (reason.contains(tag) || tag.contains(reason)) {
-                                matches++;
-                                break;
-                            }
+                int matches = 0;
+                for (String tag : tags) {
+                    for (String reason : topReasons) {
+                        if (reason.contains(tag) || tag.contains(reason)) {
+                            matches++;
+                            break;
                         }
                     }
-                    alignment = clamp(matches * 100.0 / Math.min(topReasons.size(), 3));
                 }
+                alignment = clamp(matches * 100.0 / Math.min(topReasons.size(), 3));
                 f.put(Factor.THEME_ALIGNMENT, alignment);
             }
         } catch (Exception e) {

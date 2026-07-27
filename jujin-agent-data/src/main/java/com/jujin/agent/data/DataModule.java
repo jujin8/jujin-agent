@@ -11,7 +11,6 @@ import com.jujin.agent.data.db.FundFlowCache;
 
 import com.jujin.agent.data.db.KlineStore;
 import com.jujin.agent.data.db.NewsCache;
-import com.jujin.agent.data.db.BacktestResultStore;
 import com.jujin.agent.data.db.PrecomputedFactorStore;
 import com.jujin.agent.data.db.SectorCache;
 import com.jujin.agent.data.db.JsonlCacheBase;
@@ -106,7 +105,6 @@ public final class DataModule implements ModuleEx {
         b.bind(SectorRSService.class).to(SectorRSService.class);
         b.bind(FundamentalsRefreshService.class).to(FundamentalsRefreshService.class);
         b.bind(PrecomputedFactorStore.class).to(PrecomputedFactorStore.class);
-        b.bind(BacktestResultStore.class).to(BacktestResultStore.class);
         b.bind(CninfoClient.class).to(CninfoClient.class);
         b.bind(InfowayClient.class).to(InfowayClient.class);
         b.bind(FuyaoClient.class).to(FuyaoClient.class);

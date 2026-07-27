@@ -26,6 +26,11 @@ public interface ProgressTracker {
     /** 完成时移除。 */
     default void finish(String runId) { remove(runId); }
 
+    /** 失败时标记错误（保留条目供 CLI 读取）。 */
+    default void fail(String runId, String error) {
+        put(runId, new BacktestEngine.BacktestProgress(false, "", 0, 0, "ERROR: " + error));
+    }
+
     /** 是否有任何进行中的任务。 */
     default boolean hasActive() { return false; }
 

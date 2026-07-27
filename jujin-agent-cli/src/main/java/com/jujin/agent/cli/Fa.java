@@ -32,7 +32,7 @@ import java.util.Map;
              Fa.AnalysisStats.class, Fa.Recent.class,
              Fa.Profile.class, Fa.Data.class,
              Fa.PcFactor.class, Fa.PcTech.class,
-             Fa.PcStatus.class, Fa.PcReset.class,
+             Fa.PcReady.class, Fa.PcStatus.class, Fa.PcReset.class,
              Fa.Calibrate.class, Fa.Weights.class,
              Fa.Scheduler.class,
              CommandLine.HelpCommand.class
@@ -328,6 +328,29 @@ public class Fa implements Runnable {
         }
     }
 
+    @Command(name = "pc-ready", aliases = "pcrd", description = "检查预计算数据就绪状态")
+    static class PcReady implements Runnable {
+        @CommandLine.Option(names = {"-f", "--from"}, description = "开始日期 YYYY-MM-DD (默认 1年前)")
+        String from;
+        @CommandLine.Option(names = {"-t", "--to"}, description = "结束日期 YYYY-MM-DD (默认 今天)")
+        String to;
+        @Override public void run() {
+            String q = buildQuery(from, to);
+            String json = get("/precompute/readiness" + q);
+            if (json == null) return;
+            println(BOLD + "━━━ 数据就绪检查 ━━━" + RESET);
+            boolean ready = "true".equals(extractStr(json, "ready"));
+            println("总体状态: " + (ready ? GREEN + "就绪" : RED + "未就绪") + RESET);
+            var issues = extractArray(json, "issues");
+            if (!issues.isEmpty()) {
+                println(YELLOW + "\n问题:" + RESET);
+                for (String issue : issues) {
+                    println("  ⚠ " + issue);
+                }
+            }
+        }
+    }
+
     @Command(name = "pc-status", aliases = "pcs", description = "查看预计算覆盖状态")
     static class PcStatus implements Runnable {
         @Override public void run() {
@@ -549,8 +572,14 @@ public class Fa implements Runnable {
                 }
 
                 System.out.println(); // 换行退出进度覆盖
-                // 取结果（并发场景下 latest 可能被覆盖，单跑时正常）
-                json = get("/backtest/latest");
+                // 检查是否有错误
+                var errDate = extractStr(json, "date");
+                if (errDate != null && errDate.startsWith("ERROR:")) {
+                    println(RED + "回测失败: " + errDate.substring(6).trim() + RESET);
+                    return;
+                }
+                // 按 runId 取结果
+                json = get("/backtest/results/" + runId);
                 if (json == null) return;
                 printBacktestResult(json);
                 return;
@@ -1543,8 +1572,12 @@ public class Fa implements Runnable {
             if (resp.statusCode() == 503) {
                 println(YELLOW + "服务不可用: LLM 未配置" + RESET); return null;
             }
-            if (resp.statusCode() == 500) {
-                println(RED + "服务错误: " + resp.body() + RESET); return null;
+            if (resp.statusCode() >= 400) {
+                String body = resp.body();
+                String err = attr(body, "error");
+                if (err.isEmpty()) err = body;
+                println(RED + "错误: HTTP " + resp.statusCode() + " — " + (err.length() > 100 ? err.substring(0, 100) + "..." : err) + RESET);
+                return null;
             }
             return resp.body();
         } catch (ConnectException e) {

@@ -1,9 +1,14 @@
 package com.jujin.agent.app;
 
 import com.jujin.agent.data.AgentEvent;
+import com.jujin.agent.data.StoragePaths;
 import com.jujin.agent.data.WebhookClient;
 import com.jujin.agent.profile.ProfileGuidanceAgent;
 import com.jujin.agent.profile.ProfileHandlers;
+import com.jujin.freeway.db.DatabaseBuilder;
+import com.jujin.freeway.db.DatabaseHub;
+import com.jujin.freeway.db.DatabaseNamed;
+import com.jujin.freeway.db.PoolConfig;
 import com.jujin.freeway.http.filter.ExceptionMapper;
 import com.jujin.agent.app.ConfigBootstrap;
 import com.jujin.freeway.http.route.Route;
@@ -26,6 +31,20 @@ public final class AppModule implements ModuleEx {
 
     @Override
     public void bind(Binder binder) {
+        // ── H2 数据库拆分 — 两层数据各自独立，互不影响 ─
+        // 主库: store/fundamentals.mv.db → fin_data (L1 基础数据，DbModule 自动创建)
+        // 预计算库: store/precomputed.mv.db → precomputed_factors/market_context/
+        //   stock_daily_meta/tech_indicators (L2 预处理，从 L1 可重建)
+        // 回测产出走 outputs/backtest/ JSON 文件，不占 H2
+        String appDir = System.getProperty("user.home") + "/.jujin-agent/store";
+        var precomputedDb = DatabaseBuilder.from(
+            PoolConfig.defaults(
+                "jdbc:h2:file:" + appDir + "/precomputed;AUTO_SERVER=TRUE;MODE=MySQL",
+                "sa", ""))
+            .build();
+        binder.contribute(DatabaseNamed.class)
+            .add(new DatabaseNamed("precomputed", precomputedDb));
+
         // ── User profile ─────────────────────────────────────
         binder.bind(com.jujin.agent.profile.UserProfileStore.class).to(com.jujin.agent.profile.UserProfileStore.class);
         binder.bind(com.jujin.agent.profile.ProfileGuidanceAgent.class).to(com.jujin.agent.profile.ProfileGuidanceAgent.class);
@@ -66,7 +85,8 @@ public final class AppModule implements ModuleEx {
             routes.add(Route.delete("/api/chat/session", ctx -> ctx.sendJson(503, chatHelp)));
         }
 
-        // ── Metrics endpoint ─────────────────────────────────────
+        // ── Metrics ───────────────────────────────────────────────
+        binder.bind(MetricsCollector.class).to(MetricsCollector.class);
         routes.add(Route.get("/api/metrics", MetricsHandler.class));
 
         // ── SSE event stream ────────────────────────────────
