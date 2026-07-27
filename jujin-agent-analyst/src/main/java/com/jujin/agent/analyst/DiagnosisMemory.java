@@ -220,9 +220,9 @@ public final class DiagnosisMemory {
         反思: %s
 
         请结合上次的经验教训做出本次决策。
-        """.formatted(tag, entry.ticker(), entry.date(), entry.decision(), entry.confidence(),
-            entry.rawReturn(), entry.alphaReturn(), entry.holdingDays(),
-            entry.reflection() != null ? entry.reflection() : "无");
+        """.formatted(esc(tag), entry.ticker(), entry.date(), entry.decision(), entry.confidence(),
+            esc(entry.rawReturn()), esc(entry.alphaReturn()), esc(entry.holdingDays()),
+            esc(entry.reflection() != null ? entry.reflection() : "无"));
     }
 
     /** Get past context with cross-ticker lessons. Same-ticker (up to 3) + cross-ticker (up to 3). */
@@ -322,11 +322,11 @@ public final class DiagnosisMemory {
                     反思: %s
                     请参考上次的判断结果, 做本次分析时保持一致性或修正错误。
                     """.stripIndent(),
-                    styleNote, ticker, best.date(),
-                    summaryPreview != null ? summaryPreview : "无",
-                    sentiment != null ? sentiment : "neutral",
-                    rawRet,
-                    best.reflection() != null ? best.reflection() : "无");
+                    esc(styleNote), ticker, best.date(),
+                    esc(summaryPreview != null ? summaryPreview : "无"),
+                    esc(sentiment != null ? sentiment : "neutral"),
+                    esc(rawRet),
+                    esc(best.reflection() != null ? best.reflection() : "无"));
             }
         } catch (Exception e) {
             LOG.debug("Failed to parse analyst reports for {} {}: {}", ticker, role, e.getMessage());
@@ -344,15 +344,20 @@ public final class DiagnosisMemory {
         return lastReflections.get(MemoryFileIO.key(ticker, investStyle));
     }
 
+    /** Escape % in LLM-generated text to prevent String.format() from choking. */
+    private static String esc(Object s) {
+        return s != null ? s.toString().replace("%", "%%") : "";
+    }
+
     private String formatFull(PastEntry e) {
         return String.format("[%s | %s | %s | %s | %s | %s | %s]\n决策: %s\n反思: %s",
             e.date(), e.ticker(), e.investStyle() != null ? e.investStyle() : "-",
-            e.decision(), e.rawReturn() != null ? e.rawReturn() : "pending",
-            e.alphaReturn() != null ? e.alphaReturn() : "-",
-            e.holdingDays() != null ? e.holdingDays() : "-",
-            e.reasoning() != null && e.reasoning().length() > 200
-                ? e.reasoning().substring(0, 200) + "..." : e.reasoning(),
-            e.reflection() != null ? e.reflection() : "无");
+            e.decision(), esc(e.rawReturn() != null ? e.rawReturn() : "pending"),
+            esc(e.alphaReturn() != null ? e.alphaReturn() : "-"),
+            esc(e.holdingDays() != null ? e.holdingDays() : "-"),
+            esc(e.reasoning() != null && e.reasoning().length() > 200
+                ? e.reasoning().substring(0, 200) + "..." : e.reasoning()),
+            esc(e.reflection() != null ? e.reflection() : "无"));
     }
 
     private String formatFullWithStyle(PastEntry e) {
@@ -361,19 +366,19 @@ public final class DiagnosisMemory {
             : "";
         return String.format("[%s | %s%s | %s | %s | %s | %s]\n决策: %s\n反思: %s",
             e.date(), e.ticker(), tag,
-            e.decision(), e.rawReturn() != null ? e.rawReturn() : "pending",
-            e.alphaReturn() != null ? e.alphaReturn() : "-",
-            e.holdingDays() != null ? e.holdingDays() : "-",
-            e.reasoning() != null && e.reasoning().length() > 200
-                ? e.reasoning().substring(0, 200) + "..." : e.reasoning(),
-            e.reflection() != null ? e.reflection() : "无");
+            e.decision(), esc(e.rawReturn() != null ? e.rawReturn() : "pending"),
+            esc(e.alphaReturn() != null ? e.alphaReturn() : "-"),
+            esc(e.holdingDays() != null ? e.holdingDays() : "-"),
+            esc(e.reasoning() != null && e.reasoning().length() > 200
+                ? e.reasoning().substring(0, 200) + "..." : e.reasoning()),
+            esc(e.reflection() != null ? e.reflection() : "无"));
     }
 
     private String formatReflectionOnly(PastEntry e) {
         String tag = String.format("[%s | %s | %s | %s | %s]",
             e.date(), e.ticker(), e.decision(),
-            e.rawReturn() != null ? e.rawReturn() : "pending",
-            e.investStyle() != null ? e.investStyle() : "-");
+            esc(e.rawReturn() != null ? e.rawReturn() : "pending"),
+            esc(e.investStyle() != null ? e.investStyle() : "-"));
         if (e.reflection() != null) return tag + "\n" + e.reflection();
         String preview = e.reasoning() != null ? e.reasoning() : "";
         return tag + "\n" + (preview.length() > 200 ? preview.substring(0, 200) + "..." : preview);

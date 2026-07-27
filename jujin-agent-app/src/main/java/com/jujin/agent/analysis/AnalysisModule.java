@@ -11,11 +11,14 @@ import com.jujin.agent.backtest.*;
 import com.jujin.agent.data.store.LocalDataStore;
 import com.jujin.agent.app.ConfigBootstrap;
 import com.jujin.agent.scheduler.ScheduleManager;
+import com.jujin.freeway.flow.FlowDriver;
+import com.jujin.freeway.flow.FlowDriverDefault;
 import com.jujin.freeway.http.route.Route;
 import com.jujin.freeway.ioc.Binder;
 import com.jujin.freeway.ioc.Container;
 import com.jujin.freeway.ioc.ModuleEx;
 import com.jujin.freeway.ioc.RuntimeHook;
+import java.util.concurrent.Executors;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -37,6 +40,7 @@ public final class AnalysisModule implements ModuleEx {
         // ── IoC bindings (always available, no LLM dependency) ─
         b.bind(DiagnosisMemory.class).to(DiagnosisMemory.class);
         b.bind(DiagnosisStoreV2.class).to(DiagnosisStoreV2.class);
+        b.bind(InvestStyleProfile.class).to(InvestStyleProfile.defaultProfile());
         b.bind(DiagnosisFreshness.class).to(DiagnosisFreshness.class);
         b.bind(BatchDiagnosisService.class).to(BatchDiagnosisService.class);
         b.bind(BatchScoreEngine.class).to(BatchScoreEngine.class);
@@ -57,6 +61,10 @@ public final class AnalysisModule implements ModuleEx {
             .to(com.jujin.agent.backtest.KlineMarketDataAccessFactory.class);
         b.bind(PortfolioService.class).to(PortfolioService.class);
         b.bind(LocalDataStore.class).to(LocalDataStore.class);
+
+        // Override default FlowDriver with virtual-thread executor for parallel DAG nodes
+        b.contribute(FlowDriver.class).add("default",
+            new FlowDriverDefault(null, Executors.newVirtualThreadPerTaskExecutor()));
 
         // ═══════════════════════════════════════════════════════
         // Routes — always available (no LLM dependency)

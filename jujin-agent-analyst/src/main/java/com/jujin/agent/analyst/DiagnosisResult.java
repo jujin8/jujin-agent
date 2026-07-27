@@ -45,4 +45,14 @@ public record DiagnosisResult(
         String sentiment,
         int confidence
     ) {}
+
+    /** Creates a failed result — used when DAG execution throws. */
+    public static DiagnosisResult failed(String ticker, String market, String error) {
+        return new DiagnosisResult(
+            ticker, ticker + "@" + market,
+            java.time.LocalDate.now().toString(),
+            Decision.HOLD, BigDecimal.ZERO,
+            error != null ? "诊断失败: " + error : "诊断失败: 未知错误",
+            List.of(), "", "", "", "", BigDecimal.ZERO, null);
+    }
 }

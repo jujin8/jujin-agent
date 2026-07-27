@@ -1,5 +1,6 @@
 package com.jujin.agent.data;
 
+import com.jujin.agent.data.model.NewsArticle;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
@@ -46,7 +47,7 @@ class NewsClientTest {
     @Test
     void formatArticlesReturnsText() {
         var articles = List.of(
-            new NewsClient.NewsArticle("测试标题", "测试摘要内容", "测试来源",
+            new NewsArticle("测试标题", "测试摘要内容", "测试来源",
                 java.time.LocalDate.now(), "http://example.com/test"));
         String text = NewsClient.formatArticles(articles);
         assertNotNull(text);

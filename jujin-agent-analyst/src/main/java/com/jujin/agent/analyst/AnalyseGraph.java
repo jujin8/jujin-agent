@@ -141,7 +141,12 @@ public final class AnalyseGraph implements DiagnosisEngine {
                     eventBus.publish(new AgentEvent.DiagnosisFailed(code, e.getMessage()));
                     eventBus.publish(new MetricEvent.DiagnosisFailure(code, market.name(), e.getMessage()));
                 }
-                throw e;
+                // Send error SSE event before returning (avoid SSE disconnect)
+                if (listener != null) {
+                    listener.onEvent(DiagnosisEvent.error("pm", "诊断失败",
+                        100, e.getMessage() != null ? e.getMessage() : "未知错误"));
+                }
+                return DiagnosisResult.failed(code, market.name(), e.getMessage());
             }
             var result = resultAssembler.build(code, ctx, mode);
             if (listener != null) listener.onEvent(DiagnosisEvent.result(result));
