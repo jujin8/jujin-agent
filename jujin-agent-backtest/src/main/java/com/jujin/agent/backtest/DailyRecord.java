@@ -1,6 +1,7 @@
 package com.jujin.agent.backtest;
 
 import com.jujin.agent.backtest.trade.Order;
+import com.jujin.agent.backtest.trade.AdjustType;
 import com.jujin.agent.backtest.PortfolioManager.ExitFill;
 
 import java.time.LocalDate;
@@ -58,6 +59,18 @@ public record DailyRecord(
         m.put("positionValue", Math.round(positionValue / b * 10000) / 10000.0);
         m.put("fees", Math.round(fees / b * 100000) / 100000.0);
         m.put("positionCount", positions.size());
+        // 日级信号：有买卖直接反映，持仓无操作则为 HOLD
+        String daySignal;
+        if (!orders.isEmpty()) {
+            boolean hasBuy = orders.stream().anyMatch(o -> o instanceof Order.Enter
+                || (o instanceof Order.Adjust a && a.type() == AdjustType.ADD));
+            daySignal = hasBuy ? "BUY" : "SELL";
+        } else if (!positions.isEmpty()) {
+            daySignal = "HOLD";
+        } else {
+            daySignal = "IDLE";
+        }
+        m.put("signal", daySignal);
         if (!orders.isEmpty()) {
             m.put("orders", orders.stream().map(this::orderToJson).toList());
         }
@@ -72,6 +85,7 @@ public record DailyRecord(
         switch (o) {
             case Order.Enter e -> {
                 m.put("type", "ENTER");
+                m.put("signal", "BUY");
                 m.put("code", e.code());
                 m.put("name", e.name());
                 // 从持仓中取实际执行股数（策略订单 shares 可能为 0，由 PM 计算）
@@ -84,6 +98,7 @@ public record DailyRecord(
             }
             case Order.Exit x -> {
                 m.put("type", "EXIT");
+                m.put("signal", "SELL");
                 m.put("code", x.code());
                 m.put("reason", x.reason().name());
                 m.put("detail", x.detail());
@@ -99,6 +114,7 @@ public record DailyRecord(
             }
             case Order.Adjust a -> {
                 m.put("type", "ADJUST");
+                m.put("signal", a.type() == AdjustType.ADD ? "ADD" : "REDUCE");
                 m.put("code", a.code());
                 m.put("delta", Math.round(a.deltaRatio() * 100) / 100.0);
                 m.put("direction", a.type().name());

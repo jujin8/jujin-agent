@@ -20,7 +20,7 @@ public final class MomentumStrategyDef {
     public static final String LABEL = "动量型";
     public static final String DESCRIPTION = "趋势跟随+热点追逐+去弱留强:偏小市值弹性";
     public static final int SUGGESTED_DAYS = 40;
-    public static final String BENCHMARK = "000905";
+    public static final String BENCHMARK = "399006"; // 创业板指
 
     public static final double[] WEIGHTS_4D = {0.28, 0.20, 0.32, 0.20};
 
