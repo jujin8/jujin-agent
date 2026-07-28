@@ -19,9 +19,12 @@ import org.slf4j.LoggerFactory;
 
 import java.time.LocalDate;
 import java.util.*;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.Executors;
 import java.util.stream.Collectors;
+
+import static java.util.Collections.unmodifiableMap;
 
 /**
  * 评分驱动信号源 — 基于 {@link FactorEngine} 多因子模型生成选股信号。
@@ -35,6 +38,14 @@ import java.util.stream.Collectors;
 public final class ScoringSignalProvider implements SignalProvider {
 
     private static final Logger LOG = LoggerFactory.getLogger("com.jujin.agent.backtest");
+
+    /** Factor name → Factor 静态映射，避免 toStockFactors 中重复遍历 Factor.values()。 */
+    private static final Map<String, Factor> FACTOR_BY_NAME;
+    static {
+        var m = new HashMap<String, Factor>();
+        for (var f : Factor.values()) m.put(f.name(), f);
+        FACTOR_BY_NAME = unmodifiableMap(m);
+    }
 
     private final TradingStrategy strategy;
     private final StockInfoIndex stockInfoIndex;
@@ -236,44 +247,57 @@ public final class ScoringSignalProvider implements SignalProvider {
         return allFactors;
     }
 
-    /** 虚拟线程并行评分。每批 500 只。 */
+    /** 虚拟线程并行评分。预加载元信息 + 预过滤 + 单 executor 全量提交。 */
     private java.util.Queue<Map.Entry<StockScore, Double>> runParallelScoring(
             List<Map.Entry<String, Map<String, Double>>> entries, StrategyDef def, LocalDate asOf) {
+        // 一次性预加载全市场元信息，避免每只股票独立查库/K线文件
+        var metaAll = precomputedStore != null ? precomputedStore.getAllMetaForDate(asOf) : Map.<String, PrecomputedFactorStore.MetaRow>of();
+        var fundCache = new ConcurrentHashMap<String, List<String>>();
         var scored = new ConcurrentLinkedQueue<Map.Entry<StockScore, Double>>();
-        int batchSize = 500;
-        for (int bs = 0; bs < entries.size(); bs += batchSize) {
-            int end = Math.min(bs + batchSize, entries.size());
-            try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
-                for (int i = bs; i < end; i++) {
-                    String code = entries.get(i).getKey();
-                    Map<String, Double> rawFactors = entries.get(i).getValue();
-                    executor.execute(() -> {
-                        var entry = scoreOneStock(code, rawFactors, def, asOf);
-                        if (entry != null) scored.add(entry);
-                    });
+        try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
+            for (var entry : entries) {
+                String code = entry.getKey();
+                // 预过滤：基于预计算元信息的快速拦截，避免 VT 创建和 fundCache 查询
+                var meta = metaAll.get(code);
+                if (meta != null) {
+                    if (meta.isSt()) continue;
+                    if (!meta.tradeable()) continue;
+                    if (!meta.liquid()) continue;
                 }
+                Map<String, Double> rawFactors = entry.getValue();
+                executor.execute(() -> {
+                    var result = scoreOneStock(code, rawFactors, def, asOf, fundCache);
+                    if (result != null) scored.add(result);
+                });
             }
         }
         return scored;
     }
 
-    /** 对单只股票执行筛选→评分，通过所有筛选后返回评分条目。 */
+    /** 对单只股票执行因子→评分，元信息/流动性已在 {@link #runParallelScoring} 预滤。 */
     private AbstractMap.SimpleEntry<StockScore, Double> scoreOneStock(
-            String code, Map<String, Double> rawFactors, StrategyDef def, LocalDate asOf) {
+            String code, Map<String, Double> rawFactors, StrategyDef def, LocalDate asOf,
+            ConcurrentHashMap<String, List<String>> fundCache) {
         try {
             var identity = stockInfoIndex.getIdentity(code);
             if (identity == null) return null;
-            if (UniverseFilter.defaultFilter().isStStock(identity.name())) return null;
-            if (!UniverseFilter.defaultFilter().isLiquid(code, asOf, klineStore)) return null;
-            if (def == StrategyDef.VALUE && !qualityGateOk(code, asOf)) return null;
-            if (def == StrategyDef.VALUE && !scaleGateOk(code, asOf)) return null;
-            if (def == StrategyDef.MOMENTUM && !momentumGateOk(code, asOf)) return null;
+
+            // 一次查询基本面数据，三个闸门复用
+            List<String> fundLines = null;
+            if (def == StrategyDef.VALUE || def == StrategyDef.MOMENTUM) {
+                fundLines = fundCache.computeIfAbsent(code, k -> finDataStore.queryHistory(k, asOf, 90, 8));
+            }
+            if (def == StrategyDef.VALUE) {
+                if (!qualityGateOk(fundLines)) return null;
+                if (!scaleGateOk(fundLines)) return null;
+            }
+            if (def == StrategyDef.MOMENTUM && !momentumGateOk(fundLines)) return null;
 
             var factors = toStockFactors(rawFactors);
             if (factors.available() < 3) return null;
 
             double custom = def.score(factors);
-            var ss = buildScore(factors, identity);
+            var ss = buildScore(factors, identity, def);
             return new AbstractMap.SimpleEntry<>(ss, custom);
         } catch (Exception e) {
             LOG.warn("评分异常 {}: {}", code, e.getMessage());
@@ -281,16 +305,16 @@ public final class ScoringSignalProvider implements SignalProvider {
         }
     }
 
-    /** 从因子构建 StockScore。 */
-    private static StockScore buildScore(StockFactors factors, StockIdentity identity) {
+    /** 从因子构建 StockScore。仅计算当前策略分，其余填充中性 50。 */
+    private static StockScore buildScore(StockFactors factors, StockIdentity identity, StrategyDef def) {
         double tech = factors.get(Factor.MOMENTUM);
         double fund = mean(factors, Factor.ROE, Factor.GROSS_MARGIN,
             Factor.NET_MARGIN, Factor.STABILITY, Factor.CURRENT_RATIO);
         double sent = factors.get(Factor.SENTIMENT);
         double flow = factors.get(Factor.FLOW);
-        double vs = StrategyDef.VALUE.score(factors);
-        double ms = StrategyDef.MOMENTUM.score(factors);
-        double gs = StrategyDef.GARP.score(factors);
+        double vs = (def == StrategyDef.VALUE) ? StrategyDef.VALUE.score(factors) : 50;
+        double ms = (def == StrategyDef.MOMENTUM) ? StrategyDef.MOMENTUM.score(factors) : 50;
+        double gs = (def == StrategyDef.GARP) ? StrategyDef.GARP.score(factors) : 50;
         double valScore = cheapness(factors);
         double roadmap = factors.has(Factor.ROADMAP) ? factors.get(Factor.ROADMAP) : 10;
         return new StockScore(identity.code(), identity.name(),
@@ -300,14 +324,8 @@ public final class ScoringSignalProvider implements SignalProvider {
     private static StockFactors toStockFactors(Map<String, Double> raw) {
         var map = new EnumMap<Factor, Double>(Factor.class);
         for (var e : raw.entrySet()) {
-            var key = e.getKey();
-            // Factor.valueOf 抛 IllegalArgumentException，先检查减少异常开销
-            for (var f : Factor.values()) {
-                if (f.name().equals(key)) {
-                    map.put(f, e.getValue());
-                    break;
-                }
-            }
+            Factor f = FACTOR_BY_NAME.get(e.getKey());
+            if (f != null) map.put(f, e.getValue());
         }
         return StockFactors.of(map);
     }
@@ -318,12 +336,12 @@ public final class ScoringSignalProvider implements SignalProvider {
      *   2. 利润崩塌 (YoY -30%×2) → 在变烂, 排除
      *   3. 现金质量 < 0.3 → 利润无现金支撑, 排除
      *   4. 杠杆 > 10 倍 → 高杠杆赌博, 排除
+     * @param fundLines 预查询的财务数据行（JSONL 格式），null 或空时放行
      */
-    private boolean qualityGateOk(String code, LocalDate asOf) {
-        var lines = finDataStore.queryHistory(code, asOf, 90, 8);
-        if (lines.size() < 2) return true;
+    private boolean qualityGateOk(List<String> fundLines) {
+        if (fundLines == null || fundLines.size() < 2) return true;
         try {
-            var quarters = parseQuarterlyData(lines);
+            var quarters = parseQuarterlyData(fundLines);
             if (quarters.size() < 2) return true;
             var latest = quarters.get(quarters.size() - 1);
             return checkRoeLayer(quarters, latest)
@@ -331,7 +349,7 @@ public final class ScoringSignalProvider implements SignalProvider {
                 && checkCashQuality(latest)
                 && checkLeverage(latest);
         } catch (Exception e) {
-            LOG.warn("基本面质量闸门异常 {}: {}, 放行通过", code, e.getMessage());
+            LOG.warn("基本面质量闸门异常: {}", e.getMessage());
             return true;
         }
     }
@@ -404,12 +422,12 @@ public final class ScoringSignalProvider implements SignalProvider {
     /**
      * 动量策略轻量质量闸门 — 排除亏损股和高杠杆垃圾股，
      * 但不做深度基本面审查(保持趋势跟随的敏捷性)。
+     * @param fundLines 预查询的财务数据行（JSONL 格式），null 或空时放行
      */
-    private boolean momentumGateOk(String code, LocalDate asOf) {
-        var lines = finDataStore.queryHistory(code, asOf, 90, 4);
-        if (lines.size() < 1) return true; // 无数据不拦截
+    private boolean momentumGateOk(List<String> fundLines) {
+        if (fundLines == null || fundLines.size() < 1) return true; // 无数据不拦截
         try {
-            for (String line : lines.subList(0, Math.min(2, lines.size()))) {
+            for (String line : fundLines.subList(0, Math.min(2, fundLines.size()))) {
                 var o = com.jujin.freeway.commons.json.JsonUtils.parseObject(line);
                 if (o == null) continue;
                 Double roe = dbl(o, "roe");
@@ -428,14 +446,14 @@ public final class ScoringSignalProvider implements SignalProvider {
     /**
      * 价值策略规模闸门 — 需连续两年营收>50亿,防止一次性暴利小微盘混入。
      * 无数据时不拦截(回退到因子层面由SCALE权重判断)。
+     * @param fundLines 预查询的财务数据行（JSONL 格式），null 或空时放行
      */
-    private boolean scaleGateOk(String code, LocalDate asOf) {
-        var lines = finDataStore.queryHistory(code, asOf, 90, 8);
-        if (lines.size() < 2) return true;
+    private boolean scaleGateOk(List<String> fundLines) {
+        if (fundLines == null || fundLines.size() < 2) return true;
         try {
             // 找最近两份年报的营收
             var annualRevs = new ArrayList<Double>();
-            for (String line : lines) {
+            for (String line : fundLines) {
                 var o = com.jujin.freeway.commons.json.JsonUtils.parseObject(line);
                 String ds = o.getString("reportDate");
                 if (ds == null) continue;
@@ -452,7 +470,7 @@ public final class ScoringSignalProvider implements SignalProvider {
                 if (rev < 10_000_000_000.0) return false;
             }
             return true;
-        } catch (Exception e) { LOG.warn("规模闸门异常 {}: {}, 放行通过", code, e.getMessage()); return true; }
+        } catch (Exception e) { return true; }
     }
 
     private static double dbl(com.jujin.freeway.commons.json.JsonObject o, String k) {
@@ -464,17 +482,25 @@ public final class ScoringSignalProvider implements SignalProvider {
     /** 价值型: 行业内PE/PB标准化 — 银行5x和芯片50x不可直接比较。 */
     private void applyIndustryNormalization(ArrayList<Map.Entry<StockScore, Double>> scored) {
         // 按概念标签分组, 计算每组中位数
+        // 先一次性获取所有股票的标签，避免重复调用 getConceptTags
+        var codeTags = new HashMap<String, List<String>>(scored.size());
         Map<String, List<Double>> tagScores = new HashMap<>();
         for (var e : scored) {
-            var tags = sectorHeatService.getConceptTags(e.getKey().code());
-            if (tags.isEmpty()) continue;
+            var code = e.getKey().code();
+            var tags = codeTags.get(code);
+            if (tags == null) {
+                tags = sectorHeatService.getConceptTags(code);
+                if (tags.isEmpty()) continue;
+                codeTags.put(code, tags);
+            }
             String primary = tags.get(0); // 第一个概念标签作为主行业
             tagScores.computeIfAbsent(primary, k -> new ArrayList<>()).add(e.getValue());
         }
         // 组内标准化: 偏离中位数超过15%的部分打折
         for (var e : scored) {
-            var tags = sectorHeatService.getConceptTags(e.getKey().code());
-            if (tags.isEmpty()) continue;
+            var code = e.getKey().code();
+            var tags = codeTags.get(code);
+            if (tags == null || tags.isEmpty()) continue;
             var values = tagScores.get(tags.get(0));
             if (values == null || values.size() < 5) continue;
             values.sort(Double::compareTo);

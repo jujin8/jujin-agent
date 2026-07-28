@@ -233,7 +233,7 @@ public final class PrecomputedFactorStore {
 
     private String dbUrl() {
         return "jdbc:h2:file:" + System.getProperty("user.home")
-            + "/.jujin-agent/store/precomputed;AUTO_SERVER=TRUE;MODE=MySQL";
+            + "/.jujin-agent/store/precomputed;AUTO_SERVER=TRUE;MODE=MySQL;TRACE_LEVEL_FILE=0";
     }
 
     // ═══════════════════════════════════════════════════════════════
@@ -477,6 +477,22 @@ public final class PrecomputedFactorStore {
         }
     }
 
+    /** 一次查询获取某日全部股票的元信息（ST/可交易/流动性），回测评分预筛选用。 */
+    public Map<String, MetaRow> getAllMetaForDate(LocalDate asOf) {
+        try {
+            var rows = db.query(
+                "SELECT code, is_st, tradeable, liquid FROM stock_daily_meta WHERE as_of = :as_of")
+                .param("as_of", asOf)
+                .list(MetaAllEntity.class);
+            var result = new HashMap<String, MetaRow>(rows.size());
+            for (var r : rows) result.put(r.code(), new MetaRow(r.isSt(), r.tradeable(), r.liquid()));
+            return result;
+        } catch (Exception e) {
+            LOG.debug("getAllMetaForDate failed {}: {}", asOf, e.getMessage());
+            return Map.of();
+        }
+    }
+
     /** 检查某股票某日期是否已预计算。 */
     public boolean hasFactors(String code, LocalDate asOf) {
         return db.query("SELECT COUNT(*) FROM precomputed_factors WHERE code = :code AND as_of = :as_of")
@@ -711,4 +727,10 @@ public final class PrecomputedFactorStore {
     public record PriceRow(double closePrice, double openPrice) {}
 
     public record PriceEntity(String code, double closePrice, double openPrice) {}
+
+    /** 批量元信息查询 — H2 结果行。 */
+    public record MetaAllEntity(String code, boolean isSt, boolean tradeable, boolean liquid) {}
+
+    /** 批量元信息查询 — 应用层结果。 */
+    public record MetaRow(boolean isSt, boolean tradeable, boolean liquid) {}
 }

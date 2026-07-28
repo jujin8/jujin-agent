@@ -70,7 +70,7 @@ public final class AgentConfigLoader implements ConfigLoader {
         // ── H2 embedded DB defaults (only if not already configured) ──
         Path dbPath = StoragePaths.ROOT.resolve(StoragePaths.STORE_FUNDAMENTALS);
         merged.putIfAbsent("freeway.db.url",
-            "jdbc:h2:file:" + dbPath + ";AUTO_SERVER=TRUE;MODE=MySQL");
+            "jdbc:h2:file:" + dbPath + ";MODE=MySQL");
         merged.putIfAbsent("freeway.db.username", "sa");
         merged.putIfAbsent("freeway.db.password", "");
 

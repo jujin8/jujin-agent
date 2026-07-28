@@ -83,11 +83,13 @@ public final class KlineMarketDataAccess implements MarketDataAccess {
         var suspensions = new HashMap<String, Boolean>();
         if (precomputedStore != null) {
             var allPrices = precomputedStore.getAllPricesForDate(date);
-            for (String code : stockInfoIndex.allCnCodes()) {
-                var pr = allPrices.get(code);
-                if (pr != null && pr.closePrice() > 0) {
+            // 只遍历有价格数据的股票，其余未出现的一律视为停牌（isSuspended 默认返回 false，
+            // 但 PortfolioManager 中先查 price，price=0 时不会执行操作）
+            for (var entry : allPrices.entrySet()) {
+                String code = entry.getKey();
+                var pr = entry.getValue();
+                if (pr.closePrice() > 0) {
                     prices.put(code, pr.closePrice());
-                    suspensions.put(code, false);
                 } else {
                     suspensions.put(code, true);
                 }

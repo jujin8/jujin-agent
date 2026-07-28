@@ -25,7 +25,7 @@ public final class AgentApp {
         // ── Embedded H2 defaults (only if not explicitly configured) ──
         setDefault("freeway.db.url",
             "jdbc:h2:file:" + System.getProperty("user.home")
-                + "/.jujin-agent/store/fundamentals;AUTO_SERVER=TRUE;MODE=MySQL");
+                + "/.jujin-agent/store/fundamentals;MODE=MySQL");
         setDefault("freeway.db.username", "sa");
         setDefault("freeway.db.password", "");
 

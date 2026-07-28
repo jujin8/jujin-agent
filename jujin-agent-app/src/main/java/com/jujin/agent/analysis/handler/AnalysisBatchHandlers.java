@@ -472,6 +472,8 @@ public final class AnalysisBatchHandlers {
      *
      * <p>读 {@code outputs/backtest/log.jsonl}（JSONL 格式，每行一条摘要，含 runId），
      * 取最后 N 条并倒序返回（最新在前）。
+     *
+     * <p>用 RandomAccessFile 反向 seek，只读文件末尾部分，避免全量加载。
      */
     public static final class BacktestResultsList implements RouteHandler {
         public BacktestResultsList() {}
@@ -483,21 +485,42 @@ public final class AnalysisBatchHandlers {
                     ctx.sendJson(200, Map.of("results", List.of()));
                     return;
                 }
-                var lines = java.nio.file.Files.readAllLines(logFile);
-                // 取最后 N 条，倒序（最新在前）
-                var results = lines.stream()
-                    .skip(Math.max(0, lines.size() - limit))
-                    .map(line -> {
-                        try { return com.jujin.freeway.commons.json.JsonUtils.parse(line); }
-                        catch (Exception e) { return null; }
-                    })
-                    .filter(r -> r != null)
-                    .toList();
-                // 倒序
-                var reversed = new java.util.ArrayList<>(results);
-                java.util.Collections.reverse(reversed);
-                ctx.sendJson(200, Map.of("results", reversed));
+                // 反向 seek 只读末尾部分，每条日志约 200 字节，64KB 可覆盖约 300 条
+                var results = readTailLines(logFile, limit);
+                ctx.sendJson(200, Map.of("results", results));
             } catch (Exception e) { error(ctx, e); }
+        }
+
+        /** 读取 JSONL 文件末尾 N 行，解析为 JSON 对象列表（最新在前）。 */
+        private static List<Object> readTailLines(java.nio.file.Path file, int limit) throws Exception {
+            long fileLen = java.nio.file.Files.size(file);
+            if (fileLen == 0) return List.of();
+            // 读末尾 64KB（足够覆盖绝大多数场景），文件较小时读全部
+            int bufSize = (int) Math.min(fileLen, 65536);
+            try (var raf = new java.io.RandomAccessFile(file.toFile(), "r")) {
+                raf.seek(fileLen - bufSize);
+                byte[] buf = new byte[bufSize];
+                raf.readFully(buf);
+                // 从 buf 中提取行。如果是从中间截断，丢弃第一行（可能不完整）
+                String tail = new String(buf, java.nio.charset.StandardCharsets.UTF_8);
+                String[] allLines = tail.split("\n", -1);
+                int startIdx = (bufSize < fileLen) ? 1 : 0; // 截断位置的第一行可能不完整
+                var lines = new java.util.ArrayList<String>();
+                for (int i = startIdx; i < allLines.length; i++) {
+                    String line = allLines[i].strip();
+                    if (!line.isEmpty()) lines.add(line);
+                }
+                // 取最后 N 条
+                var result = new java.util.ArrayList<Object>();
+                for (int i = Math.max(0, lines.size() - limit); i < lines.size(); i++) {
+                    try {
+                        result.add(com.jujin.freeway.commons.json.JsonUtils.parse(lines.get(i)));
+                    } catch (Exception ignored) {}
+                }
+                // 倒序（最新在前）
+                java.util.Collections.reverse(result);
+                return result;
+            }
         }
     }
 
