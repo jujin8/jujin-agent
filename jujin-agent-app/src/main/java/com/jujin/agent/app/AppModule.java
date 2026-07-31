@@ -18,7 +18,6 @@ import com.jujin.freeway.ioc.*;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.concurrent.CopyOnWriteArrayList;
 
 /**
  * Application facade module — cross-cutting concerns visible at the top level:
@@ -26,8 +25,8 @@ import java.util.concurrent.CopyOnWriteArrayList;
  */
 public final class AppModule implements ModuleEx {
 
-    private static final List<SseEmitter> CONNECTED =
-        new CopyOnWriteArrayList<>();
+    /** SSE 广播器 — 每客户端串行队列 + 虚拟线程消费者（同步发送不阻塞发布线程）。 */
+    static final SseBroadcaster SSE = new SseBroadcaster();
 
     @Override
     public void bind(Binder binder) {
@@ -90,21 +89,25 @@ public final class AppModule implements ModuleEx {
         routes.add(Route.get("/api/metrics", MetricsHandler.class));
 
         // ── SSE event stream ────────────────────────────────
+        // 广播统一走 SseBroadcaster（每客户端串行队列 + 虚拟线程），
+        // 慢客户端不再阻塞发布线程（回测执行线程/诊断线程）。
         binder.contribute(Route.class).add(
             Route.get("/api/events/stream", ctx -> {
                 SseEmitter emitter = null;
                 try {
                     emitter = ctx.sse();
-                    CONNECTED.add(emitter);
-                    emitter.send("{\"type\":\"connected\"}");
+                    SSE.register(emitter);
+                    SSE.broadcast("{\"type\":\"connected\"}");
                     while (!Thread.currentThread().isInterrupted()) {
                         Thread.sleep(15000);
-                        emitter.send("{\"type\":\"heartbeat\"}");
+                        // 客户端断开后消费者线程会清理注册 — 自检退出，避免心跳线程泄漏
+                        if (!SSE.isRegistered(emitter)) break;
+                        SSE.broadcast("{\"type\":\"heartbeat\"}");
                     }
                 } catch (Exception ignored) {
                     // Client disconnected or server shutting down
                 } finally {
-                    if (emitter != null) CONNECTED.remove(emitter);
+                    if (emitter != null) SSE.unregister(emitter);
                 }
             })
         );
@@ -115,19 +118,36 @@ public final class AppModule implements ModuleEx {
             new RuntimeHook() {
                 @Override
                 public void start(Container c) {
-                    c.get(EventBus.class).subscribe(AgentEvent.class, event -> {
-                        String sse = event.toSse();
-                        for (var emitter : CONNECTED) {
-                            try {
-                                emitter.send(sse);
-                            } catch (Exception ignored) {
-                                CONNECTED.remove(emitter);
-                            }
-                        }
+                    var bus = c.get(EventBus.class);
+                    // EventBus 按具体类精确匹配 — 接口订阅永不触发（历史缺陷）。
+                    // 必须对每个 record 类型分别订阅。
+                    var handler = (java.util.function.Consumer<AgentEvent>) event -> {
+                        SSE.broadcast(event.toSse());
                         // WebHook notification for diagnosis done / collect done / alerts
                         String msg = toNotify(event);
-                        if (msg != null) c.get(WebhookClient.class).send(msg);
-                    });
+                        if (msg != null) {
+                            try {
+                                var client = c.get(WebhookClient.class);
+                                Thread.ofVirtual().start(() -> {
+                                    try { client.send(msg); } catch (Exception ignored) {}
+                                });
+                            } catch (Exception ignored) {}
+                        }
+                    };
+                    subscribeAgent(bus, handler, AgentEvent.DataCollectStarted.class);
+                    subscribeAgent(bus, handler, AgentEvent.DataCollectProgress.class);
+                    subscribeAgent(bus, handler, AgentEvent.DataCollectDone.class);
+                    subscribeAgent(bus, handler, AgentEvent.DataCollectFailed.class);
+                    subscribeAgent(bus, handler, AgentEvent.DiagnosisStarted.class);
+                    subscribeAgent(bus, handler, AgentEvent.DiagnosisDone.class);
+                    subscribeAgent(bus, handler, AgentEvent.DiagnosisFailed.class);
+                    subscribeAgent(bus, handler, AgentEvent.FreshnessAlert.class);
+                    subscribeAgent(bus, handler, AgentEvent.PriceAlert.class);
+                }
+
+                private void subscribeAgent(EventBus bus, java.util.function.Consumer<AgentEvent> handler,
+                                            Class<? extends AgentEvent> type) {
+                    bus.subscribe(type, handler::accept);
                 }
 
                 private String toNotify(AgentEvent event) {
@@ -162,6 +182,133 @@ public final class AppModule implements ModuleEx {
                 }
             }
         ).before("data.warmup");
+
+        // ── 回测 / 评分域事件 → SSE + WebHook（EventBus 事件化） ──
+        binder.contribute(RuntimeHook.class).add(
+            "backtest.events",
+            new RuntimeHook() {
+                private com.jujin.agent.analysis.event.ProgressEventsPublisher publisher;
+
+                @Override
+                public void start(Container c) {
+                    var bus = c.get(EventBus.class);
+                    // 预计算/批量评分进度 → 事件（2s 采样节流, 零侵入 strategy 模块）
+                    publisher = new com.jujin.agent.analysis.event.ProgressEventsPublisher(
+                        bus, c.get(com.jujin.agent.strategy.BatchDiagnosisService.class));
+                    publisher.start();
+                    bus.subscribe(com.jujin.agent.backtest.BacktestEvents.Started.class,
+                        e -> SSE.broadcast(sseJson(e)));
+                    bus.subscribe(com.jujin.agent.backtest.BacktestEvents.Progress.class,
+                        e -> SSE.broadcast(sseJson(e)));
+                    bus.subscribe(com.jujin.agent.backtest.BacktestEvents.Completed.class,
+                        e -> {
+                            SSE.broadcast(sseJson(e));
+                            notify(c, "回测完成: " + e.strategyId() + " 收益 "
+                                + Math.round(e.metrics().totalReturn() * 10000) / 100.0 + "%");
+                        });
+                    bus.subscribe(com.jujin.agent.backtest.BacktestEvents.Failed.class,
+                        e -> {
+                            SSE.broadcast(sseJson(e));
+                            notify(c, "回测失败: " + e.runId() + " — " + e.error());
+                        });
+                    bus.subscribe(com.jujin.agent.backtest.BacktestEvents.OrderExecuted.class,
+                        e -> SSE.broadcast(sseJson(e)));
+                    bus.subscribe(com.jujin.agent.analysis.event.AnalysisEvents.BatchScoresReady.class,
+                        e -> {
+                            SSE.broadcast(sseJson(e));
+                            notify(c, "批量评分完成: " + e.totalScored() + " 只");
+                        });
+                    bus.subscribe(com.jujin.agent.analysis.event.AnalysisEvents.PrecomputeCompleted.class,
+                        e -> {
+                            SSE.broadcast(sseJson(e));
+                            notify(c, "预计算完成(" + e.kind() + "): " + e.from() + " ~ " + e.to());
+                        });
+                    bus.subscribe(com.jujin.agent.analysis.event.AnalysisEvents.PrecomputeFailed.class,
+                        e -> {
+                            SSE.broadcast(sseJson(e));
+                            notify(c, "预计算失败(" + e.kind() + "): " + e.error());
+                        });
+                    bus.subscribe(com.jujin.agent.analysis.event.AnalysisEvents.PrecomputeProgress.class,
+                        e -> SSE.broadcast(sseJson(e)));
+                    bus.subscribe(com.jujin.agent.analysis.event.AnalysisEvents.BatchStatusChanged.class,
+                        e -> SSE.broadcast(sseJson(e)));
+                }
+
+                @Override
+                public void stop(Container c) {
+                    if (publisher != null) publisher.close();  // 停采样线程（RuntimeHook.stop 经 shutdown hook 触发）
+                    SSE.close();  // 停 SSE 消费者线程
+                }
+
+                /** WebHook 异步发送 — 不阻塞发布线程（回测 VT / 预计算 VT）。 */
+                private void notify(Container c, String msg) {
+                    try {
+                        var client = c.get(WebhookClient.class);
+                        Thread.ofVirtual().start(() -> {
+                            try { client.send(msg); } catch (Exception ignored) {}
+                        });
+                    } catch (Exception ignored) {}
+                }
+
+                private String sseJson(Object event) {
+                    var m = new java.util.LinkedHashMap<String, Object>();
+                    switch (event) {
+                        case com.jujin.agent.backtest.BacktestEvents.Started e -> {
+                            m.put("type", "backtest.started");
+                            m.put("runId", e.runId()); m.put("strategyId", e.strategyId());
+                            m.put("totalDays", e.totalDays());
+                            m.put("start", e.start().toString()); m.put("end", e.end().toString());
+                        }
+                        case com.jujin.agent.backtest.BacktestEvents.Progress e -> {
+                            m.put("type", "backtest.progress");
+                            m.put("runId", e.runId()); m.put("strategyId", e.strategyId());
+                            m.put("currentDay", e.currentDay()); m.put("totalDays", e.totalDays());
+                            m.put("date", e.date().toString());
+                        }
+                        case com.jujin.agent.backtest.BacktestEvents.Completed e -> {
+                            m.put("type", "backtest.completed");
+                            m.put("runId", e.runId()); m.put("strategyId", e.strategyId());
+                            m.put("metrics", e.metrics().toJson());
+                        }
+                        case com.jujin.agent.backtest.BacktestEvents.Failed e -> {
+                            m.put("type", "backtest.failed");
+                            m.put("runId", e.runId()); m.put("strategyId", e.strategyId());
+                            m.put("error", e.error());
+                        }
+                        case com.jujin.agent.backtest.BacktestEvents.OrderExecuted e -> {
+                            m.put("type", "backtest.order");
+                            m.put("runId", e.runId()); m.put("date", e.date().toString());
+                            m.put("orders", e.orders().size()); m.put("nav", e.nav());
+                        }
+                        case com.jujin.agent.analysis.event.AnalysisEvents.BatchScoresReady e -> {
+                            m.put("type", "batch.scores.ready");
+                            m.put("date", e.date().toString());
+                            m.put("totalScored", e.totalScored()); m.put("topCount", e.topCount());
+                        }
+                        case com.jujin.agent.analysis.event.AnalysisEvents.PrecomputeCompleted e -> {
+                            m.put("type", "precompute.completed");
+                            m.put("kind", e.kind());
+                            m.put("from", e.from().toString()); m.put("to", e.to().toString());
+                        }
+                        case com.jujin.agent.analysis.event.AnalysisEvents.PrecomputeFailed e -> {
+                            m.put("type", "precompute.failed");
+                            m.put("kind", e.kind()); m.put("error", e.error());
+                        }
+                        case com.jujin.agent.analysis.event.AnalysisEvents.PrecomputeProgress e -> {
+                            m.put("type", "precompute.progress");
+                            m.put("kind", e.kind()); m.put("done", e.done()); m.put("total", e.total());
+                        }
+                        case com.jujin.agent.analysis.event.AnalysisEvents.BatchStatusChanged e -> {
+                            m.put("type", "batch.status");
+                            m.put("running", e.running());
+                            m.put("status", e.status()); m.put("totalScored", e.totalScored());
+                        }
+                        default -> {}
+                    }
+                    return com.jujin.freeway.commons.json.JsonUtils.stringify(m);
+                }
+            }
+        );
 
         // ── Unified error handling ──────────────────────────
         binder.contribute(ExceptionMapper.class).add((ctx, ex) -> {

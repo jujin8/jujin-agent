@@ -31,6 +31,7 @@ import java.util.Map;
              Fa.Batch.class, Fa.Latest.class, Fa.HealthAll.class,
              Fa.AnalysisStats.class, Fa.Recent.class,
              Fa.Profile.class, Fa.Data.class,
+             Fa.Score.class,
              Fa.PcFactor.class, Fa.PcTech.class,
              Fa.PcReady.class, Fa.PcStatus.class, Fa.PcReset.class,
              Fa.Calibrate.class, Fa.Weights.class,
@@ -287,6 +288,96 @@ public class Fa implements Runnable {
             for (String item : items)
                 println("  " + extractStr(item, "code") + "  " + extractStr(item, "screenerName")
                     + "  得分: " + extractStr(item, "score") + "  " + extractStr(item, "reason"));
+        }
+    }
+
+    @Command(name = "score", description = "单只股票多策略评分 + 因子明细",
+             helpCommand = true)
+    static class Score implements Runnable {
+        @CommandLine.Parameters(paramLabel = "CODE", description = "股票代码") String code;
+        @CommandLine.Option(names = {"-s", "--strategy"},
+            description = "筛选策略: aigu/value/momentum/garp")
+        String strategy;
+        @Override public void run() {
+            var r = ApiClient.strategyScore(code, strategy);
+            if (r == null) { println(RED + "评分失败" + RESET); return; }
+
+            String name = !r.name().isBlank() ? r.name() : code;
+            println(CYAN + BOLD + "━━━ " + name + " (" + code + ") ━━━" + RESET);
+            if (!r.industry().isBlank()) println("行业: " + r.industry());
+            println("");
+
+            // 四策略评分表
+            var scores = r.scores();
+            println(BOLD + "综合评分" + RESET);
+            printScoreBar("艾古  ", scores.getOrDefault("aigu", 0.0));
+            printScoreBar("价值  ", scores.getOrDefault("value", 0.0));
+            printScoreBar("动量  ", scores.getOrDefault("momentum", 0.0));
+            printScoreBar("GARP  ", scores.getOrDefault("garp", 0.0));
+            println("");
+
+            // 路线图
+            println("路线图阶段: " + Math.round(r.roadmapStage()));
+
+            // 因子明细
+            printFactors(r.factors());
+        }
+
+        private void printScoreBar(String label, double v) {
+            int n = Math.min(40, (int) (v / 2.5));
+            var bar = new StringBuilder();
+            for (int i = 0; i < 40; i++) bar.append(i < n ? "█" : "░");
+            String color = v >= 55 ? GREEN : v >= 45 ? YELLOW : RED;
+            println("  " + label + " " + color + String.format("%5.1f", v) + RESET + "  " + bar);
+        }
+
+        @SuppressWarnings("unchecked")
+        private void printFactors(Object factorsObj) {
+            if (!(factorsObj instanceof Map)) return;
+            var factors = (Map<String, Object>) factorsObj;
+
+            // 模式A: 指定了 strategy → factors 是 {count, items: [{factor, weight, intensity, ...}]}
+            if (factors.containsKey("items")) {
+                var items = (List<Map<String, Object>>) factors.get("items");
+                if (items == null || items.isEmpty()) return;
+                println("");
+                println(BOLD + "因子明细 (按权重排序)" + RESET);
+                for (var item : items) {
+                    String fname = String.valueOf(item.getOrDefault("factor", "?"));
+                    double w = toDouble(item.get("weight"));
+                    Object iv = item.get("intensity");
+                    String dir = String.valueOf(item.getOrDefault("direction", ""));
+                    String cat = String.valueOf(item.getOrDefault("category", ""));
+                    if (iv instanceof Double d) {
+                        println(String.format("  %-20s %6.1f  w=%+.3f %s  [%s]",
+                            fname, d, w, dir, cat));
+                    } else {
+                        println(String.format("  %-20s %6s  w=%+.3f %s  [%s]",
+                            fname, "N/A", w, dir, cat));
+                    }
+                }
+                return;
+            }
+
+            // 模式B: 默认摘要 → factors 是 {AIGU: {...}, 技术: {...}, ...}
+            println("");
+            println(BOLD + "核心里程碑因子" + RESET);
+            for (var entry : factors.entrySet()) {
+                println("  " + YELLOW + "▸ " + entry.getKey() + RESET);
+                if (entry.getValue() instanceof Map m) {
+                    var sb = new StringBuilder("    ");
+                    m.forEach((k, v) -> {
+                        if (v instanceof Double d)
+                            sb.append(String.format("%s:%.0f  ", k, d));
+                    });
+                    println(sb.toString().strip());
+                }
+            }
+        }
+
+        private static double toDouble(Object v) {
+            if (v instanceof Number n) return n.doubleValue();
+            return 0;
         }
     }
 
@@ -554,7 +645,18 @@ public class Fa implements Runnable {
                 String runId = extractStr(json, "runId");
                 println("已启动 runId=" + runId + "，等待完成...");
 
-                // 轮询进度
+                // 优先 SSE 订阅等待终态（零延迟; 完成/失败事件驱动）;
+                // 后端无事件（旧构建）或断流/超时 → 回退每秒轮询
+                int sseState = waitBacktestSse(runId);  // 1=完成 2=失败 0=回退轮询
+                if (sseState == 1) {
+                    json = get("/backtest/results/" + runId);
+                    if (json == null) return;
+                    printBacktestResult(json);
+                    return;
+                }
+                if (sseState == 2) return;
+
+                // ── 回退: 轮询进度 ──
                 String lastDate = "";
                 while (true) {
                     try { Thread.sleep(1000); } catch (InterruptedException e) { break; }
@@ -1586,6 +1688,76 @@ public class Fa implements Runnable {
         } catch (Exception e) {
             println(RED + "错误: " + e.getMessage() + RESET);
             return null;
+        }
+    }
+
+    /** 打开 SSE 事件流（长连接）。失败返回 null（调用方回退轮询）。 */
+    static java.io.InputStream openSse() {
+        try {
+            var req = HttpRequest.newBuilder().uri(URI.create(apiBase + "/events/stream"))
+                .timeout(Duration.ofMillis(600_000)).GET().build();
+            var resp = HTTP.send(req, HttpResponse.BodyHandlers.ofInputStream());
+            return resp.statusCode() == 200 ? resp.body() : null;
+        } catch (Exception e) { return null; }
+    }
+
+    /**
+     * 通过 SSE 等待回测终态（按 runId 过滤事件）。
+     *
+     * <p>返回: 1=完成(已收到 completed) 2=失败(已打印错误) 0=需回退轮询
+     * （后端无事件/断流/60s 未见本回测 started/超时）。
+     */
+    static int waitBacktestSse(String runId) {
+        try (var in = openSse()) {
+            if (in == null) return 0;
+            var r = new java.io.BufferedReader(new java.io.InputStreamReader(in));
+            long deadline = System.currentTimeMillis() + 60_000;  // 未见 started 的等待上限
+            StringBuilder frame = null;
+            String line;
+            while (System.currentTimeMillis() < deadline && (line = r.readLine()) != null) {
+                if (line.isEmpty()) {
+                    if (frame != null) {
+                        int st = handleSseFrame(frame.toString(), runId);
+                        // 本回测 started → 正常等待（最长 2h — 多策略/长周期回测可超 10 分钟）
+                        if (st == 3) deadline = System.currentTimeMillis() + 2 * 60 * 60 * 1000L;
+                        if (st == 1 || st == 2) return st;
+                        frame = null;
+                    }
+                } else if (line.startsWith("data: ")) {
+                    if (frame == null) frame = new StringBuilder(line.substring(6));
+                    else frame.append('\n').append(line.substring(6));
+                }
+            }
+            return 0;  // 断流/超时 → 回退轮询
+        } catch (Exception e) { return 0; }
+    }
+
+    /**
+     * 处理一条 SSE data 帧（JSON）。返回: 1=完成 2=失败 3=本回测 started 0=继续。
+     * 仅处理 backtest.* 且 runId 匹配的事件，其余忽略。
+     */
+    static int handleSseFrame(String json, String runId) {
+        String type = extractStr(json, "type");
+        if (type == null || !type.startsWith("backtest.")) return 0;
+        if (!runId.equals(extractStr(json, "runId"))) return 0;  // 过滤其他回测
+        switch (type) {
+            case "backtest.started" -> { return 3; }
+            case "backtest.progress" -> {
+                System.out.print("\r  回测中  " + extractStr(json, "date")
+                    + "  (" + extractStr(json, "currentDay") + "/" + extractStr(json, "totalDays") + ")  ");
+                System.out.flush();
+                return 0;
+            }
+            case "backtest.completed" -> {
+                System.out.println();  // 换行退出进度覆盖
+                return 1;
+            }
+            case "backtest.failed" -> {
+                System.out.println();
+                println(RED + "回测失败: " + extractStr(json, "error") + RESET);
+                return 2;
+            }
+            default -> { return 0; }
         }
     }
 

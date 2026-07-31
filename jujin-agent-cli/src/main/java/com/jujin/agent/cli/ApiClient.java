@@ -9,6 +9,7 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -174,6 +175,42 @@ public final class ApiClient {
             }
             return list;
         } catch (Exception e) { return List.of(); }
+    }
+
+    // ── Strategy Score (single stock) ────────────────────────────
+
+    public record StrategyScoreResult(String code, String name, String industry,
+                                       Map<String, Double> scores,
+                                       Object factors,
+                                       double roadmapStage) {}
+
+    /** GET /api/strategy/score/{code}?strategy=... — 单只股票多策略评分+因子明细。 */
+    public static StrategyScoreResult strategyScore(String code, String strategy) {
+        var path = "/strategy/score/" + encode(code);
+        if (strategy != null && !strategy.isBlank()) path += "?strategy=" + strategy;
+        var json = get(path);
+        if (json == null) return null;
+        try {
+            var obj = JsonUtils.parseObject(json);
+            if (obj == null) return null;
+            var scoresJson = obj.getObject("scores");
+            var scores = new LinkedHashMap<String, Double>();
+            if (scoresJson != null) {
+                scores.put("aigu", ndv(scoresJson.getDouble("aigu")));
+                scores.put("value", ndv(scoresJson.getDouble("value")));
+                scores.put("momentum", ndv(scoresJson.getDouble("momentum")));
+                scores.put("garp", ndv(scoresJson.getDouble("garp")));
+            }
+            Object factorsRaw = obj.containsKey("factors") ? obj.get("factors") : Map.of();
+            return new StrategyScoreResult(
+                nvl(obj.getString("code")), nvl(obj.getString("name")),
+                nvl(obj.getString("industry")), scores,
+                factorsRaw,
+                ndv(obj.getDouble("roadmapStage")));
+        } catch (Exception e) {
+            System.err.println("解析评分结果失败: " + e.getMessage());
+            return null;
+        }
     }
 
     // ── Recommendations ────────────────────────────────────────
