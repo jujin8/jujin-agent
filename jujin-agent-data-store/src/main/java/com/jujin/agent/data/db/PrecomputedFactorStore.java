@@ -316,6 +316,35 @@ public final class PrecomputedFactorStore {
             .execute();
     }
 
+    /** 批量写入市场上下文（预计算用，替代逐日单行写）。幂等。 */
+    public void upsertMarketContextBatch(List<MarketContextRow> rows) {
+        if (rows.isEmpty()) return;
+        try (var conn = java.sql.DriverManager.getConnection(
+                dbUrl(), "sa", "");
+             var stmt = conn.prepareStatement(
+                "MERGE INTO market_context (as_of, timing_score, drawdown_60d, trend_regime,"
+                + " benchmark_change, sector_heat_json) KEY (as_of) VALUES (?, ?, ?, ?, ?, ?)")) {
+            conn.setAutoCommit(false);
+            for (int i = 0; i < rows.size(); i++) {
+                var r = rows.get(i);
+                stmt.setObject(1, r.asOf);
+                stmt.setDouble(2, r.timingScore);
+                stmt.setDouble(3, r.drawdown60d);
+                stmt.setInt(4, r.trendRegime);
+                stmt.setDouble(5, r.benchmarkChange);
+                stmt.setString(6, serializeSectorHeat(r.sectorHeat));
+                stmt.addBatch();
+                if ((i + 1) % 500 == 0 || i == rows.size() - 1) {
+                    stmt.executeBatch();
+                    conn.commit();
+                }
+            }
+        } catch (java.sql.SQLException e) {
+            LOG.error("batch upsert market context failed: {}", e.getMessage(), e);
+            for (var r : rows) upsertMarketContext(r);
+        }
+    }
+
     /** 写入每日股票元信息（ST/可交易/流动性/价格）。 */
     public void upsertStockMeta(String code, LocalDate asOf,
                                  boolean isSt, boolean tradeable, boolean liquid,

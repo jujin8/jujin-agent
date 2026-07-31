@@ -40,7 +40,7 @@ public final class GarpStrategyDef {
         w.put(Factor.EPS_GROWTH, 0.20);  // 14→20：合并原 SECTOR_EARNINGS 权重（底层同源 netProfitYoy）
         w.put(Factor.REV_GROWTH, 0.06);
         // 质量: 提STABILITY过滤盈利波动 (28%→25%)
-        w.put(Factor.ROE, 0.14);
+        w.put(Factor.ROE, 0.03);
         w.put(Factor.TRUE_PROFIT, 0.07);
         w.put(Factor.GROSS_MARGIN, 0.04);
         w.put(Factor.NET_MARGIN, 0.04);
@@ -49,11 +49,11 @@ public final class GarpStrategyDef {
         w.put(Factor.DEBT, -0.02);
         w.put(Factor.DIVIDEND, 0.05);         // 3→5
         // 估值: 提权 (15%→20%)
-        w.put(Factor.PE, -0.14);              // -12→-14
+        w.put(Factor.PE, 0.0);              // -12→-14
         w.put(Factor.PB, -0.08);              // -6→-8
         w.put(Factor.PS, -0.04);              // -3→-4
         // 动量: 适度保留 (13%→10%)
-        w.put(Factor.MOMENTUM, 0.06);
+        w.put(Factor.MOMENTUM, 0.10);
         w.put(Factor.PRICE52W, 0.04);
         w.put(Factor.VOLUME, 0.02);
         w.put(Factor.VOL_PRICE_DIV, 0.0);

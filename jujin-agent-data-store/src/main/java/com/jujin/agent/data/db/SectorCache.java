@@ -16,6 +16,7 @@ import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
+import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * Date-keyed sector/industry performance cache for trend analysis.
@@ -89,9 +90,45 @@ public final class SectorCache extends JsonlCacheBase {
      * @return list of date → sectors entries
      */
     public List<SectorDay> query(String source, String type, LocalDate from, LocalDate to) {
+        // 进程级文件解析缓存：同文件同版本只解析一次（预计算 5534×N 天重复查询时收益显著）
+        var all = queryAllCached(source, type);
+        if (all.isEmpty()) return all;
         var results = new ArrayList<SectorDay>();
+        for (var day : all) {
+            LocalDate d = day.date();
+            if ((from != null && d.isBefore(from)) || (to != null && d.isAfter(to))) continue;
+            results.add(day);
+        }
+        return results;  // all 已按日期降序，过滤保持顺序
+    }
+
+    /** 文件解析缓存: path → (size, mtime, 全量行)。文件更新（size/mtime 变化）自动失效。 */
+    private final ConcurrentHashMap<String, FileCache> parseCache = new ConcurrentHashMap<>();
+    private record FileCache(long size, long mtime, List<SectorDay> allDays) {}
+
+    private List<SectorDay> queryAllCached(String source, String type) {
         Path f = file(source, type);
-        if (!Files.exists(f)) return results;
+        if (!Files.exists(f)) return List.of();
+        String key = f.toString();
+        try {
+            long size = Files.size(f);
+            long mtime = Files.getLastModifiedTime(f).toMillis();
+            var cached = parseCache.get(key);
+            if (cached != null && cached.size == size && cached.mtime == mtime) {
+                return cached.allDays;
+            }
+            var all = parseAll(f);
+            parseCache.put(key, new FileCache(size, mtime, all));
+            return all;
+        } catch (java.io.IOException e) {
+            LOG.warn("SectorCache stat failed for {}_{}: {}", source, type, e.getMessage());
+            return parseAll(f);
+        }
+    }
+
+    /** 全量解析文件（不过滤日期），按日期降序。 */
+    private List<SectorDay> parseAll(Path f) {
+        var results = new ArrayList<SectorDay>();
         try (var stream = Files.lines(f)) {
             stream.map(String::strip)
                 .filter(line -> !line.isBlank())
@@ -102,8 +139,6 @@ public final class SectorCache extends JsonlCacheBase {
                         String ds = obj.getString("date");
                         if (ds == null) return;
                         LocalDate d = LocalDate.parse(ds);
-                        if ((from != null && d.isBefore(from)) || (to != null && d.isAfter(to)))
-                            return;
                         var snapshot = new ArrayList<SectorEntry>();
                         JsonArray arr = obj.getArray("snapshot");
                         if (arr != null) {
@@ -124,7 +159,7 @@ public final class SectorCache extends JsonlCacheBase {
                     }
                 });
         } catch (IOException e) {
-            LOG.warn("SectorCache query failed for {}_{}: {}", source, type, e.getMessage());
+            LOG.warn("SectorCache parse failed for {}: {}", f, e.getMessage());
         }
         // Newest first
         results.sort((a, b) -> b.date().compareTo(a.date()));

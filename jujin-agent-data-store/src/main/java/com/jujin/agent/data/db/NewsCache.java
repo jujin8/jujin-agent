@@ -1,6 +1,7 @@
 package com.jujin.agent.data.db;
 
 import com.jujin.agent.data.DataUtils;
+import com.jujin.agent.data.DatedLine;
 import com.jujin.agent.data.model.NewsArticle;
 import com.jujin.agent.data.StoragePaths;
 import com.jujin.freeway.commons.json.JsonObject;
@@ -73,6 +74,38 @@ public final class NewsCache extends JsonlCacheBase {
         } catch (IOException e) {
             LOG.warn("NewsCache query failed for {}: {}", code, e.getMessage());
         }
+        return results;
+    }
+
+    /**
+     * 读取该股票全部新闻行（按日期升序），供批量预计算一次性加载后在内存中按日期截断。
+     *
+     * <p>对比 {@link #query} 的逐次全文件重读 + 逐行 JSON 解析，
+     * 本方法把成本分摊到每股票一次，高频批量场景（预计算 5534×N 次调用）收益显著。
+     */
+    public List<DatedLine> queryAll(String code) {
+        var results = new ArrayList<DatedLine>();
+        Path f = file(code);
+        if (!Files.exists(f)) return results;
+        try (var lines = Files.lines(f)) {
+            var it = lines.iterator();
+            while (it.hasNext()) {
+                String line = it.next().strip();
+                if (line.isBlank()) continue;
+                try {
+                    JsonObject obj = JsonUtils.parseObject(line);
+                    String ds = obj.getString("date");
+                    if (ds != null) {
+                        results.add(new DatedLine(LocalDate.parse(ds),
+                            obj.getString("title") + " — " + obj.getString("text")));
+                    }
+                } catch (Exception ignored) {}
+            }
+        } catch (IOException e) {
+            LOG.warn("NewsCache queryAll failed for {}: {}", code, e.getMessage());
+        }
+        // 稳定排序：文件按天追加基本有序，防御乱序（同日期保持原序）
+        results.sort(java.util.Comparator.comparing(DatedLine::date));
         return results;
     }
 

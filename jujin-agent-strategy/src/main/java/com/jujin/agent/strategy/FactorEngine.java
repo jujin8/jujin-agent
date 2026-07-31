@@ -6,6 +6,7 @@ import com.jujin.agent.data.StockIdentity;
 import com.jujin.agent.data.FundamentalsRefreshService;
 import com.jujin.agent.data.SectorRSService;
 import com.jujin.agent.data.DabanClient;
+import com.jujin.agent.data.DatedLine;
 import com.jujin.agent.data.HotStocksClient;
 import com.jujin.agent.data.db.FundFlowCache;
 import com.jujin.agent.data.db.FinDataStore;
@@ -109,7 +110,23 @@ public final class FactorEngine {
             asOf.minusDays(LOOKBACK_CALENDAR_DAYS), asOf);
         var fundLines = finDataStore.queryHistory(stock.code(), asOf, 90, 16);
         fundamentalsRefreshService.ensureFresh(stock.code());
-        return computeWithData(stock, asOf, bars, fundLines);
+
+        WindowStats stats = null;
+        double[] closeArr = null, highArr = null, lowArr = null, volArr = null;
+        if (bars != null && !bars.isEmpty()) {
+            int m = bars.size();
+            closeArr = new double[m]; highArr = new double[m]; lowArr = new double[m]; volArr = new double[m];
+            for (int i = 0; i < m; i++) {
+                var b = bars.get(i);
+                closeArr[i] = b.close().doubleValue();
+                highArr[i] = b.high().doubleValue();
+                lowArr[i] = b.low().doubleValue();
+                volArr[i] = b.volume();
+            }
+            stats = WindowStats.scan(closeArr, highArr, lowArr, volArr, m);
+        }
+        return computeWithData(stock, asOf, stats, closeArr, highArr, lowArr, volArr,
+            parseFundLines(fundLines), null, null);
     }
 
     /**
@@ -162,6 +179,24 @@ public final class FactorEngine {
      */
     public Map<LocalDate, StockFactors> computeBatch(StockIdentity stock, List<LocalDate> dates,
                                                       List<String> fundLines, List<KLineBar> allBars) {
+        return computeBatch(stock, dates, fundLines, allBars, null, null);
+    }
+
+    /**
+     * 批量计算 — 支持外部传入预加载的新闻/资金流行（按日期升序）。
+     *
+     * <p>预计算场景下，{@link com.jujin.agent.strategy.FactorPrecomputeService} 每只股票先
+     * {@code loadNewsAll/loadFundFlowAll} 各读一次文件，再逐日内存二分截断，
+     * 替代旧的逐日 {@code newsCache.query/fundFlowCache.query} 全文件重读 + 逐行 JSON 解析
+     * （5534×N×2 次文件读 → 5534×2 次）。
+     *
+     * @param newsLines     预加载新闻（按日期升序），null 时回退逐日缓存查询
+     * @param fundFlowLines 预加载资金流（按日期升序），null 时回退逐日缓存查询
+     */
+    public Map<LocalDate, StockFactors> computeBatch(StockIdentity stock, List<LocalDate> dates,
+                                                      List<String> fundLines, List<KLineBar> allBars,
+                                                      List<DatedLine> newsLines,
+                                                      List<DatedLine> fundFlowLines) {
         if (dates.isEmpty()) return Map.of();
         String code = stock.code();
         LocalDate last = dates.get(dates.size() - 1);
@@ -184,21 +219,42 @@ public final class FactorEngine {
             }
         }
 
-        // 把基本面按 reportDate 排序备用（用于按 asOf 过滤）
-        var sortedFundLines = sortFundLinesByDate(allFundLines);
+        // 把基本面预解析为 Fund 对象列表（每股票一次 JSON 解析，逐日二分截断复用，
+        // 替代旧的逐日重新 parseFund 全部季报）
+        var parsedFunds = parseFundLines(allFundLines);
+
+        // 一次转 double[]（BigDecimal → double，因子计算快 5-10 倍；每股票一次）
+        int m = allBars.size();
+        double[] closeArr = new double[m], highArr = new double[m], lowArr = new double[m];
+        double[] volArr = new double[m];
+        for (int i = 0; i < m; i++) {
+            var b = allBars.get(i);
+            closeArr[i] = b.close().doubleValue();
+            highArr[i] = b.high().doubleValue();
+            lowArr[i] = b.low().doubleValue();
+            volArr[i] = b.volume();
+        }
 
         // 逐日计算（内存操作，无 IO）
         Map<LocalDate, StockFactors> results = new HashMap<>();
         for (LocalDate d : dates) {
             try {
-                // 截取到 d 日的 K 线
-                List<KLineBar> barsUpToD = filterBarsUpTo(allBars, d);
-                if (barsUpToD.isEmpty()) continue;
+                // 截至 d 日的 bar 数（二分，避免未来信息）
+                int n = filterBarsUpToIndex(allBars, d);
+                if (n == 0) continue;
 
-                // 过滤到 d 日可用的基本面（考虑 90 天发布延迟）
-                List<String> fundLinesAsOf = filterFundLinesAsOf(sortedFundLines, d, 90);
+                // 一次扫描窗口统计（全部 K 线因子共享，替代逐因子重复扫描）
+                WindowStats stats = WindowStats.scan(closeArr, highArr, lowArr, volArr, n);
 
-                var sf = computeWithData(stock, d, barsUpToD, fundLinesAsOf);
+                // 过滤到 d 日可用的基本面（考虑 90 天发布延迟，内存二分截断，无 JSON 解析）
+                List<FundLine> fundLinesAsOf = fundLinesUpTo(parsedFunds, d, 90);
+
+                // 截取到 d 日的新闻/资金流（内存二分，无 IO；null 时 computeWithData 回退实时缓存）
+                List<String> newsAsOf = contentUpTo(newsLines, d);
+                List<String> fundFlowAsOf = contentUpTo(fundFlowLines, d);
+
+                var sf = computeWithData(stock, d, stats, closeArr, highArr, lowArr, volArr,
+                    fundLinesAsOf, newsAsOf, fundFlowAsOf);
                 if (sf.available() >= 3) {
                     results.put(d, sf);
                 }
@@ -216,10 +272,10 @@ public final class FactorEngine {
     private static void checkInsufficientBars(String code, int maxBars) {
         if (maxBars >= MAX_REQUIRED_BARS) return;
         var missing = new ArrayList<String>();
-        if (maxBars < 250) missing.add("ROADMAP(需250)");
-        if (maxBars < 120) missing.add("MOMENTUM/PRICE52W/REVERSAL/ACCEL(需120)");
-        if (maxBars < 60)  missing.add("ACCUMULATION(需60)");
-        if (maxBars < 20)  missing.add("VOLUME/VOL_PRICE_DIV/LEADERSHIP(需20)");
+        if (maxBars < 250) missing.add("ROADMAP/ROADMAP_PEAK/HORIZON_DIST/WAVE_POSITION(需250)");
+        if (maxBars < 120) missing.add("MOMENTUM/PRICE52W/REVERSAL/ACCEL/CONSOL_ZONE(需120)");
+        if (maxBars < 60)  missing.add("ACCUMULATION/PATTERN_123(需60)");
+        if (maxBars < 20)  missing.add("VOLUME/VOL_PRICE_DIV/LEADERSHIP/COUNTER_STRIKE/BEAR_STRIKE/VOL_PRICE_DIR/VOL_UNIFORM/BIDIR_DIVERGE/SELLER_OVERHANG/MOMENTUM_CLIMAX(需20)");
         if (!missing.isEmpty()) {
             LOG.warn("{}: 仅{}根K线，以下策略因子无法计算: {}", code, maxBars, String.join(", ", missing));
         }
@@ -232,51 +288,77 @@ public final class FactorEngine {
      * <p>只计算策略因子（动量/估值/质量/成长/情绪/资金流等）。
      * 技术指标（MACD/RSI/KDJ/Bollinger）由 {@link TechPrecomputeService} 独立计算。
      */
+    /**
+     * 纯因子计算（数据已加载好，只做数学运算）。
+     * 与 {@link #compute} 的计算逻辑完全一致，区别是不再查 IO。
+     *
+     * <p>只计算策略因子（动量/估值/质量/成长/情绪/资金流等）。
+     * 技术指标（MACD/RSI/KDJ/Bollinger）由 {@link TechPrecomputeService} 独立计算。
+     *
+     * @param s            截至 asOf 的窗口统计（一次扫描共享，K 线为空时为 null）
+     * @param close/high/low/vol 全量 K 线数组（与 s.n 配合取序列，供形态检测因子使用）
+     * @param newsAsOf     预加载新闻截断到 asOf 的内容列表，null 时回退 newsCache 实时查询
+     * @param fundFlowAsOf 预加载资金流截断到 asOf 的内容列表，null 时回退 fundFlowCache 实时查询
+     */
     private StockFactors computeWithData(StockIdentity stock, LocalDate asOf,
-                                          List<KLineBar> bars, List<String> fundLines) {
+                                          WindowStats s, double[] close, double[] high, double[] low, double[] vol,
+                                          List<FundLine> fundLines, List<String> newsAsOf, List<String> fundFlowAsOf) {
         Map<Factor, Double> f = new EnumMap<>(Factor.class);
         String code = stock.code();
 
-        if (bars != null && !bars.isEmpty()) {
-            double price = bars.get(bars.size() - 1).close().doubleValue();
-            if (price > 0) {
-                if (bars.size() >= 120) {
-                    f.put(Factor.MOMENTUM, momentumIntensity(bars));
-                    f.put(Factor.PRICE52W, price52wIntensity(bars));
-                }
-                if (bars.size() >= 20) {
-                    f.put(Factor.VOLUME, volumeIntensity(bars));
-                }
-                if (bars.size() >= 20) {
-                    f.put(Factor.VOL_PRICE_DIV, volPriceDivergence(bars));
-                }
-                if (bars.size() >= 120) {
-                    double mom = momentumRaw(bars);
-                    f.put(Factor.REVERSAL, reversalIntensity(mom));
-                }
-                if (bars.size() >= 60) {
-                    f.put(Factor.ACCUMULATION, accumulationIntensity(bars));
-                }
-                if (bars.size() >= 250) {
-                    f.put(Factor.ROADMAP, roadmapStage(bars));
-                }
-                boolean latestLossMaking = latestHasLoss(fundLines);
-                Double ttmEps = ValuationScoreUtil.ttmEpsFromCacheLines(fundLines);
-                if (!latestLossMaking && ttmEps != null && ttmEps > 0) {
-                    f.put(Factor.PE, peIntensity(price / ttmEps));
-                }
-                computeFundamentals(fundLines, price, f);
+        if (s != null && s.close > 0) {
+            double price = s.close;
+            if (s.n >= 120) {
+                f.put(Factor.MOMENTUM, momentumIntensity(s));
+                f.put(Factor.PRICE52W, price52wIntensity(s));
             }
+            if (s.n >= 20) {
+                f.put(Factor.VOLUME, volumeIntensity(s));
+                f.put(Factor.VOL_PRICE_DIV, volPriceDivergence(s));
+            }
+            if (s.n >= 120) {
+                f.put(Factor.REVERSAL, reversalIntensity(momentumRaw(s)));
+            }
+            if (s.n >= 60) {
+                f.put(Factor.ACCUMULATION, accumulationIntensity(s));
+            }
+            if (s.n >= 250) {
+                f.put(Factor.ROADMAP, roadmapStage(s));
+                f.put(Factor.ROADMAP_PEAK, roadmapPeak(s));
+                f.put(Factor.HORIZON_DIST, horizonDistance(s));
+                f.put(Factor.WAVE_POSITION, wavePosition(s));
+            }
+            if (s.n >= 120) {
+                f.put(Factor.CONSOL_ZONE, consolidationZone(s, close));
+            }
+            if (s.n >= 60) {
+                f.put(Factor.PATTERN_123, pattern123Intensity(close, s.n));
+            }
+            if (s.n >= 20) {
+                f.put(Factor.COUNTER_STRIKE, counterStrikeIntensity(close, high, vol, s.n));
+                f.put(Factor.BEAR_STRIKE, bearStrikeIntensity(s, close, high, vol));
+                f.put(Factor.VOL_PRICE_DIR, volPriceDirection(s));
+                f.put(Factor.VOL_UNIFORM, volumeUniformity(s));
+                f.put(Factor.BIDIR_DIVERGE, bidirDivergence(close, vol, s.n));
+                f.put(Factor.SELLER_OVERHANG, sellerOverhang(s, close, high, vol));
+                f.put(Factor.MOMENTUM_CLIMAX, momentumClimax(close, vol, s.n));
+            }
+            boolean latestLossMaking = latestHasLoss(fundLines);
+            Double ttmEps = ttmEpsFromFundLines(fundLines);
+            if (!latestLossMaking && ttmEps != null && ttmEps > 0) {
+                f.put(Factor.PE, peIntensity(price / ttmEps));
+            }
+            computeFundamentals(fundLines, price, f);
         }
 
         // 情绪
         try {
-            double sent = ScoreUtils.scoreSentiment(newsCache.query(code, asOf));
+            double sent = ScoreUtils.scoreSentiment(newsAsOf != null ? newsAsOf : newsCache.query(code, asOf));
             f.put(Factor.SENTIMENT, sent);
         } catch (Exception ignored) {}
 
         // 资金流
-        computeFlow(code, asOf, f);
+        computeFlow(code, asOf, f, fundFlowAsOf);
 
         // 板块热度（内存操作，极快）
         try {
@@ -298,13 +380,13 @@ public final class FactorEngine {
             double confirmed = f.get(Factor.MOMENTUM) * (1 + (f.get(Factor.VOLUME) - 50) / 100);
             f.put(Factor.MOMENTUM_CONFIRMED, clamp(confirmed));
         }
-        if (bars != null && bars.size() >= 120) {
-            double m20 = momentumRaw20(bars);
-            double m60 = momentumRaw60(bars);
+        if (s != null && s.n >= 120) {
+            double m20 = momentumRaw20(s);
+            double m60 = momentumRaw60(s);
             f.put(Factor.MOMENTUM_ACCEL, clamp((m20 - m60 + 0.2) / 0.4 * 100));
         }
-        if (bars != null && bars.size() >= 20) {
-            double stockChg = momentumRaw20(bars);
+        if (s != null && s.n >= 20) {
+            double stockChg = momentumRaw20(s);
             double sectorChg = 0;
             try { sectorChg = sectorHeatService.getStockSectorHeat(code); } catch (Exception ignored) {}
             double leadership = stockChg - sectorChg;
@@ -334,10 +416,10 @@ public final class FactorEngine {
                     double sumBr = breakRate;
                     double sumMh = maxHeight;
                     int n = 1;
-                    for (var s : recent) {
-                        if (!s.date().equals(asOf)) {
-                            sumBr += s.breakRate();
-                            sumMh += s.maxHeight();
+                    for (var snap : recent) {
+                        if (!snap.date().equals(asOf)) {
+                            sumBr += snap.breakRate();
+                            sumMh += snap.maxHeight();
                             n++;
                         }
                     }
@@ -378,36 +460,163 @@ public final class FactorEngine {
      *
      * <p>{@link #computeBatch} 一次性加载了跨 400+ 天的全量 K 线数组，
      * 计算某一天时需要截取当天的前视数据，避免引入未来信息。
-     * 二分查找 O(log n)，比逐日重建列表代价低。
+     * 二分查找 O(log n)，返回截至 upTo 的 bar 数量（含）。
      */
-    private static List<KLineBar> filterBarsUpTo(List<KLineBar> all, LocalDate upTo) {
-        int idx = -1;
-        for (int i = 0; i < all.size(); i++) {
-            if (!all.get(i).date().isAfter(upTo)) idx = i;
-            else break;
+    private static int filterBarsUpToIndex(List<KLineBar> all, LocalDate upTo) {
+        // allBars 按日期升序（KlineStore 保证）；二分定位第一个 date > upTo 的位置
+        int lo = 0, hi = all.size();
+        while (lo < hi) {
+            int mid = (lo + hi) >>> 1;
+            if (!all.get(mid).date().isAfter(upTo)) lo = mid + 1;
+            else hi = mid;
         }
-        return idx >= 0 ? all.subList(0, idx + 1) : List.of();
+        return lo;
+    }
+
+    // ═══════════════════════════════════════════════════
+    // WindowStats — 一次扫描产出全部 K 线窗口中间量
+    // ═══════════════════════════════════════════════════
+
+    /**
+     * 截至某日的 K 线窗口统计 —— 一次倒序扫描 [n-250, n) 产出全部窗口中间量，
+     * 供各 K 线因子共享。替代旧的逐因子重复窗口扫描（约 80 次 → 1 次/天/股）。
+     *
+     * <p>所有字段与原逐因子实现逐一对齐（公式不变，仅合并数据来源）：
+     * <ul>
+     *   <li>close* = 窗口起点收盘（动量/趋势用）</li>
+     *   <li>hi* / lo* = 窗口内 high/low 极值；hiClose250/loClose250 = 250 日 close 极值</li>
+     *   <li>vol* = 窗口内成交量总和；volSq20 = 20 日量平方和（CV 用）</li>
+     *   <li>vwap60 = 60 日量加权均价；volAbove120 = 120 日内 high&gt;close 的量总和</li>
+     *   <li>ema250 = 250 日 EMA（正序递推）；upDays5 = 近 5 日收涨天数</li>
+     * </ul>
+     */
+    static final class WindowStats {
+        final int n;
+        final double close, closePrev, close5, close10, close20, close60, close120;
+        final double hi5, lo5, hi20, lo20, hi60, lo60, hi250, lo250;
+        final double hiClose250, loClose250;
+        final double volToday, vol3, vol5, vol20, vol60, vol120, volSq20;
+        final double vwap60, volAbove120;
+        final double ema250;
+        final int upDays5;
+
+        private WindowStats(int n, double close, double closePrev, double close5, double close10,
+                            double close20, double close60, double close120,
+                            double hi5, double lo5, double hi20, double lo20, double hi60, double lo60,
+                            double hi250, double lo250, double hiClose250, double loClose250,
+                            double volToday, double vol3, double vol5, double vol20, double vol60,
+                            double vol120, double volSq20, double vwap60, double volAbove120,
+                            double ema250, int upDays5) {
+            this.n = n;
+            this.close = close; this.closePrev = closePrev;
+            this.close5 = close5; this.close10 = close10;
+            this.close20 = close20; this.close60 = close60; this.close120 = close120;
+            this.hi5 = hi5; this.lo5 = lo5; this.hi20 = hi20; this.lo20 = lo20;
+            this.hi60 = hi60; this.lo60 = lo60; this.hi250 = hi250; this.lo250 = lo250;
+            this.hiClose250 = hiClose250; this.loClose250 = loClose250;
+            this.volToday = volToday; this.vol3 = vol3; this.vol5 = vol5;
+            this.vol20 = vol20; this.vol60 = vol60; this.vol120 = vol120; this.volSq20 = volSq20;
+            this.vwap60 = vwap60; this.volAbove120 = volAbove120;
+            this.ema250 = ema250; this.upDays5 = upDays5;
+        }
+
+        /**
+         * 一次扫描产出截至 n 的窗口统计（n = 有效 bar 数，调用方保证 n &gt; 0）。
+         * 主循环倒序 250 根累加全部窗口中间量 + 正序递推 EMA250。
+         */
+        static WindowStats scan(double[] close, double[] high, double[] low, double[] vol, int n) {
+            int w = Math.min(250, n);
+            double closeNow = close[n - 1];
+            double closePrev = n >= 2 ? close[n - 2] : Double.NaN;
+
+            double hi5 = -Double.MAX_VALUE, lo5 = Double.MAX_VALUE;
+            double hi20 = -Double.MAX_VALUE, lo20 = Double.MAX_VALUE;
+            double hi60 = -Double.MAX_VALUE, lo60 = Double.MAX_VALUE;
+            double hi250 = -Double.MAX_VALUE, lo250 = Double.MAX_VALUE;
+            double hiClose250 = -Double.MAX_VALUE, loClose250 = Double.MAX_VALUE;
+            double volToday = vol[n - 1], vol3 = 0, vol5 = 0, vol20 = 0, vol60 = 0, vol120 = 0;
+            double volSq20 = 0, vwapNum = 0, vwapDen = 0, volAbove = 0;
+            double close5 = Double.NaN, close10 = Double.NaN, close20 = Double.NaN;
+            double close60 = Double.NaN, close120 = Double.NaN;
+            int upDays5 = 0;
+
+            for (int k = 1; k <= w; k++) {
+                int i = n - k;
+                double c = close[i], h = high[i], l = low[i], v = vol[i];
+                if (k == 5) close5 = c;
+                if (k == 10) close10 = c;
+                if (k == 20) close20 = c;
+                if (k == 60) close60 = c;
+                if (k == 120) close120 = c;
+                if (k <= 5) {
+                    if (h > hi5) hi5 = h;
+                    if (l < lo5) lo5 = l;
+                    vol5 += v;
+                    if (i > 0 && c > close[i - 1]) upDays5++;
+                }
+                if (k <= 3) vol3 += v;
+                if (k <= 20) {
+                    if (h > hi20) hi20 = h;
+                    if (l < lo20) lo20 = l;
+                    vol20 += v;
+                    volSq20 += v * v;
+                }
+                if (k <= 60) {
+                    if (h > hi60) hi60 = h;
+                    if (l < lo60) lo60 = l;
+                    vol60 += v;
+                    vwapNum += ((h + l + c) / 3) * v;
+                    vwapDen += v;
+                }
+                if (k <= 120) {
+                    vol120 += v;
+                    if (h > closeNow) volAbove += v;
+                }
+                if (k <= 250) {
+                    if (h > hi250) hi250 = h;
+                    if (l < lo250) lo250 = l;
+                    if (c > 0) {
+                        if (c > hiClose250) hiClose250 = c;
+                        if (c < loClose250) loClose250 = c;
+                    }
+                }
+            }
+            // 与 horizonDistance 原实现对齐：emaPeriod = min(250, n)
+            int emaPeriod = Math.min(250, n);
+            double alpha = 2.0 / (emaPeriod + 1);
+            double ema = close[n - emaPeriod];
+            for (int i = n - emaPeriod + 1; i < n; i++) ema += alpha * (close[i] - ema);
+
+            return new WindowStats(n, closeNow, closePrev, close5, close10, close20, close60, close120,
+                hi5, lo5, hi20, lo20, hi60, lo60, hi250, lo250, hiClose250, loClose250,
+                volToday, vol3, vol5, vol20, vol60, vol120, volSq20,
+                vwapDen > 0 ? vwapNum / vwapDen : closeNow, volAbove, ema, upDays5);
+        }
     }
 
     /**
-     * 按 reportDate 排序基本面数据（最新在前）。
+     * 预解析基本面行为 FundLine 列表（按 reportDate 升序，同日期最后一条胜出）。
      *
-     * <p>将 JSON 行解析为 (reportDate, rawLine) pair 并排序，
-     * 供 {@link #filterFundLinesAsOf} 快速按日期截取。
-     * 排序结果在 {@link #computeBatch} 中缓存复用于所有交易日。
+     * <p>每股票仅一次 JSON 解析，逐日 {@link #fundLinesUpTo} 二分截断复用，
+     * 替代旧的逐日重新 parseFund 全部季报（computeFundamentals/computeStability/
+     * computeGrowth/latestHasLoss/ttmEps 每天各解析一遍）。
      */
-    private static List<Map.Entry<LocalDate, String>> sortFundLinesByDate(List<String> lines) {
-        var list = new ArrayList<Map.Entry<LocalDate, String>>();
+    private static List<FundLine> parseFundLines(List<String> lines) {
+        if (lines == null || lines.isEmpty()) return List.of();
+        // 与旧 dedupAndSort 语义一致：按 reportDate 去重（同日期最后一条胜出），按日期升序
+        var map = new LinkedHashMap<LocalDate, FundLine>();
         for (String line : lines) {
             try {
                 var o = com.jujin.freeway.commons.json.JsonUtils.parseObject(line);
                 String ds = o.getString("reportDate");
                 if (ds == null) continue;
-                list.add(Map.entry(LocalDate.parse(ds.substring(0, 10)), line));
+                map.put(LocalDate.parse(ds.substring(0, 10)),
+                    new FundLine(LocalDate.parse(ds.substring(0, 10)), parseFund(line), line));
             } catch (Exception ignored) {}
         }
-        list.sort(Map.Entry.comparingByKey());
-        return list;
+        return map.values().stream()
+            .sorted(java.util.Comparator.comparing(FundLine::reportDate))
+            .collect(Collectors.toList());
     }
 
     /**
@@ -415,34 +624,30 @@ public final class FactorEngine {
      *
      * <p>A 股财报有 90 天发布延迟（年报 4 月底前，季报 1 个月），
      * 直接在 asOf 日期使用最新报表会引入前视偏差。
-     * 此方法通过 {@code reportDate + publishLagDays <= asOf} 过滤，
-     * 确保只使用在该日期前已实际发布的财务数据。
+     * 此方法通过 {@code reportDate + publishLagDays <= asOf} 二分截断（O(log n)）。
      */
-    private static List<String> filterFundLinesAsOf(
-            List<Map.Entry<LocalDate, String>> sorted, LocalDate asOf, int publishLagDays) {
-        var result = new ArrayList<String>();
-        for (var e : sorted) {
-            // reportDate + publishLag <= asOf 才算已发布
-            if (!e.getKey().plusDays(publishLagDays).isAfter(asOf)) {
-                result.add(e.getValue());
-            }
+    private static List<FundLine> fundLinesUpTo(
+            List<FundLine> sorted, LocalDate asOf, int publishLagDays) {
+        if (sorted == null || sorted.isEmpty()) return List.of();
+        int lo = 0, hi = sorted.size();
+        while (lo < hi) {
+            int mid = (lo + hi) >>> 1;
+            if (!sorted.get(mid).reportDate().plusDays(publishLagDays).isAfter(asOf)) lo = mid + 1;
+            else hi = mid;
         }
-        return result;
+        return lo > 0 ? sorted.subList(0, lo) : List.of();
     }
 
     // ═══════════════════════════════════════════════════
     // 基本面: PB/ROE/毛利/净利/负债/流动 + PS + 股息 + 成长 + 稳定性
     // ═══════════════════════════════════════════════════
 
-    private void computeFundamentals(List<String> lines, double price,
+    private void computeFundamentals(List<FundLine> lines, double price,
                                       Map<Factor, Double> f) {
-        if (lines.isEmpty()) return;
+        if (lines == null || lines.isEmpty()) return;
 
-        var sorted = dedupAndSort(lines);
-        if (sorted.isEmpty()) return;
-
-        // 最新一期基本面快照
-        Fund latest = parseFund(sorted.get(sorted.size() - 1).getValue());
+        // 最新一期基本面快照（已预解析，不再重复 parseFund）
+        Fund latest = lines.get(lines.size() - 1).fund();
         // 负净资产闸门: 资不抵债则所有盈利/估值因子归零
         boolean insolvent = latest != null
             && latest.totalEquity != null && latest.totalEquity <= 0;
@@ -487,8 +692,8 @@ public final class FactorEngine {
             Factor.TRUE_PROFIT, Factor.ROA, Factor.CASH_QUALITY,
             Factor.ACCUMULATION, Factor.ROADMAP);
         else {
-            computeGrowth(sorted, f);
-            computeStability(sorted, f);
+            computeGrowth(lines, f);
+            computeStability(lines, f);
 
             // 规模因子 + 深度质量因子（12字段补全后新增）
             if (latest != null) {
@@ -501,8 +706,8 @@ public final class FactorEngine {
                     double derivedEquity = shares * latest.bps;
                     f.put(Factor.ASSET_SCALE, scaleIntensity(derivedEquity));
                 }
-                // 深度质量: 从 JSON 提取 balance sheet + cash flow 字段
-                String latestJson = sorted.get(sorted.size() - 1).getValue();
+                // 深度质量: 从 JSON 提取 balance sheet + cash flow 字段（仅最新一期，每日一次解析可接受）
+                String latestJson = lines.get(lines.size() - 1).rawJson();
                 computeDeepQuality(latestJson, latest.revenue, latest.netProfit, latest.eps, f);
             }
         }
@@ -680,7 +885,11 @@ public final class FactorEngine {
     // ═══════════════════════════════════════════════════
 
     void computeFlow(String code, LocalDate asOf, Map<Factor, Double> f) {
-        var lines = fundFlowCache.query(code, asOf);
+        computeFlow(code, asOf, f, null);
+    }
+
+    void computeFlow(String code, LocalDate asOf, Map<Factor, Double> f, List<String> preloadedLines) {
+        var lines = preloadedLines != null ? preloadedLines : fundFlowCache.query(code, asOf);
         if (lines.isEmpty()) return;
 
         int inflow = 0, outflow = 0;
@@ -700,41 +909,68 @@ public final class FactorEngine {
     }
 
     // ═══════════════════════════════════════════════════
+    // 预计算预加载支持
+    // ═══════════════════════════════════════════════════
+
+    /** 加载某股票全部新闻行（按日期升序），供预计算批量传参，替代逐日全文件重读。 */
+    public List<DatedLine> loadNewsAll(String code) {
+        return newsCache.queryAll(code);
+    }
+
+    /** 加载某股票全部资金流行（按日期升序），供预计算批量传参，替代逐日全文件重读。 */
+    public List<DatedLine> loadFundFlowAll(String code) {
+        return fundFlowCache.queryAll(code);
+    }
+
+    /**
+     * 预加载的按日期升序行 → 截取 ≤ asOf 的内容列表（内存二分，无 IO）。
+     * lines 为 null 时返回 null（调用方回退实时缓存查询）。
+     */
+    private static List<String> contentUpTo(List<DatedLine> lines, LocalDate asOf) {
+        if (lines == null) return null;
+        int lo = 0, hi = lines.size();
+        while (lo < hi) {
+            int mid = (lo + hi) >>> 1;
+            if (!lines.get(mid).date().isAfter(asOf)) lo = mid + 1;
+            else hi = mid;
+        }
+        if (lo == 0) return List.of();
+        var out = new ArrayList<String>(lo);
+        for (int i = 0; i < lo; i++) out.add(lines.get(i).content());
+        return out;
+    }
+
+    /** 从预解析基本面行算 TTM EPS（复用 ValuationScoreUtil 数值算法，零 JSON 解析）。 */
+    private static Double ttmEpsFromFundLines(List<FundLine> lines) {
+        if (lines == null || lines.isEmpty()) return null;
+        var epsMap = new LinkedHashMap<LocalDate, Double>();
+        for (var l : lines) {
+            if (l.fund() != null && l.fund().eps() != null && l.fund().eps() > 0)
+                epsMap.put(l.reportDate(), l.fund().eps());
+        }
+        return ValuationScoreUtil.ttmEpsFromEpsRows(epsMap);
+    }
+
+    // ═══════════════════════════════════════════════════
     // 去重/排序/解析
     // ═══════════════════════════════════════════════════
 
-    private static List<Map.Entry<LocalDate, String>> dedupAndSort(List<String> lines) {
-        var map = new LinkedHashMap<LocalDate, String>();
-        for (String line : lines) {
-            try {
-                var o = com.jujin.freeway.commons.json.JsonUtils.parseObject(line);
-                String ds = o.getString("reportDate");
-                if (ds == null) continue;
-                LocalDate d = LocalDate.parse(ds.substring(0, 10));
-                map.put(d, line);
-            } catch (Exception ignored) {}
-        }
-        return map.entrySet().stream()
-            .sorted(Map.Entry.comparingByKey())
-            .collect(Collectors.toList());
-    }
-
-    private void computeGrowth(List<Map.Entry<LocalDate, String>> sorted,
+    private void computeGrowth(List<FundLine> sorted,
                                 Map<Factor, Double> f) {
         if (sorted.size() < 2) return;
 
         var latest = sorted.get(sorted.size() - 1);
-        String mmdd = latest.getKey().toString().substring(5, 10);
-        String year = latest.getKey().toString().substring(0, 4);
-        Fund latestFund = parseFund(latest.getValue());
+        String mmdd = latest.reportDate().toString().substring(5, 10);
+        String year = latest.reportDate().toString().substring(0, 4);
+        Fund latestFund = latest.fund();
         if (latestFund == null) return;
 
         for (int i = sorted.size() - 2; i >= 0; i--) {
             var cand = sorted.get(i);
-            String cMmdd = cand.getKey().toString().substring(5, 10);
-            String cYear = cand.getKey().toString().substring(0, 4);
+            String cMmdd = cand.reportDate().toString().substring(5, 10);
+            String cYear = cand.reportDate().toString().substring(0, 4);
             if (cMmdd.equals(mmdd) && !cYear.equals(year)) {
-                Fund yearAgo = parseFund(cand.getValue());
+                Fund yearAgo = cand.fund();
                 if (yearAgo == null) break;
                 if (latestFund.eps != null && yearAgo.eps != null && yearAgo.eps > 0) {
                     double growth = (latestFund.eps - yearAgo.eps) / yearAgo.eps;
@@ -749,11 +985,11 @@ public final class FactorEngine {
         }
     }
 
-    private void computeStability(List<Map.Entry<LocalDate, String>> sorted,
+    private void computeStability(List<FundLine> sorted,
                                    Map<Factor, Double> f) {
         var roes = new ArrayList<Double>();
         for (var e : sorted) {
-            Fund fu = parseFund(e.getValue());
+            Fund fu = e.fund();
             if (fu != null && fu.roe != null) roes.add(fu.roe);
         }
         if (roes.size() >= 3) {
@@ -768,15 +1004,14 @@ public final class FactorEngine {
     // 强度归一化 (0-100, 越高=因子越显著)
     // ═══════════════════════════════════════════════════
 
-    /** PE 强度: [5,40] → 0-100。5 以下极便宜(0),40 以上极贵(100)。 */
     /** 最新一期是否资不抵债: totalEquity≤0 → PE 无意义，跳过。 */
-    private static boolean latestHasLoss(List<String> lines) {
+    private static boolean latestHasLoss(List<FundLine> lines) {
         if (lines == null || lines.isEmpty()) return false;
-        String last = lines.get(lines.size() - 1);
-        Fund f = parseFund(last);
+        Fund f = lines.get(lines.size() - 1).fund();
         return f != null && f.totalEquity != null && f.totalEquity <= 0;
     }
 
+    /** PE 强度: [5,40] → 0-100。5 以下极便宜(0),40 以上极贵(100)。 */
     private static double peIntensity(double pe) {
         return clamp((pe - 5) / (40 - 5) * 100);
     }
@@ -808,34 +1043,23 @@ public final class FactorEngine {
         return clamp(pct / full * 100);
     }
 
-    /** 动量强度: 约半年(120根日K)收益, [-30%,+50%] → 0-100。调用前已确认 bars≥120。 */
-    private static double momentumIntensity(List<? extends KLineBar> bars) {
-        double ret = momentumRaw(bars);
+    /** 动量强度: 约半年(120根日K)收益, [-30%,+50%] → 0-100。调用前已确认 n≥120。 */
+    private static double momentumIntensity(WindowStats s) {
+        double ret = momentumRaw(s);
         return clamp((ret + 0.3) / (0.5 + 0.3) * 100);
     }
 
     /** 52周价位强度: 0=52周最低,100=52周最高。 */
-    private static double price52wIntensity(List<? extends KLineBar> bars) {
-        int n = Math.min(bars.size(), 250);
-        double last = bars.get(bars.size() - 1).close().doubleValue();
-        double lo = Double.MAX_VALUE, hi = -Double.MAX_VALUE;
-        for (int i = bars.size() - n; i < bars.size(); i++) {
-            double c = bars.get(i).close().doubleValue();
-            if (c > 0) { lo = Math.min(lo, c); hi = Math.max(hi, c); }
-        }
-        if (hi <= lo) return 50;
-        return clamp((last - lo) / (hi - lo) * 100);
+    private static double price52wIntensity(WindowStats s) {
+        if (s.hiClose250 <= s.loClose250) return 50;
+        return clamp((s.close - s.loClose250) / (s.hiClose250 - s.loClose250) * 100);
     }
 
     /** 量能强度: 今日成交/20日均量, [0.5,2] → 0-100。 */
-    private static double volumeIntensity(List<? extends KLineBar> bars) {
-        int n = bars.size();
-        double today = bars.get(n - 1).volume();
-        double sum = 0;
-        for (int i = n - 20; i < n; i++) sum += bars.get(i).volume();
-        double avg = sum / 20;
+    private static double volumeIntensity(WindowStats s) {
+        double avg = s.vol20 / 20;
         if (avg <= 0) return Factor.NEUTRAL;
-        return clamp((today / avg - 0.5) / (2 - 0.5) * 100);
+        return clamp((s.volToday / avg - 0.5) / (2 - 0.5) * 100);
     }
 
     /**
@@ -844,21 +1068,13 @@ public final class FactorEngine {
      * <p>20日价格变化率 vs 近5日/20日均量变化率之差 × 150, clamp [0,100]。
      * 价涨量缩 = 衰竭信号, 价跌量增 = 吸筹信号 — 都是高背离强度。
      */
-    private static double volPriceDivergence(List<? extends KLineBar> bars) {
-        int n = bars.size();
-        double pNow = bars.get(n - 1).close().doubleValue();
-        double pPast = bars.get(n - 20).close().doubleValue();
-        if (pPast <= 0) return Factor.NEUTRAL;
-        double pChg = (pNow - pPast) / pPast;
-
-        double vSum5 = 0, vSum20 = 0;
-        for (int i = n - 5; i < n; i++) vSum5 += bars.get(i).volume();
-        for (int i = n - 20; i < n; i++) vSum20 += bars.get(i).volume();
-        double vAvg5 = vSum5 / 5;
-        double vAvg20 = vSum20 / 20;
+    private static double volPriceDivergence(WindowStats s) {
+        if (s.close20 <= 0) return Factor.NEUTRAL;
+        double pChg = (s.close - s.close20) / s.close20;
+        double vAvg5 = s.vol5 / 5;
+        double vAvg20 = s.vol20 / 20;
         if (vAvg20 <= 0) return Factor.NEUTRAL;
         double vChg = (vAvg5 - vAvg20) / vAvg20;
-
         // 背离 = 价变化率 − 量变化率; 同向→0, 反向→非零
         double div = pChg - vChg;
         return clamp(Math.abs(div) * 150);
@@ -869,27 +1085,21 @@ public final class FactorEngine {
     // ═══════════════════════════════════════════════════
 
     /** 原始动量(约半年收益%)。 */
-    private static double momentumRaw(List<? extends KLineBar> bars) {
-        double now = bars.get(bars.size() - 1).close().doubleValue();
-        double past = bars.get(bars.size() - 120).close().doubleValue();
-        if (past <= 0) return 0;
-        return now / past - 1;
+    private static double momentumRaw(WindowStats s) {
+        if (s.close120 <= 0) return 0;
+        return s.close / s.close120 - 1;
     }
 
     /** 20日动量(短期趋势)。 */
-    private static double momentumRaw20(List<? extends KLineBar> bars) {
-        int n = bars.size();
-        double now = bars.get(n - 1).close().doubleValue();
-        double past = bars.get(Math.max(0, n - 20)).close().doubleValue();
-        return past > 0 ? now / past - 1 : 0;
+    private static double momentumRaw20(WindowStats s) {
+        if (s.close20 <= 0) return 0;
+        return s.close / s.close20 - 1;
     }
 
     /** 60日动量(中期趋势)。 */
-    private static double momentumRaw60(List<? extends KLineBar> bars) {
-        int n = bars.size();
-        double now = bars.get(n - 1).close().doubleValue();
-        double past = bars.get(Math.max(0, n - 60)).close().doubleValue();
-        return past > 0 ? now / past - 1 : 0;
+    private static double momentumRaw60(WindowStats s) {
+        if (s.close60 <= 0) return 0;
+        return s.close / s.close60 - 1;
     }
 
     /**
@@ -905,35 +1115,29 @@ public final class FactorEngine {
 
     /**
      * 庄影吸筹: 缩量窄幅整理 → 突然放量突破。
-     * <p>得分 = 振幅收敛分(40) + 量能突破分(40) + 方向分(20).
+     *
+     * <p>原文前置条件: "缩量之前必须经历充分下跌和放量恐慌释放,
+     * 否则缩量可能只是下跌中继"。不满足前置条件时降权 50%。
+     *
+     * <p>得分 = 前置条件系数 × (振幅收敛分(40) + 量能突破分(40) + 方向分(20)).
      */
-    private static double accumulationIntensity(List<? extends KLineBar> bars) {
-        int n = bars.size();
-        double todayVol = bars.get(n - 1).volume();
-        double todayClose = bars.get(n - 1).close().doubleValue();
-        double yesterdayClose = bars.get(n - 2).close().doubleValue();
+    private static double accumulationIntensity(WindowStats s) {
+        // ── 前置条件: 过去60日是否有过充分下跌 ──
+        double decline60 = s.close60 > 0 ? (s.close - s.close60) / s.close60 : 0;
+        double pos250 = s.hi250 > s.lo250 ? (s.close - s.lo250) / (s.hi250 - s.lo250) : 0.5;
+        boolean hadDecline = decline60 < -0.10 || pos250 < 0.40;
+        double precondition = hadDecline ? 1.0 : 0.5; // 不满足→信号降权50%
+        double todayVol = s.volToday;
+        double todayClose = s.close;
+        double yesterdayClose = s.closePrev;
 
         // 振幅收敛: 近5日振幅 / 近20日振幅
-        double range5 = 0, range20 = 0;
-        double hi5 = 0, lo5 = Double.MAX_VALUE, hi20 = 0, lo20 = Double.MAX_VALUE;
-        for (int i = n - 5; i < n; i++) {
-            double h = bars.get(i).high().doubleValue();
-            double l = bars.get(i).low().doubleValue();
-            if (h > hi5) hi5 = h; if (l < lo5) lo5 = l;
-        }
-        for (int i = n - 20; i < n; i++) {
-            double h = bars.get(i).high().doubleValue();
-            double l = bars.get(i).low().doubleValue();
-            if (h > hi20) hi20 = h; if (l < lo20) lo20 = l;
-        }
-        range5 = hi5 > 0 ? (hi5 - lo5) / lo5 : 1;
-        range20 = hi20 > 0 ? (hi20 - lo20) / lo20 : 1;
+        double range5 = s.hi5 > 0 ? (s.hi5 - s.lo5) / s.lo5 : 1;
+        double range20 = s.hi20 > 0 ? (s.hi20 - s.lo20) / s.lo20 : 1;
         double contraction = range20 > 0 ? 1 - range5 / range20 : 0;
 
         // 量能突破: 今日量 / 5日均量
-        double volSum5 = 0;
-        for (int i = n - 5; i < n; i++) volSum5 += bars.get(i).volume();
-        double avgVol5 = volSum5 / 5;
+        double avgVol5 = s.vol5 / 5;
         double volRatio = avgVol5 > 0 ? todayVol / avgVol5 : 1;
 
         // 方向
@@ -942,7 +1146,7 @@ public final class FactorEngine {
         double score = clamp(contraction * 40)       // 振幅收敛 (0-40)
                      + clamp((volRatio - 1) * 20)     // 量能突破 (0-40)
                      + (dir > 0 ? 20 : dir > -0.01 ? 10 : 0);  // 方向 (0-20)
-        return clamp(score);
+        return clamp(score * precondition);  // 前置条件降权
     }
 
     /**
@@ -950,26 +1154,18 @@ public final class FactorEngine {
      * <p>返回 0-80 分: 0=出货, 20=吸筹, 40=试盘, 60=洗盘回踩, 80=主升浪。
      * <p>覆盖全部 (position, volRatio, trend60d) 组合，避免大量股票落入盲区混沌。
      */
-    private static double roadmapStage(List<? extends KLineBar> bars) {
-        int n = bars.size();
-        double close = bars.get(n - 1).close().doubleValue();
-        double close60d = bars.get(Math.max(0, n - 60)).close().doubleValue();
+    private static double roadmapStage(WindowStats s) {
+        double close = s.close;
+        double close60d = s.close60;
 
         // 250日高低
-        double hi250 = 0, lo250 = Double.MAX_VALUE;
-        for (int i = Math.max(0, n - 250); i < n; i++) {
-            double h = bars.get(i).high().doubleValue();
-            double l = bars.get(i).low().doubleValue();
-            if (h > hi250) hi250 = h; if (l < lo250) lo250 = l;
-        }
+        double hi250 = s.hi250, lo250 = s.lo250;
         double range250 = hi250 - lo250;
         double position = range250 > 0 ? (close - lo250) / range250 : 0.5;
 
         // 20日 vs 60日均量
-        double vol20 = 0, vol60 = 0;
-        for (int i = n - 20; i < n; i++) vol20 += bars.get(i).volume();
-        for (int i = Math.max(0, n - 60); i < n; i++) vol60 += bars.get(i).volume();
-        vol20 /= 20; vol60 /= Math.min(60, n);
+        double vol20 = s.vol20 / 20;
+        double vol60 = s.vol60 / 60;
         double volRatio = vol60 > 0 ? vol20 / vol60 : 1;
 
         // 60日涨跌
@@ -1006,6 +1202,173 @@ public final class FactorEngine {
             + clamp((trend60d + 0.3) * 30)));
     }
 
+    /**
+     * 路线图历史峰值: 近3月 ROADMAP 曾达到的最高阶段。
+     *
+     * <p>与 ROADMAP 正交——ROADMAP 说"现在在哪"，ROADMAP_PEAK 说"去过哪"。
+     * 一只股票 ROADMAP=0（出货期）但如果 ROADMAP_PEAK 也低（从未主升），
+     * 则只是底部混沌，不是真正的出货卖出信号。
+     *
+     * <p>算法: 用 250 日最高价 vs 当前价估算 "曾到过多高"。
+     * posMax = 近250日最高价 / 当前价，值越大说明越接近过顶部。
+     * 映射: >1.5→80(主升), >1.2→60(洗盘), >1.0→40(试盘), else→20(吸筹)。
+     */
+    private static double roadmapPeak(WindowStats s) {
+        double hi250 = s.hi250;
+        double close = s.close;
+        if (close <= 0 || hi250 <= 0) return 20;
+        double ratio = hi250 / close;
+        // 现在价格 vs 历史最高价的比率 → 反推曾到达的阶段
+        if (ratio > 1.5) return 80;  // 曾比现在高50%以上 → 经历过主升
+        if (ratio > 1.2) return 60;  // 洗盘/回踩深度
+        if (ratio > 1.0) return 40;  // 试盘
+        return 20;                   // 价格接近历史高位, 或数据不足
+    }
+
+    /**
+     * 一二三法则: 检测三段式推进结构，强度越高≈第三波末端（反转前兆）。
+     *
+     * <p>艾古理论核心：趋势以"三"为周期——三次推进后往往转势。
+     * <p>算法：识别近 60 根 K 线的局部峰谷 → 数出完整推进波浪数 → 
+     * 第三波末端得分最高（=转势概率最大）。
+     * <p>需要 ≥60 根 K 线。
+     */
+    private static double pattern123Intensity(double[] close, int n) {
+        // 找局部峰谷（5日窗口）
+        var peaks = new java.util.ArrayList<Integer>();
+        var troughs = new java.util.ArrayList<Integer>();
+        for (int i = 5; i < n - 5; i++) {
+            double cur = close[i];
+            boolean isPeak = true, isTrough = true;
+            for (int j = i - 5; j <= i + 5; j++) {
+                if (j == i) continue;
+                double v = close[j];
+                if (v >= cur) isPeak = false;
+                if (v <= cur) isTrough = false;
+            }
+            if (isPeak) peaks.add(i);
+            if (isTrough) troughs.add(i);
+        }
+        if (peaks.size() < 3 || troughs.size() < 2) return Factor.NEUTRAL;
+
+        // 检查是否有"低→高→低→高→低→高"的三段推进（上升趋势中的一二三）
+        // 简化为：检测最近三个峰是否递升，且中间两个谷也递升
+        int pCount = peaks.size();
+        int tCount = troughs.size();
+        if (pCount < 3 || tCount < 2) return Factor.NEUTRAL;
+
+        int p1 = peaks.get(pCount - 3), p2 = peaks.get(pCount - 2), p3 = peaks.get(pCount - 1);
+        double vp1 = close[p1];
+        double vp2 = close[p2];
+        double vp3 = close[p3];
+
+        // 三峰递升才算完整一二三推进
+        if (!(vp1 < vp2 && vp2 < vp3)) return Factor.NEUTRAL;
+
+        // 检查波谷是否也递升（上涨趋势确认）
+        var risingTroughs = new java.util.ArrayList<Integer>();
+        for (int ti = 0; ti < tCount; ti++) {
+            int t = troughs.get(ti);
+            if (t > p1 && t < p3) risingTroughs.add(t);
+        }
+        boolean troughsRising = true;
+        for (int i = 1; i < risingTroughs.size(); i++) {
+            if (close[risingTroughs.get(i)] < close[risingTroughs.get(i - 1)]) {
+                troughsRising = false;
+                break;
+            }
+        }
+        if (!troughsRising) return 40; // 峰递升但谷不递升→结构不完美,中等分
+
+        // 计算当前位置在第三波中的进度: 越接近第三峰顶部→越接近转势
+        double curClose = close[n - 1];
+        double wave3Progress = vp2 > 0 ? (curClose - vp2) / (vp3 - vp2) : 0.5;
+        // 第三波涨幅相对前两波越大, 透支越严重 → 反转概率越高
+        double wave1Size = (vp2 - vp1) / vp1;
+        double wave3Size = (vp3 - vp2) / vp2;
+        double exhaustionRatio = wave1Size > 0.01 ? wave3Size / wave1Size : 1;
+
+        // 综合分: 第三波进度(40%) + 透支比(60%)
+        double progressScore = clamp(Math.min(wave3Progress, 1.5) / 1.5 * 100);
+        double exhaustScore = clamp(Math.min(exhaustionRatio, 2.0) / 2.0 * 100);
+        return clamp(progressScore * 0.4 + exhaustScore * 0.6);
+    }
+
+    /**
+     * 逆击信号: 缩量回调后放量突破关键阻力位。
+     *
+     * <p>艾古理论核心概念——多头/空头逆击（counter-strike）: 
+     * 回调是"假摔"，真正的方向在逆击时刻确认。
+     * <p>算法：
+     * <ol>
+     *   <li>检测近20日是否有缩量回调（价跌 + 量缩）</li>
+     *   <li>近5日是否有放量突破（价涨 + 量增 + 突破近期高点或压力位）</li>
+     *   <li>得分 = 回调深度(0-30) + 突破力度(0-40) + 量能确认(0-30)</li>
+     * </ol>
+     * <p>需要 ≥20 根 K 线。
+     */
+    private static double counterStrikeIntensity(double[] close, double[] high, double[] vol, int n) {
+        int lookback = Math.min(20, n);
+
+        // 阶段1: 近 20→5 日（回调期）—— 价跌 + 量缩
+        double pullbackStart = close[n - lookback];
+        double pullbackEnd = close[n - 5];
+        double pullbackReturn = pullbackStart > 0 ? (pullbackEnd - pullbackStart) / pullbackStart : 0;
+
+        double volEarly = 0, volLate = 0;
+        for (int i = n - lookback; i < n - lookback + 5; i++) volEarly += vol[i];
+        for (int i = n - 10; i < n - 5; i++) volLate += vol[i];
+        volEarly /= 5; volLate /= 5;
+        boolean volContracting = volEarly > 0 && volLate < volEarly * 0.85; // 量缩15%+
+
+        // 阶段2: 近 5 日（逆击期）—— 价涨 + 放量
+        double strikeStart = close[n - 5];
+        double strikeEnd = close[n - 1];
+        double strikeReturn = strikeStart > 0 ? (strikeEnd - strikeStart) / strikeStart : 0;
+
+        double volStrike = 0, volStrikeAvg = 0;
+        for (int i = n - 5; i < n; i++) volStrike += vol[i];
+        for (int i = n - 20; i < n - 5; i++) volStrikeAvg += vol[i];
+        volStrike /= 5; volStrikeAvg /= 15;
+        double volBurst = volStrikeAvg > 0 ? volStrike / volStrikeAvg : 1;
+
+        // 找到回调期内最高价（阻力位）
+        double resistanceHigh = 0;
+        for (int i = n - lookback; i < n - 5; i++) {
+            double h = high[i];
+            if (h > resistanceHigh) resistanceHigh = h;
+        }
+
+        // ── 打分 ──
+        double score = 0;
+
+        // 回调深度分 (0-30): 跌得越深反弹越有意义，但跌幅>15%就太重了
+        if (pullbackReturn < 0 && pullbackReturn > -0.15 && volContracting) {
+            score += clamp(Math.abs(pullbackReturn) / 0.15 * 30);
+        } else if (pullbackReturn < -0.15) {
+            score += 10; // 跌太深, 逆击可靠性下降
+        }
+
+        // 突破力度分 (0-40): 突破阻力位 + 涨幅
+        if (strikeReturn > 0 && strikeEnd > resistanceHigh) {
+            double breakPct = resistanceHigh > 0 ? (strikeEnd - resistanceHigh) / resistanceHigh : 0;
+            score += clamp(20 + breakPct / 0.03 * 20); // 突破阻力位基础20分, 每超1%+6.7分
+        } else if (strikeReturn > 0.02) {
+            score += clamp(strikeReturn / 0.08 * 20); // 涨幅不错但未破阻力位
+        }
+
+        // 量能确认分 (0-30): 逆击期放量越明显越好
+        if (volBurst > 1.3) {
+            score += clamp(30);
+        } else if (volBurst > 1.0) {
+            score += clamp((volBurst - 1.0) / 0.3 * 30);
+        } else {
+            score += 5; // 没放量, 微量分
+        }
+
+        return clamp(score);
+    }
+
     // ═══════════════════════════════════════════════════
     // 技术指标
     // ═══════════════════════════════════════════════════
@@ -1017,6 +1380,9 @@ public final class FactorEngine {
     private record Fund(Double roe, Double eps, Double bps, Double grossMargin,
                          Double netMargin, Double debtRatio, Double currentRatio,
                          Double revenue, Double netProfit, Double totalEquity) {}
+
+    /** 预解析的基本面行：reportDate + Fund 对象 + 原始 JSON（深度质量字段用）。 */
+    private record FundLine(LocalDate reportDate, Fund fund, String rawJson) {}
 
     private static Fund parseFund(String json) {
         try {
@@ -1053,7 +1419,416 @@ public final class FactorEngine {
         return clamp((log10 - 7) / 5 * 100);
     }
 
+    /**
+     * 空头逆击/杀伤: 走势良好 → 放量不涨/放量长阴。
+     *
+     * <p>原文："越是明确的买点越应及时回避风险"
+     * "有杀伤力的空头形态：此前走势良好，突然放量长阴，必须考虑出局"
+     *
+     * <p>算法:
+     * <ol>
+     *   <li>前期走势分(0-30): 近20日动量越强, 多头越"得意", 空头逆击越有杀伤力</li>
+     *   <li>空头出击分(0-50): 近3日出现放量滞涨/放量长阴</li>
+     *   <li>位置分(0-20): 高位比低位更具杀伤力</li>
+     * </ol>
+     * <p>需要 ≥20 根 K 线。
+     */
+    private static double bearStrikeIntensity(WindowStats s, double[] close, double[] high, double[] vol) {
+        int n = s.n;
+        double score = 0;
+
+        // ── 前期走势: 多头是否"气势正盛" ──
+        double mom20 = s.close20 > 0 ? (s.close - s.close20) / s.close20 : 0;
+        int upDays = s.upDays5;
+
+        boolean trendGood = mom20 > 0.05 && upDays >= 3; // 20日涨超5%+近5日多数收涨
+        if (trendGood) {
+            score += Math.min(30, (int)(mom20 / 0.15 * 30)); // 涨15%→满分30
+        } else if (mom20 > 0) {
+            score += 5; // 微涨, 逆击杀伤力弱
+        }
+
+        // ── 空头出击: 近3日放量不涨或放量长阴 ──
+        double volRatio = s.vol20 > 0 ? (s.vol3 / 3) / (s.vol20 / 20) : 1;
+
+        double ret3d = n >= 4 && close[n - 4] > 0 ? (s.close - close[n - 4]) / close[n - 4] : 0;
+
+        // 放量长阴: 量比>1.3 且 3日跌超3%
+        if (volRatio > 1.3 && ret3d < -0.03) {
+            score += Math.min(50, 30 + Math.abs(ret3d) / 0.06 * 20); // 跌6%→满分50
+        }
+        // 放量滞涨: 量比>1.3 且 3日涨跌<1%
+        else if (volRatio > 1.3 && Math.abs(ret3d) < 0.01) {
+            score += 30;
+        }
+        // 放量微涨(可疑): 量比>1.2 且 涨<2%
+        else if (volRatio > 1.2 && ret3d > 0 && ret3d < 0.02) {
+            score += 15;
+        }
+        // 无空头出击 → score 维持趋势分(有趋势无出击=弱势空头信号, 给低分)
+        else if (!trendGood) {
+            return NEUTRAL; // 既无趋势也无出击, 完全无信号
+        }
+
+        // ── 位置加成: 高位空头逆击杀伤力更大 ──
+        double hi20 = s.hi20;
+        double pos = hi20 > 0 ? s.close / hi20 : 0.5;
+        if (pos > 0.95) score += 20;      // 接近20日高点 → 最高杀伤
+        else if (pos > 0.85) score += 10;
+
+        return clamp(score);
+    }
+
+    /**
+     * 量价方向: 区分九种量价形态，正=价涨量缩(缩量上涨), 负=价跌量增(放量下跌)。
+     *
+     * <p>原文九宫格: 放量/缩量/均量 × 上涨/下跌/盘整。
+     * 艾古认为"缩量上涨=虚中之实有妙用", "放量下跌"的性质取决于位置。
+     *
+     * <p>算法: 近5日价格变化率 vs 量变化率, 方向分 = sign(价变) × (1 - sign(价变×量变)) × 背离强度。
+     * <ul>
+     *   <li>+100 = 价涨量缩 (最大正背离)</li>
+     *   <li>0 = 价量同向 (无背离)</li>
+     *   <li>-100 = 价跌量增 (最大负背离)</li>
+     * </ul>
+     */
+    private static double volPriceDirection(WindowStats s) {
+        if (s.close5 <= 0) return NEUTRAL;
+        double pChg = (s.close - s.close5) / s.close5;
+
+        double vAvg5 = s.vol5 / 5;
+        double vAvg20 = s.vol20 / 20;
+        if (vAvg20 <= 0) return NEUTRAL;
+        double vChg = (vAvg5 - vAvg20) / vAvg20;
+
+        // 价量同向→0, 价涨量缩→+强度, 价跌量增→-强度
+        double div = pChg - vChg;            // 正=价涨量缩, 负=价跌量增
+        double strength = Math.abs(div) * 150; // 背离绝对值 0-100
+        double sign = div > 0 ? 1 : div < 0 ? -1 : 0;
+        return clamp(NEUTRAL + sign * clamp(strength) * 0.5); // 映射到 0-100, 50=中性
+    }
+
+    /**
+     * 量均匀度: 近20日量能变异系数。越低越均匀 = 越健康。
+     *
+     * <p>原文: "强势上涨匀速匀量，无死地也。空头无处借力，无法产生转势力量。
+     * 必待匀速或匀量状态被打破，然后乃变生也。"
+     *
+     * <p>算法: CV = stddev(近20日量) / mean(近20日量).
+     * CV=0(完美均匀)→100分, CV>0.5(极不均匀)→0分。
+     */
+    private static double volumeUniformity(WindowStats s) {
+        double avg = s.vol20 / 20;
+        if (avg <= 0) return NEUTRAL;
+        double var = (s.volSq20 - s.vol20 * s.vol20 / 20) / 20;
+        double cv = Math.sqrt(Math.max(0, var)) / avg;
+        return clamp((0.5 - cv) / 0.35 * 100);
+    }
+
+    /**
+     * 双向背离: "缩量上涨 → 放量下跌 → 止跌成功" 三段式模式检测。
+     *
+     * <p>原文: "形成上升通道后缩量上涨→下跌放量→止跌成功。
+     * 否定之否定是肯定，即是量价最佳配合。"
+     *
+     * <p>算法: 近30根K线，检测三段:
+     * <ol>
+     *   <li>上升段: 连续3-8根，价格趋势向上 + 量缩</li>
+     *   <li>下跌段: 连续2-5根，价格下跌 + 放量</li>
+     *   <li>止跌段: 最近1-3根，止跌或小幅反弹 + 量缩</li>
+     * </ol>
+     */
+    private static double bidirDivergence(double[] close, double[] vol, int n) {
+        int end = n - 1, start = Math.max(0, n - 30);
+        if (end - start < 8) return NEUTRAL;
+
+        // 阶段3: 止跌
+        double closeEnd = close[end];
+        double close2d = close[Math.max(0, end - 2)];
+        double ret2d = close2d > 0 ? (closeEnd - close2d) / close2d : 0;
+        double volEnd = vol[end];
+        double volAvg3 = 0;
+        for (int i = Math.max(0, end - 2); i <= end; i++) volAvg3 += vol[i];
+        volAvg3 /= 3;
+        boolean stabilized = Math.abs(ret2d) < 0.03 && volEnd < volAvg3;
+        if (!stabilized) return NEUTRAL;
+
+        // 阶段2: 放量下跌
+        int fallEnd = -1, fallStart = -1;
+        for (int i = end - 3; i >= start + 3; i--) {
+            double c1 = close[i];
+            double c2 = close[i - 3];
+            double ret = c2 > 0 ? (c1 - c2) / c2 : 0;
+            double vi = vol[i];
+            double vAvg5 = 0;
+            for (int j = Math.max(0, i - 4); j <= i; j++) vAvg5 += vol[j];
+            vAvg5 /= 5;
+            if (ret < -0.02 && vi > vAvg5 * 1.2) {
+                fallEnd = i;
+                for (int j = i - 1; j >= start; j--) {
+                    double cj = close[j];
+                    double cj1 = close[Math.max(0, j - 1)];
+                    if (cj1 > 0 && cj > cj1) { fallStart = j + 1; break; }
+                }
+                if (fallStart < 0) fallStart = i - 2;
+                break;
+            }
+        }
+        if (fallEnd < 0) return NEUTRAL;
+
+        // 阶段1: 缩量上涨
+        for (int i = fallStart - 1; i >= start + 3; i--) {
+            double c1 = close[i];
+            double c2 = close[i - 3];
+            double ret = c2 > 0 ? (c1 - c2) / c2 : 0;
+            double vi = vol[i];
+            double vAvg5 = 0;
+            for (int j = Math.max(0, i - 4); j <= i; j++) vAvg5 += vol[j];
+            vAvg5 /= 5;
+            if (ret > 0.02 && vi < vAvg5 * 0.85) {
+                double score = 50 + clamp((0.03 - Math.abs(ret2d)) / 0.03 * 30);
+                return clamp(score);
+            }
+        }
+        return NEUTRAL;
+    }
+
+    /**
+     * 空头藏身处: 上方套牢+获利+恐慌三重压力指数。
+     *
+     * <p>原文: "一切空头藏身之地必不出三处：获利盘(贪婪)、套牢盘(恐惧)、
+     * 恐慌盘(麻木)。三处之外，别无它处。"
+     *
+     * <p>三部分:
+     * <ol>
+     *   <li>获利盘压力(0-40): 当前价 vs 60日量加权均价, 价越高获利盘越重</li>
+     *   <li>套牢盘压力(0-40): 近120日高于当前价的成交量占比, 占比越大套牢越重</li>
+     *   <li>恐慌盘印记(0-20): 近10日出现过放量暴跌</li>
+     * </ol>
+     * <p>高分=上方空头压力重, 不宜做多（等空头消耗殆尽再进）。
+     */
+    private static double sellerOverhang(WindowStats s, double[] close, double[] high, double[] vol) {
+        int n = s.n;
+        double closeNow = s.close;
+        if (closeNow <= 0) return NEUTRAL;
+
+        // ── A. 获利盘压力 (0-40): 高于60日VWAP的程度 ──
+        double vwap60 = s.vwap60;
+        double profitPct = vwap60 > 0 ? (closeNow - vwap60) / vwap60 : 0;
+        double profitScore = clamp(Math.max(0, profitPct) / 0.30 * 40); // 30%溢价=满分
+
+        // ── B. 套牢盘压力 (0-40): 120日内高于当前价的量占比 ──
+        double volAbove = s.volAbove120;
+        double volTotal = s.vol120;
+        double trappedRatio = volTotal > 0 ? volAbove / volTotal : 0;
+        double trappedScore = trappedRatio * 40;
+
+        // ── C. 恐慌盘印记 (0-20): 近10日有过放量暴跌 ──
+        boolean panicPrint = false;
+        double vAvg = s.vol20 / 20;
+        for (int i = Math.max(1, n - 9); i < n; i++) {
+            double ret = close[i] / close[i - 1] - 1;
+            if (ret < -0.05 && vol[i] > vAvg * 1.5) { panicPrint = true; break; }
+        }
+        double panicScore = panicPrint ? 20 : 0;
+
+        return clamp(profitScore + trappedScore + panicScore);
+    }
+
+    /**
+     * 动量高潮/消耗性末端: 急涨+爆量+加速→趋势终结风险。
+     *
+     * <p>原文: "突破即是末路"、"加速上升见头"。
+     * "突破性长阳=有杀伤力，消耗性长阳=最后一搏，趋势终结"。
+     *
+     * <p>检测四条件:
+     * <ol>
+     *   <li>近期涨幅过大(0-30): 10日涨>15%→30分</li>
+     *   <li>量能极端(0-25): 3日均量>20日均量×2→25分</li>
+     *   <li>加速度(0-25): 5日动量-20日动量→加速越猛分越高</li>
+     *   <li>衰竭确认(0-20): 近3日量缩价滞/反转</li>
+     * </ol>
+     * <p>高分=趋势末端, 不适合追高。
+     */
+    private static double momentumClimax(double[] close, double[] vol, int n) {
+        double closeNow = close[n - 1];
+        double score = 0;
+
+        // 1. 近期涨幅
+        double close10 = close[Math.max(0, n - 10)];
+        double ret10 = close10 > 0 ? (closeNow - close10) / close10 : 0;
+        if (ret10 > 0.15) score += 30;
+        else if (ret10 > 0.10) score += 20;
+        else if (ret10 > 0.05) score += 10;
+
+        // 2. 量能极端
+        double vol3 = 0, vol20 = 0;
+        for (int i = n - 3; i < n; i++) vol3 += vol[i];
+        for (int i = Math.max(0, n - 20); i < n; i++) vol20 += vol[i];
+        vol3 /= 3; vol20 /= Math.min(20, n);
+        double volBurst = vol20 > 0 ? vol3 / vol20 : 1;
+        if (volBurst > 2.0) score += 25;
+        else if (volBurst > 1.5) score += 15;
+        else if (volBurst > 1.2) score += 5;
+
+        // 3. 加速度: 5日动量 vs 20日动量
+        double close5 = close[Math.max(0, n - 5)];
+        double ret5 = close5 > 0 ? (closeNow - close5) / close5 : 0;
+        double ret20 = close10 > 0 ? (closeNow - close10) / close10 : 0;
+        double accel = ret5 - (ret20 * 0.25); // 5日动量 vs 20日年化
+        if (accel > 0.08) score += 25;
+        else if (accel > 0.04) score += 15;
+        else if (accel > 0.02) score += 5;
+
+        // 4. 衰竭确认: 近3日量缩且价格停滞/反转
+        double ret3d = close[n - 4];
+        double ret3 = ret3d > 0 ? (closeNow - ret3d) / ret3d : 0;
+        double vol3d = 0, vol3dAvg = 0;
+        for (int i = n - 3; i < n; i++) vol3d += vol[i];
+        for (int i = n - 8; i < n - 3; i++) vol3dAvg += vol[i];
+        vol3d /= 3; vol3dAvg /= 5;
+        boolean exhausting = (Math.abs(ret3) < 0.02 || ret3 < 0)
+                           && vol3dAvg > 0 && vol3d < vol3dAvg * 0.8;
+        if (exhausting) score += 20;
+
+        return clamp(score);
+    }
+
+    /**
+     * 地平线距离: 当前价 vs 250日EMA，红牌/黑牌分界线。
+     *
+     * <p>原文: "先走完地平线下全部下跌7个黑牌阶段，才会突破地平线"。
+     * 地平线 = 250EMA，价格在其上为红牌牛市，其下为黑牌熊市。
+     *
+     * <p>输出 0-100: 50=正好在线, >50=红牌区(牛市), <50=黑牌区(熊市)。
+     */
+    private static double horizonDistance(WindowStats s) {
+        double close = s.close;
+        if (close <= 0) return NEUTRAL;
+
+        double ema = s.ema250;
+        if (ema <= 0) return NEUTRAL;
+
+        double dist = (close - ema) / ema; // -1.0 ~ +∞
+        // dist=-0.5 → 完全在地平线下 → 0分
+        // dist=0   → 正好在线 → 50分
+        // dist=0.5 → 在线上一半 → 100分
+        return clamp(NEUTRAL + dist / 0.5 * NEUTRAL);
+    }
+
+    /**
+     * 横盘整理: 检测窄幅+持续+地量的整理阶段。
+     *
+     * <p>原文: "得横盘者得天下"——黑4磨底横盘和红4中期震荡是艾古最看重的阶段。
+     *
+     * <p>三条件:
+     * <ol>
+     *   <li>窄幅: 60日(max/min - 1) < 15%</li>
+     *   <li>持续: 60日内无单日涨跌>5%的极端波动</li>
+     *   <li>地量: 60日均量 < 120日均量 × 0.7</li>
+     * </ol>
+     * 三项全满足→80-100, 两项→50-70, 一项→20-40, 零项→0-10。
+     */
+    private static double consolidationZone(WindowStats s, double[] close) {
+        int n = s.n;
+
+        // A. 窄幅（60日 max/min）
+        double hi = s.hi60, lo = s.lo60;
+        double range = lo > 0 ? (hi - lo) / lo : 1;
+        boolean narrow = range < 0.15;
+
+        // B. 无极端波动
+        boolean stable = true;
+        for (int i = n - 60 + 1; i < n; i++) {
+            double prev = close[i - 1];
+            double cur = close[i];
+            if (prev > 0 && Math.abs(cur / prev - 1) > 0.05) { stable = false; break; }
+        }
+
+        // C. 地量（60日均量 < 120日均量 × 0.7）
+        double avg60 = s.vol60 / 60;
+        double avg120 = s.vol120 / 120;
+        boolean lowVol = avg120 > 0 && avg60 < avg120 * 0.7;
+
+        int count = (narrow ? 1 : 0) + (stable ? 1 : 0) + (lowVol ? 1 : 0);
+        return switch (count) {
+            case 3 -> clamp(80 + (0.15 - range) / 0.15 * 20); // 越窄越高
+            case 2 -> clamp(50 + (narrow ? 10 : 0) + (lowVol ? 10 : 0));
+            case 1 -> 20;
+            default -> 5;
+        };
+    }
+
+    /**
+     * 北斗七星浪位: 在7浪循环中的当前位置。
+     *
+     * <p>基于"地平线上下 + 横盘锚点 + 峰谷计数"的混合定位:
+     * <ul>
+     *   <li>黑牌区(地平线下): 0-50。0-20=下跌推进, 30-50=横盘/底部确认</li>
+     *   <li>红牌区(地平线上): 50-100。60-75=启动+主升前, 80-90=主升浪, 90-95=风险区</li>
+     * </ul>
+     *
+     * <p>算法:
+     * <ol>
+     *   <li>计算地平线距离，决定红/黑牌区</li>
+     *   <li>检测是否处于横盘（CONSOL_ZONE高分→锁定黑4/红4）</li>
+     *   <li>通过价格相对地平线的位置+动量强弱，估算浪位</li>
+     *   <li>输出转换为买入适配度：最佳区间(横盘/红3-4)→80-100，风险区(黑1-3/红6-7)→10-40</li>
+     * </ol>
+     */
+    private static double wavePosition(WindowStats s) {
+        double close = s.close;
+
+        // 1. 地平线（WindowStats.ema250，与原实现逐日递推等价）
+        double ema = s.ema250;
+        if (ema <= 0) return NEUTRAL;
+        double horizonDist = (close - ema) / ema;
+        boolean aboveHorizon = horizonDist > 0;
+
+        // 2. 横盘检测
+        double range60 = s.lo60 > 0 ? (s.hi60 - s.lo60) / s.lo60 : 1;
+        boolean isConsolidating = range60 < 0.18 && s.vol120 > 0 && s.vol60/60 < s.vol120/120 * 0.75;
+
+        // 3. 动量
+        double mom20 = s.close20 > 0 ? (close - s.close20) / s.close20 : 0;
+        double mom60 = s.close60 > 0 ? (close - s.close60) / s.close60 : 0;
+
+        // 4. 计算原始浪位 0-100
+        double raw;
+        if (aboveHorizon) {
+            if (isConsolidating) raw = 70;                          // 红4洗盘
+            else if (horizonDist > 0.5 && mom20 > 0.08) raw = 90;  // 红5末升
+            else if (horizonDist > 0.3 && mom20 > 0.05) raw = 80;  // 红5主升
+            else if (mom60 > 0.15) raw = 70;                        // 红3主升
+            else if (mom20 < -0.05) raw = 95;                       // 红6-7见顶
+            else raw = 60;                                           // 红1-2启动
+        } else {
+            if (isConsolidating) raw = 40;                          // 黑4横盘
+            else if (mom60 < -0.15 && mom20 < -0.03) raw = 10;     // 黑1-3主跌
+            else if (mom20 > 0.03 && horizonDist > -0.2) raw = 50; // 黑6-7底确认
+            else if (horizonDist < -0.4) raw = 20;                  // 黑5末跌
+            else raw = 35;                                           // 黑2-3
+        }
+
+        // 5. 转换为买入适配度: 最佳区间40-75 → 高分, 两端 → 低分
+        // raw=40-75(横盘→红4) → favorability 80-100
+        // raw<30(下跌)或>90(见顶) → favorability 10-40
+        double favorability;
+        if (raw >= 40 && raw <= 75) {
+            favorability = 80 + (raw - 40) / 35.0 * 20; // 80-100
+        } else if (raw < 30) {
+            favorability = 10 + raw / 30.0 * 30;          // 10-40
+        } else if (raw > 90) {
+            favorability = 40 - (raw - 90) / 10.0 * 30;  // 40→10
+        } else {
+            favorability = 40 + (raw - 30) / 10.0 * 40;  // 30-40 → 40-80
+        }
+        return clamp(favorability);
+    }
+
     private static double clamp(double v) {
         return Math.max(0, Math.min(100, v));
     }
+
+    private static final double NEUTRAL = Factor.NEUTRAL;
 }

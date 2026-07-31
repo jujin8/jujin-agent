@@ -58,9 +58,21 @@ public enum Factor {
     SECTOR_HEAT, // 板块热度 强度: 越高越热
 
     // ── 艾古理论 (三种哲学均可+) ──
-    REVERSAL,    // 反者道之动: |动量−50| 极值 → 反转概率 强度: 越高越可能反转
-    ACCUMULATION,// 庄影吸筹: 缩量窄幅后放量突破 强度: 越高吸筹信号越强
-    ROADMAP,     // 路线图阶段: 0=出货, 20=吸筹, 40=试盘, 60=洗盘, 80=主升 强度: 越高阶段越有利
+    REVERSAL,      // 反者道之动: |动量−50| 极值 → 反转概率 强度: 越高越可能反转
+    ACCUMULATION,  // 庄影吸筹: 缩量窄幅后放量突破 强度: 越高吸筹信号越强
+    ROADMAP,       // 路线图阶段: 0=出货, 20=吸筹, 40=试盘, 60=洗盘, 80=主升 强度: 越高阶段越有利
+    ROADMAP_PEAK,  // 路线图峰值: 近3月ROADMAP曾达到的最高阶段 强度: 越高越可能已完成主升(高位出货风险)
+    PATTERN_123,   // 一二三法则: 三段式推进结构完成度 强度: 越高越可能是第三波末端(反转前兆)
+    COUNTER_STRIKE,// 多头逆击: 空头正盛时多头兜住抛压放量突破 强度: 越高逆击越强
+    BEAR_STRIKE,   // 空头逆击/杀伤: 走势良好→放量不涨/放量长阴 强度: 越高空头杀伤越强(卖出信号)
+    VOL_PRICE_DIR, // 量价方向: +100=价涨量缩(缩量上涨), -100=价跌量增(放量下跌), 0=同向
+    VOL_UNIFORM,   // 量均匀度: 近20日量能变异系数越低越均匀 强度: 越高越匀速匀量(健康)
+    BIDIR_DIVERGE, // 双向背离: 缩量涨→放量跌→止跌的三段式确认 强度: 越高越可能是量价最佳配合
+    SELLER_OVERHANG,// 空头藏身处: 上方套牢+获利+恐慌三重压力 强度: 越高空头压力越重(不宜做多)
+    MOMENTUM_CLIMAX,// 动量高潮: 急涨+爆量+加速→消耗性末端 强度: 越高越接近趋势终结(反转前兆)
+    HORIZON_DIST,   // 地平线距离: 当前价vs250EMA, >50=红牌牛市区, <50=黑牌熊市区
+    CONSOL_ZONE,    // 横盘整理: 窄幅+持续+地量, 艾古最看重黑4/红4阶段 强度: 越高越典型
+    WAVE_POSITION,  // 北斗七星浪位: 0-黑牌区, 100-红牌区, 其中40-50=横盘期, 85-95=主升浪
 
     // ── 规模 (价值型偏好大公司=稳定性, 越大越好) ──
     REVENUE_SCALE,// 营收规模 log10 归一化 强度: 越高规模越大
@@ -159,6 +171,18 @@ public enum Factor {
         m.put(REVERSAL, kline);
         m.put(ACCUMULATION, kline);
         m.put(ROADMAP, kline);
+        m.put(ROADMAP_PEAK, kline);
+        m.put(PATTERN_123, kline);
+        m.put(COUNTER_STRIKE, kline);
+        m.put(BEAR_STRIKE, kline);
+        m.put(VOL_PRICE_DIR, kline);
+        m.put(VOL_UNIFORM, kline);
+        m.put(BIDIR_DIVERGE, kline);
+        m.put(SELLER_OVERHANG, kline);
+        m.put(MOMENTUM_CLIMAX, kline);
+        m.put(HORIZON_DIST, kline);
+        m.put(CONSOL_ZONE, kline);
+        m.put(WAVE_POSITION, kline);
         // ── 规模 ──
         m.put(REVENUE_SCALE, fund);
         m.put(ASSET_SCALE, fund);
@@ -252,6 +276,18 @@ public enum Factor {
         m.put(REVERSAL, Category.AIGU);
         m.put(ACCUMULATION, Category.AIGU);
         m.put(ROADMAP, Category.AIGU);
+        m.put(ROADMAP_PEAK, Category.AIGU);
+        m.put(PATTERN_123, Category.AIGU);
+        m.put(COUNTER_STRIKE, Category.AIGU);
+        m.put(BEAR_STRIKE, Category.AIGU);
+        m.put(VOL_PRICE_DIR, Category.AIGU);
+        m.put(VOL_UNIFORM, Category.AIGU);
+        m.put(BIDIR_DIVERGE, Category.AIGU);
+        m.put(SELLER_OVERHANG, Category.AIGU);
+        m.put(MOMENTUM_CLIMAX, Category.AIGU);
+        m.put(HORIZON_DIST, Category.AIGU);
+        m.put(CONSOL_ZONE, Category.AIGU);
+        m.put(WAVE_POSITION, Category.AIGU);
         m.put(SECTOR_RS_ACCEL, Category.MOMENTUM);
         m.put(LIMIT_UP_HEAT, Category.SENTIMENT);
         m.put(BREAK_RATE_FEAR, Category.SENTIMENT);

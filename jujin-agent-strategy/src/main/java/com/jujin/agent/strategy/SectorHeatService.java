@@ -40,6 +40,10 @@ public final class SectorHeatService {
     /** 概念标签缓存: code → List<tag>。懒加载，首次访问时全量读入内存。 */
     private final ConcurrentHashMap<String, List<String>> conceptTagsCache = new ConcurrentHashMap<>();
 
+    /** 板块热度因子缓存: code → 匹配结果。绑定 heatDate，板块快照更新时整体失效。 */
+    private final ConcurrentHashMap<String, Double> heatFactorCache = new ConcurrentHashMap<>();
+    private volatile LocalDate heatFactorCacheDate;
+
     @Inject
     public SectorHeatService(@Inject("appDir") Path baseDir,
                               StockInfoIndex stockInfoIndex,
@@ -64,17 +68,32 @@ public final class SectorHeatService {
     public double getStockSectorHeat(String code) {
         var heat = getLatestHeat();
         if (heat.isEmpty()) return 0;
+        LocalDate hd = heatDate;
+        if (hd == null) return 0;
 
-        var tags = loadConceptTags(code);
-        if (tags == null || tags.isEmpty()) return 0;
-
-        double bestChange = 0;
-        for (String tag : tags) {
-            var entry = findMatchingSector(heat, tag);
-            if (entry != null && entry.changePct > bestChange) {
-                bestChange = entry.changePct;
+        // 版本化缓存：同一板块快照内每股票只匹配一次（预计算 5534×N 天重复调用时收益显著）
+        if (!hd.equals(heatFactorCacheDate)) {
+            synchronized (this) {
+                if (!hd.equals(heatFactorCacheDate)) {
+                    heatFactorCache.clear();
+                    heatFactorCacheDate = hd;
+                }
             }
         }
+        Double cached = heatFactorCache.get(code);
+        if (cached != null) return cached;
+
+        var tags = loadConceptTags(code);
+        double bestChange = 0;
+        if (tags != null && !tags.isEmpty()) {
+            for (String tag : tags) {
+                var entry = findMatchingSector(heat, tag);
+                if (entry != null && entry.changePct > bestChange) {
+                    bestChange = entry.changePct;
+                }
+            }
+        }
+        heatFactorCache.put(code, bestChange);
         return bestChange;
     }
 

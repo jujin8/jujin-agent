@@ -41,7 +41,7 @@ public final class MomentumStrategyDef {
         w.put(Factor.MOMENTUM_LEADERSHIP, 0.08);
         w.put(Factor.SECTOR_EARNINGS, 0.07);
         // 核心: 趋势强度 (38%) — alpha主来源
-        w.put(Factor.MOMENTUM, 0.18);
+        w.put(Factor.MOMENTUM, 0.22);
         w.put(Factor.PRICE52W, 0.10);
         w.put(Factor.MOMENTUM_CONFIRMED, 0.09);
         w.put(Factor.MOMENTUM_ACCEL, 0.05);
@@ -58,8 +58,7 @@ public final class MomentumStrategyDef {
         w.put(Factor.SENTIMENT, 0.05);
         w.put(Factor.FLOW, 0.04);
         w.put(Factor.VOLUME, 0.03);
-        // 量价背离(负相关:背离=风险) (5%)
-        w.put(Factor.VOL_PRICE_DIV, -0.05);
+        // 量价背离不参与 — 动量策略不判断衰竭, 那是艾古的事
         // 不参与 — 去掉小市值偏好,让趋势本身说话
         w.put(Factor.REVENUE_SCALE, 0.0);
         w.put(Factor.ASSET_SCALE, 0.0);

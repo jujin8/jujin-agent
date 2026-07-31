@@ -1,5 +1,6 @@
 package com.jujin.agent.strategy;
 
+import com.jujin.agent.strategy.def.AiguStrategyDef;
 import com.jujin.agent.strategy.def.GarpStrategyDef;
 import com.jujin.agent.strategy.def.MomentumStrategyDef;
 import com.jujin.agent.strategy.def.ValueStrategyDef;
@@ -38,7 +39,13 @@ public enum StrategyDef {
     GARP(GarpStrategyDef.ID, GarpStrategyDef.LABEL, GarpStrategyDef.DESCRIPTION,
         GarpStrategyDef.WEIGHTS_4D, GarpStrategyDef.SUGGESTED_DAYS,
         GarpStrategyDef.BENCHMARK, "成长型: 高成长+合理估值+行业景气",
-        GarpStrategyDef.factorWeights());
+        GarpStrategyDef.factorWeights()),
+
+    /** 艾古 — 纯技术形态驱动, 量价行为+路线图+逆击。中高风险。 */
+    AIGU(AiguStrategyDef.ID, AiguStrategyDef.LABEL, AiguStrategyDef.DESCRIPTION,
+        AiguStrategyDef.WEIGHTS_4D, AiguStrategyDef.SUGGESTED_DAYS,
+        AiguStrategyDef.BENCHMARK, "艾古型: 形态识别+量价背离+路线图择时",
+        AiguStrategyDef.factorWeights());
 
     private final String id;
     private final String label;
@@ -97,6 +104,7 @@ public enum StrategyDef {
         return switch (lower) {
             case "trend", "momentum" -> MOMENTUM;
             case "growth", "garp"   -> GARP;
+            case "aigu"              -> AIGU;
             case "valuecontrarian", "value" -> VALUE;
             default -> Arrays.stream(values())
                 .filter(s -> s.id.equals(lower))

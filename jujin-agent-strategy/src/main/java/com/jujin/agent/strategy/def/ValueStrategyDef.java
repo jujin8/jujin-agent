@@ -51,23 +51,36 @@ public final class ValueStrategyDef {
         w.put(Factor.TRUE_PROFIT, 0.15);
         w.put(Factor.CASH_QUALITY, 0.10);
         w.put(Factor.EQUITY_MULTIPLIER, -0.10);
-        // 逆向: 不追涨,但允许轻度上行 (16%)
-        w.put(Factor.MOMENTUM, -0.06);
-        w.put(Factor.PRICE52W, -0.04);
-        w.put(Factor.SENTIMENT, -0.03);
-        w.put(Factor.SECTOR_HEAT, -0.03);
+        // 逆向: 不追涨, 等转势确认 (22%, 艾古反转因子增强)
+        w.put(Factor.MOMENTUM, -0.06);         // 不追涨
+        w.put(Factor.PRICE52W, -0.04);         // 不在高位
+        w.put(Factor.SENTIMENT, -0.03);        // 不在风口
+        w.put(Factor.SECTOR_HEAT, -0.03);      // 冷门更好
+        w.put(Factor.COUNTER_STRIKE, 0.0); // 🆕 已改为assess()门控    // 🆕 多头逆击: 空头耗尽+多头兜住=转势确认
+        w.put(Factor.BIDIR_DIVERGE, 0.0); // 🆕 已改为assess()门控     // 🆕 双向背离: 缩量涨→放量跌→止跌=底部验证
+        w.put(Factor.CONSOL_ZONE, 0.0); // 🆕 已改为assess()门控       // 🆕 横盘整理: 价值建仓黄金窗口
+        w.put(Factor.WAVE_POSITION, 0.0); // 🆕 已改为assess()门控     // 🆕 买入适配: 避开下跌区
+        w.put(Factor.BEAR_STRIKE, 0.0); // 🆕 已改为assess()门控      // 🆕 空头杀伤: 不接飞刀
+        w.put(Factor.SELLER_OVERHANG, 0.0); // 🆕 已改为assess()门控  // 🆕 套牢压力: 上方阻力回避
         // 板块加速度: 冷转暖时进场 (10%)
         w.put(Factor.SECTOR_RS_ACCEL, 0.10);
-        // 技术: 量价背离(吸筹)+庄影吸筹 (18%)
-        w.put(Factor.VOL_PRICE_DIV, 0.05);
-        w.put(Factor.ACCUMULATION, 0.08);
-        w.put(Factor.REVERSAL, 0.05);
+        // 技术辅助
+        w.put(Factor.VOL_PRICE_DIV, 0.05);     // 量价背离
+        w.put(Factor.ACCUMULATION, 0.08);      // 庄影吸筹
+        w.put(Factor.REVERSAL, 0.03);          // 反者道之动(降权,有更精准替代)
         // 辅助
         w.put(Factor.ROE, 0.03);
         w.put(Factor.CURRENT_RATIO, 0.03);
         w.put(Factor.DEBT, -0.03);
         w.put(Factor.SECTOR_EARNINGS, 0.03);
-        w.put(Factor.ROADMAP, -0.05);
+        w.put(Factor.ROADMAP, -0.05);         // 保留: 价值策略仍需路线图快照辅助
+        // 新因子置零(已通过 COUNTER_STRIKE 等覆盖)
+        w.put(Factor.PATTERN_123, 0.0);
+        w.put(Factor.VOL_PRICE_DIR, 0.0);
+        w.put(Factor.VOL_UNIFORM, 0.0);
+        w.put(Factor.HORIZON_DIST, 0.0);
+        w.put(Factor.ROADMAP_PEAK, 0.0);
+        w.put(Factor.MOMENTUM_CLIMAX, 0.0);
         // 不参与
         w.put(Factor.VOLUME, 0.0);
         w.put(Factor.EPS_GROWTH, 0.0);

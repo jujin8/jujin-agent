@@ -1,5 +1,7 @@
 package com.jujin.agent.strategy;
 
+import com.jujin.agent.data.DatedLine;
+import com.jujin.agent.data.KLineBar;
 import com.jujin.agent.data.Market;
 import com.jujin.agent.data.SectorRSService;
 import com.jujin.agent.data.StockInfoIndex;
@@ -12,10 +14,12 @@ import com.jujin.freeway.ioc.annotation.Inject;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.*;
 import java.util.concurrent.*;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicLong;
 
 /**
  * 预处理（Precomputation）总入口。
@@ -64,11 +68,17 @@ public final class FactorPrecomputeService {
 
     private static final Logger LOG = LoggerFactory.getLogger(FactorPrecomputeService.class);
 
+    /** 边算边写：writer 单批次行数（与 H2 executeBatch 粒度一致）。 */
+    private static final int WRITE_BATCH_SIZE = 5000;
+
+    /** 队列哨兵：通知 writer 线程收尾。 */
+    private static final StockResult POISON = new StockResult(List.of(), List.of());
+
     /** 每批并发股票数 */
 
 
     // ── 进度跟踪（volatile，允许外部轮询） ──
-    private volatile boolean running = false;
+    private static volatile boolean running = false;
     private volatile int progressTotal = 0;
     private volatile int progressDone = 0;
     private volatile int progressBatch = 0;
@@ -320,6 +330,9 @@ public final class FactorPrecomputeService {
             progressTotal, progressDone, progressBatch);
     }
 
+    /** 预计算是否正在运行（供回测侧判断是否跳过实时补算）。 */
+    public static boolean isRunning() { return running; }
+
     public record PrecomputeProgress(boolean running, String phase,
                                       int totalStocks, int doneStocks,
                                       int pct) {}
@@ -336,17 +349,18 @@ public final class FactorPrecomputeService {
         // 板块热度全市场共一份，算一次
         var sectorHeat = loadSectorHeat();
 
-        // 串行执行（H2 连接池很小，VT 并发会撑爆）
+        // 串行计算（H2 连接池很小，VT 并发会撑爆），收集后一次批量写入
+        var rows = new ArrayList<MarketContextRow>();
         int count = 0;
         for (LocalDate d : tradingDays) {
             try {
-                var ctx = computeMarketContext(d, sectorHeat);
-                store.upsertMarketContext(ctx);
+                rows.add(computeMarketContext(d, sectorHeat));
                 count++;
             } catch (Exception e) {
                 LOG.warn("Failed to compute market context for {}: {}", d, e.getMessage());
             }
         }
+        store.upsertMarketContextBatch(rows);
         LOG.info("Market context done: {} trading days", count);
     }
 
@@ -443,11 +457,40 @@ public final class FactorPrecomputeService {
         LOG.info("Precomputing factors for {} stocks across {} trading days [{}, {}]...",
             allCodes.size(), tradingDays.size(), from, to);
 
-        var allRows = Collections.synchronizedList(
-            new ArrayList<PrecomputedFactorStore.FactorRow>());
-        var allMetaRows = Collections.synchronizedList(
-            new ArrayList<PrecomputedFactorStore.StockMetaRow>());
         var doneCounter = new AtomicInteger(0);
+
+        // 边算边写：结果经有界队列交给单 writer 线程批量落盘。
+        // 旧实现把全部行驻留内存（384天≈12GB、954天≈30GB+）→ OOM/GC 悬崖；
+        // 新实现内存占用 O(批次)，且计算与写入流水线并行。
+        var queue = new LinkedBlockingQueue<StockResult>(32);
+        var writerCount = new AtomicLong(0);
+        var writer = Thread.ofPlatform().name("pref-writer").daemon(true).start(() -> {
+            var factorBatch = new ArrayList<PrecomputedFactorStore.FactorRow>();
+            var metaBatch = new ArrayList<PrecomputedFactorStore.StockMetaRow>();
+            try {
+                while (true) {
+                    StockResult r = queue.take();
+                    if (r == POISON) break;
+                    factorBatch.addAll(r.factors);
+                    metaBatch.addAll(r.metas);
+                    if (factorBatch.size() >= WRITE_BATCH_SIZE) {
+                        store.upsertFactorsBatch(factorBatch);
+                        factorBatch.clear();
+                    }
+                    if (metaBatch.size() >= WRITE_BATCH_SIZE) {
+                        store.upsertStockMetaBatch(metaBatch);
+                        metaBatch.clear();
+                    }
+                    writerCount.addAndGet(r.factors.size() + r.metas.size());
+                }
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            } finally {
+                // 尾部残余批次（upsert*Batch 内部有 SQLException 逐条回退，不会抛出）
+                if (!factorBatch.isEmpty()) store.upsertFactorsBatch(factorBatch);
+                if (!metaBatch.isEmpty()) store.upsertStockMetaBatch(metaBatch);
+            }
+        });
 
         // 预加载全市场基本面数据（串行查 H2，避免 5534 个 VT 并发撑爆连接池）
         LOG.info("Pre-loading fundamental data for {} stocks...", allCodes.size());
@@ -481,8 +524,11 @@ public final class FactorPrecomputeService {
                     try {
                     Thread.currentThread().setName("pref-" + taskCode);
                     var result = computeStock(taskCode, tradingDays, fundCache.get(taskCode));
-                    allRows.addAll(result.factors);
-                    allMetaRows.addAll(result.metas);
+                    try {
+                        queue.put(result);   // 队列满时背压，writer 慢则计算端阻塞，内存不会堆积
+                    } catch (InterruptedException e) {
+                        Thread.currentThread().interrupt();
+                    }
                     int done = doneCounter.incrementAndGet();
                     if (done % 100 == 0 || done == progressTotal) {
                         progressDone = done;
@@ -504,37 +550,15 @@ public final class FactorPrecomputeService {
             LOG.info("  progress: {}/{} (100%)", progressTotal, progressTotal);
         }
 
-        // 写入 H2：分块写入 + 逐块更新进度
-        progressPhase = "writing";
-        progressBatch = 1;
-        LOG.info("Writing {} factor rows, {} meta rows to H2...", allRows.size(), allMetaRows.size());
-        int chunkSize = 100000;
-        int factorTotal = allRows.size();
-        int metaTotal = allMetaRows.size();
-
-        // factor rows 分块写入
-        if (factorTotal > 0) {
-            int factorBatches = (factorTotal + chunkSize - 1) / chunkSize;
-            for (int b = 0; b < factorBatches; b++) {
-                int start = b * chunkSize;
-                int end = Math.min(start + chunkSize, factorTotal);
-                store.upsertFactorsBatch(allRows.subList(start, end));
-                progressBatch = (b + 1) * 100 / factorBatches;
-                LOG.info("  write factors: batch {}/{} ({}%)", b + 1, factorBatches, progressBatch);
-            }
+        // 全部计算完成 → 通知 writer 收尾并等待落盘完成
+        try {
+            queue.put(POISON);
+            writer.join();
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            LOG.warn("precompute interrupted while flushing writer: {}", e.getMessage());
         }
-        // meta rows 分块写入
-        if (metaTotal > 0) {
-            int metaBatches = (metaTotal + chunkSize - 1) / chunkSize;
-            for (int b = 0; b < metaBatches; b++) {
-                int start = b * chunkSize;
-                int end = Math.min(start + chunkSize, metaTotal);
-                store.upsertStockMetaBatch(allMetaRows.subList(start, end));
-                progressBatch = (b + 1) * 100 / metaBatches;
-                LOG.info("  write meta: batch {}/{} ({}%)", b + 1, metaBatches, progressBatch);
-            }
-        }
-        LOG.info("H2 write done ({} factors + {} metas)", factorTotal, metaTotal);
+        LOG.info("H2 write done ({} rows, streaming)", writerCount.get());
         } finally {
             factorEngine.setCacheOnly(false);  // 恢复正常模式
             PrecomputeGlobals.step("factor").running = false;
@@ -578,20 +602,41 @@ public final class FactorPrecomputeService {
         }
         if (actualDays.isEmpty()) return new StockResult(List.of(), List.of());
 
-        // 批量计算因子（基本面已预加载，只读 K 线文件）
-        var batchResults = factorEngine.computeBatch(identity, actualDays, preloadedFunds);
-
-        // 一次性读取该股票的 K 线，建立日期→{收盘价, 开盘价} 映射
-        var priceMap = new HashMap<LocalDate, double[]>();
+        // 一次加载该股票 K 线：回看 500 天（因子窗口上限 250 根×2 日历日）+ 覆盖全部实际交易日，
+        // 避免加载文件全量历史（10 年 ≈ 2400 根 vs 回测窗口 ≈ 900 根）
+        LocalDate loadFrom = actualDays.get(0).minusDays(500);
+        if (loadFrom.isBefore(stockFrom)) loadFrom = stockFrom;
+        List<KLineBar> allBars;
         try {
-            var bars = klineStore.query(code, Market.CN, KlineStore.Period.DAILY, stockFrom, stockTo);
-            if (bars != null) {
-                for (var b : bars) {
-                    priceMap.put(b.date(), new double[]{b.close().doubleValue(), b.open().doubleValue()});
-                }
-            }
+            allBars = klineStore.query(code, Market.CN, KlineStore.Period.DAILY, loadFrom, stockTo);
         } catch (Exception e) {
-            LOG.debug("Failed to load prices for {}: {}", code, e.getMessage());
+            LOG.debug("Failed to load K-line for {}: {}", code, e.getMessage());
+            return new StockResult(List.of(), List.of());
+        }
+        if (allBars == null || allBars.isEmpty()) return new StockResult(List.of(), List.of());
+
+        // 批量计算因子（复用已加载 K 线，避免二次 IO；filterBarsUpTo 按日截断，无前视）
+        // 新闻/资金流各预加载一次（按日期升序），逐日内存二分截断，
+        // 替代旧的逐日 newsCache.query/fundFlowCache.query 全文件重读 + JSON 解析
+        List<DatedLine> newsLines;
+        List<DatedLine> fundFlowLines;
+        try {
+            newsLines = factorEngine.loadNewsAll(code);
+        } catch (Exception e) {
+            newsLines = null;
+        }
+        try {
+            fundFlowLines = factorEngine.loadFundFlowAll(code);
+        } catch (Exception e) {
+            fundFlowLines = null;
+        }
+        var batchResults = factorEngine.computeBatch(identity, actualDays, preloadedFunds,
+            allBars, newsLines, fundFlowLines);
+
+        // 日期→{收盘价, 开盘价} 映射（同一份 K 线）
+        var priceMap = new HashMap<LocalDate, double[]>(allBars.size());
+        for (var b : allBars) {
+            priceMap.put(b.date(), new double[]{b.close().doubleValue(), b.open().doubleValue()});
         }
 
         String stockName = identity.name();
@@ -612,9 +657,9 @@ public final class FactorPrecomputeService {
                     factorRows.add(new PrecomputedFactorStore.FactorRow(code, d, map, sf.available()));
                 }
 
-                // ── 每日元信息 ──
-                boolean tradeable = isTradeable(code, stockName, d);
-                boolean liquid = isLiquid(code, d);
+                // ── 每日元信息（内存二分判断，不再重读 K 线文件） ──
+                boolean tradeable = isTradeable(stockName, d, allBars);
+                boolean liquid = isLiquid(d, allBars);
                 var px = priceMap.get(d);
                 double closePx = px != null ? px[0] : 0;
                 double openPx = px != null ? px[1] : 0;
@@ -645,36 +690,50 @@ public final class FactorPrecomputeService {
         return false;
     }
 
-    /** 是否可交易: 非ST 且 上市≥60天。 */
-    private boolean isTradeable(String code, String name, LocalDate asOf) {
+    /** 是否可交易: 非ST 且 上市≥60天（近365日历日内 K 线 ≥60 根）。内存版，复用已加载 bars，零文件 IO。 */
+    private boolean isTradeable(String name, LocalDate asOf, List<KLineBar> bars) {
         if (isStStock(name)) return false;
-        try {
-            var bars = klineStore.query(code, Market.CN, KlineStore.Period.DAILY,
-                asOf.minusDays(365), asOf);
-            if (bars == null) return false;
-            return bars.size() >= 60;
-        } catch (Exception e) {
-            return false;
-        }
+        return countBarsInRange(bars, asOf.minusDays(365), asOf) >= 60;
     }
 
-    /** 流动性门槛: 近20日均成交额 > 1000万。 */
-    private boolean isLiquid(String code, LocalDate asOf) {
-        try {
-            var bars = klineStore.query(code, Market.CN, KlineStore.Period.DAILY,
-                asOf.minusDays(40), asOf);
-            if (bars == null || bars.size() < 20) return false;
-            double sum = 0; int n = 0;
-            for (int i = Math.max(0, bars.size() - 20); i < bars.size(); i++) {
-                var b = bars.get(i);
-                if (b.date().isAfter(asOf)) break;
-                double amount = b.amount() != null ? b.amount().doubleValue() : 0;
-                if (amount > 0) { sum += amount; n++; }
-            }
-            return n >= 10 && sum / n > 10_000_000;
-        } catch (Exception e) {
-            return false;
+    /** 流动性门槛: 近20日均成交额 > 1000万。内存版，复用已加载 bars，零文件 IO。 */
+    private boolean isLiquid(LocalDate asOf, List<KLineBar> bars) {
+        int lo = lowerBound(bars, asOf.minusDays(40));
+        int hi = upperBound(bars, asOf);
+        int count = hi - lo;
+        if (count < 20) return false;
+        double sum = 0; int n = 0;
+        for (int i = hi - 20; i < hi; i++) {
+            BigDecimal amount = bars.get(i).amount();
+            double a = amount != null ? amount.doubleValue() : 0;
+            if (a > 0) { sum += a; n++; }
         }
+        return n >= 10 && sum / n > 10_000_000;
+    }
+
+    /** bars（须按日期升序）中日期落在 [from, to] 内的数量。O(log n)。 */
+    private static int countBarsInRange(List<KLineBar> bars, LocalDate from, LocalDate to) {
+        return Math.max(0, upperBound(bars, to) - lowerBound(bars, from));
+    }
+
+    /** 第一个 date >= d 的索引（bars 须按日期升序）。 */
+    private static int lowerBound(List<KLineBar> bars, LocalDate d) {
+        int lo = 0, hi = bars.size();
+        while (lo < hi) {
+            int mid = (lo + hi) >>> 1;
+            if (bars.get(mid).date().isBefore(d)) lo = mid + 1; else hi = mid;
+        }
+        return lo;
+    }
+
+    /** 第一个 date > d 的索引（bars 须按日期升序）。 */
+    private static int upperBound(List<KLineBar> bars, LocalDate d) {
+        int lo = 0, hi = bars.size();
+        while (lo < hi) {
+            int mid = (lo + hi) >>> 1;
+            if (!bars.get(mid).date().isAfter(d)) lo = mid + 1; else hi = mid;
+        }
+        return lo;
     }
 
     /** 收集日期范围内的所有交易日。 */

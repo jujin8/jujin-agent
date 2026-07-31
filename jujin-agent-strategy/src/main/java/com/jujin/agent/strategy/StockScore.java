@@ -19,8 +19,12 @@ public record StockScore(
         double valueScore,
         double momentumScore,
         double garpScore,
+        double aiguScore,
         double valuationScore,
-        double roadmapStage   // 路线图阶段 0-80
+        double roadmapStage,  // 路线图阶段 0-80
+        double bearStrike,    // 空头逆击强度
+        double counterStrike, // 多头逆击强度
+        double consolZone     // 横盘整理强度
 ) {
     /** 按策略名获取对应的综合分。 */
     public double compositeFor(String strategy) {
@@ -28,6 +32,7 @@ public record StockScore(
         return switch (strategy.toLowerCase()) {
             case "momentum" -> momentumScore;
             case "garp"     -> garpScore;
+            case "aigu"     -> aiguScore;
             default         -> valueScore;
         };
     }
@@ -44,8 +49,12 @@ public record StockScore(
         m.put("valueScore", valueScore);
         m.put("momentumScore", momentumScore);
         m.put("garpScore", garpScore);
+        m.put("aiguScore", aiguScore);
         m.put("valuationScore", valuationScore);
         m.put("roadmapStage", roadmapStage);
+        m.put("bearStrike", bearStrike);
+        m.put("counterStrike", counterStrike);
+        m.put("consolZone", consolZone);
         return m;
     }
 }

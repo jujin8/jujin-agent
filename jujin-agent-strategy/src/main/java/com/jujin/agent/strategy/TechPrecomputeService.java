@@ -40,6 +40,12 @@ public final class TechPrecomputeService {
 
     private static final Logger LOG = LoggerFactory.getLogger(TechPrecomputeService.class);
 
+    /** 队列哨兵：通知 writer 线程收尾（唯一实例，用 == 比较，避免与空结果混淆）。 */
+    private static final List<PrecomputedFactorStore.TechRow> POISON = new ArrayList<>(0);
+
+    /** writer 单批次行数。 */
+    private static final int WRITE_BATCH_SIZE = 5000;
+
     /** MACD(12,26) 需要 26 根，ROADMAP 需要 250 根。取最大值 250。 */
     private static final int MAX_REQUIRED_BARS = 250;
     private static final int LOOKBACK_DAYS = MAX_REQUIRED_BARS * 2;
@@ -87,9 +93,33 @@ public final class TechPrecomputeService {
             PrecomputeGlobals.step("tech").done = 0;
             PrecomputeGlobals.step("tech").running = true;
 
-        var allRows = Collections.synchronizedList(
-            new ArrayList<PrecomputedFactorStore.TechRow>());
         var counter = new java.util.concurrent.atomic.AtomicInteger(0);
+        var writerCount = new java.util.concurrent.atomic.AtomicLong(0);
+
+        // 边算边写：有界队列 + 单 writer 批量落盘，避免全量结果驻留内存（与策略因子同款模式）
+        var queue = new LinkedBlockingQueue<List<PrecomputedFactorStore.TechRow>>(32);
+        var writer = Thread.ofPlatform().name("tech-writer").daemon(true).start(() -> {
+            var batch = new ArrayList<PrecomputedFactorStore.TechRow>();
+            try {
+                while (true) {
+                    var rows = queue.take();
+                    if (rows == POISON) break;
+                    batch.addAll(rows);
+                    if (batch.size() >= WRITE_BATCH_SIZE) {
+                        store.upsertTechBatch(batch);
+                        writerCount.addAndGet(batch.size());
+                        batch.clear();
+                    }
+                }
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            } finally {
+                if (!batch.isEmpty()) {
+                    store.upsertTechBatch(batch);
+                    writerCount.addAndGet(batch.size());
+                }
+            }
+        });
 
         try (var executor = Executors.newThreadPerTaskExecutor(
                 Thread.ofVirtual().name("tech-", 0).factory())) {
@@ -98,7 +128,11 @@ public final class TechPrecomputeService {
                 String c = code;
                 futures.add(CompletableFuture.runAsync(() -> {
                     var rows = computeStock(c, tradingDays);
-                    allRows.addAll(rows);
+                    try {
+                        queue.put(rows);
+                    } catch (InterruptedException e) {
+                        Thread.currentThread().interrupt();
+                    }
                     int done = counter.incrementAndGet();
                     if (done % 200 == 0 || done == allCodes.size()) {
                         PrecomputeGlobals.step("tech").done = done;
@@ -112,14 +146,14 @@ public final class TechPrecomputeService {
             for (var f : futures) f.join();
         }
 
-        // 批量写入 tech_indicators 表（独立于策略因子，互不干扰）
-        LOG.info("Writing {} tech indicator rows to tech_indicators...", allRows.size());
-        int chunkSize = 100000;
-        for (int i = 0; i < allRows.size(); i += chunkSize) {
-            int end = Math.min(i + chunkSize, allRows.size());
-            store.upsertTechBatch(allRows.subList(i, end));
+        // 全部计算完成 → 通知 writer 收尾并等待落盘完成
+        try {
+            queue.put(POISON);
+            writer.join();
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
         }
-        LOG.info("TechPrecomputeService done: {} rows", allRows.size());
+        LOG.info("TechPrecomputeService done: {} rows (streaming)", writerCount.get());
         } finally {
             PrecomputeGlobals.step("tech").running = false;
             running = false;

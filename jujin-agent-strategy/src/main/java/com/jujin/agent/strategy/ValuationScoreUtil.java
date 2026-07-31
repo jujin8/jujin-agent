@@ -131,11 +131,18 @@ public final class ValuationScoreUtil {
                 if (ds == null || epsObj == null) continue;
                 double eps = Double.parseDouble(epsObj.toString());
                 if (eps <= 0) continue;
-                LocalDate d = LocalDate.parse(ds.substring(0, 10));
-                unique.put(d, eps);  // last write wins for same date
+                unique.put(LocalDate.parse(ds.substring(0, 10)), eps);  // last write wins for same date
             } catch (Exception ignored) {}
         }
-        if (unique.isEmpty()) return null;
+        return ttmEpsFromEpsRows(unique);
+    }
+
+    /**
+     * 由预解析的 (reportDate → eps&gt;0) 行算 TTM EPS（无 JSON 解析，供预计算批量场景复用）。
+     * 算法与 {@link #ttmEpsFromCacheLines} 完全一致。
+     */
+    public static Double ttmEpsFromEpsRows(Map<LocalDate, Double> unique) {
+        if (unique == null || unique.isEmpty()) return null;
 
         var rows = new ArrayList<>(unique.entrySet());
         rows.sort(Map.Entry.comparingByKey());

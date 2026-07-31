@@ -2,6 +2,8 @@ package com.jujin.agent.strategy;
 
 import com.jujin.agent.data.StockIdentity;
 import com.jujin.agent.data.StockInfoIndex;
+import com.jujin.agent.data.Market;
+import com.jujin.agent.data.db.KlineStore;
 import com.jujin.freeway.ioc.annotation.Inject;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -9,6 +11,7 @@ import org.slf4j.LoggerFactory;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.LocalDate;
+import java.time.temporal.ChronoUnit;
 import java.util.*;
 
 /**
@@ -30,11 +33,14 @@ public final class BatchScoreEngine {
 
     private final StockInfoIndex stockInfoIndex;
     private final FactorEngine factorEngine;
+    private final KlineStore klineStore;
 
     @Inject
-    public BatchScoreEngine(StockInfoIndex stockInfoIndex, FactorEngine factorEngine) {
+    public BatchScoreEngine(StockInfoIndex stockInfoIndex, FactorEngine factorEngine,
+                              KlineStore klineStore) {
         this.stockInfoIndex = stockInfoIndex;
         this.factorEngine = factorEngine;
+        this.klineStore = klineStore;
     }
 
     public List<StockScore> scoreAll(int maxStocks, String strategy) {
@@ -72,7 +78,7 @@ public final class BatchScoreEngine {
     }
 
     // ST/*ST/退市前缀名单
-    private static final String[] ST_PREFIXES = {"ST", "*ST", "SST", "S*ST", "NST", "退市"};
+    private static final String[] ST_PREFIXES = {"ST", "*ST", "SST", "S*ST", "NST", "退市", "退"};
 
     /** 快速判断: 股票名称是否 ST/*ST/退市。 */
     private static boolean isSpecialTreatment(String name) {
@@ -93,11 +99,21 @@ public final class BatchScoreEngine {
 
         StockFactors factors = factorEngine.compute(stock, LocalDate.now());
 
+        // 数据新鲜度: 最新K线距今>30自然日 → 可能停牌/退市, 排除
+        var latestDate = klineStore.latestDate(stock);
+        if (latestDate.isPresent() && ChronoUnit.DAYS.between(latestDate.get(), LocalDate.now()) > 30) {
+            return null;
+        }
+
         if (factors.available() < 3) return null;
 
         double valueScore    = StrategyDef.VALUE.score(factors);
         double garpScore     = StrategyDef.GARP.score(factors);
         double momentumScore = StrategyDef.MOMENTUM.score(factors);
+        double aiguScore     = StrategyDef.AIGU.score(factors);
+        double bearStrike     = factors.get(Factor.BEAR_STRIKE);
+        double counterStrike  = factors.get(Factor.COUNTER_STRIKE);
+        double consolZone     = factors.get(Factor.CONSOL_ZONE);
 
         double fundamentalScore = mean(factors, Factor.ROE, Factor.GROSS_MARGIN,
             Factor.NET_MARGIN, Factor.STABILITY, Factor.CURRENT_RATIO);
@@ -110,7 +126,7 @@ public final class BatchScoreEngine {
         return new StockScore(
             stock.code(), stock.name(), industry,
             round(techScore), round(fundamentalScore), round(sentimentScore), round(flowScore),
-            round(valueScore), round(momentumScore), round(garpScore), round(valuationScore), 10);
+            round(valueScore), round(momentumScore), round(garpScore), round(aiguScore), round(valuationScore), 10, round(bearStrike), round(counterStrike), round(consolZone));
     }
 
     private static double mean(StockFactors f, Factor... fs) {
