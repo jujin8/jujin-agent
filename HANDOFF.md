@@ -490,3 +490,41 @@ AnalyseGraph (193 行)
 3. 历史数据裁剪（删 2021-2023）：产品决策，未执行
 4. 剩余理论优化（滑动窗口 O(N)、news 增量序列）：收益 <20%，建议不再投入
 5. 回测侧 `ensureFactorsPresent` 补算浪费（FLOW/打板因子无数据源仍每天补算 8 秒）：已分析（见会话记录），未实施——建议加"永久缺失因子"记忆
+
+## Session #11 (2026-07-31) — 回测框架全面审计 + EventBus 事件化 + 二次审计修复
+
+### 本轮改进（已提交 4 commits → origin/main, cd18562..1fcc095）
+
+1. **回测框架全面审计**（对照 LEAN/Zipline/Backtrader 调研，报告见 `docs/backtest-audit.md`）
+   - P0 修复：多策略静默失效（全部策略迁 `assess()` + 共享 RiskManager）、RiskManager 静态状态跨回测污染（`RiskState` 会话化）
+   - P1 修复：动量入场门控恢复（entryGate/Kelly 分数段/板块补正）、可配置硬止损（默认关）、涨跌停按成交价判定、未成交订单重排（3 次上限）、A股费率（印花税 0.05% + 过户费 0.001%）
+   - P2：按笔胜率/盈亏比/IR/跟踪误差（pyfolio 口径）、交易日年化、科创板整手 200 股/ST ±5%
+2. **架构演进**：`PortfolioTarget`/`PortfolioConstruction`/`OrderExecution` 分层（LEAN Algorithm Framework）、`SlippageModel`/`SettlementModel` 正交化（滑点=价格冲击 + slip_match 区间拒单）、`PerformanceAnalyzer` 抽取、`TechIndicator` + `historyBars()`、`WalkForwardRunner`（IS/OOS 双栏 + 衰减率 + 参数稳定性）
+3. **EventBus 事件化**：`BacktestEvents`（Started/Progress/Completed/Failed/OrderExecuted）+ `BacktestEventSink`（引擎容器无关）→ `BacktestEventBridge`；`AnalysisEvents`（批量评分/预计算完成+进度）；`SseBroadcaster`（每客户端串行队列+虚拟线程，慢客户端不阻塞发布线程）；CLI `fa b` 从每秒轮询迁 SSE 订阅（断流/超时回退轮询）；WebHook 异步化
+4. **二次代码审计**（3 并行 agent 交叉验证 + 实证）修复 5 严重 + 14 中：
+   - `AgentEvent` 接口订阅永不触发（EventBus 精确类匹配）→ 逐 record 订阅 9 个，诊股/采集 SSE 与企微通知恢复
+   - `backtest.completed` 先于 persist 发布 → CLI 取结果 404 → 改 persist 后由 handler 发布
+   - `Position.addCount` 重建损坏（ADD 后恒=1）→ Value 三档加仓错乱/仓位膨胀 → `setAddCount` 保留档位
+   - `roundLot` 科创板强买 200 股 → 现金透支/NAV 为负 → 不足 200 股拒绝
+   - `/api/backtest/latest` 恒 404 → 按 mtime 找 `latest_*_result.json`
+   - 多策略同日 ADD+REDUCE 冲突 → 合并层仲裁（REDUCE 优先）；SSE 心跳线程泄漏/无界队列；`ProgressEventsPublisher` 接入 `RuntimeHook.stop()`；动量趋势衰减出场恢复；`TradeParams` 7 死参数 + `of()` + 5 分组 record + 死代码簇删除
+5. **测试**：backtest 109→**114 全绿**（新增 `PerformanceAnalyzerTest` 按笔统计 3 例 + rankFloor 真实分支/趋势衰减）；app/cli/strategy 测试通过；四模块 package 成功
+6. **文档**：`docs/backtest-audit.md`（审计报告 + EventBus 强化）、`docs/strategy-design.md` v0.0.14、`docs/backtest-design.md` 标注历史
+
+### 未竟可做事项
+
+1. **运行中后端是修复前构建**：当前 :8080 为验证启动的旧构建，需 `java -Xmx8g -jar jujin-agent-app/target/jujin-agent.jar` 重启加载全部修复
+2. **WalkForwardRunner 未接 CLI/HTTP**：库级入口（含组合参数重载），接入 `fa` 命令为后续工作
+3. **评分磁盘缓存无版本失效**：`outputs/batch/scores-{date}.jsonl` 永久有效——算法升级/因子修正后回测仍用旧缓存（且磁盘命中路径不做行业标准化，与实时排序不同）——建议加算法版本号/mtime 校验
+4. **长期停牌（>10 日）以陈旧价成交**：`openPrice` 10 天回退 + `volume()` 无数据放行——依赖 H2 `stock_daily_meta` 对停牌日写 closePrice=0 行的完整性，建议 volume() 无数据时按停牌处理
+5. **成交量感知为二元闸门**：未实现按成交量占比部分成交（LEAN VolumeFillModel）——需预计算侧补日成交量列
+6. **择时层基准恒 000905**：`market_context` 单一基准，GARP(000906)/动量(399006) 的择时上下文与基准不一致——需预计算侧多基准或文档声明（`KlineMarketDataAccess` 的 benchmarkCode 死参数已删，择时层限制已文档化）
+7. **多策略 exitFills last-write-wins 根治**：合并层已仲裁同日 ADD+REDUCE，但同 type 双 Adjust 仍可能覆盖——彻底方案 exitFills 改 `code→List<ExitFill>`
+8. **测试盲区**：多策略 Adjust 仲裁、SseBroadcaster 并发、BacktestEventBridge 节流无直接单测
+9. **Session #10 遗留**：`ensureFactorsPresent` 永久缺失因子记忆（FLOW/打板每天补算 ~8 秒）、历史数据裁剪（产品决策）、H2 compact 每周（`SHUTDOWN COMPACT`，12GB→1.9GB）
+
+### 已验证
+
+- backtest 114 测试全绿；app/cli/strategy 测试通过；四模块 package 成功
+- SSE 端到端（新构建实测）：`connected → backtest.started → progress(1s 节流) → order(含 NAV) → completed(persist 后)`；CLI SSE 路径验证通过（进度实时 + 完成事件驱动取结果）
+- Session #10 遗留的"78 个未提交文件 / backtest 测试编译不过"**已解决**（全部提交 + 114 测试全绿）
