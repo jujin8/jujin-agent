@@ -26,9 +26,14 @@ public interface ProgressTracker {
     /** 完成时移除。 */
     default void finish(String runId) { remove(runId); }
 
-    /** 失败时标记错误（保留条目供 CLI 读取）。 */
+    /** 失败时短暂保留供查询， 5 分钟后自动清除。 */
     default void fail(String runId, String error) {
         put(runId, new BacktestEngine.BacktestProgress(false, "", 0, 0, "ERROR: " + error));
+        // 延迟清除，避免失败条目永久堆积
+        Thread.ofVirtual().start(() -> {
+            try { Thread.sleep(300_000); } catch (InterruptedException e) { return; }
+            remove(runId);
+        });
     }
 
     /** 是否有任何进行中的任务。 */

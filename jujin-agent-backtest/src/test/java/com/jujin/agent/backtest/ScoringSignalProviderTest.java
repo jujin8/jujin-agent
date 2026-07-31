@@ -30,7 +30,7 @@ class ScoringSignalProviderTest {
     void evaluate_throwsWithoutPrecomputedStore() {
         // ScoringSignalProvider 需要 PrecomputedFactorStore，传 null 会抛 IllegalStateException
         var provider = new ScoringSignalProvider(
-            new TestTradingStrategy(), null, null, null, null, null
+            new TestTradingStrategy(), null, null, null, null, null, null
         );
         var snapshot = new MarketSnapshot(DATE, Market.CN, Map.of(), Map.of(), Map.of(),
             0, 0, 50, 0, 1, null);
@@ -42,7 +42,7 @@ class ScoringSignalProviderTest {
     @Test
     void definition_returnsStrategyDef() {
         var provider = new ScoringSignalProvider(
-            new TestTradingStrategy(), null, null, null, null, null
+            new TestTradingStrategy(), null, null, null, null, null, null
         );
         assertEquals(StrategyDef.MOMENTUM, provider.definition());
     }
@@ -50,7 +50,7 @@ class ScoringSignalProviderTest {
     @Test
     void freshCopy_returnsNewInstance() {
         var provider = new ScoringSignalProvider(
-            new TestTradingStrategy(), null, null, null, null, null
+            new TestTradingStrategy(), null, null, null, null, null, null
         );
         var copy = provider.freshCopy();
         assertNotNull(copy);
@@ -61,13 +61,12 @@ class ScoringSignalProviderTest {
     void diskCache_saveAndLoad_roundTrip(@TempDir Path tempDir) throws IOException {
         // 构造一个带磁盘缓存的 provider
         var provider = new ScoringSignalProvider(
-            new TestTradingStrategy(), null, null, null, null, null
+            new TestTradingStrategy(), null, null, null, null, null, null
         ).withAppDir(tempDir);
 
         // 手动构造评分数据，写入磁盘
         var scores = List.of(
-            new StockScore("000001", "平安银行", "银行", 50, 60, 55, 50, 70, 65, 60, 55, 10)
-        );
+            new StockScore("000001", "平安银行", "银行", 50, 60, 55, 50, 70, 65, 60, 50, 55, 50, 50, 50, 10)        );
 
         // 通过 saveToDisk 写入（反射调不了，改为直接构造 provider 后 evaluate 会触发 computeScoresAsOf
         // 但 computeScoresAsOf 需要 PrecomputedFactorStore 所以会抛异常。
@@ -83,7 +82,7 @@ class ScoringSignalProviderTest {
 
         // 创建第二个 provider 测试磁盘加载
         var provider2 = new ScoringSignalProvider(
-            new TestTradingStrategy(), null, null, null, null, null
+            new TestTradingStrategy(), null, null, null, null, null, null
         ).withAppDir(tempDir);
 
         // loadFromDisk 是私有方法，通过 evaluate 验证：当 computeScoresAsOf 抛异常时，
@@ -103,10 +102,8 @@ class ScoringSignalProviderTest {
     private static class TestTradingStrategy implements TradingStrategy {
         @Override public StrategyDef definition() { return StrategyDef.MOMENTUM; }
         @Override
-        public List<Order> evaluate(LocalDate date, MarketSnapshot snapshot,
-                                     List<Position> holdings, double availableCash,
-                                     List<StockScore> todayRanked) {
-            return List.of();
+        public Intent assess(DateContext ctx) {
+            return new Intent();
         }
     }
 }

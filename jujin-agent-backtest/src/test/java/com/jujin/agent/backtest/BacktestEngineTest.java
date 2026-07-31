@@ -34,7 +34,8 @@ class BacktestEngineTest {
             BacktestConfig.DEFAULT_COMMISSION,
             BacktestConfig.DEFAULT_SLIPPAGE,
             "000905",
-            BacktestConfig.DEFAULT_MIN_COMMISSION);
+            BacktestConfig.DEFAULT_MIN_COMMISSION,
+            BacktestConfig.DEFAULT_TRANSFER_FEE);
         portfolio = new PortfolioManagerImpl(INITIAL_CAPITAL, 0.25, 0.0, false);
         market = new TestMarketDataAccess();
         provider = new TestSignalProvider();
@@ -81,12 +82,16 @@ class BacktestEngineTest {
     @Test
     void run_buyAndSell_tracksProfit() {
         provider.ordersToReturn = List.of(
-            new Order.Enter("000001", "平安银行", EntryMode.FULL, 0, 10.0, "买入")
+            new Order.Enter("000001", "平安银行", EntryMode.FULL, 0, 10.0, "买入"),
+            new Order.Enter("000001", "平安银行", EntryMode.FULL, 0, 10.0, "买入"),  // 重复被忽略
+            new Order.Exit("000001", ExitReason.TAKE_PROFIT, "止盈")
         );
 
-        // 回测结束后手动查一下
         var result = engine.run(config, provider, market, portfolio);
+        // totalTrades = 退出笔数（TradeAnalyzer 口径）
         assertTrue(result.metrics().totalTrades() > 0, "应有交易");
+        assertTrue(result.metrics().winRate() >= 0 && result.metrics().winRate() <= 1);
+        assertTrue(result.metrics().avgHoldingDays() >= 0);
     }
 
     // ═══════════════════════════════════════════════════════════════
@@ -170,6 +175,79 @@ class BacktestEngineTest {
     }
 
     // ═══════════════════════════════════════════════════════════════
+    // 未成交订单重排（停牌/无开盘价顺延, 超限丢弃）
+    // ═══════════════════════════════════════════════════════════════
+
+    @Test
+    void orderRequeued_whenNoOpenPrice() {
+        // 6-02 决策的买单, 6-03 无开盘价(停牌) → 顺延到 6-04 开盘成交
+        provider.ordersToReturn = List.of(
+            new Order.Enter("000001", "平安银行", EntryMode.FULL, 0, 10.0, "买入")
+        );
+        var delayedMarket = new DelayedOpenMarket(LocalDate.of(2025, 6, 4)); // 6-04 起恢复开盘
+
+        var result = engine.run(config, provider, delayedMarket, portfolio);
+
+        var firstHeld = result.records().stream().filter(r -> r.positionValue() > 0).findFirst();
+        assertTrue(firstHeld.isPresent(), "订单应在恢复交易后成交");
+        assertEquals(LocalDate.of(2025, 6, 4), firstHeld.get().date(),
+            "无开盘价日应顺延, 恢复后按开盘价成交");
+    }
+
+    @Test
+    void orderDropped_afterMaxRetries() {
+        provider.ordersToReturn = List.of(
+            new Order.Enter("000001", "平安银行", EntryMode.FULL, 0, 10.0, "买入")
+        );
+        var blockedMarket = new DelayedOpenMarket(LocalDate.of(2030, 1, 1)); // 全程无开盘价
+
+        var result = engine.run(config, provider, blockedMarket, portfolio);
+
+        assertEquals(0, result.metrics().totalTrades(), "连续无法成交的订单应被丢弃");
+        assertTrue(result.records().stream().noneMatch(r -> r.positionValue() > 0),
+            "丢弃后不应产生持仓");
+    }
+
+    // ═══════════════════════════════════════════════════════════════
+    // 事件出口（BacktestEventSink → 生命周期/成交事件）
+    // ═══════════════════════════════════════════════════════════════
+
+    @Test
+    void eventSink_receivesLifecycleEvents() {
+        var events = new java.util.ArrayList<String>();
+        var sink = new BacktestEventSink() {
+            @Override public void onStarted(String strategyId, int totalDays,
+                                            LocalDate start, LocalDate end) {
+                events.add("started:" + strategyId);
+            }
+            @Override public void onOrderExecuted(LocalDate date, List<Order> executed,
+                                                  Map<String, PortfolioManager.ExitFill> exitFills, double nav) {
+                events.add("orders:" + executed.size());
+            }
+            @Override public void onCompleted(BacktestResult result) {
+                events.add("completed:" + result.strategyId());
+            }
+        };
+        provider.ordersToReturn = List.of(
+            new Order.Enter("000001", "平安银行", EntryMode.FULL, 0, 10.0, "买入")
+        );
+
+        engine.run(config, provider, market, portfolio, null, sink);
+
+        assertTrue(events.contains("started:unknown"), "应收到开始事件: " + events);
+        assertTrue(events.contains("orders:1"), "应收到成交事件: " + events);
+        assertTrue(events.contains("completed:unknown"), "应收到完成事件: " + events);
+    }
+
+    @Test
+    void eventSink_defaultNoop_doesNotBreak() {
+        // 默认 no-op sink — 旧签名兼容
+        provider.ordersToReturn = List.of();
+        var result = engine.run(config, provider, market, portfolio);
+        assertNotNull(result);
+    }
+
+    // ═══════════════════════════════════════════════════════════════
     // 基准追踪
     // ═══════════════════════════════════════════════════════════════
 
@@ -188,6 +266,18 @@ class BacktestEngineTest {
     // ═══════════════════════════════════════════════════════════════
     // 辅助：内存市场数据实现
     // ═══════════════════════════════════════════════════════════════
+
+    /** 指定日期起才提供开盘价的市场 — 模拟停牌/无成交。 */
+    static class DelayedOpenMarket extends TestMarketDataAccess {
+        private final LocalDate openFrom;
+        DelayedOpenMarket(LocalDate openFrom) { this.openFrom = openFrom; }
+
+        @Override
+        public java.util.OptionalDouble openPrice(String code, Market market, LocalDate date) {
+            if (date.isBefore(openFrom)) return java.util.OptionalDouble.empty();
+            return super.openPrice(code, market, date);
+        }
+    }
 
     static class TestMarketDataAccess implements MarketDataAccess {
         private final Random rng = new Random(42);

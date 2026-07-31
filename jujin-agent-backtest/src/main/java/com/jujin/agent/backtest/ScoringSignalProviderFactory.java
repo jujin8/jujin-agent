@@ -1,10 +1,12 @@
 package com.jujin.agent.backtest;
 
 import com.jujin.agent.backtest.trade.TradingStrategy;
+import com.jujin.agent.backtest.StrategyParams;
 import com.jujin.agent.data.StockInfoIndex;
 import com.jujin.agent.data.db.FinDataStore;
 import com.jujin.agent.data.db.KlineStore;
 import com.jujin.agent.data.db.PrecomputedFactorStore;
+import com.jujin.agent.strategy.FactorEngine;
 import com.jujin.agent.strategy.SectorHeatService;
 import com.jujin.freeway.ioc.annotation.Inject;
 
@@ -20,22 +22,27 @@ public final class ScoringSignalProviderFactory {
     private final FinDataStore finDataStore;
     private final SectorHeatService sectorHeatService;
     private final PrecomputedFactorStore precomputedStore;
+    private final FactorEngine factorEngine;
 
     @Inject
     public ScoringSignalProviderFactory(StockInfoIndex stockInfoIndex,
                                          KlineStore klineStore,
                                          FinDataStore finDataStore,
                                          SectorHeatService sectorHeatService,
-                                         PrecomputedFactorStore precomputedStore) {
+                                         PrecomputedFactorStore precomputedStore,
+                                         FactorEngine factorEngine) {
         this.stockInfoIndex = stockInfoIndex;
         this.klineStore = klineStore;
         this.finDataStore = finDataStore;
         this.sectorHeatService = sectorHeatService;
         this.precomputedStore = precomputedStore;
+        this.factorEngine = factorEngine;
     }
 
     public ScoringSignalProvider create(TradingStrategy strategy) {
         return new ScoringSignalProvider(strategy, stockInfoIndex, klineStore,
-            finDataStore, sectorHeatService, precomputedStore);
+            finDataStore, sectorHeatService, precomputedStore, factorEngine)
+            .withScoreRefreshInterval(
+                StrategyParams.defaultsFor(strategy.definition().id()).factor().scoreRefreshInterval());
     }
 }

@@ -5,6 +5,9 @@ import com.jujin.agent.backtest.Position;
 import com.jujin.agent.backtest.StrategyParams;
 import com.jujin.agent.backtest.StrategyParams.TradeParams;
 import com.jujin.agent.backtest.StrategyParams.TimingPolicy;
+import com.jujin.agent.data.Market;
+import com.jujin.agent.data.TradingCalendar;
+import com.jujin.agent.strategy.SectorHeatService;
 import com.jujin.agent.strategy.StockScore;
 import com.jujin.agent.strategy.StrategyDef;
 import org.slf4j.Logger;
@@ -16,197 +19,189 @@ import java.util.*;
 /**
  * 动量型策略 — 趋势在哪就持有多久，没有固定持仓期限。
  *
- * <p>参数由 {@link TradeParams} + {@link TimingPolicy} 注入，
- * 默认值=现状 hardcode，回归保护。
+ * <p>参数由 {@link TradeParams} + {@link TimingPolicy}(TREND_AWARE) 注入。
  *
  * <pre>
- * 入场: 动量分 > entryGate → 按排名买入
+ * 入场: 动量分 ≥ entryGate(含板块热度补正) + Kelly 正期望门 → 按排名买入
  * 出场:
- *   1. 止损: 从买入价跌超 stopLoss
- *   2. 止盈: 收益超 takeProfit (保护利润)
- *   3. 信号反转: 动量分跌破 signalFloor (趋势彻底破了)
- *   4. 排名坠落: 跌出排名前 rankFloor
- *   5. 择时空仓: 指数择时 = floor
- *
- * 仓位: TimingPolicy.targetCount (DIRECTIONAL)
+ *   1. 择时: targetCount==0 (弱趋势) → 全仓退出等待
+ *   2. 信号反转: 动量分跌破 signalFloor
+ *   3. 排名坠落: 跌出 rankFloor / holdCount×2
+ *   4. 去弱留强: 每轮砍掉最弱的 weakCutCount 只
+ * 风控: 移动止盈/阶梯止盈/硬止损(可配置) 由 RiskManager 统一执行
+ * 仓位: TimingPolicy.targetCount (TREND_AWARE: 65→5, 50→3, 40→1, else→0)
  * </pre>
  */
 public final class MomentumStrategy implements TradingStrategy {
 
     private static final Logger LOG = LoggerFactory.getLogger("com.jujin.agent.backtest");
-
     private final TradeParams tp;
     private final TimingPolicy timing;
+    private final SectorHeatService sectorHeatService;   // nullable — 板块热度补正
 
-    /** 记录入场时的动量分, 用于趋势衰减出场判断。 */
-    private final Map<String, Double> entryMomentum = new java.util.concurrent.ConcurrentHashMap<>();
+    /** 入场时动量分 — 趋势衰减出场判断（每回测实例一份，会话隔离）。 */
+    private final Map<String, Double> entryMomentum = new HashMap<>();
 
-    /** 全参数构造（新代码推荐）。 */
     public MomentumStrategy(TradeParams tradeParams, TimingPolicy timingPolicy) {
-        this.tp = tradeParams;
-        this.timing = timingPolicy;
+        this(tradeParams, timingPolicy, null);
     }
 
-    /** 无参构造(= 现状行为, 回归保护)。 */
-    public MomentumStrategy() {
-        this(StrategyParams.momentum().trade(), StrategyParams.momentum().timing());
+    public MomentumStrategy(TradeParams tradeParams, TimingPolicy timingPolicy,
+                            SectorHeatService sectorHeatService) {
+        this.tp = tradeParams; this.timing = timingPolicy; this.sectorHeatService = sectorHeatService;
     }
 
-    @Override
-    public StrategyDef definition() { return StrategyDef.MOMENTUM; }
+    public MomentumStrategy() { this(StrategyParams.momentum().trade(), StrategyParams.momentum().timing()); }
+
+    @Override public StrategyDef definition() { return StrategyDef.MOMENTUM; }
 
     @Override
-    public List<Order> evaluate(LocalDate date, MarketSnapshot snapshot,
-                                 List<Position> holdings, double availableCash,
-                                 List<StockScore> todayRanked) {
-        var orders = new ArrayList<Order>();
-        var heldCodes = holdingCodes(holdings);
-        // 预构建评分 map，避免 findScore 线性扫描
-        var scoreMap = new java.util.HashMap<String, StockScore>(todayRanked.size());
-        for (int ri = 0; ri < todayRanked.size(); ri++) scoreMap.put(todayRanked.get(ri).code(), todayRanked.get(ri));
-        var rankMap = new java.util.HashMap<String, Integer>(todayRanked.size());
-        for (int ri = 0; ri < todayRanked.size(); ri++) rankMap.put(todayRanked.get(ri).code(), ri);
+    public Intent assess(DateContext ctx) {
+        var intent = new Intent();
+        var scoreMap = new HashMap<String, StockScore>();
+        var rankMap = new HashMap<String, Integer>();
+        for (int i = 0; i < ctx.ranked().size(); i++) {
+            scoreMap.put(ctx.ranked().get(i).code(), ctx.ranked().get(i));
+            rankMap.put(ctx.ranked().get(i).code(), i);
+        }
 
-        // 择时仓位: TimingPolicy 四档灰度 (trendAware: 65→5, 50→3, 40→1, else→0)
-        int targetCount = timing.targetCount(snapshot.timingScore(), snapshot.benchmarkDrawdown60d());
+        int targetCount = timing.targetCount(ctx.snapshot().timingScore(),
+            ctx.snapshot().benchmarkDrawdown60d());
+        intent.target(targetCount);
 
-        // ══ 出场 ══
-        if (targetCount == 0) {
-            for (Position pos : holdings) {
-                orders.add(new Order.Exit(pos.code(), ExitReason.MANUAL,
-                    String.format("熊市空仓")));
+        // 弱趋势 → 全仓退出等待（TREND_AWARE else→0）
+        if (targetCount <= 0) {
+            for (var p : ctx.holdings()) {
+                intent.sell(p, ExitReason.MANUAL,
+                    String.format("择时清仓 择时分%.0f", ctx.snapshot().timingScore()));
             }
-        } else {
-            // 0. 确认期满仓: 首仓买了一半,确认期过后补满
-            for (Position pos : holdings) {
-                if (tp.confirmDays() > 0 && countTradingDays(pos.entryDate(), date) >= tp.confirmDays()
-                        && pos.addCount() == 0) {
-                    var score = Optional.ofNullable(scoreMap.get(pos.code()));
-                    if (score.isPresent() && score.get().momentumScore() >= tp.entryGate()) {
-                        orders.add(new Order.Adjust(pos.code(), AdjustType.ADD, 1.0,
-                            String.format("确认期满仓 %d天", countTradingDays(pos.entryDate(), date))));
-                    }
-                }
-            }
+            return intent;
+        }
 
-            // 去弱留强: 仅针对已过确认期的持仓,砍掉动量分最低的
-            if (tp.weakCutCount() > 0) {
-                var matureHoldings = new ArrayList<Position>();
-                for (Position pos : holdings) {
-                    if (exitedCodes(orders).contains(pos.code())) continue;
-                    if (tp.minHolding() > 0 && countTradingDays(pos.entryDate(), date) < tp.minHolding()) continue;
-                    if (tp.confirmDays() > 0 && countTradingDays(pos.entryDate(), date) < tp.confirmDays()) continue;
-                    matureHoldings.add(pos);
-                }
-                if (matureHoldings.size() > tp.holdCount() / 2) {
-                    matureHoldings.sort((a, b) -> {
-                        double sa = Optional.ofNullable(scoreMap.get(a.code())).map(s -> s.momentumScore()).orElse(0.0);
-                        double sb = Optional.ofNullable(scoreMap.get(b.code())).map(s -> s.momentumScore()).orElse(0.0);
-                        return Double.compare(sa, sb);
-                    });
-                    int cut = Math.min(tp.weakCutCount(), matureHoldings.size());
-                    for (int i = 0; i < cut && i < matureHoldings.size(); i++) {
-                        var pos = matureHoldings.get(i);
-                        var s = Optional.ofNullable(scoreMap.get(pos.code()));
-                        if (s.isPresent() && s.get().momentumScore() < tp.signalFloor()) {
-                            orders.add(new Order.Exit(pos.code(), ExitReason.SIGNAL_REVERSAL,
-                                String.format("去弱留强 %.0f", s.get().momentumScore())));
-                        }
-                    }
-                }
-            }
-
-            for (Position pos : holdings) {
-                if (exitedCodes(orders).contains(pos.code())) continue;
-                if (tp.minHolding() > 0 && countTradingDays(pos.entryDate(), date) < tp.minHolding()) continue;
-                double ret = pos.returnPct();
-                int rank = rankMap.getOrDefault(pos.code(), Integer.MAX_VALUE);
-                var score = Optional.ofNullable(scoreMap.get(pos.code()));
-
-                // 1. 硬止损
-                if (ret <= -tp.stopLoss()) {
-                    orders.add(new Order.Exit(pos.code(), ExitReason.STOP_LOSS,
-                        String.format("止损 %.0f%%", ret * 100)));
-                }
-                // 2. 止盈
-                else if (ret >= tp.takeProfit()) {
-                    orders.add(new Order.Exit(pos.code(), ExitReason.TAKE_PROFIT,
-                        String.format("止盈 +%.0f%%", ret * 100)));
-                }
-                // 3. 信号反转：动量分跌破 signalFloor
-                else if (score.isPresent() && score.get().momentumScore() < tp.signalFloor()) {
-                    orders.add(new Order.Exit(pos.code(), ExitReason.SIGNAL_REVERSAL,
-                        String.format("动量信号反转 %.0f", score.get().momentumScore())));
-                }
-                // 4. 排名坠落
-                else if (rank > tp.rankFloor()) {
-                    orders.add(new Order.Exit(pos.code(), ExitReason.RANK_DECLINE,
-                        "排名坠落 " + rank));
-                }
-                // 5. 趋势衰减: 动量比入场时下降>30 → 趋势破了
-                else if (score.isPresent()) {
-                    double entry = entryMomentum.getOrDefault(pos.code(), 0.0);
-                    if (entry > 0 && entry - score.get().momentumScore() > 30) {
-                        orders.add(new Order.Exit(pos.code(), ExitReason.SIGNAL_REVERSAL,
-                            String.format("趋势衰减 入场%.0f→当前%.0f", entry, score.get().momentumScore())));
-                    }
-                }
+        // 去弱留强
+        var mature = new ArrayList<Position>();
+        for (var p : ctx.holdings()) {
+            if (tradingDays(p.entryDate(), ctx.date()) >= Math.max(tp.minHolding(), tp.confirmDays()))
+                mature.add(p);
+        }
+        if (mature.size() > tp.holdCount() / 2) {
+            mature.sort((a, b) -> {
+                double sa = scoreMap.containsKey(a.code()) ? scoreMap.get(a.code()).momentumScore() : 0;
+                double sb = scoreMap.containsKey(b.code()) ? scoreMap.get(b.code()).momentumScore() : 0;
+                return Double.compare(sa, sb);
+            });
+            for (int i = 0; i < Math.min(tp.weakCutCount(), mature.size()); i++) {
+                var p = mature.get(i);
+                var s = scoreMap.get(p.code());
+                if (s != null && s.momentumScore() < tp.signalFloor())
+                    intent.sell(p, ExitReason.SIGNAL_REVERSAL,
+                        String.format("去弱留强 %.0f", s.momentumScore()));
             }
         }
 
-        var exited = new HashSet<String>();
-        orders.stream().filter(o -> o instanceof Order.Exit)
-            .forEach(o -> exited.add(((Order.Exit) o).code()));
+        // 出场信号（minHolding 保护: 新仓不受排名/反转规则干扰 — 历史缺陷：次日即可被卖）
+        for (var p : ctx.holdings()) {
+            if (intent.sells.stream().anyMatch(sc -> sc.position().code().equals(p.code()))) continue;
+            if (tp.minHolding() > 0 && tradingDays(p.entryDate(), ctx.date()) < tp.minHolding()) continue;
+            var s = scoreMap.get(p.code());
+            int rank = rankMap.getOrDefault(p.code(), Integer.MAX_VALUE);
+
+            if (s != null && s.momentumScore() < tp.signalFloor()) {
+                intent.sell(p, ExitReason.SIGNAL_REVERSAL,
+                    String.format("动量反转 %.0f", s.momentumScore()));
+            } else if (rank > tp.rankFloor()) {
+                intent.sell(p, ExitReason.RANK_DECLINE,
+                    String.format("排名坠落 %d", rank));
+            } else if (rank > tp.holdCount() * 2) {
+                // 每日审视: 排名跌出holdCount×2就换
+                intent.sell(p, ExitReason.RANK_DECLINE,
+                    String.format("排名滑落 %d > %d", rank, tp.holdCount() * 2));
+            } else if (s != null) {
+                // 趋势衰减: 动量比入场时下降 >30 → 趋势破了（旧版行为恢复）
+                double entry = entryMomentum.getOrDefault(p.code(), 0.0);
+                if (entry > 0 && entry - s.momentumScore() > 30) {
+                    intent.sell(p, ExitReason.SIGNAL_REVERSAL,
+                        String.format("趋势衰减 入场%.0f→当前%.0f", entry, s.momentumScore()));
+                }
+            }
+        }
 
         // 清理已卖出股票的入场动量记录
-        exited.forEach(code -> entryMomentum.remove(code));
+        intent.sells.forEach(sc -> entryMomentum.remove(sc.position().code()));
 
-        // ══ 入场 ══ (首仓50%, confirmDays后补满)
-        int activeHoldings = holdings.size() - exited.size();
-        int slots = targetCount - activeHoldings;
-        for (StockScore s : todayRanked) {
-            if (slots <= 0) break;
-            if (heldCodes.contains(s.code()) || exited.contains(s.code())) continue;
-            if (s.momentumScore() >= tp.entryGate()) {
-                double price = snapshot.price(s.code());
-                if (price <= 0) continue;
-                // 首仓只买目标的一半,等confirmDays后确认
-                orders.add(new Order.Enter(s.code(), s.name(), EntryMode.SCALING, 0, price,
-                    String.format("动量%.0f", s.momentumScore())));
-                entryMomentum.put(s.code(), s.momentumScore());  // 记录入场动量用于趋势衰减
-                heldCodes.add(s.code());
-                slots--;
-            }
+        // 确认期满仓: 首仓 SCALING 一半, 确认期后动量分仍 ≥ entryGate → 补满
+        for (var p : ctx.holdings()) {
+            if (intent.sells.stream().anyMatch(sc -> sc.position().code().equals(p.code()))) continue;
+            if (p.addCount() > 0) continue;
+            if (tp.confirmDays() <= 0 || tradingDays(p.entryDate(), ctx.date()) < tp.confirmDays()) continue;
+            var s = scoreMap.get(p.code());
+            if (s == null || s.momentumScore() < tp.entryGate()) continue;
+            intent.add(p, 1.0, String.format("确认期满仓 %d天",
+                tradingDays(p.entryDate(), ctx.date())));
         }
 
-        return orders;
-    }
-
-    // ═══════════════════════════════════════════════════════════════
-    // 辅助
-    // ═══════════════════════════════════════════════════════════════
-
-
-
-    private static Set<String> exitedCodes(List<Order> orders) {
-        var s = new HashSet<String>();
-        for (Order o : orders) if (o instanceof Order.Exit x) s.add(x.code());
-        return s;
-    }
-
-    private static Set<String> holdingCodes(List<Position> holdings) {
-        var s = new HashSet<String>();
-        holdings.forEach(p -> s.add(p.code()));
-        return s;
-    }
-
-    private static int countTradingDays(java.time.LocalDate from, java.time.LocalDate to) {
-        int count = 0;
-        var d = from;
-        while (!d.isAfter(to)) {
-            if (com.jujin.agent.data.TradingCalendar.isTradingDay(d, com.jujin.agent.data.Market.CN)) count++;
-            d = d.plusDays(1);
+        // 买入候选（排名顺序 + 门控；SCALING 首仓）
+        var buys = new ArrayList<StockScore>();
+        for (var s : ctx.ranked()) {
+            if (s.momentumScore() < tp.entryGate()) break;  // 排名有序，首个破门槛即停
+            if (kellyOf(s.momentumScore()) < tp.kellyFilter()) continue;  // 凯利正期望门
+            buys.add(s);
+            if (buys.size() >= targetCount * 3) break;
         }
-        return count;
+        // 板块热度补正 → 按补正后得分重排（只对通过门槛的候选）
+        buys.sort(Comparator.comparingDouble(s -> -effectiveScore(s, ctx)));
+        for (var s : buys) {
+            double eff = effectiveScore(s, ctx);
+            intent.buy(s, String.format("动量%.0f%s", eff,
+                eff > s.momentumScore() + 0.5 ? " ↑板块" : ""), EntryMode.SCALING);
+            entryMomentum.put(s.code(), s.momentumScore());  // 记录入场动量用于趋势衰减
+        }
+
+        return intent;
+    }
+
+    // ── 门控工具 ─────────────────────────────────────
+
+    /**
+     * 分数段 Kelly 近似表 — 校准表（KellyCalibrationService）已删除后的替代实现：
+     * 动量分越高 → 期望越正 → Kelly 值越大。kellyFilter(0.05) ≈ 动量分 ≥ 65 才进。
+     */
+    static double kellyOf(double momentumScore) {
+        if (momentumScore >= 85) return 0.25;
+        if (momentumScore >= 75) return 0.15;
+        if (momentumScore >= 65) return 0.08;
+        if (momentumScore >= 55) return 0.03;
+        return 0.0;
+    }
+
+    /**
+     * 板块热度补正: 候选股主概念板块热度 vs 全市场平均热度 → 补正 [sectorBoostMin, sectorBoostMax]。
+     * 无板块服务或该股无概念标签时补正为 0。
+     */
+    private double sectorBoostOf(String code, DateContext ctx) {
+        if (sectorHeatService == null) return 0;
+        var heat = ctx.snapshot().sectorHeat();
+        if (heat == null || heat.isEmpty()) return 0;
+        try {
+            var tags = sectorHeatService.getConceptTags(code);
+            if (tags == null || tags.isEmpty()) return 0;
+            Double h = heat.get(tags.get(0));
+            if (h == null) return 0;
+            double mean = heat.values().stream().mapToDouble(Double::doubleValue).average().orElse(h);
+            return Math.max(tp.sectorBoostMin(), Math.min(tp.sectorBoostMax(), h - mean));
+        } catch (Exception e) {
+            return 0; // 板块服务异常不阻断选股
+        }
+    }
+
+    /** 有效得分 = 动量分 + 板块热度补正。 */
+    private double effectiveScore(StockScore s, DateContext ctx) {
+        return s.momentumScore() + sectorBoostOf(s.code(), ctx);
+    }
+
+    private static int tradingDays(LocalDate from, LocalDate to) {
+        int c = 0; var d = from;
+        while (!d.isAfter(to)) { if (TradingCalendar.isTradingDay(d, Market.CN)) c++; d = d.plusDays(1); }
+        return c;
     }
 }

@@ -1,5 +1,10 @@
 # 回测框架设计方案
 
+> **⚠️ 历史设计文档（v0.0.12, 2026-07）** — API 已演进，本文部分签名过时。
+> 当前权威文档: [strategy-design.md](strategy-design.md)（v0.0.14）+ [backtest-audit.md](backtest-audit.md)（2026-07-31 审计）。
+> 主要差异: 策略接口 `evaluate()` → `assess()`、新增 PortfolioTarget/RiskManager/PerformanceAnalyzer、
+> 费率默认值更新（印花税 0.05% + 过户费）、校准闭环移除。
+
 ## 问题
 
 当前 `StrategyBacktestService.run()` 将所有逻辑搅在一起：评分、选股、定频调仓、等权买卖、NAV 记账——全在一个 770 行的方法里。三种策略（价值/动量/GARP）只在评分权重上有差异，交易逻辑完全相同（每 N 天等权调仓），无法表达不同投资风格的持仓周期、入场条件、止损止盈等核心差异。

@@ -1,6 +1,5 @@
 package com.jujin.agent.backtest;
 
-import com.jujin.agent.data.StockInfoIndex;
 import com.jujin.agent.data.db.KlineStore;
 import com.jujin.agent.data.db.PrecomputedFactorStore;
 import com.jujin.freeway.ioc.annotation.Inject;
@@ -15,20 +14,16 @@ import com.jujin.freeway.ioc.annotation.Inject;
 public final class KlineMarketDataAccessFactory {
 
     private final KlineStore klineStore;
-    private final StockInfoIndex stockInfoIndex;
     private final PrecomputedFactorStore precomputedStore;
 
     @Inject
     public KlineMarketDataAccessFactory(KlineStore klineStore,
-                                         StockInfoIndex stockInfoIndex,
                                          PrecomputedFactorStore precomputedStore) {
         this.klineStore = klineStore;
-        this.stockInfoIndex = stockInfoIndex;
         this.precomputedStore = precomputedStore;
     }
 
-    public KlineMarketDataAccess create(String benchmarkCode) {
-        return new KlineMarketDataAccess(klineStore, stockInfoIndex,
-            benchmarkCode, precomputedStore);
+    public KlineMarketDataAccess create() {
+        return new KlineMarketDataAccess(klineStore, precomputedStore);
     }
 }

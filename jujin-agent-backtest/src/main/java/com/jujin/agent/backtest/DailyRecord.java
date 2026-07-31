@@ -36,7 +36,8 @@ public record DailyRecord(
         this(date, nav, benchmarkNav, cash, positionValue, fees, positions, orders, Map.of());
     }
 
-    private PortfolioManager.ExitFill exitFillOf(String code) {
+    /** 查询某股票的当日成交信息（供序列化与绩效分析）。 */
+    PortfolioManager.ExitFill exitFillOf(String code) {
         return exitFills != null ? exitFills.get(code) : null;
     }
 
@@ -93,7 +94,11 @@ public record DailyRecord(
                     .filter(p -> p.code().equals(e.code()))
                     .findFirst().map(Position::shares).orElse(e.shares());
                 m.put("shares", Math.round(actualShares));
-                m.put("price", Math.round(e.price() * 100) / 100.0);
+                // 实际成交价（含滑点）优先 — 与 Exit 一致; 无成交记录时退回决策价
+                var fill = exitFillOf(e.code());
+                m.put("price", fill != null
+                    ? Math.round(fill.price() * 100) / 100.0
+                    : Math.round(e.price() * 100) / 100.0);
                 m.put("reason", e.reason());
             }
             case Order.Exit x -> {

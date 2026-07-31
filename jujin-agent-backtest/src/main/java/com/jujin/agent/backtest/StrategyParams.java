@@ -28,6 +28,7 @@ public record StrategyParams(
         return switch (strategyId == null ? "" : strategyId.toLowerCase()) {
             case "value", "valuecontrarian" -> value();
             case "garp", "growth"           -> garp();
+            case "aigu"                     -> aigu();
             default                         -> momentum();   // momentum/trend 默认
         };
     }
@@ -44,21 +45,21 @@ public record StrategyParams(
     // 三风格默认参数 (数值镜像自 InvestStyleProfile.RiskProfile 与三策略 hardcode)
     // ═══════════════════════════════════════════════════════════════
 
-    /** 动量: 选股池10→持仓≤5,去弱留强,确认期3天。单票上限25%。 */
+    /** 动量: 选股池15→持仓≤8,去弱留强,确认期3天。单票上限25%。 */
     public static StrategyParams momentum() {
         return new StrategyParams(
             "momentum",
             new double[]{0.28, 0.20, 0.32, 0.20},
             FactorParams.builder().scoreRefreshInterval(10).build(),
             TradeParams.builder("momentum")
-                .topN(10).holdCount(5).singleMaxPct(25).cashBufferPct(0)
-                .firstEntryRatio(0.5).confirmDays(3)
-                .forceFill(false)
-                .stopLoss(0.10).takeProfit(0.25)
-                .signalFloor(30).rankFloor(200)
-                .entryGate(58).kellyFilter(0.05).sectorBoost(-3, 5)
+                .topN(15).holdCount(8).singleMaxPct(25).cashBufferPct(0)
+                .confirmDays(3)
+                .stopLoss(0.30).takeProfit(0.25)
+                .signalFloor(30).rankFloor(500)
+                .entryGate(44).kellyFilter(0.05).sectorBoost(-3, 5)
                 .minHolding(5)
                 .weakCutCount(1)
+                .tieredProfit(1.00,0.30, 2.00,0.50).trailingStop(0.40,0.20).hardStop(false)
                 .build(),
             TimingPolicy.trendAware()
         );
@@ -72,38 +73,71 @@ public record StrategyParams(
             FactorParams.builder().scoreRefreshInterval(20).publishLagDays(90).build(),
             TradeParams.builder("value")
                 .topN(10).holdCount(5).singleMaxPct(20).cashBufferPct(15)
-                .firstEntryRatio(0.5).confirmDays(20)
-                .forceFill(false)
-                .noHardStop(true).takeProfit(0.50)
+                .confirmDays(20)
+                .takeProfit(0.50)
                 .scoreFloor(40)
-                .addDrawdown(-0.10).addScoreMin(65).addRatio(0.5).maxHolding(500)
+                .addScoreMin(65).maxHolding(500)
                 .entryGateValue(55, 40)
+                .tieredProfit(0.50,0.30, 1.00,0.50).trailingStop(0.30,0.15).hardStop(false)
                 .build(),
             TimingPolicy.contrarian()
         );
     }
 
-    /** GARP: 选股池10→持仓≥3≤8, 确认期15天, 1.5月审视, 单票上限15%。 */
+    /** GARP: 选股池10→持仓≤10, 确认期15天, 1.5月审视, 单票上限15%。 */
     public static StrategyParams garp() {
         return new StrategyParams(
             "garp",
             new double[]{0.30, 0.40, 0.15, 0.15},
             FactorParams.builder().scoreRefreshInterval(10).build(),
             TradeParams.builder("garp")
-                .topN(10).holdCount(8).singleMaxPct(15).cashBufferPct(5)
-                .firstEntryRatio(0.6).confirmDays(15)
-                .forceFill(false)
-                .noHardStop(true).takeProfit(0.30)
+                .topN(10).holdCount(10).singleMaxPct(15).cashBufferPct(5)
+                .confirmDays(15)
+                .takeProfit(0.30)
                 .minHolding(45).maxHolding(150)
                 .scoreFloor(25).reviewInterval(45).replaceDelta(20)
                 .entryGate(35)
+                .tieredProfit(0.30,0.20, 0.60,0.40).trailingStop(0.25,0.12).hardStop(false)
                 .build(),
             TimingPolicy.neutral()
         );
     }
 
-    // ═══════════════════════════════════════════════════════════════
-    // 因子形状参数 (初版少量暴露, 其余写死于 TechScoreUtil/TimingScoreUtil)
+    /** 艾古: 选股池10→持仓≤4, 确认期10天, 2月审视, 单票上限20%。 */
+    public static StrategyParams aigu() {
+        return new StrategyParams(
+            "aigu",
+            new double[]{0.50, 0.10, 0.20, 0.20},
+            FactorParams.builder().scoreRefreshInterval(10).build(),
+            TradeParams.builder("aigu")
+                .topN(10).holdCount(4).singleMaxPct(20).cashBufferPct(5)
+                .confirmDays(10)
+                .stopLoss(0.30).takeProfit(0.20)
+                .minHolding(0).maxHolding(200)
+                .scoreFloor(35).reviewInterval(60).replaceDelta(20)
+                .entryGate(44)
+                .tieredProfit(0.50,0.30, 1.00,0.50).trailingStop(0.30,0.15)
+                .hardStop(false)
+                .build(),
+            TimingPolicy.neutral()
+        );
+    }
+
+    /** AIGU 无止损版（实验），仅止盈+时间止损。 */
+    public static StrategyParams aiguNoStop() {
+        return new StrategyParams("aigu",
+            new double[]{0.50, 0.10, 0.20, 0.20},
+            FactorParams.builder().scoreRefreshInterval(10).build(),
+            TradeParams.builder("aigu")
+                .topN(10).holdCount(4).singleMaxPct(20).cashBufferPct(5)
+                .confirmDays(10)
+                .takeProfit(0.30)
+                .minHolding(20).maxHolding(120)
+                .scoreFloor(30).reviewInterval(60).replaceDelta(15)
+                .entryGate(35)
+                .build(),
+            TimingPolicy.neutral());
+    }
     // ═══════════════════════════════════════════════════════════════
 
     public record FactorParams(
@@ -156,25 +190,9 @@ public record StrategyParams(
     // 交易参数 (出场 + 仓位 + 特色因子), 每风格一份
     // ═══════════════════════════════════════════════════════════════
 
-    /** 仓位管理参数。 */
-    public record SizingParams(int topN, int holdCount, double singleMaxPct, double cashBufferPct,
-                                double firstEntryRatio, double scaleStep, int confirmDays,
-                                boolean rebalanceCalendar, boolean forceFill) {}
-
-    /** 出场触发参数（5 类出场条件）。 */
-    public record ExitParams(boolean noHardStop, double stopLoss, double takeProfit,
-                              double signalFloor, int rankFloor, double scoreFloor) {}
-
-    /** 价值策略加仓参数。 */
-    public record ValueAddParams(double addDrawdown, double addScoreMin, double addRatio,
-                                  int entryValueMin, int entryFundMin, double entryGate) {}
-
-    /** GARP 策略时间止损参数。 */
-    public record GarpTimeParams(int minHolding, int maxHolding, int reviewInterval, double replaceDelta) {}
-
-    /** 动量策略特色参数。 */
-    public record MomentumParams(double kellyFilter, double sectorBoostMin, double sectorBoostMax,
-                                  int weakCutCount) {}
+    // ═══════════════════════════════════════════════════════════════
+    // 交易参数 (出场 + 仓位 + 特色因子), 每风格一份
+    // ═══════════════════════════════════════════════════════════════
 
     public record TradeParams(
         String  strategyId,
@@ -182,24 +200,25 @@ public record StrategyParams(
         int     holdCount,            // 实际持仓数(≤ topN,独立于选股池)
         double  singleMaxPct,         // 单票目标上限% (镜像 RiskProfile.maxPositionPct)
         double  cashBufferPct,        // 账户级机动现金缓冲%
-        double  firstEntryRatio,      // 首仓占目标比例 (买入慢)
-        double  scaleStep,            // 确认加仓步进占目标比例
         int     confirmDays,          // 进场确认期(交易日):首仓→观察→补满
-        boolean rebalanceCalendar,    // false=固定周期只复盘不机械再平衡
-        boolean forceFill,            // false=无好机会可空仓(动量)
         // —— 出场时机 (5类) ——
-        boolean noHardStop,           // GARP: 无硬止损
-        double  stopLoss,             // 价格硬止损
-        double  takeProfit,           // 价格止盈
+        double  stopLoss,             // 价格硬止损(enableHardStop=true 时生效)
+        double  takeProfit,           // 价格止盈(价值/GARP 策略层)
         double  signalFloor,          // 个股信号反转(动量分/基本面分/garp分跌破)
         int     rankFloor,            // 动量排名坠落
         double  scoreFloor,           // 价值/GARP 评分破位
         // —— 价值越跌越买(加仓侧, 非出场) ——
-        double  addDrawdown, double addScoreMin, double addRatio,
+        double  addScoreMin,          // 加仓门槛: valueScore ≥ 此值才加仓
         int     entryValueMin, int entryFundMin,  // 价值双门控
-        double  entryGate,            // 通用入场门控(动量/garp 单分阈值)
+        double  entryGate,            // 通用入场门控(动量/garp/aigu 单分阈值)
         // —— GARP 时间止损/换股 ——
         int     minHolding, int maxHolding, int reviewInterval, double replaceDelta,
+        // —— 动能止盈(通用) ——
+        double  tier1Gain, double tier1Pct,   // 阶梯1: 获利≥tier1Gain 时卖 tier1Pct 仓位
+        double  tier2Gain, double tier2Pct,   // 阶梯2: 获利≥tier2Gain 时卖 tier2Pct 仓位
+        double  trailTrigger,                 // 移动止盈触发线: 峰值收益≥此值才启用
+        double  trailDrawdown,                // 移动止盈回撤线: 从峰值回撤≥此值→全出
+        boolean enableHardStop,               // 是否启用硬百分比止损
         // —— 动量特色 ——
         double  kellyFilter,          // 凯利过滤(正期望才进)
         double  sectorBoostMin, double sectorBoostMax, // 板块热度补正区间
@@ -207,53 +226,34 @@ public record StrategyParams(
     ) {
         public static Builder builder(String strategyId) { return new Builder(strategyId); }
 
-        /** 从分组子 record 构造。 */
-        public static TradeParams of(String strategyId, SizingParams sizing, ExitParams exit,
-                                      ValueAddParams valueAdd, GarpTimeParams garp,
-                                      MomentumParams momentum) {
-            return new TradeParams(strategyId,
-                sizing.topN(), sizing.holdCount(), sizing.singleMaxPct(), sizing.cashBufferPct(),
-                sizing.firstEntryRatio(), sizing.scaleStep(), sizing.confirmDays(),
-                sizing.rebalanceCalendar(), sizing.forceFill(),
-                exit.noHardStop(), exit.stopLoss(), exit.takeProfit(),
-                exit.signalFloor(), exit.rankFloor(), exit.scoreFloor(),
-                valueAdd.addDrawdown(), valueAdd.addScoreMin(), valueAdd.addRatio(),
-                valueAdd.entryValueMin(), valueAdd.entryFundMin(), valueAdd.entryGate(),
-                garp.minHolding(), garp.maxHolding(), garp.reviewInterval(), garp.replaceDelta(),
-                momentum.kellyFilter(), momentum.sectorBoostMin(), momentum.sectorBoostMax(),
-                momentum.weakCutCount());
-        }
         public static class Builder {
             final String strategyId;
             int topN = 10; int holdCount = 5; double singleMaxPct = 100; double cashBufferPct = 0;
-            double firstEntryRatio = 0.5; double scaleStep = 0.5; int confirmDays = 10;
-            boolean rebalanceCalendar = false; boolean forceFill = true;
-            boolean noHardStop = false; double stopLoss = 0.10; double takeProfit = 0.25;
+            int confirmDays = 10;
+            double stopLoss = 0.10; double takeProfit = 0.25;
             double signalFloor = 30; int rankFloor = 200; double scoreFloor = 40;
-            double addDrawdown = -0.10; double addScoreMin = 65; double addRatio = 0.5;
+            double addScoreMin = 65;
             int entryValueMin = 0; int entryFundMin = 0; double entryGate = 50;
             int minHolding = 0; int maxHolding = 0; int reviewInterval = 30; double replaceDelta = 15;
             double kellyFilter = 0.05; double sectorBoostMin = -3; double sectorBoostMax = 5;
             int weakCutCount = 0;
+            // 动能止盈默认值
+            double tier1Gain = 0.50; double tier1Pct = 0.30;   // 50%收益卖30%
+            double tier2Gain = 1.00; double tier2Pct = 0.50;   // 100%收益卖50%
+            double trailTrigger = 0.30; double trailDrawdown = 0.15; // 30%移动止盈
+            boolean enableHardStop = false; // 硬止损默认关闭 — 接通后按 stopLoss 全仓退出
             Builder(String strategyId) { this.strategyId = strategyId; }
             public Builder topN(int v){topN=v;return this;}
             public Builder holdCount(int v){holdCount=v;return this;}
             public Builder confirmDays(int v){confirmDays=v;return this;}
             public Builder singleMaxPct(double v){singleMaxPct=v;return this;}
             public Builder cashBufferPct(double v){cashBufferPct=v;return this;}
-            public Builder firstEntryRatio(double v){firstEntryRatio=v;return this;}
-            public Builder scaleStep(double v){scaleStep=v;return this;}
-            public Builder rebalanceCalendar(boolean v){rebalanceCalendar=v;return this;}
-            public Builder forceFill(boolean v){forceFill=v;return this;}
-            public Builder noHardStop(boolean v){noHardStop=v;return this;}
             public Builder stopLoss(double v){stopLoss=v;return this;}
             public Builder takeProfit(double v){takeProfit=v;return this;}
             public Builder signalFloor(double v){signalFloor=v;return this;}
             public Builder rankFloor(int v){rankFloor=v;return this;}
             public Builder scoreFloor(double v){scoreFloor=v;return this;}
-            public Builder addDrawdown(double v){addDrawdown=v;return this;}
             public Builder addScoreMin(double v){addScoreMin=v;return this;}
-            public Builder addRatio(double v){addRatio=v;return this;}
             public Builder entryValueMin(int v){entryValueMin=v;return this;}
             public Builder entryFundMin(int v){entryFundMin=v;return this;}
             public Builder entryGateValue(int v, int f){entryValueMin=v;entryFundMin=f;return this;}
@@ -267,12 +267,22 @@ public record StrategyParams(
             public Builder weakCutCount(int v){weakCutCount=v;return this;}
             public TradeParams build() {
                 return new TradeParams(strategyId, topN, holdCount, singleMaxPct, cashBufferPct,
-                    firstEntryRatio, scaleStep, confirmDays, rebalanceCalendar, forceFill,
-                    noHardStop, stopLoss, takeProfit, signalFloor, rankFloor, scoreFloor,
-                    addDrawdown, addScoreMin, addRatio, entryValueMin, entryFundMin, entryGate,
+                    confirmDays, stopLoss, takeProfit, signalFloor, rankFloor, scoreFloor,
+                    addScoreMin, entryValueMin, entryFundMin, entryGate,
                     minHolding, maxHolding, reviewInterval, replaceDelta,
+                    tier1Gain, tier1Pct, tier2Gain, tier2Pct,
+                    trailTrigger, trailDrawdown, enableHardStop,
                     kellyFilter, sectorBoostMin, sectorBoostMax, weakCutCount);
             }
+            // 动能止盈配置
+            public Builder tieredProfit(double t1Gain, double t1Pct, double t2Gain, double t2Pct) {
+                this.tier1Gain=t1Gain; this.tier1Pct=t1Pct;
+                this.tier2Gain=t2Gain; this.tier2Pct=t2Pct; return this;
+            }
+            public Builder trailingStop(double trigger, double drawdown) {
+                this.trailTrigger=trigger; this.trailDrawdown=drawdown; return this;
+            }
+            public Builder hardStop(boolean enable) { this.enableHardStop=enable; return this; }
         }
     }
 

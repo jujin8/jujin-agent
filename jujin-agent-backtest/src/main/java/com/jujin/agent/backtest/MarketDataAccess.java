@@ -3,6 +3,7 @@ package com.jujin.agent.backtest;
 import com.jujin.agent.data.Market;
 
 import java.time.LocalDate;
+import java.util.List;
 import java.util.OptionalDouble;
 
 /**
@@ -39,4 +40,21 @@ public interface MarketDataAccess {
 
     /** 向前回溯最近的有效价格（停牌时用） */
     OptionalDouble lastAvailablePrice(String code, Market market, LocalDate date, int maxLookback);
+
+    /**
+     * 指定日期的成交量（股）。无数据返回 empty（不设闸门）；
+     * 有数据且为 0 → 视为无成交（停牌/一字板），订单无法成交。
+     */
+    default OptionalDouble volume(String code, Market market, LocalDate date) {
+        return OptionalDouble.empty();
+    }
+
+    /**
+     * 历史 K 线窗口（策略自算指标用）。默认空 — 实现方按需提供。
+     * 语义: [from, to] 闭区间，仅含该股票实际交易日。
+     */
+    default List<com.jujin.agent.data.KLineBar> historyBars(String code, Market market,
+                                                            LocalDate from, LocalDate to) {
+        return List.of();
+    }
 }

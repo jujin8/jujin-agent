@@ -10,10 +10,12 @@ import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
 
+import static com.jujin.agent.backtest.trade.StrategyTestSupport.*;
 import static org.junit.jupiter.api.Assertions.*;
 
 /**
- * {@link ValueStrategy} 单元测试 — 验证入场出场信号、三档加仓、RS 加速度择时。
+ * {@link ValueStrategy} 单元测试 — 走生产链路（assess + RiskManager）验证
+ * 入场门控、出场信号、三档浮亏加仓、择时仓位。
  */
 class ValueStrategyTest {
 
@@ -33,47 +35,53 @@ class ValueStrategyTest {
             Map.of(), Map.of(),
             0, 0, 50, 0.05, 1, null);
 
+        // value/fund/valuation + bear/counter/consol 默认 50 (AIGU 门控放行)
         ranked = List.of(
-            new StockScore("000001", "平安银行", "银行", 50, 60, 50, 50, 70, 50, 50, 65, 10),
-            new StockScore("000002", "万科", "地产", 50, 50, 50, 50, 60, 50, 50, 60, 10),
-            new StockScore("000003", "茅台", "白酒", 50, 45, 50, 50, 50, 50, 50, 55, 10)
-        );
+            scoreValue("000001", "平安银行", 70, 60, 65),
+            scoreValue("000002", "万科", 60, 50, 60),
+            scoreValue("000003", "茅台", 50, 45, 55));
+    }
+
+    private DateContext ctx(MarketSnapshot snap, List<Position> pos, List<StockScore> r) {
+        return new DateContext(DATE, snap, pos, 1_000_000, r);
     }
 
     @Test
     void enterSignal_valueScoreAndFundamentalAboveThreshold() {
-        // 000001: valueScore=70, fundamentalScore=60, valuationScore=65
-        // 满足入场: valueScore >= 55, fundamentalScore >= 40, valuationScore >= 55
-        var orders = strategy.evaluate(DATE, snapshot, List.of(), 1_000_000, ranked);
+        // 000001: valueScore=70 ≥ 55, fundamentalScore=60 ≥ 40, valuationScore=65 ≥ 55
+        var orders = run(strategy, ctx(snapshot, List.of(), ranked));
         var enters = orders.stream().filter(o -> o instanceof Order.Enter).toList();
         assertFalse(enters.isEmpty(), "应输出入场信号");
+        assertEquals(EntryMode.SCALING, ((Order.Enter) enters.get(0)).mode(), "价值默认 SCALING 建仓");
     }
 
     @Test
     void noEnter_whenValuationTooLow() {
-        // valuationScore=45 < 55
-        var lowValRanked = List.of(
-            new StockScore("000001", "平安银行", "银行", 50, 60, 50, 50, 70, 50, 50, 45, 10)
-        );
-        var orders = strategy.evaluate(DATE, snapshot, List.of(), 1_000_000, lowValRanked);
+        var lowValRanked = List.of(scoreValue("000001", "平安银行", 70, 60, 45));
+        var orders = run(strategy, ctx(snapshot, List.of(), lowValRanked));
         var enters = orders.stream().filter(o -> o instanceof Order.Enter).toList();
         assertTrue(enters.isEmpty(), "估值过低不应入场");
     }
 
     @Test
+    void noEnter_whenAiguBearStrikeHigh() {
+        // bearStrike=75 > 60 → 空头发力中, 暂缓入场
+        var bearRanked = List.of(new StockScore("000001", "平安银行", "银行",
+            50, 60, 50, 50, 70, 50, 50, 50, 65, 10, 75, 50, 50));
+        var orders = run(strategy, ctx(snapshot, List.of(), bearRanked));
+        var enters = orders.stream().filter(o -> o instanceof Order.Enter).toList();
+        assertTrue(enters.isEmpty(), "AIGU 空头杀伤高不应入场");
+    }
+
+    @Test
     void exitOnTakeProfit() {
-        // 先建一个浮盈 +60% 的持仓
+        // 浮盈 +60% ≥ takeProfit(50%) → 策略止盈卖出（优先于阶梯止盈）
         var pos = List.of(new Position("000001", "平安银行", "", 1000, 10.0,
-            DATE.minusDays(10), DATE.minusDays(9), // availableDate 在 DATE 之前
-            16.0));  // currentPrice=16, returnPct=60%
+            DATE.minusDays(10), DATE.minusDays(9), 16.0));
 
-        // 需要持仓在 ranked 中（出入场分析用）
-        // 排名中要有该持仓股票
-        var orders = strategy.evaluate(DATE, snapshot, pos, 1_000_000,
-            List.of(new StockScore("000001", "平安银行", "银行", 50, 60, 50, 50, 70, 50, 50, 65, 10)));
-
+        var orders = run(strategy, ctx(snapshot, pos, ranked));
         var exits = orders.stream().filter(o -> o instanceof Order.Exit).toList();
-        assertFalse(exits.isEmpty(), "浮盈 60% 应触发止盈");
+        assertEquals(1, exits.size(), "止盈日应恰好一个退出单（阶梯止盈让位）");
         assertEquals(ExitReason.TAKE_PROFIT, ((Order.Exit) exits.get(0)).reason());
     }
 
@@ -81,11 +89,9 @@ class ValueStrategyTest {
     void exitOnOvervaluation() {
         var pos = List.of(new Position("000001", "平安银行", "", 1000, 10.0,
             DATE.minusDays(10), DATE.minusDays(9), 15.0));
+        var overVal = List.of(scoreValue("000001", "平安银行", 70, 60, 20));
 
-        // valuationScore=20 < 25 → 估值过高出场
-        var orders = strategy.evaluate(DATE, snapshot, pos, 1_000_000,
-            List.of(new StockScore("000001", "平安银行", "银行", 50, 60, 50, 50, 70, 50, 50, 20, 10)));
-
+        var orders = run(strategy, ctx(snapshot, pos, overVal));
         var exits = orders.stream().filter(o -> o instanceof Order.Exit).toList();
         assertFalse(exits.isEmpty(), "估值过高应触发卖出");
     }
@@ -94,24 +100,20 @@ class ValueStrategyTest {
     void exitOnFundamentalDeterioration() {
         var pos = List.of(new Position("000001", "平安银行", "", 1000, 10.0,
             DATE.minusDays(10), DATE.minusDays(9), 11.0));
+        var badFund = List.of(scoreValue("000001", "平安银行", 70, 30, 65));
 
-        // fundamentalScore=30 < 40 → 基本面恶化出场
-        var orders = strategy.evaluate(DATE, snapshot, pos, 1_000_000,
-            List.of(new StockScore("000001", "平安银行", "银行", 50, 30, 50, 50, 70, 50, 50, 65, 10)));
-
+        var orders = run(strategy, ctx(snapshot, pos, badFund));
         var exits = orders.stream().filter(o -> o instanceof Order.Exit).toList();
         assertFalse(exits.isEmpty(), "基本面恶化应触发卖出");
     }
 
     @Test
     void addOnThreeTierDrawdown() {
-        // 持仓浮亏 -15%，触发第一档加仓（-10% 阈值）
+        // 浮亏 -15% 触发第 1 档（-10%）：底仓 1 万股 × 2 倍 → ADD
         var pos = List.of(new Position("000001", "平安银行", "", 1000, 10.0,
-            DATE.minusDays(10), DATE.minusDays(9), 8.5));  // returnPct = -15%
+            DATE.minusDays(10), DATE.minusDays(9), 8.5));
 
-        var orders = strategy.evaluate(DATE, snapshot, pos, 1_000_000,
-            List.of(new StockScore("000001", "平安银行", "银行", 50, 60, 50, 50, 70, 50, 50, 65, 10)));
-
+        var orders = run(strategy, ctx(snapshot, pos, ranked));
         var adjusts = orders.stream().filter(o -> o instanceof Order.Adjust).toList();
         assertFalse(adjusts.isEmpty(), "浮亏应触发加仓");
         assertEquals(AdjustType.ADD, ((Order.Adjust) adjusts.get(0)).type());
@@ -119,36 +121,30 @@ class ValueStrategyTest {
 
     @Test
     void noAddWhenMaxAddCountReached() {
-        // 已加仓 3 次，达到 MAX_ADD_COUNT
         var posBuilder = new Position("000001", "平安银行", "", 1000, 10.0,
             DATE.minusDays(10), DATE.minusDays(9), 7.0);
-        // 模拟加仓 3 次
         for (int i = 0; i < 3; i++) posBuilder.bumpAddCount();
 
-        var orders = strategy.evaluate(DATE, snapshot, List.of(posBuilder), 1_000_000,
-            List.of(new StockScore("000001", "平安银行", "银行", 50, 60, 50, 50, 70, 50, 50, 65, 10)));
-
+        var orders = run(strategy, ctx(snapshot, List.of(posBuilder), ranked));
         var adjusts = orders.stream().filter(o -> o instanceof Order.Adjust).toList();
         assertTrue(adjusts.isEmpty(), "三档加满后不应再加仓");
     }
 
     @Test
     void timingPolicy_controlsMaxHoldings() {
-        // 择时分 = 70 → contrarian 策略 targetCount≈3
+        // 择时分 70 → contrarian 常态 3 只
         var bullSnapshot = new MarketSnapshot(
             DATE, Market.CN,
             Map.of("000001", 10.0, "000002", 20.0, "000003", 30.0, "000004", 40.0),
             Map.of(), Map.of(),
             0, 0, 70, 0.05, 1, null);
-
         var manyRanked = List.of(
-            new StockScore("000001", "A", "", 50, 60, 50, 50, 70, 50, 50, 65, 10),
-            new StockScore("000002", "B", "", 50, 60, 50, 50, 68, 50, 50, 63, 10),
-            new StockScore("000003", "C", "", 50, 60, 50, 50, 66, 50, 50, 61, 10),
-            new StockScore("000004", "D", "", 50, 60, 50, 50, 64, 50, 50, 60, 10)
-        );
+            scoreValue("000001", "A", 70, 60, 65),
+            scoreValue("000002", "B", 68, 60, 63),
+            scoreValue("000003", "C", 66, 60, 61),
+            scoreValue("000004", "D", 64, 60, 60));
 
-        var orders = strategy.evaluate(DATE, bullSnapshot, List.of(), 1_000_000, manyRanked);
+        var orders = run(strategy, ctx(bullSnapshot, List.of(), manyRanked));
         var enters = orders.stream().filter(o -> o instanceof Order.Enter).toList();
         assertFalse(enters.isEmpty(), "高择时分应有入场");
         assertTrue(enters.size() <= 3, "contrarian 常态最多 3 只");

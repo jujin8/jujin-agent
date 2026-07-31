@@ -1,6 +1,7 @@
 # 策略与回测体系设计
 
-> 版本: v0.0.12 | 日期: 2026-07-11
+> 版本: v0.0.14 | 日期: 2026-07-31
+> 审计: 见 [backtest-audit.md](backtest-audit.md)（2026-07-31 全面审计 + 主流框架 LEAN/Zipline/Backtrader 对比）
 
 ## 架构总览
 
@@ -17,7 +18,7 @@ data ← analyst (7.2K行)
 | **data** | 行情接入、存储、模型 | KlineStore, DataFeed, FundamentalsCache, 18 adapters |
 | **strategy** | 评分引擎、荐股、因子定义 | BatchScoreEngine, StrategyDef, ScoreUtils, TimingScoreUtil, GrowthScoreUtil |
 | **analyst** | LLM诊股 | AnalyseGraph, 7 analysts, 5 debate, DiagnosisMemory |
-| **backtest** | 回测引擎、交易策略、校准 | BacktestEngine, PortfolioManager, 3 TradingStrategies, WeightCalibrator |
+| **backtest** | 回测引擎、交易策略 | BacktestEngine, PortfolioManager, 4 TradingStrategies, PerformanceAnalyzer |
 | **backend** | HTTP handler、chat、profile、app | AnalysisModule, handlers, AgentApp |
 
 ### 依赖方向
@@ -40,34 +41,29 @@ BacktestEngine.run(BacktestConfig, SignalProvider, MarketDataAccess, PortfolioMa
 ```
 
 四个输入职责分离：
-- `BacktestConfig` — 时空边界 + 费率
+- `BacktestConfig` — 时空边界 + 费率（印花税 0.05% 仅卖出 / 佣金 / 滑点 / 过户费 / 最低佣金）
 - `SignalProvider` — 每日决策（评分驱动 或 LLM驱动）
-- `MarketDataAccess` — 市场数据（价格、停牌、择时）
-- `PortfolioManager` — 订单执行、T+1、涨跌停、每日估值
+- `MarketDataAccess` — 市场数据（价格、停牌、择时、成交量、历史 K 线）
+- `PortfolioManager` — 订单执行、T+1、涨跌停、滑点、每日估值
 
-### 信号源接口
-
-```java
-interface SignalProvider {
-    List<Order> evaluate(LocalDate date, MarketSnapshot snapshot,
-                         List<Position> holdings, double availableCash);
-}
-```
-
-两种实现：
-- `ScoringSignalProvider` — 全市场评分 → TradingStrategy 决策
-- `DiagnosisSignalProvider` (将来) — LLM诊断信号，复用同一个 BacktestEngine
-
-### 交易策略接口
+### 信号 → 组合构建 → 执行（对齐 LEAN Algorithm Framework）
 
 ```java
 interface TradingStrategy {
     StrategyDef definition();
-    List<Order> evaluate(LocalDate date, MarketSnapshot snapshot,
-                         List<Position> holdings, double cash,
-                         List<StockScore> todayRanked);
+    Intent assess(DateContext ctx);   // 只表达买卖/加仓意图，不构造 Order
 }
+
+// 层级: Intent(信号) → PortfolioConstruction(组合构建, 产出 PortfolioTarget)
+//       → OrderExecution(执行, 产出 Order)。RiskManager 为三者门面, 持有会话级 RiskState。
 ```
+
+- **策略门控必须在意图层完成** — RiskManager 不做无门槛补位（历史缺陷：补位绕过入场门槛）。
+- **RiskState 会话隔离** — 每次回测独立实例，并发回测互不污染（历史缺陷：静态 Map 跨回测串扰）。
+- **止盈/止损统一由风控层执行**：硬止损（`enableHardStop`，默认关）→ 移动止盈 → 阶梯止盈 → 策略卖出 → 加仓 → 槽位 → 买入。
+- **滑点为价格冲击**（`SlippageModel`）：买入抬价/卖出压价；滑点后价位超出当日高低区间 → 不成交并重排（Backtrader slip_match 语义）。
+- **未成交重排**：停牌/无开盘价/涨跌停被拒 → 重排最多 3 个交易日，超限丢弃并记录。
+- **绩效计算独立**（`PerformanceAnalyzer`）：按笔胜率/盈亏比/平均持有（TradeAnalyzer 口径）、IR/跟踪误差、交易日年化。
 
 ---
 
@@ -79,25 +75,25 @@ interface TradingStrategy {
 
 | 维度 | 规则 |
 |------|------|
-| **入场** | 动量分 ≥ 50，按排名买入 |
-| **出场** | 止损 -10% / 止盈 +25% / 信号反转(动量分<30) / 排名坠落(>200) |
-| **择时** | 0/1/3/5 档（熊市全撤） |
-| **凯利** | 从校准表查分数段 Kelly 值，<0.05 不进 |
-| **板块** | 市场平均板块热度 → 动量补正 [-3, +5] |
-| **topN** | 5 |
+| **入场** | 动量分 ≥ entryGate(44) + Kelly 正期望门（分数段近似表，kellyFilter 0.05）+ 板块热度补正 [-3,+5]；SCALING 首仓 50% |
+| **确认期** | confirmDays(3) 后动量分仍达标 → 补满（ADD） |
+| **出场** | 择时 0 档清仓 / 信号反转(动量分<30) / 排名坠落(>500 或 >holdCount×2) / 趋势衰减(入场回落>30) / 去弱留强 |
+| **风控** | 硬止损(可配置) / 移动止盈 / 阶梯止盈（RiskManager 统一执行） |
+| **择时** | TREND_AWARE: 65→5, 50→3, 40→1, else→0（熊市全撤） |
+| **topN** | 15 → 持仓 ≤ 8 |
 
 ### 价值策略 (ValueStrategy)
 
-核心：等价值回归，越跌越买，每天最多进1只。
+核心：等价值回归，越跌越买。
 
 | 维度 | 规则 |
 |------|------|
-| **入场** | valueScore ≥ 55 AND fundamentalScore ≥ 40 |
-| **出场** | 止盈 +50% / 基本面恶化(fundamentalScore < 40) |
-| **加仓** | 浮亏 -10% AND valueScore ≥ 65 → 加仓 50% |
-| **择时** | 0/1/3/5 档 |
-| **入场模式** | SCALING（小仓位试探） |
-| **topN** | 5 |
+| **入场** | valueScore ≥ 55 AND fundamentalScore ≥ 40 AND valuationScore ≥ 55 + AIGU 择时门控（counterStrike/consolZone/bearStrike） |
+| **出场** | 止盈 +50% / 持仓到期 maxHolding(500天) / 估值过高(<25) / 基本面恶化(<40) |
+| **加仓** | 三档浮亏加仓：-10%/-20%/-30% → 底仓 2×/3×/5×（valueScore ≥ 65） |
+| **择时** | CONTRARIAN: 回撤越深 → 部署越多（常态3/轻度4/深熊5） |
+| **入场模式** | SCALING（RS 加速度 < 45 → QUARTER 底仓监测） |
+| **topN** | 10 → 持仓 ≤ 5 |
 
 ### GARP 策略 (GarpStrategy)
 
@@ -105,12 +101,12 @@ interface TradingStrategy {
 
 | 维度 | 规则 |
 |------|------|
-| **入场** | garpScore ≥ 45（含 PEG boost） |
-| **出场** | 止盈 +30% / 持仓 > 120天 / 评分 < 40 |
-| **换股** | 每 30 天审视，评分差 > 15 才换 |
-| **择时** | 1/2/3/5 档（永不空仓，保留1只底仓） |
+| **入场** | garpScore ≥ 35，按排名买入 |
+| **出场** | 止盈 +30% / 持仓 > 150 天 / 评分 < 25 / 路线图出货期(<10) |
+| **换股** | 每 45 天审视，评分差 > 20 才换 |
+| **择时** | NEUTRAL: 65→5, 35→3, 20→1, 保底 3 只 |
 | **因子** | PEG / 营收增速 / 盈利增速 |
-| **topN** | 5 |
+| **topN** | 10 → 持仓 ≤ 10 |
 
 ---
 
@@ -129,7 +125,7 @@ interface TradingStrategy {
 
 | 策略 | 技术 | 基本面 | 情绪 | 流动性 | 基准 |
 |------|:---:|:---:|:---:|:---:|------|
-| **动量** | 0.28 | 0.20 | 0.32 | 0.20 | 000905 |
+| **动量** | 0.28 | 0.20 | 0.32 | 0.20 | 399006 |
 | **价值** | 0.10 | 0.60 | 0.10 | 0.20 | 000905 |
 | **GARP** | 0.30 | 0.40 | 0.15 | 0.15 | 000906 |
 
@@ -156,50 +152,50 @@ interface TradingStrategy {
 
 ---
 
-## 权重校准
+## 权重校准（已废弃）与 Walk-Forward 验证
 
-### 闭环流程
+> `WeightCalibrator` 已删除（v0.0.13），`fa cal` 已废弃（见 `Fa.java`）。
+> 当前通过 `fa weights` 查看/重置内置权重，`StrategyDef.effectiveWeights()` 优先读校准权重。
 
-```
-POST /api/batch/calibrate
-  → WeightCalibrator.calibrate()
-    → Phase 1: 训练集 权重×阈值 网格搜索 (并行)
-    → Phase 2: 测试集 topK 验证
-    → Phase 3: 过拟合检测 (训练夏普/测试夏普 差 >30% → 警告)
-    → Phase 4: 通过验证的 → StrategyWeights.save() → 即刻生效
-```
-
-### 复合校准评分
+样本外验证由 `WalkForwardRunner`（`com.jujin.agent.backtest`）提供：
 
 ```
-CalibrationScorer.score = sharpe×0.4 + sortino×0.2 + calmar×0.2 + (超额收益/回撤)×0.2
-
-硬淘汰: maxDrawdown > 30% 或 winRate < 35%
+滚动训练/测试窗（默认训练 60 天 + 测试 30 天）
+  → 训练窗: 参数网格搜索, 按训练夏普选最优
+  → 测试窗: 最优参数样本外回测
+  → 汇总: IS/OOS 双栏 + Decay = 1 − SR_out/SR_in (>0.7 严重过拟合)
+        + 参数稳定性 S(θ) = 1 − σ/μ（跨折叠最优参数离散度）
 ```
 
-### 权重存储
-
-```
-~/.jujin-agent/diagnosis/calibration/weights/{strategy}.json
-```
-
-`StrategyDef.effectiveWeights()` 优先读校准权重，无则用内置默认。
+对照 pyfolio 的 In-sample/Out-of-sample 双栏报告形态。当前为库级入口，接入 CLI 为后续工作。
 
 ---
 
 ## 关键数据修正
 
+### A 股现行费率（2026-07 审计更新）
+
+| 费用项 | 费率 | 方向 | 建模位置 |
+|---|---|---|---|
+| 印花税 | 0.05%（万分之 5） | 仅卖出 | BacktestConfig.DEFAULT_STAMP_TAX（2023-08-28 下调） |
+| 佣金 | 0.025% 默认，**最低 5 元/笔** | 双向 | commission + minCommission |
+| 过户费 | 0.001%（十万分之一） | 双向 | transferFee（2022-04-29 沪深统一） |
+| 滑点 | 0.1% 默认 | 价格冲击（非费用） | SlippageModel — 买入抬价/卖出压价，超出当日高低区间不成交 |
+
 ### 基本面出版延迟
 
 `FundamentalsCache.query(code, asOf, publishLagDays)` — 季报须 `reportDate + 90天 ≤ asOf` 才视为已公布。修正了未来信息泄露。
 
-### K线范围读取
+### 涨跌停 / 整手 / T+1
 
-`KlineStore.query()` 改为 FileChannel + 二分搜索，只读所需字节范围（单日查询 ~108 字节 vs 以前全文件 ~280KB）。
+- 涨跌停价 = 前收盘 × (1±幅度)，按**成交价（次日开盘）**判定（非收盘价）；
+  主板 ±10% / 创业板·科创板 ±20% / 北交所 ±30% / ST ±5%
+- 整手：主板 100 股；科创板（688/689）最小 200 股、1 股递增
+- T+1：`SettlementModel.tPlusOne()` 可插拔（可转债 T+0 自定义 `SettlementModel`）
 
-### 进程级 K 线缓存
+### 未成交重排
 
-`static ConcurrentHashMap` — 并行校准期间所有线程共享同一份 K 线数据，避免 OOM。
+停牌/无开盘价/涨跌停被拒/滑点超出区间 → 订单重排最多 3 个交易日，超限丢弃并记录日志。
 
 ---
 
@@ -207,8 +203,9 @@ CalibrationScorer.score = sharpe×0.4 + sortino×0.2 + calmar×0.2 + (超额收�
 
 | 命令 | 说明 |
 |------|------|
-| `fa b --strategy momentum --from 2025-10 --to 2026-07 --topN 5` | 策略回测 |
+| `fa b --strategy momentum --from 2025-10 --to 2026-07 --topN 5` | 策略回测（momentum/value/garp/aigu/multi） |
+| `fa b --strategy multi --style balanced` | 多策略回测（保守/平衡/激进） |
 | `fa b --latest` | 查看最近结果 |
-| `fa cal --strategy value --steps 2` | 权重校准 |
+| `fa cal` | 已废弃（WeightCalibrator 已删除） |
 | `fa weights` | 查看当前权重 |
 | `fa weights --reset momentum` | 重置权重 |

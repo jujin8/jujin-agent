@@ -50,16 +50,20 @@ public final class GarpStrategy implements TradingStrategy {
     public StrategyDef definition() { return StrategyDef.GARP; }
 
     @Override
-    public List<Order> evaluate(LocalDate date, MarketSnapshot snapshot,
-                                 List<Position> holdings, double availableCash,
-                                 List<StockScore> todayRanked) {
-        var orders = new ArrayList<Order>();
+    public Intent assess(DateContext ctx) {
+        var intent = new Intent();
+        var holdings = ctx.holdings();
+        var snapshot = ctx.snapshot();
+        var todayRanked = ctx.ranked();
         var heldCodes = holdingCodes(holdings);
         // 预构建评分 map，避免 findScore 线性扫描
-        var scoreMap = new java.util.HashMap<String, StockScore>(todayRanked.size());
+        var scoreMap = new HashMap<String, StockScore>(todayRanked.size());
         for (var s : todayRanked) scoreMap.put(s.code(), s);
 
         int targetCount = timing.targetCount(snapshot.timingScore(), snapshot.benchmarkDrawdown60d());
+        // 持仓上限取 holdCount 和 TimingPolicy 的较小值
+        int maxHold = Math.min(tp.holdCount(), targetCount);
+        intent.target(maxHold);
 
         // ══ 出场 ══
         if (targetCount == 1 && holdings.size() > 1) {
@@ -69,45 +73,42 @@ public final class GarpStrategy implements TradingStrategy {
                     return s != null ? -s.garpScore() : 0.0;
                 }))
                 .skip(1)
-                .forEach(pos -> orders.add(new Order.Exit(pos.code(), ExitReason.MANUAL,
-                    String.format("择时降仓 评分%.0f", snapshot.timingScore()))));
+                .forEach(pos -> intent.sell(pos, ExitReason.MANUAL,
+                    String.format("择时降仓 评分%.0f", snapshot.timingScore())));
         }
 
         for (Position pos : holdings) {
-            if (orders.stream().anyMatch(o -> o instanceof Order.Exit e && e.code().equals(pos.code())))
+            if (intent.sells.stream().anyMatch(sc -> sc.position().code().equals(pos.code())))
                 continue;
-            int tradeDays = countTradingDays(pos.entryDate(), date);
-
+            int tradeDays = countTradingDays(pos.entryDate(), ctx.date());
+            var score = Optional.ofNullable(scoreMap.get(pos.code()));
             if (pos.returnPct() >= tp.takeProfit()) {
-                orders.add(new Order.Exit(pos.code(), ExitReason.TAKE_PROFIT,
-                    String.format("止盈 +%.0f%%", pos.returnPct() * 100)));
+                intent.sell(pos, ExitReason.TAKE_PROFIT,
+                    String.format("止盈 +%.0f%%", pos.returnPct() * 100));
                 continue;
             }
             if (tradeDays >= tp.maxHolding()) {
-                orders.add(new Order.Exit(pos.code(), ExitReason.TIME_STOP,
-                    "持仓到期 " + tradeDays + "天"));
+                intent.sell(pos, ExitReason.TIME_STOP,
+                    "GARP持仓到期 " + tradeDays + "天");
                 continue;
             }
-            var score = Optional.ofNullable(scoreMap.get(pos.code()));
             if (score.isPresent() && score.get().garpScore() < tp.scoreFloor()) {
-                orders.add(new Order.Exit(pos.code(), ExitReason.SIGNAL_REVERSAL,
-                    "GARP评分跌破 " + tp.scoreFloor()));
+                intent.sell(pos, ExitReason.SIGNAL_REVERSAL,
+                    "GARP评分跌破 " + tp.scoreFloor());
                 continue;
             }
             // 艾古路线图: 出货/混沌期 → 强制离场
             if (score.isPresent() && score.get().roadmapStage() < 10) {
-                orders.add(new Order.Exit(pos.code(), ExitReason.SIGNAL_REVERSAL,
-                    "路线图出货期 阶段" + Math.round(score.get().roadmapStage())));
+                intent.sell(pos, ExitReason.SIGNAL_REVERSAL,
+                    "路线图出货期 阶段" + Math.round(score.get().roadmapStage()));
                 continue;
             }
             if (tradeDays >= tp.minHolding() && tradeDays % tp.reviewInterval() == 0) {
                 var better = findReplacement(pos, todayRanked, heldCodes, scoreMap);
                 if (better.isPresent()) {
-                    orders.add(new Order.Exit(pos.code(), ExitReason.RANK_DECLINE,
-                        "月度升级: " + better.get().code()));
-                    orders.add(new Order.Enter(better.get().code(), better.get().name(),
-                        EntryMode.FULL, 0, snapshot.price(better.get().code()),
-                        "GARP升级 " + Math.round(better.get().garpScore())));
+                    intent.sell(pos, ExitReason.RANK_DECLINE,
+                        "月度升级: " + better.get().code());
+                    intent.buy(better.get(), "GARP升级 " + Math.round(better.get().garpScore()));
                     heldCodes.remove(pos.code());
                     heldCodes.add(better.get().code());
                 }
@@ -115,25 +116,19 @@ public final class GarpStrategy implements TradingStrategy {
         }
 
         var exited = new HashSet<String>();
-        orders.stream().filter(o -> o instanceof Order.Exit)
-            .forEach(o -> exited.add(((Order.Exit) o).code()));
+        intent.sells.forEach(sc -> exited.add(sc.position().code()));
 
-        // ══ 入场 ══ — 持仓上限取 holdCount 和 TimingPolicy 的较小值
-        int maxHold = Math.min(tp.holdCount(), targetCount);
-        int activeCount = holdings.size() - exited.size();
-        int slots = maxHold - activeCount;
+        // ══ 入场 ══ — 持仓上限 maxHold（RiskManager 槽位复用 intent.target）
         for (StockScore s : todayRanked) {
-            if (slots <= 0) break;
             if (heldCodes.contains(s.code()) || exited.contains(s.code())) continue;
             if (s.garpScore() < tp.entryGate()) break;
             double price = snapshot.price(s.code());
             if (price <= 0) continue;
-            orders.add(new Order.Enter(s.code(), s.name(), EntryMode.FULL, 0, price,
-                String.format("GARP%.0f", s.garpScore())));
-            slots--;
+            intent.buy(s, String.format("GARP%.0f", s.garpScore()));
+            heldCodes.add(s.code());
         }
 
-        return orders;
+        return intent;
     }
 
     private Optional<StockScore> findReplacement(Position pos, List<StockScore> ranked,

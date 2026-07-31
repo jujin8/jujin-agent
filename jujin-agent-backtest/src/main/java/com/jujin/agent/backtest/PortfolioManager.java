@@ -27,7 +27,6 @@ public interface PortfolioManager {
     void apply(List<Order> orders, MarketSnapshot snapshot, BacktestConfig config,
                Map<String, Double> fillPrices);
     void revalue(MarketSnapshot snapshot);
-    void updateScores(Map<String, Double> scores);
     double nav();
     double availableCash();
     List<Position> positions();

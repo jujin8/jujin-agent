@@ -16,7 +16,6 @@ public final class Position {
     private final LocalDate availableDate;    // T+1 最早可卖出日
     private double currentPrice;
     private boolean suspended;
-    private double peakScore;                  // 入场时的策略综合分（最高记录）
     private int addCount;                      // 加仓累计次数
     private final double initialShares;        // 初始底仓(监测)股数, 加仓时不变
     private final double monitoringCost;        // 初始底仓入场均价, 加仓时不变
@@ -47,7 +46,6 @@ public final class Position {
         this.availableDate = availableDate;
         this.currentPrice = currentPrice;
         this.suspended = false;
-        this.peakScore = 0;
         this.initialShares = initialShares > 0 ? initialShares : shares;
         this.monitoringCost = monitoringCost > 0 ? monitoringCost : avgCost;
     }
@@ -58,13 +56,14 @@ public final class Position {
         this.suspended = isSuspended;
     }
 
-    /** 记录当前评分，用于评分反转判断 */
-    void updatePeakScore(double score) {
-        if (score > this.peakScore) this.peakScore = score;
-    }
-
     /** 累加越跌越买次数。 */
     public void bumpAddCount() { this.addCount++; }
+
+    /**
+     * 设置加仓次数 — 供 PortfolioManager 在 ADD/REDUCE 重建持仓时保留档位状态。
+     * 历史缺陷：重建后 bumpAddCount 使 addCount 恒等于 1，Value 三档加仓状态机损坏。
+     */
+    void setAddCount(int n) { this.addCount = Math.max(0, n); }
 
     /** 越跌越买次数。 */
     public int addCount() { return addCount; }
@@ -86,7 +85,6 @@ public final class Position {
     public LocalDate availableDate() { return availableDate; }
     public double currentPrice() { return currentPrice; }
     public boolean isSuspended() { return suspended; }
-    public double peakScore() { return peakScore; }
 
     /** 持仓天数（日历日） */
     public int holdingDays(LocalDate now) {

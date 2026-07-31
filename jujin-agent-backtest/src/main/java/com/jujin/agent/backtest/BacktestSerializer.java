@@ -57,8 +57,9 @@ public final class BacktestSerializer {
             // 并发保护：多个 virtual thread 同时写 log.jsonl / latest_result.json
             // 时不会交错。版本快照因包含唯一 runId 天然隔离。
             synchronized (BacktestSerializer.class) {
-                // 1. 最新结果（覆盖）
-                Files.writeString(outputDir.resolve("latest_result.json"), json);
+                // 1. 最新结果（按策略分文件，避免并发覆盖）
+                var latestName = String.format("latest_%s_result.json", result.strategyId());
+                Files.writeString(outputDir.resolve(latestName), json);
 
                 // 2. 带时间戳 + runId 的版本快照（runId 确保并发安全 + 精确查找）
                 var verName = String.format("%s_%s_%s_%s.%s.json",

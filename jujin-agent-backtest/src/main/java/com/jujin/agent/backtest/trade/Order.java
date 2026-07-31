@@ -6,24 +6,9 @@ package com.jujin.agent.backtest.trade;
  */
 public sealed interface Order {
 
-    /** 入场订单。 */
+    /** 入场订单（shares 由组合层按资金与整手计算，策略侧传 0）。 */
     record Enter(String code, String name, EntryMode mode, double shares,
-                 double price, String reason) implements Order {
-        /** 按 mode 比例和 totalCash 计算 shares */
-        public static Enter create(String code, String name, EntryMode mode,
-                                    double totalCash, double price, String reason) {
-            if (price <= 0) return null;
-            double ratio = switch (mode) {
-                case FULL    -> 1.0;
-                case HALF    -> 0.5;
-                case QUARTER -> 0.25;
-                default      -> 0.25; // SCALING 等同 QUARTER
-            };
-            double invest = totalCash * ratio;
-            double shares = invest / price;
-            return new Enter(code, name, mode, shares, price, reason);
-        }
-    }
+                 double price, String reason) implements Order {}
 
     /** 出场订单。 */
     record Exit(String code, ExitReason reason, String detail) implements Order {}

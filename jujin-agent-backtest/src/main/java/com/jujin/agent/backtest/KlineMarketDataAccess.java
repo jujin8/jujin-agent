@@ -1,7 +1,7 @@
 package com.jujin.agent.backtest;
 
 import com.jujin.agent.data.Market;
-import com.jujin.agent.data.StockInfoIndex;
+import com.jujin.agent.data.TradingCalendar;
 import com.jujin.agent.data.db.KlineStore;
 import com.jujin.agent.data.db.PrecomputedFactorStore;
 import com.jujin.agent.strategy.SectorHeatService;
@@ -24,7 +24,6 @@ public final class KlineMarketDataAccess implements MarketDataAccess {
     private static final Logger LOG = LoggerFactory.getLogger(KlineMarketDataAccess.class);
 
     private final KlineStore klineStore;               // 回退用
-    private final StockInfoIndex stockInfoIndex;
     private final PrecomputedFactorStore precomputedStore;
 
     // 回测生命周期缓存: date → snapshot
@@ -34,16 +33,8 @@ public final class KlineMarketDataAccess implements MarketDataAccess {
     private final Map<LocalDate, PrecomputedFactorStore.MarketContextRow> ctxCache = new HashMap<>();
 
     @Inject
-    public KlineMarketDataAccess(KlineStore klineStore, StockInfoIndex stockInfoIndex,
-                                  PrecomputedFactorStore precomputedStore) {
-        this(klineStore, stockInfoIndex, "000905", precomputedStore);
-    }
-
-    public KlineMarketDataAccess(KlineStore klineStore, StockInfoIndex stockInfoIndex,
-                                  String benchmarkCode,
-                                  PrecomputedFactorStore precomputedStore) {
+    public KlineMarketDataAccess(KlineStore klineStore, PrecomputedFactorStore precomputedStore) {
         this.klineStore = klineStore;
-        this.stockInfoIndex = stockInfoIndex;
         this.precomputedStore = precomputedStore;
     }
 
@@ -54,7 +45,23 @@ public final class KlineMarketDataAccess implements MarketDataAccess {
         if (precomputedStore == null) return;
         var allCtx = precomputedStore.getAllMarketContexts(from, to);
         ctxCache.putAll(allCtx);
-        LOG.info("Preloaded {} market contexts [{}, {}]", allCtx.size(), from, to);
+
+        // 补算缺失日期的 MarketContext（仅交易日 — 历史缺陷：周末行被回写污染 H2）
+        var d = from;
+        int filled = 0;
+        while (!d.isAfter(to)) {
+            if (TradingCalendar.isTradingDay(d, Market.CN) && !ctxCache.containsKey(d)) {
+                var ctx = computeCtx(d);
+                if (ctx != null) {
+                    ctxCache.put(d, ctx);
+                    try { precomputedStore.upsertMarketContext(ctx); filled++; }
+                    catch (Exception ignored) {}
+                }
+            }
+            d = d.plusDays(1);
+        }
+        if (filled > 0) LOG.info("实时补算 MarketContext {} 天, 已回写 H2", filled);
+        LOG.info("Preloaded {} market contexts [{}, {}]", ctxCache.size(), from, to);
     }
 
     @Override
@@ -151,6 +158,65 @@ public final class KlineMarketDataAccess implements MarketDataAccess {
         return lastAvailablePriceFallback(code, market, date, maxLookback);
     }
 
+    @Override
+    public OptionalDouble volume(String code, Market market, LocalDate date) {
+        try {
+            var bars = klineStore.query(code, market, KlineStore.Period.DAILY, date.minusDays(10), date);
+            if (bars != null) {
+                for (var b : bars) {
+                    if (b.date().equals(date))
+                        return OptionalDouble.of(b.volume());  // 当日有记录: 真实成交量(可能为 0)
+                }
+                // 窗口内有数据但当日无记录 → 停牌无成交
+                if (!bars.isEmpty()) return OptionalDouble.of(0);
+            }
+        } catch (Exception e) {
+            LOG.debug("volume query failed {} @{}: {}", code, date, e.getMessage());
+        }
+        return OptionalDouble.empty();  // 无任何数据 → 不设闸门（放行）
+    }
+
+    @Override
+    public List<com.jujin.agent.data.KLineBar> historyBars(String code, Market market,
+                                                           LocalDate from, LocalDate to) {
+        var bars = klineStore.query(code, market, KlineStore.Period.DAILY, from, to);
+        return bars != null ? bars : List.of();
+    }
+
+    /** 真实日内最高价（K 线）— 默认实现用 max(open,close) 近似，滑点区间检查会误拒高开低走日。 */
+    @Override
+    public OptionalDouble highPrice(String code, Market market, LocalDate date) {
+        try {
+            var bars = klineStore.query(code, market, KlineStore.Period.DAILY, date.minusDays(10), date);
+            if (bars != null) {
+                for (var b : bars) {
+                    if (b.date().equals(date) && b.high().doubleValue() > 0)
+                        return OptionalDouble.of(b.high().doubleValue());
+                }
+            }
+        } catch (Exception e) {
+            LOG.debug("highPrice query failed {} @{}: {}", code, date, e.getMessage());
+        }
+        return MarketDataAccess.super.highPrice(code, market, date);
+    }
+
+    /** 真实日内最低价（K 线）。 */
+    @Override
+    public OptionalDouble lowPrice(String code, Market market, LocalDate date) {
+        try {
+            var bars = klineStore.query(code, market, KlineStore.Period.DAILY, date.minusDays(10), date);
+            if (bars != null) {
+                for (var b : bars) {
+                    if (b.date().equals(date) && b.low().doubleValue() > 0)
+                        return OptionalDouble.of(b.low().doubleValue());
+                }
+            }
+        } catch (Exception e) {
+            LOG.debug("lowPrice query failed {} @{}: {}", code, date, e.getMessage());
+        }
+        return MarketDataAccess.super.lowPrice(code, market, date);
+    }
+
     // ── K 线回退（预计算未覆盖时兜底） ─────────────────
 
     private OptionalDouble closingPriceFallback(String code, Market market, LocalDate date) {
@@ -204,5 +270,40 @@ public final class KlineMarketDataAccess implements MarketDataAccess {
             if (opt.isPresent()) return opt;
         }
         return OptionalDouble.empty();
+    }
+
+    /** 实时计算 MarketContext（基准 000905 K 线 → timingScore + drawdown）。 */
+    private PrecomputedFactorStore.MarketContextRow computeCtx(LocalDate date) {
+        var bars = klineStore.query("000905", Market.CN, KlineStore.Period.DAILY,
+            date.minusDays(400), date);
+        if (bars == null || bars.size() < 20) return null;
+
+        // timingScore: 简化版, 基于MA交叉
+        double close = bars.get(bars.size() - 1).close().doubleValue();
+        double ma10 = 0, ma20 = 0, ma60 = 0;
+        for (int i = bars.size() - 10; i < bars.size(); i++) ma10 += bars.get(i).close().doubleValue();
+        for (int i = bars.size() - 20; i < bars.size(); i++) ma20 += bars.get(i).close().doubleValue();
+        for (int i = Math.max(0, bars.size() - 60); i < bars.size(); i++) ma60 += bars.get(i).close().doubleValue();
+        ma10 /= 10; ma20 /= 20; ma60 /= Math.min(60, bars.size());
+        double timingScore = 50;
+        if (ma10 > ma20) timingScore += 10;
+        if (ma20 > ma60) timingScore += 10;
+        if (close > ma60) timingScore += 15;
+        else if (close < ma60 * 0.9) timingScore -= 15;
+
+        // drawdown60d
+        double max60 = close;
+        for (int i = Math.max(0, bars.size() - 60); i < bars.size(); i++) {
+            double v = bars.get(i).close().doubleValue();
+            if (v > max60) max60 = v;
+        }
+        double drawdown60 = max60 > 0 ? (max60 - close) / max60 : 0;
+
+        // benchChg: 近20日
+        double close20 = bars.get(Math.max(0, bars.size() - 20)).close().doubleValue();
+        double benchChg = close20 > 0 ? (close - close20) / close20 : 0;
+
+        return new PrecomputedFactorStore.MarketContextRow(
+            date, timingScore, drawdown60, 1, benchChg, Map.of());
     }
 }

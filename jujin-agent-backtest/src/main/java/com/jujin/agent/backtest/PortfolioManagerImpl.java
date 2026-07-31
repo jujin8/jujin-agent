@@ -33,6 +33,7 @@ public final class PortfolioManagerImpl implements PortfolioManager {
     private final double singleMaxPct;   // 单票上限(1.0=无限制)
     private final double cashBufferPct;  // 现金缓冲(0.0=无缓冲)
     private final boolean contrarian;    // true=价值逆向(恐慌时加仓)
+    private final SettlementModel settlement;  // T+1 结算规则（可插拔）
     private final LinkedHashMap<String, Position> holdings = new LinkedHashMap<>();
     private final List<Order> todayOrders = new ArrayList<>();
     private final Map<String, PortfolioManager.ExitFill> exitFills = new HashMap<>();
@@ -68,10 +69,18 @@ public final class PortfolioManagerImpl implements PortfolioManager {
      */
     public PortfolioManagerImpl(double initialCapital, double singleMaxPct,
                                  double cashBufferPct, boolean contrarian) {
+        this(initialCapital, singleMaxPct, cashBufferPct, contrarian, SettlementModel.tPlusOne());
+    }
+
+    /** 全参数构造 + 自定义结算模型（T+0 可转债等场景）。 */
+    public PortfolioManagerImpl(double initialCapital, double singleMaxPct,
+                                 double cashBufferPct, boolean contrarian,
+                                 SettlementModel settlement) {
         this.cash = initialCapital;
         this.singleMaxPct = singleMaxPct;
         this.cashBufferPct = cashBufferPct;
         this.contrarian = contrarian;
+        this.settlement = settlement;
     }
 
     // ═══════════════════════════════════════════════════════════════
@@ -91,12 +100,13 @@ public final class PortfolioManagerImpl implements PortfolioManager {
         exitFills.clear();
 
         var feeModel = FeeModel.fromConfig(config);
+        var slippage = SlippageModel.fromConfig(config);
 
         // Phase 1: 退出/调仓 — 释放现金
         for (Order o : orders) {
             switch (o) {
-                case Exit  x -> applyExit(x, snapshot, config, feeModel, fillPrices);
-                case Adjust a -> applyAdjust(a, snapshot, config, feeModel, fillPrices);
+                case Exit  x -> applyExit(x, snapshot, config, feeModel, fillPrices, slippage);
+                case Adjust a -> applyAdjust(a, snapshot, config, feeModel, fillPrices, slippage);
                 default -> {}
             }
         }
@@ -115,7 +125,7 @@ public final class PortfolioManagerImpl implements PortfolioManager {
                 if (o instanceof Order.Enter e) {
                     pendingEnterCount = enterCount;
                     availableForEnters = pool * weight(e) / totalWeight * multiplier;
-                    applyEnter(e, snapshot, config, feeModel, fillPrices);
+                    applyEnter(e, snapshot, config, feeModel, fillPrices, slippage);
                 }
             }
             pendingEnterCount = 0;
@@ -129,14 +139,6 @@ public final class PortfolioManagerImpl implements PortfolioManager {
             double price = snapshot.price(pos.code());
             boolean suspended = snapshot.isSuspended(pos.code());
             pos.markPrice(price > 0 ? price : pos.currentPrice(), suspended);
-        }
-    }
-
-    @Override
-    public void updateScores(Map<String, Double> scores) {
-        for (var e : scores.entrySet()) {
-            var pos = holdings.get(e.getKey());
-            if (pos != null) pos.updatePeakScore(e.getValue());
         }
     }
 
@@ -189,35 +191,37 @@ public final class PortfolioManagerImpl implements PortfolioManager {
     // ═══════════════════════════════════════════════════════════════
 
     /** 涨停 */
-    private boolean isLimitUp(String code, double price, MarketSnapshot snapshot) {
+    private boolean isLimitUp(String code, String name, double price, MarketSnapshot snapshot) {
         if (snapshot.fallback() == null) return false;
         var prev = snapshot.fallback().closingPrice(code, snapshot.market(), snapshot.date().minusDays(1));
         if (prev.isEmpty() || prev.getAsDouble() <= 0) return false;
-        double limitPct = limitPctFor(code);
+        double limitPct = limitPctFor(code, name);
         double limitPrice = Math.round(prev.getAsDouble() * (1 + limitPct) * 100) / 100.0;
         return price >= limitPrice - 0.001;
     }
 
     /** 跌停 */
-    private boolean isLimitDown(String code, double price, MarketSnapshot snapshot) {
+    private boolean isLimitDown(String code, String name, double price, MarketSnapshot snapshot) {
         if (snapshot.fallback() == null) return false;
         var prev = snapshot.fallback().closingPrice(code, snapshot.market(), snapshot.date().minusDays(1));
         if (prev.isEmpty() || prev.getAsDouble() <= 0) return false;
-        double limitPct = limitPctFor(code);
+        double limitPct = limitPctFor(code, name);
         double limitPrice = Math.round(prev.getAsDouble() * (1 - limitPct) * 100) / 100.0;
         return price <= limitPrice + 0.001;
     }
 
     /**
-     * 按股票所属板块返回涨跌幅限制比例。
+     * 按股票所属板块（+ ST 状态）返回涨跌幅限制比例。
      * <ul>
+     *   <li>ST/*ST：±5%</li>
      *   <li>主板（600/601/603/000/001/002/003）：±10%</li>
      *   <li>创业板（300/301）：±20%</li>
      *   <li>科创板（688/689）：±20%</li>
      *   <li>北交所（8/4 开头）：±30%</li>
      * </ul>
      */
-    private static double limitPctFor(String code) {
+    private static double limitPctFor(String code, String name) {
+        if (name != null && (name.contains("ST") || name.contains("退"))) return 0.05;
         return switch (Board.detect(code)) {
             case MAIN    -> 0.10;
             case GEM     -> 0.20;
@@ -225,6 +229,22 @@ public final class PortfolioManagerImpl implements PortfolioManager {
             case BSE_BOARD -> 0.30;
             default      -> 0.10;
         };
+    }
+
+    /**
+     * 整手规则: 科创板 688/689 最小 200 股、1 股递增; 其余 100 股整手。
+     *
+     * <p>可买股数不足最小整手时返回 0（由调用方跳过）— 强买最小整手会透支现金
+     * （历史缺陷：STAR 分支曾 {@code Math.max(200, s)} 强买 200 股，现金可为负、NAV 失真）。
+     */
+    private static long roundLot(double invest, double price, String code) {
+        boolean star = Board.detect(code) == Board.STAR;
+        double shares = invest / price;
+        if (star) {
+            long s = (long) Math.floor(shares);
+            return s >= 200 ? s : 0;  // 不足 200 股 → 拒绝（跳过买入）
+        }
+        return (long) Math.floor(shares / 100) * 100;
     }
 
     // ═══════════════════════════════════════════════════════════════
@@ -245,38 +265,77 @@ public final class PortfolioManagerImpl implements PortfolioManager {
         return 1.0;
     }
 
-    /** EntryMode → 资金分配权重：FULL=1.0, HALF=0.5, QUARTER=0.25, SCALING=0.5。 */
+    /** EntryMode → 资金分配权重：FULL=1.0, QUARTER=0.25, SCALING=0.5。 */
     private static double weight(Order.Enter e) {
         return switch (e.mode()) {
             case FULL    -> 1.0;
-            case HALF    -> 0.5;
             case QUARTER -> 0.25;
             case SCALING -> 0.5;
         };
     }
 
-    /** 用匹配价格: 优先 fillPrices 覆盖, 否则用 snapshot.price(=收盘价)。 */
+    /**
+     * 用匹配价格: 优先 fillPrices 覆盖, 否则用 snapshot.price(=收盘价)。
+     *
+     * <p><strong>显式成交价注入时缺失 = 无法成交</strong>（停牌/无开盘价）→ 返回 0，
+     * 不回退到收盘价 — 否则停牌股会以错误价格成交（回测引擎总是注入次日开盘价）。
+     * fillPrices 为 null 时才回退收盘价（同价成交场景/测试）。
+     */
     private double priceFor(String code, MarketSnapshot snapshot, Map<String, Double> fillPrices) {
         if (fillPrices != null) {
             var p = fillPrices.get(code);
             if (p != null && p > 0) return p;
+            return 0;
         }
         return snapshot.price(code);
     }
 
+    /**
+     * 执行价 = 市场价经滑点调整（买入抬价/卖出压价）。
+     * <p>slip_match 语义: 滑点后价位超出当日高低区间 → 不可成交（返回 0, 由引擎重排）。
+     */
+    private double execPrice(String code, double raw, boolean isBuy,
+                             MarketSnapshot snapshot, SlippageModel slippage) {
+        double price = slippage.adjustPrice(raw, isBuy);
+        if (price <= 0) return 0;
+        var fb = snapshot.fallback();
+        if (fb != null) {
+            var high = fb.highPrice(code, snapshot.market(), snapshot.date());
+            var low = fb.lowPrice(code, snapshot.market(), snapshot.date());
+            if (high.isPresent() && low.isPresent()
+                && (price > high.getAsDouble() * 1.001 || price < low.getAsDouble() * 0.999)) {
+                return 0;  // 滑点后价位超出当日区间 → 无法成交
+            }
+        }
+        return price;
+    }
+
+    /** 成交量闸门: fallback 提供成交量且为 0（停牌/一字无成交）→ 不可成交。无数据放行。 */
+    private boolean hasVolume(String code, MarketSnapshot snapshot) {
+        var fb = snapshot.fallback();
+        if (fb == null) return true;
+        var v = fb.volume(code, snapshot.market(), snapshot.date());
+        return v.isEmpty() || v.getAsDouble() > 0;
+    }
+
     private void applyEnter(Enter e, MarketSnapshot snapshot, BacktestConfig config,
-                             FeeModel feeModel, Map<String, Double> fillPrices) {
+                             FeeModel feeModel, Map<String, Double> fillPrices, SlippageModel slippage) {
         if (holdings.containsKey(e.code())) {
             LOG.debug("  跳过买入 {}({}) — 已持仓", e.code(), e.name());
             return;
         }
-        double price = priceFor(e.code(), snapshot, fillPrices);
-        if (price <= 0 || snapshot.isSuspended(e.code())) {
+        double raw = priceFor(e.code(), snapshot, fillPrices);
+        if (raw <= 0 || snapshot.isSuspended(e.code())) {
             LOG.debug("  跳过买入 {}({}) — 停牌或无收盘价", e.code(), e.name());
             return;
         }
-        if (isLimitUp(e.code(), price, snapshot)) {
+        if (isLimitUp(e.code(), e.name(), raw, snapshot)) {
             LOG.debug("  跳过买入 {}({}) — 涨停无法买入", e.code(), e.name());
+            return;
+        }
+        double price = execPrice(e.code(), raw, true, snapshot, slippage);
+        if (price <= 0 || !hasVolume(e.code(), snapshot)) {
+            LOG.debug("  跳过买入 {}({}) — 滑点后价位无效或无成交量", e.code(), e.name());
             return;
         }
 
@@ -288,9 +347,10 @@ public final class PortfolioManagerImpl implements PortfolioManager {
         double fee = feeModel.calc(cashSlice, true);
         double invest = cashSlice - fee;
         if (invest <= 0) return;
-        long shares = (long) Math.floor(invest / price / 100) * 100;
-        if (shares < 100) {
-            LOG.debug("  跳过买入 {}({}) — 不足1手(可买{}股)", e.code(), e.name(), (long)(invest / price));
+        long shares = roundLot(invest, price, e.code());
+        long minLot = Board.detect(e.code()) == Board.STAR ? 200 : 100;
+        if (shares < minLot) {
+            LOG.debug("  跳过买入 {}({}) — 不足最小整手(可买{}股)", e.code(), e.name(), (long)(invest / price));
             return;
         }
         double actualInvest = shares * price;
@@ -307,22 +367,27 @@ public final class PortfolioManagerImpl implements PortfolioManager {
     }
 
     private void applyExit(Exit x, MarketSnapshot snapshot, BacktestConfig config,
-                            FeeModel feeModel, Map<String, Double> fillPrices) {
+                            FeeModel feeModel, Map<String, Double> fillPrices, SlippageModel slippage) {
         var pos = holdings.get(x.code());
         if (pos == null) return;
 
-        if (snapshot.date().isBefore(pos.availableDate())) {
+        if (!settlement.isSellable(pos, snapshot.date())) {
             LOG.debug("  跳过卖出 {} — T+1未到 (可卖日 {})", x.code(), pos.availableDate());
             return;
         }
 
-        double price = priceFor(x.code(), snapshot, fillPrices);
-        if (price <= 0) {
+        double raw = priceFor(x.code(), snapshot, fillPrices);
+        if (raw <= 0) {
             LOG.debug("  跳过卖出 {} — 停牌或无收盘价", x.code());
             return;
         }
-        if (isLimitDown(x.code(), price, snapshot)) {
+        if (isLimitDown(x.code(), pos.name(), raw, snapshot)) {
             LOG.debug("  跳过卖出 {} — 跌停无法卖出", x.code());
+            return;
+        }
+        double price = execPrice(x.code(), raw, false, snapshot, slippage);
+        if (price <= 0 || !hasVolume(x.code(), snapshot)) {
+            LOG.debug("  跳过卖出 {} — 滑点后价位无效或无成交量", x.code());
             return;
         }
 
@@ -339,12 +404,16 @@ public final class PortfolioManagerImpl implements PortfolioManager {
     }
 
     private void applyAdjust(Adjust a, MarketSnapshot snapshot, BacktestConfig config,
-                              FeeModel feeModel, Map<String, Double> fillPrices) {
+                              FeeModel feeModel, Map<String, Double> fillPrices, SlippageModel slippage) {
         var pos = holdings.get(a.code());
         if (pos == null || snapshot.isSuspended(a.code())) return;
 
-        double price = priceFor(a.code(), snapshot, fillPrices);
-        if (price <= 0) return;
+        double raw = priceFor(a.code(), snapshot, fillPrices);
+        if (raw <= 0) return;
+        if (a.type() == AdjustType.ADD && isLimitUp(a.code(), pos.name(), raw, snapshot)) return;
+        if (a.type() == AdjustType.REDUCE && isLimitDown(a.code(), pos.name(), raw, snapshot)) return;
+        double price = execPrice(a.code(), raw, a.type() == AdjustType.ADD, snapshot, slippage);
+        if (price <= 0 || !hasVolume(a.code(), snapshot)) return;
 
         if (a.type() == AdjustType.ADD) {
             double additionalInvest = pos.marketValue() * a.deltaRatio();
@@ -358,7 +427,7 @@ public final class PortfolioManagerImpl implements PortfolioManager {
                 pos.shares() + newShares, newAvgCost,
                 pos.entryDate(), pos.availableDate(), price,
                 pos.initialShares(), pos.monitoringCost());
-            updated.bumpAddCount();
+            updated.setAddCount(pos.addCount() + 1);  // 保留档位状态（历史缺陷：重建后恒为 1）
             holdings.put(pos.code(), updated);
             cash -= (additionalInvest + fee);
             todayFees += fee;
@@ -379,6 +448,7 @@ public final class PortfolioManagerImpl implements PortfolioManager {
                 var updated = new Position(pos.code(), pos.name(), pos.strategyId(),
                     pos.shares() - reduceShares, pos.avgCost(),
                     pos.entryDate(), pos.availableDate(), price);
+                updated.setAddCount(pos.addCount());  // 减仓不清档位
                 holdings.put(pos.code(), updated);
             }
             todayOrders.add(a);

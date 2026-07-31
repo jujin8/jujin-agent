@@ -34,7 +34,8 @@ class PortfolioManagerTest {
             BacktestConfig.DEFAULT_COMMISSION,
             BacktestConfig.DEFAULT_SLIPPAGE,
             BacktestConfig.DEFAULT_BENCHMARK,
-            BacktestConfig.DEFAULT_MIN_COMMISSION);
+            BacktestConfig.DEFAULT_MIN_COMMISSION,
+            BacktestConfig.DEFAULT_TRANSFER_FEE);
 
         snapshot = new MarketSnapshot(
             TRADE_DATE, Market.CN,
@@ -64,16 +65,18 @@ class PortfolioManagerTest {
         // pool = min(950000, 200000) = 200000
         // weight(FULL)=1.0, totalWeight=1.0 → availableForEnters = 200000 * 1.0/1.0 * 1.0 = 200000
         // cashSlice = min(200000, 950000) = 200000
-        // fee = 200000 * (0.00025+0.001) = 200000 * 0.00125 = 250
-        // invest = 200000 - 250 = 199750
-        // shares = floor(199750 / 10.0 / 100) * 100 = floor(199.75) * 100 = 19900
-        // actualInvest = 19900 * 10.0 = 199000
-        // actualFee = 199000 * 0.00125 = 248.75
-        // cash -= 199000 + 248.75 = 199248.75
+        // fee = 200000 * (佣金 0.00025 + 过户费 0.00001) = 200000 * 0.00026 = 52
+        // invest = 200000 - 52 = 199948
+        // 执行价含买入滑点: 10.0 × 1.001 = 10.01
+        // shares = floor(199948 / 10.01 / 100) * 100 = 19900
+        // actualInvest = 19900 * 10.01 = 199199
+        // actualFee = 199199 * 0.00026 = 51.79
+        // cash -= 199199 + 51.79 = 199250.79
+        double execPrice = 10.0 * 1.001;
         assertEquals(19900, pm.positions().get(0).shares(), 0.01);
-        assertEquals(10.0, pm.positions().get(0).avgCost(), 0.01);
-        assertEquals(INITIAL_CASH - 199000 - 248.75, pm.availableCash(), 0.01);
-        assertEquals(248.75, pm.todayFees(), 0.01);
+        assertEquals(execPrice, pm.positions().get(0).avgCost(), 0.01);
+        assertEquals(INITIAL_CASH - 19900 * execPrice * (1 + 0.00026), pm.availableCash(), 0.01);
+        assertEquals(19900 * execPrice * 0.00026, pm.todayFees(), 0.01);
     }
 
     @Test
@@ -153,11 +156,14 @@ class PortfolioManagerTest {
         pm.apply(sellOrders, nextSnapshot, config);
 
         assertEquals(0, pm.positionCount(), "卖出后应空仓");
-        // 19900 * 11.0 = 218,900 proceeds
-        // fee = 218900 * (0.001 + 0.00025 + 0.001) = 218900 * 0.00225 = 492.525
-        // cash += 218900 - 492.525 = 218407.475
-        double expectedCash = cashAfterBuy + 218900 - 492.525;
-        assertEquals(expectedCash, pm.availableCash(), 0.01);
+        // 卖出执行价含滑点: 11.0 × 0.999 = 10.989
+        // proceeds = 19900 × 10.989 = 218,681.1
+        // fee = proceeds × (印花税 0.0005 + 佣金 0.00025 + 过户费 0.00001) = proceeds × 0.00076
+        double sellPrice = 11.0 * 0.999;
+        double proceeds = 19900 * sellPrice;
+        double sellFee = proceeds * (BacktestConfig.DEFAULT_STAMP_TAX
+            + BacktestConfig.DEFAULT_COMMISSION + BacktestConfig.DEFAULT_TRANSFER_FEE);
+        assertEquals(cashAfterBuy + proceeds - sellFee, pm.availableCash(), 0.01);
     }
 
     @Test
@@ -276,18 +282,18 @@ class PortfolioManagerTest {
     void equalWeight_mixedModes() {
         var orders = List.<Order>of(
             new Order.Enter("000001", "平安银行", EntryMode.FULL, 0, 10.0, ""),   // weight=1.0
-            new Order.Enter("000002", "万科", EntryMode.HALF, 0, 20.0, "")        // weight=0.5
+            new Order.Enter("000002", "万科", EntryMode.SCALING, 0, 20.0, "")     // weight=0.5
         );
         pm.apply(orders, snapshot, config);
 
         assertEquals(2, pm.positionCount());
-        // FULL 应获得 HALF 两倍的资金
+        // FULL 应获得 SCALING 两倍的资金
         var pos1 = pm.positions().stream().filter(p -> p.code().equals("000001")).findFirst().orElseThrow();
         var pos2 = pm.positions().stream().filter(p -> p.code().equals("000002")).findFirst().orElseThrow();
         double invest1 = pos1.shares() * pos1.avgCost();
         double invest2 = pos2.shares() * pos2.avgCost();
 
-        assertTrue(invest1 > invest2 * 0.8, "FULL 应显著多于 HALF");
+        assertTrue(invest1 > invest2 * 0.8, "FULL 应显著多于 SCALING");
     }
 
     // ═══════════════════════════════════════════════════════════════
@@ -352,7 +358,8 @@ class PortfolioManagerTest {
         pm.revalue(upSnapshot);
 
         assertEquals(12.0, pm.positions().get(0).currentPrice(), 0.01);
-        double expectedReturn = (12.0 - 10.0) / 10.0;
+        // 成本含买入滑点: 10.0 × 1.001 = 10.01
+        double expectedReturn = (12.0 - 10.01) / 10.01;
         assertEquals(expectedReturn, pm.positions().get(0).returnPct(), 0.001);
     }
 
@@ -398,9 +405,9 @@ class PortfolioManagerTest {
         pm.apply(orders, snapshot, config);
 
         assertTrue(pm.todayFees() > 0, "买入应有费用");
-        // 大额交易（199000元），佣金按实际费率，不触发最低佣金
-        double invest = pm.positions().get(0).shares() * 10.0;
-        double expectedFee = config.calcCommission(invest) + invest * config.slippage();
+        // 大额交易（约 19.9 万元），佣金按实际费率，不触发最低佣金; 滑点已并入执行价
+        double invest = pm.positions().get(0).shares() * pm.positions().get(0).avgCost();
+        double expectedFee = config.calcCommission(invest) + invest * config.transferFee();
         assertEquals(expectedFee, pm.todayFees(), 0.01);
     }
 
@@ -415,7 +422,8 @@ class PortfolioManagerTest {
             BacktestConfig.DEFAULT_COMMISSION,  // 0.025%
             BacktestConfig.DEFAULT_SLIPPAGE,
             BacktestConfig.DEFAULT_BENCHMARK,
-            BacktestConfig.DEFAULT_MIN_COMMISSION);  // 5 元
+            BacktestConfig.DEFAULT_MIN_COMMISSION,
+            BacktestConfig.DEFAULT_TRANSFER_FEE);  // 5 元
 
         // 买 100 股 @5 元 = 500 元，佣金 = 500 * 0.00025 = 0.125 < 5
         var smallSnapshot = new MarketSnapshot(
@@ -428,9 +436,9 @@ class PortfolioManagerTest {
             smallSnapshot, tinyConfig);
 
         if (pm2.positionCount() > 0) {
-            double invest = pm2.positions().get(0).shares() * 5.0;
-            // 佣金部分应被最低佣金 5 元兜底
-            double expectedFee = 5.0 + invest * tinyConfig.slippage();
+            double invest = pm2.positions().get(0).shares() * pm2.positions().get(0).avgCost();
+            // 佣金部分应被最低佣金 5 元兜底; 滑点已并入执行价
+            double expectedFee = 5.0 + invest * tinyConfig.transferFee();
             assertEquals(expectedFee, pm2.todayFees(), 0.01, "极小金额应触发最低佣金");
         }
     }
@@ -471,7 +479,8 @@ class PortfolioManagerTest {
         var fill = pm.exitFills().get("000001");
         assertEquals("平安银行", fill.name());
         assertTrue(fill.shares() > 0);
-        assertEquals(11.0, fill.price(), 0.01);
+        // 卖出滑点: 11.0 × 0.999 = 10.989
+        assertEquals(11.0 * 0.999, fill.price(), 0.01);
     }
 
     // ═══════════════════════════════════════════════════════════════
@@ -513,6 +522,52 @@ class PortfolioManagerTest {
         assertEquals(0, pm.positionCount(), "涨停应阻止买入");
     }
 
+    @Test
+    void limitUp_checkUsesFillPrice_notClose() {
+        // 前收 10.0 → 涨停价 11.0。
+        // fillPrices 注入开盘价 11.0（开盘即涨停，实际买不到）→ 拒绝
+        var fallback = new InMemoryMarketDataAccess(Map.of(
+            "000001", Map.of(TRADE_DATE, 10.0)));
+        var snap = new MarketSnapshot(NEXT_DATE, Market.CN,
+            Map.of("000001", 10.9),  // 收盘 10.9（未涨停收盘）
+            Map.of(), Map.of(), 0, 0, 50, 0, 1, fallback);
+
+        pm.apply(List.of(new Order.Enter("000001", "平安银行", EntryMode.FULL, 0, 0, "")),
+            snap, config, Map.of("000001", 11.0));  // 开盘价 = 涨停价
+
+        assertEquals(0, pm.positionCount(), "开盘涨停应按开盘价拒绝买入");
+    }
+
+    @Test
+    void limitUp_openBelowLimit_acceptedDespiteCloseAtLimit() {
+        // 前收 10.0 → 涨停价 11.0。
+        // 开盘 10.8（可买）但收盘 11.0（若按收盘判定会误拒）→ 应以开盘价判定并可成交
+        var fallback = new InMemoryMarketDataAccess(Map.of(
+            "000001", Map.of(TRADE_DATE, 10.0)));
+        var snap = new MarketSnapshot(NEXT_DATE, Market.CN,
+            Map.of("000001", 11.0),  // 收盘涨停
+            Map.of(), Map.of(), 0, 0, 50, 0, 1, fallback);
+
+        pm.apply(List.of(new Order.Enter("000001", "平安银行", EntryMode.FULL, 0, 0, "")),
+            snap, config, Map.of("000001", 10.8));  // 开盘价低于涨停价
+
+        assertEquals(1, pm.positionCount(), "开盘未涨停应按开盘价成交（不看收盘）");
+    }
+
+    @Test
+    void noOpenPrice_noFillNoCloseFallback() {
+        // fillPrices 注入但缺该股 → 视为无法成交, 不得回退收盘价成交
+        var snap = new MarketSnapshot(NEXT_DATE, Market.CN,
+            Map.of("000001", 10.0),
+            Map.of(), Map.of(), 0, 0, 50, 0, 1, null);
+
+        pm.apply(List.of(new Order.Enter("000001", "平安银行", EntryMode.FULL, 0, 0, "")),
+            snap, config, Map.of("000002", 20.0));  // 000001 无开盘价
+
+        assertEquals(0, pm.positionCount(), "无开盘价不应回退收盘价成交");
+        assertTrue(pm.executedToday().isEmpty());
+    }
+
     // ═══════════════════════════════════════════════════════════════
     // 无上限 PortfolioManager
     // ═══════════════════════════════════════════════════════════════
@@ -524,7 +579,8 @@ class PortfolioManagerTest {
         pm2.apply(orders, snapshot, new BacktestConfig(TRADE_DATE, TRADE_DATE.plusDays(30), INITIAL_CASH,
             BacktestConfig.DEFAULT_STAMP_TAX, BacktestConfig.DEFAULT_COMMISSION,
             BacktestConfig.DEFAULT_SLIPPAGE, BacktestConfig.DEFAULT_BENCHMARK,
-            BacktestConfig.DEFAULT_MIN_COMMISSION));
+            BacktestConfig.DEFAULT_MIN_COMMISSION,
+            BacktestConfig.DEFAULT_TRANSFER_FEE));
 
         assertEquals(1, pm2.positionCount());
         // singleMaxPct=1.0 应允许全仓

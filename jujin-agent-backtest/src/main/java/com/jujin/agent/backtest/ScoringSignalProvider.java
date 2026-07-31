@@ -3,10 +3,15 @@ package com.jujin.agent.backtest;
 import com.jujin.agent.strategy.StockScore;
 import com.jujin.agent.strategy.StockFactors;
 import com.jujin.agent.strategy.Factor;
+import com.jujin.agent.strategy.FactorEngine;
+import com.jujin.agent.strategy.FactorPrecomputeService;
 import com.jujin.agent.strategy.SectorHeatService;
 import com.jujin.agent.strategy.StrategyDef;
 import com.jujin.agent.backtest.trade.Order;
 import com.jujin.agent.backtest.trade.TradingStrategy;
+import com.jujin.agent.backtest.trade.DateContext;
+import com.jujin.agent.backtest.trade.RiskManager;
+import com.jujin.agent.backtest.StrategyParams;
 import com.jujin.agent.data.Market;
 import com.jujin.agent.data.StockIdentity;
 import com.jujin.agent.data.StockInfoIndex;
@@ -35,7 +40,7 @@ import static java.util.Collections.unmodifiableMap;
  * <p>FillModel（次日开盘成交）由 {@link BacktestEngine} 管理，
  * 与本类无关。
  */
-public final class ScoringSignalProvider implements SignalProvider {
+public class ScoringSignalProvider implements SignalProvider {
 
     private static final Logger LOG = LoggerFactory.getLogger("com.jujin.agent.backtest");
 
@@ -53,9 +58,13 @@ public final class ScoringSignalProvider implements SignalProvider {
     private final FinDataStore finDataStore;
     private final SectorHeatService sectorHeatService;
     private final PrecomputedFactorStore precomputedStore;
+    private final FactorEngine factorEngine;
 
     /** 评分刷新间隔（交易日），可配置。动量 5天/价值 20天/GARP 10天 */
     private int scoreRefreshInterval = 5;
+
+    /** 会话级风控状态 — 每次回测实例一份，随回测销毁，杜绝跨回测污染。 */
+    private final RiskManager riskManager = new RiskManager();
 
     /** 评分缓存 — 避免每个交易日都重新评分全量 5000+ 股票 */
     private volatile LocalDate scoreCacheDate;
@@ -68,13 +77,15 @@ public final class ScoringSignalProvider implements SignalProvider {
                                   KlineStore klineStore,
                                   FinDataStore finDataStore,
                                   SectorHeatService sectorHeatService,
-                                  PrecomputedFactorStore precomputedStore) {
+                                  PrecomputedFactorStore precomputedStore,
+                                  FactorEngine factorEngine) {
         this.strategy = strategy;
         this.stockInfoIndex = stockInfoIndex;
         this.klineStore = klineStore;
         this.finDataStore = finDataStore;
         this.sectorHeatService = sectorHeatService;
         this.precomputedStore = precomputedStore;
+        this.factorEngine = factorEngine;
     }
 
 
@@ -84,11 +95,18 @@ public final class ScoringSignalProvider implements SignalProvider {
         return this;
     }
 
+    /** 设置评分刷新间隔（交易日）。默认 5；由工厂按策略参数注入（动量 10/价值 20/GARP 10）。 */
+    public ScoringSignalProvider withScoreRefreshInterval(int interval) {
+        if (interval > 0) this.scoreRefreshInterval = interval;
+        return this;
+    }
+
     /** 创建新实例同时继承数据依赖 — 供回测引擎多日期复用。 */
     public ScoringSignalProvider freshCopy() {
         var copy = new ScoringSignalProvider(strategy, stockInfoIndex,
-            klineStore, finDataStore, sectorHeatService, precomputedStore);
+            klineStore, finDataStore, sectorHeatService, precomputedStore, factorEngine);
         copy.appDir = this.appDir;
+        copy.scoreRefreshInterval = this.scoreRefreshInterval;  // 历史缺陷：漏拷刷新间隔
         return copy;
     }
 
@@ -102,7 +120,10 @@ public final class ScoringSignalProvider implements SignalProvider {
     public List<Order> evaluate(LocalDate date, MarketSnapshot snapshot,
                                  List<Position> holdings, double availableCash) {
         List<StockScore> ranked = getScores(date);
-        return strategy.evaluate(date, snapshot, holdings, availableCash, ranked);
+        var ctx = new DateContext(date, snapshot, holdings, availableCash, ranked);
+        var intent = strategy.assess(ctx);
+        return riskManager.execute(intent, ctx,
+            StrategyParams.defaultsFor(strategy.definition().id()).trade());
     }
 
     /** 获取缓存评分（必要时刷新）。供 MultiStrategySignalProvider 使用。 */
@@ -136,7 +157,7 @@ public final class ScoringSignalProvider implements SignalProvider {
     /** 从磁盘加载指定日期的评分结果。无文件或解析失败返回 null。 */
     private List<StockScore> loadFromDisk(LocalDate date) {
         if (appDir == null) return null;
-        var file = appDir.resolve("outputs/batch/" + date + "/scores.jsonl");
+        var file = appDir.resolve("outputs/batch/scores-" + date + ".jsonl");
         if (!java.nio.file.Files.exists(file)) return null;
         try {
             var lines = java.nio.file.Files.readAllLines(file);
@@ -159,13 +180,13 @@ public final class ScoringSignalProvider implements SignalProvider {
         return null;
     }
 
-    /** 将评分结果追加写入磁盘。 */
+    /** 将评分结果写入磁盘。 */
     private void saveToDisk(LocalDate date, List<StockScore> scores) {
         if (appDir == null || scores.isEmpty()) return;
         try {
-            var dir = appDir.resolve("outputs/batch/" + date);
+            var dir = appDir.resolve("outputs/batch");
             java.nio.file.Files.createDirectories(dir);
-            var file = dir.resolve("scores.jsonl");
+            var file = dir.resolve("scores-" + date + ".jsonl");
             var sb = new StringBuilder(scores.size() * 120);
             for (var s : scores)
                 sb.append(com.jujin.freeway.commons.json.JsonUtils.stringify(s.toJson())).append('\n');
@@ -189,9 +210,13 @@ public final class ScoringSignalProvider implements SignalProvider {
         double vs = ndv(obj.getDouble("valueScore"));
         double ms = ndv(obj.getDouble("momentumScore"));
         double grs = ndv(obj.getDouble("garpScore"));
+        double ags = ndv(obj.getDouble("aiguScore"));
         double vals = ndv(obj.getDouble("valuationScore"));
+        double bs = ndv(obj.getDouble("bearStrike"));
+        double cs = ndv(obj.getDouble("counterStrike"));
+        double cz = ndv(obj.getDouble("consolZone"));
         double rs = ndv(obj.getDouble("roadmapStage"));
-        return new StockScore(code, name, industry, ts, fs, ss, fls, vs, ms, grs, vals, rs > 0 ? rs : 10);
+        return new StockScore(code, name, industry, ts, fs, ss, fls, vs, ms, grs, ags, vals, rs > 0 ? rs : 10, bs, cs, cz);
     }
 
     private static String nvl(String s, String def) { return s != null ? s : def; }
@@ -244,7 +269,64 @@ public final class ScoringSignalProvider implements SignalProvider {
                 + "请先运行: fa precompute --from " + asOf.minusDays(30) + " --to " + asOf
                 + "\n如果 fa 命令不可用，请启动后端后通过 POST /api/precompute/factor 触发预计算。");
         }
+
+        // ── Fallback: H2 缺新因子 → FactorEngine 实时补算 ──
+        ensureFactorsPresent(allFactors, asOf);
+
         return allFactors;
+    }
+
+    /** 检测并补全：H2缺失时实时补算。若预计算正在运行则跳过，避免重复。 */
+    private void ensureFactorsPresent(Map<String, Map<String, Double>> allFactors, LocalDate asOf) {
+        // 预计算在跑 → 不补算，等它跑完H2就全了
+        if (FactorPrecomputeService.isRunning()) return;
+        // 统计每个因子的缺失率
+        int total = allFactors.size();
+        var missingCount = new HashMap<Factor, Integer>();
+        for (var entry : allFactors.entrySet()) {
+            for (Factor f : Factor.values()) {
+                if (f.category() == Factor.Category.TECHNICAL) continue;
+                if (!entry.getValue().containsKey(f.name())) {
+                    missingCount.merge(f, 1, Integer::sum);
+                }
+            }
+        }
+        var missing = new ArrayList<Factor>();
+        for (var e : missingCount.entrySet()) {
+            if (e.getValue() > total * 0.3) {  // 超过30%股票缺失 → 全局补算
+                missing.add(e.getKey());
+                LOG.warn("因子 {} 缺失率 {}/{} ({:.0f}%)",
+                    e.getKey().name(), e.getValue(), total, e.getValue() * 100.0 / total);
+            }
+        }
+        if (missing.isEmpty()) return;
+
+        LOG.warn("H2 缺 {} 个因子({}), 实时补算...", missing.size(),
+            missing.stream().map(Factor::name).limit(5).toList());
+        int filled = 0;
+        for (var e : allFactors.entrySet()) {
+            try {
+                var id = stockInfoIndex.getIdentity(e.getKey());
+                if (id == null) continue;
+                var sf = factorEngine.compute(id, asOf);
+                for (Factor f : missing) if (sf.has(f)) e.getValue().put(f.name(), sf.get(f));
+                filled++;
+            } catch (Exception ignored) {}
+        }
+        LOG.info("实时补算完成: {} 只", filled);
+
+        // 回写 H2: 加速后续回测
+        if (filled > 0 && precomputedStore != null) {
+            int written = 0;
+            for (var e : allFactors.entrySet()) {
+                try {
+                    precomputedStore.upsertFactors(e.getKey(), asOf, e.getValue(),
+                        e.getValue().size());
+                    written++;
+                } catch (Exception ignored) {}
+            }
+            LOG.info("实时补算已回写 H2: {} 只", written);
+        }
     }
 
     /** 虚拟线程并行评分。预加载元信息 + 预过滤 + 单 executor 全量提交。 */
@@ -315,10 +397,14 @@ public final class ScoringSignalProvider implements SignalProvider {
         double vs = (def == StrategyDef.VALUE) ? StrategyDef.VALUE.score(factors) : 50;
         double ms = (def == StrategyDef.MOMENTUM) ? StrategyDef.MOMENTUM.score(factors) : 50;
         double gs = (def == StrategyDef.GARP) ? StrategyDef.GARP.score(factors) : 50;
+        double as = (def == StrategyDef.AIGU) ? StrategyDef.AIGU.score(factors) : 50;
         double valScore = cheapness(factors);
+        double bearStrike = factors.has(Factor.BEAR_STRIKE) ? factors.get(Factor.BEAR_STRIKE) : 50;
+        double counterStrike = factors.has(Factor.COUNTER_STRIKE) ? factors.get(Factor.COUNTER_STRIKE) : 50;
+        double consolZone = factors.has(Factor.CONSOL_ZONE) ? factors.get(Factor.CONSOL_ZONE) : 50;
         double roadmap = factors.has(Factor.ROADMAP) ? factors.get(Factor.ROADMAP) : 10;
         return new StockScore(identity.code(), identity.name(),
-            "", tech, fund, sent, flow, vs, ms, gs, valScore, roadmap);
+            "", tech, fund, sent, flow, vs, ms, gs, as, valScore, roadmap, bearStrike, counterStrike, consolZone);
     }
 
     private static StockFactors toStockFactors(Map<String, Double> raw) {
