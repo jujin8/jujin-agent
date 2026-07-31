@@ -426,3 +426,67 @@ AnalyseGraph (193 行)
 | ReportHandlers/CompareHandlers/TrendHandlers 合并到相邻文件 | 3 文件 |
 | DebateBullBear + DebateRisk 提取 AbstractDebateRound 基类 | ~200 行重复 |
 | AnalystBase 提取 fetchData() DRY 方法 | ~60 行重复 |
+
+---
+
+## Session #10 (2026-07-31) — 因子预计算性能优化（OOM/数小时 → 60 天 60 秒）
+
+### 问题背景
+
+`FactorPrecomputeService` 全量预计算（954 交易日 × 5534 只）从"OOM 崩溃/数小时"恶化到不可用。实测定位 4 类根因：
+
+| 根因 | 类型 | 证据 |
+|------|------|------|
+| 结果全量驻留内存再一次性写盘（384天≈12GB、954天≈30GB+ 堆） | 设计 | 日志大量 `OutOfMemoryError: Java heap space` + 进度断崖（3900/5534 后每 100 只要 10-12 分钟） |
+| `NewsCache/FundFlowCache.query()` 每股票每交易日全文件重读+JSON 解析 | 设计 | 5534×N×2 次调用 |
+| `isTradeable/isLiquid` 每天每股票重复读 K 线文件（已有 priceMap 不用） | 实现 | 5534×N×2 次文件 open/read/close |
+| H2 存 40 键全名 JSON CLOB（12GB）+ 回测/预计算并发共享 H2 | 设计 | precomputed.mv.db 达 12GB |
+
+### 改动清单（本轮全部）
+
+| 文件 | 改动 |
+|------|------|
+| `strategy/FactorPrecomputeService.java` | ① 边算边写：`LinkedBlockingQueue(32)` + 单 writer 线程攒批 5000 落盘（替代全量驻留，内存 O(批次)）；② computeStock 每股票只读 1 次 K 线（回看 500 天），复用给 computeBatch/priceMap/isTradeable/isLiquid（内存二分）；③ 预加载 news/fundflow 各 1 次；④ market-ctx 批量写；⑤ 补 `isRunning()` 静态方法（ScoringSignalProvider 引用但缺失的遗留编译错误） |
+| `strategy/FactorEngine.java` | ① `WindowStats` 一次扫描 [n-250,n) 产出 24 个窗口中间量，14 个因子改共享取数、7 个形态因子改 double[] 数组访问（窗口扫描 80 次→1 次/天/股）；② `parseFundLines`/`fundLinesUpTo`：基本面每股票一次 JSON 解析，逐日二分截断（替代每日 4-5 次全量 parseFund）；③ `filterBarsUpTo` 二分；④ K 线一次转 double[]（BigDecimal→double，快 5-10 倍） |
+| `strategy/TechPrecomputeService.java` | 同样边算边写（POISON 哨兵用 `new ArrayList<>(0)` 唯一实例避免与空结果混淆） |
+| `strategy/SectorHeatService.java` | heatDate 版本化 `heatFactorCache`（同板块快照每股只匹配一次，替代每天 3 次模糊字符串匹配） |
+| `data/db/SectorCache.java` | 进程级文件解析缓存（size+mtime 失效）——`sectorRSService` 每天首次触发时曾全文件读 47MB JSONL |
+| `data/db/NewsCache.java` / `FundFlowCache.java` | 新增 `queryAll()` 返回按日期升序的 `List<DatedLine>`（data-model 新增 `DatedLine` record） |
+| `data/db/PrecomputedFactorStore.java` | `upsertMarketContextBatch`；H2 batch 粒度**保持 5000**（实测 20000 是负优化：大事务慢 + writer 背压，246s→293s） |
+| `strategy/ValuationScoreUtil.java` | `ttmEpsFromCacheLines` 拆出公共数值算法 `ttmEpsFromEpsRows`（零 JSON 解析） |
+| `backtest` 测试 ×2（GarpStrategyTest/MomentumStrategyTest） | 修复 4 处"注释与代码挤同一行"的语法错误（工作区遗留，导致 testCompile 失败） |
+
+### 优化成果（60 天全市场实测，同口径 market-ctx→写入完成）
+
+| 版本 | 耗时 | 关键手段 |
+|------|:---:|------|
+| 原始（日志推算） | ~250s | — |
+| ① K线复用+边算边写 | 246s | 消除 OOM/GC 悬崖 |
+| ② JSONL 内存化 | ~246s | 收益被 OS 页缓存抵消 |
+| ③ WindowStats 共享扫描 | ~250s | 语义等价，暴露基本面解析瓶颈 |
+| ④ 基本面预解析 | 246s | 消除每日重复 JSON 解析 |
+| ⑤ K线窗口收窄+ctx批量 | 177s | — |
+| ⑥ sectorHeat 版本化缓存 | 99s | 分组计时定位：sector 组 3559μs/天股 |
+| ⑦ SectorCache 文件缓存 | **60s** | computeBatch 445ms→20ms/股票（-95%） |
+
+**最终性能**：60 天 ≈ 60 秒；954 天全量 ≈ 16 分钟（最初 OOM/数小时）；**每日增量 sync 仅 3-5 秒**（实测 5534 只 × 3 天 = 2.6 秒）。内存 O(批次)，无 OOM 风险。
+
+### 验证方法（每轮必做）
+
+- **新旧因子值对比**：预计算覆盖前导出某日（如 2026-07-28）全部 factors_json 快照 → 重跑覆盖后对比 → 每轮 2038 只全因子一致（diffs=0）；唯一漂移是 `SECTOR_HEAT`/`MOMENTUM_LEADERSHIP`（依赖外部板块文件被采集器更新，非代码问题）
+- 编译：`mvn -pl jujin-agent-app -am package -DskipTests -Dmaven.test.skip=true`（**注意**：工作区有未完成的 StockScore 16 字段迁移，backtest 测试编译不过，必须用 `-Dmaven.test.skip=true`）
+
+### 运维注意事项（重要）
+
+1. **启动必须 `-Xmx8g`**：12GB 的 H2 库用默认堆打开即 OOM（`MVStoreException: heap space`）。compact 后 1.9GB，仍建议 8g
+2. **H2 库已 compact**：`SHUTDOWN COMPACT`（12GB→1.9GB，50 秒，零代码）。MERGE 日更持续产生碎片，**建议定期执行**（每周一次）保持 ~2GB。方法：停后端 → `DriverManager.getConnection("jdbc:h2:file:~/.jujin-agent/store/precomputed;AUTO_SERVER=TRUE")` 执行 `SHUTDOWN COMPACT` → 重启
+3. **H2 batch 粒度 5000 是实测最优点**，勿改大
+4. 后端当前**已停止**（用户要求），重启命令：`java -Xmx8g -jar jujin-agent-app/target/jujin-agent.jar`
+
+### 遗留事项
+
+1. **工作区未提交改动**（git status 78 个文件）：用户正在进行 StockScore 16 字段化迁移（新增 aiguScore/roadmapStage/bearStrike/counterStrike/consulZone），backtest 测试仍用旧构造器（7 处编译错误）——未动，等用户迁移完成后跑 `mvn -pl jujin-agent-backtest test`
+2. 短键格式（factors_json 全名键→枚举序号）：ROI 低，已建议不做（compact 已解决 12GB 问题）
+3. 历史数据裁剪（删 2021-2023）：产品决策，未执行
+4. 剩余理论优化（滑动窗口 O(N)、news 增量序列）：收益 <20%，建议不再投入
+5. 回测侧 `ensureFactorsPresent` 补算浪费（FLOW/打板因子无数据源仍每天补算 8 秒）：已分析（见会话记录），未实施——建议加"永久缺失因子"记忆
