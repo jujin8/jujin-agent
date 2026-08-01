@@ -44,7 +44,7 @@ import java.util.concurrent.atomic.AtomicLong;
  * <h3>预处理不包含</h3>
  * <ul>
  *   <li>拉取外部数据（属于数据层）</li>
- *   <li>策略加权分 — 依赖权重，calibrate 后必须重算</li>
+ *   <li>策略加权分 — 依赖因子权重，在评分/回测阶段实时计算</li>
  *   <li>截面排名/分位数 — 需全市场同日期对比</li>
  *   <li>组合绩效 — 收益率/夏普/最大回撤</li>
  *   <li>择时持仓比例 — 如 deployMultiplier(timingScore)</li>

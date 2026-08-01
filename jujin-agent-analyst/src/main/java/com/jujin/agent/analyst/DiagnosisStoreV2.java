@@ -17,7 +17,6 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
 import java.util.*;
-import java.util.concurrent.atomic.AtomicLong;
 
 /**
  * JSONL storage for diagnosis history with per-stock partitioning + style-based index.
@@ -38,19 +37,12 @@ import java.util.concurrent.atomic.AtomicLong;
  * <p>Reading a specific stock's history {@code → O(n)} where n is that stock's entries.
  * Reading all diagnoses for a style {@code → O(m)} where m is total index entries.
  *
- * <p>Replaces the single-file {@link DiagnosisStore} (V1) and the mixed
+ * <p>Replaces the single-file {@code DiagnosisStore} (V1) and the mixed
  * per-market-per-style approach.
  */
 public final class DiagnosisStoreV2 {
 
     private static final Logger LOG = LoggerFactory.getLogger(DiagnosisStoreV2.class);
-
-    private static final List<String> INVEST_STYLES = List.of(
-        "value", "momentum", "garp", "quant"
-    );
-
-    /** Counter for corrupted/unparseable JSONL lines, for observability. */
-    private static final AtomicLong corruptedLines = new AtomicLong();
 
     private final Path baseDir;
     private final Path historyDir;
@@ -235,7 +227,6 @@ public final class DiagnosisStoreV2 {
                 String line = lines.get(i).strip();
                 if (line.isBlank()) continue;
                 if (!line.startsWith("{")) {
-                    corruptedLines.incrementAndGet();
                     if (!warned) {
                         LOG.warn("Corrupted JSONL entry at {} line {}: does not start with '{{'",
                             file.getFileName(), i + 1);
@@ -254,10 +245,6 @@ public final class DiagnosisStoreV2 {
         }
     }
 
-    /** Expose corrupted line count for health/metrics endpoints. */
-    public static long getCorruptedLineCount() {
-        return corruptedLines.get();
-    }
 
     // ═══════════════════════════════════════════════════════════════
     // Query: per-stock (from history)
@@ -431,97 +418,6 @@ public final class DiagnosisStoreV2 {
     // Migration from V1 (analysis/history.jsonl) and old V2 (diagnosis/{M}_{S}.jsonl)
     // ═══════════════════════════════════════════════════════════════
 
-    /**
-     * Migrate existing diagnosis data from old file layouts into the new per-stock structure.
-     * Reads from:
-     * <ul>
-     *   <li>Old V2: {@code diagnosis/{market}_{style}.jsonl} (per-market-per-style)</li>
-     *   <li>Old V1: {@code analysis/history.jsonl} (single file, all mixed)</li>
-     * </ul>
-     * Writes to {@code diagnosis/history/{market}_{code}.jsonl} + {@code diagnosis/index/{market}_{style}.jsonl}.
-     *
-     * <p>Idempotent: skips entries already present in history files (by dedup key).
-     */
-    public void migrateFromLegacy(Path appDir) {
-        Path oldV2Dir = appDir.resolve("store/diagnosis");
-        Path oldV1File = appDir.resolve("analysis").resolve("history.jsonl");
-        Path migratedFlag = baseDir.resolve(".migrated");
-        if (Files.exists(migratedFlag)) {
-            LOG.info("Legacy migration already completed, skipping");
-            return;
-        }
-
-        int count = 0;
-
-        // Migrate from old V2 per-market-per-style files
-        if (Files.exists(oldV2Dir)) {
-            try (var files = Files.list(oldV2Dir)) {
-                for (Path f : (Iterable<Path>) files.filter(p -> p.toString().endsWith(".jsonl"))::iterator) {
-                    String name = f.getFileName().toString().replace(".jsonl", "");
-                    // Parse market_style from filename
-                    String[] parts = name.split("_", 2);
-                    if (parts.length < 2) continue;
-                    Market market;
-                    try { market = Market.valueOf(parts[0].toUpperCase()); }
-                    catch (IllegalArgumentException e) { continue; }
-                    String style = parts[1];
-
-                    var lines = readLines(f);
-                    for (String line : lines) {
-                        line = line.strip();
-                        if (line.isBlank()) continue;
-                        try {
-                            JsonObject obj = JsonUtils.parseObject(line);
-                            if (obj == null) continue;
-                            String code = obj.getString("code");
-                            if (code == null || code.isBlank()) continue;
-                            Map<String, Object> entry = rekeyEntry(obj, market, style);
-                            if (entry != null) {
-                                appendLine(historyFile(market, code), JsonUtils.stringify(entry));
-                                appendLine(indexFile(market, style), JsonUtils.stringify(entry));
-                                count++;
-                            }
-                        } catch (Exception ignored) {}
-                    }
-                }
-            } catch (IOException e) {
-                LOG.warn("Failed to migrate old V2 files: {}", e.getMessage());
-            }
-        }
-
-        // Migrate from V1 single file (analysis/history.jsonl)
-        if (Files.exists(oldV1File)) {
-            var lines = readLines(oldV1File);
-            for (String line : lines) {
-                line = line.strip();
-                if (line.isBlank()) continue;
-                try {
-                    JsonObject obj = JsonUtils.parseObject(line);
-                    if (obj == null) continue;
-                    String code = obj.getString("code");
-                    String marketStr = obj.getString("market");
-                    if (code == null || marketStr == null) continue;
-                    Market market;
-                    try { market = Market.valueOf(marketStr.toUpperCase()); }
-                    catch (IllegalArgumentException e) { continue; }
-                    // V1 has no investStyle — default to "value"
-                    Map<String, Object> entry = rekeyEntry(obj, market, "value");
-                    if (entry != null) {
-                        appendLine(historyFile(market, code), JsonUtils.stringify(entry));
-                        appendLine(indexFile(market, "value"), JsonUtils.stringify(entry));
-                        count++;
-                    }
-                } catch (Exception ignored) {}
-            }
-        }
-
-        // Mark migration complete
-        try {
-            Files.writeString(migratedFlag, "migrated at " + Instant.now());
-        } catch (IOException ignored) {}
-
-        LOG.info("Legacy migration complete: {} entries migrated", count);
-    }
 
     /** Rekey old entry fields into new format. Returns null on parse failure. */
     private Map<String, Object> rekeyEntry(JsonObject old, Market market, String investStyle) {

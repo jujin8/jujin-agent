@@ -215,12 +215,6 @@ public final class FinDataStore {
         } catch (Exception e) { return 0; }
     }
 
-    public int totalCount() {
-        try {
-            return db.query("SELECT COUNT(*) AS c FROM fin_data")
-                .one(Row.class).map(r -> r.integer("c")).orElse(0);
-        } catch (Exception e) { return 0; }
-    }
 
     public List<String> codesWithMissingRoe() {
         try {

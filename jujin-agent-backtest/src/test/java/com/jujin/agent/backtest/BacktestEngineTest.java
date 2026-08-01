@@ -2,7 +2,6 @@ package com.jujin.agent.backtest;
 
 import com.jujin.agent.backtest.trade.*;
 import com.jujin.agent.data.Market;
-import com.jujin.agent.strategy.StockScore;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 

@@ -31,8 +31,6 @@ public final class AiguStrategyDef {
     public static final int SUGGESTED_DAYS = 60;
     public static final String BENCHMARK = "000905"; // 中证500
 
-    public static final double[] WEIGHTS_4D = {0.50, 0.10, 0.20, 0.20};
-
     /**
      * 因子权重 — 艾古投资哲学:
      * <ul>

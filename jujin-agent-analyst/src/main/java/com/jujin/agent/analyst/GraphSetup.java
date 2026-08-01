@@ -6,10 +6,7 @@ import com.jujin.agent.analyst.manager.ResearchManager;
 import com.jujin.freeway.flow.*;
 import com.jujin.freeway.ioc.annotation.Inject;
 import com.jujin.freeway.ioc.annotation.Value;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 
-import java.util.Map;
 import java.util.Set;
 
 /**
@@ -24,8 +21,6 @@ import java.util.Set;
  * </ul>
  */
 public final class GraphSetup {
-
-    private static final Logger LOG = LoggerFactory.getLogger(GraphSetup.class);
 
     // ── 配置 ──────────────────────────────────────────────
     @Value("${DIAGNOSIS_DEBATE_ROUNDS:3}") private int debateRounds;
@@ -95,7 +90,7 @@ public final class GraphSetup {
             dagJson = new String(getClass().getClassLoader()
                 .getResourceAsStream("graphs/stock-diagnosis.json").readAllBytes(),
                 java.nio.charset.StandardCharsets.UTF_8);
-            cachedGraph = com.jujin.freeway.flow.v2.GraphSpec2.fromText(dagJson).create();
+            cachedGraph = com.jujin.freeway.flow.GraphSpec.fromText(dagJson).create();
             return cachedGraph;
         } catch (java.io.IOException e) {
             throw new IllegalStateException("Failed to load diagnosis graph", e);

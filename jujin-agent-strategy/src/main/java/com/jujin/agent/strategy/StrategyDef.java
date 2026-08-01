@@ -11,7 +11,7 @@ import java.util.Map;
 /**
  * 策略定义枚举 — 三策略递进: 价值(保守)→GARP(平衡)→动量(激进)。
  *
- * <p>每个常量委托给独立的策略定义类({@code freeway-agent-strategy/def/}),
+ * <p>每个常量委托给独立的策略定义类({@code jujin-agent-strategy/def/}),
  * 便于扩展新策略而不修改核心枚举逻辑。
  *
  * <p>新增策略只需:
@@ -25,44 +25,42 @@ public enum StrategyDef {
 
     /** 价值逆向 — 大市值龙头,稳定分红,低估值,等风来。保守型。 */
     VALUE(ValueStrategyDef.ID, ValueStrategyDef.LABEL, ValueStrategyDef.DESCRIPTION,
-        ValueStrategyDef.WEIGHTS_4D, ValueStrategyDef.SUGGESTED_DAYS,
+        ValueStrategyDef.SUGGESTED_DAYS,
         ValueStrategyDef.BENCHMARK, "价值型: 大市值龙头,盈利稳定,分红可靠",
         ValueStrategyDef.factorWeights()),
 
     /** 趋势动量 — 强势趋势,热点板块,放量突破。激进型,偏小市值。 */
     MOMENTUM(MomentumStrategyDef.ID, MomentumStrategyDef.LABEL, MomentumStrategyDef.DESCRIPTION,
-        MomentumStrategyDef.WEIGHTS_4D, MomentumStrategyDef.SUGGESTED_DAYS,
+        MomentumStrategyDef.SUGGESTED_DAYS,
         MomentumStrategyDef.BENCHMARK, "动量型: 强势趋势,热门板块,放量突破",
         MomentumStrategyDef.factorWeights()),
 
     /** GARP — 以合理价格买成长。平衡型。 */
     GARP(GarpStrategyDef.ID, GarpStrategyDef.LABEL, GarpStrategyDef.DESCRIPTION,
-        GarpStrategyDef.WEIGHTS_4D, GarpStrategyDef.SUGGESTED_DAYS,
+        GarpStrategyDef.SUGGESTED_DAYS,
         GarpStrategyDef.BENCHMARK, "成长型: 高成长+合理估值+行业景气",
         GarpStrategyDef.factorWeights()),
 
     /** 艾古 — 纯技术形态驱动, 量价行为+路线图+逆击。中高风险。 */
     AIGU(AiguStrategyDef.ID, AiguStrategyDef.LABEL, AiguStrategyDef.DESCRIPTION,
-        AiguStrategyDef.WEIGHTS_4D, AiguStrategyDef.SUGGESTED_DAYS,
+        AiguStrategyDef.SUGGESTED_DAYS,
         AiguStrategyDef.BENCHMARK, "艾古型: 形态识别+量价背离+路线图择时",
         AiguStrategyDef.factorWeights());
 
     private final String id;
     private final String label;
     private final String description;
-    private final double[] weights;
     private final int suggestedDays;
     private final String benchmarkCode;
     private final String reasonTemplate;
     private final Map<Factor, Double> factorWeights;
 
     StrategyDef(String id, String label, String description,
-                double[] weights, int suggestedDays, String benchmarkCode,
+                int suggestedDays, String benchmarkCode,
                 String reasonTemplate, Map<Factor, Double> factorWeights) {
         this.id = id;
         this.label = label;
         this.description = description;
-        this.weights = weights;
         this.suggestedDays = suggestedDays;
         this.benchmarkCode = benchmarkCode;
         this.reasonTemplate = reasonTemplate;
@@ -72,25 +70,10 @@ public enum StrategyDef {
     public String id() { return id; }
     public String label() { return label; }
     public String description() { return description; }
-    public double[] weights() { return weights; }
     public int suggestedDays() { return suggestedDays; }
     public String benchmarkCode() { return benchmarkCode; }
     public String reasonTemplate() { return reasonTemplate; }
     public Map<Factor, Double> factorWeights() { return factorWeights; }
-
-    /** @deprecated 被 {@link #score(StockFactors)} 取代 */
-    @Deprecated
-    public double[] effectiveWeights() {
-        return StrategyWeights.effective(this);
-    }
-
-    /** @deprecated 被 {@link #score(StockFactors)} 取代 */
-    @Deprecated
-    public double composite(double tech, double fund, double sent, double flow) {
-        double[] w = effectiveWeights();
-        return Math.max(0, Math.min(100,
-            tech * w[0] + fund * w[1] + sent * w[2] + flow * w[3]));
-    }
 
     /** 多因子引擎综合分。 */
     public double score(StockFactors factors) {
@@ -113,27 +96,4 @@ public enum StrategyDef {
         };
     }
 
-    /** @deprecated 被 {@link #score(StockFactors)} 取代 */
-    @Deprecated
-    public static final class Override {
-        private final StrategyDef base;
-        private final double[] weights;
-
-        public Override(StrategyDef base, double[] weights) {
-            this.base = base;
-            this.weights = weights;
-        }
-
-        public String id() { return base.id(); }
-        public String label() { return base.label(); }
-        public double[] weights() { return weights; }
-        public int suggestedDays() { return base.suggestedDays(); }
-        public String benchmarkCode() { return base.benchmarkCode(); }
-        public String reasonTemplate() { return base.reasonTemplate(); }
-
-        public double composite(double tech, double fund, double sent, double flow) {
-            return Math.max(0, Math.min(100,
-                tech * weights[0] + fund * weights[1] + sent * weights[2] + flow * weights[3]));
-        }
-    }
 }

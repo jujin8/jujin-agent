@@ -22,9 +22,6 @@ public final class ValueStrategyDef {
     public static final int SUGGESTED_DAYS = 120;
     public static final String BENCHMARK = "000905";
 
-    /** 4 维旧路径权重 [tech, fund, sent, flow] */
-    public static final double[] WEIGHTS_4D = {0.10, 0.60, 0.10, 0.20};
-
     /**
      * 因子权重 — 价值投资哲学:
      * <ul>

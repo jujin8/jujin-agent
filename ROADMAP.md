@@ -1,6 +1,6 @@
 # jujin-agent 演进路线
 
-> last updated: 2026-07-23 | v0.0.12
+> last updated: 2026-08-01 | v0.0.13
 
 ---
 
@@ -56,13 +56,11 @@ A股: 行情 + K线(KlineStore) + 新闻 + 情绪(雪球/股吧) + 资金流 + �
 |---|---|---|---|
 | 1 | **数据源替代** | 股吧/Guba 端点废弃、Xueqiu IP 黑名单 → 寻找替代 API 或降级策略 | 中 |
 | 2 | **历史全量 JSON 导出** | `/api/diagnosis/history/export` 导出完整诊断历史为结构化 JSON（含 reasoning/reports/plans） | 极小 |
-| 3 | **统一配置文件收尾** | Config.java + config-default.json 基础设施已就绪，但 6+ 文件仍直接读 env var（@Value 注入）→ 全量收敛到 Config API | 中 |
 
 ### 低 ROI（暂缓）
 
 | # | 功能 | 原因 |
 |---|---|---|
-| 5 | 前端重构 | 功能完整无 bug，不值得大动 |
 | 6 | Docker 化 | 本地开发场景不需要 |
 | 7 | Email 通知 | 需要外部 SMTP 服务配置 |
 | 8 | WebSocket 实时推送 | 已用 SSE events 替代，功能等价 |

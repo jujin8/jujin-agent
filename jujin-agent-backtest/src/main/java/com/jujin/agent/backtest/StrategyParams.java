@@ -123,21 +123,6 @@ public record StrategyParams(
         );
     }
 
-    /** AIGU 无止损版（实验），仅止盈+时间止损。 */
-    public static StrategyParams aiguNoStop() {
-        return new StrategyParams("aigu",
-            new double[]{0.50, 0.10, 0.20, 0.20},
-            FactorParams.builder().scoreRefreshInterval(10).build(),
-            TradeParams.builder("aigu")
-                .topN(10).holdCount(4).singleMaxPct(20).cashBufferPct(5)
-                .confirmDays(10)
-                .takeProfit(0.30)
-                .minHolding(20).maxHolding(120)
-                .scoreFloor(30).reviewInterval(60).replaceDelta(15)
-                .entryGate(35)
-                .build(),
-            TimingPolicy.neutral());
-    }
     // ═══════════════════════════════════════════════════════════════
 
     public record FactorParams(
@@ -303,11 +288,6 @@ public record StrategyParams(
         public TimingPolicy {
             directionalBands = directionalBands != null ? directionalBands.clone() : new double[0];
             contrarianSlots = contrarianSlots != null ? contrarianSlots.clone() : new int[0];
-        }
-        /** 动量: 跟趋势,4档+保底1只永不空仓。75→5, 60→3, 40→1, else→1 */
-        public static TimingPolicy directional() {
-            return new TimingPolicy(TimingMode.DIRECTIONAL,
-                new double[]{75, 60, 40, 1}, 0.25, 0.15, new int[]{3, 4, 5});
         }
         /** 动量趋势研判: 强势满仓,弱势空仓。65→5, 50→3, 40→1, else→0 */
         public static TimingPolicy trendAware() {

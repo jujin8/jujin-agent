@@ -12,7 +12,6 @@ import com.jujin.agent.profile.StyleMatcher;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-import java.util.ArrayList;
 import java.util.Optional;
 import java.util.List;
 import java.util.Map;
@@ -299,26 +298,6 @@ public final class ChatAgent {
             "- 输入股票代码进行诊断（如：600519）\n" +
             "- 说\"帮我设置投资画像\"进行个性化设置\n" +
             "- 说\"推荐股票\"获取推荐";
-    }
-
-    /**
-     * 格式化诊断结果
-     */
-    private String formatDiagnosisResult(String code, DiagnosisResult result) {
-        StringBuilder sb = new StringBuilder();
-        sb.append("【").append(code).append(" 诊断结果】\n\n");
-        sb.append("决策：").append(result.decision().name()).append("\n");
-        sb.append("置信度：").append(String.format("%.1f%%", result.confidence().doubleValue() * 100)).append("\n\n");
-
-        if (result.analystReports() != null && !result.analystReports().isEmpty()) {
-            sb.append("分析师观点：\n");
-            for (DiagnosisResult.AnalystReport report : result.analystReports()) {
-                sb.append("• ").append(report.role()).append(": ")
-                  .append(report.summary()).append("\n");
-            }
-        }
-
-        return sb.toString();
     }
 
     /**

@@ -4,13 +4,11 @@ import com.jujin.agent.data.StockInfoIndex;
 import com.jujin.agent.data.StockInfoEnricher;
 import com.jujin.agent.data.StoragePaths;
 import com.jujin.freeway.commons.json.JsonArray;
-import com.jujin.freeway.commons.json.JsonObject;
 import com.jujin.freeway.commons.json.JsonUtils;
 import com.jujin.freeway.ioc.annotation.Inject;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.LocalDate;
@@ -97,26 +95,6 @@ public final class SectorHeatService {
         return bestChange;
     }
 
-    /**
-     * 获取某只股票的板块热度排名百分位 [0.0~1.0]。
-     * 0.0 = 最差板块，1.0 = 最好板块。
-     */
-    public double getStockSectorRank(String code) {
-        var heat = getLatestHeat();
-        if (heat.isEmpty()) return 0.5;
-
-        var tags = loadConceptTags(code);
-        if (tags == null || tags.isEmpty()) return 0.5;
-
-        double bestRank = 0.5;
-        for (String tag : tags) {
-            var entry = findMatchingSector(heat, tag);
-            if (entry != null && entry.rankPercentile > bestRank) {
-                bestRank = entry.rankPercentile;
-            }
-        }
-        return bestRank;
-    }
 
     /** 获取当前板块热力全景（用于外部查询和展示）。 */
     public Map<String, Object> getHeatMap() {

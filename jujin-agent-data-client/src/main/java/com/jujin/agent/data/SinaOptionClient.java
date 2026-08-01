@@ -1,7 +1,5 @@
 package com.jujin.agent.data;
 
-import com.jujin.freeway.commons.json.JsonArray;
-import com.jujin.freeway.commons.json.JsonObject;
 import com.jujin.freeway.commons.json.JsonUtils;
 import com.jujin.freeway.ioc.annotation.Inject;
 
@@ -167,29 +165,8 @@ public final class SinaOptionClient {
     // 格式化输出
     // ═══════════════════════════════════════════════════════════
 
-    public static String formatContractCodes(Map<String, List<String>> codes) {
-        if (codes.isEmpty()) return "暂无期权合约数据。";
-        var sb = new StringBuilder("ETF 期权合约清单:\n");
-        for (var e : codes.entrySet())
-            sb.append("  近月" + e.getKey() + ": " + e.getValue().size() + "档\n");
-        return sb.toString();
-    }
 
-    public static String formatTQuote(TQuote q) {
-        if (q == null) return "暂无T型报价。";
-        return String.format(
-            "T型报价 %s: 行权价%.3f 最新%.3f 涨跌%.2f%% 买%.3f×%d 卖%.3f×%d 持仓%.0f 量%.0f 额%.0f",
-            q.name(), q.strike(), q.last(), q.pct(),
-            q.bid(), (int)q.bidVol(), q.ask(), (int)q.askVol(),
-            q.openInterest(), q.volume(), q.amount());
-    }
 
-    public static String formatGreeks(OptionGreeks g) {
-        if (g == null) return "暂无希腊字母数据。";
-        return String.format(
-            "希腊字母 %s: Delta=%.4f Gamma=%.4f Theta=%.4f Vega=%.4f IV=%.2f%% 理论价=%.3f",
-            g.name(), g.delta(), g.gamma(), g.theta(), g.vega(), g.iv() * 100, g.theory());
-    }
 
     // ═══════════════════════════════════════════════════════════
     // Internal helpers

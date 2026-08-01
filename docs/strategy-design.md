@@ -152,10 +152,7 @@ interface TradingStrategy {
 
 ---
 
-## 权重校准（已废弃）与 Walk-Forward 验证
-
-> `WeightCalibrator` 已删除（v0.0.13），`fa cal` 已废弃（见 `Fa.java`）。
-> 当前通过 `fa weights` 查看/重置内置权重，`StrategyDef.effectiveWeights()` 优先读校准权重。
+## Walk-Forward 验证
 
 样本外验证由 `WalkForwardRunner`（`com.jujin.agent.backtest`）提供：
 
@@ -206,6 +203,3 @@ interface TradingStrategy {
 | `fa b --strategy momentum --from 2025-10 --to 2026-07 --topN 5` | 策略回测（momentum/value/garp/aigu/multi） |
 | `fa b --strategy multi --style balanced` | 多策略回测（保守/平衡/激进） |
 | `fa b --latest` | 查看最近结果 |
-| `fa cal` | 已废弃（WeightCalibrator 已删除） |
-| `fa weights` | 查看当前权重 |
-| `fa weights --reset momentum` | 重置权重 |

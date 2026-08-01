@@ -1,6 +1,6 @@
 # fa CLI 使用说明
 
-> jujin-agent v0.0.12 | 部署: `~/.jujin-agent/bin/fa.sh`
+> jujin-agent v0.0.13 | 部署: `~/.jujin-agent/bin/fa.sh`
 
 `fa` 是 jujin-agent 的命令行工具，通过 HTTP 连接后端 API。自动检测 agent 端口，也可通过 `FA_API_URL` 环境变量覆盖。
 
@@ -149,20 +149,6 @@ fa backtest CN --batch --csv
 fa backtest --latest
 fa backtest --list
 fa backtest --result <runId> --positions
-```
-
-### `weights` — 因子权重
-
-```bash
-fa weights                   # 查看当前权重
-fa weights --reset momentum  # 重置动量策略为默认
-```
-
-### `calibrate` (别名 `cal`) — 权重校准
-
-```bash
-fa cal --strategy value --steps 2
-fa cal --strategy momentum --train-start 2024-01-01 --train-end 2024-12-31
 ```
 
 ---

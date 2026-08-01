@@ -103,8 +103,6 @@ public final class AnalysisModule implements ModuleEx {
         routes.add(Route.get("/api/batch/scores", AnalysisBatchHandlers.BatchScores.class));
         routes.add(Route.delete("/api/batch", AnalysisBatchHandlers.BatchStop.class));
         routes.add(Route.get("/api/batch/recommendations", AnalysisBatchHandlers.BatchRecommendations.class));
-        routes.add(Route.get("/api/batch/weights", AnalysisBatchHandlers.WeightsStatus.class));
-        routes.add(Route.post("/api/batch/weights/reset", AnalysisBatchHandlers.WeightsReset.class));
         routes.add(Route.get("/api/strategy/score/{code}", AnalysisBatchHandlers.StrategyScore.class));
         routes.add(Route.get("/api/precompute/readiness", AnalysisBatchHandlers.PrecomputeReadiness.class));
         routes.add(Route.get("/api/precompute/status", AnalysisBatchHandlers.PrecomputeStatus.class));

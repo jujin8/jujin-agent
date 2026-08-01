@@ -22,7 +22,7 @@ import java.util.*;
  * <ol>
  *   <li><b>卖出优先</b>: 任何策略要求卖出 → 卖出。止损和信号反转不容协商。</li>
  *   <li><b>加仓去重</b>: 同一股票已由策略 A 持仓时，策略 B 的买入被拒绝。</li>
- *   <li><b>资金分配</b>: 各策略独立运行自己的 {@link TradingStrategy#assess()}，
+ *   <li><b>资金分配</b>: 各策略独立运行自己的 {@link TradingStrategy#assess(com.jujin.agent.backtest.trade.DateContext)}，
  *       可用现金按权重切分后传递（避免动量策略耗尽价值策略的加仓弹药）。</li>
  * </ol>
  */

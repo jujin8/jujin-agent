@@ -1,6 +1,6 @@
 # 本地存储命名规范
 
-> jujin-agent v0.0.12 | 根目录: `~/.jujin-agent/`
+> jujin-agent v0.0.13 | 根目录: `~/.jujin-agent/`
 
 ---
 
@@ -30,7 +30,6 @@
 │   │   └── index/{M}_{S}.jsonl        # 风格索引
 │   ├── watchlist/{M}.json             # 自选列表
 │   ├── profiles/{uid}.json            # 投资画像
-│   ├── calibration/weights/{S}.json   # 策略权重校准
 │   ├── portfolio.json                 # 虚拟持仓
 │   ├── alerts.json                    # 价格预警
 │   ├── fundamentals.mv.db             # H2 数据库 (基本面+预计算+回测)
@@ -113,7 +112,6 @@ outputs/backtest/{strategy}_{start}_{end}_{timestamp}.json
 | `store/diagnosis/history/*.jsonl` | 诊断后 | DiagnosisStoreV2 | AnalysisHandlers |
 | `store/diagnosis/memory/*.json` | 反思后 | DiagnosisMemory | AnalyseGraph |
 | `store/diagnosis/index/*.jsonl` | 诊断后 | DiagnosisStoreV2 | History handlers |
-| `store/calibration/weights/*.json` | 校准后 | StrategyWeights | StrategyDef |
 | `runtime/checkpoint/*.json` | 诊断中途 | DiagnosisCheckpoint | AnalyseGraph (resume) |
 | `runtime/backfill/progress.json` | 回填时 | BackfillService | DataReadinessChecker |
 | `outputs/backtest/*.json` | 回测后 | BacktestSerializer | AnalysisBatchHandlers |

@@ -17,7 +17,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
-@Command(name = "fa", version = "0.0.12",
+@Command(name = "fa", version = "0.0.13",
          description = "jujin-agent CLI — multi-market stock analysis",
          subcommands = {
              Fa.Diagnose.class, Fa.Quote.class, Fa.KLine.class,
@@ -34,7 +34,6 @@ import java.util.Map;
              Fa.Score.class,
              Fa.PcFactor.class, Fa.PcTech.class,
              Fa.PcReady.class, Fa.PcStatus.class, Fa.PcReset.class,
-             Fa.Calibrate.class, Fa.Weights.class,
              Fa.Scheduler.class,
              CommandLine.HelpCommand.class
          },
@@ -792,57 +791,6 @@ public class Fa implements Runnable {
                 }
             }
         }
-    }
-
-    @Command(name = "calibrate", aliases = "cal", description = "校准因子权重（已废弃 — 见 fa weights）")
-    static class Calibrate implements Runnable {
-        @CommandLine.Option(names = {"--strategy"}, description = "策略: value/momentum/garp (默认 momentum)", hidden = true)
-        String strategy = "momentum";
-        @CommandLine.Option(names = {"--steps"}, description = "网格步数 (默认 1, 约7个候选)", hidden = true)
-        int steps = 1;
-        @CommandLine.Option(names = {"--train-start"}, description = "训练集开始 YYYY-MM-DD", hidden = true)
-        String trainStart;
-        @CommandLine.Option(names = {"--train-end"},   description = "训练集结束 YYYY-MM-DD", hidden = true)
-        String trainEnd;
-        @CommandLine.Option(names = {"--test-start"},  description = "测试集开始 YYYY-MM-DD", hidden = true)
-        String testStart;
-        @CommandLine.Option(names = {"--test-end"},    description = "测试集结束 YYYY-MM-DD", hidden = true)
-        String testEnd;
-        @Override public void run() {
-            println(YELLOW + "⚠ calibrate 已废弃。" + RESET);
-            println("4 维权重校准被因子权重模型取代。因子权重编码投资哲学，非可自动调优参数。");
-            println("使用 " + CYAN + "fa weights" + RESET + " 查看当前有效权重，");
-            println("使用 " + CYAN + "fa weights --reset <strategy>" + RESET + " 重置到内置默认值。");
-        }
-    }
-
-    @Command(name = "weights", description = "查看/重置因子权重")
-    static class Weights implements Runnable {
-        @CommandLine.Option(names = {"--reset"}, description = "重置指定策略的权重到内置默认值")
-        String reset;
-        @Override public void run() {
-            if (reset != null) {
-                String json = get("/batch/weights/reset?strategy=" + reset, "POST");
-                if (json == null) return;
-                println("已重置 " + reset + " 到内置默认权重");
-                return;
-            }
-            String json = get("/batch/weights");
-            if (json == null) return;
-            println(BOLD + "━━━ 当前有效权重 ━━━" + RESET);
-            for (String key : new String[]{"momentum","value","garp"}) {
-                println("\n" + CYAN + "■ " + key + RESET);
-                println("  内置:    " + extractStr(json, key + ".builtin"));
-                String cal = extractStr(json, key + ".calibrated");
-                if (!"none".equals(cal)) {
-                    println("  校准:    " + cal);
-                    println("  校准夏普:" + extractStr(json, key + ".calibratedSharpe"));
-                    println("  校准日期:" + extractStr(json, key + ".calibratedAt"));
-                }
-                println("  → 生效:  " + extractStr(json, key + ".effective"));
-            }
-        }
-
     }
 
     @Command(name = "compare", description = "多股对比")

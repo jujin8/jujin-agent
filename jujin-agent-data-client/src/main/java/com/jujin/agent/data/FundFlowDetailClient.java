@@ -1,12 +1,10 @@
 package com.jujin.agent.data;
 
-import com.jujin.freeway.commons.json.JsonArray;
 import com.jujin.freeway.commons.json.JsonObject;
 import com.jujin.freeway.commons.json.JsonUtils;
 import com.jujin.freeway.ioc.annotation.Inject;
 
 import java.io.IOException;
-import java.math.BigDecimal;
 import java.net.URI;
 import java.net.URLEncoder;
 import java.net.http.HttpRequest;
@@ -159,51 +157,9 @@ public final class FundFlowDetailClient {
     // 格式化输出
     // ═══════════════════════════════════════════════════════════
 
-    public static String formatMarginTrading(List<MarginTrading> list) {
-        if (list.isEmpty()) return "暂无融资融券数据。";
-        var sb = new StringBuilder("融资融券明细:\n");
-        for (var d : list)
-            sb.append(String.format("  %s: 融资余额%.2f亿 买入%.2f亿 偿还%.2f亿 | 融券%.2f亿 | 合计%.2f亿%n",
-                d.date(), d.rzye()/1e8, d.rzmre()/1e8, d.rzche()/1e8,
-                d.rqye()/1e8, d.rzrqye()/1e8));
-        return sb.toString();
-    }
 
-    public static String formatBlockTrades(List<BlockTrade> list) {
-        if (list.isEmpty()) return "暂无大宗交易记录。";
-        var sb = new StringBuilder("大宗交易记录:\n");
-        for (var d : list)
-            sb.append(String.format("  %s: 成交价%.2f(收盘%.2f) 溢价%.2f%% 量%.0f 额%.1f万 %s→%s%n",
-                d.date(), d.price(), d.close(), d.premiumPct(),
-                d.vol(), d.amount()/10000, d.seller(), d.buyer()));
-        return sb.toString();
-    }
 
-    public static String formatHolderNumChange(List<HolderNumChange> list) {
-        if (list.isEmpty()) return "暂无股东户数数据。";
-        var sb = new StringBuilder("股东户数变化（筹码集中度）:\n");
-        for (var d : list) {
-            String signal = d.changeRatio() < -5 ? " ← 筹码集中" :
-                d.changeRatio() > 5 ? " → 筹码分散" : "";
-            sb.append(String.format("  %s: %.0f户 环比%.2f%% 户均%.0f股%s%n",
-                d.date(), d.holderNum(), d.changeRatio(), d.avgShares(), signal));
-        }
-        return sb.toString();
-    }
 
-    public static String formatDividendHistory(List<DividendHistory> list) {
-        if (list.isEmpty()) return "暂无分红送转记录。";
-        var sb = new StringBuilder("分红送转历史:\n");
-        for (var d : list) {
-            var parts = new ArrayList<String>();
-            if (d.bonusRmb() > 0) parts.add("派息" + d.bonusRmb() + "元");
-            if (d.bonusRatio() > 0) parts.add("送股" + d.bonusRatio());
-            if (d.transferRatio() > 0) parts.add("转增" + d.transferRatio());
-            sb.append(String.format("  %s: %s [%s]%n", d.date(),
-                String.join(" ", parts), d.progress()));
-        }
-        return sb.toString();
-    }
 
     // ═══════════════════════════════════════════════════════════
     // Internal: datacenter-web query

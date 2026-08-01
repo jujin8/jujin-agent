@@ -102,22 +102,6 @@ public final class LocalDataStore {
         // would need expireAfter(Expiry) with custom policy.
     }
 
-    /**
-     * Get cache statistics for monitoring — hit rate, eviction count, etc.
-     * Exposed for metrics endpoint.
-     */
-    public Map<String, Object> getCacheStats() {
-        var stats = searchCache.stats();
-        var m = new LinkedHashMap<String, Object>();
-        m.put("hitRate", stats.hitRate());
-        m.put("hitCount", stats.hitCount());
-        m.put("missCount", stats.missCount());
-        m.put("loadSuccessCount", stats.loadSuccessCount());
-        m.put("loadFailureCount", stats.loadFailureCount());
-        m.put("evictionCount", stats.evictionCount());
-        m.put("estimatedSize", searchCache.estimatedSize());
-        return m;
-    }
 
     // ═══════════════════════════════════════════════════════════════
 
@@ -171,17 +155,6 @@ public final class LocalDataStore {
         return local;
     }
 
-    /**
-     * Batch-resolve multiple specs — deduplicates topics and
-     * parallel-fetches independent topics. Used for pre-fetch optimization.
-     */
-    public Map<DataTopic, List<DataItem>> resolveAll(DataSession session, List<DataSpec> specs) {
-        var results = new LinkedHashMap<DataTopic, List<DataItem>>();
-        for (var spec : specs) {
-            results.put(spec.topic(), query(session, spec));
-        }
-        return results;
-    }
 
     // ── Cache loading ────────────────────────────────────────
 

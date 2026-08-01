@@ -23,7 +23,7 @@ import java.util.Optional;
  * <p>Each line captures a single announcement with its type, title,
  * and PDF URL, stamped with the fetch date for backtest replay.
  *
- * <p>Files: {@code ~/.freeway-agent/market/announcements/{code}.jsonl}
+ * <p>Files: {@code ~/.jujin-agent/market/announcements/{code}.jsonl}
  * <br>Each line: {"date":"2026-07-05","title":"...","type":"...","pdf":"..."}
  */
 public final class AnnouncementsCache extends JsonlCacheBase {

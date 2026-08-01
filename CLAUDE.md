@@ -4,11 +4,11 @@
 
 ## 前置指令
 
-> **Freeway 框架**: 自研 IoC/HTTP/Boot 框架，不是 Spring。源码在隔壁 `../freeway-2/`。
-> 1. 只改 jujin-agent，不动 freeway-2。框架能力通过版本升级获取。
+> **Freeway 框架**: 自研 IoC/HTTP/Boot 框架，不是 Spring。源码在 `/home/dzb/Projects/freeway/`。
+> 1. 只改 jujin-agent，不动 freeway 框架。框架能力通过版本升级获取。
 > 2. 优先使用 Freeway 原生机制（freeway-log.properties、Route、RuntimeHook），不要绕过框架手动造 handler/route。
 > 3. Freeway snapshot 从 Central Snapshots 拉：`https://central.sonatype.com/repository/maven-snapshots/`
-> 4. 实现前先读 freeway-2 的测试用例——测试代码就是 API 文档。
+> 4. 实现前先读 freeway 的测试用例——测试代码就是 API 文档。
 > 5. 代码审查要验证计算逻辑，不只眼看表面命名。
 
 ## 构建与运行
@@ -47,7 +47,7 @@ DIAGNOSIS_RISK_ROUNDS=2          # 风险辩论轮数
 
 ## 架构总览
 
-五个 Maven 模块，包路径 `com.jujin.agent.*`（父 POM: `com.jujin8.freeway:freeway-parent:1.3.1`），数据层拆为 4 个子模块：
+九个 Maven 模块（含根 POM 共 10 个 reactor 工程），包路径 `com.jujin.agent.*`（父 POM: `com.jujin8.freeway:freeway-parent:1.3.6-SNAPSHOT`）：
 
 | 模块 | 文件数 | 职责 |
 |---|---|---|
@@ -88,9 +88,9 @@ mvn install -DskipTests                    # 构建全部
 ### 包结构速览
 
 ```text
-backend/src/main/java/com/jujin/agent/
+jujin-agent-app/src/main/java/com/jujin/agent/
 ├── app/          AgentApp, Config, MetricsCollector, DiagnosticContext, MetricEvent,
-│                 ApiVersioning, ProfileHandlers
+│                 ProfileHandlers
 ├── analysis/     诊断引擎（AnalyseGraph, LlmClient×3, DiagnosisMemory,
 │                 DiagnosisStoreV2, InvestStyleProfile, BacktestService,
 │                 PortfolioService, KEY, NodeOutput, CompletenessGate...）
@@ -143,7 +143,7 @@ DataFeed 特性：
 
 ### 诊断引擎
 
-DAG 定义在 `graphs/stock-diagnosis.json`（~30 节点），通过 `GraphSpec2.fromText()` 加载。三种模式：
+DAG 定义在 `graphs/stock-diagnosis.json`（~30 节点），通过 `GraphSpec.fromText()` 加载。三种模式：
 - **轻量**（8 节点）: 采集 → 分析师 → 质量闸 → 管家 → 计划 → 交易员 → 完整闸 → PM
 - **中等**: 轻量 + 1 轮辩论
 - **完整**（30 节点）: 3 轮辩论 + 中立辩论 + 观察者 + 催化剂 + 2 轮风险辩论
@@ -173,19 +173,16 @@ DAG 定义在 `graphs/stock-diagnosis.json`（~30 节点），通过 `GraphSpec2
 
 ### CLI
 
-picocli CLI（`Fa.java`）— 30+ 子命令: `diagnose|d|diag`、`quote|q`、`kline|k`、`indicator|i`、`search|s`、`watchlist|w`、`portfolio|pf`、`overview`、`screen`、`backtest|b`、`compare`、`sentiment`、`alerts`、`collect`、`pulse`、`dag`、`datafeed|df`、`status`、`metrics`、`memory|mem`、`history|hist`、`rerun`、`sector`、`trend`、`report`、`batch`、`latest`、`health-all`、`stats`、`recent`、`profile`、`data`、**`calibrate|cal`**、**`weights`**。
+picocli CLI（`Fa.java`）— 30+ 子命令: `diagnose|d|diag`、`quote|q`、`kline|k`、`indicator|i`、`search|s`、`watchlist|w`、`portfolio|pf`、`overview`、`screen`、`backtest|b`、`compare`、`sentiment`、`alerts`、`collect`、`pulse`、`dag`、`datafeed|df`、`status`、`metrics`、`memory|mem`、`history|hist`、`rerun`、`sector`、`trend`、`report`、`batch`、`latest`、`health-all`、`stats`、`recent`、`profile`、`data`。
 
 关键命令：
 - `fa b --strategy momentum --from 2025-10 --to 2026-07 --topN 5` — 策略回测
-- `fa cal --strategy value --steps 2` — 权重校准（网格搜索 + 自动保存）
-- `fa weights` — 查看当前生效权重
-- `fa weights --reset momentum` — 重置为内置默认
 
 ### 前端
 
 Vue 3 + TS + Vite 8。依赖: naive-ui ^2.44, lightweight-charts ^5.2, pinia ^3.0, vue-router ^4.6, vue-tsc ^3.3。
 
-**Vue Router**（懒加载视图）— `router/index.ts` 含 7 条路由: Home、Diagnosis、Chat、Backtest、Batch、Sector、Settings。
+**Vue Router**（懒加载视图）— `router/index.ts` 含 6 条路由: Home、Chat、Backtest、Batch、Sector、Settings。
 
 **Pinia stores** 拆为 4 文件：
 - `stores/market.ts` — 行情快照、K 线数据、自选
@@ -193,9 +190,9 @@ Vue 3 + TS + Vite 8。依赖: naive-ui ^2.44, lightweight-charts ^5.2, pinia ^3.
 - `stores/ui.ts` — 主题（亮/暗）、布局状态
 - `stores/notification.ts` — toast/通知栈（经 SSE `connectEvents()`）
 
-**视图**（`views/`）: `HomeView.vue`、`DiagnosisView.vue`、`ChatView.vue`、`BacktestView.vue`、`BatchView.vue`、`SectorView.vue`、`SettingsView.vue`（独立 Naive UI 配置面板 + localStorage）。
+**视图**（`views/`）: `HomeView.vue`、`ChatView.vue`、`BacktestView.vue`、`BatchView.vue`、`SectorView.vue`、`SettingsView.vue`（独立 Naive UI 配置面板 + localStorage）。
 
-**组件**（`components/`）: `layout/AppHeader.vue`、`KLineChart.vue`、`ChatView.vue`、`SectorPanel.vue`。
+**组件**（`components/`）: `layout/AppHeader.vue`、`KLineChart.vue`、`ChatView.vue`、`DiagnosisPanel.vue`、`SectorPanel.vue`、`BacktestNavChart.vue`。
 
 **App.vue** — 轻量壳: `NConfigProvider` 包裹 `AppHeader` + `<router-view>`，支持 `keep-alive`。
 
@@ -209,12 +206,9 @@ Vue 3 + TS + Vite 8。依赖: naive-ui ^2.44, lightweight-charts ^5.2, pinia ^3.
 
 **AnalysisModule** — 诊断 CN/US/HK（均带 `/stream`）、`/latest`、`/history`、`/trend`、`/report`、`/rerun`、`/batch/{market}`、`/batch/status`、`/compare`、`/backtest`、`/portfolio/execute`、`/memory`、`/memory/{code}/reflect`、`/search`、`/sentiment`、`/pulse`、`/watchlist/overview`、`/dag`、`/analysis/health`、`/health/all`、`/datafeed`（支持 `?detail=adapters`）、`/analysis/stats`、`/analysis/latest`。
 
-策略回测与校准（v0.0.10 新增）：
+策略回测（v0.0.10 新增）：
 - `POST /api/backtest/run?strategy=momentum&topN=5&start=...&end=...` — 策略回测
 - `GET /api/backtest/latest` — 最近回测结果
-- `POST /api/batch/calibrate?strategy=value&steps=2&trainStart=...` — 权重校准
-- `GET /api/batch/weights` — 当前生效权重（内置/校准/最终）
-- `POST /api/batch/weights/reset?strategy=momentum` — 重置默认
 
 **AppModule** — `/api/profile`、`/api/profile/guidance/*`、`/api/chat`、`/api/chat/history`、`/api/chat/session`、`/api/metrics`、`/api/events/stream`。
 

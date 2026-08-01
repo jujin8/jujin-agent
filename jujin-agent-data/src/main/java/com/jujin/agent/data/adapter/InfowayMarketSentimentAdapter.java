@@ -16,7 +16,7 @@ import java.util.List;
 import java.util.Set;
 
 /**
- * Infoway market sentiment & industry leaders adapter.
+ * Infoway market sentiment &amp; industry leaders adapter.
  *
  * <p>Provides market temperature (0-100 valuation/sentiment score) and
  * leading industry sectors. Registered under CONTEXT category for use

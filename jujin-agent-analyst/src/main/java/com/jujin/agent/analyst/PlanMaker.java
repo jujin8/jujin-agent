@@ -9,8 +9,6 @@ import com.jujin.freeway.flow.FlowContext;
 import com.jujin.freeway.flow.Node;
 import com.jujin.freeway.ioc.annotation.Inject;
 import com.jujin.freeway.ioc.annotation.Value;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 
 /**
  * {@code core:plan} DAG 节点 — 投资计划生成。
@@ -19,8 +17,6 @@ import org.slf4j.LoggerFactory;
  * 生成结构化投资计划（入场区间、止损、目标价、持仓周期等）。
  */
 public final class PlanMaker {
-
-    private static final Logger LOG = LoggerFactory.getLogger(PlanMaker.class);
 
     private final LlmClient deepLlm;
     private final int debateRounds;

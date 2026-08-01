@@ -125,28 +125,6 @@ public final class SectorRSService {
         return 50; // 无匹配 → 中性
     }
 
-    /** 获取板块 RS 加速度全貌（用于调试）。 */
-    public Map<String, Object> getSectorAccelMap(LocalDate asOf) {
-        var accelMap = sectorAccelCache.computeIfAbsent(asOf, k -> {
-            var computed = computeSectorAccel(k);
-            return computed.isEmpty() ? null : computed;
-        });
-        var result = new LinkedHashMap<String, Object>();
-        result.put("date", asOf.toString());
-        List<Map<String, Object>> list = new ArrayList<>();
-        if (accelMap != null) {
-            for (var e : accelMap.entrySet()) {
-                var m = new LinkedHashMap<String, Object>();
-                m.put("sector", e.getKey());
-                m.put("rsAccel", e.getValue());
-                list.add(m);
-            }
-            list.sort((a, b) -> Double.compare(
-                (Double) b.get("rsAccel"), (Double) a.get("rsAccel")));
-        }
-        result.put("sectors", list);
-        return result;
-    }
 
     // ═══════════════════════════════════════════════════════════════════
     // 缓存构建

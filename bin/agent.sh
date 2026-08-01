@@ -7,7 +7,7 @@ APP_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 DATA_DIR="$HOME/.jujin-agent"
 PID_FILE="$DATA_DIR/runtime/agent.pid"
 LOG_DIR="$DATA_DIR/logs"
-JAR="$DATA_DIR/jujin-agent.jar"
+JAR="$DATA_DIR/bin/jujin-agent.jar"
 
 # ── helpers ──────────────────────────────────────────────
 
@@ -52,7 +52,7 @@ cmd_start() {
         return 0
     fi
     build
-    mkdir -p "$DATA_DIR"/{runtime,logs,store,market,outputs}
+    mkdir -p "$DATA_DIR"/{bin,runtime,logs,store,market,outputs}
     rm -f "$DATA_DIR/store/fundamentals.lock.db"
     echo "Starting jujin-agent ..."
     nohup java -jar "$JAR" > "$LOG_DIR/stdout.log" 2>&1 &

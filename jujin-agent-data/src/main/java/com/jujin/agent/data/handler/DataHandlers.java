@@ -363,7 +363,7 @@ public final class DataHandlers {
     }
 
     static List<Map<String, Object>> toBarList(List<? extends KLineBar> bars) {
-        return bars.stream().map(bar -> {
+        return bars.stream().<Map<String, Object>>map(bar -> {
             var m = new LinkedHashMap<String, Object>();
             m.put("date", bar.date().toString());
             m.put("open", bar.open()); m.put("high", bar.high());
@@ -371,7 +371,7 @@ public final class DataHandlers {
             m.put("volume", bar.volume());
             m.put("amount", bar.amount());
             return m;
-        }).map(m -> (Map<String, Object>) m).toList();
+        }).toList();
     }
 
     // ── Sector trend ─────────────────────────────────────────

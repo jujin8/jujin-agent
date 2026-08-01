@@ -67,16 +67,6 @@ public final class ValuationScoreUtil {
         return clamp(t * 100);
     }
 
-    /**
-     * 把估值轴按权重并入风格综合分。
-     *
-     * <p>非破坏性：只在外层做线性混合，不改动 StrategyDef 的 4 维校准权重，
-     * 因此已持久化的校准结果继续有效。估值权重建议：价值型 0.35 / GARP 0.20 / 动量 0。
-     */
-    public static double blendStyle(double baseStyleScore, double valuationScore, double valuationWeight) {
-        if (valuationWeight <= 0) return clamp(baseStyleScore);
-        return clamp(baseStyleScore * (1 - valuationWeight) + valuationScore * valuationWeight);
-    }
 
     private static double clamp(double v) {
         return Math.max(0, Math.min(100, v));

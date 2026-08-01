@@ -3,7 +3,6 @@ package com.jujin.agent.backtest.trade;
 import com.jujin.agent.strategy.StrategyDef;
 
 import java.util.LinkedHashMap;
-import java.util.List;
 import java.util.Map;
 
 /**
@@ -16,7 +15,7 @@ import java.util.Map;
  *   <li><b>激进</b>: 动量 40% + GARP 20% + 艾古 20% + 价值 20% — 重趋势、轻逆向</li>
  * </ul>
  *
- * <p>使用 {@link #of(StrategyDef, int)} 构建自定义配比，权重自动归一化。
+ * <p>使用 {@code of(...)} 构建自定义配比，权重自动归一化。
  */
 public record MultiStrategyConfig(String style, Map<StrategyDef, Double> allocations) {
 

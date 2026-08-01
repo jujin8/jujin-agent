@@ -1,6 +1,5 @@
 package com.jujin.agent.backtest;
 
-import com.jujin.agent.data.Market;
 import com.jujin.agent.data.StockInfoIndex;
 import com.jujin.agent.data.db.KlineStore;
 

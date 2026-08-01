@@ -198,14 +198,14 @@ public final class KEY {
     // ═══════════════════════════════════════════════════════
 
     /**
-     * Generic node output summary key: {@code node + "_summary"}. Shared by NodeOutput & checkpoint.
+     * Generic node output summary key: {@code node + "_summary"}. Shared by NodeOutput &amp; checkpoint.
      */
     public static String summary(String node) {
         return node + "_summary";
     }
 
     /**
-     * Generic node output sentiment key: {@code node + "_sentiment"}. Shared by NodeOutput & checkpoint.
+     * Generic node output sentiment key: {@code node + "_sentiment"}. Shared by NodeOutput &amp; checkpoint.
      */
     public static String sentiment(String node) {
         return node + "_sentiment";

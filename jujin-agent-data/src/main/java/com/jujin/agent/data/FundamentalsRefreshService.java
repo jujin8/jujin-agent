@@ -14,7 +14,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 /**
  * 基本面缓存刷新服务 — 检测并补充不完整的缓存。
  *
- * <p>在评分管道中调用，当某只股票的基本面记录 < 最低要求时，
+ * <p>在评分管道中调用，当某只股票的基本面记录 &lt; 最低要求时，
  * 触发一次异步 API 采集。内置节流机制防止 API 过载。
  */
 public final class FundamentalsRefreshService {

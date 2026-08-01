@@ -303,18 +303,6 @@ public final class KlineStore {
         return -(lo + 1);
     }
 
-    /** Buffer 内二分搜索（保留用于 upsert 中的全量读取场景）。 */
-    private static int binarySearch(ByteBuffer buf, int n, int recordSize, int targetDays) {
-        int lo = 0, hi = n - 1;
-        while (lo <= hi) {
-            int mid = (lo + hi) >>> 1;
-            int midDays = buf.getInt(mid * recordSize);
-            if (midDays < targetDays) lo = mid + 1;
-            else if (midDays > targetDays) hi = mid - 1;
-            else return mid;
-        }
-        return -(lo + 1);
-    }
     private static void writeRecord(ByteBuffer buf, KLineBar b, boolean includeAmount) {
         buf.putInt((int) b.date().toEpochDay());
         buf.putDouble(b.open().doubleValue());

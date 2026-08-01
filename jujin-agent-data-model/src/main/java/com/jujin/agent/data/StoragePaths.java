@@ -27,7 +27,6 @@ import java.nio.file.Path;
  * │   │   └── index/{M}_{S}.jsonl    # 风格索引
  * │   ├── watchlist/{M}.json         # 自选列表
  * │   ├── profiles/{uid}.json        # 投资画像
- * │   ├── calibration/weights/{S}.json  # 策略权重校准
  * │   ├── portfolio.json             # 虚拟持仓
  * │   ├── alerts.json                # 价格预警
  * │   └── fundamentals.mv.db         # H2 数据库 (基本面+预计算+回测)
@@ -162,15 +161,6 @@ public final class StoragePaths {
     /** 投资画像 — 按用户分文件，引导问答后持久化，诊断时自动读取 */
     public static final String STORE_PROFILES = "store/profiles";
 
-    /**
-     * 策略权重校准 — 校准后自动保存，评分/回测自动读取。
-     * <p>闭环: calibrate → save(bestWeights) → effective() → 下次评分自动用校准权重
-     */
-    public static final String STORE_CALIBRATION_WEIGHTS = "store/calibration/weights";
-
-    /** 策略参数 — 回测与 paper 实盘共用的唯一参数来源，覆盖默认值 */
-    public static final String STORE_CALIBRATION_PARAMS = "store/calibration/params";
-
     /** 虚拟持仓 — 单一 JSON 文件，记录 Trade + Holding + 现金变动 */
     public static final String STORE_PORTFOLIO = "store/portfolio.json";
 
@@ -294,13 +284,6 @@ public final class StoragePaths {
         return appDir.resolve(OUTPUTS_BATCH).resolve(date);
     }
 
-    /**
-     * 批量评分的最新批次 symlink 路径。
-     * <p>调用方应在写入新批次后更新此链接指向当天的目录。
-     */
-    public static Path batchLatest(Path appDir) {
-        return appDir.resolve(OUTPUTS_BATCH).resolve("latest");
-    }
 
     /**
      * 构建 K 线文件路径。

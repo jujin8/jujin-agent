@@ -11,7 +11,7 @@ import java.util.List;
  * <p>每个方法遵循 read-through cache 模式：
  * 本地查找 → 判断新鲜度 → 必要时从外部采集 → 持久化 → 返回。
  *
- * <p>默认实现 {@link DataServiceImpl} 整合 KlineStore + DataFeed + QuoteClient。
+ * <p>默认实现 {@code DataServiceImpl} 整合 KlineStore + DataFeed + QuoteClient。
  */
 public interface DataService {
 

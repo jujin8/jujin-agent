@@ -159,7 +159,7 @@ public final class AnalysisCnDiagnosisHandlers {
 
     /**
      * 查询历史诊断记录
-     * GET /api/analysis/{code}/history?style=value&limit=10
+     * GET /api/analysis/{code}/history?style=value&amp;limit=10
      */
     public static final class GetDiagnosisHistory implements RouteHandler {
         private final DiagnosisStoreV2 diagnosisStore;

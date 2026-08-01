@@ -91,17 +91,6 @@ public final class Position {
         return (int) java.time.temporal.ChronoUnit.DAYS.between(entryDate, now);
     }
 
-    /** 持仓天数（交易日，不含周末和节假日）。需外部传入 TradingCalendar。 */
-    public int tradingDayCount(LocalDate now, com.jujin.agent.data.TradingCalendar cal,
-                                com.jujin.agent.data.Market market) {
-        int count = 0;
-        var d = entryDate;
-        while (!d.isAfter(now)) {
-            if (cal.isTradingDay(d, market)) count++;
-            d = d.plusDays(1);
-        }
-        return count;
-    }
 
     /** 当日浮盈 */
     public double pnl() {

@@ -22,8 +22,6 @@ public final class MomentumStrategyDef {
     public static final int SUGGESTED_DAYS = 40;
     public static final String BENCHMARK = "399006"; // 创业板指
 
-    public static final double[] WEIGHTS_4D = {0.28, 0.20, 0.32, 0.20};
-
     /**
      * 因子权重 — 趋势跟随哲学:
      * <ul>

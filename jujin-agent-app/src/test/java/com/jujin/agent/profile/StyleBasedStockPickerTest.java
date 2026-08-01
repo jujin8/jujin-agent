@@ -4,7 +4,6 @@ import com.jujin.agent.data.Market;
 import com.jujin.agent.data.WatchlistStore;
 import com.jujin.agent.profile.InvestorProfile.*;
 import com.jujin.agent.profile.StyleBasedStockPicker.StockRecommendation;
-import com.jujin.freeway.ioc.Freeway;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;

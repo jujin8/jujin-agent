@@ -15,7 +15,6 @@ import org.slf4j.LoggerFactory;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
-import java.nio.file.Path;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -28,7 +27,6 @@ import java.util.List;
 public final class DiagnosisReplayService {
 
     private static final Logger LOG = LoggerFactory.getLogger(DiagnosisReplayService.class);
-    private static final int LOOKBACK_DAYS = 60;
     private static final int FORWARD_DAYS = 5;
 
     private final DiagnosisEngine diagnosisGraph;

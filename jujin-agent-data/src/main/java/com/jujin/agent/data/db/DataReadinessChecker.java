@@ -3,7 +3,6 @@ package com.jujin.agent.data.db;
 import com.jujin.agent.data.Market;
 import com.jujin.agent.data.StockInfoIndex;
 import com.jujin.agent.data.StoragePaths;
-import com.jujin.agent.data.model.DataTopic;
 import com.jujin.freeway.ioc.annotation.Inject;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;

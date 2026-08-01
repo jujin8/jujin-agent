@@ -21,7 +21,7 @@ import java.util.List;
  * <p>Stores EPS/PE/PEG consensus estimates from analysts, stamped with
  * fetch date for tracking how expectations change over time.
  *
- * <p>Files: {@code ~/.freeway-agent/market/consensus/{code}.jsonl}
+ * <p>Files: {@code ~/.jujin-agent/market/consensus/{code}.jsonl}
  * <br>Each line: {"date":"2026-07-05","fiscalYear":"2026","analystCount":12,"eps":2.5,"pe":20.0,"peg":1.2}
  */
 public final class ConsensusCache extends JsonlCacheBase {
@@ -84,14 +84,6 @@ public final class ConsensusCache extends JsonlCacheBase {
         return results;
     }
 
-    /**
-     * Get the latest consensus as-of a date.
-     * JSONL is append-only, so the last matched entry is chronologically the latest.
-     */
-    public String queryLatest(String code, LocalDate asOf) {
-        var all = query(code, asOf);
-        return all.isEmpty() ? "" : all.get(all.size() - 1);
-    }
 
     private Path file(String code) { return dir.resolve(code + ".jsonl"); }
     private static String escape(String s) { return DataUtils.escapeJson(s); }

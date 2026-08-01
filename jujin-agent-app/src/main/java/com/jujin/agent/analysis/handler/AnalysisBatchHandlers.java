@@ -10,10 +10,8 @@ import com.jujin.agent.strategy.FactorPrecomputeService;
 import com.jujin.agent.strategy.PrecomputeGlobals;
 import com.jujin.agent.strategy.RecommendationService;
 import com.jujin.agent.strategy.StockFactors;
-import com.jujin.agent.strategy.StockScore;
 import com.jujin.agent.strategy.StrategyDef;
 import com.jujin.agent.strategy.TechPrecomputeService;
-import com.jujin.agent.strategy.StrategyWeights;
 import com.jujin.agent.backtest.BacktestEngine;
 import com.jujin.agent.backtest.BacktestConfig;
 import com.jujin.agent.backtest.BacktestSerializer;
@@ -42,7 +40,6 @@ import java.time.LocalDate;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.stream.Collectors;
 
 import static com.jujin.agent.data.DataUtils.intParam;
 import static com.jujin.agent.data.DataUtils.pathVar;
@@ -518,7 +515,7 @@ public final class AnalysisBatchHandlers {
     /**
      * GET /api/backtest/progress?runId=xxx — 查看回测进度。
      *
-     * <p>按 runId 查询 {@link BacktestEngine#allProgress} 中的进度快照，
+     * <p>按 runId 查询 {@code BacktestEngine} 中的进度快照，
      * 返回 {running, strategyId, currentDay, totalDays, date}。
      * CLI {@code fa backtest --strategy} 在提交后轮询此接口，
      * 每秒请求一次，实时显示当前到达的日期。
@@ -629,44 +626,6 @@ public final class AnalysisBatchHandlers {
                     }
                 }
             } catch (Exception e) { error(ctx, e); }
-        }
-    }
-
-    /** GET /api/batch/weights — 查看当前有效权重。 */
-    public static final class WeightsStatus implements RouteHandler {
-        public WeightsStatus() {}
-        @Override public void handle(HttpContext ctx) throws Exception {
-            var resp = new LinkedHashMap<String, Object>();
-            for (var def : StrategyDef.values()) {
-                var m = new LinkedHashMap<String, Object>();
-                m.put("builtin", java.util.Arrays.toString(def.weights()));
-                var cal = StrategyWeights.load(def.id());
-                if (cal.isPresent()) {
-                    m.put("calibrated", java.util.Arrays.toString(cal.get().weights()));
-                    m.put("calibratedSharpe", cal.get().sharpe());
-                    m.put("calibratedAt", cal.get().calibratedAt().toString());
-                    m.put("candidates", cal.get().candidates());
-                } else {
-                    m.put("calibrated", "none");
-                }
-                m.put("effective", java.util.Arrays.toString(def.effectiveWeights()));
-                resp.put(def.id(), m);
-            }
-            ctx.sendJson(200, resp);
-        }
-    }
-
-    /** POST /api/batch/weights/reset — 重置某策略权重到内置默认值。 */
-    public static final class WeightsReset implements RouteHandler {
-        public WeightsReset() {}
-        @Override public void handle(HttpContext ctx) throws Exception {
-            String strategy = queryParam(ctx, "strategy", "");
-            if (strategy.isBlank()) {
-                ctx.sendJson(400, Map.of("error", "strategy parameter required"));
-                return;
-            }
-            StrategyWeights.reset(StrategyDef.fromId(strategy).id());
-            ctx.sendJson(200, Map.of("status", "reset", "strategy", strategy));
         }
     }
 

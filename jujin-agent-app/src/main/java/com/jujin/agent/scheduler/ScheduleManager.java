@@ -84,8 +84,6 @@ public final class ScheduleManager {
         LOG.info("ScheduleManager stopped");
     }
 
-    /** Number of registered tasks. */
-    public int taskCount() { return tasks.size(); }
     public boolean isRunning() { return running; }
 
     /**

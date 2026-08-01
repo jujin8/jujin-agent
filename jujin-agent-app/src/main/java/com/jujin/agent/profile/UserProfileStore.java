@@ -11,13 +11,12 @@ import java.math.BigDecimal;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.LocalDateTime;
-import java.util.Map;
 import java.util.Optional;
 
 /**
  * 投资者画像存储 - 持久化用户画像到本地文件
  *
- * <p>存储位置: ~/.freeway-agent/profiles/{userId}.json
+ * <p>存储位置: ~/.jujin-agent/profiles/{userId}.json
  */
 public final class UserProfileStore {
 

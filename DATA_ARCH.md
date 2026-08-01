@@ -1,6 +1,6 @@
 # 数据存取架构
 
-> jujin-agent v0.0.12 | 从采集到消费的完整数据流设计
+> jujin-agent v0.0.13 | 从采集到消费的完整数据流设计
 
 ---
 
@@ -8,7 +8,7 @@
 
 ```
 ┌─────────────────────────────────────────────────────────────┐
-│  CLI (jujin-agent-cli)   │  Web UI (jujin-agent-web)   │  外部接口层
+│  CLI (jujin-agent-cli)   │  Web UI (jujin-agent-frontend)   │  外部接口层
 │  picocli 20+ 子命令        │  Vue 3 + Naive UI + Pinia    │  (HTTP/SSE)
 └────────────────────────────┴───────────────────────────────┘
         │  HTTP REST + SSE           │  HTTP REST + SSE

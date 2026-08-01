@@ -4,7 +4,6 @@ import com.jujin.agent.data.Market;
 import com.jujin.agent.data.TradingCalendar;
 import com.jujin.agent.data.db.KlineStore;
 import com.jujin.agent.data.db.PrecomputedFactorStore;
-import com.jujin.agent.strategy.SectorHeatService;
 import com.jujin.freeway.ioc.annotation.Inject;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;

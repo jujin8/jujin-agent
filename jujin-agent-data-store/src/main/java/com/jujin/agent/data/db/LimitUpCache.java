@@ -22,7 +22,7 @@ import java.util.*;
  *  "breakRate":15.0,"maxHeight":7,"ladder":{"2":15,"3":8,"4":4,"5":2,"7":1}}
  * }</pre>
  *
- * <p>用于回测时还原历史打板情绪（asOfDate < today），解决实时 API 不可回放的问题。
+ * <p>用于回测时还原历史打板情绪（asOfDate &lt; today），解决实时 API 不可回放的问题。
  * 与 {@link NewsCache} / {@link SectorCache} 采用相同的 JSONL 追加模式。
  */
 public final class LimitUpCache extends JsonlCacheBase {

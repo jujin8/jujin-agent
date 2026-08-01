@@ -10,8 +10,6 @@ import com.jujin.agent.data.model.DataTopic;
 import com.jujin.agent.data.spi.SourceAdapter;
 import com.jujin.freeway.ioc.annotation.Inject;
 
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 
 import java.time.Instant;
 import java.util.List;
@@ -25,8 +23,6 @@ import java.util.Set;
  * Persists to KlineStore for downstream use.
  */
 public final class TickFlowKLineAdapter implements SourceAdapter {
-
-    private static final Logger LOG = LoggerFactory.getLogger(TickFlowKLineAdapter.class);
 
     private final TickFlowClient client;
     private final KlineStore klineStore;

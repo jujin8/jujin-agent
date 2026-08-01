@@ -3,25 +3,18 @@ package com.jujin.agent.data;
 import com.jujin.agent.data.db.KlineStore;
 import com.jujin.agent.data.db.SectorCache;
 import com.jujin.agent.data.db.SectorCache.SectorEntry;
-import com.jujin.agent.data.StockIdentity;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-import java.math.BigDecimal;
-import java.net.URI;
-import java.net.http.HttpRequest;
-import java.nio.charset.StandardCharsets;
-import java.time.Duration;
 import java.time.LocalDate;
 import java.util.*;
-import java.util.stream.Collectors;
 
 /**
  * Derives sector/industry performance from component stock price changes.
  *
- * <p>Uses the working Tencent quote API ({@code qt.gtimg.cn}) for stock prices
- * and Fuyao/StockInfoEnricher for concept-to-stock mappings.
- * No dependency on East Money push2 API.
+ * <p>从本地 KlineStore 计算成分股涨跌幅（全量、可离线），
+ * 通过 Fuyao/StockInfoEnricher 获取概念→成分股映射。
+ * 不依赖东方财富 push2 API。
  *
  * <p>This is a fallback when East Money sector rankings are unavailable.
  * Results are stored in {@link SectorCache} for consistency with the
@@ -34,17 +27,15 @@ public final class SectorDerivedService {
     private final StockInfoEnricher enricher;
     private final WatchlistStore watchlistStore;
     private final SectorCache sectorCache;
-    private final HttpGateway http;
     private final StockInfoIndex stockInfoIndex;
     private final KlineStore klineStore;
 
     public SectorDerivedService(StockInfoEnricher enricher, WatchlistStore watchlistStore,
-                                SectorCache sectorCache, HttpGateway http,
+                                SectorCache sectorCache,
                                 StockInfoIndex stockInfoIndex, KlineStore klineStore) {
         this.enricher = enricher;
         this.watchlistStore = watchlistStore;
         this.sectorCache = sectorCache;
-        this.http = http;
         this.stockInfoIndex = stockInfoIndex;
         this.klineStore = klineStore;
     }
@@ -140,56 +131,4 @@ public final class SectorDerivedService {
         return results;
     }
 
-    /** Fetch stock quotes via Tencent API. Returns code → change% map. */
-    private Map<String, Double> fetchTencentQuotes(List<String> codes) {
-        var result = new HashMap<String, Double>();
-        try {
-            // Batch query: max ~30 stocks per request to avoid URL length limits
-            for (int i = 0; i < codes.size(); i += 30) {
-                int end = Math.min(i + 30, codes.size());
-                var batch = codes.subList(i, end);
-
-                // Build Tencent query string: sh600519,sz000858,...
-                var sb = new StringBuilder();
-                for (String code : batch) {
-                    if (sb.length() > 0) sb.append(",");
-                    if (code.startsWith("6") || code.startsWith("9") || code.startsWith("688"))
-                        sb.append("sh");
-                    else
-                        sb.append("sz");
-                    sb.append(code);
-                }
-
-                var req = HttpRequest.newBuilder()
-                    .uri(URI.create("http://qt.gtimg.cn/q=" + sb))
-                    .timeout(Duration.ofSeconds(8))
-                    .header("User-Agent", DataUtils.UA)
-                    .GET().build();
-
-                var resp = http.send(req);
-                // Tencent returns GBK-encoded data
-                String body = new String(resp.body().getBytes(StandardCharsets.ISO_8859_1), "GBK");
-
-                // Parse response: v_sh600519="1~贵州茅台~...~...~...~...~...~...~change_pct"
-                for (String line : body.split(";")) {
-                    if (!line.contains("~")) continue;
-                    int eq = line.indexOf("=\"");
-                    if (eq < 0) continue;
-                    String value = line.substring(eq + 2);
-                    if (value.endsWith("\"")) value = value.substring(0, value.length() - 1);
-                    String[] parts = value.split("~");
-                    if (parts.length < 33) continue;
-                    String code = parts.length > 2 ? parts[2] : "";
-                    String changeStr = parts[32];
-                    if (code.isBlank() || changeStr.isBlank()) continue;
-                    try {
-                        result.put(code, Double.parseDouble(changeStr));
-                    } catch (NumberFormatException ignored) {}
-                }
-            }
-        } catch (Exception e) {
-            LOG.warn("Tencent quote fetch failed: {}", e.getMessage());
-        }
-        return result;
-    }
 }

@@ -15,7 +15,7 @@ import java.util.List;
  *   <li><b>Tier 1（始终填充）</b>：identity, exchange, board, area
  *        — 来自 East Money 批量 API + 代码前缀推导
  *   <li><b>Tier 2（懒加载）</b>：industry, conceptTags
- *        — 来自 FuyaoClient，通过 {@link StockInfoEnricher#enrich} 填充，
+ *        — 来自 FuyaoClient，通过 {@code StockInfoEnricher.enrich} 填充，
  *        由 {@code DataService.enrichStockInfo} 或分析管线按需触发
  * </ul>
  *
@@ -84,8 +84,4 @@ public record StockInfo(
         return new StockInfo(identity, exchange, board, area, industry, conceptTags);
     }
 
-    /** 是否已富化（行业数据已加载）。 */
-    public boolean isEnriched() {
-        return industry != null && !industry.isBlank();
-    }
 }

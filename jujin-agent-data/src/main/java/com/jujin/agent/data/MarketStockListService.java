@@ -4,8 +4,6 @@ import com.jujin.freeway.ioc.annotation.Inject;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-import java.io.BufferedReader;
-import java.io.InputStreamReader;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.*;
@@ -126,22 +124,6 @@ public final class MarketStockListService {
         );
     }
 
-    /**
-     * 检查并自动补全（覆盖率<90%时）
-     */
-    public void checkAndSync(Market market) {
-        StockListStats stats = getStats(market);
-
-        LOG.info("Watchlist stats for {}: {} in watchlist, {} in market, coverage: {:.1f}%",
-            market, stats.inWatchlist, stats.totalInMarket, stats.coverage());
-
-        if (stats.coverage() < 90.0) {
-            LOG.warn("Watchlist coverage only {:.1f}%, syncing...", stats.coverage());
-            syncToWatchlist(market);
-        } else {
-            LOG.info("Watchlist coverage is sufficient: {:.1f}%", stats.coverage());
-        }
-    }
 
     public record StockListStats(
         int totalInMarket,

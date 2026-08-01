@@ -9,8 +9,6 @@ import com.jujin.agent.data.model.DataItem;
 import com.jujin.agent.data.model.DataTopic;
 import com.jujin.agent.data.spi.SourceAdapter;
 import com.jujin.freeway.ioc.annotation.Inject;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 
 import java.time.Instant;
 import java.time.LocalDate;
@@ -32,8 +30,6 @@ import java.util.Set;
  * 在 DataFeed 中注册为低可信度，只有当 eastmoney-fundflow 失败时才激活。
  */
 public final class VolumePriceFundFlowAdapter implements SourceAdapter {
-
-    private static final Logger LOG = LoggerFactory.getLogger(VolumePriceFundFlowAdapter.class);
 
     private static final int VOL_LOOKBACK = 20;       // 均量计算窗口
     private static final double VOL_THRESHOLD = 1.3;   // 放量阈值（>均量1.3倍）

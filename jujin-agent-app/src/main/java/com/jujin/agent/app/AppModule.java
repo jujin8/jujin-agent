@@ -1,13 +1,11 @@
 package com.jujin.agent.app;
 
 import com.jujin.agent.data.AgentEvent;
-import com.jujin.agent.data.StoragePaths;
 import com.jujin.agent.data.WebhookClient;
 import com.jujin.agent.profile.ProfileGuidanceAgent;
 import com.jujin.agent.profile.ProfileHandlers;
 import com.jujin.freeway.db.DatabaseBuilder;
-import com.jujin.freeway.db.DatabaseHub;
-import com.jujin.freeway.db.DatabaseNamed;
+import com.jujin.freeway.db.NamedDatabase;
 import com.jujin.freeway.db.PoolConfig;
 import com.jujin.freeway.http.filter.ExceptionMapper;
 import com.jujin.agent.app.ConfigBootstrap;
@@ -16,7 +14,6 @@ import com.jujin.freeway.http.sse.SseEmitter;
 import com.jujin.freeway.http.staticfile.StaticResourceMount;
 import com.jujin.freeway.ioc.*;
 import java.util.LinkedHashMap;
-import java.util.List;
 import java.util.Map;
 
 /**
@@ -41,8 +38,8 @@ public final class AppModule implements ModuleEx {
                 "jdbc:h2:file:" + appDir + "/precomputed;AUTO_SERVER=TRUE;MODE=MySQL;TRACE_LEVEL_FILE=0",
                 "sa", ""))
             .build();
-        binder.contribute(DatabaseNamed.class)
-            .add(new DatabaseNamed("precomputed", precomputedDb));
+        binder.contribute(NamedDatabase.class)
+            .add(new NamedDatabase("precomputed", precomputedDb));
 
         // ── User profile ─────────────────────────────────────
         binder.bind(com.jujin.agent.profile.UserProfileStore.class).to(com.jujin.agent.profile.UserProfileStore.class);

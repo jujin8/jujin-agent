@@ -26,7 +26,7 @@ import java.util.stream.Collectors;
  * 客观因子引擎 — 从本地缓存一次性算出 {@link StockFactors}(各因子 0-100 强度)。
  *
  * <p><strong>预处理 Step 1（策略因子）</strong>：本类所有因子都是原始 K 线 + 基本面的纯数学变换，
- * 不依赖策略权重/截面排名/组合状态。计算结果写入 {@link PrecomputedFactorStore}，
+ * 不依赖策略权重/截面排名/组合状态。计算结果写入 {@link com.jujin.agent.data.db.PrecomputedFactorStore}，
  * 回测不重复计算。如需新增因子，请确保它只依赖已有入参（{@code bars, fundLines}）
  * 或现有 cache（newsCache/fundFlowCache 等），不要引入策略层概念。
  *

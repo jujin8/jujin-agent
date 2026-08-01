@@ -14,7 +14,7 @@ package com.jujin.agent.strategy;
  * 因子本身保持客观。
  *
  * <h3>缺失因子约定</h3>
- * 因子可能因基础数据不足未计算（如刚上市股票 K 线 < 200 根无法算 MACD200_DIF）。
+ * 因子可能因基础数据不足未计算（如刚上市股票 K 线 &lt; 200 根无法算 MACD200_DIF）。
  * 未计算的因子不会出现在 H2 的 {@code factors_json} 中，回测读回后
  * {@link StockFactors#has(Factor)} 返回 {@code false}。
  * 策略层应优先用 {@code has()} 判断存在性再取值：

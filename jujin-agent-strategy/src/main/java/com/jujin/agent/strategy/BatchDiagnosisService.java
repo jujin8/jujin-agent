@@ -1,7 +1,6 @@
 package com.jujin.agent.strategy;
 
 import com.jujin.agent.data.StoragePaths;
-import com.jujin.freeway.commons.json.JsonObject;
 import com.jujin.freeway.commons.json.JsonUtils;
 import com.jujin.freeway.ioc.annotation.Inject;
 import org.slf4j.Logger;

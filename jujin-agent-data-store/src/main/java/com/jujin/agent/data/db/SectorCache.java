@@ -1,6 +1,5 @@
 package com.jujin.agent.data.db;
 
-import com.jujin.agent.data.DataUtils;
 import com.jujin.agent.data.StoragePaths;
 import com.jujin.freeway.commons.json.JsonArray;
 import com.jujin.freeway.commons.json.JsonObject;
@@ -24,7 +23,7 @@ import java.util.concurrent.ConcurrentHashMap;
  * <p>Stores daily snapshots of sector performance (change %, stock count, leaders)
  * enabling heat and continuity analysis across time.
  *
- * <p>Files: {@code ~/.freeway-agent/market/sectors/{source}_{type}.jsonl}
+ * <p>Files: {@code ~/.jujin-agent/market/sectors/{source}_{type}.jsonl}
  * <br>Examples:
  * <ul>
  *   <li>{@code market/sectors/eastmoney_concept.jsonl} — East Money concept blocks</li>
@@ -199,25 +198,6 @@ public final class SectorCache extends JsonlCacheBase {
 
     // ── Convenience formatter for LLM/API consumption ──────────
 
-    /**
-     * Format sector trend data for analysis.
-     */
-    public static String formatTrend(List<SectorDay> days, int topN) {
-        if (days.isEmpty()) return "暂无板块历史数据。";
-        var sb = new StringBuilder("=== 板块趋势 (最近" + days.size() + "天) ===\n");
-        for (var day : days) {
-            sb.append("\n--- ").append(day.date()).append(" ---\n");
-            var top = day.sectors().size() <= topN
-                ? day.sectors()
-                : day.sectors().subList(0, topN);
-            for (var s : top) {
-                sb.append(String.format("  %s %+.2f%% (%d只, 龙头:%s)\n",
-                    s.name(), s.changePct(), s.stockCount(),
-                    s.leader() != null ? s.leader() : "-"));
-            }
-        }
-        return sb.toString();
-    }
 
     /**
      * Compute simple heat score for a sector over a window.

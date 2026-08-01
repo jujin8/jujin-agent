@@ -290,30 +290,12 @@ public final class ApiClient {
         } catch (Exception e) { return 0; }
     }
 
-    public static String batchScoredDate() {
-        var json = get("/batch/status");
-        if (json == null) return null;
-        try {
-            var o = JsonUtils.parseObject(json);
-            return o != null ? o.getString("date") : null;
-        } catch (Exception e) { return null; }
-    }
 
     // ── Sector ─────────────────────────────────────────────────
 
     public record SectorItem(String date, String name, double changePct, double score) {}
 
-    public static List<SectorItem> sectorTrend(int limit) {
-        var json = get("/sectors/trend?limit=" + limit);
-        if (json == null) return List.of();
-        return parseSectorList(json, "items");
-    }
 
-    public static List<SectorItem> sectorAcceleration(int limit) {
-        var json = get("/sectors/acceleration?limit=" + limit);
-        if (json == null) return List.of();
-        return parseSectorList(json, "items");
-    }
 
     private static List<SectorItem> parseSectorList(String json, String key) {
         try {
@@ -354,18 +336,6 @@ public final class ApiClient {
                                    double benchmarkReturn, double sharpe,
                                    double maxDrawdown, double winRate) {}
 
-    public static BacktestMetrics backtestMetrics(String json) {
-        try {
-            var o = JsonUtils.parseObject(json);
-            if (o == null) return null;
-            var m = o.getObject("metrics");
-            if (m == null) return null;
-            return new BacktestMetrics(
-                ndv(m.getDouble("totalReturn")), ndv(m.getDouble("annualizedReturn")),
-                ndv(m.getDouble("benchmarkReturn")), ndv(m.getDouble("sharpe")),
-                ndv(m.getDouble("maxDrawdown")), ndv(m.getDouble("winRate")));
-        } catch (Exception e) { return null; }
-    }
 
     // ── Memory/Reflection ──────────────────────────────────────
 
@@ -602,7 +572,6 @@ public final class ApiClient {
 
     // ── DataFeed ──────────────────────────────────────────────
 
-    public static List<DataFeedStatus> dataFeedDetail() { return dataFeedHealth(); }
 
     // ── Status ────────────────────────────────────────────────
 
@@ -640,13 +609,7 @@ public final class ApiClient {
         return memoryList();
     }
 
-    public static String memoryReflect(String code) {
-        return post("/memory/" + code + "/reflect");
-    }
 
-    public static String memoryDelete(String code) {
-        return call("/memory/" + code, "DELETE", 10000);
-    }
 
     // ── History ───────────────────────────────────────────────
 
@@ -678,11 +641,9 @@ public final class ApiClient {
 
     // ── Health-all ────────────────────────────────────────────
 
-    public static String healthAll() { return get("/health/all"); }
 
     // ── Stats ─────────────────────────────────────────────────
 
-    public static String analysisStats() { return get("/analysis/stats"); }
 
     // ── Recent ────────────────────────────────────────────────
 
@@ -694,53 +655,18 @@ public final class ApiClient {
 
     public record DataStats(String code, int bars, String storePath) {}
 
-    public static DataStats dataStats() {
-        var json = get("/data/stats");
-        if (json == null) return null;
-        try {
-            var o = JsonUtils.parseObject(json);
-            return new DataStats(nvl(o.getString("code")),
-                nvlInt(o.getInt("bars")), nvl(o.getString("storePath")));
-        } catch (Exception e) { return null; }
-    }
 
     // ── Data freshness ────────────────────────────────────────
 
-    public static List<String> dataFreshness() {
-        var json = get("/data/freshness");
-        return json != null ? array(json, null).stream()
-            .map(o -> nvl(o.getString("code")) + " " + nvl(o.getString("name"))
-                + " " + nvl(o.getString("latestDate")) + " " + nvl(o.getString("status")))
-            .toList() : List.of();
-    }
 
     // ── Collect ───────────────────────────────────────────────
 
-    /** POST /api/scheduler/collect/run — idempotent manual trigger */
-    public static Map<String, Object> collectRun() {
-        var json = post("/scheduler/collect/run");
-        if (json == null) return Map.of("status", "error");
-        try {
-            var o = JsonUtils.parseObject(json);
-            return Map.of("status", nvl(o.getString("status")),
-                "durationMs", o.getDouble("durationMs"));
-        } catch (Exception e) { return Map.of("status", "error"); }
-    }
 
     // ── Profile ───────────────────────────────────────────────
 
-    public static String profileGet() { return get("/profile"); }
-
-    // ── Weights ───────────────────────────────────────────────
-
-    public static String weightsGet() { return get("/batch/weights"); }
-    public static String weightsReset(String strategy) {
-        return post("/batch/weights/reset?strategy=" + strategy);
-    }
 
     // ── Backtest latest ───────────────────────────────────────
 
-    public static String backtestLatest() { return get("/backtest/latest"); }
 
     // ── Health ─────────────────────────────────────────────────
 

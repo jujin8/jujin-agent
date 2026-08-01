@@ -6,7 +6,6 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.util.*;
-import java.util.stream.Collectors;
 
 /**
  * 管线数据契约 — 文档化并校验每个 DAG 节点的 FlowContext 读写依赖。
@@ -24,7 +23,7 @@ import java.util.stream.Collectors;
  * 动态节点（辩论轮次 bull_N/bear_N、风险轮次 risk_agg_N/risk_con_N/risk_neu_N）
  * 通过 {@link #nodeContract(String)} 动态推导 key 模式。
  *
- * <p>校验模式：默认 {@link Mode#WARN}，可通过 {@link #setMode(Mode)} 切换。
+ * <p>校验模式：默认 {@link Mode#WARN}。
  */
 public final class PipelineContract {
 
@@ -37,9 +36,6 @@ public final class PipelineContract {
 
     private static volatile Mode mode = Mode.WARN;
 
-    /** 设置校验门控模式（线程安全）。 */
-    public static void setMode(Mode m) { mode = m; }
-    public static Mode getMode() { return mode; }
 
     /** 系统注入的 KEY — 由 runGraph 写入，非 DAG 节点产出，始终可用。 */
     public static final Set<String> SYSTEM_KEYS = Set.of(

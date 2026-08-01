@@ -379,16 +379,6 @@ public final class PrecomputedFactorStore {
         }
     }
 
-    /** 批量读取多只股票同一天的因子（用于回测每日评分）。 */
-    public Map<String, Map<String, Double>> getFactorsBatch(Collection<String> codes, LocalDate asOf) {
-        // H2 不支持 array binding，逐个查询后组装
-        Map<String, Map<String, Double>> result = new HashMap<>();
-        for (String code : codes) {
-            Map<String, Double> f = getFactors(code, asOf);
-            if (!f.isEmpty()) result.put(code, f);
-        }
-        return result;
-    }
 
     /** 一次查询获取某日全部股票的因子（回测评分用）。 */
     public Map<String, Map<String, Double>> getAllFactorsForDate(LocalDate asOf) {
@@ -459,20 +449,6 @@ public final class PrecomputedFactorStore {
         }
     }
 
-    /** 读取股票元信息。 */
-    public Optional<StockMetaRow> getStockMeta(String code, LocalDate asOf) {
-        try {
-            return db.query(GET_META)
-                .param("code", code)
-                .param("as_of", asOf)
-                .one(StockMetaEntity.class)
-                .map(e -> new StockMetaRow(
-                    code, asOf, e.isSt(), e.tradeable(), e.liquid(),
-                    e.closePrice(), e.openPrice()));
-        } catch (Exception e) {
-            return Optional.empty();
-        }
-    }
 
     /** 读取某只股票某日期的收盘/开盘价。 */
     public Optional<PriceRow> getPrice(String code, LocalDate asOf) {
@@ -522,13 +498,6 @@ public final class PrecomputedFactorStore {
         }
     }
 
-    /** 检查某股票某日期是否已预计算。 */
-    public boolean hasFactors(String code, LocalDate asOf) {
-        return db.query("SELECT COUNT(*) FROM precomputed_factors WHERE code = :code AND as_of = :as_of")
-            .param("code", code)
-            .param("as_of", asOf)
-            .one(Long.class).orElse(0L) > 0;
-    }
 
     /** 获取预计算覆盖的所有日期。 */
     public List<LocalDate> availableDates() {
@@ -551,13 +520,6 @@ public final class PrecomputedFactorStore {
             .one(Long.class).orElse(0L);
     }
 
-    /** 范围删除不可用 —— 不需要。写入只有 MERGE INTO 一种机制（按 (code, as_of) 主键幂等覆盖）。
-     *  truncateAll() 只是 MERGE 的前置清理动作，全量和增量本质相同。
-     *  增量预计算直接 MERGE 新日期即可，无需先删。 */
-    public void deleteRange(LocalDate from, LocalDate to) {
-        throw new UnsupportedOperationException(
-            "预计算写入只有 MERGE INTO 一种机制，增量直接覆盖即可，无需范围删除。");
-    }
 
     /** 清空所有预计算数据。删表重建。 */
     public void truncateAll() {

@@ -5,8 +5,6 @@ import com.jujin.agent.analyst.contract.TraderOutput;
 import com.jujin.freeway.flow.FlowContext;
 import com.jujin.freeway.flow.Node;
 import com.jujin.freeway.ioc.annotation.Inject;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 
 /**
  * {@code core:trader} DAG 节点 — 交易方案生成。
@@ -14,8 +12,6 @@ import org.slf4j.LoggerFactory;
  * <p>根据投资计划生成结构化交易方案（含入场区间、止损、目标价等）。
  */
 public final class TradePlanner {
-
-    private static final Logger LOG = LoggerFactory.getLogger(TradePlanner.class);
 
     private final LlmClient fastLlm;
 

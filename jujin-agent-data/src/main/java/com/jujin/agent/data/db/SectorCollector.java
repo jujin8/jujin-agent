@@ -2,10 +2,8 @@ package com.jujin.agent.data.db;
 
 import com.jujin.agent.data.DataFeed;
 import com.jujin.agent.data.DataUtils;
-import com.jujin.agent.data.Market;
 import com.jujin.agent.data.SignalDataClient;
 import com.jujin.agent.data.db.SectorCache.SectorEntry;
-import com.jujin.agent.data.model.DataTopic;
 import com.jujin.freeway.commons.json.JsonArray;
 import com.jujin.freeway.commons.json.JsonObject;
 import com.jujin.freeway.commons.json.JsonUtils;
@@ -13,7 +11,6 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.io.IOException;
-import java.time.Duration;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
@@ -144,19 +141,4 @@ public final class SectorCollector {
         throw last;
     }
 
-    public void collectForStock(String code) {
-        try {
-            var blocks = signalClient.fetchConceptBlocks(code);
-            if (!blocks.isEmpty()) {
-                var entries = blocks.stream()
-                    .map(b -> new SectorEntry(
-                        b.name(), b.changePct() != null ? b.changePct().doubleValue() : 0.0,
-                        b.stockCount(), b.leadingStock()))
-                    .toList();
-                cache.append("eastmoney", "concept", LocalDate.now(), entries);
-            }
-        } catch (Exception e) {
-            LOG.debug("SectorCollector: skip per-stock concept for {}: {}", code, e.getMessage());
-        }
-    }
 }

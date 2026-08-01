@@ -85,7 +85,7 @@ public final class IndicatorCalc {
 
     /**
      * RSI (Relative Strength Index).
-     * <p>RSI > 70 = overbought, RSI < 30 = oversold.
+     * <p>RSI &gt; 70 = overbought, RSI &lt; 30 = oversold.
      */
     public static List<BigDecimal> rsi(List<BigDecimal> closes, int period) {
         List<BigDecimal> result = new ArrayList<>();
@@ -118,7 +118,7 @@ public final class IndicatorCalc {
 
     /**
      * KDJ stochastic oscillator.
-     * <p>K/D > 80 = overbought, K/D < 20 = oversold. J > 100 or J < 0 = extreme.
+     * <p>K/D &gt; 80 = overbought, K/D &lt; 20 = oversold. J &gt; 100 or J &lt; 0 = extreme.
      * @param highs high prices
      * @param lows low prices
      * @param closes close prices

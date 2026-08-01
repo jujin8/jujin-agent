@@ -1,6 +1,5 @@
 package com.jujin.agent.data;
 
-import com.jujin.agent.data.model.DataCategory;
 import com.jujin.agent.data.model.DataItem;
 import com.jujin.agent.data.model.DataTopic;
 import com.jujin.agent.data.spi.SourceAdapter;
@@ -188,12 +187,6 @@ public final class DataFeed {
         return results;
     }
 
-    public Map<DataCategory, List<DataItem>> groupByCategory(List<DataItem> items) {
-        var result = new LinkedHashMap<DataCategory, List<DataItem>>();
-        for (var item : items)
-            result.computeIfAbsent(item.category(), k -> new ArrayList<>()).add(item);
-        return result;
-    }
 
     // ═══════════════════════════════════════════════════════════════
     // Health check

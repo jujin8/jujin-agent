@@ -1,6 +1,5 @@
 package com.jujin.agent.backtest.trade;
 
-import com.jujin.agent.backtest.MarketSnapshot;
 import com.jujin.agent.backtest.Position;
 import com.jujin.agent.backtest.StrategyParams;
 import com.jujin.agent.backtest.StrategyParams.TradeParams;
@@ -10,8 +9,6 @@ import com.jujin.agent.data.TradingCalendar;
 import com.jujin.agent.strategy.SectorHeatService;
 import com.jujin.agent.strategy.StockScore;
 import com.jujin.agent.strategy.StrategyDef;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 
 import java.time.LocalDate;
 import java.util.*;
@@ -34,7 +31,6 @@ import java.util.*;
  */
 public final class MomentumStrategy implements TradingStrategy {
 
-    private static final Logger LOG = LoggerFactory.getLogger("com.jujin.agent.backtest");
     private final TradeParams tp;
     private final TimingPolicy timing;
     private final SectorHeatService sectorHeatService;   // nullable — 板块热度补正

@@ -29,7 +29,7 @@ public final class AgentApp {
         setDefault("freeway.db.username", "sa");
         setDefault("freeway.db.password", "");
 
-        // ── Logging (freeway 1.3.5 handles via freeway-log.properties) ──
+        // ── Logging (freeway 1.3.6-SNAPSHOT handles via freeway-log.properties) ──
         var logDir = StoragePaths.ROOT.resolve(StoragePaths.LOGS);
         try { Files.createDirectories(logDir); } catch (Exception ignored) {}
         System.setProperty("freeway.log.file", logDir.resolve("agent.log").toString());

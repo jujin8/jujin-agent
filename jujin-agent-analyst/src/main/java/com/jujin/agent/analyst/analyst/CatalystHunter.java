@@ -7,20 +7,14 @@ import com.jujin.agent.analyst.contract.CatalystInput;
 import com.jujin.agent.analyst.contract.CatalystOutput;
 import com.jujin.agent.analyst.debate.DebateBullBear;
 import com.jujin.agent.data.NewsClient;
-import com.jujin.agent.data.StockIdentity;
-import com.jujin.agent.data.StockInfo;
-import com.jujin.agent.data.model.DataItem;
 import com.jujin.agent.data.model.DataTopic;
 import com.jujin.agent.data.spi.DataSpec;
-import com.jujin.agent.data.store.DataSession;
-import com.jujin.agent.data.store.LocalDataStore;
 import com.jujin.freeway.commons.json.JsonObject;
 import com.jujin.freeway.flow.FlowContext;
 import com.jujin.freeway.ioc.annotation.Inject;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-import java.util.List;
 
 /**
  * Catalysts hunter — scans all analyst reports for hidden catalysts and
@@ -28,7 +22,7 @@ import java.util.List;
  *
  * <p>Runs after the Manager synthesizes the thesis. A catalyst is any event
  * that could trigger a significant price move — earnings surprises, product
- * launches, regulatory decisions, M&A, index inclusion, etc.
+ * launches, regulatory decisions, M&amp;A, index inclusion, etc.
  *
  * <p>Uses {@code deepLlm} because catalyst analysis involves judgment calls
  * across multiple dimensions.

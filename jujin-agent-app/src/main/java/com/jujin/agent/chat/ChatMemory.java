@@ -20,8 +20,6 @@ public final class ChatMemory {
     private static final Logger LOG = LoggerFactory.getLogger(ChatMemory.class);
 
     private static final int MAX_MESSAGES_PER_SESSION = 100;
-    private static final int MAX_SESSIONS = 1000;
-
     // userId -> sessionId
     private final Map<String, String> userSessions = new ConcurrentHashMap<>();
 
@@ -76,17 +74,6 @@ public final class ChatMemory {
         return sessionMessages.getOrDefault(sessionId, List.of());
     }
 
-    /**
-     * 获取最近N条消息
-     */
-    public List<ChatMessage> getRecentMessages(String sessionId, int count) {
-        List<ChatMessage> messages = getMessages(sessionId);
-        int size = messages.size();
-        if (size <= count) {
-            return new ArrayList<>(messages);
-        }
-        return new ArrayList<>(messages.subList(size - count, size));
-    }
 
     /**
      * 清空会话历史
@@ -101,53 +88,7 @@ public final class ChatMemory {
         LOG.info("Cleared session {}", sessionId);
     }
 
-    /**
-     * 获取用户的所有会话
-     */
-    public List<SessionInfo> getUserSessions(String userId) {
-        List<SessionInfo> sessions = new ArrayList<>();
 
-        String currentSessionId = userSessions.get(userId);
-        if (currentSessionId != null) {
-            SessionMetadata metadata = sessionMetadata.get(currentSessionId);
-            List<ChatMessage> messages = sessionMessages.get(currentSessionId);
-
-            if (metadata != null && messages != null) {
-                sessions.add(new SessionInfo(
-                    currentSessionId,
-                    metadata.userId,
-                    metadata.createdAt,
-                    metadata.lastActiveAt,
-                    messages.size()
-                ));
-            }
-        }
-
-        return sessions;
-    }
-
-    /**
-     * 清理过期会话（超过24小时未活跃）
-     */
-    public void cleanupExpiredSessions() {
-        LocalDateTime cutoff = LocalDateTime.now().minusHours(24);
-
-        List<String> expiredSessions = new ArrayList<>();
-
-        for (Map.Entry<String, SessionMetadata> entry : sessionMetadata.entrySet()) {
-            if (entry.getValue().lastActiveAt.isBefore(cutoff)) {
-                expiredSessions.add(entry.getKey());
-            }
-        }
-
-        for (String sessionId : expiredSessions) {
-            clearSession(sessionId);
-        }
-
-        if (!expiredSessions.isEmpty()) {
-            LOG.info("Cleaned up {} expired sessions", expiredSessions.size());
-        }
-    }
 
     /**
      * 生成会话ID

@@ -1,6 +1,5 @@
 package com.jujin.agent.data;
 
-import com.jujin.freeway.commons.json.JsonArray;
 import com.jujin.freeway.commons.json.JsonObject;
 import com.jujin.freeway.commons.json.JsonUtils;
 import com.jujin.freeway.ioc.annotation.Inject;
@@ -53,8 +52,7 @@ public final class InfowayClient {
     /**
      * Financial statistics (PE, PB, ROE, market cap, etc.) for a stock.
      *
-     * @param code   stock code, e.g. "600519", "AAPL", "00700"
-     * @param market CN/US/HK
+     * @param stock  stock identity, e.g. "600519", "AAPL", "00700"
      * @return map of metric name → (value, ttmValue)
      */
     public Map<String, StatEntry> fetchStatistics(StockIdentity stock)

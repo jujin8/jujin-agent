@@ -331,7 +331,6 @@ public final class RecommendationService {
             double sentimentScore,
             double flowScore
     ) {
-        public double maxScore() { return score; }
         public Map<String, Object> toJson() {
             var m = new LinkedHashMap<String, Object>();
             m.put("code", code); m.put("name", name);

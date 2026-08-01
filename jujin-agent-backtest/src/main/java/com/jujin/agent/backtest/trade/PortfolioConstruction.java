@@ -1,6 +1,5 @@
 package com.jujin.agent.backtest.trade;
 
-import com.jujin.agent.backtest.MarketSnapshot;
 import com.jujin.agent.backtest.StrategyParams.TradeParams;
 
 import java.util.ArrayList;

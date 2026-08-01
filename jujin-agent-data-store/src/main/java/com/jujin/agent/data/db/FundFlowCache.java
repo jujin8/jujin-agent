@@ -12,7 +12,6 @@ import org.slf4j.LoggerFactory;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.StandardOpenOption;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
@@ -20,7 +19,7 @@ import java.util.Optional;
 
 /**
  * Date-keyed fund flow cache for point-in-time backtest replay.
- * Files: {@code ~/.freeway-agent/market/fundflow/{code}.jsonl}
+ * Files: {@code ~/.jujin-agent/market/fundflow/{code}.jsonl}
  * Each line: {"date":"2026-06-25","content":"..."}
  *
  * <p>Writes are serialized via single-thread executor to prevent line interleaving.

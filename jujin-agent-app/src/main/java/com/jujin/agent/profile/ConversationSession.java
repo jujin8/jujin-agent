@@ -113,5 +113,4 @@ public final class ConversationSession {
     public String userId() { return userId; }
     public Step getCurrentStep() { return currentStep; }
     public LocalDateTime startedAt() { return startedAt; }
-    public boolean hasAnswer(Step step) { return answers.containsKey(step); }
 }

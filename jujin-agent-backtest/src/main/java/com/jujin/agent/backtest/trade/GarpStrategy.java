@@ -1,6 +1,5 @@
 package com.jujin.agent.backtest.trade;
 
-import com.jujin.agent.backtest.MarketSnapshot;
 import com.jujin.agent.backtest.Position;
 import com.jujin.agent.backtest.StrategyParams;
 import com.jujin.agent.backtest.StrategyParams.TradeParams;
@@ -9,8 +8,6 @@ import com.jujin.agent.data.Market;
 import com.jujin.agent.data.TradingCalendar;
 import com.jujin.agent.strategy.StockScore;
 import com.jujin.agent.strategy.StrategyDef;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 
 import java.time.LocalDate;
 import java.util.*;
@@ -23,14 +20,12 @@ import java.util.*;
  * <pre>
  * 持仓: TimingPolicy.targetCount (NEUTRAL: 保底仓1只, 永不空仓)
  * 周期: minHolding - maxHolding 天
- * 出场: 止盈 takeProfit / 持仓 > maxHolding 时间止损 / garpScore < scoreFloor
+ * 出场: 止盈 takeProfit / 持仓 &gt; maxHolding 时间止损 / garpScore &lt; scoreFloor
  * 换股: 每 reviewInterval 天审视, 评分差 > replaceDelta 才换
  * 因子: garpScore >= entryGate
  * </pre>
  */
 public final class GarpStrategy implements TradingStrategy {
-
-    private static final Logger LOG = LoggerFactory.getLogger("com.jujin.agent.backtest");
 
     private final TradeParams tp;
     private final TimingPolicy timing;

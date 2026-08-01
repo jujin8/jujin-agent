@@ -23,8 +23,6 @@ public final class GarpStrategyDef {
     public static final int SUGGESTED_DAYS = 80;
     public static final String BENCHMARK = "000906";
 
-    public static final double[] WEIGHTS_4D = {0.30, 0.40, 0.15, 0.15};
-
     /**
      * 因子权重 — GARP 投资哲学:
      * <ul>

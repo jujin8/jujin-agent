@@ -124,29 +124,6 @@ public final class MarketDataBootstrapService {
         );
     }
 
-    /**
-     * 检查并自动补全（覆盖率<80%时触发）
-     */
-    public void checkAndBootstrap(Market market) {
-        BootstrapStatus status = getStatus(market);
-
-        LOG.info("Market data status for {}:", market);
-        LOG.info("  Stock list: {} stocks", status.totalStocks());
-        LOG.info("  K-line: {}/{} ({:.1f}%)",
-            status.klineReady(), status.totalStocks(), status.klineProgress());
-
-        if (status.totalStocks() == 0) {
-            LOG.warn("No stocks in watchlist, running full bootstrap...");
-            bootstrapAll(market);
-        } else if (status.klineProgress() < 80.0) {
-            LOG.warn("K-line coverage only {:.1f}%, running incremental bootstrap...",
-                status.klineProgress());
-            bootstrapIncremental(market);
-        } else {
-            LOG.info("Market data is sufficient: {:.1f}% coverage",
-                status.klineProgress());
-        }
-    }
 
     public record BootstrapStatus(
         int totalStocks,
@@ -158,13 +135,7 @@ public final class MarketDataBootstrapService {
             return totalStocks > 0 ? (klineReady * 100.0) / totalStocks : 0;
         }
 
-        public double fundamentalsProgress() {
-            return totalStocks > 0 ? (fundamentalsReady * 100.0) / totalStocks : 0;
-        }
 
-        public double fundFlowProgress() {
-            return totalStocks > 0 ? (fundFlowReady * 100.0) / totalStocks : 0;
-        }
 
         public boolean isComplete() {
             return klineReady == totalStocks;
