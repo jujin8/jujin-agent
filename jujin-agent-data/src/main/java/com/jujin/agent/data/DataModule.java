@@ -54,6 +54,8 @@ public final class DataModule implements ModuleEx {
         // ── IoC bindings ──────────────────────────────────────
         b.bind(Path.class).id("appDir").to(appDir);
         b.bind(FinDataStore.class).to(FinDataStore.class);
+        b.bind(com.jujin.agent.data.db.MarketDailyStore.class)
+            .to(com.jujin.agent.data.db.MarketDailyStore.class);
         b.bind(HttpGateway.class).to(DefaultHttpGateway.class);   // 共享 HTTP 传输(单例、无状态)
         b.bind(EastMoneyRateLimiter.class).to(EastMoneyRateLimiter.class); // 东财统一限流
         b.bind(KlineStore.class).to(KlineStore.class);

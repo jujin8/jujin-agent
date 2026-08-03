@@ -13,6 +13,7 @@ import com.jujin.freeway.http.route.Route;
 import com.jujin.freeway.http.sse.SseEmitter;
 import com.jujin.freeway.http.staticfile.StaticResourceMount;
 import com.jujin.freeway.ioc.*;
+import java.nio.file.Path;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
@@ -27,11 +28,12 @@ public final class AppModule implements ModuleEx {
 
     @Override
     public void bind(Binder binder) {
-        // ── H2 数据库拆分 — 两层数据各自独立，互不影响 ─
+        // ── H2 数据库拆分 — 按访问模式物理隔离，每库独立连接池/页面缓存 ─
         // 主库: store/fundamentals.mv.db → fin_data (L1 基础数据，DbModule 自动创建)
-        // 预计算库: store/precomputed.mv.db → precomputed_factors/market_context/
-        //   stock_daily_meta/tech_indicators (L2 预处理，从 L1 可重建)
-        // 回测产出走 outputs/backtest/ JSON 文件，不占 H2
+        // 预计算库: store/precomputed.mv.db → precomputed_factors/tech_indicators
+        //   （+ 遗留 stock_daily_meta/market_context，仅回退读取，不再写入）
+        // 市场快照库: store/market.mv.db → daily_chunk/market_context
+        //   （回测热数据，按交易日打包 BLOB，独立 compact，避免与因子库互相污染）
         String appDir = System.getProperty("user.home") + "/.jujin-agent/store";
         var precomputedDb = DatabaseBuilder.from(
             PoolConfig.defaults(
@@ -40,6 +42,15 @@ public final class AppModule implements ModuleEx {
             .build();
         binder.contribute(NamedDatabase.class)
             .add(new NamedDatabase("precomputed", precomputedDb));
+
+        var marketDb = DatabaseBuilder.from(
+            PoolConfig.defaults(
+                com.jujin.agent.data.db.MarketDailyStore.jdbcUrl(
+                    Path.of(System.getProperty("user.home"), ".jujin-agent")),
+                "sa", ""))
+            .build();
+        binder.contribute(NamedDatabase.class)
+            .add(new NamedDatabase(com.jujin.agent.data.db.MarketDailyStore.DB_NAME, marketDb));
 
         // ── User profile ─────────────────────────────────────
         binder.bind(com.jujin.agent.profile.UserProfileStore.class).to(com.jujin.agent.profile.UserProfileStore.class);

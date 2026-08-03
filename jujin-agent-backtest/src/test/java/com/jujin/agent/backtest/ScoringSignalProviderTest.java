@@ -30,7 +30,7 @@ class ScoringSignalProviderTest {
     void evaluate_throwsWithoutPrecomputedStore() {
         // ScoringSignalProvider 需要 PrecomputedFactorStore，传 null 会抛 IllegalStateException
         var provider = new ScoringSignalProvider(
-            new TestTradingStrategy(), null, null, null, null, null, null
+            new TestTradingStrategy(), null, null, null, null, null, null, null
         );
         var snapshot = new MarketSnapshot(DATE, Market.CN, Map.of(), Map.of(), Map.of(),
             0, 0, 50, 0, 1, null);
@@ -42,7 +42,7 @@ class ScoringSignalProviderTest {
     @Test
     void definition_returnsStrategyDef() {
         var provider = new ScoringSignalProvider(
-            new TestTradingStrategy(), null, null, null, null, null, null
+            new TestTradingStrategy(), null, null, null, null, null, null, null
         );
         assertEquals(StrategyDef.MOMENTUM, provider.definition());
     }
@@ -50,7 +50,7 @@ class ScoringSignalProviderTest {
     @Test
     void freshCopy_returnsNewInstance() {
         var provider = new ScoringSignalProvider(
-            new TestTradingStrategy(), null, null, null, null, null, null
+            new TestTradingStrategy(), null, null, null, null, null, null, null
         );
         var copy = provider.freshCopy();
         assertNotNull(copy);
@@ -61,7 +61,7 @@ class ScoringSignalProviderTest {
     void diskCache_saveAndLoad_roundTrip(@TempDir Path tempDir) throws IOException {
         // 构造一个带磁盘缓存的 provider
         var provider = new ScoringSignalProvider(
-            new TestTradingStrategy(), null, null, null, null, null, null
+            new TestTradingStrategy(), null, null, null, null, null, null, null
         ).withAppDir(tempDir);
 
         // 手动构造评分数据，写入磁盘
@@ -82,7 +82,7 @@ class ScoringSignalProviderTest {
 
         // 创建第二个 provider 测试磁盘加载
         var provider2 = new ScoringSignalProvider(
-            new TestTradingStrategy(), null, null, null, null, null, null
+            new TestTradingStrategy(), null, null, null, null, null, null, null
         ).withAppDir(tempDir);
 
         // loadFromDisk 是私有方法，通过 evaluate 验证：当 computeScoresAsOf 抛异常时，

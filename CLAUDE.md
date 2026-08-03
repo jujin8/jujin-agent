@@ -126,6 +126,8 @@ DataFeed 特性：
 
 **持久化：**
 - **KLineStore**: 二进制，`~/.jujin-agent/market/kline/{M}/{code}.bin`，56 字节/条
+- **市场快照**: `store/market.mv.db` → `daily_chunk`（每交易日一个打包 BLOB，
+  回测热路径主源，含价格/停牌/成交量/涨跌停区间；旧 `stock_daily_meta` 仅回退读取）
 - **诊断历史**: `store/diagnosis/history/{market}_{code}.jsonl`（按股追加）
 - **诊断索引**: `store/diagnosis/index/{market}_{style}.jsonl`（按风格，跨股查询）
 - **记忆/反思**: `store/diagnosis/memory/{code}_{style}.json`

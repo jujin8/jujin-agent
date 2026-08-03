@@ -317,6 +317,7 @@ public final class AnalysisBatchHandlers {
         private final ScoringSignalProviderFactory scoringSignalProviderFactory;
         private final KlineMarketDataAccessFactory klineMarketDataAccessFactory;
         private final com.jujin.freeway.ioc.EventBus eventBus;
+        private final java.nio.file.Path appDir;
 
         public BacktestRun(@Inject BacktestEngine engine,
                            @Inject BacktestSerializer serializer,
@@ -325,7 +326,8 @@ public final class AnalysisBatchHandlers {
                            @Inject BatchDiagnosisService batchService,
                            @Inject ScoringSignalProviderFactory scoringSignalProviderFactory,
                            @Inject KlineMarketDataAccessFactory klineMarketDataAccessFactory,
-                           @Inject com.jujin.freeway.ioc.EventBus eventBus) {
+                           @Inject com.jujin.freeway.ioc.EventBus eventBus,
+                           @Inject("appDir") java.nio.file.Path appDir) {
             this.engine = engine;
             this.serializer = serializer;
             this.sectorRSService = sectorRSService;
@@ -334,6 +336,7 @@ public final class AnalysisBatchHandlers {
             this.scoringSignalProviderFactory = scoringSignalProviderFactory;
             this.klineMarketDataAccessFactory = klineMarketDataAccessFactory;
             this.eventBus = eventBus;
+            this.appDir = appDir;
         }
 
         @Override public void handle(HttpContext ctx) throws Exception {
@@ -393,10 +396,10 @@ public final class AnalysisBatchHandlers {
                             StrategyParams.aigu().trade(), StrategyParams.aigu().timing()));
 
                     var provMap = Map.<StrategyDef, ScoringSignalProvider>of(
-                        StrategyDef.VALUE, scoringSignalProviderFactory.create(strategies.get(StrategyDef.VALUE)),
-                        StrategyDef.GARP, scoringSignalProviderFactory.create(strategies.get(StrategyDef.GARP)),
-                        StrategyDef.MOMENTUM, scoringSignalProviderFactory.create(strategies.get(StrategyDef.MOMENTUM)),
-                        StrategyDef.AIGU, scoringSignalProviderFactory.create(strategies.get(StrategyDef.AIGU)));
+                        StrategyDef.VALUE, scoringSignalProviderFactory.create(strategies.get(StrategyDef.VALUE)).withAppDir(appDir),
+                        StrategyDef.GARP, scoringSignalProviderFactory.create(strategies.get(StrategyDef.GARP)).withAppDir(appDir),
+                        StrategyDef.MOMENTUM, scoringSignalProviderFactory.create(strategies.get(StrategyDef.MOMENTUM)).withAppDir(appDir),
+                        StrategyDef.AIGU, scoringSignalProviderFactory.create(strategies.get(StrategyDef.AIGU)).withAppDir(appDir));
 
                     var multiProvider = new MultiStrategySignalProvider(multiCfg, strategies, provMap);
                     var multiBench = "000905";  // 中证500 作为多策略基准
@@ -448,7 +451,7 @@ public final class AnalysisBatchHandlers {
                     BacktestConfig.DEFAULT_MIN_COMMISSION,
             BacktestConfig.DEFAULT_TRANSFER_FEE);
 
-                var provider = scoringSignalProviderFactory.create(tradingStrategy);
+                var provider = scoringSignalProviderFactory.create(tradingStrategy).withAppDir(appDir);
                 boolean contrarian = "value".equals(strategyId);
                 var portfolio = new PortfolioManagerImpl(config.initialCapital(),
                     StrategyParams.defaultsFor(strategyId).trade().singleMaxPct() / 100.0,

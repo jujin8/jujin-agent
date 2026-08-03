@@ -8,6 +8,7 @@ import com.jujin.agent.data.StockInfoIndex;
 import com.jujin.agent.data.TradingCalendar;
 import com.jujin.agent.data.db.FinDataStore;
 import com.jujin.agent.data.db.KlineStore;
+import com.jujin.agent.data.db.MarketDailyStore;
 import com.jujin.agent.data.db.PrecomputedFactorStore;
 import com.jujin.agent.data.db.PrecomputedFactorStore.MarketContextRow;
 import com.jujin.freeway.ioc.annotation.Inject;
@@ -89,6 +90,7 @@ public final class FactorPrecomputeService {
     private final KlineStore klineStore;
     private final FinDataStore finDataStore;
     private final PrecomputedFactorStore store;
+    private final MarketDailyStore marketStore;
     private final SectorHeatService sectorHeatService;
     private final SectorRSService sectorRSService;
     private final TechPrecomputeService techPrecomputeService;
@@ -99,6 +101,7 @@ public final class FactorPrecomputeService {
                                     KlineStore klineStore,
                                     FinDataStore finDataStore,
                                     PrecomputedFactorStore store,
+                                    MarketDailyStore marketStore,
                                     SectorHeatService sectorHeatService,
                                     SectorRSService sectorRSService,
                                     TechPrecomputeService techPrecomputeService) {
@@ -107,6 +110,7 @@ public final class FactorPrecomputeService {
         this.klineStore = klineStore;
         this.finDataStore = finDataStore;
         this.store = store;
+        this.marketStore = marketStore;
         this.sectorHeatService = sectorHeatService;
         this.sectorRSService = sectorRSService;
         this.techPrecomputeService = techPrecomputeService;
@@ -360,7 +364,8 @@ public final class FactorPrecomputeService {
                 LOG.warn("Failed to compute market context for {}: {}", d, e.getMessage());
             }
         }
-        store.upsertMarketContextBatch(rows);
+        if (marketStore != null) marketStore.upsertMarketContextBatch(rows);
+        else store.upsertMarketContextBatch(rows);
         LOG.info("Market context done: {} trading days", count);
     }
 
@@ -466,29 +471,34 @@ public final class FactorPrecomputeService {
         var writerCount = new AtomicLong(0);
         var writer = Thread.ofPlatform().name("pref-writer").daemon(true).start(() -> {
             var factorBatch = new ArrayList<PrecomputedFactorStore.FactorRow>();
-            var metaBatch = new ArrayList<PrecomputedFactorStore.StockMetaRow>();
+            // 快照行按日期聚合，攒满后整体打包写入 market 库（chunk 设计）
+            var pendingSnapshots = new HashMap<LocalDate, ArrayList<MarketDailyStore.SnapshotRow>>();
+            int pendingSnapshotCount = 0;
             try {
                 while (true) {
                     StockResult r = queue.take();
                     if (r == POISON) break;
                     factorBatch.addAll(r.factors);
-                    metaBatch.addAll(r.metas);
                     if (factorBatch.size() >= WRITE_BATCH_SIZE) {
                         store.upsertFactorsBatch(factorBatch);
                         factorBatch.clear();
                     }
-                    if (metaBatch.size() >= WRITE_BATCH_SIZE) {
-                        store.upsertStockMetaBatch(metaBatch);
-                        metaBatch.clear();
+                    for (var row : r.snapshots) {
+                        pendingSnapshots.computeIfAbsent(row.asOf(), k -> new ArrayList<>()).add(row);
+                        pendingSnapshotCount++;
                     }
-                    writerCount.addAndGet(r.factors.size() + r.metas.size());
+                    if (pendingSnapshotCount >= 8000 || pendingSnapshots.size() >= 30) {
+                        flushChunks(pendingSnapshots);
+                        pendingSnapshotCount = 0;
+                    }
+                    writerCount.addAndGet(r.factors.size() + r.snapshots.size());
                 }
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
             } finally {
                 // 尾部残余批次（upsert*Batch 内部有 SQLException 逐条回退，不会抛出）
                 if (!factorBatch.isEmpty()) store.upsertFactorsBatch(factorBatch);
-                if (!metaBatch.isEmpty()) store.upsertStockMetaBatch(metaBatch);
+                flushChunks(pendingSnapshots);
             }
         });
 
@@ -566,9 +576,27 @@ public final class FactorPrecomputeService {
         }
     }
 
-    /** 一个股票在批次中的计算结果：因子行 + 元信息行。 */
+    /** 一个股票在批次中的计算结果：因子行 + 每日快照行。 */
     private record StockResult(List<PrecomputedFactorStore.FactorRow> factors,
-                               List<PrecomputedFactorStore.StockMetaRow> metas) {}
+                               List<MarketDailyStore.SnapshotRow> snapshots) {}
+
+    /** 把按日期聚合的快照行批量写入 market 库的 daily_chunk（每日期一个 BLOB）。 */
+    private void flushChunks(Map<LocalDate, ArrayList<MarketDailyStore.SnapshotRow>> pending) {
+        if (pending.isEmpty()) return;
+        if (marketStore == null) {
+            pending.clear();
+            return;
+        }
+        for (var e : pending.entrySet()) {
+            try {
+                marketStore.upsertDailyChunk(e.getKey(), e.getValue());
+            } catch (Exception ex) {
+                LOG.warn("flush daily chunk failed {} ({} rows): {}",
+                    e.getKey(), e.getValue().size(), ex.getMessage());
+            }
+        }
+        pending.clear();
+    }
 
     /**
      * 单股票批量计算 — 一只股票在所有交易日范围内的因子 + 每日元信息。
@@ -633,17 +661,17 @@ public final class FactorPrecomputeService {
         var batchResults = factorEngine.computeBatch(identity, actualDays, preloadedFunds,
             allBars, newsLines, fundFlowLines);
 
-        // 日期→{收盘价, 开盘价} 映射（同一份 K 线）
-        var priceMap = new HashMap<LocalDate, double[]>(allBars.size());
+        // 日期→K 线映射（同一份 K 线，快照行取 OHLCV/成交额，零二次 IO）
+        var barByDate = new HashMap<LocalDate, KLineBar>(allBars.size());
         for (var b : allBars) {
-            priceMap.put(b.date(), new double[]{b.close().doubleValue(), b.open().doubleValue()});
+            barByDate.put(b.date(), b);
         }
 
         String stockName = identity.name();
         boolean nameIsSt = isStStock(stockName);
 
         var factorRows = new ArrayList<PrecomputedFactorStore.FactorRow>();
-        var metaRows = new ArrayList<PrecomputedFactorStore.StockMetaRow>();
+        var snapshotRows = new ArrayList<MarketDailyStore.SnapshotRow>();
 
         for (LocalDate d : actualDays) {
             try {
@@ -657,20 +685,24 @@ public final class FactorPrecomputeService {
                     factorRows.add(new PrecomputedFactorStore.FactorRow(code, d, map, sf.available()));
                 }
 
-                // ── 每日元信息（内存二分判断，不再重读 K 线文件） ──
+                // ── 每日快照（内存二分判断，不再重读 K 线文件） ──
                 boolean tradeable = isTradeable(stockName, d, allBars);
                 boolean liquid = isLiquid(d, allBars);
-                var px = priceMap.get(d);
-                double closePx = px != null ? px[0] : 0;
-                double openPx = px != null ? px[1] : 0;
-                metaRows.add(new PrecomputedFactorStore.StockMetaRow(
-                    code, d, nameIsSt, tradeable, liquid, closePx, openPx));
+                var bar = barByDate.get(d);
+                if (bar != null) {
+                    snapshotRows.add(new MarketDailyStore.SnapshotRow(code, d,
+                        nameIsSt, tradeable, liquid,
+                        bar.close().doubleValue(), bar.open().doubleValue(),
+                        bar.high().doubleValue(), bar.low().doubleValue(),
+                        bar.volume(),
+                        bar.amount() != null ? bar.amount().doubleValue() : 0));
+                }
 
             } catch (Exception e) {
                 LOG.debug("computeStock {}@{}: {}", code, d, e.getMessage());
             }
         }
-        return new StockResult(factorRows, metaRows);
+        return new StockResult(factorRows, snapshotRows);
     }
 
     // ═══════════════════════════════════════════════════════════════

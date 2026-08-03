@@ -117,7 +117,7 @@ class MultiStrategyTest {
 
     /** 构造一个只提供评分不执行策略评估的 ScoringSignalProvider（复用其评分缓存）。 */
     private static ScoringSignalProvider fakeProvider(TradingStrategy strategy, List<StockScore> ranked) {
-        var p = new ScoringSignalProvider(strategy, null, null, null, null, null, null) {
+        var p = new ScoringSignalProvider(strategy, null, null, null, null, null, null, null) {
             @Override
             public List<com.jujin.agent.strategy.StockScore> getScores(LocalDate date) {
                 return ranked;

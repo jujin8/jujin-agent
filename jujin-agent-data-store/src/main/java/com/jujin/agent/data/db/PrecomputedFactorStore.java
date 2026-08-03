@@ -576,7 +576,7 @@ public final class PrecomputedFactorStore {
         return result;
     }
 
-    static String serializeSectorHeat(Map<String, Double> sectorHeat) {
+    public static String serializeSectorHeat(Map<String, Double> sectorHeat) {
         if (sectorHeat == null || sectorHeat.isEmpty()) return "[]";
         var sb = new StringBuilder(256);
         sb.append('[');
@@ -593,7 +593,7 @@ public final class PrecomputedFactorStore {
         return sb.toString();
     }
 
-    static Map<String, Double> deserializeSectorHeat(String json) {
+    public static Map<String, Double> deserializeSectorHeat(String json) {
         if (json == null || json.isBlank() || json.equals("[]")) return Map.of();
         // 简单 JSON 数组解析: [{"name":"...","changePct":...},...]
         Map<String, Double> result = new HashMap<>();

@@ -109,7 +109,8 @@ public final class FactorEngine {
         var bars = klineStore.query(stock.code(), Market.CN, KlineStore.Period.DAILY,
             asOf.minusDays(LOOKBACK_CALENDAR_DAYS), asOf);
         var fundLines = finDataStore.queryHistory(stock.code(), asOf, 90, 16);
-        fundamentalsRefreshService.ensureFresh(stock.code());
+        // cacheOnly 契约：预计算/回测补算只用本地缓存，不发网络请求
+        if (!cacheOnly) fundamentalsRefreshService.ensureFresh(stock.code());
 
         WindowStats stats = null;
         double[] closeArr = null, highArr = null, lowArr = null, volArr = null;

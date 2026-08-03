@@ -32,7 +32,9 @@
 │   ├── profiles/{uid}.json            # 投资画像
 │   ├── portfolio.json                 # 虚拟持仓
 │   ├── alerts.json                    # 价格预警
-│   ├── fundamentals.mv.db             # H2 数据库 (基本面+预计算+回测)
+│   ├── fundamentals.mv.db             # H2 数据库 (L1 基本面 fin_data)
+│   ├── precomputed.mv.db              # H2 数据库 (L2 因子/技术指标)
+│   ├── market.mv.db                   # H2 数据库 (每日市场快照 daily_chunk，回测热数据)
 │   └── fundamentals.lock.db           # H2 锁文件
 │
 ├── runtime/                    # 瞬态 — 进程生命周期 / 24h TTL

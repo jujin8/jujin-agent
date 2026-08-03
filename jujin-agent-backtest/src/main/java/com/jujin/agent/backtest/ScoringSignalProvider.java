@@ -18,6 +18,7 @@ import com.jujin.agent.data.StockInfoIndex;
 import com.jujin.agent.data.TradingCalendar;
 import com.jujin.agent.data.db.FinDataStore;
 import com.jujin.agent.data.db.KlineStore;
+import com.jujin.agent.data.db.MarketDailyStore;
 import com.jujin.agent.data.db.PrecomputedFactorStore;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -58,7 +59,14 @@ public class ScoringSignalProvider implements SignalProvider {
     private final FinDataStore finDataStore;
     private final SectorHeatService sectorHeatService;
     private final PrecomputedFactorStore precomputedStore;
+    private final MarketDailyStore marketStore;
     private final FactorEngine factorEngine;
+
+    /** 评分磁盘缓存格式版本 — 因子集合/评分结构变化时整体失效。 */
+    private static final String SCORE_CACHE_VERSION = "v1-" + Integer.toHexString(
+        java.util.Arrays.hashCode(
+            java.util.Arrays.stream(Factor.values())
+                .map(Factor::name).sorted().toArray(String[]::new)));
 
     /** 评分刷新间隔（交易日），可配置。动量 5天/价值 20天/GARP 10天 */
     private int scoreRefreshInterval = 5;
@@ -70,6 +78,15 @@ public class ScoringSignalProvider implements SignalProvider {
     private volatile LocalDate scoreCacheDate;
     private volatile List<StockScore> scoreCache;
 
+    /** 基本面查询缓存（跨刷新复用）：key = code|yyyy-MM（财报发布滞后 90 天，月内不变）。 */
+    private final java.util.Map<String, List<String>> fundCache = new ConcurrentHashMap<>();
+
+    /** 已确认永久缺失的因子（实时补算后仍 0 命中 → 本回测内不再重试）。 */
+    private final java.util.Set<Factor> permanentlyMissing = ConcurrentHashMap.newKeySet();
+
+    /** 本回测内已尝试过实时补算的因子（无论是否成功，每因子最多补算一次）。 */
+    private final java.util.Set<Factor> attemptedThisRun = ConcurrentHashMap.newKeySet();
+
     /** 应用根目录，非 null 时启用磁盘缓存。 */
     private java.nio.file.Path appDir;
 
@@ -78,6 +95,7 @@ public class ScoringSignalProvider implements SignalProvider {
                                   FinDataStore finDataStore,
                                   SectorHeatService sectorHeatService,
                                   PrecomputedFactorStore precomputedStore,
+                                  MarketDailyStore marketStore,
                                   FactorEngine factorEngine) {
         this.strategy = strategy;
         this.stockInfoIndex = stockInfoIndex;
@@ -85,6 +103,7 @@ public class ScoringSignalProvider implements SignalProvider {
         this.finDataStore = finDataStore;
         this.sectorHeatService = sectorHeatService;
         this.precomputedStore = precomputedStore;
+        this.marketStore = marketStore;
         this.factorEngine = factorEngine;
     }
 
@@ -104,9 +123,12 @@ public class ScoringSignalProvider implements SignalProvider {
     /** 创建新实例同时继承数据依赖 — 供回测引擎多日期复用。 */
     public ScoringSignalProvider freshCopy() {
         var copy = new ScoringSignalProvider(strategy, stockInfoIndex,
-            klineStore, finDataStore, sectorHeatService, precomputedStore, factorEngine);
+            klineStore, finDataStore, sectorHeatService, precomputedStore, marketStore, factorEngine);
         copy.appDir = this.appDir;
         copy.scoreRefreshInterval = this.scoreRefreshInterval;  // 历史缺陷：漏拷刷新间隔
+        copy.fundCache.putAll(this.fundCache);
+        copy.permanentlyMissing.addAll(this.permanentlyMissing);
+        copy.attemptedThisRun.addAll(this.attemptedThisRun);
         return copy;
     }
 
@@ -133,6 +155,8 @@ public class ScoringSignalProvider implements SignalProvider {
             if (ranked == null) {
                 ranked = computeScoresAsOf(date);
                 saveToDisk(date, ranked);
+            } else {
+                ranked = resortByStrategy(ranked);
             }
             scoreCacheDate = date;
             scoreCache = ranked;
@@ -150,6 +174,45 @@ public class ScoringSignalProvider implements SignalProvider {
         return count;
     }
 
+    /** 磁盘缓存可能由其他策略生成 → 按当前策略分重排，保证 ranked 顺序语义。 */
+    private List<StockScore> resortByStrategy(List<StockScore> scores) {
+        var def = strategy.definition();
+        var copy = new ArrayList<StockScore>(scores);
+        copy.sort((a, b) -> {
+            int cmp = Double.compare(strategyScore(b, def), strategyScore(a, def));
+            return cmp != 0 ? cmp : a.code().compareTo(b.code());
+        });
+        return copy;
+    }
+
+    private static double strategyScore(StockScore s, StrategyDef def) {
+        return switch (def) {
+            case VALUE -> s.valueScore();
+            case MOMENTUM -> s.momentumScore();
+            case GARP -> s.garpScore();
+            case AIGU -> s.aiguScore();
+        };
+    }
+
+    /** 元信息预筛：market 库 chunk 优先，迁移前历史回退预计算库。 */
+    private Map<String, PrecomputedFactorStore.MetaRow> loadMetaForDate(LocalDate asOf) {
+        if (marketStore != null) {
+            var rows = marketStore.getDailyChunk(asOf).orElse(null);
+            if (rows != null) {
+                var result = new HashMap<String, PrecomputedFactorStore.MetaRow>(rows.size());
+                for (var e : rows.entrySet()) {
+                    var r = e.getValue();
+                    result.put(e.getKey(),
+                        new PrecomputedFactorStore.MetaRow(r.isSt(), r.tradeable(), r.liquid()));
+                }
+                return result;
+            }
+        }
+        return precomputedStore != null
+            ? precomputedStore.getAllMetaForDate(asOf)
+            : Map.of();
+    }
+
     // ═══════════════════════════════════════════════════════════════
     // 磁盘缓存
     // ═══════════════════════════════════════════════════════════════
@@ -157,8 +220,19 @@ public class ScoringSignalProvider implements SignalProvider {
     /** 从磁盘加载指定日期的评分结果。无文件或解析失败返回 null。 */
     private List<StockScore> loadFromDisk(LocalDate date) {
         if (appDir == null) return null;
-        var file = appDir.resolve("outputs/batch/scores-" + date + ".jsonl");
-        if (!java.nio.file.Files.exists(file)) return null;
+        var dir = appDir.resolve("outputs/batch");
+        java.nio.file.Path file = null;
+        try (var stream = java.nio.file.Files.list(dir)) {
+            String prefix = "scores-" + date + "-";
+            file = stream
+                .filter(p -> p.getFileName().toString().startsWith(prefix)
+                    && p.getFileName().toString().endsWith(".jsonl"))
+                .max(java.util.Comparator.comparingLong(p -> p.toFile().lastModified()))
+                .orElse(null);
+        } catch (Exception e) {
+            return null;
+        }
+        if (file == null) return null;
         try {
             var lines = java.nio.file.Files.readAllLines(file);
             var scores = new java.util.ArrayList<StockScore>(lines.size());
@@ -186,7 +260,7 @@ public class ScoringSignalProvider implements SignalProvider {
         try {
             var dir = appDir.resolve("outputs/batch");
             java.nio.file.Files.createDirectories(dir);
-            var file = dir.resolve("scores-" + date + ".jsonl");
+            var file = dir.resolve("scores-" + date + "-" + SCORE_CACHE_VERSION + ".jsonl");
             var sb = new StringBuilder(scores.size() * 120);
             for (var s : scores)
                 sb.append(com.jujin.freeway.commons.json.JsonUtils.stringify(s.toJson())).append('\n');
@@ -293,7 +367,9 @@ public class ScoringSignalProvider implements SignalProvider {
         }
         var missing = new ArrayList<Factor>();
         for (var e : missingCount.entrySet()) {
-            if (e.getValue() > total * 0.3) {  // 超过30%股票缺失 → 全局补算
+            if (!permanentlyMissing.contains(e.getKey())
+                && !attemptedThisRun.contains(e.getKey())
+                && e.getValue() > total * 0.3) {  // 超过30%股票缺失 → 全局补算
                 missing.add(e.getKey());
                 LOG.warn("因子 {} 缺失率 {}/{} ({:.0f}%)",
                     e.getKey().name(), e.getValue(), total, e.getValue() * 100.0 / total);
@@ -304,16 +380,37 @@ public class ScoringSignalProvider implements SignalProvider {
         LOG.warn("H2 缺 {} 个因子({}), 实时补算...", missing.size(),
             missing.stream().map(Factor::name).limit(5).toList());
         int filled = 0;
-        for (var e : allFactors.entrySet()) {
-            try {
-                var id = stockInfoIndex.getIdentity(e.getKey());
-                if (id == null) continue;
-                var sf = factorEngine.compute(id, asOf);
-                for (Factor f : missing) if (sf.has(f)) e.getValue().put(f.name(), sf.get(f));
-                filled++;
-            } catch (Exception ignored) {}
+        var filledPerFactor = new HashMap<Factor, Integer>();
+        // 回测补算只用本地缓存，绝不触发网络拉取（FundamentalsRefreshService 等）
+        factorEngine.setCacheOnly(true);
+        try {
+            for (var e : allFactors.entrySet()) {
+                try {
+                    var id = stockInfoIndex.getIdentity(e.getKey());
+                    if (id == null) continue;
+                    var sf = factorEngine.compute(id, asOf);
+                    for (Factor f : missing) {
+                        if (sf.has(f)) {
+                            e.getValue().put(f.name(), sf.get(f));
+                            filledPerFactor.merge(f, 1, Integer::sum);
+                        }
+                    }
+                    filled++;
+                } catch (Exception ignored) {}
+            }
+        } finally {
+            factorEngine.setCacheOnly(false);
         }
         LOG.info("实时补算完成: {} 只", filled);
+        // 每因子本回测只补算一次：完全补不上 → 永久缺失记忆（FLOW/打板等无源因子）；
+        // 部分补得上也先跳过后续刷新（预计算补齐数据后，下次回测会重新尝试）
+        for (Factor f : missing) {
+            attemptedThisRun.add(f);
+            if (filledPerFactor.getOrDefault(f, 0) == 0) {
+                permanentlyMissing.add(f);
+                LOG.info("因子 {} 已标记永久缺失，后续刷新跳过", f.name());
+            }
+        }
 
         // 回写 H2: 加速后续回测
         if (filled > 0 && precomputedStore != null) {
@@ -333,8 +430,7 @@ public class ScoringSignalProvider implements SignalProvider {
     private java.util.Queue<Map.Entry<StockScore, Double>> runParallelScoring(
             List<Map.Entry<String, Map<String, Double>>> entries, StrategyDef def, LocalDate asOf) {
         // 一次性预加载全市场元信息，避免每只股票独立查库/K线文件
-        var metaAll = precomputedStore != null ? precomputedStore.getAllMetaForDate(asOf) : Map.<String, PrecomputedFactorStore.MetaRow>of();
-        var fundCache = new ConcurrentHashMap<String, List<String>>();
+        var metaAll = loadMetaForDate(asOf);
         var scored = new ConcurrentLinkedQueue<Map.Entry<StockScore, Double>>();
         try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
             for (var entry : entries) {
@@ -359,7 +455,7 @@ public class ScoringSignalProvider implements SignalProvider {
     /** 对单只股票执行因子→评分，元信息/流动性已在 {@link #runParallelScoring} 预滤。 */
     private AbstractMap.SimpleEntry<StockScore, Double> scoreOneStock(
             String code, Map<String, Double> rawFactors, StrategyDef def, LocalDate asOf,
-            ConcurrentHashMap<String, List<String>> fundCache) {
+            Map<String, List<String>> fundCache) {
         try {
             var identity = stockInfoIndex.getIdentity(code);
             if (identity == null) return null;
@@ -367,7 +463,9 @@ public class ScoringSignalProvider implements SignalProvider {
             // 一次查询基本面数据，三个闸门复用
             List<String> fundLines = null;
             if (def == StrategyDef.VALUE || def == StrategyDef.MOMENTUM) {
-                fundLines = fundCache.computeIfAbsent(code, k -> finDataStore.queryHistory(k, asOf, 90, 8));
+                String key = code + "|" + asOf.getYear() + "-" + asOf.getMonthValue();
+                fundLines = fundCache.computeIfAbsent(key,
+                    k -> finDataStore.queryHistory(code, asOf, 90, 8));
             }
             if (def == StrategyDef.VALUE) {
                 if (!qualityGateOk(fundLines)) return null;

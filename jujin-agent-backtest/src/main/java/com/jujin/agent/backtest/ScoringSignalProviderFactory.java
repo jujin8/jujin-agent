@@ -5,6 +5,7 @@ import com.jujin.agent.backtest.StrategyParams;
 import com.jujin.agent.data.StockInfoIndex;
 import com.jujin.agent.data.db.FinDataStore;
 import com.jujin.agent.data.db.KlineStore;
+import com.jujin.agent.data.db.MarketDailyStore;
 import com.jujin.agent.data.db.PrecomputedFactorStore;
 import com.jujin.agent.strategy.FactorEngine;
 import com.jujin.agent.strategy.SectorHeatService;
@@ -22,6 +23,7 @@ public final class ScoringSignalProviderFactory {
     private final FinDataStore finDataStore;
     private final SectorHeatService sectorHeatService;
     private final PrecomputedFactorStore precomputedStore;
+    private final MarketDailyStore marketStore;
     private final FactorEngine factorEngine;
 
     @Inject
@@ -30,18 +32,20 @@ public final class ScoringSignalProviderFactory {
                                          FinDataStore finDataStore,
                                          SectorHeatService sectorHeatService,
                                          PrecomputedFactorStore precomputedStore,
+                                         MarketDailyStore marketStore,
                                          FactorEngine factorEngine) {
         this.stockInfoIndex = stockInfoIndex;
         this.klineStore = klineStore;
         this.finDataStore = finDataStore;
         this.sectorHeatService = sectorHeatService;
         this.precomputedStore = precomputedStore;
+        this.marketStore = marketStore;
         this.factorEngine = factorEngine;
     }
 
     public ScoringSignalProvider create(TradingStrategy strategy) {
         return new ScoringSignalProvider(strategy, stockInfoIndex, klineStore,
-            finDataStore, sectorHeatService, precomputedStore, factorEngine)
+            finDataStore, sectorHeatService, precomputedStore, marketStore, factorEngine)
             .withScoreRefreshInterval(
                 StrategyParams.defaultsFor(strategy.definition().id()).factor().scoreRefreshInterval());
     }
