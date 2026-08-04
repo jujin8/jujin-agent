@@ -232,6 +232,8 @@ public final class StockInfoIndex {
                     String exchangeStr = obj.getString("exchange");
                     String boardStr = obj.getString("board");
                     String area = obj.getString("area");
+                    // 主命名空间为指数数据、股票从未采集 → 不进交易宇宙（见 IndexCatalog）
+                    if (IndexCatalog.isCnStockAbsent(code)) continue;
 
                     Exchange exchange = (exchangeStr != null)
                         ? Exchange.valueOf(exchangeStr) : Exchange.detect(code);
@@ -275,6 +277,7 @@ public final class StockInfoIndex {
                     String name = item.getString("f14");
                     String area = item.getString("f15");
                     if (code == null || name == null || code.isBlank() || name.isBlank()) continue;
+                    if (IndexCatalog.isCnStockAbsent(code)) continue;
                     Market market = Market.detect(code);
                     if (area == null) area = "";
                     entries.add(new CoreEntry(code, name, market,

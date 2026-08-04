@@ -371,7 +371,7 @@ public final class FactorPrecomputeService {
 
     private MarketContextRow computeMarketContext(LocalDate date,
                                                    Map<String, Double> sectorHeat) {
-        var bars = klineStore.query("000905", Market.CN, KlineStore.Period.DAILY,
+        var bars = klineStore.queryIndex("000905", Market.CN, KlineStore.Period.DAILY,
             date.minusDays(400), date);
 
         double timingScore = TimingScoreUtil.score(bars);
@@ -469,11 +469,13 @@ public final class FactorPrecomputeService {
         // 新实现内存占用 O(批次)，且计算与写入流水线并行。
         var queue = new LinkedBlockingQueue<StockResult>(32);
         var writerCount = new AtomicLong(0);
+        var writerError = new java.util.concurrent.atomic.AtomicReference<String>();
         var writer = Thread.ofPlatform().name("pref-writer").daemon(true).start(() -> {
             var factorBatch = new ArrayList<PrecomputedFactorStore.FactorRow>();
-            // 快照行按日期聚合，攒满后整体打包写入 market 库（chunk 设计）
-            var pendingSnapshots = new HashMap<LocalDate, ArrayList<MarketDailyStore.SnapshotRow>>();
-            int pendingSnapshotCount = 0;
+            // 快照行按日期聚合，全量驻留内存（7.5M 行 ≈ 1GB），
+            // 全部股票算完后一次性写 chunk —— 历史缺陷：分批 MERGE 覆盖同一日期
+            // 会丢掉前批行（928/954 天 chunk <1000 行），必须最后整体写
+            var chunkAccum = new HashMap<LocalDate, ArrayList<MarketDailyStore.SnapshotRow>>();
             try {
                 while (true) {
                     StockResult r = queue.take();
@@ -484,21 +486,27 @@ public final class FactorPrecomputeService {
                         factorBatch.clear();
                     }
                     for (var row : r.snapshots) {
-                        pendingSnapshots.computeIfAbsent(row.asOf(), k -> new ArrayList<>()).add(row);
-                        pendingSnapshotCount++;
-                    }
-                    if (pendingSnapshotCount >= 8000 || pendingSnapshots.size() >= 30) {
-                        flushChunks(pendingSnapshots);
-                        pendingSnapshotCount = 0;
+                        chunkAccum.computeIfAbsent(row.asOf(), k -> new ArrayList<>(4096)).add(row);
                     }
                     writerCount.addAndGet(r.factors.size() + r.snapshots.size());
                 }
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
+            } catch (Throwable t) {
+                // 写入失败必须 fail-fast：否则生产者永久阻塞在队列上，主线程 join 永不返回
+                writerError.set(t.getMessage());
+                LOG.error("预计算 writer 线程失败: {}", t.getMessage(), t);
             } finally {
                 // 尾部残余批次（upsert*Batch 内部有 SQLException 逐条回退，不会抛出）
-                if (!factorBatch.isEmpty()) store.upsertFactorsBatch(factorBatch);
-                flushChunks(pendingSnapshots);
+                try {
+                    if (!factorBatch.isEmpty()) store.upsertFactorsBatch(factorBatch);
+                    writeChunks(chunkAccum);
+                } catch (Throwable t) {
+                    if (writerError.get() == null) {
+                        writerError.set(t.getMessage());
+                        LOG.error("预计算 writer 收尾失败: {}", t.getMessage(), t);
+                    }
+                }
             }
         });
 
@@ -535,7 +543,11 @@ public final class FactorPrecomputeService {
                     Thread.currentThread().setName("pref-" + taskCode);
                     var result = computeStock(taskCode, tradingDays, fundCache.get(taskCode));
                     try {
-                        queue.put(result);   // 队列满时背压，writer 慢则计算端阻塞，内存不会堆积
+                        // 队列满时背压（writer 慢则计算端阻塞，内存不会堆积）；
+                        // writer 失败时不再阻塞，直接放弃本股结果，让主线程尽快收尾报错
+                        while (!queue.offer(result, 2, TimeUnit.SECONDS)) {
+                            if (writerError.get() != null) return;
+                        }
                     } catch (InterruptedException e) {
                         Thread.currentThread().interrupt();
                     }
@@ -562,13 +574,18 @@ public final class FactorPrecomputeService {
 
         // 全部计算完成 → 通知 writer 收尾并等待落盘完成
         try {
-            queue.put(POISON);
-            writer.join();
+            while (!queue.offer(POISON, 2, TimeUnit.SECONDS)) {
+                if (writerError.get() != null) break;
+            }
+            writer.join(30_000);
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             LOG.warn("precompute interrupted while flushing writer: {}", e.getMessage());
         }
         LOG.info("H2 write done ({} rows, streaming)", writerCount.get());
+        if (writerError.get() != null) {
+            throw new IllegalStateException("预计算写入失败: " + writerError.get());
+        }
         } finally {
             factorEngine.setCacheOnly(false);  // 恢复正常模式
             PrecomputeGlobals.step("factor").running = false;
@@ -580,22 +597,28 @@ public final class FactorPrecomputeService {
     private record StockResult(List<PrecomputedFactorStore.FactorRow> factors,
                                List<MarketDailyStore.SnapshotRow> snapshots) {}
 
-    /** 把按日期聚合的快照行批量写入 market 库的 daily_chunk（每日期一个 BLOB）。 */
-    private void flushChunks(Map<LocalDate, ArrayList<MarketDailyStore.SnapshotRow>> pending) {
+    /** 把按日期聚合的全量快照行一次性写入 market 库的 daily_chunk（每日期一个 BLOB）。 */
+    private void writeChunks(Map<LocalDate, ArrayList<MarketDailyStore.SnapshotRow>> pending) {
         if (pending.isEmpty()) return;
         if (marketStore == null) {
             pending.clear();
             return;
         }
-        for (var e : pending.entrySet()) {
+        var dates = new ArrayList<>(pending.keySet());
+        dates.sort(LocalDate::compareTo);
+        long totalRows = 0;
+        for (var rows : pending.values()) totalRows += rows.size();
+        for (var d : dates) {
+            var rows = pending.get(d);
             try {
-                marketStore.upsertDailyChunk(e.getKey(), e.getValue());
+                marketStore.upsertDailyChunk(d, rows);
             } catch (Exception ex) {
                 LOG.warn("flush daily chunk failed {} ({} rows): {}",
-                    e.getKey(), e.getValue().size(), ex.getMessage());
+                    d, rows.size(), ex.getMessage());
             }
         }
         pending.clear();
+        LOG.info("daily chunks written: {} days, {} rows", dates.size(), totalRows);
     }
 
     /**

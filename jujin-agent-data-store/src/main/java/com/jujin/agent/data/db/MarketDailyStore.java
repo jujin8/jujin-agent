@@ -108,7 +108,9 @@ public final class MarketDailyStore {
     /** 统一 JDBC URL — AppModule/迁移工具注册 NamedDatabase 时复用，避免两处漂移。 */
     public static String jdbcUrl(Path baseDir) {
         return "jdbc:h2:file:" + baseDir.resolve("store/market")
-            + ";AUTO_SERVER=TRUE;MODE=MySQL;TRACE_LEVEL_FILE=0";
+            // DB_CLOSE_DELAY=-1: 最后一个连接关闭后保持数据库打开，
+            // 避免连接池空闲销毁与直连批次关闭竞态触发关库（实测 writer 因此死锁）
+            + ";AUTO_SERVER=TRUE;DB_CLOSE_DELAY=-1;MODE=MySQL;TRACE_LEVEL_FILE=0";
     }
 
     private void ensureTables() {

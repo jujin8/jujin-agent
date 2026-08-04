@@ -34,6 +34,8 @@ public final class SectorHeatService {
     /** 板块热度缓存：板块名 → SectorEntry。TTL 由调用方控制。 */
     private volatile Map<String, SectorEntry> heatCache;
     private volatile LocalDate heatDate;
+    /** 板块文件签名（name:size:mtime），文件变化时整体失效重读。 */
+    private volatile String heatCacheSignature;
 
     /** 概念标签缓存: code → List<tag>。懒加载，首次访问时全量读入内存。 */
     private final ConcurrentHashMap<String, List<String>> conceptTagsCache = new ConcurrentHashMap<>();
@@ -121,15 +123,18 @@ public final class SectorHeatService {
     // ═══════════════════════════════════════════════════════════════
 
     private Map<String, SectorEntry> getLatestHeat() {
-        if (heatCache != null && heatDate != null
-            && heatDate.equals(LocalDate.now())) {
+        if (heatCache != null
+            && heatCacheSignature != null
+            && heatCacheSignature.equals(currentSectorSignature())) {
             return heatCache;
         }
         return loadHeat();
     }
 
     private Map<String, SectorEntry> loadHeat() {
-        if (heatCache != null && heatDate != null && heatDate.equals(LocalDate.now())) {
+        if (heatCache != null
+            && heatCacheSignature != null
+            && heatCacheSignature.equals(currentSectorSignature())) {
             return heatCache;
         }
         Map<String, SectorEntry> best = Map.of();
@@ -182,6 +187,7 @@ public final class SectorHeatService {
                 if (bestDate != null && (heatDate == null || !heatDate.isAfter(bestDate))) {
                     heatCache = best;
                     heatDate = bestDate;
+                    heatCacheSignature = currentSectorSignature();
                 }
             }
             LOG.debug("Sector heat loaded: {} sectors from {}", best.size(), bestDate);
@@ -189,6 +195,22 @@ public final class SectorHeatService {
             LOG.warn("Sector heat NOT loaded - no data found");
         }
         return heatCache != null ? heatCache : Map.of();
+    }
+
+    /** 板块目录文件签名 — 仅 stat，不读内容；文件增删/变化时返回不同值。 */
+    private String currentSectorSignature() {
+        var dir = marketDir.toFile();
+        if (!dir.exists() || !dir.isDirectory()) return "";
+        var files = dir.listFiles((d, n) -> n.endsWith(".jsonl"));
+        if (files == null || files.length == 0) return "";
+        Arrays.sort(files, Comparator.comparing(java.io.File::getName));
+        var sb = new StringBuilder(files.length * 48);
+        for (var f : files) {
+            sb.append(f.getName()).append(':')
+              .append(f.length()).append(':')
+              .append(f.lastModified()).append(';');
+        }
+        return sb.toString();
     }
 
     private Map<String, SectorEntry> parseSnapshot(JsonArray snapshot) {

@@ -233,7 +233,8 @@ public final class PrecomputedFactorStore {
 
     private String dbUrl() {
         return "jdbc:h2:file:" + System.getProperty("user.home")
-            + "/.jujin-agent/store/precomputed;AUTO_SERVER=TRUE;MODE=MySQL;TRACE_LEVEL_FILE=0";
+            // DB_CLOSE_DELAY=-1: 连接池空闲销毁与直连批次关闭的竞态会让会话数归零触发关库
+            + "/.jujin-agent/store/precomputed;AUTO_SERVER=TRUE;DB_CLOSE_DELAY=-1;MODE=MySQL;TRACE_LEVEL_FILE=0";
     }
 
     // ═══════════════════════════════════════════════════════════════

@@ -37,7 +37,8 @@ public final class AppModule implements ModuleEx {
         String appDir = System.getProperty("user.home") + "/.jujin-agent/store";
         var precomputedDb = DatabaseBuilder.from(
             PoolConfig.defaults(
-                "jdbc:h2:file:" + appDir + "/precomputed;AUTO_SERVER=TRUE;MODE=MySQL;TRACE_LEVEL_FILE=0",
+                "jdbc:h2:file:" + appDir
+                    + "/precomputed;AUTO_SERVER=TRUE;DB_CLOSE_DELAY=-1;MODE=MySQL;TRACE_LEVEL_FILE=0",
                 "sa", ""))
             .build();
         binder.contribute(NamedDatabase.class)

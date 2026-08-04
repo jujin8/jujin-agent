@@ -48,7 +48,7 @@ public final class MarketDailyMigrator {
     public static void migrate(Path appDir) throws Exception {
         String oldUrl = System.getProperty("migrate.oldUrl",
             "jdbc:h2:file:" + appDir.resolve("store/precomputed")
-                + ";AUTO_SERVER=TRUE;MODE=MySQL;TRACE_LEVEL_FILE=0");
+                + ";AUTO_SERVER=TRUE;DB_CLOSE_DELAY=-1;MODE=MySQL;TRACE_LEVEL_FILE=0");
         String marketUrl = System.getProperty("migrate.marketUrl",
             MarketDailyStore.jdbcUrl(appDir));
 

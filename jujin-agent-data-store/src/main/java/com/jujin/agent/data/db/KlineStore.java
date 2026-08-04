@@ -69,6 +69,9 @@ public final class KlineStore {
         Period(String s) { suffix = s; }
     }
 
+    /** 指数 K 线子目录 — 指数与股票严格分离，指数只作收益基准，不进交易宇宙。 */
+    public static final String INDEX_SUBDIR = "index";
+
     private final Path baseDir;
 
     public KlineStore(@Inject("appDir") Path baseDir) {
@@ -99,7 +102,18 @@ public final class KlineStore {
      *  <p>只读取日期范围内的记录，不做全文件读取。二分搜索定位于O(log n)。 */
     public List<KLineBar> query(String code, Market market, Period period,
                                 LocalDate from, LocalDate to) {
-        Path file = filePath(code, market, period);
+        return query(code, market, period, from, to, false);
+    }
+
+    /** 查询指数 K 线（独立子目录 {@code market/kline/{M}/index/}）。 */
+    public List<KLineBar> queryIndex(String code, Market market, Period period,
+                                     LocalDate from, LocalDate to) {
+        return query(code, market, period, from, to, true);
+    }
+
+    private List<KLineBar> query(String code, Market market, Period period,
+                                 LocalDate from, LocalDate to, boolean index) {
+        Path file = filePath(code, market, period, index);
         if (!Files.exists(file)) return List.of();
         try (var ch = FileChannel.open(file, StandardOpenOption.READ)) {
             long size = ch.size();
@@ -238,13 +252,23 @@ public final class KlineStore {
      * Always writes V2 (56-byte) format.
      */
     public int upsert(List<? extends KLineBar> bars, String code, Market market, Period period) {
+        return upsert(bars, code, market, period, false);
+    }
+
+    /** 写入指数 K 线（独立子目录，与股票文件互不干扰）。 */
+    public int upsertIndex(List<? extends KLineBar> bars, String code, Market market, Period period) {
+        return upsert(bars, code, market, period, true);
+    }
+
+    private int upsert(List<? extends KLineBar> bars, String code, Market market, Period period,
+                       boolean index) {
         if (bars.isEmpty()) return 0;
         // Read existing
         var existing = new TreeMap<LocalDate, KLineBar>();
-        Path file = filePath(code, market, period);
+        Path file = filePath(code, market, period, index);
         if (Files.exists(file)) {
             for (var b : query(code, market, period,
-                    LocalDate.ofEpochDay(0), LocalDate.now().plusDays(1)))
+                    LocalDate.ofEpochDay(0), LocalDate.now().plusDays(1), index))
                 existing.put(b.date(), b);
         }
         // Merge new
@@ -273,7 +297,14 @@ public final class KlineStore {
 
     /** Resolve file path with period suffix. Period.DAILY → no suffix. */
     public Path filePath(String code, Market market, Period period) {
-        return baseDir.resolve(market.name()).resolve(code + period.suffix + ".bin");
+        return filePath(code, market, period, false);
+    }
+
+    /** Resolve file path — index=true 时进入指数子目录。 */
+    public Path filePath(String code, Market market, Period period, boolean index) {
+        return baseDir.resolve(market.name())
+            .resolve(index ? INDEX_SUBDIR : "")
+            .resolve(code + period.suffix + ".bin");
     }
 
     /** Detect record size from file size. Returns 0 if unrecognized. */
