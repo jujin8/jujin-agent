@@ -190,7 +190,9 @@ public final class FundamentalsClient {
             if (date == null) continue;
             map.put(date, new BsEntry(
                 dbl(r, "DEBT_ASSET_RATIO"),
-                dbl(r, "CURRENT_RATIO"),
+                // 东财 RPT_DMSK_FN_BALANCE 的 CURRENT_RATIO 是百分比（813.55 = 8.14 倍），
+                // 不 ÷100 会得到 96% 股票饱和在 100 的退化因子
+                dbl(r, "CURRENT_RATIO") != null ? dbl(r, "CURRENT_RATIO") / 100.0 : null,
                 dbl(r, "TOTAL_ASSETS"),
                 dbl(r, "TOTAL_EQUITY")
             ));
