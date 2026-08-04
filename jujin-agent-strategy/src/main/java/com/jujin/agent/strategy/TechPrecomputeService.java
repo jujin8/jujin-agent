@@ -18,7 +18,7 @@ import java.util.concurrent.*;
 /**
  * 预处理 Step 2：技术指标。
  *
- * <p>MACD(12,26)、MACD(12,200)、RSI(14)、KDJ(9,3,3)、Bollinger(20,2)
+ * <p>MACD(12,26)、RSI(14)、Bollinger(20,2)
  * 从已缓存的 K 线算出后写入 {@link PrecomputedFactorStore}（与策略因子同表，
  * 通过 MERGE INTO 叠加）。由 {@link FactorPrecomputeService#precomputeAll}
  * 在 Step 1（策略因子）完成后自动触发。
@@ -30,9 +30,7 @@ import java.util.concurrent.*;
  * <h3>计算内容</h3>
  * <ul>
  *   <li>MACD_DIF(12,26) — 手算 EMA，DIF/Price [-3%,+3%] → 0-100</li>
- *   <li>MACD200_DIF(12,200) — 同上，需 200+ 根 K 线</li>
  *   <li>RSI(14) — 原生 0-100</li>
- *   <li>KDJ_K / KDJ_D(9,3,3) — 基于 {@link IndicatorCalc}，预算一次按日期查表</li>
  *   <li>BOLL_PCT_B / BOLL_WIDTH(20,2) — 同上</li>
  * </ul>
  */
@@ -190,15 +188,12 @@ public final class TechPrecomputeService {
         for (int i = 0; i < n; i++) prices[i] = allBars.get(i).close().doubleValue();
         var ema12 = emaSeries(prices, 12);
         var ema26 = emaSeries(prices, 26);
-        var ema200 = emaSeries(prices, 200);
         var rsi14 = rsiSeries(prices, 14);
 
-        // ── KDJ + Bollinger 按日期查表（预算一次）──
-        var kdjK = new HashMap<LocalDate, Double>();
-        var kdjD = new HashMap<LocalDate, Double>();
+        // ── Bollinger 按日期查表（预算一次）──
         var bollPctB = new HashMap<LocalDate, Double>();
         var bollWidth = new HashMap<LocalDate, Double>();
-        if (n >= 9) precomputeKdjBoll(allBars, kdjK, kdjD, bollPctB, bollWidth);
+        if (n >= 20) precomputeBollinger(allBars, bollPctB, bollWidth);
 
         // ── 逐日查表 ──
         var rows = new ArrayList<PrecomputedFactorStore.TechRow>();
@@ -211,20 +206,13 @@ public final class TechPrecomputeService {
                 if (idx >= 25) { // 26+ bars
                     double dif = ema12[idx] - ema26[idx];
                     if (prices[idx] > 0) {
-                        map.put(Factor.MACD_DIF.name(), clamp((dif / prices[idx] + 0.03) / 0.06 * 100));
-                    }
-                }
-                if (idx >= 199) { // 200+ bars
-                    double dif = ema12[idx] - ema200[idx];
-                    if (prices[idx] > 0) {
-                        map.put(Factor.MACD200_DIF.name(), clamp((dif / prices[idx] + 0.03) / 0.06 * 100));
+                        // 带宽 ±10%（原 ±3% 实测 30-50% 饱和，A 股 DIF/Price 分布更宽）
+                        map.put(Factor.MACD_DIF.name(), clamp((dif / prices[idx] + 0.10) / 0.20 * 100));
                     }
                 }
                 if (idx >= 14) { // 15+ bars
                     map.put(Factor.RSI.name(), rsi14[idx]);
                 }
-                if (kdjK.containsKey(d)) map.put(Factor.KDJ_K.name(), kdjK.get(d));
-                if (kdjD.containsKey(d)) map.put(Factor.KDJ_D.name(), kdjD.get(d));
                 if (bollPctB.containsKey(d)) map.put(Factor.BOLL_PCT_B.name(), bollPctB.get(d));
                 if (bollWidth.containsKey(d)) map.put(Factor.BOLL_WIDTH.name(), bollWidth.get(d));
 
@@ -237,11 +225,9 @@ public final class TechPrecomputeService {
 
         if (n < MAX_REQUIRED_BARS) {
             var missing = new ArrayList<String>();
-            if (n < 200) missing.add("MACD200_DIF(需200)");
             if (n < 26)  missing.add("MACD_DIF(需26)");
             if (n < 20)  missing.add("BOLL(需20)");
             if (n < 15)  missing.add("RSI(需15)");
-            if (n < 9)   missing.add("KDJ(需9)");
             LOG.warn("{}: 仅{}根K线，以下技术指标无法计算: {}", code, n, String.join(", ", missing));
         }
         return rows;
@@ -273,30 +259,13 @@ public final class TechPrecomputeService {
         }
     }
 
-    /** 从全量 K 线一次预算 KDJ + Bollinger，按日期填入四张 Map。 */
-    private static void precomputeKdjBoll(List<KLineBar> allBars,
-                                           Map<LocalDate, Double> kdjK,
-                                           Map<LocalDate, Double> kdjD,
-                                           Map<LocalDate, Double> bollPctB,
-                                           Map<LocalDate, Double> bollWidth) {
+    /** 从全量 K 线一次预算 Bollinger，按日期填入两张 Map。 */
+    private static void precomputeBollinger(List<KLineBar> allBars,
+                                            Map<LocalDate, Double> bollPctB,
+                                            Map<LocalDate, Double> bollWidth) {
         var closes = new ArrayList<BigDecimal>(allBars.size());
-        var highs = new ArrayList<BigDecimal>(allBars.size());
-        var lows = new ArrayList<BigDecimal>(allBars.size());
         for (var b : allBars) {
             closes.add(b.close());
-            highs.add(b.high());
-            lows.add(b.low());
-        }
-
-        // KDJ
-        var kdjPts = IndicatorCalc.kdj(highs, lows, closes);
-        for (int i = 0; i < allBars.size() && i < kdjPts.size(); i++) {
-            var p = kdjPts.get(i);
-            if (p.k() != null) {
-                var d = allBars.get(i).date();
-                kdjK.put(d, clamp(p.k().doubleValue()));
-                kdjD.put(d, clamp(p.d().doubleValue()));
-            }
         }
 
         // Bollinger

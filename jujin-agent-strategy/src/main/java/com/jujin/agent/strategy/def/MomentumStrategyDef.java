@@ -37,11 +37,10 @@ public final class MomentumStrategyDef {
         // 板块风口 (25%)
         w.put(Factor.SECTOR_HEAT, 0.10);
         w.put(Factor.MOMENTUM_LEADERSHIP, 0.08);
-        w.put(Factor.SECTOR_EARNINGS, 0.07);
-        // 核心: 趋势强度 (38%) — alpha主来源
-        w.put(Factor.MOMENTUM, 0.22);
+        w.put(Factor.EPS_GROWTH, 0.07);   // 原 SECTOR_EARNINGS（同源 netProfitYoy）合并
+        // 核心: 趋势强度 (38%) — alpha主来源（含原 MOMENTUM_CONFIRMED 0.09）
+        w.put(Factor.MOMENTUM, 0.31);
         w.put(Factor.PRICE52W, 0.10);
-        w.put(Factor.MOMENTUM_CONFIRMED, 0.09);
         w.put(Factor.MOMENTUM_ACCEL, 0.05);
         // 🆕 打板情绪: 短线辅助增强 (10% — 仅LIMIT_UP_HEAT有个股区分度, 其余转为条件缩放)
         w.put(Factor.LIMIT_UP_HEAT, 0.04);       // 唯一有个股区分度的打板因子
@@ -49,8 +48,7 @@ public final class MomentumStrategyDef {
         w.put(Factor.MOMENTUM_MOOD_ADJUSTED, 0.04); // 🆕 动量×打板情绪缩放(仅极端信号介入)
         // 技术指标 (15%)
         w.put(Factor.MACD_DIF, 0.05);
-        w.put(Factor.RSI, 0.05);
-        w.put(Factor.KDJ_K, 0.03);
+        w.put(Factor.RSI, 0.08);          // 原 KDJ_K 0.03 合并（同属短期振荡器）
         w.put(Factor.BOLL_PCT_B, 0.02);
         // 情绪+资金 (12%)
         w.put(Factor.SENTIMENT, 0.05);
@@ -59,7 +57,6 @@ public final class MomentumStrategyDef {
         // 量价背离不参与 — 动量策略不判断衰竭, 那是艾古的事
         // 不参与 — 去掉小市值偏好,让趋势本身说话
         w.put(Factor.REVENUE_SCALE, 0.0);
-        w.put(Factor.ASSET_SCALE, 0.0);
         // 不参与
         w.put(Factor.PE, 0.0);
         w.put(Factor.PB, 0.0);
@@ -71,13 +68,11 @@ public final class MomentumStrategyDef {
         w.put(Factor.STABILITY, 0.0);
         w.put(Factor.CURRENT_RATIO, 0.0);
         w.put(Factor.DEBT, 0.0);
-        w.put(Factor.EPS_GROWTH, 0.0);
         w.put(Factor.REV_GROWTH, 0.0);
         w.put(Factor.SECTOR_RS_ACCEL, 0.0);
         w.put(Factor.REVERSAL, 0.0);
         w.put(Factor.ACCUMULATION, 0.0);
         w.put(Factor.ROADMAP, 0.0);
-        w.put(Factor.KDJ_D, 0.0);
         w.put(Factor.BOLL_WIDTH, 0.0);
         return w;
     }

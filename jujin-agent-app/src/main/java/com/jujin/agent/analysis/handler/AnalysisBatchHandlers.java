@@ -720,8 +720,8 @@ public final class AnalysisBatchHandlers {
             var groups = new LinkedHashMap<String, Object>();
             for (var g : List.of(
                 Map.entry("AIGU", List.of(Factor.ROADMAP, Factor.ACCUMULATION, Factor.REVERSAL,
-                    Factor.PATTERN_123, Factor.COUNTER_STRIKE, Factor.VOL_PRICE_DIV)),
-                Map.entry("技术", List.of(Factor.MACD_DIF, Factor.RSI, Factor.KDJ_K, Factor.BOLL_PCT_B)),
+                    Factor.PATTERN_123, Factor.COUNTER_STRIKE, Factor.VOL_PRICE_DIR)),
+                Map.entry("技术", List.of(Factor.MACD_DIF, Factor.RSI, Factor.BOLL_PCT_B)),
                 Map.entry("动量", List.of(Factor.MOMENTUM, Factor.PRICE52W, Factor.VOLUME)),
                 Map.entry("资金情绪", List.of(Factor.FLOW, Factor.SENTIMENT)),
                 Map.entry("质量底线", List.of(Factor.TRUE_PROFIT, Factor.STABILITY, Factor.DEBT))

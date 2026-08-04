@@ -10,20 +10,20 @@ import java.util.Map;
  * 各自用带符号权重读取。
  *
  * <h3>缺失因子约定</h3>
- * 因子可能因基础数据不足而未计算（如 MACD200_DIF 需要 200+ 根 K 线，
+ * 因子可能因基础数据不足而未计算（如 ROADMAP 需要 250+ 根 K 线，
  * 刚上市股票不满足）。未计算的因子<strong>不会出现在 map 中</strong>
  * （H2 的 factors_json 里没有该 key），序列化回来后需用 {@link #has(Factor)}
  * 判断存在性，不要依赖 {@link #get(Factor)} 返回 50 来推断"有数据"。
  * <pre>{@code
  *   // ✅ 正确
- *   if (factors.has(Factor.MACD200_DIF)) {
- *       double macd = factors.get(Factor.MACD200_DIF);
- *       score += weight * (macd - 50);
+ *   if (factors.has(Factor.HORIZON_DIST)) {
+ *       double horizon = factors.get(Factor.HORIZON_DIST);
+ *       score += weight * (horizon - 50);
  *   }
  *
  *   // ❌ 错误：get 返回 NEUTRAL(50) 无法区分"有值=50"和"没算"
- *   double macd = factors.get(Factor.MACD200_DIF);
- *   score += weight * (macd - 50);  // 没算时也参与了
+ *   double horizon = factors.get(Factor.HORIZON_DIST);
+ *   score += weight * (horizon - 50);  // 没算时也参与了
  * }</pre>
  */
 public final class StockFactors {

@@ -62,11 +62,20 @@ public class ScoringSignalProvider implements SignalProvider {
     private final MarketDailyStore marketStore;
     private final FactorEngine factorEngine;
 
-    /** 评分磁盘缓存格式版本 — 因子集合/评分结构变化时整体失效。 */
-    private static final String SCORE_CACHE_VERSION = "v1-" + Integer.toHexString(
-        java.util.Arrays.hashCode(
-            java.util.Arrays.stream(Factor.values())
-                .map(Factor::name).sorted().toArray(String[]::new)));
+    /** 评分磁盘缓存格式版本 — 因子集合 + 四策略权重变化时整体失效。
+     *  <p>权重必须纳入：调因子权重后若复用旧缓存，分数仍是旧权重算的（结果错误）。
+     *  本次会话已手动删过一次缓存，此修复杜绝同类问题。 */
+    private static final String SCORE_CACHE_VERSION = "v2-" + Integer.toHexString(weightsHash());
+
+    private static int weightsHash() {
+        var parts = new java.util.ArrayList<String>();
+        for (var def : new StrategyDef[]{
+                StrategyDef.VALUE, StrategyDef.MOMENTUM, StrategyDef.GARP, StrategyDef.AIGU}) {
+            def.factorWeights().forEach((f, w) -> parts.add(def.id() + ":" + f.name() + "=" + w));
+        }
+        java.util.Collections.sort(parts);
+        return java.util.Arrays.hashCode(parts.toArray());
+    }
 
     /** 评分刷新间隔（交易日），可配置。动量 5天/价值 20天/GARP 10天 */
     private int scoreRefreshInterval = 5;

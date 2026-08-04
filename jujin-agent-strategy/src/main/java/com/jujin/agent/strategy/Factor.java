@@ -14,13 +14,13 @@ package com.jujin.agent.strategy;
  * 因子本身保持客观。
  *
  * <h3>缺失因子约定</h3>
- * 因子可能因基础数据不足未计算（如刚上市股票 K 线 &lt; 200 根无法算 MACD200_DIF）。
+ * 因子可能因基础数据不足未计算（如刚上市股票 K 线不足 250 根无法算 ROADMAP）。
  * 未计算的因子不会出现在 H2 的 {@code factors_json} 中，回测读回后
  * {@link StockFactors#has(Factor)} 返回 {@code false}。
  * 策略层应优先用 {@code has()} 判断存在性再取值：
  * <pre>{@code
- * if (factors.has(Factor.MACD200_DIF)) {
- *     score += w * (factors.get(Factor.MACD200_DIF) - 50);
+ * if (factors.has(Factor.HORIZON_DIST)) {
+ *     score += w * (factors.get(Factor.HORIZON_DIST) - 50);
  * }
  * }</pre>
  */
@@ -50,7 +50,6 @@ public enum Factor {
     MOMENTUM,    // 价格动量(中期收益/趋势) 强度: 越高涨势越强
     PRICE52W,    // 52周价位 强度: 越高越接近52周高
     VOLUME,      // 量能趋势 强度: 越高越放量
-    VOL_PRICE_DIV,// 量价背离 强度: 越高价量越反向(价涨量缩=衰竭,价跌量增=吸筹)
 
     // ── 情绪/资金/板块 (momentum/garp 轻+) ──
     SENTIMENT,   // 新闻情绪 强度: 越高越正面
@@ -61,7 +60,6 @@ public enum Factor {
     REVERSAL,      // 反者道之动: |动量−50| 极值 → 反转概率 强度: 越高越可能反转
     ACCUMULATION,  // 庄影吸筹: 缩量窄幅后放量突破 强度: 越高吸筹信号越强
     ROADMAP,       // 路线图阶段: 0=出货, 20=吸筹, 40=试盘, 60=洗盘, 80=主升 强度: 越高阶段越有利
-    ROADMAP_PEAK,  // 路线图峰值: 近3月ROADMAP曾达到的最高阶段 强度: 越高越可能已完成主升(高位出货风险)
     PATTERN_123,   // 一二三法则: 三段式推进结构完成度 强度: 越高越可能是第三波末端(反转前兆)
     COUNTER_STRIKE,// 多头逆击: 空头正盛时多头兜住抛压放量突破 强度: 越高逆击越强
     BEAR_STRIKE,   // 空头逆击/杀伤: 走势良好→放量不涨/放量长阴 强度: 越高空头杀伤越强(卖出信号)
@@ -76,18 +74,13 @@ public enum Factor {
 
     // ── 规模 (价值型偏好大公司=稳定性, 越大越好) ──
     REVENUE_SCALE,// 营收规模 log10 归一化 强度: 越高规模越大
-    ASSET_SCALE,  // 净资产规模 log10 归一化 强度: 越高规模越大
 
     // ── 深度质量 (12字段补全后新增) ──
     CASH_QUALITY,    // 现金质量 opCFps/eps 强度: 越高利润现金含量越高
     ASSET_TURNOVER,  // 资产周转率 revenue/totalAssets 强度: 越高运营越高效
-    EQUITY_MULTIPLIER,// 权益乘数 totalAssets/totalEquity 强度: 越高杠杆越大
-    ROA,             // 总资产收益率 netProfit/totalAssets 强度: 越高越好(不被杠杆扭曲)
     TRUE_PROFIT,     // 真实盈利: min(CASH_QUALITY, ROE) 强度: 两高才算高
-    SECTOR_EARNINGS, // 个股盈利增速(备用, netProfitYoy): 与 EPS_GROWTH 同源，已合并入GARP策略的EPS_GROWTH权重
 
     // ── 动量增强 (momentum +) ──
-    MOMENTUM_CONFIRMED,// 量价确认动量: MOMENTUM × (1 + (VOLUME-50)/100) 强度: 越高趋势越可靠
     MOMENTUM_ACCEL,    // 动量加速度: 20日动量−60日动量 强度: 越高趋势越加速
     MOMENTUM_LEADERSHIP,// 板块领导: MOMENTUM × SECTOR_HEAT/50 强度: 越高越是板块龙头
 
@@ -103,10 +96,7 @@ public enum Factor {
 
     // ── 技术指标（从 K 线计算，归一化 0-100）──
     MACD_DIF,    // MACD DIF(12,26): DIF/Price [-3%,+3%] → 0-100
-    MACD200_DIF, // MACD DIF(12,200): DIF/Price [-3%,+3%] → 0-100
     RSI,         // 14日 RSI (0-100)
-    KDJ_K,       // KDJ K 值 (0-100)
-    KDJ_D,       // KDJ D 值 (0-100)
     BOLL_PCT_B,  // Bollinger %B = (close-lower)/(upper-lower) × 100
     BOLL_WIDTH;  // Bollinger bandwidth % = (upper-lower)/middle × 100
 
@@ -162,7 +152,6 @@ public enum Factor {
         m.put(MOMENTUM, kline);
         m.put(PRICE52W, kline);
         m.put(VOLUME, kline);
-        m.put(VOL_PRICE_DIV, kline);
         // ── 情绪/资金 ──
         m.put(SENTIMENT, kline);
         m.put(FLOW, kline);
@@ -171,7 +160,6 @@ public enum Factor {
         m.put(REVERSAL, kline);
         m.put(ACCUMULATION, kline);
         m.put(ROADMAP, kline);
-        m.put(ROADMAP_PEAK, kline);
         m.put(PATTERN_123, kline);
         m.put(COUNTER_STRIKE, kline);
         m.put(BEAR_STRIKE, kline);
@@ -183,20 +171,15 @@ public enum Factor {
         m.put(HORIZON_DIST, kline);
         m.put(CONSOL_ZONE, kline);
         m.put(WAVE_POSITION, kline);
-        // ── 规模 ──
-        m.put(REVENUE_SCALE, fund);
-        m.put(ASSET_SCALE, fund);
+    // ── 规模 ──
+    m.put(REVENUE_SCALE, fund);
         // ── 深度质量 ──
-        m.put(CASH_QUALITY, fund);
-        m.put(ASSET_TURNOVER, fund);
-        m.put(EQUITY_MULTIPLIER, fund);
-        m.put(ROA, fund);
-        m.put(TRUE_PROFIT, klineFund);
-        m.put(SECTOR_EARNINGS, fund);
-        // ── 动量增强 ──
-        m.put(MOMENTUM_CONFIRMED, kline);
-        m.put(MOMENTUM_ACCEL, kline);
-        m.put(MOMENTUM_LEADERSHIP, kline);
+    m.put(CASH_QUALITY, fund);
+    m.put(ASSET_TURNOVER, fund);
+    m.put(TRUE_PROFIT, klineFund);
+    // ── 动量增强 ──
+    m.put(MOMENTUM_ACCEL, kline);
+    m.put(MOMENTUM_LEADERSHIP, kline);
         // ── 板块 RS ──
         m.put(SECTOR_RS_ACCEL, kline);
         // ── 打板/短线情绪（实时 API，无历史回放）──
@@ -205,14 +188,11 @@ public enum Factor {
         m.put(BOARD_HEIGHT, limitUp);
         m.put(THEME_ALIGNMENT, limitUp);
         m.put(MOMENTUM_MOOD_ADJUSTED, limitUpDerived);
-        // ── 技术指标 ──
-        m.put(MACD_DIF, klineTech);
-        m.put(MACD200_DIF, klineTech);
-        m.put(RSI, klineTech);
-        m.put(KDJ_K, klineTech);
-        m.put(KDJ_D, klineTech);
-        m.put(BOLL_PCT_B, klineTech);
-        m.put(BOLL_WIDTH, klineTech);
+    // ── 技术指标 ──
+    m.put(MACD_DIF, klineTech);
+    m.put(RSI, klineTech);
+    m.put(BOLL_PCT_B, klineTech);
+    m.put(BOLL_WIDTH, klineTech);
         // 防御：确保每个 Factor 枚举值都有 DataDep 注册，防止新增因子遗漏导致 NPE
         assert m.size() == Factor.values().length
             : "DATA_DEPS 未覆盖全部因子！缺失: " + missingFactorNames(m);
@@ -266,8 +246,6 @@ public enum Factor {
         m.put(MOMENTUM, Category.MOMENTUM);
         m.put(PRICE52W, Category.MOMENTUM);
         m.put(VOLUME, Category.MOMENTUM);
-        m.put(VOL_PRICE_DIV, Category.MOMENTUM);
-        m.put(MOMENTUM_CONFIRMED, Category.MOMENTUM);
         m.put(MOMENTUM_ACCEL, Category.MOMENTUM);
         m.put(MOMENTUM_LEADERSHIP, Category.MOMENTUM);
         m.put(SENTIMENT, Category.SENTIMENT);
@@ -276,7 +254,6 @@ public enum Factor {
         m.put(REVERSAL, Category.AIGU);
         m.put(ACCUMULATION, Category.AIGU);
         m.put(ROADMAP, Category.AIGU);
-        m.put(ROADMAP_PEAK, Category.AIGU);
         m.put(PATTERN_123, Category.AIGU);
         m.put(COUNTER_STRIKE, Category.AIGU);
         m.put(BEAR_STRIKE, Category.AIGU);
@@ -295,18 +272,11 @@ public enum Factor {
         m.put(THEME_ALIGNMENT, Category.SENTIMENT);
         m.put(MOMENTUM_MOOD_ADJUSTED, Category.MOMENTUM);
         m.put(REVENUE_SCALE, Category.SCALE);
-        m.put(ASSET_SCALE, Category.SCALE);
         m.put(CASH_QUALITY, Category.DEPTH);
         m.put(ASSET_TURNOVER, Category.DEPTH);
-        m.put(EQUITY_MULTIPLIER, Category.DEPTH);
-        m.put(ROA, Category.DEPTH);
         m.put(TRUE_PROFIT, Category.DEPTH);
-        m.put(SECTOR_EARNINGS, Category.GROWTH);
         m.put(MACD_DIF, Category.TECHNICAL);
-        m.put(MACD200_DIF, Category.TECHNICAL);
         m.put(RSI, Category.TECHNICAL);
-        m.put(KDJ_K, Category.TECHNICAL);
-        m.put(KDJ_D, Category.TECHNICAL);
         m.put(BOLL_PCT_B, Category.TECHNICAL);
         m.put(BOLL_WIDTH, Category.TECHNICAL);
         return java.util.Collections.unmodifiableMap(m);

@@ -44,7 +44,7 @@ public final class GarpStrategyDef {
         w.put(Factor.NET_MARGIN, 0.04);
         w.put(Factor.STABILITY, 0.06);       // 3→6: 核心提升
         w.put(Factor.CURRENT_RATIO, 0.02);
-        w.put(Factor.DEBT, -0.02);
+        w.put(Factor.DEBT, -0.07);            // 原 DEBT -0.02 + EQUITY_MULTIPLIER -0.05
         w.put(Factor.DIVIDEND, 0.05);         // 3→5
         // 估值: 提权 (15%→20%)
         w.put(Factor.PE, 0.0);              // -12→-14
@@ -54,9 +54,7 @@ public final class GarpStrategyDef {
         w.put(Factor.MOMENTUM, 0.10);
         w.put(Factor.PRICE52W, 0.04);
         w.put(Factor.VOLUME, 0.02);
-        w.put(Factor.VOL_PRICE_DIV, 0.0);
         // 行业+情绪+资金: 降低热度 (13%→5%)
-        w.put(Factor.SECTOR_EARNINGS, 0.0); // 已合并到 EPS_GROWTH（底层同源 netProfitYoy）
         w.put(Factor.SECTOR_HEAT, 0.0);       // 去热度(动量替代)
         w.put(Factor.SENTIMENT, 0.02);
         w.put(Factor.FLOW, 0.02);
@@ -64,13 +62,10 @@ public final class GarpStrategyDef {
         w.put(Factor.REVERSAL, 0.0);
         w.put(Factor.ACCUMULATION, 0.06);
         w.put(Factor.ROADMAP, 0.10);
-        // 规模
-        w.put(Factor.REVENUE_SCALE, 0.05);
-        w.put(Factor.ASSET_SCALE, 0.03);
+        // 规模（原 ASSET_SCALE 0.03 合并）
+        w.put(Factor.REVENUE_SCALE, 0.08);
         // 其他质量
-        w.put(Factor.EQUITY_MULTIPLIER, -0.05);
         w.put(Factor.CASH_QUALITY, 0.03);
-        w.put(Factor.ROA, 0.0);
         w.put(Factor.ASSET_TURNOVER, 0.0);
         w.put(Factor.SECTOR_RS_ACCEL, 0.0);
         return w;

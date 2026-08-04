@@ -26,7 +26,7 @@ public final class DataReadinessChecker {
 
     /** 因子计算需要至少 120 根日 K（MOMENTUM / PRICE52W）。 */
     public static final int MIN_BARS_MOMENTUM = 120;
-    /** 因子计算需要至少 20 根日 K（VOLUME / VOL_PRICE_DIV）。 */
+    /** 因子计算需要至少 20 根日 K（VOLUME / VOL_PRICE_DIR）。 */
     public static final int MIN_BARS_VOLUME = 20;
     /** 因子引擎向后查询 K 线的天数。 */
     public static final int KLINE_LOOKBACK_DAYS = 400;

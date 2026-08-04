@@ -273,10 +273,10 @@ public final class FactorEngine {
     private static void checkInsufficientBars(String code, int maxBars) {
         if (maxBars >= MAX_REQUIRED_BARS) return;
         var missing = new ArrayList<String>();
-        if (maxBars < 250) missing.add("ROADMAP/ROADMAP_PEAK/HORIZON_DIST/WAVE_POSITION(需250)");
+        if (maxBars < 250) missing.add("ROADMAP/HORIZON_DIST/WAVE_POSITION(需250)");
         if (maxBars < 120) missing.add("MOMENTUM/PRICE52W/REVERSAL/ACCEL/CONSOL_ZONE(需120)");
         if (maxBars < 60)  missing.add("ACCUMULATION/PATTERN_123(需60)");
-        if (maxBars < 20)  missing.add("VOLUME/VOL_PRICE_DIV/LEADERSHIP/COUNTER_STRIKE/BEAR_STRIKE/VOL_PRICE_DIR/VOL_UNIFORM/BIDIR_DIVERGE/SELLER_OVERHANG/MOMENTUM_CLIMAX(需20)");
+        if (maxBars < 20)  missing.add("VOLUME/LEADERSHIP/COUNTER_STRIKE/BEAR_STRIKE/VOL_PRICE_DIR/VOL_UNIFORM/BIDIR_DIVERGE/SELLER_OVERHANG/MOMENTUM_CLIMAX(需20)");
         if (!missing.isEmpty()) {
             LOG.warn("{}: 仅{}根K线，以下策略因子无法计算: {}", code, maxBars, String.join(", ", missing));
         }
@@ -315,7 +315,6 @@ public final class FactorEngine {
             }
             if (s.n >= 20) {
                 f.put(Factor.VOLUME, volumeIntensity(s));
-                f.put(Factor.VOL_PRICE_DIV, volPriceDivergence(s));
             }
             if (s.n >= 120) {
                 f.put(Factor.REVERSAL, reversalIntensity(momentumRaw(s)));
@@ -325,7 +324,6 @@ public final class FactorEngine {
             }
             if (s.n >= 250) {
                 f.put(Factor.ROADMAP, roadmapStage(s));
-                f.put(Factor.ROADMAP_PEAK, roadmapPeak(s));
                 f.put(Factor.HORIZON_DIST, horizonDistance(s));
                 f.put(Factor.WAVE_POSITION, wavePosition(s));
             }
@@ -377,14 +375,11 @@ public final class FactorEngine {
         if (f.containsKey(Factor.CASH_QUALITY) && f.containsKey(Factor.ROE)) {
             f.put(Factor.TRUE_PROFIT, Math.min(f.get(Factor.CASH_QUALITY), f.get(Factor.ROE)));
         }
-        if (f.containsKey(Factor.MOMENTUM) && f.containsKey(Factor.VOLUME)) {
-            double confirmed = f.get(Factor.MOMENTUM) * (1 + (f.get(Factor.VOLUME) - 50) / 100);
-            f.put(Factor.MOMENTUM_CONFIRMED, clamp(confirmed));
-        }
         if (s != null && s.n >= 120) {
             double m20 = momentumRaw20(s);
             double m60 = momentumRaw60(s);
-            f.put(Factor.MOMENTUM_ACCEL, clamp((m20 - m60 + 0.2) / 0.4 * 100));
+            // 带宽 ±0.3（原 ±0.2，强势日 43% 饱和在 100）
+            f.put(Factor.MOMENTUM_ACCEL, clamp((m20 - m60 + 0.3) / 0.6 * 100));
         }
         if (s != null && s.n >= 20) {
             double stockChg = momentumRaw20(s);
@@ -689,8 +684,8 @@ public final class FactorEngine {
 
         // 成长: 匹配同季 (mm-dd) 做 YoY
         if (insolvent) zeroOut(f, Factor.EPS_GROWTH, Factor.REV_GROWTH, Factor.STABILITY,
-            Factor.REVENUE_SCALE, Factor.ASSET_SCALE,
-            Factor.TRUE_PROFIT, Factor.ROA, Factor.CASH_QUALITY,
+            Factor.REVENUE_SCALE,
+            Factor.TRUE_PROFIT, Factor.CASH_QUALITY,
             Factor.ACCUMULATION, Factor.ROADMAP);
         else {
             computeGrowth(lines, f);
@@ -700,12 +695,6 @@ public final class FactorEngine {
             if (latest != null) {
                 if (latest.revenue != null && latest.revenue > 0) {
                     f.put(Factor.REVENUE_SCALE, scaleIntensity(latest.revenue));
-                }
-                if (latest.bps != null && latest.bps > 0 && latest.eps != null && latest.eps > 0
-                        && latest.netProfit != null && latest.netProfit > 0) {
-                    double shares = latest.netProfit / latest.eps;
-                    double derivedEquity = shares * latest.bps;
-                    f.put(Factor.ASSET_SCALE, scaleIntensity(derivedEquity));
                 }
                 // 深度质量: 从 JSON 提取 balance sheet + cash flow 字段（仅最新一期，每日一次解析可接受）
                 String latestJson = lines.get(lines.size() - 1).rawJson();
@@ -729,29 +718,17 @@ public final class FactorEngine {
             // 每股经营现金流
             Double ocfs = dbl(o, "opCashFlowPerShare");
 
-            // ROA = netProfit / totalAssets
-            if (ta != null && ta > 0 && netProfit != null && netProfit > 0) {
-                double roa = netProfit / ta * 100; // %
-                f.put(Factor.ROA, pctIntensity(roa, 20));
-            }
             // Asset turnover = revenue / totalAssets
             if (ta != null && ta > 0 && revenue != null && revenue > 0) {
                 double turnover = revenue / ta;
                 f.put(Factor.ASSET_TURNOVER, clamp(turnover / 3.0 * 100));
             }
-            // Equity multiplier = totalAssets / totalEquity  (higher = more leverage)
-            if (ta != null && ta > 0 && te != null && te > 0) {
-                double em = ta / te;
-                f.put(Factor.EQUITY_MULTIPLIER, clamp((em - 1) / 9.0 * 100));
-            }
             // Cash quality = opCashFlowPerShare / eps
             if (ocfs != null && eps != null && eps > 0) {
                 double cq = ocfs / eps;
-                f.put(Factor.CASH_QUALITY, clamp(cq * 100));
+                // 带宽 [0,2]（原 cq×100 无上限，实测 60-80% 双峰饱和在 0/100）
+                f.put(Factor.CASH_QUALITY, clamp(cq / 2.0 * 100));
             }
-            // 行业盈利增速: 个股 netProfitYoy 作代理 (后续升级按概念标签聚合)
-            Double npy = dbl(o, "netProfitYoy");
-            if (npy != null) f.put(Factor.SECTOR_EARNINGS, pctIntensity(Math.max(npy, 0), 50));
         } catch (Exception ignored) {}
     }
 
@@ -976,6 +953,14 @@ public final class FactorEngine {
                 if (latestFund.eps != null && yearAgo.eps != null && yearAgo.eps > 0) {
                     double growth = (latestFund.eps - yearAgo.eps) / yearAgo.eps;
                     f.put(Factor.EPS_GROWTH, pctIntensity(growth * 100, 50));
+                } else {
+                    // 回退: 同源 netProfitYoy（原 SECTOR_EARNINGS 数据源），
+                    // 保证 SECTOR_EARNINGS→EPS_GROWTH 合并后覆盖率一致（~98%）
+                    try {
+                        var o = com.jujin.freeway.commons.json.JsonUtils.parseObject(latest.rawJson());
+                        Double npy = dbl(o, "netProfitYoy");
+                        if (npy != null) f.put(Factor.EPS_GROWTH, pctIntensity(Math.max(npy, 0), 50));
+                    } catch (Exception ignored) {}
                 }
                 if (latestFund.revenue != null && yearAgo.revenue != null && yearAgo.revenue > 0) {
                     double growth = (latestFund.revenue - yearAgo.revenue) / yearAgo.revenue;
@@ -1014,7 +999,8 @@ public final class FactorEngine {
 
     /** PE 强度: [5,40] → 0-100。5 以下极便宜(0),40 以上极贵(100)。 */
     private static double peIntensity(double pe) {
-        return clamp((pe - 5) / (40 - 5) * 100);
+        // 带宽 [5,80]（原 [5,40] 实测 40-55% 饱和在 100，A 股 PE 分布右尾更厚）
+        return clamp((pe - 5) / (80 - 5) * 100);
     }
 
     /** PB 强度: [0.5,5] → 0-100。0.5 以下破净(0),5 以上极贵(100)。 */
@@ -1024,7 +1010,8 @@ public final class FactorEngine {
 
     /** PS 强度: [0.3,5] → 0-100。0.3 以下极便宜,5 以上极贵。 */
     private static double psIntensity(double ps) {
-        return clamp((ps - 0.3) / (5 - 0.3) * 100);
+        // 带宽 [0.3,15]（原 [0.3,5] 实测 20-79% 饱和在 100，小盘股 PS 偏高）
+        return clamp((ps - 0.3) / (15 - 0.3) * 100);
     }
 
     /**
@@ -1061,24 +1048,6 @@ public final class FactorEngine {
         double avg = s.vol20 / 20;
         if (avg <= 0) return Factor.NEUTRAL;
         return clamp((s.volToday / avg - 0.5) / (2 - 0.5) * 100);
-    }
-
-    /**
-     * 量价背离强度 (0-100): 价量同向→0, 价量反向→100。
-     *
-     * <p>20日价格变化率 vs 近5日/20日均量变化率之差 × 150, clamp [0,100]。
-     * 价涨量缩 = 衰竭信号, 价跌量增 = 吸筹信号 — 都是高背离强度。
-     */
-    private static double volPriceDivergence(WindowStats s) {
-        if (s.close20 <= 0) return Factor.NEUTRAL;
-        double pChg = (s.close - s.close20) / s.close20;
-        double vAvg5 = s.vol5 / 5;
-        double vAvg20 = s.vol20 / 20;
-        if (vAvg20 <= 0) return Factor.NEUTRAL;
-        double vChg = (vAvg5 - vAvg20) / vAvg20;
-        // 背离 = 价变化率 − 量变化率; 同向→0, 反向→非零
-        double div = pChg - vChg;
-        return clamp(Math.abs(div) * 150);
     }
 
     // ═══════════════════════════════════════════════════
@@ -1206,26 +1175,8 @@ public final class FactorEngine {
     /**
      * 路线图历史峰值: 近3月 ROADMAP 曾达到的最高阶段。
      *
-     * <p>与 ROADMAP 正交——ROADMAP 说"现在在哪"，ROADMAP_PEAK 说"去过哪"。
-     * 一只股票 ROADMAP=0（出货期）但如果 ROADMAP_PEAK 也低（从未主升），
-     * 则只是底部混沌，不是真正的出货卖出信号。
-     *
-     * <p>算法: 用 250 日最高价 vs 当前价估算 "曾到过多高"。
-     * posMax = 近250日最高价 / 当前价，值越大说明越接近过顶部。
-     * 映射: >1.5→80(主升), >1.2→60(洗盘), >1.0→40(试盘), else→20(吸筹)。
+     * <p>注：曾到过的高度由 PRICE52W 承担（52周价位，原 ROADMAP_PEAK 已合并移除）。
      */
-    private static double roadmapPeak(WindowStats s) {
-        double hi250 = s.hi250;
-        double close = s.close;
-        if (close <= 0 || hi250 <= 0) return 20;
-        double ratio = hi250 / close;
-        // 现在价格 vs 历史最高价的比率 → 反推曾到达的阶段
-        if (ratio > 1.5) return 80;  // 曾比现在高50%以上 → 经历过主升
-        if (ratio > 1.2) return 60;  // 洗盘/回踩深度
-        if (ratio > 1.0) return 40;  // 试盘
-        return 20;                   // 价格接近历史高位, 或数据不足
-    }
-
     /**
      * 一二三法则: 检测三段式推进结构，强度越高≈第三波末端（反转前兆）。
      *
