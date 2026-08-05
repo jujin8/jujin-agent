@@ -84,13 +84,11 @@ public final class SignalDataClient {
 
     public List<ConsensusEps> fetchConsensus(String code) throws IOException, InterruptedException {
         String marketCode = code.startsWith("6") ? "SH" + code : "SZ" + code;
-        String url = "https://datacenter-web.eastmoney.com/api/data/v1/get"
-            + "?reportName=RPT_VALUEANALYSIS_DET"
-            + "&columns=ALL"
-            + "&filter=(SECURITY_CODE=\"" + marketCode + "\")"
-            + "&pageNumber=1&pageSize=5"
-            + "&sortColumns=TRADE_DATE&sortTypes=-1"
-            + "&source=WEB&client=WEB";
+        // F10 盈利预测接口：返回逐年 EPS/PE/ROE/净利润预测 + 评级机构数。
+        // 旧端点 RPT_VALUEANALYSIS_DET 是"估值分析"（单行当前估值，无预测 EPS），
+        // 且 SECURITY_CODE 过滤器不接受 SH/SZ 前缀 → 一直返回空。
+        String url = "https://emweb.securities.eastmoney.com/PC_HSF10/ProfitForecast/PageAjax"
+            + "?code=" + marketCode;
         var req = HttpRequest.newBuilder().uri(URI.create(url))
             .timeout(Duration.ofSeconds(8))
                 .header("User-Agent", DataUtils.UA)
@@ -102,22 +100,41 @@ public final class SignalDataClient {
 
     private List<ConsensusEps> parseConsensus(JsonObject root) {
         if (root == null) return List.of();
-        JsonObject result = root.getObject("result");
-        if (result == null) return List.of();
-        JsonArray data = result.getArray("data");
-        if (data == null) return List.of();
+        // yctj_chart: 逐年 EPS/PE/ROE 预测（yctj_list 的 PE 为空）
+        JsonArray list = root.getArray("yctj_chart");
+        if (list == null || list.isEmpty()) return List.of();
+
+        // 评级机构数（pjtj 首条）
+        int analystCount = 0;
+        JsonArray pjtj = root.getArray("pjtj");
+        if (pjtj != null && !pjtj.isEmpty()) {
+            Integer n = pjtj.getObject(0).getInt("RATING_ORG_NUM");
+            if (n != null) analystCount = n;
+        }
+
         List<ConsensusEps> items = new ArrayList<>();
-        for (int i = 0; i < Math.min(data.size(), 3); i++) {
-            JsonObject item = data.getObject(i);
+        for (int i = 0; i < list.size(); i++) {
+            JsonObject item = list.getObject(i);
             if (item == null) continue;
-            BigDecimal eps = item.getBigDecimal("NET_PROFIT_FPS");
-            BigDecimal pe = item.getBigDecimal("PE");
-            BigDecimal peg = item.getBigDecimal("PEG");
-            Integer count = item.getInt("RATING_ORG_NUM");
-            items.add(new ConsensusEps(
-                count != null ? count : 0,
-                eps, null, null, pe, peg,
-                item.getString("REPORT_DATE")));
+            items.add(new ConsensusEps(analystCount,
+                item.getBigDecimal("EPS"), null, null,
+                item.getBigDecimal("PE"), null,
+                item.getString("YEAR")));
+        }
+        // 前瞻 PEG = PE ÷ 预测 EPS 同比增速（次年/当年 - 1），最后一年无增速 → null
+        for (int i = 0; i + 1 < items.size(); i++) {
+            var cur = items.get(i);
+            var next = items.get(i + 1);
+            if (cur.forwardPE() != null && cur.epsAvg() != null && next.epsAvg() != null
+                    && cur.epsAvg().signum() > 0) {
+                double growth = next.epsAvg().doubleValue() / cur.epsAvg().doubleValue() - 1.0;
+                if (growth > 0) {
+                    items.set(i, new ConsensusEps(cur.analystCount(), cur.epsAvg(), null, null,
+                        cur.forwardPE(),
+                        BigDecimal.valueOf(cur.forwardPE().doubleValue() / (growth * 100.0)),
+                        cur.fiscalYear()));
+                }
+            }
         }
         return items;
     }
