@@ -345,7 +345,19 @@ public final class FactorEngine {
             boolean latestLossMaking = latestHasLoss(fundLines);
             Double ttmEps = ttmEpsFromFundLines(fundLines);
             if (!latestLossMaking && ttmEps != null && ttmEps > 0) {
-                f.put(Factor.PE, peIntensity(price / ttmEps));
+                double ttmPe = price / ttmEps;
+                f.put(Factor.PE, peIntensity(ttmPe));
+                // 合成 PEG = TTM PE / 最新季净利增速（GARP 核心，全历史可用、无前视）
+                // 仅 G>0 时计算：负增长已由 EPS_GROWTH(0.20) 强惩罚，PEG 专注
+                // 衡量"成长股的估值合理性"，避免变成二元信号（实测 G≤0→100 占 60%）
+                Double growthPct = fundLines != null && !fundLines.isEmpty()
+                    && fundLines.get(fundLines.size() - 1).fund() != null
+                    ? fundLines.get(fundLines.size() - 1).fund().netProfitYoy()
+                    : null;
+                if (growthPct != null && growthPct > 0) {
+                    double peg = ttmPe / growthPct;
+                    f.put(Factor.PEG, clamp(peg / 3.0 * 100));
+                }
             }
             computeFundamentals(fundLines, price, f);
         }
@@ -954,13 +966,11 @@ public final class FactorEngine {
                     double growth = (latestFund.eps - yearAgo.eps) / yearAgo.eps;
                     f.put(Factor.EPS_GROWTH, pctIntensity(growth * 100, 50));
                 } else {
-                    // 回退: 同源 netProfitYoy（原 SECTOR_EARNINGS 数据源），
+                    // 回退: 同源 netProfitYoy（原 SECTOR_EARNINGS 数据源，已预解析到 Fund），
                     // 保证 SECTOR_EARNINGS→EPS_GROWTH 合并后覆盖率一致（~98%）
-                    try {
-                        var o = com.jujin.freeway.commons.json.JsonUtils.parseObject(latest.rawJson());
-                        Double npy = dbl(o, "netProfitYoy");
-                        if (npy != null) f.put(Factor.EPS_GROWTH, pctIntensity(Math.max(npy, 0), 50));
-                    } catch (Exception ignored) {}
+                    if (latestFund.netProfitYoy != null) {
+                        f.put(Factor.EPS_GROWTH, pctIntensity(Math.max(latestFund.netProfitYoy, 0), 50));
+                    }
                 }
                 if (latestFund.revenue != null && yearAgo.revenue != null && yearAgo.revenue > 0) {
                     double growth = (latestFund.revenue - yearAgo.revenue) / yearAgo.revenue;
@@ -1331,7 +1341,8 @@ public final class FactorEngine {
 
     private record Fund(Double roe, Double eps, Double bps, Double grossMargin,
                          Double netMargin, Double debtRatio, Double currentRatio,
-                         Double revenue, Double netProfit, Double totalEquity) {}
+                         Double revenue, Double netProfit, Double totalEquity,
+                         Double netProfitYoy) {}
 
     /** 预解析的基本面行：reportDate + Fund 对象 + 原始 JSON（深度质量字段用）。 */
     private record FundLine(LocalDate reportDate, Fund fund, String rawJson) {}
@@ -1349,12 +1360,13 @@ public final class FactorEngine {
             Double revenue = dbl(o, "revenue");
             Double netProfit = dbl(o, "netProfit");
             Double totalEquity = dbl(o, "totalEquity");
+            Double netProfitYoy = dbl(o, "netProfitYoy");
 
             // 旧回填数据缺 bps/grossMargin/netMargin/debtRatio/currentRatio。
             // 不加推导 — 缺失=中性50，引入推导噪声比中性更危险。
 
             return new Fund(roe, eps, bps, grossMargin, netMargin,
-                debtRatio, currentRatio, revenue, netProfit, totalEquity);
+                debtRatio, currentRatio, revenue, netProfit, totalEquity, netProfitYoy);
         } catch (Exception e) { return null; }
     }
 

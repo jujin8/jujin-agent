@@ -31,6 +31,7 @@ public enum Factor {
     PB,          // 市净率 强度: 越高越贵
     PS,          // 市销率 强度: 越高越贵 (Infoway 才有)
     DIVIDEND,    // 股息率 强度: 越高越好 (EPS×30% 估算)
+    PEG,         // 市盈率/净利增速 (GARP核心): 越高越贵相对成长, G≤0→100
 
     // ── 质量 (value 轻+, garp +) ──
     ROE,         // 净资产收益率 强度: 越高越好
@@ -137,6 +138,7 @@ public enum Factor {
         m.put(PB, klineFund);
         m.put(PS, klineFund);
         m.put(DIVIDEND, klineFund);
+        m.put(PEG, klineFund);
         // ── 质量 ──
         m.put(ROE, fund);
         m.put(GROSS_MARGIN, fund);
@@ -235,6 +237,7 @@ public enum Factor {
         m.put(PB, Category.VALUATION);
         m.put(PS, Category.VALUATION);
         m.put(DIVIDEND, Category.VALUATION);
+        m.put(PEG, Category.VALUATION);
         m.put(ROE, Category.QUALITY);
         m.put(GROSS_MARGIN, Category.QUALITY);
         m.put(NET_MARGIN, Category.QUALITY);

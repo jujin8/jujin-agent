@@ -46,10 +46,11 @@ public final class GarpStrategyDef {
         w.put(Factor.CURRENT_RATIO, 0.02);
         w.put(Factor.DEBT, -0.07);            // 原 DEBT -0.02 + EQUITY_MULTIPLIER -0.05
         w.put(Factor.DIVIDEND, 0.05);         // 3→5
-        // 估值: 提权 (15%→20%)
-        w.put(Factor.PE, 0.0);              // -12→-14
+        // 估值: 提权 (15%→20%) — 合成 PEG 成为 GARP 核心估值约束
+        w.put(Factor.PE, 0.0);
         w.put(Factor.PB, -0.08);              // -6→-8
         w.put(Factor.PS, -0.04);              // -3→-4
+        w.put(Factor.PEG, -0.10);             // 🆕 合成 PEG: 高=贵相对成长, 负向约束
         // 动量: 适度保留 (13%→10%)
         w.put(Factor.MOMENTUM, 0.10);
         w.put(Factor.PRICE52W, 0.04);
