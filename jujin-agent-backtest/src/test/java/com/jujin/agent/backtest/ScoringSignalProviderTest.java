@@ -95,6 +95,26 @@ class ScoringSignalProviderTest {
         assertTrue(content.contains("平安银行"), "缓存内容应包含股票名称");
     }
 
+    @Test
+    void parseScoreJson_preservesRoadmapZero() throws Exception {
+        // 回归：roadmapStage=0 是真实"出货期"信号（AIGU 卖出门槛 <10），
+        // 解析缓存时不能被默认值 10 吞掉（历史 bug 导致冷热回测结果不一致）
+        var json = "{\"code\":\"600519\",\"name\":\"贵州茅台\",\"industry\":\"白酒\","
+            + "\"roadmapStage\":0.0}";
+        var method = ScoringSignalProvider.class.getDeclaredMethod(
+            "parseScoreJson", com.jujin.freeway.commons.json.JsonObject.class);
+        method.setAccessible(true);
+        var score = (StockScore) method.invoke(null,
+            com.jujin.freeway.commons.json.JsonUtils.parseObject(json));
+        assertEquals(0.0, score.roadmapStage(), 1e-9);
+
+        // 字段缺失时仍用默认 10
+        var missing = (StockScore) method.invoke(null,
+            com.jujin.freeway.commons.json.JsonUtils.parseObject(
+                "{\"code\":\"1\",\"name\":\"x\",\"industry\":\"\"}"));
+        assertEquals(10.0, missing.roadmapStage(), 1e-9);
+    }
+
     // ═══════════════════════════════════════════════════════════════
     // 辅助
     // ═══════════════════════════════════════════════════════════════

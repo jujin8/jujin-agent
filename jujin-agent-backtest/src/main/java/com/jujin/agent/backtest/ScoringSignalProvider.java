@@ -62,10 +62,17 @@ public class ScoringSignalProvider implements SignalProvider {
     private final MarketDailyStore marketStore;
     private final FactorEngine factorEngine;
 
-    /** 评分磁盘缓存格式版本 — 因子集合 + 四策略权重变化时整体失效。
+    /** 评分磁盘缓存格式版本 — 因子集合 + 四策略权重 + 数据语义版本变化时整体失效。
      *  <p>权重必须纳入：调因子权重后若复用旧缓存，分数仍是旧权重算的（结果错误）。
-     *  本次会话已手动删过一次缓存，此修复杜绝同类问题。 */
-    private static final String SCORE_CACHE_VERSION = "v2-" + Integer.toHexString(weightsHash());
+     *  <p>数据语义版本（{@link com.jujin.agent.data.db.PrecomputedFactorStore#DATA_VERSION}）
+     *  必须纳入：数据修复（如量能单元、流动比率单位）不改变因子枚举/权重，但会改变因子值，
+     *  旧缓存若不失效会静默复用错误分数。 */
+    private static final String SCORE_CACHE_VERSION =
+        "v3-" + Integer.toHexString(weightsHash())
+        + "-d" + com.jujin.agent.data.db.PrecomputedFactorStore.DATA_VERSION;
+
+    /** 缓存文件是否按策略隔离（value 的行业标准化排序无法从原始分数重建，必须隔离）。 */
+    private static final boolean STRATEGY_SCOPED_CACHE = true;
 
     private static int weightsHash() {
         var parts = new java.util.ArrayList<String>();
@@ -164,8 +171,6 @@ public class ScoringSignalProvider implements SignalProvider {
             if (ranked == null) {
                 ranked = computeScoresAsOf(date);
                 saveToDisk(date, ranked);
-            } else {
-                ranked = resortByStrategy(ranked);
             }
             scoreCacheDate = date;
             scoreCache = ranked;
@@ -181,26 +186,6 @@ public class ScoringSignalProvider implements SignalProvider {
             d = d.plusDays(1);
         }
         return count;
-    }
-
-    /** 磁盘缓存可能由其他策略生成 → 按当前策略分重排，保证 ranked 顺序语义。 */
-    private List<StockScore> resortByStrategy(List<StockScore> scores) {
-        var def = strategy.definition();
-        var copy = new ArrayList<StockScore>(scores);
-        copy.sort((a, b) -> {
-            int cmp = Double.compare(strategyScore(b, def), strategyScore(a, def));
-            return cmp != 0 ? cmp : a.code().compareTo(b.code());
-        });
-        return copy;
-    }
-
-    private static double strategyScore(StockScore s, StrategyDef def) {
-        return switch (def) {
-            case VALUE -> s.valueScore();
-            case MOMENTUM -> s.momentumScore();
-            case GARP -> s.garpScore();
-            case AIGU -> s.aiguScore();
-        };
     }
 
     /** 元信息预筛：market 库 chunk 优先，迁移前历史回退预计算库。 */
@@ -232,7 +217,9 @@ public class ScoringSignalProvider implements SignalProvider {
         var dir = appDir.resolve("outputs/batch");
         java.nio.file.Path file = null;
         try (var stream = java.nio.file.Files.list(dir)) {
-            String prefix = "scores-" + date + "-";
+            String prefix = STRATEGY_SCOPED_CACHE
+                ? "scores-" + date + "-" + strategy.definition().id() + "-"
+                : "scores-" + date + "-";
             file = stream
                 .filter(p -> p.getFileName().toString().startsWith(prefix)
                     && p.getFileName().toString().endsWith(".jsonl"))
@@ -269,7 +256,10 @@ public class ScoringSignalProvider implements SignalProvider {
         try {
             var dir = appDir.resolve("outputs/batch");
             java.nio.file.Files.createDirectories(dir);
-            var file = dir.resolve("scores-" + date + "-" + SCORE_CACHE_VERSION + ".jsonl");
+            var file = dir.resolve((STRATEGY_SCOPED_CACHE
+                ? "scores-" + date + "-" + strategy.definition().id() + "-"
+                : "scores-" + date + "-")
+                + SCORE_CACHE_VERSION + ".jsonl");
             var sb = new StringBuilder(scores.size() * 120);
             for (var s : scores)
                 sb.append(com.jujin.freeway.commons.json.JsonUtils.stringify(s.toJson())).append('\n');
@@ -298,8 +288,11 @@ public class ScoringSignalProvider implements SignalProvider {
         double bs = ndv(obj.getDouble("bearStrike"));
         double cs = ndv(obj.getDouble("counterStrike"));
         double cz = ndv(obj.getDouble("consolZone"));
-        double rs = ndv(obj.getDouble("roadmapStage"));
-        return new StockScore(code, name, industry, ts, fs, ss, fls, vs, ms, grs, ags, vals, rs > 0 ? rs : 10, bs, cs, cz);
+        // roadmapStage=0 是真实信号（出货期，AIGU 路线图卖出门槛 <10），
+        // 不能被默认值 10 吞掉——只有字段缺失时才用 10
+        Double rs = obj.getDouble("roadmapStage");
+        return new StockScore(code, name, industry, ts, fs, ss, fls, vs, ms, grs, ags, vals,
+            rs != null ? rs : 10, bs, cs, cz);
     }
 
     private static String nvl(String s, String def) { return s != null ? s : def; }
