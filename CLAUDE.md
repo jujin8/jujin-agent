@@ -17,7 +17,7 @@
 mvn -pl jujin-agent-app exec:java -Dexec.mainClass=com.jujin.agent.app.AgentApp  # 启动后端
 mvn -pl jujin-agent-app package -DskipTests && java -jar target/jujin-agent.jar   # uber-jar
 mvn -pl jujin-agent-cli package -DskipTests
-java -jar jujin-agent-cli/target/jujin-agent-cli-*.jar diagnose 600519              # CLI
+java -jar jujin-agent-cli/target/jujin-agent-cli-*.jar diag 600519              # CLI
 cd jujin-agent-frontend && npm install && npm run dev                                # 前端 :3000，/api → :8080
 mvn test                                                                             # 全部测试
 mvn -pl jujin-agent-app test -Dtest=XxxTest                                          # 单项测试
@@ -47,23 +47,23 @@ DIAGNOSIS_RISK_ROUNDS=2          # 风险辩论轮数
 
 ## 架构总览
 
-九个 Maven 模块（含根 POM 共 10 个 reactor 工程），包路径 `com.jujin.agent.*`（父 POM: `com.jujin8.freeway:freeway-parent:1.3.6-SNAPSHOT`）：
+九个 Maven 模块（含根 POM 共 10 个 reactor 工程），包路径 `com.jujin.agent.*`（父 POM: `com.jujin8.freeway:freeway-parent:1.3.7-SNAPSHOT`）：
 
 | 模块 | 文件数 | 职责 |
 |---|---|---|
-| `jujin-agent-data-model` | 25 | POJO + SPI 接口 + 工具类，**零依赖** |
-| `jujin-agent-data-store` | 15 | 存储层、缓存、采集服务（依赖 model） |
-| `jujin-agent-data-client` | 21 | HTTP 客户端 + 适配器（依赖 model） |
-| `jujin-agent-data`（组合） | 37 | 编排、指标、选股器、跨层协调 |
-| `jujin-agent-strategy` | 1,888 | 量化评分：批量评分、推荐、策略定义、因子工具 |
-| `jujin-agent-analyst` | 7,235 | LLM 诊断引擎：AnalyseGraph、分析师、辩论、记忆 |
-| `jujin-agent-backtest` | 2,379 | 组合回测：引擎、3 种交易策略、权重校准 |
-| `jujin-agent-app`（伞项目） | 5,648 | Agent 应用：HTTP handler、聊天、画像、AnalysisModule、AgentApp.main() |
-| `jujin-agent-cli` | 1,350 | 独立 picocli CLI——通过 HTTP 访问后端（纯 JDK HttpClient） |
+| `jujin-agent-data-model` | 31 | POJO + SPI 接口 + 工具类，**零依赖** |
+| `jujin-agent-data-store` | 17 | 存储层、缓存、采集服务（依赖 model） |
+| `jujin-agent-data-client` | 22 | HTTP 客户端 + 适配器（依赖 model） |
+| `jujin-agent-data`（组合） | 43 | 编排、指标、选股器、跨层协调 |
+| `jujin-agent-strategy` | 19 | 量化评分：批量评分、推荐、策略定义、因子工具 |
+| `jujin-agent-analyst` | 69 | LLM 诊断引擎：AnalyseGraph、分析师、辩论、记忆 |
+| `jujin-agent-backtest` | 47 | 组合回测：引擎、4 种交易策略、权重校准 |
+| `jujin-agent-app`（伞项目） | 39 | Agent 应用：HTTP handler、聊天、画像、AnalysisModule、AgentApp.main() |
+| `jujin-agent-cli` | 2 | 独立 picocli CLI——通过 HTTP 访问后端（纯 JDK HttpClient） |
 
 **依赖链:** `model ← {store,client} ← data ← strategy` · `data ← analyst` · `data+strategy ← backtest` · `all ← app(umbrella)`
 
-**模块装配**（`AgentApp.main()`）: `AppModule` + `DataModule` + `AnalysisModule` + `FlowModule` + `HttpModule`。
+**模块装配**（`AgentApp.main()`）: `FreewayApp.of(new AppModule(), new DbModule(), new DataModule(), new AnalysisModule(), new FlowModule(), new HttpModule())`。其中 `AppModule`/`DataModule`/`AnalysisModule` 在本仓库（`app/AppModule.java`、`data/DataModule.java`、`app/analysis/AnalysisModule.java`），`DbModule`/`FlowModule`/`HttpModule` 来自 freeway 框架依赖（`com.jujin.freeway.db/flow/http`）。
 
 ### 子模块内工作
 
@@ -89,14 +89,15 @@ mvn install -DskipTests                    # 构建全部
 
 ```text
 jujin-agent-app/src/main/java/com/jujin/agent/
-├── app/          AgentApp, Config, MetricsCollector, DiagnosticContext, MetricEvent,
-│                 ProfileHandlers
+├── app/          AgentApp, AgentConfigLoader, ConfigBootstrap, MetricsCollector,
+│                 DiagnosticContext, MetricEvent, ProfileHandlers
 ├── analysis/     诊断引擎（AnalyseGraph, LlmClient×3, DiagnosisMemory,
 │                 DiagnosisStoreV2, InvestStyleProfile, BacktestService,
 │                 PortfolioService, KEY, NodeOutput, CompletenessGate...）
-│   ├── analyst/   8 位分析师（Market/技术面, Fundamentals/基本面, Sentiment/情绪,
-│   │               News/新闻, Policy/政策, Lockup/解禁, HotMoney/游资
-│   │               + PreSearch, CatalystHunter, AssumptionExtractor, Tools）
+│   ├── analyst/   分析师（AnalystMarket/技术面, AnalystFundamentals/基本面,
+│   │               AnalystSentiment/情绪, AnalystNews/新闻, AnalystPolicy/政策,
+│   │               AnalystLockup/解禁, AnalystHotMoney/游资
+│   │               + AnalystPreSearch 基类, CatalystHunter, AssumptionExtractor, Tools）
 │   ├── debate/    牛熊辩论、中立辩论、观察者、风险辩论、辩论摘要
 │   ├── manager/   研究管家 ResearchManager
 │   └── handler/   ~12 个路由处理组
@@ -115,14 +116,14 @@ DataFeed 特性：
 - **健康感知路由**: adapter 连续 3 次失败后禁用，每 5 分钟自动恢复
 - 通过 `/api/datafeed?detail=adapters` 查看 `dataFeed.adapterHealth()`
 
-核心类型: `DataCategory`（7 类）、`DataTopic`（11 个）、`DataItem`（可信度 1-10）。
+核心类型: `DataCategory`（7 类）、`DataTopic`（13 个: QUOTE/KLINE_DAILY/KLINE_WEEKLY/KLINE_MONTHLY/NEWS/FINANCIALS/SENTIMENT/FUND_FLOW/SIGNALS/INDUSTRY/POLICY/LIMIT_UP/HOT_STOCKS）、`DataItem`（可信度 1-10）。
 
-**18 个适配器**（降级优先级，在 `DataModule` 注册）:
-`TencentQuoteAdapter` → `SinaQuoteAdapter` → `DbKLineAdapter` → `SinaKLineAdapter` → `YahooKLineAdapter` → `MootdxKLineAdapter` → `CailianPressNewsAdapter` → `NewsCacheAdapter` → `FundamentalsCacheAdapter` → `EastMoneyNewsAdapter` → `GubaSentimentAdapter` → `EastMoneyFundamentalsAdapter` → `FundFlowAdapter` → `SignalDataAdapter` → `CninfoAnnouncementAdapter` → `InfowayFundamentalsAdapter` → `InfowayMarketSentimentAdapter` → `FuyaoDataAdapter`
+**21 个适配器**（降级优先级，在 `DataModule` 注册）:
+`TencentQuoteAdapter` → `SinaQuoteAdapter` → `DbKLineAdapter` → `TickFlowKLineAdapter` → `SinaKLineAdapter` → `YahooKLineAdapter` → `MootdxKLineAdapter` → `CailianPressNewsAdapter` → `NewsCacheAdapter` → `FundamentalsCacheAdapter` → `EastMoneyNewsAdapter` → `GubaSentimentAdapter` → `EastMoneyFundamentalsAdapter` → `FundFlowAdapter` → `VolumePriceFundFlowAdapter` → `SignalDataAdapter` → `CninfoAnnouncementAdapter` → `InfowayFundamentalsAdapter` → `InfowayMarketSentimentAdapter` → `FuyaoDataAdapter` → `DabanAdapter`
 
 注意: `XueqiuSentimentAdapter` 已移除（雪球公开 API 永久关闭，全部接口 404）。
 
-**直连客户端:** `TencentQuoteClient`, `MootdxClient`, `BaiduKLineClient`, `UsQuoteClient`, `UsKLineClient`, `HkQuoteClient`, `HkKLineClient`, `NewsClient`, `FundFlowClient`, `FundamentalsClient`, `CailianPressClient`, `SignalDataClient`, `CninfoClient`, `InfowayClient`, `FuyaoClient`。
+**直连客户端:** `TencentQuoteClient`, `MootdxClient`, `BaiduKLineClient`, `UsQuoteClient`, `UsKLineClient`, `HkQuoteClient`, `HkKLineClient`, `NewsClient`, `FundFlowClient`, `FundFlowDetailClient`, `FundamentalsClient`, `CailianPressClient`, `SignalDataClient`, `CninfoClient`, `InfowayClient`, `FuyaoClient`, `DabanClient`, `HotStocksClient`, `SinaOptionClient`, `TickFlowClient`。
 
 **持久化：**
 - **KLineStore**: 二进制，`~/.jujin-agent/market/kline/{M}/{code}.bin`，56 字节/条
@@ -132,7 +133,8 @@ DataFeed 特性：
 - **诊断索引**: `store/diagnosis/index/{market}_{style}.jsonl`（按风格，跨股查询）
 - **记忆/反思**: `store/diagnosis/memory/{code}_{style}.json`
 - **检查点**: `runtime/checkpoint/{code}_{market}.json`（24h TTL 自动清理）
-- **行情数据**: `market/{news,fundamentals,fundflow,consensus,announcements}/{code}.jsonl`
+- **行情数据**: `market/{news,fundflow,consensus,announcements}/{code}.jsonl`（基本面无 JSONL——存 H2 `store/fundamentals` 的 `fin_data` 表，见下）
+- **基本面**: `store/fundamentals.mv.db` → `fin_data` 表（`FinDataStore`，已取代旧的逐股 JSONL 缓存）
 - **板块快照**: `market/sectors/{source}_{type}.jsonl`
 - **产出**: `outputs/{backtest,batch,recommendations}/...`
 - 全部缓存可按 `asOfDate` 过滤。详见 `STORAGE.md`。
@@ -145,22 +147,20 @@ DataFeed 特性：
 
 ### 诊断引擎
 
-DAG 定义在 `graphs/stock-diagnosis.json`（~30 节点），通过 `GraphSpec.fromText()` 加载。三种模式：
-- **轻量**（8 节点）: 采集 → 分析师 → 质量闸 → 管家 → 计划 → 交易员 → 完整闸 → PM
-- **中等**: 轻量 + 1 轮辩论
-- **完整**（30 节点）: 3 轮辩论 + 中立辩论 + 观察者 + 催化剂 + 2 轮风险辩论
+DAG 定义在 `graphs/stock-diagnosis.json`（39 节点），通过 `GraphSpec.fromText()` 加载。Java 入口暴露两档（`AnalyseGraph.diagnose` / `diagnoseLight`，`medium` 保留在图定义中但未暴露）：
+- **轻量**（21 节点）: 采集 → 分析师 → 质量闸 → 管家 → 计划 → 交易员 → 完整闸 → PM（跳过全部辩论/催化剂/风险）
+- **完整**（39 节点）: 轻量 + 3 轮辩论 + 中立辩论 + 观察者 + 催化剂 + 2 轮风险辩论
 
-**8 位分析师:** Market(技术面)、Fundamentals(基本面)、Sentiment(情绪)、News(新闻)、Policy(政策, CN)、Lockup(解禁, CN)、HotMoney(游资, CN)，另有 CatalystHunter/AssumptionExtractor 辅助。
+**7 位分析师**（`AnalystRegistry` 注册）: AnalystMarket(技术面)、AnalystFundamentals(基本面)、AnalystSentiment(情绪)、AnalystNews(新闻)、AnalystPolicy(政策, CN)、AnalystLockup(解禁, CN)、AnalystHotMoney(游资, CN)；抽象基类 `AnalystPreSearch`，另有 CatalystHunter/AssumptionExtractor 辅助。
 
-分析师失败重试：
-- FundamentalsAnalyst: 最多 3 次
-- MarketAnalyst: 最多 2 次
-- 其余: 最多 2 次（基准 1 次）
+分析师失败重试（`AnalystBase.maxAttempts()`，默认 1）:
+- AnalystFundamentals: 3 次
+- AnalystMarket 与其余: 2 次
 - 失败消息用"暂不可用"（非"重试后仍失败"——重试是真实的）
 
 **辩论:** 牛熊辩论（可配轮数）、中立辩论（裁判）、观察者（元评审）、风险辩论（三路）。
 
-**PM** 接收全部输入 → BUY/HOLD/SELL + 仓位% + 置信度%。仓位硬上限 `investStyle.maxPositionPct()`。
+**PM** 接收全部输入 → 5 档决策 BUY/OVERWEIGHT/HOLD/UNDERWEIGHT/SELL + 仓位% + 置信度%。仓位硬上限 `investStyle.maxPositionPct()`。
 
 **3 个 LlmClient** 实现（同文件）: `FastLlmClient`（分析师，4096 tokens）、`DeepLlmClient`（管家/计划）、`ThinkingLlmClient`（PM 终判）。
 
@@ -175,10 +175,7 @@ DAG 定义在 `graphs/stock-diagnosis.json`（~30 节点），通过 `GraphSpec.
 
 ### CLI
 
-picocli CLI（`Fa.java`）— 30+ 子命令: `diagnose|d|diag`、`quote|q`、`kline|k`、`indicator|i`、`search|s`、`watchlist|w`、`portfolio|pf`、`overview`、`screen`、`backtest|b`、`compare`、`sentiment`、`alerts`、`collect`、`pulse`、`dag`、`datafeed|df`、`status`、`metrics`、`memory|mem`、`history|hist`、`rerun`、`sector`、`trend`、`report`、`batch`、`latest`、`health-all`、`stats`、`recent`、`profile`、`data`。
-
-关键命令：
-- `fa b --strategy momentum --from 2025-10 --to 2026-07 --topN 5` — 策略回测
+picocli CLI（`Fa.java`，`Fa.java` 内 `@Command(version="0.0.13")`）— 39 个子命令: `diag|d`、`quote|q`、`kline|k`、`indicator|i`、`search|s`、`watchlist|w`、`portfolio|pf`（嵌套 `execute|x`）、`overview`、`screen`、`score`、`pc-factor|pcf`、`pc-tech|pct`、`pc-ready|pcrd`、`pc-status|pcs`、`pc-reset|pcr`、`backtest|b`、`compare`、`sentiment`、`alerts`、`collect`、`pulse`、`dag`、`datafeed|df`、`status`、`metrics`、`scheduler`、`memory|mem`（嵌套 `list/show/reflect/delete`）、`history|hist`（嵌套 `range`）、`rerun`、`trend`、`report`、`batch`、`latest`、`health-all`、`stats`、`recent`、`sector`（嵌套 `trend/acc`）、`profile`（嵌套 `get/update/guidance-*`）、`data`（嵌套 `stats/freshness`）。
 
 ### 前端
 
@@ -204,20 +201,25 @@ Vue 3 + TS + Vite 8。依赖: naive-ui ^2.44, lightweight-charts ^5.2, pinia ^3.
 
 路由分布在 3 个模块——grep `Route.get/post/delete` 获取精确参数：
 
-**DataModule** — A 股行情/批量/K 线/指标/选股/采集/统计/新鲜度/板块，美/港股行情/批量/K 线/指标/自选，预警 CRUD，自选。
+**DataModule**（`data/DataModule.java`）— A 股行情/批量/K 线/指标/选股/采集/统计/新鲜度/板块/预警/自选，美/港股行情/批量/K 线/指标/自选：
+`GET /api/quote/{code}`、`GET /api/quotes/batch`、`GET /api/quote/{code}/kline`、`GET /api/screen`、`POST /api/data/collect`、`GET /api/data/stats`、`GET /api/data/freshness`、`POST /api/data/backfill`（含 `GET /api/data/backfill/progress`、`DELETE /api/data/backfill`）、`GET /api/data/readiness`、`GET /api/sectors/trend`、`GET /api/sectors/acceleration`、`GET/POST /api/alerts`、`GET /api/alerts/remove`、`GET/POST /api/watchlist/{market}`、`/api/us/quote|quotes/batch|watchlist|kline|indicator`、`/api/cn/indicator/{code}/{name}`、`/api/hk/quote|quotes/batch|watchlist|kline|indicator`。
 
-**AnalysisModule** — 诊断 CN/US/HK（均带 `/stream`）、`/latest`、`/history`、`/trend`、`/report`、`/rerun`、`/batch/{market}`、`/batch/status`、`/compare`、`/backtest`、`/portfolio/execute`、`/memory`、`/memory/{code}/reflect`、`/search`、`/sentiment`、`/pulse`、`/watchlist/overview`、`/dag`、`/analysis/health`、`/health/all`、`/datafeed`（支持 `?detail=adapters`）、`/analysis/stats`、`/analysis/latest`。
+**AnalysisModule**（`app/analysis/AnalysisModule.java`）— 诊断 CN/US/HK（均带 `/stream`）:
+`GET /api/search`、`GET /api/memory`、`GET/DELETE /api/memory/{code}`、`POST /api/memory/{code}/reflect`、`GET /api/analysis/{code}`、`GET /api/analysis/{code}/stream`、`GET /api/analysis/{code}/latest|trend|report|history`、`POST /api/analysis/{code}/rerun`、`GET /api/analysis/history|stats|latest`、`GET /api/analysis/batch/{market}`、`POST /api/analysis/batch/status`、`GET /api/analysis/health`、`GET /api/health/all`、`GET /api/us/analysis/{ticker}[+ /stream]`、`GET /api/hk/analysis/{code}[+ /stream]`、`GET /api/compare`、`GET /api/sentiment/{market}`、`GET /api/pulse/{code}`、`GET /api/watchlist/overview/{market}`、`GET /api/portfolio`、`POST /api/portfolio/execute`、`GET /api/dag`、`GET /api/datafeed`（支持 `?detail=adapters`）、`GET /api/strategy/score/{code}`、`GET /api/precompute/readiness|status|tech-status`、`POST /api/precompute/factor|tech|reset|reset/tech`、`GET /api/scheduler`、`POST /api/scheduler/{id}/run`。
 
-策略回测（v0.0.10 新增）：
-- `POST /api/backtest/run?strategy=momentum&topN=5&start=...&end=...` — 策略回测
-- `GET /api/backtest/latest` — 最近回测结果
+策略回测：
+- `POST /api/backtest/run` — 策略回测（`?strategy=momentum|value|garp|aigu|multi` 等）
+- `GET /api/backtest/progress`、`GET /api/backtest/results`、`GET /api/backtest/results/{runId}`、`GET /api/backtest/latest` — 结果查询
+- `GET /api/backtest/{code}` — 单股回测；`GET /api/backtest/batch/{market}[+ /csv]` — 批量回测
 
-**AppModule** — `/api/profile`、`/api/profile/guidance/*`、`/api/chat`、`/api/chat/history`、`/api/chat/session`、`/api/metrics`、`/api/events/stream`。
+批量：`POST /api/batch/run`、`GET /api/batch/status|scores|recommendations`、`DELETE /api/batch`。
 
-基础设施: `GET /healthz`。
+**AppModule**（`app/AppModule.java`）— `GET/PUT /api/profile`、`POST /api/profile/guidance/start|answer|confirm`、`POST /api/chat`、`GET /api/chat/history`、`DELETE /api/chat/session`、`GET /api/metrics`、`GET /api/events/stream`（SSE）。
+
+基础设施: `GET /healthz`（框架级 HealthCheck）。
 
 ## 补充文档
 
 `STORAGE.md` — 数据模型全貌：目录布局（六层生命周期分层）、K 线二进制格式、JSONL 缓存格式、文件生命周期。
-`docs/strategy-design.md` — 策略与回测架构：三种策略、因子体系、校准流程。
+`docs/strategy-design.md` — 策略与回测架构：四种策略（动量/价值/GARP/艾古 aigu）、因子体系、校准流程。
 `docs/configuration.md` — 完整配置参考：全部配置键（LLM/诊断/HTTP/CLI）、默认值、app-as-provider 解析机制。

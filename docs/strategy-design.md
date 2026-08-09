@@ -1,6 +1,6 @@
 # 策略与回测体系设计
 
-> 版本: v0.0.14 | 日期: 2026-07-31
+> 版本: v0.0.13 | 日期: 2026-07-31
 > 审计: 见 [backtest-audit.md](backtest-audit.md)（2026-07-31 全面审计 + 主流框架 LEAN/Zipline/Backtrader 对比）
 
 ## 架构总览
@@ -15,7 +15,7 @@ data ← analyst (7.2K行)
 
 | 模块 | 职责 | 关键类型 |
 |------|------|----------|
-| **data** | 行情接入、存储、模型 | KlineStore, DataFeed, FundamentalsCache, 18 adapters |
+| **data** | 行情接入、存储、模型 | KlineStore, DataFeed, FundamentalsCache(→H2 FinDataStore), 21 adapters |
 | **strategy** | 评分引擎、荐股、因子定义 | BatchScoreEngine, StrategyDef, ScoreUtils, TimingScoreUtil, GrowthScoreUtil |
 | **analyst** | LLM诊股 | AnalyseGraph, 7 analysts, 5 debate, DiagnosisMemory |
 | **backtest** | 回测引擎、交易策略 | BacktestEngine, PortfolioManager, 4 TradingStrategies, PerformanceAnalyzer |
@@ -67,7 +67,10 @@ interface TradingStrategy {
 
 ---
 
-## 三种交易策略
+## 四种交易策略
+
+> 四种策略对应 `StrategyDef` 四种 id: `momentum`/`value`/`garp`/`aigu`；
+> 多策略回测经 `MultiStrategySignalProvider` 聚合（`multi`）。
 
 ### 动量策略 (MomentumStrategy)
 
@@ -108,6 +111,15 @@ interface TradingStrategy {
 | **因子** | PEG / 营收增速 / 盈利增速 |
 | **topN** | 10 → 持仓 ≤ 10 |
 
+### Aigu 策略 (AiguStrategy)
+
+核心：艾古理论（反者道之动），趋势反转 + 量价结构。
+
+| 维度 | 规则 |
+|------|------|
+| **因子** | REVERSAL / ACCUMULATION / ROADMAP / COUNTER_STRIKE / BEAR_STRIKE / CONSOL_ZONE 等艾古因子（见 `AiguStrategyDef` 权重表） |
+| **定位** | 与 value/momentum/garp 并列的第 4 种策略，CLI `--strategy aigu` 可选 |
+
 ---
 
 ## 因子体系
@@ -117,7 +129,7 @@ interface TradingStrategy {
 | 因子 | 来源 | 说明 |
 |------|------|------|
 | **技术** (tech) | KlineStore → TechnicalSummary | MA排列、MACD、RSI、布林、量价 |
-| **基本面** (fund) | FundamentalsCache | ROE、净利、营收 |
+| **基本面** (fund) | FinDataStore (H2 fin_data) | ROE、净利、营收 |
 | **情绪** (sent) | NewsCache | 新闻量+正负面比例 |
 | **流动性** (flow) | K线成交量 | 换手率代理（ScoreUtils.scoreLiquidity） |
 
@@ -181,7 +193,7 @@ interface TradingStrategy {
 
 ### 基本面出版延迟
 
-`FundamentalsCache.query(code, asOf, publishLagDays)` — 季报须 `reportDate + 90天 ≤ asOf` 才视为已公布。修正了未来信息泄露。
+`FactorEngine` 读取 H2 fin_data（`FinDataStore`）时按 `publishLagDays` 过滤 — 季报须 `reportDate + 90天 ≤ asOf` 才视为已公布。修正了未来信息泄露。
 
 ### 涨跌停 / 整手 / T+1
 
@@ -201,5 +213,6 @@ interface TradingStrategy {
 | 命令 | 说明 |
 |------|------|
 | `fa b --strategy momentum --from 2025-10 --to 2026-07 --topN 5` | 策略回测（momentum/value/garp/aigu/multi） |
-| `fa b --strategy multi --style balanced` | 多策略回测（保守/平衡/激进） |
+| `fa b --strategy multi` | 多策略回测 |
 | `fa b --latest` | 查看最近结果 |
+| `fa score 600519 --strategy aigu` | 单股指定策略评分 |

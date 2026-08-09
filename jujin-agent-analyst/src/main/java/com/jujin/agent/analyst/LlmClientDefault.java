@@ -111,9 +111,7 @@ public class LlmClientDefault implements LlmClient {
         messages.add(Map.of("role", "user", "content",
             "Now respond directly to the user. If you called tools, summarize the result. Keep it brief and in Chinese."));
         var body = buildBodyFinal(messages);
-        var resp = callRaw(body);
-        String content = resp.getString("content");
-        if (content == null) return JsonUtils.parseObject("{}");
+        String content = callForContent(body);
         JsonObject r = parseJsonSafely(content);
         if (r.isEmpty() && !content.isBlank()) {
             return JsonUtils.parseObject("{\"reply\":" + JsonUtils.stringify(content) + "}");
@@ -126,10 +124,35 @@ public class LlmClientDefault implements LlmClient {
     // ═══════════════════════════════════════════════════════════
 
     private JsonObject call(String body) throws IOException, InterruptedException {
-        var resp = callRaw(body);
-        String content = resp.getString("content");
-        if (content == null || content.isBlank()) throw new IOException("LLM returned empty content");
-        return parseJsonSafely(content);
+        return parseJsonSafely(callForContent(body));
+    }
+
+    /**
+     * 调用一次并取回 content，空内容（推理模型偶发 finish=stop 但无正文）时
+     * 带退避重试最多 3 次。仅重试"空内容"——真实 API 错误（401/400/429/5xx）
+     * 直接抛出。
+     */
+    private String callForContent(String body) throws IOException, InterruptedException {
+        IOException last = null;
+        for (int attempt = 1; attempt <= 3; attempt++) {
+            try {
+                var resp = callRaw(body);
+                String content = resp.getString("content");
+                if (content == null || content.isBlank()) {
+                    throw new IOException("LLM returned empty content");
+                }
+                return content;
+            } catch (IOException e) {
+                String msg = e.getMessage() != null ? e.getMessage() : "";
+                if (!msg.contains("empty content")) throw e;
+                last = e;
+                if (attempt < 3) {
+                    LOG.warn("LLM empty content (attempt {}/3), retrying in {}ms", attempt, 1500L * attempt);
+                    Thread.sleep(1500L * attempt);
+                }
+            }
+        }
+        throw last;
     }
 
     private Message callRaw(String body) throws IOException, InterruptedException {
@@ -146,8 +169,20 @@ public class LlmClientDefault implements LlmClient {
         JsonObject json = JsonUtils.parseObject(resp.body());
         JsonArray choices = json != null ? json.getArray("choices") : null;
         if (choices == null || choices.isEmpty()) throw new IOException("LLM returned empty choices");
-        JsonObject msg = choices.getObject(0).getObject("message");
+        JsonObject choice0 = choices.getObject(0);
+        JsonObject msg = choice0.getObject("message");
         if (msg == null) throw new IOException("LLM response missing message");
+        String content = msg.getString("content");
+        String finish = choice0.getString("finish_reason");
+        if ((content == null || content.isBlank()) && !"tool_calls".equals(finish)) {
+            JsonObject usage = json.getObject("usage");
+            String reasoning = msg.getString("reasoning_content");
+            LOG.warn("LLM EMPTY CONTENT: model={} reqChars={} respLen={} finish={} usage={} reasoningLen={}",
+                model, body.length(), resp.body().length(),
+                finish != null ? finish : "?",
+                usage != null ? usage.toString() : "?",
+                reasoning != null ? reasoning.length() : -1);
+        }
         return new Message(msg);
     }
 

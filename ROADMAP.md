@@ -7,7 +7,7 @@
 ## 已完成
 
 ### 核心管线
-- 30 活动节点 DAG（三档深度：light 13 / medium 21 / full 29，+8 路由节点共 38 节点）
+- 39 节点 DAG（两档暴露：light 21 / full 39；medium 32 保留在图定义中）
 - 三市场诊断 (CN/US/HK)
 - 7 分析师并行 + Quality Gate + Manager + AssumptionExtractor + 多轮辩论 + NeutralDebate + Observer + CatalystHunter + Plan + Trader + 三方风险 + CompletenessGate + PM
 - 5 档决策 (BUY/OVERWEIGHT/HOLD/UNDERWEIGHT/SELL) + 仓位
@@ -19,14 +19,14 @@
 - `LocalDataStore` — cache-or-fetch 本地优先数据层，封装 KlineStore/NewsCache/FundamentalsCache/FundFlowCache + DataFeed
 - 6 分析师 + CatalystHunter 迁移到 `store.query()` 拉取模式（MarketAnalyst 直接使用预计算 TechnicalSummary，不走 DataFeed）
 - 移除 `fetchAllTopics()` / `topicCache` 旧推送式管线
-- `DataItem.stockCode` — 跨股数据身份标识 + `BaseAnalyst.filterByCode()` 防御过滤
+- `DataItem.stockCode` — 跨股数据身份标识 + `AnalystBase.filterByCode()` 防御过滤
 - 风格感知搜索缓存（momentum 10min / quant 8min / garp 20min / value 30min）
 - `DataCollector` 三层采集体系（watchlist + 全市场，全量 + 陈旧增量），200ms 限流，ST 自动过滤
 - 多周期 K 线（WEEKLY_KLINE / MONTHLY_KLINE DataTopic + MootdxKLineAdapter + KlineStore Period 后缀 + MarketAnalyst 周线共振）
 
 ### 可靠性
 - Token 感知 (TokenCounter — 被动日志监控，主动截断待实现)
-- 分析师失败重试（MarketAnalyst 2 attempts；其余 6 分析师默认不重试）
+- 分析师失败重试（AnalystFundamentals 3 attempts；其余 6 分析师 2 attempts）
 - 多模型 fallback 基础设施就绪（LLM_BACKUP_URL + backupUrl 字段），调用路径未接入
 - HK/US K-line 失败降级（不阻断 DAG）
 - Phase B 反思 (DiagnosisMemory + 自我评估连续性)
@@ -34,7 +34,7 @@
 
 ### 数据源覆盖
 ```
-A股: 行情 + K线(KlineStore) + 新闻 + 情绪(雪球/股吧) + 资金流 + 龙虎榜 + 一致预期 + 概念 + 行业 + 三表 (11源)
+A股: 行情 + K线(KlineStore) + 新闻 + 情绪(股吧) + 资金流 + 龙虎榜 + 一致预期 + 概念 + 行业 + 三表 (11源)
 美股: 行情 + K线(Sina) + 新闻(EastMoney) + 三表 (4源)  
 港股: 行情 + 新闻(EastMoney) + 三表 (3源)
 ```
@@ -54,7 +54,7 @@ A股: 行情 + K线(KlineStore) + 新闻 + 情绪(雪球/股吧) + 资金流 + �
 
 | # | 功能 | 说明 | 工作量 |
 |---|---|---|---|
-| 1 | **数据源替代** | 股吧/Guba 端点废弃、Xueqiu IP 黑名单 → 寻找替代 API 或降级策略 | 中 |
+| 1 | **数据源替代** | 股吧/Guba 端点废弃 → 寻找替代 API 或降级策略（雪球公开 API 已永久关闭，相关 adapter 已移除） | 中 |
 | 2 | **历史全量 JSON 导出** | `/api/diagnosis/history/export` 导出完整诊断历史为结构化 JSON（含 reasoning/reports/plans） | 极小 |
 
 ### 低 ROI（暂缓）
@@ -80,3 +80,4 @@ A股: 行情 + K线(KlineStore) + 新闻 + 情绪(雪球/股吧) + 资金流 + �
 | v0.0.6 | 规范审计 + bug修复 + IoC收敛 + KEY审计 + 7文档对齐 |
 | v0.0.7 | 月线多周期 + DeepSeek合规 + Plan结构化 + Manager深化 + 分析师置信度 + 诊股缓存 |
 | v0.0.12 | 全市场采集 + 200ms限流 + ST过滤 + 回测独立日志 + 六层目录重构 + 因子前瞻审计 |
+| v0.0.13 | 预计算多库（market.daily_chunk）+ 39节点DAG + aigu 策略 + pc-* CLI + TickFlow/量价/打板适配器 |

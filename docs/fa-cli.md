@@ -123,13 +123,20 @@ fa compare 600519 000858 601318
 
 ## 策略 & 评分
 
+### `score` — 单股多策略评分
+
+```bash
+fa score 600519                      # 默认策略评分 + 因子明细
+fa score 600519 --strategy aigu      # 指定策略 (aigu/value/momentum/garp)
+```
+
 ### `batch` — 批量评分
 
 ```bash
 fa batch                     # 触发评分
 fa batch --scores            # 查看今日评分
 fa batch --scores --strategy momentum  # 按策略筛选
-fa batch --recommendations   # 查看三策略推荐
+fa batch --recommend         # 查看三策略推荐
 ```
 
 ### `backtest` (别名 `b`) — 回测
@@ -168,6 +175,13 @@ fa pcf --no-wait             # 提交后立即返回
 ```bash
 fa pct
 fa pct --from 2025-01-01
+```
+
+### `pc-ready` (别名 `pcrd`) — 预计算就绪检查
+
+```bash
+fa pcrd                       # 检查数据是否就绪，未就绪则提示缺哪些源
+fa pcrd --from 2025-01-01     # 指定范围
 ```
 
 ### `pc-status` (别名 `pcs`) — 覆盖状态

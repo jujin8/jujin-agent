@@ -55,7 +55,7 @@ mvn -pl jujin-agent-app exec:java -Dexec.mainClass=com.jujin.agent.app.AgentApp
 | `freeway.http.server.port` | 监听端口 | `8080` |
 | `freeway.http.server.host` | 监听地址 | `127.0.0.1` |
 
-> 兼容旧前缀 `freeway.web.server.port`。
+> freeway 1.3.7 起仅支持 `freeway.http.*` 前缀（旧 `freeway.web.*` 回退已移除）。
 
 ### 4.1 数据层 HTTP 传输(HttpGateway,可选)
 

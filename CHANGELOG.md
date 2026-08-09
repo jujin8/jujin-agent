@@ -1,6 +1,30 @@
 # Changelog — 架构演进轮次
 
-> 最后更新: 2026-07-23 | jujin-agent v0.0.12
+> 最后更新: 2026-08-02 | jujin-agent v0.0.13
+
+---
+
+## v0.0.13 — 预计算多库 + DAG 扩展 + aigu 策略
+
+### 存储/回测
+- **多 H2 库拆分**: `store/precomputed.mv.db`（precomputed_factors + tech_indicators）+ 新增 `store/market.mv.db`（daily_chunk 按日打包快照，回测热路径主源）
+- `stock_daily_meta` / `market_context` 降级为只读回退，不再写入（迁移工具 `MarketDailyMigrator`）
+- 预计算服务 `FactorPrecomputeService`：全市场 49 因子 + 技术指标，按日切片（~5500 只虚拟线程并发）
+- 回测评分磁盘缓存上线（`scores-{date}-v{hash}.jsonl`，跨策略复用）
+
+### 诊断引擎
+- DAG 扩展至 **39 节点**（light 21 / full 39；medium 32 保留在图定义中）
+- PM 决策升级为 **5 档**: BUY/OVERWEIGHT/HOLD/UNDERWEIGHT/SELL
+- 分析师失败重试: AnalystFundamentals 3 次、其余 2 次
+
+### 数据层
+- 基本面存储迁入 H2: `store/fundamentals.mv.db` → `fin_data` 表（`FinDataStore`，取代旧逐股 JSONL 缓存）
+- 新增适配器: `TickFlowKLineAdapter`（分笔聚合）、`VolumePriceFundFlowAdapter`（量价推算）、`DabanAdapter`（打板/涨停数据）
+- `XueqiuSentimentAdapter` 移除（雪球公开 API 永久关闭）
+
+### 策略/CLI
+- 新增 **aigu（艾古）策略**（AiguStrategy + AiguStrategyDef），共 4 种策略
+- CLI 新增 pc-* 预计算系列（pc-factor/pc-tech/pc-ready/pc-status/pc-reset）、score、scheduler 等子命令（共 39 个）
 
 ---
 

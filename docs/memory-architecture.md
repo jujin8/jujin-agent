@@ -90,14 +90,13 @@
 
 ```
 ~/.jujin-agent/
-└── market/
-    └── memory/              # 反思记忆 — 每股票一个JSON
-        ├── 600519.json      # 贵州茅台
-        ├── 000858.json      # 五粮液
-        ├── AAPL.json        # Apple
-        ├── TSLA.json        # Tesla
-        ├── 00700.json       # 腾讯
-        └── ...
+└── store/
+    └── diagnosis/
+        └── memory/          # 反思记忆 — 按 股票_风格 分文件
+            ├── 600519_value.json   # 贵州茅台(价值风格)
+            ├── 000858_garp.json    # 五粮液(GARP风格)
+            ├── AAPL_momentum.json  # Apple
+            └── ...
         每个文件 1-2 KB，总大小通常 < 1 MB
         启动时全量加载到 ConcurrentHashMap，运行时 O(1) 访问
 ```
@@ -108,7 +107,7 @@
 
 ### PastEntry 记录
 
-每个 JSON 文件对应 Java 中的 `DiagnosisMemory.PastEntry` 记录（13 个字段）：
+每个 JSON 文件对应 Java 中的 `DiagnosisMemory.PastEntry` 记录（14 个字段，含 `investStyle`——同一股票按投资风格分文件存储）：
 
 ```json
 {
@@ -173,7 +172,7 @@ void markPending(ticker, market, result) {
     }
 
     // 3. 写入磁盘
-    write("market/memory/" + ticker + ".json", {pending: true, ...});
+    write("store/diagnosis/memory/" + ticker + "_" + investStyle + ".json", {pending: true, ...});
 
     // 4. 轮转：如果 resolved 条目超过 50 条，删最旧的
     rotate();

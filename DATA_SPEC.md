@@ -13,7 +13,7 @@
 | 行情 | `MARKET` | 实时报价、K线、技术指标 | Tencent, Sina, Yahoo, Baidu |
 | 基本面 | `FUNDAMENTALS` | 财报、估值指标、分析师预期 | East Money, Infoway |
 | 新闻 | `NEWS` | 财经新闻、快讯 | Cailian Press, East Money, Yahoo |
-| 情绪 | `SENTIMENT` | 社区讨论、市场温度 | Xueqiu, Guba, Infoway |
+| 情绪 | `SENTIMENT` | 社区讨论、市场温度 | Guba, Infoway |
 | 资金 | `FLOW` | 资金流向、龙虎榜 | East Money |
 | 政策 | `POLICY` | 上市公司公告、监管政策 | 巨潮资讯 Cninfo |
 | 环境 | `CONTEXT` | 行业排名、概念板块、强势股 | East Money, 同花顺 Fuyao, Infoway |
@@ -36,9 +36,10 @@
 | # | Adapter | 周期 | 市场 | Cred | 策略 |
 |---|---------|------|------|------|------|
 | 1 | db-kline | DAILY | CN | 8 | 本地存储优先 |
-| 2 | mootdx-kline | DAILY/WEEKLY/MONTHLY | CN | 8 | CN fallback |
-| 3 | sina-kline | DAILY/WEEKLY/MONTHLY | US | 6 | US主源 |
-| 4 | yahoo-kline | DAILY | HK | 6 | HK主源 |
+| 2 | tickflow-kline | DAILY | CN | 8 | 分笔聚合，增量 |
+| 3 | mootdx-kline | DAILY/WEEKLY/MONTHLY | CN | 8 | CN fallback |
+| 4 | sina-kline | DAILY/WEEKLY/MONTHLY | US | 6 | US主源 |
+| 5 | yahoo-kline | DAILY | HK | 6 | HK主源 |
 
 ### 2.3 新闻 (NEWS)
 
@@ -52,8 +53,9 @@
 
 | # | Adapter | 市场 | Cred | 特点 |
 |---|---------|------|------|------|
-| 1 | xueqiu-sentiment | CN | 7 | 机构/专业投资者 |
-| 2 | guba-sentiment | CN | 3 | 散户情绪（反向指标） |
+| 1 | guba-sentiment | CN | 3 | 散户情绪（反向指标） |
+
+> `xueqiu-sentiment` 已移除（雪球公开 API 永久关闭）。
 
 ### 2.5 基本面 (FINANCIALS)
 
@@ -68,13 +70,15 @@
 | # | Adapter | 市场 | Cred | 特点 |
 |---|---------|------|------|------|
 | 1 | eastmoney-fundflow | CN | 7 | 主源 |
+| 2 | volume-price-fundflow | CN | 5 | 量价关系推算（兜底） |
 
-### 2.7 信号/板块 (SIGNALS)
+### 2.7 信号/板块 (SIGNALS / LIMIT_UP / HOT_STOCKS)
 
 | # | Adapter | 市场 | Cred | 子数据 |
 |---|---------|------|------|--------|
 | 1 | eastmoney-signals | CN | 6-7 | 龙虎榜/一致预期/概念板块 |
 | 2 | fuyao-sectors | CN | 5 | 同花顺概念板块 |
+| 3 | daban | CN | 6 | 涨停强度/炸板率/连板高度 |
 
 ### 2.8 行业 (INDUSTRY)
 
@@ -98,13 +102,13 @@
 
 | 分析师 | Role | 消费的 Topic | 新鲜度 | 必需？ | 备注 |
 |--------|------|-------------|--------|-------|------|
-| MarketAnalyst | 技术 | — (不通过 DataFeed) | — | 是 | 直接使用预计算的 TechnicalSummary/WeeklySummary/RiskMetrics，不声明 dataSpecs |
-| FundamentalsAnalyst | 基本面 | FINANCIALS, INDUSTRY | FUNDAMENTAL, NEWS_CYCLE | 是 | |
-| SentimentAnalyst | 情绪 | NEWS, SENTIMENT | DAILY | 否 | |
-| NewsAnalyst | 新闻 | NEWS | NEWS_CYCLE | 否 | |
-| PolicyAnalyst | 政策 | NEWS, INDUSTRY | NEWS_CYCLE | 否 | |
-| LockupAnalyst | 解禁 | NEWS, POLICY | NEWS_CYCLE | 否 | |
-| HotMoneyAnalyst | 游资 | FUND_FLOW, NEWS, SIGNALS | INTRADAY, DAILY, DAILY | 否 | SIGNALS=龙虎榜/一致预期，非社区情绪 |
+| AnalystMarket | 技术 | — (不通过 DataFeed) | — | 是 | 直接使用预计算的 TechnicalSummary/WeeklySummary/RiskMetrics，不声明 dataSpecs |
+| AnalystFundamentals | 基本面 | FINANCIALS, INDUSTRY | FUNDAMENTAL, NEWS_CYCLE | 是 | |
+| AnalystSentiment | 情绪 | NEWS, SENTIMENT | DAILY | 否 | |
+| AnalystNews | 新闻 | NEWS | NEWS_CYCLE | 否 | |
+| AnalystPolicy | 政策 | NEWS, INDUSTRY | NEWS_CYCLE | 否 | |
+| AnalystLockup | 解禁 | NEWS, POLICY | NEWS_CYCLE | 否 | |
+| AnalystHotMoney | 游资 | FUND_FLOW, NEWS, SIGNALS | INTRADAY, DAILY, DAILY | 否 | SIGNALS=龙虎榜/一致预期，非社区情绪 |
 
 ---
 
@@ -145,10 +149,12 @@
 |------|--------|------|------|---------|
 | K线日/周/月 | ✅ | binary 56B/rec | `kline/{MKT}/{code}.bin` | ✅ 天然时序 |
 | 新闻 | ✅ | JSONL | `news/{code}.jsonl` | ✅ date-filtered |
-| 基本面 | ✅ | JSONL | `fundamentals/{code}.jsonl` | ✅ date-filtered |
+| 基本面 | ✅ | H2 | `store/fundamentals.mv.db` (fin_data 表) | ✅ date-filtered |
 | 资金流 | ✅ | JSONL | `fundflow/{code}.jsonl` | ✅ date-filtered |
 | 分析师预期 | ✅ | JSONL | `consensus/{code}.jsonl` | ✅ date-filtered |
 | 公告 | ✅ | JSONL | `announcements/{code}.jsonl` | ✅ date-filtered |
+| 预计算因子/技术指标 | ✅ | H2 | `store/precomputed.mv.db` (precomputed_factors / tech_indicators) | ✅ asOf 切片 |
+| 市场日快照 | ✅ | H2 | `store/market.mv.db` (daily_chunk，回测热路径主源) | ✅ asOf 切片 |
 | 板块时序 | ✅ | JSONL | `sectors/{source}_{type}.jsonl` | ❌ 全局时序 |
 | 概念板块(按股) | ❌ 直播 | — | — | — |
 | 市场温度 | ❌ 直播 | — | — | — |
@@ -159,9 +165,6 @@
 ```yaml
 news/{code}.jsonl:
   {"date":"2026-07-05","title":"...","text":"..."}
-
-fundamentals/{code}.jsonl:
-  {"reportDate":"2026-06-30","revenue":123.45,"netProfit":67.89,"roe":15.2,"eps":3.21}
 
 fundflow/{code}.jsonl:
   {"date":"2026-07-05","content":"主力净流入: +1.2亿 超大单: +0.5亿 ..."}
@@ -230,7 +233,7 @@ Offset  Size   Type     Field         说明
 | 9-10 | 一手/权威实时 | 巨潮公告、腾讯行情 |
 | 7-8 | 权威第三方/本地持久化 | 东方财富数据中心、Infoway API、db-kline、缓存 |
 | 5-6 | 可靠聚合 | 新浪/雅虎行情、财联社新闻 |
-| 3-4 | 社区/非结构化 | 雪球、股吧帖子 |
+| 3-4 | 社区/非结构化 | 股吧帖子 |
 | 1-2 | 衍生/推断 | 行业排名、资金流估算 |
 
 ---
@@ -275,15 +278,15 @@ Offset  Size   Type     Field         说明
 
 | 类 | 职责 | 位置 |
 |---|------|------|
-| `SourceAdapter` | SPI接口，定义fetch/name/topics/markets | `data/spi/` |
-| `DataFeed` | 多源数据采集，failover/parallel策略 | `data/` |
-| `LocalDataStore` | 本地优先数据访问层，cache-or-fetch | `data/store/` |
-| `DataSession` | 单次诊断的数据会话，持有 asOfDate + 缓存 | `data/store/` |
-| `TopicNormalizer` | 多源合并/去重/排序 | `data/` |
-| `KlineStore` | K线二进制存储引擎（56B/rec, big-endian, 二分搜索） | `data/db/` |
-| `*Cache` (6个) | JSONL持久化（News/Fundamentals/FundFlow/Consensus/Announcements/Sector） | `data/db/` |
+| `SourceAdapter` | SPI接口，定义fetch/name/topics/markets | `data-model/spi/` |
+| `DataFeed` | 多源数据采集，failover/parallel策略 | `data-model/data/` |
+| `LocalDataStore` | 本地优先数据访问层，cache-or-fetch | `data-store/store/` |
+| `DataSession` | 单次诊断的数据会话，持有 asOfDate + 缓存 | `data-store/store/` |
+| `TopicNormalizer` | 多源合并/去重/排序 | `data-model/data/` |
+| `KlineStore` | K线二进制存储引擎（56B/rec, big-endian, 二分搜索） | `data-store/db/` |
+| `*Cache` (5个) | JSONL持久化（News/FundFlow/Consensus/Announcements/Sector） | `data-store/` |
 | `DataCollector` | K线定时采集 | `data/db/` |
 | `SectorCollector` | 板块定时采集 | `data/db/` |
 | `DataService` | 数据门面，组装 StockInfo + Enricher + Quote | `data/` |
-| `BaseAnalyst` | 分析师模板方法（含 protected dataSpecs()） | `analysis/analyst/` |
-| `DataSpec` | 数据规格记录(topic, freshness, minItems, allowFetch) | `data/spi/` |
+| `AnalystBase` | 分析师模板方法（含 protected dataSpecs()） | `analyst/analyst/` |
+| `DataSpec` | 数据规格记录(topic, freshness, minItems, allowFetch) | `data-model/spi/` |

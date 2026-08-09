@@ -9,19 +9,19 @@
 ```
 ┌─────────────────────────────────────────────────────────────┐
 │  CLI (jujin-agent-cli)   │  Web UI (jujin-agent-frontend)   │  外部接口层
-│  picocli 20+ 子命令        │  Vue 3 + Naive UI + Pinia    │  (HTTP/SSE)
+│  picocli 39 子命令        │  Vue 3 + Naive UI + Pinia    │  (HTTP/SSE)
 └────────────────────────────┴───────────────────────────────┘
         │  HTTP REST + SSE           │  HTTP REST + SSE
         ▼                            ▼
 ┌─────────────────────────────────────────────────────────────┐
 │  HTTP Routes (DataHandlers + AnalysisHandlers)              │  路由层
-│  60+ endpoints, 每个 RouteHandler @Inject 注入依赖          │
+│  80+ endpoints, 每个 RouteHandler @Inject 注入依赖          │
 └─────────────────────────────────────────────────────────────┘
         │
         ▼
 ┌─────────────────────────────────────────────────────────────┐
 │  AnalyseGraph (DAG)                                         │  分析引擎层
-│  30 活动节点 (+8 路由), FlowDriver virtual-thread 并行       │
+│  39 节点 (light 21 / full 39), FlowDriver virtual-thread 并行 │
 │  ┌─────────┐ ┌──────────┐ ┌────────┐ ┌──────┐ ┌────┐     │
 │  │Collect  │ │7 Analyst │ │Manager │ │Debate│ │ PM │     │
 │  │(fetch   │→│(parallel)│→│(tools) │→│(bull │→│(pm) │     │
@@ -41,9 +41,9 @@
         │
         ▼
 ┌─────────────────────────────────────────────────────────────┐
-│  SourceAdapter SPI (19 个实现)                               │  数据源层
+│  SourceAdapter SPI (21 个实现)                               │  数据源层
 │  tencent, sina, yahoo, mootdx, eastmoney, cailian,          │
-│  xueqiu, guba, cninfo, infoway, fuyao, baidu                │
+│  tickflow, guba, cninfo, infoway, fuyao, daban              │
 └─────────────────────────────────────────────────────────────┘
         │
         ▼
@@ -196,15 +196,14 @@ List<DataSpec> dataSpecs() {
 │                    持久化层                                │
 ├─────────────┬───────────────┬────────────────────────────┤
 │  Binary      │  JSONL         │  JSON                    │
-│  (KlineStore)│  (6 *Cache)    │  (单例状态)               │
+│  (KlineStore)│  (5 *Cache)     │  (单例状态)               │
 ├─────────────┼───────────────┼────────────────────────────┤
 │ 固定record  │ append-only    │ 全量读/全量写              │
 │ 56B/rec     │ 按时间行追加    │ 启动时加载到内存           │
 │ BE byte     │ 回测按 asOf 过滤│ 写时同步落盘              │
 │ 二分搜索     │ 每行 100-500B │                           │
 ├─────────────┼───────────────┼────────────────────────────┤
-│ K线数据      │ 新闻/基本面/   │ 自选/持仓/预警/配置        │
-│             │ 资金/公告/     │                           │
+│ K线数据      │ 新闻/资金/公告/ │ 自选/持仓/预警/配置        │
 │             │ 预期/板块      │                           │
 └─────────────┴───────────────┴────────────────────────────┘
 ```
@@ -258,11 +257,12 @@ class XxxCache {
 | Cache | append 数据 | query 返回 |
 |-------|------------|-----------|
 | NewsCache | `NewsArticle` | `List<String>` 标题+摘要 |
-| FundamentalsCache | `FinIndicator` | `String` 格式化文本 |
 | FundFlowCache | `String` content | `List<String>` 内容行 |
 | ConsensusCache | `ConsensusRecord` | `List<String>` 格式化预期 |
 | AnnouncementsCache | `CninfoAnnouncement` | `List<String>` 公告标题 |
 | SectorCache | `SectorEntry[]` 快照 | `List<SectorDay>` 日序列 |
+
+> 基本面已不入 JSONL——`FinDataStore` 写 H2 `store/fundamentals.mv.db` 的 `fin_data` 表（取代旧 `FundamentalsCache` 逐股 JSONL）。
 
 ---
 
@@ -305,23 +305,23 @@ Step 3: 7 个分析师并行运行 (FlowDriver virtual-thread)
 ───────────────
 每个分析师通过 DataSession 按需请求数据:
 
-MarketAnalyst:         KLINE (来自本地 binary, 已就绪)
-FundamentalsAnalyst:   FINANCIALS + INDUSTRY
+AnalystMarket(技术面):   KLINE (来自本地 binary, 已就绪)
+AnalystFundamentals:   FINANCIALS + INDUSTRY
     ├─ DataSession 无缓存
-    ├─ FundamentalsCache.query("600519", today) → 无/过期
+    ├─ FinDataStore (H2 fin_data) 查询 → 无/过期
     ├─ DataFeed.fetch(FINANCIALS, "600519", CN)
     │     ├─ EastMoneyFundamentalsAdapter  (cred 8)
     │     │   → FundamentalsClient.fetch() → East Money HTTP
     │     └─ InfowayFundamentalsAdapter    (cred 7, 可选 API Key)
     │       → InfowayClient.fetchStatistics()
-    ├─ 写入 FundamentalsCache JSONL
+    ├─ 写入 H2 fin_data (FinDataStore)
     └─ 返回给 Analyst → 构建 prompt 上下文
 
-SentimentAnalyst:     NEWS + SENTIMENT
-NewsAnalyst:          NEWS
-PolicyAnalyst:        NEWS
-LockupAnalyst:        NEWS + POLICY 🆕 (Cninfo 公告)
-HotMoneyAnalyst:      FUND_FLOW + NEWS + SIGNALS（龙虎榜/一致预期/概念板块，非社区情绪）
+AnalystSentiment:     NEWS + SENTIMENT
+AnalystNews:          NEWS
+AnalystPolicy:        NEWS
+AnalystLockup:        NEWS + POLICY 🆕 (Cninfo 公告)
+AnalystHotMoney:      FUND_FLOW + NEWS + SIGNALS（龙虎榜/一致预期/概念板块，非社区情绪）
 
 Step 4: QualityGate → Manager → Debate → PM
 ───────────────
@@ -397,7 +397,7 @@ Analyst 请求:                           Analyst 请求:
 "给最新的基本面数据"                     "给 at 2026-01-15 的基本面数据"
                                         │
 store.query(FINANCIALS, null)           store.query(FINANCIALS, "2026-01-15")
-  ├─ 查 FundamentalsCache                ├─ 查 FundamentalsCache
+  ├─ 查 FinDataStore (H2 fin_data)       ├─ 查 FinDataStore (H2 fin_data)
   │   取最新一条                          │   取 reportDate ≤ 2026-01-15 的最后一条
   └─ 如无: 直播拉取                       └─ 如无: 返回空 (不直播!)
        (允许 fetch)                            (allowFetch = false)
@@ -421,7 +421,7 @@ store.query(FINANCIALS, null)           store.query(FINANCIALS, "2026-01-15")
  │  ← data: {"type":"collect:progress"...}  │  DataCollector
  │  ← data: {"type":"collect:done"...}      │
  │                                           │
- │  ← data: {"status":"start","node":...}   │  MarketAnalyst.analyze()
+ │  ← data: {"status":"start","node":...}   │  AnalystMarket.analyze()
  │  ← data: {"status":"done","node":...}    │
  │  ← data: {"status":"start","node":...}   │  BullBearDebate
  │  ← data: {"status":"start","node":...}   │  PM.finalDecide()
@@ -433,7 +433,7 @@ SSE 事件无命名 `event:` 类型，统一通过 `data:` 行传输 JSON。
 前端通过 JSON 内的 `status` 字段（`start`/`done`/`error`/`result`）区分事件。
 
 通过 `DiagnosisEvent.Listener` 回调 + `DiagnosisInterceptor.NODE_PROGRESS` 映射，
-30 个 DAG 节点映射到 0-100 进度值。
+39 个 DAG 节点映射到 0-100 进度值。
 
 ---
 
@@ -444,7 +444,7 @@ SSE 事件无命名 `event:` 类型，统一通过 `data:` 行传输 JSON。
 | 故障场景 | 行为 | 影响 |
 |---------|------|------|
 | 某个 Adapter HTTP 超时 | DataFeed 跳过，30s 超时自动放弃 | 该源数据缺失，其他源继续 |
-| 所有 Adapter 挂掉 | TopicNormalizer 返回空 DataItem，LocalDataStore 返回过期缓存 | Analyst 使用降级数据；默认无 LLM 重试（仅 MarketAnalyst 重试 1 次） |
+| 所有 Adapter 挂掉 | TopicNormalizer 返回空 DataItem，LocalDataStore 返回过期缓存 | Analyst 使用降级数据；分析师失败重试（Fundamentals 3 次、其余 2 次） |
 | 本地缓存文件损坏 | parse 异常被 catch，返回空列表 | 下次诊断重新直播拉取 |
 | API Key 未配置 | InfowayAdapter.isEnabled()=false | 不参与采集，无影响 |
 | K线数据陈旧 | DataFeed 自动触发收集 | 增加首次诊断延迟 ~5s |
@@ -504,8 +504,8 @@ interface Analyst extends DagNode {
     // summary(), sentiment() 继承自 DagNode
 }
 
-// 数据契约声明在抽象基类 (BaseAnalyst.java)
-abstract class BaseAnalyst implements Analyst {
+// 数据契约声明在抽象基类 (AnalystBase.java)
+abstract class AnalystBase implements Analyst {
     protected List<DataSpec> dataSpecs();    // 子类重写以声明数据需求
     protected int maxAttempts();             // LLM 重试次数 (默认 1)
 }
@@ -544,7 +544,7 @@ class SectorCollector {
 |---------|---------|---------|-----------|
 | K线查最近250天 | `KlineStore.query()` → heap buffer → 二分搜索 | `DataCollector` → 全量重写（TreeMap 合并 → TRUNCATE_EXISTING） | 单文件隔离（per-stock per-file） |
 | 新闻查最近7天 | `LocalDataStore` → cache-or-fetch → `NewsCache.query()` | `EastMoneyNewsAdapter` → `append()` | 最终一致 |
-| 基本面查最近4期 | `LocalDataStore` → cache-or-fetch → `FundamentalsCache.query()` | `EastMoneyFundamentalsAdapter` → `append()` | 最终一致 |
+| 基本面查最近4期 | `LocalDataStore` → cache-or-fetch → `FinDataStore` (H2 fin_data) | `EastMoneyFundamentalsAdapter` → upsert | 最终一致 |
 | 板块趋势查30天 | `SectorCache.query()` → JSONL 线性扫描 | `SectorCollector` → 每日15:30 `append()` | 每日快照 |
 | 实时报价 | `DataFeed.fetch(QUOTE)` → 直播 (无缓存) | 不持久化 | 无状态 |
 | 诊断记忆 | `DiagnosisMemory.getPastContext()` → 内存 Map | `markPending()` → JSON 文件 | 诊断结束时写 |

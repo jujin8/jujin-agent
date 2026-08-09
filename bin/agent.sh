@@ -51,9 +51,9 @@ cmd_start() {
         echo "agent already running (PID $(cat "$PID_FILE"))"
         return 0
     fi
-    build
     mkdir -p "$DATA_DIR"/{bin,runtime,logs,store,market,outputs}
-    rm -f "$DATA_DIR/store/fundamentals.lock.db"
+    build
+    rm -f "$DATA_DIR"/store/*.lock.db
     echo "Starting jujin-agent ..."
     nohup java -jar "$JAR" > "$LOG_DIR/stdout.log" 2>&1 &
     # Wait for health
