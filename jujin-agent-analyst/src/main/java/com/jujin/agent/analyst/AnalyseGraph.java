@@ -149,6 +149,14 @@ public final class AnalyseGraph implements DiagnosisEngine {
                 return DiagnosisResult.failed(code, market.name(), e.getMessage());
             }
             var result = resultAssembler.build(code, ctx, mode);
+            // 保存节点明细缓存（按 策略+日期，命中时前端可重放全部节点过程）
+            try {
+                LocalDate bt = ctx.getAs(KEY.BACKTEST_DATE);
+                NodeDetailCache.save(ctx, graphSetup.getGraph(), code, market,
+                    activeStyle.id(), bt != null ? bt : LocalDate.now());
+            } catch (Exception e) {
+                LOG.warn("NodeDetailCache save failed for {}: {}", code, e.getMessage());
+            }
             if (listener != null) listener.onEvent(DiagnosisEvent.result(result));
             if (memory != null && result != null) memory.markPending(code, activeStyle.id(), market, result);
 

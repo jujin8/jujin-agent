@@ -79,7 +79,7 @@ public final class AgentConfigLoader implements ConfigLoader {
     }
 
     /** Load config.json into a flat map: nested objects flattened with dotted keys + UPPER_SNAKE aliases. */
-    private static Map<String, String> loadJsonConfig() {
+    static Map<String, String> loadJsonConfig() {
         Path file = configFile();
         if (!Files.exists(file)) return Map.of();
         try {

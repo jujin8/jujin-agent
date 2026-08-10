@@ -2,6 +2,7 @@ package com.jujin.agent.analyst.analyst;
 
 import com.jujin.agent.analyst.KEY;
 import com.jujin.agent.analyst.NodeOutput;
+import com.jujin.agent.analyst.AnalystCache;
 import com.jujin.agent.analyst.DiagnosisMemory;
 import com.jujin.agent.analyst.LlmClient;
 import com.jujin.agent.data.Market;
@@ -9,6 +10,7 @@ import com.jujin.agent.data.model.DataItem;
 import com.jujin.agent.data.spi.DataSpec;
 import com.jujin.agent.data.store.DataSession;
 import com.jujin.agent.data.store.LocalDataStore;
+import java.time.LocalDate;
 import java.util.List;
 import com.jujin.freeway.commons.json.JsonObject;
 import com.jujin.freeway.flow.FlowContext;
@@ -67,6 +69,20 @@ public abstract class AnalystBase implements Analyst {
             return;
         }
 
+        // ── 分析师缓存：当天同股票已诊断过 → 直接复用（分析师输出与 investStyle 无关）──
+        // 命中后跳过 LLM 调用；仅当缓存存在且内容有效（非"暂不可用"）时复用。
+        LocalDate asOfDate = ctx.getAs(KEY.BACKTEST_DATE);
+        if (asOfDate == null) asOfDate = LocalDate.now();
+        AnalystCache.Entry cached = AnalystCache.load(code, market, node(), asOfDate);
+        if (cached != null) {
+            this.mySentiment = cached.sentiment();
+            this.mySummary = cached.summary();
+            this.myConfidence = cached.confidence();
+            NodeOutput.put(ctx, this);
+            LOG.info("{} analyst reused from cache for {} @{}", label(), code, asOfDate);
+            return;
+        }
+
         String context = buildContext(ctx, code, name, market);
         if (memory != null) {
             String hist = memory.getAnalystContextForPrompt(code, node());
@@ -92,6 +108,10 @@ public abstract class AnalystBase implements Analyst {
             ctx.put(KEY.error(node()), "retry exhausted");
         }
         NodeOutput.put(ctx, this);
+        if (r != null) {
+            // 只缓存成功结果（失败态"暂不可用"不缓存，下次重试）
+            AnalystCache.save(code, market, node(), asOfDate, mySummary, mySentiment, myConfidence);
+        }
         LOG.info("{} analyst done for {} ({} ms)", label(), code, System.currentTimeMillis() - t0);
     }
 

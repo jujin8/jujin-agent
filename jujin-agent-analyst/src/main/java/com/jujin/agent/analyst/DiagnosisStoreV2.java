@@ -81,9 +81,9 @@ public final class DiagnosisStoreV2 {
         String style = investStyle != null && !investStyle.isBlank() ? investStyle : "value";
         String code = result.ticker();
 
-        // Skip if last history entry for this stock has the same date+style (duplicate guard)
+        // Skip if last history entry for this stock has the same date+style+fingerprint (duplicate guard)
         Path histFile = historyFile(market, code);
-        if (lastHistoryEntryMatches(histFile, code, result.date(), style)) {
+        if (lastHistoryEntryMatches(histFile, code, result.date(), style, fingerprint)) {
             return;
         }
 
@@ -97,10 +97,13 @@ public final class DiagnosisStoreV2 {
     }
 
     /**
-     * Check if the last entry in the history file matches the given code+date+style.
+     * Check if the last history entry matches the given code+date+style+fingerprint.
      * Prevents duplicate entries from repeated diagnoses on the same day for the same stock.
+     * When a new fingerprint is provided and differs from the cached one, the data has
+     * changed — allow the save so the cache fingerprint stays current.
      */
-    private boolean lastHistoryEntryMatches(Path file, String code, String date, String style) {
+    private boolean lastHistoryEntryMatches(Path file, String code, String date, String style,
+                                            String fingerprint) {
         if (!Files.exists(file)) return false;
         try {
             var lines = Files.readAllLines(file);
@@ -115,8 +118,14 @@ public final class DiagnosisStoreV2 {
                     || !style.equals(obj.getString("investStyle"))) {
                     return false;
                 }
-                // If the new entry carries a fingerprint, it must match too
-                // (missing fingerprint on both sides = match, indicating no DAG info to compare)
+                // Same date+style, but new fingerprint means underlying data changed
+                // (K-line/news/sector) — must save to refresh the cached fingerprint.
+                if (fingerprint != null) {
+                    String cachedFp = obj.getString("_fingerprint");
+                    if (cachedFp != null && !cachedFp.equals(fingerprint)) {
+                        return false;
+                    }
+                }
                 return true;
             }
         } catch (IOException ignored) {}
@@ -175,6 +184,11 @@ public final class DiagnosisStoreV2 {
                 .toList();
             m.put("analystReports", JsonUtils.stringify(reports));
         }
+        // 完整结果字段（缓存命中时前端展示需要）
+        if (r.debateSummary() != null) m.put("debateSummary", r.debateSummary());
+        if (r.investmentPlan() != null) m.put("investmentPlan", r.investmentPlan());
+        if (r.tradingPlan() != null) m.put("tradingPlan", r.tradingPlan());
+        if (r.riskDebateSummary() != null) m.put("riskDebateSummary", r.riskDebateSummary());
         return m;
     }
 
@@ -213,6 +227,17 @@ public final class DiagnosisStoreV2 {
         if (fp != null) {
             m.put("_fingerprint", fp);
         }
+        // 完整结果字段（与 serializeFull 对应；缓存命中时 isCompleteCache 校验需要）
+        String ar = obj.getString("analystReports");
+        if (ar != null) m.put("analystReports", ar);
+        String ds = obj.getString("debateSummary");
+        if (ds != null) m.put("debateSummary", ds);
+        String ip = obj.getString("investmentPlan");
+        if (ip != null) m.put("investmentPlan", ip);
+        String tp = obj.getString("tradingPlan");
+        if (tp != null) m.put("tradingPlan", tp);
+        String rds = obj.getString("riskDebateSummary");
+        if (rds != null) m.put("riskDebateSummary", rds);
         return m;
     }
 

@@ -153,7 +153,14 @@ public final class StoragePaths {
      * <p>格式: {@code store/diagnosis/memory/{C}_{S}.json}
      * <p>附带 {@code .last_reflections.json} 副表维护反思连续性。
      */
+    /** 诊断记忆/反思（按股追加）。 */
     public static final String STORE_DIAGNOSIS_MEMORY = "store/diagnosis/memory";
+
+    /** 分析师结果缓存（当天按股票，跨 investStyle 复用）。 */
+    public static final String STORE_DIAGNOSIS_ANALYST_CACHE = "store/diagnosis/analyst-cache";
+
+    /** 诊断节点明细缓存（按股票×日期×策略，命中时前端重放全部节点）。 */
+    public static final String STORE_DIAGNOSIS_NODE_CACHE = "store/diagnosis/node-cache";
 
     /** 自选列表 — 按市场分文件，启动时加载，手动编辑后即时回写 */
     public static final String STORE_WATCHLIST = "store/watchlist";
@@ -230,6 +237,9 @@ public final class StoragePaths {
      * </ul>
      */
     public static final String OUTPUTS_RECOMMENDATIONS = "outputs/recommendations";
+
+    /** 诊股报告（完整 HTML，文件名带时间戳）。 */
+    public static final String OUTPUTS_REPORTS = "outputs/reports";
 
     // ═══════════════════════════════════════════════════════════
     // Layer 5 — logs/  日志

@@ -2,13 +2,21 @@ package com.jujin.agent.analysis.handler;
 
 import com.jujin.agent.analyst.*;
 import com.jujin.agent.data.Market;
+import com.jujin.agent.data.StoragePaths;
 import com.jujin.agent.data.db.FinDataStore;
 import com.jujin.freeway.commons.json.JsonUtils;
 import com.jujin.freeway.http.HttpContext;
 import com.jujin.freeway.http.route.RouteHandler;
 import com.jujin.freeway.http.sse.SseEmitter;
 import com.jujin.freeway.ioc.annotation.Inject;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.time.format.DateTimeFormatter;
 import java.util.*;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
@@ -21,7 +29,59 @@ import static com.jujin.agent.data.DataUtils.queryParam;
  */
 public final class AnalysisCnDiagnosisHandlers {
 
+    private static final Logger LOG = LoggerFactory.getLogger(AnalysisCnDiagnosisHandlers.class);
+
     private AnalysisCnDiagnosisHandlers() {}
+
+    /** 诊股完成后落盘完整 HTML 报告到 {@code outputs/reports/}，文件名带时间戳。 */
+    static void persistReport(DiagnosisResult result, String code, Market market) {
+        try {
+            Path dir = StoragePaths.ROOT.resolve(StoragePaths.OUTPUTS_REPORTS);
+            Files.createDirectories(dir);
+            String ts = DateTimeFormatter.ofPattern("yyyyMMdd_HHmmss").format(LocalDateTime.now());
+            Path file = dir.resolve(market + "_" + code + "_" + ts + ".html");
+            Files.writeString(file, ReportGenerator.toHtml(result));
+            LOG.info("诊股报告已保存: {}", file);
+        } catch (Exception e) {
+            LOG.warn("保存诊股报告失败 code={}", code, e);
+        }
+    }
+
+    /** 缓存命中时构造 SSE result 事件（键与正常诊断的 result 事件对齐，前端 mapResult 可解析）。 */
+    static Map<String, Object> cacheResultEvent(Map<String, Object> cached) {        var m = new LinkedHashMap<String, Object>();
+        m.put("node", "pm");
+        m.put("status", "result");
+        m.put("label", "完成");
+        m.put("progress", 100);
+        m.put("message", "");
+        var extra = new LinkedHashMap<String, Object>();
+        extra.put("ticker", cached.getOrDefault("code", ""));
+        extra.put("tickerName", cached.getOrDefault("name", ""));
+        extra.put("date", cached.getOrDefault("date", ""));
+        extra.put("decision", cached.getOrDefault("decision", "HOLD"));
+        extra.put("confidence", cached.getOrDefault("confidence", 0));
+        extra.put("position", cached.getOrDefault("position", 0));
+        extra.put("reasoning", cached.getOrDefault("reasoning", ""));
+        Object ar = cached.get("analystReports");
+        extra.put("analystReportsJson", ar != null ? ar : "[]");
+        extra.put("debateSummary", cached.getOrDefault("debateSummary", ""));
+        extra.put("investmentPlan", cached.getOrDefault("investmentPlan", ""));
+        extra.put("tradingPlan", cached.getOrDefault("tradingPlan", ""));
+        extra.put("riskDebateSummary", cached.getOrDefault("riskDebateSummary", ""));
+        m.put("extra", extra);
+        return m;
+    }
+
+    /** 缓存完整性校验：旧 schema 缓存（缺分析师/计划/辩论）视为未命中，重新诊断。 */
+    static boolean isCompleteCache(Map<String, Object> cached) {
+        Object ar = cached.get("analystReports");
+        if (ar == null || ar.toString().isBlank() || "[]".equals(ar.toString())) return false;
+        Object plan = cached.get("investmentPlan");
+        Object trade = cached.get("tradingPlan");
+        if (plan == null || plan.toString().isBlank()) return false;
+        if (trade == null || trade.toString().isBlank()) return false;
+        return true;
+    }
 
     public static final class Diagnose implements RouteHandler {
         private final DiagnosisEngine graph;
@@ -41,16 +101,18 @@ public final class AnalysisCnDiagnosisHandlers {
             String mode = queryParam(ctx, "mode");
             String code = AnalysisSerialization.Serialize.decode(pathVar(ctx, "code"));
             String investStyle = queryParam(ctx, "investStyle");
+            if (investStyle == null || investStyle.isBlank()) investStyle = "value";
             InvestStyleProfile style = InvestStyleProfile.of(investStyle);
 
             // Check cache
+            graphSetup.ensureReady();
             String dagJson = graphSetup.getDagJson();
             if (dagJson != null) {
                 Optional<String> fp = freshness.fingerprint(code, Market.CN, style, dagJson,
                     graphSetup.debateRounds(), graphSetup.riskRounds());
                 if (fp.isPresent()) {
                     Optional<Map<String, Object>> cached = store.findCached(code, Market.CN, investStyle, fp.get());
-                    if (cached.isPresent()) {
+                    if (cached.isPresent() && isCompleteCache(cached.get())) {
                         ctx.sendJson(200, cached.get());
                         return;
                     }
@@ -62,6 +124,7 @@ public final class AnalysisCnDiagnosisHandlers {
             Optional<String> fp = freshness.fingerprint(code, Market.CN, style,
                 graphSetup.getDagJson(), graphSetup.debateRounds(), graphSetup.riskRounds());
             store.save(result, Market.CN, investStyle, fp.orElse(null));
+            persistReport(result, code, Market.CN);
             ctx.sendJson(200, result);
         }
 
@@ -81,9 +144,11 @@ public final class AnalysisCnDiagnosisHandlers {
         @Override public void handle(HttpContext ctx) throws Exception {
             String mode = queryParam(ctx, "mode");
             String investStyle = queryParam(ctx, "investStyle");
+            if (investStyle == null || investStyle.isBlank()) investStyle = "value";
             String code = AnalysisSerialization.Serialize.decode(pathVar(ctx, "code"));
 
             // ── Check for cached same-day result (before opening SSE) ──
+            graphSetup.ensureReady();
             InvestStyleProfile style = InvestStyleProfile.of(investStyle);
             String dagJson = graphSetup.getDagJson();
             if (dagJson != null) {
@@ -92,9 +157,30 @@ public final class AnalysisCnDiagnosisHandlers {
                 if (fp.isPresent()) {
                     Optional<Map<String, Object>> cached = store.findCached(
                         code, Market.CN, investStyle, fp.get());
-                    if (cached.isPresent()) {
-                        ctx.sendJson(200, cached.get());
+                    if (cached.isPresent() && isCompleteCache(cached.get())
+                            && NodeDetailCache.exists(code, Market.CN, investStyle, LocalDate.now())) {
+                        // 缓存命中：重放全部节点事件（start→done），再发 result，
+                        // 前端看到完整诊断过程与内容
+                        try (SseEmitter emitter = ctx.sse()) {
+                            var nodes = NodeDetailCache.load(code, Market.CN, investStyle, LocalDate.now());
+                            if (nodes != null) {
+                                for (var e : nodes.entrySet()) {
+                                    var d = e.getValue();
+                                    emitter.send(JsonUtils.stringify(Map.of(
+                                        "node", e.getKey(), "status", "start", "label", d.label(),
+                                        "progress", d.progress(), "message", "")));
+                                    emitter.send(JsonUtils.stringify(Map.of(
+                                        "node", e.getKey(), "status", "done", "label", d.label(),
+                                        "progress", d.progress(), "message", "",
+                                        "extra", Map.of("sentiment", d.sentiment(), "summary", d.summary()))));
+                                }
+                            }
+                            emitter.send(JsonUtils.stringify(cacheResultEvent(cached.get())));
+                        }
                         return;
+                    }
+                    if (cached.isPresent()) {
+                        LOG.warn("Cache incomplete for {} (old schema), re-running diagnosis", code);
                     }
                 }
             }
@@ -120,6 +206,7 @@ public final class AnalysisCnDiagnosisHandlers {
                 Optional<String> fp = freshness.fingerprint(code, Market.CN, style,
                     graphSetup.getDagJson(), graphSetup.debateRounds(), graphSetup.riskRounds());
                 store.save(result, Market.CN, investStyle, fp.orElse(null));
+                persistReport(result, code, Market.CN);
                 heartbeat.shutdown();
             }
         }

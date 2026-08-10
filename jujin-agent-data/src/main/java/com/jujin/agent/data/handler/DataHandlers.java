@@ -111,10 +111,15 @@ public final class DataHandlers {
         }
         @Override public void handle(HttpContext ctx) throws Exception {
             String code = queryParam(ctx, "code");
+            String scope = queryParam(ctx, "scope");
             if (code != null && !code.isBlank()) {
                 int n = col.collectOne(code);
                 fundamentalsService.refreshAll(Set.of(code));
                 ctx.sendJson(200, Map.of("collected", n, "code", code));
+            } else if ("all".equals(scope)) {
+                // 全市场 K 线补采（增量：只补缺失日期），通常用于采集缺口修复
+                int total = col.collectAll();
+                ctx.sendJson(200, Map.of("collected", total, "scope", "all"));
             } else {
                 int count = col.collectWatchlist();
                 int sec = secCol.collectAll();

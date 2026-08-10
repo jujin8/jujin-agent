@@ -1,0 +1,73 @@
+package com.jujin.agent.analyst;
+
+import com.jujin.agent.data.Market;
+import com.jujin.agent.data.StoragePaths;
+import com.jujin.freeway.commons.json.JsonObject;
+import com.jujin.freeway.commons.json.JsonUtils;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.time.LocalDate;
+
+/**
+ * 分析师结果缓存（按 股票×日期×角色，跨 investStyle 复用）。
+ *
+ * <p>8 位分析师（技术面/基本面/情绪/新闻/政策/解禁/游资）的输出只依赖
+ * 市场数据 + LLM，与投资者画像（investStyle）无关。同一天对同一只股票
+ * 用不同策略诊断时，直接复用已生成的分析师结果，跳过 LLM 调用。
+ *
+ * <p>文件：{@code store/diagnosis/analyst-cache/{MARKET}_{code}_{yyyyMMdd}_{role}.json}
+ * 每角色独立文件，避免并行写冲突。
+ */
+public final class AnalystCache {
+
+    private static final Logger LOG = LoggerFactory.getLogger(AnalystCache.class);
+    private static final Path DIR = StoragePaths.ROOT.resolve(StoragePaths.STORE_DIAGNOSIS_ANALYST_CACHE);
+
+    private AnalystCache() {}
+
+    /** 缓存条目：summary + sentiment + confidence。 */
+    public record Entry(String summary, String sentiment, int confidence) {}
+
+    /** 命中返回 Entry，否则 null。任何异常按未命中处理（缓存是优化，不能影响主流程）。 */
+    public static Entry load(String code, Market market, String role, LocalDate date) {
+        try {
+            Path f = DIR.resolve(fileName(market, code, date, role));
+            if (!Files.exists(f)) return null;
+            var obj = JsonUtils.parseObject(Files.readString(f));
+            if (obj == null) return null;
+            String summary = obj.getString("summary");
+            if (summary == null || summary.isBlank()) return null;
+            String sentiment = obj.getString("sentiment");
+            Object c = obj.get("confidence");
+            int conf = 50;
+            if (c != null) { try { conf = Integer.parseInt(c.toString()); } catch (NumberFormatException ignored) {} }
+            return new Entry(summary, sentiment != null ? sentiment : "neutral", conf);
+        } catch (Exception e) {
+            LOG.debug("AnalystCache load miss {} {} {}: {}", code, role, date, e.getMessage());
+            return null;
+        }
+    }
+
+    /** 保存单角色缓存（每角色独立文件，7 位分析师并行写不冲突）。 */
+    public static void save(String code, Market market, String role, LocalDate date,
+                     String summary, String sentiment, int confidence) {
+        try {
+            Files.createDirectories(DIR);
+            var obj = JsonUtils.object();
+            obj.put("summary", summary);
+            obj.put("sentiment", sentiment);
+            obj.put("confidence", confidence);
+            Files.writeString(DIR.resolve(fileName(market, code, date, role)), JsonUtils.stringify(obj));
+        } catch (IOException e) {
+            LOG.warn("AnalystCache save failed {} {} {}: {}", code, role, date, e.getMessage());
+        }
+    }
+
+    private static String fileName(Market market, String code, LocalDate date, String role) {
+        return market.name() + "_" + code + "_" + date + "_" + role + ".json";
+    }
+}

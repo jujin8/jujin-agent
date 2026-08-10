@@ -36,7 +36,13 @@ public final class ConfigBootstrap {
             Path file = configFile();
             if (Files.exists(file)) {
                 JsonObject obj = JsonUtils.parseObject(Files.readString(file));
-                if (obj != null) return obj.getString(key);
+                if (obj != null) {
+                    String v = obj.getString(key);
+                    if (v != null) return v;
+                    // fallback: 嵌套键的 UPPER_SNAKE 别名（llm.apiKey → LLM_API_KEY），
+                    // 与 AgentConfigLoader 的扁平化规则保持一致
+                    return AgentConfigLoader.loadJsonConfig().get(key);
+                }
             }
         } catch (IOException ignored) {}
         return null;

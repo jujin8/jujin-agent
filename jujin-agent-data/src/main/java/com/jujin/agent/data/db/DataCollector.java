@@ -19,6 +19,8 @@ import java.time.LocalDate;
 import java.util.List;
 import java.util.Objects;
 import java.util.Set;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 
 /**
@@ -38,6 +40,9 @@ public final class DataCollector {
 
     /** Throttle delay (ms) between individual stock collections to avoid rate-limiting. */
     private static final long COLLECT_THROTTLE_MS = 200;
+
+    /** 全市场采集并行度（虚拟线程路数，需与数据源限速平衡）。 */
+    private static final int COLLECT_PARALLELISM = 8;
 
     private final DataFeed dataFeed;
     private final KlineStore repo;
@@ -156,24 +161,63 @@ public final class DataCollector {
         return stockInfoIndex.allCnCodes();
     }
 
-    /** Collect every code in the iterable, no staleness check. */
+    /** Collect every code in the iterable, no staleness check. 虚拟线程并行（8 路），保留逐只限速。 */
     private int collectAllCodes(Iterable<String> codes, boolean throttleEach, int maxBars) {
-        int total = 0, i = 0, count = 0;
-        for (String code : codes) { count++; }
-        for (String code : codes) {
-            try {
-                int n = collectIncremental(code, maxBars > 0 ? maxBars : 300);
-                total += n;
-                i++;
-                if (eventBus != null)
-                    eventBus.publish(new AgentEvent.DataCollectProgress(code, i, count, null));
-                if (throttleEach) throttle();
-            } catch (Exception e) {
-                LOG.warn("Failed to collect K-line for {}", code, e);
-                if (eventBus != null)
-                    eventBus.publish(new AgentEvent.DataCollectFailed(
-                        "采集 " + code + " 失败: " + e.getMessage()));
+        int count = 0;
+        for (String code : codes) count++;
+        final int totalCount = count;
+        var results = new java.util.concurrent.ConcurrentHashMap<String, Integer>();
+        var failed = new java.util.concurrent.ConcurrentLinkedQueue<String>();
+        var sem = new java.util.concurrent.Semaphore(COLLECT_PARALLELISM);
+        var counter = new java.util.concurrent.atomic.AtomicInteger();
+        try (var executor = Executors.newThreadPerTaskExecutor(
+                Thread.ofVirtual().name("kline-collect-", 0).factory())) {
+            var futures = new java.util.ArrayList<CompletableFuture<Void>>(count);
+            for (String code : codes) {
+                String c = code;
+                futures.add(CompletableFuture.runAsync(() -> {
+                    try {
+                        sem.acquire();
+                    } catch (InterruptedException e) {
+                        Thread.currentThread().interrupt();
+                        return;
+                    }
+                    try {
+                        int n = collectIncremental(c, maxBars > 0 ? maxBars : 300);
+                        if (n > 0) results.put(c, n);
+                        else failed.add(c);
+                        int i = counter.incrementAndGet();
+                        if (eventBus != null)
+                            eventBus.publish(new AgentEvent.DataCollectProgress(c, i, totalCount, null));
+                        if (throttleEach) throttle();
+                    } catch (Exception e) {
+                        LOG.warn("Failed to collect K-line for {}", c, e);
+                        failed.add(c);
+                        if (eventBus != null)
+                            eventBus.publish(new AgentEvent.DataCollectFailed(
+                                "采集 " + c + " 失败: " + e.getMessage()));
+                    } finally {
+                        sem.release();
+                    }
+                }, executor));
             }
+            for (var f : futures) f.join();
+        }
+        int total = 0;
+        for (var e : results.entrySet()) total += e.getValue();
+        // 失败重试轮：串行 + 限速，避免高并发再次触发限流
+        if (!failed.isEmpty()) {
+            int retried = 0;
+            for (String c : failed) {
+                try {
+                    int n = collectIncremental(c, maxBars > 0 ? maxBars : 300);
+                    if (n > 0) { total += n; retried++; }
+                } catch (Exception e) {
+                    LOG.warn("Retry failed for K-line {}", c, e);
+                }
+                if (throttleEach) throttle();
+            }
+            LOG.info("Full market collect retry: {} of {} failed stocks recovered", retried, failed.size());
         }
         return total;
     }

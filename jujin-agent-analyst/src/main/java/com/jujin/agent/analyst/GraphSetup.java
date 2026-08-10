@@ -68,6 +68,8 @@ public final class GraphSetup {
         if (engineReady) return;
         synchronized (this) {
             if (engineReady) return;
+            // 预加载 DAG（赋值 dagJson），确保外部在诊断前读取 getDagJson() 非 null
+            getGraph();
             engine.addInterceptor(new DiagnosisInterceptor());
             registerMarkers();
             validateGraphMarkers();
