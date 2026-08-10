@@ -28,7 +28,8 @@ public class Intent {
         return this;
     }
 
-    /** 加仓意图（越跌越买 / 确认期满仓）。deltaRatio = 加仓额 / 当前市值。 */
+    /** 加仓意图（越跌越买 / 确认期满仓）。deltaRatio = 加仓额 / 当前市值。
+     *  <p>负数 = 减仓意图（择时降险用），绝对值 = 减仓比例。 */
     public Intent add(com.jujin.agent.backtest.Position p, double deltaRatio, String tag) {
         adds.add(new AddCandidate(p, deltaRatio, tag));
         return this;

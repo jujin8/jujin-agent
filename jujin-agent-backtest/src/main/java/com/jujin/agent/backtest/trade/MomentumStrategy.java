@@ -38,6 +38,9 @@ public final class MomentumStrategy implements TradingStrategy {
     /** 入场时动量分 — 趋势衰减出场判断（每回测实例一份，会话隔离）。 */
     private final Map<String, Double> entryMomentum = new HashMap<>();
 
+    /** 择时降险已减半的持仓（避免弱趋势持续期间每日重复减半，减到零仓）。 */
+    private final Set<String> reducedCodes = new HashSet<>();
+
     /** 审视周期（交易日）: 满周期全量重排换股，周期内只做止损/加仓/去弱留强。 */
     private static final int REVIEW_INTERVAL_TRADING_DAYS = 21;
 
@@ -80,18 +83,16 @@ public final class MomentumStrategy implements TradingStrategy {
             ctx.snapshot().benchmarkDrawdown60d());
         intent.target(targetCount);
 
-        // 弱趋势 → 只清亏损仓（保留盈利仓让利润奔跑，避免割在底部 — 日志实证:
-        // 2025-04-08/2026-07-14 择时清仓 18 笔 -147.7%, 含 +31.8% 的京能电力被误杀）
+        // 弱趋势 → 全部持仓减半仓（不是清仓）— 日志实证: 旧版择时清仓 18 笔 -147.7% 割在底部,
+        // 减半保留半仓: 趋势恢复可继续持有, 继续走坏由峰值回撤止损接管
         if (targetCount <= 0) {
             for (var p : ctx.holdings()) {
-                if (p.returnPct() < 0) {
-                    intent.sell(p, ExitReason.MANUAL,
-                        String.format("择时降险 清亏损仓 择时分%.0f 现%.0f%%",
-                            ctx.snapshot().timingScore(), p.returnPct() * 100));
-                }
-            }
-            if (intent.sells.isEmpty()) {
-                // 全部盈利 — 择时不新开仓，但持有盈利仓等待移动止盈/趋势衰减
+                if (intent.sells.stream().anyMatch(sc -> sc.position().code().equals(p.code()))) continue;
+                if (reducedCodes.contains(p.code())) continue;  // 已减半不再重复减
+                intent.add(p, -0.5,
+                    String.format("择时降险 减半仓 择时分%.0f 现%.0f%%",
+                        ctx.snapshot().timingScore(), p.returnPct() * 100));
+                reducedCodes.add(p.code());
             }
             return intent;
         }
@@ -161,8 +162,8 @@ public final class MomentumStrategy implements TradingStrategy {
             lastReviewDate = ctx.date();
         }
 
-        // 清理已卖出股票的入场动量记录
-        intent.sells.forEach(sc -> entryMomentum.remove(sc.position().code()));
+        // 清理已卖出股票的入场动量记录 + 择时降险标记
+        intent.sells.forEach(sc -> { entryMomentum.remove(sc.position().code()); reducedCodes.remove(sc.position().code()); });
 
         // 确认期满仓: 首仓 SCALING 一半, 确认期后动量分仍 ≥ entryGate → 补满
         for (var p : ctx.holdings()) {

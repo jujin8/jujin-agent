@@ -95,16 +95,22 @@ public final class PortfolioConstruction {
             state.reset(sc.position().code());
         }
 
-        // ── 3.5 策略加仓意图（越跌越买 / 确认期满仓）──
+        // ── 3.5 策略加仓/减仓意图（越跌越买 / 确认期满仓 / 择时降险减仓）──
         for (var ac : intent.adds) {
             String code = ac.position().code();
             if (exited.contains(code)) continue;
             boolean hasReduceToday = targets.stream().anyMatch(
                 t -> t.code().equals(code) && t.action() == PortfolioTarget.TargetAction.REDUCE);
             if (hasReduceToday) continue;  // 同日既减又加 → 以减为准
-            if (ac.deltaRatio() <= 0) continue;
-            targets.add(PortfolioTarget.adjust(code, ac.position().name(),
-                PortfolioTarget.TargetAction.ADD, ac.deltaRatio(), ac.tag()));
+            if (ac.deltaRatio() == 0) continue;
+            if (ac.deltaRatio() > 0) {
+                targets.add(PortfolioTarget.adjust(code, ac.position().name(),
+                    PortfolioTarget.TargetAction.ADD, ac.deltaRatio(), ac.tag()));
+            } else {
+                // 负 deltaRatio = 减仓（择时降险），绝对值 = 减仓比例
+                targets.add(PortfolioTarget.adjust(code, ac.position().name(),
+                    PortfolioTarget.TargetAction.REDUCE, -ac.deltaRatio(), ac.tag()));
+            }
         }
 
         // ── 4. 槽位计算 ──
