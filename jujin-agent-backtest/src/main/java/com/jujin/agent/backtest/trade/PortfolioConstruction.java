@@ -36,13 +36,17 @@ public final class PortfolioConstruction {
         var strategySellCodes = new HashSet<String>();
         for (var sc : intent.sells) strategySellCodes.add(sc.position().code());
 
-        // ── 0. 硬止损: 亏损 ≥ stopLoss → 全出 (可配置, 默认关闭) ──
+        // ── 0. 峰值回撤止损（统一出场机制）: 从持仓峰值回撤 ≥ stopLoss → 全出。
+        //    与移动止盈同构（亏损仓峰值≈0 → 等价于绝对止损；先涨后跌仓按峰值回撤提前认错）。
+        //    趋势走坏用"回撤"而非"排名/绝对亏损"判断 — 2026-08 日志实证:
+        //    排名坠落出场 21 笔 -126.4% 平均扛到 -6%, 峰值回撤可提前到 -10% 内截断。
         if (tp.enableHardStop()) {
             for (var p : ctx.holdings()) {
-                double loss = p.returnPct();
-                if (loss <= -tp.stopLoss()) {
+                double peak = state.peakOf(p.code());
+                double cur = p.returnPct();
+                if ((peak - cur) >= tp.stopLoss()) {
                     targets.add(PortfolioTarget.exit(p.code(), p.name(), ExitReason.STOP_LOSS,
-                        String.format("硬止损 亏损%.0f%%", -loss * 100)));
+                        String.format("峰值回撤止损 峰值%.0f%%→当前%.0f%%", peak * 100, cur * 100)));
                     exited.add(p.code());
                     state.reset(p.code());
                 }

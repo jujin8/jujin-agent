@@ -38,6 +38,15 @@ public final class MomentumStrategy implements TradingStrategy {
     /** 入场时动量分 — 趋势衰减出场判断（每回测实例一份，会话隔离）。 */
     private final Map<String, Double> entryMomentum = new HashMap<>();
 
+    /** 审视周期（交易日）: 满周期全量重排换股，周期内只做止损/加仓/去弱留强。 */
+    private static final int REVIEW_INTERVAL_TRADING_DAYS = 21;
+
+    /** 审视日最多换股数（清掉排名最差且亏损的仓）。 */
+    private static final int REVIEW_REPLACE_COUNT = 3;
+
+    /** 上次全量审视日（null = 首次运行视为审视日）。 */
+    private java.time.LocalDate lastReviewDate;
+
     public MomentumStrategy(TradeParams tradeParams, TimingPolicy timingPolicy) {
         this(tradeParams, timingPolicy, null);
     }
@@ -50,6 +59,12 @@ public final class MomentumStrategy implements TradingStrategy {
     public MomentumStrategy() { this(StrategyParams.momentum().trade(), StrategyParams.momentum().timing()); }
 
     @Override public StrategyDef definition() { return StrategyDef.MOMENTUM; }
+
+    /** 距上次审视是否已满 21 个交易日。 */
+    private boolean reviewDue(DateContext ctx) {
+        if (lastReviewDate == null) return true;
+        return tradingDays(lastReviewDate, ctx.date()) >= REVIEW_INTERVAL_TRADING_DAYS;
+    }
 
     @Override
     public Intent assess(DateContext ctx) {
@@ -103,25 +118,20 @@ public final class MomentumStrategy implements TradingStrategy {
             }
         }
 
-        // 出场信号（minHolding 保护: 新仓不受排名/反转规则干扰 — 历史缺陷：次日即可被卖）
+        // 出场信号 — 趋势走坏由 PortfolioConstruction 的峰值回撤止损统一执行（策略层不再用排名出场）:
+        // 亏损仓/先涨后跌仓: 从峰值回撤 ≥ stopLoss → 走
+        // 盈利仓: 从峰值回撤 ≥ trailDrawdown → 走（移动止盈）
+        // 策略层只保留两个补充信号:
+        //   1. 动量分跌破 signalFloor — 分数崩溃（不依赖价格回撤）
+        //   2. 趋势衰减: 动量比入场时下降 >30 — 趋势结构破坏
         for (var p : ctx.holdings()) {
             if (intent.sells.stream().anyMatch(sc -> sc.position().code().equals(p.code()))) continue;
             if (tp.minHolding() > 0 && tradingDays(p.entryDate(), ctx.date()) < tp.minHolding()) continue;
             var s = scoreMap.get(p.code());
-            int rank = rankMap.getOrDefault(p.code(), Integer.MAX_VALUE);
-            boolean losing = p.returnPct() < 0;
 
             if (s != null && s.momentumScore() < tp.signalFloor()) {
                 intent.sell(p, ExitReason.SIGNAL_REVERSAL,
                     String.format("动量反转 %.0f", s.momentumScore()));
-            } else if (losing && rank > tp.rankFloor()) {
-                // 亏损仓排名坠落 → 快速认错（盈利仓不受排名束缚，让利润奔跑）
-                intent.sell(p, ExitReason.RANK_DECLINE,
-                    String.format("排名坠落 %d (亏损%.0f%%)", rank, p.returnPct() * 100));
-            } else if (losing && rank > tp.holdCount() * 2) {
-                // 亏损仓排名滑出 → 斩断亏损（盈利仓继续持有，等待移动止盈/趋势衰减）
-                intent.sell(p, ExitReason.RANK_DECLINE,
-                    String.format("排名滑落 %d > %d (亏损%.0f%%)", rank, tp.holdCount() * 2, p.returnPct() * 100));
             } else if (s != null) {
                 // 趋势衰减: 动量比入场时下降 >30 → 趋势破了（旧版行为恢复）
                 double entry = entryMomentum.getOrDefault(p.code(), 0.0);
@@ -130,6 +140,25 @@ public final class MomentumStrategy implements TradingStrategy {
                         String.format("趋势衰减 入场%.0f→当前%.0f", entry, s.momentumScore()));
                 }
             }
+        }
+
+        // 审视日（满 21 交易日）: 全量重排 — 清掉排名最差且亏损的最多 REVIEW_REPLACE_COUNT 只，
+        // 让出槽位给新热点（下方买入候选自动补入）。周期内不做整体换股，只靠止损/加仓/去弱留强。
+        if (reviewDue(ctx)) {
+            var weak = ctx.holdings().stream()
+                .filter(p -> intent.sells.stream().noneMatch(sc -> sc.position().code().equals(p.code())))
+                .filter(p -> p.returnPct() < 0)                                // 只清亏损仓
+                .filter(p -> tradingDays(p.entryDate(), ctx.date()) >= tp.minHolding())
+                .sorted(Comparator.comparingInt(
+                    (Position p) -> rankMap.getOrDefault(p.code(), Integer.MAX_VALUE)).reversed())
+                .limit(REVIEW_REPLACE_COUNT)
+                .toList();
+            for (var p : weak) {
+                int rank = rankMap.getOrDefault(p.code(), Integer.MAX_VALUE);
+                intent.sell(p, ExitReason.RANK_DECLINE,
+                    String.format("审视换股 排名%d 现%.0f%%", rank, p.returnPct() * 100));
+            }
+            lastReviewDate = ctx.date();
         }
 
         // 清理已卖出股票的入场动量记录
