@@ -54,12 +54,12 @@ public record StrategyParams(
             TradeParams.builder("momentum")
                 .topN(15).holdCount(8).singleMaxPct(25).cashBufferPct(0)
                 .confirmDays(3)
-                .stopLoss(0.30).takeProfit(0.25)
+                .stopLoss(0.10).takeProfit(0.25)
                 .signalFloor(30).rankFloor(500)
                 .entryGate(44).kellyFilter(0.05).sectorBoost(-3, 5)
                 .minHolding(5)
                 .weakCutCount(1)
-                .tieredProfit(1.00,0.30, 2.00,0.50).trailingStop(0.40,0.20).hardStop(false)
+                .tieredProfit(0.30,0.25, 0.60,0.50).trailingStop(0.20,0.12).hardStop(true)
                 .build(),
             TimingPolicy.trendAware()
         );

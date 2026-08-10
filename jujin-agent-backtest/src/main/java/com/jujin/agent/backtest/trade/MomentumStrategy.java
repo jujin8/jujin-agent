@@ -65,11 +65,18 @@ public final class MomentumStrategy implements TradingStrategy {
             ctx.snapshot().benchmarkDrawdown60d());
         intent.target(targetCount);
 
-        // 弱趋势 → 全仓退出等待（TREND_AWARE else→0）
+        // 弱趋势 → 只清亏损仓（保留盈利仓让利润奔跑，避免割在底部 — 日志实证:
+        // 2025-04-08/2026-07-14 择时清仓 18 笔 -147.7%, 含 +31.8% 的京能电力被误杀）
         if (targetCount <= 0) {
             for (var p : ctx.holdings()) {
-                intent.sell(p, ExitReason.MANUAL,
-                    String.format("择时清仓 择时分%.0f", ctx.snapshot().timingScore()));
+                if (p.returnPct() < 0) {
+                    intent.sell(p, ExitReason.MANUAL,
+                        String.format("择时降险 清亏损仓 择时分%.0f 现%.0f%%",
+                            ctx.snapshot().timingScore(), p.returnPct() * 100));
+                }
+            }
+            if (intent.sells.isEmpty()) {
+                // 全部盈利 — 择时不新开仓，但持有盈利仓等待移动止盈/趋势衰减
             }
             return intent;
         }
@@ -89,7 +96,8 @@ public final class MomentumStrategy implements TradingStrategy {
             for (int i = 0; i < Math.min(tp.weakCutCount(), mature.size()); i++) {
                 var p = mature.get(i);
                 var s = scoreMap.get(p.code());
-                if (s != null && s.momentumScore() < tp.signalFloor())
+                // 只砍亏损仓 — 盈利仓即使分数回落也保留（让利润奔跑，由移动止盈/趋势衰减接管）
+                if (s != null && p.returnPct() < 0 && s.momentumScore() < tp.signalFloor())
                     intent.sell(p, ExitReason.SIGNAL_REVERSAL,
                         String.format("去弱留强 %.0f", s.momentumScore()));
             }
@@ -101,17 +109,19 @@ public final class MomentumStrategy implements TradingStrategy {
             if (tp.minHolding() > 0 && tradingDays(p.entryDate(), ctx.date()) < tp.minHolding()) continue;
             var s = scoreMap.get(p.code());
             int rank = rankMap.getOrDefault(p.code(), Integer.MAX_VALUE);
+            boolean losing = p.returnPct() < 0;
 
             if (s != null && s.momentumScore() < tp.signalFloor()) {
                 intent.sell(p, ExitReason.SIGNAL_REVERSAL,
                     String.format("动量反转 %.0f", s.momentumScore()));
-            } else if (rank > tp.rankFloor()) {
+            } else if (losing && rank > tp.rankFloor()) {
+                // 亏损仓排名坠落 → 快速认错（盈利仓不受排名束缚，让利润奔跑）
                 intent.sell(p, ExitReason.RANK_DECLINE,
-                    String.format("排名坠落 %d", rank));
-            } else if (rank > tp.holdCount() * 2) {
-                // 每日审视: 排名跌出holdCount×2就换
+                    String.format("排名坠落 %d (亏损%.0f%%)", rank, p.returnPct() * 100));
+            } else if (losing && rank > tp.holdCount() * 2) {
+                // 亏损仓排名滑出 → 斩断亏损（盈利仓继续持有，等待移动止盈/趋势衰减）
                 intent.sell(p, ExitReason.RANK_DECLINE,
-                    String.format("排名滑落 %d > %d", rank, tp.holdCount() * 2));
+                    String.format("排名滑落 %d > %d (亏损%.0f%%)", rank, tp.holdCount() * 2, p.returnPct() * 100));
             } else if (s != null) {
                 // 趋势衰减: 动量比入场时下降 >30 → 趋势破了（旧版行为恢复）
                 double entry = entryMomentum.getOrDefault(p.code(), 0.0);
