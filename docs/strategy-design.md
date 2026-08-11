@@ -1,7 +1,6 @@
 # 策略与回测体系设计
 
 > 版本: v0.0.13 | 日期: 2026-07-31
-> 审计: 见 [backtest-audit.md](backtest-audit.md)（2026-07-31 全面审计 + 主流框架 LEAN/Zipline/Backtrader 对比）
 
 ## 架构总览
 
