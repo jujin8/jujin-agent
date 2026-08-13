@@ -7,7 +7,8 @@ import com.jujin.agent.profile.ProfileHandlers;
 import com.jujin.freeway.db.DatabaseBuilder;
 import com.jujin.freeway.db.NamedDatabase;
 import com.jujin.freeway.db.PoolConfig;
-import com.jujin.freeway.http.filter.ExceptionMapper;
+import com.jujin.freeway.http.filter.ErrorHandler;
+import com.jujin.freeway.http.filter.ErrorHandlers;
 import com.jujin.agent.app.ConfigBootstrap;
 import com.jujin.freeway.http.route.Route;
 import com.jujin.freeway.http.sse.SseEmitter;
@@ -319,13 +320,16 @@ public final class AppModule implements ModuleEx {
             }
         );
 
-        // ── Unified error handling ──────────────────────────
-        binder.contribute(ExceptionMapper.class).add((ctx, ex) -> {
-            var msg = Map.of("error",
-                ex.getMessage() != null ? ex.getMessage() : "internal error");
-            ctx.sendJson(500, msg);
-            return true;
-        });
+        // ── Unified error handling (freeway 1.3.8: ErrorHandler) ──
+        // 框架默认 handler 优先(413/415/400), 其余异常统一 500 JSON
+        binder.contribute(ErrorHandler.class)
+            .add(ErrorHandlers.defaultHandler())
+            .add((resp, ex) -> {
+                var msg = Map.of("error",
+                    ex.getMessage() != null ? ex.getMessage() : "internal error");
+                resp.sendJson(500, msg);
+                return true;
+            });
 
         // ── Static frontend (SPA fallthrough) ───────────────
         binder

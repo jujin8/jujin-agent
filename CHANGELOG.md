@@ -1,6 +1,37 @@
 # Changelog — 架构演进轮次
 
-> 最后更新: 2026-08-02 | jujin-agent v0.0.13
+> 最后更新: 2026-08-13 | jujin-agent v0.0.15
+
+---
+
+## v0.0.15 — 数据层确定性 + 相对强度因子 + 回测可复现性
+
+### 因子与策略
+- **REL_MOMENTUM 相对强度因子**: 个股120日收益 − 市场(000905)120日收益，momentum 策略换用（MOMENTUM→REL_MOMENTUM 0.31）——消除绝对动量虚高与逆势追高，**momentum 回测 -0.9% → +34.5%**
+- **SectorHeatService 快照冻结**: 预计算期间锁定板块快照，批次内因子严格确定
+- **评分缓存指纹失效**: 板块快照/新闻/资金流变化 → 评分缓存自动失效（SHA-256 指纹入文件名）；`loadFromDisk` 精确版本匹配（修复 prefix 匹配导致版本失效机制失效的缺陷）
+- **FactorIcAudit 单因子 IC 审计工具**: 19 截面逐因子分层收益（top10%−bottom10% 未来20日），ROADMAP IC 最优（+0.0073）
+- 动量策略过热/转弱/横盘闸门机制（实验验证后默认关闭，entryGate(ctx) 保留）
+
+### 数据层正确性/性能
+- **KlineStore 写路径重构**: 尾部追加（O(new)）+ 每文件双锁（JVM+FileChannel）+ 拒绝覆盖未知格式
+- **LocalDataStore K线新鲜度** 用 latestDate 判定（日3/周10/月45天；回测模式只验覆盖度防未来数据泄漏）
+- **DataFeed.collect** 并行等待 + 统一 35s deadline + 超时取消虚拟线程；`Mode` 枚举语义收敛（MERGE/FIRST_HIT）
+- **TopicCache SPI 注册化**（取代 LocalDataStore 手工 switch 分发）；daily_chunk **SnapshotMatrix 并行数组** + 回测预热
+- searchCache 风格 TTL 生效（momentum 10/quant 8/garp 20/value 30min）；liveCache 短 TTL（回测禁用）
+- TopicNormalizer 源过滤 + 周/月K线 label + 多源一致性日志；JsonlCacheBase 大小滚动
+
+### HTTP 统一
+- **HttpExecutor**: 读超时补丁 + 按源令牌桶限流 + 指数退避重试 + 状态码重试；SourceRules 按源配置（gtimg/sinajs/eastmoney/yahoo/tickflow）
+- 12 个 client 迁移统一执行器；WebhookClient/DefaultHttpGateway 收敛；`http.connectTimeoutSec` 配置键移除（连接池由 DataUtils.HTTP 接管）
+
+### 回测与修复
+- **预计算锁残留修复**: `precomputeIncremental` 嵌套调用必抛 + 无 finally 复位 → `precomputeAllStockFactorsInternal` 拆分 + `releaseRunningLock` 统一释放
+- **基准指数重采**: IndexKlineReimport 全量 6 指数到 index 子目录（根目录损坏文件备份 .legacy.bak）+ KlineMarketDataAccess 根目录回退——修复 benchmarkNav 恒 1.0 缺陷
+- 版本升级: **freeway 1.3.7 → 1.3.8**（ErrorHandler 替代 ExceptionMapper，H2 30s 断流修复）；**H2 2.3.232 → 2.4.240**；版本 **0.0.13 → 0.0.15**
+
+### 回测基线（2025-01 → 2026-08，修复后）
+aigu +108.4%（超额+65.4pp）| momentum +34.5% | garp +18.5% | value +13.5%——同一因子表多次回测结果严格一致
 
 ---
 

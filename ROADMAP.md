@@ -1,6 +1,6 @@
 # jujin-agent 演进路线
 
-> last updated: 2026-08-01 | v0.0.13
+> last updated: 2026-08-13 | v0.0.15
 
 ---
 
@@ -81,3 +81,4 @@ A股: 行情 + K线(KlineStore) + 新闻 + 情绪(股吧) + 资金流 + 龙虎�
 | v0.0.7 | 月线多周期 + DeepSeek合规 + Plan结构化 + Manager深化 + 分析师置信度 + 诊股缓存 |
 | v0.0.12 | 全市场采集 + 200ms限流 + ST过滤 + 回测独立日志 + 六层目录重构 + 因子前瞻审计 |
 | v0.0.13 | 预计算多库（market.daily_chunk）+ 39节点DAG + aigu 策略 + pc-* CLI + TickFlow/量价/打板适配器 |
+| v0.0.15 | 数据层确定性 + REL_MOMENTUM 相对强度 + 回测可复现性 + freeway 1.3.8 + H2 2.4.240 |

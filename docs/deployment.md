@@ -1,6 +1,6 @@
 # 部署说明
 
-> jujin-agent v0.0.13 | Freeway 1.3.7-SNAPSHOT
+> jujin-agent v0.0.15 | Freeway 1.3.7-SNAPSHOT
 
 ---
 

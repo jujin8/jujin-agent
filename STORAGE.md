@@ -1,6 +1,6 @@
 # 本地存储命名规范
 
-> jujin-agent v0.0.13 | 根目录: `~/.jujin-agent/`
+> jujin-agent v0.0.15 | 根目录: `~/.jujin-agent/`
 
 ---
 

@@ -1,6 +1,6 @@
 # fa CLI 使用说明
 
-> jujin-agent v0.0.13 | 部署: `~/.jujin-agent/bin/fa.sh`
+> jujin-agent v0.0.15 | 部署: `~/.jujin-agent/bin/fa.sh`
 
 `fa` 是 jujin-agent 的命令行工具，通过 HTTP 连接后端 API。自动检测 agent 端口，也可通过 `FA_API_URL` 环境变量覆盖。
 
