@@ -11,7 +11,6 @@ import org.slf4j.LoggerFactory;
 import java.io.IOException;
 import java.net.URI;
 import java.net.URLEncoder;
-import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
@@ -37,10 +36,8 @@ public final class CninfoClient {
     private static final Logger LOG = LoggerFactory.getLogger(CninfoClient.class);
     private static final DateTimeFormatter DTF = DateTimeFormatter.ofPattern("yyyy-MM-dd");
 
-    private final HttpClient http;
 
     public CninfoClient() {
-        this.http = DataUtils.HTTP;
     }
 
     /**
@@ -64,7 +61,7 @@ public final class CninfoClient {
             .POST(HttpRequest.BodyPublishers.ofString(body, StandardCharsets.UTF_8))
             .build();
 
-        var resp = http.send(req, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+        var resp = HttpExecutor.send(req, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
         if (resp.statusCode() != 200) {
             LOG.warn("Cninfo query returned {}", resp.statusCode());
             return List.of();

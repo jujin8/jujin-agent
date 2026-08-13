@@ -49,6 +49,7 @@ public enum Factor {
 
     // ── 价格/交易行为 (momentum +; value −) ──
     MOMENTUM,    // 价格动量(中期收益/趋势) 强度: 越高涨势越强
+    REL_MOMENTUM,// 相对强度: 个股120日收益 − 市场(000905)120日收益 强度: 越高越跑赢大盘
     PRICE52W,    // 52周价位 强度: 越高越接近52周高
     VOLUME,      // 量能趋势 强度: 越高越放量
 
@@ -182,6 +183,7 @@ public enum Factor {
     // ── 动量增强 ──
     m.put(MOMENTUM_ACCEL, kline);
     m.put(MOMENTUM_LEADERSHIP, kline);
+    m.put(REL_MOMENTUM, kline);
         // ── 板块 RS ──
         m.put(SECTOR_RS_ACCEL, kline);
         // ── 打板/短线情绪（实时 API，无历史回放）──

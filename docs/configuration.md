@@ -59,15 +59,14 @@ mvn -pl jujin-agent-app exec:java -Dexec.mainClass=com.jujin.agent.app.AgentApp
 
 ### 4.1 数据层 HTTP 传输(HttpGateway,可选)
 
-数据抓取客户端共享一个单例 `HttpGateway`(`DefaultHttpGateway`),连接超时与重试统一配置:
+ 数据抓取客户端共享单例连接池(`DataUtils.HTTP`),传输统一由 `HttpExecutor` 执行——读超时补丁(默认 10s)、按源令牌桶限流(默认 50 req/s)、指数退避重试(300ms×2ⁿ,上限 10s)。`HttpGateway`(`DefaultHttpGateway`)重试选项统一配置:
 
 | 配置项 | 作用 | 默认 |
 |---|---|---|
-| `http.connectTimeoutSec` | 共享 HttpClient 连接超时(秒) | `10` |
 | `http.maxAttempts` | 每次请求最多尝试次数(1=不重试) | `2` |
-| `http.retryBackoffMs` | 重试间隔(毫秒,仅对传输失败重试) | `500` |
+| `http.retryBackoffMs` | 重试退避基准(毫秒,指数增长,仅对传输失败重试) | `500` |
 
-> per-call 的**读超时**挂在各请求的 `HttpRequest.timeout(...)` 上,不由此处控制。`LlmClient`(analyst)与 CLI 自带独立 HttpClient,不走此网关。
+> **按源规则**：各数据源(client 静态块)经 `HttpExecutor.register(hostKey, SourceRules)` 设定自己的超时/重试/限流/状态码重试,如 `gtimg.cn`(8s/30rps)、`sinajs.cn`(8s/30rps)、`eastmoney.com`(10s/2rps/429·5xx 重试)、`tickflow.org`(12s/20rps);最长域后缀匹配。per-call 的**读超时**亦可挂在 `HttpRequest.timeout(...)` 上,显式设置优先于源规则。`LlmClient`(analyst)与 CLI 自带独立 HttpClient,不走统一执行器。
 
 ### 5. 日志
 

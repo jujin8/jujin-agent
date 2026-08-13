@@ -311,6 +311,7 @@ public final class FactorEngine {
             double price = s.close;
             if (s.n >= 120) {
                 f.put(Factor.MOMENTUM, momentumIntensity(s));
+                f.put(Factor.REL_MOMENTUM, relMomentumIntensity(s, asOf));
                 f.put(Factor.PRICE52W, price52wIntensity(s));
             }
             if (s.n >= 20) {
@@ -1045,6 +1046,41 @@ public final class FactorEngine {
     private static double momentumIntensity(WindowStats s) {
         double ret = momentumRaw(s);
         return clamp((ret + 0.3) / (0.5 + 0.3) * 100);
+    }
+
+    /** 相对强度基准 — 中证500（000905，全市场代表），index 子目录。 */
+    private static final String REL_MOMENTUM_BENCHMARK = "000905";
+
+    /** 市场 120 日动量缓存: asOf → 基准收益（批次内确定，预计算冻结生效时一次性计算）。 */
+    private final java.util.concurrent.ConcurrentHashMap<LocalDate, Double> benchmarkMomentumCache =
+        new java.util.concurrent.ConcurrentHashMap<>();
+
+    /**
+     * 相对强度因子: 个股120日收益 − 市场(000905)120日收益。
+     * 消除"大盘普涨段的绝对动量虚高"与"市场转弱期的逆势追高" —
+     * 动量策略在 Q4 市场转弱仍买入强势股的亏损场景下自动衰减。
+     */
+    private double relMomentumIntensity(WindowStats s, LocalDate asOf) {
+        double ret = momentumRaw(s);
+        double mktRet = benchmarkMomentum(asOf);
+        double rel = ret - mktRet;
+        return clamp((rel + 0.3) / (0.5 + 0.3) * 100);
+    }
+
+    /** 基准指数截至 asOf 的 120 日收益（缓存 per 交易日）。 */
+    private double benchmarkMomentum(LocalDate asOf) {
+        return benchmarkMomentumCache.computeIfAbsent(asOf, d -> {
+            try {
+                var bars = klineStore.queryIndex(REL_MOMENTUM_BENCHMARK, Market.CN,
+                    KlineStore.Period.DAILY, d.minusDays(400), d);
+                if (bars.size() < 121) return 0.0;
+                double p0 = bars.get(bars.size() - 121).close().doubleValue();
+                double p1 = bars.get(bars.size() - 1).close().doubleValue();
+                return p0 > 0 ? p1 / p0 - 1 : 0.0;
+            } catch (Exception e) {
+                return 0.0;
+            }
+        });
     }
 
     /** 52周价位强度: 0=52周最低,100=52周最高。 */

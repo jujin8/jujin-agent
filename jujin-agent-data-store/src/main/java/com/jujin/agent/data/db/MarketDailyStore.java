@@ -155,6 +155,35 @@ public final class MarketDailyStore {
         }
     }
 
+    /** 读取一个交易日的快照为并行数组矩阵（回测热路径主源，消除逐股票对象开销）。 */
+    public Optional<SnapshotMatrix> getDailyChunkMatrix(LocalDate asOf) {
+        try {
+            return db.query("SELECT payload FROM daily_chunk WHERE as_of = :as_of")
+                .param("as_of", asOf)
+                .one(byte[].class)
+                .map(payload -> decodeMatrix(asOf, payload));
+        } catch (Exception e) {
+            LOG.debug("getDailyChunkMatrix failed {}: {}", asOf, e.getMessage());
+            return Optional.empty();
+        }
+    }
+
+    /** 读取日期范围的全部快照为矩阵（回测预热用），返回 as_of → 矩阵。 */
+    public Map<LocalDate, SnapshotMatrix> getAllChunkMatrices(LocalDate from, LocalDate to) {
+        var result = new LinkedHashMap<LocalDate, SnapshotMatrix>();
+        try {
+            for (var e : db.query(
+                    "SELECT as_of, payload FROM daily_chunk WHERE as_of BETWEEN :from AND :to ORDER BY as_of")
+                    .param("from", from).param("to", to)
+                    .list(ChunkEntity.class)) {
+                result.put(e.asOf(), decodeMatrix(e.asOf(), e.payload()));
+            }
+        } catch (Exception e) {
+            LOG.debug("getAllChunkMatrices failed {}~{}: {}", from, to, e.getMessage());
+        }
+        return result;
+    }
+
     /** 读取日期范围的全部快照（回测 preloadRange 用），返回 as_of → code → 行。 */
     public Map<LocalDate, Map<String, SnapshotRow>> getAllChunks(LocalDate from, LocalDate to) {
         var result = new LinkedHashMap<LocalDate, Map<String, SnapshotRow>>();
@@ -271,43 +300,81 @@ public final class MarketDailyStore {
     }
 
     static Map<String, SnapshotRow> decode(LocalDate asOf, byte[] payload) {
-        if (payload == null || payload.length < HEADER_SIZE + 4) return Map.of();
+        var buf = validate(payload);
+        if (buf == null) return Map.of();
+        int rowCount = buf.getInt(4);
+        var result = new LinkedHashMap<String, SnapshotRow>(rowCount);
+        for (int i = 0; i < rowCount; i++) {
+            int offset = HEADER_SIZE + i * ROW_SIZE;
+            byte[] codeBytes = new byte[CODE_LEN];
+            buf.get(offset, codeBytes, 0, CODE_LEN);
+            String code = new String(codeBytes, StandardCharsets.US_ASCII).strip();
+            int flags = buf.get(offset + CODE_LEN);
+            result.put(code, new SnapshotRow(code, asOf,
+                (flags & 1) != 0, (flags & 2) != 0, (flags & 4) != 0,
+                buf.getDouble(offset + 7), buf.getDouble(offset + 15),
+                buf.getDouble(offset + 23), buf.getDouble(offset + 31),
+                buf.getLong(offset + 47), buf.getDouble(offset + 39)));
+        }
+        return result;
+    }
+
+    /**
+     * 解码为并行数组矩阵 — 回测热路径主源。
+     * 与 {@link #decode} 语义一致（按 code 升序、CRC 校验），但以原始数组承载
+     * 数据而非逐股票对象，全区间驻留内存时省 ~40% 内存并消除 GC 压力。
+     */
+    static SnapshotMatrix decodeMatrix(LocalDate asOf, byte[] payload) {
+        var buf = validate(payload);
+        if (buf == null) return SnapshotMatrix.empty(asOf);
+        int rowCount = buf.getInt(4);
+        var codes = new String[rowCount];
+        var flags = new byte[rowCount];
+        var close = new double[rowCount];
+        var open = new double[rowCount];
+        var high = new double[rowCount];
+        var low = new double[rowCount];
+        var volume = new long[rowCount];
+        var amount = new double[rowCount];
+        for (int i = 0; i < rowCount; i++) {
+            int offset = HEADER_SIZE + i * ROW_SIZE;
+            byte[] codeBytes = new byte[CODE_LEN];
+            buf.get(offset, codeBytes, 0, CODE_LEN);
+            codes[i] = new String(codeBytes, StandardCharsets.US_ASCII).strip();
+            flags[i] = buf.get(offset + CODE_LEN);
+            close[i] = buf.getDouble(offset + 7);
+            open[i] = buf.getDouble(offset + 15);
+            high[i] = buf.getDouble(offset + 23);
+            low[i] = buf.getDouble(offset + 31);
+            volume[i] = buf.getLong(offset + 47);
+            amount[i] = buf.getDouble(offset + 39);
+        }
+        return new SnapshotMatrix(asOf, codes, flags, close, open, high, low, volume, amount);
+    }
+
+    /** 校验头部/大小/CRC。返回可定位读取的 ByteBuffer，非法返回 null。 */
+    private static ByteBuffer validate(byte[] payload) {
+        if (payload == null || payload.length < HEADER_SIZE + 4) return null;
         var buf = ByteBuffer.wrap(payload);
         byte[] magic = new byte[3];
         buf.get(magic);
-        if (magic[0] != MAGIC[0] || magic[1] != MAGIC[1] || magic[2] != MAGIC[2]) return Map.of();
+        if (magic[0] != MAGIC[0] || magic[1] != MAGIC[1] || magic[2] != MAGIC[2]) return null;
         byte version = buf.get();
-        if (version != FORMAT_VERSION) return Map.of();
+        if (version != FORMAT_VERSION) return null;
         int rowCount = buf.getInt();
         int expected = HEADER_SIZE + rowCount * ROW_SIZE + 4;
         if (payload.length != expected) {
-            LOG.warn("daily_chunk {} 大小不符: {} != {}", asOf, payload.length, expected);
-            return Map.of();
+            LOG.warn("daily_chunk 大小不符: {} != {}", payload.length, expected);
+            return null;
         }
         var crc = new CRC32();
         crc.update(payload, 0, HEADER_SIZE + rowCount * ROW_SIZE);
         int storedCrc = buf.getInt(payload.length - 4);
         if ((int) crc.getValue() != storedCrc) {
-            LOG.warn("daily_chunk {} CRC 校验失败", asOf);
-            return Map.of();
+            LOG.warn("daily_chunk CRC 校验失败");
+            return null;
         }
-        var result = new LinkedHashMap<String, SnapshotRow>(rowCount);
-        for (int i = 0; i < rowCount; i++) {
-            byte[] codeBytes = new byte[CODE_LEN];
-            buf.get(codeBytes);
-            String code = new String(codeBytes, StandardCharsets.US_ASCII).strip();
-            int flags = buf.get();
-            double close = buf.getDouble();
-            double open = buf.getDouble();
-            double high = buf.getDouble();
-            double low = buf.getDouble();
-            double amount = buf.getDouble();
-            long volume = buf.getLong();
-            result.put(code, new SnapshotRow(code, asOf,
-                (flags & 1) != 0, (flags & 2) != 0, (flags & 4) != 0,
-                close, open, high, low, volume, amount));
-        }
-        return result;
+        return buf;
     }
 
     // ═══════════════════════════════════════════════════════════════
@@ -327,6 +394,60 @@ public final class MarketDailyStore {
         double lowPrice,
         long volume,
         double amount) {}
+
+    /**
+     * 单日全市场快照的并行数组矩阵 — 回测热路径主源。
+     *
+     * <p>与 {@link SnapshotRow} 的 Map 形态相比：无逐股票对象/Map.Entry 开销，
+     * 全区间驻留内存时显著降低占用与 GC 压力。数组按 code 升序（编码时已排序），
+     * 单股点查用二分 O(log n)，全市场遍历直接按索引顺序读。
+     */
+    public record SnapshotMatrix(
+        LocalDate asOf,
+        String[] codes,
+        byte[] flags,      // bit0 is_st / bit1 tradeable / bit2 liquid
+        double[] close,
+        double[] open,
+        double[] high,
+        double[] low,
+        long[] volume,
+        double[] amount) {
+
+        public static SnapshotMatrix empty(LocalDate asOf) {
+            return new SnapshotMatrix(asOf, new String[0], new byte[0],
+                new double[0], new double[0], new double[0], new double[0],
+                new long[0], new double[0]);
+        }
+
+        public int size() { return codes.length; }
+
+        /** 按 code 点查（二分，要求数组按字典序升序 — 编码保证）。无此股票返回 null。 */
+        public SnapshotRow get(String code) {
+            int i = indexOf(code);
+            if (i < 0) return null;
+            return new SnapshotRow(codes[i], asOf,
+                (flags[i] & 1) != 0, (flags[i] & 2) != 0, (flags[i] & 4) != 0,
+                close[i], open[i], high[i], low[i], volume[i], amount[i]);
+        }
+
+        /** code → 数组下标；不存在返回负插入点。 */
+        public int indexOf(String code) {
+            int lo = 0, hi = codes.length - 1;
+            while (lo <= hi) {
+                int mid = (lo + hi) >>> 1;
+                int cmp = codes[mid].compareTo(code);
+                if (cmp < 0) lo = mid + 1;
+                else if (cmp > 0) hi = mid - 1;
+                else return mid;
+            }
+            return -(lo + 1);
+        }
+
+        /** 该日是否包含指定股票。 */
+        public boolean contains(String code) {
+            return indexOf(code) >= 0;
+        }
+    }
 
     /** H2 查询结果实体 — daily_chunk。 */
     public record ChunkEntity(LocalDate asOf, byte[] payload) {}

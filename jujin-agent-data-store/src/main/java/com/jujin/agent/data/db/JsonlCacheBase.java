@@ -24,6 +24,9 @@ public abstract class JsonlCacheBase {
 
     private static final Logger LOG = LoggerFactory.getLogger(JsonlCacheBase.class);
 
+    /** 单文件超过该大小后滚动归档（缓存类可安全重建，旧数据进 .1 归档）。 */
+    private static final long MAX_FILE_SIZE_BYTES = 100L * 1024 * 1024;
+
     private final ExecutorService writeExecutor = Executors.newSingleThreadExecutor(r -> {
         var t = new Thread(r, getClass().getSimpleName() + "-writer");
         t.setDaemon(true);  // Don't block JVM shutdown
@@ -42,6 +45,7 @@ public abstract class JsonlCacheBase {
 
         writeExecutor.submit(() -> {
             try {
+                rollIfNeeded(file);
                 Files.writeString(file, content,
                     StandardOpenOption.CREATE,
                     StandardOpenOption.APPEND);
@@ -50,6 +54,15 @@ public abstract class JsonlCacheBase {
                     getClass().getSimpleName(), file.getFileName(), e.getMessage());
             }
         });
+    }
+
+    /** 文件超限时滚动：当前文件 → {@code name.1.jsonl}（保留一份归档，防无限膨胀）。 */
+    private static void rollIfNeeded(Path file) throws IOException {
+        long size = Files.exists(file) ? Files.size(file) : 0;
+        if (size < MAX_FILE_SIZE_BYTES) return;
+        Path archive = file.resolveSibling(file.getFileName() + ".1");
+        Files.move(file, archive, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+        LOG.info("{} rolled to {} ({} bytes)", file.getFileName(), archive.getFileName(), size);
     }
 
     /**

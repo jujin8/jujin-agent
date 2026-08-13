@@ -12,7 +12,6 @@ import org.slf4j.LoggerFactory;
 import java.io.IOException;
 import java.math.BigDecimal;
 import java.net.URI;
-import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.time.Duration;
@@ -36,14 +35,18 @@ public final class TickFlowClient {
     private static final Logger LOG = LoggerFactory.getLogger(TickFlowClient.class);
     private static final ZoneId UTC = ZoneOffset.UTC;
 
-    private final HttpClient http;
+    /** TickFlow 源规则：读超时 12s、20 req/s 限流。 */
+    static {
+        HttpExecutor.register("tickflow.org", HttpExecutor.SourceRules.defaults()
+            .withTimeout(Duration.ofSeconds(12)).withBackoff(500).withRate(20));
+    }
+
     private final String baseUrl;
     private final String apiKey;
 
     /** 无参构造（非 IoC 环境使用）。 */
     public TickFlowClient() {
-        this(DataUtils.HTTP,
-            System.getenv().getOrDefault("TICKFLOW_BASE_URL", "https://free-api.tickflow.org"),
+        this(System.getenv().getOrDefault("TICKFLOW_BASE_URL", "https://free-api.tickflow.org"),
             System.getenv("TICKFLOW_API_KEY"));
     }
 
@@ -52,11 +55,6 @@ public final class TickFlowClient {
     public TickFlowClient(
             @Value("${TICKFLOW_BASE_URL:https://free-api.tickflow.org}") String baseUrl,
             @Value("${TICKFLOW_API_KEY:}") String apiKey) {
-        this(DataUtils.HTTP, baseUrl, apiKey);
-    }
-
-    private TickFlowClient(HttpClient http, String baseUrl, String apiKey) {
-        this.http = http;
         this.baseUrl = baseUrl;
         this.apiKey = apiKey;
     }
@@ -79,7 +77,7 @@ public final class TickFlowClient {
         String url = baseUrl + "/v1/klines?symbol=" + symbol
             + "&period=" + period + "&count=" + Math.min(count, 10000);
         var req = requestBuilder(url).GET().build();
-        var resp = http.send(req, HttpResponse.BodyHandlers.ofString());
+        var resp = HttpExecutor.send(req, HttpResponse.BodyHandlers.ofString());
         if (resp.statusCode() != 200) {
             LOG.debug("TickFlow {} returned HTTP {}", symbol, resp.statusCode());
             return List.of();
@@ -89,8 +87,7 @@ public final class TickFlowClient {
 
     private HttpRequest.Builder requestBuilder(String url) {
         var builder = HttpRequest.newBuilder()
-            .uri(URI.create(url))
-            .timeout(Duration.ofSeconds(12));
+            .uri(URI.create(url));
         if (apiKey != null && !apiKey.isBlank()) {
             builder.header("x-api-key", apiKey);
         }

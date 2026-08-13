@@ -207,7 +207,12 @@ public record StrategyParams(
         // —— 动量特色 ——
         double  kellyFilter,          // 凯利过滤(正期望才进)
         double  sectorBoostMin, double sectorBoostMax, // 板块热度补正区间
-        int     weakCutCount          // 去弱留强:每轮砍掉最弱的几只
+        int     weakCutCount,         // 去弱留强:每轮砍掉最弱的几只
+        double  chopGateBoost,        // 横盘市(regime=CHOP)入场门槛加成 — 避免横盘追高-止损循环
+        double  overheatThreshold,    // 市场过热闸门: 基准20日涨幅超此值(如0.25=25%)判定过热
+        double  overheatGateBoost,    // 过热时入场门槛加成(打击主升末段追高)
+        double  weakThreshold,        // 市场转弱闸门: 基准20日涨幅低于此值(如-0.05)判定转弱
+        double  weakGateBoost         // 转弱时入场门槛大幅加成(等效拦截新开仓, 避免市场转弱期追强势股)
     ) {
         public static Builder builder(String strategyId) { return new Builder(strategyId); }
 
@@ -222,6 +227,9 @@ public record StrategyParams(
             int minHolding = 0; int maxHolding = 0; int reviewInterval = 30; double replaceDelta = 15;
             double kellyFilter = 0.05; double sectorBoostMin = -3; double sectorBoostMax = 5;
             int weakCutCount = 0;
+            double chopGateBoost = 0; // 横盘门槛加成默认 0（momentum 配置生效）
+            double overheatThreshold = 0; double overheatGateBoost = 0; // 过热闸门默认关闭
+            double weakThreshold = 0; double weakGateBoost = 0;         // 转弱闸门默认关闭
             // 动能止盈默认值
             double tier1Gain = 0.50; double tier1Pct = 0.30;   // 50%收益卖30%
             double tier2Gain = 1.00; double tier2Pct = 0.50;   // 100%收益卖50%
@@ -250,6 +258,13 @@ public record StrategyParams(
             public Builder kellyFilter(double v){kellyFilter=v;return this;}
             public Builder sectorBoost(double lo, double hi){sectorBoostMin=lo;sectorBoostMax=hi;return this;}
             public Builder weakCutCount(int v){weakCutCount=v;return this;}
+            public Builder chopGateBoost(double v){chopGateBoost=v;return this;}
+            public Builder overheatGate(double threshold, double boost) {
+                overheatThreshold = threshold; overheatGateBoost = boost; return this;
+            }
+            public Builder weakGate(double threshold, double boost) {
+                weakThreshold = threshold; weakGateBoost = boost; return this;
+            }
             public TradeParams build() {
                 return new TradeParams(strategyId, topN, holdCount, singleMaxPct, cashBufferPct,
                     confirmDays, stopLoss, takeProfit, signalFloor, rankFloor, scoreFloor,
@@ -257,7 +272,8 @@ public record StrategyParams(
                     minHolding, maxHolding, reviewInterval, replaceDelta,
                     tier1Gain, tier1Pct, tier2Gain, tier2Pct,
                     trailTrigger, trailDrawdown, enableHardStop,
-                    kellyFilter, sectorBoostMin, sectorBoostMax, weakCutCount);
+                    kellyFilter, sectorBoostMin, sectorBoostMax, weakCutCount, chopGateBoost,
+                    overheatThreshold, overheatGateBoost, weakThreshold, weakGateBoost);
             }
             // 动能止盈配置
             public Builder tieredProfit(double t1Gain, double t1Pct, double t2Gain, double t2Pct) {

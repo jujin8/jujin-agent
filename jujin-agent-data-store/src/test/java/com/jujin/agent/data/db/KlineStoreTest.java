@@ -1,0 +1,145 @@
+package com.jujin.agent.data.db;
+
+import com.jujin.agent.data.Market;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+import java.math.BigDecimal;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+class KlineStoreTest {
+
+    @TempDir
+    Path tempDir;
+
+    private KlineStore store;
+    private static final String CODE = "600519";
+
+    @BeforeEach
+    void setUp() {
+        store = new KlineStore(tempDir);
+    }
+
+    private static KlineStore.Bar bar(String date, double close) {
+        return new KlineStore.Bar(LocalDate.parse(date),
+            BigDecimal.valueOf(close), BigDecimal.valueOf(close),
+            BigDecimal.valueOf(close), BigDecimal.valueOf(close), 1000L, BigDecimal.ZERO);
+    }
+
+    private static List<KlineStore.Bar> bars(String start, int count) {
+        var startDate = LocalDate.parse(start);
+        var list = new ArrayList<KlineStore.Bar>();
+        for (int i = 0; i < count; i++)
+            list.add(bar(startDate.plusDays(i).toString(), 10 + i));
+        return list;
+    }
+
+    @Test
+    void appendFastPathAppendsTail() {
+        assertEquals(10, store.upsert(bars("2024-01-01", 10), CODE, Market.CN));
+        // 快路径追加 — 文件大小应只增长 3 条；返回合并后总数（原语义）
+        long sizeAfterFirst = fileSize();
+        assertEquals(13, store.upsert(bars("2024-01-11", 3), CODE, Market.CN));
+        long sizeAfterSecond = fileSize();
+        assertEquals(sizeAfterFirst + 3L * KlineStore.RECORD_SIZE, sizeAfterSecond);
+
+        var all = store.query(CODE, Market.CN, KlineStore.Period.DAILY,
+            LocalDate.of(2024, 1, 1), LocalDate.of(2024, 1, 31));
+        assertEquals(13, all.size());
+        assertEquals(LocalDate.of(2024, 1, 13), all.get(all.size() - 1).date());
+    }
+
+    @Test
+    void backfillRewritesWithoutDuplicates() {
+        store.upsert(bars("2024-01-01", 10), CODE, Market.CN);
+        // 回填：中间日期覆盖 + 尾部新日期
+        var mixed = List.of(bar("2024-01-05", 99.0), bar("2024-01-15", 25.0));
+        store.upsert(mixed, CODE, Market.CN);
+
+        var all = store.query(CODE, Market.CN, KlineStore.Period.DAILY,
+            LocalDate.of(2024, 1, 1), LocalDate.of(2024, 1, 31));
+        // 10 条初始 + 1 条新增(01-15)；01-05 是覆盖不是新增
+        assertEquals(11, all.size());
+        assertEquals(99.0, all.get(4).close().doubleValue());
+        assertEquals(25.0, all.get(10).close().doubleValue());
+    }
+
+    @Test
+    void unsortedInputIsSortedOnWrite() {
+        var unsorted = List.of(bar("2024-01-03", 3), bar("2024-01-01", 1), bar("2024-01-02", 2));
+        store.upsert(unsorted, CODE, Market.CN);
+        var all = store.query(CODE, Market.CN, KlineStore.Period.DAILY,
+            LocalDate.of(2024, 1, 1), LocalDate.of(2024, 1, 10));
+        assertEquals(3, all.size());
+        assertEquals(1.0, all.get(0).close().doubleValue());
+        assertEquals(3.0, all.get(2).close().doubleValue());
+    }
+
+    @Test
+    void concurrentUpsertsDoNotLoseData() throws Exception {
+        int threads = 4;
+        int perThread = 50;
+        var latch = new CountDownLatch(threads);
+        var executor = Executors.newFixedThreadPool(threads);
+        try {
+            for (int t = 0; t < threads; t++) {
+                int base = t * perThread;
+                executor.submit(() -> {
+                    try {
+                        for (int i = 0; i < perThread; i++) {
+                            var day = LocalDate.of(2024, 2, 1).plusDays(base + i);
+                            store.upsert(List.of(bar(day.toString(), base + i)), CODE, Market.CN);
+                        }
+                    } finally {
+                        latch.countDown();
+                    }
+                });
+            }
+            assertTrue(latch.await(30, TimeUnit.SECONDS), "concurrent upserts timed out");
+        } finally {
+            executor.shutdownNow();
+        }
+
+        // 4 线程 × 50 条，日期互不重叠（2024-02-01 起 200 天） — 全部应保留且无重复
+        var all = store.query(CODE, Market.CN, KlineStore.Period.DAILY,
+            LocalDate.of(2024, 2, 1), LocalDate.of(2024, 9, 1));
+        // 4 线程 × 50 条，日期互不重叠 — 全部应保留且无重复
+        assertEquals(threads * perThread, all.size());
+        var dates = all.stream().map(com.jujin.agent.data.KLineBar::date).toList();
+        assertEquals(all.size(), dates.stream().distinct().count());
+    }
+
+    @Test
+    void weeklyAndMonthlyPeriodsAppendIndependently() {
+        store.upsert(bars("2024-01-01", 5), CODE, Market.CN, KlineStore.Period.WEEKLY);
+        store.upsert(bars("2024-01-01", 3), CODE, Market.CN, KlineStore.Period.MONTHLY);
+        assertEquals(5, store.recordCount(CODE, Market.CN, KlineStore.Period.WEEKLY));
+        assertEquals(3, store.recordCount(CODE, Market.CN, KlineStore.Period.MONTHLY));
+        assertTrue(Files.exists(tempDir.resolve(com.jujin.agent.data.StoragePaths.MARKET_KLINE).resolve("CN").resolve("600519_W.bin")));
+        assertTrue(Files.exists(tempDir.resolve(com.jujin.agent.data.StoragePaths.MARKET_KLINE).resolve("CN").resolve("600519_M.bin")));
+    }
+
+    private Path cnFile() {
+        return tempDir.resolve(com.jujin.agent.data.StoragePaths.MARKET_KLINE).resolve("CN").resolve(CODE + ".bin");
+    }
+
+    private long fileSize() {
+        try {
+            return Files.size(cnFile());
+        } catch (Exception e) {
+            throw new RuntimeException(e);
+        }
+    }
+}

@@ -5,7 +5,6 @@ import com.jujin.freeway.ioc.annotation.Inject;
 
 import java.io.IOException;
 import java.net.URI;
-import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.Charset;
@@ -30,11 +29,15 @@ public final class SinaOptionClient {
     private static final Charset GBK = Charset.forName("GBK");
     private static final String REFERER = "https://stock.finance.sina.com.cn/";
 
-    private final HttpClient http;
+    /** 新浪行情源规则：读超时 8s、30 req/s 限流。 */
+    static {
+        HttpExecutor.register("sinajs.cn", HttpExecutor.SourceRules.defaults()
+            .withTimeout(Duration.ofSeconds(8)).withRate(30));
+    }
+
 
     @Inject
     public SinaOptionClient() {
-        this.http = DataUtils.HTTP;
     }
 
     // ═══════════════════════════════════════════════════════════
@@ -55,11 +58,10 @@ public final class SinaOptionClient {
         // 1. 获取合约月份
         String url = CONTRACT_API + "?exchange=null&cate=" + cate;
         var req = HttpRequest.newBuilder().uri(URI.create(url))
-            .timeout(Duration.ofSeconds(8))
             .header("User-Agent", DataUtils.UA)
             .header("Referer", REFERER)
             .GET().build();
-        var resp = http.send(req, HttpResponse.BodyHandlers.ofString());
+        var resp = HttpExecutor.send(req, HttpResponse.BodyHandlers.ofString());
         if (resp.statusCode() != 200) return Map.of();
 
         List<String> months = parseMonths(resp.body());
@@ -100,11 +102,10 @@ public final class SinaOptionClient {
 
     private List<String> fetchContractList(String param) throws IOException, InterruptedException {
         var req = HttpRequest.newBuilder().uri(URI.create(HQ_URL + param))
-            .timeout(Duration.ofSeconds(8))
             .header("User-Agent", DataUtils.UA)
             .header("Referer", REFERER)
             .GET().build();
-        var resp = http.send(req, HttpResponse.BodyHandlers.ofString(GBK));
+        var resp = HttpExecutor.send(req, HttpResponse.BodyHandlers.ofString(GBK));
         if (resp.statusCode() != 200) return List.of();
         return parseCommaList(resp.body(), "CON_OP_");
     }
@@ -175,11 +176,10 @@ public final class SinaOptionClient {
     /** 从新浪 hq.sinajs.cn 取值（GBK，逗号分隔，去 var hq_str_XXX="..." 壳）。 */
     private List<String> fetchSinajs(String param) throws IOException, InterruptedException {
         var req = HttpRequest.newBuilder().uri(URI.create(HQ_URL + param))
-            .timeout(Duration.ofSeconds(8))
             .header("User-Agent", DataUtils.UA)
             .header("Referer", REFERER)
             .GET().build();
-        var resp = http.send(req, HttpResponse.BodyHandlers.ofString(GBK));
+        var resp = HttpExecutor.send(req, HttpResponse.BodyHandlers.ofString(GBK));
         if (resp.statusCode() != 200) return List.of();
         return parseCsvList(resp.body());
     }

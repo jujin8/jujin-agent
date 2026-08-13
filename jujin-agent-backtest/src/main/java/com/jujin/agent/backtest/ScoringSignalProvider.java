@@ -66,10 +66,56 @@ public class ScoringSignalProvider implements SignalProvider {
      *  <p>权重必须纳入：调因子权重后若复用旧缓存，分数仍是旧权重算的（结果错误）。
      *  <p>数据语义版本（{@link com.jujin.agent.data.db.PrecomputedFactorStore#DATA_VERSION}）
      *  必须纳入：数据修复（如量能单元、流动比率单位）不改变因子枚举/权重，但会改变因子值，
-     *  旧缓存若不失效会静默复用错误分数。 */
-    private static final String SCORE_CACHE_VERSION =
+     *  旧缓存若不失效会静默复用错误分数。
+     *  <p>因子数据依赖指纹（{@link #dataFingerprint()}）必须纳入：板块快照/新闻/资金流缓存
+     *  是实时采集的，重算因子表后这些依赖可能已更新（因子值漂移），旧评分缓存必须失效。 */
+    private static final String SCORE_CACHE_BASE_VERSION =
         "v3-" + Integer.toHexString(weightsHash())
         + "-d" + com.jujin.agent.data.db.PrecomputedFactorStore.DATA_VERSION;
+
+    /** 完整缓存版本 = 基础版本 + 因子数据依赖指纹（实例级，首次计算后缓存）。 */
+    private volatile String scoreCacheVersion;
+
+    private String scoreCacheVersion() {
+        if (scoreCacheVersion == null) {
+            scoreCacheVersion = SCORE_CACHE_BASE_VERSION + "-f" + dataFingerprint();
+        }
+        return scoreCacheVersion;
+    }
+
+    /**
+     * 因子数据依赖指纹 — 板块快照签名 + 新闻/资金流缓存最新写入时点，SHA-256 截断。
+     * 因子表重算依赖这些实时数据；重算后指纹变化 → 评分缓存自动失效。
+     * 哈希为短字符串，避免超长缓存文件名（"File name too long"）。
+     */
+    private String dataFingerprint() {
+        var sb = new StringBuilder();
+        sb.append(sectorHeatService.sectorSignature());
+        if (appDir != null) {
+            sb.append("|news=").append(maxMtime(appDir.resolve(
+                com.jujin.agent.data.StoragePaths.MARKET_NEWS)));
+            sb.append("|flow=").append(maxMtime(appDir.resolve(
+                com.jujin.agent.data.StoragePaths.MARKET_FUNDFLOW)));
+        }
+        try {
+            var md = java.security.MessageDigest.getInstance("SHA-256");
+            var digest = md.digest(sb.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            return java.util.HexFormat.of().formatHex(digest).substring(0, 16);
+        } catch (Exception e) {
+            return Integer.toHexString(sb.toString().hashCode());
+        }
+    }
+
+    /** 目录内文件最大修改时间（毫秒），无文件返回 0。 */
+    private static long maxMtime(java.nio.file.Path dir) {
+        try (var stream = java.nio.file.Files.list(dir)) {
+            return stream.mapToLong(p -> {
+                try { return p.toFile().lastModified(); } catch (Exception e) { return 0; }
+            }).max().orElse(0);
+        } catch (Exception e) {
+            return 0;
+        }
+    }
 
     /** 缓存文件是否按策略隔离（value 的行业标准化排序无法从原始分数重建，必须隔离）。 */
     private static final boolean STRATEGY_SCOPED_CACHE = true;
@@ -215,20 +261,12 @@ public class ScoringSignalProvider implements SignalProvider {
     private List<StockScore> loadFromDisk(LocalDate date) {
         if (appDir == null) return null;
         var dir = appDir.resolve("outputs/batch");
-        java.nio.file.Path file = null;
-        try (var stream = java.nio.file.Files.list(dir)) {
-            String prefix = STRATEGY_SCOPED_CACHE
-                ? "scores-" + date + "-" + strategy.definition().id() + "-"
-                : "scores-" + date + "-";
-            file = stream
-                .filter(p -> p.getFileName().toString().startsWith(prefix)
-                    && p.getFileName().toString().endsWith(".jsonl"))
-                .max(java.util.Comparator.comparingLong(p -> p.toFile().lastModified()))
-                .orElse(null);
-        } catch (Exception e) {
-            return null;
-        }
-        if (file == null) return null;
+        String prefix = STRATEGY_SCOPED_CACHE
+            ? "scores-" + date + "-" + strategy.definition().id() + "-"
+            : "scores-" + date + "-";
+        // 精确版本匹配（含权重/数据版本/数据指纹）— prefix+最新 mtime 的旧逻辑会让版本失效机制失效
+        var file = dir.resolve(prefix + scoreCacheVersion() + ".jsonl");
+        if (!java.nio.file.Files.exists(file)) return null;
         try {
             var lines = java.nio.file.Files.readAllLines(file);
             var scores = new java.util.ArrayList<StockScore>(lines.size());
@@ -259,7 +297,7 @@ public class ScoringSignalProvider implements SignalProvider {
             var file = dir.resolve((STRATEGY_SCOPED_CACHE
                 ? "scores-" + date + "-" + strategy.definition().id() + "-"
                 : "scores-" + date + "-")
-                + SCORE_CACHE_VERSION + ".jsonl");
+                + scoreCacheVersion() + ".jsonl");
             var sb = new StringBuilder(scores.size() * 120);
             for (var s : scores)
                 sb.append(com.jujin.freeway.commons.json.JsonUtils.stringify(s.toJson())).append('\n');

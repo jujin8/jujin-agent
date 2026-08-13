@@ -9,7 +9,6 @@ import org.slf4j.LoggerFactory;
 import java.io.IOException;
 import java.math.BigDecimal;
 import java.net.URI;
-import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.time.Duration;
@@ -31,10 +30,8 @@ public final class BaiduKLineClient {
         "https://finance.pae.baidu.com/selfselect/getstockquotation";
     private static final Logger LOG = LoggerFactory.getLogger(BaiduKLineClient.class);
     private static final ZoneId SHANGHAI = ZoneId.of("Asia/Shanghai");
-    private final HttpClient http;
 
     public BaiduKLineClient() {
-        this.http = DataUtils.HTTP;
     }
 
     public record BaiduKLine(LocalDate date, BigDecimal open, BigDecimal high, BigDecimal low,
@@ -51,7 +48,7 @@ public final class BaiduKLineClient {
             .header("Accept", "application/vnd.finance-web.v1+json")
             .header("Referer", "https://gushitong.baidu.com/")
             .GET().build();
-        var resp = http.send(req, HttpResponse.BodyHandlers.ofString());
+        var resp = HttpExecutor.send(req, HttpResponse.BodyHandlers.ofString());
         return parse(resp.body());
     }
 

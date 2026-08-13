@@ -8,7 +8,6 @@ import com.jujin.freeway.commons.json.JsonUtils;
 import java.io.IOException;
 import java.net.URI;
 import java.net.URLEncoder;
-import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
@@ -34,10 +33,8 @@ public final class FundamentalsClient {
 
     private static final String DATACENTER_URL = "https://datacenter-web.eastmoney.com/api/data/v1/get";
 
-    private final HttpClient http;
 
     public FundamentalsClient() {
-        this.http = DataUtils.HTTP;
     }
 
     /**
@@ -56,7 +53,7 @@ public final class FundamentalsClient {
                 .timeout(Duration.ofSeconds(10))
                 .header("User-Agent", DataUtils.UA)
                 .header("Referer", "https://data.eastmoney.com/").GET().build();
-            var resp = http.send(req, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+            var resp = HttpExecutor.send(req, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
             if (resp.statusCode() != 200) return null;
 
             JsonObject root = JsonUtils.parseObject(resp.body());
@@ -141,7 +138,7 @@ public final class FundamentalsClient {
             .timeout(Duration.ofSeconds(10))
             .header("User-Agent", DataUtils.UA)
             .header("Referer", "https://data.eastmoney.com/").GET().build();
-        var resp = http.send(req, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+        var resp = HttpExecutor.send(req, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
         if (resp.statusCode() != 200) return List.of();
         if (market != Market.CN)
             return parseGmain(JsonUtils.parseObject(resp.body()));
@@ -167,7 +164,7 @@ public final class FundamentalsClient {
                 .timeout(Duration.ofSeconds(10))
                 .header("User-Agent", DataUtils.UA)
                 .header("Referer", "https://data.eastmoney.com/").GET().build();
-            var resp = http.send(req, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+            var resp = HttpExecutor.send(req, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
             if (resp.statusCode() != 200) return Map.of();
             return parseBalanceSheet(JsonUtils.parseObject(resp.body()));
         } catch (Exception e) {

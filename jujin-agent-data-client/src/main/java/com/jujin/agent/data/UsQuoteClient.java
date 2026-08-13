@@ -6,7 +6,6 @@ import org.slf4j.LoggerFactory;
 
 import java.io.IOException;
 import java.net.URI;
-import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.Charset;
@@ -29,7 +28,12 @@ public final class UsQuoteClient {
 
     private static final Logger LOG = LoggerFactory.getLogger(UsQuoteClient.class);
 
-    private final HttpClient http = DataUtils.HTTP;
+    /** 新浪行情源规则：读超时 8s、30 req/s 限流。 */
+    static {
+        HttpExecutor.register("sinajs.cn", HttpExecutor.SourceRules.defaults()
+            .withTimeout(Duration.ofSeconds(8)).withRate(30));
+    }
+
     private final TencentQuoteClient tencent;
 
     @Inject
@@ -82,10 +86,9 @@ public final class UsQuoteClient {
         for (String t : tickers) {
             String url = "https://hq.sinajs.cn/list=gb_" + t.toLowerCase(Locale.ROOT);
             var req = HttpRequest.newBuilder().uri(URI.create(url))
-                .timeout(Duration.ofSeconds(8))
                 .header("Referer", "https://finance.sina.com.cn/")
                 .header("User-Agent", UA).GET().build();
-            var resp = http.send(req, HttpResponse.BodyHandlers.ofString(GBK));
+            var resp = HttpExecutor.send(req, HttpResponse.BodyHandlers.ofString(GBK));
             var q = parseSina(t, resp.body());
             if (q != null) results.put(t, q);
         }

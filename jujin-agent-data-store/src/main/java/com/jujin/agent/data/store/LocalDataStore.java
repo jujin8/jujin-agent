@@ -5,7 +5,6 @@ import com.github.benmanes.caffeine.cache.Caffeine;
 import com.jujin.agent.data.MetricEvent;
 import com.jujin.agent.data.DataFeed;
 import com.jujin.agent.data.Market;
-import com.jujin.agent.data.db.*;
 import com.jujin.agent.data.model.DataItem;
 import com.jujin.agent.data.model.DataTopic;
 import com.jujin.agent.data.spi.DataSpec;
@@ -16,6 +15,7 @@ import org.slf4j.LoggerFactory;
 
 import java.time.*;
 import java.util.*;
+import java.util.concurrent.TimeUnit;
 
 /**
  * Local-first data access layer — cache-or-fetch semantics.
@@ -34,31 +34,15 @@ public final class LocalDataStore {
 
     private static final Logger LOG = LoggerFactory.getLogger(LocalDataStore.class);
 
-    // Freshness enum → Duration mapping (single tuning point)
-    private static final Map<DataSpec.Freshness, Duration> AGE_LIMITS = Map.of(
-        DataSpec.Freshness.REALTIME,     Duration.ofSeconds(30),
-        DataSpec.Freshness.INTRADAY,     Duration.ofHours(1),
-        DataSpec.Freshness.DAILY,        Duration.ofDays(1),
-        DataSpec.Freshness.NEWS_CYCLE,   Duration.ofDays(7),
-        DataSpec.Freshness.FUNDAMENTAL,  Duration.ofDays(30),
-        DataSpec.Freshness.STABLE,       Duration.ofDays(90)
-    );
-
-    private final KlineStore klineStore;
-    private final NewsCache newsCache;
-    private final FinDataStore finDataStore;
-    private final FundFlowCache fundFlowCache;
+    private final Map<DataTopic, TopicCache> topicCaches = new HashMap<>();
     private final DataFeed dataFeed;
     private final EventBus eventBus;
 
     @Inject
-    public LocalDataStore(KlineStore klineStore, NewsCache newsCache,
-                          FinDataStore finDataStore, FundFlowCache fundFlowCache,
-                          DataFeed dataFeed, EventBus eventBus) {
-        this.klineStore = klineStore;
-        this.newsCache = newsCache;
-        this.finDataStore = finDataStore;
-        this.fundFlowCache = fundFlowCache;
+    public LocalDataStore(List<TopicCache> topicCaches, DataFeed dataFeed, EventBus eventBus) {
+        for (var tc : topicCaches) {
+            for (var t : tc.topics()) this.topicCaches.put(t, tc);
+        }
         this.dataFeed = dataFeed;
         this.eventBus = eventBus;
     }
@@ -69,9 +53,87 @@ public final class LocalDataStore {
 
     private final Cache<String, String> searchCache = Caffeine.newBuilder()
         .maximumSize(10_000)
-        .expireAfterWrite(Duration.ofMinutes(30))
+        // 风格感知 TTL：key 格式 code|investStyle|role|query|market，按第 2 段风格定过期
+        .expireAfter(new com.github.benmanes.caffeine.cache.Expiry<String, String>() {
+            @Override
+            public long expireAfterCreate(String key, String value, long currentTime) {
+                return TimeUnit.MINUTES.toNanos(searchStyleTtlMinutes(key));
+            }
+
+            @Override
+            public long expireAfterUpdate(String key, String value, long currentTime, long currentDuration) {
+                return currentDuration;
+            }
+
+            @Override
+            public long expireAfterRead(String key, String value, long currentTime, long currentDuration) {
+                return currentDuration;
+            }
+        })
         .recordStats()
         .build();
+
+    /** 从缓存 key 解析风格 TTL（momentum 10 / quant 8 / garp 20 / value 30，默认 10）。 */
+    private static long searchStyleTtlMinutes(String key) {
+        if (key == null) return 10;
+        int first = key.indexOf('|');
+        if (first < 0) return 10;
+        int second = key.indexOf('|', first + 1);
+        if (second < 0) return 10;
+        String style = key.substring(first + 1, second);
+        return switch (style) {
+            case "momentum" -> 10;
+            case "quant" -> 8;
+            case "garp" -> 20;
+            case "value" -> 30;
+            default -> 10;
+        };
+    }
+
+    // ═══════════════════════════════════════════════════════════════
+    // 短 TTL 实时缓存 — 无持久缓存的 topic（QUOTE/SENTIMENT/SIGNALS/INDUSTRY…）
+    // ═══════════════════════════════════════════════════════════════
+
+    /**
+     * Live collect 结果缓存：同一股票在批量诊断窗口内多次请求只采集一次。
+     * TTL 按 freshness 分档：REALTIME 30s / INTRADAY 5min / 其余 30min。
+     */
+    private final Cache<String, List<DataItem>> liveCache = Caffeine.newBuilder()
+        .maximumSize(20_000)
+        .expireAfter(new com.github.benmanes.caffeine.cache.Expiry<String, List<DataItem>>() {
+            @Override
+            public long expireAfterCreate(String key, List<DataItem> value, long currentTime) {
+                return TimeUnit.SECONDS.toNanos(liveTtlSeconds(key));
+            }
+
+            @Override
+            public long expireAfterUpdate(String key, List<DataItem> value, long currentTime, long currentDuration) {
+                return currentDuration;
+            }
+
+            @Override
+            public long expireAfterRead(String key, List<DataItem> value, long currentTime, long currentDuration) {
+                return currentDuration;
+            }
+        })
+        .build();
+
+    /** key 格式 topic|code|market|freshness，按 freshness 定 TTL（秒）。 */
+    private static long liveTtlSeconds(String key) {
+        if (key == null) return 1800;
+        int last = key.lastIndexOf('|');
+        if (last < 0) return 1800;
+        String freshness = key.substring(last + 1);
+        return switch (freshness) {
+            case "REALTIME" -> 30;
+            case "INTRADAY" -> 300;
+            default -> 1800;
+        };
+    }
+
+    private static String liveKey(DataSession session, DataTopic topic, DataSpec.Freshness freshness) {
+        return topic.name() + "|" + session.code() + "|" + session.market() + "|" + freshness;
+    }
 
     /**
      * Look up a cached search result. Returns null if not found or expired.
@@ -91,15 +153,13 @@ public final class LocalDataStore {
 
     /**
      * Store a search result in cache with a style-specific TTL.
-     * @param ttlMinutes TTL in minutes — currently ignored; all entries use 30min default.
-     *                   To support per-style TTL, migrate to multiple caches or custom expiry.
+     * @param ttlMinutes TTL hint in minutes — actual expiry is derived from the
+     *                   style segment of the key (momentum 10 / quant 8 / garp 20 / value 30).
      */
     public void putSearchCache(String code, String investStyle, String role,
                                String query, Market market, String result, int ttlMinutes) {
         var key = code + "|" + investStyle + "|" + role + "|" + query + "|" + market;
         searchCache.put(key, result);
-        // Note: Caffeine's expireAfterWrite applies globally. For per-key TTL,
-        // would need expireAfter(Expiry) with custom policy.
     }
 
 
@@ -123,12 +183,24 @@ public final class LocalDataStore {
             return cached;
         }
 
-        // 2. Try persistent cache
-        var local = loadFromCache(session, spec.topic());
-        if (!local.isEmpty() && isFreshEnough(session, spec, local)) {
+        // 2. Try persistent cache (TopicCache SPI — 无实现则视为无缓存)
+        var cache = topicCaches.get(spec.topic());
+        var local = cache != null ? cache.load(session, spec.topic()) : List.<DataItem>of();
+        if (!local.isEmpty() && (cache == null || cache.isFresh(session, spec, local))) {
             eventBus.publish(new MetricEvent.CacheHit("persistent", spec.topic().name()));
             session.recordResolved(spec.topic(), local);
             return local;
+        }
+
+        // 2.5 短 TTL 内存缓存（无持久缓存的 topic：QUOTE/SENTIMENT/SIGNALS/INDUSTRY…）
+        // 回测模式（asOfDate）禁用 — 实时结果会泄漏未来数据
+        if (spec.allowFetch() && session.asOfDate() == null) {
+            var live = liveCache.getIfPresent(liveKey(session, spec.topic(), spec.freshness()));
+            if (live != null) {
+                eventBus.publish(new MetricEvent.CacheHit("live", spec.topic().name()));
+                session.recordResolved(spec.topic(), live);
+                return live;
+            }
         }
 
         eventBus.publish(new MetricEvent.CacheMiss("persistent", spec.topic().name()));
@@ -141,6 +213,9 @@ public final class LocalDataStore {
                 if (fetched != null && !fetched.content().isBlank()) {
                     List<DataItem> merged = merge(local, List.of(fetched));
                     session.recordResolved(spec.topic(), merged);
+                    if (cache != null) cache.persist(session, merged);
+                    if (session.asOfDate() == null)
+                        liveCache.put(liveKey(session, spec.topic(), spec.freshness()), merged);
                     return merged;
                 }
             } catch (Exception e) {
@@ -155,121 +230,7 @@ public final class LocalDataStore {
         return local;
     }
 
-
-    // ── Cache loading ────────────────────────────────────────
-
-    private List<DataItem> loadFromCache(DataSession session, DataTopic topic) {
-        return switch (topic) {
-            case KLINE_DAILY, KLINE_WEEKLY, KLINE_MONTHLY -> loadKline(session, topic);
-            case NEWS -> loadNews(session);
-            case FINANCIALS -> loadFundamentals(session);
-            case FUND_FLOW -> loadFundFlow(session);
-            default -> List.of(); // QUOTE, SENTIMENT, SIGNALS, INDUSTRY — no persistent cache
-        };
-    }
-
-    @SuppressWarnings("unchecked")
-    private List<DataItem> loadKline(DataSession session, DataTopic topic) {
-        try {
-            var period = switch (topic) {
-                case KLINE_WEEKLY -> KlineStore.Period.WEEKLY;
-                case KLINE_MONTHLY -> KlineStore.Period.MONTHLY;
-                default -> KlineStore.Period.DAILY;
-            };
-            int days = topic == DataTopic.KLINE_WEEKLY ? 500
-                : topic == DataTopic.KLINE_MONTHLY ? 2000 : 250;
-
-            // Adjust asOfDate to last trading day (handle weekends/holidays)
-            var rawRef = session.asOfDate() != null ? session.asOfDate() : LocalDate.now();
-            var ref = com.jujin.agent.data.TradingCalendar.adjustToLastTradingDay(rawRef, session.market());
-
-            var bars = klineStore.query(session.code(), session.market(), period,
-                ref.minusDays(days), ref);
-            if (bars.isEmpty()) return List.of();
-            var sb = new StringBuilder();
-            for (var b : bars)
-                sb.append(b.date()).append(" O:").append(b.open())
-                  .append(" H:").append(b.high()).append(" L:").append(b.low())
-                  .append(" C:").append(b.close()).append(" V:").append(b.volume()).append("\n");
-            return List.of(new com.jujin.agent.data.model.DataItem(
-                com.jujin.agent.data.model.DataCategory.MARKET,
-                topic.name().toLowerCase(), "local-kline", 8,
-                Instant.now(), session.code(), sb.toString()));
-        } catch (Exception e) {
-            LOG.debug("KlineStore load failed for {}: {}", session.code(), e.getMessage());
-            return List.of();
-        }
-    }
-
-    private List<DataItem> loadNews(DataSession session) {
-        try {
-            var ref = session.asOfDate() != null ? session.asOfDate() : LocalDate.now();
-            var lines = newsCache.query(session.code(), ref);
-            if (lines.isEmpty()) return List.of();
-            var sb = new StringBuilder();
-            for (var line : lines) sb.append(line).append("\n");
-            return List.of(new com.jujin.agent.data.model.DataItem(
-                com.jujin.agent.data.model.DataCategory.NEWS,
-                "news", "local-news", 7,
-                Instant.now(), session.code(), sb.toString()));
-        } catch (Exception e) {
-            LOG.debug("NewsCache load failed for {}: {}", session.code(), e.getMessage());
-            return List.of();
-        }
-    }
-
-    private List<DataItem> loadFundamentals(DataSession session) {
-        try {
-            var ref = session.asOfDate() != null ? session.asOfDate() : LocalDate.now();
-            var content = finDataStore.query(session.code(), ref);
-            if (content.isBlank()) return List.of();
-            return List.of(new com.jujin.agent.data.model.DataItem(
-                com.jujin.agent.data.model.DataCategory.FUNDAMENTALS,
-                "financials", "local-fundamentals", 8,
-                Instant.now(), session.code(), content));
-        } catch (Exception e) {
-            LOG.debug("FinDataStore load failed for {}: {}", session.code(), e.getMessage());
-            return List.of();
-        }
-    }
-
-    private List<DataItem> loadFundFlow(DataSession session) {
-        try {
-            var ref = session.asOfDate() != null ? session.asOfDate() : LocalDate.now();
-            var lines = fundFlowCache.query(session.code(), ref);
-            if (lines.isEmpty()) return List.of();
-            var sb = new StringBuilder();
-            for (var line : lines) sb.append(line).append("\n");
-            return List.of(new com.jujin.agent.data.model.DataItem(
-                com.jujin.agent.data.model.DataCategory.FLOW,
-                "fund-flow", "local-fundflow", 7,
-                Instant.now(), session.code(), sb.toString()));
-        } catch (Exception e) {
-            LOG.debug("FundFlowCache load failed for {}: {}", session.code(), e.getMessage());
-            return List.of();
-        }
-    }
-
-    // ── Freshness check ──────────────────────────────────────
-
-    private boolean isFreshEnough(DataSession session, DataSpec spec, List<DataItem> local) {
-        if (local.isEmpty()) return false;
-        if (spec.minItems() > 0 && local.size() < spec.minItems()) return false;
-
-        // Check: was data fetched recently enough?
-        var resolvedAt = session.getResolvedAt(spec.topic());
-        if (resolvedAt == null) {
-            // Never fetched in this session — check content timestamp
-            var maxTs = local.stream()
-                .map(DataItem::timestamp)
-                .max(Comparator.naturalOrder())
-                .orElse(Instant.EPOCH);
-            resolvedAt = maxTs;
-        }
-
-        var limit = AGE_LIMITS.getOrDefault(spec.freshness(), Duration.ofDays(1));
-        return Duration.between(resolvedAt, Instant.now()).compareTo(limit) <= 0;
-    }
+    // ── 缓存合并 ─────────────────────────────────────────────
 
     private static List<DataItem> merge(List<DataItem> local, List<DataItem> fetched) {
         if (local.isEmpty()) return fetched;

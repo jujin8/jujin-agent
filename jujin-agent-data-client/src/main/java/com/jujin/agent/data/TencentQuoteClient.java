@@ -5,7 +5,6 @@ import org.slf4j.LoggerFactory;
 
 import java.io.IOException;
 import java.net.URI;
-import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.Charset;
@@ -32,7 +31,12 @@ public final class TencentQuoteClient {
 
     private static final Logger LOG = LoggerFactory.getLogger(TencentQuoteClient.class);
 
-    private final HttpClient http = DataUtils.HTTP;
+    /** 腾讯行情源规则：读超时 8s、30 req/s 限流（请求内不再散落超时数值）。 */
+    static {
+        HttpExecutor.register("gtimg.cn", HttpExecutor.SourceRules.defaults()
+            .withTimeout(Duration.ofSeconds(8)).withRate(30));
+    }
+
 
     public TencentQuoteClient() {}
 
@@ -63,8 +67,8 @@ public final class TencentQuoteClient {
             .map(c -> tencentSymbol(c, market != null ? market : Market.detect(c)))
             .collect(Collectors.joining(","));
         var req = HttpRequest.newBuilder().uri(URI.create(URL_PREFIX + q))
-            .timeout(Duration.ofSeconds(8)).GET().build();
-        var resp = http.send(req, HttpResponse.BodyHandlers.ofString(GBK));
+            .GET().build();
+        var resp = HttpExecutor.send(req, HttpResponse.BodyHandlers.ofString(GBK));
         return parse(resp.body(), codes, market);
     }
 

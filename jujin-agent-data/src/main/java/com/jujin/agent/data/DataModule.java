@@ -18,6 +18,11 @@ import com.jujin.agent.data.db.SectorCollector;
 import com.jujin.agent.data.db.LimitUpCache;
 import com.jujin.agent.data.handler.DataHandlers;
 import com.jujin.agent.data.spi.SourceAdapter;
+import com.jujin.agent.data.store.FundFlowTopicCache;
+import com.jujin.agent.data.store.FundamentalsTopicCache;
+import com.jujin.agent.data.store.KlineTopicCache;
+import com.jujin.agent.data.store.NewsTopicCache;
+import com.jujin.agent.data.store.TopicCache;
 import com.jujin.freeway.http.route.Route;
 import com.jujin.freeway.ioc.*;
 import com.jujin.freeway.ioc.extension.Contributions;
@@ -112,8 +117,7 @@ public final class DataModule implements ModuleEx {
         // ── Adapters — contribute order = fallback priority ──
         // add(Class) auto-instantiates via container, resolving @Inject constructors
         Contributions<SourceAdapter> a = b.contribute(SourceAdapter.class);
-        a.add(TencentQuoteAdapter.class);
-        a.add(SinaQuoteAdapter.class);
+        a.add(TencentQuoteAdapter.class);        a.add(SinaQuoteAdapter.class);
         a.add(DbKLineAdapter.class);
         a.add(TickFlowKLineAdapter.class);
         a.add(SinaKLineAdapter.class);
@@ -133,6 +137,13 @@ public final class DataModule implements ModuleEx {
         a.add(InfowayMarketSentimentAdapter.class);
         a.add(FuyaoDataAdapter.class);
         a.add(DabanAdapter.class);
+
+        // ── TopicCache — LocalDataStore 的持久缓存读取侧（自动按 topic 分发） ──
+        Contributions<TopicCache> tc = b.contribute(TopicCache.class);
+        tc.add(KlineTopicCache.class);
+        tc.add(NewsTopicCache.class);
+        tc.add(FundamentalsTopicCache.class);
+        tc.add(FundFlowTopicCache.class);
 
         // ═══════════════════════════════════════════════════════
         // Routes — Class-based (container injects dependencies)

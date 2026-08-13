@@ -8,7 +8,6 @@ import java.io.IOException;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.net.URI;
-import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.time.Duration;
@@ -29,10 +28,8 @@ public final class HkKLineClient {
     private static final String URL = "https://query2.finance.yahoo.com/v8/finance/chart/";
     private static final ZoneId HK_ZONE = ZoneId.of("Asia/Hong_Kong");
 
-    private final HttpClient http;
 
     public HkKLineClient() {
-        this.http = DataUtils.HTTP;
     }
 
     /** A single K-line bar. */
@@ -50,7 +47,7 @@ public final class HkKLineClient {
             .timeout(Duration.ofSeconds(15))
                 .header("User-Agent", DataUtils.UA)
             .GET().build();
-        var resp = http.send(req, HttpResponse.BodyHandlers.ofString());
+        var resp = HttpExecutor.send(req, HttpResponse.BodyHandlers.ofString());
         if (resp.statusCode() != 200) {
             throw new IOException("Yahoo chart API error " + resp.statusCode());
         }

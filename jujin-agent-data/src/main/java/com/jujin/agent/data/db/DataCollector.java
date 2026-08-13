@@ -16,6 +16,7 @@ import com.jujin.agent.data.WatchlistStore;
 
 import java.io.IOException;
 import java.time.LocalDate;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 import java.util.Set;
@@ -163,18 +164,16 @@ public final class DataCollector {
 
     /** Collect every code in the iterable, no staleness check. 虚拟线程并行（8 路），保留逐只限速。 */
     private int collectAllCodes(Iterable<String> codes, boolean throttleEach, int maxBars) {
-        int count = 0;
-        for (String code : codes) count++;
-        final int totalCount = count;
+        var codeList = toList(codes);   // 物化一次，避免双重迭代计数
+        final int totalCount = codeList.size();
         var results = new java.util.concurrent.ConcurrentHashMap<String, Integer>();
         var failed = new java.util.concurrent.ConcurrentLinkedQueue<String>();
         var sem = new java.util.concurrent.Semaphore(COLLECT_PARALLELISM);
         var counter = new java.util.concurrent.atomic.AtomicInteger();
         try (var executor = Executors.newThreadPerTaskExecutor(
                 Thread.ofVirtual().name("kline-collect-", 0).factory())) {
-            var futures = new java.util.ArrayList<CompletableFuture<Void>>(count);
-            for (String code : codes) {
-                String c = code;
+            var futures = new java.util.ArrayList<CompletableFuture<Void>>(totalCount);
+            for (String c : codeList) {
                 futures.add(CompletableFuture.runAsync(() -> {
                     try {
                         sem.acquire();
@@ -227,9 +226,9 @@ public final class DataCollector {
      */
     private int collectIfStale(Iterable<String> codes, int maxAgeDays) {
         LocalDate cutoff = LocalDate.now().minusDays(maxAgeDays);
-        int total = 0, i = 0, skipped = 0, count = 0;
-        for (String code : codes) { count++; }
-        for (String code : codes) {
+        var codeList = toList(codes);   // 物化一次，避免双重迭代计数
+        int total = 0, i = 0, skipped = 0, count = codeList.size();
+        for (String code : codeList) {
             try {
                 var latest = repo.latestDate(StockIdentity.of(code, Market.detect(code)));
                 if (latest.isPresent() && latest.get().isAfter(cutoff)) {
@@ -258,6 +257,13 @@ public final class DataCollector {
     /** Throttle between stock requests to avoid overwhelming data sources. */
     private static void throttle() {
         try { TimeUnit.MILLISECONDS.sleep(COLLECT_THROTTLE_MS); } catch (InterruptedException ignored) { Thread.currentThread().interrupt(); }
+    }
+
+    /** 物化 Iterable 为 List（采集流程需先计数再遍历，避免对同一个 Iterable 双重迭代）。 */
+    private static List<String> toList(Iterable<String> codes) {
+        var list = new ArrayList<String>();
+        codes.forEach(list::add);
+        return list;
     }
 
     /**

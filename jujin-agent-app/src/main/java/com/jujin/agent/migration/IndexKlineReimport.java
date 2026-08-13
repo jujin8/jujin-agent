@@ -22,6 +22,7 @@ import java.time.Duration;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.TreeMap;
 
 /**
@@ -39,6 +40,15 @@ public final class IndexKlineReimport {
 
     private static final int PAGE_SIZE = 800;
 
+    /** CN 基准指数 → 腾讯行情 symbol（全部重采到 index 子目录）。 */
+    private static final Map<String, String> INDEX_SYMBOLS = Map.of(
+        "000016", "sh000016",   // 上证50
+        "000300", "sh000300",   // 沪深300
+        "000905", "sh000905",   // 中证500
+        "000906", "sh000906",   // 中证800
+        "399001", "sz399001",   // 深证成指
+        "399006", "sz399006");  // 创业板指
+
     private IndexKlineReimport() {}
 
     public static void main(String[] args) throws Exception {
@@ -50,30 +60,21 @@ public final class IndexKlineReimport {
         var http = HttpClient.newBuilder()
             .connectTimeout(Duration.ofSeconds(10)).build();
 
-        // ── 1. 中证800 指数 → 指数命名空间 ──
-        var indexBars = fetchAll(http, "sh000906", LocalDate.of(2004, 12, 31));
-        int n = klineStore.upsertIndex(indexBars, "000906", Market.CN, Period.DAILY);
-        LOG.info("CSI800 index written: {} bars -> CN/index/000906.bin", n);
-
-        // ── 2. 浙商中拓股票 → 备份旧混合文件后全量重写 ──
-        var stockBars = fetchAll(http, "sz000906", LocalDate.of(1998, 1, 1));
-        Path stockFile = klineStore.filePath("000906", Market.CN, Period.DAILY, false);
-        if (Files.exists(stockFile)) {
-            Path bak = stockFile.resolveSibling(stockFile.getFileName() + ".mixed.bak");
-            Files.move(stockFile, bak, StandardCopyOption.REPLACE_EXISTING);
-            LOG.info("backed up contaminated file -> {}", bak);
+        // ── 1. 全部 CN 基准指数重采到指数命名空间（CN/index/{code}.bin） ──
+        for (var e : INDEX_SYMBOLS.entrySet()) {
+            var indexBars = fetchAll(http, e.getValue(), LocalDate.of(2000, 1, 1));
+            int n = klineStore.upsertIndex(indexBars, e.getKey(), Market.CN, Period.DAILY);
+            LOG.info("index {} ({}) written: {} bars -> CN/index/{}.bin",
+                e.getKey(), e.getValue(), n, e.getKey());
         }
-        int m = klineStore.upsert(stockBars, "000906", Market.CN, Period.DAILY);
-        LOG.info("Zheshang Zhongtuo stock written: {} bars -> CN/000906.bin", m);
 
-        // ── 3. 既有指数文件移入 index 子目录 ──
-        for (String code : List.of("000016", "000300", "000905", "399001", "399006")) {
+        // ── 2. 根目录的遗留指数文件备份（可能损坏/混合序列，避免回退读到坏数据） ──
+        for (String code : INDEX_SYMBOLS.keySet()) {
             Path p = klineStore.filePath(code, Market.CN, Period.DAILY, false);
             if (!Files.exists(p)) continue;
-            Path target = klineStore.filePath(code, Market.CN, Period.DAILY, true);
-            Files.createDirectories(target.getParent());
-            Files.move(p, target, StandardCopyOption.REPLACE_EXISTING);
-            LOG.info("moved index file: {} -> {}", p.getFileName(), target);
+            Path bak = p.resolveSibling(p.getFileName() + ".legacy.bak");
+            Files.move(p, bak, StandardCopyOption.REPLACE_EXISTING);
+            LOG.info("backed up legacy root index file -> {}", bak);
         }
     }
 

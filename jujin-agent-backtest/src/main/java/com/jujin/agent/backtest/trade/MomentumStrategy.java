@@ -69,6 +69,29 @@ public final class MomentumStrategy implements TradingStrategy {
         return tradingDays(lastReviewDate, ctx.date()) >= REVIEW_INTERVAL_TRADING_DAYS;
     }
 
+    /** 入场门槛 — 横盘(CHOP)/市场过热/市场转弱时提高门槛, 避免追高-止损循环。 */
+    private double entryGate(DateContext ctx) {
+        double gate = tp.entryGate();
+        if (tp.chopGateBoost() > 0 && ctx.snapshot().trendRegime() == 1) {
+            gate += tp.chopGateBoost();
+        }
+        double chg20 = marketChg20(ctx);
+        if (tp.overheatGateBoost() > 0 && chg20 > tp.overheatThreshold()) {
+            gate += tp.overheatGateBoost();
+        }
+        if (tp.weakGateBoost() > 0 && chg20 < tp.weakThreshold()) {
+            gate += tp.weakGateBoost();
+        }
+        return gate;
+    }
+
+    /** 基准指数近 20 日涨跌幅（数据不足返回 0）。 */
+    private double marketChg20(DateContext ctx) {
+        var mda = ctx.snapshot().fallback();
+        if (mda == null) return 0;
+        return mda.benchmarkChange20d(definition().benchmarkCode(), ctx.date());
+    }
+
     @Override
     public Intent assess(DateContext ctx) {
         var intent = new Intent();
@@ -165,13 +188,13 @@ public final class MomentumStrategy implements TradingStrategy {
         // 清理已卖出股票的入场动量记录 + 择时降险标记
         intent.sells.forEach(sc -> { entryMomentum.remove(sc.position().code()); reducedCodes.remove(sc.position().code()); });
 
-        // 确认期满仓: 首仓 SCALING 一半, 确认期后动量分仍 ≥ entryGate → 补满
+        // 确认期满仓: 首仓 SCALING 一半, 确认期后动量分仍 ≥ 入场门槛 → 补满
         for (var p : ctx.holdings()) {
             if (intent.sells.stream().anyMatch(sc -> sc.position().code().equals(p.code()))) continue;
             if (p.addCount() > 0) continue;
             if (tp.confirmDays() <= 0 || tradingDays(p.entryDate(), ctx.date()) < tp.confirmDays()) continue;
             var s = scoreMap.get(p.code());
-            if (s == null || s.momentumScore() < tp.entryGate()) continue;
+            if (s == null || s.momentumScore() < entryGate(ctx)) continue;
             intent.add(p, 1.0, String.format("确认期满仓 %d天",
                 tradingDays(p.entryDate(), ctx.date())));
         }
@@ -179,7 +202,7 @@ public final class MomentumStrategy implements TradingStrategy {
         // 买入候选（排名顺序 + 门控；SCALING 首仓）
         var buys = new ArrayList<StockScore>();
         for (var s : ctx.ranked()) {
-            if (s.momentumScore() < tp.entryGate()) break;  // 排名有序，首个破门槛即停
+            if (s.momentumScore() < entryGate(ctx)) break;  // 排名有序，首个破门槛即停
             if (kellyOf(s.momentumScore()) < tp.kellyFilter()) continue;  // 凯利正期望门
             buys.add(s);
             if (buys.size() >= targetCount * 3) break;

@@ -34,6 +34,15 @@ public final class DataFeed {
     /** How often to re-enable disabled adapters for a recovery probe. */
     private static final Duration RECOVERY_INTERVAL = Duration.ofMinutes(5);
 
+    /** 单次 collect 的总 deadline — 所有适配器并行等待，超过即取消未完成者。 */
+    private static final Duration COLLECT_DEADLINE = Duration.ofSeconds(35);
+
+    /**
+     * 健康探测用股票代码 — CN 龙头（贵州茅台），三市场适配器中仅 CN 适配器
+     * 对其有数据；US/HK 适配器按 Market 过滤不会命中，故单代码可覆盖全部 topic。
+     */
+    private static final String HEALTH_PROBE_CODE = "600519";
+
     private final List<SourceAdapter> adapters;
     /** Adapter names disabled by health tracker. */
     private final Set<String> disabled = ConcurrentHashMap.newKeySet();
@@ -114,20 +123,42 @@ public final class DataFeed {
     // Data collection
     // ═══════════════════════════════════════════════════════════════
 
+    /** 获取模式 — 两种消费语义的显式选择。 */
+    public enum Mode {
+        /** 并行采集所有匹配适配器，按可信度合并为单条（LLM/分析师消费）。 */
+        MERGE,
+        /** 按注册优先级串行尝试，返回首个非空结果（快速单源消费）。 */
+        FIRST_HIT
+    }
+
     /** Collect live data — same as collect(topic, code, market, null). */
     public DataItem collect(DataTopic topic, String code, Market market) {
         return collect(topic, code, market, null);
     }
 
-    /**
-     * Collect from ALL matching (enabled) adapters in parallel, merging by credibility.
-     * If an adapter fails, it is recorded and skipped — other adapters still contribute.
-     */
+    /** 统一获取入口 — 模式由调用方显式声明（MERGE 给分析师，FIRST_HIT 给快速单源需求）。 */
+    public List<DataItem> fetch(DataTopic topic, String code, Market market,
+                                LocalDate asOfDate, Mode mode) {
+        return switch (mode) {
+            case MERGE -> {
+                var merged = collectAll(topic, code, market, asOfDate);
+                yield merged == null ? List.of() : List.of(merged);
+            }
+            case FIRST_HIT -> fetchFirstHit(topic, code, market);
+        };
+    }
+
+    /** MERGE：从 ALL matching (enabled) adapters 并行收集，按可信度合并。 */
     public DataItem collect(DataTopic topic, String code, Market market, LocalDate asOfDate) {
+        var merged = collectAll(topic, code, market, asOfDate);
+        return merged != null ? merged : TopicNormalizer.normalize(topic, List.of());
+    }
+
+    private DataItem collectAll(DataTopic topic, String code, Market market, LocalDate asOfDate) {
         var candidates = adapters.stream()
             .filter(a -> !disabled.contains(a.name()) && a.topics().contains(topic) && a.markets().contains(market))
             .toList();
-        if (candidates.isEmpty()) return TopicNormalizer.normalize(topic, List.of());
+        if (candidates.isEmpty()) return null;
 
         var allItems = new ArrayList<DataItem>();
         try (var exec = Executors.newVirtualThreadPerTaskExecutor()) {
@@ -145,19 +176,40 @@ public final class DataFeed {
                     }
                 }));
             }
+            // 并行等待 + 统一 deadline：已完成的直接收，未完成且超时的取消（虚拟线程不空转）
+            long deadline = System.nanoTime() + COLLECT_DEADLINE.toNanos();
             for (var f : futures) {
-                try { allItems.addAll(f.get(30, TimeUnit.SECONDS)); }
-                catch (Exception e) { /* handled per-adapter above */ }
+                long remain = deadline - System.nanoTime();
+                if (remain <= 0) {
+                    f.cancel(true);
+                    continue;
+                }
+                try {
+                    var items = f.get(remain, TimeUnit.NANOSECONDS);
+                    if (items != null) allItems.addAll(items);
+                } catch (TimeoutException e) {
+                    f.cancel(true);
+                } catch (java.util.concurrent.ExecutionException e) {
+                    // 适配器内部异常已在任务内捕获记录
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    for (var ff : futures) ff.cancel(true);
+                    break;
+                }
             }
         }
         return TopicNormalizer.normalize(topic, allItems);
     }
 
     /**
-     * Fetch from adapters — returns first non-empty result (failover chain).
-     * Skips disabled adapters automatically.
+     * FIRST_HIT：按注册优先级串行尝试，返回首个非空结果（failover chain）。
+     * 自动跳过健康追踪禁用的适配器。等价于 {@code fetch(topic, code, market, null, Mode.FIRST_HIT)}。
      */
     public List<DataItem> fetch(DataTopic topic, String code, Market market) {
+        return fetchFirstHit(topic, code, market);
+    }
+
+    private List<DataItem> fetchFirstHit(DataTopic topic, String code, Market market) {
         List<String> errors = new ArrayList<>();
         for (var a : adapters) {
             if (disabled.contains(a.name()) || !a.topics().contains(topic) || !a.markets().contains(market))
@@ -219,7 +271,7 @@ public final class DataFeed {
             }
 
             try {
-                var items = fetch(topic, "600519", Market.CN);
+                var items = fetch(topic, HEALTH_PROBE_CODE, Market.CN);
                 if (!items.isEmpty()) {
                     result.put(t, Map.of("registered", true, "available", true));
                 } else {

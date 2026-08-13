@@ -46,6 +46,37 @@ class MarketDailyStoreTest {
     }
 
     @Test
+    void chunkCodec_matrixRoundTrip() {
+        var rows = List.of(
+            new SnapshotRow("600519", D, false, true, true, 1600.5, 1590.0, 1610.2, 1585.1, 2_000_000L, 3.2e9),
+            new SnapshotRow("000001", D, true, false, false, 0, 0, 0, 0, 0L, 0),
+            new SnapshotRow("300750", D, false, true, false, 88.88, 87.0, 90.01, 86.5, 1L, 123.45));
+        var matrix = MarketDailyStore.decodeMatrix(D, MarketDailyStore.encode(D, rows));
+
+        assertEquals(3, matrix.size());
+        assertEquals(D, matrix.asOf());
+        assertEquals(1600.5, matrix.get("600519").closePrice(), 1e-9);
+        assertEquals(2_000_000L, matrix.get("600519").volume());
+        assertTrue(matrix.get("000001").isSt());
+        assertEquals(123.45, matrix.get("300750").amount(), 1e-9);
+        assertEquals(90.01, matrix.get("300750").highPrice(), 1e-9);
+        assertNull(matrix.get("999999"));
+        assertEquals(-2, matrix.indexOf("000002"));
+        // 矩阵字段与 Map 形态解码一致
+        var decoded = MarketDailyStore.decode(D, MarketDailyStore.encode(D, rows));
+        assertEquals(decoded.size(), matrix.size());
+        assertEquals(decoded.get("600519").volume(), matrix.get("600519").volume());
+    }
+
+    @Test
+    void chunkCodec_matrixTamperedPayload_rejected() {
+        var rows = List.of(new SnapshotRow("600519", D, false, true, true, 1, 2, 3, 4, 5L, 6));
+        byte[] payload = MarketDailyStore.encode(D, rows);
+        payload[payload.length - 5] ^= 0x01;
+        assertEquals(0, MarketDailyStore.decodeMatrix(D, payload).size());
+    }
+
+    @Test
     void upsertAndReadChunk(@TempDir Path tempDir) throws Exception {
         Files.createDirectories(tempDir.resolve("db1").resolve("store"));
         var db = DatabaseBuilder.from(PoolConfig.defaults(

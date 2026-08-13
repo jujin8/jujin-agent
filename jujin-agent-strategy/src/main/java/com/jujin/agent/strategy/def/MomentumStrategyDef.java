@@ -39,7 +39,8 @@ public final class MomentumStrategyDef {
         w.put(Factor.MOMENTUM_LEADERSHIP, 0.08);
         w.put(Factor.EPS_GROWTH, 0.07);   // 原 SECTOR_EARNINGS（同源 netProfitYoy）合并
         // 核心: 趋势强度 (38%) — alpha主来源（含原 MOMENTUM_CONFIRMED 0.09）
-        w.put(Factor.MOMENTUM, 0.31);
+        // 2026-08 校准: MOMENTUM → REL_MOMENTUM (个股−市场相对强度, 消除绝对动量虚高与逆势追高)
+        w.put(Factor.REL_MOMENTUM, 0.31);
         w.put(Factor.PRICE52W, 0.10);
         w.put(Factor.MOMENTUM_ACCEL, 0.05);
         // 🆕 打板情绪: 短线辅助增强 (10% — 仅LIMIT_UP_HEAT有个股区分度, 其余转为条件缩放)
@@ -50,7 +51,7 @@ public final class MomentumStrategyDef {
         w.put(Factor.MACD_DIF, 0.05);
         w.put(Factor.RSI, 0.08);          // 原 KDJ_K 0.03 合并（同属短期振荡器）
         w.put(Factor.BOLL_PCT_B, 0.02);
-        // 情绪+资金 (12%)
+        // 情绪+资金 (12% — IC审计提示SENT/VOL 20日IC为负, 但清权回测恶化(-16%), 保持原权重)
         w.put(Factor.SENTIMENT, 0.05);
         w.put(Factor.FLOW, 0.04);
         w.put(Factor.VOLUME, 0.03);

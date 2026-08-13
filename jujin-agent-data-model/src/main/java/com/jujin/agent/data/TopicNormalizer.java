@@ -4,6 +4,9 @@ import com.jujin.agent.data.model.DataItem;
 import com.jujin.agent.data.model.DataTopic;
 import com.jujin.agent.data.model.DataCategory;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
 import java.time.Instant;
 import java.util.*;
 import java.util.stream.Collectors;
@@ -14,6 +17,8 @@ import java.util.stream.Collectors;
  */
 public final class TopicNormalizer {
 
+    private static final Logger LOG = LoggerFactory.getLogger(TopicNormalizer.class);
+
     private TopicNormalizer() {}
 
     /** Normalize all items for a topic into one DataItem, or empty. */
@@ -22,7 +27,7 @@ public final class TopicNormalizer {
         return switch (topic) {
             case NEWS -> normalizeNews(items);
             case QUOTE -> mergeFirst(items);
-            case KLINE_DAILY, KLINE_WEEKLY, KLINE_MONTHLY -> mergeKline(items);
+            case KLINE_DAILY, KLINE_WEEKLY, KLINE_MONTHLY -> mergeKline(topic, items);
             case SENTIMENT -> mergeText(items, "情绪分析");
             case FINANCIALS, FUND_FLOW, SIGNALS -> mergeFirst(items);
             case INDUSTRY -> mergeFirst(items);
@@ -39,8 +44,9 @@ public final class TopicNormalizer {
         for (var item : items) {
             for (String line : item.content().split("\n")) {
                 line = line.strip();
-                if (line.isBlank() || line.startsWith("财联社") || line.startsWith("雪球")
-                    || line.startsWith("近期") || line.startsWith("东方财富")) continue;
+                // 跳过来源头行与广告行（按内容前缀，来源内部格式变化时需同步维护）
+                if (line.isBlank() || line.startsWith("财联社") || line.startsWith("近期")
+                    || line.startsWith("东方财富")) continue;
                 String key = line.length() > 60 ? line.substring(0, 60) : line;
                 articles.putIfAbsent(key, line);
             }
@@ -72,9 +78,9 @@ public final class TopicNormalizer {
             "merged", maxCred, Instant.now(), code, content);
     }
 
-    // ── KLINE_DAILY: merge by date, prefer highest credibility source ──
+    // ── KLINE_DAILY/WEEKLY/MONTHLY: merge by date, prefer highest credibility source ──
 
-    private static DataItem mergeKline(List<DataItem> items) {
+    private static DataItem mergeKline(DataTopic topic, List<DataItem> items) {
         int maxCred = items.stream().mapToInt(DataItem::credibility).max().orElse(0);
         // Sort items by credibility descending so highest-cred sources write first
         var sorted = items.stream()
@@ -91,8 +97,14 @@ public final class TopicNormalizer {
                 merged.putIfAbsent(dateKey, line);
             }
         }
-        if (merged.isEmpty()) return empty(DataTopic.KLINE_DAILY);
-        var sb = new StringBuilder("日K线 (" + merged.size() + " 条, 多源合并):\n");
+        if (merged.isEmpty()) return empty(topic);
+        String label = switch (topic) {
+            case KLINE_WEEKLY -> "周K线";
+            case KLINE_MONTHLY -> "月K线";
+            default -> "日K线";
+        };
+        logMergeConsistency(label, items, merged);
+        var sb = new StringBuilder(label + " (" + merged.size() + " 条, 多源合并):\n");
         for (var line : merged.values())
             sb.append(line).append("\n");
         var cat = items.get(0).category();
@@ -100,6 +112,32 @@ public final class TopicNormalizer {
         String code = items.isEmpty() ? null : items.get(0).stockCode();
         return new DataItem(cat, sub, "merged", maxCred,
             Instant.now(), code, sb.toString());
+    }
+
+    /**
+     * 多源 K 线一致性校验：各源日期集合与合并结果的差异日志。
+     * 同一日期多源竞争时高可信优先（静默取其一），本方法只在出现明显
+     * 冲突丢弃（合并数 < 日期并集数）时记录警告，便于发现源数据错误。
+     */
+    private static void logMergeConsistency(String label, List<DataItem> items,
+                                            TreeMap<String, String> merged) {
+        long sourceCount = items.stream().map(DataItem::source).distinct().count();
+        if (sourceCount < 2) return;
+
+        var union = new LinkedHashSet<String>();
+        for (var item : items) {
+            for (String line : item.content().split("\n")) {
+                line = line.strip();
+                if (line.length() < 10) continue;
+                String dateKey = line.substring(0, 10);
+                if (dateKey.matches("\\d{4}-\\d{2}-\\d{2}")) union.add(dateKey);
+            }
+        }
+        int dropped = union.size() - merged.size();
+        if (dropped > 0) {
+            LOG.warn("{} 多源合并: {} 个源, 日期并集 {} 条, 合并后 {} 条, 同日期冲突丢弃 {} 条 (高可信优先)",
+                label, sourceCount, union.size(), merged.size(), dropped);
+        }
     }
 
     // ── Fallback: use first non-empty ──

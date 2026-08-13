@@ -34,8 +34,8 @@ public final class SectorHeatService {
     /** 板块热度缓存：板块名 → SectorEntry。TTL 由调用方控制。 */
     private volatile Map<String, SectorEntry> heatCache;
     private volatile LocalDate heatDate;
-    /** 板块文件签名（name:size:mtime），文件变化时整体失效重读。 */
     private volatile String heatCacheSignature;
+    private volatile boolean frozen;
 
     /** 概念标签缓存: code → List<tag>。懒加载，首次访问时全量读入内存。 */
     private final ConcurrentHashMap<String, List<String>> conceptTagsCache = new ConcurrentHashMap<>();
@@ -123,12 +123,39 @@ public final class SectorHeatService {
     // ═══════════════════════════════════════════════════════════════
 
     private Map<String, SectorEntry> getLatestHeat() {
+        // 冻结模式（预计算期间）：锁定当前已加载快照，文件更新不触发重载 —
+        // 保证一次预计算内 SECTOR_HEAT 因子严格确定（回测可复现）
+        if (frozen) {
+            if (heatCache == null) loadHeat();
+            return heatCache != null ? heatCache : Map.of();
+        }
         if (heatCache != null
             && heatCacheSignature != null
             && heatCacheSignature.equals(currentSectorSignature())) {
             return heatCache;
         }
         return loadHeat();
+    }
+
+    /**
+     * 冻结板块快照 — 锁定当前已加载数据（首次访问时加载一次），
+     * 期间 SectorCollector 更新文件不影响因子计算。预计算结束时调用 {@link #unfreeze()}。
+     */
+    public void freeze() {
+        synchronized (this) {
+            frozen = true;
+            if (heatCache == null) loadHeat();
+        }
+        LOG.info("SectorHeatService frozen ({} sectors @{})",
+            heatCache != null ? heatCache.size() : 0, heatDate);
+    }
+
+    /** 解除冻结 — 恢复签名驱动的自动刷新。 */
+    public void unfreeze() {
+        synchronized (this) {
+            frozen = false;
+        }
+        LOG.info("SectorHeatService unfrozen");
     }
 
     private Map<String, SectorEntry> loadHeat() {
@@ -198,6 +225,11 @@ public final class SectorHeatService {
     }
 
     /** 板块目录文件签名 — 仅 stat，不读内容；文件增删/变化时返回不同值。 */
+    /** 板块快照数据签名（文件名:大小:mtime 拼接）— 供外部作因子数据依赖指纹。 */
+    public String sectorSignature() {
+        return currentSectorSignature();
+    }
+
     private String currentSectorSignature() {
         var dir = marketDir.toFile();
         if (!dir.exists() || !dir.isDirectory()) return "";

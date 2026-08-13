@@ -35,8 +35,8 @@ public final class KlineMarketDataAccess implements MarketDataAccess {
     private final PrecomputedFactorStore precomputedStore;  // 旧库兜底
     private final MarketDailyStore marketStore;        // 主数据源（可为 null）
 
-    /** 解码后的每日快照缓存: date → code → row（回测生命周期内存驻留，与旧 snapshotCache 同级）。 */
-    private final Map<LocalDate, Map<String, SnapshotRow>> chunkCache = new java.util.concurrent.ConcurrentHashMap<>();
+    /** 解码后的每日快照矩阵缓存: date → 并行数组矩阵（回测生命周期内存驻留）。 */
+    private final Map<LocalDate, MarketDailyStore.SnapshotMatrix> chunkCache = new java.util.concurrent.ConcurrentHashMap<>();
 
     /** 基准指数独立价格系列（code → date → close）：指数不进交易宇宙，只作收益基准。 */
     private final Map<String, Map<LocalDate, Double>> benchmarkSeriesCache =
@@ -63,13 +63,18 @@ public final class KlineMarketDataAccess implements MarketDataAccess {
     }
 
     /**
-     * 回测启动前一次性加载一段日期范围的市场上下文到 {@link #ctxCache}。
-     * 市场快照不在此预加载 — 按日惰性解码（单日 ~5ms），避免整段解码驻留内存。
+     * 回测启动前一次性加载一段日期范围的市场上下文到 {@link #ctxCache}，
+     * 并把快照矩阵整段解码驻留内存（预热，避免逐日惰性解码的零星开销）。
      */
     public void preloadRange(LocalDate from, LocalDate to) {
         if (marketStore == null && precomputedStore == null) return;
         if (marketStore != null) {
             ctxCache.putAll(marketStore.getAllMarketContexts(from, to));
+            long t0 = System.currentTimeMillis();
+            chunkCache.putAll(marketStore.getAllChunkMatrices(from, to));
+            if (!chunkCache.isEmpty())
+                LOG.info("Preloaded {} daily chunk matrices [{}, {}] in {}ms",
+                    chunkCache.size(), from, to, System.currentTimeMillis() - t0);
         }
         if (precomputedStore != null) {
             precomputedStore.getAllMarketContexts(from, to).forEach(ctxCache::putIfAbsent);
@@ -103,16 +108,15 @@ public final class KlineMarketDataAccess implements MarketDataAccess {
 
         var ctx = resolveCtx(date);
 
-        // ── 主路径：市场快照库（单日打包 BLOB） ──
-        var rows = chunkCache.computeIfAbsent(date,
-            d -> marketStore != null ? marketStore.getDailyChunk(d).orElse(null) : null);
-        if (rows != null) {
+        // ── 主路径：市场快照库（单日打包 BLOB → 并行数组矩阵） ──
+        var matrix = chunkCache.computeIfAbsent(date,
+            d -> marketStore != null ? marketStore.getDailyChunkMatrix(d).orElse(null) : null);
+        if (matrix != null) {
             var prices = new HashMap<String, Double>();
             var suspensions = new HashMap<String, Boolean>();
-            for (var e : rows.entrySet()) {
-                var r = e.getValue();
-                if (r.closePrice() > 0) prices.put(e.getKey(), r.closePrice());
-                else suspensions.put(e.getKey(), true);
+            for (int i = 0; i < matrix.size(); i++) {
+                if (matrix.close()[i] > 0) prices.put(matrix.codes()[i], matrix.close()[i]);
+                else suspensions.put(matrix.codes()[i], true);
             }
             return new MarketSnapshot(date, market, prices,
                 ctx.sectorHeat(), suspensions, ctx.benchmarkChange(), 0.0,
@@ -167,10 +171,10 @@ public final class KlineMarketDataAccess implements MarketDataAccess {
         if (IndexCatalog.isCnBenchmark(code)) {
             return benchmarkClosingPrice(code, date);
         }
-        // 1. 市场快照库（解码后的 chunk 内存）
-        var rows = chunkCache.get(date);
-        if (rows != null) {
-            var r = rows.get(code);
+        // 1. 市场快照库（解码后的 chunk 矩阵内存）
+        var matrix = chunkCache.get(date);
+        if (matrix != null) {
+            var r = matrix.get(code);
             if (r != null && r.closePrice() > 0)
                 return OptionalDouble.of(r.closePrice());
             for (int i = 1; i <= 10; i++) {
@@ -202,8 +206,7 @@ public final class KlineMarketDataAccess implements MarketDataAccess {
     /** 基准指数收盘价系列 — 首次访问整文件加载一次（5000 根 ≈ 1ms），之后纯内存。 */
     private OptionalDouble benchmarkClosingPrice(String code, LocalDate date) {
         var series = benchmarkSeriesCache.computeIfAbsent(code, c -> {
-            var bars = klineStore.queryIndex(c, Market.CN, KlineStore.Period.DAILY,
-                LocalDate.of(2000, 1, 1), LocalDate.now().plusDays(1));
+            var bars = loadBenchmarkSeries(c);
             var m = new HashMap<LocalDate, Double>(bars.size());
             for (var b : bars) m.put(b.date(), b.close().doubleValue());
             return m;
@@ -217,11 +220,27 @@ public final class KlineMarketDataAccess implements MarketDataAccess {
         return OptionalDouble.empty();
     }
 
+    /**
+     * 加载基准指数日线 — 优先 index 子目录（严格分离布局），
+     * 为空时回退根目录（历史采集写入的兼容布局，如 399006.bin）。
+     */
+    private List<com.jujin.agent.data.KLineBar> loadBenchmarkSeries(String code) {
+        var from = LocalDate.of(2000, 1, 1);
+        var to = LocalDate.now().plusDays(1);
+        var bars = klineStore.queryIndex(code, Market.CN, KlineStore.Period.DAILY, from, to);
+        if (!bars.isEmpty()) return bars;
+        var fallback = klineStore.query(code, Market.CN, KlineStore.Period.DAILY, from, to);
+        if (!fallback.isEmpty()) {
+            LOG.info("基准指数 {} 走根目录回退（{} 根）", code, fallback.size());
+        }
+        return fallback;
+    }
+
     @Override
     public OptionalDouble openPrice(String code, Market market, LocalDate date) {
-        var rows = chunkCache.get(date);
-        if (rows != null) {
-            var r = rows.get(code);
+        var matrix = chunkCache.get(date);
+        if (matrix != null) {
+            var r = matrix.get(code);
             if (r != null && r.openPrice() > 0)
                 return OptionalDouble.of(r.openPrice());
             for (int i = 1; i <= 10; i++) {
@@ -248,8 +267,8 @@ public final class KlineMarketDataAccess implements MarketDataAccess {
 
     @Override
     public OptionalDouble lastAvailablePrice(String code, Market market, LocalDate date, int maxLookback) {
-        var rows = chunkCache.get(date);
-        if (rows != null) {
+        var matrix = chunkCache.get(date);
+        if (matrix != null) {
             for (int i = 0; i <= maxLookback; i++) {
                 var prev = chunkCache.get(date.minusDays(i));
                 if (prev == null) continue;
@@ -271,9 +290,9 @@ public final class KlineMarketDataAccess implements MarketDataAccess {
 
     @Override
     public OptionalDouble volume(String code, Market market, LocalDate date) {
-        var rows = chunkCache.get(date);
-        if (rows != null) {
-            var r = rows.get(code);
+        var matrix = chunkCache.get(date);
+        if (matrix != null) {
+            var r = matrix.get(code);
             if (r != null) return OptionalDouble.of(r.volume());  // 当日有快照: 真实成交量(可能为 0)
             return OptionalDouble.empty();  // chunk 存在但该股不在 → 无数据放行
         }
@@ -299,12 +318,25 @@ public final class KlineMarketDataAccess implements MarketDataAccess {
         return bars != null ? bars : List.of();
     }
 
+    /** 基准指数 20 日涨幅 — 用 index 子目录序列（含根目录回退），过热闸门用。 */
+    @Override
+    public double benchmarkChange20d(String benchmarkCode, LocalDate date) {
+        var bars = loadBenchmarkSeries(benchmarkCode);
+        var window = bars.stream()
+            .filter(b -> !b.date().isAfter(date) && !b.date().isBefore(date.minusDays(40)))
+            .toList();
+        if (window.size() < 20) return 0;
+        double p0 = window.get(window.size() - 20).close().doubleValue();
+        double p1 = window.get(window.size() - 1).close().doubleValue();
+        return p0 > 0 ? p1 / p0 - 1 : 0;
+    }
+
     /** 真实日内最高价 — 优先当日快照，其次 K 线。 */
     @Override
     public OptionalDouble highPrice(String code, Market market, LocalDate date) {
-        var rows = chunkCache.get(date);
-        if (rows != null) {
-            var r = rows.get(code);
+        var matrix = chunkCache.get(date);
+        if (matrix != null) {
+            var r = matrix.get(code);
             if (r != null && r.highPrice() > 0) return OptionalDouble.of(r.highPrice());
         }
         try {
@@ -324,9 +356,9 @@ public final class KlineMarketDataAccess implements MarketDataAccess {
     /** 真实日内最低价 — 优先当日快照，其次 K 线。 */
     @Override
     public OptionalDouble lowPrice(String code, Market market, LocalDate date) {
-        var rows = chunkCache.get(date);
-        if (rows != null) {
-            var r = rows.get(code);
+        var matrix = chunkCache.get(date);
+        if (matrix != null) {
+            var r = matrix.get(code);
             if (r != null && r.lowPrice() > 0) return OptionalDouble.of(r.lowPrice());
         }
         try {
@@ -400,9 +432,11 @@ public final class KlineMarketDataAccess implements MarketDataAccess {
 
     /** 实时计算 MarketContext（基准 000905 K 线 → timingScore + drawdown）。 */
     private MarketContextRow computeCtx(LocalDate date) {
-        var bars = klineStore.queryIndex("000905", Market.CN, KlineStore.Period.DAILY,
-            date.minusDays(400), date);
-        if (bars == null || bars.size() < 20) return null;
+        var bars = loadBenchmarkSeries("000905");
+        var filtered = bars.stream()
+            .filter(b -> !b.date().isBefore(date.minusDays(400)) && !b.date().isAfter(date))
+            .toList();
+        if (filtered.size() < 20) return null;
 
         double close = bars.get(bars.size() - 1).close().doubleValue();
         double ma10 = 0, ma20 = 0, ma60 = 0;

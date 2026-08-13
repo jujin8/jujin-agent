@@ -7,7 +7,6 @@ import com.jujin.freeway.commons.json.JsonUtils;
 import java.io.IOException;
 import java.math.BigDecimal;
 import java.net.URI;
-import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.time.Duration;
@@ -29,10 +28,8 @@ public final class UsKLineClient {
     private static final Pattern JSONP_PAT = Pattern.compile("\\((.+)\\)", Pattern.DOTALL);
     private static final DateTimeFormatter DATE_FMT = DateTimeFormatter.ofPattern("yyyy-MM-dd");
 
-    private final HttpClient http;
 
     public UsKLineClient() {
-        this.http = DataUtils.HTTP;
     }
 
     /** A single K-line bar. */
@@ -53,7 +50,7 @@ public final class UsKLineClient {
             .timeout(Duration.ofSeconds(12))
             .header("Referer", "https://finance.sina.com.cn/")
             .GET().build();
-        var resp = http.send(req, HttpResponse.BodyHandlers.ofString());
+        var resp = HttpExecutor.send(req, HttpResponse.BodyHandlers.ofString());
         return parseJsonp(resp.body());
     }
 

@@ -275,35 +275,38 @@ public final class FactorPrecomputeService {
         LOG.info("=== FactorPrecomputeService: precomputing [{}, {}] ===", from, to);
 
         running = true;
+        sectorHeatService.freeze();  // 冻结板块快照 — 批次内因子确定
+        try {
+            // 就绪检查（不阻断，只报告）
+            var report = checkReadiness(from, to);
+            if (!report.ready()) {
+                LOG.warn("预计算数据就绪检查未通过，以下因子将跳过:");
+                report.skippedFactors().forEach((name, _skip) -> LOG.warn("  - {}", name));
+                for (String issue : report.issues()) LOG.warn("  {}", issue);
+            }
 
-        // 就绪检查（不阻断，只报告）
-        var report = checkReadiness(from, to);
-        if (!report.ready()) {
-            LOG.warn("预计算数据就绪检查未通过，以下因子将跳过:");
-            report.skippedFactors().forEach((name, _skip) -> LOG.warn("  - {}", name));
-            for (String issue : report.issues()) LOG.warn("  {}", issue);
+            // Step 1: 预计算每日市场上下文 — 基准指数择时分+回撤+趋势+板块热度
+            // 全市场共一份，每日期独立 VT 并发，结果汇总后写入 H2
+            progressPhase = "market-ctx";
+            precomputeMarketContext(from, to);
+
+            // Step 2: 预计算全市场股票因子 — 每只股票一个 VT，5534 只同时提交
+            // 因子用 FactorEngine.computeBatch() 一次加载全量 K 线，内存逐日切片算
+            progressPhase = "factors";
+            precomputeAllStockFactorsInternal(from, to);
+
+            // Step 3: 技术指标预计算（MACD/RSI/KDJ/Bollinger），独立于策略因子
+            // 只依赖 K 线 OHLCV，不依赖策略权重
+            progressPhase = "tech";
+            techPrecomputeService.precomputeAll(from, to);
+
+            long elapsed = System.currentTimeMillis() - t0;
+            long count = store.totalFactorCount();
+            progressPhase = "done";
+            LOG.info("=== FactorPrecomputeService: done ({} rows, {}ms) ===", count, elapsed);
+        } finally {
+            releaseRunningLock();
         }
-
-        // Step 1: 预计算每日市场上下文 — 基准指数择时分+回撤+趋势+板块热度
-        // 全市场共一份，每日期独立 VT 并发，结果汇总后写入 H2
-        progressPhase = "market-ctx";
-        precomputeMarketContext(from, to);
-
-        // Step 2: 预计算全市场股票因子 — 每只股票一个 VT，5534 只同时提交
-        // 因子用 FactorEngine.computeBatch() 一次加载全量 K 线，内存逐日切片算
-        progressPhase = "factors";
-        precomputeAllStockFactors(from, to);
-
-        // Step 3: 技术指标预计算（MACD/RSI/KDJ/Bollinger），独立于策略因子
-        // 只依赖 K 线 OHLCV，不依赖策略权重
-        progressPhase = "tech";
-        techPrecomputeService.precomputeAll(from, to);
-
-        long elapsed = System.currentTimeMillis() - t0;
-        long count = store.totalFactorCount();
-        progressPhase = "done";
-        running = false;
-        LOG.info("=== FactorPrecomputeService: done ({} rows, {}ms) ===", count, elapsed);
     }
 
     /**
@@ -316,16 +319,27 @@ public final class FactorPrecomputeService {
         }
         long t0 = System.currentTimeMillis();
         running = true;
+        sectorHeatService.freeze();  // 冻结板块快照 — 批次内因子确定
         progressPhase = "market-ctx";
+        try {
+            precomputeMarketContext(from, to);
 
-        precomputeMarketContext(from, to);
+            progressPhase = "factors";
+            precomputeAllStockFactorsInternal(from, to);
 
-        progressPhase = "factors";
-        precomputeAllStockFactors(from, to);
+            progressPhase = "done";
+            LOG.info("=== FactorPrecomputeService: incremental done ({}ms) ===", System.currentTimeMillis() - t0);
+        } finally {
+            releaseRunningLock();
+        }
+    }
 
-        progressPhase = "done";
+    /** 复位 running 锁 — 任何异常路径都不允许残留占用（否则后续预计算永久 409）。 */
+    private void releaseRunningLock() {
+        sectorHeatService.unfreeze();
+        factorEngine.setCacheOnly(false);
+        PrecomputeGlobals.step("factor").running = false;
         running = false;
-        LOG.info("=== FactorPrecomputeService: incremental done ({}ms) ===", System.currentTimeMillis() - t0);
     }
 
     /** 当前进度快照。 */
@@ -450,11 +464,20 @@ public final class FactorPrecomputeService {
         }
         running = true;
         PrecomputeGlobals.step("factor").running = true;
+        sectorHeatService.freeze();  // 冻结板块快照 — 批次内因子确定
+        try {
+            precomputeAllStockFactorsInternal(from, to);
+        } finally {
+            releaseRunningLock();
+        }
+    }
+
+    /** 内部实现 — 假定调用方已持有 running 锁（precomputeAll / precomputeIncremental 复用）。 */
+    private void precomputeAllStockFactorsInternal(LocalDate from, LocalDate to) {
         progressPhase = "market-ctx";
         precomputeMarketContext(from, to);
         progressPhase = "factors";
         factorEngine.setCacheOnly(true);  // 预计算只用本地缓存，不拉实时 API
-        try {
         var allCodes = stockInfoIndex.allCnCodes();
         var tradingDays = collectTradingDays(from, to);
         progressTotal = allCodes.size();
@@ -585,11 +608,6 @@ public final class FactorPrecomputeService {
         LOG.info("H2 write done ({} rows, streaming)", writerCount.get());
         if (writerError.get() != null) {
             throw new IllegalStateException("预计算写入失败: " + writerError.get());
-        }
-        } finally {
-            factorEngine.setCacheOnly(false);  // 恢复正常模式
-            PrecomputeGlobals.step("factor").running = false;
-            running = false;
         }
     }
 

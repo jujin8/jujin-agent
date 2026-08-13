@@ -6,7 +6,6 @@ import com.jujin.freeway.commons.json.JsonUtils;
 
 import java.io.IOException;
 import java.net.URI;
-import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
@@ -34,10 +33,8 @@ public final class CailianPressClient {
     private static final String OS = "web";
     private static final String SV = "7.7.5";
 
-    private final HttpClient http;
 
     public CailianPressClient() {
-        this.http = DataUtils.HTTP;
     }
 
     public record CailianArticle(String title, String content, String time) {}
@@ -54,7 +51,7 @@ public final class CailianPressClient {
             .header("User-Agent", DataUtils.UA)
             .header("Referer", "https://www.cls.cn/")
             .GET().build();
-        var resp = http.send(req, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+        var resp = HttpExecutor.send(req, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
         if (resp.statusCode() != 200) return List.of();
         return parse(resp.body(), limit);
     }

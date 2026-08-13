@@ -17,6 +17,7 @@ import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
 import java.time.LocalDate;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import java.util.TreeMap;
@@ -73,6 +74,10 @@ public final class KlineStore {
     public static final String INDEX_SUBDIR = "index";
 
     private final Path baseDir;
+
+    /** 同一 JVM 内按文件粒度的写锁 — 跨进程由 FileChannel.lock() 承担。 */
+    private final java.util.concurrent.ConcurrentHashMap<Path, Object> fileLocks =
+        new java.util.concurrent.ConcurrentHashMap<>();
 
     public KlineStore(@Inject("appDir") Path baseDir) {
         this.baseDir = baseDir.resolve(StoragePaths.MARKET_KLINE);
@@ -250,6 +255,12 @@ public final class KlineStore {
     /**
      * Upsert bars: merge with existing, deduplicate by date, write sorted.
      * Always writes V2 (56-byte) format.
+     *
+     * <p>Fast path: when all incoming bars are strictly newer than the file tail,
+     * append directly (O(new) instead of O(file)). Otherwise falls back to a
+     * full read-merge-rewrite (backfill / corrections / V1 migration).
+     * All writes are serialized per-file (JVM lock + FileChannel lock) so
+     * concurrent collectors/backfills cannot tear or lose data.
      */
     public int upsert(List<? extends KLineBar> bars, String code, Market market, Period period) {
         return upsert(bars, code, market, period, false);
@@ -263,32 +274,120 @@ public final class KlineStore {
     private int upsert(List<? extends KLineBar> bars, String code, Market market, Period period,
                        boolean index) {
         if (bars.isEmpty()) return 0;
-        // Read existing
-        var existing = new TreeMap<LocalDate, KLineBar>();
         Path file = filePath(code, market, period, index);
-        if (Files.exists(file)) {
-            for (var b : query(code, market, period,
-                    LocalDate.ofEpochDay(0), LocalDate.now().plusDays(1), index))
-                existing.put(b.date(), b);
-        }
-        // Merge new
-        for (var b : bars) existing.put(b.date(), b);
-        // Write sorted in V2 format
         try {
             Files.createDirectories(file.getParent());
-            try (var ch = FileChannel.open(file, StandardOpenOption.CREATE,
-                    StandardOpenOption.WRITE, StandardOpenOption.TRUNCATE_EXISTING)) {
-                var buf = ByteBuffer.allocate(existing.size() * RECORD_SIZE);
-                for (var b : existing.values())
-                    writeRecord(buf, b, true);
-                buf.flip();
-                ch.write(buf);
-            }
-            return existing.size();
         } catch (IOException e) {
-            LOG.error("Failed to write kline for {}: {}", code, e.getMessage(), e);
+            LOG.error("Failed to create kline dir for {}: {}", code, e.getMessage());
             return 0;
         }
+
+        Object jvmLock = fileLocks.computeIfAbsent(file, k -> new Object());
+        synchronized (jvmLock) {
+            // 跨进程锁 + 读写同一 channel，避免并发撕裂/丢数据
+            try (var ch = FileChannel.open(file, StandardOpenOption.CREATE,
+                    StandardOpenOption.READ, StandardOpenOption.WRITE);
+                 var lock = ch.lock()) {
+                long size = ch.size();
+                var incoming = dedupSorted(bars);
+                if (incoming.isEmpty()) return 0;
+
+                if (size == 0) {
+                    // 新文件 — 直接写 V2
+                    var buf = ByteBuffer.allocate(incoming.size() * RECORD_SIZE);
+                    for (var b : incoming) writeRecord(buf, b, true);
+                    buf.flip();
+                    ch.write(buf, 0);
+                    return incoming.size();
+                }
+
+                int rs = detectRecordSize(size);
+                if (rs == 0) {
+                    // 无法识别的格式 — 不覆盖，保护已有数据
+                    LOG.error("Refusing to write unrecognized kline format: {} (size={})", file, size);
+                    return 0;
+                }
+
+                int n = (int) (size / rs);
+                boolean isV1 = rs == RECORD_SIZE_V1;
+                LocalDate tailDate = readDateAt(ch, rs, n - 1);
+
+                var appended = incoming.stream()
+                    .filter(b -> b.date().isAfter(tailDate))
+                    .toList();
+
+                if (appended.size() == incoming.size() && !isV1) {
+                    // 快路径：全部为尾部新增 — 直接追加，O(new)
+                    var buf = ByteBuffer.allocate(appended.size() * RECORD_SIZE);
+                    for (var b : appended) writeRecord(buf, b, true);
+                    buf.flip();
+                    ch.write(buf, size);
+                    return n + appended.size();
+                }
+
+                // 慢路径：回填/覆盖/迁移 — 读全部 + 合并 + 重写 V2
+                var existing = readAll(ch, n, rs);
+                var merged = new TreeMap<LocalDate, KLineBar>();
+                for (var b : existing) merged.put(b.date(), b);
+                for (var b : incoming) merged.put(b.date(), b);
+                return writeAll(ch, merged.values());
+            } catch (IOException e) {
+                LOG.error("Failed to write kline for {}: {}", code, e.getMessage(), e);
+                return 0;
+            }
+        }
+    }
+
+    /** 按日期排序 + 去重（同日期保留传入列表中靠后的）。 */
+    private static List<KLineBar> dedupSorted(List<? extends KLineBar> bars) {
+        var map = new TreeMap<LocalDate, KLineBar>();
+        for (var b : bars) map.put(b.date(), b);
+        return List.copyOf(map.values());
+    }
+
+    /** 读取第 index 条记录的 4 字节日期（index 从 0 起）。 */
+    private static LocalDate readDateAt(FileChannel ch, int recordSize, int index) throws IOException {
+        var dateBuf = ByteBuffer.allocate(4);
+        ch.read(dateBuf, (long) index * recordSize);
+        dateBuf.flip();
+        return LocalDate.ofEpochDay(dateBuf.getInt());
+    }
+
+    /** 读全部记录为 KLineBar 列表（V1/V2 兼容解析）。调用方需持有文件锁。 */
+    private static List<KLineBar> readAll(FileChannel ch, int n, int recordSize) throws IOException {
+        var buf = ByteBuffer.allocate(n * recordSize);
+        ch.read(buf, 0);
+        buf.flip();
+        boolean isV1 = recordSize == RECORD_SIZE_V1;
+        var result = new ArrayList<KLineBar>(n);
+        for (int i = 0; i < n; i++) {
+            int offset = i * recordSize;
+            LocalDate d = LocalDate.ofEpochDay(buf.getInt(offset));
+            BigDecimal amount;
+            if (isV1) {
+                amount = BigDecimal.ZERO;
+            } else {
+                amount = BigDecimal.valueOf(buf.getDouble(offset + 44));
+            }
+            result.add(new Bar(d,
+                BigDecimal.valueOf(buf.getDouble(offset + 4)),
+                BigDecimal.valueOf(buf.getDouble(offset + 12)),
+                BigDecimal.valueOf(buf.getDouble(offset + 20)),
+                BigDecimal.valueOf(buf.getDouble(offset + 28)),
+                buf.getLong(offset + 36),
+                amount));
+        }
+        return List.copyOf(result);
+    }
+
+    /** 全量重写（TRUNCATE 语义），返回写入条数。调用方需持有文件锁。 */
+    private static int writeAll(FileChannel ch, Collection<KLineBar> bars) throws IOException {
+        var buf = ByteBuffer.allocate(bars.size() * RECORD_SIZE);
+        for (var b : bars) writeRecord(buf, b, true);
+        buf.flip();
+        ch.truncate(0);
+        ch.write(buf, 0);
+        return bars.size();
     }
 
     // ── Migration ───────────────────────────────────────

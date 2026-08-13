@@ -10,7 +10,6 @@ import org.slf4j.LoggerFactory;
 import java.io.IOException;
 import java.net.URI;
 import java.net.URLEncoder;
-import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
@@ -40,7 +39,15 @@ public final class NewsClient {
 
     private static final Logger LOG = LoggerFactory.getLogger(NewsClient.class);
 
-    private final HttpClient http = DataUtils.HTTP;
+    /** 新闻源规则：东财风控严（2 req/s + 429/5xx 重试），yahoo 宽松。 */
+    static {
+        HttpExecutor.register("eastmoney.com", HttpExecutor.SourceRules.defaults()
+            .withTimeout(Duration.ofSeconds(10)).withBackoff(500).withRate(2)
+            .withRetryStatus(429, 500, 502, 503, 504));
+        HttpExecutor.register("yahoo.com", HttpExecutor.SourceRules.defaults()
+            .withTimeout(Duration.ofSeconds(10)).withBackoff(500).withRate(10));
+    }
+
 
     public NewsClient() {}
 
@@ -81,12 +88,11 @@ public final class NewsClient {
         String url = EASTMONEY_SEARCH + "?cb=jQuery&param="
             + URLEncoder.encode(param, StandardCharsets.UTF_8);
         var req = HttpRequest.newBuilder().uri(URI.create(url))
-            .timeout(Duration.ofSeconds(10))
             .header("User-Agent", DataUtils.UA)
             .header("Referer", "https://so.eastmoney.com/")
             .GET().build();
         try {
-            var resp = http.send(req, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+            var resp = HttpExecutor.send(req, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
             Matcher m = JSONP.matcher(resp.body());
             return m.find() ? m.group(1) : "";
         } catch (InterruptedException e) {
@@ -295,11 +301,10 @@ public final class NewsClient {
 
         var req = HttpRequest.newBuilder()
                 .uri(URI.create(url))
-                .timeout(Duration.ofSeconds(10))
                 .header("User-Agent", DataUtils.UA)
                 .GET().build();
 
-        var resp = http.send(req, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+        var resp = HttpExecutor.send(req, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
         if (resp.statusCode() != 200) return List.of();
 
         return parseYahooRss(resp.body());
@@ -381,10 +386,9 @@ public final class NewsClient {
             URLEncoder.encode(param, StandardCharsets.UTF_8);
 
         var req = HttpRequest.newBuilder().uri(URI.create(url))
-            .timeout(Duration.ofSeconds(8))
                 .header("User-Agent", DataUtils.UA)
             .header("Referer", "https://guba.eastmoney.com/").GET().build();
-        var resp = http.send(req, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+        var resp = HttpExecutor.send(req, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
         if (resp.statusCode() != 200) return List.of();
 
         String body = resp.body();

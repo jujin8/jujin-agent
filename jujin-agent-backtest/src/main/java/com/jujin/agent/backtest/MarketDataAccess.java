@@ -57,4 +57,17 @@ public interface MarketDataAccess {
                                                             LocalDate from, LocalDate to) {
         return List.of();
     }
+
+    /**
+     * 基准指数截至指定日期的近 20 个交易日涨跌幅（过热闸门用）。
+     * 默认基于 {@link #historyBars}；基准指数走独立子目录的实现应覆写。
+     * 数据不足 20 日返回 0。
+     */
+    default double benchmarkChange20d(String benchmarkCode, LocalDate date) {
+        var bars = historyBars(benchmarkCode, Market.CN, date.minusDays(40), date);
+        if (bars.size() < 20) return 0;
+        double p0 = bars.get(bars.size() - 20).close().doubleValue();
+        double p1 = bars.get(bars.size() - 1).close().doubleValue();
+        return p0 > 0 ? p1 / p0 - 1 : 0;
+    }
 }
