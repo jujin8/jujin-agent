@@ -103,15 +103,15 @@ public final class AnalystFundamentals extends AnalystPreSearch {
 
     @Override
     protected String preSearchQuery1() {
-        if ("momentum".equals(currentInvestStyle)) return "催化剂 业绩超预期 行业变化";
-        if ("garp".equals(currentInvestStyle)) return "行业趋势 竞争格局 财报";
+        if ("momentum".equals(currentInvestStyle())) return "催化剂 业绩超预期 行业变化";
+        if ("garp".equals(currentInvestStyle())) return "行业趋势 竞争格局 财报";
         return "估值 安全边际 护城河 管理层 股东回报";  // value
     }
 
     @Override
     protected String preSearchQuery2() {
-        if ("momentum".equals(currentInvestStyle)) return "盈利预警 重组 政策变动";
-        if ("garp".equals(currentInvestStyle)) return "盈利预测 EPS增速 PEG 营收增长";
+        if ("momentum".equals(currentInvestStyle())) return "盈利预警 重组 政策变动";
+        if ("garp".equals(currentInvestStyle())) return "盈利预测 EPS增速 PEG 营收增长";
         return "内在价值 DCF 可比估值 价值回归 催化剂";  // value
     }
 
@@ -119,8 +119,8 @@ public final class AnalystFundamentals extends AnalystPreSearch {
     protected String prompt(Market m) {
         String label = MarketLabels.marketLabel(m);
         String currency = MarketLabels.currencyLabel(m);
-        // 根据投资风格选择分析框架 — currentInvestStyle 由基类 analyze() 注入
-        return switch (currentInvestStyle != null ? currentInvestStyle : "value") {
+        // 根据投资风格选择分析框架 — 线程绑定上下文（AnalystBase.SESSION_CTX）
+        return switch (currentInvestStyle()) {
             case "momentum" -> """
             You are a %s fundamental analyst for a momentum-style portfolio.
             Keep it brief — fundamentals are secondary to technicals here.
@@ -217,7 +217,10 @@ public final class AnalystFundamentals extends AnalystPreSearch {
     /** 从 12 字段基本面缓存生成结构化数据表，返回文本（空=无数据）。 */
     private String buildStructuredFinancials(String code, FlowContext flowCtx) {
         try {
-            var lines = finDataStore.queryHistory(code, LocalDate.now(), 90, 4);
+            // asOf 前视防护：回测/历史模式用诊断日（BACKTEST_DATE）而非今天取财报
+            LocalDate asOf = flowCtx.getAs(KEY.BACKTEST_DATE);
+            if (asOf == null) asOf = LocalDate.now();
+            var lines = finDataStore.queryHistory(code, asOf, 90, 4);
             if (lines.size() < 2) return "";
             var latest = JsonUtils.parseObject(lines.get(0));
             var sb = new StringBuilder("=== 财务全景(结构化) ===\n");

@@ -124,7 +124,7 @@ public final class KlineStore {
             long size = ch.size();
             if (size == 0) return List.of();
 
-            int recordSize = detectRecordSize(size);
+            int recordSize = detectRecordSize(ch, size);
             if (recordSize == 0) {
                 LOG.warn("Unrecognized K-line file format: {} (size={})", file, size);
                 return List.of();
@@ -148,7 +148,10 @@ public final class KlineStore {
             // 只读取需要的字节范围
             int count = end - start;
             var buf = ByteBuffer.allocate(count * recordSize);
-            ch.read(buf, (long) start * recordSize);
+            if (readFully(ch, buf, (long) start * recordSize) < count * recordSize) {
+                LOG.warn("K-line file truncated during read: {} (size={})", file, size);
+                return List.of();
+            }
             buf.flip();
 
             List<KLineBar> result = new ArrayList<>(count);
@@ -173,7 +176,22 @@ public final class KlineStore {
         } catch (IOException e) {
             LOG.warn("Failed to read kline for {}: {}", code, e.getMessage());
             return List.of();
+        } catch (RuntimeException e) {
+            // 并发 truncate/收缩导致的 BufferUnderflowException 等 — 不向上抛，按"无数据"降级
+            LOG.warn("K-line file changed during read (concurrent writer?): {} — {}", file, e.toString());
+            return List.of();
         }
+    }
+
+    /** 从 position 起读满 buf（FileChannel.read 不保证一次读满，需循环）。返回实际读入字节数。 */
+    private static int readFully(FileChannel ch, ByteBuffer buf, long position) throws IOException {
+        int total = 0;
+        while (buf.hasRemaining()) {
+            int n = ch.read(buf, position + total);
+            if (n < 0) break;
+            total += n;
+        }
+        return total;
     }
 
     /** Get latest date for a stock (default period = DAILY). */
@@ -188,11 +206,11 @@ public final class KlineStore {
         if (!Files.exists(file)) return Optional.empty();
         try (var ch = FileChannel.open(file, StandardOpenOption.READ)) {
             long size = ch.size();
-            int rs = detectRecordSize(size);
+            int rs = detectRecordSize(ch, size);
             if (rs == 0 || size == 0) return Optional.empty();
             int n = (int) (size / rs);
             var dateBuf = ByteBuffer.allocate(4);
-            ch.read(dateBuf, (long) (n - 1) * rs);
+            if (ch.read(dateBuf, (long) (n - 1) * rs) < 4) return Optional.empty();
             dateBuf.flip();
             return Optional.of(LocalDate.ofEpochDay(dateBuf.getInt()));
         } catch (IOException e) { return Optional.empty(); }
@@ -202,9 +220,9 @@ public final class KlineStore {
     public int recordCount(String code, Market market, Period period) {
         Path file = filePath(code, market, period);
         if (!Files.exists(file)) return 0;
-        try {
-            long size = Files.size(file);
-            int rs = detectRecordSize(size);
+        try (var ch = FileChannel.open(file, StandardOpenOption.READ)) {
+            long size = ch.size();
+            int rs = detectRecordSize(ch, size);
             if (rs == 0) return 0;
             return (int) (size / rs);
         } catch (IOException e) { return 0; }
@@ -216,10 +234,10 @@ public final class KlineStore {
         if (!Files.exists(file)) return Optional.empty();
         try (var ch = FileChannel.open(file, StandardOpenOption.READ)) {
             long size = ch.size();
-            int rs = detectRecordSize(size);
+            int rs = detectRecordSize(ch, size);
             if (rs == 0 || size == 0) return Optional.empty();
             var buf = ByteBuffer.allocate(rs);
-            ch.read(buf);
+            if (ch.read(buf) < rs) return Optional.empty();
             buf.flip();
             return Optional.of(LocalDate.ofEpochDay(buf.getInt(0)));
         } catch (IOException e) { return Optional.empty(); }
@@ -235,7 +253,7 @@ public final class KlineStore {
         if (!Files.exists(file)) return 0;
         try (var ch = FileChannel.open(file, StandardOpenOption.READ)) {
             long size = ch.size();
-            int rs = detectRecordSize(size);
+            int rs = detectRecordSize(ch, size);
             return rs == 0 ? 0 : size / rs;
         } catch (IOException e) { return 0; }
     }
@@ -297,13 +315,13 @@ public final class KlineStore {
                     var buf = ByteBuffer.allocate(incoming.size() * RECORD_SIZE);
                     for (var b : incoming) writeRecord(buf, b, true);
                     buf.flip();
-                    ch.write(buf, 0);
+                    writeFully(ch, buf, 0);
                     return incoming.size();
                 }
 
-                int rs = detectRecordSize(size);
+                int rs = detectRecordSize(ch, size);
                 if (rs == 0) {
-                    // 无法识别的格式 — 不覆盖，保护已有数据
+                    // 无法识别的格式（含 616 歧义且内容无法判定）— 不覆盖，保护已有数据
                     LOG.error("Refusing to write unrecognized kline format: {} (size={})", file, size);
                     return 0;
                 }
@@ -321,7 +339,7 @@ public final class KlineStore {
                     var buf = ByteBuffer.allocate(appended.size() * RECORD_SIZE);
                     for (var b : appended) writeRecord(buf, b, true);
                     buf.flip();
-                    ch.write(buf, size);
+                    writeFully(ch, buf, size);
                     return n + appended.size();
                 }
 
@@ -356,7 +374,7 @@ public final class KlineStore {
     /** 读全部记录为 KLineBar 列表（V1/V2 兼容解析）。调用方需持有文件锁。 */
     private static List<KLineBar> readAll(FileChannel ch, int n, int recordSize) throws IOException {
         var buf = ByteBuffer.allocate(n * recordSize);
-        ch.read(buf, 0);
+        readFully(ch, buf, 0);
         buf.flip();
         boolean isV1 = recordSize == RECORD_SIZE_V1;
         var result = new ArrayList<KLineBar>(n);
@@ -380,14 +398,31 @@ public final class KlineStore {
         return List.copyOf(result);
     }
 
-    /** 全量重写（TRUNCATE 语义），返回写入条数。调用方需持有文件锁。 */
+    /**
+     * 全量重写（TRUNCATE 语义），返回写入条数。调用方需持有文件锁。
+     *
+     * <p>为什么不用 tmp+rename 原子替换：跨进程互斥依赖 FileChannel.lock（按 inode），
+     * rename 替换后锁指向已分离的旧 inode，另一进程获得的是新 inode 的无锁访问 —
+     * 锁协议失效。保持同一 inode 的 truncate+write 是正确的；此处补 force()
+     * 把崩溃窗口从"任意半截"缩小到"截断与写之间"（同目录同 inode，数据可重建）。
+     */
     private static int writeAll(FileChannel ch, Collection<KLineBar> bars) throws IOException {
         var buf = ByteBuffer.allocate(bars.size() * RECORD_SIZE);
         for (var b : bars) writeRecord(buf, b, true);
         buf.flip();
         ch.truncate(0);
-        ch.write(buf, 0);
+        writeFully(ch, buf, 0);
+        ch.force(true);  // fsync — 慢路径（回填/迁移/纠错）可接受代价
         return bars.size();
+    }
+
+    /** 从 position 起写满 buf（FileChannel.write 不保证一次写完，需循环）。 */
+    private static void writeFully(FileChannel ch, ByteBuffer buf, long position) throws IOException {
+        while (buf.hasRemaining()) {
+            int written = ch.write(buf, position);
+            if (written <= 0) break;
+            position += written;
+        }
     }
 
     // ── Migration ───────────────────────────────────────
@@ -406,11 +441,49 @@ public final class KlineStore {
             .resolve(code + period.suffix + ".bin");
     }
 
-    /** Detect record size from file size. Returns 0 if unrecognized. */
-    private static int detectRecordSize(long fileSize) {
-        if (fileSize % RECORD_SIZE == 0) return RECORD_SIZE;
-        if (fileSize % RECORD_SIZE_V1 == 0) return RECORD_SIZE_V1;
+    /**
+     * Detect record size from file size. Returns 0 if unrecognized.
+     *
+     * <p>44 与 56 的最小公倍数为 616 —— 尺寸同时被两者整除（616 的倍数）时无法仅凭
+     * 尺寸区分 V1/V2，此时按文件内容判别：V1 记录间距 44、V2 间距 56，读取候选
+     * 日期偏移，验证哪种间距构成"合法升序日期序列"（见 {@link #disambiguate}）。
+     * 两种假设都无法成立时返回 0（拒绝读写，保护数据）。
+     */
+    private static int detectRecordSize(FileChannel ch, long fileSize) throws IOException {
+        boolean v2 = fileSize % RECORD_SIZE == 0;
+        boolean v1 = fileSize % RECORD_SIZE_V1 == 0;
+        if (v2 && !v1) return RECORD_SIZE;
+        if (v1 && !v2) return RECORD_SIZE_V1;
+        if (v1 && v2) return disambiguate(ch, fileSize);  // 616 倍数歧义 — 按内容判定
         return 0;
+    }
+
+    /**
+     * 616 倍数歧义判定：V1 记录间距 44B、V2 间距 56B。
+     * 各取 4 个候选日期偏移，能构成"合法日期区间内的严格升序"者为真；
+     * 两者皆真/皆假 → 返回 0（保守拒绝，防止混写损坏数据）。
+     */
+    private static int disambiguate(FileChannel ch, long fileSize) throws IOException {
+        boolean v1ok = plausibleDates(ch, fileSize, new int[] {0, 44, 88, 132});
+        boolean v2ok = plausibleDates(ch, fileSize, new int[] {0, 56, 112, 168});
+        if (v1ok != v2ok) return v1ok ? RECORD_SIZE_V1 : RECORD_SIZE;
+        return 0;
+    }
+
+    /** 校验给定偏移处是否是一串合法升序的 epoch-day 日期。 */
+    private static boolean plausibleDates(FileChannel ch, long fileSize, int[] offsets) throws IOException {
+        int prev = -1;
+        for (int off : offsets) {
+            if ((long) off + 4 > fileSize) return false;
+            var dateBuf = ByteBuffer.allocate(4);
+            if (ch.read(dateBuf, off) < 4) return false;
+            dateBuf.flip();
+            int days = dateBuf.getInt();
+            // 合法日期区间：1970-01-01(0) ~ 2200-01-01(83997)，且严格升序
+            if (days <= prev || days < 0 || days > 100_000) return false;
+            prev = days;
+        }
+        return true;
     }
 
     /**

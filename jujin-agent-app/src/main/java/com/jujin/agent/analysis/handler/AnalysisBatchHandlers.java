@@ -55,7 +55,8 @@ public final class AnalysisBatchHandlers {
     private AnalysisBatchHandlers() {}
 
     private static void error(HttpContext ctx, Exception e) {
-        try { ctx.sendJson(500, Map.of("error", e.getMessage())); } catch (java.io.IOException ignored) {}
+        LOG.error("Batch handler error", e);
+        try { ctx.sendJson(500, Map.of("error", "internal error")); } catch (java.io.IOException ignored) {}
     }
 
     /** POST /api/batch/run — 触发一次全量评分。 */
@@ -309,6 +310,12 @@ public final class AnalysisBatchHandlers {
      * <p>每个回测独立实例 + 独立进度跟踪，支持多 VT 并发。
      */
     public static final class BacktestRun implements RouteHandler {
+        /** 回测并发上限 — 每次回测预加载全市场数据 + 独立日志文件（可达 100MB），
+         *  无上限并发会内存/磁盘双耗尽（历史缺陷）。 */
+        private static final int MAX_CONCURRENT_BACKTESTS = 3;
+        private static final java.util.concurrent.Semaphore BACKTEST_SLOTS =
+            new java.util.concurrent.Semaphore(MAX_CONCURRENT_BACKTESTS, true);
+
         private final BacktestEngine engine;
         private final BacktestSerializer serializer;
         private final SectorRSService sectorRSService;
@@ -344,6 +351,9 @@ public final class AnalysisBatchHandlers {
                 ctx.sendJson(409, Map.of("error", "批量评分正在运行，请稍后再试"));
                 return;
             }
+            // 任务启动标志：异步任务接手信号量后由任务 finally 释放；
+            // 启动前抛异常（未知策略/initProgress 失败等）则由 catch 释放，防泄漏。
+            var backtestTaskStarted = new java.util.concurrent.atomic.AtomicBoolean(false);
             try {
                 String strategyId = queryParam(ctx, "strategy", "momentum");
                 String style = queryParam(ctx, "style", "balanced");
@@ -354,8 +364,34 @@ public final class AnalysisBatchHandlers {
                     return;
                 }
                 String endStr = queryParam(ctx, "end", LocalDate.now().toString());
-                double capital = Double.parseDouble(queryParam(ctx, "capital", "1000000"));
-
+                double capital;
+                try {
+                    capital = Double.parseDouble(queryParam(ctx, "capital", "1000000"));
+                } catch (NumberFormatException e) {
+                    ctx.sendJson(400, Map.of("error", "capital must be a number"));
+                    return;
+                }
+                if (!Double.isFinite(capital) || capital <= 0) {
+                    ctx.sendJson(400, Map.of("error", "capital must be a positive finite number"));
+                    return;
+                }
+                LocalDate start, end;
+                try {
+                    start = LocalDate.parse(startStr);
+                    end = LocalDate.parse(endStr);
+                } catch (java.time.format.DateTimeParseException e) {
+                    ctx.sendJson(400, Map.of("error", "start/end must be YYYY-MM-DD"));
+                    return;
+                }
+                if (!end.isAfter(start)) {
+                    ctx.sendJson(400, Map.of("error", "end must be after start"));
+                    return;
+                }
+                if (!BACKTEST_SLOTS.tryAcquire()) {
+                    ctx.sendJson(429, Map.of("error",
+                        "回测并发已达上限（" + MAX_CONCURRENT_BACKTESTS + " 个），请稍后再试"));
+                    return;
+                }
                 var tradingStrategy = switch (strategyId.toLowerCase()) {
                     case "value", "valuecontrarian" -> new ValueStrategy(
                         StrategyParams.defaultsFor("value").trade(),
@@ -376,8 +412,6 @@ public final class AnalysisBatchHandlers {
 
                 // ── 多策略模式 ──
                 if ("multi".equalsIgnoreCase(strategyId)) {
-                    var start = LocalDate.parse(startStr);
-                    var end = LocalDate.parse(endStr);
                     var multiCfg = switch (style.toLowerCase()) {
                         case "conservative" -> MultiStrategyConfig.conservative();
                         case "aggressive"  -> MultiStrategyConfig.aggressive();
@@ -435,12 +469,13 @@ public final class AnalysisBatchHandlers {
                             LOG.error("Backtest failed runId={}", runId, e);
                             BacktestEngine.failProgress(runId, e.getMessage());
                             bridge.failed(e.getMessage());
+                        } finally {
+                            BACKTEST_SLOTS.release();
                         }
                     });
+                    backtestTaskStarted.set(true);
                     return;
                 }
-                var start = LocalDate.parse(startStr);
-                var end = LocalDate.parse(endStr);
                 var def = tradingStrategy.definition();
                 var config = new BacktestConfig(
                     start, end, capital,
@@ -508,9 +543,14 @@ public final class AnalysisBatchHandlers {
                             btLogger.removeHandler(btHandler);
                             btHandler.close();
                         }
+                        BACKTEST_SLOTS.release();
                     }
                 });
-            } catch (Exception e) { error(ctx, e); }
+                backtestTaskStarted.set(true);
+            } catch (Exception e) {
+                if (!backtestTaskStarted.get()) BACKTEST_SLOTS.release();
+                error(ctx, e);
+            }
         }
 
     }

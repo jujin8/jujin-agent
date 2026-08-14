@@ -18,8 +18,6 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.*;
-import java.util.concurrent.Executors;
-import java.util.concurrent.TimeUnit;
 
 import static com.jujin.agent.data.DataUtils.pathVar;
 import static com.jujin.agent.data.DataUtils.queryParam;
@@ -109,7 +107,7 @@ public final class AnalysisCnDiagnosisHandlers {
             String dagJson = graphSetup.getDagJson();
             if (dagJson != null) {
                 Optional<String> fp = freshness.fingerprint(code, Market.CN, style, dagJson,
-                    graphSetup.debateRounds(), graphSetup.riskRounds());
+                    graphSetup.debateRounds(), graphSetup.riskRounds(), mode);
                 if (fp.isPresent()) {
                     Optional<Map<String, Object>> cached = store.findCached(code, Market.CN, investStyle, fp.get());
                     if (cached.isPresent() && isCompleteCache(cached.get())) {
@@ -122,7 +120,7 @@ public final class AnalysisCnDiagnosisHandlers {
             var result = "light".equals(mode) ? graph.diagnoseLight(code, Market.CN, null, investStyle)
                 : graph.diagnose(code, Market.CN, null, investStyle);
             Optional<String> fp = freshness.fingerprint(code, Market.CN, style,
-                graphSetup.getDagJson(), graphSetup.debateRounds(), graphSetup.riskRounds());
+                graphSetup.getDagJson(), graphSetup.debateRounds(), graphSetup.riskRounds(), mode);
             store.save(result, Market.CN, investStyle, fp.orElse(null));
             persistReport(result, code, Market.CN);
             ctx.sendJson(200, result);
@@ -153,16 +151,16 @@ public final class AnalysisCnDiagnosisHandlers {
             String dagJson = graphSetup.getDagJson();
             if (dagJson != null) {
                 Optional<String> fp = freshness.fingerprint(code, Market.CN, style, dagJson,
-                    graphSetup.debateRounds(), graphSetup.riskRounds());
+                    graphSetup.debateRounds(), graphSetup.riskRounds(), mode);
                 if (fp.isPresent()) {
                     Optional<Map<String, Object>> cached = store.findCached(
                         code, Market.CN, investStyle, fp.get());
                     if (cached.isPresent() && isCompleteCache(cached.get())
-                            && NodeDetailCache.exists(code, Market.CN, investStyle, LocalDate.now())) {
+                            && NodeDetailCache.exists(code, Market.CN, investStyle, mode, LocalDate.now())) {
                         // 缓存命中：重放全部节点事件（start→done），再发 result，
                         // 前端看到完整诊断过程与内容
                         try (SseEmitter emitter = ctx.sse()) {
-                            var nodes = NodeDetailCache.load(code, Market.CN, investStyle, LocalDate.now());
+                            var nodes = NodeDetailCache.load(code, Market.CN, investStyle, mode, LocalDate.now());
                             if (nodes != null) {
                                 for (var e : nodes.entrySet()) {
                                     var d = e.getValue();
@@ -187,13 +185,8 @@ public final class AnalysisCnDiagnosisHandlers {
 
             try (SseEmitter emitter = ctx.sse()) {
                 // ── Full diagnosis with SSE streaming ──
-                // Keep-alive heartbeat — prevents browser timeout during long LLM calls
-                var heartbeat = Executors.newSingleThreadScheduledExecutor();
-                heartbeat.scheduleAtFixedRate(() -> {
-                    synchronized (emitter) {
-                        try { emitter.send(": heartbeat\n\n"); } catch (Exception ignored) { heartbeat.shutdown(); }
-                    }
-                }, 15, 15, TimeUnit.SECONDS);
+                // Keep-alive 由框架 SseEmitter 自带（15s `: ping`）— 自建心跳 executor
+                // 冗余且异常路径不 shutdown（历史缺陷），已移除。
                 DiagnosisEvent.Listener listener = event -> {
                     synchronized (emitter) {
                         try { emitter.send(JsonUtils.stringify(AnalysisSerialization.Serialize.eventMap(event))); } catch (Exception ignored) {}
@@ -204,10 +197,9 @@ public final class AnalysisCnDiagnosisHandlers {
                 else result = graph.diagnose(code, Market.CN, listener, investStyle);
                 // Save with fingerprint for future cache hits
                 Optional<String> fp = freshness.fingerprint(code, Market.CN, style,
-                    graphSetup.getDagJson(), graphSetup.debateRounds(), graphSetup.riskRounds());
+                    graphSetup.getDagJson(), graphSetup.debateRounds(), graphSetup.riskRounds(), mode);
                 store.save(result, Market.CN, investStyle, fp.orElse(null));
                 persistReport(result, code, Market.CN);
-                heartbeat.shutdown();
             }
         }
     }
@@ -289,8 +281,17 @@ public final class AnalysisCnDiagnosisHandlers {
         @Override
         public void handle(HttpContext ctx) throws Exception {
             Map<String, Object> body = ctx.bodyAsJson(Map.class);
+            if (body == null) {
+                ctx.sendJson(400, Map.of("error", "body required: {\"codes\": [...]}"));
+                return;
+            }
             @SuppressWarnings("unchecked")
-            List<String> codes = (List<String>) body.get("codes");
+            List<String> codes = body.get("codes") instanceof List<?> l
+                ? (List<String>) l : null;
+            if (codes == null || codes.isEmpty()) {
+                ctx.sendJson(400, Map.of("error", "codes required: {\"codes\": [...]}"));
+                return;
+            }
             String style = (String) body.getOrDefault("style", "value");
 
             Map<String, Boolean> status = new LinkedHashMap<>();

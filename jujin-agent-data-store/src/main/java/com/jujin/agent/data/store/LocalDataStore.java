@@ -137,11 +137,12 @@ public final class LocalDataStore {
 
     /**
      * Look up a cached search result. Returns null if not found or expired.
-     * Key format: {@code code|investStyle|role|query|market}
+     * Key format: {@code code|investStyle|role|query|market[|asOf]}
+     * asOf 非空（回测模式）时入键 — 防止实时搜索结果泄漏给历史日期。
      */
     public String querySearchCache(String code, String investStyle, String role,
-                                   String query, Market market) {
-        var key = code + "|" + investStyle + "|" + role + "|" + query + "|" + market;
+                                   String query, Market market, LocalDate asOf) {
+        var key = searchKey(code, investStyle, role, query, market, asOf);
         var result = searchCache.getIfPresent(key);
         if (result != null) {
             eventBus.publish(new MetricEvent.CacheHit("search", key));
@@ -157,9 +158,15 @@ public final class LocalDataStore {
      *                   style segment of the key (momentum 10 / quant 8 / garp 20 / value 30).
      */
     public void putSearchCache(String code, String investStyle, String role,
-                               String query, Market market, String result, int ttlMinutes) {
-        var key = code + "|" + investStyle + "|" + role + "|" + query + "|" + market;
-        searchCache.put(key, result);
+                               String query, Market market, LocalDate asOf,
+                               String result, int ttlMinutes) {
+        searchCache.put(searchKey(code, investStyle, role, query, market, asOf), result);
+    }
+
+    private static String searchKey(String code, String investStyle, String role,
+                                    String query, Market market, LocalDate asOf) {
+        return code + "|" + investStyle + "|" + role + "|" + query + "|" + market
+            + (asOf != null ? "|" + asOf : "");
     }
 
 

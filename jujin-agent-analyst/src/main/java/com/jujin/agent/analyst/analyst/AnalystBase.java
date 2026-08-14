@@ -34,9 +34,45 @@ public abstract class AnalystBase implements Analyst {
     protected volatile String mySummary;
     protected volatile String mySentiment;
     protected volatile int myConfidence = 50;
-    protected DataSession currentSession;
-    protected LocalDataStore currentStore;
-    protected String currentInvestStyle;
+
+    /**
+     * 每诊断线程绑定的会话上下文（session/store/investStyle）。
+     *
+     * <p>修复：分析师是容器单例，若用实例字段保存 currentSession/currentInvestStyle，
+     * 并发诊断（/stream、/trend、批量重放）会互相覆盖 —— A 股诊断的 callLlm 在
+     * LLM 调用间隙可能读到 B 股写入的 session，把另一只股票的数据拼进 prompt
+     * （跨股数据污染）。callLlm/prompt 均在 analyze() 同线程内同步调用，
+     * ThreadLocal 即可完全隔离。
+     */
+    private static final ThreadLocal<SessionCtx> SESSION_CTX = new ThreadLocal<>();
+
+    /** 每诊断上下文快照。 */
+    protected record SessionCtx(DataSession session, LocalDataStore store, String investStyle,
+                                LocalDate asOf) {}
+
+    /** 当前诊断的 DataSession（线程绑定，无则 null）。 */
+    protected DataSession currentSession() {
+        var c = SESSION_CTX.get();
+        return c != null ? c.session() : null;
+    }
+
+    /** 当前诊断的 LocalDataStore（线程绑定，无则 null）。 */
+    protected LocalDataStore currentStore() {
+        var c = SESSION_CTX.get();
+        return c != null ? c.store() : null;
+    }
+
+    /** 当前诊断的投资风格 id（线程绑定，缺省 value）。 */
+    protected String currentInvestStyle() {
+        var c = SESSION_CTX.get();
+        return c != null ? c.investStyle() : "value";
+    }
+
+    /** 当前诊断的 as-of 日期（线程绑定；回测/历史模式非 null，实时模式 null）。 */
+    protected LocalDate currentAsOf() {
+        var c = SESSION_CTX.get();
+        return c != null ? c.asOf() : null;
+    }
 
     protected AnalystBase(LlmClient fastLlm, DiagnosisMemory memory) {
         this.fastLlm = fastLlm;
@@ -56,9 +92,20 @@ public abstract class AnalystBase implements Analyst {
         String code  = ctx.getAs(KEY.CODE);
         String name  = ctx.<String>getAs(KEY.NAME);
         Market market = ctx.getAs(KEY.MARKET);
-        this.currentSession = ctx.<DataSession>getAs(KEY.DATA_SESSION);
-        this.currentStore = ctx.<LocalDataStore>getAs(KEY.DATA_STORE);
-        this.currentInvestStyle = ctx.<String>getOrDefault(KEY.INVEST_STYLE_ID, "value");
+        // 线程绑定会话上下文（见 SESSION_CTX 注释 — 防止并发诊断串扰）
+        SESSION_CTX.set(new SessionCtx(
+            ctx.<DataSession>getAs(KEY.DATA_SESSION),
+            ctx.<LocalDataStore>getAs(KEY.DATA_STORE),
+            ctx.<String>getOrDefault(KEY.INVEST_STYLE_ID, "value"),
+            ctx.<LocalDate>getAs(KEY.BACKTEST_DATE)));
+        try {
+            analyzeInner(ctx, t0, code, name, market);
+        } finally {
+            SESSION_CTX.remove();
+        }
+    }
+
+    private void analyzeInner(FlowContext ctx, long t0, String code, String name, Market market) {
         LOG.info("{} analyst starting for {}", label(), code);
 
         if (!supportsMarket(market)) {
@@ -94,9 +141,19 @@ public abstract class AnalystBase implements Analyst {
             ? callLlmWithRetry(context, name, market)
             : callLlmOnce(context, name, market);
 
-        if (r != null) {
+        if (r != null && !isEmptyResult(r)) {
             this.mySentiment = NodeOutput.nv(r, KEY.LLM_SENTIMENT, "neutral");
-            this.mySummary  = NodeOutput.nv(r, KEY.LLM_SUMMARY, "无分析");
+            this.mySummary  = NodeOutput.nv(r, KEY.LLM_SUMMARY, "");
+            if (this.mySummary.isBlank()) {
+                // LLM 返回了 JSON 但摘要为空（截断/幻觉空壳）— 按失败处理，不缓存
+                LOG.warn("{} returned empty summary for {} — treating as failure", label(), code);
+                this.mySummary = failMessage();
+                this.myConfidence = 0;
+                ctx.put(KEY.error(node()), "empty summary");
+                NodeOutput.put(ctx, this);
+                LOG.info("{} analyst done for {} ({} ms)", label(), code, System.currentTimeMillis() - t0);
+                return;
+            }
             try {
                 Object c = r.get(KEY.LLM_CONFIDENCE);
                 if (c != null) this.myConfidence = Integer.parseInt(c.toString());
@@ -105,14 +162,25 @@ public abstract class AnalystBase implements Analyst {
             this.mySentiment = "neutral";
             this.mySummary  = failMessage();
             this.myConfidence = 0;
-            ctx.put(KEY.error(node()), "retry exhausted");
+            ctx.put(KEY.error(node()), r == null ? "retry exhausted" : "unparseable LLM output");
         }
         NodeOutput.put(ctx, this);
-        if (r != null) {
-            // 只缓存成功结果（失败态"暂不可用"不缓存，下次重试）
+        if (r != null && !isEmptyResult(r)) {
+            // 只缓存成功结果（失败态"暂不可用"不缓存，下次重试；
+            // 坏输出/空摘要同样不缓存 — 否则"无分析"会污染当日该角色缓存）
             AnalystCache.save(code, market, node(), asOfDate, mySummary, mySentiment, myConfidence);
         }
         LOG.info("{} analyst done for {} ({} ms)", label(), code, System.currentTimeMillis() - t0);
+    }
+
+    /** LLM 返回空对象（非 JSON/解析兜底产物）视为失败。 */
+    private static boolean isEmptyResult(JsonObject r) {
+        if (r == null) return true;
+        try {
+            return r.isEmpty();
+        } catch (Exception e) {
+            return false;
+        }
     }
 
     private JsonObject callLlmOnce(String context, String name, Market market) {

@@ -28,8 +28,10 @@ public final class PortfolioConstruction {
         for (var p : ctx.holdings()) held.add(p.code());
 
         // ── 更新峰值 ──
+        // 峰值收益下限 0：merge(Math::max) 会把首见即亏损的负值存为"峰值"，
+        // 导致亏损仓 (peak-cur)=0 永远不触发止损 — 违背"亏损仓峰值≈0 → 等价绝对止损"的设计。
         for (var p : ctx.holdings()) {
-            state.updatePeak(p.code(), p.returnPct());
+            state.updatePeak(p.code(), Math.max(0, p.returnPct()));
         }
 
         // 策略已决定卖出的股票 — 止盈/阶梯止盈让位（同日不双单）

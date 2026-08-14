@@ -73,7 +73,8 @@ class MomentumStrategyTest {
     }
 
     @Test
-    void clearAllWhenTimingZero() {
+    void weakTrend_reducesHalfPosition() {
+        // 择时 0 档（弱趋势）→ 减半仓而非清仓（9dc1324: 弱趋势不再清仓割肉）
         var bearSnapshot = new MarketSnapshot(
             DATE, Market.CN,
             Map.of("000001", 10.0),
@@ -84,7 +85,11 @@ class MomentumStrategyTest {
 
         var orders = run(strategy, ctx(bearSnapshot, pos, ranked));
         var exits = orders.stream().filter(o -> o instanceof Order.Exit).toList();
-        assertFalse(exits.isEmpty(), "择时 0 档应清仓");
+        assertTrue(exits.isEmpty(), "弱趋势不再清仓");
+        var reduces = orders.stream()
+            .filter(o -> o instanceof Order.Adjust a && a.type() == AdjustType.REDUCE).toList();
+        assertEquals(1, reduces.size(), "弱趋势应减半仓");
+        assertEquals(0.5, ((Order.Adjust) reduces.get(0)).deltaRatio(), 0.001);
     }
 
     @Test
@@ -122,19 +127,24 @@ class MomentumStrategyTest {
 
     @Test
     void hardStop_disabledByDefault() {
-        // 默认参数 hardStop=false → 浮亏 -15% 不触发硬止损（策略信号反转才卖）
+        // 显式关闭硬止损 → 浮亏 -15% 不触发硬止损（策略信号反转/审视换股才卖）
+        var custom = StrategyParams.TradeParams.builder("momentum")
+            .entryGate(44).signalFloor(30).hardStop(false).stopLoss(0.10).build();
+        var rm = new RiskManager();
+        var strat = new MomentumStrategy(custom, StrategyParams.momentum().timing());
         var pos = List.of(new Position("000001", "强势股A", "", 1000, 10.0,
             DATE.minusDays(20), DATE.minusDays(19), 8.5));
 
-        var orders = run(strategy, ctx(bullSnapshot, pos, ranked));
+        var orders = run(strat, ctx(bullSnapshot, pos, ranked), rm, custom);
         var stops = orders.stream()
             .filter(o -> o instanceof Order.Exit x && x.reason() == ExitReason.STOP_LOSS).toList();
-        assertTrue(stops.isEmpty(), "默认不应触发硬止损");
+        assertTrue(stops.isEmpty(), "关闭硬止损时不应触发 STOP_LOSS");
     }
 
     @Test
-    void trailingStop_triggered() {
-        // 峰值 +45% (≥40% 触发线), 当前 +12% → 回撤 33% ≥ 20% → 全出
+    void peakDrawdown_unifiedExit() {
+        // 峰值 +45% → 当前 +12%（回撤 33%）— 统一峰值回撤出场（ccc98b9）：
+        // 与移动止盈同构，止损线（10%）先于移动止盈回撤线（12%）触发 → STOP_LOSS
         var rm = new RiskManager();
         rm.state().updatePeak("000001", 0.45);
         var pos = List.of(new Position("000001", "强势股A", "", 1000, 10.0,
@@ -142,13 +152,13 @@ class MomentumStrategyTest {
 
         var orders = run(strategy, ctx(bullSnapshot, pos, ranked), rm);
         var exits = orders.stream().filter(o -> o instanceof Order.Exit).toList();
-        assertFalse(exits.isEmpty(), "峰值回撤超线应移动止盈");
-        assertEquals(ExitReason.TAKE_PROFIT, ((Order.Exit) exits.get(0)).reason());
+        assertFalse(exits.isEmpty(), "峰值回撤超线应统一出场");
+        assertEquals(ExitReason.STOP_LOSS, ((Order.Exit) exits.get(0)).reason());
     }
 
     @Test
     void tieredProfit_reduceAtHundredPercent() {
-        // +110% ≥ tier1Gain(1.00) → 减仓 30%
+        // +110% ≥ tier2Gain(0.60) → 减仓 50%（阶梯2；阶梯1 为 30% 档卖 25%）
         var pos = List.of(new Position("000001", "强势股A", "", 1000, 10.0,
             DATE.minusDays(20), DATE.minusDays(19), 21.0));
 
@@ -156,7 +166,7 @@ class MomentumStrategyTest {
         var adjusts = orders.stream().filter(o -> o instanceof Order.Adjust).toList();
         assertFalse(adjusts.isEmpty(), "翻倍应阶梯止盈");
         assertEquals(AdjustType.REDUCE, ((Order.Adjust) adjusts.get(0)).type());
-        assertEquals(0.30, ((Order.Adjust) adjusts.get(0)).deltaRatio(), 0.001);
+        assertEquals(0.50, ((Order.Adjust) adjusts.get(0)).deltaRatio(), 0.001);
     }
 
     @Test
@@ -173,8 +183,8 @@ class MomentumStrategyTest {
     }
 
     @Test
-    void rankDecline_triggered() {
-        // 持仓排名 301 不触发 rankFloor(500)，但 > holdCount×2(=16) → 排名滑落出场
+    void rankDecline_noLongerExits() {
+        // 排名不再用于出场（ccc98b9: 排名只用于选股）— 排名 300 的盈利仓不触发任何出场
         var pos = List.of(new Position("000001", "强势股A", "", 1000, 10.0,
             DATE.minusDays(20), DATE.minusDays(19), 11.0));
         var manyRanked = new java.util.ArrayList<StockScore>();
@@ -185,12 +195,12 @@ class MomentumStrategyTest {
 
         var orders = run(strategy, ctx(bullSnapshot, pos, manyRanked));
         var exits = orders.stream().filter(o -> o instanceof Order.Exit).toList();
-        assertFalse(exits.isEmpty(), "排名 > holdCount×2 应触发排名坠落出场");
+        assertTrue(exits.isEmpty(), "排名坠落出场已移除 — 盈利仓不应因排名退出");
     }
 
     @Test
-    void rankFloor_triggeredAbove500() {
-        // 持仓排名 601 > rankFloor(500) → rankFloor 分支真实命中
+    void rankFloor_noLongerExits() {
+        // 排名 601 也不再触发 rankFloor 出场（审视换股只清亏损仓）
         var pos = List.of(new Position("000001", "强势股A", "", 1000, 10.0,
             DATE.minusDays(20), DATE.minusDays(19), 11.0));
         var manyRanked = new java.util.ArrayList<StockScore>();
@@ -201,8 +211,7 @@ class MomentumStrategyTest {
 
         var orders = run(strategy, ctx(bullSnapshot, pos, manyRanked));
         var exits = orders.stream().filter(o -> o instanceof Order.Exit).toList();
-        assertFalse(exits.isEmpty(), "排名 > rankFloor(500) 应触发排名坠落出场");
-        assertEquals(ExitReason.RANK_DECLINE, ((Order.Exit) exits.get(0)).reason());
+        assertTrue(exits.isEmpty(), "rankFloor 出场已移除 — 盈利仓不应因排名退出");
     }
 
     @Test

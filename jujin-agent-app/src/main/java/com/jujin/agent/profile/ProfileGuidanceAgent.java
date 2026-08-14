@@ -38,11 +38,11 @@ public final class ProfileGuidanceAgent {
      * 开始画像引导流程
      */
     public GuidanceResponse startGuidance(String userId) {
-        // 检查是否已有画像
-        if (profileStore.exists(userId)) {
+        // 检查是否已有画像（store 内部对非法 userId 一律按"不存在"处理）
+        var existing = profileStore.load(userId);
+        if (existing.isPresent()) {
             LOG.info("User {} already has profile, loading existing", userId);
-            var profile = profileStore.load(userId).orElseThrow();
-            return GuidanceResponse.existingProfile(profile);
+            return GuidanceResponse.existingProfile(existing.get());
         }
 
         // 创建新会话

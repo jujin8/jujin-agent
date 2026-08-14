@@ -45,6 +45,11 @@ public final class ConfigBootstrap {
                 }
             }
         } catch (IOException ignored) {}
+        catch (RuntimeException e) {
+            // 坏 JSON 不阻断启动（与 AgentConfigLoader 容错一致）
+            System.getLogger("ConfigBootstrap").log(System.Logger.Level.WARNING,
+                "config.json 解析失败: " + e.getMessage());
+        }
         return null;
     }
 

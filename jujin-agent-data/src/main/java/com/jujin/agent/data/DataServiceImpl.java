@@ -33,6 +33,9 @@ public final class DataServiceImpl implements DataService {
     private final DataFeed dataFeed;
     private final TencentQuoteClient quoteClient;
     private final MootdxClient mootdxClient;
+    private final BaiduKLineClient baiduKLineClient;
+    private final UsKLineClient usKLineClient;
+    private final HkKLineClient hkKLineClient;
     private final StockInfoIndex stockInfoIndex;
     private final StockInfoEnricher stockInfoEnricher;
 
@@ -40,12 +43,18 @@ public final class DataServiceImpl implements DataService {
                        @Inject DataFeed dataFeed,
                        @Inject TencentQuoteClient quoteClient,
                        @Inject MootdxClient mootdxClient,
+                       @Inject BaiduKLineClient baiduKLineClient,
+                       @Inject UsKLineClient usKLineClient,
+                       @Inject HkKLineClient hkKLineClient,
                        @Inject StockInfoIndex stockInfoIndex,
                        @Inject StockInfoEnricher stockInfoEnricher) {
         this.klineStore = klineStore;
         this.dataFeed = dataFeed;
         this.quoteClient = quoteClient;
         this.mootdxClient = mootdxClient;
+        this.baiduKLineClient = baiduKLineClient;
+        this.usKLineClient = usKLineClient;
+        this.hkKLineClient = hkKLineClient;
         this.stockInfoIndex = stockInfoIndex;
         this.stockInfoEnricher = stockInfoEnricher;
     }
@@ -119,9 +128,11 @@ public final class DataServiceImpl implements DataService {
         if (isFreshEnough(bars, freshness)) return bars;
 
         try {
-            int fetched = fetchAndStoreKLine(code, market, period);
-            if (fetched > 0)
-                bars = klineStore.query(code, market, period, from, to);
+            // 无论 fetched 计数如何都重查：fetchAndStoreKLine 可能经
+            // 派生/数据源路径成功写入（历史缺陷：fetched>0 门控导致
+            // US/HK/周月线路径刷新后仍返回旧数据）
+            fetchAndStoreKLine(code, market, period);
+            bars = klineStore.query(code, market, period, from, to);
         } catch (Exception e) {
             LOG.warn("Failed to refresh K-line for {}: {}", code, e.getMessage());
         }
@@ -162,20 +173,75 @@ public final class DataServiceImpl implements DataService {
         return ChronoUnit.DAYS.between(latest, LocalDate.now()) <= freshness.maxDays();
     }
 
-    /** 从外部采集 K 线并持久化，返回新增条数。 */
+    /**
+     * 从外部采集 K 线并持久化，返回新增条数。
+     *
+     * <p>CN 日线：Mootdx → Baidu 兜底；CN 周/月线：由日线派生聚合；
+     * US/HK：直连客户端（Yahoo 源）。修复：此前 US/HK/周月线路径恒返回 0
+     * 且只走不落盘的 collect，导致 getKLine 刷新后仍返回旧数据。
+     */
     private int fetchAndStoreKLine(String code, Market market, KlineStore.Period period) {
-        if (market == Market.CN && period == KlineStore.Period.DAILY) {
-            try {
-                var fetched = mootdxClient.kline(code, MootdxClient.Period.DAILY, 300);
-                if (fetched != null && !fetched.isEmpty()) {
-                    return klineStore.upsert(fetched, code, market, period);
+        if (market == Market.CN) {
+            if (period == KlineStore.Period.DAILY) {
+                try {
+                    var fetched = mootdxClient.kline(code, MootdxClient.Period.DAILY, 300);
+                    if (fetched != null && !fetched.isEmpty()) {
+                        return klineStore.upsert(fetched, code, market, period);
+                    }
+                } catch (Exception e) {
+                    LOG.warn("Mootdx K-line fetch failed for {}: {}", code, e.getMessage());
                 }
-            } catch (Exception e) {
-                LOG.warn("Mootdx K-line fetch failed for {}: {}", code, e.getMessage());
+                // Mootdx 失败 → Baidu HTTP 兜底（与回填一致）
+                try {
+                    var bars = baiduKLineClient.fetch(code);
+                    if (bars != null && !bars.isEmpty()) {
+                        return klineStore.upsert(bars, code, market, period);
+                    }
+                } catch (Exception e) {
+                    LOG.warn("Baidu K-line fallback failed for {}: {}", code, e.getMessage());
+                }
+            } else {
+                // 周/月线：由日线派生聚合（与 DataBackfillService.derivePeriodFromDaily 一致）
+                try {
+                    var daily = klineStore.query(code, market, KlineStore.Period.DAILY,
+                        LocalDate.now().minusDays(1000), LocalDate.now());
+                    if (daily != null && daily.size() >= 20) {
+                        if (period == KlineStore.Period.WEEKLY) {
+                            var w = com.jujin.agent.data.indicator.TechnicalSummary.computeWeekly(daily);
+                            if (w != null && !w.bars().isEmpty())
+                                return klineStore.upsert(w.bars(), code, market, period);
+                        } else {
+                            var m = com.jujin.agent.data.indicator.TechnicalSummary.computeMonthly(daily);
+                            if (m != null && !m.bars().isEmpty())
+                                return klineStore.upsert(m.bars(), code, market, period);
+                        }
+                    }
+                } catch (Exception e) {
+                    LOG.warn("Derive {} K-line failed for {}: {}", period, code, e.getMessage());
+                }
             }
+            return 0;
         }
-        // US/HK → DataFeed 适配器
-        dataFeed.collect(DataTopic.KLINE_DAILY, code, market);
+        if (market == Market.US) {
+            try {
+                var bars = usKLineClient.fetch(code);
+                if (bars != null && !bars.isEmpty())
+                    return klineStore.upsert(bars, code, market, period);
+            } catch (Exception e) {
+                LOG.warn("US K-line fetch failed for {}: {}", code, e.getMessage());
+            }
+            return 0;
+        }
+        if (market == Market.HK) {
+            try {
+                var bars = hkKLineClient.fetchHk(code, "2y");
+                if (bars != null && !bars.isEmpty())
+                    return klineStore.upsert(bars, code, market, period);
+            } catch (Exception e) {
+                LOG.warn("HK K-line fetch failed for {}: {}", code, e.getMessage());
+            }
+            return 0;
+        }
         return 0;
     }
 }

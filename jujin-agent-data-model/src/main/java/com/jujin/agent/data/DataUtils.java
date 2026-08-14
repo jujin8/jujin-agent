@@ -89,11 +89,31 @@ public final class DataUtils {
         return sb.toString();
     }
 
-    /** Escape a JSON string value — for manual JSONL construction. */
+    /**
+     * Escape a JSON string value — for manual JSONL construction.
+     * 补全控制字符（\b/\f/\u0000-\u001F）：旧实现漏转义 → JSONL 行非法 →
+     * 读取端整行静默丢弃（新闻正文含控制符时丢数据）。
+     */
     public static String escapeJson(String s) {
         if (s == null) return "";
-        return s.replace("\\", "\\\\").replace("\"", "\\\"")
-                .replace("\n", "\\n").replace("\r", "\\r").replace("\t", "\\t");
+        var sb = new StringBuilder(s.length() + 16);
+        for (int i = 0; i < s.length(); i++) {
+            char c = s.charAt(i);
+            switch (c) {
+                case '\\' -> sb.append("\\\\");
+                case '"' -> sb.append("\\\"");
+                case '\n' -> sb.append("\\n");
+                case '\r' -> sb.append("\\r");
+                case '\t' -> sb.append("\\t");
+                case '\b' -> sb.append("\\b");
+                case '\f' -> sb.append("\\f");
+                default -> {
+                    if (c < 0x20) sb.append(String.format("\\u%04x", (int) c));
+                    else sb.append(c);
+                }
+            }
+        }
+        return sb.toString();
     }
 
 }

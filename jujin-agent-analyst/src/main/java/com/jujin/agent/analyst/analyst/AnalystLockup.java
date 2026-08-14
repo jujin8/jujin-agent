@@ -98,8 +98,8 @@ public final class AnalystLockup extends AnalystBase {
 
         Framework:
         - Lockup types: IPO (1-3yr), private placement (6-18m), ESOP, strategic
-        - Scale: unlock > 20%% free-float = significant; < 5%% = limited
-        - Rules: 5%%+ shareholders max 1%%/90d via bidding, 2%% via block
+        - Scale: unlock > 20% free-float = significant; < 5% = limited
+        - Rules: 5%+ shareholders max 1%/90d via bidding, 2% via block
         - Pre-disclosure: 15 trading days advance notice required
         - Motivation: premium over cost basis = stronger incentive
 

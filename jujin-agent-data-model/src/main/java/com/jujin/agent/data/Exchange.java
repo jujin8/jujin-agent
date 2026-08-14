@@ -46,8 +46,8 @@ public enum Exchange {
 
     private static Exchange detectCn(String code) {
         char first = code.charAt(0);
-        if (first == '6' || first == '9') return SSE;
-        if (first == '8' || first == '4') return BSE;
+        if (first == '6' || (first == '9' && !code.startsWith("920"))) return SSE;
+        if (first == '8' || first == '4' || code.startsWith("920")) return BSE;  // 920xxx 北交所新段
         return SZSE; // 0, 2, 3
     }
 }

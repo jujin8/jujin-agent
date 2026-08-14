@@ -122,7 +122,9 @@ export const useDiagnosisStore = defineStore('diagnosis', () => {
   async function fetchDiagHistory(code: string) {
     try {
       const r = await fetch(`${apiBase}/analysis/${code}/history?limit=15`)
-      diagHistory.value = await r.json()
+      const body = await r.json()
+      // 后端返回 {code, style, total, history: [...]} — 取 history 数组（旧契约错位修复）
+      diagHistory.value = Array.isArray(body) ? body : (body?.history ?? [])
     } catch { diagHistory.value = [] }
   }
 

@@ -364,15 +364,13 @@ public final class FactorPrecomputeService {
         var tradingDays = collectTradingDays(from, to);
         if (tradingDays.isEmpty()) return;
 
-        // 板块热度全市场共一份，算一次
-        var sectorHeat = loadSectorHeat();
-
-        // 串行计算（H2 连接池很小，VT 并发会撑爆），收集后一次批量写入
+        // 串行计算（H2 连接池很小，VT 并发会撑爆），收集后一次批量写入。
+        // 板块热度按日取历史快照（loadSectorHeat(asOf)）— 修复"最新快照写全部历史日期"的前视。
         var rows = new ArrayList<MarketContextRow>();
         int count = 0;
         for (LocalDate d : tradingDays) {
             try {
-                rows.add(computeMarketContext(d, sectorHeat));
+                rows.add(computeMarketContext(d, loadSectorHeat(d)));
                 count++;
             } catch (Exception e) {
                 LOG.warn("Failed to compute market context for {}: {}", d, e.getMessage());
@@ -423,9 +421,10 @@ public final class FactorPrecomputeService {
         return new MarketContextRow(date, timingScore, drawdown, regime, benchChange, sectorHeat);
     }
 
-    private Map<String, Double> loadSectorHeat() {
+    /** 加载指定日期的板块热度（asOf 历史快照；无历史时 getHeatMapAsOf 回退最新）。 */
+    private Map<String, Double> loadSectorHeat(LocalDate asOf) {
         try {
-            var heatMap = sectorHeatService.getHeatMap();
+            var heatMap = sectorHeatService.getHeatMapAsOf(asOf);
             @SuppressWarnings("unchecked")
             var sectors = (List<Map<String, Object>>) heatMap.get("sectors");
             if (sectors != null) {
@@ -437,7 +436,7 @@ public final class FactorPrecomputeService {
                 return result;
             }
         } catch (Exception e) {
-            LOG.debug("loadSectorHeat failed: {}", e.getMessage());
+            LOG.debug("loadSectorHeat failed for {}: {}", asOf, e.getMessage());
         }
         return Map.of();
     }

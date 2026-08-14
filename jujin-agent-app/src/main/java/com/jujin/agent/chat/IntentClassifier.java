@@ -128,12 +128,19 @@ public final class IntentClassifier {
 
     /**
      * 是否为画像引导意图
+     *
+     * <p>修复：旧规则 `message.matches("\\d+")` 把纯数字一律当引导回答，
+     * 且引导检查先于诊股 → 输入 "600519" 被误判 PROFILE_GUIDANCE，核心"输代码诊股"失效。
+     * 现在：5-6 位纯数字（A股 6 位 / 港股 5 位代码）明确走诊股；引导回答限 1-4 位数字。
      */
     private boolean isProfileGuidanceIntent(String message) {
+        if (message.matches("\\d{5,6}")) {
+            return false;  // 股票代码（600519 / 00700）→ 交给诊股分支
+        }
         return message.contains("画像") || message.contains("设置")
             || message.contains("投资风格") || message.contains("风险")
             || message.contains("期限") || message.matches("[ABC]")
-            || message.matches("\\d+");
+            || message.matches("\\d{1,4}");
     }
 
     /**

@@ -29,6 +29,12 @@ public final class AgentApp {
         setDefault("freeway.db.username", "sa");
         setDefault("freeway.db.password", "");
 
+        // ── CORS 收紧：默认仅允许本地前端开发源（同源访问无需 CORS）。
+        //    框架默认 `*` 会让任意网页跨域读写本机服务，必须收口；
+        //    生产/局域网使用可通过 freeway.http.cors.allowed-origins 显式配置。──
+        setDefault("freeway.http.cors.allowed-origins",
+            "http://localhost:3000,http://127.0.0.1:3000");
+
         // ── Logging (freeway 1.3.6-SNAPSHOT handles via freeway-log.properties) ──
         var logDir = StoragePaths.ROOT.resolve(StoragePaths.LOGS);
         try { Files.createDirectories(logDir); } catch (Exception ignored) {}
@@ -59,7 +65,10 @@ public final class AgentApp {
             try { Files.deleteIfExists(PID_FILE); } catch (Exception ignored) {}
         }));
 
-        System.out.println("jujin-agent started on http://localhost:8080");
+        // 端口从配置读取（修复：硬编码 8080 与自定义端口不符）
+        String port = ConfigBootstrap.resolve("freeway.http.server.port");
+        if (port == null || port.isBlank()) port = "8080";
+        System.out.println("jujin-agent started on http://localhost:" + port);
         System.out.println("  PID: " + ProcessHandle.current().pid());
         System.out.println(
             "  LLM: " +

@@ -26,6 +26,10 @@ public final class ProfileHandlers {
         @Override
         public void handle(HttpContext ctx) throws Exception {
             String userId = ctx.queryParam("userId").orElse("default");
+            if (!UserProfileStore.isValidUserId(userId)) {
+                ctx.sendJson(400, Map.of("error", "invalid userId"));
+                return;
+            }
 
             var profile = store.load(userId);
             if (profile.isEmpty()) {
@@ -58,6 +62,10 @@ public final class ProfileHandlers {
                 ctx.sendJson(400, Map.of("error", "userId is required"));
                 return;
             }
+            if (!UserProfileStore.isValidUserId(userId)) {
+                ctx.sendJson(400, Map.of("error", "invalid userId"));
+                return;
+            }
 
             // TODO: 完整的InvestorProfile反序列化
             ctx.sendJson(200, Map.of("success", true));
@@ -79,6 +87,10 @@ public final class ProfileHandlers {
         public void handle(HttpContext ctx) throws Exception {
             Map<String, Object> body = ctx.bodyAsJson(Map.class);
             String userId = (String) body.getOrDefault("userId", "default");
+            if (!UserProfileStore.isValidUserId(userId)) {
+                ctx.sendJson(400, Map.of("error", "invalid userId"));
+                return;
+            }
 
             var response = agent.startGuidance(userId);
             ctx.sendJson(200, serializeResponse(response));
@@ -102,6 +114,10 @@ public final class ProfileHandlers {
             String userId = (String) body.getOrDefault("userId", "default");
             String answer = (String) body.get("answer");
 
+            if (!UserProfileStore.isValidUserId(userId)) {
+                ctx.sendJson(400, Map.of("error", "invalid userId"));
+                return;
+            }
             if (answer == null || answer.isBlank()) {
                 ctx.sendJson(400, Map.of("error", "answer is required"));
                 return;
@@ -127,6 +143,10 @@ public final class ProfileHandlers {
         public void handle(HttpContext ctx) throws Exception {
             Map<String, Object> body = ctx.bodyAsJson(Map.class);
             String userId = (String) body.getOrDefault("userId", "default");
+            if (!UserProfileStore.isValidUserId(userId)) {
+                ctx.sendJson(400, Map.of("error", "invalid userId"));
+                return;
+            }
 
             var response = agent.confirmProfile(userId);
             ctx.sendJson(200, serializeResponse(response));

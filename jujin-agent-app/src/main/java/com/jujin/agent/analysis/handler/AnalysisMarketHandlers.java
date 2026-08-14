@@ -8,8 +8,6 @@ import com.jujin.freeway.http.route.RouteHandler;
 import com.jujin.freeway.http.sse.SseEmitter;
 import com.jujin.freeway.ioc.annotation.Inject;
 
-import java.util.concurrent.Executors;
-import java.util.concurrent.TimeUnit;
 
 import static com.jujin.agent.analysis.handler.AnalysisSerialization.Serialize.decode;
 import static com.jujin.agent.analysis.handler.AnalysisSerialization.Serialize.eventMap;
@@ -80,12 +78,7 @@ public final class AnalysisMarketHandlers {
     private static DiagnosisResult streamDiagnosis(DiagnosisEngine graph, HttpContext ctx, Market market, SseEmitter emitter) {
         String mode = queryParam(ctx, "mode");
         String investStyle = queryParam(ctx, "investStyle");
-        var heartbeat = Executors.newSingleThreadScheduledExecutor();
-        heartbeat.scheduleAtFixedRate(() -> {
-            synchronized (emitter) {
-                try { emitter.send(": heartbeat\n\n"); } catch (Exception ignored) { heartbeat.shutdown(); }
-            }
-        }, 15, 15, TimeUnit.SECONDS);
+        // Keep-alive 由框架 SseEmitter 自带（15s `: ping`）— 自建心跳 executor 已移除
         DiagnosisEvent.Listener listener = event -> {
             synchronized (emitter) {
                 try { emitter.send(JsonUtils.stringify(eventMap(event))); } catch (Exception ignored) {}
@@ -96,7 +89,6 @@ public final class AnalysisMarketHandlers {
         DiagnosisResult result;
         if ("light".equals(mode)) result = graph.diagnoseLight(ticker, market, listener, investStyle);
         else result = graph.diagnose(ticker, market, listener, investStyle);
-        heartbeat.shutdown();
         return result;
     }
 

@@ -54,7 +54,10 @@ public final class ResultAssembler {
         BigDecimal pos = posStr != null && !posStr.isBlank()
             ? new BigDecimal(posStr) : BigDecimal.ZERO;
 
-        return new DiagnosisResult(code, ctx.getAs(KEY.NAME), LocalDate.now().toString(),
+        // asOf 前视防护：回测/历史模式结果日期用诊断日，而非今天
+        LocalDate asOf = ctx.getAs(KEY.BACKTEST_DATE);
+        String resultDate = (asOf != null ? asOf : LocalDate.now()).toString();
+        return new DiagnosisResult(code, ctx.getAs(KEY.NAME), resultDate,
             dec, new BigDecimal(ctx.<String>getOrDefault(KEY.PM_CONFIDENCE, "50")),
             ctx.<String>getOrDefault(KEY.PM_REASONING, ""),
             reports, debateText, plan, trader, riskSummary, pos,

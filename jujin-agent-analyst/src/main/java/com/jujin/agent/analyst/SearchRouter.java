@@ -38,8 +38,11 @@ public final class SearchRouter {
     /**
      * Route a search to the right source mix based on the analyst role,
      * then filter by freshness (default 7 days) and deduplicate.
+     *
+     * @param asOf 回测/历史模式下截止日期（asOf 前视防护：新鲜度窗口以 asOf 为基准，
+     *             且只保留 date ≤ asOf 的新闻）；实时模式传 null
      */
-    public SearchResult search(String query, String role, Market market, int maxDays) {
+    public SearchResult search(String query, String role, Market market, int maxDays, LocalDate asOf) {
         List<NewsArticle> allArticles = new ArrayList<>();
 
         switch (role) {
@@ -66,8 +69,8 @@ public final class SearchRouter {
 
         // Deduplicate by title similarity
         List<NewsArticle> deduped = deduplicate(allArticles);
-        // Filter by freshness
-        List<NewsArticle> fresh = filterFresh(deduped, maxDays);
+        // Filter by freshness（asOf 前视防护）
+        List<NewsArticle> fresh = filterFresh(deduped, maxDays, asOf);
         // Truncate to top 10
         List<NewsArticle> top = fresh.size() > 10
             ? fresh.subList(0, 10) : fresh;
@@ -129,12 +132,17 @@ public final class SearchRouter {
         return result;
     }
 
+    /**
+     * 新鲜度过滤：窗口以 asOf（历史模式）或今天（实时）为基准；
+     * 历史模式下同时丢弃 date > asOf 的文章（回测泄漏防护）。
+     */
     private static List<NewsArticle> filterFresh(
-            List<NewsArticle> articles, int maxDays) {
+            List<NewsArticle> articles, int maxDays, LocalDate asOf) {
         if (maxDays <= 0) return articles; // no filter
-        LocalDate cutoff = LocalDate.now().minusDays(maxDays);
+        LocalDate base = asOf != null ? asOf : LocalDate.now();
+        LocalDate cutoff = base.minusDays(maxDays);
         return articles.stream()
-            .filter(a -> a.date() == null || !a.date().isBefore(cutoff))
+            .filter(a -> a.date() == null || (!a.date().isBefore(cutoff) && !a.date().isAfter(base)))
             .collect(Collectors.toList());
     }
 

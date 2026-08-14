@@ -236,6 +236,14 @@ public final class KlineMarketDataAccess implements MarketDataAccess {
         return fallback;
     }
 
+    /**
+     * 当日开盘价 — 成交路径专用。
+     *
+     * <p>严格只取当日价格：当日 chunk 完整而该股缺席（停牌/退市）→ 返回 empty，
+     * 由引擎按"无法成交"处理（挂单重排，不回退历史价）。
+     * （历史缺陷：回看 10 日会把停牌股以停牌前的陈旧开盘价"成交" —
+     * 回测中出现现实中不可能发生的停牌日成交，止损/调仓价失真。）
+     */
     @Override
     public OptionalDouble openPrice(String code, Market market, LocalDate date) {
         var matrix = chunkCache.get(date);
@@ -243,24 +251,12 @@ public final class KlineMarketDataAccess implements MarketDataAccess {
             var r = matrix.get(code);
             if (r != null && r.openPrice() > 0)
                 return OptionalDouble.of(r.openPrice());
-            for (int i = 1; i <= 10; i++) {
-                var prev = chunkCache.get(date.minusDays(i));
-                if (prev == null) continue;
-                var pr = prev.get(code);
-                if (pr != null && pr.openPrice() > 0)
-                    return OptionalDouble.of(pr.openPrice());
-            }
-            return OptionalDouble.empty();  // chunk 完整 → 停牌/退市，不下探 H2
+            return OptionalDouble.empty();  // chunk 完整 → 停牌/退市，无当日开盘价 = 无法成交
         }
         if (precomputedStore != null) {
             var pr = precomputedStore.getPrice(code, date);
             if (pr.isPresent() && pr.get().openPrice() > 0)
                 return OptionalDouble.of(pr.get().openPrice());
-            for (int i = 1; i <= 10; i++) {
-                pr = precomputedStore.getPrice(code, date.minusDays(i));
-                if (pr.isPresent() && pr.get().openPrice() > 0)
-                    return OptionalDouble.of(pr.get().openPrice());
-            }
         }
         return openPriceFallback(code, market, date);
     }
@@ -400,6 +396,7 @@ public final class KlineMarketDataAccess implements MarketDataAccess {
     }
 
     private OptionalDouble openPriceFallback(String code, Market market, LocalDate date) {
+        // 与 openPrice 语义一致：仅当日开盘价，不回看历史（停牌日不成交）
         var bars = klineStore.query(code, market, KlineStore.Period.DAILY,
             date.minusDays(100), date.plusDays(10));
         if (bars != null) {
@@ -407,15 +404,6 @@ public final class KlineMarketDataAccess implements MarketDataAccess {
                 if (b.date().equals(date)) {
                     double p = b.open().doubleValue();
                     if (p > 0) return OptionalDouble.of(p);
-                }
-            }
-            for (int i = 1; i <= 10; i++) {
-                LocalDate prev = date.minusDays(i);
-                for (var b : bars) {
-                    if (b.date().equals(prev)) {
-                        double p = b.open().doubleValue();
-                        if (p > 0) return OptionalDouble.of(p);
-                    }
                 }
             }
         }
@@ -430,7 +418,13 @@ public final class KlineMarketDataAccess implements MarketDataAccess {
         return OptionalDouble.empty();
     }
 
-    /** 实时计算 MarketContext（基准 000905 K 线 → timingScore + drawdown）。 */
+    /**
+     * 实时计算 MarketContext（基准 000905 K 线 → timingScore + drawdown）。
+     *
+     * <p>严格 point-in-time：只使用 ≤ date 的基准数据。
+     * （历史缺陷：曾用截至今天的全量序列计算历史日期的择时上下文，并把"今天的
+     * MA/回撤/涨幅"回填给缺失日 — 前视偏差。现在统一走 filtered 窗口。）
+     */
     private MarketContextRow computeCtx(LocalDate date) {
         var bars = loadBenchmarkSeries("000905");
         var filtered = bars.stream()
@@ -438,12 +432,13 @@ public final class KlineMarketDataAccess implements MarketDataAccess {
             .toList();
         if (filtered.size() < 20) return null;
 
-        double close = bars.get(bars.size() - 1).close().doubleValue();
+        int n = filtered.size();
+        double close = filtered.get(n - 1).close().doubleValue();
         double ma10 = 0, ma20 = 0, ma60 = 0;
-        for (int i = bars.size() - 10; i < bars.size(); i++) ma10 += bars.get(i).close().doubleValue();
-        for (int i = bars.size() - 20; i < bars.size(); i++) ma20 += bars.get(i).close().doubleValue();
-        for (int i = Math.max(0, bars.size() - 60); i < bars.size(); i++) ma60 += bars.get(i).close().doubleValue();
-        ma10 /= 10; ma20 /= 20; ma60 /= Math.min(60, bars.size());
+        for (int i = n - 10; i < n; i++) ma10 += filtered.get(i).close().doubleValue();
+        for (int i = n - 20; i < n; i++) ma20 += filtered.get(i).close().doubleValue();
+        for (int i = Math.max(0, n - 60); i < n; i++) ma60 += filtered.get(i).close().doubleValue();
+        ma10 /= 10; ma20 /= 20; ma60 /= Math.min(60, n);
         double timingScore = 50;
         if (ma10 > ma20) timingScore += 10;
         if (ma20 > ma60) timingScore += 10;
@@ -451,13 +446,13 @@ public final class KlineMarketDataAccess implements MarketDataAccess {
         else if (close < ma60 * 0.9) timingScore -= 15;
 
         double max60 = close;
-        for (int i = Math.max(0, bars.size() - 60); i < bars.size(); i++) {
-            double v = bars.get(i).close().doubleValue();
+        for (int i = Math.max(0, n - 60); i < n; i++) {
+            double v = filtered.get(i).close().doubleValue();
             if (v > max60) max60 = v;
         }
         double drawdown60 = max60 > 0 ? (max60 - close) / max60 : 0;
 
-        double close20 = bars.get(Math.max(0, bars.size() - 20)).close().doubleValue();
+        double close20 = filtered.get(Math.max(0, n - 20)).close().doubleValue();
         double benchChg = close20 > 0 ? (close - close20) / close20 : 0;
 
         return new MarketContextRow(

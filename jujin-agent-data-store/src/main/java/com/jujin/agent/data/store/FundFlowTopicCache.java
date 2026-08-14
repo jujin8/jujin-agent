@@ -38,12 +38,21 @@ public final class FundFlowTopicCache implements TopicCache {
             if (lines.isEmpty()) return List.of();
             var sb = new StringBuilder();
             for (var line : lines) sb.append(line).append("\n");
+            // 新鲜度修复：时间戳用数据自身的最新日期（≤ref），而非读取时刻
+            var ts = fundFlowCache.latestDate(session.code())
+                .filter(d -> !d.isAfter(ref))
+                .map(FundFlowTopicCache::atDay)
+                .orElseGet(Instant::now);
             return List.of(new DataItem(DataCategory.FLOW,
                 "fund-flow", "local-fundflow", 7,
-                Instant.now(), session.code(), sb.toString()));
+                ts, session.code(), sb.toString()));
         } catch (Exception e) {
             LOG.debug("FundFlowCache load failed for {}: {}", session.code(), e.getMessage());
             return List.of();
         }
+    }
+
+    private static Instant atDay(LocalDate d) {
+        return d.atStartOfDay(java.time.ZoneId.systemDefault()).toInstant();
     }
 }

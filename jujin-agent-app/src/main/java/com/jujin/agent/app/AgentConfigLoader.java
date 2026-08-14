@@ -7,6 +7,8 @@ import com.jujin.freeway.boot.ConfigLoader;
 import com.jujin.freeway.boot.internal.ConfigLoaderDefault;
 import com.jujin.freeway.commons.json.JsonObject;
 import com.jujin.freeway.commons.json.JsonUtils;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 import java.io.IOException;
 import java.nio.file.Files;
@@ -38,6 +40,8 @@ import java.util.Map;
  */
 public final class AgentConfigLoader implements ConfigLoader {
 
+    private static final Logger LOG = LoggerFactory.getLogger(AgentConfigLoader.class);
+
     /** {@code ~/.jujin-agent/config.json} — resolved per call so tests can redirect user.home. */
     private static Path configFile() {
         return Path.of(System.getProperty("user.home"), ".jujin-agent", StoragePaths.CONFIG);
@@ -60,7 +64,11 @@ public final class AgentConfigLoader implements ConfigLoader {
         merged.putAll(standard.asMap());
 
         // Complete api keys via the full cascade so @Value covers FREEWAY_/DEEPSEEK variants too.
+        // 优先级修复：若更高优先级（application.*/profiles/CLI）已提供该键，绝不覆盖 —
+        // 旧实现无条件 put，会把 CLI/application.properties 提供的 key 用低优先级值覆盖。
+        var standardMap = standard.asMap();
         for (String key : API_KEYS) {
+            if (standardMap.containsKey(key)) continue;
             String v = "LLM_API_KEY".equals(key)
                 ? ConfigBootstrap.resolveApiKey()
                 : ConfigBootstrap.resolve(key);
@@ -83,6 +91,12 @@ public final class AgentConfigLoader implements ConfigLoader {
         Path file = configFile();
         if (!Files.exists(file)) return Map.of();
         try {
+            // 容错修复：坏 JSON（JsonUtils 抛 IllegalArgumentException）不再让应用启动崩溃，
+            // 按"无配置"降级并告警；超大文件拒绝读取（防御 OOM）。
+            if (Files.size(file) > MAX_CONFIG_BYTES) {
+                LOG.warn("config.json 过大 ({} bytes > {})，忽略", Files.size(file), MAX_CONFIG_BYTES);
+                return Map.of();
+            }
             JsonObject obj = JsonUtils.parseObject(Files.readString(file));
             if (obj == null) return Map.of();
             Map<String, String> flat = new LinkedHashMap<>();
@@ -90,8 +104,14 @@ public final class AgentConfigLoader implements ConfigLoader {
             return flat;
         } catch (IOException e) {
             return Map.of();
+        } catch (RuntimeException e) {
+            LOG.warn("config.json 解析失败（{}），按无配置继续启动: {}", e.getClass().getSimpleName(), e.getMessage());
+            return Map.of();
         }
     }
+
+    /** config.json 大小上限（1MB — 正常配置远小于此，防误写超大文件导致 OOM）。 */
+    private static final long MAX_CONFIG_BYTES = 1_048_576;
 
     private static void flatten(JsonObject obj, String prefix, Map<String, String> out) {
         for (String key : obj.keySet()) {

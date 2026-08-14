@@ -346,6 +346,27 @@ public final class AnalysisModule implements ModuleEx {
                     }
                 });
 
+                // ── cleanup: purge old checkpoints + stale outputs ──
+                // 修复：注释声明"cleanup 0 3 * * *"但从未注册 → 检查点/批量输出/节点缓存
+                // 无限累积。TTL：checkpoint 1 天；batch 输出 / 回测快照 / 节点缓存 14 天。
+                mgr.register("cleanup", cfg("agent.scheduler.cleanup", "0 3 * * *"), () -> {
+                    try {
+                        int purged = 0;
+                        var root = com.jujin.agent.data.StoragePaths.ROOT;
+                        purged += purgeOlderThan(root.resolve(com.jujin.agent.data.StoragePaths.RUNTIME_CHECKPOINT),
+                            java.time.Duration.ofDays(1), "checkpoint");
+                        purged += purgeOlderThan(root.resolve(com.jujin.agent.data.StoragePaths.OUTPUTS_BATCH),
+                            java.time.Duration.ofDays(14), "batch-output");
+                        purged += purgeOlderThan(root.resolve(com.jujin.agent.data.StoragePaths.OUTPUTS_BACKTEST),
+                            java.time.Duration.ofDays(14), "backtest-snapshot");
+                        purged += purgeOlderThan(root.resolve(com.jujin.agent.data.StoragePaths.STORE_DIAGNOSIS_NODE_CACHE),
+                            java.time.Duration.ofDays(14), "node-cache");
+                        LOG.info("[cleanup] purged {} stale files", purged);
+                    } catch (Exception e) {
+                        LOG.warn("[cleanup] failed: {}", e.getMessage());
+                    }
+                });
+
                 mgr.start();
             }
 
@@ -361,6 +382,31 @@ public final class AnalysisModule implements ModuleEx {
         // Try exact match, then FREEWAY_ prefix, then return default
         var v = ConfigBootstrap.resolve(key);
         return v != null ? v : def;
+    }
+
+    /**
+     * 递归删除目录下超过 TTL 的文件（保留目录本身与子目录结构）。
+     * 供 cleanup 任务使用；仅删文件，不碰目录，避免误删仍被引用的路径。
+     */
+    private static int purgeOlderThan(java.nio.file.Path dir, java.time.Duration ttl, String tag) {
+        if (!java.nio.file.Files.isDirectory(dir)) return 0;
+        long cutoff = System.currentTimeMillis() - ttl.toMillis();
+        int purged = 0;
+        try (var stream = java.nio.file.Files.walk(dir)) {
+            for (var p : stream.filter(java.nio.file.Files::isRegularFile).toList()) {
+                try {
+                    if (p.toFile().lastModified() < cutoff) {
+                        java.nio.file.Files.deleteIfExists(p);
+                        purged++;
+                    }
+                } catch (Exception e) {
+                    LOG.debug("[cleanup:{}] skip {}: {}", tag, p, e.getMessage());
+                }
+            }
+        } catch (Exception e) {
+            LOG.warn("[cleanup] scan {} failed: {}", dir, e.getMessage());
+        }
+        return purged;
     }
 
     /** Health check — LLM readiness + market coverage. Replaces former lambda binding. */

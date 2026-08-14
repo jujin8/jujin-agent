@@ -43,7 +43,7 @@ public final class NodeDetailCache {
      * 节点顺序与 DiagnosisCheckpoint.savedKeys() 一致（collect → 分析师 → … → pm）。
      */
     public static void save(FlowContext ctx, Graph graph, String code, Market market,
-                            String style, LocalDate date) {
+                            String style, String mode, LocalDate date) {
         try {
             var nodes = new LinkedHashMap<String, NodeDetail>();
             for (String key : DiagnosisCheckpoint.savedKeys()) {
@@ -75,16 +75,16 @@ public final class NodeDetailCache {
                 nd.put("summary", e.getValue().summary());
                 obj.put(e.getKey(), nd);
             }
-            Files.writeString(file(market, code, date, style), JsonUtils.stringify(obj));
+            Files.writeString(file(market, code, date, style, mode), JsonUtils.stringify(obj));
         } catch (IOException e) {
             LOG.warn("NodeDetailCache save failed {} {}: {}", code, style, e.getMessage());
         }
     }
 
     /** 读取节点明细（保序），无缓存返回 null。 */
-    public static Map<String, NodeDetail> load(String code, Market market, String style, LocalDate date) {
+    public static Map<String, NodeDetail> load(String code, Market market, String style, String mode, LocalDate date) {
         try {
-            Path f = file(market, code, date, style);
+            Path f = file(market, code, date, style, mode);
             if (!Files.exists(f)) return null;
             JsonObject obj = JsonUtils.parseObject(Files.readString(f));
             if (obj == null) return null;
@@ -112,11 +112,13 @@ public final class NodeDetailCache {
     }
 
     /** 是否存在节点明细缓存。 */
-    public static boolean exists(String code, Market market, String style, LocalDate date) {
-        return Files.exists(file(market, code, date, style));
+    public static boolean exists(String code, Market market, String style, String mode, LocalDate date) {
+        return Files.exists(file(market, code, date, style, mode));
     }
 
-    private static Path file(Market market, String code, LocalDate date, String style) {
-        return DIR.resolve(market.name() + "_" + code + "_" + date + "_" + style + ".json");
+    private static Path file(Market market, String code, LocalDate date, String style, String mode) {
+        // mode 入文件名：light 与 full 的节点明细不同，必须隔离
+        String m = (mode == null || mode.isBlank()) ? "full" : mode;
+        return DIR.resolve(market.name() + "_" + code + "_" + date + "_" + m + "_" + style + ".json");
     }
 }

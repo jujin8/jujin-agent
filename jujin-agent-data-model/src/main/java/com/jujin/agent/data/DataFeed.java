@@ -144,7 +144,7 @@ public final class DataFeed {
                 var merged = collectAll(topic, code, market, asOfDate);
                 yield merged == null ? List.of() : List.of(merged);
             }
-            case FIRST_HIT -> fetchFirstHit(topic, code, market);
+            case FIRST_HIT -> fetchFirstHit(topic, code, market, Set.of());
         };
     }
 
@@ -206,13 +206,24 @@ public final class DataFeed {
      * 自动跳过健康追踪禁用的适配器。等价于 {@code fetch(topic, code, market, null, Mode.FIRST_HIT)}。
      */
     public List<DataItem> fetch(DataTopic topic, String code, Market market) {
-        return fetchFirstHit(topic, code, market);
+        return fetchFirstHit(topic, code, market, Set.of());
     }
 
-    private List<DataItem> fetchFirstHit(DataTopic topic, String code, Market market) {
+    /**
+     * FIRST_HIT + 适配器排除集 — 回填等需要"强制走网络源"的场景使用。
+     * 例如 K 线回填必须排除本地缓存适配器 {@code db-kline}，否则只要本地有窗口内
+     * 数据链就停在缓存，网络刷新永远不执行（历史缺陷：回填永不刷新陈旧数据）。
+     */
+    public List<DataItem> fetch(DataTopic topic, String code, Market market, Set<String> skipAdapters) {
+        return fetchFirstHit(topic, code, market, skipAdapters != null ? skipAdapters : Set.of());
+    }
+
+    private List<DataItem> fetchFirstHit(DataTopic topic, String code, Market market,
+                                         Set<String> skipAdapters) {
         List<String> errors = new ArrayList<>();
         for (var a : adapters) {
-            if (disabled.contains(a.name()) || !a.topics().contains(topic) || !a.markets().contains(market))
+            if (disabled.contains(a.name()) || skipAdapters.contains(a.name())
+                    || !a.topics().contains(topic) || !a.markets().contains(market))
                 continue;
             try {
                 var items = a.fetch(topic, code, market);

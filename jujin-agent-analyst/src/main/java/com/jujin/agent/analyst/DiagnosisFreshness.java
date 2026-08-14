@@ -42,26 +42,32 @@ public final class DiagnosisFreshness {
     }
 
     /**
-     * Compute a combined change fingerprint for (code, market, investStyle).
+     * Compute a combined change fingerprint for (code, market, investStyle, mode).
      * Returns empty if logic hash cannot be computed.
      */
     public Optional<String> fingerprint(String code, Market market, InvestStyleProfile style,
-                                         String dagJson, int debateRounds, int riskRounds) {
-        String logic = logicHash(style, dagJson, debateRounds, riskRounds);
+                                         String dagJson, int debateRounds, int riskRounds, String mode) {
+        String logic = logicHash(style, dagJson, debateRounds, riskRounds, mode);
         if (logic == null) return Optional.empty();
         String data = dataFingerprint(code, market);
         return Optional.of(sha256(logic + "|" + data));
     }
 
-    /** Hash of diagnosis logic — changes on code/config deploy. */
-    String logicHash(InvestStyleProfile style, String dagJson, int debateRounds, int riskRounds) {
+    /**
+     * Hash of diagnosis logic — changes on code/config deploy.
+     * mode（light/full）必须入 hash：light 结果（无辩论/风险/催化剂）与 full 语义不同，
+     * 同股同风格同日先 light 后 full 时，若 mode 不进指纹，full 会命中 light 缓存
+     * 返回浅度结果。
+     */
+    String logicHash(InvestStyleProfile style, String dagJson, int debateRounds, int riskRounds, String mode) {
         if (dagJson == null) return null;
         String input = dagJson
             + "|" + style.id()
             + "|" + style.coreBelief()
             + "|" + style.decisionFrame()
             + "|" + debateRounds
-            + "|" + riskRounds;
+            + "|" + riskRounds
+            + "|" + (mode != null ? mode : "");
         return sha256(input);
     }
 

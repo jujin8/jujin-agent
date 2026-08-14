@@ -43,9 +43,20 @@ public final class PmDecider {
     /** 执行最终决策。被 {@code FlowEngine} 调用。 */
     public void accept(FlowContext ctx, Node node) {
         var input = new PmInput(ctx);
+
+        // 生效风格：优先取请求指定的风格（ctx 内由 AnalyseGraph 写入），
+        // 回退注入的默认画像。修复：容器绑定的 InvestStyleProfile 恒为 VALUE，
+        // 直接用它会让 momentum 的 25% 被误压到 15%、quant 的 5% 上限形同虚设。
+        InvestStyleProfile activeStyle = investStyle;
+        String styleId = ctx.getAs(KEY.INVEST_STYLE_ID);
+        if (styleId != null && !styleId.isBlank()) {
+            activeStyle = InvestStyleProfile.of(styleId);
+        }
+
         String pmInput = input.styleCtx() + "\n\n"
-            + input.buildDecisionInput(memory, debateRounds, riskRounds, debateCompress, investStyle);
-        LOG.info("PM input context: {} chars, ~{} tokens", pmInput.length(), TokenCounter.estimate(pmInput));
+            + input.buildDecisionInput(memory, debateRounds, riskRounds, debateCompress, activeStyle);
+        LOG.info("PM input context: {} chars, ~{} tokens (style={})",
+            pmInput.length(), TokenCounter.estimate(pmInput), activeStyle.id());
         var d = LlmNodeRunner.call(ctx, "PM终判", thinkingLlm, DiagnosisPrompts.pm(input.market()),
             () -> pmInput,
             msg -> PmOutput.commitError(ctx, msg),
@@ -56,14 +67,26 @@ public final class PmDecider {
         }
         String dec = NodeOutput.nv(d, KEY.LLM_PM_DECISION, "HOLD").toUpperCase();
         String reason = NodeOutput.nv(d, KEY.LLM_PM_REASONING, "");
-        int confidence = Integer.parseInt(NodeOutput.nv(d, KEY.LLM_PM_CONFIDENCE, "50"));
-        int pos = Integer.parseInt(NodeOutput.nv(d, KEY.LLM_PM_POSITION, "0"));
+        int confidence;
+        int pos;
+        try {
+            confidence = Integer.parseInt(NodeOutput.nv(d, KEY.LLM_PM_CONFIDENCE, "50"));
+            pos = Integer.parseInt(NodeOutput.nv(d, KEY.LLM_PM_POSITION, "0"));
+        } catch (NumberFormatException e) {
+            // LLM 输出 "50%"/"85.5" 等非整数时不再让整条诊断在最后一步崩掉 — 兜底 + clamp
+            LOG.warn("PM numeric field unparsable (conf/pos), falling back: {}", e.getMessage());
+            confidence = 50;
+            pos = 0;
+        }
+        // LLM 数值兜底 + 区间收敛（防 "50%"/"85.5"/越界值让整条诊断在最后一步崩掉）
+        confidence = Math.max(0, Math.min(100, confidence));
 
-        int maxPct = investStyle.risk().maxPositionPct();
+        int maxPct = activeStyle.risk().maxPositionPct();
         if (pos > maxPct) {
             LOG.warn("PM position {}%% exceeds philosophy limit {}%% for {} — clamping",
-                pos, maxPct, investStyle.id());
+                pos, maxPct, activeStyle.id());
         }
+        pos = Math.max(0, Math.min(pos, maxPct));
         PmOutput.commit(ctx, dec, String.valueOf(confidence), reason, pos, maxPct);
         LOG.info("PM decision for {}: {} (conf={}%, pos={}%)", input.code(), dec, confidence, pos);
     }

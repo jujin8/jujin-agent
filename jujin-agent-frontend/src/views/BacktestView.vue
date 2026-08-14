@@ -11,7 +11,7 @@
       </div>
     </template>
     <div v-if="btResult" class="bt-metrics">
-      <div class="bt-metric"><span class="bt-label">总收益</span><span class="bt-val" :class="btResult.metrics?.totalReturn >= 0 ? 'up' : 'down'">{{ fmtPct(btResult.metrics?.totalReturn) }}</span></div>
+      <div class="bt-metric"><span class="bt-label">总收益</span><span class="bt-val" :class="(btResult.metrics?.totalReturn ?? 0) >= 0 ? 'up' : 'down'">{{ fmtPct(btResult.metrics?.totalReturn) }}</span></div>
       <div class="bt-metric"><span class="bt-label">基准</span><span class="bt-val">{{ fmtPct(btResult.metrics?.benchmarkReturn) }}</span></div>
       <div class="bt-metric"><span class="bt-label">年化</span><span class="bt-val">{{ fmtPct(btResult.metrics?.annualizedReturn) }}</span></div>
       <div class="bt-metric"><span class="bt-label">夏普</span><span class="bt-val">{{ btResult.metrics?.sharpe?.toFixed?.(2) }}</span></div>
@@ -39,8 +39,29 @@ const btStrategyOptions = [
   { label: '动量型', value: 'momentum' },
   { label: 'GARP', value: 'garp' },
 ]
+interface BtMetrics {
+  totalReturn?: number
+  benchmarkReturn?: number
+  annualizedReturn?: number
+  sharpe?: number
+  maxDrawdown?: number
+  winRate?: number
+}
+interface BtRecord {
+  date?: string
+  nav?: number
+  benchmarkNav?: number
+  positionValue?: number
+  cash?: number
+  positionCount?: number
+}
+interface BtResult {
+  metrics?: BtMetrics
+  records?: BtRecord[]
+  config?: { benchmarkCode?: string }
+}
 const btLoading = ref(false)
-const btResult = ref<Record<string, unknown> | null>(null)
+const btResult = ref<BtResult | null>(null)
 
 const btPeriodColumns: DataTableColumns = [
   { title: '日期', key: 'date', width: 96 },
@@ -64,11 +85,29 @@ async function runBacktest() {
   btLoading.value = true
   btResult.value = null
   try {
+    // 后端为异步 202：立即返回 {status, runId, totalDays}，结果在 /api/backtest/results/{runId}
     const r = await fetch(`/api/backtest/run?strategy=${btStrategy.value}&topN=30&start=2025-10-01`, { method: 'POST' })
-    if (!r.ok) throw new Error('回测失败')
-    btResult.value = await r.json()
+    if (!r.ok) throw new Error('回测启动失败')
+    const start = await r.json()
+    if (!start.runId) throw new Error('回测启动失败: 无 runId')
+    // 轮询进度（每秒一次）直到 running=false
+    let running = true
+    while (running) {
+      await new Promise(res => setTimeout(res, 1000))
+      const pr = await fetch(`/api/backtest/progress?runId=${start.runId}`)
+      if (pr.ok) {
+        const p = await pr.json()
+        running = !!p.running
+      }
+    }
+    // 取结果
+    const rr = await fetch(`/api/backtest/results/${start.runId}`)
+    if (!rr.ok) throw new Error('回测结果获取失败')
+    const result = await rr.json()
+    if (result.error) throw new Error(result.error)
+    btResult.value = result
   } catch (e: unknown) {
-    alert('回测失败: ' + e.message)
+    alert('回测失败: ' + ((e as Error).message ?? String(e)))
   } finally {
     btLoading.value = false
   }

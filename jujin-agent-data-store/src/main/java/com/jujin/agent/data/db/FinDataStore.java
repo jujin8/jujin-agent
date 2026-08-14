@@ -207,6 +207,18 @@ public final class FinDataStore {
         } catch (Exception e) { return Optional.empty(); }
     }
 
+    /** 截至 asOf 的最新财报日期（新鲜度判定用）。 */
+    public Optional<LocalDate> latestDate(String code, LocalDate asOf) {
+        try {
+            return db.query("SELECT MAX(report_date) AS d FROM fin_data "
+                    + "WHERE code = :code AND report_date <= :as_of")
+                .param("code", code)
+                .param("as_of", asOf.toString())
+                .one(Row.class)
+                .map(r -> r.date("d"));
+        } catch (Exception e) { return Optional.empty(); }
+    }
+
     public int count(String code) {
         try {
             return db.query("SELECT COUNT(*) AS c FROM fin_data WHERE code = :code")

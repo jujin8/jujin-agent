@@ -19,15 +19,15 @@ import java.util.Set;
  */
 public final class DbKLineAdapter implements SourceAdapter {
 
+    /** 适配器名 — 外部按名排除（如 K 线回填跳过本地缓存源）时引用此常量。 */
+    public static final String NAME = "db-kline";
+
     private final KlineStore repo;
 
     @Inject
     public DbKLineAdapter(KlineStore repo) { this.repo = repo; }
 
-    // package-private zero-arg for deserialization
-    DbKLineAdapter() { this.repo = null; }
-
-    @Override public String name() { return "db-kline"; }
+    @Override public String name() { return NAME; }
     @Override public Set<DataTopic> topics() { return Set.of(DataTopic.KLINE_DAILY); }
     @Override public Set<Market> markets() { return Set.of(Market.CN); }
 
@@ -38,5 +38,16 @@ public final class DbKLineAdapter implements SourceAdapter {
         var content = DataUtils.formatKlineBars(bars, "日K线", "本地存储", 60);
         return List.of(new DataItem(DataCategory.MARKET, "kline", "db-kline", 8,
             Instant.now(), code, content));
+    }
+
+    /**
+     * 回测/历史模式（asOfDate 非空）：一律返回空，禁止把"截至今天"的本地 K 线
+     * 泄漏给历史日期（前视偏差）。历史数据应由 LocalDataStore 按 asOf 从 KlineStore
+     * 直接读取，而非经 DataFeed live fetch。
+     */
+    @Override
+    public List<DataItem> fetch(DataTopic topic, String code, Market market, LocalDate asOfDate) throws Exception {
+        if (asOfDate != null) return List.of();
+        return fetch(topic, code, market);
     }
 }

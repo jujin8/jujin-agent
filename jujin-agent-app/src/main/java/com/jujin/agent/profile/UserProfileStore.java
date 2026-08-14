@@ -12,6 +12,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.LocalDateTime;
 import java.util.Optional;
+import java.util.regex.Pattern;
 
 /**
  * 投资者画像存储 - 持久化用户画像到本地文件
@@ -21,6 +22,14 @@ import java.util.Optional;
 public final class UserProfileStore {
 
     private static final Logger LOG = LoggerFactory.getLogger(UserProfileStore.class);
+
+    /**
+     * userId 白名单 — 仅允许字母/数字/点/下划线/短横线。
+     * 字符集不含路径分隔符（/ 与 \），从根上杜绝路径穿越；
+     * 不以点开头（避免隐藏文件）、长度 1-64。
+     */
+    private static final Pattern USER_ID_PATTERN = Pattern.compile("[A-Za-z0-9][A-Za-z0-9._-]{0,63}");
+
     private final Path profilesDir;
 
     public UserProfileStore(@Inject("appDir") Path appDir) {
@@ -32,6 +41,29 @@ public final class UserProfileStore {
         }
     }
 
+    /** 校验 userId 是否合法（白名单 + 不以点开头）。 */
+    public static boolean isValidUserId(String userId) {
+        return userId != null && USER_ID_PATTERN.matcher(userId).matches();
+    }
+
+    /**
+     * 解析 userId 对应的画像文件路径。
+     * 非法 userId 返回 null（调用方按"不存在"处理），绝不拼接进路径。
+     */
+    private Path profileFile(String userId) {
+        if (!isValidUserId(userId)) {
+            LOG.warn("Rejecting invalid userId in profile path: {}", userId);
+            return null;
+        }
+        Path file = profilesDir.resolve(userId + ".json").normalize();
+        // 纵深防御：即使白名单被绕过（如未来新增合法字符），也确保文件仍位于 profiles 目录内
+        if (!file.startsWith(profilesDir)) {
+            LOG.warn("Rejecting userId escaping profiles dir: {}", userId);
+            return null;
+        }
+        return file;
+    }
+
     /**
      * 保存画像
      */
@@ -40,8 +72,8 @@ public final class UserProfileStore {
             LOG.warn("Invalid profile, skipping save: {}", profile);
             return;
         }
-
-        Path file = profilesDir.resolve(profile.userId() + ".json");
+        Path file = profileFile(profile.userId());
+        if (file == null) return;
         try {
             String json = JsonUtils.stringify(profile);
             Files.writeString(file, json);
@@ -55,8 +87,8 @@ public final class UserProfileStore {
      * 加载画像
      */
     public Optional<InvestorProfile> load(String userId) {
-        Path file = profilesDir.resolve(userId + ".json");
-        if (!Files.exists(file)) {
+        Path file = profileFile(userId);
+        if (file == null || !Files.exists(file)) {
             LOG.debug("Profile not found for user: {}", userId);
             return Optional.empty();
         }
@@ -70,6 +102,10 @@ public final class UserProfileStore {
             return Optional.of(profile);
         } catch (IOException e) {
             LOG.error("Failed to load profile for {}: {}", userId, e.getMessage(), e);
+            return Optional.empty();
+        } catch (RuntimeException e) {
+            // 损坏/非 schema JSON（缺字段、非法枚举、坏日期）— 不阻塞该用户，记日志按"无画像"处理
+            LOG.warn("Corrupted profile file for {} ({}): {}", userId, e.getClass().getSimpleName(), e.getMessage());
             return Optional.empty();
         }
     }
@@ -106,7 +142,8 @@ public final class UserProfileStore {
      * 删除画像
      */
     public boolean delete(String userId) {
-        Path file = profilesDir.resolve(userId + ".json");
+        Path file = profileFile(userId);
+        if (file == null) return false;
         try {
             boolean deleted = Files.deleteIfExists(file);
             if (deleted) {
@@ -123,6 +160,7 @@ public final class UserProfileStore {
      * 检查画像是否存在
      */
     public boolean exists(String userId) {
-        return Files.exists(profilesDir.resolve(userId + ".json"));
+        Path file = profileFile(userId);
+        return file != null && Files.exists(file);
     }
 }

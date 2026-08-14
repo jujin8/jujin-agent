@@ -243,7 +243,7 @@ async function runBatch() {
     const s = await fetch('/api/batch/status')
     if (s.ok) batchSummary.value = await s.json()
   } catch (e: unknown) {
-    alert('批量评分失败: ' + e.message)
+    alert('批量评分失败: ' + ((e as Error).message ?? String(e)))
   } finally {
     batchLoading.value = false
   }
@@ -279,11 +279,29 @@ async function runBacktest() {
   btLoading.value = true
   btResult.value = null
   try {
-    const r = await fetch(`/api/backtest/run?strategy=${btStrategy.value}&topN=30&start=2025-10-01`, {method:'POST'})
-    if (!r.ok) throw new Error('回测失败')
-    btResult.value = await r.json()
+    // 后端为异步 202：立即返回 {status, runId, totalDays}，结果在 /api/backtest/results/{runId}
+    const r = await fetch(`/api/backtest/run?strategy=${btStrategy.value}&topN=30&start=2025-10-01`, { method: 'POST' })
+    if (!r.ok) throw new Error('回测启动失败')
+    const start = await r.json()
+    if (!start.runId) throw new Error('回测启动失败: 无 runId')
+    // 轮询进度（每秒一次）直到 running=false
+    let running = true
+    while (running) {
+      await new Promise(res => setTimeout(res, 1000))
+      const pr = await fetch(`/api/backtest/progress?runId=${start.runId}`)
+      if (pr.ok) {
+        const p = await pr.json()
+        running = !!p.running
+      }
+    }
+    // 取结果
+    const rr = await fetch(`/api/backtest/results/${start.runId}`)
+    if (!rr.ok) throw new Error('回测结果获取失败')
+    const result = await rr.json()
+    if (result.error) throw new Error(result.error)
+    btResult.value = result
   } catch (e: unknown) {
-    alert('回测失败: ' + e.message)
+    alert('回测失败: ' + ((e as Error).message ?? String(e)))
   } finally {
     btLoading.value = false
   }

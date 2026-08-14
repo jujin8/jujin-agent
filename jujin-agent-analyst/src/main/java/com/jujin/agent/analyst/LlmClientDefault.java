@@ -30,6 +30,23 @@ import org.slf4j.LoggerFactory;
 public class LlmClientDefault implements LlmClient {
 
     private static final Logger LOG = LoggerFactory.getLogger(LlmClientDefault.class);
+
+    /**
+     * 全局 LLM 并发上限 — 7 分析师并行 + 多请求并发 + 批量重放时防止打满上游配额
+     * （429 风暴）。所有 LlmClientDefault 实例共享同一信号量。
+     * 可用环境变量 {@code LLM_MAX_CONCURRENCY} 调整（默认 8）。
+     */
+    private static final java.util.concurrent.Semaphore GLOBAL_CONCURRENCY = createGlobalSemaphore();
+
+    private static java.util.concurrent.Semaphore createGlobalSemaphore() {
+        int permits = 8;
+        try {
+            String v = System.getenv("LLM_MAX_CONCURRENCY");
+            if (v != null && !v.isBlank()) permits = Math.max(1, Integer.parseInt(v.strip()));
+        } catch (NumberFormatException ignored) {}
+        return new java.util.concurrent.Semaphore(permits, true);
+    }
+
     private final String apiKey, baseUrl, backupUrl, model;
     private final int maxTokens;
     private final boolean thinking;
@@ -156,8 +173,27 @@ public class LlmClientDefault implements LlmClient {
     }
 
     private Message callRaw(String body) throws IOException, InterruptedException {
+        GLOBAL_CONCURRENCY.acquire();
+        try {
+            try {
+                return callRawAt(baseUrl, body);
+            } catch (IOException primary) {
+                // 故障转移：主网关失败（网络/超时/5xx/429）→ 备份网关重试一次。
+                // 修复：LLM_BACKUP_URL 此前只存不用（文档宣称的故障转移从未生效）。
+                if (backupUrl == null || backupUrl.isBlank()) throw primary;
+                LOG.warn("LLM primary {} failed ({}), failing over to backup {}",
+                    baseUrl, primary.getMessage(), backupUrl);
+                return callRawAt(backupUrl, body);
+            }
+        } finally {
+            GLOBAL_CONCURRENCY.release();
+        }
+    }
+
+    /** 对指定网关执行一次 /chat/completions 调用。 */
+    private Message callRawAt(String gatewayUrl, String body) throws IOException, InterruptedException {
         var req = HttpRequest.newBuilder()
-            .uri(URI.create(baseUrl + "/chat/completions"))
+            .uri(URI.create(gatewayUrl + "/chat/completions"))
             .header("Content-Type", "application/json")
             .header("Authorization", "Bearer " + apiKey)
             .timeout(Duration.ofSeconds(120))

@@ -10,14 +10,13 @@ import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.time.LocalDate;
-import java.util.ArrayList;
-import java.util.Comparator;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.TreeMap;
 import java.util.zip.CRC32;
 
 /**
@@ -273,18 +272,16 @@ public final class MarketDailyStore {
     // ═══════════════════════════════════════════════════════════════
 
     static byte[] encode(LocalDate asOf, List<SnapshotRow> rows) {
-        var sorted = new ArrayList<>(rows);
-        sorted.sort(Comparator.comparing(SnapshotRow::code));
+        // TreeMap：按 code 排序（格式要求升序）+ 同 code 去重（后写覆盖前写）
+        var sorted = new TreeMap<String, SnapshotRow>();
+        for (var r : rows) sorted.put(r.code(), r);
         int total = HEADER_SIZE + sorted.size() * ROW_SIZE + 4;
         var buf = ByteBuffer.allocate(total);
         buf.put(MAGIC);
         buf.put(FORMAT_VERSION);
         buf.putInt(sorted.size());
-        for (var r : sorted) {
-            byte[] code = new byte[CODE_LEN];
-            byte[] raw = r.code().getBytes(StandardCharsets.US_ASCII);
-            System.arraycopy(raw, 0, code, 0, Math.min(CODE_LEN, raw.length));
-            buf.put(code);
+        for (var r : sorted.values()) {
+            buf.put(encodeCode(r.code()));
             buf.put((byte) ((r.isSt() ? 1 : 0) | (r.tradeable() ? 2 : 0) | (r.liquid() ? 4 : 0)));
             buf.putDouble(r.closePrice());
             buf.putDouble(r.openPrice());
@@ -299,6 +296,27 @@ public final class MarketDailyStore {
         return buf.array();
     }
 
+    /**
+     * code 编码：固定 CODE_LEN 字节 ASCII，右补空格（与格式文档一致）。
+     * 超长 code 直接拒绝 —— 静默截断会造成与真 6 位码碰撞，损坏矩阵二分不变量。
+     */
+    private static byte[] encodeCode(String code) {
+        byte[] raw = code.getBytes(StandardCharsets.US_ASCII);
+        if (raw.length > CODE_LEN) {
+            throw new IllegalArgumentException(
+                "code too long for daily_chunk (" + raw.length + " > " + CODE_LEN + "): " + code);
+        }
+        byte[] out = new byte[CODE_LEN];
+        System.arraycopy(raw, 0, out, 0, raw.length);
+        for (int i = raw.length; i < CODE_LEN; i++) out[i] = ' ';  // 右补空格
+        return out;
+    }
+
+    /** code 解码：去掉尾部空白（空格/NUL — 兼容旧版本 NUL 填充文件）。 */
+    private static String decodeCode(byte[] codeBytes) {
+        return new String(codeBytes, StandardCharsets.US_ASCII).trim();
+    }
+
     static Map<String, SnapshotRow> decode(LocalDate asOf, byte[] payload) {
         var buf = validate(payload);
         if (buf == null) return Map.of();
@@ -308,7 +326,7 @@ public final class MarketDailyStore {
             int offset = HEADER_SIZE + i * ROW_SIZE;
             byte[] codeBytes = new byte[CODE_LEN];
             buf.get(offset, codeBytes, 0, CODE_LEN);
-            String code = new String(codeBytes, StandardCharsets.US_ASCII).strip();
+            String code = decodeCode(codeBytes);
             int flags = buf.get(offset + CODE_LEN);
             result.put(code, new SnapshotRow(code, asOf,
                 (flags & 1) != 0, (flags & 2) != 0, (flags & 4) != 0,
@@ -340,7 +358,7 @@ public final class MarketDailyStore {
             int offset = HEADER_SIZE + i * ROW_SIZE;
             byte[] codeBytes = new byte[CODE_LEN];
             buf.get(offset, codeBytes, 0, CODE_LEN);
-            codes[i] = new String(codeBytes, StandardCharsets.US_ASCII).strip();
+            codes[i] = decodeCode(codeBytes);
             flags[i] = buf.get(offset + CODE_LEN);
             close[i] = buf.getDouble(offset + 7);
             open[i] = buf.getDouble(offset + 15);

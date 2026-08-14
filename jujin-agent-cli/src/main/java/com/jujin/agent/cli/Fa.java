@@ -132,7 +132,7 @@ public class Fa implements Runnable {
         @CommandLine.Option(names = {"-b", "--bars"}, description = "条数 (默认 30)")
         int bars = 30;
         @Override public void run() {
-            var items = ApiClient.kline(code, mkt(code));
+            var items = ApiClient.kline(code, mkt(code), bars);
             if (items.isEmpty()) { println(YELLOW + "无数据" + RESET); return; }
             println(CYAN + BOLD + "━━━ " + code + " K线 (最近" + items.size() + "条) ━━━" + RESET);
             for (var b : items) {
@@ -877,20 +877,19 @@ public class Fa implements Runnable {
             if (stats) {
                 String json = get("/data/stats");
                 if (json == null) return;
-                println(BOLD + "━━━ 采集统计 ━━━" + RESET);
-                println("总股票数: " + extractStr(json, "totalStocks"));
-                println("已采集:   " + extractStr(json, "collected") + "  最新日期: " + extractStr(json, "latestDate"));
+                println(BOLD + "━━━ K线统计 ━━━" + RESET);
+                println("股票:     " + extractStr(json, "code"));
+                println("K线条数:  " + extractStr(json, "bars"));
+                println("存储路径: " + extractStr(json, "storePath"));
                 return;
             }
             if (freshness) {
                 String json = get("/data/freshness");
                 if (json == null) return;
                 println(BOLD + "━━━ 数据新鲜度 ━━━" + RESET);
-                var items = extractArray(json, null);
-                if (items.isEmpty()) { println(YELLOW + "无数据" + RESET); return; }
-                for (String item : items)
-                    println("  " + extractStr(item, "code") + "  " + extractStr(item, "name")
-                        + "  最新: " + extractStr(item, "latestDate") + "  " + extractStr(item, "status"));
+                println("股票:     " + extractStr(json, "code"));
+                println("新鲜:     " + extractStr(json, "fresh"));
+                println("最新K线:  " + extractStr(json, "latestKLine") + "  (今天: " + extractStr(json, "today") + ")");
                 return;
             }
             if (backfillStatus) {
@@ -1029,8 +1028,9 @@ public class Fa implements Runnable {
             var m = ApiClient.metrics();
             if (m == null) { println(RED + "查询失败" + RESET); return; }
             println(BOLD + "━━━ 系统指标 ━━━" + RESET);
-            println("诊股次数: " + m.analysisCount());
-            println("辩论轮次: " + m.debateRounds() + "  风险轮次: " + m.riskRounds());
+            println("诊断: " + m.diagnosisTotal() + " 次 (成功 " + m.diagnosisSuccess()
+                + " / 失败 " + m.diagnosisFailed() + ")");
+            println("LLM tokens: " + m.tokensUsed() + "  估算费用: " + m.estimatedCost());
         }
     }
 
@@ -1061,9 +1061,10 @@ public class Fa implements Runnable {
                     : "—";
                 String status = t.lastRan() == null || t.lastRan().isEmpty() ? "" :
                     (t.lastOk() ? GREEN + "✓" + RESET : RED + "✗" + RESET);
+                String nextDisp = next != null && next.length() >= 19
+                    ? next.replace("T", " ").substring(0, 19) : (next != null ? next : "—");
                 println(String.format("  %-10s %-14s next:%s  last:%s %-6s %s",
-                    t.id(), t.cron(), next.replace("T"," ").substring(0,19),
-                    last, dur, status));
+                    t.id(), t.cron(), nextDisp, last, dur, status));
             }
         }
     }
@@ -1216,16 +1217,13 @@ public class Fa implements Runnable {
             String json = get("/analysis/" + code + "/trend");
             if (json == null) return;
             if (json.contains("\"error\"")) { err(json); return; }
+            // 后端返回 {code, decision, confidence, position, trend, hasPrevious}
             println(BOLD + "━━━ " + code + " 诊断趋势 ━━━" + RESET);
-            println("股票:     " + attr(json, "tickerName") + " (" + attr(json, "ticker") + ")");
-            println("覆盖期:   " + attr(json, "period") + "  诊断次数: " + attr(json, "count"));
-            String dir = attr(json, "direction");
+            println("股票:     " + attr(json, "code"));
+            println("决策:     " + attr(json, "decision") + "  置信度: " + attr(json, "confidence") + "%  仓位: " + attr(json, "position") + "%");
+            String dir = attr(json, "trend");
             if (!dir.isEmpty()) println("趋势方向: " + dir);
-            println("最近决策: " + attr(json, "latestDecision") + "  置信度: " + attr(json, "latestConfidence") + "%");
-            String acc = attr(json, "accuracy");
-            if (!acc.isEmpty()) println("历史准确率: " + acc);
-            String summary = attr(json, "summary");
-            if (!summary.isEmpty()) { println(BOLD + "趋势摘要:" + RESET); printWrapped(summary, 80, "  "); }
+            println("有历史:   " + attr(json, "hasPrevious"));
         }
     }
 
@@ -1339,14 +1337,16 @@ public class Fa implements Runnable {
                 return;
             }
             if (batchId != null) {
-                String q = "?batchId=" + encode(batchId);
-                if (taskId != null) q += "&taskId=" + taskId;
-                String json = get("/analysis/batch/status" + q, "POST");
+                // 旧 LLM 批量状态端点已改为 codes 查询；此处对齐当前批量系统（GET /api/batch/status）
+                String json = get("/batch/status", "GET");
                 if (json == null) return;
-                println(BOLD + "━━━ 批量诊股状态 ━━━" + RESET);
-                println("任务 ID:  " + extractStr(json, "batchId"));
-                println("状态:     " + extractStr(json, "status"));
-                println("完成:     " + extractStr(json, "completed") + "/" + extractStr(json, "total"));
+                println(BOLD + "━━━ 批量评分状态 ━━━" + RESET);
+                println("运行中:   " + extractStr(json, "running"));
+                String st = extractStr(json, "status");
+                if (st == null || st.isBlank()) st = "idle";
+                println("状态:     " + st);
+                String scored = extractStr(json, "totalScored");
+                println("已评分:   " + (scored != null && !scored.isBlank() ? scored : "0"));
                 return;
             }
             String q = mode != null ? "?mode=" + mode : "";
@@ -1383,18 +1383,13 @@ public class Fa implements Runnable {
             String json = get("/health/all");
             if (json == null) { println(RED + "服务不可用" + RESET); return; }
             println(BOLD + "━━━ 系统综合健康 ━━━" + RESET);
-            var checks = extractArray(json, "checks");
-            if (!checks.isEmpty()) {
-                for (String c : checks) {
-                    String name = extractStr(c, "name");
-                    String status = extractStr(c, "status");
-                    String color = "ok".equals(status) ? GREEN : status.contains("DOWN") ? RED : YELLOW;
-                    String detail = extractStr(c, "detail");
-                    println("  " + color + name + ": " + status + RESET + (!detail.isEmpty() ? "  " + detail : ""));
+            // 后端返回扁平结构 {server, kline_store, news_cn}
+            for (String k : new String[] {"server", "kline_store", "news_cn"}) {
+                String status = extractStr(json, k);
+                if (!status.isEmpty()) {
+                    String color = "ok".equals(status) ? GREEN : RED;
+                    println("  " + color + k + ": " + status + RESET);
                 }
-            } else {
-                for (var entry : extractFields(json).entrySet())
-                    println("  " + entry.getKey() + ": " + entry.getValue());
             }
         }
     }
@@ -1405,15 +1400,8 @@ public class Fa implements Runnable {
             String json = get("/analysis/stats");
             if (json == null) return;
             println(BOLD + "━━━ 分析引擎统计 ━━━" + RESET);
-            println("总诊断次数: " + extractStr(json, "totalDiagnoses"));
-            println("总股票数:   " + extractStr(json, "totalStocks"));
-            println("最新诊断:   " + extractStr(json, "latestDate"));
-            var decisions = extractArray(json, "decisions");
-            if (!decisions.isEmpty()) {
-                println(BOLD + "决策分布:" + RESET);
-                for (String d : decisions)
-                    println("  " + extractStr(d, "decision") + ": " + extractStr(d, "count"));
-            }
+            println("记忆条目:   " + extractStr(json, "memoryEntries"));
+            println("市场:       " + extractStr(json, "markets"));
         }
     }
 
@@ -1454,12 +1442,12 @@ public class Fa implements Runnable {
                 if (source != null) q += "&source=" + source;
                 String json = get("/sectors/trend" + q);
                 if (json == null) return;
-                var items = extractArray(json, null);
+                var items = extractArray(json, "hottest");
                 if (items.isEmpty()) { println(YELLOW + "无数据" + RESET); return; }
-                println(CYAN + BOLD + "━━━ 板块趋势 ━━━" + RESET);
+                println(CYAN + BOLD + "━━━ 板块趋势 (hottest) ━━━" + RESET);
                 for (String item : items)
-                    println("  " + extractStr(item, "name") + "  " + extractStr(item, "changePct")
-                        + "%  " + extractStr(item, "turnover"));
+                    println("  " + extractStr(item, "name") + "  热度:" + extractStr(item, "heat")
+                        + "  出现:" + extractStr(item, "appearanceDays") + "天  均涨幅:" + extractStr(item, "avgChangePct"));
             }
         }
 
@@ -1470,12 +1458,13 @@ public class Fa implements Runnable {
             @Override public void run() {
                 String json = get("/sectors/acceleration?limit=" + limit);
                 if (json == null) return;
-                var items = extractArray(json, "sectors");
+                var items = extractArray(json, "entries");
                 if (items.isEmpty()) { println(YELLOW + "无数据" + RESET); return; }
                 println(CYAN + BOLD + "━━━ 板块加速度 ━━━" + RESET);
                 for (String item : items)
-                    println("  " + extractStr(item, "name") + "  加速度: " + extractStr(item, "acceleration")
-                        + "  趋势: " + extractStr(item, "trend"));
+                    println("  " + extractStr(item, "name") + "  热度:" + extractStr(item, "heat")
+                        + " Δ:" + extractStr(item, "delta") + "  " + extractStr(item, "trend")
+                        + "  均涨:" + extractStr(item, "avgChange") + "%  连续:" + extractStr(item, "consecutiveDays") + "天");
             }
         }
     }
@@ -1582,9 +1571,10 @@ public class Fa implements Runnable {
             @Override public void run() {
                 String json = get("/data/stats");
                 if (json == null) return;
-                println(BOLD + "━━━ 采集统计 ━━━" + RESET);
-                println("总股票数: " + extractStr(json, "totalStocks"));
-                println("已采集:   " + extractStr(json, "collected") + "  最新日期: " + extractStr(json, "latestDate"));
+                println(BOLD + "━━━ K线统计 ━━━" + RESET);
+                println("股票:     " + extractStr(json, "code"));
+                println("K线条数:  " + extractStr(json, "bars"));
+                println("存储路径: " + extractStr(json, "storePath"));
             }
         }
 
@@ -1596,12 +1586,10 @@ public class Fa implements Runnable {
                 String q = code != null ? "?code=" + code : "";
                 String json = get("/data/freshness" + q);
                 if (json == null) return;
-                var items = extractArray(json, null);
-                if (items.isEmpty()) { println(YELLOW + "无数据" + RESET); return; }
                 println(BOLD + "━━━ 数据新鲜度 ━━━" + RESET);
-                for (String item : items)
-                    println("  " + extractStr(item, "code") + "  " + extractStr(item, "name")
-                        + "  最新: " + extractStr(item, "latestDate") + "  " + extractStr(item, "status"));
+                println("股票:     " + extractStr(json, "code"));
+                println("新鲜:     " + extractStr(json, "fresh"));
+                println("最新K线:  " + extractStr(json, "latestKLine") + "  (今天: " + extractStr(json, "today") + ")");
             }
         }
     }
@@ -1789,15 +1777,20 @@ public class Fa implements Runnable {
     static List<String> extractArray(String json, String key) {
         var list = new ArrayList<String>();
         if (json == null) return list;
-        int i = key != null ? json.indexOf("\"" + key + "\":[") : json.indexOf('[');
-        if (key != null && i < 0) i = json.indexOf("\"" + key + "\":["); // same
-        if (i < 0) {
-            i = json.indexOf('[');
-            if (i < 0 || json.charAt(0) != '[' && !json.substring(0, i).strip().isEmpty()) return list;
+        int i;
+        if (key != null) {
+            // 定位 "key" 后的 '['（容忍冒号后空白 — 历史缺陷：紧凑匹配 "key":[ 遇空白即失败）
+            i = json.indexOf("\"" + key + "\"");
+            if (i < 0) return list;
+            i = json.indexOf(':', i);
+            if (i < 0) return list;
+            i++;
+            while (i < json.length() && Character.isWhitespace(json.charAt(i))) i++;
+            if (i >= json.length() || json.charAt(i) != '[') return list;
         } else {
-            i = json.indexOf('[', i);
+            i = json.indexOf('[');
+            if (i < 0) return list;
         }
-        if (i < 0) return list;
         i++;
         int depth = 0, start = -1;
         for (int j = i; j < json.length(); j++) {

@@ -21,6 +21,9 @@ public final class AnalysisDiagnosisHandlers {
     private AnalysisDiagnosisHandlers() {}
 
     public static final class BatchDiagnose implements RouteHandler {
+        /** 批量诊断上限 — 每只股票一次完整 LLM 诊断，无上限可数小时+高额费用。 */
+        private static final int MAX_BATCH_DIAGNOSE = 10;
+
         private final DiagnosisEngine graph;
         private final WatchlistStore wl;
         public BatchDiagnose(@Inject DiagnosisEngine graph, @Inject WatchlistStore wl) {
@@ -29,6 +32,12 @@ public final class AnalysisDiagnosisHandlers {
         @Override public void handle(HttpContext ctx) throws Exception {
             Market m = Market.valueOf(pathVar(ctx, "market").toUpperCase());
             var stocks = wl.load(m);
+            if (stocks.size() > MAX_BATCH_DIAGNOSE) {
+                ctx.sendJson(400, Map.of("error",
+                    "自选股数量 " + stocks.size() + " 超限（最多 " + MAX_BATCH_DIAGNOSE
+                        + "）——每只一次完整 LLM 诊断，请分批或改用批量评分"));
+                return;
+            }
             String mode = queryParam(ctx, "mode");
             var results = new ArrayList<Map<String, Object>>();
             for (String code : stocks) {

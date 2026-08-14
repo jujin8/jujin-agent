@@ -73,8 +73,10 @@ public final class GraphSetup {
             engine.addInterceptor(new DiagnosisInterceptor());
             registerMarkers();
             validateGraphMarkers();
-            // FIXME: PipelineContract.validate() hangs on debate:bear_2
-            // PipelineContract.validate(engine.markerIndex().knownMarkers());
+            // 契约校验已恢复：历史 FIXME"validate() hangs on debate:bear_2"的根因是
+            // nodeContract 的 Set.of 重复 key（debate_summary 与 KEY.summary 同 key）抛
+            // IllegalArgumentException，校验线程异常死亡被误判为挂起 — 已修复去重。
+            PipelineContract.validate(registeredMarkers);
             engineReady = true;
         }
     }
@@ -105,50 +107,60 @@ public final class GraphSetup {
 
     private void registerMarkers() {
         var idx = engine.markerIndex();
-        idx.register(dataAssembler::accept,        Set.of("core:collect"));
-        idx.register(qualityGuard::accept,         Set.of("core:quality_gate"));
-        idx.register((c, n) -> assumptionExtractor.extract(c), Set.of("core:assumptions"));
-        idx.register((c, n) -> researchManager.synthesize(c),  Set.of("core:manager"));
-        idx.register((c, n) -> catalystHunter.hunt(c),         Set.of("core:catalyst"));
-        idx.register(planMaker::accept,            Set.of("core:plan"));
-        idx.register(tradePlanner::accept,         Set.of("core:trader"));
-        idx.register((c, n) -> completenessGate.check(c), Set.of("core:completeness"));
-        idx.register(pmDecider::accept,            Set.of("core:pm"));
-        idx.register((c, n) -> neutralDebate.evaluate(c, debateRounds), Set.of("core:neutral_debate"));
-        idx.register((c, n) -> observer.observe(c, debateRounds),       Set.of("core:observer"));
+        // 统一经 reg() 注册 — 同时记录已注册 marker 集合（新框架 FlowMarkerIndex
+        // 已移除 knownMarkers()，校验由本类自持集合完成）
+        reg(idx, dataAssembler::accept,        Set.of("core:collect"));
+        reg(idx, qualityGuard::accept,         Set.of("core:quality_gate"));
+        reg(idx, (c, n) -> assumptionExtractor.extract(c), Set.of("core:assumptions"));
+        reg(idx, (c, n) -> researchManager.synthesize(c),  Set.of("core:manager"));
+        reg(idx, (c, n) -> catalystHunter.hunt(c),         Set.of("core:catalyst"));
+        reg(idx, planMaker::accept,            Set.of("core:plan"));
+        reg(idx, tradePlanner::accept,         Set.of("core:trader"));
+        reg(idx, (c, n) -> completenessGate.check(c), Set.of("core:completeness"));
+        reg(idx, pmDecider::accept,            Set.of("core:pm"));
+        reg(idx, (c, n) -> neutralDebate.evaluate(c, debateRounds), Set.of("core:neutral_debate"));
+        reg(idx, (c, n) -> observer.observe(c, debateRounds),       Set.of("core:observer"));
 
         // Analysts — DAG uses short role names (e.g. "analyst:market"), not ROLE constants
-        idx.register((c, n) -> marketAnalyst.analyze(c),       Set.of("analyst:market"));
-        idx.register((c, n) -> fundamentalsAnalyst.analyze(c), Set.of("analyst:fundamentals"));
-        idx.register((c, n) -> sentimentAnalyst.analyze(c),    Set.of("analyst:sentiment"));
-        idx.register((c, n) -> newsAnalyst.analyze(c),         Set.of("analyst:news"));
-        idx.register((c, n) -> policyAnalyst.analyze(c),       Set.of("analyst:policy"));
-        idx.register((c, n) -> lockupAnalyst.analyze(c),       Set.of("analyst:lockup"));
-        idx.register((c, n) -> hotMoneyAnalyst.analyze(c),     Set.of("analyst:hot_money"));
+        reg(idx, (c, n) -> marketAnalyst.analyze(c),       Set.of("analyst:market"));
+        reg(idx, (c, n) -> fundamentalsAnalyst.analyze(c), Set.of("analyst:fundamentals"));
+        reg(idx, (c, n) -> sentimentAnalyst.analyze(c),    Set.of("analyst:sentiment"));
+        reg(idx, (c, n) -> newsAnalyst.analyze(c),         Set.of("analyst:news"));
+        reg(idx, (c, n) -> policyAnalyst.analyze(c),       Set.of("analyst:policy"));
+        reg(idx, (c, n) -> lockupAnalyst.analyze(c),       Set.of("analyst:lockup"));
+        reg(idx, (c, n) -> hotMoneyAnalyst.analyze(c),     Set.of("analyst:hot_money"));
 
         // 辩论 + 风险 — 多轮
         for (int r = 0; r < debateRounds; r++) {
             final int round = r;
-            idx.register((c, n) -> debateManager.runDebateRound("bull", round, c), Set.of("debate:bull_" + round));
-            idx.register((c, n) -> debateManager.runDebateRound("bear", round, c), Set.of("debate:bear_" + round));
+            reg(idx, (c, n) -> debateManager.runDebateRound("bull", round, c), Set.of("debate:bull_" + round));
+            reg(idx, (c, n) -> debateManager.runDebateRound("bear", round, c), Set.of("debate:bear_" + round));
         }
         for (int r = 0; r < riskRounds; r++) {
             final int round = r;
-            idx.register((c, n) -> riskDebate.runRound("aggressive", round, c),   Set.of("risk:agg_" + round));
-            idx.register((c, n) -> riskDebate.runRound("conservative", round, c), Set.of("risk:con_" + round));
-            idx.register((c, n) -> riskDebate.runRound("neutral", round, c),      Set.of("risk:neu_" + round));
+            reg(idx, (c, n) -> riskDebate.runRound("aggressive", round, c),   Set.of("risk:agg_" + round));
+            reg(idx, (c, n) -> riskDebate.runRound("conservative", round, c), Set.of("risk:con_" + round));
+            reg(idx, (c, n) -> riskDebate.runRound("neutral", round, c),      Set.of("risk:neu_" + round));
         }
     }
 
+    /** 注册 + 记录（配合新框架 FlowMarkerIndex — 不再暴露已知 marker 查询）。 */
+    private void reg(com.jujin.freeway.flow.FlowMarkerIndex idx,
+                     com.jujin.freeway.flow.TaskComponent component, Set<String> markers) {
+        idx.register(component, markers);
+        registeredMarkers.addAll(markers);
+    }
+
+    private final Set<String> registeredMarkers = new java.util.HashSet<>();
+
     private void validateGraphMarkers() {
-        var known = engine.markerIndex().knownMarkers();
         var graphMarkers = new java.util.HashSet<String>();
         for (var node : getGraph().getNodes().values()) {
             var task = node.getTask();
             if (task != null && task.isMarkerRef())
                 graphMarkers.addAll(task.getMarkerNames());
         }
-        graphMarkers.removeAll(known);
+        graphMarkers.removeAll(registeredMarkers);
         if (!graphMarkers.isEmpty())
             throw new IllegalStateException(
                 "JSON graph references markers with no registered handler: " + graphMarkers

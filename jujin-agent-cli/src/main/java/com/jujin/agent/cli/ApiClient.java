@@ -108,7 +108,13 @@ public final class ApiClient {
                         double pe, double pb, double peTtm) {}
 
     public static Quote quote(String code) {
-        var json = get("/quote/" + code);
+        // 路由修复：美/港股此前恒打 CN 路径（/quote/）→ 404/错数据
+        String market = code.matches("^0\\d{4}$") ? "HK"
+            : code.matches("^[A-Za-z]{1,5}$") ? "US" : "CN";
+        String path = "CN".equals(market)
+            ? "/quote/" + code
+            : "/" + market.toLowerCase() + "/quote/" + code;
+        var json = get(path);
         if (json == null) return null;
         try {
             var o = JsonUtils.parseObject(json);
@@ -347,17 +353,23 @@ public final class ApiClient {
         var json = get("/memory");
         if (json == null) return List.of();
         try {
-            var arr = JsonUtils.parseArray(json);
+            // 后端返回 {count, entries:[...]}，条目字段为 ticker（契约错位修复：
+            // 旧实现按根数组 + code 解析 → 恒空）
+            var o = JsonUtils.parseObject(json);
+            if (o == null) return List.of();
+            var arr = o.getArray("entries");
+            if (arr == null) arr = JsonUtils.parseArray(json);
             var list = new ArrayList<MemoryItem>(arr != null ? arr.size() : 0);
             if (arr == null) return list;
             for (int i = 0; i < arr.size(); i++) {
-                var o = arr.getObject(i);
-                if (o == null) continue;
+                var it = arr.getObject(i);
+                if (it == null) continue;
                 list.add(new MemoryItem(
-                    nvl(o.getString("code")), nvl(o.getString("investStyle")),
-                    nvl(o.getString("decision")), nvlInt(o.getInt("confidence")),
-                    nvl(o.getString("date")), o.getBoolean("pending") != null && o.getBoolean("pending"),
-                    nvl(o.getString("rawReturn")), nvl(o.getString("reflection"))));
+                    firstNonBlank(it.getString("ticker"), it.getString("code")),
+                    nvl(it.getString("investStyle")),
+                    nvl(it.getString("decision")), nvlInt(it.getInt("confidence")),
+                    nvl(it.getString("date")), it.getBoolean("pending") != null && it.getBoolean("pending"),
+                    nvl(it.getString("rawReturn")), nvl(it.getString("reflection"))));
             }
             return list;
         } catch (Exception e) { return List.of(); }
@@ -445,16 +457,30 @@ public final class ApiClient {
         return parseDiagResult(json);
     }
 
+    /**
+     * 解析诊断结果 — 兼容两种后端形态（契约错位修复）：
+     * <ol>
+     *   <li>同步端点 /api/analysis/{code}：record 形态 — ticker/tickerName + analystReports 数组</li>
+     *   <li>缓存/最新端点 /api/analysis/{code}/latest：map 形态 — code/name + analystReports JSON 字符串</li>
+     * </ol>
+     */
     private static DiagResult parseDiagResult(String json) {
         try {
             var o = JsonUtils.parseObject(json);
             if (o == null) return null;
-            // Parse analyst reports (stored as JSON string)
+            // Parse analyst reports — 数组或 JSON 字符串
             var analysts = new ArrayList<DiagAnalyst>();
-            var reportsStr = o.getString("analystReports");
-            if (reportsStr != null && !reportsStr.isBlank()) {
+            Object reportsObj = o.get("analystReports");
+            if (reportsObj instanceof com.jujin.freeway.commons.json.JsonArray arr) {
+                for (int i = 0; i < arr.size(); i++) {
+                    var ro = arr.getObject(i);
+                    if (ro != null) analysts.add(new DiagAnalyst(
+                        nvl(ro.getString("role")), nvl(ro.getString("summary")),
+                        nvl(ro.getString("sentiment")), nvlInt(ro.getInt("confidence"))));
+                }
+            } else if (reportsObj instanceof String s && !s.isBlank()) {
                 try {
-                    var arr = JsonUtils.parse(reportsStr);
+                    var arr = JsonUtils.parse(s);
                     if (arr instanceof com.jujin.freeway.commons.json.JsonArray a) {
                         for (int i = 0; i < a.size(); i++) {
                             var ro = a.getObject(i);
@@ -465,8 +491,11 @@ public final class ApiClient {
                     }
                 } catch (Exception ignored) {}
             }
+            // record 形态: ticker/tickerName；map 形态: code/name
+            String code = firstNonBlank(o.getString("ticker"), o.getString("code"));
+            String name = firstNonBlank(o.getString("tickerName"), o.getString("name"));
             return new DiagResult(
-                nvl(o.getString("code")), nvl(o.getString("name")), nvl(o.getString("date")),
+                code, name, nvl(o.getString("date")),
                 nvl(o.getString("decision")), nvlInt(o.getInt("confidence")),
                 nvlInt(o.getInt("position")), nvl(o.getString("reasoning")),
                 analysts,
@@ -475,14 +504,24 @@ public final class ApiClient {
         } catch (Exception e) { return null; }
     }
 
+    private static String firstNonBlank(String a, String b) {
+        return a != null && !a.isBlank() ? a : (b != null ? b : "");
+    }
+
     // ── K-line ───────────────────────────────────────────────
 
     public record KLineBar(String date, double open, double high, double low,
                             double close, long volume, double amount) {}
 
     public static List<KLineBar> kline(String code, String market) {
+        return kline(code, market, 200);
+    }
+
+    public static List<KLineBar> kline(String code, String market, int bars) {
+        // 后端路由：/api/us/kline/{ticker}、/api/hk/kline/{code}（契约错位修复：
+        // 旧代码拼 /us/quote/{code}/kline 对美/港股恒 404）
         var prefix = "CN".equals(market) ? "" : "/" + market.toLowerCase();
-        var json = get(prefix + "/quote/" + code + "/kline?bars=200");
+        var json = get(prefix + "/kline/" + code + "?bars=" + bars);
         if (json == null) return List.of();
         var list = new ArrayList<KLineBar>();
         for (var o : array(json, null)) list.add(new KLineBar(
@@ -579,15 +618,24 @@ public final class ApiClient {
 
     // ── Metrics ───────────────────────────────────────────────
 
-    public record SysMetrics(int analysisCount, int debateRounds, int riskRounds) {}
+    public record SysMetrics(long diagnosisTotal, long diagnosisSuccess, long diagnosisFailed,
+                              long tokensUsed, String estimatedCost) {}
 
     public static SysMetrics metrics() {
         var json = get("/metrics");
         if (json == null) return null;
         try {
+            // 后端结构 {diagnosis:{total,success,failed,...}, llm:{tokensUsed,estimatedCost}, ...}
+            // （契约错位修复：旧解析 analysis_count/debate_rounds 等键不存在 → 恒 0）
             var o = JsonUtils.parseObject(json);
-            return new SysMetrics(nvlInt(o.getInt("analysis_count")),
-                nvlInt(o.getInt("debate_rounds")), nvlInt(o.getInt("risk_rounds")));
+            var diag = o != null ? o.getObject("diagnosis") : null;
+            var llm = o != null ? o.getObject("llm") : null;
+            return new SysMetrics(
+                diag != null && diag.get("total") != null ? ((Number) diag.get("total")).longValue() : 0,
+                diag != null && diag.get("success") != null ? ((Number) diag.get("success")).longValue() : 0,
+                diag != null && diag.get("failed") != null ? ((Number) diag.get("failed")).longValue() : 0,
+                llm != null && llm.get("tokensUsed") != null ? ((Number) llm.get("tokensUsed")).longValue() : 0,
+                llm != null ? String.valueOf(llm.get("estimatedCost")) : "");
         } catch (Exception e) { return null; }
     }
 

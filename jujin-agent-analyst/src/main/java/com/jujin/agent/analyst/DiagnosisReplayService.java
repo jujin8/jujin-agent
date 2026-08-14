@@ -29,6 +29,13 @@ public final class DiagnosisReplayService {
     private static final Logger LOG = LoggerFactory.getLogger(DiagnosisReplayService.class);
     private static final int FORWARD_DAYS = 5;
 
+    /**
+     * 单次重放最大诊断交易日数 — LLM 重放成本防护：
+     * 每交易日一次完整 39 节点 DAG ≈ 30 次付费 LLM 调用，30 天 ≈ 900 次。
+     * 超出部分跳过并告警（避免 /api/backtest/{code} 无成本上限地跑数月）。
+     */
+    private static final int MAX_REPLAY_DAYS = 30;
+
     private final DiagnosisEngine diagnosisGraph;
     private final KlineStore klineStore;
     private final FundamentalsClient fundClient;
@@ -96,9 +103,16 @@ public final class DiagnosisReplayService {
         int total = 0, wins = 0, losses = 0;
         double sumReturn = 0, sumWin = 0, sumLoss = 0;
 
+        // 成本上限：只对范围内前 MAX_REPLAY_DAYS 个交易日跑 LLM 诊断
+        int replayed = 0;
         for (int i = 0; i < tradingDays.size(); i++) {
             LocalDate date = tradingDays.get(i);
             if (date.isBefore(from) || date.isAfter(to)) continue;
+            if (replayed >= MAX_REPLAY_DAYS) {
+                LOG.warn("LLM replay capped at {} trading days for {} — remaining days skipped "
+                    + "(成本防护：每交易日约 30 次 LLM 调用)", MAX_REPLAY_DAYS, code);
+                break;
+            }
 
             // Need enough future trading days for forward check
             int fwdIdx = i + FORWARD_DAYS;
@@ -116,6 +130,7 @@ public final class DiagnosisReplayService {
                 LOG.warn("Backtest failed for {} on {}: {}", code, date, e.getMessage());
                 continue;
             }
+            replayed++;
             Decision dec = signal.decision();
 
             // Forward return
@@ -123,18 +138,23 @@ public final class DiagnosisReplayService {
             BigDecimal exit = exitBar.close();
             BigDecimal ret = exit.subtract(entry).divide(entry, 4, RoundingMode.HALF_UP);
 
+            // 胜负判定：BUY/OVERWEIGHT 涨为赢、SELL/UNDERWEIGHT 跌为赢；
+            // HOLD 只在实际上涨时计赢（修复"HOLD 恒判赢"导致的胜率虚高），
+            // 平盘既不算赢也不算输（中性观察）。
             boolean win;
+            boolean neutral = false;
             if (dec == Decision.BUY || dec == Decision.OVERWEIGHT) {
                 win = ret.signum() > 0;
             } else if (dec == Decision.SELL || dec == Decision.UNDERWEIGHT) {
                 win = ret.signum() < 0;
             } else {
-                win = ret.signum() >= 0; // HOLD — price didn't fall
+                win = ret.signum() > 0;      // HOLD — 仅上涨算正确
+                neutral = ret.signum() == 0; // 平盘中性
             }
 
             total++;
             if (win) { wins++; sumWin += ret.doubleValue(); }
-            else { losses++; sumLoss += ret.doubleValue(); }
+            else if (!neutral) { losses++; sumLoss += ret.doubleValue(); }
             sumReturn += ret.doubleValue();
 
             results.add(new BacktestResult(date, dec,

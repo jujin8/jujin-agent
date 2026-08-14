@@ -50,8 +50,6 @@ public final class KLineVolumeFix {
 
                 var bars = klineStore.query(code, Market.CN, Period.DAILY,
                     java.time.LocalDate.ofEpochDay(0), java.time.LocalDate.now().plusDays(1));
-                if (bars.size() < 40) continue;
-
                 if (bars.size() < 50) continue;
                 long[] vols = bars.stream().mapToLong(KLineBar::volume).toArray();
 

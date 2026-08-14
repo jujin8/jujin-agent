@@ -15,6 +15,8 @@ import com.jujin.freeway.ioc.annotation.Inject;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import java.time.LocalDate;
+
 
 /**
  * Catalysts hunter — scans all analyst reports for hidden catalysts and
@@ -53,8 +55,11 @@ public final class CatalystHunter {
         var input = new StringBuilder(
             identity != null ? AnalystBase.anchor(identity, info)
                              : AnalystBase.anchor(name, code));
-        // Ground the LLM in current date and latest known report dates
-        input.append("当前日期: ").append(java.time.LocalDate.now())
+        // Ground the LLM in the diagnosis date and latest known report dates.
+        // asOf 前视防护：回测/历史模式注入诊断日，而不是今天。
+        LocalDate asOf = ctx.getAs(KEY.BACKTEST_DATE);
+        if (asOf == null) asOf = java.time.LocalDate.now();
+        input.append("当前日期: ").append(asOf)
             .append("。请据此判断哪些财报已发布、哪些尚未发布。\n\n");
         // Pass latest fundamentals data so LLM can see actual report dates
         var session = ci.dataSession();

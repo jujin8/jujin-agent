@@ -5,7 +5,10 @@ import com.jujin.agent.analyst.InvestStyleProfile;
 import com.jujin.agent.analyst.LlmClient;
 import com.jujin.agent.data.Market;
 import com.jujin.agent.analyst.SearchRouter;
+import com.jujin.agent.data.store.DataSession;
 import com.jujin.freeway.commons.json.JsonObject;
+
+import java.time.LocalDate;
 
 /**
  * Base for analysts that enrich context via {@link Tools#preSearch}.
@@ -25,12 +28,15 @@ public abstract class AnalystPreSearch extends AnalystBase {
 
     @Override
     protected JsonObject callLlm(String context, String name, Market market) throws Exception {
-        // Extract code and style for cache key
-        String code = currentSession != null ? currentSession.code() : name;
-        int ttl = InvestStyleProfile.of(currentInvestStyle).searchCacheTtlMinutes();
-        String enriched = Tools.preSearch(currentStore, code, currentInvestStyle, ttl,
+        // Extract code and style for cache key（线程绑定上下文，见 AnalystBase.SESSION_CTX）
+        DataSession session = currentSession();
+        String code = session != null ? session.code() : name;
+        String style = currentInvestStyle();
+        LocalDate asOf = currentAsOf();  // 回测/历史模式非 null — 新鲜度与缓存键以 asOf 为基准
+        int ttl = InvestStyleProfile.of(style).searchCacheTtlMinutes();
+        String enriched = Tools.preSearch(currentStore(), code, style, ttl,
             searchRouter, node(), name != null ? name : "",
-            preSearchQuery1(), preSearchQuery2(), market)
+            preSearchQuery1(), preSearchQuery2(), market, asOf)
             + "\n\n" + context;
         return fastLlm.chatStructured(prompt(market), enriched);
     }

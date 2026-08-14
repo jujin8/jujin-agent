@@ -14,6 +14,9 @@ import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.List;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
 /**
  * A-stock limit-up / limit-down board data client (打板层).
  *
@@ -24,6 +27,8 @@ import java.util.List;
  * Non-trading days return empty lists (push2ex data=null).
  */
 public final class DabanClient {
+
+    private static final Logger LOG = LoggerFactory.getLogger(DabanClient.class);
 
     private static final String PUSH2EX_BASE = "https://push2ex.eastmoney.com";
     private static final String ZTB_UT = "7eea3edcaed734bea9cbfc24409ed989";
@@ -42,7 +47,15 @@ public final class DabanClient {
     // ═══════════════════════════════════════════════════════════
     // 按日缓存 — 打板池/情绪按交易日各一份，失败也标记（避免批量评分
     // 对每只股票重复请求东财；东财不可达时首只股票触发重试后全部快速降级）
+    //
+    // 并发语义（修复历史缺陷）：旧实现用"先 add attempted 再请求"，并发批量时
+    // 后到者直接拿空（多数股票空数据），且失败当日永久标记。现改为
+    // "每日期 in-flight future"：并发调用共享同一次请求并等待结果；
+    // 失败进入冷却窗口（10 分钟），窗口内快速返回空，窗口后可重试。
     // ═══════════════════════════════════════════════════════════
+
+    /** 失败冷却 — 避免对不可达数据源反复轰炸，同时允许短暂故障恢复后重试。 */
+    private static final long FAILURE_COOLDOWN_MS = 10 * 60 * 1000L;
 
     private final java.util.concurrent.ConcurrentHashMap<String, List<ZTEntry>> ztCache =
         new java.util.concurrent.ConcurrentHashMap<>();
@@ -56,12 +69,64 @@ public final class DabanClient {
         new java.util.concurrent.ConcurrentHashMap<>();
     private final java.util.concurrent.ConcurrentHashMap<String, Sentiment> sentimentCache =
         new java.util.concurrent.ConcurrentHashMap<>();
-    private final java.util.Set<String> ztAttempted = java.util.concurrent.ConcurrentHashMap.newKeySet();
-    private final java.util.Set<String> zbAttempted = java.util.concurrent.ConcurrentHashMap.newKeySet();
-    private final java.util.Set<String> dtAttempted = java.util.concurrent.ConcurrentHashMap.newKeySet();
-    private final java.util.Set<String> yztAttempted = java.util.concurrent.ConcurrentHashMap.newKeySet();
-    private final java.util.Set<String> thsAttempted = java.util.concurrent.ConcurrentHashMap.newKeySet();
-    private final java.util.Set<String> sentimentAttempted = java.util.concurrent.ConcurrentHashMap.newKeySet();
+    private final java.util.concurrent.ConcurrentHashMap<String, java.util.concurrent.CompletableFuture<List<ZTEntry>>> ztInFlight =
+        new java.util.concurrent.ConcurrentHashMap<>();
+    private final java.util.concurrent.ConcurrentHashMap<String, java.util.concurrent.CompletableFuture<List<ZBEntry>>> zbInFlight =
+        new java.util.concurrent.ConcurrentHashMap<>();
+    private final java.util.concurrent.ConcurrentHashMap<String, java.util.concurrent.CompletableFuture<List<DTEntry>>> dtInFlight =
+        new java.util.concurrent.ConcurrentHashMap<>();
+    private final java.util.concurrent.ConcurrentHashMap<String, java.util.concurrent.CompletableFuture<List<YZTEntry>>> yztInFlight =
+        new java.util.concurrent.ConcurrentHashMap<>();
+    private final java.util.concurrent.ConcurrentHashMap<String, java.util.concurrent.CompletableFuture<List<ThsLimitUpEntry>>> thsInFlight =
+        new java.util.concurrent.ConcurrentHashMap<>();
+    private final java.util.concurrent.ConcurrentHashMap<String, java.util.concurrent.CompletableFuture<Sentiment>> sentimentInFlight =
+        new java.util.concurrent.ConcurrentHashMap<>();
+    private final java.util.concurrent.ConcurrentHashMap<String, Long> failedAt =
+        new java.util.concurrent.ConcurrentHashMap<>();
+
+    @FunctionalInterface
+    private interface PoolFetcher<T> { List<T> fetch() throws Exception; }
+
+    /**
+     * 按日缓存 + 并发去重 + 失败冷却的通用入口。
+     * 并发调用共享同一 in-flight future（等待结果而非拿空）；失败记录冷却时间。
+     */
+    private <T> List<T> poolByDate(String date,
+                                   java.util.concurrent.ConcurrentHashMap<String, List<T>> cache,
+                                   java.util.concurrent.ConcurrentHashMap<String,
+                                       java.util.concurrent.CompletableFuture<List<T>>> inFlight,
+                                   PoolFetcher<T> fetcher) throws IOException, InterruptedException {
+        var cached = cache.get(date);
+        if (cached != null) return cached;
+        Long lastFail = failedAt.get(date);
+        if (lastFail != null && System.currentTimeMillis() - lastFail < FAILURE_COOLDOWN_MS) {
+            return List.of();  // 冷却窗口内快速降级，不再请求
+        }
+        var fut = inFlight.computeIfAbsent(date,
+            d -> java.util.concurrent.CompletableFuture.supplyAsync(() -> {
+                try {
+                    var out = List.copyOf(fetcher.fetch());
+                    cache.put(d, out);
+                    return out;
+                } catch (Exception e) {
+                    throw new java.util.concurrent.CompletionException(e);
+                }
+            }));
+        try {
+            return fut.join();
+        } catch (java.util.concurrent.CompletionException ce) {
+            Throwable c = ce.getCause() != null ? ce.getCause() : ce;
+            inFlight.remove(date);
+            failedAt.put(date, System.currentTimeMillis());
+            if (c instanceof IOException io) throw io;
+            if (c instanceof InterruptedException ie) {
+                Thread.currentThread().interrupt();
+                throw ie;
+            }
+            if (c instanceof RuntimeException re) throw re;
+            throw new IOException(c);
+        }
+    }
 
     // ═══════════════════════════════════════════════════════════
     // 涨停池
@@ -77,23 +142,21 @@ public final class DabanClient {
 
     /** Fetch 涨停池 (limit-up pool). date=YYYYMMDD. 结果按日缓存。 */
     public List<ZTEntry> fetchZTPool(String date) throws IOException, InterruptedException {
-        var cached = ztCache.get(date);
-        if (cached != null) return cached;
-        if (!ztAttempted.add(date)) return List.of(); // 本日已尝试（成功或失败），不再重复请求
-        var raw = fetchPush2ex("getTopicZTPool", "fbt:asc", date);
-        List<ZTEntry> out = new ArrayList<>();
-        for (var p : raw) {
-            out.add(new ZTEntry(
-                str(p, "c"), str(p, "n"), dbl(p, "p", 1000),
-                round(dbl(p, "zdp", 1), 2), dbl(p, "amount", 1),
-                dbl(p, "ltsz", 1), round(dbl(p, "hs", 1), 2),
-                intv(p, "lbc"),
-                fmtTime(intv(p, "fbt")), fmtTime(intv(p, "lbt")),
-                dbl(p, "fund", 1), intv(p, "zbc"),
-                str(p, "hybk"), formatZtStat(p.getObject("zttj"))));
-        }
-        ztCache.put(date, out);
-        return out;
+        return poolByDate(date, ztCache, ztInFlight, () -> {
+            var raw = fetchPush2ex("getTopicZTPool", "fbt:asc", date);
+            List<ZTEntry> out = new ArrayList<>();
+            for (var p : raw) {
+                out.add(new ZTEntry(
+                    str(p, "c"), str(p, "n"), dbl(p, "p", 1000),
+                    round(dbl(p, "zdp", 1), 2), dbl(p, "amount", 1),
+                    dbl(p, "ltsz", 1), round(dbl(p, "hs", 1), 2),
+                    intv(p, "lbc"),
+                    fmtTime(intv(p, "fbt")), fmtTime(intv(p, "lbt")),
+                    dbl(p, "fund", 1), intv(p, "zbc"),
+                    str(p, "hybk"), formatZtStat(p.getObject("zttj"))));
+            }
+            return out;
+        });
     }
 
     // ═══════════════════════════════════════════════════════════
@@ -109,22 +172,20 @@ public final class DabanClient {
 
     /** Fetch 炸板池 (limit-up opened). date=YYYYMMDD. 结果按日缓存。 */
     public List<ZBEntry> fetchZBPool(String date) throws IOException, InterruptedException {
-        var cached = zbCache.get(date);
-        if (cached != null) return cached;
-        if (!zbAttempted.add(date)) return List.of();
-        var raw = fetchPush2ex("getTopicZBPool", "fbt:asc", date);
-        List<ZBEntry> out = new ArrayList<>();
-        for (var p : raw) {
-            out.add(new ZBEntry(
-                str(p, "c"), str(p, "n"), dbl(p, "p", 1000),
-                dbl(p, "ztp", 1000), round(dbl(p, "zdp", 1), 2),
-                round(dbl(p, "hs", 1), 2), fmtTime(intv(p, "fbt")),
-                intv(p, "zbc"), round(dbl(p, "zf", 1), 2),
-                round(dbl(p, "zs", 1), 2), str(p, "hybk"),
-                formatZtStat(p.getObject("zttj"))));
-        }
-        zbCache.put(date, out);
-        return out;
+        return poolByDate(date, zbCache, zbInFlight, () -> {
+            var raw = fetchPush2ex("getTopicZBPool", "fbt:asc", date);
+            List<ZBEntry> out = new ArrayList<>();
+            for (var p : raw) {
+                out.add(new ZBEntry(
+                    str(p, "c"), str(p, "n"), dbl(p, "p", 1000),
+                    dbl(p, "ztp", 1000), round(dbl(p, "zdp", 1), 2),
+                    round(dbl(p, "hs", 1), 2), fmtTime(intv(p, "fbt")),
+                    intv(p, "zbc"), round(dbl(p, "zf", 1), 2),
+                    round(dbl(p, "zs", 1), 2), str(p, "hybk"),
+                    formatZtStat(p.getObject("zttj"))));
+            }
+            return out;
+        });
     }
 
     // ═══════════════════════════════════════════════════════════
@@ -141,21 +202,19 @@ public final class DabanClient {
 
     /** Fetch 跌停池 (limit-down pool). date=YYYYMMDD. 结果按日缓存。 */
     public List<DTEntry> fetchDTPool(String date) throws IOException, InterruptedException {
-        var cached = dtCache.get(date);
-        if (cached != null) return cached;
-        if (!dtAttempted.add(date)) return List.of();
-        var raw = fetchPush2ex("getTopicDTPool", "fund:asc", date);
-        List<DTEntry> out = new ArrayList<>();
-        for (var p : raw) {
-            out.add(new DTEntry(
-                str(p, "c"), str(p, "n"), dbl(p, "p", 1000),
-                round(dbl(p, "zdp", 1), 2), round(dbl(p, "hs", 1), 2),
-                objDbl(p, "pe"), dbl(p, "fund", 1),
-                fmtTime(intv(p, "lbt")), objDbl(p, "fba"),
-                intv(p, "days"), intv(p, "oc"), str(p, "hybk")));
-        }
-        dtCache.put(date, out);
-        return out;
+        return poolByDate(date, dtCache, dtInFlight, () -> {
+            var raw = fetchPush2ex("getTopicDTPool", "fund:asc", date);
+            List<DTEntry> out = new ArrayList<>();
+            for (var p : raw) {
+                out.add(new DTEntry(
+                    str(p, "c"), str(p, "n"), dbl(p, "p", 1000),
+                    round(dbl(p, "zdp", 1), 2), round(dbl(p, "hs", 1), 2),
+                    objDbl(p, "pe"), dbl(p, "fund", 1),
+                    fmtTime(intv(p, "lbt")), objDbl(p, "fba"),
+                    intv(p, "days"), intv(p, "oc"), str(p, "hybk")));
+            }
+            return out;
+        });
     }
 
     // ═══════════════════════════════════════════════════════════
@@ -171,21 +230,19 @@ public final class DabanClient {
 
     /** Fetch 昨日涨停池 (yesterday's limit-up today performance). date=YYYYMMDD. 结果按日缓存。 */
     public List<YZTEntry> fetchYesterdayZTPool(String date) throws IOException, InterruptedException {
-        var cached = yztCache.get(date);
-        if (cached != null) return cached;
-        if (!yztAttempted.add(date)) return List.of();
-        var raw = fetchPush2ex("getYesterdayZTPool", "zs:desc", date);
-        List<YZTEntry> out = new ArrayList<>();
-        for (var p : raw) {
-            out.add(new YZTEntry(
-                str(p, "c"), str(p, "n"), dbl(p, "p", 1000),
-                round(dbl(p, "zdp", 1), 2), round(dbl(p, "hs", 1), 2),
-                round(dbl(p, "zf", 1), 2), round(dbl(p, "zs", 1), 2),
-                fmtTime(intv(p, "yfbt")), intv(p, "ylbc"),
-                str(p, "hybk"), formatZtStat(p.getObject("zttj"))));
-        }
-        yztCache.put(date, out);
-        return out;
+        return poolByDate(date, yztCache, yztInFlight, () -> {
+            var raw = fetchPush2ex("getYesterdayZTPool", "zs:desc", date);
+            List<YZTEntry> out = new ArrayList<>();
+            for (var p : raw) {
+                out.add(new YZTEntry(
+                    str(p, "c"), str(p, "n"), dbl(p, "p", 1000),
+                    round(dbl(p, "zdp", 1), 2), round(dbl(p, "hs", 1), 2),
+                    round(dbl(p, "zf", 1), 2), round(dbl(p, "zs", 1), 2),
+                    fmtTime(intv(p, "yfbt")), intv(p, "ylbc"),
+                    str(p, "hybk"), formatZtStat(p.getObject("zttj"))));
+            }
+            return out;
+        });
     }
 
     // ═══════════════════════════════════════════════════════════
@@ -205,33 +262,48 @@ public final class DabanClient {
     public Sentiment calcSentiment(String date) {
         var cached = sentimentCache.get(date);
         if (cached != null) return cached;
-        if (!sentimentAttempted.add(date)) return null;
+        Long lastFail = failedAt.get(date);
+        if (lastFail != null && System.currentTimeMillis() - lastFail < FAILURE_COOLDOWN_MS) {
+            return null;  // 冷却窗口内快速降级
+        }
+        var fut = sentimentInFlight.computeIfAbsent(date,
+            d -> java.util.concurrent.CompletableFuture.supplyAsync(() -> {
+                try {
+                    var zt = fetchZTPool(date);
+                    var zb = fetchZBPool(date);
+                    var dt = fetchDTPool(date);
+                    if (zt.isEmpty() && zb.isEmpty() && dt.isEmpty()) return null;
+
+                    int ztN = zt.size(), zbN = zb.size();
+                    double breakRate = (ztN + zbN) > 0
+                        ? Math.round(zbN * 1000.0 / (ztN + zbN)) / 10.0 : 0;
+
+                    // 连板梯队
+                    var ladder = new java.util.TreeMap<Integer, Integer>();
+                    for (var s : zt) {
+                        int days = Math.max(1, s.limitDays());
+                        ladder.put(days, ladder.getOrDefault(days, 0) + 1);
+                    }
+                    int maxHeight = ladder.isEmpty() ? 0 : ladder.lastKey();
+
+                    var sb = new StringBuilder();
+                    for (var e : ladder.entrySet())
+                        sb.append(e.getKey()).append("板:").append(e.getValue()).append("家 ");
+
+                    Sentiment s = new Sentiment(date, ztN, zbN, dt.size(), breakRate, maxHeight, sb.toString().trim());
+                    sentimentCache.put(date, s);
+                    return s;
+                } catch (Exception e) {
+                    throw new java.util.concurrent.CompletionException(e);
+                }
+            }));
         try {
-            var zt = fetchZTPool(date);
-            var zb = fetchZBPool(date);
-            var dt = fetchDTPool(date);
-            if (zt.isEmpty() && zb.isEmpty() && dt.isEmpty()) return null;
-
-            int ztN = zt.size(), zbN = zb.size();
-            double breakRate = (ztN + zbN) > 0
-                ? Math.round(zbN * 1000.0 / (ztN + zbN)) / 10.0 : 0;
-
-            // 连板梯队
-            var ladder = new java.util.TreeMap<Integer, Integer>();
-            for (var s : zt) {
-                int days = Math.max(1, s.limitDays());
-                ladder.put(days, ladder.getOrDefault(days, 0) + 1);
-            }
-            int maxHeight = ladder.isEmpty() ? 0 : ladder.lastKey();
-
-            var sb = new StringBuilder();
-            for (var e : ladder.entrySet())
-                sb.append(e.getKey()).append("板:").append(e.getValue()).append("家 ");
-
-            Sentiment s = new Sentiment(date, ztN, zbN, dt.size(), breakRate, maxHeight, sb.toString().trim());
-            sentimentCache.put(date, s);
-            return s;
-        } catch (Exception e) {
+            return fut.join();
+        } catch (java.util.concurrent.CompletionException ce) {
+            Throwable c = ce.getCause() != null ? ce.getCause() : ce;
+            sentimentInFlight.remove(date);
+            failedAt.put(date, System.currentTimeMillis());
+            LOG.warn("calcSentiment failed for {}: {}", date, c.toString());
             return null;
         }
     }
@@ -254,22 +326,19 @@ public final class DabanClient {
      * 可用于与东财涨停池联动：东财给"谁涨停了"，同花顺给"为什么涨停"。
      */
     public List<ThsLimitUpEntry> fetchThsLimitUp(String date) throws IOException, InterruptedException {
-        var cached = thsCache.get(date);
-        if (cached != null) return cached;
-        if (!thsAttempted.add(date)) return List.of();
-        String url = THS_LIMIT_UP_URL
-            + "?page=1&limit=200"
-            + "&field=199112,10,9001,330323,330324,330325,9002,330329,133971,133970,1968584,3475914,9003,9004"
-            + "&filter=HS,GEM2STAR&order_field=330324&order_type=0&date=" + date;
-        var req = HttpRequest.newBuilder().uri(URI.create(url))
-            .timeout(Duration.ofSeconds(10))
-            .header("User-Agent", DataUtils.UA)
-            .GET().build();
-        var resp = http.send(req);
-        if (resp.statusCode() != 200) return List.of();
-        var out = parseThsLimitUp(resp.body());
-        thsCache.put(date, out);
-        return out;
+        return poolByDate(date, thsCache, thsInFlight, () -> {
+            String url = THS_LIMIT_UP_URL
+                + "?page=1&limit=200"
+                + "&field=199112,10,9001,330323,330324,330325,9002,330329,133971,133970,1968584,3475914,9003,9004"
+                + "&filter=HS,GEM2STAR&order_field=330324&order_type=0&date=" + date;
+            var req = HttpRequest.newBuilder().uri(URI.create(url))
+                .timeout(Duration.ofSeconds(10))
+                .header("User-Agent", DataUtils.UA)
+                .GET().build();
+            var resp = http.send(req);
+            if (resp.statusCode() != 200) return List.of();
+            return parseThsLimitUp(resp.body());
+        });
     }
 
     private List<ThsLimitUpEntry> parseThsLimitUp(String body) {

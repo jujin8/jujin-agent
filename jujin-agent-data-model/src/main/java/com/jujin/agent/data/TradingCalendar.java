@@ -60,31 +60,79 @@ public final class TradingCalendar {
         LocalDate.of(2027, 5, 1), LocalDate.of(2027, 5, 2), LocalDate.of(2027, 5, 3),     // 五一
         LocalDate.of(2027, 6, 9), LocalDate.of(2027, 6, 10), LocalDate.of(2027, 6, 11),   // 端午
         LocalDate.of(2027, 10, 1), LocalDate.of(2027, 10, 2), LocalDate.of(2027, 10, 3), // 国庆
-        LocalDate.of(2027, 10, 4), LocalDate.of(2027, 10, 5), LocalDate.of(2027, 10, 6)
+        LocalDate.of(2027, 10, 4), LocalDate.of(2027, 10, 5), LocalDate.of(2027, 10, 6),
+
+        // 2028（端午/中秋经农历天文历法精确换算）
+        LocalDate.of(2028, 1, 1), LocalDate.of(2028, 1, 2), LocalDate.of(2028, 1, 3),   // 元旦
+        LocalDate.of(2028, 1, 26), LocalDate.of(2028, 1, 27), LocalDate.of(2028, 1, 28), // 春节
+        LocalDate.of(2028, 1, 29), LocalDate.of(2028, 1, 30), LocalDate.of(2028, 1, 31),
+        LocalDate.of(2028, 4, 4), LocalDate.of(2028, 4, 5), LocalDate.of(2028, 4, 6),     // 清明
+        LocalDate.of(2028, 5, 1), LocalDate.of(2028, 5, 2), LocalDate.of(2028, 5, 3),     // 五一
+        LocalDate.of(2028, 5, 28),  // 端午（五月初五，农历天文历法精确换算；调休安排以官方公布为准）
+        LocalDate.of(2028, 10, 1), LocalDate.of(2028, 10, 2), LocalDate.of(2028, 10, 3), // 国庆（10/3 亦为中秋）
+        LocalDate.of(2028, 10, 4), LocalDate.of(2028, 10, 5), LocalDate.of(2028, 10, 6),
+
+        // 2029（端午/中秋经农历天文历法精确换算）
+        LocalDate.of(2029, 1, 1), LocalDate.of(2029, 1, 2), LocalDate.of(2029, 1, 3),   // 元旦
+        LocalDate.of(2029, 2, 13), LocalDate.of(2029, 2, 14), LocalDate.of(2029, 2, 15), // 春节
+        LocalDate.of(2029, 2, 16), LocalDate.of(2029, 2, 17), LocalDate.of(2029, 2, 18),
+        LocalDate.of(2029, 4, 4), LocalDate.of(2029, 4, 5), LocalDate.of(2029, 4, 6),     // 清明
+        LocalDate.of(2029, 5, 1), LocalDate.of(2029, 5, 2), LocalDate.of(2029, 5, 3),     // 五一
+        LocalDate.of(2029, 6, 16),  // 端午（五月初五）
+        LocalDate.of(2029, 9, 22),  // 中秋（八月十五）
+        LocalDate.of(2029, 10, 1), LocalDate.of(2029, 10, 2), LocalDate.of(2029, 10, 3), // 国庆
+        LocalDate.of(2029, 10, 4), LocalDate.of(2029, 10, 5), LocalDate.of(2029, 10, 6)
     );
 
-    // US major holidays (NYSE) — static for common ones
-    private static final Set<LocalDate> US_HOLIDAYS = Set.of(
-        // 2024
-        LocalDate.of(2024, 1, 1),   // New Year
-        LocalDate.of(2024, 7, 4),   // Independence Day
-        LocalDate.of(2024, 12, 25), // Christmas
+    /**
+     * US major holidays (NYSE) — 规则生成 2024-2030，替代旧表（每年仅 3 个假日，
+     * 缺 MLK/感恩节/劳动节等）。NYSE 规则：假日落周六→周五休市、周日→周一休市。
+     */
+    private static final Set<LocalDate> US_HOLIDAYS = buildUsHolidays(2024, 2030);
 
-        // 2025
-        LocalDate.of(2025, 1, 1),
-        LocalDate.of(2025, 7, 4),
-        LocalDate.of(2025, 12, 25),
+    private static Set<LocalDate> buildUsHolidays(int fromYear, int toYear) {
+        var set = new java.util.HashSet<LocalDate>();
+        for (int y = fromYear; y <= toYear; y++) {
+            usAdd(set, LocalDate.of(y, 1, 1));                        // New Year
+            usAdd(set, nthWeekday(y, 1, DayOfWeek.MONDAY, 3));        // MLK Day
+            usAdd(set, nthWeekday(y, 2, DayOfWeek.MONDAY, 3));        // Presidents Day
+            usAdd(set, goodFriday(y));                                // Good Friday
+            usAdd(set, LocalDate.of(y, 5, 31)
+                .with(java.time.temporal.TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))); // Memorial Day
+            usAdd(set, LocalDate.of(y, 6, 19));                       // Juneteenth
+            usAdd(set, LocalDate.of(y, 7, 4));                        // Independence Day
+            usAdd(set, nthWeekday(y, 9, DayOfWeek.MONDAY, 1));        // Labor Day
+            usAdd(set, nthWeekday(y, 11, DayOfWeek.THURSDAY, 4));     // Thanksgiving
+            usAdd(set, LocalDate.of(y, 12, 25));                      // Christmas
+        }
+        return Set.copyOf(set);
+    }
 
-        // 2026
-        LocalDate.of(2026, 1, 1),
-        LocalDate.of(2026, 7, 4),
-        LocalDate.of(2026, 12, 25),
+    /** NYSE 顺延规则：周六 → 周五；周日 → 周一。 */
+    private static void usAdd(Set<LocalDate> set, LocalDate h) {
+        switch (h.getDayOfWeek()) {
+            case SATURDAY -> set.add(h.minusDays(1));
+            case SUNDAY -> set.add(h.plusDays(1));
+            default -> set.add(h);
+        }
+    }
 
-        // 2027
-        LocalDate.of(2027, 1, 1),
-        LocalDate.of(2027, 7, 4),
-        LocalDate.of(2027, 12, 25)
-    );
+    /** 某月第 n 个星期几。 */
+    private static LocalDate nthWeekday(int year, int month, DayOfWeek dow, int n) {
+        LocalDate first = LocalDate.of(year, month, 1);
+        int offset = (dow.getValue() - first.getDayOfWeek().getValue() + 7) % 7;
+        return first.plusDays(offset + (n - 1) * 7L);
+    }
+
+    /** 复活节（Anonymous Gregorian 算法）前 2 天 = Good Friday。 */
+    private static LocalDate goodFriday(int year) {
+        int a = year % 19, b = year / 100, c = year % 100;
+        int d = b / 4, e = b % 4, f = (b + 8) / 25, g = (b - f + 1) / 3;
+        int h = (19 * a + b - d - g + 15) % 30, i = c / 4, k = c % 4;
+        int l = (32 + 2 * e + 2 * i - h - k) % 7, m = (a + 11 * h + 22 * l) / 451;
+        int month = (h + l - 7 * m + 114) / 31, day = ((h + l - 7 * m + 114) % 31) + 1;
+        return LocalDate.of(year, month, day).minusDays(2);
+    }
 
     // HK major holidays (HKEX) — static for common ones
     private static final Set<LocalDate> HK_HOLIDAYS = Set.of(

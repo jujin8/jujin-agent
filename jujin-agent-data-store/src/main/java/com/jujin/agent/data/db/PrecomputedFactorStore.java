@@ -132,10 +132,12 @@ public final class PrecomputedFactorStore {
         WHERE code = :code AND as_of = :as_of""";
 
     private final Database db;
+    private final java.nio.file.Path appDir;
 
     @Inject
-    public PrecomputedFactorStore(DatabaseHub hub) {
+    public PrecomputedFactorStore(DatabaseHub hub, @com.jujin.freeway.ioc.annotation.Inject("appDir") java.nio.file.Path appDir) {
         this.db = hub.get("precomputed");
+        this.appDir = appDir;
         ensureTables();
     }
 
@@ -236,10 +238,18 @@ public final class PrecomputedFactorStore {
         }
     }
 
+    /**
+     * 预计算库 JDBC URL — 与 IoC appDir 统一派生（修复：旧实现硬编码 user.home，
+     * 与 AppModule 注册的 precomputed 库双处硬编码，改一处漏一处即静默写错库）。
+     * DB_CLOSE_DELAY=-1: 连接池空闲销毁与直连批次关闭的竞态会让会话数归零触发关库。
+     */
+    public static String jdbcUrl(java.nio.file.Path appDir) {
+        return "jdbc:h2:file:" + appDir.resolve("store/precomputed")
+            + ";AUTO_SERVER=TRUE;DB_CLOSE_DELAY=-1;MODE=MySQL;TRACE_LEVEL_FILE=0";
+    }
+
     private String dbUrl() {
-        return "jdbc:h2:file:" + System.getProperty("user.home")
-            // DB_CLOSE_DELAY=-1: 连接池空闲销毁与直连批次关闭的竞态会让会话数归零触发关库
-            + "/.jujin-agent/store/precomputed;AUTO_SERVER=TRUE;DB_CLOSE_DELAY=-1;MODE=MySQL;TRACE_LEVEL_FILE=0";
+        return jdbcUrl(appDir);
     }
 
     // ═══════════════════════════════════════════════════════════════
@@ -552,7 +562,7 @@ public final class PrecomputedFactorStore {
             if (!first) sb.append(',');
             first = false;
             sb.append('"').append(jsonEscape(e.getKey())).append("\":")
-              .append(String.format(Locale.US, "%.2f", e.getValue()));
+              .append(String.format(Locale.US, "%.6f", e.getValue()));
         }
         sb.append('}');
         return sb.toString();
@@ -713,12 +723,6 @@ public final class PrecomputedFactorStore {
             double benchmarkChange,
             String sectorHeatJson) {}
 
-    public record StockMetaEntity(
-            boolean isSt,
-            boolean tradeable,
-            boolean liquid,
-            double closePrice,
-            double openPrice) {}
 
     /** 价格查询结果。 */
     public record PriceRow(double closePrice, double openPrice) {}

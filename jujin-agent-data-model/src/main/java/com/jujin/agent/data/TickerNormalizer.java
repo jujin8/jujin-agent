@@ -74,10 +74,15 @@ public final class TickerNormalizer {
 
     // ── Market prefix for external APIs ───────────────────────
 
-    /** Returns "sh" for Shanghai, "sz" for Shenzhen, "bj" for Beijing. */
+    /**
+     * Returns "sh" for Shanghai, "sz" for Shenzhen, "bj" for Beijing.
+     * 修复北交所误判：43x/83x/87x/88x 与 920xxx（北交所新代码段）此前被归为
+     * sz/sh — 影响腾讯 qualified code 与板块分类。
+     */
     public static String marketPrefix(String code) {
-        if (code.startsWith("6") || code.startsWith("9")) return "sh";
-        if (code.startsWith("8")) return "bj";
+        if (code.startsWith("920")) return "bj";
+        if (code.startsWith("4") || code.startsWith("8")) return "bj";
+        if (code.startsWith("6") || code.startsWith("9")) return "sh";  // 600/601/603… + 900 沪B
         return "sz";
     }
 

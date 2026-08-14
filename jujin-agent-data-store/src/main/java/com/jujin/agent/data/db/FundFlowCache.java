@@ -61,6 +61,26 @@ public final class FundFlowCache extends JsonlCacheBase {
         return Optional.empty();
     }
 
+    /** Latest fund flow date（文件按日期追加，只读尾行）。Empty if no cache file. */
+    public Optional<LocalDate> latestDate(String code) {
+        Path f = file(code);
+        if (!Files.exists(f)) return Optional.empty();
+        try (var lines = Files.lines(f)) {
+            String last = null;
+            var it = lines.iterator();
+            while (it.hasNext()) {
+                String line = it.next().strip();
+                if (!line.isBlank()) last = line;
+            }
+            if (last != null) {
+                JsonObject obj = JsonUtils.parseObject(last);
+                String ds = obj.getString("date");
+                if (ds != null) return Optional.of(LocalDate.parse(ds));
+            }
+        } catch (Exception ignored) {}
+        return Optional.empty();
+    }
+
     /** Query fund flow data as-of a specific date. */
     public List<String> query(String code, LocalDate asOf) {
         var results = new ArrayList<String>();

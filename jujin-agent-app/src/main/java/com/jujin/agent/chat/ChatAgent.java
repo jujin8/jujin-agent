@@ -40,6 +40,9 @@ public final class ChatAgent {
     private final ChatMemory chatMemory;
     private final DiagnosisStoreV2 diagnosisStore;
 
+    /** 供历史/清空端点访问会话存储。 */
+    public ChatMemory memory() { return chatMemory; }
+
     @com.jujin.freeway.ioc.annotation.Inject
     public ChatAgent(
         IntentClassifier intentClassifier,
@@ -71,7 +74,9 @@ public final class ChatAgent {
     public ChatResponse chat(String userId, String userMessage) {
         String sessionId = chatMemory.getOrCreateSession(userId);
 
-        LOG.info("Chat request from user {}, session {}: {}", userId, sessionId, userMessage);
+        // 日志注入防护：用户消息含换行可伪造日志行 — 只记单行摘要
+        LOG.info("Chat request from user {}, session {}: {}", userId, sessionId,
+            userMessage != null ? userMessage.replaceAll("[\r\n]+", " ") : "null");
 
         // 保存用户消息到历史
         chatMemory.addMessage(sessionId, ChatMessage.user(userMessage));
@@ -101,8 +106,8 @@ public final class ChatAgent {
             return response;
 
         } catch (Exception e) {
-            LOG.error("Error processing chat message: {}", e.getMessage(), e);
-            String errorMsg = "抱歉，处理您的消息时出现错误：" + e.getMessage();
+            LOG.error("Error processing chat message", e);
+            String errorMsg = "抱歉，处理您的消息时出现错误，请稍后重试。";
             chatMemory.addMessage(sessionId, ChatMessage.assistant(errorMsg));
             return ChatResponse.error(errorMsg);
         }

@@ -271,14 +271,18 @@ public final class PipelineContract {
                 try { round = Integer.parseInt(dm.substring(underscore + 1)); }
                 catch (NumberFormatException e) { return Contract.empty(); }
 
-                var produces = Set.of(
-                    KEY.debate_argument(side, round),
-                    KEY.debate_conviction(side, round),
-                    KEY.debate_confidence(side, round),
-                    KEY.debate_sentiment(side, round),
-                    KEY.debate_summary(side, round),
-                    KEY.summary(dm),
-                    KEY.sentiment(dm));
+                // 去重：debate_summary(side,round) 与 KEY.summary(dm) 生成同一 key
+                // （"bear_2_summary"）— 历史 FIXME "validate() hangs on debate:bear_2" 的根因：
+                // 原 Set.of 遇重复元素抛 IllegalArgumentException，校验线程异常死亡，
+                // 调用方误判为挂起。显式 add 容忍重复（同一 key 声明两次语义不变）。
+                var produces = new HashSet<String>(7);
+                produces.add(KEY.debate_argument(side, round));
+                produces.add(KEY.debate_conviction(side, round));
+                produces.add(KEY.debate_confidence(side, round));
+                produces.add(KEY.debate_sentiment(side, round));
+                produces.add(KEY.debate_summary(side, round));
+                produces.add(KEY.summary(dm));
+                produces.add(KEY.sentiment(dm));
 
                 // 第一轮读 thesis; 后续轮读对方上一轮产出
                 var consumes = new HashSet<>(Set.of(KEY.THESIS, KEY.THESIS_CONFLICTS,
@@ -312,14 +316,15 @@ public final class PipelineContract {
                 try { round = Integer.parseInt(rm.substring(4)); }
                 catch (NumberFormatException e) { return Contract.empty(); }
 
-                var produces = Set.of(
-                    KEY.risk_argument(stance, round),
-                    KEY.risk_position(stance, round),
-                    KEY.risk_confidence(stance, round),
-                    KEY.risk_sentiment(stance, round),
-                    KEY.risk_summary(stance, round),
-                    KEY.summary(rm),
-                    KEY.sentiment(rm));
+                // 显式 add 去重（防御 stance 短名与全名 key 重叠 — 与 debate 节点同类问题）
+                var produces = new HashSet<String>(7);
+                produces.add(KEY.risk_argument(stance, round));
+                produces.add(KEY.risk_position(stance, round));
+                produces.add(KEY.risk_confidence(stance, round));
+                produces.add(KEY.risk_sentiment(stance, round));
+                produces.add(KEY.risk_summary(stance, round));
+                produces.add(KEY.summary(rm));
+                produces.add(KEY.sentiment(rm));
 
                 var consumes = new HashSet<>(Set.of(
                     KEY.VOLATILITY_METRICS,

@@ -16,7 +16,8 @@ running() {
 }
 
 health() {
-    curl -sf http://localhost:8080/healthz >/dev/null 2>&1
+    local port="$(cat "$DATA_DIR/runtime/agent.port" 2>/dev/null || echo 8080)"
+    curl -sf "http://localhost:$port/healthz" >/dev/null 2>&1
 }
 
 # ── build ────────────────────────────────────────────────

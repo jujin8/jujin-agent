@@ -44,6 +44,17 @@ public final class SectorHeatService {
     private final ConcurrentHashMap<String, Double> heatFactorCache = new ConcurrentHashMap<>();
     private volatile LocalDate heatFactorCacheDate;
 
+    // ── asOf 历史快照（回测/预计算前视防护） ──────────────────────
+    /** 文件内容懒加载缓存（历史快照按行定位用）。 */
+    private final ConcurrentHashMap<String, List<String>> fileLinesCache = new ConcurrentHashMap<>();
+    /** 文件 → 每行日期索引。 */
+    private final ConcurrentHashMap<String, LocalDate[]> fileDatesCache = new ConcurrentHashMap<>();
+    /** asOf → 合并后的历史板块热度（有界窗口，预计算按日顺序访问）。 */
+    private final ConcurrentHashMap<LocalDate, Map<String, SectorEntry>> heatAsOfCache = new ConcurrentHashMap<>();
+    /** asOf|code → 匹配结果（有界，随 heatAsOfCache 窗口清理）。 */
+    private final ConcurrentHashMap<String, Double> heatFactorCacheAsOf = new ConcurrentHashMap<>();
+    private static final int ASOF_WINDOW_DAYS = 40;
+
     @Inject
     public SectorHeatService(@Inject("appDir") Path baseDir,
                               StockInfoIndex stockInfoIndex,
@@ -83,6 +94,53 @@ public final class SectorHeatService {
         Double cached = heatFactorCache.get(code);
         if (cached != null) return cached;
 
+        double v = matchBest(code, heat);
+        heatFactorCache.put(code, v);
+        return v;
+    }
+
+    /**
+     * 获取某只股票在指定日期的板块热度因子 [0.0~1.0] — 历史快照，asOf 前视防护。
+     *
+     * <p>从各板块 JSONL 中取 date ≤ asOf 的最后一条快照（文件按交易日追加）。
+     * 无历史快照时回退最新快照（与 {@link #getStockSectorHeat(String)} 一致）。
+     *
+     * <p>修复：此前 SECTOR_HEAT/MOMENTUM_LEADERSHIP 恒用"最新"快照计算历史日期因子
+     * —— 未来数据进入历史因子，且"预计算当天"不同则同日期因子值不同（破坏复现性）。
+     */
+    public double getStockSectorHeat(String code, LocalDate asOf) {
+        if (asOf == null) return getStockSectorHeat(code);
+        Map<String, SectorEntry> heat = heatAsOfCache.computeIfAbsent(asOf, this::loadHeatAsOf);
+        if (heat.isEmpty()) return getStockSectorHeat(code);  // 无历史快照 → 回退最新
+        String key = asOf + "|" + code;
+        Double cached = heatFactorCacheAsOf.get(key);
+        if (cached != null) return cached;
+        double v = matchBest(code, heat);
+        heatFactorCacheAsOf.put(key, v);
+        pruneAsOfCaches(asOf);
+        return v;
+    }
+
+    /** 有界窗口清理：只保留最近窗口的 asOf 快照与因子（预计算按日顺序访问）。 */
+    private void pruneAsOfCaches(LocalDate asOf) {
+        if (heatAsOfCache.size() <= 32) return;
+        LocalDate cutoff = asOf.minusDays(ASOF_WINDOW_DAYS);
+        heatAsOfCache.keySet().removeIf(d -> d.isBefore(cutoff));
+        // 因子键格式 "asOf|code" — 清掉所有 asOf 早于 cutoff 的条目（修复：旧实现
+        // 只匹配 cutoff 当天前缀，更早日期因子无限累积）
+        heatFactorCacheAsOf.keySet().removeIf(k -> {
+            int sep = k.indexOf('|');
+            if (sep < 0) return false;
+            try {
+                return LocalDate.parse(k.substring(0, sep)).isBefore(cutoff);
+            } catch (Exception e) {
+                return false;
+            }
+        });
+    }
+
+    /** 单股匹配：概念标签 → 板块名，取最优板块涨跌幅。 */
+    private double matchBest(String code, Map<String, SectorEntry> heat) {
         var tags = loadConceptTags(code);
         double bestChange = 0;
         if (tags != null && !tags.isEmpty()) {
@@ -93,16 +151,26 @@ public final class SectorHeatService {
                 }
             }
         }
-        heatFactorCache.put(code, bestChange);
         return bestChange;
     }
 
+    /** 获取指定日期的板块热力全景（asOf 历史快照；asOf=null 时取最新）。 */
+    public Map<String, Object> getHeatMapAsOf(LocalDate asOf) {
+        var heat = asOf == null ? getLatestHeat() : heatAsOfCache.computeIfAbsent(asOf, this::loadHeatAsOf);
+        String dateStr = asOf != null ? asOf.toString()
+            : (heatDate != null ? heatDate.toString() : "");
+        return buildHeatMap(heat, dateStr);
+    }
 
     /** 获取当前板块热力全景（用于外部查询和展示）。 */
     public Map<String, Object> getHeatMap() {
-        var heat = getLatestHeat();
+        return buildHeatMap(getLatestHeat(), heatDate != null ? heatDate.toString() : "");
+    }
+
+    /** 板块热度全景序列化（最新/历史快照共用）。 */
+    private static Map<String, Object> buildHeatMap(Map<String, SectorEntry> heat, String dateStr) {
         var result = new LinkedHashMap<String, Object>();
-        result.put("date", heatDate != null ? heatDate.toString() : "");
+        result.put("date", dateStr);
         List<Map<String, Object>> list = new ArrayList<>();
         for (var e : heat.entrySet()) {
             var m = new LinkedHashMap<String, Object>();
@@ -228,6 +296,89 @@ public final class SectorHeatService {
     /** 板块快照数据签名（文件名:大小:mtime 拼接）— 供外部作因子数据依赖指纹。 */
     public String sectorSignature() {
         return currentSectorSignature();
+    }
+
+    /**
+     * 加载 date ≤ asOf 的板块热度快照（历史前视防护）。
+     * 每个文件取"最后一条 date ≤ asOf"的行解析，多文件按最新日期合并。
+     * 文件内容与行日期索引懒加载缓存；结果按 asOf 缓存（有界）。
+     */
+    private Map<String, SectorEntry> loadHeatAsOf(LocalDate asOf) {
+        Map<String, SectorEntry> best = Map.of();
+        LocalDate bestDate = null;
+
+        var dir = marketDir.toFile();
+        if (!dir.exists() || !dir.isDirectory()) return best;
+        var files = dir.listFiles((d, n) -> n.endsWith(".jsonl"));
+        if (files == null || files.length == 0) return best;
+
+        for (var f : files) {
+            try {
+                LocalDate[] dates = fileDatesCache.computeIfAbsent(f.getName(), this::indexFileDates);
+                if (dates == null) continue;
+                int idx = lastDateAtOrBefore(dates, asOf);
+                if (idx < 0) continue;
+                var lines = fileLinesCache.computeIfAbsent(f.getName(), this::readAllLinesLazy);
+                if (lines == null || idx >= lines.size()) continue;
+                var line = lines.get(idx).strip();
+                if (line.isBlank()) continue;
+
+                var obj = JsonUtils.parseObject(line);
+                var dateStr = obj.getString("date");
+                if (dateStr == null) continue;
+                var date = LocalDate.parse(dateStr);
+                if (date.isAfter(asOf)) continue;  // 索引与内容不一致时的防御
+
+                var snapshot = obj.getArray("snapshot");
+                if (snapshot == null || snapshot.isEmpty()) continue;
+                var parsed = parseSnapshot(snapshot);
+                if (bestDate == null || date.isAfter(bestDate)
+                        || (date.equals(bestDate) && parsed.size() > best.size())) {
+                    best = parsed;
+                    bestDate = date;
+                }
+            } catch (Exception e) {
+                LOG.warn("Failed to load sector heat asOf {} from {}: {}", asOf, f.getName(), e.getMessage());
+            }
+        }
+        return best;
+    }
+
+    /** 每行日期索引：从 JSON 行提取 "date":"YYYY-MM-DD"（解析失败的行标 null，跳过）。 */
+    private LocalDate[] indexFileDates(String name) {
+        var lines = fileLinesCache.computeIfAbsent(name, this::readAllLinesLazy);
+        if (lines == null || lines.isEmpty()) return null;
+        var dates = new LocalDate[lines.size()];
+        for (int i = 0; i < lines.size(); i++) {
+            var line = lines.get(i);
+            int di = line.indexOf("\"date\":\"");
+            if (di < 0) continue;
+            int start = di + 8;
+            if (start + 10 > line.length()) continue;
+            try {
+                dates[i] = LocalDate.parse(line.substring(start, start + 10));
+            } catch (Exception ignored) {
+                // 单行坏数据不拖垮整个文件
+            }
+        }
+        return dates;
+    }
+
+    private List<String> readAllLinesLazy(String name) {
+        try {
+            return Files.readAllLines(marketDir.resolve(name));
+        } catch (Exception e) {
+            LOG.warn("Failed to read sector file {}: {}", name, e.getMessage());
+            return null;
+        }
+    }
+
+    /** 最后一条 date ≤ asOf 的行下标；无则 -1（文件按交易日追加，从尾部线性扫）。 */
+    private static int lastDateAtOrBefore(LocalDate[] dates, LocalDate asOf) {
+        for (int i = dates.length - 1; i >= 0; i--) {
+            if (dates[i] != null && !dates[i].isAfter(asOf)) return i;
+        }
+        return -1;
     }
 
     private String currentSectorSignature() {

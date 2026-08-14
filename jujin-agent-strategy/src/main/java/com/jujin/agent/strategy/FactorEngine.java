@@ -372,9 +372,9 @@ public final class FactorEngine {
         // 资金流
         computeFlow(code, asOf, f, fundFlowAsOf);
 
-        // 板块热度（内存操作，极快）
+        // 板块热度（内存操作，极快）— asOf 历史快照，避免未来数据进历史因子
         try {
-            double heat = sectorHeatService.getStockSectorHeat(code);
+            double heat = sectorHeatService.getStockSectorHeat(code, asOf);
             if (heat > 0) f.put(Factor.SECTOR_HEAT, heat * 100);
         } catch (Exception ignored) {}
 
@@ -397,7 +397,7 @@ public final class FactorEngine {
         if (s != null && s.n >= 20) {
             double stockChg = momentumRaw20(s);
             double sectorChg = 0;
-            try { sectorChg = sectorHeatService.getStockSectorHeat(code); } catch (Exception ignored) {}
+            try { sectorChg = sectorHeatService.getStockSectorHeat(code, asOf); } catch (Exception ignored) {}
             double leadership = stockChg - sectorChg;
             f.put(Factor.MOMENTUM_LEADERSHIP, clamp((leadership + 0.15) / 0.30 * 100));
         }

@@ -57,11 +57,22 @@ public final class ChatHandlers {
         public void handle(HttpContext ctx) throws Exception {
             String userId = ctx.queryParam("userId").orElse("default");
 
-            // TODO: 实现历史获取
-            ctx.sendJson(200, Map.of(
-                "userId", userId,
-                "sessions", java.util.List.of()
-            ));
+            // 返回用户全部会话（最新在前），每会话带消息列表（上限 100）
+            var sessions = chatAgent.memory().sessionsOf(userId);
+            var out = new java.util.ArrayList<Map<String, Object>>();
+            for (var s : sessions) {
+                var msgs = new java.util.ArrayList<Map<String, Object>>();
+                for (var m : chatAgent.memory().getMessages(s.sessionId())) {
+                    msgs.add(Map.of("role", m.role(), "content", m.content()));
+                }
+                out.add(Map.of(
+                    "sessionId", s.sessionId(),
+                    "createdAt", s.createdAt().toString(),
+                    "lastActiveAt", s.lastActiveAt().toString(),
+                    "messageCount", s.messageCount(),
+                    "messages", msgs));
+            }
+            ctx.sendJson(200, Map.of("userId", userId, "sessions", out));
         }
     }
 
@@ -78,9 +89,18 @@ public final class ChatHandlers {
         @Override
         public void handle(HttpContext ctx) throws Exception {
             String sessionId = ctx.queryParam("sessionId").orElse("");
-
-            // TODO: 实现会话清空
-            ctx.sendJson(200, Map.of("success", true));
+            if (sessionId.isBlank()) {
+                // 未指定 sessionId 时按 userId 清空其当前会话
+                String userId = ctx.queryParam("userId").orElse("default");
+                sessionId = chatAgent.memory().sessionOfUser(userId);
+                if (sessionId == null) {
+                    ctx.sendJson(200, Map.of("success", true, "cleared", 0));
+                    return;
+                }
+            }
+            int count = chatAgent.memory().getMessages(sessionId).size();
+            chatAgent.memory().clearSession(sessionId);
+            ctx.sendJson(200, Map.of("success", true, "cleared", count));
         }
     }
 

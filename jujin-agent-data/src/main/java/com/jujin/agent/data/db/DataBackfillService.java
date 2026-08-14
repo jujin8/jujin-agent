@@ -267,9 +267,11 @@ public final class DataBackfillService {
             if (latest.isPresent() && !latest.get().isBefore(LocalDate.now().minusDays(1))) return;
         }
 
-        // 走 DataFeed 的适配器优先级链 + 健康感知路由
-        // MootdxKLineAdapter(TCP) → SinaKLineAdapter(HTTP) → DbKLineAdapter(缓存)
-        var items = dataFeed.fetch(DataTopic.KLINE_DAILY, code, Market.CN);
+        // 走 DataFeed 的适配器优先级链 + 健康感知路由。
+        // 排除 db-kline（本地缓存适配器）：否则只要本地有窗口内数据链就停在缓存，
+        // 网络刷新永不执行（历史缺陷：回填永不刷新陈旧数据）。
+        // MootdxKLineAdapter(TCP) → SinaKLineAdapter(HTTP) → ...
+        var items = dataFeed.fetch(DataTopic.KLINE_DAILY, code, Market.CN, Set.of(com.jujin.agent.data.adapter.DbKLineAdapter.NAME));
         if (items.isEmpty()) {
             // 全部适配器失败, Baidu HTTP 兜底
             var bars = baiduKLineClient.fetch(code);
@@ -287,7 +289,7 @@ public final class DataBackfillService {
         } else {
             if (latest.isPresent() && !latest.get().isBefore(LocalDate.now().minusDays(7))) return;
         }
-        var items = dataFeed.fetch(DataTopic.KLINE_WEEKLY, code, Market.CN);
+        var items = dataFeed.fetch(DataTopic.KLINE_WEEKLY, code, Market.CN, Set.of(com.jujin.agent.data.adapter.DbKLineAdapter.NAME));
         if (items.isEmpty()) derivePeriodFromDaily(code, KlineStore.Period.WEEKLY);
     }
 
@@ -300,7 +302,7 @@ public final class DataBackfillService {
         } else {
             if (latest.isPresent() && !latest.get().isBefore(LocalDate.now().minusDays(30))) return;
         }
-        var items = dataFeed.fetch(DataTopic.KLINE_MONTHLY, code, Market.CN);
+        var items = dataFeed.fetch(DataTopic.KLINE_MONTHLY, code, Market.CN, Set.of(com.jujin.agent.data.adapter.DbKLineAdapter.NAME));
         if (items.isEmpty()) derivePeriodFromDaily(code, KlineStore.Period.MONTHLY);
     }
 

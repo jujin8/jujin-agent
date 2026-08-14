@@ -8,7 +8,6 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
 import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 
 /**
@@ -27,11 +26,19 @@ public abstract class JsonlCacheBase {
     /** 单文件超过该大小后滚动归档（缓存类可安全重建，旧数据进 .1 归档）。 */
     private static final long MAX_FILE_SIZE_BYTES = 100L * 1024 * 1024;
 
-    private final ExecutorService writeExecutor = Executors.newSingleThreadExecutor(r -> {
-        var t = new Thread(r, getClass().getSimpleName() + "-writer");
-        t.setDaemon(true);  // Don't block JVM shutdown
-        return t;
-    });
+    /**
+     * 串行写执行器 — 有界队列（10K）+ CallerRunsPolicy 背压：
+     * 采集突发时调用方（虚拟线程）代为执行而非无限堆积内存（历史缺陷：无界队列）。
+     */
+    private final ExecutorService writeExecutor = new java.util.concurrent.ThreadPoolExecutor(
+        1, 1, 0L, java.util.concurrent.TimeUnit.MILLISECONDS,
+        new java.util.concurrent.ArrayBlockingQueue<>(10_000),
+        r -> {
+            var t = new Thread(r, getClass().getSimpleName() + "-writer");
+            t.setDaemon(true);  // Don't block JVM shutdown
+            return t;
+        },
+        new java.util.concurrent.ThreadPoolExecutor.CallerRunsPolicy());
 
     /**
      * Append content to a file asynchronously in a serialized manner.
@@ -45,7 +52,13 @@ public abstract class JsonlCacheBase {
 
         writeExecutor.submit(() -> {
             try {
-                rollIfNeeded(file);
+                try {
+                    rollIfNeeded(file);
+                } catch (IOException rollErr) {
+                    // 滚动失败（另一进程占用/权限）— 不丢本次数据，仍追加到原文件
+                    LOG.warn("{} roll failed for {} ({}), appending anyway",
+                        getClass().getSimpleName(), file.getFileName(), rollErr.getMessage());
+                }
                 Files.writeString(file, content,
                     StandardOpenOption.CREATE,
                     StandardOpenOption.APPEND);

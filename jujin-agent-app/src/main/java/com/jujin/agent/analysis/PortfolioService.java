@@ -60,8 +60,8 @@ public final class PortfolioService {
         load();
     }
 
-    /** Execute a diagnosis result as a trade. */
-    public Trade execute(DiagnosisResult result, BigDecimal currentPrice, Market market) {
+    /** Execute a diagnosis result as a trade. 加锁：并发 execute（双标签页）会丢更新/CME。 */
+    public synchronized Trade execute(DiagnosisResult result, BigDecimal currentPrice, Market market) {
         if (result == null || currentPrice == null) return null;
 
         int positionPct = result.position() != null ? result.position().intValue() : 0;
@@ -116,7 +116,7 @@ public final class PortfolioService {
         return trade;
     }
 
-    public PortfolioState state() {
+    public synchronized PortfolioState state() {
         BigDecimal holdingsValue = BigDecimal.ZERO;
         for (var entry : holdings.entrySet()) {
             int totalShares = entry.getValue().stream().mapToInt(Holding::shares).sum();

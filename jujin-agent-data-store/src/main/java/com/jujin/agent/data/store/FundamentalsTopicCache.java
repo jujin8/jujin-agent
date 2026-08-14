@@ -36,12 +36,21 @@ public final class FundamentalsTopicCache implements TopicCache {
             var ref = session.asOfDate() != null ? session.asOfDate() : LocalDate.now();
             var content = finDataStore.query(session.code(), ref);
             if (content.isBlank()) return List.of();
+            // 新鲜度修复：时间戳用最新财报日期（≤ref），而非读取时刻 —
+            // 旧实现 Instant.now() 使基本面缓存恒"新鲜"，FUNDAMENTAL(30d) 档位形同虚设。
+            var ts = finDataStore.latestDate(session.code(), ref)
+                .map(FundamentalsTopicCache::atDay)
+                .orElseGet(Instant::now);
             return List.of(new DataItem(DataCategory.FUNDAMENTALS,
                 "financials", "local-fundamentals", 8,
-                Instant.now(), session.code(), content));
+                ts, session.code(), content));
         } catch (Exception e) {
             LOG.debug("FinDataStore load failed for {}: {}", session.code(), e.getMessage());
             return List.of();
         }
+    }
+
+    private static Instant atDay(LocalDate d) {
+        return d.atStartOfDay(java.time.ZoneId.systemDefault()).toInstant();
     }
 }

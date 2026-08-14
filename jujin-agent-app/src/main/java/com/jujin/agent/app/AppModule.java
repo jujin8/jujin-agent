@@ -14,6 +14,8 @@ import com.jujin.freeway.http.route.Route;
 import com.jujin.freeway.http.sse.SseEmitter;
 import com.jujin.freeway.http.staticfile.StaticResourceMount;
 import com.jujin.freeway.ioc.*;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import java.nio.file.Path;
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -23,6 +25,8 @@ import java.util.Map;
  * SSE event bridge, static file serving, global health checks, config initialization.
  */
 public final class AppModule implements ModuleEx {
+
+    private static final Logger LOG = LoggerFactory.getLogger(AppModule.class);
 
     /** SSE 广播器 — 每客户端串行队列 + 虚拟线程消费者（同步发送不阻塞发布线程）。 */
     static final SseBroadcaster SSE = new SseBroadcaster();
@@ -36,10 +40,11 @@ public final class AppModule implements ModuleEx {
         // 市场快照库: store/market.mv.db → daily_chunk/market_context
         //   （回测热数据，按交易日打包 BLOB，独立 compact，避免与因子库互相污染）
         String appDir = System.getProperty("user.home") + "/.jujin-agent/store";
+        // 与 PrecomputedFactorStore.dbUrl 同源派生（appDir/store/precomputed），避免双处硬编码漂移
         var precomputedDb = DatabaseBuilder.from(
             PoolConfig.defaults(
-                "jdbc:h2:file:" + appDir
-                    + "/precomputed;AUTO_SERVER=TRUE;DB_CLOSE_DELAY=-1;MODE=MySQL;TRACE_LEVEL_FILE=0",
+                com.jujin.agent.data.db.PrecomputedFactorStore.jdbcUrl(
+                    java.nio.file.Path.of(System.getProperty("user.home"), ".jujin-agent")),
                 "sa", ""))
             .build();
         binder.contribute(NamedDatabase.class)
@@ -101,6 +106,8 @@ public final class AppModule implements ModuleEx {
         // ── SSE event stream ────────────────────────────────
         // 广播统一走 SseBroadcaster（每客户端串行队列 + 虚拟线程），
         // 慢客户端不再阻塞发布线程（回测执行线程/诊断线程）。
+        // 心跳由框架 SseEmitter 自带（15s `: ping`）+ 单一心跳任务承担；
+        // 连接线程只做轻量自检等待（历史缺陷：N 连接 × 各自 15s 广播心跳 = O(N²) 放大）。
         binder.contribute(Route.class).add(
             Route.get("/api/events/stream", ctx -> {
                 SseEmitter emitter = null;
@@ -108,11 +115,8 @@ public final class AppModule implements ModuleEx {
                     emitter = ctx.sse();
                     SSE.register(emitter);
                     SSE.broadcast("{\"type\":\"connected\"}");
-                    while (!Thread.currentThread().isInterrupted()) {
-                        Thread.sleep(15000);
-                        // 客户端断开后消费者线程会清理注册 — 自检退出，避免心跳线程泄漏
-                        if (!SSE.isRegistered(emitter)) break;
-                        SSE.broadcast("{\"type\":\"heartbeat\"}");
+                    while (!Thread.currentThread().isInterrupted() && SSE.isRegistered(emitter)) {
+                        Thread.sleep(5000);
                     }
                 } catch (Exception ignored) {
                     // Client disconnected or server shutting down
@@ -321,13 +325,13 @@ public final class AppModule implements ModuleEx {
         );
 
         // ── Unified error handling (freeway 1.3.8: ErrorHandler) ──
-        // 框架默认 handler 优先(413/415/400), 其余异常统一 500 JSON
+        // 框架默认 handler 优先(413/415/400), 其余异常统一 500 JSON。
+        // 注意：响应只回固定文案，不泄漏内部异常消息（路径/DB/上游细节），详情进日志。
         binder.contribute(ErrorHandler.class)
             .add(ErrorHandlers.defaultHandler())
             .add((resp, ex) -> {
-                var msg = Map.of("error",
-                    ex.getMessage() != null ? ex.getMessage() : "internal error");
-                resp.sendJson(500, msg);
+                LOG.error("Unhandled error in HTTP handler", ex);
+                resp.sendJson(500, Map.of("error", "internal error"));
                 return true;
             });
 
