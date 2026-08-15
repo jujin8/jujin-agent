@@ -109,7 +109,10 @@ public final class MarketDailyStore {
         return "jdbc:h2:file:" + baseDir.resolve("store/market")
             // DB_CLOSE_DELAY=-1: 最后一个连接关闭后保持数据库打开，
             // 避免连接池空闲销毁与直连批次关闭竞态触发关库（实测 writer 因此死锁）
-            + ";AUTO_SERVER=TRUE;DB_CLOSE_DELAY=-1;MODE=MySQL;TRACE_LEVEL_FILE=0";
+            // LOCK_TIMEOUT=10000: 采集/回测并发锁等待放宽；WRITE_DELAY=1000: 每日采集批量写减 fsync
+            // CACHE_SIZE=65536: 64MB 页面缓存（回测热路径按交易日读打包 BLOB，读密集）
+            + ";AUTO_SERVER=TRUE;DB_CLOSE_DELAY=-1;MODE=MySQL;TRACE_LEVEL_FILE=0"
+            + ";LOCK_TIMEOUT=10000;WRITE_DELAY=1000;CACHE_SIZE=65536";
     }
 
     private void ensureTables() {

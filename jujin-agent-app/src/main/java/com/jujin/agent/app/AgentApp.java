@@ -23,11 +23,23 @@ public final class AgentApp {
         Files.createDirectories(RUNTIME_DIR);
 
         // ── Embedded H2 defaults (only if not explicitly configured) ──
+        // 主库 URL 与旁路库（precomputed/market）参数对齐：
+        //   AUTO_SERVER=TRUE       允许外部工具（h2 shell/DBeaver）跨进程查看
+        //   DB_CLOSE_DELAY=-1      连接池空闲销毁与直连关闭竞态下保持库打开
+        //   TRACE_LEVEL_FILE=0     关闭文件 trace（默认会写 *.trace.db 残留）
+        //   LOCK_TIMEOUT=10000     采集/评分并发写锁等待放宽（默认 2000ms 高峰易超时）
+        //   WRITE_DELAY=1000       批量写减少一半 fsync（L1 数据可重采，1s 窗口可接受）
+        //   CACHE_SIZE=32768       32MB 页面缓存（业务库含因子表 ~127MB，默认 16MB 偏小）
         setDefault("freeway.db.url",
             "jdbc:h2:file:" + System.getProperty("user.home")
-                + "/.jujin-agent/store/fundamentals;MODE=MySQL;DB_CLOSE_DELAY=-1");
+                + "/.jujin-agent/store/fundamentals"
+                + ";AUTO_SERVER=TRUE;DB_CLOSE_DELAY=-1;MODE=MySQL;TRACE_LEVEL_FILE=0"
+                + ";LOCK_TIMEOUT=10000;WRITE_DELAY=1000;CACHE_SIZE=32768");
         setDefault("freeway.db.username", "sa");
         setDefault("freeway.db.password", "");
+        // 连接池：采集 500 VT 并发写 + 诊断并发读，10 连接/10s 等待在高峰不足
+        setDefault("freeway.db.pool.max-size", "20");
+        setDefault("freeway.db.pool.connection-timeout", "30s");
 
         // ── CORS 收紧：默认仅允许本地前端开发源（同源访问无需 CORS）。
         //    框架默认 `*` 会让任意网页跨域读写本机服务，必须收口；

@@ -68,6 +68,27 @@ mvn -pl jujin-agent-app exec:java -Dexec.mainClass=com.jujin.agent.app.AgentApp
 
 > **按源规则**：各数据源(client 静态块)经 `HttpExecutor.register(hostKey, SourceRules)` 设定自己的超时/重试/限流/状态码重试,如 `gtimg.cn`(8s/30rps)、`sinajs.cn`(8s/30rps)、`eastmoney.com`(10s/2rps/429·5xx 重试)、`tickflow.org`(12s/20rps);最长域后缀匹配。per-call 的**读超时**亦可挂在 `HttpRequest.timeout(...)` 上,显式设置优先于源规则。`LlmClient`(analyst)与 CLI 自带独立 HttpClient,不走统一执行器。
 
+### 4.2 H2 数据库(框架 DbModule,可选)
+
+两个 H2 库按语义隔离,每库独立连接池/页面缓存(2026-08 三库→两库合并,详见 `database-roi.md`):
+
+| 库 | 文件 | 用途 | URL 来源 |
+|---|---|---|---|
+| 业务库(主库) | `store/fundamentals.mv.db` | `fin_data` 基本面 + `precomputed_factors`/`tech_indicators` 预计算因子 + 遗留 `stock_daily_meta`/`market_context` | `freeway.db.url` 默认值 |
+| 回测快照库 | `store/market.mv.db` | `daily_chunk` 回测热路径(按交易日打包 BLOB) | `MarketDailyStore.jdbcUrl()` 派生 |
+
+**URL 参数**(两库对齐):`AUTO_SERVER=TRUE`(允许 h2 shell/DBeaver 跨进程查看)、`DB_CLOSE_DELAY=-1`(池空闲销毁与直连关闭竞态下保持库打开)、`MODE=MySQL`、`TRACE_LEVEL_FILE=0`(关闭文件 trace,默认会写 `*.trace.db` 残留)、`LOCK_TIMEOUT=10000`(并发写锁等待放宽,默认 2000ms 高峰易超时)、`WRITE_DELAY=1000`(批量写减半 fsync,数据可重采/重算,1s 崩溃窗口可接受)。页面缓存按库:业务库 `CACHE_SIZE=32768`(32MB,含 10.8 万行因子)、回测快照 `CACHE_SIZE=65536`(64MB,读密集)。
+
+连接池参数两库共用同一组键(主库由框架 DbModule 消费,快照库由 AppModule 读取):
+
+| 配置项 | 作用 | 默认 |
+|---|---|---|
+| `freeway.db.url` | 主库 JDBC URL(含上述参数) | `jdbc:h2:file:~/.jujin-agent/store/fundamentals;AUTO_SERVER=TRUE;DB_CLOSE_DELAY=-1;MODE=MySQL;TRACE_LEVEL_FILE=0;LOCK_TIMEOUT=10000;WRITE_DELAY=1000` |
+| `freeway.db.pool.max-size` | 每库最大连接数(采集 500 VT 并发写 + 诊断并发读) | `20` |
+| `freeway.db.pool.connection-timeout` | 池满等待时间 | `30s` |
+
+> 其余 `freeway.db.*` 池键(如 `pool.min-idle`、`query-timeout`)沿用框架默认。旁路库 URL 由各 Store 静态方法派生,勿在配置中覆盖(会与注册的 NamedDatabase 脱节)。
+
 ### 5. 日志
 
 **机制**:SLF4J → **JUL(java.util.logging)**(非 Logback)。基础配置在 `jujin-agent-app/src/main/resources/freeway-log.properties`,由框架 `JULEnhancer` 在启动早期加载(装 `JULConsoleFormatter`,并按需加文件 Handler)。SLF4J→JUL 级别映射:`TRACE→FINEST`、`DEBUG→FINE`、`INFO→INFO`、`WARN→WARNING`、`ERROR→SEVERE`。

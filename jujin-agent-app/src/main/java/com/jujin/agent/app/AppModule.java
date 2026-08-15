@@ -28,33 +28,27 @@ public final class AppModule implements ModuleEx {
 
     private static final Logger LOG = LoggerFactory.getLogger(AppModule.class);
 
-    /** SSE 广播器 — 每客户端串行队列 + 虚拟线程消费者（同步发送不阻塞发布线程）。 */
-    static final SseBroadcaster SSE = new SseBroadcaster();
-
     @Override
     public void bind(Binder binder) {
-        // ── H2 数据库拆分 — 按访问模式物理隔离，每库独立连接池/页面缓存 ─
-        // 主库: store/fundamentals.mv.db → fin_data (L1 基础数据，DbModule 自动创建)
-        // 预计算库: store/precomputed.mv.db → precomputed_factors/tech_indicators
-        //   （+ 遗留 stock_daily_meta/market_context，仅回退读取，不再写入）
-        // 市场快照库: store/market.mv.db → daily_chunk/market_context
-        //   （回测热数据，按交易日打包 BLOB，独立 compact，避免与因子库互相污染）
-        String appDir = System.getProperty("user.home") + "/.jujin-agent/store";
-        // 与 PrecomputedFactorStore.dbUrl 同源派生（appDir/store/precomputed），避免双处硬编码漂移
-        var precomputedDb = DatabaseBuilder.from(
-            PoolConfig.defaults(
-                com.jujin.agent.data.db.PrecomputedFactorStore.jdbcUrl(
-                    java.nio.file.Path.of(System.getProperty("user.home"), ".jujin-agent")),
-                "sa", ""))
-            .build();
-        binder.contribute(NamedDatabase.class)
-            .add(new NamedDatabase("precomputed", precomputedDb));
+        // ── H2 两库（方案 A，2026-08）——按"可再生快照"语义隔离 ─
+        // 业务库（主库）: store/fundamentals.mv.db → fin_data + precomputed_factors
+        //   + tech_indicators + stock_daily_meta + market_context（三库合并后预计算并入）
+        //   DbModule 自动创建，freeway.db.url 见 AgentApp 默认值
+        // 回测快照库: store/market.mv.db → daily_chunk + market_context
+        //   （可独立归档/重建：删除文件重启即从 KlineStore 重建，不影响业务库）
+        // URL 参数（AUTO_SERVER/DB_CLOSE_DELAY/MODE/TRACE_LEVEL_FILE/LOCK_TIMEOUT/
+        //   WRITE_DELAY/CACHE_SIZE）见 AgentApp/各 Store 的 jdbcUrl()。
+        // 连接池参数与主库共用 freeway.db.pool.* 配置键（AgentApp 提供默认值，
+        // 用户可在 config.json 覆盖）——两库统一受控。
+        int poolMaxSize = intConfig("freeway.db.pool.max-size", 20);
+        int poolMinIdle = intConfig("freeway.db.pool.min-idle", 2);
+        var connTimeout = durationConfig("freeway.db.pool.connection-timeout", "30s");
 
         var marketDb = DatabaseBuilder.from(
-            PoolConfig.defaults(
+            pool(
                 com.jujin.agent.data.db.MarketDailyStore.jdbcUrl(
                     Path.of(System.getProperty("user.home"), ".jujin-agent")),
-                "sa", ""))
+                poolMaxSize, poolMinIdle, connTimeout))
             .build();
         binder.contribute(NamedDatabase.class)
             .add(new NamedDatabase(com.jujin.agent.data.db.MarketDailyStore.DB_NAME, marketDb));
@@ -306,5 +300,30 @@ public final class AppModule implements ModuleEx {
                     true
                 )
             );
+    }
+
+    /** 旁路库连接池 — 其余参数沿用框架默认。 */
+    private static PoolConfig pool(String url, int maxSize, int minIdle, Duration connectionTimeout) {
+        return new PoolConfig(
+            url, "sa", "", maxSize, minIdle, connectionTimeout,
+            PoolConfig.DEFAULT_MAX_LIFETIME, PoolConfig.DEFAULT_MAX_IDLE_TIME,
+            PoolConfig.DEFAULT_CLEAN_INTERVAL, PoolConfig.DEFAULT_HEALTH_CHECK_QUERY,
+            PoolConfig.DEFAULT_HEALTH_CHECK_TIMEOUT, PoolConfig.DEFAULT_QUERY_TIMEOUT);
+    }
+
+    /** 读整数配置（bind 门控期容器未就绪，走 ConfigBootstrap 级联）。 */
+    private static int intConfig(String key, int def) {
+        var v = ConfigBootstrap.resolve(key);
+        if (v == null || v.isBlank()) return def;
+        try { return Integer.parseInt(v.trim()); } catch (NumberFormatException e) { return def; }
+    }
+
+    /** 读时长配置 — 支持 "30s"/"30"（秒）两种写法，与框架 Duration Coercer 对齐。 */
+    private static Duration durationConfig(String key, String def) {
+        var v = ConfigBootstrap.resolve(key);
+        String s = v != null && !v.isBlank() ? v.trim() : def;
+        if (s.endsWith("s")) s = s.substring(0, s.length() - 1);
+        try { return Duration.ofSeconds(Long.parseLong(s)); }
+        catch (NumberFormatException e) { return Duration.ofSeconds(30); }
     }
 }

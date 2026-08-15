@@ -1,7 +1,6 @@
 package com.jujin.agent.data.db;
 
 import com.jujin.freeway.db.Database;
-import com.jujin.freeway.db.DatabaseHub;
 import com.jujin.freeway.ioc.annotation.Inject;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -118,6 +117,11 @@ public final class PrecomputedFactorStore {
         KEY (code, as_of)
         VALUES (:code, :as_of, :is_st, :tradeable, :liquid, :close_price, :open_price)""";
 
+    private static final String MERGE_TECH = """
+        MERGE INTO tech_indicators (code, as_of, indicators_json)
+        KEY (code, as_of)
+        VALUES (:code, :as_of, :indicators_json)""";
+
     private static final String GET_FACTORS = """
         SELECT factors_json FROM precomputed_factors
         WHERE code = :code AND as_of = :as_of""";
@@ -132,16 +136,16 @@ public final class PrecomputedFactorStore {
         WHERE code = :code AND as_of = :as_of""";
 
     private final Database db;
-    private final java.nio.file.Path appDir;
 
     @Inject
-    public PrecomputedFactorStore(DatabaseHub hub, @com.jujin.freeway.ioc.annotation.Inject("appDir") java.nio.file.Path appDir) {
-        this.db = hub.get("precomputed");
-        this.appDir = appDir;
+    public PrecomputedFactorStore(Database db) {
+        // 三库合并（方案 A）：预计算因子并入主库（DbModule 的 Database = fundamentals）
+        this.db = db;
         ensureTables();
     }
 
     private void ensureTables() {
+        // 三库合并后：预计算/因子/技术指标表建在主库（fundamentals）
         db.execute(DDL_FACTORS);
         db.execute(DDL_MARKET);
         db.execute(DDL_META);
@@ -176,29 +180,18 @@ public final class PrecomputedFactorStore {
     /** 批量写入每日元信息。 */
     public void upsertStockMetaBatch(List<StockMetaRow> rows) {
         if (rows.isEmpty()) return;
-        try (var conn = java.sql.DriverManager.getConnection(
-                dbUrl(), "sa", "");
-             var stmt = conn.prepareStatement(
-                "MERGE INTO stock_daily_meta (code, as_of, is_st, tradeable, liquid, close_price, open_price) "
-                + "KEY (code, as_of) VALUES (?, ?, ?, ?, ?, ?, ?)")) {
-            conn.setAutoCommit(false);
-            int batchSize = 5000;
-            for (int i = 0; i < rows.size(); i++) {
-                var r = rows.get(i);
-                stmt.setString(1, r.code);
-                stmt.setObject(2, r.asOf);
-                stmt.setBoolean(3, r.isSt);
-                stmt.setBoolean(4, r.tradeable);
-                stmt.setBoolean(5, r.liquid);
-                stmt.setDouble(6, r.closePrice);
-                stmt.setDouble(7, r.openPrice);
-                stmt.addBatch();
-                if ((i + 1) % batchSize == 0 || i == rows.size() - 1) {
-                    stmt.executeBatch();
-                    conn.commit();
-                }
-            }
-        } catch (java.sql.SQLException e) {
+        try {
+            db.batch(MERGE_META)
+                .named(rows.stream().map(r -> {
+                    Map<String, Object> m = new java.util.LinkedHashMap<>();
+                    m.put("code", r.code); m.put("as_of", r.asOf);
+                    m.put("is_st", r.isSt); m.put("tradeable", r.tradeable);
+                    m.put("liquid", r.liquid); m.put("close_price", r.closePrice);
+                    m.put("open_price", r.openPrice);
+                    return m;
+                }).toList())
+                .execute();
+        } catch (Exception e) {
             LOG.error("batch upsert meta failed: {}", e.getMessage(), e);
             for (StockMetaRow r : rows) {
                 upsertStockMeta(r.code, r.asOf, r.isSt, r.tradeable, r.liquid,
@@ -210,46 +203,23 @@ public final class PrecomputedFactorStore {
     /** 批量写入因子 — 预计算完成后批量刷入。使用 JDBC batch 加速。 */
     public void upsertFactorsBatch(List<FactorRow> rows) {
         if (rows.isEmpty()) return;
-        try (var conn = java.sql.DriverManager.getConnection(
-                dbUrl(), "sa", "");
-             var stmt = conn.prepareStatement(
-                "MERGE INTO precomputed_factors (code, as_of, factors_json, available_count) "
-                + "KEY (code, as_of) VALUES (?, ?, ?, ?)")) {
-            conn.setAutoCommit(false);
-            int batchSize = 5000;
-            for (int i = 0; i < rows.size(); i++) {
-                var r = rows.get(i);
-                stmt.setString(1, r.code);
-                stmt.setObject(2, r.asOf);
-                stmt.setString(3, serializeFactorMap(r.factors));
-                stmt.setInt(4, r.availableCount);
-                stmt.addBatch();
-                if ((i + 1) % batchSize == 0 || i == rows.size() - 1) {
-                    stmt.executeBatch();
-                    conn.commit();
-                }
-            }
-        } catch (java.sql.SQLException e) {
+        try {
+            db.batch(MERGE_FACTORS)
+                .named(rows.stream().map(r -> {
+                    Map<String, Object> m = new java.util.LinkedHashMap<>();
+                    m.put("code", r.code); m.put("as_of", r.asOf);
+                    m.put("factors_json", serializeFactorMap(r.factors));
+                    m.put("available_count", r.availableCount);
+                    return m;
+                }).toList())
+                .execute();
+        } catch (Exception e) {
             LOG.error("batch upsert failed: {}", e.getMessage(), e);
             // 回退到逐条写入
             for (FactorRow r : rows) {
                 upsertFactors(r.code, r.asOf, r.factors, r.availableCount);
             }
         }
-    }
-
-    /**
-     * 预计算库 JDBC URL — 与 IoC appDir 统一派生（修复：旧实现硬编码 user.home，
-     * 与 AppModule 注册的 precomputed 库双处硬编码，改一处漏一处即静默写错库）。
-     * DB_CLOSE_DELAY=-1: 连接池空闲销毁与直连批次关闭的竞态会让会话数归零触发关库。
-     */
-    public static String jdbcUrl(java.nio.file.Path appDir) {
-        return "jdbc:h2:file:" + appDir.resolve("store/precomputed")
-            + ";AUTO_SERVER=TRUE;DB_CLOSE_DELAY=-1;MODE=MySQL;TRACE_LEVEL_FILE=0";
-    }
-
-    private String dbUrl() {
-        return jdbcUrl(appDir);
     }
 
     // ═══════════════════════════════════════════════════════════════
@@ -259,20 +229,16 @@ public final class PrecomputedFactorStore {
     /** 技术指标批量写入。幂等，相同主键覆盖。 */
     public void upsertTechBatch(List<TechRow> rows) {
         if (rows.isEmpty()) return;
-        try (var conn = java.sql.DriverManager.getConnection(dbUrl(), "sa", "");
-             var stmt = conn.prepareStatement(
-                "MERGE INTO tech_indicators (code, as_of, indicators_json) "
-                + "KEY (code, as_of) VALUES (?, ?, ?)")) {
-            conn.setAutoCommit(false);
-            for (int i = 0; i < rows.size(); i++) {
-                var r = rows.get(i);
-                stmt.setString(1, r.code);
-                stmt.setObject(2, r.asOf);
-                stmt.setString(3, r.indicatorsJson);
-                stmt.addBatch();
-                if ((i + 1) % 5000 == 0 || i == rows.size() - 1) { stmt.executeBatch(); conn.commit(); }
-            }
-        } catch (java.sql.SQLException e) {
+        try {
+            db.batch(MERGE_TECH)
+                .named(rows.stream().map(r -> {
+                    Map<String, Object> m = new java.util.LinkedHashMap<>();
+                    m.put("code", r.code); m.put("as_of", r.asOf);
+                    m.put("indicators_json", r.indicatorsJson);
+                    return m;
+                }).toList())
+                .execute();
+        } catch (Exception e) {
             LOG.error("batch upsert tech failed: {}", e.getMessage(), e);
             for (TechRow r : rows) upsertTech(r.code, r.asOf, r.indicatorsJson);
         }
@@ -335,28 +301,20 @@ public final class PrecomputedFactorStore {
     /** 批量写入市场上下文（预计算用，替代逐日单行写）。幂等。 */
     public void upsertMarketContextBatch(List<MarketContextRow> rows) {
         if (rows.isEmpty()) return;
-        try (var conn = java.sql.DriverManager.getConnection(
-                dbUrl(), "sa", "");
-             var stmt = conn.prepareStatement(
-                "MERGE INTO market_context (as_of, timing_score, drawdown_60d, trend_regime,"
-                + " benchmark_change, sector_heat_json) KEY (as_of) VALUES (?, ?, ?, ?, ?, ?)")) {
-            conn.setAutoCommit(false);
-            for (int i = 0; i < rows.size(); i++) {
-                var r = rows.get(i);
-                stmt.setObject(1, r.asOf);
-                stmt.setDouble(2, r.timingScore);
-                stmt.setDouble(3, r.drawdown60d);
-                stmt.setInt(4, r.trendRegime);
-                stmt.setDouble(5, r.benchmarkChange);
-                stmt.setString(6, serializeSectorHeat(r.sectorHeat));
-                stmt.addBatch();
-                if ((i + 1) % 500 == 0 || i == rows.size() - 1) {
-                    stmt.executeBatch();
-                    conn.commit();
-                }
-            }
-        } catch (java.sql.SQLException e) {
+        try {
+            db.batch(MERGE_MARKET)
+                .named(rows.stream().map(r -> {
+                    Map<String, Object> m = new java.util.LinkedHashMap<>();
+                    m.put("as_of", r.asOf); m.put("timing_score", r.timingScore);
+                    m.put("drawdown_60d", r.drawdown60d); m.put("trend_regime", r.trendRegime);
+                    m.put("benchmark_change", r.benchmarkChange);
+                    m.put("sector_heat_json", serializeSectorHeat(r.sectorHeat));
+                    return m;
+                }).toList())
+                .execute();
+        } catch (Exception e) {
             LOG.error("batch upsert market context failed: {}", e.getMessage(), e);
+            // 回退到逐条写入
             for (var r : rows) upsertMarketContext(r);
         }
     }
