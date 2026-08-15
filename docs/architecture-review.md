@@ -205,7 +205,7 @@ app/src/main/java/com/jujin/agent/web/
 ## 实施进度
 
 - [x] **步骤 1（数据四合一）** — 2026-08 完成：87 个文件纯 `git mv` 归并进 `jujin-agent-data`（无同名类/资源冲突），pom 依赖并集，删除 data-model/store/client 三个模块，上层 4 个模块 pom 改为单一 `jujin-agent-data` 依赖；`mvn -o test-compile` 全绿；数据层测试 69/70 通过（唯一失败为 `MootdxClientTest` 连外网 TCP 数据源的环境性失败，与合并无关）。CLAUDE.md 模块表/依赖链/构建命令已同步。
-- [x] **步骤 2（回测域合并）** — 2026-08 完成：strategy + backtest → `jujin-agent-quant`（66 main + 12 test 纯 `git mv`，包名暂保留 `com.jujin.agent.strategy/backtest`，包重排为可选后续项）；pom 依赖并集（仅依赖 data）；`BatchDiagnosisService` 改名 `BatchScoringService`（7 处引用同步，类注释修正为量化语义）；quant 测试 118/118 通过（含 MomentumStrategyTest 14/14，审计 A6 预判的挂测实际通过）+ data 69/69。
+- [x] **步骤 2（回测域合并）** — 2026-08 完成：strategy + backtest → `jujin-agent-quant`（66 main + 12 test 纯 `git mv`，包名重排为 `com.jujin.agent.quant[.backtest]`（2026-08 清理完成））；pom 依赖并集（仅依赖 data）；`BatchDiagnosisService` 改名 `BatchScoringService`（7 处引用同步，类注释修正为量化语义）；quant 测试 118/118 通过（含 MomentumStrategyTest 14/14，审计 A6 预判的挂测实际通过）+ data 69/69。
 - [x] **步骤 3-5（统一 HTTP 层）** — 2026-08 完成：
   - 新建 `app/web/`：`HttpModule`（全仓唯一路由注册点，~100 条）、`ApiSupport`（参数解析，吸收 DataUtils 的 HTTP 部分）、`ApiException`（业务异常 → 全局 ErrorHandler 映射）、`LlmGate` + `LlmGateFilter`（框架 HttpFilter 短路，白名单 23 条路径，替换原双份 503 注册）、`event/SseBroadcaster`（bean 化）。
   - handler 全部迁入 `web/handler/`：`DataHandlers` → `MarketHandlers`（data 模块去 HTTP 化，可删 freeway-http 依赖）；analysis/handler 10 文件迁入（`AnalysisSystemHandlers` → `SystemHandlers`）；Chat/Profile/Metrics 迁入；3 个内联 lambda（SSE/scheduler×2）类化。

@@ -1,7 +1,7 @@
 package com.jujin.agent.analysis.event;
 
-import com.jujin.agent.strategy.BatchScoringService;
-import com.jujin.agent.strategy.PrecomputeGlobals;
+import com.jujin.agent.quant.BatchScoringService;
+import com.jujin.agent.quant.PrecomputeGlobals;
 import com.jujin.freeway.ioc.EventBus;
 
 import java.util.HashMap;

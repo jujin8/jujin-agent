@@ -165,7 +165,7 @@ interface TradingStrategy {
 
 ## Walk-Forward 验证
 
-样本外验证由 `WalkForwardRunner`（`com.jujin.agent.backtest`）提供：
+样本外验证由 `WalkForwardRunner`（`com.jujin.agent.quant.backtest`）提供：
 
 ```
 滚动训练/测试窗（默认训练 60 天 + 测试 30 天）

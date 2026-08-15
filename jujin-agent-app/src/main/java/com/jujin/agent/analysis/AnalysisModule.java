@@ -4,8 +4,8 @@ import com.jujin.agent.analyst.*;
 import com.jujin.agent.analyst.analyst.*;
 import com.jujin.agent.analyst.debate.*;
 import com.jujin.agent.analyst.manager.ResearchManager;
-import com.jujin.agent.strategy.*;
-import com.jujin.agent.backtest.*;
+import com.jujin.agent.quant.*;
+import com.jujin.agent.quant.backtest.*;
 import com.jujin.agent.data.store.LocalDataStore;
 import com.jujin.agent.app.ConfigBootstrap;
 import com.jujin.agent.scheduler.ScheduleManager;
@@ -44,16 +44,16 @@ public final class AnalysisModule implements ModuleEx {
         b.bind(SectorHeatService.class).to(SectorHeatService.class);
         b.bind(BacktestEngine.class).to(BacktestEngine.class);
         b.bind(BacktestSerializer.class).to(BacktestSerializer.class);
-        b.bind(com.jujin.agent.strategy.FactorPrecomputeService.class)
-            .to(com.jujin.agent.strategy.FactorPrecomputeService.class);
-        b.bind(com.jujin.agent.strategy.TechPrecomputeService.class)
-            .to(com.jujin.agent.strategy.TechPrecomputeService.class);
-        b.bind(com.jujin.agent.backtest.KlineMarketDataAccess.class).to(
-            com.jujin.agent.backtest.KlineMarketDataAccess.class);
-        b.bind(com.jujin.agent.backtest.ScoringSignalProviderFactory.class)
-            .to(com.jujin.agent.backtest.ScoringSignalProviderFactory.class);
-        b.bind(com.jujin.agent.backtest.KlineMarketDataAccessFactory.class)
-            .to(com.jujin.agent.backtest.KlineMarketDataAccessFactory.class);
+        b.bind(com.jujin.agent.quant.FactorPrecomputeService.class)
+            .to(com.jujin.agent.quant.FactorPrecomputeService.class);
+        b.bind(com.jujin.agent.quant.TechPrecomputeService.class)
+            .to(com.jujin.agent.quant.TechPrecomputeService.class);
+        b.bind(com.jujin.agent.quant.backtest.KlineMarketDataAccess.class).to(
+            com.jujin.agent.quant.backtest.KlineMarketDataAccess.class);
+        b.bind(com.jujin.agent.quant.backtest.ScoringSignalProviderFactory.class)
+            .to(com.jujin.agent.quant.backtest.ScoringSignalProviderFactory.class);
+        b.bind(com.jujin.agent.quant.backtest.KlineMarketDataAccessFactory.class)
+            .to(com.jujin.agent.quant.backtest.KlineMarketDataAccessFactory.class);
         b.bind(PortfolioService.class).to(PortfolioService.class);
         b.bind(LocalDataStore.class).to(LocalDataStore.class);
 
@@ -165,7 +165,7 @@ public final class AnalysisModule implements ModuleEx {
                     // 若 L2 为空（首次初始化），sync() 会跳过并提示手动跑 fa precompute。
                     // 此步完成后的 L2 数据供 17:00 batch 评分使用。
                     try {
-                        var syncResult = c.get(com.jujin.agent.strategy.FactorPrecomputeService.class).sync();
+                        var syncResult = c.get(com.jujin.agent.quant.FactorPrecomputeService.class).sync();
                         if (syncResult.synced()) {
                             LOG.info("[collect] precompute synced: {} → {}",
                                 syncResult.from(), syncResult.to());

@@ -158,24 +158,24 @@ public final class AppModule implements ModuleEx {
                     var sse = c.get(SseBroadcaster.class);
                     // 预计算/批量评分进度 → 事件（2s 采样节流, 零侵入 quant 模块）
                     publisher = new com.jujin.agent.analysis.event.ProgressEventsPublisher(
-                        bus, c.get(com.jujin.agent.strategy.BatchScoringService.class));
+                        bus, c.get(com.jujin.agent.quant.BatchScoringService.class));
                     publisher.start();
-                    bus.subscribe(com.jujin.agent.backtest.BacktestEvents.Started.class,
+                    bus.subscribe(com.jujin.agent.quant.backtest.BacktestEvents.Started.class,
                         e -> sse.broadcast(sseJson(e)));
-                    bus.subscribe(com.jujin.agent.backtest.BacktestEvents.Progress.class,
+                    bus.subscribe(com.jujin.agent.quant.backtest.BacktestEvents.Progress.class,
                         e -> sse.broadcast(sseJson(e)));
-                    bus.subscribe(com.jujin.agent.backtest.BacktestEvents.Completed.class,
+                    bus.subscribe(com.jujin.agent.quant.backtest.BacktestEvents.Completed.class,
                         e -> {
                             sse.broadcast(sseJson(e));
                             notify(c, "回测完成: " + e.strategyId() + " 收益 "
                                 + Math.round(e.metrics().totalReturn() * 10000) / 100.0 + "%");
                         });
-                    bus.subscribe(com.jujin.agent.backtest.BacktestEvents.Failed.class,
+                    bus.subscribe(com.jujin.agent.quant.backtest.BacktestEvents.Failed.class,
                         e -> {
                             sse.broadcast(sseJson(e));
                             notify(c, "回测失败: " + e.runId() + " — " + e.error());
                         });
-                    bus.subscribe(com.jujin.agent.backtest.BacktestEvents.OrderExecuted.class,
+                    bus.subscribe(com.jujin.agent.quant.backtest.BacktestEvents.OrderExecuted.class,
                         e -> sse.broadcast(sseJson(e)));
                     bus.subscribe(com.jujin.agent.analysis.event.AnalysisEvents.BatchScoresReady.class,
                         e -> {
@@ -217,29 +217,29 @@ public final class AppModule implements ModuleEx {
                 private String sseJson(Object event) {
                     var m = new java.util.LinkedHashMap<String, Object>();
                     switch (event) {
-                        case com.jujin.agent.backtest.BacktestEvents.Started e -> {
+                        case com.jujin.agent.quant.backtest.BacktestEvents.Started e -> {
                             m.put("type", "backtest.started");
                             m.put("runId", e.runId()); m.put("strategyId", e.strategyId());
                             m.put("totalDays", e.totalDays());
                             m.put("start", e.start().toString()); m.put("end", e.end().toString());
                         }
-                        case com.jujin.agent.backtest.BacktestEvents.Progress e -> {
+                        case com.jujin.agent.quant.backtest.BacktestEvents.Progress e -> {
                             m.put("type", "backtest.progress");
                             m.put("runId", e.runId()); m.put("strategyId", e.strategyId());
                             m.put("currentDay", e.currentDay()); m.put("totalDays", e.totalDays());
                             m.put("date", e.date().toString());
                         }
-                        case com.jujin.agent.backtest.BacktestEvents.Completed e -> {
+                        case com.jujin.agent.quant.backtest.BacktestEvents.Completed e -> {
                             m.put("type", "backtest.completed");
                             m.put("runId", e.runId()); m.put("strategyId", e.strategyId());
                             m.put("metrics", e.metrics().toJson());
                         }
-                        case com.jujin.agent.backtest.BacktestEvents.Failed e -> {
+                        case com.jujin.agent.quant.backtest.BacktestEvents.Failed e -> {
                             m.put("type", "backtest.failed");
                             m.put("runId", e.runId()); m.put("strategyId", e.strategyId());
                             m.put("error", e.error());
                         }
-                        case com.jujin.agent.backtest.BacktestEvents.OrderExecuted e -> {
+                        case com.jujin.agent.quant.backtest.BacktestEvents.OrderExecuted e -> {
                             m.put("type", "backtest.order");
                             m.put("runId", e.runId()); m.put("date", e.date().toString());
                             m.put("orders", e.orders().size()); m.put("nav", e.nav());

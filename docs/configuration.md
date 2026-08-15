@@ -103,7 +103,7 @@ mvn -pl jujin-agent-app exec:java -Dexec.mainClass=com.jujin.agent.app.AgentApp
 
 **改级别**:JUL 不认 `-Dlog.level`。两种方式——① 改 `freeway-log.properties`(或 -D 参数 / `FREEWAY_*` 环境变量);② `-Djava.util.logging.config.file=<自定义.properties>` 完全接管。用 JUL 级别名(`FINE`=DEBUG)。例:看回测里被拒委托(涨停/跌停/T+1,`LOG.debug`)需把 backtest 调到 FINE:
 ```properties
-com.jujin.agent.backtest.level = FINE
+com.jujin.agent.quant.backtest.level = FINE
 ```
 
 **文件日志与轮转**(系统属性):

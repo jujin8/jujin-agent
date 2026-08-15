@@ -2,30 +2,30 @@ package com.jujin.agent.web.handler;
 
 import com.jujin.agent.data.StoragePaths;
 import com.jujin.agent.data.StockInfoIndex;
-import com.jujin.agent.strategy.BatchScoringService;
-import com.jujin.agent.strategy.BatchScoreEngine;
-import com.jujin.agent.strategy.Factor;
-import com.jujin.agent.strategy.FactorEngine;
-import com.jujin.agent.strategy.FactorPrecomputeService;
-import com.jujin.agent.strategy.PrecomputeGlobals;
-import com.jujin.agent.strategy.RecommendationService;
-import com.jujin.agent.strategy.StockFactors;
-import com.jujin.agent.strategy.StrategyDef;
-import com.jujin.agent.strategy.TechPrecomputeService;
-import com.jujin.agent.backtest.BacktestEngine;
-import com.jujin.agent.backtest.BacktestConfig;
-import com.jujin.agent.backtest.BacktestSerializer;
-import com.jujin.agent.backtest.PortfolioManagerImpl;
-import com.jujin.agent.backtest.MultiStrategySignalProvider;
-import com.jujin.agent.backtest.ScoringSignalProvider;
-import com.jujin.agent.backtest.ScoringSignalProviderFactory;
-import com.jujin.agent.backtest.KlineMarketDataAccessFactory;
-import com.jujin.agent.backtest.StrategyParams;
-import com.jujin.agent.backtest.trade.MomentumStrategy;
-import com.jujin.agent.backtest.trade.GarpStrategy;
-import com.jujin.agent.backtest.trade.ValueStrategy;
-import com.jujin.agent.backtest.trade.MultiStrategyConfig;
-import com.jujin.agent.backtest.trade.TradingStrategy;
+import com.jujin.agent.quant.BatchScoringService;
+import com.jujin.agent.quant.BatchScoreEngine;
+import com.jujin.agent.quant.Factor;
+import com.jujin.agent.quant.FactorEngine;
+import com.jujin.agent.quant.FactorPrecomputeService;
+import com.jujin.agent.quant.PrecomputeGlobals;
+import com.jujin.agent.quant.RecommendationService;
+import com.jujin.agent.quant.StockFactors;
+import com.jujin.agent.quant.StrategyDef;
+import com.jujin.agent.quant.TechPrecomputeService;
+import com.jujin.agent.quant.backtest.BacktestEngine;
+import com.jujin.agent.quant.backtest.BacktestConfig;
+import com.jujin.agent.quant.backtest.BacktestSerializer;
+import com.jujin.agent.quant.backtest.PortfolioManagerImpl;
+import com.jujin.agent.quant.backtest.MultiStrategySignalProvider;
+import com.jujin.agent.quant.backtest.ScoringSignalProvider;
+import com.jujin.agent.quant.backtest.ScoringSignalProviderFactory;
+import com.jujin.agent.quant.backtest.KlineMarketDataAccessFactory;
+import com.jujin.agent.quant.backtest.StrategyParams;
+import com.jujin.agent.quant.backtest.trade.MomentumStrategy;
+import com.jujin.agent.quant.backtest.trade.GarpStrategy;
+import com.jujin.agent.quant.backtest.trade.ValueStrategy;
+import com.jujin.agent.quant.backtest.trade.MultiStrategyConfig;
+import com.jujin.agent.quant.backtest.trade.TradingStrategy;
 import com.jujin.agent.data.SectorRSService;
 import com.jujin.agent.data.db.PrecomputedFactorStore;
 import com.jujin.freeway.commons.logging.JULFileHandler;
@@ -319,7 +319,7 @@ public final class AnalysisBatchHandlers {
         private final BacktestEngine engine;
         private final BacktestSerializer serializer;
         private final SectorRSService sectorRSService;
-        private final com.jujin.agent.strategy.SectorHeatService sectorHeatService;
+        private final com.jujin.agent.quant.SectorHeatService sectorHeatService;
         private final BatchScoringService batchService;
         private final ScoringSignalProviderFactory scoringSignalProviderFactory;
         private final KlineMarketDataAccessFactory klineMarketDataAccessFactory;
@@ -329,7 +329,7 @@ public final class AnalysisBatchHandlers {
         public BacktestRun(@Inject BacktestEngine engine,
                            @Inject BacktestSerializer serializer,
                            @Inject SectorRSService sectorRSService,
-                           @Inject com.jujin.agent.strategy.SectorHeatService sectorHeatService,
+                           @Inject com.jujin.agent.quant.SectorHeatService sectorHeatService,
                            @Inject BatchScoringService batchService,
                            @Inject ScoringSignalProviderFactory scoringSignalProviderFactory,
                            @Inject KlineMarketDataAccessFactory klineMarketDataAccessFactory,
@@ -398,7 +398,7 @@ public final class AnalysisBatchHandlers {
                         StrategyParams.defaultsFor("value").timing(),
                         sectorRSService);
                     case "garp", "growth" -> new GarpStrategy();
-                    case "aigu" -> new com.jujin.agent.backtest.trade.AiguStrategy(
+                    case "aigu" -> new com.jujin.agent.quant.backtest.trade.AiguStrategy(
                         StrategyParams.aigu().trade(),
                         StrategyParams.aigu().timing());
                     case "momentum", "mom" -> new MomentumStrategy(
@@ -426,7 +426,7 @@ public final class AnalysisBatchHandlers {
                         StrategyDef.MOMENTUM, new MomentumStrategy(
                             StrategyParams.momentum().trade(), StrategyParams.momentum().timing(),
                             sectorHeatService),
-                        StrategyDef.AIGU, new com.jujin.agent.backtest.trade.AiguStrategy(
+                        StrategyDef.AIGU, new com.jujin.agent.quant.backtest.trade.AiguStrategy(
                             StrategyParams.aigu().trade(), StrategyParams.aigu().timing()));
 
                     var provMap = Map.<StrategyDef, ScoringSignalProvider>of(
@@ -504,7 +504,7 @@ public final class AnalysisBatchHandlers {
                     "totalDays", totalDays));
 
                 Thread.ofVirtual().name("backtest-" + runId).start(() -> {
-                    var btLogger = java.util.logging.Logger.getLogger("com.jujin.agent.backtest");
+                    var btLogger = java.util.logging.Logger.getLogger("com.jujin.agent.quant.backtest");
                     JULFileHandler btHandler = null;
                     var bridge = new com.jujin.agent.analysis.event.BacktestEventBridge(runId, eventBus);
                     try {
@@ -569,7 +569,7 @@ public final class AnalysisBatchHandlers {
         public BacktestProgress() {}
         @Override public void handle(HttpContext ctx) throws Exception {
             String runId = queryParam(ctx, "runId", "");
-            var p = com.jujin.agent.backtest.BacktestEngine.getProgress(runId);
+            var p = com.jujin.agent.quant.backtest.BacktestEngine.getProgress(runId);
             var m = new LinkedHashMap<String, Object>();
             m.put("running", p.running());
             m.put("strategyId", p.strategyId());
