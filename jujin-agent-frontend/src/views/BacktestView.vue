@@ -25,6 +25,10 @@
     <div v-if="btResult?.records?.length" style="margin-top:8px">
       <NDataTable size="small" :columns="btPeriodColumns" :data="btPeriodData" :max-height="220" />
     </div>
+    <div v-if="btResult?.trades?.length" style="margin-top:10px">
+      <div style="font-weight:600;margin-bottom:4px">交易明细（{{ btResult.trades.length }} 笔平仓）</div>
+      <NDataTable size="small" :columns="btTradeColumns" :data="btResult.trades" :max-height="260" />
+    </div>
   </NCard>
 </template>
 <script setup lang="ts">
@@ -55,9 +59,23 @@ interface BtRecord {
   cash?: number
   positionCount?: number
 }
+interface BtTrade {
+  date?: string
+  code?: string
+  name?: string
+  exitReason?: string
+  detail?: string
+  shares?: number
+  entryPrice?: number
+  exitPrice?: number
+  pnl?: number
+  pnlPct?: number
+  holdingDays?: number
+}
 interface BtResult {
   metrics?: BtMetrics
   records?: BtRecord[]
+  trades?: BtTrade[]
   config?: { benchmarkCode?: string }
 }
 const btLoading = ref(false)
@@ -75,6 +93,34 @@ const btPeriodColumns: DataTableColumns = [
   { title: '持仓数', key: 'positionCount', width: 64 },
 ]
 const btPeriodData = computed(() => btResult.value?.records?.slice() ?? [])
+
+const btTradeColumns: DataTableColumns = [
+  { title: '日期', key: 'date', width: 96 },
+  { title: '代码', key: 'code', width: 72 },
+  { title: '名称', key: 'name', width: 84 },
+  { title: '方向', key: 'exitReason', width: 76 },
+  {
+    title: '股数', key: 'shares', width: 64,
+    render: (r: any) => (r.shares ?? 0).toLocaleString(),
+  },
+  { title: '入场价', key: 'entryPrice', width: 72, render: (r: any) => r.entryPrice?.toFixed?.(2) },
+  { title: '出场价', key: 'exitPrice', width: 72, render: (r: any) => r.exitPrice?.toFixed?.(2) },
+  {
+    title: '盈亏', key: 'pnl', width: 88,
+    render: (r: any) => {
+      const v = r.pnl ?? 0
+      return `<span class="${v >= 0 ? 'up' : 'down'}">${v >= 0 ? '+' : ''}${v.toFixed(2)}</span>`
+    },
+  },
+  {
+    title: '盈亏%', key: 'pnlPct', width: 72,
+    render: (r: any) => {
+      const v = r.pnlPct ?? 0
+      return `<span class="${v >= 0 ? 'up' : 'down'}">${v >= 0 ? '+' : ''}${v.toFixed(2)}%</span>`
+    },
+  },
+  { title: '持仓天数', key: 'holdingDays', width: 72 },
+]
 
 function fmtPct(v: number | null | undefined) {
   if (v == null) return '-'

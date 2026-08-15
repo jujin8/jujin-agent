@@ -116,69 +116,21 @@ public final class PerformanceAnalyzer {
                               double avgHoldingDays) {}
 
     /**
-     * 逐日扫描: 维护每只持仓的成本/股数/入场日, 从 {@link DailyRecord#exitFills()} 反推
-     * 每笔退出的实现盈亏（Exit=全额, REDUCE=部分, ADD 只调整成本不产生退出）。
+     * 交易统计 — 统一复用 {@link BacktestResult#collectTrades} 的逐笔明细聚合
+     * （修复：旧实现与 collectTrades 各维护一套"成本/股数/入场日"状态，两遍处理
+     * 结构 + Enter 不处理导致两处口径漂移；现指标与明细必然一致）。
      */
     private static TradeStats computeTradeStats(List<DailyRecord> records) {
-        var avgCost = new HashMap<String, Double>();
-        var shares = new HashMap<String, Double>();
-        var entryDate = new HashMap<String, LocalDate>();
-
+        var trades = BacktestResult.collectTrades(records, 0);
+        int exits = trades.size();
         double winSum = 0, lossSum = 0;
-        int wins = 0, exits = 0;
+        int wins = 0;
         double holdingDaysSum = 0;
-
-        for (var r : records) {
-            // 1. ADD 调整成本（先于退出处理 — 同一批内先加后减）
-            for (var o : r.orders()) {
-                if (o instanceof Order.Adjust a && a.type() == AdjustType.ADD) {
-                    var fill = r.exitFillOf(a.code());
-                    if (fill == null) continue;
-                    double oldC = avgCost.getOrDefault(a.code(), 0.0);
-                    double oldS = shares.getOrDefault(a.code(), 0.0);
-                    double newS = oldS + fill.shares();
-                    avgCost.put(a.code(), newS > 0 ? (oldC * oldS + fill.price() * fill.shares()) / newS : oldC);
-                    shares.put(a.code(), newS);
-                }
-            }
-            // 2. 退出实现盈亏（Exit 全额 / REDUCE 部分）
-            for (var o : r.orders()) {
-                if (o instanceof Order.Exit x) {
-                    var fill = r.exitFillOf(x.code());
-                    if (fill == null) continue;
-                    double c = avgCost.getOrDefault(x.code(), 0.0);
-                    double pnl = (fill.price() - c) * fill.shares();
-                    if (pnl >= 0) { wins++; winSum += pnl; } else { lossSum += -pnl; }
-                    exits++;
-                    var entry = entryDate.get(x.code());
-                    if (entry != null) holdingDaysSum += java.time.temporal.ChronoUnit.DAYS.between(entry, r.date());
-                    avgCost.remove(x.code()); shares.remove(x.code()); entryDate.remove(x.code());
-                } else if (o instanceof Order.Adjust a && a.type() == AdjustType.REDUCE) {
-                    var fill = r.exitFillOf(a.code());
-                    if (fill == null) continue;
-                    double c = avgCost.getOrDefault(a.code(), 0.0);
-                    double qty = Math.abs(fill.shares());
-                    double pnl = (fill.price() - c) * qty;
-                    if (pnl >= 0) { wins++; winSum += pnl; } else { lossSum += -pnl; }
-                    exits++;
-                    var entry = entryDate.get(a.code());
-                    if (entry != null) holdingDaysSum += java.time.temporal.ChronoUnit.DAYS.between(entry, r.date());
-                    double left = shares.getOrDefault(a.code(), 0.0) - qty;
-                    if (left <= 0) {
-                        avgCost.remove(a.code()); shares.remove(a.code()); entryDate.remove(a.code());
-                    } else {
-                        shares.put(a.code(), left);
-                    }
-                }
-            }
-            // 3. 持仓状态推进
-            for (var p : r.positions()) {
-                avgCost.put(p.code(), p.avgCost());
-                shares.put(p.code(), p.shares());
-                entryDate.putIfAbsent(p.code(), p.entryDate());
-            }
+        for (var t : trades) {
+            double pnl = ((Number) t.get("pnl")).doubleValue();
+            if (pnl >= 0) { wins++; winSum += pnl; } else { lossSum += -pnl; }
+            holdingDaysSum += ((Number) t.get("holdingDays")).doubleValue();
         }
-
         double winRate = exits > 0 ? (double) wins / exits : 0;
         double profitFactor = lossSum > 0 ? winSum / lossSum : (winSum > 0 ? 99.99 : 0);
         double avgHolding = exits > 0 ? holdingDaysSum / exits : 0;

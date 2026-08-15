@@ -29,9 +29,19 @@ public record BacktestResult(
 
     /**
      * 逐笔平仓交易明细 — 从 {@link DailyRecord} 的订单与成交反推每笔实现盈亏。
-     * ADD 只调整成本；Exit/REDUCE 各记一笔平仓（含入场价、持有天数、出场原因）。
+     *
+     * <p>单遍按订单执行顺序处理（修复：旧实现"先全部 ADD 再处理退出"的两遍结构，
+     * 会在同日先减后加时用被污染的持仓成本计算盈亏；且 Enter 从不维护状态，
+     * 仅靠 positions 快照兜底）。
+     * <ul>
+     *   <li>Enter / Adjust.ADD — 以实际成交更新成本/股数/入场日</li>
+     *   <li>REDUCE — 按当前成本记一笔部分平仓，剩余股数保留</li>
+     *   <li>Exit — 按当前成本记一笔全额平仓，清空状态</li>
+     * </ul>
+     * 注意：{@code DailyRecord.exitFills} 按 code 存单值，同日同股多笔成交
+     * （如 Exit 后同日再 Enter）时只保留最后一笔——该场景的明细精度受数据模型限制。
      */
-    static List<Map<String, Object>> collectTrades(List<DailyRecord> records, double initialCapital) {
+    public static List<Map<String, Object>> collectTrades(List<DailyRecord> records, double initialCapital) {
         var avgCost = new java.util.HashMap<String, Double>();
         var shares = new java.util.HashMap<String, Double>();
         var entryDate = new java.util.HashMap<String, java.time.LocalDate>();
@@ -39,36 +49,44 @@ public record BacktestResult(
         double b = initialCapital > 0 ? initialCapital : 1.0;
 
         for (var r : records) {
-            // 1. ADD 调整成本（先于退出处理 — 同一批内先加后减）
             for (var o : r.orders()) {
+                // 买入类：维护持仓状态（成本加权 + 入场日）
+                if (o instanceof Order.Enter e) {
+                    var fill = r.exitFillOf(e.code());
+                    if (fill == null || fill.shares() <= 0) continue;
+                    double oldC = avgCost.getOrDefault(e.code(), 0.0);
+                    double oldS = shares.getOrDefault(e.code(), 0.0);
+                    double newS = oldS + fill.shares();
+                    avgCost.put(e.code(), newS > 0 ? (oldC * oldS + fill.price() * fill.shares()) / newS : oldC);
+                    shares.put(e.code(), newS);
+                    entryDate.putIfAbsent(e.code(), r.date());
+                    continue;
+                }
                 if (o instanceof Order.Adjust a && a.type() == AdjustType.ADD) {
                     var fill = r.exitFillOf(a.code());
-                    if (fill == null) continue;
+                    if (fill == null || fill.shares() <= 0) continue;
                     double oldC = avgCost.getOrDefault(a.code(), 0.0);
                     double oldS = shares.getOrDefault(a.code(), 0.0);
                     double newS = oldS + fill.shares();
                     avgCost.put(a.code(), newS > 0 ? (oldC * oldS + fill.price() * fill.shares()) / newS : oldC);
                     shares.put(a.code(), newS);
+                    continue;
                 }
-            }
-            // 2. 平仓（Exit 全额 / REDUCE 部分）— 股数以实际成交为准
-            for (var o : r.orders()) {
-                String code;
+                // 平仓类：REDUCE 部分 / Exit 全额
+                boolean fullExit;
                 String reason;
                 String detail;
-                boolean fullExit;
+                String code;
                 if (o instanceof Order.Exit x) {
-                    code = x.code(); reason = x.reason().name(); detail = x.detail();
-                    fullExit = true;
+                    code = x.code(); reason = x.reason().name(); detail = x.detail(); fullExit = true;
                 } else if (o instanceof Order.Adjust a && a.type() == AdjustType.REDUCE) {
-                    code = a.code(); reason = "REDUCE"; detail = a.reason();
-                    fullExit = false;
+                    code = a.code(); reason = "REDUCE"; detail = a.reason(); fullExit = false;
                 } else {
                     continue;
                 }
                 var fill = r.exitFillOf(code);
                 if (fill == null) continue;
-                double qty = Math.abs(fill.shares());
+                double qty = Math.abs(fill.shares());   // REDUCE 的 fill 股数为负
                 if (qty <= 0) continue;
                 double c = avgCost.getOrDefault(code, 0.0);
                 double pnl = (fill.price() - c) * qty;
@@ -89,7 +107,7 @@ public record BacktestResult(
                 m.put("holdingDays", holdingDays);
                 m.put("pnlPctOfCapital", Math.round(pnl / b * 10000) / 100.0);
                 out.add(m);
-                // 状态推进：Exit 移除，REDUCE 保留剩余
+                // 状态推进
                 if (fullExit) {
                     avgCost.remove(code); shares.remove(code); entryDate.remove(code);
                 } else {
@@ -101,11 +119,11 @@ public record BacktestResult(
                     }
                 }
             }
-            // 3. 持仓状态推进（新入场）
-            for (var p : r.positions()) {
-                avgCost.put(p.code(), p.avgCost());
-                shares.put(p.code(), p.shares());
-                entryDate.putIfAbsent(p.code(), p.entryDate());
+            // 跨日持仓以当日快照为准（覆盖成本/股数，保留首个入场日）
+            for (var pos : r.positions()) {
+                avgCost.put(pos.code(), pos.avgCost());
+                shares.put(pos.code(), pos.shares());
+                entryDate.putIfAbsent(pos.code(), pos.entryDate());
             }
         }
         return out;

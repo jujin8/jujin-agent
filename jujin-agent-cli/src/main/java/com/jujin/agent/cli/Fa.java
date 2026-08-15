@@ -790,6 +790,29 @@ public class Fa implements Runnable {
                     }
                 }
             }
+
+            // 交易明细（每笔平仓：进出场价/盈亏/持仓天数）
+            var trades = extractArray(json, "trades");
+            if (!trades.isEmpty()) {
+                System.out.println();
+                System.out.println(BOLD + "── 交易明细 ──" + RESET);
+                System.out.printf("  %-10s %-7s %-8s %-10s %8s %8s %8s %10s %8s %6s%n",
+                    "日期", "代码", "名称", "方向", "股数", "入场价", "出场价", "盈亏", "盈亏%", "天数");
+                double sum = 0;
+                for (String t : trades) {
+                    String pnlStr = extractStr(t, "pnl");
+                    double pnl = 0;
+                    try { pnl = Double.parseDouble(pnlStr); } catch (NumberFormatException ignored) {}
+                    sum += pnl;
+                    System.out.printf("  %-10s %-7s %-8s %-10s %8s %8s %8s %10s %8s %6s%n",
+                        extractStr(t, "date"), extractStr(t, "code"), extractStr(t, "name"),
+                        extractStr(t, "exitReason"), extractStr(t, "shares"),
+                        extractStr(t, "entryPrice"), extractStr(t, "exitPrice"),
+                        (pnl >= 0 ? "+" : "") + pnlStr, extractStr(t, "pnlPct") + "%",
+                        extractStr(t, "holdingDays"));
+                }
+                System.out.printf("  合计盈亏: %s%.2f%n", sum >= 0 ? "+" : "", sum);
+            }
         }
     }
 
