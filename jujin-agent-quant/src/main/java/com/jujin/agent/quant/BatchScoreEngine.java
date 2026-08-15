@@ -117,8 +117,9 @@ public final class BatchScoreEngine {
         double fundamentalScore = mean(factors, Factor.ROE, Factor.GROSS_MARGIN,
             Factor.NET_MARGIN, Factor.STABILITY, Factor.CURRENT_RATIO);
         double techScore       = factors.get(Factor.MOMENTUM);
-        double sentimentScore  = factors.get(Factor.SENTIMENT);
-        double flowScore       = factors.get(Factor.FLOW);
+        // 时效性数据源因子已移除（SENTIMENT/FLOW），评分维度中性化
+        double sentimentScore  = 50;
+        double flowScore       = 50;
 
         double valuationScore = cheapness(factors);
 

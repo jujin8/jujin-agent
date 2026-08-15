@@ -56,9 +56,6 @@ public final class GarpStrategyDef {
         w.put(Factor.PRICE52W, 0.04);
         w.put(Factor.VOLUME, 0.02);
         // 行业+情绪+资金: 降低热度 (13%→5%)
-        w.put(Factor.SECTOR_HEAT, 0.0);       // 去热度(动量替代)
-        w.put(Factor.SENTIMENT, 0.02);
-        w.put(Factor.FLOW, 0.02);
         // 艾古理论
         w.put(Factor.REVERSAL, 0.0);
         w.put(Factor.ACCUMULATION, 0.06);
@@ -68,7 +65,6 @@ public final class GarpStrategyDef {
         // 其他质量
         w.put(Factor.CASH_QUALITY, 0.03);
         w.put(Factor.ASSET_TURNOVER, 0.0);
-        w.put(Factor.SECTOR_RS_ACCEL, 0.0);
         return w;
     }
 }

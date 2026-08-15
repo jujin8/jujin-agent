@@ -50,8 +50,6 @@ public final class ValueStrategyDef {
         // 逆向: 不追涨, 等转势确认 (22%, 艾古反转因子增强)
         w.put(Factor.MOMENTUM, -0.06);         // 不追涨
         w.put(Factor.PRICE52W, -0.04);         // 不在高位
-        w.put(Factor.SENTIMENT, -0.03);        // 不在风口
-        w.put(Factor.SECTOR_HEAT, -0.03);      // 冷门更好
         w.put(Factor.COUNTER_STRIKE, 0.0); // 🆕 已改为assess()门控    // 🆕 多头逆击: 空头耗尽+多头兜住=转势确认
         w.put(Factor.BIDIR_DIVERGE, 0.0); // 🆕 已改为assess()门控     // 🆕 双向背离: 缩量涨→放量跌→止跌=底部验证
         w.put(Factor.CONSOL_ZONE, 0.0); // 🆕 已改为assess()门控       // 🆕 横盘整理: 价值建仓黄金窗口
@@ -59,7 +57,6 @@ public final class ValueStrategyDef {
         w.put(Factor.BEAR_STRIKE, 0.0); // 🆕 已改为assess()门控      // 🆕 空头杀伤: 不接飞刀
         w.put(Factor.SELLER_OVERHANG, 0.0); // 🆕 已改为assess()门控  // 🆕 套牢压力: 上方阻力回避
         // 板块加速度: 冷转暖时进场 (10%)
-        w.put(Factor.SECTOR_RS_ACCEL, 0.10);
         // 技术辅助
         w.put(Factor.ACCUMULATION, 0.08);      // 庄影吸筹
         w.put(Factor.REVERSAL, 0.08);          // 反者道之动（原 VOL_PRICE_DIV 0.05 并入：背离强度=均值回归机会）
@@ -77,7 +74,6 @@ public final class ValueStrategyDef {
         // 不参与
         w.put(Factor.VOLUME, 0.0);
         w.put(Factor.REV_GROWTH, 0.0);
-        w.put(Factor.FLOW, 0.0);
         w.put(Factor.GROSS_MARGIN, 0.0);
         w.put(Factor.NET_MARGIN, 0.0);
         w.put(Factor.ASSET_TURNOVER, 0.0);

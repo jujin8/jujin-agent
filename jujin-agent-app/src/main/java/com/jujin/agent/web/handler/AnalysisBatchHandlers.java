@@ -396,7 +396,7 @@ public final class AnalysisBatchHandlers {
                     case "value", "valuecontrarian" -> new ValueStrategy(
                         StrategyParams.defaultsFor("value").trade(),
                         StrategyParams.defaultsFor("value").timing(),
-                        sectorRSService);
+                        null);  // 板块 RS 监控禁用（时效性数据，回测/实时统一口径）
                     case "garp", "growth" -> new GarpStrategy();
                     case "aigu" -> new com.jujin.agent.quant.backtest.trade.AiguStrategy(
                         StrategyParams.aigu().trade(),
@@ -404,7 +404,7 @@ public final class AnalysisBatchHandlers {
                     case "momentum", "mom" -> new MomentumStrategy(
                         StrategyParams.momentum().trade(),
                         StrategyParams.momentum().timing(),
-                        sectorHeatService);
+                        null);  // 板块热度补正禁用（时效性数据，回测/实时统一口径）
                     case "multi" -> null;  // 多策略 — 后面单独处理
                     default -> throw new IllegalArgumentException(
                         "未知策略: " + strategyId + " (可选: momentum, value, garp, aigu, multi)");
@@ -420,12 +420,12 @@ public final class AnalysisBatchHandlers {
 
                     var strategies = Map.<StrategyDef, TradingStrategy>of(
                         StrategyDef.VALUE, new ValueStrategy(
-                            StrategyParams.value().trade(), StrategyParams.value().timing(), sectorRSService),
+                            StrategyParams.value().trade(), StrategyParams.value().timing(), null),
                         StrategyDef.GARP, new GarpStrategy(
                             StrategyParams.garp().trade(), StrategyParams.garp().timing()),
                         StrategyDef.MOMENTUM, new MomentumStrategy(
                             StrategyParams.momentum().trade(), StrategyParams.momentum().timing(),
-                            sectorHeatService),
+                            null),
                         StrategyDef.AIGU, new com.jujin.agent.quant.backtest.trade.AiguStrategy(
                             StrategyParams.aigu().trade(), StrategyParams.aigu().timing()));
 
@@ -763,7 +763,6 @@ public final class AnalysisBatchHandlers {
                     Factor.PATTERN_123, Factor.COUNTER_STRIKE, Factor.VOL_PRICE_DIR)),
                 Map.entry("技术", List.of(Factor.MACD_DIF, Factor.RSI, Factor.BOLL_PCT_B)),
                 Map.entry("动量", List.of(Factor.MOMENTUM, Factor.PRICE52W, Factor.VOLUME)),
-                Map.entry("资金情绪", List.of(Factor.FLOW, Factor.SENTIMENT)),
                 Map.entry("质量底线", List.of(Factor.TRUE_PROFIT, Factor.STABILITY, Factor.DEBT))
             )) {
                 var items = new LinkedHashMap<String, Double>();

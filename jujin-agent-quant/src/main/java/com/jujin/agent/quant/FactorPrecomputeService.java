@@ -684,22 +684,7 @@ public final class FactorPrecomputeService {
         if (allBars == null || allBars.isEmpty()) return new StockResult(List.of(), List.of());
 
         // 批量计算因子（复用已加载 K 线，避免二次 IO；filterBarsUpTo 按日截断，无前视）
-        // 新闻/资金流各预加载一次（按日期升序），逐日内存二分截断，
-        // 替代旧的逐日 newsCache.query/fundFlowCache.query 全文件重读 + JSON 解析
-        List<DatedLine> newsLines;
-        List<DatedLine> fundFlowLines;
-        try {
-            newsLines = factorEngine.loadNewsAll(code);
-        } catch (Exception e) {
-            newsLines = null;
-        }
-        try {
-            fundFlowLines = factorEngine.loadFundFlowAll(code);
-        } catch (Exception e) {
-            fundFlowLines = null;
-        }
-        var batchResults = factorEngine.computeBatch(identity, actualDays, preloadedFunds,
-            allBars, newsLines, fundFlowLines);
+        var batchResults = factorEngine.computeBatch(identity, actualDays, preloadedFunds, allBars);
 
         // 日期→K 线映射（同一份 K 线，快照行取 OHLCV/成交额，零二次 IO）
         var barByDate = new HashMap<LocalDate, KLineBar>(allBars.size());

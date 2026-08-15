@@ -530,8 +530,9 @@ public class ScoringSignalProvider implements SignalProvider {
         double tech = factors.get(Factor.MOMENTUM);
         double fund = mean(factors, Factor.ROE, Factor.GROSS_MARGIN,
             Factor.NET_MARGIN, Factor.STABILITY, Factor.CURRENT_RATIO);
-        double sent = factors.get(Factor.SENTIMENT);
-        double flow = factors.get(Factor.FLOW);
+        // 时效性数据源因子已移除（SENTIMENT/FLOW），评分维度中性化
+        double sent = 50;
+        double flow = 50;
         double vs = (def == StrategyDef.VALUE) ? StrategyDef.VALUE.score(factors) : 50;
         double ms = (def == StrategyDef.MOMENTUM) ? StrategyDef.MOMENTUM.score(factors) : 50;
         double gs = (def == StrategyDef.GARP) ? StrategyDef.GARP.score(factors) : 50;

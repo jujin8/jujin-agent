@@ -54,9 +54,6 @@ public enum Factor {
     VOLUME,      // 量能趋势 强度: 越高越放量
 
     // ── 情绪/资金/板块 (momentum/garp 轻+) ──
-    SENTIMENT,   // 新闻情绪 强度: 越高越正面
-    FLOW,        // 资金流 强度: 越高主力净流入越多 (近5日方向占比)
-    SECTOR_HEAT, // 板块热度 强度: 越高越热
 
     // ── 艾古理论 (三种哲学均可+) ──
     REVERSAL,      // 反者道之动: |动量−50| 极值 → 反转概率 强度: 越高越可能反转
@@ -84,17 +81,10 @@ public enum Factor {
 
     // ── 动量增强 (momentum +) ──
     MOMENTUM_ACCEL,    // 动量加速度: 20日动量−60日动量 强度: 越高趋势越加速
-    MOMENTUM_LEADERSHIP,// 板块领导: MOMENTUM × SECTOR_HEAT/50 强度: 越高越是板块龙头
 
     // ── 板块 RS 加速度 (value +, 逆向择时) ──
-    SECTOR_RS_ACCEL,   // 板块RS加速度(二阶导): 60→10天RS斜率变化, 越高=板块从冷转暖
 
     // ── 打板/短线情绪因子 (momentum +, 实时领先) ──
-    LIMIT_UP_HEAT,     // 涨停强度: 个股所属行业今日涨停家数占比，0-100
-    BREAK_RATE_FEAR,   // 炸板恐惧: 全市场炸板率逆向指标(炸板率越低越好)，0-100
-    BOARD_HEIGHT,      // 连板高度: 全市场最高连板强度(2板=20,5板=50,10板=100)
-    THEME_ALIGNMENT,   // 题材共识: 个股概念与Top-3主线涨停题材的匹配度，0-100
-    MOMENTUM_MOOD_ADJUSTED, // 动量×打板情绪缩放: 炸板率过低→放大动量, 过高→压缩动量
 
     // ── 技术指标（从 K 线计算，归一化 0-100）──
     MACD_DIF,    // MACD DIF(12,26): DIF/Price [-3%,+3%] → 0-100
@@ -156,9 +146,6 @@ public enum Factor {
         m.put(PRICE52W, kline);
         m.put(VOLUME, kline);
         // ── 情绪/资金 ──
-        m.put(SENTIMENT, kline);
-        m.put(FLOW, kline);
-        m.put(SECTOR_HEAT, kline);
         // ── 艾古 ──
         m.put(REVERSAL, kline);
         m.put(ACCUMULATION, kline);
@@ -182,16 +169,7 @@ public enum Factor {
     m.put(TRUE_PROFIT, klineFund);
     // ── 动量增强 ──
     m.put(MOMENTUM_ACCEL, kline);
-    m.put(MOMENTUM_LEADERSHIP, kline);
     m.put(REL_MOMENTUM, kline);
-        // ── 板块 RS ──
-        m.put(SECTOR_RS_ACCEL, kline);
-        // ── 打板/短线情绪（实时 API，无历史回放）──
-        m.put(LIMIT_UP_HEAT, limitUp);
-        m.put(BREAK_RATE_FEAR, limitUp);
-        m.put(BOARD_HEIGHT, limitUp);
-        m.put(THEME_ALIGNMENT, limitUp);
-        m.put(MOMENTUM_MOOD_ADJUSTED, limitUpDerived);
     // ── 技术指标 ──
     m.put(MACD_DIF, klineTech);
     m.put(RSI, klineTech);
@@ -252,10 +230,6 @@ public enum Factor {
         m.put(PRICE52W, Category.MOMENTUM);
         m.put(VOLUME, Category.MOMENTUM);
         m.put(MOMENTUM_ACCEL, Category.MOMENTUM);
-        m.put(MOMENTUM_LEADERSHIP, Category.MOMENTUM);
-        m.put(SENTIMENT, Category.SENTIMENT);
-        m.put(FLOW, Category.SENTIMENT);
-        m.put(SECTOR_HEAT, Category.SENTIMENT);
         m.put(REVERSAL, Category.AIGU);
         m.put(ACCUMULATION, Category.AIGU);
         m.put(ROADMAP, Category.AIGU);
@@ -270,12 +244,6 @@ public enum Factor {
         m.put(HORIZON_DIST, Category.AIGU);
         m.put(CONSOL_ZONE, Category.AIGU);
         m.put(WAVE_POSITION, Category.AIGU);
-        m.put(SECTOR_RS_ACCEL, Category.MOMENTUM);
-        m.put(LIMIT_UP_HEAT, Category.SENTIMENT);
-        m.put(BREAK_RATE_FEAR, Category.SENTIMENT);
-        m.put(BOARD_HEIGHT, Category.SENTIMENT);
-        m.put(THEME_ALIGNMENT, Category.SENTIMENT);
-        m.put(MOMENTUM_MOOD_ADJUSTED, Category.MOMENTUM);
         m.put(REVENUE_SCALE, Category.SCALE);
         m.put(CASH_QUALITY, Category.DEPTH);
         m.put(ASSET_TURNOVER, Category.DEPTH);

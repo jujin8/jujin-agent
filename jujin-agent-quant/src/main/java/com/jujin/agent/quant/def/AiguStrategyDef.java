@@ -75,8 +75,6 @@ public final class AiguStrategyDef {
         w.put(Factor.PRICE52W, 0.04);        // 52周价位（原 ROADMAP_PEAK 0.02 并入：同为高位风险度量）
 
         // ══ 资金+情绪 (7%) ══
-        w.put(Factor.FLOW, 0.04);            // 主力资金流: 辅助验证
-        w.put(Factor.SENTIMENT, 0.03);       // 新闻情绪: 辅助参考
 
         // ══ 质量底线 + 规模 (8%) ══
         w.put(Factor.TRUE_PROFIT, 0.03);     // 真实盈利: 防踩雷
@@ -97,17 +95,9 @@ public final class AiguStrategyDef {
         w.put(Factor.EPS_GROWTH, 0.0);
         w.put(Factor.REV_GROWTH, 0.0);
         w.put(Factor.CURRENT_RATIO, 0.0);
-        w.put(Factor.SECTOR_HEAT, 0.0);
         w.put(Factor.CASH_QUALITY, 0.0);
         w.put(Factor.ASSET_TURNOVER, 0.0);
         w.put(Factor.MOMENTUM_ACCEL, 0.0);
-        w.put(Factor.MOMENTUM_LEADERSHIP, 0.0);
-        w.put(Factor.SECTOR_RS_ACCEL, 0.0);
-        w.put(Factor.LIMIT_UP_HEAT, 0.0);
-        w.put(Factor.BREAK_RATE_FEAR, 0.0);
-        w.put(Factor.BOARD_HEIGHT, 0.0);
-        w.put(Factor.THEME_ALIGNMENT, 0.0);
-        w.put(Factor.MOMENTUM_MOOD_ADJUSTED, 0.0);
         w.put(Factor.BOLL_WIDTH, 0.0);
 
         return w;

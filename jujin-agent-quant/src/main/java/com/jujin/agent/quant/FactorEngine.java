@@ -4,15 +4,9 @@ import com.jujin.agent.data.KLineBar;
 import com.jujin.agent.data.Market;
 import com.jujin.agent.data.StockIdentity;
 import com.jujin.agent.data.FundamentalsRefreshService;
-import com.jujin.agent.data.SectorRSService;
-import com.jujin.agent.data.DabanClient;
 import com.jujin.agent.data.DatedLine;
-import com.jujin.agent.data.HotStocksClient;
-import com.jujin.agent.data.db.FundFlowCache;
 import com.jujin.agent.data.db.FinDataStore;
 import com.jujin.agent.data.db.KlineStore;
-import com.jujin.agent.data.db.NewsCache;
-import com.jujin.agent.data.db.LimitUpCache;
 import com.jujin.freeway.ioc.annotation.Inject;
 
 import org.slf4j.Logger;
@@ -68,36 +62,15 @@ public final class FactorEngine {
 
     private final KlineStore klineStore;
     private final FinDataStore finDataStore;
-    private final FundFlowCache fundFlowCache;
-    private final NewsCache newsCache;
-    private final SectorHeatService sectorHeatService;
-    private final SectorRSService sectorRSService;
     private final FundamentalsRefreshService fundamentalsRefreshService;
-    private final DabanClient dabanClient;
-    private final HotStocksClient hotStocksClient;
-    private final LimitUpCache limitUpCache;
 
     @Inject
     public FactorEngine(KlineStore klineStore,
                         FinDataStore finDataStore,
-                        FundFlowCache fundFlowCache,
-                        NewsCache newsCache,
-                        SectorHeatService sectorHeatService,
-                        SectorRSService sectorRSService,
-                        FundamentalsRefreshService fundamentalsRefreshService,
-                        DabanClient dabanClient,
-                        HotStocksClient hotStocksClient,
-                        LimitUpCache limitUpCache) {
+                        FundamentalsRefreshService fundamentalsRefreshService) {
         this.klineStore = klineStore;
         this.finDataStore = finDataStore;
-        this.fundFlowCache = fundFlowCache;
-        this.newsCache = newsCache;
-        this.sectorHeatService = sectorHeatService;
-        this.sectorRSService = sectorRSService;
         this.fundamentalsRefreshService = fundamentalsRefreshService;
-        this.dabanClient = dabanClient;
-        this.hotStocksClient = hotStocksClient;
-        this.limitUpCache = limitUpCache;
     }
 
     /** 设为 true 时所有因子仅用本地缓存数据，不发起网络请求（预计算/回测用）。 */
@@ -127,7 +100,7 @@ public final class FactorEngine {
             stats = WindowStats.scan(closeArr, highArr, lowArr, volArr, m);
         }
         return computeWithData(stock, asOf, stats, closeArr, highArr, lowArr, volArr,
-            parseFundLines(fundLines), null, null);
+            parseFundLines(fundLines));
     }
 
     /**
@@ -173,31 +146,11 @@ public final class FactorEngine {
     }
 
     /**
-     * 批量计算 — 支持外部传入预加载的基本面+K线数据。
-     *
-     * <p>如果调用方已经加载了 K 线数据（如 {@code FactorPrecomputeService.computeStock}
-     * 已为提取股价加载过），传进来避免重复 IO。
+     * 批量计算 — 一次 IO 加载全量 K 线 + 基本面，内存逐日切片（预计算场景）。
+     * 因子体系已收敛为 K 线/基本面派生（时效性数据源因子已移除）。
      */
     public Map<LocalDate, StockFactors> computeBatch(StockIdentity stock, List<LocalDate> dates,
                                                       List<String> fundLines, List<KLineBar> allBars) {
-        return computeBatch(stock, dates, fundLines, allBars, null, null);
-    }
-
-    /**
-     * 批量计算 — 支持外部传入预加载的新闻/资金流行（按日期升序）。
-     *
-     * <p>预计算场景下，{@link com.jujin.agent.quant.FactorPrecomputeService} 每只股票先
-     * {@code loadNewsAll/loadFundFlowAll} 各读一次文件，再逐日内存二分截断，
-     * 替代旧的逐日 {@code newsCache.query/fundFlowCache.query} 全文件重读 + 逐行 JSON 解析
-     * （5534×N×2 次文件读 → 5534×2 次）。
-     *
-     * @param newsLines     预加载新闻（按日期升序），null 时回退逐日缓存查询
-     * @param fundFlowLines 预加载资金流（按日期升序），null 时回退逐日缓存查询
-     */
-    public Map<LocalDate, StockFactors> computeBatch(StockIdentity stock, List<LocalDate> dates,
-                                                      List<String> fundLines, List<KLineBar> allBars,
-                                                      List<DatedLine> newsLines,
-                                                      List<DatedLine> fundFlowLines) {
         if (dates.isEmpty()) return Map.of();
         String code = stock.code();
         LocalDate last = dates.get(dates.size() - 1);
@@ -250,12 +203,8 @@ public final class FactorEngine {
                 // 过滤到 d 日可用的基本面（考虑 90 天发布延迟，内存二分截断，无 JSON 解析）
                 List<FundLine> fundLinesAsOf = fundLinesUpTo(parsedFunds, d, 90);
 
-                // 截取到 d 日的新闻/资金流（内存二分，无 IO；null 时 computeWithData 回退实时缓存）
-                List<String> newsAsOf = contentUpTo(newsLines, d);
-                List<String> fundFlowAsOf = contentUpTo(fundFlowLines, d);
-
                 var sf = computeWithData(stock, d, stats, closeArr, highArr, lowArr, volArr,
-                    fundLinesAsOf, newsAsOf, fundFlowAsOf);
+                    fundLinesAsOf);
                 if (sf.available() >= 3) {
                     results.put(d, sf);
                 }
@@ -302,8 +251,8 @@ public final class FactorEngine {
      * @param fundFlowAsOf 预加载资金流截断到 asOf 的内容列表，null 时回退 fundFlowCache 实时查询
      */
     private StockFactors computeWithData(StockIdentity stock, LocalDate asOf,
-                                          WindowStats s, double[] close, double[] high, double[] low, double[] vol,
-                                          List<FundLine> fundLines, List<String> newsAsOf, List<String> fundFlowAsOf) {
+                                         WindowStats s, double[] close, double[] high,
+                                         double[] low, double[] vol, List<FundLine> fundLines) {
         Map<Factor, Double> f = new EnumMap<>(Factor.class);
         String code = stock.code();
 
@@ -363,27 +312,6 @@ public final class FactorEngine {
             computeFundamentals(fundLines, price, f);
         }
 
-        // 情绪
-        try {
-            double sent = ScoreUtils.scoreSentiment(newsAsOf != null ? newsAsOf : newsCache.query(code, asOf));
-            f.put(Factor.SENTIMENT, sent);
-        } catch (Exception ignored) {}
-
-        // 资金流
-        computeFlow(code, asOf, f, fundFlowAsOf);
-
-        // 板块热度（内存操作，极快）— asOf 历史快照，避免未来数据进历史因子
-        try {
-            double heat = sectorHeatService.getStockSectorHeat(code, asOf);
-            if (heat > 0) f.put(Factor.SECTOR_HEAT, heat * 100);
-        } catch (Exception ignored) {}
-
-        // 板块 RS 加速度
-        try {
-            double rsAccel = sectorRSService.getStockRSAccel(code, asOf);
-            if (rsAccel != Factor.NEUTRAL) f.put(Factor.SECTOR_RS_ACCEL, rsAccel);
-        } catch (Exception ignored) {}
-
         // 交互因子
         if (f.containsKey(Factor.CASH_QUALITY) && f.containsKey(Factor.ROE)) {
             f.put(Factor.TRUE_PROFIT, Math.min(f.get(Factor.CASH_QUALITY), f.get(Factor.ROE)));
@@ -394,73 +322,6 @@ public final class FactorEngine {
             // 带宽 ±0.3（原 ±0.2，强势日 43% 饱和在 100）
             f.put(Factor.MOMENTUM_ACCEL, clamp((m20 - m60 + 0.3) / 0.6 * 100));
         }
-        if (s != null && s.n >= 20) {
-            double stockChg = momentumRaw20(s);
-            double sectorChg = 0;
-            try { sectorChg = sectorHeatService.getStockSectorHeat(code, asOf); } catch (Exception ignored) {}
-            double leadership = stockChg - sectorChg;
-            f.put(Factor.MOMENTUM_LEADERSHIP, clamp((leadership + 0.15) / 0.30 * 100));
-        }
-
-        // ── 打板/短线情绪因子（全市场信号，实时领先指标）──
-        computeLimitUpFactors(code, asOf, f);
-
-        // 🆕 MOMENTUM_MOOD_ADJUSTED: 打板情绪缩放动量（仅极端时介入）
-        if (f.containsKey(Factor.MOMENTUM) && f.containsKey(Factor.BREAK_RATE_FEAR)
-            && f.containsKey(Factor.BOARD_HEIGHT)) {
-            double momentum = f.get(Factor.MOMENTUM);
-            double fear = f.get(Factor.BREAK_RATE_FEAR);
-            double height = f.get(Factor.BOARD_HEIGHT);
-
-            // 将 fear(0-100) 和 height(0-100) 还原为原始炸板率和连板高度
-            double breakRate = (100 - fear) / 2.0;  // fear = 100 - breakRate*2
-            int maxHeight = (int) Math.round(height / 10.0);
-
-            // P2: 移动平均 — 从缓存取近3日均值平滑单日噪声
-            double avgBreakRate = breakRate;
-            int avgMaxHeight = maxHeight;
-            try {
-                var recent = limitUpCache.queryRecent(3, asOf);
-                if (recent.size() >= 2) { // 至少有缓存数据
-                    double sumBr = breakRate;
-                    double sumMh = maxHeight;
-                    int n = 1;
-                    for (var snap : recent) {
-                        if (!snap.date().equals(asOf)) {
-                            sumBr += snap.breakRate();
-                            sumMh += snap.maxHeight();
-                            n++;
-                        }
-                    }
-                    avgBreakRate = sumBr / n;
-                    avgMaxHeight = (int) Math.round(sumMh / n);
-                }
-            } catch (Exception e) {
-                LOG.debug("LimitUpCache MA query failed: {}", e.getMessage());
-            }
-
-            // P2: 阈值触发 — 只在极端/显著时介入，平时中性
-            double moodMultiplier;
-            if (avgBreakRate < 10 && avgMaxHeight >= 5) {
-                moodMultiplier = 1.15;  // 主升：低炸板+高连板 → 动量信号可信，放大
-            } else if (avgBreakRate > 35 || avgMaxHeight < 2) {
-                moodMultiplier = 0.80;  // 退潮/冰点：高炸板或低连板 → 压缩动量
-            } else if (avgBreakRate < 20 && avgMaxHeight >= 3) {
-                moodMultiplier = 1.05;  // 活跃：轻微放大
-            } else if (avgBreakRate > 25) {
-                moodMultiplier = 0.95;  // 偏弱：轻微压缩
-            } else {
-                moodMultiplier = 1.0;   // 中性：不介入
-            }
-
-            // 缩放后的动量 = 偏离中性 × 系数 + 中性
-            double adjusted = clamp((momentum - Factor.NEUTRAL) * moodMultiplier + Factor.NEUTRAL);
-            f.put(Factor.MOMENTUM_MOOD_ADJUSTED, adjusted);
-
-            LOG.debug("MOMENTUM_MOOD: momentum={}, breakRate={}→avg={}, height={}→avg={}, multiplier={}, adjusted={}",
-                momentum, breakRate, avgBreakRate, maxHeight, avgMaxHeight, moodMultiplier, adjusted);
-        }
-
         return StockFactors.of(f);
     }
 
@@ -743,192 +604,6 @@ public final class FactorEngine {
                 f.put(Factor.CASH_QUALITY, clamp(cq / 2.0 * 100));
             }
         } catch (Exception ignored) {}
-    }
-
-    /** 匹配个股概念标签与行业涨停分布，0-100归一化。 */
-    private double matchIndustryHeat(List<String> tags, Map<String, Integer> industryCount) {
-        int maxCount = 0;
-        for (String tag : tags) {
-            for (var e : industryCount.entrySet()) {
-                if (e.getKey().contains(tag) || tag.contains(e.getKey()))
-                    maxCount = Math.max(maxCount, e.getValue());
-            }
-        }
-        return clamp(maxCount * 10.0);
-    }
-
-    // ═══════════════════════════════════════════════════
-    // 打板/短线情绪因子: 实时领先信号
-    // ═══════════════════════════════════════════════════
-
-    /**
-     * 计算打板因子。
-     *
-     * <p><b>P1 缓存策略</b>：asOf == today → 实时拉 DabanClient API；
-     * asOf < today → 从 LimitUpCache 读历史快照（解决回测不可用问题）。
-     */
-    void computeLimitUpFactors(String code, LocalDate asOf, Map<Factor, Double> f) {
-        // precompute 模式：不调用外部 API，只从本地缓存读取
-        if (cacheOnly) return;
-
-        boolean isToday = asOf.equals(LocalDate.now());
-        var tags = sectorHeatService.getConceptTags(code);
-
-        // 1. LIMIT_UP_HEAT: 个股概念中涨停家数最多的板块归一化
-        try {
-            if (isToday) {
-                String dateStr = asOf.format(java.time.format.DateTimeFormatter.BASIC_ISO_DATE);
-                var zt = dabanClient.fetchZTPool(dateStr);
-                if (!zt.isEmpty()) {
-                    var industryCount = new java.util.HashMap<String, Integer>();
-                    for (var s : zt) {
-                        if (!s.industry().isBlank())
-                            industryCount.merge(s.industry(), 1, Integer::sum);
-                    }
-                    double heat = matchIndustryHeat(tags, industryCount);
-                    f.put(Factor.LIMIT_UP_HEAT, heat);
-                }
-            } else {
-                var snap = limitUpCache.query(asOf);
-                if (snap.isPresent() && !snap.get().industryHeat().isEmpty()) {
-                    double heat = matchIndustryHeat(tags, snap.get().industryHeat());
-                    f.put(Factor.LIMIT_UP_HEAT, heat);
-                }
-            }
-        } catch (Exception e) {
-            LOG.debug("LIMIT_UP_HEAT compute failed for {}: {}", code, e.getMessage());
-        }
-
-        // 2. BREAK_RATE_FEAR + 3. BOARD_HEIGHT: 全市场打板情绪
-        try {
-            if (isToday) {
-                String dateStr = asOf.format(java.time.format.DateTimeFormatter.BASIC_ISO_DATE);
-                var sent = dabanClient.calcSentiment(dateStr);
-                if (sent != null) {
-                    double fear = clamp(100 - sent.breakRate() * 2);
-                    f.put(Factor.BREAK_RATE_FEAR, fear);
-                    double height = clamp(sent.maxHeight() * 10.0);
-                    f.put(Factor.BOARD_HEIGHT, height);
-                    LOG.debug("打板情绪因子(实时): breakRate={}%, maxHeight={}板 → fear={}, height={}",
-                        sent.breakRate(), sent.maxHeight(), fear, height);
-                }
-            } else {
-                var snap = limitUpCache.query(asOf);
-                if (snap.isPresent()) {
-                    var s = snap.get();
-                    double fear = clamp(100 - s.breakRate() * 2);
-                    f.put(Factor.BREAK_RATE_FEAR, fear);
-                    double height = clamp(s.maxHeight() * 10.0);
-                    f.put(Factor.BOARD_HEIGHT, height);
-                    LOG.debug("打板情绪因子(缓存): breakRate={}%, maxHeight={}板 → fear={}, height={}",
-                        s.breakRate(), s.maxHeight(), fear, height);
-                }
-            }
-        } catch (Exception e) {
-            LOG.debug("BREAK_RATE_FEAR/BOARD_HEIGHT compute failed: {}", e.getMessage());
-        }
-
-        // 4. THEME_ALIGNMENT: 个股概念与主线涨停题材匹配度
-        try {
-            List<String> topReasons;
-            if (isToday) {
-                String dateStr = asOf.format(java.time.format.DateTimeFormatter.BASIC_ISO_DATE);
-                var ths = dabanClient.fetchThsLimitUp(dateStr);
-                if (!ths.isEmpty()) {
-                    var reasonCount = new java.util.LinkedHashMap<String, Integer>();
-                    for (var r : ths) {
-                        if (r.reason() != null && !r.reason().isBlank())
-                            reasonCount.merge(r.reason(), 1, Integer::sum);
-                    }
-                    topReasons = reasonCount.entrySet().stream()
-                        .sorted((a, b) -> Integer.compare(b.getValue(), a.getValue()))
-                        .limit(3)
-                        .map(java.util.Map.Entry::getKey)
-                        .toList();
-                } else {
-                    topReasons = List.of();
-                }
-            } else {
-                var snap = limitUpCache.query(asOf);
-                topReasons = snap.map(LimitUpCache.Snapshot::topThemes).orElse(List.of());
-            }
-            if (!topReasons.isEmpty()) {
-                double alignment = 0;
-                int matches = 0;
-                for (String tag : tags) {
-                    for (String reason : topReasons) {
-                        if (reason.contains(tag) || tag.contains(reason)) {
-                            matches++;
-                            break;
-                        }
-                    }
-                }
-                alignment = clamp(matches * 100.0 / Math.min(topReasons.size(), 3));
-                f.put(Factor.THEME_ALIGNMENT, alignment);
-            }
-        } catch (Exception e) {
-            LOG.debug("THEME_ALIGNMENT compute failed for {}: {}", code, e.getMessage());
-        }
-    }
-
-    // ═══════════════════════════════════════════════════
-    // 资金流因子: 解析 FundFlowCache 近5日内容
-    // ═══════════════════════════════════════════════════
-
-    void computeFlow(String code, LocalDate asOf, Map<Factor, Double> f) {
-        computeFlow(code, asOf, f, null);
-    }
-
-    void computeFlow(String code, LocalDate asOf, Map<Factor, Double> f, List<String> preloadedLines) {
-        var lines = preloadedLines != null ? preloadedLines : fundFlowCache.query(code, asOf);
-        if (lines.isEmpty()) return;
-
-        int inflow = 0, outflow = 0;
-        for (int i = Math.max(0, lines.size() - 5); i < lines.size(); i++) {
-            String content = lines.get(i);
-            if (content == null) continue;
-            if (content.contains("主力流入")) inflow++;
-            else if (content.contains("主力流出")) outflow++;
-        }
-
-        int total = inflow + outflow;
-        if (total == 0) return;
-
-        // 全流入=100, 全流出=0, 中性=50
-        double score = 50 + (inflow - outflow) * 50.0 / total;
-        f.put(Factor.FLOW, clamp(score));
-    }
-
-    // ═══════════════════════════════════════════════════
-    // 预计算预加载支持
-    // ═══════════════════════════════════════════════════
-
-    /** 加载某股票全部新闻行（按日期升序），供预计算批量传参，替代逐日全文件重读。 */
-    public List<DatedLine> loadNewsAll(String code) {
-        return newsCache.queryAll(code);
-    }
-
-    /** 加载某股票全部资金流行（按日期升序），供预计算批量传参，替代逐日全文件重读。 */
-    public List<DatedLine> loadFundFlowAll(String code) {
-        return fundFlowCache.queryAll(code);
-    }
-
-    /**
-     * 预加载的按日期升序行 → 截取 ≤ asOf 的内容列表（内存二分，无 IO）。
-     * lines 为 null 时返回 null（调用方回退实时缓存查询）。
-     */
-    private static List<String> contentUpTo(List<DatedLine> lines, LocalDate asOf) {
-        if (lines == null) return null;
-        int lo = 0, hi = lines.size();
-        while (lo < hi) {
-            int mid = (lo + hi) >>> 1;
-            if (!lines.get(mid).date().isAfter(asOf)) lo = mid + 1;
-            else hi = mid;
-        }
-        if (lo == 0) return List.of();
-        var out = new ArrayList<String>(lo);
-        for (int i = 0; i < lo; i++) out.add(lines.get(i).content());
-        return out;
     }
 
     /** 从预解析基本面行算 TTM EPS（复用 ValuationScoreUtil 数值算法，零 JSON 解析）。 */
