@@ -39,6 +39,12 @@ A股: 行情 + K线(KlineStore) + 新闻 + 情绪(股吧) + 资金流 + 龙虎�
 港股: 行情 + 新闻(EastMoney) + 三表 (3源)
 ```
 
+### 架构与数据层（2026-08 清理收敛）
+- 模块重构 9→5：数据域四合一、回测域合并（strategy+backtest→quant，包名统一 `com.jujin.agent.quant[.backtest]`）
+- 统一 HTTP 层：`web/HttpModule` 唯一路由注册点 + LlmGate 单源门控 + ApiException 统一错误
+- H2 三库→两库合并（业务库 + 回测快照库），连接池配置化，URL 参数对齐
+- MootdxClient 适配新版行情主站协议（单包握手 + 分页取数，旧登录包已被服务器拒绝）
+
 ### 代码质量
 - 投资风格 `PhilosophyProfile` → `InvestStyleProfile` 全链路标准化
 - `KEY` 常量全量读写审计 + 死代码清理（`DATA_ITEMS`、`COMPLETENESS_PCT` 已清；6 个 PLAN/TRADER 子 key 残留待清理）
@@ -81,4 +87,5 @@ A股: 行情 + K线(KlineStore) + 新闻 + 情绪(股吧) + 资金流 + 龙虎�
 | v0.0.7 | 月线多周期 + DeepSeek合规 + Plan结构化 + Manager深化 + 分析师置信度 + 诊股缓存 |
 | v0.0.12 | 全市场采集 + 200ms限流 + ST过滤 + 回测独立日志 + 六层目录重构 + 因子前瞻审计 |
 | v0.0.13 | 预计算多库（market.daily_chunk）+ 39节点DAG + aigu 策略 + pc-* CLI + TickFlow/量价/打板适配器 |
+| v0.0.16 | 架构重构（9→5 模块 + 统一 HTTP 层）+ H2 两库合并 + mootdx 新版协议适配 |
 | v0.0.15 | 数据层确定性 + REL_MOMENTUM 相对强度 + 回测可复现性 + freeway 1.3.8 + H2 2.4.240 |
