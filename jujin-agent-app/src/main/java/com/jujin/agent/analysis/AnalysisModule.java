@@ -203,7 +203,8 @@ public final class AnalysisModule implements ModuleEx {
 
                 // ── cleanup: purge old checkpoints + stale outputs ──
                 // 修复：注释声明"cleanup 0 3 * * *"但从未注册 → 检查点/批量输出/节点缓存
-                // 无限累积。TTL：checkpoint 1 天；batch 输出 / 回测快照 / 节点缓存 14 天。
+                // 无限累积。TTL：checkpoint 1 天；batch 输出 / 回测快照 / 节点缓存 /
+                // 分析师会话缓存 14 天。
                 mgr.register("cleanup", cfg("agent.scheduler.cleanup", "0 3 * * *"), () -> {
                     try {
                         int purged = 0;
@@ -216,6 +217,8 @@ public final class AnalysisModule implements ModuleEx {
                             java.time.Duration.ofDays(14), "backtest-snapshot");
                         purged += purgeOlderThan(root.resolve(com.jujin.agent.data.StoragePaths.STORE_DIAGNOSIS_NODE_CACHE),
                             java.time.Duration.ofDays(14), "node-cache");
+                        purged += purgeOlderThan(root.resolve(com.jujin.agent.data.StoragePaths.STORE_DIAGNOSIS_ANALYST_CACHE),
+                            java.time.Duration.ofDays(14), "analyst-cache");
                         LOG.info("[cleanup] purged {} stale files", purged);
                     } catch (Exception e) {
                         LOG.warn("[cleanup] failed: {}", e.getMessage());
