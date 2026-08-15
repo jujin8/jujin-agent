@@ -248,7 +248,11 @@ public final class MootdxClient {
 
     private InetSocketAddress findServer() throws IOException {
         List<IOException> es = new ArrayList<>();
-        for (String[] s : SERVERS) {
+        // 随机起点轮转（遵守数据源限流规则）：固定从列表头开始会让连续请求
+        // 集中在头部服务器，触发连接频率限制（2003 拒绝）。
+        int start = new java.util.Random().nextInt(SERVERS.length);
+        for (int i = 0; i < SERVERS.length; i++) {
+            String[] s = SERVERS[(start + i) % SERVERS.length];
             var addr = new InetSocketAddress(s[0], PORT);
             try {
                 // 一阶段：TCP 握手探测（快速粗筛）
