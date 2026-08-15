@@ -27,7 +27,7 @@ import static com.jujin.agent.web.ApiSupport.pathVar;
 import static com.jujin.agent.web.ApiSupport.queryParam;
 
 /**
- * Route handlers for DataModule. Each handler is a RouteHandler inner class
+ * 行情域 HTTP handlers（原 DataHandlers，随 HTTP 层统一迁入 web/）。每个 handler 是 RouteHandler 内部类
  * with {@code @Inject} constructor — the IoC container provides dependencies.
  */
 public final class MarketHandlers {
