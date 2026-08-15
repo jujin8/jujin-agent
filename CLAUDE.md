@@ -47,33 +47,27 @@ DIAGNOSIS_RISK_ROUNDS=2          # 风险辩论轮数
 
 ## 架构总览
 
-九个 Maven 模块（含根 POM 共 10 个 reactor 工程），包路径 `com.jujin.agent.*`（父 POM: `com.jujin8.freeway:freeway-parent:1.3.7-SNAPSHOT`）：
+六个 Maven 模块（含根 POM 共 7 个 reactor 工程），包路径 `com.jujin.agent.*`（父 POM: `com.jujin8.freeway:freeway-parent:1.3.7-SNAPSHOT`）：
 
 | 模块 | 文件数 | 职责 |
 |---|---|---|
-| `jujin-agent-data-model` | 31 | POJO + SPI 接口 + 工具类，**零依赖** |
-| `jujin-agent-data-store` | 17 | 存储层、缓存、采集服务（依赖 model） |
-| `jujin-agent-data-client` | 22 | HTTP 客户端 + 适配器（依赖 model） |
-| `jujin-agent-data`（组合） | 43 | 编排、指标、选股器、跨层协调 |
-| `jujin-agent-strategy` | 19 | 量化评分：批量评分、推荐、策略定义、因子工具 |
-| `jujin-agent-analyst` | 69 | LLM 诊断引擎：AnalyseGraph、分析师、辩论、记忆 |
-| `jujin-agent-backtest` | 47 | 组合回测：引擎、4 种交易策略、权重校准 |
-| `jujin-agent-app`（伞项目） | 39 | Agent 应用：HTTP handler、聊天、画像、AnalysisModule、AgentApp.main() |
+| `jujin-agent-data`（数据域） | 130 | 行情数据获取与维护：POJO/SPI、HTTP 传输、直连客户端、适配器、存储/缓存、服务（原 model+store+client+data 四合一） |
+| `jujin-agent-quant`（回测域） | 66 | 选股/评分、策略定义与执行、回测引擎（原 strategy+backtest 合并） |
+| `jujin-agent-analyst` | 71 | LLM 诊断引擎：AnalyseGraph、分析师、辩论、记忆 |
+| `jujin-agent-app`（伞项目） | 35 | Agent 应用：HTTP handler、聊天、画像、AnalysisModule、AgentApp.main() |
 | `jujin-agent-cli` | 2 | 独立 picocli CLI——通过 HTTP 访问后端（纯 JDK HttpClient） |
 
-**依赖链:** `model ← {store,client} ← data ← strategy` · `data ← analyst` · `data+strategy ← backtest` · `all ← app(umbrella)`
+**依赖链:** `data ← quant` · `data ← analyst` · `all ← app(umbrella)`
 
-**模块装配**（`AgentApp.main()`）: `FreewayApp.of(new AppModule(), new DbModule(), new DataModule(), new AnalysisModule(), new FlowModule(), new HttpModule())`。其中 `AppModule`/`DataModule`/`AnalysisModule` 在本仓库（`app/AppModule.java`、`data/DataModule.java`、`app/analysis/AnalysisModule.java`），`DbModule`/`FlowModule`/`HttpModule` 来自 freeway 框架依赖（`com.jujin.freeway.db/flow/http`）。
+**模块装配**（`AgentApp.main()`）: `FreewayApp.of(new AppModule(), new DbModule(), new DataModule(), new AnalysisModule(), new com.jujin.agent.web.HttpModule(), new FlowModule(), new HttpModule())`。其中 `AppModule`/`DataModule`/`AnalysisModule`/`web.HttpModule` 在本仓库（`app/AppModule.java`、`data/DataModule.java`、`app/analysis/AnalysisModule.java`、`app/web/HttpModule.java`——后者的 `HttpModule` 是全仓唯一路由注册点），`DbModule`/`FlowModule`/`HttpModule` 来自 freeway 框架依赖（`com.jujin.freeway.db/flow/http`——框架的 `HttpModule` 负责 WebServer 装配）。
 
 ### 子模块内工作
 
 ```bash
-mvn -pl jujin-agent-data-model compile     # 仅 POJO 层
-mvn -pl jujin-agent-data-store compile     # 存储层
-mvn -pl jujin-agent-data compile           # 组合数据模块
-mvn -pl jujin-agent-strategy test          # 仅评分测试
-mvn -pl jujin-agent-app test               # 全量集成测试
-mvn install -DskipTests                    # 构建全部
+mvn -pl jujin-agent-data compile            # 数据域（含存储层/客户端测试）
+mvn -pl jujin-agent-quant test              # 回测域（评分+回测）
+mvn -pl jujin-agent-app test                # 全量集成测试
+mvn install -DskipTests                     # 构建全部
 ```
 
 ### Freeway IoC 模式
@@ -89,21 +83,17 @@ mvn install -DskipTests                    # 构建全部
 
 ```text
 jujin-agent-app/src/main/java/com/jujin/agent/
-├── app/          AgentApp, AgentConfigLoader, ConfigBootstrap, MetricsCollector,
-│                 DiagnosticContext, MetricEvent, ProfileHandlers
-├── analysis/     诊断引擎（AnalyseGraph, LlmClient×3, DiagnosisMemory,
-│                 DiagnosisStoreV2, InvestStyleProfile, BacktestService,
-│                 PortfolioService, KEY, NodeOutput, CompletenessGate...）
-│   ├── analyst/   分析师（AnalystMarket/技术面, AnalystFundamentals/基本面,
-│   │               AnalystSentiment/情绪, AnalystNews/新闻, AnalystPolicy/政策,
-│   │               AnalystLockup/解禁, AnalystHotMoney/游资
-│   │               + AnalystPreSearch 基类, CatalystHunter, AssumptionExtractor, Tools）
-│   ├── debate/    牛熊辩论、中立辩论、观察者、风险辩论、辩论摘要
-│   ├── manager/   研究管家 ResearchManager
-│   └── handler/   ~12 个路由处理组
-├── chat/         聊天智能体、意图分类、聊天记忆、ChatHandlers
+├── app/          AgentApp, AgentConfigLoader, ConfigBootstrap, MetricsCollector
+├── analysis/     诊断域装配（AnalysisModule — 纯 IoC 绑定 + 调度钩子）
+├── web/          统一 HTTP 层（唯一路由注册点 HttpModule + 全部 handler）
+│   ├── HttpModule.java    ~100 条路由全部在此注册
+│   ├── ApiSupport.java / ApiException.java / LlmGate.java / LlmGateFilter.java
+│   ├── handler/   MarketHandlers(行情) / Analysis*Handlers(诊断/量化) /
+│   │               ChatHandlers / ProfileHandlers / SystemHandlers / MetricsHandler
+│   └── event/     SseBroadcaster
+├── chat/         聊天智能体、意图分类、聊天记忆
 ├── profile/      投资者画像、画像引导、ProfileStore、风格匹配器、选股器(V2)
-└── data/         行情数据层（见下）
+└── scheduler/    ScheduleManager（常驻绑定，不依赖 LLM）
 ```
 
 ### 数据层
@@ -128,7 +118,9 @@ DataFeed 特性：
 **持久化：**
 - **KLineStore**: 二进制，`~/.jujin-agent/market/kline/{M}/{code}.bin`，56 字节/条
 - **市场快照**: `store/market.mv.db` → `daily_chunk`（每交易日一个打包 BLOB，
-  回测热路径主源，含价格/停牌/成交量/涨跌停区间；旧 `stock_daily_meta` 仅回退读取）
+  回测热路径主源，含价格/停牌/成交量/涨跌停区间；可独立归档/重建——删除文件重启即从 KlineStore 重建）
+- **预计算因子**: 存 H2 业务库 `store/fundamentals.mv.db` 的 `precomputed_factors`/`tech_indicators`
+  （2026-08 三库→两库合并，原 `store/precomputed.mv.db` 已并入，旧文件可删）
 - **诊断历史**: `store/diagnosis/history/{market}_{code}.jsonl`（按股追加）
 - **诊断索引**: `store/diagnosis/index/{market}_{style}.jsonl`（按风格，跨股查询）
 - **记忆/反思**: `store/diagnosis/memory/{code}_{style}.json`
@@ -199,12 +191,12 @@ Vue 3 + TS + Vite 8。依赖: naive-ui ^2.44, lightweight-charts ^5.2, pinia ^3.
 
 ## API 端点速查
 
-路由分布在 3 个模块——grep `Route.get/post/delete` 获取精确参数：
+全部路由注册于 `app/web/HttpModule.java`（唯一注册点，~100 条）——grep `Route.get/post/delete` 获取精确参数。LLM 依赖端点未配置 key 时由 `LlmGateFilter` 统一返回 503：
 
-**DataModule**（`data/DataModule.java`）— A 股行情/批量/K 线/指标/选股/采集/统计/新鲜度/板块/预警/自选，美/港股行情/批量/K 线/指标/自选：
+**行情域**（`web/handler/MarketHandlers`）— A 股行情/批量/K 线/指标/选股/采集/统计/新鲜度/板块/预警/自选，美/港股行情/批量/K 线/指标/自选：
 `GET /api/quote/{code}`、`GET /api/quotes/batch`、`GET /api/quote/{code}/kline`、`GET /api/screen`、`POST /api/data/collect`、`GET /api/data/stats`、`GET /api/data/freshness`、`POST /api/data/backfill`（含 `GET /api/data/backfill/progress`、`DELETE /api/data/backfill`）、`GET /api/data/readiness`、`GET /api/sectors/trend`、`GET /api/sectors/acceleration`、`GET/POST /api/alerts`、`GET /api/alerts/remove`、`GET/POST /api/watchlist/{market}`、`/api/us/quote|quotes/batch|watchlist|kline|indicator`、`/api/cn/indicator/{code}/{name}`、`/api/hk/quote|quotes/batch|watchlist|kline|indicator`。
 
-**AnalysisModule**（`app/analysis/AnalysisModule.java`）— 诊断 CN/US/HK（均带 `/stream`）:
+**诊断/量化/运维**（`web/handler/Analysis*Handlers`）— 诊断 CN/US/HK（均带 `/stream`）:
 `GET /api/search`、`GET /api/memory`、`GET/DELETE /api/memory/{code}`、`POST /api/memory/{code}/reflect`、`GET /api/analysis/{code}`、`GET /api/analysis/{code}/stream`、`GET /api/analysis/{code}/latest|trend|report|history`、`POST /api/analysis/{code}/rerun`、`GET /api/analysis/history|stats|latest`、`GET /api/analysis/batch/{market}`、`POST /api/analysis/batch/status`、`GET /api/analysis/health`、`GET /api/health/all`、`GET /api/us/analysis/{ticker}[+ /stream]`、`GET /api/hk/analysis/{code}[+ /stream]`、`GET /api/compare`、`GET /api/sentiment/{market}`、`GET /api/pulse/{code}`、`GET /api/watchlist/overview/{market}`、`GET /api/portfolio`、`POST /api/portfolio/execute`、`GET /api/dag`、`GET /api/datafeed`（支持 `?detail=adapters`）、`GET /api/strategy/score/{code}`、`GET /api/precompute/readiness|status|tech-status`、`POST /api/precompute/factor|tech|reset|reset/tech`、`GET /api/scheduler`、`POST /api/scheduler/{id}/run`。
 
 策略回测：
@@ -214,7 +206,7 @@ Vue 3 + TS + Vite 8。依赖: naive-ui ^2.44, lightweight-charts ^5.2, pinia ^3.
 
 批量：`POST /api/batch/run`、`GET /api/batch/status|scores|recommendations`、`DELETE /api/batch`。
 
-**AppModule**（`app/AppModule.java`）— `GET/PUT /api/profile`、`POST /api/profile/guidance/start|answer|confirm`、`POST /api/chat`、`GET /api/chat/history`、`DELETE /api/chat/session`、`GET /api/metrics`、`GET /api/events/stream`（SSE）。
+**画像/聊天/系统**（`web/handler/ProfileHandlers`、`ChatHandlers`、`SystemHandlers`）— `GET/PUT /api/profile`、`POST /api/profile/guidance/start|answer|confirm`、`POST /api/chat`、`GET /api/chat/history`、`DELETE /api/chat/session`、`GET /api/metrics`、`GET /api/events/stream`（SSE）。
 
 基础设施: `GET /healthz`（框架级 HealthCheck）。
 
