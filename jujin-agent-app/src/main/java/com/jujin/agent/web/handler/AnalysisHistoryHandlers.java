@@ -1,4 +1,4 @@
-package com.jujin.agent.analysis.handler;
+package com.jujin.agent.web.handler;
 
 import com.jujin.agent.analyst.DiagnosisEngine;
 import com.jujin.agent.analyst.DiagnosisStoreV2;
@@ -10,9 +10,9 @@ import com.jujin.freeway.ioc.annotation.Inject;
 import java.time.LocalDate;
 import java.util.*;
 
-import static com.jujin.agent.analysis.handler.AnalysisSerialization.Serialize.decode;
-import static com.jujin.agent.data.DataUtils.pathVar;
-import static com.jujin.agent.data.DataUtils.queryParam;
+import static com.jujin.agent.web.ApiSupport.pathVar;
+import static com.jujin.agent.web.ApiSupport.queryParam;
+import static com.jujin.agent.web.handler.AnalysisSerialization.Serialize.decode;
 
 /**
  * History routes for diagnosis records.

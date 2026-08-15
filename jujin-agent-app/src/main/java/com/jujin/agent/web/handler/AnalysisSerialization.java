@@ -1,4 +1,4 @@
-package com.jujin.agent.analysis.handler;
+package com.jujin.agent.web.handler;
 
 import com.jujin.agent.analyst.DiagnosisEvent;
 

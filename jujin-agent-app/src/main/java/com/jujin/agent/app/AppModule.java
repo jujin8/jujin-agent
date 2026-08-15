@@ -1,22 +1,22 @@
 package com.jujin.agent.app;
 
 import com.jujin.agent.data.AgentEvent;
+import com.jujin.agent.web.ApiException;
+import com.jujin.agent.web.event.SseBroadcaster;
 import com.jujin.agent.data.WebhookClient;
 import com.jujin.agent.profile.ProfileGuidanceAgent;
-import com.jujin.agent.profile.ProfileHandlers;
 import com.jujin.freeway.db.DatabaseBuilder;
 import com.jujin.freeway.db.NamedDatabase;
 import com.jujin.freeway.db.PoolConfig;
 import com.jujin.freeway.http.filter.ErrorHandler;
 import com.jujin.freeway.http.filter.ErrorHandlers;
 import com.jujin.agent.app.ConfigBootstrap;
-import com.jujin.freeway.http.route.Route;
-import com.jujin.freeway.http.sse.SseEmitter;
 import com.jujin.freeway.http.staticfile.StaticResourceMount;
 import com.jujin.freeway.ioc.*;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
@@ -77,54 +77,8 @@ public final class AppModule implements ModuleEx {
                 .to(com.jujin.agent.chat.ChatAgent.class);
         }
 
-        var routes = binder.contribute(Route.class);
-        routes.add(Route.get("/api/profile", ProfileHandlers.GetProfile.class));
-        routes.add(Route.put("/api/profile", ProfileHandlers.PutProfile.class));
-
-        // ── Profile guidance endpoints ───────────────────────────
-        routes.add(Route.post("/api/profile/guidance/start", ProfileHandlers.StartGuidance.class));
-        routes.add(Route.post("/api/profile/guidance/answer", ProfileHandlers.AnswerGuidance.class));
-        routes.add(Route.post("/api/profile/guidance/confirm", ProfileHandlers.ConfirmProfile.class));
-
-        // ── Chat endpoints (503 when LLM not configured) ─────────
-        var chatHelp = Map.of("error", "LLM not configured",
-            "help", "Set env: LLM_API_KEY, LLM_BASE_URL, LLM_FAST_MODEL, LLM_DEEP_MODEL");
-        if (llmReady) {
-            routes.add(Route.post("/api/chat", com.jujin.agent.chat.handler.ChatHandlers.SendMessage.class));
-            routes.add(Route.get("/api/chat/history", com.jujin.agent.chat.handler.ChatHandlers.GetHistory.class));
-            routes.add(Route.delete("/api/chat/session", com.jujin.agent.chat.handler.ChatHandlers.ClearSession.class));
-        } else {
-            routes.add(Route.post("/api/chat", ctx -> ctx.sendJson(503, chatHelp)));
-            routes.add(Route.get("/api/chat/history", ctx -> ctx.sendJson(503, chatHelp)));
-            routes.add(Route.delete("/api/chat/session", ctx -> ctx.sendJson(503, chatHelp)));
-        }
-
-        // ── Metrics ───────────────────────────────────────────────
+        // ── Metrics collector (consumed by web/handler/MetricsHandler) ──
         binder.bind(MetricsCollector.class).to(MetricsCollector.class);
-        routes.add(Route.get("/api/metrics", MetricsHandler.class));
-
-        // ── SSE event stream ────────────────────────────────
-        // 广播统一走 SseBroadcaster（每客户端串行队列 + 虚拟线程），
-        // 慢客户端不再阻塞发布线程（回测执行线程/诊断线程）。
-        // 心跳由框架 SseEmitter 自带（15s `: ping`）+ 单一心跳任务承担；
-        // 连接线程只做轻量自检等待（历史缺陷：N 连接 × 各自 15s 广播心跳 = O(N²) 放大）。
-        binder.contribute(Route.class).add(
-            Route.get("/api/events/stream", ctx -> {
-                SseEmitter emitter = null;
-                try {
-                    emitter = ctx.sse();
-                    SSE.register(emitter);
-                    SSE.broadcast("{\"type\":\"connected\"}");
-                    while (!Thread.currentThread().isInterrupted() && SSE.isRegistered(emitter)) {
-                        Thread.sleep(5000);
-                    }
-                } catch (Exception ignored) {
-                    // Client disconnected or server shutting down
-                } finally {
-                    if (emitter != null) SSE.unregister(emitter);
-                }
-            })
-        );
 
         // Subscribe EventBus → broadcast (SSE + WebHook)
         binder.contribute(RuntimeHook.class).add(
@@ -133,10 +87,11 @@ public final class AppModule implements ModuleEx {
                 @Override
                 public void start(Container c) {
                     var bus = c.get(EventBus.class);
+                    var sse = c.get(SseBroadcaster.class);
                     // EventBus 按具体类精确匹配 — 接口订阅永不触发（历史缺陷）。
                     // 必须对每个 record 类型分别订阅。
                     var handler = (java.util.function.Consumer<AgentEvent>) event -> {
-                        SSE.broadcast(event.toSse());
+                        sse.broadcast(event.toSse());
                         // WebHook notification for diagnosis done / collect done / alerts
                         String msg = toNotify(event);
                         if (msg != null) {
@@ -206,52 +161,53 @@ public final class AppModule implements ModuleEx {
                 @Override
                 public void start(Container c) {
                     var bus = c.get(EventBus.class);
-                    // 预计算/批量评分进度 → 事件（2s 采样节流, 零侵入 strategy 模块）
+                    var sse = c.get(SseBroadcaster.class);
+                    // 预计算/批量评分进度 → 事件（2s 采样节流, 零侵入 quant 模块）
                     publisher = new com.jujin.agent.analysis.event.ProgressEventsPublisher(
                         bus, c.get(com.jujin.agent.strategy.BatchScoringService.class));
                     publisher.start();
                     bus.subscribe(com.jujin.agent.backtest.BacktestEvents.Started.class,
-                        e -> SSE.broadcast(sseJson(e)));
+                        e -> sse.broadcast(sseJson(e)));
                     bus.subscribe(com.jujin.agent.backtest.BacktestEvents.Progress.class,
-                        e -> SSE.broadcast(sseJson(e)));
+                        e -> sse.broadcast(sseJson(e)));
                     bus.subscribe(com.jujin.agent.backtest.BacktestEvents.Completed.class,
                         e -> {
-                            SSE.broadcast(sseJson(e));
+                            sse.broadcast(sseJson(e));
                             notify(c, "回测完成: " + e.strategyId() + " 收益 "
                                 + Math.round(e.metrics().totalReturn() * 10000) / 100.0 + "%");
                         });
                     bus.subscribe(com.jujin.agent.backtest.BacktestEvents.Failed.class,
                         e -> {
-                            SSE.broadcast(sseJson(e));
+                            sse.broadcast(sseJson(e));
                             notify(c, "回测失败: " + e.runId() + " — " + e.error());
                         });
                     bus.subscribe(com.jujin.agent.backtest.BacktestEvents.OrderExecuted.class,
-                        e -> SSE.broadcast(sseJson(e)));
+                        e -> sse.broadcast(sseJson(e)));
                     bus.subscribe(com.jujin.agent.analysis.event.AnalysisEvents.BatchScoresReady.class,
                         e -> {
-                            SSE.broadcast(sseJson(e));
+                            sse.broadcast(sseJson(e));
                             notify(c, "批量评分完成: " + e.totalScored() + " 只");
                         });
                     bus.subscribe(com.jujin.agent.analysis.event.AnalysisEvents.PrecomputeCompleted.class,
                         e -> {
-                            SSE.broadcast(sseJson(e));
+                            sse.broadcast(sseJson(e));
                             notify(c, "预计算完成(" + e.kind() + "): " + e.from() + " ~ " + e.to());
                         });
                     bus.subscribe(com.jujin.agent.analysis.event.AnalysisEvents.PrecomputeFailed.class,
                         e -> {
-                            SSE.broadcast(sseJson(e));
+                            sse.broadcast(sseJson(e));
                             notify(c, "预计算失败(" + e.kind() + "): " + e.error());
                         });
                     bus.subscribe(com.jujin.agent.analysis.event.AnalysisEvents.PrecomputeProgress.class,
-                        e -> SSE.broadcast(sseJson(e)));
+                        e -> sse.broadcast(sseJson(e)));
                     bus.subscribe(com.jujin.agent.analysis.event.AnalysisEvents.BatchStatusChanged.class,
-                        e -> SSE.broadcast(sseJson(e)));
+                        e -> sse.broadcast(sseJson(e)));
                 }
 
                 @Override
                 public void stop(Container c) {
                     if (publisher != null) publisher.close();  // 停采样线程（RuntimeHook.stop 经 shutdown hook 触发）
-                    SSE.close();  // 停 SSE 消费者线程
+                    try { c.get(SseBroadcaster.class).close(); } catch (Exception ignored) {}  // 停 SSE 消费者线程
                 }
 
                 /** WebHook 异步发送 — 不阻塞发布线程（回测 VT / 预计算 VT）。 */
@@ -329,6 +285,13 @@ public final class AppModule implements ModuleEx {
         // 注意：响应只回固定文案，不泄漏内部异常消息（路径/DB/上游细节），详情进日志。
         binder.contribute(ErrorHandler.class)
             .add(ErrorHandlers.defaultHandler())
+            .add((resp, ex) -> {
+                if (ex instanceof ApiException ae) {
+                    resp.sendJson(ae.status(), Map.of("error", ae.getMessage()));
+                    return true;
+                }
+                return false;
+            })
             .add((resp, ex) -> {
                 LOG.error("Unhandled error in HTTP handler", ex);
                 resp.sendJson(500, Map.of("error", "internal error"));

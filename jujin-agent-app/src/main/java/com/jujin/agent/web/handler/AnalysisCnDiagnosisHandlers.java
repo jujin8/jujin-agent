@@ -1,4 +1,4 @@
-package com.jujin.agent.analysis.handler;
+package com.jujin.agent.web.handler;
 
 import com.jujin.agent.analyst.*;
 import com.jujin.agent.data.Market;
@@ -19,8 +19,9 @@ import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.*;
 
-import static com.jujin.agent.data.DataUtils.pathVar;
-import static com.jujin.agent.data.DataUtils.queryParam;
+import static com.jujin.agent.web.ApiSupport.pathVar;
+import static com.jujin.agent.web.ApiSupport.queryParam;
+import static com.jujin.agent.web.handler.AnalysisSerialization.Serialize.eventMap;
 
 /**
  * CN diagnosis routes.

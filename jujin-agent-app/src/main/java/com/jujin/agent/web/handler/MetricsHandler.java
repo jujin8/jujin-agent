@@ -1,5 +1,6 @@
-package com.jujin.agent.app;
+package com.jujin.agent.web.handler;
 
+import com.jujin.agent.app.MetricsCollector;
 import com.jujin.freeway.http.HttpContext;
 import com.jujin.freeway.http.route.RouteHandler;
 import com.jujin.freeway.ioc.annotation.Inject;

@@ -1,10 +1,14 @@
-package com.jujin.agent.analysis.handler;
+package com.jujin.agent.web.handler;
 
 import com.jujin.agent.analyst.*;
 import com.jujin.agent.analyst.analyst.*;
 import com.jujin.agent.data.*;
+import com.jujin.agent.scheduler.ScheduleManager;
+import com.jujin.agent.web.ApiSupport;
+import com.jujin.agent.web.event.SseBroadcaster;
 import com.jujin.freeway.http.HttpContext;
 import com.jujin.freeway.http.route.RouteHandler;
+import com.jujin.freeway.http.sse.SseEmitter;
 import com.jujin.freeway.ioc.annotation.Inject;
 
 import java.time.LocalDate;
@@ -12,14 +16,14 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
-import static com.jujin.agent.data.DataUtils.queryParam;
+import static com.jujin.agent.web.ApiSupport.queryParam;
 
 /**
- * System-level routes for status, DAG, and diagnostics metadata.
+ * System-level routes — status, DAG, diagnostics metadata, SSE event stream, scheduler.
  */
-public final class AnalysisSystemHandlers {
+public final class SystemHandlers {
 
-    private AnalysisSystemHandlers() {}
+    private SystemHandlers() {}
 
     public static final class Latest implements RouteHandler {
         private final DiagnosisStoreV2 store;
@@ -116,7 +120,7 @@ public final class AnalysisSystemHandlers {
         private final StockInfoIndex idx;
         public Search(@Inject StockInfoIndex idx) { this.idx = idx; }
         @Override public void handle(HttpContext ctx) throws Exception {
-            String q = com.jujin.agent.data.DataUtils.queryParam(ctx, "q");
+            String q = com.jujin.agent.web.ApiSupport.queryParam(ctx, "q");
             if (q == null || q.isBlank()) {
                 ctx.sendJson(400, Map.of("error", "q required")); return;
             }
@@ -137,6 +141,50 @@ public final class AnalysisSystemHandlers {
                 })
                 .toList();
             ctx.sendJson(200, Map.of("query", q, "count", results.size(), "results", results));
+        }
+    }
+
+    /** SSE event stream — GET /api/events/stream（原 AppModule 内联 lambda 类化）。 */
+    public static final class SseStream implements RouteHandler {
+        private final SseBroadcaster sse;
+        public SseStream(@Inject SseBroadcaster sse) { this.sse = sse; }
+        @Override public void handle(HttpContext ctx) throws Exception {
+            SseEmitter emitter = null;
+            try {
+                emitter = ctx.sse();
+                sse.register(emitter);
+                sse.broadcast("{\"type\":\"connected\"}");
+                while (!Thread.currentThread().isInterrupted() && sse.isRegistered(emitter)) {
+                    Thread.sleep(5000);
+                }
+            } catch (Exception ignored) {
+                // Client disconnected or server shutting down
+            } finally {
+                if (emitter != null) sse.unregister(emitter);
+            }
+        }
+    }
+
+    /** Scheduler status — GET /api/scheduler。 */
+    public static final class SchedulerStatus implements RouteHandler {
+        private final ScheduleManager scheduler;
+        public SchedulerStatus(@Inject ScheduleManager scheduler) { this.scheduler = scheduler; }
+        @Override public void handle(HttpContext ctx) throws Exception {
+            var m = new LinkedHashMap<String, Object>();
+            m.put("running", scheduler.isRunning());
+            m.put("tasks", scheduler.status());
+            ctx.sendJson(200, m);
+        }
+    }
+
+    /** Scheduler manual trigger — POST /api/scheduler/{id}/run。 */
+    public static final class SchedulerRun implements RouteHandler {
+        private final ScheduleManager scheduler;
+        public SchedulerRun(@Inject ScheduleManager scheduler) { this.scheduler = scheduler; }
+        @Override public void handle(HttpContext ctx) throws Exception {
+            String id = ApiSupport.pathVar(ctx, "id");
+            var result = scheduler.runNow(id);
+            ctx.sendJson(result.containsKey("error") && !result.containsKey("status") ? 400 : 200, result);
         }
     }
 }

@@ -47,6 +47,7 @@ public final class AgentApp {
             new com.jujin.freeway.db.DbModule(),
             new DataModule(),
             new AnalysisModule(),
+            new com.jujin.agent.web.HttpModule(),
             new FlowModule(),
             new HttpModule()
         )

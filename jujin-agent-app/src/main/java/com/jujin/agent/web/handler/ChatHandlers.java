@@ -1,4 +1,4 @@
-package com.jujin.agent.chat.handler;
+package com.jujin.agent.web.handler;
 
 import com.jujin.agent.chat.ChatAgent;
 import com.jujin.freeway.http.HttpContext;
