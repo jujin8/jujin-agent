@@ -1,6 +1,7 @@
 package com.jujin.agent.data.db;
 
 import com.jujin.agent.data.Market;
+import com.jujin.agent.data.KLineBar;
 import com.jujin.agent.data.db.KlineStore.Period;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -166,5 +167,27 @@ class KlineStoreTest {
         assertTrue(gaps.contains(LocalDate.parse("2024-05-15")));
         // 周末不应出现在缺口里（05-18/19 是周末）
         assertFalse(gaps.contains(LocalDate.parse("2024-05-18")));
+    }
+
+    @Test
+    void upsert_insertsMissingMiddleDates() {
+        // 先写 01-01 ~ 01-10，再插入中间缺失的 01-05 ~ 01-07（慢路径合并重写）
+        store.upsert(bars("2024-01-01", 10), CODE, Market.CN);
+        store.upsert(List.of(
+            bar("2024-01-05", 99), bar("2024-01-06", 99), bar("2024-01-07", 99)), CODE, Market.CN);
+
+        var all = store.query(CODE, Market.CN, KlineStore.Period.DAILY,
+            LocalDate.parse("2024-01-01"), LocalDate.parse("2024-01-10"));
+        assertEquals(10, all.size(), "中间插入后总数不变（10 天）");
+        // 中间日期已补入且值正确（同日期去重保留传入的）
+        var byDate = all.stream().collect(java.util.stream.Collectors.toMap(
+            KLineBar::date, b -> b.close().intValue()));
+        assertEquals(99, byDate.get(LocalDate.parse("2024-01-05")));
+        assertEquals(99, byDate.get(LocalDate.parse("2024-01-06")));
+        assertEquals(99, byDate.get(LocalDate.parse("2024-01-07")));
+        // 顺序保持升序
+        for (int i = 1; i < all.size(); i++) {
+            assertTrue(!all.get(i).date().isBefore(all.get(i - 1).date()));
+        }
     }
 }
