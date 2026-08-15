@@ -32,10 +32,13 @@ public final class MootdxClient {
         {"124.71.187.122"},
     };
 
-    private static final byte[] SETUP1 = hexToBytes("0c0218930001030003000d0001");
-    private static final byte[] SETUP2 = hexToBytes("0c0218940001030003000d0002");
-    private static final byte[] SETUP3 = hexToBytes(
-        "0c031899000120002000db0fd5d0c9ccd6a4a8af0000008fc22540130000d500c9ccbdf0d7ea00000002");
+    /**
+     * 新版握手（2025+ 主站）：单包建立连接（Type=0x000D, Data=[0x01], MsgID=0）。
+     * 旧版三包握手（SETUP1/2/3 含"大智慧证券"登录包）已被主站拒绝——
+     * 服务器明文返回"客户端与行情主站不匹配,不能使用!"。
+     * 参考 injoyai/tdx（2024-11 起测试通过）的 MConnect 帧。
+     */
+    private static final byte[] MCONNECT = hexToBytes("0c0000000001030003000d0001");
 
     public enum Period {
         DAILY(9), WEEKLY(5), MONTHLY(6);
@@ -60,15 +63,32 @@ public final class MootdxClient {
             var out = sock.getOutputStream();
             var in = sock.getInputStream();
 
-            // Handshake
-            out.write(SETUP1); out.flush(); drain(in);
-            out.write(SETUP2); out.flush(); drain(in);
-            out.write(SETUP3); out.flush(); drain(in);
+            // Handshake — 新版单包建立连接
+            out.write(MCONNECT); out.flush(); drain(in);
 
+            // 新版主站仅支持 start≥0 从最早分页（每页最多 800 根）。
+            // 取"最近 count 根"：从 start=0 分页拉取，累计后截取尾部 count 根；
+            // 页间 50ms 间隔 + 单连接串行，遵守数据源限流规则（高频连接会被拒）。
+            int pageSize = 800;
+            int maxPages = Math.min((count + pageSize - 1) / pageSize, 20); // ≥1 页，上限 20 页
             for (String code : codes) {
-                out.write(buildRequest(code, period.code, 0, count));
-                out.flush();
-                results.put(code, readBars(in, period));
+                var all = new ArrayList<KLineEntry>();
+                int start = 0;
+                for (int pg = 0; pg < Math.max(maxPages, 1); pg++) {
+                    out.write(buildRequest(code, period.code, start, pageSize));
+                    out.flush();
+                    var bars = readBars(in, period);
+                    if (bars.isEmpty()) break;            // 无更多数据
+                    all.addAll(bars);
+                    start += pageSize;
+                    if (bars.size() < pageSize) break;    // 已到末尾
+                    try { Thread.sleep(50); } catch (InterruptedException ie) {
+                        Thread.currentThread().interrupt(); break;
+                    }
+                }
+                results.put(code, all.size() > count
+                    ? List.copyOf(all.subList(all.size() - count, all.size()))
+                    : List.copyOf(all));
             }
         }
         return results;
@@ -235,10 +255,8 @@ public final class MootdxClient {
             var out = sock.getOutputStream();
             var in = sock.getInputStream();
 
-            // Handshake
-            out.write(SETUP1); out.flush(); drain(in);
-            out.write(SETUP2); out.flush(); drain(in);
-            out.write(SETUP3); out.flush(); drain(in);
+            // Handshake — 新版单包建立连接
+            out.write(MCONNECT); out.flush(); drain(in);
 
             // 用 000001 (上证指数) 拉一根日 K 线验证
             out.write(buildRequest("000001", Period.DAILY.code, 0, 1));
@@ -247,6 +265,7 @@ public final class MootdxClient {
 
             return bars != null && !bars.isEmpty();
         } catch (Exception e) {
+            LOG.debug("mootdx validate failed for {}: {}", addr, e.getMessage());
             return false;
         }
     }
