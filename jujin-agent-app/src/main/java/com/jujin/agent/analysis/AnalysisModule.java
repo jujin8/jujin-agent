@@ -4,8 +4,6 @@ import com.jujin.agent.analyst.*;
 import com.jujin.agent.analyst.analyst.*;
 import com.jujin.agent.analyst.debate.*;
 import com.jujin.agent.analyst.manager.ResearchManager;
-import com.jujin.agent.analysis.handler.*;
-import com.jujin.agent.data.*;
 import com.jujin.agent.strategy.*;
 import com.jujin.agent.backtest.*;
 import com.jujin.agent.data.store.LocalDataStore;
@@ -13,7 +11,6 @@ import com.jujin.agent.app.ConfigBootstrap;
 import com.jujin.agent.scheduler.ScheduleManager;
 import com.jujin.freeway.flow.FlowDriver;
 import com.jujin.freeway.flow.FlowDriverDefault;
-import com.jujin.freeway.http.route.Route;
 import com.jujin.freeway.ioc.Binder;
 import com.jujin.freeway.ioc.Container;
 import com.jujin.freeway.ioc.ModuleEx;
@@ -29,8 +26,6 @@ import java.util.Map;
 public final class AnalysisModule implements ModuleEx {
 
     private static final Logger LOG = LoggerFactory.getLogger(AnalysisModule.class);
-    private volatile ScheduleManager schedulerRef;
-
 
     @Override
     public void bind(Binder b) {
@@ -42,7 +37,7 @@ public final class AnalysisModule implements ModuleEx {
         b.bind(DiagnosisStoreV2.class).to(DiagnosisStoreV2.class);
         b.bind(InvestStyleProfile.class).to(InvestStyleProfile.defaultProfile());
         b.bind(DiagnosisFreshness.class).to(DiagnosisFreshness.class);
-        b.bind(BatchDiagnosisService.class).to(BatchDiagnosisService.class);
+        b.bind(BatchScoringService.class).to(BatchScoringService.class);
         b.bind(BatchScoreEngine.class).to(BatchScoreEngine.class);
         b.bind(FactorEngine.class).to(FactorEngine.class);
         b.bind(RecommendationService.class).to(RecommendationService.class);
@@ -66,84 +61,10 @@ public final class AnalysisModule implements ModuleEx {
         b.contribute(FlowDriver.class).add("default",
             new FlowDriverDefault(null, Executors.newVirtualThreadPerTaskExecutor()));
 
-        // ═══════════════════════════════════════════════════════
-        // Routes — always available (no LLM dependency)
-        // ═══════════════════════════════════════════════════════
+        // ScheduleManager 常驻绑定（调度器不依赖 LLM；路由在 web/HttpModule 常驻注册）
+        b.bind(ScheduleManager.class).to(ScheduleManager.class);
 
-        var routes = b.contribute(Route.class);
-
-        // Search
-        routes.add(Route.get("/api/search", AnalysisSystemHandlers.Search.class));
-
-        // Memory API (list, get, delete — reflect needs AnalyseGraph)
-        routes.add(Route.get("/api/memory", AnalysisMemoryHandlers.MemoryList.class));
-        routes.add(Route.get("/api/memory/{code}", AnalysisMemoryHandlers.MemoryGet.class));
-        routes.add(Route.delete("/api/memory/{code}", AnalysisMemoryHandlers.MemoryDelete.class));
-
-        // History (V2 — not LLM-dependent)
-        routes.add(Route.get("/api/analysis/{code}/history", AnalysisCnDiagnosisHandlers.GetDiagnosisHistory.class));
-        routes.add(Route.get("/api/analysis/history", AnalysisHistoryHandlers.HistoryRange.class));
-
-        // System (stats, latest, full health)
-        routes.add(Route.get("/api/analysis/stats", AnalysisSystemHandlers.Stats.class));
-        routes.add(Route.get("/api/analysis/latest", AnalysisSystemHandlers.Latest.class));
-        routes.add(Route.get("/api/health/all", AnalysisSystemHandlers.FullHealth.class));
-
-        // Sentiment / Pulse / Watchlist overview
-        routes.add(Route.get("/api/sentiment/{market}", AnalysisOpsHandlers.Sentiment.class));
-        routes.add(Route.get("/api/pulse/{code}", AnalysisOpsHandlers.Pulse.class));
-        routes.add(Route.get("/api/watchlist/overview/{market}", AnalysisOpsHandlers.WatchlistOverview.class));
-
-        // Portfolio (read-only state)
-        routes.add(Route.get("/api/portfolio", AnalysisOpsHandlers.PortfolioStateRoute.class));
-
-        // Batch scoring (no LLM required)
-        routes.add(Route.post("/api/batch/run", AnalysisBatchHandlers.BatchRun.class));
-        routes.add(Route.get("/api/batch/status", AnalysisBatchHandlers.BatchStatus.class));
-        routes.add(Route.get("/api/batch/scores", AnalysisBatchHandlers.BatchScores.class));
-        routes.add(Route.delete("/api/batch", AnalysisBatchHandlers.BatchStop.class));
-        routes.add(Route.get("/api/batch/recommendations", AnalysisBatchHandlers.BatchRecommendations.class));
-        routes.add(Route.get("/api/strategy/score/{code}", AnalysisBatchHandlers.StrategyScore.class));
-        routes.add(Route.get("/api/precompute/readiness", AnalysisBatchHandlers.PrecomputeReadiness.class));
-        routes.add(Route.get("/api/precompute/status", AnalysisBatchHandlers.PrecomputeStatus.class));
-        routes.add(Route.get("/api/precompute/tech-status", AnalysisBatchHandlers.PrecomputeTechStatus.class));
-        routes.add(Route.post("/api/precompute/factor", AnalysisBatchHandlers.PrecomputeFactor.class));
-        routes.add(Route.post("/api/precompute/tech", AnalysisBatchHandlers.PrecomputeTech.class));
-        routes.add(Route.post("/api/precompute/reset", AnalysisBatchHandlers.PrecomputeReset.class));
-        routes.add(Route.post("/api/precompute/reset/tech", AnalysisBatchHandlers.PrecomputeResetTech.class));
-        routes.add(Route.post("/api/backtest/run", AnalysisBatchHandlers.BacktestRun.class));
-        routes.add(Route.get("/api/backtest/progress", AnalysisBatchHandlers.BacktestProgress.class));
-        routes.add(Route.get("/api/backtest/results", AnalysisBatchHandlers.BacktestResultsList.class));
-        routes.add(Route.get("/api/backtest/results/{runId}", AnalysisBatchHandlers.BacktestResultGet.class));
-        routes.add(Route.get("/api/backtest/latest", AnalysisBatchHandlers.BacktestLatest.class));
-
-        if (!ready) {
-            var help = Map.of("error", "LLM not configured",
-                "help", "Set env: LLM_API_KEY, LLM_BASE_URL, LLM_FAST_MODEL, LLM_DEEP_MODEL");
-            // LLM-dependent endpoints — return 503 with help message
-            for (var p : List.of(
-                    "/api/chat",
-                    "/api/analysis/health",
-                    "/api/analysis/{code}", "/api/analysis/{code}/stream",
-                    "/api/analysis/{code}/trend", "/api/analysis/{code}/report",
-                    "/api/us/analysis/{ticker}", "/api/us/analysis/{ticker}/stream",
-                    "/api/hk/analysis/{code}", "/api/hk/analysis/{code}/stream",
-                    "/api/compare", "/api/datafeed",
-                    "/api/backtest/{code}", "/api/backtest/batch/{market}",
-                    "/api/backtest/batch/{market}/csv"))
-                routes.add(Route.get(p, ctx -> ctx.sendJson(503, help)));
-            for (var p : List.of(
-                    "/api/analysis/{code}/rerun",
-                    "/api/analysis/batch/{market}",
-                    "/api/memory/{code}/reflect",
-                    "/api/portfolio/execute"))
-                routes.add(Route.post(p, ctx -> ctx.sendJson(503, help)));
-            // DAG needs AnalyseGraph — also return 503
-            routes.add(Route.get("/api/dag", ctx -> ctx.sendJson(503, help)));
-            return;
-        }
-
-        // ═══════════════════════════════════════════════════════
+        if (ready) {
         // LLM-dependent IoC bindings
         // ═══════════════════════════════════════════════════════
 
@@ -187,79 +108,14 @@ public final class AnalysisModule implements ModuleEx {
         b.bind(LlmClient.class).id("thinking").to(LlmClientDefault.ThinkingLlmClient.class);
 
         // ═══════════════════════════════════════════════════════
-        // LLM-dependent routes
-        // ═══════════════════════════════════════════════════════
-
-        var r = b.contribute(Route.class);
-
-        // DAG (needs AnalyseGraph — registered here when LLM is ready)
-        r.add(Route.get("/api/dag", AnalysisSystemHandlers.Dag.class));
-
-        // Health
-        r.add(Route.get("/api/analysis/health", AnalysisSystemHandlers.Health.class));
-
-        // Diagnosis — CN
-        r.add(Route.get("/api/analysis/{code}", AnalysisCnDiagnosisHandlers.Diagnose.class));
-        r.add(Route.get("/api/analysis/{code}/stream", AnalysisCnDiagnosisHandlers.DiagnoseStream.class));
-        r.add(Route.get("/api/analysis/{code}/latest", AnalysisCnDiagnosisHandlers.GetLatestDiagnosis.class));
-        r.add(Route.post("/api/analysis/batch/status", AnalysisCnDiagnosisHandlers.BatchDiagnosisStatus.class));
-        r.add(Route.get("/api/analysis/{code}/trend", AnalysisCnDiagnosisHandlers.Trend.class));
-        r.add(Route.get("/api/analysis/{code}/report", AnalysisCnDiagnosisHandlers.Report.class));
-        r.add(Route.post("/api/analysis/{code}/rerun", AnalysisDiagnosisHandlers.ReRun.class));
-
-        // Diagnosis — US
-        r.add(Route.get("/api/us/analysis/{ticker}", AnalysisMarketHandlers.UsDiagnose.class));
-        r.add(Route.get("/api/us/analysis/{ticker}/stream", AnalysisMarketHandlers.UsDiagnoseStream.class));
-
-        // Diagnosis — HK
-        r.add(Route.get("/api/hk/analysis/{code}", AnalysisMarketHandlers.HkDiagnose.class));
-        r.add(Route.get("/api/hk/analysis/{code}/stream", AnalysisMarketHandlers.HkDiagnoseStream.class));
-
-        // Batch / Compare
-        r.add(Route.get("/api/analysis/batch/{market}", AnalysisDiagnosisHandlers.BatchDiagnose.class));
-        r.add(Route.get("/api/compare", AnalysisHistoryHandlers.Compare.class));
-
-        // Backtest
-        r.add(Route.get("/api/backtest/{code}", AnalysisBacktestHandlers.Backtest.class));
-        r.add(Route.get("/api/backtest/batch/{market}", AnalysisBacktestHandlers.BatchBacktest.class));
-        r.add(Route.get("/api/backtest/batch/{market}/csv", AnalysisBacktestHandlers.BatchBacktestCsv.class));
-
-        // Portfolio execute (trade execution needs AnalyseGraph)
-        r.add(Route.post("/api/portfolio/execute", AnalysisOpsHandlers.PortfolioExecute.class));
-
-        // Memory reflect (needs AnalyseGraph)
-        r.add(Route.post("/api/memory/{code}/reflect", AnalysisMemoryHandlers.MemoryReflect.class));
-
-        // DataFeed info
-        r.add(Route.get("/api/datafeed", AnalysisSystemHandlers.DataFeedInfo.class));
-
-        // Scheduler status
-        r.add(Route.get("/api/scheduler", ctx -> {
-            var m = new LinkedHashMap<String, Object>();
-            m.put("running", schedulerRef != null && schedulerRef.isRunning());
-            m.put("tasks", schedulerRef != null ? schedulerRef.status() : List.of());
-            ctx.sendJson(200, m);
-        }));
-
-        // Scheduler manual trigger
-        r.add(Route.post("/api/scheduler/{id}/run", ctx -> {
-            if (schedulerRef == null) {
-                ctx.sendJson(503, Map.of("error", "scheduler not started"));
-                return;
-            }
-            String id = DataUtils.pathVar(ctx, "id");
-            var result = schedulerRef.runNow(id);
-            ctx.sendJson(result.containsKey("error") && !result.containsKey("status") ? 400 : 200, result);
-        }));
-
         // ── LLM health check (aggregated at /health) ────────
         b.bind(com.jujin.freeway.http.filter.HealthCheck.class).to(new AnalysisHealthCheck(ready)).primary();
 
         // ═══════════════════════════════════════════════════════
+        }
+
         // Runtime Hooks
         // ═══════════════════════════════════════════════════════
-
-        b.bind(ScheduleManager.class).to(ScheduleManager.class);
 
         // ── Central ScheduleManager — replaces auto.diag + auto.reflect ──
         // Default schedule (overridable via config/agent.scheduler.* env/sysprop):
@@ -273,7 +129,6 @@ public final class AnalysisModule implements ModuleEx {
             @Override
             public void start(Container c) {
                 var mgr = c.get(ScheduleManager.class);
-                schedulerRef = mgr;
 
                 // ── collect: full market stale-only K-line + sector + alerts ──
                 mgr.register("collect", cfg("agent.scheduler.collect", "30 15 * * 1-5"), () -> {
@@ -329,7 +184,7 @@ public final class AnalysisModule implements ModuleEx {
                         LOG.info("[batch] skipped — backtest in progress");
                         return;
                     }
-                    var bds = c.get(BatchDiagnosisService.class);
+                    var bds = c.get(BatchScoringService.class);
                     if (!bds.isRunning()) {
                         var result = bds.run();
                         LOG.info("[batch] scoring done: {} stocks", result.totalScored());
@@ -372,7 +227,7 @@ public final class AnalysisModule implements ModuleEx {
 
             @Override
             public void stop(Container c) {
-                if (schedulerRef != null) { schedulerRef.stop(); schedulerRef = null; }
+                try { c.get(ScheduleManager.class).stop(); } catch (Exception e) { LOG.warn("scheduler stop failed: {}", e.getMessage()); }
             }
         }).after("data.warmup");
     }

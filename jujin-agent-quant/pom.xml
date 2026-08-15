@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+
+    <parent>
+        <groupId>com.jujin8.freeway</groupId>
+        <artifactId>jujin-agent</artifactId>
+        <version>0.0.15</version>
+    </parent>
+
+    <artifactId>jujin-agent-quant</artifactId>
+    <name>jujin-agent :: Quant</name>
+    <description>Quant domain — scoring/stock-picking, strategy definitions and execution, backtest engine (formerly jujin-agent-strategy + jujin-agent-backtest)</description>
+
+    <dependencies>
+        <dependency><groupId>com.jujin8.freeway</groupId><artifactId>jujin-agent-data</artifactId>
+            <version>${project.version}</version></dependency>
+
+        <!-- Freeway framework -->
+        <dependency><groupId>com.jujin8.freeway</groupId><artifactId>freeway-commons</artifactId></dependency>
+        <dependency><groupId>com.jujin8.freeway</groupId><artifactId>freeway-ioc</artifactId></dependency>
+
+        <!-- Third-party -->
+        <dependency><groupId>org.slf4j</groupId><artifactId>slf4j-api</artifactId></dependency>
+
+        <!-- Test -->
+        <dependency><groupId>org.junit.jupiter</groupId><artifactId>junit-jupiter</artifactId><scope>test</scope></dependency>
+    </dependencies>
+</project>

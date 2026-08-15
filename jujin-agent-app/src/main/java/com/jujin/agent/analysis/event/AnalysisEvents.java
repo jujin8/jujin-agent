@@ -10,7 +10,7 @@ import java.time.LocalDate;
  */
 public sealed interface AnalysisEvents {
 
-    /** 批量评分完成（BatchDiagnosisService.run 返回后）。 */
+    /** 批量评分完成（BatchScoringService.run 返回后）。 */
     record BatchScoresReady(LocalDate date, int totalScored, int topCount) implements AnalysisEvents {}
 
     /** 批量评分状态变化（running 切换）。由 ProgressEventsPublisher 节流发布。 */

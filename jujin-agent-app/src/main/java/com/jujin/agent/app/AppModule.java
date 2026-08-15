@@ -208,7 +208,7 @@ public final class AppModule implements ModuleEx {
                     var bus = c.get(EventBus.class);
                     // 预计算/批量评分进度 → 事件（2s 采样节流, 零侵入 strategy 模块）
                     publisher = new com.jujin.agent.analysis.event.ProgressEventsPublisher(
-                        bus, c.get(com.jujin.agent.strategy.BatchDiagnosisService.class));
+                        bus, c.get(com.jujin.agent.strategy.BatchScoringService.class));
                     publisher.start();
                     bus.subscribe(com.jujin.agent.backtest.BacktestEvents.Started.class,
                         e -> SSE.broadcast(sseJson(e)));

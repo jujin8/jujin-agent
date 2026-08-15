@@ -74,13 +74,9 @@
     </dependencyManagement>
 
     <modules>
-        <module>jujin-agent-data-model</module>
-        <module>jujin-agent-data-store</module>
-        <module>jujin-agent-data-client</module>
         <module>jujin-agent-data</module>
-        <module>jujin-agent-strategy</module>
+        <module>jujin-agent-quant</module>
         <module>jujin-agent-analyst</module>
-        <module>jujin-agent-backtest</module>
         <module>jujin-agent-app</module>
         <module>jujin-agent-cli</module>
     </modules>

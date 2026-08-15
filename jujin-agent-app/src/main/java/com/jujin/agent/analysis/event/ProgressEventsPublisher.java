@@ -1,6 +1,6 @@
 package com.jujin.agent.analysis.event;
 
-import com.jujin.agent.strategy.BatchDiagnosisService;
+import com.jujin.agent.strategy.BatchScoringService;
 import com.jujin.agent.strategy.PrecomputeGlobals;
 import com.jujin.freeway.ioc.EventBus;
 
@@ -25,11 +25,11 @@ public final class ProgressEventsPublisher implements AutoCloseable {
     private static final List<String> PRECOMPUTE_STEPS = List.of("factor", "tech");
 
     private final EventBus bus;
-    private final BatchDiagnosisService batchService;
+    private final BatchScoringService batchService;
     private final AtomicBoolean running = new AtomicBoolean(true);
     private volatile Thread thread;
 
-    public ProgressEventsPublisher(EventBus bus, BatchDiagnosisService batchService) {
+    public ProgressEventsPublisher(EventBus bus, BatchScoringService batchService) {
         this.bus = bus;
         this.batchService = batchService;
     }

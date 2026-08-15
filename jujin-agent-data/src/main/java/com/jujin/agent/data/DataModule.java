@@ -16,14 +16,12 @@ import com.jujin.agent.data.db.SectorCache;
 import com.jujin.agent.data.db.JsonlCacheBase;
 import com.jujin.agent.data.db.SectorCollector;
 import com.jujin.agent.data.db.LimitUpCache;
-import com.jujin.agent.data.handler.DataHandlers;
 import com.jujin.agent.data.spi.SourceAdapter;
 import com.jujin.agent.data.store.FundFlowTopicCache;
 import com.jujin.agent.data.store.FundamentalsTopicCache;
 import com.jujin.agent.data.store.KlineTopicCache;
 import com.jujin.agent.data.store.NewsTopicCache;
 import com.jujin.agent.data.store.TopicCache;
-import com.jujin.freeway.http.route.Route;
 import com.jujin.freeway.ioc.*;
 import com.jujin.freeway.ioc.extension.Contributions;
 
@@ -35,9 +33,8 @@ import java.nio.file.Path;
 import java.util.*;
 
 /**
- * Market data module — IoC bindings + Route contributions.
- * Routes with dependencies use {@code Route.get(path, Handler.class)}
- * → container auto-constructs and injects.
+ * Market data module — IoC bindings + RuntimeHooks（数据域装配点）。
+ * HTTP 路由已统一迁至 app 模块 {@code com.jujin.agent.web.HttpModule}。
  */
 public final class DataModule implements ModuleEx {
 
@@ -144,55 +141,6 @@ public final class DataModule implements ModuleEx {
         tc.add(NewsTopicCache.class);
         tc.add(FundamentalsTopicCache.class);
         tc.add(FundFlowTopicCache.class);
-
-        // ═══════════════════════════════════════════════════════
-        // Routes — Class-based (container injects dependencies)
-        // ═══════════════════════════════════════════════════════
-
-        var r = b.contribute(Route.class);
-
-        // CN
-        r.add(Route.get("/api/quote/{code}", DataHandlers.CnQuote.class));
-        r.add(Route.get("/api/quotes/batch", DataHandlers.CnBatchQuote.class));
-        r.add(Route.get("/api/quote/{code}/kline", DataHandlers.CnKLine.class));
-        r.add(Route.get("/api/screen", DataHandlers.Screen.class));
-        r.add(Route.post("/api/data/collect", DataHandlers.DataCollect.class));
-        r.add(Route.get("/api/data/stats", DataHandlers.DataStats.class));
-        r.add(Route.get("/api/data/freshness", DataHandlers.DataFreshness.class));
-        r.add(Route.get("/api/sectors/trend", DataHandlers.SectorTrend.class));
-        r.add(Route.get("/api/sectors/acceleration", DataHandlers.SectorAcceleration.class));
-
-        // Alerts
-        r.add(Route.get("/api/alerts", DataHandlers.AlertsList.class));
-        r.add(Route.post("/api/alerts", DataHandlers.AlertsAdd.class));
-        r.add(Route.get("/api/alerts/remove", DataHandlers.AlertsRemove.class));
-
-        // Watchlist
-        r.add(Route.get("/api/watchlist/{market}", DataHandlers.WatchlistGet.class));
-        r.add(Route.post("/api/watchlist/{market}", DataHandlers.WatchlistSave.class));
-
-        // US
-        r.add(Route.get("/api/us/quote/{ticker}", DataHandlers.UsQuote.class));
-        r.add(Route.get("/api/us/quotes/batch", DataHandlers.UsBatchQuote.class));
-        r.add(Route.get("/api/us/watchlist", DataHandlers.UsWatchlist.class));
-        r.add(Route.get("/api/us/kline/{ticker}", DataHandlers.UsKLine.class));
-        r.add(Route.get("/api/cn/indicator/{code}/{name}", DataHandlers.CnIndicator.class));
-        r.add(Route.get("/api/us/indicator/{ticker}/{name}", DataHandlers.UsIndicator.class));
-
-        // HK
-        r.add(Route.get("/api/hk/quote/{code}", DataHandlers.HkQuote.class));
-        r.add(Route.get("/api/hk/quotes/batch", DataHandlers.HkBatchQuote.class));
-        r.add(Route.get("/api/hk/watchlist", DataHandlers.HkWatchlist.class));
-        r.add(Route.get("/api/hk/kline/{code}", DataHandlers.HkKLine.class));
-        r.add(Route.get("/api/hk/indicator/{code}/{name}", DataHandlers.HkIndicator.class));
-
-        // Data Backfill
-        r.add(Route.post("/api/data/backfill", DataHandlers.BackfillStart.class));
-        r.add(Route.get("/api/data/backfill/progress", DataHandlers.BackfillStatus.class));
-        r.add(Route.delete("/api/data/backfill", DataHandlers.BackfillStop.class));
-
-        // Data Readiness
-        r.add(Route.get("/api/data/readiness", DataHandlers.ReadinessStatus.class));
 
         // ═══════════════════════════════════════════════════════
         // Runtime Hooks
