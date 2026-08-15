@@ -55,6 +55,25 @@ public final class MootdxClient {
 
     public Map<String, List<KLineEntry>> kline(List<String> codes, Period period, int count)
             throws IOException {
+        return fetch(codes, period, count, null);
+    }
+
+    /** 拉取覆盖到指定日期（含）的全部历史 K 线 — 回填场景（如 2025-01-01 起）。 */
+    public List<KLineEntry> klineSince(String code, Period period, java.time.LocalDate since)
+            throws IOException {
+        return fetch(List.of(code), period, 0, since).getOrDefault(code, List.of());
+    }
+
+    /**
+     * 共享分页内核：新版主站仅支持 start≥0 从最早分页（每页最多 800 根）。
+     * <ul>
+     *   <li>{@code count>0}：分页直到累计足够后截取最近 count 根（实时/诊断深度）</li>
+     *   <li>{@code since!=null}：分页直到最早日期覆盖到 since（历史回填深度）</li>
+     * </ul>
+     * 页间 50ms 间隔 + 单连接串行，遵守数据源限流规则（高频连接会被拒）。
+     */
+    private Map<String, List<KLineEntry>> fetch(List<String> codes, Period period, int count,
+                                                 java.time.LocalDate since) throws IOException {
         var addr = findServer();
         Map<String, List<KLineEntry>> results = new LinkedHashMap<>();
         try (var sock = new Socket()) {
@@ -66,11 +85,10 @@ public final class MootdxClient {
             // Handshake — 新版单包建立连接
             out.write(MCONNECT); out.flush(); drain(in);
 
-            // 新版主站仅支持 start≥0 从最早分页（每页最多 800 根）。
-            // 取"最近 count 根"：从 start=0 分页拉取，累计后截取尾部 count 根；
-            // 页间 50ms 间隔 + 单连接串行，遵守数据源限流规则（高频连接会被拒）。
             int pageSize = 800;
-            int maxPages = Math.min((count + pageSize - 1) / pageSize, 20); // ≥1 页，上限 20 页
+            boolean historical = since != null;
+            int maxPages = historical ? 30                       // 24000 根 ≈ 覆盖多年
+                : Math.min((count + pageSize - 1) / pageSize, 20);
             for (String code : codes) {
                 var all = new ArrayList<KLineEntry>();
                 int start = 0;
@@ -78,17 +96,21 @@ public final class MootdxClient {
                     out.write(buildRequest(code, period.code, start, pageSize));
                     out.flush();
                     var bars = readBars(in, period);
-                    if (bars.isEmpty()) break;            // 无更多数据
+                    if (bars.isEmpty()) break;                  // 无更多数据
                     all.addAll(bars);
                     start += pageSize;
-                    if (bars.size() < pageSize) break;    // 已到末尾
+                    if (bars.size() < pageSize) break;          // 已到末尾
+                    if (historical && !bars.getFirst().date().isAfter(since)) break;  // 已覆盖 since
+                    if (!historical && all.size() >= count) break;
                     try { Thread.sleep(50); } catch (InterruptedException ie) {
                         Thread.currentThread().interrupt(); break;
                     }
                 }
-                results.put(code, all.size() > count
-                    ? List.copyOf(all.subList(all.size() - count, all.size()))
-                    : List.copyOf(all));
+                results.put(code, historical
+                    ? List.copyOf(all)
+                    : all.size() > count
+                        ? List.copyOf(all.subList(all.size() - count, all.size()))
+                        : List.copyOf(all));
             }
         }
         return results;

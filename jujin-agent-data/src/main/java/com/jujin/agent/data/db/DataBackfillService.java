@@ -267,6 +267,20 @@ public final class DataBackfillService {
             if (latest.isPresent() && !latest.get().isBefore(LocalDate.now().minusDays(1))) return;
         }
 
+        // 优先直连 mootdx 深拉历史（覆盖到 sinceDate，分页最多 24000 根）——
+        // 适配器链的 MootdxKLineAdapter 固定只拉 120 根（实时诊断深度），
+        // 无法满足历史回填（2025-01 起需 ~400 根）。失败再走 DataFeed 链兜底。
+        if (sinceDate != null) {
+            try {
+                var bars = mootdxClient.klineSince(code, MootdxClient.Period.DAILY, sinceDate);
+                if (bars != null && !bars.isEmpty()) {
+                    klineStore.upsert(bars, code, Market.CN, KlineStore.Period.DAILY);
+                    return;
+                }
+            } catch (Exception e) {
+                LOG.debug("mootdx deep backfill failed for {}: {}", code, e.getMessage());
+            }
+        }
         // 走 DataFeed 的适配器优先级链 + 健康感知路由。
         // 排除 db-kline（本地缓存适配器）：否则只要本地有窗口内数据链就停在缓存，
         // 网络刷新永不执行（历史缺陷：回填永不刷新陈旧数据）。
