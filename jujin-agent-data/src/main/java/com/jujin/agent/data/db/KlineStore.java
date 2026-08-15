@@ -2,6 +2,7 @@ package com.jujin.agent.data.db;
 
 import com.jujin.agent.data.KLineBar;
 import com.jujin.agent.data.StoragePaths;
+import com.jujin.agent.data.TradingCalendar;
 import com.jujin.agent.data.Market;
 import com.jujin.agent.data.StockIdentity;
 import com.jujin.freeway.ioc.annotation.Inject;
@@ -241,6 +242,37 @@ public final class KlineStore {
             buf.flip();
             return Optional.of(LocalDate.ofEpochDay(buf.getInt(0)));
         } catch (IOException e) { return Optional.empty(); }
+    }
+
+    /**
+     * 检测中间日期缺口（数据完整性）：相邻两个有数据日期之间缺失的交易日。
+     *
+     * <p>用 {@link TradingCalendar} 判定交易日（跳过周末/节假日）；停牌日无 K 线是
+     * 正常的，因此设容差 {@code tolerance}（连续缺失 ≤ tolerance 个交易日不报）。
+     * 返回超过容差的缺失交易日列表——供回填 deep 检查与数据体检使用。
+     *
+     * @param tolerance 连续缺失容差（交易日数）；A 股短停牌 1-5 日常见，默认传 5
+     */
+    public List<LocalDate> detectGaps(String code, Market market, Period period, int tolerance) {
+        var bars = query(code, market, period,
+            LocalDate.of(2000, 1, 1), LocalDate.now());
+        if (bars.size() < 2) return List.of();
+        var gaps = new ArrayList<LocalDate>();
+        LocalDate prev = bars.get(0).date();
+        for (int i = 1; i < bars.size(); i++) {
+            LocalDate d = bars.get(i).date();
+            int missing = 0;
+            for (LocalDate day = prev.plusDays(1); day.isBefore(d); day = day.plusDays(1)) {
+                if (TradingCalendar.isTradingDay(day, market)) missing++;
+            }
+            if (missing > tolerance) {
+                for (LocalDate day = prev.plusDays(1); day.isBefore(d); day = day.plusDays(1)) {
+                    if (TradingCalendar.isTradingDay(day, market)) gaps.add(day);
+                }
+            }
+            prev = d;
+        }
+        return gaps;
     }
 
     /** Count bars for a stock (default period = DAILY). */

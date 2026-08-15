@@ -19,8 +19,18 @@ public final class TradingCalendar {
 
     private static final Logger LOG = LoggerFactory.getLogger(TradingCalendar.class);
 
-    // CN major holidays (2024-2027) — 春节/国庆/五一/清明/端午/中秋/元旦
+    // CN major holidays (2023-2027) — 春节/国庆/五一/清明/端午/中秋/元旦
     private static final Set<LocalDate> CN_HOLIDAYS = Set.of(
+        // 2023（补全：缺口检测按交易日历对比，缺表会把长假误报为数据缺口）
+        LocalDate.of(2023, 1, 2),   // 元旦（1/1 周日补休）
+        LocalDate.of(2023, 1, 23), LocalDate.of(2023, 1, 24), LocalDate.of(2023, 1, 25), // 春节
+        LocalDate.of(2023, 1, 26), LocalDate.of(2023, 1, 27),
+        LocalDate.of(2023, 4, 5),   // 清明
+        LocalDate.of(2023, 5, 1), LocalDate.of(2023, 5, 2), LocalDate.of(2023, 5, 3),    // 五一
+        LocalDate.of(2023, 6, 22), LocalDate.of(2023, 6, 23), LocalDate.of(2023, 6, 24), // 端午
+        LocalDate.of(2023, 9, 29), LocalDate.of(2023, 10, 2), LocalDate.of(2023, 10, 3), // 中秋+国庆
+        LocalDate.of(2023, 10, 4), LocalDate.of(2023, 10, 5), LocalDate.of(2023, 10, 6),
+
         // 2024
         LocalDate.of(2024, 1, 1),   // 元旦
         LocalDate.of(2024, 2, 10), LocalDate.of(2024, 2, 11), LocalDate.of(2024, 2, 12), // 春节

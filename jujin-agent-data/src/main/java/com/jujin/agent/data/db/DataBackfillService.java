@@ -262,7 +262,17 @@ public final class DataBackfillService {
             // 检查新鲜度 + K线深度（因子引擎需要 ≥120 根且覆盖到 sinceDate）
             boolean fresh = latest.isPresent() && !latest.get().isBefore(LocalDate.now().minusDays(1));
             boolean deep = earliest.isPresent() && !earliest.get().isAfter(sinceDate);
-            if (fresh && deep && count >= MIN_DAILY_BARS_FOR_FACTORS) return;
+            // 中间缺口检测：首尾覆盖 ≠ 完整——相邻数据之间缺失交易日（容差 5 天，
+            // 容忍短停牌）也会触发重新深拉，upsert 按日期合并自动补洞。
+            boolean gapless = true;
+            if (deep && count >= MIN_DAILY_BARS_FOR_FACTORS) {
+                try {
+                    gapless = klineStore.detectGaps(code, Market.CN, KlineStore.Period.DAILY, 5).isEmpty();
+                } catch (Exception e) {
+                    gapless = false; // 检测失败视为有缺口，重新拉取
+                }
+            }
+            if (fresh && deep && gapless && count >= MIN_DAILY_BARS_FOR_FACTORS) return;
         } else {
             if (latest.isPresent() && !latest.get().isBefore(LocalDate.now().minusDays(1))) return;
         }

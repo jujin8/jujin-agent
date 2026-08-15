@@ -87,6 +87,11 @@ public final class AgentApp {
             "  LLM: " +
                 (ConfigBootstrap.resolveApiKey() != null ? "enabled" : "disabled")
         );
+
+        // 主线程永久保持（join 自身 = 永不返回）：修复 main 返回后 JVM 因
+        // 无非守护线程静默退出——表现为服务运行一段时间后进程消失（回填、
+        // 异步任务被中断）。SIGTERM/shutdown hook 仍正常触发。
+        Thread.currentThread().join();
     }
 
     /** Attach a JULFileHandler to the scheduler logger for separate log file. */

@@ -1,6 +1,7 @@
 package com.jujin.agent.data.db;
 
 import com.jujin.agent.data.Market;
+import com.jujin.agent.data.db.KlineStore.Period;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -17,6 +18,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class KlineStoreTest {
@@ -141,5 +143,28 @@ class KlineStoreTest {
         } catch (Exception e) {
             throw new RuntimeException(e);
         }
+    }
+
+    @Test
+    void detectGaps_reportsMissingTradingDays() {
+        // 2024-05-06(周一) 起连续 4 个交易日
+        for (String d : List.of("2024-05-06", "2024-05-07", "2024-05-08", "2024-05-09")) {
+            store.upsert(bars(d, 1), CODE, Market.CN);
+        }
+        // 05-13(周一) 续上 — 中间缺 05-10(周五) 1 个交易日，容差 5 内不报
+        store.upsert(bars("2024-05-13", 1), CODE, Market.CN);
+        store.upsert(bars("2024-05-14", 1), CODE, Market.CN);
+        assertTrue(store.detectGaps(CODE, Market.CN, Period.DAILY, 5).isEmpty());
+        // 容差语义：缺失 ≤ tolerance 允许（短停牌）；容差 0 才报这 1 天
+        assertTrue(store.detectGaps(CODE, Market.CN, Period.DAILY, 1).isEmpty());
+        assertEquals(1, store.detectGaps(CODE, Market.CN, Period.DAILY, 0).size());
+
+        // 大缺口：05-14 后直接跳 06-03 — 缺 15 个工作日，超容差 → 报出缺失交易日
+        store.upsert(bars("2024-06-03", 1), CODE, Market.CN);
+        var gaps = store.detectGaps(CODE, Market.CN, Period.DAILY, 5);
+        assertFalse(gaps.isEmpty());
+        assertTrue(gaps.contains(LocalDate.parse("2024-05-15")));
+        // 周末不应出现在缺口里（05-18/19 是周末）
+        assertFalse(gaps.contains(LocalDate.parse("2024-05-18")));
     }
 }

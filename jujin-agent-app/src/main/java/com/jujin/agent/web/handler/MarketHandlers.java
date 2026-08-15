@@ -138,7 +138,14 @@ public final class MarketHandlers {
         public DataStats(@Inject KlineStore repo) { this.repo = repo; }
         @Override public void handle(HttpContext ctx) throws Exception {
             String code = queryParam(ctx, "code", "600519");
-            ctx.sendJson(200, Map.of("code", code, "bars", repo.count(StockIdentity.of(code, Market.detect(code))),
+            int gapTolerance = intParam(ctx, "gapTolerance", 5);
+            var identity = StockIdentity.of(code, Market.detect(code));
+            var gaps = repo.detectGaps(identity.code(), identity.market(),
+                com.jujin.agent.data.db.KlineStore.Period.DAILY, gapTolerance);
+            ctx.sendJson(200, Map.of("code", code, "bars", repo.count(identity),
+                "gapTolerance", gapTolerance,
+                "gapDays", gaps.size(),
+                "gaps", gaps.stream().limit(20).map(LocalDate::toString).toList(),
                 "storePath", StoragePaths.ROOT.resolve(StoragePaths.MARKET_KLINE).toString()));
         }
     }
