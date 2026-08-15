@@ -37,7 +37,11 @@ public final class MootdxKLineAdapter implements SourceAdapter {
             case KLINE_MONTHLY -> MootdxClient.Period.MONTHLY;
             default -> MootdxClient.Period.DAILY;
         };
-        int count = topic == DataTopic.KLINE_DAILY ? 120 : 120;
+        // 深度 = 因子引擎最大回看窗口（250 根）+ 余量，取 mootdx 单页上限 800（一次一页拉完）。
+        // 修复：旧值 120 低于 ROADMAP/HORIZON_DIST/WAVE_POSITION 等因子的 250 根需求，
+        // 导致实时采集后这些因子永远"K线不足"被跳过 → 被迫手动回填历史（耗时）。
+        // KlineStore.upsert 按日期去重合并，提高深度不会重复写，仅补缺失。
+        int count = topic == DataTopic.KLINE_DAILY ? 800 : 800;
         var bars = client.kline(code, period, count);
         if (bars.isEmpty()) return List.of();
         // Persist to KlineStore for downstream indicator computation

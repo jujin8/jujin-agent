@@ -24,8 +24,8 @@ public final class DataReadinessChecker {
 
     private static final Logger LOG = LoggerFactory.getLogger(DataReadinessChecker.class);
 
-    /** 因子计算需要至少 120 根日 K（MOMENTUM / PRICE52W）。 */
-    public static final int MIN_BARS_MOMENTUM = 120;
+    /** 因子计算需要至少 250 根日 K（ROADMAP/HORIZON_DIST 等最大窗口因子，与 FactorEngine.MAX_REQUIRED_BARS 对齐）。 */
+    public static final int MIN_BARS_MOMENTUM = 250;
     /** 因子计算需要至少 20 根日 K（VOLUME / VOL_PRICE_DIR）。 */
     public static final int MIN_BARS_VOLUME = 20;
     /** 因子引擎向后查询 K 线的天数。 */

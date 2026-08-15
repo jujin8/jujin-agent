@@ -44,7 +44,7 @@ public final class TickFlowKLineAdapter implements SourceAdapter {
             case KLINE_MONTHLY -> "1M";
             default             -> "1d";
         };
-        int count = topic == DataTopic.KLINE_DAILY ? 250 : 120;
+        int count = topic == DataTopic.KLINE_DAILY ? 800 : 800;  // 覆盖因子最大窗口 250 根（见 MootdxKLineAdapter 注释）
         var bars = client.fetch(code, market, period, count);
         if (bars.isEmpty()) return List.of();
 
