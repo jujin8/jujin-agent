@@ -69,16 +69,14 @@ public class ScoringSignalProvider implements SignalProvider {
      *  旧缓存若不失效会静默复用错误分数。
      *  <p>因子数据依赖指纹（{@link #dataFingerprint()}）必须纳入：板块快照/新闻/资金流缓存
      *  是实时采集的，重算因子表后这些依赖可能已更新（因子值漂移），旧评分缓存必须失效。 */
-    private static final String SCORE_CACHE_BASE_VERSION =
-        "v3-" + Integer.toHexString(weightsHash())
-        + "-d" + com.jujin.agent.data.db.PrecomputedFactorStore.DATA_VERSION;
-
-    /** 完整缓存版本 = 基础版本 + 因子数据依赖指纹（实例级，首次计算后缓存）。 */
+    /** 完整缓存版本 = 本策略权重哈希 + 数据语义版本 + 因子数据依赖指纹（实例级，首次计算后缓存）。 */
     private volatile String scoreCacheVersion;
 
     private String scoreCacheVersion() {
         if (scoreCacheVersion == null) {
-            scoreCacheVersion = SCORE_CACHE_BASE_VERSION + "-f" + dataFingerprint();
+            scoreCacheVersion = "v3-" + Integer.toHexString(weightsHash())
+                + "-d" + com.jujin.agent.data.db.PrecomputedFactorStore.DATA_VERSION
+                + "-f" + dataFingerprint();
         }
         return scoreCacheVersion;
     }
@@ -96,6 +94,17 @@ public class ScoringSignalProvider implements SignalProvider {
                 com.jujin.agent.data.StoragePaths.MARKET_NEWS)));
             sb.append("|flow=").append(maxMtime(appDir.resolve(
                 com.jujin.agent.data.StoragePaths.MARKET_FUNDFLOW)));
+            // K 线尾部更新必须入指纹: 服务重启的 watchlist 陈旧采集更新大盘股 K 线,
+            // 因子窗口(120日)受尾部影响 → 评分微变 → 动量混沌放大 ±110pp(2026-08 实测)。
+            sb.append("|kline=").append(maxMtime(appDir.resolve(
+                com.jujin.agent.data.StoragePaths.MARKET_KLINE).resolve("CN")));
+            // 指数 K 线(REL_MOMENTUM 市场项)与财务库也必须入指纹:
+            // 回填补指数/财报后旧缓存若继续命中 → 评分用的是"数据不足时代"的值
+            // (000905 仅 400 根时 marketTerm=0、财报缺失时 EPS_GROWTH 中性) —
+            // 2026-08 实测 +70.9%(回填前缓存) vs -19.3%(回填后重算) 即此缺陷。
+            sb.append("|klineIdx=").append(maxMtime(appDir.resolve(
+                com.jujin.agent.data.StoragePaths.MARKET_KLINE).resolve("CN/index")));
+            sb.append("|fin=").append(fileMtime(appDir.resolve("store/fundamentals.mv.db")));
         }
         try {
             var md = java.security.MessageDigest.getInstance("SHA-256");
@@ -117,15 +126,24 @@ public class ScoringSignalProvider implements SignalProvider {
         }
     }
 
+    /** 单文件修改时间（毫秒），不存在返回 0。 */
+    private static long fileMtime(java.nio.file.Path file) {
+        try { return java.nio.file.Files.getLastModifiedTime(file).toMillis(); }
+        catch (Exception e) { return 0; }
+    }
+
     /** 缓存文件是否按策略隔离（value 的行业标准化排序无法从原始分数重建，必须隔离）。 */
     private static final boolean STRATEGY_SCOPED_CACHE = true;
 
-    private static int weightsHash() {
+    /**
+     * 本策略权重哈希（按策略隔离，不掺入其他策略）——
+     * 历史缺陷：全局 4 策略哈希使任一策略权重微调 → 其余策略评分缓存全部失效重算，
+     * 而重算依赖的实时数据已漂移（如 K 线尾部更新），混沌放大后动量结果 ±110pp 跳变。
+     */
+    private int weightsHash() {
+        var def = strategy.definition();
         var parts = new java.util.ArrayList<String>();
-        for (var def : new StrategyDef[]{
-                StrategyDef.VALUE, StrategyDef.MOMENTUM, StrategyDef.GARP, StrategyDef.AIGU}) {
-            def.factorWeights().forEach((f, w) -> parts.add(def.id() + ":" + f.name() + "=" + w));
-        }
+        def.factorWeights().forEach((f, w) -> parts.add(def.id() + ":" + f.name() + "=" + w));
         java.util.Collections.sort(parts);
         return java.util.Arrays.hashCode(parts.toArray());
     }

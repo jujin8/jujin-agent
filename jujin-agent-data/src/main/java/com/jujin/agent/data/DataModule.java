@@ -153,6 +153,13 @@ public final class DataModule implements ModuleEx {
             @Override public void start(Container c) {
                 c.get(StockInfoIndex.class).ensureLoaded();
                 c.get(StockInfoEnricher.class).warmup();
+                // 回测数据冻结: -Dfreeway.data.warmup.skip=true 时跳过一切数据采集
+                // (watchlist 陈旧采集/板块采集会更新 K 线尾部与板块快照 → 评分微漂移 →
+                // 动量混沌放大 ±110pp, 跨会话结果不可复现。冻结后同数据状态结果严格可复现)
+                if ("true".equalsIgnoreCase(System.getProperty("freeway.data.warmup.skip", "false"))) {
+                    LOG.info("data.warmup skipped (freeway.data.warmup.skip=true) — 回测数据冻结模式");
+                    return;
+                }
                 Thread.ofVirtual().name("data-warmup").start(() -> {
                     try {
                         c.get(DataCollector.class).collectWatchlistIfStale(1);
