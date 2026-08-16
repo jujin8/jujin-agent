@@ -15,7 +15,7 @@ public final class ValueStrategy implements TradingStrategy {
     private final SectorRSService sectorRSService;
     private final boolean monitoringEnabled;
 
-    private static final double VALUATION_FLOOR = 55;
+    private static final double VALUATION_FLOOR = 45;  // 放宽估值门槛: 55→45, 让"足够便宜"的股票入选
     private static final double OVERVALUATION_EXIT = 25;
     private static final int MAX_ADD_COUNT = 3;
     private static final double SECTOR_ACCEL_THRESHOLD = 45;
@@ -23,9 +23,9 @@ public final class ValueStrategy implements TradingStrategy {
     private static final double[] DRAWDOWN_MULTIPLIERS = {2.0, 3.0, 5.0};
 
     // AIGU 择时门控（宽松版）
-    private static final double CS_ENTRY_GATE = 30;    // 多头逆击≥30(至少有些反击)才能进场
+    private static final double CS_ENTRY_GATE = 15;    // 多头逆击≥15(放松: 价值股不该被技术反转卡死)
     private static final double BS_SKIP_GATE  = 60;    // 空头杀伤≥60→暂缓
-    private static final double CZ_OVERWEIGHT = 25;    // 横盘≥25→重仓信号
+    private static final double CZ_OVERWEIGHT = 15;    // 横盘≥15→重仓信号(放松)
 
     public ValueStrategy(TradeParams tradeParams, TimingPolicy timingPolicy, SectorRSService srs) {
         this.tp = tradeParams; this.timing = timingPolicy;
@@ -75,6 +75,21 @@ public final class ValueStrategy implements TradingStrategy {
             }
         }
 
+        // ── 确认期补满: 首仓后 confirmDays 天, 未深跌(未触发三档加仓)且评分仍达标 → 补满 ──
+        // 意义: 价值股买入后上涨/横盘 → 补满吃全收益(此前首仓后无补满机制,
+        // 洛阳钼业+59%只吃到半仓); 深跌 → 由下方三档越跌越买接管(摊低成本)。
+        for (var p : ctx.holdings()) {
+            if (intent.sells.stream().anyMatch(sc -> sc.position().code().equals(p.code()))) continue;
+            if (p.addCount() > 0) continue;  // 已三档加仓过(说明深跌过) → 不补满
+            if (tp.confirmDays() <= 0) continue;
+            if (tradingDays(p.entryDate(), ctx.date()) < tp.confirmDays()) continue;
+            var s = scoreMap.get(p.code());
+            if (s == null || s.valueScore() < tp.addScoreMin()) continue;  // 评分仍达加仓门槛65(补满=确认高质量, 低分股不翻倍下注)
+            if (p.returnPct() < -0.05) continue;  // 浮亏超5% → 交给三档加仓(观察区不动作)
+            intent.add(p, 1.0, String.format("确认期补满 %d天 现%.0f%%",
+                tradingDays(p.entryDate(), ctx.date()), p.returnPct() * 100));
+        }
+
         // ── 三档浮亏加仓（越跌越买）: 浮亏档位 × 底仓倍数 ──
         for (var p : ctx.holdings()) {
             if (intent.sells.stream().anyMatch(sc -> sc.position().code().equals(p.code()))) continue;
@@ -111,7 +126,8 @@ public final class ValueStrategy implements TradingStrategy {
             if (s.counterStrike() < CS_ENTRY_GATE && s.consolZone() < CZ_OVERWEIGHT) continue;
             if (s.bearStrike() > BS_SKIP_GATE) continue;
 
-            // 建仓模式: RS 加速度 < 45 → QUARTER 底仓监测, ≥ 45 → SCALING 正常建仓
+            // 建仓模式: SCALING 首仓(同批等分, 相对权重在单批内抵消) + 上方"确认期补满"翻倍;
+            // 实盘 RS 加速度 < 45(板块弱) → QUARTER 底仓监测, ≥ 45 → SCALING 正常建仓
             EntryMode mode = EntryMode.SCALING;
             if (monitoringEnabled) {
                 try {

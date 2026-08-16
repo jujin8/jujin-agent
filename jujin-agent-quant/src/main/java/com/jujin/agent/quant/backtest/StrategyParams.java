@@ -70,14 +70,14 @@ public record StrategyParams(
         return new StrategyParams(
             "value",
             new double[]{0.10, 0.60, 0.10, 0.20},
-            FactorParams.builder().scoreRefreshInterval(20).publishLagDays(90).build(),
+            FactorParams.builder().scoreRefreshInterval(22).publishLagDays(90).build(),
             TradeParams.builder("value")
                 .topN(10).holdCount(5).singleMaxPct(20).cashBufferPct(15)
                 .confirmDays(20)
                 .takeProfit(0.50)
                 .scoreFloor(40)
                 .addScoreMin(65).maxHolding(500)
-                .entryGateValue(55, 40)
+                .entryGateValue(50, 40)
                 .tieredProfit(0.50,0.30, 1.00,0.50).trailingStop(0.30,0.15).hardStop(false)
                 .build(),
             TimingPolicy.contrarian()

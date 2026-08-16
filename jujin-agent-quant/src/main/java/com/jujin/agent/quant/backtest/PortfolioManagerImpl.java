@@ -251,16 +251,17 @@ public final class PortfolioManagerImpl implements PortfolioManager {
     // ═══════════════════════════════════════════════════════════════
 
     /**
-     * 市场状态 → 入场资金倍率。
-     * <p>U 形曲线: 正常=1.0, 弱市=0.75(储备弹药), 熊市=0.5(保命),
-     * 极端恐慌=1.5(血溅街头→别人恐惧我贪婪)。
+     * 市场状态 → 入场资金倍率（价值逆向专用, contrarian=true 时生效）。
+     * <p>逆向曲线: 跌得越多买得越多 — 弱市不减量(估值更便宜正是买入时),
+     * 极端恐慌 1.5x 重仓抄底。原 U 形(弱市 0.5 保命)是趋势策略逻辑,
+     * 对"越跌越买"的价值策略自相矛盾。
      */
     static double deployMultiplier(MarketSnapshot snapshot) {
         double score = snapshot.timingScore();
         double dd = snapshot.benchmarkDrawdown60d();
         if (score < 20 || dd > 0.25) return 1.5;
-        if (score < 40 || dd > 0.15) return 0.5;
-        if (score < 60) return 0.75;
+        if (score < 40 || dd > 0.15) return 0.75;
+        if (score < 60) return 1.0;
         return 1.0;
     }
 

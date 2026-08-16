@@ -35,16 +35,16 @@ public final class ValueStrategyDef {
     public static Map<Factor, Double> factorWeights() {
         var w = new EnumMap<Factor, Double>(Factor.class);
         // 估值: 越便宜越好 (28%)
-        w.put(Factor.PE, -0.15);
-        w.put(Factor.PB, -0.08);
+        w.put(Factor.PE, -0.18);  // 安全边际强化(适度, 避免过度惩罚压缩选股池)
+        w.put(Factor.PB, -0.09);
         w.put(Factor.PS, -0.05);
         // 分红+稳定: 价值投资的核心回报 (30%)
-        w.put(Factor.DIVIDEND, 0.15);
+        w.put(Factor.DIVIDEND, 0.18);  // 价值回归的股息支撑
         w.put(Factor.STABILITY, 0.15);
         // 规模: 百亿营收才是价值底仓 (32%，原 ASSET_SCALE 0.12 合并)
-        w.put(Factor.REVENUE_SCALE, 0.32);
+        w.put(Factor.REVENUE_SCALE, 0.30);  // 规模恢复：百亿龙头是价值底仓前提(稳定+可等待)
         // 质量: 现金流扎实,不过度高杠杆 (25%，杠杆并入 DEBT)
-        w.put(Factor.TRUE_PROFIT, 0.15);
+        w.put(Factor.TRUE_PROFIT, 0.18);
         w.put(Factor.CASH_QUALITY, 0.10);
         w.put(Factor.DEBT, -0.13);        // 原 DEBT -0.03 + EQUITY_MULTIPLIER -0.10
         // 逆向: 不追涨, 等转势确认 (22%, 艾古反转因子增强)
@@ -61,7 +61,7 @@ public final class ValueStrategyDef {
         w.put(Factor.ACCUMULATION, 0.08);      // 庄影吸筹
         w.put(Factor.REVERSAL, 0.08);          // 反者道之动（原 VOL_PRICE_DIV 0.05 并入：背离强度=均值回归机会）
         // 辅助
-        w.put(Factor.ROE, 0.03);
+        w.put(Factor.ROE, 0.08);  // 盈利质量
         w.put(Factor.CURRENT_RATIO, 0.03);
         w.put(Factor.ROADMAP, -0.05);         // 保留: 价值策略仍需路线图快照辅助
         w.put(Factor.EPS_GROWTH, 0.03);   // 原 SECTOR_EARNINGS（同源）合并

@@ -150,6 +150,13 @@ public final class MomentumStrategy implements TradingStrategy {
         //   2. 趋势衰减: 动量比入场时下降 >30 — 趋势结构破坏
         for (var p : ctx.holdings()) {
             if (intent.sells.stream().anyMatch(sc -> sc.position().code().equals(p.code()))) continue;
+            // 持仓到期: 理念"持股1-4周"硬约束 — maxHolding(20) 交易日强制了结,
+            // 让"每周可换股"有兜底(趋势已死的长持仓不再占用槽位)
+            if (tp.maxHolding() > 0 && tradingDays(p.entryDate(), ctx.date()) >= tp.maxHolding()) {
+                intent.sell(p, ExitReason.TIME_STOP,
+                    "持仓到期 " + tradingDays(p.entryDate(), ctx.date()) + "天");
+                continue;
+            }
             if (tp.minHolding() > 0 && tradingDays(p.entryDate(), ctx.date()) < tp.minHolding()) continue;
             var s = scoreMap.get(p.code());
 

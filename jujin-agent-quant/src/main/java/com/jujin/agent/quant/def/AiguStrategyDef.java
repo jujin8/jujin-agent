@@ -48,13 +48,13 @@ public final class AiguStrategyDef {
 
         // ══ 艾古理论核心 (55%) ══
         w.put(Factor.WAVE_POSITION, 0.40);   // 北斗七星浪位: 横盘(40-50)和主升(85-95)最有价值
-        w.put(Factor.CONSOL_ZONE, 0.0);     // 横盘整理: 艾古最看重, 得横盘者得天下
+        w.put(Factor.CONSOL_ZONE, 0.0);     // 横盘整理: 稀疏事件因子, 作连续权重会拖低多数股票评分
         w.put(Factor.HORIZON_DIST, 0.08);    // 地平线距离: 红牌区(>50)=牛市环境更有利
         w.put(Factor.ROADMAP, 0.03);         // 路线图快照: 降为辅助(WAVE_POSITION已覆盖)
         w.put(Factor.ACCUMULATION, 0.06);    // 庄影吸筹: 主力资金痕迹(已加充分下跌前置)
         w.put(Factor.REVERSAL, 0.02);        // 反者道之动: 降权(WAVE_POSITION已含底部判断)
         w.put(Factor.PATTERN_123, 0.03);     // 一二三法则: 降权(7浪定位更直接)
-        w.put(Factor.COUNTER_STRIKE, 0.0);  // 多头逆击: 空头正盛→多头兜住抛压放量突破
+        w.put(Factor.COUNTER_STRIKE, 0.0);  // 多头逆击: 稀疏事件因子, 应作门控而非权重
         w.put(Factor.BEAR_STRIKE, -0.12);    // 空头逆击/杀伤: 走势良好→放量不涨=卖出信号(负向)
         w.put(Factor.VOL_PRICE_DIR, 0.09);   // 量价方向（原 VOL_PRICE_DIV 0.05 合并：强度=|DIR-50|×2）
         w.put(Factor.VOL_UNIFORM, 0.04);     // 量均匀度: 匀速匀量=无死地(健康)
@@ -79,7 +79,7 @@ public final class AiguStrategyDef {
         // ══ 质量底线 + 规模 (8%) ══
         w.put(Factor.TRUE_PROFIT, 0.03);     // 真实盈利: 防踩雷
         w.put(Factor.STABILITY, 0.02);       // 盈利稳定性: 防业绩变脸
-        w.put(Factor.REVENUE_SCALE, 0.03);   // 🆕 营收规模: 过滤微盘股(波动大)
+        w.put(Factor.REVENUE_SCALE, 0.08);   // 营收规模过滤微盘垃圾股(0.03→0.08 实测两头改善, 0.12 扭曲形态选股)
 
         // ══ 微负/中性 ══
         w.put(Factor.PE, -0.02);             // 轻度回避高估值

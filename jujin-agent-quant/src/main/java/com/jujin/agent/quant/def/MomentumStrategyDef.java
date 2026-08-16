@@ -35,10 +35,11 @@ public final class MomentumStrategyDef {
     public static Map<Factor, Double> factorWeights() {
         var w = new EnumMap<Factor, Double>(Factor.class);
         // 板块风口 (25%)
-        w.put(Factor.EPS_GROWTH, 0.07);   // 原 SECTOR_EARNINGS（同源 netProfitYoy）合并
+        w.put(Factor.EPS_GROWTH, 0.07);
         // 核心: 趋势强度 (38%) — alpha主来源（含原 MOMENTUM_CONFIRMED 0.09）
         // 2026-08 校准: MOMENTUM → REL_MOMENTUM (个股−市场相对强度, 消除绝对动量虚高与逆势追高)
-        w.put(Factor.REL_MOMENTUM, 0.31);
+        w.put(Factor.REL_MOMENTUM, 0.0);   // 绝对动量(2026-08对照实验: 历史超基准=市场项缺失时代语义)
+        w.put(Factor.MOMENTUM, 0.28);
         w.put(Factor.PRICE52W, 0.10);
         w.put(Factor.MOMENTUM_ACCEL, 0.05);
         // 🆕 打板情绪: 短线辅助增强 (10% — 仅LIMIT_UP_HEAT有个股区分度, 其余转为条件缩放)
@@ -47,10 +48,11 @@ public final class MomentumStrategyDef {
         w.put(Factor.RSI, 0.08);          // 原 KDJ_K 0.03 合并（同属短期振荡器）
         w.put(Factor.BOLL_PCT_B, 0.02);
         // 情绪+资金 (12% — IC审计提示SENT/VOL 20日IC为负, 但清权回测恶化(-16%), 保持原权重)
-        w.put(Factor.VOLUME, 0.03);
+        w.put(Factor.VOLUME, 0.07);  // 热点放量确认
+        w.put(Factor.MOMENTUM_CLIMAX, -0.06);  // 避开动量高潮末端（降回撤）
         // 量价背离不参与 — 动量策略不判断衰竭, 那是艾古的事
         // 不参与 — 去掉小市值偏好,让趋势本身说话
-        w.put(Factor.REVENUE_SCALE, 0.0);
+        w.put(Factor.REVENUE_SCALE, -0.08);  // 偏好小盘股
         // 不参与
         w.put(Factor.PE, 0.0);
         w.put(Factor.PB, 0.0);

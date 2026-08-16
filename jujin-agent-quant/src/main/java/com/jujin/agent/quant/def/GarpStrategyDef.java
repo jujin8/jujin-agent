@@ -36,7 +36,7 @@ public final class GarpStrategyDef {
         var w = new EnumMap<Factor, Double>(Factor.class);
         // 成长: 降权减少季报噪音 (30%→26%，含原 SECTOR_EARNINGS 0.06 合并)
         w.put(Factor.EPS_GROWTH, 0.20);  // 14→20：合并原 SECTOR_EARNINGS 权重（底层同源 netProfitYoy）
-        w.put(Factor.REV_GROWTH, 0.06);
+        w.put(Factor.REV_GROWTH, 0.06);  // 行业景气
         // 质量: 提STABILITY过滤盈利波动 (28%→25%)
         w.put(Factor.ROE, 0.03);
         w.put(Factor.TRUE_PROFIT, 0.07);
@@ -50,16 +50,16 @@ public final class GarpStrategyDef {
         w.put(Factor.PE, 0.0);
         w.put(Factor.PB, -0.08);              // -6→-8
         w.put(Factor.PS, -0.04);              // -3→-4
-        w.put(Factor.PEG, -0.10);             // 🆕 合成 PEG: 高=贵相对成长, 负向约束
+        w.put(Factor.PEG, -0.10);             // 合成 PEG: 温和负向约束(过度强化会误杀高成长股)
         // 动量: 适度保留 (13%→10%)
-        w.put(Factor.MOMENTUM, 0.10);
+        w.put(Factor.MOMENTUM, 0.10);  // 恢复趋势确认
         w.put(Factor.PRICE52W, 0.04);
         w.put(Factor.VOLUME, 0.02);
         // 行业+情绪+资金: 降低热度 (13%→5%)
         // 艾古理论
         w.put(Factor.REVERSAL, 0.0);
         w.put(Factor.ACCUMULATION, 0.06);
-        w.put(Factor.ROADMAP, 0.10);
+        w.put(Factor.ROADMAP, 0.10);  // 路线图择时辅助(恢复)
         // 规模（原 ASSET_SCALE 0.03 合并）
         w.put(Factor.REVENUE_SCALE, 0.08);
         // 其他质量
