@@ -502,10 +502,26 @@ public final class FactorEngine {
         int lo = 0, hi = sorted.size();
         while (lo < hi) {
             int mid = (lo + hi) >>> 1;
-            if (!sorted.get(mid).reportDate().plusDays(publishLagDays).isAfter(asOf)) lo = mid + 1;
+            // 财报可用性按真实披露日(不引入前视): Q1→4-30(报告期3-31+30), H1→8-31(6-30+62),
+            // Q3→10-31(9-30+31), 年报→次年4-30(12-31+120); 未知格式回退 :lag 天。
+            // 2026-08 诊断: 固定+90天使增速反转信号迟到3个月(药明2025Q1于6月底才可用,
+            // 股价已提前反映反转), 披露日模型让其 5 月中可用。
+            if (!disclosureDate(sorted.get(mid).reportDate(), publishLagDays).isAfter(asOf)) lo = mid + 1;
             else hi = mid;
         }
         return lo > 0 ? sorted.subList(0, lo) : List.of();
+    }
+
+    /** 财报披露日 = 报告期 + 按报告类型确定的披露延迟（真实披露规则近似）。 */
+    private static LocalDate disclosureDate(LocalDate reportDate, int fallbackLag) {
+        int m = reportDate.getMonthValue(), d = reportDate.getDayOfMonth();
+        int lag;
+        if (m == 3 && d == 31) lag = 30;        // 一季报 → 4-30
+        else if (m == 6 && d == 30) lag = 62;   // 半年报 → 8-31
+        else if (m == 9 && d == 30) lag = 31;   // 三季报 → 10-31
+        else if (m == 12 && d == 31) lag = 120; // 年报 → 次年 4-30
+        else lag = fallbackLag;
+        return reportDate.plusDays(lag);
     }
 
     // ═══════════════════════════════════════════════════
@@ -641,6 +657,21 @@ public final class FactorEngine {
                 if (latestFund.eps != null && yearAgo.eps != null && yearAgo.eps > 0) {
                     double growth = (latestFund.eps - yearAgo.eps) / yearAgo.eps;
                     f.put(Factor.EPS_GROWTH, pctIntensity(growth * 100, 50));
+                    // 增速加速度(环比改善): 最新期YoY − 上期(去年)YoY — 捕获增速反转
+                    // (药明康德 2024Q1 -11% → 2025Q1 +89%: 静态增速低分但改善+100pp → 高分)
+                    for (int j = i - 1; j >= 0; j--) {
+                        var cand2 = sorted.get(j);
+                        if (cand2.reportDate().toString().substring(5, 10).equals(cMmdd)
+                            && !cand2.reportDate().toString().substring(0, 4).equals(cYear)) {
+                            Fund twoYearsAgo = cand2.fund();
+                            if (twoYearsAgo != null && twoYearsAgo.eps != null && twoYearsAgo.eps > 0) {
+                                double prevGrowth = (yearAgo.eps - twoYearsAgo.eps) / twoYearsAgo.eps;
+                                double accelPp = (growth - prevGrowth) * 100;  // 百分点
+                                f.put(Factor.GROWTH_ACCEL, pctIntensity(accelPp, 100));
+                            }
+                            break;
+                        }
+                    }
                 } else {
                     // 回退: 同源 netProfitYoy（原 SECTOR_EARNINGS 数据源，已预解析到 Fund），
                     // 保证 SECTOR_EARNINGS→EPS_GROWTH 合并后覆盖率一致（~98%）

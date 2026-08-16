@@ -37,6 +37,7 @@ public final class GarpStrategyDef {
         // 成长: 降权减少季报噪音 (30%→26%，含原 SECTOR_EARNINGS 0.06 合并)
         w.put(Factor.EPS_GROWTH, 0.20);  // 14→20：合并原 SECTOR_EARNINGS 权重（底层同源 netProfitYoy）
         w.put(Factor.REV_GROWTH, 0.06);  // 行业景气
+        w.put(Factor.GROWTH_ACCEL, 0.05);  // 增速改善(反转信号): 0.10→0.05 降扰动
         // 质量: 提STABILITY过滤盈利波动 (28%→25%)
         w.put(Factor.ROE, 0.03);
         w.put(Factor.TRUE_PROFIT, 0.07);

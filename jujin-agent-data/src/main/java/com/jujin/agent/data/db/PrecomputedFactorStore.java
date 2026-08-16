@@ -48,7 +48,7 @@ public final class PrecomputedFactorStore {
     /** 因子数据语义版本 — 数据修复/重算改变因子取值含义时递增（评分磁盘缓存据此失效）。
      *  <p>例：K线量能 ×100 单元修复、CURRENT_RATIO 百分比单位修复、EPS_GROWTH 同源回退。
      *  仅改计算代码但因子语义不变时不用递增（SCORE_CACHE_VERSION 已含权重/枚举哈希）。 */
-    public static final int DATA_VERSION = 1;
+    public static final int DATA_VERSION = 2;  // 2026-08: 财报披露日模型(Q1 4-30/H1 8-31/Q3 10-31/年报次年4-30)替代固定+90天
 
     // ═══════════════════════════════════════════════════════════════
     // DDL

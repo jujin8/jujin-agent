@@ -61,14 +61,35 @@ public final class FinDataStore {
                gross_margin, net_margin, debt_ratio, current_ratio,
                revenue_yoy, profit_yoy, op_cf_ps, total_assets, total_equity
         FROM fin_data
-        WHERE code = :code AND DATEADD('DAY', :lag, report_date) <= :as_of
+        WHERE code = :code AND
+            -- 财报可用性按真实披露日(不引入前视): Q1→4-30, H1→8-31, Q3→10-31, 年报→次年4-30
+            CASE WHEN EXTRACT(MONTH FROM report_date) = 3  AND EXTRACT(DAY FROM report_date) = 31
+                 THEN DATEADD('DAY', 30, report_date)
+                 WHEN EXTRACT(MONTH FROM report_date) = 6  AND EXTRACT(DAY FROM report_date) = 30
+                 THEN DATEADD('DAY', 62, report_date)
+                 WHEN EXTRACT(MONTH FROM report_date) = 9  AND EXTRACT(DAY FROM report_date) = 30
+                 THEN DATEADD('DAY', 31, report_date)
+                 WHEN EXTRACT(MONTH FROM report_date) = 12 AND EXTRACT(DAY FROM report_date) = 31
+                 THEN DATEADD('DAY', 120, report_date)
+                 ELSE DATEADD('DAY', :lag, report_date)
+            END <= :as_of
         ORDER BY report_date DESC
         LIMIT :limit""";
 
     private static final String QUERY_LATEST_SQL = """
         SELECT revenue, net_profit, roe, eps
         FROM fin_data
-        WHERE code = :code AND DATEADD('DAY', :lag, report_date) <= :as_of
+        WHERE code = :code AND
+            CASE WHEN EXTRACT(MONTH FROM report_date) = 3  AND EXTRACT(DAY FROM report_date) = 31
+                 THEN DATEADD('DAY', 30, report_date)
+                 WHEN EXTRACT(MONTH FROM report_date) = 6  AND EXTRACT(DAY FROM report_date) = 30
+                 THEN DATEADD('DAY', 62, report_date)
+                 WHEN EXTRACT(MONTH FROM report_date) = 9  AND EXTRACT(DAY FROM report_date) = 30
+                 THEN DATEADD('DAY', 31, report_date)
+                 WHEN EXTRACT(MONTH FROM report_date) = 12 AND EXTRACT(DAY FROM report_date) = 31
+                 THEN DATEADD('DAY', 120, report_date)
+                 ELSE DATEADD('DAY', :lag, report_date)
+            END <= :as_of
         ORDER BY report_date DESC
         LIMIT 1""";
 

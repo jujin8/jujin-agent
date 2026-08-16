@@ -74,6 +74,7 @@ public final class ValueStrategyDef {
         // 不参与
         w.put(Factor.VOLUME, 0.0);
         w.put(Factor.REV_GROWTH, 0.0);
+        w.put(Factor.GROWTH_ACCEL, 0.03);  // 增速改善: 降扰动
         w.put(Factor.GROSS_MARGIN, 0.0);
         w.put(Factor.NET_MARGIN, 0.0);
         w.put(Factor.ASSET_TURNOVER, 0.0);

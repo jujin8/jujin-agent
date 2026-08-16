@@ -42,6 +42,9 @@ public enum Factor {
     // ── 成长 (garp +; value 0) ──
     EPS_GROWTH,  // 盈利增速 强度
     REV_GROWTH,  // 营收增速 强度
+    GROWTH_ACCEL,// 增速加速度(环比改善): 最新期YoY−上期YoY (百分点) — 捕获"增速反转"信号
+                 // (2026-08诊断: 药明康德 2024Q1 YoY-11%→2025Q1 +89% 改善+100pp,
+                 //  股价提前6-12月反映反转预期, 静态增速因子滞后3个月)
 
     // ── 财务健康 (value/garp +) ──
     DEBT,        // 负债率 强度: 越高越杠杆(越差)
@@ -138,6 +141,7 @@ public enum Factor {
         // ── 成长 ──
         m.put(EPS_GROWTH, fund);
         m.put(REV_GROWTH, fund);
+        m.put(GROWTH_ACCEL, fund);
         // ── 财务健康 ──
         m.put(DEBT, fund);
         m.put(CURRENT_RATIO, fund);
