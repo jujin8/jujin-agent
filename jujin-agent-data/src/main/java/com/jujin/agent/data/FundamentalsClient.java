@@ -223,7 +223,7 @@ public final class FundamentalsClient {
             if (bestKey != null && bestDiff <= 120) {
                 BsEntry b = bs.get(bestKey);
                 return new FinIndicator(
-                    ind.reportDate(), ind.reportType(),
+                    ind.reportDate(), ind.noticeDate(), ind.reportType(),
                     ind.revenue(), ind.revenueYoy(),
                     ind.netProfit(), ind.netProfitYoy(),
                     ind.grossMargin(), ind.netMargin(),
@@ -255,7 +255,7 @@ public final class FundamentalsClient {
             // netMargin 可从 netProfit/revenue 可靠推导（不含 noise 问题）
             Double netMargin = (rev != null && rev > 0 && np != null) ? np / rev * 100 : null;
             items.add(new FinIndicator(
-                r.getString("REPORTDATE"), "年报/季报",
+                r.getString("REPORTDATE"), r.getString("NOTICE_DATE"), "年报/季报",
                 rev, dbl(r, "YSTZ"),
                 np, dbl(r, "SJLTZ"),
                 dbl(r, "XSMLL"), netMargin,
@@ -281,7 +281,7 @@ public final class FundamentalsClient {
             JsonObject r = data.getObject(i);
             if (r == null) continue;
             items.add(new FinIndicator(
-                r.getString("REPORT_DATE"), r.getString("REPORT_TYPE"),
+                r.getString("REPORT_DATE"), r.getString("NOTICE_DATE"), r.getString("REPORT_TYPE"),
                 dbl(r, "OPERATE_INCOME"), dbl(r, "OPERATE_INCOME_YOY"),
                 dbl(r, "PARENT_HOLDER_NETPROFIT"), dbl(r, "PARENT_HOLDER_NETPROFIT_YOY"),
                 dbl(r, "GROSS_PROFIT_RATIO"), dbl(r, "NET_PROFIT_RATIO"),

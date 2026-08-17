@@ -29,6 +29,7 @@ public final class FinDataStore {
         CREATE TABLE IF NOT EXISTS fin_data (
             code            VARCHAR(6)    NOT NULL,
             report_date     DATE          NOT NULL,
+            announce_date   DATE,         -- 真实公告/披露日(东财 NOTICE_DATE); null=估算回退
             revenue         DECIMAL(20,4),
             net_profit      DECIMAL(20,4),
             roe             DECIMAL(10,4),
@@ -48,31 +49,33 @@ public final class FinDataStore {
         )""";
 
     private static final String MERGE_SQL = """
-        MERGE INTO fin_data (code, report_date, revenue, net_profit, roe, eps, bps,
+        MERGE INTO fin_data (code, report_date, announce_date, revenue, net_profit, roe, eps, bps,
             gross_margin, net_margin, debt_ratio, current_ratio,
             revenue_yoy, profit_yoy, op_cf_ps, total_assets, total_equity)
         KEY (code, report_date)
-        VALUES (:code, :report_date, :revenue, :net_profit, :roe, :eps, :bps,
+        VALUES (:code, :report_date, :announce_date, :revenue, :net_profit, :roe, :eps, :bps,
             :gross_margin, :net_margin, :debt_ratio, :current_ratio,
             :revenue_yoy, :profit_yoy, :op_cf_ps, :total_assets, :total_equity)""";
 
     private static final String HISTORY_SQL = """
-        SELECT report_date, revenue, net_profit, roe, eps, bps,
+        SELECT report_date, announce_date, revenue, net_profit, roe, eps, bps,
                gross_margin, net_margin, debt_ratio, current_ratio,
                revenue_yoy, profit_yoy, op_cf_ps, total_assets, total_equity
         FROM fin_data
         WHERE code = :code AND
-            -- 财报可用性按真实披露日(不引入前视): Q1→4-30, H1→8-31, Q3→10-31, 年报→次年4-30
-            CASE WHEN EXTRACT(MONTH FROM report_date) = 3  AND EXTRACT(DAY FROM report_date) = 31
-                 THEN DATEADD('DAY', 30, report_date)
-                 WHEN EXTRACT(MONTH FROM report_date) = 6  AND EXTRACT(DAY FROM report_date) = 30
-                 THEN DATEADD('DAY', 62, report_date)
-                 WHEN EXTRACT(MONTH FROM report_date) = 9  AND EXTRACT(DAY FROM report_date) = 30
-                 THEN DATEADD('DAY', 31, report_date)
-                 WHEN EXTRACT(MONTH FROM report_date) = 12 AND EXTRACT(DAY FROM report_date) = 31
-                 THEN DATEADD('DAY', 120, report_date)
-                 ELSE DATEADD('DAY', :lag, report_date)
-            END <= :as_of
+            -- 财报可用性: 真实披露日(announce_date)优先, null 回退估算
+            -- (监管截止日: Q1→4-30, H1→8-31, Q3→10-31, 年报→次年4-30, 均不早于真实披露→无前视)
+            COALESCE(announce_date,
+                CASE WHEN EXTRACT(MONTH FROM report_date) = 3  AND EXTRACT(DAY FROM report_date) = 31
+                     THEN DATEADD('DAY', 30, report_date)
+                     WHEN EXTRACT(MONTH FROM report_date) = 6  AND EXTRACT(DAY FROM report_date) = 30
+                     THEN DATEADD('DAY', 62, report_date)
+                     WHEN EXTRACT(MONTH FROM report_date) = 9  AND EXTRACT(DAY FROM report_date) = 30
+                     THEN DATEADD('DAY', 31, report_date)
+                     WHEN EXTRACT(MONTH FROM report_date) = 12 AND EXTRACT(DAY FROM report_date) = 31
+                     THEN DATEADD('DAY', 120, report_date)
+                     ELSE DATEADD('DAY', :lag, report_date)
+                END) <= :as_of
         ORDER BY report_date DESC
         LIMIT :limit""";
 
@@ -127,6 +130,8 @@ public final class FinDataStore {
                 db.query(MERGE_SQL)
                     .param("code", code)
                     .param("report_date", LocalDate.parse(ind.reportDate().substring(0, 10)))
+                    .param("announce_date", ind.noticeDate() != null && ind.noticeDate().length() >= 10
+                        ? LocalDate.parse(ind.noticeDate().substring(0, 10)) : null)
                     .param("revenue", ind.revenue())
                     .param("net_profit", ind.netProfit())
                     .param("roe", ind.roe())
@@ -266,6 +271,8 @@ public final class FinDataStore {
     private static String formatAsJsonl(FinDataEntity e) {
         var sb = new StringBuilder(256);
         sb.append("{\"reportDate\":\"").append(e.reportDate()).append("\"");
+        if (e.announceDate() != null)
+            sb.append(",\"announceDate\":\"").append(e.announceDate()).append("\"");
         append(sb, "revenue", e.revenue());
         append(sb, "netProfit", e.netProfit());
         append(sb, "roe", e.roe());

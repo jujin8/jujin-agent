@@ -5,6 +5,7 @@ package com.jujin.agent.data.model;
  */
 public record FinIndicator(
     String reportDate,
+    String noticeDate,      // 真实公告/披露日期(东财 NOTICE_DATE); null=未知回退估算
     String reportType,
     Double revenue,
     Double revenueYoy,

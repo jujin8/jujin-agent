@@ -10,6 +10,7 @@ import java.time.LocalDate;
 public record FinDataEntity(
     String code,
     LocalDate reportDate,
+    LocalDate announceDate,   // 真实公告/披露日(null=估算回退)
     BigDecimal revenue,
     BigDecimal netProfit,
     BigDecimal roe,

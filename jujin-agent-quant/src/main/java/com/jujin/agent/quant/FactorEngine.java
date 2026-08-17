@@ -480,8 +480,11 @@ public final class FactorEngine {
                 var o = com.jujin.freeway.commons.json.JsonUtils.parseObject(line);
                 String ds = o.getString("reportDate");
                 if (ds == null) continue;
+                String ad = o.getString("announceDate");   // 真实公告日(东财 NOTICE_DATE), null=估算回退
                 map.put(LocalDate.parse(ds.substring(0, 10)),
-                    new FundLine(LocalDate.parse(ds.substring(0, 10)), parseFund(line), line));
+                    new FundLine(LocalDate.parse(ds.substring(0, 10)),
+                        ad != null ? LocalDate.parse(ad.substring(0, 10)) : null,
+                        parseFund(line), line));
             } catch (Exception ignored) {}
         }
         return map.values().stream()
@@ -502,11 +505,15 @@ public final class FactorEngine {
         int lo = 0, hi = sorted.size();
         while (lo < hi) {
             int mid = (lo + hi) >>> 1;
-            // 财报可用性按真实披露日(不引入前视): Q1→4-30(报告期3-31+30), H1→8-31(6-30+62),
-            // Q3→10-31(9-30+31), 年报→次年4-30(12-31+120); 未知格式回退 :lag 天。
+            // 财报可用性: 真实披露日(announceDate)优先, null 回退监管截止日估算
+            // (Q1→4-30, H1→8-31, Q3→10-31, 年报→次年4-30; 均不早于真实披露→无前视)。
             // 2026-08 诊断: 固定+90天使增速反转信号迟到3个月(药明2025Q1于6月底才可用,
-            // 股价已提前反映反转), 披露日模型让其 5 月中可用。
-            if (!disclosureDate(sorted.get(mid).reportDate(), publishLagDays).isAfter(asOf)) lo = mid + 1;
+            // 股价已提前反映反转), 披露日模型让其 5 月中可用; 2026-08-18 起用东财
+            // NOTICE_DATE 真实公告日(药明年报3-18 vs 估算4-30, 提前43天)。
+            var line = sorted.get(mid);
+            LocalDate avail = line.announceDate() != null
+                ? line.announceDate() : disclosureDate(line.reportDate(), publishLagDays);
+            if (!avail.isAfter(asOf)) lo = mid + 1;
             else hi = mid;
         }
         return lo > 0 ? sorted.subList(0, lo) : List.of();
@@ -1116,7 +1123,7 @@ public final class FactorEngine {
                          Double netProfitYoy) {}
 
     /** 预解析的基本面行：reportDate + Fund 对象 + 原始 JSON（深度质量字段用）。 */
-    private record FundLine(LocalDate reportDate, Fund fund, String rawJson) {}
+    private record FundLine(LocalDate reportDate, LocalDate announceDate, Fund fund, String rawJson) {}
 
     private static Fund parseFund(String json) {
         try {
