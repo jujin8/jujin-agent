@@ -103,4 +103,20 @@ public interface MarketDataAccess {
         ma20 /= 20; ma60 /= 60; ma200 /= 200;
         return ma20 < ma60 && ma60 < ma200;
     }
+
+    /**
+     * 基准指数 MA20 是否在 MA200 下方（长期弱势判定）。
+     * 宽度清仓的均线条件: 宽度弱(中位个股<-1.5%)且长期弱势才清仓 —
+     * 牛市回调(2025-01 MA20>MA200)宽度弱但不应清仓(回调是启动机会);
+     * 真熊市(2023-05起/2024-01/04 MA20<MA200)清仓规避。
+     */
+    default boolean benchmarkMa20BelowMa200(String benchmarkCode, LocalDate date) {
+        var bars = historyBars(benchmarkCode, Market.CN, date.minusDays(400), date);
+        if (bars.size() < 200) return false;
+        double ma20 = 0, ma200 = 0;
+        int n = bars.size();
+        for (int i = n - 20; i < n; i++) ma20 += bars.get(i).close().doubleValue();
+        for (int i = n - 200; i < n; i++) ma200 += bars.get(i).close().doubleValue();
+        return ma20 / 20 < ma200 / 200;
+    }
 }
