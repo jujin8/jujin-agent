@@ -381,6 +381,21 @@ public final class KlineMarketDataAccess implements MarketDataAccess {
         return p0 > 0 ? p1 / p0 - 1 : 0;
     }
 
+    /** 基准指数 MA20<MA60 — 均线否决(禁买入)的短期弱势条件。 */
+    @Override
+    public boolean benchmarkMa20BelowMa60(String benchmarkCode, LocalDate date) {
+        var bars = loadBenchmarkSeries(benchmarkCode);
+        var window = bars.stream()
+            .filter(b -> !b.date().isAfter(date) && !b.date().isBefore(date.minusDays(400)))
+            .toList();
+        if (window.size() < 60) return false;
+        int n = window.size();
+        double ma20 = 0, ma60 = 0;
+        for (int i = n - 20; i < n; i++) ma20 += window.get(i).close().doubleValue();
+        for (int i = n - 60; i < n; i++) ma60 += window.get(i).close().doubleValue();
+        return ma20 / 20 < ma60 / 60;
+    }
+
     /** 基准指数 MA20<MA200 — 宽度清仓的长期弱势条件。 */
     @Override
     public boolean benchmarkMa20BelowMa200(String benchmarkCode, LocalDate date) {

@@ -144,6 +144,7 @@ public final class MomentumStrategy implements TradingStrategy {
         }
         boolean weakMarket = (tp.weakClearThreshold() > 0 && chg20 < -tp.weakClearThreshold())
             || widthWeak;
+
         if (weakMarket) {
             clearDate = ctx.date();
             for (var p : ctx.holdings()) {
@@ -171,13 +172,14 @@ public final class MomentumStrategy implements TradingStrategy {
         }
 
         // ── 均线空头否决（结构性熊市识别, 用户理念: 整体弱则空仓）──
-        // 基准指数 MA20<MA60<MA200 空头排列 → 禁止新开仓(转弱即规避),
-        // 除非单日暴涨(政策底/反转日)解除 — 2024-09-24 式右侧反弹必须参与。
-        // 诊断实证: 399006 空头排列 2023-05 起(比 regime 提前3月), momentum
-        // 2023 大亏月(5/7/9/11月)全落空头期; 模拟: 空头否决+暴涨3%解除
-        // 全周期 +22.1% → +36.3%。
+        // 基准指数 MA20<MA60 → 禁止新开仓(转弱即规避), 除非单日暴涨
+        // (政策底/反转日)解除 — 2024-09-24 式右侧反弹必须参与。
+        // 判定用 MA20<MA60(比 MA20<MA60<MA200 更敏感): 2023-04/07 弱震荡
+        // 追高(-1.6%/-4.6%)、2026-06/07 高位崩盘反复重入(-19.9%)均发生在
+        // MA20<MA60 但 MA20 可能仍在 MA200 上方的阶段; 2025-10 后分化市
+        // MA20>MA60 不受影响(保留 +72pp 收益)。
         if (tp.maVeto() && ctx.snapshot().fallback() != null
-                && ctx.snapshot().fallback().benchmarkBearishMA(
+                && ctx.snapshot().fallback().benchmarkMa20BelowMa60(
                     definition().benchmarkCode(), ctx.date())) {
             boolean surge = ctx.snapshot().fallback().benchmarkChange1d(
                 definition().benchmarkCode(), ctx.date()) > CLEAR_SURGE_DAILY;

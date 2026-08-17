@@ -105,6 +105,21 @@ public interface MarketDataAccess {
     }
 
     /**
+     * 基准指数 MA20 < MA60（短期弱势判定, 均线否决用）。
+     * 比空头排列(MA20<MA60<MA200)更敏感: 2023-04/07 弱震荡与 2026-06/07
+     * 高位崩盘均发生在 MA20<MA60 但 MA20 未跌破 MA200 的阶段。
+     */
+    default boolean benchmarkMa20BelowMa60(String benchmarkCode, LocalDate date) {
+        var bars = historyBars(benchmarkCode, Market.CN, date.minusDays(400), date);
+        if (bars.size() < 60) return false;
+        double ma20 = 0, ma60 = 0;
+        int n = bars.size();
+        for (int i = n - 20; i < n; i++) ma20 += bars.get(i).close().doubleValue();
+        for (int i = n - 60; i < n; i++) ma60 += bars.get(i).close().doubleValue();
+        return ma20 / 20 < ma60 / 60;
+    }
+
+    /**
      * 基准指数 MA20 是否在 MA200 下方（长期弱势判定）。
      * 宽度清仓的均线条件: 宽度弱(中位个股<-1.5%)且长期弱势才清仓 —
      * 牛市回调(2025-01 MA20>MA200)宽度弱但不应清仓(回调是启动机会);
