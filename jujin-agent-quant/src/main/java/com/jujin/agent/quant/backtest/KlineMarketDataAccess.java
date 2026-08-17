@@ -327,6 +327,19 @@ public final class KlineMarketDataAccess implements MarketDataAccess {
         return p0 > 0 ? p1 / p0 - 1 : 0;
     }
 
+    /** 基准指数单日涨幅 — 清仓冷却的暴涨解除用（K 线序列独立于 chunk）。 */
+    @Override
+    public double benchmarkChange1d(String benchmarkCode, LocalDate date) {
+        var bars = loadBenchmarkSeries(benchmarkCode);
+        var window = bars.stream()
+            .filter(b -> !b.date().isAfter(date) && !b.date().isBefore(date.minusDays(10)))
+            .toList();
+        if (window.size() < 2) return 0;
+        double p0 = window.get(window.size() - 2).close().doubleValue();
+        double p1 = window.get(window.size() - 1).close().doubleValue();
+        return p0 > 0 ? p1 / p0 - 1 : 0;
+    }
+
     /** 真实日内最高价 — 优先当日快照，其次 K 线。 */
     @Override
     public OptionalDouble highPrice(String code, Market market, LocalDate date) {

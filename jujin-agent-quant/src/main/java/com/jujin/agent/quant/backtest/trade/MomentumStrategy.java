@@ -44,6 +44,18 @@ public final class MomentumStrategy implements TradingStrategy {
     /** 审视周期（交易日）: 满周期全量重排换股，周期内只做止损/加仓/去弱留强。 */
     private static final int REVIEW_INTERVAL_TRADING_DAYS = 21;
 
+    /** 下跌趋势清仓后的重入保护: 冷却期(交易日) + 最低择时分 + 单日暴涨解除阈值。 */
+    private static final int CLEAR_COOLDOWN_DAYS = 15;
+    private static final double CLEAR_REENTER_TIMING = 40;
+    private static final double CLEAR_SURGE_DAILY = 0.04;
+
+    /** 下跌趋势清仓日（null = 未清仓）。 */
+    private LocalDate clearDate;
+
+    /** 下跌趋势清仓后的重入保护: 冷却期(交易日) + 最低择时分。 */
+
+    /** 下跌趋势清仓日（null = 未清仓）。 */
+
     /** 审视日最多换股数（清掉排名最差且亏损的仓）。 */
     private static final int REVIEW_REPLACE_COUNT = 3;
 
@@ -111,6 +123,40 @@ public final class MomentumStrategy implements TradingStrategy {
         int targetCount = timing.targetCount(ctx.snapshot().timingScore(),
             ctx.snapshot().benchmarkDrawdown60d());
         intent.target(targetCount);
+
+        // ── 下跌趋势规避（用户理念: 趋势动量必然规避下跌趋势）──
+        // 基准指数 20 日跌幅超阈值 → 清仓离场, 不参与下跌段。
+        // 覆盖实证: 2023-09(-17%)/2024-01(-8%)/2024-04(-30%)/2024-06(-11%)/
+        // 2024-08(-10%)/2025-01(-4%)/2025-04(-10%) 等大亏月 399006 指数
+        // chg20<-3% 占 60-100% 交易日; 弱市减半(下方)只降半仓, 清仓才是规避。
+        // 重入保护: 清仓后冷却期 + timing≥门槛, 避免 chg20 窗口滑出暴跌日
+        // 自动转正导致的反抽点重入被套(W3 实证); 冷却期内指数单日暴涨
+        // (政策底/反转日)可提前解除冷却, 捕捉 2024-09-24 式右侧反弹。
+        double chg20 = marketChg20(ctx);
+        if (tp.weakClearThreshold() > 0 && chg20 < -tp.weakClearThreshold()) {
+            clearDate = ctx.date();
+            for (var p : ctx.holdings()) {
+                if (intent.sells.stream().anyMatch(sc -> sc.position().code().equals(p.code()))) continue;
+                intent.sell(p, ExitReason.MANUAL,
+                    String.format("下跌趋势规避 指数20日%.1f%%", chg20 * 100));
+            }
+            return intent;
+        }
+        // 清仓冷却: 冷却期内禁止买入(已清仓的退出记录保持空仓等待)
+        if (clearDate != null) {
+            boolean surge = ctx.snapshot().fallback() != null
+                && ctx.snapshot().fallback().benchmarkChange1d(
+                    definition().benchmarkCode(), ctx.date()) > CLEAR_SURGE_DAILY;
+            if (!surge && tradingDays(clearDate, ctx.date()) < CLEAR_COOLDOWN_DAYS) {
+                intent.target(0);
+                return intent;
+            }
+            if (!surge && ctx.snapshot().timingScore() < CLEAR_REENTER_TIMING) {
+                intent.target(0);
+                return intent;
+            }
+            clearDate = null;  // 冷却/门槛通过 → 重入解除清仓状态
+        }
 
         // 弱趋势 → 全部持仓减半仓（不是清仓）— 日志实证: 旧版择时清仓 18 笔 -147.7% 割在底部,
         // 减半保留半仓: 趋势恢复可继续持有, 继续走坏由峰值回撤止损接管

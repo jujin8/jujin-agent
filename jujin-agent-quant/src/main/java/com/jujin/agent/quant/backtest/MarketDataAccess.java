@@ -70,4 +70,17 @@ public interface MarketDataAccess {
         double p1 = bars.get(bars.size() - 1).close().doubleValue();
         return p0 > 0 ? p1 / p0 - 1 : 0;
     }
+
+    /**
+     * 基准指数截至指定日期的单日涨跌幅（清仓冷却的暴涨解除用）。
+     * 默认基于 {@link #historyBars}；基准指数走独立子目录的实现应覆写。
+     * 数据不足 2 日返回 0。
+     */
+    default double benchmarkChange1d(String benchmarkCode, LocalDate date) {
+        var bars = historyBars(benchmarkCode, Market.CN, date.minusDays(10), date);
+        if (bars.size() < 2) return 0;
+        double p0 = bars.get(bars.size() - 2).close().doubleValue();
+        double p1 = bars.get(bars.size() - 1).close().doubleValue();
+        return p0 > 0 ? p1 / p0 - 1 : 0;
+    }
 }

@@ -57,6 +57,7 @@ public record StrategyParams(
                 .stopLoss(0.10).takeProfit(0.25)
                 .bearStopLoss(0.08)   // 熊市(regime=BEAR)止损收紧 — 2024-04 微盘崩盘日集中止损提前截断; 牛市保持 0.10 不误伤
                 .bearGateBoost(12)         // 熊市(regime=BEAR)门槛 +12: 56 — 2024 全面熊市拦截弱动量开仓; 2023 结构性熊市无改善(E9 验证), 维持 12
+                .weakClear(0.03)           // 指数20日跌>3% → 清仓规避下跌趋势(用户理念核心)
                 .signalFloor(30).rankFloor(500)
                 .entryGate(44).kellyFilter(0.05).sectorBoost(-3, 5)
                 .minHolding(5)
@@ -217,7 +218,8 @@ public record StrategyParams(
         double  overheatThreshold,    // 市场过热闸门: 基准20日涨幅超此值(如0.25=25%)判定过热
         double  overheatGateBoost,    // 过热时入场门槛加成(打击主升末段追高)
         double  weakThreshold,        // 市场转弱闸门: 基准20日涨幅低于此值(如-0.05)判定转弱
-        double  weakGateBoost         // 转弱时入场门槛大幅加成(等效拦截新开仓, 避免市场转弱期追强势股)
+        double  weakGateBoost,        // 转弱时入场门槛大幅加成(等效拦截新开仓, 避免市场转弱期追强势股)
+        double  weakClearThreshold    // 下跌趋势清仓闸门: 基准20日跌幅超此值(如0.03=3%)→清仓规避
     ) {
         public static Builder builder(String strategyId) { return new Builder(strategyId); }
 
@@ -237,6 +239,7 @@ public record StrategyParams(
             double bearStopLoss = 0;  // 熊市止损默认 0=不区分（momentum 配置生效）
             double overheatThreshold = 0; double overheatGateBoost = 0; // 过热闸门默认关闭
             double weakThreshold = 0; double weakGateBoost = 0;         // 转弱闸门默认关闭
+            double weakClearThreshold = 0; // 下跌趋势清仓默认关闭（momentum 配置生效）
             // 动能止盈默认值
             double tier1Gain = 0.50; double tier1Pct = 0.30;   // 50%收益卖30%
             double tier2Gain = 1.00; double tier2Pct = 0.50;   // 100%收益卖50%
@@ -274,6 +277,7 @@ public record StrategyParams(
             public Builder weakGate(double threshold, double boost) {
                 weakThreshold = threshold; weakGateBoost = boost; return this;
             }
+            public Builder weakClear(double threshold) { weakClearThreshold = threshold; return this; }
             public TradeParams build() {
                 return new TradeParams(strategyId, topN, holdCount, singleMaxPct, cashBufferPct,
                     confirmDays, stopLoss, takeProfit, signalFloor, rankFloor, scoreFloor,
@@ -283,7 +287,8 @@ public record StrategyParams(
                     trailTrigger, trailDrawdown, enableHardStop,
                     kellyFilter, sectorBoostMin, sectorBoostMax, weakCutCount, chopGateBoost,
                     bearGateBoost, bearStopLoss,
-                    overheatThreshold, overheatGateBoost, weakThreshold, weakGateBoost);
+                    overheatThreshold, overheatGateBoost, weakThreshold, weakGateBoost,
+                    weakClearThreshold);
             }
             // 动能止盈配置
             public Builder tieredProfit(double t1Gain, double t1Pct, double t2Gain, double t2Pct) {
