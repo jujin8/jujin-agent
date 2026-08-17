@@ -66,9 +66,9 @@ public final class AiguStrategyDef {
         w.put(Factor.VOLUME, 0.03);          // 量能趋势: 放量=活跃, 资金参与度
 
         // ══ 技术指标 (15%) ══
-        w.put(Factor.MACD_DIF, 0.05);        // MACD 方向确认
-        w.put(Factor.RSI, 0.07);             // RSI 超买超卖（原 KDJ_K 0.03 合并）
-        w.put(Factor.BOLL_PCT_B, 0.03);      // 布林带位置
+        w.put(Factor.MACD_DIF, 0.0);         // E1: 技术因子归零 — v5 数据补全后实测负贡献(全周期+55.9%→+15.5%)
+        w.put(Factor.RSI, 0.0);              // E1: 技术因子归零
+        w.put(Factor.BOLL_PCT_B, 0.0);       // E1: 技术因子归零
 
         // ══ 动量辅助 (10%) ══
         w.put(Factor.MOMENTUM, 0.20);        // 动量方向: 适度跟随趋势

@@ -44,9 +44,9 @@ public final class MomentumStrategyDef {
         w.put(Factor.MOMENTUM_ACCEL, 0.05);
         // 🆕 打板情绪: 短线辅助增强 (10% — 仅LIMIT_UP_HEAT有个股区分度, 其余转为条件缩放)
         // 技术指标 (15%)
-        w.put(Factor.MACD_DIF, 0.05);
-        w.put(Factor.RSI, 0.08);          // 原 KDJ_K 0.03 合并（同属短期振荡器）
-        w.put(Factor.BOLL_PCT_B, 0.02);
+        w.put(Factor.MACD_DIF, 0.0);      // v5 技术数据补全后实测负贡献(全周期+48.6%→-14.8%), 归零
+        w.put(Factor.RSI, 0.0);           // v5 归零
+        w.put(Factor.BOLL_PCT_B, 0.0);    // v5 归零
         // 情绪+资金 (12% — IC审计提示SENT/VOL 20日IC为负, 但清权回测恶化(-16%), 保持原权重)
         w.put(Factor.VOLUME, 0.07);  // 热点放量确认
         w.put(Factor.MOMENTUM_CLIMAX, -0.06);  // 避开动量高潮末端（降回撤）
