@@ -33,7 +33,7 @@ class ScoringSignalProviderTest {
             new TestTradingStrategy(), null, null, null, null, null, null, null
         );
         var snapshot = new MarketSnapshot(DATE, Market.CN, Map.of(), Map.of(), Map.of(),
-            0, 0, 50, 0, 1, null);
+            0, 0, 50, 0, 1, 0.0, null);
 
         assertThrows(IllegalStateException.class,
             () -> provider.evaluate(DATE, snapshot, List.of(), 1_000_000));

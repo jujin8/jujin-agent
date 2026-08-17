@@ -332,7 +332,7 @@ class BacktestEngineTest {
 
             return new MarketSnapshot(
                 date, market, prices, Map.of(), Map.of(),
-                benchChange, 0.15, 50, 0.08, 1, null
+                benchChange, 0.15, 50, 0.08, 1, 0.0, null
             );
         }
 

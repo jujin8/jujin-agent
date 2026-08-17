@@ -48,6 +48,9 @@ public final class KlineMarketDataAccess implements MarketDataAccess {
     /** 预计算市场上下文缓存（preloadRange 预加载）。 */
     private final Map<LocalDate, MarketContextRow> ctxCache = new HashMap<>();
 
+    /** 市场宽度缓存: date → 全市场中位个股20日涨幅（"整体弱"的最直接度量）。 */
+    private final Map<LocalDate, Double> widthCache = new HashMap<>();
+
     @Inject
     public KlineMarketDataAccess(KlineStore klineStore,
                                  PrecomputedFactorStore precomputedStore,
@@ -99,6 +102,42 @@ public final class KlineMarketDataAccess implements MarketDataAccess {
         }
         if (filled > 0) LOG.info("实时补算 MarketContext {} 天, 已回写", filled);
         LOG.info("Preloaded {} market contexts [{}, {}]", ctxCache.size(), from, to);
+
+        // 市场宽度: 全市场中位个股 20 日涨幅（快照矩阵全区间已驻留, 一次算完）
+        if (marketStore != null && !chunkCache.isEmpty()) {
+            long t0 = System.currentTimeMillis();
+            computeWidthCache();
+            LOG.info("市场宽度计算完成: {} 天, {}ms", widthCache.size(), System.currentTimeMillis() - t0);
+        }
+    }
+
+    /**
+     * 市场宽度 = 当日全市场中位个股 20 日涨幅。
+     * 诊断实证: 中位 20 日涨幅 < -1.5% 时市场赚钱效应消失, 未来 20 日
+     * 阴跌概率大(-2%~+0.5% 中位区 fwd20 均值 -1.9%~-2.3%); 这是比
+     * 指数 20 日涨幅更强的"整体弱"信号(模拟: 宽度<-1.5% 次日空仓
+     * 全周期 -23.4% → +30.7%)。
+     */
+    private void computeWidthCache() {
+        var dates = new ArrayList<>(chunkCache.keySet());
+        java.util.Collections.sort(dates);
+        for (int i = 20; i < dates.size(); i++) {
+            var cur = chunkCache.get(dates.get(i));
+            var prev = chunkCache.get(dates.get(i - 20));
+            if (cur == null || prev == null || cur.size() < 100) continue;
+            var chgs = new ArrayList<Double>(cur.size());
+            for (int k = 0; k < cur.size(); k++) {
+                String code = cur.codes()[k];
+                double c0 = cur.close()[k];
+                if (c0 <= 0) continue;
+                int j = prev.indexOf(code);
+                if (j < 0 || prev.close()[j] <= 0) continue;
+                chgs.add(c0 / prev.close()[j] - 1);
+            }
+            if (chgs.size() < 100) continue;
+            java.util.Collections.sort(chgs);
+            widthCache.put(dates.get(i), chgs.get(chgs.size() / 2));
+        }
     }
 
     @Override
@@ -120,7 +159,8 @@ public final class KlineMarketDataAccess implements MarketDataAccess {
             }
             return new MarketSnapshot(date, market, prices,
                 ctx.sectorHeat(), suspensions, ctx.benchmarkChange(), 0.0,
-                ctx.timingScore(), ctx.drawdown60d(), ctx.trendRegime(), this);
+                ctx.timingScore(), ctx.drawdown60d(), ctx.trendRegime(),
+                widthCache.getOrDefault(date, 0.0), this);
         }
 
         // ── 回退：预计算库 stock_daily_meta（迁移前历史） ──
@@ -136,7 +176,8 @@ public final class KlineMarketDataAccess implements MarketDataAccess {
             }
             var snapshot = new MarketSnapshot(date, market, prices,
                 ctx.sectorHeat(), suspensions, ctx.benchmarkChange(), 0.0,
-                ctx.timingScore(), ctx.drawdown60d(), ctx.trendRegime(), this);
+                ctx.timingScore(), ctx.drawdown60d(), ctx.trendRegime(),
+                widthCache.getOrDefault(date, 0.0), this);
             snapshotCache.put(date, snapshot);
             return snapshot;
         }

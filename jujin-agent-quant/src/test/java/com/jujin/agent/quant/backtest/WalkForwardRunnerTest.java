@@ -76,7 +76,7 @@ class WalkForwardRunnerTest {
         @Override public MarketSnapshot snapshot(LocalDate date, Market market) {
             var p = Map.of("000001", prices.getOrDefault(date, 100.0));
             return new MarketSnapshot(date, market, p, Map.of(), Map.of(),
-                0, 0.15, 50, 0.05, 1, null);
+                0, 0.15, 50, 0.05, 1, 0.0, null);
         }
         @Override public java.util.OptionalDouble closingPrice(String code, Market market, LocalDate date) {
             return prices.containsKey(date) ? java.util.OptionalDouble.of(prices.get(date))

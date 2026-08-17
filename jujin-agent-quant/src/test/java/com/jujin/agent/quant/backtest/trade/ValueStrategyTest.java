@@ -33,7 +33,7 @@ class ValueStrategyTest {
             DATE, Market.CN,
             Map.of("000001", 10.0, "000002", 20.0, "000003", 30.0),
             Map.of(), Map.of(),
-            0, 0, 50, 0.05, 1, null);
+            0, 0, 50, 0.05, 1, 0.0, null);
 
         // value/fund/valuation + bear/counter/consol 默认 50 (AIGU 门控放行)
         ranked = List.of(
@@ -137,7 +137,7 @@ class ValueStrategyTest {
             DATE, Market.CN,
             Map.of("000001", 10.0, "000002", 20.0, "000003", 30.0, "000004", 40.0),
             Map.of(), Map.of(),
-            0, 0, 70, 0.05, 1, null);
+            0, 0, 70, 0.05, 1, 0.0, null);
         var manyRanked = List.of(
             scoreValue("000001", "A", 70, 60, 65),
             scoreValue("000002", "B", 68, 60, 63),

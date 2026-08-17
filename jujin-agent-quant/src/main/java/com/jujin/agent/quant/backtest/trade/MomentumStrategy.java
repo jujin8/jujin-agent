@@ -125,20 +125,27 @@ public final class MomentumStrategy implements TradingStrategy {
         intent.target(targetCount);
 
         // ── 下跌趋势规避（用户理念: 趋势动量必然规避下跌趋势）──
-        // 基准指数 20 日跌幅超阈值 → 清仓离场, 不参与下跌段。
-        // 覆盖实证: 2023-09(-17%)/2024-01(-8%)/2024-04(-30%)/2024-06(-11%)/
-        // 2024-08(-10%)/2025-01(-4%)/2025-04(-10%) 等大亏月 399006 指数
-        // chg20<-3% 占 60-100% 交易日; 弱市减半(下方)只降半仓, 清仓才是规避。
+        // 清仓信号二选一（任一触发即离场）:
+        //  1. 指数20日跌幅超阈值 — 覆盖 2023-09/2024-01/04/06/08、2025-01/04
+        //     等大亏月(399006 chg20<-3% 占 60-100% 交易日)
+        //  2. 市场宽度: 全市场中位个股20日涨幅 < 阈值 — "整体弱"最直接度量。
+        //     诊断实证: 中位-2%~+0.5% 横盘阴跌区 fwd20 均值 -1.9%~-2.3%
+        //     (赚钱效应消失); 模拟宽度<-1.5% 次日空仓全周期 -23.4%→+30.7%,
+        //     优于指数 chg20 信号(-3% 阈值仅 +14.6%)
         // 重入保护: 清仓后冷却期 + timing≥门槛, 避免 chg20 窗口滑出暴跌日
         // 自动转正导致的反抽点重入被套(W3 实证); 冷却期内指数单日暴涨
         // (政策底/反转日)可提前解除冷却, 捕捉 2024-09-24 式右侧反弹。
         double chg20 = marketChg20(ctx);
-        if (tp.weakClearThreshold() > 0 && chg20 < -tp.weakClearThreshold()) {
+        double medianChg20 = ctx.snapshot().medianChg20();
+        boolean weakMarket = (tp.weakClearThreshold() > 0 && chg20 < -tp.weakClearThreshold())
+            || (tp.weakClearWidth() > 0 && medianChg20 < -tp.weakClearWidth());
+        if (weakMarket) {
             clearDate = ctx.date();
             for (var p : ctx.holdings()) {
                 if (intent.sells.stream().anyMatch(sc -> sc.position().code().equals(p.code()))) continue;
                 intent.sell(p, ExitReason.MANUAL,
-                    String.format("下跌趋势规避 指数20日%.1f%%", chg20 * 100));
+                    String.format("下跌趋势规避 指数20日%.1f%% 宽度%.1f%%",
+                        chg20 * 100, medianChg20 * 100));
             }
             return intent;
         }

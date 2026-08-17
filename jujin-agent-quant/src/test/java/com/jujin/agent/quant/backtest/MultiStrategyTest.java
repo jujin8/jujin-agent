@@ -66,7 +66,7 @@ class MultiStrategyTest {
             Map.of());  // no scoring needed for this test
 
         var snapshot = new MarketSnapshot(DATE, Market.CN, Map.of(), Map.of(), Map.of(),
-            0, 0, 50, 0.05, 1, null);
+            0, 0, 50, 0.05, 1, 0.0, null);
         var pos = List.of(new Position("000001", "测试股", "", 1000, 10.0,
             DATE.minusDays(5), DATE.minusDays(4), 10.0));
 
@@ -86,7 +86,7 @@ class MultiStrategyTest {
             DATE, Market.CN,
             Map.of("000001", 10.0, "000002", 20.0, "000003", 30.0),
             Map.of(), Map.of(),
-            0, 0, 65, 0.05, 2, null);
+            0, 0, 65, 0.05, 2, 0.0, null);
 
         // 000001: 动量 70 / 价值 70 双达标; 000002: 仅动量达标; 000003: 都不达标
         var ranked = List.of(

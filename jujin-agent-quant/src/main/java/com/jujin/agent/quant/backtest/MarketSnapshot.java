@@ -20,6 +20,7 @@ public record MarketSnapshot(
     double                timingScore,        // 市场择时分 [0,100]
     double                benchmarkDrawdown60d, // 基准60日回撤深度 (用于 CONTRARIAN)
     int                   trendRegime,       // 2=BULL(价>200MA+60MA↑) 1=CHOP 0=BEAR
+    double                medianChg20,       // 市场宽度: 全市场中位个股20日涨幅(整体强弱)
     MarketDataAccess      fallback           // 延迟加载fallback（null则无）
 ) {
     // 确保外部传入的 map 不被意外修改，同时保留内部延迟加载能力
