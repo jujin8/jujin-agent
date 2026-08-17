@@ -78,8 +78,6 @@ public final class AiguStrategy implements TradingStrategy {
             if (intent.buys.size() >= targetCount * 2) break;
             if (held.contains(s.code())) continue;
             if (s.aiguScore() < gate) break;  // 排名有序，首个破门槛即停（与 findBetter 同口径）
-            String c = s.code();
-            if (c.startsWith("92") || c.startsWith("8") || c.startsWith("4")) continue;  // 排除北交所(与momentum口径一致)
             intent.buy(s, String.format("艾古%.0f 阶段%.0f", s.aiguScore(), s.roadmapStage()));
         }
 
