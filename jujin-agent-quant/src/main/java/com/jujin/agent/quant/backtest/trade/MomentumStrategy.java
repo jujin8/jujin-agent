@@ -209,10 +209,14 @@ public final class MomentumStrategy implements TradingStrategy {
         // 买入候选（排名顺序 + 门控；SCALING 首仓）
         // C: 候选池 ×3→×5 — 2025 诊断: 药明康德 2025-02 动量分 70(过门槛) 但 top15
         // 被 75-83 分小盘妖股霸榜, 刚启动的中盘龙头排不进; 扩大候选池让其可入选
+        // D: 排除北交所(920/8/4 开头) — 榜单被北交所微盘妖股霸占(75-83分), 其涨幅
+        // 波动极端(流动性风险), 排除后沪/深中盘龙头可进入候选
         var buys = new ArrayList<StockScore>();
         for (var s : ctx.ranked()) {
             if (s.momentumScore() < entryGate(ctx)) break;  // 排名有序，首个破门槛即停
             if (kellyOf(s.momentumScore()) < tp.kellyFilter()) continue;  // 凯利正期望门
+            String c = s.code();
+            if (c.startsWith("92") || c.startsWith("8") || c.startsWith("4")) continue;  // 排除北交所
             buys.add(s);
             if (buys.size() >= targetCount * 5) break;
         }
