@@ -98,8 +98,8 @@ public record StrategyParams(
                 .topN(10).holdCount(10).singleMaxPct(15).cashBufferPct(5)
                 .confirmDays(15)
                 .takeProfit(0.30)
-                .minHolding(45).maxHolding(150)
-                .scoreFloor(25).reviewInterval(45).replaceDelta(12)
+                .minHolding(45).maxHolding(120) // 120天: 150→120 缩短死拿(金岭-31%/绿田-24% 150天死拿); 90天2024起崩(E4 +0.5% vs +24.2%)
+                .scoreFloor(25).reviewInterval(45).replaceDelta(100) // E1: 禁换股(月度升级割肉是主要亏损源); scoreFloor35 误杀(E2 2024起 -21pp)
                 .entryGate(35)
                 .tieredProfit(0.30,0.20, 0.60,0.40).trailingStop(0.25,0.12).hardStop(false)
                 .build(),
