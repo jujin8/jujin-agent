@@ -1128,3 +1128,37 @@ MA20<MA60 可拦截这些买入/重入；2025-10 后分化市 MA20>MA60
 value +96.1%、aigu +55.9%、momentum +48.6%、garp +23.8%
 （aigu/momentum 技术权重归零后与 v4 一致；value 评分验证一致，
 +84.7%→+96.1% 差异待确认，方向为正）。
+
+## 三十一、财报可用性改用真实公告日（2026-08-18）
+
+> 用户要求：确认公告类数据有发布日，避免基本面前视。
+
+### 审计结论
+
+1. **数据源有真实公告日**：东财 RPT_LICO_FN_CPD 返回 NOTICE_DATE
+   （药明 2025H1→7-29、2024年报→3-18），但原解析丢弃。
+2. **旧模型（监管截止日估算）无前视**：Q1→4-30/H1→8-31/Q3→10-31/
+   年报→4-30 从不早于真实披露（抽样 3股×20期验证），但**滞后 8-43 天**
+   （药明年报 3-18 vs 估算 4-30）。
+3. **唯一理论前视风险**（延迟披露公司超期）也被真实数据消除。
+
+### 实施（commit 971021a）
+
+全链路：FinIndicator/FundamentalsClient 解析 NOTICE_DATE → fin_data
++announce_date（DDL/MERGE/Entity/JSONL）→ queryHistory 用
+COALESCE(announce_date, 估算) → FactorEngine.fundLinesUpTo 真实披露日
+优先 → 全市场回填 109202 行（99.7%）→ DATA_VERSION 6 + precompute。
+
+### 实测（全周期，估算→真实）
+
+| 策略 | v5 估算 | v6 真实 |
+|---|---|---|
+| value | +96.1% | **+120.4%**（更及时信号净正） |
+| aigu | +55.9% | +49.8% |
+| momentum | +48.6% | -4.8%（选股重构，需重新校准） |
+
+### 运维变更
+
+服务端口 8080 → **8081**（config.json `freeway.http.server.port`；
+8080 被 free-agent 项目占用；-D 参数不生效因 BootConfigModule 注册
+AppConfig 为 SymbolProvider 优先）。
