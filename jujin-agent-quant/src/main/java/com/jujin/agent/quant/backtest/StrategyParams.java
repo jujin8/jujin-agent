@@ -116,7 +116,7 @@ public record StrategyParams(
                 .confirmDays(10)
                 .stopLoss(0.30).takeProfit(0.20)
                 .minHolding(0).maxHolding(200)
-                .scoreFloor(35).reviewInterval(60).replaceDelta(20)
+                .scoreFloor(35).reviewInterval(60).replaceDelta(100)
                 .entryGate(44)
                 .tieredProfit(0.50,0.30, 1.00,0.50).trailingStop(0.30,0.15)
                 .hardStop(false)
