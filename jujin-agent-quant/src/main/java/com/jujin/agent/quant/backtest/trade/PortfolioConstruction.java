@@ -43,10 +43,14 @@ public final class PortfolioConstruction {
         //    趋势走坏用"回撤"而非"排名/绝对亏损"判断 — 2026-08 日志实证:
         //    排名坠落出场 21 笔 -126.4% 平均扛到 -6%, 峰值回撤可提前到 -10% 内截断。
         if (tp.enableHardStop()) {
+            // 熊市条件止损: BEAR regime 用收紧阈值(崩盘日提前截断), 其他维持常规
+            // (2024-04 微盘崩盘实证: 0.08 在熊市截断止损, 0.10 在牛市不被频繁震出)
+            double stopLoss = (tp.bearStopLoss() > 0 && ctx.snapshot().trendRegime() == 0)
+                ? tp.bearStopLoss() : tp.stopLoss();
             for (var p : ctx.holdings()) {
                 double peak = state.peakOf(p.code());
                 double cur = p.returnPct();
-                if ((peak - cur) >= tp.stopLoss()) {
+                if ((peak - cur) >= stopLoss) {
                     targets.add(PortfolioTarget.exit(p.code(), p.name(), ExitReason.STOP_LOSS,
                         String.format("峰值回撤止损 峰值%.0f%%→当前%.0f%%", peak * 100, cur * 100)));
                     exited.add(p.code());

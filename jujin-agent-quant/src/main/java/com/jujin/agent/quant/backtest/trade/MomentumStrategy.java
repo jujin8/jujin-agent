@@ -69,11 +69,17 @@ public final class MomentumStrategy implements TradingStrategy {
         return tradingDays(lastReviewDate, ctx.date()) >= REVIEW_INTERVAL_TRADING_DAYS;
     }
 
-    /** 入场门槛 — 横盘(CHOP)/市场过热/市场转弱时提高门槛, 避免追高-止损循环。 */
+    /** 入场门槛 — 横盘(CHOP)/市场过热/市场转弱/熊市(BEAR)时提高门槛, 避免追高-止损循环。
+     *  <p>熊市门槛是 2024 年防御的核心: BEAR regime 占 2024 年 70% 交易日,
+     *  且 BEAR 中反弹日 timingScore 仍可达 90+ (择时无法防御),
+     *  只能在门槛层拦截新开仓。 */
     private double entryGate(DateContext ctx) {
         double gate = tp.entryGate();
         if (tp.chopGateBoost() > 0 && ctx.snapshot().trendRegime() == 1) {
             gate += tp.chopGateBoost();
+        }
+        if (tp.bearGateBoost() > 0 && ctx.snapshot().trendRegime() == 0) {
+            gate += tp.bearGateBoost();
         }
         double chg20 = marketChg20(ctx);
         if (tp.overheatGateBoost() > 0 && chg20 > tp.overheatThreshold()) {

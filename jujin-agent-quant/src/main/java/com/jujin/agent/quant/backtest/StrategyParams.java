@@ -55,6 +55,8 @@ public record StrategyParams(
                 .topN(15).holdCount(8).singleMaxPct(25).cashBufferPct(0)
                 .confirmDays(3)
                 .stopLoss(0.10).takeProfit(0.25)
+                .bearStopLoss(0.08)   // 熊市(regime=BEAR)止损收紧 — 2024-04 微盘崩盘日集中止损提前截断; 牛市保持 0.10 不误伤
+                .bearGateBoost(12)         // 熊市(regime=BEAR)门槛 +12: 56 — 2024 全面熊市拦截弱动量开仓; 2023 结构性熊市无改善(E9 验证), 维持 12
                 .signalFloor(30).rankFloor(500)
                 .entryGate(44).kellyFilter(0.05).sectorBoost(-3, 5)
                 .minHolding(5)
@@ -209,6 +211,9 @@ public record StrategyParams(
         double  sectorBoostMin, double sectorBoostMax, // 板块热度补正区间
         int     weakCutCount,         // 去弱留强:每轮砍掉最弱的几只
         double  chopGateBoost,        // 横盘市(regime=CHOP)入场门槛加成 — 避免横盘追高-止损循环
+        double  bearGateBoost,        // 熊市(regime=BEAR)入场门槛加成 — 弱市中反弹日 timingScore 仍高,
+                                      // 择时不足以防御, 需在门槛层拦截新开仓(等效低仓位运行)
+        double  bearStopLoss,         // 熊市(regime=BEAR)峰值回撤止损阈值 — 牛市震荡频繁时用宽止损避免被震出
         double  overheatThreshold,    // 市场过热闸门: 基准20日涨幅超此值(如0.25=25%)判定过热
         double  overheatGateBoost,    // 过热时入场门槛加成(打击主升末段追高)
         double  weakThreshold,        // 市场转弱闸门: 基准20日涨幅低于此值(如-0.05)判定转弱
@@ -228,6 +233,8 @@ public record StrategyParams(
             double kellyFilter = 0.05; double sectorBoostMin = -3; double sectorBoostMax = 5;
             int weakCutCount = 0;
             double chopGateBoost = 0; // 横盘门槛加成默认 0（momentum 配置生效）
+            double bearGateBoost = 0; // 熊市门槛加成默认 0（momentum 配置生效）
+            double bearStopLoss = 0;  // 熊市止损默认 0=不区分（momentum 配置生效）
             double overheatThreshold = 0; double overheatGateBoost = 0; // 过热闸门默认关闭
             double weakThreshold = 0; double weakGateBoost = 0;         // 转弱闸门默认关闭
             // 动能止盈默认值
@@ -259,6 +266,8 @@ public record StrategyParams(
             public Builder sectorBoost(double lo, double hi){sectorBoostMin=lo;sectorBoostMax=hi;return this;}
             public Builder weakCutCount(int v){weakCutCount=v;return this;}
             public Builder chopGateBoost(double v){chopGateBoost=v;return this;}
+            public Builder bearGateBoost(double v){bearGateBoost=v;return this;}
+            public Builder bearStopLoss(double v){bearStopLoss=v;return this;}
             public Builder overheatGate(double threshold, double boost) {
                 overheatThreshold = threshold; overheatGateBoost = boost; return this;
             }
@@ -273,6 +282,7 @@ public record StrategyParams(
                     tier1Gain, tier1Pct, tier2Gain, tier2Pct,
                     trailTrigger, trailDrawdown, enableHardStop,
                     kellyFilter, sectorBoostMin, sectorBoostMax, weakCutCount, chopGateBoost,
+                    bearGateBoost, bearStopLoss,
                     overheatThreshold, overheatGateBoost, weakThreshold, weakGateBoost);
             }
             // 动能止盈配置
