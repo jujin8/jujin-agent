@@ -381,6 +381,23 @@ public final class KlineMarketDataAccess implements MarketDataAccess {
         return p0 > 0 ? p1 / p0 - 1 : 0;
     }
 
+    /** 基准指数均线空头排列(MA20<MA60<MA200) — 结构性熊市识别用。 */
+    @Override
+    public boolean benchmarkBearishMA(String benchmarkCode, LocalDate date) {
+        var bars = loadBenchmarkSeries(benchmarkCode);
+        var window = bars.stream()
+            .filter(b -> !b.date().isAfter(date) && !b.date().isBefore(date.minusDays(400)))
+            .toList();
+        if (window.size() < 200) return false;
+        int n = window.size();
+        double ma20 = 0, ma60 = 0, ma200 = 0;
+        for (int i = n - 20; i < n; i++) ma20 += window.get(i).close().doubleValue();
+        for (int i = n - 60; i < n; i++) ma60 += window.get(i).close().doubleValue();
+        for (int i = n - 200; i < n; i++) ma200 += window.get(i).close().doubleValue();
+        ma20 /= 20; ma60 /= 60; ma200 /= 200;
+        return ma20 < ma60 && ma60 < ma200;
+    }
+
     /** 真实日内最高价 — 优先当日快照，其次 K 线。 */
     @Override
     public OptionalDouble highPrice(String code, Market market, LocalDate date) {

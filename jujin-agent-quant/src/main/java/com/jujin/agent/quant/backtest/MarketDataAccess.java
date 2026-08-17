@@ -83,4 +83,24 @@ public interface MarketDataAccess {
         double p1 = bars.get(bars.size() - 1).close().doubleValue();
         return p0 > 0 ? p1 / p0 - 1 : 0;
     }
+
+    /**
+     * 基准指数均线空头排列判定（结构性熊市识别）: MA20 < MA60 < MA200。
+     * 诊断实证: 399006 在 2023-05 起空头排列持续到 2024-09(比 regime 提前3月),
+     * momentum 2023 大亏月(5/7/9/11月)全部落在空头期; 但空头期包含
+     * 2024-02/09 政策底反弹, 需配合单日暴涨解除使用。
+     * 默认基于 {@link #historyBars}；基准指数走独立子目录的实现应覆写。
+     * 数据不足 200 日返回 false。
+     */
+    default boolean benchmarkBearishMA(String benchmarkCode, LocalDate date) {
+        var bars = historyBars(benchmarkCode, Market.CN, date.minusDays(400), date);
+        if (bars.size() < 200) return false;
+        double ma20 = 0, ma60 = 0, ma200 = 0;
+        int n = bars.size();
+        for (int i = n - 20; i < n; i++) ma20 += bars.get(i).close().doubleValue();
+        for (int i = n - 60; i < n; i++) ma60 += bars.get(i).close().doubleValue();
+        for (int i = n - 200; i < n; i++) ma200 += bars.get(i).close().doubleValue();
+        ma20 /= 20; ma60 /= 60; ma200 /= 200;
+        return ma20 < ma60 && ma60 < ma200;
+    }
 }

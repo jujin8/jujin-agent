@@ -59,6 +59,7 @@ public record StrategyParams(
                 .bearGateBoost(12)         // 熊市(regime=BEAR)门槛 +12: 56 — 2024 全面熊市拦截弱动量开仓; 2023 结构性熊市无改善(E9 验证), 维持 12
                 .weakClear(0.03)           // 指数20日跌>3% → 清仓规避下跌趋势(用户理念核心)
                 .weakClearWidth(0.015)     // 市场宽度(中位个股20日涨幅)<-1.5% → 清仓(整体弱最直接度量; 阈值-1.5%>-2%>-3% 单调最优)
+                .maVeto(true)              // 均线空头否决: 结构性熊市识别(2023-05 起空头比 regime 提前3月)
                 .signalFloor(30).rankFloor(500)
                 .entryGate(44).kellyFilter(0.05).sectorBoost(-3, 5)
                 .minHolding(5)
@@ -221,7 +222,8 @@ public record StrategyParams(
         double  weakThreshold,        // 市场转弱闸门: 基准20日涨幅低于此值(如-0.05)判定转弱
         double  weakGateBoost,        // 转弱时入场门槛大幅加成(等效拦截新开仓, 避免市场转弱期追强势股)
         double  weakClearThreshold,   // 下跌趋势清仓闸门: 基准20日跌幅超此值(如0.03=3%)→清仓规避
-        double  weakClearWidth        // 市场宽度清仓闸门: 全市场中位个股20日跌幅超此值(如0.015=1.5%)→清仓规避
+        double  weakClearWidth,       // 市场宽度清仓闸门: 全市场中位个股20日跌幅超此值(如0.015=1.5%)→清仓规避
+        boolean maVeto                // 均线空头否决: 基准MA20<MA60<MA200 空头排列→禁止新开仓(暴涨解除)
     ) {
         public static Builder builder(String strategyId) { return new Builder(strategyId); }
 
@@ -243,6 +245,7 @@ public record StrategyParams(
             double weakThreshold = 0; double weakGateBoost = 0;         // 转弱闸门默认关闭
             double weakClearThreshold = 0; // 下跌趋势清仓默认关闭（momentum 配置生效）
             double weakClearWidth = 0;      // 市场宽度清仓默认关闭（momentum 配置生效）
+            boolean maVeto = false;         // 均线空头否决默认关闭（momentum 配置生效）
             // 动能止盈默认值
             double tier1Gain = 0.50; double tier1Pct = 0.30;   // 50%收益卖30%
             double tier2Gain = 1.00; double tier2Pct = 0.50;   // 100%收益卖50%
@@ -282,6 +285,7 @@ public record StrategyParams(
             }
             public Builder weakClear(double threshold) { weakClearThreshold = threshold; return this; }
             public Builder weakClearWidth(double threshold) { weakClearWidth = threshold; return this; }
+            public Builder maVeto(boolean v) { maVeto = v; return this; }
             public TradeParams build() {
                 return new TradeParams(strategyId, topN, holdCount, singleMaxPct, cashBufferPct,
                     confirmDays, stopLoss, takeProfit, signalFloor, rankFloor, scoreFloor,
@@ -292,7 +296,7 @@ public record StrategyParams(
                     kellyFilter, sectorBoostMin, sectorBoostMax, weakCutCount, chopGateBoost,
                     bearGateBoost, bearStopLoss,
                     overheatThreshold, overheatGateBoost, weakThreshold, weakGateBoost,
-                    weakClearThreshold, weakClearWidth);
+                    weakClearThreshold, weakClearWidth, maVeto);
             }
             // 动能止盈配置
             public Builder tieredProfit(double t1Gain, double t1Pct, double t2Gain, double t2Pct) {

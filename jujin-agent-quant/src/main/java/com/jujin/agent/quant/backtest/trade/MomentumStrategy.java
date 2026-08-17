@@ -165,6 +165,23 @@ public final class MomentumStrategy implements TradingStrategy {
             clearDate = null;  // 冷却/门槛通过 → 重入解除清仓状态
         }
 
+        // ── 均线空头否决（结构性熊市识别, 用户理念: 整体弱则空仓）──
+        // 基准指数 MA20<MA60<MA200 空头排列 → 禁止新开仓(转弱即规避),
+        // 除非单日暴涨(政策底/反转日)解除 — 2024-09-24 式右侧反弹必须参与。
+        // 诊断实证: 399006 空头排列 2023-05 起(比 regime 提前3月), momentum
+        // 2023 大亏月(5/7/9/11月)全落空头期; 模拟: 空头否决+暴涨3%解除
+        // 全周期 +22.1% → +36.3%。
+        if (tp.maVeto() && ctx.snapshot().fallback() != null
+                && ctx.snapshot().fallback().benchmarkBearishMA(
+                    definition().benchmarkCode(), ctx.date())) {
+            boolean surge = ctx.snapshot().fallback().benchmarkChange1d(
+                definition().benchmarkCode(), ctx.date()) > CLEAR_SURGE_DAILY;
+            if (!surge) {
+                intent.target(0);
+                return intent;
+            }
+        }
+
         // 弱趋势 → 全部持仓减半仓（不是清仓）— 日志实证: 旧版择时清仓 18 笔 -147.7% 割在底部,
         // 减半保留半仓: 趋势恢复可继续持有, 继续走坏由峰值回撤止损接管
         if (targetCount <= 0) {
