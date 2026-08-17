@@ -67,7 +67,14 @@ public final class ValueStrategy implements TradingStrategy {
                 continue;
             }
             var s = scoreMap.get(p.code());
-            if (s == null) continue;
+            if (s == null) {
+                // 持仓掉出评分池 = 未通过质量/规模闸门(净利连降、ROE转负、杠杆超标等)
+                // 或流动性/ST 预过滤 — 均为基本面/可交易性恶化信号，死扛会放大亏损
+                // （山西焦煤 2023-05 买入后 2024-05 被闸门剔除，s==null 曾导致出场
+                //   检查全部跳过、扛到 TIME_STOP -38.6% 的教训）。
+                intent.sell(p, ExitReason.SIGNAL_REVERSAL, "掉出价值池(闸门剔除)");
+                continue;
+            }
             if (s.valuationScore() < OVERVALUATION_EXIT) {
                 intent.sell(p, ExitReason.SIGNAL_REVERSAL, "估值过高:" + Math.round(s.valuationScore()));
             } else if (s.fundamentalScore() < tp.scoreFloor()) {
