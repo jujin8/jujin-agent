@@ -524,6 +524,28 @@ public final class FactorEngine {
         return reportDate.plusDays(lag);
     }
 
+    /**
+     * A 股财报损益类科目（ROE/营收/净利/EPS）为累计口径：Q1(3月)≈全年 1/4、H1(6月)≈1/2、Q3(9月)≈3/4。
+     * 披露日模型下最新报告期可能是 Q1，直接用累计值与年报口径比较会系统性偏低
+     * （ROE/规模分降、PS 虚高 4 倍、股息率虚低 4 倍），
+     * 因此按报告期月数年化（Q1×4、H1×2、Q3×4/3、年报×1），使各期可比。
+     */
+    static double annualizeCumulative(LocalDate reportDate, double v) {
+        int m = reportDate.getMonthValue();
+        double factor = switch (m) {
+            case 3 -> 4.0;
+            case 6 -> 2.0;
+            case 9 -> 4.0 / 3;
+            default -> 1.0;
+        };
+        return v * factor;
+    }
+
+    /** ROE 年化（见 {@link #annualizeCumulative}）。 */
+    static double annualizeRoe(LocalDate reportDate, double roe) {
+        return annualizeCumulative(reportDate, roe);
+    }
+
     // ═══════════════════════════════════════════════════
     // 基本面: PB/ROE/毛利/净利/负债/流动 + PS + 股息 + 成长 + 稳定性
     // ═══════════════════════════════════════════════════
@@ -533,7 +555,8 @@ public final class FactorEngine {
         if (lines == null || lines.isEmpty()) return;
 
         // 最新一期基本面快照（已预解析，不再重复 parseFund）
-        Fund latest = lines.get(lines.size() - 1).fund();
+        FundLine latestLine = lines.get(lines.size() - 1);
+        Fund latest = latestLine.fund();
         // 负净资产闸门: 资不抵债则所有盈利/估值因子归零
         boolean insolvent = latest != null
             && latest.totalEquity != null && latest.totalEquity <= 0;
@@ -542,19 +565,21 @@ public final class FactorEngine {
             if (latest.bps != null && latest.bps > 0) {
                 f.put(Factor.PB, insolvent ? 0 : pbIntensity(price / latest.bps));
             }
-            f.put(Factor.ROE, insolvent ? 0 : (latest.roe != null ? pctIntensity(latest.roe, 40) : null));
+            f.put(Factor.ROE, insolvent ? 0 : (latest.roe != null
+                    ? pctIntensity(annualizeRoe(latestLine.reportDate(), latest.roe), 40) : null));
             if (latest.grossMargin != null) f.put(Factor.GROSS_MARGIN, insolvent ? 0 : pctIntensity(latest.grossMargin, 60));
             if (latest.netMargin != null) f.put(Factor.NET_MARGIN, insolvent ? 0 : pctIntensity(latest.netMargin, 40));
             if (latest.debtRatio != null) f.put(Factor.DEBT, insolvent ? 0 : pctIntensity(latest.debtRatio, 100));
             if (latest.currentRatio != null) f.put(Factor.CURRENT_RATIO, insolvent ? 0 : pctIntensity(latest.currentRatio, 3));
 
             // PS 市销率: shares=netProfit/EPS → PS=price/(revenue/shares)
+            // 注意: revenue 为累计口径, 需年化后再算 (Q1 下不年化 PS 会虚高 4 倍)
             if (!insolvent
                     && latest.revenue != null && latest.revenue > 0
                     && latest.netProfit != null && latest.netProfit > 0
                     && latest.eps != null && latest.eps > 0) {
                 double shares = latest.netProfit / latest.eps;
-                double revenuePerShare = latest.revenue / shares;
+                double revenuePerShare = annualizeCumulative(latestLine.reportDate(), latest.revenue) / shares;
                 if (revenuePerShare > 0) {
                     double ps = price / revenuePerShare;
                     f.put(Factor.PS, psIntensity(ps));
@@ -563,10 +588,11 @@ public final class FactorEngine {
 
             // 股息率: 年报 EPS × 30% 估算每股股息（A股平均分红率）
             // 仅对企业有持续盈利的股票生效; EPS≤0 的不参与
+            // 注意: EPS 为累计口径, 需年化 (Q1 下不年化股息率会虚低 4 倍)
             if (latest.eps != null && latest.eps > 0
                     && latest.netProfit != null && latest.netProfit > 0
                     && price > 0) {
-                double estDividend = latest.eps * 0.30;
+                double estDividend = annualizeCumulative(latestLine.reportDate(), latest.eps) * 0.30;
                 double yield = estDividend / price * 100;
                 f.put(Factor.DIVIDEND, pctIntensity(yield, 5)); // 5%=满分
             }
@@ -582,13 +608,16 @@ public final class FactorEngine {
             computeStability(lines, f);
 
             // 规模因子 + 深度质量因子（12字段补全后新增）
+            // 注意: revenue 为累计口径, 年化后再做规模/周转 (Q1 下不年化规模分会被砍到 1/4)
             if (latest != null) {
-                if (latest.revenue != null && latest.revenue > 0) {
-                    f.put(Factor.REVENUE_SCALE, scaleIntensity(latest.revenue));
+                Double annualRevenue = latest.revenue != null && latest.revenue > 0
+                        ? annualizeCumulative(latestLine.reportDate(), latest.revenue) : null;
+                if (annualRevenue != null) {
+                    f.put(Factor.REVENUE_SCALE, scaleIntensity(annualRevenue));
                 }
                 // 深度质量: 从 JSON 提取 balance sheet + cash flow 字段（仅最新一期，每日一次解析可接受）
-                String latestJson = lines.get(lines.size() - 1).rawJson();
-                computeDeepQuality(latestJson, latest.revenue, latest.netProfit, latest.eps, f);
+                String latestJson = latestLine.rawJson();
+                computeDeepQuality(latestJson, annualRevenue, latest.netProfit, latest.eps, f);
             }
         }
     }
@@ -693,7 +722,7 @@ public final class FactorEngine {
         var roes = new ArrayList<Double>();
         for (var e : sorted) {
             Fund fu = e.fund();
-            if (fu != null && fu.roe != null) roes.add(fu.roe);
+            if (fu != null && fu.roe != null) roes.add(annualizeRoe(e.reportDate(), fu.roe));
         }
         if (roes.size() >= 3) {
             double mean = roes.stream().mapToDouble(Double::doubleValue).average().orElse(0);
