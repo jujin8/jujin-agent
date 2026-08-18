@@ -1,7 +1,6 @@
 package com.jujin.agent.quant.backtest;
 
-import com.jujin.agent.quant.backtest.trade.TradingStrategy;
-import com.jujin.agent.quant.backtest.StrategyParams;
+import com.jujin.agent.quant.strategy.StrategyPlugin;
 import com.jujin.agent.data.StockInfoIndex;
 import com.jujin.agent.data.db.FinDataStore;
 import com.jujin.agent.data.db.KlineStore;
@@ -43,10 +42,9 @@ public final class ScoringSignalProviderFactory {
         this.factorEngine = factorEngine;
     }
 
-    public ScoringSignalProvider create(TradingStrategy strategy) {
-        return new ScoringSignalProvider(strategy, stockInfoIndex, klineStore,
+    public ScoringSignalProvider create(StrategyPlugin plugin) {
+        return new ScoringSignalProvider(plugin, stockInfoIndex, klineStore,
             finDataStore, sectorHeatService, precomputedStore, marketStore, factorEngine)
-            .withScoreRefreshInterval(
-                StrategyParams.defaultsFor(strategy.definition().id()).factor().scoreRefreshInterval());
+            .withScoreRefreshInterval(plugin.scoreRefreshInterval());
     }
 }

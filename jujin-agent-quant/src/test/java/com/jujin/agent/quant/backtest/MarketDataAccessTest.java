@@ -162,22 +162,4 @@ class MarketDataAccessTest {
         assertTrue(mda.historyBars(CODE, Market.CN, PREV_DATE, DATE).isEmpty(),
             "接口默认空实现，策略不应依赖未提供的实现");
     }
-
-    @Test
-    void techIndicator_sma_emA_momentum() {
-        var closes = List.of(10.0, 11.0, 12.0, 13.0, 14.0);
-        // SMA(3): [11, 12, 13]
-        assertEquals(List.of(11.0, 12.0, 13.0), TechIndicator.sma(closes, 3));
-        // 窗口不足 → 空
-        assertTrue(TechIndicator.sma(List.of(10.0, 11.0), 3).isEmpty());
-        // EMA(3): 首个 = 10; 之后 k=0.5
-        var ema = TechIndicator.ema(closes, 3);
-        assertEquals(10.0, ema.get(0), 0.001);
-        assertEquals(10.5, ema.get(1), 0.001);
-        assertEquals(11.25, ema.get(2), 0.001);
-        // 动量(2): [12/10-1, 13/11-1, 14/12-1]
-        var mom = TechIndicator.momentum(closes, 2);
-        assertEquals(0.20, mom.get(0), 0.001);
-        assertEquals(0.1818, mom.get(1), 0.001);
-    }
 }

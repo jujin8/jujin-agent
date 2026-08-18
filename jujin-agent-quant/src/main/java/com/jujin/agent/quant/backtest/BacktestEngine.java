@@ -275,7 +275,7 @@ public final class BacktestEngine {
     }
 
     private static String strategyName(SignalProvider provider) {
-        return provider instanceof ScoringSignalProvider sp ? sp.definition().id() : "unknown";
+        return provider instanceof ScoringSignalProvider sp ? sp.strategyId() : "unknown";
     }
 
     private static String formatMoney(double v) {

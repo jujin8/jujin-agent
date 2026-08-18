@@ -1,7 +1,19 @@
 package com.jujin.agent.quant.backtest.trade;
 
+import com.jujin.agent.quant.StockScore;
+import com.jujin.agent.quant.backtest.Position;
+
 import java.util.ArrayList;
 import java.util.List;
+
+/** 买入意图（含入场模式 — SCALING 首仓等确认期后补满）。 */
+record BuyCandidate(StockScore score, String tag, EntryMode mode) {}
+
+/** 卖出意图。 */
+record SellCandidate(Position position, ExitReason reason, String detail) {}
+
+/** 加仓意图（对已持仓股票追加买入）。 */
+record AddCandidate(Position position, double deltaRatio, String tag) {}
 
 /**
  * 策略每日决策 — 买卖/加仓意图 + 目标仓位。RiskManager 据此执行。
@@ -13,12 +25,12 @@ public class Intent {
     public int targetCount = 1;
 
     /** 全额建仓意图。 */
-    public Intent buy(com.jujin.agent.quant.StockScore s, String tag) {
+    public Intent buy(StockScore s, String tag) {
         return buy(s, tag, EntryMode.FULL);
     }
 
     /** 按入场模式建仓意图（SCALING=分批首仓，确认期后补满）。 */
-    public Intent buy(com.jujin.agent.quant.StockScore s, String tag, EntryMode mode) {
+    public Intent buy(StockScore s, String tag, EntryMode mode) {
         buys.add(new BuyCandidate(s, tag, mode));
         return this;
     }

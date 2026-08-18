@@ -364,7 +364,7 @@ class PortfolioManagerTest {
     }
 
     // ═══════════════════════════════════════════════════════════════
-    // deployMultiplier U 形曲线
+    // deployMultiplier 逆向曲线（价值专用）— 跌得越多买得越多
     // ═══════════════════════════════════════════════════════════════
 
     @Test
@@ -376,16 +376,18 @@ class PortfolioManagerTest {
 
     @Test
     void deployMultiplier_weakMarket() {
+        // 弱市不减量（40≤score<60）— 估值更便宜正是买入时（原 U 形 0.5/0.75 是趋势逻辑，已废弃）
         var snap = new MarketSnapshot(TRADE_DATE, Market.CN, Map.of(), Map.of(), Map.of(),
             0, 0, 50, 0.10, 1, 0.0, null);
-        assertEquals(0.75, PortfolioManagerImpl.deployMultiplier(snap), 0.01);
+        assertEquals(1.0, PortfolioManagerImpl.deployMultiplier(snap), 0.01);
     }
 
     @Test
     void deployMultiplier_bearMarket() {
+        // 恐慌加量 0.75x（score<40 或 dd>0.15）
         var snap = new MarketSnapshot(TRADE_DATE, Market.CN, Map.of(), Map.of(), Map.of(),
             0, 0, 30, 0.18, 1, 0.0, null);
-        assertEquals(0.5, PortfolioManagerImpl.deployMultiplier(snap), 0.01);
+        assertEquals(0.75, PortfolioManagerImpl.deployMultiplier(snap), 0.01);
     }
 
     @Test

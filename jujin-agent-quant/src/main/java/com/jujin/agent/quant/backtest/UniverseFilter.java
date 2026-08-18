@@ -24,14 +24,4 @@ public interface UniverseFilter {
 
     /** A 股默认过滤实现。 */
     static UniverseFilter defaultFilter() { return DefaultFilter.INSTANCE; }
-
-    /** 放行所有股票的宽松过滤器（测试用）。 */
-    static UniverseFilter allowAll() {
-        return new UniverseFilter() {
-            @Override public boolean isStStock(String name) { return false; }
-            @Override public boolean isTradeable(String code, String name, LocalDate asOf,
-                                                  StockInfoIndex index, KlineStore store) { return true; }
-            @Override public boolean isLiquid(String code, LocalDate asOf, KlineStore store) { return true; }
-        };
-    }
 }

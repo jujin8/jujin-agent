@@ -11,6 +11,7 @@ import com.jujin.agent.data.db.KlineStore;
 import com.jujin.agent.data.db.MarketDailyStore;
 import com.jujin.agent.data.db.PrecomputedFactorStore;
 import com.jujin.agent.data.db.PrecomputedFactorStore.MarketContextRow;
+import com.jujin.agent.quant.backtest.UniverseFilter;
 import com.jujin.freeway.ioc.annotation.Inject;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -171,7 +172,9 @@ public final class FactorPrecomputeService {
                     if (i < 3) LOG.debug("K线文件缺失: {}", code);
                     continue;
                 }
-                if (earliest.get().isAfter(firstDay) || latest.get().isBefore(lastDay)) {
+                var enoughHistory = earliest.get().isBefore(firstDay)
+                    || klineStore.count(code, Market.CN, KlineStore.Period.DAILY) >= 250;
+                if (!enoughHistory || latest.get().isBefore(lastDay)) {
                     rangeFail++;
                     if (i < 3) LOG.debug("K线范围不足: {} [{}, {}] need [{}, {}]",
                         code, earliest.get(), latest.get(), firstDay, lastDay);
@@ -693,7 +696,7 @@ public final class FactorPrecomputeService {
         }
 
         String stockName = identity.name();
-        boolean nameIsSt = isStStock(stockName);
+        boolean nameIsSt = UniverseFilter.defaultFilter().isStStock(stockName);
 
         var factorRows = new ArrayList<PrecomputedFactorStore.FactorRow>();
         var snapshotRows = new ArrayList<MarketDailyStore.SnapshotRow>();
@@ -731,25 +734,12 @@ public final class FactorPrecomputeService {
     }
 
     // ═══════════════════════════════════════════════════════════════
-    // 工具 — 以下判断逻辑与 UniverseFilter 保持一致（避免跨模块引用）
+    // 工具
     // ═══════════════════════════════════════════════════════════════
-
-    private static final String[] ST_PREFIXES = {"ST", "*ST", "SST", "S*ST", "NST"};
-
-    /** 快速判断: 股票名称是否 ST/*ST/退市。 */
-    private static boolean isStStock(String name) {
-        if (name == null || name.isBlank()) return true;
-        String u = name.toUpperCase().strip();
-        if (u.contains("退")) return true;
-        for (String p : ST_PREFIXES) {
-            if (u.startsWith(p)) return true;
-        }
-        return false;
-    }
 
     /** 是否可交易: 非ST 且 上市≥60天（近365日历日内 K 线 ≥60 根）。内存版，复用已加载 bars，零文件 IO。 */
     private boolean isTradeable(String name, LocalDate asOf, List<KLineBar> bars) {
-        if (isStStock(name)) return false;
+        if (UniverseFilter.defaultFilter().isStStock(name)) return false;
         return countBarsInRange(bars, asOf.minusDays(365), asOf) >= 60;
     }
 

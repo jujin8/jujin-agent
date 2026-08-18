@@ -6,7 +6,6 @@ import com.jujin.agent.quant.backtest.trade.MultiStrategyConfig;
 import com.jujin.agent.quant.backtest.trade.Order;
 import com.jujin.agent.quant.backtest.trade.RiskManager;
 import com.jujin.agent.quant.backtest.trade.TradingStrategy;
-import com.jujin.agent.quant.StrategyDef;
 
 import java.time.LocalDate;
 import java.util.*;
@@ -29,20 +28,20 @@ import java.util.*;
 public final class MultiStrategySignalProvider implements SignalProvider {
 
     private final MultiStrategyConfig config;
-    private final Map<StrategyDef, TradingStrategy> strategies;
-    private final Map<StrategyDef, ScoringSignalProvider> providers;
+    private final Map<String, TradingStrategy> strategies;
+    private final Map<String, ScoringSignalProvider> providers;
     private final RiskManager riskManager;
 
     public MultiStrategySignalProvider(MultiStrategyConfig config,
-                                        Map<StrategyDef, TradingStrategy> strategies,
-                                        Map<StrategyDef, ScoringSignalProvider> providers) {
+                                        Map<String, TradingStrategy> strategies,
+                                        Map<String, ScoringSignalProvider> providers) {
         this(config, strategies, providers, new RiskManager());
     }
 
     /** 显式传入共享风控（多回测并发时各自独立 RiskState）。 */
     public MultiStrategySignalProvider(MultiStrategyConfig config,
-                                        Map<StrategyDef, TradingStrategy> strategies,
-                                        Map<StrategyDef, ScoringSignalProvider> providers,
+                                        Map<String, TradingStrategy> strategies,
+                                        Map<String, ScoringSignalProvider> providers,
                                         RiskManager riskManager) {
         this.config = config;
         this.strategies = strategies;
@@ -62,11 +61,11 @@ public final class MultiStrategySignalProvider implements SignalProvider {
         holdings.forEach(p -> existingCodes.add(p.code()));
 
         for (var entry : config.allocations().entrySet()) {
-            StrategyDef def = entry.getKey();
+            String defId = entry.getKey();
             double weight = entry.getValue();
 
-            var strategy = strategies.get(def);
-            var provider = providers.get(def);
+            var strategy = strategies.get(defId);
+            var provider = providers.get(defId);
             if (strategy == null) continue;
 
             // 按权重分配现金（保留至少 10% 为公共池）
@@ -80,7 +79,7 @@ public final class MultiStrategySignalProvider implements SignalProvider {
             var ctx = new DateContext(date, snapshot, holdings, strategyCash, ranked);
             var intent = strategy.assess(ctx);
             var orders = riskManager.execute(intent, ctx,
-                StrategyParams.defaultsFor(def.id()).trade());
+                StrategyParams.defaultsFor(defId).trade());
 
             // 合并订单
             for (Order o : orders) {

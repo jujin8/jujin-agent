@@ -57,7 +57,8 @@ class ValueStrategyTest {
 
     @Test
     void noEnter_whenValuationTooLow() {
-        var lowValRanked = List.of(scoreValue("000001", "平安银行", 70, 60, 45));
+        // VALUATION_FLOOR=45 — 估值 40 < 45 → 拒绝入场
+        var lowValRanked = List.of(scoreValue("000001", "平安银行", 70, 60, 40));
         var orders = run(strategy, ctx(snapshot, List.of(), lowValRanked));
         var enters = orders.stream().filter(o -> o instanceof Order.Enter).toList();
         assertTrue(enters.isEmpty(), "估值过低不应入场");
