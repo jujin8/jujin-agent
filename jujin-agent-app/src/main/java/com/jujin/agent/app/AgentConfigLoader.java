@@ -75,12 +75,8 @@ public final class AgentConfigLoader implements ConfigLoader {
             if (v != null && !v.isBlank()) merged.put(key, v);
         }
 
-        // ── H2 embedded DB defaults (only if not already configured) ──
-        Path dbPath = StoragePaths.ROOT.resolve(StoragePaths.STORE_FUNDAMENTALS);
-        merged.putIfAbsent("freeway.db.url",
-            "jdbc:h2:file:" + dbPath + ";MODE=MySQL");
-        merged.putIfAbsent("freeway.db.username", "sa");
-        merged.putIfAbsent("freeway.db.password", "");
+        // H2 embedded DB 默认值由 AgentApp.setDefault 提供（含完整连接参数），
+        // 此处不再重复 putIfAbsent —— 单一来源，避免双份默认值漂移。
 
         List<String> profiles = standard.profiles();
         return new AppConfigDefault(Map.copyOf(merged), profiles);

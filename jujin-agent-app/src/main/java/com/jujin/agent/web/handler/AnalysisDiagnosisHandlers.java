@@ -11,7 +11,7 @@ import java.util.Map;
 
 import static com.jujin.agent.web.ApiSupport.pathVar;
 import static com.jujin.agent.web.ApiSupport.queryParam;
-import static com.jujin.agent.web.handler.AnalysisSerialization.Serialize.decode;
+import static com.jujin.agent.web.support.AnalysisSerialization.Serialize.decode;
 
 /**
  * Batch diagnosis and rerun routes.

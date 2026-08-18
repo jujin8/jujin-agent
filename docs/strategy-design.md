@@ -1,6 +1,6 @@
 # 策略与回测体系设计
 
-> 版本: v0.0.15 | 日期: 2026-08-13
+> 版本: v0.0.17 | 日期: 2026-08-18
 
 ## 架构总览
 
@@ -14,8 +14,8 @@ data ← analyst (7.2K行)
 
 | 模块 | 职责 | 关键类型 |
 |------|------|----------|
-| **data** | 行情接入、存储、模型 | KlineStore, DataFeed, FundamentalsCache(→H2 FinDataStore), 21 adapters |
-| **strategy** | 评分引擎、荐股、因子定义 | BatchScoreEngine, StrategyDef, ScoreUtils, TimingScoreUtil, GrowthScoreUtil |
+| **data** | 行情接入、存储、模型 | KlineStore, DataFeed, FinDataStore, 19 adapters |
+| **strategy** | 评分引擎、荐股、因子定义 | BatchScoreEngine, StrategyDef, StrategyPlugin, FactorPrecomputeService |
 | **analyst** | LLM诊股 | AnalyseGraph, 7 analysts, 5 debate, DiagnosisMemory |
 | **backtest** | 回测引擎、交易策略 | BacktestEngine, PortfolioManager, 4 TradingStrategies, PerformanceAnalyzer |
 | **backend** | HTTP handler、chat、profile、app | AnalysisModule, handlers, AgentApp |
@@ -68,8 +68,8 @@ interface TradingStrategy {
 
 ## 四种交易策略
 
-> 四种策略对应 `StrategyDef` 四种 id: `momentum`/`value`/`garp`/`aigu`；
-> 多策略回测经 `MultiStrategySignalProvider` 聚合（`multi`）。
+> 四种策略对应 `StrategyPlugin` 四种 id: `momentum`/`value`/`garp`/`aigu`；
+> 每种策略由独立的 `*Plugin`（`quant/strategy/`）注册到 IoC 容器，`@Inject List<StrategyPlugin>` 消费。
 
 ### 动量策略 (MomentumStrategy)
 
@@ -130,7 +130,7 @@ interface TradingStrategy {
 | **技术** (tech) | KlineStore → TechnicalSummary | MA排列、MACD、RSI、布林、量价 |
 | **基本面** (fund) | FinDataStore (H2 fin_data) | ROE、净利、营收 |
 | **情绪** (sent) | NewsCache | 新闻量+正负面比例 |
-| **流动性** (flow) | K线成交量 | 换手率代理（ScoreUtils.scoreLiquidity） |
+| **流动性** (flow) | K线成交量 | 换手率代理（因子内嵌计算） |
 
 ### 风格权重 (StrategyDef)
 
@@ -165,17 +165,9 @@ interface TradingStrategy {
 
 ## Walk-Forward 验证
 
-样本外验证由 `WalkForwardRunner`（`com.jujin.agent.quant.backtest`）提供：
-
-```
-滚动训练/测试窗（默认训练 60 天 + 测试 30 天）
-  → 训练窗: 参数网格搜索, 按训练夏普选最优
-  → 测试窗: 最优参数样本外回测
-  → 汇总: IS/OOS 双栏 + Decay = 1 − SR_out/SR_in (>0.7 严重过拟合)
-        + 参数稳定性 S(θ) = 1 − σ/μ（跨折叠最优参数离散度）
-```
-
-对照 pyfolio 的 In-sample/Out-of-sample 双栏报告形态。当前为库级入口，接入 CLI 为后续工作。
+> **已移除**：`WalkForwardRunner` 样本外验证机制在策略体系重构（v0.0.17）中删除。
+> 当前回测引擎直接全区间运行，不再做滚动训练/测试窗分割。
+> 如需恢复样本外验证，可基于 `BacktestEngine` 自行实现滚动窗口。
 
 ---
 
@@ -211,7 +203,6 @@ interface TradingStrategy {
 
 | 命令 | 说明 |
 |------|------|
-| `fa b --strategy momentum --from 2025-10 --to 2026-07 --topN 5` | 策略回测（momentum/value/garp/aigu/multi） |
-| `fa b --strategy multi` | 多策略回测 |
+| `fa b --strategy momentum --from 2025-10 --to 2026-07 --topN 5` | 策略回测（momentum/value/garp/aigu） |
 | `fa b --latest` | 查看最近结果 |
 | `fa score 600519 --strategy aigu` | 单股指定策略评分 |

@@ -11,8 +11,8 @@ import com.jujin.freeway.ioc.annotation.Inject;
 
 import static com.jujin.agent.web.ApiSupport.pathVar;
 import static com.jujin.agent.web.ApiSupport.queryParam;
-import static com.jujin.agent.web.handler.AnalysisSerialization.Serialize.decode;
-import static com.jujin.agent.web.handler.AnalysisSerialization.Serialize.eventMap;
+import static com.jujin.agent.web.support.AnalysisSerialization.Serialize.decode;
+import static com.jujin.agent.web.support.AnalysisSerialization.Serialize.eventMap;
 
 /**
  * US/HK diagnosis routes.

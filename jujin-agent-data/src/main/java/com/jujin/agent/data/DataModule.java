@@ -147,10 +147,11 @@ public final class DataModule implements ModuleEx {
             @Override public void start(Container c) {
                 c.get(StockInfoIndex.class).ensureLoaded();
                 c.get(StockInfoEnricher.class).warmup();
-                // 回测数据冻结: -Dfreeway.data.warmup.skip=true 时跳过一切数据采集
+                // 回测数据冻结: freeway.data.warmup.skip=true 时跳过一切数据采集
                 // (watchlist 陈旧采集/板块采集会更新 K 线尾部与板块快照 → 评分微漂移 →
                 // 动量混沌放大 ±110pp, 跨会话结果不可复现。冻结后同数据状态结果严格可复现)
-                if ("true".equalsIgnoreCase(System.getProperty("freeway.data.warmup.skip", "false"))) {
+                // 支持 sysprop / env / FREEWAY_ 前缀级联读取。
+                if (skipWarmup()) {
                     LOG.info("data.warmup skipped (freeway.data.warmup.skip=true) — 回测数据冻结模式");
                     return;
                 }
@@ -208,6 +209,16 @@ public final class DataModule implements ModuleEx {
                 }
             }
         }).after("data.warmup");
+    }
+
+    /** sysprop → FREEWAY_sysprop → env → FREEWAY_env 级联读取（data 模块不依赖 app ConfigBootstrap）。 */
+    private static boolean skipWarmup() {
+        for (String key : new String[] {"freeway.data.warmup.skip", "FREEWAY_freeway.data.warmup.skip"}) {
+            String v = System.getProperty(key);
+            if (v == null || v.isBlank()) v = System.getenv(key);
+            if (v != null && !v.isBlank()) return "true".equalsIgnoreCase(v.trim());
+        }
+        return false;
     }
 
 }

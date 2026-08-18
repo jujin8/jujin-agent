@@ -31,19 +31,28 @@ public class LlmClientDefault implements LlmClient {
 
     private static final Logger LOG = LoggerFactory.getLogger(LlmClientDefault.class);
 
+    /** LLM 默认值常量 — @Value 与构造体 fallback 共用，避免双份漂移。 */
+    static final String DEFAULT_BASE_URL = "https://api.deepseek.com/v1";
+    static final String DEFAULT_FAST_MODEL = "deepseek-v4-flash";
+    static final String DEFAULT_DEEP_MODEL = "deepseek-v4-pro";
+
     /**
      * 全局 LLM 并发上限 — 7 分析师并行 + 多请求并发 + 批量重放时防止打满上游配额
      * （429 风暴）。所有 LlmClientDefault 实例共享同一信号量。
-     * 可用环境变量 {@code LLM_MAX_CONCURRENCY} 调整（默认 8）。
+     * 可用 {@code LLM_MAX_CONCURRENCY} 调整（默认 8），支持 sysprop / env / {@code FREEWAY_} 前缀。
      */
     private static final java.util.concurrent.Semaphore GLOBAL_CONCURRENCY = createGlobalSemaphore();
 
     private static java.util.concurrent.Semaphore createGlobalSemaphore() {
         int permits = 8;
-        try {
-            String v = System.getenv("LLM_MAX_CONCURRENCY");
-            if (v != null && !v.isBlank()) permits = Math.max(1, Integer.parseInt(v.strip()));
-        } catch (NumberFormatException ignored) {}
+        for (String key : new String[] {"LLM_MAX_CONCURRENCY", "FREEWAY_LLM_MAX_CONCURRENCY"}) {
+            String v = System.getProperty(key);
+            if (v == null || v.isBlank()) v = System.getenv(key);
+            if (v != null && !v.isBlank()) {
+                try { permits = Math.max(1, Integer.parseInt(v.strip())); break; }
+                catch (NumberFormatException ignored) {}
+            }
+        }
         return new java.util.concurrent.Semaphore(permits, true);
     }
 
@@ -386,9 +395,9 @@ public class LlmClientDefault implements LlmClient {
         ) {
             super(
                 apiKey,
-                !baseUrl.isBlank() ? baseUrl : "https://api.deepseek.com/v1",
+                !baseUrl.isBlank() ? baseUrl : DEFAULT_BASE_URL,
                 backupUrl,
-                !model.isBlank() ? model : "deepseek-v4-flash",
+                !model.isBlank() ? model : DEFAULT_FAST_MODEL,
                 4096
             );
         }
@@ -405,9 +414,9 @@ public class LlmClientDefault implements LlmClient {
         ) {
             super(
                 apiKey,
-                !baseUrl.isBlank() ? baseUrl : "https://api.deepseek.com/v1",
+                !baseUrl.isBlank() ? baseUrl : DEFAULT_BASE_URL,
                 backupUrl,
-                !model.isBlank() ? model : "deepseek-v4-pro",
+                !model.isBlank() ? model : DEFAULT_DEEP_MODEL,
                 8192
             );
         }
@@ -424,9 +433,9 @@ public class LlmClientDefault implements LlmClient {
         ) {
             super(
                 apiKey,
-                !baseUrl.isBlank() ? baseUrl : "https://api.deepseek.com/v1",
+                !baseUrl.isBlank() ? baseUrl : DEFAULT_BASE_URL,
                 backupUrl,
-                !model.isBlank() ? model : "deepseek-v4-pro",
+                !model.isBlank() ? model : DEFAULT_DEEP_MODEL,
                 8192,
                 true
             );

@@ -302,10 +302,15 @@ public final class AppModule implements ModuleEx {
             );
     }
 
-    /** 旁路库连接池 — 其余参数沿用框架默认。 */
+    /** 旁路库连接池 — 凭据/参数沿用 freeway.db.* 配置键（与主库统一受控）。 */
     private static PoolConfig pool(String url, int maxSize, int minIdle, Duration connectionTimeout) {
+        String username = ConfigBootstrap.resolve("freeway.db.username");
+        String password = ConfigBootstrap.resolve("freeway.db.password");
         return new PoolConfig(
-            url, "sa", "", maxSize, minIdle, connectionTimeout,
+            url,
+            username != null && !username.isBlank() ? username : "sa",
+            password != null ? password : "",
+            maxSize, minIdle, connectionTimeout,
             PoolConfig.DEFAULT_MAX_LIFETIME, PoolConfig.DEFAULT_MAX_IDLE_TIME,
             PoolConfig.DEFAULT_CLEAN_INTERVAL, PoolConfig.DEFAULT_HEALTH_CHECK_QUERY,
             PoolConfig.DEFAULT_HEALTH_CHECK_TIMEOUT, PoolConfig.DEFAULT_QUERY_TIMEOUT);

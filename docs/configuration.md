@@ -137,13 +137,30 @@ com.jujin.agent.quant.backtest.level = FINE
 
 此外:
 
-- **裸环境变量 / `-D` 系统属性** 对上表所有 `UPPER_SNAKE` 键直接生效
+- **裸环境变量 / `-D` 系统属性** 对 `LLM_API_KEY` / `INFOWAY_API_KEY` / `NOTIFY_WEBHOOK_URL` 三个 API key 类直接生效
   (如 `export LLM_API_KEY=sk-xxx` 或 `-DLLM_API_KEY=sk-xxx`)。
+  其余 `UPPER_SNAKE` 键需经 `config.json` 或 `FREEWAY_` 前缀 env（框架级联）或 `-D` sysprop 覆盖。
 - **API key 类**(`LLM_API_KEY` / `INFOWAY_API_KEY` / `NOTIFY_WEBHOOK_URL`)额外支持 `FREEWAY_` 前缀变体;
   且 `LLM_API_KEY` 缺省时自动回退到 `DEEPSEEK_API_KEY`。
   完整级联:`sysprop → FREEWAY_sysprop → env → FREEWAY_env → config.json`。
 - **`config.json`** 支持嵌套对象:会被递归扁平化并生成 `UPPER_SNAKE` 别名
   (如 `{"diagnosis":{"debateCompress":true}}` → 键 `diagnosis.debateCompress` 与 `DIAGNOSIS_DEBATE_COMPRESS`)。
+
+### 其他配置键（代码使用、文档补充）
+
+| 键 | 默认值 | 说明 | 生效途径 |
+|---|---|---|---|
+| `LLM_MAX_CONCURRENCY` | 8 | LLM 全局并发上限（429 防护） | sysprop / env / `FREEWAY_` 前缀 |
+| `TICKFLOW_BASE_URL` | `https://free-api.tickflow.org` | TickFlow 源地址 | `@Value` / config.json |
+| `TICKFLOW_API_KEY` | (空) | TickFlow API key | `@Value` / config.json |
+| `eastmoney.minIntervalMs` | 1000 | 东方财富限速间隔 | `@Value` |
+| `freeway.data.warmup.skip` | false | 跳过启动数据采集（回测数据冻结） | sysprop / env / `FREEWAY_` 前缀 |
+| `freeway.http.cors.allowed-origins` | (空) | CORS 允许源 | `@Value` |
+| `freeway.db.pool.min-idle` | 2 | 旁路库连接池最小空闲（主库沿用框架默认） | `@Value` / config.json |
+| `agent.scheduler.collect` | (内置 cron) | 采集调度 cron | sysprop / `AGENT_SCHEDULER_COLLECT` 别名 |
+| `agent.scheduler.batch` | (内置 cron) | 批量评分调度 cron | sysprop / `AGENT_SCHEDULER_BATCH` 别名 |
+| `agent.scheduler.reflect` | (内置 cron) | 反思调度 cron | sysprop / `AGENT_SCHEDULER_REFLECT` 别名 |
+| `agent.scheduler.cleanup` | (内置 cron) | 清理调度 cron | sysprop / `AGENT_SCHEDULER_CLEANUP` 别名 |
 
 ### 环境变量示例
 

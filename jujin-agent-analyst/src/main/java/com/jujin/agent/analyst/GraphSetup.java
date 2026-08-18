@@ -32,31 +32,72 @@ public final class GraphSetup {
     private volatile Graph cachedGraph;
     private volatile String dagJson;
 
-    // ═══ IoC field-injected 子组件（全为 marker 注册用） ═══
-    @Inject private AnalystMarket marketAnalyst;
-    @Inject private AnalystFundamentals fundamentalsAnalyst;
-    @Inject private AnalystSentiment sentimentAnalyst;
-    @Inject private AnalystNews newsAnalyst;
-    @Inject private AnalystPolicy policyAnalyst;
-    @Inject private AnalystLockup lockupAnalyst;
-    @Inject private AnalystHotMoney hotMoneyAnalyst;
-    @Inject private PlanMaker planMaker;
-    @Inject private TradePlanner tradePlanner;
-    @Inject private PmDecider pmDecider;
-    @Inject private DataAssembler dataAssembler;
-    @Inject private QualityGuard qualityGuard;
-    @Inject private ResearchManager researchManager;
-    @Inject private DebateBullBear debateManager;
-    @Inject private DebateRisk riskDebate;
-    @Inject private DebateNeutral neutralDebate;
-    @Inject private Observer observer;
-    @Inject private AssumptionExtractor assumptionExtractor;
-    @Inject private CatalystHunter catalystHunter;
-    @Inject private CompletenessGate completenessGate;
+    // ═══ IoC 子组件（marker 注册用，构造器注入） ═══
+    private final AnalystMarket marketAnalyst;
+    private final AnalystFundamentals fundamentalsAnalyst;
+    private final AnalystSentiment sentimentAnalyst;
+    private final AnalystNews newsAnalyst;
+    private final AnalystPolicy policyAnalyst;
+    private final AnalystLockup lockupAnalyst;
+    private final AnalystHotMoney hotMoneyAnalyst;
+    private final PlanMaker planMaker;
+    private final TradePlanner tradePlanner;
+    private final PmDecider pmDecider;
+    private final DataAssembler dataAssembler;
+    private final QualityGuard qualityGuard;
+    private final ResearchManager researchManager;
+    private final DebateBullBear debateManager;
+    private final DebateRisk riskDebate;
+    private final DebateNeutral neutralDebate;
+    private final Observer observer;
+    private final AssumptionExtractor assumptionExtractor;
+    private final CatalystHunter catalystHunter;
+    private final CompletenessGate completenessGate;
 
     @Inject
-    public GraphSetup(FlowEngine engine) {
+    public GraphSetup(
+            FlowEngine engine,
+            AnalystMarket marketAnalyst,
+            AnalystFundamentals fundamentalsAnalyst,
+            AnalystSentiment sentimentAnalyst,
+            AnalystNews newsAnalyst,
+            AnalystPolicy policyAnalyst,
+            AnalystLockup lockupAnalyst,
+            AnalystHotMoney hotMoneyAnalyst,
+            PlanMaker planMaker,
+            TradePlanner tradePlanner,
+            PmDecider pmDecider,
+            DataAssembler dataAssembler,
+            QualityGuard qualityGuard,
+            ResearchManager researchManager,
+            DebateBullBear debateManager,
+            DebateRisk riskDebate,
+            DebateNeutral neutralDebate,
+            Observer observer,
+            AssumptionExtractor assumptionExtractor,
+            CatalystHunter catalystHunter,
+            CompletenessGate completenessGate) {
         this.engine = engine;
+        this.marketAnalyst = marketAnalyst;
+        this.fundamentalsAnalyst = fundamentalsAnalyst;
+        this.sentimentAnalyst = sentimentAnalyst;
+        this.newsAnalyst = newsAnalyst;
+        this.policyAnalyst = policyAnalyst;
+        this.lockupAnalyst = lockupAnalyst;
+        this.hotMoneyAnalyst = hotMoneyAnalyst;
+        this.planMaker = planMaker;
+        this.tradePlanner = tradePlanner;
+        this.pmDecider = pmDecider;
+        this.dataAssembler = dataAssembler;
+        this.qualityGuard = qualityGuard;
+        this.researchManager = researchManager;
+        this.debateManager = debateManager;
+        this.riskDebate = riskDebate;
+        this.neutralDebate = neutralDebate;
+        this.observer = observer;
+        this.assumptionExtractor = assumptionExtractor;
+        this.catalystHunter = catalystHunter;
+        this.completenessGate = completenessGate;
     }
 
     // ═══════════════════════════════════════════════════════

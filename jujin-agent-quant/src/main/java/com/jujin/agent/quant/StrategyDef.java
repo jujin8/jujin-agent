@@ -5,7 +5,6 @@ import com.jujin.agent.quant.def.GarpStrategyDef;
 import com.jujin.agent.quant.def.MomentumStrategyDef;
 import com.jujin.agent.quant.def.ValueStrategyDef;
 
-import java.util.Arrays;
 import java.util.Map;
 
 /**
@@ -78,22 +77,6 @@ public enum StrategyDef {
     /** 多因子引擎综合分。 */
     public double score(StockFactors factors) {
         return factors.score(factorWeights);
-    }
-
-    /** 根据 id 查找,支持别名。 */
-    public static StrategyDef fromId(String id) {
-        if (id == null || id.isBlank()) return VALUE;
-        var lower = id.toLowerCase().strip();
-        return switch (lower) {
-            case "trend", "momentum" -> MOMENTUM;
-            case "growth", "garp"   -> GARP;
-            case "aigu"              -> AIGU;
-            case "valuecontrarian", "value" -> VALUE;
-            default -> Arrays.stream(values())
-                .filter(s -> s.id.equals(lower))
-                .findFirst()
-                .orElse(VALUE);
-        };
     }
 
 }

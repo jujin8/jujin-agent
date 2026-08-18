@@ -30,16 +30,20 @@ public final class AnalyseGraph implements DiagnosisEngine {
     private final EventBus eventBus;
     private final GraphSetup graphSetup;
     private final ResultAssembler resultAssembler;
-    @Inject private FlowEngine engine;
-    @Inject private ReflectionEngine reflectionEngine;
+    private final FlowEngine engine;
+    private final ReflectionEngine reflectionEngine;
 
     public AnalyseGraph(@Inject DiagnosisMemory memory,
                         @Inject EventBus eventBus,
                         @Inject GraphSetup graphSetup,
+                        @Inject FlowEngine engine,
+                        @Inject ReflectionEngine reflectionEngine,
                         @Value("${AGENT_INVEST_STYLE:value}") String styleId) {
         this.memory = memory;
         this.eventBus = eventBus;
         this.graphSetup = graphSetup;
+        this.engine = engine;
+        this.reflectionEngine = reflectionEngine;
         this.resultAssembler = new ResultAssembler(graphSetup.debateRounds(), graphSetup.riskRounds());
         this.investStyle = InvestStyleProfile.of(styleId);
     }

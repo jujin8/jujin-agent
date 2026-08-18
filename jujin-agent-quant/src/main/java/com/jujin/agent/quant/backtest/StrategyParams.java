@@ -23,13 +23,13 @@ public record StrategyParams(
     TimingPolicy  timing
 ) {
 
-    /** 按风格构造默认参数(= 现状 hardcode 值, 回归保护)。 */
+    /** 按策略 id 构造默认参数 — 别名经 StrategyPlugin.canonicalId 统一规范化（单一来源）。 */
     public static StrategyParams defaultsFor(String strategyId) {
-        return switch (strategyId == null ? "" : strategyId.toLowerCase()) {
-            case "value", "valuecontrarian" -> value();
-            case "garp", "growth"           -> garp();
-            case "aigu"                     -> aigu();
-            default                         -> momentum();   // momentum/trend 默认
+        return switch (com.jujin.agent.quant.strategy.StrategyPlugin.canonicalId(strategyId)) {
+            case "value"  -> value();
+            case "garp"   -> garp();
+            case "aigu"   -> aigu();
+            default       -> momentum();   // momentum 默认
         };
     }
 

@@ -21,7 +21,8 @@ import java.util.*;
 
 import static com.jujin.agent.web.ApiSupport.pathVar;
 import static com.jujin.agent.web.ApiSupport.queryParam;
-import static com.jujin.agent.web.handler.AnalysisSerialization.Serialize.eventMap;
+import com.jujin.agent.web.support.AnalysisSerialization;
+import static com.jujin.agent.web.support.AnalysisSerialization.Serialize.eventMap;
 
 /**
  * CN diagnosis routes.

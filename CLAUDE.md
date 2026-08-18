@@ -47,14 +47,14 @@ DIAGNOSIS_RISK_ROUNDS=2          # 风险辩论轮数
 
 ## 架构总览
 
-六个 Maven 模块（含根 POM 共 7 个 reactor 工程），包路径 `com.jujin.agent.*`（父 POM: `com.jujin8.freeway:freeway-parent:1.3.7-SNAPSHOT`）：
+五个 Maven 模块（含根 POM 共 6 个 reactor 工程），包路径 `com.jujin.agent.*`（父 POM: `com.jujin8.freeway:freeway-parent:1.3.7-SNAPSHOT`，freeway 依赖 `1.3.8-SNAPSHOT`）：
 
 | 模块 | 文件数 | 职责 |
 |---|---|---|
-| `jujin-agent-data`（数据域） | 130 | 行情数据获取与维护：POJO/SPI、HTTP 传输、直连客户端、适配器、存储/缓存、服务（原 model+store+client+data 四合一） |
-| `jujin-agent-quant`（回测域） | 66 | 选股/评分、策略定义与执行、回测引擎（原 strategy+backtest 合并） |
+| `jujin-agent-data`（数据域） | 112 | 行情数据获取与维护：POJO/SPI、HTTP 传输、直连客户端、适配器、存储/缓存、服务（原 model+store+client+data 四合一） |
+| `jujin-agent-quant`（回测域） | 69 | 选股/评分、策略定义与执行、回测引擎（原 strategy+backtest 合并） |
 | `jujin-agent-analyst` | 71 | LLM 诊断引擎：AnalyseGraph、分析师、辩论、记忆 |
-| `jujin-agent-app`（伞项目） | 35 | Agent 应用：HTTP handler、聊天、画像、AnalysisModule、AgentApp.main() |
+| `jujin-agent-app`（伞项目） | 42 | Agent 应用：HTTP handler、聊天、画像、AnalysisModule、AgentApp.main() |
 | `jujin-agent-cli` | 2 | 独立 picocli CLI——通过 HTTP 访问后端（纯 JDK HttpClient） |
 
 **依赖链:** `data ← quant` · `data ← analyst` · `all ← app(umbrella)`
@@ -167,7 +167,7 @@ DAG 定义在 `graphs/stock-diagnosis.json`（39 节点），通过 `GraphSpec.f
 
 ### CLI
 
-picocli CLI（`Fa.java`，`Fa.java` 内 `@Command(version="0.0.15")`）— 39 个子命令: `diag|d`、`quote|q`、`kline|k`、`indicator|i`、`search|s`、`watchlist|w`、`portfolio|pf`（嵌套 `execute|x`）、`overview`、`screen`、`score`、`strategy`（嵌套 `check`，`--full` 完整自检）、`pc-factor|pcf`、`pc-tech|pct`、`pc-ready|pcrd`、`pc-status|pcs`、`pc-reset|pcr`、`backtest|b`、`compare`、`sentiment`、`alerts`、`collect`、`pulse`、`dag`、`datafeed|df`、`status`、`metrics`、`scheduler`、`memory|mem`（嵌套 `list/show/reflect/delete`）、`history|hist`（嵌套 `range`）、`rerun`、`trend`、`report`、`batch`、`latest`、`stats`、`recent`、`sector`（嵌套 `trend/acc`）、`profile`（嵌套 `get/update/guidance-*`）、`data`（嵌套 `stats/freshness`）。
+picocli CLI（`Fa.java`，`Fa.java` 内 `@Command(version="0.0.17")`）— 40 个子命令: `diag|d`、`quote|q`、`kline|k`、`indicator|i`、`search|s`、`watchlist|w`、`portfolio|pf`（嵌套 `execute|x`）、`overview`、`screen`、`backtest|b`、`strategy`（嵌套 `check`，`--full` 完整自检）、`score`、`compare`、`sentiment`、`alerts`、`collect`、`pulse`、`dag`、`datafeed|df`、`status`、`metrics`、`scheduler`、`memory|mem`（嵌套 `list/show/reflect/delete`）、`history|hist`（嵌套 `range`）、`rerun`、`trend`、`report`、`batch`、`latest`、`stats`、`recent`、`sector`（嵌套 `trend/acc`）、`profile`（嵌套 `get/update/guidance-*`）、`data`（嵌套 `stats/freshness`）、`pc-factor|pcf`、`pc-tech|pct`、`pc-ready|pcrd`、`pc-status|pcs`、`pc-reset|pcr`、`help`。
 
 ### 前端
 
@@ -183,7 +183,7 @@ Vue 3 + TS + Vite 8。依赖: naive-ui ^2.44, lightweight-charts ^5.2, pinia ^3.
 
 **视图**（`views/`）: `HomeView.vue`、`ChatView.vue`、`BacktestView.vue`、`BatchView.vue`、`SectorView.vue`、`SettingsView.vue`（独立 Naive UI 配置面板 + localStorage）。
 
-**组件**（`components/`）: `layout/AppHeader.vue`、`KLineChart.vue`、`ChatView.vue`、`DiagnosisPanel.vue`、`SectorPanel.vue`、`BacktestNavChart.vue`。
+**组件**（`components/`）: `layout/AppHeader.vue`、`KLineChart.vue`、`DiagnosisPanel.vue`、`SectorPanel.vue`、`BacktestNavChart.vue`。
 
 **App.vue** — 轻量壳: `NConfigProvider` 包裹 `AppHeader` + `<router-view>`，支持 `keep-alive`。
 

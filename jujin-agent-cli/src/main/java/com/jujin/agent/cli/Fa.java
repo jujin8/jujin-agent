@@ -22,7 +22,7 @@ import java.util.Map;
          subcommands = {
              Fa.Diagnose.class, Fa.Quote.class, Fa.KLine.class,
              Fa.Indicator.class, Fa.Search.class, Fa.Watchlist.class,
-             Fa.Portfolio.class, Fa.Overview.class, Fa.Screen.class, Fa.Backtest.class,
+             Fa.Portfolio.class,              Fa.Overview.class, Fa.Screen.class, Fa.Backtest.class, Fa.Strategy.class,
              Fa.Compare.class, Fa.Sentiment.class, Fa.Alerts.class,
              Fa.Collect.class, Fa.Pulse.class, Fa.Dag.class,
              Fa.DataFeed.class, Fa.Status.class, Fa.Metrics.class,
@@ -610,7 +610,7 @@ public class Fa implements Runnable {
         @CommandLine.Option(names = {"--csv"}, description = "以 CSV 格式输出批量回测")
         boolean csv;
         // ── 策略回测 ──
-        @CommandLine.Option(names = {"--strategy"}, description = "策略回测: value/momentum/garp")
+        @CommandLine.Option(names = {"--strategy"}, description = "策略回测: aigu/value/momentum/garp")
         String strategy;
         @CommandLine.Option(names = {"--topN"}, description = "持仓数量 (默认 5)")
         int topN = 5;
@@ -1313,7 +1313,7 @@ public class Fa implements Runnable {
         boolean queryScores;
         @CommandLine.Option(names = {"--top"}, description = "返回前 N 名（默认 50）")
         int topN = 50;
-        @CommandLine.Option(names = {"--strategy"}, description = "策略筛选: value/momentum/garp")
+        @CommandLine.Option(names = {"--strategy"}, description = "策略筛选: aigu/value/momentum/garp")
         String strategy;
         @CommandLine.Option(names = {"--scoredate"}, description = "评分日期（默认 latest）")
         String scoreDate;

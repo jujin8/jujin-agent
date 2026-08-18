@@ -44,10 +44,18 @@ public final class TickFlowClient {
     private final String baseUrl;
     private final String apiKey;
 
-    /** 无参构造（非 IoC 环境使用）。 */
+    /** 无参构造（非 IoC 环境使用）— sysprop/env/FREEWAY_ 前缀级联。 */
     public TickFlowClient() {
-        this(System.getenv().getOrDefault("TICKFLOW_BASE_URL", "https://free-api.tickflow.org"),
-            System.getenv("TICKFLOW_API_KEY"));
+        this(resolveTickflow("TICKFLOW_BASE_URL", "https://free-api.tickflow.org"),
+             resolveTickflow("TICKFLOW_API_KEY", null));
+    }
+
+    private static String resolveTickflow(String key, String def) {
+        String v = System.getProperty(key);
+        if (v == null || v.isBlank()) v = System.getProperty("FREEWAY_" + key);
+        if (v == null || v.isBlank()) v = System.getenv(key);
+        if (v == null || v.isBlank()) v = System.getenv("FREEWAY_" + key);
+        return (v == null || v.isBlank()) ? def : v;
     }
 
     /** IoC 注入构造（Freeway 容器管理）。 */

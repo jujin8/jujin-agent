@@ -19,7 +19,7 @@ public final class LlmGate {
     /** 统一帮助文案 — 未配置 LLM 时的 503 响应体。 */
     public static final Map<String, Object> HELP = Map.of(
         "error", "LLM not configured",
-        "help", "Set env: LLM_API_KEY, LLM_BASE_URL, LLM_FAST_MODEL, LLM_DEEP_MODEL");
+        "help", "Set env: LLM_API_KEY (or DEEPSEEK_API_KEY), LLM_BASE_URL, LLM_FAST_MODEL, LLM_DEEP_MODEL, LLM_BACKUP_URL");
 
     /** LLM 依赖路径（PathPattern 模板，{code} 等占位符按段匹配）。 */
     private static final List<PathPattern> LLM_PATHS = List.of(

@@ -102,9 +102,10 @@ public record InvestStyleProfile(
     /** Lookup by id. Supports aliases: "trend" → momentum, "valueContrarian"/"value" → value, "growth" → garp. */
     public static InvestStyleProfile of(String id) {
         if (id == null || id.isBlank()) return VALUE;
+        // 投资风格别名规范化（与 StrategyPlugin.canonicalId 对齐；aigu 无独立风格，归 value）
         String normalized = switch (id.toLowerCase()) {
-            case "trend", "momentum" -> "momentum";
-            case "value", "valuecontrarian" -> "value";
+            case "trend", "momentum", "mom" -> "momentum";
+            case "value", "valuecontrarian", "aigu" -> "value";
             case "growth", "garp" -> "garp";
             case "quant", "quantitative" -> "quant";
             default -> id;

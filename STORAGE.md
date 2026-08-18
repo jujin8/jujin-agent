@@ -1,6 +1,6 @@
 # 本地存储命名规范
 
-> jujin-agent v0.0.15 | 根目录: `~/.jujin-agent/`
+> jujin-agent v0.0.17 | 根目录: `~/.jujin-agent/`
 
 ---
 
@@ -87,6 +87,9 @@ market/{type}/{code}.jsonl
 store/diagnosis/history/{M}_{code}.jsonl     # 按 market_code 分区
 store/diagnosis/index/{M}_{style}.jsonl      # 跨股查询索引
 store/diagnosis/memory/{code}_{style}.json   # 反思记忆
+store/diagnosis/analyst-cache/{code}_{style} # 分析师中间结果缓存
+store/diagnosis/node-cache/{node}.json       # DAG 节点级缓存
+store/calibration/kelly.json                 # Kelly 校准参数
 ```
 
 ### 板块快照

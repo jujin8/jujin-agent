@@ -35,7 +35,9 @@ public final class AnalysisModule implements ModuleEx {
         // ── IoC bindings (always available, no LLM dependency) ─
         b.bind(DiagnosisMemory.class).to(DiagnosisMemory.class);
         b.bind(DiagnosisStoreV2.class).to(DiagnosisStoreV2.class);
-        b.bind(InvestStyleProfile.class).to(InvestStyleProfile.defaultProfile());
+        b.bind(InvestStyleProfile.class).to(
+            InvestStyleProfile.of(ConfigBootstrap.resolve("AGENT_INVEST_STYLE") != null
+                ? ConfigBootstrap.resolve("AGENT_INVEST_STYLE") : "value"));
         b.bind(DiagnosisFreshness.class).to(DiagnosisFreshness.class);
         b.bind(BatchScoringService.class).to(BatchScoringService.class);
         b.bind(BatchScoreEngine.class).to(BatchScoreEngine.class);
@@ -245,11 +247,12 @@ public final class AnalysisModule implements ModuleEx {
         }).after("data.warmup");
     }
 
-    /** Resolve a scheduler cron config from sysprop/env/FREEWAY_ prefix. */
+    /** Resolve a scheduler cron config: ConfigBootstrap.resolve(key) → UPPER_SNAKE 别名 → default。
+     *  含点号的键（如 agent.scheduler.collect）在 env 中无法直接设置，故额外查 UPPER_SNAKE 别名。 */
     private static String cfg(String key, String def) {
-        // Try exact match, then FREEWAY_ prefix, then return default
         var v = ConfigBootstrap.resolve(key);
-        return v != null ? v : def;
+        if (v == null || v.isBlank()) v = ConfigBootstrap.resolve(key.replace('.', '_').toUpperCase());
+        return (v != null && !v.isBlank()) ? v : def;
     }
 
     /**
