@@ -38,7 +38,6 @@ public final class LlmGate {
         new PathPattern("/api/hk/analysis/{code}"),
         new PathPattern("/api/hk/analysis/{code}/stream"),
         new PathPattern("/api/compare"),
-        new PathPattern("/api/datafeed"),
         new PathPattern("/api/backtest/{code}"),
         new PathPattern("/api/backtest/batch/{market}"),
         new PathPattern("/api/backtest/batch/{market}/csv"),

@@ -5,6 +5,8 @@ import com.jujin.agent.analyst.DiagnosisResult.Decision;
 import com.jujin.agent.data.Market;
 import com.jujin.agent.data.StoragePaths;
 import com.jujin.freeway.commons.json.JsonArray;
+import com.jujin.agent.quant.backtest.BacktestConfig;
+import com.jujin.agent.quant.backtest.FeeModel;
 import com.jujin.freeway.commons.json.JsonObject;
 import com.jujin.freeway.commons.json.JsonUtils;
 import com.jujin.freeway.ioc.annotation.Inject;
@@ -29,17 +31,17 @@ import java.util.Map;
  * <li>佣金 0.025% (both sides, min 5元)
  * <li>过户费 0.001% (both sides)
  * </ul>
- * US/HK: no stamp duty, commission $0 (most brokers).
+ * US: commission $0 (most brokers)。HK 与 A 股共用同一成本模型（既有行为）。
  */
 public final class PortfolioService {
 
     private static final Logger LOG = LoggerFactory.getLogger(PortfolioService.class);
     private static final BigDecimal INITIAL_CASH = new BigDecimal("1000000");
 
-    private static final BigDecimal STAMP_DUTY = new BigDecimal("0.0005");   // 0.05% sell only
-    private static final BigDecimal COMMISSION = new BigDecimal("0.00025");  // 0.025%
-    private static final BigDecimal MIN_COMMISSION = new BigDecimal("5");    // min 5元
-    private static final BigDecimal TRANSFER_FEE = new BigDecimal("0.00001"); // 0.001%
+    /** 交易成本与回测共用同一 FeeModel（费率单点来自 BacktestConfig 默认值），虚拟组合与回测口径一致。 */
+    private static final FeeModel A_SHARE_FEES = FeeModel.aShare(
+        BacktestConfig.DEFAULT_COMMISSION, BacktestConfig.DEFAULT_STAMP_TAX,
+        BacktestConfig.DEFAULT_MIN_COMMISSION, BacktestConfig.DEFAULT_TRANSFER_FEE);
 
     private final Path file;
     private final List<Trade> trades = new ArrayList<>();
@@ -139,13 +141,9 @@ public final class PortfolioService {
     private BigDecimal computeFee(BigDecimal price, int shares, Decision dec, Market market) {
         if (market == Market.US) return BigDecimal.ZERO; // most US brokers $0
         BigDecimal amount = price.multiply(BigDecimal.valueOf(shares));
-        BigDecimal commission = amount.multiply(COMMISSION).setScale(2, RoundingMode.HALF_UP);
-        if (commission.compareTo(MIN_COMMISSION) < 0) commission = MIN_COMMISSION;
-        BigDecimal transfer = amount.multiply(TRANSFER_FEE).setScale(2, RoundingMode.HALF_UP);
-        BigDecimal stamp = (dec == Decision.SELL || dec == Decision.UNDERWEIGHT)
-            ? amount.multiply(STAMP_DUTY).setScale(2, RoundingMode.HALF_UP)
-            : BigDecimal.ZERO;
-        return commission.add(transfer).add(stamp);
+        boolean isBuy = dec != Decision.SELL && dec != Decision.UNDERWEIGHT;
+        double fee = A_SHARE_FEES.calc(amount.doubleValue(), isBuy);
+        return BigDecimal.valueOf(fee).setScale(2, RoundingMode.HALF_UP);
     }
 
     private List<Holding> flattenHoldings() {

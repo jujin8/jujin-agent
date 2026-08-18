@@ -21,15 +21,6 @@ public final class AnalysisHistoryHandlers {
 
     private AnalysisHistoryHandlers() {}
 
-    public static final class History implements RouteHandler {
-        private final DiagnosisStoreV2 store;
-        public History(@Inject DiagnosisStoreV2 store) { this.store = store; }
-        @Override public void handle(HttpContext ctx) throws Exception {
-            int limit = ctx.queryParam("limit").map(Integer::parseInt).orElse(10);
-            ctx.sendJson(200, store.query(decode(pathVar(ctx, "code")), Math.min(limit, 50)));
-        }
-    }
-
     public static final class HistoryRange implements RouteHandler {
         private final DiagnosisStoreV2 store;
         public HistoryRange(@Inject DiagnosisStoreV2 store) { this.store = store; }

@@ -80,10 +80,15 @@ public final class HttpModule implements ModuleEx {
         // History
         r.add(Route.get("/api/analysis/{code}/history", AnalysisCnDiagnosisHandlers.GetDiagnosisHistory.class));
         r.add(Route.get("/api/analysis/history", AnalysisHistoryHandlers.HistoryRange.class));
+        // Latest diagnosis + batch status（纯 store 读，无 LLM 依赖）
+        r.add(Route.get("/api/analysis/{code}/latest", AnalysisCnDiagnosisHandlers.GetLatestDiagnosis.class));
+        r.add(Route.post("/api/analysis/batch/status", AnalysisCnDiagnosisHandlers.BatchDiagnosisStatus.class));
         // System
         r.add(Route.get("/api/analysis/stats", SystemHandlers.Stats.class));
         r.add(Route.get("/api/analysis/latest", SystemHandlers.Latest.class));
         r.add(Route.get("/api/health/all", SystemHandlers.FullHealth.class));
+        // DataFeed 健康（纯 DataFeed 读，无 LLM 依赖）
+        r.add(Route.get("/api/datafeed", SystemHandlers.DataFeedInfo.class));
         // Sentiment / Pulse / Watchlist overview
         r.add(Route.get("/api/sentiment/{market}", AnalysisOpsHandlers.Sentiment.class));
         r.add(Route.get("/api/pulse/{code}", AnalysisOpsHandlers.Pulse.class));
@@ -97,6 +102,7 @@ public final class HttpModule implements ModuleEx {
         r.add(Route.delete("/api/batch", AnalysisBatchHandlers.BatchStop.class));
         r.add(Route.get("/api/batch/recommendations", AnalysisBatchHandlers.BatchRecommendations.class));
         r.add(Route.get("/api/strategy/score/{code}", AnalysisBatchHandlers.StrategyScore.class));
+        r.add(Route.get("/api/strategy/health", SystemHandlers.StrategyHealth.class));
         r.add(Route.get("/api/precompute/readiness", AnalysisBatchHandlers.PrecomputeReadiness.class));
         r.add(Route.get("/api/precompute/status", AnalysisBatchHandlers.PrecomputeStatus.class));
         r.add(Route.get("/api/precompute/tech-status", AnalysisBatchHandlers.PrecomputeTechStatus.class));
@@ -120,8 +126,6 @@ public final class HttpModule implements ModuleEx {
             // Diagnosis — CN
             r.add(Route.get("/api/analysis/{code}", AnalysisCnDiagnosisHandlers.Diagnose.class));
             r.add(Route.get("/api/analysis/{code}/stream", AnalysisCnDiagnosisHandlers.DiagnoseStream.class));
-            r.add(Route.get("/api/analysis/{code}/latest", AnalysisCnDiagnosisHandlers.GetLatestDiagnosis.class));
-            r.add(Route.post("/api/analysis/batch/status", AnalysisCnDiagnosisHandlers.BatchDiagnosisStatus.class));
             r.add(Route.get("/api/analysis/{code}/trend", AnalysisCnDiagnosisHandlers.Trend.class));
             r.add(Route.get("/api/analysis/{code}/report", AnalysisCnDiagnosisHandlers.Report.class));
             r.add(Route.post("/api/analysis/{code}/rerun", AnalysisDiagnosisHandlers.ReRun.class));
@@ -140,8 +144,6 @@ public final class HttpModule implements ModuleEx {
             // Portfolio execute + Memory reflect
             r.add(Route.post("/api/portfolio/execute", AnalysisOpsHandlers.PortfolioExecute.class));
             r.add(Route.post("/api/memory/{code}/reflect", AnalysisMemoryHandlers.MemoryReflect.class));
-            // DataFeed info
-            r.add(Route.get("/api/datafeed", SystemHandlers.DataFeedInfo.class));
         }
 
         // ═══════════════════════════════════════════════════

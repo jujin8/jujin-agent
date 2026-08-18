@@ -1,13 +1,5 @@
 package com.jujin.agent.app;
 
-import com.jujin.agent.data.StoragePaths;
-import com.jujin.freeway.commons.json.JsonObject;
-import com.jujin.freeway.commons.json.JsonUtils;
-
-import java.io.IOException;
-import java.nio.file.Files;
-import java.nio.file.Path;
-
 /**
  * App-owned config resolution core.
  *
@@ -25,32 +17,9 @@ public final class ConfigBootstrap {
 
     private ConfigBootstrap() {}
 
-    /** {@code ~/.jujin-agent/config.json} — resolved per call so tests can redirect user.home. */
-    private static Path configFile() {
-        return Path.of(System.getProperty("user.home"), ".jujin-agent", StoragePaths.CONFIG);
-    }
-
-    /** Read a top-level value from config.json, or null if absent/unreadable. */
+    /** Read a value from config.json (flat + nested keys with UPPER_SNAKE aliases), or null. */
     public static String get(String key) {
-        try {
-            Path file = configFile();
-            if (Files.exists(file)) {
-                JsonObject obj = JsonUtils.parseObject(Files.readString(file));
-                if (obj != null) {
-                    String v = obj.getString(key);
-                    if (v != null) return v;
-                    // fallback: 嵌套键的 UPPER_SNAKE 别名（llm.apiKey → LLM_API_KEY），
-                    // 与 AgentConfigLoader 的扁平化规则保持一致
-                    return AgentConfigLoader.loadJsonConfig().get(key);
-                }
-            }
-        } catch (IOException ignored) {}
-        catch (RuntimeException e) {
-            // 坏 JSON 不阻断启动（与 AgentConfigLoader 容错一致）
-            System.getLogger("ConfigBootstrap").log(System.Logger.Level.WARNING,
-                "config.json 解析失败: " + e.getMessage());
-        }
-        return null;
+        return AgentConfigLoader.loadJsonConfig().get(key);
     }
 
     /** Resolve any key via cascade: sysprop → FREEWAY_sysprop → env → FREEWAY_env → config.json. */

@@ -5,6 +5,8 @@ import com.jujin.freeway.http.HttpContext;
 import com.jujin.freeway.http.route.RouteHandler;
 import com.jujin.freeway.ioc.annotation.Inject;
 
+import java.math.BigDecimal;
+import java.time.LocalDateTime;
 import java.util.Map;
 
 /**
@@ -68,8 +70,39 @@ public final class ProfileHandlers {
                 return;
             }
 
-            // TODO: 完整的InvestorProfile反序列化
+            var now = LocalDateTime.now();
+            var profile = new InvestorProfile(
+                userId,
+                parseEnum(InvestorProfile.RiskTolerance.class, body.get("riskTolerance"),
+                    InvestorProfile.RiskTolerance.CONSERVATIVE),
+                parseEnum(InvestorProfile.InvestmentHorizon.class, body.get("horizon"),
+                    InvestorProfile.InvestmentHorizon.LONG_TERM),
+                parseEnum(InvestorProfile.InvestmentStyle.class, body.get("style"),
+                    InvestorProfile.InvestmentStyle.VALUE),
+                toBigDecimal(body.get("totalCapital"), 100),
+                toBigDecimal(body.get("maxSinglePosition"), 20),
+                now, now);
+            if (!profile.isValid()) {
+                ctx.sendJson(400, Map.of("error",
+                    "invalid profile: totalCapital>0 且 maxSinglePosition<=totalCapital"));
+                return;
+            }
+            store.save(profile);
             ctx.sendJson(200, Map.of("success", true));
+        }
+
+        private static <E extends Enum<E>> E parseEnum(Class<E> type, Object raw, E def) {
+            if (raw == null) return def;
+            try { return Enum.valueOf(type, raw.toString().toUpperCase()); }
+            catch (Exception e) { return def; }
+        }
+
+        private static BigDecimal toBigDecimal(Object raw, double def) {
+            if (raw instanceof Number n) return BigDecimal.valueOf(n.doubleValue());
+            if (raw instanceof String s && !s.isBlank()) {
+                try { return new BigDecimal(s); } catch (Exception ignored) {}
+            }
+            return BigDecimal.valueOf(def);
         }
     }
 

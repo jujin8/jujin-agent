@@ -34,10 +34,5 @@ export const useNotificationStore = defineStore('notification', () => {
     }
   }
 
-  function disconnectEvents() {
-    eventSource?.close()
-    eventSource = null
-  }
-
-  return { notifications, connectEvents, disconnectEvents }
+  return { notifications, connectEvents }
 })

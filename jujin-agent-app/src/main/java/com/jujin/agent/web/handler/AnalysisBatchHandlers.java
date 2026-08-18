@@ -21,9 +21,7 @@ import com.jujin.agent.quant.backtest.ScoringSignalProvider;
 import com.jujin.agent.quant.backtest.ScoringSignalProviderFactory;
 import com.jujin.agent.quant.backtest.KlineMarketDataAccessFactory;
 import com.jujin.agent.quant.backtest.StrategyParams;
-import com.jujin.agent.quant.backtest.trade.MomentumStrategy;
-import com.jujin.agent.quant.backtest.trade.GarpStrategy;
-import com.jujin.agent.quant.backtest.trade.ValueStrategy;
+import com.jujin.agent.quant.strategy.StrategyPlugin;
 import com.jujin.agent.quant.backtest.trade.MultiStrategyConfig;
 import com.jujin.agent.quant.backtest.trade.TradingStrategy;
 import com.jujin.agent.data.SectorRSService;
@@ -324,6 +322,8 @@ public final class AnalysisBatchHandlers {
         private final ScoringSignalProviderFactory scoringSignalProviderFactory;
         private final KlineMarketDataAccessFactory klineMarketDataAccessFactory;
         private final com.jujin.freeway.ioc.EventBus eventBus;
+        private final List<StrategyPlugin> strategyPlugins;
+        private final com.jujin.agent.analysis.StrategyHealthService strategyHealth;
         private final java.nio.file.Path appDir;
 
         public BacktestRun(@Inject BacktestEngine engine,
@@ -334,6 +334,8 @@ public final class AnalysisBatchHandlers {
                            @Inject ScoringSignalProviderFactory scoringSignalProviderFactory,
                            @Inject KlineMarketDataAccessFactory klineMarketDataAccessFactory,
                            @Inject com.jujin.freeway.ioc.EventBus eventBus,
+                           @Inject List<StrategyPlugin> strategyPlugins,
+                           @Inject com.jujin.agent.analysis.StrategyHealthService strategyHealth,
                            @Inject("appDir") java.nio.file.Path appDir) {
             this.engine = engine;
             this.serializer = serializer;
@@ -343,7 +345,23 @@ public final class AnalysisBatchHandlers {
             this.scoringSignalProviderFactory = scoringSignalProviderFactory;
             this.klineMarketDataAccessFactory = klineMarketDataAccessFactory;
             this.eventBus = eventBus;
+            this.strategyPlugins = strategyPlugins;
+            this.strategyHealth = strategyHealth;
             this.appDir = appDir;
+        }
+
+        /** 按业务 id 解析策略插件（含 CLI/API 兼容别名）。null 表示未知策略。 */
+        private StrategyPlugin resolvePlugin(String strategyId) {
+            String canonical = StrategyPlugin.canonicalId(strategyId);
+            return strategyPlugins.stream()
+                .filter(p -> p.id().equals(canonical))
+                .findFirst().orElse(null);
+        }
+
+        private String availableStrategies() {
+            return strategyPlugins.stream()
+                .map(StrategyPlugin::id)
+                .collect(java.util.stream.Collectors.joining(", ")) + ", multi";
         }
 
         @Override public void handle(HttpContext ctx) throws Exception {
@@ -392,24 +410,6 @@ public final class AnalysisBatchHandlers {
                         "回测并发已达上限（" + MAX_CONCURRENT_BACKTESTS + " 个），请稍后再试"));
                     return;
                 }
-                var tradingStrategy = switch (strategyId.toLowerCase()) {
-                    case "value", "valuecontrarian" -> new ValueStrategy(
-                        StrategyParams.defaultsFor("value").trade(),
-                        StrategyParams.defaultsFor("value").timing(),
-                        null);  // 板块 RS 监控禁用（时效性数据，回测/实时统一口径）
-                    case "garp", "growth" -> new GarpStrategy();
-                    case "aigu" -> new com.jujin.agent.quant.backtest.trade.AiguStrategy(
-                        StrategyParams.aigu().trade(),
-                        StrategyParams.aigu().timing());
-                    case "momentum", "mom" -> new MomentumStrategy(
-                        StrategyParams.momentum().trade(),
-                        StrategyParams.momentum().timing(),
-                        null);  // 板块热度补正禁用（时效性数据，回测/实时统一口径）
-                    case "multi" -> null;  // 多策略 — 后面单独处理
-                    default -> throw new IllegalArgumentException(
-                        "未知策略: " + strategyId + " (可选: momentum, value, garp, aigu, multi)");
-                };
-
                 // ── 多策略模式 ──
                 if ("multi".equalsIgnoreCase(strategyId)) {
                     var multiCfg = switch (style.toLowerCase()) {
@@ -418,22 +418,19 @@ public final class AnalysisBatchHandlers {
                         default            -> MultiStrategyConfig.balanced();
                     };
 
-                    var strategies = Map.<StrategyDef, TradingStrategy>of(
-                        StrategyDef.VALUE, new ValueStrategy(
-                            StrategyParams.value().trade(), StrategyParams.value().timing(), null),
-                        StrategyDef.GARP, new GarpStrategy(
-                            StrategyParams.garp().trade(), StrategyParams.garp().timing()),
-                        StrategyDef.MOMENTUM, new MomentumStrategy(
-                            StrategyParams.momentum().trade(), StrategyParams.momentum().timing(),
-                            null),
-                        StrategyDef.AIGU, new com.jujin.agent.quant.backtest.trade.AiguStrategy(
-                            StrategyParams.aigu().trade(), StrategyParams.aigu().timing()));
-
-                    var provMap = Map.<StrategyDef, ScoringSignalProvider>of(
-                        StrategyDef.VALUE, scoringSignalProviderFactory.create(strategies.get(StrategyDef.VALUE)).withAppDir(appDir),
-                        StrategyDef.GARP, scoringSignalProviderFactory.create(strategies.get(StrategyDef.GARP)).withAppDir(appDir),
-                        StrategyDef.MOMENTUM, scoringSignalProviderFactory.create(strategies.get(StrategyDef.MOMENTUM)).withAppDir(appDir),
-                        StrategyDef.AIGU, scoringSignalProviderFactory.create(strategies.get(StrategyDef.AIGU)).withAppDir(appDir));
+                    // 全部已注册插件构建策略实例；实际参与以 MultiStrategyConfig 配比为准
+                    // （allocations 含该插件 id 才分配资金，移除插件 = 自动退出组合）
+                    var strategies = new LinkedHashMap<String, TradingStrategy>();
+                    var provMap = new LinkedHashMap<String, ScoringSignalProvider>();
+                    for (var plugin : strategyPlugins) {
+                        if (strategyHealth.isDisabled(plugin.id())) {
+                            LOG.warn("[backtest] 多策略跳过自检失败插件 {}", plugin.id());
+                            continue;
+                        }
+                        strategies.put(plugin.id(), plugin.createStrategy());
+                        provMap.put(plugin.id(),
+                            scoringSignalProviderFactory.create(plugin).withAppDir(appDir));
+                    }
 
                     var multiProvider = new MultiStrategySignalProvider(multiCfg, strategies, provMap);
                     var multiBench = "000905";  // 中证500 作为多策略基准
@@ -476,17 +473,29 @@ public final class AnalysisBatchHandlers {
                     backtestTaskStarted.set(true);
                     return;
                 }
-                var def = tradingStrategy.definition();
+                var plugin = resolvePlugin(strategyId);
+                if (plugin == null) {
+                    throw new IllegalArgumentException(
+                        "未知策略: " + strategyId + " (可选: " + availableStrategies() + ")");
+                }
+                // 自检处置: 静态错误 → 禁用 → 回退 VALUE（保证回测请求不中断）
+                if (strategyHealth.isDisabled(plugin.id())) {
+                    LOG.warn("[backtest] 策略 {} 自检未通过被禁用, 回退 value", plugin.id());
+                    plugin = resolvePlugin("value");
+                    if (plugin == null || strategyHealth.isDisabled(plugin.id())) {
+                        throw new IllegalArgumentException("回退策略 value 不可用");
+                    }
+                }
                 var config = new BacktestConfig(
                     start, end, capital,
                     BacktestConfig.DEFAULT_STAMP_TAX,
                     BacktestConfig.DEFAULT_COMMISSION,
                     BacktestConfig.DEFAULT_SLIPPAGE,
-                    def.benchmarkCode(),
+                    plugin.benchmarkCode(),
                     BacktestConfig.DEFAULT_MIN_COMMISSION,
             BacktestConfig.DEFAULT_TRANSFER_FEE);
 
-                var provider = scoringSignalProviderFactory.create(tradingStrategy).withAppDir(appDir);
+                var provider = scoringSignalProviderFactory.create(plugin).withAppDir(appDir);
                 boolean contrarian = "value".equals(strategyId);
                 var portfolio = new PortfolioManagerImpl(config.initialCapital(),
                     StrategyParams.defaultsFor(strategyId).trade().singleMaxPct() / 100.0,
@@ -677,13 +686,15 @@ public final class AnalysisBatchHandlers {
         private final BatchScoreEngine scoreEngine;
         private final StockInfoIndex stockInfoIndex;
         private final FactorEngine factorEngine;
+        private final List<StrategyPlugin> strategyPlugins;
 
         @Inject
         public StrategyScore(BatchScoreEngine scoreEngine, StockInfoIndex stockInfoIndex,
-                              FactorEngine factorEngine) {
+                              FactorEngine factorEngine, List<StrategyPlugin> strategyPlugins) {
             this.scoreEngine = scoreEngine;
             this.stockInfoIndex = stockInfoIndex;
             this.factorEngine = factorEngine;
+            this.strategyPlugins = strategyPlugins;
         }
 
         @Override public void handle(HttpContext ctx) throws Exception {
@@ -717,12 +728,18 @@ public final class AnalysisBatchHandlers {
                 scores.put("garp", Math.round(score.garpScore() * 10) / 10.0);
                 result.put("scores", scores);
 
-                // 因子明细 — 按 strategy 过滤或全量
+                // 因子明细 — 按 strategy 过滤或全量；未知策略回退 value（与旧 StrategyDef.fromId 兜底一致）
                 if (!strategy.isBlank()) {
-                    var def = StrategyDef.fromId(strategy);
-                    result.put("strategy", def.id());
-                    result.put("strategyLabel", def.label());
-                    result.put("factors", factorsForStrategy(factors, def));
+                    var plugin = resolvePlugin(strategy);
+                    if (plugin == null) plugin = resolvePlugin("value");
+                    if (plugin != null) {
+                        result.put("strategy", plugin.id());
+                        result.put("strategyLabel", plugin.label());
+                        result.put("factors", factorsForStrategy(factors, plugin));
+                    } else {
+                        result.put("strategy", StrategyPlugin.canonicalId(strategy));
+                        result.put("factors", factorsSummary(factors));
+                    }
                 } else {
                     // 默认：返回所有 AIGU + 技术 + 动量核心因子
                     result.put("factors", factorsSummary(factors));
@@ -733,9 +750,17 @@ public final class AnalysisBatchHandlers {
             } catch (Exception e) { error(ctx, e); }
         }
 
+        /** 按业务 id 解析策略插件（含 CLI/API 兼容别名）。null 表示未知策略。 */
+        private StrategyPlugin resolvePlugin(String strategyId) {
+            String canonical = StrategyPlugin.canonicalId(strategyId);
+            return strategyPlugins.stream()
+                .filter(p -> p.id().equals(canonical))
+                .findFirst().orElse(null);
+        }
+
         /** 返回指定策略有权重的全部因子（包含权重和强度）。 */
-        private static Map<String, Object> factorsForStrategy(StockFactors factors, StrategyDef def) {
-            var weights = def.factorWeights();
+        private static Map<String, Object> factorsForStrategy(StockFactors factors, StrategyPlugin plugin) {
+            var weights = plugin.factorWeights();
             var list = new java.util.ArrayList<Map<String, Object>>();
             // 按权重绝对值降序排列
             weights.entrySet().stream()

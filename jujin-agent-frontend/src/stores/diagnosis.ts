@@ -135,12 +135,8 @@ export const useDiagnosisStore = defineStore('diagnosis', () => {
     diagLabel,
     diagStages,
     diagHistory,
-    mapResult,
-    abortDiagnosis,
     runDiagnosis,
     cancelDiagnosis,
     fetchDiagHistory,
   }
 })
-
-export { activeDiagES }

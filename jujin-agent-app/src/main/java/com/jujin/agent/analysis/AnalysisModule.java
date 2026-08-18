@@ -56,6 +56,16 @@ public final class AnalysisModule implements ModuleEx {
             .to(com.jujin.agent.quant.backtest.KlineMarketDataAccessFactory.class);
         b.bind(PortfolioService.class).to(PortfolioService.class);
         b.bind(LocalDataStore.class).to(LocalDataStore.class);
+        b.bind(StrategyHealthService.class).to(StrategyHealthService.class);
+
+        // ── 策略插件注册 ──
+        // 内置四策略（momentum/value/garp/aigu）。移除策略 = 删除对应一行：
+        // 回测/多策略/批量评分自动跟随（Extension 驱动），评分展示协议不变。
+        var strategyContribution = b.contribute(com.jujin.agent.quant.strategy.StrategyPlugin.class);
+        strategyContribution.add(com.jujin.agent.quant.strategy.MomentumPlugin.class);
+        strategyContribution.add(com.jujin.agent.quant.strategy.ValuePlugin.class);
+        strategyContribution.add(com.jujin.agent.quant.strategy.GarpPlugin.class);
+        strategyContribution.add(com.jujin.agent.quant.strategy.AiguPlugin.class);
 
         // Override default FlowDriver with virtual-thread executor for parallel DAG nodes
         b.contribute(FlowDriver.class).add("default",

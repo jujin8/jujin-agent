@@ -187,4 +187,31 @@ public final class SystemHandlers {
             ctx.sendJson(result.containsKey("error") && !result.containsKey("status") ? 400 : 200, result);
         }
     }
+
+    /** 策略插件自检 — GET /api/strategy/health?mode=quick|full（默认 quick，5 分钟缓存）。 */
+    public static final class StrategyHealth implements RouteHandler {
+        private final com.jujin.agent.analysis.StrategyHealthService health;
+        public StrategyHealth(@Inject com.jujin.agent.analysis.StrategyHealthService health) {
+            this.health = health;
+        }
+        @Override public void handle(HttpContext ctx) throws Exception {
+            boolean full = "full".equals(queryParam(ctx, "mode"));
+            var results = full ? health.fullChecks() : health.quickChecks();
+            var out = new LinkedHashMap<String, Object>();
+            out.put("mode", full ? "full" : "quick");
+            out.put("disabled", health.disabledIds());
+            var strategies = new LinkedHashMap<String, Object>();
+            for (var e : results.entrySet()) {
+                var r = e.getValue();
+                var m = new LinkedHashMap<String, Object>();
+                m.put("ok", r.ok());
+                m.put("status", r.ok() ? (r.warnings().isEmpty() ? "ok" : "warning") : "disabled");
+                m.put("warnings", r.warnings());
+                m.put("errors", r.errors());
+                strategies.put(e.getKey(), m);
+            }
+            out.put("strategies", strategies);
+            ctx.sendJson(200, out);
+        }
+    }
 }
