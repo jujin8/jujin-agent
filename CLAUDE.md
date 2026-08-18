@@ -200,7 +200,7 @@ Vue 3 + TS + Vite 8。依赖: naive-ui ^2.44, lightweight-charts ^5.2, pinia ^3.
 `GET /api/search`、`GET /api/memory`、`GET/DELETE /api/memory/{code}`、`POST /api/memory/{code}/reflect`、`GET /api/analysis/{code}`、`GET /api/analysis/{code}/stream`、`GET /api/analysis/{code}/latest|trend|report|history`、`POST /api/analysis/{code}/rerun`、`GET /api/analysis/history|stats|latest`、`GET /api/analysis/batch/{market}`、`POST /api/analysis/batch/status`、`GET /api/analysis/health`、`GET /api/health/all`、`GET /api/us/analysis/{ticker}[+ /stream]`、`GET /api/hk/analysis/{code}[+ /stream]`、`GET /api/compare`、`GET /api/sentiment/{market}`、`GET /api/pulse/{code}`、`GET /api/watchlist/overview/{market}`、`GET /api/portfolio`、`POST /api/portfolio/execute`、`GET /api/dag`、`GET /api/datafeed`（支持 `?detail=adapters`）、`GET /api/strategy/score/{code}`、`GET /api/strategy/health`（`?mode=quick|full` 策略自检）、`GET /api/precompute/readiness|status|tech-status`、`POST /api/precompute/factor|tech|reset|reset/tech`、`GET /api/scheduler`、`POST /api/scheduler/{id}/run`。
 
 策略回测：
-- `POST /api/backtest/run` — 策略回测（`?strategy=momentum|value|garp|aigu|multi` 等）
+- `POST /api/backtest/run` — 策略回测（`?strategy=momentum|value|garp|aigu` 等）
 - `GET /api/backtest/progress`、`GET /api/backtest/results`、`GET /api/backtest/results/{runId}`、`GET /api/backtest/latest` — 结果查询
 - `GET /api/backtest/{code}` — 单股回测；`GET /api/backtest/batch/{market}[+ /csv]` — 批量回测
 

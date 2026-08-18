@@ -234,7 +234,7 @@ public class ScoringSignalProvider implements SignalProvider {
             StrategyParams.defaultsFor(plugin.id()).trade());
     }
 
-    /** 获取缓存评分（必要时刷新）。供 MultiStrategySignalProvider 使用。 */
+    /** 获取缓存评分（必要时刷新）。供回测信号提供者使用。 */
     public List<StockScore> getScores(LocalDate date) {
         if (scoreCacheDate == null || tradingDaysBetween(scoreCacheDate, date) >= scoreRefreshInterval) {
             var ranked = loadFromDisk(date);

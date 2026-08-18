@@ -16,13 +16,11 @@ import com.jujin.agent.quant.backtest.BacktestEngine;
 import com.jujin.agent.quant.backtest.BacktestConfig;
 import com.jujin.agent.quant.backtest.BacktestSerializer;
 import com.jujin.agent.quant.backtest.PortfolioManagerImpl;
-import com.jujin.agent.quant.backtest.MultiStrategySignalProvider;
 import com.jujin.agent.quant.backtest.ScoringSignalProvider;
 import com.jujin.agent.quant.backtest.ScoringSignalProviderFactory;
 import com.jujin.agent.quant.backtest.KlineMarketDataAccessFactory;
 import com.jujin.agent.quant.backtest.StrategyParams;
 import com.jujin.agent.quant.strategy.StrategyPlugin;
-import com.jujin.agent.quant.backtest.trade.MultiStrategyConfig;
 import com.jujin.agent.quant.backtest.trade.TradingStrategy;
 import com.jujin.agent.data.SectorRSService;
 import com.jujin.agent.data.db.PrecomputedFactorStore;
@@ -361,7 +359,7 @@ public final class AnalysisBatchHandlers {
         private String availableStrategies() {
             return strategyPlugins.stream()
                 .map(StrategyPlugin::id)
-                .collect(java.util.stream.Collectors.joining(", ")) + ", multi";
+                .collect(java.util.stream.Collectors.joining(", "));
         }
 
         @Override public void handle(HttpContext ctx) throws Exception {
@@ -374,7 +372,6 @@ public final class AnalysisBatchHandlers {
             var backtestTaskStarted = new java.util.concurrent.atomic.AtomicBoolean(false);
             try {
                 String strategyId = queryParam(ctx, "strategy", "momentum");
-                String style = queryParam(ctx, "style", "balanced");
                 int topN = intParam(ctx, "topN", 30);
                 String startStr = queryParam(ctx, "start");
                 if (startStr == null || startStr.isBlank()) {
@@ -408,69 +405,6 @@ public final class AnalysisBatchHandlers {
                 if (!BACKTEST_SLOTS.tryAcquire()) {
                     ctx.sendJson(429, Map.of("error",
                         "回测并发已达上限（" + MAX_CONCURRENT_BACKTESTS + " 个），请稍后再试"));
-                    return;
-                }
-                // ── 多策略模式 ──
-                if ("multi".equalsIgnoreCase(strategyId)) {
-                    var multiCfg = switch (style.toLowerCase()) {
-                        case "conservative" -> MultiStrategyConfig.conservative();
-                        case "aggressive"  -> MultiStrategyConfig.aggressive();
-                        default            -> MultiStrategyConfig.balanced();
-                    };
-
-                    // 全部已注册插件构建策略实例；实际参与以 MultiStrategyConfig 配比为准
-                    // （allocations 含该插件 id 才分配资金，移除插件 = 自动退出组合）
-                    var strategies = new LinkedHashMap<String, TradingStrategy>();
-                    var provMap = new LinkedHashMap<String, ScoringSignalProvider>();
-                    for (var plugin : strategyPlugins) {
-                        if (strategyHealth.isDisabled(plugin.id())) {
-                            LOG.warn("[backtest] 多策略跳过自检失败插件 {}", plugin.id());
-                            continue;
-                        }
-                        strategies.put(plugin.id(), plugin.createStrategy());
-                        provMap.put(plugin.id(),
-                            scoringSignalProviderFactory.create(plugin).withAppDir(appDir));
-                    }
-
-                    var multiProvider = new MultiStrategySignalProvider(multiCfg, strategies, provMap);
-                    var multiBench = "000905";  // 中证500 作为多策略基准
-                    var multiConfig = new BacktestConfig(start, end, capital,
-                        BacktestConfig.DEFAULT_STAMP_TAX, BacktestConfig.DEFAULT_COMMISSION,
-                        BacktestConfig.DEFAULT_SLIPPAGE, multiBench,
-                        BacktestConfig.DEFAULT_MIN_COMMISSION,
-            BacktestConfig.DEFAULT_TRANSFER_FEE);
-                    var portfolio = new PortfolioManagerImpl(capital, 0.20, 0.05, false);
-
-                    int totalDays = (int) java.time.temporal.ChronoUnit.DAYS.between(start, end);
-                    String runId = BacktestEngine.initProgress("multi-" + style, totalDays);
-                    ctx.sendJson(202, Map.of("status", "started", "strategy", "multi", "style", style,
-                        "runId", runId, "totalDays", totalDays));
-
-                    Thread.ofVirtual().name("backtest-" + runId).start(() -> {
-                        var bridge = new com.jujin.agent.analysis.event.BacktestEventBridge(runId, eventBus);
-                        try {
-                            var marketData = klineMarketDataAccessFactory.create();
-                            marketData.preloadRange(start, end);
-                            var dayCounter = new java.util.concurrent.atomic.AtomicInteger(0);
-                            var result = engine.run(multiConfig, multiProvider, marketData, portfolio,
-                                d -> {
-                                    int day = dayCounter.incrementAndGet();
-                                    BacktestEngine.updateProgress(runId, day, d.toString());
-                                    bridge.progress(d, day);
-                                },
-                                bridge);
-                            serializer.persist(result, runId);
-                            bridge.publishCompleted();  // persist 完成后才发布终态（CLI 取结果不 404）
-                            BacktestEngine.finishProgress(runId);
-                        } catch (Exception e) {
-                            LOG.error("Backtest failed runId={}", runId, e);
-                            BacktestEngine.failProgress(runId, e.getMessage());
-                            bridge.failed(e.getMessage());
-                        } finally {
-                            BACKTEST_SLOTS.release();
-                        }
-                    });
-                    backtestTaskStarted.set(true);
                     return;
                 }
                 var plugin = resolvePlugin(strategyId);
