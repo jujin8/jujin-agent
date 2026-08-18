@@ -33,9 +33,14 @@ public interface TopicCache {
      * 新鲜度判定：true = 缓存数据可直接用；false = 触发 live fetch（或回退）。
      * 默认基于装载时间戳（DataItem.timestamp）对比 {@link #AGE_LIMITS}；
      * K 线等以"最后一条数据日期"判定的缓存应覆写。
+     *
+     * <p>回测/历史模式（asOfDate 非空）：asOf 过滤的缓存数据直接可用，
+     * 绝不触发 live fetch — 网络适配器无 asOfDate 防护，实时数据混入历史
+     * 诊断即未来数据泄漏（KlineTopicCache 也按同一原则覆写）。
      */
     default boolean isFresh(DataSession session, DataSpec spec, List<DataItem> local) {
         if (local.isEmpty()) return false;
+        if (session.asOfDate() != null) return true;
         if (spec.minItems() > 0 && local.size() < spec.minItems()) return false;
         var resolvedAt = session.getResolvedAt(spec.topic());
         if (resolvedAt == null) {

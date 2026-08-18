@@ -80,12 +80,9 @@ public final class DataModule implements ModuleEx {
 
         b.bind(NewsClient.class).to(NewsClient.class);
         b.bind(FundFlowClient.class).to(FundFlowClient.class);
-        b.bind(FundFlowDetailClient.class).to(FundFlowDetailClient.class);
         b.bind(DataCollector.class).to(DataCollector.class);
         b.bind(DataBackfillService.class).to(DataBackfillService.class);
         b.bind(DataReadinessChecker.class).to(DataReadinessChecker.class);
-        b.bind(com.jujin.agent.data.MarketStockListService.class).to(com.jujin.agent.data.MarketStockListService.class);
-        b.bind(com.jujin.agent.data.bootstrap.MarketDataBootstrapService.class).to(com.jujin.agent.data.bootstrap.MarketDataBootstrapService.class);
 
         // ── Cache/store bindings (shared singletons for adapters) ──
         b.bind(NewsCache.class).to(NewsCache.class);
@@ -96,7 +93,6 @@ public final class DataModule implements ModuleEx {
         b.bind(ConsensusCache.class).to(ConsensusCache.class);
         b.bind(LimitUpCache.class).to(LimitUpCache.class);
         b.bind(CailianPressClient.class).to(CailianPressClient.class);
-        b.bind(SinaOptionClient.class).to(SinaOptionClient.class);
         b.bind(DabanClient.class).to(DabanClient.class);
         b.bind(HotStocksClient.class).to(HotStocksClient.class);
         b.bind(SignalDataClient.class).to(SignalDataClient.class);
@@ -121,8 +117,6 @@ public final class DataModule implements ModuleEx {
         a.add(YahooKLineAdapter.class);
         a.add(MootdxKLineAdapter.class);
         a.add(CailianPressNewsAdapter.class);
-        a.add(NewsCacheAdapter.class);
-        a.add(FundamentalsCacheAdapter.class);
         a.add(EastMoneyNewsAdapter.class);
         a.add(GubaSentimentAdapter.class);
         a.add(EastMoneyFundamentalsAdapter.class);

@@ -64,8 +64,8 @@ class HttpExecutorTest {
             assertEquals(5, HttpExecutor.resolveRules("push2.eastmoney.com").ratePerSecond(), 1e-9);
             assertEquals(2, HttpExecutor.resolveRules("search-api-web.eastmoney.com").ratePerSecond(), 1e-9);
             assertEquals(9, HttpExecutor.resolveRules("search-api-web.eastmoney.com").timeout().toSeconds());
-            // 未注册 host 落默认
-            assertEquals(50, HttpExecutor.resolveRules("qt.gtimg.cn").ratePerSecond(), 1e-9);
+            // 未注册 host 落默认（注意: qt.gtimg.cn 会被生产代码静态注册的 gtimg.cn 域规则命中，此处用真未注册域名）
+            assertEquals(50, HttpExecutor.resolveRules("unknown-source.org").ratePerSecond(), 1e-9);
         } finally {
             // 测试内注册的规则由后续测试类的静态块覆盖注册；此处无清理需求（幂等覆盖）
         }

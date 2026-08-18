@@ -77,7 +77,7 @@ mvn install -DskipTests                     # 构建全部
 - `b.contribute(Route.class).add(Route.get("/path", handler))` — HTTP 路由
 - `b.contribute(RuntimeHook.class).add(...)` — 启动/关闭钩子
 
-**约定:** `@Inject` 构造器，`.to(Xxx.class)` 式（不用 lambda），`@Inject("name")` 做具名绑定。`List<T>` 和 `Extension<T>` 可注入。FlowDriver 用虚拟线程实现 DAG 并行。
+**约定:** `@Inject` 构造器，`.to(Xxx.class)` 式（不用 lambda），`@Inject("name")` 做具名绑定。`contribute(T.class)` 注册的插件用 `@Inject List<T>` 消费（框架不再支持注入 `Extension<T>`，Named contributions 用 `Map<String, V>`）。FlowDriver 用虚拟线程实现 DAG 并行。
 
 ### 包结构速览
 
@@ -108,12 +108,12 @@ DataFeed 特性：
 
 核心类型: `DataCategory`（7 类）、`DataTopic`（13 个: QUOTE/KLINE_DAILY/KLINE_WEEKLY/KLINE_MONTHLY/NEWS/FINANCIALS/SENTIMENT/FUND_FLOW/SIGNALS/INDUSTRY/POLICY/LIMIT_UP/HOT_STOCKS）、`DataItem`（可信度 1-10）。
 
-**21 个适配器**（降级优先级，在 `DataModule` 注册）:
-`TencentQuoteAdapter` → `SinaQuoteAdapter` → `DbKLineAdapter` → `TickFlowKLineAdapter` → `SinaKLineAdapter` → `YahooKLineAdapter` → `MootdxKLineAdapter` → `CailianPressNewsAdapter` → `NewsCacheAdapter` → `FundamentalsCacheAdapter` → `EastMoneyNewsAdapter` → `GubaSentimentAdapter` → `EastMoneyFundamentalsAdapter` → `FundFlowAdapter` → `VolumePriceFundFlowAdapter` → `SignalDataAdapter` → `CninfoAnnouncementAdapter` → `InfowayFundamentalsAdapter` → `InfowayMarketSentimentAdapter` → `FuyaoDataAdapter` → `DabanAdapter`
+**19 个适配器**（降级优先级，在 `DataModule` 注册）:
+`TencentQuoteAdapter` → `SinaQuoteAdapter` → `DbKLineAdapter` → `TickFlowKLineAdapter` → `SinaKLineAdapter` → `YahooKLineAdapter` → `MootdxKLineAdapter` → `CailianPressNewsAdapter` → `EastMoneyNewsAdapter` → `GubaSentimentAdapter` → `EastMoneyFundamentalsAdapter` → `FundFlowAdapter` → `VolumePriceFundFlowAdapter` → `SignalDataAdapter` → `CninfoAnnouncementAdapter` → `InfowayFundamentalsAdapter` → `InfowayMarketSentimentAdapter` → `FuyaoDataAdapter` → `DabanAdapter`
 
-注意: `XueqiuSentimentAdapter` 已移除（雪球公开 API 永久关闭，全部接口 404）。
+注意: `XueqiuSentimentAdapter` 已移除（雪球公开 API 永久关闭，全部接口 404）。`NewsCacheAdapter`/`FundamentalsCacheAdapter` 已移除——回测/历史模式（asOfDate）由 `TopicCache.isFresh` 直接判定缓存可用，不再触发 live fetch（防未来数据泄漏），本地缓存读取统一走 `store/` 下 TopicCache 实现。
 
-**直连客户端:** `TencentQuoteClient`, `MootdxClient`, `BaiduKLineClient`, `UsQuoteClient`, `UsKLineClient`, `HkQuoteClient`, `HkKLineClient`, `NewsClient`, `FundFlowClient`, `FundFlowDetailClient`, `FundamentalsClient`, `CailianPressClient`, `SignalDataClient`, `CninfoClient`, `InfowayClient`, `FuyaoClient`, `DabanClient`, `HotStocksClient`, `SinaOptionClient`, `TickFlowClient`。
+**直连客户端:** `TencentQuoteClient`, `MootdxClient`, `BaiduKLineClient`, `UsQuoteClient`, `UsKLineClient`, `HkQuoteClient`, `HkKLineClient`, `NewsClient`, `FundFlowClient`, `FundamentalsClient`, `CailianPressClient`, `SignalDataClient`, `CninfoClient`, `InfowayClient`, `FuyaoClient`, `DabanClient`, `HotStocksClient`, `TickFlowClient`。
 
 **持久化：**
 - **KLineStore**: 二进制，`~/.jujin-agent/market/kline/{M}/{code}.bin`，56 字节/条
@@ -167,7 +167,7 @@ DAG 定义在 `graphs/stock-diagnosis.json`（39 节点），通过 `GraphSpec.f
 
 ### CLI
 
-picocli CLI（`Fa.java`，`Fa.java` 内 `@Command(version="0.0.13")`）— 39 个子命令: `diag|d`、`quote|q`、`kline|k`、`indicator|i`、`search|s`、`watchlist|w`、`portfolio|pf`（嵌套 `execute|x`）、`overview`、`screen`、`score`、`pc-factor|pcf`、`pc-tech|pct`、`pc-ready|pcrd`、`pc-status|pcs`、`pc-reset|pcr`、`backtest|b`、`compare`、`sentiment`、`alerts`、`collect`、`pulse`、`dag`、`datafeed|df`、`status`、`metrics`、`scheduler`、`memory|mem`（嵌套 `list/show/reflect/delete`）、`history|hist`（嵌套 `range`）、`rerun`、`trend`、`report`、`batch`、`latest`、`health-all`、`stats`、`recent`、`sector`（嵌套 `trend/acc`）、`profile`（嵌套 `get/update/guidance-*`）、`data`（嵌套 `stats/freshness`）。
+picocli CLI（`Fa.java`，`Fa.java` 内 `@Command(version="0.0.15")`）— 39 个子命令: `diag|d`、`quote|q`、`kline|k`、`indicator|i`、`search|s`、`watchlist|w`、`portfolio|pf`（嵌套 `execute|x`）、`overview`、`screen`、`score`、`strategy`（嵌套 `check`，`--full` 完整自检）、`pc-factor|pcf`、`pc-tech|pct`、`pc-ready|pcrd`、`pc-status|pcs`、`pc-reset|pcr`、`backtest|b`、`compare`、`sentiment`、`alerts`、`collect`、`pulse`、`dag`、`datafeed|df`、`status`、`metrics`、`scheduler`、`memory|mem`（嵌套 `list/show/reflect/delete`）、`history|hist`（嵌套 `range`）、`rerun`、`trend`、`report`、`batch`、`latest`、`stats`、`recent`、`sector`（嵌套 `trend/acc`）、`profile`（嵌套 `get/update/guidance-*`）、`data`（嵌套 `stats/freshness`）。
 
 ### 前端
 
@@ -197,7 +197,7 @@ Vue 3 + TS + Vite 8。依赖: naive-ui ^2.44, lightweight-charts ^5.2, pinia ^3.
 `GET /api/quote/{code}`、`GET /api/quotes/batch`、`GET /api/quote/{code}/kline`、`GET /api/screen`、`POST /api/data/collect`、`GET /api/data/stats`、`GET /api/data/freshness`、`POST /api/data/backfill`（含 `GET /api/data/backfill/progress`、`DELETE /api/data/backfill`）、`GET /api/data/readiness`、`GET /api/sectors/trend`、`GET /api/sectors/acceleration`、`GET/POST /api/alerts`、`GET /api/alerts/remove`、`GET/POST /api/watchlist/{market}`、`/api/us/quote|quotes/batch|watchlist|kline|indicator`、`/api/cn/indicator/{code}/{name}`、`/api/hk/quote|quotes/batch|watchlist|kline|indicator`。
 
 **诊断/量化/运维**（`web/handler/Analysis*Handlers`）— 诊断 CN/US/HK（均带 `/stream`）:
-`GET /api/search`、`GET /api/memory`、`GET/DELETE /api/memory/{code}`、`POST /api/memory/{code}/reflect`、`GET /api/analysis/{code}`、`GET /api/analysis/{code}/stream`、`GET /api/analysis/{code}/latest|trend|report|history`、`POST /api/analysis/{code}/rerun`、`GET /api/analysis/history|stats|latest`、`GET /api/analysis/batch/{market}`、`POST /api/analysis/batch/status`、`GET /api/analysis/health`、`GET /api/health/all`、`GET /api/us/analysis/{ticker}[+ /stream]`、`GET /api/hk/analysis/{code}[+ /stream]`、`GET /api/compare`、`GET /api/sentiment/{market}`、`GET /api/pulse/{code}`、`GET /api/watchlist/overview/{market}`、`GET /api/portfolio`、`POST /api/portfolio/execute`、`GET /api/dag`、`GET /api/datafeed`（支持 `?detail=adapters`）、`GET /api/strategy/score/{code}`、`GET /api/precompute/readiness|status|tech-status`、`POST /api/precompute/factor|tech|reset|reset/tech`、`GET /api/scheduler`、`POST /api/scheduler/{id}/run`。
+`GET /api/search`、`GET /api/memory`、`GET/DELETE /api/memory/{code}`、`POST /api/memory/{code}/reflect`、`GET /api/analysis/{code}`、`GET /api/analysis/{code}/stream`、`GET /api/analysis/{code}/latest|trend|report|history`、`POST /api/analysis/{code}/rerun`、`GET /api/analysis/history|stats|latest`、`GET /api/analysis/batch/{market}`、`POST /api/analysis/batch/status`、`GET /api/analysis/health`、`GET /api/health/all`、`GET /api/us/analysis/{ticker}[+ /stream]`、`GET /api/hk/analysis/{code}[+ /stream]`、`GET /api/compare`、`GET /api/sentiment/{market}`、`GET /api/pulse/{code}`、`GET /api/watchlist/overview/{market}`、`GET /api/portfolio`、`POST /api/portfolio/execute`、`GET /api/dag`、`GET /api/datafeed`（支持 `?detail=adapters`）、`GET /api/strategy/score/{code}`、`GET /api/strategy/health`（`?mode=quick|full` 策略自检）、`GET /api/precompute/readiness|status|tech-status`、`POST /api/precompute/factor|tech|reset|reset/tech`、`GET /api/scheduler`、`POST /api/scheduler/{id}/run`。
 
 策略回测：
 - `POST /api/backtest/run` — 策略回测（`?strategy=momentum|value|garp|aigu|multi` 等）

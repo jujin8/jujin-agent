@@ -116,7 +116,9 @@ public final class TickFlowClient {
             List<TickFlowKLine> bars = new ArrayList<>(n);
             for (int i = 0; i < n; i++) {
                 long epochMs = timestamps.getLong(i);
-                LocalDate date = Instant.ofEpochMilli(epochMs).atZone(UTC).toLocalDate();
+                // TickFlow 免费源 bar 日期滞后真实交易日 1 天（含周末 bar，实为下一交易日数据）：
+                // 工作日 bar 滞后 1 天、周末 bar 承载下一交易日数据，统一 +1 校准后即真实交易日序列。
+                LocalDate date = Instant.ofEpochMilli(epochMs).atZone(UTC).toLocalDate().plusDays(1);
                 bars.add(new TickFlowKLine(
                     date,
                     bd(opens, i), bd(highs, i), bd(lows, i), bd(closes, i),

@@ -278,7 +278,7 @@ public final class DataBackfillService {
         }
 
         // 优先直连 mootdx 深拉历史（覆盖到 sinceDate，分页最多 24000 根）——
-        // 适配器链的 MootdxKLineAdapter 固定只拉 120 根（实时诊断深度），
+        // 适配器链的 MootdxKLineAdapter 只拉最近 800 根（实时诊断深度），
         // 无法满足历史回填（2025-01 起需 ~400 根）。失败再走 DataFeed 链兜底。
         if (sinceDate != null) {
             try {

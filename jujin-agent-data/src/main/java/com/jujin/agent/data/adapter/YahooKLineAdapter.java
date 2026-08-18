@@ -35,7 +35,7 @@ public final class YahooKLineAdapter implements SourceAdapter {
 
     @Override
     public List<DataItem> fetch(DataTopic topic, String code, Market market) throws Exception {
-        var bars = client.fetchHk(code, "6mo");
+        var bars = client.fetchHk(code, "2y");
         if (bars.isEmpty()) return List.of();
         // Persist daily K-line to local store
         if (klineStore != null) {

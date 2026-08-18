@@ -1,5 +1,6 @@
 package com.jujin.agent.data;
 
+import com.jujin.agent.data.adapter.DbKLineAdapter;
 import com.jujin.agent.data.db.KlineStore;
 import com.jujin.agent.data.model.DataItem;
 import com.jujin.agent.data.model.DataTopic;
@@ -11,6 +12,7 @@ import java.time.LocalDate;
 import java.time.temporal.ChronoUnit;
 import java.util.Collections;
 import java.util.List;
+import java.util.Set;
 
 /**
  * 统一数据服务 — 消费端只需声明需要什么数据，数据层负责本地检索、过期判断、自动补充和持久化。
@@ -32,29 +34,20 @@ public final class DataServiceImpl implements DataService {
     private final KlineStore klineStore;
     private final DataFeed dataFeed;
     private final TencentQuoteClient quoteClient;
-    private final MootdxClient mootdxClient;
     private final BaiduKLineClient baiduKLineClient;
-    private final UsKLineClient usKLineClient;
-    private final HkKLineClient hkKLineClient;
     private final StockInfoIndex stockInfoIndex;
     private final StockInfoEnricher stockInfoEnricher;
 
     public DataServiceImpl(@Inject KlineStore klineStore,
                        @Inject DataFeed dataFeed,
                        @Inject TencentQuoteClient quoteClient,
-                       @Inject MootdxClient mootdxClient,
                        @Inject BaiduKLineClient baiduKLineClient,
-                       @Inject UsKLineClient usKLineClient,
-                       @Inject HkKLineClient hkKLineClient,
                        @Inject StockInfoIndex stockInfoIndex,
                        @Inject StockInfoEnricher stockInfoEnricher) {
         this.klineStore = klineStore;
         this.dataFeed = dataFeed;
         this.quoteClient = quoteClient;
-        this.mootdxClient = mootdxClient;
         this.baiduKLineClient = baiduKLineClient;
-        this.usKLineClient = usKLineClient;
-        this.hkKLineClient = hkKLineClient;
         this.stockInfoIndex = stockInfoIndex;
         this.stockInfoEnricher = stockInfoEnricher;
     }
@@ -176,32 +169,37 @@ public final class DataServiceImpl implements DataService {
     /**
      * 从外部采集 K 线并持久化，返回新增条数。
      *
-     * <p>CN 日线：Mootdx → Baidu 兜底；CN 周/月线：由日线派生聚合；
-     * US/HK：直连客户端（Yahoo 源）。修复：此前 US/HK/周月线路径恒返回 0
-     * 且只走不落盘的 collect，导致 getKLine 刷新后仍返回旧数据。
+     * <p>统一走 DataFeed 适配器优先级链 + 健康感知路由（与 DataBackfillService 同一入口）：
+     * <ul>
+     *   <li>CN: TickFlow → Mootdx（800 根原生日/周/月线）</li>
+     *   <li>US: TickFlow → Sina（250 根，周/月线聚合）</li>
+     *   <li>HK: TickFlow → Yahoo（2y）</li>
+     * </ul>
+     * 排除 db-kline：否则本地有窗口内数据链就停在缓存，网络刷新永不执行。
+     * 全部适配器失败后 CN 兜底：Baidu HTTP（日线）/ 本地日线派生（周/月线）。
+     * 适配器自身负责持久化到 KlineStore（upsert 按日期去重合并）。
      */
     private int fetchAndStoreKLine(String code, Market market, KlineStore.Period period) {
+        DataTopic topic = switch (period) {
+            case WEEKLY -> DataTopic.KLINE_WEEKLY;
+            case MONTHLY -> DataTopic.KLINE_MONTHLY;
+            default -> DataTopic.KLINE_DAILY;
+        };
+        var items = dataFeed.fetch(topic, code, market, Set.of(DbKLineAdapter.NAME));
+        if (!items.isEmpty()) return items.size();
+
         if (market == Market.CN) {
             if (period == KlineStore.Period.DAILY) {
-                try {
-                    var fetched = mootdxClient.kline(code, MootdxClient.Period.DAILY, 300);
-                    if (fetched != null && !fetched.isEmpty()) {
-                        return klineStore.upsert(fetched, code, market, period);
-                    }
-                } catch (Exception e) {
-                    LOG.warn("Mootdx K-line fetch failed for {}: {}", code, e.getMessage());
-                }
-                // Mootdx 失败 → Baidu HTTP 兜底（与回填一致）
+                // 全部适配器失败 → Baidu HTTP 兜底（与回填一致）
                 try {
                     var bars = baiduKLineClient.fetch(code);
-                    if (bars != null && !bars.isEmpty()) {
+                    if (bars != null && !bars.isEmpty())
                         return klineStore.upsert(bars, code, market, period);
-                    }
                 } catch (Exception e) {
                     LOG.warn("Baidu K-line fallback failed for {}: {}", code, e.getMessage());
                 }
             } else {
-                // 周/月线：由日线派生聚合（与 DataBackfillService.derivePeriodFromDaily 一致）
+                // 周/月线兜底：从本地日线派生聚合
                 try {
                     var daily = klineStore.query(code, market, KlineStore.Period.DAILY,
                         LocalDate.now().minusDays(1000), LocalDate.now());
@@ -220,27 +218,6 @@ public final class DataServiceImpl implements DataService {
                     LOG.warn("Derive {} K-line failed for {}: {}", period, code, e.getMessage());
                 }
             }
-            return 0;
-        }
-        if (market == Market.US) {
-            try {
-                var bars = usKLineClient.fetch(code);
-                if (bars != null && !bars.isEmpty())
-                    return klineStore.upsert(bars, code, market, period);
-            } catch (Exception e) {
-                LOG.warn("US K-line fetch failed for {}: {}", code, e.getMessage());
-            }
-            return 0;
-        }
-        if (market == Market.HK) {
-            try {
-                var bars = hkKLineClient.fetchHk(code, "2y");
-                if (bars != null && !bars.isEmpty())
-                    return klineStore.upsert(bars, code, market, period);
-            } catch (Exception e) {
-                LOG.warn("HK K-line fetch failed for {}: {}", code, e.getMessage());
-            }
-            return 0;
         }
         return 0;
     }

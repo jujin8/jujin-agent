@@ -110,6 +110,8 @@ public final class FinDataStore {
 
     private void ensureTable() {
         db.execute(DDL);
+        // 兼容旧版本创建的表（缺 announce_date 列）：幂等补列
+        db.execute("ALTER TABLE fin_data ADD COLUMN IF NOT EXISTS announce_date DATE");
         db.execute("CREATE INDEX IF NOT EXISTS idx_fin_code ON fin_data(code)");
         db.execute("CREATE INDEX IF NOT EXISTS idx_fin_date ON fin_data(report_date)");
     }

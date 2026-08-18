@@ -16,34 +16,30 @@ import java.util.Map;
 /**
  * Typed API client for the jujin-agent backend.
  * Each method returns strongly-typed DTO Records instead of raw JSON strings.
+ *
+ * <p>复用 {@link Fa} 的共享 HttpClient 与可配置 base URL（{@code FA_API_URL} 或 {@code -u/--url}），
+ * 避免双连接池与双 base 解析漂移。
  */
 public final class ApiClient {
-
-    private static final HttpClient HTTP = HttpClient.newBuilder()
-        .connectTimeout(Duration.ofSeconds(10)).build();
 
     private ApiClient() {}
 
     // ── HTTP helpers ──────────────────────────────────────────────
 
-    /** Base URL for API calls, read from FA_API_URL env or default. */
-    private static final String API_BASE = System.getenv().getOrDefault(
-        "FA_API_URL", "http://localhost:8080/api");
-
-    public static String get(String path) { return call(path, "GET", null); }
-    public static String post(String path) { return call(path, "POST", null); }
+    static String get(String path) { return call(path, "GET", null); }
+    static String post(String path) { return call(path, "POST", null); }
 
     static String call(String path, String method, Integer timeoutMs) {
         try {
             int t = timeoutMs != null ? timeoutMs : 180_000;
             var req = HttpRequest.newBuilder()
-                .uri(URI.create(API_BASE + path))
+                .uri(URI.create(Fa.apiBase + path))
                 .timeout(Duration.ofMillis(t));
             if ("POST".equals(method)) req = req.POST(HttpRequest.BodyPublishers.noBody());
             else if ("PUT".equals(method)) req = req.PUT(HttpRequest.BodyPublishers.noBody());
             else if ("DELETE".equals(method)) req = req.DELETE();
             else req = req.GET();
-            var resp = HTTP.send(req.build(), HttpResponse.BodyHandlers.ofString());
+            var resp = Fa.HTTP.send(req.build(), HttpResponse.BodyHandlers.ofString());
             if (resp.statusCode() == 503) return null;
             if (resp.statusCode() >= 400) {
                 String body = resp.body();
@@ -53,7 +49,7 @@ public final class ApiClient {
             }
             return resp.body();
         } catch (java.net.ConnectException e) {
-            System.err.println("错误: 无法连接后端 — " + API_BASE.replace("/api",""));
+            System.err.println("错误: 无法连接后端 — " + Fa.apiBase.replace("/api",""));
             return null;
         } catch (Exception e) {
             System.err.println("错误: " + e.getMessage());
@@ -297,52 +293,6 @@ public final class ApiClient {
     }
 
 
-    // ── Sector ─────────────────────────────────────────────────
-
-    public record SectorItem(String date, String name, double changePct, double score) {}
-
-
-
-    private static List<SectorItem> parseSectorList(String json, String key) {
-        try {
-            var root = JsonUtils.parseObject(json);
-            var arr = root != null ? root.getArray(key) : null;
-            if (arr == null) return List.of();
-            var list = new ArrayList<SectorItem>(arr.size());
-            for (int i = 0; i < arr.size(); i++) {
-                var o = arr.getObject(i);
-                if (o == null) continue;
-                list.add(new SectorItem(
-                    nvl(o.getString("date")), nvl(o.getString("name")),
-                    ndv(o.getDouble("changePct")), ndv(o.getDouble("score"))));
-            }
-            return list;
-        } catch (Exception e) { return List.of(); }
-    }
-
-    // ── Sentiment ──────────────────────────────────────────────
-
-    public record SentimentResult(double overall, int count, String signal) {}
-
-    public static SentimentResult sentiment(String market) {
-        var json = get("/sentiment/" + market);
-        if (json == null) return null;
-        try {
-            var o = JsonUtils.parseObject(json);
-            if (o == null) return null;
-            return new SentimentResult(
-                ndv(o.getDouble("overall")), nvlInt(o.getInt("count")),
-                nvl(o.getString("signal")));
-        } catch (Exception e) { return null; }
-    }
-
-    // ── Backtest ───────────────────────────────────────────────
-
-    public record BacktestMetrics(double totalReturn, double annualizedReturn,
-                                   double benchmarkReturn, double sharpe,
-                                   double maxDrawdown, double winRate) {}
-
-
     // ── Memory/Reflection ──────────────────────────────────────
 
     public record MemoryItem(String code, String investStyle, String decision,
@@ -370,29 +320,6 @@ public final class ApiClient {
                     nvl(it.getString("decision")), nvlInt(it.getInt("confidence")),
                     nvl(it.getString("date")), it.getBoolean("pending") != null && it.getBoolean("pending"),
                     nvl(it.getString("rawReturn")), nvl(it.getString("reflection"))));
-            }
-            return list;
-        } catch (Exception e) { return List.of(); }
-    }
-
-    // ── DataFeed status ────────────────────────────────────────
-
-    public record DataFeedStatus(String topic, int adapters, String bestSource) {}
-
-    public static List<DataFeedStatus> dataFeedHealth() {
-        var json = get("/datafeed?detail=adapters");
-        if (json == null) return List.of();
-        try {
-            var o = JsonUtils.parseObject(json);
-            var arr = o != null ? o.getArray("adapters") : null;
-            if (arr == null) return List.of();
-            var list = new ArrayList<DataFeedStatus>(arr.size());
-            for (int i = 0; i < arr.size(); i++) {
-                var a = arr.getObject(i);
-                if (a == null) continue;
-                list.add(new DataFeedStatus(
-                    nvl(a.getString("topic")), nvlInt(a.getInt("adapterCount")),
-                    nvl(a.getString("bestSource"))));
             }
             return list;
         } catch (Exception e) { return List.of(); }
@@ -531,42 +458,7 @@ public final class ApiClient {
         return list;
     }
 
-    // ── Indicator ─────────────────────────────────────────────
-
-    public record IndicatorResult(String name, List<String> labels, List<Double> values) {}
-
-    public static IndicatorResult indicator(String code, String name, String market) {
-        var prefix = "CN".equals(market) ? "/cn" : "/" + market.toLowerCase();
-        var json = get(prefix + "/indicator/" + code + "/" + name);
-        if (json == null) return null;
-        try {
-            var o = JsonUtils.parseObject(json);
-            var labels = new ArrayList<String>(); var vals = new ArrayList<Double>();
-            var la = o.getArray("labels"); if (la != null) for (int i=0;i<la.size();i++) labels.add(la.getString(i));
-            var va = o.getArray("values"); if (va != null) for (int i=0;i<va.size();i++) vals.add(ndv(va.getDouble(i)));
-            return new IndicatorResult(nvl(o.getString("name")), labels, vals);
-        } catch (Exception e) { return null; }
-    }
-
-    // ── Portfolio ─────────────────────────────────────────────
-
-    public record PortfolioHolding(String code, String name, double shares, double avgCost,
-                                     double price, double returnPct, double weight) {}
-
-    public static List<PortfolioHolding> portfolio() {
-        var json = get("/portfolio");
-        if (json == null) return List.of();
-        var list = new ArrayList<PortfolioHolding>();
-        var holdings = array(json, "holdings");
-        for (var o : holdings) list.add(new PortfolioHolding(
-            nvl(o.getString("code")), nvl(o.getString("name")),
-            ndv(o.getDouble("shares")), ndv(o.getDouble("avgCost")),
-            ndv(o.getDouble("price")), ndv(o.getDouble("returnPct")),
-            ndv(o.getDouble("weight"))));
-        return list;
-    }
-
-    // ── Watchlist overview ────────────────────────────────────
+    // ── K-line ───────────────────────────────────────────────
 
     public record OverviewStock(String code, String name, double price, double changePct,
                                   double pe, String decision, int confidence) {}
@@ -583,40 +475,7 @@ public final class ApiClient {
         return list;
     }
 
-    // ── Screen ────────────────────────────────────────────────
-
-    public record ScreenSignal(String code, String name, String signal, double score, String reason) {}
-
-    public static List<ScreenSignal> screen() {
-        var json = get("/screen");
-        if (json == null) return List.of();
-        var list = new ArrayList<ScreenSignal>();
-        for (var o : array(json, null)) list.add(new ScreenSignal(
-            nvl(o.getString("code")), nvl(o.getString("name")),
-            nvl(o.getString("signal")), ndv(o.getDouble("score")),
-            nvl(o.getString("reason"))));
-        return list;
-    }
-
-    // ── Pulse ─────────────────────────────────────────────────
-
-    public static String pulse(String code) {
-        var json = get("/pulse/" + code);
-        return json;
-    }
-
-    // ── DAG ───────────────────────────────────────────────────
-
-    public static String dag() { return get("/dag"); }
-
-    // ── DataFeed ──────────────────────────────────────────────
-
-
-    // ── Status ────────────────────────────────────────────────
-
-    public static String status() { return call("/analysis/health", "GET", 5000); }
-
-    // ── Metrics ───────────────────────────────────────────────
+    // ── Watchlist overview ────────────────────────────────────
 
     public record SysMetrics(long diagnosisTotal, long diagnosisSuccess, long diagnosisFailed,
                               long tokensUsed, String estimatedCost) {}
@@ -655,78 +514,6 @@ public final class ApiClient {
             } catch (Exception e) { return List.of(); }
         }
         return memoryList();
-    }
-
-
-
-    // ── History ───────────────────────────────────────────────
-
-    public record HistoryEntry(String code, String date, String decision,
-                                int confidence, double rawReturn) {}
-
-    public static List<HistoryEntry> history(String code, int limit) {
-        var path = code != null ? "/analysis/" + code + "/history?limit=" + limit
-            : "/analysis/history?limit=" + limit;
-        var json = get(path);
-        if (json == null) return List.of();
-        var list = new ArrayList<HistoryEntry>();
-        var key = code != null ? "entries" : "results";
-        for (var o : array(json, key)) list.add(new HistoryEntry(
-            nvl(o.getString("code")), nvl(o.getString("date")),
-            nvl(o.getString("decision")), nvlInt(o.getInt("confidence")),
-            ndv(o.getDouble("rawReturn"))));
-        return list;
-    }
-
-    public static DiagResult rerun(String code) {
-        var json = post("/analysis/" + code + "/rerun");
-        return parseDiagResult(json);
-    }
-
-    // ── Trend ─────────────────────────────────────────────────
-
-    public static String trend(String code) { return get("/analysis/" + code + "/trend"); }
-
-    // ── Health-all ────────────────────────────────────────────
-
-
-    // ── Stats ─────────────────────────────────────────────────
-
-
-    // ── Recent ────────────────────────────────────────────────
-
-    public static List<HistoryEntry> recent(int limit) {
-        return history(null, limit);
-    }
-
-    // ── Data stats ────────────────────────────────────────────
-
-    public record DataStats(String code, int bars, String storePath) {}
-
-
-    // ── Data freshness ────────────────────────────────────────
-
-
-    // ── Collect ───────────────────────────────────────────────
-
-
-    // ── Profile ───────────────────────────────────────────────
-
-
-    // ── Backtest latest ───────────────────────────────────────
-
-
-    // ── Health ─────────────────────────────────────────────────
-
-    public static boolean health() {
-        try {
-            var req = HttpRequest.newBuilder()
-                .uri(URI.create(API_BASE.replace("/api", "/healthz")))
-                .timeout(Duration.ofSeconds(5))
-                .GET().build();
-            var resp = HTTP.send(req, HttpResponse.BodyHandlers.ofString());
-            return resp.statusCode() == 200;
-        } catch (Exception e) { return false; }
     }
 
     // ── Internal ───────────────────────────────────────────────

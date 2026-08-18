@@ -26,4 +26,4 @@ dependency-reduced-pom.xml
 .reasonix/
 reasonix.toml
 auto
-store/
+/store/

@@ -171,7 +171,7 @@ public final class MootdxClient {
         List<KLineEntry> entries = new ArrayList<>(Math.min(count, 800));
         int preDiffBase = 0;
 
-        for (int i = 0; i < count && buf.remaining() >= 20; i++) {
+        for (int i = 0; i < count && buf.remaining() >= 16; i++) {
             try {
                 // Date: 4 bytes, YYYYMMDD integer (daily/weekly/monthly K-line)
                 int zipDay = buf.getInt();
@@ -185,9 +185,10 @@ public final class MootdxClient {
                 int priceHighDiff  = readPrice(buf);
                 int priceLowDiff   = readPrice(buf);
 
-                // Volume + Amount: unsigned 32-bit
-                long volume = Integer.toUnsignedLong(buf.getInt());
-                long amount = Integer.toUnsignedLong(buf.getInt());
+                // Volume + Amount: 32-bit floats (TDX 协议实为 float32，按 int32 读会得到
+                // ~1.2e9 垃圾值——如 0x48835220 即 float 268946.0)
+                long volume = Math.round(buf.getFloat());
+                long amount = Math.round(buf.getFloat());
 
                 // Decode diff → absolute price (×1000)
                 double open  = (preDiffBase + priceOpenDiff) / 1000.0;

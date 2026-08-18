@@ -17,7 +17,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
-@Command(name = "fa", version = "0.0.15",
+@Command(name = "fa", version = "0.0.17",
          description = "jujin-agent CLI — multi-market stock analysis",
          subcommands = {
              Fa.Diagnose.class, Fa.Quote.class, Fa.KLine.class,
@@ -28,7 +28,7 @@ import java.util.Map;
              Fa.DataFeed.class, Fa.Status.class, Fa.Metrics.class,
              Fa.Memory.class, Fa.History.class, Fa.ReRun.class,
              Fa.Sector.class, Fa.Trend.class, Fa.Report.class,
-             Fa.Batch.class, Fa.Latest.class, Fa.HealthAll.class,
+             Fa.Batch.class, Fa.Latest.class,
              Fa.AnalysisStats.class, Fa.Recent.class,
              Fa.Profile.class, Fa.Data.class,
              Fa.Score.class,
@@ -260,6 +260,41 @@ public class Fa implements Runnable {
         }
     }
 
+    /** 策略插件自检 — fa strategy check [--full]。 */
+    @Command(name = "strategy", description = "策略插件自检",
+             subcommands = {StrategyCheck.class})
+    static class Strategy implements Runnable {
+        @Override public void run() { new StrategyCheck().run(); }
+    }
+
+    static class StrategyCheck implements Runnable {
+        @CommandLine.Option(names = {"-f", "--full"}, description = "完整自检（强制重跑，分钟级）")
+        boolean full;
+        @Override public void run() {
+            String json = get("/strategy/health" + (full ? "?mode=full" : ""));
+            if (json == null) return;
+            if (json.contains("\"error\"")) { err(json); return; }
+            String mode = extractStr(json, "mode");
+            println(CYAN + BOLD + "━━━ 策略自检 (" + mode + ") ━━━" + RESET);
+            String disabled = extractArrayStr(json, "disabled");
+            if (!disabled.isEmpty() && !disabled.equals("[]")) {
+                println(RED + "已禁用: " + disabled + RESET);
+            }
+            String strategiesStr = between(json, "\"strategies\":{", "}}");
+            for (String s : strategiesStr.split("\\},\"") ) {
+                if (s.isBlank()) continue;
+                String id = s.substring(0, s.indexOf("\":{"));
+                String status = between(s, "\"status\":\"", "\"");
+                String warns = between(s, "\"warnings\":[", "]");
+                String errors = between(s, "\"errors\":[", "]");
+                String color = "ok".equals(status) ? GREEN : "warning".equals(status) ? YELLOW : RED;
+                println("  " + id + "  " + color + status + RESET);
+                if (!warns.isEmpty() && !warns.equals("[]")) println(YELLOW + "    警告: " + warns + RESET);
+                if (!errors.isEmpty() && !errors.equals("[]")) println(RED + "    错误: " + errors + RESET);
+            }
+        }
+    }
+
     @Command(name = "overview", description = "自选概览（含实时行情）")
     static class Overview implements Runnable {
         @CommandLine.Parameters(paramLabel = "MARKET") String market;
@@ -290,8 +325,7 @@ public class Fa implements Runnable {
         }
     }
 
-    @Command(name = "score", description = "单只股票多策略评分 + 因子明细",
-             helpCommand = true)
+    @Command(name = "score", description = "单只股票多策略评分 + 因子明细")
     static class Score implements Runnable {
         @CommandLine.Parameters(paramLabel = "CODE", description = "股票代码") String code;
         @CommandLine.Option(names = {"-s", "--strategy"},
@@ -882,10 +916,6 @@ public class Fa implements Runnable {
     static class Collect implements Runnable {
         @CommandLine.Option(names = {"-c", "--code"}, description = "单只股票代码")
         String code;
-        @CommandLine.Option(names = {"--stats"}, description = "查看采集统计")
-        boolean stats;
-        @CommandLine.Option(names = {"--freshness"}, description = "查看数据新鲜度")
-        boolean freshness;
         @CommandLine.Option(names = {"--backfill"}, description = "启动全量数据预拉取")
         boolean backfill;
         @CommandLine.Option(names = {"--phases"}, description = "预拉取阶段: stock_info,kline_daily,fundamentals,news,fundflow (默认全部)")
@@ -897,24 +927,6 @@ public class Fa implements Runnable {
         @CommandLine.Option(names = {"--backfill-status"}, description = "查看预拉取进度")
         boolean backfillStatus;
         @Override public void run() {
-            if (stats) {
-                String json = get("/data/stats");
-                if (json == null) return;
-                println(BOLD + "━━━ K线统计 ━━━" + RESET);
-                println("股票:     " + extractStr(json, "code"));
-                println("K线条数:  " + extractStr(json, "bars"));
-                println("存储路径: " + extractStr(json, "storePath"));
-                return;
-            }
-            if (freshness) {
-                String json = get("/data/freshness");
-                if (json == null) return;
-                println(BOLD + "━━━ 数据新鲜度 ━━━" + RESET);
-                println("股票:     " + extractStr(json, "code"));
-                println("新鲜:     " + extractStr(json, "fresh"));
-                println("最新K线:  " + extractStr(json, "latestKLine") + "  (今天: " + extractStr(json, "today") + ")");
-                return;
-            }
             if (backfillStatus) {
                 String json = get("/data/backfill/progress");
                 if (json == null) return;
@@ -1397,23 +1409,6 @@ public class Fa implements Runnable {
             var r = ApiClient.diagnoseLatest(code);
             if (r == null) { println(YELLOW + "无诊断记录" + RESET); return; }
             displayDiagnosis(r);
-        }
-    }
-
-    @Command(name = "health-all", description = "系统综合健康状态")
-    static class HealthAll implements Runnable {
-        @Override public void run() {
-            String json = get("/health/all");
-            if (json == null) { println(RED + "服务不可用" + RESET); return; }
-            println(BOLD + "━━━ 系统综合健康 ━━━" + RESET);
-            // 后端返回扁平结构 {server, kline_store, news_cn}
-            for (String k : new String[] {"server", "kline_store", "news_cn"}) {
-                String status = extractStr(json, k);
-                if (!status.isEmpty()) {
-                    String color = "ok".equals(status) ? GREEN : RED;
-                    println("  " + color + k + ": " + status + RESET);
-                }
-            }
         }
     }
 
