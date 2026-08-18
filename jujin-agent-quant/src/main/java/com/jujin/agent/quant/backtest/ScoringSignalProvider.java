@@ -675,10 +675,11 @@ public class ScoringSignalProvider implements SignalProvider {
                 if (o == null) continue;
                 Double roe = dbl(o, "roe");
                 Double debt = dbl(o, "debtRatio");
-                // ROE < -10% → 巨亏股,排除
-                if (roe != null && roe < -10) return false;
-                // 负债率 > 80% → 极高杠杆,排除
-                if (debt != null && debt > 80) return false;
+                // ROE < -30% → 巨亏股,排除（E2: -10→-30 放宽 — v6真实披露日下
+                // 更即时的ROE把更多股票排除, 候选池收缩导致选股重构, 放宽回归价格主导）
+                if (roe != null && roe < -30) return false;
+                // 负债率 > 90% → 极高杠杆,排除（E2: 80→90 放宽）
+                if (debt != null && debt > 90) return false;
             }
             return true;
         } catch (Exception e) {
