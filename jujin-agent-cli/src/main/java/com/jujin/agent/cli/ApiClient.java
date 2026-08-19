@@ -470,8 +470,8 @@ public final class ApiClient {
         for (var o : array(json, "stocks")) list.add(new OverviewStock(
             nvl(o.getString("code")), nvl(o.getString("name")),
             ndv(o.getDouble("price")), ndv(o.getDouble("changePct")),
-            ndv(o.getDouble("pe")), nvl(o.getString("decision")),
-            nvlInt(o.getInt("confidence"))));
+            ndv(o.getDouble("pe")), nvl(o.getString("lastDecision")),
+            0));
         return list;
     }
 
@@ -507,7 +507,7 @@ public final class ApiClient {
             try {
                 var o = JsonUtils.parseObject(json);
                 return o != null ? List.of(new MemoryItem(
-                    nvl(o.getString("code")), nvl(o.getString("investStyle")),
+                    firstNonBlank(o.getString("ticker"), o.getString("code")), nvl(o.getString("investStyle")),
                     nvl(o.getString("decision")), nvlInt(o.getInt("confidence")),
                     nvl(o.getString("date")), o.getBoolean("pending") != null && o.getBoolean("pending"),
                     nvl(o.getString("rawReturn")), nvl(o.getString("reflection")))) : List.of();

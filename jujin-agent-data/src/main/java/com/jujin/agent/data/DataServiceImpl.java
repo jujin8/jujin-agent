@@ -2,6 +2,7 @@ package com.jujin.agent.data;
 
 import com.jujin.agent.data.adapter.DbKLineAdapter;
 import com.jujin.agent.data.db.KlineStore;
+import com.jujin.agent.data.indicator.TechnicalSummary;
 import com.jujin.agent.data.model.DataItem;
 import com.jujin.agent.data.model.DataTopic;
 import com.jujin.freeway.ioc.annotation.Inject;
@@ -205,11 +206,11 @@ public final class DataServiceImpl implements DataService {
                         LocalDate.now().minusDays(1000), LocalDate.now());
                     if (daily != null && daily.size() >= 20) {
                         if (period == KlineStore.Period.WEEKLY) {
-                            var w = com.jujin.agent.data.indicator.TechnicalSummary.computeWeekly(daily);
+                            var w = TechnicalSummary.computeWeekly(daily);
                             if (w != null && !w.bars().isEmpty())
                                 return klineStore.upsert(w.bars(), code, market, period);
                         } else {
-                            var m = com.jujin.agent.data.indicator.TechnicalSummary.computeMonthly(daily);
+                            var m = TechnicalSummary.computeMonthly(daily);
                             if (m != null && !m.bars().isEmpty())
                                 return klineStore.upsert(m.bars(), code, market, period);
                         }

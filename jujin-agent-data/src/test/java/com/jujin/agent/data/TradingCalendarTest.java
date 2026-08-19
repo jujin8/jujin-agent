@@ -94,4 +94,24 @@ class TradingCalendarTest {
         assertNull(TradingCalendar.adjustToLastTradingDay(null, Market.CN));
         assertNull(TradingCalendar.adjustToNextTradingDay(null, Market.US));
     }
+    @org.junit.jupiter.api.Test
+    void testCnLunarFestivals2028_2029() {
+        // 农历天文历法精确换算：2028 端午 5/28、2028 中秋 10/3（与国庆重叠）、
+        // 2029 端午 6/16、2029 中秋 9/22 — 均应为 CN 休市日
+        assertFalse(TradingCalendar.isTradingDay(LocalDate.of(2028, 5, 28), Market.CN), "2028 端午");
+        assertFalse(TradingCalendar.isTradingDay(LocalDate.of(2028, 10, 3), Market.CN), "2028 中秋(国庆)");
+        assertFalse(TradingCalendar.isTradingDay(LocalDate.of(2029, 6, 16), Market.CN), "2029 端午");
+        assertFalse(TradingCalendar.isTradingDay(LocalDate.of(2029, 9, 22), Market.CN), "2029 中秋");
+        assertTrue(TradingCalendar.isTradingDay(LocalDate.of(2029, 6, 18), Market.CN), "2029-06-18 应开市");
+    }
+
+    @org.junit.jupiter.api.Test
+    void testUsHolidaysIncludeThanksgivingAndLabor() {
+        // 规则生成假日（修复前 US 每年仅 3 个假日）— 2026 感恩节 11/26、劳动节 9/7
+        assertFalse(TradingCalendar.isTradingDay(LocalDate.of(2026, 11, 26), Market.US), "2026 感恩节");
+        assertFalse(TradingCalendar.isTradingDay(LocalDate.of(2026, 9, 7), Market.US), "2026 劳动节");
+        // 周六顺延规则：2026-07-04 是周六 → 周五 7/3 休市
+        assertFalse(TradingCalendar.isTradingDay(LocalDate.of(2026, 7, 3), Market.US), "独立日顺延");
+    }
+
 }

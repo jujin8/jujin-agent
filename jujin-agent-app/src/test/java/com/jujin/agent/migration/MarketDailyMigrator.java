@@ -46,8 +46,9 @@ public final class MarketDailyMigrator {
     }
 
     public static void migrate(Path appDir) throws Exception {
+        // 三库→两库合并后源表（market_context 等）并入 store/fundamentals（修复：旧 precomputed 路径已失效）
         String oldUrl = System.getProperty("migrate.oldUrl",
-            "jdbc:h2:file:" + appDir.resolve("store/precomputed")
+            "jdbc:h2:file:" + appDir.resolve(com.jujin.agent.data.StoragePaths.STORE_FUNDAMENTALS)
                 + ";AUTO_SERVER=TRUE;DB_CLOSE_DELAY=-1;MODE=MySQL;TRACE_LEVEL_FILE=0");
         String marketUrl = System.getProperty("migrate.marketUrl",
             MarketDailyStore.jdbcUrl(appDir));

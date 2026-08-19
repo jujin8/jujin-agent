@@ -21,6 +21,9 @@ import static com.jujin.agent.web.support.AnalysisSerialization.Serialize.decode
  */
 public final class AnalysisOpsHandlers {
 
+    private static final org.slf4j.Logger LOG =
+        org.slf4j.LoggerFactory.getLogger(AnalysisOpsHandlers.class);
+
     private AnalysisOpsHandlers() {}
 
     public static final class Sentiment implements RouteHandler {
@@ -105,7 +108,8 @@ public final class AnalysisOpsHandlers {
                     }
                     overview.add(item);
                 } catch (Exception e) {
-                    overview.add(Map.of("code", code, "error", e.getMessage()));
+                    LOG.warn("Overview failed for {}: {}", code, e.getMessage());
+                    overview.add(Map.of("code", code, "error", "诊断失败"));
                 }
             }
             ctx.sendJson(200, Map.of("market", m.name(), "count", overview.size(), "stocks", overview));

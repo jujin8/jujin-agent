@@ -77,14 +77,14 @@ public final class LimitUpCache extends JsonlCacheBase {
             for (var e : sortedHeat.entrySet()) {
                 if (!first) sb.append(',');
                 first = false;
-                sb.append("[\"").append(escapeJson(e.getKey())).append("\",").append(e.getValue()).append("]");
+                sb.append("[\"").append(com.jujin.agent.data.DataUtils.escapeJson(e.getKey())).append("\",").append(e.getValue()).append("]");
             }
             sb.append("],\"topThemes\":[");
             first = true;
             for (String theme : snap.topThemes()) {
                 if (!first) sb.append(',');
                 first = false;
-                sb.append('"').append(escapeJson(theme)).append('"');
+                sb.append('"').append(com.jujin.agent.data.DataUtils.escapeJson(theme)).append('"');
             }
             sb.append("]}\n");
             return sb.toString();
@@ -114,11 +114,6 @@ public final class LimitUpCache extends JsonlCacheBase {
     }
 
     // ── internal ──────────────────────────────
-
-    private static String escapeJson(String s) {
-        if (s == null) return "";
-        return s.replace("\\", "\\\\").replace("\"", "\\\"");
-    }
 
     private static List<String> parseStringList(com.jujin.freeway.commons.json.JsonObject obj, String key) {
         var arr = obj.getArray(key);

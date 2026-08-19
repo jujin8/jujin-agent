@@ -66,15 +66,20 @@ public final class PipelineContract {
 
         // ── 7 位分析师 ──
         for (var a : AnalystRegistry.ALL) {
+            // 短名 = ROLE 去 "role_" 前缀（"role_market" → "market"）—
+            // 修复：旧实现用 "analyst:" + role() 作 key（analyst:role_market），
+            // 与 consumed()/GraphSetup 注册的短名（analyst:market）不一致 →
+            // nodeContract 查 produced 恒 miss，分析师产出校验整体失效 + 启动 WARN 噪音；
+            // 且 "fundamentals".equals(role()) 恒 false，STRUCTURED_FINANCIALS 从未入表。
+            String shortName = a.role().startsWith("role_") ? a.role().substring(5) : a.role();
             var keys = new HashSet<>(Set.of(
                 KEY.summary(a.role()),
                 KEY.sentiment(a.role()),
                 KEY.confidence(a.role())));
-            // fundamentals 额外产出结构化财务数据
-            if ("fundamentals".equals(a.role())) {
+            if ("fundamentals".equals(shortName)) {
                 keys.add(KEY.STRUCTURED_FINANCIALS);
             }
-            m.put("analyst:" + a.role(), Collections.unmodifiableSet(keys));
+            m.put("analyst:" + shortName, Collections.unmodifiableSet(keys));
         }
 
         // ── 核心节点 ──

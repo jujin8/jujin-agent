@@ -31,9 +31,25 @@ public abstract class AnalystBase implements Analyst {
 
     protected final LlmClient fastLlm;
     protected final DiagnosisMemory memory;
-    protected volatile String mySummary;
-    protected volatile String mySentiment;
-    protected volatile int myConfidence = 50;
+
+    /**
+     * 输出上下文（线程绑定）— 与 SESSION_CTX 对称。
+     *
+     * <p>修复：旧实现 mySummary/mySentiment/myConfidence 是容器单例的实例字段，
+     * 并发诊断在"写字段"与"NodeOutput.put 读回"之间存在跨诊断脏写窗口 —
+     * A 股诊断可能把 B 股的摘要写进 A 的 ctx（低概率跨股结果污染）。
+     * 输出改走 ThreadLocal 后彻底无实例字段。
+     */
+    private static final ThreadLocal<OutputState> OUTPUT_CTX = new ThreadLocal<>();
+
+    /** 当前诊断的输出状态（线程绑定）。 */
+    private static final class OutputState {
+        String summary;
+        String sentiment = "neutral";
+        int confidence = 50;
+    }
+
+    private static OutputState out() { return OUTPUT_CTX.get(); }
 
     /**
      * 每诊断线程绑定的会话上下文（session/store/investStyle）。
@@ -79,10 +95,10 @@ public abstract class AnalystBase implements Analyst {
         this.memory = memory;
     }
 
-    @Override public String summary()  { return mySummary; }
-    @Override public String sentiment() { return mySentiment; }
+    @Override public String summary()  { var o = out(); return o != null ? o.summary : null; }
+    @Override public String sentiment() { var o = out(); return o != null ? o.sentiment : "neutral"; }
     /** Analyst's self-assessed confidence (0-100). */
-    public int confidence() { return myConfidence; }
+    public int confidence() { var o = out(); return o != null ? o.confidence : 50; }
 
     /* ── Template method ────────────────────────────────────── */
 
@@ -98,10 +114,12 @@ public abstract class AnalystBase implements Analyst {
             ctx.<LocalDataStore>getAs(KEY.DATA_STORE),
             ctx.<String>getOrDefault(KEY.INVEST_STYLE_ID, "value"),
             ctx.<LocalDate>getAs(KEY.BACKTEST_DATE)));
+        OUTPUT_CTX.set(new OutputState());
         try {
             analyzeInner(ctx, t0, code, name, market);
         } finally {
             SESSION_CTX.remove();
+            OUTPUT_CTX.remove();
         }
     }
 
@@ -109,22 +127,23 @@ public abstract class AnalystBase implements Analyst {
         LOG.info("{} analyst starting for {}", label(), code);
 
         if (!supportsMarket(market)) {
-            this.mySentiment = "neutral";
-            this.mySummary = skipMessage(market);
+            out().sentiment = "neutral";
+            out().summary = skipMessage(market);
             NodeOutput.put(ctx, this);
             ctx.put(KEY.error(node()), "跳过");
             return;
         }
 
         // ── 分析师缓存：当天同股票已诊断过 → 直接复用（分析师输出与 investStyle 无关）──
-        // 命中后跳过 LLM 调用；仅当缓存存在且内容有效（非"暂不可用"）时复用。
+        // 命中后跳过 LLM 调用。注意：AnalystCache.load 只校验摘要非空 —
+        // 旧版本可能写入过"暂不可用"内容，历史脏缓存会被当日复用（新写入均在成功分支，不会再脏）。
         LocalDate asOfDate = ctx.getAs(KEY.BACKTEST_DATE);
         if (asOfDate == null) asOfDate = LocalDate.now();
         AnalystCache.Entry cached = AnalystCache.load(code, market, node(), asOfDate);
         if (cached != null) {
-            this.mySentiment = cached.sentiment();
-            this.mySummary = cached.summary();
-            this.myConfidence = cached.confidence();
+            out().sentiment = cached.sentiment();
+            out().summary = cached.summary();
+            out().confidence = cached.confidence();
             NodeOutput.put(ctx, this);
             LOG.info("{} analyst reused from cache for {} @{}", label(), code, asOfDate);
             return;
@@ -142,13 +161,13 @@ public abstract class AnalystBase implements Analyst {
             : callLlmOnce(context, name, market);
 
         if (r != null && !isEmptyResult(r)) {
-            this.mySentiment = NodeOutput.nv(r, KEY.LLM_SENTIMENT, "neutral");
-            this.mySummary  = NodeOutput.nv(r, KEY.LLM_SUMMARY, "");
-            if (this.mySummary.isBlank()) {
+            out().sentiment = NodeOutput.nv(r, KEY.LLM_SENTIMENT, "neutral");
+            out().summary  = NodeOutput.nv(r, KEY.LLM_SUMMARY, "");
+            if (out().summary.isBlank()) {
                 // LLM 返回了 JSON 但摘要为空（截断/幻觉空壳）— 按失败处理，不缓存
                 LOG.warn("{} returned empty summary for {} — treating as failure", label(), code);
-                this.mySummary = failMessage();
-                this.myConfidence = 0;
+                out().summary = failMessage();
+                out().confidence = 0;
                 ctx.put(KEY.error(node()), "empty summary");
                 NodeOutput.put(ctx, this);
                 LOG.info("{} analyst done for {} ({} ms)", label(), code, System.currentTimeMillis() - t0);
@@ -156,19 +175,19 @@ public abstract class AnalystBase implements Analyst {
             }
             try {
                 Object c = r.get(KEY.LLM_CONFIDENCE);
-                if (c != null) this.myConfidence = Integer.parseInt(c.toString());
+                if (c != null) out().confidence = Integer.parseInt(c.toString());
             } catch (NumberFormatException ignored) {}
         } else {
-            this.mySentiment = "neutral";
-            this.mySummary  = failMessage();
-            this.myConfidence = 0;
+            out().sentiment = "neutral";
+            out().summary  = failMessage();
+            out().confidence = 0;
             ctx.put(KEY.error(node()), r == null ? "retry exhausted" : "unparseable LLM output");
         }
         NodeOutput.put(ctx, this);
         if (r != null && !isEmptyResult(r)) {
             // 只缓存成功结果（失败态"暂不可用"不缓存，下次重试；
             // 坏输出/空摘要同样不缓存 — 否则"无分析"会污染当日该角色缓存）
-            AnalystCache.save(code, market, node(), asOfDate, mySummary, mySentiment, myConfidence);
+            AnalystCache.save(code, market, node(), asOfDate, out().summary, out().sentiment, out().confidence);
         }
         LOG.info("{} analyst done for {} ({} ms)", label(), code, System.currentTimeMillis() - t0);
     }

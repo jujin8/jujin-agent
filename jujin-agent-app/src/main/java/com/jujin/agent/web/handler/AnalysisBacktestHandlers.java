@@ -22,6 +22,9 @@ import static com.jujin.agent.web.support.AnalysisSerialization.Serialize.decode
  */
 public final class AnalysisBacktestHandlers {
 
+    private static final org.slf4j.Logger LOG =
+        org.slf4j.LoggerFactory.getLogger(AnalysisBacktestHandlers.class);
+
     private AnalysisBacktestHandlers() {}
 
     public static final class Backtest implements RouteHandler {
@@ -82,7 +85,8 @@ public final class AnalysisBacktestHandlers {
                         "winRate", String.format("%.1f%%", stats.winRate() * 100),
                         "avgReturn", String.format("%+.2f%%", stats.avgReturn() * 100)));
                 } catch (Exception e) {
-                    rows.add(Map.of("code", code, "error", e.getMessage()));
+                    LOG.warn("Replay failed for {}: {}", code, e.getMessage());
+                    rows.add(Map.of("code", code, "error", "回测失败"));
                 }
             }
 

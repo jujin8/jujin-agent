@@ -339,7 +339,7 @@ public final class KlineStore {
                     StandardOpenOption.READ, StandardOpenOption.WRITE);
                  var lock = ch.lock()) {
                 long size = ch.size();
-                var incoming = dedupSorted(sanitize(bars, code));
+                var incoming = dedupSorted(sanitize(bars, code, market));
                 if (incoming.isEmpty()) return 0;
 
                 if (size == 0) {
@@ -398,21 +398,26 @@ public final class KlineStore {
     /**
      * 写入质量闸 — 防任意数据源污染（2026-08 事故复盘）：
      * <ul>
-     *   <li>周末 bar：TDX/TickFlow 等源曾把"下一交易日数据"标成周六日，A 股无周末交易</li>
-     *   <li>垃圾 volume：int32 误读 float32 曾产生 ~1.2e9 手；真实日成交恒 &lt; 1 亿手</li>
+     *   <li>周末 bar：TDX/TickFlow 等源曾把"下一交易日数据"标成周六日，三市场周末均休市</li>
+     *   <li>垃圾 volume：int32 误读 float32 曾产生 ~1.2e9 手。
+     *       阈值按市场区分（修复）：CN 单位是"手"（真实日成交恒 &lt; 1 亿手）；
+     *       US/HK 单位是"股"（NVDA/TSLA 等日成交常超 1 亿股），旧闸门会静默丢弃
+     *       美股/港股高成交量 bar，导致 K 线缺 bar、均线/动量失真</li>
      *   <li>非法日期：epoch 0（1970-01-01）等空 bar</li>
      * </ul>
      * 被丢弃的 bar 计数并降级日志（仅首个 + 总数），不阻断合法写入。
      */
-    private List<KLineBar> sanitize(List<? extends KLineBar> bars, String code) {
+    private List<KLineBar> sanitize(List<? extends KLineBar> bars, String code, Market market) {
         var keep = new ArrayList<KLineBar>(bars.size());
         LocalDate today = LocalDate.now();
+        // CN 上限 1 亿手；US/HK 上限 100 亿股（远超真实成交，仅挡 int32 误读垃圾）
+        long maxVolume = market == Market.CN ? 100_000_000L : 10_000_000_000L;
         int dropped = 0;
         for (var b : bars) {
             if (b.date() == null || b.date().getDayOfWeek().getValue() >= 6
                     || b.date().isAfter(today)) {
                 dropped++;
-            } else if (b.volume() < 0 || b.volume() >= 100_000_000L) {
+            } else if (b.volume() < 0 || b.volume() >= maxVolume) {
                 dropped++;
             } else {
                 keep.add(b);

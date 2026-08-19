@@ -23,7 +23,7 @@ public final class AgentApp {
         Files.createDirectories(RUNTIME_DIR);
 
         // ── Embedded H2 defaults (only if not explicitly configured) ──
-        // 主库 URL 与旁路库（precomputed/market）参数对齐：
+        // 主库 URL（含预计算表）与 market 旁路库参数对齐：
         //   AUTO_SERVER=TRUE       允许外部工具（h2 shell/DBeaver）跨进程查看
         //   DB_CLOSE_DELAY=-1      连接池空闲销毁与直连关闭竞态下保持库打开
         //   TRACE_LEVEL_FILE=0     关闭文件 trace（默认会写 *.trace.db 残留）

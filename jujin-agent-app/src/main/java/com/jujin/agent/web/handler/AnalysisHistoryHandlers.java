@@ -19,6 +19,9 @@ import static com.jujin.agent.web.support.AnalysisSerialization.Serialize.decode
  */
 public final class AnalysisHistoryHandlers {
 
+    private static final org.slf4j.Logger LOG =
+        org.slf4j.LoggerFactory.getLogger(AnalysisHistoryHandlers.class);
+
     private AnalysisHistoryHandlers() {}
 
     public static final class HistoryRange implements RouteHandler {
@@ -59,7 +62,8 @@ public final class AnalysisHistoryHandlers {
                         "decision", r.decision().name(), "confidence", r.confidence(),
                         "position", r.position()));
                 } catch (Exception e) {
-                    results.add(Map.of("code", code, "error", (Object) e.getMessage()));
+                    LOG.warn("Compare failed for {}: {}", code, e.getMessage());
+                    results.add(Map.of("code", code, "error", (Object) "诊断失败"));
                 }
             }
             ctx.sendJson(200, Map.of("stocks", results));

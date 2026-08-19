@@ -76,6 +76,7 @@ public final class MergePrecomputedIntoMain {
 
     private MergePrecomputedIntoMain() {}
 
+    /** 一次性迁移脚本 — 仅三库→两库合并前使用（源为已废弃的 store/precomputed 库）。 */
     public static void main(String[] args) throws Exception {
         Path base = args.length > 0 ? Path.of(args[0]) : Path.of(System.getProperty("user.home"), ".jujin-agent");
         Path srcFile = base.resolve("store/precomputed");

@@ -155,8 +155,14 @@ public final class ChatAgent {
 
         LOG.info("Streaming new diagnosis for {} ({})", code, market);
 
-        // 对话诊股默认 light 模式 + 趋势风格，不等 full 模式的 5 分钟
-        String streamUrl = String.format("/api/analysis/%s/stream?mode=light&investStyle=momentum", code);
+        // 对话诊股默认 light 模式 + 趋势风格，不等 full 模式的 5 分钟。
+        // 修复：旧实现恒拼 CN 路径（/api/analysis/...）— 对话诊美股/港股会走 CN
+        // DiagnoseStream 对非 A 股跑 A 股流程；按市场拼路由。
+        String streamUrl = switch (market) {
+            case US -> String.format("/api/us/analysis/%s/stream?mode=light&investStyle=momentum", code);
+            case HK -> String.format("/api/hk/analysis/%s/stream?mode=light&investStyle=momentum", code);
+            default -> String.format("/api/analysis/%s/stream?mode=light&investStyle=momentum", code);
+        };
         return ChatResponse.diagnosisStreaming(
             "正在诊断 " + code + "，请稍候...",
             code,

@@ -9,7 +9,9 @@ import java.time.LocalDate;
 import java.util.*;
 
 /**
- * H2 持久化的预处理结果存储，独立数据库文件 {@code store/precomputed.mv.db}。
+ * H2 持久化的预处理结果存储 — 三库→两库合并后表位于主库
+ * {@code store/fundamentals.mv.db}（precomputed_factors/tech_indicators/
+ * stock_daily_meta/market_context），不再有独立 precomputed 库。
  *
  * <p>预处理（Precomputation）把已缓存的原始行情/基本面数据转为派生数据，
  * 写入此库。回测（Backtesting）只从此库读取，不访问原始数据。

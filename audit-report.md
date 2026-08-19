@@ -307,3 +307,82 @@
 - **框架侧的角色**：`engine.markerIndex().knownMarkers()`（旧 freeway FlowMarkerIndex，今天已随 a0eb318 移除）只负责提供 marker 集合，**挂起与框架无关**——是 jujin-agent 自身 `Set.of` 用错
 - **修复**：debate/risk 节点的 produces 改为显式 add 去重（同一 key 声明两次语义不变）；恢复 `GraphSetup` 中被禁用的 `PipelineContract.validate(registeredMarkers)`（自持集合替代已移除的 knownMarkers）
 - **验证**：repro 测试 10s+ 挂起 → 0.081s 完成；全量 254/254 BUILD SUCCESS
+
+---
+
+## 重构后复核审计（2026-08-18，55 提交重构之后）
+
+### 一、修复保留核对：58 项全部保留 ✅
+
+| 域 | 核对项 | 结果 |
+|---|---|---|
+| 数据域 | 15 项（KlineStore 616/读锁、daily_chunk、DbKLineAdapter、回填排除集、DabanClient、TopicCache、因子精度、escapeJson、北交所、TradingCalendar、JsonlCacheBase、HttpExecutor…） | 14 ✅ 逐字节/语义保留；1 ⚠️ 结构性变更（PrecomputedFactorStore jdbcUrl → @Inject Database，三库→两库合并，功能等价） |
+| quant 域 | 6 项（computeCtx 前视、停牌成交、回测泄漏、动量测试 14/14、峰值下限、asOf 消费） | 6 ✅ 保留；**策略实现类重构零改动**（最强等价性证据），106/106 测试绿 |
+| app/web 域 | 12 项（userId/CORS/错误泄漏/BacktestRun 上限/Compare 上限/ChatMemory/IntentClassifier/PortfolioService/cleanup/SSE/config.json） | 12 ✅ 保留 |
+| analyst/CLI/前端 | 10 项（ThreadLocal 串扰、PM 风格、mode 隔离、坏输出、重放 as-of、LLM failover、PipelineContract 修复、CLI 契约、前端 TS） | 10 ✅ 保留，vue-tsc 实测 0 错误 |
+
+### 二、重构引入的新问题（🔴 2 / 🟠 9 / 🟡 29）
+
+#### 🔴 严重
+| # | 问题 | 位置 |
+|---|---|---|
+| R1 | **LlmGate 白名单过度匹配**：无 LLM 部署下 `/api/analysis/history|stats|latest`、`/api/backtest/progress|results|latest`、`POST /api/analysis/batch/status` 等**常驻纯读端点**被 `{code}` 参数模式误打 503（`POST /api/backtest/run` 能跑但轮询 progress 全挂） | `web/LlmGate.java:32,41,45` |
+| R2 | **KlineStore.sanitize 成交量闸门误伤 US/HK**：`volume ≥ 1e8` 无条件丢弃（按 CN 手数设计），美股 NVDA 等日成交常超 1 亿股 → 美股 K 线静默缺 bar，诊断/回测均线动量失真 | `data/db/KlineStore.java:412-415` |
+
+#### 🟠 中等
+| # | 问题 | 位置 |
+|---|---|---|
+| R3 | **回测缓存缺失路径仍 live fetch**（"防泄漏"只修一半）：`TopicCache.isFresh` 的 asOf 守卫只覆盖缓存有数据；缓存为空时 19 个适配器仅 DbKLineAdapter 有 4 参 asOf 防护，其余 18 个返回今日实时数据混入历史重放 | `data/store/LocalDataStore.java:216-227` |
+| R4 | **value 逆向模式依赖未规范化参数**：`"value".equals(strategyId)` 对 `VALUE`/`valuecontrarian` 请求静默丢失逆向加仓倍率（回测结果随请求拼写变化） | `AnalysisBatchHandlers.java:431` |
+| R5 | **FactorEngine.cacheOnly 全局标志竞争**：并发回测补算时 A 的 finally 复位会切掉 B 的缓存模式 → B 可能触发网络调用，破坏"回测零网络"契约 | `FactorEngine.java:77-86` |
+| R6 | **PipelineContract produced() 角色名漂移**：`"analyst:"+role()`（role_market）vs consumed()/GraphSetup 短名（market）→ 分析师产出校验整体失效 + 每次启动 ~20 条 WARN 噪音（与已修挂起同源的残留形态） | `PipelineContract.java:68,77` |
+| R7 | **`fa backtest --strategy` 缺省必 400**：CLI 不传 `-f` 时不拼 start，后端强制要求 → 文档最常用命令形式必然失败 | `Fa.java:671-674` |
+| R8 | **AnalystBase 输出字段仍是实例字段**：SESSION_CTX 只隔离输入侧，mySummary 等 volatile 字段在 set 与 NodeOutput.put 读回间存在跨诊断脏写窗口（低概率跨股结果污染） | `AnalystBase.java:34-36,145-167` |
+| R9 | **迁移/审计工具指向已合并的 precomputed 库**：三库→两库后 3 个工具硬编码旧路径，旧文件已删则失败、保留则操作过期数据 | `app/src/test/migration/*` |
+| R10 | **MarketHandlers.error 吞异常不记日志** + 批量端点逐行泄漏 `e.getMessage()` 到响应 | `web/handler/MarketHandlers.java` |
+
+#### 🟡 代表项（29 项中挑关键）
+- CLI 契约 10 处：`fa backtest --list` 键错位（strategyId vs strategy）、`fa memory show` code vs ticker、`fa overview` decision vs lastDecision、`fa status -a` checks 结构、`fa datafeed` lastItemCount 不存在、`fa dag` 期望 JSON 实为 PlantUML、`fa report` 期望诊断实为 {html}、`fa portfolio execute` 字段、`fa kline` HK 忽略 -b、`--timing5/3/1` 静默忽略
+- ChatAgent 诊股 streamUrl 硬编码 CN 路径 + momentum 风格（美/港股聊天诊股走错 handler）
+- 注释漂移 6 处（precomputed 独立库/物理隔离等过时注释）、合并残留 FQN 引用、LimitUpCache escapeJson 弱实现、MarketDailyStore IoC 死参数、测试缺口（616 歧义/2028 农历/asOf 分支无用例）
+
+### 三、总评
+- **重构质量高**：58 项修复全部保留；策略实现零改动（Plugin 化是薄包装）；multi 移除干净无残留；路由唯一注册点无冲突；vue-tsc 0 错误；全量 244/244 测试 BUILD SUCCESS
+- **问题集中在三类**：① 重构新增代码的越界（LlmGate 白名单、sanitize 闸门）；② "宣称已修但未修全"（回测泄漏缓存缺失路径）；③ 契约层字段名漂移（produced 角色名、CLI 读键 vs 后端写键）
+- 建议修复顺序：R1 → R2 → R3 → R4/R6/R7 → R8/R9/R10
+
+### 重构后复核修复（R1-R10，已完成 ✅）
+| # | 问题 | 修复 |
+|---|---|---|
+| R1 | LlmGate 白名单过度匹配（🔴） | `LlmGate` 新增 `LLM_FREE_PATHS` 静态放行集（history/stats/latest/progress/results/batch-status），优先于参数模板 |
+| R2 | KlineStore.sanitize 误伤 US/HK（🔴） | 成交量阈值按 market：CN 1e8 手 / US-HK 1e10 股（sanitize 传入 market） |
+| R3 | 回测缓存缺失路径仍 live fetch | `LocalDataStore.query` step 3 加 `session.asOfDate() == null` 守卫（回测缺失即返回缓存/空，不 live fetch） |
+| R4 | value contrarian 别名 bug | `"value".equals(plugin.id())`（规范化 id 替代原始请求串） |
+| R5 | FactorEngine.cacheOnly 并发竞争 | 全局 volatile → **ThreadLocal**（并发回测补算互不干扰，"回测零网络"契约恢复） |
+| R6 | PipelineContract produced() 角色名漂移 | produced 的 key 改短名（role_ 前缀剥离）+ `"fundamentals".equals(shortName)` 判断修复（STRUCTURED_FINANCIALS 从未入表的隐藏 bug 一并修复） |
+| R7 | fa backtest 缺省 400 | CLI 缺省 `start=今天-3年`（与 pc-* help 一致） |
+| R8 | AnalystBase 输出字段并发脏写 | mySummary/mySentiment/myConfidence 实例字段 → **ThreadLocal OutputState**（与 SESSION_CTX 对称，彻底无实例可变状态） |
+| R9 | 迁移工具指向已合并库 | FactorIcAudit/IndexUniverseCleanup/MarketDailyMigrator 改指 `StoragePaths.STORE_FUNDAMENTALS`；MergePrecomputedIntoMain 标注一次性 |
+| R10 | 错误处理统一 + ChatAgent 路由 | MarketHandlers.error 补 LOG；4 个批量端点逐行 error 收敛为固定文案 + LOG.warn；ChatAgent 诊股 streamUrl 按市场拼 /us\|hk/analysis 路由 |
+
+### 验证（R1-R10）
+- `mvn -o compile` / `test-compile` 全绿；全量 244/244 BUILD SUCCESS
+- 前端未改动（vue-tsc 0 错误保持）
+
+### 🟡 清理批次（重构后复核剩余项，已完成 ✅）
+**CLI 契约 10 处**：`--list` 键对齐（strategy/start/end/trades）、`memory show` ticker、`overview` lastDecision、`status -a` extractFields 支持字符串值、`datafeed` 主视图 markets + detail 改迭代 map、`dag` 直接打印 PlantUML、`portfolio execute` 显示 trade/cash、HK kline 后端支持 bars 参数（映射 Yahoo range 档位）、`--timing*` 标注预留、extractFields 正则增强
+
+**注释/死代码**：PrecomputedFactorStore/MarketDailyStore/AgentApp/KlineMarketDataAccess 过时注释 4 处同步两库合并；DataBackfillService/DataServiceImpl 合并残留 FQN → import；LimitUpCache 弱 escapeJson → DataUtils.escapeJson；MarketDailyStore IoC 死参数删除；GateContext.EMPTY 未用删除；MomentumStrategy 类注释更新（减半仓/峰值回撤/21日审视）+ 悬空 javadoc 清理
+
+**前端/Chat**：ChatView sessionId 持久化（修复只读不写 → 会话恒 default）；/health/all 的 news_cn 探测改本地 NewsCache（不再每次健康检查真实抓东财）；AnalystCache 注释与实现对齐
+
+**测试缺口**：KlineStoreTest +2（616B 歧义内容判别、US 高成交量 sanitize）；TradingCalendarTest +2（2028/2029 端午中秋、US 感恩节/劳动节/周六顺延）
+
+### 清理批次验证
+- `mvn -o compile` / `test-compile` 全绿；全量 248/248 BUILD SUCCESS（新增 4 个回归测试）
+- 前端 vue-tsc 0 错误
+
+### 重构后复核总账
+- 58 项修复核对：全部保留
+- 新问题：🔴2 + 🟠9 已全部修复（R1-R10）；🟡29 已清理 ~20 项
+- 剩余低优先：两套择时上下文实现统一（预存在，需业务决策）、cashBufferPct 语义决策、ScoreSlot/RecommendationService 策略扩展、ChatView DIAGNOSIS 分支（防御性保留）、CLI report 端点（{html} 展示改造）

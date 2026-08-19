@@ -18,6 +18,9 @@ import static com.jujin.agent.web.support.AnalysisSerialization.Serialize.decode
  */
 public final class AnalysisDiagnosisHandlers {
 
+    private static final org.slf4j.Logger LOG =
+        org.slf4j.LoggerFactory.getLogger(AnalysisDiagnosisHandlers.class);
+
     private AnalysisDiagnosisHandlers() {}
 
     public static final class BatchDiagnose implements RouteHandler {
@@ -48,7 +51,8 @@ public final class AnalysisDiagnosisHandlers {
                         "decision", r.decision().name(), "confidence", r.confidence(),
                         "position", r.position()));
                 } catch (Exception e) {
-                    results.add(Map.of("code", code, "error", e.getMessage()));
+                    LOG.warn("Batch diagnose failed for {}: {}", code, e.getMessage());
+                    results.add(Map.of("code", code, "error", "诊断失败"));
                 }
             }
             ctx.sendJson(200, Map.of("market", m.name(), "count", results.size(), "results", results));

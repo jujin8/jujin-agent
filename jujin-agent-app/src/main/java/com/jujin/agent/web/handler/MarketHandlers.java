@@ -34,7 +34,17 @@ public final class MarketHandlers {
 
     private MarketHandlers() {}
 
+    private static final org.slf4j.Logger LOG = org.slf4j.LoggerFactory.getLogger(MarketHandlers.class);
+
+    /** 解析 int 查询参数；缺失/非法返回 null。 */
+    private static Integer intParamOrNull(HttpContext ctx, String name) {
+        String v = queryParam(ctx, name);
+        if (v == null || v.isBlank()) return null;
+        try { return Integer.parseInt(v); } catch (NumberFormatException e) { return null; }
+    }
+
     private static void error(Exception e) {
+        LOG.error("Market handler error", e);
         throw new ApiException(500, "internal error");
     }
 
@@ -336,7 +346,12 @@ public final class MarketHandlers {
         public HkKLine(@Inject HkKLineClient client) { this.client = client; }
         @Override public void handle(HttpContext ctx) throws Exception {
             try {
-                String range = queryParam(ctx, "range", "6mo");
+                // 修复：旧实现只认 range 忽略 bars → CLI fa kline -b 对港股无效。
+                // bars 优先（映射到 Yahoo range 档位）；未指定时用 range（默认 6mo）。
+                Integer bars = intParamOrNull(ctx, "bars");
+                String range = bars != null
+                    ? bars <= 60 ? "1mo" : bars <= 130 ? "3mo" : bars <= 250 ? "6mo" : bars <= 500 ? "1y" : "max"
+                    : queryParam(ctx, "range", "6mo");
                 ctx.sendJson(200, toBarList(client.fetchHk(pathVar(ctx, "code"), range)));
             } catch (Exception e) { error(e); }
         }

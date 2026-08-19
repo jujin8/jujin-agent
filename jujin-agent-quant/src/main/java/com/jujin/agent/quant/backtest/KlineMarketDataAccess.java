@@ -22,8 +22,8 @@ import java.util.*;
  *   <li><b>市场快照库</b>（{@link MarketDailyStore}，store/market.mv.db）：
  *       按交易日打包的全市场快照（价格/停牌/成交/涨跌停区间），回测热路径主源，
  *       单日一个 BLOB 解码为内存 Map，不再逐日查 H2 或零散读 K 线文件；</li>
- *   <li><b>预计算库</b>（{@link PrecomputedFactorStore} 的 stock_daily_meta）：
- *       迁移前的历史兜底，未跑迁移的旧日期回退路径；</li>
+ *   <li><b>预计算库</b>（{@link PrecomputedFactorStore}，主库 fundamentals 内）：
+ *       stock_daily_meta 历史兜底路径；</li>
  *   <li><b>K 线文件</b>（{@link KlineStore}）：两者均无数据时的最终兜底。</li>
  * </ol>
  */

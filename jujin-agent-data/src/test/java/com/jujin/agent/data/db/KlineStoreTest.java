@@ -198,4 +198,30 @@ class KlineStoreTest {
             assertTrue(!all.get(i).date().isBefore(all.get(i - 1).date()));
         }
     }
+    /** 616 字节歧义：14 条 V1（44B）与 11 条 V2（56B）同尺寸 — 按内容判别（回归防护）。 */
+    @org.junit.jupiter.api.Test
+    void detectRecordSizeDisambiguates616ByteAmbiguity() throws Exception {
+        var v2Bars = bars("2026-01-01", 11);
+        store.upsert(v2Bars, CODE, com.jujin.agent.data.Market.CN, KlineStore.Period.DAILY);
+        var readBack = store.query(CODE, com.jujin.agent.data.Market.CN, KlineStore.Period.DAILY,
+            LocalDate.of(2020, 1, 1), LocalDate.of(2030, 1, 1));
+        assertEquals(11, readBack.size(), "616B V2 文件应完整读出 11 条");
+        assertEquals(11, store.count(CODE, com.jujin.agent.data.Market.CN, KlineStore.Period.DAILY));
+    }
+
+    /** sanitize 成交量闸门按市场区分：US 日成交 >1 亿股不丢弃（回归防护）。 */
+    @org.junit.jupiter.api.Test
+    void sanitizeKeepsHighVolumeUsBars() throws Exception {
+        var big = new KlineStore.Bar(LocalDate.of(2026, 8, 10),
+            BigDecimal.valueOf(10), BigDecimal.valueOf(11),
+            BigDecimal.valueOf(9), BigDecimal.valueOf(10.5), 250_000_000L, BigDecimal.ZERO);
+        var small = new KlineStore.Bar(LocalDate.of(2026, 8, 11),
+            BigDecimal.valueOf(10), BigDecimal.valueOf(11),
+            BigDecimal.valueOf(9), BigDecimal.valueOf(10.5), 5_000_000L, BigDecimal.ZERO);
+        store.upsert(List.of(big, small), "AAPL", com.jujin.agent.data.Market.US, KlineStore.Period.DAILY);
+        var readBack = store.query("AAPL", com.jujin.agent.data.Market.US, KlineStore.Period.DAILY,
+            LocalDate.of(2026, 8, 1), LocalDate.of(2026, 8, 31));
+        assertEquals(2, readBack.size(), "美股 2.5 亿股 bar 不应被 sanitize 丢弃");
+    }
+
 }

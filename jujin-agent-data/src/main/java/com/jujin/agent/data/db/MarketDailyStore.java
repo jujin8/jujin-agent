@@ -22,9 +22,10 @@ import java.util.zip.CRC32;
 /**
  * 市场每日快照存储 — 独立 H2 数据库 {@code store/market.mv.db}。
  *
- * <p>回测热数据专用库，与预计算因子库（{@code precomputed.mv.db}）物理隔离：
- * 独立的连接池、独立的页面缓存、独立的 compact 周期。回测期间高频读取
- * 的是本库的小文件（约 300MB），不会被因子预计算的大量写入污染页面缓存。
+ * <p>回测热数据专用库，与业务主库（{@code store/fundamentals.mv.db}，含因子
+ * 预计算表）物理隔离：独立的连接池、独立的页面缓存、独立的 compact 周期。
+ * 回测期间高频读取的是本库的小文件（约 300MB），不会被因子预计算的大量
+ * 写入污染页面缓存。
  *
  * <h3>存储设计：按交易日打包（chunk）而非逐行</h3>
  * <p>逐行 H2 表（6.87M 行 = 每股票每交易日一行）在 MVStore 中写入放大严重
@@ -100,7 +101,7 @@ public final class MarketDailyStore {
 
     /** IoC 构造 — 从 DatabaseHub 取 "market" 命名库。 */
     @Inject
-    public MarketDailyStore(DatabaseHub hub, @Inject("appDir") Path baseDir) {
+    public MarketDailyStore(DatabaseHub hub) {
         this(Objects.requireNonNull(hub.get(DB_NAME), DB_NAME + " DB 未注册"));
     }
 

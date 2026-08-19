@@ -253,9 +253,8 @@ public class Fa implements Runnable {
                 String json = get("/portfolio/execute" + q, "POST");
                 if (json == null) return;
                 if (json.contains("\"error\"")) { err(json); return; }
-                println(GREEN + "交易执行: " + attr(json, "decision") + " " + encode(code)
-                    + "  仓位:" + attr(json, "position") + "%  置信度:" + attr(json, "confidence") + "%" + RESET);
-                printWrapped(attr(json, "reasoning"), 80, "  ");
+                println(GREEN + "交易执行: " + attr(json, "trade") + " " + encode(code)
+                    + "  现金: " + attr(json, "cash") + RESET);
             }
         }
     }
@@ -616,9 +615,9 @@ public class Fa implements Runnable {
         int topN = 5;
         @CommandLine.Option(names = {"--latest"}, description = "查看最近策略回测结果")
         boolean latest;
-        @CommandLine.Option(names = {"--timing5"}, description = "择时满仓阈值 (默认 75)")
+        @CommandLine.Option(names = {"--timing5"}, description = "择时满仓阈值 (预留，暂不生效)")
         int timing5 = 75;
-        @CommandLine.Option(names = {"--timing3"}, description = "择时半仓阈值 (默认 60)")
+        @CommandLine.Option(names = {"--timing3"}, description = "择时半仓阈值 (预留，暂不生效)")
         int timing3 = 60;
         @CommandLine.Option(names = {"--timing1"}, description = "择时谨慎阈值 (默认 45)")
         int timing1 = 45;
@@ -636,11 +635,11 @@ public class Fa implements Runnable {
                 for (String r : results) {
                     System.out.printf("  %s  %-8s  %s→%s  收益%s  夏普%s  交易%s%n",
                         extractStr(r, "runId"),
-                        extractStr(r, "strategyId"),
-                        extractStr(r, "startDate"), extractStr(r, "endDate"),
+                        extractStr(r, "strategy"),
+                        extractStr(r, "start"), extractStr(r, "end"),
                         pct(extractStr(r, "totalReturn")),
                         extractStr(r, "sharpe"),
-                        extractStr(r, "totalTrades"));
+                        extractStr(r, "trades"));
                 }
                 return;
             }
@@ -670,7 +669,10 @@ public class Fa implements Runnable {
                 }
                 String q = "?strategy=" + strategy + "&topN=" + topN
                     + "&timing5=" + timing5 + "&timing3=" + timing3 + "&timing1=" + timing1;
+                // 修复：后端强制要求 start 参数，旧实现不传 -f 时缺省 → 恒 400。
+                // 缺省 3 年前（与 pc-* 系列 help 一致）
                 if (from != null) q += "&start=" + from;
+                else q += "&start=" + java.time.LocalDate.now().minusYears(3);
                 if (to != null) q += "&end=" + to;
                 println("策略回测 " + strategy + " topN=" + topN + " ...");
                 String json = get("/backtest/run" + q, "POST");
@@ -993,9 +995,9 @@ public class Fa implements Runnable {
         @Override public void run() {
             String json = get("/dag");
             if (json == null) return;
-            println(CYAN + "light:  " + attr(json, "light") + RESET);
-            println(YELLOW + "medium: " + attr(json, "medium") + RESET);
-            println(RED + "full:   " + attr(json, "full") + RESET);
+            if (json.contains("\"error\"")) { err(json); return; }
+            // 后端返回 PlantUML 纯文本（修复：旧实现按 {light,medium,full} JSON 解析 → 恒空）
+            println(json);
         }
     }
 
@@ -1009,14 +1011,16 @@ public class Fa implements Runnable {
             if (json == null) return;
             println(BOLD + "━━━ DataFeed ━━━" + RESET);
             println("适配器数: " + extractStr(json, "adapterCount"));
-            println("数据项:   " + extractStr(json, "lastItemCount"));
+            println("市场:     " + extractStr(json, "markets"));
             if (detail) {
-                var adapters = extractArray(json, "adapters");
-                if (!adapters.isEmpty()) {
+                // 后端返回 {adapterName: {enabled, topics, markets, failures}}（map 而非数组）
+                var root = com.jujin.freeway.commons.json.JsonUtils.parseObject(json);
+                if (root != null && !root.isEmpty()) {
                     println(BOLD + "适配器详情:" + RESET);
-                    for (String a : adapters) {
-                        String name = extractStr(a, "name");
-                        String status = extractStr(a, "status");
+                    for (String name : new java.util.TreeSet<>(root.keySet())) {
+                        var a = root.getObject(name);
+                        if (a == null) continue;
+                        String status = a.getBoolean("enabled") != null && a.getBoolean("enabled") ? "enabled" : "disabled";
                         String color = "DOWN".equals(status) ? RED : "ok".equals(status) ? GREEN : YELLOW;
                         println("  " + color + name + " [" + status + "]" + RESET);
                     }
@@ -1787,8 +1791,12 @@ public class Fa implements Runnable {
         idx = s.indexOf(",");
         if (idx < 0) return map;
         s = s.substring(idx + 1);
-        var m = java.util.regex.Pattern.compile("\"([a-zA-Z0-9_]+)\":([0-9.\\-eE]+)").matcher(s);
-        while (m.find()) map.put(m.group(1), m.group(2));
+        // 支持数值与字符串值（健康端点返回 "running"/"ok" 等）
+        var m = java.util.regex.Pattern.compile("\"([a-zA-Z0-9_]+)\":(\"[^\"]*\"|[0-9.\\-eE]+)").matcher(s);
+        while (m.find()) {
+            String v = m.group(2);
+            map.put(m.group(1), v.startsWith("\"") && v.endsWith("\"") ? v.substring(1, v.length() - 1) : v);
+        }
         return map;
     }
 

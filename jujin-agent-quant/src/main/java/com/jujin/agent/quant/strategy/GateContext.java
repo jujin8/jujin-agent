@@ -12,5 +12,4 @@ import java.util.List;
  */
 public record GateContext(List<String> fundLines) {
 
-    public static final GateContext EMPTY = new GateContext(null);
 }

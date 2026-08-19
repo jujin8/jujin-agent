@@ -57,17 +57,21 @@ public final class SystemHandlers {
 
     public static final class FullHealth implements RouteHandler {
         private final DiagnosisStoreV2 store;
-        private final NewsClient news;
-        public FullHealth(@Inject DiagnosisStoreV2 store, @Inject NewsClient news) {
-            this.store = store; this.news = news;
+        private final com.jujin.agent.data.db.NewsCache newsCache;
+        public FullHealth(@Inject DiagnosisStoreV2 store,
+                          @Inject com.jujin.agent.data.db.NewsCache newsCache) {
+            this.store = store; this.newsCache = newsCache;
         }
         @Override public void handle(HttpContext ctx) throws Exception {
             var h = new LinkedHashMap<String, Object>();
             h.put("server", "running");
             try { store.query("600519", 1); h.put("kline_store", "ok"); }
             catch (Exception e) { h.put("kline_store", e.getMessage()); }
-            try { news.fetch("600519", "贵州茅台", Market.CN); h.put("news_cn", "ok"); }
-            catch (Exception e) { h.put("news_cn", e.getMessage()); }
+            // 修复：旧实现每次健康检查真实抓取一次新闻（打东财、慢端点）；改为本地 NewsCache 探测
+            try {
+                newsCache.latestDate("600519").ifPresentOrElse(
+                    d -> h.put("news_cn", "ok@" + d), () -> h.put("news_cn", "no-cache"));
+            } catch (Exception e) { h.put("news_cn", "unavailable"); }
             ctx.sendJson(200, h);
         }
     }

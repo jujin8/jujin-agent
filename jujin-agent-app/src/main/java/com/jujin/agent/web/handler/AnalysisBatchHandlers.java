@@ -427,7 +427,10 @@ public final class AnalysisBatchHandlers {
             BacktestConfig.DEFAULT_TRANSFER_FEE);
 
                 var provider = scoringSignalProviderFactory.create(plugin).withAppDir(appDir);
-                boolean contrarian = "value".equals(strategyId);
+                // 修复：用规范化 id 判断逆向模式 — 旧实现用原始请求串比较，
+                // "VALUE"/"valuecontrarian" 解析到 value 插件但 contrarian=false，
+                // 价值策略静默丢失逆向加仓倍率（deployMultiplier），回测结果随请求拼写变化。
+                boolean contrarian = "value".equals(plugin.id());
                 var portfolio = new PortfolioManagerImpl(config.initialCapital(),
                     StrategyParams.defaultsFor(strategyId).trade().singleMaxPct() / 100.0,
                     StrategyParams.defaultsFor(strategyId).trade().cashBufferPct() / 100.0,

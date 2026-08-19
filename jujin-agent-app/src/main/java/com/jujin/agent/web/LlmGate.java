@@ -48,8 +48,27 @@ public final class LlmGate {
         new PathPattern("/api/dag")
     );
 
-    /** 判断请求路径是否依赖 LLM。 */
+    /**
+     * 常驻端点（不依赖 LLM，HttpModule 恒注册）— 命中即放行。
+     *
+     * <p>修复：参数模板（/api/analysis/{code}、/api/backtest/{code}、
+     * /api/analysis/batch/{market}）会误匹配这些静态路径，LLM 未配置时把
+     * history/stats/latest/progress/results/batch-status 全部打成 503 —
+     * 而 POST /api/backtest/run 常驻可跑，导致 CLI/前端轮询进度全挂。
+     */
+    private static final java.util.Set<String> LLM_FREE_PATHS = java.util.Set.of(
+        "/api/analysis/history",
+        "/api/analysis/stats",
+        "/api/analysis/latest",
+        "/api/backtest/progress",
+        "/api/backtest/results",
+        "/api/backtest/latest",
+        "/api/analysis/batch/status"
+    );
+
+    /** 判断请求路径是否依赖 LLM。静态常驻端点优先放行。 */
     public static boolean isLlmPath(String path) {
+        if (path != null && LLM_FREE_PATHS.contains(path)) return false;
         for (var p : LLM_PATHS) {
             if (p.match(path) != null) return true;
         }

@@ -73,9 +73,16 @@ public final class FactorEngine {
         this.fundamentalsRefreshService = fundamentalsRefreshService;
     }
 
-    /** 设为 true 时所有因子仅用本地缓存数据，不发起网络请求（预计算/回测用）。 */
-    private volatile boolean cacheOnly = false;
-    public void setCacheOnly(boolean v) { this.cacheOnly = v; }
+    /**
+     * 设为 true 时该线程的所有因子仅用本地缓存数据，不发起网络请求（预计算/回测补算用）。
+     *
+     * <p>ThreadLocal 而非全局标志（修复）：FactorEngine 是 IoC 单例，两个并发回测补算
+     * 共享同一实例 — 全局 volatile 下 A 的 finally setCacheOnly(false) 会把 B 的补算
+     * 切回非缓存模式，B 可能触发 FundamentalsRefreshService.ensureFresh 网络调用，
+     * 破坏"回测零网络"契约。compute 在调用线程内同步执行，ThreadLocal 语义安全。
+     */
+    private final ThreadLocal<Boolean> cacheOnlyLocal = ThreadLocal.withInitial(() -> Boolean.FALSE);
+    public void setCacheOnly(boolean v) { cacheOnlyLocal.set(v); }
 
     /** 算某股票在 asOf 时点的全部客观因子强度。 */
     public StockFactors compute(StockIdentity stock, LocalDate asOf) {
@@ -83,7 +90,7 @@ public final class FactorEngine {
             asOf.minusDays(LOOKBACK_CALENDAR_DAYS), asOf);
         var fundLines = finDataStore.queryHistory(stock.code(), asOf, 90, 16);
         // cacheOnly 契约：预计算/回测补算只用本地缓存，不发网络请求
-        if (!cacheOnly) fundamentalsRefreshService.ensureFresh(stock.code());
+        if (!cacheOnlyLocal.get()) fundamentalsRefreshService.ensureFresh(stock.code());
 
         WindowStats stats = null;
         double[] closeArr = null, highArr = null, lowArr = null, volArr = null;

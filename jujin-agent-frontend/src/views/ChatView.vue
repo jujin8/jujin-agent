@@ -184,6 +184,8 @@ async function sendMessage() {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ userId: sessionId.value || 'default', message: text })
     })
+    // 持久化会话 id — 旧实现只读 localStorage 从不写入 → 会话恒 default
+    if (sessionId.value) localStorage.setItem('chat_session', sessionId.value)
 
     if (!res.ok) {
       const err = await res.text()

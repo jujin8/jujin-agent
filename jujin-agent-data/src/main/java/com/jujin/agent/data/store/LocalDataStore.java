@@ -212,8 +212,11 @@ public final class LocalDataStore {
 
         eventBus.publish(new MetricEvent.CacheMiss("persistent", spec.topic().name()));
 
-        // 3. Not fresh or missing — fetch live if allowed
-        if (spec.allowFetch()) {
+        // 3. Not fresh or missing — fetch live if allowed。
+        // 回测模式（asOfDate 非空）禁止 live fetch：19 个适配器中仅 DbKLineAdapter
+        // 覆写了 4 参 fetch 做 asOf 防护，其余走默认实现返回"今天"的实时数据 —
+        // 缓存未命中时会把未来数据混入历史重放（防泄漏修复的补洞）。
+        if (spec.allowFetch() && session.asOfDate() == null) {
             try {
                 DataItem fetched = dataFeed.collect(spec.topic(), session.code(),
                     session.market(), session.asOfDate());

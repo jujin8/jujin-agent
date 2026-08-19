@@ -1,6 +1,8 @@
 package com.jujin.agent.data.db;
 
 import com.jujin.agent.data.*;
+import com.jujin.agent.data.adapter.DbKLineAdapter;
+import com.jujin.agent.data.indicator.TechnicalSummary;
 import com.jujin.agent.data.model.DataTopic;
 import com.jujin.freeway.commons.json.JsonObject;
 import com.jujin.freeway.commons.json.JsonUtils;
@@ -295,7 +297,7 @@ public final class DataBackfillService {
         // 排除 db-kline（本地缓存适配器）：否则只要本地有窗口内数据链就停在缓存，
         // 网络刷新永不执行（历史缺陷：回填永不刷新陈旧数据）。
         // MootdxKLineAdapter(TCP) → SinaKLineAdapter(HTTP) → ...
-        var items = dataFeed.fetch(DataTopic.KLINE_DAILY, code, Market.CN, Set.of(com.jujin.agent.data.adapter.DbKLineAdapter.NAME));
+        var items = dataFeed.fetch(DataTopic.KLINE_DAILY, code, Market.CN, Set.of(DbKLineAdapter.NAME));
         if (items.isEmpty()) {
             // 全部适配器失败, Baidu HTTP 兜底
             var bars = baiduKLineClient.fetch(code);
@@ -313,7 +315,7 @@ public final class DataBackfillService {
         } else {
             if (latest.isPresent() && !latest.get().isBefore(LocalDate.now().minusDays(7))) return;
         }
-        var items = dataFeed.fetch(DataTopic.KLINE_WEEKLY, code, Market.CN, Set.of(com.jujin.agent.data.adapter.DbKLineAdapter.NAME));
+        var items = dataFeed.fetch(DataTopic.KLINE_WEEKLY, code, Market.CN, Set.of(DbKLineAdapter.NAME));
         if (items.isEmpty()) derivePeriodFromDaily(code, KlineStore.Period.WEEKLY);
     }
 
@@ -326,7 +328,7 @@ public final class DataBackfillService {
         } else {
             if (latest.isPresent() && !latest.get().isBefore(LocalDate.now().minusDays(30))) return;
         }
-        var items = dataFeed.fetch(DataTopic.KLINE_MONTHLY, code, Market.CN, Set.of(com.jujin.agent.data.adapter.DbKLineAdapter.NAME));
+        var items = dataFeed.fetch(DataTopic.KLINE_MONTHLY, code, Market.CN, Set.of(DbKLineAdapter.NAME));
         if (items.isEmpty()) derivePeriodFromDaily(code, KlineStore.Period.MONTHLY);
     }
 
@@ -336,11 +338,11 @@ public final class DataBackfillService {
             LocalDate.now().minusDays(1000), LocalDate.now());
         if (daily == null || daily.size() < 20) return;
         if (period == KlineStore.Period.WEEKLY) {
-            var w = com.jujin.agent.data.indicator.TechnicalSummary.computeWeekly(daily);
+            var w = TechnicalSummary.computeWeekly(daily);
             if (w != null && !w.bars().isEmpty())
                 klineStore.upsert(w.bars(), code, Market.CN, period);
         } else {
-            var m = com.jujin.agent.data.indicator.TechnicalSummary.computeMonthly(daily);
+            var m = TechnicalSummary.computeMonthly(daily);
             if (m != null && !m.bars().isEmpty())
                 klineStore.upsert(m.bars(), code, Market.CN, period);
         }

@@ -21,11 +21,13 @@ import java.util.*;
  * <pre>
  * 入场: 动量分 ≥ entryGate(含板块热度补正) + Kelly 正期望门 → 按排名买入
  * 出场:
- *   1. 择时: targetCount==0 (弱趋势) → 全仓退出等待
+ *   1. 择时: targetCount==0 (弱趋势) → 全部持仓减半仓（不再清仓割肉）
  *   2. 信号反转: 动量分跌破 signalFloor
- *   3. 排名坠落: 跌出 rankFloor / holdCount×2
- *   4. 去弱留强: 每轮砍掉最弱的 weakCutCount 只
- * 风控: 移动止盈/阶梯止盈/硬止损(可配置) 由 RiskManager 统一执行
+ *   3. 趋势衰减: 动量比入场时下降 >30
+ *   4. 审视换股: 每 21 交易日清掉排名最差且亏损的最多 3 只
+ *   5. 去弱留强: 每轮砍掉最弱的 weakCutCount 只（仅亏损仓）
+ * 风控: 峰值回撤统一出场（亏损仓 peak≈0 等价绝对止损；先涨后跌按回撤提前认错）
+ *       + 阶梯止盈由 RiskManager/PortfolioConstruction 统一执行
  * 仓位: TimingPolicy.targetCount (TREND_AWARE: 65→5, 50→3, 40→1, else→0)
  * </pre>
  */
@@ -51,10 +53,6 @@ public final class MomentumStrategy implements TradingStrategy {
 
     /** 下跌趋势清仓日（null = 未清仓）。 */
     private LocalDate clearDate;
-
-    /** 下跌趋势清仓后的重入保护: 冷却期(交易日) + 最低择时分。 */
-
-    /** 下跌趋势清仓日（null = 未清仓）。 */
 
     /** 审视日最多换股数（清掉排名最差且亏损的仓）。 */
     private static final int REVIEW_REPLACE_COUNT = 3;
