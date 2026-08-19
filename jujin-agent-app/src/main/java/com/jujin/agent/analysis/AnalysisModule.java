@@ -232,6 +232,18 @@ public final class AnalysisModule implements ModuleEx {
                         purged += purgeOlderThan(root.resolve(com.jujin.agent.data.StoragePaths.STORE_DIAGNOSIS_ANALYST_CACHE),
                             java.time.Duration.ofDays(14), "analyst-cache");
                         LOG.info("[cleanup] purged {} stale files", purged);
+                        // H2 库空洞提示: MVStore 运行期无法在线回收, 超阈值时由下次启动
+                        // 的 DbCompactHook 自动 SHUTDOWN COMPACT(阈值与 agent.db.compact-threshold-mb 一致)
+                        long thresholdMb = Long.parseLong(cfg("agent.db.compact-threshold-mb", "8192"));
+                        for (var dbFile : new String[] {
+                                com.jujin.agent.data.StoragePaths.STORE_FUNDAMENTALS + ".mv.db",
+                                "store/market.mv.db" }) {
+                            var f = root.resolve(dbFile).toFile();
+                            if (f.exists() && f.length() > thresholdMb * 1048576L) {
+                                LOG.warn("[cleanup] {} 已膨胀至 {}MB(阈值 {}MB) — 下次重启将自动收缩",
+                                    dbFile, f.length() / 1048576, thresholdMb);
+                            }
+                        }
                     } catch (Exception e) {
                         LOG.warn("[cleanup] failed: {}", e.getMessage());
                     }
