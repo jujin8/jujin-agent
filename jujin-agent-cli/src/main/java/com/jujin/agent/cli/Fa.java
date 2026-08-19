@@ -1266,13 +1266,30 @@ public class Fa implements Runnable {
         }
     }
 
-    @Command(name = "report", description = "诊断报告（完整版）")
+    @Command(name = "report", description = "诊断报告（完整版 HTML，保存到 outputs/reports/）")
     static class Report implements Runnable {
         @CommandLine.Parameters(paramLabel = "CODE") String code;
         @Override public void run() {
-            var r = ApiClient.diagnoseReport(code);
-            if (r == null) { println(YELLOW + "无诊断报告" + RESET); return; }
-            displayDiagnosis(r);
+            // 修复：后端 /report 返回 {html: "<完整 HTML>"}（每次触发一次完整诊断），
+            // 旧实现按诊断 JSON 解析 → 恒空。改为提取 html 落盘。
+            String json = get("/analysis/" + code + "/report");
+            if (json == null) return;
+            if (json.contains("\"error\"")) { err(json); return; }
+            String html = attr(json, "html");
+            if (html.isEmpty()) { println(YELLOW + "无诊断报告内容" + RESET); return; }
+            try {
+                // CLI 不依赖 data 模块 — 与后端约定一致的 ~/.jujin-agent/outputs/reports
+                var out = java.nio.file.Path.of(System.getProperty("user.home"),
+                    ".jujin-agent", "outputs", "reports");
+                java.nio.file.Files.createDirectories(out);
+                String ts = java.time.LocalDateTime.now()
+                    .format(java.time.format.DateTimeFormatter.ofPattern("yyyyMMdd_HHmmss"));
+                var file = out.resolve(code + "_" + ts + ".html");
+                java.nio.file.Files.writeString(file, html);
+                println(GREEN + "报告已保存: " + file + RESET + " (" + html.length() + " bytes)");
+            } catch (Exception e) {
+                println(RED + "报告写入失败: " + e.getMessage() + RESET);
+            }
         }
     }
 

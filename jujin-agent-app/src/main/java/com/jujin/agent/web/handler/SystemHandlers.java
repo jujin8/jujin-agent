@@ -128,7 +128,8 @@ public final class SystemHandlers {
             if (q == null || q.isBlank()) {
                 ctx.sendJson(400, Map.of("error", "q required")); return;
             }
-            int limit = Math.min(20, ctx.queryParam("limit").map(Integer::parseInt).orElse(10));
+            // 修复：limit 非数字时容错回默认（旧实现 parseInt 抛 NFE → 500）
+            int limit = Math.min(20, com.jujin.agent.web.ApiSupport.intParam(ctx, "limit", 10));
             var results = idx.search(q, limit).stream()
                 .map(id -> {
                     var core = idx.getCore(id);

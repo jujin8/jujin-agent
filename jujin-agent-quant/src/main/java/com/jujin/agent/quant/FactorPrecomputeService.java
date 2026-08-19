@@ -379,8 +379,10 @@ public final class FactorPrecomputeService {
                 LOG.warn("Failed to compute market context for {}: {}", d, e.getMessage());
             }
         }
+        // 单写方：market_context 只落 market 快照库（与 daily_chunk 同生命周期，可整体重建）。
+        // 主库不再建表/写入（2026-08 方案 A）；未注册 market 库（测试/旧装配）时跳过并告警。
         if (marketStore != null) marketStore.upsertMarketContextBatch(rows);
-        else store.upsertMarketContextBatch(rows);
+        else LOG.warn("market 库未注册，跳过 market_context 写入（{} 天）", rows.size());
         LOG.info("Market context done: {} trading days", count);
     }
 

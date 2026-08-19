@@ -117,7 +117,9 @@ public final class PortfolioManagerImpl implements PortfolioManager {
             if (o instanceof Order.Enter e) { enterCount++; totalWeight += weight(e); }
         }
         if (enterCount > 0 && totalWeight > 0) {
-            double pool = Math.min(availableCash(),
+            // 现金缓冲落实（修复）：pool 只使用 (1−cashBufferPct) 比例的可用现金 —
+            // 旧实现配置了 15%/5%/5% 却从未扣缓冲，价值/garp/aigu 实际可满仓投入。
+            double pool = Math.min(availableCash() * (1.0 - cashBufferPct),
                 singleMaxPct < 1.0 ? singleMaxPct * nav() * enterCount : Double.MAX_VALUE);
             double multiplier = contrarian ? deployMultiplier(snapshot) : 1.0;
             for (Order o : orders) {

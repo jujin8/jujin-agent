@@ -406,7 +406,8 @@ public final class AnalysisBatchHandlers {
                 }
                 var plugin = resolvePlugin(strategyId);
                 if (plugin == null) {
-                    throw new IllegalArgumentException(
+                    // 修复：参数错误返回 400（旧实现抛 IAE 被统一映射为 500）
+                    throw com.jujin.agent.web.ApiSupport.badRequest(
                         "未知策略: " + strategyId + " (可选: " + availableStrategies() + ")");
                 }
                 // 自检处置: 静态错误 → 禁用 → 回退 VALUE（保证回测请求不中断）

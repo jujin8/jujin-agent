@@ -58,6 +58,10 @@ public final class ProfileHandlers {
         @SuppressWarnings("unchecked")
         public void handle(HttpContext ctx) throws Exception {
             Map<String, Object> body = ctx.bodyAsJson(Map.class);
+            if (body == null) {
+                ctx.sendJson(400, Map.of("error", "JSON body required"));
+                return;
+            }
 
             // 简单验证（实际应该用完整的反序列化）
             String userId = (String) body.get("userId");
@@ -120,6 +124,10 @@ public final class ProfileHandlers {
         @SuppressWarnings("unchecked")
         public void handle(HttpContext ctx) throws Exception {
             Map<String, Object> body = ctx.bodyAsJson(Map.class);
+            if (body == null) {
+                ctx.sendJson(400, Map.of("error", "JSON body required"));
+                return;
+            }
             String userId = (String) body.getOrDefault("userId", "default");
             if (!UserProfileStore.isValidUserId(userId)) {
                 ctx.sendJson(400, Map.of("error", "invalid userId"));
@@ -145,6 +153,10 @@ public final class ProfileHandlers {
         @SuppressWarnings("unchecked")
         public void handle(HttpContext ctx) throws Exception {
             Map<String, Object> body = ctx.bodyAsJson(Map.class);
+            if (body == null) {
+                ctx.sendJson(400, Map.of("error", "JSON body required"));
+                return;
+            }
             String userId = (String) body.getOrDefault("userId", "default");
             String answer = (String) body.get("answer");
 
@@ -176,6 +188,10 @@ public final class ProfileHandlers {
         @SuppressWarnings("unchecked")
         public void handle(HttpContext ctx) throws Exception {
             Map<String, Object> body = ctx.bodyAsJson(Map.class);
+            if (body == null) {
+                ctx.sendJson(400, Map.of("error", "JSON body required"));
+                return;
+            }
             String userId = (String) body.getOrDefault("userId", "default");
             if (!UserProfileStore.isValidUserId(userId)) {
                 ctx.sendJson(400, Map.of("error", "invalid userId"));

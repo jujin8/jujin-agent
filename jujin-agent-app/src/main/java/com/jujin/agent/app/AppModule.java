@@ -47,7 +47,7 @@ public final class AppModule implements ModuleEx {
         var marketDb = DatabaseBuilder.from(
             pool(
                 com.jujin.agent.data.db.MarketDailyStore.jdbcUrl(
-                    Path.of(System.getProperty("user.home"), ".jujin-agent")),
+                    com.jujin.agent.data.StoragePaths.ROOT),
                 poolMaxSize, poolMinIdle, connTimeout))
             .build();
         binder.contribute(NamedDatabase.class)

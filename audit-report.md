@@ -386,3 +386,43 @@
 - 58 项修复核对：全部保留
 - 新问题：🔴2 + 🟠9 已全部修复（R1-R10）；🟡29 已清理 ~20 项
 - 剩余低优先：两套择时上下文实现统一（预存在，需业务决策）、cashBufferPct 语义决策、ScoreSlot/RecommendationService 策略扩展、ChatView DIAGNOSIS 分支（防御性保留）、CLI report 端点（{html} 展示改造）
+
+### #6-#16 清理批次（已完成 ✅）
+| # | 问题 | 修复 |
+|---|---|---|
+| #6 | 未知策略 500 | 改抛 `ApiSupport.badRequest` → 400（含可用策略列表） |
+| #7 | Search limit 非数字 → 500 | `ApiSupport.intParam` 容错回默认 10 |
+| #8 | ProfileHandlers body 空 → NPE | 4 个端点统一判空 → 400 |
+| #9 | GET batch/status 落入 {market} 路由 → 500 | BatchDiagnose market 枚举校验 → 400 |
+| #10 | 引导会话只增不减 | ConversationSession 加 lastActiveAt/touch + 24h TTL 60s 节流惰性清理 |
+| #11 | fullCheck 名不副实 | javadoc 明确"当前等价 quickCheck，可覆写扩展" |
+| #12 | REL_MOMENTUM 权重 0 注释矛盾 | 注释修正（对照实验暂不启用） |
+| #13 | StrategyParams 重复区块注释 | 删除重复块 |
+| #14 | TopicCache asOf 分支无测试 | 新增 `TopicCacheAsOfTest`（3 用例：回测恒新鲜/实时陈旧刷新/空缓存） |
+| #15 | fa report 恒空 | 改读 {html} 落盘到 ~/.jujin-agent/outputs/reports/ |
+| #16 | MootdxClientTest 外部不可达致 ERROR | @Disabled 标注（网络恢复移除注解即可回归，不再需 -Dtest 排除） |
+
+### 验证
+- 全量 252/252 + 1 Skipped（Mootdx @Disabled）BUILD SUCCESS，`mvn test` 无需排除参数
+
+### 待拍板项实施（方案 A，已完成 ✅）
+**任务 1：两套择时上下文统一**
+- `KlineMarketDataAccess.computeCtx` 完全对齐 `FactorPrecomputeService.computeMarketContext`：改用 `TimingScoreUtil.score`（四维度完整公式）+ `TimingScoreUtil.regime`（≥200 根才算）+ drawdown/benchChange 同口径
+- 修复的隐性不一致：原 computeCtx 用简化 MA 交叉公式、regime 恒 1、benchChange 用 **20 日涨幅**（预计算用 **1 日涨幅**）→ 预计算范围外日期（实时补算路径）择时分/regime/涨幅与范围内跳变
+
+**任务 2：cashBufferPct 落实语义（方案 A）**
+- `PortfolioManagerImpl.apply` 入场资金池：`pool = min(availableCash × (1 − cashBufferPct), singleMaxPct × nav × enterCount)`——value 15% / garp 5% / aigu 5% 缓冲真实生效（momentum 0% 不受影响）
+- 注意：回测基线将变化（资金利用率下降），需重新校准预期
+
+**任务 3：market_context 单写方（方案 A）**
+- market 快照库为唯一写入方：预计算批量写与回测补算单日写均只落 market 库
+- 主库不再建表/写入：删 PrecomputedFactorStore 的 DDL_MARKET + MERGE_MARKET + upsertMarketContext/Batch；FactorPrecomputeService/KlineMarketDataAccess 的 else 写入回退分支改告警/删除
+- `getMarketContext` 读取回退保留（旧库文件仍可读旧数据，新库无表返回 empty 无害）
+
+**任务 4：主库 URL 统一派生**
+- AgentApp `freeway.db.url` 改用 `StoragePaths.ROOT.resolve(StoragePaths.STORE_FUNDAMENTALS)`（原硬编码 user.home 拼接）
+- AppModule market 库注册改用 `StoragePaths.ROOT`（原 `Path.of(user.home, ...)`）
+
+### 验证
+- 全量 252/252 + 1 Skipped BUILD SUCCESS（cashBufferPct 落实未破坏 PortfolioManagerTest/ValueStrategyTest）
+- 四任务全部编译验证通过

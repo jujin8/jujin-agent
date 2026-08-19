@@ -17,6 +17,8 @@ public final class ConversationSession {
     private Step currentStep;
     private final Map<Step, Object> answers;
     private final LocalDateTime startedAt;
+    /** 最后活跃时间 — 惰性过期清理用（会话闲置超时后移除）。 */
+    private volatile LocalDateTime lastActiveAt;
 
     private ConversationSession(String userId, Step initialStep) {
         this.sessionId = UUID.randomUUID().toString().substring(0, 8);
@@ -24,7 +26,14 @@ public final class ConversationSession {
         this.currentStep = initialStep;
         this.answers = new EnumMap<>(Step.class);
         this.startedAt = LocalDateTime.now();
+        this.lastActiveAt = this.startedAt;
     }
+
+    /** 记录一次活跃（每次收到回答时调用）。 */
+    public void touch() { this.lastActiveAt = LocalDateTime.now(); }
+
+    /** 最后活跃时间。 */
+    public LocalDateTime lastActiveAt() { return lastActiveAt; }
 
     /**
      * 引导步骤

@@ -29,15 +29,31 @@ public final class ProfileGuidanceAgent {
     private final UserProfileStore profileStore;
     private final Map<String, ConversationSession> activeSessions;
 
+    /** 会话闲置过期（24h 无活跃清理 — 修复：旧实现只增不减，放弃的引导会话永久驻留内存）。 */
+    private static final java.time.Duration SESSION_IDLE_TTL = java.time.Duration.ofHours(24);
+    private static final long SWEEP_INTERVAL_NANOS = 60_000_000_000L;  // 60s 节流
+    private volatile long lastSweepNanos;
+
     public ProfileGuidanceAgent(UserProfileStore profileStore) {
         this.profileStore = profileStore;
         this.activeSessions = new ConcurrentHashMap<>();
+    }
+
+    /** 惰性过期清理 — 顺路清扫闲置超时的引导会话（与 ChatMemory 同模式）。 */
+    private void sweepStale() {
+        long now = System.nanoTime();
+        if (now - lastSweepNanos < SWEEP_INTERVAL_NANOS) return;
+        lastSweepNanos = now;
+        LocalDateTime cutoff = LocalDateTime.now().minus(SESSION_IDLE_TTL);
+        activeSessions.entrySet().removeIf(e ->
+            e.getValue().lastActiveAt() != null && e.getValue().lastActiveAt().isBefore(cutoff));
     }
 
     /**
      * 开始画像引导流程
      */
     public GuidanceResponse startGuidance(String userId) {
+        sweepStale();
         // 检查是否已有画像（store 内部对非法 userId 一律按"不存在"处理）
         var existing = profileStore.load(userId);
         if (existing.isPresent()) {
@@ -59,11 +75,13 @@ public final class ProfileGuidanceAgent {
      * 处理用户回答
      */
     public GuidanceResponse handleAnswer(String userId, String userInput) {
+        sweepStale();
         ConversationSession session = activeSessions.get(userId);
         if (session == null) {
             LOG.warn("No active session for user {}", userId);
             return GuidanceResponse.error("会话已过期，请重新开始");
         }
+        session.touch();  // 更新活跃时间（防被惰性清理误删）
 
         ConversationSession.Step currentStep = session.getCurrentStep();
 

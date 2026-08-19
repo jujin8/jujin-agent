@@ -30,9 +30,10 @@ public final class AgentApp {
         //   LOCK_TIMEOUT=10000     采集/评分并发写锁等待放宽（默认 2000ms 高峰易超时）
         //   WRITE_DELAY=1000       批量写减少一半 fsync（L1 数据可重采，1s 窗口可接受）
         //   CACHE_SIZE=32768       32MB 页面缓存（业务库含因子表 ~127MB，默认 16MB 偏小）
+        // 主库 URL 统一经 StoragePaths 派生（修复：旧实现硬编码 user.home 拼接，
+        // 与 StoragePaths.STORE_FUNDAMENTALS 可能漂移）
         setDefault("freeway.db.url",
-            "jdbc:h2:file:" + System.getProperty("user.home")
-                + "/.jujin-agent/store/fundamentals"
+            "jdbc:h2:file:" + StoragePaths.ROOT.resolve(StoragePaths.STORE_FUNDAMENTALS)
                 + ";AUTO_SERVER=TRUE;DB_CLOSE_DELAY=-1;MODE=MySQL;TRACE_LEVEL_FILE=0"
                 + ";LOCK_TIMEOUT=10000;WRITE_DELAY=1000;CACHE_SIZE=32768");
         setDefault("freeway.db.username", "sa");

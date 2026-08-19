@@ -1,11 +1,19 @@
 package com.jujin.agent.data;
 
+import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Test;
 
 import java.io.IOException;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+/**
+ * Mootdx 真实 TCP 行情源集成测试。
+ *
+ * <p>@Disabled（2026-08）：mootdx 免费服务器列表当前全部不可达
+ * （All mootdx servers unreachable），网络恢复后移除注解即可回归。
+ */
+@Disabled("mootdx 外部 TCP 行情服务器不可达（2026-08）")
 class MootdxClientTest {
 
     @Test

@@ -136,7 +136,11 @@ public interface StrategyPlugin {
         return new SelfCheckResult(errors.isEmpty(), warnings, errors);
     }
 
-    /** 完整自检（分钟级，可选干跑）— 默认复用 quickCheck，重策略覆写。 */
+    /**
+     * 完整自检 — 当前与 quickCheck 等价（自检实现尚未拆分，重策略可覆写扩展）。
+     * 说明：full 模式由 StrategyHealthService 以"不缓存重跑"方式使用；
+     * 若未来需要分钟级干跑（跑通回测入口），在此覆写并实现。
+     */
     default SelfCheckResult fullCheck(SelfCheckContext ctx) {
         return quickCheck(ctx);
     }

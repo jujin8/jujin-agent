@@ -92,8 +92,8 @@ public final class KlineMarketDataAccess implements MarketDataAccess {
                 if (ctx != null) {
                     ctxCache.put(d, ctx);
                     try {
+                        // 单写方：只写 market 快照库（主库 market_context 已不再写入）
                         if (marketStore != null) marketStore.upsertMarketContext(ctx);
-                        else if (precomputedStore != null) precomputedStore.upsertMarketContext(ctx);
                         filled++;
                     } catch (Exception ignored) {}
                 }
@@ -533,30 +533,38 @@ public final class KlineMarketDataAccess implements MarketDataAccess {
             .toList();
         if (filtered.size() < 20) return null;
 
-        int n = filtered.size();
-        double close = filtered.get(n - 1).close().doubleValue();
-        double ma10 = 0, ma20 = 0, ma60 = 0;
-        for (int i = n - 10; i < n; i++) ma10 += filtered.get(i).close().doubleValue();
-        for (int i = n - 20; i < n; i++) ma20 += filtered.get(i).close().doubleValue();
-        for (int i = Math.max(0, n - 60); i < n; i++) ma60 += filtered.get(i).close().doubleValue();
-        ma10 /= 10; ma20 /= 20; ma60 /= Math.min(60, n);
-        double timingScore = 50;
-        if (ma10 > ma20) timingScore += 10;
-        if (ma20 > ma60) timingScore += 10;
-        if (close > ma60) timingScore += 15;
-        else if (close < ma60 * 0.9) timingScore -= 15;
+        // 与 FactorPrecomputeService.computeMarketContext 完全同口径（统一择时实现）：
+        // 修复前此处用简化公式（MA 交叉 ±10/±15、regime 恒 1、benchChange 用 20 日涨幅），
+        // 与预计算的 TimingScoreUtil 四维度公式（趋势/波动/回撤/量比）+ regime + 日涨幅
+        // 不一致 → 预计算范围外的日期（resolveCtx 实时补算路径）择时分/regime 与范围内跳变。
+        double timingScore = com.jujin.agent.quant.TimingScoreUtil.score(filtered);
 
-        double max60 = close;
+        int n = filtered.size();
+        double today = filtered.get(n - 1).close().doubleValue();
+        double max60 = today;
         for (int i = Math.max(0, n - 60); i < n; i++) {
             double v = filtered.get(i).close().doubleValue();
             if (v > max60) max60 = v;
         }
-        double drawdown60 = max60 > 0 ? (max60 - close) / max60 : 0;
+        double drawdown60 = max60 > 0 ? (max60 - today) / max60 : 0;
 
-        double close20 = filtered.get(Math.max(0, n - 20)).close().doubleValue();
-        double benchChg = close20 > 0 ? (close - close20) / close20 : 0;
+        int regime = 1;
+        if (n >= 200) {
+            regime = switch (com.jujin.agent.quant.TimingScoreUtil.regime(filtered)) {
+                case BULL -> 2;
+                case BEAR -> 0;
+                default -> 1;
+            };
+        }
+
+        double benchChg = 0;
+        if (n >= 2) {
+            double p1 = filtered.get(n - 2).close().doubleValue();
+            double p2 = filtered.get(n - 1).close().doubleValue();
+            benchChg = p1 > 0 ? (p2 - p1) / p1 : 0;
+        }
 
         return new MarketContextRow(
-            date, timingScore, drawdown60, 1, benchChg, Map.of());
+            date, timingScore, drawdown60, regime, benchChg, Map.of());
     }
 }

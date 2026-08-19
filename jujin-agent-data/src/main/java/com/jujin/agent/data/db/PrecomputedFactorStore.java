@@ -66,17 +66,6 @@ public final class PrecomputedFactorStore {
             PRIMARY KEY (code, as_of)
         )""";
 
-    private static final String DDL_MARKET = """
-        CREATE TABLE IF NOT EXISTS market_context (
-            as_of               DATE    NOT NULL PRIMARY KEY,
-            timing_score        DOUBLE DEFAULT 50,
-            drawdown_60d        DOUBLE DEFAULT 0,
-            trend_regime        INT    DEFAULT 1,
-            benchmark_change    DOUBLE DEFAULT 0,
-            sector_heat_json    CLOB,            -- [{"name":"...","changePct":...},...]
-            computed_at         TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-        )""";
-
     private static final String DDL_META = """
         CREATE TABLE IF NOT EXISTS stock_daily_meta (
             code         VARCHAR(6) NOT NULL,
@@ -106,13 +95,6 @@ public final class PrecomputedFactorStore {
         MERGE INTO precomputed_factors (code, as_of, factors_json, available_count)
         KEY (code, as_of)
         VALUES (:code, :as_of, :factors_json, :available_count)""";
-
-    private static final String MERGE_MARKET = """
-        MERGE INTO market_context (as_of, timing_score, drawdown_60d, trend_regime,
-            benchmark_change, sector_heat_json)
-        KEY (as_of)
-        VALUES (:as_of, :timing_score, :drawdown_60d, :trend_regime,
-            :benchmark_change, :sector_heat_json)""";
 
     private static final String MERGE_META = """
         MERGE INTO stock_daily_meta (code, as_of, is_st, tradeable, liquid, close_price, open_price)
@@ -149,7 +131,6 @@ public final class PrecomputedFactorStore {
     private void ensureTables() {
         // 三库合并后：预计算/因子/技术指标表建在主库（fundamentals）
         db.execute(DDL_FACTORS);
-        db.execute(DDL_MARKET);
         db.execute(DDL_META);
         db.execute(DDL_TECH);
         db.execute("ALTER TABLE stock_daily_meta ADD COLUMN IF NOT EXISTS close_price DOUBLE DEFAULT 0");
@@ -286,40 +267,6 @@ public final class PrecomputedFactorStore {
 
     public record TechRow(String code, LocalDate asOf, String indicatorsJson) {}
     public record TechRowEntity(String code, String indicatorsJson) {}
-
-    /** 写入每日市场上下文。 */
-    public void upsertMarketContext(MarketContextRow ctx) {
-        String sectorJson = serializeSectorHeat(ctx.sectorHeat);
-        db.query(MERGE_MARKET)
-            .param("as_of", ctx.asOf)
-            .param("timing_score", ctx.timingScore)
-            .param("drawdown_60d", ctx.drawdown60d)
-            .param("trend_regime", ctx.trendRegime)
-            .param("benchmark_change", ctx.benchmarkChange)
-            .param("sector_heat_json", sectorJson)
-            .execute();
-    }
-
-    /** 批量写入市场上下文（预计算用，替代逐日单行写）。幂等。 */
-    public void upsertMarketContextBatch(List<MarketContextRow> rows) {
-        if (rows.isEmpty()) return;
-        try {
-            db.batch(MERGE_MARKET)
-                .named(rows.stream().map(r -> {
-                    Map<String, Object> m = new java.util.LinkedHashMap<>();
-                    m.put("as_of", r.asOf); m.put("timing_score", r.timingScore);
-                    m.put("drawdown_60d", r.drawdown60d); m.put("trend_regime", r.trendRegime);
-                    m.put("benchmark_change", r.benchmarkChange);
-                    m.put("sector_heat_json", serializeSectorHeat(r.sectorHeat));
-                    return m;
-                }).toList())
-                .execute();
-        } catch (Exception e) {
-            LOG.error("batch upsert market context failed: {}", e.getMessage(), e);
-            // 回退到逐条写入
-            for (var r : rows) upsertMarketContext(r);
-        }
-    }
 
     /** 写入每日股票元信息（ST/可交易/流动性/价格）。 */
     public void upsertStockMeta(String code, LocalDate asOf,

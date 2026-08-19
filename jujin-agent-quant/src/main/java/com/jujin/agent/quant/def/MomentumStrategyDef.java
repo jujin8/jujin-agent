@@ -38,7 +38,8 @@ public final class MomentumStrategyDef {
         w.put(Factor.EPS_GROWTH, 0.07);
         // 核心: 趋势强度 (38%) — alpha主来源（含原 MOMENTUM_CONFIRMED 0.09）
         // 2026-08 校准: MOMENTUM → REL_MOMENTUM (个股−市场相对强度, 消除绝对动量虚高与逆势追高)
-        w.put(Factor.REL_MOMENTUM, 0.0);   // 绝对动量(2026-08对照实验: 历史超基准=市场项缺失时代语义)
+        // 2026-08 校准: 已切换 REL_MOMENTUM（个股−市场相对强度）为唯一动量因子
+        w.put(Factor.REL_MOMENTUM, 0.0);   // 权重 0 = 对照实验暂不启用（历史超基准依赖市场项，缺失时语义不稳）
         w.put(Factor.MOMENTUM, 0.28);
         w.put(Factor.PRICE52W, 0.10);
         w.put(Factor.MOMENTUM_ACCEL, 0.05);

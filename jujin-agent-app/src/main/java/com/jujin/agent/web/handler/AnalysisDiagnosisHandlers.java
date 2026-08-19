@@ -33,7 +33,15 @@ public final class AnalysisDiagnosisHandlers {
             this.graph = graph; this.wl = wl;
         }
         @Override public void handle(HttpContext ctx) throws Exception {
-            Market m = Market.valueOf(pathVar(ctx, "market").toUpperCase());
+            // 修复：{market} 无约束时 GET batch/status 落入本路由（market="status"）→ 400 而非 500
+            String marketStr = pathVar(ctx, "market");
+            Market m;
+            try {
+                m = Market.valueOf(marketStr.toUpperCase());
+            } catch (IllegalArgumentException e) {
+                ctx.sendJson(400, Map.of("error", "invalid market: " + marketStr + " (可选 CN/US/HK)"));
+                return;
+            }
             var stocks = wl.load(m);
             if (stocks.size() > MAX_BATCH_DIAGNOSE) {
                 ctx.sendJson(400, Map.of("error",
