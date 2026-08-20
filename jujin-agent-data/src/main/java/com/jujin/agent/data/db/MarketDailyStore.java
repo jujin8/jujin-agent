@@ -1,5 +1,6 @@
 package com.jujin.agent.data.db;
 
+import com.jujin.agent.data.StoreFormat;
 import com.jujin.freeway.db.Database;
 import com.jujin.freeway.db.DatabaseHub;
 import com.jujin.freeway.ioc.annotation.Inject;
@@ -70,6 +71,9 @@ public final class MarketDailyStore {
     private static final int ROW_SIZE = 55;
     private static final int CODE_LEN = 6;
 
+    /** 表结构版本（见 {@link StoreFormat} app_meta）— 表 DDL 变化时递增。 */
+    public static final int SCHEMA_VERSION = 1;
+
     // ── DDL ────────────────────────────────────────────────────────
 
     private static final String DDL_CHUNK = """
@@ -119,7 +123,9 @@ public final class MarketDailyStore {
     private void ensureTables() {
         db.execute(DDL_CHUNK);
         db.execute(DDL_MARKET);
-        LOG.info("MarketDailyStore tables ensured ({})", DB_NAME);
+        StoreFormat.ensureDbVersion(db, "schema:daily_chunk", SCHEMA_VERSION);
+        StoreFormat.ensureDbVersion(db, "schema:market_context", SCHEMA_VERSION);
+        LOG.info("MarketDailyStore tables ensured ({}, schema v{})", DB_NAME, SCHEMA_VERSION);
     }
 
     // ═══════════════════════════════════════════════════════════════

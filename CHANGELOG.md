@@ -1,6 +1,44 @@
 # Changelog — 架构演进轮次
 
-> 最后更新: 2026-08-13 | jujin-agent v0.0.15
+> 最后更新: 2026-08-20 | jujin-agent v0.0.18
+
+---
+
+## v0.0.18 — freeway 1.3.8 正式版 + 版本号统一 + K 线前复权数据修复
+
+- **freeway 依赖切正式版**: 父 POM `freeway-parent` 1.3.7-SNAPSHOT → **1.3.8**、freeway 依赖 1.3.8-SNAPSHOT → **1.3.8**（Central release，依赖树验证无 SNAPSHOT 残留）
+- **版本号统一 0.0.17 → 0.0.18**: 根 POM + 5 子模块、CLI `Fa.java @Command(version)`、前端 package.json/lock
+- 文档版本头同步（CLAUDE.md / STORAGE.md / fa-cli.md / strategy-design.md）
+
+### K 线前复权数据修复（2026-08-20 晚，重大）
+- **根因**：K 线数据混编前/后复权口径——TickFlow/Mootdx 返回不复权原始价（除权日跳空），backfill 的 mootdx 深拉直接覆盖 KlineStore，历史采集源（百度等）又混入后复权序列，导致除权股（科思/兖矿等）回测出现虚假收益（基线 aigu +156.09% 作废）
+- **修复**：新增 `TencentFqKLineClient`（腾讯 `fqkline?fq=qfq` 前复权，分页至 2015）+ `TencentFqKLineAdapter`（CN 日/周/月 K **唯一持久化源**，周/月由前复权日 K 聚合）；TickFlow/Mootdx 停写 CN K 线；`DataBackfillService` 深拉改腾讯前复权优先
+- **全市场重采**：5389 只 CN 日 K 前复权覆盖（`POST /api/data/collect?scope=all`，~13 分钟）；因子 + daily_chunk 重建
+- **新基线（腾讯前复权，真实收益）**：全程 aigu +38.78% / momentum +22.18% / garp +17.92% / value -5.39%；2025 段 garp +54.90% / aigu +31.00% / momentum +14.37% / value -21.02%
+
+---
+
+## v0.0.17 — 数据层优化 + 择时门控 + aigu 退出重构 + 脚本收编 bin/
+
+### 数据层（8 项优化）
+- **stock_daily_meta 写入停用**：采集链改走 daily_chunk，主库 `stock_daily_meta` 遗留空表（可 DROP）
+- **AnnouncementsCache / 诊股 PE-PB 当日缓存**：同日重复请求不再 live fetch，回测/历史模式（asOfDate）由 `TopicCache.isFresh` 判定缓存可用（防未来数据泄漏）
+- **当日评分复用预计算**：评分缓存 `outputs/batch/cache` 当日直接复用，批量评分/TOP10 秒回
+- 快照库 `market.mv.db` 保留 `market_context`（0 行遗留）；主库 4 表 + 2 遗留空表
+
+### 回测与策略
+- **择时门控 `TimingGate`**：新仓按 timingScore 分级拦截（<45 全拦 / 45-60 缩仓25% / 60-75 缩仓50% / ≥75 放行），卖出永不拦截；**value/aigu 豁免**——momentum -6.02%→+5.13%、garp +71.70%→+124.34%（全程）
+- **aigu 移除 TIME_STOP**：艾古有自己的退出时机判断（路线图出货/AIGU 反转/换股审视，平均持股 ~200 天）——全程 -3.07%→+21.97%；硬止损实验（15%/30%）负优化回退 `hardStop=false`
+- **wavePosition 因子修复**：红5末升段（raw 75-90）线性降 100→40（原误 clamp 满分，药明康德案例）；牛市放宽 `bullRelax`=0（基准 000905 120日动量>15% 时不降分）——当时 aigu 全程 +156.09%（夏普 0.59）/ 2025 段 +19.48% [**注**：该数字基于混编复权口径的虚假数据，v0.0.18 已修复为腾讯前复权，见下]
+- **chaseFilter 追高拦截**：近 5 日涨幅>25% 拦截，机制+测试保留，实测负优化默认关闭（=0）
+- 历史因子全量重算走 `POST /api/precompute/factor`（MERGE 幂等，2022-10→2026-08 约 3.5-4 分钟）
+
+### 脚本与工具
+- 运维脚本收编 `bin/`：`jujin-agent.sh`/`.bat`（生产启停 + build/rebuild）、`backend.sh`（开发后端）、`backtest.sh`（回测运行器）、`precompute.sh`（因子重算）、`topscore.sh`（今日 TOP10）、`fa.sh`/`fa.bat`（CLI 启动器，target jar 优先 + 端口健康回退 8080）
+- `agent.sh` 并入 `jujin-agent.sh` 删除；`fa.sh`/`fa.bat`/`jujin-agent.sh` 移入 `bin/`
+
+### 基线
+- **回测基线（2026-08-20，历史因子 2022-10→2026-08 重算）**：aigu +156.09% / value +131.50% / garp +76.10% / momentum +4.84%（全程）；2025 段 aigu +19.48% / garp +32.60% / value +15.50% / momentum +14.32% [**作废**：混编复权口径虚假数据，新基线见 v0.0.18]
 
 ---
 

@@ -2,6 +2,7 @@ package com.jujin.agent.analyst;
 
 import com.jujin.agent.data.Market;
 import com.jujin.agent.data.StoragePaths;
+import com.jujin.agent.data.StoreFormat;
 import com.jujin.freeway.commons.json.JsonObject;
 import com.jujin.freeway.commons.json.JsonUtils;
 import com.jujin.freeway.flow.FlowContext;
@@ -27,10 +28,15 @@ import java.util.Map;
  * 随策略不同，必须按策略隔离。
  *
  * <p>文件：{@code store/diagnosis/node-cache/{MARKET}_{code}_{yyyyMMdd}_{style}.json}
+ * 顶层 {@code "v": 1} 记录格式版本。
  */
 public final class NodeDetailCache {
 
     private static final Logger LOG = LoggerFactory.getLogger(NodeDetailCache.class);
+
+    /** 缓存格式版本（见 {@link StoreFormat}）。 */
+    public static final int FORMAT_VERSION = 1;
+
     private static final Path DIR = StoragePaths.ROOT.resolve(StoragePaths.STORE_DIAGNOSIS_NODE_CACHE);
 
     private NodeDetailCache() {}
@@ -67,6 +73,7 @@ public final class NodeDetailCache {
             if (nodes.isEmpty()) return;
             Files.createDirectories(DIR);
             var obj = JsonUtils.object();
+            StoreFormat.putVersion(obj, FORMAT_VERSION);
             for (var e : nodes.entrySet()) {
                 var nd = JsonUtils.object();
                 nd.put("label", e.getValue().label());
@@ -88,8 +95,14 @@ public final class NodeDetailCache {
             if (!Files.exists(f)) return null;
             JsonObject obj = JsonUtils.parseObject(Files.readString(f));
             if (obj == null) return null;
+            if (StoreFormat.readVersion(obj) > FORMAT_VERSION) {
+                LOG.warn("NodeDetailCache {}: 格式 v{} > 代码 v{}，按未命中处理", f.getFileName(),
+                    StoreFormat.readVersion(obj), FORMAT_VERSION);
+                return null;
+            }
             var out = new LinkedHashMap<String, NodeDetail>();
             for (String nodeId : obj.keySet()) {
+                if (StoreFormat.VERSION_KEY.equals(nodeId)) continue;
                 JsonObject nd = obj.getObject(nodeId);
                 if (nd == null) continue;
                 String label = nd.getString("label");

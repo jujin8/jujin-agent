@@ -172,6 +172,9 @@ public class ScoringSignalProvider implements SignalProvider {
     /** 应用根目录，非 null 时启用磁盘缓存。 */
     private java.nio.file.Path appDir;
 
+    /** 市场择时门控（null = 不启用）。见 {@link TimingGate}。 */
+    private volatile TimingGate timingGate;
+
     public ScoringSignalProvider(StrategyPlugin plugin, StockInfoIndex stockInfoIndex,
                                   KlineStore klineStore,
                                   FinDataStore finDataStore,
@@ -197,6 +200,12 @@ public class ScoringSignalProvider implements SignalProvider {
         return this;
     }
 
+    /** 启用市场择时门控（按每日市场择时分过滤新开仓/加仓）。 */
+    public ScoringSignalProvider withTimingGate(TimingGate gate) {
+        this.timingGate = gate;
+        return this;
+    }
+
     /** 设置评分刷新间隔（交易日）。默认 5；由工厂按策略参数注入（动量 10/价值 20/GARP 10）。 */
     public ScoringSignalProvider withScoreRefreshInterval(int interval) {
         if (interval > 0) this.scoreRefreshInterval = interval;
@@ -208,6 +217,7 @@ public class ScoringSignalProvider implements SignalProvider {
         var copy = new ScoringSignalProvider(plugin, stockInfoIndex,
             klineStore, finDataStore, sectorHeatService, precomputedStore, marketStore, factorEngine);
         copy.appDir = this.appDir;
+        copy.timingGate = this.timingGate;
         copy.scoreRefreshInterval = this.scoreRefreshInterval;  // 历史缺陷：漏拷刷新间隔
         copy.fundCache.putAll(this.fundCache);
         copy.permanentlyMissing.addAll(this.permanentlyMissing);
@@ -230,8 +240,12 @@ public class ScoringSignalProvider implements SignalProvider {
         List<StockScore> ranked = getScores(date);
         var ctx = new DateContext(date, snapshot, holdings, availableCash, ranked);
         var intent = strategy.assess(ctx);
-        return riskManager.execute(intent, ctx,
+        var orders = riskManager.execute(intent, ctx,
             StrategyParams.defaultsFor(plugin.id()).trade());
+        if (timingGate != null) {
+            orders = timingGate.filter(orders, snapshot.timingScore());
+        }
+        return orders;
     }
 
     /** 获取缓存评分（必要时刷新）。供回测信号提供者使用。 */
@@ -258,7 +272,7 @@ public class ScoringSignalProvider implements SignalProvider {
         return count;
     }
 
-    /** 元信息预筛：market 库 chunk 优先，迁移前历史回退预计算库。 */
+    /** 元信息预筛：market 库 chunk 优先，缺失即无（stock_daily_meta 遗留回退已移除）。 */
     private Map<String, PrecomputedFactorStore.MetaRow> loadMetaForDate(LocalDate asOf) {
         if (marketStore != null) {
             var rows = marketStore.getDailyChunk(asOf).orElse(null);
@@ -272,9 +286,7 @@ public class ScoringSignalProvider implements SignalProvider {
                 return result;
             }
         }
-        return precomputedStore != null
-            ? precomputedStore.getAllMetaForDate(asOf)
-            : Map.of();
+        return Map.of();
     }
 
     // ═══════════════════════════════════════════════════════════════
@@ -284,7 +296,7 @@ public class ScoringSignalProvider implements SignalProvider {
     /** 从磁盘加载指定日期的评分结果。无文件或解析失败返回 null。 */
     private List<StockScore> loadFromDisk(LocalDate date) {
         if (appDir == null) return null;
-        var dir = appDir.resolve("outputs/batch");
+        var dir = appDir.resolve("outputs/batch/cache");
         String prefix = STRATEGY_SCOPED_CACHE
             ? "scores-" + date + "-" + plugin.id() + "-"
             : "scores-" + date + "-";
@@ -316,7 +328,7 @@ public class ScoringSignalProvider implements SignalProvider {
     private void saveToDisk(LocalDate date, List<StockScore> scores) {
         if (appDir == null || scores.isEmpty()) return;
         try {
-            var dir = appDir.resolve("outputs/batch");
+            var dir = appDir.resolve("outputs/batch/cache");
             java.nio.file.Files.createDirectories(dir);
             var file = dir.resolve((STRATEGY_SCOPED_CACHE
                 ? "scores-" + date + "-" + plugin.id() + "-"
@@ -505,6 +517,10 @@ public class ScoringSignalProvider implements SignalProvider {
                     if (meta.isSt()) continue;
                     if (!meta.tradeable()) continue;
                     if (!meta.liquid()) continue;
+                } else {
+                    // daily_chunk 缺失该股元信息（退市/停牌股常缺席）→ 用股票名兜底拦截退市/ST
+                    var id = stockInfoIndex.getIdentity(code);
+                    if (id == null || UniverseFilter.defaultFilter().isStStock(id.name())) continue;
                 }
                 Map<String, Double> rawFactors = entry.getValue();
                 executor.execute(() -> {

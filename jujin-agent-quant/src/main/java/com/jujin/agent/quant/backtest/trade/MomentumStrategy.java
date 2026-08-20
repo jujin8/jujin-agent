@@ -298,6 +298,10 @@ public final class MomentumStrategy implements TradingStrategy {
             if (kellyOf(s.momentumScore()) < tp.kellyFilter()) continue;  // 凯利正期望门
             String c = s.code();
             if (c.startsWith("92") || c.startsWith("8") || c.startsWith("4")) continue;  // 排除北交所
+            // 入场降追高: 近 5 日涨幅已超 chaseFilter → 暂缓买入等回踩
+            // (2022-2024 熊市段止损单 29 笔 -196k 中多数持仓 3-14 天即 -10%以上,
+            //  滨海能源 3 天 -20%/万林物流 3 天 -23% 均为暴涨后追入形态)
+            if (tp.chaseFilter() > 0 && shortTermRally(c, ctx) > tp.chaseFilter()) continue;
             buys.add(s);
             if (buys.size() >= targetCount * 5) break;
         }
@@ -314,6 +318,21 @@ public final class MomentumStrategy implements TradingStrategy {
     }
 
     // ── 门控工具 ─────────────────────────────────────
+
+    /** 个股近 5 交易日涨幅（数据不足返回 0 — 无 K 线时不拦截）。 */
+    private double shortTermRally(String code, DateContext ctx) {
+        var mda = ctx.snapshot().fallback();
+        if (mda == null) return 0;
+        var bars = mda.historyBars(code, ctx.snapshot().market(),
+            ctx.date().minusDays(10), ctx.date());
+        if (bars.size() < 2) return 0;
+        var last = bars.get(bars.size() - 1);
+        int lookback = Math.min(5, bars.size() - 1);
+        var base = bars.get(bars.size() - 1 - lookback);
+        double baseClose = base.close().doubleValue();
+        if (baseClose <= 0) return 0;
+        return last.close().doubleValue() / baseClose - 1;
+    }
 
     /**
      * 分数段 Kelly 近似表 — 校准表（KellyCalibrationService）已删除后的替代实现：

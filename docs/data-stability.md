@@ -9,7 +9,7 @@
 L1 基本数据（原始，需采集/回填）         L2 派生数据（可快速重放）
 ├── K 线（KlineStore 二进制）        ├── precomputed_factors（39 因子）
 ├── 财务数据（fin_data H2 表）       ├── daily_chunk（回测快照，预计算时重建）
-├── 公告信息（announcements JSONL）  └── market_context（择时上下文）
+├── 公告信息（announcements JSONL）  └── market_context（择时上下文，0 行遗留表——择时已由 daily_chunk 派生）
 └── （新闻/资金流/板块——保留采集但不进因子）
 ```
 

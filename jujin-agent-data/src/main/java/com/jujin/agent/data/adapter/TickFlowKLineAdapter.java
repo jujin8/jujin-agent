@@ -48,8 +48,9 @@ public final class TickFlowKLineAdapter implements SourceAdapter {
         var bars = client.fetch(code, market, period, count);
         if (bars.isEmpty()) return List.of();
 
-        // Persist to local K-line store
-        if (klineStore != null) {
+        // Persist to local K-line store — CN 由腾讯前复权适配器(TencentFqKLineAdapter)接管，
+        // TickFlow 不复权原始价(除权日跳空)会污染前复权口径，故仅 US/HK 落库。
+        if (klineStore != null && market != Market.CN) {
             KlineStore.Period kp = switch (topic) {
                 case KLINE_WEEKLY  -> KlineStore.Period.WEEKLY;
                 case KLINE_MONTHLY -> KlineStore.Period.MONTHLY;

@@ -1,6 +1,6 @@
 # 本地存储命名规范
 
-> jujin-agent v0.0.17 | 根目录: `~/.jujin-agent/`
+> jujin-agent v0.0.18 | 根目录: `~/.jujin-agent/`
 
 ---
 
@@ -10,7 +10,10 @@
 ~/.jujin-agent/
 ├── bin/                        # 可执行文件
 │   ├── jujin-agent.jar         # 部署 jar
-│   └── jujin-agent.sh          # 启停脚本
+│   ├── jujin-agent.sh / .bat   # 生产启停脚本（build/rebuild/start/stop/status/log）
+│   ├── backend.sh              # 开发模式后端（exec:java）
+│   ├── backtest.sh / precompute.sh / topscore.sh  # 回测/因子重算/TOP10 工具
+│   └── fa.sh / fa.bat          # CLI 启动器
 ├── config.json                 # 唯一机器配置 (LLM key/DB/调度参数)
 │
 ├── market/                     # 市场数据 — 采集自外部API，可重建
@@ -103,6 +106,43 @@ market/sectors/{source}_{type}.jsonl
 ```
 outputs/backtest/{strategy}_{start}_{end}_{timestamp}.json
 ```
+
+## 格式版本机制 (v0.0.18+)
+
+> 统一工具: `StoreFormat`（`data/StoreFormat.java`）— 三种载体，旧数据无版本视为 v1。
+
+| 载体 | 位置 | 说明 |
+|---|---|---|
+| JSON 整文件 | 顶层 `"v": N` | 缺省 → v1 |
+| JSONL 文件 | 首行 `{"_meta":{"v":N,"kind":"<格式名>"}}` | 文件创建时写一次（append-only 安全）；无头行旧文件 → v1 |
+| H2 数据库 | `app_meta(k,v)` 键值表 | 键 `schema:<表>` 表结构版本、`data:<store>` 数据语义版本 |
+
+**版本语义**: 版本是"事实记录 + 变更信号"，非自动迁移框架。读到更高版本记 WARN（拒读或尽力解析由各 store 决策，如 `DiagnosisCheckpoint` 拒恢复、`AnalystCache` 按未命中）。
+
+| 存储 | 载体 | 版本键 | 当前版本 |
+|---|---|---|---|
+| `market/kline/*.bin` | 二进制 | 记录内 V1/V2（44/56B）+ 自动迁移 | V2 |
+| 6 个 market JSONL 缓存（news/fundflow/consensus/announcements/sectors/limit_up） | JSONL 头行 | kind=类名 | 1 |
+| `market/stock_info.jsonl` | JSONL 头行 | kind=stock_info | 1 |
+| `market/stocks.jsonl` | JSONL 头行 | kind=stocks | 1 |
+| `store/diagnosis/history/*.jsonl` | JSONL 头行 | kind=diagnosis-history | 1 |
+| `store/diagnosis/index/*.jsonl` | JSONL 头行 | kind=diagnosis-index | 1 |
+| `store/diagnosis/memory/*.json` | JSON 顶层 v | — | 1 |
+| `store/diagnosis/memory/.last_reflections.json` | JSON 顶层 v | — | 1 |
+| `store/diagnosis/analyst-cache/*.json` | JSON 顶层 v | — | 1（更高版本按未命中） |
+| `store/diagnosis/node-cache/*.json` | JSON 顶层 v | — | 1（更高版本按未命中） |
+| `runtime/checkpoint/*.json` | JSON 顶层 v | — | 1（更高版本拒绝恢复） |
+| `store/watchlist/*.json` | JSON 顶层 v | — | 1 |
+| `store/profiles/*.json` | JSON 顶层 v | — | 1 |
+| `store/portfolio.json` | JSON 顶层 v | — | 1 |
+| `store/alerts.json` | JSON 对象包装 v（旧版裸数组兼容） | — | 1 |
+| `runtime/backfill/progress.json` | JSON 顶层 v | — | 1 |
+| `store/fundamentals.mv.db` | H2 app_meta | `schema:fin_data` / `schema:precomputed_factors` / `schema:stock_daily_meta` / `schema:tech_indicators` / `data:precomputed_factors`(=DATA_VERSION) | 1 / 1 / 1 / 1 / 6 |
+| `store/market.mv.db` | H2 app_meta + payload | `schema:daily_chunk` / `schema:market_context`；chunk payload 内 magic+version+CRC | 1 / 1 / payload v1 |
+
+**刻意不版本化**（可重建或瞬态，版本无收益）: `outputs/` 全部（回测结果/批量评分/推荐，14 天 TTL 可重建）、`logs/`、`config.json`（部署时设定）。
+
+**迭代约定**: 字段语义变更 → 递增对应版本；读侧对 `v > 当前` 至少 WARN。H2 破坏性变更 → 递增 schema 版本 + 提示重建（`POST /api/precompute/reset` 或删库）。
 
 ## 文件加载机制
 

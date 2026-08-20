@@ -1,6 +1,6 @@
 # 策略与回测体系设计
 
-> 版本: v0.0.17 | 日期: 2026-08-18
+> 版本: v0.0.18 | 日期: 2026-08-20
 
 ## 架构总览
 
@@ -117,7 +117,19 @@ interface TradingStrategy {
 | 维度 | 规则 |
 |------|------|
 | **因子** | REVERSAL / ACCUMULATION / ROADMAP / COUNTER_STRIKE / BEAR_STRIKE / CONSOL_ZONE 等艾古因子（见 `AiguStrategyDef` 权重表） |
+| **入场** | aiguScore 排名 + 艾古买点（趋势反转/量价结构） |
+| **出场** | 纯信号驱动：路线图出货期 / AIGU 反转 / 每 200 天换股审视——**不使用 TIME_STOP**（艾古有自己的退出时机判断，平均持股 ~200 天） |
+| **风控** | 硬止损实验（15%/30%）负优化已回退（`hardStop=false`，stopLoss 0.30 保持） |
+| **择时** | 内部 CONTRARIAN 择时；`TimingGate` 门控对 aigu 豁免（弱市买点恰是启动点） |
 | **定位** | 与 value/momentum/garp 并列的第 4 种策略，CLI `--strategy aigu` 可选 |
+
+### 择时门控 (TimingGate)
+
+`TimingGate` 在策略内部择时之上叠加一层入场门控：新仓按 timingScore 分级拦截——`<45` 全拦、`45-60` 缩仓 25%（QUARTER）、`60-75` 缩仓 50%（SCALING）、`≥75` 放行；**卖出永不拦截**。**value/aigu 豁免**（value 逆向逻辑、aigu 弱市买点恰是启动点，另 aigu 用 AIGU 择时自身拦截）。CLI `fa backtest --timing5/3/1` 与 `POST /api/backtest/run?timing5/3/1` 传参。
+
+### wavePosition 因子（2026-08 修复）
+
+红5末升段（raw 75-90）不再满分，线性降 100→40；牛市放宽系数 `bullRelax`（基准 000905 120 日动量 >15% 时降分系数=0，否则=1）——修复"52 周新高 + 强动量被满分误选"（药明康德案例）。`chaseFilter` 追高拦截（近 5 日涨幅 > 25%）机制已实现+测试，实测负优化默认关闭（=0）。
 
 ---
 

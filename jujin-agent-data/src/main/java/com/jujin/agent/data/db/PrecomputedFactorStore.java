@@ -1,5 +1,6 @@
 package com.jujin.agent.data.db;
 
+import com.jujin.agent.data.StoreFormat;
 import com.jujin.freeway.db.Database;
 import com.jujin.freeway.ioc.annotation.Inject;
 import org.slf4j.Logger;
@@ -47,6 +48,9 @@ public final class PrecomputedFactorStore {
 
     private static final Logger LOG = LoggerFactory.getLogger(PrecomputedFactorStore.class);
 
+    /** 表结构版本（见 {@link StoreFormat} app_meta）— 表 DDL 变化时递增。 */
+    public static final int SCHEMA_VERSION = 1;
+
     /** 因子数据语义版本 — 数据修复/重算改变因子取值含义时递增（评分磁盘缓存据此失效）。
      *  <p>例：K线量能 ×100 单元修复、CURRENT_RATIO 百分比单位修复、EPS_GROWTH 同源回退。
      *  仅改计算代码但因子语义不变时不用递增（SCORE_CACHE_VERSION 已含权重/枚举哈希）。 */
@@ -63,18 +67,6 @@ public final class PrecomputedFactorStore {
             factors_json      CLOB        NOT NULL,
             available_count   INT         DEFAULT 0,
             computed_at       TIMESTAMP   DEFAULT CURRENT_TIMESTAMP,
-            PRIMARY KEY (code, as_of)
-        )""";
-
-    private static final String DDL_META = """
-        CREATE TABLE IF NOT EXISTS stock_daily_meta (
-            code         VARCHAR(6) NOT NULL,
-            as_of        DATE       NOT NULL,
-            is_st        BOOLEAN    DEFAULT FALSE,
-            tradeable    BOOLEAN    DEFAULT FALSE,
-            liquid       BOOLEAN    DEFAULT FALSE,
-            close_price  DOUBLE     DEFAULT 0,
-            open_price   DOUBLE     DEFAULT 0,
             PRIMARY KEY (code, as_of)
         )""";
 
@@ -96,11 +88,6 @@ public final class PrecomputedFactorStore {
         KEY (code, as_of)
         VALUES (:code, :as_of, :factors_json, :available_count)""";
 
-    private static final String MERGE_META = """
-        MERGE INTO stock_daily_meta (code, as_of, is_st, tradeable, liquid, close_price, open_price)
-        KEY (code, as_of)
-        VALUES (:code, :as_of, :is_st, :tradeable, :liquid, :close_price, :open_price)""";
-
     private static final String MERGE_TECH = """
         MERGE INTO tech_indicators (code, as_of, indicators_json)
         KEY (code, as_of)
@@ -108,15 +95,6 @@ public final class PrecomputedFactorStore {
 
     private static final String GET_FACTORS = """
         SELECT factors_json FROM precomputed_factors
-        WHERE code = :code AND as_of = :as_of""";
-
-    private static final String GET_MARKET = """
-        SELECT as_of, timing_score, drawdown_60d, trend_regime, benchmark_change,
-        CAST(sector_heat_json AS VARCHAR) AS sectorHeatJson
-        FROM market_context WHERE as_of = :as_of""";
-
-    private static final String GET_META = """
-        SELECT is_st, tradeable, liquid, close_price, open_price FROM stock_daily_meta
         WHERE code = :code AND as_of = :as_of""";
 
     private final Database db;
@@ -131,17 +109,17 @@ public final class PrecomputedFactorStore {
     private void ensureTables() {
         // 三库合并后：预计算/因子/技术指标表建在主库（fundamentals）
         db.execute(DDL_FACTORS);
-        db.execute(DDL_META);
         db.execute(DDL_TECH);
-        db.execute("ALTER TABLE stock_daily_meta ADD COLUMN IF NOT EXISTS close_price DOUBLE DEFAULT 0");
-        db.execute("ALTER TABLE stock_daily_meta ADD COLUMN IF NOT EXISTS open_price DOUBLE DEFAULT 0");
         db.execute("CREATE INDEX IF NOT EXISTS idx_pcf_asof   ON precomputed_factors(as_of)");
         db.execute("CREATE INDEX IF NOT EXISTS idx_pcf_code   ON precomputed_factors(code)");
-        db.execute("CREATE INDEX IF NOT EXISTS idx_mctx_asof  ON market_context(as_of)");
-        db.execute("CREATE INDEX IF NOT EXISTS idx_sdm_asof   ON stock_daily_meta(as_of)");
         db.execute("CREATE INDEX IF NOT EXISTS idx_ti_asof    ON tech_indicators(as_of)");
         db.execute("CREATE INDEX IF NOT EXISTS idx_ti_code    ON tech_indicators(code)");
-        LOG.info("PrecomputedFactorStore tables ensured");
+        // 版本登记（app_meta 表）— schema 版本 + 数据语义版本落盘，
+        // 迭代升级时据此检测旧库并提示重建（POST /api/precompute/reset）
+        StoreFormat.ensureDbVersion(db, "schema:precomputed_factors", SCHEMA_VERSION);
+        StoreFormat.ensureDbVersion(db, "schema:tech_indicators", SCHEMA_VERSION);
+        StoreFormat.ensureDbVersion(db, "data:precomputed_factors", DATA_VERSION);
+        LOG.info("PrecomputedFactorStore tables ensured (schema v{}, data v{})", SCHEMA_VERSION, DATA_VERSION);
     }
 
     // ═══════════════════════════════════════════════════════════════
@@ -158,29 +136,6 @@ public final class PrecomputedFactorStore {
             .param("factors_json", json)
             .param("available_count", availableCount)
             .execute();
-    }
-
-    /** 批量写入每日元信息。 */
-    public void upsertStockMetaBatch(List<StockMetaRow> rows) {
-        if (rows.isEmpty()) return;
-        try {
-            db.batch(MERGE_META)
-                .named(rows.stream().map(r -> {
-                    Map<String, Object> m = new java.util.LinkedHashMap<>();
-                    m.put("code", r.code); m.put("as_of", r.asOf);
-                    m.put("is_st", r.isSt); m.put("tradeable", r.tradeable);
-                    m.put("liquid", r.liquid); m.put("close_price", r.closePrice);
-                    m.put("open_price", r.openPrice);
-                    return m;
-                }).toList())
-                .execute();
-        } catch (Exception e) {
-            LOG.error("batch upsert meta failed: {}", e.getMessage(), e);
-            for (StockMetaRow r : rows) {
-                upsertStockMeta(r.code, r.asOf, r.isSt, r.tradeable, r.liquid,
-                    r.closePrice, r.openPrice);
-            }
-        }
     }
 
     /** 批量写入因子 — 预计算完成后批量刷入。使用 JDBC batch 加速。 */
@@ -268,21 +223,6 @@ public final class PrecomputedFactorStore {
     public record TechRow(String code, LocalDate asOf, String indicatorsJson) {}
     public record TechRowEntity(String code, String indicatorsJson) {}
 
-    /** 写入每日股票元信息（ST/可交易/流动性/价格）。 */
-    public void upsertStockMeta(String code, LocalDate asOf,
-                                 boolean isSt, boolean tradeable, boolean liquid,
-                                 double closePrice, double openPrice) {
-        db.query(MERGE_META)
-            .param("code", code)
-            .param("as_of", asOf)
-            .param("is_st", isSt)
-            .param("tradeable", tradeable)
-            .param("liquid", liquid)
-            .param("close_price", closePrice)
-            .param("open_price", openPrice)
-            .execute();
-    }
-
     // ═══════════════════════════════════════════════════════════════
     // 读取
     // ═══════════════════════════════════════════════════════════════
@@ -334,94 +274,6 @@ public final class PrecomputedFactorStore {
         }
     }
 
-    /** 一次查询获取某范围的全部 market_context，供回测预加载。 */
-    public Map<LocalDate, MarketContextRow> getAllMarketContexts(LocalDate from, LocalDate to) {
-        try {
-            var rows = db.query(
-                "SELECT as_of, timing_score, drawdown_60d, trend_regime,"
-                + " benchmark_change, CAST(sector_heat_json AS VARCHAR) AS sectorHeatJson"
-                + " FROM market_context WHERE as_of BETWEEN :from AND :to")
-                .param("from", from).param("to", to)
-                .list(MarketContextEntity.class);
-            var result = new HashMap<LocalDate, MarketContextRow>(rows.size());
-            for (var e : rows) {
-                result.put(e.asOf(), new MarketContextRow(
-                    e.asOf(), e.timingScore(), e.drawdown60d(),
-                    e.trendRegime(), e.benchmarkChange(),
-                    deserializeSectorHeat(e.sectorHeatJson())));
-            }
-            return result;
-        } catch (Exception e) {
-            LOG.debug("getAllMarketContexts failed {}~{}: {}", from, to, e.getMessage());
-            return Map.of();
-        }
-    }
-
-    /** 读取每日市场上下文。 */
-    public Optional<MarketContextRow> getMarketContext(LocalDate asOf) {
-        try {
-            return db.query(GET_MARKET)
-                .param("as_of", asOf)
-                .one(MarketContextEntity.class)
-                .map(e -> new MarketContextRow(
-                    e.asOf, e.timingScore, e.drawdown60d,
-                    e.trendRegime, e.benchmarkChange,
-                    deserializeSectorHeat(e.sectorHeatJson)));
-        } catch (Exception e) {
-            return Optional.empty();
-        }
-    }
-
-
-    /** 读取某只股票某日期的收盘/开盘价。 */
-    public Optional<PriceRow> getPrice(String code, LocalDate asOf) {
-        try {
-            return db.query(
-                "SELECT close_price, open_price FROM stock_daily_meta WHERE code = :code AND as_of = :as_of")
-                .param("code", code)
-                .param("as_of", asOf)
-                .one(PriceEntity.class)
-                .map(e -> new PriceRow(e.closePrice(), e.openPrice()));
-        } catch (Exception e) {
-            return Optional.empty();
-        }
-    }
-
-    /** 一次查询获取某日全部股票的收盘/开盘价（回测用）。 */
-    public Map<String, PriceRow> getAllPricesForDate(LocalDate asOf) {
-        try {
-            var rows = db.query(
-                "SELECT code, close_price, open_price FROM stock_daily_meta WHERE as_of = :as_of")
-                .param("as_of", asOf)
-                .list(PriceEntity.class);
-            var result = new HashMap<String, PriceRow>(rows.size());
-            for (var r : rows) {
-                result.put(r.code(), new PriceRow(r.closePrice(), r.openPrice()));
-            }
-            return result;
-        } catch (Exception e) {
-            LOG.debug("getAllPricesForDate failed {}: {}", asOf, e.getMessage());
-            return Map.of();
-        }
-    }
-
-    /** 一次查询获取某日全部股票的元信息（ST/可交易/流动性），回测评分预筛选用。 */
-    public Map<String, MetaRow> getAllMetaForDate(LocalDate asOf) {
-        try {
-            var rows = db.query(
-                "SELECT code, is_st, tradeable, liquid FROM stock_daily_meta WHERE as_of = :as_of")
-                .param("as_of", asOf)
-                .list(MetaAllEntity.class);
-            var result = new HashMap<String, MetaRow>(rows.size());
-            for (var r : rows) result.put(r.code(), new MetaRow(r.isSt(), r.tradeable(), r.liquid()));
-            return result;
-        } catch (Exception e) {
-            LOG.debug("getAllMetaForDate failed {}: {}", asOf, e.getMessage());
-            return Map.of();
-        }
-    }
-
-
     /** 获取预计算覆盖的所有日期。 */
     public List<LocalDate> availableDates() {
         return db.query("SELECT DISTINCT as_of FROM precomputed_factors ORDER BY as_of")
@@ -447,8 +299,6 @@ public final class PrecomputedFactorStore {
     /** 清空所有预计算数据。删表重建。 */
     public void truncateAll() {
         db.execute("DROP TABLE IF EXISTS precomputed_factors");
-        db.execute("DROP TABLE IF EXISTS market_context");
-        db.execute("DROP TABLE IF EXISTS stock_daily_meta");
         db.execute("DROP TABLE IF EXISTS tech_indicators");
         ensureTables();
         LOG.info("Reset all precomputed tables");
@@ -605,40 +455,13 @@ public final class PrecomputedFactorStore {
             double benchmarkChange,
             Map<String, Double> sectorHeat) {}
 
-    /** 股票元信息行。 */
-    public record StockMetaRow(
-            String code,
-            LocalDate asOf,
-            boolean isSt,
-            boolean tradeable,
-            boolean liquid,
-            double closePrice,
-            double openPrice) {}
-
     // ═══════════════════════════════════════════════════════════════
     // H2 查询结果映射实体
     // ═══════════════════════════════════════════════════════════════
 
-    /** H2 查询结果: 从 precomputed_factors 读回 code + JSON。 */
+/** H2 查询结果: 从 precomputed_factors 读回 code + JSON。 */
     public record FactorRowEntity(String code, String factorsJson) {}
 
-    public record MarketContextEntity(
-            LocalDate asOf,
-            double timingScore,
-            double drawdown60d,
-            int trendRegime,
-            double benchmarkChange,
-            String sectorHeatJson) {}
-
-
-    /** 价格查询结果。 */
-    public record PriceRow(double closePrice, double openPrice) {}
-
-    public record PriceEntity(String code, double closePrice, double openPrice) {}
-
-    /** 批量元信息查询 — H2 结果行。 */
-    public record MetaAllEntity(String code, boolean isSt, boolean tradeable, boolean liquid) {}
-
-    /** 批量元信息查询 — 应用层结果。 */
+    /** 股票元信息（ST/可交易/流动性）— chunk 快照与遗留查询共用。 */
     public record MetaRow(boolean isSt, boolean tradeable, boolean liquid) {}
 }

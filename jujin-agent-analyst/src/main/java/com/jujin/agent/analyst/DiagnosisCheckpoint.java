@@ -2,38 +2,26 @@ package com.jujin.agent.analyst;
 
 import com.jujin.agent.data.Market;
 import com.jujin.agent.data.StoragePaths;
-import com.jujin.freeway.commons.json.JsonUtils;
-import com.jujin.freeway.flow.FlowContext;
+
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.attribute.FileTime;
-import java.time.Duration;
-import java.time.Instant;
-import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.Set;
 
 /**
- * Saves/resumes FlowContext state so interrupted diagnoses can continue
- * from the last completed node instead of restarting.
+ * 管线产出 key 的规范契约 — 供完整性校验（CompletenessGate）与节点重放（NodeDetailCache）复用。
  *
- * <p>Checkpoint file: {@code runtime/checkpoint/{code}_{market}.json}
+ * <p>历史：曾实现"断点续跑"（save/load + 24h TTL 清理），已停用（无调用方），
+ * 仅保留 key 清单与 {@link #clear(String, Market)}。
  */
 final class DiagnosisCheckpoint {
 
     private static final Logger LOG = LoggerFactory.getLogger(DiagnosisCheckpoint.class);
     private static final Path DIR = StoragePaths.ROOT.resolve(StoragePaths.RUNTIME_CHECKPOINT);
-
-    /** Max age for checkpoint files — older files are considered abandoned. */
-    private static final Duration MAX_AGE = Duration.ofHours(24);
-
-    static {
-        cleanupStale();
-    }
 
     private DiagnosisCheckpoint() {}
 
@@ -122,65 +110,11 @@ final class DiagnosisCheckpoint {
         return Set.copyOf(keys);
     }
 
-    static void save(String code, Market market, FlowContext ctx) {
-        int count = 0;
-        for (String key : SAVED_KEYS) if (ctx.get(key) != null) count++;
-        LOG.info("Saving {} keys for {}", count, code);
-        try {
-            Files.createDirectories(DIR);
-            var subset = new LinkedHashMap<String, Object>();
-            for (String key : SAVED_KEYS) {
-                Object v = ctx.get(key);
-                if (v != null && (v instanceof String || v instanceof Number || v instanceof Boolean))
-                    subset.put(key, v);
-            }
-            if (!subset.isEmpty()) {
-                Path f = file(code, market);
-                Files.writeString(f, JsonUtils.stringify(subset));
-            }
-        } catch (Exception e) {
-            LOG.error("Save failed for {}", code, e);
-        }
-    }
-
-    static boolean load(String code, Market market, FlowContext ctx) {
-        Path f = file(code, market);
-        if (!Files.exists(f)) return false;
-        try {
-            var data = JsonUtils.parseObject(Files.readString(f));
-            if (data == null) return false;
-            for (String key : data.keySet()) ctx.put(key, data.get(key));
-            return true;
-        } catch (IOException e) { return false; }
-    }
-
     static void clear(String code, Market market) {
         try { Files.deleteIfExists(file(code, market)); } catch (IOException ignored) {}
     }
 
     private static Path file(String code, Market market) {
         return DIR.resolve(code + "_" + market.name() + ".json");
-    }
-
-    /**
-     * Remove checkpoint files older than MAX_AGE.
-     * Called once at class load to clean up abandoned checkpoints from crashed diagnoses.
-     */
-    static void cleanupStale() {
-        if (!Files.exists(DIR)) return;
-        Instant cutoff = Instant.now().minus(MAX_AGE);
-        try (var files = Files.list(DIR)) {
-            for (Path f : (Iterable<Path>) files::iterator) {
-                try {
-                    FileTime lastMod = Files.getLastModifiedTime(f);
-                    if (lastMod.toInstant().isBefore(cutoff)) {
-                        Files.delete(f);
-                        LOG.info("Cleaned stale checkpoint: {} (age {})",
-                            f.getFileName(),
-                            Duration.between(lastMod.toInstant(), Instant.now()).toHours() + "h");
-                    }
-                } catch (IOException ignored) {}
-            }
-        } catch (IOException ignored) {}
     }
 }

@@ -17,7 +17,7 @@
 # 1. 构建
 mvn clean package -DskipTests
 
-# 2. 部署 jar
+# 2. 部署 jar（推荐用 `bin/jujin-agent.sh build`；手动方式如下）
 cp jujin-agent-app/target/jujin-agent.jar ~/.jujin-agent/bin/
 
 # 3. 准备目录（首次）
@@ -27,26 +27,26 @@ mkdir -p ~/.jujin-agent/{market,store,runtime,outputs,logs}
 export LLM_API_KEY=sk-xxxx
 
 # 5. 启动
-./jujin-agent.sh start
+bin/jujin-agent.sh start
 
 # 6. 验证
 curl http://localhost:8080/healthz
-./jujin-agent.sh status
+bin/jujin-agent.sh status
 ```
 
 ## 启停控制
 
 ```bash
-./jujin-agent.sh start      # 启动
-./jujin-agent.sh stop       # 停止
-./jujin-agent.sh restart    # 重启
-./jujin-agent.sh status     # 状态 + 调度器
-./jujin-agent.sh log        # 实时日志
+bin/jujin-agent.sh start      # 启动
+bin/jujin-agent.sh stop       # 停止
+bin/jujin-agent.sh restart    # 重启
+bin/jujin-agent.sh status     # 状态 + 调度器
+bin/jujin-agent.sh log        # 实时日志 (stdout.log)
 ```
 
 脚本可放入 `PATH` 全局调用。不依赖项目源码，只读 `~/.jujin-agent/bin/jujin-agent.jar`。
 
-源码目录下另提供 `bin/agent.sh`，支持 `rebuild` 命令（自动 `mvn clean package` 并部署 jar）。
+`bin/jujin-agent.sh` 内置 `build`（增量构建并部署 jar）与 `rebuild`（clean 全量构建并部署）；Windows 用 `bin/jujin-agent.bat`（等价命令）。
 
 ## 目录结构
 
@@ -170,7 +170,7 @@ curl 'http://localhost:8080/api/datafeed?detail=adapters'   # 数据源健康
 ```
 
 ```bash
-./jujin-agent.sh log        # agent.log 实时
+bin/jujin-agent.sh log       # stdout.log 实时
 tail -f ~/.jujin-agent/logs/scheduler.log   # 调度器
 ```
 

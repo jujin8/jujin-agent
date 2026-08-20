@@ -1,5 +1,6 @@
 package com.jujin.agent.data.db;
 
+import com.jujin.agent.data.StoreFormat;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -16,12 +17,21 @@ import java.util.concurrent.TimeUnit;
  * <p>Each cache instance holds a single-thread executor to serialize
  * all append operations, preventing concurrent writes from interleaving lines.
  *
+ * <p>首次创建文件时写入 {@link StoreFormat} 元头行（{"_meta":{"v":1,"kind":<类名>}}）
+ * 记录格式版本；读侧依赖"date 键索引 + 无 date 行跳过"契约，头行对全部现有读取路径透明。
+ *
  * <p>Subclasses should call {@link #appendAsync(Path, String)} instead of
  * directly writing to files.
  */
 public abstract class JsonlCacheBase {
 
     private static final Logger LOG = LoggerFactory.getLogger(JsonlCacheBase.class);
+
+    /** 格式版本 — 记录字段语义变更时递增（见 {@link StoreFormat}）。 */
+    protected int formatVersion() { return 1; }
+
+    /** 格式名（写入头行）— 默认取类名，可覆盖为稳定名称。 */
+    protected String formatKind() { return getClass().getSimpleName(); }
 
     /** 单文件超过该大小后滚动归档（缓存类可安全重建，旧数据进 .1 归档）。 */
     private static final long MAX_FILE_SIZE_BYTES = 100L * 1024 * 1024;
@@ -59,6 +69,7 @@ public abstract class JsonlCacheBase {
                     LOG.warn("{} roll failed for {} ({}), appending anyway",
                         getClass().getSimpleName(), file.getFileName(), rollErr.getMessage());
                 }
+                StoreFormat.writeMetaIfAbsent(file, formatKind(), formatVersion());
                 Files.writeString(file, content,
                     StandardOpenOption.CREATE,
                     StandardOpenOption.APPEND);

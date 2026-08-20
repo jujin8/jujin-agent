@@ -3,6 +3,7 @@ package com.jujin.agent.quant;
 import com.jujin.agent.data.StockIdentity;
 import com.jujin.agent.data.StockInfoIndex;
 import com.jujin.agent.data.db.KlineStore;
+import com.jujin.agent.data.db.PrecomputedFactorStore;
 import com.jujin.agent.quant.backtest.UniverseFilter;
 import com.jujin.freeway.ioc.annotation.Inject;
 import org.slf4j.Logger;
@@ -34,13 +35,15 @@ public final class BatchScoreEngine {
     private final StockInfoIndex stockInfoIndex;
     private final FactorEngine factorEngine;
     private final KlineStore klineStore;
+    private final PrecomputedFactorStore precomputedStore;
 
     @Inject
     public BatchScoreEngine(StockInfoIndex stockInfoIndex, FactorEngine factorEngine,
-                              KlineStore klineStore) {
+                              KlineStore klineStore, PrecomputedFactorStore precomputedStore) {
         this.stockInfoIndex = stockInfoIndex;
         this.factorEngine = factorEngine;
         this.klineStore = klineStore;
+        this.precomputedStore = precomputedStore;
     }
 
     public List<StockScore> scoreAll(int maxStocks, String strategy) {
@@ -85,7 +88,7 @@ public final class BatchScoreEngine {
         if (UniverseFilter.defaultFilter().isStStock(name)) return null;
         String industry = info.area();
 
-        StockFactors factors = factorEngine.compute(stock, LocalDate.now());
+        StockFactors factors = loadFactors(stock, LocalDate.now());
 
         // 数据新鲜度: 最新K线距今>30自然日 → 可能停牌/退市, 排除
         var latestDate = klineStore.latestDate(stock);
@@ -116,6 +119,23 @@ public final class BatchScoreEngine {
             stock.code(), stock.name(), industry,
             round(techScore), round(fundamentalScore), round(sentimentScore), round(flowScore),
             round(valueScore), round(momentumScore), round(garpScore), round(aiguScore), round(valuationScore), 10, round(bearStrike), round(counterStrike), round(consolZone));
+    }
+
+    /**
+     * 因子加载：优先复用当日已完成的预计算因子（同输入同公式，结果等价且免重复计算），
+     * 当日无预计算记录时回退实时计算。
+     */
+    private StockFactors loadFactors(StockIdentity stock, LocalDate asOf) {
+        var cached = precomputedStore.getFactors(stock.code(), asOf);
+        if (!cached.isEmpty()) {
+            var m = new EnumMap<Factor, Double>(Factor.class);
+            for (var e : cached.entrySet()) {
+                try { m.put(Factor.valueOf(e.getKey()), e.getValue()); }
+                catch (IllegalArgumentException ignored) {}
+            }
+            return new StockFactors(m);
+        }
+        return factorEngine.compute(stock, asOf);
     }
 
     private static double mean(StockFactors f, Factor... fs) {

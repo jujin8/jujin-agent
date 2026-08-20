@@ -1,5 +1,6 @@
 package com.jujin.agent.analyst;
 
+import com.jujin.agent.data.StoreFormat;
 import com.jujin.freeway.commons.json.JsonObject;
 import com.jujin.freeway.commons.json.JsonUtils;
 import org.slf4j.Logger;
@@ -60,7 +61,8 @@ final class MemoryFileIO {
 
     void loadAll() {
         try (var files = Files.list(baseDir)) {
-            files.filter(f -> f.toString().endsWith(".json")).forEach(f -> {
+            files.filter(f -> f.toString().endsWith(".json") && !f.getFileName().toString().startsWith("."))
+                .forEach(f -> {
                 try {
                     String name = f.getFileName().toString().replace(".json", "");
                     String ticker, investStyle;
@@ -75,6 +77,11 @@ final class MemoryFileIO {
                     String json = Files.readString(f);
                     JsonObject obj = JsonUtils.parseObject(json);
                     if (obj != null) {
+                        int version = StoreFormat.readVersion(obj);
+                        if (version > DiagnosisMemory.MEMORY_FORMAT_VERSION) {
+                            LOG.warn("Memory entry {} uses format v{} > code v{} — 尽力解析（字段缺省兼容）",
+                                f.getFileName(), version, DiagnosisMemory.MEMORY_FORMAT_VERSION);
+                        }
                         String parsedStyle = obj.getString("investStyle");
                         if (parsedStyle == null || parsedStyle.isBlank())
                             parsedStyle = investStyle;
@@ -100,6 +107,7 @@ final class MemoryFileIO {
     void save(String ticker, DiagnosisMemory.PastEntry entry) {
         try {
             var m = new LinkedHashMap<String, Object>();
+            StoreFormat.putVersion(m, DiagnosisMemory.MEMORY_FORMAT_VERSION);
             m.put("ticker", entry.ticker());
             m.put("investStyle", entry.investStyle());
             m.put("market", entry.market());
@@ -150,10 +158,11 @@ final class MemoryFileIO {
         }
     }
 
-    /** 一次性：遗留 {TICKER}.json → {TICKER}_value.json。 */
+    /** 一次性：遗留 {TICKER}.json → {TICKER}_value.json。隐藏文件（.last_reflections.json）跳过。 */
     void migrateLegacyFiles() {
         try (var files = Files.list(baseDir)) {
-            files.filter(f -> f.toString().endsWith(".json")).forEach(f -> {
+            files.filter(f -> f.toString().endsWith(".json") && !f.getFileName().toString().startsWith("."))
+                .forEach(f -> {
                 String name = f.getFileName().toString().replace(".json", "");
                 int lastUnderscore = name.lastIndexOf('_');
                 if (lastUnderscore > 0 && KNOWN_INVEST_STYLES.contains(name.substring(lastUnderscore + 1)))
@@ -186,6 +195,7 @@ final class MemoryFileIO {
     void saveLastReflections() {
         try {
             var copy = new LinkedHashMap<String, Object>();
+            StoreFormat.putVersion(copy, DiagnosisMemory.MEMORY_FORMAT_VERSION);
             for (var e : lastReflections.entrySet()) {
                 copy.put(e.getKey(), e.getValue());
             }
@@ -202,6 +212,7 @@ final class MemoryFileIO {
             JsonObject obj = JsonUtils.parseObject(Files.readString(f));
             if (obj != null) {
                 for (String key : obj.keySet()) {
+                    if (StoreFormat.VERSION_KEY.equals(key)) continue; // 版本字段，非条目
                     String val = obj.getString(key);
                     if (val != null) lastReflections.put(key, val);
                 }

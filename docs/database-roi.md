@@ -3,6 +3,7 @@
 > 日期：2026-08 | 数据：实测本地 `~/.jujin-agent/store/` 真实库
 > 结论：**三库是不必要的**。推荐合并为**两库**（业务库 + 回测快照库）；激进选项为一库。迁移成本低、风险可控（数据全部可再生）。
 > **实施状态：2026-08 已完成（方案 A）**——precomputed 库 4 表并入主库（108,492 行因子实测迁移 + 行数校验），`PrecomputedFactorStore` 改注入主库 Database、4 处裸连接改 `db.batch`（顺带修复绕过连接池），`precomputed.mv.db` 旧文件保留可删；迁移工具 `app/src/test/.../migration/MergePrecomputedIntoMain.java`（幂等，副本验证通过后真实库执行）。验证：评分/基本面/回测端点全 200，数据层回归通过。
+> **后续清理：2026-08-20 确认**——合并后主库现 6 表：`fin_data`/`precomputed_factors`/`tech_indicators`/`_migrations` + 遗留空表 `stock_daily_meta`（0 行，可 DROP）；快照库 `market.mv.db` 另含遗留 `market_context`（0 行）。本报告下述 precomputed 库独立文件及 4 表描述为迁移前状态，仅供历史参考。
 
 ---
 

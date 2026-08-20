@@ -39,6 +39,9 @@ public final class StockInfoIndex {
 
     private static final Logger LOG = LoggerFactory.getLogger(StockInfoIndex.class);
 
+    /** stocks.jsonl 格式版本（见 {@link StoreFormat}，首行 _meta 头）。 */
+    static final int STOCKS_FORMAT_VERSION = 1;
+
     private static final String EASTMONEY_URL =
         "https://push2.eastmoney.com/api/qt/clist/get"
         + "?pn=1&pz=6000&po=1&np=1&fltt=2&invt=2"
@@ -216,7 +219,7 @@ public final class StockInfoIndex {
 
     private void loadStocksJsonl() {
         try {
-            var lines = Files.readAllLines(cacheFile);
+            var lines = StoreFormat.stripMeta(Files.readAllLines(cacheFile));
             for (String line : lines) {
                 line = line.strip();
                 if (line.isBlank()) continue;
@@ -313,7 +316,7 @@ public final class StockInfoIndex {
                   .append("\"}\n");
             }
             Files.createDirectories(cacheFile.getParent());
-            Files.writeString(cacheFile, sb.toString());
+            Files.writeString(cacheFile, StoreFormat.metaLine("stocks", STOCKS_FORMAT_VERSION) + "\n" + sb);
         } catch (IOException e) {
             LOG.warn("Failed to persist stocks.jsonl: {}", e.getMessage());
         }

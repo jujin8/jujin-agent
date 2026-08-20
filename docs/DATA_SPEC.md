@@ -153,7 +153,7 @@
 | 资金流 | ✅ | JSONL | `fundflow/{code}.jsonl` | ✅ date-filtered |
 | 分析师预期 | ✅ | JSONL | `consensus/{code}.jsonl` | ✅ date-filtered |
 | 公告 | ✅ | JSONL | `announcements/{code}.jsonl` | ✅ date-filtered |
-| 预计算因子/技术指标 | ✅ | H2 | `store/precomputed.mv.db` (precomputed_factors / tech_indicators) | ✅ asOf 切片 |
+| 预计算因子/技术指标 | ✅ | H2 | `store/fundamentals.mv.db` (precomputed_factors / tech_indicators，2026-08 三库→两库并入主库) | ✅ asOf 切片 |
 | 市场日快照 | ✅ | H2 | `store/market.mv.db` (daily_chunk，回测热路径主源) | ✅ asOf 切片 |
 | 板块时序 | ✅ | JSONL | `sectors/{source}_{type}.jsonl` | ❌ 全局时序 |
 | 概念板块(按股) | ❌ 直播 | — | — | — |

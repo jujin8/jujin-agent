@@ -19,6 +19,10 @@ import java.util.Set;
 public final class WatchlistStore {
 
     private static final Logger LOG = LoggerFactory.getLogger(WatchlistStore.class);
+
+    /** 文件格式版本（见 {@link StoreFormat}），顶层 {@code "v": 1}。 */
+    public static final int FORMAT_VERSION = 1;
+
     private final Path dir;
 
     public WatchlistStore(@Inject("appDir") Path baseDir) {
@@ -36,6 +40,7 @@ public final class WatchlistStore {
         try {
             String json = Files.readString(file);
             JsonObject obj = JsonUtils.parseObject(json);
+            StoreFormat.readVersion(obj); // 版本记录（旧文件无 v 视为 v1），结构兼容
             JsonArray arr = obj.getArray("stocks");
             Set<String> result = new LinkedHashSet<>();
             for (int i = 0; i < arr.size(); i++) result.add(arr.getString(i));
@@ -50,6 +55,7 @@ public final class WatchlistStore {
         try {
             var list = new ArrayList<String>(stocks);
             var obj = new LinkedHashMap<String, Object>();
+            StoreFormat.putVersion(obj, FORMAT_VERSION);
             obj.put("market", market.name());
             obj.put("stocks", list);
             Files.writeString(dir.resolve(market.name().toLowerCase() + ".json"),

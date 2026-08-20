@@ -3,6 +3,7 @@ package com.jujin.agent.analyst;
 import com.jujin.agent.data.Market;
 import com.jujin.agent.data.StockIdentity;
 import com.jujin.agent.data.StoragePaths;
+import com.jujin.agent.data.StoreFormat;
 import com.jujin.freeway.commons.json.JsonUtils;
 import com.jujin.freeway.ioc.annotation.Inject;
 import com.jujin.freeway.ioc.annotation.Value;
@@ -29,6 +30,10 @@ import java.util.concurrent.ConcurrentHashMap;
 public final class DiagnosisMemory {
 
     private static final Logger LOG = LoggerFactory.getLogger(DiagnosisMemory.class);
+
+    /** 记忆文件格式版本 — 字段语义变更时递增（见 {@link StoreFormat}）。 */
+    public static final int MEMORY_FORMAT_VERSION = 1;
+
     private final int maxEntries;
     final Path baseDir;   // package-visible for MemoryFileIO
     final Map<String, PastEntry> cache = new ConcurrentHashMap<>();   // shared with MemoryFileIO

@@ -1,5 +1,6 @@
 package com.jujin.agent.data.db;
 
+import com.jujin.agent.data.StoreFormat;
 import com.jujin.agent.data.model.FinIndicator;
 import com.jujin.freeway.db.Database;
 import com.jujin.freeway.db.Row;
@@ -24,6 +25,9 @@ import java.util.Optional;
 public final class FinDataStore {
 
     private static final Logger LOG = LoggerFactory.getLogger(FinDataStore.class);
+
+    /** fin_data 表结构版本（见 {@link StoreFormat} app_meta）。 */
+    public static final int SCHEMA_VERSION = 1;
 
     private static final String DDL = """
         CREATE TABLE IF NOT EXISTS fin_data (
@@ -114,6 +118,7 @@ public final class FinDataStore {
         db.execute("ALTER TABLE fin_data ADD COLUMN IF NOT EXISTS announce_date DATE");
         db.execute("CREATE INDEX IF NOT EXISTS idx_fin_code ON fin_data(code)");
         db.execute("CREATE INDEX IF NOT EXISTS idx_fin_date ON fin_data(report_date)");
+        StoreFormat.ensureDbVersion(db, "schema:fin_data", SCHEMA_VERSION);
     }
 
     // ═══════════════════════════════════════════════════════════════

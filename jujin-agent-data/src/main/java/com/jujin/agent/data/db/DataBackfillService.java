@@ -48,6 +48,7 @@ public final class DataBackfillService {
     private final StockInfoIndex stockInfoIndex;
     private final StockInfoEnricher stockInfoEnricher;
     private final KlineStore klineStore;
+    private final TencentFqKLineClient tencentFqKLineClient;
     private final MootdxClient mootdxClient;
     private final BaiduKLineClient baiduKLineClient;
     private final DataFeed dataFeed;
@@ -68,6 +69,7 @@ public final class DataBackfillService {
             StockInfoIndex stockInfoIndex,
             StockInfoEnricher stockInfoEnricher,
             KlineStore klineStore,
+            TencentFqKLineClient tencentFqKLineClient,
             MootdxClient mootdxClient,
             BaiduKLineClient baiduKLineClient,
             DataFeed dataFeed,
@@ -78,6 +80,7 @@ public final class DataBackfillService {
         this.stockInfoIndex = stockInfoIndex;
         this.stockInfoEnricher = stockInfoEnricher;
         this.klineStore = klineStore;
+        this.tencentFqKLineClient = tencentFqKLineClient;
         this.mootdxClient = mootdxClient;
         this.baiduKLineClient = baiduKLineClient;
         this.dataFeed = dataFeed;
@@ -279,27 +282,25 @@ public final class DataBackfillService {
             if (latest.isPresent() && !latest.get().isBefore(LocalDate.now().minusDays(1))) return;
         }
 
-        // 优先直连 mootdx 深拉历史（覆盖到 sinceDate，分页最多 24000 根）——
-        // 适配器链的 MootdxKLineAdapter 只拉最近 800 根（实时诊断深度），
-        // 无法满足历史回填（2025-01 起需 ~400 根）。失败再走 DataFeed 链兜底。
-        if (sinceDate != null) {
-            try {
-                var bars = mootdxClient.klineSince(code, MootdxClient.Period.DAILY, sinceDate);
-                if (bars != null && !bars.isEmpty()) {
-                    klineStore.upsert(bars, code, Market.CN, KlineStore.Period.DAILY);
-                    return;
-                }
-            } catch (Exception e) {
-                LOG.debug("mootdx deep backfill failed for {}: {}", code, e.getMessage());
+        // 优先腾讯前复权深拉历史（前复权连续价，覆盖到 sinceDate，分页至 2015-01）——
+        // 2026-08-20 修复：原 mootdx 深拉为不复权原始价（除权日跳空被回测误判为亏损），
+        // 与回测引擎（无送转股数调整）不匹配，故 KlineStore 的 CN 日 K 统一改由腾讯前复权持久化。
+        try {
+            var bars = tencentFqKLineClient.fetch(code, Market.CN,
+                LocalDate.of(2015, 1, 1), LocalDate.now());
+            if (bars != null && !bars.isEmpty()) {
+                klineStore.upsert(bars, code, Market.CN, KlineStore.Period.DAILY);
+                return;
             }
+        } catch (Exception e) {
+            LOG.debug("tencent fq backfill failed for {}: {}", code, e.getMessage());
         }
-        // 走 DataFeed 的适配器优先级链 + 健康感知路由。
+        // 走 DataFeed 的适配器优先级链 + 健康感知路由（腾讯前复权为首位）。
         // 排除 db-kline（本地缓存适配器）：否则只要本地有窗口内数据链就停在缓存，
         // 网络刷新永不执行（历史缺陷：回填永不刷新陈旧数据）。
-        // MootdxKLineAdapter(TCP) → SinaKLineAdapter(HTTP) → ...
         var items = dataFeed.fetch(DataTopic.KLINE_DAILY, code, Market.CN, Set.of(DbKLineAdapter.NAME));
         if (items.isEmpty()) {
-            // 全部适配器失败, Baidu HTTP 兜底
+            // 全部适配器失败，仅作展示兜底，不再以不复权源覆盖 KlineStore 前复权口径。
             var bars = baiduKLineClient.fetch(code);
             if (bars != null && !bars.isEmpty())
                 klineStore.upsert(bars, code, Market.CN, KlineStore.Period.DAILY);
@@ -423,6 +424,9 @@ public final class DataBackfillService {
      * 整体进度 — 可变 POJO，手动 JSON 序列化/反序列化。
      */
     public static final class BackfillProgress {
+        /** 进度文件格式版本（见 {@link StoreFormat}）。 */
+        static final int FORMAT_VERSION = 1;
+
         public String status = "idle";
         public String startedAt;
         public String completedAt;
@@ -430,6 +434,7 @@ public final class DataBackfillService {
 
         public Map<String, Object> toJson() {
             var m = new LinkedHashMap<String, Object>();
+            StoreFormat.putVersion(m, FORMAT_VERSION);
             m.put("status", status);
             m.put("startedAt", startedAt);
             m.put("completedAt", completedAt);
@@ -441,6 +446,7 @@ public final class DataBackfillService {
 
         static BackfillProgress fromJson(JsonObject obj) {
             var p = new BackfillProgress();
+            StoreFormat.readVersion(obj); // 版本记录（旧文件无 v 视为 v1），结构兼容
             var s = obj.getString("status");
             p.status = s != null ? s : "idle";
             p.startedAt = obj.getString("startedAt");

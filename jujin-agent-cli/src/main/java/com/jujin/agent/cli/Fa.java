@@ -17,7 +17,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
-@Command(name = "fa", version = "0.0.17",
+@Command(name = "fa", version = "0.0.18",
          description = "jujin-agent CLI — multi-market stock analysis",
          subcommands = {
              Fa.Diagnose.class, Fa.Quote.class, Fa.KLine.class,
@@ -266,6 +266,7 @@ public class Fa implements Runnable {
         @Override public void run() { new StrategyCheck().run(); }
     }
 
+    @Command(name = "check", description = "策略插件自检", mixinStandardHelpOptions = true)
     static class StrategyCheck implements Runnable {
         @CommandLine.Option(names = {"-f", "--full"}, description = "完整自检（强制重跑，分钟级）")
         boolean full;

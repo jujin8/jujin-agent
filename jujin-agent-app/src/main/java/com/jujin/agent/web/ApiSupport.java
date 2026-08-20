@@ -35,6 +35,13 @@ public final class ApiSupport {
         try { return Integer.parseInt(v); } catch (NumberFormatException e) { return def; }
     }
 
+    /** Parse double query parameter with default. */
+    public static double dblParam(HttpContext ctx, String name, double def) {
+        String v = queryParam(ctx, name);
+        if (v == null || v.isBlank()) return def;
+        try { return Double.parseDouble(v); } catch (NumberFormatException e) { return def; }
+    }
+
     /** 业务校验失败 — 抛 400（统一错误响应，不泄漏内部信息）。 */
     public static ApiException badRequest(String message) {
         return new ApiException(400, message);

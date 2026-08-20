@@ -35,6 +35,9 @@ import java.util.List;
 import java.util.Map;
 
 import static com.jujin.agent.web.ApiSupport.intParam;
+import static com.jujin.agent.web.ApiSupport.dblParam;
+import static com.jujin.agent.quant.backtest.TimingGate.exemptStrategy;
+import com.jujin.agent.quant.backtest.TimingGate;
 import static com.jujin.agent.web.ApiSupport.pathVar;
 import static com.jujin.agent.web.ApiSupport.queryParam;
 
@@ -370,6 +373,10 @@ public final class AnalysisBatchHandlers {
             try {
                 String strategyId = queryParam(ctx, "strategy", "momentum");
                 int topN = intParam(ctx, "topN", 30);
+                // 市场择时门控阈值（CLI: --timing5 满仓 / --timing3 半仓 / --timing1 谨慎）
+                double timing5 = dblParam(ctx, "timing5", 75);
+                double timing3 = dblParam(ctx, "timing3", 60);
+                double timing1 = dblParam(ctx, "timing1", 45);
                 String startStr = queryParam(ctx, "start");
                 if (startStr == null || startStr.isBlank()) {
                     ctx.sendJson(400, Map.of("error", "start parameter required (YYYY-MM-DD)"));
@@ -428,6 +435,10 @@ public final class AnalysisBatchHandlers {
             BacktestConfig.DEFAULT_TRANSFER_FEE);
 
                 var provider = scoringSignalProviderFactory.create(plugin).withAppDir(appDir);
+                // 市场择时门控：value 逆向逻辑豁免（弱市正是买入时）
+                var signalProvider = exemptStrategy(plugin.id())
+                    ? provider
+                    : provider.withTimingGate(new TimingGate(timing5, timing3, timing1));
                 // 修复：用规范化 id 判断逆向模式 — 旧实现用原始请求串比较，
                 // "VALUE"/"valuecontrarian" 解析到 value 插件但 contrarian=false，
                 // 价值策略静默丢失逆向加仓倍率（deployMultiplier），回测结果随请求拼写变化。
@@ -466,7 +477,7 @@ public final class AnalysisBatchHandlers {
                         var md = klineMarketDataAccessFactory.create();
                         md.preloadRange(start, end);
                         var dayCounter = new java.util.concurrent.atomic.AtomicInteger(0);
-                        var result = engine.run(config, provider, md, portfolio,
+                        var result = engine.run(config, signalProvider, md, portfolio,
                             d -> {
                                 int day = dayCounter.incrementAndGet();
                                 BacktestEngine.updateProgress(runId, day, d.toString());

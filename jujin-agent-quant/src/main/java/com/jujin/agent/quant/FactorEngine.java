@@ -282,7 +282,7 @@ public final class FactorEngine {
             if (s.n >= 250) {
                 f.put(Factor.ROADMAP, roadmapStage(s));
                 f.put(Factor.HORIZON_DIST, horizonDistance(s));
-                f.put(Factor.WAVE_POSITION, wavePosition(s));
+                f.put(Factor.WAVE_POSITION, wavePosition(s, bullRelax(asOf)));
             }
             if (s.n >= 120) {
                 f.put(Factor.CONSOL_ZONE, consolidationZone(s, close));
@@ -1525,7 +1525,7 @@ public final class FactorEngine {
      *   <li>输出转换为买入适配度：最佳区间(横盘/红3-4)→80-100，风险区(黑1-3/红6-7)→10-40</li>
      * </ol>
      */
-    private static double wavePosition(WindowStats s) {
+    private static double wavePosition(WindowStats s, double bullRelax) {
         double close = s.close;
 
         // 1. 地平线（WindowStats.ema250，与原实现逐日递推等价）
@@ -1561,7 +1561,11 @@ public final class FactorEngine {
 
         // 5. 转换为买入适配度: 最佳区间40-75 → 高分, 两端 → 低分
         // raw=40-75(横盘→红4) → favorability 80-100
-        // raw<30(下跌)或>90(见顶) → favorability 10-40
+        // raw=75-90(红5主升/末升) → 线性降 100→40 — 2026-08 修复: 原 else 分支把 75-90 clamp 成满分,
+        //   导致 52 周新高主升末段股(药明康德 raw=90)拿浪位满分被误选
+        //   牛市放宽(bullRelax<1): 基准120日动量强(>15%)时降分减半 — 牛市高位主升末段仍是主升浪, 过度降分误杀
+        // raw>90(红6-7见顶) → 40-10
+        // raw<30(下跌) → 10-40
         double favorability;
         if (raw >= 40 && raw <= 75) {
             favorability = 80 + (raw - 40) / 35.0 * 20; // 80-100
@@ -1569,10 +1573,19 @@ public final class FactorEngine {
             favorability = 10 + raw / 30.0 * 30;          // 10-40
         } else if (raw > 90) {
             favorability = 40 - (raw - 90) / 10.0 * 30;  // 40→10
+        } else if (raw > 75) {
+            favorability = 100 - (raw - 75) / 15.0 * 60 * bullRelax; // 红5末升: 75→100, 90→40(熊)/70(牛)
         } else {
             favorability = 40 + (raw - 30) / 10.0 * 40;  // 30-40 → 40-80
         }
         return clamp(favorability);
+    }
+
+    /** 牛市放宽系数: 基准(000905)120日动量 >15% → 0(牛市完全不降分, 恢复原始红5末升高分), 否则 1.0。
+     *  2026-08-20 实验: 阈值 15%→5% 负优化(全程 aigu +156.09%→+59.24%, value -73pp, garp -47pp, momentum -12pp;
+     *  2025 段 aigu 略升但 garp -24pp / momentum -11pp), 已回退 15%。 */
+    private double bullRelax(LocalDate asOf) {
+        return benchmarkMomentum(asOf) > 0.15 ? 0.0 : 1.0;
     }
 
     private static double clamp(double v) {

@@ -63,6 +63,8 @@ public record StrategyParams(
                 .signalFloor(30).rankFloor(500)
                 .entryGate(44).kellyFilter(0.05).sectorBoost(-3, 5)
                 .minHolding(5)
+                // chaseFilter 实验(2026-08): 近5日涨>25%拦截 → 误杀强势主升浪
+                // (博迁新材 41天+47%被拦 损失123.8k), 熊市止损仅少90k → 净负, 已回退关闭
                 .weakCutCount(1)
                 .tieredProfit(0.30,0.25, 0.60,0.50).trailingStop(0.20,0.12).hardStop(true)
                 .build(),
@@ -122,7 +124,7 @@ public record StrategyParams(
                 .scoreFloor(35).reviewInterval(60).replaceDelta(100)
                 .entryGate(44)
                 .tieredProfit(0.50,0.30, 1.00,0.50).trailingStop(0.30,0.15)
-                .hardStop(false)
+                .hardStop(false)  // 硬止损实验(15%/30%)均显著损害 aigu — 主升浪 20-30% 回撤常态, 价格止损截断长持盈利模式
                 .build(),
             TimingPolicy.neutral()
         );
@@ -219,7 +221,8 @@ public record StrategyParams(
         double  weakGateBoost,        // 转弱时入场门槛大幅加成(等效拦截新开仓, 避免市场转弱期追强势股)
         double  weakClearThreshold,   // 下跌趋势清仓闸门: 基准20日跌幅超此值(如0.03=3%)→清仓规避
         double  weakClearWidth,       // 市场宽度清仓闸门: 全市场中位个股20日跌幅超此值(如0.015=1.5%)→清仓规避
-        boolean maVeto                // 均线空头否决: 基准MA20<MA60<MA200 空头排列→禁止新开仓(暴涨解除)
+        boolean maVeto,               // 均线空头否决: 基准MA20<MA60<MA200 空头排列→禁止新开仓(暴涨解除)
+        double  chaseFilter           // 入场降追高: 个股近5日涨幅超此值(如0.25=25%)→暂缓买入等回踩(默认0=关闭)
     ) {
         public static Builder builder(String strategyId) { return new Builder(strategyId); }
 
@@ -242,6 +245,7 @@ public record StrategyParams(
             double weakClearThreshold = 0; // 下跌趋势清仓默认关闭（momentum 配置生效）
             double weakClearWidth = 0;      // 市场宽度清仓默认关闭（momentum 配置生效）
             boolean maVeto = false;         // 均线空头否决默认关闭（momentum 配置生效）
+            double chaseFilter = 0;         // 追高过滤默认关闭（momentum 配置生效）
             // 动能止盈默认值
             double tier1Gain = 0.50; double tier1Pct = 0.30;   // 50%收益卖30%
             double tier2Gain = 1.00; double tier2Pct = 0.50;   // 100%收益卖50%
@@ -282,6 +286,7 @@ public record StrategyParams(
             public Builder weakClear(double threshold) { weakClearThreshold = threshold; return this; }
             public Builder weakClearWidth(double threshold) { weakClearWidth = threshold; return this; }
             public Builder maVeto(boolean v) { maVeto = v; return this; }
+            public Builder chaseFilter(double v) { chaseFilter = v; return this; }
             public TradeParams build() {
                 return new TradeParams(strategyId, topN, holdCount, singleMaxPct, cashBufferPct,
                     confirmDays, stopLoss, takeProfit, signalFloor, rankFloor, scoreFloor,
@@ -292,7 +297,7 @@ public record StrategyParams(
                     kellyFilter, sectorBoostMin, sectorBoostMax, weakCutCount, chopGateBoost,
                     bearGateBoost, bearStopLoss,
                     overheatThreshold, overheatGateBoost, weakThreshold, weakGateBoost,
-                    weakClearThreshold, weakClearWidth, maVeto);
+                    weakClearThreshold, weakClearWidth, maVeto, chaseFilter);
             }
             // 动能止盈配置
             public Builder tieredProfit(double t1Gain, double t1Pct, double t2Gain, double t2Pct) {

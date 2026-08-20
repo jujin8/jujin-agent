@@ -44,16 +44,8 @@ public final class MootdxKLineAdapter implements SourceAdapter {
         int count = topic == DataTopic.KLINE_DAILY ? 800 : 800;
         var bars = client.kline(code, period, count);
         if (bars.isEmpty()) return List.of();
-        // Persist to KlineStore for downstream indicator computation
-        if (klineStore != null) {
-            KlineStore.Period kp = switch (topic) {
-                case KLINE_WEEKLY -> KlineStore.Period.WEEKLY;
-                case KLINE_MONTHLY -> KlineStore.Period.MONTHLY;
-                default -> KlineStore.Period.DAILY;
-            };
-            try { klineStore.upsert(bars, code, market, kp); }
-            catch (Exception e) { /* best-effort persist */ }
-        }
+        // 注意：不再写入 KlineStore —— CN K 线由腾讯前复权适配器(TencentFqKLineAdapter)唯一持久化。
+        // Mootdx 返回不复权原始价，除权日跳空会把送转误判为亏损；此处仅作展示/回退源。
         String label = topic == DataTopic.KLINE_DAILY ? "日K线" : topic == DataTopic.KLINE_WEEKLY ? "周线" : "月线";
         var subCat = topic == DataTopic.KLINE_DAILY ? "kline" : topic == DataTopic.KLINE_WEEKLY ? "weekly-kline" : "monthly-kline";
         var content = DataUtils.formatKlineBars(bars, label, "TDX/mootdx", 60);

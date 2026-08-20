@@ -46,7 +46,10 @@ public final class CollectOutput {
         for (var kb : bars) closes.add(kb.close());
         ctx.put(KEY.VOLATILITY_METRICS, RiskMetrics.format(RiskMetrics.compute(closes)));
         var ts = TechnicalSummary.compute(bars);
-        if (ts != null) ctx.put(KEY.TECHNICAL_SUMMARY, ts);
+        if (ts != null) {
+            ctx.put(KEY.TECHNICAL_SUMMARY, ts);
+            ctx.put(KEY.AIGU_FACTOR_DATA, AiguFactorSnapshot.compute(bars, ts));
+        }
         var ws = TechnicalSummary.computeWeekly(bars);
         if (ws != null) ctx.put(KEY.WEEKLY_SUMMARY, ws);
         var ms = TechnicalSummary.computeMonthly(bars);

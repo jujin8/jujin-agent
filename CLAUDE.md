@@ -23,6 +23,8 @@ mvn test                                                                        
 mvn -pl jujin-agent-app test -Dtest=XxxTest                                          # 单项测试
 ```
 
+**运维脚本**（`bin/`）：`jujin-agent.sh`/`.bat` 生产 uber-jar 启停（build/rebuild/start [port]/stop/restart/status/log）、`backend.sh` 开发模式后端、`backtest.sh` 回测运行器、`precompute.sh` 历史因子重算、`topscore.sh` 今日评分 TOP10、`fa.sh`/`fa.bat` CLI 启动器（target jar 优先 + 端口健康回退 8080）。
+
 **测试**: 真集成测试（实盘 API，无 mock/stub）。路径 `src/test/java/com/jujin/agent/{data,app,profile}/`。
 
 **日志**: SLF4J → JUL（java.util.logging），由 `jujin-agent-app/src/main/resources/freeway-log.properties` 统一配置（root INFO; `com.jujin.freeway`=WARNING; `com.jujin.agent`=INFO）。JUL 级别名——DEBUG=FINE。文件日志（含轮转）由 Freeway 原生接管，详见 `docs/configuration.md`。
@@ -47,14 +49,14 @@ DIAGNOSIS_RISK_ROUNDS=2          # 风险辩论轮数
 
 ## 架构总览
 
-五个 Maven 模块（含根 POM 共 6 个 reactor 工程），包路径 `com.jujin.agent.*`（父 POM: `com.jujin8.freeway:freeway-parent:1.3.7-SNAPSHOT`，freeway 依赖 `1.3.8-SNAPSHOT`）：
+五个 Maven 模块（含根 POM 共 6 个 reactor 工程），包路径 `com.jujin.agent.*`（父 POM: `com.jujin8.freeway:freeway-parent:1.3.8`，freeway 依赖 `1.3.8`，均为 Central 正式版）：
 
 | 模块 | 文件数 | 职责 |
 |---|---|---|
-| `jujin-agent-data`（数据域） | 112 | 行情数据获取与维护：POJO/SPI、HTTP 传输、直连客户端、适配器、存储/缓存、服务（原 model+store+client+data 四合一） |
-| `jujin-agent-quant`（回测域） | 69 | 选股/评分、策略定义与执行、回测引擎（原 strategy+backtest 合并） |
-| `jujin-agent-analyst` | 71 | LLM 诊断引擎：AnalyseGraph、分析师、辩论、记忆 |
-| `jujin-agent-app`（伞项目） | 42 | Agent 应用：HTTP handler、聊天、画像、AnalysisModule、AgentApp.main() |
+| `jujin-agent-data`（数据域） | 114 | 行情数据获取与维护：POJO/SPI、HTTP 传输、直连客户端、适配器、存储/缓存、服务（原 model+store+client+data 四合一） |
+| `jujin-agent-quant`（回测域） | 70 | 选股/评分、策略定义与执行、回测引擎（原 strategy+backtest 合并） |
+| `jujin-agent-analyst` | 72 | LLM 诊断引擎：AnalyseGraph、分析师、辩论、记忆 |
+| `jujin-agent-app`（伞项目） | 43 | Agent 应用：HTTP handler、聊天、画像、AnalysisModule、AgentApp.main() |
 | `jujin-agent-cli` | 2 | 独立 picocli CLI——通过 HTTP 访问后端（纯 JDK HttpClient） |
 
 **依赖链:** `data ← quant` · `data ← analyst` · `all ← app(umbrella)`
@@ -158,6 +160,14 @@ DAG 定义在 `graphs/stock-diagnosis.json`（39 节点），通过 `GraphSpec.f
 
 **InvestStyleProfile** — 4 种画像（momentum/value/garp/quant）。
 
+### 回测与择时（2026-08 调优现状）
+
+- **择时门控** `TimingGate`：新仓按 timingScore 分级拦截——<45 全拦、45-60 缩仓 25%、60-75 缩仓 50%、≥75 放行；卖出永不拦截。**value/aigu 豁免**（value 逆向逻辑、aigu 弱市买点恰是启动点）。CLI `fa backtest --timing5/3/1` 与 `POST /api/backtest/run?timing5/3/1` 传参。
+- **aigu 策略退出**：不使用 TIME_STOP（艾古有自己的退出时机判断——路线图出货/AIGU 反转/换股审视，平均持股 ~200 天），已从 `AiguStrategy` 移除 TIME_STOP 分支；硬止损实验（15%/30%）负优化已回退（`hardStop=false`，stopLoss 0.30 保持）。
+- **wavePosition 因子**：红5末升段（raw 75-90）不再满分，线性降 100→40；牛市放宽系数 `bullRelax`（基准 000905 120 日动量 >15% 时降分系数=0，否则=1）——修复 52 周新高+强动量被满分误选问题。
+- **chaseFilter**：追高拦截机制（近 5 日涨幅 > 25% 拦截，`TradeParams.chaseFilter`）已实现+测试，实测负优化默认关闭（=0）。
+- **回测基线（2026-08-20 晚，数据修复为腾讯前复权后）**：aigu +38.78%（夏普 0.42）/ momentum +22.18% / garp +17.92% / value -5.39%（全程 2022-10→2026-08）；2025 段 garp +54.90% / aigu +31.00% / momentum +14.37% / value -21.02%。**注**：2026-08-20 下午曾报 aigu +156.09% 等虚高基线——根因是 K 线数据混编前/后复权口径（虚假收益），已修复为腾讯前复权（`TencentFqKLineClient/Adapter`，CN 日/周/月 K 唯一持久化源），当日早期回测数字作废。历史因子重算走 `POST /api/precompute/factor?from=..&to=..`（MERGE 幂等，~3.5-4 分钟）。
+
 **记忆/反思:** Phase A 存储 → Phase B 回顾。每日 06:00 自动反思。`lastReflections` 持久化到磁盘，重启后保持连续性。
 
 ### 聊天智能体 & 画像系统
@@ -167,7 +177,7 @@ DAG 定义在 `graphs/stock-diagnosis.json`（39 节点），通过 `GraphSpec.f
 
 ### CLI
 
-picocli CLI（`Fa.java`，`Fa.java` 内 `@Command(version="0.0.17")`）— 40 个子命令: `diag|d`、`quote|q`、`kline|k`、`indicator|i`、`search|s`、`watchlist|w`、`portfolio|pf`（嵌套 `execute|x`）、`overview`、`screen`、`backtest|b`、`strategy`（嵌套 `check`，`--full` 完整自检）、`score`、`compare`、`sentiment`、`alerts`、`collect`、`pulse`、`dag`、`datafeed|df`、`status`、`metrics`、`scheduler`、`memory|mem`（嵌套 `list/show/reflect/delete`）、`history|hist`（嵌套 `range`）、`rerun`、`trend`、`report`、`batch`、`latest`、`stats`、`recent`、`sector`（嵌套 `trend/acc`）、`profile`（嵌套 `get/update/guidance-*`）、`data`（嵌套 `stats/freshness`）、`pc-factor|pcf`、`pc-tech|pct`、`pc-ready|pcrd`、`pc-status|pcs`、`pc-reset|pcr`、`help`。
+picocli CLI（`Fa.java`，`Fa.java` 内 `@Command(version="0.0.18")`）— 40 个子命令: `diag|d`、`quote|q`、`kline|k`、`indicator|i`、`search|s`、`watchlist|w`、`portfolio|pf`（嵌套 `execute|x`）、`overview`、`screen`、`backtest|b`、`strategy`（嵌套 `check`，`--full` 完整自检）、`score`、`compare`、`sentiment`、`alerts`、`collect`、`pulse`、`dag`、`datafeed|df`、`status`、`metrics`、`scheduler`、`memory|mem`（嵌套 `list/show/reflect/delete`）、`history|hist`（嵌套 `range`）、`rerun`、`trend`、`report`、`batch`、`latest`、`stats`、`recent`、`sector`（嵌套 `trend/acc`）、`profile`（嵌套 `get/update/guidance-*`）、`data`（嵌套 `stats/freshness`）、`pc-factor|pcf`、`pc-tech|pct`、`pc-ready|pcrd`、`pc-status|pcs`、`pc-reset|pcr`、`help`。
 
 ### 前端
 

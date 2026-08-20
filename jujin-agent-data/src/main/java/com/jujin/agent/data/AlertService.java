@@ -13,6 +13,7 @@ import java.math.BigDecimal;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CopyOnWriteArrayList;
@@ -24,6 +25,10 @@ import java.util.concurrent.CopyOnWriteArrayList;
 public final class AlertService {
 
     private static final Logger LOG = LoggerFactory.getLogger(AlertService.class);
+
+    /** 文件格式版本（见 {@link StoreFormat}），v1 起为对象包装 {@code {"v":1,"alerts":[...]}}；
+     *  旧文件为裸数组 {@code [...]}，按 v1 兼容读取。 */
+    public static final int FORMAT_VERSION = 1;
 
     public record Alert(String code, String name, BigDecimal targetPrice,
                         String direction, boolean triggered) {}
@@ -80,7 +85,14 @@ public final class AlertService {
         if (!Files.exists(file)) return;
         try {
             String json = Files.readString(file);
-            JsonArray arr = JsonUtils.parseArray(json);
+            // v1+：对象包装 {"v":1,"alerts":[...]}；旧版：裸数组 [...]（v1 兼容）
+            JsonArray arr;
+            var obj = JsonUtils.parseObject(json);
+            if (obj != null && obj.getArray("alerts") != null) {
+                arr = obj.getArray("alerts");
+            } else {
+                arr = JsonUtils.parseArray(json);
+            }
             for (int i = 0; i < arr.size(); i++) {
                 JsonObject a = arr.getObject(i);
                 alerts.add(new Alert(a.getString("code"), a.getString("name"),
@@ -100,7 +112,10 @@ public final class AlertService {
                     "target", a.targetPrice().toString(), "direction", a.direction(),
                     "triggered", a.triggered()));
             }
-            Files.writeString(file, JsonUtils.stringify(list));
+            var obj = new LinkedHashMap<String, Object>();
+            StoreFormat.putVersion(obj, FORMAT_VERSION);
+            obj.put("alerts", list);
+            Files.writeString(file, JsonUtils.stringify(obj));
         } catch (IOException ignored) {}
     }
 }

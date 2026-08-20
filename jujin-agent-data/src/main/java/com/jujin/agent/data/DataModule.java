@@ -21,6 +21,7 @@ import com.jujin.agent.data.store.FundFlowTopicCache;
 import com.jujin.agent.data.store.FundamentalsTopicCache;
 import com.jujin.agent.data.store.KlineTopicCache;
 import com.jujin.agent.data.store.NewsTopicCache;
+import com.jujin.agent.data.store.AnnouncementsTopicCache;
 import com.jujin.agent.data.store.TopicCache;
 import com.jujin.freeway.ioc.*;
 import com.jujin.freeway.ioc.extension.Contributions;
@@ -104,6 +105,7 @@ public final class DataModule implements ModuleEx {
         b.bind(PrecomputedFactorStore.class).to(PrecomputedFactorStore.class);
         b.bind(CninfoClient.class).to(CninfoClient.class);
         b.bind(InfowayClient.class).to(InfowayClient.class);
+        b.bind(TencentFqKLineClient.class).to(TencentFqKLineClient.class);
         b.bind(FuyaoClient.class).to(FuyaoClient.class);
         b.bind(WebhookClient.class).to(WebhookClient.class);
 
@@ -111,7 +113,8 @@ public final class DataModule implements ModuleEx {
         // add(Class) auto-instantiates via container, resolving @Inject constructors
         Contributions<SourceAdapter> a = b.contribute(SourceAdapter.class);
         a.add(TencentQuoteAdapter.class);        a.add(SinaQuoteAdapter.class);
-        a.add(DbKLineAdapter.class);
+        a.add(TencentFqKLineAdapter.class);      // CN K 线首选（前复权，唯一持久化源）
+        a.add(DbKLineAdapter.class);             // 本地读（回测/展示优先，live 采集回退）
         a.add(TickFlowKLineAdapter.class);
         a.add(SinaKLineAdapter.class);
         a.add(YahooKLineAdapter.class);
@@ -135,6 +138,7 @@ public final class DataModule implements ModuleEx {
         tc.add(NewsTopicCache.class);
         tc.add(FundamentalsTopicCache.class);
         tc.add(FundFlowTopicCache.class);
+        tc.add(AnnouncementsTopicCache.class);
 
         // ═══════════════════════════════════════════════════════
         // Runtime Hooks

@@ -32,7 +32,6 @@ public final class KlineMarketDataAccess implements MarketDataAccess {
     private static final Logger LOG = LoggerFactory.getLogger(KlineMarketDataAccess.class);
 
     private final KlineStore klineStore;               // 最终兜底
-    private final PrecomputedFactorStore precomputedStore;  // 旧库兜底
     private final MarketDailyStore marketStore;        // 主数据源（可为 null）
 
     /** 解码后的每日快照矩阵缓存: date → 并行数组矩阵（回测生命周期内存驻留）。 */
@@ -42,9 +41,6 @@ public final class KlineMarketDataAccess implements MarketDataAccess {
     private final Map<String, Map<LocalDate, Double>> benchmarkSeriesCache =
         new java.util.concurrent.ConcurrentHashMap<>();
 
-    /** 旧路径（预计算库）快照缓存。 */
-    private final Map<LocalDate, MarketSnapshot> snapshotCache = new java.util.concurrent.ConcurrentHashMap<>();
-
     /** 预计算市场上下文缓存（preloadRange 预加载）。 */
     private final Map<LocalDate, MarketContextRow> ctxCache = new HashMap<>();
 
@@ -52,17 +48,9 @@ public final class KlineMarketDataAccess implements MarketDataAccess {
     private final Map<LocalDate, Double> widthCache = new HashMap<>();
 
     @Inject
-    public KlineMarketDataAccess(KlineStore klineStore,
-                                 PrecomputedFactorStore precomputedStore,
-                                 MarketDailyStore marketStore) {
+    public KlineMarketDataAccess(KlineStore klineStore, MarketDailyStore marketStore) {
         this.klineStore = klineStore;
-        this.precomputedStore = precomputedStore;
         this.marketStore = marketStore;
-    }
-
-    /** 兼容旧构造（无 market 库时纯回退模式）。 */
-    public KlineMarketDataAccess(KlineStore klineStore, PrecomputedFactorStore precomputedStore) {
-        this(klineStore, precomputedStore, null);
     }
 
     /**
@@ -70,18 +58,13 @@ public final class KlineMarketDataAccess implements MarketDataAccess {
      * 并把快照矩阵整段解码驻留内存（预热，避免逐日惰性解码的零星开销）。
      */
     public void preloadRange(LocalDate from, LocalDate to) {
-        if (marketStore == null && precomputedStore == null) return;
-        if (marketStore != null) {
-            ctxCache.putAll(marketStore.getAllMarketContexts(from, to));
-            long t0 = System.currentTimeMillis();
-            chunkCache.putAll(marketStore.getAllChunkMatrices(from, to));
-            if (!chunkCache.isEmpty())
-                LOG.info("Preloaded {} daily chunk matrices [{}, {}] in {}ms",
-                    chunkCache.size(), from, to, System.currentTimeMillis() - t0);
-        }
-        if (precomputedStore != null) {
-            precomputedStore.getAllMarketContexts(from, to).forEach(ctxCache::putIfAbsent);
-        }
+        if (marketStore == null) return;
+        ctxCache.putAll(marketStore.getAllMarketContexts(from, to));
+        long t0 = System.currentTimeMillis();
+        chunkCache.putAll(marketStore.getAllChunkMatrices(from, to));
+        if (!chunkCache.isEmpty())
+            LOG.info("Preloaded {} daily chunk matrices [{}, {}] in {}ms",
+                chunkCache.size(), from, to, System.currentTimeMillis() - t0);
 
         // 补算缺失日期的 MarketContext（仅交易日 — 历史缺陷：周末行被回写污染 H2）
         var d = from;
@@ -105,9 +88,9 @@ public final class KlineMarketDataAccess implements MarketDataAccess {
 
         // 市场宽度: 全市场中位个股 20 日涨幅（快照矩阵全区间已驻留, 一次算完）
         if (marketStore != null && !chunkCache.isEmpty()) {
-            long t0 = System.currentTimeMillis();
+            long t1 = System.currentTimeMillis();
             computeWidthCache();
-            LOG.info("市场宽度计算完成: {} 天, {}ms", widthCache.size(), System.currentTimeMillis() - t0);
+            LOG.info("市场宽度计算完成: {} 天, {}ms", widthCache.size(), System.currentTimeMillis() - t1);
         }
     }
 
@@ -142,9 +125,6 @@ public final class KlineMarketDataAccess implements MarketDataAccess {
 
     @Override
     public MarketSnapshot snapshot(LocalDate date, Market market) {
-        var cached = snapshotCache.get(date);
-        if (cached != null) return cached;
-
         var ctx = resolveCtx(date);
 
         // ── 主路径：市场快照库（单日打包 BLOB → 并行数组矩阵） ──
@@ -154,7 +134,9 @@ public final class KlineMarketDataAccess implements MarketDataAccess {
             var prices = new HashMap<String, Double>();
             var suspensions = new HashMap<String, Boolean>();
             for (int i = 0; i < matrix.size(); i++) {
-                if (matrix.close()[i] > 0) prices.put(matrix.codes()[i], matrix.close()[i]);
+                boolean isSt = (matrix.flags()[i] & 1) != 0;        // bit0 is_st（含退市）
+                boolean suspended = matrix.close()[i] <= 0 || isSt;  // 停牌 或 ST/退市 → 不可交易
+                if (!suspended) prices.put(matrix.codes()[i], matrix.close()[i]);
                 else suspensions.put(matrix.codes()[i], true);
             }
             return new MarketSnapshot(date, market, prices,
@@ -163,31 +145,12 @@ public final class KlineMarketDataAccess implements MarketDataAccess {
                 widthCache.getOrDefault(date, 0.0), this);
         }
 
-        // ── 回退：预计算库 stock_daily_meta（迁移前历史） ──
-        if (precomputedStore != null) {
-            var allPrices = precomputedStore.getAllPricesForDate(date);
-            var prices = new HashMap<String, Double>();
-            var suspensions = new HashMap<String, Boolean>();
-            for (var entry : allPrices.entrySet()) {
-                String code = entry.getKey();
-                var pr = entry.getValue();
-                if (pr.closePrice() > 0) prices.put(code, pr.closePrice());
-                else suspensions.put(code, true);
-            }
-            var snapshot = new MarketSnapshot(date, market, prices,
-                ctx.sectorHeat(), suspensions, ctx.benchmarkChange(), 0.0,
-                ctx.timingScore(), ctx.drawdown60d(), ctx.trendRegime(),
-                widthCache.getOrDefault(date, 0.0), this);
-            snapshotCache.put(date, snapshot);
-            return snapshot;
-        }
-
         throw new IllegalStateException(
-            "MarketDailyStore 未配置且 PrecomputedFactorStore 未配置。回测前必须先运行预计算。\n"
+            "MarketDailyStore 未配置或缺少 " + date + " 的快照数据。回测前必须先运行预计算。\n"
             + "  请在 CLI 执行: fa precompute --from YYYY-MM-DD --to YYYY-MM-DD");
     }
 
-    /** 解析市场上下文：内存缓存 → market 库 → 预计算库 → 实时补算。 */
+    /** 解析市场上下文：内存缓存 → market 库 → 实时补算。 */
     private MarketContextRow resolveCtx(LocalDate date) {
         var ctx = ctxCache.get(date);
         if (ctx != null) return ctx;
@@ -195,12 +158,8 @@ public final class KlineMarketDataAccess implements MarketDataAccess {
             ctx = marketStore.getMarketContext(date).orElse(null);
             if (ctx != null) { ctxCache.put(date, ctx); return ctx; }
         }
-        if (precomputedStore != null) {
-            ctx = precomputedStore.getMarketContext(date).orElse(null);
-            if (ctx != null) { ctxCache.put(date, ctx); return ctx; }
-            ctx = computeCtx(date);
-            if (ctx != null) { ctxCache.put(date, ctx); return ctx; }
-        }
+        ctx = computeCtx(date);
+        if (ctx != null) { ctxCache.put(date, ctx); return ctx; }
         throw new IllegalStateException(
             "缺少 " + date + " 的预计算市场上下文数据。\n"
             + "  请运行: fa precompute --from YYYY-MM-DD --to YYYY-MM-DD");
@@ -229,18 +188,7 @@ public final class KlineMarketDataAccess implements MarketDataAccess {
             // 不再下探 H2（否则 garp 入场循环 4700 候选/天 × 11 点查 ≈ 90s/回测）
             return OptionalDouble.empty();
         }
-        // 2. 预计算库点查（旧数据）
-        if (precomputedStore != null) {
-            var pr = precomputedStore.getPrice(code, date);
-            if (pr.isPresent() && pr.get().closePrice() > 0)
-                return OptionalDouble.of(pr.get().closePrice());
-            for (int i = 1; i <= 10; i++) {
-                pr = precomputedStore.getPrice(code, date.minusDays(i));
-                if (pr.isPresent() && pr.get().closePrice() > 0)
-                    return OptionalDouble.of(pr.get().closePrice());
-            }
-        }
-        // 3. K 线回退（预计算未运行/未覆盖时）
+        // 2. K 线回退（预计算未运行/未覆盖时）
         return closingPriceFallback(code, market, date);
     }
 
@@ -294,11 +242,6 @@ public final class KlineMarketDataAccess implements MarketDataAccess {
                 return OptionalDouble.of(r.openPrice());
             return OptionalDouble.empty();  // chunk 完整 → 停牌/退市，无当日开盘价 = 无法成交
         }
-        if (precomputedStore != null) {
-            var pr = precomputedStore.getPrice(code, date);
-            if (pr.isPresent() && pr.get().openPrice() > 0)
-                return OptionalDouble.of(pr.get().openPrice());
-        }
         return openPriceFallback(code, market, date);
     }
 
@@ -314,13 +257,6 @@ public final class KlineMarketDataAccess implements MarketDataAccess {
                     return OptionalDouble.of(pr.closePrice());
             }
             return OptionalDouble.empty();  // chunk 完整 → 无价即停牌
-        }
-        if (precomputedStore != null) {
-            for (int i = 0; i <= maxLookback; i++) {
-                var pr = precomputedStore.getPrice(code, date.minusDays(i));
-                if (pr.isPresent() && pr.get().closePrice() > 0)
-                    return OptionalDouble.of(pr.get().closePrice());
-            }
         }
         return lastAvailablePriceFallback(code, market, date, maxLookback);
     }

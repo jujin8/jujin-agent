@@ -12,6 +12,8 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.time.LocalDate;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * {@code core:collect} DAG 节点 — 数据采集。
@@ -26,12 +28,27 @@ public final class DataAssembler {
     private final KlineStore klineRepo;
     private final LocalDataStore store;
 
+    /** 实时估值当日缓存（PE/PB 当日不变，避免每次诊断重复拉取腾讯行情）。 */
+    private final Map<String, GlobalQuote> quoteCache = new ConcurrentHashMap<>();
+    private volatile LocalDate quoteCacheDate = LocalDate.MIN;
+
     @Inject
     public DataAssembler(DataService dataService, KlineStore klineRepo,
                           LocalDataStore store) {
         this.dataService = dataService;
         this.klineRepo = klineRepo;
         this.store = store;
+    }
+
+    /** 当日缓存拉取实时估值；跨日自动失效。 */
+    private GlobalQuote getQuoteCached(StockIdentity identity) {
+        LocalDate today = LocalDate.now();
+        if (!today.equals(quoteCacheDate)) {
+            quoteCache.clear();
+            quoteCacheDate = today;
+        }
+        String key = identity.market() + ":" + identity.code();
+        return quoteCache.computeIfAbsent(key, k -> dataService.getQuote(identity));
     }
 
     /** 执行数据采集。被 {@code FlowEngine} 调用。 */
@@ -59,7 +76,7 @@ public final class DataAssembler {
 
             if (btDate == null) {
                 try {
-                    var quote = dataService.getQuote(identity);
+                    var quote = getQuoteCached(identity);
                     if (quote != null) {
                         CollectOutput.putQuote(ctx,
                             quote.pe() != null ? quote.pe().toString() : null,

@@ -2,6 +2,7 @@ package com.jujin.agent.analyst;
 
 import com.jujin.agent.data.Market;
 import com.jujin.agent.data.StoragePaths;
+import com.jujin.agent.data.StoreFormat;
 import com.jujin.freeway.commons.json.JsonObject;
 import com.jujin.freeway.commons.json.JsonUtils;
 import org.slf4j.Logger;
@@ -20,11 +21,15 @@ import java.time.LocalDate;
  * 用不同策略诊断时，直接复用已生成的分析师结果，跳过 LLM 调用。
  *
  * <p>文件：{@code store/diagnosis/analyst-cache/{MARKET}_{code}_{yyyyMMdd}_{role}.json}
- * 每角色独立文件，避免并行写冲突。
+ * 每角色独立文件，避免并行写冲突。顶层 {@code "v": 1} 记录格式版本。
  */
 public final class AnalystCache {
 
     private static final Logger LOG = LoggerFactory.getLogger(AnalystCache.class);
+
+    /** 缓存条目格式版本（见 {@link StoreFormat}）。 */
+    public static final int FORMAT_VERSION = 1;
+
     private static final Path DIR = StoragePaths.ROOT.resolve(StoragePaths.STORE_DIAGNOSIS_ANALYST_CACHE);
 
     private AnalystCache() {}
@@ -39,6 +44,11 @@ public final class AnalystCache {
             if (!Files.exists(f)) return null;
             var obj = JsonUtils.parseObject(Files.readString(f));
             if (obj == null) return null;
+            if (StoreFormat.readVersion(obj) > FORMAT_VERSION) {
+                LOG.warn("AnalystCache {}: 格式 v{} > 代码 v{}，按未命中处理", f.getFileName(),
+                    StoreFormat.readVersion(obj), FORMAT_VERSION);
+                return null;
+            }
             String summary = obj.getString("summary");
             if (summary == null || summary.isBlank()) return null;
             String sentiment = obj.getString("sentiment");
@@ -58,6 +68,7 @@ public final class AnalystCache {
         try {
             Files.createDirectories(DIR);
             var obj = JsonUtils.object();
+            StoreFormat.putVersion(obj, FORMAT_VERSION);
             obj.put("summary", summary);
             obj.put("sentiment", sentiment);
             obj.put("confidence", confidence);

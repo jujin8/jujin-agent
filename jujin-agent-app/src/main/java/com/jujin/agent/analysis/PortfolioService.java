@@ -4,6 +4,7 @@ import com.jujin.agent.analyst.DiagnosisResult;
 import com.jujin.agent.analyst.DiagnosisResult.Decision;
 import com.jujin.agent.data.Market;
 import com.jujin.agent.data.StoragePaths;
+import com.jujin.agent.data.StoreFormat;
 import com.jujin.freeway.commons.json.JsonArray;
 import com.jujin.agent.quant.backtest.BacktestConfig;
 import com.jujin.agent.quant.backtest.FeeModel;
@@ -37,6 +38,9 @@ public final class PortfolioService {
 
     private static final Logger LOG = LoggerFactory.getLogger(PortfolioService.class);
     private static final BigDecimal INITIAL_CASH = new BigDecimal("1000000");
+
+    /** 组合文件格式版本（见 {@link StoreFormat}），顶层 {@code "v": 1}。 */
+    public static final int FORMAT_VERSION = 1;
 
     /** 交易成本与回测共用同一 FeeModel（费率单点来自 BacktestConfig 默认值），虚拟组合与回测口径一致。 */
     private static final FeeModel A_SHARE_FEES = FeeModel.aShare(
@@ -184,6 +188,7 @@ public final class PortfolioService {
     private void save() {
         try {
             var m = new LinkedHashMap<String, Object>();
+            StoreFormat.putVersion(m, FORMAT_VERSION);
             m.put("cash", cash.toString());
             m.put("trades", trades.stream().map(t -> Map.of(
                 "date", t.date(), "code", t.code(), "name", t.name(),

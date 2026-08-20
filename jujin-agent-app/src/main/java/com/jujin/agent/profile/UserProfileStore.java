@@ -1,6 +1,7 @@
 package com.jujin.agent.profile;
 
 import com.jujin.agent.data.StoragePaths;
+import com.jujin.agent.data.StoreFormat;
 import com.jujin.freeway.commons.json.JsonUtils;
 import com.jujin.freeway.ioc.annotation.Inject;
 import org.slf4j.Logger;
@@ -17,11 +18,14 @@ import java.util.regex.Pattern;
 /**
  * 投资者画像存储 - 持久化用户画像到本地文件
  *
- * <p>存储位置: ~/.jujin-agent/profiles/{userId}.json
+ * <p>存储位置: ~/.jujin-agent/profiles/{userId}.json，顶层 {@code "v": 1} 记录格式版本。
  */
 public final class UserProfileStore {
 
     private static final Logger LOG = LoggerFactory.getLogger(UserProfileStore.class);
+
+    /** 画像文件格式版本（见 {@link StoreFormat}）。 */
+    public static final int FORMAT_VERSION = 1;
 
     /**
      * userId 白名单 — 仅允许字母/数字/点/下划线/短横线。
@@ -76,7 +80,9 @@ public final class UserProfileStore {
         if (file == null) return;
         try {
             String json = JsonUtils.stringify(profile);
-            Files.writeString(file, json);
+            var obj = JsonUtils.parseObject(json);
+            StoreFormat.putVersion(obj, FORMAT_VERSION);
+            Files.writeString(file, JsonUtils.stringify(obj));
             LOG.info("Profile saved for user: {}", profile.userId());
         } catch (IOException e) {
             LOG.error("Failed to save profile for {}: {}", profile.userId(), e.getMessage(), e);

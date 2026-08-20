@@ -62,6 +62,7 @@ public final class PipelineContract {
             KEY.VOLATILITY_METRICS, KEY.TECHNICAL_SUMMARY,
             KEY.WEEKLY_SUMMARY, KEY.MONTHLY_SUMMARY,
             KEY.QUOTE_PE, KEY.QUOTE_PE_TTM, KEY.QUOTE_PB,
+            KEY.AIGU_FACTOR_DATA,
             KEY.DATA_SESSION, KEY.DATA_STORE));
 
         // ── 7 位分析师 ──

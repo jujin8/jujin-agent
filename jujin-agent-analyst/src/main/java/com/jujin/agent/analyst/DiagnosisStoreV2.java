@@ -3,6 +3,7 @@ package com.jujin.agent.analyst;
 import com.jujin.agent.data.Market;
 import com.jujin.agent.data.StockIdentity;
 import com.jujin.agent.data.StoragePaths;
+import com.jujin.agent.data.StoreFormat;
 import com.jujin.freeway.commons.json.JsonObject;
 import com.jujin.freeway.commons.json.JsonUtils;
 import com.jujin.freeway.ioc.annotation.Inject;
@@ -44,6 +45,15 @@ public final class DiagnosisStoreV2 {
 
     private static final Logger LOG = LoggerFactory.getLogger(DiagnosisStoreV2.class);
 
+    /** 历史条目格式版本 — 记录字段语义变更时递增（见 {@link StoreFormat}）。 */
+    public static final int HISTORY_FORMAT_VERSION = 1;
+
+    /** 风格索引条目格式版本。 */
+    public static final int INDEX_FORMAT_VERSION = 1;
+
+    private static final String HISTORY_KIND = "diagnosis-history";
+    private static final String INDEX_KIND = "diagnosis-index";
+
     private final Path baseDir;
     private final Path historyDir;
     private final Path indexDir;
@@ -64,7 +74,7 @@ public final class DiagnosisStoreV2 {
     // Path helpers
     // ═══════════════════════════════════════════════════════════════
 
-    private Path historyFile(Market market, String code) {
+    Path historyFile(Market market, String code) {
         return historyDir.resolve(market.name() + "_" + code + ".jsonl");
     }
 
@@ -89,11 +99,11 @@ public final class DiagnosisStoreV2 {
 
         // 1. Per-stock history entry (full)
         var full = serializeFull(result, style, fingerprint);
-        appendLine(histFile, JsonUtils.stringify(full));
+        appendLine(histFile, HISTORY_KIND, HISTORY_FORMAT_VERSION, JsonUtils.stringify(full));
 
         // 2. Style index entry (minimal)
         var idx = serializeIndex(result, style, fingerprint);
-        appendLine(indexFile(market, style), JsonUtils.stringify(idx));
+        appendLine(indexFile(market, style), INDEX_KIND, INDEX_FORMAT_VERSION, JsonUtils.stringify(idx));
     }
 
     /**
@@ -142,8 +152,9 @@ public final class DiagnosisStoreV2 {
         save(result, market, "value", null);
     }
 
-    private void appendLine(Path file, String line) {
+    private void appendLine(Path file, String kind, int version, String line) {
         try {
+            StoreFormat.writeMetaIfAbsent(file, kind, version);
             Files.writeString(file, line + "\n",
                 StandardOpenOption.CREATE, StandardOpenOption.APPEND);
         } catch (IOException e) {
@@ -245,7 +256,7 @@ public final class DiagnosisStoreV2 {
     private List<String> readLines(Path file) {
         if (!Files.exists(file)) return List.of();
         try {
-            var lines = Files.readAllLines(file);
+            var lines = StoreFormat.stripMeta(Files.readAllLines(file));
             // Validate each line is parseable JSON; log corruption once per file
             boolean warned = false;
             for (int i = 0; i < lines.size(); i++) {
@@ -437,34 +448,5 @@ public final class DiagnosisStoreV2 {
 
         int keep = Math.min(results.size(), limit);
         return keep > 0 ? results.subList(0, keep) : List.of();
-    }
-
-    // ═══════════════════════════════════════════════════════════════
-    // Migration from V1 (analysis/history.jsonl) and old V2 (diagnosis/{M}_{S}.jsonl)
-    // ═══════════════════════════════════════════════════════════════
-
-
-    /** Rekey old entry fields into new format. Returns null on parse failure. */
-    private Map<String, Object> rekeyEntry(JsonObject old, Market market, String investStyle) {
-        try {
-            var m = new LinkedHashMap<String, Object>();
-            m.put("code", old.getString("code"));
-            m.put("name", old.getString("name") != null ? old.getString("name") : "");
-            m.put("date", old.getString("date"));
-            m.put("decision", old.getString("decision"));
-            Integer conf = old.getInt("confidence");
-            m.put("confidence", conf != null ? conf : 50);
-            Integer pos = old.getInt("position");
-            m.put("position", pos != null ? pos : 0);
-            String reasoning = old.getString("reasoning");
-            m.put("reasoning", reasoning != null ? reasoning : "");
-            m.put("investStyle", investStyle);
-            m.put("timestamp", old.getString("timestamp") != null ? old.getString("timestamp") : Instant.now().toString());
-            String fp = old.getString("_fingerprint");
-            if (fp != null) m.put("_fingerprint", fp);
-            return m;
-        } catch (Exception e) {
-            return null;
-        }
     }
 }

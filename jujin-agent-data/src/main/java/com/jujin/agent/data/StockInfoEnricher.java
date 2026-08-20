@@ -46,6 +46,9 @@ public final class StockInfoEnricher {
     private static final Logger LOG = LoggerFactory.getLogger(StockInfoEnricher.class);
     private static final Duration CACHE_TTL = Duration.ofMinutes(5);
 
+    /** stock_info.jsonl 格式版本（见 {@link StoreFormat}，首行 _meta 头）。 */
+    static final int STOCK_INFO_FORMAT_VERSION = 1;
+
     private final FuyaoClient fuyaoClient;
     private final Path infoFile;
 
@@ -147,7 +150,7 @@ public final class StockInfoEnricher {
             int count = 0;
             for (String line : Files.readAllLines(infoFile)) {
                 line = line.strip();
-                if (line.isBlank()) continue;
+                if (line.isBlank() || StoreFormat.isMetaLine(line)) continue;
                 try {
                     JsonObject obj = JsonUtils.parseObject(line);
                     String code = obj.getString("code");
@@ -211,7 +214,8 @@ public final class StockInfoEnricher {
             all.put(code, newLine);
 
             Files.createDirectories(infoFile.getParent());
-            Files.writeString(infoFile, String.join("\n", all.values()) + "\n");
+            String header = StoreFormat.metaLine("stock_info", STOCK_INFO_FORMAT_VERSION);
+            Files.writeString(infoFile, header + "\n" + String.join("\n", all.values()) + "\n");
         } catch (IOException e) {
             LOG.debug("Failed to persist enrich entry for {}: {}", code, e.getMessage());
         }

@@ -1,6 +1,6 @@
 # jujin-agent 演进路线
 
-> last updated: 2026-08-13 | v0.0.15
+> last updated: 2026-08-20 | v0.0.18
 
 ---
 
@@ -89,3 +89,5 @@ A股: 行情 + K线(KlineStore) + 新闻 + 情绪(股吧) + 资金流 + 龙虎�
 | v0.0.13 | 预计算多库（market.daily_chunk）+ 39节点DAG + aigu 策略 + pc-* CLI + TickFlow/量价/打板适配器 |
 | v0.0.16 | 架构重构（9→5 模块 + 统一 HTTP 层）+ H2 两库合并 + mootdx 新版协议适配 |
 | v0.0.15 | 数据层确定性 + REL_MOMENTUM 相对强度 + 回测可复现性 + freeway 1.3.8 + H2 2.4.240 |
+| v0.0.17 | 数据层优化（当日评分复用/缓存防泄漏）+ 择时门控 + aigu 去 TIME_STOP + wavePosition 修复 + 脚本收编 bin/ |
+| v0.0.18 | freeway 1.3.8 正式版 + 版本号统一 0.0.18 |

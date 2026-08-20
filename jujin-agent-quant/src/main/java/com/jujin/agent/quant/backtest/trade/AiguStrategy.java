@@ -41,6 +41,9 @@ public final class AiguStrategy implements TradingStrategy {
         double gate = inBearZone ? Math.min(tp.entryGate(), 30) : tp.entryGate();
 
         // ── 策略特有卖出信号 ──
+        // 艾古退出完全由策略信号驱动：路线图出货阶段 / AIGU 反转 / 换股审视。
+        // 不设时间止损 — 固定 200 天窗口与"跟着路线图走"哲学冲突，
+        // 熊市横盘仓被 TIME_STOP 杀在低位（2023-08 陕西煤业 -20.7%/安克创新 -39.4% 实证）。
         for (var pos : ctx.holdings()) {
             int days = tradingDays(pos.entryDate(), ctx.date());
             var score = scoreMap.get(pos.code());
@@ -54,11 +57,6 @@ public final class AiguStrategy implements TradingStrategy {
                 && score.aiguScore() < tp.scoreFloor()) {
                 intent.sell(pos, ExitReason.SIGNAL_REVERSAL,
                     String.format("AIGU反转 %.0f", score.aiguScore()));
-                continue;
-            }
-            // 时间止损
-            if (days >= tp.maxHolding()) {
-                intent.sell(pos, ExitReason.TIME_STOP, "持仓到期 " + days + "天");
                 continue;
             }
             // 换股审视

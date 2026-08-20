@@ -74,8 +74,8 @@ mvn -pl jujin-agent-app exec:java -Dexec.mainClass=com.jujin.agent.app.AgentApp
 
 | 库 | 文件 | 用途 | URL 来源 |
 |---|---|---|---|
-| 业务库(主库) | `store/fundamentals.mv.db` | `fin_data` 基本面 + `precomputed_factors`/`tech_indicators` 预计算因子 + 遗留 `stock_daily_meta`/`market_context` | `freeway.db.url` 默认值 |
-| 回测快照库 | `store/market.mv.db` | `daily_chunk` 回测热路径(按交易日打包 BLOB) | `MarketDailyStore.jdbcUrl()` 派生 |
+| 业务库(主库) | `store/fundamentals.mv.db` | `fin_data` 基本面 + `precomputed_factors`/`tech_indicators` 预计算因子 + 遗留空表 `stock_daily_meta`（0 行，可 DROP） | `freeway.db.url` 默认值 |
+| 回测快照库 | `store/market.mv.db` | `daily_chunk` 回测热路径(按交易日打包 BLOB) + 遗留 `market_context`（0 行） | `MarketDailyStore.jdbcUrl()` 派生 |
 
 **URL 参数**(两库对齐):`AUTO_SERVER=TRUE`(允许 h2 shell/DBeaver 跨进程查看)、`DB_CLOSE_DELAY=-1`(池空闲销毁与直连关闭竞态下保持库打开)、`MODE=MySQL`、`TRACE_LEVEL_FILE=0`(关闭文件 trace,默认会写 `*.trace.db` 残留)、`LOCK_TIMEOUT=10000`(并发写锁等待放宽,默认 2000ms 高峰易超时)、`WRITE_DELAY=1000`(批量写减半 fsync,数据可重采/重算,1s 崩溃窗口可接受)。页面缓存按库:业务库 `CACHE_SIZE=32768`(32MB,含 10.8 万行因子)、回测快照 `CACHE_SIZE=65536`(64MB,读密集)。
 

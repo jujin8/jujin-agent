@@ -246,4 +246,81 @@ class MomentumStrategyTest {
         assertFalse(adjusts.isEmpty(), "超过确认期应补满仓位");
         assertEquals(AdjustType.ADD, ((Order.Adjust) adjusts.get(0)).type());
     }
+
+    @Test
+    void chaseFilter_blocksSurgedStock() {
+        // 000001 动量分 70 过门槛, 但近 5 日涨幅 30% > chaseFilter(0.25) → 暂缓买入等回踩
+        var mda = new MarketDataAccess() {
+            @Override public com.jujin.agent.quant.backtest.MarketSnapshot snapshot(
+                LocalDate d, Market m) { return bullSnapshot; }
+            @Override public java.util.OptionalDouble closingPrice(String c, Market m, LocalDate d) {
+                return java.util.OptionalDouble.of(10.0);
+            }
+            @Override public java.util.OptionalDouble openPrice(String c, Market m, LocalDate d) {
+                return java.util.OptionalDouble.of(10.0);
+            }
+            @Override public java.util.OptionalDouble lastAvailablePrice(String c, Market m, LocalDate d, int look) {
+                return java.util.OptionalDouble.of(10.0);
+            }
+            @Override public List<com.jujin.agent.data.KLineBar> historyBars(
+                String c, Market m, LocalDate from, LocalDate to) {
+                // 5 根日 K: 10.0 → 13.0 (5日 +30%)
+                var bars = new java.util.ArrayList<com.jujin.agent.data.KLineBar>();
+                double p = 10.0;
+                for (int i = 0; i <= 5; i++) {
+                    bars.add(new com.jujin.agent.data.db.KlineStore.Bar(
+                        DATE.minusDays(5 - i), java.math.BigDecimal.valueOf(p),
+                        java.math.BigDecimal.valueOf(p), java.math.BigDecimal.valueOf(p),
+                        java.math.BigDecimal.valueOf(p), 100_000, java.math.BigDecimal.ZERO));
+                    p += 0.6;
+                }
+                return bars;
+            }
+        };
+        var snap = new MarketSnapshot(DATE, Market.CN, Map.of("000001", 13.0),
+            Map.of(), Map.of(), 0, 0, 65, 0.05, 2, 0.0, mda);
+        var tpChase = StrategyParams.TradeParams.builder("momentum").chaseFilter(0.25).build();
+        var strategyChase = new MomentumStrategy(tpChase, StrategyParams.momentum().timing());
+        var orders = run(strategyChase, ctx(snap, ranked), new RiskManager(), tpChase);
+        assertFalse(orders.stream().anyMatch(o -> o instanceof Order.Enter),
+            "近5日暴涨(30%>25%)的候选应被追高拦截, 不产生买单");
+    }
+
+    @Test
+    void chaseFilter_allowsNormalStock() {
+        // 000001 近 5 日涨幅 8% < 25% → 正常入场
+        var mda = new MarketDataAccess() {
+            @Override public com.jujin.agent.quant.backtest.MarketSnapshot snapshot(
+                LocalDate d, Market m) { return bullSnapshot; }
+            @Override public java.util.OptionalDouble closingPrice(String c, Market m, LocalDate d) {
+                return java.util.OptionalDouble.of(10.8);
+            }
+            @Override public java.util.OptionalDouble openPrice(String c, Market m, LocalDate d) {
+                return java.util.OptionalDouble.of(10.8);
+            }
+            @Override public java.util.OptionalDouble lastAvailablePrice(String c, Market m, LocalDate d, int look) {
+                return java.util.OptionalDouble.of(10.8);
+            }
+            @Override public List<com.jujin.agent.data.KLineBar> historyBars(
+                String c, Market m, LocalDate from, LocalDate to) {
+                var bars = new java.util.ArrayList<com.jujin.agent.data.KLineBar>();
+                double p = 10.0;
+                for (int i = 0; i <= 5; i++) {
+                    bars.add(new com.jujin.agent.data.db.KlineStore.Bar(
+                        DATE.minusDays(5 - i), java.math.BigDecimal.valueOf(p),
+                        java.math.BigDecimal.valueOf(p), java.math.BigDecimal.valueOf(p),
+                        java.math.BigDecimal.valueOf(p), 100_000, java.math.BigDecimal.ZERO));
+                    p += 0.16;
+                }
+                return bars;
+            }
+        };
+        var snap = new MarketSnapshot(DATE, Market.CN, Map.of("000001", 10.8),
+            Map.of(), Map.of(), 0, 0, 65, 0.05, 2, 0.0, mda);
+        var tpChase = StrategyParams.TradeParams.builder("momentum").chaseFilter(0.25).build();
+        var strategyChase = new MomentumStrategy(tpChase, StrategyParams.momentum().timing());
+        var orders = run(strategyChase, ctx(snap, ranked), new RiskManager(), tpChase);
+        assertTrue(orders.stream().anyMatch(o -> o instanceof Order.Enter),
+            "近5日涨幅8%<25%应正常入场");
+    }
 }
