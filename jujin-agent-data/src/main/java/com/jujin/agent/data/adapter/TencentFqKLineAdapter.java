@@ -2,6 +2,7 @@ package com.jujin.agent.data.adapter;
 
 import com.jujin.agent.data.DataUtils;
 import com.jujin.agent.data.EastMoneyDividendClient;
+import com.jujin.agent.data.KLineAmountEnricher;
 import com.jujin.agent.data.Market;
 import com.jujin.agent.data.KLineBar;
 import com.jujin.agent.data.TencentFqKLineClient;
@@ -40,15 +41,18 @@ public final class TencentFqKLineAdapter implements SourceAdapter {
     private static final Logger LOG = LoggerFactory.getLogger(TencentFqKLineAdapter.class);
     private final TencentFqKLineClient client;
     private final EastMoneyDividendClient dividendClient;
+    private final KLineAmountEnricher amountEnricher;
     private final AdjFactorStore adjFactorStore;
     private final KlineStore klineStore;
     private static final LocalDate HIST_START = LocalDate.of(2015, 1, 1);
 
     @Inject
     public TencentFqKLineAdapter(TencentFqKLineClient client, EastMoneyDividendClient dividendClient,
+                                 KLineAmountEnricher amountEnricher,
                                  AdjFactorStore adjFactorStore, KlineStore klineStore) {
         this.client = client;
         this.dividendClient = dividendClient;
+        this.amountEnricher = amountEnricher;
         this.klineStore = klineStore;
         this.adjFactorStore = adjFactorStore;
     }
@@ -69,8 +73,13 @@ public final class TencentFqKLineAdapter implements SourceAdapter {
         var daily = client.fetchRaw(code, market, HIST_START, LocalDate.now());
         if (daily.isEmpty()) return List.of();
 
+        // 字段级源组合：OHLCV 腾讯真实价 + amount 东财真实成交额（失败降级为估算）。
+        var enriched = amountEnricher != null
+            ? amountEnricher.enrich(code, market, daily)
+            : List.copyOf(daily);
+
         if (klineStore != null) {
-            try { klineStore.upsert(daily, code, market, KlineStore.Period.DAILY); }
+            try { klineStore.upsert(enriched, code, market, KlineStore.Period.DAILY); }
             catch (Exception e) { /* best-effort persist */ }
         }
         refreshFactors(code, market, daily);
@@ -78,26 +87,26 @@ public final class TencentFqKLineAdapter implements SourceAdapter {
         return switch (topic) {
             case KLINE_DAILY -> List.of(new DataItem(DataCategory.MARKET, "kline",
                 "tencent-fq", 9, Instant.now(), code,
-                DataUtils.formatKlineBars(daily, "日K线", "腾讯真实价", 60)));
+                DataUtils.formatKlineBars(enriched, "日K线", "腾讯真实价+东财成交额", 60)));
             case KLINE_WEEKLY -> {
-                var weekly = aggregate(daily, true);
+                var weekly = aggregate(enriched, true);
                 if (klineStore != null) {
                     try { klineStore.upsert(weekly, code, market, KlineStore.Period.WEEKLY); }
                     catch (Exception e) { /* best-effort */ }
                 }
                 yield List.of(new DataItem(DataCategory.MARKET, "weekly-kline",
                     "tencent-fq", 9, Instant.now(), code,
-                    DataUtils.formatKlineBars(weekly, "周线", "腾讯真实价", 60)));
+                    DataUtils.formatKlineBars(weekly, "周线", "腾讯真实价+东财成交额", 60)));
             }
             case KLINE_MONTHLY -> {
-                var monthly = aggregate(daily, false);
+                var monthly = aggregate(enriched, false);
                 if (klineStore != null) {
                     try { klineStore.upsert(monthly, code, market, KlineStore.Period.MONTHLY); }
                     catch (Exception e) { /* best-effort */ }
                 }
                 yield List.of(new DataItem(DataCategory.MARKET, "monthly-kline",
                     "tencent-fq", 9, Instant.now(), code,
-                    DataUtils.formatKlineBars(monthly, "月线", "腾讯真实价", 60)));
+                    DataUtils.formatKlineBars(monthly, "月线", "腾讯真实价+东财成交额", 60)));
             }
             default -> List.of();
         };
@@ -119,15 +128,18 @@ public final class TencentFqKLineAdapter implements SourceAdapter {
         }
     }
 
-    /** 前复权日 K → 周/月 K 聚合（ISO 周口径，跨年正确处理）。 */
-    static List<TencentFqKLineClient.TencentFqKLine> aggregate(
-            List<TencentFqKLineClient.TencentFqKLine> daily, boolean weekly) {
+    /**
+     * 前复权日 K → 周/月 K 聚合（ISO 周口径，跨年正确处理）。
+     * 成交额按周期求和（保留东财真实 amount，估算值同样求和），返回含真实 amount 的包装 bar。
+     */
+    static List<KLineBar> aggregate(List<? extends KLineBar> daily, boolean weekly) {
         if (daily.isEmpty()) return List.of();
-        var result = new ArrayList<TencentFqKLineClient.TencentFqKLine>();
+        var result = new ArrayList<KLineBar>();
         var it = daily.iterator();
         var b = it.next();
         BigDecimal open = b.open(), high = b.high(), low = b.low(), close = b.close();
         long volume = b.volume();
+        BigDecimal amount = b.amount();
         String key = weekly ? weekKey(b.date()) : monthKey(b.date());
         LocalDate barDate = b.date();
 
@@ -135,19 +147,22 @@ public final class TencentFqKLineAdapter implements SourceAdapter {
             var cur = it.next();
             String curKey = weekly ? weekKey(cur.date()) : monthKey(cur.date());
             if (!curKey.equals(key)) {
-                result.add(new TencentFqKLineClient.TencentFqKLine(barDate, open, high, low, close, volume));
+                result.add(new KLineAmountEnricher.BarWithAmount(
+                    new TencentFqKLineClient.TencentFqKLine(barDate, open, high, low, close, volume), amount));
                 open = cur.open(); high = cur.high(); low = cur.low();
-                close = cur.close(); volume = cur.volume();
+                close = cur.close(); volume = cur.volume(); amount = cur.amount();
                 key = curKey; barDate = cur.date();
             } else {
                 if (cur.high().compareTo(high) > 0) high = cur.high();
                 if (cur.low().compareTo(low) < 0) low = cur.low();
                 volume += cur.volume();
+                amount = amount.add(cur.amount());
                 close = cur.close();
                 barDate = cur.date();
             }
         }
-        result.add(new TencentFqKLineClient.TencentFqKLine(barDate, open, high, low, close, volume));
+        result.add(new KLineAmountEnricher.BarWithAmount(
+            new TencentFqKLineClient.TencentFqKLine(barDate, open, high, low, close, volume), amount));
         return result;
     }
 

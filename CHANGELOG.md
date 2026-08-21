@@ -4,6 +4,17 @@
 
 ---
 
+## v0.0.20 追加 — 数据源综合对比 + 字段级源组合（K 线 amount 东财补齐）
+
+- **数据源对比结论（实证）**：K 线 OHLCV 腾讯（cred 9）最优——真实价不漂移、历史深；**腾讯/新浪均无成交额**，东财 push2his 是唯一真实 amount 源（volume 口径与腾讯完全一致 33472=33472）；公告三级互补（巨潮监管 + 财联社快讯 + 东财按股）；财务东财 datacenter 37 字段（+BS 合并）主力 + Infoway 估值补充
+- **`EastMoneyKLineAmountClient`**（新增）：东财 push2his kline 拉真实成交额（fqt=0 不复权对齐真实价，分页 lmt=1000，失败返回空不阻断）
+- **`KLineAmountEnricher`**（新增）：字段级合并器——K 线是数据结构，OHLCV 来自腾讯、amount 来自东财、复权因子来自东财分红；仅回填近期 120 天窗口（控制东财调用成本）；CDN 拦截时降级保留腾讯 VWAP 估算
+- **链路接入**：`TencentFqKLineAdapter`（主采集）+ `DataBackfillService`（回填）写入前 enrich；周/月 K 聚合保留真实 amount 求和
+- **实测**：东财 push2his 间歇 HTTP 000（CDN 封锁）时正确降级（600519 amount=4290976512 为估算值）；parse 单测覆盖东财行格式（amount 在 index 6）
+- **测试**：`KLineAmountEnricherTest` 5 用例（secid 映射/近期回填/封锁降级/BarWithAmount 委托/parse 解析）
+
+---
+
 ## v0.0.20 — 方案 A：真实价 + 复权因子表（K 线零重采）
 
 - **架构**：`KlineStore` 改存**不复权真实价**（腾讯 day，永不漂移）；`AdjFactorStore`（`market/kline/adj/{code}.jsonl`）存标准累计复权因子变化点；读取时 `KlineStore.query` 按 `day(t)×C(t)/C(最新)` 转前复权（`queryRaw` 供真实价）。**新分红只需追加因子变化点，K 线零重采**（替代方案 C 漂移检测）

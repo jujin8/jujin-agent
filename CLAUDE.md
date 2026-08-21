@@ -110,12 +110,14 @@ DataFeed 特性：
 
 核心类型: `DataCategory`（7 类）、`DataTopic`（13 个: QUOTE/KLINE_DAILY/KLINE_WEEKLY/KLINE_MONTHLY/NEWS/FINANCIALS/SENTIMENT/FUND_FLOW/SIGNALS/INDUSTRY/POLICY/LIMIT_UP/HOT_STOCKS）、`DataItem`（可信度 1-10）。
 
-**19 个适配器**（降级优先级，在 `DataModule` 注册）:
-`TencentQuoteAdapter` → `SinaQuoteAdapter` → `DbKLineAdapter` → `TickFlowKLineAdapter` → `SinaKLineAdapter` → `YahooKLineAdapter` → `MootdxKLineAdapter` → `CailianPressNewsAdapter` → `EastMoneyNewsAdapter` → `GubaSentimentAdapter` → `EastMoneyFundamentalsAdapter` → `FundFlowAdapter` → `VolumePriceFundFlowAdapter` → `SignalDataAdapter` → `CninfoAnnouncementAdapter` → `InfowayFundamentalsAdapter` → `InfowayMarketSentimentAdapter` → `FuyaoDataAdapter` → `DabanAdapter`
+**20 个适配器**（降级优先级，在 `DataModule` 注册）:
+`TencentQuoteAdapter` → `SinaQuoteAdapter` → `DbKLineAdapter` → `TencentFqKLineAdapter` → `TickFlowKLineAdapter` → `SinaKLineAdapter` → `YahooKLineAdapter` → `MootdxKLineAdapter` → `CailianPressNewsAdapter` → `EastMoneyNewsAdapter` → `GubaSentimentAdapter` → `EastMoneyFundamentalsAdapter` → `FundFlowAdapter` → `VolumePriceFundFlowAdapter` → `SignalDataAdapter` → `CninfoAnnouncementAdapter` → `InfowayFundamentalsAdapter` → `InfowayMarketSentimentAdapter` → `FuyaoDataAdapter` → `DabanAdapter`
+
+**字段级源组合（2026-08-21）**：K 线是数据结构，各字段从不同源组合——OHLCV 腾讯真实价 + **amount 东财真实成交额**（`KLineAmountEnricher` → `EastMoneyKLineAmountClient`，push2his 间歇 CDN 封锁时降级回退腾讯 VWAP 估算）+ 复权因子东财分红推导。新闻组合：财联社（实时快讯）+ 巨潮（监管公告）+ 东财（按股新闻）三类互补。财务组合：东财 datacenter（主表+BS 合并）+ Infoway（估值，需 key）交叉。
 
 注意: `XueqiuSentimentAdapter` 已移除（雪球公开 API 永久关闭，全部接口 404）。`NewsCacheAdapter`/`FundamentalsCacheAdapter` 已移除——回测/历史模式（asOfDate）由 `TopicCache.isFresh` 直接判定缓存可用，不再触发 live fetch（防未来数据泄漏），本地缓存读取统一走 `store/` 下 TopicCache 实现。
 
-**直连客户端:** `TencentQuoteClient`, `MootdxClient`, `BaiduKLineClient`, `UsQuoteClient`, `UsKLineClient`, `HkQuoteClient`, `HkKLineClient`, `NewsClient`, `FundFlowClient`, `FundamentalsClient`, `CailianPressClient`, `SignalDataClient`, `CninfoClient`, `InfowayClient`, `FuyaoClient`, `DabanClient`, `HotStocksClient`, `TickFlowClient`。
+**直连客户端:** `TencentQuoteClient`, `MootdxClient`, `BaiduKLineClient`, `UsQuoteClient`, `UsKLineClient`, `HkQuoteClient`, `HkKLineClient`, `NewsClient`, `FundFlowClient`, `FundamentalsClient`, `CailianPressClient`, `SignalDataClient`, `CninfoClient`, `InfowayClient`, `FuyaoClient`, `DabanClient`, `HotStocksClient`, `TickFlowClient`, `EastMoneyDividendClient`, `EastMoneyKLineAmountClient`。
 
 **持久化：**
 - **KLineStore**: 二进制，`~/.jujin-agent/market/kline/{M}/{code}.bin`，56 字节/条

@@ -50,6 +50,7 @@ public final class DataBackfillService {
     private final KlineStore klineStore;
     private final TencentFqKLineClient tencentFqKLineClient;
     private final EastMoneyDividendClient dividendClient;
+    private final com.jujin.agent.data.KLineAmountEnricher amountEnricher;
     private final AdjFactorStore adjFactorStore;
     private final MootdxClient mootdxClient;
     private final BaiduKLineClient baiduKLineClient;
@@ -73,6 +74,7 @@ public final class DataBackfillService {
             KlineStore klineStore,
             TencentFqKLineClient tencentFqKLineClient,
             EastMoneyDividendClient dividendClient,
+            com.jujin.agent.data.KLineAmountEnricher amountEnricher,
             AdjFactorStore adjFactorStore,
             MootdxClient mootdxClient,
             BaiduKLineClient baiduKLineClient,
@@ -86,6 +88,7 @@ public final class DataBackfillService {
         this.klineStore = klineStore;
         this.tencentFqKLineClient = tencentFqKLineClient;
         this.dividendClient = dividendClient;
+        this.amountEnricher = amountEnricher;
         this.adjFactorStore = adjFactorStore;
         this.mootdxClient = mootdxClient;
         this.baiduKLineClient = baiduKLineClient;
@@ -296,7 +299,11 @@ public final class DataBackfillService {
             var bars = tencentFqKLineClient.fetchRaw(code, Market.CN,
                 LocalDate.of(2015, 1, 1), LocalDate.now());
             if (bars != null && !bars.isEmpty()) {
-                klineStore.upsert(bars, code, Market.CN, KlineStore.Period.DAILY);
+                // 字段级源组合：腾讯 OHLCV + 东财真实成交额（失败降级为估算）。
+                var enriched = amountEnricher != null
+                    ? amountEnricher.enrich(code, Market.CN, bars)
+                    : List.copyOf(bars);
+                klineStore.upsert(enriched, code, Market.CN, KlineStore.Period.DAILY);
                 refreshFactors(code, bars);
                 return;
             }

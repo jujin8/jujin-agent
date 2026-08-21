@@ -65,6 +65,8 @@ public final class DataModule implements ModuleEx {
         b.bind(KlineStore.class).to(KlineStore.class);
         b.bind(AdjFactorStore.class).to(AdjFactorStore.class);
         b.bind(EastMoneyDividendClient.class).to(EastMoneyDividendClient.class);
+        b.bind(KLineAmountSource.class).to(EastMoneyKLineAmountClient.class);
+        b.bind(KLineAmountEnricher.class).to(KLineAmountEnricher.class);
         b.bind(WatchlistStore.class).to(WatchlistStore.class);
         b.bind(StockInfoIndex.class).to(StockInfoIndex.class);
         b.bind(StockInfoEnricher.class).to(StockInfoEnricher.class);
