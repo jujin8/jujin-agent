@@ -162,6 +162,45 @@ public final class DataCollector {
         return stockInfoIndex.allCnCodes();
     }
 
+    /**
+     * 复权基准失效检测 + 定向重采（2026-08 新增）。
+     *
+     * <p>前复权数据在股票除权后会整体过期（旧基准历史 + 新除权日真实价混合出
+     * 超涨跌停跳空）。此方法检测全市场失效股票，仅对失效股全量重拉腾讯前复权，
+     * 避免每次分红后盲目全市场重采。
+     *
+     * @return 重采的股票数（0 = 无失效股）
+     */
+    public int collectDrifted() {
+        DiagnosticContext.put("task", "data-collection-drifted");
+        try {
+            List<String> codes = allMarketCodes();
+            var detector = new AdjustmentDriftDetector(repo);
+            var stale = detector.detectStale(codes);
+            if (stale.isEmpty()) {
+                LOG.info("Drifted collect: 无复权失效股票，跳过");
+                return 0;
+            }
+            LOG.info("Drifted collect: {} 只复权失效，定向重采", stale.size());
+            int total = 0;
+            for (String code : stale) {
+                try {
+                    int n = collectIncremental(code, 300);
+                    total += n;
+                    throttle();
+                } catch (Exception e) {
+                    LOG.warn("Failed to recollect drifted {}: {}", code, e.getMessage());
+                }
+            }
+            LOG.info("Drifted collect: {} bars from {} stocks", total, stale.size());
+            if (eventBus != null)
+                eventBus.publish(new AgentEvent.DataCollectDone(total, stale.size()));
+            return total;
+        } finally {
+            DiagnosticContext.remove("task");
+        }
+    }
+
     /** Collect every code in the iterable, no staleness check. 虚拟线程并行（8 路），保留逐只限速。 */
     private int collectAllCodes(Iterable<String> codes, boolean throttleEach, int maxBars) {
         var codeList = toList(codes);   // 物化一次，避免双重迭代计数

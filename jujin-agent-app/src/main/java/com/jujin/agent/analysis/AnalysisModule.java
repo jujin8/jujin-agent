@@ -10,6 +10,8 @@ import com.jujin.agent.data.store.LocalDataStore;
 import com.jujin.agent.app.ConfigBootstrap;
 import com.jujin.agent.scheduler.ScheduleManager;
 import com.jujin.freeway.flow.FlowDriver;
+
+import java.time.LocalDate;
 import com.jujin.freeway.flow.FlowDriverDefault;
 import com.jujin.freeway.ioc.Binder;
 import com.jujin.freeway.ioc.Container;
@@ -151,6 +153,13 @@ public final class AnalysisModule implements ModuleEx {
                         LOG.warn("[collect] K-line failed: {}", e.getMessage());
                     }
                     try {
+                        // 复权基准失效检测：前复权数据除权后整体过期，定向重采失效股
+                        int d = c.get(com.jujin.agent.data.db.DataCollector.class).collectDrifted();
+                        LOG.info("[collect] drifted recollect: {} bars", d);
+                    } catch (Exception e) {
+                        LOG.warn("[collect] drifted recollect failed: {}", e.getMessage());
+                    }
+                    try {
                         int s = c.get(com.jujin.agent.data.db.SectorCollector.class).collectAll();
                         LOG.info("Auto-collected {} sector entries", s);
                     } catch (Exception e) {
@@ -187,6 +196,25 @@ public final class AnalysisModule implements ModuleEx {
                     } catch (Exception e) {
                         LOG.warn("[collect] precompute sync failed: {}", e.getMessage());
                         if (e instanceof InterruptedException) Thread.currentThread().interrupt();
+                    }
+                });
+
+                // ── weekly-collect: 定期全量重采（兜底 drift 检测漏报的小比例分红/跳空<板上限）──
+                mgr.register("weekly-collect", cfg("agent.scheduler.weekly-collect", "0 14 * * 6"), () -> {
+                    try {
+                        int n = c.get(com.jujin.agent.data.db.DataCollector.class).collectAll();
+                        LOG.info("[weekly-collect] full market recollect: {} bars", n);
+                        int d = c.get(com.jujin.agent.data.db.DataCollector.class).collectDrifted();
+                        LOG.info("[weekly-collect] drifted recollect: {} bars", d);
+                    } catch (Exception e) {
+                        LOG.warn("[weekly-collect] K-line failed: {}", e.getMessage());
+                    }
+                    try {
+                        var pre = c.get(com.jujin.agent.quant.FactorPrecomputeService.class);
+                        pre.precomputeAll(LocalDate.now().minusDays(120), LocalDate.now());
+                        LOG.info("[weekly-collect] precompute all done");
+                    } catch (Exception e) {
+                        LOG.warn("[weekly-collect] precompute failed: {}", e.getMessage());
                     }
                 });
 

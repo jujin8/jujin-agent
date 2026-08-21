@@ -167,6 +167,7 @@ DAG 定义在 `graphs/stock-diagnosis.json`（39 节点），通过 `GraphSpec.f
 - **wavePosition 因子**：红5末升段（raw 75-90）不再满分，线性降 100→40；牛市放宽系数 `bullRelax`（基准 000905 120 日动量 >15% 时降分系数=0，否则=1）——修复 52 周新高+强动量被满分误选问题。
 - **chaseFilter**：追高拦截机制（近 5 日涨幅 > 25% 拦截，`TradeParams.chaseFilter`）已实现+测试，实测负优化默认关闭（=0）。
 - **回测基线（2026-08-20 晚，数据修复为腾讯前复权 + 退市过滤 + amount 修正后）**：value +205.55%（夏普 1.29）/ garp +44.23% / aigu +15.88% / momentum -12.11%（全程 2022-10→2026-08）；2025 段 aigu +89.35%（夏普 1.59）/ value +68.83% / garp +21.59% / momentum +19.12%。**注**：2026-08-20 下午曾报 aigu +156.09% 等虚高基线——根因是 K 线数据混编前/后复权口径（虚假收益），已修复为腾讯前复权（`TencentFqKLineClient/Adapter`，CN 日/周/月 K 唯一持久化源）；value 曾因退市股误选（`ScoringSignalProvider` meta==null 兜底过滤）与 amount=0 致流动性误杀（腾讯 fqkline 无成交额，`volume×100×VWAP` 估算）两度失真。历史因子重算走 `POST /api/precompute/factor?from=..&to=..`（MERGE 幂等，~3.5-4 分钟）。
+- **复权基准时效检测（方案 C）**：前复权数据以最新价为基准，股票除权后整体过期。`AdjustmentDriftDetector`（data/db）检测"相邻交易日跳空超板上限"（主板 10%/双创 20% + 1% 余量，排除停牌复牌/次新股<60交易日）判定失效；`DataCollector.collectDrifted()` 定向重采失效股，随每日 15:30 collect 调度任务运行；另有 `weekly-collect` 调度（默认周六 14:00，`agent.scheduler.weekly-collect`）定期全量重采 + 因子重算兜底——避免每次分红后盲目全市场重采。
 
 **记忆/反思:** Phase A 存储 → Phase B 回顾。每日 06:00 自动反思。`lastReflections` 持久化到磁盘，重启后保持连续性。
 
