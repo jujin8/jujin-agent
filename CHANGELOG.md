@@ -1,6 +1,16 @@
 # Changelog — 架构演进轮次
 
-> 最后更新: 2026-08-20 | jujin-agent v0.0.18
+> 最后更新: 2026-08-21 | jujin-agent v0.0.19
+
+---
+
+## v0.0.19 — 复权基准时效检测（方案 C）
+
+- **`AdjustmentDriftDetector`**（data/db 新增）：前复权数据相邻交易日跳空超板上限（主板 10%/双创 20% + 1% 余量，排除停牌复牌/次新股 <60 交易日）→ 判定该股复权基准失效（旧基准历史 + 新除权价混编）
+- **`DataCollector.collectDrifted()`**：检测失效股 → 定向重采腾讯前复权（全市场 5534 只检测仅 ~370ms），避免每次分红后盲目全量重采
+- **调度**：每日 15:30 `collect` 任务接入 `collectDrifted`；新增 `weekly-collect`（默认周六 14:00，`agent.scheduler.weekly-collect`）定期全量重采 + 因子全量重算兜底（漏报的小比例分红）
+- **测试**：`AdjustmentDriftDetectorTest` 5 用例（正常序列/除权缺口/停牌容忍/双创 20%/主板 10%）；真实数据全市场检测 0 误报
+- **版本号 0.0.18 → 0.0.19**：根 POM + 5 子模块、CLI `Fa.java @Command(version)`、前端 package.json/lock、文档版本头
 
 ---
 
