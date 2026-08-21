@@ -14,7 +14,8 @@
 - **根因**：K 线数据混编前/后复权口径——TickFlow/Mootdx 返回不复权原始价（除权日跳空），backfill 的 mootdx 深拉直接覆盖 KlineStore，历史采集源（百度等）又混入后复权序列，导致除权股（科思/兖矿等）回测出现虚假收益（基线 aigu +156.09% 作废）
 - **修复**：新增 `TencentFqKLineClient`（腾讯 `fqkline?fq=qfq` 前复权，分页至 2015）+ `TencentFqKLineAdapter`（CN 日/周/月 K **唯一持久化源**，周/月由前复权日 K 聚合）；TickFlow/Mootdx 停写 CN K 线；`DataBackfillService` 深拉改腾讯前复权优先
 - **全市场重采**：5389 只 CN 日 K 前复权覆盖（`POST /api/data/collect?scope=all`，~13 分钟）；因子 + daily_chunk 重建
-- **新基线（腾讯前复权，真实收益）**：全程 aigu +38.78% / momentum +22.18% / garp +17.92% / value -5.39%；2025 段 garp +54.90% / aigu +31.00% / momentum +14.37% / value -21.02%
+- **value 负收益两度失真修复**：① 退市股误选——`DefaultFilter.isStStock` 识别"退"但 `isTradeable` 只查 ST 前缀不一致，且 `ScoringSignalProvider` 对 `meta==null` 放行，退市股（退市观典 -77.7% 等）被 value 当"极度低估"抄底 → 评分预过滤 meta==null 时用股票名兜底拦截；② amount=0 致流动性误杀——腾讯 fqkline 仅返 OHLCV 无成交额，`isLiquid`（>1000万）把全市场几乎全过滤（评分池只剩 1-2 只）→ 客户端 `amount()` 用 `volume×100×VWAP` 估算（volume 为手，须 ×100）。修复后 value 全程 -5.62%→+205.55%
+- **新基线（腾讯前复权 + 退市过滤 + amount 修正后）**：全程 value +205.55% / garp +44.23% / aigu +15.88% / momentum -12.11%；2025 段 aigu +89.35% / value +68.83% / garp +21.59% / momentum +19.12%
 
 ---
 
