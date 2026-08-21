@@ -1,15 +1,20 @@
 package com.jujin.agent.data.adapter;
 
 import com.jujin.agent.data.DataUtils;
+import com.jujin.agent.data.EastMoneyDividendClient;
 import com.jujin.agent.data.Market;
 import com.jujin.agent.data.KLineBar;
 import com.jujin.agent.data.TencentFqKLineClient;
+import com.jujin.agent.data.db.AdjFactorStore;
 import com.jujin.agent.data.db.KlineStore;
 import com.jujin.agent.data.model.DataCategory;
 import com.jujin.agent.data.model.DataItem;
 import com.jujin.agent.data.model.DataTopic;
 import com.jujin.agent.data.spi.SourceAdapter;
 import com.jujin.freeway.ioc.annotation.Inject;
+
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 import java.math.BigDecimal;
 import java.time.Instant;
@@ -21,24 +26,31 @@ import java.util.List;
 import java.util.Set;
 
 /**
- * 腾讯前复权 K 线适配器（A 股 CN）— {@code ifzq.gtimg.cn/appstock/app/fqkline}。
+ * 腾讯 K 线适配器（A 股 CN，方案 A）— {@code ifzq.gtimg.cn/appstock/app/fqkline} + 东财分红。
  *
- * <p><b>CN 市场 K 线唯一持久化来源</b>：腾讯 qfq 返回前复权连续价（无除权缺口），
- * 与回测引擎（无送转股数调整）口径匹配。TickFlow/Mootdx 返回不复权原始价，
- * 其 CN 写入已停用（见 DataModule 注册顺序），防止除权日跳空被误判为亏损。
+ * <p><b>CN 市场 K 线唯一持久化来源</b>：存储<b>不复权真实价</b>（永不漂移），
+ * 复权因子由东财分红送转记录推导存 {@link AdjFactorStore}，
+ * 读取时 {@link KlineStore} 按累计因子转前复权（见 KlineStore.query）。
+ * 新分红后只需追加因子变化点，无需重采全历史（方案 A）。
  *
- * <p>周/月 K 由前复权日 K 聚合（Sina 同款逻辑，ALIGNED_WEEK 口径）。
+ * <p>周/月 K 由真实价日 K 聚合；读取时同样按因子转前复权。
  */
 public final class TencentFqKLineAdapter implements SourceAdapter {
 
+    private static final Logger LOG = LoggerFactory.getLogger(TencentFqKLineAdapter.class);
     private final TencentFqKLineClient client;
+    private final EastMoneyDividendClient dividendClient;
+    private final AdjFactorStore adjFactorStore;
     private final KlineStore klineStore;
     private static final LocalDate HIST_START = LocalDate.of(2015, 1, 1);
 
     @Inject
-    public TencentFqKLineAdapter(TencentFqKLineClient client, KlineStore klineStore) {
+    public TencentFqKLineAdapter(TencentFqKLineClient client, EastMoneyDividendClient dividendClient,
+                                 AdjFactorStore adjFactorStore, KlineStore klineStore) {
         this.client = client;
+        this.dividendClient = dividendClient;
         this.klineStore = klineStore;
+        this.adjFactorStore = adjFactorStore;
     }
 
     @Override public String name() { return "tencent-fq-kline"; }
@@ -54,18 +66,19 @@ public final class TencentFqKLineAdapter implements SourceAdapter {
     public List<DataItem> fetch(DataTopic topic, String code, Market market, LocalDate asOfDate) throws Exception {
         // 回测/历史模式：禁止 live fetch（防未来数据泄漏），历史由 LocalDataStore 按 asOf 读取。
         if (asOfDate != null) return List.of();
-        var daily = client.fetch(code, market, HIST_START, LocalDate.now());
+        var daily = client.fetchRaw(code, market, HIST_START, LocalDate.now());
         if (daily.isEmpty()) return List.of();
 
         if (klineStore != null) {
             try { klineStore.upsert(daily, code, market, KlineStore.Period.DAILY); }
             catch (Exception e) { /* best-effort persist */ }
         }
+        refreshFactors(code, market, daily);
 
         return switch (topic) {
             case KLINE_DAILY -> List.of(new DataItem(DataCategory.MARKET, "kline",
                 "tencent-fq", 9, Instant.now(), code,
-                DataUtils.formatKlineBars(daily, "日K线", "腾讯前复权", 60)));
+                DataUtils.formatKlineBars(daily, "日K线", "腾讯真实价", 60)));
             case KLINE_WEEKLY -> {
                 var weekly = aggregate(daily, true);
                 if (klineStore != null) {
@@ -74,7 +87,7 @@ public final class TencentFqKLineAdapter implements SourceAdapter {
                 }
                 yield List.of(new DataItem(DataCategory.MARKET, "weekly-kline",
                     "tencent-fq", 9, Instant.now(), code,
-                    DataUtils.formatKlineBars(weekly, "周线", "腾讯前复权", 60)));
+                    DataUtils.formatKlineBars(weekly, "周线", "腾讯真实价", 60)));
             }
             case KLINE_MONTHLY -> {
                 var monthly = aggregate(daily, false);
@@ -84,10 +97,26 @@ public final class TencentFqKLineAdapter implements SourceAdapter {
                 }
                 yield List.of(new DataItem(DataCategory.MARKET, "monthly-kline",
                     "tencent-fq", 9, Instant.now(), code,
-                    DataUtils.formatKlineBars(monthly, "月线", "腾讯前复权", 60)));
+                    DataUtils.formatKlineBars(monthly, "月线", "腾讯真实价", 60)));
             }
             default -> List.of();
         };
+    }
+
+    /** 从东财分红记录 + 真实价日 K 推导标准累计因子，更新 AdjFactorStore（幂等）。 */
+    private void refreshFactors(String code, Market market, List<TencentFqKLineClient.TencentFqKLine> daily) {
+        if (adjFactorStore == null || dividendClient == null) return;
+        try {
+            var divs = dividendClient.fetchDividends(code);
+            if (divs.isEmpty()) return;
+            var points = AdjFactorStore.buildFromDividends(daily, divs);
+            if (!points.isEmpty()) {
+                adjFactorStore.save(code, market, points);
+            }
+        } catch (Exception e) {
+            // 因子推导失败不阻断 K 线写入；下次采集重试
+            LOG.warn("refresh adj factor failed for {}: {}", code, e.getMessage());
+        }
     }
 
     /** 前复权日 K → 周/月 K 聚合（ISO 周口径，跨年正确处理）。 */

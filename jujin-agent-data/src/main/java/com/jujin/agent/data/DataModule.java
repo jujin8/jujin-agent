@@ -2,6 +2,7 @@ package com.jujin.agent.data;
 
 import com.jujin.agent.data.adapter.*;
 import com.jujin.agent.data.db.AnnouncementsCache;
+import com.jujin.agent.data.db.AdjFactorStore;
 import com.jujin.agent.data.db.ConsensusCache;
 import com.jujin.agent.data.db.DataBackfillService;
 import com.jujin.agent.data.db.DataCollector;
@@ -62,6 +63,8 @@ public final class DataModule implements ModuleEx {
         b.bind(HttpGateway.class).to(DefaultHttpGateway.class);   // 共享 HTTP 传输(单例、无状态)
         b.bind(EastMoneyRateLimiter.class).to(EastMoneyRateLimiter.class); // 东财统一限流
         b.bind(KlineStore.class).to(KlineStore.class);
+        b.bind(AdjFactorStore.class).to(AdjFactorStore.class);
+        b.bind(EastMoneyDividendClient.class).to(EastMoneyDividendClient.class);
         b.bind(WatchlistStore.class).to(WatchlistStore.class);
         b.bind(StockInfoIndex.class).to(StockInfoIndex.class);
         b.bind(StockInfoEnricher.class).to(StockInfoEnricher.class);

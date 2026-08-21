@@ -75,6 +75,8 @@ public final class KlineStore {
     public static final String INDEX_SUBDIR = "index";
 
     private final Path baseDir;
+    /** 复权因子存储（方案 A）：K 线存真实价，读取时按累计因子转前复权。 */
+    private final AdjFactorStore adjFactorStore;
 
     /** 同一 JVM 内按文件粒度的写锁 — 跨进程由 FileChannel.lock() 承担。 */
     private final java.util.concurrent.ConcurrentHashMap<Path, Object> fileLocks =
@@ -82,6 +84,7 @@ public final class KlineStore {
 
     public KlineStore(@Inject("appDir") Path baseDir) {
         this.baseDir = baseDir.resolve(StoragePaths.MARKET_KLINE);
+        this.adjFactorStore = new AdjFactorStore(baseDir);
     }
 
     /** Simple K-line bar record used for I/O. Includes amount. */
@@ -108,17 +111,23 @@ public final class KlineStore {
      *  <p>只读取日期范围内的记录，不做全文件读取。二分搜索定位于O(log n)。 */
     public List<KLineBar> query(String code, Market market, Period period,
                                 LocalDate from, LocalDate to) {
-        return query(code, market, period, from, to, false);
+        return query(code, market, period, from, to, false, false);
     }
 
     /** 查询指数 K 线（独立子目录 {@code market/kline/{M}/index/}）。 */
     public List<KLineBar> queryIndex(String code, Market market, Period period,
                                      LocalDate from, LocalDate to) {
-        return query(code, market, period, from, to, true);
+        return query(code, market, period, from, to, true, false);
+    }
+
+    /** 查询真实价（不做复权转换）— 方案 A 因子推导/迁移专用。 */
+    public List<KLineBar> queryRaw(String code, Market market, Period period,
+                                   LocalDate from, LocalDate to) {
+        return query(code, market, period, from, to, false, true);
     }
 
     private List<KLineBar> query(String code, Market market, Period period,
-                                 LocalDate from, LocalDate to, boolean index) {
+                                 LocalDate from, LocalDate to, boolean index, boolean raw) {
         Path file = filePath(code, market, period, index);
         if (!Files.exists(file)) return List.of();
         try (var ch = FileChannel.open(file, StandardOpenOption.READ)) {
@@ -173,6 +182,10 @@ public final class KlineStore {
                     buf.getLong(offset + 36),
                     amount));
             }
+            // 方案 A：CN 普通股按累计复权因子转前复权（存储为真实价）
+            if (!raw && !index && market == Market.CN) {
+                result = adjForward(code, result);
+            }
             return List.copyOf(result);
         } catch (IOException e) {
             LOG.warn("Failed to read kline for {}: {}", code, e.getMessage());
@@ -193,6 +206,26 @@ public final class KlineStore {
             total += n;
         }
         return total;
+    }
+
+    /** 真实价 → 前复权：adjPrice(t) = raw(t) × C(t)/C(最新)。无因子表则原样返回（向后兼容）。 */
+    private List<KLineBar> adjForward(String code, List<KLineBar> raw) {
+        if (!adjFactorStore.hasFactors(code, Market.CN)) return raw;
+        double latest = adjFactorStore.latestFactor(code, Market.CN);
+        if (latest <= 0) return raw;
+        var out = new ArrayList<KLineBar>(raw.size());
+        for (var b : raw) {
+            double f = adjFactorStore.factorAt(code, b.date());
+            if (f <= 0) { out.add(b); continue; }
+            double scale = f / latest;
+            out.add(new Bar(b.date(),
+                b.open().multiply(java.math.BigDecimal.valueOf(scale)),
+                b.high().multiply(java.math.BigDecimal.valueOf(scale)),
+                b.low().multiply(java.math.BigDecimal.valueOf(scale)),
+                b.close().multiply(java.math.BigDecimal.valueOf(scale)),
+                b.volume(), b.amount()));
+        }
+        return out;
     }
 
     /** Get latest date for a stock (default period = DAILY). */

@@ -49,6 +49,8 @@ public final class DataBackfillService {
     private final StockInfoEnricher stockInfoEnricher;
     private final KlineStore klineStore;
     private final TencentFqKLineClient tencentFqKLineClient;
+    private final EastMoneyDividendClient dividendClient;
+    private final AdjFactorStore adjFactorStore;
     private final MootdxClient mootdxClient;
     private final BaiduKLineClient baiduKLineClient;
     private final DataFeed dataFeed;
@@ -70,6 +72,8 @@ public final class DataBackfillService {
             StockInfoEnricher stockInfoEnricher,
             KlineStore klineStore,
             TencentFqKLineClient tencentFqKLineClient,
+            EastMoneyDividendClient dividendClient,
+            AdjFactorStore adjFactorStore,
             MootdxClient mootdxClient,
             BaiduKLineClient baiduKLineClient,
             DataFeed dataFeed,
@@ -81,6 +85,8 @@ public final class DataBackfillService {
         this.stockInfoEnricher = stockInfoEnricher;
         this.klineStore = klineStore;
         this.tencentFqKLineClient = tencentFqKLineClient;
+        this.dividendClient = dividendClient;
+        this.adjFactorStore = adjFactorStore;
         this.mootdxClient = mootdxClient;
         this.baiduKLineClient = baiduKLineClient;
         this.dataFeed = dataFeed;
@@ -282,14 +288,16 @@ public final class DataBackfillService {
             if (latest.isPresent() && !latest.get().isBefore(LocalDate.now().minusDays(1))) return;
         }
 
-        // 优先腾讯前复权深拉历史（前复权连续价，覆盖到 sinceDate，分页至 2015-01）——
+        // 优先腾讯前复权深拉历史（真实价，覆盖到 sinceDate，分页至 2015-01）——
         // 2026-08-20 修复：原 mootdx 深拉为不复权原始价（除权日跳空被回测误判为亏损），
-        // 与回测引擎（无送转股数调整）不匹配，故 KlineStore 的 CN 日 K 统一改由腾讯前复权持久化。
+        // 与回测引擎（无送转股数调整）不匹配，故 KlineStore 的 CN 日 K 统一改由腾讯真实价持久化。
+        // 复权因子由东财分红记录推导存 AdjFactorStore，读取时 KlineStore 转前复权（方案 A）。
         try {
-            var bars = tencentFqKLineClient.fetch(code, Market.CN,
+            var bars = tencentFqKLineClient.fetchRaw(code, Market.CN,
                 LocalDate.of(2015, 1, 1), LocalDate.now());
             if (bars != null && !bars.isEmpty()) {
                 klineStore.upsert(bars, code, Market.CN, KlineStore.Period.DAILY);
+                refreshFactors(code, bars);
                 return;
             }
         } catch (Exception e) {
@@ -304,6 +312,19 @@ public final class DataBackfillService {
             var bars = baiduKLineClient.fetch(code);
             if (bars != null && !bars.isEmpty())
                 klineStore.upsert(bars, code, Market.CN, KlineStore.Period.DAILY);
+        }
+    }
+
+    /** 从东财分红记录 + 真实价日 K 推导标准累计因子，更新 AdjFactorStore（幂等）。 */
+    private void refreshFactors(String code, List<? extends KLineBar> dayBars) {
+        if (adjFactorStore == null || dividendClient == null) return;
+        try {
+            var divs = dividendClient.fetchDividends(code);
+            if (divs.isEmpty()) return;
+            var points = AdjFactorStore.buildFromDividends(dayBars, divs);
+            if (!points.isEmpty()) adjFactorStore.save(code, Market.CN, points);
+        } catch (Exception e) {
+            LOG.debug("refresh adj factor failed for {}: {}", code, e.getMessage());
         }
     }
 

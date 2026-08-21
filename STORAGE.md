@@ -1,6 +1,6 @@
 # 本地存储命名规范
 
-> jujin-agent v0.0.19 | 根目录: `~/.jujin-agent/`
+> jujin-agent v0.0.20 | 根目录: `~/.jujin-agent/`
 
 ---
 
@@ -17,7 +17,8 @@
 ├── config.json                 # 唯一机器配置 (LLM key/DB/调度参数)
 │
 ├── market/                     # 市场数据 — 采集自外部API，可重建
-│   ├── kline/{M}/{C}.bin       # K线 — 56 bytes/record (日/周/月)
+│   ├── kline/{M}/{C}.bin       # K线 — 56 bytes/record (日/周/月)，存不复权真实价（方案 A）
+│   ├── kline/adj/{C}.jsonl     # 复权因子变化点（东财分红推导，读取时转前复权）
 │   ├── news/{C}.jsonl          # 新闻缓存
 │   ├── fundflow/{C}.jsonl      # 资金流缓存
 │   ├── announcements/{C}.jsonl # 公告缓存

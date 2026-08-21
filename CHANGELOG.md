@@ -1,6 +1,18 @@
 # Changelog — 架构演进轮次
 
-> 最后更新: 2026-08-21 | jujin-agent v0.0.19
+> 最后更新: 2026-08-21 | jujin-agent v0.0.20
+
+---
+
+## v0.0.20 — 方案 A：真实价 + 复权因子表（K 线零重采）
+
+- **架构**：`KlineStore` 改存**不复权真实价**（腾讯 day，永不漂移）；`AdjFactorStore`（`market/kline/adj/{code}.jsonl`）存标准累计复权因子变化点；读取时 `KlineStore.query` 按 `day(t)×C(t)/C(最新)` 转前复权（`queryRaw` 供真实价）。**新分红只需追加因子变化点，K 线零重采**（替代方案 C 漂移检测）
+- **因子推导**：`EastMoneyDividendClient`（东财 RPT_SHAREBONUS_DET 分红送转记录）→ `f=P_pre×(1+S)/(P_pre-D)` 累乘（交易所除权参考价规则）。追加式：历史因子段稳定，新除权只追加
+- **数据源对比（重大发现）**：腾讯 qfq 除权日收益失真 ~3%（600188 2023-07-17 真实 -8.67% 腾讯只显 -5.81%），累积全历史 17%——标准 A 股复权才是真实收益，旧基线（腾讯 qfq）value +205.55% 等虚高
+- **全市场迁移**：5448 只 CN 日 K 重采为 day 真实价 + 4975 个因子表（`POST /api/data/collect?scope=all`，~45 分钟）；daily_chunk/因子重建
+- **新基线（标准复权，真实收益）**：全程 value +60.99% / garp +38.34% / aigu -6.77% / momentum -17.86%；2025 段 value +66.81% / momentum +30.11% / aigu +24.23% / garp +17.66%
+- **版本号 0.0.19 → 0.0.20**：根 POM + 5 子模块、CLI `Fa.java @Command(version)`、前端 package.json/lock、文档版本头
+- **测试**：`TencentFqKLineFactorTest`（真实价除权缺口 + 标准因子重建无缺口/最新价匹配）
 
 ---
 
