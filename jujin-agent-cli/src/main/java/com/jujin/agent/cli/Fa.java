@@ -68,47 +68,27 @@ public class Fa implements Runnable {
     // Commands
     // ═══════════════════════════════════════════════════════════
 
-    @Command(name = "diag", aliases = "d", description = "诊断股票（同步）")
+    @Command(name = "diag", aliases = "d", description = "诊断股票（SSE 流式进度）")
     static class Diagnose implements Runnable {
         @CommandLine.Parameters(paramLabel = "CODE") String code;
         @CommandLine.Option(names = {"-m", "--mode"}, description = "full/medium/light")
         String mode;
         @Override public void run() {
-            var r = ApiClient.diagnose(code, mode);
-            if (r == null) { println(RED + "诊断失败" + RESET); return; }
-            String color = r.decision().contains("SELL") || r.decision().contains("UNDERWEIGHT") ? RED
-                : r.decision().contains("BUY") || r.decision().contains("OVERWEIGHT") ? GREEN : YELLOW;
-            println(BOLD + "━━━ " + r.name() + " (" + r.code() + ") 诊股报告 ━━━" + RESET);
-            println("日期:   " + r.date());
-            println("决策:   " + color + BOLD + r.decision() + RESET
-                + "  置信度 " + r.confidence() + "%  仓位 " + r.position() + "%");
-            // Analyst reports
-            if (!r.analysts().isEmpty()) {
-                println("\n" + BOLD + "── 分析师报告 ──" + RESET);
-                for (var a : r.analysts()) {
-                    String s = a.sentiment();
-                    String sc = "bullish".equals(s) ? GREEN + "▲" + RESET :
-                        "bearish".equals(s) ? RED + "▼" + RESET : "—";
-                    String label = switch (a.role()) {
-                        case "market" -> "技术面"; case "fundamentals" -> "基本面";
-                        case "sentiment" -> "情绪面"; case "news" -> "新闻";
-                        case "policy" -> "政策"; case "lockup" -> "解禁";
-                        case "hotmoney" -> "游资"; case "catalyst" -> "催化剂";
-                        case "assumption" -> "预搜索";
-                        default -> a.role();
-                    };
-                    println("  " + label + " " + sc + " (置信度 " + a.confidence() + "%)");
-                    if (!a.summary().isBlank()) printWrapped(a.summary(), 80, "    ");
+            println(CYAN + "诊断中（full 约 2-5 分钟，light 较快）..." + RESET);
+            var r = ApiClient.diagnoseStream(code, mode, ev -> {
+                switch (ev.status()) {
+                    case "done" -> println("  " + GREEN + "✓" + RESET + " " + ev.label());
+                    case "error" -> println("  " + RED + "✗" + RESET + " " + ev.label()
+                        + " — " + ev.message());
                 }
+            });
+            if (r == null) {
+                // 流不可用（旧后端/网关不支持 SSE）→ 回退同步端点
+                println(YELLOW + "流式不可用，回退同步诊断（最长 10 分钟）..." + RESET);
+                r = ApiClient.diagnose(code, mode);
             }
-            // Decision reasoning
-            println("\n" + BOLD + "── PM决策 ──" + RESET);
-            printWrapped(r.reasoning(), 80, "  ");
-            // Plans
-            if (!r.investmentPlan().isBlank())
-                println("\n" + BOLD + "── 投资计划 ──" + RESET + "\n" + r.investmentPlan());
-            if (!r.tradingPlan().isBlank())
-                println("\n" + BOLD + "── 交易计划 ──" + RESET + "\n" + r.tradingPlan());
+            if (r == null) { println(RED + "诊断失败" + RESET); return; }
+            displayDiagnosis(r);
         }
     }
 
@@ -1296,6 +1276,22 @@ public class Fa implements Runnable {
 
     // ── Shared diagnosis display ──────────────────────────────
 
+    /** 分析师 role → 中文标签（兼容后端 role_ 前缀与裸名两种形态）。 */
+    static String analystLabel(String role) {
+        return switch (role) {
+            case "role_market", "market" -> "技术面";
+            case "role_fundamentals", "fundamentals" -> "基本面";
+            case "role_sentiment", "sentiment" -> "情绪面";
+            case "role_news", "news" -> "新闻";
+            case "role_policy", "policy" -> "政策";
+            case "role_lockup", "lockup" -> "解禁";
+            case "role_hot_money", "hotmoney" -> "游资";
+            case "catalyst" -> "催化剂";
+            case "assumption" -> "预搜索";
+            default -> role.startsWith("role_") ? role.substring(5) : role;
+        };
+    }
+
     static void displayDiagnosis(ApiClient.DiagResult r) {
         String color = r.decision().contains("SELL") || r.decision().contains("UNDERWEIGHT") ? RED
             : r.decision().contains("BUY") || r.decision().contains("OVERWEIGHT") ? GREEN : YELLOW;
@@ -1308,15 +1304,22 @@ public class Fa implements Runnable {
             for (var a : r.analysts()) {
                 String s = a.sentiment();
                 String sc = "bullish".equals(s) ? GREEN + "▲" + RESET :
-                    "bearish".equals(s) ? RED + "▼" + RESET : "—";
-                println("  " + a.role() + " " + sc + " (" + a.confidence() + "%)");
-                if (!a.summary().isBlank()) printWrapped(a.summary(), 80, "    ");
+                    "bearish".equals(s) ? RED + "▼" + RESET : YELLOW + "—" + RESET;
+                println("  " + padCjk(analystLabel(a.role()), 8) + sc
+                    + "  置信度 " + a.confidence() + "%");
+                if (!a.summary().isBlank()) printWrapped(a.summary(), 80, "      ");
             }
         }
         println("\n" + BOLD + "── PM决策 ──" + RESET);
         printWrapped(r.reasoning(), 80, "  ");
-        if (!r.investmentPlan().isBlank())
-            println("\n" + BOLD + "── 投资计划 ──" + RESET + "\n" + r.investmentPlan());
+        if (!r.investmentPlan().isBlank()) {
+            println("\n" + BOLD + "── 投资计划 ──" + RESET);
+            printWrapped(r.investmentPlan(), 80, "  ");
+        }
+        if (!r.tradingPlan().isBlank()) {
+            println("\n" + BOLD + "── 交易计划 ──" + RESET);
+            printWrapped(r.tradingPlan(), 80, "  ");
+        }
     }
 
     @Command(name = "batch", description = "批量诊股 / 量化评分")
@@ -1864,10 +1867,89 @@ public class Fa implements Runnable {
         return json.length();
     }
 
+    /**
+     * 按终端显示宽度折行输出：CJK 等宽字符计 2 列，连续 ASCII
+     * 字母/数字不拆断，ANSI 转义序列不计宽度。
+     */
     static void printWrapped(String s, int width, String indent) {
         if (s == null || s.isBlank()) return;
-        for (String line : s.split("\n"))
-            println(indent + line.strip());
+        for (String para : s.split("\n")) {
+            String text = para.strip();
+            if (text.isEmpty()) continue;
+            var out = new StringBuilder(indent);
+            int w = indent.length();
+            int i = 0, n = text.length();
+            while (i < n) {
+                char c = text.charAt(i);
+                if (c == 0x1B) { // ANSI 转义序列：整体透传，不计宽
+                    int j = i + 1;
+                    while (j < n && "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ".indexOf(text.charAt(j)) < 0) j++;
+                    j = Math.min(j + 1, n);
+                    out.append(text, i, j);
+                    i = j;
+                    continue;
+                }
+                int j = isAsciiWord(c)
+                    ? skipAsciiWord(text, i)   // 英文单词整体为一个原子
+                    : skipKinsoku(text, i);    // CJK 逐字符可断，行首禁则标点跟随前字
+                String atom = text.substring(i, j);
+                int aw = displayWidth(atom);
+                // 禁则标点不落行首——宁可让前一行溢出也不在它前面断行
+                boolean noStartAtom = NO_LINE_START.indexOf(atom.charAt(0)) >= 0;
+                if (w + aw > width && w > indent.length() && !noStartAtom) {
+                    println(out.toString());
+                    out = new StringBuilder(indent);
+                    w = indent.length();
+                }
+                out.append(atom);
+                w += aw;
+                i = j;
+            }
+            println(out.toString());
+        }
+    }
+
+    private static boolean isAsciiWord(char c) {
+        return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')
+            || (c >= '0' && c <= '9') || c == '-' || c == '.' || c == '%';
+    }
+
+    private static int skipAsciiWord(String s, int from) {
+        int j = from;
+        while (j < s.length() && isAsciiWord(s.charAt(j))) j++;
+        return j;
+    }
+
+    /** 行首禁则标点（，。、；：？！等）不可开行——跟随前一字符组成原子。 */
+    private static final String NO_LINE_START = "，。、；：？！）」』】〉》…·％”";
+    private static final String NO_LINE_END = "（「『【〈《“";
+
+    private static int skipKinsoku(String s, int from) {
+        int j = from + 1;
+        while (j < s.length() && NO_LINE_START.indexOf(s.charAt(j)) >= 0) j++;
+        // 行尾禁则：开括号/开引号不落行尾——拉入后一字符
+        if (j < s.length() && NO_LINE_END.indexOf(s.charAt(j - 1)) >= 0) j++;
+        return j;
+    }
+
+    /** 终端显示列宽：CJK 区段计 2，其余计 1。 */
+    static int displayWidth(String s) {
+        int w = 0;
+        for (int k = 0; k < s.length(); k++) {
+            char c = s.charAt(k);
+            boolean wide = (c >= 0x1100 && c <= 0x115F) || (c >= 0x2E80 && c <= 0xA4CF)
+                || (c >= 0xAC00 && c <= 0xD7A3) || (c >= 0xF900 && c <= 0xFAFF)
+                || (c >= 0xFE30 && c <= 0xFE6F) || (c >= 0xFF00 && c <= 0xFF60)
+                || (c >= 0xFFE0 && c <= 0xFFE6);
+            w += wide ? 2 : 1;
+        }
+        return w;
+    }
+
+    /** 按显示列宽右侧补空格，用于中英文混排对齐。 */
+    static String padCjk(String s, int colWidth) {
+        int pad = colWidth - displayWidth(s);
+        return pad <= 0 ? s : s + " ".repeat(pad);
     }
 
     static String encode(String s) {

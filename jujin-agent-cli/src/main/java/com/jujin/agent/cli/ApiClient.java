@@ -372,6 +372,91 @@ public final class ApiClient {
         return parseDiagResult(json);
     }
 
+    /** SSE 流式诊断事件（经解析）。 */
+    public record DiagSseEvent(String node, String status, String label,
+                               int progress, String sentiment, String message, DiagResult result) {}
+
+    /**
+     * 流式诊断：消费 /analysis/{code}/stream 的 SSE 事件并逐个回调。
+     * 全程有服务端 15s 心跳保活，不受同步端点 10 分钟超时限制。
+     *
+     * @return 最终 DiagResult；流不可用（非 200/连接失败）返回 null，由调用方回退同步端点
+     */
+    public static DiagResult diagnoseStream(String code, String mode,
+                                            java.util.function.Consumer<DiagSseEvent> onEvent) {
+        String path = "/analysis/" + code + "/stream";
+        if (mode != null) path += "?mode=" + mode;
+        try {
+            var req = HttpRequest.newBuilder()
+                .uri(URI.create(Fa.apiBase + path))
+                .timeout(Duration.ofMinutes(60))
+                .header("Accept", "text/event-stream")
+                .GET().build();
+            var resp = Fa.HTTP.send(req, HttpResponse.BodyHandlers.ofLines());
+            if (resp.statusCode() != 200) return null;
+            final DiagResult[] out = new DiagResult[1];
+            resp.body().forEach(line -> {
+                String l = line.strip();
+                if (!l.startsWith("data:")) return; // 忽略 ": ping" 心跳与空行
+                DiagSseEvent ev = parseSseDiag(l.substring(5).strip());
+                if (ev == null) return;
+                if ("result".equals(ev.status()) && ev.result() != null) out[0] = ev.result();
+                else if (onEvent != null && !"result".equals(ev.status())) onEvent.accept(ev);
+            });
+            return out[0];
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    private static DiagSseEvent parseSseDiag(String json) {
+        try {
+            var o = JsonUtils.parseObject(json);
+            if (o == null) return null;
+            String status = nvl(o.getString("status"));
+            if (o.get("extra") instanceof JsonObject ex && "result".equals(status)) {
+                return new DiagSseEvent("", status, "", 100, "", "",
+                    diagResultFromExtra(ex));
+            }
+            Object prog = o.get("progress");
+            int progress = 0;
+            if (prog instanceof Number n) progress = n.intValue();
+            else if (prog != null) { try { progress = Integer.parseInt(prog.toString()); } catch (NumberFormatException ignored) {} }
+            var extra = o.get("extra") instanceof JsonObject ex2 ? ex2 : null;
+            return new DiagSseEvent(nvl(o.getString("node")), status,
+                nvl(o.getString("label")), progress,
+                extra != null ? nvl(extra.getString("sentiment")) : "",
+                extra != null ? nvl(extra.getString("summary")) : nvl(o.getString("message")),
+                null);
+        } catch (Exception e) { return null; }
+    }
+
+    /** 从 SSE result 事件的 extra 键组装 DiagResult（键与 DiagnosisEvent.result 对齐）。 */
+    private static DiagResult diagResultFromExtra(JsonObject ex) {
+        var analysts = new ArrayList<DiagAnalyst>();
+        String arJson = nvl(ex.getString("analystReportsJson"));
+        if (!arJson.isBlank()) {
+            try {
+                var arr = JsonUtils.parse(arJson);
+                if (arr instanceof com.jujin.freeway.commons.json.JsonArray a) {
+                    for (int i = 0; i < a.size(); i++) {
+                        var ro = a.getObject(i);
+                        if (ro != null) analysts.add(new DiagAnalyst(
+                            nvl(ro.getString("role")), nvl(ro.getString("summary")),
+                            nvl(ro.getString("sentiment")), nvlInt(ro.getInt("confidence"))));
+                    }
+                }
+            } catch (Exception ignored) {}
+        }
+        return new DiagResult(
+            nvl(ex.getString("ticker")), nvl(ex.getString("tickerName")),
+            nvl(ex.getString("date")), nvl(ex.getString("decision")),
+            nvlInt(ex.getInt("confidence")), nvlInt(ex.getInt("position")),
+            nvl(ex.getString("reasoning")), analysts,
+            nvl(ex.getString("debateSummary")), nvl(ex.getString("investmentPlan")),
+            nvl(ex.getString("tradingPlan")), nvl(ex.getString("riskDebateSummary")));
+    }
+
     /** Cached latest diagnosis result. Fast, no LLM call. */
     public static DiagResult diagnoseLatest(String code) {
         var json = get("/analysis/" + code + "/latest");

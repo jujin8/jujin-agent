@@ -19,8 +19,8 @@ if [ -z "$FA_API_URL" ] && [ -f "$PORT_FILE" ]; then
     fi
 fi
 
-# 开发模式: target 最新 CLI jar; 部署模式: ~/.jujin-agent/bin/fa.jar
-JAR="$(ls "$APP_DIR"/jujin-agent-cli/target/jujin-agent-cli-*.jar 2>/dev/null | grep -Ev -- '-(sources|javadoc)\.jar$' | head -1)"
+# 开发模式: target 最新版本 CLI jar（ls 按字典序，tail 取最高版本号）; 部署模式: ~/.jujin-agent/bin/fa.jar
+JAR="$(ls "$APP_DIR"/jujin-agent-cli/target/jujin-agent-cli-*.jar 2>/dev/null | grep -Ev -- '-(sources|javadoc)\.jar$' | tail -1)"
 if [ -z "$JAR" ]; then
     JAR="$HOME/.jujin-agent/bin/fa.jar"
     [ -f "$JAR" ] || { echo "错误: $JAR 不存在，请先构建部署"; exit 1; }
