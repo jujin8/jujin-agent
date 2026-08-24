@@ -129,7 +129,7 @@
       "title": "研报综合",
       "task": "!core:manager",
       "meta": {
-        "progress": "58",
+        "progress": "54",
         "phase": "synthesis"
       }
     },
@@ -139,7 +139,7 @@
       "title": "关键假设评估",
       "task": "!core:assumptions",
       "meta": {
-        "progress": "54",
+        "progress": "58",
         "phase": "review"
       }
     },
@@ -157,7 +157,7 @@
       "title": "多方辩论 R1",
       "task": "!debate:bull_0",
       "meta": {
-        "progress": "66",
+        "progress": "62",
         "phase": "debate",
         "side": "bull",
         "round": "0"
@@ -169,7 +169,7 @@
       "title": "空方辩论 R1",
       "task": "!debate:bear_0",
       "meta": {
-        "progress": "67",
+        "progress": "63",
         "phase": "debate",
         "side": "bear",
         "round": "0"
@@ -181,7 +181,7 @@
       "title": "多方辩论 R2",
       "task": "!debate:bull_1",
       "meta": {
-        "progress": "68",
+        "progress": "64",
         "phase": "debate",
         "side": "bull",
         "round": "1"
@@ -193,7 +193,7 @@
       "title": "空方辩论 R2",
       "task": "!debate:bear_1",
       "meta": {
-        "progress": "69",
+        "progress": "65",
         "phase": "debate",
         "side": "bear",
         "round": "1"
@@ -213,7 +213,7 @@
       "title": "催化事件探测",
       "task": "!core:catalyst",
       "meta": {
-        "progress": "62",
+        "progress": "70",
         "phase": "review"
       }
     },
@@ -223,7 +223,7 @@
       "title": "投资计划",
       "task": "!core:plan",
       "meta": {
-        "progress": "78",
+        "progress": "74",
         "phase": "plan"
       }
     },
@@ -233,7 +233,7 @@
       "title": "交易方案",
       "task": "!core:trader",
       "meta": {
-        "progress": "84",
+        "progress": "78",
         "phase": "trader"
       }
     },
@@ -243,7 +243,7 @@
       "title": "激进风险 R1",
       "task": "!risk:agg_0",
       "meta": {
-        "progress": "86",
+        "progress": "80",
         "phase": "risk",
         "stance": "aggressive",
         "round": "0"
@@ -255,7 +255,7 @@
       "title": "保守风险 R1",
       "task": "!risk:con_0",
       "meta": {
-        "progress": "88",
+        "progress": "81",
         "phase": "risk",
         "stance": "conservative",
         "round": "0"
@@ -267,7 +267,7 @@
       "title": "中性风险 R1",
       "task": "!risk:neu_0",
       "meta": {
-        "progress": "90",
+        "progress": "82",
         "phase": "risk",
         "stance": "neutral",
         "round": "0"
@@ -279,7 +279,7 @@
       "title": "激进风险 R2",
       "task": "!risk:agg_1",
       "meta": {
-        "progress": "92",
+        "progress": "83",
         "phase": "risk",
         "stance": "aggressive",
         "round": "1"
@@ -291,7 +291,7 @@
       "title": "保守风险 R2",
       "task": "!risk:con_1",
       "meta": {
-        "progress": "94",
+        "progress": "84",
         "phase": "risk",
         "stance": "conservative",
         "round": "1"
@@ -303,7 +303,7 @@
       "title": "中性风险 R2",
       "task": "!risk:neu_1",
       "meta": {
-        "progress": "96",
+        "progress": "85",
         "phase": "risk",
         "stance": "neutral",
         "round": "1"
@@ -347,7 +347,7 @@
       "title": "多方辩论 R3",
       "task": "!debate:bull_2",
       "meta": {
-        "progress": "70",
+        "progress": "66",
         "phase": "debate",
         "side": "bull",
         "round": "2"
@@ -359,7 +359,7 @@
       "title": "空方辩论 R3",
       "task": "!debate:bear_2",
       "meta": {
-        "progress": "71",
+        "progress": "67",
         "phase": "debate",
         "side": "bear",
         "round": "2"
@@ -378,7 +378,7 @@
       "title": "中立方辩论裁判",
       "task": "!core:neutral_debate",
       "meta": {
-        "progress": "72",
+        "progress": "68",
         "phase": "review"
       }
     },
@@ -388,7 +388,7 @@
       "title": "观察员",
       "task": "!core:observer",
       "meta": {
-        "progress": "73",
+        "progress": "69",
         "phase": "review"
       }
     },

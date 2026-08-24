@@ -259,6 +259,10 @@ public final class AnalysisModule implements ModuleEx {
                             java.time.Duration.ofDays(14), "node-cache");
                         purged += purgeOlderThan(root.resolve(com.jujin.agent.data.StoragePaths.STORE_DIAGNOSIS_ANALYST_CACHE),
                             java.time.Duration.ofDays(14), "analyst-cache");
+                        // HTML 诊股报告：每次诊断一个新时间戳文件，无 TTL 会无限累积；
+                        // 历史结论已存 JSONL，HTML 保留 90 天供回看
+                        purged += purgeOlderThan(root.resolve(com.jujin.agent.data.StoragePaths.OUTPUTS_REPORTS),
+                            java.time.Duration.ofDays(90), "report-html");
                         LOG.info("[cleanup] purged {} stale files", purged);
                         // H2 库空洞提示: MVStore 运行期无法在线回收, 超阈值时由下次启动
                         // 的 DbCompactHook 自动 SHUTDOWN COMPACT(阈值与 agent.db.compact-threshold-mb 一致)

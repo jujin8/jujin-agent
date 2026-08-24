@@ -61,25 +61,26 @@ public final class DiagnosisInterceptor implements FlowInterceptor {
         m.put(AnalystLockup.ROLE, 40);
         m.put(AnalystHotMoney.ROLE, 46);
         m.put("quality_gate", 50);
-        m.put("assumptions", 54);
-        m.put("manager", 58);
-        m.put("catalyst", 62);
-        int p = 66;
+        // 沿 DAG 拓扑单调递增（manager→assumptions→辩论→中立/观察→催化剂→计划→风险→闸→PM）
+        m.put("manager", 54);
+        m.put("assumptions", 58);
+        int p = 62;
         for (int r = 0; r < 3; r++) {
             m.put("bull_" + r, p++);
             m.put("bear_" + r, p++);
         }
-        m.put("neutral_debate", 72);
-        m.put("observer", 73);
-        m.put("completeness", 93);
+        m.put("neutral_debate", 68);
+        m.put("observer", 69);
+        m.put("catalyst", 70);
         m.put("plan", 74);
         m.put("trader", 78);
-        p = 82;
+        p = 80;
         for (int r = 0; r < 2; r++) {
             m.put("risk_agg_" + r, p++);
             m.put("risk_con_" + r, p++);
             m.put("risk_neu_" + r, p++);
         }
+        m.put("completeness", 93);
         m.put("pm", 95);
         return Collections.unmodifiableMap(m);
     }

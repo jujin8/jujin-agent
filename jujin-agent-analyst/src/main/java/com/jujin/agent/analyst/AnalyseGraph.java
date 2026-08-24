@@ -94,6 +94,15 @@ public final class AnalyseGraph implements DiagnosisEngine {
         return resultAssembler.build(code, ctx, "full");
     }
 
+    /** 返回第一个关键节点失败的错误信息（无失败返回 null）。 */
+    private static String firstNodeError(FlowContext ctx, String... nodes) {
+        for (String n : nodes) {
+            String err = ctx.getAs(KEY.error(n));
+            if (err != null) return n + ": " + err;
+        }
+        return null;
+    }
+
     // ═══════════════════════════════════════════════════════════════
     // Reflection (DiagnosisEngine interface)
     // ═══════════════════════════════════════════════════════════════
@@ -151,6 +160,20 @@ public final class AnalyseGraph implements DiagnosisEngine {
                         100, e.getMessage() != null ? e.getMessage() : "未知错误"));
                 }
                 return DiagnosisResult.failed(code, market.name(), e.getMessage());
+            }
+            // ── 关键节点失败早退 ──
+            // LlmNodeRunner 失败时写 error_{node} 并 ctx.stop()（eval 正常返回）。
+            // 若不在此拦截，ResultAssembler 会用默认值（HOLD/50%/0%）拼出半成品并
+            // 入库 + markPending，污染历史与反思。plan/trader 失败会连带 pm 缺失，
+            // 故三者任一失败均视为整体失败。
+            String nodeErr = firstNodeError(ctx, "pm", "plan", "trader");
+            if (nodeErr != null) {
+                LOG.warn("Diagnosis aborted for {}: key node failed ({})", code, nodeErr);
+                if (eventBus != null) {
+                    eventBus.publish(new AgentEvent.DiagnosisFailed(code, nodeErr));
+                    eventBus.publish(new MetricEvent.DiagnosisFailure(code, market.name(), nodeErr));
+                }
+                return DiagnosisResult.failed(code, market.name(), nodeErr);
             }
             var result = resultAssembler.build(code, ctx, mode);
             // 保存节点明细缓存（按 策略+mode+日期，命中时前端可重放全部节点过程）

@@ -72,7 +72,8 @@ public final class AnalysisCnDiagnosisHandlers {
         return m;
     }
 
-    /** 缓存完整性校验：旧 schema 缓存（缺分析师/计划/辩论）视为未命中，重新诊断。 */
+    /** 缓存完整性校验：旧 schema 缓存（缺分析师/计划/辩论）或关键节点失败残留
+     *  （无决策理由的默认 HOLD 半成品）视为未命中，重新诊断。 */
     static boolean isCompleteCache(Map<String, Object> cached) {
         Object ar = cached.get("analystReports");
         if (ar == null || ar.toString().isBlank() || "[]".equals(ar.toString())) return false;
@@ -80,6 +81,11 @@ public final class AnalysisCnDiagnosisHandlers {
         Object trade = cached.get("tradingPlan");
         if (plan == null || plan.toString().isBlank()) return false;
         if (trade == null || trade.toString().isBlank()) return false;
+        // PM 失败兜底产生的半成品：decision/reasoning 为空（ResultAssembler 默认值）
+        Object decision = cached.get("decision");
+        Object reasoning = cached.get("reasoning");
+        if (decision == null || decision.toString().isBlank()) return false;
+        if (reasoning == null || reasoning.toString().isBlank()) return false;
         return true;
     }
 

@@ -60,6 +60,7 @@ export const useDiagnosisStore = defineStore('diagnosis', () => {
         const es = new EventSource(streamUrl)
         activeDiagES = es
         let received = false
+        let lastError = ''
         es.onmessage = (e) => {
           try {
             const evt = JSON.parse(e.data)
@@ -81,6 +82,11 @@ export const useDiagnosisStore = defineStore('diagnosis', () => {
                 diagStages.value.push(stage)
               }
             }
+            // 关键节点（plan/trader/pm）失败时后端不再发假 result，直接断流——
+            // 记录最后一个错误供 onerror 展示真实原因
+            if (evt.status === 'error') {
+              lastError = `${evt.label || evt.node}：${evt.message || '节点失败'}`
+            }
             if (evt.status === 'result' && evt.extra) {
               received = true
               try {
@@ -95,7 +101,9 @@ export const useDiagnosisStore = defineStore('diagnosis', () => {
         }
         es.onerror = async () => {
           if (!received) {
-            diagnosis.value = { error: 'SSE 连接中断', help: '请重试诊股' }
+            diagnosis.value = lastError
+              ? { error: `诊断失败 — ${lastError}`, help: '关键节点执行失败，请重试诊股' }
+              : { error: 'SSE 连接中断', help: '请重试诊股' }
           }
           es.close()
           resolve()

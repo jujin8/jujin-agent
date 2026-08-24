@@ -8,6 +8,7 @@ import com.jujin.freeway.ioc.annotation.Inject;
 
 import java.util.ArrayList;
 import java.util.Map;
+import java.util.Optional;
 
 import static com.jujin.agent.web.ApiSupport.pathVar;
 import static com.jujin.agent.web.ApiSupport.queryParam;
@@ -70,16 +71,27 @@ public final class AnalysisDiagnosisHandlers {
     public static final class ReRun implements RouteHandler {
         private final DiagnosisEngine graph;
         private final DiagnosisStoreV2 store;
-        public ReRun(@Inject DiagnosisEngine graph, @Inject DiagnosisStoreV2 store) {
+        private final GraphSetup graphSetup;
+        private final DiagnosisFreshness freshness;
+        public ReRun(@Inject DiagnosisEngine graph, @Inject DiagnosisStoreV2 store,
+                     @Inject GraphSetup graphSetup, @Inject DiagnosisFreshness freshness) {
             this.graph = graph; this.store = store;
+            this.graphSetup = graphSetup; this.freshness = freshness;
         }
         @Override public void handle(HttpContext ctx) throws Exception {
             String code = decode(pathVar(ctx, "code"));
             String mode = queryParam(ctx, "mode");
+            // 尊重画像：rerun 前按传入 investStyle 执行并按同 style + 指纹入库，
+            // 使后续常规请求（同股同风格同日）可正常命中缓存
+            String investStyle = queryParam(ctx, "investStyle");
+            if (investStyle == null || investStyle.isBlank()) investStyle = "value";
             Market market = Market.detect(code);
-            var result = "light".equals(mode) ? graph.diagnoseLight(code, market)
-                : graph.diagnose(code, market);
-            store.save(result, market);
+            var result = "light".equals(mode) ? graph.diagnoseLight(code, market, null, investStyle)
+                : graph.diagnose(code, market, null, investStyle);
+            Optional<String> fp = freshness.fingerprint(code, market,
+                InvestStyleProfile.of(investStyle), graphSetup.getDagJson(),
+                graphSetup.debateRounds(), graphSetup.riskRounds(), mode);
+            store.save(result, market, investStyle, fp.orElse(null));
             ctx.sendJson(200, Map.of("rerun", code, "decision", result.decision().name(),
                 "confidence", result.confidence(), "position", result.position()));
         }

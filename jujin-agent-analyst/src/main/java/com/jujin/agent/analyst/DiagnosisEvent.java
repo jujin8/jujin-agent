@@ -50,9 +50,11 @@ public record DiagnosisEvent(
     }
 
     private static String analystReportsToJson(DiagnosisResult r) {
-        var list = new ArrayList<Map<String, String>>();
+        var list = new ArrayList<Map<String, Object>>();
         for (var ar : r.analystReports()) {
-            list.add(Map.of("role", ar.role(), "summary", ar.summary(), "sentiment", ar.sentiment()));
+            // confidence 必须随事件下发——此前缺失导致前端/CLI 从 SSE 拿到的分析师置信度恒 0
+            list.add(Map.of("role", ar.role(), "summary", ar.summary(),
+                "sentiment", ar.sentiment(), "confidence", ar.confidence()));
         }
         return JsonUtils.stringify(list);
     }
