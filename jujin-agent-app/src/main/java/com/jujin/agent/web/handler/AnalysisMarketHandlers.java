@@ -78,11 +78,10 @@ public final class AnalysisMarketHandlers {
     private static DiagnosisResult streamDiagnosis(DiagnosisEngine graph, HttpContext ctx, Market market, SseEmitter emitter) {
         String mode = queryParam(ctx, "mode");
         String investStyle = queryParam(ctx, "investStyle");
-        // Keep-alive 由框架 SseEmitter 自带（15s `: ping`）— 自建心跳 executor 已移除
+        // SseEmitter.send() 已有内置 synchronized(this)，外层锁会阻塞
+        // 心跳线程（15s : ping），导致代理/CDN 空闲超时断开连接。
         DiagnosisEvent.Listener listener = event -> {
-            synchronized (emitter) {
-                try { emitter.send(JsonUtils.stringify(eventMap(event))); } catch (Exception ignored) {}
-            }
+            try { emitter.send(JsonUtils.stringify(eventMap(event))); } catch (Exception ignored) {}
         };
         String pathVar = market == Market.US ? "ticker" : "code";
         String ticker = decode(pathVar(ctx, pathVar));

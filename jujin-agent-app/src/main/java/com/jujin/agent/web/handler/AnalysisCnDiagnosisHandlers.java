@@ -189,10 +189,10 @@ public final class AnalysisCnDiagnosisHandlers {
                 // ── Full diagnosis with SSE streaming ──
                 // Keep-alive 由框架 SseEmitter 自带（15s `: ping`）— 自建心跳 executor
                 // 冗余且异常路径不 shutdown（历史缺陷），已移除。
+                // SseEmitter.send() 已有内置 synchronized(this)，外层锁会阻塞
+                // 心跳线程（15s : ping），导致代理/CDN 空闲超时断开连接。
                 DiagnosisEvent.Listener listener = event -> {
-                    synchronized (emitter) {
-                        try { emitter.send(JsonUtils.stringify(AnalysisSerialization.Serialize.eventMap(event))); } catch (Exception ignored) {}
-                    }
+                    try { emitter.send(JsonUtils.stringify(AnalysisSerialization.Serialize.eventMap(event))); } catch (Exception ignored) {}
                 };
                 DiagnosisResult result;
                 if ("light".equals(mode)) result = graph.diagnoseLight(code, Market.CN, listener, investStyle);
