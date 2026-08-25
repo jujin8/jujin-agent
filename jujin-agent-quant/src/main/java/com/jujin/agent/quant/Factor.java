@@ -73,6 +73,13 @@ public enum Factor {
     HORIZON_DIST,   // 地平线距离: 当前价vs250EMA, >50=红牌牛市区, <50=黑牌熊市区
     CONSOL_ZONE,    // 横盘整理: 窄幅+持续+地量, 艾古最看重黑4/红4阶段 强度: 越高越典型
     WAVE_POSITION,  // 北斗七星浪位: 0-黑牌区, 100-红牌区, 其中40-50=横盘期, 85-95=主升浪
+    EFFECTIVE_VOLUME,// 有效放量: 放量强度×攻击目标(上方套牢密集区/低位天量)×方向确认
+                    // 强度: 越高越可能是"歼灭空头有生力量"的有效放量;
+                    // 无阻力无低位的孤立放量(无端放量不怀好意)得分低
+    VOLUME_STRUCTURE,// 量K线结构: 把平滑量序列当独立序列做形态分析(量箱体突破+量势健康)
+                    // 强度: 越高越处于"价未动量先动"的庄影进场形态
+    ANOMALY,         // 逆常性("正无庄逆有庄"总纲): 该跌不跌+破位收回+缩量抗跌
+                    // 强度: 越高反常承接痕迹越重=庄影越明确
 
     // ── 规模 (价值型偏好大公司=稳定性, 越大越好) ──
     REVENUE_SCALE,// 营收规模 log10 归一化 强度: 越高规模越大
@@ -165,6 +172,9 @@ public enum Factor {
         m.put(HORIZON_DIST, kline);
         m.put(CONSOL_ZONE, kline);
         m.put(WAVE_POSITION, kline);
+        m.put(EFFECTIVE_VOLUME, kline);
+        m.put(VOLUME_STRUCTURE, kline);
+        m.put(ANOMALY, kline); // 含基准指数日线（同 KlineStore，index 子目录）
     // ── 规模 ──
     m.put(REVENUE_SCALE, fund);
         // ── 深度质量 ──
@@ -248,6 +258,9 @@ public enum Factor {
         m.put(HORIZON_DIST, Category.AIGU);
         m.put(CONSOL_ZONE, Category.AIGU);
         m.put(WAVE_POSITION, Category.AIGU);
+        m.put(EFFECTIVE_VOLUME, Category.AIGU);
+        m.put(VOLUME_STRUCTURE, Category.AIGU);
+        m.put(ANOMALY, Category.AIGU);
         m.put(REVENUE_SCALE, Category.SCALE);
         m.put(CASH_QUALITY, Category.DEPTH);
         m.put(ASSET_TURNOVER, Category.DEPTH);
@@ -256,7 +269,18 @@ public enum Factor {
         m.put(RSI, Category.TECHNICAL);
         m.put(BOLL_PCT_B, Category.TECHNICAL);
         m.put(BOLL_WIDTH, Category.TECHNICAL);
+        // 防御：与 DATA_DEPS 同款覆盖断言 — 新增因子遗漏分类会在自检中 NPE
+        assert m.size() == Factor.values().length
+            : "CATEGORY_MAP 未覆盖全部因子！缺失: " + missingFactorNames2(m);
         return java.util.Collections.unmodifiableMap(m);
+    }
+
+    private static String missingFactorNames2(java.util.Map<Factor, Category> m) {
+        var missing = new java.util.ArrayList<String>();
+        for (Factor f : Factor.values()) {
+            if (!m.containsKey(f)) missing.add(f.name());
+        }
+        return String.join(", ", missing);
     }
 
     /** 因子强度缺省值(无数据时视为中性)。 */

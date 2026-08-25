@@ -13,6 +13,25 @@ import java.util.*;
 
 public final class AiguStrategy implements TradingStrategy {
 
+    /**
+     * 空头逆击即时退出阈值。
+     *
+     * <p>理论依据："越是明确的买点，次日放量不涨，越应该及时考虑回避风险。"
+     * 有效信号 = 强势前期(≤30分) + 放量长阴/滞涨(30-50分) + 高位加成(≤20分)，
+     * 决定性命中通常 ≥60。评分快照最长滞后 scoreRefreshInterval 个交易日，
+     * 但这是当前唯一不依赖综合分自然衰减的逆击退出通道——原实现中 BEAR_STRIKE
+     * 仅作选股负向权重，信号传导到卖出需等 aiguScore 跌破 scoreFloor，滞后数周。
+     */
+    private static final double BEAR_EXIT = 60;
+
+    // ═══ 实验记录（2026-08-25, 全周期 2022-10~2026-08）═══
+    // 基线: -9.29% / sharpe-0.22 / 8笔 / 均持437天
+    // ① bearStrike≥60 即时退出: +9.25% / sharpe+0.10 / 29笔 / 均持202天 ← 保留
+    // ② 叠加 counterStrike≥40 入场门控: -44.22% ← 已回滚。
+    //    根因: 评分快照最长滞后10个交易日，稀疏事件作硬门控=突破后追认+
+    //    长期无确认则踏空，入场时点系统性劣化。逆击确认需当日级信号源，
+    //    快照门控不可行。
+
     private final TradeParams tp;
     private final TimingPolicy timing;
 
@@ -48,6 +67,12 @@ public final class AiguStrategy implements TradingStrategy {
             int days = tradingDays(pos.entryDate(), ctx.date());
             var score = scoreMap.get(pos.code());
 
+            // ── 即时退出: 空头逆击命中（优先级最高，不等评分刷新）──
+            if (score != null && score.bearStrike() >= BEAR_EXIT) {
+                intent.sell(pos, ExitReason.SIGNAL_REVERSAL,
+                    String.format("空头逆击 %.0f", score.bearStrike()));
+                continue;
+            }
             if (score != null && score.roadmapStage() < 10) {
                 intent.sell(pos, ExitReason.SIGNAL_REVERSAL,
                     "路线图出货 阶段" + Math.round(score.roadmapStage()));

@@ -94,19 +94,22 @@ public final class FactorEngine {
 
         WindowStats stats = null;
         double[] closeArr = null, highArr = null, lowArr = null, volArr = null;
+        long[] dayArr = null;
         if (bars != null && !bars.isEmpty()) {
             int m = bars.size();
             closeArr = new double[m]; highArr = new double[m]; lowArr = new double[m]; volArr = new double[m];
+            dayArr = new long[m];
             for (int i = 0; i < m; i++) {
                 var b = bars.get(i);
                 closeArr[i] = b.close().doubleValue();
                 highArr[i] = b.high().doubleValue();
                 lowArr[i] = b.low().doubleValue();
                 volArr[i] = b.volume();
+                dayArr[i] = b.date().toEpochDay();
             }
             stats = WindowStats.scan(closeArr, highArr, lowArr, volArr, m);
         }
-        return computeWithData(stock, asOf, stats, closeArr, highArr, lowArr, volArr,
+        return computeWithData(stock, asOf, stats, closeArr, highArr, lowArr, volArr, dayArr,
             parseFundLines(fundLines));
     }
 
@@ -206,12 +209,14 @@ public final class FactorEngine {
 
                 // 一次扫描窗口统计（全部 K 线因子共享，替代逐因子重复扫描）
                 WindowStats stats = WindowStats.scan(closeArr, highArr, lowArr, volArr, n);
+                long[] daySlice = new long[n];
+                for (int i = 0; i < n; i++) daySlice[i] = allBars.get(i).date().toEpochDay();
 
                 // 过滤到 d 日可用的基本面（考虑 90 天发布延迟，内存二分截断，无 JSON 解析）
                 List<FundLine> fundLinesAsOf = fundLinesUpTo(parsedFunds, d, 90);
 
                 var sf = computeWithData(stock, d, stats, closeArr, highArr, lowArr, volArr,
-                    fundLinesAsOf);
+                    daySlice, fundLinesAsOf);
                 if (sf.available() >= 3) {
                     results.put(d, sf);
                 }
@@ -230,8 +235,8 @@ public final class FactorEngine {
         if (maxBars >= MAX_REQUIRED_BARS) return;
         var missing = new ArrayList<String>();
         if (maxBars < 250) missing.add("ROADMAP/HORIZON_DIST/WAVE_POSITION(需250)");
-        if (maxBars < 120) missing.add("MOMENTUM/PRICE52W/REVERSAL/ACCEL/CONSOL_ZONE(需120)");
-        if (maxBars < 60)  missing.add("ACCUMULATION/PATTERN_123(需60)");
+        if (maxBars < 120) missing.add("MOMENTUM/PRICE52W/REVERSAL/ACCEL/CONSOL_ZONE/EFFECTIVE_VOLUME(需120)");
+        if (maxBars < 60)  missing.add("ACCUMULATION/PATTERN_123/VOLUME_STRUCTURE/ANOMALY(需60)");
         if (maxBars < 20)  missing.add("VOLUME/LEADERSHIP/COUNTER_STRIKE/BEAR_STRIKE/VOL_PRICE_DIR/VOL_UNIFORM/BIDIR_DIVERGE/SELLER_OVERHANG/MOMENTUM_CLIMAX(需20)");
         if (!missing.isEmpty()) {
             LOG.warn("{}: 仅{}根K线，以下策略因子无法计算: {}", code, maxBars, String.join(", ", missing));
@@ -259,7 +264,7 @@ public final class FactorEngine {
      */
     private StockFactors computeWithData(StockIdentity stock, LocalDate asOf,
                                          WindowStats s, double[] close, double[] high,
-                                         double[] low, double[] vol, List<FundLine> fundLines) {
+                                         double[] low, double[] vol, long[] days, List<FundLine> fundLines) {
         Map<Factor, Double> f = new EnumMap<>(Factor.class);
         String code = stock.code();
 
@@ -285,10 +290,16 @@ public final class FactorEngine {
                 f.put(Factor.WAVE_POSITION, wavePosition(s, bullRelax(asOf)));
             }
             if (s.n >= 120) {
+                f.put(Factor.EFFECTIVE_VOLUME, effectiveVolume(s, close));
                 f.put(Factor.CONSOL_ZONE, consolidationZone(s, close));
             }
             if (s.n >= 60) {
-                f.put(Factor.PATTERN_123, pattern123Intensity(close, s.n));
+                f.put(Factor.VOLUME_STRUCTURE, volumeStructure(s, vol));
+            }
+            if (s.n >= 60) {
+                f.put(Factor.PATTERN_123, pattern123Intensity(close, vol, s.n));
+                f.put(Factor.ANOMALY, anomalyIntensity(s, close, low, days,
+                    benchmarkDailyReturns(asOf)));
             }
             if (s.n >= 20) {
                 f.put(Factor.COUNTER_STRIKE, counterStrikeIntensity(close, high, vol, s.n));
@@ -832,6 +843,78 @@ public final class FactorEngine {
         });
     }
 
+    /** 基准指数日收益表（缓存 per 交易日，近 90 日）— ANOMALY 逆常性对齐用。 */
+    private final java.util.concurrent.ConcurrentHashMap<LocalDate, Map<LocalDate, Double>>
+        benchReturnCache = new java.util.concurrent.ConcurrentHashMap<>();
+
+    private Map<LocalDate, Double> benchmarkDailyReturns(LocalDate asOf) {
+        return benchReturnCache.computeIfAbsent(asOf, d -> {
+            try {
+                var bars = klineStore.queryIndex(REL_MOMENTUM_BENCHMARK, Market.CN,
+                    KlineStore.Period.DAILY, d.minusDays(90), d);
+                var m = new java.util.HashMap<LocalDate, Double>(bars.size());
+                for (int i = 1; i < bars.size(); i++) {
+                    double p0 = bars.get(i - 1).close().doubleValue();
+                    if (p0 > 0) m.put(bars.get(i).date(), bars.get(i).close().doubleValue() / p0 - 1);
+                }
+                return Map.copyOf(m);
+            } catch (Exception e) {
+                return Map.of();
+            }
+        });
+    }
+
+    /**
+     * 逆常性: "量价形态分成正量价形态和逆量价形态。正无庄，逆有庄。"
+     *
+     * <p>常识预期 → 反常信号（庄影承接痕迹）:
+     * <ol>
+     *   <li><b>该跌不跌</b>(0-50): 近60日基准大跌日(≤-1%)中，个股收平/收涨
+     *       (≥-0.3%)的占比——大盘杀跌时有资金逆势兜住抛压；样本&lt;3 个大跌日
+     *       不下判断（中性）</li>
+     *   <li><b>破位收回</b>(0-30): 近20日盘中跌破前15日最低收盘但收盘收回——
+     *       支撑被击穿的恐慌盘被尽数接走</li>
+     *   <li><b>缩量抗跌</b>(0-20): 近10日下跌但量能萎缩至8成以下——抛压枯竭，
+     *       跌不动</li>
+     * </ol>
+     * <p>需要 ≥60 根 K 线 + 基准指数日线（index 子目录）。
+     */
+    private static double anomalyIntensity(WindowStats s, double[] close, double[] low,
+                                           long[] days, Map<LocalDate, Double> benchRet) {
+        int n = s.n;
+        int lookback = Math.min(60, n - 1);
+
+        // A. 该跌不跌 (0-50)
+        int bigDownDays = 0, resilient = 0;
+        for (int i = n - lookback; i < n; i++) {
+            Double br = benchRet.get(java.time.LocalDate.ofEpochDay(days[i]));
+            if (br == null || br > -0.01) continue;
+            bigDownDays++;
+            double r = close[i - 1] > 0 ? close[i] / close[i - 1] - 1 : 0;
+            if (r >= -0.003) resilient++;
+        }
+        if (bigDownDays < 3) return NEUTRAL; // 大跌日样本不足——逆常性无从谈起
+        double a = clamp((double) resilient / bigDownDays * 50);
+
+        // B. 破位收回 (0-30): 盘中跌破前15日最低收盘、收盘站回 = 假破位
+        int fakeBreaks = 0;
+        int bStart = Math.max(16, n - 20);
+        for (int i = bStart; i < n; i++) {
+            double support = Double.MAX_VALUE;
+            for (int j = i - 15; j <= i - 1; j++) support = Math.min(support, close[j]);
+            if (low[i] < support && close[i] > support) fakeBreaks++;
+        }
+        double b = clamp(fakeBreaks / 2.0 * 30); // 2 次即满分
+
+        // C. 缩量抗跌 (0-20)
+        double ret10 = n >= 11 && close[n - 11] > 0 ? s.close / close[n - 11] - 1 : 0;
+        double vr = s.vol20 > 0 ? (s.vol5 / 5.0) / (s.vol20 / 20.0) : 1;
+        double c = (ret10 < -0.01 && vr < 0.85) ? 20
+                 : (ret10 <= 0.01 && vr < 0.75) ? 15 : 0;
+
+        return clamp(a + b + c);
+    }
+
     /** 52周价位强度: 0=52周最低,100=52周最高。 */
     private static double price52wIntensity(WindowStats s) {
         if (s.hiClose250 <= s.loClose250) return 50;
@@ -980,7 +1063,7 @@ public final class FactorEngine {
      * 第三波末端得分最高（=转势概率最大）。
      * <p>需要 ≥60 根 K 线。
      */
-    private static double pattern123Intensity(double[] close, int n) {
+    private static double pattern123Intensity(double[] close, double[] vol, int n) {
         // 找局部峰谷（5日窗口）
         var peaks = new java.util.ArrayList<Integer>();
         var troughs = new java.util.ArrayList<Integer>();
@@ -1025,20 +1108,62 @@ public final class FactorEngine {
                 break;
             }
         }
-        if (!troughsRising) return 40; // 峰递升但谷不递升→结构不完美,中等分
+        double raw = troughsRising
+            ? progressExhaustScore(close, vol, n, p1, p2, p3)
+            : 40; // 峰递升但谷不递升→结构不完美,中等分
 
-        // 计算当前位置在第三波中的进度: 越接近第三峰顶部→越接近转势
-        double curClose = close[n - 1];
-        double wave3Progress = vp2 > 0 ? (curClose - vp2) / (vp3 - vp2) : 0.5;
-        // 第三波涨幅相对前两波越大, 透支越严重 → 反转概率越高
-        double wave1Size = (vp2 - vp1) / vp1;
-        double wave3Size = (vp3 - vp2) / vp2;
-        double exhaustionRatio = wave1Size > 0.01 ? wave3Size / wave1Size : 1;
+        // ── 三波量能均衡度调制（艾古"三波均匀天量"模式）──
+        // "三个阶段尤其前两个阶段的成交量要相对均匀，放量级别大致相当……
+        //  只有三波量均衡最稳定，不确定性小。"量能不均衡时末端信号可靠性下降，
+        //   向中性 50 收敛；量均衡（天量建仓+均量推进）时强化末端判定。
+        int t1 = risingTroughs.isEmpty() ? -1 : risingTroughs.get(0);
+        int t2 = risingTroughs.size() > 1 ? risingTroughs.get(risingTroughs.size() - 1) : -1;
+        double cv = waveVolumeCv(vol, t1, p2, t2, n);
+        if (cv >= 0) { // cv<0 = 波段切分失败，保持原值
+            double balance = clamp((0.45 - cv) / 0.30 * 100);      // CV≤0.15→100, ≥0.45→0
+            return clamp(50 + (raw - 50) * (0.5 + balance / 100.0 * 0.5));
+        }
+        return raw;
+    }
 
-        // 综合分: 第三波进度(40%) + 透支比(60%)
-        double progressScore = clamp(Math.min(wave3Progress, 1.5) / 1.5 * 100);
-        double exhaustScore = clamp(Math.min(exhaustionRatio, 2.0) / 2.0 * 100);
-        return clamp(progressScore * 0.4 + exhaustScore * 0.6);
+    /** 第三波进度+透支比综合分（原 PATTERN_123 主逻辑提取）。 */
+    private static double progressExhaustScore(double[] close, double[] vol, int n,
+                                                int p1, int p2, int p3) {
+        {
+            double vp1 = close[p1];
+            double vp2 = close[p2];
+            double vp3 = close[p3];
+
+            // 计算当前位置在第三波中的进度: 越接近第三峰顶部→越接近转势
+            double curClose = close[n - 1];
+            double wave3Progress = vp2 > 0 ? (curClose - vp2) / (vp3 - vp2) : 0.5;
+            // 第三波涨幅相对前两波越大, 透支越严重 → 反转概率越高
+            double wave1Size = (vp2 - vp1) / vp1;
+            double wave3Size = (vp3 - vp2) / vp2;
+            double exhaustionRatio = wave1Size > 0.01 ? wave3Size / wave1Size : 1;
+
+            // 综合分: 第三波进度(40%) + 透支比(60%)
+            double progressScore = clamp(Math.min(wave3Progress, 1.5) / 1.5 * 100);
+            double exhaustScore = clamp(Math.min(exhaustionRatio, 2.0) / 2.0 * 100);
+            return clamp(progressScore * 0.4 + exhaustScore * 0.6);
+        }
+    }
+
+    /** 三波量能变异系数（第二波 [t1→p2] vs 第三波 [t2→现]）。段缺失返回 -1。 */
+    private static double waveVolumeCv(double[] vol, int t1, int p2, int t2, int n) {
+        if (t1 < 0 || t2 <= t1 || p2 <= t1 || p2 >= n) return -1;
+        double w2 = segAvgVol(vol, t1, p2);
+        double w3 = segAvgVol(vol, t2, n - 1);
+        if (w2 <= 0 || w3 <= 0) return -1;
+        return Math.abs(w3 - w2) / (w3 + w2); // 两样本 CV = |差|/和
+    }
+
+    private static double segAvgVol(double[] vol, int from, int to) {
+        if (to <= from || from < 0) return 0;
+        int hi = Math.min(to, vol.length - 1);
+        double s = 0;
+        for (int i = from; i <= hi; i++) s += vol[i];
+        return s / (hi - from + 1);
     }
 
     /**
@@ -1382,6 +1507,124 @@ public final class FactorEngine {
         double panicScore = panicPrint ? 20 : 0;
 
         return clamp(profitScore + trappedScore + panicScore);
+    }
+
+    /**
+     * 有效放量: 放量是否发生在空头集结处并被多头消化。
+     *
+     * <p>原文: "有效放量是多头有效歼灭空头有生力量的重要标志……如果空头虚弱，
+     * 则多头放量虚假，击无可击，重拳击在棉花上……所谓无端放量不怀好意。"
+     * 空头集结处唯二: 套牢盘集中区(上方)、获利盘集中区(低位浅利即抛)。
+     *
+     * <p>打分:
+     * <ol>
+     *   <li>放量强度(0-50): 3日均量/20日均量，1.2x 以下无攻击性</li>
+     *   <li>攻击目标(0-30): 上方套牢密度≥25% → 攻坚放量有效(满分30)；
+     *       低位(250日&lt;35%分位)放量上攻 → 底部天量建仓同样有效(25分)；
+     *       中间无阻力地带 → 打折(8分, 无端放量)</li>
+     *   <li>方向确认(0-20): 放量上攻=歼灭战(20)；滞涨可疑(8)；
+     *       高位放量下跌=派发(0)</li>
+     * </ol>
+     * <p>需要 ≥120 根 K 线（volAbove120/vol120）。
+     */
+    private static double effectiveVolume(WindowStats s, double[] close) {
+        int n = s.n;
+
+        // A. 放量强度 (0-50)
+        double vr = s.vol20 > 0 ? (s.vol3 / 3.0) / (s.vol20 / 20.0) : 1;
+        double burst = clamp((vr - 1.2) / 1.3 * 50);
+
+        // B. 攻击目标 (0-30)
+        double pos250 = s.hi250 > s.lo250 ? (s.close - s.lo250) / (s.hi250 - s.lo250) : 0.5;
+        double trapped = s.vol120 > 0 ? s.volAbove120 / s.vol120 : 0;
+
+        // C. 方向确认 (0-20)
+        double r3 = n >= 4 && close[n - 4] > 0 ? (s.close - close[n - 4]) / close[n - 4] : 0;
+
+        double zone;
+        if (trapped >= 0.25) {
+            zone = clamp(trapped / 0.45 * 30);          // 上方套牢密集 → 攻坚战
+        } else if (pos250 < 0.35 && r3 > 0) {
+            zone = 25;                                   // 低位天量上攻 → 建仓模式
+        } else {
+            zone = 8;                                    // 无端地带 → 打折
+        }
+
+        double dir;
+        if (r3 > 0.01) dir = 20;
+        else if (r3 > -0.02) dir = 8;
+        else dir = pos250 > 0.70 ? 0 : 4;               // 高位放量跌 = 派发嫌疑
+
+        return clamp(burst + zone + dir);
+    }
+
+    /**
+     * 量K线结构: 把平滑成交量当作独立序列做形态分析（艾古"量的K线化"）。
+     *
+     * <p>原文: "如果把成交量以K线的方法做成图，并以K线分析的方法来分析成交
+     * 规律对价格变化的影响……它的可靠性甚至是和价格的K线分析方法一样的。
+     * 有句话说量胜于价，量是不传之秘。"
+     *
+     * <p>两个维度:
+     * <ol>
+     *   <li>量箱体突破(0-60): 前30日平滑量构成窄箱体(&lt;40%)且近3日突破箱顶
+     *       → 价格未动量先动，庄影进场的第一信号；箱体内→中性</li>
+     *   <li>量势健康度(0-40): 近10日均量/前30日均量 — 温和抬升(1.0-1.6x)
+     *       最健康(持续进场)；爆增(&gt;2.2x)=透支，骤缩(&lt;0.7x)=离场</li>
+     * </ol>
+     * <p>需要 ≥60 根 K 线。与 EFFECTIVE_VOLUME 互补：后者问"放量打没打到人"，
+     * 本因子问"量自己的走势处于什么形态阶段"。
+     */
+    private static double volumeStructure(WindowStats s, double[] vol) {
+        int n = s.n;
+        if (n < 60) return NEUTRAL;
+
+        // 5 日平滑量序列（步长 1）
+        int m = n - 4;
+        double[] sm = new double[m];
+        for (int i = 0; i < m; i++) {
+            double sum = 0;
+            for (int j = i; j < i + 5; j++) sum += vol[j];
+            sm[i] = sum / 5;
+        }
+
+        // A. 量箱体突破 (0-60): 箱体取 [m-35, m-6)，最新 3 个平滑点为突破候选
+        double pHi = -Double.MAX_VALUE, pLo = Double.MAX_VALUE, pSum = 0;
+        int pCount = 0;
+        for (int i = Math.max(0, m - 35); i <= m - 6; i++) {
+            pHi = Math.max(pHi, sm[i]);
+            pLo = Math.min(pLo, sm[i]);
+            pSum += sm[i];
+            pCount++;
+        }
+        double boxScore = 10;
+        if (pCount > 0 && pLo > 0) {
+            double boxRange = (pHi - pLo) / pLo;
+            double boxMean = pSum / pCount;
+            double latest = Math.max(sm[m - 1], Math.max(sm[m - 2], sm[m - 3]));
+            boolean narrow = boxRange < 0.40;
+            boolean brokeOut = latest > pHi * 1.25;
+            if (narrow && brokeOut) boxScore = clamp(40 + (0.40 - boxRange) / 0.40 * 20); // 40-60
+            else if (brokeOut) boxScore = 35;             // 无箱体裸突破 → 次强
+            else if (narrow) boxScore = 25;               // 蓄势未发
+        }
+
+        // B. 量势健康度 (0-40): 近10日 vs 前30日 均量比
+        double recent = 0, prior = 0;
+        int rc = 0, pc = 0;
+        for (int i = m - 10; i < m; i++) { recent += sm[i]; rc++; }
+        for (int i = Math.max(0, m - 40); i < m - 10; i++) { prior += sm[i]; pc++; }
+        double trendScore = 12;
+        if (rc > 0 && pc > 0 && prior > 0) {
+            double ratio = (recent / rc) / (prior / pc);
+            if (ratio >= 1.0 && ratio <= 1.6) trendScore = clamp((ratio - 1.0) / 0.6 * 25 + 15); // 15-40
+            else if (ratio > 1.6 && ratio <= 2.2) trendScore = 25;  // 偏热但可用
+            else if (ratio > 2.2) trendScore = 8;                   // 爆量透支
+            else if (ratio >= 0.7) trendScore = 18;                 // 温和缩量(洗盘特征)
+            // <0.7 骤缩 → 维持 12 低分
+        }
+
+        return clamp(boxScore * 0.6 + trendScore * 0.4);
     }
 
     /**
