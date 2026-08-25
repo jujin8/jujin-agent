@@ -50,21 +50,41 @@ public final class DataCollector {
     private final WatchlistStore watchlistStore;
     private final StockInfoIndex stockInfoIndex;
     private final EventBus eventBus;
+    private final com.jujin.agent.data.TencentFqKLineClient fqClient;
+
+    /** 市场上下文指数（腾讯完整符号 → 本地存储代码）。 */
+    private static final java.util.LinkedHashMap<String, String> INDEX_SYMBOLS = new java.util.LinkedHashMap<>();
+    static {
+        INDEX_SYMBOLS.put("sh000905", "000905"); // 中证500 — REL_MOMENTUM / bullRelax 基准
+        INDEX_SYMBOLS.put("sh000300", "000300"); // 沪深300
+        INDEX_SYMBOLS.put("sh000016", "000016"); // 上证50
+        INDEX_SYMBOLS.put("sh000906", "000906"); // 中证800
+        INDEX_SYMBOLS.put("sz399001", "399001"); // 深证成指
+        INDEX_SYMBOLS.put("sz399006", "399006"); // 创业板指
+    }
 
     @com.jujin.freeway.ioc.annotation.Inject
     public DataCollector(DataFeed dataFeed, KlineStore repo,
-                         WatchlistStore watchlistStore, StockInfoIndex stockInfoIndex) {
-        this(dataFeed, repo, watchlistStore, stockInfoIndex, null);
+                         WatchlistStore watchlistStore, StockInfoIndex stockInfoIndex,
+                         com.jujin.agent.data.TencentFqKLineClient fqClient) {
+        this(dataFeed, repo, watchlistStore, stockInfoIndex, null, fqClient);
     }
 
     public DataCollector(DataFeed dataFeed, KlineStore repo,
                          WatchlistStore watchlistStore, StockInfoIndex stockInfoIndex,
                          EventBus eventBus) {
+        this(dataFeed, repo, watchlistStore, stockInfoIndex, eventBus, null);
+    }
+
+    private DataCollector(DataFeed dataFeed, KlineStore repo,
+                          WatchlistStore watchlistStore, StockInfoIndex stockInfoIndex,
+                          EventBus eventBus, com.jujin.agent.data.TencentFqKLineClient fqClient) {
         this.dataFeed = Objects.requireNonNull(dataFeed, "dataFeed");
         this.repo = Objects.requireNonNull(repo, "repo");
         this.watchlistStore = Objects.requireNonNull(watchlistStore, "watchlistStore");
         this.stockInfoIndex = Objects.requireNonNull(stockInfoIndex, "stockInfoIndex");
         this.eventBus = eventBus;
+        this.fqClient = fqClient;
     }
 
     // ── Watchlist tier ──────────────────────────────────────────────────────
@@ -317,6 +337,45 @@ public final class DataCollector {
     /** Collect K-line for a single stock. */
     public int collectOne(String code) throws IOException {
         return collectIncremental(code, 300);
+    }
+
+    /**
+     * 采集市场上下文指数日线 → kline index 子目录（增量 45 日窗口，upsert 幂等）。
+     *
+     * <p>历史缺陷：{@link KlineStore#upsertIndex} 此前全库零调用方——index/*.bin
+     * 停更于一次性手动回填（2026-08-11），REL_MOMENTUM/bullRelax 静默消费陈旧
+     * 基准数据。本方法接入每日 collect 调度链后闭环。
+     *
+     * @return 成功更新的指数个数
+     */
+    public int collectIndexes() {
+        return collectIndexes(LocalDate.now().minusDays(45));
+    }
+
+    public int collectIndexes(LocalDate since) {
+        if (fqClient == null) {
+            LOG.warn("[index] TencentFqKLineClient 未注入，跳过指数采集");
+            return 0;
+        }
+        int ok = 0;
+        for (var e : INDEX_SYMBOLS.entrySet()) {
+            try {
+                var bars = fqClient.fetchIndexDaily(e.getKey(), since, LocalDate.now());
+                if (!bars.isEmpty()) {
+                    repo.upsertIndex(bars, e.getValue(), Market.CN, KlineStore.Period.DAILY);
+                    ok++;
+                } else {
+                    LOG.warn("[index] {} 返回空", e.getValue());
+                }
+                Thread.sleep(COLLECT_THROTTLE_MS);
+            } catch (InterruptedException ie) {
+                Thread.currentThread().interrupt();
+                break;
+            } catch (Exception ex) {
+                LOG.warn("[index] {} 采集失败: {}", e.getValue(), ex.getMessage());
+            }
+        }
+        return ok;
     }
 
     public void watch(String code) {

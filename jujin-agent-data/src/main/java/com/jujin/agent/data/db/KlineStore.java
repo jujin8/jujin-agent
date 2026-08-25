@@ -372,7 +372,8 @@ public final class KlineStore {
                     StandardOpenOption.READ, StandardOpenOption.WRITE);
                  var lock = ch.lock()) {
                 long size = ch.size();
-                var incoming = dedupSorted(sanitize(bars, code, market));
+                var incoming = dedupSorted(sanitize(bars, code, market,
+                    index ? INDEX_MAX_VOLUME : (market == Market.CN ? CN_MAX_VOLUME : US_HK_MAX_VOLUME)));
                 if (incoming.isEmpty()) return 0;
 
                 if (size == 0) {
@@ -440,11 +441,20 @@ public final class KlineStore {
      * </ul>
      * 被丢弃的 bar 计数并降级日志（仅首个 + 总数），不阻断合法写入。
      */
+    /** 指数成交量 = 成分股合计，日常可达数十亿手 — 上限放宽至千亿挡垃圾。 */
+    private static final long INDEX_MAX_VOLUME = 1_000_000_000_000L;
+    private static final long CN_MAX_VOLUME = 100_000_000L;
+    private static final long US_HK_MAX_VOLUME = 10_000_000_000L;
+
     private List<KLineBar> sanitize(List<? extends KLineBar> bars, String code, Market market) {
+        long maxVolume = market == Market.CN ? CN_MAX_VOLUME : US_HK_MAX_VOLUME;
+        return sanitize(bars, code, market, maxVolume);
+    }
+
+    private List<KLineBar> sanitize(List<? extends KLineBar> bars, String code, Market market,
+                                    long maxVolume) {
         var keep = new ArrayList<KLineBar>(bars.size());
         LocalDate today = LocalDate.now();
-        // CN 上限 1 亿手；US/HK 上限 100 亿股（远超真实成交，仅挡 int32 误读垃圾）
-        long maxVolume = market == Market.CN ? 100_000_000L : 10_000_000_000L;
         int dropped = 0;
         for (var b : bars) {
             if (b.date() == null || b.date().getDayOfWeek().getValue() >= 6

@@ -130,6 +130,10 @@ public final class MarketHandlers {
                 // 全市场 K 线补采（增量：只补缺失日期），通常用于采集缺口修复
                 int total = col.collectAll();
                 ctx.sendJson(200, Map.of("collected", total, "scope", "all"));
+            } else if ("index".equals(scope)) {
+                // 市场上下文指数日线（REL_MOMENTUM/bullRelax 基准，45 日增量窗口）
+                int n = col.collectIndexes();
+                ctx.sendJson(200, Map.of("collected", n, "scope", "index"));
             } else {
                 int count = col.collectWatchlist();
                 int sec = secCol.collectAll();
@@ -152,7 +156,14 @@ public final class MarketHandlers {
             var identity = StockIdentity.of(code, Market.detect(code));
             var gaps = repo.detectGaps(identity.code(), identity.market(),
                 com.jujin.agent.data.db.KlineStore.Period.DAILY, gapTolerance);
-            ctx.sendJson(200, Map.of("code", code, "bars", repo.count(identity),
+            long bars = repo.count(identity);
+            // 指数代码走 index 子目录（普通路径 count=0 时回退探测，避免误报 bars:0）
+            boolean indexPath = bars == 0 && java.nio.file.Files.exists(
+                repo.filePath(code, identity.market(),
+                    com.jujin.agent.data.db.KlineStore.Period.DAILY, true));
+            ctx.sendJson(200, Map.of("code", code,
+                "bars", bars,
+                "indexPath", indexPath,
                 "gapTolerance", gapTolerance,
                 "gapDays", gaps.size(),
                 "gaps", gaps.stream().limit(20).map(LocalDate::toString).toList(),

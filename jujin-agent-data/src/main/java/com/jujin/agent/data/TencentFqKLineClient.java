@@ -70,6 +70,16 @@ public final class TencentFqKLineClient {
     }
 
     /**
+     * 指数日线（不复权——指数无除权）。symbol 为<b>完整腾讯符号</b>（如 sh000905、
+     * sz399006），不走 {@link TickerNormalizer#qualified}——指数代码 000xxx 属上证，
+     * 普通股票前缀规则会误判为深市。
+     */
+    public List<TencentFqKLine> fetchIndexDaily(String symbol, LocalDate start, LocalDate end)
+            throws IOException, InterruptedException {
+        return fetchPaged(symbol, "day", start, end);
+    }
+
+    /**
      * 复权因子变化点（方案 A）。
      *
      * <p>腾讯/东财的"前复权 vs 不复权"比率 relFactor(t)=qfq(t)/day(t) 在除权间有

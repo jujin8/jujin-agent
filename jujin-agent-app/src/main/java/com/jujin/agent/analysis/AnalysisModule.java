@@ -146,6 +146,13 @@ public final class AnalysisModule implements ModuleEx {
 
                 // ── collect: full market stale-only K-line + sector + alerts ──
                 mgr.register("collect", cfg("agent.scheduler.collect", "30 15 * * 1-5"), () -> {
+                    // ── 市场上下文指数（REL_MOMENTUM/bullRelax 基准，须先于因子预计算）──
+                    try {
+                        int idx = c.get(com.jujin.agent.data.db.DataCollector.class).collectIndexes();
+                        LOG.info("[collect] market indexes: {}", idx);
+                    } catch (Exception e) {
+                        LOG.warn("[collect] index failed: {}", e.getMessage());
+                    }
                     try {
                         int n = c.get(com.jujin.agent.data.db.DataCollector.class).collectAllIfStale(1);
                         LOG.info("[collect] full market stale: {} bars", n);
