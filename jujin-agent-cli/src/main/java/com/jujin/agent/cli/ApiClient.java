@@ -377,36 +377,84 @@ public final class ApiClient {
                                int progress, String sentiment, String message, DiagResult result) {}
 
     /**
-     * 流式诊断：消费 /analysis/{code}/stream 的 SSE 事件并逐个回调。
-     * 全程有服务端 15s 心跳保活，不受同步端点 10 分钟超时限制。
-     *
-     * @return 最终 DiagResult；流不可用（非 200/连接失败）返回 null，由调用方回退同步端点
+     * 流式诊断结果与恢复语义：
+     * <ul>
+     *   <li>{@code result != null} — 成功</li>
+     *   <li>{@code lastError != null} — 关键节点失败（服务端不入库，轮询无意义）</li>
+     *   <li>两者皆空 — 连接中断，服务端会继续跑完并落盘 → 调用方应轮询
+     *       {@link #awaitLatestDiagnosis} 而非重跑</li>
+     * </ul>
      */
-    public static DiagResult diagnoseStream(String code, String mode,
-                                            java.util.function.Consumer<DiagSseEvent> onEvent) {
+    public record DiagStreamOutcome(DiagResult result, String lastError,
+                                    long firstEventNanos, long lastEventNanos, int eventCount) {
+        /** 全部数据事件在极短时间内到达且节点数足够多 → 当日缓存回放 */
+        public boolean likelyCacheReplay() {
+            return result != null && eventCount > 10
+                && (lastEventNanos - firstEventNanos) < 2_500_000_000L;
+        }
+    }
+
+    /**
+     * 流式诊断：消费 /analysis/{code}/stream 的 SSE 事件并逐个回调。
+     * 全程有服务端 15s 心跳保活。
+     */
+    public static DiagStreamOutcome diagnoseStream(String code, String mode,
+                                                   java.util.function.Consumer<DiagSseEvent> onEvent) {
         String path = "/analysis/" + code + "/stream";
         if (mode != null) path += "?mode=" + mode;
         try {
             var req = HttpRequest.newBuilder()
+                .version(HttpClient.Version.HTTP_1_1) // SSE 流禁用 h2c 升级——引擎升级后分帧语义变化导致客户端读不到事件
                 .uri(URI.create(Fa.apiBase + path))
                 .timeout(Duration.ofMinutes(60))
                 .header("Accept", "text/event-stream")
                 .GET().build();
             var resp = Fa.HTTP.send(req, HttpResponse.BodyHandlers.ofLines());
-            if (resp.statusCode() != 200) return null;
+            if (resp.statusCode() != 200) {
+                String hint = resp.statusCode() == 503
+                    ? "LLM 未配置或服务不可用（设置 LLM_API_KEY 后重启后端）"
+                    : "HTTP " + resp.statusCode();
+                return new DiagStreamOutcome(null, hint, 0, 0, 0);
+            }
             final DiagResult[] out = new DiagResult[1];
+            final String[] lastError = new String[1];
+            final long[] first = {0}, last = {0};
+            final int[] count = {0};
             resp.body().forEach(line -> {
                 String l = line.strip();
                 if (!l.startsWith("data:")) return; // 忽略 ": ping" 心跳与空行
                 DiagSseEvent ev = parseSseDiag(l.substring(5).strip());
                 if (ev == null) return;
+                if (count[0]++ == 0) first[0] = System.nanoTime();
+                last[0] = System.nanoTime();
                 if ("result".equals(ev.status()) && ev.result() != null) out[0] = ev.result();
-                else if (onEvent != null && !"result".equals(ev.status())) onEvent.accept(ev);
+                else {
+                    if ("error".equals(ev.status()))
+                        lastError[0] = ev.label() + "：" + ev.message();
+                    if (onEvent != null) onEvent.accept(ev);
+                }
             });
-            return out[0];
+            return new DiagStreamOutcome(out[0], lastError[0], first[0], last[0], count[0]);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return new DiagStreamOutcome(null, null, 0, 0, 0);
         } catch (Exception e) {
-            return null;
+            return new DiagStreamOutcome(null, null, 0, 0, 0); // 连接级中断 → dropped 语义
         }
+    }
+
+    /** 轮询当日最新诊断直至出现（断连后服务端仍会完成落盘）。超时返回 null。 */
+    public static DiagResult awaitLatestDiagnosis(String code, int seconds) {
+        long deadline = System.currentTimeMillis() + seconds * 1000L;
+        String today = java.time.LocalDate.now().toString();
+        while (System.currentTimeMillis() < deadline) {
+            var r = diagnoseLatest(code);
+            if (r != null && today.equals(r.date())
+                    && r.decision() != null && !r.decision().isBlank()) return r;
+            try { Thread.sleep(15_000); }
+            catch (InterruptedException e) { Thread.currentThread().interrupt(); return null; }
+        }
+        return null;
     }
 
     private static DiagSseEvent parseSseDiag(String json) {

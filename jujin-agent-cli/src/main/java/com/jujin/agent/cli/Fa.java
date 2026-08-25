@@ -3,6 +3,8 @@ package com.jujin.agent.cli;
 import picocli.CommandLine;
 import picocli.CommandLine.Command;
 
+import com.jujin.freeway.commons.json.JsonUtils;
+
 import java.io.PrintStream;
 import java.net.ConnectException;
 import java.net.URI;
@@ -17,7 +19,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
-@Command(name = "fa", version = "0.0.20",
+@Command(name = "fa", version = "0.0.21",
          description = "jujin-agent CLI — multi-market stock analysis",
          subcommands = {
              Fa.Diagnose.class, Fa.Quote.class, Fa.KLine.class,
@@ -68,27 +70,235 @@ public class Fa implements Runnable {
     // Commands
     // ═══════════════════════════════════════════════════════════
 
-    @Command(name = "diag", aliases = "d", description = "诊断股票（SSE 流式进度）")
+    @Command(name = "diag", aliases = "d", description = "诊断股票（SSE 流式进度，完整报告输出）")
     static class Diagnose implements Runnable {
-        @CommandLine.Parameters(paramLabel = "CODE") String code;
+
+        /** 流式消费进行中标记 — Ctrl-C 时提示服务端会继续完成并缓存。 */
+        private static final java.util.concurrent.atomic.AtomicBoolean STREAMING =
+            new java.util.concurrent.atomic.AtomicBoolean(false);
+        private static volatile boolean shutdownHookRegistered;
+        private static final Object CONSOLE_LOCK = new Object();
+        /** 进度动画仅在交互终端启用——管道/重定向时 \r 清行会污染输出 */
+        private static final boolean PROGRESS = System.console() != null;
+        private static final char[] SPINNER = "⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏".toCharArray();
+
+        /** --md/--json 配合 -o 的聚合缓冲。 */
+        private final StringBuilder collected = new StringBuilder();
+
+        @CommandLine.Parameters(paramLabel = "CODE", arity = "1..*",
+            description = "股票代码（多个时尾部输出汇总表；选项请写在代码前）")
+        String[] codes;
         @CommandLine.Option(names = {"-m", "--mode"}, description = "full/medium/light")
         String mode;
+        @CommandLine.Option(names = {"--live"}, description = "增量输出各节点完整摘要")
+        boolean live;
+        @CommandLine.Option(names = {"-q", "--quiet"}, description = "仅输出决策行（脚本用）")
+        boolean quiet;
+        @CommandLine.Option(names = {"--json"}, description = "每行一条结果 JSON(NDJSON)")
+        boolean json;
+        @CommandLine.Option(names = {"--md"}, description = "Markdown 格式输出")
+        boolean md;
+        @CommandLine.Option(names = {"-o"}, description = "写入文件(--md/--json 多代码聚合)")
+        String outFile;
+
         @Override public void run() {
-            println(CYAN + "诊断中（full 约 2-5 分钟，light 较快）..." + RESET);
-            var r = ApiClient.diagnoseStream(code, mode, ev -> {
-                switch (ev.status()) {
-                    case "done" -> println("  " + GREEN + "✓" + RESET + " " + ev.label());
-                    case "error" -> println("  " + RED + "✗" + RESET + " " + ev.label()
-                        + " — " + ev.message());
-                }
-            });
-            if (r == null) {
-                // 流不可用（旧后端/网关不支持 SSE）→ 回退同步端点
-                println(YELLOW + "流式不可用，回退同步诊断（最长 10 分钟）..." + RESET);
-                r = ApiClient.diagnose(code, mode);
+            registerShutdownHook();
+            boolean verbose = PROGRESS && !quiet && !json;
+            var results = new ArrayList<ApiClient.DiagResult>();
+            for (int i = 0; i < codes.length; i++) {
+                String code = codes[i];
+                if (codes.length > 1 && verbose)
+                    println(CYAN + BOLD + "[" + (i + 1) + "/" + codes.length + "] " + code + RESET);
+                ApiClient.DiagResult r = runOne(code, verbose);
+                if (r == null) continue;
+                results.add(r);
+                if (json) emitLine(toJson(r));
+                else if (quiet) emitQuiet(r);
+                else if (md) emitOrCollect(toMarkdown(r));
+                else displayDiagnosis(r);
             }
-            if (r == null) { println(RED + "诊断失败" + RESET); return; }
-            displayDiagnosis(r);
+            flushCollected();
+            if (!quiet && !json && !md && results.size() > 1) printSummaryTable(results);
+        }
+
+        // ── 单只诊断：流式进度 + 三段恢复语义 ──
+
+        private ApiClient.DiagResult runOne(String code, boolean verbose) {
+            var inflight = new java.util.concurrent.atomic.AtomicReference<Object[]>(null);
+            var finished = new java.util.concurrent.atomic.AtomicBoolean(false);
+            Thread ticker = null;
+            if (verbose) {
+                ticker = Thread.ofPlatform().daemon().start(() -> {
+                    int f = 0;
+                    while (!finished.get()) {
+                        Object[] st = inflight.get();
+                        if (st != null) {
+                            long el = (System.currentTimeMillis() - (Long) st[2]) / 1000;
+                            synchronized (CONSOLE_LOCK) {
+                                if (finished.get()) break; // 锁内复检：避免晚于清行的残留打印
+                                System.out.printf("\r  %s [%3d%%] %s (%ds)   ",
+                                    SPINNER[f = (f + 1) % SPINNER.length], (Integer) st[1], st[0], el);
+                            }
+                        }
+                        try { Thread.sleep(250); } catch (InterruptedException e) { break; }
+                    }
+                });
+            }
+            STREAMING.set(true);
+            try {
+                // 非交互/静默/机器格式：零进度输出
+                java.util.function.Consumer<ApiClient.DiagSseEvent> listener = verbose ? ev -> {
+                    synchronized (CONSOLE_LOCK) {
+                        switch (ev.status()) {
+                            case "start" -> inflight.set(new Object[]{
+                                ev.label(), ev.progress(), System.currentTimeMillis()});
+                            case "done" -> {
+                                Object[] st = inflight.get();
+                                long el = st != null ? (System.currentTimeMillis() - (Long) st[2]) / 1000 : 0;
+                                inflight.set(null);
+                                clearLine();
+                                println("  " + GREEN + "✓" + RESET + " " + ev.label()
+                                    + CYAN + " (" + el + "s)" + RESET);
+                                if (live && !ev.message().isBlank()) printWrapped(ev.message(), 80, "      ");
+                            }
+                            case "error" -> {
+                                inflight.set(null);
+                                clearLine();
+                                println("  " + RED + "✗" + RESET + " " + ev.label() + " — " + ev.message());
+                            }
+                        }
+                    }
+                } : null;
+                var outcome = ApiClient.diagnoseStream(code, mode, listener);
+                if (outcome.result() != null) {
+                    if (outcome.likelyCacheReplay() && verbose)
+                        println(YELLOW + "(当日缓存回放)" + RESET);
+                    return outcome.result();
+                }
+                if (outcome.lastError() != null && !outcome.lastError().isBlank()) {
+                    // 关键节点失败：服务端不入库，轮询无意义
+                    if (!verbose) System.err.println("诊断失败 " + code + ": " + outcome.lastError());
+                    else println(RED + "诊断失败 — " + outcome.lastError() + RESET);
+                    return null;
+                }
+                // 连接中断：服务端继续跑完并落盘 → 轮询 latest，零重复成本
+                if (verbose)
+                    println(YELLOW + "\n连接中断，服务端将继续完成；轮询结果中(最长20分钟)..." + RESET);
+                var polled = ApiClient.awaitLatestDiagnosis(code, 1200);
+                if (polled != null) return polled;
+                if (verbose) println(YELLOW + "轮询超时，回退同步诊断(最长10分钟)..." + RESET);
+                return ApiClient.diagnose(code, mode);
+            } finally {
+                STREAMING.set(false);
+                finished.set(true);
+                if (ticker != null) ticker.interrupt();
+                synchronized (CONSOLE_LOCK) { if (verbose) clearLine(); }
+            }
+        }
+
+        private static void clearLine() { System.out.print("\r" + " ".repeat(100) + "\r"); }
+
+        private static void registerShutdownHook() {
+            if (shutdownHookRegistered) return;
+            shutdownHookRegistered = true;
+            Runtime.getRuntime().addShutdownHook(Thread.ofPlatform().unstarted(() -> {
+                if (STREAMING.get())
+                    System.out.println("\n(服务端将继续完成本次诊断并缓存；稍后可用 fa latest <code> 查看)");
+            }));
+        }
+
+        // ── 输出形态 ──
+
+        /** 决策语义色：SELL/UNDERWEIGHT 红、BUY/OVERWEIGHT 绿、其余黄。 */
+        static String decisionColor(String decision) {
+            return decision.contains("SELL") || decision.contains("UNDERWEIGHT") ? RED
+                : decision.contains("BUY") || decision.contains("OVERWEIGHT") ? GREEN : YELLOW;
+        }
+
+        private void emitQuiet(ApiClient.DiagResult r) {
+            boolean tty = System.console() != null;
+            String c = tty ? decisionColor(r.decision()) : "";
+            String x = tty ? RESET : "";
+            println(r.code() + " " + c + r.decision() + x + " " + r.confidence()
+                + "% 仓位" + r.position() + "%");
+        }
+
+        private void emitLine(String s) {
+            if (outFile != null) collected.append(s).append('\n');
+            else println(s);
+        }
+
+        private void emitOrCollect(String block) {
+            if (outFile != null) collected.append(block).append('\n');
+            else println(block);
+        }
+
+        private void flushCollected() {
+            if (outFile != null && collected.length() == 0) {
+                println(YELLOW + "无结果可写入 " + outFile + RESET);
+                return;
+            }
+            if (outFile != null) {
+                try {
+                    java.nio.file.Files.writeString(java.nio.file.Path.of(outFile), collected.toString());
+                    println(GREEN + "已写入: " + outFile + RESET);
+                } catch (Exception e) {
+                    println(RED + "写入失败: " + e.getMessage() + RESET);
+                }
+            }
+        }
+
+        private static void printSummaryTable(List<ApiClient.DiagResult> rs) {
+            println(BOLD + "━━━ 诊股汇总 ━━━" + RESET);
+            int nameW = rs.stream().mapToInt(r -> displayWidth(r.name())).max().orElse(4);
+            for (var r : rs) {
+                println("  " + r.code() + " " + padCjk(r.name(), nameW)
+                    + decisionColor(r.decision()) + BOLD + r.decision() + RESET
+                    + "  置信度 " + r.confidence() + "%  仓位 " + r.position() + "%");
+            }
+        }
+
+        /** 结果 JSON（NDJSON 单行）— 完整字段，无截断。 */
+        static String toJson(ApiClient.DiagResult r) {
+            var m = new LinkedHashMap<String, Object>();
+            m.put("code", r.code()); m.put("name", r.name()); m.put("date", r.date());
+            m.put("decision", r.decision()); m.put("confidence", r.confidence());
+            m.put("position", r.position()); m.put("reasoning", r.reasoning());
+            var arr = new ArrayList<Map<String, Object>>();
+            for (var a : r.analysts())
+                arr.add(Map.of("role", a.role(), "sentiment", a.sentiment(),
+                    "confidence", a.confidence(), "summary", a.summary()));
+            m.put("analystReports", arr);
+            m.put("debateSummary", r.debateSummary());
+            m.put("investmentPlan", r.investmentPlan());
+            m.put("tradingPlan", r.tradingPlan());
+            m.put("riskDebateSummary", r.riskDebateSummary());
+            return JsonUtils.stringify(m);
+        }
+
+        /** Markdown 报告 — 完整内容无截断。 */
+        static String toMarkdown(ApiClient.DiagResult r) {
+            var sb = new StringBuilder();
+            sb.append("# ").append(r.name()).append(" (").append(r.code()).append(") 诊股报告\n\n");
+            sb.append("- 日期: ").append(r.date()).append('\n');
+            sb.append("- 决策: **").append(r.decision()).append("**　置信度: ").append(r.confidence())
+                .append("%　仓位: ").append(r.position()).append("%\n\n");
+            if (!r.analysts().isEmpty()) {
+                sb.append("## 分析师报告\n\n");
+                for (var a : r.analysts()) {
+                    String s = "bullish".equals(a.sentiment()) ? "▲ 看多"
+                        : "bearish".equals(a.sentiment()) ? "▼ 看空" : "— 中性";
+                    sb.append("### ").append(analystLabel(a.role())).append(' ').append(s)
+                        .append("（置信度 ").append(a.confidence()).append("%）\n\n")
+                        .append(a.summary()).append("\n\n");
+                }
+            }
+            sb.append("## PM 决策\n\n").append(r.reasoning()).append("\n\n");
+            if (!r.investmentPlan().isBlank()) sb.append("## 投资计划\n\n").append(r.investmentPlan()).append("\n\n");
+            if (!r.tradingPlan().isBlank()) sb.append("## 交易计划\n\n").append(r.tradingPlan()).append("\n\n");
+            if (!r.debateSummary().isBlank()) sb.append("## 多空辩论与裁决\n\n").append(r.debateSummary()).append("\n\n");
+            if (!r.riskDebateSummary().isBlank()) sb.append("## 风险辩论\n\n").append(r.riskDebateSummary()).append('\n');
+            return sb.toString();
         }
     }
 
@@ -1319,6 +1529,15 @@ public class Fa implements Runnable {
         if (!r.tradingPlan().isBlank()) {
             println("\n" + BOLD + "── 交易计划 ──" + RESET);
             printWrapped(r.tradingPlan(), 80, "  ");
+        }
+        // 完整输出策略：辩论全文/风险辩论不截断
+        if (!r.debateSummary().isBlank()) {
+            println("\n" + BOLD + "── 多空辩论与裁决 ──" + RESET);
+            printWrapped(r.debateSummary(), 80, "  ");
+        }
+        if (!r.riskDebateSummary().isBlank()) {
+            println("\n" + BOLD + "── 风险辩论 ──" + RESET);
+            printWrapped(r.riskDebateSummary(), 80, "  ");
         }
     }
 
