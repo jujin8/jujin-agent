@@ -1,6 +1,7 @@
 package com.jujin.agent.analyst.debate;
 
 import com.jujin.agent.analyst.AiguFactorSnapshot;
+import com.jujin.agent.analyst.AiguQuantFactorSource;
 import com.jujin.agent.analyst.DiagnosisMemory;
 import com.jujin.agent.analyst.KEY;
 import com.jujin.agent.analyst.LlmClient;
@@ -31,11 +32,14 @@ public final class Observer {
 
     private final LlmClient deepLlm;
     private final DiagnosisMemory memory;
+    private final AiguQuantFactorSource quantSource;
 
     @Inject
-    public Observer(@Inject("deep") LlmClient deepLlm, DiagnosisMemory memory) {
+    public Observer(@Inject("deep") LlmClient deepLlm, DiagnosisMemory memory,
+                    AiguQuantFactorSource quantSource) {
         this.deepLlm = deepLlm;
         this.memory = memory;
+        this.quantSource = quantSource != null ? quantSource : AiguQuantFactorSource.NONE;
     }
 
     public void observe(FlowContext ctx, int debateRounds) {
@@ -82,6 +86,19 @@ public final class Observer {
         }
         if (factorData != null && !factorData.isBlank()) {
             input.append("\n=== 艾古量化因子(数值) ===\n").append(factorData).append("\n");
+        }
+
+        // 策略级理论因子（回测域 FactorEngine，经 SPI 桥接）— 与上方快照互补：
+        // 快照=通用技术读数，此处=经过回测验证的艾古语义因子。不可用时静默降级。
+        try {
+            String quant = quantSource.compute(code, market);
+            if (quant != null && !quant.isBlank()) {
+                input.append("\n=== 艾古策略级因子(回测验证) ===\n")
+                    .append("注意分值极性：标注[负向]的因子分值越高越是卖出信号。\n")
+                    .append(quant).append("\n");
+            }
+        } catch (Exception e) {
+            LOG.debug("Quant factor source failed for {}: {}", code, e.getMessage());
         }
 
         JsonObject r = null;

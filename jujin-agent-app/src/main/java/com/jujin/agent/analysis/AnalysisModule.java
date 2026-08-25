@@ -37,6 +37,7 @@ public final class AnalysisModule implements ModuleEx {
         // ── IoC bindings (always available, no LLM dependency) ─
         b.bind(DiagnosisMemory.class).to(DiagnosisMemory.class);
         b.bind(DiagnosisStoreV2.class).to(DiagnosisStoreV2.class);
+        b.bind(AiguQuantFactorSource.class).to(QuantAiguFactorSource.class);
         b.bind(InvestStyleProfile.class).to(
             InvestStyleProfile.of(ConfigBootstrap.resolve("AGENT_INVEST_STYLE") != null
                 ? ConfigBootstrap.resolve("AGENT_INVEST_STYLE") : "value"));
