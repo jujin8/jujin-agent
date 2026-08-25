@@ -46,4 +46,14 @@ public final class ApiSupport {
     public static ApiException badRequest(String message) {
         return new ApiException(400, message);
     }
+
+    /** 资源不存在 — 抛 404。 */
+    public static ApiException notFound(String message) {
+        return new ApiException(404, message);
+    }
+
+    /** 状态冲突（任务已在运行等）— 抛 409。 */
+    public static ApiException conflict(String message) {
+        return new ApiException(409, message);
+    }
 }

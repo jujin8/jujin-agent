@@ -13,6 +13,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
+import static com.jujin.agent.web.ApiSupport.badRequest;
 import static com.jujin.agent.web.ApiSupport.pathVar;
 import static com.jujin.agent.web.ApiSupport.queryParam;
 import static com.jujin.agent.web.support.AnalysisSerialization.Serialize.decode;
@@ -38,7 +39,7 @@ public final class AnalysisBacktestHandlers {
             LocalDate to = toStr != null ? LocalDate.parse(toStr) : LocalDate.now();
             Market market = Market.detect(code);
             if (market != Market.CN) {
-                ctx.sendJson(400, Map.of("error", "Backtest only supports A-shares")); return;
+                throw badRequest("回测仅支持 A 股");
             }
             var stats = bt.run(code, Market.CN, from, to);
             var resp = new LinkedHashMap<String, Object>();

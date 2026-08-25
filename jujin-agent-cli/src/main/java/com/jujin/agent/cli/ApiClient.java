@@ -443,6 +443,18 @@ public final class ApiClient {
         }
     }
 
+    /** 打开全局 SSE 事件流 /events/stream（长连接）。失败返回 null（调用方回退轮询）。 */
+    static java.io.InputStream openEventsStream() {
+        try {
+            var req = HttpRequest.newBuilder()
+                .version(HttpClient.Version.HTTP_1_1)
+                .uri(URI.create(Fa.apiBase + "/events/stream"))
+                .timeout(Duration.ofMillis(600_000)).GET().build();
+            var resp = Fa.HTTP.send(req, HttpResponse.BodyHandlers.ofInputStream());
+            return resp.statusCode() == 200 ? resp.body() : null;
+        } catch (Exception e) { return null; }
+    }
+
     /** 轮询当日最新诊断直至出现（断连后服务端仍会完成落盘）。超时返回 null。 */
     public static DiagResult awaitLatestDiagnosis(String code, int seconds) {
         long deadline = System.currentTimeMillis() + seconds * 1000L;

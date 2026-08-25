@@ -2,6 +2,7 @@ package com.jujin.agent.web.handler;
 
 import com.jujin.agent.analyst.*;
 import com.jujin.agent.data.*;
+import com.jujin.agent.web.ApiSupport;
 import com.jujin.freeway.http.HttpContext;
 import com.jujin.freeway.http.route.RouteHandler;
 import com.jujin.freeway.ioc.annotation.Inject;
@@ -9,6 +10,7 @@ import com.jujin.freeway.ioc.annotation.Inject;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
+import static com.jujin.agent.web.ApiSupport.notFound;
 import static com.jujin.agent.web.ApiSupport.pathVar;
 import static com.jujin.agent.web.ApiSupport.queryParam;
 import static com.jujin.agent.web.support.AnalysisSerialization.Serialize.decode;
@@ -50,8 +52,7 @@ public final class AnalysisMemoryHandlers {
             String investStyle = queryParam(ctx, "investStyle");
             var entry = memory.getEntry(code, investStyle);
             if (entry == null) {
-                ctx.sendJson(404, Map.of("error", "No memory entry for " + code));
-                return;
+                throw notFound("无记忆条目: " + code);
             }
             var m = new LinkedHashMap<String, Object>();
             m.put("ticker", entry.ticker()); m.put("investStyle", entry.investStyle());
@@ -81,8 +82,7 @@ public final class AnalysisMemoryHandlers {
             Market market = marketStr != null ? Market.valueOf(marketStr.toUpperCase()) : Market.detect(code);
             var pending = memory.getEntry(code, investStyle);
             if (pending == null) {
-                ctx.sendJson(404, Map.of("error", "No memory entry for " + code));
-                return;
+                throw notFound("无记忆条目: " + code);
             }
             if (!pending.pending()) {
                 ctx.sendJson(200, Map.of("message", "Already resolved", "entry", Map.of(
@@ -108,7 +108,7 @@ public final class AnalysisMemoryHandlers {
             String investStyle = queryParam(ctx, "investStyle");
             boolean existed = memory.deleteEntry(code, investStyle);
             if (existed) ctx.sendJson(200, Map.of("message", "Deleted memory for " + code));
-            else ctx.sendJson(404, Map.of("error", "No memory entry for " + code));
+            else throw notFound("无记忆条目: " + code);
         }
     }
 }

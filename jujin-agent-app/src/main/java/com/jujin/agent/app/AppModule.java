@@ -68,15 +68,12 @@ public final class AppModule implements ModuleEx {
             .to(com.jujin.agent.profile.StyleBasedStockPicker.class);
 
 
-        // ── Chat Agent v2 (conditional on LLM availability) ────
-        boolean llmReady = ConfigBootstrap.resolveApiKey() != null;
-
-        if (llmReady) {
-            binder.bind(com.jujin.agent.chat.IntentClassifier.class).to(com.jujin.agent.chat.IntentClassifier.class);
-            binder.bind(com.jujin.agent.chat.ChatMemory.class).to(com.jujin.agent.chat.ChatMemory.class);
-            binder.bind(com.jujin.agent.chat.ChatAgent.class)
-                .to(com.jujin.agent.chat.ChatAgent.class);
-        }
+        // ── Chat Agent v2 — 恒注册（blank-key 客户端可安全构造；HTTP 层由
+        //    LlmGateFilter 统一 503，不再按 LLM 就绪分叉绑定）───────────
+        binder.bind(com.jujin.agent.chat.IntentClassifier.class).to(com.jujin.agent.chat.IntentClassifier.class);
+        binder.bind(com.jujin.agent.chat.ChatMemory.class).to(com.jujin.agent.chat.ChatMemory.class);
+        binder.bind(com.jujin.agent.chat.ChatAgent.class)
+            .to(com.jujin.agent.chat.ChatAgent.class);
 
         // ── Metrics collector (consumed by web/handler/MetricsHandler) ──
         binder.bind(MetricsCollector.class).to(MetricsCollector.class);

@@ -39,19 +39,17 @@ public class LlmClientDefault implements LlmClient {
     /**
      * 全局 LLM 并发上限 — 7 分析师并行 + 多请求并发 + 批量重放时防止打满上游配额
      * （429 风暴）。所有 LlmClientDefault 实例共享同一信号量。
-     * 可用 {@code LLM_MAX_CONCURRENCY} 调整（默认 8），支持 sysprop / env / {@code FREEWAY_} 前缀。
+     * 可用 {@code LLM_MAX_CONCURRENCY} 调整（默认 8），EnvCascade 四级级联
+     * （static 初始化期容器未就绪）。
      */
     private static final java.util.concurrent.Semaphore GLOBAL_CONCURRENCY = createGlobalSemaphore();
 
     private static java.util.concurrent.Semaphore createGlobalSemaphore() {
         int permits = 8;
-        for (String key : new String[] {"LLM_MAX_CONCURRENCY", "FREEWAY_LLM_MAX_CONCURRENCY"}) {
-            String v = System.getProperty(key);
-            if (v == null || v.isBlank()) v = System.getenv(key);
-            if (v != null && !v.isBlank()) {
-                try { permits = Math.max(1, Integer.parseInt(v.strip())); break; }
-                catch (NumberFormatException ignored) {}
-            }
+        String v = com.jujin.agent.data.EnvCascade.resolve("LLM_MAX_CONCURRENCY");
+        if (v != null) {
+            try { permits = Math.max(1, Integer.parseInt(v.strip())); }
+            catch (NumberFormatException ignored) {}
         }
         return new java.util.concurrent.Semaphore(permits, true);
     }
@@ -136,7 +134,7 @@ public class LlmClientDefault implements LlmClient {
         }
         messages.add(Map.of("role", "user", "content",
             "Now respond directly to the user. If you called tools, summarize the result. Keep it brief and in Chinese."));
-        var body = buildBodyFinal(messages);
+        var body = buildBodyWithTools(messages, null);
         String content = callForContent(body);
         JsonObject r = parseJsonSafely(content);
         if (r.isEmpty() && !content.isBlank()) {
@@ -327,21 +325,7 @@ public class LlmClientDefault implements LlmClient {
             Map.of("role", "user", "content", userMessage)), null);
     }
 
-    private String buildBodyFinal(List<Map<String, Object>> messages) {
-        Map<String, Object> body = new LinkedHashMap<>();
-        body.put("model", model);
-        body.put("messages", messages);
-        body.put("response_format", Map.of("type", "json_object"));
-        if (thinking) {
-            body.put("thinking", Map.of("type", "enabled"));
-            body.put("reasoning_effort", "high");
-        } else {
-            body.put("temperature", 0.3);
-        }
-        body.put("max_tokens", maxTokens);
-        return JsonUtils.stringify(body);
-    }
-
+    /** 组装 /chat/completions body — tools 为 null 时走 json_object 结构化输出。 */
     private String buildBodyWithTools(List<Map<String, Object>> messages, List<Tool> tools) {
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("model", model);
@@ -389,8 +373,8 @@ public class LlmClientDefault implements LlmClient {
         @Inject
         FastLlmClient(
             @Value("${LLM_API_KEY:}") String apiKey,
-            @Value("${LLM_BASE_URL:https://api.deepseek.com/v1}") String baseUrl,
-            @Value("${LLM_FAST_MODEL:deepseek-v4-flash}") String model,
+            @Value("${LLM_BASE_URL:}") String baseUrl,
+            @Value("${LLM_FAST_MODEL:}") String model,
             @Value("${LLM_BACKUP_URL:}") String backupUrl
         ) {
             super(
@@ -408,8 +392,8 @@ public class LlmClientDefault implements LlmClient {
         @Inject
         DeepLlmClient(
             @Value("${LLM_API_KEY:}") String apiKey,
-            @Value("${LLM_BASE_URL:https://api.deepseek.com/v1}") String baseUrl,
-            @Value("${LLM_DEEP_MODEL:deepseek-v4-pro}") String model,
+            @Value("${LLM_BASE_URL:}") String baseUrl,
+            @Value("${LLM_DEEP_MODEL:}") String model,
             @Value("${LLM_BACKUP_URL:}") String backupUrl
         ) {
             super(
@@ -427,8 +411,8 @@ public class LlmClientDefault implements LlmClient {
         @Inject
         ThinkingLlmClient(
             @Value("${LLM_API_KEY:}") String apiKey,
-            @Value("${LLM_BASE_URL:https://api.deepseek.com/v1}") String baseUrl,
-            @Value("${LLM_DEEP_MODEL:deepseek-v4-pro}") String model,
+            @Value("${LLM_BASE_URL:}") String baseUrl,
+            @Value("${LLM_DEEP_MODEL:}") String model,
             @Value("${LLM_BACKUP_URL:}") String backupUrl
         ) {
             super(

@@ -22,6 +22,8 @@ import com.jujin.agent.quant.strategy.StrategyPlugin;
 import com.jujin.agent.data.SectorRSService;
 import com.jujin.agent.data.db.PrecomputedFactorStore;
 import com.jujin.freeway.commons.logging.JULFileHandler;
+import com.jujin.agent.web.ApiException;
+import com.jujin.agent.web.ApiSupport;
 import com.jujin.freeway.http.HttpContext;
 import com.jujin.freeway.http.route.RouteHandler;
 import com.jujin.freeway.ioc.annotation.Inject;
@@ -50,7 +52,9 @@ public final class AnalysisBatchHandlers {
 
     private AnalysisBatchHandlers() {}
 
-    private static void error(HttpContext ctx, Exception e) {
+    /** 业务异常放行给全局 ErrorHandler（统一 JSON 错误体），其余记日志后回 500。 */
+    private static void error(HttpContext ctx, Exception e) throws Exception {
+        if (e instanceof ApiException ae) throw ae;
         LOG.error("Batch handler error", e);
         try { ctx.sendJson(500, Map.of("error", "internal error")); } catch (java.io.IOException ignored) {}
     }
@@ -67,8 +71,7 @@ public final class AnalysisBatchHandlers {
         @Override public void handle(HttpContext ctx) throws Exception {
             try {
                 if (service.isRunning()) {
-                    ctx.sendJson(409, Map.of("error", "already running"));
-                    return;
+                    throw new ApiException(409, "批量评分正在运行，请稍后再试");
                 }
                 var result = service.run();
                 // 批量评分完成事件 → SSE/WebHook（替代消费方轮询/静态标志）
@@ -132,9 +135,8 @@ public final class AnalysisBatchHandlers {
             try {
                 var rec = service.getLatest();
                 if (rec == null) {
-                    ctx.sendJson(404, Map.of("error", "no recommendations available",
-                        "hint", "run POST /api/batch/run first"));
-                    return;
+                    throw new ApiException(404,
+                        "暂无荐股结果 — 请先运行 POST /api/batch/run");
                 }
                 ctx.sendJson(200, rec.toJson());
             } catch (Exception e) { error(ctx, e); }
@@ -213,7 +215,7 @@ public final class AnalysisBatchHandlers {
                 String toStr = queryParam(ctx, "to", LocalDate.now().toString());
                 var from = LocalDate.parse(fromStr); var to = LocalDate.parse(toStr);
                 var p = precomputeService.getProgress();
-                if (p.running()) { ctx.sendJson(409, Map.of("error", "预计算正在运行中")); return; }
+                if (p.running()) { throw new ApiException(409, "预计算正在运行中"); }
                 ctx.sendJson(202, Map.of("status","started","from",from.toString(),"to",to.toString()));
                 Thread.ofVirtual().name("precompute-factor").start(() -> {
                     try {
@@ -364,8 +366,7 @@ public final class AnalysisBatchHandlers {
 
         @Override public void handle(HttpContext ctx) throws Exception {
             if (batchService.isRunning()) {
-                ctx.sendJson(409, Map.of("error", "批量评分正在运行，请稍后再试"));
-                return;
+                throw new ApiException(409, "批量评分正在运行，请稍后再试");
             }
             // 任务启动标志：异步任务接手信号量后由任务 finally 释放；
             // 启动前抛异常（未知策略/initProgress 失败等）则由 catch 释放，防泄漏。
@@ -379,42 +380,36 @@ public final class AnalysisBatchHandlers {
                 double timing1 = dblParam(ctx, "timing1", 45);
                 String startStr = queryParam(ctx, "start");
                 if (startStr == null || startStr.isBlank()) {
-                    ctx.sendJson(400, Map.of("error", "start parameter required (YYYY-MM-DD)"));
-                    return;
+                    throw ApiSupport.badRequest("缺少 start 参数（YYYY-MM-DD）");
                 }
                 String endStr = queryParam(ctx, "end", LocalDate.now().toString());
                 double capital;
                 try {
                     capital = Double.parseDouble(queryParam(ctx, "capital", "1000000"));
                 } catch (NumberFormatException e) {
-                    ctx.sendJson(400, Map.of("error", "capital must be a number"));
-                    return;
+                    throw ApiSupport.badRequest("capital 必须是数字");
                 }
                 if (!Double.isFinite(capital) || capital <= 0) {
-                    ctx.sendJson(400, Map.of("error", "capital must be a positive finite number"));
-                    return;
+                    throw ApiSupport.badRequest("capital 必须为正的有限数");
                 }
                 LocalDate start, end;
                 try {
                     start = LocalDate.parse(startStr);
                     end = LocalDate.parse(endStr);
                 } catch (java.time.format.DateTimeParseException e) {
-                    ctx.sendJson(400, Map.of("error", "start/end must be YYYY-MM-DD"));
-                    return;
+                    throw ApiSupport.badRequest("start/end 格式必须为 YYYY-MM-DD");
                 }
                 if (!end.isAfter(start)) {
-                    ctx.sendJson(400, Map.of("error", "end must be after start"));
-                    return;
+                    throw ApiSupport.badRequest("end 必须晚于 start");
                 }
                 if (!BACKTEST_SLOTS.tryAcquire()) {
-                    ctx.sendJson(429, Map.of("error",
-                        "回测并发已达上限（" + MAX_CONCURRENT_BACKTESTS + " 个），请稍后再试"));
-                    return;
+                    throw new ApiException(429,
+                        "回测并发已达上限（" + MAX_CONCURRENT_BACKTESTS + " 个），请稍后再试");
                 }
                 var plugin = resolvePlugin(strategyId);
                 if (plugin == null) {
                     // 修复：参数错误返回 400（旧实现抛 IAE 被统一映射为 500）
-                    throw com.jujin.agent.web.ApiSupport.badRequest(
+                    throw ApiSupport.badRequest(
                         "未知策略: " + strategyId + " (可选: " + availableStrategies() + ")");
                 }
                 // 自检处置: 静态错误 → 禁用 → 回退 VALUE（保证回测请求不中断）
@@ -607,8 +602,7 @@ public final class AnalysisBatchHandlers {
                 String runId = com.jujin.agent.web.ApiSupport.pathVar(ctx, "runId");
                 var dir = StoragePaths.ROOT.resolve(StoragePaths.OUTPUTS_BACKTEST);
                 if (!java.nio.file.Files.exists(dir)) {
-                    ctx.sendJson(404, Map.of("error", "not found"));
-                    return;
+                    throw new ApiException(404, "回测结果目录不存在");
                 }
                 // 精确匹配: 文件名以 "runId.json" 结尾（含前缀 ".runId.json" 防止 abc 匹配 abcde）
                 var suffix = "." + runId + ".json";
@@ -620,7 +614,7 @@ public final class AnalysisBatchHandlers {
                         var json = java.nio.file.Files.readString(match.get());
                         ctx.sendJson(200, com.jujin.freeway.commons.json.JsonUtils.parse(json));
                     } else {
-                        ctx.sendJson(404, Map.of("error", "not found"));
+                        throw new ApiException(404, "未找到 runId=" + runId + " 的回测结果");
                     }
                 }
             } catch (Exception e) { error(ctx, e); }
@@ -649,14 +643,12 @@ public final class AnalysisBatchHandlers {
                 String strategy = queryParam(ctx, "strategy", "");
                 var identity = stockInfoIndex.getIdentity(code);
                 if (identity == null) {
-                    ctx.sendJson(404, Map.of("error", "未知股票: " + code));
-                    return;
+                    throw new ApiException(404, "未知股票: " + code);
                 }
 
                 var score = scoreEngine.scoreStock(identity);
                 if (score == null) {
-                    ctx.sendJson(404, Map.of("error", "数据不足，无法评分: " + code));
-                    return;
+                    throw new ApiException(404, "数据不足，无法评分: " + code);
                 }
 
                 // 获取因子明细
@@ -769,8 +761,7 @@ public final class AnalysisBatchHandlers {
                     }
                 }
                 if (f == null || !java.nio.file.Files.exists(f)) {
-                    ctx.sendJson(404, Map.of("error", "no backtest result"));
-                    return;
+                    throw new ApiException(404, "暂无回测结果");
                 }
                 var json = java.nio.file.Files.readString(f);
                 ctx.sendJson(200, com.jujin.freeway.commons.json.JsonUtils.parse(json));

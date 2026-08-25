@@ -29,7 +29,7 @@ public final class DebateRisk {
 
     @Inject
     public DebateRisk(LlmClient fastLlm, DiagnosisMemory memory,
-                      @Value("${DIAGNOSIS_RISK_ROUNDS:2}") int rounds) {
+                      @Value("${DIAGNOSIS_RISK_ROUNDS:" + KEY.DEFAULT_RISK_ROUNDS + "}") int rounds) {
         this.fastLlm = fastLlm;
         this.memory = memory;
         this.rounds = rounds;

@@ -1889,31 +1889,21 @@ public class Fa implements Runnable {
         }
     }
 
-    /** 打开 SSE 事件流（长连接）。失败返回 null（调用方回退轮询）。 */
-    static java.io.InputStream openSse() {
-        try {
-            var req = HttpRequest.newBuilder().uri(URI.create(apiBase + "/events/stream"))
-                .timeout(Duration.ofMillis(600_000)).GET().build();
-            var resp = HTTP.send(req, HttpResponse.BodyHandlers.ofInputStream());
-            return resp.statusCode() == 200 ? resp.body() : null;
-        } catch (Exception e) { return null; }
-    }
-
     /**
-     * 通过 SSE 等待回测终态（按 runId 过滤事件）。
+     * 通过 SSE 等待回测终态（按 runId 过滤事件）— 流传输经 ApiClient，渲染留在此处。
      *
      * <p>返回: 1=完成(已收到 completed) 2=失败(已打印错误) 0=需回退轮询
      * （后端无事件/断流/60s 未见本回测 started/超时）。
      */
     static int waitBacktestSse(String runId) {
-        try (var in = openSse()) {
+        try (var in = ApiClient.openEventsStream()) {
             if (in == null) return 0;
             var r = new java.io.BufferedReader(new java.io.InputStreamReader(in));
             long deadline = System.currentTimeMillis() + 60_000;  // 未见 started 的等待上限
             StringBuilder frame = null;
             String line;
             while (System.currentTimeMillis() < deadline && (line = r.readLine()) != null) {
-                if (line.isEmpty()) {
+                if (line.isEmpty()) {  // 空行 = 帧结束
                     if (frame != null) {
                         int st = handleSseFrame(frame.toString(), runId);
                         // 本回测 started → 正常等待（最长 2h — 多策略/长周期回测可超 10 分钟）

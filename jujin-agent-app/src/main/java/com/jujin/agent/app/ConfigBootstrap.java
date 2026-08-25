@@ -24,14 +24,8 @@ public final class ConfigBootstrap {
 
     /** Resolve any key via cascade: sysprop → FREEWAY_sysprop → env → FREEWAY_env → config.json. */
     public static String resolve(String key) {
-        String v = System.getProperty(key);
-        if (v != null && !v.isBlank()) return v;
-        v = System.getProperty("FREEWAY_" + key);
-        if (v != null && !v.isBlank()) return v;
-        v = System.getenv(key);
-        if (v != null && !v.isBlank()) return v;
-        v = System.getenv("FREEWAY_" + key);
-        if (v != null && !v.isBlank()) return v;
+        String v = com.jujin.agent.data.EnvCascade.resolve(key);
+        if (v != null) return v;
         return get(key);
     }
 

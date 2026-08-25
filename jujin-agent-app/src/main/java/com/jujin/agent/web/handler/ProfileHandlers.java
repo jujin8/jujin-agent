@@ -1,6 +1,7 @@
 package com.jujin.agent.web.handler;
 
 import com.jujin.agent.profile.*;
+import com.jujin.agent.web.ApiSupport;
 import com.jujin.freeway.http.HttpContext;
 import com.jujin.freeway.http.route.RouteHandler;
 import com.jujin.freeway.ioc.annotation.Inject;
@@ -30,14 +31,12 @@ public final class ProfileHandlers {
         public void handle(HttpContext ctx) throws Exception {
             String userId = ctx.queryParam("userId").orElse("default");
             if (!UserProfileStore.isValidUserId(userId)) {
-                ctx.sendJson(400, Map.of("error", "invalid userId"));
-                return;
+                throw ApiSupport.badRequest("userId 非法");
             }
 
             var profile = store.load(userId);
             if (profile.isEmpty()) {
-                ctx.sendJson(404, Map.of("error", "Profile not found"));
-                return;
+                throw ApiSupport.notFound("画像不存在: " + userId);
             }
 
             ctx.sendJson(200, profile.get());
@@ -59,19 +58,16 @@ public final class ProfileHandlers {
         public void handle(HttpContext ctx) throws Exception {
             Map<String, Object> body = ctx.bodyAsJson(Map.class);
             if (body == null) {
-                ctx.sendJson(400, Map.of("error", "JSON body required"));
-                return;
+                throw ApiSupport.badRequest("需要 JSON 请求体");
             }
 
             // 简单验证（实际应该用完整的反序列化）
             String userId = (String) body.get("userId");
             if (userId == null || userId.isBlank()) {
-                ctx.sendJson(400, Map.of("error", "userId is required"));
-                return;
+                throw ApiSupport.badRequest("缺少 userId");
             }
             if (!UserProfileStore.isValidUserId(userId)) {
-                ctx.sendJson(400, Map.of("error", "invalid userId"));
-                return;
+                throw ApiSupport.badRequest("userId 非法");
             }
 
             var now = LocalDateTime.now();
@@ -87,9 +83,8 @@ public final class ProfileHandlers {
                 toBigDecimal(body.get("maxSinglePosition"), 20),
                 now, now);
             if (!profile.isValid()) {
-                ctx.sendJson(400, Map.of("error",
-                    "invalid profile: totalCapital>0 且 maxSinglePosition<=totalCapital"));
-                return;
+                throw ApiSupport.badRequest(
+                    "画像校验失败: totalCapital>0 且 maxSinglePosition<=totalCapital");
             }
             store.save(profile);
             ctx.sendJson(200, Map.of("success", true));
@@ -125,13 +120,11 @@ public final class ProfileHandlers {
         public void handle(HttpContext ctx) throws Exception {
             Map<String, Object> body = ctx.bodyAsJson(Map.class);
             if (body == null) {
-                ctx.sendJson(400, Map.of("error", "JSON body required"));
-                return;
+                throw ApiSupport.badRequest("需要 JSON 请求体");
             }
             String userId = (String) body.getOrDefault("userId", "default");
             if (!UserProfileStore.isValidUserId(userId)) {
-                ctx.sendJson(400, Map.of("error", "invalid userId"));
-                return;
+                throw ApiSupport.badRequest("userId 非法");
             }
 
             var response = agent.startGuidance(userId);
@@ -154,19 +147,16 @@ public final class ProfileHandlers {
         public void handle(HttpContext ctx) throws Exception {
             Map<String, Object> body = ctx.bodyAsJson(Map.class);
             if (body == null) {
-                ctx.sendJson(400, Map.of("error", "JSON body required"));
-                return;
+                throw ApiSupport.badRequest("需要 JSON 请求体");
             }
             String userId = (String) body.getOrDefault("userId", "default");
             String answer = (String) body.get("answer");
 
             if (!UserProfileStore.isValidUserId(userId)) {
-                ctx.sendJson(400, Map.of("error", "invalid userId"));
-                return;
+                throw ApiSupport.badRequest("userId 非法");
             }
             if (answer == null || answer.isBlank()) {
-                ctx.sendJson(400, Map.of("error", "answer is required"));
-                return;
+                throw ApiSupport.badRequest("缺少 answer");
             }
 
             var response = agent.handleAnswer(userId, answer);
@@ -189,13 +179,11 @@ public final class ProfileHandlers {
         public void handle(HttpContext ctx) throws Exception {
             Map<String, Object> body = ctx.bodyAsJson(Map.class);
             if (body == null) {
-                ctx.sendJson(400, Map.of("error", "JSON body required"));
-                return;
+                throw ApiSupport.badRequest("需要 JSON 请求体");
             }
             String userId = (String) body.getOrDefault("userId", "default");
             if (!UserProfileStore.isValidUserId(userId)) {
-                ctx.sendJson(400, Map.of("error", "invalid userId"));
-                return;
+                throw ApiSupport.badRequest("userId 非法");
             }
 
             var response = agent.confirmProfile(userId);

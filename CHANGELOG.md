@@ -1,10 +1,16 @@
 # Changelog — 架构演进轮次
 
-> 最后更新: 2026-08-21 | jujin-agent v0.0.20
+> 最后更新: 2026-08-25 | jujin-agent v0.0.21
 
 ---
 
-## v0.0.20 追加 — 数据源综合对比 + 字段级源组合（K 线 amount 东财补齐）
+## v0.0.21 — 艾古量化因子接入 + CLI 流式优化（2026-08-25）
+
+- **艾古观察员接入策略级量化因子**（cec4488）：新增 `AiguQuantFactorSource`（analyst 域接口）+ `QuantAiguFactorSource`（app 域实现）——诊断域与回测域语义打通，Observer 消费与 `AiguStrategy` 同源的因子快照
+- **CLI 诊股流式输出全面优化 + 审计打磨**（84bd80e）：`Fa.java`/`ApiClient.java` SSE 流式渲染重写，节点进度实时呈现
+- **简化与一致性审计全修**（详见 `docs/audit-2026-08-25.md`）：LLM 门控单点化（恒注册 + `addLlm` 白名单断言）、~50 处手写错误响应收敛 `ApiException`、新增 `EnvCascade` 统一四级配置级联、调度任务体下沉 `ScheduledTasks`、默认值/常量去重、前端 localStorage 键收口、文档失真修正（README 适配器数/CLAUDE.md 降级链顺序等）
+
+## v0.0.20 追加 — 数据源综合对比 + 字段级源组合（K 线 amount 东财补齐）（2026-08-21）
 
 - **数据源对比结论（实证）**：K 线 OHLCV 腾讯（cred 9）最优——真实价不漂移、历史深；**腾讯/新浪均无成交额**，东财 push2his 是唯一真实 amount 源（volume 口径与腾讯完全一致 33472=33472）；公告三级互补（巨潮监管 + 财联社快讯 + 东财按股）；财务东财 datacenter 37 字段（+BS 合并）主力 + Infoway 估值补充
 - **`EastMoneyKLineAmountClient`**（新增）：东财 push2his kline 拉真实成交额（fqt=0 不复权对齐真实价，分页 lmt=1000，失败返回空不阻断）

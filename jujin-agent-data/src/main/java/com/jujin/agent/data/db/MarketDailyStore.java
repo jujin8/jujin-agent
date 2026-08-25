@@ -1,6 +1,7 @@
 package com.jujin.agent.data.db;
 
 import com.jujin.agent.data.StoreFormat;
+import com.jujin.agent.data.StoragePaths;
 import com.jujin.freeway.db.Database;
 import com.jujin.freeway.db.DatabaseHub;
 import com.jujin.freeway.ioc.annotation.Inject;
@@ -111,7 +112,7 @@ public final class MarketDailyStore {
 
     /** 统一 JDBC URL — AppModule/迁移工具注册 NamedDatabase 时复用，避免两处漂移。 */
     public static String jdbcUrl(Path baseDir) {
-        return "jdbc:h2:file:" + baseDir.resolve("store/market")
+        return "jdbc:h2:file:" + baseDir.resolve(StoragePaths.STORE_MARKET)
             // DB_CLOSE_DELAY=-1: 最后一个连接关闭后保持数据库打开，
             // 避免连接池空闲销毁与直连批次关闭竞态触发关库（实测 writer 因此死锁）
             // LOCK_TIMEOUT=10000: 采集/回测并发锁等待放宽；WRITE_DELAY=1000: 每日采集批量写减 fsync

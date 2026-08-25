@@ -10,6 +10,7 @@ import java.util.ArrayList;
 import java.util.Map;
 import java.util.Optional;
 
+import static com.jujin.agent.web.ApiSupport.badRequest;
 import static com.jujin.agent.web.ApiSupport.pathVar;
 import static com.jujin.agent.web.ApiSupport.queryParam;
 import static com.jujin.agent.web.support.AnalysisSerialization.Serialize.decode;
@@ -40,15 +41,13 @@ public final class AnalysisDiagnosisHandlers {
             try {
                 m = Market.valueOf(marketStr.toUpperCase());
             } catch (IllegalArgumentException e) {
-                ctx.sendJson(400, Map.of("error", "invalid market: " + marketStr + " (可选 CN/US/HK)"));
-                return;
+                throw badRequest("非法 market: " + marketStr + "（可选 CN/US/HK）");
             }
             var stocks = wl.load(m);
             if (stocks.size() > MAX_BATCH_DIAGNOSE) {
-                ctx.sendJson(400, Map.of("error",
+                throw badRequest(
                     "自选股数量 " + stocks.size() + " 超限（最多 " + MAX_BATCH_DIAGNOSE
-                        + "）——每只一次完整 LLM 诊断，请分批或改用批量评分"));
-                return;
+                        + "）——每只一次完整 LLM 诊断，请分批或改用批量评分");
             }
             String mode = queryParam(ctx, "mode");
             var results = new ArrayList<Map<String, Object>>();

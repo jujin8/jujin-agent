@@ -28,17 +28,24 @@ const warmLight = {
   },
 }
 
+/** localStorage 键名唯一来源 — 视图不得自行硬编码。 */
+export const LS_KEYS = {
+  defaultMarket: 'defaultMarket',
+  defaultInvestStyle: 'defaultInvestStyle',
+  defaultDiagMode: 'defaultDiagMode',
+} as const
+
 export const useUiStore = defineStore('ui', () => {
   const isLight = ref(false)
 
   const defaultMarket = ref<'CN' | 'US' | 'HK'>(
-    (localStorage.getItem('defaultMarket') as 'CN' | 'US' | 'HK') || 'CN'
+    (localStorage.getItem(LS_KEYS.defaultMarket) as 'CN' | 'US' | 'HK') || 'CN'
   )
   const defaultInvestStyle = ref(
-    localStorage.getItem('defaultInvestStyle') || 'value'
+    localStorage.getItem(LS_KEYS.defaultInvestStyle) || 'value'
   )
   const defaultDiagMode = ref(
-    localStorage.getItem('defaultDiagMode') || 'full'
+    localStorage.getItem(LS_KEYS.defaultDiagMode) || 'full'
   )
 
   const currentTheme = computed(() =>
@@ -49,6 +56,22 @@ export const useUiStore = defineStore('ui', () => {
     isLight.value = !isLight.value
   }
 
+  /** 持久化默认市场 — store 状态与 localStorage 单点同步。 */
+  function setDefaultMarket(v: 'CN' | 'US' | 'HK') {
+    defaultMarket.value = v
+    localStorage.setItem(LS_KEYS.defaultMarket, v)
+  }
+  /** 持久化默认诊股模式。 */
+  function setDefaultDiagMode(v: string) {
+    defaultDiagMode.value = v
+    localStorage.setItem(LS_KEYS.defaultDiagMode, v)
+  }
+  /** 持久化投资风格。 */
+  function setDefaultInvestStyle(v: string) {
+    defaultInvestStyle.value = v
+    localStorage.setItem(LS_KEYS.defaultInvestStyle, v)
+  }
+
   return {
     isLight,
     currentTheme,
@@ -56,5 +79,8 @@ export const useUiStore = defineStore('ui', () => {
     defaultMarket,
     defaultInvestStyle,
     defaultDiagMode,
+    setDefaultMarket,
+    setDefaultDiagMode,
+    setDefaultInvestStyle,
   }
 })

@@ -10,6 +10,7 @@ import com.jujin.freeway.ioc.annotation.Inject;
 import java.time.LocalDate;
 import java.util.*;
 
+import static com.jujin.agent.web.ApiSupport.badRequest;
 import static com.jujin.agent.web.ApiSupport.pathVar;
 import static com.jujin.agent.web.ApiSupport.queryParam;
 import static com.jujin.agent.web.support.AnalysisSerialization.Serialize.decode;
@@ -45,13 +46,12 @@ public final class AnalysisHistoryHandlers {
         @Override public void handle(HttpContext ctx) throws Exception {
             String raw = queryParam(ctx, "codes");
             if (raw == null || raw.isBlank()) {
-                ctx.sendJson(400, Map.of("error", "codes required")); return;
+                throw badRequest("缺少 codes 参数");
             }
             String[] codes = raw.split(",");
             if (codes.length > MAX_COMPARE_CODES) {
-                ctx.sendJson(400, Map.of("error",
-                    "codes 数量超限（最多 " + MAX_COMPARE_CODES + " 个）——每只股票一次完整 LLM 诊断（2-5 分钟/只）"));
-                return;
+                throw badRequest(
+                    "codes 数量超限（最多 " + MAX_COMPARE_CODES + " 个）——每只股票一次完整 LLM 诊断（2-5 分钟/只）");
             }
             Market mkt = Market.detect(codes[0].trim());
             var results = new ArrayList<Map<String, Object>>();

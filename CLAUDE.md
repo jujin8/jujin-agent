@@ -88,7 +88,7 @@ jujin-agent-app/src/main/java/com/jujin/agent/
 ├── app/          AgentApp, AgentConfigLoader, ConfigBootstrap, MetricsCollector
 ├── analysis/     诊断域装配（AnalysisModule — 纯 IoC 绑定 + 调度钩子）
 ├── web/          统一 HTTP 层（唯一路由注册点 HttpModule + 全部 handler）
-│   ├── HttpModule.java    ~100 条路由全部在此注册
+│   ├── HttpModule.java    ~95 条路由全部在此注册
 │   ├── ApiSupport.java / ApiException.java / LlmGate.java / LlmGateFilter.java
 │   ├── handler/   MarketHandlers(行情) / Analysis*Handlers(诊断/量化) /
 │   │               ChatHandlers / ProfileHandlers / SystemHandlers / MetricsHandler
@@ -111,7 +111,7 @@ DataFeed 特性：
 核心类型: `DataCategory`（7 类）、`DataTopic`（13 个: QUOTE/KLINE_DAILY/KLINE_WEEKLY/KLINE_MONTHLY/NEWS/FINANCIALS/SENTIMENT/FUND_FLOW/SIGNALS/INDUSTRY/POLICY/LIMIT_UP/HOT_STOCKS）、`DataItem`（可信度 1-10）。
 
 **20 个适配器**（降级优先级，在 `DataModule` 注册）:
-`TencentQuoteAdapter` → `SinaQuoteAdapter` → `DbKLineAdapter` → `TencentFqKLineAdapter` → `TickFlowKLineAdapter` → `SinaKLineAdapter` → `YahooKLineAdapter` → `MootdxKLineAdapter` → `CailianPressNewsAdapter` → `EastMoneyNewsAdapter` → `GubaSentimentAdapter` → `EastMoneyFundamentalsAdapter` → `FundFlowAdapter` → `VolumePriceFundFlowAdapter` → `SignalDataAdapter` → `CninfoAnnouncementAdapter` → `InfowayFundamentalsAdapter` → `InfowayMarketSentimentAdapter` → `FuyaoDataAdapter` → `DabanAdapter`
+`TencentQuoteAdapter` → `SinaQuoteAdapter` → `TencentFqKLineAdapter` → `DbKLineAdapter` → `TickFlowKLineAdapter` → `SinaKLineAdapter` → `YahooKLineAdapter` → `MootdxKLineAdapter` → `CailianPressNewsAdapter` → `EastMoneyNewsAdapter` → `GubaSentimentAdapter` → `EastMoneyFundamentalsAdapter` → `FundFlowAdapter` → `VolumePriceFundFlowAdapter` → `SignalDataAdapter` → `CninfoAnnouncementAdapter` → `InfowayFundamentalsAdapter` → `InfowayMarketSentimentAdapter` → `FuyaoDataAdapter` → `DabanAdapter`
 
 **字段级源组合（2026-08-21）**：K 线是数据结构，各字段从不同源组合——OHLCV 腾讯真实价 + **amount 东财真实成交额**（`KLineAmountEnricher` → `EastMoneyKLineAmountClient`，push2his 间歇 CDN 封锁时降级回退腾讯 VWAP 估算）+ 复权因子东财分红推导。新闻组合：财联社（实时快讯）+ 巨潮（监管公告）+ 东财（按股新闻）三类互补。财务组合：东财 datacenter（主表+BS 合并）+ Infoway（估值，需 key）交叉。
 
@@ -177,7 +177,7 @@ DAG 定义在 `graphs/stock-diagnosis.json`（39 节点），通过 `GraphSpec.f
 - **市场上下文指数采集（2026-08-25 接入）**：`DataCollector.collectIndexes()` 每日 collect 链首位运行（先于因子预计算），腾讯 fqkline 拉 6 个指数日线（sh000905/000300/000016/000906、sz399001/399006，45 日增量窗口）→ `KlineStore.upsertIndex` 落 `CN/index/` 子目录；手动补采走 `POST /api/data/collect?scope=index`。历史缺陷：`upsertIndex` 曾全库零调用方、指数文件停更于一次性回填（08-11），致 REL_MOMENTUM/bullRelax 静默消费陈旧基准；另 sanitize 的 CN 量能上限（1 亿手）对"成分股合计成交量"级别的指数 bar 全量误杀——index 路径上限放宽至千亿。
 - **方案 A：真实价 + 复权因子表（2026-08-21 升级）**：`KlineStore` 改存**不复权真实价**（腾讯 day，永不漂移），`AdjFactorStore`（data/db，`market/kline/adj/{code}.jsonl`）存标准累计复权因子变化点——由东财分红送转记录（`EastMoneyDividendClient`）推导，`f=P_pre×(1+S)/(P_pre-D)` 累乘，符合交易所除权参考价规则；读取时 `KlineStore.query` 按 `adjPrice(t)=day(t)×C(t)/C(最新)` 转前复权（`queryRaw` 供真实价）。**新分红只需追加因子变化点，K 线零重采**（替代方案 C 的漂移检测）。
 
-**记忆/反思:** Phase A 存储 → Phase B 回顾。每日 06:00 自动反思。`lastReflections` 持久化到磁盘，重启后保持连续性。
+**记忆/反思:** Phase A 存储 → Phase B 回顾。工作日 06:00 自动反思（cron `0 6 * * 1-5`）。`lastReflections` 持久化到磁盘，重启后保持连续性。
 
 ### 聊天智能体 & 画像系统
 
@@ -210,7 +210,7 @@ Vue 3 + TS + Vite 8。依赖: naive-ui ^2.44, lightweight-charts ^5.2, pinia ^3.
 
 ## API 端点速查
 
-全部路由注册于 `app/web/HttpModule.java`（唯一注册点，~100 条）——grep `Route.get/post/delete` 获取精确参数。LLM 依赖端点未配置 key 时由 `LlmGateFilter` 统一返回 503：
+全部路由注册于 `web/HttpModule.java`（唯一注册点，恒注册；LLM 依赖段经 `addLlm` 断言白名单）——grep `Route.get/post/delete` 获取精确参数。LLM 未配置 key 时由 `LlmGateFilter` 对白名单路径统一返回 503：
 
 **行情域**（`web/handler/MarketHandlers`）— A 股行情/批量/K 线/指标/选股/采集/统计/新鲜度/板块/预警/自选，美/港股行情/批量/K 线/指标/自选：
 `GET /api/quote/{code}`、`GET /api/quotes/batch`、`GET /api/quote/{code}/kline`、`GET /api/screen`、`POST /api/data/collect`、`GET /api/data/stats`、`GET /api/data/freshness`、`POST /api/data/backfill`（含 `GET /api/data/backfill/progress`、`DELETE /api/data/backfill`）、`GET /api/data/readiness`、`GET /api/sectors/trend`、`GET /api/sectors/acceleration`、`GET/POST /api/alerts`、`GET /api/alerts/remove`、`GET/POST /api/watchlist/{market}`、`/api/us/quote|quotes/batch|watchlist|kline|indicator`、`/api/cn/indicator/{code}/{name}`、`/api/hk/quote|quotes/batch|watchlist|kline|indicator`。

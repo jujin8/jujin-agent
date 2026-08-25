@@ -22,6 +22,8 @@ import java.nio.file.Path;
 import java.time.LocalDate;
 import java.util.*;
 
+import static com.jujin.agent.web.ApiSupport.badRequest;
+import static com.jujin.agent.web.ApiSupport.notFound;
 import static com.jujin.agent.web.ApiSupport.intParam;
 import static com.jujin.agent.web.ApiSupport.pathVar;
 import static com.jujin.agent.web.ApiSupport.queryParam;
@@ -43,7 +45,9 @@ public final class MarketHandlers {
         try { return Integer.parseInt(v); } catch (NumberFormatException e) { return null; }
     }
 
+    /** 业务异常原样放行（统一 ErrorHandler），其余记日志后抛 500。 */
     private static void error(Exception e) {
+        if (e instanceof ApiException ae) throw ae;
         LOG.error("Market handler error", e);
         throw new ApiException(500, "internal error");
     }
@@ -64,7 +68,7 @@ public final class MarketHandlers {
         @Override public void handle(HttpContext ctx) throws Exception {
             String raw = queryParam(ctx, "codes");
             if (raw == null || raw.isBlank()) {
-                ctx.sendJson(400, Map.of("error", "codes required")); return;
+                throw badRequest("缺少 codes 参数");
             }
             ctx.sendJson(200, svc.snapshotBatch(Arrays.asList(raw.split(","))));
         }
@@ -201,7 +205,7 @@ public final class MarketHandlers {
             String target = queryParam(ctx, "target");
             String dir = queryParam(ctx, "direction");
             if (code == null || target == null) {
-                ctx.sendJson(400, Map.of("error", "code and target required")); return;
+                throw badRequest("缺少 code/target 参数");
             }
             alerts.add(code, code, new BigDecimal(target), dir != null ? dir : "above");
             ctx.sendJson(200, Map.of("added", code, "target", target));
@@ -236,7 +240,7 @@ public final class MarketHandlers {
             Market m = Market.valueOf(pathVar(ctx, "market").toUpperCase());
             String raw = queryParam(ctx, "stocks");
             if (raw == null || raw.isBlank()) {
-                ctx.sendJson(400, Map.of("error", "stocks required")); return;
+                throw badRequest("缺少 stocks 参数");
             }
             wl.save(m, new LinkedHashSet<>(Arrays.asList(raw.split(","))));
             ctx.sendJson(200, Map.of("saved", raw.split(",").length));
@@ -251,7 +255,7 @@ public final class MarketHandlers {
         @Override public void handle(HttpContext ctx) throws Exception {
             try {
                 var q = client.fetch(pathVar(ctx, "ticker"));
-                if (q == null) { ctx.sendJson(404, Map.of("error", "not found")); return; }
+                if (q == null) { throw notFound("未找到行情"); }
                 ctx.sendJson(200, toMap(q));
             } catch (Exception e) { error(e); }
         }
@@ -264,7 +268,7 @@ public final class MarketHandlers {
             try {
                 String raw = queryParam(ctx, "codes");
                 if (raw == null || raw.isBlank()) {
-                    ctx.sendJson(400, Map.of("error", "codes required")); return;
+                    throw badRequest("缺少 codes 参数");
                 }
                 var quotes = client.fetchBatch(Arrays.asList(raw.split(",")));
                 ctx.sendJson(200, quotes.values().stream().map(MarketHandlers::toMap).toList());
@@ -317,7 +321,7 @@ public final class MarketHandlers {
         @Override public void handle(HttpContext ctx) throws Exception {
             try {
                 var q = client.fetch(pathVar(ctx, "code"));
-                if (q == null) { ctx.sendJson(404, Map.of("error", "not found")); return; }
+                if (q == null) { throw notFound("未找到行情"); }
                 ctx.sendJson(200, toMap(q));
             } catch (Exception e) { error(e); }
         }
@@ -330,7 +334,7 @@ public final class MarketHandlers {
             try {
                 String raw = queryParam(ctx, "codes");
                 if (raw == null || raw.isBlank()) {
-                    ctx.sendJson(400, Map.of("error", "codes required")); return;
+                    throw badRequest("缺少 codes 参数");
                 }
                 var quotes = client.fetchBatch(Arrays.asList(raw.split(",")));
                 ctx.sendJson(200, quotes.values().stream().map(MarketHandlers::toMap).toList());

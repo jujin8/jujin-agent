@@ -20,6 +20,10 @@ public final class KEY {
 
     private KEY() {}
 
+    // ── 辩论轮数默认值 — 唯一来源（DebateBullBear/DebateRisk/GraphSetup 注解共用）──
+    public static final int DEFAULT_DEBATE_ROUNDS = 3;
+    public static final int DEFAULT_RISK_ROUNDS = 2;
+
     // ── Input / setup ───────────────────────────────────
     public static final String CODE = "code";
     public static final String MARKET = "market";

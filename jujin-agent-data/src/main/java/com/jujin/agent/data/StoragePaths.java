@@ -180,6 +180,9 @@ public final class StoragePaths {
      */
     public static final String STORE_FUNDAMENTALS = "store/fundamentals";
 
+    /** H2 回测快照库 — daily_chunk + market_context（可独立归档/重建）。 */
+    public static final String STORE_MARKET = "store/market";
+
     // ═══════════════════════════════════════════════════════════
     // Layer 3 — runtime/  瞬态，进程生命周期 / 24h TTL
     // ═══════════════════════════════════════════════════════════

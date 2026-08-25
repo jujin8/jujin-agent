@@ -12,6 +12,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
+import static com.jujin.agent.web.ApiSupport.badRequest;
 import static com.jujin.agent.web.ApiSupport.pathVar;
 import static com.jujin.agent.web.ApiSupport.queryParam;
 import static com.jujin.agent.web.support.AnalysisSerialization.Serialize.decode;
@@ -141,7 +142,7 @@ public final class AnalysisOpsHandlers {
         }
         @Override public void handle(HttpContext ctx) throws Exception {
             String code = queryParam(ctx, "code");
-            if (code == null) { ctx.sendJson(400, Map.of("error", "code required")); return; }
+            if (code == null) { throw badRequest("缺少 code 参数"); }
             Market market = Market.detect(code);
             var result = graph.diagnose(code, market);
             var price = tc.fetchOne(StockIdentity.of(code, market));

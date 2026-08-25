@@ -220,14 +220,10 @@ public final class DataModule implements ModuleEx {
         }).after("data.warmup");
     }
 
-    /** sysprop → FREEWAY_sysprop → env → FREEWAY_env 级联读取（data 模块不依赖 app ConfigBootstrap）。 */
+    /** freeway.data.warmup.skip — EnvCascade 四级级联（data 模块不依赖 app ConfigBootstrap）。 */
     private static boolean skipWarmup() {
-        for (String key : new String[] {"freeway.data.warmup.skip", "FREEWAY_freeway.data.warmup.skip"}) {
-            String v = System.getProperty(key);
-            if (v == null || v.isBlank()) v = System.getenv(key);
-            if (v != null && !v.isBlank()) return "true".equalsIgnoreCase(v.trim());
-        }
-        return false;
+        String v = EnvCascade.resolve("freeway.data.warmup.skip");
+        return v != null && "true".equalsIgnoreCase(v.trim());
     }
 
 }

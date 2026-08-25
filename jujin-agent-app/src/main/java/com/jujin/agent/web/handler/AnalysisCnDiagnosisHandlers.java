@@ -5,6 +5,7 @@ import com.jujin.agent.data.Market;
 import com.jujin.agent.data.StoragePaths;
 import com.jujin.agent.data.db.FinDataStore;
 import com.jujin.freeway.commons.json.JsonUtils;
+import com.jujin.agent.web.ApiSupport;
 import com.jujin.freeway.http.HttpContext;
 import com.jujin.freeway.http.route.RouteHandler;
 import com.jujin.freeway.http.sse.SseEmitter;
@@ -19,6 +20,8 @@ import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.*;
 
+import static com.jujin.agent.web.ApiSupport.badRequest;
+import static com.jujin.agent.web.ApiSupport.notFound;
 import static com.jujin.agent.web.ApiSupport.pathVar;
 import static com.jujin.agent.web.ApiSupport.queryParam;
 import com.jujin.agent.web.support.AnalysisSerialization;
@@ -232,12 +235,7 @@ public final class AnalysisCnDiagnosisHandlers {
                 diagnosisStore.loadLatest(code, Market.CN, style);
 
             if (diagnosis.isEmpty()) {
-                ctx.sendJson(404, Map.of(
-                    "error", "未找到诊断报告",
-                    "code", code,
-                    "style", style
-                ));
-                return;
+                throw notFound("未找到诊断报告: " + code + " (" + style + ")");
             }
 
             ctx.sendJson(200, diagnosis.get());
@@ -290,15 +288,13 @@ public final class AnalysisCnDiagnosisHandlers {
         public void handle(HttpContext ctx) throws Exception {
             Map<String, Object> body = ctx.bodyAsJson(Map.class);
             if (body == null) {
-                ctx.sendJson(400, Map.of("error", "body required: {\"codes\": [...]}"));
-                return;
+                throw badRequest("需要请求体: {\"codes\": [...]}");
             }
             @SuppressWarnings("unchecked")
             List<String> codes = body.get("codes") instanceof List<?> l
                 ? (List<String>) l : null;
             if (codes == null || codes.isEmpty()) {
-                ctx.sendJson(400, Map.of("error", "codes required: {\"codes\": [...]}"));
-                return;
+                throw badRequest("缺少 codes: {\"codes\": [...]}");
             }
             String style = (String) body.getOrDefault("style", "value");
 

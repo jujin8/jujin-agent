@@ -1,5 +1,7 @@
 package com.jujin.agent.web.handler;
 
+import static com.jujin.agent.web.ApiSupport.badRequest;
+
 import com.jujin.agent.analyst.*;
 import com.jujin.agent.analyst.analyst.*;
 import com.jujin.agent.data.*;
@@ -16,6 +18,8 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
+import static com.jujin.agent.web.ApiSupport.intParam;
+import static com.jujin.agent.web.ApiSupport.pathVar;
 import static com.jujin.agent.web.ApiSupport.queryParam;
 
 /**
@@ -124,12 +128,12 @@ public final class SystemHandlers {
         private final StockInfoIndex idx;
         public Search(@Inject StockInfoIndex idx) { this.idx = idx; }
         @Override public void handle(HttpContext ctx) throws Exception {
-            String q = com.jujin.agent.web.ApiSupport.queryParam(ctx, "q");
+            String q = queryParam(ctx, "q");
             if (q == null || q.isBlank()) {
-                ctx.sendJson(400, Map.of("error", "q required")); return;
+                throw badRequest("缺少 q 参数");
             }
             // 修复：limit 非数字时容错回默认（旧实现 parseInt 抛 NFE → 500）
-            int limit = Math.min(20, com.jujin.agent.web.ApiSupport.intParam(ctx, "limit", 10));
+            int limit = Math.min(20, intParam(ctx, "limit", 10));
             var results = idx.search(q, limit).stream()
                 .map(id -> {
                     var core = idx.getCore(id);
@@ -187,7 +191,7 @@ public final class SystemHandlers {
         private final ScheduleManager scheduler;
         public SchedulerRun(@Inject ScheduleManager scheduler) { this.scheduler = scheduler; }
         @Override public void handle(HttpContext ctx) throws Exception {
-            String id = ApiSupport.pathVar(ctx, "id");
+            String id = pathVar(ctx, "id");
             var result = scheduler.runNow(id);
             ctx.sendJson(result.containsKey("error") && !result.containsKey("status") ? 400 : 200, result);
         }

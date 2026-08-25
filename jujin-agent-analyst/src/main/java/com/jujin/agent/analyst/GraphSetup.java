@@ -23,8 +23,8 @@ import java.util.Set;
 public final class GraphSetup {
 
     // ── 配置 ──────────────────────────────────────────────
-    @Value("${DIAGNOSIS_DEBATE_ROUNDS:3}") private int debateRounds;
-    @Value("${DIAGNOSIS_RISK_ROUNDS:2}") private int riskRounds;
+    @Value("${DIAGNOSIS_DEBATE_ROUNDS:" + KEY.DEFAULT_DEBATE_ROUNDS + "}") private int debateRounds;
+    @Value("${DIAGNOSIS_RISK_ROUNDS:" + KEY.DEFAULT_RISK_ROUNDS + "}") private int riskRounds;
 
     // ── 引擎 + 缓存 ──────────────────────────────────────
     private final FlowEngine engine;

@@ -26,7 +26,7 @@ public final class DebateBullBear {
     public DebateBullBear(
         LlmClient fastLlm,
         DiagnosisMemory memory,
-        @Value("${DIAGNOSIS_DEBATE_ROUNDS:3}") int rounds
+        @Value("${DIAGNOSIS_DEBATE_ROUNDS:" + KEY.DEFAULT_DEBATE_ROUNDS + "}") int rounds
     ) {
         this.fastLlm = fastLlm;
         this.memory = memory;

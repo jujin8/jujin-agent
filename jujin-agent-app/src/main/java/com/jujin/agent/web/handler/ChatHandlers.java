@@ -1,6 +1,9 @@
 package com.jujin.agent.web.handler;
 
+import static com.jujin.agent.web.ApiSupport.badRequest;
+
 import com.jujin.agent.chat.ChatAgent;
+import com.jujin.agent.web.ApiSupport;
 import com.jujin.freeway.http.HttpContext;
 import com.jujin.freeway.http.route.RouteHandler;
 import com.jujin.freeway.ioc.annotation.Inject;
@@ -33,8 +36,7 @@ public final class ChatHandlers {
             String message = (String) body.get("message");
 
             if (message == null || message.isBlank()) {
-                ctx.sendJson(400, Map.of("error", "message is required"));
-                return;
+                throw badRequest("缺少 message");
             }
 
             ChatAgent.ChatResponse response = chatAgent.chat(userId, message);
