@@ -67,6 +67,9 @@ public final class PmDecider {
         }
         String dec = NodeOutput.nv(d, KEY.LLM_PM_DECISION, "HOLD").toUpperCase();
         String reason = NodeOutput.nv(d, KEY.LLM_PM_REASONING, "");
+        String risk = NodeOutput.nv(d, KEY.LLM_PM_RISK, "");
+        String exitPlan = NodeOutput.nv(d, KEY.LLM_PM_EXIT_PLAN, "");
+        String stockholdersPlan = NodeOutput.nv(d, KEY.LLM_PM_STOCKHOLDERS_PLAN, "");
         int confidence;
         int pos;
         try {
@@ -87,7 +90,7 @@ public final class PmDecider {
                 pos, maxPct, activeStyle.id());
         }
         pos = Math.max(0, Math.min(pos, maxPct));
-        PmOutput.commit(ctx, dec, String.valueOf(confidence), reason, pos, maxPct);
+        PmOutput.commit(ctx, dec, String.valueOf(confidence), reason, pos, maxPct, risk, exitPlan, stockholdersPlan);
         LOG.info("PM decision for {}: {} (conf={}%, pos={}%)", input.code(), dec, confidence, pos);
     }
 }

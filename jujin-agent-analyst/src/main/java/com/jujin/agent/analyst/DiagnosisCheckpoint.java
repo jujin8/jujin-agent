@@ -105,6 +105,9 @@ final class DiagnosisCheckpoint {
         keys.add(KEY.PM_REASONING);
         keys.add(KEY.summary("pm")); keys.add(KEY.sentiment("pm"));
         keys.add(KEY.PM_POSITION);
+        keys.add(KEY.PM_RISK);
+        keys.add(KEY.PM_EXIT_PLAN);
+        keys.add(KEY.PM_STOCKHOLDERS_PLAN);
         // Risk metrics
         keys.add(KEY.VOLATILITY_METRICS);
         return Set.copyOf(keys);

@@ -273,6 +273,9 @@ public class Fa implements Runnable {
             m.put("investmentPlan", r.investmentPlan());
             m.put("tradingPlan", r.tradingPlan());
             m.put("riskDebateSummary", r.riskDebateSummary());
+            m.put("risk", r.risk());
+            m.put("exitPlan", r.exitPlan());
+            m.put("stockholdersPlan", r.stockholdersPlan());
             return JsonUtils.stringify(m);
         }
 
@@ -297,7 +300,10 @@ public class Fa implements Runnable {
             if (!r.investmentPlan().isBlank()) sb.append("## 投资计划\n\n").append(r.investmentPlan()).append("\n\n");
             if (!r.tradingPlan().isBlank()) sb.append("## 交易计划\n\n").append(r.tradingPlan()).append("\n\n");
             if (!r.debateSummary().isBlank()) sb.append("## 多空辩论与裁决\n\n").append(r.debateSummary()).append("\n\n");
-            if (!r.riskDebateSummary().isBlank()) sb.append("## 风险辩论\n\n").append(r.riskDebateSummary()).append('\n');
+            if (!r.riskDebateSummary().isBlank()) sb.append("## 风险辩论\n\n").append(r.riskDebateSummary()).append("\n\n");
+            if (!r.risk().isBlank()) sb.append("## 核心风险\n\n").append(r.risk()).append("\n\n");
+            if (!r.exitPlan().isBlank()) sb.append("## 退出计划\n\n").append(r.exitPlan()).append("\n\n");
+            if (!r.stockholdersPlan().isBlank()) sb.append("## 建仓方案\n\n").append(r.stockholdersPlan()).append('\n');
             return sb.toString();
         }
     }

@@ -362,7 +362,8 @@ public final class ApiClient {
                               int confidence, int position, String reasoning,
                               List<DiagAnalyst> analysts, String debateSummary,
                               String investmentPlan, String tradingPlan,
-                              String riskDebateSummary) {}
+                              String riskDebateSummary,
+                              String risk, String exitPlan, String stockholdersPlan) {}
 
     /** Full LLM diagnosis (can take 2-5 min). Returns null on timeout/no-LLM. */
     public static DiagResult diagnose(String code, String mode) {
@@ -514,7 +515,9 @@ public final class ApiClient {
             nvlInt(ex.getInt("confidence")), nvlInt(ex.getInt("position")),
             nvl(ex.getString("reasoning")), analysts,
             nvl(ex.getString("debateSummary")), nvl(ex.getString("investmentPlan")),
-            nvl(ex.getString("tradingPlan")), nvl(ex.getString("riskDebateSummary")));
+            nvl(ex.getString("tradingPlan")), nvl(ex.getString("riskDebateSummary")),
+            nvl(ex.getString("risk")), nvl(ex.getString("exitPlan")),
+            nvl(ex.getString("stockholdersPlan")));
     }
 
     /** Cached latest diagnosis result. Fast, no LLM call. */
@@ -572,7 +575,9 @@ public final class ApiClient {
                 nvlInt(o.getInt("position")), nvl(o.getString("reasoning")),
                 analysts,
                 nvl(o.getString("debateSummary")), nvl(o.getString("investmentPlan")),
-                nvl(o.getString("tradingPlan")), nvl(o.getString("riskDebateSummary")));
+                nvl(o.getString("tradingPlan")), nvl(o.getString("riskDebateSummary")),
+                nvl(o.getString("risk")), nvl(o.getString("exitPlan")),
+                nvl(o.getString("stockholdersPlan")));
         } catch (Exception e) { return null; }
     }
 

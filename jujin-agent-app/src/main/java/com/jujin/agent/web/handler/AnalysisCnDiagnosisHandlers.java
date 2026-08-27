@@ -71,6 +71,9 @@ public final class AnalysisCnDiagnosisHandlers {
         extra.put("investmentPlan", cached.getOrDefault("investmentPlan", ""));
         extra.put("tradingPlan", cached.getOrDefault("tradingPlan", ""));
         extra.put("riskDebateSummary", cached.getOrDefault("riskDebateSummary", ""));
+        extra.put("risk", cached.getOrDefault("risk", ""));
+        extra.put("exitPlan", cached.getOrDefault("exitPlan", ""));
+        extra.put("stockholdersPlan", cached.getOrDefault("stockholdersPlan", ""));
         m.put("extra", extra);
         return m;
     }

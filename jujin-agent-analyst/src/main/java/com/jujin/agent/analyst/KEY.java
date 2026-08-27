@@ -75,6 +75,9 @@ public final class KEY {
     public static final String PM_CONFIDENCE = "pm_confidence";
     public static final String PM_REASONING = "pm_reasoning";
     public static final String PM_POSITION = "pm_position";
+    public static final String PM_RISK = "pm_risk";
+    public static final String PM_EXIT_PLAN = "pm_exit_plan";
+    public static final String PM_STOCKHOLDERS_PLAN = "pm_stockholders_plan";
 
     // ── Assumption extraction ───────────────────────────
     public static final String ASSUMPTIONS = "assumptions";
@@ -112,6 +115,9 @@ public final class KEY {
     public static final String LLM_PM_CONFIDENCE = "llm_pm_confidence";
     public static final String LLM_PM_REASONING = "llm_pm_reasoning";
     public static final String LLM_PM_POSITION = "llm_pm_position";
+    public static final String LLM_PM_RISK = "llm_pm_risk";
+    public static final String LLM_PM_EXIT_PLAN = "llm_pm_exit_plan";
+    public static final String LLM_PM_STOCKHOLDERS_PLAN = "llm_pm_stockholders_plan";
 
     // ── Plan structured fields (parsed from LLM output, used by Trader/PM) ──
     public static final String LLM_PLAN = "llm_plan";

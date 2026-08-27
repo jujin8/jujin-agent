@@ -110,7 +110,8 @@ public final class PipelineContract {
             KEY.OBSERVER_QUALITY, KEY.OBSERVER_ADVICE));
         m.put("core:pm", Set.of(
             KEY.PM_DECISION, KEY.PM_CONFIDENCE,
-            KEY.PM_REASONING, KEY.PM_POSITION));
+            KEY.PM_REASONING, KEY.PM_POSITION,
+            KEY.PM_RISK, KEY.PM_EXIT_PLAN, KEY.PM_STOCKHOLDERS_PLAN));
 
         // completeness 不产出持久性 data key（只校验）
         // 每个节点的 summary/sentiment 由 NodeOutput.put() 产出

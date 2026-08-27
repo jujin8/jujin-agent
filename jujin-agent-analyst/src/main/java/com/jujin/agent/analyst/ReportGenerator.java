@@ -39,6 +39,9 @@ public final class ReportGenerator {
         %s
         %s
         %s
+        %s
+        %s
+        %s
         <h2>分析师报告</h2>%s
         </body></html>
         """.formatted(
@@ -47,6 +50,9 @@ public final class ReportGenerator {
             r.confidence(), r.position(), esc(r.reasoning()),
             section("投资计划", r.investmentPlan()),
             section("交易方案", r.tradingPlan()),
+            section("核心风险", r.risk()),
+            section("退出计划", r.exitPlan()),
+            section("建仓方案", r.stockholdersPlan()),
             section("风险辩论", r.riskDebateSummary()),
             section("多轮辩论", r.debateSummary()),
             analystsHtml(r)

@@ -161,7 +161,10 @@ public final class DiagnosisPrompts {
 
         Output as JSON: {"llm_pm_decision":"<BUY|OVERWEIGHT|HOLD|UNDERWEIGHT|SELL>",
         "llm_pm_confidence":<1-100>,"llm_pm_reasoning":"<detailed reasoning in Chinese>",
-        "llm_pm_position":<0-100>}
+        "llm_pm_position":<0-100>,
+        "llm_pm_risk":"<main risks in 1-2 sentences, e.g. 铝价跌破成本支撑、H2盈利不及预期>",
+        "llm_pm_exit_plan":"<when to sell/exit, e.g. 跌破21元止损、铝价跌破23500离场、半年报不及预期放弃>",
+        "llm_pm_stockholders_plan":"<batch entry plan with price zones, e.g. 25.0-26.5元分5批建仓，止损21元，目标34元>"}
         """.formatted(label);
     }
 

@@ -21,7 +21,7 @@ class DiagnosisStoreV2Test {
     private static DiagnosisResult result(String code, String date, String style) {
         return new DiagnosisResult(
             code, "测试股", date, DiagnosisResult.Decision.BUY, BigDecimal.valueOf(80),
-            "理由", List.of(), "", "", "", "", BigDecimal.valueOf(20), null);
+            "理由", List.of(), "", "", "", "", BigDecimal.valueOf(20), "", "", "", null);
     }
 
     private Path historyFile(DiagnosisStoreV2 store, Market market, String code) {

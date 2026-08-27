@@ -200,6 +200,9 @@ public final class DiagnosisStoreV2 {
         if (r.investmentPlan() != null) m.put("investmentPlan", r.investmentPlan());
         if (r.tradingPlan() != null) m.put("tradingPlan", r.tradingPlan());
         if (r.riskDebateSummary() != null) m.put("riskDebateSummary", r.riskDebateSummary());
+        if (r.risk() != null && !r.risk().isBlank()) m.put("risk", r.risk());
+        if (r.exitPlan() != null && !r.exitPlan().isBlank()) m.put("exitPlan", r.exitPlan());
+        if (r.stockholdersPlan() != null && !r.stockholdersPlan().isBlank()) m.put("stockholdersPlan", r.stockholdersPlan());
         return m;
     }
 
@@ -249,6 +252,12 @@ public final class DiagnosisStoreV2 {
         if (tp != null) m.put("tradingPlan", tp);
         String rds = obj.getString("riskDebateSummary");
         if (rds != null) m.put("riskDebateSummary", rds);
+        String risk = obj.getString("risk");
+        if (risk != null) m.put("risk", risk);
+        String ep = obj.getString("exitPlan");
+        if (ep != null) m.put("exitPlan", ep);
+        String sp = obj.getString("stockholdersPlan");
+        if (sp != null) m.put("stockholdersPlan", sp);
         return m;
     }
 
