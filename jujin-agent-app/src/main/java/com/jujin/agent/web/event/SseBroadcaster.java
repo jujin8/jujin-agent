@@ -18,30 +18,35 @@ import java.util.concurrent.LinkedBlockingQueue;
  */
 public final class SseBroadcaster implements AutoCloseable {
 
-    /** 注销哨兵 — 消费者取到后退出（字符串按引用比较，正常 SSE 内容不可能同引用）。 */
-    private static final String POISON = "poison";
+    /**
+     * 注销哨兵 — 私有 Object 引用比较，外部广播的字符串内容不可能与其同引用
+     * （旧实现用字面量 "poison" + ==，外部广播同内容字符串存在误杀消费者的理论风险）。
+     */
+    private static final Object POISON = new Object();
 
     /** 有界队列 — 挂死/慢客户端不无限堆积内存（溢出即丢弃，SSE 容忍丢事件）。 */
     private static final int QUEUE_CAPACITY = 1000;
 
-    private final Map<SseEmitter, LinkedBlockingQueue<String>> clients = new ConcurrentHashMap<>();
+    private final Map<SseEmitter, LinkedBlockingQueue<Object>> clients = new ConcurrentHashMap<>();
 
     /** 注册客户端，启动其专属消费者线程。 */
     public void register(SseEmitter emitter) {
-        var queue = new LinkedBlockingQueue<String>(QUEUE_CAPACITY);
+        var queue = new LinkedBlockingQueue<Object>(QUEUE_CAPACITY);
         clients.put(emitter, queue);
         Thread.ofVirtual().name("sse-broadcast").start(() -> {
             try {
                 while (true) {
-                    String sse = queue.take();
-                    if (sse == POISON) break;
+                    Object item = queue.take();
+                    if (item == POISON) break;
                     try {
-                        emitter.send(sse);
+                        emitter.send((String) item);
                     } catch (IOException e) {
                         break;  // 客户端断开
                     }
                 }
-            } catch (InterruptedException ignored) {
+            } catch (InterruptedException e) {
+                // 中断即退出：本 catch 在 while 之外，之后直接进 finally 清理，不会回循环
+                Thread.currentThread().interrupt();
             } finally {
                 clients.remove(emitter);
                 try { emitter.close(); } catch (IOException ignored) {}
@@ -56,10 +61,16 @@ public final class SseBroadcaster implements AutoCloseable {
         }
     }
 
-    /** 显式注销（连接关闭时）— 消费者取到哨兵后退出并清理。 */
+    /**
+     * 显式注销（连接关闭时）— 先清队列再放哨兵，保证队满时哨兵仍能入队、
+     * 消费者必然退出（旧实现纯 offer，死客户端队满时注销静默丢失致线程泄漏）。
+     */
     public void unregister(SseEmitter emitter) {
         var queue = clients.get(emitter);
-        if (queue != null) queue.offer(POISON);
+        if (queue != null) {
+            queue.clear();
+            queue.offer(POISON);
+        }
     }
 
     /** 客户端是否仍注册（供连接线程自检退出 — 修复断线后心跳线程泄漏）。 */
@@ -73,6 +84,7 @@ public final class SseBroadcaster implements AutoCloseable {
     @Override
     public void close() {
         for (var queue : clients.values()) {
+            queue.clear();
             queue.offer(POISON);  // 让消费者线程退出
         }
         for (var emitter : clients.keySet()) {

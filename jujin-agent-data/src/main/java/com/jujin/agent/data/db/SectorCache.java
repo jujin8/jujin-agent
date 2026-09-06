@@ -190,10 +190,10 @@ public final class SectorCache extends JsonlCacheBase {
         return dir.resolve(source + "_" + type + ".jsonl");
     }
 
+    // 统一走 DataUtils.escapeJson（旧手写版漏转 \t\b\f\控制符；NewsCache/ConsensusCache/
+    // AnnouncementsCache 已收敛，本处补齐）。
     private static String escape(String s) {
-        if (s == null) return "";
-        return s.replace("\\", "\\\\").replace("\"", "\\\"")
-                .replace("\n", "\\n").replace("\r", "\\r");
+        return com.jujin.agent.data.DataUtils.escapeJson(s);
     }
 
     // ── Convenience formatter for LLM/API consumption ──────────

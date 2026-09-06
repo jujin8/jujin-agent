@@ -431,11 +431,10 @@ public final class PrecomputedFactorStore {
         }
     }
 
+    // 统一走 DataUtils.escapeJson（旧手写版漏转 \t\b\f\0x00-0x1F → 含控制符的 key 会写出非法 JSON）。
+    // 序列化格式本身不变（%.6f/%.4f 精度 + 字段顺序），只补全转义，读写兼容。
     private static String jsonEscape(String s) {
-        return s.replace("\\", "\\\\")
-                .replace("\"", "\\\"")
-                .replace("\n", "\\n")
-                .replace("\r", "\\r");
+        return com.jujin.agent.data.DataUtils.escapeJson(s);
     }
 
     // ═══════════════════════════════════════════════════════════════

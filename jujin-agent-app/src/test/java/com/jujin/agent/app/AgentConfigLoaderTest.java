@@ -33,14 +33,14 @@ class AgentConfigLoaderTest {
         redirectHome(home, "{\"diagnosis\":{\"debateCompress\":true}}");
         AppConfig cfg = load();
         // Dotted flattened key + env-style alias both resolve the nested value.
-        assertEquals("true", cfg.get("diagnosis.debateCompress"));
-        assertEquals("true", cfg.get("DIAGNOSIS_DEBATE_COMPRESS"));
+        assertEquals("true", cfg.snapshot().get("diagnosis.debateCompress"));
+        assertEquals("true", cfg.snapshot().get("DIAGNOSIS_DEBATE_COMPRESS"));
     }
 
     @Test
     void keepsTopLevelConfigKeys(@TempDir Path home) throws Exception {
         redirectHome(home, "{\"FA_TOP\":\"v\"}");
-        assertEquals("v", load().get("FA_TOP"));
+        assertEquals("v", load().snapshot().get("FA_TOP"));
     }
 
     @Test
@@ -49,7 +49,7 @@ class AgentConfigLoaderTest {
         // so @Value("${LLM_API_KEY:}") resolves without any layer touching a config utility.
         redirectHome(home, "{}");
         System.setProperty("LLM_API_KEY", "sk-via-sysprop");
-        assertEquals("sk-via-sysprop", load().get("LLM_API_KEY"));
+        assertEquals("sk-via-sysprop", load().snapshot().get("LLM_API_KEY"));
     }
 
     private AppConfig load() {

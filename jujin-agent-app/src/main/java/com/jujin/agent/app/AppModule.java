@@ -10,9 +10,10 @@ import com.jujin.freeway.db.NamedDatabase;
 import com.jujin.freeway.db.PoolConfig;
 import com.jujin.freeway.http.filter.ErrorHandler;
 import com.jujin.freeway.http.filter.ErrorHandlers;
-import com.jujin.agent.app.ConfigBootstrap;
 import com.jujin.freeway.http.staticfile.StaticResourceMount;
 import com.jujin.freeway.ioc.*;
+import com.jujin.freeway.ioc.annotation.Inject;
+import com.jujin.freeway.ioc.symbol.SymbolSpec;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import java.nio.file.Path;
@@ -28,21 +29,36 @@ public final class AppModule implements ModuleEx {
 
     private static final Logger LOG = LoggerFactory.getLogger(AppModule.class);
 
+    /**
+     * 类型化配置声明 — 解析经 {@link SymbolSpec}（非法值报错带键名上下文），
+     * 取值仍走 {@link ConfigBootstrap} 级联（bind 门控期容器未就绪）。
+     */
+    private static final SymbolSpec<Integer> POOL_MAX_SIZE =
+        SymbolSpec.of("freeway.db.pool.max-size", Integer.class, 20, Integer::parseInt, "主库连接池上限");
+    private static final SymbolSpec<Integer> POOL_MIN_IDLE =
+        SymbolSpec.of("freeway.db.pool.min-idle", Integer.class, 2, Integer::parseInt, "主库连接池保底空闲");
+    private static final SymbolSpec<Duration> POOL_CONN_TIMEOUT =
+        SymbolSpec.of("freeway.db.pool.connection-timeout", Duration.class,
+            Duration.ofSeconds(30), AppModule::parseDuration, "连接池借出等待（30s/PT30S/2m）");
+    private static final SymbolSpec<Integer> COMPACT_THRESHOLD_MB =
+        SymbolSpec.of("agent.db.compact-threshold-mb", Integer.class, 4096, Integer::parseInt,
+            "H2 空洞回收阈值（MB）");
+
     @Override
     public void bind(Binder binder) {
         // ── H2 两库（方案 A，2026-08）——按"可再生快照"语义隔离 ─
         // 业务库（主库）: store/fundamentals.mv.db → fin_data + precomputed_factors
         //   + tech_indicators + stock_daily_meta + market_context（三库合并后预计算并入）
-        //   DbModule 自动创建，freeway.db.url 见 AgentApp 默认值
+        //   DbModule 自动创建，freeway.db.url 见 AgentConfigLoader 内嵌默认值
         // 回测快照库: store/market.mv.db → daily_chunk + market_context
         //   （可独立归档/重建：删除文件重启即从 KlineStore 重建，不影响业务库）
         // URL 参数（AUTO_SERVER/DB_CLOSE_DELAY/MODE/TRACE_LEVEL_FILE/LOCK_TIMEOUT/
-        //   WRITE_DELAY/CACHE_SIZE）见 AgentApp/各 Store 的 jdbcUrl()。
-        // 连接池参数与主库共用 freeway.db.pool.* 配置键（AgentApp 提供默认值，
+        //   WRITE_DELAY/CACHE_SIZE）见 AgentConfigLoader/各 Store 的 jdbcUrl()。
+        // 连接池参数与主库共用 freeway.db.pool.* 配置键（AgentConfigLoader 提供默认值，
         // 用户可在 config.json 覆盖）——两库统一受控。
-        int poolMaxSize = intConfig("freeway.db.pool.max-size", 20);
-        int poolMinIdle = intConfig("freeway.db.pool.min-idle", 2);
-        var connTimeout = durationConfig("freeway.db.pool.connection-timeout", "30s");
+        int poolMaxSize = intConfig(POOL_MAX_SIZE);
+        int poolMinIdle = intConfig(POOL_MIN_IDLE);
+        var connTimeout = durationConfig(POOL_CONN_TIMEOUT);
 
         var marketDb = DatabaseBuilder.from(
             pool(
@@ -58,7 +74,7 @@ public final class AppModule implements ModuleEx {
         // 阈值可配 agent.db.compact-threshold-mb(默认 4096)。注册在 AppModule 首位,
         // 确保先于 freeway.db.migration 执行 — 此时无活跃连接, compact 无冲突。
         binder.contribute(RuntimeHook.class).add("app.db.compact",
-            new DbCompactHook(intConfig("agent.db.compact-threshold-mb", 4096) * 1048576L));
+            new DbCompactHook(intConfig(COMPACT_THRESHOLD_MB) * 1048576L));
 
         // ── User profile ─────────────────────────────────────
         binder.bind(com.jujin.agent.profile.UserProfileStore.class).to(com.jujin.agent.profile.UserProfileStore.class);
@@ -78,6 +94,9 @@ public final class AppModule implements ModuleEx {
         // ── Metrics collector (consumed by web/handler/MetricsHandler) ──
         binder.bind(MetricsCollector.class).to(MetricsCollector.class);
 
+        // ── WebHook 有界发送器（两处事件钩子共用，见 WebhookNotifier）──
+        binder.bind(WebhookNotifier.class).to(WebhookNotifier.class);
+
         // Subscribe EventBus → broadcast (SSE + WebHook)
         binder.contribute(RuntimeHook.class).add(
             "app.events",
@@ -93,12 +112,7 @@ public final class AppModule implements ModuleEx {
                         // WebHook notification for diagnosis done / collect done / alerts
                         String msg = toNotify(event);
                         if (msg != null) {
-                            try {
-                                var client = c.get(WebhookClient.class);
-                                Thread.ofVirtual().start(() -> {
-                                    try { client.send(msg); } catch (Exception ignored) {}
-                                });
-                            } catch (Exception ignored) {}
+                            c.get(WebhookNotifier.class).notify(msg);
                         }
                     };
                     subscribeAgent(bus, handler, AgentEvent.DataCollectStarted.class);
@@ -208,14 +222,9 @@ public final class AppModule implements ModuleEx {
                     try { c.get(SseBroadcaster.class).close(); } catch (Exception ignored) {}  // 停 SSE 消费者线程
                 }
 
-                /** WebHook 异步发送 — 不阻塞发布线程（回测 VT / 预计算 VT）。 */
+                /** WebHook 异步发送 — 经有界单线程串行，不阻塞发布线程（回测 VT / 预计算 VT）。 */
                 private void notify(Container c, String msg) {
-                    try {
-                        var client = c.get(WebhookClient.class);
-                        Thread.ofVirtual().start(() -> {
-                            try { client.send(msg); } catch (Exception ignored) {}
-                        });
-                    } catch (Exception ignored) {}
+                    c.get(WebhookNotifier.class).notify(msg);
                 }
 
                 private String sseJson(Object event) {
@@ -306,6 +315,40 @@ public final class AppModule implements ModuleEx {
             );
     }
 
+    /**
+     * WebHook 有界发送器 — 单例，被 {@code app.events}/{@code backtest.events} 共用。
+     *
+     * <p>旧实现每条事件起一条虚线程调发送：采集进度风暴下瞬间数千短命线程。
+     * 此处收敛到单虚线程串行发送 + 失败静默丢弃（通知本就 best-effort）。
+     * 容器关闭时经 {@link AutoCloseable} 停 worker。
+     */
+    public static final class WebhookNotifier implements AutoCloseable {
+        private final WebhookClient client;
+        private final java.util.concurrent.ExecutorService exec;
+
+        @Inject
+        public WebhookNotifier(WebhookClient client) {
+            this.client = client;
+            this.exec = java.util.concurrent.Executors.newSingleThreadExecutor(
+                Thread.ofVirtual().name("webhook-notify").factory());
+        }
+
+        /** 入队发送（永不抛；关闭期拒绝提交也静默丢弃）。 */
+        public void notify(String msg) {
+            try {
+                exec.execute(() -> {
+                    try { client.send(msg); } catch (Exception ignored) {}
+                });
+            } catch (Exception ignored) {
+            }
+        }
+
+        @Override
+        public void close() {
+            exec.shutdown();
+        }
+    }
+
     /** 旁路库连接池 — 凭据/参数沿用 freeway.db.* 配置键（与主库统一受控）。 */
     private static PoolConfig pool(String url, int maxSize, int minIdle, Duration connectionTimeout) {
         String username = ConfigBootstrap.resolve("freeway.db.username");
@@ -320,19 +363,46 @@ public final class AppModule implements ModuleEx {
             PoolConfig.DEFAULT_HEALTH_CHECK_TIMEOUT, PoolConfig.DEFAULT_QUERY_TIMEOUT);
     }
 
-    /** 读整数配置（bind 门控期容器未就绪，走 ConfigBootstrap 级联）。 */
-    private static int intConfig(String key, int def) {
-        var v = ConfigBootstrap.resolve(key);
-        if (v == null || v.isBlank()) return def;
-        try { return Integer.parseInt(v.trim()); } catch (NumberFormatException e) { return def; }
+    /** 读整数配置（bind 门控期容器未就绪，走 ConfigBootstrap 级联；非法值记 warn 回默认）。 */
+    private static int intConfig(SymbolSpec<Integer> spec) {
+        try {
+            return spec.parse(ConfigBootstrap.resolve(spec.key()));
+        } catch (IllegalArgumentException e) {
+            LOG.warn("非法配置，回默认值: {}", e.getMessage());
+            return spec.defaultValue();
+        }
     }
 
-    /** 读时长配置 — 支持 "30s"/"30"（秒）两种写法，与框架 Duration Coercer 对齐。 */
-    private static Duration durationConfig(String key, String def) {
-        var v = ConfigBootstrap.resolve(key);
-        String s = v != null && !v.isBlank() ? v.trim() : def;
-        if (s.endsWith("s")) s = s.substring(0, s.length() - 1);
-        try { return Duration.ofSeconds(Long.parseLong(s)); }
-        catch (NumberFormatException e) { return Duration.ofSeconds(30); }
+    /** 读时长配置（bind 门控期走 ConfigBootstrap 级联；非法值记 warn 回默认）。 */
+    private static Duration durationConfig(SymbolSpec<Duration> spec) {
+        try {
+            return spec.parse(ConfigBootstrap.resolve(spec.key()));
+        } catch (IllegalArgumentException e) {
+            LOG.warn("非法配置，回默认值: {}", e.getMessage());
+            return spec.defaultValue();
+        }
+    }
+
+    /**
+     * 时长解析 — 支持 {@code 30s}/{@code 30}（秒）、{@code 2m}/{@code 1h}/{@code 1d}、
+     * ISO-8601（{@code PT30S}）。旧实现只认尾随 {@code s}。
+     */
+    static Duration parseDuration(String raw) {
+        String s = raw.strip();
+        try {
+            return Duration.parse(s);  // ISO-8601
+        } catch (Exception ignored) {
+        }
+        var m = java.util.regex.Pattern.compile("^(\\d+)\\s*([smhd]?)$").matcher(s);
+        if (m.matches()) {
+            long n = Long.parseLong(m.group(1));
+            return switch (m.group(2)) {
+                case "m" -> Duration.ofMinutes(n);
+                case "h" -> Duration.ofHours(n);
+                case "d" -> Duration.ofDays(n);
+                default -> Duration.ofSeconds(n);
+            };
+        }
+        throw new IllegalArgumentException("无法解析时长: '" + raw + "'");
     }
 }

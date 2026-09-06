@@ -31,9 +31,11 @@ public final class ChatHandlers {
         @SuppressWarnings("unchecked")
         public void handle(HttpContext ctx) throws Exception {
             Map<String, Object> body = ctx.bodyAsJson(Map.class);
-
-            String userId = (String) body.getOrDefault("userId", "default");
-            String message = (String) body.get("message");
+            if (body == null) {
+                throw badRequest("需要 JSON 请求体");
+            }
+            String userId = ApiSupport.strField(body.getOrDefault("userId", "default"), "userId");
+            String message = ApiSupport.strField(body.get("message"), "message");
 
             if (message == null || message.isBlank()) {
                 throw badRequest("缺少 message");

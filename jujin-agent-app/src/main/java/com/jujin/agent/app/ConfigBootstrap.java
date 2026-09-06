@@ -11,7 +11,7 @@ package com.jujin.agent.app;
  * container — and thus {@code AppConfig} — does not exist yet). Everything that runs
  * after startup should read config through {@code @Value}, not this class.
  *
- * <p>Cascade for a key: {@code sysprop → FREEWAY_sysprop → env → FREEWAY_env → config.json}.
+ * <p>Cascade for a key: {@code sysprop → env → FREEWAY_env → config.json}.
  */
 public final class ConfigBootstrap {
 
@@ -22,7 +22,7 @@ public final class ConfigBootstrap {
         return AgentConfigLoader.loadJsonConfig().get(key);
     }
 
-    /** Resolve any key via cascade: sysprop → FREEWAY_sysprop → env → FREEWAY_env → config.json. */
+    /** Resolve any key via cascade: sysprop → env → FREEWAY_env → config.json. */
     public static String resolve(String key) {
         String v = com.jujin.agent.data.EnvCascade.resolve(key);
         if (v != null) return v;

@@ -43,11 +43,8 @@ public abstract class JsonlCacheBase {
     private final ExecutorService writeExecutor = new java.util.concurrent.ThreadPoolExecutor(
         1, 1, 0L, java.util.concurrent.TimeUnit.MILLISECONDS,
         new java.util.concurrent.ArrayBlockingQueue<>(10_000),
-        r -> {
-            var t = new Thread(r, getClass().getSimpleName() + "-writer");
-            t.setDaemon(true);  // Don't block JVM shutdown
-            return t;
-        },
+        r -> Thread.ofPlatform().daemon(true)
+            .name(getClass().getSimpleName() + "-writer").unstarted(r),
         new java.util.concurrent.ThreadPoolExecutor.CallerRunsPolicy());
 
     /**

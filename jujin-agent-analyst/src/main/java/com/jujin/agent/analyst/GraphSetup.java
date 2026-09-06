@@ -127,8 +127,8 @@ public final class GraphSetup {
     public int riskRounds()     { return riskRounds; }
     public FlowEngine engine()  { return engine; }
 
-    /** 构建并缓存 DAG 图。 */
-    public Graph getGraph() {
+    /** 构建并缓存 DAG 图（synchronized：ensureReady 内已加锁；直接调 getGraph 的并发首诊不再重复解析）。 */
+    public synchronized Graph getGraph() {
         Graph g = cachedGraph;
         if (g != null) return g;
         try {

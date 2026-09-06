@@ -7,11 +7,11 @@
     <parent>
         <groupId>com.jujin8.freeway</groupId>
         <artifactId>freeway-parent</artifactId>
-        <version>1.5.0</version>
+        <version>1.5.1</version>
     </parent>
 
     <artifactId>jujin-agent</artifactId>
-    <version>0.0.25</version>
+    <version>0.1.0</version>
     <packaging>pom</packaging>
 
     <name>jujin-agent</name>
@@ -25,7 +25,7 @@
     </scm>
 
     <properties>
-        <freeway.version>1.5.0</freeway.version>
+        <freeway.version>1.5.1</freeway.version>
     </properties>
 
     <dependencyManagement>

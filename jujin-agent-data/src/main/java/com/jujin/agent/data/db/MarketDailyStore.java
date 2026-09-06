@@ -214,10 +214,21 @@ public final class MarketDailyStore {
     // 市场上下文 — 通过 Freeway 连接池读写
     // ═══════════════════════════════════════════════════════════════
 
-    /** 批量写入市场上下文。 */
+    /**
+     * 批量写入市场上下文 — 包在单事务里，半程失败整体回滚（旧实现逐条 MERGE
+     * 无事务，失败留缺口日，回测预加载读到断裂区间）。
+     */
     public void upsertMarketContextBatch(List<PrecomputedFactorStore.MarketContextRow> rows) {
         if (rows.isEmpty()) return;
-        for (var r : rows) upsertMarketContext(r);
+        try {
+            db.transaction(() -> {
+                for (var r : rows) upsertMarketContext(r);
+            });
+        } catch (RuntimeException e) {
+            throw e;
+        } catch (Exception e) {
+            throw new IllegalStateException("批量写入市场上下文失败", e);
+        }
     }
 
     public void upsertMarketContext(PrecomputedFactorStore.MarketContextRow ctx) {

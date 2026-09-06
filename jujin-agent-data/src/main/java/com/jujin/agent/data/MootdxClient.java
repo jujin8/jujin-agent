@@ -119,7 +119,7 @@ public final class MootdxClient {
     private static byte[] buildRequest(String code, int category, int start, int count) {
         int market = code.startsWith("6") || code.startsWith("9") ? 1 : 0;
         byte[] cb = new byte[6];
-        byte[] raw = code.getBytes();
+        byte[] raw = code.getBytes(java.nio.charset.StandardCharsets.US_ASCII);
         System.arraycopy(raw, 0, cb, 0, Math.min(raw.length, 6));
         ByteBuffer b = ByteBuffer.allocate(38).order(ByteOrder.LITTLE_ENDIAN);
         b.putShort((short) 0x010C); b.putInt(0x01016408);

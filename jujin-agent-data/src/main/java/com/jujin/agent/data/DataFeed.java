@@ -52,11 +52,8 @@ public final class DataFeed {
     @com.jujin.freeway.ioc.annotation.Inject
     public DataFeed(List<SourceAdapter> adapters) {
         this.adapters = List.copyOf(adapters);
-        this.recoveryScheduler = Executors.newSingleThreadScheduledExecutor(r -> {
-            var t = new Thread(r, "datafeed-recovery");
-            t.setDaemon(true);
-            return t;
-        });
+        this.recoveryScheduler = Executors.newSingleThreadScheduledExecutor(
+            Thread.ofPlatform().daemon(true).name("datafeed-recovery").factory());
         this.recoveryScheduler.scheduleAtFixedRate(
             this::recoverAdapters, 1, RECOVERY_INTERVAL.toMinutes(), TimeUnit.MINUTES);
     }

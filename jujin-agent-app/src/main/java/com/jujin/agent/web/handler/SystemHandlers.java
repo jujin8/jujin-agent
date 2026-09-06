@@ -34,7 +34,7 @@ public final class SystemHandlers {
         public Latest(@Inject DiagnosisStoreV2 store) { this.store = store; }
         @Override public void handle(HttpContext ctx) throws Exception {
             String date = queryParam(ctx, "date");
-            LocalDate d = date != null ? LocalDate.parse(date) : LocalDate.now();
+            LocalDate d = ApiSupport.dateParam(date, LocalDate.now(), "date");
             var results = store.queryRange(d.minusDays(1), d, 50);
             var summary = new LinkedHashMap<String, Object>();
             long buys = results.stream().filter(r ->
@@ -70,7 +70,7 @@ public final class SystemHandlers {
             var h = new LinkedHashMap<String, Object>();
             h.put("server", "running");
             try { store.query("600519", 1); h.put("kline_store", "ok"); }
-            catch (Exception e) { h.put("kline_store", e.getMessage()); }
+            catch (Exception e) { h.put("kline_store", "unavailable"); }
             // 修复：旧实现每次健康检查真实抓取一次新闻（打东财、慢端点）；改为本地 NewsCache 探测
             try {
                 newsCache.latestDate("600519").ifPresentOrElse(
@@ -163,6 +163,10 @@ public final class SystemHandlers {
                 emitter = ctx.sse();
                 sse.register(emitter);
                 sse.broadcast("{\"type\":\"connected\"}");
+                // 存活探测由框架 emitter 内置 15s `: ping` 心跳承担（应用层不可再
+                // send 探活 — SseEvent 会包成 data: 行发给客户端造成脏事件，且
+                // closed 状态框架未公开）。静默断线时消费者线程在下次广播写失败
+                // 后退出并清理；哨兵 + clear-then-offer 保证注销不丢（见 SseBroadcaster）。
                 while (!Thread.currentThread().isInterrupted() && sse.isRegistered(emitter)) {
                     Thread.sleep(5000);
                 }

@@ -160,8 +160,8 @@ public class ScoringSignalProvider implements SignalProvider {
     private volatile LocalDate scoreCacheDate;
     private volatile List<StockScore> scoreCache;
 
-    /** 缓存保留天数，超过该天数的旧版本缓存会被清理。可配 agent.cache.max-days（默认 7）。 */
-    private final int cacheMaxDays;
+    /** 缓存保留天数，超过该天数的旧版本缓存会被清理。默认 7，由工厂经 @Value 注入（全级联可见）。 */
+    private int cacheMaxDays = 7;
 
     /** 基本面查询缓存（跨刷新复用）：key = code|yyyy-MM（财报发布滞后 90 天，月内不变）。 */
     private final java.util.Map<String, List<String>> fundCache = new ConcurrentHashMap<>();
@@ -194,8 +194,12 @@ public class ScoringSignalProvider implements SignalProvider {
         this.precomputedStore = precomputedStore;
         this.marketStore = marketStore;
         this.factorEngine = factorEngine;
-        this.cacheMaxDays = Integer.parseInt(
-            System.getProperty("agent.cache.max-days", "7"));
+    }
+
+    /** 设置缓存保留天数（旧实现读 System.getProperty，env/config.json/CLI 全旁路）。 */
+    public ScoringSignalProvider withCacheMaxDays(int days) {
+        if (days > 0) this.cacheMaxDays = days;
+        return this;
     }
 
 
@@ -224,6 +228,7 @@ public class ScoringSignalProvider implements SignalProvider {
         copy.appDir = this.appDir;
         copy.timingGate = this.timingGate;
         copy.scoreRefreshInterval = this.scoreRefreshInterval;  // 历史缺陷：漏拷刷新间隔
+        copy.cacheMaxDays = this.cacheMaxDays;
         copy.fundCache.putAll(this.fundCache);
         copy.permanentlyMissing.addAll(this.permanentlyMissing);
         copy.attemptedThisRun.addAll(this.attemptedThisRun);

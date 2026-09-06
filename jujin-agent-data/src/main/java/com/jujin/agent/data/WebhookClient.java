@@ -2,12 +2,14 @@ package com.jujin.agent.data;
 
 import com.jujin.freeway.ioc.annotation.Inject;
 import com.jujin.freeway.ioc.annotation.Value;
+import com.jujin.freeway.commons.json.JsonUtils;
 
 import java.net.URI;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.util.Map;
 
 /**
  * Sends plain-text messages to a WebHook URL (企业微信机器人等).
@@ -28,9 +30,9 @@ public final class WebhookClient {
     public boolean send(String message) {
         if (url == null || url.isBlank()) return false;
         try {
-            // 企业微信机器人 JSON 格式
-            String body = "{\"msgtype\":\"text\",\"text\":{\"content\":\""
-                + escape(message) + "\"}}";
+            // 企业微信机器人 JSON 格式（经 JsonUtils 构造，转义完备；旧手写拼接漏转 \t\b\f\控制符）
+            String body = JsonUtils.stringify(Map.of(
+                "msgtype", "text", "text", Map.of("content", message)));
             var req = HttpRequest.newBuilder()
                 .uri(URI.create(url))
                 .timeout(Duration.ofSeconds(8))
@@ -42,12 +44,5 @@ public final class WebhookClient {
         } catch (Exception e) {
             return false;
         }
-    }
-
-    private static String escape(String s) {
-        return s.replace("\\", "\\\\")
-                .replace("\"", "\\\"")
-                .replace("\n", "\\n")
-                .replace("\r", "\\r");
     }
 }

@@ -1,6 +1,7 @@
 package com.jujin.agent.data.store;
 
 import com.jujin.agent.data.Market;
+import com.jujin.agent.data.TradingCalendar;
 import com.jujin.agent.data.db.KlineStore;
 import com.jujin.agent.data.model.DataItem;
 import com.jujin.agent.data.model.DataTopic;
@@ -45,12 +46,14 @@ class KlineTopicCacheTest {
 
     @Test
     void load_returnsBarsAsFormattedItem() {
-        store.upsert(List.of(bar(LocalDate.now().minusDays(2).toString()),
-            bar(LocalDate.now().minusDays(1).toString())), CODE, Market.CN);
+        // 以最近交易日为锚点（周末运行时 now()/now()-1 都是非交易日，会被 ref 截掉导致 flake）
+        var ref = TradingCalendar.adjustToLastTradingDay(LocalDate.now(), Market.CN);
+        store.upsert(List.of(bar(ref.minusDays(1).toString()),
+            bar(ref.toString())), CODE, Market.CN);
         var session = new DataSession(CODE, Market.CN, null);
         var items = cache.load(session, DataTopic.KLINE_DAILY);
         assertEquals(1, items.size());
-        assertTrue(items.get(0).content().contains(LocalDate.now().minusDays(1).toString()));
+        assertTrue(items.get(0).content().contains(ref.toString()));
         assertTrue(items.get(0).content().contains("C:10"));
     }
 

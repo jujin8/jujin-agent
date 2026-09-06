@@ -9,6 +9,7 @@ import com.jujin.agent.data.db.DataCollector;
 import com.jujin.agent.data.db.SectorCollector;
 import com.jujin.freeway.ioc.Container;
 import com.jujin.freeway.ioc.EventBus;
+import com.jujin.freeway.ioc.symbol.SymbolSpec;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -137,9 +138,19 @@ public final class ScheduledTasks {
         }
     }
 
+    /** H2 空洞阈值（MB）— 与 AppModule.COMPACT 对应用途一致，声明收敛到 SymbolSpec。 */
+    private static final SymbolSpec<Long> COMPACT_THRESHOLD_MB =
+        SymbolSpec.of("agent.db.compact-threshold-mb", Long.class, 4096L, Long::parseLong,
+            "H2 空洞回收阈值（MB）");
+
     /** H2 库空洞提示: MVStore 运行期无法在线回收, 超阈值时由下次启动的 DbCompactHook 自动收缩。 */
     private static void dbBloatWarn(java.nio.file.Path root) {
-        long thresholdMb = Long.parseLong(cfg("agent.db.compact-threshold-mb", "4096"));
+        long thresholdMb;
+        try {
+            thresholdMb = COMPACT_THRESHOLD_MB.parse(cfg("agent.db.compact-threshold-mb", "4096"));
+        } catch (IllegalArgumentException e) {
+            thresholdMb = COMPACT_THRESHOLD_MB.defaultValue();
+        }
         for (var dbFile : new String[] {StoragePaths.STORE_FUNDAMENTALS + ".mv.db",
                                         StoragePaths.STORE_MARKET + ".mv.db"}) {
             var f = root.resolve(dbFile).toFile();

@@ -8,7 +8,8 @@ import com.jujin.freeway.http.route.RouteHandler;
 import com.jujin.freeway.http.sse.SseEmitter;
 import com.jujin.freeway.ioc.annotation.Inject;
 
-
+import static com.jujin.agent.web.ApiSupport.abortingListener;
+import static com.jujin.agent.web.ApiSupport.isClientGone;
 import static com.jujin.agent.web.ApiSupport.pathVar;
 import static com.jujin.agent.web.ApiSupport.queryParam;
 import static com.jujin.agent.web.support.AnalysisSerialization.Serialize.decode;
@@ -18,6 +19,9 @@ import static com.jujin.agent.web.support.AnalysisSerialization.Serialize.eventM
  * US/HK diagnosis routes.
  */
 public final class AnalysisMarketHandlers {
+
+    private static final org.slf4j.Logger LOG =
+        org.slf4j.LoggerFactory.getLogger(AnalysisMarketHandlers.class);
 
     private AnalysisMarketHandlers() {}
 
@@ -29,7 +33,16 @@ public final class AnalysisMarketHandlers {
         }
         @Override public void handle(HttpContext ctx) throws Exception {
             try (SseEmitter emitter = ctx.sse()) {
-                var result = streamDiagnosis(graph, ctx, Market.US, emitter);
+                DiagnosisResult result;
+                try {
+                    result = streamDiagnosis(graph, ctx, Market.US, emitter);
+                } catch (RuntimeException e) {
+                    if (isClientGone(e)) {
+                        LOG.debug("client disconnected, US diagnosis aborted");
+                        return;
+                    }
+                    throw e;
+                }
                 store.save(result, Market.US);
             }
         }
@@ -43,7 +56,16 @@ public final class AnalysisMarketHandlers {
         }
         @Override public void handle(HttpContext ctx) throws Exception {
             try (SseEmitter emitter = ctx.sse()) {
-                var result = streamDiagnosis(graph, ctx, Market.HK, emitter);
+                DiagnosisResult result;
+                try {
+                    result = streamDiagnosis(graph, ctx, Market.HK, emitter);
+                } catch (RuntimeException e) {
+                    if (isClientGone(e)) {
+                        LOG.debug("client disconnected, HK diagnosis aborted");
+                        return;
+                    }
+                    throw e;
+                }
                 store.save(result, Market.HK);
             }
         }
@@ -80,11 +102,11 @@ public final class AnalysisMarketHandlers {
         String investStyle = queryParam(ctx, "investStyle");
         // SseEmitter.send() 已有内置 synchronized(this)，外层锁会阻塞
         // 心跳线程（15s : ping），导致代理/CDN 空闲超时断开连接。
-        DiagnosisEvent.Listener listener = event -> {
-            try { emitter.send(JsonUtils.stringify(eventMap(event))); } catch (Exception ignored) {}
-        };
-        String pathVar = market == Market.US ? "ticker" : "code";
-        String ticker = decode(pathVar(ctx, pathVar));
+        // 断线感知见 ApiSupport.abortingListener（断管即中止整图，不再烧 LLM）。
+        DiagnosisEvent.Listener listener = abortingListener(emitter,
+            event -> JsonUtils.stringify(eventMap(event)));
+        String codeVar = market == Market.US ? "ticker" : "code";
+        String ticker = decode(pathVar(ctx, codeVar));
         DiagnosisResult result;
         if ("light".equals(mode)) result = graph.diagnoseLight(ticker, market, listener, investStyle);
         else result = graph.diagnose(ticker, market, listener, investStyle);
@@ -92,8 +114,8 @@ public final class AnalysisMarketHandlers {
     }
 
     private static DiagnosisResult runDiagnosis(DiagnosisEngine graph, HttpContext ctx, Market market) {
-        String pathVar = market == Market.US ? "ticker" : "code";
-        String ticker = decode(pathVar(ctx, pathVar));
+        String codeVar = market == Market.US ? "ticker" : "code";
+        String ticker = decode(pathVar(ctx, codeVar));
         String mode = queryParam(ctx, "mode");
         String investStyle = queryParam(ctx, "investStyle");
         return "light".equals(mode) ? graph.diagnoseLight(ticker, market, null, investStyle)

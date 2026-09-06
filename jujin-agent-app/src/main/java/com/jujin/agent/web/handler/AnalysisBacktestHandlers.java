@@ -14,6 +14,8 @@ import java.util.List;
 import java.util.Map;
 
 import static com.jujin.agent.web.ApiSupport.badRequest;
+import static com.jujin.agent.web.ApiSupport.dateParam;
+import static com.jujin.agent.web.ApiSupport.marketParam;
 import static com.jujin.agent.web.ApiSupport.pathVar;
 import static com.jujin.agent.web.ApiSupport.queryParam;
 import static com.jujin.agent.web.support.AnalysisSerialization.Serialize.decode;
@@ -35,8 +37,8 @@ public final class AnalysisBacktestHandlers {
             String code = decode(pathVar(ctx, "code"));
             String fromStr = queryParam(ctx, "from");
             String toStr = queryParam(ctx, "to");
-            LocalDate from = fromStr != null ? LocalDate.parse(fromStr) : LocalDate.now().minusMonths(1);
-            LocalDate to = toStr != null ? LocalDate.parse(toStr) : LocalDate.now();
+            LocalDate from = dateParam(fromStr, LocalDate.now().minusMonths(1), "from");
+            LocalDate to = dateParam(toStr, LocalDate.now(), "to");
             Market market = Market.detect(code);
             if (market != Market.CN) {
                 throw badRequest("回测仅支持 A 股");
@@ -61,11 +63,11 @@ public final class AnalysisBacktestHandlers {
             this.bt = bt; this.wl = wl;
         }
         @Override public void handle(HttpContext ctx) throws Exception {
-            Market m = Market.valueOf(pathVar(ctx, "market").toUpperCase());
+            Market m = marketParam(pathVar(ctx, "market"));
             String fromStr = queryParam(ctx, "from");
             String toStr = queryParam(ctx, "to");
-            LocalDate from = fromStr != null ? LocalDate.parse(fromStr) : LocalDate.now().minusMonths(1);
-            LocalDate to = toStr != null ? LocalDate.parse(toStr) : LocalDate.now();
+            LocalDate from = dateParam(fromStr, LocalDate.now().minusMonths(1), "from");
+            LocalDate to = dateParam(toStr, LocalDate.now(), "to");
             var stocks = wl.load(m);
 
             var rows = new ArrayList<Map<String, Object>>();
@@ -112,11 +114,11 @@ public final class AnalysisBacktestHandlers {
             this.bt = bt; this.wl = wl;
         }
         @Override public void handle(HttpContext ctx) throws Exception {
-            Market m = Market.valueOf(pathVar(ctx, "market").toUpperCase());
+            Market m = marketParam(pathVar(ctx, "market"));
             String fromStr = queryParam(ctx, "from");
             String toStr = queryParam(ctx, "to");
-            LocalDate from = fromStr != null ? LocalDate.parse(fromStr) : LocalDate.now().minusMonths(1);
-            LocalDate to = toStr != null ? LocalDate.parse(toStr) : LocalDate.now();
+            LocalDate from = dateParam(fromStr, LocalDate.now().minusMonths(1), "from");
+            LocalDate to = dateParam(toStr, LocalDate.now(), "to");
             var sb = new StringBuilder("code,decision,runs,wins,winRate,avgReturn\n");
             for (String code : wl.load(m)) {
                 try {

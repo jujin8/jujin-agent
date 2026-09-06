@@ -43,13 +43,13 @@ DIAGNOSIS_DEBATE_ROUNDS=3        # 多空辩论轮数
 DIAGNOSIS_RISK_ROUNDS=2          # 风险辩论轮数
 ```
 
-**配置提供者 = 应用入口。** `AgentConfigLoader`（`app/AgentConfigLoader.java`，在 `AgentApp.main` 中通过 `.config(...)` 注入）是唯一配置来源：生成完整 `AppConfig`——合并 `~/.jujin-agent/config.json`（嵌套键扁平化 + UPPER_SNAKE 别名）、框架级联（application.* → profiles → `FREEWAY_*` env → CLI）以及 API key 补齐（`FREEWAY_` 前缀 + `DEEPSEEK→LLM` 回退）。各层通过容器 **`@Value`/注入消费配置**，不 import 配置类。解析级联在 `app/ConfigBootstrap.java`（`sysprop → FREEWAY_sysprop → env → FREEWAY_env → config.json`），同时被 `AgentConfigLoader` 和容器绑定前的门控（`AppModule`/`AnalysisModule`/`AgentApp`）使用。旧的 `ConfigStore`（data-store）和 `Config`（app）已移除。
+**配置提供者 = 应用入口。** `AgentConfigLoader`（`app/AgentConfigLoader.java`，在 `AgentApp.main` 中通过 `.config(...)` 注入）是唯一配置来源：生成完整 `AppConfig`——合并 `~/.jujin-agent/config.json`（嵌套键扁平化 + UPPER_SNAKE 别名）、框架级联（application.* → profiles → `FREEWAY_*` env → CLI）、API key 补齐（`FREEWAY_` 前缀 + 归一化别名 + `DEEPSEEK→LLM` 回退）以及嵌入式默认值（H2/CORS，最低优先级）。各层通过容器 **`@Value`/注入消费配置**，不 import 配置类。门控期级联在 `app/ConfigBootstrap.java`（`sysprop → env → FREEWAY_env → config.json`，与框架对齐、无 `FREEWAY_` sysprop 层），仅容器绑定前的门控（`AppModule`）使用；容器就绪后一律经 `SymbolSource`/`@Value`（含 `LlmGateFilter`/`AnalysisHealthCheck` 的每次请求/探测现算）。旧的 `ConfigStore`（data-store）和 `Config`（app）已移除。
 
 **JDK 25+**
 
 ## 架构总览
 
-五个 Maven 模块（含根 POM 共 6 个 reactor 工程），包路径 `com.jujin.agent.*`（父 POM: `com.jujin8.freeway:freeway-parent:1.5.0`，freeway 依赖 `1.5.0`，均为 Central 正式版）：
+五个 Maven 模块（含根 POM 共 6 个 reactor 工程），包路径 `com.jujin.agent.*`（父 POM: `com.jujin8.freeway:freeway-parent:1.5.1`，freeway 依赖 `1.5.1`，均为 Central 正式版）：
 
 | 模块 | 文件数 | 职责 |
 |---|---|---|
@@ -186,7 +186,7 @@ DAG 定义在 `graphs/stock-diagnosis.json`（39 节点），通过 `GraphSpec.f
 
 ### CLI
 
-picocli CLI（`Fa.java`，`Fa.java` 内 `@Command(version="0.0.20")`）— 40 个子命令: `diag|d`、`quote|q`、`kline|k`、`indicator|i`、`search|s`、`watchlist|w`、`portfolio|pf`（嵌套 `execute|x`）、`overview`、`screen`、`backtest|b`、`strategy`（嵌套 `check`，`--full` 完整自检）、`score`、`compare`、`sentiment`、`alerts`、`collect`、`pulse`、`dag`、`datafeed|df`、`status`、`metrics`、`scheduler`、`memory|mem`（嵌套 `list/show/reflect/delete`）、`history|hist`（嵌套 `range`）、`rerun`、`trend`、`report`、`batch`、`latest`、`stats`、`recent`、`sector`（嵌套 `trend/acc`）、`profile`（嵌套 `get/update/guidance-*`）、`data`（嵌套 `stats/freshness`）、`pc-factor|pcf`、`pc-tech|pct`、`pc-ready|pcrd`、`pc-status|pcs`、`pc-reset|pcr`、`help`。
+picocli CLI（`Fa.java`，`Fa.java` 内 `@Command(version="0.1.0")`）— 40 个子命令: `diag|d`、`quote|q`、`kline|k`、`indicator|i`、`search|s`、`watchlist|w`、`portfolio|pf`（嵌套 `execute|x`）、`overview`、`screen`、`backtest|b`、`strategy`（嵌套 `check`，`--full` 完整自检）、`score`、`compare`、`sentiment`、`alerts`、`collect`、`pulse`、`dag`、`datafeed|df`、`status`、`metrics`、`scheduler`、`memory|mem`（嵌套 `list/show/reflect/delete`）、`history|hist`（嵌套 `range`）、`rerun`、`trend`、`report`、`batch`、`latest`、`stats`、`recent`、`sector`（嵌套 `trend/acc`）、`profile`（嵌套 `get/update/guidance-*`）、`data`（嵌套 `stats/freshness`）、`pc-factor|pcf`、`pc-tech|pct`、`pc-ready|pcrd`、`pc-status|pcs`、`pc-reset|pcr`、`help`。
 
 ### 前端
 

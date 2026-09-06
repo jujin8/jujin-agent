@@ -11,6 +11,7 @@ import java.time.LocalDate;
 import java.util.*;
 
 import static com.jujin.agent.web.ApiSupport.badRequest;
+import static com.jujin.agent.web.ApiSupport.dateParam;
 import static com.jujin.agent.web.ApiSupport.pathVar;
 import static com.jujin.agent.web.ApiSupport.queryParam;
 import static com.jujin.agent.web.support.AnalysisSerialization.Serialize.decode;
@@ -30,8 +31,8 @@ public final class AnalysisHistoryHandlers {
         public HistoryRange(@Inject DiagnosisStoreV2 store) { this.store = store; }
         @Override public void handle(HttpContext ctx) throws Exception {
             String from = queryParam(ctx, "from"); String to = queryParam(ctx, "to");
-            LocalDate f = from != null ? LocalDate.parse(from) : LocalDate.now().minusDays(7);
-            LocalDate t = to != null ? LocalDate.parse(to) : LocalDate.now();
+            LocalDate f = dateParam(from, LocalDate.now().minusDays(7), "from");
+            LocalDate t = dateParam(to, LocalDate.now(), "to");
             ctx.sendJson(200, store.queryRange(f, t, 50));
         }
     }

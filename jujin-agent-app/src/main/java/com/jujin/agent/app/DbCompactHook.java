@@ -44,8 +44,21 @@ public final class DbCompactHook implements RuntimeHook {
     public void start(Container container) {
         // 主库 URL 以配置为准(用户可能在 config.json 覆盖 freeway.db.url),
         // 市场库 URL 固定由 StoragePaths 派生。
-        compactIfNeeded("主库(fundamentals)", ConfigBootstrap.resolve("freeway.db.url"));
-        compactIfNeeded("市场快照库(market)", MarketDailyStore.jdbcUrl(StoragePaths.ROOT));
+        // 凭据同样走配置（与 AppModule.pool 同源；旧实现硬编码 sa/""，改密后 compact 只告警跳过）。
+        compactIfNeeded("主库(fundamentals)", ConfigBootstrap.resolve("freeway.db.url"),
+            dbUser(), dbPassword());
+        compactIfNeeded("市场快照库(market)", MarketDailyStore.jdbcUrl(StoragePaths.ROOT),
+            dbUser(), dbPassword());
+    }
+
+    private static String dbUser() {
+        String v = ConfigBootstrap.resolve("freeway.db.username");
+        return v != null && !v.isBlank() ? v : "sa";
+    }
+
+    private static String dbPassword() {
+        String v = ConfigBootstrap.resolve("freeway.db.password");
+        return v != null ? v : "";
     }
 
     @Override
@@ -55,7 +68,7 @@ public final class DbCompactHook implements RuntimeHook {
     }
 
     /** 阈值判断 + SHUTDOWN COMPACT。包可见以便集成测试直接验证。 */
-    void compactIfNeeded(String tag, String url) {
+    void compactIfNeeded(String tag, String url, String username, String password) {
         if (url == null || url.isBlank()) {
             LOG.warn("[db-compact] {} 跳过: 未配置 JDBC URL", tag);
             return;
@@ -75,7 +88,7 @@ public final class DbCompactHook implements RuntimeHook {
             return; // 未超阈值,无需收缩
         }
         long t0 = System.currentTimeMillis();
-        try (Connection conn = DriverManager.getConnection(url + ";DB_CLOSE_ON_EXIT=FALSE", "sa", "");
+        try (Connection conn = DriverManager.getConnection(url + ";DB_CLOSE_ON_EXIT=FALSE", username, password);
              Statement st = conn.createStatement()) {
             st.execute("SHUTDOWN COMPACT");
             long after = Files.size(file);

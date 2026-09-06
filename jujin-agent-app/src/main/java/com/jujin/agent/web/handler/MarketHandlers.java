@@ -23,6 +23,8 @@ import java.time.LocalDate;
 import java.util.*;
 
 import static com.jujin.agent.web.ApiSupport.badRequest;
+import static com.jujin.agent.web.ApiSupport.dateParam;
+import static com.jujin.agent.web.ApiSupport.marketParam;
 import static com.jujin.agent.web.ApiSupport.notFound;
 import static com.jujin.agent.web.ApiSupport.intParam;
 import static com.jujin.agent.web.ApiSupport.pathVar;
@@ -228,7 +230,7 @@ public final class MarketHandlers {
         private final WatchlistStore wl;
         public WatchlistGet(@Inject WatchlistStore wl) { this.wl = wl; }
         @Override public void handle(HttpContext ctx) throws Exception {
-            Market m = Market.valueOf(pathVar(ctx, "market").toUpperCase());
+            Market m = marketParam(pathVar(ctx, "market"));
             ctx.sendJson(200, Map.of("market", m.name(), "stocks", wl.load(m)));
         }
     }
@@ -237,7 +239,7 @@ public final class MarketHandlers {
         private final WatchlistStore wl;
         public WatchlistSave(@Inject WatchlistStore wl) { this.wl = wl; }
         @Override public void handle(HttpContext ctx) throws Exception {
-            Market m = Market.valueOf(pathVar(ctx, "market").toUpperCase());
+            Market m = marketParam(pathVar(ctx, "market"));
             String raw = queryParam(ctx, "stocks");
             if (raw == null || raw.isBlank()) {
                 throw badRequest("缺少 stocks 参数");
@@ -430,9 +432,9 @@ public final class MarketHandlers {
                 String fromStr = queryParam(ctx, "from", null);
                 String toStr = queryParam(ctx, "to", null);
                 LocalDate to, from;
-                if (toStr != null) {
-                    to = LocalDate.parse(toStr);
-                    from = fromStr != null ? LocalDate.parse(fromStr) : to.minusDays(30);
+                if (toStr != null && !toStr.isBlank()) {
+                    to = dateParam(toStr, LocalDate.now(), "to");
+                    from = dateParam(fromStr, to.minusDays(30), "from");
                 } else {
                     to = LocalDate.now();
                     from = to.minusDays(intParam(ctx, "days", 30));
@@ -494,7 +496,7 @@ public final class MarketHandlers {
                 List<String> codes = codesRaw != null
                     ? Arrays.asList(codesRaw.split(",")) : null;
                 String sinceRaw = queryParam(ctx, "since");
-                LocalDate sinceDate = sinceRaw != null ? LocalDate.parse(sinceRaw) : null;
+                LocalDate sinceDate = dateParam(sinceRaw, null, "since");
                 var result = backfill.backfill(phases, codes, sinceDate);
                 ctx.sendJson(200, result.toJson());
             } catch (Exception e) { error(e); }

@@ -1,6 +1,5 @@
 package com.jujin.agent.web;
 
-import com.jujin.agent.app.ConfigBootstrap;
 import com.jujin.agent.web.event.SseBroadcaster;
 import com.jujin.agent.web.handler.*;
 import com.jujin.freeway.http.filter.HttpFilter;
@@ -25,11 +24,10 @@ public final class HttpModule implements ModuleEx {
 
     @Override
     public void bind(Binder b) {
-        boolean ready = ConfigBootstrap.resolveApiKey() != null;
-
         // ── 基础设施绑定 ─────────────────────────────────────
         b.bind(SseBroadcaster.class).to(SseBroadcaster.class);
-        b.contribute(HttpFilter.class).add(new LlmGateFilter(ready));
+        // 过滤器由容器延迟实例化（@Inject SymbolSource），就绪态每次请求现算
+        b.contribute(HttpFilter.class).add(LlmGateFilter.class);
 
         var r = b.contribute(Route.class);
 

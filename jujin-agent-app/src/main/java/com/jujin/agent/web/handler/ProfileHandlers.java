@@ -62,7 +62,7 @@ public final class ProfileHandlers {
             }
 
             // 简单验证（实际应该用完整的反序列化）
-            String userId = (String) body.get("userId");
+            String userId = ApiSupport.strField(body.get("userId"), "userId");
             if (userId == null || userId.isBlank()) {
                 throw ApiSupport.badRequest("缺少 userId");
             }
@@ -122,7 +122,7 @@ public final class ProfileHandlers {
             if (body == null) {
                 throw ApiSupport.badRequest("需要 JSON 请求体");
             }
-            String userId = (String) body.getOrDefault("userId", "default");
+            String userId = ApiSupport.strField(body.getOrDefault("userId", "default"), "userId");
             if (!UserProfileStore.isValidUserId(userId)) {
                 throw ApiSupport.badRequest("userId 非法");
             }
@@ -149,8 +149,8 @@ public final class ProfileHandlers {
             if (body == null) {
                 throw ApiSupport.badRequest("需要 JSON 请求体");
             }
-            String userId = (String) body.getOrDefault("userId", "default");
-            String answer = (String) body.get("answer");
+            String userId = ApiSupport.strField(body.getOrDefault("userId", "default"), "userId");
+            String answer = ApiSupport.strField(body.get("answer"), "answer");
 
             if (!UserProfileStore.isValidUserId(userId)) {
                 throw ApiSupport.badRequest("userId 非法");
@@ -181,7 +181,7 @@ public final class ProfileHandlers {
             if (body == null) {
                 throw ApiSupport.badRequest("需要 JSON 请求体");
             }
-            String userId = (String) body.getOrDefault("userId", "default");
+            String userId = ApiSupport.strField(body.getOrDefault("userId", "default"), "userId");
             if (!UserProfileStore.isValidUserId(userId)) {
                 throw ApiSupport.badRequest("userId 非法");
             }

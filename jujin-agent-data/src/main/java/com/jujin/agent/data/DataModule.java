@@ -53,10 +53,13 @@ public final class DataModule implements ModuleEx {
         }
 
         // DbModule 由 SPI 自动加载 (META-INF/services/...ModuleEx)
-        // H2 默认配置在 AgentConfigLoader + AgentApp 中提供
+        // H2 默认配置在 AgentConfigLoader 中提供（内嵌最低优先级默认值）
 
         // ── IoC bindings ──────────────────────────────────────
-        b.bind(Path.class).id("appDir").to(appDir);
+        // freeway 1.5.0 移除了 Binding.to(T instance)；预构建实例改用 provider 绑定
+        // （默认 SINGLETON，只创建一次，与原语义等价）。
+        final var boundAppDir = appDir;
+        b.bind(Path.class).id("appDir").to(c -> boundAppDir);
         b.bind(FinDataStore.class).to(FinDataStore.class);
         b.bind(com.jujin.agent.data.db.MarketDailyStore.class)
             .to(com.jujin.agent.data.db.MarketDailyStore.class);
@@ -159,8 +162,9 @@ public final class DataModule implements ModuleEx {
                 // 回测数据冻结: freeway.data.warmup.skip=true 时跳过一切数据采集
                 // (watchlist 陈旧采集/板块采集会更新 K 线尾部与板块快照 → 评分微漂移 →
                 // 动量混沌放大 ±110pp, 跨会话结果不可复现。冻结后同数据状态结果严格可复现)
-                // 支持 sysprop / env / FREEWAY_ 前缀级联读取。
-                if (skipWarmup()) {
+                // 经容器级联读取（含 config.json/application.*；旧实现只走 EnvCascade，
+                // 写进配置文件无效）。
+                if (isWarmupSkipped(c)) {
                     LOG.info("data.warmup skipped (freeway.data.warmup.skip=true) — 回测数据冻结模式");
                     return;
                 }
@@ -220,10 +224,18 @@ public final class DataModule implements ModuleEx {
         }).after("data.warmup");
     }
 
-    /** freeway.data.warmup.skip — EnvCascade 四级级联（data 模块不依赖 app ConfigBootstrap）。 */
-    private static boolean skipWarmup() {
-        String v = EnvCascade.resolve("freeway.data.warmup.skip");
-        return v != null && "true".equalsIgnoreCase(v.trim());
+    /**
+     * freeway.data.warmup.skip — 经容器 {@link com.jujin.freeway.ioc.symbol.SymbolSource}
+     * 级联解析。hook start 期容器已就绪，无需 EnvCascade。
+     */
+    private static boolean isWarmupSkipped(Container c) {
+        try {
+            String v = c.get(com.jujin.freeway.ioc.symbol.SymbolSource.class)
+                .resolve("freeway.data.warmup.skip", "false");
+            return v != null && Boolean.parseBoolean(v.trim());
+        } catch (Exception e) {
+            return false;
+        }
     }
 
 }

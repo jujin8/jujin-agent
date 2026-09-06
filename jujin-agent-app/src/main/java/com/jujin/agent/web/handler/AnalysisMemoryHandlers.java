@@ -11,6 +11,7 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 
 import static com.jujin.agent.web.ApiSupport.notFound;
+import static com.jujin.agent.web.ApiSupport.marketParam;
 import static com.jujin.agent.web.ApiSupport.pathVar;
 import static com.jujin.agent.web.ApiSupport.queryParam;
 import static com.jujin.agent.web.support.AnalysisSerialization.Serialize.decode;
@@ -79,7 +80,7 @@ public final class AnalysisMemoryHandlers {
             String code = decode(pathVar(ctx, "code")).toUpperCase();
             String marketStr = queryParam(ctx, "market");
             String investStyle = queryParam(ctx, "investStyle");
-            Market market = marketStr != null ? Market.valueOf(marketStr.toUpperCase()) : Market.detect(code);
+            Market market = marketStr != null ? marketParam(marketStr) : Market.detect(code);
             var pending = memory.getEntry(code, investStyle);
             if (pending == null) {
                 throw notFound("无记忆条目: " + code);

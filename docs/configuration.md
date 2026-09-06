@@ -159,7 +159,8 @@ com.jujin.agent.quant.backtest.level = FINE
   其余 `UPPER_SNAKE` 键需经 `config.json` 或 `FREEWAY_` 前缀 env（框架级联）或 `-D` sysprop 覆盖。
 - **API key 类**(`LLM_API_KEY` / `INFOWAY_API_KEY` / `NOTIFY_WEBHOOK_URL`)额外支持 `FREEWAY_` 前缀变体;
   且 `LLM_API_KEY` 缺省时自动回退到 `DEEPSEEK_API_KEY`。
-  完整级联:`sysprop → FREEWAY_sysprop → env → FREEWAY_env → config.json`。
+  完整级联:`sysprop → env → FREEWAY_env → config.json`（门控期；与框架容器级联一致，
+  无 `FREEWAY_` sysprop 层——`-DFREEWAY_x` 在容器侧不可见，门控期同样忽略）。
 - **`config.json`** 支持嵌套对象:会被递归扁平化并生成 `UPPER_SNAKE` 别名
   (如 `{"diagnosis":{"debateCompress":true}}` → 键 `diagnosis.debateCompress` 与 `DIAGNOSIS_DEBATE_COMPRESS`)。
 

@@ -11,6 +11,7 @@ import java.util.Map;
 import java.util.Optional;
 
 import static com.jujin.agent.web.ApiSupport.badRequest;
+import static com.jujin.agent.web.ApiSupport.marketParam;
 import static com.jujin.agent.web.ApiSupport.pathVar;
 import static com.jujin.agent.web.ApiSupport.queryParam;
 import static com.jujin.agent.web.support.AnalysisSerialization.Serialize.decode;
@@ -35,14 +36,9 @@ public final class AnalysisDiagnosisHandlers {
             this.graph = graph; this.wl = wl;
         }
         @Override public void handle(HttpContext ctx) throws Exception {
-            // 修复：{market} 无约束时 GET batch/status 落入本路由（market="status"）→ 400 而非 500
+            // {market} 无约束时 GET batch/status 落入本路由（market="status"）→ 400 而非 500
             String marketStr = pathVar(ctx, "market");
-            Market m;
-            try {
-                m = Market.valueOf(marketStr.toUpperCase());
-            } catch (IllegalArgumentException e) {
-                throw badRequest("非法 market: " + marketStr + "（可选 CN/US/HK）");
-            }
+            Market m = marketParam(marketStr);
             var stocks = wl.load(m);
             if (stocks.size() > MAX_BATCH_DIAGNOSE) {
                 throw badRequest(

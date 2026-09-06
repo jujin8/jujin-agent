@@ -68,10 +68,18 @@ public final class LlmGate {
 
     /** 判断请求路径是否依赖 LLM。静态常驻端点优先放行。 */
     public static boolean isLlmPath(String path) {
-        if (path != null && LLM_FREE_PATHS.contains(path)) return false;
-        for (var p : LLM_PATHS) {
-            if (p.match(path) != null) return true;
+        String p = normalize(path);
+        if (p != null && LLM_FREE_PATHS.contains(p)) return false;
+        for (var pattern : LLM_PATHS) {
+            if (pattern.match(p) != null) return true;
         }
         return false;
+    }
+
+    /** 去尾斜杠（/api/analysis/history/ 与无斜杠同义），防精确表被变体穿透。 */
+    private static String normalize(String path) {
+        if (path == null) return null;
+        while (path.length() > 1 && path.endsWith("/")) path = path.substring(0, path.length() - 1);
+        return path;
     }
 }

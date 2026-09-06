@@ -39,17 +39,21 @@ public class LlmClientDefault implements LlmClient {
     /**
      * 全局 LLM 并发上限 — 7 分析师并行 + 多请求并发 + 批量重放时防止打满上游配额
      * （429 风暴）。所有 LlmClientDefault 实例共享同一信号量。
-     * 可用 {@code LLM_MAX_CONCURRENCY} 调整（默认 8），EnvCascade 四级级联
-     * （static 初始化期容器未就绪）。
+     * 可用 {@code LLM_MAX_CONCURRENCY} 调整（默认 8），EnvCascade 三级级联
+     * （static 初始化期容器未就绪）+ SymbolSpec 类型化解析。
      */
+    private static final com.jujin.freeway.ioc.symbol.SymbolSpec<Integer> MAX_CONCURRENCY =
+        com.jujin.freeway.ioc.symbol.SymbolSpec.of("LLM_MAX_CONCURRENCY", Integer.class, 8,
+            Integer::parseInt, "LLM 全局并发上限");
     private static final java.util.concurrent.Semaphore GLOBAL_CONCURRENCY = createGlobalSemaphore();
 
     private static java.util.concurrent.Semaphore createGlobalSemaphore() {
-        int permits = 8;
-        String v = com.jujin.agent.data.EnvCascade.resolve("LLM_MAX_CONCURRENCY");
-        if (v != null) {
-            try { permits = Math.max(1, Integer.parseInt(v.strip())); }
-            catch (NumberFormatException ignored) {}
+        int permits;
+        try {
+            permits = Math.max(1, MAX_CONCURRENCY.parse(
+                com.jujin.agent.data.EnvCascade.resolve(MAX_CONCURRENCY.key())));
+        } catch (IllegalArgumentException e) {
+            permits = MAX_CONCURRENCY.defaultValue();
         }
         return new java.util.concurrent.Semaphore(permits, true);
     }

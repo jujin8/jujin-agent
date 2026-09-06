@@ -15,6 +15,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 
 /**
@@ -32,11 +33,15 @@ import java.util.Map;
  *       file form resolve through the same {@code @Value} key.</li>
  *   <li>{@code LLM_API_KEY}/{@code INFOWAY_API_KEY}/{@code NOTIFY_WEBHOOK_URL} are filled from the
  *       full {@link ConfigBootstrap} cascade, which folds in the {@code FREEWAY_*} prefix and the
- *       {@code DEEPSEEK_API_KEY} fallback that a plain key lookup would miss.</li>
+ *       {@code DEEPSEEK_API_KEY} fallback that a plain key lookup would miss. Higher tiers may
+ *       carry the key in framework-normalized form ({@code freeway.llm.api.key} /
+ *       {@code freeway.LLM_API_KEY}); those are aliased back to the canonical key.</li>
+ *   <li>Embedded runtime defaults (H2 URL/pool, CORS origins) are applied
+ *       {@code putIfAbsent} — lowest priority, any explicit value wins.</li>
  * </ul>
  *
- * <p>Priority (low → high): config.json → application.* → application-{profile}.* →
- * {@code FREEWAY_*} env → CLI args.
+ * <p>Priority (low → high): embedded defaults → config.json → application.* →
+ * application-{profile}.* → {@code FREEWAY_*} env → CLI args.
  */
 public final class AgentConfigLoader implements ConfigLoader {
 
@@ -64,22 +69,51 @@ public final class AgentConfigLoader implements ConfigLoader {
         merged.putAll(standard.snapshot());
 
         // Complete api keys via the full cascade so @Value covers FREEWAY_/DEEPSEEK variants too.
-        // 优先级修复：若更高优先级（application.*/profiles/CLI）已提供该键，绝不覆盖 —
-        // 旧实现无条件 put，会把 CLI/application.properties 提供的 key 用低优先级值覆盖。
+        // 若更高优先级（application.*/profiles/env/CLI）已提供该键，绝不覆盖；
+        // 高优先级键可能以框架归一化形态存在（FREEWAY_LLM_API_KEY → freeway.llm.api.key、
+        // --LLM_API_KEY → freeway.LLM_API_KEY），此时别名回正统键使 @Value("${LLM_API_KEY}") 可见。
         var standardMap = standard.snapshot();
         for (String key : API_KEYS) {
-            if (standardMap.containsKey(key)) continue;
-            String v = "LLM_API_KEY".equals(key)
-                ? ConfigBootstrap.resolveApiKey()
-                : ConfigBootstrap.resolve(key);
+            if (merged.containsKey(key)) continue;
+            String v = standardMap.get("freeway." + key);
+            if (v == null || v.isBlank())
+                v = standardMap.get("freeway." + key.toLowerCase(Locale.ROOT).replace('_', '.'));
+            if (v == null || v.isBlank())
+                v = "LLM_API_KEY".equals(key)
+                    ? ConfigBootstrap.resolveApiKey()
+                    : ConfigBootstrap.resolve(key);
             if (v != null && !v.isBlank()) merged.put(key, v);
         }
 
-        // H2 embedded DB 默认值由 AgentApp.setDefault 提供（含完整连接参数），
-        // 此处不再重复 putIfAbsent —— 单一来源，避免双份默认值漂移。
+        // 嵌入式默认值（最低优先级）：H2/CORS。旧实现在 AgentApp.setDefault 经
+        // System.setProperty 注入（TIER_SYS_PROPS=5），会反压 application.* 文件层
+        // （tier 20）的用户显式值；现收敛到本合并表 putIfAbsent，任何来源的显式值都赢。
+        applyEmbeddedDefaults(merged);
 
         List<String> profiles = standard.profiles();
         return new AppConfigDefault(Map.copyOf(merged), profiles);
+    }
+
+    /**
+     * 嵌入式运行默认值 — 仅当全级联无显式值时生效。
+     *
+     * <p>H2 URL 参数说明：AUTO_SERVER 允许外部工具跨进程查看；DB_CLOSE_DELAY=-1
+     * 防池空闲销毁与直连关闭竞态；TRACE_LEVEL_FILE=0 关文件 trace；LOCK_TIMEOUT=10000
+     * 放宽采集/评分并发写锁等待；WRITE_DELAY=1000 批量写减半 fsync；CACHE_SIZE=32768
+     * 给含因子表的业务库 32MB 页缓存。CORS 默认仅放行本地前端（框架默认 {@code *}
+     * 会让任意网页跨域读写本机服务，必须收口）。
+     */
+    private static void applyEmbeddedDefaults(Map<String, String> merged) {
+        merged.putIfAbsent("freeway.db.url",
+            "jdbc:h2:file:" + StoragePaths.ROOT.resolve(StoragePaths.STORE_FUNDAMENTALS)
+                + ";AUTO_SERVER=TRUE;DB_CLOSE_DELAY=-1;MODE=MySQL;TRACE_LEVEL_FILE=0"
+                + ";LOCK_TIMEOUT=10000;WRITE_DELAY=1000;CACHE_SIZE=32768");
+        merged.putIfAbsent("freeway.db.username", "sa");
+        merged.putIfAbsent("freeway.db.password", "");
+        merged.putIfAbsent("freeway.db.pool.max-size", "20");
+        merged.putIfAbsent("freeway.db.pool.connection-timeout", "30s");
+        merged.putIfAbsent("freeway.http.cors.allowed-origins",
+            "http://localhost:3000,http://127.0.0.1:3000");
     }
 
     /** Load config.json into a flat map: nested objects flattened with dotted keys + UPPER_SNAKE aliases. */

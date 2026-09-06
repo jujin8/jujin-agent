@@ -21,6 +21,9 @@ import java.time.format.DateTimeFormatter;
 import java.util.*;
 
 import static com.jujin.agent.web.ApiSupport.badRequest;
+import static com.jujin.agent.web.ApiSupport.abortingListener;
+import static com.jujin.agent.web.ApiSupport.intParam;
+import static com.jujin.agent.web.ApiSupport.isClientGone;
 import static com.jujin.agent.web.ApiSupport.notFound;
 import static com.jujin.agent.web.ApiSupport.pathVar;
 import static com.jujin.agent.web.ApiSupport.queryParam;
@@ -203,12 +206,21 @@ public final class AnalysisCnDiagnosisHandlers {
                 // 冗余且异常路径不 shutdown（历史缺陷），已移除。
                 // SseEmitter.send() 已有内置 synchronized(this)，外层锁会阻塞
                 // 心跳线程（15s : ping），导致代理/CDN 空闲超时断开连接。
-                DiagnosisEvent.Listener listener = event -> {
-                    try { emitter.send(JsonUtils.stringify(AnalysisSerialization.Serialize.eventMap(event))); } catch (Exception ignored) {}
-                };
+                // 断线感知：客户端走后抛 ClientDisconnectedException 中止整图，不再烧 LLM；
+                // 非 IO 异常沿旧行为吞掉保整图（见 ApiSupport.abortingListener）
+                DiagnosisEvent.Listener listener = abortingListener(emitter,
+                    event -> JsonUtils.stringify(AnalysisSerialization.Serialize.eventMap(event)));
                 DiagnosisResult result;
-                if ("light".equals(mode)) result = graph.diagnoseLight(code, Market.CN, listener, investStyle);
-                else result = graph.diagnose(code, Market.CN, listener, investStyle);
+                try {
+                    if ("light".equals(mode)) result = graph.diagnoseLight(code, Market.CN, listener, investStyle);
+                    else result = graph.diagnose(code, Market.CN, listener, investStyle);
+                } catch (RuntimeException e) {
+                    if (isClientGone(e)) {
+                        LOG.debug("client disconnected, diagnosis aborted for {}", code);
+                        return;
+                    }
+                    throw e;
+                }
                 // Save with fingerprint for future cache hits
                 Optional<String> fp = freshness.fingerprint(code, Market.CN, style,
                     graphSetup.getDagJson(), graphSetup.debateRounds(), graphSetup.riskRounds(), mode);
@@ -260,8 +272,7 @@ public final class AnalysisCnDiagnosisHandlers {
         public void handle(HttpContext ctx) throws Exception {
             String code = AnalysisSerialization.Serialize.decode(pathVar(ctx, "code"));
             String style = queryParam(ctx, "style", "value");
-            String limitStr = queryParam(ctx, "limit", "10");
-            int limit = Integer.parseInt(limitStr);
+            int limit = intParam(ctx, "limit", 10);
 
             List<Map<String, Object>> history =
                 diagnosisStore.loadRecent(code, Market.CN, style, limit);

@@ -41,30 +41,24 @@ class ConfigBootstrapTest {
     }
 
     @Test
-    void resolveApiKey_freewaySyspropWhenBareAbsent() {
-        // FREEWAY_ sysprop is checked before any env layer, so this is env-independent.
-        System.setProperty("FREEWAY_LLM_API_KEY", "sk-fw");
-        assertEquals("sk-fw", ConfigBootstrap.resolveApiKey());
-    }
-
-    @Test
-    void resolve_bareSyspropBeatsFreeway() {
+    void resolve_bareSyspropWins() {
         System.setProperty("FA_TEST_X", "bare");
-        System.setProperty("FREEWAY_FA_TEST_X", "fw");
         assertEquals("bare", ConfigBootstrap.resolve("FA_TEST_X"));
     }
 
     @Test
-    void resolve_freewaySyspropWhenBareAbsent() {
+    void resolve_ignoresFreewaySysprop() {
+        // 与框架对齐：-DFREEWAY_x 在容器级联中不可见（sysprop 层只认精确键），
+        // 门控期同样忽略，否则出现"门控放行但 @Value 缺失"的静默分叉。
         System.setProperty("FREEWAY_FA_TEST_X", "fw");
-        assertEquals("fw", ConfigBootstrap.resolve("FA_TEST_X"));
+        assertNull(ConfigBootstrap.resolve("FA_TEST_X"));
     }
 
     @Test
-    void resolve_blankBareFallsThroughToFreeway() {
-        System.setProperty("FA_TEST_X", "   ");
-        System.setProperty("FREEWAY_FA_TEST_X", "fw");
-        assertEquals("fw", ConfigBootstrap.resolve("FA_TEST_X"));
+    void resolve_blankBareFallsThroughToJson(@TempDir Path home) throws Exception {
+        System.setProperty("FA_JSON_X", "   ");
+        redirectHome(home, "{\"FA_JSON_X\":\"json-value\"}");
+        assertEquals("json-value", ConfigBootstrap.resolve("FA_JSON_X"));
     }
 
     @Test

@@ -238,12 +238,14 @@ public enum Factor {
         m.put(STABILITY, Category.QUALITY);
         m.put(EPS_GROWTH, Category.GROWTH);
         m.put(REV_GROWTH, Category.GROWTH);
+        m.put(GROWTH_ACCEL, Category.GROWTH);
         m.put(DEBT, Category.FINANCIAL);
         m.put(CURRENT_RATIO, Category.FINANCIAL);
         m.put(MOMENTUM, Category.MOMENTUM);
         m.put(PRICE52W, Category.MOMENTUM);
         m.put(VOLUME, Category.MOMENTUM);
         m.put(MOMENTUM_ACCEL, Category.MOMENTUM);
+        m.put(REL_MOMENTUM, Category.MOMENTUM);
         m.put(REVERSAL, Category.AIGU);
         m.put(ACCUMULATION, Category.AIGU);
         m.put(ROADMAP, Category.AIGU);

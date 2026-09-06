@@ -38,6 +38,7 @@ import java.util.Map;
 
 import static com.jujin.agent.web.ApiSupport.intParam;
 import static com.jujin.agent.web.ApiSupport.dblParam;
+import static com.jujin.agent.web.ApiSupport.dateParam;
 import static com.jujin.agent.quant.backtest.TimingGate.exemptStrategy;
 import com.jujin.agent.quant.backtest.TimingGate;
 import static com.jujin.agent.web.ApiSupport.pathVar;
@@ -52,11 +53,12 @@ public final class AnalysisBatchHandlers {
 
     private AnalysisBatchHandlers() {}
 
-    /** 业务异常放行给全局 ErrorHandler（统一 JSON 错误体），其余记日志后回 500。 */
+    /** 业务异常放行给全局 ErrorHandler（统一 JSON 错误体），其余记日志后抛 500。
+     * 注意：只抛不写 — 直接 sendJson 会绕过全局链，且 202 已提交后再写会二次写响应。 */
     private static void error(HttpContext ctx, Exception e) throws Exception {
         if (e instanceof ApiException ae) throw ae;
         LOG.error("Batch handler error", e);
-        try { ctx.sendJson(500, Map.of("error", "internal error")); } catch (java.io.IOException ignored) {}
+        throw new ApiException(500, "internal error");
     }
 
     /** POST /api/batch/run — 触发一次全量评分。 */
@@ -105,7 +107,7 @@ public final class AnalysisBatchHandlers {
                 String dateStr = queryParam(ctx, "date", LocalDate.now().toString());
                 int topN = intParam(ctx, "topN", 50);
                 String strategy = queryParam(ctx, "strategy");
-                var date = LocalDate.parse(dateStr);
+                var date = dateParam(dateStr, LocalDate.now(), "date");
                 var scores = service.queryScores(date, topN, strategy);
                 var result = new LinkedHashMap<String, Object>();
                 result.put("date", dateStr);
@@ -152,7 +154,7 @@ public final class AnalysisBatchHandlers {
                 var today = LocalDate.now();
                 String fromStr = queryParam(ctx, "from", today.minusYears(1).toString());
                 String toStr = queryParam(ctx, "to", today.toString());
-                var report = service.checkReadiness(LocalDate.parse(fromStr), LocalDate.parse(toStr));
+                var report = service.checkReadiness(dateParam(fromStr, null, "from"), dateParam(toStr, null, "to"));
                 var m = new LinkedHashMap<String, Object>();
                 m.put("ready", report.ready());
                 m.put("issues", report.issues());
@@ -213,7 +215,7 @@ public final class AnalysisBatchHandlers {
             try {
                 String fromStr = queryParam(ctx, "from", LocalDate.now().minusYears(3).toString());
                 String toStr = queryParam(ctx, "to", LocalDate.now().toString());
-                var from = LocalDate.parse(fromStr); var to = LocalDate.parse(toStr);
+                var from = dateParam(fromStr, null, "from"); var to = dateParam(toStr, null, "to");
                 var p = precomputeService.getProgress();
                 if (p.running()) { throw new ApiException(409, "预计算正在运行中"); }
                 ctx.sendJson(202, Map.of("status","started","from",from.toString(),"to",to.toString()));
@@ -245,7 +247,7 @@ public final class AnalysisBatchHandlers {
             try {
                 String fromStr = queryParam(ctx, "from", LocalDate.now().minusYears(3).toString());
                 String toStr = queryParam(ctx, "to", LocalDate.now().toString());
-                var from = LocalDate.parse(fromStr); var to = LocalDate.parse(toStr);
+                var from = dateParam(fromStr, null, "from"); var to = dateParam(toStr, null, "to");
                 ctx.sendJson(202, Map.of("status","started","from",from.toString(),"to",to.toString()));
                 Thread.ofVirtual().name("precompute-tech").start(() -> {
                     try {
@@ -743,8 +745,8 @@ public final class AnalysisBatchHandlers {
         public BacktestLatest() {}
         @Override public void handle(HttpContext ctx) throws Exception {
             try {
-                var dir = java.nio.file.Path.of(
-                    System.getProperty("user.home"), ".jujin-agent", "outputs", "backtest");
+                // 与 serializer 写入路径同源（StoragePaths.ROOT），自定义存储根下不再 404
+                var dir = StoragePaths.ROOT.resolve(StoragePaths.OUTPUTS_BACKTEST);
                 var legacy = dir.resolve("latest_result.json");
                 // 写入方按策略分文件（latest_{strategyId}_result.json）— 兼容旧文件并取最新
                 java.nio.file.Path f = java.nio.file.Files.exists(legacy) ? legacy : null;

@@ -53,11 +53,8 @@ public final class ScheduleManager {
     private volatile boolean running;
 
     public ScheduleManager() {
-        this.executor = Executors.newSingleThreadScheduledExecutor(r -> {
-            Thread t = new Thread(r, "agent-scheduler");
-            t.setDaemon(true);
-            return t;
-        });
+        this.executor = Executors.newSingleThreadScheduledExecutor(
+            Thread.ofPlatform().daemon(true).name("agent-scheduler").factory());
         this.tasks = new ArrayList<>();
     }
 

@@ -51,7 +51,7 @@ class DbCompactHookTest {
         long afterDelete = Files.size(dbFile);
 
         // 3. hook 以 2MB 阈值触发 compact
-        new DbCompactHook(2L * 1024 * 1024).compactIfNeeded("test", url);
+        new DbCompactHook(2L * 1024 * 1024).compactIfNeeded("test", url, "sa", "");
         long after = Files.size(dbFile);
 
         // 4. 断言: 文件显著收缩(至少减半), 剩余 600 行数据完好
@@ -76,7 +76,7 @@ class DbCompactHookTest {
         }
         long before = Files.size(dbFile);
         // 阈值 8G(高于默认4G) — 不触发
-        new DbCompactHook(8L * 1024 * 1024 * 1024).compactIfNeeded("test", url);
+        new DbCompactHook(8L * 1024 * 1024 * 1024).compactIfNeeded("test", url, "sa", "");
         assertEquals(before, Files.size(dbFile), "未超阈值时文件不应变化");
     }
 }
