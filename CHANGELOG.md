@@ -1,6 +1,24 @@
 # Changelog — 架构演进轮次
 
-> 最后更新: 2026-08-25 | jujin-agent v0.0.21
+> 最后更新: 2026-09-06 | jujin-agent v0.0.25
+
+---
+
+## v0.0.25 — freeway 1.5.0 升级 + 磁盘优化（2026-09-06）
+
+- **freeway 依赖升级**: 父 POM `freeway-parent` 1.3.8 → **1.5.0**、freeway 依赖 1.3.8 → **1.5.0**（Central release）
+- **API 适配**: `AppConfig.asMap()` → `AppConfig.snapshot()`（1.5.0 API 重命名）
+- **H2 数据库压缩**: 手动执行 `SHUTDOWN COMPACT`，fundamentals 7.6GB → 2.2GB（-71%），market 505MB → 276MB（-45%），总计 **8.1GB → 2.5GB（节省 5.6GB）**
+- **压缩阈值下调**: `agent.db.compact-threshold-mb` 默认 8192 → **4096**（4GB），更积极触发自动压缩
+- **评分缓存自动清理**: 新增 `ScoringSignalProvider.cleanStaleCache()`，保存新缓存时自动清理旧版本和过期文件（默认保留 7 天），可配 `agent.cache.max-days`
+- **缓存清理效果**: `outputs/batch/cache/` 从 11GB 清理至 0（9093 个缓存文件删除）
+- **版本号 0.0.21 → 0.0.25**: 根 POM + 5 子模块、CLI `Fa.java @Command(version)`、前端 package.json/lock、文档版本头
+
+### freeway 1.5.0 主要变更
+- **命名规则定稿**: `XDefault` vs `XImpl` 命名规则确立——外部可替换的默认实现定名 `XDefault`，其余定名 `XImpl`
+- **freeway-cloud 安全增强**: CLASS 通道入站默认拒绝、hello-first 握手
+- **SymbolSource 新增 `resolve(SymbolSpec)` 默认方法**: 向后兼容，取代两段式样板
+- **包结构收紧**: 内部类型可见性变更，HTTP engine 21 个类型降 package-private
 
 ---
 

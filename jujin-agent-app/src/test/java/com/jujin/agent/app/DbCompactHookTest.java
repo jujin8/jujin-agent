@@ -75,7 +75,7 @@ class DbCompactHookTest {
             st.execute("INSERT INTO t VALUES (1)");
         }
         long before = Files.size(dbFile);
-        // 阈值 8G — 不触发
+        // 阈值 8G(高于默认4G) — 不触发
         new DbCompactHook(8L * 1024 * 1024 * 1024).compactIfNeeded("test", url);
         assertEquals(before, Files.size(dbFile), "未超阈值时文件不应变化");
     }

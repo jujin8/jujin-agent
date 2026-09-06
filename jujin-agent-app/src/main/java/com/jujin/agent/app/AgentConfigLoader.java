@@ -61,12 +61,12 @@ public final class AgentConfigLoader implements ConfigLoader {
         // Merge: jsonConfig (lowest) → standard (highest wins)
         Map<String, String> merged = new LinkedHashMap<>();
         merged.putAll(jsonConfig);
-        merged.putAll(standard.asMap());
+        merged.putAll(standard.snapshot());
 
         // Complete api keys via the full cascade so @Value covers FREEWAY_/DEEPSEEK variants too.
         // 优先级修复：若更高优先级（application.*/profiles/CLI）已提供该键，绝不覆盖 —
         // 旧实现无条件 put，会把 CLI/application.properties 提供的 key 用低优先级值覆盖。
-        var standardMap = standard.asMap();
+        var standardMap = standard.snapshot();
         for (String key : API_KEYS) {
             if (standardMap.containsKey(key)) continue;
             String v = "LLM_API_KEY".equals(key)

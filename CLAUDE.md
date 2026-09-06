@@ -49,7 +49,7 @@ DIAGNOSIS_RISK_ROUNDS=2          # 风险辩论轮数
 
 ## 架构总览
 
-五个 Maven 模块（含根 POM 共 6 个 reactor 工程），包路径 `com.jujin.agent.*`（父 POM: `com.jujin8.freeway:freeway-parent:1.3.8`，freeway 依赖 `1.3.8`，均为 Central 正式版）：
+五个 Maven 模块（含根 POM 共 6 个 reactor 工程），包路径 `com.jujin.agent.*`（父 POM: `com.jujin8.freeway:freeway-parent:1.5.0`，freeway 依赖 `1.5.0`，均为 Central 正式版）：
 
 | 模块 | 文件数 | 职责 |
 |---|---|---|

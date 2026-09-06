@@ -55,10 +55,10 @@ public final class AppModule implements ModuleEx {
 
         // ── H2 库空洞回收: 启动早期(连接池建连前)对超过阈值的库执行 SHUTDOWN COMPACT ──
         // MVStore 覆盖写不收缩文件,因子全市场重算可把库膨胀到 10 倍以上(实测 27G→2.3G);
-        // 阈值可配 agent.db.compact-threshold-mb(默认 8192)。注册在 AppModule 首位,
+        // 阈值可配 agent.db.compact-threshold-mb(默认 4096)。注册在 AppModule 首位,
         // 确保先于 freeway.db.migration 执行 — 此时无活跃连接, compact 无冲突。
         binder.contribute(RuntimeHook.class).add("app.db.compact",
-            new DbCompactHook(intConfig("agent.db.compact-threshold-mb", 8192) * 1048576L));
+            new DbCompactHook(intConfig("agent.db.compact-threshold-mb", 4096) * 1048576L));
 
         // ── User profile ─────────────────────────────────────
         binder.bind(com.jujin.agent.profile.UserProfileStore.class).to(com.jujin.agent.profile.UserProfileStore.class);

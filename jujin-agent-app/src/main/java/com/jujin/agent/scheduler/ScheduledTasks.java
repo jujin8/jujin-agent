@@ -139,7 +139,7 @@ public final class ScheduledTasks {
 
     /** H2 库空洞提示: MVStore 运行期无法在线回收, 超阈值时由下次启动的 DbCompactHook 自动收缩。 */
     private static void dbBloatWarn(java.nio.file.Path root) {
-        long thresholdMb = Long.parseLong(cfg("agent.db.compact-threshold-mb", "8192"));
+        long thresholdMb = Long.parseLong(cfg("agent.db.compact-threshold-mb", "4096"));
         for (var dbFile : new String[] {StoragePaths.STORE_FUNDAMENTALS + ".mv.db",
                                         StoragePaths.STORE_MARKET + ".mv.db"}) {
             var f = root.resolve(dbFile).toFile();

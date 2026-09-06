@@ -6,10 +6,10 @@
     <parent>
         <groupId>com.jujin8.freeway</groupId>
         <artifactId>jujin-agent</artifactId>
-        <version>0.0.21</version>
+        <version>0.0.25</version>
     </parent>
     <artifactId>jujin-agent-cli</artifactId>
-    <version>0.0.21</version>
+    <version>0.0.25</version>
     <name>jujin-agent :: CLI</name>
     <description>CLI for jujin-agent — terminal stock analysis tool</description>
 

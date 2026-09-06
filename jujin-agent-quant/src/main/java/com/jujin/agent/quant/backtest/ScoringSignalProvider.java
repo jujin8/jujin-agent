@@ -160,6 +160,9 @@ public class ScoringSignalProvider implements SignalProvider {
     private volatile LocalDate scoreCacheDate;
     private volatile List<StockScore> scoreCache;
 
+    /** 缓存保留天数，超过该天数的旧版本缓存会被清理。可配 agent.cache.max-days（默认 7）。 */
+    private final int cacheMaxDays;
+
     /** 基本面查询缓存（跨刷新复用）：key = code|yyyy-MM（财报发布滞后 90 天，月内不变）。 */
     private final java.util.Map<String, List<String>> fundCache = new ConcurrentHashMap<>();
 
@@ -191,6 +194,8 @@ public class ScoringSignalProvider implements SignalProvider {
         this.precomputedStore = precomputedStore;
         this.marketStore = marketStore;
         this.factorEngine = factorEngine;
+        this.cacheMaxDays = Integer.parseInt(
+            System.getProperty("agent.cache.max-days", "7"));
     }
 
 
@@ -324,7 +329,7 @@ public class ScoringSignalProvider implements SignalProvider {
         return null;
     }
 
-    /** 将评分结果写入磁盘。 */
+    /** 将评分结果写入磁盘，并清理旧版本缓存。 */
     private void saveToDisk(LocalDate date, List<StockScore> scores) {
         if (appDir == null || scores.isEmpty()) return;
         try {
@@ -340,9 +345,96 @@ public class ScoringSignalProvider implements SignalProvider {
             java.nio.file.Files.writeString(file, sb.toString(),
                 java.nio.file.StandardOpenOption.CREATE, java.nio.file.StandardOpenOption.TRUNCATE_EXISTING);
             LOG.info("磁盘缓存写入: {} 只股票 @{}", scores.size(), date);
+            // 保存成功后清理旧缓存
+            cleanStaleCache(dir, date);
         } catch (Exception e) {
             LOG.warn("写入磁盘缓存失败 @{}: {}", date, e.getMessage());
         }
+    }
+
+    /**
+     * 清理过期和同日期旧版本缓存。
+     * <p>策略:
+     * <ul>
+     *   <li>删除超过 {@link #cacheMaxDays} 天的所有缓存文件</li>
+     *   <li>对于当前日期，只保留最新版本的缓存（删除同日期旧版本）</li>
+     * </ul>
+     */
+    private void cleanStaleCache(java.nio.file.Path dir, LocalDate currentDate) {
+        try (var stream = java.nio.file.Files.list(dir)) {
+            var files = stream
+                .filter(p -> p.toString().endsWith(".jsonl"))
+                .toList();
+            var today = LocalDate.now();
+            int deletedCount = 0;
+            long freedBytes = 0;
+
+            // 按日期分组，找出每个日期的最新版本文件
+            var latestByVersion = new HashMap<String, java.nio.file.Path>();
+            var oldFiles = new ArrayList<java.nio.file.Path>();
+
+            for (var file : files) {
+                String fileName = file.getFileName().toString();
+                // 解析日期: scores-2026-09-06-*.jsonl
+                if (!fileName.startsWith("scores-")) continue;
+                String dateStr = fileName.substring(7, 17); // 2026-09-06
+                LocalDate fileDate;
+                try {
+                    fileDate = LocalDate.parse(dateStr);
+                } catch (Exception e) {
+                    continue;
+                }
+
+                // 超过保留天数的文件直接删除
+                if (fileDate.isBefore(today.minusDays(cacheMaxDays))) {
+                    long size = java.nio.file.Files.size(file);
+                    java.nio.file.Files.delete(file);
+                    deletedCount++;
+                    freedBytes += size;
+                    continue;
+                }
+
+                // 对于当前日期，只保留最新版本
+                if (fileDate.equals(currentDate)) {
+                    String version = extractVersion(fileName);
+                    var existing = latestByVersion.get(version);
+                    if (existing == null) {
+                        latestByVersion.put(version, file);
+                    } else {
+                        // 删除旧版本（按文件修改时间比较）
+                        if (java.nio.file.Files.getLastModifiedTime(file)
+                                .compareTo(java.nio.file.Files.getLastModifiedTime(existing)) > 0) {
+                            // current is newer, delete existing
+                            long size = java.nio.file.Files.size(existing);
+                            java.nio.file.Files.delete(existing);
+                            deletedCount++;
+                            freedBytes += size;
+                            latestByVersion.put(version, file);
+                        } else {
+                            // existing is newer, delete current
+                            long size = java.nio.file.Files.size(file);
+                            java.nio.file.Files.delete(file);
+                            deletedCount++;
+                            freedBytes += size;
+                        }
+                    }
+                }
+            }
+
+            if (deletedCount > 0) {
+                LOG.info("缓存清理: 删除 {} 个文件, 释放 {} MB", deletedCount, freedBytes / 1048576);
+            }
+        } catch (Exception e) {
+            LOG.debug("缓存清理失败: {}", e.getMessage());
+        }
+    }
+
+    /** 从文件名提取版本标识（最后的 .jsonl 前的部分）。 */
+    private static String extractVersion(String fileName) {
+        // scores-2026-09-06-aigu-v3-xxx.jsonl → v3-xxx
+        int lastDash = fileName.lastIndexOf('-');
+        if (lastDash < 0) return "";
+        return fileName.substring(lastDash + 1).replace(".jsonl", "");
     }
 
     /** 从 JSON 对象反序列化 StockScore，兼容 BatchScoringService 格式。 */

@@ -23,7 +23,7 @@ import org.slf4j.LoggerFactory;
  * <ul>
  *   <li>在<b>启动早期</b>执行 — 此时连接池尚未建立连接(freeway.db.migration 之前),
  *       SHUTDOWN COMPACT 不会撞上活跃会话;收缩后后续连接直接打开新文件。</li>
- *   <li>仅当文件大小超过阈值(默认 8G,可配 {@code agent.db.compact-threshold-mb})才执行,
+ *   <li>仅当文件大小超过阈值(默认 4G,可配 {@code agent.db.compact-threshold-mb})才执行,
  *       正常体量启动零开销。</li>
  *   <li>失败仅告警不阻断启动 — 收缩是磁盘优化,不是正确性依赖。</li>
  *   <li>运行期空洞无法在线回收(H2 限制),由 cleanup 任务检测并提示,下次重启自动收缩。</li>
@@ -33,7 +33,7 @@ public final class DbCompactHook implements RuntimeHook {
 
     private static final Logger LOG = LoggerFactory.getLogger(DbCompactHook.class);
 
-    /** 超过该字节数的库文件在启动时执行 compact(默认 8G,可配 agent.db.compact-threshold-mb)。 */
+    /** 超过该字节数的库文件在启动时执行 compact(默认 4G,可配 agent.db.compact-threshold-mb)。 */
     private final long thresholdBytes;
 
     public DbCompactHook(long thresholdBytes) {

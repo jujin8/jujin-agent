@@ -79,6 +79,10 @@ mvn -pl jujin-agent-app exec:java -Dexec.mainClass=com.jujin.agent.app.AgentApp
 
 **URL 参数**(两库对齐):`AUTO_SERVER=TRUE`(允许 h2 shell/DBeaver 跨进程查看)、`DB_CLOSE_DELAY=-1`(池空闲销毁与直连关闭竞态下保持库打开)、`MODE=MySQL`、`TRACE_LEVEL_FILE=0`(关闭文件 trace,默认会写 `*.trace.db` 残留)、`LOCK_TIMEOUT=10000`(并发写锁等待放宽,默认 2000ms 高峰易超时)、`WRITE_DELAY=1000`(批量写减半 fsync,数据可重采/重算,1s 崩溃窗口可接受)。页面缓存按库:业务库 `CACHE_SIZE=32768`(32MB,含 10.8 万行因子)、回测快照 `CACHE_SIZE=65536`(64MB,读密集)。
 
+**磁盘压缩**: H2 MVStore 对覆盖写/删除不收缩文件，因子预计算全市场重算可膨胀至逻辑数据 10 倍以上。应用启动时自动检测并压缩：
+- 阈值: `agent.db.compact-threshold-mb`（默认 **4096**，即 4GB）
+- 手动压缩: 停止应用后执行 `java -cp h2.jar org.h2.tools.RunScript -url "jdbc:h2:file:~/.jujin-agent/store/fundamentals;AUTO_SERVER=TRUE" -script compact.sql`（脚本内容: `SHUTDOWN COMPACT;`）
+
 连接池参数两库共用同一组键(主库由框架 DbModule 消费,快照库由 AppModule 读取):
 
 | 配置项 | 作用 | 默认 |
@@ -122,6 +126,19 @@ com.jujin.agent.quant.backtest.level = FINE
 | 配置项 | 作用 | 默认 |
 |---|---|---|
 | `FA_API_URL` | CLI 连接后端的地址 | `http://localhost:8080/api` |
+
+### 7. 缓存清理
+
+评分缓存（`outputs/batch/cache/`）在每次写入新缓存时自动清理：
+
+| 配置项 | 作用 | 默认 |
+|---|---|---|
+| `agent.cache.max-days` | 缓存保留天数，超过该天数的旧文件自动删除 | `7` |
+| `agent.db.compact-threshold-mb` | H2 数据库压缩阈值（MB），超过时启动自动压缩 | `4096` |
+
+**清理策略**：
+- 删除超过 `cacheMaxDays` 天的所有缓存文件
+- 对于当前日期，只保留最新版本的缓存（删除同日期旧版本）
 
 ---
 
