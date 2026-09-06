@@ -27,3 +27,8 @@ dependency-reduced-pom.xml
 reasonix.toml
 auto
 /store/
+
+# runtime data (market data, temp files, PID)
+.tmp/
+market/
+runtime/
