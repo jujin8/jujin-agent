@@ -19,7 +19,8 @@ import java.util.*;
  * 检查该节点声明的 produced keys 是否已写入（非 null），
  * 以及该节点声明的 consumed keys 在上游是否可用。
  *
- * <p>系统注入的 KEY（CODE, MARKET, NAME, LISTENER 等）始终可用，不在 consumed 中声明。
+ * <p>系统注入的 KEY（CODE, MARKET, LISTENER, MODE 等）始终可用，不在 consumed 中声明；
+ * collect 写入的派生数据（NAME/BARS/STOCK 系列/DATA 系列）归 core:collect 产出，必须声明。
  * 动态节点（辩论轮次 bull_N/bear_N、风险轮次 risk_agg_N/risk_con_N/risk_neu_N）
  * 通过 {@link #nodeContract(String)} 动态推导 key 模式。
  *
@@ -37,13 +38,13 @@ public final class PipelineContract {
     private static volatile Mode mode = Mode.WARN;
 
 
-    /** 系统注入的 KEY — 由 runGraph 写入，非 DAG 节点产出，始终可用。 */
+    /** 系统注入的 KEY — 由 runGraph 写入，非 DAG 节点产出，始终可用。
+     * 注意：collect 写入的派生数据（NAME/BARS/STOCK 系列/DATA 系列）不在此列 —
+     * 它们归 core:collect 产出声明，缺失必须被校验发现。 */
     public static final Set<String> SYSTEM_KEYS = Set.of(
-        KEY.CODE, KEY.MARKET, KEY.NAME, KEY.LISTENER,
+        KEY.CODE, KEY.MARKET, KEY.LISTENER,
         KEY.MODE, KEY.BACKTEST_DATE,
-        KEY.INVEST_STYLE_CTX, KEY.INVEST_STYLE_ID,
-        KEY.STOCK_IDENTITY, KEY.STOCK_INFO,
-        KEY.BARS, KEY.DATA_SESSION, KEY.DATA_STORE);
+        KEY.INVEST_STYLE_CTX, KEY.INVEST_STYLE_ID);
 
     // ═══════════════════════════════════════════════════════════════
     // 第一层：静态 produced / consumed 映射
@@ -56,14 +57,15 @@ public final class PipelineContract {
     public static Map<String, Set<String>> produced() {
         var m = new LinkedHashMap<String, Set<String>>();
 
-        // ── 数据采集 ──
+        // ── 数据采集 ──（含 NodeOutput.put 的 collect 展示键）
         m.put("core:collect", Set.of(
             KEY.NAME, KEY.BARS, KEY.STOCK_IDENTITY, KEY.STOCK_INFO,
             KEY.VOLATILITY_METRICS, KEY.TECHNICAL_SUMMARY,
             KEY.WEEKLY_SUMMARY, KEY.MONTHLY_SUMMARY,
             KEY.QUOTE_PE, KEY.QUOTE_PE_TTM, KEY.QUOTE_PB,
             KEY.AIGU_FACTOR_DATA,
-            KEY.DATA_SESSION, KEY.DATA_STORE));
+            KEY.DATA_SESSION, KEY.DATA_STORE,
+            KEY.summary("collect"), KEY.sentiment("collect")));
 
         // ── 7 位分析师 ──
         for (var a : AnalystRegistry.ALL) {
@@ -83,31 +85,41 @@ public final class PipelineContract {
             m.put("analyst:" + shortName, Collections.unmodifiableSet(keys));
         }
 
-        // ── 核心节点 ──
+        // ── 核心节点 ──（含各节点经 NodeOutput.put 写入的 summary/sentiment，
+        //  completeness 门控按 nodeId 读取；漏声明会导致每次启动"无生产者"误报）
         m.put("core:quality_gate", Set.of(
-            KEY.QUALITY_SUMMARY, KEY.QUALITY_FAILURE_COUNT));
+            KEY.QUALITY_SUMMARY, KEY.QUALITY_FAILURE_COUNT,
+            KEY.summary("quality_gate"), KEY.sentiment("quality_gate")));
         m.put("core:manager", Set.of(
-            KEY.THESIS, KEY.THESIS_CONFLICTS));
+            KEY.THESIS, KEY.THESIS_CONFLICTS,
+            KEY.summary("manager"), KEY.sentiment("manager")));
         m.put("core:assumptions", Set.of(
-            KEY.ASSUMPTIONS, KEY.ASSUMPTION_RISKS));
+            KEY.ASSUMPTIONS, KEY.ASSUMPTION_RISKS,
+            KEY.summary("assumptions"), KEY.sentiment("assumptions")));
         m.put("core:catalyst", Set.of(
-            KEY.CATALYST_EVENTS, KEY.CATALYST_NEAR_TERM_WATCH));
+            KEY.CATALYST_EVENTS, KEY.CATALYST_NEAR_TERM_WATCH,
+            KEY.summary("catalyst"), KEY.sentiment("catalyst")));
         m.put("core:plan", Set.of(
             KEY.INVESTMENT_PLAN,
             KEY.LLM_PLAN_ENTRY_RANGE, KEY.LLM_PLAN_STOP_LOSS,
             KEY.LLM_PLAN_TARGET, KEY.LLM_PLAN_HORIZON,
-            KEY.LLM_PLAN_RISK_REWARD, KEY.LLM_PLAN_CATALYSTS));
-        m.put("core:trader", Set.of(KEY.TRADER_PLAN));
+            KEY.LLM_PLAN_RISK_REWARD, KEY.LLM_PLAN_CATALYSTS,
+            KEY.summary("plan"), KEY.sentiment("plan")));
+        m.put("core:trader", Set.of(
+            KEY.TRADER_PLAN,
+            KEY.summary("trader"), KEY.sentiment("trader")));
         m.put("core:neutral_debate", Set.of(
             KEY.NEUTRAL_NET_TILT, KEY.NEUTRAL_STRONGER_SIDE,
             KEY.NEUTRAL_AGREEMENT, KEY.NEUTRAL_DISAGREEMENT,
             KEY.NEUTRAL_BULL_STRONGEST, KEY.NEUTRAL_BEAR_STRONGEST,
             KEY.NEUTRAL_BLIND_SPOTS, KEY.NEUTRAL_ADVICE,
-            KEY.NEUTRAL_CONFIDENCE));
+            KEY.NEUTRAL_CONFIDENCE,
+            KEY.summary("neutral_debate"), KEY.sentiment("neutral_debate")));
         m.put("core:observer", Set.of(
             KEY.OBSERVER_INSIGHT, KEY.OBSERVER_INVERSION,
             KEY.OBSERVER_FLAWS, KEY.OBSERVER_PRINCIPLES,
-            KEY.OBSERVER_QUALITY, KEY.OBSERVER_ADVICE));
+            KEY.OBSERVER_QUALITY, KEY.OBSERVER_ADVICE,
+            KEY.summary("observer"), KEY.sentiment("observer")));
         m.put("core:pm", Set.of(
             KEY.PM_DECISION, KEY.PM_CONFIDENCE,
             KEY.PM_REASONING, KEY.PM_POSITION,
@@ -122,36 +134,41 @@ public final class PipelineContract {
      * 消费者：节点 marker → 从 FlowContext 读取的 KEY。
      * 仅包含数据依赖（非系统注入 KEY）。
      * 动态辩论/风险节点由 {@link #nodeContract(String)} 处理。
+     *
+     * <p>注意：分析师首选 {@code DATA_SESSION/DATA_STORE} 现查（core:collect 写入），
+     * {@code CAT_*} 只是无会话时的遗留回退（现无生产者）——契约只声明主路径，
+     * 否则启动/运行时满屏"无生产者"误报，掩盖真问题。
      */
     public static Map<String, Set<String>> consumed() {
         var m = new LinkedHashMap<String, Set<String>>();
 
         // ── 数据采集（读系统注入）─ 无数据依赖
 
-        // ── 7 位分析师 ── 各自读不同的数据分类
+        // ── 7 位分析师 ── 首选 DATA 会话现查，各自再读 collect 的派生数据
         m.put("analyst:market", Set.of(
+            KEY.DATA_SESSION, KEY.DATA_STORE,
             KEY.BARS, KEY.TECHNICAL_SUMMARY,
             KEY.WEEKLY_SUMMARY, KEY.MONTHLY_SUMMARY,
             KEY.STOCK_IDENTITY, KEY.STOCK_INFO));
         m.put("analyst:fundamentals", Set.of(
+            KEY.DATA_SESSION, KEY.DATA_STORE,
             KEY.TECHNICAL_SUMMARY,
             KEY.QUOTE_PE, KEY.QUOTE_PE_TTM, KEY.QUOTE_PB,
-            KEY.CAT_FUNDAMENTALS, KEY.CAT_CONTEXT,
             KEY.STOCK_IDENTITY, KEY.STOCK_INFO));
         m.put("analyst:sentiment", Set.of(
-            KEY.CAT_NEWS, KEY.CAT_SENTIMENT,
+            KEY.DATA_SESSION, KEY.DATA_STORE,
             KEY.STOCK_IDENTITY, KEY.STOCK_INFO));
         m.put("analyst:news", Set.of(
-            KEY.CAT_NEWS,
+            KEY.DATA_SESSION, KEY.DATA_STORE,
             KEY.STOCK_IDENTITY, KEY.STOCK_INFO));
         m.put("analyst:policy", Set.of(
-            KEY.CAT_NEWS, KEY.CAT_CONTEXT,
+            KEY.DATA_SESSION, KEY.DATA_STORE,
             KEY.STOCK_IDENTITY, KEY.STOCK_INFO));
         m.put("analyst:lockup", Set.of(
-            KEY.CAT_NEWS, KEY.CAT_POLICY,
+            KEY.DATA_SESSION, KEY.DATA_STORE,
             KEY.STOCK_IDENTITY, KEY.STOCK_INFO));
         m.put("analyst:hot_money", Set.of(
-            KEY.CAT_FLOW, KEY.CAT_NEWS, KEY.CAT_CONTEXT,
+            KEY.DATA_SESSION, KEY.DATA_STORE,
             KEY.STOCK_IDENTITY, KEY.STOCK_INFO));
 
         // ── 质量闸 ── 读所有分析师的 summary
@@ -178,16 +195,18 @@ public final class PipelineContract {
 
         // ── 催化事件 ──
         m.put("core:catalyst", Set.of(
-            KEY.THESIS, KEY.CAT_FUNDAMENTALS,
+            KEY.DATA_SESSION, KEY.DATA_STORE,
+            KEY.THESIS,
             KEY.STOCK_IDENTITY, KEY.STOCK_INFO));
 
         // ── 中立方裁判 ── 读所有辩论产出
         m.put("core:neutral_debate", Set.of(
             KEY.THESIS, KEY.QUALITY_SUMMARY));
 
-        // ── 观察员 ── 读辩论 + 中立 + 计划 + 交易方案
+        // ── 观察员 ── 读辩论 + 中立（投资计划/交易方案是可选上下文：
+        //  observer 在 plan/trader 之前运行，声明 consumed 会导致每次 full 诊断误报）
         m.put("core:observer", Set.of(
-            KEY.THESIS, KEY.INVESTMENT_PLAN, KEY.TRADER_PLAN,
+            KEY.THESIS,
             KEY.BARS, KEY.TECHNICAL_SUMMARY,
             KEY.AIGU_FACTOR_DATA));
 
@@ -360,6 +379,32 @@ public final class PipelineContract {
         };
     }
 
+    /**
+     * 终端节点 — 产出被图外消费（结果组装/记忆/事件/SSE），无下游 marker。
+     * "produced 无下游消费者"检查对它们恒误报，予以豁免。
+     */
+    private static final Set<String> TERMINAL_MARKERS = Set.of("core:pm");
+
+    /**
+     * 仅 full 模式产出的 key 全集（辩论/风险/中立/观察员/催化）。
+     * light/medium 下这些 key 缺失属正常执行裁剪，非管线破损。
+     */
+    public static Set<String> fullOnlyKeys() {
+        var s = new HashSet<String>();
+        for (var m : List.of("core:neutral_debate", "core:observer", "core:catalyst")) {
+            s.addAll(nodeContract(m).produces());
+        }
+        for (int r = 0; r < 10; r++) {
+            for (var side : List.of("bull", "bear")) {
+                s.addAll(nodeContract("debate:" + side + "_" + r).produces());
+            }
+            for (var stance : List.of("agg", "con", "neu")) {
+                s.addAll(nodeContract("risk:" + stance + "_" + r).produces());
+            }
+        }
+        return Collections.unmodifiableSet(s);
+    }
+
     // ═══════════════════════════════════════════════════════════════
     // 第一层校验：启动时拓扑完整性
     // ═══════════════════════════════════════════════════════════════
@@ -394,8 +439,9 @@ public final class PipelineContract {
                 }
             }
 
-            // 检查 produced key 是否有 consumer（排除仅有 system keys 的节点）
-            if (!c.produces().isEmpty()) {
+            // 检查 produced key 是否有 consumer（排除仅有 system keys 的节点；
+            // 终端节点 core:pm 的产出被图外消费，豁免）
+            if (!c.produces().isEmpty() && !TERMINAL_MARKERS.contains(marker)) {
                 boolean hasConsumer = false;
                 for (var otherMarker : activeMarkers) {
                     if (otherMarker.equals(marker)) continue;
@@ -442,6 +488,11 @@ public final class PipelineContract {
         if (currentMode == Mode.QUIET) return;
 
         var contract = nodeContract(marker);
+        // 模式感知：非 full 模式下 full-only key 缺失是执行裁剪而非破损，跳过；
+        // 回测模式下 QUOTE_* 本来就没有（DataAssembler 按设计跳过报价抓取），同样跳过。
+        boolean fullMode = "full".equals(ctx.<String>getAs(KEY.MODE));
+        boolean backtest = ctx.getAs(KEY.BACKTEST_DATE) != null;
+        Set<String> fullOnly = fullMode ? Set.of() : fullOnlyKeys();
 
         // 检查 produced keys — 节点完成后应已写入
         for (var key : contract.produces()) {
@@ -460,6 +511,9 @@ public final class PipelineContract {
         // 检查 consumed keys — 上游数据应可用
         for (var key : contract.consumes()) {
             if (SYSTEM_KEYS.contains(key)) continue; // 系统注入始终可用
+            if (!fullMode && fullOnly.contains(key)) continue; // 非 full 裁剪，非破损
+            if (backtest && (KEY.QUOTE_PE.equals(key)
+                    || KEY.QUOTE_PE_TTM.equals(key) || KEY.QUOTE_PB.equals(key))) continue; // 回测无报价
             if (ctx.get(key) == null) {
                 String msg = "[PipelineContract] {} consumes '{}' but upstream data is missing";
                 switch (currentMode) {

@@ -19,7 +19,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
-@Command(name = "fa", version = "0.1.0",
+@Command(name = "fa", version = "0.1.1",
          description = "jujin-agent CLI — multi-market stock analysis",
          subcommands = {
              Fa.Diagnose.class, Fa.Quote.class, Fa.KLine.class,
@@ -812,9 +812,9 @@ public class Fa implements Runnable {
         int topN = 5;
         @CommandLine.Option(names = {"--latest"}, description = "查看最近策略回测结果")
         boolean latest;
-        @CommandLine.Option(names = {"--timing5"}, description = "择时满仓阈值 (预留，暂不生效)")
+        @CommandLine.Option(names = {"--timing5"}, description = "择时满仓阈值 (默认 75；aigu/value 策略豁免择时)")
         int timing5 = 75;
-        @CommandLine.Option(names = {"--timing3"}, description = "择时半仓阈值 (预留，暂不生效)")
+        @CommandLine.Option(names = {"--timing3"}, description = "择时半仓阈值 (默认 60；aigu/value 策略豁免择时)")
         int timing3 = 60;
         @CommandLine.Option(names = {"--timing1"}, description = "择时谨慎阈值 (默认 45)")
         int timing1 = 45;

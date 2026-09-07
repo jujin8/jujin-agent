@@ -118,10 +118,7 @@ public final class ApiSupport {
      * （并行分支错误收集），走 cause 链判定，两者都覆盖。
      */
     public static boolean isClientGone(Throwable e) {
-        for (var t = e; t != null; t = t.getCause()) {
-            if (t instanceof ClientDisconnectedException) return true;
-        }
-        return false;
+        return ClientDisconnectedException.causedBy(e);
     }
 
     /** 业务校验失败 — 抛 400（统一错误响应，不泄漏内部信息）。 */

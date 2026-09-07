@@ -253,10 +253,14 @@ public final class PortfolioManagerImpl implements PortfolioManager {
     // ═══════════════════════════════════════════════════════════════
 
     /**
-     * 市场状态 → 入场资金倍率（价值逆向专用, contrarian=true 时生效）。
-     * <p>逆向曲线: 跌得越多买得越多 — 弱市不减量(估值更便宜正是买入时),
-     * 极端恐慌 1.5x 重仓抄底。原 U 形(弱市 0.5 保命)是趋势策略逻辑,
-     * 对"越跌越买"的价值策略自相矛盾。
+     * 市场状态 → 入场资金倍率（价值逆向专用, contrarian=true 时生效，
+     * 仅作用于<b>新开仓</b>规模；存量持仓的越跌越买由三档加仓独立执行，不看择时）。
+     *
+     * <p>形状是杠铃（barbell），不是单调递增 —— 以本实现为准：
+     * 平静/慢牛（score≥40）1.0x 正常部署；轻度恐慌（20~40 或回撤 15%~25%）0.75x
+     * 收敛新仓（下跌 early，子弹留给确认后的加仓档）；极端恐慌（score&lt;20 或回撤
+     * &gt;25%）1.5x 重仓抄底。20/40 与回撤 15%/25% 分界存在跳变，timingScore 在
+     * 分界附近震荡时新仓规模会 0.75x↔1.5x 跳档（有界，不影响存量）。
      */
     static double deployMultiplier(MarketSnapshot snapshot) {
         double score = snapshot.timingScore();
@@ -422,6 +426,16 @@ public final class PortfolioManagerImpl implements PortfolioManager {
             double fee = feeModel.calc(additionalInvest, true);
             additionalInvest -= fee;
             if (additionalInvest > availableCash()) additionalInvest = availableCash();
+            // 单票上限钳制（与新仓一致）：三档越跌越买按底仓倍数滚加时，
+            // 加仓后市值不得超过 2×singleMaxPct × NAV，否则单票滚成巨仓集中度失控。
+            // 系数取 2× 而非 1× 的理由：A/B 实测 1×（+25.35%/夏普0.31）相对无约束
+            // （+119.82%/夏普0.9）腰斩过狠 —— 越跌越买的复利恰是价值策略的收益主体；
+            // 2× 只截极端肥尾，保留正常加仓空间。见基线记录。
+            if (singleMaxPct < 1.0) {
+                double room = 2 * singleMaxPct * nav() - pos.marketValue();
+                if (room <= 0) return;
+                if (additionalInvest > room) additionalInvest = room;
+            }
             if (additionalInvest <= 0) return;
             double newShares = additionalInvest / price;
             double newAvgCost = (pos.avgCost() * pos.shares() + price * newShares) / (pos.shares() + newShares);

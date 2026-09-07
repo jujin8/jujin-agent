@@ -5,6 +5,7 @@ import com.jujin.agent.data.Market;
 import com.jujin.agent.data.StockIdentity;
 import com.jujin.agent.data.FundamentalsRefreshService;
 import com.jujin.agent.data.DatedLine;
+import com.jujin.agent.data.db.AdjFactorStore;
 import com.jujin.agent.data.db.FinDataStore;
 import com.jujin.agent.data.db.KlineStore;
 import com.jujin.freeway.ioc.annotation.Inject;
@@ -63,14 +64,17 @@ public final class FactorEngine {
     private final KlineStore klineStore;
     private final FinDataStore finDataStore;
     private final FundamentalsRefreshService fundamentalsRefreshService;
+    private final AdjFactorStore adjFactorStore;
 
     @Inject
     public FactorEngine(KlineStore klineStore,
                         FinDataStore finDataStore,
-                        FundamentalsRefreshService fundamentalsRefreshService) {
+                        FundamentalsRefreshService fundamentalsRefreshService,
+                        AdjFactorStore adjFactorStore) {
         this.klineStore = klineStore;
         this.finDataStore = finDataStore;
         this.fundamentalsRefreshService = fundamentalsRefreshService;
+        this.adjFactorStore = adjFactorStore;
     }
 
     /**
@@ -107,10 +111,90 @@ public final class FactorEngine {
                 volArr[i] = b.volume();
                 dayArr[i] = b.date().toEpochDay();
             }
+            // 量能股本口径对齐（送转前后股数口径不一，见 rescaleVolumeToSplit）
+            volArr = rescaleVolumeToSplit(stock.code(), volArr, dayArr, m, asOf);
             stats = WindowStats.scan(closeArr, highArr, lowArr, volArr, m);
         }
         return computeWithData(stock, asOf, stats, closeArr, highArr, lowArr, volArr, dayArr,
+            rawCloseAt(stock.code(), asOf.minusDays(LOOKBACK_CALENDAR_DAYS), asOf),
             parseFundLines(fundLines));
+    }
+
+    /**
+     * 送转跳变判定比：单次除权因子跳变超 15% 视为股数变动（10送1.5 及以上）。
+     * 纯现金分红（A 股股息率极少超 10%）不动 —— 多数股票恒返回原数组，无影响。
+     */
+    private static final double SPLIT_JUMP_RATIO = 1.15;
+
+    /**
+     * 把窗口内量能缩放到 asOf 日股本口径。
+     *
+     * <p>背景：K 线前复权只缩放 OHLC，volume 恒为当时股数口径；送股/转增后股数
+     * 翻倍，VOLUME/ACCUMULATION/放量类因子会看到虚假放量突破。纯现金分红不改股数，
+     * 不参与缩放。实现：从复权变化点还原单次跳变比，只对送转级跳变之后 bar 之前
+     * 的量能按累计送转比放大。无送转返回原数组（零分配、零浮点扰动）。
+     *
+     * @param code      股票代码
+     * @param vol       窗口量能（与 dayEpochs 对齐，会被原地修改或整体返回）
+     * @param dayEpochs bar 日期（epoch day，升序）
+     * @param n         有效长度
+     * @param asOf      诊断基准日（只考虑 ≤asOf 的跳变）
+     * @return 缩放后的量能（无送转时返回原数组）
+     */
+    private double[] rescaleVolumeToSplit(String code, double[] vol, long[] dayEpochs, int n,
+                                          LocalDate asOf) {
+        final java.util.List<AdjFactorStore.FactorPoint> pts;
+        try {
+            pts = adjFactorStore.points(code);
+        } catch (Exception e) {
+            return vol;
+        }
+        if (pts.isEmpty()) return vol;
+        // 收集 ≤asOf 的送转跳变（日期升序）：单次比 = 相邻累计因子之比（首点对 1.0）
+        var jumpDates = new java.util.ArrayList<LocalDate>();
+        var jumpRatios = new java.util.ArrayList<Double>();
+        double prev = 1.0;
+        for (var p : pts) {
+            double cum = p.factor();
+            if (cum <= 0) continue;
+            double r = prev > 0 ? cum / prev : 1.0;
+            prev = cum;
+            if (r > SPLIT_JUMP_RATIO && !p.date().isAfter(asOf)) {
+                jumpDates.add(p.date());
+                jumpRatios.add(r);
+            }
+        }
+        if (jumpDates.isEmpty()) return vol;
+        var out = vol.clone();
+        for (int i = 0; i < n; i++) {
+            LocalDate d = LocalDate.ofEpochDay(dayEpochs[i]);
+            double scale = 1.0;
+            for (int j = 0; j < jumpDates.size(); j++) {
+                if (jumpDates.get(j).isAfter(d)) scale *= jumpRatios.get(j);
+            }
+            if (scale != 1.0) out[i] = vol[i] * scale;
+        }
+        return out;
+    }
+
+    /**
+     * asOf 日真实收盘（未复权，供估值类因子）。
+     *
+     * <p>复权口径说明：前复权以最新价为基准，历史 asOf 点的 adj 价会被其后每次
+     * 分红改写；PE/PB/PS/股息用 adj 价 ÷ 报表值会引入未来股本信息（拆股后历史
+     * PE 系统性偏低）。估值必须用当日真实价。缺失回退 adj（行为不变）。
+     */
+    private double rawCloseAt(String code, LocalDate from, LocalDate asOf) {
+        try {
+            var rawBars = klineStore.queryRaw(code, Market.CN, KlineStore.Period.DAILY, from, asOf);
+            if (rawBars == null || rawBars.isEmpty()) return Double.NaN;
+            var last = rawBars.get(rawBars.size() - 1);
+            if (last.date().isAfter(asOf)) return Double.NaN;
+            double v = last.close().doubleValue();
+            return v > 0 ? v : Double.NaN;
+        } catch (Exception e) {
+            return Double.NaN;
+        }
     }
 
     /**
@@ -199,6 +283,15 @@ public final class FactorEngine {
             volArr[i] = b.volume();
         }
 
+        // 真实价窗口（估值类因子用，与 adj 窗口同范围；缺失则逐日回退 adj）
+        List<KLineBar> allRawBars = null;
+        try {
+            allRawBars = klineStore.queryRaw(code, Market.CN, KlineStore.Period.DAILY,
+                dates.get(0).minusDays(LOOKBACK_CALENDAR_DAYS), last);
+        } catch (Exception e) {
+            LOG.debug("queryRaw failed for {}: {}", code, e.getMessage());
+        }
+
         // 逐日计算（内存操作，无 IO）
         Map<LocalDate, StockFactors> results = new HashMap<>();
         for (LocalDate d : dates) {
@@ -207,16 +300,32 @@ public final class FactorEngine {
                 int n = filterBarsUpToIndex(allBars, d);
                 if (n == 0) continue;
 
-                // 一次扫描窗口统计（全部 K 线因子共享，替代逐因子重复扫描）
-                WindowStats stats = WindowStats.scan(closeArr, highArr, lowArr, volArr, n);
                 long[] daySlice = new long[n];
                 for (int i = 0; i < n; i++) daySlice[i] = allBars.get(i).date().toEpochDay();
+
+                // 量能股本口径对齐（逐日拷贝后缩放，共享数组不动）
+                double[] volSlice = Arrays.copyOf(volArr, n);
+                volSlice = rescaleVolumeToSplit(code, volSlice, daySlice, n, d);
+
+                // 一次扫描窗口统计（全部 K 线因子共享，替代逐因子重复扫描）
+                WindowStats stats = WindowStats.scan(closeArr, highArr, lowArr, volSlice, n);
+
+                // 当日真实收盘（估值用；缺失回退 adj）
+                double rawClose = Double.NaN;
+                if (allRawBars != null && !allRawBars.isEmpty()) {
+                    int rn = filterBarsUpToIndex(allRawBars, d);
+                    if (rn > 0) {
+                        var rb = allRawBars.get(rn - 1);
+                        double v = rb.close().doubleValue();
+                        if (v > 0) rawClose = v;
+                    }
+                }
 
                 // 过滤到 d 日可用的基本面（考虑 90 天发布延迟，内存二分截断，无 JSON 解析）
                 List<FundLine> fundLinesAsOf = fundLinesUpTo(parsedFunds, d, 90);
 
-                var sf = computeWithData(stock, d, stats, closeArr, highArr, lowArr, volArr,
-                    daySlice, fundLinesAsOf);
+                var sf = computeWithData(stock, d, stats, closeArr, highArr, lowArr, volSlice,
+                    daySlice, rawClose, fundLinesAsOf);
                 if (sf.available() >= 3) {
                     results.put(d, sf);
                 }
@@ -264,12 +373,16 @@ public final class FactorEngine {
      */
     private StockFactors computeWithData(StockIdentity stock, LocalDate asOf,
                                          WindowStats s, double[] close, double[] high,
-                                         double[] low, double[] vol, long[] days, List<FundLine> fundLines) {
+                                         double[] low, double[] vol, long[] days, double rawClose,
+                                         List<FundLine> fundLines) {
         Map<Factor, Double> f = new EnumMap<>(Factor.class);
         String code = stock.code();
 
         if (s != null && s.close > 0) {
-            double price = s.close;
+            // 估值用真实价：s.close 是前复权价（含 asOf 之后分红的未来信息，
+            // 历史 asOf 点的 adj 价会被事后改写）；动量/形态类继续用前复权。
+            // raw 缺失时回退 adj（行为不变）。
+            double price = rawClose > 0 ? rawClose : s.close;
             if (s.n >= 120) {
                 f.put(Factor.MOMENTUM, momentumIntensity(s));
                 f.put(Factor.REL_MOMENTUM, relMomentumIntensity(s, asOf));
@@ -827,20 +940,23 @@ public final class FactorEngine {
         return clamp((rel + 0.3) / (0.5 + 0.3) * 100);
     }
 
-    /** 基准指数截至 asOf 的 120 日收益（缓存 per 交易日）。 */
+    /** 基准指数截至 asOf 的 120 日收益（缓存 per 交易日；失败不缓存，下次重算）。 */
     private double benchmarkMomentum(LocalDate asOf) {
-        return benchmarkMomentumCache.computeIfAbsent(asOf, d -> {
-            try {
-                var bars = klineStore.queryIndex(REL_MOMENTUM_BENCHMARK, Market.CN,
-                    KlineStore.Period.DAILY, d.minusDays(400), d);
-                if (bars.size() < 121) return 0.0;
-                double p0 = bars.get(bars.size() - 121).close().doubleValue();
-                double p1 = bars.get(bars.size() - 1).close().doubleValue();
-                return p0 > 0 ? p1 / p0 - 1 : 0.0;
-            } catch (Exception e) {
-                return 0.0;
-            }
-        });
+        Double hit = benchmarkMomentumCache.get(asOf);
+        if (hit != null) return hit;
+        double v;
+        try {
+            var bars = klineStore.queryIndex(REL_MOMENTUM_BENCHMARK, Market.CN,
+                KlineStore.Period.DAILY, asOf.minusDays(400), asOf);
+            if (bars.size() < 121) return 0.0;
+            double p0 = bars.get(bars.size() - 121).close().doubleValue();
+            double p1 = bars.get(bars.size() - 1).close().doubleValue();
+            v = p0 > 0 ? p1 / p0 - 1 : 0.0;
+        } catch (Exception e) {
+            return 0.0;
+        }
+        benchmarkMomentumCache.put(asOf, v);
+        return v;
     }
 
     /** 基准指数日收益表（缓存 per 交易日，近 90 日）— ANOMALY 逆常性对齐用。 */
@@ -848,20 +964,25 @@ public final class FactorEngine {
         benchReturnCache = new java.util.concurrent.ConcurrentHashMap<>();
 
     private Map<LocalDate, Double> benchmarkDailyReturns(LocalDate asOf) {
-        return benchReturnCache.computeIfAbsent(asOf, d -> {
-            try {
-                var bars = klineStore.queryIndex(REL_MOMENTUM_BENCHMARK, Market.CN,
-                    KlineStore.Period.DAILY, d.minusDays(90), d);
-                var m = new java.util.HashMap<LocalDate, Double>(bars.size());
-                for (int i = 1; i < bars.size(); i++) {
-                    double p0 = bars.get(i - 1).close().doubleValue();
-                    if (p0 > 0) m.put(bars.get(i).date(), bars.get(i).close().doubleValue() / p0 - 1);
-                }
-                return Map.copyOf(m);
-            } catch (Exception e) {
-                return Map.of();
+        var hit = benchReturnCache.get(asOf);
+        if (hit != null) return hit;
+        Map<LocalDate, Double> m;
+        try {
+            var bars = klineStore.queryIndex(REL_MOMENTUM_BENCHMARK, Market.CN,
+                KlineStore.Period.DAILY, asOf.minusDays(90), asOf);
+            m = new java.util.HashMap<LocalDate, Double>(bars.size());
+            for (int i = 1; i < bars.size(); i++) {
+                double p0 = bars.get(i - 1).close().doubleValue();
+                if (p0 > 0) m.put(bars.get(i).date(), bars.get(i).close().doubleValue() / p0 - 1);
             }
-        });
+            m = Map.copyOf(m);
+        } catch (Exception e) {
+            return Map.of();
+        }
+        // 空表同样不缓存（指数缺数时 ANOMALY 应随补采恢复，而非永久归零）
+        if (m.isEmpty()) return m;
+        benchReturnCache.put(asOf, m);
+        return m;
     }
 
     /**

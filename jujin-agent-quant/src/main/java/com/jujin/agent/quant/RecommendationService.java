@@ -61,16 +61,18 @@ public final class RecommendationService {
             return new DailyRecommendation(today, "no_data", List.of(), List.of());
         }
 
-        // 1. 按三种策略生成荐股
+        // 1. 按四种策略生成荐股（aigu：艾古形态，门槛见 pickByStrategy）
         var valuePicks     = pickByStrategy(scores, "value",     TOP_PER_STRATEGY);
         var momentumPicks  = pickByStrategy(scores, "momentum",  TOP_PER_STRATEGY);
         var garpPicks      = pickByStrategy(scores, "garp",      TOP_PER_STRATEGY);
+        var aiguPicks      = pickByStrategy(scores, "aigu",      TOP_PER_STRATEGY);
 
-        // 2. 综合荐股 Top 10（按三种风格平均分排序，避免动量分天然偏高）
+        // 2. 综合荐股 Top 10（按各风格平均分排序，避免动量分天然偏高）
         var allPicks = new ArrayList<StockRecommendation>();
         allPicks.addAll(valuePicks);
         allPicks.addAll(momentumPicks);
         allPicks.addAll(garpPicks);
+        allPicks.addAll(aiguPicks);
         // 去重，按三种风格分的均值排序
         var deduped = new LinkedHashMap<String, StockRecommendation>();
         var sumScores = new HashMap<String, Double>();
@@ -98,14 +100,16 @@ public final class RecommendationService {
         var result = new DailyRecommendation(today, "ready", overall, List.of(
             new StrategyPicks("value",    valuePicks),
             new StrategyPicks("momentum", momentumPicks),
-            new StrategyPicks("garp",     garpPicks)
+            new StrategyPicks("garp",     garpPicks),
+            new StrategyPicks("aigu",     aiguPicks)
         ));
 
         // 3. 持久化
         persist(result, scores);
 
-        LOG.info("Recommendations generated: {} overall, {}/{}/{} per strategy",
-            overall.size(), valuePicks.size(), momentumPicks.size(), garpPicks.size());
+        LOG.info("Recommendations generated: {} overall, {}/{}/{}/{} per strategy",
+            overall.size(), valuePicks.size(), momentumPicks.size(), garpPicks.size(),
+            aiguPicks.size());
         return result;
     }
 

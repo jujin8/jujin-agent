@@ -189,9 +189,13 @@ public enum Factor {
     m.put(RSI, klineTech);
     m.put(BOLL_PCT_B, klineTech);
     m.put(BOLL_WIDTH, klineTech);
-        // 防御：确保每个 Factor 枚举值都有 DataDep 注册，防止新增因子遗漏导致 NPE
-        assert m.size() == Factor.values().length
-            : "DATA_DEPS 未覆盖全部因子！缺失: " + missingFactorNames(m);
+        // 防御：确保每个 Factor 枚举值都有 DataDep 注册，防止新增因子遗漏导致 NPE。
+        // 显式 throw（不用 assert：生产 java 默认无 -ea，assert 静默失效，
+        // 遗漏会延迟到 StrategyPlugin 自检 NPE，难定位）。
+        if (m.size() != Factor.values().length) {
+            throw new IllegalStateException(
+                "DATA_DEPS 未覆盖全部因子！缺失: " + missingFactorNames(m));
+        }
         return java.util.Collections.unmodifiableMap(m);
     }
 
@@ -271,9 +275,12 @@ public enum Factor {
         m.put(RSI, Category.TECHNICAL);
         m.put(BOLL_PCT_B, Category.TECHNICAL);
         m.put(BOLL_WIDTH, Category.TECHNICAL);
-        // 防御：与 DATA_DEPS 同款覆盖断言 — 新增因子遗漏分类会在自检中 NPE
-        assert m.size() == Factor.values().length
-            : "CATEGORY_MAP 未覆盖全部因子！缺失: " + missingFactorNames2(m);
+        // 防御：与 DATA_DEPS 同款覆盖断言 — 新增因子遗漏分类会在自检中 NPE。
+        // 显式 throw（理由同上：生产无 -ea 时 assert 失效）。
+        if (m.size() != Factor.values().length) {
+            throw new IllegalStateException(
+                "CATEGORY_MAP 未覆盖全部因子！缺失: " + missingFactorNames2(m));
+        }
         return java.util.Collections.unmodifiableMap(m);
     }
 

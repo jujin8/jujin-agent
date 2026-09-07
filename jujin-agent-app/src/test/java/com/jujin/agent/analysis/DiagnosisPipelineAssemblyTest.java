@@ -1,0 +1,84 @@
+package com.jujin.agent.analysis;
+
+import com.jujin.agent.analyst.GraphSetup;
+import com.jujin.agent.analyst.InvestStyleProfile;
+import com.jujin.agent.data.DataModule;
+import com.jujin.agent.data.StoragePaths;
+import com.jujin.agent.web.LlmGateFilter;
+import com.jujin.freeway.db.DbModule;
+import com.jujin.freeway.flow.FlowDriver;
+import com.jujin.freeway.flow.FlowModule;
+import com.jujin.freeway.http.filter.HealthCheck;
+import com.jujin.freeway.ioc.Container;
+import com.jujin.freeway.ioc.Freeway;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+import java.nio.file.Path;
+
+import static org.junit.jupiter.api.Assertions.*;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
+
+/**
+ * 诊股管线装配回归 — 真实容器装配 Data/Analysis/Db/Flow 四模块并跑
+ * {@code GraphSetup.ensureReady()}：全部 marker 可解析、PipelineContract 通过、
+ * FlowDriver 并行覆盖生效、画像/门控/健康服务可解析。
+ *
+ * <p>H2 mem 库 + user.home 重定向到 {@code @TempDir}，全程不碰真实数据、
+ * 不调网络/LLM（blank-key 客户端只构造不调用）。
+ */
+class DiagnosisPipelineAssemblyTest {
+
+    @TempDir
+    Path home;
+
+    private String originalUserHome;
+
+    @BeforeEach
+    void redirect() {
+        originalUserHome = System.getProperty("user.home");
+        System.setProperty("user.home", home.toString());
+        System.setProperty("freeway.db.url",
+            "jdbc:h2:mem:pipeline;MODE=MySQL;DB_CLOSE_DELAY=-1;TRACE_LEVEL_FILE=0");
+        // DbModule 要求显式用户名（生产由 AgentConfigLoader 内嵌默认值提供；
+        // 本测试走裸容器，需自行给出）
+        System.setProperty("freeway.db.username", "sa");
+    }
+
+    @AfterEach
+    void restore() {
+        System.clearProperty("freeway.db.url");
+        System.clearProperty("freeway.db.username");
+        if (originalUserHome != null) System.setProperty("user.home", originalUserHome);
+    }
+
+    @Test
+    void pipelineAssemblesAndGraphValidates() {
+        // StoragePaths.ROOT 是 static final：若同 JVM 内已有测试先将其初始化为
+        // 真实 home，重定向无效 — 此时跳过而非操作真实数据。
+        assumeTrue(StoragePaths.ROOT.startsWith(home),
+            "StoragePaths 已初始化为真实 home，跳过（防污染真实数据）");
+        try (Container c = Freeway.create(
+                new DataModule(), new AnalysisModule(), new DbModule(), new FlowModule())) {
+            // 引擎装配：marker 注册 + 图校验 + 契约校验，任一 mismatch 即抛
+            var setup = c.get(GraphSetup.class);
+            assertDoesNotThrow(setup::ensureReady);
+            assertEquals(39, setup.getGraph().getNodes().size());
+            assertNotNull(setup.getDagJson());
+
+            // 并行驱动覆盖生效（非框架内置顺序驱动）
+            var drivers = c.extension(FlowDriver.class).asMap();
+            assertInstanceOf(AnalysisModule.ContainerLateFlowDriver.class, drivers.get("default"));
+
+            // 画像 / 门控 / 健康服务可解析（DiagnosisEngine 实例化即校验
+            // AnalyseGraph 经 @Inject 消费容器绑定的 InvestStyleProfile，而非自建）
+            assertNotNull(c.get(InvestStyleProfile.class));
+            assertNotNull(c.get(com.jujin.agent.analyst.DiagnosisEngine.class));
+            assertNotNull(c.create(LlmGateFilter.class));
+            assertEquals("CN,US,HK",
+                ((java.util.Map<?, ?>) c.get(HealthCheck.class).check()).get("markets"));
+        }
+    }
+}

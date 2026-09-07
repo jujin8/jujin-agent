@@ -85,7 +85,13 @@ public final class BatchScoreEngine {
         var info = stockInfoIndex.getCore(stock);
         if (info == null) return null;
         String name = info.name();
-        if (UniverseFilter.defaultFilter().isStStock(name)) return null;
+        var today = LocalDate.now();
+        // 选股宇宙与回测 DefaultFilter 同口径：ST/上市≥60天/近20日均额>1000万。
+        // 旧实现只查 ST 名 + 30 天新鲜度，次新/僵尸股可混入批量推荐（回测根本不会买）。
+        var universe = UniverseFilter.defaultFilter();
+        if (universe.isStStock(name)) return null;
+        if (!universe.isTradeable(stock.code(), name, today, stockInfoIndex, klineStore)) return null;
+        if (!universe.isLiquid(stock.code(), today, klineStore)) return null;
         String industry = info.area();
 
         StockFactors factors = loadFactors(stock, LocalDate.now());
@@ -105,6 +111,9 @@ public final class BatchScoreEngine {
         double bearStrike     = factors.get(Factor.BEAR_STRIKE);
         double counterStrike  = factors.get(Factor.COUNTER_STRIKE);
         double consolZone     = factors.get(Factor.CONSOL_ZONE);
+        // 路线图阶段与回测同口径（has→强度值，缺失→10）；旧实现恒写 10，
+        // 下游 bearStrike/roadmap 退出逻辑对批量文件失效
+        double roadmapStage = factors.has(Factor.ROADMAP) ? factors.get(Factor.ROADMAP) : 10;
 
         double fundamentalScore = mean(factors, Factor.ROE, Factor.GROSS_MARGIN,
             Factor.NET_MARGIN, Factor.STABILITY, Factor.CURRENT_RATIO);
@@ -118,7 +127,8 @@ public final class BatchScoreEngine {
         return new StockScore(
             stock.code(), stock.name(), industry,
             round(techScore), round(fundamentalScore), round(sentimentScore), round(flowScore),
-            round(valueScore), round(momentumScore), round(garpScore), round(aiguScore), round(valuationScore), 10, round(bearStrike), round(counterStrike), round(consolZone));
+            round(valueScore), round(momentumScore), round(garpScore), round(aiguScore), round(valuationScore),
+            round(roadmapStage), round(bearStrike), round(counterStrike), round(consolZone));
     }
 
     /**
@@ -138,10 +148,14 @@ public final class BatchScoreEngine {
         return factorEngine.compute(stock, asOf);
     }
 
+    /** 有效因子均值 — 只计有真实值的因子（与 cheapness 同口径；旧实现把缺失的 50 当真值平均）。 */
     private static double mean(StockFactors f, Factor... fs) {
         double s = 0;
-        for (var x : fs) s += f.get(x);
-        return s / fs.length;
+        int n = 0;
+        for (var x : fs) {
+            if (f.has(x)) { s += f.get(x); n++; }
+        }
+        return n == 0 ? 50 : s / n;
     }
 
     private static double cheapness(StockFactors f) {

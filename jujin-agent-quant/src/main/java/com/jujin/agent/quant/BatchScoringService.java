@@ -1,6 +1,7 @@
 package com.jujin.agent.quant;
 
 import com.jujin.agent.data.StoragePaths;
+import com.jujin.agent.quant.strategy.StrategyPlugin;
 import com.jujin.freeway.commons.json.JsonUtils;
 import com.jujin.freeway.ioc.annotation.Inject;
 import org.slf4j.Logger;
@@ -33,6 +34,8 @@ public final class BatchScoringService {
     private final BatchScoreEngine scoreEngine;
     private final RecommendationService recommendationService;
     private final Path appDir;
+    /** 注册的策略插件（查询排序后处理与回测同一路径；缺失时回退原始分）。 */
+    private final List<StrategyPlugin> plugins;
 
     private final AtomicBoolean running = new AtomicBoolean(false);
     private volatile boolean cancelled;
@@ -41,10 +44,12 @@ public final class BatchScoringService {
 
     @Inject
     public BatchScoringService(@Inject("appDir") Path appDir, BatchScoreEngine scoreEngine,
-                                  RecommendationService recommendationService) {
+                                  RecommendationService recommendationService,
+                                  List<StrategyPlugin> plugins) {
         this.appDir = appDir;
         this.scoreEngine = scoreEngine;
         this.recommendationService = recommendationService;
+        this.plugins = plugins;
     }
 
     // ═══════════════════════════════════════════════════════════════
@@ -103,8 +108,27 @@ public final class BatchScoringService {
                 all = filterByStrategy(all, strategy);
 
             var strat = strategy != null ? strategy : "value";
-            all.sort(Comparator.comparingDouble((StockScore s) -> s.compositeFor(strat)).reversed());
-            if (topN > 0 && all.size() > topN) all = new ArrayList<>(all.subList(0, topN));
+            // 策略后处理与回测同一路径（如 value 行业标准化）：在排序用的副本分上
+            // 执行，落库原始分不动（与回测"持久化原始分、排序用后处理分"一致）
+            var scored = new java.util.ArrayList<java.util.Map.Entry<StockScore, Double>>(all.size());
+            for (var s : all) scored.add(new java.util.AbstractMap.SimpleEntry<>(s, s.compositeFor(strat)));
+            if (plugins != null) {
+                for (var p : plugins) {
+                    if (p.id().equalsIgnoreCase(strat)) {
+                        try { p.postProcess(scored); }
+                        catch (Exception e) { LOG.warn("postProcess failed for {}: {}", strat, e.getMessage()); }
+                        break;
+                    }
+                }
+            }
+            scored.sort((a, b) -> {
+                int cmp = Double.compare(b.getValue(), a.getValue());
+                return cmp != 0 ? cmp : a.getKey().code().compareTo(b.getKey().code());
+            });
+            var sorted = new java.util.ArrayList<StockScore>(scored.size());
+            for (var e : scored) sorted.add(e.getKey());
+            all = sorted;
+            if (topN > 0 && all.size() > topN) all = new java.util.ArrayList<>(all.subList(0, topN));
             return all;
 
         } catch (IOException e) {
@@ -194,6 +218,9 @@ public final class BatchScoringService {
                 .filter(s -> s.fundamentalScore() >= 40 && s.techScore() >= 40)
                 .filter(s -> s.garpScore() >= 50)
                 .collect(Collectors.toList());
+            case "aigu" -> scores.stream()
+                .filter(s -> s.aiguScore() >= 50)
+                .collect(Collectors.toList());
             default -> scores;
         };
     }
@@ -221,7 +248,15 @@ public final class BatchScoringService {
             if (grs == 0) grs = ndv(obj.getDouble("growthScore"));
             double ags = ndv(obj.getDouble("aiguScore"));
             double vals = ndv(obj.getDouble("valuationScore"));
-            return new StockScore(code, name, industry, ts, fs, ss, fls, vs, ms, grs, ags, vals, 10, 50, 50, 50);
+            // 艾古四字段与回测 parseScoreJson 同口径解析（旧实现写死 10/50/50/50，
+            // 下游读 bearStrike≥60 退出永不触发）；roadmapStage=0 是真实出货信号，
+            // 只有字段缺失才回退 10
+            double bs = ndv(obj.getDouble("bearStrike"));
+            double cs = ndv(obj.getDouble("counterStrike"));
+            double cz = ndv(obj.getDouble("consolZone"));
+            Double rs = obj.getDouble("roadmapStage");
+            return new StockScore(code, name, industry, ts, fs, ss, fls, vs, ms, grs, ags, vals,
+                rs != null ? rs : 10, bs, cs, cz);
         } catch (Exception e) {
             return null;
         }

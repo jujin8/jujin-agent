@@ -4,7 +4,6 @@ import com.jujin.agent.data.*;
 import com.jujin.freeway.flow.*;
 import com.jujin.freeway.ioc.EventBus;
 import com.jujin.freeway.ioc.annotation.Inject;
-import com.jujin.freeway.ioc.annotation.Value;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -38,14 +37,14 @@ public final class AnalyseGraph implements DiagnosisEngine {
                         @Inject GraphSetup graphSetup,
                         @Inject FlowEngine engine,
                         @Inject ReflectionEngine reflectionEngine,
-                        @Value("${AGENT_INVEST_STYLE:value}") String styleId) {
+                        @Inject InvestStyleProfile investStyle) {
         this.memory = memory;
         this.eventBus = eventBus;
         this.graphSetup = graphSetup;
         this.engine = engine;
         this.reflectionEngine = reflectionEngine;
         this.resultAssembler = new ResultAssembler(graphSetup.debateRounds(), graphSetup.riskRounds());
-        this.investStyle = InvestStyleProfile.of(styleId);
+        this.investStyle = investStyle;
     }
 
     // ═══════════════════════════════════════════════════════════════
@@ -83,15 +82,26 @@ public final class AnalyseGraph implements DiagnosisEngine {
         String resolved = TickerResolver.resolve(ticker);
         final String code = resolved != null ? resolved : TickerNormalizer.normalize(ticker, market);
         LOG.info("Starting backtest diagnosis for {} ({}) as-of {}", ticker, code, backtestDate);
-        graphSetup.ensureReady();
-        FlowContext ctx = FlowContext.of();
-        ctx.put(KEY.CODE, code); ctx.put(KEY.MARKET, market); ctx.put(KEY.MODE, "full");
-        ctx.put(KEY.BACKTEST_DATE, backtestDate);
-        ctx.put(KEY.INVEST_STYLE_CTX, investStyle.toContext());
-        ctx.put(KEY.INVEST_STYLE_ID, investStyle.id());
-        engine.eval(graphSetup.getGraph(), ctx);
-        DiagnosisCheckpoint.clear(code, market);
-        return resultAssembler.build(code, ctx, "full");
+        DiagnosticContext.set(code, market.name());
+        try {
+            graphSetup.ensureReady();
+            FlowContext ctx = FlowContext.of();
+            ctx.put(KEY.CODE, code); ctx.put(KEY.MARKET, market); ctx.put(KEY.MODE, "full");
+            ctx.put(KEY.BACKTEST_DATE, backtestDate);
+            ctx.put(KEY.INVEST_STYLE_CTX, investStyle.toContext());
+            ctx.put(KEY.INVEST_STYLE_ID, investStyle.id());
+            engine.eval(graphSetup.getGraph(), ctx);
+            // 与实时路径一致的关键节点失败早退 — 否则 ResultAssembler 用默认值拼出
+            // HOLD 半成品，被回测当有效信号计入胜率（调用方 catch 后跳过该日期）
+            String nodeErr = firstNodeError(ctx, "pm", "plan", "trader");
+            if (nodeErr != null) {
+                throw new IllegalStateException("key node failed (" + nodeErr + ")");
+            }
+            DiagnosisCheckpoint.clear(code, market);
+            return resultAssembler.build(code, ctx, "full");
+        } finally {
+            DiagnosticContext.clear();
+        }
     }
 
     /** 返回第一个关键节点失败的错误信息（无失败返回 null）。 */
@@ -148,6 +158,12 @@ public final class AnalyseGraph implements DiagnosisEngine {
             try {
                 engine.eval(graphSetup.getGraph(), ctx);
             } catch (Exception e) {
+                // 客户端断线中止：静默上抛，不记失败事件（否则误发"诊股失败"通知）、
+                // 不调 listener（已断线，error 事件只会再次触发中止信号）
+                if (ClientDisconnectedException.causedBy(e)) {
+                    LOG.debug("Diagnosis aborted for {}: client disconnected", code);
+                    throw e instanceof RuntimeException re ? re : new IllegalStateException(e);
+                }
                 long durationMs = System.currentTimeMillis() - t0;
                 LOG.error("Diagnosis failed for {} after {} ms", code, durationMs, e);
                 if (eventBus != null) {

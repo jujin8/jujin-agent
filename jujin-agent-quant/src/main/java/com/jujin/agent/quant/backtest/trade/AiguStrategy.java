@@ -84,8 +84,9 @@ public final class AiguStrategy implements TradingStrategy {
                     String.format("AIGU反转 %.0f", score.aiguScore()));
                 continue;
             }
-            // 换股审视
-            if (days >= tp.minHolding() && days % tp.reviewInterval() == 0) {
+            // 换股审视（days>0：建仓当日不审，首日评分即自身，无意义且 replaceDelta
+            // 若未来调低会误触发首日换手）
+            if (days > 0 && days >= tp.minHolding() && days % tp.reviewInterval() == 0) {
                 var better = findBetter(pos, ctx.ranked(), scoreMap, gate);
                 if (better != null) {
                     intent.sell(pos, ExitReason.RANK_DECLINE, "升级:" + better.code());

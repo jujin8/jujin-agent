@@ -38,13 +38,19 @@ final class DiagnosisCheckpoint {
 
     private static Set<String> buildPrePmKeys() {
         var keys = new LinkedHashSet<>(SAVED_KEYS);
-        // Remove PM output — completeness runs BEFORE finalDecide
+        // Remove PM output — completeness runs BEFORE finalDecide.
+        // 注意：PM_RISK/PM_EXIT_PLAN/PM_STOCKHOLDERS_PLAN 同样是 pm 节点产出
+        //（后补的 PM 结构化字段），必须一并移除 — 否则每次诊断都误报 3 个缺失，
+        // 完整度永不到 100%。
         keys.remove(KEY.PM_DECISION);
         keys.remove(KEY.PM_CONFIDENCE);
         keys.remove(KEY.PM_REASONING);
         keys.remove(KEY.summary("pm"));
         keys.remove(KEY.sentiment("pm"));
         keys.remove(KEY.PM_POSITION);
+        keys.remove(KEY.PM_RISK);
+        keys.remove(KEY.PM_EXIT_PLAN);
+        keys.remove(KEY.PM_STOCKHOLDERS_PLAN);
         return Set.copyOf(keys);
     }
 

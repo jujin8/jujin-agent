@@ -23,7 +23,12 @@ public final class CompletenessGate {
 
     public void check(FlowContext ctx) {
         String code = ctx.getAs(KEY.CODE);
-        Set<String> expected = DiagnosisCheckpoint.prePmKeys();
+        Set<String> expected = new java.util.HashSet<>(DiagnosisCheckpoint.prePmKeys());
+        // 模式感知：light/medium 不跑辩论/风险/中立/观察/催化，这些 key 缺失是
+        // 执行裁剪 — 不计入缺失，否则每次 light 诊断都误报几十个缺失、完整度恒低。
+        if (!"full".equals(ctx.<String>getAs(KEY.MODE))) {
+            expected.removeAll(PipelineContract.fullOnlyKeys());
+        }
         List<String> missing = new ArrayList<>();
 
         for (String key : expected) {

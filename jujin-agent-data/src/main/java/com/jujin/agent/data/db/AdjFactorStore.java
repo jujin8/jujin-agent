@@ -80,6 +80,16 @@ public final class AdjFactorStore {
         return pts.isEmpty() ? 1.0 : pts.get(pts.size() - 1).factor();
     }
 
+    /**
+     * 复权变化点全量（日期升序快照；无记录返回空）。
+     *
+     * <p>供需要事件粒度的场景（如量能股本口径对齐：从相邻点比值还原单次除权
+     * 因子，区分送转股数变动与纯现金分红）。返回副本，可安全遍历。
+     */
+    public List<FactorPoint> points(String code) {
+        return List.copyOf(load(code));
+    }
+
     public double latestFactor(String code) {
         return latestFactor(code, Market.CN);
     }

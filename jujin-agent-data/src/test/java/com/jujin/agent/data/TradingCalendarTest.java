@@ -37,6 +37,38 @@ class TradingCalendarTest {
     }
 
     @Test
+    void testCNHolidayMakeupEdges() {
+        // 调休边缘工作日（周五/周一）曾遗漏，致回测向快照库要节假日数据硬失败。
+        // 2024 春节：除夕(五)与节后周五休市
+        assertFalse(TradingCalendar.isTradingDay(LocalDate.of(2024, 2, 9), Market.CN));
+        assertFalse(TradingCalendar.isTradingDay(LocalDate.of(2024, 2, 16), Market.CN));
+        assertTrue(TradingCalendar.isTradingDay(LocalDate.of(2024, 2, 19), Market.CN));
+        // 2024 国庆最后一天（周一）
+        assertFalse(TradingCalendar.isTradingDay(LocalDate.of(2024, 10, 7), Market.CN));
+        assertTrue(TradingCalendar.isTradingDay(LocalDate.of(2024, 10, 8), Market.CN));
+        // 2025 五一最后一天（周一）与国庆中秋连休尾巴（二/三）
+        assertFalse(TradingCalendar.isTradingDay(LocalDate.of(2025, 5, 5), Market.CN));
+        assertFalse(TradingCalendar.isTradingDay(LocalDate.of(2025, 10, 7), Market.CN));
+        assertFalse(TradingCalendar.isTradingDay(LocalDate.of(2025, 10, 8), Market.CN));
+        assertTrue(TradingCalendar.isTradingDay(LocalDate.of(2025, 10, 9), Market.CN));
+        // 2025 春节后段（周一/二，旧表止于周日）
+        assertFalse(TradingCalendar.isTradingDay(LocalDate.of(2025, 2, 3), Market.CN));
+        assertFalse(TradingCalendar.isTradingDay(LocalDate.of(2025, 2, 4), Market.CN));
+        assertTrue(TradingCalendar.isTradingDay(LocalDate.of(2025, 2, 5), Market.CN));
+        // 2022 国庆（整年曾缺失）
+        assertFalse(TradingCalendar.isTradingDay(LocalDate.of(2022, 10, 3), Market.CN));
+        assertFalse(TradingCalendar.isTradingDay(LocalDate.of(2022, 10, 7), Market.CN));
+        assertTrue(TradingCalendar.isTradingDay(LocalDate.of(2022, 10, 10), Market.CN));
+        // 2022 春节周三（旧表跳过）
+        assertFalse(TradingCalendar.isTradingDay(LocalDate.of(2022, 2, 2), Market.CN));
+        // 2026 五一连休与中秋
+        assertFalse(TradingCalendar.isTradingDay(LocalDate.of(2026, 5, 4), Market.CN));
+        assertFalse(TradingCalendar.isTradingDay(LocalDate.of(2026, 5, 5), Market.CN));
+        assertTrue(TradingCalendar.isTradingDay(LocalDate.of(2026, 5, 6), Market.CN));
+        assertFalse(TradingCalendar.isTradingDay(LocalDate.of(2026, 9, 25), Market.CN));
+    }
+
+    @Test
     void testUSHolidays() {
         // 2026-07-04 is US Independence Day (but also Saturday)
         var july4 = LocalDate.of(2026, 7, 4);

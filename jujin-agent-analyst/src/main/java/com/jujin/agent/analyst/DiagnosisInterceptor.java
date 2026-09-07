@@ -101,21 +101,22 @@ public final class DiagnosisInterceptor implements FlowInterceptor {
 
     @Override
     public void onNodeEnd(FlowContext ctx, Node node) {
-        DiagnosisEvent.Listener listener = ctx.getAs(KEY.LISTENER);
-        if (listener == null) return;
         if (isStructural(node)) return;
 
         String nodeId = node.getId();
         String label = resolveLabel(node);
         int progress = resolveProgress(node);
 
-        // ── PipelineContract 运行时校验 ──
-        // 当 LLM 不可用时跳过校验（部分节点不会运行导致误报）
+        // ── PipelineContract 运行时校验（与有无监听器无关 — 旧实现随
+        //  listener==null 早退，非 SSE 路径零校验，批量/回测盲区）
         String task = node.getMetaAsString("task");
         if (task != null && task.startsWith("!")) {
             String marker = task.substring(1);
             PipelineContract.validateNode(ctx, marker);
         }
+
+        DiagnosisEvent.Listener listener = ctx.getAs(KEY.LISTENER);
+        if (listener == null) return;
 
         // Check for error stored by the node's catch block
         String errorMsg = ctx.getAs("error_" + nodeId);

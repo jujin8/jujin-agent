@@ -107,6 +107,10 @@ public class ScoringSignalProvider implements SignalProvider {
             // 2026-08 实测 +70.9%(回填前缓存) vs -19.3%(回填后重算) 即此缺陷。
             sb.append("|klineIdx=").append(maxMtime(appDir.resolve(
                 com.jujin.agent.data.StoragePaths.MARKET_KLINE).resolve("CN/index")));
+            // 复权因子变化点 (market/kline/adj)：方案 A 下新分红只追加因子文件、
+            // K 线 bin 不变 — 不入指纹则除权后旧评分缓存继续命中，前复权口径全错。
+            sb.append("|adj=").append(maxMtime(appDir.resolve(
+                com.jujin.agent.data.StoragePaths.MARKET_KLINE).resolve("adj")));
             sb.append("|fin=").append(fileMtime(appDir.resolve("store/fundamentals.mv.db")));
         }
         try {
@@ -434,12 +438,14 @@ public class ScoringSignalProvider implements SignalProvider {
         }
     }
 
-    /** 从文件名提取版本标识（最后的 .jsonl 前的部分）。 */
+    /** 从文件名提取版本标识（版本串本身含 '-'，必须按前缀剥离，不能 lastIndexOf）。
+     * scores-2026-09-06-aigu-v3-1a2b-d6-f0123456.jsonl → v3-1a2b-d6-f0123456 */
+    private static final java.util.regex.Pattern SCORE_FILE_PATTERN =
+        java.util.regex.Pattern.compile("^scores-\\d{4}-\\d{2}-\\d{2}-(?:[A-Za-z]+-)?(.+)\\.jsonl$");
+
     private static String extractVersion(String fileName) {
-        // scores-2026-09-06-aigu-v3-xxx.jsonl → v3-xxx
-        int lastDash = fileName.lastIndexOf('-');
-        if (lastDash < 0) return "";
-        return fileName.substring(lastDash + 1).replace(".jsonl", "");
+        var m = SCORE_FILE_PATTERN.matcher(fileName);
+        return m.matches() ? m.group(1) : "";
     }
 
     /** 从 JSON 对象反序列化 StockScore，兼容 BatchScoringService 格式。 */
@@ -692,10 +698,14 @@ public class ScoringSignalProvider implements SignalProvider {
         return StockFactors.of(map);
     }
 
+    /** 有效因子均值 — 只计有真实值的因子（与 cheapness 同口径；旧实现把缺失的 50 当真值平均）。 */
     private static double mean(StockFactors f, Factor... fs) {
         double s = 0;
-        for (var x : fs) s += f.get(x);
-        return s / fs.length;
+        int n = 0;
+        for (var x : fs) {
+            if (f.has(x)) { s += f.get(x); n++; }
+        }
+        return n == 0 ? 50 : s / n;
     }
 
     private static double cheapness(StockFactors f) {

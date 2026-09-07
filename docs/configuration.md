@@ -41,6 +41,9 @@ mvn -pl jujin-agent-app exec:java -Dexec.mainClass=com.jujin.agent.app.AgentApp
 | `MEMORY_MAX_ENTRIES` | 记忆最大条目数 | `50` |
 | `AGENT_INVEST_STYLE` | 默认投资风格:`value` / `garp` / `momentum` / `quant` | `value` |
 
+> 注意：辩论轮数与 `graphs/stock-diagnosis.json` 硬编码的轮次（多空 3 轮、风险 2 轮）必须一致；
+> 只改环境变量不改 JSON 会导致启动期 marker 校验失败（`validateGraphMarkers` fail-fast）。
+
 ### 3. 可选增强 / 通知
 
 | 配置项 | 作用 | 默认 |

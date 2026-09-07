@@ -19,4 +19,15 @@ public final class ClientDisconnectedException extends IllegalStateException {
     public ClientDisconnectedException(Throwable cause) {
         super("SSE client disconnected", cause);
     }
+
+    /**
+     * 异常链是否由客户端断开引起 — 引擎可能直抛（顺序路径）或包一层上浮
+     * （并行分支错误收集），走 cause 链判定，两者都覆盖。
+     */
+    public static boolean causedBy(Throwable e) {
+        for (var t = e; t != null; t = t.getCause()) {
+            if (t instanceof ClientDisconnectedException) return true;
+        }
+        return false;
+    }
 }
