@@ -62,7 +62,8 @@ public final class PipelineContract {
             KEY.NAME, KEY.BARS, KEY.STOCK_IDENTITY, KEY.STOCK_INFO,
             KEY.VOLATILITY_METRICS, KEY.TECHNICAL_SUMMARY,
             KEY.WEEKLY_SUMMARY, KEY.MONTHLY_SUMMARY,
-            KEY.QUOTE_PE, KEY.QUOTE_PE_TTM, KEY.QUOTE_PB,
+            // QUOTE_PE/PE_TTM/PB 不列入：putQuote 按数据源返回条件写入，
+            // "行情源没给估值"是数据质量问题（QualityGate 的领域），非接线破损。
             KEY.AIGU_FACTOR_DATA,
             KEY.DATA_SESSION, KEY.DATA_STORE,
             KEY.summary("collect"), KEY.sentiment("collect")));
@@ -79,9 +80,8 @@ public final class PipelineContract {
                 KEY.summary(a.role()),
                 KEY.sentiment(a.role()),
                 KEY.confidence(a.role())));
-            if ("fundamentals".equals(shortName)) {
-                keys.add(KEY.STRUCTURED_FINANCIALS);
-            }
+            // STRUCTURED_FINANCIALS 不列入：fundamentals 按数据可得性条件写入，
+            // 下游（ManagerInput/PmInput）null 安全读取 — 可选数据非接线契约。
             m.put("analyst:" + shortName, Collections.unmodifiableSet(keys));
         }
 
@@ -91,7 +91,7 @@ public final class PipelineContract {
             KEY.QUALITY_SUMMARY, KEY.QUALITY_FAILURE_COUNT,
             KEY.summary("quality_gate"), KEY.sentiment("quality_gate")));
         m.put("core:manager", Set.of(
-            KEY.THESIS, KEY.THESIS_CONFLICTS,
+            KEY.THESIS, // THESIS_CONFLICTS 为条件字段（仅存在分歧时写入），不列入 produces
             KEY.summary("manager"), KEY.sentiment("manager")));
         m.put("core:assumptions", Set.of(
             KEY.ASSUMPTIONS, KEY.ASSUMPTION_RISKS,
@@ -108,6 +108,8 @@ public final class PipelineContract {
         m.put("core:trader", Set.of(
             KEY.TRADER_PLAN,
             KEY.summary("trader"), KEY.sentiment("trader")));
+        m.put("core:completeness", Set.of(
+            KEY.summary("completeness"), KEY.sentiment("completeness")));
         m.put("core:neutral_debate", Set.of(
             KEY.NEUTRAL_NET_TILT, KEY.NEUTRAL_STRONGER_SIDE,
             KEY.NEUTRAL_AGREEMENT, KEY.NEUTRAL_DISAGREEMENT,
@@ -153,7 +155,6 @@ public final class PipelineContract {
         m.put("analyst:fundamentals", Set.of(
             KEY.DATA_SESSION, KEY.DATA_STORE,
             KEY.TECHNICAL_SUMMARY,
-            KEY.QUOTE_PE, KEY.QUOTE_PE_TTM, KEY.QUOTE_PB,
             KEY.STOCK_IDENTITY, KEY.STOCK_INFO));
         m.put("analyst:sentiment", Set.of(
             KEY.DATA_SESSION, KEY.DATA_STORE,
@@ -177,12 +178,11 @@ public final class PipelineContract {
         m.put("core:quality_gate", Collections.unmodifiableSet(qgReads));
 
         // ── 研报综合 ── 读分析师产出 + 结构化财务
+        // 与 ManagerInput 实读逐一对齐（旧声明含 QUOTE_*/TECHNICAL_SUMMARY 但从不读，
+        // 且漏了实读的 INVEST_STYLE_CTX — validate 复活后以实读为准）。
         var mgrReads = new HashSet<String>();
         mgrReads.add(KEY.QUALITY_FAILURE_COUNT);
-        mgrReads.add(KEY.STRUCTURED_FINANCIALS);
-        mgrReads.add(KEY.TECHNICAL_SUMMARY);
-        mgrReads.add(KEY.QUOTE_PE);
-        mgrReads.add(KEY.QUOTE_PB);
+        mgrReads.add(KEY.INVEST_STYLE_CTX);
         for (var a : AnalystRegistry.ALL) {
             mgrReads.add(KEY.summary(a.role()));
             mgrReads.add(KEY.sentiment(a.role()));
@@ -200,6 +200,9 @@ public final class PipelineContract {
             KEY.STOCK_IDENTITY, KEY.STOCK_INFO));
 
         // ── 中立方裁判 ── 读所有辩论产出
+        // （历史轮 argument/conviction 经 buildContext 轮次循环动态读取 —
+        //  轮数随配置变化，静态声明表达不了"到实际轮数为止"，由
+        //  validate() 的动态键模式豁免处理，不在此枚举。）
         m.put("core:neutral_debate", Set.of(
             KEY.THESIS, KEY.QUALITY_SUMMARY));
 
@@ -215,7 +218,6 @@ public final class PipelineContract {
         var planReads = new HashSet<>(Set.of(
             KEY.THESIS, KEY.INVEST_STYLE_CTX,
             KEY.TECHNICAL_SUMMARY,
-            KEY.QUOTE_PE, KEY.QUOTE_PE_TTM, KEY.QUOTE_PB,
             KEY.NEUTRAL_NET_TILT, KEY.NEUTRAL_STRONGER_SIDE,
             KEY.NEUTRAL_AGREEMENT, KEY.NEUTRAL_DISAGREEMENT,
             KEY.NEUTRAL_BULL_STRONGEST, KEY.NEUTRAL_BEAR_STRONGEST,
@@ -234,15 +236,13 @@ public final class PipelineContract {
             KEY.LLM_PLAN_TARGET, KEY.LLM_PLAN_HORIZON));
 
         // ── 完整性校验 ──
-        m.put("core:completeness", DiagnosisCheckpoint.prePmKeys());
+
 
         // ── 最终决策 ── 几乎读全部（含中立/观察员/催化/假设）
         var pmReads = new HashSet<>(Set.of(
             KEY.THESIS, KEY.INVEST_STYLE_ID,
             KEY.INVESTMENT_PLAN, KEY.TRADER_PLAN,
             KEY.TECHNICAL_SUMMARY,
-            KEY.QUOTE_PE, KEY.QUOTE_PE_TTM, KEY.QUOTE_PB,
-            KEY.STRUCTURED_FINANCIALS,
             KEY.VOLATILITY_METRICS,
             KEY.ASSUMPTIONS, KEY.ASSUMPTION_RISKS,
             KEY.CATALYST_EVENTS, KEY.CATALYST_NEAR_TERM_WATCH,
@@ -258,6 +258,25 @@ public final class PipelineContract {
         m.put("core:pm", Collections.unmodifiableSet(pmReads));
 
         return Collections.unmodifiableMap(m);
+    }
+
+    /** 展示键 + 辩论/风险动态族：图外序列化器按节点 id / 轮次循环消费。 */
+    private static boolean isDynamicallyConsumed(String key) {
+        return key.endsWith("_summary") || key.endsWith("_sentiment")
+            || key.endsWith("_confidence")
+            || isDynamicRoundKey(key);
+    }
+
+    /** bull_N_* / bear_N_* / risk_{agg|con|neu}_N_* / risk_{stance}_N_* — 轮数派生键。 */
+    private static boolean isDynamicRoundKey(String key) {
+        return key.matches("(bull|bear)_\\d+_.+")
+            || key.matches("risk_(agg|con|neu)_\\d+_.+")
+            || key.matches("risk_(aggressive|conservative|neutral)_\\d+_.+");
+    }
+
+    /** PM 的输入全集 = 完整性闸门的期望集（consumed("core:pm") 单源）。 */
+    public static Set<String> pmInputKeys() {
+        return consumed().get("core:pm");
     }
 
     // ═══════════════════════════════════════════════════════════════
@@ -310,19 +329,13 @@ public final class PipelineContract {
                 produces.add(KEY.summary(dm));
                 produces.add(KEY.sentiment(dm));
 
-                // 第一轮读 thesis; 后续轮读对方上一轮产出
-                var consumes = new HashSet<>(Set.of(KEY.THESIS, KEY.THESIS_CONFLICTS,
-                    KEY.QUALITY_SUMMARY, KEY.STOCK_INFO));
-                if (round > 0) {
-                    String otherSide = "bull".equals(side) ? "bear" : "bull";
-                    consumes.add(KEY.debate_argument(otherSide, round - 1));
-                    consumes.add(KEY.debate_sentiment(otherSide, round - 1));
-                    consumes.add(KEY.debate_conviction(otherSide, round - 1));
-                }
-                // 前一轮同方产出（非第一轮）
-                if (round > 0) {
-                    consumes.add(KEY.debate_argument(side, round - 1));
-                    consumes.add(KEY.debate_sentiment(side, round - 1));
+                // 与 DebateBullBear 实读对齐：buildPreviousRoundsContext 读全部
+                // 历史轮双方 argument；不读 sentiment（stance 常量随 side 恒定，
+                // consensus 机制已删）也不读 STOCK_INFO/conviction。
+                var consumes = new HashSet<>(Set.of(KEY.THESIS, KEY.QUALITY_SUMMARY));
+                for (int pr = 0; pr < round; pr++) {
+                    consumes.add(KEY.debate_argument("bull", pr));
+                    consumes.add(KEY.debate_argument("bear", pr));
                 }
                 return new Contract(produces, Collections.unmodifiableSet(consumes));
             }
@@ -349,8 +362,11 @@ public final class PipelineContract {
                 produces.add(KEY.risk_confidence(stance, round));
                 produces.add(KEY.risk_sentiment(stance, round));
                 produces.add(KEY.risk_summary(stance, round));
-                produces.add(KEY.summary(rm));
-                produces.add(KEY.sentiment(rm));
+                // 展示键必须用图节点 id（"risk_agg_0"）——DebateRisk 经
+                // NodeOutput.put(dagNode) 写、拦截器/重放按 n.id() 读；旧声明
+                // 用去前缀的 rm（"agg_0"）导致每次 full 诊断 12 条假缺失告警。
+                produces.add(KEY.summary("risk_" + rm));
+                produces.add(KEY.sentiment("risk_" + rm));
 
                 var consumes = new HashSet<>(Set.of(
                     KEY.VOLATILITY_METRICS,
@@ -373,7 +389,7 @@ public final class PipelineContract {
 
     /** 判断是否为结构性/路由节点（无业务逻辑）。 */
     public static boolean isStructural(Node node) {
-        return switch (node.getType()) {
+        return switch (node.type()) {
             case START, END, EXCLUSIVE, INCLUSIVE, PARALLEL, LOOP -> true;
             default -> false;
         };
@@ -433,6 +449,7 @@ public final class PipelineContract {
 
             // 检查 consumed key 是否有 producer
             for (var key : c.consumes()) {
+                if (isDynamicRoundKey(key)) continue; // 轮数随配置生成，生产者必然存在到实际轮次
                 if (!allProd.contains(key) && !SYSTEM_KEYS.contains(key)) {
                     LOG.warn("[PipelineContract] {} consumes '{}' — no producer found", marker, key);
                     hasViolation = true;
@@ -442,11 +459,17 @@ public final class PipelineContract {
             // 检查 produced key 是否有 consumer（排除仅有 system keys 的节点；
             // 终端节点 core:pm 的产出被图外消费，豁免）
             if (!c.produces().isEmpty() && !TERMINAL_MARKERS.contains(marker)) {
-                boolean hasConsumer = false;
+                // 展示键（summary/sentiment/confidence）与辩论/风险动态键由图外序列化器
+                // 消费：DiagnosisInterceptor(SSE)/NodeDetailCache(重放)按节点 id 动态读，
+                // ResultAssembler(报告)按轮次循环读 — 静态声明看不到这些读侧，逐键豁免。
+                var checkProduce = c.produces().stream()
+                    .filter(k -> !isDynamicallyConsumed(k)).collect(java.util.stream.Collectors.toSet());
+                boolean hasConsumer = checkProduce.isEmpty();
                 for (var otherMarker : activeMarkers) {
+                    if (hasConsumer) break;
                     if (otherMarker.equals(marker)) continue;
                     var oc = nodeContract(otherMarker);
-                    for (var k : c.produces()) {
+                    for (var k : checkProduce) {
                         if (oc.consumes().contains(k)) {
                             hasConsumer = true;
                             break;

@@ -47,13 +47,9 @@ public final class AnalystPolicy extends AnalystBase {
         var info = ctx.<StockInfo>getAs(KEY.STOCK_INFO);
 
         var newsItems = filterByCode(
-            (session != null && store != null)
-                ? store.query(session, dataSpecs().get(0))
-                : (List<DataItem>) ctx.getAs(KEY.CAT_NEWS), code);
+            requireStore(session, store).query(session, dataSpecs().get(0)), code);
         var ctxItems = filterByCode(
-            (session != null && store != null)
-                ? store.query(session, dataSpecs().get(1))
-                : (List<DataItem>) ctx.getAs(KEY.CAT_CONTEXT), code);
+            requireStore(session, store).query(session, dataSpecs().get(1)), code);
         var combined = new ArrayList<DataItem>();
         combined.addAll(newsItems);
         combined.addAll(ctxItems);
@@ -71,7 +67,7 @@ public final class AnalystPolicy extends AnalystBase {
 
     @Override
     protected JsonObject callLlm(String context, String name, Market market) throws Exception {
-        return fastLlm.chatStructured(prompt(market), context);
+        return fastLlm.chatStructured(systemPrompt(market), context);
     }
 
     @Override
@@ -91,12 +87,8 @@ public final class AnalystPolicy extends AnalystBase {
         Force grading: Guidance < Ministry Notice < State Council Document < Law.
         Time window: short-term (1-2w) / medium-term (1-3m) / long-term (6m+).
 
-        Output as JSON: {"llm_role":"role_policy","llm_sentiment":"bullish|neutral|bearish","llm_confidence":<0-100, self-assessed certainty>,
-        "llm_summary":"<3-5 sentence analysis in Chinese>",
-        "policyEvents":[{"event":"...","issuer":"...","date":"...","impact":"利好|利空|中性","strength":"强|中|弱"}],
-        "industryDirection":"扶持|限制|中性",
-        "overallRating":"重大利好|利好|中性|利空|重大利空",
-        "timeWindow":"短期脉冲|中期趋势|长期结构性"}
+        Output as JSON: {"llm_sentiment":"bullish|neutral|bearish","llm_confidence":<0-100, self-assessed certainty>,
+        "llm_summary":"<3-5 sentence analysis in Chinese>"}
         """;
     }
 

@@ -1,5 +1,6 @@
 package com.jujin.agent.analyst.analyst;
 
+import com.jujin.agent.analyst.PromptRules;
 import com.jujin.agent.analyst.KEY;
 import com.jujin.agent.analyst.LlmClient;
 import com.jujin.agent.analyst.NodeOutput;
@@ -64,10 +65,8 @@ public final class CatalystHunter {
         // Pass latest fundamentals data so LLM can see actual report dates
         var session = ci.dataSession();
         var store = ci.dataStore();
-        var fundItems = (session != null && store != null)
-            ? AnalystBase.filterByCode(
-                store.query(session, DataSpec.of(DataTopic.FINANCIALS, DataSpec.Freshness.FUNDAMENTAL)), code)
-            : AnalystBase.filterByCode(ci.fundamentals(), code);
+        var fundItems = AnalystBase.filterByCode(AnalystBase.requireStore(session, store)
+            .query(session, DataSpec.of(DataTopic.FINANCIALS, DataSpec.Freshness.FUNDAMENTAL)), code);
         if (!fundItems.isEmpty()) {
             input.append("=== 最新财报数据 ===\n");
             for (var item : fundItems) {
@@ -138,5 +137,5 @@ public final class CatalystHunter {
           ],
           "llm_catalyst_near_term": "<what to watch in the next month, in Chinese>"
         }
-        """;
+        """ + PromptRules.JSON_OUT;
 }

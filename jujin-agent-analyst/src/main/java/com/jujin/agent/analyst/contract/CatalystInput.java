@@ -29,11 +29,6 @@ public final class CatalystInput {
     public DataSession dataSession() { return ctx.getAs(KEY.DATA_SESSION); }
     public LocalDataStore dataStore() { return ctx.getAs(KEY.DATA_STORE); }
 
-    @SuppressWarnings("unchecked")
-    public List<DataItem> fundamentals() {
-        return ctx.getAs(KEY.CAT_FUNDAMENTALS);
-    }
-
     public String thesis() {
         String t = ctx.getAs(KEY.THESIS);
         return t != null ? t : "(无)";

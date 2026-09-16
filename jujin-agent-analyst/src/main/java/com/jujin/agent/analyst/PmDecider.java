@@ -90,6 +90,15 @@ public final class PmDecider {
                 pos, maxPct, activeStyle.id());
         }
         pos = Math.max(0, Math.min(pos, maxPct));
+        // 一致性护栏：BUY/OVERWEIGHT 却零仓位是 hedging 自相矛盾（提示词的
+        // CONSISTENCY 条款的代码兜底）— 降级为诚实的 HOLD，并在 reasoning 标注，
+        // 不伪造仓位。
+        if (("BUY".equals(dec) || "OVERWEIGHT".equals(dec)) && pos <= 0) {
+            LOG.warn("PM {} with 0% position for {} — hedging contradiction, downgraded to HOLD",
+                dec, input.code());
+            dec = "HOLD";
+            reason = "[一致性降级：看多却零仓位，按纪律改判 HOLD] " + reason;
+        }
         PmOutput.commit(ctx, dec, String.valueOf(confidence), reason, pos, maxPct, risk, exitPlan, stockholdersPlan);
         LOG.info("PM decision for {}: {} (conf={}%, pos={}%)", input.code(), dec, confidence, pos);
     }

@@ -49,9 +49,8 @@ public final class AnalystSentiment extends AnalystPreSearch {
         var context = new StringBuilder(
             identity != null ? anchor(identity, info) : anchor(name, code));
 
-        List<DataItem> rawNews = (session != null && store != null)
-            ? store.query(session, dataSpecs().get(0))
-            : (List<DataItem>) ctx.getAs(KEY.CAT_NEWS);
+        List<DataItem> rawNews = requireStore(session, store)
+            .query(session, dataSpecs().get(0));
         var newsItems = filterByCode(rawNews, code)
             .stream().sorted(Comparator.comparingInt(DataItem::credibility).reversed()).toList();
         if (!newsItems.isEmpty()) {
@@ -62,9 +61,8 @@ public final class AnalystSentiment extends AnalystPreSearch {
                     .append(item.content()).append("\n\n");
         }
 
-        List<DataItem> rawSent = (session != null && store != null)
-            ? store.query(session, dataSpecs().get(1))
-            : (List<DataItem>) ctx.getAs(KEY.CAT_SENTIMENT);
+        List<DataItem> rawSent = requireStore(session, store)
+            .query(session, dataSpecs().get(1));
         var sentItems = filterByCode(rawSent, code);
         if (!sentItems.isEmpty()) {
             context.append("=== 社区帖子 (较低可信度，仅供参考情绪倾向) ===\n");
@@ -107,11 +105,8 @@ public final class AnalystSentiment extends AnalystPreSearch {
                   material negative news is often a contrarian signal -- especially when
                   the company's underlying business has not changed.
 
-        Output as JSON: {"llm_role":"role_sentiment","llm_sentiment":"bullish|neutral|bearish","llm_confidence":<0-100, self-assessed certainty>,
-        "llm_summary":"<2-4 sentence analysis in Chinese>",
-                "keyTopics":["topic1","topic2"],"newsCount":"<N>",
-                "contrarianSignal":"过度悲观(机会区)|中性|过度乐观(风险区)",
-                "sentimentSubstance":"有实质事件支撑|缺乏实质依据"}
+        Output as JSON: {"llm_sentiment":"bullish|neutral|bearish","llm_confidence":<0-100, self-assessed certainty>,
+        "llm_summary":"<2-4 sentence analysis in Chinese>"}
         """.formatted(label);
     }
 

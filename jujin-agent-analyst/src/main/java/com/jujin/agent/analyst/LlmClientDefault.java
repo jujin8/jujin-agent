@@ -36,6 +36,9 @@ public class LlmClientDefault implements LlmClient {
     static final String DEFAULT_FAST_MODEL = "deepseek-v4-flash";
     static final String DEFAULT_DEEP_MODEL = "deepseek-v4-pro";
 
+    /** chatWithTools 终态返回散文（非 JSON）时的回退包装键 — ManagerOutput 据此取回真实综合内容。 */
+    public static final String REPLY_KEY = "reply";
+
     /**
      * 全局 LLM 并发上限 — 7 分析师并行 + 多请求并发 + 批量重放时防止打满上游配额
      * （429 风暴）。所有 LlmClientDefault 实例共享同一信号量。
@@ -44,7 +47,7 @@ public class LlmClientDefault implements LlmClient {
      */
     private static final com.jujin.freeway.ioc.symbol.SymbolSpec<Integer> MAX_CONCURRENCY =
         com.jujin.freeway.ioc.symbol.SymbolSpec.of("LLM_MAX_CONCURRENCY", Integer.class, 8,
-            Integer::parseInt, "LLM 全局并发上限");
+            Integer::parseInt);
     private static final java.util.concurrent.Semaphore GLOBAL_CONCURRENCY = createGlobalSemaphore();
 
     private static java.util.concurrent.Semaphore createGlobalSemaphore() {
@@ -118,7 +121,7 @@ public class LlmClientDefault implements LlmClient {
                 if (content != null && !content.isBlank()) {
                     JsonObject r = parseJsonSafely(content);
                     if (!r.isEmpty()) return r;
-                    return JsonUtils.parseObject("{\"reply\":" + JsonUtils.stringify(content) + "}");
+                    return JsonUtils.parseObject("{\"" + REPLY_KEY + "\":" + JsonUtils.stringify(content) + "}");
                 }
                 break;
             }
@@ -137,12 +140,14 @@ public class LlmClientDefault implements LlmClient {
             }
         }
         messages.add(Map.of("role", "user", "content",
-            "Now respond directly to the user. If you called tools, summarize the result. Keep it brief and in Chinese."));
+            "Now produce your final answer strictly as the valid JSON object required by "
+            + "the system prompt — no prose, no markdown, no code fences. Keep text fields "
+            + "in Chinese."));
         var body = buildBodyWithTools(messages, null);
         String content = callForContent(body);
         JsonObject r = parseJsonSafely(content);
         if (r.isEmpty() && !content.isBlank()) {
-            return JsonUtils.parseObject("{\"reply\":" + JsonUtils.stringify(content) + "}");
+            return JsonUtils.parseObject("{\"" + REPLY_KEY + "\":" + JsonUtils.stringify(content) + "}");
         }
         return r;
     }
@@ -386,7 +391,10 @@ public class LlmClientDefault implements LlmClient {
                 !baseUrl.isBlank() ? baseUrl : DEFAULT_BASE_URL,
                 backupUrl,
                 !model.isBlank() ? model : DEFAULT_FAST_MODEL,
-                4096
+                // 12288：flash 是混合推理模型，实测复杂输入（如 12k 字符的假设
+                // 提取）reasoning 能吃满 8192 顶格 → finish=length、正文空/截断，
+                // JSON 解析随之失败。上限只为 reasoning 溢出留余量，计费按实际产出。
+                12288
             );
         }
     }

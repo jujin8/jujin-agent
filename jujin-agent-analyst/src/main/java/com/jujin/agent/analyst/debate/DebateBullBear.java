@@ -1,5 +1,6 @@
 package com.jujin.agent.analyst.debate;
 
+import com.jujin.agent.analyst.PromptRules;
 import com.jujin.agent.analyst.*;
 import com.jujin.agent.data.Market;
 import com.jujin.freeway.commons.json.JsonObject;
@@ -20,43 +21,20 @@ public final class DebateBullBear {
 
     private final LlmClient fastLlm;
     private final DiagnosisMemory memory;
-    private final int rounds;
 
     @Inject
-    public DebateBullBear(
-        LlmClient fastLlm,
-        DiagnosisMemory memory,
-        @Value("${DIAGNOSIS_DEBATE_ROUNDS:" + KEY.DEFAULT_DEBATE_ROUNDS + "}") int rounds
-    ) {
+    public DebateBullBear(LlmClient fastLlm, DiagnosisMemory memory) {
         this.fastLlm = fastLlm;
         this.memory = memory;
-        this.rounds = rounds;
     }
 
     public boolean runDebateRound(String side, int round, FlowContext ctx) {
-        if (round > 0 && consensusReached(ctx, round)) {
-            LOG.info(
-                "Debate consensus reached at R{}, skipping {}/R{}",
-                round - 1,
-                side,
-                round
-            );
-            return false;
-        }
+        // 无共识提前终止：debate_sentiment 按 side 恒定（bull 恒 bullish），
+        // "双方 sentiment 相同"只可能在双方都失败（neutral）时成立 — 那恰是
+        // 最不该跳轮的时刻。旧的 consensusReached 因此删除（幻影机制）。
         if (side.equals("bull")) bullRound(round, ctx);
         else bearRound(round, ctx);
         return true;
-    }
-
-    private static boolean consensusReached(FlowContext ctx, int round) {
-        String prevBullSent = ctx.<String>getAs(
-            KEY.debate_sentiment("bull", round - 1)
-        );
-        String prevBearSent = ctx.<String>getAs(
-            KEY.debate_sentiment("bear", round - 1)
-        );
-        if (prevBullSent == null || prevBearSent == null) return false;
-        return prevBullSent.equals(prevBearSent);
     }
 
     private void bullRound(int round, FlowContext ctx) {
@@ -89,7 +67,8 @@ public final class DebateBullBear {
         }
 
         String conflicts = ctx.<String>getAs(KEY.THESIS_CONFLICTS);
-        var ctx2 = new StringBuilder(memCtx);
+        var ctx2 = new StringBuilder(
+            com.jujin.agent.analyst.analyst.AnalystBase.stylePreface(ctx) + memCtx);
         if (conflicts != null && !conflicts.isBlank() && !"[]".equals(conflicts.strip())) {
             ctx2.append("=== 识别的矛盾 (辩论重点) ===\n")
                 .append("以下矛盾由研究总监在分析报告中识别。你的辩论必须针对这些矛盾展开。\n")
@@ -148,6 +127,8 @@ public final class DebateBullBear {
             String arg = NodeOutput.nv(r, KEY.LLM_DEBATE_ARGUMENT, fallback);
             if (fallback.equals(arg)) {
                 LOG.warn("{} debate R{} argument field missing in LLM response", side, round + 1);
+                // 契约破损锚点 — 与 risk/debate 失败路径同规范，gate/排障可见。
+                ctx.put(KEY.error(nodeKey), side + " R" + (round + 1) + " 响应缺少 " + KEY.LLM_DEBATE_ARGUMENT);
             }
             ctx.put(KEY.debate_argument(side, round), arg);
             ctx.put(KEY.debate_sentiment(side, round), stance);
@@ -165,9 +146,15 @@ public final class DebateBullBear {
                 System.currentTimeMillis() - t0
             );
         } else {
-            ctx.put(KEY.debate_argument(side, round), side + "辩论失败");
+            // 失败写全声明键集（否则 produces 校验每次刷 3 条假缺失）+ error 锚点。
+            String failText = side + "辩论失败";
+            ctx.put(KEY.debate_argument(side, round), failText);
             ctx.put(KEY.debate_sentiment(side, round), "neutral");
-            NodeOutput.put(ctx, nodeKey, side + "辩论失败", "neutral");
+            ctx.put(KEY.debate_conviction(side, round), "low");
+            ctx.put(KEY.debate_confidence(side, round), "low");
+            ctx.put(KEY.debate_summary(side, round), failText);
+            NodeOutput.put(ctx, nodeKey, failText, "neutral");
+            ctx.put(KEY.error(nodeKey), "Debate round failed");
         }
     }
 
@@ -189,6 +176,8 @@ public final class DebateBullBear {
     }
 
     private static String debatePrompt(Market m, String stance) {
+        // 契约只留被消费的三个字段；role/keyEvidence/extremeScenario/
+        // extremeProbability 从未被读取（role 是 stance 的回声），已删——省输出 token、契约不再撒谎。
         String label = MarketLabels.marketLabel(m);
         String opposite = stance.equals("bullish") ? "bearish" : "bullish";
         return (
@@ -197,23 +186,20 @@ public final class DebateBullBear {
             " researcher for " +
             label +
             ". Review the investment thesis and debate history below.\n\n" +
-            "Your job:\n" +
+            "Your job (ALL of it goes into the ONE argument field):\n" +
             "1. ARGUE from the " +
             stance +
-            " perspective with specific evidence\n" +
+            " perspective with specific evidence — strongest point first\n" +
+            "Argue inside the philosophy frame given at the top: evidence that moves\n" +
+            "ITS trigger variables weighs most.\n" +
             "2. STRESS-TEST the " +
             opposite +
-            " case: what extreme scenario would destroy it?\n" +
-            "3. Estimate the probability of that extreme scenario (1-100%)\n\n" +
-            "Output as JSON: {\"role\":\"" +
-            stance +
-            "\",\"llm_debate_argument\":\"<argument in Chinese>\"," +
+            " case inside the same argument: name the extreme scenario that would\n" +
+            "   destroy it and estimate its probability (1-100%)\n\n" +
+            "Output as JSON: {\"llm_debate_argument\":\"<argument in Chinese, <=600 chars>\"," +
             "\"llm_debate_conviction\":\"high|medium|low\"," +
-            "\"llm_debate_confidence\":\"high|medium|low\",\"keyEvidence\":[\"e1\",\"e2\"]," +
-            "\"extremeScenario\":\"<worst case for " +
-            opposite +
-            " thesis>\"," +
-            "\"extremeProbability\":<1-100>}"
+            "\"llm_debate_confidence\":\"high|medium|low\"}"
+            + PromptRules.JSON_OUT
         );
     }
 }

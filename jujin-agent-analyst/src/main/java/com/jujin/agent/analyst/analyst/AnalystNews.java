@@ -43,11 +43,7 @@ public final class AnalystNews extends AnalystPreSearch {
         var info = ctx.<StockInfo>getAs(KEY.STOCK_INFO);
 
         List<DataItem> raw;
-        if (session != null && store != null) {
-            raw = store.query(session, dataSpecs().get(0));
-        } else {
-            raw = (List<DataItem>) ctx.getAs(KEY.CAT_NEWS);
-        }
+        raw = requireStore(session, store).query(session, dataSpecs().get(0));
 
         var context = new StringBuilder(
             identity != null ? anchor(identity, info) : anchor(name, code));
@@ -88,11 +84,8 @@ public final class AnalystNews extends AnalystPreSearch {
         - Cross-source verification: events confirmed by multiple sources are stronger
         - Potential catalysts: events that could drive re-rating or sentiment shift
 
-        Output as JSON: {"llm_role":"role_news","llm_sentiment":"bullish|neutral|bearish","llm_confidence":<0-100, self-assessed certainty>,
-        "llm_summary":"<2-4 sentence analysis in Chinese>",
-        "keyEvents":[{"event":"...","source":"...","date":"...","impact":"利好|利空|中性",
-          "credibility":"高|中|低"}],
-        "catalystPotential":"强催化剂|温和催化剂|无催化剂"}
+        Output as JSON: {"llm_sentiment":"bullish|neutral|bearish","llm_confidence":<0-100, self-assessed certainty>,
+        "llm_summary":"<2-4 sentence analysis in Chinese>"}
         """.formatted(label);
     }
 

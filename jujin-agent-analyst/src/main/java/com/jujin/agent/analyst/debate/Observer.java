@@ -1,5 +1,6 @@
 package com.jujin.agent.analyst.debate;
 
+import com.jujin.agent.analyst.PromptRules;
 import com.jujin.agent.analyst.AiguFactorSnapshot;
 import com.jujin.agent.analyst.AiguQuantFactorSource;
 import com.jujin.agent.analyst.DiagnosisMemory;
@@ -172,6 +173,6 @@ public final class Observer {
           "llm_observer_quality": "必然|高概率|赌",
           "llm_observer_advice": "<one sentence of Aigu-style trading advice, in Chinese>"
         }
-        """.formatted(label);
+        """.formatted(label) + PromptRules.JSON_OUT;
     }
 }

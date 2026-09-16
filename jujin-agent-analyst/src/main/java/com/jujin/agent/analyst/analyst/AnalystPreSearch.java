@@ -38,7 +38,7 @@ public abstract class AnalystPreSearch extends AnalystBase {
             searchRouter, node(), name != null ? name : "",
             preSearchQuery1(), preSearchQuery2(), market, asOf)
             + "\n\n" + context;
-        return fastLlm.chatStructured(prompt(market), enriched);
+        return fastLlm.chatStructured(systemPrompt(market), enriched);
     }
 
     /** Primary search query (role-specific). */

@@ -97,7 +97,6 @@ public final class AnalyseGraph implements DiagnosisEngine {
             if (nodeErr != null) {
                 throw new IllegalStateException("key node failed (" + nodeErr + ")");
             }
-            DiagnosisCheckpoint.clear(code, market);
             return resultAssembler.build(code, ctx, "full");
         } finally {
             DiagnosticContext.clear();

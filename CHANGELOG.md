@@ -1,6 +1,41 @@
 # Changelog — 架构演进轮次
 
-> 最后更新: 2026-09-06 | jujin-agent v0.0.25
+> 最后更新: 2026-09-16 | jujin-agent v0.1.3
+
+---
+
+## v0.1.3 — 诊股管线接线审计 + PM 决断纪律 + 策略全链路区分（2026-09-16）
+
+- **键值接线全面审计与修复**（四表对照后逐项证真）:
+  - 复活整体失效的 `PipelineContract` 运行时校验（`meta.task` 恒 null → `node.task().markerNames()`），上线即揪出真实破损并现场修复；告警面 63 → 2（均真阳性）
+  - 消灭"哨兵洗白"通道：trader/plan/manager/assumptions/辩论/风险 的"LLM 返回成功但契约字段缺失"路径统一为**显式失败 + `error_*` 锚点**；`CompletenessGate` 期望集改由 `consumed("core:pm")` 派生（轮数硬编码消失），`DiagnosisCheckpoint` 僵尸整体删除
+  - 死代码清理：`CAT_*` 六死键（改 `requireStore` 响亮失败）、38 个 prompt 死字段、reflection 字面量/私有 nv、`registeredMarkers` 双真值源、interceptor 静态 label/progress 表、辩论共识幻影机制
+  - `mode` 白名单收口（medium 缓存指纹永失问题）+ 图死边删除；risk 契约短名前缀修正（每 full 12 条假缺失消失）；展示/动态键按图外消费事实豁免
+- **LLM 输出可靠性**: fast 模型预算 4096→8192→**12288**（混合推理模型 reasoning 吃满顶格致正文截断，实测复现）；`PromptRules` 共用输出纪律接入全部 15+ 提示词（JSON 单对象/禁 ASCII 双引号/长度上限）；工具多轮终态要求"只回 JSON" + `reply` 回退链（散文真内容不再丢弃）
+- **PM 决断纪律**（消除和稀泥输出）: 先定方向立场、**默认方向=中立裁判 netTilt**（偏离须点名证据）、HOLD 为需辩护的主动决策（必须给出触发价+事件+复评时点的翻转条件）、BUY/OVERWEIGHT↔仓位>0 一致性（`PmDecider` 代码护栏降级 hedging）、confidence 50-65 禁作默认安全区、禁"观望/谨慎"虚词。实测：同票 reasoning 从"等待观察"变为「方向：中性偏空 …翻转条件：量比≥1.5 站稳 MA10…跌破 50.65 弱势确认」
+- **策略全链路区分**: 分析师/辩论/风险/中立裁判注入流派导语与评判标准（此前仅决策侧感知风格）；plan/pm 框架段**补齐 quant**（措辞从 QUANT 档案直译）；`AnalystCache` 键加风格维度——修复"当日跨流派复用首派分析师输出"的口径污染（实测 300750 双派技术面结论相反：左侧分批 vs 不接飞刀）
+- **诊股报告改版**: `ReportGenerator` 现代版式（决策横幅+置信/仓位条、九节卡片、LLM 文本结构化渲染、失败哨兵红色警示块、打印适配）；`/report` 端点直读落盘文件（旧实现每次全量重跑诊断）；前端下载按钮改为独立 HTML（非 CN/失败回退 markdown）
+- **版本号 0.1.2 → 0.1.3**: 根 POM + 5 子模块、CLI `@Command(version)`、前端 package.json/lock、文档版本头
+- **已知外部问题**: `BaiduKLineClientTest` 因百度接口 `403 hit risk`（上游风控）持续失败，与代码无关
+
+---
+
+## v0.1.2 — freeway 1.5.2-SNAPSHOT 升级 + 配置链重构（2026-09-15）
+
+---
+
+## v0.1.2 — freeway 1.5.2-SNAPSHOT 升级 + 配置链重构（2026-09-15）
+
+- **freeway 依赖升级**: 父 POM `freeway-parent` 1.5.1 → **1.5.2-SNAPSHOT**、freeway 依赖同步（本地安装或 Central Snapshots）
+- **配置链重构**（`ConfigLoader` SPI 与 `AppConfig.snapshot()` 被框架删除）: `AgentConfigLoader` 改为直接**实现 `AppConfig`**——委托 `ConfigLoaderImpl.load` 取框架级联（cli/sysprops/env/files），config.json(25)、API key 补齐(28)、内嵌默认值(30) 做成三个更低 `order()` 的 `SymbolProvider` 地板层；"完成仅填级联所缺"从命令式 putIfAbsent 合并改为 provider 链顺序的自然语义；热重载 watcher 归 standard 级联，地板层构造期快照
+- **入口适配**: `FreewayApp.of` → `create`；config 改 eager 装配，`.args()` 死路径移除（args 由 `load()` 一次性消费）
+- **flow 访问器 bare 化**: `Graph.getNodes→nodes`、`Node.getId/Title/Type→id/title/type`、`getMetaAsString→metaAsString`、`TaskDesc.getMarkerNames→markerNames`、`FlowDriverDefault.getContainer→container()`（`ContainerLateFlowDriver` 覆写点同步）、`toPlantuml→toPlantUml`
+- **JSON 语义适配**（类型不符从静默 null 改为抛异常）: `config.json` 的 `flatten` 改用 `get(key) instanceof JsonObject` 判别，不再靠 `getObject` 吞 null
+- **其余 API 收口**: `SymbolSpec.of` 描述参删除（5 处）、`JULFileHandler` 4 参便捷构造器删除（补 `flushIntervalMs=250`，2 处）、`ErrorHandlers.defaultHandler()` → `ErrorHandler.defaults()`、`PoolConfig` 12 位置参数 → `defaults().withX()` wither 链、`DEFAULT_HEALTH_CHECK_QUERY` 常量删除
+- **日志文件名**: `freeway-log.properties` → **`freeway-logging.properties`**（1.5.2 起旧名不再被读取，仅启动提示）
+- **一致性打磨**: 注释与实现同步（putIfAbsent/1.3.6-SNAPSHOT 等陈旧措辞清除）、版本口径（CLAUDE.md/docs）统一
+- **版本号 0.1.1 → 0.1.2**: 根 POM + 5 子模块、CLI `Fa.java @Command(version)`、前端 package.json/lock、文档版本头
+- **已知外部问题**: `BaiduKLineClientTest` 因百度接口返回 `403 hit risk`（上游风控）失败，与升级无关，1.5.1 上同样复现
 
 ---
 

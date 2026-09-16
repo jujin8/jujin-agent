@@ -65,7 +65,7 @@
             <NTag :bordered="false" size="small" :type="mktTagType">{{ mktLabel }}</NTag>
             <span class="diag-title">{{ diagStore.diagnosis.tickerName }}({{ diagStore.diagnosis.ticker }}) 诊股报告</span>
             <NButton v-if="!showDiag" text size="tiny" type="primary" @click="showDiag = true">← 展开进度</NButton>
-            <NButton text size="tiny" type="primary" @click="downloadMd" class="no-print">下载报告</NButton>
+            <NButton text size="tiny" type="primary" @click="downloadReport" class="no-print">下载报告</NButton>
             <NButton text size="tiny" type="warning" @click="clearDiag">关闭</NButton>
           </div>
         </template>
@@ -205,6 +205,27 @@ function formatDebateHtml(text: string) {
   }).filter(Boolean).join('\n')
   return s
 }
+async function downloadReport() {
+  const d = diagStore.diagnosis
+  if (!d) return
+  if (marketStore.activeMarket === 'CN') {
+    // CN：下载后端每次诊断落盘的独立 HTML（/report 直读文件，不再现算）。
+    try {
+      const resp = await fetch(`/api/analysis/${encodeURIComponent(d.ticker)}/report`)
+      if (resp.ok) {
+        const blob = new Blob([await resp.text()], { type: 'text/html;charset=utf-8' })
+        const a = document.createElement('a')
+        a.href = URL.createObjectURL(blob)
+        a.download = `${d.tickerName || d.ticker}_诊股报告_${d.date}.html`
+        a.click()
+        URL.revokeObjectURL(a.href)
+        return
+      }
+    } catch (_) { /* 回退 markdown */ }
+  }
+  downloadMd()
+}
+
 function downloadMd() {
   const d = diagStore.diagnosis
   if (!d) return

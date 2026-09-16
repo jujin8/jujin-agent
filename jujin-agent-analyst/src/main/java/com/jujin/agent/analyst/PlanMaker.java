@@ -42,8 +42,19 @@ public final class PlanMaker {
             msg -> PlanOutput.commitError(ctx, msg),
             "plan");
         if (result == null) return;
+        String plan = NodeOutput.nv(result, KEY.LLM_PLAN, null);
+        if (plan == null) {
+            // LLM 调用成功但契约破损（JSON 未解析/字段漂移）— 显式失败，不洗白
+            // （旧实现把"投资计划生成失败"哨兵文本当正常计划入库，gate 计完整、
+            //  trader/PM 消费失败文本）。
+            String msg = "投资计划生成失败: LLM 响应缺少 " + KEY.LLM_PLAN
+                + "（JSON 未解析或字段漂移）";
+            PlanOutput.commitError(ctx, msg);
+            ctx.put(KEY.error("plan"), msg);
+            return;
+        }
         PlanOutput.commit(ctx, new PlanOutput.PlanResult(
-            NodeOutput.nv(result, KEY.LLM_PLAN, "投资计划生成失败"),
+            plan,
             NodeOutput.nv(result, KEY.LLM_PLAN_ENTRY_RANGE, ""),
             NodeOutput.nv(result, KEY.LLM_PLAN_STOP_LOSS, ""),
             NodeOutput.nv(result, KEY.LLM_PLAN_TARGET, ""),

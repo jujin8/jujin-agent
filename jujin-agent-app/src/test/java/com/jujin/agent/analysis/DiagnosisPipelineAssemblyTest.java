@@ -65,7 +65,7 @@ class DiagnosisPipelineAssemblyTest {
             // 引擎装配：marker 注册 + 图校验 + 契约校验，任一 mismatch 即抛
             var setup = c.get(GraphSetup.class);
             assertDoesNotThrow(setup::ensureReady);
-            assertEquals(39, setup.getGraph().getNodes().size());
+            assertEquals(39, setup.getGraph().nodes().size());
             assertNotNull(setup.getDagJson());
 
             // 并行驱动覆盖生效（非框架内置顺序驱动）

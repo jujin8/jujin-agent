@@ -25,10 +25,11 @@ public final class AgentApp {
     public static void main(String[] args) throws Exception {
         Files.createDirectories(RUNTIME_DIR);
 
-        // 嵌入式 H2/CORS 默认值已下沉到 AgentConfigLoader（最低优先级 putIfAbsent）—
-        // 此处不再 System.setProperty（TIER_SYS_PROPS 会反压 application.* 文件层用户值）。
+        // 嵌入式 H2/CORS 默认值已下沉到 AgentConfigLoader（最低优先级地板层，
+        // 由 provider 链顺序保证任何显式值都赢）— 此处不再 System.setProperty
+        // （TIER_SYS_PROPS 会反压 application.* 文件层用户值）。
 
-        // ── Logging (freeway 1.3.6-SNAPSHOT handles via freeway-log.properties) ──
+        // ── Logging (Freeway 经 freeway-logging.properties 统一接管) ──
         var logDir = StoragePaths.ROOT.resolve(StoragePaths.LOGS);
         try { Files.createDirectories(logDir); } catch (Exception ignored) {}
         // 仅当用户未显式指定时才设默认（旧实现无条件覆盖 -Dfreeway.log.file*）
@@ -40,7 +41,9 @@ public final class AgentApp {
                 logDir.resolve("scheduler.log").toString());
         }
 
-        var app = FreewayApp.of(
+        // freeway 1.5.2: config 在此处 eager 装配（AppBuilder 只在未给 config 时
+        // 才消费 .args()，故 CLI 参数由 load() 一次性收口，不再二次传递）。
+        var app = FreewayApp.create(
             new AppModule(),
             new com.jujin.freeway.db.DbModule(),
             new DataModule(),
@@ -49,8 +52,7 @@ public final class AgentApp {
             new FlowModule(),
             new HttpModule()
         )
-            .args(args)
-            .config(new AgentConfigLoader())
+            .config(AgentConfigLoader.load(AgentApp.class.getClassLoader(), args))
             .start();
 
         // ── Attach scheduler log handler (Freeway's JULEnhancer named-file
@@ -84,8 +86,10 @@ public final class AgentApp {
     private static void attachSchedulerHandler(Path schedulerLog) throws IOException {
         var logger = Logger.getLogger("com.jujin.agent.scheduler");
         if (logger.getHandlers().length > 0) return; // already attached by Freeway
+        // freeway 1.5.2: the 4-arg convenience ctor is gone; flushIntervalMs=250
+        // is what it delegated to (JULFileHandler.DEFAULT_FLUSH_INTERVAL_MS).
         var handler = new JULFileHandler(schedulerLog.toString(),
-            104857600L, 30, true);
+            104857600L, 30, true, 250L);
         handler.setLevel(java.util.logging.Level.ALL);
         logger.addHandler(handler);
         logger.setUseParentHandlers(false);

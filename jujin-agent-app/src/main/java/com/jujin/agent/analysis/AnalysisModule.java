@@ -211,20 +211,20 @@ public final class AnalysisModule implements ModuleEx {
      * {@code @bean} 时回落到父类行为（清晰报错而非 NPE）。
      */
     static final class ContainerLateFlowDriver extends FlowDriverDefault {
-        private volatile com.jujin.freeway.flow.FlowContainer container;
+        private volatile com.jujin.freeway.flow.FlowContainer lateContainer;
 
         ContainerLateFlowDriver(java.util.concurrent.ExecutorService executor) {
             super(null, executor);
         }
 
         void setContainer(com.jujin.freeway.flow.FlowContainer container) {
-            this.container = container;
+            this.lateContainer = container;
         }
 
         @Override
-        protected com.jujin.freeway.flow.FlowContainer getContainer() {
-            var c = container;
-            return c != null ? c : super.getContainer();
+        protected com.jujin.freeway.flow.FlowContainer container() {
+            var c = lateContainer;
+            return c != null ? c : super.container();
         }
     }
 

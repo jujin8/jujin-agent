@@ -1,5 +1,6 @@
 package com.jujin.agent.analyst.analyst;
 
+import com.jujin.agent.analyst.PromptRules;
 import com.jujin.agent.analyst.KEY;
 import com.jujin.agent.analyst.LlmClient;
 import com.jujin.agent.analyst.NodeOutput;
@@ -51,10 +52,13 @@ public final class AssumptionExtractor {
                 LOG.error("Assumption extraction retry also failed: {}", e2.getMessage(), e2);
             }
         }
-        if (r != null) {
+        // 空对象 = parseJsonSafely 失败的返回形态 — 与调用异常同路，不洗白
+        if (r != null && !r.isEmpty()) {
             AssumptionsOutput.commit(ctx, r);
         } else {
-            AssumptionsOutput.commitError(ctx, "both attempts failed");
+            AssumptionsOutput.commitError(ctx, r == null
+                ? "both attempts failed"
+                : "LLM 响应未解析出 JSON（两次尝试）");
         }
     }
 
@@ -89,7 +93,7 @@ public final class AssumptionExtractor {
         {"llm_assumption_summary":"<2 sentences in Chinese>","llm_critical_assumptions":[
           {"assumption":"<statement>","source":"<analyst>","reliability":"high|medium|low","impactIfWrong":"critical|significant|minor","howToVerify":"<>"}
         ],"llm_assumption_key_risks":["<>"],"llm_assumption_quality":"rigorous|adequate|superficial"}
-        """;
+        """ + PromptRules.JSON_OUT;
 
     private static final String ASSUMPTION_PROMPT = """
         You are a critical thinking coach. Review the 7 analyst reports and
@@ -122,9 +126,8 @@ public final class AssumptionExtractor {
               "howToVerify": "<what data would prove or disprove this?>"
             }
           ],
-          "contradictions": ["<assumption A from report X contradicts assumption B from report Y>", ...],
           "llm_assumption_key_risks": ["<risk if critical assumptions are wrong>", ...],
           "llm_assumption_quality": "rigorous|adequate|superficial"
         }
-        """;
+        """ + PromptRules.JSON_OUT;
 }

@@ -38,9 +38,9 @@ public final class AnalystCache {
     public record Entry(String summary, String sentiment, int confidence) {}
 
     /** 命中返回 Entry，否则 null。任何异常按未命中处理（缓存是优化，不能影响主流程）。 */
-    public static Entry load(String code, Market market, String role, LocalDate date) {
+    public static Entry load(String code, Market market, String role, LocalDate date, String style) {
         try {
-            Path f = DIR.resolve(fileName(market, code, date, role));
+            Path f = DIR.resolve(fileName(market, code, date, role, style));
             if (!Files.exists(f)) return null;
             var obj = JsonUtils.parseObject(Files.readString(f));
             if (obj == null) return null;
@@ -64,7 +64,7 @@ public final class AnalystCache {
 
     /** 保存单角色缓存（每角色独立文件，7 位分析师并行写不冲突）。 */
     public static void save(String code, Market market, String role, LocalDate date,
-                     String summary, String sentiment, int confidence) {
+                     String summary, String sentiment, int confidence, String style) {
         try {
             Files.createDirectories(DIR);
             var obj = JsonUtils.object();
@@ -72,13 +72,17 @@ public final class AnalystCache {
             obj.put("summary", summary);
             obj.put("sentiment", sentiment);
             obj.put("confidence", confidence);
-            Files.writeString(DIR.resolve(fileName(market, code, date, role)), JsonUtils.stringify(obj));
+            Files.writeString(DIR.resolve(fileName(market, code, date, role, style)), JsonUtils.stringify(obj));
         } catch (IOException e) {
             LOG.warn("AnalystCache save failed {} {} {}: {}", code, role, date, e.getMessage());
         }
     }
 
-    private static String fileName(Market market, String code, LocalDate date, String role) {
-        return market.name() + "_" + code + "_" + date + "_" + role + ".json";
+    // style 是键维度：分析师输入含流派导语（按流派权重与视角组织结论），
+    // 同一天跨流派复用 value 导向的摘要会让 momentum/quant 的诊断拿错尺子。
+    private static String fileName(Market market, String code, LocalDate date, String role, String style) {
+        String s = style == null || style.isBlank() ? "default"
+            : style.toLowerCase().replaceAll("[^a-z0-9]", "");
+        return market.name() + "_" + code + "_" + date + "_" + s + "_" + role + ".json";
     }
 }

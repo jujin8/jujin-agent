@@ -46,28 +46,26 @@ public final class NodeDetailCache {
 
     /**
      * 从 FlowContext 收集全部节点输出并保存。
-     * 节点顺序与 DiagnosisCheckpoint.savedKeys() 一致（collect → 分析师 → … → pm）。
+     *
+     * <p>直接遍历图的节点定义序（collect → 分析师 → … → pm，LinkedHashMap
+     * 保序），以节点 id 读 {@code <id>_summary}/{@code <id>_sentiment} — 与
+     * NodeOutput/拦截器写入键同一真值源。旧实现从 savedKeys() 反推节点 id，
+     * risk 系节点的全名键（risk_aggressive_0_summary）反推出图中不存在的
+     * "risk_aggressive_0"，重放 label 退化为裸英文 id、前端分组丢失。
      */
     public static void save(FlowContext ctx, Graph graph, String code, Market market,
                             String style, String mode, LocalDate date) {
+        if (graph == null) return;
         try {
             var nodes = new LinkedHashMap<String, NodeDetail>();
-            for (String key : DiagnosisCheckpoint.savedKeys()) {
-                if (!key.endsWith("_summary")) continue;
-                String nodeId = key.substring(0, key.length() - "_summary".length());
-                String summary = ctx.getAs(key);
-                if (summary == null || summary.isBlank()) continue;
-                String sentiment = ctx.getAs(nodeId + "_sentiment");
-                int progress = 60;
-                String label = nodeId;
-                if (graph != null) {
-                    Node n = graph.getNodes().get(nodeId);
-                    if (n != null) {
-                        if (n.getTitle() != null && !n.getTitle().isBlank()) label = n.getTitle();
-                        progress = DiagnosisInterceptor.resolveProgress(n);
-                    }
-                }
-                nodes.put(nodeId, new NodeDetail(label, progress,
+            for (Node n : graph.nodes().values()) {
+                String nodeId = n.id();
+                String summary = NodeOutput.output(ctx, nodeId);
+                if (summary == null || summary.isBlank()) continue; // 结构节点无输出
+                String sentiment = NodeOutput.sentiment(ctx, nodeId);
+                nodes.put(nodeId, new NodeDetail(
+                    DiagnosisInterceptor.resolveLabel(n),
+                    DiagnosisInterceptor.resolveProgress(n),
                     sentiment != null ? sentiment : "neutral", summary));
             }
             if (nodes.isEmpty()) return;

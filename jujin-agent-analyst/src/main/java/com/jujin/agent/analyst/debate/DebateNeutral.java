@@ -1,5 +1,6 @@
 package com.jujin.agent.analyst.debate;
 
+import com.jujin.agent.analyst.PromptRules;
 import com.jujin.agent.analyst.DiagnosisMemory;
 import com.jujin.agent.analyst.KEY;
 import com.jujin.agent.analyst.LlmClient;
@@ -56,7 +57,10 @@ public final class DebateNeutral {
         }
 
         // Build context: analyst reports + thesis + FULL debate (all rounds, uncompressed)
-        var input = new StringBuilder(memCtx);
+        var input = new StringBuilder();
+        String neutralStyle = ctx.<String>getOrDefault(KEY.INVEST_STYLE_CTX, "");
+        if (!neutralStyle.isBlank()) input.append(neutralStyle).append("\n\n");
+        input.append(memCtx);
         input.append(DebateBullBear.buildAnalystReportContext(ctx));
         input
             .append("\n=== 投资论点 ===\n")
@@ -202,6 +206,18 @@ public final class DebateNeutral {
         the bull_bear debate above. Your job is NOT to debate or pick a side —
         it is to OBJECTIVELY EVALUATE the quality of arguments from both sides.
 
+        ## JUDGING STANDARD (style-calibrated — 没有它，你的 net_tilt 就是一把错尺子)
+        The first section of the user message contains the ACTIVE INVESTMENT
+        PHILOSOPHY. Judge who is stronger UNDER THAT PHILOSOPHY, not in the abstract:
+        - 持仓周期 decides whether short-term drawdown/volatility counts at all —
+          for a long-horizon value framework a 23%% drawdown with intact
+          fundamentals is a discount, not a death sentence; for trend-momentum
+          it is the opposite.
+        - 核心理念 is the scoring lens: arguments that move the philosophy's own
+          trigger variables (安全边际 / PEG / 量价确认 / 信号分位) outweigh generic pros/cons.
+        - 止损容差 bounds which risks are decision-relevant.
+        Your net_tilt must be defensible from the philosophy above.
+
         Assess:
         1. Which side provided stronger, more specific evidence (not just rhetoric)?
         2. What key facts do both sides agree on (explicitly or implicitly)?
@@ -224,6 +240,6 @@ public final class DebateNeutral {
           "llm_neutral_confidence": "high|medium|low",
           "llm_neutral_advice": "<一句话给投资经理的建议 in Chinese>"
         }
-        """.formatted(label);
+        """.formatted(label) + PromptRules.JSON_OUT;
     }
 }

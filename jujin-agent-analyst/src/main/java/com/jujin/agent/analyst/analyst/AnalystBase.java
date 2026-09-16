@@ -1,5 +1,6 @@
 package com.jujin.agent.analyst.analyst;
 
+import com.jujin.agent.analyst.PromptRules;
 import com.jujin.agent.analyst.KEY;
 import com.jujin.agent.analyst.NodeOutput;
 import com.jujin.agent.analyst.AnalystCache;
@@ -139,7 +140,7 @@ public abstract class AnalystBase implements Analyst {
         // 旧版本可能写入过"暂不可用"内容，历史脏缓存会被当日复用（新写入均在成功分支，不会再脏）。
         LocalDate asOfDate = ctx.getAs(KEY.BACKTEST_DATE);
         if (asOfDate == null) asOfDate = LocalDate.now();
-        AnalystCache.Entry cached = AnalystCache.load(code, market, node(), asOfDate);
+        AnalystCache.Entry cached = AnalystCache.load(code, market, node(), asOfDate, ctxStyleId(ctx));
         if (cached != null) {
             out().sentiment = cached.sentiment();
             out().summary = cached.summary();
@@ -149,7 +150,7 @@ public abstract class AnalystBase implements Analyst {
             return;
         }
 
-        String context = buildContext(ctx, code, name, market);
+        String context = stylePreface(ctx) + buildContext(ctx, code, name, market);
         if (memory != null) {
             String hist = memory.getAnalystContextForPrompt(code, node());
             if (!hist.isBlank())
@@ -187,7 +188,7 @@ public abstract class AnalystBase implements Analyst {
         if (r != null && !isEmptyResult(r)) {
             // 只缓存成功结果（失败态"暂不可用"不缓存，下次重试；
             // 坏输出/空摘要同样不缓存 — 否则"无分析"会污染当日该角色缓存）
-            AnalystCache.save(code, market, node(), asOfDate, out().summary, out().sentiment, out().confidence);
+            AnalystCache.save(code, market, node(), asOfDate, out().summary, out().sentiment, out().confidence, ctxStyleId(ctx));
         }
         LOG.info("{} analyst done for {} ({} ms)", label(), code, System.currentTimeMillis() - t0);
     }
@@ -237,6 +238,25 @@ public abstract class AnalystBase implements Analyst {
     /** Prompt template for this analyst. */
     protected abstract String prompt(Market m);
 
+    /** 流派导语 — 分析师按"本流派对自己维度的权重与触发变量"组织结论，
+     *  不再向中立视角输出（同一下游权重体系，证据侧与决策侧对齐）。 */
+    /** 缓存键的风格维度 — 与 stylePreface 的导语同源（无档案时归 default）。 */
+    static String ctxStyleId(FlowContext ctx) {
+        String id = ctx.<String>getAs(KEY.INVEST_STYLE_ID);
+        return id != null ? id : "";
+    }
+
+    public static String stylePreface(FlowContext ctx) {
+        String s = ctx.<String>getOrDefault(KEY.INVEST_STYLE_CTX, "");
+        return s.isBlank() ? "" : "\n\n=== 当前投资流派（你的报告将按此权重与视角进入下游决策；"
+            + "高权重维度给决定性证据，低权重简述即可） ===\n" + s + "\n";
+    }
+
+    /** LLM 调用用系统提示 = 子类 prompt + 共用输出纪律（JSON 单对象/禁 ASCII 引号）。 */
+    protected final String systemPrompt(Market m) {
+        return prompt(m) + PromptRules.JSON_OUT + PromptRules.limits("llm_summary <=200 chars");
+    }
+
     /** Fallback message when LLM call fails. */
     protected abstract String failMessage();
 
@@ -264,6 +284,15 @@ public abstract class AnalystBase implements Analyst {
      * Items with null/blank stockCode are allowed through (legacy data, no identity).
      * Logs a warning for each cross-stock item filtered out.
      */
+    /** 会话数据护栏 — collect 必须注入 session/store；缺失即管线破损，响亮失败。 */
+    static LocalDataStore requireStore(DataSession session, LocalDataStore store) {
+        if (session == null || store == null) {
+            throw new IllegalStateException(
+                "DataSession/DataStore 未就绪 — core:collect 必须先于分析师节点运行");
+        }
+        return store;
+    }
+
     protected static List<DataItem> filterByCode(List<DataItem> items, String code) {
         if (items == null || items.isEmpty()) return List.of();
         if (code == null) return items; // no filter possible

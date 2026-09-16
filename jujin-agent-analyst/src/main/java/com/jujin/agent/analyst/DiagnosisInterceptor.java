@@ -28,62 +28,12 @@ import java.util.Map;
 public final class DiagnosisInterceptor implements FlowInterceptor {
 
     /* ── Fallback label map ────────────────────────────────────── */
-    private static final Map<String, String> NODE_LABELS = buildLabels();
 
-    private static Map<String, String> buildLabels() {
-        var m = new LinkedHashMap<String, String>();
-        for (var a : AnalystRegistry.ALL) m.put(a.role(), a.label() + "分析");
-        m.put("collect", "数据采集");
-        m.put("quality_gate", "数据质量门控");
-        m.put("assumptions", "关键假设评估");
-        m.put("manager", "研报综合");
-        m.put("catalyst", "催化事件探测");
-        m.put("neutral_debate", "中立方辩论裁判");
-        m.put("observer", "观察员");
-        m.put("completeness", "信息完整性校验");
-        m.put("plan", "投资计划");
-        m.put("trader", "交易方案");
-        m.put("pm", "最终决策");
-        return Collections.unmodifiableMap(m);
-    }
+
 
     /* ── Fallback progress map ─────────────────────────────────── */
-    public static final Map<String, Integer> NODE_PROGRESS = buildProgress();
 
-    private static Map<String, Integer> buildProgress() {
-        var m = new LinkedHashMap<String, Integer>();
-        m.put("collect", 5);
-        m.put(AnalystMarket.ROLE, 10);
-        m.put(AnalystFundamentals.ROLE, 16);
-        m.put(AnalystSentiment.ROLE, 22);
-        m.put(AnalystNews.ROLE, 28);
-        m.put(AnalystPolicy.ROLE, 34);
-        m.put(AnalystLockup.ROLE, 40);
-        m.put(AnalystHotMoney.ROLE, 46);
-        m.put("quality_gate", 50);
-        // 沿 DAG 拓扑单调递增（manager→assumptions→辩论→中立/观察→催化剂→计划→风险→闸→PM）
-        m.put("manager", 54);
-        m.put("assumptions", 58);
-        int p = 62;
-        for (int r = 0; r < 3; r++) {
-            m.put("bull_" + r, p++);
-            m.put("bear_" + r, p++);
-        }
-        m.put("neutral_debate", 68);
-        m.put("observer", 69);
-        m.put("catalyst", 70);
-        m.put("plan", 74);
-        m.put("trader", 78);
-        p = 80;
-        for (int r = 0; r < 2; r++) {
-            m.put("risk_agg_" + r, p++);
-            m.put("risk_con_" + r, p++);
-            m.put("risk_neu_" + r, p++);
-        }
-        m.put("completeness", 93);
-        m.put("pm", 95);
-        return Collections.unmodifiableMap(m);
-    }
+
 
     /* ── FlowInterceptor implementation ────────────────────────── */
 
@@ -93,7 +43,7 @@ public final class DiagnosisInterceptor implements FlowInterceptor {
         if (listener == null) return;
         if (isStructural(node)) return;
 
-        String nodeId = node.getId();
+        String nodeId = node.id();
         String label = resolveLabel(node);
         int progress = resolveProgress(node);
         listener.onEvent(DiagnosisEvent.start(nodeId, label, progress));
@@ -103,23 +53,26 @@ public final class DiagnosisInterceptor implements FlowInterceptor {
     public void onNodeEnd(FlowContext ctx, Node node) {
         if (isStructural(node)) return;
 
-        String nodeId = node.getId();
+        String nodeId = node.id();
         String label = resolveLabel(node);
         int progress = resolveProgress(node);
 
         // ── PipelineContract 运行时校验（与有无监听器无关 — 旧实现随
         //  listener==null 早退，非 SSE 路径零校验，批量/回测盲区）
-        String task = node.getMetaAsString("task");
-        if (task != null && task.startsWith("!")) {
-            String marker = task.substring(1);
-            PipelineContract.validateNode(ctx, marker);
+        // 校验接线：task 是节点一等字段（GraphSpec 从不把 task 放进 meta）—
+        // 旧实现读 meta.task 恒 null，整层运行时契约校验静默失效。
+        var task = node.task();
+        if (task != null && task.isMarkerRef()) {
+            for (String marker : task.markerNames()) {
+                PipelineContract.validateNode(ctx, marker);
+            }
         }
 
         DiagnosisEvent.Listener listener = ctx.getAs(KEY.LISTENER);
         if (listener == null) return;
 
         // Check for error stored by the node's catch block
-        String errorMsg = ctx.getAs("error_" + nodeId);
+        String errorMsg = ctx.getAs(KEY.error(nodeId));
         if (errorMsg != null) {
             listener.onEvent(DiagnosisEvent.error(nodeId, label, progress, errorMsg));
             return;
@@ -142,47 +95,23 @@ public final class DiagnosisInterceptor implements FlowInterceptor {
 
     /** Resolve display label: prefer Node.title (from v2 GraphSpec), fallback to static map. */
     public static String resolveLabel(Node node) {
-        String title = node.getTitle();
-        if (title != null && !title.isBlank()) return title;
-        return getLabel(node.getId());
+        // v2 图每个任务节点都带 meta.title；缺失时回退节点 id（曾经的静态
+        // label map 是图 meta 的第二份真值源，已删 — 单源在 stock-diagnosis.json）。
+        String title = node.title();
+        return title != null && !title.isBlank() ? title : node.id();
     }
 
     /** Resolve progress: prefer Node.meta.progress (from v2 GraphSpec), fallback to static map. */
     public static int resolveProgress(Node node) {
-        String prog = node.getMetaAsString("progress");
+        Object prog = node.meta("progress");
         if (prog != null) {
-            try { return Integer.parseInt(prog); } catch (NumberFormatException ignored) {}
+            try { return Integer.parseInt(prog.toString().strip()); } catch (NumberFormatException ignored) {}
         }
-        return NODE_PROGRESS.getOrDefault(node.getId(), 60);
+        return 60;
     }
 
     /**
      * Dynamic label resolution for debate/risk round nodes.
      * Used as fallback when Node.title is not set.
      */
-    public static String getLabel(String node) {
-        String l = NODE_LABELS.get(node);
-        if (l != null) return l;
-        if (node.startsWith("bull_")) {
-            int r = Integer.parseInt(node.substring(5)) + 1;
-            return "多方辩论 R" + r;
-        }
-        if (node.startsWith("bear_")) {
-            int r = Integer.parseInt(node.substring(5)) + 1;
-            return "空方辩论 R" + r;
-        }
-        if (node.startsWith("risk_agg_")) {
-            int r = Integer.parseInt(node.substring(9)) + 1;
-            return "激进风险 R" + r;
-        }
-        if (node.startsWith("risk_con_")) {
-            int r = Integer.parseInt(node.substring(9)) + 1;
-            return "保守风险 R" + r;
-        }
-        if (node.startsWith("risk_neu_")) {
-            int r = Integer.parseInt(node.substring(9)) + 1;
-            return "中性风险 R" + r;
-        }
-        return node;
-    }
 }

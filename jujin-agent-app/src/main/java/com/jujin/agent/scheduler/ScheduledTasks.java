@@ -140,8 +140,7 @@ public final class ScheduledTasks {
 
     /** H2 空洞阈值（MB）— 与 AppModule.COMPACT 对应用途一致，声明收敛到 SymbolSpec。 */
     private static final SymbolSpec<Long> COMPACT_THRESHOLD_MB =
-        SymbolSpec.of("agent.db.compact-threshold-mb", Long.class, 4096L, Long::parseLong,
-            "H2 空洞回收阈值（MB）");
+        SymbolSpec.of("agent.db.compact-threshold-mb", Long.class, 4096L, Long::parseLong);
 
     /** H2 库空洞提示: MVStore 运行期无法在线回收, 超阈值时由下次启动的 DbCompactHook 自动收缩。 */
     private static void dbBloatWarn(java.nio.file.Path root) {

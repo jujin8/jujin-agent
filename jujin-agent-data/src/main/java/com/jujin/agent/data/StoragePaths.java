@@ -250,7 +250,7 @@ public final class StoragePaths {
 
     /**
      * 日志目录 — SLF4J→JUL 统一输出。
-     * <p>由 Freeway {@code freeway-log.properties} 接管级别和轮转（100MB × 30）。
+     * <p>由 Freeway {@code freeway-logging.properties} 接管级别和轮转（100MB × 30）。
      * <p>内含:
      * <ul>
      *   <li>{@code agent.log} — 全量应用日志</li>

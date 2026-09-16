@@ -1,6 +1,6 @@
 # jujin-agent 配置说明
 
-> 本文档由源码核对生成(`@Value`/`@Symbol` 注解、`freeway-log.properties`、CLI 与框架 HttpModule)。
+> 本文档由源码核对生成(`@Value`/`@Symbol` 注解、`freeway-logging.properties`、CLI 与框架 HttpModule)。
 > 配置架构见文末「配置提供机制」。
 
 ## 快速开始
@@ -98,9 +98,9 @@ mvn -pl jujin-agent-app exec:java -Dexec.mainClass=com.jujin.agent.app.AgentApp
 
 ### 5. 日志
 
-**机制**:SLF4J → **JUL(java.util.logging)**(非 Logback)。基础配置在 `jujin-agent-app/src/main/resources/freeway-log.properties`,由框架 `JULEnhancer` 在启动早期加载(装 `JULConsoleFormatter`,并按需加文件 Handler)。SLF4J→JUL 级别映射:`TRACE→FINEST`、`DEBUG→FINE`、`INFO→INFO`、`WARN→WARNING`、`ERROR→SEVERE`。
+**机制**:SLF4J → **JUL(java.util.logging)**(非 Logback)。基础配置在 `jujin-agent-app/src/main/resources/freeway-logging.properties`,由框架 `JULEnhancer` 在启动早期加载(装 `JULConsoleFormatter`,并按需加文件 Handler)。SLF4J→JUL 级别映射:`TRACE→FINEST`、`DEBUG→FINE`、`INFO→INFO`、`WARN→WARNING`、`ERROR→SEVERE`。
 
-**默认级别**(`freeway-log.properties`,按包):
+**默认级别**(`freeway-logging.properties`,按包):
 
 | Logger | 级别 |
 |---|---|
@@ -108,7 +108,7 @@ mvn -pl jujin-agent-app exec:java -Dexec.mainClass=com.jujin.agent.app.AgentApp
 | `com.jujin.freeway`(框架) | `WARNING` |
 | `com.jujin.agent`(含 data/analysis/backtest…) | `INFO` |
 
-**改级别**:JUL 不认 `-Dlog.level`。两种方式——① 改 `freeway-log.properties`(或 -D 参数 / `FREEWAY_*` 环境变量);② `-Djava.util.logging.config.file=<自定义.properties>` 完全接管。用 JUL 级别名(`FINE`=DEBUG)。例:看回测里被拒委托(涨停/跌停/T+1,`LOG.debug`)需把 backtest 调到 FINE:
+**改级别**:JUL 不认 `-Dlog.level`。两种方式——① 改 `freeway-logging.properties`(或 -D 参数 / `FREEWAY_*` 环境变量);② `-Djava.util.logging.config.file=<自定义.properties>` 完全接管。用 JUL 级别名(`FINE`=DEBUG)。例:看回测里被拒委托(涨停/跌停/T+1,`LOG.debug`)需把 backtest 调到 FINE:
 ```properties
 com.jujin.agent.quant.backtest.level = FINE
 ```

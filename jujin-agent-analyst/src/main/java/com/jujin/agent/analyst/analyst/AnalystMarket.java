@@ -56,7 +56,7 @@ public final class AnalystMarket extends AnalystBase {
 
     @Override
     protected JsonObject callLlm(String context, String name, Market market) throws Exception {
-        return fastLlm.chatStructured(prompt(market), context);
+        return fastLlm.chatStructured(systemPrompt(market), context);
     }
 
     @Override
@@ -77,7 +77,7 @@ public final class AnalystMarket extends AnalystBase {
         - Volume patterns (accumulation / distribution) and any divergence
         - Multi-timeframe alignment (daily vs weekly vs monthly direction)%s
 
-        Output as JSON: {"llm_role":"role_market","llm_sentiment":"bullish|neutral|bearish","llm_confidence":<0-100, self-assessed certainty>,
+        Output as JSON: {"llm_sentiment":"bullish|neutral|bearish","llm_confidence":<0-100, self-assessed certainty>,
         "llm_summary":"<3-5 sentence analysis in Chinese>"}
         """.formatted(label, extra);
     }

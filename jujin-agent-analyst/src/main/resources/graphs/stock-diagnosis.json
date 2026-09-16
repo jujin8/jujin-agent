@@ -491,7 +491,7 @@
       "from": "mode_gate_1",
       "to": "bull_0",
       "title": "medium/full",
-      "when": "mode=='medium' || mode=='full'"
+      "when": "mode=='full'"
     },
     {
       "from": "bull_0",
@@ -508,12 +508,6 @@
     {
       "from": "bear_1",
       "to": "bull_2"
-    },
-    {
-      "from": "mode_gate_2",
-      "to": "plan",
-      "title": "medium",
-      "when": "mode=='medium'"
     },
     {
       "from": "mode_gate_2",

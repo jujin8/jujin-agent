@@ -79,9 +79,7 @@ public final class AnalystFundamentals extends AnalystPreSearch {
         }
 
         var finItems = filterByCode(
-            (session != null && store != null)
-                ? store.query(session, dataSpecs().get(0))
-                : (List<DataItem>) ctx.getAs(KEY.CAT_FUNDAMENTALS), code);
+            requireStore(session, store).query(session, dataSpecs().get(0)), code);
         if (!finItems.isEmpty()) {
             context.append("=== 基本面数据 ===\n");
             for (var item : finItems)
@@ -89,9 +87,7 @@ public final class AnalystFundamentals extends AnalystPreSearch {
         }
 
         var ctxItems = filterByCode(
-            (session != null && store != null)
-                ? store.query(session, dataSpecs().get(1))
-                : (List<DataItem>) ctx.getAs(KEY.CAT_CONTEXT), code);
+            requireStore(session, store).query(session, dataSpecs().get(1)), code);
         if (!ctxItems.isEmpty()) {
             context.append("=== 行业/市场环境 ===\n");
             for (var item : ctxItems)
@@ -127,9 +123,8 @@ public final class AnalystFundamentals extends AnalystPreSearch {
             Focus only on potential catalyst events, earnings surprises, or sector shifts
             that could break the trend. Do NOT produce a full valuation.
 
-            Output as JSON: {"llm_role":"role_fundamentals","llm_sentiment":"bullish|neutral|bearish","llm_confidence":<0-100>,
-                    "llm_summary":"<1-2 sentences, catalysts only>",
-                    "fundamentalChange":"无实质变化|经营改善|经营恶化|数据不足"}
+            Output as JSON: {"llm_sentiment":"bullish|neutral|bearish","llm_confidence":<0-100>,
+                    "llm_summary":"<1-2 sentences, catalysts only>"}
             """.formatted(label);
             case "garp" -> """
             You are a professional %s GARP analyst. Focus on PEG-driven valuation.
@@ -148,13 +143,8 @@ public final class AnalystFundamentals extends AnalystPreSearch {
             - Competitive advantage, widening or narrowing?
             - What would disrupt this growth story?
 
-            Output as JSON: {"llm_role":"role_fundamentals","llm_sentiment":"bullish|neutral|bearish","llm_confidence":<0-100>,
-                    "llm_summary":"<2-4 sentence with PEG and industry context>",
-                    "industryOutlook":"扩张|稳定|收缩|不确定",
-                    "competitivePosition":"领先|中游|落后|不确定",
-                    "valuation":"便宜|合理|偏高|昂贵",
-                    "financialHealth":"健康|一般|担忧",
-                    "peg":<PEG number or null>,"fundamentalChange":"无实质变化|经营改善|经营恶化|数据不足","moatWidth":"加宽|稳定|收窄|不确定"}
+            Output as JSON: {"llm_sentiment":"bullish|neutral|bearish","llm_confidence":<0-100>,
+                    "llm_summary":"<2-4 sentence with PEG and industry context>"}
             """.formatted(label, currency);
             default -> """
             You are a professional %s value analyst. Your mission: determine what this
@@ -198,18 +188,9 @@ public final class AnalystFundamentals extends AnalystPreSearch {
             Current PE/TTM/PB from real-time quote is provided in the context.
             Use the actual PE, not your training knowledge.
 
-            Output as JSON: {"llm_role":"role_fundamentals","llm_sentiment":"bullish|neutral|bearish","llm_confidence":<0-100>,
+            Output as JSON: {"llm_sentiment":"bullish|neutral|bearish","llm_confidence":<0-100>,
                     "llm_summary":"<3-5 sentence in Chinese: intrinsic value estimate,
-                     margin of safety, catalyst, and position sizing signal>",
-                    "intrinsicValueEstimate":<number, per share>,
-                    "currentPrice":<number>,
-                    "marginOfSafety":<0-100 %%>,
-                    "valueType":"市场误判|结构性问题|价值陷阱|不确定",
-                    "catalyst":"<what triggers value realization>",
-                    "catalystTimeline":"下季度|半年内|1-2年|不明确",
-                    "conviction":"深度价值|合理价值|等待更好时机|缺乏安全边际",
-                    "financialHealth":"健康|一般|担忧",
-                    "moatWidth":"加宽|稳定|收窄|不确定"}
+                     margin of safety, catalyst, and position sizing signal>"}
             """.formatted(label, currency);
         };
     }

@@ -52,11 +52,8 @@ public final class AnalystLockup extends AnalystBase {
 
         // NEWS data
         List<DataItem> newsItems;
-        if (session != null && store != null) {
-            newsItems = filterByCode(store.query(session, dataSpecs().get(0)), code);
-        } else {
-            newsItems = filterByCode((List<DataItem>) ctx.getAs(KEY.CAT_NEWS), code);
-        }
+        newsItems = filterByCode(requireStore(session, store)
+            .query(session, dataSpecs().get(0)), code);
         if (!newsItems.isEmpty()) {
             newsItems.stream()
                 .sorted(Comparator.comparingInt(DataItem::credibility).reversed())
@@ -66,11 +63,8 @@ public final class AnalystLockup extends AnalystBase {
 
         // POLICY data (巨潮资讯公告 — 解禁/减持/质押)
         List<DataItem> policyItems;
-        if (session != null && store != null) {
-            policyItems = filterByCode(store.query(session, dataSpecs().get(1)), code);
-        } else {
-            policyItems = filterByCode((List<DataItem>) ctx.getAs(KEY.CAT_POLICY), code);
-        }
+        policyItems = filterByCode(requireStore(session, store)
+            .query(session, dataSpecs().get(1)), code);
         if (!policyItems.isEmpty()) {
             context.append("=== 巨潮资讯官方公告 (含减持/解禁/质押信息) ===\n");
             policyItems.stream()
@@ -87,7 +81,7 @@ public final class AnalystLockup extends AnalystBase {
 
     @Override
     protected JsonObject callLlm(String context, String name, Market market) throws Exception {
-        return fastLlm.chatStructured(prompt(market), context);
+        return fastLlm.chatStructured(systemPrompt(market), context);
     }
 
     @Override
@@ -103,12 +97,8 @@ public final class AnalystLockup extends AnalystBase {
         - Pre-disclosure: 15 trading days advance notice required
         - Motivation: premium over cost basis = stronger incentive
 
-        Output as JSON: {"llm_role":"role_lockup","llm_sentiment":"bullish|neutral|bearish","llm_confidence":<0-100, self-assessed certainty>,
-        "llm_summary":"<2-4 sentence analysis in Chinese>",
-        "insiderActivity":"增持|减持|无变动|数据缺失",
-        "lockupEvents":[{"event":"...","date":"...","scale":"...","impact":"重大|中等|轻微"}],
-        "reductionPressure":"重大压力|中等压力|轻微压力|无明显压力",
-        "threeMonthRisk":"<assessment in Chinese>"}
+        Output as JSON: {"llm_sentiment":"bullish|neutral|bearish","llm_confidence":<0-100, self-assessed certainty>,
+        "llm_summary":"<2-4 sentence analysis in Chinese>"}
         """;
     }
 

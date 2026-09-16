@@ -40,17 +40,46 @@ public final class AnalysisCnDiagnosisHandlers {
     private AnalysisCnDiagnosisHandlers() {}
 
     /** 诊股完成后落盘完整 HTML 报告到 {@code outputs/reports/}，文件名带时间戳。 */
-    static void persistReport(DiagnosisResult result, String code, Market market) {
+    static Optional<Path> persistReport(DiagnosisResult result, String code, Market market) {
         try {
-            Path dir = StoragePaths.ROOT.resolve(StoragePaths.OUTPUTS_REPORTS);
-            Files.createDirectories(dir);
-            String ts = DateTimeFormatter.ofPattern("yyyyMMdd_HHmmss").format(LocalDateTime.now());
-            Path file = dir.resolve(market + "_" + code + "_" + ts + ".html");
+            Path file = reportDir().resolve(reportName(market, code));
             Files.writeString(file, ReportGenerator.toHtml(result));
             LOG.info("诊股报告已保存: {}", file);
+            return Optional.of(file);
         } catch (Exception e) {
             LOG.warn("保存诊股报告失败 code={}", code, e);
+            return Optional.empty();
         }
+    }
+
+    /** 该股票最近一次已落盘的 HTML 报告（{@link #persistReport} 的读取面）。 */
+    static Optional<Path> latestReport(String code, Market market) {
+        String prefix = market + "_" + code + "_";
+        try (var files = Files.list(reportDir())) {
+            return files.filter(f -> {
+                    String n = f.getFileName().toString();
+                    return n.startsWith(prefix) && n.endsWith(".html");
+                })
+                .max(java.util.Comparator.comparing(AnalysisCnDiagnosisHandlers::mtime));
+        } catch (Exception e) {
+            return Optional.empty(); // 目录不存在 = 从未落盘
+        }
+    }
+
+    private static java.nio.file.attribute.FileTime mtime(Path f) {
+        try { return Files.getLastModifiedTime(f); }
+        catch (java.io.IOException e) { return java.nio.file.attribute.FileTime.fromMillis(0); }
+    }
+
+    private static Path reportDir() throws java.io.IOException {
+        Path dir = StoragePaths.ROOT.resolve(StoragePaths.OUTPUTS_REPORTS);
+        Files.createDirectories(dir);
+        return dir;
+    }
+
+    private static String reportName(Market market, String code) {
+        String ts = DateTimeFormatter.ofPattern("yyyyMMdd_HHmmss").format(LocalDateTime.now());
+        return market + "_" + code + "_" + ts + ".html";
     }
 
     /** 缓存命中时构造 SSE result 事件（键与正常诊断的 result 事件对齐，前端 mapResult 可解析）。 */
@@ -113,7 +142,9 @@ public final class AnalysisCnDiagnosisHandlers {
             this.finDataStore = finDataStore;
         }
         @Override public void handle(HttpContext ctx) throws Exception {
-            String mode = queryParam(ctx, "mode");
+            // mode 白名单收口：管线只有 light/full 两档；未知值归一为 full，
+            // 防止自由文本流入缓存指纹/缓存文件名（旧实现 mode=medium 永远不命中缓存，每次全量重跑）。
+            String mode = "light".equals(queryParam(ctx, "mode")) ? "light" : "full";
             String code = AnalysisSerialization.Serialize.decode(pathVar(ctx, "code"));
             String investStyle = queryParam(ctx, "investStyle");
             if (investStyle == null || investStyle.isBlank()) investStyle = "value";
@@ -157,7 +188,9 @@ public final class AnalysisCnDiagnosisHandlers {
             this.freshness = freshness;
         }
         @Override public void handle(HttpContext ctx) throws Exception {
-            String mode = queryParam(ctx, "mode");
+            // mode 白名单收口：管线只有 light/full 两档；未知值归一为 full，
+            // 防止自由文本流入缓存指纹/缓存文件名（旧实现 mode=medium 永远不命中缓存，每次全量重跑）。
+            String mode = "light".equals(queryParam(ctx, "mode")) ? "light" : "full";
             String investStyle = queryParam(ctx, "investStyle");
             if (investStyle == null || investStyle.isBlank()) investStyle = "value";
             String code = AnalysisSerialization.Serialize.decode(pathVar(ctx, "code"));
@@ -325,13 +358,26 @@ public final class AnalysisCnDiagnosisHandlers {
         }
     }
 
-    /** Report rendering — GET /api/analysis/{code}/report */
+    /**
+     * GET /api/analysis/{code}/report — 直接返回该股票最近一次落盘的独立 HTML
+     * （text/html，可在新标签页打开/另存）。从未诊断过时现算一次并落盘 —
+     * 旧实现每次都全量重跑诊断（烧 token 且从不读已保存的报告）。
+     */
     public static final class Report implements RouteHandler {
         private final DiagnosisEngine graph;
         public Report(@Inject DiagnosisEngine graph) { this.graph = graph; }
         @Override public void handle(HttpContext ctx) throws Exception {
-            ctx.sendJson(200, Map.of("html",
-                ReportGenerator.toHtml(graph.diagnose(AnalysisSerialization.Serialize.decode(pathVar(ctx, "code")), Market.CN))));
+            String code = AnalysisSerialization.Serialize.decode(pathVar(ctx, "code"));
+            var file = latestReport(code, Market.CN);
+            if (file.isEmpty()) {
+                file = persistReport(graph.diagnose(code, Market.CN), code, Market.CN);
+            }
+            if (file.isEmpty()) {
+                ctx.sendJson(500, Map.of("error", "报告生成失败"));
+                return;
+            }
+            ctx.setHeader("Content-Type", "text/html; charset=utf-8");
+            ctx.send(200, Files.readString(file.get()));
         }
     }
 

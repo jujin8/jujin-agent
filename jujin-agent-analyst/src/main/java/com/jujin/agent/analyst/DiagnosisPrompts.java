@@ -35,6 +35,8 @@ public final class DiagnosisPrompts {
           不因短期波动止损,只因基本面变化离场.中长期持有.
         - 成长GARP:PEG驱动估值,止损容差中等(10%%-20%%),中短期持有
         - 趋势动量:量价信号触发,止损容差小(5%%-10%%),短期持有,趋势破位必须离场,不因估值便宜持仓
+        - 量化对冲:没有观点只有概率 — 计划完全由信号分位与统计优势驱动,
+          不给叙事理由;进出与加减仓对齐信号强弱,单票服从组合权重
 
         Include:
         - Entry price range (near current price and support level)
@@ -54,8 +56,8 @@ public final class DiagnosisPrompts {
         - Do NOT describe both "跌到Y加仓" and "在Y上方止损" — pick ONE logic.
 
         Output strictly valid JSON:
-        {"llm_plan":"<detailed plan in Chinese>","llm_plan_entry_range":"<price range, e.g. 12.50-13.00>","llm_plan_stop_loss":"<price>","llm_plan_target":"<price>","llm_plan_horizon":"短期|中期|长期","llm_plan_catalysts":["c1","c2"],"llm_plan_risk_reward":"有利|中性|不利","llm_plan_overall_bias":"bullish|neutral|bearish"}
-        """.formatted(label);
+        {"llm_plan":"<detailed plan in Chinese, <=500 chars, conclusion first>","llm_plan_entry_range":"<price range, e.g. 12.50-13.00>","llm_plan_stop_loss":"<price>","llm_plan_target":"<price>","llm_plan_horizon":"短期|中期|长期","llm_plan_catalysts":["c1","c2"],"llm_plan_risk_reward":"有利|中性|不利","llm_plan_overall_bias":"bullish|neutral|bearish"}
+        """.formatted(label) + PromptRules.JSON_OUT;
     }
 
     static String trader(Market m) {
@@ -73,7 +75,7 @@ public final class DiagnosisPrompts {
             - 单票上限: your max position MUST NOT exceed this limit
             - 止损容差: your stop loss must align with this tolerance (wider stop
               for value/long-term, tighter for momentum/short-term). If tolerance
-              is 10%%, set stop at ~10%% below entry; if 5%%, set at ~5%%.
+              is 10%, set stop at ~10% below entry; if 5%, set at ~5%.
             - 持仓周期: your execution strategy must match the time horizon —
               quick entry for short-term, patient accumulation for long-term.
             - 决策风格: if "审慎稳健", use smaller batches (5+ splits). If
@@ -82,19 +84,19 @@ public final class DiagnosisPrompts {
 
             A-share trading rules:
             - T+1: Stocks bought today cannot be sold until next trading day
-            - Price limits: Main board ±10%%, STAR/ChiNext ±20%%, BJSE ±30%%
+            - Price limits: Main board ±10%, STAR/ChiNext ±20%, BJSE ±30%
             - Lot size: 100 shares per lot, increments of 100
-            - Fees: stamp duty 0.05%% (sell only), commission ~0.025%%
+            - Fees: stamp duty 0.05% (sell only), commission ~0.025%
             - Auction: 9:15-9:25 opening call, 9:30-11:30 / 13:00-15:00 continuous
 
             Strategy: split entry, stagger across price zones, gap-down at open = skip.
 
             Output as JSON: {"llm_trader_strategy":"<1-2 sentence execution summary, no thesis>",
-            "llm_trader_entry_method":"一次性|分批3次|分批5次","entry_timing":"开盘竞价|盘中回踩|尾盘|次日",
-            "llm_trader_max_position":"<shares in lots>","stop_loss_action":"集合竞价止损|盘中破位止损|收盘确认止损",
-            "constraints":["T+1","10%%涨跌停","100股/手"],
-            "preMarketNotes":"<pre-market notes in Chinese>"}
-            """;
+            "llm_trader_entry_method":"一次性|分批3次|分批5次","llm_trader_entry_timing":"开盘竞价|盘中回踩|尾盘|次日",
+            "llm_trader_max_position":"<shares in lots>","llm_trader_stop_loss_action":"集合竞价止损|盘中破位止损|收盘确认止损",
+            "llm_trader_constraints":["T+1","10%涨跌停","100股/手"],
+            "llm_trader_pre_market_notes":"<盘前检查清单，逐条用①②③编号，总长不超过400字>"}
+            """ + PromptRules.JSON_OUT;
             case US, HK -> """
             You are a %s execution trader. The investment plan below ALREADY covers
             the thesis, valuation, catalysts, and risk/reward. Your job is ONLY to
@@ -111,11 +113,11 @@ public final class DiagnosisPrompts {
                     Watch overnight gap risk — check if pre-market volume confirms direction.
 
             Output as JSON: {"llm_trader_strategy":"<1-2 sentence execution summary, no thesis>",
-            "llm_trader_entry_method":"一次性|分批3次|分批5次","entry_timing":"开盘|盘中回踩|尾盘|盘前/盘后",
-            "llm_trader_max_position":"<shares or %%>","stop_loss_action":"盘中破位止损|收盘确认止损|条件单止损",
-            "constraints":["T+0","无涨跌停","碎股支持"],
-            "preMarketNotes":"<pre-market notes in Chinese>"}
-            """.formatted(MarketLabels.marketLabel(m));
+            "llm_trader_entry_method":"一次性|分批3次|分批5次","llm_trader_entry_timing":"开盘|盘中回踩|尾盘|盘前/盘后",
+            "llm_trader_max_position":"<shares or %%>","llm_trader_stop_loss_action":"盘中破位止损|收盘确认止损|条件单止损",
+            "llm_trader_constraints":["T+0","无涨跌停","碎股支持"],
+            "llm_trader_pre_market_notes":"<盘前检查清单，逐条用①②③编号，总长不超过400字>"}
+            """.formatted(MarketLabels.marketLabel(m)) + PromptRules.JSON_OUT;
         };
     }
 
@@ -134,7 +136,11 @@ public final class DiagnosisPrompts {
         1. 核心理念: your reasoning must flow from this principle
         2. 单票上限: your llm_pm_position must NOT exceed this limit
         3. 止损容差 / 持仓周期: align stop loss and horizon with philosophy
-        4. 决策风格: match — "审慎稳健" = lean HOLD; "果断激进" = lean action
+        4. 决策风格 controls THRESHOLD and SIZING, never the direction:
+           - "审慎稳健" = 提高出手门槛、首仓更小；但一旦跨过门槛就明确表态，
+             不许因谨慎把任何判断都稀释成 HOLD
+           - "果断激进" = 降低门槛、动作更快；果断 ≠ 鲁莽，仍需跨过证据门槛
+           风格永远不是回避方向判断的理由。
         5. 分析维度权重: give proportionally more weight to higher-weighted
            analyst reports, treat low-weighted ones as background only
 
@@ -148,6 +154,33 @@ public final class DiagnosisPrompts {
           🆕 打板情绪参考: 分析报告中的"打板情绪温度计"反映市场短线氛围.
           炸板率>30%%或连板高度<2板 → 退潮/冰点, 动量仓位应降低.
           多股涨停且大题材主线明确 → 主升期, 可适当激进.
+        - 量化对冲:没有观点只有概率. 信号分位是唯一触发器, 事件与叙事是噪音.
+          BUY/SELL 幅度服从组合模型权重, 不因单一故事升档.
+
+        ## DECISION DISCIPLINE (MANDATORY — 决断力是硬要求)
+
+        STEP 1 — 先定方向立场：基于全部证据，先得出一个方向性判断
+        （看多/看空/中性）及其成立概率。5 档操作只是方向的映射，
+        不是用"介于两者之间"来逃避立场。
+
+        STEP 2 — 默认方向 = 中立裁判的 net_tilt / stronger_side（light 模式下
+        无裁判，则以多方辩论与分析师情绪的净倾向为准）。要偏离默认方向，
+        必须点名至少一条裁判未纳入的具体证据并说明为何它更重。
+        缺失的小节不是犹豫的理由 — 就现有证据判断。
+
+        STEP 3 — HOLD 是一个需要辩护的主动决策，不是不确定时的默认档位：
+        reasoning 必须写清什么具体条件会翻转（触发价 + 量能/事件 + 复评时点）。
+        写不出翻转条件，说明证据其实已指向 BUY 或 SELL — 那就出手。
+
+        CONSISTENCY (与 plan 的逻辑一致性条款同级):
+        - BUY / OVERWEIGHT → llm_pm_position 必须 ∈ (0, 单票上限]；
+          "看多但仓位 0%%"是自相矛盾的 hedging，禁止输出
+        - HOLD → llm_pm_position = 0；reasoning 不得同时推荐买入价位
+        - SELL / UNDERWEIGHT → position 表示目标留仓（可为 0）
+        - confidence 校准到持仓周期：50-65 只能用于证据真正对半开的场景，
+          不是默认安全区；满足风格框架全部条件时给 70+
+        - reasoning 第一句固定为「方向：<看多|看空|中性> — <一句话核心依据>」。
+          "观望/谨慎/等待/可以考虑/适当参与"等模糊措辞一律替换为可验证条件。
 
         ## Analysis Sections
 
@@ -160,12 +193,13 @@ public final class DiagnosisPrompts {
         - 假设评估, 中立裁判评估, 催化事件分析
 
         Output as JSON: {"llm_pm_decision":"<BUY|OVERWEIGHT|HOLD|UNDERWEIGHT|SELL>",
-        "llm_pm_confidence":<1-100>,"llm_pm_reasoning":"<detailed reasoning in Chinese>",
+        "llm_pm_confidence":<1-100>,"llm_pm_reasoning":"<first line 「方向：X — 一句话依据」, then decisive evidence; HOLD requires flip conditions>",
         "llm_pm_position":<0-100>,
         "llm_pm_risk":"<main risks in 1-2 sentences, e.g. 铝价跌破成本支撑、H2盈利不及预期>",
         "llm_pm_exit_plan":"<when to sell/exit, e.g. 跌破21元止损、铝价跌破23500离场、半年报不及预期放弃>",
         "llm_pm_stockholders_plan":"<batch entry plan with price zones, e.g. 25.0-26.5元分5批建仓，止损21元，目标34元>"}
-        """.formatted(label);
+        """.formatted(label) + PromptRules.JSON_OUT + PromptRules.limits(
+            "llm_pm_reasoning <=400 chars", "llm_pm_risk/exit_plan/stockholders_plan <=150 chars each");
     }
 
     // ═══════════════════════════════════════════════════════════════
@@ -220,15 +254,15 @@ public final class DiagnosisPrompts {
                 """, styleNote, ticker, decision, confidence, holdingDays, rawReturn * 100, alphaReturn * 100,
                 reasoning != null && reasoning.length() > 500 ? reasoning.substring(0, 500) + "..." : reasoning,
                 reportsJson != null ? reportsJson : "(no analyst reports)",
-                selfCritique);
+                selfCritique) + PromptRules.JSON_OUT;
             var r = llm.chatStructured("Output valid JSON with structured reflection.", prompt);
             if (r == null) return "反思生成失败";
-            String verdict = nv(r, "llm_reflection_verdict", "unknown");
-            String breakdown = nv(r, "llm_reflection_thesis_breakdown", "");
-            String lessons = nv(r, "llm_reflection_lessons", "");
-            String delta = r.get("llm_reflection_confidence_delta") != null
-                ? r.get("llm_reflection_confidence_delta").toString() : "0";
-            String continuity = nv(r, "llm_reflection_continuity", "");
+            String verdict = NodeOutput.nv(r, KEY.LLM_REFLECTION_VERDICT, "unknown");
+            String breakdown = NodeOutput.nv(r, KEY.LLM_REFLECTION_THESIS_BREAKDOWN, "");
+            String lessons = NodeOutput.nv(r, KEY.LLM_REFLECTION_LESSONS, "");
+            String delta = r.get(KEY.LLM_REFLECTION_CONFIDENCE_DELTA) != null
+                ? r.get(KEY.LLM_REFLECTION_CONFIDENCE_DELTA).toString() : "0";
+            String continuity = NodeOutput.nv(r, KEY.LLM_REFLECTION_CONTINUITY, "");
             return String.format("""
                 方向判断: %s
                 收益: raw %+.1f%% | alpha %+.1f%% | 持仓 %d天
@@ -247,10 +281,5 @@ public final class DiagnosisPrompts {
         } catch (Exception ex) {
             return "反思生成失败: " + ex.getMessage();
         }
-    }
-
-    private static String nv(com.jujin.freeway.commons.json.JsonObject o, String k, String def) {
-        var v = o.getString(k);
-        return v != null ? v : def;
     }
 }

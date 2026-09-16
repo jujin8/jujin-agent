@@ -1,5 +1,6 @@
 package com.jujin.agent.analyst.debate;
 
+import com.jujin.agent.analyst.PromptRules;
 import com.jujin.agent.analyst.DiagnosisMemory;
 import com.jujin.agent.analyst.KEY;
 import com.jujin.agent.analyst.LlmClient;
@@ -59,6 +60,7 @@ public final class DebateRisk {
         LOG.info("Risk debate {} R{} starting for {}", stance, round + 1, code);
 
         var input = new StringBuilder();
+        input.append(com.jujin.agent.analyst.analyst.AnalystBase.stylePreface(ctx));
         String riskMetrics = ctx.<String>getOrDefault(
             KEY.VOLATILITY_METRICS,
             ""
@@ -129,8 +131,8 @@ public final class DebateRisk {
             );
         }
 
-        if (r != null) {
-            String arg = NodeOutput.nv(r, KEY.LLM_RISK_ARGUMENT, "");
+        String arg = r != null ? NodeOutput.nv(r, KEY.LLM_RISK_ARGUMENT, null) : null;
+        if (arg != null && !arg.isBlank()) {
             String sentiment = stance.equals("aggressive")
                 ? "bullish"
                 : stance.equals("conservative")
@@ -152,11 +154,18 @@ public final class DebateRisk {
                 System.currentTimeMillis() - t0
             );
         } else {
-            ctx.put(KEY.risk_argument(stance, round),
-                stance + "风险分析R" + round + "失败"
-            );
-            NodeOutput.put(ctx, dagNode, stance + "风险分析失败", "neutral");
-            ctx.put(KEY.error(dagNode), "Risk debate failed");
+            // 失败（异常/空对象/契约字段缺失）统一写全声明键集 — 否则 produces 校验
+            // 对每条诊断刷 5 条假缺失；同时留 error 锚点，降级对 gate 可见。
+            String failText = stance + "风险分析R" + (round + 1) + "失败";
+            ctx.put(KEY.risk_argument(stance, round), failText);
+            ctx.put(KEY.risk_position(stance, round), "");
+            ctx.put(KEY.risk_confidence(stance, round), "low");
+            ctx.put(KEY.risk_sentiment(stance, round), "neutral");
+            ctx.put(KEY.risk_summary(stance, round), failText);
+            NodeOutput.put(ctx, dagNode, failText, "neutral");
+            ctx.put(KEY.error(dagNode), r == null
+                ? "Risk debate failed"
+                : "LLM 响应缺少 " + KEY.LLM_RISK_ARGUMENT);
         }
     }
 
@@ -169,29 +178,29 @@ public final class DebateRisk {
             wider stop loss to avoid being shaken out. Focus on upside potential
             and asymmetric reward opportunities.
 
-            Output as JSON: {"role":"aggressive","llm_risk_argument":"<argument in Chinese>",
-            "llm_risk_position":"<higher %%>","keyEvidence":["e1","e2"],
+            Judge risk THROUGH the philosophy at the top: its 止损容差 and\n            持仓周期 define what counts as actionable risk.\n\n            Output as JSON: {"llm_risk_argument":"<argument in Chinese, <=500 chars, strongest point first>",
+            "llm_risk_position":"<higher %%>",
             "llm_risk_confidence":"high|medium|low"}
-            """;
+            """ + PromptRules.JSON_OUT;
             case "conservative" -> """
             You are a conservative risk manager. Review the trading plan below.
             Argue for a MORE CAUTIOUS approach -- smaller position, later entry
             (after confirmation), tighter stop loss. Focus on capital preservation
             and downside protection.
 
-            Output as JSON: {"role":"conservative","llm_risk_argument":"<argument in Chinese>",
-            "llm_risk_position":"<lower %%>","keyEvidence":["e1","e2"],
+            Judge risk THROUGH the philosophy at the top: its 止损容差 and\n            持仓周期 define what counts as actionable risk.\n\n            Output as JSON: {"llm_risk_argument":"<argument in Chinese, <=500 chars, strongest point first>",
+            "llm_risk_position":"<lower %%>",
             "llm_risk_confidence":"high|medium|low"}
-            """;
+            """ + PromptRules.JSON_OUT;
             default -> """
             You are a balanced risk analyst for %s. Review the trading plan below.
             Argue for a NEUTRAL approach -- moderate position, standard entry,
             balanced stop loss. Weigh both upside and downside equally.
 
-            Output as JSON: {"role":"neutral","llm_risk_argument":"<argument in Chinese>",
-            "llm_risk_position":"<moderate %%>","keyEvidence":["e1","e2"],
+            Judge risk THROUGH the philosophy at the top: its 止损容差 and\n            持仓周期 define what counts as actionable risk.\n\n            Output as JSON: {"llm_risk_argument":"<argument in Chinese, <=500 chars, strongest point first>",
+            "llm_risk_position":"<moderate %%>",
             "llm_risk_confidence":"high|medium|low"}
-            """.formatted(label);
+            """ + PromptRules.JSON_OUT.formatted(label);
         };
     }
 }

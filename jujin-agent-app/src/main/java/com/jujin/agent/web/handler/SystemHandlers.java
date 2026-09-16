@@ -85,7 +85,7 @@ public final class SystemHandlers {
         public Dag(@Inject GraphSetup graphSetup) { this.graphSetup = graphSetup; }
         @Override public void handle(HttpContext ctx) throws Exception {
             var g = graphSetup.getGraph();
-            String puml = g.toPlantuml();
+            String puml = g.toPlantUml();
             ctx.setHeader("Content-Type", "text/plain;charset=utf-8");
             ctx.send(200, puml);
         }

@@ -51,9 +51,7 @@ public final class AnalystHotMoney extends AnalystPreSearch {
             identity != null ? anchor(identity, info) : anchor(name, code));
 
         var flowItems = filterByCode(
-            (session != null && store != null)
-                ? store.query(session, dataSpecs().get(0))
-                : (List<DataItem>) ctx.getAs(KEY.CAT_FLOW), code);
+            requireStore(session, store).query(session, dataSpecs().get(0)), code);
         if (!flowItems.isEmpty()) {
             context.append("=== 资金流向 (结构化数据) ===\n");
             for (var item : flowItems)
@@ -61,13 +59,9 @@ public final class AnalystHotMoney extends AnalystPreSearch {
         }
 
         var newsItems = filterByCode(
-            (session != null && store != null)
-                ? store.query(session, dataSpecs().get(1))
-                : (List<DataItem>) ctx.getAs(KEY.CAT_NEWS), code);
+            requireStore(session, store).query(session, dataSpecs().get(1)), code);
         var ctxItems2 = filterByCode(
-            (session != null && store != null)
-                ? store.query(session, dataSpecs().get(2))
-                : (List<DataItem>) ctx.getAs(KEY.CAT_CONTEXT), code);
+            requireStore(session, store).query(session, dataSpecs().get(2)), code);
         var combined = new ArrayList<DataItem>();
         combined.addAll(newsItems);
         combined.addAll(ctxItems2);
@@ -105,13 +99,8 @@ public final class AnalystHotMoney extends AnalystPreSearch {
         If the structured data is insufficient, use searchNews to find
         supplementary capital flow reports and sentiment.
 
-        Output as JSON: {"llm_role":"role_hot_money","llm_sentiment":"bullish|neutral|bearish","llm_confidence":<0-100, self-assessed certainty>,
-        "llm_summary":"<3-5 sentence analysis in Chinese>",
-        "mainForceSignal":"净流入|净流出|平衡|数据不足",
-        "northboundSignal":"持续流入|持续流出|震荡|数据不足",
-        "hotConcept":"<current hot sector/concept in Chinese, or '无明显热点'>",
-        "sectorRotation":"资金流入|资金流出|横盘|无信号",
-        "speculationIntensity":"高度活跃|适度活跃|低迷|无法判断"}
+        Output as JSON: {"llm_sentiment":"bullish|neutral|bearish","llm_confidence":<0-100, self-assessed certainty>,
+        "llm_summary":"<3-5 sentence analysis in Chinese>"}
         """;
     }
 

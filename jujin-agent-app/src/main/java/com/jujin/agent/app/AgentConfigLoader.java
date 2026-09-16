@@ -2,50 +2,62 @@ package com.jujin.agent.app;
 
 import com.jujin.agent.data.StoragePaths;
 import com.jujin.freeway.boot.AppConfig;
-import com.jujin.freeway.boot.AppConfigDefault;
-import com.jujin.freeway.boot.ConfigLoader;
-import com.jujin.freeway.boot.internal.ConfigLoaderDefault;
+import com.jujin.freeway.boot.internal.ConfigLoaderImpl;
 import com.jujin.freeway.commons.json.JsonObject;
 import com.jujin.freeway.commons.json.JsonUtils;
+import com.jujin.freeway.ioc.symbol.SymbolProvider;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 
 /**
- * The application's sole config <em>provider</em>. Reads {@code ~/.jujin-agent/config.json}
- * (lowest priority), delegates to {@link ConfigLoaderDefault} for the standard cascade
- * (application.properties → profile files → FREEWAY_* env → CLI args), then <b>completes</b>
- * the resulting {@link AppConfig} so that {@code @Value}/{@code @Symbol} alone is sufficient
- * for every consumer in every layer — no layer needs to reach into a config utility.
+ * The application's sole config <em>provider</em>. Wraps the framework cascade
+ * ({@link ConfigLoaderImpl}: application.* → profile files → {@code FREEWAY_*}
+ * env → CLI args, sysprops included by the container) and adds one app floor
+ * beneath every framework tier, so that {@code @Value}/{@code @Symbol} alone is
+ * sufficient for every consumer in every layer — no layer needs to reach into
+ * a config utility.
  *
- * <p>Completion done here (all only ADD keys, never override a higher-priority value):
+ * <p>freeway 1.5.2: the {@code ConfigLoader} SPI and {@code AppConfig.snapshot()}
+ * are gone — a config <em>is</em> its provider chain. The floor is three
+ * declared tiers, consulted after {@code TIER_FILES(20)} and precedence-sorted
+ * by the chain itself (a higher tier answering a key makes every lower tier
+ * moot — the same "complete only what nothing else provides" the old
+ * putIfAbsent merge expressed imperatively):
  * <ul>
- *   <li>Nested config.json objects are recursively flattened (e.g.
- *       {@code {"diagnosis":{"debateCompress":true}}} → key {@code diagnosis.debateCompress}),
- *       with an UPPER_SNAKE alias ({@code DIAGNOSIS_DEBATE_COMPRESS}) so the env form and the
- *       file form resolve through the same {@code @Value} key.</li>
- *   <li>{@code LLM_API_KEY}/{@code INFOWAY_API_KEY}/{@code NOTIFY_WEBHOOK_URL} are filled from the
- *       full {@link ConfigBootstrap} cascade, which folds in the {@code FREEWAY_*} prefix and the
- *       {@code DEEPSEEK_API_KEY} fallback that a plain key lookup would miss. Higher tiers may
- *       carry the key in framework-normalized form ({@code freeway.llm.api.key} /
- *       {@code freeway.LLM_API_KEY}); those are aliased back to the canonical key.</li>
- *   <li>Embedded runtime defaults (H2 URL/pool, CORS origins) are applied
- *       {@code putIfAbsent} — lowest priority, any explicit value wins.</li>
+ *   <li>{@code TIER_CONFIG_JSON(25)} — {@code ~/.jujin-agent/config.json},
+ *       nested objects flattened with UPPER_SNAKE aliases (e.g.
+ *       {@code {"diagnosis":{"debateCompress":true}}} →
+ *       {@code diagnosis.debateCompress} + {@code DIAGNOSIS_DEBATE_COMPRESS});</li>
+ *   <li>{@code TIER_KEY_COMPLETION(28)} — {@code LLM_API_KEY}/{@code INFOWAY_API_KEY}/
+ *       {@code NOTIFY_WEBHOOK_URL} resolved through the higher tiers' normalized
+ *       aliases ({@code freeway.LLM_API_KEY}) and {@link ConfigBootstrap}
+ *       (the {@code DEEPSEEK_API_KEY} fallback a plain key lookup would miss);</li>
+ *   <li>{@code TIER_EMBEDDED(30)} — embedded runtime defaults (H2/CORS),
+ *       lowest priority, any explicit value wins.</li>
  * </ul>
  *
- * <p>Priority (low → high): embedded defaults → config.json → application.* →
- * application-{profile}.* → {@code FREEWAY_*} env → CLI args.
+ * <p>Priority (low → high): embedded → completion → config.json →
+ * framework cascade (files → env → sysprops → CLI).
  */
-public final class AgentConfigLoader implements ConfigLoader {
+public final class AgentConfigLoader implements AppConfig {
 
     private static final Logger LOG = LoggerFactory.getLogger(AgentConfigLoader.class);
+
+    /** App floor tiers — all below the framework's {@code TIER_FILES(20)}. */
+    private static final int TIER_CONFIG_JSON = 25;
+    private static final int TIER_KEY_COMPLETION = 28;
+    private static final int TIER_EMBEDDED = 30;
 
     /** {@code ~/.jujin-agent/config.json} — resolved per call so tests can redirect user.home. */
     private static Path configFile() {
@@ -53,49 +65,83 @@ public final class AgentConfigLoader implements ConfigLoader {
     }
 
     /** Keys whose value must reflect the full cascade (FREEWAY_ prefix + DEEPSEEK fallback). */
-    private static final String[] API_KEYS = {
-        "LLM_API_KEY", "INFOWAY_API_KEY", "NOTIFY_WEBHOOK_URL"
-    };
+    private static final Set<String> API_KEYS =
+        Set.of("LLM_API_KEY", "INFOWAY_API_KEY", "NOTIFY_WEBHOOK_URL");
 
-    @Override
-    public AppConfig load(ClassLoader loader, String... args) {
-        AppConfig standard = new ConfigLoaderDefault().load(loader, args);
+    private final AppConfig standard;
+    private final List<SymbolProvider> providers;
 
-        Map<String, String> jsonConfig = loadJsonConfig();
+    /**
+     * Builds the app config: the framework cascade plus the app floor beneath it.
+     * The returned config owns the cascade's hot-reload watcher — close it.
+     */
+    public static AppConfig load(ClassLoader loader, String... args) {
+        return new AgentConfigLoader(ConfigLoaderImpl.load(loader, args));
+    }
 
-        // Merge: jsonConfig (lowest) → standard (highest wins)
-        Map<String, String> merged = new LinkedHashMap<>();
-        merged.putAll(jsonConfig);
-        merged.putAll(standard.snapshot());
+    private AgentConfigLoader(AppConfig standard) {
+        this.standard = standard;
+        // The floor tiers are snapshotted at construction (immutable): config
+        // hot-reload covers the framework cascade only — the watcher belongs
+        // to `standard` and its live file tier; the app floor is startup data.
+        Map<String, String> json = Map.copyOf(loadJsonConfig());
 
-        // Complete api keys via the full cascade so @Value covers FREEWAY_/DEEPSEEK variants too.
-        // 若更高优先级（application.*/profiles/env/CLI）已提供该键，绝不覆盖；
-        // 高优先级键可能以框架归一化形态存在（FREEWAY_LLM_API_KEY → freeway.llm.api.key、
-        // --LLM_API_KEY → freeway.LLM_API_KEY），此时别名回正统键使 @Value("${LLM_API_KEY}") 可见。
-        var standardMap = standard.snapshot();
+        // Completion reads what the framework tiers provide (the chain's own
+        // precedence, replicated for construction-time probing).
+        List<SymbolProvider> higher = new ArrayList<>(standard.providers());
+        higher.sort(Comparator.comparingInt(SymbolProvider::order));
+        Map<String, String> completion = new LinkedHashMap<>();
         for (String key : API_KEYS) {
-            if (merged.containsKey(key)) continue;
-            String v = standardMap.get("freeway." + key);
-            if (v == null || v.isBlank())
-                v = standardMap.get("freeway." + key.toLowerCase(Locale.ROOT).replace('_', '.'));
-            if (v == null || v.isBlank())
+            if (json.containsKey(key)) continue;
+            String v = lookupIn(higher, "freeway." + key);
+            if (v == null || v.isBlank()) {
+                v = lookupIn(higher, "freeway." + key.toLowerCase(Locale.ROOT).replace('_', '.'));
+            }
+            if (v == null || v.isBlank()) {
                 v = "LLM_API_KEY".equals(key)
                     ? ConfigBootstrap.resolveApiKey()
                     : ConfigBootstrap.resolve(key);
-            if (v != null && !v.isBlank()) merged.put(key, v);
+            }
+            if (v != null && !v.isBlank()) completion.put(key, v);
         }
 
-        // 嵌入式默认值（最低优先级）：H2/CORS。旧实现在 AgentApp.setDefault 经
-        // System.setProperty 注入（TIER_SYS_PROPS=5），会反压 application.* 文件层
-        // （tier 20）的用户显式值；现收敛到本合并表 putIfAbsent，任何来源的显式值都赢。
-        applyEmbeddedDefaults(merged);
+        Map<String, String> embedded = embeddedDefaults();
+        Map<String, String> completed = Map.copyOf(completion);
 
-        List<String> profiles = standard.profiles();
-        return new AppConfigDefault(Map.copyOf(merged), profiles);
+        List<SymbolProvider> chain = new ArrayList<>(standard.providers());
+        chain.add(SymbolProvider.of(() -> json, TIER_CONFIG_JSON));
+        chain.add(SymbolProvider.of(() -> completed, TIER_KEY_COMPLETION));
+        chain.add(SymbolProvider.of(() -> embedded, TIER_EMBEDDED));
+        this.providers = List.copyOf(chain);
+    }
+
+    private static String lookupIn(List<SymbolProvider> ordered, String key) {
+        for (SymbolProvider provider : ordered) {
+            String v = provider.lookup(key);
+            if (v != null) return v;
+        }
+        return null;
+    }
+
+    @Override
+    public List<String> profiles() {
+        return standard.profiles();
+    }
+
+    @Override
+    public List<SymbolProvider> providers() {
+        return providers;
+    }
+
+    /** Releases the standard cascade's hot-reload watcher. */
+    @Override
+    public void close() {
+        standard.close();
     }
 
     /**
-     * 嵌入式运行默认值 — 仅当全级联无显式值时生效。
+     * 嵌入式运行默认值 — 地板 provider（{@code TIER_EMBEDDED}，最低优先级），
+     * 链的顺序保证任何上层显式值都赢，故这里只是常量表，无需 putIfAbsent 防覆盖。
      *
      * <p>H2 URL 参数说明：AUTO_SERVER 允许外部工具跨进程查看；DB_CLOSE_DELAY=-1
      * 防池空闲销毁与直连关闭竞态；TRACE_LEVEL_FILE=0 关文件 trace；LOCK_TIMEOUT=10000
@@ -103,17 +149,19 @@ public final class AgentConfigLoader implements ConfigLoader {
      * 给含因子表的业务库 32MB 页缓存。CORS 默认仅放行本地前端（框架默认 {@code *}
      * 会让任意网页跨域读写本机服务，必须收口）。
      */
-    private static void applyEmbeddedDefaults(Map<String, String> merged) {
-        merged.putIfAbsent("freeway.db.url",
+    private static Map<String, String> embeddedDefaults() {
+        Map<String, String> embedded = new LinkedHashMap<>();
+        embedded.put("freeway.db.url",
             "jdbc:h2:file:" + StoragePaths.ROOT.resolve(StoragePaths.STORE_FUNDAMENTALS)
                 + ";AUTO_SERVER=TRUE;DB_CLOSE_DELAY=-1;MODE=MySQL;TRACE_LEVEL_FILE=0"
                 + ";LOCK_TIMEOUT=10000;WRITE_DELAY=1000;CACHE_SIZE=32768");
-        merged.putIfAbsent("freeway.db.username", "sa");
-        merged.putIfAbsent("freeway.db.password", "");
-        merged.putIfAbsent("freeway.db.pool.max-size", "20");
-        merged.putIfAbsent("freeway.db.pool.connection-timeout", "30s");
-        merged.putIfAbsent("freeway.http.cors.allowed-origins",
+        embedded.put("freeway.db.username", "sa");
+        embedded.put("freeway.db.password", "");
+        embedded.put("freeway.db.pool.max-size", "20");
+        embedded.put("freeway.db.pool.connection-timeout", "30s");
+        embedded.put("freeway.http.cors.allowed-origins",
             "http://localhost:3000,http://127.0.0.1:3000");
+        return Map.copyOf(embedded);
     }
 
     /** Load config.json into a flat map: nested objects flattened with dotted keys + UPPER_SNAKE aliases. */
@@ -146,8 +194,9 @@ public final class AgentConfigLoader implements ConfigLoader {
     private static void flatten(JsonObject obj, String prefix, Map<String, String> out) {
         for (String key : obj.keySet()) {
             String path = prefix.isEmpty() ? key : prefix + "." + key;
-            JsonObject nested = obj.getObject(key);
-            if (nested != null) {
+            // freeway 1.5.2: getObject() throws when the key holds a non-object —
+            // dispatch on the raw value, ask the map what kind it actually is.
+            if (obj.get(key) instanceof JsonObject nested) {
                 flatten(nested, path, out);
             } else {
                 String value = obj.getString(key);

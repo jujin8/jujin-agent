@@ -9,7 +9,6 @@ import com.jujin.freeway.db.DatabaseBuilder;
 import com.jujin.freeway.db.NamedDatabase;
 import com.jujin.freeway.db.PoolConfig;
 import com.jujin.freeway.http.filter.ErrorHandler;
-import com.jujin.freeway.http.filter.ErrorHandlers;
 import com.jujin.freeway.http.staticfile.StaticResourceMount;
 import com.jujin.freeway.ioc.*;
 import com.jujin.freeway.ioc.annotation.Inject;
@@ -34,15 +33,14 @@ public final class AppModule implements ModuleEx {
      * 取值仍走 {@link ConfigBootstrap} 级联（bind 门控期容器未就绪）。
      */
     private static final SymbolSpec<Integer> POOL_MAX_SIZE =
-        SymbolSpec.of("freeway.db.pool.max-size", Integer.class, 20, Integer::parseInt, "主库连接池上限");
+        SymbolSpec.of("freeway.db.pool.max-size", Integer.class, 20, Integer::parseInt);
     private static final SymbolSpec<Integer> POOL_MIN_IDLE =
-        SymbolSpec.of("freeway.db.pool.min-idle", Integer.class, 2, Integer::parseInt, "主库连接池保底空闲");
+        SymbolSpec.of("freeway.db.pool.min-idle", Integer.class, 2, Integer::parseInt);
     private static final SymbolSpec<Duration> POOL_CONN_TIMEOUT =
         SymbolSpec.of("freeway.db.pool.connection-timeout", Duration.class,
-            Duration.ofSeconds(30), AppModule::parseDuration, "连接池借出等待（30s/PT30S/2m）");
+            Duration.ofSeconds(30), AppModule::parseDuration);
     private static final SymbolSpec<Integer> COMPACT_THRESHOLD_MB =
-        SymbolSpec.of("agent.db.compact-threshold-mb", Integer.class, 4096, Integer::parseInt,
-            "H2 空洞回收阈值（MB）");
+        SymbolSpec.of("agent.db.compact-threshold-mb", Integer.class, 4096, Integer::parseInt);
 
     @Override
     public void bind(Binder binder) {
@@ -291,7 +289,7 @@ public final class AppModule implements ModuleEx {
         // 框架默认 handler 优先(413/415/400), 其余异常统一 500 JSON。
         // 注意：响应只回固定文案，不泄漏内部异常消息（路径/DB/上游细节），详情进日志。
         binder.contribute(ErrorHandler.class)
-            .add(ErrorHandlers.defaultHandler())
+            .add(ErrorHandler.defaults())
             .add((resp, ex) -> {
                 if (ex instanceof ApiException ae) {
                     resp.sendJson(ae.status(), Map.of("error", ae.getMessage()));
@@ -353,14 +351,17 @@ public final class AppModule implements ModuleEx {
     private static PoolConfig pool(String url, int maxSize, int minIdle, Duration connectionTimeout) {
         String username = ConfigBootstrap.resolve("freeway.db.username");
         String password = ConfigBootstrap.resolve("freeway.db.password");
-        return new PoolConfig(
-            url,
-            username != null && !username.isBlank() ? username : "sa",
-            password != null ? password : "",
-            maxSize, minIdle, connectionTimeout,
-            PoolConfig.DEFAULT_MAX_LIFETIME, PoolConfig.DEFAULT_MAX_IDLE_TIME,
-            PoolConfig.DEFAULT_CLEAN_INTERVAL, PoolConfig.DEFAULT_HEALTH_CHECK_QUERY,
-            PoolConfig.DEFAULT_HEALTH_CHECK_TIMEOUT, PoolConfig.DEFAULT_QUERY_TIMEOUT);
+        // freeway 1.5.2: defaults() + per-field withers — only the three knobs
+        // this pool overrides are named; everything else stays framework default
+        // (no health-check query: JDBC isValid decides).
+        return PoolConfig
+            .defaults(
+                url,
+                username != null && !username.isBlank() ? username : "sa",
+                password != null ? password : "")
+            .withMaxSize(maxSize)
+            .withMinIdle(minIdle)
+            .withConnectionTimeout(connectionTimeout);
     }
 
     /** 读整数配置（bind 门控期容器未就绪，走 ConfigBootstrap 级联；非法值记 warn 回默认）。 */

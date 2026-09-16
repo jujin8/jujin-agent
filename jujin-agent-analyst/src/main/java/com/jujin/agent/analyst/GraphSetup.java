@@ -117,7 +117,7 @@ public final class GraphSetup {
             // 契约校验已恢复：历史 FIXME"validate() hangs on debate:bear_2"的根因是
             // nodeContract 的 Set.of 重复 key（debate_summary 与 KEY.summary 同 key）抛
             // IllegalArgumentException，校验线程异常死亡被误判为挂起 — 已修复去重。
-            PipelineContract.validate(registeredMarkers);
+            PipelineContract.validate(engine.markerIndex().markers());
             engineReady = true;
         }
     }
@@ -148,8 +148,6 @@ public final class GraphSetup {
 
     private void registerMarkers() {
         var idx = engine.markerIndex();
-        // 统一经 reg() 注册 — 同时记录已注册 marker 集合（新框架 FlowMarkerIndex
-        // 已移除 knownMarkers()，校验由本类自持集合完成）
         reg(idx, dataAssembler::accept,        Set.of("core:collect"));
         reg(idx, qualityGuard::accept,         Set.of("core:quality_gate"));
         reg(idx, (c, n) -> assumptionExtractor.extract(c), Set.of("core:assumptions"));
@@ -185,23 +183,20 @@ public final class GraphSetup {
         }
     }
 
-    /** 注册 + 记录（配合新框架 FlowMarkerIndex — 不再暴露已知 marker 查询）。 */
+    /** 注册便捷形态 — 已注册集合由框架 {@code FlowMarkerIndex.markers()} 快照单源提供。 */
     private void reg(com.jujin.freeway.flow.FlowMarkerIndex idx,
                      com.jujin.freeway.flow.TaskComponent component, Set<String> markers) {
         idx.register(component, markers);
-        registeredMarkers.addAll(markers);
     }
-
-    private final Set<String> registeredMarkers = new java.util.HashSet<>();
 
     private void validateGraphMarkers() {
         var graphMarkers = new java.util.HashSet<String>();
-        for (var node : getGraph().getNodes().values()) {
-            var task = node.getTask();
+        for (var node : getGraph().nodes().values()) {
+            var task = node.task();
             if (task != null && task.isMarkerRef())
-                graphMarkers.addAll(task.getMarkerNames());
+                graphMarkers.addAll(task.markerNames());
         }
-        graphMarkers.removeAll(registeredMarkers);
+        graphMarkers.removeAll(engine.markerIndex().markers());
         if (!graphMarkers.isEmpty())
             throw new IllegalStateException(
                 "JSON graph references markers with no registered handler: " + graphMarkers

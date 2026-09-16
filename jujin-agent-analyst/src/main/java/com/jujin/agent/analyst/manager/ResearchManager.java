@@ -1,5 +1,6 @@
 package com.jujin.agent.analyst.manager;
 
+import com.jujin.agent.analyst.PromptRules;
 import com.jujin.agent.analyst.AnalystRegistry;
 import com.jujin.agent.analyst.contract.ManagerInput;
 import com.jujin.agent.analyst.contract.ManagerOutput;
@@ -128,13 +129,13 @@ public final class ResearchManager {
             };
             JsonObject t = deepLlm.chatWithTools(
                 prompt(input.market()), ctx2, TOOLS, executor, 3);
-            ManagerOutput.commit(ctx, t, ctx2);
+            ManagerOutput.commit(ctx, t);
             long elapsed = System.currentTimeMillis() - t0;
             LOG.info("Research manager done for {} ({} ms)", code, elapsed);
         } catch (Exception e) {
             long elapsed = System.currentTimeMillis() - t0;
             LOG.error("Manager failed for {} after {} ms: {}", code, elapsed, e.getMessage(), e);
-            ManagerOutput.commitError(ctx, e.getMessage(), ctx2);
+            ManagerOutput.commitError(ctx, e.getMessage());
         }
     }
 
@@ -180,12 +181,13 @@ public final class ResearchManager {
 
         Output as JSON: {
           "llm_thesis":"<synthesized thesis in Chinese, with causal chain>",
-          "llm_bull_points":["point1","point2"],
-          "llm_bear_points":["point1","point2"],
           "llm_overall_sentiment":"bullish|neutral|bearish",
           "llm_conflicts":[{"between":["role_a","role_b"],"issue":"<what they disagree on>","resolution":"<your assessment or 'unresolved'>","keyDisagreement":"<data|timeframe|valuation|sentiment>"}]
         }
-        """.formatted(label);
+
+        AFTER your tool calls, the FINAL response must be ONLY the JSON object above —
+        no prose preamble, no markdown fences.
+        """.formatted(label) + PromptRules.JSON_OUT + PromptRules.limits("llm_thesis <=600 chars");
     }
 
     /** Re-fetch data for a topic with stricter freshness via DataSession.extend(). */

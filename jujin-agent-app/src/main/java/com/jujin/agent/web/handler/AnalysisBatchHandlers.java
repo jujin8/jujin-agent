@@ -467,7 +467,7 @@ public final class AnalysisBatchHandlers {
                             .resolve("backtest-" + strategyId + "-" + ts + ".log");
                         java.nio.file.Files.createDirectories(logPath.getParent());
                         btHandler = new JULFileHandler(logPath.toString(),
-                            104857600L, 30, true);
+                            104857600L, 30, true, 250L);
                         btHandler.setLevel(java.util.logging.Level.ALL);
                         btLogger.addHandler(btHandler);
 

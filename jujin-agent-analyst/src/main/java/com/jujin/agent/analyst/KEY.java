@@ -45,14 +45,6 @@ public final class KEY {
     public static final String WEEKLY_SUMMARY = "weekly_summary";
     public static final String MONTHLY_SUMMARY = "monthly_summary";
 
-    // ── Data categories (collected by DataFeed, consumed by analysts) ──
-    public static final String CAT_FUNDAMENTALS = "cat_fundamentals";
-    public static final String CAT_NEWS = "cat_news";
-    public static final String CAT_SENTIMENT = "cat_sentiment";
-    public static final String CAT_FLOW = "cat_flow";
-    public static final String CAT_POLICY = "cat_policy";
-    public static final String CAT_CONTEXT = "cat_context";
-
     // ── Invest style context ──────────────────────────────
     public static final String INVEST_STYLE_CTX = "invest_style_ctx";
     public static final String INVEST_STYLE_ID = "invest_style_id";
@@ -129,7 +121,15 @@ public final class KEY {
     public static final String LLM_PLAN_CATALYSTS = "llm_plan_catalysts";
     public static final String LLM_PLAN_RISK_REWARD = "llm_plan_risk_reward";
 
+    // ── 交易方案输出字段（DiagnosisPrompts.trader 的 JSON 契约）──
+    //    TradePlanner 将全部字段格式化进 TRADER_PLAN 单串（PM/辩论/报告统一消费）。
     public static final String LLM_TRADER_STRATEGY = "llm_trader_strategy";
+    public static final String LLM_TRADER_ENTRY_METHOD = "llm_trader_entry_method";
+    public static final String LLM_TRADER_ENTRY_TIMING = "llm_trader_entry_timing";
+    public static final String LLM_TRADER_MAX_POSITION = "llm_trader_max_position";
+    public static final String LLM_TRADER_STOP_LOSS_ACTION = "llm_trader_stop_loss_action";
+    public static final String LLM_TRADER_CONSTRAINTS = "llm_trader_constraints";
+    public static final String LLM_TRADER_PRE_MARKET_NOTES = "llm_trader_pre_market_notes";
 
     public static final String LLM_NEUTRAL_NET_TILT = "llm_neutral_net_tilt";
     public static final String LLM_NEUTRAL_STRONGER_SIDE = "llm_neutral_stronger_side";
@@ -198,8 +198,6 @@ public final class KEY {
 
     /** 艾古量化因子数据 — 注入 Observer 的数值化信号 */
     public static final String AIGU_FACTOR_DATA = "aigu_factor_data";
-    /** 质量闸门前置检查结果 */
-    public static final String QUALITY_FLAGS = "quality_flags";
     /** 结构化财务全景 — FundamentalsAnalyst 注入, Manager/PM 消费 */
     public static final String STRUCTURED_FINANCIALS = "structured_financials";
 
