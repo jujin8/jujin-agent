@@ -32,9 +32,23 @@ public final class ReportGenerator {
           .chip{background:rgba(255,255,255,.14);border-radius:999px;padding:4px 12px}
           .verdict{display:flex;align-items:center;gap:18px;flex-wrap:wrap;margin-top:16px}
           .decision{padding:10px 30px;border-radius:12px;font-size:24px;font-weight:800;letter-spacing:2px}
-          .BUY{background:#fde8e8;color:var(--red)}.OVERWEIGHT{background:#fff4e0;color:var(--amber)}
-          .HOLD{background:#e8ebf2;color:#556}.UNDERWEIGHT{background:#e6f4ea;color:var(--green)}
-          .SELL{background:#e0f2f1;color:#00796b}
+          /* 决策色板 = 前端 DiagnosisPanel .dbox（A股红涨绿跌语义的仓位色） */
+          .BUY{background:#ef53501f;color:#ff6b68;border:1px solid #ef535066}
+          .OVERWEIGHT{background:#f0a0201f;color:#f8b850;border:1px solid #f0a02066}
+          .HOLD{background:#88888822;color:#b8bec9;border:1px solid #88888855}
+          .UNDERWEIGHT{background:#ff98001f;color:#ffb45e;border:1px solid #ff980066}
+          .SELL{background:#26a69a1f;color:#5fd3c8;border:1px solid #26a69a66}
+          .chip.mkt-cn{background:#f0a02033;color:#ffd28a}
+          .chip.mkt-us{background:#2080f033;color:#9ec5ff}
+          .chip.mkt-hk{background:#18a05833;color:#8fe0b0}
+          .strategy .s-head{display:flex;align-items:baseline;gap:12px;flex-wrap:wrap}
+          .strategy .s-head b{font-size:15px;color:#3a4763}
+          .strategy .s-patron{font-size:12.5px;color:var(--sub)}
+          .strategy .s-belief{margin:8px 0 4px;font-size:14px;line-height:1.8;color:#454f66;
+            border-left:3px solid #f0a02080;padding-left:12px}
+          .strategy .s-frame{margin:6px 0 10px;font-size:13px;color:var(--sub);line-height:1.7}
+          .strategy .chips{font-size:12.5px}
+          .s-chip{background:#eef2fb;border-radius:999px;padding:3px 11px;color:#3a4763}
           .meter{flex:1 1 220px;min-width:200px}
           .meter .lab{display:flex;justify-content:space-between;font-size:12px;color:#cbd4e4;margin-bottom:4px}
           .bar{height:8px;border-radius:6px;background:rgba(255,255,255,.18);overflow:hidden}
@@ -66,9 +80,16 @@ public final class ReportGenerator {
         """;
     }
 
+    /** 兼容入口：未指定策略/市场（旧调用与测试）。 */
     public static String toHtml(DiagnosisResult r) {
+        return toHtml(r, null, com.jujin.agent.data.Market.CN);
+    }
+
+    public static String toHtml(DiagnosisResult r, InvestStyleProfile style,
+                                com.jujin.agent.data.Market market) {
         StringBuilder body = new StringBuilder();
-        body.append(hero(r));
+        body.append(hero(r, style, market));
+        if (style != null) body.append(strategyCard(style));
         body.append(card("🎯", "投资决策", prose(r.reasoning(), false)));
         body.append(card("📋", "投资计划", prose(r.investmentPlan(), true)));
         body.append(card("⚡", "交易方案", prose(r.tradingPlan(), true)));
@@ -91,25 +112,57 @@ public final class ReportGenerator {
                 css(), body, esc(r.date()));
     }
 
-    private static String hero(DiagnosisResult r) {
+    /**
+     * 决策横幅 — 版式对齐前端 DiagnosisPanel 结论卡：决策大字（同套 .dbox 配色）、
+     * 置信度/仓位进度条、市场与日期 chip、策略 chip。
+     */
+    private static String hero(DiagnosisResult r, InvestStyleProfile style,
+                               com.jujin.agent.data.Market market) {
+        String mkt = switch (market) {
+            case US -> "<span class=\"chip mkt-us\">美股</span>";
+            case HK -> "<span class=\"chip mkt-hk\">港股</span>";
+            default -> "<span class=\"chip mkt-cn\">A股</span>";
+        };
+        String styleChip = style == null ? ""
+            : "<span class=\"chip\">🎯 " + esc(style.label()) + "</span>";
         return """
             <header class="hero">
               <h1>%1$s <small style="opacity:.65;font-size:16px">%2$s</small></h1>
-              <div class="chips"><span class="chip">📅 %3$s</span><span class="chip">市场: CN</span></div>
+              <div class="chips">%3$s<span class="chip">📅 %4$s</span>%5$s</div>
               <div class="verdict">
-                <span class="decision %4$s">%5$s</span>
+                <span class="decision %6$s">%7$s</span>
                 <span class="meter">
-                  <span class="lab"><i>置信度</i><i>%6$s%%</i></span>
-                  <span class="bar"><i style="width:%6$s%%"></i></span>
-                  <span class="lab" style="margin-top:8px"><i>建议仓位</i><i>%7$s%%</i></span>
-                  <span class="bar"><i style="width:%7$s%%"></i></span>
+                  <span class="lab"><i>置信度</i><i>%8$s%%</i></span>
+                  <span class="bar"><i style="width:%8$s%%"></i></span>
+                  <span class="lab" style="margin-top:8px"><i>建议仓位</i><i>%9$s%%</i></span>
+                  <span class="bar"><i style="width:%9$s%%"></i></span>
                 </span>
               </div>
             </header>
             """.formatted(
-                esc(r.tickerName()), esc(r.ticker()), esc(r.date()),
+                esc(r.tickerName()), esc(r.ticker()), mkt, esc(r.date()), styleChip,
                 r.decision().name(), label(r.decision()),
                 meterPct(r.confidence()), meterPct(r.position()));
+    }
+
+    /** 策略卡 — 本报告所用的诊断口径：流派档案（核心理念/决策框架/上限/容差/周期/风格）。 */
+    private static String strategyCard(InvestStyleProfile s) {
+        var chips = new StringBuilder();
+        chips.append("<span class=\"s-chip\">单票上限 ").append(s.risk().maxPositionPct()).append("%</span>")
+            .append("<span class=\"s-chip\">止损容差 ").append(s.risk().stopLossTolerancePct()).append("%</span>")
+            .append("<span class=\"s-chip\">持仓周期 ").append(esc(s.time().defaultHorizon())).append("</span>")
+            .append("<span class=\"s-chip\">决策风格 ").append(esc(s.adviceStyle())).append("</span>");
+        return """
+            <section class="card strategy">
+              <h2><span class="ico">🧭</span>诊断策略 · %1$s</h2>
+              <div class="s-head"><b>%1$s</b><span class="s-patron">代表人物: %2$s</span></div>
+              <p class="s-belief">%3$s</p>
+              <p class="s-frame">%4$s</p>
+              <div class="chips">%5$s</div>
+            </section>
+            """.formatted(
+                esc(s.label()), esc(s.patron()), esc(s.coreBelief()),
+                esc(s.decisionFrame()), chips);
     }
 
     /** 进度条宽度用整数百分比；数值异常时按 0 处理。 */

@@ -23,6 +23,25 @@ class ReportGeneratorTest {
     }
 
     @Test
+    void strategyCardAndFrontendAlignedDecisionChrome() {
+        String html = ReportGenerator.toHtml(result("正常方案", "正常计划"),
+            InvestStyleProfile.MOMENTUM, com.jujin.agent.data.Market.US);
+        assertTrue(html.contains("诊断策略 · 趋势动量"), "策略卡缺失");
+        assertTrue(html.contains("顺势而为"), "核心理念应进策略卡");
+        assertTrue(html.contains("决策风格"), "档案 chips（上限/容差/周期/风格）应可见");
+        assertTrue(html.contains("chip mkt-us") && html.contains("美股"), "市场 chip 随市场");
+        assertTrue(html.contains("\ud83c\udfaf 趋势动量"), "hero 应带策略 chip");
+        // 决策 badge 用前端 .dbox 同套配色类（语义类名 + 边框样式）
+        assertTrue(html.contains("class=\"decision HOLD"), html.substring(0, 200));
+    }
+
+    @Test
+    void noStrategyRendersNoStrategyCard() {
+        String html = ReportGenerator.toHtml(result("x", "计划"));
+        assertFalse(html.contains("诊断策略"), "兼容入口不应凭空造策略卡");
+    }
+
+    @Test
     void failureSentinelRendersAsAlertBlock() {
         String html = ReportGenerator.toHtml(
             result("交易方案生成失败: LLM 响应缺少 llm_trader_strategy", "正常计划"));

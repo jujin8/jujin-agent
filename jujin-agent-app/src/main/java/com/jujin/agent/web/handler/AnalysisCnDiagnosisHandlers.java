@@ -39,11 +39,13 @@ public final class AnalysisCnDiagnosisHandlers {
 
     private AnalysisCnDiagnosisHandlers() {}
 
-    /** 诊股完成后落盘完整 HTML 报告到 {@code outputs/reports/}，文件名带时间戳。 */
-    static Optional<Path> persistReport(DiagnosisResult result, String code, Market market) {
+    /** 诊股完成后落盘完整 HTML 报告到 {@code outputs/reports/}，文件名带时间戳。
+     *  styleId 随档案进入报告（策略卡与决策口径标注）。 */
+    static Optional<Path> persistReport(DiagnosisResult result, String code, Market market, String styleId) {
         try {
             Path file = reportDir().resolve(reportName(market, code));
-            Files.writeString(file, ReportGenerator.toHtml(result));
+            Files.writeString(file, ReportGenerator.toHtml(result,
+                com.jujin.agent.analyst.InvestStyleProfile.of(styleId), market));
             LOG.info("诊股报告已保存: {}", file);
             return Optional.of(file);
         } catch (Exception e) {
@@ -170,7 +172,7 @@ public final class AnalysisCnDiagnosisHandlers {
             Optional<String> fp = freshness.fingerprint(code, Market.CN, style,
                 graphSetup.getDagJson(), graphSetup.debateRounds(), graphSetup.riskRounds(), mode);
             store.save(result, Market.CN, investStyle, fp.orElse(null));
-            persistReport(result, code, Market.CN);
+            persistReport(result, code, Market.CN, investStyle);
             ctx.sendJson(200, result);
         }
 
@@ -258,7 +260,7 @@ public final class AnalysisCnDiagnosisHandlers {
                 Optional<String> fp = freshness.fingerprint(code, Market.CN, style,
                     graphSetup.getDagJson(), graphSetup.debateRounds(), graphSetup.riskRounds(), mode);
                 store.save(result, Market.CN, investStyle, fp.orElse(null));
-                persistReport(result, code, Market.CN);
+                persistReport(result, code, Market.CN, investStyle);
             }
         }
     }
@@ -370,7 +372,9 @@ public final class AnalysisCnDiagnosisHandlers {
             String code = AnalysisSerialization.Serialize.decode(pathVar(ctx, "code"));
             var file = latestReport(code, Market.CN);
             if (file.isEmpty()) {
-                file = persistReport(graph.diagnose(code, Market.CN), code, Market.CN);
+                String style = queryParam(ctx, "investStyle");
+                if (style == null || style.isBlank()) style = "value";
+                file = persistReport(graph.diagnose(code, Market.CN, null, style), code, Market.CN, style);
             }
             if (file.isEmpty()) {
                 ctx.sendJson(500, Map.of("error", "报告生成失败"));
