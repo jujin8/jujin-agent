@@ -10,9 +10,9 @@ import com.jujin.agent.data.store.LocalDataStore;
 import com.jujin.agent.scheduler.ScheduleManager;
 import com.jujin.agent.scheduler.ScheduledTasks;
 import com.jujin.freeway.flow.FlowDriver;
+import com.jujin.freeway.flow.FlowInterceptor;
 
 import java.time.LocalDate;
-import com.jujin.freeway.flow.FlowDriverDefault;
 import com.jujin.freeway.ioc.Binder;
 import com.jujin.freeway.ioc.Container;
 import com.jujin.freeway.ioc.ModuleEx;
@@ -74,20 +74,18 @@ public final class AnalysisModule implements ModuleEx {
         strategyContribution.add(com.jujin.agent.quant.strategy.GarpPlugin.class);
         strategyContribution.add(com.jujin.agent.quant.strategy.AiguPlugin.class);
 
-        // Override default FlowDriver with virtual-thread executor for parallel DAG nodes.
-        // FlowModule 对同名 "default" 贡献打 warn 后替换（内置实现仅顺序执行）。
-        // @bean 解析需要 FlowContainer，但 bind 期拿不到 Container — 用子类持有
-        // volatile 引用，由 analysis.flowcontainer 钩子在启动期注入（首次 eval 前就绪）。
-        // 旧实现传 null：任何 @bean 任务/条件必抛（现全图 39 节点皆 !marker 故潜伏）。
+        // Override default FlowDriver with virtual-thread executor for parallel DAG
+        // nodes (FlowModule warns and replaces on a contributed "default"). v3: task
+        // resolution is the driver's business — @name consults the app-owned handler
+        // table (TaskGraphDriver), assembled by GraphSetup before the first eval;
+        // the engine itself stays immutable after load. The SSE interceptor joins the
+        // chain at composition, where v3 requires it to be.
         var vtExecutor = Executors.newVirtualThreadPerTaskExecutor();
         this.flowExecutor = vtExecutor;
-        var vtDriver = new ContainerLateFlowDriver(vtExecutor);
-        b.contribute(FlowDriver.class).add("default", vtDriver);
-        b.contribute(RuntimeHook.class).add("analysis.flowcontainer", new RuntimeHook() {
-            @Override public void start(Container c) {
-                vtDriver.setContainer(c.get(com.jujin.freeway.flow.FlowContainer.class));
-            }
-        });
+        var graphDriver = new TaskGraphDriver(vtExecutor);
+        b.bind(TaskGraphDriver.class).to(c -> graphDriver);
+        b.contribute(FlowDriver.class).add("default", graphDriver);
+        b.contribute(FlowInterceptor.class).add("diagnosis", new DiagnosisInterceptor());
 
         // ScheduleManager 常驻绑定（调度器不依赖 LLM；路由在 web/HttpModule 常驻注册）
         b.bind(ScheduleManager.class).to(ScheduleManager.class);
@@ -202,30 +200,4 @@ public final class AnalysisModule implements ModuleEx {
             return m;
         }
     }
-
-    /**
-     * 并行 DAG 驱动 — {@link FlowDriverDefault} + 启动期注入的 {@link com.jujin.freeway.flow.FlowContainer}。
-     *
-     * <p>bind 期拿不到 Container，贡献值必须当时构造；容器引用改由
-     * {@code analysis.flowcontainer} 钩子在首次 eval 前注入。钩子未运行就遇到
-     * {@code @bean} 时回落到父类行为（清晰报错而非 NPE）。
-     */
-    static final class ContainerLateFlowDriver extends FlowDriverDefault {
-        private volatile com.jujin.freeway.flow.FlowContainer lateContainer;
-
-        ContainerLateFlowDriver(java.util.concurrent.ExecutorService executor) {
-            super(null, executor);
-        }
-
-        void setContainer(com.jujin.freeway.flow.FlowContainer container) {
-            this.lateContainer = container;
-        }
-
-        @Override
-        protected com.jujin.freeway.flow.FlowContainer container() {
-            var c = lateContainer;
-            return c != null ? c : super.container();
-        }
-    }
-
 }

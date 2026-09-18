@@ -62,10 +62,8 @@ public final class DiagnosisInterceptor implements FlowInterceptor {
         // 校验接线：task 是节点一等字段（GraphSpec 从不把 task 放进 meta）—
         // 旧实现读 meta.task 恒 null，整层运行时契约校验静默失效。
         var task = node.task();
-        if (task != null && task.isMarkerRef()) {
-            for (String marker : task.markerNames()) {
-                PipelineContract.validateNode(ctx, marker);
-            }
+        if (task != null && task.isComponentRef()) {
+            PipelineContract.validateNode(ctx, task.description().substring(1));
         }
 
         DiagnosisEvent.Listener listener = ctx.getAs(KEY.LISTENER);

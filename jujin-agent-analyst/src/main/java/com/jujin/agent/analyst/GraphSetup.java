@@ -7,16 +7,16 @@ import com.jujin.freeway.flow.*;
 import com.jujin.freeway.ioc.annotation.Inject;
 import com.jujin.freeway.ioc.annotation.Value;
 
-import java.util.Set;
 
 /**
- * DAG 引擎装配器 — 负责 DAG 图构建、引擎初始化、marker 注册和交叉校验。
+ * DAG 引擎装配器 — 负责 DAG 图构建、引擎初始化、handler 注册表和交叉校验。
  *
  * <p>从 {@link AnalyseGraph} 提取，职责单一：
  * <ul>
  *   <li>从 classpath JSON 加载 DAG 图</li>
- *   <li>初始化 {@link FlowEngine} 并注册全部 marker handler</li>
- *   <li>校验 JSON 与已注册 marker 的一致性</li>
+ *   <li>把全部任务 handler 装配进 {@link TaskGraphDriver} 的名字表
+ *       （v3：{@code @name} 解析归 driver，引擎加载后不可变）</li>
+ *   <li>校验 JSON 与已注册 handler 的一致性</li>
  *   <li>暴露 DAG 元数据（dagJson、debateRounds 等）供外部消费</li>
  * </ul>
  */
@@ -28,6 +28,7 @@ public final class GraphSetup {
 
     // ── 引擎 + 缓存 ──────────────────────────────────────
     private final FlowEngine engine;
+    private final TaskGraphDriver handlers;
     private volatile boolean engineReady;
     private volatile Graph cachedGraph;
     private volatile String dagJson;
@@ -57,6 +58,7 @@ public final class GraphSetup {
     @Inject
     public GraphSetup(
             FlowEngine engine,
+            TaskGraphDriver handlers,
             AnalystMarket marketAnalyst,
             AnalystFundamentals fundamentalsAnalyst,
             AnalystSentiment sentimentAnalyst,
@@ -78,6 +80,7 @@ public final class GraphSetup {
             CatalystHunter catalystHunter,
             CompletenessGate completenessGate) {
         this.engine = engine;
+        this.handlers = handlers;
         this.marketAnalyst = marketAnalyst;
         this.fundamentalsAnalyst = fundamentalsAnalyst;
         this.sentimentAnalyst = sentimentAnalyst;
@@ -104,20 +107,20 @@ public final class GraphSetup {
     // Public API
     // ═══════════════════════════════════════════════════════
 
-    /** 确保引擎就绪（init interceptor + register markers + validate）。幂等。 */
+    /** 确保引擎就绪（注册 handler 表 + 交叉校验 + 契约校验）。幂等。
+     *  拦截器链已在 {@code AnalysisModule} 装配期贡献，引擎加载后不再可变。 */
     public void ensureReady() {
         if (engineReady) return;
         synchronized (this) {
             if (engineReady) return;
             // 预加载 DAG（赋值 dagJson），确保外部在诊断前读取 getDagJson() 非 null
             getGraph();
-            engine.addInterceptor(new DiagnosisInterceptor());
-            registerMarkers();
-            validateGraphMarkers();
+            registerHandlers();
+            validateGraphTasks();
             // 契约校验已恢复：历史 FIXME"validate() hangs on debate:bear_2"的根因是
             // nodeContract 的 Set.of 重复 key（debate_summary 与 KEY.summary 同 key）抛
             // IllegalArgumentException，校验线程异常死亡被误判为挂起 — 已修复去重。
-            PipelineContract.validate(engine.markerIndex().markers());
+            PipelineContract.validate(handlers.registeredNames());
             engineReady = true;
         }
     }
@@ -146,60 +149,58 @@ public final class GraphSetup {
     // Marker 注册
     // ═══════════════════════════════════════════════════════
 
-    private void registerMarkers() {
-        var idx = engine.markerIndex();
-        reg(idx, dataAssembler::accept,        Set.of("core:collect"));
-        reg(idx, qualityGuard::accept,         Set.of("core:quality_gate"));
-        reg(idx, (c, n) -> assumptionExtractor.extract(c), Set.of("core:assumptions"));
-        reg(idx, (c, n) -> researchManager.synthesize(c),  Set.of("core:manager"));
-        reg(idx, (c, n) -> catalystHunter.hunt(c),         Set.of("core:catalyst"));
-        reg(idx, planMaker::accept,            Set.of("core:plan"));
-        reg(idx, tradePlanner::accept,         Set.of("core:trader"));
-        reg(idx, (c, n) -> completenessGate.check(c), Set.of("core:completeness"));
-        reg(idx, pmDecider::accept,            Set.of("core:pm"));
-        reg(idx, (c, n) -> neutralDebate.evaluate(c, debateRounds), Set.of("core:neutral_debate"));
-        reg(idx, (c, n) -> observer.observe(c, debateRounds),       Set.of("core:observer"));
+    private void registerHandlers() {
+        handlers.register("core:collect", dataAssembler::accept);
+        handlers.register("core:quality_gate", qualityGuard::accept);
+        handlers.register("core:assumptions", (c, n) -> assumptionExtractor.extract(c));
+        handlers.register("core:manager", (c, n) -> researchManager.synthesize(c));
+        handlers.register("core:catalyst", (c, n) -> catalystHunter.hunt(c));
+        handlers.register("core:plan", planMaker::accept);
+        handlers.register("core:trader", tradePlanner::accept);
+        handlers.register("core:completeness", (c, n) -> completenessGate.check(c));
+        handlers.register("core:pm", pmDecider::accept);
+        handlers.register("core:neutral_debate", (c, n) -> neutralDebate.evaluate(c, debateRounds));
+        handlers.register("core:observer", (c, n) -> observer.observe(c, debateRounds));
 
         // Analysts — DAG uses short role names (e.g. "analyst:market"), not ROLE constants
-        reg(idx, (c, n) -> marketAnalyst.analyze(c),       Set.of("analyst:market"));
-        reg(idx, (c, n) -> fundamentalsAnalyst.analyze(c), Set.of("analyst:fundamentals"));
-        reg(idx, (c, n) -> sentimentAnalyst.analyze(c),    Set.of("analyst:sentiment"));
-        reg(idx, (c, n) -> newsAnalyst.analyze(c),         Set.of("analyst:news"));
-        reg(idx, (c, n) -> policyAnalyst.analyze(c),       Set.of("analyst:policy"));
-        reg(idx, (c, n) -> lockupAnalyst.analyze(c),       Set.of("analyst:lockup"));
-        reg(idx, (c, n) -> hotMoneyAnalyst.analyze(c),     Set.of("analyst:hot_money"));
+        handlers.register("analyst:market", (c, n) -> marketAnalyst.analyze(c));
+        handlers.register("analyst:fundamentals", (c, n) -> fundamentalsAnalyst.analyze(c));
+        handlers.register("analyst:sentiment", (c, n) -> sentimentAnalyst.analyze(c));
+        handlers.register("analyst:news", (c, n) -> newsAnalyst.analyze(c));
+        handlers.register("analyst:policy", (c, n) -> policyAnalyst.analyze(c));
+        handlers.register("analyst:lockup", (c, n) -> lockupAnalyst.analyze(c));
+        handlers.register("analyst:hot_money", (c, n) -> hotMoneyAnalyst.analyze(c));
 
         // 辩论 + 风险 — 多轮
         for (int r = 0; r < debateRounds; r++) {
             final int round = r;
-            reg(idx, (c, n) -> debateManager.runDebateRound("bull", round, c), Set.of("debate:bull_" + round));
-            reg(idx, (c, n) -> debateManager.runDebateRound("bear", round, c), Set.of("debate:bear_" + round));
+            handlers.register("debate:bull_" + round,
+                (c, n) -> debateManager.runDebateRound("bull", round, c));
+            handlers.register("debate:bear_" + round,
+                (c, n) -> debateManager.runDebateRound("bear", round, c));
         }
         for (int r = 0; r < riskRounds; r++) {
             final int round = r;
-            reg(idx, (c, n) -> riskDebate.runRound("aggressive", round, c),   Set.of("risk:agg_" + round));
-            reg(idx, (c, n) -> riskDebate.runRound("conservative", round, c), Set.of("risk:con_" + round));
-            reg(idx, (c, n) -> riskDebate.runRound("neutral", round, c),      Set.of("risk:neu_" + round));
+            handlers.register("risk:agg_" + round,
+                (c, n) -> riskDebate.runRound("aggressive", round, c));
+            handlers.register("risk:con_" + round,
+                (c, n) -> riskDebate.runRound("conservative", round, c));
+            handlers.register("risk:neu_" + round,
+                (c, n) -> riskDebate.runRound("neutral", round, c));
         }
     }
 
-    /** 注册便捷形态 — 已注册集合由框架 {@code FlowMarkerIndex.markers()} 快照单源提供。 */
-    private void reg(com.jujin.freeway.flow.FlowMarkerIndex idx,
-                     com.jujin.freeway.flow.TaskComponent component, Set<String> markers) {
-        idx.register(component, markers);
-    }
-
-    private void validateGraphMarkers() {
-        var graphMarkers = new java.util.HashSet<String>();
+    private void validateGraphTasks() {
+        var referenced = new java.util.HashSet<String>();
         for (var node : getGraph().nodes().values()) {
             var task = node.task();
-            if (task != null && task.isMarkerRef())
-                graphMarkers.addAll(task.markerNames());
+            if (task != null && task.isComponentRef())
+                referenced.add(task.description().substring(1));
         }
-        graphMarkers.removeAll(engine.markerIndex().markers());
-        if (!graphMarkers.isEmpty())
+        referenced.removeAll(handlers.registeredNames());
+        if (!referenced.isEmpty())
             throw new IllegalStateException(
-                "JSON graph references markers with no registered handler: " + graphMarkers
+                "JSON graph references task names with no registered handler: " + referenced
                 + ". Check DIAGNOSIS_DEBATE_ROUNDS/DIAGNOSIS_RISK_ROUNDS vs graph definition.");
     }
 }

@@ -1,10 +1,21 @@
 # Changelog — 架构演进轮次
 
-> 最后更新: 2026-09-16 | jujin-agent v0.1.3
+> 最后更新: 2026-09-18 | jujin-agent v0.1.3
 
 ---
 
-## v0.1.3 — 诊股管线接线审计 + PM 决断纪律 + 策略全链路区分（2026-09-16）
+#---
+
+## freeway 1.5.3-SNAPSHOT — flow v3 适配（2026-09-18）
+
+- **marker 注册表迁出框架**：引擎侧 `markerIndex()/register(TaskComponent)/addInterceptor` 与 `@FlowMarker`、`!marker` 词汇在 1.5.3 删除（任务词汇表封闭：`@name`/`#graphId`/内联组件；引擎加载后不可变）。新增应用侧 handler 表 **`TaskGraphDriver`**（implements `FlowDriver` + 虚线程 executor，贡献为 `"default"` 驱动）——注册时机与动态性不变（轮数仍随 `DIAGNOSIS_DEBATE_ROUNDS/DIAGNOSIS_RISK_ROUNDS` 在 `GraphSetup.ensureReady()` 装配），重名注册从静默覆盖改为响亮拒绝。
+- **图 `stock-diagnosis.json` 词汇迁移**：`version 2→3`，30 处 `!name` 任务 → `@name`；4 个并行节点显式声明 `join: "shared"`——1.5.3 默认 `merge`（分支写隔离 + 写写冲突检测），本图分析师/辩论分支在 `KEY.error` 等失败路径共享键，保行为优先；按 fork 逐项切 merge 列入后续项。
+- **拦截器装配前移**：`DiagnosisInterceptor` 从运行期 `engine.addInterceptor` 改为 `AnalysisModule` bind 期贡献 `Extension<FlowInterceptor>`（v3 成链即冻结）。
+- **删 `FlowContainer`/迟到注入死链**：`ContainerLateFlowDriver`（子类 + `analysis.flowcontainer` 钩子回注容器——旧图全 `!marker`，该 `@bean` 路径从未真正生效）与其 RuntimeHook 一并删除；确需容器解析时 1.5.3 的 `FlowDriverDefault` 构造器直收 `Container`，无适配缝。
+- **拦截器运行时校验适配**：`task.isMarkerRef()/markerNames()` → `isComponentRef() + substring(1)`（多标记交集匹配删除，图内本为单名）。
+- **验证**：1.5.3 核心 `mvn install`；jujin-agent 全量编译 + 303 测试绿（排除 `BaiduKLineClientTest`，其 403 风控为已记录外部问题）；`DiagnosisPipelineAssemblyTest` 真实容器走通 v3 装配（driver 覆盖、handler 表、图校验、契约校验）。
+
+# v0.1.3 — 诊股管线接线审计 + PM 决断纪律 + 策略全链路区分（2026-09-16）
 
 - **键值接线全面审计与修复**（四表对照后逐项证真）:
   - 复活整体失效的 `PipelineContract` 运行时校验（`meta.task` 恒 null → `node.task().markerNames()`），上线即揪出真实破损并现场修复；告警面 63 → 2（均真阳性）

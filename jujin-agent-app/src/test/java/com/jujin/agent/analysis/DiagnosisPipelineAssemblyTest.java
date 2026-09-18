@@ -1,5 +1,6 @@
 package com.jujin.agent.analysis;
 
+import com.jujin.agent.analyst.TaskGraphDriver;
 import com.jujin.agent.analyst.GraphSetup;
 import com.jujin.agent.analyst.InvestStyleProfile;
 import com.jujin.agent.data.DataModule;
@@ -23,7 +24,7 @@ import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 /**
  * 诊股管线装配回归 — 真实容器装配 Data/Analysis/Db/Flow 四模块并跑
- * {@code GraphSetup.ensureReady()}：全部 marker 可解析、PipelineContract 通过、
+ * {@code GraphSetup.ensureReady()}：全部 handler 可解析、PipelineContract 通过、
  * FlowDriver 并行覆盖生效、画像/门控/健康服务可解析。
  *
  * <p>H2 mem 库 + user.home 重定向到 {@code @TempDir}，全程不碰真实数据、
@@ -70,7 +71,7 @@ class DiagnosisPipelineAssemblyTest {
 
             // 并行驱动覆盖生效（非框架内置顺序驱动）
             var drivers = c.extension(FlowDriver.class).asMap();
-            assertInstanceOf(AnalysisModule.ContainerLateFlowDriver.class, drivers.get("default"));
+            assertInstanceOf(TaskGraphDriver.class, drivers.get("default"));
 
             // 画像 / 门控 / 健康服务可解析（DiagnosisEngine 实例化即校验
             // AnalyseGraph 经 @Inject 消费容器绑定的 InvestStyleProfile，而非自建）
