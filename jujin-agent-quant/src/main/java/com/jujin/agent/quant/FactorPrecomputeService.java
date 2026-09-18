@@ -80,7 +80,9 @@ public final class FactorPrecomputeService {
 
 
     // ── 进度跟踪（volatile，允许外部轮询） ──
-    private static volatile boolean running = false;
+    /** CAS 认领 — 旧 check-then-set 允许两个批次同时起跑（BatchScoringService 已是正确示范）。 */
+    private static final java.util.concurrent.atomic.AtomicBoolean RUNNING =
+        new java.util.concurrent.atomic.AtomicBoolean(false);
     private volatile int progressTotal = 0;
     private volatile int progressDone = 0;
     private volatile int progressBatch = 0;
@@ -271,13 +273,11 @@ public final class FactorPrecomputeService {
                                    Map<String, Boolean> skippedFactors) {}
 
     public void precomputeAll(LocalDate from, LocalDate to) {
-        if (running) {
-                throw new IllegalStateException("预计算正在运行中，请等待完成后再试");
-            }
-            long t0 = System.currentTimeMillis();
+        claimRunning("预计算");
+        long t0 = System.currentTimeMillis();
         LOG.info("=== FactorPrecomputeService: precomputing [{}, {}] ===", from, to);
 
-        running = true;
+        RUNNING.set(true);
         sectorHeatService.freeze();  // 冻结板块快照 — 批次内因子确定
         try {
             // 就绪检查（不阻断，只报告）
@@ -317,11 +317,8 @@ public final class FactorPrecomputeService {
      * 不清除已有数据（假设旧数据完好）。
      */
     public void precomputeIncremental(LocalDate from, LocalDate to) {
-        if (running) {
-            throw new IllegalStateException("预计算正在运行中，请等待完成后再试");
-        }
+        claimRunning("预计算");
         long t0 = System.currentTimeMillis();
-        running = true;
         sectorHeatService.freeze();  // 冻结板块快照 — 批次内因子确定
         progressPhase = "market-ctx";
         try {
@@ -342,17 +339,24 @@ public final class FactorPrecomputeService {
         sectorHeatService.unfreeze();
         factorEngine.setCacheOnly(false);
         PrecomputeGlobals.step("factor").running = false;
-        running = false;
+        RUNNING.set(false);
     }
 
     /** 当前进度快照。 */
     public PrecomputeProgress getProgress() {
-        return new PrecomputeProgress(running, progressPhase,
+        return new PrecomputeProgress(RUNNING.get(), progressPhase,
             progressTotal, progressDone, progressBatch);
     }
 
+    /** CAS 认领全局运行锁；失败方拿到的是响亮的 409 素材。 */
+    private static void claimRunning(String what) {
+        if (!RUNNING.compareAndSet(false, true)) {
+            throw new IllegalStateException(what + "正在运行中，请等待完成后再试");
+        }
+    }
+
     /** 预计算是否正在运行（供回测侧判断是否跳过实时补算）。 */
-    public static boolean isRunning() { return running; }
+    public static boolean isRunning() { return RUNNING.get(); }
 
     public record PrecomputeProgress(boolean running, String phase,
                                       int totalStocks, int doneStocks,
@@ -463,10 +467,7 @@ public final class FactorPrecomputeService {
      */
     /** 只算策略因子（含市场上下文）。供 POST /api/precompute/factor 单独调用。 */
     public void precomputeAllStockFactors(LocalDate from, LocalDate to) {
-        if (running) {
-            throw new IllegalStateException("策略因子预计算正在运行中，请等待完成后再试");
-        }
-        running = true;
+        claimRunning("策略因子预计算");
         PrecomputeGlobals.step("factor").running = true;
         sectorHeatService.freeze();  // 冻结板块快照 — 批次内因子确定
         try {
@@ -586,7 +587,8 @@ public final class FactorPrecomputeService {
                     }
                     } finally { sem.release(); }
                 }, executor).exceptionally(ex -> {
-                    sem.release();
+                    // 许可只在任务体内 finally 释放 — 这里再 release 会在失败风暴中
+                    // 不断加宽并发闸，把要保护的连接池打穿（历史缺陷复发通道）。
                     LOG.warn("Failed to precompute {}: {}", code, ex.getMessage());
                     return null;
                 }));

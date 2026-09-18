@@ -61,9 +61,11 @@ public final class TechPrecomputeService {
     }
 
     // ── 防重入 ──
-    private volatile boolean running = false;
+    /** CAS 认领（与策略因子侧同款缺陷修复）。 */
+    private final java.util.concurrent.atomic.AtomicBoolean running =
+        new java.util.concurrent.atomic.AtomicBoolean(false);
 
-    public boolean isRunning() { return running; }
+    public boolean isRunning() { return running.get(); }
 
     // ═══════════════════════════════════════════════════════════════
     // 全市场入口
@@ -78,10 +80,9 @@ public final class TechPrecomputeService {
      * 结果通过 {@link PrecomputedFactorStore#upsertFactorsBatch} 批量写入。
      */
     public void precomputeAll(LocalDate from, LocalDate to) {
-        if (running) {
+        if (!running.compareAndSet(false, true)) {
             throw new IllegalStateException("技术指标预计算正在运行中，请等待完成后再试");
         }
-        running = true;
         try {
             var allCodes = stockInfoIndex.allCnCodes();
             var tradingDays = collectTradingDays(from, to);
@@ -96,25 +97,38 @@ public final class TechPrecomputeService {
 
         // 边算边写：有界队列 + 单 writer 批量落盘，避免全量结果驻留内存（与策略因子同款模式）
         var queue = new LinkedBlockingQueue<List<PrecomputedFactorStore.TechRow>>(32);
+        // 写者硬化（照抄策略因子侧的既有教训）：upsert 抛错必须记录并退出循环，
+        // 否则写者死亡 → 队列满 → 生产者永久阻塞在 put → join 永不返回、
+        // running 永真。旧实现只捕 InterruptedException，是已知缺陷的孪生遗漏。
+        var writerError = new java.util.concurrent.atomic.AtomicReference<Throwable>();
         var writer = Thread.ofPlatform().name("tech-writer").daemon(true).start(() -> {
             var batch = new ArrayList<PrecomputedFactorStore.TechRow>();
             try {
-                while (true) {
+                while (writerError.get() == null) {
                     var rows = queue.take();
                     if (rows == POISON) break;
                     batch.addAll(rows);
                     if (batch.size() >= WRITE_BATCH_SIZE) {
-                        store.upsertTechBatch(batch);
-                        writerCount.addAndGet(batch.size());
+                        try {
+                            store.upsertTechBatch(batch);
+                            writerCount.addAndGet(batch.size());
+                        } catch (Throwable t) {
+                            writerError.set(t);
+                            return;
+                        }
                         batch.clear();
                     }
                 }
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
             } finally {
-                if (!batch.isEmpty()) {
-                    store.upsertTechBatch(batch);
-                    writerCount.addAndGet(batch.size());
+                if (!batch.isEmpty() && writerError.get() == null) {
+                    try {
+                        store.upsertTechBatch(batch);
+                        writerCount.addAndGet(batch.size());
+                    } catch (Throwable t) {
+                        writerError.compareAndSet(null, t);
+                    }
                 }
             }
         });
@@ -125,9 +139,14 @@ public final class TechPrecomputeService {
             for (String code : allCodes) {
                 String c = code;
                 futures.add(CompletableFuture.runAsync(() -> {
+                    if (writerError.get() != null) return; // 写者已死，快速让路
                     var rows = computeStock(c, tradingDays);
                     try {
-                        queue.put(rows);
+                        if (!queue.offer(rows, 60, java.util.concurrent.TimeUnit.SECONDS)) {
+                            writerError.compareAndSet(null, new IllegalStateException(
+                                "tech writer queue stalled (>60s) — writer died?"));
+                            return;
+                        }
                     } catch (InterruptedException e) {
                         Thread.currentThread().interrupt();
                     }
@@ -144,17 +163,22 @@ public final class TechPrecomputeService {
             for (var f : futures) f.join();
         }
 
-        // 全部计算完成 → 通知 writer 收尾并等待落盘完成
+        // 全部计算完成 → 通知 writer 收尾并等待落盘完成（有界）
         try {
-            queue.put(POISON);
+            if (writerError.get() == null) {
+                queue.offer(POISON, 60, java.util.concurrent.TimeUnit.SECONDS);
+            }
             writer.join();
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
         }
+        if (writerError.get() != null) {
+            throw new IllegalStateException("技术指标落盘失败，批次中止", writerError.get());
+        }
         LOG.info("TechPrecomputeService done: {} rows (streaming)", writerCount.get());
         } finally {
             PrecomputeGlobals.step("tech").running = false;
-            running = false;
+            running.set(false);
         }
     }
 

@@ -179,7 +179,15 @@ public final class AdjFactorStore {
             var pts = new ArrayList<FactorPoint>();
             for (String line : Files.readAllLines(f, StandardCharsets.UTF_8)) {
                 if (line.isBlank()) continue;
-                JsonObject o = JsonUtils.parseObject(line);
+                JsonObject o;
+                try {
+                    o = JsonUtils.parseObject(line);
+                } catch (RuntimeException torn) {
+                    // 撕裂的半行只丢这一行 — 旧写法整文件抛穿 load()，
+                    // factorAt 退 1.0 = 该股终身未复权。
+                    LOG.warn("Adj factor line unparseable for {} (dropped): {}", code, torn.getMessage());
+                    continue;
+                }
                 if (o == null) continue;
                 String d = o.getString("date");
                 Double fac = o.getDouble("factor");
@@ -208,7 +216,7 @@ public final class AdjFactorStore {
                 sb.append("{\"date\":\"").append(p.date())
                   .append("\",\"factor\":").append(p.factor()).append("}\n");
             }
-            Files.writeString(f, sb.toString(), StandardOpenOption.CREATE, StandardOpenOption.TRUNCATE_EXISTING);
+            com.jujin.agent.data.AtomicFile.writeString(f, sb.toString());
         } catch (IOException e) {
             LOG.warn("Failed to save adj factor for {}: {}", code, e.getMessage());
         }

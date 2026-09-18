@@ -112,12 +112,16 @@ public final class GraphSetup {
             if (ready) return;
             // 预加载 DAG（赋值 dagJson），确保外部在诊断前读取 getDagJson() 非 null
             getGraph();
-            registerHandlers();
-            validateGraphTasks();
+            // 先在计划集上完成全部校验，再一次性提交注册 — 旧顺序
+            // （register→validate）失败后 handler 已入表而 ready=false，此后
+            // 每次重试都死于"already registered"，真因永久隐身。
+            var planned = plannedHandlers();
+            validateGraphTasks(planned.keySet());
             // 契约校验已恢复：历史 FIXME"validate() hangs on debate:bear_2"的根因是
             // nodeContract 的 Set.of 重复 key（debate_summary 与 KEY.summary 同 key）抛
             // IllegalArgumentException，校验线程异常死亡被误判为挂起 — 已修复去重。
-            PipelineContract.validate(handlers.registeredNames());
+            PipelineContract.validate(planned.keySet());
+            planned.forEach(handlers::register);
             ready = true;
         }
     }
@@ -145,55 +149,53 @@ public final class GraphSetup {
     // Handler 表装配（@name → 组件，1.5.3：解析归 driver，引擎不可变）
     // ═══════════════════════════════════════════════════════
 
-    private void registerHandlers() {
-        handlers.register("core:collect", dataAssembler::accept);
-        handlers.register("core:quality_gate", qualityGuard::accept);
-        handlers.register("core:assumptions", (c, n) -> assumptionExtractor.extract(c));
-        handlers.register("core:manager", (c, n) -> researchManager.synthesize(c));
-        handlers.register("core:catalyst", (c, n) -> catalystHunter.hunt(c));
-        handlers.register("core:plan", planMaker::accept);
-        handlers.register("core:trader", tradePlanner::accept);
-        handlers.register("core:completeness", (c, n) -> completenessGate.check(c));
-        handlers.register("core:pm", pmDecider::accept);
-        handlers.register("core:neutral_debate", (c, n) -> neutralDebate.evaluate(c, debateRounds));
-        handlers.register("core:observer", (c, n) -> observer.observe(c, debateRounds));
+    /** 计划注册的全部 handler（名字 → 组件）；校验通过后才一次性提交进表。 */
+    private java.util.Map<String, TaskComponent> plannedHandlers() {
+        var m = new java.util.LinkedHashMap<String, TaskComponent>();
+        m.put("core:collect", dataAssembler::accept);
+        m.put("core:quality_gate", qualityGuard::accept);
+        m.put("core:assumptions", (c, n) -> assumptionExtractor.extract(c));
+        m.put("core:manager", (c, n) -> researchManager.synthesize(c));
+        m.put("core:catalyst", (c, n) -> catalystHunter.hunt(c));
+        m.put("core:plan", planMaker::accept);
+        m.put("core:trader", tradePlanner::accept);
+        m.put("core:completeness", (c, n) -> completenessGate.check(c));
+        m.put("core:pm", pmDecider::accept);
+        m.put("core:neutral_debate", (c, n) -> neutralDebate.evaluate(c, debateRounds));
+        m.put("core:observer", (c, n) -> observer.observe(c, debateRounds));
 
         // Analysts — DAG uses short role names (e.g. "analyst:market"), not ROLE constants
-        handlers.register("analyst:market", (c, n) -> marketAnalyst.analyze(c));
-        handlers.register("analyst:fundamentals", (c, n) -> fundamentalsAnalyst.analyze(c));
-        handlers.register("analyst:sentiment", (c, n) -> sentimentAnalyst.analyze(c));
-        handlers.register("analyst:news", (c, n) -> newsAnalyst.analyze(c));
-        handlers.register("analyst:policy", (c, n) -> policyAnalyst.analyze(c));
-        handlers.register("analyst:lockup", (c, n) -> lockupAnalyst.analyze(c));
-        handlers.register("analyst:hot_money", (c, n) -> hotMoneyAnalyst.analyze(c));
+        m.put("analyst:market", (c, n) -> marketAnalyst.analyze(c));
+        m.put("analyst:fundamentals", (c, n) -> fundamentalsAnalyst.analyze(c));
+        m.put("analyst:sentiment", (c, n) -> sentimentAnalyst.analyze(c));
+        m.put("analyst:news", (c, n) -> newsAnalyst.analyze(c));
+        m.put("analyst:policy", (c, n) -> policyAnalyst.analyze(c));
+        m.put("analyst:lockup", (c, n) -> lockupAnalyst.analyze(c));
+        m.put("analyst:hot_money", (c, n) -> hotMoneyAnalyst.analyze(c));
 
         // 辩论 + 风险 — 多轮
         for (int r = 0; r < debateRounds; r++) {
             final int round = r;
-            handlers.register("debate:bull_" + round,
-                (c, n) -> debateManager.runDebateRound("bull", round, c));
-            handlers.register("debate:bear_" + round,
-                (c, n) -> debateManager.runDebateRound("bear", round, c));
+            m.put("debate:bull_" + round, (c, n) -> debateManager.runDebateRound("bull", round, c));
+            m.put("debate:bear_" + round, (c, n) -> debateManager.runDebateRound("bear", round, c));
         }
         for (int r = 0; r < riskRounds; r++) {
             final int round = r;
-            handlers.register("risk:agg_" + round,
-                (c, n) -> riskDebate.runRound("aggressive", round, c));
-            handlers.register("risk:con_" + round,
-                (c, n) -> riskDebate.runRound("conservative", round, c));
-            handlers.register("risk:neu_" + round,
-                (c, n) -> riskDebate.runRound("neutral", round, c));
+            m.put("risk:agg_" + round, (c, n) -> riskDebate.runRound("aggressive", round, c));
+            m.put("risk:con_" + round, (c, n) -> riskDebate.runRound("conservative", round, c));
+            m.put("risk:neu_" + round, (c, n) -> riskDebate.runRound("neutral", round, c));
         }
+        return java.util.Collections.unmodifiableMap(m);
     }
 
-    private void validateGraphTasks() {
+    private void validateGraphTasks(java.util.Set<String> planned) {
         var referenced = new java.util.HashSet<String>();
         for (var node : getGraph().nodes().values()) {
             var task = node.task();
             if (task != null && task.isComponentRef())
                 referenced.add(task.description().substring(1));
         }
-        referenced.removeAll(handlers.registeredNames());
+        referenced.removeAll(planned);
         if (!referenced.isEmpty())
             throw new IllegalStateException(
                 "JSON graph references task names with no registered handler: " + referenced

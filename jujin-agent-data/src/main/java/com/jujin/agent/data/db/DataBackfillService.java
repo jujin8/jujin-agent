@@ -228,6 +228,8 @@ public final class DataBackfillService {
         LOG.info("=== Phase: {} ({}) — {} stocks ===", label, phaseName, allCodes.size());
         int consecutiveErrors = 0;
 
+        boolean aborted = false;
+
         for (String code : allCodes) {
             if (cancelled) { phase.status = "cancelled"; saveProgress(progress); return; }
             try {
@@ -242,6 +244,7 @@ public final class DataBackfillService {
                     phaseName, code, e.getMessage(), consecutiveErrors);
                 if (consecutiveErrors >= MAX_CONSECUTIVE_ERRORS) {
                     LOG.error("Too many consecutive errors, stopping phase [{}]", phaseName);
+                    aborted = true;
                     break;
                 }
             }
@@ -251,7 +254,9 @@ public final class DataBackfillService {
             }
             sleep(API_DELAY_MS);
         }
-        phase.status = cancelled ? "cancelled" : "done";
+        // 连续错误熔断的相位不是 done — readiness/UI 据此判断数据完整，谎报
+        // done 会让缺口隐身到下一轮。
+        phase.status = cancelled ? "cancelled" : aborted ? "stopped" : "done";
         saveProgress(progress);
         LOG.info("=== Phase {} done: {}/{} (errors: {}) ===",
             label, phase.completed, allCodes.size(), phase.errors.size());
@@ -308,7 +313,7 @@ public final class DataBackfillService {
                 return;
             }
         } catch (Exception e) {
-            LOG.debug("tencent fq backfill failed for {}: {}", code, e.getMessage());
+            LOG.warn("tencent fq primary path failed for {}, falling back: {}", code, e.getMessage());
         }
         // 走 DataFeed 的适配器优先级链 + 健康感知路由（腾讯前复权为首位）。
         // 排除 db-kline（本地缓存适配器）：否则只要本地有窗口内数据链就停在缓存，
@@ -434,7 +439,7 @@ public final class DataBackfillService {
     private synchronized void saveProgress(BackfillProgress progress) {
         try {
             Files.createDirectories(progressFile.getParent());
-            Files.writeString(progressFile, JsonUtils.stringify(progress.toJson()));
+            com.jujin.agent.data.AtomicFile.writeString(progressFile, JsonUtils.stringify(progress.toJson()));
         } catch (IOException e) {
             LOG.warn("Failed to save backfill progress: {}", e.getMessage());
         }

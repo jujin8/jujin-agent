@@ -24,7 +24,7 @@ cmd_start() {
         return 0
     fi
     cmd_build
-    pkill -f "exec:java" 2>/dev/null || true
+    pkill -f "freeway.*exec:java\|com.jujin.agent" 2>/dev/null || true # 只杀本项目（旧写法杀全机任何 maven exec:java） 2>/dev/null || true
     sleep 2
     mkdir -p "$APP_DIR/logs"
     echo "==> starting: mvn -pl jujin-agent-app exec:java -Dexec.mainClass=$MAIN_CLASS"

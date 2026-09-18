@@ -181,6 +181,8 @@ com.jujin.agent.quant.backtest.level = FINE
 | `agent.scheduler.collect` | (内置 cron) | 采集调度 cron | sysprop / `AGENT_SCHEDULER_COLLECT` 别名 |
 | `agent.scheduler.batch` | (内置 cron) | 批量评分调度 cron | sysprop / `AGENT_SCHEDULER_BATCH` 别名 |
 | `agent.scheduler.reflect` | (内置 cron) | 反思调度 cron | sysprop / `AGENT_SCHEDULER_REFLECT` 别名 |
+| `agent.scheduler.weekly-collect` | `0 14 * * 6` | 周六全市场周采集 cron | sysprop / `AGENT_SCHEDULER_WEEKLY_COLLECT` 别名 |
+| `agent.pipeline.contract-mode` | `WARN` | DAG 读写契约校验档位：`QUIET`/`WARN`/`ERROR`（ERROR 档把契约违规升为运行失败） | 框架级联（`SymbolSource`） |
 | `agent.scheduler.cleanup` | (内置 cron) | 清理调度 cron | sysprop / `AGENT_SCHEDULER_CLEANUP` 别名 |
 
 ### 环境变量示例

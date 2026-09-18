@@ -23,7 +23,7 @@ public final class PlanMaker {
 
     @Inject
     public PlanMaker(@Inject("deep") LlmClient deepLlm,
-                     @Value("${DIAGNOSIS_DEBATE_ROUNDS:3}") int debateRounds) {
+                     @Value("${DIAGNOSIS_DEBATE_ROUNDS:" + KEY.DEFAULT_DEBATE_ROUNDS + "}") int debateRounds) {
         this.deepLlm = deepLlm;
         this.debateRounds = debateRounds;
     }

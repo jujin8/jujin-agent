@@ -34,4 +34,4 @@ LLM 配置（诊断必需）：`LLM_API_KEY`（或 `DEEPSEEK_API_KEY`）+ `LLM_B
 - `docs/strategy-design.md` — 策略与回测架构
 - `STORAGE.md` — 数据存储模型（目录布局、K 线格式、JSONL 缓存）
 - `DATA_ARCH.md` / `DATA_SPEC.md` — 数据层架构与契约
-- `audit-report.md` — 2026-08 代码审计快照（⚠️ 基于旧 9 模块架构，问题请对照当前代码核实）
+- `docs/audit-2026-08-25.md` — 2026-08 代码审计快照（⚠️ 基于旧 9 模块架构，问题请对照当前代码核实）

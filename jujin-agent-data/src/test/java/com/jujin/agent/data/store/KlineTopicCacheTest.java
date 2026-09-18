@@ -2,6 +2,7 @@ package com.jujin.agent.data.store;
 
 import com.jujin.agent.data.Market;
 import com.jujin.agent.data.TradingCalendar;
+import com.jujin.agent.data.db.AdjFactorStore;
 import com.jujin.agent.data.db.KlineStore;
 import com.jujin.agent.data.model.DataItem;
 import com.jujin.agent.data.model.DataTopic;
@@ -28,7 +29,7 @@ class KlineTopicCacheTest {
 
     @BeforeEach
     void setUp() {
-        store = new KlineStore(tempDir);
+        store = new KlineStore(tempDir, new AdjFactorStore(tempDir));
         cache = new KlineTopicCache(store);
     }
 

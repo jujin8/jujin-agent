@@ -32,7 +32,7 @@ const notifStore = useNotificationStore()
 const marketStore = useMarketStore()
 
 onMounted(() => {
-  marketStore.fetchQuotes('CN')
+  marketStore.fetchQuotes(uiStore.defaultMarket)
   notifStore.connectEvents()
 })
 </script>

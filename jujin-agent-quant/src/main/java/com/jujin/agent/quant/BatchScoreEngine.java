@@ -92,7 +92,7 @@ public final class BatchScoreEngine {
         if (universe.isStStock(name)) return null;
         if (!universe.isTradeable(stock.code(), name, today, stockInfoIndex, klineStore)) return null;
         if (!universe.isLiquid(stock.code(), today, klineStore)) return null;
-        String industry = info.area();
+        String industry = info.industry();
 
         StockFactors factors = loadFactors(stock, LocalDate.now());
 

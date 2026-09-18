@@ -198,7 +198,7 @@ public final class TradingCalendar {
 
     /**
      * Check if the given date is a trading day.
-     * @return true if weekend or holiday
+     * @return true if the market trades that day; false for weekends and holidays
      */
     public static boolean isTradingDay(LocalDate date, Market market) {
         if (date == null) return false;

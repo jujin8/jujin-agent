@@ -10,7 +10,7 @@ JAR="$(ls "$APP_DIR"/jujin-agent-cli/target/jujin-agent-cli-*.jar 2>/dev/null | 
 
 STRATEGY=all
 FROM=2022-10-01
-TO=2026-08-18
+TO=$(date +%F)  # 今天（旧版硬编码已过期）
 
 while [ $# -gt 0 ]; do
     case "$1" in

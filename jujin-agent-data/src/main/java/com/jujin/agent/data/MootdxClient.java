@@ -148,11 +148,14 @@ public final class MootdxClient {
         if (zipSize != unzipSize) {
             try {
                 Inflater inf = new Inflater();
-                inf.setInput(body);
-                byte[] tmp = new byte[unzipSize];
-                int r = inf.inflate(tmp);
-                body = Arrays.copyOf(tmp, r);
-                inf.end();
+                try {
+                    inf.setInput(body);
+                    byte[] tmp = new byte[unzipSize];
+                    int r = inf.inflate(tmp);
+                    body = Arrays.copyOf(tmp, r);
+                } finally {
+                    inf.end(); // inflate 抛错也要释放 native 缓冲
+                }
             } catch (DataFormatException e) { throw new IOException(e); }
         }
         return parseBars(body);
@@ -231,7 +234,10 @@ public final class MootdxClient {
         return sign ? -intData : intData;
     }
 
-    private static BigDecimal bd(double v) { return new BigDecimal(String.format("%.2f", v)); }
+    private static BigDecimal bd(double v) {
+        // Locale.ROOT — 默认 Locale 在小数逗号语言区产出 "1,23" → 每根 bar NumberFormatException
+        return new BigDecimal(String.format(java.util.Locale.ROOT, "%.2f", v));
+    }
     private static BigDecimal bd(long v)   { return new BigDecimal(v); }
 
     private static byte[] readFully(InputStream in, int len) throws IOException {

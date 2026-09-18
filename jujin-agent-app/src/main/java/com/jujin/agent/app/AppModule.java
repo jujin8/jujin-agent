@@ -5,18 +5,13 @@ import com.jujin.agent.web.ApiException;
 import com.jujin.agent.web.event.SseBroadcaster;
 import com.jujin.agent.data.WebhookClient;
 import com.jujin.agent.profile.ProfileGuidanceAgent;
-import com.jujin.freeway.db.DatabaseBuilder;
-import com.jujin.freeway.db.NamedDatabase;
-import com.jujin.freeway.db.PoolConfig;
 import com.jujin.freeway.http.filter.ErrorHandler;
 import com.jujin.freeway.http.staticfile.StaticResourceMount;
 import com.jujin.freeway.ioc.*;
 import com.jujin.freeway.ioc.annotation.Inject;
-import com.jujin.freeway.ioc.symbol.SymbolSpec;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import java.nio.file.Path;
-import java.time.Duration;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
@@ -27,20 +22,6 @@ import java.util.Map;
 public final class AppModule implements ModuleEx {
 
     private static final Logger LOG = LoggerFactory.getLogger(AppModule.class);
-
-    /**
-     * 类型化配置声明 — 解析经 {@link SymbolSpec}（非法值报错带键名上下文），
-     * 取值仍走 {@link ConfigBootstrap} 级联（bind 门控期容器未就绪）。
-     */
-    private static final SymbolSpec<Integer> POOL_MAX_SIZE =
-        SymbolSpec.of("freeway.db.pool.max-size", Integer.class, 20, Integer::parseInt);
-    private static final SymbolSpec<Integer> POOL_MIN_IDLE =
-        SymbolSpec.of("freeway.db.pool.min-idle", Integer.class, 2, Integer::parseInt);
-    private static final SymbolSpec<Duration> POOL_CONN_TIMEOUT =
-        SymbolSpec.of("freeway.db.pool.connection-timeout", Duration.class,
-            Duration.ofSeconds(30), AppModule::parseDuration);
-    private static final SymbolSpec<Integer> COMPACT_THRESHOLD_MB =
-        SymbolSpec.of("agent.db.compact-threshold-mb", Integer.class, 4096, Integer::parseInt);
 
     @Override
     public void bind(Binder binder) {
@@ -54,25 +35,15 @@ public final class AppModule implements ModuleEx {
         //   WRITE_DELAY/CACHE_SIZE）见 AgentConfigLoader/各 Store 的 jdbcUrl()。
         // 连接池参数与主库共用 freeway.db.pool.* 配置键（AgentConfigLoader 提供默认值，
         // 用户可在 config.json 覆盖）——两库统一受控。
-        int poolMaxSize = intConfig(POOL_MAX_SIZE);
-        int poolMinIdle = intConfig(POOL_MIN_IDLE);
-        var connTimeout = durationConfig(POOL_CONN_TIMEOUT);
+        // 回测快照库改由 DataModule 的 MarketDatabase lazy provider 持有
+        //（配置读框架级联、首用才建池、随 shutdown 关闭）— 旧版在此 bind 期
+        // 用手造配置链急切建池：看不见 config 文件 tier（与主库凭证观感分裂），
+        // 且预热连接与启动 compact 竞争。
 
-        var marketDb = DatabaseBuilder.from(
-            pool(
-                com.jujin.agent.data.db.MarketDailyStore.jdbcUrl(
-                    com.jujin.agent.data.StoragePaths.ROOT),
-                poolMaxSize, poolMinIdle, connTimeout))
-            .build();
-        binder.contribute(NamedDatabase.class)
-            .add(new NamedDatabase(com.jujin.agent.data.db.MarketDailyStore.DB_NAME, marketDb));
-
-        // ── H2 库空洞回收: 启动早期(连接池建连前)对超过阈值的库执行 SHUTDOWN COMPACT ──
-        // MVStore 覆盖写不收缩文件,因子全市场重算可把库膨胀到 10 倍以上(实测 27G→2.3G);
-        // 阈值可配 agent.db.compact-threshold-mb(默认 4096)。注册在 AppModule 首位,
-        // 确保先于 freeway.db.migration 执行 — 此时无活跃连接, compact 无冲突。
-        binder.contribute(RuntimeHook.class).add("app.db.compact",
-            new DbCompactHook(intConfig(COMPACT_THRESHOLD_MB) * 1048576L));
+        // ── H2 库空洞回收: 启动早期(两库均未建连)对超过阈值的库执行 SHUTDOWN COMPACT ──
+        // 阈值 agent.db.compact-threshold-mb 在 hook 内从容器级联读取；注册在
+        // AppModule 首位，确保先于 freeway.db.migration 执行。
+        binder.contribute(RuntimeHook.class).add("app.db.compact", new DbCompactHook());
 
         // ── User profile ─────────────────────────────────────
         binder.bind(com.jujin.agent.profile.UserProfileStore.class).to(com.jujin.agent.profile.UserProfileStore.class);
@@ -345,65 +316,5 @@ public final class AppModule implements ModuleEx {
         public void close() {
             exec.shutdown();
         }
-    }
-
-    /** 旁路库连接池 — 凭据/参数沿用 freeway.db.* 配置键（与主库统一受控）。 */
-    private static PoolConfig pool(String url, int maxSize, int minIdle, Duration connectionTimeout) {
-        String username = ConfigBootstrap.resolve("freeway.db.username");
-        String password = ConfigBootstrap.resolve("freeway.db.password");
-        // freeway 1.5.2: defaults() + per-field withers — only the three knobs
-        // this pool overrides are named; everything else stays framework default
-        // (no health-check query: JDBC isValid decides).
-        return PoolConfig
-            .defaults(
-                url,
-                username != null && !username.isBlank() ? username : "sa",
-                password != null ? password : "")
-            .withMaxSize(maxSize)
-            .withMinIdle(minIdle)
-            .withConnectionTimeout(connectionTimeout);
-    }
-
-    /** 读整数配置（bind 门控期容器未就绪，走 ConfigBootstrap 级联；非法值记 warn 回默认）。 */
-    private static int intConfig(SymbolSpec<Integer> spec) {
-        try {
-            return spec.parse(ConfigBootstrap.resolve(spec.key()));
-        } catch (IllegalArgumentException e) {
-            LOG.warn("非法配置，回默认值: {}", e.getMessage());
-            return spec.defaultValue();
-        }
-    }
-
-    /** 读时长配置（bind 门控期走 ConfigBootstrap 级联；非法值记 warn 回默认）。 */
-    private static Duration durationConfig(SymbolSpec<Duration> spec) {
-        try {
-            return spec.parse(ConfigBootstrap.resolve(spec.key()));
-        } catch (IllegalArgumentException e) {
-            LOG.warn("非法配置，回默认值: {}", e.getMessage());
-            return spec.defaultValue();
-        }
-    }
-
-    /**
-     * 时长解析 — 支持 {@code 30s}/{@code 30}（秒）、{@code 2m}/{@code 1h}/{@code 1d}、
-     * ISO-8601（{@code PT30S}）。旧实现只认尾随 {@code s}。
-     */
-    static Duration parseDuration(String raw) {
-        String s = raw.strip();
-        try {
-            return Duration.parse(s);  // ISO-8601
-        } catch (Exception ignored) {
-        }
-        var m = java.util.regex.Pattern.compile("^(\\d+)\\s*([smhd]?)$").matcher(s);
-        if (m.matches()) {
-            long n = Long.parseLong(m.group(1));
-            return switch (m.group(2)) {
-                case "m" -> Duration.ofMinutes(n);
-                case "h" -> Duration.ofHours(n);
-                case "d" -> Duration.ofDays(n);
-                default -> Duration.ofSeconds(n);
-            };
-        }
-        throw new IllegalArgumentException("无法解析时长: '" + raw + "'");
     }
 }

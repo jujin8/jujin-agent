@@ -313,9 +313,16 @@ public final class PrecomputedFactorStore {
         var sb = new StringBuilder(256);
         sb.append('{');
         boolean first = true;
-        // 按 key 排序保证输出稳定
+        // 按 key 排序保证输出稳定；非有限值（NaN/±Inf）显式剔除 —
+        // %.6f 会原样写出 "NaN"，产出的行读侧 parse 失败即被静默丢弃（缺因子
+        // 隐身）。写侧点名才是诚实的失败。
         var sorted = new TreeMap<>(factors);
         for (var e : sorted.entrySet()) {
+            if (!Double.isFinite(e.getValue())) {
+                LOG.warn("Factor '{}' is non-finite ({}) — dropped from serialization",
+                    e.getKey(), e.getValue());
+                continue;
+            }
             if (!first) sb.append(',');
             first = false;
             sb.append('"').append(jsonEscape(e.getKey())).append("\":")

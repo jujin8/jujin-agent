@@ -16,8 +16,8 @@ import com.jujin.freeway.ioc.extension.Contributions;
  * 本模块收拢全部路由；LLM 未配置时由 {@link com.jujin.agent.web.LlmGateFilter}
  * 对白名单路径统一返回 503。
  *
- * <p>全部路由恒注册（freeway LazyHandler 首次请求才实例化 handler，未就绪时
- * 请求被过滤器短路，不会触碰容器）；LLM 依赖段经 {@link #addLlm} 注册——
+ * <p>全部路由恒注册（freeway 1.5.3 起 handler 在启动期全部实例化、fail-fast；
+ * 未就绪请求由过滤器短路）；LLM 依赖段经 {@link #addLlm} 注册——
  * 启动期断言路径已列入 {@code LlmGate} 白名单，双清单漂移直接启动失败而非静默漏网。
  */
 public final class HttpModule implements ModuleEx {
@@ -123,9 +123,10 @@ public final class HttpModule implements ModuleEx {
         // LLM 依赖端点 — 恒注册；未配置 LLM 时 LlmGateFilter 返回 503，
         // addLlm 断言每条路径都在 LlmGate 白名单（唯一清单来源）
         // ═══════════════════════════════════════════════════
-        // DAG + Health
+        // DAG 定义回显不需要 LLM — 常驻（旧版误门控）
+        r.add(Route.get("/api/dag", SystemHandlers.Dag.class));
+        // Health
         addLlm(r,
-            Route.get("/api/dag", SystemHandlers.Dag.class),
             Route.get("/api/analysis/health", SystemHandlers.Health.class),
             // Diagnosis — CN
             Route.get("/api/analysis/{code}", AnalysisCnDiagnosisHandlers.Diagnose.class),

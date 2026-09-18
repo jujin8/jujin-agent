@@ -32,7 +32,7 @@ class KlineStoreTest {
 
     @BeforeEach
     void setUp() {
-        store = new KlineStore(tempDir);
+        store = new KlineStore(tempDir, new AdjFactorStore(tempDir));
     }
 
     private static KlineStore.Bar bar(String date, double close) {

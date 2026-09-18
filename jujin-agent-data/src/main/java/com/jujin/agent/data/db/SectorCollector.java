@@ -30,12 +30,15 @@ public final class SectorCollector {
     private final SectorCache cache;
     private final DataFeed dataFeed;
     private final SignalDataClient signalClient;
+    private final com.jujin.agent.data.EastMoneyRateLimiter eastmoney;
 
     @com.jujin.freeway.ioc.annotation.Inject
-    public SectorCollector(SectorCache cache, DataFeed dataFeed, SignalDataClient signalClient) {
+    public SectorCollector(SectorCache cache, DataFeed dataFeed, SignalDataClient signalClient,
+                           com.jujin.agent.data.EastMoneyRateLimiter eastmoney) {
         this.cache = Objects.requireNonNull(cache, "cache");
         this.dataFeed = Objects.requireNonNull(dataFeed, "dataFeed");
         this.signalClient = Objects.requireNonNull(signalClient, "signalClient");
+        this.eastmoney = Objects.requireNonNull(eastmoney, "eastmoney");
     }
 
     /** Collect today's sector data from all available sources. */
@@ -84,21 +87,23 @@ public final class SectorCollector {
     }
 
     private List<SectorEntry> fetchHotConcepts() throws IOException {
+        // 旧实现裸 HttpURLConnection — 绕开统一限流/连接池（"所有 eastmoney.com
+        // 接口都应通过限流器"是本类文档自己的约定）。
         String url = "https://push2.eastmoney.com/api/qt/clist/get"
             + "?pn=1&pz=30&po=1&np=1&fltt=2&invt=2&fid=f3"
             + "&fs=m:90+t:3&fields=f2,f3,f4,f12,f14,f15,f16,f17,f124,f128";
-        var conn = (java.net.HttpURLConnection) java.net.URI.create(url).toURL().openConnection();
-        conn.setConnectTimeout(8000);
-        conn.setReadTimeout(8000);
-        conn.setRequestProperty("User-Agent", DataUtils.UA);
-        conn.setRequestProperty("Referer", "https://quote.eastmoney.com/");
+        var request = java.net.http.HttpRequest.newBuilder(java.net.URI.create(url))
+            .timeout(java.time.Duration.ofSeconds(8))
+            .header("User-Agent", DataUtils.UA)
+            .header("Referer", "https://quote.eastmoney.com/")
+            .GET().build();
         try {
-            int code = conn.getResponseCode();
-            if (code != 200) return List.of();
-            var body = new String(conn.getInputStream().readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
-            return parseConceptList(JsonUtils.parseObject(body));
-        } finally {
-            conn.disconnect();
+            var resp = eastmoney.send(request);
+            if (resp.statusCode() != 200) return List.of();
+            return parseConceptList(JsonUtils.parseObject(resp.body()));
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new IOException("interrupted fetching hot concepts", e);
         }
     }
 

@@ -12,8 +12,8 @@ import com.jujin.freeway.ioc.symbol.SymbolSource;
  * <p>路由只注册真实 handler（不再有条件注册 503 占位路由）；本过滤器在
  * 路由匹配之前拦截，未就绪时直接响应。就绪时放行（next.handle）。
  *
- * <p>就绪态每次请求从容器级联现算（经 {@code add(LlmGateFilter.class)} 由容器
- * 延迟实例化并注入 {@link SymbolSource}）：运行时补 key 无需重启；旧实现 bind 期
+ * <p>就绪态每次请求从容器级联现算（filter 由容器实例化并注入 {@link SymbolSource}）：
+ * 运行时补 key 无需重启；旧实现 bind 期
  * 布尔快照，与 {@code @Value} 侧来源分叉（application.* 配 key 会出现"客户端
  * 有 key 但网关 503"）。
  */

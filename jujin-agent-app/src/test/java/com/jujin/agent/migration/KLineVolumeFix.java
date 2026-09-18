@@ -3,6 +3,7 @@ package com.jujin.agent.migration;
 import com.jujin.agent.data.KLineBar;
 import com.jujin.agent.data.Market;
 import com.jujin.agent.data.StoragePaths;
+import com.jujin.agent.data.db.AdjFactorStore;
 import com.jujin.agent.data.db.KlineStore;
 import com.jujin.agent.data.db.KlineStore.Period;
 import org.slf4j.Logger;
@@ -36,7 +37,7 @@ public final class KLineVolumeFix {
     }
 
     public static void run(Path appDir) throws Exception {
-        var klineStore = new KlineStore(appDir);
+        var klineStore = new KlineStore(appDir, new AdjFactorStore(appDir));
         var dir = appDir.resolve(StoragePaths.MARKET_KLINE).resolve("CN");
         if (!Files.isDirectory(dir)) return;
 

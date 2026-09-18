@@ -54,14 +54,22 @@ public final class DiagnosisFreshness {
     }
 
     /**
-     * Hash of diagnosis logic — changes on code/config deploy.
+     * 诊断逻辑代际号 — prompt 模板/模型语义变化时人工 +1（如日期后缀）。
+     * 缓存此前只覆盖 dag/风格/轮数/mode：改 prompt 或换模型不失效，
+     * 当日重跑静默拿旧输出 — 版本常量把"什么时候该翻新"变成一处显式动作。
+     */
+    static final String LOGIC_VERSION = "2026-09-18.1";
+
+    /**
+     * Hash of diagnosis logic — changes on config deploy; prompt/model changes
+     * require bumping {@link #LOGIC_VERSION}.
      * mode（light/full）必须入 hash：light 结果（无辩论/风险/催化剂）与 full 语义不同，
      * 同股同风格同日先 light 后 full 时，若 mode 不进指纹，full 会命中 light 缓存
      * 返回浅度结果。
      */
     String logicHash(InvestStyleProfile style, String dagJson, int debateRounds, int riskRounds, String mode) {
         if (dagJson == null) return null;
-        String input = dagJson
+        String input = LOGIC_VERSION + "|" + dagJson
             + "|" + style.id()
             + "|" + style.coreBelief()
             + "|" + style.decisionFrame()

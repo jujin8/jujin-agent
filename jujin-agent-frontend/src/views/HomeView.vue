@@ -102,56 +102,6 @@
         </div>
       </NCard>
 
-      <NCard v-if="batchResult" size="small" class="card-batch">
-        <template #header>
-          <div class="card-hdr">
-            <span style="font-weight:600">批量评分</span>
-            <NSpace :size="6">
-              <NTag size="tiny" :bordered="false">{{ batchDate }}</NTag>
-              <NButton size="tiny" text @click="batchResult = null">✕ 关闭</NButton>
-            </NSpace>
-          </div>
-        </template>
-        <NTabs type="line" size="small" :value="batchStrategy" @update:value="(v:any)=>switchBatchStrategy(v)">
-          <NTab name="all">综合 Top 10</NTab>
-          <NTab name="value">价值型</NTab>
-          <NTab name="momentum">动量型</NTab>
-          <NTab name="garp">成长型(GARP)</NTab>
-        </NTabs>
-        <div style="margin-top:8px">
-          <NDataTable size="small" :columns="batchColumns" :data="batchDisplay"
-            :loading="batchLoading" :max-height="420" />
-        </div>
-        <div v-if="batchSummary" style="margin-top:6px;font-size:12px;color:#888">
-          全量评分共 {{ batchSummary.totalScored }} 只，每策略 Top 10 | 更新时间 {{ batchDate }}
-        </div>
-      </NCard>
-
-      <NCard v-if="showBacktest" size="small" class="card-batch">
-        <template #header>
-          <div class="card-hdr">
-            <span style="font-weight:600">策略回测</span>
-            <NSpace :size="6">
-              <NSelect v-model:value="btStrategy" :options="btStrategyOptions" size="tiny" style="width:90px" />
-              <NButton @click="runBacktest" size="tiny" type="primary" :loading="btLoading">运行</NButton>
-              <NButton size="tiny" text @click="showBacktest = false">✕</NButton>
-            </NSpace>
-          </div>
-        </template>
-        <div v-if="btResult" class="bt-metrics">
-          <div class="bt-metric"><span class="bt-label">总收益</span><span class="bt-val" :class="btResult.metrics?.totalReturn >= 0 ? 'up' : 'down'">{{ fmtPct(btResult.metrics?.totalReturn) }}</span></div>
-          <div class="bt-metric"><span class="bt-label">基准</span><span class="bt-val">{{ fmtPct(btResult.metrics?.benchmarkReturn) }}</span></div>
-          <div class="bt-metric"><span class="bt-label">年化</span><span class="bt-val">{{ fmtPct(btResult.metrics?.annualizedReturn) }}</span></div>
-          <div class="bt-metric"><span class="bt-label">夏普</span><span class="bt-val">{{ btResult.metrics?.sharpe?.toFixed?.(2) }}</span></div>
-          <div class="bt-metric"><span class="bt-label">回撤</span><span class="bt-val down">{{ fmtPct(btResult.metrics?.maxDrawdown) }}</span></div>
-          <div class="bt-metric"><span class="bt-label">胜率</span><span class="bt-val">{{ fmtPct(btResult.metrics?.winRate) }}</span></div>
-        </div>
-        <div v-if="btLoading" style="padding:20px;text-align:center;color:#888">回测计算中（约 1-2 分钟）...</div>
-        <div v-if="btResult?.records?.length" style="margin-top:8px">
-          <NDataTable size="small" :columns="btPeriodColumns" :data="btPeriodData" :max-height="200" />
-        </div>
-      </NCard>
-
       <SectorPanel />
 
       <NCard v-if="!marketStore.kline.length && (!marketStore.signals.length || marketStore.activeMarket!=='CN')"
@@ -163,9 +113,9 @@
 </template>
 
 <script setup lang="ts">
-import { computed, h, onMounted, ref } from 'vue'
-import { useRoute } from 'vue-router'
-import { NCard, NDataTable, NButton, NSpace, NTag, NTabs, NTab, NEmpty, NSelect, NAutoComplete } from 'naive-ui'
+
+import { computed, h, ref } from 'vue'
+import { NCard, NDataTable, NButton, NSpace, NTag, NEmpty, NAutoComplete } from 'naive-ui'
 import type { DataTableColumns } from 'naive-ui'
 import KLineChart from '../components/KLineChart.vue'
 import SectorPanel from '../components/SectorPanel.vue'
@@ -174,7 +124,6 @@ import { useMarketStore } from '../stores/market'
 import { useDiagnosisStore } from '../stores/diagnosis'
 import { useUiStore } from '../stores/ui'
 
-const route = useRoute()
 const marketStore = useMarketStore()
 const diagStore = useDiagnosisStore()
 const uiStore = useUiStore()
@@ -189,123 +138,6 @@ const indName = ref('')
 const chartIndicators = ref<any>(null)
 const memoryEntry = ref<any>(null)
 const reflectLoading = ref(false)
-
-// ── Batch ──
-const batchLoading = ref(false)
-const batchResult = ref<any>(null)
-const batchStrategy = ref('all')
-const batchSummary = ref<any>(null)
-const batchDate = ref('')
-
-const batchColumns: DataTableColumns = [
-  { title: '#', key: 'seq', width: 36, render: (_: any, i: number) => i + 1 },
-  { title: '代码', key: 'code', width: 72 },
-  { title: '名称', key: 'name', width: 84, ellipsis: { tooltip: true } },
-  { title: '综合分', key: 'score', width: 68, render: (r: any) => h('span',{
-    style:{color: r.score >= 70 ? '#d03050' : r.score >= 60 ? '#f0a020' : '#999', fontWeight:'500'}
-  }, r.score?.toFixed?.(1) ?? '-') },
-  { title: '信号', key: 'signal', width: 66, render: (r: any) => h(NTag, {
-    size:'tiny', type: r.signal==='BUY' ? 'success' : r.signal==='SELL' ? 'error' : 'warning',
-    bordered: false }, () => r.signal) },
-  { title: '技术', key: 'techScore', width: 44, render: (r: any) => r.techScore?.toFixed?.(0) ?? '-' },
-  { title: '基本面', key: 'fundamentalScore', width: 56, render: (r: any) => r.fundamentalScore?.toFixed?.(0) ?? '-' },
-  { title: '推荐理由', key: 'reason', ellipsis: { tooltip: true } },
-]
-
-const batchDisplay = computed(() => {
-  if (!batchResult.value) return []
-  if (batchStrategy.value === 'all') {
-    return (batchResult.value.overall || []).map((s: any) => ({...s}))
-  }
-  const pick = batchResult.value.strategies?.find((s: any) => s.strategy === batchStrategy.value)
-  return (pick?.picks || []).map((s: any) => ({...s}))
-})
-
-function switchBatchStrategy(v: string) { batchStrategy.value = v }
-
-async function runBatch() {
-  if (batchLoading.value) return
-  batchLoading.value = true
-  batchResult.value = null
-  try {
-    const r0 = await fetch('/api/batch/run', { method: 'POST' })
-    if (r0.status === 409) throw new Error('已有评分任务在运行，请稍候')
-    if (!r0.ok) {
-      const err = await r0.json().catch(() => ({}))
-      throw new Error(err.error || '评分启动失败')
-    }
-    const r = await fetch('/api/batch/recommendations')
-    if (!r.ok) throw new Error('评分完成但荐股数据不可用')
-    const data = await r.json()
-    batchResult.value = data
-    batchDate.value = data.date || new Date().toLocaleDateString('zh-CN')
-    batchStrategy.value = 'all'
-    const s = await fetch('/api/batch/status')
-    if (s.ok) batchSummary.value = await s.json()
-  } catch (e: unknown) {
-    alert('批量评分失败: ' + ((e as Error).message ?? String(e)))
-  } finally {
-    batchLoading.value = false
-  }
-}
-
-// ── Backtest ──
-const showBacktest = ref(false)
-const btStrategy = ref('momentum')
-const btStrategyOptions = [
-  {label:'价值型',value:'value'},{label:'动量型',value:'momentum'},{label:'GARP',value:'garp'}
-]
-const btLoading = ref(false)
-const btResult = ref<any>(null)
-
-const btPeriodColumns: DataTableColumns = [
-  { title:'日期', key:'date', width:88 },
-  { title:'组合净值', key:'nav', width:80, render:(r: any) => r.nav?.toFixed?.(4) },
-  { title:'基准净值', key:'benchmarkNav', width:80, render:(r: any) => r.benchmarkNav?.toFixed?.(4) },
-  { title:'仓位%', key:'weight', width:68,
-    render:(r: any) => r.nav > 0 ? ((r.positionValue / r.nav) * 100).toFixed(1) + '%' : '-' },
-  { title:'现金%', key:'cash', width:68,
-    render:(r: any) => r.nav > 0 ? ((r.cash / r.nav) * 100).toFixed(1) + '%' : '-' },
-  { title:'持仓数', key:'positionCount', width:56 },
-]
-const btPeriodData = computed(() => btResult.value?.records?.slice() ?? [])
-
-function fmtPct(v: number | null | undefined) {
-  if (v == null) return '-'
-  return (v >= 0 ? '+' : '') + (v * 100).toFixed(1) + '%'
-}
-
-async function runBacktest() {
-  btLoading.value = true
-  btResult.value = null
-  try {
-    // 后端为异步 202：立即返回 {status, runId, totalDays}，结果在 /api/backtest/results/{runId}
-    const r = await fetch(`/api/backtest/run?strategy=${btStrategy.value}&topN=30&start=2025-10-01`, { method: 'POST' })
-    if (!r.ok) throw new Error('回测启动失败')
-    const start = await r.json()
-    if (!start.runId) throw new Error('回测启动失败: 无 runId')
-    // 轮询进度（每秒一次）直到 running=false
-    let running = true
-    while (running) {
-      await new Promise(res => setTimeout(res, 1000))
-      const pr = await fetch(`/api/backtest/progress?runId=${start.runId}`)
-      if (pr.ok) {
-        const p = await pr.json()
-        running = !!p.running
-      }
-    }
-    // 取结果
-    const rr = await fetch(`/api/backtest/results/${start.runId}`)
-    if (!rr.ok) throw new Error('回测结果获取失败')
-    const result = await rr.json()
-    if (result.error) throw new Error(result.error)
-    btResult.value = result
-  } catch (e: unknown) {
-    alert('回测失败: ' + ((e as Error).message ?? String(e)))
-  } finally {
-    btLoading.value = false
-  }
-}
 
 // ── Search ──
 const searchQuery = ref('')
@@ -558,8 +390,4 @@ const histColumns: DataTableColumns = [
   { title: '仓位', key: 'position', width: 60, render: (r: any) => r.position + '%' },
 ]
 
-onMounted(() => {
-  if (route.query.batch === 'true') runBatch()
-  if (route.query.backtest === 'true') showBacktest.value = true
-})
 </script>

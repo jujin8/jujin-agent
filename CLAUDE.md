@@ -4,7 +4,7 @@
 
 ## 前置指令
 
-> **Freeway 框架**: 自研 IoC/HTTP/Boot 框架，不是 Spring。源码在 `/home/dzb/Projects/freeway/`。
+> **Freeway 框架**: 自研 IoC/HTTP/Boot 框架，不是 Spring。源码在 `../freeway-2`（与本项目同级目录；发布坐标 `com.jujin8.freeway:*:1.5.3-SNAPSHOT`）。
 > 1. 只改 jujin-agent，不动 freeway 框架。框架能力通过版本升级获取。
 > 2. 优先使用 Freeway 原生机制（freeway-logging.properties、Route、RuntimeHook），不要绕过框架手动造 handler/route。
 > 3. Freeway snapshot 从 Central Snapshots 拉：`https://central.sonatype.com/repository/maven-snapshots/`
@@ -49,7 +49,7 @@ DIAGNOSIS_RISK_ROUNDS=2          # 风险辩论轮数
 
 ## 架构总览
 
-五个 Maven 模块（含根 POM 共 6 个 reactor 工程），包路径 `com.jujin.agent.*`（父 POM: `com.jujin8.freeway:freeway-parent:1.5.2-SNAPSHOT`，freeway 依赖 `1.5.2-SNAPSHOT`，取自本地安装或 Central Snapshots）：
+五个 Maven 模块（含根 POM 共 6 个 reactor 工程），包路径 `com.jujin.agent.*`（父 POM: `com.jujin8.freeway:freeway-parent:1.5.3-SNAPSHOT`，freeway 依赖 `1.5.3-SNAPSHOT`，取自本地安装或 Central Snapshots）：
 
 | 模块 | 文件数 | 职责 |
 |---|---|---|
@@ -61,7 +61,7 @@ DIAGNOSIS_RISK_ROUNDS=2          # 风险辩论轮数
 
 **依赖链:** `data ← quant` · `data ← analyst` · `all ← app(umbrella)`
 
-**模块装配**（`AgentApp.main()`）: `FreewayApp.of(new AppModule(), new DbModule(), new DataModule(), new AnalysisModule(), new com.jujin.agent.web.HttpModule(), new FlowModule(), new HttpModule())`。其中 `AppModule`/`DataModule`/`AnalysisModule`/`web.HttpModule` 在本仓库（`app/AppModule.java`、`data/DataModule.java`、`app/analysis/AnalysisModule.java`、`app/web/HttpModule.java`——后者的 `HttpModule` 是全仓唯一路由注册点），`DbModule`/`FlowModule`/`HttpModule` 来自 freeway 框架依赖（`com.jujin.freeway.db/flow/http`——框架的 `HttpModule` 负责 WebServer 装配）。
+**模块装配**（`AgentApp.main()`）: `FreewayApp.create(new AppModule(), new DbModule(), new DataModule(), new AnalysisModule(), new com.jujin.agent.web.HttpModule(), new FlowModule(), new HttpModule())`。其中 `AppModule`/`DataModule`/`AnalysisModule`/`web.HttpModule` 在本仓库（`app/AppModule.java`、`data/DataModule.java`、`app/analysis/AnalysisModule.java`、`app/web/HttpModule.java`——后者的 `HttpModule` 是全仓唯一路由注册点），`DbModule`/`FlowModule`/`HttpModule` 来自 freeway 框架依赖（`com.jujin.freeway.db/flow/http`——框架的 `HttpModule` 负责 WebServer 装配）。
 
 ### 子模块内工作
 

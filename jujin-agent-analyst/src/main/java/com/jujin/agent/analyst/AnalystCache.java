@@ -72,7 +72,7 @@ public final class AnalystCache {
             obj.put("summary", summary);
             obj.put("sentiment", sentiment);
             obj.put("confidence", confidence);
-            Files.writeString(DIR.resolve(fileName(market, code, date, role, style)), JsonUtils.stringify(obj));
+            com.jujin.agent.data.AtomicFile.writeString(DIR.resolve(fileName(market, code, date, role, style)), JsonUtils.stringify(obj));
         } catch (IOException e) {
             LOG.warn("AnalystCache save failed {} {} {}: {}", code, role, date, e.getMessage());
         }

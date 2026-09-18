@@ -81,11 +81,9 @@ public final class SectorRSService {
      * @return 0=板块深度恶化, 50=中性/无数据, 100=板块快速转暖
      */
     public double getStockRSAccel(String code, LocalDate asOf) {
-        var accelMap = sectorAccelCache.computeIfAbsent(asOf, k -> {
-            var computed = computeSectorAccel(k);
-            return computed.isEmpty() ? null : computed;
-        });
-        if (accelMap == null) return 50;
+        // 空结果也缓存（旧版 null 映射 = 无数据日期每次都全量重算 — 热路径）
+        var accelMap = sectorAccelCache.computeIfAbsent(asOf, this::computeSectorAccel);
+        if (accelMap.isEmpty()) return 50;
 
         // 获取股票所属行业
         String industry = getIndustry(code);
@@ -313,12 +311,7 @@ public final class SectorRSService {
         LOG.info("SectorRSService: extending cache [{}, {}]", extendFrom, to);
         long t0 = System.currentTimeMillis();
 
-        // 从已有缓存中提取采样组
-        var sampled = new LinkedHashMap<String, List<String>>();
-        for (var e : industryReturnCache.entrySet()) {
-            // 组名 → 需要从 stockConceptCache 反查（只在首次计算时记录采样）
-        }
-        // 简化：从 stockConceptCache 重建采样（缓存中存股票列表更高效，但这里直接重查）
+        // 采样从 stockConceptCache 重建（缓存中存股票列表更高效，但这里直接重查）
         // 限制每组的采样规模以保持扩展快速
         var newData = computeGroupReturns(sampledFromConceptCache(20), extendFrom, to);
         if (newData.isEmpty()) {
@@ -326,15 +319,20 @@ public final class SectorRSService {
             return;
         }
 
-        // 合并新数据到已有缓存
+        // 合并走 copy-on-write：读者迭代 volatile 快照，就地 putAll 会让
+        // 扩展线程与并发读互相踩（TreeMap 非线程安全 + CME）。
+        var merged = new LinkedHashMap<String, NavigableMap<LocalDate, Double>>(industryReturnCache);
         for (var e : newData.entrySet()) {
-            var existing = industryReturnCache.get(e.getKey());
-            if (existing != null) {
-                existing.putAll(e.getValue());
+            var existing = merged.get(e.getKey());
+            if (existing == null) {
+                merged.put(e.getKey(), e.getValue());
             } else {
-                industryReturnCache.put(e.getKey(), e.getValue());
+                var nm = new java.util.TreeMap<>(existing);
+                nm.putAll(e.getValue());
+                merged.put(e.getKey(), nm);
             }
         }
+        industryReturnCache = java.util.Collections.unmodifiableMap(merged);
         klineCacheTo = to;
         long elapsed = System.currentTimeMillis() - t0;
         LOG.info("SectorRSService: cache extension done: +{} days, {}ms",

@@ -44,8 +44,7 @@ public final class LlmGate {
         new PathPattern("/api/analysis/{code}/rerun"),
         new PathPattern("/api/analysis/batch/{market}"),
         new PathPattern("/api/memory/{code}/reflect"),
-        new PathPattern("/api/portfolio/execute"),
-        new PathPattern("/api/dag")
+        new PathPattern("/api/portfolio/execute")
     );
 
     /**
@@ -60,6 +59,7 @@ public final class LlmGate {
         "/api/analysis/history",
         "/api/analysis/stats",
         "/api/analysis/latest",
+        "/api/backtest/run",
         "/api/backtest/progress",
         "/api/backtest/results",
         "/api/backtest/latest",

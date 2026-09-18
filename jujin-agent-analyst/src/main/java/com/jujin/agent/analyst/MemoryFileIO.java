@@ -120,7 +120,7 @@ final class MemoryFileIO {
             if (entry.holdingDays() != null) m.put("holdingDays", entry.holdingDays());
             if (entry.reflection() != null) m.put("reflection", entry.reflection());
             if (entry.reportsJson() != null) m.put("reports", entry.reportsJson());
-            Files.writeString(baseDir.resolve(filename(entry.ticker(), entry.investStyle())),
+            com.jujin.agent.data.AtomicFile.writeString(baseDir.resolve(filename(entry.ticker(), entry.investStyle())),
                 JsonUtils.stringify(m));
         } catch (IOException e) {
             LOG.warn("Failed to save memory for {}", ticker, e);
@@ -173,7 +173,7 @@ final class MemoryFileIO {
                     if (obj != null && (obj.getString("investStyle") == null || obj.getString("investStyle").isBlank())) {
                         obj.put("investStyle", "value");
                         String newName = name + "_value.json";
-                        Files.writeString(baseDir.resolve(newName), JsonUtils.stringify(obj));
+                        com.jujin.agent.data.AtomicFile.writeString(baseDir.resolve(newName), JsonUtils.stringify(obj));
                         Files.delete(f);
                         LOG.info("Migrated legacy memory file: {} → {}", name + ".json", newName);
                     }
@@ -199,7 +199,7 @@ final class MemoryFileIO {
             for (var e : lastReflections.entrySet()) {
                 copy.put(e.getKey(), e.getValue());
             }
-            Files.writeString(lastReflectionsFile(), JsonUtils.stringify(copy));
+            com.jujin.agent.data.AtomicFile.writeString(lastReflectionsFile(), JsonUtils.stringify(copy));
         } catch (IOException e) {
             LOG.warn("Failed to persist lastReflections: {}", e.getMessage());
         }

@@ -47,20 +47,16 @@ export const useMarketStore = defineStore('market', () => {
   // ── Quote fetching ────────────────────────────────────
   async function fetchQuotes(market?: Market) {
     const m = market || activeMarket.value
+    const codes = await loadWatchlist(m)
+    if (!codes.length) { quotes.value = []; return } // 空自选不发 ?codes=（旧版 400 的 body 直接进数组）
     loading.value = true
     try {
-      const codes = await loadWatchlist(m)
-      if (m === 'US') {
-        const r = await fetch(`${apiBase}/us/quotes/batch?codes=${codes.join(',')}`)
-        quotes.value = await r.json()
-      } else if (m === 'HK') {
-        const r = await fetch(`${apiBase}/hk/quotes/batch?codes=${codes.join(',')}`)
-        quotes.value = await r.json()
-      } else {
-        const r = await fetch(`${apiBase}/quotes/batch?codes=${codes.join(',')}`)
-        quotes.value = Object.values(await r.json())
-      }
-    } finally { loading.value = false }
+      const path = m === 'US' ? '/us/quotes/batch' : m === 'HK' ? '/hk/quotes/batch' : '/quotes/batch'
+      const r = await fetch(`${apiBase}${path}?codes=${codes.join(',')}`)
+      if (!r.ok) { quotes.value = []; return }
+      const body = await r.json()
+      quotes.value = m === 'CN' ? Object.values(body) : body
+    } catch { quotes.value = [] } finally { loading.value = false }
   }
 
   // ── K-line ────────────────────────────────────────────

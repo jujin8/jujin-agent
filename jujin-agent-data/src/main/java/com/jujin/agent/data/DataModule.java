@@ -61,8 +61,14 @@ public final class DataModule implements ModuleEx {
         final var boundAppDir = appDir;
         b.bind(Path.class).id("appDir").to(c -> boundAppDir);
         b.bind(FinDataStore.class).to(FinDataStore.class);
+        // 快照库：lazy provider（首次使用才建池；配置读框架级联 — 见 MarketDatabase）
+        // provider 形态：freeway 不把 Container 作为可注入类型 — 它只作为
+        // provider lambda 的参数出现（与框架 DbModule 同款）。
+        b.bind(com.jujin.agent.data.db.MarketDatabase.class)
+            .to(c -> new com.jujin.agent.data.db.MarketDatabase(c));
         b.bind(com.jujin.agent.data.db.MarketDailyStore.class)
-            .to(com.jujin.agent.data.db.MarketDailyStore.class);
+            .to(c -> new com.jujin.agent.data.db.MarketDailyStore(
+                c.get(com.jujin.agent.data.db.MarketDatabase.class).db()));
         b.bind(HttpGateway.class).to(DefaultHttpGateway.class);   // 共享 HTTP 传输(单例、无状态)
         b.bind(EastMoneyRateLimiter.class).to(EastMoneyRateLimiter.class); // 东财统一限流
         b.bind(KlineStore.class).to(KlineStore.class);
@@ -213,6 +219,11 @@ public final class DataModule implements ModuleEx {
                 closeCache(c, AnnouncementsCache.class);
                 closeCache(c, ConsensusCache.class);
                 closeCache(c, LimitUpCache.class);
+                try {
+                    c.get(DataFeed.class).close(); // 健康探测调度器 — 平台线程，热重启必关
+                } catch (Exception e) {
+                    LOG.warn("Failed to close DataFeed: {}", e.getMessage());
+                }
             }
             private void closeCache(Container c, Class<? extends JsonlCacheBase> type) {
                 try {

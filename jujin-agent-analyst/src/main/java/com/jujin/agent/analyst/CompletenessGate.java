@@ -25,7 +25,7 @@ public final class CompletenessGate {
 
     /** 拥有 error_* 锚点的节点标记 — 与 LlmNodeRunner 各调用点的 errorMarker 一致。 */
     private static final List<String> ERROR_MARKERS = List.of(
-        "collect", "quality_gate", "neutral_debate", "manager",
+        "collect", "quality_gate", "neutral_debate", "observer", "manager",
         "catalyst", "assumptions", "plan", "trader", "pm");
 
     public void check(FlowContext ctx) {

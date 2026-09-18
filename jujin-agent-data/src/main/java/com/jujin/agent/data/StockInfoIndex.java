@@ -76,12 +76,13 @@ public final class StockInfoIndex {
     // ═══════════════════════════════════════════════════════════════
 
     /** 确保索引已加载（幂等）。 */
-    public void ensureLoaded() {
+    public synchronized void ensureLoaded() {
         if (!entries.isEmpty()) return;
         if (fetchAttempted) return; // API already failed this session, don't retry
         if (Files.exists(cacheFile)) {
             loadStocksJsonl();
-        } else {
+        }
+        if (entries.isEmpty()) {
             fetchFromEastMoney();
         }
         if (!entries.isEmpty()) {
@@ -316,7 +317,7 @@ public final class StockInfoIndex {
                   .append("\"}\n");
             }
             Files.createDirectories(cacheFile.getParent());
-            Files.writeString(cacheFile, StoreFormat.metaLine("stocks", STOCKS_FORMAT_VERSION) + "\n" + sb);
+            AtomicFile.writeString(cacheFile, StoreFormat.metaLine("stocks", STOCKS_FORMAT_VERSION) + "\n" + sb);
         } catch (IOException e) {
             LOG.warn("Failed to persist stocks.jsonl: {}", e.getMessage());
         }

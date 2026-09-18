@@ -115,7 +115,7 @@ public final class AlertService {
             var obj = new LinkedHashMap<String, Object>();
             StoreFormat.putVersion(obj, FORMAT_VERSION);
             obj.put("alerts", list);
-            Files.writeString(file, JsonUtils.stringify(obj));
+            AtomicFile.writeString(file, JsonUtils.stringify(obj));
         } catch (IOException ignored) {}
     }
 }

@@ -3,6 +3,7 @@ package com.jujin.agent.migration;
 import com.jujin.agent.data.KLineBar;
 import com.jujin.agent.data.Market;
 import com.jujin.agent.data.StoragePaths;
+import com.jujin.agent.data.db.AdjFactorStore;
 import com.jujin.agent.data.db.KlineStore;
 import com.jujin.agent.data.db.MarketDailyStore;
 import com.jujin.agent.data.db.MarketDailyStore.SnapshotRow;
@@ -53,7 +54,7 @@ public final class MarketDailyMigrator {
         String marketUrl = System.getProperty("migrate.marketUrl",
             MarketDailyStore.jdbcUrl(appDir));
 
-        var klineStore = new KlineStore(appDir);
+        var klineStore = new KlineStore(appDir, new AdjFactorStore(appDir));
         var marketDb = DatabaseBuilder.from(
             PoolConfig.defaults(marketUrl, "sa", ""))
             .build();

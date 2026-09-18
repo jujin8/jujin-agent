@@ -156,7 +156,7 @@ public final class MetricsCollector {
         // LLM
         var llm = new LinkedHashMap<String, Object>();
         llm.put("tokensUsed", llmTokensUsed.sum());
-        llm.put("estimatedCost", String.format("$%.2f", llmEstimatedCost));
+        llm.put("estimatedCost", String.format(java.util.Locale.US, "$%.2f", llmEstimatedCost));
         m.put("llm", llm);
 
         // Data collection

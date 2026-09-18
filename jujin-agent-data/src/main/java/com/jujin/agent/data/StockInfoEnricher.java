@@ -187,7 +187,11 @@ public final class StockInfoEnricher {
     // 内部 — 持久化
     // ═══════════════════════════════════════════════════════════════
 
+    /** 整文件读-改-写：实例锁串行化，防并发 persist 互相覆盖（单例 bean）。 */
+    private final Object persistLock = new Object();
+
     private void persist(String code, CacheEntry entry) {
+      synchronized (persistLock) {
         try {
             var all = new LinkedHashMap<String, String>();
             if (Files.exists(infoFile)) {
@@ -215,9 +219,10 @@ public final class StockInfoEnricher {
 
             Files.createDirectories(infoFile.getParent());
             String header = StoreFormat.metaLine("stock_info", STOCK_INFO_FORMAT_VERSION);
-            Files.writeString(infoFile, header + "\n" + String.join("\n", all.values()) + "\n");
+            AtomicFile.writeString(infoFile, header + "\n" + String.join("\n", all.values()) + "\n");
         } catch (IOException e) {
-            LOG.debug("Failed to persist enrich entry for {}: {}", code, e.getMessage());
+            LOG.warn("Failed to persist enrich entry for {}: {}", code, e.getMessage());
         }
+      }
     }
 }

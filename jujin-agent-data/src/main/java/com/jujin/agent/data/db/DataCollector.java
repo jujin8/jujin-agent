@@ -66,23 +66,14 @@ public final class DataCollector {
     @com.jujin.freeway.ioc.annotation.Inject
     public DataCollector(DataFeed dataFeed, KlineStore repo,
                          WatchlistStore watchlistStore, StockInfoIndex stockInfoIndex,
+                         EventBus eventBus,
                          com.jujin.agent.data.TencentFqKLineClient fqClient) {
-        this(dataFeed, repo, watchlistStore, stockInfoIndex, null, fqClient);
-    }
-
-    public DataCollector(DataFeed dataFeed, KlineStore repo,
-                         WatchlistStore watchlistStore, StockInfoIndex stockInfoIndex,
-                         EventBus eventBus) {
-        this(dataFeed, repo, watchlistStore, stockInfoIndex, eventBus, null);
-    }
-
-    private DataCollector(DataFeed dataFeed, KlineStore repo,
-                          WatchlistStore watchlistStore, StockInfoIndex stockInfoIndex,
-                          EventBus eventBus, com.jujin.agent.data.TencentFqKLineClient fqClient) {
-        this.dataFeed = Objects.requireNonNull(dataFeed, "dataFeed");
-        this.repo = Objects.requireNonNull(repo, "repo");
-        this.watchlistStore = Objects.requireNonNull(watchlistStore, "watchlistStore");
-        this.stockInfoIndex = Objects.requireNonNull(stockInfoIndex, "stockInfoIndex");
+        this.dataFeed = java.util.Objects.requireNonNull(dataFeed, "dataFeed");
+        this.repo = java.util.Objects.requireNonNull(repo, "repo");
+        this.watchlistStore = java.util.Objects.requireNonNull(watchlistStore, "watchlistStore");
+        this.stockInfoIndex = java.util.Objects.requireNonNull(stockInfoIndex, "stockInfoIndex");
+        // 旧 @Inject 形态给 eventBus 传 null — 容器路径上采集进度/完成事件
+        // 从未发过（SSE 进度、MetricsCollector 全潜伏）。
         this.eventBus = eventBus;
         this.fqClient = fqClient;
     }
@@ -379,8 +370,11 @@ public final class DataCollector {
     }
 
     public void watch(String code) {
-        Set<String> current = new java.util.HashSet<>(watchlist());
-        if (current.add(code)) watchlistStore.save(Market.CN, current);
+        watchlistStore.update(Market.CN, set -> {
+            var next = new java.util.LinkedHashSet<>(set);
+            next.add(code);
+            return next;
+        });
     }
 
     public Set<String> watchlist() { return watchlistStore.load(Market.CN); }

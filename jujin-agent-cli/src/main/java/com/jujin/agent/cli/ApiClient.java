@@ -284,12 +284,12 @@ public final class ApiClient {
     }
 
     public static int batchTotalScored() {
-        var json = post("/batch/run");
-        if (json == null) return 0;
-        try {
-            var o = JsonUtils.parseObject(json);
-            return o != null ? (int) ndv(o.getDouble("totalScored")) : 0;
-        } catch (Exception e) { return 0; }
+        // 读计数用 GET /api/batch/status —— 旧实现 POST /batch/run 会再跑一次
+        // 全市场评分（数分钟 LLM/算力）只为拿一个数字。
+        String body = get("/batch/status");
+        if (body == null) return -1;
+        try { return Integer.parseInt(Fa.attr(body, "totalScored")); }
+        catch (NumberFormatException e) { return -1; }
     }
 
 

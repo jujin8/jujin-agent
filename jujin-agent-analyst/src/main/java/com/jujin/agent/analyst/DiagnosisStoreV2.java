@@ -87,23 +87,28 @@ public final class DiagnosisStoreV2 {
     // ═══════════════════════════════════════════════════════════════
 
     /** Save diagnosis result with investStyle and optional fingerprint. */
+    /** 实例锁：查重-追加是一段读改写，多并发同票保存曾交错重复/撕裂多 KB 行。 */
+    private final Object saveLock = new Object();
+
     public void save(DiagnosisResult result, Market market, String investStyle, String fingerprint) {
         String style = investStyle != null && !investStyle.isBlank() ? investStyle : "value";
         String code = result.ticker();
 
-        // Skip if last history entry for this stock has the same date+style+fingerprint (duplicate guard)
-        Path histFile = historyFile(market, code);
-        if (lastHistoryEntryMatches(histFile, code, result.date(), style, fingerprint)) {
-            return;
+        synchronized (saveLock) {
+            // Skip if last history entry for this stock has the same date+style+fingerprint
+            Path histFile = historyFile(market, code);
+            if (lastHistoryEntryMatches(histFile, code, result.date(), style, fingerprint)) {
+                return;
+            }
+
+            // 1. Per-stock history entry (full)
+            var full = serializeFull(result, style, fingerprint);
+            appendLine(histFile, HISTORY_KIND, HISTORY_FORMAT_VERSION, JsonUtils.stringify(full));
+
+            // 2. Style index entry (minimal)
+            var idx = serializeIndex(result, style, fingerprint);
+            appendLine(indexFile(market, style), INDEX_KIND, INDEX_FORMAT_VERSION, JsonUtils.stringify(idx));
         }
-
-        // 1. Per-stock history entry (full)
-        var full = serializeFull(result, style, fingerprint);
-        appendLine(histFile, HISTORY_KIND, HISTORY_FORMAT_VERSION, JsonUtils.stringify(full));
-
-        // 2. Style index entry (minimal)
-        var idx = serializeIndex(result, style, fingerprint);
-        appendLine(indexFile(market, style), INDEX_KIND, INDEX_FORMAT_VERSION, JsonUtils.stringify(idx));
     }
 
     /**

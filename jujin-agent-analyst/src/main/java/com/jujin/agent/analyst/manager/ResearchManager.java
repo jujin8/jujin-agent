@@ -112,6 +112,9 @@ public final class ResearchManager {
 
         try {
             LlmClient.ToolExecutor executor = (toolName, args) -> {
+                // 修复双重说谎：旧实现所有异常路径（含工具自身失败）统一报
+                // "Unknown tool" — 模型据此反复重试已注册的工具。工具失败上抛
+                // 原文，仅未匹配的名字才叫 unknown。
                 try {
                     if ("searchNews".equals(toolName)) {
                         var articles = newsClient.search(args.getString("query"), input.market());
@@ -124,8 +127,11 @@ public final class ResearchManager {
                     } else if ("deepenData".equals(toolName)) {
                         return runDeepenData(args.getString("topic"), code, input.market(), session);
                     }
-                } catch (Exception e) { /* best-effort */ }
-                return "Unknown tool: " + toolName;
+                    return "Unknown tool: " + toolName;
+                } catch (Exception e) {
+                    LOG.warn("Tool {} failed: {}", toolName, e.toString());
+                    return "Tool failed: " + toolName + " — " + e.getMessage();
+                }
             };
             JsonObject t = deepLlm.chatWithTools(
                 prompt(input.market()), ctx2, TOOLS, executor, 3);

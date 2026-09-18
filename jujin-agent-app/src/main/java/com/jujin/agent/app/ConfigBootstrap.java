@@ -7,9 +7,12 @@ package com.jujin.agent.app;
  * holds the resolution cascade, and {@link AgentConfigLoader} uses it to complete
  * the {@code AppConfig} that every layer then consumes via {@code @Value}/injection.
  *
- * <p>The only direct callers are pre-container bind-time gates (where the IoC
- * container — and thus {@code AppConfig} — does not exist yet). Everything that runs
- * after startup should read config through {@code @Value}, not this class.
+ * <p>The only direct callers are bootstrap (pre-container) consumers — chiefly
+ * {@link AgentConfigLoader}, which mounts the config.json tier onto the framework
+ * cascade itself, and static initializers that run before the container exists.
+ * Anything at bind/hook/request time must read the container's
+ * {@code SymbolSource} (full framework cascade, incl. config-file tiers),
+ * not this class.
  *
  * <p>Cascade for a key: {@code sysprop → env → FREEWAY_env → config.json}.
  */

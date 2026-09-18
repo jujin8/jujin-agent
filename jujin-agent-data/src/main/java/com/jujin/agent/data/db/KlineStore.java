@@ -82,9 +82,13 @@ public final class KlineStore {
     private final java.util.concurrent.ConcurrentHashMap<Path, Object> fileLocks =
         new java.util.concurrent.ConcurrentHashMap<>();
 
-    public KlineStore(@Inject("appDir") Path baseDir) {
+    /**
+     * 复权因子存储按引用注入 — 与写侧（TencentFq 适配器/回填）共享同一实例。
+     * 此前自建第二实例会使先读结果永久缓存，保存因子后仍按未复权读出（P0）。
+     */
+    public KlineStore(@Inject("appDir") Path baseDir, AdjFactorStore adjFactorStore) {
         this.baseDir = baseDir.resolve(StoragePaths.MARKET_KLINE);
-        this.adjFactorStore = new AdjFactorStore(baseDir);
+        this.adjFactorStore = adjFactorStore;
     }
 
     /** Simple K-line bar record used for I/O. Includes amount. */

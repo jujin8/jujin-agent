@@ -41,6 +41,10 @@ export const useDiagnosisStore = defineStore('diagnosis', () => {
     activeDiagES = null
   }
 
+  /** 最近一次诊断使用的策略风格 — history 查询按它过滤（后端按 style 分桶，
+   *  不带参数的旧实现恒查 value 桶：换个风格跑完诊断，历史看着仍是旧风格）。 */
+  const lastStyle = ref<string | null>(null)
+
   async function runDiagnosis(code: string, activeMarket: Market, mode?: string, investStyle?: string) {
     if (diagLoading.value) return
     abortDiagnosis()
@@ -56,6 +60,7 @@ export const useDiagnosisStore = defineStore('diagnosis', () => {
       let sep = streamUrl.includes('?') ? '&' : '?'
       if (mode && mode !== 'full') { streamUrl += sep + `mode=${mode}`; sep = '&' }
       if (investStyle && investStyle !== 'value') streamUrl += sep + `investStyle=${investStyle}`
+      lastStyle.value = investStyle || 'value'
       await new Promise<void>((resolve) => {
         const es = new EventSource(streamUrl)
         activeDiagES = es
@@ -129,7 +134,8 @@ export const useDiagnosisStore = defineStore('diagnosis', () => {
 
   async function fetchDiagHistory(code: string) {
     try {
-      const r = await fetch(`${apiBase}/analysis/${code}/history?limit=15`)
+      const style = lastStyle.value ? `&style=${lastStyle.value}` : ''
+      const r = await fetch(`${apiBase}/analysis/${code}/history?limit=15${style}`)
       const body = await r.json()
       // 后端返回 {code, style, total, history: [...]} — 取 history 数组（旧契约错位修复）
       diagHistory.value = Array.isArray(body) ? body : (body?.history ?? [])

@@ -32,7 +32,8 @@ import java.util.concurrent.atomic.AtomicBoolean;
  * <pre>
  *   minute     0-59
  *   hour       0-23
- *   dayOfWeek  1=Mon, 7=Sun; ranges: 1-5 (weekdays), comma: 1,3,5
+ *   dayOfWeek  1=Mon, 7=Sun; ranges: 1-5 (weekdays), comma: 1,3,5;
+ *              0 and 7 both mean Sunday (cron convention)
  * </pre>
  *
  * <h3>Default schedule</h3>
@@ -41,7 +42,6 @@ import java.util.concurrent.atomic.AtomicBoolean;
  *   0  17 * * 1-5    batch      Mon-Fri 17:00  quantitative scoring + recommendations
  *   0  6  * * 1-5    reflect    Mon-Fri 06:00  resolve pending memory entries
  *   0  3  * * *      cleanup    Daily 03:00    purge old checkpoints + stale data
- *   0  4  * * 1      backtest   Mon 04:00      run strategy backtest
  * </pre>
  */
 public final class ScheduleManager {
@@ -60,6 +60,13 @@ public final class ScheduleManager {
 
     /** Register a task. Safe before {@link #start()}. */
     public ScheduleManager register(String id, String cron, Runnable action) {
+        // 注册即解析 — 非法 cron 当场抛，不等首个触发/静默跳过（AGENTS.md：
+        // 无效配置要让启动失败，不要悄悄漏跑）。
+        if (computeDelay(cron) == Long.MIN_VALUE) {
+            throw new IllegalArgumentException(
+                "Task '" + id + "' has unparseable cron expression: '" + cron
+                    + "' (expected 'minute hour * * dayOfWeek', dow 0/7=Sunday)");
+        }
         tasks.add(new ScheduledTask(id, cron, action));
         return this;
     }
@@ -77,16 +84,25 @@ public final class ScheduleManager {
     /** Stop all tasks. Safe to call multiple times. */
     public void stop() {
         running = false;
-        executor.shutdownNow();
+        executor.shutdown();
+        try {
+            if (!executor.awaitTermination(5, TimeUnit.SECONDS)) {
+                executor.shutdownNow();
+            }
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            executor.shutdownNow();
+        }
         LOG.info("ScheduleManager stopped");
     }
 
     public boolean isRunning() { return running; }
 
     /**
-     * Immediately run a registered task by id, blocking until completion.
-     * Returns null if the task is not registered; returns an error map if
-     * the task is already executing (idempotency guard).
+     * Fire a registered task now (non-blocking): the body runs on a virtual
+     * thread exactly like cron-triggered runs — a manual collect no longer
+     * pins the HTTP request thread for hours. Returns "started"; "skipped"
+     * when the task is already running (the CAS overlap guard is the gate).
      */
     public Map<String, Object> runNow(String id) {
         var task = tasks.stream().filter(t -> t.id.equals(id)).findFirst().orElse(null);
@@ -96,25 +112,25 @@ public final class ScheduleManager {
         if (!task.running.compareAndSet(false, true)) {
             return Map.of("status", "skipped", "reason", "task '" + id + "' already running");
         }
-        long start = System.currentTimeMillis();
         task.lastRan = Instant.now();
         task.lastOk = true;
-        try {
-            LOG.info("[{}] manual run starting", task.id);
-            task.action.run();
-            task.lastDurationMs = System.currentTimeMillis() - start;
-            LOG.info("[{}] manual run completed in {}ms", task.id, task.lastDurationMs);
-            return Map.of("status", "ok", "durationMs", task.lastDurationMs);
-        } catch (Exception e) {
-            task.lastOk = false;
-            task.lastDurationMs = System.currentTimeMillis() - start;
-            LOG.error("[{}] manual run failed after {}ms: {}", task.id,
-                task.lastDurationMs, e.getMessage());
-            return Map.of("status", "error", "durationMs", task.lastDurationMs,
-                "error", e.getMessage());
-        } finally {
-            task.running.set(false);
-        }
+        long start = System.currentTimeMillis();
+        Thread.ofVirtual().name("sched-now-" + task.id).start(() -> {
+            try {
+                LOG.info("[{}] manual run starting", task.id);
+                task.action.run();
+                task.lastDurationMs = System.currentTimeMillis() - start;
+                LOG.info("[{}] manual run completed in {}ms", task.id, task.lastDurationMs);
+            } catch (Exception e) {
+                task.lastOk = false;
+                task.lastDurationMs = System.currentTimeMillis() - start;
+                LOG.error("[{}] manual run failed after {}ms: {}", task.id,
+                    task.lastDurationMs, String.valueOf(e.getMessage()));
+            } finally {
+                task.running.set(false);
+            }
+        });
+        return Map.of("status", "started");
     }
 
     /** Return observable status for all registered tasks. */
@@ -142,7 +158,8 @@ public final class ScheduleManager {
         if (!running) return;
         long delay = computeDelay(task.cron);
         if (delay < 0) {
-            LOG.debug("[{}] no future match for cron '{}'", task.id, task.cron);
+            LOG.warn("[{}] no future match for cron '{}' within 7d — task skipped",
+                task.id, task.cron);
             return;
         }
         executor.schedule(() -> runTask(task), delay, TimeUnit.MILLISECONDS);
@@ -155,22 +172,26 @@ public final class ScheduleManager {
             scheduleNext(task);
             return;
         }
+        // 排期线程只负责认领+派生：任务体跑在独立虚拟线程，长任务（如全市场
+        // 采集数小时）不再头阻塞后续 17:00 批次；running CAS 是唯一重叠闸。
         long start = System.currentTimeMillis();
         task.lastRan = Instant.now();
         task.lastOk = true;
-        try {
-            LOG.info("[{}] starting", task.id);
-            task.action.run();
-            task.lastDurationMs = System.currentTimeMillis() - start;
-            LOG.info("[{}] completed in {}ms", task.id, task.lastDurationMs);
-        } catch (Exception e) {
-            task.lastOk = false;
-            task.lastDurationMs = System.currentTimeMillis() - start;
-            LOG.error("[{}] failed after {}ms: {}", task.id,
-                task.lastDurationMs, e.getMessage());
-        } finally {
-            task.running.set(false);
-        }
+        Thread.ofVirtual().name("sched-" + task.id).start(() -> {
+            try {
+                LOG.info("[{}] starting", task.id);
+                task.action.run();
+                task.lastDurationMs = System.currentTimeMillis() - start;
+                LOG.info("[{}] completed in {}ms", task.id, task.lastDurationMs);
+            } catch (Exception e) {
+                task.lastOk = false;
+                task.lastDurationMs = System.currentTimeMillis() - start;
+                LOG.error("[{}] failed after {}ms: {}", task.id,
+                    task.lastDurationMs, String.valueOf(e.getMessage()));
+            } finally {
+                task.running.set(false);
+            }
+        });
         scheduleNext(task);
     }
 
@@ -183,9 +204,16 @@ public final class ScheduleManager {
     static long computeDelay(String cron) {
         var parts = cron.trim().split("\\s+");
         if (parts.length != 5) {
-            LOG.warn("Invalid cron expression '{}', expected 'MM HH * * DDDD'", cron);
-            return -1;
+            return Long.MIN_VALUE; // 结构非法 — 由 register 响亮拒绝
         }
+        try {
+            return computeDelayParts(parts);
+        } catch (IllegalArgumentException e) {
+            return Long.MIN_VALUE; // 数值/范围非法
+        }
+    }
+
+    private static long computeDelayParts(String[] parts) {
         int minute = parsePart(parts[0], 0, 59);
         int hour   = parsePart(parts[1], 0, 23);
         var dowSet = parseDayOfWeek(parts[4]);
@@ -215,10 +243,16 @@ public final class ScheduleManager {
         } else {
             val = Integer.parseInt(s.trim());
         }
-        return Math.max(min, Math.min(max, val));
+        // 旧实现钳位（99 变 :59）——错配的 cron 静默跑在错误时间是第三种
+        // 坏法；越界直接拒绝，register 会因此启动失败。
+        if (val < min || val > max) {
+            throw new IllegalArgumentException(
+                "cron field out of range " + min + "-" + max + ": " + s);
+        }
+        return val;
     }
 
-    /** Parse day-of-week: *, 1-5, 1,3,5, 1, etc. Returns BitSet[1..7]. */
+    /** Parse day-of-week: *, 1-5, 1,3,5, 0 or 7=Sunday. Returns BitSet indexed by DayOfWeek.getValue() (1-7). */
     private static BitSet parseDayOfWeek(String s) {
         var set = new BitSet(8);
         if ("*".equals(s.trim())) {
@@ -229,21 +263,28 @@ public final class ScheduleManager {
             part = part.trim();
             if (part.contains("-")) {
                 var range = part.split("-", 2);
-                int from = Integer.parseInt(range[0].trim());
-                int to   = Integer.parseInt(range[1].trim());
-                set.set(Math.max(1, from), Math.min(8, to + 1));
+                int from = normalizeDow(Integer.parseInt(range[0].trim()));
+                int to   = normalizeDow(Integer.parseInt(range[1].trim()));
+                set.set(Math.min(from, to), Math.max(from, to) + 1);
             } else {
-                set.set(Integer.parseInt(part));
+                set.set(normalizeDow(Integer.parseInt(part)));
             }
         }
         return set;
+    }
+
+    /** cron dow: 0 and 7 are Sunday → DayOfWeek.getValue() 7. 1-6 pass through (Mon..Sat). */
+    private static int normalizeDow(int v) {
+        if (v == 0 || v == 7) return 7;
+        if (v < 1 || v > 6) throw new IllegalArgumentException("day-of-week out of range 0-7: " + v);
+        return v;
     }
 
     // ── helpers ─────────────────────────────────────────────────
 
     private static String formatNextRun(String cron, LocalDateTime now) {
         long delay = computeDelay(cron);
-        if (delay < 0) return "none";
+        if (delay < 0) return "none"; // 含结构非法哨兵
         return now.plus(delay, ChronoUnit.MILLIS)
             .atZone(ZoneId.systemDefault())
             .toInstant().toString();

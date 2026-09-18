@@ -17,7 +17,7 @@ import java.util.Map;
  *
  * <p>IoC 绑定三种注入标识:
  * <ul>
- *   <li>{@code "fast"} — FastLlmClient (analysts, 4096 tokens)
+ *   <li>{@code "fast"} — FastLlmClient（分析师层；预算数值以 LlmClientDefault 常量为准）
  *   <li>{@code "deep"} — DeepLlmClient (manager/plan, 8192 tokens)
  *   <li>{@code "thinking"} — ThinkingLlmClient (PM, 8192、启用 thinking/reasoning)
  * </ul>

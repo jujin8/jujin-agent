@@ -948,8 +948,10 @@ public final class FactorEngine {
         try {
             var bars = klineStore.queryIndex(REL_MOMENTUM_BENCHMARK, Market.CN,
                 KlineStore.Period.DAILY, asOf.minusDays(400), asOf);
-            if (bars.size() < 121) return 0.0;
-            double p0 = bars.get(bars.size() - 121).close().doubleValue();
+            // 与个股腿 WindowStats.close120 同窗：close[n-1]/close[n-120]，
+            // 旧实现取 121 档前的价，多算一天、系统性偏置相对动量。
+            if (bars.size() < 120) return 0.0;
+            double p0 = bars.get(bars.size() - 120).close().doubleValue();
             double p1 = bars.get(bars.size() - 1).close().doubleValue();
             v = p0 > 0 ? p1 / p0 - 1 : 0.0;
         } catch (Exception e) {

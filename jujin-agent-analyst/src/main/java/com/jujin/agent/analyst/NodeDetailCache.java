@@ -80,7 +80,7 @@ public final class NodeDetailCache {
                 nd.put("summary", e.getValue().summary());
                 obj.put(e.getKey(), nd);
             }
-            Files.writeString(file(market, code, date, style, mode), JsonUtils.stringify(obj));
+            com.jujin.agent.data.AtomicFile.writeString(file(market, code, date, style, mode), JsonUtils.stringify(obj));
         } catch (IOException e) {
             LOG.warn("NodeDetailCache save failed {} {}: {}", code, style, e.getMessage());
         }
@@ -128,8 +128,14 @@ public final class NodeDetailCache {
     }
 
     private static Path file(Market market, String code, LocalDate date, String style, String mode) {
-        // mode 入文件名：light 与 full 的节点明细不同，必须隔离
-        String m = (mode == null || mode.isBlank()) ? "full" : mode;
-        return DIR.resolve(market.name() + "_" + code + "_" + date + "_" + m + "_" + style + ".json");
+        // mode 入文件名：light 与 full 的节点明细不同，必须隔离。
+        // style/mode 来自查询参数 — 与 AnalystCache 同款净化，防 "../" 等注入路径段。
+        String m = sanitize((mode == null || mode.isBlank()) ? "full" : mode);
+        return DIR.resolve(market.name() + "_" + code + "_" + date + "_" + m + "_"
+            + sanitize(style == null || style.isBlank() ? "value" : style) + ".json");
+    }
+
+    private static String sanitize(String v) {
+        return v.replaceAll("[^A-Za-z0-9_.-]", "_");
     }
 }

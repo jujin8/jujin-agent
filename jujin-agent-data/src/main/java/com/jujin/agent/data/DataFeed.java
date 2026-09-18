@@ -292,4 +292,9 @@ public final class DataFeed {
         }
         return result;
     }
+
+    /** 关闭健康探测调度器 — 热重启时防平台线程泄漏（此前无人关闭）。 */
+    public void close() {
+        recoveryScheduler.shutdownNow();
+    }
 }

@@ -106,7 +106,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, reactive, nextTick, onMounted } from 'vue'
+import { ref, reactive, nextTick, onMounted, onUnmounted } from 'vue'
 import { NInput, NButton, NTag, useMessage } from 'naive-ui'
 
 interface ChatMsg {
@@ -147,6 +147,11 @@ const examplePrompts = [
 ]
 
 let diagEventSource: EventSource | null = null
+
+// 离开页面即关流 — 否则 EventSource 持续向已卸载组件写入（泄漏 + 幽灵进度）
+onUnmounted(() => {
+  if (diagEventSource) { diagEventSource.close(); diagEventSource = null }
+})
 
 onMounted(() => {
   messages.value.push({
@@ -259,6 +264,7 @@ function startDiagnosisProgress(code: string, streamUrl: string) {
       const event = JSON.parse(e.data)
 
       if (event.status === 'result') {
+        diagProgress.active = false
         diagProgress.percent = 100
         diagProgress.status = '✅ 诊断完成'
         es.close()
@@ -275,6 +281,7 @@ function startDiagnosisProgress(code: string, streamUrl: string) {
       }
 
       if (event.status === 'error') {
+        diagProgress.active = false
         diagProgress.status = '❌ ' + (event.message || '诊断失败')
         es.close()
         diagEventSource = null
@@ -303,6 +310,7 @@ function startDiagnosisProgress(code: string, streamUrl: string) {
 
   es.onerror = () => {
     if (!diagProgress.active) return
+    diagProgress.active = false // 解锁输入 — 旧实现一次中断后 Chat 永久锁死到刷新
     diagProgress.status = '⚠️ 连接中断，请重试'
     es.close()
     diagEventSource = null
@@ -373,6 +381,9 @@ function formatTime(ts: number): string {
 
 function renderMarkdown(text: string): string {
   if (!text) return ''
+  // 先转义再上色 — LLM/用户文本经 v-html 直插，未转义即 XSS（DiagnosisPanel
+  // 的 formatDebateHtml 早已这么做，此处曾是反面教材）
+  text = text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
   return text
     .replace(/\*\*(.+?)\*\*/g, '<b>$1</b>').replace(/`(.+?)`/g, '<code>$1</code>')
     .replace(/\n/g, '<br>')

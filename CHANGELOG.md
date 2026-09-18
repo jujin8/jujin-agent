@@ -4,7 +4,7 @@
 
 ---
 
-#---
+---
 
 ## freeway 1.5.3-SNAPSHOT — flow v3 适配（2026-09-18）
 
@@ -17,7 +17,33 @@
   package.json/lock、文档版本头（`docs/deployment.md` 框架版本头同步 1.5.3-SNAPSHOT）。
 - **验证**：1.5.3 核心 `mvn install`；jujin-agent 全量编译 + 303 测试绿（排除 `BaiduKLineClientTest`，其 403 风控为已记录外部问题）；`DiagnosisPipelineAssemblyTest` 真实容器走通 v3 装配（driver 覆盖、handler 表、图校验、契约校验）。
 
-# v0.1.3 — 诊股管线接线审计 + PM 决断纪律 + 策略全链路区分（2026-09-16）
+## v0.1.6（开发轮）— 全面审计实施（2026-09-18）
+
+按审计清单逐批修复（P0/P1 为主；全量 311 测试绿 + vue-tsc 干净，BaiduKLine 已知外部问题除外）：
+
+- **P0 复权因子双实例**：`KlineStore` 改注入容器单例 `AdjFactorStore`——先读后写不再吐未复权价；撕裂半行只丢该行。新增 `AdjFactorStoreTest` 两例钉住。
+- **调度器**：周日 `0`/`7` 修正（旧 `0 6 * * 0` 静默永不触发）；非法 cron 注册即抛（分钟/小时越界不再钳位）；任务体投虚拟线程（数小时 collect 不再头阻塞 17:00 batch）；`runNow` 非阻塞返回 `started`；`stop()` 有界 await。新增 `ScheduleManagerTest` 4 例。
+- **限流统一**：`HttpExecutor` 每次尝试取令牌、规则后注册追加重建令牌桶；`EastMoneyRateLimiter` 删与网关叠乘的传输重试（最坏 6 发→各层管各层）、间隔按完成时刻起算、删未限流兜底 return；`SectorCollector.fetchHotConcepts` 从裸 `HttpURLConnection` 收编进限流器。
+- **预计算并发**：`FactorPrecomputeService` 信号量双释放删除、`running` 三处 CAS；`TechPrecomputeService` writer 硬化（异常记录+有界 offer/join、死亡即整批报错）；`/api/precompute/tech` 补 409。
+- **原子写**：新增 `AtomicFile`（temp+ATOMIC_MOVE+尽力 fsync）；watchlist/alert/backfill 进度/stock_info/adj 因子/AnalystCache/NodeDetailCache/MemoryFileIO/DiagnosisStoreV2 统一落盘方式；watchlist 损坏先备份 `.corrupt` 再回落默认（不再静默 reseed 演示票覆盖用户数据）、新增 `update` 单锁读改写；`StockInfoEnricher.persist` 加锁+失败 WARN；`LimitUpCache` 异步写自查重（pendingDates）。
+- **失败通道**：`GraphSetup.ensureReady` 先验后注册且前移到启动钩子（失败不再以 "already registered" 永久掩盖真因）；`DataCollector` @Inject 补 EventBus（采集进度/指标事件从潜伏到工作）；backfill 熔断相位报 `stopped` 非 `done`；`ResearchManager` 工具失败不再谎报 "Unknown tool"；CompletenessGate 降级名单补 observer。
+- **契约接线**：`PipelineContract.Mode` 从死代码变为配置键 `agent.pipeline.contract-mode`（boot 注入）；`DiagnosisFreshness` 增 `LOGIC_VERSION` 代际常量，并如实修正"prompt 变更自动失效"的过度承诺（需 bump）。
+- **数字修正**：REL_MOMENTUM 基准腿窗口 121→120 与个股腿对齐；`industry = area()` → `industry()`；反思基准收益改 `queryIndex`（旧读个股路径恒 null，alpha≡原始收益）；`StrategyParams.defaultsFor` 用规范化插件 id；因子 JSON 写侧剔除 NaN/Inf 并 WARN 点名；SLF4J `{:.0f}` 伪占位、两处 `%.2f` 默认 Locale、`Inflater.end()` 入 finally、`StockInfoIndex` 加载 synchronized+空缓存可重试、`NodeDetailCache` 路径段净化、`SectorRSService` 缓存 COW 快照+空结果缓存、`TradingCalendar` javadoc 反语更正。
+- **门控回归**：`/api/backtest/run` 入 LLM-free 名单、`/api/dag` 摘掉误门控；新增 `LlmGateTest` 双向表驱动（常驻不误伤、LLM 不漏网）。
+- **前端**：ChatView markdown 先转义（XSS）、诊断终态解锁输入、卸载即关流；历史查询携带 style（旧恒查 value 桶）；通知补 `collect:failed`、重连指数退避；quotes 空列表不发请求、非 2xx 不把错误体塞数组；回测轮询连续失败中止、窗口动态近一年；设置页默认值接入消费方（M5 收尾）。
+- **CLI 契约**：`fa watchlist -a` 读-改-写（旧全量覆盖=清库）；`batchTotalScored` 改读 `GET /batch/status`（旧 POST /batch/run 会重跑全市场评分）；`fa report` 直收 text/html；`profile get/update` 对齐 `InvestorProfile` 真实字段（PUT 全量 JSON 读改写）；guidance 三命令改 body `userId`；新增 `Fa.sendJson` 通道。
+- **工程杂项**：rounds 默认值收敛 `KEY.DEFAULT_*`；同键 `SymbolSpec` 类型统一 Integer；data 模块删除零使用的 `freeway-http` 依赖；根 POM 声明 `skipFrontend`；cli POM 去冗余自身版本 + shade 对齐；`.npmrc` 废键、根 `auto` 杂物；`backend.sh` pkill 收窄、`fa.sh` 用 `sort -V` 选 jar（防 0.1.10 字典序错选）、`backtest.sh` 硬编码日期改当天；CLAUDE.md 三处漂移（路径/1.5.3/`FreewayApp.create`）、README 审计快照死链、`HttpModule`/`LlmGateFilter` 的 1.5.1 惰性实例化注释、本文件 v0.1.3 标题层级与重复段清扫。
+
+- **配置完全并轨**：market 快照库从 bind 期 `ConfigBootstrap` 手造链急切建池改为 DataModule 的 `MarketDatabase` lazy provider（首用建池、`freeway.db.*` 池/凭证走容器 `SymbolSource` 级联——config 文件 tier 从此对两库统一可见、随 shutdown 关闭，且消除预热连接与启动 compact 竞争）；`DbCompactHook` 阈值、`ScheduledTasks` 5 个 cron 改容器级联读取；AppModule 的 `pool()/intConfig()/durationConfig()/parseDuration` 与 4 个 bind 期 `SymbolSpec` 删除。`ConfigBootstrap` 收窄为仅 bootstrap（容器前）消费方，javadoc 写明边界。
+- **HomeView 去重**：删除不可达的批量评分/策略回测内嵌卡片及其全部脚本（AppHeader 已有 /batch /backtest 导航，独立视图为唯一事实源）。
+
+- **CLI 整备（M4 结构项）**：`Fa` 37 个顶层命令按「诊股与报告 / 行情查询 / 自选与持仓 / 量化与回测 / 运维与系统」五组重排，`--help` 注册表与文件声明序对齐；root `run()`/`main()` 归位类首「Root 入口」；pc 共享 helpers 归入量化组尾；两块空洞大横幅（`Commands`/`NEW COMMANDS`）与零散小横幅换为五组统一横幅。行为零改动（311 测试绿 + 命令集逐名比对一致 + 冒烟通过）。
+
+有意留观察：CLI 剩余体量（Fa 2282 行，五组已齐；单命令最大 backtest ~250 行仍内聚，无独立测试/消费方判据不外提）、幸存者偏差（需退市历史数据源，属功能）、Mootdx 服务器缓存。
+
+---
+
+## v0.1.3 — 诊股管线接线审计 + PM 决断纪律 + 策略全链路区分（2026-09-16）
 
 - **键值接线全面审计与修复**（四表对照后逐项证真）:
   - 复活整体失效的 `PipelineContract` 运行时校验（`meta.task` 恒 null → `node.task().markerNames()`），上线即揪出真实破损并现场修复；告警面 63 → 2（均真阳性）

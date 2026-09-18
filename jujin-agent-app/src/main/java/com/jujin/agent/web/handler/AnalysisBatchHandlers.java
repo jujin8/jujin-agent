@@ -248,6 +248,9 @@ public final class AnalysisBatchHandlers {
                 String fromStr = queryParam(ctx, "from", LocalDate.now().minusYears(3).toString());
                 String toStr = queryParam(ctx, "to", LocalDate.now().toString());
                 var from = dateParam(fromStr, null, "from"); var to = dateParam(toStr, null, "to");
+                if (techPrecomputeService.isRunning()) {
+                    throw new ApiException(409, "技术指标预计算正在运行中");
+                }
                 ctx.sendJson(202, Map.of("status","started","from",from.toString(),"to",to.toString()));
                 Thread.ofVirtual().name("precompute-tech").start(() -> {
                     try {
@@ -441,8 +444,10 @@ public final class AnalysisBatchHandlers {
                 // 价值策略静默丢失逆向加仓倍率（deployMultiplier），回测结果随请求拼写变化。
                 boolean contrarian = "value".equals(plugin.id());
                 var portfolio = new PortfolioManagerImpl(config.initialCapital(),
-                    StrategyParams.defaultsFor(strategyId).trade().singleMaxPct() / 100.0,
-                    StrategyParams.defaultsFor(strategyId).trade().cashBufferPct() / 100.0,
+                    // 用规范化插件 id 取默认 — 旧版拿原始请求别名查表，
+                    // "VALUE" 拼写会落到默认档（singleMaxPct 随请求大小写漂移）。
+                    StrategyParams.defaultsFor(plugin.id()).trade().singleMaxPct() / 100.0,
+                    StrategyParams.defaultsFor(plugin.id()).trade().cashBufferPct() / 100.0,
                     contrarian);
 
                 // 每个回测独立实例 + 独立进度跟踪，支持并发

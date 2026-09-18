@@ -154,11 +154,13 @@ public final class HttpExecutor {
         String host = request.uri().getHost();
         SourceRules rules = explicit != null ? explicit : resolveRules(host);
         HttpRequest effective = patchTimeout(request, rules.timeout());
-        acquire(host, rules.ratePerSecond());
 
         IOException lastIo = null;
         HttpResponse<T> lastResp = null;
         for (int attempt = 1; attempt <= rules.maxAttempts(); attempt++) {
+            // 每次尝试都取令牌 — 旧实现循环外取一次，429/失败重试期间
+            // 该主机实际收到 maxAttempts 倍限流上限的流量（历史缺陷）。
+            acquire(host, rules.ratePerSecond());
             try {
                 lastResp = DataUtils.HTTP.send(effective, handler);
                 if (!rules.retryStatusCodes().isEmpty()
@@ -197,8 +199,11 @@ public final class HttpExecutor {
 
     private static void acquire(String host, double rate) {
         if (rate <= 0 || host == null || host.isBlank()) return;
-        LIMITERS.computeIfAbsent(host.toLowerCase(java.util.Locale.ROOT),
-            h -> new TokenBucket(rate, rate / 2)).acquire();
+        // compute 而非 computeIfAbsent — 规则晚于首个请求注册（类加载顺序）
+        // 时旧桶速率会永久生效；现在速率变化即重建桶。
+        LIMITERS.compute(host.toLowerCase(java.util.Locale.ROOT),
+            (h, bucket) -> bucket != null && bucket.rate == rate
+                ? bucket : new TokenBucket(rate, rate / 2)).acquire();
     }
 
     /** 令牌桶：允许 rate/s 持续 + burst 突发，线程安全。 */

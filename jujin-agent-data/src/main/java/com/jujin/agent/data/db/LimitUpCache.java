@@ -47,12 +47,24 @@ public final class LimitUpCache extends JsonlCacheBase {
     }
 
     /** 追加当日快照（收盘后调用）。已存在当天记录则跳过去重。 */
+    /** 写经队列异步落盘 — 查重必须同时看见"已入队未落盘"的日期（历史缺陷：同会话双 append 都通过）。 */
+    private final java.util.Set<java.time.LocalDate> pendingDates =
+        java.util.concurrent.ConcurrentHashMap.newKeySet();
+
     public void append(Snapshot snap) {
+        if (!pendingDates.add(snap.date())) {
+            return;
+        }
         if (query(snap.date()).isPresent()) {
             LOG.debug("LimitUpCache: snapshot for {} already exists, skipping", snap.date());
             return;
         }
-        appendAsync(cachePath, serialize(snap));
+        try {
+            appendAsync(cachePath, serialize(snap));
+        } catch (RuntimeException e) {
+            pendingDates.remove(snap.date());
+            throw e;
+        }
     }
 
     private String serialize(Snapshot snap) {

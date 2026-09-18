@@ -25,6 +25,8 @@
     </scm>
 
     <properties>
+        <!-- 前端构建开关：-DskipFrontend=true 跳过 npm/vite（后端-only 迭代用） -->
+        <skipFrontend>false</skipFrontend>
         <freeway.version>1.5.3-SNAPSHOT</freeway.version>
     </properties>
 

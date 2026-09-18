@@ -29,8 +29,8 @@ public final class PmDecider {
     public PmDecider(@Inject("thinking") LlmClient thinkingLlm,
                      DiagnosisMemory memory,
                      InvestStyleProfile investStyle,
-                     @Value("${DIAGNOSIS_DEBATE_ROUNDS:3}") int debateRounds,
-                     @Value("${DIAGNOSIS_RISK_ROUNDS:2}") int riskRounds,
+                     @Value("${DIAGNOSIS_DEBATE_ROUNDS:" + KEY.DEFAULT_DEBATE_ROUNDS + "}") int debateRounds,
+                     @Value("${DIAGNOSIS_RISK_ROUNDS:" + KEY.DEFAULT_RISK_ROUNDS + "}") int riskRounds,
                      @Value("${DIAGNOSIS_DEBATE_COMPRESS:false}") boolean debateCompress) {
         this.thinkingLlm = thinkingLlm;
         this.memory = memory;

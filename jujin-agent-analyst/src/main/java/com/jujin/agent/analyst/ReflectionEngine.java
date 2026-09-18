@@ -107,6 +107,13 @@ public final class ReflectionEngine {
         } catch (Exception e) { return null; }
     }
 
+    private BigDecimal indexCloseAt(String code, Market market, LocalDate from, LocalDate to) {
+        try {
+            var bars = klineRepo.queryIndex(code, market, KlineStore.Period.DAILY, from, to);
+            return bars.isEmpty() ? null : bars.get(bars.size() - 1).close();
+        } catch (Exception e) { return null; }
+    }
+
     private double fetchBenchmarkReturn(Market market, LocalDate fromDate) {
         String benchCode = switch (market) {
             case US -> "SPY";
@@ -114,8 +121,12 @@ public final class ReflectionEngine {
             case HK -> "HSI";
         };
         try {
-            BigDecimal thenPrice = fetchPriceAtDate(benchCode, market, fromDate);
-            BigDecimal nowPrice = fetchCurrentPrice(benchCode, market);
+            // 指数 K 线存于 index/ 子目录 — 旧实现按个股路径读，恒 null，
+            // alpha 静默退化成原始收益。
+            BigDecimal thenPrice = indexCloseAt(benchCode, market,
+                fromDate.minusDays(5), fromDate.plusDays(1));
+            BigDecimal nowPrice = indexCloseAt(benchCode, market,
+                LocalDate.now().minusDays(5), LocalDate.now());
             if (thenPrice == null || nowPrice == null || thenPrice.signum() == 0) return 0;
             return nowPrice.subtract(thenPrice).divide(thenPrice, 4, RoundingMode.HALF_UP).doubleValue();
         } catch (Exception e) {

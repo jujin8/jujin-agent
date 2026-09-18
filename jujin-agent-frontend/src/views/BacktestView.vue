@@ -32,6 +32,13 @@
   </NCard>
 </template>
 <script setup lang="ts">
+
+function yearAgo(): string {
+  const d = new Date()
+  d.setFullYear(d.getFullYear() - 1)
+  return d.toISOString().slice(0, 10)
+}
+
 import { computed, ref } from 'vue'
 import { NCard, NDataTable, NButton, NSpace, NSelect } from 'naive-ui'
 import type { DataTableColumns } from 'naive-ui'
@@ -132,18 +139,22 @@ async function runBacktest() {
   btResult.value = null
   try {
     // 后端为异步 202：立即返回 {status, runId, totalDays}，结果在 /api/backtest/results/{runId}
-    const r = await fetch(`/api/backtest/run?strategy=${btStrategy.value}&topN=30&start=2025-10-01`, { method: 'POST' })
+    const r = await fetch(`/api/backtest/run?strategy=${btStrategy.value}&topN=30&start=${yearAgo()}`, { method: 'POST' })
     if (!r.ok) throw new Error('回测启动失败')
     const start = await r.json()
     if (!start.runId) throw new Error('回测启动失败: 无 runId')
     // 轮询进度（每秒一次）直到 running=false
     let running = true
+    let miss = 0
     while (running) {
       await new Promise(res => setTimeout(res, 1000))
       const pr = await fetch(`/api/backtest/progress?runId=${start.runId}`)
       if (pr.ok) {
         const p = await pr.json()
         running = !!p.running
+        miss = 0
+      } else if (++miss >= 3) {
+        throw new Error('回测进度查询连续失败（服务重启或 runId 失效）')
       }
     }
     // 取结果

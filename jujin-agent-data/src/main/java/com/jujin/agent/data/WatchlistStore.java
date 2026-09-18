@@ -30,11 +30,31 @@ public final class WatchlistStore {
         try { Files.createDirectories(dir); } catch (IOException ignored) {}
     }
 
+    /** 单锁串行化 load-modify-save，防并发读改写互相覆盖。 */
+    private final Object ioLock = new Object();
+
     public Set<String> load(Market market) {
+        synchronized (ioLock) { return loadLocked(market); }
+    }
+
+    /**
+     * 原子读-改-写（添加/删除/watch 等一切变更的唯一入口）。
+     * 旧形态是调用方各自 load+save——两步之间无序列化，并发下互相覆盖；
+     * 且"文件在而列表空"与"文件损坏"都被 reseed 成演示票。
+     */
+    public Set<String> update(Market market, java.util.function.UnaryOperator<Set<String>> mutate) {
+        synchronized (ioLock) {
+            Set<String> next = mutate.apply(loadLocked(market));
+            saveLocked(market, next);
+            return next;
+        }
+    }
+
+    private Set<String> loadLocked(Market market) {
         Path file = dir.resolve(market.name().toLowerCase() + ".json");
         if (!Files.exists(file)) {
             Set<String> defaults = defaultWatchlist(market);
-            save(market, defaults); // seed on first access
+            saveLocked(market, defaults); // 仅首访播种
             return defaults;
         }
         try {
@@ -44,21 +64,37 @@ public final class WatchlistStore {
             JsonArray arr = obj.getArray("stocks");
             Set<String> result = new LinkedHashSet<>();
             for (int i = 0; i < arr.size(); i++) result.add(arr.getString(i));
-            return result.isEmpty() ? defaultWatchlist(market) : result;
+            return result; // 空列表是用户的合法状态（清空自选），不 reseed
         } catch (Exception e) {
-            LOG.warn("Failed to load watchlist for {}, using defaults", market);
+            // 损坏文件先备份再回落默认 — 静默 reseed 会让下一次 save 抹掉原票
+            try {
+                Path bak = dir.resolve(market.name().toLowerCase() + ".corrupt-"
+                    + System.currentTimeMillis() + ".json");
+                Files.copy(file, bak);
+                LOG.warn("Watchlist for {} unparseable ({}) — saved to {}; defaults "
+                    + "returned, originals NOT overwritten until next save",
+                    market, e.getMessage(), bak);
+            } catch (IOException copyFail) {
+                LOG.warn("Watchlist for {} unparseable and backup failed: {}",
+                    market, e.getMessage());
+            }
             return defaultWatchlist(market);
         }
     }
 
     public void save(Market market, Set<String> stocks) {
+        synchronized (ioLock) { saveLocked(market, stocks); }
+    }
+
+    private void saveLocked(Market market, Set<String> stocks) {
         try {
-            var list = new ArrayList<String>(stocks);
+            var list = new ArrayList<>(new LinkedHashSet<>(stocks));
             var obj = new LinkedHashMap<String, Object>();
             StoreFormat.putVersion(obj, FORMAT_VERSION);
             obj.put("market", market.name());
             obj.put("stocks", list);
-            Files.writeString(dir.resolve(market.name().toLowerCase() + ".json"),
+            AtomicFile.writeString(
+                dir.resolve(market.name().toLowerCase() + ".json"),
                 JsonUtils.stringify(obj));
         } catch (IOException e) {
             LOG.warn("Failed to save watchlist for {}", market, e);

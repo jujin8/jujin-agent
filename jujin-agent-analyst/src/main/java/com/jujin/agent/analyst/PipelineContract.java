@@ -37,6 +37,12 @@ public final class PipelineContract {
 
     private static volatile Mode mode = Mode.WARN;
 
+    /** 由装配层从配置注入（此前 ERROR 档是死代码：mode 无人配置）。 */
+    public static void configure(Mode m) {
+        mode = Objects.requireNonNull(m, "mode");
+        LOG.info("PipelineContract mode = {}", m);
+    }
+
 
     /** 系统注入的 KEY — 由 runGraph 写入，非 DAG 节点产出，始终可用。
      * 注意：collect 写入的派生数据（NAME/BARS/STOCK 系列/DATA 系列）不在此列 —

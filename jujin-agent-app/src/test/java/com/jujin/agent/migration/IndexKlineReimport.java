@@ -3,6 +3,7 @@ package com.jujin.agent.migration;
 import com.jujin.agent.data.KLineBar;
 import com.jujin.agent.data.Market;
 import com.jujin.agent.data.StoragePaths;
+import com.jujin.agent.data.db.AdjFactorStore;
 import com.jujin.agent.data.db.KlineStore;
 import com.jujin.agent.data.db.KlineStore.Period;
 import com.jujin.freeway.commons.json.JsonArray;
@@ -56,7 +57,7 @@ public final class IndexKlineReimport {
     }
 
     public static void run(Path appDir) throws Exception {
-        var klineStore = new KlineStore(appDir);
+        var klineStore = new KlineStore(appDir, new AdjFactorStore(appDir));
         var http = HttpClient.newBuilder()
             .connectTimeout(Duration.ofSeconds(10)).build();
 

@@ -20,8 +20,11 @@ import java.util.concurrent.atomic.AtomicLong;
  *
  * <p>限流策略：
  * <ul>
- *   <li>两次请求最小间隔 {@link #minIntervalMs}（默认 1000ms）+ 随机抖动 100~500ms</li>
- *   <li>429/5xx 自动重试（指数退避，最多 3 次），403 不重试（东财风控信号）</li>
+ *   <li>两次请求最小间隔 {@link #minIntervalMs}（默认 1000ms，按上次完成时刻
+ *       起算；慢响应后的连发不会挤爆间隔）+ 随机抖动 100~500ms</li>
+ *   <li>429/5xx 自动重试（指数退避，最多 3 次），403 不重试（东财风控信号）；
+ *       传输层 IOException 直接上抛 — 重试点只留一处（HttpExecutor/网关按源
+ *       规则做传输重试），旧实现在其上叠 3 次，最坏 6 发同一请求</li>
  *   <li>底层复用 {@link HttpGateway} 的连接池</li>
  * </ul>
  *
@@ -60,49 +63,38 @@ public final class EastMoneyRateLimiter {
      * 429/5xx 自动重试（最多 3 次，指数退避），403 不重试直接抛。
      */
     public HttpResponse<String> send(HttpRequest request) throws IOException, InterruptedException {
-        // 1. 限流等待
-        throttle();
-
-        // 2. 发送 + 重试
-        IOException lastIo = null;
+        HttpResponse<String> resp = null;
         for (int attempt = 1; attempt <= MAX_RETRIES; attempt++) {
+            throttle();
+            long t0 = System.nanoTime();
             try {
-                var resp = http.send(request);
-
-                // 403 = 风控信号，不重试
-                if (resp.statusCode() == 403) {
-                    LOG.warn("EastMoney 403 (IP blocked?) on {}: {}",
-                        request.uri().getHost(), resp.body().length() > 100 ? resp.body().substring(0, 100) : resp.body());
-                    return resp;
-                }
-
-                // 429/5xx → 重试（指数退避）
-                if (resp.statusCode() == 429 || resp.statusCode() >= 500) {
-                    if (attempt < MAX_RETRIES) {
-                        long backoff = (long) (Math.pow(2, attempt) * 500);
-                        LOG.warn("EastMoney {} on attempt {}/{}, backing off {}ms",
-                            resp.statusCode(), attempt, MAX_RETRIES, backoff);
-                        Thread.sleep(backoff + ThreadLocalRandom.current().nextLong(0, 500));
-                        // 重试前再 throttle 一次
-                        throttle();
-                        continue;
-                    }
-                }
-
-                return resp;
-            } catch (IOException e) {
-                lastIo = e;
-                if (attempt < MAX_RETRIES) {
-                    long backoff = (long) (Math.pow(2, attempt) * 500);
-                    LOG.warn("EastMoney IO error on attempt {}/{}: {}, backing off {}ms",
-                        attempt, MAX_RETRIES, e.getMessage(), backoff);
-                    Thread.sleep(backoff + ThreadLocalRandom.current().nextLong(0, 500));
-                }
+                resp = http.send(request);
+            } finally {
+                // 间隔从"上次完成"起算而非"上次发起" — 慢响应后不再立即放行下一发。
+                markComplete(t0);
             }
+            // 传输失败（IOException）由 http.send 抛出并向上传播 — 重试归
+            // HttpExecutor/网关（每源 maxAttempts），此处再包一层是乘法放大。
+            if (resp.statusCode() == 403) {
+                LOG.warn("EastMoney 403 (IP blocked?) on {}: {}",
+                    request.uri().getHost(),
+                    resp.body().length() > 100 ? resp.body().substring(0, 100) : resp.body());
+                return resp;
+            }
+            if ((resp.statusCode() == 429 || resp.statusCode() >= 500) && attempt < MAX_RETRIES) {
+                long backoff = (long) (Math.pow(2, attempt) * 500);
+                LOG.warn("EastMoney {} on attempt {}/{}, backing off {}ms",
+                    resp.statusCode(), attempt, MAX_RETRIES, backoff);
+                Thread.sleep(backoff + ThreadLocalRandom.current().nextLong(0, 500));
+                continue;
+            }
+            return resp;
         }
+        return resp;
+    }
 
-        if (lastIo != null) throw lastIo;
-        return http.send(request); // fallback
+    private void markComplete(long doneAtNanos) {
+        lastCallNanos.set(doneAtNanos);
     }
 
     /**

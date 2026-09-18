@@ -550,8 +550,9 @@ public class ScoringSignalProvider implements SignalProvider {
                 && !attemptedThisRun.contains(e.getKey())
                 && e.getValue() > total * 0.3) {  // 超过30%股票缺失 → 全局补算
                 missing.add(e.getKey());
-                LOG.warn("因子 {} 缺失率 {}/{} ({:.0f}%)",
-                    e.getKey().name(), e.getValue(), total, e.getValue() * 100.0 / total);
+                LOG.warn("因子 {} 缺失率 {}/{} ({}%)",
+                    e.getKey().name(), e.getValue(), total,
+                    Math.round(e.getValue() * 100.0 / total));
             }
         }
         if (missing.isEmpty()) return;
