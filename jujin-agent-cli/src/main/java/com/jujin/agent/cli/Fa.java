@@ -19,7 +19,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
-@Command(name = "fa", version = "0.1.3",
+@Command(name = "fa", version = "0.1.5",
          description = "jujin-agent CLI — multi-market stock analysis",
          subcommands = {
              Fa.Diagnose.class, Fa.Quote.class, Fa.KLine.class,

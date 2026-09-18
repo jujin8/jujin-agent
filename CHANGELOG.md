@@ -1,6 +1,6 @@
 # Changelog — 架构演进轮次
 
-> 最后更新: 2026-09-18 | jujin-agent v0.1.3
+> 最后更新: 2026-09-18 | jujin-agent v0.1.5
 
 ---
 
@@ -13,6 +13,8 @@
 - **拦截器装配前移**：`DiagnosisInterceptor` 从运行期 `engine.addInterceptor` 改为 `AnalysisModule` bind 期贡献 `Extension<FlowInterceptor>`（v3 成链即冻结）。
 - **删 `FlowContainer`/迟到注入死链**：`ContainerLateFlowDriver`（子类 + `analysis.flowcontainer` 钩子回注容器——旧图全 `!marker`，该 `@bean` 路径从未真正生效）与其 RuntimeHook 一并删除；确需容器解析时 1.5.3 的 `FlowDriverDefault` 构造器直收 `Container`，无适配缝。
 - **拦截器运行时校验适配**：`task.isMarkerRef()/markerNames()` → `isComponentRef() + substring(1)`（多标记交集匹配删除，图内本为单名）。
+- **版本号 0.1.3 → 0.1.5**：根 POM + 5 子模块、CLI `@Command(version)`、前端
+  package.json/lock、文档版本头（`docs/deployment.md` 框架版本头同步 1.5.3-SNAPSHOT）。
 - **验证**：1.5.3 核心 `mvn install`；jujin-agent 全量编译 + 303 测试绿（排除 `BaiduKLineClientTest`，其 403 风控为已记录外部问题）；`DiagnosisPipelineAssemblyTest` 真实容器走通 v3 装配（driver 覆盖、handler 表、图校验、契约校验）。
 
 # v0.1.3 — 诊股管线接线审计 + PM 决断纪律 + 策略全链路区分（2026-09-16）
