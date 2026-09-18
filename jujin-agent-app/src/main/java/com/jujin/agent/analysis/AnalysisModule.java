@@ -74,12 +74,10 @@ public final class AnalysisModule implements ModuleEx {
         strategyContribution.add(com.jujin.agent.quant.strategy.GarpPlugin.class);
         strategyContribution.add(com.jujin.agent.quant.strategy.AiguPlugin.class);
 
-        // Override default FlowDriver with virtual-thread executor for parallel DAG
-        // nodes (FlowModule warns and replaces on a contributed "default"). v3: task
-        // resolution is the driver's business — @name consults the app-owned handler
-        // table (TaskGraphDriver), assembled by GraphSetup before the first eval;
-        // the engine itself stays immutable after load. The SSE interceptor joins the
-        // chain at composition, where v3 requires it to be.
+        // 覆盖默认 FlowDriver：虚线程 executor 供 PARALLEL 分支并发
+        //（贡献同名 "default" 时 FlowModule warn 后替换）。v3 词汇表封闭，
+        // @name 解析归 driver — TaskGraphDriver 的 handler 表由 GraphSetup
+        // 在首诊前装配，引擎加载后不可变；SSE 拦截器按 v3 要求在 bind 期贡献成链。
         var vtExecutor = Executors.newVirtualThreadPerTaskExecutor();
         this.flowExecutor = vtExecutor;
         var graphDriver = new TaskGraphDriver(vtExecutor);

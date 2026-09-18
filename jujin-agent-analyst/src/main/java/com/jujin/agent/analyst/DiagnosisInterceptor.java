@@ -8,34 +8,23 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 
 /**
- * Centralized SSE event emitter via Freeway 1.3.1 {@link FlowInterceptor}.
+ * SSE 事件的单点发射器 — freeway 1.5.3 贡献式 {@link FlowInterceptor}
+ * （bind 期成链，引擎加载后不可变）。
  *
- * <p>Replaces the 45 scattered {@code emit()} call sites across 15 files with
- * two hook points — {@link #onNodeStart} and {@link #onNodeEnd} — that the
- * engine calls for every node in the DAG.
+ * <p>以两个钩子（{@link #onNodeStart} / {@link #onNodeEnd}）替代散落 15 个
+ * 文件的 45 处 {@code emit()}，引擎对 DAG 每个节点各调用一次且恰一对。</p>
  *
- * <h3>Error detection</h3>
- * When a node fails, it stores {@code ctx.put("error_" + nodeId, message)}
- * instead of calling {@code emit.error()}. The interceptor checks for this key
- * in {@code onNodeEnd} and emits a proper error event.
+ * <h3>失败探测</h3>
+ * 节点失败时不直接推 error 事件，而是 {@code ctx.put("error_" + nodeId, msg)}
+ * 锚点；{@code onNodeEnd} 检查该键并派发正规 error 事件。
  *
- * <h3>Metadata resolution</h3>
- * Labels and progress values are read from {@code Node.title} and
- * {@code Node.meta} when available (set via GraphSpec). Static maps
- * provide fallbacks for dynamic nodes (debate/risk rounds) and backward
- * compatibility.
+ * <h3>元数据解析</h3>
+ * label/progress 一律读 {@code Node.title} 与 {@code Node.meta}（GraphSpec
+ * 声明，含动态辩论/风险节点）— 无静态兜底表。
  */
 public final class DiagnosisInterceptor implements FlowInterceptor {
 
-    /* ── Fallback label map ────────────────────────────────────── */
-
-
-
-    /* ── Fallback progress map ─────────────────────────────────── */
-
-
-
-    /* ── FlowInterceptor implementation ────────────────────────── */
+    /* ── FlowInterceptor 实现 ──────────────────────────────────── */
 
     @Override
     public void onNodeStart(FlowContext ctx, Node node) {

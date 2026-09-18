@@ -13,15 +13,12 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 
 /**
- * v3 task resolution — the DAG references handlers as {@code @name} and this
- * table is their only registry.
+ * v3 任务解析 — DAG 以 {@code @name} 引用 handler，本表是其唯一注册表。
  *
- * <p>Freeway 1.5.3 removed the engine's marker registry: the graph vocabulary
- * is closed (inline component / {@code @name} / {@code #graphId}), and where
- * {@code @name} resolves to is the driver's business. The handler set here is
- * application composition — debate/risk rounds vary with config and are
- * assembled by {@link GraphSetup#ensureReady()} — while the framework engine
- * itself stays immutable after load.</p>
+ * <p>Freeway 1.5.3 删除了引擎自带的 marker 表：任务词汇表封闭（内联组件 /
+ * {@code @name} / {@code #graphId}），{@code @name} 解析到哪是 driver 的职责。
+ * 表内容由应用组装——辩论/风险轮数随配置变化，由 {@link GraphSetup#ensureReady()}
+ * 装配——框架引擎加载后保持不可变。虚线程 executor 供 PARALLEL 分支 fan-out。</p>
  */
 public final class TaskGraphDriver implements FlowDriver {
 
@@ -32,7 +29,7 @@ public final class TaskGraphDriver implements FlowDriver {
         this.executor = executor;
     }
 
-    /** Binds a name; re-binding is a wiring bug, not an overwrite. */
+    /** 绑定名字；重名是接线错误，不做静默覆盖。 */
     public void register(String name, TaskComponent handler) {
         if (handlers.putIfAbsent(name, handler) != null) {
             throw new IllegalStateException(
@@ -41,7 +38,7 @@ public final class TaskGraphDriver implements FlowDriver {
         }
     }
 
-    /** The registered names — graph cross-validation and {@code PipelineContract} input. */
+    /** 已注册名字集合 — 图交叉校验与 {@code PipelineContract} 的单一真值源。 */
     public Set<String> registeredNames() {
         return Set.copyOf(handlers.keySet());
     }
@@ -57,8 +54,14 @@ public final class TaskGraphDriver implements FlowDriver {
         if (condition.component() != null) {
             return condition.component().test(exchanger.context());
         }
-        return ExprEvaluator.evalCondition(condition.description(),
-            exchanger.context().data());
+        String description = condition.description();
+        if (description != null && description.trim().startsWith("@")) {
+            throw new IllegalStateException(
+                "this driver keeps conditions as expressions; '@' component "
+                    + "conditions are not registered here — rewrite as an "
+                    + "expression or register the predicate as a task");
+        }
+        return ExprEvaluator.evalCondition(description, exchanger.context().data());
     }
 
     @Override

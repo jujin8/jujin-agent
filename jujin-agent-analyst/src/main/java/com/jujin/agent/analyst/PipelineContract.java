@@ -51,7 +51,7 @@ public final class PipelineContract {
     // ═══════════════════════════════════════════════════════════════
 
     /**
-     * 生产者：节点 marker → 写入 FlowContext 的 KEY。
+     * 生产者：节点 @name → 写入 FlowContext 的 KEY。
      * 仅包含静态节点，动态辩论/风险节点由 {@link #nodeContract(String)} 处理。
      */
     public static Map<String, Set<String>> produced() {
@@ -296,19 +296,19 @@ public final class PipelineContract {
      * @param marker 节点 marker（如 "analyst:market", "debate:bull_0"）
      * @return (produces, consumes) 对，空集表示无声明
      */
-    public static Contract nodeContract(String marker) {
+    public static Contract nodeContract(String name) {
         // 静态节点 — 查 produced/consumed maps
-        var p = produced().get(marker);
-        var c = consumed().get(marker);
+        var p = produced().get(name);
+        var c = consumed().get(name);
         if (p != null || c != null) {
             return new Contract(
                 p != null ? p : Set.of(),
                 c != null ? c : Set.of());
         }
 
-        // 辩论节点：marker 格式 "debate:bull_N" 或 "debate:bear_N"
-        if (marker.startsWith("debate:")) {
-            var dm = marker.substring(7); // "bull_0"
+        // 辩论节点：name 格式 "debate:bull_N" 或 "debate:bear_N"
+        if (name.startsWith("debate:")) {
+            var dm = name.substring(7); // "bull_0"
             int underscore = dm.indexOf('_');
             if (underscore > 0) {
                 String side = dm.substring(0, underscore); // "bull" / "bear"
@@ -341,9 +341,9 @@ public final class PipelineContract {
             }
         }
 
-        // 风险节点：marker 格式 "risk:agg_N" / "risk:con_N" / "risk:neu_N"
-        if (marker.startsWith("risk:")) {
-            var rm = marker.substring(5); // "agg_0"
+        // 风险节点：name 格式 "risk:agg_N" / "risk:con_N" / "risk:neu_N"
+        if (name.startsWith("risk:")) {
+            var rm = name.substring(5); // "agg_0"
             String stance = switch (rm) {
                 case String s when s.startsWith("agg_") -> "aggressive";
                 case String s when s.startsWith("con_") -> "conservative";
@@ -396,7 +396,7 @@ public final class PipelineContract {
     }
 
     /**
-     * 终端节点 — 产出被图外消费（结果组装/记忆/事件/SSE），无下游 marker。
+     * 终端节点 — 产出被图外消费（结果组装/记忆/事件/SSE），无下游消费者。
      * "produced 无下游消费者"检查对它们恒误报，予以豁免。
      */
     private static final Set<String> TERMINAL_MARKERS = Set.of("core:pm");
@@ -426,48 +426,48 @@ public final class PipelineContract {
     // ═══════════════════════════════════════════════════════════════
 
     /**
-     * 校验每个活跃标记的读写 KEY 是否有生产者/消费者。
+     * 校验每个已注册 @name 的读写 KEY 是否有生产者/消费者。
      * 在 {@code GraphSetup.ensureReady()} 启动时调用。
      *
      * <p>校验逻辑：
      * <ol>
      *   <li>Collect all produced keys (from static maps + system keys)</li>
-     *   <li>For each marker, check every consumed key has a producer</li>
-     *   <li>For each marker, check every produced key has a consumer</li>
+     *   <li>For each registered name, check every consumed key has a producer</li>
+     *   <li>For each registered name, check every produced key has a consumer</li>
      * </ol>
      */
-    public static void validate(Set<String> activeMarkers) {
+    public static void validate(Set<String> registeredNames) {
         var allProd = new HashSet<>(SYSTEM_KEYS);
-        for (var marker : activeMarkers) {
-            var c = nodeContract(marker);
+        for (var name : registeredNames) {
+            var c = nodeContract(name);
             allProd.addAll(c.produces());
         }
 
         boolean hasViolation = false;
-        for (var marker : activeMarkers) {
-            var c = nodeContract(marker);
+        for (var name : registeredNames) {
+            var c = nodeContract(name);
 
             // 检查 consumed key 是否有 producer
             for (var key : c.consumes()) {
                 if (isDynamicRoundKey(key)) continue; // 轮数随配置生成，生产者必然存在到实际轮次
                 if (!allProd.contains(key) && !SYSTEM_KEYS.contains(key)) {
-                    LOG.warn("[PipelineContract] {} consumes '{}' — no producer found", marker, key);
+                    LOG.warn("[PipelineContract] {} consumes '{}' — no producer found", name, key);
                     hasViolation = true;
                 }
             }
 
             // 检查 produced key 是否有 consumer（排除仅有 system keys 的节点；
             // 终端节点 core:pm 的产出被图外消费，豁免）
-            if (!c.produces().isEmpty() && !TERMINAL_MARKERS.contains(marker)) {
+            if (!c.produces().isEmpty() && !TERMINAL_MARKERS.contains(name)) {
                 // 展示键（summary/sentiment/confidence）与辩论/风险动态键由图外序列化器
                 // 消费：DiagnosisInterceptor(SSE)/NodeDetailCache(重放)按节点 id 动态读，
                 // ResultAssembler(报告)按轮次循环读 — 静态声明看不到这些读侧，逐键豁免。
                 var checkProduce = c.produces().stream()
                     .filter(k -> !isDynamicallyConsumed(k)).collect(java.util.stream.Collectors.toSet());
                 boolean hasConsumer = checkProduce.isEmpty();
-                for (var otherMarker : activeMarkers) {
+                for (var otherMarker : registeredNames) {
                     if (hasConsumer) break;
-                    if (otherMarker.equals(marker)) continue;
+                    if (otherMarker.equals(name)) continue;
                     var oc = nodeContract(otherMarker);
                     for (var k : checkProduce) {
                         if (oc.consumes().contains(k)) {
@@ -479,7 +479,7 @@ public final class PipelineContract {
                 }
                 if (!hasConsumer) {
                     LOG.warn("[PipelineContract] {} produces {} — no downstream consumer found",
-                        marker, c.produces());
+                        name, c.produces());
                     hasViolation = true;
                 }
             }

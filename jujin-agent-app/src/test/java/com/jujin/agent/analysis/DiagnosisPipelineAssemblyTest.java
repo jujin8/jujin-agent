@@ -63,7 +63,7 @@ class DiagnosisPipelineAssemblyTest {
             "StoragePaths 已初始化为真实 home，跳过（防污染真实数据）");
         try (Container c = Freeway.create(
                 new DataModule(), new AnalysisModule(), new DbModule(), new FlowModule())) {
-            // 引擎装配：marker 注册 + 图校验 + 契约校验，任一 mismatch 即抛
+            // 装配：handler 表注册 + 图校验 + 契约校验，任一 mismatch 即抛
             var setup = c.get(GraphSetup.class);
             assertDoesNotThrow(setup::ensureReady);
             assertEquals(39, setup.getGraph().nodes().size());
