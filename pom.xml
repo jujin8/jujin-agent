@@ -11,7 +11,7 @@
     </parent>
 
     <artifactId>jujin-agent</artifactId>
-    <version>0.1.5</version>
+    <version>0.1.7</version>
     <packaging>pom</packaging>
 
     <name>jujin-agent</name>

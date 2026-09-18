@@ -1,6 +1,6 @@
 # Changelog — 架构演进轮次
 
-> 最后更新: 2026-09-18 | jujin-agent v0.1.5
+> 最后更新: 2026-09-18 | jujin-agent v0.1.7
 
 ---
 
@@ -17,7 +17,7 @@
   package.json/lock、文档版本头（`docs/deployment.md` 框架版本头同步 1.5.3-SNAPSHOT）。
 - **验证**：1.5.3 核心 `mvn install`；jujin-agent 全量编译 + 303 测试绿（排除 `BaiduKLineClientTest`，其 403 风控为已记录外部问题）；`DiagnosisPipelineAssemblyTest` 真实容器走通 v3 装配（driver 覆盖、handler 表、图校验、契约校验）。
 
-## v0.1.6（开发轮）— 全面审计实施（2026-09-18）
+## v0.1.7 — 全面审计实施（2026-09-18）
 
 按审计清单逐批修复（P0/P1 为主；全量 311 测试绿 + vue-tsc 干净，BaiduKLine 已知外部问题除外）：
 
