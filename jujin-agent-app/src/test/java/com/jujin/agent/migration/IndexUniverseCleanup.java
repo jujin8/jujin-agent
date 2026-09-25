@@ -4,7 +4,7 @@ import com.jujin.agent.data.IndexCatalog;
 import com.jujin.agent.data.StoragePaths;
 import com.jujin.agent.data.db.MarketDailyStore;
 import com.jujin.agent.data.db.MarketDailyStore.SnapshotRow;
-import com.jujin.freeway.db.DatabaseBuilder;
+import com.jujin.freeway.db.Database;
 import com.jujin.freeway.db.PoolConfig;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -53,9 +53,9 @@ public final class IndexUniverseCleanup {
         }
 
         // ── 2. daily_chunk 过滤指数行 ──
-        var db = DatabaseBuilder.from(PoolConfig.defaults(
+        var db = Database.create(PoolConfig.defaults(
             System.getProperty("cleanup.marketUrl", MarketDailyStore.jdbcUrl(appDir)),
-            "sa", "")).build();
+            "sa", ""));
         var store = new MarketDailyStore(db);
         List<LocalDate> dates = db.query("SELECT as_of FROM daily_chunk ORDER BY as_of")
             .list(LocalDate.class);

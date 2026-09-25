@@ -4,7 +4,7 @@ import com.jujin.freeway.commons.json.JsonArray;
 import com.jujin.freeway.commons.json.JsonObject;
 import com.jujin.freeway.commons.json.JsonUtils;
 import com.jujin.freeway.ioc.annotation.Inject;
-import com.jujin.freeway.ioc.annotation.Value;
+import com.jujin.freeway.ioc.annotation.Symbol;
 
 import java.io.IOException;
 import java.net.URI;
@@ -381,10 +381,10 @@ public class LlmClientDefault implements LlmClient {
 
         @Inject
         FastLlmClient(
-            @Value("${LLM_API_KEY:}") String apiKey,
-            @Value("${LLM_BASE_URL:}") String baseUrl,
-            @Value("${LLM_FAST_MODEL:}") String model,
-            @Value("${LLM_BACKUP_URL:}") String backupUrl
+            @Symbol("${LLM_API_KEY:}") String apiKey,
+            @Symbol("${LLM_BASE_URL:}") String baseUrl,
+            @Symbol("${LLM_FAST_MODEL:}") String model,
+            @Symbol("${LLM_BACKUP_URL:}") String backupUrl
         ) {
             super(
                 apiKey,
@@ -403,10 +403,10 @@ public class LlmClientDefault implements LlmClient {
 
         @Inject
         DeepLlmClient(
-            @Value("${LLM_API_KEY:}") String apiKey,
-            @Value("${LLM_BASE_URL:}") String baseUrl,
-            @Value("${LLM_DEEP_MODEL:}") String model,
-            @Value("${LLM_BACKUP_URL:}") String backupUrl
+            @Symbol("${LLM_API_KEY:}") String apiKey,
+            @Symbol("${LLM_BASE_URL:}") String baseUrl,
+            @Symbol("${LLM_DEEP_MODEL:}") String model,
+            @Symbol("${LLM_BACKUP_URL:}") String backupUrl
         ) {
             super(
                 apiKey,
@@ -422,10 +422,10 @@ public class LlmClientDefault implements LlmClient {
 
         @Inject
         ThinkingLlmClient(
-            @Value("${LLM_API_KEY:}") String apiKey,
-            @Value("${LLM_BASE_URL:}") String baseUrl,
-            @Value("${LLM_DEEP_MODEL:}") String model,
-            @Value("${LLM_BACKUP_URL:}") String backupUrl
+            @Symbol("${LLM_API_KEY:}") String apiKey,
+            @Symbol("${LLM_BASE_URL:}") String baseUrl,
+            @Symbol("${LLM_DEEP_MODEL:}") String model,
+            @Symbol("${LLM_BACKUP_URL:}") String backupUrl
         ) {
             super(
                 apiKey,

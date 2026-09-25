@@ -3,9 +3,9 @@ package com.jujin.agent.analyst;
 import com.jujin.freeway.flow.ConditionDesc;
 import com.jujin.freeway.flow.ExprEvaluator;
 import com.jujin.freeway.flow.FlowDriver;
-import com.jujin.freeway.flow.FlowExchanger;
-import com.jujin.freeway.flow.TaskComponent;
+import com.jujin.freeway.flow.FlowEvaluation;
 import com.jujin.freeway.flow.TaskDesc;
+import com.jujin.freeway.flow.TaskHandler;
 
 import java.util.Map;
 import java.util.Set;
@@ -15,14 +15,14 @@ import java.util.concurrent.ExecutorService;
 /**
  * v3 任务解析 — DAG 以 {@code @name} 引用 handler，本表是其唯一注册表。
  *
- * <p>Freeway 1.5.3 删除了引擎自带的 marker 表：任务词汇表封闭（内联组件 /
+ * <p>引擎不再自带 marker 表：任务词汇表封闭（内联 handler /
  * {@code @name} / {@code #graphId}），{@code @name} 解析到哪是 driver 的职责。
  * 表内容由应用组装——辩论/风险轮数随配置变化，由 {@link GraphSetup#ensureReady()}
  * 装配——框架引擎加载后保持不可变。虚线程 executor 供 PARALLEL 分支 fan-out。</p>
  */
 public final class TaskGraphDriver implements FlowDriver {
 
-    private final Map<String, TaskComponent> handlers = new ConcurrentHashMap<>();
+    private final Map<String, TaskHandler> handlers = new ConcurrentHashMap<>();
     private final ExecutorService executor;
 
     public TaskGraphDriver(ExecutorService executor) {
@@ -30,7 +30,7 @@ public final class TaskGraphDriver implements FlowDriver {
     }
 
     /** 绑定名字；重名是接线错误，不做静默覆盖。 */
-    public void register(String name, TaskComponent handler) {
+    public void register(String name, TaskHandler handler) {
         if (handlers.putIfAbsent(name, handler) != null) {
             throw new IllegalStateException(
                 "task handler already registered: '" + name
@@ -49,10 +49,10 @@ public final class TaskGraphDriver implements FlowDriver {
     }
 
     @Override
-    public boolean handleCondition(FlowExchanger exchanger, ConditionDesc condition)
+    public boolean handleCondition(FlowEvaluation evaluation, ConditionDesc condition)
             throws Throwable {
-        if (condition.component() != null) {
-            return condition.component().test(exchanger.context());
+        if (condition.handler() != null) {
+            return condition.handler().test(evaluation.context());
         }
         String description = condition.description();
         if (description != null && description.trim().startsWith("@")) {
@@ -61,27 +61,27 @@ public final class TaskGraphDriver implements FlowDriver {
                     + "conditions are not registered here — rewrite as an "
                     + "expression or register the predicate as a task");
         }
-        return ExprEvaluator.evalCondition(description, exchanger.context().data());
+        return ExprEvaluator.evalCondition(description, evaluation.context().data());
     }
 
     @Override
-    public void handleTask(FlowExchanger exchanger, TaskDesc task) throws Throwable {
+    public void handleTask(FlowEvaluation evaluation, TaskDesc task) throws Throwable {
         if (task.isEmpty()) {
             return;
         }
-        if (task.component() != null) {
-            task.component().run(exchanger.context(), task.node());
+        if (task.handler() != null) {
+            task.handler().run(evaluation.context(), task.node());
             return;
         }
         String description = task.description();
         if (task.isGraphRef()) {
-            exchanger.runGraph(
-                exchanger.engine().graphOrThrow(description.substring(1)));
+            evaluation.runGraph(
+                evaluation.engine().graphOrThrow(description.substring(1)));
             return;
         }
-        if (task.isComponentRef()) {
+        if (task.isHandlerRef()) {
             String name = description.substring(1);
-            TaskComponent handler = handlers.get(name);
+            TaskHandler handler = handlers.get(name);
             if (handler == null) {
                 throw new IllegalStateException(
                     "no task handler registered for '@" + name + "' — "
@@ -89,7 +89,7 @@ public final class TaskGraphDriver implements FlowDriver {
                         + "eval (a debate/risk round count disagreeing with the graph "
                         + "is the usual cause)");
             }
-            handler.run(exchanger.context(), task.node());
+            handler.run(evaluation.context(), task.node());
             return;
         }
         throw new IllegalArgumentException(

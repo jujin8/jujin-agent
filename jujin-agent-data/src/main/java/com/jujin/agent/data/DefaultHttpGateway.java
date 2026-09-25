@@ -1,7 +1,7 @@
 package com.jujin.agent.data;
 
 import com.jujin.freeway.ioc.annotation.Inject;
-import com.jujin.freeway.ioc.annotation.Value;
+import com.jujin.freeway.ioc.annotation.Symbol;
 
 import java.io.IOException;
 import java.net.http.HttpRequest;
@@ -20,8 +20,8 @@ public final class DefaultHttpGateway implements HttpGateway {
 
     @Inject
     public DefaultHttpGateway(
-        @Value("${http.maxAttempts:2}") int maxAttempts,
-        @Value("${http.retryBackoffMs:500}") long retryBackoffMs
+        @Symbol("${http.maxAttempts:2}") int maxAttempts,
+        @Symbol("${http.retryBackoffMs:500}") long retryBackoffMs
     ) {
         this.defaults = new RequestOptions(maxAttempts, retryBackoffMs);
     }

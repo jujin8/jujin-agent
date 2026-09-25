@@ -9,6 +9,7 @@ import com.jujin.freeway.http.filter.ErrorHandler;
 import com.jujin.freeway.http.staticfile.StaticResourceMount;
 import com.jujin.freeway.ioc.*;
 import com.jujin.freeway.ioc.annotation.Inject;
+import com.jujin.freeway.ioc.event.EventBus;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import java.nio.file.Path;
@@ -278,9 +279,7 @@ public final class AppModule implements ModuleEx {
         binder
             .contribute(StaticResourceMount.class)
             .add(
-                StaticResourceMount.classpath("/", "/frontend").fallthrough(
-                    true
-                )
+                StaticResourceMount.classpath("/", "/frontend").withFallthrough(true)
             );
     }
 

@@ -1,7 +1,7 @@
 package com.jujin.agent.data;
 
 import com.jujin.freeway.ioc.annotation.Inject;
-import com.jujin.freeway.ioc.annotation.Value;
+import com.jujin.freeway.ioc.annotation.Symbol;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -51,7 +51,7 @@ public final class EastMoneyRateLimiter {
     @Inject
     public EastMoneyRateLimiter(
         HttpGateway http,
-        @Value("${eastmoney.minIntervalMs:1000}") long minIntervalMs
+        @Symbol("${eastmoney.minIntervalMs:1000}") long minIntervalMs
     ) {
         this.http = http;
         this.minIntervalMs = minIntervalMs > 0 ? minIntervalMs : DEFAULT_MIN_INTERVAL_MS;

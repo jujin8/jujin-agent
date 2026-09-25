@@ -4,7 +4,7 @@ import com.jujin.freeway.commons.json.JsonArray;
 import com.jujin.freeway.commons.json.JsonObject;
 import com.jujin.freeway.commons.json.JsonUtils;
 import com.jujin.freeway.ioc.annotation.Inject;
-import com.jujin.freeway.ioc.annotation.Value;
+import com.jujin.freeway.ioc.annotation.Symbol;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -53,8 +53,8 @@ public final class TickFlowClient {
     /** IoC 注入构造（Freeway 容器管理）。 */
     @Inject
     public TickFlowClient(
-            @Value("${TICKFLOW_BASE_URL:https://free-api.tickflow.org}") String baseUrl,
-            @Value("${TICKFLOW_API_KEY:}") String apiKey) {
+            @Symbol("${TICKFLOW_BASE_URL:https://free-api.tickflow.org}") String baseUrl,
+            @Symbol("${TICKFLOW_API_KEY:}") String apiKey) {
         this.baseUrl = baseUrl;
         this.apiKey = apiKey;
     }

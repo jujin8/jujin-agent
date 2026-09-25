@@ -5,8 +5,7 @@ import com.jujin.agent.analyst.debate.*;
 import com.jujin.agent.analyst.manager.ResearchManager;
 import com.jujin.freeway.flow.*;
 import com.jujin.freeway.ioc.annotation.Inject;
-import com.jujin.freeway.ioc.annotation.Value;
-
+import com.jujin.freeway.ioc.annotation.Symbol;
 
 /**
  * DAG 引擎装配器 — 负责 DAG 图构建、引擎初始化、handler 注册表和交叉校验。
@@ -23,8 +22,8 @@ import com.jujin.freeway.ioc.annotation.Value;
 public final class GraphSetup {
 
     // ── 配置 ──────────────────────────────────────────────
-    @Value("${DIAGNOSIS_DEBATE_ROUNDS:" + KEY.DEFAULT_DEBATE_ROUNDS + "}") private int debateRounds;
-    @Value("${DIAGNOSIS_RISK_ROUNDS:" + KEY.DEFAULT_RISK_ROUNDS + "}") private int riskRounds;
+    @Symbol("${DIAGNOSIS_DEBATE_ROUNDS:" + KEY.DEFAULT_DEBATE_ROUNDS + "}") private int debateRounds;
+    @Symbol("${DIAGNOSIS_RISK_ROUNDS:" + KEY.DEFAULT_RISK_ROUNDS + "}") private int riskRounds;
 
     // ── 装配 + 缓存 ─+
     private final TaskGraphDriver handlers;
@@ -105,7 +104,7 @@ public final class GraphSetup {
     // ═══════════════════════════════════════════════════════
 
     /** 装配就绪：注册 handler 表 + 图交叉校验 + 契约校验。幂等。
-     *  拦截器链已在 {@code AnalysisModule} bind 期贡献——1.5.3 引擎加载后不可变。 */
+     *  拦截器链已在 {@code AnalysisModule} bind 期贡献——引擎加载后不可变。 */
     public void ensureReady() {
         if (ready) return;
         synchronized (this) {
@@ -146,12 +145,12 @@ public final class GraphSetup {
     }
 
     // ═══════════════════════════════════════════════════════
-    // Handler 表装配（@name → 组件，1.5.3：解析归 driver，引擎不可变）
+    // Handler 表装配（@name → handler：解析归 driver，引擎不可变）
     // ═══════════════════════════════════════════════════════
 
-    /** 计划注册的全部 handler（名字 → 组件）；校验通过后才一次性提交进表。 */
-    private java.util.Map<String, TaskComponent> plannedHandlers() {
-        var m = new java.util.LinkedHashMap<String, TaskComponent>();
+    /** 计划注册的全部 handler（名字 → handler）；校验通过后才一次性提交进表。 */
+    private java.util.Map<String, TaskHandler> plannedHandlers() {
+        var m = new java.util.LinkedHashMap<String, TaskHandler>();
         m.put("core:collect", dataAssembler::accept);
         m.put("core:quality_gate", qualityGuard::accept);
         m.put("core:assumptions", (c, n) -> assumptionExtractor.extract(c));
@@ -192,7 +191,7 @@ public final class GraphSetup {
         var referenced = new java.util.HashSet<String>();
         for (var node : getGraph().nodes().values()) {
             var task = node.task();
-            if (task != null && task.isComponentRef())
+            if (task != null && task.isHandlerRef())
                 referenced.add(task.description().substring(1));
         }
         referenced.removeAll(planned);

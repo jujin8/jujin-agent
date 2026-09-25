@@ -25,7 +25,7 @@ import com.jujin.agent.data.store.NewsTopicCache;
 import com.jujin.agent.data.store.AnnouncementsTopicCache;
 import com.jujin.agent.data.store.TopicCache;
 import com.jujin.freeway.ioc.*;
-import com.jujin.freeway.ioc.extension.Contributions;
+import com.jujin.freeway.ioc.extension.Contribution;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -125,7 +125,7 @@ public final class DataModule implements ModuleEx {
 
         // ── Adapters — contribute order = fallback priority ──
         // add(Class) auto-instantiates via container, resolving @Inject constructors
-        Contributions<SourceAdapter> a = b.contribute(SourceAdapter.class);
+        Contribution<SourceAdapter> a = b.contribute(SourceAdapter.class);
         a.add(TencentQuoteAdapter.class);        a.add(SinaQuoteAdapter.class);
         a.add(TencentFqKLineAdapter.class);      // CN K 线首选（前复权，唯一持久化源）
         a.add(DbKLineAdapter.class);             // 本地读（回测/展示优先，live 采集回退）
@@ -147,7 +147,7 @@ public final class DataModule implements ModuleEx {
         a.add(DabanAdapter.class);
 
         // ── TopicCache — LocalDataStore 的持久缓存读取侧（自动按 topic 分发） ──
-        Contributions<TopicCache> tc = b.contribute(TopicCache.class);
+        Contribution<TopicCache> tc = b.contribute(TopicCache.class);
         tc.add(KlineTopicCache.class);
         tc.add(NewsTopicCache.class);
         tc.add(FundamentalsTopicCache.class);

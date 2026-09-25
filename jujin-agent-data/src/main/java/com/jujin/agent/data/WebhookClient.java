@@ -1,7 +1,7 @@
 package com.jujin.agent.data;
 
 import com.jujin.freeway.ioc.annotation.Inject;
-import com.jujin.freeway.ioc.annotation.Value;
+import com.jujin.freeway.ioc.annotation.Symbol;
 import com.jujin.freeway.commons.json.JsonUtils;
 
 import java.net.URI;
@@ -22,7 +22,7 @@ public final class WebhookClient {
     private final String url;
 
     @Inject
-    public WebhookClient(@Value("${NOTIFY_WEBHOOK_URL:}") String url) {
+    public WebhookClient(@Symbol("${NOTIFY_WEBHOOK_URL:}") String url) {
         this.url = url;
     }
 

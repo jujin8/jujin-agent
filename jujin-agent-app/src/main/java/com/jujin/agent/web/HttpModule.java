@@ -6,7 +6,7 @@ import com.jujin.freeway.http.filter.HttpFilter;
 import com.jujin.freeway.http.route.Route;
 import com.jujin.freeway.ioc.Binder;
 import com.jujin.freeway.ioc.ModuleEx;
-import com.jujin.freeway.ioc.extension.Contributions;
+import com.jujin.freeway.ioc.extension.Contribution;
 
 /**
  * 统一 HTTP 层 — 全仓唯一的 Route 注册点（~95 条端点）。
@@ -172,7 +172,7 @@ public final class HttpModule implements ModuleEx {
     }
 
     /** LLM 依赖路由注册 — 启动期断言路径已列入 LlmGate 白名单（防双清单漂移）。 */
-    private static void addLlm(Contributions<Route> r, Route... routes) {
+    private static void addLlm(Contribution<Route> r, Route... routes) {
         for (Route rt : routes) {
             if (!LlmGate.isLlmPath(rt.path())) {
                 throw new IllegalStateException(

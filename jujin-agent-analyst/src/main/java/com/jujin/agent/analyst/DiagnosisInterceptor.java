@@ -8,7 +8,7 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 
 /**
- * SSE 事件的单点发射器 — freeway 1.5.3 贡献式 {@link FlowInterceptor}
+ * SSE 事件的单点发射器 — 贡献式 {@link FlowInterceptor}
  * （bind 期成链，引擎加载后不可变）。
  *
  * <p>以两个钩子（{@link #onNodeStart} / {@link #onNodeEnd}）替代散落 15 个
@@ -51,7 +51,7 @@ public final class DiagnosisInterceptor implements FlowInterceptor {
         // 校验接线：task 是节点一等字段（GraphSpec 从不把 task 放进 meta）—
         // 旧实现读 meta.task 恒 null，整层运行时契约校验静默失效。
         var task = node.task();
-        if (task != null && task.isComponentRef()) {
+        if (task != null && task.isHandlerRef()) {
             PipelineContract.validateNode(ctx, task.description().substring(1));
         }
 

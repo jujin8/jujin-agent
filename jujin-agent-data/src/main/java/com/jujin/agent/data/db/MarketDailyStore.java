@@ -3,7 +3,7 @@ package com.jujin.agent.data.db;
 import com.jujin.agent.data.StoreFormat;
 import com.jujin.agent.data.StoragePaths;
 import com.jujin.freeway.db.Database;
-import com.jujin.freeway.db.DatabaseHub;
+import com.jujin.freeway.db.DatabaseRegistry;
 import com.jujin.freeway.ioc.annotation.Inject;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -63,7 +63,7 @@ public final class MarketDailyStore {
 
     private static final Logger LOG = LoggerFactory.getLogger(MarketDailyStore.class);
 
-    /** 数据库逻辑名（AppModule 注册到 DatabaseHub）。 */
+    /** 数据库逻辑名（AppModule 注册到 DatabaseRegistry）。 */
     public static final String DB_NAME = "market";
 
     private static final byte[] MAGIC = {'J', 'D', 'C'};
@@ -104,9 +104,9 @@ public final class MarketDailyStore {
         ensureTables();
     }
 
-    /** IoC 构造 — 从 DatabaseHub 取 "market" 命名库。 */
+    /** IoC 构造 — 从 DatabaseRegistry 取 "market" 命名库。 */
     @Inject
-    public MarketDailyStore(DatabaseHub hub) {
+    public MarketDailyStore(DatabaseRegistry hub) {
         this(Objects.requireNonNull(hub.get(DB_NAME), DB_NAME + " DB 未注册"));
     }
 

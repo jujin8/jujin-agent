@@ -9,7 +9,7 @@ import com.jujin.agent.data.db.PrecomputedFactorStore;
 import com.jujin.agent.quant.FactorEngine;
 import com.jujin.agent.quant.SectorHeatService;
 import com.jujin.freeway.ioc.annotation.Inject;
-import com.jujin.freeway.ioc.annotation.Value;
+import com.jujin.freeway.ioc.annotation.Symbol;
 
 /**
  * 评分信号提供者工厂 — 注入已绑定服务，运行时只传策略。
@@ -35,7 +35,7 @@ public final class ScoringSignalProviderFactory {
                                          PrecomputedFactorStore precomputedStore,
                                          MarketDailyStore marketStore,
                                          FactorEngine factorEngine,
-                                         @Value("${agent.cache.max-days:7}") int cacheMaxDays) {
+                                         @Symbol("${agent.cache.max-days:7}") int cacheMaxDays) {
         this.stockInfoIndex = stockInfoIndex;
         this.klineStore = klineStore;
         this.finDataStore = finDataStore;

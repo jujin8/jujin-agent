@@ -8,7 +8,7 @@ import com.jujin.agent.data.WebhookClient;
 import com.jujin.agent.data.db.DataCollector;
 import com.jujin.agent.data.db.SectorCollector;
 import com.jujin.freeway.ioc.Container;
-import com.jujin.freeway.ioc.EventBus;
+import com.jujin.freeway.ioc.event.EventBus;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;

@@ -5,7 +5,7 @@ import com.jujin.agent.analyst.contract.PmOutput;
 import com.jujin.freeway.flow.FlowContext;
 import com.jujin.freeway.flow.Node;
 import com.jujin.freeway.ioc.annotation.Inject;
-import com.jujin.freeway.ioc.annotation.Value;
+import com.jujin.freeway.ioc.annotation.Symbol;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -29,9 +29,9 @@ public final class PmDecider {
     public PmDecider(@Inject("thinking") LlmClient thinkingLlm,
                      DiagnosisMemory memory,
                      InvestStyleProfile investStyle,
-                     @Value("${DIAGNOSIS_DEBATE_ROUNDS:" + KEY.DEFAULT_DEBATE_ROUNDS + "}") int debateRounds,
-                     @Value("${DIAGNOSIS_RISK_ROUNDS:" + KEY.DEFAULT_RISK_ROUNDS + "}") int riskRounds,
-                     @Value("${DIAGNOSIS_DEBATE_COMPRESS:false}") boolean debateCompress) {
+                     @Symbol("${DIAGNOSIS_DEBATE_ROUNDS:" + KEY.DEFAULT_DEBATE_ROUNDS + "}") int debateRounds,
+                     @Symbol("${DIAGNOSIS_RISK_ROUNDS:" + KEY.DEFAULT_RISK_ROUNDS + "}") int riskRounds,
+                     @Symbol("${DIAGNOSIS_DEBATE_COMPRESS:false}") boolean debateCompress) {
         this.thinkingLlm = thinkingLlm;
         this.memory = memory;
         this.investStyle = investStyle;

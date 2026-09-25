@@ -7,7 +7,7 @@ import com.jujin.agent.data.DataFeed;
 import com.jujin.agent.data.StockIdentity;
 import com.jujin.agent.data.StockInfoIndex;
 import com.jujin.agent.data.model.DataTopic;
-import com.jujin.freeway.ioc.EventBus;
+import com.jujin.freeway.ioc.event.EventBus;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 

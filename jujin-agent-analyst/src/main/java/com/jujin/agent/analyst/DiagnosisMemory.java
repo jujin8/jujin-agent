@@ -6,7 +6,7 @@ import com.jujin.agent.data.StoragePaths;
 import com.jujin.agent.data.StoreFormat;
 import com.jujin.freeway.commons.json.JsonUtils;
 import com.jujin.freeway.ioc.annotation.Inject;
-import com.jujin.freeway.ioc.annotation.Value;
+import com.jujin.freeway.ioc.annotation.Symbol;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -51,7 +51,7 @@ public final class DiagnosisMemory {
     public record Outcome(double rawReturn, double alphaReturn, int holdingDays, String reflection) {}
 
     public DiagnosisMemory(@Inject("appDir") Path baseDir,
-                           @Value("${MEMORY_MAX_ENTRIES:50}") int maxEntries) {
+                           @Symbol("${MEMORY_MAX_ENTRIES:50}") int maxEntries) {
         this.maxEntries = maxEntries;
         this.baseDir = baseDir.resolve(StoragePaths.STORE_DIAGNOSIS_MEMORY);
         try { Files.createDirectories(this.baseDir); } catch (IOException ignored) {}

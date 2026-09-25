@@ -3,7 +3,7 @@ package com.jujin.agent.data;
 import com.jujin.freeway.commons.json.JsonObject;
 import com.jujin.freeway.commons.json.JsonUtils;
 import com.jujin.freeway.ioc.annotation.Inject;
-import com.jujin.freeway.ioc.annotation.Value;
+import com.jujin.freeway.ioc.annotation.Symbol;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -39,7 +39,7 @@ public final class InfowayClient {
     private final String apiKey;
 
     @Inject
-    public InfowayClient(@Value("${INFOWAY_API_KEY:}") String apiKey) {
+    public InfowayClient(@Symbol("${INFOWAY_API_KEY:}") String apiKey) {
         this.http = DataUtils.HTTP;
         this.apiKey = apiKey;
     }

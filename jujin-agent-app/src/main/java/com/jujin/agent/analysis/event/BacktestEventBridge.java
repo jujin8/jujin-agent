@@ -5,7 +5,7 @@ import com.jujin.agent.quant.backtest.BacktestEvents;
 import com.jujin.agent.quant.backtest.BacktestResult;
 import com.jujin.agent.quant.backtest.PortfolioManager;
 import com.jujin.agent.quant.backtest.trade.Order;
-import com.jujin.freeway.ioc.EventBus;
+import com.jujin.freeway.ioc.event.EventBus;
 
 import java.time.LocalDate;
 import java.util.List;

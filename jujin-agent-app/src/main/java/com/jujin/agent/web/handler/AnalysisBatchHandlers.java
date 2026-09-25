@@ -64,9 +64,9 @@ public final class AnalysisBatchHandlers {
     /** POST /api/batch/run — 触发一次全量评分。 */
     public static final class BatchRun implements RouteHandler {
         private final BatchScoringService service;
-        private final com.jujin.freeway.ioc.EventBus eventBus;
+        private final com.jujin.freeway.ioc.event.EventBus eventBus;
         public BatchRun(@Inject BatchScoringService service,
-                        @Inject com.jujin.freeway.ioc.EventBus eventBus) {
+                        @Inject com.jujin.freeway.ioc.event.EventBus eventBus) {
             this.service = service;
             this.eventBus = eventBus;
         }
@@ -205,9 +205,9 @@ public final class AnalysisBatchHandlers {
     /** POST /api/precompute/factor — 只算策略因子。 */
     public static final class PrecomputeFactor implements RouteHandler {
         private final FactorPrecomputeService precomputeService;
-        private final com.jujin.freeway.ioc.EventBus eventBus;
+        private final com.jujin.freeway.ioc.event.EventBus eventBus;
         public PrecomputeFactor(@Inject FactorPrecomputeService precomputeService,
-                                @Inject com.jujin.freeway.ioc.EventBus eventBus) {
+                                @Inject com.jujin.freeway.ioc.event.EventBus eventBus) {
             this.precomputeService = precomputeService;
             this.eventBus = eventBus;
         }
@@ -237,9 +237,9 @@ public final class AnalysisBatchHandlers {
     /** POST /api/precompute/tech — 只算技术指标。 */
     public static final class PrecomputeTech implements RouteHandler {
         private final TechPrecomputeService techPrecomputeService;
-        private final com.jujin.freeway.ioc.EventBus eventBus;
+        private final com.jujin.freeway.ioc.event.EventBus eventBus;
         public PrecomputeTech(@Inject TechPrecomputeService techPrecomputeService,
-                              @Inject com.jujin.freeway.ioc.EventBus eventBus) {
+                              @Inject com.jujin.freeway.ioc.event.EventBus eventBus) {
             this.techPrecomputeService = techPrecomputeService;
             this.eventBus = eventBus;
         }
@@ -326,7 +326,7 @@ public final class AnalysisBatchHandlers {
         private final BatchScoringService batchService;
         private final ScoringSignalProviderFactory scoringSignalProviderFactory;
         private final KlineMarketDataAccessFactory klineMarketDataAccessFactory;
-        private final com.jujin.freeway.ioc.EventBus eventBus;
+        private final com.jujin.freeway.ioc.event.EventBus eventBus;
         private final List<StrategyPlugin> strategyPlugins;
         private final com.jujin.agent.analysis.StrategyHealthService strategyHealth;
         private final java.nio.file.Path appDir;
@@ -338,7 +338,7 @@ public final class AnalysisBatchHandlers {
                            @Inject BatchScoringService batchService,
                            @Inject ScoringSignalProviderFactory scoringSignalProviderFactory,
                            @Inject KlineMarketDataAccessFactory klineMarketDataAccessFactory,
-                           @Inject com.jujin.freeway.ioc.EventBus eventBus,
+                           @Inject com.jujin.freeway.ioc.event.EventBus eventBus,
                            @Inject List<StrategyPlugin> strategyPlugins,
                            @Inject com.jujin.agent.analysis.StrategyHealthService strategyHealth,
                            @Inject("appDir") java.nio.file.Path appDir) {

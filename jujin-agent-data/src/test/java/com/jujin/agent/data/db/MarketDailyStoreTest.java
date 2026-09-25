@@ -1,7 +1,7 @@
 package com.jujin.agent.data.db;
 
 import com.jujin.agent.data.db.MarketDailyStore.SnapshotRow;
-import com.jujin.freeway.db.DatabaseBuilder;
+import com.jujin.freeway.db.Database;
 import com.jujin.freeway.db.PoolConfig;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -79,10 +79,10 @@ class MarketDailyStoreTest {
     @Test
     void upsertAndReadChunk(@TempDir Path tempDir) throws Exception {
         Files.createDirectories(tempDir.resolve("db1").resolve("store"));
-        var db = DatabaseBuilder.from(PoolConfig.defaults(
+        var db = Database.create(PoolConfig.defaults(
             "jdbc:h2:file:" + tempDir.resolve("db1").resolve("store").resolve("market")
                 + ";MODE=MySQL;TRACE_LEVEL_FILE=0",
-            "sa", "")).build();
+            "sa", ""));
         var store = new MarketDailyStore(db);
 
         assertTrue(store.getDailyChunk(D).isEmpty());
@@ -108,10 +108,10 @@ class MarketDailyStoreTest {
     @Test
     void marketContextRoundTrip(@TempDir Path tempDir) throws Exception {
         Files.createDirectories(tempDir.resolve("db2").resolve("store"));
-        var db = DatabaseBuilder.from(PoolConfig.defaults(
+        var db = Database.create(PoolConfig.defaults(
             "jdbc:h2:file:" + tempDir.resolve("db2").resolve("store").resolve("market")
                 + ";MODE=MySQL;TRACE_LEVEL_FILE=0",
-            "sa", "")).build();
+            "sa", ""));
         var store = new MarketDailyStore(db);
         var ctx = new PrecomputedFactorStore.MarketContextRow(
             D, 65.0, 0.12, 2, 0.03, Map.of("银行", 1.5, "白酒", -0.8));

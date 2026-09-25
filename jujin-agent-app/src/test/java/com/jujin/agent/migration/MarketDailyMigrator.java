@@ -8,7 +8,7 @@ import com.jujin.agent.data.db.KlineStore;
 import com.jujin.agent.data.db.MarketDailyStore;
 import com.jujin.agent.data.db.MarketDailyStore.SnapshotRow;
 import com.jujin.agent.data.db.PrecomputedFactorStore;
-import com.jujin.freeway.db.DatabaseBuilder;
+import com.jujin.freeway.db.Database;
 import com.jujin.freeway.db.PoolConfig;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -55,9 +55,8 @@ public final class MarketDailyMigrator {
             MarketDailyStore.jdbcUrl(appDir));
 
         var klineStore = new KlineStore(appDir, new AdjFactorStore(appDir));
-        var marketDb = DatabaseBuilder.from(
-            PoolConfig.defaults(marketUrl, "sa", ""))
-            .build();
+        var marketDb = Database.create(
+            PoolConfig.defaults(marketUrl, "sa", ""));
         var marketStore = new MarketDailyStore(marketDb);
 
         try (Connection old = DriverManager.getConnection(oldUrl, "sa", "")) {

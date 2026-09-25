@@ -8,7 +8,7 @@ import com.jujin.agent.analyst.analyst.CatalystHunter;
 import com.jujin.freeway.flow.FlowContext;
 import com.jujin.freeway.flow.Node;
 import com.jujin.freeway.ioc.annotation.Inject;
-import com.jujin.freeway.ioc.annotation.Value;
+import com.jujin.freeway.ioc.annotation.Symbol;
 
 /**
  * {@code core:plan} DAG 节点 — 投资计划生成。
@@ -23,7 +23,7 @@ public final class PlanMaker {
 
     @Inject
     public PlanMaker(@Inject("deep") LlmClient deepLlm,
-                     @Value("${DIAGNOSIS_DEBATE_ROUNDS:" + KEY.DEFAULT_DEBATE_ROUNDS + "}") int debateRounds) {
+                     @Symbol("${DIAGNOSIS_DEBATE_ROUNDS:" + KEY.DEFAULT_DEBATE_ROUNDS + "}") int debateRounds) {
         this.deepLlm = deepLlm;
         this.debateRounds = debateRounds;
     }

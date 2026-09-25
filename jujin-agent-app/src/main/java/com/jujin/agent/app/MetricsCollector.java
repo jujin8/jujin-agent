@@ -1,7 +1,7 @@
 package com.jujin.agent.app;
 
 import com.jujin.agent.data.MetricEvent;
-import com.jujin.freeway.ioc.EventBus;
+import com.jujin.freeway.ioc.event.EventBus;
 import com.jujin.freeway.ioc.annotation.Inject;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;

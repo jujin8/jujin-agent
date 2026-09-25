@@ -2,7 +2,6 @@ package com.jujin.agent.data.db;
 
 import com.jujin.agent.data.StoragePaths;
 import com.jujin.freeway.db.Database;
-import com.jujin.freeway.db.DatabaseBuilder;
 import com.jujin.freeway.db.PoolConfig;
 import com.jujin.freeway.ioc.Container;
 import com.jujin.freeway.ioc.symbol.SymbolSource;
@@ -20,7 +19,7 @@ import java.time.Duration;
  * 且 warmUp 预连接与启动期 SHUTDOWN COMPACT 撞车。</p>
  *
  * <p>生命周期：{@link #close()} 随容器 shutdown 关闭自持的池 — 旧形态把库
- * contribute 给 DatabaseHub 后无人 close（named DB 不在框架关闭清单）。</p>
+ * contribute 给 DatabaseRegistry 后无人 close（named DB 不在框架关闭清单）。</p>
  */
 public final class MarketDatabase implements AutoCloseable {
 
@@ -48,7 +47,7 @@ public final class MarketDatabase implements AutoCloseable {
             .withMaxSize(s.resolve(POOL_MAX_SIZE))
             .withMinIdle(s.resolve(POOL_MIN_IDLE))
             .withConnectionTimeout(s.resolve(POOL_CONN_TIMEOUT));
-        this.db = DatabaseBuilder.from(config).build();
+        this.db = Database.create(config);
     }
 
     public Database db() { return db; }
