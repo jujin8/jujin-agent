@@ -83,7 +83,7 @@ public record StrategyParams(
                 .confirmDays(20)
                 .takeProfit(0.50)
                 .scoreFloor(40)
-                .addScoreMin(65).maxHolding(250)
+                .addScoreMin(65).maxHolding(360)
                 .entryGateValue(50, 40)
                 .tieredProfit(0.50,0.30, 1.00,0.50).trailingStop(0.30,0.15).hardStop(false)
                 .build(),

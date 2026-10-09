@@ -14,6 +14,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -70,6 +71,15 @@ public final class AgentConfigLoader implements AppConfig {
 
     private final AppConfig standard;
     private final List<SymbolProvider> providers;
+    /**
+     * freeway 1.5.6: the declared key universe boot validates against
+     * contributed {@code KnownKeys} ({@code UnknownKeysHook} warns once at
+     * startup for a {@code freeway.*} key nothing reads). A custom config
+     * that reported nothing would disable that check in silence — so this
+     * is the standard cascade's universe plus every floor-tier key.
+     * Names only, never values.
+     */
+    private final Set<String> declaredKeys;
 
     /**
      * Builds the app config: the framework cascade plus the app floor beneath it.
@@ -113,6 +123,12 @@ public final class AgentConfigLoader implements AppConfig {
         chain.add(SymbolProvider.of(() -> completed, TIER_KEY_COMPLETION));
         chain.add(SymbolProvider.of(() -> embedded, TIER_EMBEDDED));
         this.providers = List.copyOf(chain);
+
+        Set<String> universe = new HashSet<>(standard.keys());
+        universe.addAll(json.keySet());
+        universe.addAll(completed.keySet());
+        universe.addAll(embedded.keySet());
+        this.declaredKeys = Set.copyOf(universe);
     }
 
     private static String lookupIn(List<SymbolProvider> ordered, String key) {
@@ -131,6 +147,17 @@ public final class AgentConfigLoader implements AppConfig {
     @Override
     public List<SymbolProvider> providers() {
         return providers;
+    }
+
+    /**
+     * freeway 1.5.6: every key this config declares (framework cascade files /
+     * CLI / env, plus the config.json / completion / embedded floor) — the
+     * universe {@code UnknownKeysHook} checks for unread {@code freeway.*}
+     * keys at startup. Key names only, never values.
+     */
+    @Override
+    public Set<String> keys() {
+        return declaredKeys;
     }
 
     /** Releases the standard cascade's hot-reload watcher. */

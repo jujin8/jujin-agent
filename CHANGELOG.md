@@ -1,10 +1,17 @@
 # Changelog — 架构演进轮次
 
-> 最后更新: 2026-09-25 | jujin-agent v0.1.8
+> 最后更新: 2026-09-28 | jujin-agent v0.1.10
 
 ---
 
 ---
+
+## freeway 1.5.6 适配（2026-09-28）
+
+- **版本号 1.5.5 → 1.5.6**：根 POM 的 `freeway-parent` parent 与 `freeway.version`（`freeway-commons/ioc/http/boot/flow/db` 经 `dependencyManagement` 统一继承，无残留）。
+- **`AppConfig.keys()` 上报**：1.5.6 新增 `UnknownKeysHook`（启动期对无人读取的 `freeway.*` 键一次 WARN），键宇宙取自 `AppConfig.keys()`；`AgentConfigLoader` 实现该方法——标准级联（files/CLI/env）与三层地板（config.json / API key 补齐 / H2-CORS 内嵌默认值）键名并集。未上报会让整应用的未知键检查静默失效。新增 `AgentConfigLoaderTest.reportsDeclaredKeysForUnknownKeyCheck` 钉住。
+- **其余破坏性变更零命中**：`ModuleNode` 移入 `ioc.internal`、`AppBuilder` 消融进 `FreewayApp`、`FreewayApp.run(String[])`/`Container.moduleTree()`/`HttpConfigKeys`/`DbConfigKeys` 删除——本仓均未使用；`AgentApp` 的 `FreewayApp.create(...).config(...).start()` 链在新 API 原样保留；db/http/log 配置键字面量未改名。
+- **验证**：主+测试代码零改动编译通过；`AgentConfigLoaderTest` 4 例 + `MetricsCollectorTest` 5 例绿；一次性启动冒烟（`FreewayApp` + `DbModule` + `HttpModule` + 故意写错的 `freeway.db.urll`）确认启动成功且 hook 精确提示 `did you mean 'freeway.db.url'`（冒烟用例已删）。
 
 ## freeway 1.5.3-SNAPSHOT — flow v3 适配（2026-09-18）
 

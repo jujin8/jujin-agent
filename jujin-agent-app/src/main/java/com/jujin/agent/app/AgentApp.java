@@ -41,7 +41,7 @@ public final class AgentApp {
                 logDir.resolve("scheduler.log").toString());
         }
 
-        // freeway 1.5.2: config 在此处 eager 装配（AppBuilder 只在未给 config 时
+        // freeway 1.5.6: config 在此处 eager 装配（FreewayApp 只在未给 config 时
         // 才消费 .args()，故 CLI 参数由 load() 一次性收口，不再二次传递）。
         var app = FreewayApp.create(
             new AppModule(),

@@ -60,6 +60,18 @@ class AgentConfigLoaderTest {
         assertEquals("sk-via-sysprop", resolve(load(), "LLM_API_KEY"));
     }
 
+    @Test
+    void reportsDeclaredKeysForUnknownKeyCheck(@TempDir Path home) throws Exception {
+        // freeway 1.5.6: UnknownKeysHook validates the config's declared key
+        // universe at startup — the embedded floor and config.json keys must
+        // be reported, or the check is silently disabled for the whole app.
+        redirectHome(home, "{\"freeway.db.pool.max-size\":\"50\"}");
+        AppConfig cfg = load();
+        assertTrue(cfg.keys().contains("freeway.db.url"));
+        assertTrue(cfg.keys().contains("freeway.http.cors.allowed-origins"));
+        assertTrue(cfg.keys().contains("freeway.db.pool.max-size"));
+    }
+
     private static AppConfig load() {
         return AgentConfigLoader.load(AgentConfigLoaderTest.class.getClassLoader());
     }
