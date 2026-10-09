@@ -1,0 +1,87 @@
+# AGENTS.md
+
+jujin-agent 工作指南（合并自 CLAUDE.md，细节见文末补充文档）。
+
+## 硬性约束
+
+- **Freeway 框架**（自研 IoC/HTTP/Boot，非 Spring）：只改 jujin-agent，不动框架；框架能力经版本升级获取（当前 `com.jujin8.freeway:*:1.5.6`，Maven Central）。源码 `../freeway-2`，测试用例就是 API 文档。
+- 优先用 Freeway 原生机制（`freeway-logging.properties`、`Route`、`RuntimeHook`），不绕过框架自造 handler/route。
+- **JDK 25+**。
+- 代码审查要验证计算逻辑，不只看命名。
+
+## 常用命令
+
+```bash
+mvn test                                       # 全部测试（真集成测试，实盘 API 无 mock）
+mvn -pl jujin-agent-app test -Dtest=XxxTest    # 单项测试
+mvn install -DskipTests                        # 构建全部（升版本号后必须先执行，否则 exec:java 解析不到根 POM）
+mvn -pl jujin-agent-app exec:java -Dexec.mainClass=com.jujin.agent.app.AgentApp   # 开发模式后端 :8080
+bin/backend.sh start|stop|status               # 开发后端管理（logs/backend-dev.log）
+bin/jujin-agent.sh start|stop|status           # 生产 uber-jar
+cd jujin-agent-frontend && npm run dev         # 前端 :3000（/api → :8080）
+java -jar jujin-agent-cli/target/jujin-agent-cli-*.jar diag 600519                # CLI（40+ 子命令）
+```
+
+其他脚本：`backtest.sh`（回测）、`precompute.sh`（历史因子重算）、`topscore.sh`（评分 TOP10）、`fa.sh`（CLI 启动器）。
+
+**日志**: SLF4J → JUL，统一在 `jujin-agent-app/src/main/resources/freeway-logging.properties`。JUL 别名 DEBUG=FINE。
+
+## 配置
+
+- LLM key 必配其一：`LLM_API_KEY` / `DEEPSEEK_API_KEY`（未配置时 `LlmGateFilter` 对白名单路径返回 503）。
+- 唯一配置来源 = `app/AgentConfigLoader.java`（`AgentApp.main` 经 `.config(...)` 注入）：`~/.jujin-agent/config.json` + 框架级联 + API key 补齐（`DEEPSEEK→LLM` 回退）+ 内嵌默认值（H2/CORS，最低优先级）。实现 `AppConfig.keys()` 上报键宇宙（1.5.6 `UnknownKeysHook` 启动期未知键检查依赖它）。
+- 各层经容器 `@Value`/注入消费配置，**不 import 配置类**；门控期（容器绑定前）才用 `app/ConfigBootstrap.java` 级联。
+
+## 架构
+
+五个 Maven 模块，包路径 `com.jujin.agent.*`。依赖链：`data ← quant` · `data ← analyst` · `all ← app(umbrella)`。
+
+| 模块 | 职责 |
+|---|---|
+| `jujin-agent-data` | 行情数据：SPI 适配器、直连客户端、存储/缓存 |
+| `jujin-agent-quant` | 选股/评分、四策略（momentum/value/garp/aigu）、回测引擎 |
+| `jujin-agent-analyst` | LLM 诊断引擎：AnalyseGraph、分析师、辩论、记忆 |
+| `jujin-agent-app` | HTTP handler、聊天、画像、装配入口 `AgentApp.main()` |
+| `jujin-agent-cli` | picocli CLI（纯 JDK HttpClient 访问后端） |
+
+**装配**: `FreewayApp.create(AppModule, DbModule, DataModule, AnalysisModule, web.HttpModule, FlowModule, HttpModule)`——前四者与 `web.HttpModule` 在本仓，其余来自 freeway。`web/HttpModule.java` 是**全仓唯一路由注册点**。
+
+**IoC 约定**: `@Inject` 构造器；`.to(Xxx.class)` 不用 lambda；路由/钩子用 `b.contribute(Route.class|RuntimeHook.class).add(...)`；插件用 `@Inject List<T>` 消费（不支持 `Extension<T>`，具名用 `Map<String,V>`）。
+
+### 数据层要点
+
+- 两条通道：直连客户端（每类自带 HTTP/TCP）+ `SourceAdapter` SPI → `DataFeed`（并行采集、可信度合并、故障转移、健康感知路由；`/api/datafeed?detail=adapters` 查看）。
+- 20 个适配器在 `DataModule` 注册，降级优先级排列；核心类型 `DataCategory`/`DataTopic`(13 个)/`DataItem`。
+- **字段级源组合**：K 线 = 腾讯真实价 + 东财真实成交额（`KLineAmountEnricher`，CDN 封锁时降级 VWAP 估算）+ 东财分红推导复权因子；新闻 = 财联社 + 巨潮 + 东财；财务 = 东财 datacenter + Infoway 交叉。
+- **K 线方案 A**：`KlineStore` 存不复权真实价（永不漂移），`AdjFactorStore` 存复权因子变化点（东财分红推导），读取时转前复权。**新分红只需追加因子点，K 线零重采**。
+- 东方财富 `push2.*` 子域间歇性被 CDN 拦截——相关客户端各自独立 HttpClient + 3 次重试；板块兜底走腾讯 `qt.gtimg.cn`。
+- 持久化布局（KLineStore 二进制 / H2 业务库 / JSONL 缓存 / 产出）详见 `STORAGE.md`；全部缓存可按 `asOfDate` 过滤（防未来数据泄漏）。
+
+### 诊断引擎
+
+- DAG 定义 `graphs/stock-diagnosis.json`（39 节点）。两档：**light**（21 节点，跳过辩论）/ **full**（+ 牛熊辩论 3 轮、中立辩论、观察者、催化剂、风险辩论 2 轮）。
+- 7 位分析师（市场/基本面/情绪/新闻/政策/解禁/游资），失败重试 2-3 次，失败输出"暂不可用"。
+- PM 终判 5 档决策 + 仓位%（硬上限 `investStyle.maxPositionPct()`）+ 置信度%。3 个 LlmClient：Fast（分析师）/ Deep（管家/计划）/ Thinking（PM）。
+
+### 回测要点（调优结论）
+
+- 择时门控 `TimingGate` 分级拦截新仓（<45 全拦 → ≥75 放行），卖出不拦；**value/aigu 豁免**。
+- aigu 无 TIME_STOP（自有退出判断）；硬止损负优化已回退。
+- **当前采纳配置**（2026-08-25 修复基准口径后）：全程 +44.74%（夏普 0.44/胜率 75%）。
+- 工程教训：新增 Factor 枚举必须登记 `DATA_DEPS`+`CATEGORY_MAP`（漏登 → 自检 NPE 静默回退 value）；回测结果按 runId 核验（`/latest` 会被并发污染）；**跨数据口径的回测数字不可直接对比**（复权口径/基准指数修复前后）。详见 `docs/strategy-design.md`。
+
+### 前端
+
+Vue 3 + TS + Vite 8 + naive-ui + pinia。6 视图（Home/Chat/Backtest/Batch/Sector/Settings）懒加载；4 个 Pinia store（market/diagnosis/ui/notification，通知走 SSE）。
+
+## API
+
+全部路由注册于 `web/HttpModule.java`（~95 条），grep `Route.get/post/delete` 获取精确签名——**勿在本文件维护端点清单**。域分组：行情（`MarketHandlers`）、诊断/量化（`Analysis*Handlers`，CN/US/HK 均带 `/stream`）、画像/聊天/系统。基础设施 `GET /healthz`。
+
+## 补充文档
+
+- `STORAGE.md` — 数据模型全貌、目录布局、二进制/JSONL 格式
+- `docs/strategy-design.md` — 策略与回测架构、因子体系、校准流程
+- `docs/configuration.md` — 全部配置键、默认值、解析机制
+- `docs/deployment.md` — 部署说明
+- `CHANGELOG.md` — 架构演进轮次记录（含踩坑与回滚原因）
