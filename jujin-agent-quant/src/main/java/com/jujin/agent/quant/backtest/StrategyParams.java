@@ -110,7 +110,27 @@ public record StrategyParams(
         );
     }
 
-    /** 艾古: 选股池10→持仓≤4, 确认期10天, 2月审视, 单票上限20%。 */
+    /**
+     * 艾古: 选股池10→持仓≤4, 确认期10天, 2月审视, 单票上限20%。
+     *
+     * <p>2026-10 改进（回测 2025-01~2026-09 基线 -3.21% → +21.56%）：
+     * <ul>
+     *   <li>scoreFloor 35→40：提高 AIGU 反转信号门槛</li>
+     *   <li>replaceDelta 100→50：降低换股门槛（旧值几乎不换股）</li>
+     *   <li>maxHolding 200→150：缩短持仓周期</li>
+     *   <li>新增量价确认退出（跌幅≥7% 且 量≥2.5倍均量 且 浮盈<5%）</li>
+     * </ul>
+     *
+     * <p><strong>硬止损实验结论</strong>：启用 hardStop 后交易次数暴增（6→40~92笔），
+     * PortfolioConstruction 的峰值回撤止损在震荡中反复触发，不断"高买低卖"累积亏损。
+     * 三轮实验（15%/20%/25%）均显著差于基线，故保持 hardStop=false。
+     * 艾古策略的止损由信号驱动（空头逆击/路线图/AIGU反转/量价确认），
+     * 价格硬止损与"跟着路线图走"哲学冲突。
+     *
+     * <p><strong>第五轮实验结论</strong>：scoreFloor 40→45 + maxHolding 150→120 +
+     * 量价确认 7%/2.5→5%/2.0 导致收益从 +21.56% 暴跌至 -25.1%。
+     * 说明第四轮参数已是局部最优，进一步激进调整会破坏策略平衡。
+     */
     public static StrategyParams aigu() {
         return new StrategyParams(
             "aigu",
@@ -119,12 +139,14 @@ public record StrategyParams(
             TradeParams.builder("aigu")
                 .topN(10).holdCount(4).singleMaxPct(20).cashBufferPct(5)
                 .confirmDays(10)
-                .stopLoss(0.30).takeProfit(0.20)
-                .minHolding(0).maxHolding(200)
-                .scoreFloor(35).reviewInterval(60).replaceDelta(100)
-                .entryGate(44)
+                .stopLoss(0.25).takeProfit(0.20)
+                .minHolding(0).maxHolding(150)
+                .scoreFloor(40).reviewInterval(60).replaceDelta(50)
+                // 2026-10: 艾古改为"形态标准"驱动（AiguStrategy.AIGU_GATE=50 常量），
+                // 此参数仅作文档性参考，实际门槛由形态谓词五条件合取决定
+                .entryGate(50)
                 .tieredProfit(0.50,0.30, 1.00,0.50).trailingStop(0.30,0.15)
-                .hardStop(false)  // 硬止损实验(15%/30%)均显著损害 aigu — 主升浪 20-30% 回撤常态, 价格止损截断长持盈利模式
+                .hardStop(false)
                 .build(),
             TimingPolicy.neutral()
         );

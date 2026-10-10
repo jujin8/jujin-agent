@@ -1,6 +1,6 @@
 # 部署说明
 
-> jujin-agent v0.1.10 | Freeway 1.5.6
+> jujin-agent v0.1.11 | Freeway 1.5.6
 
 ---
 

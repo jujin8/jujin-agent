@@ -1016,7 +1016,7 @@ public final class FactorEngine {
             double r = close[i - 1] > 0 ? close[i] / close[i - 1] - 1 : 0;
             if (r >= -0.003) resilient++;
         }
-        if (bigDownDays < 3) return NEUTRAL; // 大跌日样本不足——逆常性无从谈起
+        if (bigDownDays < 3) return 20; // 大跌日样本不足——逆常性无从谈起, 给低分而非中性(2026-10 审计修正)
         double a = clamp((double) resilient / bigDownDays * 50);
 
         // B. 破位收回 (0-30): 盘中跌破前15日最低收盘、收盘站回 = 假破位

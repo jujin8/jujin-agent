@@ -47,8 +47,11 @@ public final class AiguStrategyDef {
         var w = new EnumMap<Factor, Double>(Factor.class);
 
         // ══ 艾古理论核心 (55%) ══
-        w.put(Factor.WAVE_POSITION, 0.40);   // 北斗七星浪位: 横盘(40-50)和主升(85-95)最有价值
-        w.put(Factor.CONSOL_ZONE, 0.0);     // 横盘整理: 稀疏事件因子, 作连续权重会拖低多数股票评分
+        w.put(Factor.WAVE_POSITION, 0.30);   // 北斗七星浪位: 横盘(40-50)和主升(85-95)最有价值
+                                            // 2026-10 降权 0.40→0.30: favorability 映射把主升末段(90)压到40-70,
+                                            // 与艾古"红5主升=最佳买入"矛盾; 让位给更直接的量价确认因子
+        w.put(Factor.CONSOL_ZONE, 0.03);    // 横盘整理: 稀疏事件因子, 作连续权重会拖低多数股票评分
+                                            // 2026-10 升权 0.0→0.03: "得横盘者得天下"是艾古核心, 不能完全不用
         w.put(Factor.HORIZON_DIST, 0.08);    // 地平线距离: 红牌区(>50)=牛市环境更有利
         w.put(Factor.ROADMAP, 0.03);         // 路线图快照: 降为辅助(WAVE_POSITION已覆盖)
         w.put(Factor.ACCUMULATION, 0.03);    // 庄影吸筹: 降权(0.06→0.03, 逆常性总纲 ANOMALY 上位)
@@ -56,11 +59,13 @@ public final class AiguStrategyDef {
                                             // 同口径(指数基准修复后)实验 +44.74% vs +34.46%(+10pp)
         w.put(Factor.REVERSAL, 0.0);         // 反者道之动: 归零(极值反转已由 WAVE_POSITION/MOMENTUM_CLIMAX 覆盖)
         w.put(Factor.PATTERN_123, 0.03);     // 一二三法则: 降权(7浪定位更直接)
-        w.put(Factor.COUNTER_STRIKE, 0.0);  // 多头逆击: 稀疏事件因子, 应作门控而非权重
+        w.put(Factor.COUNTER_STRIKE, 0.0);  // 多头逆击: 稀疏事件因子, 应作门控而非权重（AiguStrategy 买入门控使用）
         w.put(Factor.BEAR_STRIKE, -0.12);    // 空头逆击/杀伤: 走势良好→放量不涨=卖出信号(负向)
-        w.put(Factor.EFFECTIVE_VOLUME, 0.06);// 有效放量: 放量×攻击目标×方向(2026-08 新增,
+        w.put(Factor.EFFECTIVE_VOLUME, 0.08);// 有效放量: 放量×攻击目标×方向(2026-08 新增,
                                             //  区分"歼灭空头的有效放量"与"无端放量不怀好意")
-        w.put(Factor.VOL_PRICE_DIR, 0.09);   // 量价方向（原 VOL_PRICE_DIV 0.05 合并：强度=|DIR-50|×2）
+                                            // 2026-10 升权 0.06→0.08: 艾古核心"有效放量=多头歼灭空头"
+        w.put(Factor.VOL_PRICE_DIR, 0.10);   // 量价方向（原 VOL_PRICE_DIV 0.05 合并：强度=|DIR-50|×2）
+                                            // 2026-10 升权 0.09→0.10: 九宫格量价形态是艾古理论核心
         w.put(Factor.VOL_UNIFORM, 0.0);      // 量均匀度: 统计口径让位 VOLUME_STRUCTURE 形态口径
         w.put(Factor.VOLUME_STRUCTURE, 0.04);// 量K线结构: 量箱体突破+量势健康("量的K线化")
         w.put(Factor.BIDIR_DIVERGE, 0.06);   // 双向背离: 缩量涨→放量跌→止跌=量价最佳配合
