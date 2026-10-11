@@ -80,7 +80,7 @@ public final class AiguStrategy implements TradingStrategy {
     private static final double FUNDAMENTAL_FLOOR = 60;  // 质量底线（艾古不依赖基本面选股，只防踩雷）
                                              // 2026-10 上提 40→60: 原 40 放过未盈利科创板小盘
                                              // (星环科技-U/中巨芯-U/壹网壹创一类), 2026 年震荡中
-                                             // 单笔亏 -29%~-77%; 抬到 60 后剩 11 只, holdCount≤4 仍够用
+                                             // 单笔亏 -29%~-77%; 抬到 60 后与 4 仓策略匹配
 
     private final TradeParams tp;
     private final TimingPolicy timing;
@@ -207,8 +207,16 @@ public final class AiguStrategy implements TradingStrategy {
      *       是因为 40 放过未盈利科创板小盘，2026 年实证单笔亏 -29%~-77%）。</li>
      * </ol>
      *
-     * <p>合取后 4978 只中仅 29 只（0.58%）通过。对 holdCount≤4 的策略，
-     * 29 只候选池足够——宁缺毋滥，凑不齐就不开仓。
+     * <p>合取后 4978 只中仅 11 只（0.22%）通过。对 holdCount≤4 的策略，
+     * 11 只候选池够用——宁缺毋滥，凑不齐就不开仓。
+     *
+     * <p><b>曾试过"双路径确认"（路径B 横盘蓄势 consolZone≥20）并回滚</b>：必要池 39 只
+     * 只用上 11 只看似浪费，但路径B 股票 aiguScore 高达 60-71，在按分排序的
+     * {@code ctx.ranked()} 里挤占前 targetCount×2 个候选位，把已确认的路径A 赢家
+     * 挤出 {@code intent.buys}（实证：大中矿业贡献 +31.6%，占基线总贡献 42%，
+     * 双路径后完全消失；总收益 +67.86% → +28.17%）。
+     * 教训：<b>槽位有限的排序选择里，扩池不是"多给选项"，而是"重排队列"</b>——
+     * 未确认的蓄势票会系统性顶掉已确认的突破票。
      *
      * @param s    候选评分快照
      * @param gate aiguScore 门槛（常态 50，弱势区 55）
