@@ -40,6 +40,12 @@ public class LlmClientDefault implements LlmClient {
     public static final String REPLY_KEY = "reply";
 
     /**
+     * 截断重试的 token 预算上限 — 推理模型（thinking + reasoning_effort=high）把
+     * 预算吃满时逐次翻倍，到该值为止；再大通常已不是推理长度问题。
+     */
+    private static final int TRUNCATION_RETRY_MAX_TOKENS = 32768;
+
+    /**
      * 全局 LLM 并发上限 — 7 分析师并行 + 多请求并发 + 批量重放时防止打满上游配额
      * （429 风暴）。所有 LlmClientDefault 实例共享同一信号量。
      * 可用 {@code LLM_MAX_CONCURRENCY} 调整（默认 8），EnvCascade 三级级联
@@ -164,28 +170,71 @@ public class LlmClientDefault implements LlmClient {
      * 调用一次并取回 content，空内容（推理模型偶发 finish=stop 但无正文）时
      * 带退避重试最多 3 次。仅重试"空内容"——真实 API 错误（401/400/429/5xx）
      * 直接抛出。
+     *
+     * <p><b>截断感知重试</b>：空正文伴随 {@code finish_reason=length}（推理把 token
+     * 预算吃满）时，重发请求把 {@code max_tokens} 翻倍，而不是原样重放——原样重放
+     * 每次都只是再赌一次"这轮推理短一点"，实测 600519 的 PM 终判连赌 3 轮、
+     * 单节点耗时 292s（2026-10-13）。抬升后的请求若不被网关接受（如 400），
+     * 自动退回原始预算再试，不劣于旧行为。
      */
     private String callForContent(String body) throws IOException, InterruptedException {
         IOException last = null;
+        int budget = maxTokens;
+        String current = body;
+        boolean escalated = false;
         for (int attempt = 1; attempt <= 3; attempt++) {
             try {
-                var resp = callRaw(body);
+                var resp = callRaw(current);
                 String content = resp.getString("content");
                 if (content == null || content.isBlank()) {
-                    throw new IOException("LLM returned empty content");
+                    throw new IOException("LLM returned empty content (finish="
+                        + (resp.finishReason() != null ? resp.finishReason() : "?") + ")");
                 }
                 return content;
             } catch (IOException e) {
                 String msg = e.getMessage() != null ? e.getMessage() : "";
-                if (!msg.contains("empty content")) throw e;
+                if (!msg.contains("empty content")) {
+                    // 抬升预算后的请求可能不被网关接受（max_tokens 超上限 → 400）：
+                    // 退回原始预算再试一次，别把"本可成功的调用"变成硬失败。
+                    if (escalated && attempt < 3) {
+                        LOG.warn("escalated request rejected ({}), falling back to max_tokens={}",
+                            msg, maxTokens);
+                        current = body;
+                        escalated = false;
+                        budget = maxTokens;
+                        continue;
+                    }
+                    throw e;
+                }
                 last = e;
                 if (attempt < 3) {
-                    LOG.warn("LLM empty content (attempt {}/3), retrying in {}ms", attempt, 1500L * attempt);
-                    Thread.sleep(1500L * attempt);
+                    if (msg.contains("finish=length") && budget < TRUNCATION_RETRY_MAX_TOKENS) {
+                        budget = Math.min(budget * 2, TRUNCATION_RETRY_MAX_TOKENS);
+                        current = withMaxTokens(body, budget);
+                        escalated = true;
+                        LOG.warn("LLM truncated (finish=length, empty content) — "
+                            + "retrying with max_tokens={} (attempt {}/3)", budget, attempt);
+                    } else {
+                        LOG.warn("LLM empty content (attempt {}/3), retrying in {}ms",
+                            attempt, 1500L * attempt);
+                        Thread.sleep(1500L * attempt);
+                    }
                 }
             }
         }
         throw last;
+    }
+
+    /** 按新的 max_tokens 重建请求体 — 截断重试抬升预算用，其余字段原样保留。 */
+    private String withMaxTokens(String body, int tokens) {
+        try {
+            JsonObject obj = JsonUtils.parseObject(body);
+            obj.put("max_tokens", tokens);
+            return JsonUtils.stringify(obj);
+        } catch (RuntimeException e) {
+            LOG.warn("rebuild body with max_tokens={} failed: {}", tokens, e.getMessage());
+            return body;   // 重建失败 → 退回原样重放（旧行为）
+        }
     }
 
     private Message callRaw(String body) throws IOException, InterruptedException {
@@ -235,7 +284,7 @@ public class LlmClientDefault implements LlmClient {
                 usage != null ? usage.toString() : "?",
                 reasoning != null ? reasoning.length() : -1);
         }
-        return new Message(msg);
+        return new Message(msg, finish);
     }
 
     private static JsonObject parseJsonSafely(String content) {
@@ -306,7 +355,7 @@ public class LlmClientDefault implements LlmClient {
         return out.toString();
     }
 
-    private record Message(JsonObject raw) {
+    private record Message(JsonObject raw, String finishReason) {
         String getString(String key) { return raw != null ? raw.getString(key) : null; }
     }
 
@@ -432,7 +481,12 @@ public class LlmClientDefault implements LlmClient {
                 !baseUrl.isBlank() ? baseUrl : DEFAULT_BASE_URL,
                 backupUrl,
                 !model.isBlank() ? model : DEFAULT_DEEP_MODEL,
-                8192,
+                // 16384：PM 终判的输入上下文可达 2 万字符（~10K prompt tokens），
+                // 叠加 thinking + reasoning_effort=high，8192 会被推理整个吃满 →
+                // finish_reason=length、正文为空，callForContent 只能原样重赌
+                // （600519 实测单节点 292s）。与 FastLlmClient 同源教训；
+                // 仍溢出时由 callForContent 的截断感知重试逐次抬升预算兜底。
+                16384,
                 true
             );
         }

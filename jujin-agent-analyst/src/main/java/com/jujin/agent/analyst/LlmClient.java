@@ -19,7 +19,8 @@ import java.util.Map;
  * <ul>
  *   <li>{@code "fast"} — FastLlmClient（分析师层；预算数值以 LlmClientDefault 常量为准）
  *   <li>{@code "deep"} — DeepLlmClient (manager/plan, 8192 tokens)
- *   <li>{@code "thinking"} — ThinkingLlmClient (PM, 8192、启用 thinking/reasoning)
+ *   <li>{@code "thinking"} — ThinkingLlmClient (PM, 16384、启用 thinking/reasoning；
+ *       空正文伴随 finish=length 时由客户端翻倍预算重发，见 {@code callForContent})
  * </ul>
  *
  * @see LlmClientDefault
