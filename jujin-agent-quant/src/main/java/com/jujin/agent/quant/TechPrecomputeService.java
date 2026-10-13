@@ -142,10 +142,13 @@ public final class TechPrecomputeService {
                     if (writerError.get() != null) return; // 写者已死，快速让路
                     var rows = computeStock(c, tradingDays);
                     try {
-                        if (!queue.offer(rows, 60, java.util.concurrent.TimeUnit.SECONDS)) {
-                            writerError.compareAndSet(null, new IllegalStateException(
-                                "tech writer queue stalled (>60s) — writer died?"));
-                            return;
+                        // 队列满时背压（writer 慢则计算端阻塞，内存不会堆积）——与策略因子侧
+                        // (FactorPrecomputeService) 同款语义：只有 writer 真死（writerError
+                        // 已置位）才放弃本股结果。旧实现单次 offer 只等 60s 就判定 writer
+                        // 死亡并中止整批，而 H2 MERGE 的 UPDATE 路径（表内已有大量行时）
+                        // 单批耗时即可数分钟——误把"慢"当"死"，批次永远跑不完。
+                        while (!queue.offer(rows, 2, java.util.concurrent.TimeUnit.SECONDS)) {
+                            if (writerError.get() != null) return;
                         }
                     } catch (InterruptedException e) {
                         Thread.currentThread().interrupt();
@@ -165,8 +168,8 @@ public final class TechPrecomputeService {
 
         // 全部计算完成 → 通知 writer 收尾并等待落盘完成（有界）
         try {
-            if (writerError.get() == null) {
-                queue.offer(POISON, 60, java.util.concurrent.TimeUnit.SECONDS);
+            while (writerError.get() == null) {
+                if (queue.offer(POISON, 2, java.util.concurrent.TimeUnit.SECONDS)) break;
             }
             writer.join();
         } catch (InterruptedException e) {
