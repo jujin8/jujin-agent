@@ -47,6 +47,7 @@ public final class BaiduKLineClient {
             .timeout(Duration.ofSeconds(10))
             .header("Accept", "application/vnd.finance-web.v1+json")
             .header("Referer", "https://gushitong.baidu.com/")
+            .header("User-Agent", DataUtils.UA)   // 与其他行情客户端一致；缺 UA 更易触发风控
             .GET().build();
         var resp = HttpExecutor.send(req, HttpResponse.BodyHandlers.ofString());
         return parse(resp.body());

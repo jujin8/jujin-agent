@@ -1,5 +1,6 @@
 package com.jujin.agent.data;
 
+import com.jujin.freeway.commons.json.JsonArray;
 import com.jujin.freeway.commons.json.JsonObject;
 import com.jujin.freeway.commons.json.JsonUtils;
 import com.jujin.freeway.ioc.annotation.Inject;
@@ -16,6 +17,9 @@ import java.time.Duration;
  * Zero auth required. Follows the same HTTP pattern as NewsClient and quote clients.
  */
 public final class FundFlowClient {
+
+    private static final org.slf4j.Logger LOG =
+        org.slf4j.LoggerFactory.getLogger(FundFlowClient.class);
 
     private static final String FUND_FLOW_API =
         "https://push2.eastmoney.com/api/qt/stock/fflow/daykline/get";
@@ -34,14 +38,20 @@ public final class FundFlowClient {
         this.emLimiter = emLimiter;
     }
 
-    /** Structured fund flow + northbound data for a CN stock. */
+    /**
+     * Structured fund flow data for a CN stock.
+     *
+     * <p>字段不含北向资金：2024-08 起交易所停止披露北向实时/个股净买入，
+     * 东财 {@code kamt.kline} 只返回当日且各序列恒为 0.00（假零，比缺数据
+     * 更糟——会让 LLM 解读成"今日北向净流入 0 亿"）。个股北向字段与"市场
+     * 北向"展示已一并移除，见 {@link #format}。
+     */
     public record FundFlowData(
         String code,
         String name,
         BigDecimal curPrice,         // 现价
         BigDecimal mainFlow,          // 主力净流入(亿), positive=流入
         String mainDirection,         // 主力流入 / 主力流出 / 无明显信号
-        BigDecimal northbound,       // 北向资金净买入(亿)
         BigDecimal totalShares,       // 总股本(亿股)
         BigDecimal turnover,          // 换手率(%)
         BigDecimal changePct          // 涨跌幅(%)
@@ -101,7 +111,7 @@ public final class FundFlowClient {
             BigDecimal mainFlow = r0 != null ? new BigDecimal(r0).divide(new BigDecimal("100000000"), 2, RoundingMode.HALF_UP) : BigDecimal.ZERO;
             String direction = mainFlow.compareTo(BigDecimal.ZERO) > 0 ? "主力流入"
                 : mainFlow.compareTo(BigDecimal.ZERO) < 0 ? "主力流出" : "无明显信号";
-            return new FundFlowData(code, null, null, mainFlow, direction, null, null, null, null);
+            return new FundFlowData(code, null, null, mainFlow, direction, null, null, null);
         } catch (Exception e) { return null; }
     }
 
@@ -129,11 +139,23 @@ public final class FundFlowClient {
         else direction = "无明显信号";
 
         return new FundFlowData(stockCode, stockName, null, mainFlow, direction,
-            null, null, null, null);
+            null, null, null);
     }
 
     /**
      * Fetch daily northbound flow summary (沪股通 + 深股通 net inflow).
+     *
+     * <p><b>2026-10 起实测恒为假零</b>：交易所自 2024-08 停止披露北向实时/个股
+     * 净买入后，该接口只返回当日一天且 {@code hk2sh}/{@code hk2sz} 净额恒为
+     * {@code 0.00}（无任何历史）。旧实现把 0 当合法返回值往下传，
+     * {@link #format} 于是输出"市场北向资金: 0.0亿"——LLM 会据此判断
+     * "今日北向零流入"，是比缺数据更糟的假信号。
+     *
+     * <p>故检测到"全序列净额为 0"即判定上游停更，返回 {@code null}（不可用），
+     * 由 {@link #format} 输出显式不可用说明。真出现"两市北向恰好同时为零"
+     * 的机率可忽略——那种日子也没有信息量。
+     *
+     * @return 两市当日净流入合计（亿元）；上游不可用时 {@code null}
      */
     public BigDecimal fetchNorthboundNet() throws IOException, InterruptedException {
         String url = NORTHBOUND_API +
@@ -155,22 +177,47 @@ public final class FundFlowClient {
         if (data == null) return null;
 
         // hk2sh: ["date,net_sh,balance_sh,accum_sh"]
-        var sh = data.getArray("hk2sh");
-        var sz = data.getArray("hk2sz");
-        BigDecimal net = BigDecimal.ZERO;
-        if (sh != null && sh.size() > 0) {
-            String[] parts = sh.getString(0).split(",");
-            if (parts.length >= 2) net = net.add(bd(parts[1]));
-        }
-        if (sz != null && sz.size() > 0) {
-            String[] parts = sz.getString(0).split(",");
-            if (parts.length >= 2) net = net.add(bd(parts[1]));
+        return marketNet(data.getArray("hk2sh"), data.getArray("hk2sz"));
+    }
+
+    /**
+     * 由两序列算两市当日北向净额（亿元）。
+     *
+     * <p>抽出来是为了把"停更判定"与 HTTP 分离——可直接测：
+     * 上游停更时两序列净额恒为 0.00，这里判 {@code null}（不可用），
+     * 而不是把假零当数据往下传。真实"两市恰好同时为零"的机率可忽略，
+     * 且那种日子也没有信息量。
+     */
+    static BigDecimal marketNet(JsonArray sh, JsonArray sz) {
+        BigDecimal shNet = seriesNet(sh);
+        BigDecimal szNet = seriesNet(sz);
+        if (shNet == null && szNet == null) return null;   // 上游无数据
+        BigDecimal net = (shNet != null ? shNet : BigDecimal.ZERO)
+            .add(szNet != null ? szNet : BigDecimal.ZERO);
+        if (net.signum() == 0) {
+            LOG.debug("northbound feed returned all-zero nets — treating as unavailable");
+            return null;
         }
         // Convert from 元 to 亿
         return net.divide(new BigDecimal("100000000"), 2, RoundingMode.HALF_UP);
     }
 
-    /** Format fund flow data as structured text for LLM consumption. */
+    /** 取序列首行净额（元）；空序列/缺列/非数字返回 null。包内可见供测试直接调用。 */
+    static BigDecimal seriesNet(JsonArray series) {
+        if (series == null || series.size() == 0) return null;
+        String[] parts = series.getString(0).split(",");
+        if (parts.length < 2) return null;
+        if (parts[1].isBlank() || "-".equals(parts[1])) return null;
+        try { return new BigDecimal(parts[1]); } catch (NumberFormatException e) { return null; }
+    }
+
+    /**
+     * Format fund flow data as structured text for LLM consumption.
+     *
+     * <p>{@code northboundMarket == null} 时输出<b>显式不可用</b>而非省略该行：
+     * 省略会让 LLM 无从判断"没数据"还是"没这项"，显式说明才能让它
+     * 不去基于不存在的北向信号做推理。
+     */
     public static String format(FundFlowData d, BigDecimal northboundMarket) {
         if (d == null) return "资金流向数据暂不可用。";
         StringBuilder sb = new StringBuilder();
@@ -180,12 +227,10 @@ public final class FundFlowClient {
         if (d.mainDirection() != null) sb.append("  主力方向: ").append(d.mainDirection()).append("\n");
         if (d.turnover() != null) sb.append("  换手率: ").append(d.turnover()).append("%\n");
         if (d.changePct() != null) sb.append("  涨跌幅: ").append(d.changePct()).append("%\n");
-        if (d.northbound() != null) sb.append("  北向资金(个股): ").append(d.northbound()).append("亿\n");
         if (d.totalShares() != null) sb.append("  总股本: ").append(d.totalShares()).append("亿股\n");
-        if (northboundMarket != null) {
-            sb.append("\n市场北向资金（沪股通+深股通当日净流入）:\n");
-            sb.append("  ").append(northboundMarket).append("亿\n");
-        }
+        sb.append("\n市场北向资金: 不可用")
+          .append("（交易所 2024-08 起停止披露北向实时/个股净买入，上游仅返回恒零值，")
+          .append("不可作为信号；请改用主力资金流/龙虎榜/两融判断资金面）\n");
         return sb.toString();
     }
 

@@ -85,6 +85,23 @@ public final class DataServiceImpl implements DataService {
     }
 
     /**
+     * 只取稳定参考数据（交易所/板块/地区），<b>不含行业与概念标签</b>。
+     *
+     * <p>回测/历史诊断（asOfDate 非空）专用：行业与概念是<b>当前</b>快照
+     * （Fuyao 无历史序列），注入历史日期的 prompt 等于把今天的分类答案
+     * 递给过去的分析师——典型前视偏差。金融数据里 board/area 是挂牌属性
+     * （一次性、不变），可安全用于任何日期；industry/conceptTags 会随申万
+     * 重分类与题材轮转变化，必须省略而不是猜。
+     *
+     * <p>与 {@link LocalDataStore} 在回放模式禁用 live fetch 同源：没有 asOf
+     * 数据源就不给数据，比给错数据好。要还原该维度需接入申万行业变迁史
+     * （历史行业归属 + 生效日期）后方可按 asOfDate 解析。
+     */
+    public StockInfo getStockInfoStable(StockIdentity stock) {
+        return stockInfoIndex.getCore(stock);
+    }
+
+    /**
      * 获取富化后的 StockInfo（含行业和概念标签）。
      * 触发 FuyaoClient API 调用（如缓存未命中）。结果持久化并缓存。
      */

@@ -72,7 +72,12 @@ public final class DataAssembler {
             var bars = btDate != null
                 ? klineRepo.query(code, market, btDate.minusDays(250), btDate)
                 : dataService.getKLine(identity);
-            CollectOutput.putBars(ctx, name, identity, dataService.getStockInfo(identity), bars);
+            // asOf 前视防护：回放模式只注入稳定参考数据（交易所/板块/地区），
+            // 省略行业/概念——它们是"今天"的快照，没有历史序列。
+            var info = btDate != null
+                ? dataService.getStockInfoStable(identity)
+                : dataService.getStockInfo(identity);
+            CollectOutput.putBars(ctx, name, identity, info, bars);
 
             if (btDate == null) {
                 try {

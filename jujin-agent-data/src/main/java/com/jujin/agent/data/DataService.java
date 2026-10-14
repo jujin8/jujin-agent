@@ -24,6 +24,12 @@ public interface DataService {
     /** 获取股票元信息（板块、行业、概念标签）。 */
     StockInfo getStockInfo(StockIdentity stock);
 
+    /**
+     * 只取稳定参考数据（交易所/板块/地区），不含行业与概念 — 回测/历史诊断用，
+     * 避免把"今天"的分类快照注入历史日期（前视偏差）。见实现类 javadoc。
+     */
+    StockInfo getStockInfoStable(StockIdentity stock);
+
     /** 补全股票元信息（含 Fuyao 数据）。 */
     StockInfo enrichStockInfo(StockIdentity stock);
 
