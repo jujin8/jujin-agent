@@ -35,6 +35,9 @@ public final class AnalystHotMoney extends AnalystPreSearch {
     @Override protected List<DataSpec> dataSpecs() {
         return List.of(
             DataSpec.of(DataTopic.FUND_FLOW, DataSpec.Freshness.INTRADAY),
+            // 两融：北向停披后杠杆资金的唯一结构化口径。DAILY 而非 INTRADAY —
+            // 两融盘后更新，盘中反复拉只是拿同一份数据。
+            DataSpec.of(DataTopic.MARGIN, DataSpec.Freshness.DAILY),
             DataSpec.of(DataTopic.NEWS, DataSpec.Freshness.DAILY),
             DataSpec.of(DataTopic.SIGNALS, DataSpec.Freshness.DAILY));
     }
@@ -58,10 +61,19 @@ public final class AnalystHotMoney extends AnalystPreSearch {
                 context.append(item.toFormattedText()).append("\n\n");
         }
 
-        var newsItems = filterByCode(
+        // 两融（get(1)）— 杠杆资金的唯一结构化口径，紧邻资金流向呈现
+        var marginItems = filterByCode(
             requireStore(session, store).query(session, dataSpecs().get(1)), code);
-        var ctxItems2 = filterByCode(
+        if (!marginItems.isEmpty()) {
+            context.append("=== 融资融券 (结构化数据) ===\n");
+            for (var item : marginItems)
+                context.append(item.toFormattedText()).append("\n\n");
+        }
+
+        var newsItems = filterByCode(
             requireStore(session, store).query(session, dataSpecs().get(2)), code);
+        var ctxItems2 = filterByCode(
+            requireStore(session, store).query(session, dataSpecs().get(3)), code);
         var combined = new ArrayList<DataItem>();
         combined.addAll(newsItems);
         combined.addAll(ctxItems2);
@@ -74,14 +86,14 @@ public final class AnalystHotMoney extends AnalystPreSearch {
                     .append(item.content()).append("\n\n"));
         }
 
-        context.append("[你的任务：从资金面角度分析，关注主力资金、游资、北向资金动向。"
-            + "追踪热点概念和板块轮动信号。]\n");
+        context.append("[你的任务：从资金面角度分析，关注主力资金、游资动向、融资融券杠杆变化。"
+            + "追踪热点概念和板块轮动信号。北向资金自 2024-08 起停止披露，不要基于北向做判断。]\n");
 
         return context.toString();
     }
 
-    @Override protected String preSearchQuery1() { return "龙虎榜 北向资金 主力资金 游资 成交量"; }
-    @Override protected String preSearchQuery2() { return "资金流向 板块轮动 主力净流入"; }
+    @Override protected String preSearchQuery1() { return "龙虎榜 主力资金 游资 融资融券 成交量"; }
+    @Override protected String preSearchQuery2() { return "资金流向 板块轮动 主力净流入 两融余额"; }
 
     @Override
     protected String prompt(Market m) {
