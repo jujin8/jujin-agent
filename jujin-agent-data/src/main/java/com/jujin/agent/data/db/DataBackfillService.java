@@ -62,6 +62,7 @@ public final class DataBackfillService {
     private final ConsensusCache consensusCache;
     private final ConsensusCollector consensusCollector;
     private final MarginCollector marginCollector;
+    private final AdjFactorRebuildService adjFactorRebuild;
     private final Path progressFile;
 
     private final AtomicBoolean running = new AtomicBoolean(false);
@@ -88,7 +89,8 @@ public final class DataBackfillService {
             AnnouncementsCache announcementsCache,
             ConsensusCache consensusCache,
             ConsensusCollector consensusCollector,
-            MarginCollector marginCollector) {
+            MarginCollector marginCollector,
+            AdjFactorRebuildService adjFactorRebuild) {
         this.stockInfoIndex = stockInfoIndex;
         this.stockInfoEnricher = stockInfoEnricher;
         this.klineStore = klineStore;
@@ -106,6 +108,7 @@ public final class DataBackfillService {
         this.consensusCache = consensusCache;
         this.consensusCollector = consensusCollector;
         this.marginCollector = marginCollector;
+        this.adjFactorRebuild = adjFactorRebuild;
         this.progressFile = appDir.resolve(StoragePaths.RUNTIME_BACKFILL);
     }
 
@@ -187,6 +190,7 @@ public final class DataBackfillService {
         runPhaseIfRequested(phases, progress, "fundflow", allCodes, this::backfillFundFlow, "资金流");
         runPhaseIfRequested(phases, progress, "announcements", allCodes, this::backfillAnnouncements, "公告");
         runPhaseIfRequested(phases, progress, "margin", allCodes, this::backfillMargin, "融资融券");
+        runPhaseIfRequested(phases, progress, "adjfactor", allCodes, this::backfillAdjFactor, "复权因子重推");
 
         progress.status = cancelled ? "cancelled" : "completed";
         progress.completedAt = Instant.now().toString();
@@ -463,6 +467,16 @@ public final class DataBackfillService {
      */
     private void backfillMargin(String code) {
         marginCollector.collect(code);
+    }
+
+    /**
+     * 复权因子重推 — 东财事件全集 × 腾讯幅度合并，覆盖旧的纯东财推导。
+     *
+     * <p>幂等：推导结果与现存储一致时不动。跑完后历史前复权价会变，
+     * 需重跑一次因子预计算（且不可与重推前的回测数字直接对比）。
+     */
+    private void backfillAdjFactor(String code) {
+        adjFactorRebuild.rebuildOne(code);
     }
 
     // ═══════════════════════════════════════════════════════════════

@@ -56,6 +56,22 @@ public class LlmClientDefault implements LlmClient {
             Integer::parseInt);
     private static final java.util.concurrent.Semaphore GLOBAL_CONCURRENCY = createGlobalSemaphore();
 
+    /**
+     * keep-alive 空闲超时（秒）— JDK HttpClient 连接池属性，必须在任何 HttpClient
+     * 构建<b>之前</b>设置才生效。短超时让空闲连接及时关闭，从根上减少"半死连接"
+     * 被复用的概率（默认 1200s 太长：诊股间隔几分钟就会踩中服务端 idle 关闭）。
+     */
+    private static final int KEEPALIVE_SECONDS = 30;
+
+    /** 我们自己的发送 deadline（秒）— 兜底 HttpRequest.timeout 不触发的路径。 */
+    private static final int SEND_DEADLINE_SECONDS = 150;
+
+    static {
+        // HttpClient 属性在 client 构建时读取；本类 static init 早于任何实例化
+        System.setProperty("jdk.httpclient.keepalive.timeout", String.valueOf(KEEPALIVE_SECONDS));
+        System.setProperty("jdk.httpclient.keepalive.timeout.h", String.valueOf(KEEPALIVE_SECONDS));
+    }
+
     private static java.util.concurrent.Semaphore createGlobalSemaphore() {
         int permits;
         try {
@@ -70,7 +86,7 @@ public class LlmClientDefault implements LlmClient {
     private final String apiKey, baseUrl, backupUrl, model;
     private final int maxTokens;
     private final boolean thinking;
-    private final HttpClient http;
+    private volatile HttpClient http;
 
     public LlmClientDefault(String apiKey, String baseUrl, String model, int maxTokens) {
         this(apiKey, baseUrl, null, model, maxTokens, false);
@@ -243,16 +259,42 @@ public class LlmClientDefault implements LlmClient {
             try {
                 return callRawAt(baseUrl, body);
             } catch (IOException primary) {
+                // 连接级失败（超时/半死连接/IO 中断）→ 先重建 client 丢掉连接池里的
+                // 坏连接，再走备份网关。不做这步，重试仍从同一坏池取连接，表现为
+                // "每次重试都挂满 deadline"（2026-10-15 实测）。
+                if (isConnectionLevel(primary)) rebuildClient();
                 // 故障转移：主网关失败（网络/超时/5xx/429）→ 备份网关重试一次。
                 // 修复：LLM_BACKUP_URL 此前只存不用（文档宣称的故障转移从未生效）。
                 if (backupUrl == null || backupUrl.isBlank()) throw primary;
                 LOG.warn("LLM primary {} failed ({}), failing over to backup {}",
                     baseUrl, primary.getMessage(), backupUrl);
-                return callRawAt(backupUrl, body);
+                try {
+                    return callRawAt(backupUrl, body);
+                } catch (IOException backup) {
+                    if (isConnectionLevel(backup)) rebuildClient();
+                    throw backup;
+                }
             }
         } finally {
             GLOBAL_CONCURRENCY.release();
         }
+    }
+
+    /** 连接级失败（区别于 API 返回非 200）— 这类失败重建 client 才有意义。 */
+    private static boolean isConnectionLevel(IOException e) {
+        String m = String.valueOf(e.getMessage()).toLowerCase(java.util.Locale.ROOT);
+        return m.contains("deadline exceeded") || m.contains("timed out")
+            || m.contains("timeout") || m.contains("connection") || m.contains("reset")
+            || m.contains("closed") || m.contains("i/o");
+    }
+
+    /** 丢弃当前 HttpClient 及其连接池（半死连接的唯一出路）。 */
+    private synchronized void rebuildClient() {
+        try { http.close(); } catch (Exception ignored) {}
+        http = HttpClient.newBuilder()
+            .connectTimeout(Duration.ofSeconds(30))
+            .build();
+        LOG.warn("LLM HttpClient rebuilt — dropped stale pooled connections");
     }
 
     /** 对指定网关执行一次 /chat/completions 调用。 */
@@ -264,7 +306,23 @@ public class LlmClientDefault implements LlmClient {
             .timeout(Duration.ofSeconds(120))
             .POST(HttpRequest.BodyPublishers.ofString(body))
             .build();
-        var resp = http.send(req, HttpResponse.BodyHandlers.ofString());
+        // 自己的 deadline：实测 JDK HttpClient 在连接池里的 keep-alive 连接被服务端
+        // 关闭后，会把请求写进半死 socket 并永久等待——HttpRequest.timeout 在该路径
+        // 下不触发（表现为"服务活着但所有 LLM 调用挂死"，2026-10-15 实测两次）。
+        // sendAsync + orTimeout 至少保证调用方能拿到异常走重试/换网关。
+        HttpResponse<String> resp;
+        try {
+            resp = http.sendAsync(req, HttpResponse.BodyHandlers.ofString())
+                .orTimeout(SEND_DEADLINE_SECONDS, java.util.concurrent.TimeUnit.SECONDS)
+                .join();
+        } catch (java.util.concurrent.CompletionException ce) {
+            Throwable cause = ce.getCause() != null ? ce.getCause() : ce;
+            if (cause instanceof java.util.concurrent.TimeoutException) {
+                throw new IOException("LLM request deadline exceeded (" + SEND_DEADLINE_SECONDS + "s) — stale connection?", cause);
+            }
+            if (cause instanceof IOException ioe) throw ioe;
+            throw new IOException("LLM request failed: " + cause, cause);
+        }
         if (resp.statusCode() != 200) throw new IOException(
             "LLM API error " + resp.statusCode() + ": " + resp.body().substring(0, Math.min(500, resp.body().length())));
         JsonObject json = JsonUtils.parseObject(resp.body());

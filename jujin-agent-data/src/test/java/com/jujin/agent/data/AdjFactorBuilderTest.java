@@ -1,0 +1,127 @@
+package com.jujin.agent.data;
+
+import com.jujin.agent.data.db.AdjFactorStore;
+import com.jujin.agent.data.db.KlineStore;
+import org.junit.jupiter.api.Test;
+
+import java.math.BigDecimal;
+import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.List;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+/**
+ * 复权因子合并推导的纯逻辑回归 — 以宁德时代 2024-04-30 事件的真实现场为 fixture。
+ *
+ * <p>现场数据（实测 2026-10）：
+ * <ul>
+ *   <li>东财分红记录：2024-04-30「10派20.11元」→ 每股派息 2.011，无送转；
+ *       除权日前（2024-04-29）真实收盘 209.63 → 旧公式倍率 1.009687</li>
+ *   <li>腾讯/新浪前复权序列在同事件隐含倍率 1.023722 / 1.024509</li>
+ *   <li>两源在更早的 2023-04-26 事件上一致（倍率 1.8120）</li>
+ * </ul>
+ * 合并规则：腾讯能检测到的事件用腾讯倍率，东财记录只补腾讯漏掉的小事件。
+ */
+class AdjFactorBuilderTest {
+
+    /** 腾讯累计因子点：2023-04-26 事件后 C=1.8120；2024-04-30 事件后 C×1.023722。 */
+    private static final double TEN_C2023 = 1.8120;
+    private static final double TEN_2024_MULT = 1.023722;
+    private static final double TEN_C2024 = TEN_C2023 * TEN_2024_MULT;
+
+    private static List<AdjFactorStore.FactorPoint> tencentPts() {
+        return List.of(
+            new AdjFactorStore.FactorPoint(LocalDate.of(2023, 4, 26), TEN_C2023),
+            new AdjFactorStore.FactorPoint(LocalDate.of(2024, 4, 30), TEN_C2024));
+    }
+
+    /** 东财事件：2024-04-30 每股派息 2.011（=20.11/10），无送转。 */
+    private static EastMoneyDividendClient.DividendRecord div10派20() {
+        return new EastMoneyDividendClient.DividendRecord(
+            LocalDate.of(2024, 4, 30), 0, 0, 2.011);
+    }
+
+    /** 真实价日 K 线：除权日前一交易日收盘 209.63（另可按需加）。 */
+    private static List<KLineBar> bars(LocalDate... extraDates) {
+        var list = new ArrayList<KLineBar>();
+        list.add(bar(LocalDate.of(2024, 4, 29), 209.63));
+        for (LocalDate d : extraDates) list.add(bar(d, 209.63));
+        return list;
+    }
+
+    private static KLineBar bar(LocalDate d, double close) {
+        var p = BigDecimal.valueOf(close);
+        return new KlineStore.Bar(d, p, p, p, p, 1000L, BigDecimal.ONE);
+    }
+
+    @Test
+    void tencentMagnitudeWinsWhenEventIsDetectable() {
+        var pts = AdjFactorBuilder.build(List.of(div10派20()), bars(), tencentPts());
+        assertEquals(1, pts.size(), "只有一个事件");
+        assertEquals(LocalDate.of(2024, 4, 30), pts.get(0).date());
+        // 倍率取腾讯的 1.023722（与新浪 1.0245 一致），而非东财自算的 1.009687
+        assertEquals(TEN_2024_MULT, pts.get(0).factor(), 1e-6);
+    }
+
+    @Test
+    void eastMoneyFillsEventsTencentCannotSee() {
+        // 2024-07-01 小额派息（每股 0.5，占价 ~0.24%）— 腾讯跳变检测不到，必须用东财公式
+        var divs = List.of(
+            div10派20(),
+            new EastMoneyDividendClient.DividendRecord(LocalDate.of(2024, 7, 1), 0, 0, 0.5));
+        var pts = AdjFactorBuilder.build(divs, bars(LocalDate.of(2024, 6, 28)), tencentPts());
+        assertEquals(2, pts.size(), "两个事件都要保留");
+        // 按日期升序：先 04-30（腾讯倍率），后 07-01（东财公式，倍率累计在前者之上）
+        assertEquals(LocalDate.of(2024, 4, 30), pts.get(0).date());
+        assertEquals(TEN_2024_MULT, pts.get(0).factor(), 1e-6);
+        assertEquals(LocalDate.of(2024, 7, 1), pts.get(1).date());
+        double smallMult = 209.63 / (209.63 - 0.5);
+        assertEquals(TEN_2024_MULT * smallMult, pts.get(1).factor(), 1e-6);
+    }
+
+    @Test
+    void eastMoneyOnlyEventFallsBackToOwnFormula() {
+        // 腾讯完全检测不到 → 退化为东财公式，与旧实现等价（回归兼容）
+        var pts = AdjFactorBuilder.build(List.of(div10派20()), bars(), List.of());
+        assertEquals(1, pts.size());
+        assertEquals(209.63 / (209.63 - 2.011), pts.get(0).factor(), 1e-9);
+    }
+
+    @Test
+    void twoEastMoneyEventsInOneTencentIntervalCountOnce() {
+        // 同一腾讯区间内的两个东财事件：区间倍率只计一次，第二个记 1.0（防重复调整）
+        var divs = List.of(
+            div10派20(),
+            new EastMoneyDividendClient.DividendRecord(LocalDate.of(2024, 5, 2), 0, 0, 1.0));
+        var pts = AdjFactorBuilder.build(divs, bars(), tencentPts());
+        assertEquals(1, pts.size(), "区间倍率覆盖两个事件");
+        assertEquals(TEN_2024_MULT, pts.get(0).factor(), 1e-6);
+    }
+
+    @Test
+    void tencentOnlyEventIsNotDropped() {
+        // 东财漏记、腾讯检测到的事件必须保留，否则复权序列断裂
+        var pts = AdjFactorBuilder.build(new ArrayList<>(), bars(), tencentPts());
+        assertEquals(1, pts.size());
+        // 事件日 = 新因子生效的那个腾讯点（2024-04-30），倍率 = 区间倍率
+        assertEquals(LocalDate.of(2024, 4, 30), pts.get(0).date());
+        assertEquals(TEN_2024_MULT, pts.get(0).factor(), 1e-6);
+    }
+
+    @Test
+    void noEventsNoPoints() {
+        assertTrue(AdjFactorBuilder.build(List.of(), List.of(), List.of()).isEmpty());
+        // 只有腾讯源：产出其区间倍率（1 个可算区间）
+        assertEquals(1, AdjFactorBuilder.build(List.of(), List.of(), tencentPts()).size());
+    }
+
+    @Test
+    void dividendWithoutPreCloseIsSkipped() {
+        // 除权日前后都取不到收盘价（新上市/长期停牌）→ 该事件跳过，不产出错误倍率
+        var divs = List.of(
+            new EastMoneyDividendClient.DividendRecord(LocalDate.of(2024, 3, 1), 0, 0, 1.0));
+        var pts = AdjFactorBuilder.build(divs, List.<KLineBar>of(), List.of());
+        assertTrue(pts.isEmpty(), "取不到前收盘价时必须跳过而非瞎算");
+    }
+}

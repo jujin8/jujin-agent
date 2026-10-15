@@ -116,6 +116,7 @@ public final class DataModule implements ModuleEx {
         b.bind(MarginCollector.class).to(MarginCollector.class);
         b.bind(SinaAdjFactorClient.class).to(SinaAdjFactorClient.class);
         b.bind(AdjFactorValidator.class).to(AdjFactorValidator.class);
+        b.bind(AdjFactorRebuildService.class).to(AdjFactorRebuildService.class);
         b.bind(DabanClient.class).to(DabanClient.class);
         b.bind(HotStocksClient.class).to(HotStocksClient.class);
         b.bind(SignalDataClient.class).to(SignalDataClient.class);
