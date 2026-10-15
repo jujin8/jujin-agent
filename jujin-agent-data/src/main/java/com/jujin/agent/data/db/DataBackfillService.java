@@ -59,6 +59,9 @@ public final class DataBackfillService {
     private final FinDataStore finDataStore;
     private final FundFlowCache fundFlowCache;
     private final AnnouncementsCache announcementsCache;
+    private final ConsensusCache consensusCache;
+    private final ConsensusCollector consensusCollector;
+    private final MarginCollector marginCollector;
     private final Path progressFile;
 
     private final AtomicBoolean running = new AtomicBoolean(false);
@@ -82,7 +85,10 @@ public final class DataBackfillService {
             NewsCache newsCache,
             FinDataStore finDataStore,
             FundFlowCache fundFlowCache,
-            AnnouncementsCache announcementsCache) {
+            AnnouncementsCache announcementsCache,
+            ConsensusCache consensusCache,
+            ConsensusCollector consensusCollector,
+            MarginCollector marginCollector) {
         this.stockInfoIndex = stockInfoIndex;
         this.stockInfoEnricher = stockInfoEnricher;
         this.klineStore = klineStore;
@@ -97,6 +103,9 @@ public final class DataBackfillService {
         this.finDataStore = finDataStore;
         this.fundFlowCache = fundFlowCache;
         this.announcementsCache = announcementsCache;
+        this.consensusCache = consensusCache;
+        this.consensusCollector = consensusCollector;
+        this.marginCollector = marginCollector;
         this.progressFile = appDir.resolve(StoragePaths.RUNTIME_BACKFILL);
     }
 
@@ -174,8 +183,10 @@ public final class DataBackfillService {
         runPhaseIfRequested(phases, progress, "kline_monthly", allCodes, this::backfillKLineMonthly, "K线月线");
         runPhaseIfRequested(phases, progress, "fundamentals", allCodes, this::backfillFundamentals, "基本面");
         runPhaseIfRequested(phases, progress, "news", allCodes, this::backfillNews, "新闻");
+        runPhaseIfRequested(phases, progress, "consensus", allCodes, this::backfillConsensus, "一致预期");
         runPhaseIfRequested(phases, progress, "fundflow", allCodes, this::backfillFundFlow, "资金流");
         runPhaseIfRequested(phases, progress, "announcements", allCodes, this::backfillAnnouncements, "公告");
+        runPhaseIfRequested(phases, progress, "margin", allCodes, this::backfillMargin, "融资融券");
 
         progress.status = cancelled ? "cancelled" : "completed";
         progress.completedAt = Instant.now().toString();
@@ -424,12 +435,34 @@ public final class DataBackfillService {
         dataFeed.collect(DataTopic.FUND_FLOW, code, Market.CN);
     }
 
+    /**
+     * 一致预期 — 机构 EPS/PE/PEG 一致预测。
+     *
+     * <p>stale 判活用 7 天（不是 1 天）：盈利预测随研报发布调整，节奏是周级，
+     * 按日重拉只是重复拿到同一份预测。历史修正序列由调度任务按周补齐。
+     */
+    private void backfillConsensus(String code) throws Exception {
+        var last = consensusCache.latestDate(code);
+        if (last.isPresent() && !last.get().isBefore(LocalDate.now().minusDays(7))) return;
+        consensusCollector.collect(code);
+    }
+
     private void backfillAnnouncements(String code) throws Exception {
         if (sinceDate != null) {
             var earliest = announcementsCache.earliestDate(code);
             if (earliest.isPresent() && !earliest.get().isAfter(sinceDate)) return;
         }
         dataFeed.collect(DataTopic.POLICY, code, Market.CN);
+    }
+
+    /**
+     * 融资融券 — 增量落盘（无本地数据的股票首次拉近 60 个自然日）。
+     *
+     * <p>两融是日频数据，因此回填不做"新鲜度跳过"：每次执行都把上游新行补进来，
+     * 历史深度由首次全量建立。上游一次返回近 60 日，攒历史的同时覆盖近期修正。
+     */
+    private void backfillMargin(String code) {
+        marginCollector.collect(code);
     }
 
     // ═══════════════════════════════════════════════════════════════

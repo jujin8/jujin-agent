@@ -14,6 +14,7 @@ import java.nio.file.Path;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 
 /**
  * Date-keyed analyst consensus cache (一致预期).
@@ -83,6 +84,74 @@ public final class ConsensusCache extends JsonlCacheBase {
         }
         return results;
     }
+
+    /**
+     * 结构化读取 — 截至 {@code asOf}（含）的全部一致预期快照，按采集日升序。
+     *
+     * <p>与 {@link #query}（给人看的格式化文本）不同，本方法给因子引擎消费：
+     * 每个 {@link Snapshot} 带采集日，调用方按"每个 fiscalYear 取最新一条"
+     * 即可得到 asOf 时点的预期快照——同一文件里同一天可能有多条采集记录，
+     * 时序语义由 date 承载，不做聚合。
+     *
+     * <p>无 asOf 数据源的因子（如"预期修正"= EPS 预测 20 日变化）依赖本方法的
+     * 日期序列，因此采集必须按日连续（见 ConsensusCollector / 调度任务）。
+     */
+    public List<Snapshot> querySnapshots(String code, LocalDate asOf) {
+        var out = new ArrayList<Snapshot>();
+        Path f = file(code);
+        if (!Files.exists(f)) return out;
+        try (var lines = Files.lines(f)) {
+            var it = lines.iterator();
+            while (it.hasNext()) {
+                String line = it.next().strip();
+                if (line.isBlank()) continue;
+                try {
+                    JsonObject obj = JsonUtils.parseObject(line);
+                    if (obj == null) continue;
+                    String ds = obj.getString("date");
+                    if (ds == null || LocalDate.parse(ds).isAfter(asOf)) continue;
+                    out.add(new Snapshot(
+                        LocalDate.parse(ds),
+                        obj.getString("fiscalYear"),
+                        obj.getInt("analystCount") != null ? obj.getInt("analystCount") : 0,
+                        obj.getBigDecimal("eps") != null ? obj.getBigDecimal("eps").doubleValue() : null,
+                        obj.getBigDecimal("pe") != null ? obj.getBigDecimal("pe").doubleValue() : null,
+                        obj.getBigDecimal("peg") != null ? obj.getBigDecimal("peg").doubleValue() : null));
+                } catch (Exception ignored) {}
+            }
+        } catch (IOException e) {
+            LOG.warn("ConsensusCache querySnapshots failed for {}: {}", code, e.getMessage());
+        }
+        out.sort(java.util.Comparator.comparing(Snapshot::date));
+        return out;
+    }
+
+    /** 最近一次采集日期（供采集侧判 stale，避免重复拉取）。 */
+    public Optional<LocalDate> latestDate(String code) {
+        Path f = file(code);
+        if (!Files.exists(f)) return Optional.empty();
+        LocalDate max = null;
+        try (var lines = Files.lines(f)) {
+            var it = lines.iterator();
+            while (it.hasNext()) {
+                String line = it.next().strip();
+                if (line.isBlank()) continue;
+                try {
+                    String ds = JsonUtils.parseObject(line).getString("date");
+                    if (ds == null) continue;
+                    LocalDate d = LocalDate.parse(ds);
+                    if (max == null || d.isAfter(max)) max = d;
+                } catch (Exception ignored) {}
+            }
+        } catch (IOException e) {
+            LOG.warn("ConsensusCache latestDate failed for {}: {}", code, e.getMessage());
+        }
+        return Optional.ofNullable(max);
+    }
+
+    /** 一条一致预期快照 — 采集日 + 财年 + 覆盖机构数 + EPS/PE/PEG 一致预期。 */
+    public record Snapshot(LocalDate date, String fiscalYear, int analystCount,
+                           Double eps, Double forwardPe, Double peg) {}
 
 
     private Path file(String code) { return dir.resolve(code + ".jsonl"); }

@@ -110,6 +110,7 @@ public final class StoragePaths {
 
     /** 资金流缓存 — 按股分文件，每行一条日期键索引的 JSON */
     public static final String MARKET_FUNDFLOW = "market/fundflow";
+    public static final String MARKET_MARGIN = "market/margin";
 
     /** 公告缓存 — 按股分文件，每行一条日期键索引的 JSON */
     public static final String MARKET_ANNOUNCEMENTS = "market/announcements";

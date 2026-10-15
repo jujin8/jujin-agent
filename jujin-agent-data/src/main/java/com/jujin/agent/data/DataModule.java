@@ -11,6 +11,7 @@ import com.jujin.agent.data.db.FinDataStore;
 import com.jujin.agent.data.db.FundFlowCache;
 
 import com.jujin.agent.data.db.KlineStore;
+import com.jujin.agent.data.db.MarginCache;
 import com.jujin.agent.data.db.NewsCache;
 import com.jujin.agent.data.db.PrecomputedFactorStore;
 import com.jujin.agent.data.db.SectorCache;
@@ -23,6 +24,7 @@ import com.jujin.agent.data.store.FundamentalsTopicCache;
 import com.jujin.agent.data.store.KlineTopicCache;
 import com.jujin.agent.data.store.NewsTopicCache;
 import com.jujin.agent.data.store.AnnouncementsTopicCache;
+import com.jujin.agent.data.store.MarginTopicCache;
 import com.jujin.agent.data.store.TopicCache;
 import com.jujin.freeway.ioc.*;
 import com.jujin.freeway.ioc.extension.Contribution;
@@ -108,6 +110,12 @@ public final class DataModule implements ModuleEx {
         b.bind(ConsensusCache.class).to(ConsensusCache.class);
         b.bind(LimitUpCache.class).to(LimitUpCache.class);
         b.bind(CailianPressClient.class).to(CailianPressClient.class);
+        b.bind(ConsensusCollector.class).to(ConsensusCollector.class);
+        b.bind(MarginCache.class).to(MarginCache.class);
+        b.bind(MarginClient.class).to(MarginClient.class);
+        b.bind(MarginCollector.class).to(MarginCollector.class);
+        b.bind(SinaAdjFactorClient.class).to(SinaAdjFactorClient.class);
+        b.bind(AdjFactorValidator.class).to(AdjFactorValidator.class);
         b.bind(DabanClient.class).to(DabanClient.class);
         b.bind(HotStocksClient.class).to(HotStocksClient.class);
         b.bind(SignalDataClient.class).to(SignalDataClient.class);
@@ -145,6 +153,7 @@ public final class DataModule implements ModuleEx {
         a.add(InfowayMarketSentimentAdapter.class);
         a.add(FuyaoDataAdapter.class);
         a.add(DabanAdapter.class);
+        a.add(MarginAdapter.class);
 
         // ── TopicCache — LocalDataStore 的持久缓存读取侧（自动按 topic 分发） ──
         Contribution<TopicCache> tc = b.contribute(TopicCache.class);
@@ -153,6 +162,7 @@ public final class DataModule implements ModuleEx {
         tc.add(FundamentalsTopicCache.class);
         tc.add(FundFlowTopicCache.class);
         tc.add(AnnouncementsTopicCache.class);
+        tc.add(MarginTopicCache.class);
 
         // ═══════════════════════════════════════════════════════
         // Runtime Hooks

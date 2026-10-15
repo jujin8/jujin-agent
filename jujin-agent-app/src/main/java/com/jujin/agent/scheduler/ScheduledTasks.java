@@ -48,6 +48,12 @@ public final class ScheduledTasks {
             int s = c.get(SectorCollector.class).collectAll();
             LOG.info("Auto-collected {} sector entries", s);
         });
+        // ── 融资融券（日频，盘后更新）— 北向停披后资金面少数仍有信息量的维度 ──
+        // 增量采集：上游一次返回近 60 日，本地已有最新日期的股票只补新行。
+        step("collect", "margin", () -> {
+            int n = c.get(com.jujin.agent.data.MarginCollector.class).collectAllIfStale();
+            LOG.info("[collect] margin rows: {}", n);
+        });
         step("collect", "alerts check", () -> {
             var triggered = c.get(AlertService.class).check(c.get(TencentQuoteClient.class));
             for (var a : triggered) {
@@ -80,6 +86,12 @@ public final class ScheduledTasks {
             LOG.info("[weekly-collect] full market recollect: {} bars", n);
             int d = c.get(DataCollector.class).collectDrifted();
             LOG.info("[weekly-collect] drifted recollect: {} bars", d);
+        });
+        // 一致预期按周补采（7 天 stale）— 盈利预测随研报发布调整，周级节奏；
+        // 采集日序列连续后，"预期修正"类时序因子才有数据可用。
+        step("weekly-collect", "consensus", () -> {
+            int n = c.get(com.jujin.agent.data.ConsensusCollector.class).collectStale(7);
+            LOG.info("[weekly-collect] consensus collected: {} stocks", n);
         });
         step("weekly-collect", "precompute", () -> {
             c.get(com.jujin.agent.quant.FactorPrecomputeService.class)

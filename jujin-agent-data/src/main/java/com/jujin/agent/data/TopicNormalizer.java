@@ -33,6 +33,7 @@ public final class TopicNormalizer {
             case INDUSTRY -> mergeFirst(items);
             case POLICY -> mergeFirst(items);
             case LIMIT_UP, HOT_STOCKS -> mergeFirst(items);
+            case MARGIN -> mergeText(items, "融资融券");
         };
     }
 
