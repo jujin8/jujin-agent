@@ -52,7 +52,16 @@ public final class AdjFactorValidator {
         this.stockInfoIndex = stockInfoIndex;
     }
 
-    /** 单只股票对账。本地无因子记录的股票跳过（无对账基线）。 */
+    /**
+     * 单只股票对账。本地无因子记录的股票跳过（无对账基线）。
+     *
+     * <p>比对方式：在<b>新浪的每个事件日</b>上，把我方的前复权缩放系数
+     * {@code scale(t)=C(t)/C(latest)} 与新浪隐含系数 {@code 1/f(t)} 直接比。
+     * 两者都以各自最新变化点为 1.0 归一，天然可比，且不依赖"事件点一一配对"
+     * （早期版本按相邻区间比值比对，遇到一方区间内含多个事件时比出来的是
+     * 伪分歧——实测 601992 偏差 103% 全是这种伪影）。残留差异即为真实分歧：
+     * 两源事件集合或幅度不一致。
+     */
     public List<Discrepancy> validate(String code) {
         var out = new ArrayList<Discrepancy>();
         var ours = adjFactorStore.points(code);
@@ -66,37 +75,33 @@ public final class AdjFactorValidator {
         }
         if (sina.isEmpty()) return out;   // 新上市/无送转 — 两源都空才一致
 
-        // 以我方事件点为准，逐对相邻比值对比（方向：老→新）
-        for (int i = 0; i + 1 < ours.size(); i++) {
-            LocalDate d0 = ours.get(i).date();
-            LocalDate d1 = ours.get(i + 1).date();
-            double q = ours.get(i).factor() / ours.get(i + 1).factor();
-            Double r = sinaRatio(sina, d0, d1);
-            if (r == null) continue;      // 新浪在该区间无事件点 — 无法比
-            double dev = Math.abs(q / r - 1.0);
+        double latest = adjFactorStore.latestFactor(code, Market.CN);
+        if (latest <= 0) return out;
+        // 只比我们有因子覆盖的区间：本地序列起点（K 线历史 2015 起）之前的事件无法比 —
+        // factorAt 会恒定返回最早的点，比出来是"常数 vs 变化值"的伪分歧
+        // （实测茅台 27 处"分歧"全是 2001-2015 的伪影）。
+        LocalDate firstOurs = ours.get(0).date();
+        // 基准对齐到本地数据窗口起点：本地序列只累计 2015 起的事件，新浪从 2001 累计，
+        // 直接比绝对值会得到"每只股票一个常数"的伪分歧（茅台 2.44%/工行 1.99%，
+        // 全程不变）。把两源都在 firstOurs 处归 1，比的就只是窗口内的变化 — 正是
+        // adjForward 实际施加的调整（raw(t)×C(t)/C(latest)，窗口前的历史与无关）。
+        double baseOur = adjFactorStore.factorAt(code, firstOurs) / latest;
+        Double baseSina = null;
+        for (var p : sina) {
+            if (!p.date().isBefore(firstOurs)) { baseSina = 1.0 / p.factor(); break; }
+        }
+        if (baseSina == null || baseSina <= 0) return out;
+        for (var p : sina) {
+            if (p.date().isBefore(firstOurs)) continue;
+            double ourScale = (adjFactorStore.factorAt(code, p.date()) / latest) / baseOur;
+            double sinaScale = (1.0 / p.factor()) / baseSina;
+            if (ourScale <= 0 || sinaScale <= 0) continue;
+            double dev = Math.abs(ourScale / sinaScale - 1.0);
             if (dev > TOLERANCE) {
-                out.add(new Discrepancy(code, d0, d1, q, r, dev));
+                out.add(new Discrepancy(code, p.date(), null, ourScale, sinaScale, dev));
             }
         }
         return out;
-    }
-
-    /** 同 {@link #sinaRatio}，包内可见供测试直接验证口径。 */
-    static Double sinaRatioForTest(java.util.List<SinaAdjFactorClient.Point> sina,
-                                   LocalDate d0, LocalDate d1) {
-        return sinaRatio(sina, d0, d1);
-    }
-
-    /** 新浪源在 [d0, d1) 区间隐含的调整比值（取该区间最后一个点与之后第一个点）。 */
-    private static Double sinaRatio(List<SinaAdjFactorClient.Point> sina,
-                                    LocalDate d0, LocalDate d1) {
-        Double f0 = null, f1 = null;
-        for (var p : sina) {
-            if (!p.date().isBefore(d0) && p.date().isBefore(d1)) f0 = p.factor();
-            if (!p.date().isBefore(d1)) { f1 = p.factor(); break; }
-        }
-        if (f0 == null || f1 == null || f0 <= 0) return null;
-        return f1 / f0;
     }
 
     /**
@@ -117,8 +122,8 @@ public final class AdjFactorValidator {
             if (!d.isEmpty()) {
                 discrepancies.addAll(d);
                 for (var x : d) {
-                    LOG.warn("[adj-factor] {} 复权因子分歧 {}→{}: ours={} sina={} 偏差={}%",
-                        x.code(), x.from(), x.to(),
+                    LOG.warn("[adj-factor] {} 复权因子分歧 @{}: oursScale={} sinaScale={} 偏差={}%",
+                        x.code(), x.from(),
                         String.format("%.6f", x.ours()), String.format("%.6f", x.sina()),
                         String.format("%.2f", x.dev() * 100));
                 }
@@ -137,8 +142,8 @@ public final class AdjFactorValidator {
         if (d.isEmpty()) return code + ": 复权因子双源一致（或无分歧）";
         var sb = new StringBuilder(code + ": " + d.size() + " 处分歧\n");
         for (var x : d) {
-            sb.append(String.format("  %s→%s ours=%.6f sina=%.6f 偏差%.2f%%%n",
-                x.from(), x.to(), x.ours(), x.sina(), x.dev() * 100));
+            sb.append(String.format("  @%s ours=%.6f sina=%.6f 偏差%.2f%%%n",
+                x.from(), x.ours(), x.sina(), x.dev() * 100));
         }
         return sb.toString();
     }
@@ -148,7 +153,8 @@ public final class AdjFactorValidator {
         catch (InterruptedException e) { Thread.currentThread().interrupt(); }
     }
 
-    /** 一处复权因子分歧。 */
+    /** 一处复权因子分歧（from=比对日期，ours/sina=该日两源的缩放系数）。 */
     public record Discrepancy(String code, LocalDate from, LocalDate to,
                               double ours, double sina, double dev) {}
 }
+

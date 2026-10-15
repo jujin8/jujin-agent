@@ -36,7 +36,7 @@ public final class AdjFactorRebuildService {
     private final AdjFactorStore adjFactorStore;
     private final KlineStore klineStore;
     private final EastMoneyDividendClient dividendClient;
-    private final TencentFqKLineClient tencentClient;
+    private final SinaAdjFactorClient sinaClient;
     private final StockInfoIndex stockInfoIndex;
 
     /** 重推统计。 */
@@ -46,12 +46,12 @@ public final class AdjFactorRebuildService {
     public AdjFactorRebuildService(AdjFactorStore adjFactorStore,
                                    KlineStore klineStore,
                                    EastMoneyDividendClient dividendClient,
-                                   TencentFqKLineClient tencentClient,
+                                   SinaAdjFactorClient sinaClient,
                                    StockInfoIndex stockInfoIndex) {
         this.adjFactorStore = adjFactorStore;
         this.klineStore = klineStore;
         this.dividendClient = dividendClient;
-        this.tencentClient = tencentClient;
+        this.sinaClient = sinaClient;
         this.stockInfoIndex = stockInfoIndex;
     }
 
@@ -106,20 +106,18 @@ public final class AdjFactorRebuildService {
             var bars = klineStore.queryRaw(code, Market.CN, KlineStore.Period.DAILY,
                 LocalDate.of(2015, 1, 1), LocalDate.now());
             var divs = dividendClient.fetchDividends(code);
-            // 腾讯客户端的 FactorPoint 是另一类型 — 转成 AdjFactorStore 的
-            var tencentRaw = tencentClient.fetchFactors(code, Market.CN,
-                LocalDate.of(2015, 1, 1), LocalDate.now());
-            List<AdjFactorStore.FactorPoint> tencent = tencentRaw == null ? List.of()
-                : tencentRaw.stream()
-                    .map(p -> new AdjFactorStore.FactorPoint(p.date(), p.factor()))
-                    .toList();
-            if ((divs == null || divs.isEmpty()) && (tencent == null || tencent.isEmpty())) {
+            // 幅度源用新浪（qfq.js 的累计因子干净）；腾讯 qfq 对长年上涨股的老数据
+            // 是负值/减常数形态（实测茅台 2016 qfq = day-297.75），比值法不可用。
+            List<AdjFactorStore.FactorPoint> magnitude = sinaClient.fetchCn(code).stream()
+                .map(p -> new AdjFactorStore.FactorPoint(p.date(), p.factor()))
+                .toList();
+            if ((divs == null || divs.isEmpty()) && magnitude.isEmpty()) {
                 return 0;   // 两源都无事件 — 保持原状（通常是新上市/无送转）
             }
             var merged = AdjFactorBuilder.build(
                 divs != null ? divs : List.of(),
                 bars != null ? bars : List.<KLineBar>of(),
-                tencent != null ? tencent : List.of());
+                magnitude);
             if (merged.isEmpty()) return 0;
 
             var current = adjFactorStore.points(code);

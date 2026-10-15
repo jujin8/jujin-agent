@@ -21,19 +21,24 @@ import static org.junit.jupiter.api.Assertions.*;
  *   <li>腾讯/新浪前复权序列在同事件隐含倍率 1.023722 / 1.024509</li>
  *   <li>两源在更早的 2023-04-26 事件上一致（倍率 1.8120）</li>
  * </ul>
- * 合并规则：腾讯能检测到的事件用腾讯倍率，东财记录只补腾讯漏掉的小事件。
+ * 合并规则：腾讯能检测到的事件用新浪倍率，东财记录只补腾讯漏掉的小事件。
  */
 class AdjFactorBuilderTest {
 
-    /** 腾讯累计因子点：2023-04-26 事件后 C=1.8120；2024-04-30 事件后 C×1.023722。 */
-    private static final double TEN_C2023 = 1.8120;
-    private static final double TEN_2024_MULT = 1.023722;
-    private static final double TEN_C2024 = TEN_C2023 * TEN_2024_MULT;
+    /**
+     * 新浪累计因子点（f 随时间递减，最新=1.0）——用宁德时代争议事件的真实值：
+     * 2023-04-26 f=1.0741914 → 2024-04-30 f=1.0484948；
+     * 区间倍率 f(前)/f(后)=1.024509 即两源争议的"腾讯/新浪口径"幅度
+     * （东财记录口径只有 1.009687）。
+     */
+    private static final double SI_F2023 = 1.0741914;
+    private static final double SI_EVENT_MULT = 1.024509;
+    private static final double SI_F2024 = SI_F2023 / SI_EVENT_MULT;
 
-    private static List<AdjFactorStore.FactorPoint> tencentPts() {
+    private static List<AdjFactorStore.FactorPoint> magnitudePts() {
         return List.of(
-            new AdjFactorStore.FactorPoint(LocalDate.of(2023, 4, 26), TEN_C2023),
-            new AdjFactorStore.FactorPoint(LocalDate.of(2024, 4, 30), TEN_C2024));
+            new AdjFactorStore.FactorPoint(LocalDate.of(2023, 4, 26), SI_F2023),
+            new AdjFactorStore.FactorPoint(LocalDate.of(2024, 4, 30), SI_F2024));
     }
 
     /** 东财事件：2024-04-30 每股派息 2.011（=20.11/10），无送转。 */
@@ -57,11 +62,11 @@ class AdjFactorBuilderTest {
 
     @Test
     void tencentMagnitudeWinsWhenEventIsDetectable() {
-        var pts = AdjFactorBuilder.build(List.of(div10派20()), bars(), tencentPts());
+        var pts = AdjFactorBuilder.build(List.of(div10派20()), bars(), magnitudePts());
         assertEquals(1, pts.size(), "只有一个事件");
         assertEquals(LocalDate.of(2024, 4, 30), pts.get(0).date());
-        // 倍率取腾讯的 1.023722（与新浪 1.0245 一致），而非东财自算的 1.009687
-        assertEquals(TEN_2024_MULT, pts.get(0).factor(), 1e-6);
+        // 倍率取新浪的 1.024509（与新浪 1.0245 一致），而非东财自算的 1.009687
+        assertEquals(SI_EVENT_MULT, pts.get(0).factor(), 1e-6);
     }
 
     @Test
@@ -70,14 +75,14 @@ class AdjFactorBuilderTest {
         var divs = List.of(
             div10派20(),
             new EastMoneyDividendClient.DividendRecord(LocalDate.of(2024, 7, 1), 0, 0, 0.5));
-        var pts = AdjFactorBuilder.build(divs, bars(LocalDate.of(2024, 6, 28)), tencentPts());
+        var pts = AdjFactorBuilder.build(divs, bars(LocalDate.of(2024, 6, 28)), magnitudePts());
         assertEquals(2, pts.size(), "两个事件都要保留");
-        // 按日期升序：先 04-30（腾讯倍率），后 07-01（东财公式，倍率累计在前者之上）
+        // 按日期升序：先 04-30（新浪倍率），后 07-01（东财公式，倍率累计在前者之上）
         assertEquals(LocalDate.of(2024, 4, 30), pts.get(0).date());
-        assertEquals(TEN_2024_MULT, pts.get(0).factor(), 1e-6);
+        assertEquals(SI_EVENT_MULT, pts.get(0).factor(), 1e-6);
         assertEquals(LocalDate.of(2024, 7, 1), pts.get(1).date());
         double smallMult = 209.63 / (209.63 - 0.5);
-        assertEquals(TEN_2024_MULT * smallMult, pts.get(1).factor(), 1e-6);
+        assertEquals(SI_EVENT_MULT * smallMult, pts.get(1).factor(), 1e-6);
     }
 
     @Test
@@ -94,26 +99,26 @@ class AdjFactorBuilderTest {
         var divs = List.of(
             div10派20(),
             new EastMoneyDividendClient.DividendRecord(LocalDate.of(2024, 5, 2), 0, 0, 1.0));
-        var pts = AdjFactorBuilder.build(divs, bars(), tencentPts());
+        var pts = AdjFactorBuilder.build(divs, bars(), magnitudePts());
         assertEquals(1, pts.size(), "区间倍率覆盖两个事件");
-        assertEquals(TEN_2024_MULT, pts.get(0).factor(), 1e-6);
+        assertEquals(SI_EVENT_MULT, pts.get(0).factor(), 1e-6);
     }
 
     @Test
     void tencentOnlyEventIsNotDropped() {
         // 东财漏记、腾讯检测到的事件必须保留，否则复权序列断裂
-        var pts = AdjFactorBuilder.build(new ArrayList<>(), bars(), tencentPts());
+        var pts = AdjFactorBuilder.build(new ArrayList<>(), bars(), magnitudePts());
         assertEquals(1, pts.size());
         // 事件日 = 新因子生效的那个腾讯点（2024-04-30），倍率 = 区间倍率
         assertEquals(LocalDate.of(2024, 4, 30), pts.get(0).date());
-        assertEquals(TEN_2024_MULT, pts.get(0).factor(), 1e-6);
+        assertEquals(SI_EVENT_MULT, pts.get(0).factor(), 1e-6);
     }
 
     @Test
     void noEventsNoPoints() {
         assertTrue(AdjFactorBuilder.build(List.of(), List.of(), List.of()).isEmpty());
         // 只有腾讯源：产出其区间倍率（1 个可算区间）
-        assertEquals(1, AdjFactorBuilder.build(List.of(), List.of(), tencentPts()).size());
+        assertEquals(1, AdjFactorBuilder.build(List.of(), List.of(), magnitudePts()).size());
     }
 
     @Test

@@ -104,9 +104,16 @@ public final class TencentFqKLineClient {
         LocalDate prevDate = null;
         for (var q : qfq) {
             var raw = dayByDate.get(q.date());
-            if (raw == null || raw.close().signum() <= 0 || q.close().signum() <= 0) continue;
+            if (raw == null || raw.close().signum() <= 0 || q.close().signum() <= 0) {
+                // 该日不可比（缺行/负价格——腾讯 qfq 对长年上涨股的老数据会给出负值）：
+                // 必须重置 prevRel，否则下次比对跨越缺口，把几天的平滑漂移累积成
+                // >1% 的假跳变（实测茅台 2015-2016 因此产出 463 个噪声点）。
+                prevRel = 0;
+                prevDate = null;
+                continue;
+            }
             double rel = q.close().doubleValue() / raw.close().doubleValue();
-            if (rel <= 0) continue;
+            if (rel <= 0) { prevRel = 0; prevDate = null; continue; }
             if (prevRel > 0 && prevDate != null) {
                 double jump = rel / prevRel;
                 if (Math.abs(jump - 1) > 0.01) {

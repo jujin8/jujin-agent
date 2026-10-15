@@ -47,13 +47,13 @@ public final class AdjFactorBuilder {
      *
      * @param dividends  东财分红送转记录（每股口径）
      * @param bars       真实价日 K 线（用于取除权日前收盘价；东财倍率计算用）
-     * @param tencentPts 腾讯 qfq/不复权 跳变推出的累计因子点（升序）
+     * @param magnitudePts 幅度源的累计因子点（升序；新浪 qfq，最新点为 1.0）
      * @return 累计复权因子变化点（升序）；无任何事件时返回空列表
      */
     public static List<AdjFactorStore.FactorPoint> build(
             List<EastMoneyDividendClient.DividendRecord> dividends,
             List<? extends KLineBar> bars,
-            List<AdjFactorStore.FactorPoint> tencentPts) {
+            List<AdjFactorStore.FactorPoint> magnitudePts) {
 
         Map<LocalDate, Double> closeByDate = new HashMap<>();
         if (bars != null) {
@@ -66,17 +66,19 @@ public final class AdjFactorBuilder {
         var divs = new ArrayList<EastMoneyDividendClient.DividendRecord>(dividends);
         divs.sort(Comparator.comparing(EastMoneyDividendClient.DividendRecord::exDate));
 
-        var tp = new ArrayList<AdjFactorStore.FactorPoint>(tencentPts);
+        var tp = new ArrayList<AdjFactorStore.FactorPoint>(magnitudePts);
         tp.sort(Comparator.comparing(AdjFactorStore.FactorPoint::date));
 
-        // 每个腾讯跳变区间的倍率：intervalMult[i] = C_i / C_(i-1)，表示第 i 个点
-        // 这一次除权造成的调整幅度。i=0 没有"上一个点"，无法算区间倍率，跳过
-        // （该事件只能靠东财记录补，或由区间 i=0→1 覆盖）。
+        // 每个幅度源事件的倍率。新浪 qfq 因子随时间<b>递减</b>（最新点=1.0），
+        // 而标准累计复权因子 C 随时间递增，且 C(t) ∝ 1/f(t)。故第 i 个点造成的
+        // 调整幅度 = f(d_(i-1)) / f(d_i)——注意是<b>倒数方向</b>（早期写成
+        // f_i/f_(i-1)，方向反了会算出 0.987 这种"负幅度"，累计 C 非单调触发
+        // 闸门整体退回东财口径，等于白合并）。
         double[] intervalMult = new double[tp.size()];
         boolean[] intervalUsed = new boolean[tp.size()];
         for (int i = 1; i < tp.size(); i++) {
-            double prev = tp.get(i - 1).factor();
-            intervalMult[i] = prev > 0 ? tp.get(i).factor() / prev : 1.0;
+            double cur = tp.get(i).factor();
+            intervalMult[i] = cur > 0 ? tp.get(i - 1).factor() / cur : 1.0;
         }
 
         // 收集 (日期, 倍率) 贡献
@@ -113,6 +115,37 @@ public final class AdjFactorBuilder {
             if (!(c.mult() > 1.0005 || c.mult() < 0.9995)) continue;   // 无调整
             cum *= c.mult();
             points.add(new AdjFactorStore.FactorPoint(c.date(), cum));
+        }
+        // 健全性闸门：合并结果必须满足"累计因子单调不减 + 点数合理"。
+        // 腾讯 qfq 的老数据可能是负价格（长年上涨股），比值检测会产出噪声点，
+        // 合并后 C 忽上忽下（实测茅台 452 点、非单调）。宁可退回纯东财推导，
+        // 也绝不把坏序列写进复权口径——因子错 1%，全部历史回测数字都偏。
+        if (!isSane(points)) return eastMoneyOnly(divs, closeByDate);
+        return points;
+    }
+
+    /** 累计因子必须单调不减，且点数不超过 60（正常 ~1 次/年）。 */
+    private static boolean isSane(List<AdjFactorStore.FactorPoint> pts) {
+        if (pts.size() > 60) return false;
+        for (int i = 1; i < pts.size(); i++) {
+            if (pts.get(i).factor() < pts.get(i - 1).factor() * 0.9999) return false;
+        }
+        return true;
+    }
+
+    /** 纯东财分红推导（旧口径）— 合并不可信时的退路。 */
+    private static List<AdjFactorStore.FactorPoint> eastMoneyOnly(
+            List<EastMoneyDividendClient.DividendRecord> divs,
+            Map<LocalDate, Double> closeByDate) {
+        var sorted = new ArrayList<EastMoneyDividendClient.DividendRecord>(divs);
+        sorted.sort(Comparator.comparing(EastMoneyDividendClient.DividendRecord::exDate));
+        var points = new ArrayList<AdjFactorStore.FactorPoint>();
+        double cum = 1.0;
+        for (var d : sorted) {
+            double mult = derivedMultiplier(d, closeByDate);
+            if (mult <= 0) continue;
+            cum *= mult;
+            points.add(new AdjFactorStore.FactorPoint(d.exDate(), cum));
         }
         return points;
     }
