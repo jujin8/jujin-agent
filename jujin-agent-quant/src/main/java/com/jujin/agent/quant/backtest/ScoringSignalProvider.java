@@ -170,12 +170,6 @@ public class ScoringSignalProvider implements SignalProvider {
     /** 基本面查询缓存（跨刷新复用）：key = code|yyyy-MM（财报发布滞后 90 天，月内不变）。 */
     private final java.util.Map<String, List<String>> fundCache = new ConcurrentHashMap<>();
 
-    /** 已确认永久缺失的因子（实时补算后仍 0 命中 → 本回测内不再重试）。 */
-    private final java.util.Set<Factor> permanentlyMissing = ConcurrentHashMap.newKeySet();
-
-    /** 本回测内已尝试过实时补算的因子（无论是否成功，每因子最多补算一次）。 */
-    private final java.util.Set<Factor> attemptedThisRun = ConcurrentHashMap.newKeySet();
-
     /** 应用根目录，非 null 时启用磁盘缓存。 */
     private java.nio.file.Path appDir;
 
@@ -234,8 +228,6 @@ public class ScoringSignalProvider implements SignalProvider {
         copy.scoreRefreshInterval = this.scoreRefreshInterval;  // 历史缺陷：漏拷刷新间隔
         copy.cacheMaxDays = this.cacheMaxDays;
         copy.fundCache.putAll(this.fundCache);
-        copy.permanentlyMissing.addAll(this.permanentlyMissing);
-        copy.attemptedThisRun.addAll(this.attemptedThisRun);
         return copy;
     }
 
@@ -546,9 +538,11 @@ public class ScoringSignalProvider implements SignalProvider {
         }
         var missing = new ArrayList<Factor>();
         for (var e : missingCount.entrySet()) {
-            if (!permanentlyMissing.contains(e.getKey())
-                && !attemptedThisRun.contains(e.getKey())
-                && e.getValue() > total * 0.3) {  // 超过30%股票缺失 → 全局补算
+            // 每个日期独立判定，不使用跨日期累积状态（attemptedThisRun/permanentlyMissing）——
+            // 累积会让同一回测内先处理的日期有补算值、后处理的没有，结果依赖日期顺序，
+            // 破坏可重现性（2026-10-15 修复）。无源因子（FLOW/打板）每日期都会判定一次，
+            // 只是 factorEngine.compute 返回 has(f)==false，代价是一次无果计算，可接受。
+            if (e.getValue() > total * 0.3) {  // 超过30%股票缺失 → 全局补算
                 missing.add(e.getKey());
                 LOG.warn("因子 {} 缺失率 {}/{} ({}%)",
                     e.getKey().name(), e.getValue(), total,
@@ -557,7 +551,7 @@ public class ScoringSignalProvider implements SignalProvider {
         }
         if (missing.isEmpty()) return;
 
-        LOG.warn("H2 缺 {} 个因子({}), 实时补算...", missing.size(),
+        LOG.warn("H2 缺 {} 个因子({}), 实时补算（仅内存，不回写）...", missing.size(),
             missing.stream().map(Factor::name).limit(5).toList());
         int filled = 0;
         var filledPerFactor = new HashMap<Factor, Integer>();
@@ -581,28 +575,22 @@ public class ScoringSignalProvider implements SignalProvider {
         } finally {
             factorEngine.setCacheOnly(false);
         }
-        LOG.info("实时补算完成: {} 只", filled);
-        // 每因子本回测只补算一次：完全补不上 → 永久缺失记忆（FLOW/打板等无源因子）；
-        // 部分补得上也先跳过后续刷新（预计算补齐数据后，下次回测会重新尝试）
-        for (Factor f : missing) {
-            attemptedThisRun.add(f);
-            if (filledPerFactor.getOrDefault(f, 0) == 0) {
-                permanentlyMissing.add(f);
-                LOG.info("因子 {} 已标记永久缺失，后续刷新跳过", f.name());
-            }
-        }
+        LOG.info("实时补算完成: {} 只（内存态，H2 未改动）", filled);
 
-        // 回写 H2: 加速后续回测
-        if (filled > 0 && precomputedStore != null) {
-            int written = 0;
-            for (var e : allFactors.entrySet()) {
-                try {
-                    precomputedStore.upsertFactors(e.getKey(), asOf, e.getValue(),
-                        e.getValue().size());
-                    written++;
-                } catch (Exception ignored) {}
-            }
-            LOG.info("实时补算已回写 H2: {} 只", written);
+        // ── 可重现性约定（2026-10-15 修复）──
+        // 旧实现在此把补算结果 upsertFactors 回写 H2，导致：
+        //   ① 首跑 = "H2 旧值 + 补算值" 混合态，后续跑 = 回写后的 H2 值，
+        //      同参数结果不同（2024 窗口 +16.73%/9笔 → +29.30%/12笔）；
+        //   ② attemptedThisRun/permanentlyMissing 跨日期累积，使同一回测内
+        //      先处理的日期有补算值、后处理的日期没有，结果依赖日期处理顺序。
+        // 现在：只改内存、绝不落库；且每个日期独立判定，无跨日期状态。
+        // 需要真正补齐 H2 请显式跑 precompute（fa precompute / POST /api/precompute/factor），
+        // 那是唯一允许写 H2 的路径。
+        if (filled > 0) {
+            LOG.warn("补算了 {} 只股票的 {} 个因子（因子缺失率>30%），本次回测用的是"
+                + "实时补算值而非 H2 值。若需与历史回测严格对齐，请先对 {} 附近区间跑"
+                + "fa precompute --from {} --to {}",
+                filled, missing.size(), asOf, asOf.minusDays(30), asOf);
         }
     }
 
