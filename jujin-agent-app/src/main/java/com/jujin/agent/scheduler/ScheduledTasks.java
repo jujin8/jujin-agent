@@ -54,6 +54,11 @@ public final class ScheduledTasks {
             int n = c.get(com.jujin.agent.data.MarginCollector.class).collectAllIfStale();
             LOG.info("[collect] margin rows: {}", n);
         });
+        // ── 估值历史（日频 PE/PB）— 分位因子的数据前提，越早开始积越有历史 ──
+        step("collect", "valuation", () -> {
+            int n = c.get(com.jujin.agent.data.ValuationCollector.class).collectAllIfStale();
+            LOG.info("[collect] valuation rows: {}", n);
+        });
         step("collect", "alerts check", () -> {
             var triggered = c.get(AlertService.class).check(c.get(TencentQuoteClient.class));
             for (var a : triggered) {

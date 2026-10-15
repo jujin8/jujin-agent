@@ -12,6 +12,8 @@ import com.jujin.agent.data.db.FundFlowCache;
 
 import com.jujin.agent.data.db.KlineStore;
 import com.jujin.agent.data.db.MarginCache;
+import com.jujin.agent.data.db.ValuationCache;
+import com.jujin.agent.data.db.ValuationCache;
 import com.jujin.agent.data.db.NewsCache;
 import com.jujin.agent.data.db.PrecomputedFactorStore;
 import com.jujin.agent.data.db.SectorCache;
@@ -117,6 +119,9 @@ public final class DataModule implements ModuleEx {
         b.bind(SinaAdjFactorClient.class).to(SinaAdjFactorClient.class);
         b.bind(AdjFactorValidator.class).to(AdjFactorValidator.class);
         b.bind(AdjFactorRebuildService.class).to(AdjFactorRebuildService.class);
+        b.bind(ValuationCache.class).to(ValuationCache.class);
+        b.bind(ValuationClient.class).to(ValuationClient.class);
+        b.bind(ValuationCollector.class).to(ValuationCollector.class);
         b.bind(DabanClient.class).to(DabanClient.class);
         b.bind(HotStocksClient.class).to(HotStocksClient.class);
         b.bind(SignalDataClient.class).to(SignalDataClient.class);
