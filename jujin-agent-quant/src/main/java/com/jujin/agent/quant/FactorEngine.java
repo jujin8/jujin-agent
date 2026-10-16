@@ -8,6 +8,9 @@ import com.jujin.agent.data.DatedLine;
 import com.jujin.agent.data.db.AdjFactorStore;
 import com.jujin.agent.data.db.FinDataStore;
 import com.jujin.agent.data.db.KlineStore;
+import com.jujin.agent.data.db.ConsensusCache;
+import com.jujin.agent.data.db.MarginCache;
+import com.jujin.agent.data.db.ValuationCache;
 import com.jujin.freeway.ioc.annotation.Inject;
 
 import org.slf4j.Logger;
@@ -65,16 +68,25 @@ public final class FactorEngine {
     private final FinDataStore finDataStore;
     private final FundamentalsRefreshService fundamentalsRefreshService;
     private final AdjFactorStore adjFactorStore;
+    private final ConsensusCache consensusCache;
+    private final MarginCache marginCache;
+    private final ValuationCache valuationCache;
 
     @Inject
     public FactorEngine(KlineStore klineStore,
                         FinDataStore finDataStore,
                         FundamentalsRefreshService fundamentalsRefreshService,
-                        AdjFactorStore adjFactorStore) {
+                        AdjFactorStore adjFactorStore,
+                        ConsensusCache consensusCache,
+                        MarginCache marginCache,
+                        ValuationCache valuationCache) {
         this.klineStore = klineStore;
         this.finDataStore = finDataStore;
         this.fundamentalsRefreshService = fundamentalsRefreshService;
         this.adjFactorStore = adjFactorStore;
+        this.consensusCache = consensusCache;
+        this.marginCache = marginCache;
+        this.valuationCache = valuationCache;
     }
 
     /**
@@ -115,9 +127,13 @@ public final class FactorEngine {
             volArr = rescaleVolumeToSplit(stock.code(), volArr, dayArr, m, asOf);
             stats = WindowStats.scan(closeArr, highArr, lowArr, volArr, m);
         }
+        // 一致预期 / 两融：单股路径直接读本地缓存（预计算路径由 computeBatch 批量预加载）
+        var consensusSnaps = consensusCache.querySnapshots(stock.code(), asOf);
+        var marginRows = marginCache.query(stock.code(), asOf);
+        var valuationRows = valuationCache.query(stock.code(), asOf);
         return computeWithData(stock, asOf, stats, closeArr, highArr, lowArr, volArr, dayArr,
             rawCloseAt(stock.code(), asOf.minusDays(LOOKBACK_CALENDAR_DAYS), asOf),
-            parseFundLines(fundLines));
+            parseFundLines(fundLines), consensusSnaps, marginRows, valuationRows);
     }
 
     /**
@@ -218,6 +234,28 @@ public final class FactorEngine {
     }
 
     /**
+     * 批量计算 — 支持外部传入预加载的基本面 + 一致预期 + 融资融券 + 估值历史。
+     *
+     * <p>一致预期/两融/估值是<b>逐日采集</b>的数据（见 ConsensusCollector / MarginCollector /
+     * ValuationCollector），全市场 5534 只 × 3 路 —— 与基本面同批预加载，避免并发查文件。
+     */
+    public Map<LocalDate, StockFactors> computeBatch(StockIdentity stock, List<LocalDate> dates,
+                                                     List<String> fundLines,
+                                                     List<ConsensusCache.Snapshot> consensus,
+                                                     List<MarginCache.MarginRecord> margin,
+                                                     List<ValuationCache.ValuationRecord> valuation) {
+        if (dates.isEmpty()) return Map.of();
+        String code = stock.code();
+        LocalDate last = dates.get(dates.size() - 1);
+
+        var allBars = klineStore.query(code, Market.CN, KlineStore.Period.DAILY,
+            dates.get(0).minusDays(LOOKBACK_CALENDAR_DAYS), last);
+        if (allBars == null || allBars.isEmpty()) return Map.of();
+
+        return computeBatch(stock, dates, fundLines, allBars, consensus, margin, valuation);
+    }
+
+    /**
      * 批量计算 — 支持外部传入预加载的基本面数据。
      *
      * @param stock       股票
@@ -239,19 +277,35 @@ public final class FactorEngine {
         return computeBatch(stock, dates, fundLines, allBars);
     }
 
+
+
     /**
-     * 批量计算 — 一次 IO 加载全量 K 线 + 基本面，内存逐日切片（预计算场景）。
-     * 因子体系已收敛为 K 线/基本面派生（时效性数据源因子已移除）。
+     * 批量计算 — 外部传入全量 K 线（无一致预期/两融）。
      */
     public Map<LocalDate, StockFactors> computeBatch(StockIdentity stock, List<LocalDate> dates,
-                                                      List<String> fundLines, List<KLineBar> allBars) {
+                                                       List<String> fundLines,
+                                                       List<KLineBar> allBars) {
+        return computeBatch(stock, dates, fundLines, allBars, null, null, null);
+    }
+
+    /**
+     * 批量计算 — 外部传入全量预加载数据（基本面 + K 线 + 一致预期 + 融资融券）。
+     *
+     * <p>全市场预计算入口：5534 只股票各自的数据只加载一次（文件/H2），
+     * 在内存中逐日切片计算。逐日调用 {@link #computeWithData}（纯内存运算，无前视）。
+     */
+    public Map<LocalDate, StockFactors> computeBatch(StockIdentity stock, List<LocalDate> dates,
+                                                       List<String> fundLines,
+                                                       List<KLineBar> allBars,
+                                                       List<ConsensusCache.Snapshot> consensus,
+                                                       List<MarginCache.MarginRecord> margin,
+                                                       List<ValuationCache.ValuationRecord> valuation) {
         if (dates.isEmpty()) return Map.of();
         String code = stock.code();
         LocalDate last = dates.get(dates.size() - 1);
 
         // 检查 K 线是否足够各指标计算，不足时打一次日志
-        int maxBars = allBars.size();
-        checkInsufficientBars(code, maxBars);
+        checkInsufficientBars(code, allBars.size());
 
         // 基本面：优先使用外部传入的预加载数据，避免并发查 H2
         List<String> allFundLines = fundLines;
@@ -267,9 +321,13 @@ public final class FactorEngine {
             }
         }
 
-        // 把基本面预解析为 Fund 对象列表（每股票一次 JSON 解析，逐日二分截断复用，
-        // 替代旧的逐日重新 parseFund 全部季报）
+        // 把基本面预解析为 FundLine 对象列表（每股票一次 JSON 解析，逐日二分截断复用）
         var parsedFunds = parseFundLines(allFundLines);
+
+        // 一致预期 / 两融：null 时从本地缓存加载（全市场预计算由调用方批量预加载传入）
+        if (consensus == null) consensus = consensusCache.querySnapshots(code, last);
+        if (margin == null) margin = marginCache.query(code, last);
+        if (valuation == null) valuation = valuationCache.query(code, last);
 
         // 一次转 double[]（BigDecimal → double，因子计算快 5-10 倍；每股票一次）
         int m = allBars.size();
@@ -320,12 +378,11 @@ public final class FactorEngine {
                         if (v > 0) rawClose = v;
                     }
                 }
-
                 // 过滤到 d 日可用的基本面（考虑 90 天发布延迟，内存二分截断，无 JSON 解析）
                 List<FundLine> fundLinesAsOf = fundLinesUpTo(parsedFunds, d, 90);
 
                 var sf = computeWithData(stock, d, stats, closeArr, highArr, lowArr, volSlice,
-                    daySlice, rawClose, fundLinesAsOf);
+                    daySlice, rawClose, fundLinesAsOf, consensus, margin, valuation);
                 if (sf.available() >= 3) {
                     results.put(d, sf);
                 }
@@ -370,11 +427,16 @@ public final class FactorEngine {
      * @param close/high/low/vol 全量 K 线数组（与 s.n 配合取序列，供形态检测因子使用）
      * @param newsAsOf     预加载新闻截断到 asOf 的内容列表，null 时回退 newsCache 实时查询
      * @param fundFlowAsOf 预加载资金流截断到 asOf 的内容列表，null 时回退 fundFlowCache 实时查询
+     * @param consensus    预加载的一致预期快照（逐日采集），null 时回退 consensusCache 实时查询
+     * @param margin       预加载的融资融券明细（逐日采集），null 时回退 marginCache 实时查询
      */
     private StockFactors computeWithData(StockIdentity stock, LocalDate asOf,
                                          WindowStats s, double[] close, double[] high,
                                          double[] low, double[] vol, long[] days, double rawClose,
-                                         List<FundLine> fundLines) {
+                                         List<FundLine> fundLines,
+                                         List<ConsensusCache.Snapshot> consensus,
+                                         List<MarginCache.MarginRecord> margin,
+                                         List<ValuationCache.ValuationRecord> valuation) {
         Map<Factor, Double> f = new EnumMap<>(Factor.class);
         String code = stock.code();
 
@@ -441,6 +503,12 @@ public final class FactorEngine {
                 }
             }
             computeFundamentals(fundLines, price, f);
+
+            // 一致预期因子（数据层已预加载；内部按 asOf 截断，无前视）
+            computeConsensus(consensus, margin, price, asOf, f);
+
+            // 估值历史分位（东财日频 PE 序列，仅用 ≤ asOf 的窗口）
+            computeValuationPercentile(valuation, price, f);
         }
 
         // 交互因子
@@ -853,6 +921,117 @@ public final class FactorEngine {
                 break;
             }
         }
+    }
+
+    // ═══════════════════════════════════════════════════
+    // 一致预期 × 融资融券（数据层已预加载，此处纯内存运算）
+    // ═══════════════════════════════════════════════════
+
+    /**
+     * 一致预期 / 两融因子 — 数据由 {@link #computeBatch} 预加载传入。
+     *
+     * <ul>
+     *   <li>{@link Factor#EXPECT_PEG} — 预期PEG = 次年预期PE / 一致预期EPS增速(%)：
+     *       与 {@link Factor#PEG} 同口径（越高=越贵，强度=peg/3×100 截断）。仅增速&gt;0 计算。</li>
+     *   <li>{@link Factor#EXPECT_REVISION} — 预期修正 = 同财年EPS预测 vs 20日前 的变化率：
+     *       上修=乐观（高分）。</li>
+     *   <li>{@link Factor#MARGIN_NET_BUY} — 融资净买入(5日累计, 亿)：杠杆资金流入方向。</li>
+     *   <li>{@link Factor#MARGIN_BAL_RATIO} — 融资余额/流通市值(%)：杠杆拥挤度（越高越拥挤）。</li>
+     * </ul>
+     */
+    private void computeConsensus(List<ConsensusCache.Snapshot> consensus,
+                                  List<MarginCache.MarginRecord> margin,
+                                  double price, LocalDate asOf, Map<Factor, Double> f) {
+        if (consensus == null || consensus.isEmpty() || price <= 0) return;
+
+        // 最新采集日（≤ asOf；回测逐日调用时列表含未来快照，必须按日过滤，否则前视）
+        ConsensusCache.Snapshot latest = null;
+        for (var s : consensus) {
+            if (!s.date().isAfter(asOf)) latest = s;
+        }
+        if (latest == null) return;
+
+        // ① EXPECT_PEG：最近两个财年的预期 EPS 增速 + 次年预期 PE
+        //    取财年最小的两年（最近可得），EPS 升序（querySnapshots 已按财年升序）
+        var eps = latest.records().stream()
+            .filter(r -> r.eps() != null && r.eps() > 0)
+            .sorted(java.util.Comparator.comparing(ConsensusCache.ConsensusRecord::fiscalYear))
+            .toList();
+        if (eps.size() >= 2) {
+            double g = (eps.get(1).eps() - eps.get(0).eps()) / eps.get(0).eps() * 100;  // 明年 vs 今年
+            if (g > 0) {
+                double fwdPe = price / eps.get(1).eps();
+                double peg = fwdPe / g;
+                // 与 Factor.PEG 同口径（越高=越贵），符号由策略权重决定
+                f.put(Factor.EXPECT_PEG, clamp(peg / 3.0 * 100));
+            }
+        }
+
+        // ② EXPECT_REVISION：同财年 EPS 预测 vs ~20 日前的变化率（财年对齐，避免跨年比较）
+        LocalDate refDate = latest.date().minusDays(20);
+        ConsensusCache.Snapshot pastSnap = null;
+        for (var s : consensus) {
+            if (!s.date().isAfter(refDate)) pastSnap = s;
+        }
+        if (pastSnap != null && !eps.isEmpty()) {
+            var pastByFy = new java.util.HashMap<String, Double>();
+            for (var r : pastSnap.records()) {
+                if (r.eps() != null && r.eps() > 0) pastByFy.put(r.fiscalYear(), r.eps());
+            }
+            for (var nowRec : eps) {
+                Double pastEps = pastByFy.get(nowRec.fiscalYear());
+                if (pastEps != null && pastEps > 0) {
+                    double rev = (nowRec.eps() - pastEps) / pastEps * 100;   // %
+                    f.put(Factor.EXPECT_REVISION, clamp((rev + 5) / 10 * 100));  // ±5% → 0/100
+                    break;
+                }
+            }
+        }
+
+        // ③④ 两融（取 ≤ asOf 的最新一条）
+        if (margin != null && !margin.isEmpty()) {
+            var latestM = margin.stream()
+                .filter(m -> !m.date().isAfter(asOf))
+                .reduce((a, b) -> b)
+                .orElse(null);
+            if (latestM != null) {
+                if (latestM.financeNetBuy5D() != null) {
+                    f.put(Factor.MARGIN_NET_BUY,
+                        clamp((latestM.financeNetBuy5D().doubleValue() + 5) / 10 * 100));  // ±5亿 → 0/100
+                }
+                if (latestM.ratioPct() != null) {
+                    f.put(Factor.MARGIN_BAL_RATIO,
+                        clamp(latestM.ratioPct().doubleValue() / 5 * 100));  // 0-5% → 0-100
+                }
+            }
+        }
+    }
+
+    /**
+     * 估值历史分位 — 当前 PE-TTM 在该股自身历史窗口内的百分位（0-100，越高越贵）。
+     *
+     * <p>数据来自 {@code market/valuation/{code}.jsonl}（东财日频 PE/PB 序列，
+     * 首次深度≈2 年，之后逐日增量）。与同期 PE 因子相比，本因子消除行业/风格差异，
+     * 回答"相对自己贵不贵"。
+     *
+     * <p>样本门槛 120 根（约半年）：样本不足时<strong>不输出</strong>该因子，
+     * 避免短窗口分位抖动（新上市股自然缺失）。
+     */
+    private void computeValuationPercentile(List<ValuationCache.ValuationRecord> valuation,
+                                            double price, Map<Factor, Double> f) {
+        if (valuation == null || valuation.size() < 120) return;
+        var pes = new ArrayList<Double>(valuation.size());
+        for (var r : valuation) {
+            if (r.peTtm() != null) {
+                double v = r.peTtm().doubleValue();
+                if (v > 0) pes.add(v);   // 亏损股 PE 为负/空，剔除
+            }
+        }
+        if (pes.size() < 120) return;
+        double cur = pes.get(pes.size() - 1);   // 序列按日期升序，末位=最新（≤ asOf）
+        int below = 0;
+        for (double v : pes) if (v <= cur) below++;
+        f.put(Factor.PE_PCTL, clamp((double) below / pes.size() * 100));
     }
 
     private void computeStability(List<FundLine> sorted,

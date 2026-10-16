@@ -81,6 +81,15 @@ public enum Factor {
     ANOMALY,         // 逆常性("正无庄逆有庄"总纲): 该跌不跌+破位收回+缩量抗跌
                     // 强度: 越高反常承接痕迹越重=庄影越明确
 
+    // ── 一致预期（东财盈利预测 + 逐日采集序列）──
+    EXPECT_PEG,      // 预期PEG = 预期PE / 一致预期EPS增速(%)：与 PEG 同口径，越高越贵（策略赋负权）
+    EXPECT_REVISION,// 预期修正：最近采集日EPS预测 vs 20日前 变化率：上修=乐观(成长+)
+    MARGIN_NET_BUY, // 融资净买入(5日累计, 亿)：杠杆资金流入(动量+/价值-)
+    MARGIN_BAL_RATIO,// 融资余额/流通市值(%)：杠杆拥挤度(价值-)
+
+    // ── 估值历史（东财日频 PE/PB 序列）──
+    PE_PCTL,         // PE-TTM 自身历史分位(0-100)：越高=当前越贵(价值-)
+
     // ── 规模 (价值型偏好大公司=稳定性, 越大越好) ──
     REVENUE_SCALE,// 营收规模 log10 归一化 强度: 越高规模越大
 
@@ -116,8 +125,34 @@ public enum Factor {
         TECH_INDICATORS,
         /** 打板快照 LimitUpCache JSONL (每日收盘后缓存) */
         LIMIT_UP_CACHE,
+        /** 一致预期 ConsensusCache JSONL (逐日采集) */
+        CONSENSUS_CACHE,
+        /** 融资融券 MarginCache JSONL (逐日采集) */
+        MARGIN_CACHE,
+        /** 估值历史 ValuationCache JSONL (东财日频 PE/PB, 逐日采集) */
+        VALUATION_CACHE,
         /** 仅实时可用 (无历史数据源, precompute 自动跳过) */
-        REALTIME_ONLY
+        REALTIME_ONLY;
+
+        /**
+         * 稀疏源 — 只有部分日期/股票有数据（逐日采集缓存、打板快照、实时源）。
+         *
+         * <p>这类源"缺失是常态"：回测在读 H2 时的实时补算（{@code >30% 缺失即全市场补算}）
+         * 对它们既无收益（补算后仍缺失）又代价高昂（每日期全市场重算），必须跳过。
+         */
+        public boolean sparse() {
+            return this == LIMIT_UP_CACHE || this == CONSENSUS_CACHE
+                || this == MARGIN_CACHE || this == VALUATION_CACHE
+                || this == REALTIME_ONLY;
+        }
+    }
+
+    /** 该因子是否依赖稀疏源（缺失属于常态，回测不做实时补算）。 */
+    public boolean sparseSource() {
+        var deps = dataDeps();
+        if (deps == null) return false;
+        for (var d : deps) if (d.sparse()) return true;
+        return false;
     }
 
     /** 返回计算该因子所需的全部数据源。precompute 启动前据此检查数据就绪状态。 */
@@ -132,6 +167,8 @@ public enum Factor {
         var klineTech      = java.util.Set.of(DataDep.KLINE, DataDep.TECH_INDICATORS);
         var klineFund      = java.util.Set.of(DataDep.KLINE, DataDep.FUNDAMENTALS);
         var limitUp        = java.util.Set.of(DataDep.LIMIT_UP_CACHE, DataDep.REALTIME_ONLY);
+        var klineFundConsensus = java.util.Set.of(DataDep.KLINE, DataDep.FUNDAMENTALS, DataDep.CONSENSUS_CACHE);
+        var klineMargin    = java.util.Set.of(DataDep.KLINE, DataDep.MARGIN_CACHE);
         var limitUpDerived = java.util.Set.of(DataDep.LIMIT_UP_CACHE);
 
         // ── 估值 ──
@@ -140,6 +177,12 @@ public enum Factor {
         m.put(PS, klineFund);
         m.put(DIVIDEND, klineFund);
         m.put(PEG, klineFund);
+        // ── 一致预期 / 两融（逐日采集缓存）──
+        m.put(EXPECT_PEG, klineFundConsensus);
+        m.put(EXPECT_REVISION, klineFundConsensus);
+        m.put(MARGIN_NET_BUY, klineMargin);
+        m.put(MARGIN_BAL_RATIO, klineMargin);
+        m.put(PE_PCTL, java.util.Set.of(DataDep.KLINE, DataDep.FUNDAMENTALS, DataDep.VALUATION_CACHE));
         // ── 质量 ──
         m.put(ROE, fund);
         m.put(GROSS_MARGIN, fund);
@@ -267,6 +310,11 @@ public enum Factor {
         m.put(EFFECTIVE_VOLUME, Category.AIGU);
         m.put(VOLUME_STRUCTURE, Category.AIGU);
         m.put(ANOMALY, Category.AIGU);
+        m.put(EXPECT_PEG, Category.VALUATION);
+        m.put(EXPECT_REVISION, Category.GROWTH);
+        m.put(MARGIN_NET_BUY, Category.SENTIMENT);
+        m.put(MARGIN_BAL_RATIO, Category.SENTIMENT);
+        m.put(PE_PCTL, Category.VALUATION);
         m.put(REVENUE_SCALE, Category.SCALE);
         m.put(CASH_QUALITY, Category.DEPTH);
         m.put(ASSET_TURNOVER, Category.DEPTH);

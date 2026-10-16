@@ -80,6 +80,14 @@ public final class ValuationClient {
         return out;
     }
 
+    /**
+     * 首次全量深度 — 上游单页最大 {@value #PAGE_SIZE} 根（≈2 年日频），
+     * 用于建立估值分位的基线；后续每日 {@link #fetchSince} 增量。
+     */
+    public List<Valuation> fetchDeep(String code) throws IOException, InterruptedException {
+        return fetch(code, PAGE_SIZE);
+    }
+
     private List<Valuation> parse(String body, int days) {
         var out = new ArrayList<Valuation>();
         try {

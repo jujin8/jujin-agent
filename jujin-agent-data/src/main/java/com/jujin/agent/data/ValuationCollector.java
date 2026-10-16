@@ -38,9 +38,11 @@ public final class ValuationCollector {
     /** 采单只股票的新增估值。返回写入行数。 */
     public int collect(String code) {
         try {
-            LocalDate after = valuationCache.latestDate(code)
-                .orElse(LocalDate.of(2000, 1, 1));
-            var rows = client.fetchSince(code, after);
+            var last = valuationCache.latestDate(code);
+            // 首次全量取上游单页最大深度（≈2 年）建立分位基线，之后只补增量
+            var rows = last.isEmpty()
+                ? client.fetchDeep(code)
+                : client.fetchSince(code, last.get());
             if (rows.isEmpty()) return 0;
             valuationCache.append(code, rows);
             return rows.size();

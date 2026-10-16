@@ -130,7 +130,10 @@ public interface StrategyPlugin {
             long hit = pool.values().stream().filter(m -> m.containsKey(f.name())).count();
             int base = isTech ? allTech.size() : total;
             if (base > 0 && hit * 100L < base * 70L) {
-                warnings.add("因子 " + f.name() + " 覆盖不足 (" + hit + "/" + base + ")，回测将实时补算");
+                warnings.add("因子 " + f.name() + " 覆盖不足 (" + hit + "/" + base + ")"
+                    + (f.sparseSource()
+                        ? "，稀疏源不回测实时补算（权重 0，待历史积累）"
+                        : "，回测将实时补算"));
             }
         }
         return new SelfCheckResult(errors.isEmpty(), warnings, errors);

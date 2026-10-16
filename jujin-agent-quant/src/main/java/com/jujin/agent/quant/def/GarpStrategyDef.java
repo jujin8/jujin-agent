@@ -66,6 +66,14 @@ public final class GarpStrategyDef {
         // 其他质量
         w.put(Factor.CASH_QUALITY, 0.03);
         w.put(Factor.ASSET_TURNOVER, 0.0);
+
+        // ── 逐日采集新因子（2026-10-16 接入，权重 0 = 待数据积累）──
+        // 一致预期历史始于 2026-10-09、两融始于 2026-08-13、估值分位可回溯至 2024-09；
+        // 回测窗口内大部分日期无值，评分按中性 50 计入分母（稀释），故先置 0。
+        // 数据覆盖 ≥95% 回测窗口后，用 backtest 对比定权（见 docs/strategy-design.md）。
+        w.put(Factor.EXPECT_PEG, 0.0);        // 预期PEG(越高越贵)
+        w.put(Factor.EXPECT_REVISION, 0.0);   // 一致预期上修
+        w.put(Factor.PE_PCTL, 0.0);           // PE 历史分位
         return w;
     }
 }
