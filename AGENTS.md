@@ -68,6 +68,7 @@ java -jar jujin-agent-cli/target/jujin-agent-cli-*.jar diag 600519              
 - 择时门控 `TimingGate` 分级拦截新仓（<45 全拦 → ≥75 放行），卖出不拦；**value/aigu 豁免**。
 - aigu 无 TIME_STOP（自有退出判断）；硬止损负优化已回退。
 - **当前采纳配置**（2026-08-25 修复基准口径后）：全程 +44.74%（夏普 0.44/胜率 75%）。
+  ※ 该数字取自**复权口径切换前**（2026-10-16 前）；切换后同日重跑的 momentum 基线不变（+66.85% 两次一致），可作参考但严格不可跨口径对比。
 - 工程教训：新增 Factor 枚举必须登记 `DATA_DEPS`+`CATEGORY_MAP`（漏登 → 自检 NPE 静默回退 value）；回测结果按 runId 核验（`/latest` 会被并发污染）；**跨数据口径的回测数字不可直接对比**（复权口径/基准指数修复前后）。详见 `docs/strategy-design.md`。
 
 ### 前端
