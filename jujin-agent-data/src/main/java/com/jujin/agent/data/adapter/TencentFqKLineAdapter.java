@@ -1,11 +1,14 @@
 package com.jujin.agent.data.adapter;
 
-import com.jujin.agent.data.AdjFactorRebuildService;
 import com.jujin.agent.data.DataUtils;
+import com.jujin.agent.data.AdjFactorBuilder;
+import com.jujin.agent.data.EastMoneyDividendClient;
+import com.jujin.agent.data.SinaAdjFactorClient;
 import com.jujin.agent.data.KLineAmountEnricher;
 import com.jujin.agent.data.Market;
 import com.jujin.agent.data.KLineBar;
 import com.jujin.agent.data.TencentFqKLineClient;
+import com.jujin.agent.data.db.AdjFactorStore;
 import com.jujin.agent.data.db.KlineStore;
 import com.jujin.agent.data.model.DataCategory;
 import com.jujin.agent.data.model.DataItem;
@@ -29,7 +32,7 @@ import java.util.Set;
  * 腾讯 K 线适配器（A 股 CN，方案 A）— {@code ifzq.gtimg.cn/appstock/app/fqkline} + 东财分红。
  *
  * <p><b>CN 市场 K 线唯一持久化来源</b>：存储<b>不复权真实价</b>（永不漂移），
- * 复权因子由东财分红送转记录推导存 {@link com.jujin.agent.data.db.AdjFactorStore}，
+ * 复权因子由东财分红送转记录推导存 {@link AdjFactorStore}，
  * 读取时 {@link KlineStore} 按累计因子转前复权（见 KlineStore.query）。
  * 新分红后只需追加因子变化点，无需重采全历史（方案 A）。
  *
@@ -39,21 +42,24 @@ public final class TencentFqKLineAdapter implements SourceAdapter {
 
     private static final Logger LOG = LoggerFactory.getLogger(TencentFqKLineAdapter.class);
     private final TencentFqKLineClient client;
+    private final EastMoneyDividendClient dividendClient;
     private final KLineAmountEnricher amountEnricher;
+    private final AdjFactorStore adjFactorStore;
     private final KlineStore klineStore;
-    /** 复权因子唯一推导口径 — 本适配器不再自行推导（防口径双写回退）。 */
-    private final AdjFactorRebuildService adjFactorRebuild;
+    private final SinaAdjFactorClient sinaClient;
     private static final LocalDate HIST_START = LocalDate.of(2015, 1, 1);
 
     @Inject
-    public TencentFqKLineAdapter(TencentFqKLineClient client,
+    public TencentFqKLineAdapter(TencentFqKLineClient client, EastMoneyDividendClient dividendClient,
                                  KLineAmountEnricher amountEnricher,
-                                 KlineStore klineStore,
-                                 AdjFactorRebuildService adjFactorRebuild) {
+                                 AdjFactorStore adjFactorStore, KlineStore klineStore,
+                                 SinaAdjFactorClient sinaClient) {
         this.client = client;
+        this.dividendClient = dividendClient;
         this.amountEnricher = amountEnricher;
         this.klineStore = klineStore;
-        this.adjFactorRebuild = adjFactorRebuild;
+        this.adjFactorStore = adjFactorStore;
+        this.sinaClient = sinaClient;
     }
 
     @Override public String name() { return "tencent-fq-kline"; }
@@ -81,7 +87,7 @@ public final class TencentFqKLineAdapter implements SourceAdapter {
             try { klineStore.upsert(enriched, code, market, KlineStore.Period.DAILY); }
             catch (Exception e) { /* best-effort persist */ }
         }
-        refreshFactors(code, market);
+        refreshFactors(code, market, daily);
 
         return switch (topic) {
             case KLINE_DAILY -> List.of(new DataItem(DataCategory.MARKET, "kline",
@@ -112,20 +118,42 @@ public final class TencentFqKLineAdapter implements SourceAdapter {
     }
 
     /**
-     * 复权因子刷新 — <b>委托唯一口径</b>（{@link AdjFactorRebuildService}）。
+     * 从东财分红记录 + 新浪 qfq 幅度 + 真实价日 K 推导标准累计因子，更新
+     * {@link AdjFactorStore}（幂等）。
      *
-     * <p>此处原先直接调 {@code AdjFactorStore.buildFromDividends}（纯东财旧口径）
-     * 并用其覆盖写盘，是"重推成功后又被实时采集静默回退"的根因（2026-10-16）。
-     * 任何新增的因子写入方都必须走同一口径，否则历史回测会在两套口径间漂移。
+     * <p><b>必须与全市场重推（{@code AdjFactorRebuildService}）同口径</b>：本方法在
+     * 实时采集路径上运行，旧的纯东财推导（{@code AdjFactorStore.buildFromDividends}）
+     * 会在这里把重推出来的合并因子覆盖回旧口径 —— 即使重推成功也留不住
+     * （2026-10-16 核验发现的第二条静默回退路径）。故：
+     * <ul>
+     *   <li>幅度源不可用时<b>直接返回、不写盘</b>（保留现有因子，等重推/下次采集）；</li>
+     *   <li>与磁盘逐点一致时不重复写（{@link AdjFactorStore#samePoints}）。</li>
+     * </ul>
      */
-    private void refreshFactors(String code, Market market) {
-        if (adjFactorRebuild == null || market != Market.CN) return;
+    private void refreshFactors(String code, Market market, List<TencentFqKLineClient.TencentFqKLine> daily) {
+        if (adjFactorStore == null || dividendClient == null || sinaClient == null) return;
         try {
-            int r = adjFactorRebuild.rebuildOne(code);
-            if (r == 3) LOG.warn("[adj] {} 复权因子退化为单源口径（幅度源不可用），"
-                + "已按旧口径写入，待重推修正", code);
+            var divs = dividendClient.fetchDividends(code);
+            if (divs.isEmpty()) return;
+            List<AdjFactorStore.FactorPoint> magnitude = sinaClient.fetchCn(code).stream()
+                .map(p -> new AdjFactorStore.FactorPoint(p.date(), p.factor()))
+                .toList();
+            if (magnitude.isEmpty()) {
+                LOG.warn("[adj-factor] {} 幅度源(新浪)无数据，保留现有因子（不覆盖，防口径回退）", code);
+                return;
+            }
+            var built = AdjFactorBuilder.buildDetailed(divs, daily, magnitude);
+            if (!built.mergedTrusted()) {
+                // 闸门拦下 → 保留现有因子，绝不用退路口径覆盖磁盘内容
+                LOG.warn("[adj-factor] {} {} → 保留现有因子（不覆盖）", code, built.note());
+                return;
+            }
+            var points = built.points();
+            if (points.isEmpty()) return;
+            if (AdjFactorStore.samePoints(adjFactorStore.points(code), points)) return;
+            adjFactorStore.save(code, market, points);
         } catch (Exception e) {
-            // 因子推导失败不阻断 K 线写入；下次采集重试
+            // 因子推导失败不阻断 K 线写入；下次采集/重推重试
             LOG.warn("refresh adj factor failed for {}: {}", code, e.getMessage());
         }
     }

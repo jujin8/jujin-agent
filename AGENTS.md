@@ -52,8 +52,8 @@ java -jar jujin-agent-cli/target/jujin-agent-cli-*.jar diag 600519              
 
 - 两条通道：直连客户端（每类自带 HTTP/TCP）+ `SourceAdapter` SPI → `DataFeed`（并行采集、可信度合并、故障转移、健康感知路由；`/api/datafeed?detail=adapters` 查看）。
 - 20 个适配器在 `DataModule` 注册，降级优先级排列；核心类型 `DataCategory`/`DataTopic`(13 个)/`DataItem`。
-- **字段级源组合**：K 线 = 腾讯真实价 + 东财真实成交额（`KLineAmountEnricher`，CDN 封锁时降级 VWAP 估算）+ 东财分红推导复权因子；新闻 = 财联社 + 巨潮 + 东财；财务 = 东财 datacenter + Infoway 交叉。
-- **K 线方案 A**：`KlineStore` 存不复权真实价（永不漂移），`AdjFactorStore` 存复权因子变化点（东财分红推导），读取时转前复权。**新分红只需追加因子点，K 线零重采**。
+- **字段级源组合**：K 线 = 腾讯真实价 + 东财真实成交额（`KLineAmountEnricher`，CDN 封锁时降级 VWAP 估算）+ 复权因子（`AdjFactorBuilder`：东财分红事件全集 × 新浪 qfq 区间幅度）；新闻 = 财联社 + 巨潮 + 东财；财务 = 东财 datacenter + Infoway 交叉。
+- **K 线方案 A**：`KlineStore` 存不复权真实价（永不漂移），`AdjFactorStore` 存复权因子变化点（东财事件 × 新浪幅度合并推导；幅度源不可用或序列不健全时**不写盘**，见 CHANGELOG 2026-10-16），读取时转前复权。**新分红只需追加因子点，K 线零重采**。
 - 东方财富 `push2.*` 子域间歇性被 CDN 拦截——相关客户端各自独立 HttpClient + 3 次重试；板块兜底走腾讯 `qt.gtimg.cn`。
 - 持久化布局（KLineStore 二进制 / H2 业务库 / JSONL 缓存 / 产出）详见 `STORAGE.md`；全部缓存可按 `asOfDate` 过滤（防未来数据泄漏）。
 
@@ -68,6 +68,7 @@ java -jar jujin-agent-cli/target/jujin-agent-cli-*.jar diag 600519              
 - 择时门控 `TimingGate` 分级拦截新仓（<45 全拦 → ≥75 放行），卖出不拦；**value/aigu 豁免**。
 - aigu 无 TIME_STOP（自有退出判断）；硬止损负优化已回退。
 - **当前采纳配置**（2026-08-25 修复基准口径后）：全程 +44.74%（夏普 0.44/胜率 75%）。
+  ※ 该数字取自**复权口径切换前**（2026-10-16 前）；切换后同日重跑的 momentum 基线不变（+66.85% 两次一致），可作参考但严格不可跨口径对比。
 - 工程教训：新增 Factor 枚举必须登记 `DATA_DEPS`+`CATEGORY_MAP`（漏登 → 自检 NPE 静默回退 value）；回测结果按 runId 核验（`/latest` 会被并发污染）；**跨数据口径的回测数字不可直接对比**（复权口径/基准指数修复前后）。详见 `docs/strategy-design.md`。
 
 ### 前端

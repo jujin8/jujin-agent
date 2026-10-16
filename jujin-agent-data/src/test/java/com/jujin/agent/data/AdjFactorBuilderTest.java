@@ -18,10 +18,10 @@ import static org.junit.jupiter.api.Assertions.*;
  * <ul>
  *   <li>东财分红记录：2024-04-30「10派20.11元」→ 每股派息 2.011，无送转；
  *       除权日前（2024-04-29）真实收盘 209.63 → 旧公式倍率 1.009687</li>
- *   <li>新浪前复权序列在同事件隐含倍率 1.024509（腾讯 1.023722 已弃用：老数据呈负值）</li>
+ *   <li>腾讯/新浪前复权序列在同事件隐含倍率 1.023722 / 1.024509</li>
  *   <li>两源在更早的 2023-04-26 事件上一致（倍率 1.8120）</li>
  * </ul>
- * 合并规则：幅度源能检测到的事件用新浪倍率，东财记录只补幅度源漏掉的小事件。
+ * 合并规则：腾讯能检测到的事件用新浪倍率，东财记录只补腾讯漏掉的小事件。
  */
 class AdjFactorBuilderTest {
 
@@ -61,7 +61,7 @@ class AdjFactorBuilderTest {
     }
 
     @Test
-    void magnitudeWinsWhenEventIsDetectable() {
+    void tencentMagnitudeWinsWhenEventIsDetectable() {
         var pts = AdjFactorBuilder.build(List.of(div10派20()), bars(), magnitudePts());
         assertEquals(1, pts.size(), "只有一个事件");
         assertEquals(LocalDate.of(2024, 4, 30), pts.get(0).date());
@@ -71,7 +71,7 @@ class AdjFactorBuilderTest {
 
     @Test
     void eastMoneyFillsEventsTencentCannotSee() {
-        // 2024-07-01 小额派息（每股 0.5，占价 ~0.24%）— 幅度源检测不到，必须用东财公式
+        // 2024-07-01 小额派息（每股 0.5，占价 ~0.24%）— 幅度源无对应点，必须用东财公式
         var divs = List.of(
             div10派20(),
             new EastMoneyDividendClient.DividendRecord(LocalDate.of(2024, 7, 1), 0, 0, 0.5));
@@ -87,15 +87,15 @@ class AdjFactorBuilderTest {
 
     @Test
     void eastMoneyOnlyEventFallsBackToOwnFormula() {
-        // 幅度源完全检测不到 → 退化为东财公式，与旧实现等价（回归兼容）
+        // 腾讯完全检测不到 → 退化为东财公式，与旧实现等价（回归兼容）
         var pts = AdjFactorBuilder.build(List.of(div10派20()), bars(), List.of());
         assertEquals(1, pts.size());
         assertEquals(209.63 / (209.63 - 2.011), pts.get(0).factor(), 1e-9);
     }
 
     @Test
-    void twoEastMoneyEventsInOneMagnitudeIntervalCountOnce() {
-        // 同一幅度源区间内的两个东财事件：区间倍率只计一次，第二个记 1.0（防重复调整）
+    void twoEastMoneyEventsInOneTencentIntervalCountOnce() {
+        // 同一腾讯区间内的两个东财事件：区间倍率只计一次，第二个记 1.0（防重复调整）
         var divs = List.of(
             div10派20(),
             new EastMoneyDividendClient.DividendRecord(LocalDate.of(2024, 5, 2), 0, 0, 1.0));
@@ -105,11 +105,11 @@ class AdjFactorBuilderTest {
     }
 
     @Test
-    void magnitudeOnlyEventIsNotDropped() {
-        // 东财漏记、幅度源检测到的事件必须保留，否则复权序列断裂
+    void tencentOnlyEventIsNotDropped() {
+        // 东财漏记、腾讯检测到的事件必须保留，否则复权序列断裂
         var pts = AdjFactorBuilder.build(new ArrayList<>(), bars(), magnitudePts());
         assertEquals(1, pts.size());
-        // 事件日 = 新因子生效的那个幅度源点（2024-04-30），倍率 = 区间倍率
+        // 事件日 = 新因子生效的那个腾讯点（2024-04-30），倍率 = 区间倍率
         assertEquals(LocalDate.of(2024, 4, 30), pts.get(0).date());
         assertEquals(SI_EVENT_MULT, pts.get(0).factor(), 1e-6);
     }
@@ -117,7 +117,7 @@ class AdjFactorBuilderTest {
     @Test
     void noEventsNoPoints() {
         assertTrue(AdjFactorBuilder.build(List.of(), List.of(), List.of()).isEmpty());
-        // 只有幅度源：产出其区间倍率（1 个可算区间）
+        // 只有腾讯源：产出其区间倍率（1 个可算区间）
         assertEquals(1, AdjFactorBuilder.build(List.of(), List.of(), magnitudePts()).size());
     }
 
@@ -131,47 +131,60 @@ class AdjFactorBuilderTest {
     }
 
     // ═══════════════════════════════════════════════════════════════
-    // 退化可见性（2026-10-16 事故回归）
+    // 合并可信性（2026-10-16 事故回归：静默退回旧口径 = 重推"零效果"）
     // ═══════════════════════════════════════════════════════════════
 
     /**
-     * 幅度源为空时必须显式标记退化。
-     *
-     * <p>事故现场：新浪响应体异常时 {@code SinaAdjFactorClient.parse()} 返回空列表
-     * （只打 WARN），合并于是退化为纯东财口径 → 结果与磁盘同内容 →
-     * {@code samePoints} 判"无变化" → 不写盘也不计异常。全市场重推因此可以
-     * "0 异常而 0 变化"，磁盘口径丝毫未变却显示成功。
+     * 健康合并必须标记为可信 —— 否则调用方（重推/实时采集）会一律拒写，口径永远升不上去。
      */
     @Test
-    void degradedRunIsReportedWhenMagnitudeSourceIsEmpty() {
-        var r = AdjFactorBuilder.buildDetailed(List.of(div10派20()), bars(), List.of());
-        assertTrue(r.fallback(), "幅度源为空必须标记退化，不能静默");
-        assertTrue(r.fallbackReason().contains("幅度源为空"), r.fallbackReason());
-        // 退化结果 = 旧东财口径倍率，而非新浪的 1.024509
-        assertEquals(1, r.points().size());
-        assertEquals(209.63 / (209.63 - 2.011), r.points().get(0).factor(), 1e-9);
-    }
-
-    /** 健康合并不得被误标退化（否则统计失去意义）。 */
-    @Test
-    void healthyMergeIsNotMarkedDegraded() {
+    void healthyMergeIsTrusted() {
         var r = AdjFactorBuilder.buildDetailed(List.of(div10派20()), bars(), magnitudePts());
-        assertFalse(r.fallback(), r.fallbackReason());
+        assertTrue(r.mergedTrusted(), "健康合并不该被判为不可信: " + r.note());
+        assertTrue(r.note().isEmpty(), "可信时原因应为空串");
         assertEquals(SI_EVENT_MULT, r.points().get(0).factor(), 1e-6);
     }
 
-    /** 健全性闸门拦截（累计因子非单调）必须标记退化并退回旧口径。 */
+    /**
+     * 健全性闸门拦下（合并序列非单调）必须显式标记不可信，并给出纯东财退路。
+     *
+     * <p>事故现场：闸门退回旧口径是静默的，外部无法区分"合并成功"与"整体退回"——
+     * 全市场重推可以 0 异常、0 变化，磁盘口径丝毫未变却报成功。
+     * 调用方（{@code AdjFactorRebuildService}/{@code TencentFqKLineAdapter}）
+     * 据此<b>不写盘</b>，绝不把退路口径覆盖到磁盘。
+     */
     @Test
-    void sanityGateTripIsReported() {
-        // 幅度源因子"递增"是非物理的（C ∝ 1/f），会让累计因子掉头向下
+    void gateTripMarksResultUntrusted() {
+        // 幅度源因子"递增"是非物理的（C ∝ 1/f）→ 区间倍率 <1 → 累计因子掉头向下
         var badMagnitude = List.of(
             new AdjFactorStore.FactorPoint(LocalDate.of(2023, 4, 26), 1.00),
-            new AdjFactorStore.FactorPoint(LocalDate.of(2024, 4, 30), 1.10),
+            new AdjFactorStore.FactorPoint(LocalDate.of(2024, 4, 30), 1.05),
             new AdjFactorStore.FactorPoint(LocalDate.of(2025, 4, 30), 1.20));
-        var r = AdjFactorBuilder.buildDetailed(List.of(div10派20()), bars(), badMagnitude);
-        assertTrue(r.fallback(), "非单调结果必须被拦下并标记");
-        assertTrue(r.fallbackReason().contains("健全性闸门"), r.fallbackReason());
-        // 退回旧口径（东财公式），绝不写坏序列
+        var divs = List.of(
+            div10派20(),
+            new EastMoneyDividendClient.DividendRecord(LocalDate.of(2025, 4, 30), 0, 0, 2.0));
+        var r = AdjFactorBuilder.buildDetailed(divs, bars(LocalDate.of(2025, 4, 29)), badMagnitude);
+
+        assertFalse(r.mergedTrusted(), "非单调结果必须被判为不可信");
+        assertTrue(r.note().contains("退回纯东财口径"), r.note());
+        // 退路 = 纯东财公式（旧口径），不是坏序列
+        assertEquals(2, r.points().size());
+        double m1 = 209.63 / (209.63 - 2.011);
+        assertEquals(m1, r.points().get(0).factor(), 1e-9);
+        assertEquals(m1 * 209.63 / (209.63 - 2.0), r.points().get(1).factor(), 1e-9);
+    }
+
+    /**
+     * 幅度源无有效点时，合并结果与纯东财推导等价 —— 判为"可信"但由<b>调用方</b>
+     * 按"幅度源不可用"处理（重推返回 skipped 且不写盘、实时采集只告警）。
+     *
+     * <p>这是本轮修复的关键分工：builder 只负责"算得对不对"，"该不该写盘"由调用方判定。
+     */
+    @Test
+    void emptyMagnitudeSourceIsEmEquivalentAndCallerHandles() {
+        var r = AdjFactorBuilder.buildDetailed(List.of(div10派20()), bars(), List.of());
+        assertTrue(r.mergedTrusted(), "无幅度源属数据所限，builder 层不算不健全");
+        assertEquals(1, r.points().size());
         assertEquals(209.63 / (209.63 - 2.011), r.points().get(0).factor(), 1e-9);
     }
 }

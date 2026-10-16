@@ -485,7 +485,18 @@ public final class DataBackfillService {
      * 需重跑一次因子预计算（且不可与重推前的回测数字直接对比）。
      */
     private void backfillAdjFactor(String code) {
-        adjFactorRebuild.rebuildOne(code);
+        // 失败必须冒泡成 phase 错误：旧实现忽略返回值，"全市场 5532/5532、0 错误"
+        // 可以对应"0 变化"（幅度源整体不可用 + 静默退化），外部无从察觉。
+        int r = adjFactorRebuild.rebuildOne(code);
+        if (r < 0) {
+            throw new IllegalStateException("复权因子重推失败（分红源/幅度源异常）");
+        }
+        if (r == 3) {
+            throw new IllegalStateException("幅度源无数据而东财有分红 → 未写盘（防口径静默退化）");
+        }
+        if (r == 4) {
+            throw new IllegalStateException("合并序列不健全、退回东财口径 → 未写盘（需人工复核）");
+        }
     }
 
     // ═══════════════════════════════════════════════════════════════

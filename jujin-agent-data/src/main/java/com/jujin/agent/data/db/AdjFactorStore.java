@@ -107,15 +107,34 @@ public final class AdjFactorStore {
     }
 
     /**
-     * 纯东财分红推导（<b>旧口径</b>）。
+     * 变化点序列逐点比对 — 日期必须完全一致，倍率相对差 &gt;0.1% 视为不同。
      *
-     * <p><b>口径警告</b>：这是 2026-10-16 之前的唯一口径，已被
-     * {@link com.jujin.agent.data.AdjFactorBuilder} 的双源合并（东财事件 ×
-     * 新浪幅度）取代。仅保留作合并退化时的退路与历史对照。
+     * <p>重推与实时采集共用：判断"是否真的有变化"，避免无变化时重写文件
+     * （也让"整批重推 0 变化"成为一个可被外部识别的信号）。
+     */
+    public static boolean samePoints(List<FactorPoint> a, List<FactorPoint> b) {
+        if (a == null || b == null) return a == b;
+        if (a.size() != b.size()) return false;
+        for (int i = 0; i < a.size(); i++) {
+            if (!a.get(i).date().equals(b.get(i).date())) return false;
+            double x = a.get(i).factor(), y = b.get(i).factor();
+            if (Math.abs(x / y - 1.0) > 0.001) return false;
+        }
+        return true;
+    }
+
+    /**
+     * 从真实价日 K + 分红送转记录推导标准累计复权因子变化点。
      *
-     * <p>历史事故：实时采集与回填两个写入方曾各自调用本方法覆盖写盘，
-     * 使合并口径被静默回退；复权因子现在只有 {@code AdjFactorRebuildService}
-     * 一条写入路径。新代码请勿直接调用本方法。
+     * <p>A 股标准算法：除权除息日 t，除权前收盘 P_pre、每股送转 S、每股派息 D，
+     * 除权参考价 P_ref = (P_pre - D)/(1+S)，复权因子 f = P_pre/P_ref = P_pre×(1+S)/(P_pre-D)。
+     * 累计因子 C(t) = ∏_{除权日≤t}(f)。P_pre 取除权日前一交易日的真实收盘。
+     *
+     * <p>返回 (除权日, 累计因子 C) 变化点，按日期升序。
+     *
+     * <p><b>注意</b>：这是<b>旧口径</b>（纯东财分红推导）。全市场重推与实时采集
+     * 都应走 {@link com.jujin.agent.data.AdjFactorBuilder}（东财事件全集 × 新浪幅度），
+     * 否则会用旧口径静默覆盖合并结果。保留此方法仅作退路与对账基线。
      */
     public static List<FactorPoint> buildFromDividends(
             List<? extends KLineBar> dayBars, List<DividendRecord> dividends) {
