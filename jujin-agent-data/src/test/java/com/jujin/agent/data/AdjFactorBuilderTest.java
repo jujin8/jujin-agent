@@ -71,7 +71,7 @@ class AdjFactorBuilderTest {
 
     @Test
     void eastMoneyFillsEventsTencentCannotSee() {
-        // 2024-07-01 小额派息（每股 0.5，占价 ~0.24%）— 腾讯跳变检测不到，必须用东财公式
+        // 2024-07-01 小额派息（每股 0.5，占价 ~0.24%）— 幅度源无对应点，必须用东财公式
         var divs = List.of(
             div10派20(),
             new EastMoneyDividendClient.DividendRecord(LocalDate.of(2024, 7, 1), 0, 0, 0.5));

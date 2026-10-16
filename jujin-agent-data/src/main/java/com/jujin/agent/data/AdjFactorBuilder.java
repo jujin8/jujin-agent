@@ -12,26 +12,28 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * 复权因子合并推导 — 东财分红记录（事件全集）× 腾讯 qfq 跳变（事件幅度）。
+ * 复权因子合并推导 — 东财分红记录（事件全集）× 新浪 qfq 因子点（事件幅度）。
  *
  * <h3>为什么需要两个源</h3>
  * <ul>
  *   <li><b>东财分红记录</b>：给出全部除权除息事件（含每股派息很小的，
  *       全年累积仍有意义）。但记录的派息金额偶尔与交易所口径不符 —
- *       实测宁德时代 2024-04-30 事件：东财记录"10派20.11元"，而腾讯 K 线
- *       响应里同一事件的元数据是"10派30.17元"，两家前复权序列隐含的调整
+ *       实测宁德时代 2024-04-30 事件：东财记录"10派20.11元"，而 K 线上游
+ *       同一事件的元数据是"10派30.17元"，两家前复权序列隐含的调整
  *       幅度也因此差 1.5%。</li>
- *   <li><b>腾讯 qfq/不复权 跳变</b>：由我们 K 线的同一上游源推导，且新浪
- *       在前述争议事件上与腾讯一致（1.0245 vs 1.0237，两vendors 对一家）。
- *       但跳变检测有 1% 阈值，会漏掉小于股价 1% 的小额派息。</li>
+ *   <li><b>新浪 qfq 因子点</b>（{@code /realstock/company/{mkt}{code}/qfq.js}）：
+ *       累计因子变化点，区间比值即该次除权的真实幅度，与腾讯口径一致
+ *       （争议事件：新浪 1.0245 vs 腾讯 1.0237）。早期用腾讯 qfq 跳变检测，
+ *       但对长年上涨股的老数据是负值/减常数形态（茅台 2016 qfq = day-297.75），
+ *       比值法不可用；且跳变检测有 1% 阈值，会漏掉小于股价 1% 的小额派息。</li>
  * </ul>
  *
  * <h3>合并规则</h3>
  * <ol>
- *   <li>事件集合取两者并集：东财有记录的事件 + 腾讯检测到跳变的事件；</li>
- *   <li>事件<b>幅度</b>优先取腾讯（跳变区间比值），东财记录只管补腾讯
- *       检测不到的小事件；</li>
- *   <li>同一腾讯跳变区间内若有多个东财事件（如一周内两次除息），区间
+ *   <li>事件集合取两者并集：东财有记录的事件 + 幅度源有变化点的事件；</li>
+ *   <li>事件<b>幅度</b>优先取幅度源（区间比值），东财记录只管补幅度源
+ *       没有的小事件；</li>
+ *   <li>同一幅度源区间内若有多个东财事件（如一周内两次除息），区间
  *       倍率只计一次，其余事件倍率记 1.0，避免重复调整。</li>
  * </ol>
  */
@@ -49,7 +51,16 @@ public final class AdjFactorBuilder {
     private AdjFactorBuilder() {}
 
     /**
-     * 合并推导复权变化点。
+     * 合并推导结果。
+     *
+     * @param points        累计复权因子变化点（升序）
+     * @param mergedTrusted true=合并口径可信；false=健全性闸门拦下、返回的是纯东财退路
+     * @param note          不可信的原因（可信时为空串）
+     */
+    public record Result(List<AdjFactorStore.FactorPoint> points, boolean mergedTrusted, String note) {}
+
+    /**
+     * 合并推导复权变化点（兼容入口，见 {@link #buildDetailed}）。
      *
      * @param dividends  东财分红送转记录（每股口径）
      * @param bars       真实价日 K 线（用于取除权日前收盘价；东财倍率计算用）
@@ -57,6 +68,23 @@ public final class AdjFactorBuilder {
      * @return 累计复权因子变化点（升序）；无任何事件时返回空列表
      */
     public static List<AdjFactorStore.FactorPoint> build(
+            List<EastMoneyDividendClient.DividendRecord> dividends,
+            List<? extends KLineBar> bars,
+            List<AdjFactorStore.FactorPoint> magnitudePts) {
+        return buildDetailed(dividends, bars, magnitudePts).points();
+    }
+
+    /**
+     * 合并推导复权变化点 + <b>是否可信</b>。
+     *
+     * <p>健全性闸门（累计因子单调不减、点数 ≤60）拦下时返回纯东财退路，
+     * 并把 {@code mergedTrusted=false} 暴露给调用方 —— 调用方据此<b>不要写盘</b>：
+     * 静默退回旧口径会让外部无法区分"合并成功"与"整体退回"
+     * （2026-10-16 核验：整批重推 0 变化、0 异常，实际口径根本没变）。
+     *
+     * @see #build(List, List, List)
+     */
+    public static Result buildDetailed(
             List<EastMoneyDividendClient.DividendRecord> dividends,
             List<? extends KLineBar> bars,
             List<AdjFactorStore.FactorPoint> magnitudePts) {
@@ -90,16 +118,16 @@ public final class AdjFactorBuilder {
         // 收集 (日期, 倍率) 贡献
         var contribs = new ArrayList<Contribution>();
         for (var d : divs) {
-            int idx = matchTencent(tp, d.exDate());
+            int idx = matchMagnitude(tp, d.exDate());
             if (idx >= 1 && !intervalUsed[idx]) {
-                // 该事件落在腾讯可检测区间内 — 用腾讯倍率（权威幅度）
+                // 该事件落在幅度源区间内 — 用区间倍率（权威幅度）
                 contribs.add(new Contribution(d.exDate(), intervalMult[idx]));
                 intervalUsed[idx] = true;
             } else if (idx >= 1) {
                 // 同一区间里的后续事件：倍率已由区间倍率体现，记 1.0 防重复
                 contribs.add(new Contribution(d.exDate(), 1.0));
             } else {
-                // 腾讯检测不到（小额派息 <1%）— 用东财公式自算
+                // 幅度源没有对应点 — 用东财公式自算
                 double mult = derivedMultiplier(d, closeByDate);
                 if (mult > 0) contribs.add(new Contribution(d.exDate(), mult));
             }
@@ -124,16 +152,29 @@ public final class AdjFactorBuilder {
             points.add(new AdjFactorStore.FactorPoint(c.date(), cum));
         }
         // 健全性闸门：合并结果必须满足"累计因子单调不减 + 点数合理"。
-        // 腾讯 qfq 的老数据可能是负价格（长年上涨股），比值检测会产出噪声点，
-        // 合并后 C 忽上忽下（实测茅台 452 点、非单调）。宁可退回纯东财推导，
-        // 也绝不把坏序列写进复权口径——因子错 1%，全部历史回测数字都偏。
-        if (!isSane(points)) return eastMoneyOnly(divs, closeByDate);
-        return points;
+        // 幅度源异常（负价格/噪声点/口径错位）会产出非单调或海量点，
+        // 此时<b>不返回合并结果</b>，而是把退路与原因交给调用方（由调用方决定
+        // 是否写盘 —— 生产路径一律不写，见 buildDetailed javadoc）。
+        if (!isSane(points, magnitudePts)) {
+            String note = "合并序列不健全（点数=" + points.size() + "，幅度源点=" + tp.size() + "），退回纯东财口径";
+            return new Result(eastMoneyOnly(divs, closeByDate), false, note);
+        }
+        return new Result(points, true, "");
     }
 
-    /** 累计因子必须单调不减，且点数不超过 60（正常 ~1 次/年）。 */
-    private static boolean isSane(List<AdjFactorStore.FactorPoint> pts) {
-        if (pts.size() > 60) return false;
+    /**
+     * 累计因子必须单调不减，且点数不超过 60（正常 ~1 次/年）。
+     *
+     * <p>幅度源本身无有效点（&lt;2 个）时合并结果与纯东财推导等价，不算不健全
+     * —— 那种情况下"退化"是数据所限，由调用方按"幅度源不可用"处理。
+     */
+    private static boolean isSane(List<AdjFactorStore.FactorPoint> pts,
+                                  List<AdjFactorStore.FactorPoint> magnitudePts) {
+        if (magnitudePts != null && magnitudePts.size() >= 2) {
+            if (pts.size() > 60) return false;
+        } else if (pts.size() > 200) {
+            return false;   // 无幅度源时只防病态膨胀
+        }
         for (int i = 1; i < pts.size(); i++) {
             if (pts.get(i).factor() < pts.get(i - 1).factor() * 0.9999) return false;
         }
@@ -179,8 +220,8 @@ public final class AdjFactorBuilder {
         return 0;
     }
 
-    /** 找与 emDate 配对的腾讯跳变点下标；无配对返回 -1。 */
-    private static int matchTencent(List<AdjFactorStore.FactorPoint> tp, LocalDate emDate) {
+    /** 找与 emDate 配对的幅度源变化点下标；无配对返回 -1。 */
+    private static int matchMagnitude(List<AdjFactorStore.FactorPoint> tp, LocalDate emDate) {
         for (int i = 0; i < tp.size(); i++) {
             if (Math.abs(tp.get(i).date().toEpochDay() - emDate.toEpochDay()) <= EVENT_MATCH_DAYS) return i;
         }

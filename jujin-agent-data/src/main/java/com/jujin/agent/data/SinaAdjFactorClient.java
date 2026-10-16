@@ -39,7 +39,14 @@ public final class SinaAdjFactorClient {
 
     public SinaAdjFactorClient(HttpGateway http) { this.http = http; }
 
-    /** 复权因子变化点（date → f，日期升序）。空列表=无数据（新上市/解析失败）。 */
+    /**
+     * 复权因子变化点（date → f，日期升序）。空列表 = 该股确实没有复权事件。
+     *
+     * <p><b>响应异常一律抛 IOException</b>（拦截页/限流/接口变更）—— 早期实现在解析
+     * 失败时返回空列表，调用方（全市场重推）把"幅度源不可用"当成"该股无事件"，
+     * 合并推导静默退化为纯东财口径，与磁盘内容相同时既不写盘也不计异常，
+     * 导致整批重推"0 异常 0 变化"却毫无效果（2026-10-16 核验）。
+     */
     public List<Point> fetch(String code, Market market) throws IOException, InterruptedException {
         // 仅 A 股：6/9 开头沪市，其余深市（新浪同域名）
         String prefix = code.startsWith("6") || code.startsWith("9") ? "sh" : "sz";
@@ -62,14 +69,23 @@ public final class SinaAdjFactorClient {
         return fetch(code, Market.CN);
     }
 
-    private List<Point> parse(String body) {
+    /**
+     * 解析 qfq.js 响应；<b>不是 qfq.js 载荷时抛 IOException</b>，不做静默空返回。
+     *
+     * <p>合法但无事件的响应形如 {@code var sh600000qfq={"total":0,"data":[]};}
+     * —— 含 {@code "data":} 且解析出 0 条，属于"确实无数据"，返回空列表。
+     */
+    private List<Point> parse(String body) throws IOException {
+        int i = body.indexOf("\"data\":");
+        if (i < 0) {
+            String snippet = body.length() > 120 ? body.substring(0, 120) + "..." : body;
+            throw new IOException("sina qfq.js 非预期响应（" + body.length() + " 字符）: " + snippet.replace('\n', ' '));
+        }
         var out = new ArrayList<Point>();
         try {
-            int i = body.indexOf("\"data\":");
-            if (i < 0) return out;
             int start = body.indexOf('[', i);
             int end = body.indexOf(']', start);
-            if (start < 0 || end < 0) return out;
+            if (start < 0 || end < 0) throw new IOException("sina qfq.js data 数组不完整");
             JsonArray arr = JsonUtils.parseArray(body.substring(start, end + 1));
             for (int k = arr.size() - 1; k >= 0; k--) {   // 接口倒序 → 翻转为升序
                 JsonObject o = arr.getObject(k);
@@ -79,8 +95,11 @@ public final class SinaAdjFactorClient {
                 if (d == null || f == null || f <= 0) continue;
                 out.add(new Point(LocalDate.parse(d), f));
             }
+        } catch (IOException e) {
+            throw e;
         } catch (Exception e) {
             LOG.warn("sina adj factor parse failed: {} ({} chars)", e.getMessage(), body.length());
+            throw new IOException("sina qfq.js 解析失败: " + e.getMessage(), e);
         }
         return out;
     }
