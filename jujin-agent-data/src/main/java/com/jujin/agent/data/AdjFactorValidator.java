@@ -7,6 +7,7 @@ import org.slf4j.LoggerFactory;
 
 import java.time.LocalDate;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
 
@@ -37,6 +38,13 @@ public final class AdjFactorValidator {
     /** 相对偏差容忍度 — 送转/派息的四舍五入和口径尾差，>0.5% 才算真分歧。 */
     private static final double TOLERANCE = 0.005;
 
+    /**
+     * 本地 K 线数据窗口起点 — 对账基准。因子序列可能回溯得更早（合并时把幅度源
+     * 的历史事件也并了进来），但那些事件只影响 C 的绝对刻度，不影响窗口内的
+     * adjForward 比值。改成这里的常量即可随数据范围调整。
+     */
+    private static final LocalDate DATA_WINDOW_START = LocalDate.of(2015, 1, 1);
+
     private static final long API_DELAY_MS = 150;
 
     private final SinaAdjFactorClient sinaClient;
@@ -55,12 +63,17 @@ public final class AdjFactorValidator {
     /**
      * 单只股票对账。本地无因子记录的股票跳过（无对账基线）。
      *
-     * <p>比对方式：在<b>新浪的每个事件日</b>上，把我方的前复权缩放系数
-     * {@code scale(t)=C(t)/C(latest)} 与新浪隐含系数 {@code 1/f(t)} 直接比。
-     * 两者都以各自最新变化点为 1.0 归一，天然可比，且不依赖"事件点一一配对"
-     * （早期版本按相邻区间比值比对，遇到一方区间内含多个事件时比出来的是
-     * 伪分歧——实测 601992 偏差 103% 全是这种伪影）。残留差异即为真实分歧：
-     * 两源事件集合或幅度不一致。
+     * <h3>比什么：相邻事件间的相对变化</h3>
+     * {@code adjForward} 施加的是 {@code raw(t)×C(t)/C(latest)}——归一化在比值里
+     * 抵消，真正影响调整结果的是<b>相邻事件之间</b>的相对变化。所以对账比：
+     * <pre>ours: C(d2)/C(d1)
+     * sina: f(d1)/f(d2)</pre>
+     * （新浪 f 随时间递减、C 递增且 C∝1/f，方向天然对齐）。两者都无需归一化基准，
+     * 也不受"谁的序列起点更早"影响——早先版本按绝对缩放系数比，基准日稍有偏差
+     * 就产出全程常数假分歧（茅台 59%/11.95%/2.44% 三种常数都是这么来的）。
+     *
+     * <p>只比本地数据窗口（2015）之后的事件对：窗口前的事件幅度差异对我们
+     * 的前复权价零影响（常数偏移在比值里抵消），报了也是噪声。
      */
     public List<Discrepancy> validate(String code) {
         var out = new ArrayList<Discrepancy>();
@@ -73,32 +86,28 @@ public final class AdjFactorValidator {
             LOG.debug("sina adj factor fetch failed for {}: {}", code, e.getMessage());
             return out;
         }
-        if (sina.isEmpty()) return out;   // 新上市/无送转 — 两源都空才一致
+        if (sina.size() < 2) return out;   // 新上市/无送转 — 两源都空才一致
 
-        double latest = adjFactorStore.latestFactor(code, Market.CN);
-        if (latest <= 0) return out;
-        // 只比我们有因子覆盖的区间：本地序列起点（K 线历史 2015 起）之前的事件无法比 —
-        // factorAt 会恒定返回最早的点，比出来是"常数 vs 变化值"的伪分歧
-        // （实测茅台 27 处"分歧"全是 2001-2015 的伪影）。
-        LocalDate firstOurs = ours.get(0).date();
-        // 基准对齐到本地数据窗口起点：本地序列只累计 2015 起的事件，新浪从 2001 累计，
-        // 直接比绝对值会得到"每只股票一个常数"的伪分歧（茅台 2.44%/工行 1.99%，
-        // 全程不变）。把两源都在 firstOurs 处归 1，比的就只是窗口内的变化 — 正是
-        // adjForward 实际施加的调整（raw(t)×C(t)/C(latest)，窗口前的历史与无关）。
-        double baseOur = adjFactorStore.factorAt(code, firstOurs) / latest;
-        Double baseSina = null;
-        for (var p : sina) {
-            if (!p.date().isBefore(firstOurs)) { baseSina = 1.0 / p.factor(); break; }
+        // 我方事件日 → C 值（只取窗口内的点）
+        var ourC = new HashMap<LocalDate, Double>();
+        for (var p : ours) {
+            if (!p.date().isBefore(DATA_WINDOW_START)) ourC.put(p.date(), p.factor());
         }
-        if (baseSina == null || baseSina <= 0) return out;
-        for (var p : sina) {
-            if (p.date().isBefore(firstOurs)) continue;
-            double ourScale = (adjFactorStore.factorAt(code, p.date()) / latest) / baseOur;
-            double sinaScale = (1.0 / p.factor()) / baseSina;
-            if (ourScale <= 0 || sinaScale <= 0) continue;
-            double dev = Math.abs(ourScale / sinaScale - 1.0);
+        // 相邻新浪事件对（都在窗口内）：比两源的区间相对变化
+        for (int k = 1; k < sina.size(); k++) {
+            LocalDate d1 = sina.get(k - 1).date();
+            LocalDate d2 = sina.get(k).date();
+            if (d1.isBefore(DATA_WINDOW_START)) continue;   // 区间起点在窗口外 — 不可比
+            Double c1 = ourC.get(d1);
+            Double c2 = ourC.get(d2);
+            if (c1 == null || c2 == null) continue;          // 我方无对应事件点 — 跳过
+            if (c1 <= 0 || c2 <= 0) continue;
+            double ourRel = c2 / c1;
+            double sinaRel = sina.get(k - 1).factor() / sina.get(k).factor();
+            if (sinaRel <= 0) continue;
+            double dev = Math.abs(ourRel / sinaRel - 1.0);
             if (dev > TOLERANCE) {
-                out.add(new Discrepancy(code, p.date(), null, ourScale, sinaScale, dev));
+                out.add(new Discrepancy(code, d1, d2, ourRel, sinaRel, dev));
             }
         }
         return out;
@@ -109,13 +118,20 @@ public final class AdjFactorValidator {
      *
      * @return 全部偏差（含 summary 日志）
      */
+    /**
+     * 抽样对账 — 全市场太慢（每只一次 HTTP），默认取前 {@code limit} 只有因子记录的股票。
+     *
+     * <p>注意：limit 同时限制"检查的股票数"与"返回的分歧数上限"。早期版本只按
+     * 分歧数提前退出，在零分歧时仍会跑完全市场 5532 只（≈2 小时）——表现为测试
+     * "挂死"，实为采样循环没设边界。
+     */
     public List<Discrepancy> validateSample(int limit) {
         stockInfoIndex.ensureLoaded();
         var codes = stockInfoIndex.allCnCodes();
         var discrepancies = new ArrayList<Discrepancy>();
         int checked = 0, skipped = 0;
         for (String code : codes) {
-            if (discrepancies.size() >= limit) break;
+            if (checked >= limit || discrepancies.size() >= limit) break;
             if (!adjFactorStore.hasFactors(code, Market.CN)) { skipped++; continue; }
             var d = validate(code);
             checked++;

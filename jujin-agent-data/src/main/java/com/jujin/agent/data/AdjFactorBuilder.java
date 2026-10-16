@@ -37,8 +37,14 @@ import java.util.Map;
  */
 public final class AdjFactorBuilder {
 
-    /** 东财事件与腾讯跳变点视为"同一事件"的日期容差（除权日两源可能差几天）。 */
-    private static final int EVENT_MATCH_DAYS = 5;
+    /**
+     * 东财事件与幅度源事件视为"同一事件"的日期容差。必须够宽：同一事件两源的
+     * 除权日可能差出好几天（实测茅台"10派3送1"东财记 2006-05-19、新浪记
+     * 2006-05-25，差 6 天）；窗口窄于该差会把一个事件计两遍，累计 C 恒高
+     * （茅台实测 1.3% 全程偏移）。20 天够覆盖口径差，又远小于两次分红的
+     * 正常间隔（中期+年度分红通常隔 2 个月以上）。
+     */
+    private static final int EVENT_MATCH_DAYS = 20;
 
     private AdjFactorBuilder() {}
 
@@ -98,13 +104,14 @@ public final class AdjFactorBuilder {
                 if (mult > 0) contribs.add(new Contribution(d.exDate(), mult));
             }
         }
-        // 东财漏记、腾讯却检测到的事件 — 不能丢（否则复权序列断裂）
+        // 东财漏记、幅度源却有的事件 — 不能丢（否则复权序列断裂）。
+        // "附近有东财事件"也要跳过：那种情况东财事件已计过一次，再加一遍就是双计。
         for (int i = 1; i < tp.size(); i++) {
             if (intervalUsed[i]) continue;
             LocalDate ptDate = tp.get(i).date();
-            boolean hasEmEvent = divs.stream()
+            boolean nearEmEvent = divs.stream()
                 .anyMatch(d -> Math.abs(d.exDate().toEpochDay() - ptDate.toEpochDay()) <= EVENT_MATCH_DAYS);
-            if (!hasEmEvent) contribs.add(new Contribution(ptDate, intervalMult[i]));
+            if (!nearEmEvent) contribs.add(new Contribution(ptDate, intervalMult[i]));
         }
 
         // 倍率≈1 的贡献跳过（无实际调整），其余累计乘积
