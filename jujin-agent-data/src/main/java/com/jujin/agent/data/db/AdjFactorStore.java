@@ -107,13 +107,15 @@ public final class AdjFactorStore {
     }
 
     /**
-     * 从真实价日 K + 分红送转记录推导标准累计复权因子变化点。
+     * 纯东财分红推导（<b>旧口径</b>）。
      *
-     * <p>A 股标准算法：除权除息日 t，除权前收盘 P_pre、每股送转 S、每股派息 D，
-     * 除权参考价 P_ref = (P_pre - D)/(1+S)，复权因子 f = P_pre/P_ref = P_pre×(1+S)/(P_pre-D)。
-     * 累计因子 C(t) = ∏_{除权日≤t}(f)。P_pre 取除权日前一交易日的真实收盘。
+     * <p><b>口径警告</b>：这是 2026-10-16 之前的唯一口径，已被
+     * {@link com.jujin.agent.data.AdjFactorBuilder} 的双源合并（东财事件 ×
+     * 新浪幅度）取代。仅保留作合并退化时的退路与历史对照。
      *
-     * <p>返回 (除权日, 累计因子 C) 变化点，按日期升序。
+     * <p>历史事故：实时采集与回填两个写入方曾各自调用本方法覆盖写盘，
+     * 使合并口径被静默回退；复权因子现在只有 {@code AdjFactorRebuildService}
+     * 一条写入路径。新代码请勿直接调用本方法。
      */
     public static List<FactorPoint> buildFromDividends(
             List<? extends KLineBar> dayBars, List<DividendRecord> dividends) {

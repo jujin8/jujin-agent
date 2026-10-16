@@ -49,9 +49,7 @@ public final class DataBackfillService {
     private final StockInfoEnricher stockInfoEnricher;
     private final KlineStore klineStore;
     private final TencentFqKLineClient tencentFqKLineClient;
-    private final EastMoneyDividendClient dividendClient;
     private final com.jujin.agent.data.KLineAmountEnricher amountEnricher;
-    private final AdjFactorStore adjFactorStore;
     private final MootdxClient mootdxClient;
     private final BaiduKLineClient baiduKLineClient;
     private final DataFeed dataFeed;
@@ -78,9 +76,7 @@ public final class DataBackfillService {
             StockInfoEnricher stockInfoEnricher,
             KlineStore klineStore,
             TencentFqKLineClient tencentFqKLineClient,
-            EastMoneyDividendClient dividendClient,
             com.jujin.agent.data.KLineAmountEnricher amountEnricher,
-            AdjFactorStore adjFactorStore,
             MootdxClient mootdxClient,
             BaiduKLineClient baiduKLineClient,
             DataFeed dataFeed,
@@ -97,9 +93,7 @@ public final class DataBackfillService {
         this.stockInfoEnricher = stockInfoEnricher;
         this.klineStore = klineStore;
         this.tencentFqKLineClient = tencentFqKLineClient;
-        this.dividendClient = dividendClient;
         this.amountEnricher = amountEnricher;
-        this.adjFactorStore = adjFactorStore;
         this.mootdxClient = mootdxClient;
         this.baiduKLineClient = baiduKLineClient;
         this.dataFeed = dataFeed;
@@ -328,7 +322,7 @@ public final class DataBackfillService {
                     ? amountEnricher.enrich(code, Market.CN, bars)
                     : List.copyOf(bars);
                 klineStore.upsert(enriched, code, Market.CN, KlineStore.Period.DAILY);
-                refreshFactors(code, bars);
+                refreshFactors(code);
                 return;
             }
         } catch (Exception e) {
@@ -346,14 +340,18 @@ public final class DataBackfillService {
         }
     }
 
-    /** 从东财分红记录 + 真实价日 K 推导标准累计因子，更新 AdjFactorStore（幂等）。 */
-    private void refreshFactors(String code, List<? extends KLineBar> dayBars) {
-        if (adjFactorStore == null || dividendClient == null) return;
+    /**
+     * 复权因子刷新 — <b>委托唯一口径</b>（{@link AdjFactorRebuildService}）。
+     *
+     * <p>此处原先直接调 {@code AdjFactorStore.buildFromDividends}（纯东财旧口径）
+     * 覆盖写盘，与实时采集路径一起构成"重推后被静默回退"的第二个根因
+     * （2026-10-16 统一）。{@code dayBars} 参数保留仅为兼容调用点，因子推导
+     * 由重推服务自行从 KlineStore 取数，确保与全市场重推同源。
+     */
+    private void refreshFactors(String code) {
+        if (adjFactorRebuild == null) return;
         try {
-            var divs = dividendClient.fetchDividends(code);
-            if (divs.isEmpty()) return;
-            var points = AdjFactorStore.buildFromDividends(dayBars, divs);
-            if (!points.isEmpty()) adjFactorStore.save(code, Market.CN, points);
+            adjFactorRebuild.rebuildOne(code);
         } catch (Exception e) {
             LOG.debug("refresh adj factor failed for {}: {}", code, e.getMessage());
         }

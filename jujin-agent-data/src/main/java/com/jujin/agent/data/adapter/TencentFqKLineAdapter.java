@@ -1,12 +1,11 @@
 package com.jujin.agent.data.adapter;
 
+import com.jujin.agent.data.AdjFactorRebuildService;
 import com.jujin.agent.data.DataUtils;
-import com.jujin.agent.data.EastMoneyDividendClient;
 import com.jujin.agent.data.KLineAmountEnricher;
 import com.jujin.agent.data.Market;
 import com.jujin.agent.data.KLineBar;
 import com.jujin.agent.data.TencentFqKLineClient;
-import com.jujin.agent.data.db.AdjFactorStore;
 import com.jujin.agent.data.db.KlineStore;
 import com.jujin.agent.data.model.DataCategory;
 import com.jujin.agent.data.model.DataItem;
@@ -30,7 +29,7 @@ import java.util.Set;
  * 腾讯 K 线适配器（A 股 CN，方案 A）— {@code ifzq.gtimg.cn/appstock/app/fqkline} + 东财分红。
  *
  * <p><b>CN 市场 K 线唯一持久化来源</b>：存储<b>不复权真实价</b>（永不漂移），
- * 复权因子由东财分红送转记录推导存 {@link AdjFactorStore}，
+ * 复权因子由东财分红送转记录推导存 {@link com.jujin.agent.data.db.AdjFactorStore}，
  * 读取时 {@link KlineStore} 按累计因子转前复权（见 KlineStore.query）。
  * 新分红后只需追加因子变化点，无需重采全历史（方案 A）。
  *
@@ -40,21 +39,21 @@ public final class TencentFqKLineAdapter implements SourceAdapter {
 
     private static final Logger LOG = LoggerFactory.getLogger(TencentFqKLineAdapter.class);
     private final TencentFqKLineClient client;
-    private final EastMoneyDividendClient dividendClient;
     private final KLineAmountEnricher amountEnricher;
-    private final AdjFactorStore adjFactorStore;
     private final KlineStore klineStore;
+    /** 复权因子唯一推导口径 — 本适配器不再自行推导（防口径双写回退）。 */
+    private final AdjFactorRebuildService adjFactorRebuild;
     private static final LocalDate HIST_START = LocalDate.of(2015, 1, 1);
 
     @Inject
-    public TencentFqKLineAdapter(TencentFqKLineClient client, EastMoneyDividendClient dividendClient,
+    public TencentFqKLineAdapter(TencentFqKLineClient client,
                                  KLineAmountEnricher amountEnricher,
-                                 AdjFactorStore adjFactorStore, KlineStore klineStore) {
+                                 KlineStore klineStore,
+                                 AdjFactorRebuildService adjFactorRebuild) {
         this.client = client;
-        this.dividendClient = dividendClient;
         this.amountEnricher = amountEnricher;
         this.klineStore = klineStore;
-        this.adjFactorStore = adjFactorStore;
+        this.adjFactorRebuild = adjFactorRebuild;
     }
 
     @Override public String name() { return "tencent-fq-kline"; }
@@ -82,7 +81,7 @@ public final class TencentFqKLineAdapter implements SourceAdapter {
             try { klineStore.upsert(enriched, code, market, KlineStore.Period.DAILY); }
             catch (Exception e) { /* best-effort persist */ }
         }
-        refreshFactors(code, market, daily);
+        refreshFactors(code, market);
 
         return switch (topic) {
             case KLINE_DAILY -> List.of(new DataItem(DataCategory.MARKET, "kline",
@@ -112,16 +111,19 @@ public final class TencentFqKLineAdapter implements SourceAdapter {
         };
     }
 
-    /** 从东财分红记录 + 真实价日 K 推导标准累计因子，更新 AdjFactorStore（幂等）。 */
-    private void refreshFactors(String code, Market market, List<TencentFqKLineClient.TencentFqKLine> daily) {
-        if (adjFactorStore == null || dividendClient == null) return;
+    /**
+     * 复权因子刷新 — <b>委托唯一口径</b>（{@link AdjFactorRebuildService}）。
+     *
+     * <p>此处原先直接调 {@code AdjFactorStore.buildFromDividends}（纯东财旧口径）
+     * 并用其覆盖写盘，是"重推成功后又被实时采集静默回退"的根因（2026-10-16）。
+     * 任何新增的因子写入方都必须走同一口径，否则历史回测会在两套口径间漂移。
+     */
+    private void refreshFactors(String code, Market market) {
+        if (adjFactorRebuild == null || market != Market.CN) return;
         try {
-            var divs = dividendClient.fetchDividends(code);
-            if (divs.isEmpty()) return;
-            var points = AdjFactorStore.buildFromDividends(daily, divs);
-            if (!points.isEmpty()) {
-                adjFactorStore.save(code, market, points);
-            }
+            int r = adjFactorRebuild.rebuildOne(code);
+            if (r == 3) LOG.warn("[adj] {} 复权因子退化为单源口径（幅度源不可用），"
+                + "已按旧口径写入，待重推修正", code);
         } catch (Exception e) {
             // 因子推导失败不阻断 K 线写入；下次采集重试
             LOG.warn("refresh adj factor failed for {}: {}", code, e.getMessage());
