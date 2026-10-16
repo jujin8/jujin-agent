@@ -61,7 +61,9 @@ public final class ConsensusCache extends JsonlCacheBase {
      * （EXPECT_PEG）与 20 日修正（EXPECT_REVISION），无需关心文件的物理行布局。
      */
     public List<Snapshot> querySnapshots(String code, LocalDate asOf) {
-        var byDate = new LinkedHashMap<LocalDate, List<ConsensusRecord>>();
+        // 同一采集日同一财年的重复行（同日重复采集）只保留最后一条 —
+        // 否则"最近两财年"会取到同一财年两次，增速恒为 0，EXPECT_PEG 直接失效。
+        var byDate = new LinkedHashMap<LocalDate, LinkedHashMap<String, ConsensusRecord>>();
         Path f = file(code);
         if (!Files.exists(f)) return List.of();
         try (var lines = Files.lines(f)) {
@@ -81,8 +83,9 @@ public final class ConsensusCache extends JsonlCacheBase {
                     var eps = obj.getBigDecimal("eps");
                     var pe = obj.getBigDecimal("pe");
                     var peg = obj.getBigDecimal("peg");
-                    byDate.computeIfAbsent(d, k -> new ArrayList<>())
-                        .add(new ConsensusRecord(fy != null ? String.valueOf(fy) : null,
+                    String fyKey = fy != null ? String.valueOf(fy) : "?";
+                    byDate.computeIfAbsent(d, k -> new LinkedHashMap<>())
+                        .put(fyKey, new ConsensusRecord(fy != null ? String.valueOf(fy) : null,
                             cnt != null ? cnt : 0,
                             eps != null ? eps.doubleValue() : null,
                             pe != null ? pe.doubleValue() : null,
@@ -94,7 +97,7 @@ public final class ConsensusCache extends JsonlCacheBase {
         }
         var out = new ArrayList<Snapshot>();
         for (var e : byDate.entrySet()) {
-            var recs = e.getValue();
+            var recs = new ArrayList<>(e.getValue().values());
             recs.sort(java.util.Comparator.comparing(ConsensusRecord::fiscalYear));
             out.add(new Snapshot(e.getKey(), List.copyOf(recs)));
         }

@@ -80,6 +80,7 @@ public final class TradingCalendar {
         LocalDate.of(2026, 9, 25),  // 中秋（八月十五，周五）
         LocalDate.of(2026, 10, 1), LocalDate.of(2026, 10, 2), LocalDate.of(2026, 10, 3), // 国庆
         LocalDate.of(2026, 10, 4), LocalDate.of(2026, 10, 5), LocalDate.of(2026, 10, 6),
+        LocalDate.of(2026, 10, 7), // 国庆连休最后一天（旧表遗漏 → 回测在此日取不到市场快照而中断）
 
         // 2027
         LocalDate.of(2027, 1, 1), LocalDate.of(2027, 1, 2), LocalDate.of(2027, 1, 3),   // 元旦

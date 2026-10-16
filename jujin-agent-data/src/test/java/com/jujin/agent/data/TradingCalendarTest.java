@@ -114,10 +114,10 @@ class TradingCalendarTest {
     @Test
     void testAdjustToNextTradingDay_Holiday() {
         // 2026-10-01 (CN National Day) should adjust to next trading day
-        // National Day holiday spans 2026-10-01 to 2026-10-06, next trading day is 2026-10-07
+        // 国庆连休 2026-10-01 ~ 2026-10-07（10-07 为连休最后一天，指数 K 线显示 10-08 复市）
         var nationalDay = LocalDate.of(2026, 10, 1);
         var adjusted = TradingCalendar.adjustToNextTradingDay(nationalDay, Market.CN);
-        assertEquals(LocalDate.of(2026, 10, 7), adjusted);
+        assertEquals(LocalDate.of(2026, 10, 8), adjusted);
     }
 
     @Test
