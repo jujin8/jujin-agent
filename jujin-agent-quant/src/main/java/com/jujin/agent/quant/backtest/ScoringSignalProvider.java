@@ -540,8 +540,10 @@ public class ScoringSignalProvider implements SignalProvider {
         for (var e : missingCount.entrySet()) {
             // 每个日期独立判定，不使用跨日期累积状态（attemptedThisRun/permanentlyMissing）——
             // 累积会让同一回测内先处理的日期有补算值、后处理的没有，结果依赖日期顺序，
-            // 破坏可重现性（2026-10-15 修复）。无源因子（FLOW/打板）每日期都会判定一次，
-            // 只是 factorEngine.compute 返回 has(f)==false，代价是一次无果计算，可接受。
+            // 破坏可重现性（2026-10-15 修复）。
+            // 稀疏源因子（一致预期/两融/估值/打板/实时）直接跳过：数据本身逐日积累，
+            // 历史日期缺失是常态，补算既填不上又要把全市场重算一遍（2026-10-16 加）。
+            if (e.getKey().sparseSource()) continue;
             if (e.getValue() > total * 0.3) {  // 超过30%股票缺失 → 全局补算
                 missing.add(e.getKey());
                 LOG.warn("因子 {} 缺失率 {}/{} ({}%)",

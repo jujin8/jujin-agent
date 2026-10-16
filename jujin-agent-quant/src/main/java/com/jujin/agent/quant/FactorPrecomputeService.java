@@ -7,6 +7,9 @@ import com.jujin.agent.data.SectorRSService;
 import com.jujin.agent.data.StockInfoIndex;
 import com.jujin.agent.data.TradingCalendar;
 import com.jujin.agent.data.db.FinDataStore;
+import com.jujin.agent.data.db.ConsensusCache;
+import com.jujin.agent.data.db.MarginCache;
+import com.jujin.agent.data.db.ValuationCache;
 import com.jujin.agent.data.db.KlineStore;
 import com.jujin.agent.data.db.MarketDailyStore;
 import com.jujin.agent.data.db.PrecomputedFactorStore;
@@ -97,6 +100,9 @@ public final class FactorPrecomputeService {
     private final SectorHeatService sectorHeatService;
     private final SectorRSService sectorRSService;
     private final TechPrecomputeService techPrecomputeService;
+    private final ConsensusCache consensusCache;
+    private final MarginCache marginCache;
+    private final ValuationCache valuationCache;
 
     @Inject
     public FactorPrecomputeService(FactorEngine factorEngine,
@@ -107,7 +113,10 @@ public final class FactorPrecomputeService {
                                     MarketDailyStore marketStore,
                                     SectorHeatService sectorHeatService,
                                     SectorRSService sectorRSService,
-                                    TechPrecomputeService techPrecomputeService) {
+                                    TechPrecomputeService techPrecomputeService,
+                                    ConsensusCache consensusCache,
+                                    MarginCache marginCache,
+                                    ValuationCache valuationCache) {
         this.factorEngine = factorEngine;
         this.stockInfoIndex = stockInfoIndex;
         this.klineStore = klineStore;
@@ -117,6 +126,9 @@ public final class FactorPrecomputeService {
         this.sectorHeatService = sectorHeatService;
         this.sectorRSService = sectorRSService;
         this.techPrecomputeService = techPrecomputeService;
+        this.consensusCache = consensusCache;
+        this.marginCache = marginCache;
+        this.valuationCache = valuationCache;
     }
 
     // ═══════════════════════════════════════════════════════════════
@@ -556,6 +568,32 @@ public final class FactorPrecomputeService {
         }
         LOG.info("Fundamental data loaded: {} stocks with data", fundCache.size());
 
+        // 一致预期 + 融资融券：与基本面同批预加载（逐日采集文件，避免 VT 并发读文件）
+        var consensusPreload = new ConcurrentHashMap<String, List<ConsensusCache.Snapshot>>();
+        var marginPreload = new ConcurrentHashMap<String, List<MarginCache.MarginRecord>>();
+        var valuationPreload = new ConcurrentHashMap<String, List<ValuationCache.ValuationRecord>>();
+        for (int i = 0; i < allCodes.size(); i++) {
+            String code = allCodes.get(i);
+            try {
+                var snaps = consensusCache.querySnapshots(code, lastDate);
+                if (!snaps.isEmpty()) consensusPreload.put(code, snaps);
+            } catch (Exception e) { LOG.debug("No consensus for {}: {}", code, e.getMessage()); }
+            try {
+                var rows = marginCache.query(code, lastDate);
+                if (!rows.isEmpty()) marginPreload.put(code, rows);
+            } catch (Exception e) { LOG.debug("No margin for {}: {}", code, e.getMessage()); }
+            try {
+                var rows = valuationCache.query(code, lastDate);
+                if (!rows.isEmpty()) valuationPreload.put(code, rows);
+            } catch (Exception e) { LOG.debug("No valuation for {}: {}", code, e.getMessage()); }
+            if (i % 500 == 0 && i > 0) LOG.info("  loaded {}/{} consensus+margin", i, allCodes.size());
+        }
+        LOG.info("Consensus+margin loaded: {} / {} stocks", consensusPreload.size(), marginPreload.size());
+
+        final var consensusCacheMap = consensusPreload;
+        final var marginCacheMap = marginPreload;
+        final var valuationCacheMap = valuationPreload;
+
         // VT 并行，信号量限流避免 H2 连接池耗尽
         int concurrency = Math.max(4, Runtime.getRuntime().availableProcessors() * 2);
         var sem = new java.util.concurrent.Semaphore(concurrency);
@@ -569,7 +607,9 @@ public final class FactorPrecomputeService {
                     try { sem.acquire(); } catch (InterruptedException e) { Thread.currentThread().interrupt(); return; }
                     try {
                     Thread.currentThread().setName("pref-" + taskCode);
-                    var result = computeStock(taskCode, tradingDays, fundCache.get(taskCode));
+                    var result = computeStock(taskCode, tradingDays, fundCache.get(taskCode),
+                        consensusCacheMap.get(taskCode), marginCacheMap.get(taskCode),
+                        valuationCacheMap.get(taskCode));
                     try {
                         // 队列满时背压（writer 慢则计算端阻塞，内存不会堆积）；
                         // writer 失败时不再阻塞，直接放弃本股结果，让主线程尽快收尾报错
@@ -659,7 +699,10 @@ public final class FactorPrecomputeService {
      * <p>不触发网络请求（只读本地缓存），适合 VT 全量并发。
      */
     private StockResult computeStock(String code, List<LocalDate> tradingDays,
-                                      List<String> preloadedFunds) {
+                                      List<String> preloadedFunds,
+                                      List<ConsensusCache.Snapshot> consensus,
+                                      List<MarginCache.MarginRecord> margin,
+                                      List<ValuationCache.ValuationRecord> valuation) {
         var earliestOpt = klineStore.earliestDate(code, Market.CN, KlineStore.Period.DAILY);
         var latestOpt = klineStore.latestDate(code, Market.CN, KlineStore.Period.DAILY);
         if (earliestOpt.isEmpty() || latestOpt.isEmpty())
@@ -691,7 +734,8 @@ public final class FactorPrecomputeService {
         if (allBars == null || allBars.isEmpty()) return new StockResult(List.of(), List.of());
 
         // 批量计算因子（复用已加载 K 线，避免二次 IO；filterBarsUpTo 按日截断，无前视）
-        var batchResults = factorEngine.computeBatch(identity, actualDays, preloadedFunds, allBars);
+        var batchResults = factorEngine.computeBatch(identity, actualDays, preloadedFunds, allBars,
+            consensus, margin, valuation);
 
         // 日期→K 线映射（同一份 K 线，快照行取 OHLCV/成交额，零二次 IO）
         var barByDate = new HashMap<LocalDate, KLineBar>(allBars.size());
