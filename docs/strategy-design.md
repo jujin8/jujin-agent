@@ -144,7 +144,7 @@ interface TradingStrategy {
 |------|------|
 | **因子** | REVERSAL / ACCUMULATION / ROADMAP / COUNTER_STRIKE / BEAR_STRIKE / CONSOL_ZONE 等艾古因子（见 `AiguStrategyDef` 权重表） |
 | **入场** | aiguScore 排名 + 艾古买点（趋势反转/量价结构） |
-| **出场** | 纯信号驱动：空头逆击（bearStrike ≥ 62，2026-10-19 由 60 上调）/ 放量下跌确认（跌幅≥7% 且量比≥2.5，浮盈≤5%）/ 路线图出货期（阶段<10）/ AIGU 反转（评分<40）/ 无人区（持仓≥250 天且阶段<40）/ 换股审视（每 60 天，`replaceDelta` 50 实际不可达=死代码）——**不使用 TIME_STOP**（艾古有自己的退出时机判断） |
+| **出场** | 纯信号驱动：空头逆击（bearStrike ≥ 62，2026-10-19 由 60 上调）/ 放量下跌确认（跌幅≥5% 且量比≥2.0，浮盈≤5%）/ 路线图出货期（阶段<10）/ AIGU 反转（评分<40）/ 无人区（持仓≥250 天且阶段<40）——**不使用 TIME_STOP**（艾古有自己的退出时机判断） |
 | **风控** | 硬止损两次实测负优化（`hardStop=false`，`stopLoss` 0.25 仅硬止损开启时生效）；阶梯止盈 +50% 卖 30% / +100% 卖 50%；移动止盈 峰值 30% 后回撤 15% 触发 |
 | **择时** | 内部 CONTRARIAN 择时；`TimingGate` 门控对 aigu 豁免（弱市买点恰是启动点） |
 | **定位** | 与 value/momentum/garp 并列的第 4 种策略，CLI `--strategy aigu` 可选 |

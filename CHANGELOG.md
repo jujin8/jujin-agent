@@ -4,6 +4,16 @@
 
 ---
 
+## aigu 换股审视死通道移除（2026-10-19 下午）
+
+退出调优轮清理：`AiguStrategy` 换股审视通道整链移除（审视块 + `findBetter` +
+aigu 的 `reviewInterval`/`replaceDelta` 参数）——`replaceDelta=50` 的评分差实际不可达，
+`reviewInterval` 60/30/90 回测结果逐位一致，为纯死代码。`ExitReason.RANK_DECLINE`
+枚举与 `reviewInterval`/`replaceDelta` 参数本体保留（garp/momentum 仍在用）。
+行为零变化（通道从未触发），基线数字不变。
+
+---
+
 ## aigu 退出逻辑调优：空头逆击阈值 60 → 62（2026-10-19 下午）
 
 上一节数据修复后 aigu 连续口径首次跑赢基准（+25.39% vs +18.53%）。本节在其干净数据上

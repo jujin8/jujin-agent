@@ -111,12 +111,11 @@ public record StrategyParams(
     }
 
     /**
-     * 艾古: 选股池10→持仓≤4, 确认期10天, 2月审视, 单票上限20%。
+     * 艾古: 选股池10→持仓≤4, 确认期10天, 单票上限20%。
      *
      * <p>2026-10 改进（回测 2025-01~2026-09 基线 -3.21% → +21.56%）：
      * <ul>
      *   <li>scoreFloor 35→40：提高 AIGU 反转信号门槛</li>
-     *   <li>replaceDelta 100→50：降低换股门槛（旧值几乎不换股）</li>
      *   <li>maxHolding 200→150：缩短持仓周期</li>
      *   <li>新增量价确认退出（跌幅≥7% 且 量≥2.5倍均量 且 浮盈<5%）</li>
      * </ul>
@@ -141,7 +140,7 @@ public record StrategyParams(
                 .confirmDays(10)
                 .stopLoss(0.25).takeProfit(0.20)
                 .minHolding(0).maxHolding(150)
-                .scoreFloor(40).reviewInterval(60).replaceDelta(50)
+                .scoreFloor(40)
                 // 2026-10: 艾古改为"形态标准"驱动（AiguStrategy.AIGU_GATE=50 常量），
                 // 此参数仅作文档性参考，实际门槛由形态谓词五条件合取决定
                 .entryGate(50)

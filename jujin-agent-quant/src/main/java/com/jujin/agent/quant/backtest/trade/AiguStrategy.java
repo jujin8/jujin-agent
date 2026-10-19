@@ -134,7 +134,7 @@ public final class AiguStrategy implements TradingStrategy {
         double gate = inBearZone ? AIGU_GATE_WEAK : AIGU_GATE;
 
         // ── 策略特有卖出信号 ──
-        // 艾古退出完全由策略信号驱动：路线图出货阶段 / AIGU 反转 / 换股审视。
+        // 艾古退出完全由策略信号驱动：路线图出货阶段 / AIGU 反转。
         // 不设时间止损 — 固定 200 天窗口与"跟着路线图走"哲学冲突，
         // 熊市横盘仓被 TIME_STOP 杀在低位（2023-08 陕西煤业 -20.7%/安克创新 -39.4% 实证）。
         for (var pos : ctx.holdings()) {
@@ -174,15 +174,8 @@ public final class AiguStrategy implements TradingStrategy {
                     String.format("无人区 %d天 阶段%.0f", days, score.roadmapStage()));
                 continue;
             }
-            // 换股审视（days>0：建仓当日不审，首日评分即自身，无意义且 replaceDelta
-            // 若未来调低会误触发首日换手）
-            if (days > 0 && days >= tp.minHolding() && days % tp.reviewInterval() == 0) {
-                var better = findBetter(pos, ctx.ranked(), scoreMap, gate);
-                if (better != null) {
-                    intent.sell(pos, ExitReason.RANK_DECLINE, "升级:" + better.code());
-                    intent.buy(better, "艾古升级 " + Math.round(better.aiguScore()));
-                }
-            }
+            // 换股审视通道 2026-10-19 移除：replaceDelta=50 的评分差实际不可达，
+            // reviewInterval 60/30/90 回测逐位一致——留着只是死代码。
         }
 
         // ── 买入候选（只认形态完美的标的；凑不齐就不买，自然空仓）──
@@ -249,19 +242,6 @@ public final class AiguStrategy implements TradingStrategy {
             && s.roadmapStage() >= ROADMAP_MIN
             && s.roadmapStage() <= ROADMAP_MAX
             && s.fundamentalScore() >= FUNDAMENTAL_FLOOR;
-    }
-
-    private StockScore findBetter(com.jujin.agent.quant.backtest.Position pos, List<StockScore> ranked,
-                                   Map<String, StockScore> scoreMap, double gate) {
-        var cur = scoreMap.get(pos.code());
-        if (cur == null) return null;
-        for (var s : ranked) {
-            // 换股同门槛：候选必须自己先满足艾古形态，才谈得上"比当前强"
-            if (s.aiguScore() - cur.aiguScore() > tp.replaceDelta()
-                && matchesAiguPattern(s, gate))
-                return s;
-        }
-        return null;
     }
 
     /**
