@@ -69,6 +69,34 @@ class TradingCalendarTest {
     }
 
     @Test
+    void testCnCalendar2021And2026Fixes() {
+        // 2021 整年曾缺失 → 预计算把 18 个休市日当交易日（写入节假日因子行）
+        assertFalse(TradingCalendar.isTradingDay(LocalDate.of(2021, 1, 1), Market.CN), "2021 元旦");
+        assertFalse(TradingCalendar.isTradingDay(LocalDate.of(2021, 2, 12), Market.CN), "2021 春节");
+        assertFalse(TradingCalendar.isTradingDay(LocalDate.of(2021, 5, 3), Market.CN), "2021 五一");
+        assertFalse(TradingCalendar.isTradingDay(LocalDate.of(2021, 9, 20), Market.CN), "2021 中秋");
+        assertFalse(TradingCalendar.isTradingDay(LocalDate.of(2021, 10, 7), Market.CN), "2021 国庆尾");
+        assertTrue(TradingCalendar.isTradingDay(LocalDate.of(2021, 10, 8), Market.CN), "2021-10-08 开市");
+        assertTrue(TradingCalendar.isTradingDay(LocalDate.of(2021, 6, 15), Market.CN), "2021-06-15 开市");
+        // 2026 春节连休尾（周一，旧表遗漏）
+        assertFalse(TradingCalendar.isTradingDay(LocalDate.of(2026, 2, 23), Market.CN), "2026 春节尾");
+        assertTrue(TradingCalendar.isTradingDay(LocalDate.of(2026, 2, 24), Market.CN), "2026-02-24 开市");
+        // 2026 清明后周二开市（旧表误标为休市 → 回测跳日）
+        assertFalse(TradingCalendar.isTradingDay(LocalDate.of(2026, 4, 6), Market.CN), "2026 清明补休");
+        assertTrue(TradingCalendar.isTradingDay(LocalDate.of(2026, 4, 7), Market.CN), "2026-04-07 开市（指数可证）");
+    }
+
+    @Test
+    void testExplicitHolidayApi() {
+        assertTrue(TradingCalendar.isExplicitHoliday(LocalDate.of(2024, 4, 4), Market.CN), "清明");
+        assertTrue(TradingCalendar.isExplicitHoliday(LocalDate.of(2021, 10, 4), Market.CN), "2021 国庆");
+        assertFalse(TradingCalendar.isExplicitHoliday(LocalDate.of(2024, 4, 3), Market.CN), "开市日");
+        assertFalse(TradingCalendar.isExplicitHoliday(LocalDate.of(2016, 2, 8), Market.CN),
+            "表外年份（不误杀）");
+        assertFalse(TradingCalendar.isExplicitHoliday(null, Market.CN));
+    }
+
+    @Test
     void testUSHolidays() {
         // 2026-07-04 is US Independence Day (but also Saturday)
         var july4 = LocalDate.of(2026, 7, 4);

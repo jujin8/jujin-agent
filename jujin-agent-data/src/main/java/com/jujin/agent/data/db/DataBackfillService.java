@@ -383,9 +383,13 @@ public final class DataBackfillService {
         if (items.isEmpty()) derivePeriodFromDaily(code, KlineStore.Period.MONTHLY);
     }
 
-    /** 从日线派生周线/月线（Baidu 只支持日线时的兜底）。 */
+    /** 从日线派生周线/月线（Baidu 只支持日线时的兜底）。
+     *
+     * <p>必须读<b>原始价</b>（{@code queryRaw}）：方案 A 约定周/月线与日线同为不复权口径，
+     * 读取时再统一应用复权因子。旧实现用 {@code query}（前复权）写了 197 个周线 /
+     * 884 个月线文件的前复权值（2026-10-19 修复），前端/诊断再叠加因子即双重缩放。 */
     private void derivePeriodFromDaily(String code, KlineStore.Period period) throws Exception {
-        var daily = klineStore.query(code, Market.CN, KlineStore.Period.DAILY,
+        var daily = klineStore.queryRaw(code, Market.CN, KlineStore.Period.DAILY,
             LocalDate.now().minusDays(1000), LocalDate.now());
         if (daily == null || daily.size() < 20) return;
         if (period == KlineStore.Period.WEEKLY) {

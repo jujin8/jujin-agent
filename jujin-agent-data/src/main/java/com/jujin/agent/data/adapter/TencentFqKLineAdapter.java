@@ -22,7 +22,6 @@ import org.slf4j.LoggerFactory;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.LocalDate;
-import java.time.temporal.ChronoField;
 import java.time.temporal.IsoFields;
 import java.util.ArrayList;
 import java.util.List;
@@ -196,9 +195,17 @@ public final class TencentFqKLineAdapter implements SourceAdapter {
         return result;
     }
 
+    /**
+     * ISO 周键（周一为一周之始）。
+     *
+     * <p>修复（2026-10-19）：旧实现混用 {@code IsoFields.WEEK_BASED_YEAR} 与
+     * {@code ChronoField.ALIGNED_WEEK_OF_YEAR}——后者是"自 1 月 1 日起每 7 天一块"的
+     * 对齐周，跨年周边界与 ISO 周不一致，会产出跨两个自然周的错位周线。
+     * 现与 {@code TechnicalSummary.computeWeekly} 的 {@code YYYY-'W'ww} 口径对齐。
+     */
     private static String weekKey(LocalDate d) {
         int yow = d.get(IsoFields.WEEK_BASED_YEAR);
-        int wow = d.get(ChronoField.ALIGNED_WEEK_OF_YEAR);
+        int wow = d.get(IsoFields.WEEK_OF_WEEK_BASED_YEAR);
         return yow + "-" + wow;
     }
 

@@ -361,11 +361,13 @@ public record TechnicalSummary(
     public static WeeklySummary computeWeekly(List<? extends KLineBar> daily) {
         if (daily == null || daily.size() < 5) return null;
         var weekly = new ArrayList<KLineBar>() {};
-        // Simple weekly aggregation: group by ISO week
-        var weekBars = new LinkedHashMap<String, ArrayList<KLineBar>>();
-        var format = java.time.format.DateTimeFormatter.ofPattern("YYYY-'W'ww");
+        // 周聚合：严格 ISO 周（周一起首，WEEK_BASED_YEAR + WEEK_OF_WEEK_BASED_YEAR 作组键）。
+        // 修复（2026-10-19）：旧实现用 DateTimeFormatter("YYYY-'W'ww")，其中 Y/w 取
+        // Locale 的 WeekFields（如 en_US 为周日起首），与 K 线库/聚合器的 ISO 周口径
+        // 在年边界可能错位；改为与 TencentFqKLineAdapter.aggregate 相同的显式 ISO 键。
+        var weekBars = new LinkedHashMap<Integer, ArrayList<KLineBar>>();
         for (var b : daily) {
-            String wk = b.date().format(format);
+            int wk = isoWeekKey(b.date());
             weekBars.computeIfAbsent(wk, k -> new ArrayList<>()).add(b);
         }
         for (var list : weekBars.values()) {
@@ -386,6 +388,12 @@ public record TechnicalSummary(
             });
         }
         return new WeeklySummary(weekly);
+    }
+
+    /** ISO 周键（周一起首）：周所属的周历年 × 100 + 周号，跨年边界唯一。 */
+    private static int isoWeekKey(LocalDate d) {
+        return d.get(java.time.temporal.IsoFields.WEEK_BASED_YEAR) * 100
+            + d.get(java.time.temporal.IsoFields.WEEK_OF_WEEK_BASED_YEAR);
     }
 
     public record WeeklySummary(List<KLineBar> bars, String trend, String maAlignment) {

@@ -377,7 +377,7 @@ public final class KlineStore {
                  var lock = ch.lock()) {
                 long size = ch.size();
                 var incoming = dedupSorted(sanitize(bars, code, market,
-                    index ? INDEX_MAX_VOLUME : (market == Market.CN ? CN_MAX_VOLUME : US_HK_MAX_VOLUME)));
+                    periodVolumeCap(index ? INDEX_MAX_VOLUME : (market == Market.CN ? CN_MAX_VOLUME : US_HK_MAX_VOLUME), period)));
                 if (incoming.isEmpty()) return 0;
 
                 if (size == 0) {
@@ -442,6 +442,8 @@ public final class KlineStore {
      *       US/HK 单位是"股"（NVDA/TSLA 等日成交常超 1 亿股），旧闸门会静默丢弃
      *       美股/港股高成交量 bar，导致 K 线缺 bar、均线/动量失真</li>
      *   <li>非法日期：epoch 0（1970-01-01）等空 bar</li>
+     *   <li>CN 显式假日：2021-2029 编表内的休市日（节假日行曾是 2026-07 前的历史污染源，
+     *       如 2024-04-04/02-09 各约 900 只股票的"周线值改日期"行 — 2026-10-19 起硬闸）</li>
      * </ul>
      * 被丢弃的 bar 计数并降级日志（仅首个 + 总数），不阻断合法写入。
      */
@@ -455,6 +457,22 @@ public final class KlineStore {
         return sanitize(bars, code, market, maxVolume);
     }
 
+    /**
+     * 聚合周期成交量上限 = 单日上限 × 区间最大交易日数。
+     *
+     * <p>周/月线 bar 的成交量是区间<b>累计</b>值（周 ≤5 个交易日、月 ≤23 个）——
+     * 若沿用单日上限，高成交股票（如 688981 单日 ~4e7、月累计 ~4e8）的周/月线会被
+     * 静默整批丢弃（2026-10-19 重建时发现：月线 76/76、周线 195/317 被丢）。
+     * 垃圾量级（~1.2e9）仍会被日线闸拦截，聚合行按比例放宽。
+     */
+    private static long periodVolumeCap(long dailyCap, Period period) {
+        return switch (period) {
+            case WEEKLY -> dailyCap * 6;
+            case MONTHLY -> dailyCap * 26;
+            default -> dailyCap;
+        };
+    }
+
     private List<KLineBar> sanitize(List<? extends KLineBar> bars, String code, Market market,
                                     long maxVolume) {
         var keep = new ArrayList<KLineBar>(bars.size());
@@ -466,12 +484,17 @@ public final class KlineStore {
                 dropped++;
             } else if (b.volume() < 0 || b.volume() >= maxVolume) {
                 dropped++;
+            } else if (market == Market.CN
+                    && TradingCalendar.isExplicitHoliday(b.date(), Market.CN)) {
+                // 节假日行（如 2024-04-04 清明）：数值常是"周线值 + 日期偏移"的错位数据，
+                // 复权读路径再叠加因子 → 假暴跌/暴涨，滚动窗口因子被扭曲。硬闸拦截。
+                dropped++;
             } else {
                 keep.add(b);
             }
         }
         if (dropped > 0) {
-            LOG.warn("Kline sanitize dropped {} of {} bars for {} (weekend/garbage-volume/invalid-date)",
+            LOG.warn("Kline sanitize dropped {} of {} bars for {} (weekend/holiday/garbage-volume/invalid-date)",
                     dropped, bars.size(), code);
         }
         return keep;

@@ -14,7 +14,7 @@ import org.slf4j.LoggerFactory;
 
 import java.math.BigDecimal;
 import java.time.Instant;
-import java.time.temporal.ChronoField;
+import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
@@ -71,12 +71,12 @@ public final class SinaKLineAdapter implements SourceAdapter {
         BigDecimal open = current.open(), high = current.high(),
             low = current.low(), close = current.close();
         long volume = current.volume();
-        int barWeek = current.date().get(ChronoField.ALIGNED_WEEK_OF_YEAR);
+        int barWeek = isoWeekKey(current.date());
         int barMonth = current.date().getMonthValue();
 
         for (int i = 1; i < daily.size(); i++) {
             var b = daily.get(i);
-            int w = b.date().get(ChronoField.ALIGNED_WEEK_OF_YEAR);
+            int w = isoWeekKey(b.date());
             int m = b.date().getMonthValue();
             boolean newBar = weekly ? (w != barWeek) : (m != barMonth);
             if (newBar) {
@@ -93,5 +93,11 @@ public final class SinaKLineAdapter implements SourceAdapter {
         }
         result.add(new UsKLineClient.UsKLine(current.date(), open, high, low, close, volume));
         return result;
+    }
+
+    /** ISO 周键（周一起首）：与 K 线库/TencentFqKLineAdapter 的周聚合口径一致（2026-10-19 修复对齐周错位）。 */
+    private static int isoWeekKey(LocalDate d) {
+        return d.get(java.time.temporal.IsoFields.WEEK_BASED_YEAR) * 100
+            + d.get(java.time.temporal.IsoFields.WEEK_OF_WEEK_BASED_YEAR);
     }
 }

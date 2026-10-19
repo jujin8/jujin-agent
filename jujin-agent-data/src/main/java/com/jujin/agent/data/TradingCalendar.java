@@ -19,10 +19,24 @@ public final class TradingCalendar {
 
     private static final Logger LOG = LoggerFactory.getLogger(TradingCalendar.class);
 
-    // CN major holidays (2022-2029) — 春节/国庆/五一/清明/端午/中秋/元旦
+    // CN major holidays (2021-2029) — 春节/国庆/五一/清明/端午/中秋/元旦
     // 以交易所实际休市（仅工作日）为准编表；调休上班的周末股市本就不开市，无需列入。
     // 缺表会把长假误判为交易日 → 回测向快照库要节假日数据而硬失败，望谨慎增补。
+    // 2026-10-19 修复：补 2021 整年（预计算起点 2021-01-01 曾把 18 个休市日当交易日写入因子行）；
+    //   补 2026-02-23（春节连休尾，周一）；删 2026-04-07（指数 K 线实证为交易日，旧表误标休市致回测跳日）。
     private static final Set<LocalDate> CN_HOLIDAYS = Set.of(
+        // 2021（预计算起点 2021-01-01 落在本年内，缺失会把休市日当交易日）
+        LocalDate.of(2021, 1, 1),   // 元旦（周五）
+        LocalDate.of(2021, 2, 11), LocalDate.of(2021, 2, 12),   // 春节
+        LocalDate.of(2021, 2, 15), LocalDate.of(2021, 2, 16), LocalDate.of(2021, 2, 17),
+        LocalDate.of(2021, 4, 5),   // 清明（周一）
+        LocalDate.of(2021, 5, 3), LocalDate.of(2021, 5, 4), LocalDate.of(2021, 5, 5),    // 五一
+        LocalDate.of(2021, 6, 14),  // 端午（周一）
+        LocalDate.of(2021, 9, 20), LocalDate.of(2021, 9, 21),   // 中秋（周一/二）
+        LocalDate.of(2021, 10, 1),  // 国庆（周五）
+        LocalDate.of(2021, 10, 4), LocalDate.of(2021, 10, 5), LocalDate.of(2021, 10, 6),
+        LocalDate.of(2021, 10, 7),
+
         // 2022（回测起点 2022-10 落在本年内，缺失整年会导致 2022-10-03 等硬失败）
         LocalDate.of(2022, 1, 3),   // 元旦（1/1 周六补休）
         LocalDate.of(2022, 1, 31), LocalDate.of(2022, 2, 1), LocalDate.of(2022, 2, 2),  // 春节
@@ -73,7 +87,8 @@ public final class TradingCalendar {
         LocalDate.of(2026, 1, 1), LocalDate.of(2026, 1, 2), LocalDate.of(2026, 1, 3),   // 元旦
         LocalDate.of(2026, 2, 16), LocalDate.of(2026, 2, 17), LocalDate.of(2026, 2, 18), // 春节
         LocalDate.of(2026, 2, 19), LocalDate.of(2026, 2, 20), LocalDate.of(2026, 2, 21),
-        LocalDate.of(2026, 4, 5), LocalDate.of(2026, 4, 6), LocalDate.of(2026, 4, 7),     // 清明
+        LocalDate.of(2026, 2, 23),  // 春节连休最后一天（周一，指数 K 线 02-24 复市）
+        LocalDate.of(2026, 4, 5), LocalDate.of(2026, 4, 6),     // 清明（4/7 周二开市——旧表误标，已删）
         LocalDate.of(2026, 5, 1), LocalDate.of(2026, 5, 2), LocalDate.of(2026, 5, 3),     // 五一
         LocalDate.of(2026, 5, 4), LocalDate.of(2026, 5, 5),   // 五一连休（周一/二）
         LocalDate.of(2026, 6, 19), LocalDate.of(2026, 6, 20), LocalDate.of(2026, 6, 21),  // 端午
@@ -215,6 +230,23 @@ public final class TradingCalendar {
             case CN -> !CN_HOLIDAYS.contains(date);
             case US -> !US_HOLIDAYS.contains(date);
             case HK -> !HK_HOLIDAYS.contains(date);
+        };
+    }
+
+    /**
+     * 是否命中<b>显式假日表</b>（不含周末判定）。
+     *
+     * <p>数据质量闸专用：CN 表 2021-2029、US 表 2024-2030 为完整编表区间，
+     * 命中即可判定"交易所休市"；区间外日期返回 false（不误杀）。
+     * 与 {@link #isTradingDay} 的区别：本方法不把周末算作假日、也不对未编表年份
+     * 的未知假日做推断——供"只丢弃确证假日行"的写入门闸使用。
+     */
+    public static boolean isExplicitHoliday(LocalDate date, Market market) {
+        if (date == null) return false;
+        return switch (market) {
+            case CN -> CN_HOLIDAYS.contains(date);
+            case US -> US_HOLIDAYS.contains(date);
+            case HK -> HK_HOLIDAYS.contains(date);
         };
     }
 

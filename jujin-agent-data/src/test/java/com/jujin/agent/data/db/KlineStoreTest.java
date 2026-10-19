@@ -46,7 +46,9 @@ class KlineStoreTest {
         var list = new ArrayList<KlineStore.Bar>();
         var d = startDate;
         while (list.size() < count) {
-            if (d.getDayOfWeek().getValue() < 6)  // 交易日序列（质量闸拒绝周末 bar）
+            // 交易日序列（质量闸拒绝周末 bar 与 CN 显式假日 bar）
+            if (d.getDayOfWeek().getValue() < 6
+                    && !com.jujin.agent.data.TradingCalendar.isExplicitHoliday(d, Market.CN))
                 list.add(bar(d.toString(), 10 + list.size()));
             d = d.plusDays(1);
         }
@@ -55,40 +57,42 @@ class KlineStoreTest {
 
     @Test
     void appendFastPathAppendsTail() {
-        assertEquals(10, store.upsert(bars("2024-01-01", 10), CODE, Market.CN));
+        assertEquals(10, store.upsert(bars("2024-07-01", 10), CODE, Market.CN));
         // 快路径追加 — 文件大小应只增长 3 条；返回合并后总数（原语义）
         long sizeAfterFirst = fileSize();
-        assertEquals(13, store.upsert(bars("2024-01-15", 3), CODE, Market.CN));
+        assertEquals(13, store.upsert(bars("2024-07-15", 3), CODE, Market.CN));
         long sizeAfterSecond = fileSize();
         assertEquals(sizeAfterFirst + 3L * KlineStore.RECORD_SIZE, sizeAfterSecond);
 
         var all = store.query(CODE, Market.CN, KlineStore.Period.DAILY,
-            LocalDate.of(2024, 1, 1), LocalDate.of(2024, 1, 31));
+            LocalDate.of(2024, 7, 1), LocalDate.of(2024, 7, 31));
         assertEquals(13, all.size());
-        assertEquals(LocalDate.of(2024, 1, 17), all.get(all.size() - 1).date());
+        assertEquals(LocalDate.of(2024, 7, 17), all.get(all.size() - 1).date());
     }
 
     @Test
     void backfillRewritesWithoutDuplicates() {
-        store.upsert(bars("2024-01-01", 10), CODE, Market.CN);
+        store.upsert(bars("2024-07-01", 10), CODE, Market.CN);
         // 回填：中间日期覆盖 + 尾部新日期
-        var mixed = List.of(bar("2024-01-05", 99.0), bar("2024-01-15", 25.0));
+        var mixed = List.of(bar("2024-07-08", 99.0), bar("2024-07-15", 25.0));
         store.upsert(mixed, CODE, Market.CN);
 
         var all = store.query(CODE, Market.CN, KlineStore.Period.DAILY,
-            LocalDate.of(2024, 1, 1), LocalDate.of(2024, 1, 31));
-        // 10 条初始 + 1 条新增(01-15)；01-05 是覆盖不是新增
+            LocalDate.of(2024, 7, 1), LocalDate.of(2024, 7, 31));
+        // 10 条初始 + 1 条新增(07-15)；07-08 是覆盖不是新增
         assertEquals(11, all.size());
-        assertEquals(99.0, all.get(4).close().doubleValue());
-        assertEquals(25.0, all.get(10).close().doubleValue());
+        var byDate = all.stream().collect(java.util.stream.Collectors.toMap(
+            KLineBar::date, b -> b.close().doubleValue()));
+        assertEquals(99.0, byDate.get(LocalDate.parse("2024-07-08")));
+        assertEquals(25.0, byDate.get(LocalDate.parse("2024-07-15")));
     }
 
     @Test
     void unsortedInputIsSortedOnWrite() {
-        var unsorted = List.of(bar("2024-01-03", 3), bar("2024-01-01", 1), bar("2024-01-02", 2));
+        var unsorted = List.of(bar("2024-07-03", 3), bar("2024-07-01", 1), bar("2024-07-02", 2));
         store.upsert(unsorted, CODE, Market.CN);
         var all = store.query(CODE, Market.CN, KlineStore.Period.DAILY,
-            LocalDate.of(2024, 1, 1), LocalDate.of(2024, 1, 10));
+            LocalDate.of(2024, 7, 1), LocalDate.of(2024, 7, 10));
         assertEquals(3, all.size());
         assertEquals(1.0, all.get(0).close().doubleValue());
         assertEquals(3.0, all.get(2).close().doubleValue());
@@ -109,7 +113,9 @@ class KlineStoreTest {
                         // 4 线程各自独立月份段（2/5/8/11 月），日期集互不重叠
                         var day = LocalDate.of(2024, 2 + tt * 3, 1);
                         for (int i = 0; i < perThread; i++) {
-                            while (day.getDayOfWeek().getValue() >= 6) day = day.plusDays(1);
+                            while (day.getDayOfWeek().getValue() >= 6
+                                    || com.jujin.agent.data.TradingCalendar.isExplicitHoliday(day, Market.CN))
+                                day = day.plusDays(1);
                             store.upsert(List.of(bar(day.toString(), base + i)), CODE, Market.CN);
                             day = day.plusDays(1);
                         }
@@ -179,20 +185,20 @@ class KlineStoreTest {
 
     @Test
     void upsert_insertsMissingMiddleDates() {
-        // 先写 01-01 ~ 01-10，再插入中间缺失的 01-05 ~ 01-07（慢路径合并重写）
-        store.upsert(bars("2024-01-01", 10), CODE, Market.CN);
+        // 先写 07-01 ~ 07-12，再以 99 覆盖中间日期 07-08 ~ 07-10（慢路径合并重写）
+        store.upsert(bars("2024-07-01", 10), CODE, Market.CN);
         store.upsert(List.of(
-            bar("2024-01-08", 99), bar("2024-01-09", 99), bar("2024-01-10", 99)), CODE, Market.CN);
+            bar("2024-07-08", 99), bar("2024-07-09", 99), bar("2024-07-10", 99)), CODE, Market.CN);
 
         var all = store.query(CODE, Market.CN, KlineStore.Period.DAILY,
-            LocalDate.parse("2024-01-01"), LocalDate.parse("2024-01-12"));
-        assertEquals(10, all.size(), "中间插入后总数不变（10 个交易日）");
-        // 中间日期已补入且值正确（同日期去重保留传入的）
+            LocalDate.parse("2024-07-01"), LocalDate.parse("2024-07-12"));
+        assertEquals(10, all.size(), "中间覆盖后总数不变（10 个交易日）");
+        // 中间日期已更新且值正确（同日期去重保留传入的）
         var byDate = all.stream().collect(java.util.stream.Collectors.toMap(
             KLineBar::date, b -> b.close().intValue()));
-        assertEquals(99, byDate.get(LocalDate.parse("2024-01-08")));
-        assertEquals(99, byDate.get(LocalDate.parse("2024-01-09")));
-        assertEquals(99, byDate.get(LocalDate.parse("2024-01-10")));
+        assertEquals(99, byDate.get(LocalDate.parse("2024-07-08")));
+        assertEquals(99, byDate.get(LocalDate.parse("2024-07-09")));
+        assertEquals(99, byDate.get(LocalDate.parse("2024-07-10")));
         // 顺序保持升序
         for (int i = 1; i < all.size(); i++) {
             assertTrue(!all.get(i).date().isBefore(all.get(i - 1).date()));
@@ -207,6 +213,49 @@ class KlineStoreTest {
             LocalDate.of(2020, 1, 1), LocalDate.of(2030, 1, 1));
         assertEquals(11, readBack.size(), "616B V2 文件应完整读出 11 条");
         assertEquals(11, store.count(CODE, com.jujin.agent.data.Market.CN, KlineStore.Period.DAILY));
+    }
+
+    /** sanitize 节假日硬闸：CN 显式休市日的 bar 写入即丢弃（K 线污染修复的回归防护）。 */
+    @Test
+    void sanitizeDropsCnHolidayBars() {
+        // 2024-02-09 除夕（周五休市）、2024-10-01 国庆（周二休市）、2021-05-03 五一（周一休市）
+        var bars = List.of(
+            bar("2024-02-08", 25.80),   // 节前最后交易日 — 保留
+            bar("2024-02-09", 25.40),   // 除夕 — 丢弃
+            bar("2024-10-01", 9.99),    // 国庆 — 丢弃
+            bar("2021-05-03", 12.34));  // 2021 五一（补表前会被当交易日）— 丢弃
+        store.upsert(bars, CODE, Market.CN);
+        var readBack = store.query(CODE, Market.CN, KlineStore.Period.DAILY,
+            LocalDate.of(2021, 1, 1), LocalDate.of(2024, 12, 31));
+        assertEquals(1, readBack.size(), "三个休市日 bar 应被 sanitize 丢弃");
+        assertEquals(LocalDate.of(2024, 2, 8), readBack.get(0).date());
+    }
+
+    /** 周/月线累计成交量上限按周期放大：高成交股票的聚合 bar 不应被单日闸静默丢弃。 */
+    @Test
+    void sanitizeScalesVolumeCapByPeriod() {
+        var bigVolume = BigDecimal.ZERO;
+        var weekly = new KlineStore.Bar(LocalDate.of(2026, 6, 26),
+            BigDecimal.valueOf(10), BigDecimal.valueOf(11), BigDecimal.valueOf(9),
+            BigDecimal.valueOf(10.5), 300_000_000L, bigVolume);   // 单日闸(1e8)超标、周线闸(6e8)内
+        store.upsert(List.of(weekly), CODE, Market.CN, KlineStore.Period.WEEKLY);
+        assertEquals(1, store.recordCount(CODE, Market.CN, KlineStore.Period.WEEKLY),
+            "周线累计量 3e8 不应被丢弃");
+
+        var monthly = new KlineStore.Bar(LocalDate.of(2026, 6, 30),
+            BigDecimal.valueOf(10), BigDecimal.valueOf(11), BigDecimal.valueOf(9),
+            BigDecimal.valueOf(10.5), 1_500_000_000L, bigVolume); // 月线闸(2.6e9)内
+        store.upsert(List.of(monthly), CODE, Market.CN, KlineStore.Period.MONTHLY);
+        assertEquals(1, store.recordCount(CODE, Market.CN, KlineStore.Period.MONTHLY),
+            "月线累计量 1.5e9 不应被丢弃");
+
+        // 同量级的"日线"仍被单日闸丢弃（闸门本身不放松）
+        var dailyGarbage = new KlineStore.Bar(LocalDate.of(2026, 6, 25),
+            BigDecimal.valueOf(10), BigDecimal.valueOf(11), BigDecimal.valueOf(9),
+            BigDecimal.valueOf(10.5), 300_000_000L, bigVolume);
+        store.upsert(List.of(dailyGarbage), CODE, Market.CN, KlineStore.Period.DAILY);
+        assertEquals(0, store.count(CODE, Market.CN, KlineStore.Period.DAILY),
+            "单日 3e8 超 CN 日线闸应被丢弃");
     }
 
     /** sanitize 成交量闸门按市场区分：US 日成交 >1 亿股不丢弃（回归防护）。 */

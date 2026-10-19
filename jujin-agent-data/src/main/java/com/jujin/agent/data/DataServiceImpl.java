@@ -217,9 +217,9 @@ public final class DataServiceImpl implements DataService {
                     LOG.warn("Baidu K-line fallback failed for {}: {}", code, e.getMessage());
                 }
             } else {
-                // 周/月线兜底：从本地日线派生聚合
+                // 周/月线兜底：从本地日线派生聚合（读原始价——周/月线与日线同为不复权口径）
                 try {
-                    var daily = klineStore.query(code, market, KlineStore.Period.DAILY,
+                    var daily = klineStore.queryRaw(code, market, KlineStore.Period.DAILY,
                         LocalDate.now().minusDays(1000), LocalDate.now());
                     if (daily != null && daily.size() >= 20) {
                         if (period == KlineStore.Period.WEEKLY) {
