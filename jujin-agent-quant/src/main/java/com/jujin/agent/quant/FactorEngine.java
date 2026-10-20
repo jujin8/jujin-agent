@@ -1480,6 +1480,12 @@ public final class FactorEngine {
      *   <li>得分 = 回调深度(0-30) + 突破力度(0-40) + 量能确认(0-30)</li>
      * </ol>
      * <p>需要 ≥20 根 K 线。
+     *
+     * <p><b>口径说明（2026-10-20 语义审计）</b>：回调深度分（0-30）是<b>可选加分项</b>——
+     * 20 日腿上涨时回调分为 0，仅"突破力度(20+突破幅度×20) + 量能确认(0-30)"两项即可
+     * 越过 aigu 门控的 50 分线。实测回测入场群体约 84% 的 20 日腿是<b>上涨</b>而非下跌，
+     * 故本因子实际测的是<b>突破-放量强度</b>，<b>不是"阴出后阳现"</b>；"突破"的参照物是
+     * 20 日回调期高点（上升趋势里即"创新高"）。当"阴出后阳现"用会误判。
      */
     private static double counterStrikeIntensity(double[] close, double[] high, double[] vol, int n) {
         int lookback = Math.min(20, n);

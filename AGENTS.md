@@ -81,7 +81,8 @@ java -jar jujin-agent-cli/target/jujin-agent-cli-*.jar diag 600519              
   momentum 同区间 +81.15%（150 笔 / 夏普 0.62）不变。※ 调优前基线（全程 +25.39% / 窗口
   +8.31 / +21.30 / −8.88）已被取代（见 CHANGELOG 2026-10-19 下午节）。
 - 工程教训：新增 Factor 枚举必须登记 `DATA_DEPS`+`CATEGORY_MAP`（漏登 → 自检 NPE 静默回退 value）；回测结果按 runId 核验（`/latest` 会被并发污染）；**跨数据口径的回测数字不可直接对比**（复权口径/基准指数修复前后）。详见 `docs/strategy-design.md`。
-- **选股口径 ≠ 分数排名**：`GET /api/selection/aigu` 把艾古实际买入条件（五条件合取，唯一事实源 `AiguPattern`，回测与选股共用）落成清单——`selected`=形态全过（真会买）、`rejected`=分数最高但被闸门拦下的（逐条给出未满足条件）；`/api/batch/scores` 每条带 `aiguPattern`/`aiguFail`。实测 2026-10-20（弱势区门槛 55）：综合分 TOP10 **全部不过闸**，真正可买仅 2 只。
+- **选股口径 ≠ 分数排名**：`GET /api/selection/aigu` 把 aigu 实际买入条件（五条件合取，唯一事实源 `AiguPattern`，回测与选股共用）落成清单——`selected`=形态全过（真会买）、`rejected`=分数最高但被闸门拦下的（逐条给出未满足条件）；`/api/batch/scores` 每条带 `aiguPattern`/`aiguFail`。实测 2026-10-20（弱势区门槛 55）：综合分 TOP10 **全部不过闸**，真正可买仅 2 只。
+- **aigu 的真实打法 = 强势股回调续涨**，不是"长期横盘→阴出→阳现"（2026-10-20 语义审计）：逆击门控里"阴出"只是可选加分项（20 日腿上涨时回调分为 0，"突破+量能"即可过 50 分线），路线图门控放行高位洗盘/主升，横盘因子权重仅 0.03；实测 37 次入场 250 日位置 ≥70% 占 57%、有半年以上基座的仅 1/37。**别按基座反转的纪律要求它**；口径详见 `AiguPattern` 类 javadoc 的"语义边界"与 `docs/strategy-design.md`。
 
 ### 前端
 

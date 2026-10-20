@@ -40,10 +40,10 @@ public enum StrategyDef {
         GarpStrategyDef.BENCHMARK, "成长型: 高成长+合理估值+行业景气",
         GarpStrategyDef.factorWeights()),
 
-    /** 艾古 — 纯技术形态驱动, 量价行为+路线图+逆击。中高风险。 */
+    /** aigu — 强势股回调续涨（借用艾古词汇）：量价形态+路线图+逆击。中高风险。 */
     AIGU(AiguStrategyDef.ID, AiguStrategyDef.LABEL, AiguStrategyDef.DESCRIPTION,
         AiguStrategyDef.SUGGESTED_DAYS,
-        AiguStrategyDef.BENCHMARK, "艾古型: 形态识别+量价背离+路线图择时",
+        AiguStrategyDef.BENCHMARK, "艾古型(续涨): 强势股回调后放量突破续涨（浪位+路线图+逆击门控）",
         AiguStrategyDef.factorWeights());
 
     private final String id;
