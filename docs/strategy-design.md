@@ -143,7 +143,8 @@ interface TradingStrategy {
 | 维度 | 规则 |
 |------|------|
 | **因子** | REVERSAL / ACCUMULATION / ROADMAP / COUNTER_STRIKE / BEAR_STRIKE / CONSOL_ZONE 等艾古因子（见 `AiguStrategyDef` 权重表） |
-| **入场** | aiguScore 排名 + 艾古买点（趋势反转/量价结构） |
+| **入场** | **五条件合取**（唯一事实源 `AiguPattern`，回测与选股共用）：综合分 ≥ 门槛（常态 50 / 弱势区 55，弱势区不降反升）+ 多头逆击 ≥50 + 空头杀伤 ≤30 + 路线图 ∈[15,80] + 基本面 ≥60；不满足即淘汰，全市场无合格标的时自然空仓 |
+| **选股输出** | `GET /api/selection/aigu`：`selected` = 形态全过（策略真会买），`rejected` = 分数最高但被闸门拦下的（逐条给出未满足条件）；`/api/batch/scores` 每条带 `aiguPattern`/`aiguFail` |
 | **出场** | 纯信号驱动：空头逆击（bearStrike ≥ 62，2026-10-19 由 60 上调）/ 放量下跌确认（跌幅≥5% 且量比≥2.0，浮盈≤5%）/ 路线图出货期（阶段<10）/ AIGU 反转（评分<40）/ 无人区（持仓≥250 天且阶段<40）——**不使用 TIME_STOP**（艾古有自己的退出时机判断） |
 | **风控** | 硬止损两次实测负优化（`hardStop=false`，`stopLoss` 0.25 仅硬止损开启时生效）；阶梯止盈 +50% 卖 30% / +100% 卖 50%；移动止盈 峰值 30% 后回撤 15% 触发 |
 | **择时** | 内部 CONTRARIAN 择时；`TimingGate` 门控对 aigu 豁免（弱市买点恰是启动点） |

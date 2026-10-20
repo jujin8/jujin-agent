@@ -56,6 +56,7 @@ java -jar jujin-agent-cli/target/jujin-agent-cli-*.jar diag 600519              
 - **K 线方案 A**：`KlineStore` 存不复权真实价（永不漂移），`AdjFactorStore` 存复权因子变化点（东财事件 × 新浪幅度合并推导；幅度源不可用或序列不健全时**不写盘**，见 CHANGELOG 2026-10-16），读取时转前复权。**新分红只需追加因子点，K 线零重采**。
 - **写入质量闸**（`KlineStore.sanitize`）：丢周末行 / CN 显式假日行（2021–2029 编表区间，指数日历实证）/ 垃圾量能 / 非法日期；周/月线量能上限按周期放大（×6 / ×26，防高成交股票聚合 bar 被单日闸静默丢弃）。周线口径 = **真 ISO 周**（周一为首；`TencentFqKLineAdapter.aggregate` / `TechnicalSummary.computeWeekly` / `SinaKLineAdapter.aggregate` 三处统一，2026-10-19）。
 - 东方财富 `push2.*` 子域间歇性被 CDN 拦截——相关客户端各自独立 HttpClient + 3 次重试；板块兜底走腾讯 `qt.gtimg.cn`。
+- **H2 列名映射的坑**：读侧按 `camelToSnake(属性名)` 匹配列标签，而**数字边界不插下划线**——属性 `drawdown60d` ≠ 列 `drawdown_60d`，匹配不上即**静默取默认 0**（primitive 不报错）。含数字的属性一律 `@Column("真实列名")` 显式点名；写侧 round-trip 测试必须逐字段断言（漏断言＝缺陷漏网，见 `MarketDailyStoreTest`）。
 - 持久化布局（KLineStore 二进制 / H2 业务库 / JSONL 缓存 / 产出）详见 `STORAGE.md`；全部缓存可按 `asOfDate` 过滤（防未来数据泄漏）。
 
 ### 诊断引擎
@@ -80,6 +81,7 @@ java -jar jujin-agent-cli/target/jujin-agent-cli-*.jar diag 600519              
   momentum 同区间 +81.15%（150 笔 / 夏普 0.62）不变。※ 调优前基线（全程 +25.39% / 窗口
   +8.31 / +21.30 / −8.88）已被取代（见 CHANGELOG 2026-10-19 下午节）。
 - 工程教训：新增 Factor 枚举必须登记 `DATA_DEPS`+`CATEGORY_MAP`（漏登 → 自检 NPE 静默回退 value）；回测结果按 runId 核验（`/latest` 会被并发污染）；**跨数据口径的回测数字不可直接对比**（复权口径/基准指数修复前后）。详见 `docs/strategy-design.md`。
+- **选股口径 ≠ 分数排名**：`GET /api/selection/aigu` 把艾古实际买入条件（五条件合取，唯一事实源 `AiguPattern`，回测与选股共用）落成清单——`selected`=形态全过（真会买）、`rejected`=分数最高但被闸门拦下的（逐条给出未满足条件）；`/api/batch/scores` 每条带 `aiguPattern`/`aiguFail`。实测 2026-10-20（弱势区门槛 55）：综合分 TOP10 **全部不过闸**，真正可买仅 2 只。
 
 ### 前端
 

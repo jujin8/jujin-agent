@@ -2,6 +2,8 @@ package com.jujin.agent.web.handler;
 
 import com.jujin.agent.data.StoragePaths;
 import com.jujin.agent.data.StockInfoIndex;
+import com.jujin.agent.quant.AiguPattern;
+import com.jujin.agent.quant.AiguSelectionService;
 import com.jujin.agent.quant.BatchScoringService;
 import com.jujin.agent.quant.BatchScoreEngine;
 import com.jujin.agent.quant.Factor;
@@ -98,10 +100,21 @@ public final class AnalysisBatchHandlers {
         }
     }
 
-    /** GET /api/batch/scores — 查询评分结果。 */
+    /**
+     * GET /api/batch/scores — 查询评分结果。
+     *
+     * <p>每条评分附 {@code aiguPattern}/{@code aiguFail}：艾古买入条件（五条件合取，
+     * 见 {@link AiguPattern}）的判定与未满足条件名——<b>分数排名 ≠ 实际可买</b>，
+     * 少了这层信息名单不可行动。响应头带 {@code aiguGate}/{@code aiguWeakZone}。
+     */
     public static final class BatchScores implements RouteHandler {
         private final BatchScoringService service;
-        public BatchScores(@Inject BatchScoringService service) { this.service = service; }
+        private final AiguSelectionService selection;
+        public BatchScores(@Inject BatchScoringService service,
+                           @Inject AiguSelectionService selection) {
+            this.service = service;
+            this.selection = selection;
+        }
         @Override public void handle(HttpContext ctx) throws Exception {
             try {
                 String dateStr = queryParam(ctx, "date", LocalDate.now().toString());
@@ -109,12 +122,41 @@ public final class AnalysisBatchHandlers {
                 String strategy = queryParam(ctx, "strategy");
                 var date = dateParam(dateStr, LocalDate.now(), "date");
                 var scores = service.queryScores(date, topN, strategy);
+                var gate = selection.gateFor(date);
                 var result = new LinkedHashMap<String, Object>();
                 result.put("date", dateStr);
                 result.put("count", scores.size());
                 result.put("strategy", strategy != null ? strategy : "all");
-                result.put("scores", scores.stream().map(s -> (Map<String, Object>) s.toJson()).toList());
+                result.put("aiguGate", gate.gate());
+                result.put("aiguWeakZone", gate.weakZone());
+                result.put("scores", scores.stream().map(s -> {
+                    var m = (Map<String, Object>) s.toJson();
+                    var failed = AiguPattern.failures(s, gate.gate());
+                    m.put("aiguPattern", failed.isEmpty());
+                    m.put("aiguFail", failed);
+                    return m;
+                }).toList());
                 ctx.sendJson(200, result);
+            } catch (Exception e) { error(ctx, e); }
+        }
+    }
+
+    /**
+     * GET /api/selection/aigu — 艾古实际可买清单。
+     *
+     * <p>把策略的<b>实际买入条件</b>（五条件合取）并入选股：
+     * {@code selected} = 形态全过的候选（策略真会买的），
+     * {@code rejected} = 分数最高但被闸门拦下的（附未满足条件名）。
+     */
+    public static final class AiguSelection implements RouteHandler {
+        private final AiguSelectionService selection;
+        public AiguSelection(@Inject AiguSelectionService selection) { this.selection = selection; }
+        @Override public void handle(HttpContext ctx) throws Exception {
+            try {
+                String dateStr = queryParam(ctx, "date", LocalDate.now().toString());
+                int limit = intParam(ctx, "limit", 10);
+                var date = dateParam(dateStr, LocalDate.now(), "date");
+                ctx.sendJson(200, selection.select(date, limit).toJson());
             } catch (Exception e) { error(ctx, e); }
         }
     }

@@ -5,6 +5,7 @@ import com.jujin.agent.quant.backtest.StrategyParams.TradeParams;
 import com.jujin.agent.quant.backtest.StrategyParams.TimingPolicy;
 import com.jujin.agent.data.Market;
 import com.jujin.agent.data.TradingCalendar;
+import com.jujin.agent.quant.AiguPattern;
 import com.jujin.agent.quant.StockScore;
 import com.jujin.agent.quant.StrategyDef;
 
@@ -73,35 +74,21 @@ public final class AiguStrategy implements TradingStrategy {
     //
     // ═══ 2026-10 形态标准重建（实证基准，取代实验②）═══
     // ②的回滚根因是"单一稀疏条件作硬门控"。本轮改为**艾古量价形态五条件合取**，
-    // 用 2026-09-28 全市场 4978 只实测分布校准（见 matchesAiguPattern javadoc）：
+    // 用 2026-09-28 全市场 4978 只实测分布校准（见 AiguPattern javadoc）：
     // 合取后剩 29 只（0.58%）——从"排名里挑前N"变为"只认形态完美的标的"，
     // 凑不齐就不买，自然空仓。与②的本质差别：②是局部条件放大，本轮是全局形态判定。
+    // 曾试过"双路径确认"（路径B 横盘蓄势 consolZone≥20）并回滚：必要池 39 只
+    // 只用上 11 只看似浪费，但路径B 股票 aiguScore 高达 60-71，在按分排序的
+    // ctx.ranked() 里挤占前 targetCount×2 个候选位，把已确认的路径A 赢家
+    // 挤出 intent.buys（实证：大中矿业贡献 +31.6%，占基线总贡献 42%，
+    // 双路径后完全消失；总收益 +67.86% → +28.17%）。
+    // 教训：槽位有限的排序选择里，扩池不是"多给选项"，而是"重排队列"——
+    // 未确认的蓄势票会系统性顶掉已确认的突破票。
 
-    /**
-     * 艾古量价形态判定常数 — 由 2026-09-28 全市场 4978 只实测分布标定。
-     *
-     * <p>单条件几乎无过滤（aiguScore≥44 放过 86.6%、≥50 放过 58.6%），
-     * 五条件合取后仅剩 29 只（0.58%）。阈值不是拍脑袋，是按分位数取的：
-     * <table border="1">
-     *   <caption>实测分位数（4978 只，2026-09-28）</caption>
-     *   <tr><th>字段</th><th>p25</th><th>p50</th><th>p75</th><th>p90</th><th>阈值</th></tr>
-     *   <tr><td>aiguScore</td><td>48</td><td>51</td><td>56</td><td>63</td><td>≥50</td></tr>
-     *   <tr><td>counterStrike</td><td>5</td><td>13</td><td>30</td><td>46</td><td>≥50</td></tr>
-     *   <tr><td>bearStrike</td><td>50</td><td>50</td><td>50</td><td>50</td><td>≤30</td></tr>
-     *   <tr><td>roadmapStage</td><td>20</td><td>25</td><td>39</td><td>43</td><td>15-80</td></tr>
-     *   <tr><td>fundamentalScore</td><td>42</td><td>48</td><td>57</td><td>66</td><td>≥40</td></tr>
-     * </table>
-     */
-    private static final double AIGU_GATE       = 50;   // aiguScore 门槛: 44→50（44 放过 86.6%，形同虚设）
-    private static final double AIGU_GATE_WEAK  = 55;   // 弱势区门槛: 不降反升——形态不完美时宁可不做
-    private static final double COUNTER_STRIKE_MIN = 50; // 缩量回调后放量突破确认（p90=46，50 即顶部十分之一）
-    private static final double BEAR_STRIKE_MAX   = 30;  // 无空头杀伤：无放量长阴/滞涨
-    private static final double ROADMAP_MIN = 15;        // 低于 15=出货(0)/退潮(5)，不做
-    private static final double ROADMAP_MAX = 80;        // 高于 80=主升末段，性价比低
-    private static final double FUNDAMENTAL_FLOOR = 60;  // 质量底线（艾古不依赖基本面选股，只防踩雷）
-                                             // 2026-10 上提 40→60: 原 40 放过未盈利科创板小盘
-                                             // (星环科技-U/中巨芯-U/壹网壹创一类), 2026 年震荡中
-                                             // 单笔亏 -29%~-77%; 抬到 60 后与 4 仓策略匹配
+    // 艾古形态阈值与判定已抽到 AiguPattern（com.jujin.agent.quant）——
+    // 选股（/api/selection/aigu）与回测共用同一事实源，避免"回测认的形态"与
+    // "选股给的名单"两套口径漂移。阈值标定（2026-09-28 全市场 4978 只实测分位数）
+    // 见该类 javadoc。
 
     private final TradeParams tp;
     private final TimingPolicy timing;
@@ -124,14 +111,14 @@ public final class AiguStrategy implements TradingStrategy {
         if (targetCount < 2) targetCount = 2;
         intent.target(targetCount);
 
-        boolean inBearZone = ctx.snapshot().benchmarkDrawdown60d() > 0.15
-            || ctx.snapshot().timingScore() < 35;
+        boolean inBearZone = AiguPattern.weakZone(
+            ctx.snapshot().benchmarkDrawdown60d(), ctx.snapshot().timingScore());
         // 快速下跌区: 恢复到2只（不加仓），但**入场门槛不降反升**。
         // 旧实现此处 Math.min(entryGate,30) 把熊市门槛降到 30，比常态 44 更宽松——
         // 与形态派"没形态就不做"正好相反, 2024-02 微盘股崩盘期(恒银科技-53.6%/
         // 天安新材-37.9%)正是"降低门槛换更多试错"的开仓结果。
         if (inBearZone) targetCount = 2;
-        double gate = inBearZone ? AIGU_GATE_WEAK : AIGU_GATE;
+        double gate = AiguPattern.gate(inBearZone);
 
         // ── 策略特有卖出信号 ──
         // 艾古退出完全由策略信号驱动：路线图出货阶段 / AIGU 反转。
@@ -189,59 +176,12 @@ public final class AiguStrategy implements TradingStrategy {
         for (var s : ctx.ranked()) {
             if (intent.buys.size() >= targetCount * 2) break;
             if (held.contains(s.code())) continue;
-            if (!matchesAiguPattern(s, gate)) continue;  // 多条件谓词，必须全表扫
+            if (!AiguPattern.matches(s, gate)) continue;  // 多条件谓词，必须全表扫
             intent.buy(s, String.format("艾古%.0f 阶段%.0f 逆击%.0f 空头%.0f",
                 s.aiguScore(), s.roadmapStage(), s.counterStrike(), s.bearStrike()));
         }
 
         return intent;
-    }
-
-    /**
-     * 艾古量价形态判定 — 五条件合取，这是"什么算符合艾古形态"的唯一标准。
-     *
-     * <p>艾古策略是**形态识别**而非市场预测：不判断牛熊，只回答"这只票此刻的
-     * 量价形态是否完美"。因此判定必须是合取而非挑高分——任一条件不满足即淘汰，
-     * 全市场都不满足时自然空仓（不买即空仓，无需额外的"空仓信号"）。
-     *
-     * <h3>五条件（均以 2026-09-28 全市场 4978 只实测分布标定）</h3>
-     * <ol>
-     *   <li><b>综合分门槛</b> {@code aiguScore ≥ gate}：艾古综合分（WAVE_POSITION/
-     *       EFFECTIVE_VOLUME/VOL_PRICE_DIR/CONSOL_ZONE 等加权）。gate 常态 50，
-     *       弱势区 55。单条件放过 58.6%，必须与其余条件合用。</li>
-     *   <li><b>多头逆击确认</b> {@code counterStrike ≥ 50}：缩量回调后放量突破。
-     *       "回调是假摔，真正的方向在逆击时刻确认"。实测仅 9.1% 满足——
-     *       这是最强的一道过滤。</li>
-     *   <li><b>无空头杀伤</b> {@code bearStrike ≤ 30}：无放量长阴/放量滞涨。
-     *       "越是明确的买点越应及时回避风险"。50 = 无信号（既无趋势也无出击）。</li>
-     *   <li><b>路线图位置</b> {@code roadmapStage ∈ [15, 80]}：排除出货(0)/退潮(5)，
-     *       也排除主升末段(&gt;80)。艾古"跟着路线图走"。</li>
-     *   <li><b>质量底线</b> {@code fundamentalScore ≥ 60}：艾古不依赖基本面选股，
-     *       但"有基本面数据或数据缺失中性"是踩雷防线（与 value 策略同口径，门槛 40→60
-     *       是因为 40 放过未盈利科创板小盘，2026 年实证单笔亏 -29%~-77%）。</li>
-     * </ol>
-     *
-     * <p>合取后 4978 只中仅 11 只（0.22%）通过。对 holdCount≤4 的策略，
-     * 11 只候选池够用——宁缺毋滥，凑不齐就不开仓。
-     *
-     * <p><b>曾试过"双路径确认"（路径B 横盘蓄势 consolZone≥20）并回滚</b>：必要池 39 只
-     * 只用上 11 只看似浪费，但路径B 股票 aiguScore 高达 60-71，在按分排序的
-     * {@code ctx.ranked()} 里挤占前 targetCount×2 个候选位，把已确认的路径A 赢家
-     * 挤出 {@code intent.buys}（实证：大中矿业贡献 +31.6%，占基线总贡献 42%，
-     * 双路径后完全消失；总收益 +67.86% → +28.17%）。
-     * 教训：<b>槽位有限的排序选择里，扩池不是"多给选项"，而是"重排队列"</b>——
-     * 未确认的蓄势票会系统性顶掉已确认的突破票。
-     *
-     * @param s    候选评分快照
-     * @param gate aiguScore 门槛（常态 50，弱势区 55）
-     */
-    private static boolean matchesAiguPattern(StockScore s, double gate) {
-        return s.aiguScore() >= gate
-            && s.counterStrike() >= COUNTER_STRIKE_MIN
-            && s.bearStrike() <= BEAR_STRIKE_MAX
-            && s.roadmapStage() >= ROADMAP_MIN
-            && s.roadmapStage() <= ROADMAP_MAX
-            && s.fundamentalScore() >= FUNDAMENTAL_FLOOR;
     }
 
     /**

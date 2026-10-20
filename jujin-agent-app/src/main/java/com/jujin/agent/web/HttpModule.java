@@ -102,6 +102,7 @@ public final class HttpModule implements ModuleEx {
         r.add(Route.post("/api/batch/run", AnalysisBatchHandlers.BatchRun.class));
         r.add(Route.get("/api/batch/status", AnalysisBatchHandlers.BatchStatus.class));
         r.add(Route.get("/api/batch/scores", AnalysisBatchHandlers.BatchScores.class));
+        r.add(Route.get("/api/selection/aigu", AnalysisBatchHandlers.AiguSelection.class));
         r.add(Route.delete("/api/batch", AnalysisBatchHandlers.BatchStop.class));
         r.add(Route.get("/api/batch/recommendations", AnalysisBatchHandlers.BatchRecommendations.class));
         r.add(Route.get("/api/strategy/score/{code}", AnalysisBatchHandlers.StrategyScore.class));

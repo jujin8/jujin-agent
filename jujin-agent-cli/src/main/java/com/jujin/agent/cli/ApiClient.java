@@ -152,7 +152,8 @@ public final class ApiClient {
     public record ScoreItem(String code, String name, String industry,
                             double techScore, double fundamentalScore,
                             double sentimentScore, double flowScore,
-                            double valueScore, double momentumScore, double garpScore) {}
+                            double valueScore, double momentumScore, double garpScore,
+                            double aiguScore, boolean aiguPattern, String aiguFail) {}
 
     public static List<ScoreItem> scores(int topN, String strategy, String date) {
         var q = "?topN=" + topN;
@@ -168,12 +169,23 @@ public final class ApiClient {
             for (int i = 0; i < arr.size(); i++) {
                 var o = arr.getObject(i);
                 if (o == null) continue;
+                // 艾古形态判定（买入条件合入选股）：aiguPattern/aiguFail 由
+                // /api/batch/scores 随每条评分给出——分数排名 ≠ 实际可买。
+                var failArr = o.getArray("aiguFail");
+                StringBuilder fail = new StringBuilder();
+                if (failArr != null) {
+                    for (int k = 0; k < failArr.size(); k++) {
+                        if (k > 0) fail.append('/');
+                        fail.append(failArr.getString(k));
+                    }
+                }
                 list.add(new ScoreItem(
                     nvl(o.getString("code")), nvl(o.getString("name")), nvl(o.getString("industry")),
                     ndv(o.getDouble("techScore")), ndv(o.getDouble("fundamentalScore")),
                     ndv(o.getDouble("sentimentScore")), ndv(o.getDouble("flowScore")),
                     ndv(o.getDouble("valueScore")), ndv(o.getDouble("momentumScore")),
-                    ndv(o.getDouble("garpScore"))));
+                    ndv(o.getDouble("garpScore")), ndv(o.getDouble("aiguScore")),
+                    Boolean.TRUE.equals(o.getBoolean("aiguPattern")), fail.toString()));
             }
             return list;
         } catch (Exception e) { return List.of(); }

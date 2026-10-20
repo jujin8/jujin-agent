@@ -360,15 +360,23 @@ public class Fa implements Runnable {
                     double cs = strategy != null ? switch (strategy) {
                         case "momentum" -> s.momentumScore();
                         case "garp" -> s.garpScore();
+                        case "aigu" -> s.aiguScore();
                         default -> s.valueScore();
                     } : s.valueScore();
                     String color = cs >= 70 ? GREEN : cs >= 55 ? YELLOW : RESET;
+                    // 艾古：分数排名 ≠ 实际可买——附形态判定与被拦下的条件
+                    String mark = "";
+                    if ("aigu".equals(strategy)) {
+                        mark = s.aiguPattern() ? "  " + GREEN + "✓形态通过" + RESET
+                            : "  " + YELLOW + "✗" + s.aiguFail() + RESET;
+                    }
                     println("  " + (i+1) + ". " + s.code() + " " + s.name()
                         + "  " + color + String.format("%.1f", cs) + RESET
                         + "  技术:" + String.format("%.0f", s.techScore())
                         + " 基本:" + String.format("%.0f", s.fundamentalScore())
                         + " 情绪:" + String.format("%.0f", s.sentimentScore())
-                        + " 资金:" + String.format("%.0f", s.flowScore()));
+                        + " 资金:" + String.format("%.0f", s.flowScore())
+                        + mark);
                 }
                 return;
             }

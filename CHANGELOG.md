@@ -24,6 +24,50 @@
 
 ---
 
+## 艾古选股并入实际买入条件 + market_context 回撤字段静默归零修复（2026-10-20）
+
+### ① 选股并入实际买入条件（新增 `/api/selection/aigu`）
+
+此前 aigu 的"选股"只按 `aiguScore ≥ 50` 过滤（`/api/batch/scores?strategy=aigu`），
+给的是**分数排名**而非"策略会买的名单"——两者差着逆击/空头/路线图/基本面四道闸。
+只给分数不给理由的名单不可行动：用户无法判断该买哪只、为什么这只没进名单。
+
+- **唯一事实源** `AiguPattern`（`com.jujin.agent.quant`）：五条件合取 + 弱势区门槛
+  + 逐条失败原因。`AiguStrategy`（回测）改为委托它，两端口径不再可能漂移。
+- **`GET /api/selection/aigu?date=&limit=`**：返回
+  `selected`（形态全过 = 策略真会买的）+ `rejected`（分数最高但被闸门拦下的，
+  附未满足条件名）+ 生效门槛/弱势区/市场上下文（择时分、基准 60 日回撤）。
+- **`/api/batch/scores`** 每条评分同步带 `aiguPattern`/`aiguFail`，响应级带
+  `aiguGate`/`aiguWeakZone`；`bin/topscore.sh aigu` 与 CLI
+  `fa batch --scores --strategy aigu` 同步展示（顺带修掉 CLI 对 aigu 落到
+  valueScore 的分支缺失）。
+- 实测（2026-10-20，弱势区门槛 55，候选池 1732 只）：**综合分 TOP10 全部过不了
+  形态闸**（9 只卡在"多头逆击"），真正可买仅 2 只——此前只看分数会误买 10 只。
+
+### ② market_context 回撤字段静默归零（数据正确性缺陷）
+
+`MarketContextEntity.drawdown60d` 与列 `drawdown_60d` 名字对不上：读侧按
+`camelToSnake(属性名)` 匹配列标签，而 `camelToSnake("drawdown60d")` =
+`"drawdown60d"`（数字边界不插下划线）≠ `"drawdown_60d"`，匹配不上即**静默取默认 0**。
+**整个回测窗口的基准 60 日回撤一直是 0**，波及三处：
+
+- `TimingPolicy.CONTRARIAN` 目标持仓数分档（value/aigu：常态 3 / 轻度回撤 4 / 深熊 5）
+- `AiguStrategy` 弱势区门槛（回撤 >15% → 门槛 50→55）——回撤腿此前从未触发
+- `PortfolioManagerImpl.deployMultiplier` 新仓规模（回撤 >15% → 0.75x；>25% → 1.5x）
+
+修复 = `@Column("drawdown_60d")` 显式点名 + **补回 round-trip 断言**（原测试写了
+0.12 却不断言，缺陷因此漏网）。修复后弱势区判定恢复（2026-10-16 上下文：
+择时分 28.0 / 回撤 17.25% → 门槛 55）。
+
+**修复前后对照**（全程 2022-10-01→2026-10-16，修复后复跑）：aigu +66.03% / 夏普 0.61 /
+回撤 28.3% / 37 笔、value +69.07% / 0.63 / 20.0% / 15 笔、momentum +81.15% / 0.62 /
+31.1% / 150 笔——**三条策略与修复前逐位相同，已记录的基线继续有效**。原因：三条策略的
+实际建仓日（aigu 26 个 / momentum 50 个 / value 9 个）对应的基准 60 日回撤全部 ≤ 7.5%，
+从未越过 15%/25% 分档，dd 依赖分支一次都没触发。**缺陷是潜伏的**：一旦在弱市窗口建仓
+即会失真（回撤恒 0 → 弱势区门槛不触发、逆向分档不抬仓、新仓规模不收缩）。
+
+---
+
 ## aigu 换股审视死通道移除（2026-10-19 下午）
 
 退出调优轮清理：`AiguStrategy` 换股审视通道整链移除（审视块 + `findBetter` +

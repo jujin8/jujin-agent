@@ -29,11 +29,49 @@ for x in d.get('scores', []):
         x['code'], x['name'], st, x.get(st + 'Score', 0),
         x.get('momentumScore', 0), x.get('valueScore', 0),
         x.get('garpScore', 0), x.get('roadmapStage', 0)))
+    "
+}
+
+# aigu：把"实际买入条件"（五条件合取）并入选股。
+# 先给实际可买清单（形态全过），再给分数排名并逐条标注被哪道闸拦下——
+# 只给分数不给理由的名单不可行动。
+show_aigu() {
+    echo "===== aigu 实际可买清单（买入条件五条件合取）====="
+    curl -s "http://localhost:$PORT/api/selection/aigu?limit=10" | python3 -c "
+import json, sys
+d = json.load(sys.stdin)
+ts = d.get('timingScore'); dd = d.get('drawdown60d')
+print('  门槛 %.0f（%s）| 市场上下文 %s 择时分 %s 基准60日回撤 %s' % (
+    d.get('gate', 50), '弱势区' if d.get('weakZone') else '常态',
+    d.get('contextDate') or '-',
+    ('%.1f' % ts) if ts is not None else '-',
+    ('%.1f%%' % (dd * 100)) if dd is not None else '-'))
+print('  候选池 %d 只 → 形态通过 %d 只' % (d.get('considered', 0), d.get('passed', 0)))
+sel = d.get('selected') or []
+if not sel:
+    print('  （今日无标的满足艾古形态 → 自然空仓）')
+for i, x in enumerate(sel, 1):
+    print('  %2d. %s %-8s aigu=%.1f 逆击=%.0f 空头=%.0f 阶段=%.0f 基本=%.0f' % (
+        i, x['code'], x['name'], x.get('aiguScore', 0), x.get('counterStrike', 0),
+        x.get('bearStrike', 0), x.get('roadmapStage', 0), x.get('fundamentalScore', 0)))
+"
+    echo "===== aigu TOP10（综合分排名 + 形态判定）====="
+    curl -s "http://localhost:$PORT/api/batch/scores?topN=10&strategy=aigu" | python3 -c "
+import json, sys
+d = json.load(sys.stdin)
+print('  （门槛 %.0f）' % d.get('aiguGate', 50))
+for i, x in enumerate(d.get('scores', []), 1):
+    fail = x.get('aiguFail') or []
+    mark = '✓ 形态通过' if x.get('aiguPattern') else ('✗ ' + '/'.join(fail))
+    print('  %2d. %s %-8s aigu=%.1f 逆击=%.0f 空头=%.0f 阶段=%.0f 基本=%.0f  %s' % (
+        i, x['code'], x['name'], x.get('aiguScore', 0), x.get('counterStrike', 0),
+        x.get('bearStrike', 0), x.get('roadmapStage', 0), x.get('fundamentalScore', 0), mark))
 "
 }
 
 case "$STRATEGY" in
-    all) for s in aigu value momentum garp; do show "$s"; done ;;
-    aigu|value|momentum|garp) show "$STRATEGY" ;;
+    all) show_aigu; for s in value momentum garp; do show "$s"; done ;;
+    aigu) show_aigu ;;
+    value|momentum|garp) show "$STRATEGY" ;;
     *) echo "Unknown strategy: $STRATEGY (aigu|value|momentum|garp|all)"; exit 1 ;;
 esac

@@ -51,6 +51,8 @@ public final class AnalysisModule implements ModuleEx {
         b.bind(DiagnosisFreshness.class).to(DiagnosisFreshness.class);
         b.bind(BatchScoringService.class).to(BatchScoringService.class);
         b.bind(BatchScoreEngine.class).to(BatchScoreEngine.class);
+        // 艾古选股：把实际买入条件（五条件合取）并入选股输出
+        b.bind(AiguSelectionService.class).to(AiguSelectionService.class);
         b.bind(FactorEngine.class).to(FactorEngine.class);
         b.bind(RecommendationService.class).to(RecommendationService.class);
         b.bind(SectorHeatService.class).to(SectorHeatService.class);
