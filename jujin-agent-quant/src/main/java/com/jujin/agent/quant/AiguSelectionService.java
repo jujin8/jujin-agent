@@ -82,12 +82,16 @@ public final class AiguSelectionService {
      *
      * @param considered 参与筛选的股票数（aiguScore ≥ 50 的候选池）
      * @param passed     五条件合取全部通过的股票数
+     * @param mode       门控模式（CURRENT=现行 / BASE_REVERSAL=基座反转 / NEW_HIGH_BASE=新高+横盘）
      */
-    public record AiguSelection(LocalDate date, GateContext gate, int considered, int passed,
+    public record AiguSelection(LocalDate date, AiguPattern.Mode mode, GateContext gate,
+                                int considered, int passed,
                                 List<Entry> selected, List<Entry> rejected) {
         public Map<String, Object> toJson() {
             var m = new LinkedHashMap<String, Object>();
             m.put("date", date.toString());
+            m.put("mode", mode != null ? mode.name() : "CURRENT");
+            m.put("modeLabel", mode != null ? mode.label() : "现行门控");
             m.put("gate", gate.gate());
             m.put("weakZone", gate.weakZone());
             m.put("contextDate", gate.contextDate() != null ? gate.contextDate().toString() : null);
@@ -131,10 +135,20 @@ public final class AiguSelectionService {
      * @param limit 清单长度（selected 与 rejected 各取前 limit）
      */
     public AiguSelection select(LocalDate date, int limit) {
+        return select(date, limit, AiguPattern.Mode.CURRENT);
+    }
+
+    /**
+     * 实际可买清单 — 五条件合取通过者 + 分数最高但被闸门拦下者（附原因）。
+     *
+     * @param limit 清单长度（selected 与 rejected 各取前 limit）
+     * @param mode  门控模式（CURRENT=现行；BASE_REVERSAL=基座反转；NEW_HIGH_BASE=新高+横盘）
+     */
+    public AiguSelection select(LocalDate date, int limit, AiguPattern.Mode mode) {
         // strategy="aigu"：aiguScore≥50 预筛 + 按 aigu 排序（与回测同一路径）。
         // 预筛不会误杀——形态门槛最低也是 50。
         var scores = batchService.queryScores(date, 0, "aigu");
-        return assemble(date, scores, limit, gateFor(date));
+        return assemble(date, scores, limit, gateFor(date), mode);
     }
 
     /**
@@ -144,11 +158,17 @@ public final class AiguSelectionService {
      */
     public static AiguSelection assemble(LocalDate date, List<StockScore> scores, int limit,
                                          GateContext gate) {
+        return assemble(date, scores, limit, gate, AiguPattern.Mode.CURRENT);
+    }
+
+    /** 组装清单（模式化）。 */
+    public static AiguSelection assemble(LocalDate date, List<StockScore> scores, int limit,
+                                         GateContext gate, AiguPattern.Mode mode) {
         var selected = new ArrayList<Entry>();
         var rejected = new ArrayList<Entry>();
         int passed = 0;
         for (var s : scores) {
-            var failed = AiguPattern.failures(s, gate.gate());
+            var failed = AiguPattern.failures(s, gate.gate(), mode);
             if (failed.isEmpty()) {
                 passed++;
                 if (selected.size() < limit) {
@@ -158,7 +178,7 @@ public final class AiguSelectionService {
                 rejected.add(new Entry(s, failed));
             }
         }
-        return new AiguSelection(date, gate, scores.size(), passed,
+        return new AiguSelection(date, mode, gate, scores.size(), passed,
             List.copyOf(selected), List.copyOf(rejected));
     }
 }

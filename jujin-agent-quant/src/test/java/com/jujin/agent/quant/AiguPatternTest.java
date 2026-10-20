@@ -82,4 +82,56 @@ class AiguPatternTest {
         assertTrue(AiguPattern.weakZone(0.15, 34.9));
         assertFalse(AiguPattern.weakZone(0.05, 60));
     }
+
+    // ── 形态还原模式（基座反转 / 新高+横盘）────────────────────
+
+    /** 带形态三件套的评分样本。 */
+    private static StockScore pattern(double aigu, double base, double bear, double strike,
+                                      double roadmap, double bearStrike, double fundamental) {
+        return new StockScore("600519", "贵州茅台", "白酒",
+            60, fundamental, 50, 50, 50, 50, 50, aigu, 50, roadmap, bearStrike, 50, 20,
+            base, bear, strike);
+    }
+
+    @Test
+    void baseReversalMode_requiresBaseBearStrikeInThatOrder() {
+        var ok = pattern(60, 70, 70, 70, 20, 20, 70);
+        assertTrue(AiguPattern.matches(ok, 50, AiguPattern.Mode.BASE_REVERSAL),
+            "基座/阴出/阳现齐备且处低位 → 应通过");
+
+        var noBase = pattern(60, 20, 70, 70, 20, 20, 70);
+        assertEquals(List.of("基座"),
+            AiguPattern.failures(noBase, 50, AiguPattern.Mode.BASE_REVERSAL));
+
+        var noBear = pattern(60, 70, 20, 70, 20, 20, 70);
+        assertEquals(List.of("阴出"),
+            AiguPattern.failures(noBear, 50, AiguPattern.Mode.BASE_REVERSAL));
+
+        var noStrike = pattern(60, 70, 70, 20, 20, 20, 70);
+        assertEquals(List.of("阳现"),
+            AiguPattern.failures(noStrike, 50, AiguPattern.Mode.BASE_REVERSAL));
+
+        // 高位（洗盘回踩/主升）不属于基座反转
+        var high = pattern(60, 70, 70, 70, 60, 20, 70);
+        assertEquals(List.of("路线图"),
+            AiguPattern.failures(high, 50, AiguPattern.Mode.BASE_REVERSAL));
+    }
+
+    @Test
+    void newHighBaseMode_requiresBaseAndHighRoadmap() {
+        var ok = pattern(60, 60, 20, 70, 60, 20, 70);
+        assertTrue(AiguPattern.matches(ok, 50, AiguPattern.Mode.NEW_HIGH_BASE),
+            "基座+阳现+洗盘阶段 → 应通过");
+
+        var low = pattern(60, 60, 20, 70, 20, 20, 70);
+        assertEquals(List.of("路线图"),
+            AiguPattern.failures(low, 50, AiguPattern.Mode.NEW_HIGH_BASE));
+    }
+
+    @Test
+    void currentMode_behavesExactlyAsTheFiveConditionConjunction() {
+        var s = score(60, 55, 20, 40, 70);
+        assertEquals(AiguPattern.failures(s, 50), AiguPattern.failures(s, 50, AiguPattern.Mode.CURRENT));
+        assertTrue(AiguPattern.matches(s, 50, AiguPattern.Mode.CURRENT));
+    }
 }

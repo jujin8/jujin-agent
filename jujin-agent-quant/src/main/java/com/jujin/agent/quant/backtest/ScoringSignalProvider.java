@@ -176,6 +176,9 @@ public class ScoringSignalProvider implements SignalProvider {
     /** 市场择时门控（null = 不启用）。见 {@link TimingGate}。 */
     private volatile TimingGate timingGate;
 
+    /** 本次回测的参数覆盖（形态还原门控阈值等）— 逐次回测可传，无需重编译。 */
+    private volatile java.util.Map<String, Double> overrides = java.util.Map.of();
+
     public ScoringSignalProvider(StrategyPlugin plugin, StockInfoIndex stockInfoIndex,
                                   KlineStore klineStore,
                                   FinDataStore finDataStore,
@@ -219,6 +222,12 @@ public class ScoringSignalProvider implements SignalProvider {
         return this;
     }
 
+    /** 设置本次回测的参数覆盖（形态还原门控阈值等）。 */
+    public ScoringSignalProvider withOverrides(java.util.Map<String, Double> m) {
+        if (m != null && !m.isEmpty()) this.overrides = java.util.Map.copyOf(m);
+        return this;
+    }
+
     /** 创建新实例同时继承数据依赖 — 供回测引擎多日期复用。 */
     public ScoringSignalProvider freshCopy() {
         var copy = new ScoringSignalProvider(plugin, stockInfoIndex,
@@ -227,6 +236,7 @@ public class ScoringSignalProvider implements SignalProvider {
         copy.timingGate = this.timingGate;
         copy.scoreRefreshInterval = this.scoreRefreshInterval;  // 历史缺陷：漏拷刷新间隔
         copy.cacheMaxDays = this.cacheMaxDays;
+        copy.overrides = this.overrides;
         copy.fundCache.putAll(this.fundCache);
         return copy;
     }
@@ -244,7 +254,7 @@ public class ScoringSignalProvider implements SignalProvider {
     public List<Order> evaluate(LocalDate date, MarketSnapshot snapshot,
                                  List<Position> holdings, double availableCash) {
         List<StockScore> ranked = getScores(date);
-        var ctx = new DateContext(date, snapshot, holdings, availableCash, ranked);
+        var ctx = new DateContext(date, snapshot, holdings, availableCash, ranked, overrides);
         var intent = strategy.assess(ctx);
         var orders = riskManager.execute(intent, ctx,
             StrategyParams.defaultsFor(plugin.id()).trade());
@@ -460,8 +470,12 @@ public class ScoringSignalProvider implements SignalProvider {
         // roadmapStage=0 是真实信号（出货期，AIGU 路线图卖出门槛 <10），
         // 不能被默认值 10 吞掉——只有字段缺失时才用 10
         Double rs = obj.getDouble("roadmapStage");
+        // 形态三件套：旧文件无这三个字段 → 0（无基座，形态门控不通过）
+        double ab = ndv(obj.getDouble("aiguBase"));
+        double abr = ndv(obj.getDouble("aiguBear"));
+        double ast = ndv(obj.getDouble("aiguStrike"));
         return new StockScore(code, name, industry, ts, fs, ss, fls, vs, ms, grs, ags, vals,
-            rs != null ? rs : 10, bs, cs, cz);
+            rs != null ? rs : 10, bs, cs, cz, ab, abr, ast);
     }
 
     private static String nvl(String s, String def) { return s != null ? s : def; }
@@ -676,8 +690,12 @@ public class ScoringSignalProvider implements SignalProvider {
         double counterStrike = factors.has(Factor.COUNTER_STRIKE) ? factors.get(Factor.COUNTER_STRIKE) : 50;
         double consolZone = factors.has(Factor.CONSOL_ZONE) ? factors.get(Factor.CONSOL_ZONE) : 50;
         double roadmap = factors.has(Factor.ROADMAP) ? factors.get(Factor.ROADMAP) : 10;
+        double aiguBase = factors.has(Factor.AIGU_BASE) ? factors.get(Factor.AIGU_BASE) : 0;
+        double aiguBear = factors.has(Factor.AIGU_BEAR) ? factors.get(Factor.AIGU_BEAR) : 0;
+        double aiguStrike = factors.has(Factor.AIGU_STRIKE) ? factors.get(Factor.AIGU_STRIKE) : 0;
         return new StockScore(identity.code(), identity.name(),
-            "", tech, fund, sent, flow, vs, ms, gs, as, valScore, roadmap, bearStrike, counterStrike, consolZone);
+            "", tech, fund, sent, flow, vs, ms, gs, as, valScore, roadmap, bearStrike, counterStrike, consolZone,
+            aiguBase, aiguBear, aiguStrike);
     }
 
     private static StockFactors toStockFactors(Map<String, Double> raw) {

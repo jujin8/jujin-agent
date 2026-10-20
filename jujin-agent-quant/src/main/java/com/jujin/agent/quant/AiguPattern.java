@@ -85,6 +85,41 @@ public final class AiguPattern {
      */
     public static final double FUNDAMENTAL_FLOOR = 60;
 
+    // ══ 形态还原门控阈值（2026-10-20 量化方案）══
+    // 阈值不是拍脑袋：先按分位数定初值，再由 12 起点平移网格收敛（判据 12/12 不回退）。
+    /** 基座质量下限（长度+窄幅+量能萎缩三项合计）。 */
+    public static final double BASE_MIN = 60;
+    /** 阴出质量下限（深度+缩量+衰竭三项合计）。 */
+    public static final double BEAR_MIN = 55;
+    /** 阳现质量下限（涨幅+放量+突破+序位四项合计）。 */
+    public static final double STRIKE_MIN = 60;
+    /** 基座反转模式的路线图上限（低位吸筹/中位蓄势；排除洗盘/主升的高位）。 */
+    public static final double ROADMAP_LOW_MAX = 25;
+    /** 新高+横盘模式的路线图下限（洗盘回踩/主升浪）。 */
+    public static final double ROADMAP_HIGH_MIN = 55;
+
+    /**
+     * 买入门控模式。
+     *
+     * <p>{@link #CURRENT} = 2026-10-20 之前的现行门控（"强势股回调续涨"，基线不变）；
+     * {@link #BASE_REVERSAL} / {@link #NEW_HIGH_BASE} = 按《艾古理论》目录结构还原的
+     * 两套形态（原著下篇"缩量深跌→真空反弹"与中篇"新高+横盘"），供回测网格对比。
+     */
+    public enum Mode {
+        /** 现行：强势股回调续涨（基线）。 */
+        CURRENT("现行门控"),
+        /** 基座反转：长期横盘 → 阴出 → 阳现。 */
+        BASE_REVERSAL("基座反转"),
+        /** 新高+横盘：新高后盘整 → 洗盘 → 有效放量逆击。 */
+        NEW_HIGH_BASE("新高+横盘");
+
+        private final String label;
+
+        Mode(String label) { this.label = label; }
+
+        public String label() { return label; }
+    }
+
     private AiguPattern() {}
 
     /**
@@ -129,5 +164,101 @@ public final class AiguPattern {
             failed.add("基本面");
         }
         return failed;
+    }
+
+    /**
+     * 门控阈值 — 形态还原模式的三个下限（+ 路线图区间）。
+     *
+     * <p>可由回测请求逐次覆盖（{@code ?baseMin=&bearMin=&strikeMin=}），使阈值标定
+     * 无需重编译；未覆盖时用类常量初值。
+     */
+    public record Thresholds(double baseMin, double bearMin, double strikeMin,
+                              double roadmapLowMax, double roadmapHighMin) {
+
+        public static Thresholds defaults() {
+            return new Thresholds(BASE_MIN, BEAR_MIN, STRIKE_MIN, ROADMAP_LOW_MAX, ROADMAP_HIGH_MIN);
+        }
+
+        /** 从覆盖表读取（键：baseMin / bearMin / strikeMin / roadmapLowMax / roadmapHighMin）。 */
+        public static Thresholds from(java.util.Map<String, Double> overrides) {
+            var d = defaults();
+            if (overrides == null || overrides.isEmpty()) return d;
+            return new Thresholds(
+                overrides.getOrDefault("baseMin", d.baseMin()),
+                overrides.getOrDefault("bearMin", d.bearMin()),
+                overrides.getOrDefault("strikeMin", d.strikeMin()),
+                overrides.getOrDefault("roadmapLowMax", d.roadmapLowMax()),
+                overrides.getOrDefault("roadmapHighMin", d.roadmapHighMin()));
+        }
+    }
+
+    /**
+     * 模式化判定 — 按门控模式给出未满足条件（空列表 = 通过）。
+     *
+     * <p>{@link Mode#CURRENT} 与五条件合取完全一致（现行基线路径，行为不变）；
+     * 两个还原模式用形态三件套（基座/阴出/阳现）替换"逆击+路线图宽松区间"。
+     */
+    public static List<String> failures(StockScore s, double gate, Mode mode) {
+        return failures(s, gate, mode, Thresholds.defaults());
+    }
+
+    /** 模式化判定（阈值可覆盖）。 */
+    public static List<String> failures(StockScore s, double gate, Mode mode, Thresholds th) {
+        if (mode == null || mode == Mode.CURRENT) {
+            return failures(s, gate);
+        }
+        var failed = new ArrayList<String>(6);
+        switch (mode) {
+            case BASE_REVERSAL -> {
+                if (s.aiguBase() < th.baseMin()) {
+                    failed.add("基座");
+                }
+                if (s.aiguBear() < th.bearMin()) {
+                    failed.add("阴出");
+                }
+                if (s.aiguStrike() < th.strikeMin()) {
+                    failed.add("阳现");
+                }
+                if (s.roadmapStage() < ROADMAP_MIN || s.roadmapStage() > th.roadmapLowMax()) {
+                    failed.add("路线图");
+                }
+                if (s.bearStrike() > BEAR_STRIKE_MAX) {
+                    failed.add("空头杀伤");
+                }
+                if (s.fundamentalScore() < FUNDAMENTAL_FLOOR) {
+                    failed.add("基本面");
+                }
+            }
+            case NEW_HIGH_BASE -> {
+                if (s.aiguBase() < th.baseMin() * 0.75) {
+                    failed.add("基座");
+                }
+                if (s.aiguStrike() < th.strikeMin()) {
+                    failed.add("阳现");
+                }
+                if (s.roadmapStage() < th.roadmapHighMin() || s.roadmapStage() > ROADMAP_MAX) {
+                    failed.add("路线图");
+                }
+                if (s.bearStrike() > BEAR_STRIKE_MAX) {
+                    failed.add("空头杀伤");
+                }
+                if (s.fundamentalScore() < FUNDAMENTAL_FLOOR) {
+                    failed.add("基本面");
+                }
+            }
+            default -> {
+            }
+        }
+        return failed;
+    }
+
+    /** 模式化判定 — 全满足才算通过。 */
+    public static boolean matches(StockScore s, double gate, Mode mode) {
+        return failures(s, gate, mode).isEmpty();
+    }
+
+    /** 模式化判定（阈值可覆盖）— 全满足才算通过。 */
+    public static boolean matches(StockScore s, double gate, Mode mode, Thresholds th) {
+        return failures(s, gate, mode, th).isEmpty();
     }
 }

@@ -114,6 +114,10 @@ public final class BatchScoreEngine {
         // 路线图阶段与回测同口径（has→强度值，缺失→10）；旧实现恒写 10，
         // 下游 bearStrike/roadmap 退出逻辑对批量文件失效
         double roadmapStage = factors.has(Factor.ROADMAP) ? factors.get(Factor.ROADMAP) : 10;
+        // 艾古形态三件套（基座/阴出/阳现）— 供形态还原门控用；缺失按 0（无基座）处理
+        double aiguBase = factors.has(Factor.AIGU_BASE) ? factors.get(Factor.AIGU_BASE) : 0;
+        double aiguBear = factors.has(Factor.AIGU_BEAR) ? factors.get(Factor.AIGU_BEAR) : 0;
+        double aiguStrike = factors.has(Factor.AIGU_STRIKE) ? factors.get(Factor.AIGU_STRIKE) : 0;
 
         double fundamentalScore = mean(factors, Factor.ROE, Factor.GROSS_MARGIN,
             Factor.NET_MARGIN, Factor.STABILITY, Factor.CURRENT_RATIO);
@@ -128,7 +132,8 @@ public final class BatchScoreEngine {
             stock.code(), stock.name(), industry,
             round(techScore), round(fundamentalScore), round(sentimentScore), round(flowScore),
             round(valueScore), round(momentumScore), round(garpScore), round(aiguScore), round(valuationScore),
-            round(roadmapStage), round(bearStrike), round(counterStrike), round(consolZone));
+            round(roadmapStage), round(bearStrike), round(counterStrike), round(consolZone),
+            round(aiguBase), round(aiguBear), round(aiguStrike));
     }
 
     /**

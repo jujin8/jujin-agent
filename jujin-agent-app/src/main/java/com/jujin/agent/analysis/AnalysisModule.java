@@ -80,6 +80,10 @@ public final class AnalysisModule implements ModuleEx {
         strategyContribution.add(com.jujin.agent.quant.strategy.ValuePlugin.class);
         strategyContribution.add(com.jujin.agent.quant.strategy.GarpPlugin.class);
         strategyContribution.add(com.jujin.agent.quant.strategy.AiguPlugin.class);
+        // 形态还原实验通道（2026-10-20 量化方案）：与 aigu 同权重、只换买入门控。
+        // 非生产策略，采纳与否由 12 起点网格结论决定。
+        strategyContribution.add(com.jujin.agent.quant.strategy.AiguBasePlugin.class);
+        strategyContribution.add(com.jujin.agent.quant.strategy.AiguNhbPlugin.class);
 
         // 覆盖默认 FlowDriver：虚线程 executor 供 PARALLEL 分支并发
         //（贡献同名 "default" 时 FlowModule warn 后替换）。v3 词汇表封闭，

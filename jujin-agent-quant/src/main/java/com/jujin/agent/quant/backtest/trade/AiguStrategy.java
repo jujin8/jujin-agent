@@ -98,11 +98,29 @@ public final class AiguStrategy implements TradingStrategy {
 
     private final TradeParams tp;
     private final TimingPolicy timing;
+    /** 买入门控模式 — 现行（基线）/ 基座反转 / 新高+横盘。 */
+    private final AiguPattern.Mode mode;
 
     public AiguStrategy(TradeParams tradeParams, TimingPolicy timingPolicy) {
-        this.tp = tradeParams; this.timing = timingPolicy;
+        this(tradeParams, timingPolicy, AiguPattern.Mode.CURRENT);
     }
+
+    public AiguStrategy(TradeParams tradeParams, TimingPolicy timingPolicy, AiguPattern.Mode mode) {
+        this.tp = tradeParams; this.timing = timingPolicy;
+        this.mode = mode != null ? mode : AiguPattern.Mode.CURRENT;
+    }
+
     public AiguStrategy() { this(StrategyParams.aigu().trade(), StrategyParams.aigu().timing()); }
+
+    /** 指定门控模式的构造 — 形态还原实验用（aigu-base 插件）。 */
+    public AiguStrategy(AiguPattern.Mode mode) {
+        this(StrategyParams.aigu().trade(), StrategyParams.aigu().timing(), mode);
+    }
+
+    /** 门控阈值 — 逐次回测可覆盖（{@code ?baseMin=&bearMin=&strikeMin=}），无需重编译。 */
+    private static AiguPattern.Thresholds thresholds(DateContext ctx) {
+        return AiguPattern.Thresholds.from(ctx != null ? ctx.overrides() : null);
+    }
 
     @Override public StrategyDef definition() { return StrategyDef.AIGU; }
 
@@ -182,7 +200,7 @@ public final class AiguStrategy implements TradingStrategy {
         for (var s : ctx.ranked()) {
             if (intent.buys.size() >= targetCount * 2) break;
             if (held.contains(s.code())) continue;
-            if (!AiguPattern.matches(s, gate)) continue;  // 多条件谓词，必须全表扫
+            if (!AiguPattern.matches(s, gate, mode, thresholds(ctx))) continue;  // 多条件谓词，必须全表扫
             intent.buy(s, String.format("艾古%.0f 阶段%.0f 逆击%.0f 空头%.0f",
                 s.aiguScore(), s.roadmapStage(), s.counterStrike(), s.bearStrike()));
         }

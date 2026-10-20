@@ -47,9 +47,15 @@ public final class ScoringSignalProviderFactory {
     }
 
     public ScoringSignalProvider create(StrategyPlugin plugin) {
+        return create(plugin, java.util.Map.of());
+    }
+
+    /** 创建评分源并带上本次回测的参数覆盖（形态还原门控阈值等）。 */
+    public ScoringSignalProvider create(StrategyPlugin plugin, java.util.Map<String, Double> overrides) {
         return new ScoringSignalProvider(plugin, stockInfoIndex, klineStore,
             finDataStore, sectorHeatService, precomputedStore, marketStore, factorEngine)
             .withCacheMaxDays(cacheMaxDays)
+            .withOverrides(overrides)
             .withScoreRefreshInterval(plugin.scoreRefreshInterval());
     }
 }

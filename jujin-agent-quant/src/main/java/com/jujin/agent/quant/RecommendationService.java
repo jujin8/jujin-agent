@@ -226,8 +226,16 @@ public final class RecommendationService {
                 ndv(obj.getDouble("momentumScore")),
                 ndv(obj.getDouble("garpScore")),
                 ndv(obj.getDouble("aiguScore")),
-                ndv(obj.getDouble("valuationScore")), ndv(obj.getDouble("bearStrike")), ndv(obj.getDouble("counterStrike")), ndv(obj.getDouble("consolZone")),
-                obj.getDouble("roadmapStage") != null ? obj.getDouble("roadmapStage") : 10);
+                ndv(obj.getDouble("valuationScore")),
+                // 字段顺序曾错位（bearStrike 传给了 roadmapStage、roadmapStage 传给了 consolZone），
+                // 导致荐股侧的路线图/空头字段读到别的值 —— 按 StockScore 声明顺序对齐。
+                obj.getDouble("roadmapStage") != null ? obj.getDouble("roadmapStage") : 10,
+                ndv(obj.getDouble("bearStrike")),
+                ndv(obj.getDouble("counterStrike")),
+                ndv(obj.getDouble("consolZone")),
+                ndv(obj.getDouble("aiguBase")),
+                ndv(obj.getDouble("aiguBear")),
+                ndv(obj.getDouble("aiguStrike")));
         } catch (Exception e) {
             return null;
         }

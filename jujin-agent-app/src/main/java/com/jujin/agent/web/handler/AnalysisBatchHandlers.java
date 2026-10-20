@@ -144,9 +144,11 @@ public final class AnalysisBatchHandlers {
     /**
      * GET /api/selection/aigu — 艾古实际可买清单。
      *
-     * <p>把策略的<b>实际买入条件</b>（五条件合取）并入选股：
+     * <p>把策略的<b>实际买入条件</b>并入选股：
      * {@code selected} = 形态全过的候选（策略真会买的），
      * {@code rejected} = 分数最高但被闸门拦下的（附未满足条件名）。
+     *
+     * @param mode 门控模式：current（现行）/ base（基座反转·实验）/ nhb（新高+横盘·实验）
      */
     public static final class AiguSelection implements RouteHandler {
         private final AiguSelectionService selection;
@@ -155,8 +157,14 @@ public final class AnalysisBatchHandlers {
             try {
                 String dateStr = queryParam(ctx, "date", LocalDate.now().toString());
                 int limit = intParam(ctx, "limit", 10);
+                String modeStr = queryParam(ctx, "mode", "current");
                 var date = dateParam(dateStr, LocalDate.now(), "date");
-                ctx.sendJson(200, selection.select(date, limit).toJson());
+                var mode = switch (modeStr == null ? "" : modeStr.toLowerCase().strip()) {
+                    case "base" -> com.jujin.agent.quant.AiguPattern.Mode.BASE_REVERSAL;
+                    case "nhb" -> com.jujin.agent.quant.AiguPattern.Mode.NEW_HIGH_BASE;
+                    default -> com.jujin.agent.quant.AiguPattern.Mode.CURRENT;
+                };
+                ctx.sendJson(200, selection.select(date, limit, mode).toJson());
             } catch (Exception e) { error(ctx, e); }
         }
     }
@@ -467,6 +475,15 @@ public final class AnalysisBatchHandlers {
                         throw new IllegalArgumentException("回退策略 value 不可用");
                     }
                 }
+                // 形态还原门控阈值 — 逐次回测可传（不重编译即可标定）：
+                // baseMin / bearMin / strikeMin / roadmapLowMax / roadmapHighMin
+                var overrides = new java.util.LinkedHashMap<String, Double>();
+                for (String key : new String[]{"baseMin", "bearMin", "strikeMin",
+                        "roadmapLowMax", "roadmapHighMin"}) {
+                    double v = dblParam(ctx, key, -1);
+                    if (v >= 0) overrides.put(key, v);
+                }
+
                 var config = new BacktestConfig(
                     start, end, capital,
                     BacktestConfig.DEFAULT_STAMP_TAX,
@@ -474,9 +491,10 @@ public final class AnalysisBatchHandlers {
                     BacktestConfig.DEFAULT_SLIPPAGE,
                     plugin.benchmarkCode(),
                     BacktestConfig.DEFAULT_MIN_COMMISSION,
-            BacktestConfig.DEFAULT_TRANSFER_FEE);
+            BacktestConfig.DEFAULT_TRANSFER_FEE,
+                    overrides);
 
-                var provider = scoringSignalProviderFactory.create(plugin).withAppDir(appDir);
+                var provider = scoringSignalProviderFactory.create(plugin, overrides).withAppDir(appDir);
                 // 市场择时门控：value 逆向逻辑豁免（弱市正是买入时）
                 var signalProvider = exemptStrategy(plugin.id())
                     ? provider

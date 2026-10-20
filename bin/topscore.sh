@@ -1,11 +1,14 @@
 #!/bin/bash
 # jujin-agent 今日批量评分 + 各策略选股 TOP10
-# Usage: bin/topscore.sh [strategy]   strategy=aigu|value|momentum|garp|all(默认)
+# Usage: bin/topscore.sh [strategy] [mode]
+#   strategy: aigu|value|momentum|garp|all(默认)
+#   mode（仅 aigu）: current(默认)|base(基座反转·实验)|nhb(新高+横盘·实验)
 set -e
 
 APP_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 PORT="${PORT:-8080}"
 STRATEGY="${1:-all}"
+MODE="${2:-current}"
 
 [ "$(curl -s -m 2 -o /dev/null -w "%{http_code}" "http://localhost:$PORT/healthz" 2>/dev/null)" = "200" ] \
     || { echo "ERROR: backend not running on :$PORT (bin/backend.sh start)"; exit 1; }
@@ -36,8 +39,9 @@ for x in d.get('scores', []):
 # 先给实际可买清单（形态全过），再给分数排名并逐条标注被哪道闸拦下——
 # 只给分数不给理由的名单不可行动。
 show_aigu() {
-    echo "===== aigu 实际可买清单（买入条件五条件合取）====="
-    curl -s "http://localhost:$PORT/api/selection/aigu?limit=10" | python3 -c "
+    local mode="${1:-current}"
+    echo "===== aigu 实际可买清单（模式: $mode）====="
+    curl -s "http://localhost:$PORT/api/selection/aigu?limit=10&mode=$mode" | python3 -c "
 import json, sys
 d = json.load(sys.stdin)
 ts = d.get('timingScore'); dd = d.get('drawdown60d')
@@ -46,16 +50,17 @@ print('  门槛 %.0f（%s）| 市场上下文 %s 择时分 %s 基准60日回撤 
     d.get('contextDate') or '-',
     ('%.1f' % ts) if ts is not None else '-',
     ('%.1f%%' % (dd * 100)) if dd is not None else '-'))
-print('  候选池 %d 只 → 形态通过 %d 只' % (d.get('considered', 0), d.get('passed', 0)))
+print('  候选池 %d 只 → 通过 %d 只' % (d.get('considered', 0), d.get('passed', 0)))
 sel = d.get('selected') or []
 if not sel:
-    print('  （今日无标的满足艾古形态 → 自然空仓）')
+    print('  （今日无标的满足形态条件 → 自然空仓）')
 for i, x in enumerate(sel, 1):
-    print('  %2d. %s %-8s aigu=%.1f 逆击=%.0f 空头=%.0f 阶段=%.0f 基本=%.0f' % (
+    print('  %2d. %s %-8s aigu=%.1f 逆击=%.0f 空头=%.0f 阶段=%.0f 基本=%.0f 基座=%.0f 阴出=%.0f 阳现=%.0f' % (
         i, x['code'], x['name'], x.get('aiguScore', 0), x.get('counterStrike', 0),
-        x.get('bearStrike', 0), x.get('roadmapStage', 0), x.get('fundamentalScore', 0)))
+        x.get('bearStrike', 0), x.get('roadmapStage', 0), x.get('fundamentalScore', 0),
+        x.get('aiguBase', 0), x.get('aiguBear', 0), x.get('aiguStrike', 0)))
 "
-    echo "===== aigu TOP10（综合分排名 + 形态判定）====="
+    echo "===== aigu TOP10（综合分排名 + 形态判定，模式: $mode）====="
     curl -s "http://localhost:$PORT/api/batch/scores?topN=10&strategy=aigu" | python3 -c "
 import json, sys
 d = json.load(sys.stdin)
@@ -70,8 +75,8 @@ for i, x in enumerate(d.get('scores', []), 1):
 }
 
 case "$STRATEGY" in
-    all) show_aigu; for s in value momentum garp; do show "$s"; done ;;
-    aigu) show_aigu ;;
+    all) show_aigu "$MODE"; for s in value momentum garp; do show "$s"; done ;;
+    aigu) show_aigu "$MODE" ;;
     value|momentum|garp) show "$STRATEGY" ;;
     *) echo "Unknown strategy: $STRATEGY (aigu|value|momentum|garp|all)"; exit 1 ;;
 esac

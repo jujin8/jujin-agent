@@ -255,8 +255,12 @@ public final class BatchScoringService {
             double cs = ndv(obj.getDouble("counterStrike"));
             double cz = ndv(obj.getDouble("consolZone"));
             Double rs = obj.getDouble("roadmapStage");
+            // 形态三件套（旧文件无 → 0，即"无基座"，形态门控不通过）
+            double ab = ndv(obj.getDouble("aiguBase"));
+            double abr = ndv(obj.getDouble("aiguBear"));
+            double ast = ndv(obj.getDouble("aiguStrike"));
             return new StockScore(code, name, industry, ts, fs, ss, fls, vs, ms, grs, ags, vals,
-                rs != null ? rs : 10, bs, cs, cz);
+                rs != null ? rs : 10, bs, cs, cz, ab, abr, ast);
         } catch (Exception e) {
             return null;
         }

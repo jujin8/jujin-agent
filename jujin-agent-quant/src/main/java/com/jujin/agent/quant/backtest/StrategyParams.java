@@ -29,6 +29,9 @@ public record StrategyParams(
             case "value"  -> value();
             case "garp"   -> garp();
             case "aigu"   -> aigu();
+            // 形态还原实验通道（aigu-base / aigu-nhb）：与 aigu 同一套交易参数，
+            // 只换买入门控 —— 否则对比会混入 topN/择时/仓位等无关差异。
+            case "aigu-base", "aigu-nhb" -> aigu();
             default       -> momentum();   // momentum 默认
         };
     }

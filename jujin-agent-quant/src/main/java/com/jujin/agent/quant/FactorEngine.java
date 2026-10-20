@@ -468,6 +468,14 @@ public final class FactorEngine {
                 f.put(Factor.EFFECTIVE_VOLUME, effectiveVolume(s, close));
                 f.put(Factor.CONSOL_ZONE, consolidationZone(s, close));
             }
+            if (s.n >= 120) {
+                // 艾古形态三件套（2026-10-20 量化方案）：基座 → 阴出 → 阳现。
+                // 供 aigu-base 等"形态还原"门控使用；现行 aigu 门控不读这三个因子。
+                var pm = com.jujin.agent.quant.AiguPatternMetrics.structure(close, high, low, vol, s.n);
+                f.put(Factor.AIGU_BASE, com.jujin.agent.quant.AiguPatternMetrics.baseScore(pm.base()));
+                f.put(Factor.AIGU_BEAR, com.jujin.agent.quant.AiguPatternMetrics.bearScore(pm.bear()));
+                f.put(Factor.AIGU_STRIKE, com.jujin.agent.quant.AiguPatternMetrics.strikeScore(pm.strike()));
+            }
             if (s.n >= 60) {
                 f.put(Factor.VOLUME_STRUCTURE, volumeStructure(s, vol));
             }

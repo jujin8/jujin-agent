@@ -81,6 +81,11 @@ public enum Factor {
     ANOMALY,         // 逆常性("正无庄逆有庄"总纲): 该跌不跌+破位收回+缩量抗跌
                     // 强度: 越高反常承接痕迹越重=庄影越明确
 
+    // ── 艾古形态三件套（2026-10-20 量化方案：基座→阴出→阳现）──
+    AIGU_BASE,   // 基座质量: 最长窄幅整理段(长度+振幅+量能萎缩) 强度: 越高基座越扎实
+    AIGU_BEAR,   // 阴出质量: 杀跌腿深度+缩量+衰竭(空头三浪衰竭) 强度: 越高杀跌越到位
+    AIGU_STRIKE, // 阳现质量: 有效放量突破(基座上沿/20日高点)+发生在阴出之后 强度: 越高歼灭越彻底
+
     // ── 一致预期（东财盈利预测 + 逐日采集序列）──
     EXPECT_PEG,      // 预期PEG = 预期PE / 一致预期EPS增速(%)：与 PEG 同口径，越高越贵（策略赋负权）
     EXPECT_REVISION,// 预期修正：最近采集日EPS预测 vs 20日前 变化率：上修=乐观(成长+)
@@ -218,6 +223,9 @@ public enum Factor {
         m.put(EFFECTIVE_VOLUME, kline);
         m.put(VOLUME_STRUCTURE, kline);
         m.put(ANOMALY, kline); // 含基准指数日线（同 KlineStore，index 子目录）
+        m.put(AIGU_BASE, kline);
+        m.put(AIGU_BEAR, kline);
+        m.put(AIGU_STRIKE, kline);
     // ── 规模 ──
     m.put(REVENUE_SCALE, fund);
         // ── 深度质量 ──
@@ -310,6 +318,9 @@ public enum Factor {
         m.put(EFFECTIVE_VOLUME, Category.AIGU);
         m.put(VOLUME_STRUCTURE, Category.AIGU);
         m.put(ANOMALY, Category.AIGU);
+        m.put(AIGU_BASE, Category.AIGU);
+        m.put(AIGU_BEAR, Category.AIGU);
+        m.put(AIGU_STRIKE, Category.AIGU);
         m.put(EXPECT_PEG, Category.VALUATION);
         m.put(EXPECT_REVISION, Category.GROWTH);
         m.put(MARGIN_NET_BUY, Category.SENTIMENT);
