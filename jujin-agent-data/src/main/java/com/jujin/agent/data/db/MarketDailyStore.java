@@ -4,6 +4,7 @@ import com.jujin.agent.data.StoreFormat;
 import com.jujin.agent.data.StoragePaths;
 import com.jujin.freeway.db.Database;
 import com.jujin.freeway.db.DatabaseRegistry;
+import com.jujin.freeway.db.schema.Column;
 import com.jujin.freeway.ioc.annotation.Inject;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -492,11 +493,18 @@ public final class MarketDailyStore {
     /** H2 查询结果实体 — daily_chunk。 */
     public record ChunkEntity(LocalDate asOf, byte[] payload) {}
 
-    /** H2 查询结果实体 — market_context。 */
+    /**
+     * H2 查询结果实体 — market_context。
+     *
+     * <p>{@code drawdown60d} 必须显式点名列 {@code drawdown_60d}：读侧按
+     * {@code camelToSnake(属性名)} 匹配列标签，而 {@code camelToSnake("drawdown60d")}
+     * = {@code "drawdown60d"}（数字边界不插下划线）≠ {@code "drawdown_60d"}，
+     * 匹配不上即静默取默认 0 —— 基准 60 日回撤整段丢失，弱势区/逆向分档全线失真。
+     */
     public record MarketContextEntity(
         LocalDate asOf,
         double timingScore,
-        double drawdown60d,
+        @Column("drawdown_60d") double drawdown60d,
         int trendRegime,
         double benchmarkChange,
         String sectorHeatJson) {}

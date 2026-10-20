@@ -122,6 +122,12 @@ class MarketDailyStoreTest {
         assertEquals(65.0, all.get(D).timingScore(), 1e-9);
         assertEquals(1.5, all.get(D).sectorHeat().get("银行"), 1e-9);
         assertEquals(2, all.get(D).trendRegime());
+        // drawdown_60d 的列名带数字边界：camelToSnake("drawdown60d")="drawdown60d"
+        // ≠ "drawdown_60d" → 读侧匹配不上列，primitive double 静默取 0（曾漏断言）。
+        assertEquals(0.12, all.get(D).drawdown60d(), 1e-9,
+            "基准60日回撤必须原样读回（列名映射不得丢字段）");
+        assertEquals(0.12, store.getMarketContext(D).orElseThrow().drawdown60d(), 1e-9,
+            "单日读取同样不得丢字段");
         db.close();
     }
 }
