@@ -94,7 +94,7 @@ public final class PrecomputedFactorStore {
         VALUES (:code, :as_of, :indicators_json)""";
 
     private static final String GET_FACTORS = """
-        SELECT factors_json FROM precomputed_factors
+        SELECT CAST(factors_json AS VARCHAR) AS factors_json FROM precomputed_factors
         WHERE code = :code AND as_of = :as_of""";
 
     private final Database db;
