@@ -27,10 +27,11 @@ public record StockScore(
         double consolZone,    // 横盘整理强度
         double aiguBase,      // 基座质量（长窄幅整理段）
         double aiguBear,      // 阴出质量（杀跌深度+缩量+衰竭）
-        double aiguStrike     // 阳现质量（有效放量突破+序位正确）
+        double aiguStrike,    // 阳现质量（有效放量突破+序位正确）
+        double aiguPullback   // 缩量回调质量（近20日回调腿：深度+缩量+不破位）
 ) {
     /**
-     * 兼容构造 — 未提供形态三件套时按 0 处理（现行 aigu 门控不读这三个因子，
+     * 兼容构造 — 未提供形态三件套时按 0 处理（现行 aigu 门控不读这几个因子，
      * 0 表示"无基座"，对形态还原门控而言即不通过，安全方向）。
      */
     public StockScore(String code, String name, String industry,
@@ -40,7 +41,19 @@ public record StockScore(
                       double counterStrike, double consolZone) {
         this(code, name, industry, techScore, fundamentalScore, sentimentScore, flowScore,
             valueScore, momentumScore, garpScore, aiguScore, valuationScore, roadmapStage,
-            bearStrike, counterStrike, consolZone, 0, 0, 0);
+            bearStrike, counterStrike, consolZone, 0, 0, 0, 0);
+    }
+
+    /** 兼容构造 — 含三件套但无回调腿（旧数据文件）。 */
+    public StockScore(String code, String name, String industry,
+                      double techScore, double fundamentalScore, double sentimentScore, double flowScore,
+                      double valueScore, double momentumScore, double garpScore, double aiguScore,
+                      double valuationScore, double roadmapStage, double bearStrike,
+                      double counterStrike, double consolZone,
+                      double aiguBase, double aiguBear, double aiguStrike) {
+        this(code, name, industry, techScore, fundamentalScore, sentimentScore, flowScore,
+            valueScore, momentumScore, garpScore, aiguScore, valuationScore, roadmapStage,
+            bearStrike, counterStrike, consolZone, aiguBase, aiguBear, aiguStrike, 0);
     }
     /** 按策略名获取对应的综合分。 */
     public double compositeFor(String strategy) {
@@ -74,6 +87,7 @@ public record StockScore(
         m.put("aiguBase", aiguBase);
         m.put("aiguBear", aiguBear);
         m.put("aiguStrike", aiguStrike);
+        m.put("aiguPullback", aiguPullback);
         return m;
     }
 }

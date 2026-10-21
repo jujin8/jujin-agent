@@ -98,6 +98,35 @@ class AiguPatternMetricsTest {
     }
 
     @Test
+    void pullback_leg_isMeasuredAsDepthVolumeAndNoBreakdown() {
+        // 20 日内跌 8% + 缩量 → 回调质量应过线（"强势股回调"）
+        int n = 60;
+        double[] close = new double[n];
+        double[] vol = new double[n];
+        for (int i = 0; i < n; i++) {
+            close[i] = 20 - (i >= n - 20 ? (i - (n - 20)) * 0.05 : 0);
+            // 回调段内量能递减（前半 700 → 后半 400）= 缩量回调
+            vol[i] = i >= n - 20 ? (i < n - 13 ? 700.0 : 400.0) : 1000.0;
+        }
+        var p = AiguPatternMetrics.pullback(close, vol, n);
+        assertTrue(p.depthPct() > 0.03, "应测出回调深度，实得 " + p.depthPct());
+        assertTrue(p.volRatio() < 0.9, "回调段应缩量，实得量比 " + p.volRatio());
+        assertTrue(AiguPatternMetrics.pullbackScore(p) >= 40,
+            "回调质量应过 40，实得 " + AiguPatternMetrics.pullbackScore(p));
+
+        // 没有回调（20 日一路上行）→ 回调分应低
+        double[] up = new double[n];
+        double[] upVol = new double[n];
+        for (int i = 0; i < n; i++) {
+            up[i] = 10 + i * 0.05;
+            upVol[i] = 1000;
+        }
+        var p2 = AiguPatternMetrics.pullback(up, upVol, n);
+        assertTrue(AiguPatternMetrics.pullbackScore(p2) < 40,
+            "无回调时质量分应低，实得 " + AiguPatternMetrics.pullbackScore(p2));
+    }
+
+    @Test
     void noBase_noDecline_noStrike_isAllZero() {
         // 单边上涨、无整理无下跌 → 三件套都不该给出分数
         int n = 160;

@@ -474,8 +474,9 @@ public class ScoringSignalProvider implements SignalProvider {
         double ab = ndv(obj.getDouble("aiguBase"));
         double abr = ndv(obj.getDouble("aiguBear"));
         double ast = ndv(obj.getDouble("aiguStrike"));
+        double apb = ndv(obj.getDouble("aiguPullback"));
         return new StockScore(code, name, industry, ts, fs, ss, fls, vs, ms, grs, ags, vals,
-            rs != null ? rs : 10, bs, cs, cz, ab, abr, ast);
+            rs != null ? rs : 10, bs, cs, cz, ab, abr, ast, apb);
     }
 
     private static String nvl(String s, String def) { return s != null ? s : def; }
@@ -692,10 +693,11 @@ public class ScoringSignalProvider implements SignalProvider {
         double roadmap = factors.has(Factor.ROADMAP) ? factors.get(Factor.ROADMAP) : 10;
         double aiguBase = factors.has(Factor.AIGU_BASE) ? factors.get(Factor.AIGU_BASE) : 0;
         double aiguBear = factors.has(Factor.AIGU_BEAR) ? factors.get(Factor.AIGU_BEAR) : 0;
-        double aiguStrike = factors.has(Factor.AIGU_STRIKE) ? factors.get(Factor.AIGU_STRIKE) : 0;
+        double ast = factors.has(Factor.AIGU_STRIKE) ? factors.get(Factor.AIGU_STRIKE) : 0;
+        double apb = factors.has(Factor.AIGU_PULLBACK) ? factors.get(Factor.AIGU_PULLBACK) : 0;
         return new StockScore(identity.code(), identity.name(),
             "", tech, fund, sent, flow, vs, ms, gs, as, valScore, roadmap, bearStrike, counterStrike, consolZone,
-            aiguBase, aiguBear, aiguStrike);
+            aiguBase, aiguBear, ast, apb);
     }
 
     private static StockFactors toStockFactors(Map<String, Double> raw) {

@@ -259,8 +259,9 @@ public final class BatchScoringService {
             double ab = ndv(obj.getDouble("aiguBase"));
             double abr = ndv(obj.getDouble("aiguBear"));
             double ast = ndv(obj.getDouble("aiguStrike"));
+            double apb = ndv(obj.getDouble("aiguPullback"));
             return new StockScore(code, name, industry, ts, fs, ss, fls, vs, ms, grs, ags, vals,
-                rs != null ? rs : 10, bs, cs, cz, ab, abr, ast);
+                rs != null ? rs : 10, bs, cs, cz, ab, abr, ast, apb);
         } catch (Exception e) {
             return null;
         }

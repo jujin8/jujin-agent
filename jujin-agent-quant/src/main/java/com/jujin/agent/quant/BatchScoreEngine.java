@@ -118,6 +118,7 @@ public final class BatchScoreEngine {
         double aiguBase = factors.has(Factor.AIGU_BASE) ? factors.get(Factor.AIGU_BASE) : 0;
         double aiguBear = factors.has(Factor.AIGU_BEAR) ? factors.get(Factor.AIGU_BEAR) : 0;
         double aiguStrike = factors.has(Factor.AIGU_STRIKE) ? factors.get(Factor.AIGU_STRIKE) : 0;
+        double aiguPullback = factors.has(Factor.AIGU_PULLBACK) ? factors.get(Factor.AIGU_PULLBACK) : 0;
 
         double fundamentalScore = mean(factors, Factor.ROE, Factor.GROSS_MARGIN,
             Factor.NET_MARGIN, Factor.STABILITY, Factor.CURRENT_RATIO);
@@ -133,7 +134,7 @@ public final class BatchScoreEngine {
             round(techScore), round(fundamentalScore), round(sentimentScore), round(flowScore),
             round(valueScore), round(momentumScore), round(garpScore), round(aiguScore), round(valuationScore),
             round(roadmapStage), round(bearStrike), round(counterStrike), round(consolZone),
-            round(aiguBase), round(aiguBear), round(aiguStrike));
+            round(aiguBase), round(aiguBear), round(aiguStrike), round(aiguPullback));
     }
 
     /**

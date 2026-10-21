@@ -235,7 +235,8 @@ public final class RecommendationService {
                 ndv(obj.getDouble("consolZone")),
                 ndv(obj.getDouble("aiguBase")),
                 ndv(obj.getDouble("aiguBear")),
-                ndv(obj.getDouble("aiguStrike")));
+                ndv(obj.getDouble("aiguStrike")),
+                ndv(obj.getDouble("aiguPullback")));
         } catch (Exception e) {
             return null;
         }

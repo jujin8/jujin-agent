@@ -85,6 +85,7 @@ public enum Factor {
     AIGU_BASE,   // 基座质量: 最长窄幅整理段(长度+振幅+量能萎缩) 强度: 越高基座越扎实
     AIGU_BEAR,   // 阴出质量: 杀跌腿深度+缩量+衰竭(空头三浪衰竭) 强度: 越高杀跌越到位
     AIGU_STRIKE, // 阳现质量: 有效放量突破(基座上沿/20日高点)+发生在阴出之后 强度: 越高歼灭越彻底
+    AIGU_PULLBACK, // 缩量回调质量: 近20日回调腿的深度+缩量+不破位 强度: 越高回调越健康
 
     // ── 一致预期（东财盈利预测 + 逐日采集序列）──
     EXPECT_PEG,      // 预期PEG = 预期PE / 一致预期EPS增速(%)：与 PEG 同口径，越高越贵（策略赋负权）
@@ -226,6 +227,7 @@ public enum Factor {
         m.put(AIGU_BASE, kline);
         m.put(AIGU_BEAR, kline);
         m.put(AIGU_STRIKE, kline);
+        m.put(AIGU_PULLBACK, kline);
     // ── 规模 ──
     m.put(REVENUE_SCALE, fund);
         // ── 深度质量 ──
@@ -321,6 +323,7 @@ public enum Factor {
         m.put(AIGU_BASE, Category.AIGU);
         m.put(AIGU_BEAR, Category.AIGU);
         m.put(AIGU_STRIKE, Category.AIGU);
+        m.put(AIGU_PULLBACK, Category.AIGU);
         m.put(EXPECT_PEG, Category.VALUATION);
         m.put(EXPECT_REVISION, Category.GROWTH);
         m.put(MARGIN_NET_BUY, Category.SENTIMENT);

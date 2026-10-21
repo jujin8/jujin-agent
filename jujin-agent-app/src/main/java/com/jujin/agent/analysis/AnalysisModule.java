@@ -84,6 +84,8 @@ public final class AnalysisModule implements ModuleEx {
         // 非生产策略，采纳与否由 12 起点网格结论决定。
         strategyContribution.add(com.jujin.agent.quant.strategy.AiguBasePlugin.class);
         strategyContribution.add(com.jujin.agent.quant.strategy.AiguNhbPlugin.class);
+        // 强势回调续涨（第一方正式策略，2026-10-21）：真实打法用自己的名字
+        strategyContribution.add(com.jujin.agent.quant.strategy.PullbackPlugin.class);
 
         // 覆盖默认 FlowDriver：虚线程 executor 供 PARALLEL 分支并发
         //（贡献同名 "default" 时 FlowModule warn 后替换）。v3 词汇表封闭，

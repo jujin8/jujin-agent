@@ -39,7 +39,7 @@ java -jar jujin-agent-cli/target/jujin-agent-cli-*.jar diag 600519              
 | 模块 | 职责 |
 |---|---|
 | `jujin-agent-data` | 行情数据：SPI 适配器、直连客户端、存储/缓存 |
-| `jujin-agent-quant` | 选股/评分、四策略（momentum/value/garp/aigu）、回测引擎 |
+| `jujin-agent-quant` | 选股/评分、五策略（momentum/value/garp/aigu/pullback）、回测引擎 |
 | `jujin-agent-analyst` | LLM 诊断引擎：AnalyseGraph、分析师、辩论、记忆 |
 | `jujin-agent-app` | HTTP handler、聊天、画像、装配入口 `AgentApp.main()` |
 | `jujin-agent-cli` | picocli CLI（纯 JDK HttpClient 访问后端） |
@@ -83,7 +83,8 @@ java -jar jujin-agent-cli/target/jujin-agent-cli-*.jar diag 600519              
 - 工程教训：新增 Factor 枚举必须登记 `DATA_DEPS`+`CATEGORY_MAP`（漏登 → 自检 NPE 静默回退 value）；回测结果按 runId 核验（`/latest` 会被并发污染）；**跨数据口径的回测数字不可直接对比**（复权口径/基准指数修复前后）。详见 `docs/strategy-design.md`。
 - **选股口径 ≠ 分数排名**：`GET /api/selection/aigu` 把 aigu 实际买入条件（五条件合取，唯一事实源 `AiguPattern`，回测与选股共用）落成清单——`selected`=形态全过（真会买）、`rejected`=分数最高但被闸门拦下的（逐条给出未满足条件）；`/api/batch/scores` 每条带 `aiguPattern`/`aiguFail`。实测 2026-10-20（弱势区门槛 55）：综合分 TOP10 **全部不过闸**，真正可买仅 2 只。
 - **aigu 的真实打法 = 强势股回调续涨**，不是"长期横盘→阴出→阳现"（2026-10-20 语义审计）：逆击门控里"阴出"只是可选加分项（20 日腿上涨时回调分为 0，"突破+量能"即可过 50 分线），路线图门控放行高位洗盘/主升，横盘因子权重仅 0.03；实测 37 次入场 250 日位置 ≥70% 占 57%、有半年以上基座的仅 1/37。**别按基座反转的纪律要求它**；口径详见 `AiguPattern` 类 javadoc 的"语义边界"与 `docs/strategy-design.md`。
-- **形态还原实验通道**：`aigu-base`（基座反转）/ `aigu-nhb`（新高+横盘）是《艾古理论》量化方案（`docs/aigu-theory-quant.md`）的实验门控——与 `aigu` **同因子权重、只换买入门控**；三个新因子 `AIGU_BASE`/`AIGU_BEAR`/`AIGU_STRIKE` 测"基座→阴出→阳现"；阈值可逐次回测覆盖（`?baseMin=&bearMin=&strikeMin=`，落进结果 JSON）。**非生产策略**，采纳前须过 12 起点网格（12/12 不回退）。
+- **形态还原实验通道**：`aigu-base`（基座反转）/ `aigu-nhb`（新高+横盘）是《艾古理论》量化方案（`docs/aigu-theory-quant.md`）的实验门控——与 `aigu` **同因子权重、只换买入门控**；三个新因子 `AIGU_BASE`/`AIGU_BEAR`/`AIGU_STRIKE` 测"基座→阴出→阳现"；阈值可逐次回测覆盖（`?baseMin=&bearMin=&strikeMin=`，落进结果 JSON）。**非生产策略**，采纳前须过 12 起点网格（12/12 不回退）。基座反转已在 12 起点网格上 8/12 回退 → **否决**；新高+横盘全程仅 +11.59% → 否决。
+- **`pullback` = 强势回调续涨（第一方正式策略，2026-10-21 立）**：`aigu` 的真实打法用自己的名字。门控只差两处且都来自因果归因：路线图限定高位阶段 [55,80]（现行 [15,80] 收紧到 [15,45] 即 −37pp → 现行收益来自"放行高位阶段"）+ **缩量回调腿必须存在**（新因子 `AIGU_PULLBACK`；现状里逆击分的回调分只是可选加分项，实测入场群体 84% 无回调）。
 
 ### 前端
 

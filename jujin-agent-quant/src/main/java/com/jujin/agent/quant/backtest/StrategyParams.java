@@ -32,6 +32,8 @@ public record StrategyParams(
             // 形态还原实验通道（aigu-base / aigu-nhb）：与 aigu 同一套交易参数，
             // 只换买入门控 —— 否则对比会混入 topN/择时/仓位等无关差异。
             case "aigu-base", "aigu-nhb" -> aigu();
+            // 强势回调续涨（第一方正式策略）：同交易参数，只换门控
+            case "pullback" -> aigu();
             default       -> momentum();   // momentum 默认
         };
     }

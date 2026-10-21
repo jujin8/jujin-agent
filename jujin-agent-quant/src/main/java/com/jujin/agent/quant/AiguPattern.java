@@ -97,6 +97,8 @@ public final class AiguPattern {
     public static final double ROADMAP_LOW_MAX = 25;
     /** 新高+横盘模式的路线图下限（洗盘回踩/主升浪）。 */
     public static final double ROADMAP_HIGH_MIN = 55;
+    /** 缩量回调质量下限（强势回调续涨模式的必要条件）。 */
+    public static final double PULLBACK_MIN = 55;
 
     /**
      * 买入门控模式。
@@ -111,7 +113,17 @@ public final class AiguPattern {
         /** 基座反转：长期横盘 → 阴出 → 阳现。 */
         BASE_REVERSAL("基座反转"),
         /** 新高+横盘：新高后盘整 → 洗盘 → 有效放量逆击。 */
-        NEW_HIGH_BASE("新高+横盘");
+        NEW_HIGH_BASE("新高+横盘"),
+        /**
+         * 强势回调续涨 — <b>本仓实测有效的真实打法</b>（2026-10-21 立为正式策略）。
+         *
+         * <p>与现行 `aigu` 门控的差别只有两处，且都来自实证归因：
+         * ① 路线图限定在<b>高位阶段</b>（洗盘回踩/主升浪，[55,80]）——因果归因显示
+         *    现行门控的收益正来自"放行高位阶段"（收紧到 [15,45] 即 −37pp）；
+         * ② <b>缩量回调腿必须存在</b>（`aiguPullback ≥ 55`）——现行逆击分里回调分只是
+         *    可选加分项，没有回调的纯动量突破也能过门（实测入场群体 84% 无回调）。
+         */
+        PULLBACK_CONTINUATION("强势回调续涨");
 
         private final String label;
 
@@ -173,13 +185,14 @@ public final class AiguPattern {
      * 无需重编译；未覆盖时用类常量初值。
      */
     public record Thresholds(double baseMin, double bearMin, double strikeMin,
-                              double roadmapLowMax, double roadmapHighMin) {
+                              double roadmapLowMax, double roadmapHighMin, double pullbackMin) {
 
         public static Thresholds defaults() {
-            return new Thresholds(BASE_MIN, BEAR_MIN, STRIKE_MIN, ROADMAP_LOW_MAX, ROADMAP_HIGH_MIN);
+            return new Thresholds(BASE_MIN, BEAR_MIN, STRIKE_MIN, ROADMAP_LOW_MAX,
+                ROADMAP_HIGH_MIN, PULLBACK_MIN);
         }
 
-        /** 从覆盖表读取（键：baseMin / bearMin / strikeMin / roadmapLowMax / roadmapHighMin）。 */
+        /** 从覆盖表读取（键：baseMin / bearMin / strikeMin / roadmapLowMax / roadmapHighMin / pullbackMin）。 */
         public static Thresholds from(java.util.Map<String, Double> overrides) {
             var d = defaults();
             if (overrides == null || overrides.isEmpty()) return d;
@@ -188,7 +201,8 @@ public final class AiguPattern {
                 overrides.getOrDefault("bearMin", d.bearMin()),
                 overrides.getOrDefault("strikeMin", d.strikeMin()),
                 overrides.getOrDefault("roadmapLowMax", d.roadmapLowMax()),
-                overrides.getOrDefault("roadmapHighMin", d.roadmapHighMin()));
+                overrides.getOrDefault("roadmapHighMin", d.roadmapHighMin()),
+                overrides.getOrDefault("pullbackMin", d.pullbackMin()));
         }
     }
 
@@ -238,6 +252,29 @@ public final class AiguPattern {
                 }
                 if (s.roadmapStage() < th.roadmapHighMin() || s.roadmapStage() > ROADMAP_MAX) {
                     failed.add("路线图");
+                }
+                if (s.bearStrike() > BEAR_STRIKE_MAX) {
+                    failed.add("空头杀伤");
+                }
+                if (s.fundamentalScore() < FUNDAMENTAL_FLOOR) {
+                    failed.add("基本面");
+                }
+            }
+            case PULLBACK_CONTINUATION -> {
+                if (s.aiguScore() < gate) {
+                    failed.add("综合分");
+                }
+                // 强势结构：只在洗盘回踩/主升浪阶段（现行门控的 edge 所在）
+                if (s.roadmapStage() < th.roadmapHighMin() || s.roadmapStage() > ROADMAP_MAX) {
+                    failed.add("路线图");
+                }
+                // 缩量回调腿必须存在（现状里它是可选加分项）
+                if (s.aiguPullback() < th.pullbackMin()) {
+                    failed.add("缩量回调");
+                }
+                // 续涨确认：放量突破
+                if (s.counterStrike() < COUNTER_STRIKE_MIN) {
+                    failed.add("续涨确认");
                 }
                 if (s.bearStrike() > BEAR_STRIKE_MAX) {
                     failed.add("空头杀伤");

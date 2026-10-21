@@ -62,6 +62,57 @@ public final class AiguPatternMetrics {
     public record Structure(Base base, Bear bear, Strike strike) {}
 
     /**
+     * 回调结构：近 20 日的<b>缩量回调腿</b>（现行逆击分里这只是可选加分项，
+     * "强势股回调续涨"要求它<b>必须存在</b>）。
+     *
+     * @param depthPct 回调幅度（正数 = 跌了多少）
+     * @param volRatio 回调段后半段均量 / 前半段均量（越小于 1 越缩量）
+     * @param holdPct  回调低点在 250 日区间中的位置（越高 = 浅回调、不破位）
+     */
+    public record Pullback(double depthPct, double volRatio, double holdPct) {}
+
+    /**
+     * 缩量回调腿 — 把逆击分的"回调部分"单独量化（供"强势回调续涨"门控作必要条件）。
+     *
+     * <p>口径与 {@code counterStrikeIntensity} 的回调段一致：段 = [n-20, n-5]，
+     * 缩量比较 = 段后半段均量 / 段前半段均量；另加一条"不破位"——回调低点
+     * 不应跌到 250 日区间的下半部（深破位是"弱势股下跌"，不是"强势股回调"）。
+     */
+    public static Pullback pullback(double[] close, double[] vol, int n) {
+        if (n < 20) {
+            return new Pullback(0, 1, 0);
+        }
+        double start = close[n - 20];
+        double end = close[n - 5];
+        double depth = start > 0 ? (start - end) / start : 0;   // 正数 = 跌了
+        int segFrom = n - 20;
+        int mid = n - 13;
+        double volEarly = avg(vol, segFrom, mid);
+        double volLate = avg(vol, mid + 1, n - 5);
+        double ratio = volEarly > 0 ? volLate / volEarly : 1;
+        int from = Math.max(0, n - 250);
+        double lo = Double.MAX_VALUE;
+        double hi = -1;
+        for (int i = from; i < n; i++) {
+            lo = Math.min(lo, close[i]);
+            hi = Math.max(hi, close[i]);
+        }
+        double hold = hi > lo ? (end - lo) / (hi - lo) : 0.5;
+        return new Pullback(depth, ratio, hold);
+    }
+
+    /** 回调质量分：深度 + 缩量 + 不破位（0-100）。 */
+    public static double pullbackScore(Pullback p) {
+        double depthScore = p.depthPct() >= 0.12 ? 35 : p.depthPct() >= 0.08 ? 28
+            : p.depthPct() >= 0.05 ? 20 : p.depthPct() >= 0.02 ? 10
+            : p.depthPct() >= -0.02 ? 4 : 0;
+        double volScore = p.volRatio() <= 0.60 ? 35 : p.volRatio() <= 0.75 ? 26
+            : p.volRatio() <= 0.90 ? 14 : 0;
+        double holdScore = p.holdPct() >= 0.50 ? 30 : p.holdPct() >= 0.35 ? 20 : 8;
+        return clamp(depthScore + volScore + holdScore);
+    }
+
+    /**
      * 一次算完三件套（顺序即语义：阴出 → 基座 → 阳现）。
      */
     public static Structure structure(double[] close, double[] high, double[] low,

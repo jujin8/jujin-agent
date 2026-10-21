@@ -475,6 +475,9 @@ public final class FactorEngine {
                 f.put(Factor.AIGU_BASE, com.jujin.agent.quant.AiguPatternMetrics.baseScore(pm.base()));
                 f.put(Factor.AIGU_BEAR, com.jujin.agent.quant.AiguPatternMetrics.bearScore(pm.bear()));
                 f.put(Factor.AIGU_STRIKE, com.jujin.agent.quant.AiguPatternMetrics.strikeScore(pm.strike()));
+                // 缩量回调腿（逆击分的回调部分单独量化）— 供"强势回调续涨"门控作必要条件
+                var pmPull = com.jujin.agent.quant.AiguPatternMetrics.pullback(close, vol, s.n);
+                f.put(Factor.AIGU_PULLBACK, com.jujin.agent.quant.AiguPatternMetrics.pullbackScore(pmPull));
             }
             if (s.n >= 60) {
                 f.put(Factor.VOLUME_STRUCTURE, volumeStructure(s, vol));

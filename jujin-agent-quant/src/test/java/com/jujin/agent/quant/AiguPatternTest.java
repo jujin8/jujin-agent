@@ -134,4 +134,34 @@ class AiguPatternTest {
         assertEquals(AiguPattern.failures(s, 50), AiguPattern.failures(s, 50, AiguPattern.Mode.CURRENT));
         assertTrue(AiguPattern.matches(s, 50, AiguPattern.Mode.CURRENT));
     }
+
+    @Test
+    void pullbackContinuationMode_requiresHighStageAndRealPullback() {
+        // 参数序：tech, fundamental, sentiment, flow, value, momentum, garp, aigu,
+        //          valuation, roadmapStage, bearStrike, counterStrike, consolZone,
+        //          aiguBase, aiguBear, aiguStrike, aiguPullback
+        // 高位阶段(roadmap=60) + 缩量回调(pullback=80) + 续涨确认(逆击=60) → 通过
+        var ok = new StockScore("600519", "贵州茅台", "白酒",
+            60, 70, 50, 50, 50, 50, 50, 60, 50, 60, 20, 60, 20, 80, 80, 80, 80);
+        assertTrue(AiguPattern.matches(ok, 50, AiguPattern.Mode.PULLBACK_CONTINUATION),
+            "强势阶段+回调腿+续涨确认 → 应通过");
+
+        // 回调腿缺失（aiguPullback=0）→ 被拦下（现行门控里它是可选加分项）
+        var noPullback = new StockScore("600519", "贵州茅台", "白酒",
+            60, 70, 50, 50, 50, 50, 50, 60, 50, 60, 20, 60, 20, 80, 80, 80, 0);
+        assertEquals(List.of("缩量回调"),
+            AiguPattern.failures(noPullback, 50, AiguPattern.Mode.PULLBACK_CONTINUATION));
+
+        // 阶段不在高位（吸筹 20）→ 被拦下
+        var lowStage = new StockScore("600519", "贵州茅台", "白酒",
+            60, 70, 50, 50, 50, 50, 50, 60, 50, 20, 20, 60, 20, 80, 80, 80, 80);
+        assertEquals(List.of("路线图"),
+            AiguPattern.failures(lowStage, 50, AiguPattern.Mode.PULLBACK_CONTINUATION));
+
+        // 无续涨确认（逆击 < 50）→ 被拦下
+        var noStrike = new StockScore("600519", "贵州茅台", "白酒",
+            60, 70, 50, 50, 50, 50, 50, 60, 50, 60, 20, 10, 20, 80, 80, 80, 80);
+        assertEquals(List.of("续涨确认"),
+            AiguPattern.failures(noStrike, 50, AiguPattern.Mode.PULLBACK_CONTINUATION));
+    }
 }
