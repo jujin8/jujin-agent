@@ -159,7 +159,7 @@ outputs/backtest/{strategy}_{start}_{end}_{timestamp}.json
 | `store/diagnosis/index/*.jsonl` | 诊断后 | DiagnosisStoreV2 | History handlers |
 | `runtime/checkpoint/*.json` | 诊断中途 | DiagnosisCheckpoint | AnalyseGraph (resume) |
 | `runtime/backfill/progress.json` | 回填时 | BackfillService | DataReadinessChecker |
-| `outputs/backtest/*.json` | 回测后 | BacktestSerializer | AnalysisBatchHandlers |
+| `outputs/backtest/*.json` | 回测后 | BacktestSerializer | AnalysisBacktestRunHandlers |
 | `outputs/batch/{date}/scores.jsonl` | 批量评分后 | BatchDiagnosisService | RecommendationService |
 | `outputs/recommendations/*.json` | 评分后 | RecommendationService | API / CLI |
 | `logs/*.log` | 持续 | SLF4J→JUL | 运维 |

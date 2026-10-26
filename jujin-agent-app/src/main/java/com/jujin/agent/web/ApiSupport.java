@@ -9,6 +9,8 @@ import com.jujin.freeway.http.sse.SseEmitter;
 import java.time.LocalDate;
 import java.util.Locale;
 import java.util.concurrent.atomic.AtomicBoolean;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 /**
  * 统一 HTTP handler 辅助 — 参数解析与错误响应。
@@ -18,6 +20,8 @@ import java.util.concurrent.atomic.AtomicBoolean;
  * 抛出，由全局 ErrorHandler 统一映射，不在 handler 内手写错误体。
  */
 public final class ApiSupport {
+
+    private static final Logger LOG = LoggerFactory.getLogger(ApiSupport.class);
 
     private ApiSupport() {}
 
@@ -134,5 +138,15 @@ public final class ApiSupport {
     /** 状态冲突（任务已在运行等）— 抛 409。 */
     public static ApiException conflict(String message) {
         return new ApiException(409, message);
+    }
+
+    /**
+     * Handler 统一错误收口 — 异常交给全局 ErrorHandler：业务异常（{@link ApiException}）
+     * 原样透传其状态码，其余记日志转 500。handler 内不应手写私有 error() 重复。
+     */
+    public static void fail(HttpContext ctx, Exception e) {
+        if (e instanceof ApiException ae) throw ae;
+        LOG.error("HTTP handler error", e);
+        throw new ApiException(500, "internal error");
     }
 }

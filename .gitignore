@@ -32,3 +32,6 @@ auto
 .tmp/
 market/
 runtime/
+
+# local agent skill dir (not project code)
+.agents/

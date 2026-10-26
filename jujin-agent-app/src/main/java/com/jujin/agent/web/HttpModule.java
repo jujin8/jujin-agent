@@ -35,15 +35,15 @@ public final class HttpModule implements ModuleEx {
         // 行情域（原 DataModule 30 条）
         // ═══════════════════════════════════════════════════
         // CN
-        r.add(Route.get("/api/quote/{code}", MarketHandlers.CnQuote.class));
-        r.add(Route.get("/api/quotes/batch", MarketHandlers.CnBatchQuote.class));
-        r.add(Route.get("/api/quote/{code}/kline", MarketHandlers.CnKLine.class));
-        r.add(Route.get("/api/screen", MarketHandlers.Screen.class));
-        r.add(Route.post("/api/data/collect", MarketHandlers.DataCollect.class));
-        r.add(Route.get("/api/data/stats", MarketHandlers.DataStats.class));
-        r.add(Route.get("/api/data/freshness", MarketHandlers.DataFreshness.class));
-        r.add(Route.get("/api/sectors/trend", MarketHandlers.SectorTrend.class));
-        r.add(Route.get("/api/sectors/acceleration", MarketHandlers.SectorAcceleration.class));
+        r.add(Route.get("/api/quote/{code}", MarketQuoteHandlers.CnQuote.class));
+        r.add(Route.get("/api/quotes/batch", MarketQuoteHandlers.CnBatchQuote.class));
+        r.add(Route.get("/api/quote/{code}/kline", MarketQuoteHandlers.CnKLine.class));
+        r.add(Route.get("/api/screen", MarketDataHandlers.Screen.class));
+        r.add(Route.post("/api/data/collect", MarketDataHandlers.DataCollect.class));
+        r.add(Route.get("/api/data/stats", MarketDataHandlers.DataStats.class));
+        r.add(Route.get("/api/data/freshness", MarketDataHandlers.DataFreshness.class));
+        r.add(Route.get("/api/sectors/trend", MarketDataHandlers.SectorTrend.class));
+        r.add(Route.get("/api/sectors/acceleration", MarketDataHandlers.SectorAcceleration.class));
         // Alerts
         r.add(Route.get("/api/alerts", MarketHandlers.AlertsList.class));
         r.add(Route.post("/api/alerts", MarketHandlers.AlertsAdd.class));
@@ -52,24 +52,24 @@ public final class HttpModule implements ModuleEx {
         r.add(Route.get("/api/watchlist/{market}", MarketHandlers.WatchlistGet.class));
         r.add(Route.post("/api/watchlist/{market}", MarketHandlers.WatchlistSave.class));
         // US
-        r.add(Route.get("/api/us/quote/{ticker}", MarketHandlers.UsQuote.class));
-        r.add(Route.get("/api/us/quotes/batch", MarketHandlers.UsBatchQuote.class));
-        r.add(Route.get("/api/us/watchlist", MarketHandlers.UsWatchlist.class));
-        r.add(Route.get("/api/us/kline/{ticker}", MarketHandlers.UsKLine.class));
-        r.add(Route.get("/api/us/indicator/{ticker}/{name}", MarketHandlers.UsIndicator.class));
+        r.add(Route.get("/api/us/quote/{ticker}", MarketQuoteHandlers.UsQuote.class));
+        r.add(Route.get("/api/us/quotes/batch", MarketQuoteHandlers.UsBatchQuote.class));
+        r.add(Route.get("/api/us/watchlist", MarketQuoteHandlers.UsWatchlist.class));
+        r.add(Route.get("/api/us/kline/{ticker}", MarketQuoteHandlers.UsKLine.class));
+        r.add(Route.get("/api/us/indicator/{ticker}/{name}", MarketQuoteHandlers.UsIndicator.class));
         // HK
-        r.add(Route.get("/api/hk/quote/{code}", MarketHandlers.HkQuote.class));
-        r.add(Route.get("/api/hk/quotes/batch", MarketHandlers.HkBatchQuote.class));
-        r.add(Route.get("/api/hk/watchlist", MarketHandlers.HkWatchlist.class));
-        r.add(Route.get("/api/hk/kline/{code}", MarketHandlers.HkKLine.class));
-        r.add(Route.get("/api/hk/indicator/{code}/{name}", MarketHandlers.HkIndicator.class));
+        r.add(Route.get("/api/hk/quote/{code}", MarketQuoteHandlers.HkQuote.class));
+        r.add(Route.get("/api/hk/quotes/batch", MarketQuoteHandlers.HkBatchQuote.class));
+        r.add(Route.get("/api/hk/watchlist", MarketQuoteHandlers.HkWatchlist.class));
+        r.add(Route.get("/api/hk/kline/{code}", MarketQuoteHandlers.HkKLine.class));
+        r.add(Route.get("/api/hk/indicator/{code}/{name}", MarketQuoteHandlers.HkIndicator.class));
         // CN indicator
-        r.add(Route.get("/api/cn/indicator/{code}/{name}", MarketHandlers.CnIndicator.class));
+        r.add(Route.get("/api/cn/indicator/{code}/{name}", MarketQuoteHandlers.CnIndicator.class));
         // Data backfill + readiness
-        r.add(Route.post("/api/data/backfill", MarketHandlers.BackfillStart.class));
-        r.add(Route.get("/api/data/backfill/progress", MarketHandlers.BackfillStatus.class));
-        r.add(Route.delete("/api/data/backfill", MarketHandlers.BackfillStop.class));
-        r.add(Route.get("/api/data/readiness", MarketHandlers.ReadinessStatus.class));
+        r.add(Route.post("/api/data/backfill", MarketDataHandlers.BackfillStart.class));
+        r.add(Route.get("/api/data/backfill/progress", MarketDataHandlers.BackfillStatus.class));
+        r.add(Route.delete("/api/data/backfill", MarketDataHandlers.BackfillStop.class));
+        r.add(Route.get("/api/data/readiness", MarketDataHandlers.ReadinessStatus.class));
 
         // ═══════════════════════════════════════════════════
         // 诊断/量化/运维 — 无 LLM 依赖（原 AnalysisModule 常驻段）
@@ -99,26 +99,26 @@ public final class HttpModule implements ModuleEx {
         // Portfolio (read-only)
         r.add(Route.get("/api/portfolio", AnalysisOpsHandlers.PortfolioStateRoute.class));
         // Batch scoring / precompute / backtest orchestration
-        r.add(Route.post("/api/batch/run", AnalysisBatchHandlers.BatchRun.class));
-        r.add(Route.get("/api/batch/status", AnalysisBatchHandlers.BatchStatus.class));
-        r.add(Route.get("/api/batch/scores", AnalysisBatchHandlers.BatchScores.class));
-        r.add(Route.get("/api/selection/aigu", AnalysisBatchHandlers.AiguSelection.class));
-        r.add(Route.delete("/api/batch", AnalysisBatchHandlers.BatchStop.class));
-        r.add(Route.get("/api/batch/recommendations", AnalysisBatchHandlers.BatchRecommendations.class));
-        r.add(Route.get("/api/strategy/score/{code}", AnalysisBatchHandlers.StrategyScore.class));
+        r.add(Route.post("/api/batch/run", AnalysisBatchRunHandlers.BatchRun.class));
+        r.add(Route.get("/api/batch/status", AnalysisBatchRunHandlers.BatchStatus.class));
+        r.add(Route.delete("/api/batch", AnalysisBatchRunHandlers.BatchStop.class));
+        r.add(Route.get("/api/batch/scores", AnalysisBatchScoresHandlers.BatchScores.class));
+        r.add(Route.get("/api/selection/aigu", AnalysisBatchScoresHandlers.AiguSelection.class));
+        r.add(Route.get("/api/batch/recommendations", AnalysisBatchScoresHandlers.BatchRecommendations.class));
+        r.add(Route.get("/api/strategy/score/{code}", AnalysisBatchScoresHandlers.StrategyScore.class));
         r.add(Route.get("/api/strategy/health", SystemHandlers.StrategyHealth.class));
-        r.add(Route.get("/api/precompute/readiness", AnalysisBatchHandlers.PrecomputeReadiness.class));
-        r.add(Route.get("/api/precompute/status", AnalysisBatchHandlers.PrecomputeStatus.class));
-        r.add(Route.get("/api/precompute/tech-status", AnalysisBatchHandlers.PrecomputeTechStatus.class));
-        r.add(Route.post("/api/precompute/factor", AnalysisBatchHandlers.PrecomputeFactor.class));
-        r.add(Route.post("/api/precompute/tech", AnalysisBatchHandlers.PrecomputeTech.class));
-        r.add(Route.post("/api/precompute/reset", AnalysisBatchHandlers.PrecomputeReset.class));
-        r.add(Route.post("/api/precompute/reset/tech", AnalysisBatchHandlers.PrecomputeResetTech.class));
-        r.add(Route.post("/api/backtest/run", AnalysisBatchHandlers.BacktestRun.class));
-        r.add(Route.get("/api/backtest/progress", AnalysisBatchHandlers.BacktestProgress.class));
-        r.add(Route.get("/api/backtest/results", AnalysisBatchHandlers.BacktestResultsList.class));
-        r.add(Route.get("/api/backtest/results/{runId}", AnalysisBatchHandlers.BacktestResultGet.class));
-        r.add(Route.get("/api/backtest/latest", AnalysisBatchHandlers.BacktestLatest.class));
+        r.add(Route.get("/api/precompute/readiness", AnalysisPrecomputeHandlers.PrecomputeReadiness.class));
+        r.add(Route.get("/api/precompute/status", AnalysisPrecomputeHandlers.PrecomputeStatus.class));
+        r.add(Route.get("/api/precompute/tech-status", AnalysisPrecomputeHandlers.PrecomputeTechStatus.class));
+        r.add(Route.post("/api/precompute/factor", AnalysisPrecomputeHandlers.PrecomputeFactor.class));
+        r.add(Route.post("/api/precompute/tech", AnalysisPrecomputeHandlers.PrecomputeTech.class));
+        r.add(Route.post("/api/precompute/reset", AnalysisPrecomputeHandlers.PrecomputeReset.class));
+        r.add(Route.post("/api/precompute/reset/tech", AnalysisPrecomputeHandlers.PrecomputeResetTech.class));
+        r.add(Route.post("/api/backtest/run", AnalysisBacktestRunHandlers.BacktestRun.class));
+        r.add(Route.get("/api/backtest/progress", AnalysisBacktestRunHandlers.BacktestProgress.class));
+        r.add(Route.get("/api/backtest/results", AnalysisBacktestRunHandlers.BacktestResultsList.class));
+        r.add(Route.get("/api/backtest/results/{runId}", AnalysisBacktestRunHandlers.BacktestResultGet.class));
+        r.add(Route.get("/api/backtest/latest", AnalysisBacktestRunHandlers.BacktestLatest.class));
 
         // ═══════════════════════════════════════════════════
         // LLM 依赖端点 — 恒注册；未配置 LLM 时 LlmGateFilter 返回 503，

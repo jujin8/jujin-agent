@@ -1,0 +1,246 @@
+package com.jujin.agent.web.handler;
+
+import com.jujin.agent.data.*;
+import com.jujin.agent.data.db.DataBackfillService;
+import com.jujin.agent.data.db.DataCollector;
+import com.jujin.agent.data.db.DataReadinessChecker;
+import com.jujin.agent.data.db.KlineStore;
+import com.jujin.agent.data.db.SectorCache;
+import com.jujin.agent.data.db.SectorCollector;
+import com.jujin.agent.data.FundamentalsRefreshService;
+import com.jujin.agent.data.SectorAccelerationService;
+import com.jujin.agent.data.SectorDerivedService;
+import com.jujin.agent.data.screener.MaGoldenCrossScreener;
+import com.jujin.freeway.http.HttpContext;
+import com.jujin.freeway.http.route.RouteHandler;
+import com.jujin.freeway.ioc.annotation.Inject;
+
+import java.time.LocalDate;
+import java.util.*;
+
+import static com.jujin.agent.web.ApiSupport.dateParam;
+import static com.jujin.agent.web.ApiSupport.intParam;
+import static com.jujin.agent.web.ApiSupport.queryParam;
+
+/**
+ * 行情域 HTTP handlers — 数据采集/统计/板块/回填/就绪等后台管理段
+ * （原 MarketHandlers 中 Screen + Data admin 段）。
+ */
+public final class MarketDataHandlers {
+
+    private MarketDataHandlers() {}
+
+
+    // ── Screen + Data admin ─────────────────────────────────
+
+    public static final class Screen implements RouteHandler {
+        private final QuoteService svc;
+        private final WatchlistStore wl;
+        private final BaiduKLineClient bkline;
+        public Screen(@Inject QuoteService svc, @Inject WatchlistStore wl, @Inject BaiduKLineClient bkline) {
+            this.svc = svc; this.wl = wl; this.bkline = bkline;
+        }
+        @Override public void handle(HttpContext ctx) throws Exception {
+            var quotes = svc.snapshotBatch(new ArrayList<>(wl.load(Market.CN)));
+            var screener = new MaGoldenCrossScreener(bkline);
+            ctx.sendJson(200, screener.screen(new ArrayList<>(quotes.values())));
+        }
+    }
+
+    public static final class DataCollect implements RouteHandler {
+        private final DataCollector col;
+        private final SectorCollector secCol;
+        private final SectorDerivedService derivedService;
+        private final FundamentalsRefreshService fundamentalsService;
+        public DataCollect(@Inject DataCollector col, @Inject SectorCollector secCol,
+                           @Inject SectorDerivedService derivedService,
+                           @Inject FundamentalsRefreshService fundamentalsService) {
+            this.col = col; this.secCol = secCol; this.derivedService = derivedService;
+            this.fundamentalsService = fundamentalsService;
+        }
+        @Override public void handle(HttpContext ctx) throws Exception {
+            String code = queryParam(ctx, "code");
+            String scope = queryParam(ctx, "scope");
+            if (code != null && !code.isBlank()) {
+                int n = col.collectOne(code);
+                fundamentalsService.refreshAll(Set.of(code));
+                ctx.sendJson(200, Map.of("collected", n, "code", code));
+            } else if ("all".equals(scope)) {
+                // 全市场 K 线补采（增量：只补缺失日期），通常用于采集缺口修复
+                int total = col.collectAll();
+                ctx.sendJson(200, Map.of("collected", total, "scope", "all"));
+            } else if ("index".equals(scope)) {
+                // 市场上下文指数日线（REL_MOMENTUM/bullRelax 基准，45 日增量窗口）
+                int n = col.collectIndexes();
+                ctx.sendJson(200, Map.of("collected", n, "scope", "index"));
+            } else {
+                int count = col.collectWatchlist();
+                int sec = secCol.collectAll();
+                if (sec == 0) sec = derivedService.deriveAndStore();
+                // 异步触发基本面采集
+                var watchlist = col.watchlist();
+                fundamentalsService.refreshAll(watchlist);
+                ctx.sendJson(200, Map.of("collected", count, "watchlist", col.watchlist().size(),
+                    "sectors", sec));
+            }
+        }
+    }
+
+    public static final class DataStats implements RouteHandler {
+        private final KlineStore repo;
+        public DataStats(@Inject KlineStore repo) { this.repo = repo; }
+        @Override public void handle(HttpContext ctx) throws Exception {
+            String code = queryParam(ctx, "code", "600519");
+            int gapTolerance = intParam(ctx, "gapTolerance", 5);
+            var identity = com.jujin.agent.data.StockIdentity.of(code, Market.detect(code));
+            var gaps = repo.detectGaps(identity.code(), identity.market(),
+                com.jujin.agent.data.db.KlineStore.Period.DAILY, gapTolerance);
+            long bars = repo.count(identity);
+            // 指数代码走 index 子目录（普通路径 count=0 时回退探测，避免误报 bars:0）
+            boolean indexPath = bars == 0 && java.nio.file.Files.exists(
+                repo.filePath(code, identity.market(),
+                    com.jujin.agent.data.db.KlineStore.Period.DAILY, true));
+            ctx.sendJson(200, Map.of("code", code,
+                "bars", bars,
+                "indexPath", indexPath,
+                "gapTolerance", gapTolerance,
+                "gapDays", gaps.size(),
+                "gaps", gaps.stream().limit(20).map(LocalDate::toString).toList(),
+                "storePath", StoragePaths.ROOT.resolve(StoragePaths.MARKET_KLINE).toString()));
+        }
+    }
+
+    public static final class DataFreshness implements RouteHandler {
+        private final KlineStore repo;
+        public DataFreshness(@Inject KlineStore repo) { this.repo = repo; }
+        @Override public void handle(HttpContext ctx) throws Exception {
+            String code = queryParam(ctx, "code", "600519");
+            var lastDate = repo.latestDate(com.jujin.agent.data.StockIdentity.of(code, Market.detect(code)));
+            boolean fresh = lastDate.map(d ->
+                !d.isBefore(LocalDate.now().minusDays(1))).orElse(false);
+            ctx.sendJson(200, Map.of("code", code, "fresh", fresh,
+                "latestKLine", lastDate.map(LocalDate::toString).orElse("none"),
+                "today", LocalDate.now().toString()));
+        }
+    }
+
+    // ── Sector trend ─────────────────────────────────────────
+
+    public static final class SectorTrend implements RouteHandler {
+        private final SectorCache cache;
+        public SectorTrend(@Inject SectorCache cache) { this.cache = cache; }
+        @Override public void handle(HttpContext ctx) throws Exception {
+            try {
+                String source = queryParam(ctx, "source", "eastmoney");
+                String type = queryParam(ctx, "type", "concept");
+                int topN = intParam(ctx, "topN", 10);
+                // Support explicit from/to or fall back to days window
+                String fromStr = queryParam(ctx, "from", null);
+                String toStr = queryParam(ctx, "to", null);
+                LocalDate to, from;
+                if (toStr != null && !toStr.isBlank()) {
+                    to = dateParam(toStr, LocalDate.now(), "to");
+                    from = dateParam(fromStr, to.minusDays(30), "from");
+                } else {
+                    to = LocalDate.now();
+                    from = to.minusDays(intParam(ctx, "days", 30));
+                }
+                var data = cache.query(source, type, from, to);
+                var hot = SectorCache.findHottest(data, topN);
+                var result = new LinkedHashMap<String, Object>();
+                result.put("source", source);
+                result.put("type", type);
+                result.put("days", data.stream().map(d -> Map.of(
+                    "date", d.date().toString(),
+                    "sectors", d.sectors().stream().limit(topN)
+                        .map(s -> Map.of("name", s.name(), "changePct", s.changePct(),
+                            "stockCount", s.stockCount(), "leader", s.leader() != null ? s.leader() : ""))
+                        .toList()
+                )).toList());
+                result.put("hottest", hot.stream()
+                    .map(h -> Map.of("name", h.name(), "heat", h.heat(),
+                        "appearanceDays", h.appearanceDays(), "avgChangePct", h.avgChangePct()))
+                    .toList());
+                ctx.sendJson(200, result);
+            } catch (Exception e) { com.jujin.agent.web.ApiSupport.fail(ctx, e); }
+        }
+    }
+
+    // ── Sector acceleration ────────────────────────────────────
+
+    public static final class SectorAcceleration implements RouteHandler {
+        private final SectorAccelerationService service;
+        public SectorAcceleration(@Inject SectorAccelerationService service) { this.service = service; }
+        @Override public void handle(HttpContext ctx) throws Exception {
+            try {
+                String source = queryParam(ctx, "source", "eastmoney");
+                String type = queryParam(ctx, "type", "concept");
+                int days = intParam(ctx, "days", 7);
+                int topN = intParam(ctx, "topN", 20);
+                var data = service.analyze(source, type, days, topN);
+                var result = new LinkedHashMap<String, Object>();
+                result.put("source", source);
+                result.put("type", type);
+                result.put("days", days);
+                result.put("entries", data);
+                ctx.sendJson(200, result);
+            } catch (Exception e) { com.jujin.agent.web.ApiSupport.fail(ctx, e); }
+        }
+    }
+
+    // ── Data Backfill ──────────────────────────────────────────
+
+    public static final class BackfillStart implements RouteHandler {
+        private final DataBackfillService backfill;
+        public BackfillStart(@Inject DataBackfillService backfill) { this.backfill = backfill; }
+        @Override public void handle(HttpContext ctx) throws Exception {
+            try {
+                String phasesRaw = queryParam(ctx, "phases");
+                Set<String> phases = phasesRaw != null
+                    ? new HashSet<>(Arrays.asList(phasesRaw.split(","))) : null;
+                String codesRaw = queryParam(ctx, "codes");
+                List<String> codes = codesRaw != null
+                    ? Arrays.asList(codesRaw.split(",")) : null;
+                String sinceRaw = queryParam(ctx, "since");
+                LocalDate sinceDate = dateParam(sinceRaw, null, "since");
+                var result = backfill.backfill(phases, codes, sinceDate);
+                ctx.sendJson(200, result.toJson());
+            } catch (Exception e) { com.jujin.agent.web.ApiSupport.fail(ctx, e); }
+        }
+    }
+
+    public static final class BackfillStatus implements RouteHandler {
+        private final DataBackfillService backfill;
+        public BackfillStatus(@Inject DataBackfillService backfill) { this.backfill = backfill; }
+        @Override public void handle(HttpContext ctx) throws Exception {
+            try {
+                var progress = backfill.loadProgress();
+                var m = progress.toJson();
+                m.put("running", backfill.isRunning());
+                ctx.sendJson(200, m);
+            } catch (Exception e) { com.jujin.agent.web.ApiSupport.fail(ctx, e); }
+        }
+    }
+
+    public static final class BackfillStop implements RouteHandler {
+        private final DataBackfillService backfill;
+        public BackfillStop(@Inject DataBackfillService backfill) { this.backfill = backfill; }
+        @Override public void handle(HttpContext ctx) throws Exception {
+            backfill.cancel();
+            ctx.sendJson(200, Map.of("status", "cancelling"));
+        }
+    }
+
+    // ── Data Readiness ──────────────────────────────────────────
+
+    public static final class ReadinessStatus implements RouteHandler {
+        private final DataReadinessChecker checker;
+        public ReadinessStatus(@Inject DataReadinessChecker checker) { this.checker = checker; }
+        @Override public void handle(HttpContext ctx) throws Exception {
+            try {
+                var report = checker.check();
+                ctx.sendJson(200, report.toJson());
+            } catch (Exception e) { com.jujin.agent.web.ApiSupport.fail(ctx, e); }
+        }
+    }
+}

@@ -6,7 +6,8 @@ import java.time.LocalDate;
  * 评分/预计算域事件 — 发布到 Freeway EventBus，
  * 替换"静态 isRunning 标志 + 轮询"的跨组件协调（SSE / WebHook / 消费方订阅）。
  *
- * <p>发布点: {@code AnalysisBatchHandlers}（批量评分、因子/技术指标预计算完成后）。
+ * <p>发布点: {@code AnalysisBatchRunHandlers} / {@code AnalysisPrecomputeHandlers}
+ * （批量评分、因子/技术指标预计算完成后）。
  */
 public sealed interface AnalysisEvents {
 
