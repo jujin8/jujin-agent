@@ -33,6 +33,8 @@ import java.util.Map;
 public final class BacktestEngine {
 
     private static final Logger LOG = LoggerFactory.getLogger("com.jujin.agent.quant.backtest");
+    /** 交易记录专用 logger —— 与 PortfolioManagerImpl.TRADE 同名，落独立文件 logs/backtest-trade.log。 */
+    private static final Logger TRADE = LoggerFactory.getLogger("com.jujin.agent.backtest.trade");
 
     /**
      * 多回测并发进度表。
@@ -125,6 +127,10 @@ public final class BacktestEngine {
         LOG.info(String.format(" 费率: 佣金%.3f%% 印花税%.3f%% 滑点%.3f%%",
             config.commission() * 100, config.stampTax() * 100, config.slippage() * 100));
         LOG.info("═══════════════════════════════════════");
+        // 交易流水文件（logs/backtest-trade.log）的首尾锚点 —— 文件里混跑多个 run 时可按此分段
+        TRADE.info("[run-start] {} {} ~ {} 初始资金 {} 基准 {}",
+            provider.strategyId(), config.startDate(), config.endDate(),
+            formatMoney(config.initialCapital()), config.benchmarkCode());
 
         events.onStarted(provider.strategyId(),
             (int) java.time.temporal.ChronoUnit.DAYS.between(config.startDate(), config.endDate()),
@@ -225,6 +231,8 @@ public final class BacktestEngine {
         }
 
         var metrics = new PerformanceAnalyzer().compute(config, records);
+        TRADE.info("[run-end] {} 交易日 {} │ 总交易笔数 {} │ 总收益 {}%",
+            provider.strategyId(), tradeDays, totalOrders, pct1(metrics.totalReturn() * 100));
         LOG.info("═══════════════════════════════════════");
         LOG.info(" 回测完成");
         LOG.info(" 交易日: {} │ 调仓日: {} │ 总交易笔数: {}", tradeDays, orderDays, totalOrders);

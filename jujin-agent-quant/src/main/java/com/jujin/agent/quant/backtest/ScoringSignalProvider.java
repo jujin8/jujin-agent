@@ -520,9 +520,12 @@ public class ScoringSignalProvider implements SignalProvider {
         }
         var allFactors = precomputedStore.getAllFactorsForDate(asOf);
         var techFactors = precomputedStore.getAllTechForDate(asOf);
+        // store 异常路径返回不可变 Map.of()；merge 与 ensureFactorsPresent 都要变异 —— 无条件拷贝成可变 Map
+        var merged = new java.util.HashMap<>(allFactors);
         for (var e : techFactors.entrySet()) {
-            allFactors.merge(e.getKey(), e.getValue(), (a, b) -> { a.putAll(b); return a; });
+            merged.merge(e.getKey(), e.getValue(), (a, b) -> { a.putAll(b); return a; });
         }
+        allFactors = merged;
         if (allFactors.isEmpty()) {
             throw new IllegalStateException(
                 "缺少 " + asOf + " 的预计算因子数据。\n"

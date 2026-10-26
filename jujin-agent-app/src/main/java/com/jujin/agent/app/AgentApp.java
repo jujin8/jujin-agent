@@ -40,6 +40,10 @@ public final class AgentApp {
             System.setProperty("freeway.log.file.scheduler.path",
                 logDir.resolve("scheduler.log").toString());
         }
+        if (System.getProperty("freeway.log.file.backtest-trade.path") == null) {
+            System.setProperty("freeway.log.file.backtest-trade.path",
+                logDir.resolve("backtest-trade.log").toString());
+        }
 
         // freeway 1.5.6: config 在此处 eager 装配（FreewayApp 只在未给 config 时
         // 才消费 .args()，故 CLI 参数由 load() 一次性收口，不再二次传递）。
@@ -55,9 +59,10 @@ public final class AgentApp {
             .config(AgentConfigLoader.load(AgentApp.class.getClassLoader(), args))
             .start();
 
-        // ── Attach scheduler log handler (Freeway's JULEnhancer named-file
+        // ── Attach named-file log handlers (Freeway's JULEnhancer named-file
         //     mechanism doesn't attach handlers reliably — workaround for now) ──
-        attachSchedulerHandler(logDir.resolve("scheduler.log"));
+        attachNamedFileHandler("com.jujin.agent.scheduler", logDir.resolve("scheduler.log"));
+        attachNamedFileHandler("com.jujin.agent.backtest.trade", logDir.resolve("backtest-trade.log"));
 
         // ── PID file ──────────────────────────────────────────
         writePid(ProcessHandle.current().pid());
@@ -83,12 +88,12 @@ public final class AgentApp {
     }
 
     /** Attach a JULFileHandler to the scheduler logger for separate log file. */
-    private static void attachSchedulerHandler(Path schedulerLog) throws IOException {
-        var logger = Logger.getLogger("com.jujin.agent.scheduler");
+    private static void attachNamedFileHandler(String loggerName, Path logFile) throws IOException {
+        var logger = Logger.getLogger(loggerName);
         if (logger.getHandlers().length > 0) return; // already attached by Freeway
         // freeway 1.5.2: the 4-arg convenience ctor is gone; flushIntervalMs=250
         // is what it delegated to (JULFileHandler.DEFAULT_FLUSH_INTERVAL_MS).
-        var handler = new JULFileHandler(schedulerLog.toString(),
+        var handler = new JULFileHandler(logFile.toString(),
             104857600L, 30, true, 250L);
         handler.setLevel(java.util.logging.Level.ALL);
         logger.addHandler(handler);

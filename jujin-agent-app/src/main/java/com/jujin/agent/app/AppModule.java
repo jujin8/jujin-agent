@@ -46,6 +46,18 @@ public final class AppModule implements ModuleEx {
         // AppModule 首位，确保先于 freeway.db.migration 执行。
         binder.contribute(RuntimeHook.class).add("app.db.compact", new DbCompactHook());
 
+        // ── Named log files 重挂：JUL LogManager 惰性初始化会清掉 bootstrap 阶段
+        //    挂上的 named file handler（scheduler/backtest-trade 等），框架约定由
+        //    应用在 runtime 就绪后调 applyNamedFileLoggers() 补挂（否则文件静默停更）。
+        binder.contribute(RuntimeHook.class).add(
+            "app.log.named-files",
+            new RuntimeHook() {
+                @Override
+                public void start(Container c) {
+                    com.jujin.freeway.commons.logging.LogBootstrap.applyNamedFileLoggers();
+                }
+            });
+
         // ── User profile ─────────────────────────────────────
         binder.bind(com.jujin.agent.profile.UserProfileStore.class).to(com.jujin.agent.profile.UserProfileStore.class);
         binder.bind(com.jujin.agent.profile.ProfileGuidanceAgent.class).to(com.jujin.agent.profile.ProfileGuidanceAgent.class);

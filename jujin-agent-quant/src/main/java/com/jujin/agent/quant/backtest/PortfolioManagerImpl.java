@@ -28,6 +28,9 @@ public final class PortfolioManagerImpl implements PortfolioManager {
 
     private static final Logger LOG = LoggerFactory.getLogger("com.jujin.agent.quant.backtest");
 
+    /** 交易记录专用 logger —— 经 freeway-logging.properties 落独立文件 logs/backtest-trade.log（买入/卖出/加仓/减仓成交记录）。 */
+    private static final Logger TRADE = LoggerFactory.getLogger("com.jujin.agent.backtest.trade");
+
     private double cash;
     private final double singleMaxPct;   // 单票上限(1.0=无限制)
     private final double cashBufferPct;  // 现金缓冲(0.0=无缓冲)
@@ -368,7 +371,7 @@ public final class PortfolioManagerImpl implements PortfolioManager {
         holdings.put(e.code(), pos);
         todayOrders.add(e);
         exitFills.put(e.code(), new PortfolioManager.ExitFill(e.code(), e.name(), shares, price));
-        LOG.info(String.format("  买入 %s(%s) %d股 @%.2f 投入%.2f 费%.2f 剩现金%.2f [%s]",
+        TRADE.info(String.format("  买入 %s(%s) %d股 @%.2f 投入%.2f 费%.2f 剩现金%.2f [%s]",
             e.code(), e.name(), shares, price, actualInvest, actualFee, cash, e.reason()));
     }
 
@@ -405,7 +408,7 @@ public final class PortfolioManagerImpl implements PortfolioManager {
         exitFills.put(x.code(), new PortfolioManager.ExitFill(x.code(), pos.name(), pos.shares(), price));
         holdings.remove(x.code());
         todayOrders.add(x);
-        LOG.info(String.format("  卖出 %s(%s) %.0f股 @%.2f 得%.2f 费%.2f 收益%.1f%% 剩现金%.2f [%s]",
+        TRADE.info(String.format("  卖出 %s(%s) %.0f股 @%.2f 得%.2f 费%.2f 收益%.1f%% 剩现金%.2f [%s]",
             x.code(), pos.name(), pos.shares(), price, proceeds, fee, realizedRet * 100, cash, x.detail()));
     }
 
@@ -449,7 +452,7 @@ public final class PortfolioManagerImpl implements PortfolioManager {
             todayFees += fee;
             todayOrders.add(a);
             exitFills.put(a.code(), new PortfolioManager.ExitFill(a.code(), pos.name(), newShares, price));
-            LOG.info(String.format("  加仓 %s(%s) +%.0f股 @%.2f 追加%.2f 费%.2f 剩现金%.2f [%s]",
+            TRADE.info(String.format("  加仓 %s(%s) +%.0f股 @%.2f 追加%.2f 费%.2f 剩现金%.2f [%s]",
                 pos.code(), pos.name(), newShares, price, additionalInvest, fee, cash, a.reason()));
         } else if (a.type() == AdjustType.REDUCE) {
             double reduceShares = pos.shares() * a.deltaRatio();
@@ -469,7 +472,7 @@ public final class PortfolioManagerImpl implements PortfolioManager {
             }
             todayOrders.add(a);
             exitFills.put(a.code(), new PortfolioManager.ExitFill(a.code(), pos.name(), -reduceShares, price));
-            LOG.info(String.format("  减仓 %s(%s) -%.0f股 @%.2f 得%.2f 费%.2f 剩现金%.2f [%s]",
+            TRADE.info(String.format("  减仓 %s(%s) -%.0f股 @%.2f 得%.2f 费%.2f 剩现金%.2f [%s]",
                 pos.code(), pos.name(), reduceShares, price, proceeds, fee, cash, a.reason()));
         }
     }

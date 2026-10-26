@@ -24,7 +24,7 @@ java -jar jujin-agent-cli/target/jujin-agent-cli-*.jar diag 600519              
 
 其他脚本：`backtest.sh`（回测）、`precompute.sh`（历史因子重算）、`topscore.sh`（评分 TOP10）、`fa.sh`（CLI 启动器）。
 
-**日志**: SLF4J → JUL，统一在 `jujin-agent-app/src/main/resources/freeway-logging.properties`。JUL 别名 DEBUG=FINE。
+**日志**: SLF4J → JUL，统一在 `jujin-agent-app/src/main/resources/freeway-logging.properties`（JUL 别名 DEBUG=FINE）。专用文件：`scheduler.log`、`backtest-trade.log`（回测交易流水，logger `com.jujin.agent.backtest.trade`；路径由 `AgentApp` 以 sysprop 锚定到 `~/.jujin-agent/logs/`——freeway named file 机制在 JUL 惰性初始化下不可靠，应用侧手工挂载兜底）。
 
 ## 配置
 
