@@ -20,7 +20,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 
-@Command(name = "fa", version = "0.1.11",
+@Command(name = "fa", version = "0.1.12",
          description = "jujin-agent CLI — multi-market stock analysis",
          subcommands = {
              Fa.Diagnose.class, Fa.Batch.class, Fa.Trend.class, Fa.Report.class, Fa.Latest.class, Fa.AnalysisStats.class, Fa.Recent.class, Fa.ReRun.class, Fa.History.class, Fa.Memory.class, Fa.Quote.class, Fa.KLine.class, Fa.Indicator.class, Fa.Search.class, Fa.Score.class, Fa.Sector.class, Fa.Compare.class, Fa.Sentiment.class, Fa.Pulse.class, Fa.Watchlist.class, Fa.Portfolio.class, Fa.Overview.class, Fa.Screen.class, Fa.Alerts.class, Fa.Backtest.class, Fa.Strategy.class, Fa.PcFactor.class, Fa.PcTech.class, Fa.PcReady.class, Fa.PcStatus.class, Fa.PcReset.class, Fa.Status.class, Fa.Metrics.class, Fa.Scheduler.class, Fa.Dag.class, Fa.DataFeed.class, Fa.Collect.class, Fa.Profile.class,
