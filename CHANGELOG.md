@@ -1,6 +1,17 @@
 # Changelog — 架构演进轮次
 
-> 最后更新: 2026-10-19 | jujin-agent v0.1.11
+> 最后更新: 2026-10-29 | jujin-agent v0.1.11
+
+---
+
+## freeway 1.5.7-SNAPSHOT 适配（2026-10-29）
+
+- **版本号 1.5.6 → 1.5.7-SNAPSHOT**：根 POM 的 `freeway-parent` parent 与 `freeway.version`（`dependencyManagement` 统一继承，无残留）。
+- **破坏性变更仅命中一处**：`boot.internal.ConfigLoaderImpl` 删除、由 `ConfigCascade` 取代（`load(ClassLoader, String...)` 同签名）——`AgentConfigLoader` 改为 `ConfigCascade.load(loader, args)`，类文档 `{@link}` 同步。
+- **其余删除/迁移零命中**（本仓未引用）：`AppStartedEvent`/`AppStoppingEvent` → `AppLifecycleEvent`、`AccessLogFilter` → `AccessLog` 事件、`ExchangeMetaDefault` → `ExchangeMetaImpl`、http2 `hpack.*` 包上移、`scoped.DeferScope`/`ScopedCache$Session` → `ScopeSession`、`flow.NamedTaskHandler`/`PlantUmlDisplay*` → `PlantUmlSubject`/`Ref`、`FlowEngineDefault$IterationDomains` → `JoinDomains`、`route.PathJoiner` 删除。`ioc` 模块零类变化。
+- **语义契约未变**：`AppConfig.keys()`、`UnknownKeysHook` 源码逐字未改（`AgentConfigLoaderTest` 4 例绿）；`LogKeys` 仅新增 `classLoadKeys()` 辅助（`color`/`mdc`/`caller.info` 在配置文件中声明会被点名，本仓未声明）。
+- **验证**：`mvn clean compile` 零改动通过；全量 `mvn test` BUILD SUCCESS（含此前偶发的 `BaiduKLineClientTest`）；启动冒烟 `healthz` ready、独立日志文件（scheduler/backtest-trade）正常创建、light 诊股 3m36s 出结果（7 位分析师零失败）、momentum 回测跑通且交易流水完整。
+- **遗留**：启动仍有一条 `HealthCheck` 双绑定 WARNING（框架 + 应用各注册一个，1.5.6 起 `BindingIndex` 提示；`healthz` 功能正常，待框架收紧注入前处理）。
 
 ---
 

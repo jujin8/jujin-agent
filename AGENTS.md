@@ -4,7 +4,7 @@ jujin-agent 工作指南（合并自 CLAUDE.md，细节见文末补充文档）�
 
 ## 硬性约束
 
-- **Freeway 框架**（自研 IoC/HTTP/Boot，非 Spring）：只改 jujin-agent，不动框架；框架能力经版本升级获取（当前 `com.jujin8.freeway:*:1.5.6`，Maven Central）。源码 `../freeway-2`，测试用例就是 API 文档。
+- **Freeway 框架**（自研 IoC/HTTP/Boot，非 Spring）：只改 jujin-agent，不动框架；框架能力经版本升级获取（当前 `com.jujin8.freeway:*:1.5.7-SNAPSHOT`，Maven Central）。源码 `../freeway-2`，测试用例就是 API 文档。
 - 优先用 Freeway 原生机制（`freeway-logging.properties`、`Route`、`RuntimeHook`），不绕过框架自造 handler/route。
 - **JDK 25+**。
 - 代码审查要验证计算逻辑，不只看命名。

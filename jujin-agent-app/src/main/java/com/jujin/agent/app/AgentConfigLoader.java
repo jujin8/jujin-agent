@@ -2,7 +2,7 @@ package com.jujin.agent.app;
 
 import com.jujin.agent.data.StoragePaths;
 import com.jujin.freeway.boot.AppConfig;
-import com.jujin.freeway.boot.internal.ConfigLoaderImpl;
+import com.jujin.freeway.boot.internal.ConfigCascade;
 import com.jujin.freeway.commons.json.JsonObject;
 import com.jujin.freeway.commons.json.JsonUtils;
 import com.jujin.freeway.ioc.symbol.SymbolProvider;
@@ -23,7 +23,7 @@ import java.util.Set;
 
 /**
  * The application's sole config <em>provider</em>. Wraps the framework cascade
- * ({@link ConfigLoaderImpl}: application.* → profile files → {@code FREEWAY_*}
+ * ({@link ConfigCascade}: application.* → profile files → {@code FREEWAY_*}
  * env → CLI args, sysprops included by the container) and adds one app floor
  * beneath every framework tier, so that {@code @Value}/{@code @Symbol} alone is
  * sufficient for every consumer in every layer — no layer needs to reach into
@@ -86,7 +86,7 @@ public final class AgentConfigLoader implements AppConfig {
      * The returned config owns the cascade's hot-reload watcher — close it.
      */
     public static AppConfig load(ClassLoader loader, String... args) {
-        return new AgentConfigLoader(ConfigLoaderImpl.load(loader, args));
+        return new AgentConfigLoader(ConfigCascade.load(loader, args));
     }
 
     private AgentConfigLoader(AppConfig standard) {
