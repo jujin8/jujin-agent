@@ -1,6 +1,15 @@
 # Changelog — 架构演进轮次
 
-> 最后更新: 2026-10-29 | jujin-agent v0.1.12
+> 最后更新: 2026-11-02 | jujin-agent v0.1.12
+
+---
+
+## freeway 1.5.7 正式版切换（2026-11-02）
+
+- **版本号 1.5.7-SNAPSHOT → 1.5.7**：根 POM 的 `freeway-parent` parent 与 `freeway.version`（`dependencyManagement` 统一继承，无残留）。
+- **零适配成本**：对 6 个框架模块（commons/ioc/http/boot/flow/db）逐类对比正式版与 1.5.7-SNAPSHOT 的类清单（59/60/130/20/31/51 个）与公共 API 签名（javap 全量 diff）——**完全一致**，无类增删、无签名变化，本仓代码零改动。
+- **正式版相对 10-29 快照包含的内部修复**（不进本仓代码）：1.5.7 审计修复（JSON 标量 getter 与 Coercer 同规则、EventBus 装配改造与能力收口、ConfigCascade 热重载 OVERFLOW、访问日志改 `HttpExchangeEvent` 观察者、h2 有界排空与错误体 JSON 统一、`Sql` 子句字段化、`OwnedTransaction` 生命周期统一、flow 深度迭代化与声明顺序无关性）、`ScopeSession` 作用域收敛、网格半开连接探测与拨号竞态修复。
+- **验证**：`mvn -o compile` 通过；全量 `mvn test` BUILD SUCCESS。
 
 ---
 

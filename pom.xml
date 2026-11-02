@@ -7,7 +7,7 @@
     <parent>
         <groupId>com.jujin8.freeway</groupId>
         <artifactId>freeway-parent</artifactId>
-        <version>1.5.7-SNAPSHOT</version>
+        <version>1.5.7</version>
     </parent>
 
     <artifactId>jujin-agent</artifactId>
@@ -27,7 +27,7 @@
     <properties>
         <!-- 前端构建开关：-DskipFrontend=true 跳过 npm/vite（后端-only 迭代用） -->
         <skipFrontend>false</skipFrontend>
-        <freeway.version>1.5.7-SNAPSHOT</freeway.version>
+        <freeway.version>1.5.7</freeway.version>
     </properties>
 
     <dependencyManagement>
