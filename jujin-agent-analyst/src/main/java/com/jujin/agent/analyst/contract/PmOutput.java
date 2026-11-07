@@ -17,7 +17,8 @@ public final class PmOutput {
     /** 将 PM 决策结果写入 FlowContext。仓位自动 clamp 到 {@code maxPositionPct}。 */
     public static void commit(FlowContext ctx, String decision, String confidence,
                                String reasoning, int position, int maxPositionPct,
-                               String risk, String exitPlan, String stockholdersPlan) {
+                               String risk, String exitPlan, String stockholdersPlan,
+                               String invalidation) {
         int clamped = Math.min(position, maxPositionPct);
         if (clamped != position) {
             // caller should have already logged this, but clamp defensively
@@ -30,6 +31,9 @@ public final class PmOutput {
         ctx.put(KEY.PM_RISK, risk);
         ctx.put(KEY.PM_EXIT_PLAN, exitPlan);
         ctx.put(KEY.PM_STOCKHOLDERS_PLAN, stockholdersPlan);
+        // 结构化失效条件（JSON 数组）。空数组也写 —— 下游能区分"没给"与"给了空的"，
+        // 而 null 会被读成"这一版还没这个字段"
+        ctx.put(KEY.PM_INVALIDATION, invalidation == null || invalidation.isBlank() ? "[]" : invalidation);
         String bias = switch (decision) {
             case "BUY"  -> "bullish";
             case "SELL" -> "bearish";
@@ -38,8 +42,33 @@ public final class PmOutput {
         NodeOutput.put(ctx, "pm", reasoning, bias);
     }
 
+    /**
+     * **数据不足降级**写入 —— 不调 LLM，直接给"不构成决策建议"。
+     *
+     * <p>为什么这不是"少给一个建议"而是"更负责"：7 个分析师里 6 个失败时，
+     * 后续辩论/计划/交易全是在**残缺输入**上做出来的 ——
+     * 那不是谨慎的判断，那是幻觉的放大器。给个明确的"数据不足"比硬凑一个 BUY/HOLD 好。
+     *
+     * <p>同时写 `DEGRADED` 标记：让复盘统计能把"没结论"与"看了说 HOLD"分开
+     * （否则账本会把降级当成"看空但没跌"记进胜率）。
+     */
+    public static void commitDegraded(FlowContext ctx, String reason) {
+        ctx.put(KEY.DEGRADED, "true");
+        ctx.put(KEY.DEGRADED_REASON, reason);
+        ctx.put(KEY.PM_INVALIDATION, "[]");
+        ctx.put(KEY.PM_DECISION, "HOLD");
+        ctx.put(KEY.PM_CONFIDENCE, "0");
+        ctx.put(KEY.PM_REASONING, "【数据不足，不构成决策建议】" + reason);
+        ctx.put(KEY.PM_POSITION, "0");
+        ctx.put(KEY.PM_RISK, "数据不足，无法评估");
+        ctx.put(KEY.PM_EXIT_PLAN, "");
+        ctx.put(KEY.PM_STOCKHOLDERS_PLAN, "");
+        NodeOutput.put(ctx, "pm", "【数据不足，不构成决策建议】" + reason, "neutral");
+    }
+
     /** LLM 调用失败时的回退写入。 */
     public static void commitError(FlowContext ctx, String errorMsg) {
+        ctx.put(KEY.PM_INVALIDATION, "[]");
         ctx.put(KEY.PM_DECISION, "HOLD");
         ctx.put(KEY.PM_CONFIDENCE, "50");
         ctx.put(KEY.PM_REASONING, "异常: " + errorMsg);
@@ -52,6 +81,7 @@ public final class PmOutput {
     /** LLM 调用返回 null 时的回退写入。 */
     public static void commitNull(FlowContext ctx) {
         if (ctx.containsKey(KEY.PM_DECISION)) return; // commitError 已处理
+        ctx.put(KEY.PM_INVALIDATION, "[]");
         ctx.put(KEY.PM_DECISION, "HOLD");
         ctx.put(KEY.PM_CONFIDENCE, "50");
         ctx.put(KEY.PM_REASONING, "异常: callLlmNode returned null");

@@ -65,8 +65,29 @@ public final class IndexKlineReimport {
         for (var e : INDEX_SYMBOLS.entrySet()) {
             var indexBars = fetchAll(http, e.getValue(), LocalDate.of(2000, 1, 1));
             int n = klineStore.upsertIndex(indexBars, e.getKey(), Market.CN, Period.DAILY);
-            LOG.info("index {} ({}) written: {} bars -> CN/index/{}.bin",
-                e.getKey(), e.getValue(), n, e.getKey());
+            // **同时写库**（quote.db.bars, is_index=1）：`upsertIndex` 走的是旧的二进制文件路径，
+            // 迁到 SQLite 后那些文件没人读了 —— 只写文件等于"导入了但系统看不到"
+            // （实测：指数历史只有 28 天，大盘上下文/基准收益全靠它 → 回测结论全错）
+            int dbRows = 0;
+            try {
+                // 需要一个 SymbolSource（PublicDatabases 会读 pool 参数）；null 会直接 NPE
+                var symbols = new com.jujin.freeway.ioc.symbol.SymbolSource() {
+                    @Override public String resolve(String name) { return null; }
+                    @Override public String resolve(String name, String def) { return def; }
+                    @Override public <T> T resolve(com.jujin.freeway.ioc.symbol.SymbolSpec<T> spec) {
+                        return spec.defaultValue();
+                    }
+                    @Override public String expand(String input) { return input; }
+                };
+                var dbs = new com.jujin.agent.data.db.PublicDatabases(symbols, StoragePaths.DATA);
+                dbs.bootstrapAll();
+                dbRows = new com.jujin.agent.data.db.QuoteBars(dbs)
+                    .upsert(indexBars, e.getKey(), Market.CN, "D", true);
+            } catch (RuntimeException ex) {
+                LOG.warn("index {} 写库失败: {}", e.getKey(), ex.getMessage());
+            }
+            LOG.info("index {} ({}) written: {} bars (file) + {} bars (quote.db, is_index=1)",
+                e.getKey(), e.getValue(), n, dbRows);
         }
 
         // ── 2. 根目录的遗留指数文件备份（可能损坏/混合序列，避免回退读到坏数据） ──
@@ -85,8 +106,10 @@ public final class IndexKlineReimport {
         LocalDate cursor = LocalDate.now().plusDays(1);
         int pages = 0;
         while (pages < 60) {
-            String url = "https://web.ifzq.gtimg.cn/appstock/app/fqkline/get?param="
+            String url = "https://ifzq.gtimg.cn/appstock/app/fqkline/get?param="
                 + symbol + ",day,," + cursor + "," + PAGE_SIZE + ",qfq";
+            // 参数位必须有（不带会 401 "bad params"），但返回的 `day` 数组是**原始**值；
+            // 指数没有分红，真正被复权的是 `qfqday`，我们不读它
             var req = HttpRequest.newBuilder(URI.create(url))
                 .timeout(Duration.ofSeconds(20))
                 .header("User-Agent", "Mozilla/5.0")
@@ -110,6 +133,11 @@ public final class IndexKlineReimport {
                     double low = Double.parseDouble(row.getString(4));
                     long vol = (long) Double.parseDouble(row.getString(5));
                     // A股成交量单位=手（×100 股）；成交额 ≈ 量×100×均价
+                    // 上游指数日线有 53/31,607 根 OHLC 不自洽（open 2261.993 > high 2261.99；
+                    // 2015-03-27 那根 open/close 跌破 low）。收盘价决定收益、必须保留；
+                    // 让高低点包住开收即可 —— 确定性修正，不编造价格。
+                    high = Math.max(high, Math.max(open, close));
+                    low = Math.min(low, Math.min(open, close));
                     double amount = vol * 100.0 * (open + high + low + close) / 4.0;
                     all.put(d, new KlineStore.Bar(d,
                         bd(open), bd(high), bd(low), bd(close), vol, bd(amount)));

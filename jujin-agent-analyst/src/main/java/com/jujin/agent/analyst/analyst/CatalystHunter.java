@@ -69,8 +69,9 @@ public final class CatalystHunter {
             .query(session, DataSpec.of(DataTopic.FINANCIALS, DataSpec.Freshness.FUNDAMENTAL)), code);
         if (!fundItems.isEmpty()) {
             input.append("=== 最新财报数据 ===\n");
-            for (var item : fundItems) {
-                if (item.content() != null) input.append(item.content()).append("\n");
+            // 同样按预算：财报 item 是整篇报表正文，原样拼会爆（同 hot_money 那个 130k 的坑）
+            for (var item : AnalystBase.budget(fundItems)) {
+                input.append(AnalystBase.formatItem(item)).append("\n");
             }
             input.append("\n");
         }
@@ -137,5 +138,7 @@ public final class CatalystHunter {
           ],
           "llm_catalyst_near_term": "<what to watch in the next month, in Chinese>"
         }
-        """ + PromptRules.JSON_OUT;
+        """ + PromptRules.JSON_OUT
+            + PromptRules.limits("llm_catalyst_summary <=220 chars",
+                "llm_catalyst_identified <=4 items", "llm_catalyst_near_term <=120 chars");
 }

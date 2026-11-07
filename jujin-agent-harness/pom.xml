@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+
+    <parent>
+        <groupId>com.jujin8.freeway</groupId>
+        <artifactId>jujin-agent</artifactId>
+        <version>0.1.12</version>
+    </parent>
+
+    <artifactId>jujin-agent-harness</artifactId>
+    <name>jujin-agent :: Harness</name>
+    <description>外壳层 —— 决定 agent 怎么跑（会话/循环/审批/实验/脚本搭接），不提供能力</description>
+
+    <!-- 依赖方向：harness → abilities → domain。harness 可调工具；
+         工具不许知道 harness 存在。harness 也不许依赖 web（外壳不该知道 HTTP）。 -->
+    <dependencies>
+        <dependency><groupId>com.jujin8.freeway</groupId><artifactId>jujin-agent-runtime</artifactId>
+            <version>${project.version}</version></dependency>
+        <dependency><groupId>com.jujin8.freeway</groupId><artifactId>jujin-agent-data</artifactId>
+            <version>${project.version}</version></dependency>
+        <dependency><groupId>com.jujin8.freeway</groupId><artifactId>jujin-agent-abilities</artifactId>
+            <version>${project.version}</version></dependency>
+        <dependency><groupId>com.jujin8.freeway</groupId><artifactId>jujin-agent-script</artifactId>
+            <version>${project.version}</version></dependency>
+        <dependency><groupId>com.jujin8.freeway</groupId><artifactId>freeway-http</artifactId></dependency>
+        <dependency><groupId>com.jujin8.freeway</groupId><artifactId>freeway-commons</artifactId></dependency>
+        <dependency><groupId>org.slf4j</groupId><artifactId>slf4j-api</artifactId></dependency>
+        <dependency><groupId>org.junit.jupiter</groupId><artifactId>junit-jupiter</artifactId>
+            <scope>test</scope></dependency>
+    </dependencies>
+</project>

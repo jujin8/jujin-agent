@@ -90,8 +90,124 @@ public final class StoragePaths {
      * 根目录 {@code ~/.jujin-agent}
      * <p>供无法使用 IoC 注入的静态类使用。IoC 类应通过 {@code @Inject("appDir") Path} 获取。
      */
-    public static final Path ROOT = Path.of(
-        System.getProperty("user.home"), ".jujin-agent");
+    /**
+     * **私有根**（`JJ_HOME`）—— 用户目录下的 `.jujin-agent`。
+     *
+     * <p>只放**用户私有、不可重建**的东西：配置、账户库、产物、缓存、日志、运行时。
+     * 实测 148M（去掉可轮转的 logs 只剩 21M）—— 所以"备份"只需要拷这一棵树。
+     */
+    public static final Path ROOT = resolveHome();
+
+
+    /**
+     * **程序根**（`JJ_APP`）—— 安装器写、运行时只读。
+     *
+     * <p>与数据分离后，升级 = 换 `versions/<ver>` + 改 `current` 链接，数据不动。
+     */
+    public static final Path APP = resolveApp();
+
+    /**
+     * **公开数据目录** —— {@code $JJ_APP/data}（程序根下的 {@code data/}，与 {@code versions/} 平级）。
+     *
+     * <p><b>为什么在程序根下、且必须与 {@code versions/} 平级</b>：
+     * 升级 = 换 {@code versions/<ver>} + 改 {@code current} 链接，{@code data/} 原地不动。
+     * 若数据嵌在版本目录里，每次升级都得到一个空数据集 —— 等于让用户重采 60 分钟。
+     *
+     * <p><b>为什么不再单独一个根</b>（2026-11-06 由三根改两根）：
+     * 少一个根、少一个环境变量、少一类跨根迁移（跨卷会退化成拷 4.6G）。
+     * 代价是**{@code $JJ_APP} 必须可写** —— 所以明确不支持 sudo 装到系统目录；
+     * 真要支持系统级安装，公开数据就得搬出去。
+     *
+     * <p>仍与私有根分开（实测 4.6G vs 152M）：账户库/产物要能整个备份，
+     * 而这份"删了能重采"的数据不该进备份。
+     */
+    public static final Path DATA = APP.resolve("data");
+
+    /** 私有根环境变量名（备份/迁移/多实例/测试隔离都靠它）。 */
+    public static final String ENV_HOME = "JJ_HOME";
+    /** 程序根环境变量名。 */
+    public static final String ENV_APP = "JJ_APP";
+
+    private static Path resolveHome() {
+        String v = System.getenv(ENV_HOME);
+        return v != null && !v.isBlank()
+            ? Path.of(v).toAbsolutePath().normalize()
+            : Path.of(System.getProperty("user.home"), ".jujin-agent");
+    }
+
+
+    private static Path resolveApp() {
+        String v = System.getenv(ENV_APP);
+        if (v != null && !v.isBlank()) return Path.of(v).toAbsolutePath().normalize();
+        String home = System.getProperty("user.home");
+        String os = System.getProperty("os.name", "").toLowerCase(java.util.Locale.ROOT);
+        return os.contains("mac")
+            ? Path.of(home, "Applications", "jujin-agent")
+            : Path.of(home, ".local", "opt", "jujin-agent");
+    }
+
+    // ═══════════════════════════════════════════════════════════
+    // 公开库文件名 —— **按数据性质切分**（2026-11-06 定稿）
+    //
+    // 命名六条规矩（改动前先读）：
+    //   1. **语义变了必须换名** —— 旧的 market.db 装的是 daily_chunk 快照，
+    //      新库改用 quote.db；同名不同义会让旧文件被静默当成新库
+    //   2. 库名精确等于内容（不能让名字承诺多于实际）
+    //   3. 库名不得与其中表名重复（故叫 quote 而非 bars）
+    //   4. 单数、小写、无下划线、无版本号（版本交给 _migrations）
+    //   5. 名字要能回答"删了会怎样"
+    //   6. 业务域词留给目录，词义留给文件名
+    // ═══════════════════════════════════════════════════════════
+
+    /** 日频行情（时序，全历史）：bars / adj_factor / market_context。 */
+    public static final String DB_QUOTE = "quote.db";
+    /** 季频财报（全历史）：fin_data。 */
+    public static final String DB_FUNDAMENTAL = "fundamental.db";
+    /** 批量重算的派生值（全历史）：precomputed_factors / tech_indicators。 */
+    public static final String DB_FACTOR = "factor.db";
+    /** 事件流（滚动 250 日）：news / announcements。 */
+    public static final String DB_EVENT = "event.db";
+    /** 日频横截面快照（滚动 250 日）：valuation / margin / fundflow / consensus / sector_*。 */
+    public static final String DB_SNAPSHOT = "snapshot.db";
+
+    /** 五个公开库（顺序即启动引导顺序：先行情，后派生，最后滚动类）。 */
+    public static final java.util.List<String> PUBLIC_DBS = java.util.List.of(
+        DB_QUOTE, DB_FUNDAMENTAL, DB_FACTOR, DB_EVENT, DB_SNAPSHOT);
+
+    /** 公开数据目录的 {@code resolve} 便捷入口（相对路径 → {@code $JJ_APP/data} 下）。 */
+    public static Path dataPath(String relative) {
+        return DATA.resolve(relative);
+    }
+
+    /**
+     * 三个根都建好（幂等）。**任何开库之前必须调**。
+     *
+     * <p>sqlite 不会替你建父目录：父目录缺失时报的是
+     * {@code SQLITE_CANTOPEN / Failed to warm up connection pool} ——
+     * 完全看不出原因是"目录没建"。这个坑我们在账户库上踩过一次，不再踩第二次。
+     */
+    public static void ensureRoots() {
+        for (Path p : new Path[]{ROOT, APP, DATA}) {
+            try {
+                java.nio.file.Files.createDirectories(p);
+            } catch (java.io.IOException e) {
+                org.slf4j.LoggerFactory.getLogger(StoragePaths.class)
+                    .warn("建目录失败 {}: {}", p, e.getMessage());
+            }
+        }
+    }
+
+    /** 公开库文件路径（**先建目录**，再返回）。 */
+    public static Path dataDbFile(String name) {
+        Path file = DATA.resolve(name);
+        try {
+            java.nio.file.Files.createDirectories(file.getParent());
+        } catch (java.io.IOException e) {
+            org.slf4j.LoggerFactory.getLogger(StoragePaths.class)
+                .warn("建公开库目录失败 {}: {}", file.getParent(), e.getMessage());
+        }
+        return file;
+    }
 
     // ═══════════════════════════════════════════════════════════
     // Layer 1 — market/  市场数据，采集自外部API，可重建
@@ -164,7 +280,61 @@ public final class StoragePaths {
     /** 诊断节点明细缓存（按股票×日期×策略，命中时前端重放全部节点）。 */
     public static final String STORE_DIAGNOSIS_NODE_CACHE = "store/diagnosis/node-cache";
 
-    /** 自选列表 — 按市场分文件，启动时加载，手动编辑后即时回写 */
+    // ═══════════════════════════════════════════════════════════
+    // 账户分区（Layer 2 内的维度）— store/accounts/<accountId>/
+    // ═══════════════════════════════════════════════════════════
+
+    /**
+     * 账户数据根目录模板。
+     *
+     * <p>账户是**数据分区**：切账户即换这一层之下的全部路径，所以"看到别人的持仓"
+     * 在结构上不可能发生 —— 拼路径这一步就拿不到对方目录（前提是 accountId 经
+     * {@link #isValidAccountId} 校验，杜绝 {@code ../} 穿越）。
+     */
+    public static final String STORE_ACCOUNTS = "store/accounts";
+
+    /** 账户元数据（列表 + 当前账户），位于数据根而非账户分区内。 */
+    public static final String ACCOUNTS_DIR = "accounts";
+    /** 账户元数据文件：{@code <私有根>/accounts/accounts.json}（**状态**，不是配置）。 */
+    public static final String ACCOUNTS_FILE = "accounts/accounts.json";
+
+    /** accountId 合法性：字母/数字/下划线/连字符，1..64 —— 同时作为路径片段的安全闸。 */
+    public static boolean isValidAccountId(String id) {
+        if (id == null || id.isEmpty() || id.length() > 64) return false;
+        for (int i = 0; i < id.length(); i++) {
+            char c = id.charAt(i);
+            boolean ok = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')
+                || (c >= '0' && c <= '9') || c == '_' || c == '-';
+            if (!ok) return false;
+        }
+        return true;
+    }
+
+    /** 账户分区目录：{@code store/accounts/<id>}。 */
+    /**
+     * 账户目录：{@code <私有根>/accounts/<id>}。
+     *
+     * <p>2026-11-06 三根改造：原来嵌在 {@code store/accounts/<id>}，
+     * 与"私有数据统一在 accounts/ 下"的目标结构不符（备份时容易漏掉一半）。
+     */
+    public static String accountDir(String accountId) {
+        if (!isValidAccountId(accountId)) {
+            throw new IllegalArgumentException("accountId 非法: " + accountId);
+        }
+        return ACCOUNTS_DIR + "/" + accountId;
+    }
+
+    /** 账户内某文件/子目录：{@code store/accounts/<id>/<child>}。 */
+    public static String accountPath(String accountId, String child) {
+        return accountDir(accountId) + "/" + child;
+    }
+
+    /**
+     * 自选列表 — 账户分区内按市场分文件：{@code store/accounts/<id>/watchlist/<market>.json}。
+     *
+     * <p>旧布局 {@code store/watchlist/<market>.json} 无账户维度，首访时由
+     * {@code WatchlistStore} 一次性迁入 {@code local} 账户。
+     */
     public static final String STORE_WATCHLIST = "store/watchlist";
 
     /** 投资画像 — 按用户分文件，引导问答后持久化，诊断时自动读取 */
@@ -177,13 +347,35 @@ public final class StoragePaths {
     public static final String STORE_ALERTS = "store/alerts.json";
 
     /**
-     * H2 嵌入式数据库 — 基本面、预计算因子、回测结果。
-     * <p>启动时自动创建（若不存在），AUTO_SERVER=TRUE 允许多连接。
+     * SQLite 嵌入式数据库 — 基本面、预计算因子、回测结果（原 H2 {@code store/fundamentals.mv.db}）。
+     * <p>启动时自动创建（若不存在）；单写者模型，写串行化由调用侧保证。
      */
     public static final String STORE_FUNDAMENTALS = "store/fundamentals";
 
-    /** H2 回测快照库 — daily_chunk + market_context（可独立归档/重建）。 */
+    /** SQLite 回测快照库 — daily_chunk + market_context（可独立归档/重建）。 */
     public static final String STORE_MARKET = "store/market";
+
+    // ── SQLite 连接串（单点定义，生产与工具复用，避免多处漂移）──────────
+
+    /** SQLite JDBC URL 前缀。 */
+    public static final String SQLITE_URL_PREFIX = "jdbc:sqlite:";
+
+    /**
+     * SQLite URL 参数。{@code journal_mode=WAL} 让读不被写阻塞（单写者模型必需）；
+     * {@code busy_timeout=5000} 写锁冲突等 5s 而非立即 SQLITE_BUSY；
+     * {@code synchronous=NORMAL} 在 WAL 下仍崩溃安全但少一半 fsync；
+     * {@code foreign_keys=ON} 恢复外键（SQLite 默认关）。
+     */
+    public static final String SQLITE_URL_PARAMS =
+        "?journal_mode=WAL&busy_timeout=5000&synchronous=NORMAL&foreign_keys=ON";
+
+    /** SQLite 无用户名概念，但 freeway {@code PoolConfig} 要求非空 —— 统一占位值。 */
+    public static final String SQLITE_USER = "sqlite";
+
+    /** 由库文件路径拼出完整 SQLite URL。 */
+    public static String sqliteUrl(Path dbFile) {
+        return SQLITE_URL_PREFIX + dbFile + SQLITE_URL_PARAMS;
+    }
 
     // ═══════════════════════════════════════════════════════════
     // Layer 3 — runtime/  瞬态，进程生命周期 / 24h TTL
@@ -208,6 +400,14 @@ public final class StoragePaths {
     // ═══════════════════════════════════════════════════════════
     // Layer 4 — outputs/  产出，可重建的计算结果
     // ═══════════════════════════════════════════════════════════
+
+    /**
+     * 抽取物化目录 —— 网页/投喂文档的正文（按内容 SHA-256 命名，天然去重）。
+     *
+     * <p>放在 Layer 4（可重建）而不是 {@code store/}：正文随时可由源重建，
+     * 放"不可丢"层只会让备份变大。{@code index.jsonl} 记来源锚点（URL / 抓取时间 / 长度 / 是否截断）。
+     */
+    public static final String OUTPUTS_EXTRACT = "outputs/extract";
 
     /**
      * 回测结果目录。

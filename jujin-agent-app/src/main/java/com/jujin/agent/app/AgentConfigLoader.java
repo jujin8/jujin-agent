@@ -170,19 +170,21 @@ public final class AgentConfigLoader implements AppConfig {
      * 嵌入式运行默认值 — 地板 provider（{@code TIER_EMBEDDED}，最低优先级），
      * 链的顺序保证任何上层显式值都赢，故这里只是常量表，无需 putIfAbsent 防覆盖。
      *
-     * <p>H2 URL 参数说明：AUTO_SERVER 允许外部工具跨进程查看；DB_CLOSE_DELAY=-1
-     * 防池空闲销毁与直连关闭竞态；TRACE_LEVEL_FILE=0 关文件 trace；LOCK_TIMEOUT=10000
-     * 放宽采集/评分并发写锁等待；WRITE_DELAY=1000 批量写减半 fsync；CACHE_SIZE=32768
-     * 给含因子表的业务库 32MB 页缓存。CORS 默认仅放行本地前端（框架默认 {@code *}
-     * 会让任意网页跨域读写本机服务，必须收口）。
+     * <p>SQLite URL 参数说明（2026-11 换库；原为 H2 {@code MODE=MySQL}）：{@code journal_mode=WAL}
+     * 让读不被写阻塞（单写者模型下必需）；{@code busy_timeout=5000} 写锁冲突时等 5s 而非立即
+     * SQLITE_BUSY；{@code synchronous=NORMAL} 在 WAL 下仍是崩溃安全，但批量写少一半 fsync；
+     * {@code foreign_keys=ON} 恢复外键约束（SQLite 默认关）。CORS 默认仅放行本地前端
+     * （框架默认 {@code *} 会让任意网页跨域读写本机服务，必须收口）。
      */
     private static Map<String, String> embeddedDefaults() {
         Map<String, String> embedded = new LinkedHashMap<>();
+        // 公开库（财务/因子）落在**公开根**：可重建、可多账户共享，不进私有根
         embedded.put("freeway.db.url",
-            "jdbc:h2:file:" + StoragePaths.ROOT.resolve(StoragePaths.STORE_FUNDAMENTALS)
-                + ";AUTO_SERVER=TRUE;DB_CLOSE_DELAY=-1;MODE=MySQL;TRACE_LEVEL_FILE=0"
-                + ";LOCK_TIMEOUT=10000;WRITE_DELAY=1000;CACHE_SIZE=32768");
-        embedded.put("freeway.db.username", "sa");
+            StoragePaths.SQLITE_URL_PREFIX
+                + StoragePaths.dataDbFile(StoragePaths.DB_FUNDAMENTAL)
+                + StoragePaths.SQLITE_URL_PARAMS);
+        // SQLite 无用户名概念，但 PoolConfig 要求非空 —— 占位值（驱动忽略）
+        embedded.put("freeway.db.username", StoragePaths.SQLITE_USER);
         embedded.put("freeway.db.password", "");
         embedded.put("freeway.db.pool.max-size", "20");
         embedded.put("freeway.db.pool.connection-timeout", "30s");

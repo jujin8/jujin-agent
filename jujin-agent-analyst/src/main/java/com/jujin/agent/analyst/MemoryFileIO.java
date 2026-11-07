@@ -94,7 +94,19 @@ final class MemoryFileIO {
                             Boolean.TRUE.equals(obj.get("pending")),
                             obj.getString("rawReturn"), obj.getString("alphaReturn"),
                             obj.getString("holdingDays"), obj.getString("reflection"),
-                            obj.getString("reports")
+                            obj.getString("reports"),
+                            // 旧文件没有这两列 → 按"待验证"默认；过期日按日期+TTL 推出来，
+                            // 这样旧记忆**不会永久占用**，也不会因缺字段被当成永久
+                            obj.getInt("importance") != null
+                                ? obj.getInt("importance") : DiagnosisMemory.DEFAULT_IMPORTANCE,
+                            obj.getString("expiresAt") != null
+                                ? obj.getString("expiresAt")
+                                : legacyExpiresAt(obj.getString("date"),
+                                    obj.getInt("importance") != null
+                                        ? obj.getInt("importance")
+                                        : DiagnosisMemory.DEFAULT_IMPORTANCE),
+                            // 旧文件没有口径标记 → 空串 = 未标注，判为"未失效"（可证明才判死）
+                            obj.getString("caliber") != null ? obj.getString("caliber") : ""
                         ));
                     }
                 } catch (Exception e) {
@@ -102,6 +114,21 @@ final class MemoryFileIO {
                 }
             });
         } catch (IOException ignored) {}
+    }
+
+    /** 旧文件没有 expiresAt → 用「日期 + 该重要度的 TTL」推算（空 = 永久）。 */
+    private static String legacyExpiresAt(String date, int importance) {
+        int days = DiagnosisMemory.ttlDaysFor(importance);
+        if (days <= 0) return "";
+        try {
+            String d = date == null ? "" : date.strip();
+            var base = d.length() >= 10
+                ? java.time.LocalDate.parse(d.substring(0, 10))
+                : java.time.LocalDate.now();
+            return base.plusDays(days).toString();
+        } catch (RuntimeException e) {
+            return java.time.LocalDate.now().plusDays(days).toString();
+        }
     }
 
     void save(String ticker, DiagnosisMemory.PastEntry entry) {
@@ -120,6 +147,9 @@ final class MemoryFileIO {
             if (entry.holdingDays() != null) m.put("holdingDays", entry.holdingDays());
             if (entry.reflection() != null) m.put("reflection", entry.reflection());
             if (entry.reportsJson() != null) m.put("reports", entry.reportsJson());
+            m.put("importance", entry.importance());
+            if (entry.expiresAt() != null) m.put("expiresAt", entry.expiresAt());
+            if (entry.caliber() != null && !entry.caliber().isBlank()) m.put("caliber", entry.caliber());
             com.jujin.agent.data.AtomicFile.writeString(baseDir.resolve(filename(entry.ticker(), entry.investStyle())),
                 JsonUtils.stringify(m));
         } catch (IOException e) {

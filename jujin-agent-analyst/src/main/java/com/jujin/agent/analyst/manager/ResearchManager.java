@@ -33,36 +33,171 @@ import java.util.stream.Collectors;
 public final class ResearchManager {
 
     private static final Logger LOG = LoggerFactory.getLogger(ResearchManager.class);
-    private static final List<Tool> TOOLS = List.of(
-        new Tool("searchNews", "Search financial news for specific topics.",
-            Map.of("type", "object",
-                "properties", Map.of("query", Map.of("type", "string", "description", "Search query")),
-                "required", List.of("query"))),
-        new Tool("getFundFlow", "Get structured capital flow data (A-shares only).",
-            Map.of("type", "object",
-                "properties", Map.of(KEY.CODE, Map.of("type", "string", "description", "Stock code")),
-                "required", List.of(KEY.CODE))),
-        new Tool("deepenData", "Re-fetch data for a topic with stricter freshness. Use when an analyst report appears stale or when critical claims need the most current data. Topics: FINANCIALS, NEWS, SENTIMENT, FUND_FLOW, SIGNALS.",
-            Map.of("type", "object",
-                "properties", Map.of("topic", Map.of("type", "string", "description", "Data topic to deepen: FINANCIALS|NEWS|SENTIMENT|FUND_FLOW|SIGNALS")),
-                "required", List.of("topic")))
-    );
-
     private final LlmClient deepLlm;
     private final NewsClient newsClient;
     private final FundFlowClient fundFlowClient;
     private final DiagnosisMemory memory;
     private final LocalDataStore store;
+    /** 可被追问的分析师（按 role 索引）—— 定向追问的落点。 */
+    private final Map<String, com.jujin.agent.analyst.analyst.Analyst> analysts;
+
+    /** 单次诊断允许的追问总次数（与 chatWithTools 的 maxTurns 对齐）。 */
+    public static final int MAX_FOLLOWUPS = 3;
+
+    /** 已追问次数（存在 ctx：一次诊断一份，并发诊断不串）。 */
+    static final String FOLLOWUP_COUNT = "manager_followup_count";
+    /** 已追问过的分析师 role 集合（每人上限 1 次）。 */
+    static final String FOLLOWUP_ROLES = "manager_followup_roles";
 
     @Inject
     public ResearchManager(@Inject("deep") LlmClient deepLlm, NewsClient newsClient,
                            FundFlowClient fundFlowClient, DiagnosisMemory memory,
-                           LocalDataStore store) {
+                           LocalDataStore store,
+                           List<com.jujin.agent.analyst.analyst.Analyst> analysts) {
         this.deepLlm = deepLlm;
         this.newsClient = newsClient;
         this.fundFlowClient = fundFlowClient;
         this.memory = memory;
         this.store = store;
+        var m = new java.util.LinkedHashMap<String, com.jujin.agent.analyst.analyst.Analyst>();
+        if (analysts != null) {
+            for (var a : analysts) m.put(a.role(), a);
+        }
+        this.analysts = Map.copyOf(m);
+        // 可见性：如果这里是空的，`ask_analyst` 会退化成"未知分析师（可用：）"——
+        // 而那种退化**不报错**，只能靠这行日志发现（与"能力池漏 contribute"同款）
+        LOG.info("manager 可追问分析师 {} 位: {}", this.analysts.size(), this.analysts.keySet());
+    }
+
+    /**
+     * 执行一次定向追问 —— **结果只回给模型，不写管线**。
+     *
+     * <p>三道预算闸（缺一不可）：
+     * <ol>
+     *   <li>单次诊断总次数 ≤ {@value #MAX_FOLLOWUPS}</li>
+     *   <li>同一分析师 ≤ 1 次（防对同一个人反复追问变成 A/B 循环）</li>
+     *   <li>超预算时**不调 LLM**，直接告诉模型该收敛了</li>
+     * </ol>
+     *
+     * <p>token 归属：追问发生在 manager 节点内，若不标注会被算成 manager 的消耗。
+     * 用 {@code LlmUsageTracker.enterRole("ask:<role>")} 单独记账 ——
+     * 这样 `/api/metrics/llm` 能回答"追问到底值不值这 3 次预算"。
+     */
+    private String askAnalyst(FlowContext ctx, Map<String, Object> args) {
+        String role = String.valueOf(args.getOrDefault("role", "")).strip();
+        String question = String.valueOf(args.getOrDefault("question", "")).strip();
+        if (question.isBlank()) return "缺 question：请给出一个具体问题。";
+
+        var analyst = analysts.get(role);
+        if (analyst == null) {
+            return "未知分析师：" + role + "（可用：" + String.join(", ", analysts.keySet()) + "）";
+        }
+
+        // 预算：按 ctx 存（一次诊断一份），不用实例字段 —— 并发诊断会串
+        int used = ctx.getOrDefault(FOLLOWUP_COUNT, 0);
+        if (used >= MAX_FOLLOWUPS) {
+            return "追问预算已用尽（" + MAX_FOLLOWUPS + "/" + MAX_FOLLOWUPS + "）。"
+                + "请基于现有报告与已得答案收敛结论。";
+        }
+        @SuppressWarnings("unchecked")
+        var asked = ctx.get(FOLLOWUP_ROLES) instanceof java.util.Set<?> s
+            ? (java.util.Set<String>) s : new java.util.HashSet<String>();
+        if (asked.contains(role)) {
+            return role + " 已追问过 1 次（每人上限 1 次）。请换一个分析师，或基于现有信息收敛。";
+        }
+
+        ctx.put(FOLLOWUP_COUNT, used + 1);
+        asked.add(role);
+        ctx.put(FOLLOWUP_ROLES, asked);
+
+        com.jujin.agent.analyst.LlmUsageTracker.enterRole("ask:" + role);
+        try {
+            String answer = analyst.ask(ctx, question);
+            // 追问**不发 SSE**（避免破坏前端的节点进度语义），所以日志是唯一的现场痕迹。
+            // 截断到 60 字：够定位"问了什么、答成什么样"，不刷日志。
+            LOG.info("[followup {}] Q: {} → A: {}", role, first(question, 60), first(answer, 60));
+            return answer;
+        } finally {
+            com.jujin.agent.analyst.LlmUsageTracker.exitRole();
+        }
+    }
+
+    private static String first(String s, int n) {
+        if (s == null) return "";
+        String t = s.replace('\n', ' ').strip();
+        return t.length() <= n ? t : t.substring(0, n) + "…";
+    }
+
+    /**
+     * 按本次请求上下文装配 tools —— 工具闭包捕获 code/market/session，
+     * 所以注册表是**请求级**的（不可跨请求复用）。
+     */
+    private com.jujin.agent.runtime.ToolRegistry toolsFor(
+            FlowContext ctx, String code, Market market, DataSession session) {
+        return new com.jujin.agent.runtime.ToolRegistry()
+            .register(ability("searchNews",
+                "Search financial news for specific topics.",
+                Map.of("query", Map.of("type", "string", "description", "Search query")),
+                List.of("query"),
+                args -> NewsClient.formatArticles(
+                    newsClient.search((String) args.get("query"), market))))
+            .register(ability("getFundFlow",
+                "Get structured capital flow data (A-shares only).",
+                Map.of(KEY.CODE, Map.of("type", "string", "description", "Stock code")),
+                List.of(KEY.CODE),
+                args -> {
+                    if (market != Market.CN) return "Fund flow data only available for A-shares";
+                    var ff = fundFlowClient.fetch(code);
+                    var nb = fundFlowClient.fetchNorthboundNet();
+                    return FundFlowClient.format(ff, nb);
+                }))
+            .register(ability("deepenData",
+                "Re-fetch data for a topic with stricter freshness. Use when an analyst report "
+                    + "appears stale or when critical claims need the most current data. "
+                    + "Topics: FINANCIALS, NEWS, SENTIMENT, FUND_FLOW, SIGNALS.",
+                Map.of("topic", Map.of("type", "string",
+                    "description", "Data topic to deepen: FINANCIALS|NEWS|SENTIMENT|FUND_FLOW|SIGNALS")),
+                List.of("topic"),
+                args -> runDeepenData((String) args.get("topic"), code, market, session)))
+            .register(ability("ask_analyst",
+                "Ask ONE analyst a specific follow-up question — use it when reports CONFLICT "
+                    + "or a claim needs a focused answer (e.g. \"new plant will change Q3 depreciation?\"). "
+                    + "Answer comes back to you only; the pipeline snapshot is NOT modified. "
+                    + "Budget: " + MAX_FOLLOWUPS + " per diagnosis, 1 per analyst.",
+                Map.of("role", Map.of("type", "string",
+                        "description", "Analyst role: " + String.join("|", analysts.keySet())),
+                    "question", Map.of("type", "string",
+                        "description", "One specific question to that analyst")),
+                List.of("role", "question"),
+                args -> askAnalyst(ctx, args)))
+;
+    }
+
+    /** 轻量 ability 工厂：把"名字/说明/参数/实现"绑成一个对象。 */
+    /** 允许抛受检异常的工具体（行情/新闻客户端多数声明 throws IOException）。 */
+    @FunctionalInterface
+    private interface ThrowingBody {
+        String apply(Map<String, Object> args) throws Exception;
+    }
+
+    private static com.jujin.agent.runtime.Tool ability(
+            String name, String desc, Map<String, Object> properties,
+            List<String> required, ThrowingBody body) {
+        Map<String, Object> schema = Map.of(
+            "type", "object", "properties", properties, "required", required);
+        return new com.jujin.agent.runtime.Tool() {
+            @Override public String name() { return name; }
+            @Override public String description() { return desc; }
+            @Override public Map<String, Object> parametersSchema() { return schema; }
+            @Override public String invoke(Map<String, Object> args) throws Exception {
+                return body.apply(args);
+            }
+        };
+    }
+
+    /** LlmClient 给的是 JsonObject；注册表用 Map，做一层薄适配（键值不变形）。 */
+    private static Map<String, Object> jsonToMap(JsonObject obj) {
+        return obj == null ? Map.of() : obj.toMap();
     }
 
     private static String buildSynthesisInput(ManagerInput input, FlowContext ctx) {
@@ -111,30 +246,24 @@ public final class ResearchManager {
         String ctx2 = memCtx + buildSynthesisInput(input, ctx);
 
         try {
+            var registry = toolsFor(ctx, code, input.market(), session);
             LlmClient.ToolExecutor executor = (toolName, args) -> {
-                // 修复双重说谎：旧实现所有异常路径（含工具自身失败）统一报
-                // "Unknown tool" — 模型据此反复重试已注册的工具。工具失败上抛
-                // 原文，仅未匹配的名字才叫 unknown。
+                // 未知名字 → 带可用名单（模型能立刻改正）；工具自身失败 → 保留原文
                 try {
-                    if ("searchNews".equals(toolName)) {
-                        var articles = newsClient.search(args.getString("query"), input.market());
-                        return NewsClient.formatArticles(articles);
-                    } else if ("getFundFlow".equals(toolName)) {
-                        if (input.market() != Market.CN) return "Fund flow data only available for A-shares";
-                        var ff = fundFlowClient.fetch(code);
-                        var nb = fundFlowClient.fetchNorthboundNet();
-                        return FundFlowClient.format(ff, nb);
-                    } else if ("deepenData".equals(toolName)) {
-                        return runDeepenData(args.getString("topic"), code, input.market(), session);
-                    }
-                    return "Unknown tool: " + toolName;
-                } catch (Exception e) {
+                    return registry.invoke(toolName, jsonToMap(args));
+                } catch (com.jujin.agent.runtime.UnknownToolException
+                         | com.jujin.agent.runtime.ToolRegistry.MissingToolArgsException e) {
+                    return e.getMessage();
+                } catch (RuntimeException e) {
                     LOG.warn("Tool {} failed: {}", toolName, e.toString());
-                    return "Tool failed: " + toolName + " — " + e.getMessage();
+                    return e.getMessage();
                 }
             };
+            var specs = registry.specs().stream()
+                .map(spec -> new Tool(spec.name(), spec.description(), spec.parametersSchema()))
+                .toList();
             JsonObject t = deepLlm.chatWithTools(
-                prompt(input.market()), ctx2, TOOLS, executor, 3);
+                prompt(input.market()), ctx2, specs, executor, 3);
             ManagerOutput.commit(ctx, t);
             long elapsed = System.currentTimeMillis() - t0;
             LOG.info("Research manager done for {} ({} ms)", code, elapsed);
@@ -163,13 +292,20 @@ public final class ResearchManager {
         - What policy or regulatory changes are on the horizon?
         Use searchNews to validate these scenarios before proceeding.
 
-        STEP 3 — Contradiction Identification:
+        STEP 3 — Contradiction Identification (use tools here):
         The 7 analysts may disagree. Explicitly identify any conflicts between them:
         - Which pairs of analysts came to opposing conclusions?
         - What specific facts or assumptions do they disagree on?
         - Is the disagreement about data interpretation, or about different time horizons?
         - What additional data would resolve the conflict?
         Surface these contradictions — do NOT smooth them over. Disagreement is signal.
+
+        **When a contradiction hinges on a fact ONE analyst can answer, ASK them.**
+        Use `ask_analyst(role, question)` with ONE precise question — not "explain more".
+        Good: "产线投产会改变 Q3 折旧假设吗？" / "你说的减持公告是已实施还是计划？"
+        Bad: "请详细说明你的分析"（那是让它复述，不是解决分歧）
+        Budget: 3 per diagnosis, 1 per analyst. Use them where they change the conclusion,
+        not to double-check everything. If the budget is exhausted, synthesise with what you have.
 
         STEP 4 — Synthesis:
         Only after completing steps 1-3, synthesize the final thesis. Include:

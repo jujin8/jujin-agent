@@ -18,9 +18,15 @@
         <!-- Internal modules -->
         <dependency><groupId>com.jujin8.freeway</groupId><artifactId>jujin-agent-data</artifactId>
             <version>${project.version}</version></dependency>
+        <dependency><groupId>com.jujin8.freeway</groupId><artifactId>jujin-agent-script</artifactId>
+            <version>${project.version}</version></dependency>
         <dependency><groupId>com.jujin8.freeway</groupId><artifactId>jujin-agent-quant</artifactId>
             <version>${project.version}</version></dependency>
-        <dependency><groupId>com.jujin8.freeway</groupId><artifactId>jujin-agent-analyst</artifactId>
+        <dependency><groupId>com.jujin8.freeway</groupId><artifactId>jujin-agent-abilities</artifactId>
+            <version>${project.version}</version></dependency>
+        <dependency><groupId>com.jujin8.freeway</groupId><artifactId>jujin-agent-harness</artifactId>
+            <version>${project.version}</version></dependency>
+        <dependency><groupId>com.jujin8.freeway</groupId><artifactId>jujin-agent-cli</artifactId>
             <version>${project.version}</version></dependency>
 
         <!-- Freeway framework -->

@@ -40,10 +40,19 @@ public final class DataCollector {
     private static final Logger LOG = LoggerFactory.getLogger(DataCollector.class);
 
     /** Throttle delay (ms) between individual stock collections to avoid rate-limiting. */
-    private static final long COLLECT_THROTTLE_MS = 200;
+    /**
+     * 单只之间的节流（毫秒）。**可配**：`-Djujin.collect.throttleMs=300`。
+     *
+     * <p>全市场 5,562 只一口气拉完，封禁风险主要不在并发而在**持续速率**；
+     * 300ms 节流 ≈ 3 只/秒/线程，配合 4 并发约 13 req/s —— 保守但够用（60~90 分钟跑完）。
+     */
+    private static final long COLLECT_THROTTLE_MS =
+        Long.getLong("jujin.collect.throttleMs", 300L);
 
     /** 全市场采集并行度（虚拟线程路数，需与数据源限速平衡）。 */
-    private static final int COLLECT_PARALLELISM = 8;
+    /** 并发（`-Djujin.collect.parallelism=4`）。默认从 8 降到 4 —— 宁可慢，不要被封。 */
+    private static final int COLLECT_PARALLELISM =
+        Integer.getInteger("jujin.collect.parallelism", 4);
 
     private final DataFeed dataFeed;
     private final KlineStore repo;

@@ -7,6 +7,7 @@
 #   jujin-agent.sh start 9090   # 指定端口
 #   jujin-agent.sh build        # 增量构建并部署 jar
 #   jujin-agent.sh rebuild      # clean 全量构建并部署 jar
+#   jujin-agent.sh tui [port]   # 连本机已运行的 agent，进终端界面
 #
 # 部署 jar:  ~/.jujin-agent/bin/jujin-agent.jar
 # PID/端口:  ~/.jujin-agent/runtime/agent.pid (格式: PID:PORT)
@@ -23,6 +24,20 @@ LOG_DIR="$DATA_DIR/logs"
 STDOUT="$LOG_DIR/stdout.log"
 
 default_port() { echo "${1:-8080}"; }
+
+# 终端界面：连**已运行**的 agent（不自己起服务）
+tui() {
+    local port
+    port="$(default_port "$1")"
+    if [ -f "$PORT_FILE" ]; then port="$(cat "$PORT_FILE")"; fi
+    if ! running; then
+        echo "agent 未运行 —— 先执行: $0 start" >&2
+        echo "（TUI 是客户端，它不会替你启动服务）" >&2
+        exit 1
+    fi
+    exec java -cp "$JAR" com.jujin.agent.cli.TuiMain \
+        --base "http://127.0.0.1:$port" --account local
+}
 
 running() {
     [ -f "$PID_FILE" ] && kill -0 "$(cat "$PID_FILE" | cut -d: -f1)" 2>/dev/null
@@ -172,6 +187,7 @@ cmd_status() {
 cmd_log() { tail -f "$STDOUT"; }
 
 case "${1:-}" in
+    tui) shift; tui "${1:-}" ;;
     start)   cmd_start "$2" ;;
     stop)    cmd_stop ;;
     restart) cmd_restart "$2" ;;

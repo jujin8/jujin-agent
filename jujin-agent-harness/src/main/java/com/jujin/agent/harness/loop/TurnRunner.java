@@ -1,0 +1,196 @@
+package com.jujin.agent.harness.loop;
+
+import com.jujin.agent.data.session.SessionRecorder;
+import com.jujin.agent.data.session.SessionStore;
+import com.jujin.agent.harness.session.SessionHub;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.ScheduledFuture;
+import java.util.concurrent.TimeUnit;
+
+/**
+ * 一轮对话的执行器 —— 把"开始 / 结束 / 挂起 / 心跳 / 取消"从 handler 里收拢到一处。
+ *
+ * <p><b>它解决四个此前散落的问题</b>（每个都对应一类真实故障）：
+ *
+ * <table>
+ *   <tr><th>问题</th><th>散在 handler 时的后果</th></tr>
+ *   <tr><td>状态收尾</td><td>turn body 抛异常 → 状态永久停在 {@code RUNNING}，
+ *       前端转圈不停，且下次进来还以为上一轮没结束</td></tr>
+ *   <tr><td>长任务心跳</td><td>深挖诊断跑 2–5 分钟无事件 → {@code live} 在第 60 秒变 false，
+ *       用户看到"正在跑"的会话显示成"空闲"</td></tr>
+ *   <tr><td>挂起语义</td><td>问用户"要不要存档"后仍标记 END，
+ *       用户下一轮回答时接不上那件事</td></tr>
+ *   <tr><td>取消</td><td>Ctrl-C 只能杀进程；没有"这一轮停下"的概念</td></tr>
+ * </table>
+ *
+ * <p><b>一条硬保证</b>：{@link #run} 返回时，turn 状态**一定不是 {@code RUNNING}**
+ * （要么 IDLE，要么 AWAITING_USER）。所有异常路径都收敛到这里。
+ */
+public final class TurnRunner {
+
+    private static final Logger LOG = LoggerFactory.getLogger(TurnRunner.class);
+
+    /** 心跳间隔：远小于 {@code live} 的过期阈值（60s），留足余量。 */
+    public static final long HEARTBEAT_MS = 15_000;
+
+    /** 一轮的结果。 */
+    public record Result(String text, boolean awaitingUser, long elapsedMs,
+                         int eventCount, String error) {
+        public boolean ok() {
+            return error == null;
+        }
+    }
+
+    /**
+     * 一轮的正文。
+     *
+     * @param <T> 业务返回类型（如 {@code ChatResponse}）
+     */
+    @FunctionalInterface
+    public interface Body<T> {
+        /**
+         * @param ctx 可用于检查取消、拿会话
+         */
+        T run(Context ctx) throws Exception;
+    }
+
+    /** 传给 body 的上下文 —— 只暴露"该知道的"，不给它 SessionStore 之类。 */
+    public interface Context {
+        String accountId();
+
+        String sessionId();
+
+        /** 用户是否已请求中止这一轮（长时间任务应轮询）。 */
+        boolean cancelled();
+
+        /** 记一条调试日志到会话事件流（可选）。 */
+        void log(String message);
+
+        /**
+         * 进度事件出口 —— 长任务（深挖诊断）用它把节点进度写进会话事件流。
+         *
+         * <p>由 {@code TurnRunner} 接到当前会话：写盘 + 广播。所以 Web / TUI 看到的是
+         * **同一条流**，不需要每个能力自己实现推送。
+         */
+        com.jujin.agent.runtime.AbilityContext.EventSink events();
+    }
+
+    private final SessionStore store;
+    private final SessionHub hub;
+    /** 取消标记：sessionId → 是否已请求取消。 */
+    private final Map<String, Boolean> cancelFlags = new ConcurrentHashMap<>();
+    private final ScheduledExecutorService heartbeat =
+        Executors.newSingleThreadScheduledExecutor(r -> {
+            var t = new Thread(r, "turn-heartbeat");
+            t.setDaemon(true);
+            return t;
+        });
+
+    public TurnRunner(SessionStore store, SessionHub hub) {
+        this.store = store;
+        this.hub = hub;
+    }
+
+    /**
+     * 执行一轮。
+     *
+     * <p>无论 body 成功、抛异常、还是被取消，返回时状态都会被正确收尾。
+     *
+     * @param onAwaiting 判定"这一轮是否在等用户答复"。返回 true 则置 {@code AWAITING_USER}。
+     *                   传 null 表示这一轮不会挂起。
+     */
+    public <T> Result run(String accountId, String sessionId, Body<T> body,
+                          java.util.function.Predicate<T> onAwaiting) {
+        long t0 = System.currentTimeMillis();
+        var recorder = new SessionRecorder(store, accountId, sessionId,
+            e -> hub.publish(accountId, sessionId, e));
+        int eventsBefore = recorder.history().size();
+
+        cancelFlags.remove(sessionId);
+        recorder.beginTurn();
+        ScheduledFuture<?> beat = heartbeat.scheduleAtFixedRate(() -> {
+            try {
+                recorder.heartbeat();
+            } catch (RuntimeException ignored) {
+                // 心跳失败不影响执行
+            }
+        }, HEARTBEAT_MS, HEARTBEAT_MS, TimeUnit.MILLISECONDS);
+
+        String error = null;
+        boolean awaiting = false;
+        try {
+            var ctx = new Ctx(accountId, sessionId, recorder);
+            T value = body.run(ctx);
+            awaiting = onAwaiting != null && onAwaiting.test(value);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            error = "这一轮被中断";
+        } catch (Exception e) {
+            error = e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage();
+            LOG.warn("turn 执行失败 session={}: {}", sessionId, error);
+        } finally {
+            beat.cancel(false);
+            // **收尾必须无条件执行** —— 停在 RUNNING 就是"前端永远转圈"
+            try {
+                if (awaiting) recorder.awaitUser();
+                else recorder.endTurn();
+            } catch (RuntimeException e) {
+                LOG.warn("turn 状态收尾失败 session={}: {}", sessionId, e.getMessage());
+            }
+            cancelFlags.remove(sessionId);
+        }
+
+        int eventsAfter = recorder.history().size();
+        return new Result(null, awaiting, System.currentTimeMillis() - t0,
+            Math.max(0, eventsAfter - eventsBefore), error);
+    }
+
+    /** 请求中止某会话当前这一轮（body 需轮询 {@link Context#cancelled()}）。 */
+    public void cancel(String sessionId) {
+        if (sessionId != null) cancelFlags.put(sessionId, Boolean.TRUE);
+    }
+
+    public boolean isCancelled(String sessionId) {
+        return sessionId != null && cancelFlags.getOrDefault(sessionId, Boolean.FALSE);
+    }
+
+    /** 正在跑的会话数（观测用）。 */
+    public int cancellingCount() {
+        return cancelFlags.size();
+    }
+
+    private final class Ctx implements Context {
+        private final String accountId;
+        private final String sessionId;
+        private final SessionRecorder recorder;
+
+        Ctx(String accountId, String sessionId, SessionRecorder recorder) {
+            this.accountId = accountId;
+            this.sessionId = sessionId;
+            this.recorder = recorder;
+        }
+
+        @Override public String accountId() { return accountId; }
+
+        @Override public String sessionId() { return sessionId; }
+
+        @Override public boolean cancelled() { return isCancelled(sessionId); }
+
+        @Override public void log(String message) {
+            // 只记 debug：会话事件流是给前端看的，不该被调试文本污染
+            LOG.debug("[turn {}] {}", sessionId, message);
+        }
+
+        @Override public com.jujin.agent.runtime.AbilityContext.EventSink events() {
+            // 进度事件走**既有的会话通道**（写盘 + 广播），不新开一条流：
+            // 一条流意味着断线续传、回放、埋点全都复用，不需要第二套。
+            return (type, data) -> recorder.progress(type, data);
+        }
+    }
+}

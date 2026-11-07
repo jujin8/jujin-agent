@@ -201,6 +201,105 @@ public final class SystemHandlers {
         }
     }
 
+    /**
+     * 任务进度查询 —— `GET /api/scheduler/{id}/status`（单个）或 `/api/scheduler/status`（全部）。
+     *
+     * <p>存在的理由：`collect` 是 60~90 分钟的异步任务，触发后原本**完全没有可观察性**，
+     * 用户问"跑到哪了"只能翻日志。现在这里是可查询的事实。
+     */
+    public static final class TaskProgressStatus implements RouteHandler {
+        @Override public void handle(HttpContext ctx) throws Exception {
+            String id = pathVar(ctx, "id");
+            if (id == null || id.isBlank()) {
+                var all = new LinkedHashMap<String, Object>();
+                com.jujin.agent.scheduler.TaskProgress.all()
+                    .forEach((k, v) -> all.put(k, v.toMap()));
+                ctx.sendJson(200, Map.of("tasks", all));
+                return;
+            }
+            var snap = com.jujin.agent.scheduler.TaskProgress.snapshot(id);
+            var out = new LinkedHashMap<>(snap.toMap());
+            out.put("describe", snap.describe());     // 人读一行，agent 可直接转述
+            ctx.sendJson(200, out);
+        }
+    }
+
+    /**
+     * 用户定时任务 —— `GET /api/schedules`（列表）、`POST /api/schedules`（创建）、
+     * `DELETE /api/schedules/{id}`（取消）、`GET /api/schedules/{id}/runs`（历史）。
+     *
+     * <p>为什么 HTTP 与工具并存：agent 用工具"建"，人要能看到/停掉（不能只能通过对话）。
+     */
+    public static final class SchedulesHandler implements RouteHandler {
+        private final com.jujin.agent.scheduler.ScheduleService service;
+        private final com.jujin.agent.data.db.ScheduleStore store;
+        private final com.jujin.agent.data.AccountStore accounts;
+        public SchedulesHandler(@Inject com.jujin.agent.scheduler.ScheduleService service,
+                                @Inject com.jujin.agent.data.db.ScheduleStore store,
+                                @Inject com.jujin.agent.data.AccountStore accounts) {
+            this.service = service; this.store = store; this.accounts = accounts;
+        }
+        @Override public void handle(HttpContext ctx) throws Exception {
+            String id = pathVar(ctx, "id");
+            String method = ctx.method();
+            if ("POST".equalsIgnoreCase(method) && (id == null || id.isBlank())) {
+                @SuppressWarnings("unchecked")
+                Map<String, Object> body = ctx.bodyAsJson(Map.class);
+                String name = body == null ? null : strOf(body.get("name"));
+                String prompt = body == null ? null : strOf(body.get("prompt"));
+                String cron = body == null ? null : strOf(body.get("cron"));
+                String condition = body == null ? null : strOf(body.get("condition"));
+                if (name == null || prompt == null || cron == null) {
+                    ctx.sendJson(400, Map.of("error", "需要 name / prompt / cron"));
+                    return;
+                }
+                ctx.sendJson(200, Map.of("result",
+                    service.create(name, prompt, cron, condition == null ? "ALWAYS" : condition)));
+                return;
+            }
+            if ("DELETE".equalsIgnoreCase(method)) {
+                ctx.sendJson(service.cancel(id) ? 200 : 404,
+                    Map.of("cancelled", service.cancel(id)));
+                return;
+            }
+            // GET：列表
+            var list = new java.util.ArrayList<Map<String, Object>>();
+            for (var s : store.list(accounts.current().accountId())) {
+                list.add(store.describe(s));
+            }
+            ctx.sendJson(200, Map.of("schedules", list));
+        }
+    }
+
+    /** 运行历史 —— `GET /api/schedules/{id}/runs`。 */
+    public static final class ScheduleRunsHandler implements RouteHandler {
+        private final com.jujin.agent.data.db.ScheduleStore store;
+        private final com.jujin.agent.data.AccountStore accounts;
+        public ScheduleRunsHandler(@Inject com.jujin.agent.data.db.ScheduleStore store,
+                                   @Inject com.jujin.agent.data.AccountStore accounts) {
+            this.store = store; this.accounts = accounts;
+        }
+        @Override public void handle(HttpContext ctx) throws Exception {
+            String id = pathVar(ctx, "id");
+            var runs = store.runs(accounts.current().accountId(), id, 20);
+            var out = new java.util.ArrayList<Map<String, Object>>();
+            for (var r : runs) {
+                var m = new LinkedHashMap<String, Object>();
+                m.put("id", r.id());
+                m.put("ok", r.ok());
+                m.put("firedAt", java.time.Instant.ofEpochMilli(r.firedAt()).toString());
+                m.put("result", r.resultText() == null ? "" : r.resultText());
+                m.put("error", r.error() == null ? "" : r.error());
+                out.add(m);
+            }
+            ctx.sendJson(200, Map.of("scheduleId", id, "runs", out));
+        }
+    }
+
+    private static String strOf(Object o) {
+        return o == null ? null : String.valueOf(o).strip();
+    }
+
     /** 策略插件自检 — GET /api/strategy/health?mode=quick|full（默认 quick，5 分钟缓存）。 */
     public static final class StrategyHealth implements RouteHandler {
         private final com.jujin.agent.analysis.StrategyHealthService health;

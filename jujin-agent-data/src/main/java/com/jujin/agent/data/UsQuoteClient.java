@@ -30,8 +30,6 @@ public final class UsQuoteClient {
 
     /** 新浪行情源规则：读超时 8s、30 req/s 限流。 */
     static {
-        HttpExecutor.register("sinajs.cn", HttpExecutor.SourceRules.defaults()
-            .withTimeout(Duration.ofSeconds(8)).withRate(30));
     }
 
     private final TencentQuoteClient tencent;

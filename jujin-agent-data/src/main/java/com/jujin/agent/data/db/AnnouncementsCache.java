@@ -30,12 +30,12 @@ public final class AnnouncementsCache extends JsonlCacheBase {
 
     private static final Logger LOG = LoggerFactory.getLogger(AnnouncementsCache.class);
 
-    private final Path dir;
+    /** 落 `event.db.announcements` —— 原 `market/announcements/<code>.jsonl` 已退役。 */
+    private final PayloadStore store;
 
     @com.jujin.freeway.ioc.annotation.Inject
-    public AnnouncementsCache(@com.jujin.freeway.ioc.annotation.Inject("appDir") Path baseDir) {
-        this.dir = baseDir.resolve(StoragePaths.MARKET_ANNOUNCEMENTS);
-        try { Files.createDirectories(dir); } catch (IOException ignored) {}
+    public AnnouncementsCache(PayloadStore store) {
+        this.store = store;
     }
 
     /** Append announcements for a stock. */
@@ -48,70 +48,38 @@ public final class AnnouncementsCache extends JsonlCacheBase {
               .append("\",\"type\":\"").append(escape(a.typeName()))
               .append("\",\"pdf\":\"").append(escape(a.pdfUrl() != null ? a.pdfUrl() : "")).append("\"}\n");
         }
-        appendAsync(file(code), sb.toString());
+        for (String line : sb.toString().split("\n")) {
+            if (!line.isBlank()) store.upsert("announcements", code, fetchDate, line);
+        }
     }
 
-    /** Query announcements as-of a specific date. */
+    /** 查询 as-of 日及之前的公告。 */
     public List<String> query(String code, LocalDate asOf) {
         var results = new ArrayList<String>();
-        Path f = file(code);
-        if (!Files.exists(f)) return results;
-        try (var lines = Files.lines(f)) {
-            var it = lines.iterator();
-            while (it.hasNext()) {
-                String line = it.next().strip();
-                if (line.isBlank()) continue;
-                try {
-                    JsonObject obj = JsonUtils.parseObject(line);
-                    if (obj == null) continue;
-                    String ds = obj.getString("date");
-                    if (ds != null && !LocalDate.parse(ds).isAfter(asOf)) {
-                        results.add("[" + obj.getString("type") + "] " + obj.getString("title"));
-                    }
-                } catch (Exception ignored) {}
-            }
-        } catch (IOException e) {
-            LOG.warn("AnnouncementsCache query failed for {}: {}", code, e.getMessage());
+        for (var row : store.queryAsOf("announcements", code, asOf)) {
+            try {
+                JsonObject obj = JsonUtils.parseObject(row.payload());
+                if (obj == null) continue;
+                String ds = obj.getString("date");
+                if (ds != null && !LocalDate.parse(ds).isAfter(asOf)) {
+                    results.add("[" + obj.getString("type") + "] " + obj.getString("title"));
+                }
+            } catch (Exception ignored) {}
         }
         return results;
     }
 
-    /** Latest announcement date for freshness detection. */
+    /** 最新公告日期（新鲜度判定）。 */
     public Optional<LocalDate> latestDate(String code) {
-        Path f = file(code);
-        if (!Files.exists(f)) return Optional.empty();
-        try (var lines = Files.lines(f)) {
-            String last = null;
-            var it = lines.iterator();
-            while (it.hasNext()) {
-                String line = it.next().strip();
-                if (!line.isBlank()) last = line;
-            }
-            if (last != null) {
-                JsonObject obj = JsonUtils.parseObject(last);
-                String ds = obj.getString("date");
-                if (ds != null) return Optional.of(LocalDate.parse(ds));
-            }
-        } catch (Exception ignored) {}
-        return Optional.empty();
+        return store.latest("announcements", code);
     }
 
-    /** Earliest announcement date. Empty if no cache file. */
+
+    /** 最早公告日期。 */
     public Optional<LocalDate> earliestDate(String code) {
-        Path f = file(code);
-        if (!Files.exists(f)) return Optional.empty();
-        try {
-            for (String line : Files.readAllLines(f)) {
-                line = line.strip();
-                if (line.isBlank()) continue;
-                JsonObject obj = JsonUtils.parseObject(line);
-                String ds = obj.getString("date");
-                if (ds != null) return Optional.of(LocalDate.parse(ds));
-            }
-        } catch (Exception ignored) {}
-        return Optional.empty();
+        return store.earliest("announcements", code);
     }
 
-    private Path file(String code) { return dir.resolve(code + ".jsonl"); }
+
     private static String escape(String s) { return DataUtils.escapeJson(s); }
 }

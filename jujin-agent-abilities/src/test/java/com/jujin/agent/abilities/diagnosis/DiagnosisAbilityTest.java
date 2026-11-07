@@ -1,0 +1,180 @@
+package com.jujin.agent.abilities.diagnosis;
+
+import com.jujin.agent.analyst.AnalyseGraph;
+import com.jujin.agent.analyst.DiagnosisResult;
+import com.jujin.agent.data.AccountContext;
+import com.jujin.agent.data.Market;
+import com.jujin.agent.runtime.ToolRegistry;
+import com.jujin.agent.runtime.ToolSpec;
+import org.junit.jupiter.api.Test;
+
+import java.lang.reflect.Proxy;
+import java.math.BigDecimal;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+/**
+ * `deep_diagnosis` 的边界 —— 这里测的不是 DAG 算得对不对（那是集成测试），
+ * 而是**工具契约**：档位默认、数量上限、失败语义。
+ *
+ * <p>用动态代理伪造 {@link AnalyseGraph}：不需要真跑 39 节点，但能精确观察
+ * "工具到底调了哪个方法" —— 这正是"默认 light"这类约定的验证方式。
+ */
+class DiagnosisAbilityTest {
+
+    /** 端口假实现：记录档位、可设失败/空结果。 */
+    private static final class FakePort implements com.jujin.agent.analyst.DiagnosisPort {
+        final List<String> calls = new ArrayList<>();
+        boolean fail;
+        boolean nullResult;
+
+        @Override public DiagnosisResult light(String account, String code, Market market, String style,
+                                              com.jujin.agent.analyst.DiagnosisEvent.Listener l) {
+            calls.add("light");
+            if (fail) throw new IllegalStateException("数据不足");
+            return nullResult ? null : sample();
+        }
+
+        @Override public DiagnosisResult full(String account, String code, Market market, String style,
+                                             com.jujin.agent.analyst.DiagnosisEvent.Listener l) {
+            calls.add("full");
+            if (fail) throw new IllegalStateException("数据不足");
+            return nullResult ? null : sample();
+        }
+
+        static DiagnosisResult sample() {
+            return new DiagnosisResult("600519", "贵州茅台", "2026-11-05",
+                DiagnosisResult.Decision.BUY, BigDecimal.valueOf(82), "估值合理，维持买入",
+                List.of(), "辩论摘要", "计划", "交易方案", "风险摘要",
+                BigDecimal.valueOf(30), "回调超 15%", "跌破成本 20% 止损", "分三批建仓", null, "[]", false, "");
+        }
+    }
+
+    private static ToolRegistry reg(FakePort g) {
+        var r = new ToolRegistry();
+        new DiagnosisAbility(g).registerInto(r, AccountContext.local(), Market.CN);
+        return r;
+    }
+
+    /** **默认 light** —— 不给 depth 就走便宜的；让"贵"成为显式选择。 */
+    @Test
+    void defaultsToLight() {
+        var g = new FakePort();
+        reg(g).invoke("deep_diagnosis", Map.of("codes", "600519"));
+        assertEquals(List.of("light"), g.calls);
+    }
+
+    @Test
+    void fullIsExplicitChoice() {
+        var g = new FakePort();
+        reg(g).invoke("deep_diagnosis", Map.of("codes", "600519", "depth", "full"));
+        assertEquals(List.of("full"), g.calls);
+    }
+
+    /** 数量上限与 web 层同口径（5 只），且**显式拒绝而非静默截断**。 */
+    @Test
+    void overLimitIsRejectedNotTruncated() {
+        var g = new FakePort();
+        String out = reg(g).invoke("deep_diagnosis",
+            Map.of("codes", "1,2,3,4,5,6"));
+
+        assertTrue(out.contains("一次最多 5 只"), out);
+        assertTrue(out.contains("batch_score"), "要给替代路径: " + out);
+        assertTrue(g.calls.isEmpty(), "超限时一次都不应调用");
+    }
+
+    @Test
+    void exactlyFiveIsAllowed() {
+        var g = new FakePort();
+        String out = reg(g).invoke("deep_diagnosis", Map.of("codes", "1,2,3,4,5"));
+        assertEquals(5, g.calls.size());
+        assertFalse(out.contains("一次最多"), out);
+    }
+
+    /** 多代码分隔符（中英文逗号/顿号/空格）与去重。 */
+    @Test
+    void parsesSeparatorsAndDedupes() {
+        var g = new FakePort();
+        reg(g).invoke("deep_diagnosis", Map.of("codes", "600519，000858、600519 601318"));
+        assertEquals(3, g.calls.size(), "重复代码应去重");
+    }
+
+    /** 空白 codes 由注册表在进工具前拒（与其它工具同一层纪律）。 */
+    @Test
+    void blankCodesRejectedBeforeTool() {
+        var g = new FakePort();
+        var e = assertThrows(com.jujin.agent.runtime.ToolRegistry.MissingToolArgsException.class,
+            () -> reg(g).invoke("deep_diagnosis", Map.of("codes", "  ")));
+        assertEquals(List.of("codes"), e.missing());
+        assertTrue(g.calls.isEmpty(), "被拒时一次都不应调用诊断");
+    }
+
+    /** 只给分隔符（非空白但切完为空）→ 工具自己兜住，回人话。 */
+    @Test
+    void separatorOnlyCodes_handledByTool() {
+        var g = new FakePort();
+        assertTrue(reg(g).invoke("deep_diagnosis", Map.of("codes", ",,，、"))
+            .contains("没有可诊断"));
+        assertTrue(g.calls.isEmpty());
+    }
+
+    /** 结果要给决策所需的关键字段（决策/置信度/仓位/理由/风险/退出计划）。 */
+    @Test
+    void resultCarriesDecisionEssentials() {
+        var g = new FakePort();
+        String out = reg(g).invoke("deep_diagnosis", Map.of("codes", "600519"));
+
+        assertTrue(out.contains("BUY"), out);
+        assertTrue(out.contains("置信度：82%"), out);
+        assertTrue(out.contains("建议仓位：30%"), out);
+        assertTrue(out.contains("理由：估值合理"), out);
+        assertTrue(out.contains("核心风险：回调超 15%"), out);
+        assertTrue(out.contains("退出计划"), out);
+        assertTrue(out.contains("耗时"), "要带耗时（成本可感知）: " + out);
+    }
+
+    /** 失败必须明说并给重试方向 —— 不能返回"看起来正常"的空结论。 */
+    @Test
+    void failureIsExplicitWithRetryHint() {
+        var g = new FakePort();
+        g.fail = true;
+        String out = reg(g).invoke("deep_diagnosis", Map.of("codes", "600519", "depth", "full"));
+
+        assertTrue(out.contains("诊断失败"), out);
+        assertTrue(out.contains("数据不足"), "要透出原因: " + out);
+        assertTrue(out.contains("light"), "full 失败应提示先用 light: " + out);
+    }
+
+    /** light 失败时不该建议再用 light（那是死循环式建议）。 */
+    @Test
+    void lightFailureSuggestsDataCheckNotLight() {
+        var g = new FakePort();
+        g.fail = true;
+        String out = reg(g).invoke("deep_diagnosis", Map.of("codes", "600519"));
+        assertTrue(out.contains("缺数据") || out.contains("稍后重试"), out);
+    }
+
+    /** 返回 null 不算"没有风险"，要明确标注。 */
+    @Test
+    void nullResultIsFlagged() {
+        var g = new FakePort();
+        g.nullResult = true;
+        String out = reg(g).invoke("deep_diagnosis", Map.of("codes", "600519"));
+        assertTrue(out.contains("未返回结果"), out);
+        assertTrue(out.contains("不算作"), "要说清这不是「没有风险」: " + out);
+    }
+
+    @Test
+    void schemaDeclaresDepthEnum() {
+        var spec = reg(new FakePort()).specs().get(0);
+        @SuppressWarnings("unchecked")
+        var props = (Map<String, Object>) spec.parametersSchema().get("properties");
+        @SuppressWarnings("unchecked")
+        var depth = (Map<String, Object>) props.get("depth");
+        assertEquals(List.of("light", "full"), depth.get("enum"));
+        assertTrue(spec.description().contains("27"), "说明里要写清 full 的调用成本: " + spec.description());
+    }
+}

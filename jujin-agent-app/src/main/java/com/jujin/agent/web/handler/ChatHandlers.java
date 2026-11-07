@@ -2,7 +2,8 @@ package com.jujin.agent.web.handler;
 
 import static com.jujin.agent.web.ApiSupport.badRequest;
 
-import com.jujin.agent.chat.ChatAgent;
+import com.jujin.agent.data.session.SessionStore;
+import com.jujin.freeway.commons.json.JsonUtils;
 import com.jujin.agent.web.ApiSupport;
 import com.jujin.freeway.http.HttpContext;
 import com.jujin.freeway.http.route.RouteHandler;
@@ -21,10 +22,19 @@ public final class ChatHandlers {
      * POST /api/chat - 发送消息
      */
     public static final class SendMessage implements RouteHandler {
-        private final ChatAgent chatAgent;
+        private final SessionStore sessions;
+        private final com.jujin.agent.data.AccountStore accounts;
+        private final com.jujin.agent.harness.loop.TurnRunner turns;
+        private final com.jujin.agent.harness.agent.AgentTurn agentTurn;
 
-        public SendMessage(@Inject ChatAgent chatAgent) {
-            this.chatAgent = chatAgent;
+        public SendMessage(@Inject SessionStore sessions,
+                           @Inject com.jujin.agent.data.AccountStore accounts,
+                           @Inject com.jujin.agent.harness.loop.TurnRunner turns,
+                           @Inject com.jujin.agent.harness.agent.AgentTurn agentTurn) {
+            this.accounts = accounts;
+            this.sessions = sessions;
+            this.turns = turns;
+            this.agentTurn = agentTurn;
         }
 
         @Override
@@ -34,46 +44,151 @@ public final class ChatHandlers {
             if (body == null) {
                 throw badRequest("需要 JSON 请求体");
             }
-            String userId = ApiSupport.strField(body.getOrDefault("userId", "default"), "userId");
+            // 账户即数据分区：会话归属当前账户，不再用 "default" 兜底
+            //（旧兜底会让所有未显式传 userId 的调用共享同一个会话域，且掩盖账户缺失）
+            String userId = accounts.current().accountId();
             String message = ApiSupport.strField(body.get("message"), "message");
 
             if (message == null || message.isBlank()) {
                 throw badRequest("缺少 message");
             }
 
-            ChatAgent.ChatResponse response = chatAgent.chat(userId, message);
+            String sessionId = com.jujin.agent.data.session.Sessions.main();
 
-            ctx.sendJson(200, serializeResponse(response));
+            String response;
+            {
+                // **能力池路径**：工具的唯一来源是 AbilityCatalog
+                var agentResult = new java.util.concurrent.atomic.AtomicReference<
+                    com.jujin.agent.harness.agent.AgentTurn.Result>();
+                // 进度出口：deep_diagnosis 的节点进度会写进**同一条会话事件流**
+                final com.jujin.agent.harness.agent.AgentTurn turner = agentTurn;
+                var agentBody = new com.jujin.agent.harness.loop.TurnRunner.Body<
+                        com.jujin.agent.harness.agent.AgentTurn.Result>() {
+                    @Override public com.jujin.agent.harness.agent.AgentTurn.Result run(
+                            com.jujin.agent.harness.loop.TurnRunner.Context c) throws Exception {
+                        return turner.body(accounts.current(), accounts.current().defaultMarket(),
+                            message, c.events()).run(c);
+                    }
+                };
+                var turn = turns.run(userId, sessionId, ctx2 -> {
+                    var r = agentBody.run(ctx2);
+                    agentResult.set(r);
+                    return r;
+                }, com.jujin.agent.harness.agent.AgentTurn::isAwaiting);
+                if (!turn.ok()) throw new RuntimeException("这一轮执行失败：" + turn.error());
+                var r = agentResult.get();
+                response = r == null ? "" : r.text();
+            }
+
+            // 回写历史（会话事件流只记事件，不记消息正文 —— 正文留在这里）
+            // 历史写进事件流（`message` 事件）—— 与 turn/tool/进度同一条时间线
+            var recorder = new com.jujin.agent.data.session.SessionRecorder(sessions, userId, sessionId);
+            recorder.message("user", message);
+            recorder.message("assistant", response);
+            ctx.sendJson(200, Map.of("type", "TEXT", "text", response));
+        }
+    }
+
+    /**
+     * `POST /api/chat/async` —— **提交即返回**，进度走 `GET /api/sessions/{id}/events`。
+     *
+     * <p>为什么需要它（而 `POST /api/chat` 保留）：同步接口在长任务下会同时失去三样东西 ——
+     * 用户看不到进度、代理会超时断开、**没法中断**。TUI 与将来的 Web 都该用它。
+     * 同步接口暂时保留给"短任务 + 想要一次性结果"的调用方。
+     */
+    public static final class SendMessageAsync implements RouteHandler {
+        private final SessionStore sessions;
+        private final com.jujin.agent.data.AccountStore accounts;
+        private final com.jujin.agent.harness.loop.AsyncTurns asyncTurns;
+
+        private final com.jujin.agent.harness.agent.AgentTurn agentTurn;
+
+        @Inject
+        public SendMessageAsync(@Inject SessionStore sessions,
+                                @Inject com.jujin.agent.data.AccountStore accounts,
+                                @Inject com.jujin.agent.harness.loop.AsyncTurns asyncTurns,
+                                @Inject com.jujin.agent.harness.agent.AgentTurn agentTurn) {
+            this.accounts = accounts;
+            this.sessions = sessions;
+            this.asyncTurns = asyncTurns;
+            this.agentTurn = agentTurn;
+        }
+
+        @Override
+        @SuppressWarnings("unchecked")
+        public void handle(HttpContext ctx) throws Exception {
+            Map<String, Object> body = ctx.bodyAsJson(Map.class);
+            if (body == null) throw badRequest("需要 JSON 请求体");
+            String userId = accounts.current().accountId();
+            String message = ApiSupport.strField(body.get("message"), "message");
+            if (message == null || message.isBlank()) throw badRequest("缺少 message");
+
+            String sessionId = com.jujin.agent.data.session.Sessions.main();
+
+            // 异步也要写历史 —— 否则"异步问的话"永远不出现在历史里
+            var recorder = new com.jujin.agent.data.session.SessionRecorder(sessions, userId, sessionId);
+            recorder.message("user", message);
+
+            var accepted = asyncTurns.submit(userId, sessionId, ctx2 -> {
+                var r = agentTurn.body(accounts.current(),
+                    accounts.current().defaultMarket(), message, ctx2.events()).run(ctx2);
+                recorder.message("assistant", r == null ? "" : r.text());
+                return r;
+            }, com.jujin.agent.harness.agent.AgentTurn::isAwaiting);
+
+            if (!accepted.accepted()) {
+                // 忙 ≠ 出错：用 429 让客户端知道"可以重试"，而不是 500
+                ctx.sendJson(429, Map.of(
+                    "accepted", false, "reason", accepted.reason(), "sessionId", sessionId));
+                return;
+            }
+            ctx.sendJson(202, Map.of(
+                "accepted", true,
+                "sessionId", sessionId,
+                // 客户端据此订阅事件流（含断线重连的 after 语义）
+                "eventsPath", "/api/sessions/" + sessionId + "/events"));
         }
     }
 
     /**
      * GET /api/chat/history - 获取对话历史
      */
+    /**
+     * `GET /api/chat/history` —— 对话历史。
+     *
+     * <p><b>历史现在是事件流的投影</b>（`message` 事件），不再是第二套存储。
+     * 之前正文存在 `ChatMemory`、事件存在 `SessionStore`，两条时间线一旦不一致就无从判断
+     * 「历史里有的、事件流里没有」是谁的问题。合并后只有一个真相。
+     */
     public static final class GetHistory implements RouteHandler {
-        private final ChatAgent chatAgent;
+        private final SessionStore sessions;
+        private final com.jujin.agent.data.AccountStore accounts;
 
-        public GetHistory(@Inject ChatAgent chatAgent) {
-            this.chatAgent = chatAgent;
+        @Inject
+        public GetHistory(@Inject SessionStore sessions,
+                          @Inject com.jujin.agent.data.AccountStore accounts) {
+            this.sessions = sessions;
+            this.accounts = accounts;
         }
 
         @Override
         public void handle(HttpContext ctx) throws Exception {
-            String userId = ctx.queryParam("userId").orElse("default");
-
-            // 返回用户全部会话（最新在前），每会话带消息列表（上限 100）
-            var sessions = chatAgent.memory().sessionsOf(userId);
+            String userId = accounts.current().accountId();
             var out = new java.util.ArrayList<Map<String, Object>>();
-            for (var s : sessions) {
+            for (var meta : sessions.sessions(userId)) {
                 var msgs = new java.util.ArrayList<Map<String, Object>>();
-                for (var m : chatAgent.memory().getMessages(s.sessionId())) {
-                    msgs.add(Map.of("role", m.role(), "content", m.content()));
+                var all = sessions.messages(userId, meta.sessionId());
+                // 只回最近 100 条：历史可能很长，分页不在这一版
+                int from = Math.max(0, all.size() - 100);
+                for (var m : all.subList(from, all.size())) {
+                    msgs.add(Map.of("role", m.role(), "content", m.text(),
+                        "at", java.time.Instant.ofEpochMilli(m.at()).toString()));
                 }
                 out.add(Map.of(
-                    "sessionId", s.sessionId(),
-                    "createdAt", s.createdAt().toString(),
-                    "lastActiveAt", s.lastActiveAt().toString(),
-                    "messageCount", s.messageCount(),
+                    "sessionId", meta.sessionId(),
+                    "updatedAt", meta.updatedAt().toString(),
+                    "messageCount", all.size(),
+                    "turnState", meta.turnState().name(),
                     "messages", msgs));
             }
             ctx.sendJson(200, Map.of("userId", userId, "sessions", out));
@@ -81,68 +196,40 @@ public final class ChatHandlers {
     }
 
     /**
-     * DELETE /api/chat/session - 清空会话
+     * `DELETE /api/chat/session` —— 清理会话。
+     *
+     * <p><b>改为归档而不是物理删除</b>：事件流是回放与复盘的唯一依据，
+     * 删掉就无法解释"当时为什么这么判断"。用户看到的是"这个会话不再出现在列表里"，
+     * 效果等同删除；数据留着。
      */
     public static final class ClearSession implements RouteHandler {
-        private final ChatAgent chatAgent;
+        private final SessionStore sessions;
+        private final com.jujin.agent.data.AccountStore accounts;
 
-        public ClearSession(@Inject ChatAgent chatAgent) {
-            this.chatAgent = chatAgent;
+        @Inject
+        public ClearSession(@Inject SessionStore sessions,
+                            @Inject com.jujin.agent.data.AccountStore accounts) {
+            this.sessions = sessions;
+            this.accounts = accounts;
         }
 
         @Override
         public void handle(HttpContext ctx) throws Exception {
-            String sessionId = ctx.queryParam("sessionId").orElse("");
-            if (sessionId.isBlank()) {
-                // 未指定 sessionId 时按 userId 清空其当前会话
-                String userId = ctx.queryParam("userId").orElse("default");
-                sessionId = chatAgent.memory().sessionOfUser(userId);
-                if (sessionId == null) {
-                    ctx.sendJson(200, Map.of("success", true, "cleared", 0));
-                    return;
-                }
+            String userId = accounts.current().accountId();
+            String sessionId = ApiSupport.strField(ctx.queryParam("sessionId").orElse(null), "sessionId");
+            if (sessionId == null || sessionId.isBlank()) {
+                sessionId = com.jujin.agent.data.session.Sessions.main();
             }
-            int count = chatAgent.memory().getMessages(sessionId).size();
-            chatAgent.memory().clearSession(sessionId);
-            ctx.sendJson(200, Map.of("success", true, "cleared", count));
+            if (!sessions.exists(userId, sessionId)) {
+                ctx.sendJson(404, Map.of(
+                    "success", false, "reason", "会话不存在：" + sessionId));
+                return;
+            }
+            int count = sessions.messages(userId, sessionId).size();
+            sessions.setVisible(userId, sessionId, false);
+            ctx.sendJson(200, Map.of(
+                "success", true, "archived", true, "sessionId", sessionId, "messageCount", count));
         }
     }
 
-    /**
-     * 序列化ChatResponse为JSON
-     */
-    private static Map<String, Object> serializeResponse(ChatAgent.ChatResponse response) {
-        return switch (response) {
-            case ChatAgent.ChatResponse.TextResponse text -> Map.of(
-                "type", "TEXT",
-                "text", text.text()
-            );
-            case ChatAgent.ChatResponse.DiagnosisResponse diag -> Map.of(
-                "type", "DIAGNOSIS",
-                "text", diag.text(),
-                "result", diag.result()
-            );
-            case ChatAgent.ChatResponse.DiagnosisStreamingResponse diagStream -> Map.of(
-                "type", "DIAGNOSIS_STREAMING",
-                "text", diagStream.text(),
-                "code", diagStream.code(),
-                "market", diagStream.market().name(),
-                "streamUrl", diagStream.streamUrl()
-            );
-            case ChatAgent.ChatResponse.ProfileGuidanceResponse guidance -> Map.of(
-                "type", "PROFILE_GUIDANCE",
-                "text", guidance.text(),
-                "guidance", guidance.guidance()
-            );
-            case ChatAgent.ChatResponse.RecommendationsResponse recs -> Map.of(
-                "type", "RECOMMENDATIONS",
-                "text", recs.text(),
-                "recommendations", recs.recommendations()
-            );
-            case ChatAgent.ChatResponse.ErrorResponse error -> Map.of(
-                "type", "ERROR",
-                "text", error.text()
-            );
-        };
-    }
 }

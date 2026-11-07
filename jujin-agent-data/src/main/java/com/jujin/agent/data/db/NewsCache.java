@@ -28,12 +28,12 @@ public final class NewsCache extends JsonlCacheBase {
 
     private static final Logger LOG = LoggerFactory.getLogger(NewsCache.class);
 
-    private final Path dir;
+    /** 落 `event.db.news` —— 原 `market/news/<code>.jsonl` 追加已退役。 */
+    private final PayloadStore store;
 
     @com.jujin.freeway.ioc.annotation.Inject
-    public NewsCache(@com.jujin.freeway.ioc.annotation.Inject("appDir") Path baseDir) {
-        this.dir = baseDir.resolve(StoragePaths.MARKET_NEWS);
-        try { Files.createDirectories(dir); } catch (IOException ignored) {}
+    public NewsCache(PayloadStore store) {
+        this.store = store;
     }
 
     /** Append articles for a stock. Filters to only the fetch date. */
@@ -48,102 +48,58 @@ public final class NewsCache extends JsonlCacheBase {
               .append("\",\"text\":\"").append(escape(a.summary()))
               .append("\"}\n");
         }
-        if (!sb.isEmpty()) {
-            appendAsync(file(code), sb.toString());
+        // 一次 append = 一个 (code, fetchDate) 批：同一日期重采会**覆盖**而不是堆行
+        for (String line : sb.toString().split("\n")) {
+            if (!line.isBlank()) store.upsert("news", code, fetchDate, line);
         }
     }
 
-    /** Query news as-of a specific date (articles published on or before date). */
+    /** 查询 as-of 日及之前发布的新闻。 */
     public List<String> query(String code, LocalDate asOf) {
         var results = new ArrayList<String>();
-        Path f = file(code);
-        if (!Files.exists(f)) return results;
-        try (var lines = Files.lines(f)) {
-            var it = lines.iterator();
-            while (it.hasNext()) {
-                String line = it.next().strip();
-                if (line.isBlank()) continue;
-                try {
-                    JsonObject obj = JsonUtils.parseObject(line);
-                    String ds = obj.getString("date");
-                    if (ds != null && !LocalDate.parse(ds).isAfter(asOf))
-                        results.add(obj.getString("title") + " — " + obj.getString("text"));
-                } catch (Exception ignored) {}
-            }
-        } catch (IOException e) {
-            LOG.warn("NewsCache query failed for {}: {}", code, e.getMessage());
+        for (String line : payloads(code, asOf)) {
+            try {
+                JsonObject obj = JsonUtils.parseObject(line);
+                String ds = obj.getString("date");
+                if (ds != null && !LocalDate.parse(ds).isAfter(asOf))
+                    results.add(obj.getString("title") + " — " + obj.getString("text"));
+            } catch (Exception ignored) {}
         }
         return results;
     }
 
-    /**
-     * 读取该股票全部新闻行（按日期升序），供批量预计算一次性加载后在内存中按日期截断。
-     *
-     * <p>对比 {@link #query} 的逐次全文件重读 + 逐行 JSON 解析，
-     * 本方法把成本分摊到每股票一次，高频批量场景（预计算 5534×N 次调用）收益显著。
-     */
+    /** 全部新闻行（升序），供批量预计算一次性加载后在内存里按日期截断。 */
     public List<DatedLine> queryAll(String code) {
         var results = new ArrayList<DatedLine>();
-        Path f = file(code);
-        if (!Files.exists(f)) return results;
-        try (var lines = Files.lines(f)) {
-            var it = lines.iterator();
-            while (it.hasNext()) {
-                String line = it.next().strip();
-                if (line.isBlank()) continue;
-                try {
-                    JsonObject obj = JsonUtils.parseObject(line);
-                    String ds = obj.getString("date");
-                    if (ds != null) {
-                        results.add(new DatedLine(LocalDate.parse(ds),
-                            obj.getString("title") + " — " + obj.getString("text")));
-                    }
-                } catch (Exception ignored) {}
-            }
-        } catch (IOException e) {
-            LOG.warn("NewsCache queryAll failed for {}: {}", code, e.getMessage());
+        for (String line : payloads(code, null)) {
+            try {
+                JsonObject obj = JsonUtils.parseObject(line);
+                String ds = obj.getString("date");
+                if (ds != null) {
+                    results.add(new DatedLine(LocalDate.parse(ds),
+                        obj.getString("title") + " — " + obj.getString("text")));
+                }
+            } catch (Exception ignored) {}
         }
-        // 稳定排序：文件按天追加基本有序，防御乱序（同日期保持原序）
         results.sort(java.util.Comparator.comparing(DatedLine::date));
         return results;
     }
 
-    /** Earliest article date. Empty if no cache file. */
+    /** 最早一条新闻日期（没有则空 —— 不给假日期）。 */
     public Optional<LocalDate> earliestDate(String code) {
-        Path f = file(code);
-        if (!Files.exists(f)) return Optional.empty();
-        try {
-            for (String line : Files.readAllLines(f)) {
-                line = line.strip();
-                if (line.isBlank()) continue;
-                JsonObject obj = JsonUtils.parseObject(line);
-                String ds = obj.getString("date");
-                if (ds != null) return Optional.of(LocalDate.parse(ds));
-            }
-        } catch (Exception ignored) {}
-        return Optional.empty();
+        return store.earliest("news", code);
     }
 
-    /** Latest article date for freshness detection. Empty if no cache file. */
+    /** 最新一条新闻日期（新鲜度判定用）。 */
     public Optional<LocalDate> latestDate(String code) {
-        Path f = file(code);
-        if (!Files.exists(f)) return Optional.empty();
-        try (var lines = Files.lines(f)) {
-            String last = null;
-            var it = lines.iterator();
-            while (it.hasNext()) {
-                String line = it.next().strip();
-                if (!line.isBlank()) last = line;
-            }
-            if (last != null) {
-                JsonObject obj = JsonUtils.parseObject(last);
-                String ds = obj.getString("date");
-                if (ds != null) return Optional.of(LocalDate.parse(ds));
-            }
-        } catch (Exception ignored) {}
-        return Optional.empty();
+        return store.latest("news", code);
     }
 
-    private Path file(String code) { return dir.resolve(code + ".jsonl"); }
+    /** 取原始 JSON 行；{@code asOf == null} 表示全部。 */
+    private List<String> payloads(String code, LocalDate asOf) {
+        var rows = asOf == null ? store.all("news", code) : store.queryAsOf("news", code, asOf);
+        return rows.stream().map(PayloadStore.Row::payload).toList();
+    }
+
     private static String escape(String s) { return DataUtils.escapeJson(s); }
 }

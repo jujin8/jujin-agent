@@ -58,7 +58,17 @@ public final class DiagnosisStoreV2 {
     private final Path historyDir;
     private final Path indexDir;
 
-    public DiagnosisStoreV2(@Inject("appDir") Path baseDir) {
+    /** 归因账本（可空：无 DB 的场景 —— CLI 工具/单测 —— 只跳过账本写入）。 */
+    private final com.jujin.agent.data.db.AttributionStore attribution;
+
+    /** 无归因存储的便捷构造（工具/单测）：账本写入被跳过，其余行为不变。 */
+    public DiagnosisStoreV2(Path baseDir) {
+        this(baseDir, null);
+    }
+
+    public DiagnosisStoreV2(@Inject("appDir") Path baseDir,
+                            @Inject com.jujin.agent.data.db.AttributionStore attribution) {
+        this.attribution = attribution;
         this.baseDir = baseDir.resolve("store/diagnosis");
         this.historyDir = baseDir.resolve(StoragePaths.STORE_DIAGNOSIS_HISTORY);
         this.indexDir = baseDir.resolve(StoragePaths.STORE_DIAGNOSIS_INDEX);
@@ -90,7 +100,95 @@ public final class DiagnosisStoreV2 {
     /** 实例锁：查重-追加是一段读改写，多并发同票保存曾交错重复/撕裂多 KB 行。 */
     private final Object saveLock = new Object();
 
-    public void save(DiagnosisResult result, Market market, String investStyle, String fingerprint) {
+    /**
+     * 写一条决策账本。
+     *
+     * <p>{@code diagnosis_id} 用"市场:标的:风格:日期"稳定拼法 —— 同一天同风格重跑
+     * 覆盖同一行，账本里不留重复（账本是用来统计准确率的，重复行会带偏统计）。
+     * 无 {@code AttributionStore}（工具/单测）时静默跳过。
+     */
+    /**
+     * 累计失效条件的**种类**（不存内容）。
+     *
+     * <p>目的只有一个：回答"这些条件里有多少是机器可自动判定的" ——
+     * `price_below`/`price_above`/`metric` 带数值，可直接比对；
+     * `event` 需要语义判断。这个比例决定后续该建**静态预警**还是**让 agent 定期复查**。
+     *
+     * <p>现在只建机制、不建消费方：先靠真实使用攒够样本再决策。
+     */
+    private void recordInvalidationKinds(String accountId, DiagnosisResult result) {
+        if (attribution == null || !result.hasInvalidation()) return;
+        try {
+            attribution.recordInvalidationKinds(accountId, result.invalidation());
+        } catch (RuntimeException e) {
+            LOG.debug("失效条件计数跳过: {}", e.getMessage());
+        }
+    }
+
+    private void recordDecisionLedger(String accountId, DiagnosisResult result, Market market,
+                                      String style) {
+        if (attribution == null) return;
+        try {
+            String asOf = result.date() != null ? result.date() : java.time.LocalDate.now().toString();
+            java.time.LocalDate date = java.time.LocalDate.parse(
+                asOf.length() > 10 ? asOf.substring(0, 10) : asOf);
+            String id = market.name() + ":" + result.ticker() + ":" + style + ":" + date;
+            attribution.recordDecision(accountId, id, new com.jujin.agent.data.db.AttributionStore.Decision(
+                date,
+                market.name(),
+                result.ticker(),
+                style,
+                style,                       // strategy 暂与 style 同源（策略由风格决定）
+                result.decision() != null ? result.decision().name() : "HOLD",
+                result.position() != null ? result.position().intValue() : 0,
+                result.confidence() != null ? result.confidence().doubleValue() : null));
+            recordRoleOpinions(accountId, id, result, market, date);
+        } catch (RuntimeException e) {
+            // 账本写入失败不得影响诊断落库
+            LOG.debug("decision_ledger 记录失败: {}", e.getMessage());
+        }
+    }
+
+    /**
+     * 各分析师的观点落库（与账本同一个 `diagnosis_id`）。
+     *
+     * <p>为什么必须落库：角色观点原来只存在 `DiagnosisMemory` 的 `reportsJson` 里，
+     * 那是**滚动子集**（超上限/过期就 rotate 掉）→ "技术面准不准"永远算不出来。
+     */
+    private void recordRoleOpinions(String accountId, String diagnosisId,
+                                    DiagnosisResult result, Market market,
+                                    java.time.LocalDate date) {
+        if (result.analystReports() == null || result.analystReports().isEmpty()) return;
+        for (var r : result.analystReports()) {
+            if (r == null || r.role() == null) continue;
+            try {
+                attribution.recordRoleOpinions(accountId, diagnosisId,
+                    new com.jujin.agent.data.db.AttributionStore.RoleOpinion(
+                        date, market.name(), result.ticker(), r.role(),
+                        normalizeStance(r.sentiment()), r.summary()));
+            } catch (RuntimeException e) {
+                LOG.debug("role_verdict 记录跳过 {}: {}", r.role(), e.getMessage());
+            }
+        }
+    }
+
+    /** 把各种情绪词归一成三档（判责只需要方向）。 */
+    static String normalizeStance(String sentiment) {
+        if (sentiment == null) return "NEUTRAL";
+        String s = sentiment.toLowerCase(java.util.Locale.ROOT);
+        if (s.contains("bull") || s.contains("看多") || s.contains("positive")) return "BULLISH";
+        if (s.contains("bear") || s.contains("看空") || s.contains("negative")) return "BEARISH";
+        return "NEUTRAL";
+    }
+
+    /**
+     * 落库诊断结果（含决策账本）。
+     *
+     * <p>**accountId 必填**：账本是账户私有数据。原来是 `save(result, market, …)`，
+     * 隐含"只有一个账户"，多账户下会把 A 的判断记到 B 的账上 —— 且不会报错。
+     */
+    public void save(String accountId, DiagnosisResult result, Market market,
+                     String investStyle, String fingerprint) {
         String style = investStyle != null && !investStyle.isBlank() ? investStyle : "value";
         String code = result.ticker();
 
@@ -100,6 +198,11 @@ public final class DiagnosisStoreV2 {
             if (lastHistoryEntryMatches(histFile, code, result.date(), style, fingerprint)) {
                 return;
             }
+            // 决策账本：与"诊断落库"同点写入，且落在幂等闸之后 —— 重跑不重复记账
+            recordDecisionLedger(accountId, result, market, style);
+            // 失效条件种类累计：回答"这些条件里有多少是机器可自动判定的"。
+            // 放在同一处（幂等闸之后）→ 同一份结果只记一次。
+            recordInvalidationKinds(accountId, result);
 
             // 1. Per-stock history entry (full)
             var full = serializeFull(result, style, fingerprint);
@@ -148,13 +251,13 @@ public final class DiagnosisStoreV2 {
     }
 
     /** Save with fingerprint (convenience, ensures non-null style). */
-    public void save(DiagnosisResult result, Market market, String investStyle) {
-        save(result, market, investStyle, null);
+    public void save(String accountId, DiagnosisResult result, Market market, String investStyle) {
+        save(accountId, result, market, investStyle, null);
     }
 
     /** Save with default investStyle (backward compatible). */
-    public void save(DiagnosisResult result, Market market) {
-        save(result, market, "value", null);
+    public void save(String accountId, DiagnosisResult result, Market market) {
+        save(accountId, result, market, "value", null);
     }
 
     private void appendLine(Path file, String kind, int version, String line) {
@@ -208,6 +311,15 @@ public final class DiagnosisStoreV2 {
         if (r.risk() != null && !r.risk().isBlank()) m.put("risk", r.risk());
         if (r.exitPlan() != null && !r.exitPlan().isBlank()) m.put("exitPlan", r.exitPlan());
         if (r.stockholdersPlan() != null && !r.stockholdersPlan().isBlank()) m.put("stockholdersPlan", r.stockholdersPlan());
+        // 失效条件与降级标记 —— 必须落历史：条件文本若只在结果里，出了这次请求就没了，
+        // 后续想统计"哪些条件可自动化"、想复盘"当时说什么条件下我会认错"都无从查起
+        if (r.hasInvalidation()) m.put("invalidation", r.invalidation());
+        if (r.degraded()) {
+            m.put("degraded", true);
+            if (r.degradedReason() != null && !r.degradedReason().isBlank()) {
+                m.put("degradedReason", r.degradedReason());
+            }
+        }
         return m;
     }
 

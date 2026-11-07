@@ -7,6 +7,17 @@ import com.jujin.freeway.flow.FlowContext;
 public interface Analyst extends DagNode {
     void analyze(FlowContext ctx);
 
+    /**
+     * **定向追问**：带着一个具体问题重新唤起本分析师。
+     *
+     * <p>与 {@link #analyze} 的关键区别：**不写任何 ctx 键**。
+     * 管线契约是静态声明（每节点一套键），追问若回写会污染原始快照；
+     * 答案只回到调用方（manager 的 LLM 对话）里。
+     *
+     * @return 一句话答案；失败时返回可读原因，**不抛**
+     */
+    String ask(FlowContext ctx, String question);
+
     /** DAG node name, e.g. "market", "sentiment". */
     String role();
 

@@ -41,11 +41,6 @@ public final class NewsClient {
 
     /** 新闻源规则：东财风控严（2 req/s + 429/5xx 重试），yahoo 宽松。 */
     static {
-        HttpExecutor.register("eastmoney.com", HttpExecutor.SourceRules.defaults()
-            .withTimeout(Duration.ofSeconds(10)).withBackoff(500).withRate(2)
-            .withRetryStatus(429, 500, 502, 503, 504));
-        HttpExecutor.register("yahoo.com", HttpExecutor.SourceRules.defaults()
-            .withTimeout(Duration.ofSeconds(10)).withBackoff(500).withRate(10));
     }
 
 

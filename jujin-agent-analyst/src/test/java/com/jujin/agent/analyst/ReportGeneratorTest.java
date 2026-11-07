@@ -19,7 +19,7 @@ class ReportGeneratorTest {
             Decision.HOLD, new BigDecimal("70"), "理由 ok",
             List.of(new AnalystReport("market", "均线多头", "bullish", 80)),
             "", investmentPlan, tradingPlan, "", new BigDecimal("20"),
-            "现金流风险", "跌破止损离场", "25.0-26.5 分5批", null);
+            "现金流风险", "跌破止损离场", "25.0-26.5 分5批", null, "[]", false, "") ;
     }
 
     @Test

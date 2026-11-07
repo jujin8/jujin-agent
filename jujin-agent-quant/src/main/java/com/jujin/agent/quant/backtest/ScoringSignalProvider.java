@@ -516,7 +516,7 @@ public class ScoringSignalProvider implements SignalProvider {
         if (precomputedStore == null) {
             throw new IllegalStateException(
                 "PrecomputedFactorStore 未配置。\n"
-                + "请在启动参数中配置数据库连接，或运行: fa precompute --from YYYY-MM-DD --to YYYY-MM-DD");
+                + "请在启动参数中配置数据库连接，或调用 POST /api/precompute/factor 先预计算");
         }
         var allFactors = precomputedStore.getAllFactorsForDate(asOf);
         var techFactors = precomputedStore.getAllTechForDate(asOf);
@@ -529,7 +529,7 @@ public class ScoringSignalProvider implements SignalProvider {
         if (allFactors.isEmpty()) {
             throw new IllegalStateException(
                 "缺少 " + asOf + " 的预计算因子数据。\n"
-                + "请先运行: fa precompute --from " + asOf.minusDays(30) + " --to " + asOf
+                + "请先调用 POST /api/precompute/factor（from=" + asOf.minusDays(30) + " --to " + asOf
                 + "\n如果 fa 命令不可用，请启动后端后通过 POST /api/precompute/factor 触发预计算。");
         }
 
@@ -604,12 +604,12 @@ public class ScoringSignalProvider implements SignalProvider {
         //   ② attemptedThisRun/permanentlyMissing 跨日期累积，使同一回测内
         //      先处理的日期有补算值、后处理的日期没有，结果依赖日期处理顺序。
         // 现在：只改内存、绝不落库；且每个日期独立判定，无跨日期状态。
-        // 需要真正补齐 H2 请显式跑 precompute（fa precompute / POST /api/precompute/factor），
+        // 需要真正补齐 H2 请显式跑 precompute（POST /api/precompute/factor），
         // 那是唯一允许写 H2 的路径。
         if (filled > 0) {
             LOG.warn("补算了 {} 只股票的 {} 个因子（因子缺失率>30%），本次回测用的是"
                 + "实时补算值而非 H2 值。若需与历史回测严格对齐，请先对 {} 附近区间跑"
-                + "fa precompute --from {} --to {}",
+                + "POST /api/precompute/factor from={} to={}",
                 filled, missing.size(), asOf, asOf.minusDays(30), asOf);
         }
     }

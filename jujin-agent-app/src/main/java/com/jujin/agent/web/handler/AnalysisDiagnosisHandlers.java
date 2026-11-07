@@ -27,8 +27,6 @@ public final class AnalysisDiagnosisHandlers {
     private AnalysisDiagnosisHandlers() {}
 
     public static final class BatchDiagnose implements RouteHandler {
-        /** 批量诊断上限 — 每只股票一次完整 LLM 诊断，无上限可数小时+高额费用。 */
-        private static final int MAX_BATCH_DIAGNOSE = 10;
 
         private final DiagnosisEngine graph;
         private final WatchlistStore wl;
@@ -40,11 +38,8 @@ public final class AnalysisDiagnosisHandlers {
             String marketStr = pathVar(ctx, "market");
             Market m = marketParam(marketStr);
             var stocks = wl.load(m);
-            if (stocks.size() > MAX_BATCH_DIAGNOSE) {
-                throw badRequest(
-                    "自选股数量 " + stocks.size() + " 超限（最多 " + MAX_BATCH_DIAGNOSE
-                        + "）——每只一次完整 LLM 诊断，请分批或改用批量评分");
-            }
+            // 上限统一在 AnalysisLimits（批量诊断与跨股对比共用一个真相）
+            com.jujin.agent.web.AnalysisLimits.requireDiagnosisBatch(stocks.size(), "自选股批量诊断");
             String mode = queryParam(ctx, "mode");
             var results = new ArrayList<Map<String, Object>>();
             for (String code : stocks) {
@@ -68,10 +63,13 @@ public final class AnalysisDiagnosisHandlers {
         private final DiagnosisStoreV2 store;
         private final GraphSetup graphSetup;
         private final DiagnosisFreshness freshness;
+        private final com.jujin.agent.data.AccountStore accounts;
         public ReRun(@Inject DiagnosisEngine graph, @Inject DiagnosisStoreV2 store,
-                     @Inject GraphSetup graphSetup, @Inject DiagnosisFreshness freshness) {
+                     @Inject GraphSetup graphSetup, @Inject DiagnosisFreshness freshness,
+                     @Inject com.jujin.agent.data.AccountStore accounts) {
             this.graph = graph; this.store = store;
             this.graphSetup = graphSetup; this.freshness = freshness;
+            this.accounts = accounts;
         }
         @Override public void handle(HttpContext ctx) throws Exception {
             String code = decode(pathVar(ctx, "code"));
@@ -86,7 +84,7 @@ public final class AnalysisDiagnosisHandlers {
             Optional<String> fp = freshness.fingerprint(code, market,
                 InvestStyleProfile.of(investStyle), graphSetup.getDagJson(),
                 graphSetup.debateRounds(), graphSetup.riskRounds(), mode);
-            store.save(result, market, investStyle, fp.orElse(null));
+            store.save(accounts.current().accountId(), result, market, investStyle, fp.orElse(null));
             ctx.sendJson(200, Map.of("rerun", code, "decision", result.decision().name(),
                 "confidence", result.confidence(), "position", result.position()));
         }

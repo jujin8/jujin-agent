@@ -28,6 +28,9 @@ import static com.jujin.agent.web.ApiSupport.queryParam;
  */
 public final class MarketDataHandlers {
 
+    private static final org.slf4j.Logger LOG =
+        org.slf4j.LoggerFactory.getLogger(MarketDataHandlers.class);
+
     private MarketDataHandlers() {}
 
 
@@ -69,6 +72,42 @@ public final class MarketDataHandlers {
                 // 全市场 K 线补采（增量：只补缺失日期），通常用于采集缺口修复
                 int total = col.collectAll();
                 ctx.sendJson(200, Map.of("collected", total, "scope", "all"));
+            } else if ("fundamentals".equals(scope)) {
+                // 全市场财报回填（名录里的所有票）。走 FundamentalsRefreshService 自带节流，
+                // 这一步慢（5,562 只 × 请求），但只在首次/大幅缺口时跑。
+                var all = new java.util.LinkedHashSet<>(col.watchlist());
+                try {
+                    var names = java.nio.file.Files.readAllLines(
+                        com.jujin.agent.data.StoragePaths.dataPath(
+                            com.jujin.agent.data.StoragePaths.MARKET_STOCKS));
+                    for (String line : names) {
+                        if (line.isBlank()) continue;
+                        int i = line.indexOf("\"code\"");
+                        if (i > 0) {
+                            int q1 = line.indexOf('"', i + 7);
+                            int q2 = q1 > 0 ? line.indexOf('"', q1 + 1) : -1;
+                            if (q1 > 0 && q2 > q1) all.add(line.substring(q1 + 1, q2));
+                        }
+                    }
+                } catch (Exception e) {
+                    LOG.warn("[fundamentals] 读名录失败: {}", e.getMessage());
+                }
+                // **异步**：全市场 5,561 只在 2 req/s 的渠道限流下要 40+ 分钟。
+                // 同步返回会把 HTTP 线程占满一小时，而且调用方只会看到超时（看不出进度）。
+                int total = all.size();
+                Thread.ofVirtual().name("fund-backfill").start(() -> {
+                    try {
+                        int n = fundamentalsService.refreshAll(all);
+                        LOG.info("[fundamentals] 回填任务结束：提交 {} 只", n);
+                    } catch (RuntimeException e) {
+                        LOG.warn("[fundamentals] 回填失败: {}", e.getMessage());
+                    }
+                });
+                LOG.info("[fundamentals] 已异步提交全市场财报回填，共 {} 只"
+                    + "（渠道限流 2 req/s → 约 {} 分钟）", total, total / 2 / 60);
+                ctx.sendJson(202, Map.of("scope", "fundamentals", "codes", total,
+                    "async", true,
+                    "note", "后台执行；进度看 fin_data 行数"));
             } else if ("index".equals(scope)) {
                 // 市场上下文指数日线（REL_MOMENTUM/bullRelax 基准，45 日增量窗口）
                 int n = col.collectIndexes();
@@ -106,7 +145,7 @@ public final class MarketDataHandlers {
                 "gapTolerance", gapTolerance,
                 "gapDays", gaps.size(),
                 "gaps", gaps.stream().limit(20).map(LocalDate::toString).toList(),
-                "storePath", StoragePaths.ROOT.resolve(StoragePaths.MARKET_KLINE).toString()));
+                "storePath", StoragePaths.dataPath(StoragePaths.MARKET_KLINE).toString()));
         }
     }
 

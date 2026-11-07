@@ -1,6 +1,6 @@
 package com.jujin.agent.web.handler;
 
-import com.jujin.agent.profile.*;
+import com.jujin.agent.abilities.support.profile.*;
 import com.jujin.agent.web.ApiSupport;
 import com.jujin.freeway.http.HttpContext;
 import com.jujin.freeway.http.route.RouteHandler;
@@ -105,132 +105,10 @@ public final class ProfileHandlers {
         }
     }
 
-    /**
-     * 开始画像引导 POST /api/profile/guidance/start
-     */
-    public static final class StartGuidance implements RouteHandler {
-        private final ProfileGuidanceAgent agent;
 
-        public StartGuidance(@Inject ProfileGuidanceAgent agent) {
-            this.agent = agent;
-        }
-
-        @Override
-        @SuppressWarnings("unchecked")
-        public void handle(HttpContext ctx) throws Exception {
-            Map<String, Object> body = ctx.bodyAsJson(Map.class);
-            if (body == null) {
-                throw ApiSupport.badRequest("需要 JSON 请求体");
-            }
-            String userId = ApiSupport.strField(body.getOrDefault("userId", "default"), "userId");
-            if (!UserProfileStore.isValidUserId(userId)) {
-                throw ApiSupport.badRequest("userId 非法");
-            }
-
-            var response = agent.startGuidance(userId);
-            ctx.sendJson(200, serializeResponse(response));
-        }
-    }
-
-    /**
-     * 处理引导回答 POST /api/profile/guidance/answer
-     */
-    public static final class AnswerGuidance implements RouteHandler {
-        private final ProfileGuidanceAgent agent;
-
-        public AnswerGuidance(@Inject ProfileGuidanceAgent agent) {
-            this.agent = agent;
-        }
-
-        @Override
-        @SuppressWarnings("unchecked")
-        public void handle(HttpContext ctx) throws Exception {
-            Map<String, Object> body = ctx.bodyAsJson(Map.class);
-            if (body == null) {
-                throw ApiSupport.badRequest("需要 JSON 请求体");
-            }
-            String userId = ApiSupport.strField(body.getOrDefault("userId", "default"), "userId");
-            String answer = ApiSupport.strField(body.get("answer"), "answer");
-
-            if (!UserProfileStore.isValidUserId(userId)) {
-                throw ApiSupport.badRequest("userId 非法");
-            }
-            if (answer == null || answer.isBlank()) {
-                throw ApiSupport.badRequest("缺少 answer");
-            }
-
-            var response = agent.handleAnswer(userId, answer);
-            ctx.sendJson(200, serializeResponse(response));
-        }
-    }
-
-    /**
-     * 确认并保存画像 POST /api/profile/guidance/confirm
-     */
-    public static final class ConfirmProfile implements RouteHandler {
-        private final ProfileGuidanceAgent agent;
-
-        public ConfirmProfile(@Inject ProfileGuidanceAgent agent) {
-            this.agent = agent;
-        }
-
-        @Override
-        @SuppressWarnings("unchecked")
-        public void handle(HttpContext ctx) throws Exception {
-            Map<String, Object> body = ctx.bodyAsJson(Map.class);
-            if (body == null) {
-                throw ApiSupport.badRequest("需要 JSON 请求体");
-            }
-            String userId = ApiSupport.strField(body.getOrDefault("userId", "default"), "userId");
-            if (!UserProfileStore.isValidUserId(userId)) {
-                throw ApiSupport.badRequest("userId 非法");
-            }
-
-            var response = agent.confirmProfile(userId);
-            ctx.sendJson(200, serializeResponse(response));
-        }
-    }
-
-    /**
-     * 序列化GuidanceResponse为JSON可序列化对象
-     */
-    private static Map<String, Object> serializeResponse(ProfileGuidanceAgent.GuidanceResponse response) {
-        return switch (response) {
-            case ProfileGuidanceAgent.GuidanceResponse.Question q -> Map.of(
-                "type", "QUESTION",
-                "step", q.step().name(),
-                "question", q.question(),
-                "options", q.options(),
-                "progress", q.progress()
-            );
-            case ProfileGuidanceAgent.GuidanceResponse.InputRequired input -> Map.of(
-                "type", "INPUT_REQUIRED",
-                "step", input.step().name(),
-                "question", input.question(),
-                "placeholder", input.placeholder(),
-                "progress", input.progress()
-            );
-            case ProfileGuidanceAgent.GuidanceResponse.Clarification c -> Map.of(
-                "type", "CLARIFICATION",
-                "message", c.message()
-            );
-            case ProfileGuidanceAgent.GuidanceResponse.Confirmation c -> Map.of(
-                "type", "CONFIRMATION",
-                "profile", c.profile(),
-                "progress", c.progress()
-            );
-            case ProfileGuidanceAgent.GuidanceResponse.Complete c -> Map.of(
-                "type", "COMPLETE",
-                "profile", c.profile()
-            );
-            case ProfileGuidanceAgent.GuidanceResponse.ExistingProfile e -> Map.of(
-                "type", "EXISTING_PROFILE",
-                "profile", e.profile()
-            );
-            case ProfileGuidanceAgent.GuidanceResponse.Error e -> Map.of(
-                "type", "ERROR",
-                "message", e.message()
-            );
-        };
-    }
+    // ── 2026-11-05：多轮引导状态机已退场 ──────────────────────
+    // 原先这里有 StartGuidance / AnswerGuidance / ConfirmProfile 三个 handler，
+    // 背后是 ProfileGuidanceAgent（390 行固定问卷脚本）+ ConversationSession（服务端存"第几步"）。
+    // agent 化后由模型从对话里提取字段、一次写画像（见 ProfileAbility.setup_profile），
+    // 不再需要"服务端记进度"这条平行路径 —— 两套画像逻辑必然漂移。
 }

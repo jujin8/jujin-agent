@@ -145,6 +145,14 @@ public final class StoreFormat {
         )""";
 
     /**
+     * 只建 {@code app_meta} 表，不写任何版本键 —— 供迁移工具等"需要表结构但
+     * 不应引入自造键"的场景使用（DDL 与生产同源，避免两处漂移）。
+     */
+    public static void ensureMetaTable(Database db) {
+        db.execute(DDL_META);
+    }
+
+    /**
      * 确保某键的版本与期望一致（尽力而为，任何异常不阻断启动）：
      * <ul>
      *   <li>表不存在 → 创建；键不存在 → 写入当前版本</li>
@@ -160,7 +168,9 @@ public final class StoreFormat {
                 .map(r -> parseVersion(r.string("v")))
                 .orElse(null);
             if (existing == null) {
-                db.query("MERGE INTO app_meta (k, v) KEY (k) VALUES (:k, :v)")
+                // 方言无关的 upsert：H2(MODE=MySQL) 渲染 ON DUPLICATE KEY UPDATE，SQLite 渲染 ON CONFLICT … EXCLUDED
+                db.query("INSERT INTO app_meta (k, v) VALUES (:k, :v)"
+                        + db.dialect().upsertClause(List.of("k"), List.of("v")))
                     .param("k", key).param("v", String.valueOf(expected))
                     .execute();
             } else if (existing != expected) {

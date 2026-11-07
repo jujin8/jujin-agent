@@ -20,7 +20,7 @@ import java.util.concurrent.*;
  *
  * <p>MACD(12,26)、RSI(14)、Bollinger(20,2)
  * 从已缓存的 K 线算出后写入 {@link PrecomputedFactorStore}（与策略因子同表，
- * 通过 MERGE INTO 叠加）。由 {@link FactorPrecomputeService#precomputeAll}
+ * 通过方言无关 upsert 叠加）。由 {@link FactorPrecomputeService#precomputeAll}
  * 在 Step 1（策略因子）完成后自动触发。
  *
  * <p>独立计算保证：策略因子权重校准不影响技术指标；

@@ -1,0 +1,104 @@
+package com.jujin.agent.scheduler;
+
+import com.jujin.agent.data.AccountStore;
+import com.jujin.agent.data.db.ScheduleStore;
+import com.jujin.freeway.ioc.annotation.Inject;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.TimeUnit;
+
+/**
+ * **用户定时任务的触发循环**（MVP）。
+ *
+ * <h2>节奏：每 30 秒扫一次，而不是"按 nextFireAt 精确 sleep"</h2>
+ * 精确 sleep 在系统休眠/时钟跳变后会漂（醒来时可能已过点一小时）；
+ * 30 秒轮询 + 每次重算下次时间，是最稳且最简单的做法。代价是最多延迟 30 秒 ——
+ * 对"每天 9 点推一次"这种用途完全无感。
+ *
+ * <h2>多账户</h2>
+ * schedule 存在各自账户库里，所以要遍历账户。单进程内串行触发（一次只跑一个），
+ * 避免多条 9:00 的任务同时打 LLM 把配额打满；真要并行再加并发上限。
+ *
+ * <h2>认领</h2>
+ * 触发前必须 `claimDue`（CAS）成功；抢不到说明别的实例已经在跑，直接跳过。
+ */
+public final class ScheduleLoop {
+
+    private static final Logger LOG = LoggerFactory.getLogger(ScheduleLoop.class);
+
+    private static final long TICK_SECONDS = 30;
+
+    private final ScheduleStore store;
+    private final ScheduleRunner runner;
+    private final AccountStore accounts;
+    private final ScheduledExecutorService executor = Executors.newSingleThreadScheduledExecutor(
+        Thread.ofPlatform().daemon(true).name("user-schedule").factory());
+
+    @Inject
+    public ScheduleLoop(ScheduleStore store, ScheduleRunner runner, AccountStore accounts) {
+        this.store = store;
+        this.runner = runner;
+        this.accounts = accounts;
+    }
+
+    /** 启动（幂等）。 */
+    public void start() {
+        // 崩溃兜底：上次"已认领未重排"的任务按 cron 重新排期
+        for (var a : accounts.list()) {
+            try {
+                store.rescheduleOrphans(a.accountId(),
+                    cron -> ScheduleStore.nextFireAt(cron, System.currentTimeMillis()));
+            } catch (RuntimeException e) {
+                LOG.warn("[schedule] 重排失败 {}: {}", a.accountId(), e.getMessage());
+            }
+        }
+        executor.scheduleWithFixedDelay(this::tick, TICK_SECONDS, TICK_SECONDS, TimeUnit.SECONDS);
+        LOG.info("[schedule] 用户定时任务循环已启动（每 {} 秒扫一次）", TICK_SECONDS);
+    }
+
+    /** 停（测试/关闭用）。 */
+    public void stop() {
+        executor.shutdownNow();
+    }
+
+    /** 僵尸判定阈值：心跳超过这么久没续，判定为中断。 */
+    static final long STALE_MS = 5 * 60 * 1000;
+
+    /** 扫一遍：先收尸，再把到期的触发掉。 */
+    void tick() {
+        long now = System.currentTimeMillis();
+        for (var account : accounts.list()) {
+            String accountId = account.accountId();
+            // ① 收尸：进程被杀留下的 running 行 → interrupted，并重排该任务
+            try {
+                for (String sid : store.reclaimZombieRuns(accountId, now - STALE_MS)) {
+                    var s = store.get(accountId, sid);
+                    if (s != null && !s.paused() && s.nextFireAt() == 0) {
+                        store.setPaused(accountId, sid, false,
+                            ScheduleStore.nextFireAt(s.cron(), now));
+                    }
+                    LOG.warn("[schedule] 回收中断运行：{}（已重排）", sid);
+                }
+            } catch (RuntimeException e) {
+                LOG.debug("[schedule] 收尸失败 {}: {}", accountId, e.getMessage());
+            }
+            for (var s : store.due(accountId, now)) {
+                if (!store.claimDue(accountId, s.id(), s.nextFireAt())) {
+                    continue;   // 别的实例已认领
+                }
+                try {
+                    runner.fire(accountId, s);
+                } catch (RuntimeException e) {
+                    LOG.warn("[schedule] 触发失败 {}: {}", s.id(), e.getMessage());
+                    // 失败也要排下一次，否则这条任务永久停摆
+                    store.finish(accountId, s.id(),
+                        ScheduleStore.nextFireAt(s.cron(), System.currentTimeMillis()),
+                        false, String.valueOf(e.getMessage()));
+                }
+            }
+        }
+    }
+}

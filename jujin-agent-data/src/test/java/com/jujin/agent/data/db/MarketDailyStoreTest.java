@@ -1,5 +1,7 @@
 package com.jujin.agent.data.db;
 
+import com.jujin.agent.data.StoragePaths;
+
 import com.jujin.agent.data.db.MarketDailyStore.SnapshotRow;
 import com.jujin.freeway.db.Database;
 import com.jujin.freeway.db.PoolConfig;
@@ -42,7 +44,9 @@ class MarketDailyStoreTest {
         var rows = List.of(new SnapshotRow("600519", D, false, true, true, 1, 2, 3, 4, 5L, 6));
         byte[] payload = MarketDailyStore.encode(D, rows);
         payload[payload.length - 5] ^= 0x01;  // 破坏数据区
-        assertTrue(MarketDailyStore.decode(D, payload).isEmpty());
+        // 契约（2026-11 起）：解码失败返回 null（"有数据但坏了"），不再折成空集合——
+        // 空集合表示"这天确实没有股票"，两者混同会让损坏日被当成正常空行情永久静默。
+        assertNull(MarketDailyStore.decode(D, payload));
     }
 
     @Test
@@ -73,19 +77,34 @@ class MarketDailyStoreTest {
         var rows = List.of(new SnapshotRow("600519", D, false, true, true, 1, 2, 3, 4, 5L, 6));
         byte[] payload = MarketDailyStore.encode(D, rows);
         payload[payload.length - 5] ^= 0x01;
-        assertEquals(0, MarketDailyStore.decodeMatrix(D, payload).size());
+        // 同 chunkCodec_tamperedPayload_rejected：损坏返回 null，不返回空矩阵
+        // （空矩阵在回测里意味着"这天全市场停牌"，会把损坏伪装成行情事实）。
+        assertNull(MarketDailyStore.decodeMatrix(D, payload));
     }
 
     @Test
     void upsertAndReadChunk(@TempDir Path tempDir) throws Exception {
         Files.createDirectories(tempDir.resolve("db1").resolve("store"));
         var db = Database.create(PoolConfig.defaults(
-            "jdbc:h2:file:" + tempDir.resolve("db1").resolve("store").resolve("market")
-                + ";MODE=MySQL;TRACE_LEVEL_FILE=0",
-            "sa", ""));
-        var store = new MarketDailyStore(db);
+            com.jujin.agent.data.StoragePaths.sqliteUrl(
+                tempDir.resolve("db1").resolve("store").resolve("market.db")),
+            com.jujin.agent.data.StoragePaths.SQLITE_USER, ""));
+        PublicDatabases.migrate(db, StoragePaths.DB_QUOTE);
+        // 价格真身在 bars（2026-11-06 起）；daily_universe 只存标记
+        var bars = new QuoteBars(db);
+        bars.upsert(List.of(new KlineStore.Bar(D, java.math.BigDecimal.valueOf(1590.0),
+                java.math.BigDecimal.valueOf(1610.2), java.math.BigDecimal.valueOf(1585.1),
+                java.math.BigDecimal.valueOf(1600.5), 2_000_000L,
+                java.math.BigDecimal.valueOf(3.2e9))),
+            "600519", com.jujin.agent.data.Market.CN, "D", false);
+        bars.upsert(List.of(new KlineStore.Bar(D, java.math.BigDecimal.ONE,
+                java.math.BigDecimal.ONE, java.math.BigDecimal.ONE, java.math.BigDecimal.ONE,
+                0L, java.math.BigDecimal.ZERO)),
+            "000001", com.jujin.agent.data.Market.CN, "D", false);
+        var store = new MarketDailyStore(db, bars);
 
-        assertTrue(store.getDailyChunk(D).isEmpty());
+        // 标记表本身是空的 —— 但行情已经有一只（bars 决定行的存在）
+        assertFalse(store.getDailyChunk(D).orElseThrow().isEmpty());
 
         var rows = List.of(
             new SnapshotRow("600519", D, false, true, true, 1600.5, 1590.0, 1610.2, 1585.1, 2_000_000L, 3.2e9),
@@ -97,11 +116,15 @@ class MarketDailyStoreTest {
         assertEquals(1600.5, read.get("600519").closePrice(), 1e-9);
         assertTrue(read.get("000001").isSt());
 
-        // 幂等覆盖
+        // 标记覆盖：**行数不变**（由 bars 决定），且价格来自 bars 而不是写入的标记行
         store.upsertDailyChunk(D, List.of(
-            new SnapshotRow("600519", D, false, true, true, 1700.0, 1600.0, 1710.0, 1590.0, 3_000_000L, 4e9)));
-        assertEquals(1, store.getDailyChunk(D).orElseThrow().size());
-        assertEquals(1700.0, store.getDailyChunk(D).orElseThrow().get("600519").closePrice(), 1e-9);
+            new SnapshotRow("600519", D, false, true, false, 1700.0, 1600.0, 1710.0, 1590.0, 3_000_000L, 4e9)));
+        assertEquals(2, store.getDailyChunk(D).orElseThrow().size(),
+            "标记覆盖不新增行，行数由 bars 决定");
+        assertEquals(1600.5, store.getDailyChunk(D).orElseThrow().get("600519").closePrice(), 1e-9,
+            "价格必须来自 bars（标记行里的价格字段不参与）");
+        assertFalse(store.getDailyChunk(D).orElseThrow().get("600519").liquid(),
+            "流动性标记应被覆盖为 false");
         db.close();
     }
 
@@ -109,9 +132,10 @@ class MarketDailyStoreTest {
     void marketContextRoundTrip(@TempDir Path tempDir) throws Exception {
         Files.createDirectories(tempDir.resolve("db2").resolve("store"));
         var db = Database.create(PoolConfig.defaults(
-            "jdbc:h2:file:" + tempDir.resolve("db2").resolve("store").resolve("market")
-                + ";MODE=MySQL;TRACE_LEVEL_FILE=0",
-            "sa", ""));
+            com.jujin.agent.data.StoragePaths.sqliteUrl(
+                tempDir.resolve("db2").resolve("store").resolve("market.db")),
+            com.jujin.agent.data.StoragePaths.SQLITE_USER, ""));
+        PublicDatabases.migrate(db, StoragePaths.DB_QUOTE);
         var store = new MarketDailyStore(db);
         var ctx = new PrecomputedFactorStore.MarketContextRow(
             D, 65.0, 0.12, 2, 0.03, Map.of("银行", 1.5, "白酒", -0.8));

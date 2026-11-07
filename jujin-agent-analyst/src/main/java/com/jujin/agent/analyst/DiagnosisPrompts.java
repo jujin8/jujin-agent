@@ -197,9 +197,12 @@ public final class DiagnosisPrompts {
         "llm_pm_position":<0-100>,
         "llm_pm_risk":"<main risks in 1-2 sentences, e.g. 铝价跌破成本支撑、H2盈利不及预期>",
         "llm_pm_exit_plan":"<when to sell/exit, e.g. 跌破21元止损、铝价跌破23500离场、半年报不及预期放弃>",
-        "llm_pm_stockholders_plan":"<batch entry plan with price zones, e.g. 25.0-26.5元分5批建仓，止损21元，目标34元>"}
+        "llm_pm_stockholders_plan":"<batch entry plan with price zones, e.g. 25.0-26.5元分5批建仓，止损21元，目标34元>",
+        "llm_pm_invalidation":[{"kind":"price_below|price_above|event|metric","value":"<数值或事件关键词>","window":"<观察窗口，如 30d/1q>","why":"<为什么这条能推翻判断>"}]}
         """.formatted(label) + PromptRules.JSON_OUT + PromptRules.limits(
-            "llm_pm_reasoning <=400 chars", "llm_pm_risk/exit_plan/stockholders_plan <=150 chars each");
+            "llm_pm_reasoning <=400 chars", "llm_pm_risk/exit_plan/stockholders_plan <=150 chars each",
+            // 失效条件：给 1-3 条就够。太多等于没重点，也让下游"自动化"失去判据
+            "llm_pm_invalidation: 1-3 items, each why <=80 chars");
     }
 
     // ═══════════════════════════════════════════════════════════════

@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+
+    <parent>
+        <groupId>com.jujin8.freeway</groupId>
+        <artifactId>jujin-agent</artifactId>
+        <version>0.1.12</version>
+    </parent>
+
+    <artifactId>jujin-agent-abilities</artifactId>
+    <name>jujin-agent :: Abilities</name>
+    <description>能力层 —— agent 能做的事（工具声明 + 它们依赖的领域服务）</description>
+
+    <!-- 依赖方向硬约束：abilities 只许依赖 domain（data/quant/analyst）与 runtime。
+         不许依赖 harness、web、app —— 工具不该知道"怎么跑"、更不该知道 HTTP。 -->
+    <dependencies>
+        <dependency><groupId>com.jujin8.freeway</groupId><artifactId>jujin-agent-runtime</artifactId>
+            <version>${project.version}</version></dependency>
+        <dependency><groupId>com.jujin8.freeway</groupId><artifactId>jujin-agent-data</artifactId>
+            <version>${project.version}</version></dependency>
+        <dependency><groupId>com.jujin8.freeway</groupId><artifactId>jujin-agent-quant</artifactId>
+            <version>${project.version}</version></dependency>
+        <dependency><groupId>com.jujin8.freeway</groupId><artifactId>jujin-agent-analyst</artifactId>
+            <version>${project.version}</version></dependency>
+        <dependency><groupId>com.jujin8.freeway</groupId><artifactId>freeway-commons</artifactId></dependency>
+        <dependency><groupId>org.slf4j</groupId><artifactId>slf4j-api</artifactId></dependency>
+        <dependency><groupId>org.junit.jupiter</groupId><artifactId>junit-jupiter</artifactId>
+            <scope>test</scope></dependency>
+    </dependencies>
+</project>

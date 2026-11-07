@@ -1,0 +1,187 @@
+package com.jujin.agent.harness.session;
+
+import com.jujin.agent.data.session.SessionRecorder;
+import com.jujin.agent.data.session.SessionStore;
+import com.jujin.agent.runtime.AgentEvent;
+import com.jujin.agent.runtime.EventProtocol;
+import com.jujin.freeway.http.sse.SseEvent;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.Flow;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+/**
+ * 事件总线 —— **先回放再实时**、断线按 seq 续传、慢消费者宁可断开也不悄悄少事件。
+ */
+class SessionHubTest {
+
+    private static final String ACC = "local";
+    private static final String SID = "s1";
+
+    /** 收集事件的测试订阅者。 */
+    private static class Collector implements Flow.Subscriber<SseEvent> {
+        final List<String> data = new ArrayList<>();
+        final AtomicReference<Throwable> error = new AtomicReference<>();
+        final AtomicInteger completed = new AtomicInteger();
+        Flow.Subscription subscription;
+
+        @Override public void onSubscribe(Flow.Subscription s) {
+            this.subscription = s;
+            s.request(Long.MAX_VALUE);
+        }
+
+        @Override public void onNext(SseEvent item) {
+            synchronized (data) { data.add(item.data()); }
+        }
+
+        @Override public void onError(Throwable t) { error.set(t); }
+
+        @Override public void onComplete() { completed.incrementAndGet(); }
+
+        List<String> snapshot() {
+            synchronized (data) { return List.copyOf(data); }
+        }
+    }
+
+    private static EventProtocol.Envelope env(long seq, String type) {
+        return new EventProtocol.Envelope(EventProtocol.VERSION, seq, type,
+            1_700_000_000_000L + seq, java.util.Map.of("turn", 1));
+    }
+
+    @Test
+    void replaysHistoryBeforeLive(@TempDir Path dir) {
+        var store = new SessionStore(dir);
+        var hub = new SessionHub(store);
+        store.append(ACC, SID, env(1, "turn_started"));
+        store.append(ACC, SID, env(2, "model_responded"));
+
+        var c = new Collector();
+        hub.stream(ACC, SID, 0).subscribe(c);
+
+        assertEquals(2, c.snapshot().size(), "订阅即回放历史");
+        assertTrue(c.snapshot().get(0).contains("turn_started"));
+
+        // 之后的事件走直播
+        store.append(ACC, SID, env(3, "finished"));
+        hub.publish(ACC, SID, env(3, "finished"));
+        assertEquals(3, c.snapshot().size());
+        assertTrue(c.snapshot().get(2).contains("finished"));
+    }
+
+    /** 断线重连：只补 after 之后的，不重复推送。 */
+    @Test
+    void reconnectResumesAfterSeq(@TempDir Path dir) {
+        var store = new SessionStore(dir);
+        var hub = new SessionHub(store);
+        for (int i = 1; i <= 5; i++) store.append(ACC, SID, env(i, "turn_started"));
+
+        var c = new Collector();
+        hub.stream(ACC, SID, 3).subscribe(c);
+
+        assertEquals(2, c.snapshot().size(), "只补 4、5");
+        assertTrue(c.snapshot().get(0).contains("\"seq\":4"));
+        assertTrue(c.snapshot().get(1).contains("\"seq\":5"));
+    }
+
+    @Test
+    void multipleSubscribersAllReceive(@TempDir Path dir) {
+        var store = new SessionStore(dir);
+        var hub = new SessionHub(store);
+        store.append(ACC, SID, env(1, "turn_started"));
+
+        var a = new Collector();
+        var b = new Collector();
+        hub.stream(ACC, SID, 0).subscribe(a);
+        hub.stream(ACC, SID, 0).subscribe(b);
+        assertEquals(2, hub.subscriberCount(ACC, SID));
+
+        hub.publish(ACC, SID, env(2, "tool_started"));
+        assertEquals(2, a.snapshot().size());
+        assertEquals(2, b.snapshot().size());
+    }
+
+    @Test
+    void cancelStopsDelivery(@TempDir Path dir) {
+        var store = new SessionStore(dir);
+        var hub = new SessionHub(store);
+        store.append(ACC, SID, env(1, "turn_started"));
+
+        var c = new Collector();
+        hub.stream(ACC, SID, 0).subscribe(c);
+        c.subscription.cancel();
+        assertEquals(0, hub.subscriberCount(ACC, SID));
+
+        hub.publish(ACC, SID, env(2, "finished"));
+        assertEquals(1, c.snapshot().size(), "取消后不再收到");
+    }
+
+    /** 慢消费者溢出：发 resync 并关闭，**不悄悄丢事件**。 */
+    @Test
+    void laggingSubscriberGetsResyncAndClose(@TempDir Path dir) {
+        var store = new SessionStore(dir);
+        var hub = new SessionHub(store);
+        store.append(ACC, SID, env(1, "turn_started"));
+
+        // 一个从不消费的订阅者（request(0) → 缓冲只进不出）
+        var lagging = new Collector() {
+            @Override public void onSubscribe(Flow.Subscription s) {
+                this.subscription = s;
+                s.request(0);      // 不请求任何事件 → 缓冲不会被消费
+            }
+        };
+        hub.stream(ACC, SID, 0).subscribe(lagging);
+
+        for (int i = 2; i <= SessionHub.BUFFER + 5; i++) {
+            hub.publish(ACC, SID, env(i, "tool_started"));
+        }
+
+        assertTrue(lagging.snapshot().stream().anyMatch(d -> d.contains("resync")),
+            "溢出时必须发 resync，实得: " + lagging.snapshot().size() + " 条");
+        assertEquals(1, lagging.completed.get(), "并发完即关闭，让客户端重连");
+        assertEquals(0, hub.subscriberCount(ACC, SID), "已移除订阅");
+    }
+
+    /** SSE 帧的 id 用 seq —— EventSource 的 Last-Event-ID 续传就靠它。 */
+    @Test
+    void sseFrameCarriesSeqAsId(@TempDir Path dir) {
+        var store = new SessionStore(dir);
+        var hub = new SessionHub(store);
+        store.append(ACC, SID, env(7, "turn_started"));
+
+        var c = new Collector();
+        hub.stream(ACC, SID, 0).subscribe(c);
+        assertEquals(1, c.snapshot().size());
+        assertTrue(c.snapshot().get(0).contains("\"seq\":7"), c.snapshot().get(0));
+    }
+
+    /** 记录器写盘后广播 —— 顺序必须是"先写后推"。 */
+    @Test
+    void recorderBroadcastsAfterWrite(@TempDir Path dir) {
+        var store = new SessionStore(dir);
+        var hub = new SessionHub(store);
+
+        var c = new Collector();
+        hub.stream(ACC, SID, 0).subscribe(c);
+
+        var rec = new SessionRecorder(store, ACC, SID,
+            e -> hub.publish(ACC, SID, e));
+        rec.sink().accept(new AgentEvent.TurnStarted(1));
+
+        assertEquals(1, c.snapshot().size(), "广播应到达");
+        assertEquals(1, store.events(ACC, SID).size(), "且必须先落盘");
+    }
+
+    @Test
+    void noSubscribersIsHarmless(@TempDir Path dir) {
+        var hub = new SessionHub(new SessionStore(dir));
+        assertDoesNotThrow(() -> hub.publish(ACC, SID, env(1, "turn_started")));
+        assertEquals(0, hub.subscriberCount(ACC, SID));
+    }
+}

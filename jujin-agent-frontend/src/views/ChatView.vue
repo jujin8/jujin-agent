@@ -184,10 +184,14 @@ async function sendMessage() {
   scrollDown()
 
   try {
+    // 先订阅再提交：事件流会回放 after 之后的历史，所以顺序不敏感，
+    // 但先订阅能让"提交到首个事件"之间的间隔不计入等待感。
+    startSessionProgress()
+
     const res = await fetch('/api/chat', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ userId: sessionId.value || 'default', message: text })
+      body: JSON.stringify({ message: text })
     })
     // 持久化会话 id — 旧实现只读 localStorage 从不写入 → 会话恒 default
     if (sessionId.value) localStorage.setItem('chat_session', sessionId.value)
@@ -199,40 +203,19 @@ async function sendMessage() {
 
     const data = await res.json()
 
-    switch (data.type) {
-      case 'TEXT':
-        assistantMsg.content = data.text
-        break
+    // 后端已 cutover 到能力池 agent 路径：响应统一为 {"type":"TEXT","text":"..."}
+    // 旧的 DIAGNOSIS_STREAMING / DIAGNOSIS / RECOMMENDATIONS / PROFILE_GUIDANCE 分支
+    // 随 ChatResponse 一起退场 —— 诊断进度改由**会话事件流**提供（见 startSessionProgress）
+    assistantMsg.content = data.text ?? data.result ?? JSON.stringify(data)
 
-      case 'DIAGNOSIS_STREAMING':
-        // 对话消息显示提示文字，进度条独立显示
-        assistantMsg.content = '正在诊断 ' + data.code + '，请稍候...'
-        startDiagnosisProgress(data.code, data.streamUrl)
-        break
-
-      case 'DIAGNOSIS':
-        assistantMsg.content = formatDiagnosisReport(data.result)
-        break
-
-      case 'RECOMMENDATIONS':
-        assistantMsg.type = 'recommendations'
-        assistantMsg.recommendations = data.recommendations
-        assistantMsg.content = data.text
-        break
-
-      case 'PROFILE_GUIDANCE':
-        assistantMsg.content = data.text
-        break
-
-      case 'ERROR':
-        assistantMsg.content = '❌ ' + data.text
-        break
-
-      default:
-        assistantMsg.content = data.text || '收到响应（类型: ' + data.type + '）'
-    }
+    // 这一轮已结束：关流并解锁输入（正文已在上面写入，不重复渲染）
+    diagProgress.active = false
+    diagProgress.percent = 100
+    if (diagEventSource) { diagEventSource.close(); diagEventSource = null }
 
   } catch (err: any) {
+    diagProgress.active = false
+    if (diagEventSource) { diagEventSource.close(); diagEventSource = null }
     console.error('Chat error:', err)
     const lastMsg = messages.value[messages.value.length - 1]
     if (lastMsg?.role === 'assistant') {
@@ -244,112 +227,76 @@ async function sendMessage() {
   }
 }
 
-/** 启动诊断进度条（独立于对话消息） */
-function startDiagnosisProgress(code: string, streamUrl: string) {
-  // 关闭旧连接
+/**
+ * 订阅**会话事件流**（`/api/sessions/{id}/events`）显示进度。
+ *
+ * 旧实现订阅的是诊断专用 SSE（`/api/analysis/{code}/stream`），只有网页端能拿到，
+ * 且 agent 模式下那条通道不走了 —— 诊断是 `deep_diagnosis` 工具，进度落在会话事件里。
+ * 现在 Web 与 TUI 用同一条流。
+ */
+let lastEventSeq = 0
+
+function startSessionProgress() {
   if (diagEventSource) { diagEventSource.close(); diagEventSource = null }
 
   diagProgress.active = true
-  diagProgress.code = code
   diagProgress.percent = 0
-  diagProgress.status = '准备诊断...'
+  diagProgress.status = '思考中…'
   diagProgress.analysts = []
 
-  const es = new EventSource(streamUrl)
+  const es = new EventSource(`/api/sessions/main/events?after=${lastEventSeq}`)
   diagEventSource = es
 
   es.onmessage = (e) => {
     try {
-      if (e.data.startsWith(':')) return // heartbeat
-      const event = JSON.parse(e.data)
+      const env = JSON.parse(e.data)
+      if (typeof env.seq === 'number') lastEventSeq = Math.max(lastEventSeq, env.seq)
 
-      if (event.status === 'result') {
-        diagProgress.active = false
-        diagProgress.percent = 100
-        diagProgress.status = '✅ 诊断完成'
-        es.close()
-        diagEventSource = null
-        // 结果追加为聊天消息
-        const result = event.extra || event
-        messages.value.push({
-          role: 'assistant',
-          content: formatDiagnosisReportFromEvent(result),
-          timestamp: Date.now(),
-        })
-        scrollDown()
-        return
-      }
-
-      if (event.status === 'error') {
-        diagProgress.active = false
-        diagProgress.status = '❌ ' + (event.message || '诊断失败')
-        es.close()
-        diagEventSource = null
-        return
-      }
-
-      // 更新进度
-      if (event.progress !== undefined) {
-        diagProgress.percent = event.progress
-        diagProgress.status = event.label || event.message || '诊断中...'
-      }
-
-      // 更新分析师列表
-      if (event.node && event.status) {
-        const label = event.label || event.node
-        const idx = diagProgress.analysts.findIndex(a => a.name === event.node)
-        if (idx >= 0) {
-          diagProgress.analysts[idx].status =
-            event.status === 'done' ? 'done' : event.status === 'start' ? 'running' : 'pending'
-        } else if (event.status === 'start' || event.status === 'done') {
-          diagProgress.analysts.push({ name: event.node, label, status: event.status === 'done' ? 'done' : 'running' })
+      switch (env.type) {
+        case 'diagnosis_node': {
+          // 诊断节点进度：progress 是 0–100，label 是节点名
+          const d = env.data || {}
+          if (typeof d.progress === 'number') diagProgress.percent = d.progress
+          diagProgress.status = d.label || d.node || '诊断中…'
+          if (d.node) {
+            const i = diagProgress.analysts.findIndex((a: any) => a.name === d.node)
+            const st = d.status === 'done' ? 'done' : d.status === 'start' ? 'running' : 'pending'
+            if (i >= 0) diagProgress.analysts[i].status = st
+            else diagProgress.analysts.push({ name: d.node, label: d.label || d.node, status: st })
+          }
+          break
         }
+        case 'turn_state': {
+          const st = env.data?.state
+          if (st === 'RUNNING') diagProgress.status = '运行中…'
+          else if (st === 'AWAITING_USER') {
+            diagProgress.status = '等待你的答复'
+            diagProgress.active = false
+          } else if (st === 'IDLE') {
+            diagProgress.percent = 100
+            diagProgress.status = '完成'
+            diagProgress.active = false
+          }
+          break
+        }
+        case 'resync':
+          // 服务端说"你落后了，重连" —— 带自己的 seq 重订阅即可
+          lastEventSeq = env.data?.resumeAfter ?? lastEventSeq
+          break
+        default:
+          break // message / tool_* 本版不渲染（Web 会重做）
       }
-    } catch (_) { /* skip parse errors */ }
+    } catch (_) { /* 单帧解析失败跳过，不断流 */ }
   }
 
   es.onerror = () => {
+    // 后端没起来 / 断流：解锁输入并说清，而不是让页面永久卡住
     if (!diagProgress.active) return
-    diagProgress.active = false // 解锁输入 — 旧实现一次中断后 Chat 永久锁死到刷新
-    diagProgress.status = '⚠️ 连接中断，请重试'
+    diagProgress.active = false
+    diagProgress.status = '⚠️ 事件流中断（后端可能未启动）'
     es.close()
     diagEventSource = null
   }
-}
-function formatDiagnosisReport(result: any): string {
-  return [
-    `【${result.ticker} 诊断结果】`,
-    '',
-    `决策：${result.decision}`,
-    `置信度：${(result.confidence * 100).toFixed(0)}%`,
-    result.position > 0 ? `建议仓位：${result.position}%` : '',
-    '',
-    result.reasoning ? `分析摘要：${result.reasoning.substring(0, 300)}` : '',
-    '',
-    result.investmentPlan ? `投资计划：${result.investmentPlan}` : '',
-    result.tradingPlan ? `交易方案：${result.tradingPlan}` : '',
-  ].filter(Boolean).join('\n')
-}
-
-function formatDiagnosisReportFromEvent(event: any): string {
-  const decision = event.decision || event.extra?.decision || 'HOLD'
-  const confidence = event.confidence || event.extra?.confidence || 50
-  const reasoning = event.reasoning || event.extra?.reasoning || ''
-  const position = event.position || event.extra?.position || 0
-  const plan = event.extra?.investmentPlan || ''
-  const trader = event.extra?.tradingPlan || ''
-
-  return [
-    `【诊断结果】`,
-    '',
-    `决策：${decision}`,
-    `置信度：${confidence}%`,
-    position > 0 ? `建议仓位：${position}%` : '',
-    '',
-    reasoning ? `分析摘要：${reasoning.substring(0, 300)}` : '',
-    plan ? `\n投资计划：${plan}` : '',
-    trader ? `交易方案：${trader}` : '',
-  ].filter(Boolean).join('\n')
 }
 
 function clearHistory() {

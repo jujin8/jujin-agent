@@ -1,0 +1,144 @@
+package com.jujin.agent.web.handler;
+
+import com.jujin.agent.data.AccountStore;
+import com.jujin.agent.data.session.SessionStore;
+import com.jujin.agent.harness.session.SessionHub;
+import com.jujin.agent.runtime.EventProtocol;
+import com.jujin.agent.web.handler.SessionHandlers;
+import com.jujin.freeway.http.HttpContext;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+import java.nio.file.Path;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+/**
+ * 会话路由的**契约**：不存在要说"不存在"，after 要能校验，三态要分开给。
+ *
+ * <p>用最小的假 HttpContext 驱动（不启真 HTTP）—— 这些判断不依赖网络。
+ */
+class SessionRoutesTest {
+
+    private static final String ACC = "local";
+
+    /** 只拦路由用到的方法，其余走默认值 —— HttpContext 成员多，手写实现太脆。 */
+    private static final class FakeCtx {
+        final Map<String, String> pathVars = new java.util.HashMap<>();
+        final Map<String, String> query = new java.util.HashMap<>();
+        String json;
+
+        HttpContext proxy() {
+            return (HttpContext) java.lang.reflect.Proxy.newProxyInstance(
+                HttpContext.class.getClassLoader(),
+                new Class<?>[]{HttpContext.class},
+                (p, m, a) -> switch (m.getName()) {
+                    case "pathVar" -> Optional.ofNullable(pathVars.get((String) a[0]));
+                    case "queryParam" -> Optional.ofNullable(query.get((String) a[0]));
+                    case "header" -> Optional.empty();
+                    case "sendJson" -> { json = com.jujin.freeway.commons.json.JsonUtils.stringify(a[1]); yield null; }
+                    case "send" -> null;
+                    case "method" -> "GET";
+                    case "path" -> "/api/sessions";
+                    case "body" -> new byte[0];
+                    case "toString" -> "FakeCtx";
+                    case "hashCode" -> System.identityHashCode(p);
+                    case "equals" -> p == a[0];
+                    default -> defaultValue(m.getReturnType());
+                });
+        }
+
+        private static Object defaultValue(Class<?> type) {
+            if (type == boolean.class) return false;
+            if (type == int.class) return 0;
+            if (type == long.class) return 0L;
+            if (type == Optional.class) return Optional.empty();
+            return null;
+        }
+    }
+
+    private static EventProtocol.Envelope env(long seq, String type) {
+        return new EventProtocol.Envelope(EventProtocol.VERSION, seq, type, 1_700_000_000_000L + seq,
+            Map.of("turn", 1));
+    }
+
+    /** 不存在的会话必须明确报"不存在"，而不是给一条空流。 */
+    @Test
+    void events_rejectsUnknownSession(@TempDir Path dir) {
+        var store = new SessionStore(dir);
+        var handler = new SessionHandlers.Events(store, new SessionHub(store), new AccountStore(dir));
+        var ctx = new FakeCtx();
+        ctx.pathVars.put("id", "nope");
+
+        var ex = assertThrows(RuntimeException.class, () -> handler.handle(ctx.proxy()));
+        assertTrue(String.valueOf(ex.getMessage()).contains("不存在")
+            || String.valueOf(ex.getCause()).contains("不存在"), String.valueOf(ex.getMessage()));
+    }
+
+    @Test
+    void events_rejectsBadAfter(@TempDir Path dir) {
+        var store = new SessionStore(dir);
+        store.append(ACC, "s1", env(1, "turn_started"));
+        var handler = new SessionHandlers.Events(store, new SessionHub(store), new AccountStore(dir));
+        var ctx = new FakeCtx();
+        ctx.pathVars.put("id", "s1");
+        ctx.query.put("after", "不是数字");
+
+        assertThrows(RuntimeException.class, () -> handler.handle(ctx.proxy()));
+    }
+
+    /** 列表必须把三态分开给 —— 前端不该自己推导。 */
+    @Test
+    void listReportsThreeStatesSeparately(@TempDir Path dir) throws Exception {
+        var store = new SessionStore(dir);
+        var hub = new SessionHub(store);
+        store.append(ACC, "s1", env(1, "turn_started"));
+        store.setVisible(ACC, "s1", false);
+        hub.stream(ACC, "s1", 0).subscribe(new SessionHubTestCollector());
+
+        var handler = new SessionHandlers.ListSessions(store, new AccountStore(dir));
+        var ctx = new FakeCtx();
+        handler.handle(ctx.proxy());
+
+        assertNotNull(ctx.json, "应有 JSON 响应");
+        assertTrue(ctx.json.contains("\"exists\":true"), ctx.json);
+        assertTrue(ctx.json.contains("\"visible\":false"), ctx.json);
+        assertTrue(ctx.json.contains("\"live\":false"), "没有心跳 → 不活跃: " + ctx.json);
+        assertTrue(ctx.json.contains("\"turnState\":\"IDLE\""), ctx.json);
+    }
+
+    @Test
+    void listIsEmptyWhenNoSessions(@TempDir Path dir) throws Exception {
+        var handler = new SessionHandlers.ListSessions(new SessionStore(dir), new AccountStore(dir));
+        var ctx = new FakeCtx();
+        handler.handle(ctx.proxy());
+        assertTrue(ctx.json.contains("\"sessions\":[]") || ctx.json.contains("sessions")
+            && ctx.json.contains("[]"), ctx.json);
+    }
+
+    /** 订阅也算"有消费者"，但不该让会话变成 live —— live 只由心跳决定。 */
+    @Test
+    void subscribingDoesNotMakeSessionLive(@TempDir Path dir) {
+        var store = new SessionStore(dir);
+        var hub = new SessionHub(store);
+        store.append(ACC, "s1", env(1, "turn_started"));
+        hub.stream(ACC, "s1", 0).subscribe(new SessionHubTestCollector());
+
+        var state = store.state(ACC, "s1", 60_000);
+        assertTrue(state.exists());
+        assertFalse(state.live(), "有人订阅 ≠ 有实体在跑");
+    }
+
+    private static final class SessionHubTestCollector
+            implements java.util.concurrent.Flow.Subscriber<com.jujin.freeway.http.sse.SseEvent> {
+        @Override public void onSubscribe(java.util.concurrent.Flow.Subscription s) {
+            s.request(Long.MAX_VALUE);
+        }
+        @Override public void onNext(com.jujin.freeway.http.sse.SseEvent item) { }
+        @Override public void onError(Throwable t) { }
+        @Override public void onComplete() { }
+    }
+}

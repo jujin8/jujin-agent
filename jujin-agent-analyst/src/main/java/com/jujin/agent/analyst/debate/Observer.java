@@ -179,6 +179,11 @@ public final class Observer {
           "llm_observer_quality": "必然|高概率|赌",
           "llm_observer_advice": "<one sentence of Aigu-style trading advice, in Chinese>"
         }
-        """.formatted(label) + PromptRules.JSON_OUT;
+        """.formatted(label) + PromptRules.JSON_OUT
+            // observer 实测 87s（全管线最慢），而产出只是一段"思考质量评估"。
+            // 不设上限 = 让最深模型自由发挥，代价直接体现在耗时上。
+            + PromptRules.limits("llm_observer_insight <=260 chars",
+                "llm_observer_flaws <=120 chars", "llm_observer_inversion <=120 chars",
+                "llm_observer_principles <=160 chars", "llm_observer_advice <=80 chars");
     }
 }

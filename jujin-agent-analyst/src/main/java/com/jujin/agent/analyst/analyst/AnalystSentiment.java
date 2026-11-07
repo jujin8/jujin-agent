@@ -55,10 +55,10 @@ public final class AnalystSentiment extends AnalystPreSearch {
             .stream().sorted(Comparator.comparingInt(DataItem::credibility).reversed()).toList();
         if (!newsItems.isEmpty()) {
             context.append("=== 正规媒体报道 (较高可信度) ===\n");
-            for (var item : newsItems)
+            for (var item : budget(newsItems))
                 context.append("[来源:").append(item.source())
                     .append(" cred:").append(item.credibility()).append("/10]\n")
-                    .append(item.content()).append("\n\n");
+                    .append(truncate(item.content(), MAX_ITEM_CONTENT_CHARS)).append("\n\n");
         }
 
         List<DataItem> rawSent = requireStore(session, store)
@@ -66,10 +66,10 @@ public final class AnalystSentiment extends AnalystPreSearch {
         var sentItems = filterByCode(rawSent, code);
         if (!sentItems.isEmpty()) {
             context.append("=== 社区帖子 (较低可信度，仅供参考情绪倾向) ===\n");
-            for (var item : sentItems)
+            for (var item : budget(sentItems))
                 context.append("[来源:").append(item.source())
                     .append(" cred:").append(item.credibility()).append("/10]\n")
-                    .append(item.content()).append("\n\n");
+                    .append(truncate(item.content(), MAX_ITEM_CONTENT_CHARS)).append("\n\n");
         }
 
         int newsCount = newsItems.size(), sentCount = sentItems.size();

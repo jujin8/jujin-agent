@@ -115,6 +115,8 @@ public final class ScheduleManager {
         task.lastRan = Instant.now();
         task.lastOk = true;
         long start = System.currentTimeMillis();
+        String runId = task.id + "-" + start;
+        TaskProgress.begin(task.id);
         Thread.ofVirtual().name("sched-now-" + task.id).start(() -> {
             try {
                 LOG.info("[{}] manual run starting", task.id);
@@ -124,13 +126,15 @@ public final class ScheduleManager {
             } catch (Exception e) {
                 task.lastOk = false;
                 task.lastDurationMs = System.currentTimeMillis() - start;
+                TaskProgress.end(task.id, false, task.lastDurationMs, String.valueOf(e.getMessage()));
                 LOG.error("[{}] manual run failed after {}ms: {}", task.id,
                     task.lastDurationMs, String.valueOf(e.getMessage()));
             } finally {
                 task.running.set(false);
             }
         });
-        return Map.of("status", "started");
+        return Map.of("status", "started", "runId", runId,
+            "note", "异步执行；用 GET /api/scheduler/" + task.id + "/status 查进度");
     }
 
     /** Return observable status for all registered tasks. */

@@ -1,0 +1,99 @@
+package com.jujin.agent.harness.approval;
+
+import com.jujin.agent.runtime.Tool;
+import com.jujin.agent.runtime.ApprovalPolicy;
+import com.jujin.agent.runtime.Sensitivity;
+import com.jujin.agent.runtime.ToolSpec;
+import org.junit.jupiter.api.Test;
+
+import java.util.Map;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+/**
+ * 会话级授权 —— 用户说过"可以"之后，**同一会话内**不再问。
+ *
+ * <p>两件事必须成立：授权只作用于本会话（跨会话不许生效），且它只放宽"询问"。
+ */
+class ApprovalGrantsTest {
+
+    private static Tool writeTool() {
+        return new Tool() {
+            @Override public String name() { return "save_report"; }
+            @Override public String description() { return "d"; }
+            @Override public Sensitivity sensitivity() { return Sensitivity.WRITE; }
+            @Override public Map<String, Object> parametersSchema() {
+                return Map.of("type", "object", "properties", Map.of());
+            }
+            @Override public String invoke(Map<String, Object> args) { return "ok"; }
+        };
+    }
+
+    @Test
+    void grantMakesAllowedInThatSession() {
+        var grants = new ApprovalGrants();
+        var policy = ApprovalPolicy.withGrants(ApprovalPolicy.confirmWrites(),
+            name -> grants.isGranted("s1", name));
+
+        assertEquals(ApprovalPolicy.Decision.ASK, policy.decide(writeTool().spec()));
+
+        grants.grant("s1", "save_report");
+        assertEquals(ApprovalPolicy.Decision.ALLOW, policy.decide(writeTool().spec()));
+    }
+
+    /** **作用域必须是会话** —— 换个会话又要问。 */
+    @Test
+    void grantDoesNotLeakToOtherSessions() {
+        var grants = new ApprovalGrants();
+        grants.grant("s1", "save_report");
+
+        assertTrue(grants.isGranted("s1", "save_report"));
+        assertFalse(grants.isGranted("s2", "save_report"), "授权不得跨会话");
+
+        var policyS2 = ApprovalPolicy.withGrants(ApprovalPolicy.confirmWrites(),
+            name -> grants.isGranted("s2", name));
+        assertEquals(ApprovalPolicy.Decision.ASK, policyS2.decide(writeTool().spec()));
+    }
+
+    @Test
+    void revokeRestoresAsking() {
+        var grants = new ApprovalGrants();
+        grants.grant("s1", "save_report");
+        grants.revoke("s1", "save_report");
+        assertFalse(grants.isGranted("s1", "save_report"));
+        assertTrue(grants.granted("s1").isEmpty());
+    }
+
+    @Test
+    void grantListIsSortedForDisplay() {
+        var grants = new ApprovalGrants();
+        grants.grant("s1", "save_report");
+        grants.grant("s1", "add_to_watchlist");
+        assertEquals(java.util.List.of("add_to_watchlist", "save_report"), grants.granted("s1"));
+    }
+
+    @Test
+    void nullToolSpecIsStillDenied() {
+        var grants = new ApprovalGrants();
+        var policy = ApprovalPolicy.withGrants(ApprovalPolicy.confirmWrites(),
+            name -> grants.isGranted("s1", name));
+        assertEquals(ApprovalPolicy.Decision.DENY, policy.decide((ToolSpec) null));
+    }
+
+    @Test
+    void clearRemovesSession() {
+        var grants = new ApprovalGrants();
+        grants.grant("s1", "x");
+        assertEquals(1, grants.sessionCount());
+        grants.clear("s1");
+        assertEquals(0, grants.sessionCount());
+    }
+
+    @Test
+    void blankInputsAreIgnored() {
+        var grants = new ApprovalGrants();
+        grants.grant(null, "x");
+        grants.grant("s1", "  ");
+        assertTrue(grants.granted("s1").isEmpty());
+    }
+}

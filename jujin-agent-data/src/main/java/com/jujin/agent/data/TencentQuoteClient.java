@@ -33,8 +33,6 @@ public final class TencentQuoteClient {
 
     /** 腾讯行情源规则：读超时 8s、30 req/s 限流（请求内不再散落超时数值）。 */
     static {
-        HttpExecutor.register("gtimg.cn", HttpExecutor.SourceRules.defaults()
-            .withTimeout(Duration.ofSeconds(8)).withRate(30));
     }
 
 
@@ -70,6 +68,63 @@ public final class TencentQuoteClient {
             .GET().build();
         var resp = HttpExecutor.send(req, HttpResponse.BodyHandlers.ofString(GBK));
         return parse(resp.body(), codes, market);
+    }
+
+    /**
+     * 按**带市场前缀的符号**直取（如 `sh000001`、`sz399001`、`sz399006`）。
+     *
+     * <p>为什么需要单独一个入口：`fetch(codes)` 会按首位数字推断市场，
+     * 而 `000001` 在深市是**平安银行**、沪市才是**上证指数** —— 指数必须显式给前缀，
+     * 否则会静默取到另一只标的（实测：简报里"上证指数 11.81"其实是平安银行股价）。
+     *
+     * @return code（不含前缀）→ 报价
+     */
+    public Map<String, GlobalQuote> fetchBySymbols(List<String> symbols) {
+        if (symbols == null || symbols.isEmpty()) return Map.of();
+        try {
+            var req = HttpRequest.newBuilder(URI.create(URL_PREFIX + String.join(",", symbols)))
+                .GET().build();
+            var resp = HttpExecutor.send(req, HttpResponse.BodyHandlers.ofString(GBK));
+            return parse(resp.body(), List.of(), null);
+        } catch (Exception e) {
+            return Map.of();
+        }
+    }
+
+    /**
+     * 取最近 N 个交易日的**日线量与日期**（在线，不依赖本地库）。
+     *
+     * <p>用途：简报里的"量比"= 当日量 ÷ 近 5 日均量。挂本地 `bars` 会让简报
+     * **依赖采集状态**（新装系统/未采到就没有）；而简报本来就该"有网就能出"。
+     *
+     * @return 升序 (日期, 量)；取不到返回空
+     */
+    public java.util.List<String[]> fetchDailyVolumes(String code, Market market, int days) {
+        String symbol = tencentSymbol(code, market == null ? Market.CN : market);
+        String url = "https://ifzq.gtimg.cn/appstock/app/fqkline/get?param="
+            + symbol + ",day,,," + Math.max(days + 2, 8) + ",";
+        try {
+            var req = HttpRequest.newBuilder(URI.create(url)).GET().build();
+            var resp = HttpExecutor.send(req, HttpResponse.BodyHandlers.ofString());
+            var root = com.jujin.freeway.commons.json.JsonUtils.parseObject(resp.body());
+            if (root == null) return java.util.List.of();
+            var data = root.getObject("data");
+            if (data == null) return java.util.List.of();
+            var node = data.getObject(symbol);
+            if (node == null) return java.util.List.of();
+            var arr = node.getArray("day");
+            if (arr == null) arr = node.getArray("qfqday");
+            if (arr == null) return java.util.List.of();
+            var out = new java.util.ArrayList<String[]>(arr.size());
+            for (int i = 0; i < arr.size(); i++) {
+                var line = arr.getArray(i);
+                if (line == null || line.size() < 6) continue;
+                out.add(new String[]{line.getString(0), line.getString(5)});
+            }
+            return out;
+        } catch (Exception e) {
+            return java.util.List.of();
+        }
     }
 
     // ═══════════════════════════════════════════════════════════════
@@ -117,7 +172,9 @@ public final class TencentQuoteClient {
             .name(DataUtils.field(f, 1))
             .curPrice(DataUtils.bd(f, 3)).lastClose(DataUtils.bd(f, 4))
             .open(DataUtils.bd(f, 5)).high(DataUtils.bd(f, 33)).low(DataUtils.bd(f, 34))
-            .volume(DataUtils.lng(f, 6)).amount(DataUtils.bd(f, 37))
+            // 字段 37 是**万元**（实测：茅台 619953 万元 ↔ 换手0.34%×市值18163亿≈61.8亿）。
+            // 在解析处一次性换成元，避免每个消费方各自猜单位（成交量已经踩过一次跨板块混用）。
+            .volume(DataUtils.lng(f, 6)).amount(yuanWan(DataUtils.bd(f, 37)))
             .pe(DataUtils.bd(f, 39)).pb(DataUtils.bd(f, 46))
             .totalValue(DataUtils.bd(f, 45)).circulateValue(DataUtils.bd(f, 44))
             .turnover(f.length > 38 ? Double.parseDouble(DataUtils.field(f, 38)) : 0)
@@ -125,6 +182,11 @@ public final class TencentQuoteClient {
             .changePct(DataUtils.bd(f, 32))
             .timestamp(Instant.now()).source("tencent")
             .build();
+    }
+
+    /** 万元 → 元（null 透传）。 */
+    private static java.math.BigDecimal yuanWan(java.math.BigDecimal wan) {
+        return wan == null ? null : wan.multiply(java.math.BigDecimal.valueOf(10000));
     }
 
     /** Parse US/HK format (71-78 fields, same layout). */

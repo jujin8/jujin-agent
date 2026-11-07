@@ -49,6 +49,36 @@ public final class HttpExecutor {
     private static final double DEFAULT_RATE_PER_HOST = 50.0;
 
     private static final ConcurrentHashMap<String, SourceRules> SOURCE_RULES = new ConcurrentHashMap<>();
+
+    /** 每 host 观测计数 —— 用来回答"哪个渠道被推得太狠"（429/403 是封禁前兆）。 */
+    public record HostStats(String host, double ratePerSecond, long requests,
+                            long status429, long status403, long errors, long totalMillis) {
+        public double avgMillis() {
+            return requests == 0 ? 0 : (double) totalMillis / requests;
+        }
+    }
+
+    private static final ConcurrentHashMap<String, long[]> COUNTERS = new ConcurrentHashMap<>();
+    // 索引：0=requests 1=429 2=403 3=errors 4=totalMillis
+
+    private static void count(String host, int idx, long delta) {
+        if (host == null) return;
+        COUNTERS.computeIfAbsent(host.toLowerCase(java.util.Locale.ROOT), h -> new long[5])[idx] += delta;
+    }
+
+    /** 全部 host 的观测快照（按请求数降序）。 */
+    public static java.util.List<HostStats> stats() {
+        var out = new java.util.ArrayList<HostStats>();
+        COUNTERS.forEach((host, c) -> {
+            // 用**后缀解析**而不是精确 get：规则按域后缀注册（gtimg.cn 覆盖所有子域），
+            // 精确查会显示成 -1（"未配规则"），把真问题掩盖掉（实测踩过）
+            var rules = resolveRules(host);
+            out.add(new HostStats(host, rules == null ? -1 : rules.ratePerSecond(),
+                c[0], c[1], c[2], c[3], c[4]));
+        });
+        out.sort((a, b) -> Long.compare(b.requests(), a.requests()));
+        return out;
+    }
     private static final ConcurrentHashMap<String, TokenBucket> LIMITERS = new ConcurrentHashMap<>();
 
     /** 缺省规则（新数据源未注册时）。 */
@@ -161,8 +191,13 @@ public final class HttpExecutor {
             // 每次尝试都取令牌 — 旧实现循环外取一次，429/失败重试期间
             // 该主机实际收到 maxAttempts 倍限流上限的流量（历史缺陷）。
             acquire(host, rules.ratePerSecond());
+            long t0 = System.currentTimeMillis();
             try {
                 lastResp = DataUtils.HTTP.send(effective, handler);
+                count(host, 0, 1);
+                count(host, 4, System.currentTimeMillis() - t0);
+                if (lastResp.statusCode() == 429) count(host, 1, 1);
+                if (lastResp.statusCode() == 403) count(host, 2, 1);
                 if (!rules.retryStatusCodes().isEmpty()
                         && rules.retryStatusCodes().contains(lastResp.statusCode())
                         && attempt < rules.maxAttempts()) {
@@ -172,6 +207,9 @@ public final class HttpExecutor {
                 return lastResp;
             } catch (IOException e) {
                 lastIo = e;
+                count(host, 0, 1);
+                count(host, 3, 1);
+                count(host, 4, System.currentTimeMillis() - t0);
                 if (attempt < rules.maxAttempts()) backoff(attempt, rules.backoffMillis());
             }
         }

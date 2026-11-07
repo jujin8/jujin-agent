@@ -1,0 +1,159 @@
+package com.jujin.agent.harness.ability;
+
+import com.jujin.agent.data.AccountContext;
+import com.jujin.agent.data.Market;
+import com.jujin.agent.data.WatchlistStore;
+import com.jujin.agent.data.web.DocSearchStore;
+import com.jujin.agent.data.web.DocumentStore;
+import com.jujin.agent.data.web.InboxStore;
+import com.jujin.agent.data.web.ReportStore;
+import com.jujin.agent.data.web.WebFetcher;
+import com.jujin.agent.abilities.backtest.BacktestAbility;
+import com.jujin.agent.abilities.diagnosis.DiagnosisAbility;
+import com.jujin.agent.abilities.document.DocumentAbility;
+import com.jujin.agent.abilities.market.MarketAbility;
+import com.jujin.agent.abilities.portfolio.PortfolioAbility;
+import com.jujin.agent.abilities.report.ReportAbility;
+import com.jujin.agent.abilities.web.WebAbility;
+import com.jujin.agent.analyst.DiagnosisPort;
+import com.jujin.agent.runtime.Ability;
+import com.jujin.agent.runtime.AbilityContext;
+import com.jujin.agent.runtime.Sensitivity;
+import com.jujin.agent.runtime.ToolRegistry;
+import com.jujin.agent.runtime.ToolSpec;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+import java.nio.file.Path;
+import java.util.List;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+/**
+ * **层级纪律**：能力 → 工具。这一层错了不会报错，只会让"这个 agent 会什么"这个问题失真。
+ *
+ * <p>三条必须成立的性质：
+ * <ol>
+ *   <li>每个工具**恰好属于一个**能力（重名会让模型随机命中）</li>
+ *   <li>"回测"必须作为能力存在 —— 否则已有回测框架对 agent 而言等于不存在</li>
+ *   <li>能力能按上下文生成工具（账户隔离的前提）</li>
+ * </ol>
+ */
+class AbilityHierarchyTest {
+
+    private static DiagnosisPort fakePort() {
+        return new DiagnosisPort() {
+            @Override public com.jujin.agent.analyst.DiagnosisResult light(String account, String c, Market m, String s, com.jujin.agent.analyst.DiagnosisEvent.Listener l) {
+                return null;
+            }
+            @Override public com.jujin.agent.analyst.DiagnosisResult full(String account, String c, Market m, String s, com.jujin.agent.analyst.DiagnosisEvent.Listener l) {
+                return null;
+            }
+        };
+    }
+
+    private static AbilityCatalog catalog(Path appDir) {
+        var docs = new DocumentStore(appDir);
+        List<Ability> all = List.of(
+            new MarketAbility(null, null, null, new WatchlistStore(appDir)),
+            new WebAbility(new WebFetcher(), docs, new DocSearchStore(docs)),
+            new DocumentAbility(new InboxStore(appDir), docs),
+            new ReportAbility(new ReportStore(appDir, docs), null),
+            new DiagnosisAbility(fakePort()),
+            new PortfolioAbility(null, null, null, null, fakePort()),
+            new BacktestAbility(List.of()));
+        return new AbilityCatalog(all);
+    }
+
+    private static AbilityContext ctx() {
+        return new AbilityContext(AccountContext.LOCAL_ID, "local", "CN",
+            com.jujin.agent.runtime.AbilityContext.EventSink.NOOP);
+    }
+
+    /** 七个能力：market / web / document / report / diagnosis / portfolio / **backtest**。 */
+    @Test
+    void sevenAbilitiesIncludingBacktest(@TempDir Path appDir) {
+        var ids = catalog(appDir).all().stream().map(Ability::id).toList();
+        assertEquals(List.of("backtest", "diagnosis", "document", "market", "portfolio", "report", "web"),
+            ids);
+    }
+
+    /** **回测能力这一层的验收**：它让已有框架第一次成为 agent 能用的事。 */
+    @Test
+    void backtestAbilityExposesItsTools(@TempDir Path appDir) {
+        var reg = catalog(appDir).registryFor(ctx());
+        assertEquals("backtest", reg.abilityOf("list_strategies"));
+        assertEquals("backtest", reg.abilityOf("get_backtest_capacity"));
+        assertTrue(reg.has("list_strategies"));
+    }
+
+    /** 工具全表：每个工具都能追到唯一能力，且没有跨能力重名。 */
+    @Test
+    void everyToolBelongsToExactlyOneAbility(@TempDir Path appDir) {
+        var reg = catalog(appDir).registryFor(ctx());
+        var byAbility = reg.toolsByAbility();
+
+        int total = byAbility.values().stream().mapToInt(List::size).sum();
+        assertEquals(reg.specs().size(), total, "每个工具恰好被一个能力拥有");
+
+        for (var spec : reg.specs()) {
+            assertNotNull(reg.abilityOf(spec.name()), spec.name() + " 没有归属能力");
+        }
+    }
+
+    /** 能力是**无状态**的：不同上下文生成的工具作用域不同，但工具名相同。 */
+    @Test
+    void toolsAreGeneratedPerContext(@TempDir Path appDir) {
+        var cat = catalog(appDir);
+        var a = cat.registryFor(new AbilityContext("local", "local", "CN",
+            com.jujin.agent.runtime.AbilityContext.EventSink.NOOP));
+        var b = cat.registryFor(new AbilityContext("family", "家人", "CN",
+            com.jujin.agent.runtime.AbilityContext.EventSink.NOOP));
+
+        assertEquals(a.names().stream().sorted().toList(), b.names().stream().sorted().toList(),
+            "同一套能力在不同账户下暴露同名工具");
+        assertEquals("market", a.abilityOf("add_to_watchlist"));
+        assertEquals("market", b.abilityOf("add_to_watchlist"));
+    }
+
+    /** 能力的元信息必须完整（UI 分组与编排都依赖它）。 */
+    @Test
+    void abilityMetadataIsComplete(@TempDir Path appDir) {
+        for (var a : catalog(appDir).all()) {
+            assertFalse(a.id().isBlank());
+            assertFalse(a.name().isBlank());
+            assertFalse(a.description().isBlank());
+            assertNotNull(a.whenToUse(), a.id() + " 缺 whenToUse");
+        }
+    }
+
+    /** 描述清单要报出每个能力的工具数 —— "这个能力有多大"是可观测的。 */
+    @Test
+    void describeReportsToolCounts(@TempDir Path appDir) {
+        var described = catalog(appDir).describe();
+        assertEquals(7, described.size());
+        for (var m : described) {
+            assertTrue(((Number) m.get("toolCount")).intValue() >= 1, m.get("id") + " 无工具");
+        }
+    }
+
+    /** 审批清单要能从工具层汇总到能力层 —— 否则 HITL 页无法按能力分组。 */
+    @Test
+    void sideEffectsAreQueryableAcrossAbilities(@TempDir Path appDir) {
+        var reg = catalog(appDir).registryFor(ctx());
+        var sideEffecting = reg.sideEffectingNames();
+        assertTrue(sideEffecting.contains("save_report"));
+        assertEquals("report", reg.abilityOf("save_report"));
+        assertEquals("market", reg.abilityOf("add_to_watchlist"));
+    }
+
+    /** 回测能力的工具都是只读 —— 跑回测很贵但不改状态（成本与副作用是两件事）。 */
+    @Test
+    void backtestToolsAreReadOnly(@TempDir Path appDir) {
+        var reg = catalog(appDir).registryFor(ctx());
+        for (ToolSpec spec : reg.specs()) {
+            if (!"backtest".equals(reg.abilityOf(spec.name()))) continue;
+            assertEquals(Sensitivity.READ, spec.sensitivity(), spec.name() + " 应只读");
+        }
+    }
+}

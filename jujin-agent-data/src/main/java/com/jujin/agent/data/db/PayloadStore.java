@@ -1,0 +1,211 @@
+package com.jujin.agent.data.db;
+
+import com.jujin.agent.data.StoragePaths;
+import com.jujin.freeway.db.Database;
+import com.jujin.freeway.ioc.annotation.Inject;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
+
+/**
+ * `(code, as_of, payload)` 形态的快照/事件表读写 —— 六个 JSONL 缓存的统一落点。
+ *
+ * <h2>为什么用 payload 而不拆列</h2>
+ * 这些缓存原本就是"一行 JSON"（`{date,title,text}` / `{pe,pb,...}`），读取侧自己解析。
+ * 拆成 40 个列要**猜每个上游字段**，猜错就是静默空值；而"一行 JSON + 主键去重"
+ * 保留了原有语义，只是把"追加到文件"换成"upsert 到表"。
+ *
+ * <h2>换来什么</h2>
+ * <ul>
+ *   <li>**主键去重**：同一个 (code, date) 重复写不会堆行（旧 JSONL 追加会）</li>
+ *   <li>**按日期范围查**：不再扫整个文件</li>
+ *   <li>**保留期清理**：`purgeBefore` 一条 DELETE，不用滚动归档文件</li>
+ *   <li>**没有 5.5 万个文件**：备份/迁移/校验的基数从 5 万降到 5</li>
+ * </ul>
+ *
+ * <p>表名走白名单：这些表名要拼进 SQL，不允许外部传入任意字符串。
+ */
+public final class PayloadStore {
+
+    private static final Logger LOG = LoggerFactory.getLogger(PayloadStore.class);
+
+    /** 允许的表（白名单，防拼接注入；新增表必须先登记）。 */
+    private static final Set<String> TABLES = Set.of(
+        "news", "announcements",            // event.db
+        "valuation", "margin", "fundflow", "consensus");  // snapshot.db
+
+    private final PublicDatabases dbs;
+
+    @Inject
+    public PayloadStore(PublicDatabases dbs) {
+        this.dbs = dbs;
+    }
+
+    private Database db(String table) {
+        requireTable(table);
+        return dbs.db(switch (table) {
+            case "news", "announcements" -> StoragePaths.DB_EVENT;
+            default -> StoragePaths.DB_SNAPSHOT;
+        });
+    }
+
+    private static void requireTable(String table) {
+        if (!TABLES.contains(table)) {
+            throw new IllegalArgumentException("未登记的表: " + table);
+        }
+    }
+
+    /**
+     * 单行 upsert（幂等）。
+     *
+     * <p>两组表的键不同：
+     * <ul>
+     *   <li>快照表（valuation/margin/fundflow/consensus）：`(code, as_of)` —— 一天一条</li>
+     *   <li>事件表（news/announcements）：`(code, as_of, id)` —— 一天可能多条，
+     *       `id = sha1(payload)`，同一条重复采才去重</li>
+     * </ul>
+     */
+    public void upsert(String table, String code, LocalDate asOf, String payload) {
+        requireTable(table);          // **先校验再 try**：白名单是编程错误，不能被数据错一起吞掉
+        if (payload == null || payload.isBlank()) return;
+        boolean multi = isMultiRowTable(table);
+        try {
+            if (multi) {
+                db(table).query("INSERT INTO " + table + " (code, as_of, id, payload) "
+                        + "VALUES (:code, :as_of, :id, :payload) "
+                        + "ON CONFLICT (code, as_of, id) DO UPDATE SET payload = excluded.payload")
+                    .param("code", code)
+                    .param("as_of", asOf.toString())
+                    .param("id", digest(payload))
+                    .param("payload", payload)
+                    .execute();
+            } else {
+                db(table).query("INSERT INTO " + table + " (code, as_of, payload) "
+                        + "VALUES (:code, :as_of, :payload) "
+                        + "ON CONFLICT (code, as_of) DO UPDATE SET payload = excluded.payload")
+                    .param("code", code)
+                    .param("as_of", asOf.toString())
+                    .param("payload", payload)
+                    .execute();
+            }
+        } catch (RuntimeException e) {
+            LOG.warn("[payload] 写入 {} {}@{} 失败: {}", table, code, asOf, e.getMessage());
+        }
+    }
+
+    /** 一天可多条的表格（主键带 id）。 */
+    private static boolean isMultiRowTable(String table) {
+        return "news".equals(table) || "announcements".equals(table);
+    }
+
+    /** 内容摘要 —— 同一条新闻重复采才会撞键。 */
+    static String digest(String payload) {
+        try {
+            var md = java.security.MessageDigest.getInstance("SHA-1");
+            byte[] h = md.digest(payload.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            var sb = new StringBuilder();
+            for (int i = 0; i < 8; i++) sb.append(String.format("%02x", h[i]));
+            return sb.toString();
+        } catch (Exception e) {
+            return Integer.toHexString(payload.hashCode());
+        }
+    }
+
+    /** 批量 upsert（同一 (code, asOf) 覆盖）。 */
+    public void upsertAll(String table, String code, LocalDate asOf, List<String> payloads) {
+        for (String p : payloads) upsert(table, code, asOf, p);
+    }
+
+    /** 取 `as_of <= asOf` 的行（按日期升序），保持与旧 JSONL 读取一致的顺序。 */
+    public List<Row> queryAsOf(String table, String code, LocalDate asOf) {
+        requireTable(table);
+        try {
+            return db(table).query("SELECT as_of, payload FROM " + table
+                    + " WHERE code = :code AND as_of <= :as_of ORDER BY as_of")
+                .param("code", code).param("as_of", asOf.toString())
+                .list(com.jujin.freeway.db.Row.class).stream()
+                .map(r -> new Row(LocalDate.parse(r.string("as_of")), r.string("payload")))
+                .toList();
+        } catch (RuntimeException e) {
+            LOG.warn("[payload] 读取 {} {}@{}: {}", table, code, asOf, e.getMessage());
+            return List.of();
+        }
+    }
+
+    /** 取全部行（升序）。 */
+    public List<Row> all(String table, String code) {
+        requireTable(table);
+        try {
+            return db(table).query("SELECT as_of, payload FROM " + table
+                    + " WHERE code = :code ORDER BY as_of")
+                .param("code", code)
+                .list(com.jujin.freeway.db.Row.class).stream()
+                .map(r -> new Row(LocalDate.parse(r.string("as_of")), r.string("payload")))
+                .toList();
+        } catch (RuntimeException e) {
+            return List.of();
+        }
+    }
+
+    public Optional<LocalDate> latest(String table, String code) {
+        return oneDate(table, code, "MAX");
+    }
+
+    public Optional<LocalDate> earliest(String table, String code) {
+        return oneDate(table, code, "MIN");
+    }
+
+    private Optional<LocalDate> oneDate(String table, String code, String agg) {
+        try {
+            return db(table).query("SELECT " + agg + "(as_of) AS d FROM " + table
+                    + " WHERE code = :code")
+                .param("code", code)
+                .one(com.jujin.freeway.db.Row.class)
+                .map(r -> r.string("d"))
+                .filter(v -> v != null && !v.isBlank())
+                .map(LocalDate::parse);
+        } catch (RuntimeException e) {
+            return Optional.empty();
+        }
+    }
+
+    /** 保留期清理：删掉 `asOf` 之前的行，返回删除条数。 */
+    public int purgeBefore(String table, LocalDate cutoff) {
+        requireTable(table);
+        try {
+            var res = db(table).query("DELETE FROM " + table + " WHERE as_of < :cutoff")
+                .param("cutoff", cutoff.toString()).execute();
+            int n = res == null ? 0 : res.rows();
+            if (n > 0) LOG.info("[payload] {} 清理 {} 行（早于 {}）", table, n, cutoff);
+            return n;
+        } catch (RuntimeException e) {
+            LOG.warn("[payload] 清理 {} 失败: {}", table, e.getMessage());
+            return 0;
+        }
+    }
+
+    /** 从原始 JSON 行里取 `"date":"..."`（写入时用它做主键日期，避免调用方再传一遍）。 */
+    public static LocalDate dateOf(String jsonLine) {
+        java.util.regex.Matcher m = java.util.regex.Pattern
+            .compile("\"date\"\\s*:\\s*\"([0-9]{4}-[0-9]{2}-[0-9]{2})\"")
+            .matcher(jsonLine);
+        return m.find() ? LocalDate.parse(m.group(1)) : LocalDate.now();
+    }
+
+    /** 便捷：按行批量 upsert（日期取自各行 JSON）。 */
+    public void appendLines(String table, String code, String multiLine) {
+        for (String line : multiLine.split("\\n")) {
+            if (line.isBlank()) continue;
+            upsert(table, code, dateOf(line), line);
+        }
+    }
+
+    /** 一行（日期 + 原始 JSON）。 */
+    public record Row(LocalDate asOf, String payload) {}
+}

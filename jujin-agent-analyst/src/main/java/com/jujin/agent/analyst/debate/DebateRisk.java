@@ -146,6 +146,19 @@ public final class DebateRisk {
             ctx.put(KEY.risk_sentiment(stance, round), sentiment);
             ctx.put(KEY.risk_summary(stance, round), arg);
             NodeOutput.put(ctx, dagNode, arg, sentiment);
+            // 收敛度：三视角都写完后记一次（neutral 是最后一个视角）
+            if ("neutral".equals(stance)) {
+                com.jujin.agent.analyst.DebateConvergence.recordRisk(
+                    ctx.getAs(KEY.CODE), round,
+                    ctx.<String>getAs(KEY.risk_argument("aggressive", round)),
+                    ctx.<String>getAs(KEY.risk_argument("conservative", round)),
+                    ctx.<String>getAs(KEY.risk_argument("neutral", round)),
+                    round > 0 ? new String[]{
+                        ctx.<String>getAs(KEY.risk_argument("aggressive", round - 1)),
+                        ctx.<String>getAs(KEY.risk_argument("conservative", round - 1)),
+                        ctx.<String>getAs(KEY.risk_argument("neutral", round - 1))
+                    } : null);
+            }
             LOG.info(
                 "Risk debate {} R{} done for {} ({} ms)",
                 stance,

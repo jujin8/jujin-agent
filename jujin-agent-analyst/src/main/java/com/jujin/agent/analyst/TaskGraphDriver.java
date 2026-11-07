@@ -69,6 +69,19 @@ public final class TaskGraphDriver implements FlowDriver {
         if (task.isEmpty()) {
             return;
         }
+        // 节点边界 = 用量归属边界：把节点 id 作为"角色"记到 LlmUsageTracker。
+        // 这样"哪个节点烧了多少 token / 缓存命中多少 / 首 token 多慢"才有归属，
+        // 否则只有全局总数，无法回答"该瘦身哪一步"。
+        String role = task.node() == null ? null : task.node().id();
+        LlmUsageTracker.enterRole(role);
+        try {
+            runTask(evaluation, task);
+        } finally {
+            LlmUsageTracker.exitRole();
+        }
+    }
+
+    private void runTask(FlowEvaluation evaluation, TaskDesc task) throws Throwable {
         if (task.handler() != null) {
             task.handler().run(evaluation.context(), task.node());
             return;

@@ -51,31 +51,26 @@ public final class AnalyseGraph implements DiagnosisEngine {
     // DiagnosisEngine interface
     // ═══════════════════════════════════════════════════════════════
 
-    public DiagnosisResult diagnose(String ticker, Market market) {
-        return diagnose(ticker, market, null, null);
-    }
-
-    public DiagnosisResult diagnose(String ticker, Market market,
-                                     DiagnosisEvent.Listener listener,
-                                     String investStyleOverride) {
+    @Override
+    public DiagnosisResult diagnose(String accountId, String ticker, Market market,
+                                    DiagnosisEvent.Listener listener,
+                                    String investStyleOverride) {
         String resolved = TickerResolver.resolve(ticker);
         final String code = resolved != null ? resolved : TickerNormalizer.normalize(ticker, market);
         LOG.info("Starting diagnosis for {} ({}) style={}", ticker, code,
             investStyleOverride != null ? investStyleOverride : investStyle.id());
-        return runGraph(code, market, "full", listener, investStyleOverride);
+        return runGraph(accountId, code, market, "full", listener, investStyleOverride);
     }
 
 
-    public DiagnosisResult diagnoseLight(String ticker, Market market) {
-        return diagnoseLight(ticker, market, null, null);
-    }
-
-    public DiagnosisResult diagnoseLight(String ticker, Market market,
-                                         DiagnosisEvent.Listener listener, String investStyleOverride) {
+    @Override
+    public DiagnosisResult diagnoseLight(String accountId, String ticker, Market market,
+                                         DiagnosisEvent.Listener listener,
+                                         String investStyleOverride) {
         String resolved = TickerResolver.resolve(ticker);
         final String code = resolved != null ? resolved : TickerNormalizer.normalize(ticker, market);
         LOG.info("Starting LIGHT diagnosis for {} ({})", ticker, code);
-        return runGraph(code, market, "light", listener, investStyleOverride);
+        return runGraph(accountId, code, market, "light", listener, investStyleOverride);
     }
 
     public DiagnosisResult diagnoseWithDate(String ticker, Market market, LocalDate backtestDate) {
@@ -86,6 +81,7 @@ public final class AnalyseGraph implements DiagnosisEngine {
         try {
             graphSetup.ensureReady();
             FlowContext ctx = FlowContext.of();
+            ctx.put(KEY.ACCOUNT_ID, DiagnosisEngine.REPLAY_ACCOUNT);
             ctx.put(KEY.CODE, code); ctx.put(KEY.MARKET, market); ctx.put(KEY.MODE, "full");
             ctx.put(KEY.BACKTEST_DATE, backtestDate);
             ctx.put(KEY.INVEST_STYLE_CTX, investStyle.toContext());
@@ -129,13 +125,16 @@ public final class AnalyseGraph implements DiagnosisEngine {
     // Private: graph execution
     // ═══════════════════════════════════════════════════════════════
 
-    private DiagnosisResult runGraph(String code, Market market, String mode,
+    private DiagnosisResult runGraph(String accountId, String code, Market market, String mode,
                                      DiagnosisEvent.Listener listener, String investStyleOverride) {
         long t0 = System.currentTimeMillis();
         DiagnosticContext.set(code, market.name());
         try {
             graphSetup.ensureReady();
             FlowContext ctx = FlowContext.of();
+            // 账户身份在入口写一次，节点内部（归因拦截器 / 账本写入）直接读
+            ctx.put(KEY.ACCOUNT_ID, accountId == null || accountId.isBlank()
+                ? DiagnosisEngine.REPLAY_ACCOUNT : accountId);
             ctx.put(KEY.CODE, code); ctx.put(KEY.MARKET, market); ctx.put(KEY.MODE, mode);
             if (listener != null) ctx.put(KEY.LISTENER, listener);
             InvestStyleProfile activeStyle = investStyleOverride != null && !investStyleOverride.isBlank()

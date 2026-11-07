@@ -55,14 +55,17 @@ class KlineStoreTest {
         return list;
     }
 
+    /**
+     * 追加尾部：写入返回条数、合并后总数、末根日期。
+     *
+     * <p>原断言比较的是 **文件字节数**（`sizeAfterFirst + 3 × RECORD_SIZE`）——
+     * 那是二进制实现的内部细节。换 SQLite 后等价的行为断言是"总数与末日期"，
+     * 断言实现细节会让每次换存储都要改测试，而不是改代码。
+     */
     @Test
-    void appendFastPathAppendsTail() {
+    void appendingTailKeepsAllBars() {
         assertEquals(10, store.upsert(bars("2024-07-01", 10), CODE, Market.CN));
-        // 快路径追加 — 文件大小应只增长 3 条；返回合并后总数（原语义）
-        long sizeAfterFirst = fileSize();
         assertEquals(13, store.upsert(bars("2024-07-15", 3), CODE, Market.CN));
-        long sizeAfterSecond = fileSize();
-        assertEquals(sizeAfterFirst + 3L * KlineStore.RECORD_SIZE, sizeAfterSecond);
 
         var all = store.query(CODE, Market.CN, KlineStore.Period.DAILY,
             LocalDate.of(2024, 7, 1), LocalDate.of(2024, 7, 31));
@@ -144,8 +147,10 @@ class KlineStoreTest {
         store.upsert(bars("2024-01-01", 3), CODE, Market.CN, KlineStore.Period.MONTHLY);
         assertEquals(5, store.recordCount(CODE, Market.CN, KlineStore.Period.WEEKLY));
         assertEquals(3, store.recordCount(CODE, Market.CN, KlineStore.Period.MONTHLY));
-        assertTrue(Files.exists(tempDir.resolve(com.jujin.agent.data.StoragePaths.MARKET_KLINE).resolve("CN").resolve("600519_W.bin")));
-        assertTrue(Files.exists(tempDir.resolve(com.jujin.agent.data.StoragePaths.MARKET_KLINE).resolve("CN").resolve("600519_M.bin")));
+        // 周/月/日必须互不覆盖 —— 原断言靠三个独立 .bin 文件保证；
+        // 现在靠主键里的 period 列，所以直接断言"日线仍为空"才是等价的行为断言
+        assertEquals(0, store.recordCount(CODE, Market.CN, KlineStore.Period.DAILY),
+            "写周/月线不得污染日线");
     }
 
     private Path cnFile() {

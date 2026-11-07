@@ -1,0 +1,184 @@
+package com.jujin.agent.abilities.report;
+
+import com.jujin.agent.data.web.ReportStore;
+import com.jujin.agent.runtime.Ability;
+import com.jujin.agent.runtime.AbilityContext;
+import com.jujin.agent.runtime.Sensitivity;
+import com.jujin.agent.runtime.Tool;
+import com.jujin.agent.runtime.ToolRegistry;
+import com.jujin.freeway.ioc.annotation.Inject;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+
+/**
+ * 报告产出 —— `get_daily_briefing`（收盘简报）/ `write_report`（生成）/ `save_report`（存档）。
+ *
+ * <p><b>为什么生成与存档拆开</b>：中间夹着**一次用户决定**。合成一个带 persist 参数的工具，
+ * 模型可能"顺手"传 true；拆开后落盘必须是独立的、有明确意图的调用。
+ *
+ * <p><b>为什么简报也在这里</b>：它同样是交付物，只是**结构固定**（每天同一形状）。
+ * 结构固定是刻意的 —— 简报的价值在可扫读，让模型自由发挥第二天就变形了。
+ *
+ * <p><b>引用锚点与落盘解耦</b>：{@code sources[]} 始终随报告返回（当轮可见）。
+ * 落盘可选，引用不可选。
+ */
+public final class ReportAbility implements Ability {
+
+    private final ReportStore reports;
+    private final com.jujin.agent.abilities.support.briefing.DailyBriefing briefing;
+
+    @Inject
+    public ReportAbility(ReportStore reports,
+                         com.jujin.agent.abilities.support.briefing.DailyBriefing briefing) {
+        this.reports = reports;
+        this.briefing = briefing;
+    }
+
+    @Override public String id() { return "report"; }
+    @Override public String name() { return "报告产出"; }
+    @Override public String description() { return "生成分析报告与收盘简报，并按用户意愿存档"; }
+    @Override public String whenToUse() { return "分析完成需要交付成文、或要一份收盘简报时"; }
+
+    @Override public List<Tool> toolsFor(AbilityContext ctx) {
+        return List.of(dailyBriefing(ctx), writeReport(), saveReport());
+    }
+
+    public void registerInto(ToolRegistry reg) {
+        reg.register(writeReport());
+        reg.register(saveReport());
+    }
+
+    // ── get_daily_briefing ──────────────────────────────────
+
+    private Tool dailyBriefing(AbilityContext ctx) {
+        return new Tool() {
+            @Override public String name() { return "get_daily_briefing"; }
+            @Override public String description() {
+                return "生成当日收盘简报：大盘三指数、自选股逐只（现价/涨跌/高低/成交额/换手/量比/市值）、近 2 日公告。"
+                    + "\n\n**结构固定**（每天同一形状，便于扫读）。**缺数据的字段直接省略** —— "
+                    + "「换手 0.00%」和「换手未知」是两件事，前者会让人以为没人交易。"
+                    + "\n\n适合：收盘后定时推送、用户问「今天怎么样」、写日报的第一段。";
+            }
+            @Override public String whenToUse() {
+                return "用户问「今天大盘/自选怎么样」「来份收盘简报」，或定时任务到点时";
+            }
+            @Override public Map<String, Object> parametersSchema() {
+                return Map.of("type", "object", "properties", Map.of(
+                    "date", Map.of("type", "string", "description", "日期 yyyy-MM-dd（可选，默认最新交易日）"),
+                    "max_codes", Map.of("type", "integer", "description", "最多展示几只自选股（默认 20）")));
+            }
+            @Override public Sensitivity sensitivity() { return Sensitivity.READ; }
+            @Override public String invoke(Map<String, Object> args) {
+                String date = args.get("date") == null ? null : String.valueOf(args.get("date"));
+                int max = args.get("max_codes") instanceof Number n ? n.intValue() : 20;
+                return briefing.build(ctx.accountId(),
+                    date == null || date.isBlank() ? null : java.time.LocalDate.parse(date), max);
+            }
+        };
+    }
+
+    // ── write_report ────────────────────────────────────────
+
+    Tool writeReport() {
+        return new Tool() {
+            @Override public String name() { return "write_report"; }
+            @Override public String description() {
+                return "把分析结果写成一份报告（Markdown）。**只生成、不落盘**。"
+                    + "生成后请询问用户是否要存档（存本地文件 / 是否让以后能搜到），"
+                    + "用户明确要求才调用 save_report。"
+                    + "sources 填你用到的来源 id（web_fetch / read_document / doc_search 返回的「来源：…」值），"
+                    + "让结论可复核。";
+            }
+            @Override public String whenToUse() { return "分析完成、需要交付成文时；它只在内存生成，不落盘"; }
+            @Override public Sensitivity sensitivity() { return Sensitivity.READ; }
+            @Override public Map<String, Object> parametersSchema() {
+                return Map.of("type", "object", "properties", Map.of(
+                    "title", Map.of("type", "string", "description", "报告标题"),
+                    "markdown", Map.of("type", "string", "description", "报告正文（Markdown）"),
+                    "sources", Map.of("type", "array", "description",
+                        "引用来源 id 列表（如 WEB:https://… / UPLOAD:<sha256>）",
+                        "items", Map.of("type", "string"))),
+                    "required", List.of("title", "markdown"));
+            }
+            @Override public String invoke(Map<String, Object> args) {
+                String title = String.valueOf(args.get("title")).trim();
+                String markdown = String.valueOf(args.get("markdown"));
+                List<String> sources = asStringList(args.get("sources"));
+
+                var d = reports.draft(title, markdown, sources);
+
+                var sb = new StringBuilder();
+                sb.append("报告已生成（未存档）。\n");
+                sb.append("reportId：").append(d.reportId()).append("\n");
+                sb.append("字符数：").append(markdown.length()).append("\n");
+                if (!sources.isEmpty()) {
+                    sb.append("引用来源：").append(sources.size()).append(" 条\n");
+                }
+                sb.append("\n---\n\n").append(markdown).append("\n\n---\n");
+                sb.append("请询问用户是否要存档：存本地文件（save_report）"
+                    + "，以及是否同时进检索（index=true，以后能用 doc_search 搜到）。");
+                return sb.toString();
+            }
+        };
+    }
+
+    // ── save_report ─────────────────────────────────────────
+
+    Tool saveReport() {
+        return new Tool() {
+            @Override public String name() { return "save_report"; }
+            @Override public String description() {
+                return "把**用户明确要求存档**的报告落到本地（可同时进检索）。"
+                    + "必须在用户表达存档意愿后调用；用户没要求就不要调。"
+                    + "reportId 用 write_report 返回的值，不要自己编。";
+            }
+            @Override public String whenToUse() { return "**只有用户明确说「存一下」之后**才调用"; }
+            @Override public Sensitivity sensitivity() { return Sensitivity.WRITE; }
+            @Override public Map<String, Object> parametersSchema() {
+                return Map.of("type", "object", "properties", Map.of(
+                    "reportId", Map.of("type", "string", "description", "write_report 返回的 reportId"),
+                    "index", Map.of("type", "boolean", "description",
+                        "是否同时登记进本地检索（默认 false）")),
+                    "required", List.of("reportId"));
+            }
+            @Override public String invoke(Map<String, Object> args) {
+                String id = String.valueOf(args.get("reportId")).trim();
+                boolean index = Boolean.TRUE.equals(args.get("index"))
+                    || "true".equalsIgnoreCase(String.valueOf(args.get("index")));
+                try {
+                    var saved = reports.save(id, index);
+                    var sb = new StringBuilder("报告已存档：\n");
+                    sb.append("Markdown：").append(saved.mdPath().getFileName()).append("\n");
+                    sb.append("HTML：").append(saved.htmlPath().getFileName()).append("\n");
+                    sb.append("已进检索：").append(saved.indexed() ? "是（以后可用 doc_search 搜到）" : "否");
+                    if (!saved.unknownSources().isEmpty()) {
+                        // 引用不存在的来源：告警但不阻断 —— 报告本身仍有价值，但要能纠正
+                        sb.append("\n注意：以下引用在本地找不到对应来源，可能已失效或填错：")
+                            .append(String.join(", ", saved.unknownSources()));
+                    }
+                    return sb.toString();
+                } catch (java.io.IOException e) {
+                    return "存档失败：" + e.getMessage();
+                }
+            }
+        };
+    }
+
+    // ── helpers ─────────────────────────────────────────────
+
+    private static List<String> asStringList(Object raw) {
+        var out = new ArrayList<String>();
+        if (raw instanceof List<?> l) {
+            for (Object o : l) {
+                if (o != null && !String.valueOf(o).isBlank()) out.add(String.valueOf(o).trim());
+            }
+        } else if (raw != null && !String.valueOf(raw).isBlank()) {
+            for (String s : String.valueOf(raw).split("[,，\\s]+")) {
+                if (!s.isBlank()) out.add(s.trim());
+            }
+        }
+        return out;
+    }
+}

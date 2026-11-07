@@ -77,8 +77,14 @@
 
     <modules>
         <module>jujin-agent-data</module>
+        <!-- runtime 只依赖 freeway-commons，排在 data 之后、quant/analyst 之前：
+             它是 agent 与 harness 之间的契约层，不得反向依赖领域模块 -->
+        <module>jujin-agent-runtime</module>
         <module>jujin-agent-quant</module>
+        <module>jujin-agent-script</module>
         <module>jujin-agent-analyst</module>
+        <module>jujin-agent-abilities</module>
+        <module>jujin-agent-harness</module>
         <module>jujin-agent-app</module>
         <module>jujin-agent-cli</module>
     </modules>
@@ -92,4 +98,40 @@
             </snapshots>
         </repository>
     </repositories>
+
+    <build>
+        <plugins>
+            <!--
+              架构边界断言 —— 绑在 verify（打包前），而不是 test。
+
+              为什么放 verify 而不是 test：本地 `mvn test` 会跑几百次，多 1 秒无所谓但没必要；
+              而 verify 是"要出包"的必经关卡，CI 与发版一定经过它。
+
+              这类残留的特征是「不复用、不报错、只是还在」——评审最容易漏，grep 不会。
+              断言的唯一价值是它真的会执行；写在文档里等于没有。
+            -->
+            <plugin>
+                <groupId>org.codehaus.mojo</groupId>
+                <artifactId>exec-maven-plugin</artifactId>
+                <version>3.6.3</version>
+                <!-- 只在根模块跑一次：这是**全仓**检查，
+                     每个子模块跑一遍既慢又会在子模块 basedir 下找不到 scripts/（exit 127） -->
+                <inherited>false</inherited>
+                <executions>
+                    <execution>
+                        <id>check-retired</id>
+                        <phase>verify</phase>
+                        <goals><goal>exec</goal></goals>
+                        <configuration>
+                            <executable>bash</executable>
+                            <arguments>
+                                <argument>${project.basedir}/scripts/check-retired.sh</argument>
+                            </arguments>
+                            <workingDirectory>${project.basedir}</workingDirectory>
+                        </configuration>
+                    </execution>
+                </executions>
+            </plugin>
+        </plugins>
+    </build>
 </project>

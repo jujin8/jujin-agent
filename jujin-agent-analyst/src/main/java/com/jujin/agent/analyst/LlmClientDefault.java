@@ -174,6 +174,98 @@ public class LlmClientDefault implements LlmClient {
         return r;
     }
 
+    /**
+     * 单轮调用 —— 只做"这一轮模型要什么"，不执行工具、不循环。
+     *
+     * <p>返回原始响应对象：{@code content} 与 {@code tool_calls} 的原文都要原样保留，
+     * 因为 tool_calls 会被上层回灌进下一轮请求，重建会丢字段（并行调用的 index/id 尤其脆弱）。
+     */
+    @Override
+    public JsonObject chatTurn(
+        List<Map<String, Object>> messages,
+        List<Tool> tools
+    ) throws IOException, InterruptedException {
+        var resp = callRaw(buildBodyWithTools(messages, tools));
+        return resp.raw() != null ? resp.raw() : JsonUtils.parseObject("{}");
+    }
+
+    /**
+     * **流式**单轮 —— POST `stream:true`，逐行读 SSE，正文增量即时回调。
+     *
+     * <p><b>三条必须做对的事</b>：
+     * <ol>
+     *   <li><b>仍占用全局并发信号量</b>：流式不等于"不花钱"，而且流式连接活得更久 ——
+     *       不占信号量会让"并发上限"在高负载下失效</li>
+     *   <li><b>正文增量只做回调，不做拼接状态</b>：拼接交给 {@link LlmStreamParser}，
+     *       回调只是"顺便告诉外面" —— 这样解析逻辑只有一份，可离线测</li>
+     *   <li><b>不重试</b>：一旦开始吐字，重试会产生重复内容。失败就把异常抛给上层</li>
+     * </ol>
+     */
+    @Override
+    public com.jujin.agent.runtime.AgentTurn chatTurnStream(
+            List<Map<String, Object>> messages,
+            List<Tool> tools,
+            java.util.function.Consumer<String> onContentDelta) throws IOException {
+        // 在已有 body 上追加 stream:true（不重写构建逻辑，避免两条路径漂移）
+        String built = buildBodyWithTools(messages, tools).trim();
+        // include_usage：不加这个，上游最后一帧不回 usage，缓存命中率就没数据源
+        final String streamBody = built.endsWith("}")
+            ? built.substring(0, built.length() - 1)
+                + ",\"stream\":true,\"stream_options\":{\"include_usage\":true}}"
+            : built;
+
+        GLOBAL_CONCURRENCY.acquireUninterruptibly();
+        try {
+            var req = HttpRequest.newBuilder()
+                .uri(URI.create(baseUrl + "/chat/completions"))
+                .header("Content-Type", "application/json")
+                .header("Authorization", "Bearer " + apiKey)
+                .header("Accept", "text/event-stream")
+                .timeout(Duration.ofSeconds(SEND_DEADLINE_SECONDS))
+                .POST(HttpRequest.BodyPublishers.ofString(streamBody))
+                .build();
+
+            var resp = http.send(req, HttpResponse.BodyHandlers.ofLines());
+            if (resp.statusCode() / 100 != 2) {
+                throw new IOException("LLM 流式请求失败：HTTP " + resp.statusCode());
+            }
+
+            var parser = new LlmStreamParser();
+            long t0 = System.currentTimeMillis();
+            long firstTokenMs = -1;
+            JsonObject usageObj = null;
+            try (var lines = resp.body()) {
+                var it = lines.iterator();
+                while (it.hasNext()) {
+                    String before = parser.contentSoFar();
+                    boolean done = parser.acceptLine(it.next());
+                    String after = parser.contentSoFar();
+                    // 只交**新增**部分：外部拿到的是增量，不是累积快照
+                    if (after.length() > before.length()) {
+                        if (firstTokenMs < 0) firstTokenMs = System.currentTimeMillis() - t0;
+                        if (onContentDelta != null) {
+                            onContentDelta.accept(after.substring(before.length()));
+                        }
+                    }
+                    if (done) break;
+                }
+            }
+            // usage 通常在流的最后一帧（`stream_options.include_usage`）；解析器若拿到就记
+            try {
+                usageObj = parser.usage();
+                LlmUsageTracker.recordFromUsage(model, usageObj, firstTokenMs);
+            } catch (RuntimeException ignored) {
+                // 计量绝不打断请求
+            }
+            return parser.toTurn();
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new IOException("LLM 流式请求被中断", e);
+        } finally {
+            GLOBAL_CONCURRENCY.release();
+        }
+    }
+
     // ═══════════════════════════════════════════════════════════
     // 私有 — HTTP 调用 / JSON 解析
     // ═══════════════════════════════════════════════════════════
@@ -326,6 +418,13 @@ public class LlmClientDefault implements LlmClient {
         if (resp.statusCode() != 200) throw new IOException(
             "LLM API error " + resp.statusCode() + ": " + resp.body().substring(0, Math.min(500, resp.body().length())));
         JsonObject json = JsonUtils.parseObject(resp.body());
+        // 用量与缓存命中：非流式没有"首 token"概念，传 -1 表示无样本
+        try {
+            LlmUsageTracker.recordFromUsage(model,
+                json == null ? null : json.getObject("usage"), -1);
+        } catch (RuntimeException ignored) {
+            // 计量绝不打断请求
+        }
         JsonArray choices = json != null ? json.getArray("choices") : null;
         if (choices == null || choices.isEmpty()) throw new IOException("LLM returned empty choices");
         JsonObject choice0 = choices.getObject(0);

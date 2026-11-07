@@ -28,7 +28,32 @@ public final class ScheduledTasks {
 
     private ScheduledTasks() {}
 
+    /** 事件/快照表保留期（自然日）—— 与文档约定一致，改这里要同步改 data-structure.md。 */
+    static final int EVENT_RETENTION_DAYS = 250;
+
     /** collect — 指数 → 全市场增量 K 线 → 漂移重采 → 板块 → 预警 → 预计算 sync。 */
+    /**
+     * 采集结束后的 L0 守门 —— 写坏了要立刻知道，而不是等回测给出错误结论。
+     *
+     * <p>判据与手工检查共用 {@code DataL0Check}（同一份 Java 实现，不做脚本副本）。
+     * 有违规时只 WARN 不中断：采集本身已完成，中断反而让人以为没采到。
+     */
+    static void guardL0(Container c) {
+        try {
+            var report = c.get(com.jujin.agent.data.db.DataL0Check.class).check();
+            if (report.ok()) {
+                LOG.info("[l0] {}", report.summary());
+            } else {
+                LOG.warn("[l0] {} —— 请先修数据再跑回测/出结论", report.summary());
+                report.violations().forEach((k, v) -> {
+                    if (v > 0) LOG.warn("[l0]   {} = {}", k, v);
+                });
+            }
+        } catch (RuntimeException e) {
+            LOG.warn("[l0] 校验跳过: {}", e.getMessage());
+        }
+    }
+
     public static void collect(Container c) {
         // ── 市场上下文指数（REL_MOMENTUM/bullRelax 基准，须先于因子预计算）──
         step("collect", "index", () -> {
@@ -72,7 +97,7 @@ public final class ScheduledTasks {
         // ── 增量预计算：L1 数据采集 → L2 预计算 ──
         // 15:30 K 线采集完成后，K 线文件已更新到最新交易日。
         // 此时调 sync() 对比 L1/L2 日期边界，有缺口则触发 precomputeIncremental。
-        // 若 L2 为空（首次初始化），sync() 会跳过并提示手动跑 fa precompute。
+        // 若 L2 为空（首次初始化），sync() 会跳过并提示需要先预计算（POST /api/precompute/factor）。
         // 此步完成后的 L2 数据供 17:00 batch 评分使用。
         step("collect", "precompute sync", () -> {
             var syncResult = c.get(com.jujin.agent.quant.FactorPrecomputeService.class).sync();
@@ -82,6 +107,24 @@ public final class ScheduledTasks {
                 LOG.debug("[collect] precompute sync skipped: {}", syncResult.message());
             }
         });
+        // ── 决策账本回填（放在采集/预计算之后：它依赖已入库的日线做 T+N 计算）──
+        // 为什么每天都跑：账本是**累积型**数据 —— 今天不回填，那天就永久缺样本。
+        // 只填"已到期"的（按每条决策自己的 horizon），未到期的一条不动。
+        step("collect", "ledger backfill", () -> {
+            // **按账户分别回填**：账本是账户私有数据（各自的库），
+            // 跨账户聚合会把"别人的准确率"算进你的统计。
+            var backfill = c.get(com.jujin.agent.abilities.support.ledger.LedgerBackfill.class);
+            for (var account : c.get(com.jujin.agent.data.AccountStore.class).list()) {
+                var summary = backfill.run(account.accountId(), java.time.LocalDate.now());
+                if (summary.filled() + summary.skippedNoData() > 0) {
+                    LOG.info("[collect] ledger backfill({}): filled={} noData={} notMature={}",
+                        account.accountId(), summary.filled(),
+                        summary.skippedNoData(), summary.skippedNotMature());
+                }
+            }
+        });
+        // ── L0 守门（最后一步，覆盖上面所有写入）──
+        step("collect", "l0 guard", () -> guardL0(c));
     }
 
     /** weekly-collect — 定期全量重采（兜底 drift 检测漏报的小比例分红/跳空<板上限）。 */
@@ -92,6 +135,7 @@ public final class ScheduledTasks {
             int d = c.get(DataCollector.class).collectDrifted();
             LOG.info("[weekly-collect] drifted recollect: {} bars", d);
         });
+        step("weekly-collect", "l0 guard", () -> guardL0(c));
         // 一致预期按周补采（7 天 stale）— 盈利预测随研报发布调整，周级节奏；
         // 采集日序列连续后，"预期修正"类时序因子才有数据可用。
         step("weekly-collect", "consensus", () -> {
@@ -147,21 +191,40 @@ public final class ScheduledTasks {
             // 历史结论已存 JSONL，HTML 保留 90 天供回看
             purged += purgeOlderThan(root.resolve(StoragePaths.OUTPUTS_REPORTS),
                 Duration.ofDays(90), "report-html");
+            // 事件/快照库的保留期清理（原来靠 JSONL 滚动归档，现在一条 DELETE）
+            // 250 个自然日：新闻/公告/估值/两融/资金流/一致预期的历史边际价值递减，
+            // 而它们每天全市场写入，不清理会线性膨胀。
+            try {
+                var store = c.get(com.jujin.agent.data.db.PayloadStore.class);
+                var cutoff = java.time.LocalDate.now().minusDays(EVENT_RETENTION_DAYS);
+                int rows = 0;
+                for (String table : new String[]{"news", "announcements",
+                        "valuation", "margin", "fundflow", "consensus"}) {
+                    rows += store.purgeBefore(table, cutoff);
+                }
+                if (rows > 0) LOG.info("[cleanup] 库保留期清理 {} 行（早于 {}）", rows, cutoff);
+            } catch (RuntimeException e) {
+                LOG.warn("[cleanup] 库保留期清理失败: {}", e.getMessage());
+            }
             LOG.info("[cleanup] purged {} stale files", purged);
-            dbBloatWarn(root, c.get(com.jujin.freeway.ioc.symbol.SymbolSource.class)
-                .resolve(com.jujin.agent.app.DbCompactHook.THRESHOLD_MB));
+            dbBloatWarn(root);
         } catch (Exception e) {
             LOG.warn("[cleanup] failed: {}", e.getMessage());
         }
     }
 
-    /** H2 库空洞提示: MVStore 运行期无法在线回收, 超阈值时由下次启动的 DbCompactHook 自动收缩。 */
-    private static void dbBloatWarn(java.nio.file.Path root, long thresholdMb) {
-        for (var dbFile : new String[] {StoragePaths.STORE_FUNDAMENTALS + ".mv.db",
-                                        StoragePaths.STORE_MARKET + ".mv.db"}) {
+    /**
+     * 库膨胀提示 —— 换库 SQLite 后口径变化：
+     * H2 的 MVStore 空洞需重启 {@code SHUTDOWN COMPACT}（DbCompactHook，已随 H2 一并移除）；
+     * SQLite 的 {@code VACUUM} 可在线执行，删除行后文件不会自动缩小，因此只在超阈值时提示人工/定时 VACUUM。
+     */
+    private static void dbBloatWarn(java.nio.file.Path root) {
+        final long thresholdMb = 2048;
+        for (var dbFile : new String[] {StoragePaths.STORE_FUNDAMENTALS + ".db",
+                                        StoragePaths.STORE_MARKET + ".db"}) {
             var f = root.resolve(dbFile).toFile();
             if (f.exists() && f.length() > thresholdMb * 1048576L) {
-                LOG.warn("[cleanup] {} 已膨胀至 {}MB(阈值 {}MB) — 下次重启将自动收缩",
+                LOG.warn("[cleanup] {} 已膨胀至 {}MB(阈值 {}MB) — 建议执行 VACUUM 回收空间",
                     dbFile, f.length() / 1048576, thresholdMb);
             }
         }
@@ -195,10 +258,13 @@ public final class ScheduledTasks {
 
     /** 单步执行 — 失败记 WARN 不打断后续步骤；中断恢复中断位。 */
     private static void step(String task, String name, Runnable r) {
+        TaskProgress.enter(task, name);
         try { r.run(); }
         catch (Exception e) {
             LOG.warn("[{}] {} failed: {}", task, name, e.getMessage());
             if (e instanceof InterruptedException) Thread.currentThread().interrupt();
+        } finally {
+            TaskProgress.done(task);
         }
     }
 }

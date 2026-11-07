@@ -1,0 +1,145 @@
+package com.jujin.agent.abilities.trackrecord;
+
+import com.jujin.agent.abilities.support.ledger.LedgerStats;
+import com.jujin.agent.runtime.Ability;
+import com.jujin.agent.runtime.AbilityContext;
+import com.jujin.agent.runtime.Sensitivity;
+import com.jujin.agent.runtime.Tool;
+import com.jujin.freeway.ioc.annotation.Inject;
+
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+
+/**
+ * 决策复盘 —— **"我准不准"**。
+ *
+ * <p><b>为什么它必须是一个独立能力</b>：投资画像回答"你是谁"（用户的事实），
+ * 复盘回答"我判断得准不准"（agent 自己的事实）。主体不同，混在一起概念就糊了。
+ *
+ * <p><b>它存在的意义</b>：没有它，agent 被问"你的建议靠谱吗"只能回答
+ * "我用了 7 位分析师 + 辩论" —— 那是**论证过程**，不是**历史表现**。
+ * 有了它才能拿出"过去 N 次 BUY 的方向命中率 X%、超额命中率 Y%"。
+ *
+ * <p><b>输出纪律（比数字更重要）</b>：
+ * <ul>
+ *   <li>样本不足时**必须**把"不足以当结论"顶在结论前面 —— 1 条样本也能算 100% 胜率</li>
+ *   <li>方向命中与超额命中**分开报** —— 牛市里看多几乎必对，那不是能力</li>
+ *   <li>没有数据就说"还没有数据"，**不给 0%**</li>
+ * </ul>
+ */
+public final class TrackRecordAbility implements Ability {
+
+    private final LedgerStats stats;
+
+    @Inject
+    public TrackRecordAbility(LedgerStats stats) {
+        this.stats = stats;
+    }
+
+    @Override public String id() { return "trackrecord"; }
+    @Override public String name() { return "决策复盘"; }
+    @Override public String description() {
+        return "回顾历史判断的准确性：方向命中率、超额命中率、置信度校准。";
+    }
+    @Override public String whenToUse() {
+        return "用户问「你准不准 / 你的建议靠谱吗 / 之前那些判断后来怎么样 / 命中率多少」时";
+    }
+
+    @Override public List<Tool> toolsFor(AbilityContext ctx) {
+        return List.of(trackRecord(ctx));
+    }
+
+    private Tool trackRecord(AbilityContext actx) {
+        return new Tool() {
+            @Override public String name() { return "get_track_record"; }
+            @Override public String description() {
+                return "回顾历史决策的实际结果：方向命中率、超额命中率、平均回撤、置信度校准。"
+                    + "\n\n**口径**：方向命中 = BUY 后涨 / SELL 后跌（HOLD 不计入）；"
+                    + "超额命中 = 跑赢策略基准。两者分开看。"
+                    + "\n\n**样本不足时会明说**，不要把小数当结论。";
+            }
+            @Override public String whenToUse() {
+                return "用户问「你准不准」「命中率多少」「之前判断后来对不对」时";
+            }
+            @Override public Map<String, Object> parametersSchema() {
+                return Map.of("type", "object", "properties", Map.of(
+                    "strategy", Map.of("type", "string",
+                        "description", "只看某个策略（可选，如 momentum / value）")));
+            }
+            @Override public Sensitivity sensitivity() { return Sensitivity.READ; }
+            @Override public String invoke(Map<String, Object> args) {
+                var summary = stats.compute(actx.accountId());
+                if (summary.totalRows() == 0) {
+                    return "还没有可复盘的数据。\n"
+                        + "回填要等决策**到期**（按策略持仓周期：value 120 天 / garp 80 / "
+                        + "aigu·pullback 60 / momentum 40 个交易日），所以新装的系统一开始一定是空的。\n"
+                        + "这不是「一条都没对」，是「还没有结算」。";
+                }
+
+                String only = args.get("strategy") == null ? null
+                    : String.valueOf(args.get("strategy")).strip().toLowerCase(Locale.ROOT);
+                var sb = new StringBuilder();
+
+                // 样本不足 → 先泼冷水，再给数（顺序很重要：先给数会被当结论）
+                boolean anySufficient = summary.byStrategy().stream()
+                    .filter(b -> only == null || b.key().equalsIgnoreCase(only))
+                    .anyMatch(LedgerStats.Bucket::sufficient);
+                if (!anySufficient) {
+                    sb.append("⚠️ 样本量不足（每组 < ").append(LedgerStats.MIN_SAMPLES)
+                        .append(" 条），下面的比例**只能当参考，不能当结论**。\n\n");
+                }
+
+                sb.append("已结算决策：").append(summary.totalRows())
+                    .append(" 条；其中有方向预期（非 HOLD）").append(summary.directionalTotal())
+                    .append(" 条。\n\n");
+
+                boolean printed = false;
+                for (var b : summary.byStrategy()) {
+                    if (only != null && !b.key().equalsIgnoreCase(only)) continue;
+                    printed = true;
+                    sb.append("【").append(b.key()).append("】样本 ").append(b.samples());
+                    if (b.directional() > 0) {
+                        sb.append("｜方向命中 ").append(pct(b.directionHitRate()))
+                            .append("（").append(b.directional()).append(" 条）");
+                    }
+                    if (b.excessHitRate() >= 0) {
+                        sb.append("｜超额命中 ").append(pct(b.excessHitRate()));
+                    }
+                    sb.append('\n');
+                    sb.append("  平均收益 ").append(pct(b.avgRet()))
+                        .append("｜平均超额 ").append(pct(b.avgExcess()))
+                        .append("｜平均最大不利偏移 ").append(pct(b.avgMae()))
+                        .append("｜最差 ").append(pct(b.worstMae())).append('\n');
+                    if (!b.sufficient()) {
+                        sb.append("  （样本不足，以上仅供参考）\n");
+                    }
+                }
+                if (!printed) {
+                    sb.append("没有策略 ").append(only).append(" 的已结算记录。\n");
+                }
+
+                if (!summary.calibration().isEmpty()) {
+                    sb.append("\n置信度校准（宣称 vs 实际方向命中）：\n");
+                    for (var c : summary.calibration()) {
+                        sb.append("  ").append(c.band()).append("：宣称 ")
+                            .append(Math.round(c.claimedAvg())).append("% → 实际 ")
+                            .append(pct(c.actualHitRate())).append("（")
+                            .append(c.samples()).append(" 条")
+                            .append(c.sufficient() ? "" : "，样本不足").append("）\n");
+                    }
+                    sb.append("  差距大说明置信度这个数不可信，应下调它的权重。\n");
+                }
+
+                sb.append("\n口径：方向命中 = BUY 后涨 / SELL 后跌（HOLD 不计入）；"
+                    + "超额命中 = 跑赢策略基准。**两者分开看** —— 牛市里看多几乎必对，那不是能力。");
+                return sb.toString();
+            }
+        };
+    }
+
+    private static String pct(double v) {
+        if (!Double.isFinite(v) || v < 0 && v == -1) return "无数据";
+        return String.format(Locale.ROOT, "%.1f%%", v * 100);
+    }
+}

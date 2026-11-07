@@ -147,7 +147,8 @@ public final class KlineMarketDataAccess implements MarketDataAccess {
 
         throw new IllegalStateException(
             "MarketDailyStore 未配置或缺少 " + date + " 的快照数据。回测前必须先运行预计算。\n"
-            + "  请在 CLI 执行: fa precompute --from YYYY-MM-DD --to YYYY-MM-DD");
+            + "  请调用 POST /api/precompute/factor"
+            + "（body: {\"from\":\"YYYY-MM-DD\",\"to\":\"YYYY-MM-DD\"}）先预计算");
     }
 
     /** 解析市场上下文：内存缓存 → market 库 → 实时补算。 */
@@ -162,7 +163,8 @@ public final class KlineMarketDataAccess implements MarketDataAccess {
         if (ctx != null) { ctxCache.put(date, ctx); return ctx; }
         throw new IllegalStateException(
             "缺少 " + date + " 的预计算市场上下文数据。\n"
-            + "  请运行: fa precompute --from YYYY-MM-DD --to YYYY-MM-DD");
+            + "  请调用 POST /api/precompute/factor"
+            + "（body: {\"from\":\"YYYY-MM-DD\",\"to\":\"YYYY-MM-DD\"}）先预计算");
     }
 
     @Override

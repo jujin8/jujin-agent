@@ -93,7 +93,8 @@ public final class AssumptionExtractor {
         {"llm_assumption_summary":"<2 sentences in Chinese>","llm_critical_assumptions":[
           {"assumption":"<statement>","source":"<analyst>","reliability":"high|medium|low","impactIfWrong":"critical|significant|minor","howToVerify":"<>"}
         ],"llm_assumption_key_risks":["<>"],"llm_assumption_quality":"rigorous|adequate|superficial"}
-        """ + PromptRules.JSON_OUT;
+        """ + PromptRules.JSON_OUT
+            + PromptRules.limits("each assumption <=120 chars", "max 5 assumptions");
 
     private static final String ASSUMPTION_PROMPT = """
         You are a critical thinking coach. Review the 7 analyst reports and
@@ -129,5 +130,6 @@ public final class AssumptionExtractor {
           "llm_assumption_key_risks": ["<risk if critical assumptions are wrong>", ...],
           "llm_assumption_quality": "rigorous|adequate|superficial"
         }
-        """ + PromptRules.JSON_OUT;
+        """ + PromptRules.JSON_OUT
+            + PromptRules.limits("each assumption <=120 chars", "max 5 assumptions");
 }

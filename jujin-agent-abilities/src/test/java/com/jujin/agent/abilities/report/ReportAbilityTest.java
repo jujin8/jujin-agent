@@ -1,0 +1,147 @@
+package com.jujin.agent.abilities.report;
+
+import com.jujin.agent.data.web.DocumentStore;
+import com.jujin.agent.data.web.ReportStore;
+import com.jujin.agent.runtime.ToolRegistry;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.List;
+import java.util.Map;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+/**
+ * 报告链路 —— **生成不落盘，存档由用户决定**。
+ *
+ * <p>关键性质：{@code write_report} 之后磁盘上不应多出任何报告文件；
+ * 只有 {@code save_report} 才落盘。这条不成立，"agent 自己往磁盘写东西"就成了默认行为。
+ */
+class ReportAbilityTest {
+
+    private static ToolRegistry reg(Path appDir, ReportStore store) {
+        var r = new ToolRegistry();
+        new ReportAbility(store, null).registerInto(r);
+        return r;
+    }
+
+    private static ReportStore store(Path appDir) {
+        return new ReportStore(appDir, new DocumentStore(appDir));
+    }
+
+    @Test
+    void writeReport_doesNotTouchDisk(@TempDir Path appDir) throws Exception {
+        var store = store(appDir);
+        var r = reg(appDir, store);
+
+        var out = r.invoke("write_report", Map.of(
+            "title", "茅台分析", "markdown", "# 结论\n\n估值合理，维持持有。"));
+
+        assertTrue(out.contains("未存档"), out);
+        assertTrue(out.contains("reportId"), out);
+        assertTrue(out.contains("请询问用户"), "必须提示征询: " + out);
+        assertEquals(1, store.draftCount());
+        assertEquals(0, store.savedReports().size(), "生成阶段绝不能落盘");
+    }
+
+    @Test
+    void saveReport_writesMdAndHtml(@TempDir Path appDir) throws Exception {
+        var store = store(appDir);
+        var r = reg(appDir, store);
+
+        var writeOut = r.invoke("write_report", Map.of(
+            "title", "茅台分析", "markdown", "# 结论\n\n- 估值合理\n- 维持持有"));
+        String id = extractId(writeOut);
+
+        var saveOut = r.invoke("save_report", Map.of("reportId", id));
+
+        assertTrue(saveOut.contains("已存档"), saveOut);
+        assertTrue(saveOut.contains(".md"), saveOut);
+        assertTrue(saveOut.contains(".html"), saveOut);
+        assertTrue(saveOut.contains("已进检索：否"), "默认不进检索: " + saveOut);
+        assertEquals(2, store.savedReports().size(), "md + html");
+
+        var md = store.savedReports().stream()
+            .filter(p -> p.toString().endsWith(".md")).findFirst().orElseThrow();
+        String content = Files.readString(md);
+        assertTrue(content.startsWith("---"), "Markdown 带 YAML 头（来源可人工读）: " + content);
+        assertTrue(content.contains("维持持有"));
+
+        var html = store.savedReports().stream()
+            .filter(p -> p.toString().endsWith(".html")).findFirst().orElseThrow();
+        String htmlContent = Files.readString(html);
+        assertTrue(htmlContent.contains("<h1>"), "HTML 应渲染标题");
+        assertTrue(htmlContent.contains("<li>"), "HTML 应渲染列表");
+        assertTrue(htmlContent.contains("charset=\"utf-8\""), "必须声明编码，否则中文乱码");
+    }
+
+    @Test
+    void saveReport_withIndex_registersIntoLocalCorpus(@TempDir Path appDir) throws Exception {
+        var docs = new DocumentStore(appDir);
+        var store = new ReportStore(appDir, docs);
+        var r = reg(appDir, store);
+
+        String id = extractId(r.invoke("write_report", Map.of(
+            "title", "硅料分析", "markdown", "硅料价格有望见底，关注龙头。")));
+        var out = r.invoke("save_report", Map.of("reportId", id, "index", true));
+
+        assertTrue(out.contains("已进检索：是"), out);
+
+        var search = new com.jujin.agent.data.web.DocSearchStore(docs);
+        var hits = search.search("硅料", 5, null, null,
+            java.util.Set.of(DocumentStore.Kind.ARTIFACT));
+        assertEquals(1, hits.hits().size(), "存档的报告应能被 doc_search 搜到");
+    }
+
+    @Test
+    void saveReport_unknownId_isExplicit(@TempDir Path appDir) {
+        var out = reg(appDir, store(appDir)).invoke("save_report", Map.of("reportId", "report:fake"));
+        assertTrue(out.contains("不存在"), out);
+        assertTrue(out.contains("重新生成"), "要给可行动建议: " + out);
+    }
+
+    /** 引用不存在的来源：告警但不阻断（报告仍有价值，但要能纠正）。 */
+    @Test
+    void saveReport_unknownSources_warnsButSaves(@TempDir Path appDir) throws Exception {
+        var store = store(appDir);
+        var r = reg(appDir, store);
+
+        String id = extractId(r.invoke("write_report", Map.of(
+            "title", "带引用", "markdown", "正文",
+            "sources", List.of("WEB:https://real.example/x"))));
+
+        var out = r.invoke("save_report", Map.of("reportId", id));
+        assertTrue(out.contains("已存档"), "不得因引用失效而拒绝存档: " + out);
+        assertTrue(out.contains("找不到对应来源"), out);
+        assertTrue(out.contains("WEB:https://real.example/x"), "要指出是哪一条: " + out);
+    }
+
+    /** 草稿只在内存且上限 20：超了挤掉最旧的（不会无限增长）。 */
+    @Test
+    void draftsAreBounded(@TempDir Path appDir) {
+        var store = store(appDir);
+        var r = reg(appDir, store);
+        for (int i = 0; i < ReportStore.MAX_DRAFTS + 5; i++) {
+            r.invoke("write_report", Map.of("title", "报告" + i, "markdown", "内容" + i));
+        }
+        assertEquals(ReportStore.MAX_DRAFTS, store.draftCount(), "内存草稿必须有界");
+    }
+
+    @Test
+    void schemasAreComplete(@TempDir Path appDir) {
+        var r = reg(appDir, store(appDir));
+        for (var spec : r.specs()) {
+            assertFalse(spec.description().isBlank());
+            assertEquals("object", spec.parametersSchema().get("type"));
+        }
+    }
+
+    private static String extractId(String writeOut) {
+        for (String line : writeOut.split("\n")) {
+            if (line.startsWith("reportId：")) return line.substring("reportId：".length()).trim();
+        }
+        throw new AssertionError("输出里没有 reportId: " + writeOut);
+    }
+}

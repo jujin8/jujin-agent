@@ -53,6 +53,27 @@ public final class KEY {
     public static final String QUALITY_SUMMARY = "quality_summary";
     public static final String QUALITY_FAILURE_COUNT = "quality_failure_count";
 
+    /**
+     * 本次诊断属于哪个账户 —— **贯穿每个节点的一等维度**。
+     *
+     * <p>为什么放进 FlowContext 而不是靠"调用链上碰巧有"：
+     * 归因/账本的写入点在节点内部（{@code NodeAttributionInterceptor}、{@code DiagnosisStoreV2}），
+     * 那里拿不到 web 层的账户上下文。把身份写进 ctx 是最短的、可校验的一条路
+     * （cindy 的做法也是 accountId 贯穿协议，而不是靠目录结构隐式表达）。
+     */
+    public static final String ACCOUNT_ID = "account_id";
+
+    /**
+     * 本次诊断是否因**数据不足**而降级（早停）。
+     *
+     * <p>为什么要单独一个键而不是靠 decision 判断：降级时决策必然是 HOLD，
+     * 但"真实结论是 HOLD"与"数据不足所以不给结论"对用户意义完全不同 ——
+     * 前者是判断，后者是没判断。混成一个值会让复盘统计把"没结论"当成"看空没跌"。
+     */
+    public static final String DEGRADED = "degraded";
+    /** 降级原因（人话，进报告）。 */
+    public static final String DEGRADED_REASON = "degraded_reason";
+
     // ── Thesis ──────────────────────────────────────────
     public static final String THESIS = "thesis";
 
@@ -70,6 +91,15 @@ public final class KEY {
     public static final String PM_RISK = "pm_risk";
     public static final String PM_EXIT_PLAN = "pm_exit_plan";
     public static final String PM_STOCKHOLDERS_PLAN = "pm_stockholders_plan";
+
+    /**
+     * **结构化失效条件**（JSON 数组）—— 回答"什么条件下这条判断就该被推翻"。
+     *
+     * <p>为什么必须结构化：`exit_plan`/`risk` 是给人读的文本，机器没法用它做事。
+     * 只有 `{kind, threshold, window, why}` 这样的形状才能自动建预警、自动跑对照回测、
+     * 自动让账本记住"当时说什么条件下我会认错"。
+     */
+    public static final String PM_INVALIDATION = "pm_invalidation";
 
     // ── Assumption extraction ───────────────────────────
     public static final String ASSUMPTIONS = "assumptions";
@@ -109,6 +139,8 @@ public final class KEY {
     public static final String LLM_PM_POSITION = "llm_pm_position";
     public static final String LLM_PM_RISK = "llm_pm_risk";
     public static final String LLM_PM_EXIT_PLAN = "llm_pm_exit_plan";
+    /** LLM 原始输出的失效条件（JSON 数组字符串）。 */
+    public static final String LLM_PM_INVALIDATION = "llm_pm_invalidation";
     public static final String LLM_PM_STOCKHOLDERS_PLAN = "llm_pm_stockholders_plan";
 
     // ── Plan structured fields (parsed from LLM output, used by Trader/PM) ──

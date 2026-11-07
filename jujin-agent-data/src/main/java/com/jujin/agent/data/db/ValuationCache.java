@@ -28,12 +28,12 @@ public final class ValuationCache extends JsonlCacheBase {
 
     private static final Logger LOG = LoggerFactory.getLogger(ValuationCache.class);
 
-    private final Path dir;
+    /** 落 `snapshot.db.valuation` —— 原 `market/valuation/<code>.jsonl` 已退役。 */
+    private final PayloadStore store;
 
-    @Inject
-    public ValuationCache(@Inject("appDir") Path baseDir) {
-        this.dir = baseDir.resolve(StoragePaths.MARKET_VALUATION);
-        try { Files.createDirectories(dir); } catch (IOException ignored) {}
+    @com.jujin.freeway.ioc.annotation.Inject
+    public ValuationCache(PayloadStore store) {
+        this.store = store;
     }
 
     /** 写入一批日估值（同日重复写=覆盖语义由读取侧去重）。 */
@@ -49,7 +49,7 @@ public final class ValuationCache extends JsonlCacheBase {
             appendNum(sb, "totalMcap", r.totalMcap());
             sb.append("}\n");
         }
-        appendAsync(file(code), sb.toString());
+        store.appendLines("valuation", code, sb.toString());
     }
 
     private static void appendNum(StringBuilder sb, String key, BigDecimal v) {
@@ -60,13 +60,11 @@ public final class ValuationCache extends JsonlCacheBase {
     /** 截至 asOf 的估值序列（升序）。 */
     public List<ValuationRecord> query(String code, LocalDate asOf) {
         var out = new ArrayList<ValuationRecord>();
-        Path f = file(code);
-        if (!Files.exists(f)) return out;
-        try (var lines = Files.lines(f)) {
-            var it = lines.iterator();
-            while (it.hasNext()) {
-                String line = it.next().strip();
-                if (line.isBlank()) continue;
+        var rows = store.all("valuation", code);
+        if (rows.isEmpty()) return out;
+        {
+            for (var row : rows) {
+                String line = row.payload();
                 try {
                     JsonObject obj = JsonUtils.parseObject(line);
                     if (obj == null) continue;
@@ -79,17 +77,14 @@ public final class ValuationCache extends JsonlCacheBase {
                         bd(obj, "pcfOcfTtm"), bd(obj, "totalMcap")));
                 } catch (Exception ignored) {}
             }
-        } catch (IOException e) {
-            LOG.warn("ValuationCache query failed for {}: {}", code, e.getMessage());
         }
         out.sort((a, b) -> a.date().compareTo(b.date()));
         return out;
     }
 
-    /** 本地最新采集日期（增量采集用）。 */
+    /** 最新日期（新鲜度判定）。 */
     public Optional<LocalDate> latestDate(String code) {
-        var rows = query(code, LocalDate.now());
-        return rows.isEmpty() ? Optional.empty() : Optional.of(rows.get(rows.size() - 1).date());
+        return store.latest("valuation", code);
     }
 
     private static BigDecimal bd(JsonObject obj, String key) {
@@ -101,5 +96,4 @@ public final class ValuationCache extends JsonlCacheBase {
                                   BigDecimal psTtm, BigDecimal pcfOcfTtm,
                                   BigDecimal totalMcap) {}
 
-    private Path file(String code) { return dir.resolve(code + ".jsonl"); }
 }

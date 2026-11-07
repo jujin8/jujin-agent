@@ -1,0 +1,114 @@
+package com.jujin.agent.cli;
+
+import java.util.Locale;
+import java.util.Map;
+
+/**
+ * **事件 → 屏幕行**（纯函数，可单测）。
+ *
+ * <h2>字段名以真实协议为准</h2>
+ * 第一版按"想当然"的字段写（`name` / `text` / `toolCount`），实际协议是
+ * `tool` / **`model_delta{text}`** / `toolCalls` —— 结果工具名显示成 `?`、正文一行都没有。
+ * 现在每个 case 都对着 `EventProtocol.dataOf` 与真实 SSE 抓包核对过。
+ *
+ * <h2>一条行 = 一个动作</h2>
+ * 正文是**逐 token 流式**（`model_delta`），所以行分两种：{@code INLINE}（不换行、直接续写）
+ * 与 {@code LINE}（换行输出）。渲染器只负责判定，换行由宿主决定。
+ */
+public final class TuiRenderer {
+
+    private TuiRenderer() {}
+
+    /** 一行：{@code inline=true} 表示"接着上一条写，不换行"。 */
+    public record Line(String text, boolean inline) {}
+
+    public record Rendered(java.util.List<Line> lines) {
+        public java.util.List<String> texts() {
+            return lines.stream().map(Line::text).toList();
+        }
+    }
+
+    private static Rendered line(String s) { return new Rendered(java.util.List.of(new Line(s, false))); }
+    private static Rendered inline(String s) { return new Rendered(java.util.List.of(new Line(s, true))); }
+    private static final Rendered NOTHING = new Rendered(java.util.List.of());
+
+    public static Rendered render(SessionEventClient.Frame f) {
+        if (f == null || f.type() == null) return NOTHING;
+        var data = f.data();
+        switch (f.type()) {
+            case "turn_state" -> { return NOTHING; }        // 内部状态机，不占屏
+            case "turn_started" -> {
+                // 只有第 1 轮值得提示"思考中"；后续轮是工具循环，打出来只是刷屏
+                long turn = num(data, "turn");
+                return turn <= 1 ? line("⏺ 思考中…") : NOTHING;
+            }
+            case "model_delta" -> {
+                String t = str(data, "text");
+                return t == null || t.isEmpty() ? NOTHING : inline(t);   // 流式续写
+            }
+            case "model_responded" -> { return NOTHING; }   // 只要元信息，正文在 delta 里
+            case "tool_started" -> {
+                String tool = strOr(data, "tool", "?");
+                return line("⚙ " + tool);
+            }
+            case "tool_finished" -> {
+                boolean ok = !Boolean.FALSE.equals(data == null ? null : data.get("ok"));
+                String tool = strOr(data, "tool", "");
+                long ms = num(data, "elapsedMs");
+                if (ok) {
+                    return line("   ✓" + (tool.isBlank() ? "" : " " + tool)
+                        + (ms > 0 ? String.format(Locale.ROOT, " %.1fs", ms / 1000.0) : ""));
+                }
+                return line("   ✗ " + (tool.isBlank() ? "" : tool + " ")
+                    + "失败：" + oneLine(strOr(data, "error", "未知原因")));
+            }
+            case "finished", "turn_finished" -> {
+                int tools = (int) num(data, "toolCalls");
+                int turns = (int) num(data, "turns");
+                int fails = (int) num(data, "toolFailures");
+                String reason = strOr(data, "reason", "");
+                var sb = new StringBuilder("─ 本轮");
+                if (turns > 0) sb.append(' ').append(turns).append(" 轮");
+                if (tools > 0) sb.append(" · ").append(tools).append(" 次工具");
+                if (fails > 0) sb.append(" · 失败 ").append(fails);
+                // 只有异常结束才显示原因：STOP / MODEL_DONE 都是正常收尾，占屏反而像出错
+                boolean normal = reason.isBlank() || "STOP".equals(reason) || "MODEL_DONE".equals(reason);
+                if (!normal) sb.append(" · ").append(reason);
+                return line(sb.toString());
+            }
+            case "resync" -> {
+                // 补齐 0 条 = 没有真的丢失，不必占屏（每次新订阅都可能来一帧）
+                long n = num(data, "count");
+                return n > 0 ? line("⟳ 连接重建，已补齐 " + n + " 条事件") : NOTHING;
+            }
+            case "message" -> {
+                if ("user".equals(str(data, "role"))) return NOTHING;    // 本轮刚打过
+                String t = str(data, "text");
+                return t == null || t.isBlank() ? NOTHING : line("\n▸ " + t.strip());
+            }
+            default -> { return NOTHING; }   // 未知类型不打印：宁可少显示，不要刷屏
+        }
+    }
+
+    private static String oneLine(String s) {
+        String t = s.replaceAll("\\s+", " ").strip();
+        return t.length() <= 60 ? t : t.substring(0, 60) + "…";
+    }
+
+    private static String str(Map<String, Object> d, String k) {
+        Object v = d == null ? null : d.get(k);
+        return v == null ? null : String.valueOf(v);
+    }
+
+    private static String strOr(Map<String, Object> d, String k, String def) {
+        String v = str(d, k);
+        return v == null || v.isBlank() ? def : v;
+    }
+
+    private static long num(Map<String, Object> d, String k) {
+        Object v = d == null ? null : d.get(k);
+        if (v instanceof Number n) return n.longValue();
+        try { return v == null ? 0 : (long) Double.parseDouble(String.valueOf(v)); }
+        catch (RuntimeException e) { return 0; }
+    }
+}

@@ -10,53 +10,26 @@
     </parent>
     <artifactId>jujin-agent-cli</artifactId>
     <name>jujin-agent :: CLI</name>
-    <description>CLI for jujin-agent — terminal stock analysis tool</description>
+    <description>终端客户端库（TUI 的传输层）—— 会话事件流客户端与后端配置</description>
 
     <dependencies>
-        <dependency>
-            <groupId>info.picocli</groupId>
-            <artifactId>picocli</artifactId>
-            <version>4.7.6</version>
-        </dependency>
         <dependency>
             <groupId>com.jujin8.freeway</groupId>
             <artifactId>freeway-commons</artifactId>
         </dependency>
+        <!-- TUI 行编辑/补全/历史（离线仓库已有 3.30.9） -->
+        <dependency>
+            <groupId>org.jline</groupId>
+            <artifactId>jline</artifactId>
+            <version>3.30.9</version>
+        </dependency>
+        <dependency>
+            <groupId>org.junit.jupiter</groupId>
+            <artifactId>junit-jupiter</artifactId>
+            <scope>test</scope>
+        </dependency>
     </dependencies>
 
-    <build>
-        <plugins>
-            <plugin>
-                <groupId>org.apache.maven.plugins</groupId>
-                <artifactId>maven-jar-plugin</artifactId>
-                <version>3.4.2</version>
-                <configuration>
-                    <archive>
-                        <manifest>
-                            <mainClass>com.jujin.agent.cli.Fa</mainClass>
-                        </manifest>
-                    </archive>
-                </configuration>
-            </plugin>
-            <plugin>
-                <groupId>org.apache.maven.plugins</groupId>
-                <artifactId>maven-shade-plugin</artifactId>
-                <version>3.6.0</version>
-                <executions>
-                    <execution>
-                        <phase>package</phase>
-                        <goals><goal>shade</goal></goals>
-                        <configuration>
-                            <createDependencyReducedPom>false</createDependencyReducedPom>
-                            <transformers>
-                                <transformer implementation="org.apache.maven.plugins.shade.resource.ManifestResourceTransformer">
-                                    <mainClass>com.jujin.agent.cli.Fa</mainClass>
-                                </transformer>
-                            </transformers>
-                        </configuration>
-                    </execution>
-                </executions>
-            </plugin>
-        </plugins>
-    </build>
+    <!-- 无 <build>：本模块当前是**库**（TUI 的传输层），不含入口。
+         TUI 实现时再加自己的 mainClass 与打包（届时是 tui 而非 fa）。 -->
 </project>

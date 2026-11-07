@@ -55,10 +55,15 @@ public final class SectorHeatService {
     private final ConcurrentHashMap<String, Double> heatFactorCacheAsOf = new ConcurrentHashMap<>();
     private static final int ASOF_WINDOW_DAYS = 40;
 
+    /** 板块快照来源（2026-11-06 起是 `snapshot.db.sector_snapshot`，不再扫文件）。 */
+    private final com.jujin.agent.data.db.SectorCache sectorCache;
+
     @Inject
-    public SectorHeatService(@Inject("appDir") Path baseDir,
+    public SectorHeatService(@Inject("dataDir") Path baseDir,
                               StockInfoIndex stockInfoIndex,
-                              StockInfoEnricher stockInfoEnricher) {
+                              StockInfoEnricher stockInfoEnricher,
+                              com.jujin.agent.data.db.SectorCache sectorCache) {
+        this.sectorCache = sectorCache;
         this.marketDir = baseDir.resolve(StoragePaths.MARKET_SECTORS);
         this.infoFile = baseDir.resolve(StoragePaths.MARKET_STOCK_INFO);
         this.stockInfoIndex = stockInfoIndex;
@@ -226,57 +231,28 @@ public final class SectorHeatService {
         LOG.info("SectorHeatService unfrozen");
     }
 
+    /**
+     * 加载板块热度底表：每个 (source, type) 取**最新一天**的快照，选日期最新且条目最多的那组。
+     *
+     * <p>原实现扫 `market/sectors/*.jsonl`；2026-11-06 起数据在 `snapshot.db.sector_snapshot`，
+     * 这里改成按 (source,type) 查最新一天 —— 语义不变（最新且最全的那一组），成本更低。
+     */
     private Map<String, SectorEntry> loadHeat() {
-        if (heatCache != null
-            && heatCacheSignature != null
-            && heatCacheSignature.equals(currentSectorSignature())) {
-            return heatCache;
-        }
+        if (sectorCache == null) return Map.of();
         Map<String, SectorEntry> best = Map.of();
         LocalDate bestDate = null;
-
-        var dir = marketDir.toFile();
-        if (!dir.exists() || !dir.isDirectory()) {
-            LOG.warn("Sector dir not found: {}", marketDir);
-            return best;
-        }
-
-        var files = dir.listFiles((d, n) -> n.endsWith(".jsonl"));
-        if (files == null || files.length == 0) {
-            LOG.warn("No sector files found in {}", marketDir);
-            return best;
-        }
-        LOG.debug("Loading sector heat from {} files", files.length);
-
-        for (var f : files) {
-            try {
-                var lines = Files.readAllLines(f.toPath());
-                LOG.debug("  file {}: {} lines", f.getName(), lines.size());
-                if (lines.isEmpty()) continue;
-                var last = lines.get(lines.size() - 1).strip();
-                if (last.isBlank()) continue;
-
-                var obj = JsonUtils.parseObject(last);
-                var dateStr = obj.getString("date");
-                if (dateStr == null) continue;
-                var date = LocalDate.parse(dateStr);
-
-                var snapshot = obj.getArray("snapshot");
-                LOG.debug("  snapshot entries: {}", snapshot != null ? snapshot.size() : "null");
-                if (snapshot == null || snapshot.isEmpty()) continue;
-
-                var parsed = parseSnapshot(snapshot);
-                LOG.debug("  {} sectors from {} (date={})", parsed.size(), f.getName(), date);
-                // 选日期最新且条目最多的
-                if (bestDate == null || date.isAfter(bestDate) || (date.equals(bestDate) && parsed.size() > best.size())) {
-                    best = parsed;
-                    bestDate = date;
-                }
-            } catch (Exception e) {
-                LOG.warn("Failed to load sector file {}: {}", f.getName(), e.getMessage());
+        for (var pair : sectorCache.distinctSources()) {
+            var days = sectorCache.query(pair[0], pair[1], null, null);   // 日期降序
+            if (days.isEmpty()) continue;
+            var day = days.get(0);                                        // 最新一天
+            if (day.sectors().isEmpty()) continue;
+            var parsed = toEntries(day.sectors());
+            if (bestDate == null || day.date().isAfter(bestDate)
+                || (day.date().equals(bestDate) && parsed.size() > best.size())) {
+                best = parsed;
+                bestDate = day.date();
             }
         }
-
         if (!best.isEmpty()) {
             synchronized (this) {
                 if (bestDate != null && (heatDate == null || !heatDate.isAfter(bestDate))) {
@@ -285,11 +261,24 @@ public final class SectorHeatService {
                     heatCacheSignature = currentSectorSignature();
                 }
             }
-            LOG.debug("Sector heat loaded: {} sectors from {}", best.size(), bestDate);
         } else {
-            LOG.warn("Sector heat NOT loaded - no data found");
+            LOG.warn("Sector heat NOT loaded - sector_snapshot 为空");
         }
         return heatCache != null ? heatCache : Map.of();
+    }
+
+    /** 库里的板块条目 → 热度底表（rankPercentile 按涨跌幅排名折算）。 */
+    private Map<String, SectorEntry> toEntries(List<com.jujin.agent.data.db.SectorCache.SectorEntry> list) {
+        var sorted = new ArrayList<>(list);
+        sorted.sort((a, b) -> Double.compare(b.changePct(), a.changePct()));
+        int n = sorted.size();
+        var map = new LinkedHashMap<String, SectorEntry>();
+        for (int i = 0; i < n; i++) {
+            var e = sorted.get(i);
+            double pct = n <= 1 ? 1.0 : 1.0 - (double) i / (n - 1);   // 第 1 名 = 1.0
+            map.put(e.name(), new SectorEntry(e.name(), e.changePct(), pct, e.leader()));
+        }
+        return map;
     }
 
     /** 板块目录文件签名 — 仅 stat，不读内容；文件增删/变化时返回不同值。 */
@@ -381,19 +370,9 @@ public final class SectorHeatService {
         return -1;
     }
 
+    /** 板块数据签名 —— 改从库取（行数 + 最新日期），库更新即刻反映。 */
     private String currentSectorSignature() {
-        var dir = marketDir.toFile();
-        if (!dir.exists() || !dir.isDirectory()) return "";
-        var files = dir.listFiles((d, n) -> n.endsWith(".jsonl"));
-        if (files == null || files.length == 0) return "";
-        Arrays.sort(files, Comparator.comparing(java.io.File::getName));
-        var sb = new StringBuilder(files.length * 48);
-        for (var f : files) {
-            sb.append(f.getName()).append(':')
-              .append(f.length()).append(':')
-              .append(f.lastModified()).append(';');
-        }
-        return sb.toString();
+        return sectorCache == null ? "" : sectorCache.signature();
     }
 
     private Map<String, SectorEntry> parseSnapshot(JsonArray snapshot) {

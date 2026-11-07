@@ -28,12 +28,12 @@ public final class FundFlowCache extends JsonlCacheBase {
 
     private static final Logger LOG = LoggerFactory.getLogger(FundFlowCache.class);
 
-    private final Path dir;
+    /** 落 `snapshot.db.fundflow` —— 原 `market/fundflow/<code>.jsonl` 已退役。 */
+    private final PayloadStore store;
 
     @com.jujin.freeway.ioc.annotation.Inject
-    public FundFlowCache(@com.jujin.freeway.ioc.annotation.Inject("appDir") Path baseDir) {
-        this.dir = baseDir.resolve(StoragePaths.MARKET_FUNDFLOW);
-        try { Files.createDirectories(dir); } catch (IOException ignored) {}
+    public FundFlowCache(PayloadStore store) {
+        this.store = store;
     }
 
     /** Append fund flow data for a stock on a specific date. */
@@ -42,55 +42,27 @@ public final class FundFlowCache extends JsonlCacheBase {
 
         String line = "{\"date\":\"" + date + "\",\"content\":\""
             + DataUtils.escapeJson(content) + "\"}\n";
-        appendAsync(file(code), line);
+        store.upsert("fundflow", code, PayloadStore.dateOf(line), line);
     }
 
-    /** Earliest fund flow date. Empty if no cache file. */
+    /** 最早日期。 */
     public Optional<LocalDate> earliestDate(String code) {
-        Path f = file(code);
-        if (!Files.exists(f)) return Optional.empty();
-        try {
-            for (String line : Files.readAllLines(f)) {
-                line = line.strip();
-                if (line.isBlank()) continue;
-                JsonObject obj = JsonUtils.parseObject(line);
-                String ds = obj.getString("date");
-                if (ds != null) return Optional.of(LocalDate.parse(ds));
-            }
-        } catch (Exception ignored) {}
-        return Optional.empty();
+        return store.earliest("fundflow", code);
     }
 
-    /** Latest fund flow date（文件按日期追加，只读尾行）。Empty if no cache file. */
+    /** 最新日期（新鲜度判定）。 */
     public Optional<LocalDate> latestDate(String code) {
-        Path f = file(code);
-        if (!Files.exists(f)) return Optional.empty();
-        try (var lines = Files.lines(f)) {
-            String last = null;
-            var it = lines.iterator();
-            while (it.hasNext()) {
-                String line = it.next().strip();
-                if (!line.isBlank()) last = line;
-            }
-            if (last != null) {
-                JsonObject obj = JsonUtils.parseObject(last);
-                String ds = obj.getString("date");
-                if (ds != null) return Optional.of(LocalDate.parse(ds));
-            }
-        } catch (Exception ignored) {}
-        return Optional.empty();
+        return store.latest("fundflow", code);
     }
 
     /** Query fund flow data as-of a specific date. */
     public List<String> query(String code, LocalDate asOf) {
         var results = new ArrayList<String>();
-        Path f = file(code);
-        if (!Files.exists(f)) return results;
-        try (var lines = Files.lines(f)) {
-            var it = lines.iterator();
-            while (it.hasNext()) {
-                String line = it.next().strip();
-                if (line.isBlank()) continue;
+        var rows = store.all("fundflow", code);
+        if (rows.isEmpty()) return results;
+        {
+            for (var row : rows) {
+                String line = row.payload();
                 try {
                     JsonObject obj = JsonUtils.parseObject(line);
                     String ds = obj.getString("date");
@@ -98,8 +70,6 @@ public final class FundFlowCache extends JsonlCacheBase {
                         results.add(obj.getString("content"));
                 } catch (Exception ignored) {}
             }
-        } catch (IOException e) {
-            LOG.warn("FundFlowCache query failed for {}: {}", code, e.getMessage());
         }
         return results;
     }
@@ -112,13 +82,11 @@ public final class FundFlowCache extends JsonlCacheBase {
      */
     public List<DatedLine> queryAll(String code) {
         var results = new ArrayList<DatedLine>();
-        Path f = file(code);
-        if (!Files.exists(f)) return results;
-        try (var lines = Files.lines(f)) {
-            var it = lines.iterator();
-            while (it.hasNext()) {
-                String line = it.next().strip();
-                if (line.isBlank()) continue;
+        var rows = store.all("fundflow", code);
+        if (rows.isEmpty()) return results;
+        {
+            for (var row : rows) {
+                String line = row.payload();
                 try {
                     JsonObject obj = JsonUtils.parseObject(line);
                     String ds = obj.getString("date");
@@ -127,13 +95,10 @@ public final class FundFlowCache extends JsonlCacheBase {
                     }
                 } catch (Exception ignored) {}
             }
-        } catch (IOException e) {
-            LOG.warn("FundFlowCache queryAll failed for {}: {}", code, e.getMessage());
         }
         // 稳定排序：文件按天追加基本有序，防御乱序（同日期保持原序）
         results.sort(java.util.Comparator.comparing(DatedLine::date));
         return results;
     }
 
-    private Path file(String code) { return dir.resolve(code + ".jsonl"); }
 }

@@ -82,16 +82,16 @@ public final class AnalystFundamentals extends AnalystPreSearch {
             requireStore(session, store).query(session, dataSpecs().get(0)), code);
         if (!finItems.isEmpty()) {
             context.append("=== 基本面数据 ===\n");
-            for (var item : finItems)
-                context.append(item.toFormattedText()).append("\n\n");
+            for (var item : budget(finItems))
+                context.append(formatItem(item)).append("\n\n");
         }
 
         var ctxItems = filterByCode(
             requireStore(session, store).query(session, dataSpecs().get(1)), code);
         if (!ctxItems.isEmpty()) {
             context.append("=== 行业/市场环境 ===\n");
-            for (var item : ctxItems)
-                context.append(item.toFormattedText()).append("\n\n");
+            for (var item : budget(ctxItems))
+                context.append(formatItem(item)).append("\n\n");
         }
 
         return context.toString();

@@ -63,12 +63,18 @@ public final class KlineStore {
 
     /** K-line period, used as filename suffix. */
     public enum Period {
-        DAILY(""),
-        WEEKLY("_W"),
-        MONTHLY("_M");
+        DAILY("", "D"),
+        WEEKLY("_W", "W"),
+        MONTHLY("_M", "M");
 
+        /** 旧 .bin 文件名后缀（只剩导入工具用）。 */
         final String suffix;
-        Period(String s) { suffix = s; }
+        /** SQLite `bars.period` 取值 —— 存储里的语义编码，不再是文件名后缀。 */
+        final String code;
+
+        Period(String suffix, String code) { this.suffix = suffix; this.code = code; }
+
+        public String code() { return code; }
     }
 
     /** 指数 K 线子目录 — 指数与股票严格分离，指数只作收益基准，不进交易宇宙。 */
@@ -86,9 +92,42 @@ public final class KlineStore {
      * 复权因子存储按引用注入 — 与写侧（TencentFq 适配器/回填）共享同一实例。
      * 此前自建第二实例会使先读结果永久缓存，保存因子后仍按未复权读出（P0）。
      */
-    public KlineStore(@Inject("appDir") Path baseDir, AdjFactorStore adjFactorStore) {
+    /** SQLite 存储（quote.db.bars）—— 2026-11-06 起是唯一实现；.bin 只剩导入/诊断用途。 */
+    private final QuoteBars bars;
+
+    /**
+     * 自足构造（测试/工具）：在 dataDir 下自建 {@code quote.db} 并迁移建表。
+     *
+     * <p>生产走容器注入（{@code PublicDatabases} 统一持有连接池）；
+     * 这条只为"不想搭一整套容器"的调用方留，语义与生产一致（同一个库、同一套 schema）。
+     */
+    public KlineStore(Path baseDir, AdjFactorStore adjFactorStore) {
         this.baseDir = baseDir.resolve(StoragePaths.MARKET_KLINE);
         this.adjFactorStore = adjFactorStore;
+        Path file = baseDir.resolve(StoragePaths.DB_QUOTE);
+        try {
+            java.nio.file.Files.createDirectories(file.getParent());
+        } catch (java.io.IOException ignored) { }
+        var db = com.jujin.freeway.db.Database.create(com.jujin.freeway.db.PoolConfig.defaults(
+            StoragePaths.sqliteUrl(file), StoragePaths.SQLITE_USER, ""));
+        this.bars = new QuoteBars(db);
+    }
+
+    @Inject
+    public KlineStore(@Inject("dataDir") Path baseDir, AdjFactorStore adjFactorStore,
+                      QuoteBars bars) {
+        this.baseDir = baseDir.resolve(StoragePaths.MARKET_KLINE);
+        this.adjFactorStore = adjFactorStore;
+        this.bars = bars;
+    }
+
+    /** 取存储实现（测试/工具用；生产由容器注入）。 */
+    QuoteBars barsOrThrow() {
+        if (bars == null) {
+            throw new IllegalStateException(
+                "KlineStore 未绑定 QuoteBars —— 生产路径必须走 SQLite（quote.db.bars）");
+        }
+        return bars;
     }
 
     /** Simple K-line bar record used for I/O. Includes amount. */
@@ -131,6 +170,21 @@ public final class KlineStore {
     }
 
     private List<KLineBar> query(String code, Market market, Period period,
+                                 LocalDate from, LocalDate to, boolean index, boolean raw) {
+        // 2026-11-06：改读 SQLite（quote.db.bars）。原 .bin 二分读逻辑整段退役 ——
+        // 两种存储形状不同，必须**整段替换**而不是"顺带兼容"，否则又是一份重复真相。
+        List<KLineBar> result = barsOrThrow().query(code, market, period.code(),
+            from, to, index);
+        if (result.isEmpty()) return List.of();
+        // 方案 A：CN 普通股按累计复权因子转前复权（存储为真实价）
+        if (!raw && !index && market == Market.CN) {
+            result = adjForward(code, result);
+        }
+        return List.copyOf(result);
+    }
+
+    /** 旧二进制实现（保留仅为对照与 .bin 导入；生产路径不再调用）。 */
+    private List<KLineBar> queryLegacyBinary(String code, Market market, Period period,
                                  LocalDate from, LocalDate to, boolean index, boolean raw) {
         Path file = filePath(code, market, period, index);
         if (!Files.exists(file)) return List.of();
@@ -240,6 +294,10 @@ public final class KlineStore {
 
     /** 获取最新 K 线日期。只读取文件尾部 4 字节。 */
     public Optional<LocalDate> latestDate(String code, Market market, Period period) {
+        return barsOrThrow().latest(code, market, period.code(), false);
+    }
+
+    private Optional<LocalDate> latestDateLegacy(String code, Market market, Period period) {
         Path file = filePath(code, market, period);
         if (!Files.exists(file)) return Optional.empty();
         try (var ch = FileChannel.open(file, StandardOpenOption.READ)) {
@@ -256,6 +314,10 @@ public final class KlineStore {
 
     /** 获取某股票 K 线记录数（仅读文件大小，不加载数据）。 */
     public int recordCount(String code, Market market, Period period) {
+        return (int) barsOrThrow().count(code, market, period.code());
+    }
+
+    private int recordCountLegacy(String code, Market market, Period period) {
         Path file = filePath(code, market, period);
         if (!Files.exists(file)) return 0;
         try (var ch = FileChannel.open(file, StandardOpenOption.READ)) {
@@ -268,6 +330,13 @@ public final class KlineStore {
 
     /** Get earliest date for a stock (default period = DAILY). */
     public Optional<LocalDate> earliestDate(String code, Market market, Period period) {
+        // **必须走库**：旧实现读二进制文件，迁移到 SQLite 后文件不存在 → 恒返回 empty，
+        // 而预计算的准入判断是 `earliest.isEmpty() → 跳过`，于是"5,561 只全部被滤掉、0 行因子"
+        // （且日志只显示 100% 进度，看不出任何异常）。
+        return barsOrThrow().earliest(code, market, period.code(), false);
+    }
+
+    private Optional<LocalDate> earliestDateLegacy(String code, Market market, Period period) {
         Path file = filePath(code, market, period);
         if (!Files.exists(file)) return Optional.empty();
         try (var ch = FileChannel.open(file, StandardOpenOption.READ)) {
@@ -318,6 +387,10 @@ public final class KlineStore {
     }
 
     public long count(String code, Market market, Period period) {
+        return barsOrThrow().count(code, market, period.code());
+    }
+
+    private long countLegacy(String code, Market market, Period period) {
         Path file = filePath(code, market, period);
         if (!Files.exists(file)) return 0;
         try (var ch = FileChannel.open(file, StandardOpenOption.READ)) {
@@ -358,7 +431,31 @@ public final class KlineStore {
         return upsert(bars, code, market, period, true);
     }
 
-    private int upsert(List<? extends KLineBar> bars, String code, Market market, Period period,
+    private int upsert(List<? extends KLineBar> barsIn, String code, Market market, Period period,
+                       boolean index) {
+        if (barsIn == null || barsIn.isEmpty()) return 0;
+        // **校验必须留在写路径上**：这些闸门原本嵌在二进制写逻辑里，换存储时要显式搬过来，
+        // 否则"换成 SQLite"会静默放开成交量上限与假期脏数据（KlineStoreTest 抓到的）。
+        var incoming = dedupSorted(sanitize(barsIn, code, market,
+            periodVolumeCap(index ? INDEX_MAX_VOLUME
+                    : (market == Market.CN ? CN_MAX_VOLUME : US_HK_MAX_VOLUME), period)));
+        if (incoming.isEmpty()) return 0;
+        // **成交量单位归一（2026-11-06）**：主板/创业板上游返回「手」，科创板部分行返回「股」。
+        // 单位混用会让跨板块的量比/均量、以及任何 volume 口径的因子错 100 倍。
+        // 判据用 `amt`（成交额，元）反推：amt/(v×均价) ≈ 100 → 手；≈ 1 → 股（需 ÷100）。
+        // 这是**确定性判定**，不是邻域中位数那种启发式（历史 KLineVolumeFix 的做法）。
+        List<KLineBar> normalized = normalizeVolumeUnit(incoming);
+        if (normalized.isEmpty()) return 0;
+
+        // 2026-11-06：写进 SQLite（主键去重 = 幂等），不再整文件重写。
+        // **返回值沿用原契约**：返回该 (code, period) 合并后的总条数，不是本次写入条数 ——
+        // 采集链按总数判断"这只票到底有多少根"，改成写入数会静默改变上游统计口径。
+        barsOrThrow().upsert(normalized, code, market, period.code(), index);
+        return (int) barsOrThrow().count(code, market, period.code(), index);
+    }
+
+    /** 旧二进制实现（保留仅为 .bin 导入工具与对照测试）。 */
+    private int upsertLegacy(List<? extends KLineBar> bars, String code, Market market, Period period,
                        boolean index) {
         if (bars.isEmpty()) return 0;
         Path file = filePath(code, market, period, index);
@@ -427,6 +524,39 @@ public final class KlineStore {
     }
 
     /** 按日期排序 + 去重（同日期保留传入列表中靠后的）。 */
+
+    /**
+     * 把成交量统一成「手」。
+     *
+     * <p>规则：同时有量（v>0）和成交额（amt>0）时，算 `r = amt / (v × 均价)`。
+     * `r ≈ 100` → 已经是手，保留；`r ≈ 1` → 是股，÷100。
+     * 其它情况（r 既不接近 1 也不接近 100）**不动** —— 宁可留着异常让人查，
+     * 也不要静默按猜测改数字。
+     */
+    private List<KLineBar> normalizeVolumeUnit(List<? extends KLineBar> bars) {
+        int fixed = 0;
+        var out = new ArrayList<KLineBar>(bars.size());
+        for (KLineBar b : bars) {
+            long v = b.volume();
+            double amt = b.amount() == null ? 0 : b.amount().doubleValue();
+            double mid = (b.high().doubleValue() + b.low().doubleValue()) / 2.0;
+            if (v > 0 && amt > 0 && mid > 0) {
+                double r = amt / (v * mid);
+                if (r > 0.5 && r < 2.0) {                 // 量以「股」计 → 换成「手」
+                    out.add(new Bar(b.date(), b.open(), b.high(), b.low(), b.close(),
+                        v / 100, b.amount()));
+                    fixed++;
+                    continue;
+                }
+            }
+            out.add(b);
+        }
+        if (fixed > 0) {
+            LOG.info("成交量单位归一：{} 根由「股」转「手」", fixed);
+        }
+        return out;
+    }
+
     private static List<KLineBar> dedupSorted(List<? extends KLineBar> bars) {
         var map = new TreeMap<LocalDate, KLineBar>();
         for (var b : bars) map.put(b.date(), b);

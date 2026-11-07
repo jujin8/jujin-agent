@@ -240,6 +240,11 @@ public final class DebateNeutral {
           "llm_neutral_confidence": "high|medium|low",
           "llm_neutral_advice": "<一句话给投资经理的建议 in Chinese>"
         }
-        """.formatted(label) + PromptRules.JSON_OUT;
+        """.formatted(label) + PromptRules.JSON_OUT
+            + PromptRules.limits("llm_neutral_agreement <=120 chars",
+                "llm_neutral_disagreement <=160 chars",
+                "llm_neutral_bull_strongest <=80 chars",
+                "llm_neutral_bear_strongest <=80 chars",
+                "llm_neutral_advice <=80 chars", "llm_neutral_blind_spots <=3 items");
     }
 }

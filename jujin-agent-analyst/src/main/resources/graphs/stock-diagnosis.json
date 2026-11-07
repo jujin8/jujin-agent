@@ -126,6 +126,14 @@
       }
     },
     {
+      "id": "degraded_gate",
+      "type": "exclusive",
+      "title": "数据不足早停",
+      "meta": {
+        "phase": "dispatch"
+      }
+    },
+    {
       "id": "manager",
       "type": "activity",
       "title": "研报综合",
@@ -474,10 +482,6 @@
       "to": "quality_gate"
     },
     {
-      "from": "quality_gate",
-      "to": "manager"
-    },
-    {
       "from": "manager",
       "to": "assumptions"
     },
@@ -600,6 +604,22 @@
     {
       "from": "post_debate_join",
       "to": "mode_gate_2"
+    },
+    {
+      "from": "quality_gate",
+      "to": "degraded_gate"
+    },
+    {
+      "from": "degraded_gate",
+      "to": "manager",
+      "title": "数据可用",
+      "when": "quality_failure_count < 6"
+    },
+    {
+      "from": "degraded_gate",
+      "to": "pm",
+      "title": "数据不足早停",
+      "when": "quality_failure_count >= 6"
     }
   ]
 }

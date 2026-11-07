@@ -1,5 +1,7 @@
 package com.jujin.agent.data.db;
 
+import com.jujin.agent.data.StoragePaths;
+
 import com.jujin.agent.data.StoreFormat;
 import com.jujin.freeway.db.Database;
 import com.jujin.freeway.ioc.annotation.Inject;
@@ -41,8 +43,21 @@ import java.util.*;
  *   <li>{@code tech_indicators} — 技术指标（MACD/RSI/KDJ/Bollinger）</li>
  * </ul>
  *
- * <p>写入使用 {@code MERGE INTO ... KEY (code, as_of)}，相同主键自动覆盖，
+ * <p>写入使用方言无关 upsert（{@code INSERT … + dialect.upsertClause}，原为 H2 专有 {@code MERGE INTO}），相同主键自动覆盖，
  * 幂等安全。预计算完成后批量刷入，减少事务开销。
+
+ * <h2>所有权：预计算因子/技术指标写入（key = code + as_of），属**公开库**（fundamentals.db）</h2>
+ * 公开数据每天由采集/预计算链路补，所以它**不是只读**。真正的约束是三条：
+ * <ol>
+ *   <li><b>写者白名单</b>：只有采集链路（`DataCollector` / 适配器 / `SectorCollector` /
+ *       `MarginCollector` / `ValuationCollector`）与预计算链路（`FactorPrecomputeService`）
+ *       可以写；**账户链路**（诊断 / 账本 / 组合 / 报告 / 文档 / 工具）只读，
+ *       且只许通过**类型化 store** 访问，不得直接持有 `freeway.db.Database`</li>
+ *   <li><b>禁含 {@code account_id}</b>：一旦公开表出现账户列，说明账户维度漏进了公开层 ——
+ *       那条路走下去就是"每个账户一份行情"，RAG 语料被切碎</li>
+ *   <li><b>写入必须幂等</b>：带键 upsert 或整表快照重建。**无键追加会让重采堆重复行，
+ *       重采一次脏一次且不报错** —— 由 {@code PublicStoreIdempotencyTest} 钉住</li>
+ * </ol>
  */
 public final class PrecomputedFactorStore {
 
@@ -64,7 +79,7 @@ public final class PrecomputedFactorStore {
         CREATE TABLE IF NOT EXISTS precomputed_factors (
             code              VARCHAR(6)  NOT NULL,
             as_of             DATE        NOT NULL,
-            factors_json      CLOB        NOT NULL,
+            factors_json      TEXT        NOT NULL,
             available_count   INT         DEFAULT 0,
             computed_at       TIMESTAMP   DEFAULT CURRENT_TIMESTAMP,
             PRIMARY KEY (code, as_of)
@@ -74,7 +89,7 @@ public final class PrecomputedFactorStore {
         CREATE TABLE IF NOT EXISTS tech_indicators (
             code              VARCHAR(6)  NOT NULL,
             as_of             DATE        NOT NULL,
-            indicators_json   CLOB        NOT NULL,
+            indicators_json   TEXT        NOT NULL,
             computed_at       TIMESTAMP   DEFAULT CURRENT_TIMESTAMP,
             PRIMARY KEY (code, as_of)
         )""";
@@ -83,44 +98,41 @@ public final class PrecomputedFactorStore {
     // SQL 常量
     // ═══════════════════════════════════════════════════════════════
 
-    private static final String MERGE_FACTORS = """
-        MERGE INTO precomputed_factors (code, as_of, factors_json, available_count)
-        KEY (code, as_of)
-        VALUES (:code, :as_of, :factors_json, :available_count)""";
+    /**
+     * 方言无关 upsert（H2 MODE=MySQL → ON DUPLICATE KEY UPDATE；SQLite → ON CONFLICT … EXCLUDED）。
+     * 原 {@code MERGE INTO … KEY (…) VALUES (…)} 为 H2 专有语法，换库即失效。
+     */
+    private static String upsertFactorsSql(Database db) {
+        return "INSERT INTO precomputed_factors (code, as_of, factors_json, available_count) "
+            + "VALUES (:code, :as_of, :factors_json, :available_count)"
+            + db.dialect().upsertClause(List.of("code", "as_of"),
+                List.of("factors_json", "available_count"));
+    }
 
-    private static final String MERGE_TECH = """
-        MERGE INTO tech_indicators (code, as_of, indicators_json)
-        KEY (code, as_of)
-        VALUES (:code, :as_of, :indicators_json)""";
+    /** 同 {@link #upsertFactorsSql}，用于 tech_indicators。 */
+    private static String upsertTechSql(Database db) {
+        return "INSERT INTO tech_indicators (code, as_of, indicators_json) "
+            + "VALUES (:code, :as_of, :indicators_json)"
+            + db.dialect().upsertClause(List.of("code", "as_of"), List.of("indicators_json"));
+    }
 
     private static final String GET_FACTORS = """
-        SELECT CAST(factors_json AS VARCHAR) AS factors_json FROM precomputed_factors
+        SELECT factors_json FROM precomputed_factors
         WHERE code = :code AND as_of = :as_of""";
 
     private final Database db;
 
-    @Inject
+    /** 生产构造：强制落到 `factor.db`（分库后**不能**再用主库连接）。 */
+    @com.jujin.freeway.ioc.annotation.Inject
+    public PrecomputedFactorStore(PublicDatabases dbs) {
+        this(dbs.db(StoragePaths.DB_FACTOR));
+    }
+
     public PrecomputedFactorStore(Database db) {
         // 三库合并（方案 A）：预计算因子并入主库（DbModule 的 Database = fundamentals）
         this.db = db;
-        ensureTables();
     }
 
-    private void ensureTables() {
-        // 三库合并后：预计算/因子/技术指标表建在主库（fundamentals）
-        db.execute(DDL_FACTORS);
-        db.execute(DDL_TECH);
-        db.execute("CREATE INDEX IF NOT EXISTS idx_pcf_asof   ON precomputed_factors(as_of)");
-        db.execute("CREATE INDEX IF NOT EXISTS idx_pcf_code   ON precomputed_factors(code)");
-        db.execute("CREATE INDEX IF NOT EXISTS idx_ti_asof    ON tech_indicators(as_of)");
-        db.execute("CREATE INDEX IF NOT EXISTS idx_ti_code    ON tech_indicators(code)");
-        // 版本登记（app_meta 表）— schema 版本 + 数据语义版本落盘，
-        // 迭代升级时据此检测旧库并提示重建（POST /api/precompute/reset）
-        StoreFormat.ensureDbVersion(db, "schema:precomputed_factors", SCHEMA_VERSION);
-        StoreFormat.ensureDbVersion(db, "schema:tech_indicators", SCHEMA_VERSION);
-        StoreFormat.ensureDbVersion(db, "data:precomputed_factors", DATA_VERSION);
-        LOG.info("PrecomputedFactorStore tables ensured (schema v{}, data v{})", SCHEMA_VERSION, DATA_VERSION);
-    }
 
     // ═══════════════════════════════════════════════════════════════
     // 写入
@@ -130,7 +142,11 @@ public final class PrecomputedFactorStore {
     public void upsertFactors(String code, LocalDate asOf,
                                Map<String, Double> factors, int availableCount) {
         String json = serializeFactorMap(factors);
-        db.query(MERGE_FACTORS)
+        WriteGate.shared().write(() -> upsertFactorsLocked(code, asOf, json, availableCount));
+    }
+
+    private void upsertFactorsLocked(String code, LocalDate asOf, String json, int availableCount) {
+        db.query(upsertFactorsSql(db))
             .param("code", code)
             .param("as_of", asOf)
             .param("factors_json", json)
@@ -141,23 +157,24 @@ public final class PrecomputedFactorStore {
     /** 批量写入因子 — 预计算完成后批量刷入。使用 JDBC batch 加速。 */
     public void upsertFactorsBatch(List<FactorRow> rows) {
         if (rows.isEmpty()) return;
-        try {
-            db.batch(MERGE_FACTORS)
-                .named(rows.stream().map(r -> {
-                    Map<String, Object> m = new java.util.LinkedHashMap<>();
-                    m.put("code", r.code); m.put("as_of", r.asOf);
-                    m.put("factors_json", serializeFactorMap(r.factors));
-                    m.put("available_count", r.availableCount);
-                    return m;
-                }).toList())
-                .execute();
-        } catch (Exception e) {
-            LOG.error("batch upsert failed: {}", e.getMessage(), e);
-            // 回退到逐条写入
-            for (FactorRow r : rows) {
-                upsertFactors(r.code, r.asOf, r.factors, r.availableCount);
+        // 分块过闸：块间让出写权，避免长批量把短期写（版本键/单日快照）堵到分钟级
+        WriteGate.shared().writeChunked(rows, WriteGate.DEFAULT_CHUNK, chunk -> {
+            try {
+                db.batch(upsertFactorsSql(db))
+                    .named(chunk.stream().map(r -> {
+                        Map<String, Object> m = new java.util.LinkedHashMap<>();
+                        m.put("code", r.code); m.put("as_of", r.asOf);
+                        m.put("factors_json", serializeFactorMap(r.factors));
+                        m.put("available_count", r.availableCount);
+                        return m;
+                    }).toList())
+                    .execute();
+            } catch (Exception e) {
+                LOG.error("batch upsert failed ({} rows): {}", chunk.size(), e.getMessage(), e);
+                // 回退到逐条写入（同线程内重入写闸）
+                for (FactorRow r : chunk) upsertFactors(r.code, r.asOf, r.factors, r.availableCount);
             }
-        }
+        });
     }
 
     // ═══════════════════════════════════════════════════════════════
@@ -167,25 +184,30 @@ public final class PrecomputedFactorStore {
     /** 技术指标批量写入。幂等，相同主键覆盖。 */
     public void upsertTechBatch(List<TechRow> rows) {
         if (rows.isEmpty()) return;
-        try {
-            db.batch(MERGE_TECH)
-                .named(rows.stream().map(r -> {
-                    Map<String, Object> m = new java.util.LinkedHashMap<>();
-                    m.put("code", r.code); m.put("as_of", r.asOf);
-                    m.put("indicators_json", r.indicatorsJson);
-                    return m;
-                }).toList())
-                .execute();
-        } catch (Exception e) {
-            LOG.error("batch upsert tech failed: {}", e.getMessage(), e);
-            for (TechRow r : rows) upsertTech(r.code, r.asOf, r.indicatorsJson);
-        }
+        WriteGate.shared().writeChunked(rows, WriteGate.DEFAULT_CHUNK, chunk -> {
+            try {
+                db.batch(upsertTechSql(db))
+                    .named(chunk.stream().map(r -> {
+                        Map<String, Object> m = new java.util.LinkedHashMap<>();
+                        m.put("code", r.code); m.put("as_of", r.asOf);
+                        m.put("indicators_json", r.indicatorsJson);
+                        return m;
+                    }).toList())
+                    .execute();
+            } catch (Exception e) {
+                LOG.error("batch upsert tech failed ({} rows): {}", chunk.size(), e.getMessage(), e);
+                for (TechRow r : chunk) upsertTech(r.code, r.asOf, r.indicatorsJson);
+            }
+        });
     }
 
     /** 单行写入技术指标。 */
     public void upsertTech(String code, LocalDate asOf, String indicatorsJson) {
-        db.query("MERGE INTO tech_indicators (code, as_of, indicators_json) "
-            + "KEY (code, as_of) VALUES (:code, :as_of, :indicators_json)")
+        WriteGate.shared().write(() -> upsertTechLocked(code, asOf, indicatorsJson));
+    }
+
+    private void upsertTechLocked(String code, LocalDate asOf, String indicatorsJson) {
+        db.query(upsertTechSql(db))
             .param("code", code)
             .param("as_of", asOf)
             .param("indicators_json", indicatorsJson)
@@ -195,7 +217,7 @@ public final class PrecomputedFactorStore {
     /** 查询某日全部技术指标（回测读取用）。 */
     public Map<String, Map<String, Double>> getAllTechForDate(LocalDate asOf) {
         try {
-            var rows = db.query("SELECT code, CAST(indicators_json AS VARCHAR) AS indicatorsJson"
+            var rows = db.query("SELECT code, indicators_json AS indicatorsJson"
                 + " FROM tech_indicators WHERE as_of = :as_of")
                 .param("as_of", asOf)
                 .list(TechRowEntity.class);
@@ -247,7 +269,7 @@ public final class PrecomputedFactorStore {
     public Map<String, Map<String, Double>> getAllFactorsForDate(LocalDate asOf) {
         try {
             var rows = db.query(
-                "SELECT code, CAST(factors_json AS VARCHAR) AS factorsJson FROM precomputed_factors WHERE as_of = :as_of")
+                "SELECT code, factors_json AS factorsJson FROM precomputed_factors WHERE as_of = :as_of")
                 .param("as_of", asOf)
                 .list(FactorRowEntity.class);
             var result = new HashMap<String, Map<String, Double>>(rows.size());
@@ -300,7 +322,6 @@ public final class PrecomputedFactorStore {
     public void truncateAll() {
         db.execute("DROP TABLE IF EXISTS precomputed_factors");
         db.execute("DROP TABLE IF EXISTS tech_indicators");
-        ensureTables();
         LOG.info("Reset all precomputed tables");
     }
 

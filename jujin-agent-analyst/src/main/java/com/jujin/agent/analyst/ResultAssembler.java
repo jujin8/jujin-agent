@@ -60,12 +60,18 @@ public final class ResultAssembler {
         String riskField = ctx.<String>getOrDefault(KEY.PM_RISK, "");
         String exitPlanField = ctx.<String>getOrDefault(KEY.PM_EXIT_PLAN, "");
         String stockholdersPlanField = ctx.<String>getOrDefault(KEY.PM_STOCKHOLDERS_PLAN, "");
+        // 结构化失效条件 + 降级标记：两样都必须进结果 ——
+        // 只活在 ctx 里的话，出了这次运行就没了，下游（账本/预警/回测）用不上
+        String invalidation = ctx.<String>getOrDefault(KEY.PM_INVALIDATION, "[]");
+        boolean degraded = "true".equals(ctx.getOrDefault(KEY.DEGRADED, "false"));
+        String degradedReason = ctx.<String>getOrDefault(KEY.DEGRADED_REASON, "");
         return new DiagnosisResult(code, ctx.getAs(KEY.NAME), resultDate,
             dec, new BigDecimal(ctx.<String>getOrDefault(KEY.PM_CONFIDENCE, "50")),
             ctx.<String>getOrDefault(KEY.PM_REASONING, ""),
             reports, debateText, plan, trader, riskSummary, pos,
             riskField, exitPlanField, stockholdersPlanField,
-            ctx.<StockInfo>getAs(KEY.STOCK_INFO));
+            ctx.<StockInfo>getAs(KEY.STOCK_INFO),
+            invalidation, degraded, degradedReason);
     }
 
     // ── Debate / risk text builders ────────────────────────────

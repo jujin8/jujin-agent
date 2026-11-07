@@ -150,26 +150,63 @@ public final class HttpModule implements ModuleEx {
             // Portfolio execute + Memory reflect
             Route.post("/api/portfolio/execute", AnalysisOpsHandlers.PortfolioExecute.class),
             Route.post("/api/memory/{code}/reflect", AnalysisMemoryHandlers.MemoryReflect.class),
-            // Chat
+            // Chat —— 只有这两个真正调模型
             Route.post("/api/chat", ChatHandlers.SendMessage.class),
-            Route.get("/api/chat/history", ChatHandlers.GetHistory.class),
-            Route.delete("/api/chat/session", ChatHandlers.ClearSession.class));
+            // 提交即返回；进度走 /api/sessions/{id}/events
+            Route.post("/api/chat/async", ChatHandlers.SendMessageAsync.class));
 
         // ═══════════════════════════════════════════════════
         // 画像 / 指标 / 事件流 / 调度（不依赖 LLM）
         // ═══════════════════════════════════════════════════
         r.add(Route.get("/api/profile", ProfileHandlers.GetProfile.class));
         r.add(Route.put("/api/profile", ProfileHandlers.PutProfile.class));
-        r.add(Route.post("/api/profile/guidance/start", ProfileHandlers.StartGuidance.class));
-        r.add(Route.post("/api/profile/guidance/answer", ProfileHandlers.AnswerGuidance.class));
-        r.add(Route.post("/api/profile/guidance/confirm", ProfileHandlers.ConfirmProfile.class));
+        // 画像引导的 3 条路由已删除（多轮状态机退场）：画像改由 agent 的 setup_profile 写入。
+        // 保留 GET/PUT /api/profile 作为"直接读整条/整条覆盖"的低层接口。
         // Metrics
         r.add(Route.get("/api/metrics", MetricsHandler.class));
+        // LLM 用量与缓存命中（不依赖 LLM 配置 —— 没配时也应该返回"零请求"而不是 503）
+        r.add(Route.get("/api/metrics/llm", MetricsLlmHandler.class));
+        // 辩论收敛度（六个辩论节点是否在产生分歧）
+        r.add(Route.get("/api/metrics/debate", MetricsDebateHandler.class));
+        // 失效条件种类分布（决定后续建静态预警还是让 agent 定期复查）
+        r.add(Route.get("/api/metrics/invalidation", MetricsInvalidationHandler.class));
+        // 维护入口（幂等；把 cron 才能干的事变成可手动触发、可观察）
+        r.add(Route.post("/api/maintenance/ledger-import",
+            MaintenanceHandlers.LedgerImportRun.class));
+        r.add(Route.post("/api/maintenance/ledger-backfill",
+            MaintenanceHandlers.LedgerBackfillRun.class));
+        // 决策账本的结论视图（回填只让数据可用，这里才把数据变成结论）
+        r.add(Route.get("/api/ledger/stats", LedgerHandlers.Stats.class));
+        r.add(Route.get("/api/ledger/roles", LedgerHandlers.RoleVerdicts.class));
+        // 心法库（反省 → 规则；只能单向推进：candidate → verified → active → retired）
+        r.add(Route.get("/api/playbook", PlaybookHandlers.ListEntries.class));
+        r.add(Route.post("/api/playbook/generate", PlaybookHandlers.Generate.class));
+        r.add(Route.post("/api/playbook/{id}/verify", PlaybookHandlers.Verify.class));
+        r.add(Route.post("/api/playbook/{id}/activate", PlaybookHandlers.Activate.class));
+        r.add(Route.post("/api/playbook/{id}/retire", PlaybookHandlers.Retire.class));
         // SSE event stream
         r.add(Route.get("/api/events/stream", SystemHandlers.SseStream.class));
+        // 会话与能力清单 —— **不依赖 LLM**：读事件流、读能力目录、发控制信号都不调模型。
+        // 放进 addLlm 会让"未配 key 时连历史都看不到"，也让启动断言失真。
+        r.add(Route.get("/api/sessions", SessionHandlers.ListSessions.class));
+        r.add(Route.get("/api/sessions/{id}/events", SessionHandlers.Events.class));
+        r.add(Route.post("/api/sessions/{id}/interrupt", SessionHandlers.Interrupt.class));
+        r.add(Route.post("/api/sessions/{id}/approvals", SessionHandlers.Approvals.class));
+        r.add(Route.get("/api/chat/history", ChatHandlers.GetHistory.class));
+        r.add(Route.delete("/api/chat/session", ChatHandlers.ClearSession.class));
+        r.add(Route.get("/api/abilities", AbilityHandlers.ListAbilities.class));
+        r.add(Route.get("/api/abilities/{id}/tools", AbilityHandlers.AbilityTools.class));
+
         // Scheduler（不依赖 LLM — ScheduleManager 常驻绑定）
         r.add(Route.get("/api/scheduler", SystemHandlers.SchedulerStatus.class));
         r.add(Route.post("/api/scheduler/{id}/run", SystemHandlers.SchedulerRun.class));
+        r.add(Route.get("/api/metrics/channels", com.jujin.agent.web.handler.MetricsChannelsHandler.class));
+        r.add(Route.get("/api/schedules", SystemHandlers.SchedulesHandler.class));
+        r.add(Route.post("/api/schedules", SystemHandlers.SchedulesHandler.class));
+        r.add(Route.delete("/api/schedules/{id}", SystemHandlers.SchedulesHandler.class));
+        r.add(Route.get("/api/schedules/{id}/runs", SystemHandlers.ScheduleRunsHandler.class));
+        r.add(Route.get("/api/scheduler/status", SystemHandlers.TaskProgressStatus.class));
+        r.add(Route.get("/api/scheduler/{id}/status", SystemHandlers.TaskProgressStatus.class));
     }
 
     /** LLM 依赖路由注册 — 启动期断言路径已列入 LlmGate 白名单（防双清单漂移）。 */

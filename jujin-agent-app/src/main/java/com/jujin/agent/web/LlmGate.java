@@ -25,8 +25,12 @@ public final class LlmGate {
     private static final List<PathPattern> LLM_PATHS = List.of(
         // Chat（AppModule 原 503 清单）
         new PathPattern("/api/chat"),
-        new PathPattern("/api/chat/history"),
-        new PathPattern("/api/chat/session"),
+        // 异步一轮：同样要 LLM，也必须走同一道闸
+        //（漏了它 → 没配 key 时 async 端点会 500 而不是 503+配置指引；
+        //  启动守卫会把这种情况直接拦在启动阶段，这正是它的价值）
+        new PathPattern("/api/chat/async"),
+        // 注意：/api/chat/history 与 /api/chat/session **不在**此列 ——
+        // 它们只读/写会话事件流，不调模型。误放进白名单会让"未配 key 时历史也 503"。
         // Analysis（AnalysisModule 原 503 清单）
         new PathPattern("/api/analysis/health"),
         new PathPattern("/api/analysis/{code}"),

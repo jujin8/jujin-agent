@@ -3,6 +3,7 @@ package com.jujin.agent.analyst.analyst;
 import com.jujin.agent.data.*;
 import com.jujin.agent.analyst.KEY;
 import com.jujin.agent.analyst.DiagnosisMemory;
+import com.jujin.agent.data.db.PlaybookStore;
 import com.jujin.agent.analyst.LlmClient;
 import com.jujin.agent.data.Market;
 import com.jujin.agent.data.model.DataItem;
@@ -22,8 +23,8 @@ public final class AnalystPolicy extends AnalystBase {
     public static final String LABEL = "政策";
 
     @Inject
-    public AnalystPolicy(LlmClient fastLlm, DiagnosisMemory memory) {
-        super(fastLlm, memory);
+    public AnalystPolicy(LlmClient fastLlm, DiagnosisMemory memory, PlaybookStore playbook) {
+        super(fastLlm, memory, playbook);
     }
 
     @Override public String role() { return ROLE; }
@@ -55,9 +56,8 @@ public final class AnalystPolicy extends AnalystBase {
         combined.addAll(ctxItems);
         var context = identity != null ? anchor(identity, info) : anchor(name, code);
         if (!combined.isEmpty()) {
-            context += combined.stream()
-                .sorted(Comparator.comparingInt(DataItem::credibility).reversed())
-                .map(DataItem::toFormattedText)
+            context += budget(combined).stream()
+                .map(AnalystBase::formatItem)
                 .collect(java.util.stream.Collectors.joining("\n\n"));
         }
         context += "\n\n[你的任务是从政策角度分析，评估宏观/监管/产业政策影响。使用五层框架：宏观→监管→产业→地方→国际。"

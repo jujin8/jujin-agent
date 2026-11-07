@@ -78,19 +78,18 @@ public final class DebateBullBear {
             .append(ctx.<String>getAs(KEY.THESIS))
             .append("\n\n--- 辩论历史 ---\n");
 
-        for (int pr = 0; pr < round; pr++) {
-            String pb = ctx.<String>getAs(KEY.debate_argument("bull", pr));
-            String pe = ctx.<String>getAs(KEY.debate_argument("bear", pr));
-            if (pb != null) ctx2.append("\n第")
-                .append(pr + 1)
-                .append("轮多方: ")
-                .append(pb)
-                .append("\n");
-            if (pe != null) ctx2.append("第")
-                .append(pr + 1)
-                .append("轮空方: ")
-                .append(pe)
-                .append("\n");
+        // **只带上一轮**，不再回灌全部历史。
+        //
+        // 原先 `for (pr = 0; pr < round; pr++)` 把每一轮的多空原文全塞进去：
+        // 每段 ≤600 字，R3 的输入里就含 R1+R2 共 ~2,400 字的旧文本。
+        // 而辩论的任务是"**逐点回应对方上一轮**论点" —— 回应只需要上一轮；
+        // 更早的轮次已经被双方吸收进各自立场，重复回灌只是让输入线性膨胀。
+        int last = round - 1;
+        if (last >= 0) {
+            String pb = ctx.<String>getAs(KEY.debate_argument("bull", last));
+            String pe = ctx.<String>getAs(KEY.debate_argument("bear", last));
+            if (pb != null) ctx2.append("\n第").append(last + 1).append("轮多方: ").append(pb).append("\n");
+            if (pe != null) ctx2.append("第").append(last + 1).append("轮空方: ").append(pe).append("\n");
         }
         if (round > 0) ctx2.append("\n⚠️ 第")
             .append(round + 1)
@@ -130,6 +129,14 @@ public final class DebateBullBear {
                 ctx.put(KEY.error(nodeKey), side + " R" + (round + 1) + " 响应缺少 " + KEY.LLM_DEBATE_ARGUMENT);
             }
             ctx.put(KEY.debate_argument(side, round), arg);
+            // 收敛度测量：只在 bear 轮收尾时记（此时本轮 bull 也已在 ctx 里）
+            if ("bear".equals(side)) {
+                com.jujin.agent.analyst.DebateConvergence.record(
+                    ctx.getAs(KEY.CODE), round,
+                    ctx.<String>getAs(KEY.debate_argument("bull", round)), arg,
+                    round > 0 ? ctx.<String>getAs(KEY.debate_argument("bull", round - 1)) : null,
+                    round > 0 ? ctx.<String>getAs(KEY.debate_argument("bear", round - 1)) : null);
+            }
             ctx.put(KEY.debate_sentiment(side, round), stance);
             ctx.put(KEY.debate_summary(side, round), arg);
             ctx.put(KEY.debate_conviction(side, round),

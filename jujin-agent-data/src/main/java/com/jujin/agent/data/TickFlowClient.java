@@ -37,8 +37,6 @@ public final class TickFlowClient {
 
     /** TickFlow 源规则：读超时 12s、20 req/s 限流。 */
     static {
-        HttpExecutor.register("tickflow.org", HttpExecutor.SourceRules.defaults()
-            .withTimeout(Duration.ofSeconds(12)).withBackoff(500).withRate(20));
     }
 
     private final String baseUrl;

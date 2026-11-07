@@ -1,0 +1,145 @@
+package com.jujin.agent.data;
+
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.LinkedHashSet;
+import java.util.Set;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+/**
+ * 自选列表的行为基线 —— 账户下沉（多账户）之前必须先钉住现有语义。
+ *
+ * <p>当前维度只有 {@link Market}（{@code store/watchlist/{market}.json}），
+ * 没有账户维度。下沉后路径会变成 {@code store/accounts/<id>/watchlist/{market}.json}，
+ * <b>以下每一条语义都必须原样保留</b>，只是文件换位置。
+ *
+ * <p>本类同时锁住两条已修过的降级护栏（避免回退）：
+ * <ul>
+ *   <li>空列表是合法用户状态（清空自选），不能被 reseed 成演示票；</li>
+ *   <li>文件损坏要<b>备份</b>后回落默认，且在下一次 save 前不覆盖原件。</li>
+ * </ul>
+ */
+class WatchlistStoreTest {
+
+    /** 账户分区后自选落盘位置：{@code store/accounts/<local>/watchlist}。 */
+    private static Path watchlistDir(Path appDir) {
+        return appDir.resolve(StoragePaths.accountPath(AccountContext.LOCAL_ID, "watchlist"));
+    }
+
+    // ── 播种与隔离 ─────────────────────────────────────────
+
+    @Test
+    void firstAccess_seedsPerMarketDefaults(@TempDir Path appDir) {
+        var store = new WatchlistStore(appDir);
+
+        var cn = store.load(Market.CN);
+        var us = store.load(Market.US);
+        var hk = store.load(Market.HK);
+
+        assertFalse(cn.isEmpty(), "CN 首访要播种默认自选");
+        assertFalse(us.isEmpty());
+        assertFalse(hk.isEmpty());
+        assertTrue(cn.contains("600519"), "CN 默认含 600519");
+        assertTrue(us.contains("AAPL"), "US 默认含 AAPL");
+        assertTrue(hk.contains("00700"), "HK 默认含 00700");
+        // 三市场互不污染
+        assertFalse(cn.contains("AAPL"));
+        assertFalse(us.contains("600519"));
+    }
+
+    @Test
+    void marketsArePersistedToSeparateFiles(@TempDir Path appDir) {
+        var store = new WatchlistStore(appDir);
+        store.load(Market.CN);
+        store.load(Market.US);
+
+        Path dir = watchlistDir(appDir);
+        assertTrue(Files.exists(dir.resolve("cn.json")));
+        assertTrue(Files.exists(dir.resolve("us.json")));
+        assertFalse(Files.exists(dir.resolve("hk.json")), "未访问的市场不落盘");
+    }
+
+    // ── update 是唯一变更入口，且原子 ───────────────────────
+
+    @Test
+    void update_addAndRemoveRoundTrips(@TempDir Path appDir) {
+        var store = new WatchlistStore(appDir);
+        store.load(Market.CN);
+
+        store.update(Market.CN, s -> { s.add("999999"); return s; });
+        assertTrue(store.load(Market.CN).contains("999999"));
+
+        store.update(Market.CN, s -> { s.remove("999999"); return s; });
+        assertFalse(store.load(Market.CN).contains("999999"));
+    }
+
+    @Test
+    void update_deduplicates(@TempDir Path appDir) {
+        var store = new WatchlistStore(appDir);
+        var next = store.update(Market.CN, s -> {
+            var copy = new LinkedHashSet<>(s);
+            copy.add("600519"); // 已存在
+            copy.add("600519");
+            return copy;
+        });
+        assertEquals(1, next.stream().filter("600519"::equals).count());
+    }
+
+    /** 空列表是合法状态：清空自选后必须保持为空，不能被 reseed。 */
+    @Test
+    void emptyList_isLegalState_notReseeded(@TempDir Path appDir) {
+        var store = new WatchlistStore(appDir);
+        store.load(Market.CN);
+
+        store.update(Market.CN, s -> { s.clear(); return s; });
+
+        assertTrue(store.load(Market.CN).isEmpty(), "清空后必须保持为空");
+        assertTrue(new WatchlistStore(appDir).load(Market.CN).isEmpty(), "重启后仍为空");
+    }
+
+    // ── 降级护栏 ───────────────────────────────────────────
+
+    @Test
+    void corruptFile_isBackedUpAndOriginalsNotOverwritten(@TempDir Path appDir) throws Exception {
+        Path dir = watchlistDir(appDir);
+        Files.createDirectories(dir);
+        Path file = dir.resolve("cn.json");
+        Files.writeString(file, "{ 这不是合法 JSON");
+        String original = Files.readString(file);
+
+        var store = new WatchlistStore(appDir);
+        var loaded = store.load(Market.CN);
+        assertFalse(loaded.isEmpty(), "损坏时回落默认自选");
+
+        try (var s = Files.list(dir)) {
+            var backups = s.filter(p -> p.getFileName().toString().contains("corrupt")).toList();
+            assertEquals(1, backups.size(), "损坏文件必须备份一份");
+            assertEquals(original, Files.readString(backups.get(0)), "备份必须是原始内容");
+        }
+        assertEquals(original, Files.readString(file), "下一次 save 之前不得覆盖原件");
+    }
+
+    @Test
+    void missingVersionField_isTreatedAsV1(@TempDir Path appDir) throws Exception {
+        Path dir = watchlistDir(appDir);
+        Files.createDirectories(dir);
+        Files.writeString(dir.resolve("cn.json"), "{\"stocks\":[\"000001\"]}");
+
+        assertEquals(Set.of("000001"), new WatchlistStore(appDir).load(Market.CN),
+            "旧文件无 v 字段视为 v1，结构兼容");
+    }
+
+    @Test
+    void persistedFile_hasVersionAndMarket(@TempDir Path appDir) throws Exception {
+        var store = new WatchlistStore(appDir);
+        store.load(Market.CN);
+
+        String json = Files.readString(watchlistDir(appDir).resolve("cn.json"));
+        assertTrue(json.contains("\"v\""), "必须写入格式版本");
+        assertTrue(json.contains("\"market\""), "必须写入市场标记");
+    }
+}

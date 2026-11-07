@@ -1,5 +1,7 @@
 package com.jujin.agent.data.db;
 
+import com.jujin.agent.data.StoragePaths;
+
 import com.jujin.agent.data.StoreFormat;
 import com.jujin.agent.data.model.FinIndicator;
 import com.jujin.freeway.db.Database;
@@ -21,6 +23,19 @@ import java.util.Optional;
  * <p>Uses Freeway {@link Database} (from DbModule) for all persistence.
  * The {@code fin_data} table is auto-created on first use.
  * Queries use named parameters ({@code :param} + {@code .param()}) for readability.
+
+ * <h2>所有权：财务指标写入（key = code + report_date），属**公开库**（fundamentals.db）</h2>
+ * 公开数据每天由采集/预计算链路补，所以它**不是只读**。真正的约束是三条：
+ * <ol>
+ *   <li><b>写者白名单</b>：只有采集链路（`DataCollector` / 适配器 / `SectorCollector` /
+ *       `MarginCollector` / `ValuationCollector`）与预计算链路（`FactorPrecomputeService`）
+ *       可以写；**账户链路**（诊断 / 账本 / 组合 / 报告 / 文档 / 工具）只读，
+ *       且只许通过**类型化 store** 访问，不得直接持有 `freeway.db.Database`</li>
+ *   <li><b>禁含 {@code account_id}</b>：一旦公开表出现账户列，说明账户维度漏进了公开层 ——
+ *       那条路走下去就是"每个账户一份行情"，RAG 语料被切碎</li>
+ *   <li><b>写入必须幂等</b>：带键 upsert 或整表快照重建。**无键追加会让重采堆重复行，
+ *       重采一次脏一次且不报错** —— 由 {@code PublicStoreIdempotencyTest} 钉住</li>
+ * </ol>
  */
 public final class FinDataStore {
 
@@ -29,37 +44,33 @@ public final class FinDataStore {
     /** fin_data 表结构版本（见 {@link StoreFormat} app_meta）。 */
     public static final int SCHEMA_VERSION = 1;
 
-    private static final String DDL = """
-        CREATE TABLE IF NOT EXISTS fin_data (
-            code            VARCHAR(6)    NOT NULL,
-            report_date     DATE          NOT NULL,
-            announce_date   DATE,         -- 真实公告/披露日(东财 NOTICE_DATE); null=估算回退
-            revenue         DECIMAL(20,4),
-            net_profit      DECIMAL(20,4),
-            roe             DECIMAL(10,4),
-            eps             DECIMAL(12,4),
-            bps             DECIMAL(12,4),
-            gross_margin    DECIMAL(10,4),
-            net_margin      DECIMAL(10,4),
-            debt_ratio      DECIMAL(10,4),
-            current_ratio   DECIMAL(10,4),
-            revenue_yoy     DECIMAL(10,4),
-            profit_yoy      DECIMAL(10,4),
-            op_cf_ps        DECIMAL(12,4),
-            total_assets    DECIMAL(20,4),
-            total_equity    DECIMAL(20,4),
-            fetched_at      TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-            PRIMARY KEY (code, report_date)
-        )""";
+    /**
+     * 建表权**唯一归属** {@code db/schema/fundamental/V1__init.sql}（走 `_migrations`）。
+     *
+     * <p>这里原来自己带一份 DDL —— 结果是"同一张表两个建表者"：
+     * 谁先跑谁定义 schema，另一个的 {@code IF NOT EXISTS} 静默跳过，
+     * 后续加列/加索引直接报 {@code no such column}（实测踩过）。
+     */
 
-    private static final String MERGE_SQL = """
-        MERGE INTO fin_data (code, report_date, announce_date, revenue, net_profit, roe, eps, bps,
-            gross_margin, net_margin, debt_ratio, current_ratio,
-            revenue_yoy, profit_yoy, op_cf_ps, total_assets, total_equity)
-        KEY (code, report_date)
-        VALUES (:code, :report_date, :announce_date, :revenue, :net_profit, :roe, :eps, :bps,
-            :gross_margin, :net_margin, :debt_ratio, :current_ratio,
-            :revenue_yoy, :profit_yoy, :op_cf_ps, :total_assets, :total_equity)""";
+
+    /**
+     * 方言无关的 upsert：INSERT + 方言冲突子句。
+     * H2(MODE=MySQL) 渲染 {@code ON DUPLICATE KEY UPDATE}，SQLite 渲染 {@code ON CONFLICT … EXCLUDED}。
+     * 原 {@code MERGE INTO … KEY (…) VALUES (…)} 是 H2 专有语法，换库即失效。
+     */
+    private static String upsertSql(Database db) {
+        return """
+            INSERT INTO fin_data (code, report_date, announce_date, revenue, net_profit, roe, eps, bps,
+                gross_margin, net_margin, debt_ratio, current_ratio,
+                revenue_yoy, profit_yoy, op_cf_ps, total_assets, total_equity)
+            VALUES (:code, :report_date, :announce_date, :revenue, :net_profit, :roe, :eps, :bps,
+                :gross_margin, :net_margin, :debt_ratio, :current_ratio,
+                :revenue_yoy, :profit_yoy, :op_cf_ps, :total_assets, :total_equity)"""
+            + db.dialect().upsertClause(List.of("code", "report_date"),
+                List.of("announce_date", "revenue", "net_profit", "roe", "eps", "bps",
+                    "gross_margin", "net_margin", "debt_ratio", "current_ratio",
+                    "revenue_yoy", "profit_yoy", "op_cf_ps", "total_assets", "total_equity"));
+    }
 
     private static final String HISTORY_SQL = """
         SELECT report_date, announce_date, revenue, net_profit, roe, eps, bps,
@@ -70,15 +81,15 @@ public final class FinDataStore {
             -- 财报可用性: 真实披露日(announce_date)优先, null 回退估算
             -- (监管截止日: Q1→4-30, H1→8-31, Q3→10-31, 年报→次年4-30, 均不早于真实披露→无前视)
             COALESCE(announce_date,
-                CASE WHEN EXTRACT(MONTH FROM report_date) = 3  AND EXTRACT(DAY FROM report_date) = 31
-                     THEN DATEADD('DAY', 30, report_date)
-                     WHEN EXTRACT(MONTH FROM report_date) = 6  AND EXTRACT(DAY FROM report_date) = 30
-                     THEN DATEADD('DAY', 62, report_date)
-                     WHEN EXTRACT(MONTH FROM report_date) = 9  AND EXTRACT(DAY FROM report_date) = 30
-                     THEN DATEADD('DAY', 31, report_date)
-                     WHEN EXTRACT(MONTH FROM report_date) = 12 AND EXTRACT(DAY FROM report_date) = 31
-                     THEN DATEADD('DAY', 120, report_date)
-                     ELSE DATEADD('DAY', :lag, report_date)
+                CASE WHEN CAST(strftime('%m', report_date) AS INTEGER) = 3  AND CAST(strftime('%d', report_date) AS INTEGER) = 31
+                     THEN date(report_date, '+30 day')
+                     WHEN CAST(strftime('%m', report_date) AS INTEGER) = 6  AND CAST(strftime('%d', report_date) AS INTEGER) = 30
+                     THEN date(report_date, '+62 day')
+                     WHEN CAST(strftime('%m', report_date) AS INTEGER) = 9  AND CAST(strftime('%d', report_date) AS INTEGER) = 30
+                     THEN date(report_date, '+31 day')
+                     WHEN CAST(strftime('%m', report_date) AS INTEGER) = 12 AND CAST(strftime('%d', report_date) AS INTEGER) = 31
+                     THEN date(report_date, '+120 day')
+                     ELSE date(report_date, '+' || :lag || ' day')
                 END) <= :as_of
         ORDER BY report_date DESC
         LIMIT :limit""";
@@ -87,39 +98,69 @@ public final class FinDataStore {
         SELECT revenue, net_profit, roe, eps
         FROM fin_data
         WHERE code = :code AND
-            CASE WHEN EXTRACT(MONTH FROM report_date) = 3  AND EXTRACT(DAY FROM report_date) = 31
-                 THEN DATEADD('DAY', 30, report_date)
-                 WHEN EXTRACT(MONTH FROM report_date) = 6  AND EXTRACT(DAY FROM report_date) = 30
-                 THEN DATEADD('DAY', 62, report_date)
-                 WHEN EXTRACT(MONTH FROM report_date) = 9  AND EXTRACT(DAY FROM report_date) = 30
-                 THEN DATEADD('DAY', 31, report_date)
-                 WHEN EXTRACT(MONTH FROM report_date) = 12 AND EXTRACT(DAY FROM report_date) = 31
-                 THEN DATEADD('DAY', 120, report_date)
-                 ELSE DATEADD('DAY', :lag, report_date)
+            CASE WHEN CAST(strftime('%m', report_date) AS INTEGER) = 3  AND CAST(strftime('%d', report_date) AS INTEGER) = 31
+                 THEN date(report_date, '+30 day')
+                 WHEN CAST(strftime('%m', report_date) AS INTEGER) = 6  AND CAST(strftime('%d', report_date) AS INTEGER) = 30
+                 THEN date(report_date, '+62 day')
+                 WHEN CAST(strftime('%m', report_date) AS INTEGER) = 9  AND CAST(strftime('%d', report_date) AS INTEGER) = 30
+                 THEN date(report_date, '+31 day')
+                 WHEN CAST(strftime('%m', report_date) AS INTEGER) = 12 AND CAST(strftime('%d', report_date) AS INTEGER) = 31
+                 THEN date(report_date, '+120 day')
+                 ELSE date(report_date, '+' || :lag || ' day')
             END <= :as_of
         ORDER BY report_date DESC
         LIMIT 1""";
 
     private final Database db;
 
-    @Inject
+    /** 生产构造：强制落到 `fundamental.db`（分库后**不能**再用主库连接）。 */
+    @com.jujin.freeway.ioc.annotation.Inject
+    public FinDataStore(PublicDatabases dbs) {
+        this(dbs.db(StoragePaths.DB_FUNDAMENTAL));
+    }
+
     public FinDataStore(Database db) {
         this.db = db;
-        ensureTable();
     }
 
     // ═══════════════════════════════════════════════════════════════
     // Setup
     // ═══════════════════════════════════════════════════════════════
 
-    private void ensureTable() {
-        db.execute(DDL);
-        // 兼容旧版本创建的表（缺 announce_date 列）：幂等补列
-        db.execute("ALTER TABLE fin_data ADD COLUMN IF NOT EXISTS announce_date DATE");
-        db.execute("CREATE INDEX IF NOT EXISTS idx_fin_code ON fin_data(code)");
-        db.execute("CREATE INDEX IF NOT EXISTS idx_fin_date ON fin_data(report_date)");
-        StoreFormat.ensureDbVersion(db, "schema:fin_data", SCHEMA_VERSION);
+    /**
+     * 幂等补列（SQLite 无 {@code ADD COLUMN IF NOT EXISTS}）。
+     *
+     * <p><b>为什么不能只信列清单</b>：`existingColumns` 在各引擎的标识符大小写约定不同 ——
+     * H2 在 MySQL 兼容模式下把未加引号的标识符**大写**存进 {@code INFORMATION_SCHEMA}，
+     * 而方言实现按小写表名查，于是对 H2 返回空集；只靠它判断会误判"列不存在"，
+     * 紧接着的 ALTER 撞上 "Duplicate column name"（实测：迁移夹具初始化阶段即失败）。
+     *
+     * <p>所以：列清单只当快路径，真正的幂等性由**容忍重复列错误**保证 —— 两个引擎都会
+     * 明确报 duplicate column，这是可靠的判据。
+     */
+    private static void ensureColumn(Database db, String table, String column, String type) {
+        var existing = db.dialect().existingColumns(db, table);
+        for (String c : existing) {
+            if (c.equalsIgnoreCase(column)) return;
+        }
+        try {
+            db.execute("ALTER TABLE " + table + " ADD COLUMN " + column + " " + type);
+        } catch (Exception e) {
+            if (isDuplicateColumn(e)) return; // 列已存在：幂等成立
+            throw e;
+        }
     }
+
+    /** 各引擎的"列已存在"错误判定（H2: Duplicate column name / SQLite: duplicate column name）。 */
+    private static boolean isDuplicateColumn(Throwable e) {
+        for (Throwable t = e; t != null; t = t.getCause()) {
+            String m = t.getMessage();
+            if (m != null && m.toLowerCase().contains("duplicate column")) return true;
+            if (t.getCause() == t) break;
+        }
+        return false;
+    }
+
 
     // ═══════════════════════════════════════════════════════════════
     // Write
@@ -131,10 +172,15 @@ public final class FinDataStore {
 
     public void upsert(String code, List<FinIndicator> indicators) {
         if (indicators.isEmpty()) return;
+        // 财报写入过写闸：与预计算/采集写竞争同一 SQLite 写事务
+        WriteGate.shared().write(() -> upsertLocked(code, indicators));
+    }
+
+    private void upsertLocked(String code, List<FinIndicator> indicators) {
         try {
             for (var ind : indicators) {
                 if (ind.reportDate() == null) continue;
-                db.query(MERGE_SQL)
+                db.query(upsertSql(db))
                     .param("code", code)
                     .param("report_date", LocalDate.parse(ind.reportDate().substring(0, 10)))
                     .param("announce_date", ind.noticeDate() != null && ind.noticeDate().length() >= 10

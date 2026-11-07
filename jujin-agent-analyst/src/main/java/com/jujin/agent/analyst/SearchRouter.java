@@ -57,22 +57,39 @@ public final class SearchRouter {
     ) {}
 
     /** Format search results as structured text for LLM input. */
+    /**
+     * **单个查询最多塞几条**进 prompt。
+     *
+     * <p>原先只截断每条摘要（200 字），**条数不设上限** —— 上游返回多少就全塞进去。
+     * 实测一个分析师 prompt 13–16k tokens，其中最大的一块就是搜索原文；
+     * 而下游真正消费的是分析师产出的 `llm_summary`（≤200 字），
+     * 所以第 9 条之后的新闻对最终结论几乎无贡献，只是白付 token。
+     *
+     * <p>8 条的取法：标题+摘要按 200 字算，8 条 ≈ 1.6k 字，两条查询 ≈ 3.2k 字，
+     * 对"判断这只票近期发生了什么"已经足够密。
+     */
+    public static final int MAX_ARTICLES_PER_QUERY = 8;
+
     public static String format(SearchResult result) {
         if (result == null || result.articles().isEmpty())
             return "暂无相关新闻。";
         var sb = new StringBuilder();
         sb.append("近期相关新闻 (时效范围: 最近7天):\n");
         int i = 1;
+        int kept = 0;
         for (var a : result.articles()) {
+            if (kept >= MAX_ARTICLES_PER_QUERY) break;
+            kept++;
             sb.append(i++).append(". [").append(a.source()).append("] ");
             if (a.date() != null) sb.append(a.date()).append(" ");
             sb.append(a.title()).append("\n");
             if (a.summary() != null && !a.summary().isBlank())
                 sb.append("   ").append(truncate(a.summary(), 200)).append("\n");
         }
-        if (result.rawCount() > result.articles().size())
-            sb.append("(共获取 ").append(result.rawCount()).append(" 条，去重后保留 ")
-              .append(result.articles().size()).append(" 条)\n");
+        int total = result.articles().size();
+        if (result.rawCount() > total || total > kept)
+            sb.append("(共获取 ").append(result.rawCount()).append(" 条，去重后 ").append(total)
+              .append(" 条，本次取前 ").append(kept).append(" 条)\n");
         return sb.toString();
     }
 

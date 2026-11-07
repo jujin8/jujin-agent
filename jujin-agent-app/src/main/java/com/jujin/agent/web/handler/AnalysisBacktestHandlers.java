@@ -69,6 +69,9 @@ public final class AnalysisBacktestHandlers {
             LocalDate from = dateParam(fromStr, LocalDate.now().minusMonths(1), "from");
             LocalDate to = dateParam(toStr, LocalDate.now(), "to");
             var stocks = wl.load(m);
+            // 回测同样是"每只股票跑完整诊断"（DiagnosisReplayService 逐交易日调 diagnoseWithDate），
+            // 与批量诊断同一量级的成本，共用同一条上限；否则 10 只 × 30 天 = 300 次 full 诊断。
+            com.jujin.agent.web.AnalysisLimits.requireDiagnosisBatch(stocks.size(), "自选股批量回测");
 
             var rows = new ArrayList<Map<String, Object>>();
             int totalWins = 0, totalRuns = 0;

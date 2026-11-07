@@ -1,0 +1,184 @@
+package com.jujin.agent.harness.loop;
+
+import com.jujin.agent.data.session.SessionStore;
+import com.jujin.agent.harness.session.SessionHub;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+import java.nio.file.Path;
+import java.util.concurrent.atomic.AtomicReference;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+/**
+ * 一轮的执行保证 —— **返回时状态一定不是 RUNNING**。
+ *
+ * <p>这条保证的理由很具体：状态停在 RUNNING 意味着前端一直在转圈，
+ * 而且下次进入该会话时还会以为上一轮没结束。异常路径最容易泄漏这个状态，
+ * 所以每条失败分支都要有测试。
+ */
+class TurnRunnerTest {
+
+    private static final String ACC = "local";
+    private static final String SID = "s1";
+
+    private static SessionStore store(Path dir) {
+        return new SessionStore(dir);
+    }
+
+    private static TurnRunner runner(Path dir) {
+        var store = store(dir);
+        return new TurnRunner(store, new SessionHub(store));
+    }
+
+    @Test
+    void successfulTurnEndsIdle(@TempDir Path dir) {
+        var store = store(dir);
+        var runner = new TurnRunner(store, new SessionHub(store));
+
+        var result = runner.run(ACC, SID, ctx -> "答案", null);
+
+        assertTrue(result.ok(), result.error());
+        assertEquals(0, result.elapsedMs() >= 0 ? 0 : 1);
+        assertEquals(SessionStore.TurnState.IDLE, store.turnState(ACC, SID), "正常结束回到 IDLE");
+        assertFalse(store.live(SID, 60_000), "收尾后不活跃");
+    }
+
+    /** 异常路径：状态必须回到 IDLE，不能停在 RUNNING。 */
+    @Test
+    void failingTurnStillEndsIdle(@TempDir Path dir) {
+        var store = store(dir);
+        var runner = new TurnRunner(store, new SessionHub(store));
+
+        var result = runner.run(ACC, SID, ctx -> {
+            throw new IllegalStateException("上游 503");
+        }, null);
+
+        assertFalse(result.ok());
+        assertEquals("上游 503", result.error());
+        assertEquals(SessionStore.TurnState.IDLE, store.turnState(ACC, SID),
+            "**失败也必须收尾** —— 停在 RUNNING 会让前端永远转圈");
+    }
+
+    /** 挂起：状态停在 AWAITING_USER（不是 IDLE）。 */
+    @Test
+    void awaitingTurnStaysAwaiting(@TempDir Path dir) {
+        var store = store(dir);
+        var runner = new TurnRunner(store, new SessionHub(store));
+
+        var result = runner.run(ACC, SID, ctx -> "报告已生成，要存档吗？", text -> true);
+
+        assertTrue(result.ok());
+        assertTrue(result.awaitingUser());
+        assertEquals(SessionStore.TurnState.AWAITING_USER, store.turnState(ACC, SID),
+            "挂起态必须保留 —— 用户下一轮回答才能接上");
+
+        // 跨进程存活
+        assertEquals(SessionStore.TurnState.AWAITING_USER,
+            new SessionStore(dir).turnState(ACC, SID));
+    }
+
+    @Test
+    void nonAwaitingPredicateEndsIdle(@TempDir Path dir) {
+        var store = store(dir);
+        var runner = new TurnRunner(store, new SessionHub(store));
+
+        runner.run(ACC, SID, ctx -> "普通回答", text -> false);
+        assertEquals(SessionStore.TurnState.IDLE, store.turnState(ACC, SID));
+    }
+
+    /** 异常时即使判定了挂起，也不能真的挂起（那一轮没成功，谈不上等用户）。 */
+    @Test
+    void failureOverridesAwaiting(@TempDir Path dir) {
+        var store = store(dir);
+        var runner = new TurnRunner(store, new SessionHub(store));
+
+        var result = runner.run(ACC, SID, ctx -> {
+            throw new IllegalStateException("失败");
+        }, text -> true);
+
+        assertFalse(result.ok());
+        assertFalse(result.awaitingUser());
+        assertEquals(SessionStore.TurnState.IDLE, store.turnState(ACC, SID));
+    }
+
+    // ── 取消 ────────────────────────────────────────────────
+
+    @Test
+    void cancelIsVisibleToBody(@TempDir Path dir) {
+        var runner = runner(dir);
+        var seen = new AtomicReference<Boolean>();
+
+        runner.run(ACC, SID, ctx -> {
+            // 模拟：另一线程请求取消
+            runner.cancel(SID);
+            seen.set(ctx.cancelled());
+            return "done";
+        }, null);
+
+        assertEquals(Boolean.TRUE, seen.get(), "body 必须能查到取消标记");
+    }
+
+    @Test
+    void cancelFlagIsClearedAfterTurn(@TempDir Path dir) {
+        var runner = runner(dir);
+        runner.cancel(SID);
+        assertTrue(runner.isCancelled(SID));
+
+        runner.run(ACC, SID, ctx -> "x", null);
+
+        assertFalse(runner.isCancelled(SID), "上一轮的取消不该影响下一轮");
+        assertEquals(0, runner.cancellingCount());
+    }
+
+    @Test
+    void cancelOfUnknownSessionIsNoOp() {
+        var runner = new TurnRunner(store(java.nio.file.Paths.get(
+            System.getProperty("java.io.tmpdir"))), null);
+        assertDoesNotThrow(() -> runner.cancel(null));
+        assertFalse(runner.isCancelled(null));
+    }
+
+    // ── 事件与心跳 ──────────────────────────────────────────
+
+    @Test
+    void turnStateEventsAreRecorded(@TempDir Path dir) {
+        var store = store(dir);
+        var runner = new TurnRunner(store, new SessionHub(store));
+
+        var result = runner.run(ACC, SID, ctx -> "x", null);
+
+        var stateEvents = store.events(ACC, SID).stream()
+            .filter(e -> "turn_state".equals(e.type())).toList();
+        assertEquals(2, stateEvents.size(), "开始与结束各一条");
+        assertEquals("RUNNING", stateEvents.get(0).data().get("state"));
+        assertEquals("IDLE", stateEvents.get(1).data().get("state"));
+        assertTrue(result.eventCount() >= 2, "结果里带事件增量: " + result.eventCount());
+    }
+
+    /** 跑的过程中应是 live（心跳/运行态）；长任务靠定时心跳保活。 */
+    @Test
+    void sessionIsLiveDuringRun(@TempDir Path dir) throws Exception {
+        var store = store(dir);
+        var runner = new TurnRunner(store, new SessionHub(store));
+
+        var during = new AtomicReference<Boolean>();
+        runner.run(ACC, SID, ctx -> {
+            during.set(store.live(SID, 60_000));
+            return "x";
+        }, null);
+
+        assertEquals(Boolean.TRUE, during.get(), "执行期间应活跃");
+    }
+
+    @Test
+    void contextExposesIds(@TempDir Path dir) {
+        var runner = runner(dir);
+        var seen = new AtomicReference<String>();
+        runner.run(ACC, SID, ctx -> {
+            seen.set(ctx.accountId() + "|" + ctx.sessionId());
+            return "x";
+        }, null);
+        assertEquals("local|s1", seen.get());
+    }
+}

@@ -39,22 +39,45 @@ public final class AdjFactorStore {
     private static final double CHANGE_THRESHOLD = 0.001;   // factor 相对变化 >0.1% 记为变化点
 
     private final Path dir;
+    /** 库存储（quote.db.adj_factor）；测试/工具可走文件后备。 */
+    private final QuoteBars bars;
     /** code → 变化点列表（按日期升序）。 */
     private final ConcurrentHashMap<String, List<FactorPoint>> cache = new ConcurrentHashMap<>();
 
     /** 因子变化点：date 起该因子生效（含当日）。 */
     public record FactorPoint(LocalDate date, double factor) {}
 
-    public AdjFactorStore(@com.jujin.freeway.ioc.annotation.Inject("appDir") Path baseDir) {
-        this.dir = baseDir.resolve(StoragePaths.MARKET_KLINE).resolve("adj");
+    /**
+     * 复权因子落 `quote.db.adj_factor`（2026-11-06 起；原 `market/kline/adj/<code>.jsonl` 已退役）。
+     *
+     * <p>**为什么必须与 bars 同库**：前复权价 = 真实价 × 因子/最新因子。两者放在不同存储里，
+     * "因子更新了但行情没更新"（或反之）就会算出**静默错误的价格** —— 这是本项目历史上
+     * 踩过的"假暴跌"来源之一。同库同事务边界，至少不会出现跨存储的半更新。
+     */
+    @com.jujin.freeway.ioc.annotation.Inject
+    public AdjFactorStore(QuoteBars bars) {
+        this.bars = bars;
+        this.dir = null;
     }
 
-    /** 复权因子序列是否存在。 */
+    @Deprecated
+    public AdjFactorStore(@com.jujin.freeway.ioc.annotation.Inject("dataDir") Path baseDir) {
+        this.dir = baseDir.resolve(StoragePaths.MARKET_KLINE).resolve("adj");
+        this.bars = null;
+    }
+
+    /**
+     * 复权因子序列是否存在。
+     *
+     * <p>库模式下**绝不能碰 filePath**：新构造把 `dir` 置空，走文件路径会 NPE
+     * （实测：全市场采集时每只票都报 `Cannot invoke "Path.resolve(String)" because "dir" is null`）。
+     */
     public boolean hasFactors(String code, Market market) {
         if (market != Market.CN) return false;
         List<FactorPoint> pts = cache.get(code);
         if (pts != null) return !pts.isEmpty();
-        return Files.exists(filePath(code));
+        if (bars != null) return !load(code).isEmpty();
+        return dir != null && Files.exists(filePath(code));
     }
 
     /** 截至 date 的累计复权因子（找 date ≤ t 的最后变化点）。无记录返回 1.0（不调整）。 */
@@ -188,12 +211,26 @@ public final class AdjFactorStore {
     // ── IO ──────────────────────────────────────────────
 
     private Path filePath(String code) {
+        if (dir == null) {
+            // 库模式没有文件目录：说明调用点漏改（见 hasFactors 的注释）
+            throw new IllegalStateException(
+                "AdjFactorStore 运行在库模式（quote.db.adj_factor），不应访问文件路径: " + code);
+        }
         return dir.resolve(code + ".jsonl");
     }
 
     private List<FactorPoint> load(String code) {
         List<FactorPoint> cached = cache.get(code);
         if (cached != null) return cached;
+        // 优先库（quote.db.adj_factor）；库不可用时才回退文件（测试/导入工具）
+        if (bars != null) {
+            var pts = bars.adjFactors(code).stream()
+                .map(q -> new FactorPoint(q.date(), q.factor())).toList();
+            if (!pts.isEmpty() || dir == null) {
+                cache.put(code, pts);
+                return pts;
+            }
+        }
         try {
             Path f = filePath(code);
             if (!Files.exists(f)) return List.of();
@@ -225,6 +262,11 @@ public final class AdjFactorStore {
     }
 
     private void write(String code, List<FactorPoint> points) {
+        if (bars != null) {
+            bars.replaceAdjFactors(code, points.stream()
+                .map(p -> new QuoteBars.FactorPoint(p.date(), p.factor())).toList());
+            return;
+        }
         try {
             Files.createDirectories(dir);
             Path f = filePath(code);

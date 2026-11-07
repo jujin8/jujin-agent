@@ -1,0 +1,117 @@
+package com.jujin.agent.abilities.automation;
+
+import com.jujin.agent.runtime.Ability;
+import com.jujin.agent.runtime.AbilityContext;
+import com.jujin.agent.runtime.Sensitivity;
+import com.jujin.agent.runtime.Tool;
+import com.jujin.freeway.ioc.annotation.Inject;
+
+import java.util.List;
+import java.util.Map;
+
+/** 定时任务 —— 让用户说一句就有一条自动化。 */
+public final class AutomationAbility implements Ability {
+
+    /** 存储与执行由 app 侧提供（abilities 不依赖 app）。 */
+    public interface Schedules {
+        String create(String name, String prompt, String cron);
+        List<String> list();
+        boolean cancel(String id);
+    }
+
+    private final Schedules schedules;
+
+    @Inject
+    public AutomationAbility(Schedules schedules) {
+        this.schedules = schedules;
+    }
+
+    @Override public String id() { return "automation"; }
+    @Override public String name() { return "定时任务"; }
+    @Override public String description() {
+        return "按用户口述创建/查看/取消定时任务：到点自动跑一轮分析并把结果存下来。";
+    }
+    @Override public String whenToUse() {
+        return "用户说「每天/每周…把…发我」「以后定时帮我盯…」「取消那个提醒」时";
+    }
+
+    @Override public List<Tool> toolsFor(AbilityContext ctx) {
+        return List.of(createTool(), listTool(), cancelTool());
+    }
+
+    private Tool createTool() {
+        return new Tool() {
+            @Override public String name() { return "schedule_create"; }
+            @Override public String description() {
+                return "创建一条定时任务：到点用给定 prompt 跑一轮完整分析（与用户当时问一句等价，"
+                    + "工具全可用），结果落库可查。"
+                    + "\n\n**cron 格式**：`分 时 * * 周几`，例如 `0 9 * * 1-5`（工作日 9:00）、"
+                    + "`30 15 * * *`（每天 15:30）。"
+                    + "\n\n**prompt 必须自包含**：触发时没有当前对话上下文，"
+                    + "写「分析 600519 并给出结论与失效条件」而不是「分析一下」。"
+                    + "\n\n创建前先跟用户确认：时间、标的、要什么形式的结果。";
+            }
+            @Override public String whenToUse() {
+                return "用户表达「以后每天/每周/固定时间 帮我做某件事」时";
+            }
+            @Override public Map<String, Object> parametersSchema() {
+                return Map.of("type", "object", "properties", Map.of(
+                    "name", Map.of("type", "string", "description", "任务名（用户能看懂，如「茅台晨报」）"),
+                    "prompt", Map.of("type", "string", "description", "到点时喂给 agent 的完整指令"),
+                    "cron", Map.of("type", "string", "description", "分 时 * * 周几，如 `0 9 * * 1-5`")),
+                    "required", List.of("name", "prompt", "cron"));
+            }
+            @Override public Sensitivity sensitivity() { return Sensitivity.WRITE; }
+            @Override public String invoke(Map<String, Object> args) {
+                String name = str(args.get("name"));
+                String prompt = str(args.get("prompt"));
+                String cron = str(args.get("cron"));
+                if (name.isBlank() || prompt.isBlank() || cron.isBlank()) {
+                    return "缺参数：name / prompt / cron 都要给。";
+                }
+                return schedules.create(name, prompt, cron);
+            }
+        };
+    }
+
+    private Tool listTool() {
+        return new Tool() {
+            @Override public String name() { return "schedule_list"; }
+            @Override public String description() {
+                return "列出当前账户的所有定时任务（含下次触发时间与上次结果）。";
+            }
+            @Override public String whenToUse() { return "用户问已有哪些定时任务时"; }
+            @Override public Map<String, Object> parametersSchema() {
+                return Map.of("type", "object", "properties", Map.of());
+            }
+            @Override public Sensitivity sensitivity() { return Sensitivity.READ; }
+            @Override public String invoke(Map<String, Object> args) {
+                var list = schedules.list();
+                return list.isEmpty() ? "还没有任何定时任务。" : String.join("\n", list);
+            }
+        };
+    }
+
+    private Tool cancelTool() {
+        return new Tool() {
+            @Override public String name() { return "schedule_cancel"; }
+            @Override public String description() {
+                return "取消一条定时任务（按 id）。**不可恢复**，取消前跟用户确认是哪一个。";
+            }
+            @Override public String whenToUse() { return "用户说「取消那个提醒/别再发了」时"; }
+            @Override public Map<String, Object> parametersSchema() {
+                return Map.of("type", "object", "properties", Map.of(
+                    "id", Map.of("type", "string", "description", "任务 id（从 schedule_list 拿）")),
+                    "required", List.of("id"));
+            }
+            @Override public Sensitivity sensitivity() { return Sensitivity.WRITE; }
+            @Override public String invoke(Map<String, Object> args) {
+                String id = str(args.get("id"));
+                if (id.isBlank()) return "要给 id（先用 schedule_list 查）。";
+                return schedules.cancel(id) ? "已取消 " + id : "没有这个任务：" + id;
+            }
+        };
+    }
+
+    private static String str(Object o) { return o == null ? "" : String.valueOf(o).strip(); }
+}

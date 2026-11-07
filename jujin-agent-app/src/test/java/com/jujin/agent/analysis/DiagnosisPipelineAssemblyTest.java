@@ -27,7 +27,7 @@ import static org.junit.jupiter.api.Assumptions.assumeTrue;
  * {@code GraphSetup.ensureReady()}：全部 handler 可解析、PipelineContract 通过、
  * FlowDriver 并行覆盖生效、画像/门控/健康服务可解析。
  *
- * <p>H2 mem 库 + user.home 重定向到 {@code @TempDir}，全程不碰真实数据、
+ * <p>SQLite 临时库 + user.home 重定向到 {@code @TempDir}，全程不碰真实数据、
  * 不调网络/LLM（blank-key 客户端只构造不调用）。
  */
 class DiagnosisPipelineAssemblyTest {
@@ -42,10 +42,10 @@ class DiagnosisPipelineAssemblyTest {
         originalUserHome = System.getProperty("user.home");
         System.setProperty("user.home", home.toString());
         System.setProperty("freeway.db.url",
-            "jdbc:h2:mem:pipeline;MODE=MySQL;DB_CLOSE_DELAY=-1;TRACE_LEVEL_FILE=0");
-        // DbModule 要求显式用户名（生产由 AgentConfigLoader 内嵌默认值提供；
+            com.jujin.agent.data.StoragePaths.sqliteUrl(home.resolve("pipeline.db")));
+        // SQLite 无用户名概念，但 PoolConfig 要求非空（生产由 AgentConfigLoader 内嵌默认值提供，
         // 本测试走裸容器，需自行给出）
-        System.setProperty("freeway.db.username", "sa");
+        System.setProperty("freeway.db.username", com.jujin.agent.data.StoragePaths.SQLITE_USER);
     }
 
     @AfterEach
@@ -66,7 +66,8 @@ class DiagnosisPipelineAssemblyTest {
             // 装配：handler 表注册 + 图校验 + 契约校验，任一 mismatch 即抛
             var setup = c.get(GraphSetup.class);
             assertDoesNotThrow(setup::ensureReady);
-            assertEquals(39, setup.getGraph().nodes().size());
+            // 40 = 原 39 + degraded_gate（数据不足早停，2026-11-05）
+            assertEquals(40, setup.getGraph().nodes().size());
             assertNotNull(setup.getDagJson());
 
             // 并行驱动覆盖生效（非框架内置顺序驱动）

@@ -1,0 +1,182 @@
+package com.jujin.agent.web.handler;
+
+import static com.jujin.agent.web.ApiSupport.badRequest;
+import static com.jujin.agent.web.ApiSupport.pathVar;
+import static com.jujin.agent.web.ApiSupport.queryParam;
+
+import com.jujin.agent.data.session.SessionStore;
+import com.jujin.agent.harness.session.SessionHub;
+import com.jujin.freeway.commons.json.JsonUtils;
+import com.jujin.freeway.http.HttpContext;
+import com.jujin.freeway.http.route.RouteHandler;
+import com.jujin.freeway.http.sse.SseEmitter;
+import com.jujin.freeway.ioc.annotation.Inject;
+
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.Map;
+
+/**
+ * 会话相关路由 —— 事件流（SSE）与三态查询。
+ *
+ * <p><b>事件流为什么要带 {@code after}</b>：客户端断线重连时用它告诉服务端"我已经收到哪里"。
+ * 配合 SSE 帧的 {@code id}（就是 seq），前端不需要自己维护第二套游标。
+ *
+ * <p><b>为什么这里不做鉴权</b>：jujin 是**本地应用**（环回监听 + 单用户多账户），
+ * 账户切换是数据分区而不是身份。加一层 token 只会让本地使用变麻烦而不增加安全性。
+ * 这一点写在这里，是因为将来若真做远程访问，这里就是必须改的第一处。
+ */
+public final class SessionHandlers {
+
+    private SessionHandlers() {}
+
+    /**
+     * `GET /api/sessions/{id}/events?after=N` —— 会话事件流（SSE）。
+     *
+     * <p>先回放 {@code after} 之后的历史，再接直播；客户端拿到的每帧 {@code id} 都是 seq。
+     */
+    public static final class Events implements RouteHandler {
+        private final SessionStore store;
+        private final SessionHub hub;
+        private final com.jujin.agent.data.AccountStore accounts;
+
+        @Inject
+        public Events(SessionStore store, SessionHub hub,
+                      com.jujin.agent.data.AccountStore accounts) {
+            this.store = store;
+            this.hub = hub;
+            this.accounts = accounts;
+        }
+
+        @Override
+        public void handle(HttpContext ctx) throws Exception {
+            String sessionId = pathVar(ctx, "id");
+            if (sessionId == null || sessionId.isBlank()) throw badRequest("缺少会话 id");
+
+            long after = 0;
+            String afterRaw = queryParam(ctx, "after");
+            if (afterRaw != null && !afterRaw.isBlank()) {
+                try {
+                    after = Long.parseLong(afterRaw.trim());
+                } catch (NumberFormatException e) {
+                    throw badRequest("after 必须是整数（收到的最大 seq）：" + afterRaw);
+                }
+            }
+
+            String accountId = accounts.current().accountId();
+            if (!store.exists(accountId, sessionId)) {
+                // 会话不存在时**不假装空流**：前端据此提示"会话不存在"而不是"没有进度"
+                throw badRequest("会话不存在：" + sessionId);
+            }
+
+            try (SseEmitter emitter = ctx.sse()) {
+                emitter.from(hub.stream(accountId, sessionId, after));
+            }
+        }
+    }
+
+    /**
+     * `POST /api/sessions/{id}/interrupt` —— 中止该会话当前这一轮。
+     *
+     * <p>语义是"请求中止"，不是"立即杀掉"：正在执行的工具要自己轮询取消标记。
+     * 所以返回 202 + `requested:true`，真实结束由事件流里的 `turn_state → IDLE` 体现。
+     */
+    public static final class Interrupt implements RouteHandler {
+        private final com.jujin.agent.harness.loop.AsyncTurns asyncTurns;
+
+        @Inject
+        public Interrupt(com.jujin.agent.harness.loop.AsyncTurns asyncTurns) {
+            this.asyncTurns = asyncTurns;
+        }
+
+        @Override
+        public void handle(HttpContext ctx) throws Exception {
+            String sessionId = pathVar(ctx, "id");
+            if (sessionId == null || sessionId.isBlank()) throw badRequest("缺少会话 id");
+            boolean running = asyncTurns.isRunning(sessionId);
+            asyncTurns.interrupt(sessionId);
+            ctx.sendJson(202, Map.of(
+                "sessionId", sessionId,
+                "requested", true,
+                // 说清"当时有没有在跑"：没在跑时中止无意义，客户端不该等
+                "wasRunning", running));
+        }
+    }
+
+    /**
+     * `POST /api/sessions/{id}/approvals` —— 会话级审批答复。
+     *
+     * <p>body：{@code {"tool":"save_report","granted":true}}。授权后**同一会话内**
+     * 该工具不再询问；用 {@code granted:false} 撤销。
+     *
+     * <p>为什么不落盘：重启后重新问一遍是**正确**的保守行为 ——
+     * 持久化授权会让"我什么时候允许过它写盘"变成查不清的问题。
+     */
+    public static final class Approvals implements RouteHandler {
+        private final com.jujin.agent.harness.approval.ApprovalGrants grants;
+
+        @Inject
+        public Approvals(com.jujin.agent.harness.approval.ApprovalGrants grants) {
+            this.grants = grants;
+        }
+
+        @Override
+        @SuppressWarnings("unchecked")
+        public void handle(HttpContext ctx) throws Exception {
+            String sessionId = pathVar(ctx, "id");
+            if (sessionId == null || sessionId.isBlank()) throw badRequest("缺少会话 id");
+
+            Map<String, Object> body = ctx.bodyAsJson(Map.class);
+            if (body == null) throw badRequest("需要 JSON 请求体");
+            String tool = com.jujin.agent.web.ApiSupport.strField(body.get("tool"), "tool");
+            if (tool == null || tool.isBlank()) throw badRequest("缺少 tool");
+
+            boolean granted = Boolean.TRUE.equals(body.get("granted"));
+            if (granted) grants.grant(sessionId, tool);
+            else grants.revoke(sessionId, tool);
+
+            ctx.sendJson(200, Map.of(
+                "sessionId", sessionId,
+                "tool", tool,
+                "granted", granted,
+                "grantedTools", grants.granted(sessionId)));
+        }
+    }
+
+    /**
+     * `GET /api/sessions` —— 会话列表（三态一起返回）。
+     */
+    public static final class ListSessions implements RouteHandler {
+        /** 心跳超过该时长视为不活跃。 */
+        private static final long STALE_MS = 60_000;
+
+        private final SessionStore store;
+        private final com.jujin.agent.data.AccountStore accounts;
+
+        @Inject
+        public ListSessions(SessionStore store, com.jujin.agent.data.AccountStore accounts) {
+            this.store = store;
+            this.accounts = accounts;
+        }
+
+        @Override
+        public void handle(HttpContext ctx) throws Exception {
+            String accountId = accounts.current().accountId();
+            var out = new ArrayList<Map<String, Object>>();
+            for (var meta : store.sessions(accountId)) {
+                var state = store.state(accountId, meta.sessionId(), STALE_MS);
+                var m = new LinkedHashMap<String, Object>();
+                m.put("id", meta.sessionId());
+                m.put("updatedAt", meta.updatedAt().toString());
+                m.put("eventCount", meta.eventCount());
+                m.put("turnState", meta.turnState().name());
+                // 三态分开给 —— 前端不该自己推导
+                m.put("exists", state.exists());
+                m.put("visible", state.visible());
+                m.put("live", state.live());
+                out.add(m);
+            }
+            ctx.sendJson(200, Map.of("sessions", out));
+        }
+    }
+}

@@ -53,6 +53,12 @@ public class LlmClientFake implements LlmClient {
     }
 
     @Override
+    public JsonObject chatTurn(java.util.List<java.util.Map<String, Object>> messages,
+                              java.util.List<Tool> tools) {
+        return com.jujin.freeway.commons.json.JsonUtils.parseObject("{}");
+    }
+
+    @Override
     public JsonObject chatWithTools(
         String systemPrompt,
         String userMessage,

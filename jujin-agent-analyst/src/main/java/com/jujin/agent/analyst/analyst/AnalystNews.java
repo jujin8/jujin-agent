@@ -47,8 +47,8 @@ public final class AnalystNews extends AnalystPreSearch {
 
         var context = new StringBuilder(
             identity != null ? anchor(identity, info) : anchor(name, code));
-        var items = filterByCode(raw, code)
-            .stream().sorted(Comparator.comparingInt(DataItem::credibility).reversed()).toList();
+        // 预算：条数 + 单条长度（实测分析师 prompt 13–16k tokens 的主因）
+        var items = budget(filterByCode(raw, code));
         var sourceHistogram = new LinkedHashMap<String, List<DataItem>>();
         for (var item : items)
             sourceHistogram.computeIfAbsent(item.source(), k -> new ArrayList<>()).add(item);
@@ -62,7 +62,7 @@ public final class AnalystNews extends AnalystPreSearch {
         for (var item : items)
             context.append("[").append(item.timestamp()).append(" ")
                 .append(item.source()).append(" cred:").append(item.credibility()).append("/10]\n")
-                .append(item.content()).append("\n\n");
+                .append(truncate(item.content(), MAX_ITEM_CONTENT_CHARS)).append("\n\n");
 
         return context.toString();
     }

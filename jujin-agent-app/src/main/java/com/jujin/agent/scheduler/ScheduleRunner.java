@@ -1,0 +1,179 @@
+package com.jujin.agent.scheduler;
+
+import com.jujin.agent.data.AccountStore;
+import com.jujin.agent.data.db.ScheduleStore;
+import com.jujin.agent.harness.agent.AgentTurn;
+import com.jujin.agent.harness.loop.TurnRunner;
+import com.jujin.agent.data.AccountContext;
+import com.jujin.freeway.ioc.annotation.Inject;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+import java.time.Instant;
+import java.util.List;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledFuture;
+import java.util.concurrent.TimeUnit;
+import java.util.UUID;
+
+/**
+ * **到点跑一次 agent** —— 用户定时任务的执行器（MVP）。
+ *
+ * <h2>语义</h2>
+ * 一条 schedule 触发 = 用它的 `prompt` 跑**一轮 agent turn**（与用户在聊天里问同一句话等价，
+ * 工具/能力池完全相同），结果落 `schedule_run`。
+ *
+ * <h2>为什么先不做 IM 投递</h2>
+ * 投递是**通道问题**（飞书/企微/桌面），与"任务是否按时跑、结果是否落库"是两件事。
+ * MVP 先把"跑 + 存 + 可查"做对；查得到就是最小可用 —— 用户在 Web 里看得到，
+ * 之后接通道只是把同一段文本推出去。
+ *
+ * <h2>失败不吞</h2>
+ * 失败写 `last_status=failed` + `last_error`，并记一条 failed run。
+ * 静默失败是最糟的：用户以为"每天在看"，其实一周都没产出。
+ */
+public final class ScheduleRunner {
+
+    private static final Logger LOG = LoggerFactory.getLogger(ScheduleRunner.class);
+
+    /** 心跳间隔：远小于僵尸判定阈值（默认 5 分钟），留足余量。 */
+    static final long HEARTBEAT_SECONDS = 30;
+
+    private final ScheduleStore store;
+    private final AccountStore accounts;
+    private final AgentTurn agentTurn;
+    private final TurnRunner turns;
+    private final PreCondition preCondition;
+    private final java.util.concurrent.ScheduledExecutorService heartbeatExec =
+        Executors.newScheduledThreadPool(1,
+            Thread.ofPlatform().daemon(true).name("schedule-heartbeat").factory());
+
+    @Inject
+    public ScheduleRunner(ScheduleStore store, AccountStore accounts,
+                          AgentTurn agentTurn, TurnRunner turns, PreCondition preCondition) {
+        this.store = store;
+        this.accounts = accounts;
+        this.agentTurn = agentTurn;
+        this.turns = turns;
+        this.preCondition = preCondition;
+    }
+
+    /**
+     * 跑一条 schedule（调用前必须已 claim 成功）。
+     *
+     * <h2>三段式</h2>
+     * <ol>
+     *   <li><b>前置条件</b>：不满足就跳过，**不调用模型**（记一条 skipped run）</li>
+     *   <li><b>执行</b>：先落 running 行 + 心跳，再跑 agent（崩溃可被扫出）</li>
+     *   <li><b>收口</b>：写结果、判定静默、排下一次</li>
+     * </ol>
+     */
+    public String fire(String accountId, ScheduleStore.Schedule s) {
+        long firedAt = System.currentTimeMillis();
+        String runId = "run-" + UUID.randomUUID().toString().substring(0, 8);
+
+        // ── ① 前置条件（便宜的检查，不烧 token）──
+        var verdict = preCondition.evaluate(s.condition(), s.lastDataSignature());
+        if (!verdict.run()) {
+            try {
+                store.beginRun(accountId, runId, s.id(), firedAt);
+                store.closeRun(accountId, runId, "skipped", true, null, null, true,
+                    verdict.reason());
+                store.finish(accountId, s.id(),
+                    ScheduleStore.nextFireAt(s.cron(), System.currentTimeMillis()), true, null);
+            } catch (RuntimeException e) {
+                LOG.warn("[schedule] 记录跳过失败 {}: {}", s.id(), e.getMessage());
+            }
+            LOG.info("[schedule] {} 跳过：{}", s.name(), verdict.reason());
+            return "跳过：" + verdict.reason();
+        }
+
+        // ── ② 执行 ──
+        String text = null, error = null;
+        ScheduledFuture<?> hb = null;
+        try {
+            store.beginRun(accountId, runId, s.id(), firedAt);
+            // 心跳：长任务也健康，所以判僵尸看心跳而不是时长
+            hb = heartbeatExec.scheduleWithFixedDelay(
+                () -> safeHeartbeat(accountId, runId), HEARTBEAT_SECONDS, HEARTBEAT_SECONDS,
+                TimeUnit.SECONDS);
+
+            AccountContext account = accounts.current();
+            String sessionId = "schedule-" + s.id();
+            var ref = new java.util.concurrent.atomic.AtomicReference<AgentTurn.Result>();
+            var body = new TurnRunner.Body<AgentTurn.Result>() {
+                @Override public AgentTurn.Result run(TurnRunner.Context c) throws Exception {
+                    var r = agentTurn.body(account, account.defaultMarket(), s.prompt(), c.events())
+                        .run(c);
+                    ref.set(r);
+                    return r;
+                }
+            };
+            var turn = turns.run(account.accountId(), sessionId, body, AgentTurn::isAwaiting);
+            if (!turn.ok()) {
+                error = turn.error() == null ? "执行失败" : turn.error();
+            } else {
+                var r = ref.get();
+                text = r == null ? "" : (r.text() == null ? "" : r.text());
+            }
+        } catch (Exception e) {
+            error = String.valueOf(e.getMessage());
+        } finally {
+            if (hb != null) hb.cancel(false);
+        }
+
+        // ── ③ 收口：静默判定 + 排下一次 ──
+        boolean ok = error == null;
+        String resultHash = ok ? hashOf(text) : null;
+        String dataSig = preCondition.dataSignature();
+        // **静默 = 数据没变**，不是"文本没变"。LLM 每次措辞都不同，
+        // 用结果文本比"有没有变化"永远不成立（实测两轮同样的数据，措辞就不一样）。
+        boolean dataUnchanged = s.lastDataSignature() != null
+            && dataSig.equals(s.lastDataSignature());
+        boolean silent = ok && s.silentWhenUnchanged() && dataUnchanged;
+        long now = System.currentTimeMillis();
+        long next = ScheduleStore.nextFireAt(s.cron(), now);
+        try {
+            store.closeRun(accountId, runId, ok ? "ok" : "failed", ok, text, error, silent, null);
+            store.setFingerprints(accountId, s.id(), resultHash, dataSig);
+            store.finish(accountId, s.id(), next, ok, error);
+        } catch (RuntimeException e) {
+            LOG.warn("[schedule] 记录结果失败 {}: {}", s.id(), e.getMessage());
+        }
+
+        if (!ok) {
+            LOG.warn("[schedule] {} 失败: {}", s.name(), error);
+            return "失败：" + error;
+        }
+        if (silent) {
+            LOG.info("[schedule] {} 完成但结果无变化（静默）", s.name());
+        } else {
+            LOG.info("[schedule] {} 完成（{} 字），下次 {}", s.name(),
+                text == null ? 0 : text.length(), next > 0 ? Instant.ofEpochMilli(next) : "未排期");
+        }
+        return text;
+    }
+
+    private void safeHeartbeat(String accountId, String runId) {
+        try {
+            store.heartbeat(accountId, runId);
+        } catch (RuntimeException e) {
+            LOG.debug("[schedule] 心跳失败 {}: {}", runId, e.getMessage());
+        }
+    }
+
+    /** 结果指纹（比对"有没有实质变化"）：去空白后取 SHA-1 前 16 位。 */
+    static String hashOf(String text) {
+        if (text == null) return "";
+        try {
+            var md = java.security.MessageDigest.getInstance("SHA-1");
+            byte[] h = md.digest(text.replaceAll("\\s+", "").getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            var sb = new StringBuilder();
+            for (int i = 0; i < 8; i++) sb.append(String.format("%02x", h[i]));
+            return sb.toString();
+        } catch (Exception e) {
+            return Integer.toHexString(text.hashCode());
+        }
+    }
+
+}

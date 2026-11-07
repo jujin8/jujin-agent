@@ -57,8 +57,8 @@ public final class AnalystHotMoney extends AnalystPreSearch {
             requireStore(session, store).query(session, dataSpecs().get(0)), code);
         if (!flowItems.isEmpty()) {
             context.append("=== 资金流向 (结构化数据) ===\n");
-            for (var item : flowItems)
-                context.append(item.toFormattedText()).append("\n\n");
+            for (var item : budget(flowItems))
+                context.append(formatItem(item)).append("\n\n");
         }
 
         // 两融（get(1)）— 杠杆资金的唯一结构化口径，紧邻资金流向呈现
@@ -66,8 +66,8 @@ public final class AnalystHotMoney extends AnalystPreSearch {
             requireStore(session, store).query(session, dataSpecs().get(1)), code);
         if (!marginItems.isEmpty()) {
             context.append("=== 融资融券 (结构化数据) ===\n");
-            for (var item : marginItems)
-                context.append(item.toFormattedText()).append("\n\n");
+            for (var item : budget(marginItems))
+                context.append(formatItem(item)).append("\n\n");
         }
 
         var newsItems = filterByCode(
@@ -79,11 +79,13 @@ public final class AnalystHotMoney extends AnalystPreSearch {
         combined.addAll(ctxItems2);
         if (!combined.isEmpty()) {
             context.append("=== 新闻 ===\n");
-            combined.stream()
-                .sorted(Comparator.comparingInt(DataItem::credibility).reversed())
-                .forEach(item -> context.append("[")
-                    .append(item.source()).append(" cred:").append(item.credibility()).append("/10] ")
-                    .append(item.content()).append("\n\n"));
+            // 预算：条数 + 单条长度。
+            // 上一轮我漏了这一段（只改了前两段），结果 600519 的 SIGNALS/NEWS 原样灌入，
+            // 单节点 prompt 到 **130k tokens**（同票其他分析师 4k）—— 而它同样没被"测试"抓到，
+            // 因为预算测试只测了 budget()/formatItem() 本身，没测"每个分析师是否都用了它们"。
+            budget(combined).stream()
+                .map(AnalystBase::formatItem)
+                .forEach(t -> context.append(t).append("\n\n"));
         }
 
         context.append("[你的任务：从资金面角度分析，关注主力资金、游资动向、融资融券杠杆变化。"

@@ -48,7 +48,7 @@ public final class DataReadinessChecker {
     private final Path appDir;
 
     @Inject
-    public DataReadinessChecker(@Inject("appDir") Path appDir,
+    public DataReadinessChecker(@Inject("dataDir") Path appDir,
                                 StockInfoIndex stockInfoIndex,
                                 KlineStore klineStore,
                                 FinDataStore finDataStore,

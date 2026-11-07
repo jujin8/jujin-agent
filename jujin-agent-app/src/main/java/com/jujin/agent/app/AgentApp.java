@@ -47,6 +47,23 @@ public final class AgentApp {
 
         // freeway 1.5.6: config 在此处 eager 装配（FreewayApp 只在未给 config 时
         // 才消费 .args()，故 CLI 参数由 load() 一次性收口，不再二次传递）。
+        // ═══════════════════════════════════════════════════════════
+        // 目录布局：**必须在容器创建之前**
+        //   容器一建，各 store 构造器就会在目标根下建目录、DbModule 会打开（新建）空库
+        //   —— 那之后再迁移，"目标已存在"会把真正的大件数据全挡在旧位置
+        //   （2026-11-06 真实事故：4.6G 公开数据在迁移后被判定为"目标已存在"而留在旧根）
+        // ═══════════════════════════════════════════════════════════
+        com.jujin.agent.data.StoragePaths.ensureRoots();
+        try {
+            com.jujin.agent.data.db.LayoutMigration.run(
+                com.jujin.agent.data.StoragePaths.ROOT,
+                com.jujin.agent.data.StoragePaths.DATA,
+                com.jujin.agent.data.StoragePaths.APP,
+                "0.1.12");
+        } catch (RuntimeException e) {
+            LOG.warn("目录布局迁移跳过: {}", e.getMessage());
+        }
+
         var app = FreewayApp.create(
             new AppModule(),
             new com.jujin.freeway.db.DbModule(),
@@ -74,12 +91,54 @@ public final class AgentApp {
 
         // 端口/LLM 状态从容器级联读（application.* / env / CLI 全可见；
         // 旧实现走 ConfigBootstrap，只能看见 sysprop/env/config.json）
+        // 公开库 schema 引导：五个库建表 + 迁移到位。
+        // **必须在任何采集/查询之前** —— 否则第一次写入时各自懒建，
+        // 失败点会分散在业务逻辑里，看不出是 schema 问题。
+        try {
+            app.get(com.jujin.agent.data.db.PublicDatabases.class).bootstrapAll();
+        } catch (RuntimeException e) {
+            LOG.error("公开库 schema 引导失败（数据功能将不可用）: {}", e.getMessage());
+        }
+
+        // 渠道限流**唯一来源**：整张表一次注册（各客户端不再各自 register）
+        try {
+            com.jujin.agent.data.ChannelPolicies.registerAll(app.get(SymbolSource.class));
+        } catch (RuntimeException e) {
+            LOG.warn("渠道限流注册失败: {}", e.getMessage());
+        }
+
+        // 用户定时任务循环（schedule 表 → 到点跑一轮 agent）
+        try {
+            app.get(com.jujin.agent.scheduler.ScheduleLoop.class).start();
+        } catch (RuntimeException e) {
+            // 带根因：只打最外层会得到 "Unable to construct X"，看不出缺哪个依赖
+            var cause = e;
+            while (cause.getCause() != null) cause = (RuntimeException) cause.getCause();
+            LOG.warn("用户定时任务循环启动失败: {} / 根因: {}", e.getMessage(), cause.getMessage());
+        }
+
         var symbols = app.get(SymbolSource.class);
         String port = symbols.resolve("freeway.http.server.port", "8080");
         String llmKey = symbols.resolve("LLM_API_KEY", null);
         LOG.info("jujin-agent started on http://localhost:{}", port);
         LOG.info("  PID: {}", ProcessHandle.current().pid());
         LOG.info("  LLM: {}", llmKey != null && !llmKey.isBlank() ? "enabled" : "disabled");
+        // 轮数可配置（DIAGNOSIS_DEBATE_ROUNDS / DIAGNOSIS_RISK_ROUNDS），但启动时看不到 →
+        // 调参得翻代码。打出来，运维与实验都能当场确认当前值。
+        // 一次性：把混在公开库里的账户私有表搬进账户库（幂等；失败不阻塞启动）
+        try {
+            var ledgerStore = app.get(com.jujin.agent.data.db.AttributionStore.class);
+            var pubDb = app.get(com.jujin.freeway.db.Database.class);
+            com.jujin.agent.data.db.LegacyAccountMigration.run(
+                pubDb, ledgerStore, com.jujin.agent.data.db.AttributionStore.DEFAULT_ACCOUNT);
+        } catch (RuntimeException e) {
+            LOG.warn("存量账户数据迁移跳过: {}", e.getMessage());
+        }
+        LOG.info("  debate rounds: {} / risk rounds: {}",
+            symbols.resolve("DIAGNOSIS_DEBATE_ROUNDS",
+                String.valueOf(com.jujin.agent.analyst.KEY.DEFAULT_DEBATE_ROUNDS)),
+            symbols.resolve("DIAGNOSIS_RISK_ROUNDS",
+                String.valueOf(com.jujin.agent.analyst.KEY.DEFAULT_RISK_ROUNDS)));
 
         // 主线程永久保持（join 自身 = 永不返回）：修复 main 返回后 JVM 因
         // 无非守护线程静默退出——表现为服务运行一段时间后进程消失（回填、

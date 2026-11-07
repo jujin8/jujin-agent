@@ -28,8 +28,11 @@ public final class AnalysisMarketHandlers {
     public static final class UsDiagnoseStream implements RouteHandler {
         private final DiagnosisEngine graph;
         private final DiagnosisStoreV2 store;
-        public UsDiagnoseStream(@Inject DiagnosisEngine graph, @Inject DiagnosisStoreV2 store) {
+        private final com.jujin.agent.data.AccountStore accounts;
+        public UsDiagnoseStream(@Inject DiagnosisEngine graph, @Inject DiagnosisStoreV2 store,
+                  @Inject com.jujin.agent.data.AccountStore accounts) {
             this.graph = graph; this.store = store;
+            this.accounts = accounts;
         }
         @Override public void handle(HttpContext ctx) throws Exception {
             try (SseEmitter emitter = ctx.sse()) {
@@ -43,7 +46,7 @@ public final class AnalysisMarketHandlers {
                     }
                     throw e;
                 }
-                store.save(result, Market.US);
+                store.save(accounts.current().accountId(), result, Market.US);
             }
         }
     }
@@ -51,8 +54,11 @@ public final class AnalysisMarketHandlers {
     public static final class HkDiagnoseStream implements RouteHandler {
         private final DiagnosisEngine graph;
         private final DiagnosisStoreV2 store;
-        public HkDiagnoseStream(@Inject DiagnosisEngine graph, @Inject DiagnosisStoreV2 store) {
+        private final com.jujin.agent.data.AccountStore accounts;
+        public HkDiagnoseStream(@Inject DiagnosisEngine graph, @Inject DiagnosisStoreV2 store,
+                  @Inject com.jujin.agent.data.AccountStore accounts) {
             this.graph = graph; this.store = store;
+            this.accounts = accounts;
         }
         @Override public void handle(HttpContext ctx) throws Exception {
             try (SseEmitter emitter = ctx.sse()) {
@@ -66,7 +72,7 @@ public final class AnalysisMarketHandlers {
                     }
                     throw e;
                 }
-                store.save(result, Market.HK);
+                store.save(accounts.current().accountId(), result, Market.HK);
             }
         }
     }
@@ -74,12 +80,15 @@ public final class AnalysisMarketHandlers {
     public static final class UsDiagnose implements RouteHandler {
         private final DiagnosisEngine graph;
         private final DiagnosisStoreV2 store;
-        public UsDiagnose(@Inject DiagnosisEngine graph, @Inject DiagnosisStoreV2 store) {
+        private final com.jujin.agent.data.AccountStore accounts;
+        public UsDiagnose(@Inject DiagnosisEngine graph, @Inject DiagnosisStoreV2 store,
+                  @Inject com.jujin.agent.data.AccountStore accounts) {
             this.graph = graph; this.store = store;
+            this.accounts = accounts;
         }
         @Override public void handle(HttpContext ctx) throws Exception {
             var result = runDiagnosis(graph, ctx, Market.US);
-            store.save(result, Market.US);
+            store.save(accounts.current().accountId(), result, Market.US);
             ctx.sendJson(200, result);
         }
     }
@@ -87,12 +96,15 @@ public final class AnalysisMarketHandlers {
     public static final class HkDiagnose implements RouteHandler {
         private final DiagnosisEngine graph;
         private final DiagnosisStoreV2 store;
-        public HkDiagnose(@Inject DiagnosisEngine graph, @Inject DiagnosisStoreV2 store) {
+        private final com.jujin.agent.data.AccountStore accounts;
+        public HkDiagnose(@Inject DiagnosisEngine graph, @Inject DiagnosisStoreV2 store,
+                  @Inject com.jujin.agent.data.AccountStore accounts) {
             this.graph = graph; this.store = store;
+            this.accounts = accounts;
         }
         @Override public void handle(HttpContext ctx) throws Exception {
             var result = runDiagnosis(graph, ctx, Market.HK);
-            store.save(result, Market.HK);
+            store.save(accounts.current().accountId(), result, Market.HK);
             ctx.sendJson(200, result);
         }
     }

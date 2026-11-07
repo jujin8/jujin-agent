@@ -135,13 +135,16 @@ public final class AnalysisCnDiagnosisHandlers {
         private final DiagnosisStoreV2 store;
         private final DiagnosisFreshness freshness;
         private final FinDataStore finDataStore;
+        private final com.jujin.agent.data.AccountStore accounts;
         public Diagnose(@Inject DiagnosisEngine graph, @Inject GraphSetup graphSetup,
                         @Inject DiagnosisStoreV2 store,
                         @Inject DiagnosisFreshness freshness,
-                        @Inject FinDataStore finDataStore) {
+                        @Inject FinDataStore finDataStore,
+                        @Inject com.jujin.agent.data.AccountStore accounts) {
             this.graph = graph; this.graphSetup = graphSetup; this.store = store;
             this.freshness = freshness;
             this.finDataStore = finDataStore;
+            this.accounts = accounts;
         }
         @Override public void handle(HttpContext ctx) throws Exception {
             // mode 白名单收口：管线只有 light/full 两档；未知值归一为 full，
@@ -171,7 +174,7 @@ public final class AnalysisCnDiagnosisHandlers {
                 : graph.diagnose(code, Market.CN, null, investStyle);
             Optional<String> fp = freshness.fingerprint(code, Market.CN, style,
                 graphSetup.getDagJson(), graphSetup.debateRounds(), graphSetup.riskRounds(), mode);
-            store.save(result, Market.CN, investStyle, fp.orElse(null));
+            store.save(accounts.current().accountId(), result, Market.CN, investStyle, fp.orElse(null));
             persistReport(result, code, Market.CN, investStyle);
             ctx.sendJson(200, result);
         }
@@ -183,11 +186,14 @@ public final class AnalysisCnDiagnosisHandlers {
         private final GraphSetup graphSetup;
         private final DiagnosisStoreV2 store;
         private final DiagnosisFreshness freshness;
+        private final com.jujin.agent.data.AccountStore accounts;
         public DiagnoseStream(@Inject DiagnosisEngine graph, @Inject GraphSetup graphSetup,
                               @Inject DiagnosisStoreV2 store,
-                              @Inject DiagnosisFreshness freshness) {
+                              @Inject DiagnosisFreshness freshness,
+                              @Inject com.jujin.agent.data.AccountStore accounts) {
             this.graph = graph; this.graphSetup = graphSetup; this.store = store;
             this.freshness = freshness;
+            this.accounts = accounts;
         }
         @Override public void handle(HttpContext ctx) throws Exception {
             // mode 白名单收口：管线只有 light/full 两档；未知值归一为 full，
@@ -259,7 +265,7 @@ public final class AnalysisCnDiagnosisHandlers {
                 // Save with fingerprint for future cache hits
                 Optional<String> fp = freshness.fingerprint(code, Market.CN, style,
                     graphSetup.getDagJson(), graphSetup.debateRounds(), graphSetup.riskRounds(), mode);
-                store.save(result, Market.CN, investStyle, fp.orElse(null));
+                store.save(accounts.current().accountId(), result, Market.CN, investStyle, fp.orElse(null));
                 persistReport(result, code, Market.CN, investStyle);
             }
         }

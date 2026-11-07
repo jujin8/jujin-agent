@@ -4,7 +4,6 @@ import com.jujin.agent.data.AgentEvent;
 import com.jujin.agent.web.ApiException;
 import com.jujin.agent.web.event.SseBroadcaster;
 import com.jujin.agent.data.WebhookClient;
-import com.jujin.agent.profile.ProfileGuidanceAgent;
 import com.jujin.freeway.http.filter.ErrorHandler;
 import com.jujin.freeway.http.staticfile.StaticResourceMount;
 import com.jujin.freeway.ioc.*;
@@ -44,7 +43,6 @@ public final class AppModule implements ModuleEx {
         // ── H2 库空洞回收: 启动早期(两库均未建连)对超过阈值的库执行 SHUTDOWN COMPACT ──
         // 阈值 agent.db.compact-threshold-mb 在 hook 内从容器级联读取；注册在
         // AppModule 首位，确保先于 freeway.db.migration 执行。
-        binder.contribute(RuntimeHook.class).add("app.db.compact", new DbCompactHook());
 
         // ── Named log files 重挂：JUL LogManager 惰性初始化会清掉 bootstrap 阶段
         //    挂上的 named file handler（scheduler/backtest-trade 等），框架约定由
@@ -59,19 +57,14 @@ public final class AppModule implements ModuleEx {
             });
 
         // ── User profile ─────────────────────────────────────
-        binder.bind(com.jujin.agent.profile.UserProfileStore.class).to(com.jujin.agent.profile.UserProfileStore.class);
-        binder.bind(com.jujin.agent.profile.ProfileGuidanceAgent.class).to(com.jujin.agent.profile.ProfileGuidanceAgent.class);
-        binder.bind(com.jujin.agent.profile.StyleMatcher.class).to(com.jujin.agent.profile.StyleMatcher.class);
-        binder.bind(com.jujin.agent.profile.StyleBasedStockPicker.class)
-            .to(com.jujin.agent.profile.StyleBasedStockPicker.class);
+        binder.bind(com.jujin.agent.abilities.support.profile.StyleMatcher.class).to(com.jujin.agent.abilities.support.profile.StyleMatcher.class);
+        binder.bind(com.jujin.agent.abilities.support.profile.StyleBasedStockPicker.class)
+            .to(com.jujin.agent.abilities.support.profile.StyleBasedStockPicker.class);
 
 
-        // ── Chat Agent v2 — 恒注册（blank-key 客户端可安全构造；HTTP 层由
-        //    LlmGateFilter 统一 503，不再按 LLM 就绪分叉绑定）───────────
-        binder.bind(com.jujin.agent.chat.IntentClassifier.class).to(com.jujin.agent.chat.IntentClassifier.class);
-        binder.bind(com.jujin.agent.chat.ChatMemory.class).to(com.jujin.agent.chat.ChatMemory.class);
-        binder.bind(com.jujin.agent.chat.ChatAgent.class)
-            .to(com.jujin.agent.chat.ChatAgent.class);
+        // ── 对话历史已并入会话事件流（`message` 事件）──
+        // `ChatMemory` / `ChatMessage` 已删除：两套存储 = 两条时间线，
+        // 而"历史里有的、事件流里没有"这种不一致无从判断。现在只有一个真相。
 
         // ── Metrics collector (consumed by web/handler/MetricsHandler) ──
         binder.bind(MetricsCollector.class).to(MetricsCollector.class);

@@ -34,12 +34,12 @@ public final class MarginCache extends JsonlCacheBase {
 
     private static final Logger LOG = LoggerFactory.getLogger(MarginCache.class);
 
-    private final Path dir;
+    /** 落 `snapshot.db.margin` —— 原 `market/margin/<code>.jsonl` 已退役。 */
+    private final PayloadStore store;
 
-    @Inject
-    public MarginCache(@Inject("appDir") Path baseDir) {
-        this.dir = baseDir.resolve(StoragePaths.MARKET_MARGIN);
-        try { Files.createDirectories(dir); } catch (IOException ignored) {}
+    @com.jujin.freeway.ioc.annotation.Inject
+    public MarginCache(PayloadStore store) {
+        this.store = store;
     }
 
     /** 写入一日的一批股票明细（同日重复写=覆盖语义由读取侧去重保证，采集侧按增量采）。 */
@@ -62,7 +62,7 @@ public final class MarginCache extends JsonlCacheBase {
             }
             sb.append("}\n");
         }
-        appendAsync(file(code), sb.toString());
+        store.appendLines("margin", code, sb.toString());
     }
 
     private static void appendNum(StringBuilder sb, String key, BigDecimal v) {
@@ -73,13 +73,11 @@ public final class MarginCache extends JsonlCacheBase {
     /** 截至 asOf 的全部明细，按日期升序。无 asOf 数据源的因子据此截断。 */
     public List<MarginRecord> query(String code, LocalDate asOf) {
         var out = new ArrayList<MarginRecord>();
-        Path f = file(code);
-        if (!Files.exists(f)) return out;
-        try (var lines = Files.lines(f)) {
-            var it = lines.iterator();
-            while (it.hasNext()) {
-                String line = it.next().strip();
-                if (line.isBlank()) continue;
+        var rows = store.all("margin", code);
+        if (rows.isEmpty()) return out;
+        {
+            for (var row : rows) {
+                String line = row.payload();
                 try {
                     JsonObject obj = JsonUtils.parseObject(line);
                     if (obj == null) continue;
@@ -93,8 +91,6 @@ public final class MarginCache extends JsonlCacheBase {
                         bd(obj, "financeNetBuy10D"), bd(obj, "ratioPct"), bd(obj, "secBal")));
                 } catch (Exception ignored) {}
             }
-        } catch (IOException e) {
-            LOG.warn("MarginCache query failed for {}: {}", code, e.getMessage());
         }
         out.sort((a, b) -> a.date().compareTo(b.date()));
         return out;
@@ -103,13 +99,11 @@ public final class MarginCache extends JsonlCacheBase {
     /** LLM 消费：截至 asOf 的格式化文本行（仅取有 text 的记录，最新的在前）。 */
     public List<String> queryText(String code, LocalDate asOf) {
         var out = new ArrayList<String>();
-        Path f = file(code);
-        if (!Files.exists(f)) return out;
-        try (var lines = Files.lines(f)) {
-            var it = lines.iterator();
-            while (it.hasNext()) {
-                String line = it.next().strip();
-                if (line.isBlank()) continue;
+        var rows = store.all("margin", code);
+        if (rows.isEmpty()) return out;
+        {
+            for (var row : rows) {
+                String line = row.payload();
                 try {
                     JsonObject obj = JsonUtils.parseObject(line);
                     if (obj == null) continue;
@@ -120,16 +114,13 @@ public final class MarginCache extends JsonlCacheBase {
                     out.add(text);
                 } catch (Exception ignored) {}
             }
-        } catch (IOException e) {
-            LOG.warn("MarginCache queryText failed for {}: {}", code, e.getMessage());
         }
         return out;
     }
 
-    /** 本地最新采集日期（供采集侧判增量，避免重复请求）。 */
+    /** 最新日期（新鲜度判定）。 */
     public Optional<LocalDate> latestDate(String code) {
-        var rows = query(code, LocalDate.now());
-        return rows.isEmpty() ? Optional.empty() : Optional.of(rows.get(rows.size() - 1).date());
+        return store.latest("margin", code);
     }
 
     private static BigDecimal bd(JsonObject obj, String key) {
@@ -143,5 +134,4 @@ public final class MarginCache extends JsonlCacheBase {
                                BigDecimal financeNetBuy5D, BigDecimal financeNetBuy10D,
                                BigDecimal ratioPct, BigDecimal secBal) {}
 
-    private Path file(String code) { return dir.resolve(code + ".jsonl"); }
 }

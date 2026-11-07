@@ -1,0 +1,163 @@
+package com.jujin.agent.abilities.trackrecord;
+
+import com.jujin.agent.abilities.support.ledger.LedgerStats;
+import com.jujin.agent.data.StoragePaths;
+import com.jujin.agent.data.db.AttributionStore;
+import com.jujin.agent.runtime.AbilityContext;
+import com.jujin.agent.runtime.Sensitivity;
+import com.jujin.agent.runtime.Tool;
+import com.jujin.freeway.db.Database;
+import com.jujin.freeway.db.PoolConfig;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.time.LocalDate;
+import java.util.Map;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+/**
+ * 复盘工具的**输出纪律** —— 数字对了但说法错了同样有害。
+ *
+ * <p>三种必须钉住的说法：
+ * <ol>
+ *   <li>没数据 → "还没有结算"，不是 "0%"（0% 会被读成"一次都没对"）</li>
+ *   <li>样本不足 → 冷水在数字**前面**（先给数就会被当结论）</li>
+ *   <li>方向与超额**分开报**（牛市里看多几乎必对，那不是能力）</li>
+ * </ol>
+ *
+ * <p>用真实 SQLite + 真实 {@link AttributionStore} 播种，不造测试缝。
+ */
+class TrackRecordAbilityTest {
+
+    private static Database sqlite(Path file) throws Exception {
+        Files.createDirectories(file.getParent());
+        return Database.create(PoolConfig.defaults(
+            StoragePaths.sqliteUrl(file), StoragePaths.SQLITE_USER, ""));
+    }
+
+    private static void seed(AttributionStore store, String ticker, String decision,
+                             double confidence, int horizon, Double ret, Double excess, Double mae) {
+        LocalDate d = LocalDate.of(2024, 1, 2);
+        String id = "CN:" + ticker + ":value:" + d;
+        store.recordDecision("local", id, new AttributionStore.Decision(
+            d, "CN", ticker, "value", "value", decision, 20, confidence));
+        store.backfillDecision("local", id, horizon, ret, excess, mae);
+    }
+
+    private static Tool tool(AttributionStore store) {
+        return new TrackRecordAbility(new LedgerStats(store))
+            .toolsFor(AbilityContext.local("CN")).get(0);
+    }
+
+    @Test
+    void isReadOnlyAndHasWhenToUse() {
+        var t = tool(null);
+        assertEquals("get_track_record", t.name());
+        assertEquals(Sensitivity.READ, t.sensitivity(), "复盘只读，不改任何状态");
+        assertNotNull(t.spec().whenToUse());
+    }
+
+    /** 没数据 → 说"还没有结算"，**不给 0%**。 */
+    @Test
+    void noDataSaysNotSettledYetNotZero(@TempDir Path appDir) throws Exception {
+        var db = sqlite(appDir.resolve("attr.db"));
+        try {
+            String out = tool(new AttributionStore(new com.jujin.agent.data.db.AccountDatabases(appDir))).invoke(Map.of());
+            assertTrue(out.contains("还没有可复盘的数据"), out);
+            assertTrue(out.contains("结算"), "要解释成因（未到期），而不是给个 0%: " + out);
+            assertFalse(out.contains("命中 0.0%"), "没有数据时不得出现 0%: " + out);
+        } finally {
+            db.close();
+        }
+    }
+
+    /** 样本不足 → 冷水在数字前面。 */
+    @Test
+    void insufficientSampleCaveatComesBeforeNumbers(@TempDir Path appDir) throws Exception {
+        var db = sqlite(appDir.resolve("attr.db"));
+        try {
+            var store = new AttributionStore(new com.jujin.agent.data.db.AccountDatabases(appDir));
+            seed(store, "600519", "BUY", 82, 120, 0.029, -0.143, -0.090);
+
+            String out = tool(store).invoke(Map.of());
+            int warn = out.indexOf("样本量不足");
+            int numbers = out.indexOf("方向命中");
+            assertTrue(warn >= 0, "必须提示样本不足: " + out);
+            assertTrue(warn < numbers, "提示必须在数字之前（先给数会被当结论）: " + out);
+            assertTrue(out.contains("不能当结论"), out);
+        } finally {
+            db.close();
+        }
+    }
+
+    /** 方向与超额分开报 —— 这是本工具最容易被误读的一处。 */
+    @Test
+    void directionAndExcessAreReportedSeparately(@TempDir Path appDir) throws Exception {
+        var db = sqlite(appDir.resolve("attr.db"));
+        try {
+            var store = new AttributionStore(new com.jujin.agent.data.db.AccountDatabases(appDir));
+            // 涨了（方向对），但跑输基准（超额错）
+            seed(store, "600519", "BUY", 82, 120, 0.10, -0.15, -0.02);
+
+            String out = tool(store).invoke(Map.of());
+            assertTrue(out.contains("方向命中 100.0%"), out);
+            assertTrue(out.contains("超额命中 0.0%"), out);
+            assertTrue(out.contains("两者分开看"), "必须解释为什么要分开: " + out);
+        } finally {
+            db.close();
+        }
+    }
+
+    /** HOLD 不计入方向统计 —— 输出里要说明这一点。 */
+    @Test
+    void holdIsExcludedAndExplained(@TempDir Path appDir) throws Exception {
+        var db = sqlite(appDir.resolve("attr.db"));
+        try {
+            var store = new AttributionStore(new com.jujin.agent.data.db.AccountDatabases(appDir));
+            seed(store, "600519", "HOLD", 70, 120, 0.30, 0.20, -0.01);
+
+            String out = tool(store).invoke(Map.of());
+            assertTrue(out.contains("非 HOLD"), out);
+            // 口径说明里也会出现"方向命中"四个字 —— 这里只断言**没有数字行**
+            assertFalse(out.contains("｜方向命中"), "全是 HOLD 时不该报方向命中率: " + out);
+            assertTrue(out.contains("超额命中"), "超额仍可统计（HOLD 也算跑赢与否）: " + out);
+        } finally {
+            db.close();
+        }
+    }
+
+    /** 置信度校准要出现，并给出"该怎么用"的结论。 */
+    @Test
+    void calibrationIsExplained(@TempDir Path appDir) throws Exception {
+        var db = sqlite(appDir.resolve("attr.db"));
+        try {
+            var store = new AttributionStore(new com.jujin.agent.data.db.AccountDatabases(appDir));
+            for (int i = 0; i < LedgerStats.MIN_SAMPLES; i++) {
+                seed(store, "60051" + i, "BUY", 85, 120, -0.05, -0.01, -0.06);
+            }
+            String out = tool(store).invoke(Map.of());
+            assertTrue(out.contains("置信度校准"), out);
+            assertTrue(out.contains("85"), "应显示宣称置信度: " + out);
+            assertTrue(out.contains("不可信"), "要给出该调低其权重的结论: " + out);
+        } finally {
+            db.close();
+        }
+    }
+
+    @Test
+    void filtersByStrategy(@TempDir Path appDir) throws Exception {
+        var db = sqlite(appDir.resolve("attr.db"));
+        try {
+            var store = new AttributionStore(new com.jujin.agent.data.db.AccountDatabases(appDir));
+            seed(store, "600519", "BUY", 82, 120, 0.05, 0.01, -0.01);
+
+            String out = tool(store).invoke(Map.of("strategy", "momentum"));
+            assertTrue(out.contains("没有策略 momentum"), out);
+        } finally {
+            db.close();
+        }
+    }
+}

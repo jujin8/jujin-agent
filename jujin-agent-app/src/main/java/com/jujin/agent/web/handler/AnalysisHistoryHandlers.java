@@ -39,8 +39,6 @@ public final class AnalysisHistoryHandlers {
 
     /** Cross-stock comparison — GET /api/compare?codes=600519,000858 */
     public static final class Compare implements RouteHandler {
-        /** codes 数量上限 — 每只股票一次完整 LLM 诊断（2-5 分钟/只），无上限可数小时+高额费用。 */
-        private static final int MAX_COMPARE_CODES = 10;
 
         private final DiagnosisEngine graph;
         public Compare(@Inject DiagnosisEngine graph) { this.graph = graph; }
@@ -50,10 +48,8 @@ public final class AnalysisHistoryHandlers {
                 throw badRequest("缺少 codes 参数");
             }
             String[] codes = raw.split(",");
-            if (codes.length > MAX_COMPARE_CODES) {
-                throw badRequest(
-                    "codes 数量超限（最多 " + MAX_COMPARE_CODES + " 个）——每只股票一次完整 LLM 诊断（2-5 分钟/只）");
-            }
+            // 与批量诊断共用同一条上限（曾经两处各写 10，必然漂移）
+            com.jujin.agent.web.AnalysisLimits.requireDiagnosisBatch(codes.length, "跨股对比");
             Market mkt = Market.detect(codes[0].trim());
             var results = new ArrayList<Map<String, Object>>();
             for (String code : codes) {

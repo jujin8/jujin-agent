@@ -1,0 +1,99 @@
+package com.jujin.agent.cli;
+
+import org.junit.jupiter.api.Test;
+
+import java.util.List;
+import java.util.Map;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+/**
+ * 事件 → 屏幕行的渲染规则。抽成纯函数就是为了能在没有 TTY 的地方测这些判断。
+ */
+class TuiRendererTest {
+
+    private static SessionEventClient.Frame f(String type, Map<String, Object> data) {
+        return new SessionEventClient.Frame(1, 1, type, System.currentTimeMillis(), data);
+    }
+
+    /** 工具名取自协议真实字段 （第一版写成 name → 显示成 ?）。 */
+    @Test
+    void toolStartedUsesToolField() {
+        var texts = TuiRenderer.render(f("tool_started", Map.of("tool", "get_daily_briefing"))).texts();
+        assertEquals(1, texts.size());
+        assertTrue(texts.get(0).contains("get_daily_briefing"), texts.get(0));
+        assertFalse(texts.get(0).contains("?"), "名字取不到时才该是 ?");
+    }
+
+    /** 正文来自 model_delta 且必须 inline（流式续写），不能每 token 一行。 */
+    @Test
+    void modelDeltaIsInline() {
+        var lines = TuiRenderer.render(f("model_delta", Map.of("text", "贵州"))).lines();
+        assertEquals(1, lines.size());
+        assertTrue(lines.get(0).inline(), "正文必须 inline 续写");
+        assertEquals("贵州", lines.get(0).text());
+    }
+
+    /** model_responded 只带元信息，不该打印（正文在 delta 里）。 */
+    @Test
+    void modelRespondedIsSilent() {
+        assertTrue(TuiRenderer.render(f("model_responded", Map.of("hasText", true, "toolCalls", 1)))
+            .lines().isEmpty());
+    }
+
+    /** 只有第 1 轮提示思考中，工具循环的后续轮不刷屏。 */
+    @Test
+    void onlyFirstTurnSaysThinking() {
+        assertEquals(1, TuiRenderer.render(f("turn_started", Map.of("turn", 1))).lines().size());
+        assertTrue(TuiRenderer.render(f("turn_started", Map.of("turn", 3))).lines().isEmpty());
+    }
+
+    /** 失败必须带原因 —— 只标红等于没说。 */
+    @Test
+    void toolFinishedFailureCarriesReason() {
+        var texts = TuiRenderer.render(f("tool_finished", Map.of(
+            "tool", "web_fetch", "ok", false, "error", "连接超时\n第二行"))).texts();
+        assertTrue(texts.get(0).contains("失败"), texts.get(0));
+        assertTrue(texts.get(0).contains("连接超时"), texts.get(0));
+        assertFalse(texts.get(0).contains("\n"), "错误摘要必须压成一行");
+    }
+
+    @Test
+    void toolFinishedSuccessShowsElapsed() {
+        var texts = TuiRenderer.render(f("tool_finished", Map.of(
+            "tool", "get_daily_briefing", "ok", true, "elapsedMs", 1300))).texts();
+        assertTrue(texts.get(0).contains("✓"), texts.get(0));
+        assertTrue(texts.get(0).contains("1.3s"), texts.get(0));
+    }
+
+    @Test
+    void finishedSummarisesToolsAndTime() {
+        var texts = TuiRenderer.render(f("finished", Map.of(
+            "toolCalls", 3, "turns", 4, "reason", "STOP"))).texts();
+        assertTrue(texts.get(0).contains("3 次工具"), texts.get(0));
+        assertTrue(texts.get(0).contains("4 轮"), texts.get(0));
+        assertFalse(texts.get(0).contains("STOP"), "STOP 是正常结束，不该占屏");
+    }
+
+    /** 历史回放里的 user 消息不重复打印（本轮刚打过）。 */
+    @Test
+    void messageSkipsUserRole() {
+        assertTrue(TuiRenderer.render(f("message", Map.of("role", "user", "text", "你好"))).lines().isEmpty());
+        assertEquals(1, TuiRenderer.render(f("message", Map.of("role", "assistant", "text", "答"))).lines().size());
+    }
+
+    /** 未知事件类型不打印 —— 宁可少显示，不要刷屏。 */
+    @Test
+    void unknownEventIsSilent() {
+        assertTrue(TuiRenderer.render(f("some_future_event", Map.of("x", 1))).lines().isEmpty());
+        assertTrue(TuiRenderer.render(null).lines().isEmpty());
+    }
+
+    @Test
+    void sessionIdParsedFromAsyncResponse() {
+        var json = "{\"accepted\":true,\"sessionId\":\"main\",\"eventsPath\":\"/api/x\"}";
+        assertEquals("main", TuiMain.extractSessionId(json));
+        assertNull(TuiMain.extractSessionId("{}"));
+        assertNull(TuiMain.extractSessionId(null));
+    }
+}

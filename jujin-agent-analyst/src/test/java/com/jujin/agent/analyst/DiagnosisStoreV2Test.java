@@ -21,7 +21,7 @@ class DiagnosisStoreV2Test {
     private static DiagnosisResult result(String code, String date, String style) {
         return new DiagnosisResult(
             code, "测试股", date, DiagnosisResult.Decision.BUY, BigDecimal.valueOf(80),
-            "理由", List.of(), "", "", "", "", BigDecimal.valueOf(20), "", "", "", null);
+            "理由", List.of(), "", "", "", "", BigDecimal.valueOf(20), "", "", "", null, "[]", false, "") ;
     }
 
     private Path historyFile(DiagnosisStoreV2 store, Market market, String code) {
@@ -31,7 +31,7 @@ class DiagnosisStoreV2Test {
     @Test
     void save_writesMetaHeaderOnce(@TempDir Path dir) throws Exception {
         var store = new DiagnosisStoreV2(dir);
-        store.save(result("600519", "2026-08-20", "value"), Market.CN, "value");
+        store.save("local", result("600519", "2026-08-20", "value"), Market.CN, "value");
 
         Path hf = historyFile(store, Market.CN, "600519");
         var lines = Files.readAllLines(hf);
@@ -40,7 +40,7 @@ class DiagnosisStoreV2Test {
         assertEquals(Optional.of(1), StoreFormat.metaVersion(hf));
 
         // 二次保存（同日同指纹去重）不再追加，头行保持唯一
-        store.save(result("600519", "2026-08-20", "value"), Market.CN, "value");
+        store.save("local", result("600519", "2026-08-20", "value"), Market.CN, "value");
         assertEquals(2, Files.readAllLines(hf).size());
     }
 
@@ -64,8 +64,8 @@ class DiagnosisStoreV2Test {
     @Test
     void load_newFileWithHeader_skipsMeta(@TempDir Path dir) throws Exception {
         var store = new DiagnosisStoreV2(dir);
-        store.save(result("000001", "2026-08-19", "momentum"), Market.CN, "momentum");
-        store.save(result("000001", "2026-08-20", "momentum"), Market.CN, "momentum");
+        store.save("local", result("000001", "2026-08-19", "momentum"), Market.CN, "momentum");
+        store.save("local", result("000001", "2026-08-20", "momentum"), Market.CN, "momentum");
 
         var recent = store.loadRecent("000001", Market.CN, "momentum", 10);
         assertEquals(2, recent.size());

@@ -41,7 +41,31 @@ public final class PmDecider {
     }
 
     /** 执行最终决策。被 {@code FlowEngine} 调用。 */
+    /** 是否已按"数据不足"降级（阈值与 DAG 里 degraded_gate 的 when 保持一致）。 */
+    private static boolean degraded(FlowContext ctx) {
+        Integer f = ctx.getAs(KEY.QUALITY_FAILURE_COUNT);
+        return f != null && f >= DEGRADED_THRESHOLD;
+    }
+
+    /** 与分析链 `degraded_gate` 的 `when: quality_failure_count >= 6` 必须同值。 */
+    public static final int DEGRADED_THRESHOLD = 6;
+
     public void accept(FlowContext ctx, Node node) {
+        // ── 数据不足早停：**不调 LLM**，直接给"不构成决策建议" ──
+        // 上游 degraded_gate 已把路径短路到这里（quality_failure_count >= 6），
+        // 此刻辩论/计划/交易都没跑，上下文里没有可用输入。
+        // 让 PM 模型在这种残缺输入上"用力想一想"，只会得到一个编出来的结论。
+        if (degraded(ctx)) {
+            int failures = ctx.getAs(KEY.QUALITY_FAILURE_COUNT) == null ? 0
+                : ctx.getAs(KEY.QUALITY_FAILURE_COUNT);
+            String reason = "7 位分析师中 " + failures + " 位失败，仅 "
+                + (7 - failures) + " 位产出有效结论，"
+                + "后续辩论/计划/交易已按早停规则跳过。";
+            LOG.warn("[pm] 数据不足降级：{}", reason);
+            PmOutput.commitDegraded(ctx, reason);
+            return;
+        }
+
         var input = new PmInput(ctx);
 
         // 生效风格：优先取请求指定的风格（ctx 内由 AnalyseGraph 写入），
@@ -57,6 +81,12 @@ public final class PmDecider {
             + input.buildDecisionInput(memory, debateRounds, riskRounds, debateCompress, activeStyle);
         LOG.info("PM input context: {} chars, ~{} tokens (style={})",
             pmInput.length(), TokenCounter.estimate(pmInput), activeStyle.id());
+        // 分段计量：直接回答"PM 输入被谁撑大的"，避免凭感觉瘦身
+        var sizes = input.sectionSizes().entrySet().stream()
+            .sorted((a, b) -> Integer.compare(b.getValue(), a.getValue()))
+            .map(e -> e.getKey() + "=" + e.getValue())
+            .reduce((a, b) -> a + ", " + b).orElse("-");
+        LOG.info("PM input sections: {}", sizes);
         var d = LlmNodeRunner.call(ctx, "PM终判", thinkingLlm, DiagnosisPrompts.pm(input.market()),
             () -> pmInput,
             msg -> PmOutput.commitError(ctx, msg),
@@ -99,7 +129,11 @@ public final class PmDecider {
             dec = "HOLD";
             reason = "[一致性降级：看多却零仓位，按纪律改判 HOLD] " + reason;
         }
-        PmOutput.commit(ctx, dec, String.valueOf(confidence), reason, pos, maxPct, risk, exitPlan, stockholdersPlan);
+        // 结构化失效条件：模型给的就是 JSON 数组文本，原样透传（不做结构化解析 ——
+        // 消费方要的是"能判定的条件"，不是我们替它解释）
+        String invalidation = NodeOutput.nv(d, KEY.LLM_PM_INVALIDATION, "[]");
+        PmOutput.commit(ctx, dec, String.valueOf(confidence), reason, pos, maxPct,
+            risk, exitPlan, stockholdersPlan, invalidation);
         LOG.info("PM decision for {}: {} (conf={}%, pos={}%)", input.code(), dec, confidence, pos);
     }
 }

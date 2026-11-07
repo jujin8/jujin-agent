@@ -23,11 +23,53 @@ public final class WatchlistStore {
     /** 文件格式版本（见 {@link StoreFormat}），顶层 {@code "v": 1}。 */
     public static final int FORMAT_VERSION = 1;
 
-    private final Path dir;
+    private final Path baseDir;
+    private final AccountStore accounts;
 
-    public WatchlistStore(@Inject("appDir") Path baseDir) {
-        this.dir = baseDir.resolve(StoragePaths.STORE_WATCHLIST);
-        try { Files.createDirectories(dir); } catch (IOException ignored) {}
+    /** 无容器场景（CLI 工具/单测）便捷构造：内部自建 {@link AccountStore}。 */
+    public WatchlistStore(Path baseDir) {
+        this(baseDir, new AccountStore(baseDir));
+    }
+
+    public WatchlistStore(@Inject("appDir") Path baseDir, @Inject AccountStore accounts) {
+        this.baseDir = baseDir;
+        this.accounts = accounts;
+        migrateLegacyLayout();
+    }
+
+    /** 当前账户的自选目录：{@code store/accounts/<id>/watchlist}。 */
+    private Path dir() {
+        return accountsDir(accounts.current().accountId());
+    }
+
+    private Path accountsDir(String accountId) {
+        return baseDir.resolve(StoragePaths.accountPath(accountId, "watchlist"));
+    }
+
+    /**
+     * 旧布局一次性迁移：{@code store/watchlist/<market>.json} → {@code store/accounts/local/watchlist/}。
+     *
+     * <p>只在 {@code local} 账户目录尚不存在时执行（幂等、不覆盖），
+     * 目标是让老用户升级后"自选还在"，而不是看到一个空列表。
+     */
+    private void migrateLegacyLayout() {
+        Path legacy = baseDir.resolve(StoragePaths.STORE_WATCHLIST);
+        if (!Files.isDirectory(legacy)) return;
+        Path target = accountsDir(AccountContext.LOCAL_ID);
+        if (Files.isDirectory(target)) return;   // 已迁过
+        try {
+            Files.createDirectories(target);
+            try (var files = Files.list(legacy)) {
+                for (Path f : files.toList()) {
+                    if (!f.getFileName().toString().endsWith(".json")) continue;
+                    Files.move(f, target.resolve(f.getFileName()),
+                        java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+                }
+            }
+            LOG.info("自选列表旧布局已迁入 local 账户: {} → {}", legacy, target);
+        } catch (IOException e) {
+            LOG.error("自选列表旧布局迁移失败（旧文件保留）: {}", e.getMessage(), e);
+        }
     }
 
     /** 单锁串行化 load-modify-save，防并发读改写互相覆盖。 */
@@ -51,9 +93,13 @@ public final class WatchlistStore {
     }
 
     private Set<String> loadLocked(Market market) {
+        Path dir = dir();
+        try { Files.createDirectories(dir); } catch (IOException ignored) {}
         Path file = dir.resolve(market.name().toLowerCase() + ".json");
         if (!Files.exists(file)) {
-            Set<String> defaults = defaultWatchlist(market);
+            // 返回**可变**副本：播种默认值原是 Set.of（不可变），而 update() 的回调
+            // 会直接在传入集合上 add/clear —— 首访即 update 会抛 UnsupportedOperationException。
+            Set<String> defaults = new LinkedHashSet<>(defaultWatchlist(market));
             saveLocked(market, defaults); // 仅首访播种
             return defaults;
         }
@@ -68,7 +114,7 @@ public final class WatchlistStore {
         } catch (Exception e) {
             // 损坏文件先备份再回落默认 — 静默 reseed 会让下一次 save 抹掉原票
             try {
-                Path bak = dir.resolve(market.name().toLowerCase() + ".corrupt-"
+                Path bak = file.resolveSibling(file.getFileName() + ".corrupt-"
                     + System.currentTimeMillis() + ".json");
                 Files.copy(file, bak);
                 LOG.warn("Watchlist for {} unparseable ({}) — saved to {}; defaults "
@@ -94,7 +140,7 @@ public final class WatchlistStore {
             obj.put("market", market.name());
             obj.put("stocks", list);
             AtomicFile.writeString(
-                dir.resolve(market.name().toLowerCase() + ".json"),
+                dir().resolve(market.name().toLowerCase() + ".json"),
                 JsonUtils.stringify(obj));
         } catch (IOException e) {
             LOG.warn("Failed to save watchlist for {}", market, e);

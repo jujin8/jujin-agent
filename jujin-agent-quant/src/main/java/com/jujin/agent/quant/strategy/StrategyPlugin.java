@@ -111,7 +111,7 @@ public interface StrategyPlugin {
         }
         var latest = ctx.latestFactorDate();
         if (latest == null) {
-            warnings.add("预计算因子库无任何数据，请先运行 fa precompute");
+            warnings.add("预计算因子库无任何数据，请先调用 POST /api/precompute/factor");
             return new SelfCheckResult(errors.isEmpty(), warnings, errors);
         }
         // 本策略权重因子的全市场命中率 — 缺失率 > 30% 提示（回测时会实时补算/降级）

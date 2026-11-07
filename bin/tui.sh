@@ -1,0 +1,88 @@
+#!/bin/bash
+# tui.sh — 一键进终端界面（自动确认服务在跑）
+#
+#   ./bin/tui.sh              # 用当前 agent 端口（没有就按 8080，并自动启动）
+#   ./bin/tui.sh 9090         # 指定端口
+#   ./bin/tui.sh --no-start   # 只连接，不替你启动服务
+#
+# 说明：
+#   - 这是**客户端**脚本，不是服务启停脚本（服务用 bin/jujin-agent.sh start/stop）
+#   - 服务没跑时默认帮你起（首次体验友好）；--no-start 则只报错退出
+set -e
+
+APP_DIR="$(cd "$(dirname "$0")/.." && pwd)"
+JAR_DEPLOYED="$HOME/.jujin-agent/bin/jujin-agent.jar"
+# target 产物：直接 glob，不调 mvn（启动脚本不该因为 mvn 慢/离线而卡住）
+JAR_TARGET="$(ls -t "$APP_DIR"/jujin-agent-app/target/jujin-agent-app-*.jar 2>/dev/null | grep -v -e sources -e javadoc | head -1)"
+PORT_FILE="$HOME/.jujin-agent/runtime/agent.port"
+PID_FILE="$HOME/.jujin-agent/runtime/agent.pid"
+
+PORT=""
+AUTO_START=1
+for arg in "$@"; do
+    case "$arg" in
+        --no-start) AUTO_START=0 ;;
+        -h|--help)  sed -n '2,11p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+        [0-9]*)     PORT="$arg" ;;
+        *)          echo "未知参数: $arg（用法见 --help）" >&2; exit 2 ;;
+    esac
+done
+
+# 端口优先级：**运行中的 agent** > 命令行 > 8080
+#
+# 为什么要先看运行中的：`jujin-agent.sh` 是单实例（一个 PID 文件）。
+# 用户传了一个新端口而旧实例在跑时，`start` 会被拒 —— 实测表现为"启动超时"，
+# 而真正的原因是"你想起的那个实例已经在别的端口上跑着"。
+RUNNING_PORT=""
+if [ -f "$PID_FILE" ] && kill -0 "$(cut -d: -f1 "$PID_FILE" 2>/dev/null)" 2>/dev/null; then
+    RUNNING_PORT="$(cat "$PORT_FILE" 2>/dev/null || true)"
+fi
+if [ -n "$RUNNING_PORT" ]; then
+    if [ -n "$PORT" ] && [ "$PORT" != "$RUNNING_PORT" ]; then
+        printf '注意: 已有 agent 在 %s 端口运行；本次按它连接（单实例，不再另起 %s）\n' \
+            "$RUNNING_PORT" "$PORT" >&2
+    fi
+    PORT="$RUNNING_PORT"
+fi
+if [ -z "$PORT" ] && [ -f "$PORT_FILE" ]; then PORT="$(cat "$PORT_FILE")"; fi
+PORT="${PORT:-8080}"
+
+# jar 选择：优先用部署的那份（与正在跑的 agent 同版本）
+JAR="$JAR_DEPLOYED"
+if [ ! -f "$JAR" ]; then
+    if [ -f "$JAR_TARGET" ]; then
+        JAR="$JAR_TARGET"
+        echo "提示: 未找到部署 jar，使用 target 构建产物"
+    else
+        echo "未找到 jar —— 先执行: bin/jujin-agent.sh build" >&2
+        exit 1
+    fi
+fi
+
+healthy() { curl -sf -o /dev/null --max-time 2 "http://127.0.0.1:$PORT/healthz"; }
+
+if ! healthy; then
+    if [ "$AUTO_START" -eq 0 ]; then
+        echo "agent 未在 $PORT 端口运行 —— 先执行: bin/jujin-agent.sh start $PORT" >&2
+        exit 1
+    fi
+    printf 'agent 未运行，正在启动（端口 %s）…\n' "$PORT"
+    bash "$APP_DIR/bin/jujin-agent.sh" start "$PORT" >/dev/null 2>&1 || true
+    for _ in $(seq 1 60); do
+        if healthy; then break; fi
+        sleep 1
+    done
+    if ! healthy; then
+        echo "启动超时 —— 看日志: tail -50 $HOME/.jujin-agent/logs/stdout.log" >&2
+        exit 1
+    fi
+    echo "已就绪 ✓"
+fi
+
+# 真终端才进 TUI；管道/重定向场景给可读提示（避免看起来像卡住）
+if [ ! -t 0 ]; then
+    echo "提示: 当前 stdin 不是终端，交互会异常。请在自己的终端里直接运行 ./bin/tui.sh" >&2
+fi
+
+exec java -cp "$JAR" com.jujin.agent.cli.TuiMain \
+    --base "http://127.0.0.1:$PORT" --account "${JUJIN_ACCOUNT:-local}"

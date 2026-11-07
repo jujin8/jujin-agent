@@ -59,7 +59,7 @@ import java.util.concurrent.atomic.AtomicLong;
  * <h3>回测的关键约束</h3>
  * <strong>回测不能从基础数据（K 线文件/基本面缓存等）直接计算任何东西，
  * 只能从预处理结果读取。</strong>如果预处理结果缺少某只股票某日期的数据，
- * 回测应报错提示先跑 {@code fa precompute}，而不是自己临时去算。
+ * 回测应报错提示先跑预计算，而不是自己临时去算。
  *
  * <h3>并发模型</h3>
  * 每只股票一个虚拟线程，批次写入 H2（每 200 只股票算完统一刷一次），
@@ -144,7 +144,7 @@ public final class FactorPrecomputeService {
      *   <li>计算全市场全部股票的因子强度 + 元信息（每只股票一个 VT）</li>
      * </ol>
      *
-     * <p>幂等：写入使用 {@code MERGE INTO ... KEY (code, as_of)}，
+     * <p>幂等：写入使用方言无关 upsert（{@code dialect.upsertClause}，原为 H2 专有 {@code MERGE INTO}），
      * 相同主键自动覆盖，范围外旧数据保留不变。
      * 如需从零开始请调 {@link PrecomputedFactorStore#truncateAll()} 后重跑。
      *
@@ -226,7 +226,7 @@ public final class FactorPrecomputeService {
         }
         boolean fundReady = fundOk >= fundTotal * 0.8;
         if (!fundReady && fundTotal > 0) {
-            issues.add(String.format("基本面数据覆盖率 %d/%d（需≥80%%），请运行: fa collect",
+            issues.add(String.format("基本面数据覆盖率 %d/%d（需≥80%%），请调用 POST /api/data/collect",
                 fundOk, fundTotal));
         }
 
@@ -884,7 +884,7 @@ public final class FactorPrecomputeService {
      * </ol>
      *
      * <h3>初始化 vs 增量</h3>
-     * L2 为空时不自动触发全量预计算（那是另一条路径：{@code fa precompute / POST /api/precompute/factor}）。
+     * L2 为空时不自动触发全量预计算（那是另一条路径：{@code POST /api/precompute/factor}）。
      * 本方法只负责"L2 已有数据，追上 L1 进度"的增量场景。
      *
      * <p>同步执行（不额外开线程），调用者应放在合适的上下文里（如 15:30 collect 任务末尾）。
@@ -896,7 +896,7 @@ public final class FactorPrecomputeService {
         var l2Latest = store.latestAvailableDate();
         if (l2Latest.isEmpty()) {
             return new SyncResult(false, null, null,
-                "L2 预计算数据为空，请先执行初始化（fa precompute 或 POST /api/precompute/factor）");
+                "L2 预计算数据为空，请先执行初始化（POST /api/precompute/factor）");
         }
 
         // ── Step 2: L1 边界 — 全量 A 股 K 线文件最新日期（只读文件尾部 4 字节，极快） ──
@@ -920,7 +920,7 @@ public final class FactorPrecomputeService {
         LocalDate from = l2Latest.get().plusDays(1);
         LocalDate to = l1Latest;
 
-        // ── Step 4: 触发增量预计算 — MERGE INTO 幂等覆盖，无需先删 ──
+        // ── Step 4: 触发增量预计算 — 方言无关 upsert 幂等覆盖，无需先删 ──
         LOG.info("L1→L2 gap detected: [{}, {}], syncing...", from, to);
         try {
             precomputeIncremental(from, to);

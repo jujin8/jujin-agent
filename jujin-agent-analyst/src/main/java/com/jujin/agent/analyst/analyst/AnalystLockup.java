@@ -3,6 +3,7 @@ package com.jujin.agent.analyst.analyst;
 import com.jujin.agent.data.*;
 import com.jujin.agent.analyst.KEY;
 import com.jujin.agent.analyst.DiagnosisMemory;
+import com.jujin.agent.data.db.PlaybookStore;
 import com.jujin.agent.analyst.LlmClient;
 import com.jujin.agent.data.Market;
 import com.jujin.agent.data.model.DataItem;
@@ -23,8 +24,8 @@ public final class AnalystLockup extends AnalystBase {
     public static final String LABEL = "解禁";
 
     @Inject
-    public AnalystLockup(LlmClient fastLlm, DiagnosisMemory memory) {
-        super(fastLlm, memory);
+    public AnalystLockup(LlmClient fastLlm, DiagnosisMemory memory, PlaybookStore playbook) {
+        super(fastLlm, memory, playbook);
     }
 
     @Override public String role() { return ROLE; }
@@ -55,9 +56,9 @@ public final class AnalystLockup extends AnalystBase {
         newsItems = filterByCode(requireStore(session, store)
             .query(session, dataSpecs().get(0)), code);
         if (!newsItems.isEmpty()) {
-            newsItems.stream()
-                .sorted(Comparator.comparingInt(DataItem::credibility).reversed())
-                .map(DataItem::toFormattedText)
+            // 预算：条数 + 单条长度（解禁公告常是整篇正文，实测该节点曾达 28.7k tokens）
+            budget(newsItems).stream()
+                .map(AnalystBase::formatItem)
                 .forEach(s -> context.append(s).append("\n\n"));
         }
 
@@ -67,9 +68,8 @@ public final class AnalystLockup extends AnalystBase {
             .query(session, dataSpecs().get(1)), code);
         if (!policyItems.isEmpty()) {
             context.append("=== 巨潮资讯官方公告 (含减持/解禁/质押信息) ===\n");
-            policyItems.stream()
-                .sorted(Comparator.comparingInt(DataItem::credibility).reversed())
-                .map(DataItem::toFormattedText)
+            budget(policyItems).stream()
+                .map(AnalystBase::formatItem)
                 .forEach(s -> context.append(s).append("\n\n"));
         }
 

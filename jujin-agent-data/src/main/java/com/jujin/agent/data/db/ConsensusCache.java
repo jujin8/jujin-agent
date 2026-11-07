@@ -28,12 +28,12 @@ public final class ConsensusCache extends JsonlCacheBase {
 
     private static final org.slf4j.Logger LOG = org.slf4j.LoggerFactory.getLogger(ConsensusCache.class);
 
-    private final Path dir;
+    /** 落 `snapshot.db.consensus` —— 原 `market/consensus/<code>.jsonl` 已退役。 */
+    private final PayloadStore store;
 
-    @Inject
-    public ConsensusCache(@Inject("appDir") Path baseDir) {
-        this.dir = baseDir.resolve(StoragePaths.MARKET_CONSENSUS);
-        try { Files.createDirectories(dir); } catch (IOException ignored) {}
+    @com.jujin.freeway.ioc.annotation.Inject
+    public ConsensusCache(PayloadStore store) {
+        this.store = store;
     }
 
     /** Append consensus estimates for a stock. */
@@ -49,7 +49,7 @@ public final class ConsensusCache extends JsonlCacheBase {
               .append(",\"peg\":").append(r.peg() != null ? r.peg() : "null")
               .append("}\n");
         }
-        appendAsync(file(code), sb.toString());
+        store.appendLines("consensus", code, sb.toString());
     }
 
     /**
@@ -64,13 +64,11 @@ public final class ConsensusCache extends JsonlCacheBase {
         // 同一采集日同一财年的重复行（同日重复采集）只保留最后一条 —
         // 否则"最近两财年"会取到同一财年两次，增速恒为 0，EXPECT_PEG 直接失效。
         var byDate = new LinkedHashMap<LocalDate, LinkedHashMap<String, ConsensusRecord>>();
-        Path f = file(code);
-        if (!Files.exists(f)) return List.of();
-        try (var lines = Files.lines(f)) {
-            var it = lines.iterator();
-            while (it.hasNext()) {
-                String line = it.next().strip();
-                if (line.isBlank()) continue;
+        var rows = store.all("consensus", code);
+        if (rows.isEmpty()) return List.of();
+        {
+            for (var row : rows) {
+                String line = row.payload();
                 try {
                     JsonObject obj = JsonUtils.parseObject(line);
                     if (obj == null) continue;
@@ -92,8 +90,6 @@ public final class ConsensusCache extends JsonlCacheBase {
                             peg != null ? peg.doubleValue() : null));
                 } catch (Exception ignored) {}
             }
-        } catch (IOException e) {
-            LOG.warn("ConsensusCache querySnapshots failed for {}: {}", code, e.getMessage());
         }
         var out = new ArrayList<Snapshot>();
         for (var e : byDate.entrySet()) {
@@ -107,13 +103,11 @@ public final class ConsensusCache extends JsonlCacheBase {
     /** Query consensus history as-of a date. Returns formatted strings. */
     public List<String> query(String code, LocalDate asOf) {
         var results = new ArrayList<String>();
-        Path f = file(code);
-        if (!Files.exists(f)) return results;
-        try (var lines = Files.lines(f)) {
-            var it = lines.iterator();
-            while (it.hasNext()) {
-                String line = it.next().strip();
-                if (line.isBlank()) continue;
+        var rows = store.all("consensus", code);
+        if (rows.isEmpty()) return results;
+        {
+            for (var row : rows) {
+                String line = row.payload();
                 try {
                     JsonObject obj = JsonUtils.parseObject(line);
                     if (obj == null) continue;
@@ -130,33 +124,13 @@ public final class ConsensusCache extends JsonlCacheBase {
                     }
                 } catch (Exception ignored) {}
             }
-        } catch (IOException e) {
-            LOG.warn("ConsensusCache query failed for {}: {}", code, e.getMessage());
         }
         return results;
     }
 
-    /** 最近一次采集日期（供采集侧判 stale，避免重复拉取）。 */
+    /** 最新日期（新鲜度判定）。 */
     public Optional<LocalDate> latestDate(String code) {
-        Path f = file(code);
-        if (!Files.exists(f)) return Optional.empty();
-        LocalDate max = null;
-        try (var lines = Files.lines(f)) {
-            var it = lines.iterator();
-            while (it.hasNext()) {
-                String line = it.next().strip();
-                if (line.isBlank()) continue;
-                try {
-                    String ds = JsonUtils.parseObject(line).getString("date");
-                    if (ds == null) continue;
-                    LocalDate d = LocalDate.parse(ds);
-                    if (max == null || d.isAfter(max)) max = d;
-                } catch (Exception ignored) {}
-            }
-        } catch (IOException e) {
-            LOG.warn("ConsensusCache latestDate failed for {}: {}", code, e.getMessage());
-        }
-        return Optional.ofNullable(max);
+        return store.latest("consensus", code);
     }
 
     /** 一条一致预期记录（每股口径）。 */
@@ -171,6 +145,5 @@ public final class ConsensusCache extends JsonlCacheBase {
      */
     public record Snapshot(LocalDate date, List<ConsensusRecord> records) {}
 
-    private Path file(String code) { return dir.resolve(code + ".jsonl"); }
     private static String escape(String s) { return DataUtils.escapeJson(s); }
 }
