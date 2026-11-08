@@ -151,7 +151,8 @@ public final class ScheduledTasks {
 
     /** batch — 全市场量化评分 + 荐股。 */
     public static void batch(Container c) {
-        if (com.jujin.agent.quant.backtest.BacktestEngine.hasActive()) {
+        // 在跑的回测会吃掉 CPU —— 批量评分让路（判据来自唯一编排点，不是引擎的静态表）
+        if (c.get(com.jujin.agent.quant.backtest.BacktestJobService.class).runningCount() > 0) {
             LOG.info("[batch] skipped — backtest in progress");
             return;
         }

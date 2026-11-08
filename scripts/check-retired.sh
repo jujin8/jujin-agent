@@ -62,6 +62,14 @@ check "ConfirmProfile"         "/api/profile/guidance/confirm 路由已删"
 check "chatWithTools"  "工具循环只在 AgentLoop 里；客户端只回答'这一轮模型要什么'"
 check "ToolExecutor"   "工具执行器是 chatWithTools 的伴生接口，随它一起退场"
 
+# ── 2026-11-09 回测编排收敛（C2）──────────────────────────
+# BacktestEngine 曾自带一张**静态**进度表（initProgress/updateProgress/…），
+# 与 BacktestRuns（abilities 里那张）并存 —— 两张表意味着"回测跑到哪了"有两个答案：
+# HTTP 进度端点读静态表，agent 的 get_backtest_result 读另一张，重启后各自失效。
+# 现在只有 BacktestJobService 的注册表，进度与结果都从它读。
+check "ProgressTracker"  "回测进度表只剩 BacktestJobService 的一张；静态表已随引擎退场"
+check "initProgress"     "runId 由 BacktestJobService 生成，不再由引擎静态方法分配"
+
 # ── 2026-11-08 清理死代码（A4）─────────────────────────────
 # ModelTier / ModelTierPolicy：三档模型路由（FAST/DEEP/THINKING）写完后从未接线 ——
 # 全仓只有这两个文件互相引用，生产与测试都零调用。真正的档位选择在

@@ -94,32 +94,6 @@ class BacktestEngineTest {
     }
 
     // ═══════════════════════════════════════════════════════════════
-    // 进度跟踪
-    // ═══════════════════════════════════════════════════════════════
-
-    @Test
-    void progress_tracksDays() {
-        String runId = BacktestEngine.initProgress("momentum", 10);
-        BacktestEngine.updateProgress(runId, 5, "2025-06-09");
-
-        var p = BacktestEngine.getProgress(runId);
-        assertTrue(p.running());
-        assertEquals(5, p.currentDay());
-        assertEquals(10, p.totalDays());
-
-        BacktestEngine.finishProgress(runId);
-        var afterFinish = BacktestEngine.getProgress(runId);
-        assertFalse(afterFinish.running());
-    }
-
-    @Test
-    void progress_unknownRunId_returnsNotRunning() {
-        var p = BacktestEngine.getProgress("UNKNOWN");
-        assertFalse(p.running());
-        assertEquals(0, p.currentDay());
-    }
-
-    // ═══════════════════════════════════════════════════════════════
     // 指标计算
     // ═══════════════════════════════════════════════════════════════
 

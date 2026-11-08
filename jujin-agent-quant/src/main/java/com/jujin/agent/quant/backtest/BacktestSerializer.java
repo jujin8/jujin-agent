@@ -17,7 +17,7 @@ import java.time.format.DateTimeFormatter;
  * <ol>
  *   <li>{@code latest_result.json} — 最新结果（每次覆盖，方便快速查看）</li>
  *   <li>{@code {strategyId}_{start}_{end}_{timestamp}.{runId}.json}
- *       — 版本快照，runId 由 {@link BacktestEngine#initProgress} 生成，
+ *       — 版本快照，runId 由 {@code BacktestJobService} 生成，
  *       用于 {@code GET /api/backtest/results/{runId}} 精确查找</li>
  *   <li>{@code log.jsonl} — 运行日志（JSONL 追加，每行一条摘要，含 runId）</li>
  * </ol>
@@ -42,7 +42,7 @@ public final class BacktestSerializer {
      * 持久化完整的回测结果。
      *
      * @param result 回测结果（含 metrics / records / config）
-     * @param runId  由 {@link BacktestEngine#initProgress} 返回的唯一标识，
+     * @param runId  由 {@code BacktestJobService} 返回的唯一标识，
      *               嵌入文件名供 {@code GET /api/backtest/results/{runId}} 精确查找
      */
     public void persist(BacktestResult result, String runId) {

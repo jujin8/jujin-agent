@@ -174,7 +174,24 @@ public final class BacktestJobService {
 
         Thread.ofVirtual().name("backtest-" + runId).start(() -> {
             long t0 = System.currentTimeMillis();
+            // 每次回测一份独立日志，文件名带 runId —— 长跑（一年约 20 分钟）出问题时
+            // 能按 runId 直接定位那一次，而不是在滚动日志里按时间猜。
+            var btLogger = java.util.logging.Logger.getLogger("com.jujin.agent.quant.backtest");
+            com.jujin.freeway.commons.logging.JULFileHandler btHandler = null;
             try {
+                var logPath = com.jujin.agent.data.StoragePaths.root()
+                    .resolve("logs").resolve("backtest-" + plugin.id() + "-" + runId + ".log");
+                java.nio.file.Files.createDirectories(logPath.getParent());
+                btHandler = new com.jujin.freeway.commons.logging.JULFileHandler(
+                    logPath.toString(), 104_857_600L, 30, true, 250L);
+                btHandler.setLevel(java.util.logging.Level.ALL);
+                // **必须按线程名过滤**：JUL 的 handler 挂在共享 logger 上，
+                // 不过滤的话并发回测的日志会互相串（实测：两个并发的 run 各写一份
+                // 10KB 文件，而每份里都同时出现两个 runId 的记录）。
+                btHandler.setFilter(r -> Thread.currentThread().getName()
+                    .equals("backtest-" + runId));
+                btLogger.addHandler(btHandler);
+
                 var md = market.create();
                 md.preloadRange(req.from(), req.to());
                 var dayCounter = new AtomicInteger();
@@ -220,6 +237,10 @@ public final class BacktestJobService {
                 LOG.error("Backtest failed runId={}: {}", runId, why);
                 listener.failed(runId, why);
             } finally {
+                if (btHandler != null) {
+                    btLogger.removeHandler(btHandler);
+                    btHandler.close();
+                }
                 slots.release();
             }
         });

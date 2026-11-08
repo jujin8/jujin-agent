@@ -132,7 +132,7 @@ public final class AnalysisBacktestRunHandlers {
                 throw new ApiException(409, "批量评分正在运行，请稍后再试");
             }
             // 任务启动标志：异步任务接手信号量后由任务 finally 释放；
-            // 启动前抛异常（未知策略/initProgress 失败等）则由 catch 释放，防泄漏。
+            // 启动前抛异常（未知策略等）由 catch 统一映射为错误响应。
             try {
                 String strategyId = queryParam(ctx, "strategy", "momentum");
                 int topN = intParam(ctx, "topN", 30);
@@ -237,7 +237,7 @@ public final class AnalysisBacktestRunHandlers {
      * <p>按 runId 查询 {@code BacktestEngine} 中的进度快照，
      * 返回 {running, strategyId, currentDay, totalDays, date}。
      *
-     * <p>进度信息由 VT 内的每日回调 {@link BacktestEngine#updateProgress} 更新。
+     * <p>进度来自 {@code BacktestJobService} 的 runId 注册表（每日回调时更新）。
      */
     public static final class BacktestProgress implements RouteHandler {
         private final com.jujin.agent.quant.backtest.BacktestJobService jobs;
