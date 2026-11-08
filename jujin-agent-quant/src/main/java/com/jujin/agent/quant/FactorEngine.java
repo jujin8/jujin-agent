@@ -50,6 +50,7 @@ import java.util.stream.Collectors;
  *
  * <p>Freeway 约定: 构造函数 {@code @Inject}, 全部经 IoC 装配, 不手动 new。
  */
+import com.jujin.agent.quant.FactorMath.WindowStats;
 import static com.jujin.agent.quant.FactorMath.*;
 
 public final class FactorEngine {
@@ -540,37 +541,6 @@ public final class FactorEngine {
      *   <li>ema250 = 250 日 EMA（正序递推）；upDays5 = 近 5 日收涨天数</li>
      * </ul>
      */
-    static final class WindowStats {
-        final int n;
-        final double close, closePrev, close5, close10, close20, close60, close120;
-        final double hi5, lo5, hi20, lo20, hi60, lo60, hi250, lo250;
-        final double hiClose250, loClose250;
-        final double volToday, vol3, vol5, vol20, vol60, vol120, volSq20;
-        final double vwap60, volAbove120;
-        final double ema250;
-        final int upDays5;
-
-        WindowStats(int n, double close, double closePrev, double close5, double close10,
-                            double close20, double close60, double close120,
-                            double hi5, double lo5, double hi20, double lo20, double hi60, double lo60,
-                            double hi250, double lo250, double hiClose250, double loClose250,
-                            double volToday, double vol3, double vol5, double vol20, double vol60,
-                            double vol120, double volSq20, double vwap60, double volAbove120,
-                            double ema250, int upDays5) {
-            this.n = n;
-            this.close = close; this.closePrev = closePrev;
-            this.close5 = close5; this.close10 = close10;
-            this.close20 = close20; this.close60 = close60; this.close120 = close120;
-            this.hi5 = hi5; this.lo5 = lo5; this.hi20 = hi20; this.lo20 = lo20;
-            this.hi60 = hi60; this.lo60 = lo60; this.hi250 = hi250; this.lo250 = lo250;
-            this.hiClose250 = hiClose250; this.loClose250 = loClose250;
-            this.volToday = volToday; this.vol3 = vol3; this.vol5 = vol5;
-            this.vol20 = vol20; this.vol60 = vol60; this.vol120 = vol120; this.volSq20 = volSq20;
-            this.vwap60 = vwap60; this.volAbove120 = volAbove120;
-            this.ema250 = ema250; this.upDays5 = upDays5;
-        }
-
-    }
 
 
 

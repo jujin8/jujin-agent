@@ -17,7 +17,7 @@ import static org.junit.jupiter.api.Assertions.*;
 class FactorMathTest {
 
     /** 构造一段确定性序列：trend>0 上行，trend<0 下行。 */
-    private static FactorEngine.WindowStats window(double trend, int n) {
+    private static FactorMath.WindowStats window(double trend, int n) {
         double[] close = new double[n];
         double[] high = new double[n];
         double[] low = new double[n];

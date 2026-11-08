@@ -41,6 +41,38 @@ final class FactorMath {
 
     private FactorMath() {}
 
+static final class WindowStats {
+    final int n;
+    final double close, closePrev, close5, close10, close20, close60, close120;
+    final double hi5, lo5, hi20, lo20, hi60, lo60, hi250, lo250;
+    final double hiClose250, loClose250;
+    final double volToday, vol3, vol5, vol20, vol60, vol120, volSq20;
+    final double vwap60, volAbove120;
+    final double ema250;
+    final int upDays5;
+
+    WindowStats(int n, double close, double closePrev, double close5, double close10,
+                        double close20, double close60, double close120,
+                        double hi5, double lo5, double hi20, double lo20, double hi60, double lo60,
+                        double hi250, double lo250, double hiClose250, double loClose250,
+                        double volToday, double vol3, double vol5, double vol20, double vol60,
+                        double vol120, double volSq20, double vwap60, double volAbove120,
+                        double ema250, int upDays5) {
+        this.n = n;
+        this.close = close; this.closePrev = closePrev;
+        this.close5 = close5; this.close10 = close10;
+        this.close20 = close20; this.close60 = close60; this.close120 = close120;
+        this.hi5 = hi5; this.lo5 = lo5; this.hi20 = hi20; this.lo20 = lo20;
+        this.hi60 = hi60; this.lo60 = lo60; this.hi250 = hi250; this.lo250 = lo250;
+        this.hiClose250 = hiClose250; this.loClose250 = loClose250;
+        this.volToday = volToday; this.vol3 = vol3; this.vol5 = vol5;
+        this.vol20 = vol20; this.vol60 = vol60; this.vol120 = vol120; this.volSq20 = volSq20;
+        this.vwap60 = vwap60; this.volAbove120 = volAbove120;
+        this.ema250 = ema250; this.upDays5 = upDays5;
+    }
+
+}
+
     /**
      * 检查 K 线根数是否足够计算所有策略因子，不足时写日志说明哪些因子缺失。
      * 每只股票在批处理开始时只打一次。
@@ -77,7 +109,7 @@ final class FactorMath {
          * 一次扫描产出截至 n 的窗口统计（n = 有效 bar 数，调用方保证 n &gt; 0）。
          * 主循环倒序 250 根累加全部窗口中间量 + 正序递推 EMA250。
          */
-        static FactorEngine.WindowStats scan(double[] close, double[] high, double[] low, double[] vol, int n) {
+        static WindowStats scan(double[] close, double[] high, double[] low, double[] vol, int n) {
             int w = Math.min(250, n);
             double closeNow = close[n - 1];
             double closePrev = n >= 2 ? close[n - 2] : Double.NaN;
@@ -140,7 +172,7 @@ final class FactorMath {
             double ema = close[n - emaPeriod];
             for (int i = n - emaPeriod + 1; i < n; i++) ema += alpha * (close[i] - ema);
 
-            return new FactorEngine.WindowStats(n, closeNow, closePrev, close5, close10, close20, close60, close120,
+            return new WindowStats(n, closeNow, closePrev, close5, close10, close20, close60, close120,
                 hi5, lo5, hi20, lo20, hi60, lo60, hi250, lo250, hiClose250, loClose250,
                 volToday, vol3, vol5, vol20, vol60, vol120, volSq20,
                 vwapDen > 0 ? vwapNum / vwapDen : closeNow, volAbove, ema, upDays5);
@@ -279,7 +311,7 @@ final class FactorMath {
         return clamp(pct / full * 100);
     }
     /** 动量强度: 约半年(120根日K)收益, [-30%,+50%] → 0-100。调用前已确认 n≥120。 */
-    static double momentumIntensity(FactorEngine.WindowStats s) {
+    static double momentumIntensity(WindowStats s) {
         double ret = momentumRaw(s);
         return clamp((ret + 0.3) / (0.5 + 0.3) * 100);
     }
@@ -298,7 +330,7 @@ final class FactorMath {
      * </ol>
      * <p>需要 ≥60 根 K 线 + 基准指数日线（index 子目录）。
      */
-    static double anomalyIntensity(FactorEngine.WindowStats s, double[] close, double[] low,
+    static double anomalyIntensity(WindowStats s, double[] close, double[] low,
                                            long[] days, Map<LocalDate, Double> benchRet) {
         int n = s.n;
         int lookback = Math.min(60, n - 1);
@@ -334,28 +366,28 @@ final class FactorMath {
         return clamp(a + b + c);
     }
     /** 52周价位强度: 0=52周最低,100=52周最高。 */
-    static double price52wIntensity(FactorEngine.WindowStats s) {
+    static double price52wIntensity(WindowStats s) {
         if (s.hiClose250 <= s.loClose250) return 50;
         return clamp((s.close - s.loClose250) / (s.hiClose250 - s.loClose250) * 100);
     }
     /** 量能强度: 今日成交/20日均量, [0.5,2] → 0-100。 */
-    static double volumeIntensity(FactorEngine.WindowStats s) {
+    static double volumeIntensity(WindowStats s) {
         double avg = s.vol20 / 20;
         if (avg <= 0) return Factor.NEUTRAL;
         return clamp((s.volToday / avg - 0.5) / (2 - 0.5) * 100);
     }
     /** 原始动量(约半年收益%)。 */
-    static double momentumRaw(FactorEngine.WindowStats s) {
+    static double momentumRaw(WindowStats s) {
         if (s.close120 <= 0) return 0;
         return s.close / s.close120 - 1;
     }
     /** 20日动量(短期趋势)。 */
-    static double momentumRaw20(FactorEngine.WindowStats s) {
+    static double momentumRaw20(WindowStats s) {
         if (s.close20 <= 0) return 0;
         return s.close / s.close20 - 1;
     }
     /** 60日动量(中期趋势)。 */
-    static double momentumRaw60(FactorEngine.WindowStats s) {
+    static double momentumRaw60(WindowStats s) {
         if (s.close60 <= 0) return 0;
         return s.close / s.close60 - 1;
     }
@@ -377,7 +409,7 @@ final class FactorMath {
      *
      * <p>得分 = 前置条件系数 × (振幅收敛分(40) + 量能突破分(40) + 方向分(20)).
      */
-    static double accumulationIntensity(FactorEngine.WindowStats s) {
+    static double accumulationIntensity(WindowStats s) {
         // ── 前置条件: 过去60日是否有过充分下跌 ──
         double decline60 = s.close60 > 0 ? (s.close - s.close60) / s.close60 : 0;
         double pos250 = s.hi250 > s.lo250 ? (s.close - s.lo250) / (s.hi250 - s.lo250) : 0.5;
@@ -409,7 +441,7 @@ final class FactorMath {
      * <p>返回 0-80 分: 0=出货, 20=吸筹, 40=试盘, 60=洗盘回踩, 80=主升浪。
      * <p>覆盖全部 (position, volRatio, trend60d) 组合，避免大量股票落入盲区混沌。
      */
-    static double roadmapStage(FactorEngine.WindowStats s) {
+    static double roadmapStage(WindowStats s) {
         double close = s.close;
         double close60d = s.close60;
 
@@ -690,7 +722,7 @@ final class FactorMath {
      * </ol>
      * <p>需要 ≥20 根 K 线。
      */
-    static double bearStrikeIntensity(FactorEngine.WindowStats s, double[] close, double[] high, double[] vol) {
+    static double bearStrikeIntensity(WindowStats s, double[] close, double[] high, double[] vol) {
         int n = s.n;
         double score = 0;
 
@@ -748,7 +780,7 @@ final class FactorMath {
      *   <li>-100 = 价跌量增 (最大负背离)</li>
      * </ul>
      */
-    static double volPriceDirection(FactorEngine.WindowStats s) {
+    static double volPriceDirection(WindowStats s) {
         if (s.close5 <= 0) return FactorEngine.NEUTRAL;
         double pChg = (s.close - s.close5) / s.close5;
 
@@ -772,7 +804,7 @@ final class FactorMath {
      * <p>算法: CV = stddev(近20日量) / mean(近20日量).
      * CV=0(完美均匀)→100分, CV>0.5(极不均匀)→0分。
      */
-    static double volumeUniformity(FactorEngine.WindowStats s) {
+    static double volumeUniformity(WindowStats s) {
         double avg = s.vol20 / 20;
         if (avg <= 0) return FactorEngine.NEUTRAL;
         double var = (s.volSq20 - s.vol20 * s.vol20 / 20) / 20;
@@ -860,7 +892,7 @@ final class FactorMath {
      * </ol>
      * <p>高分=上方空头压力重, 不宜做多（等空头消耗殆尽再进）。
      */
-    static double sellerOverhang(FactorEngine.WindowStats s, double[] close, double[] high, double[] vol) {
+    static double sellerOverhang(WindowStats s, double[] close, double[] high, double[] vol) {
         int n = s.n;
         double closeNow = s.close;
         if (closeNow <= 0) return FactorEngine.NEUTRAL;
@@ -905,7 +937,7 @@ final class FactorMath {
      * </ol>
      * <p>需要 ≥120 根 K 线（volAbove120/vol120）。
      */
-    static double effectiveVolume(FactorEngine.WindowStats s, double[] close) {
+    static double effectiveVolume(WindowStats s, double[] close) {
         int n = s.n;
 
         // A. 放量强度 (0-50)
@@ -952,7 +984,7 @@ final class FactorMath {
      * <p>需要 ≥60 根 K 线。与 EFFECTIVE_VOLUME 互补：后者问"放量打没打到人"，
      * 本因子问"量自己的走势处于什么形态阶段"。
      */
-    static double volumeStructure(FactorEngine.WindowStats s, double[] vol) {
+    static double volumeStructure(WindowStats s, double[] vol) {
         int n = s.n;
         if (n < 60) return FactorEngine.NEUTRAL;
 
@@ -1069,7 +1101,7 @@ final class FactorMath {
      *
      * <p>输出 0-100: 50=正好在线, >50=红牌区(牛市), <50=黑牌区(熊市)。
      */
-    static double horizonDistance(FactorEngine.WindowStats s) {
+    static double horizonDistance(WindowStats s) {
         double close = s.close;
         if (close <= 0) return FactorEngine.NEUTRAL;
 
@@ -1095,7 +1127,7 @@ final class FactorMath {
      * </ol>
      * 三项全满足→80-100, 两项→50-70, 一项→20-40, 零项→0-10。
      */
-    static double consolidationZone(FactorEngine.WindowStats s, double[] close) {
+    static double consolidationZone(WindowStats s, double[] close) {
         int n = s.n;
 
         // A. 窄幅（60日 max/min）
@@ -1141,10 +1173,10 @@ final class FactorMath {
      *   <li>输出转换为买入适配度：最佳区间(横盘/红3-4)→80-100，风险区(黑1-3/红6-7)→10-40</li>
      * </ol>
      */
-    static double wavePosition(FactorEngine.WindowStats s, double bullRelax) {
+    static double wavePosition(WindowStats s, double bullRelax) {
         double close = s.close;
 
-        // 1. 地平线（FactorEngine.WindowStats.ema250，与原实现逐日递推等价）
+        // 1. 地平线（WindowStats.ema250，与原实现逐日递推等价）
         double ema = s.ema250;
         if (ema <= 0) return FactorEngine.NEUTRAL;
         double horizonDist = (close - ema) / ema;
