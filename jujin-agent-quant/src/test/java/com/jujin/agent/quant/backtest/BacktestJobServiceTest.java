@@ -1,0 +1,124 @@
+package com.jujin.agent.quant.backtest;
+
+import com.jujin.agent.quant.strategy.MomentumPlugin;
+import com.jujin.agent.quant.strategy.StrategyPlugin;
+import org.junit.jupiter.api.Test;
+
+import java.time.LocalDate;
+import java.util.List;
+import java.util.Map;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+/**
+ * 回测编排的唯一来源 —— 阈值默认值与拒绝语义。
+ *
+ * <p>为什么必须钉住：C2 之前，同样的回测在两条入口上用的是**两份默认值**
+ * （Ability 里硬编码 75/60/45，HTTP 侧另写一遍）。阈值直接决定"哪一天算强/算弱"，
+ * 两套来源 = agent 跑的结果和用户手点的结果不可比，而这种不可比**不会报错**。
+ *
+ * <p>这里只测"提交期的判定"，不真的跑回测（跑起来要读 16G 因子库）：
+ * 引擎/信号源传 null 即可——参数校验排在就绪检查之前，正是为了能这么测。
+ */
+class BacktestJobServiceTest {
+
+    private static final List<StrategyPlugin> PLUGINS = List.of(new MomentumPlugin());
+
+    private static BacktestJobService service() {
+        return new BacktestJobService(PLUGINS, null, null, null, null);
+    }
+
+    private static BacktestJobService.Request req(String strategy, String from, String to) {
+        return new BacktestJobService.Request(strategy, LocalDate.parse(from),
+            LocalDate.parse(to), 100_000d, null, null, null, Map.of());
+    }
+
+    // ── 默认值只有一份 ──────────────────────────────────────
+
+    /** 不传阈值 → 用服务里的常量；这两个值就是两条入口共同的口径。 */
+    @Test
+    void timingDefaultsComeFromTheService() {
+        var r = req("momentum", "2024-01-02", "2024-03-01");
+
+        assertEquals(75d, r.full(), "满仓阈值默认值");
+        assertEquals(60d, r.half(), "半仓阈值默认值");
+        assertEquals(45d, r.caution(), "谨慎阈值默认值");
+        assertEquals(BacktestJobService.DEFAULT_CAPITAL, r.capital());
+    }
+
+    /** 传了就用传的（命令行标定用）。 */
+    @Test
+    void explicitTimingOverridesDefaults() {
+        var r = new BacktestJobService.Request("momentum",
+            LocalDate.of(2024, 1, 2), LocalDate.of(2024, 3, 1), 200_000d,
+            80d, 65d, 50d, Map.of());
+
+        assertEquals(80d, r.full());
+        assertEquals(65d, r.half());
+        assertEquals(50d, r.caution());
+    }
+
+    // ── 拒绝语义（带状态码，两条入口各自表达） ──────────────
+
+    private static int statusOf(BacktestJobService.Submit s) {
+        return assertInstanceOf(BacktestJobService.Rejected.class, s).status();
+    }
+
+    @Test
+    void unknownStrategyIs400() {
+        var s = service().submit(req("no-such-strategy", "2024-01-02", "2024-03-01"), null);
+        assertEquals(400, statusOf(s));
+        assertTrue(((BacktestJobService.Rejected) s).message().contains("momentum"),
+            "拒绝信息要带可选策略，调用方才能自助纠正");
+    }
+
+    @Test
+    void blankStrategyIs400() {
+        assertEquals(400, statusOf(service().submit(req("  ", "2024-01-02", "2024-03-01"), null)));
+        assertEquals(400, statusOf(service().submit(null, null)));
+    }
+
+    @Test
+    void reversedRangeIs400() {
+        assertEquals(400, statusOf(service().submit(req("momentum", "2024-03-01", "2024-01-02"), null)),
+            "截止日必须晚于起始日 —— 相等也不算");
+    }
+
+    @Test
+    void tooLongRangeIs400() {
+        var from = LocalDate.of(2024, 1, 1);
+        var tooFar = from.plusYears(BacktestJobService.MAX_YEARS + 1);
+        var r = new BacktestJobService.Request("momentum", from, tooFar, 100_000d,
+            null, null, null, Map.of());
+
+        assertEquals(400, statusOf(service().submit(r, null)));
+    }
+
+    @Test
+    void nonPositiveCapitalIs400() {
+        var r = new BacktestJobService.Request("momentum",
+            LocalDate.of(2024, 1, 2), LocalDate.of(2024, 3, 1), 0d, null, null, null, Map.of());
+
+        assertEquals(400, statusOf(service().submit(r, null)));
+    }
+
+    /** 参数都没问题、但引擎没注入 → 503（部署问题，不是调用方的错）。 */
+    @Test
+    void missingEngineIs503() {
+        assertEquals(503, statusOf(service().submit(req("momentum", "2024-01-02", "2024-03-01"), null)),
+            "参数校验要排在就绪检查之前 —— 否则参数错会被部署问题盖住");
+    }
+
+    /** 别名照样能过策略解析（trend → momentum），不会因为拼写被拒。 */
+    @Test
+    void strategyAliasResolvesBeforeRejection() {
+        assertEquals(503,
+            statusOf(service().submit(req("trend", "2024-01-02", "2024-03-01"), null)),
+            "别名解析通过后才会走到引擎就绪检查");
+    }
+
+    @Test
+    void strategyIdsAreExposedForErrorMessages() {
+        assertEquals(List.of("momentum"), service().strategyIds());
+    }
+}

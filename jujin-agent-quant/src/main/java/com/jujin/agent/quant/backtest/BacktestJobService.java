@@ -57,7 +57,8 @@ public final class BacktestJobService {
 
     /** 一次回测的可见状态（进度查询与结果取用都读它）。 */
     public record Run(String runId, State state, String strategyId, LocalDate from, LocalDate to,
-                      int percent, String summary, long elapsedMs) {}
+                      int percent, String summary, long elapsedMs,
+                      int currentDay, int totalDays, String lastDate) {}
 
     /**
      * 一次回测的请求。
@@ -121,9 +122,6 @@ public final class BacktestJobService {
      * 提交一次回测。**立即返回** —— 长任务在虚拟线程里跑，进度走 {@link Listener}。
      */
     public Submit submit(Request req, Listener listener) {
-        if (engine == null || signals == null || market == null) {
-            return new Rejected(503, "回测引擎未就绪（部署问题）：BacktestEngine / 信号工厂未注入");
-        }
         if (req == null || req.strategyId() == null || req.strategyId().isBlank()) {
             return new Rejected(400, "缺少 strategy");
         }
@@ -146,6 +144,9 @@ public final class BacktestJobService {
         if (!Double.isFinite(req.capital()) || req.capital() <= 0) {
             return new Rejected(400, "初始资金必须为正数");
         }
+        if (engine == null || signals == null || market == null) {
+            return new Rejected(503, "回测引擎未就绪（部署问题）：BacktestEngine / 信号工厂未注入");
+        }
         if (!slots.tryAcquire()) {
             return new Rejected(429, "回测并发已达上限（" + MAX_CONCURRENT + " 个），请稍后再试");
         }
@@ -154,7 +155,7 @@ public final class BacktestJobService {
             + Integer.toString(seq.incrementAndGet() % 1000);
         int totalDays = (int) Math.max(1, ChronoUnit.DAYS.between(req.from(), req.to()));
         runs.put(runId, new Run(runId, State.RUNNING, plugin.id(), req.from(), req.to(),
-            0, null, 0));
+            0, null, 0, 0, totalDays, ""));
 
         // 组装只做一次 —— 两个入口共用同一份口径
         var config = new BacktestConfig(req.from(), req.to(), req.capital(),
@@ -183,7 +184,8 @@ public final class BacktestJobService {
                     var cur = runs.get(runId);
                     if (cur != null) {
                         runs.put(runId, new Run(cur.runId(), State.RUNNING, cur.strategyId(),
-                            cur.from(), cur.to(), pct, null, 0));
+                            cur.from(), cur.to(), pct, null, 0,
+                            done, totalDays, day.toString()));
                     }
                     listener.progress(runId, day, done, totalDays);
                 });
@@ -201,7 +203,7 @@ public final class BacktestJobService {
                     runs.put(runId, new Run(cur.runId(), State.DONE, cur.strategyId(),
                         cur.from(), cur.to(), 100,
                         String.format("区间收益 %.2f%%", result.metrics().totalReturn() * 100),
-                        elapsed));
+                        elapsed, cur.currentDay(), cur.totalDays(), cur.lastDate()));
                 }
                 LOG.info("Backtest done runId={} strategy={} elapsed={}ms 收益={}%",
                     runId, plugin.id(), elapsed, result.metrics().totalReturn() * 100);
@@ -212,7 +214,8 @@ public final class BacktestJobService {
                 var cur = runs.get(runId);
                 if (cur != null) {
                     runs.put(runId, new Run(cur.runId(), State.FAILED, cur.strategyId(),
-                        cur.from(), cur.to(), 0, why, elapsed));
+                        cur.from(), cur.to(), 0, why, elapsed,
+                        cur.currentDay(), cur.totalDays(), cur.lastDate()));
                 }
                 LOG.error("Backtest failed runId={}: {}", runId, why);
                 listener.failed(runId, why);

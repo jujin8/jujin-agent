@@ -54,61 +54,47 @@ public final class AnalysisBacktestRunHandlers {
     /**
      * POST /api/backtest/run — 运行策略回测。
      *
-     * <p>流程：初始化参数 → initProgress 获取 8 字符 runId → 202 → VT 执行。
-     * VT 内部流程：
+     * <p>本类**只做参数解析与调用方策略**（批量评分占用检查、策略健康自检与回退、
+     * 形态门控阈值覆盖），真正的编排在 {@code BacktestJobService}：
+     *
      * <ol>
-     *   <li>new KlineMarketDataAccess（独立实例，互不干扰）</li>
-     *   <li>preloadRange 预加载市场上下文到内存</li>
-     *   <li>engine.run() 逐日推进，每日回调 updateProgress</li>
-     *   <li>serializer.persist(result, runId) 写入 outputs/backtest/
-     *       （文件名格式 {@code {strategyId}_{start}_{end}_{timestamp}.{runId}.json}，
-     *       通过 {@code GET /api/backtest/results/{runId}} 精确查找）</li>
-     *   <li>成功: finishProgress(runId) 清理进度；失败: failProgress(runId, error) 保留错误信息</li>
+     *   <li>校验（日期/资金/区间上限/未知策略）→ 不合格返回带状态码的拒绝</li>
+     *   <li>并发闸（服务内信号量，与 agent 触发的回测共用一个池）</li>
+     *   <li>组装配置/信号源/择时门/组合管理器 —— **阈值默认值只有服务这一份**</li>
+     *   <li>VT 逐日推进，进度回调推给 {@link BacktestEventBridge}</li>
+     *   <li>结果持久化到 {@code outputs/backtest/}，可用
+     *       {@code GET /api/backtest/results/{runId}} 精确查找</li>
      * </ol>
      *
-     * <p>每个回测独立实例 + 独立进度跟踪，支持多 VT 并发。
+     * <p>与 {@code BacktestAbility}（agent 触发）走的是**同一份编排**，区别只在
+     * 进度出口（这里推 EventBus，那边推会话事件流）与结果文案。
      */
     public static final class BacktestRun implements RouteHandler {
         /** 回测并发上限 — 每次回测预加载全市场数据 + 独立日志文件（可达 100MB），
          *  无上限并发会内存/磁盘双耗尽（历史缺陷）。 */
-        private static final int MAX_CONCURRENT_BACKTESTS = 3;
-        private static final java.util.concurrent.Semaphore BACKTEST_SLOTS =
-            new java.util.concurrent.Semaphore(MAX_CONCURRENT_BACKTESTS, true);
-
-        private final BacktestEngine engine;
-        private final BacktestSerializer serializer;
+        /** 回测的**唯一编排点** —— 校验、并发闸、阈值默认值、持久化都在服务里。 */
+        private final com.jujin.agent.quant.backtest.BacktestJobService jobs;
         private final SectorRSService sectorRSService;
         private final com.jujin.agent.quant.SectorHeatService sectorHeatService;
         private final BatchScoringService batchService;
-        private final ScoringSignalProviderFactory scoringSignalProviderFactory;
-        private final KlineMarketDataAccessFactory klineMarketDataAccessFactory;
         private final EventBus eventBus;
         private final List<StrategyPlugin> strategyPlugins;
         private final StrategyHealthService strategyHealth;
-        private final Path appDir;
 
-        public BacktestRun(@Inject BacktestEngine engine,
-                           @Inject BacktestSerializer serializer,
+        public BacktestRun(@Inject com.jujin.agent.quant.backtest.BacktestJobService jobs,
                            @Inject SectorRSService sectorRSService,
                            @Inject com.jujin.agent.quant.SectorHeatService sectorHeatService,
                            @Inject BatchScoringService batchService,
-                           @Inject ScoringSignalProviderFactory scoringSignalProviderFactory,
-                           @Inject KlineMarketDataAccessFactory klineMarketDataAccessFactory,
                            @Inject EventBus eventBus,
                            @Inject List<StrategyPlugin> strategyPlugins,
-                           @Inject StrategyHealthService strategyHealth,
-                           @Inject("appDir") Path appDir) {
-            this.engine = engine;
-            this.serializer = serializer;
+                           @Inject StrategyHealthService strategyHealth) {
+            this.jobs = jobs;
             this.sectorRSService = sectorRSService;
             this.sectorHeatService = sectorHeatService;
             this.batchService = batchService;
-            this.scoringSignalProviderFactory = scoringSignalProviderFactory;
-            this.klineMarketDataAccessFactory = klineMarketDataAccessFactory;
             this.eventBus = eventBus;
             this.strategyPlugins = strategyPlugins;
             this.strategyHealth = strategyHealth;
-            this.appDir = appDir;
         }
 
         /** 按业务 id 解析策略插件（含 CLI/API 兼容别名）。null 表示未知策略。 */
@@ -125,20 +111,36 @@ public final class AnalysisBacktestRunHandlers {
                 .collect(java.util.stream.Collectors.joining(", "));
         }
 
+        /**
+         * 可选的 double 参数：**缺省或非法都返回 null**，交给服务用默认值。
+         *
+         * <p>为什么不用 {@code dblParam(ctx, key, 75)}：那样默认值就有两份来源
+         * （这里一份、服务一份），而阈值直接决定回测结果是否可比 —— 只准有一个。
+         */
+        private static Double optDbl(HttpContext ctx, String key) {
+            String raw = queryParam(ctx, key, null);
+            if (raw == null || raw.isBlank()) return null;
+            try {
+                return Double.parseDouble(raw.strip());
+            } catch (NumberFormatException e) {
+                return null;
+            }
+        }
+
         @Override public void handle(HttpContext ctx) throws Exception {
             if (batchService.isRunning()) {
                 throw new ApiException(409, "批量评分正在运行，请稍后再试");
             }
             // 任务启动标志：异步任务接手信号量后由任务 finally 释放；
             // 启动前抛异常（未知策略/initProgress 失败等）则由 catch 释放，防泄漏。
-            var backtestTaskStarted = new AtomicBoolean(false);
             try {
                 String strategyId = queryParam(ctx, "strategy", "momentum");
                 int topN = intParam(ctx, "topN", 30);
-                // 市场择时门控阈值（CLI: --timing5 满仓 / --timing3 半仓 / --timing1 谨慎）
-                double timing5 = dblParam(ctx, "timing5", 75);
-                double timing3 = dblParam(ctx, "timing3", 60);
-                double timing1 = dblParam(ctx, "timing1", 45);
+                // 择时阈值：**不传 = 用 BacktestJobService 里的唯一默认值**
+                //（此前这里另写了一份 75/60/45，与 Ability 那份是两套来源）
+                Double timing5 = optDbl(ctx, "timing5");
+                Double timing3 = optDbl(ctx, "timing3");
+                Double timing1 = optDbl(ctx, "timing1");
                 String startStr = queryParam(ctx, "start");
                 if (startStr == null || startStr.isBlank()) {
                     throw badRequest("缺少 start 参数（YYYY-MM-DD）");
@@ -163,10 +165,6 @@ public final class AnalysisBacktestRunHandlers {
                 if (!end.isAfter(start)) {
                     throw badRequest("end 必须晚于 start");
                 }
-                if (!BACKTEST_SLOTS.tryAcquire()) {
-                    throw new ApiException(429,
-                        "回测并发已达上限（" + MAX_CONCURRENT_BACKTESTS + " 个），请稍后再试");
-                }
                 var plugin = resolvePlugin(strategyId);
                 if (plugin == null) {
                     // 修复：参数错误返回 400（旧实现抛 IAE 被统一映射为 500）
@@ -190,88 +188,44 @@ public final class AnalysisBacktestRunHandlers {
                     if (v >= 0) overrides.put(key, v);
                 }
 
-                var config = new BacktestConfig(
-                    start, end, capital,
-                    BacktestConfig.DEFAULT_STAMP_TAX,
-                    BacktestConfig.DEFAULT_COMMISSION,
-                    BacktestConfig.DEFAULT_SLIPPAGE,
-                    plugin.benchmarkCode(),
-                    BacktestConfig.DEFAULT_MIN_COMMISSION,
-                    BacktestConfig.DEFAULT_TRANSFER_FEE,
-                    overrides);
+                // ── 编排交给 BacktestJobService（与 BacktestAbility 同一份实现）──
+                // timing5/3/1 传 null = 用服务里的唯一默认值（此前这里另写了一份 75/60/45）
+                final var bridges = new java.util.concurrent.ConcurrentHashMap<String,
+                    BacktestEventBridge>();
+                var submitted = jobs.submit(
+                    new com.jujin.agent.quant.backtest.BacktestJobService.Request(
+                        plugin.id(), start, end, capital, timing5, timing3, timing1, overrides),
+                    new com.jujin.agent.quant.backtest.BacktestJobService.Listener() {
+                        @Override public void progress(String runId, LocalDate day,
+                                                       int done, int total) {
+                            bridgeOf(runId).progress(day, done);
+                        }
+                        @Override public void done(String runId,
+                                   com.jujin.agent.quant.backtest.BacktestResult r,
+                                   long elapsed, int days) {
+                            // 结果已由服务持久化；此时才发终态，CLI 取结果不会 404
+                            bridgeOf(runId).publishCompleted();
+                        }
+                        @Override public void failed(String runId, String error) {
+                            bridgeOf(runId).failed(error);
+                        }
+                        private BacktestEventBridge bridgeOf(String runId) {
+                            return bridges.computeIfAbsent(runId,
+                                id -> new BacktestEventBridge(id, eventBus));
+                        }
+                    });
 
-                var provider = scoringSignalProviderFactory.create(plugin, overrides).withAppDir(appDir);
-                // 市场择时门控：value 逆向逻辑豁免（弱市正是买入时）
-                var signalProvider = exemptStrategy(plugin.id())
-                    ? provider
-                    : provider.withTimingGate(new TimingGate(timing5, timing3, timing1));
-                // 修复：用规范化 id 判断逆向模式 — 旧实现用原始请求串比较，
-                // "VALUE"/"valuecontrarian" 解析到 value 插件但 contrarian=false，
-                // 价值策略静默丢失逆向加仓倍率（deployMultiplier），回测结果随请求拼写变化。
-                boolean contrarian = "value".equals(plugin.id());
-                var portfolio = new PortfolioManagerImpl(config.initialCapital(),
-                    // 用规范化插件 id 取默认 — 旧版拿原始请求别名查表，
-                    // "VALUE" 拼写会落到默认档（singleMaxPct 随请求大小写漂移）。
-                    StrategyParams.defaultsFor(plugin.id()).trade().singleMaxPct() / 100.0,
-                    StrategyParams.defaultsFor(plugin.id()).trade().cashBufferPct() / 100.0,
-                    contrarian);
-
-                // 每个回测独立实例 + 独立进度跟踪，支持并发
-                int totalDays = (int) ChronoUnit.DAYS.between(start, end);
-                String runId = BacktestEngine.initProgress(strategyId, totalDays);
-
+                if (submitted instanceof com.jujin.agent.quant.backtest.BacktestJobService.Rejected r) {
+                    // 服务用状态码表达拒绝（400 参数 / 429 并发 / 503 未就绪），直接透传
+                    throw new ApiException(r.status(), r.message());
+                }
+                var ok = (com.jujin.agent.quant.backtest.BacktestJobService.Accepted) submitted;
                 ctx.sendJson(202, Map.of(
                     "status", "started",
-                    "strategy", strategyId,
-                    "runId", runId,
-                    "totalDays", totalDays));
-
-                Thread.ofVirtual().name("backtest-" + runId).start(() -> {
-                    var btLogger = java.util.logging.Logger.getLogger("com.jujin.agent.quant.backtest");
-                    JULFileHandler btHandler = null;
-                    var bridge = new BacktestEventBridge(runId, eventBus);
-                    try {
-                        // 为本次回测创建独立日志文件
-                        var ts = LocalDateTime.now()
-                            .format(DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss"));
-                        var logPath = StoragePaths.root().resolve("logs")
-                            .resolve("backtest-" + strategyId + "-" + ts + ".log");
-                        java.nio.file.Files.createDirectories(logPath.getParent());
-                        btHandler = new JULFileHandler(logPath.toString(),
-                            104857600L, 30, true, 250L);
-                        btHandler.setLevel(java.util.logging.Level.ALL);
-                        btLogger.addHandler(btHandler);
-
-                        var md = klineMarketDataAccessFactory.create();
-                        md.preloadRange(start, end);
-                        var dayCounter = new java.util.concurrent.atomic.AtomicInteger(0);
-                        var result = engine.run(config, signalProvider, md, portfolio,
-                            d -> {
-                                int day = dayCounter.incrementAndGet();
-                                BacktestEngine.updateProgress(runId, day, d.toString());
-                                bridge.progress(d, day);
-                            },
-                            bridge);
-                        serializer.persist(result, runId);
-                        bridge.publishCompleted();  // persist 完成后才发布终态（CLI 取结果不 404）
-                        BacktestEngine.finishProgress(runId);
-                        LOG.info("Backtest done: runId={}, return={}",
-                            runId, result.metrics().totalReturn());
-                    } catch (Exception e) {
-                        LOG.error("Backtest failed runId={}", runId, e);
-                        BacktestEngine.failProgress(runId, e.getMessage());
-                        bridge.failed(e.getMessage());
-                    } finally {
-                        if (btHandler != null) {
-                            btLogger.removeHandler(btHandler);
-                            btHandler.close();
-                        }
-                        BACKTEST_SLOTS.release();
-                    }
-                });
-                backtestTaskStarted.set(true);
+                    "strategy", ok.strategyId(),
+                    "runId", ok.runId(),
+                    "totalDays", ok.totalDays()));
             } catch (Exception e) {
-                if (!backtestTaskStarted.get()) BACKTEST_SLOTS.release();
                 ApiSupport.fail(ctx, e);
             }
         }
@@ -286,16 +240,32 @@ public final class AnalysisBacktestRunHandlers {
      * <p>进度信息由 VT 内的每日回调 {@link BacktestEngine#updateProgress} 更新。
      */
     public static final class BacktestProgress implements RouteHandler {
-        public BacktestProgress() {}
+        private final com.jujin.agent.quant.backtest.BacktestJobService jobs;
+        public BacktestProgress(@Inject com.jujin.agent.quant.backtest.BacktestJobService jobs) {
+            this.jobs = jobs;
+        }
         @Override public void handle(HttpContext ctx) throws Exception {
             String runId = queryParam(ctx, "runId", "");
-            var p = BacktestEngine.getProgress(runId);
+            var r = jobs.status(runId);
             var m = new java.util.LinkedHashMap<String, Object>();
-            m.put("running", p.running());
-            m.put("strategyId", p.strategyId());
-            m.put("currentDay", p.currentDay());
-            m.put("totalDays", p.totalDays());
-            m.put("date", p.date());
+            if (r == null) {
+                // 未知 runId 也要给出**完整字段**，否则轮询方会因缺键崩溃
+                m.put("running", false);
+                m.put("strategyId", "");
+                m.put("currentDay", 0);
+                m.put("totalDays", 0);
+                m.put("date", "");
+                m.put("error", "未知 runId：" + runId + "（句柄在内存里，重启后失效）");
+            } else {
+                m.put("running", r.state() == com.jujin.agent.quant.backtest.BacktestJobService.State.RUNNING);
+                m.put("strategyId", r.strategyId());
+                m.put("currentDay", r.currentDay());
+                m.put("totalDays", r.totalDays());
+                m.put("date", r.lastDate());
+                if (r.state() == com.jujin.agent.quant.backtest.BacktestJobService.State.FAILED) {
+                    m.put("error", r.summary());
+                }
+            }
             ctx.sendJson(200, m);
         }
     }
