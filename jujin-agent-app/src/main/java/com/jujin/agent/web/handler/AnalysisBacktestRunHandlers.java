@@ -6,7 +6,6 @@ import com.jujin.agent.data.SectorRSService;
 import com.jujin.agent.data.StoragePaths;
 import com.jujin.agent.quant.BatchScoringService;
 import com.jujin.agent.quant.SectorHeatService;
-import com.jujin.agent.quant.backtest.BacktestEngine;
 import com.jujin.agent.quant.backtest.BacktestConfig;
 import com.jujin.agent.quant.backtest.BacktestSerializer;
 import com.jujin.agent.quant.backtest.KlineMarketDataAccessFactory;
@@ -234,10 +233,8 @@ public final class AnalysisBacktestRunHandlers {
     /**
      * GET /api/backtest/progress?runId=xxx — 查看回测进度。
      *
-     * <p>按 runId 查询 {@code BacktestEngine} 中的进度快照，
-     * 返回 {running, strategyId, currentDay, totalDays, date}。
-     *
-     * <p>进度来自 {@code BacktestJobService} 的 runId 注册表（每日回调时更新）。
+     * <p>进度来自 {@code BacktestJobService} 的 runId 注册表（每日回调时更新），
+     * 返回 {running, strategyId, currentDay, totalDays, date}；未知 runId 也给全字段。
      */
     public static final class BacktestProgress implements RouteHandler {
         private final com.jujin.agent.quant.backtest.BacktestJobService jobs;

@@ -1,7 +1,6 @@
 package com.jujin.agent.abilities.backtest;
 
 import com.jujin.agent.quant.backtest.BacktestConfig;
-import com.jujin.agent.quant.backtest.BacktestEngine;
 import com.jujin.agent.quant.backtest.BacktestMetrics;
 import com.jujin.agent.quant.backtest.BacktestResult;
 import com.jujin.agent.quant.backtest.KlineMarketDataAccessFactory;

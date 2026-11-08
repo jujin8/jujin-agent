@@ -70,6 +70,22 @@ check "ToolExecutor"   "工具执行器是 chatWithTools 的伴生接口，随�
 check "ProgressTracker"  "回测进度表只剩 BacktestJobService 的一张；静态表已随引擎退场"
 check "initProgress"     "runId 由 BacktestJobService 生成，不再由引擎静态方法分配"
 
+# 编排点唯一性 —— "跑一次回测"只允许有一个地方做。
+# C2 之前有两条路各自组装 config/信号源/择时门/组合，结果阈值默认值分两份、
+# 结果可达性也不一致。这里锁的不是某个变量名（那样换个变量名就绕过了，
+# 实测过），而是**引擎这个类型本身**：只允许编排点与装配点引用它。
+# 任何第三处沾到 BacktestEngine，就是把编排又拆了一份。
+orchestration=$(grep -rn --include='*.java' -E "\bBacktestEngine\b" jujin-agent-*/src/main 2>/dev/null \
+    | grep -v 'BacktestJobService.java' \
+    | grep -v 'BacktestEngine.java' \
+    | grep -v 'AnalysisModule.java' \
+    | grep -vE ':[0-9]+: *(\*|//)' || true)
+if [ -n "$orchestration" ]; then
+    echo "❌ 回测编排出现第二个落点（BacktestEngine 只应由 BacktestJobService 使用）:"
+    echo "$orchestration" | sed 's/^/   /'
+    fail=1
+fi
+
 # ── 2026-11-08 清理死代码（A4）─────────────────────────────
 # ModelTier / ModelTierPolicy：三档模型路由（FAST/DEEP/THINKING）写完后从未接线 ——
 # 全仓只有这两个文件互相引用，生产与测试都零调用。真正的档位选择在
