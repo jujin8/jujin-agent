@@ -1,0 +1,78 @@
+package com.jujin.agent.analysis;
+
+import com.jujin.agent.analyst.AiguQuantFactorSource;
+import com.jujin.agent.analyst.DiagnosisFreshness;
+import com.jujin.agent.analyst.DiagnosisMemory;
+import com.jujin.agent.analyst.DiagnosisStoreV2;
+import com.jujin.agent.analyst.InvestStyleProfile;
+import com.jujin.agent.data.store.LocalDataStore;
+import com.jujin.agent.quant.*;
+import com.jujin.agent.quant.backtest.BacktestEngine;
+import com.jujin.agent.quant.backtest.BacktestSerializer;
+import com.jujin.agent.quant.backtest.KlineMarketDataAccess;
+import com.jujin.agent.quant.backtest.KlineMarketDataAccessFactory;
+import com.jujin.agent.quant.backtest.ScoringSignalProviderFactory;
+import com.jujin.agent.quant.strategy.AiguBasePlugin;
+import com.jujin.agent.quant.strategy.AiguNhbPlugin;
+import com.jujin.agent.quant.strategy.AiguPlugin;
+import com.jujin.agent.quant.strategy.GarpPlugin;
+import com.jujin.agent.quant.strategy.MomentumPlugin;
+import com.jujin.agent.quant.strategy.PullbackPlugin;
+import com.jujin.agent.quant.strategy.StrategyPlugin;
+import com.jujin.agent.quant.strategy.ValuePlugin;
+import com.jujin.agent.support.portfolio.PortfolioService;
+import com.jujin.freeway.ioc.Binder;
+
+/**
+ * 量化/诊股核心服务 + 策略插件清单。
+ *
+ * <p>本块只做"类 → 接口"的直绑（服务自己无状态或有自管状态），不含启动副作用。
+ * 策略插件用 contribute 而不是 bind：回测/多策略/批量评分都靠 Extension 驱动，
+ * **移除一个策略 = 删掉对应一行**，其它地方自动跟随。
+ */
+final class QuantWiring {
+
+    void bind(Binder b) {
+        b.bind(DiagnosisMemory.class).to(DiagnosisMemory.class);
+        b.bind(DiagnosisStoreV2.class).to(DiagnosisStoreV2.class);
+        b.bind(AiguQuantFactorSource.class).to(QuantAiguFactorSource.class);
+        // 风格画像经容器级联解析（application.* / env / CLI / config.json 全可见；
+        // 旧实现 bind 期走 ConfigBootstrap 快照，与 @Value("${AGENT_INVEST_STYLE:value}") 双源可分叉）
+        b.bind(InvestStyleProfile.class).to(c ->
+            InvestStyleProfile.of(c.get(com.jujin.freeway.ioc.symbol.SymbolSource.class)
+                .resolve("AGENT_INVEST_STYLE", "value")));
+        b.bind(DiagnosisFreshness.class).to(DiagnosisFreshness.class);
+        b.bind(BatchScoringService.class).to(BatchScoringService.class);
+        b.bind(BatchScoreEngine.class).to(BatchScoreEngine.class);
+        // 艾古选股：把实际买入条件（五条件合取）并入选股输出
+        b.bind(AiguSelectionService.class).to(AiguSelectionService.class);
+        b.bind(FactorEngine.class).to(FactorEngine.class);
+        b.bind(RecommendationService.class).to(RecommendationService.class);
+        b.bind(SectorHeatService.class).to(SectorHeatService.class);
+        b.bind(BacktestEngine.class).to(BacktestEngine.class);
+        b.bind(BacktestSerializer.class).to(BacktestSerializer.class);
+        b.bind(FactorPrecomputeService.class).to(FactorPrecomputeService.class);
+        b.bind(TechPrecomputeService.class).to(TechPrecomputeService.class);
+        b.bind(KlineMarketDataAccess.class).to(KlineMarketDataAccess.class);
+        b.bind(ScoringSignalProviderFactory.class).to(ScoringSignalProviderFactory.class);
+        b.bind(KlineMarketDataAccessFactory.class).to(KlineMarketDataAccessFactory.class);
+        b.bind(PortfolioService.class).to(PortfolioService.class);
+        b.bind(LocalDataStore.class).to(LocalDataStore.class);
+        b.bind(StrategyHealthService.class).to(StrategyHealthService.class);
+
+        // ── 策略插件注册 ──
+        // 内置四策略（momentum/value/garp/aigu）。移除策略 = 删除对应一行：
+        // 回测/多策略/批量评分自动跟随（Extension 驱动），评分展示协议不变。
+        var strategies = b.contribute(StrategyPlugin.class);
+        strategies.add(MomentumPlugin.class);
+        strategies.add(ValuePlugin.class);
+        strategies.add(GarpPlugin.class);
+        strategies.add(AiguPlugin.class);
+        // 形态还原实验通道（2026-10-20 量化方案）：与 aigu 同权重、只换买入门控。
+        // 非生产策略，采纳与否由 12 起点网格结论决定。
+        strategies.add(AiguBasePlugin.class);
+        strategies.add(AiguNhbPlugin.class);
+        // 强势回调续涨（第一方正式策略，2026-10-21）：真实打法用自己的名字
+        strategies.add(PullbackPlugin.class);
+    }
+}

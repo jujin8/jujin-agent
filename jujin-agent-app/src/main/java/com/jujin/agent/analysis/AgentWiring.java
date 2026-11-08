@@ -1,0 +1,27 @@
+package com.jujin.agent.analysis;
+
+import com.jujin.freeway.ioc.Binder;
+
+/**
+ * 对话执行体 —— {@code AgentTurn} 的装配。
+ *
+ * <p>工具的唯一来源是能力池（{@code AbilityCatalog}），模型是 LLM 客户端包一层
+ * system prompt，审批策略默认**全放行**：本地单用户、无登录，接定时任务/脚本时
+ * 才改成 {@code readOnly()} 或 {@code confirmWrites()}。
+ */
+final class AgentWiring {
+
+    void bind(Binder b) {
+        b.bind(com.jujin.agent.harness.agent.AgentTurn.class).to(c -> {
+            var llm = c.get(com.jujin.agent.analyst.LlmClient.class);
+            String sysPrompt = "你是 A 股投资分析助手。可用工具是唯一的取数途径；"
+                + "先查清事实再下结论，不确定就说不确定。";
+            var model = llm == null ? null
+                : new com.jujin.agent.analyst.runtime.LlmAgentModel(llm, sysPrompt);
+            return new com.jujin.agent.harness.agent.AgentTurn(
+                c.get(com.jujin.agent.harness.ability.AbilityCatalog.class), model,
+                // 本地单用户默认全放行；接定时任务/脚本时改 readOnly() 或 confirmWrites()
+                com.jujin.agent.runtime.ApprovalPolicy.permissive());
+        });
+    }
+}

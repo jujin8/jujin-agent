@@ -75,10 +75,14 @@ check "initProgress"     "runId 由 BacktestJobService 生成，不再由引擎�
 # 结果可达性也不一致。这里锁的不是某个变量名（那样换个变量名就绕过了，
 # 实测过），而是**引擎这个类型本身**：只允许编排点与装配点引用它。
 # 任何第三处沾到 BacktestEngine，就是把编排又拆了一份。
+#
+# 装配点 = 唯一绑它的那个 wiring（C3 之前是 AnalysisModule 的单文件；
+# 拆分后这行搬到了 QuantWiring）。允许的**文件名**要跟着搬 ——
+# 否则断言拦下的只是搬家，不是第二套编排。
 orchestration=$(grep -rn --include='*.java' -E "\bBacktestEngine\b" jujin-agent-*/src/main 2>/dev/null \
     | grep -v 'BacktestJobService.java' \
     | grep -v 'BacktestEngine.java' \
-    | grep -v 'AnalysisModule.java' \
+    | grep -v 'QuantWiring.java' \
     | grep -vE ':[0-9]+: *(\*|//)' || true)
 if [ -n "$orchestration" ]; then
     echo "❌ 回测编排出现第二个落点（BacktestEngine 只应由 BacktestJobService 使用）:"

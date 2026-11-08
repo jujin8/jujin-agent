@@ -1,0 +1,106 @@
+package com.jujin.agent.analysis;
+
+import com.jujin.agent.analyst.GraphSetup;
+import com.jujin.agent.analyst.PipelineContract;
+import com.jujin.agent.scheduler.ScheduleManager;
+import com.jujin.agent.scheduler.ScheduledTasks;
+import com.jujin.freeway.ioc.Binder;
+import com.jujin.freeway.ioc.Container;
+import com.jujin.freeway.ioc.RuntimeHook;
+import com.jujin.freeway.ioc.symbol.SymbolSpec;
+
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+/**
+ * 启动钩子 —— 图预热、契约模式、调度器、以及容器关闭时的线程池回收。
+ *
+ * <p>全部是"启动后立刻要做"的事，而不是"某个服务怎么构造"，所以单独一块。
+ * 顺序由 {@code after("data.warmup")} 保证：调度要先站住，数据预热要先跑完。
+ *
+ * <h2>为什么图预热放在启动期</h2>
+ * DAG 装配前移到启动期：图校验/handler 计划/契约校验的错配（rounds vs 图、
+ * 非法词汇）在 boot 响亮失败，不再潜伏到第一次诊断请求。
+ */
+final class RuntimeWiring {
+
+    private static final Logger LOG = LoggerFactory.getLogger(RuntimeWiring.class);
+
+    /** 契约校验模式：QUIET|WARN|ERROR（analysis.contract-mode 钩子消费）。 */
+    private static final SymbolSpec<String> CONTRACT_MODE =
+        SymbolSpec.of("agent.pipeline.contract-mode", String.class, "WARN", v -> v);
+
+    private final FlowWiring flow;
+
+    RuntimeWiring(FlowWiring flow) {
+        this.flow = flow;
+    }
+
+    void bind(Binder b) {
+        b.contribute(RuntimeHook.class).add("analysis.graph.warmup", new RuntimeHook() {
+            @Override public void start(Container c) { c.get(GraphSetup.class).ensureReady(); }
+        });
+        // 契约校验模式接配置（ERROR 档不再是无人配置的死代码）
+        b.contribute(RuntimeHook.class).add("analysis.contract-mode", new RuntimeHook() {
+            @Override public void start(Container c) {
+                String v = c.get(com.jujin.freeway.ioc.symbol.SymbolSource.class)
+                    .resolve(CONTRACT_MODE);
+                try {
+                    PipelineContract.configure(
+                        PipelineContract.Mode.valueOf(v.trim().toUpperCase(java.util.Locale.ROOT)));
+                } catch (IllegalArgumentException e) {
+                    LOG.warn("agent.pipeline.contract-mode='{}' 非法（QUIET|WARN|ERROR），回落 WARN", v);
+                    PipelineContract.configure(PipelineContract.Mode.WARN);
+                }
+            }
+        });
+
+        // ── Central ScheduleManager — replaces auto.diag + auto.reflect ──
+        // Default schedule (overridable via config/agent.scheduler.* env/sysprop):
+        //   collect   30 15 * * 1-5  K-line + sector + alerts
+        //   batch     0  17 * * 1-5  quantitative scoring + recommendations
+        //   reflect   0  6  * * 1-5  resolve pending memory entries
+        //   cleanup   0  3  * * *    purge old checkpoints + stale data
+        //   backtest  0  4  * * 1    run strategy backtest
+        b.contribute(RuntimeHook.class).add("agent.scheduler", new RuntimeHook() {
+
+            @Override
+            public void start(Container c) {
+                var mgr = c.get(ScheduleManager.class);
+                var cfg = c.get(com.jujin.freeway.ioc.symbol.SymbolSource.class);
+
+                // ── collect: full market stale-only K-line + sector + alerts ──
+                mgr.register("collect", cfg.resolve("agent.scheduler.collect", "30 15 * * 1-5"),
+                    () -> ScheduledTasks.collect(c));
+
+                // ── weekly-collect: 定期全量重采（兜底 drift 检测漏报的小比例分红/跳空<板上限）──
+                mgr.register("weekly-collect", cfg.resolve("agent.scheduler.weekly-collect", "0 14 * * 6"),
+                    () -> ScheduledTasks.weeklyCollect(c));
+
+                // ── batch: full quantitative scoring + recommendations ──
+                mgr.register("batch", cfg.resolve("agent.scheduler.batch", "0 17 * * 1-5"),
+                    () -> ScheduledTasks.batch(c));
+
+                // ── reflect: resolve pending memory entries ──
+                mgr.register("reflect", cfg.resolve("agent.scheduler.reflect", "0 6 * * 1-5"),
+                    () -> ScheduledTasks.reflect(c));
+
+                // ── cleanup: purge old checkpoints + stale outputs ──
+                // 修复：注释声明"cleanup 0 3 * * *"但从未注册 → 检查点/批量输出/节点缓存
+                // 无限累积。TTL：checkpoint 1 天；batch 输出 / 回测快照 / 节点缓存 /
+                // 分析师会话缓存 14 天。
+                mgr.register("cleanup", cfg.resolve("agent.scheduler.cleanup", "0 3 * * *"),
+                    () -> ScheduledTasks.cleanup(c));
+
+                mgr.start();
+            }
+
+            @Override
+            public void stop(Container c) {
+                try { c.get(ScheduleManager.class).stop(); } catch (Exception e) { LOG.warn("scheduler stop failed: {}", e.getMessage()); }
+                var ex = flow.executor();
+                if (ex != null) ex.shutdown();  // 关并行 DAG 线程池（虚线程无常驻占用，shutdown 防关闭后误提交）
+            }
+        }).after("data.warmup");
+    }
+}

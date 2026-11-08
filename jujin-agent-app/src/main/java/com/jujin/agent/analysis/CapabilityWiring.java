@@ -1,0 +1,159 @@
+package com.jujin.agent.analysis;
+
+import com.jujin.agent.scheduler.ScheduleManager;
+import com.jujin.freeway.ioc.Binder;
+
+/**
+ * 能力池与工具面 —— agent 手里"能做什么"的全部来源。
+ *
+ * <h2>bind 与 contribute 必须成对</h2>
+ * 能力类既要 bind（让容器能构造它，供 {@code AbilityCatalog} 读取），
+ * 又要 contribute 到 {@code Ability}（让它进能力池）。**只 bind 不 contribute
+ * 是常见错误**：类能构造、日志一切正常，但能力池是空的，agent 手里没有工具
+ * —— 与"分析师只 bind 不 contribute"是同一类错误，都不报错。
+ * 启动后可用 {@code GET /api/abilities} 核对数量。
+ *
+ * <p>本块还包含会话/调度/账本这些"能力依赖的支撑 Bean"。它们放在这里而不是
+ * 各能力的模块里，是因为能力模块（abilities）不依赖 app：调度触发、会话存储
+ * 都是 app 侧实现，能力只认接口。
+ */
+final class CapabilityWiring {
+
+    void bind(Binder b) {
+        // ScheduleManager 常驻绑定（调度器不依赖 LLM；路由在 web/HttpModule 常驻注册）
+        b.bind(ScheduleManager.class).to(ScheduleManager.class);
+        // 轻工具集（agent 的工具面）：只用已有服务，零 LLM 成本
+        b.bind(com.jujin.agent.abilities.market.MarketAbility.class)
+            .to(com.jujin.agent.abilities.market.MarketAbility.class);
+        // 网络/文档工具（web_fetch / doc_search / web_search）
+        b.bind(com.jujin.agent.data.web.WebFetcher.class)
+            .to(com.jujin.agent.data.web.WebFetcher.class);
+        b.bind(com.jujin.agent.data.web.DocumentStore.class)
+            .to(com.jujin.agent.data.web.DocumentStore.class);
+        b.bind(com.jujin.agent.data.web.DocSearchStore.class)
+            .to(com.jujin.agent.data.web.DocSearchStore.class);
+        b.bind(com.jujin.agent.abilities.web.WebAbility.class)
+            .to(com.jujin.agent.abilities.web.WebAbility.class);
+        // 投喂箱 + 文档工具（list_inbox / read_document）
+        b.bind(com.jujin.agent.data.web.InboxStore.class)
+            .to(com.jujin.agent.data.web.InboxStore.class);
+        // PDF 抽取接缝：当前绑占位实现（显式降级）。
+        // 联网后加 org.apache.pdfbox:pdfbox 并改成 .to(PdfBoxTextExtractor.class) 即可。
+        b.bind(com.jujin.agent.data.web.PdfTextExtractor.class)
+            .to(c -> com.jujin.agent.data.web.PdfTextExtractor.UNAVAILABLE);
+        b.bind(com.jujin.agent.abilities.document.DocumentAbility.class)
+            .to(com.jujin.agent.abilities.document.DocumentAbility.class);
+        // 报告草稿（内存）+ 存档（用户决定）
+        b.bind(com.jujin.agent.data.web.ReportStore.class)
+            .to(com.jujin.agent.data.web.ReportStore.class);
+        b.bind(com.jujin.agent.abilities.report.ReportAbility.class)
+            .to(com.jujin.agent.abilities.report.ReportAbility.class);
+        // 诊断工具化（deep_diagnosis）—— 把 39 节点 DAG 交到 agent 手里
+        b.bind(com.jujin.agent.abilities.diagnosis.DiagnosisAbility.class)
+            .to(com.jujin.agent.abilities.diagnosis.DiagnosisAbility.class);
+        b.bind(com.jujin.agent.abilities.portfolio.PortfolioAbility.class)
+            .to(com.jujin.agent.abilities.portfolio.PortfolioAbility.class);
+        // 会话事件总线（SSE 推送 + 断线按 seq 续传）
+        b.bind(com.jujin.agent.harness.session.SessionHub.class)
+            .to(com.jujin.agent.harness.session.SessionHub.class);
+        // 一轮对话的执行器：状态收尾 / 心跳 / 取消
+        b.bind(com.jujin.agent.harness.loop.TurnRunner.class)
+            .to(com.jujin.agent.harness.loop.TurnRunner.class);
+        // 异步一轮（提交即返回；进度走事件流）与 会话级授权
+        b.bind(com.jujin.agent.harness.loop.AsyncTurns.class)
+            .to(com.jujin.agent.harness.loop.AsyncTurns.class);
+        b.bind(com.jujin.agent.harness.approval.ApprovalGrants.class)
+            .to(com.jujin.agent.harness.approval.ApprovalGrants.class);
+        // 能力层：能力目录（能力 → 工具）。新增能力只需实现 Ability 并注册为 Bean。
+        b.bind(com.jujin.agent.harness.ability.AbilityCatalog.class)
+            .to(com.jujin.agent.harness.ability.AbilityCatalog.class);
+        // ── 能力池：**全部能力**都要 contribute 进来 ──
+        // 只 bind 不 contribute 是常见错误：类能构造，但能力池是空的，
+        // 于是 agent 手里没有工具（而日志里一切正常）。启动后可用 GET /api/abilities 核对数量。
+        b.contribute(com.jujin.agent.runtime.Ability.class)
+            .add(com.jujin.agent.abilities.market.MarketAbility.class);
+        b.contribute(com.jujin.agent.runtime.Ability.class)
+            .add(com.jujin.agent.abilities.web.WebAbility.class);
+        b.contribute(com.jujin.agent.runtime.Ability.class)
+            .add(com.jujin.agent.abilities.document.DocumentAbility.class);
+        b.contribute(com.jujin.agent.runtime.Ability.class)
+            .add(com.jujin.agent.abilities.report.ReportAbility.class);
+        b.contribute(com.jujin.agent.runtime.Ability.class)
+            .add(com.jujin.agent.abilities.diagnosis.DiagnosisAbility.class);
+        b.contribute(com.jujin.agent.runtime.Ability.class)
+            .add(com.jujin.agent.abilities.portfolio.PortfolioAbility.class);
+        // 决策账本回填：把"当时的判断"变成"可度量的结果"
+        // 账户私有库解析器（每账户一个 account.db）—— 归因/账本都挂在它上面
+        b.bind(com.jujin.agent.data.db.AccountDatabases.class)
+            .to(com.jujin.agent.data.db.AccountDatabases.class);
+        b.bind(com.jujin.agent.abilities.support.ledger.LedgerBackfill.class)
+            .to(com.jujin.agent.abilities.support.ledger.LedgerBackfill.class);
+        b.bind(com.jujin.agent.abilities.support.ledger.LedgerStats.class)
+            .to(com.jujin.agent.abilities.support.ledger.LedgerStats.class);
+        b.bind(com.jujin.agent.abilities.trackrecord.TrackRecordAbility.class)
+            .to(com.jujin.agent.abilities.trackrecord.TrackRecordAbility.class);
+        // 回测任务的**唯一编排点**：提交、校验、并发闸、择时阈值默认值、持久化。
+        // BacktestAbility 与 HTTP 的 POST /api/backtest/run 都走它 —— 此前两条路各自
+        // 组装 engine/信号源/择时门，阈值默认值也是两份（C2 收敛）。
+        b.bind(com.jujin.agent.quant.backtest.BacktestJobService.class)
+            .to(com.jujin.agent.quant.backtest.BacktestJobService.class);
+        b.contribute(com.jujin.agent.runtime.Ability.class)
+            .add(com.jujin.agent.abilities.backtest.BacktestAbility.class);
+        // 画像能力：ProfileFacts 只是把旧状态机翻成"一句人话 + 明确状态"。
+        // 画像相关 Bean **归本模块**（ProfileAbility 依赖它们；AppModule 只是使用方）。
+        // 一处 owner：否则两个模块都绑会 "Multiple services match"，
+        // 而只在 AppModule 绑则只装配 AnalysisModule 的场景（如管线装配测试）会缺依赖。
+        b.bind(com.jujin.agent.abilities.support.profile.UserProfileStore.class)
+            .to(com.jujin.agent.abilities.support.profile.UserProfileStore.class);
+        b.bind(com.jujin.agent.abilities.support.profile.ProfileFacts.class)
+            .to(com.jujin.agent.abilities.support.profile.ProfileFacts.class);
+        b.contribute(com.jujin.agent.runtime.Ability.class)
+            .add(com.jujin.agent.abilities.profile.ProfileAbility.class);
+        // 决策复盘：**我准不准**（与"你是谁"的画像不同主体，故独立成能力）
+        b.contribute(com.jujin.agent.runtime.Ability.class)
+            .add(com.jujin.agent.abilities.trackrecord.TrackRecordAbility.class);
+        // 数据运维：让 agent **自己把数据补齐**（先查覆盖度，再按需刷新）
+        // 五个库分家之后，"该刷哪个、够不够用"是判断而非触发，所以进能力池而不是只留 HTTP 接口
+        b.bind(com.jujin.agent.abilities.support.briefing.DailyBriefing.class)
+            .to(com.jujin.agent.abilities.support.briefing.DailyBriefing.class);
+        b.bind(com.jujin.agent.abilities.support.dataops.DataCoverage.class)
+            .to(com.jujin.agent.abilities.support.dataops.DataCoverage.class);
+        b.bind(com.jujin.agent.abilities.support.dataops.DataRefreshService.class)
+            .to(com.jujin.agent.abilities.support.dataops.DataRefreshService.class);
+        // 进度查询：abilities 不依赖 app，故用函数注入（app 侧的 TaskProgress 是实际数据源）
+        b.bind(com.jujin.agent.abilities.support.dataops.DataUpdateStatus.class)
+            .to(c -> new com.jujin.agent.abilities.support.dataops.DataUpdateStatus(
+                id -> com.jujin.agent.scheduler.TaskProgress.snapshot(id).toMap(),
+                () -> {
+                    var m = new java.util.LinkedHashMap<String, java.util.Map<String, Object>>();
+                    com.jujin.agent.scheduler.TaskProgress.all()
+                        .forEach((k, v) -> m.put(k, v.toMap()));
+                    return m;
+                }));
+        b.contribute(com.jujin.agent.runtime.Ability.class)
+            .add(com.jujin.agent.abilities.dataops.DataOpsAbility.class);
+        // 用户定时任务：存储/触发在 app 侧，能力只认接口（abilities 不依赖 app）
+        b.bind(com.jujin.agent.data.db.ScheduleStore.class)
+            .to(com.jujin.agent.data.db.ScheduleStore.class);
+        b.bind(com.jujin.agent.scheduler.ScheduleService.class)
+            .to(com.jujin.agent.scheduler.ScheduleService.class);
+        b.bind(com.jujin.agent.abilities.automation.AutomationAbility.Schedules.class)
+            .to(com.jujin.agent.scheduler.ScheduleService.class);
+        b.bind(com.jujin.agent.data.db.PlaybookStore.class)
+            .to(com.jujin.agent.data.db.PlaybookStore.class);
+        b.bind(com.jujin.agent.abilities.support.ledger.PlaybookGenerator.class)
+            .to(com.jujin.agent.abilities.support.ledger.PlaybookGenerator.class);
+        b.bind(com.jujin.agent.abilities.support.ledger.LedgerImport.class)
+            .to(com.jujin.agent.abilities.support.ledger.LedgerImport.class);
+        b.bind(com.jujin.agent.scheduler.PreCondition.class)
+            .to(com.jujin.agent.scheduler.PreCondition.class);
+        b.bind(com.jujin.agent.scheduler.ScheduleRunner.class)
+            .to(com.jujin.agent.scheduler.ScheduleRunner.class);
+        b.bind(com.jujin.agent.scheduler.ScheduleLoop.class)
+            .to(com.jujin.agent.scheduler.ScheduleLoop.class);
+        b.contribute(com.jujin.agent.runtime.Ability.class)
+            .add(com.jujin.agent.abilities.automation.AutomationAbility.class);
+        // 至此能力池 = 11 个能力（market/web/document/report/diagnosis/portfolio/backtest/
+        //                       profile/trackrecord/dataops/automation）
+    }
+}
