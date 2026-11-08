@@ -22,7 +22,7 @@ class AdjFactorValidatorTest {
     private static final List<String> PROBES = List.of("600519", "000858", "601398", "600036", "000001");
 
     private AdjFactorValidator newValidator() {
-        Path root = StoragePaths.ROOT;
+        Path root = StoragePaths.root();
         Assumptions.assumeTrue(Files.isDirectory(root.resolve("market/kline/adj")),
             "本地复权因子目录不存在（未初始化），跳过");
         HttpGateway http = new com.jujin.agent.data.DefaultHttpGateway(3, 200L);
@@ -49,9 +49,9 @@ class AdjFactorValidatorTest {
     /** 抽样对账 — 全市场太慢，取 60 只有因子记录的股票，暴露真实分歧。 */
     @Test
     void sampleValidationAcrossMarket() {
-        var index = new StockInfoIndex(StoragePaths.ROOT, new DefaultHttpGateway(3, 200L));
+        var index = new StockInfoIndex(StoragePaths.root(), new DefaultHttpGateway(3, 200L));
         var v = new AdjFactorValidator(new SinaAdjFactorClient(new DefaultHttpGateway(3, 200L)),
-            new AdjFactorStore(StoragePaths.ROOT), index);
+            new AdjFactorStore(StoragePaths.root()), index);
         var all = v.validateSample(60);
         System.out.println("sample discrepancies: " + all.size());
         for (var d : all.subList(0, Math.min(10, all.size()))) {

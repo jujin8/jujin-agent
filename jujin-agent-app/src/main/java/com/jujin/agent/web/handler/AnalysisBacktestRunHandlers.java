@@ -234,7 +234,7 @@ public final class AnalysisBacktestRunHandlers {
                         // 为本次回测创建独立日志文件
                         var ts = LocalDateTime.now()
                             .format(DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss"));
-                        var logPath = StoragePaths.ROOT.resolve("logs")
+                        var logPath = StoragePaths.root().resolve("logs")
                             .resolve("backtest-" + strategyId + "-" + ts + ".log");
                         java.nio.file.Files.createDirectories(logPath.getParent());
                         btHandler = new JULFileHandler(logPath.toString(),
@@ -313,7 +313,7 @@ public final class AnalysisBacktestRunHandlers {
         @Override public void handle(HttpContext ctx) throws Exception {
             try {
                 int limit = com.jujin.agent.web.ApiSupport.intParam(ctx, "limit", 20);
-                var logFile = StoragePaths.ROOT.resolve(StoragePaths.OUTPUTS_BACKTEST).resolve("log.jsonl");
+                var logFile = StoragePaths.root().resolve(StoragePaths.OUTPUTS_BACKTEST).resolve("log.jsonl");
                 if (!java.nio.file.Files.exists(logFile)) {
                     ctx.sendJson(200, Map.of("results", List.of()));
                     return;
@@ -370,7 +370,7 @@ public final class AnalysisBacktestRunHandlers {
         @Override public void handle(HttpContext ctx) throws Exception {
             try {
                 String runId = com.jujin.agent.web.ApiSupport.pathVar(ctx, "runId");
-                var dir = StoragePaths.ROOT.resolve(StoragePaths.OUTPUTS_BACKTEST);
+                var dir = StoragePaths.root().resolve(StoragePaths.OUTPUTS_BACKTEST);
                 if (!java.nio.file.Files.exists(dir)) {
                     throw new ApiException(404, "回测结果目录不存在");
                 }
@@ -396,8 +396,8 @@ public final class AnalysisBacktestRunHandlers {
         public BacktestLatest() {}
         @Override public void handle(HttpContext ctx) throws Exception {
             try {
-                // 与 serializer 写入路径同源（StoragePaths.ROOT），自定义存储根下不再 404
-                var dir = StoragePaths.ROOT.resolve(StoragePaths.OUTPUTS_BACKTEST);
+                // 与 serializer 写入路径同源（StoragePaths.root()），自定义存储根下不再 404
+                var dir = StoragePaths.root().resolve(StoragePaths.OUTPUTS_BACKTEST);
                 var legacy = dir.resolve("latest_result.json");
                 // 写入方按策略分文件（latest_{strategyId}_result.json）— 兼容旧文件并取最新
                 java.nio.file.Path f = java.nio.file.Files.exists(legacy) ? legacy : null;

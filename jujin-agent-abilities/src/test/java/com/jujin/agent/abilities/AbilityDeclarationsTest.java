@@ -1,4 +1,4 @@
-package com.jujin.agent.tools;
+package com.jujin.agent.abilities;
 
 import com.jujin.agent.analyst.DiagnosisPort;
 import com.jujin.agent.data.AccountContext;

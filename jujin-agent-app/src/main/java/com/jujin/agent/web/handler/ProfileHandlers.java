@@ -22,14 +22,21 @@ public final class ProfileHandlers {
      */
     public static final class GetProfile implements RouteHandler {
         private final UserProfileStore store;
+        private final com.jujin.agent.data.AccountStore accounts;
 
-        public GetProfile(@Inject UserProfileStore store) {
+        public GetProfile(@Inject UserProfileStore store,
+                          @Inject com.jujin.agent.data.AccountStore accounts) {
             this.store = store;
+            this.accounts = accounts;
         }
 
         @Override
         public void handle(HttpContext ctx) throws Exception {
-            String userId = ctx.queryParam("userId").orElse("default");
+            // 兜底是**当前账户**，不是字面量 "default"：
+            // 画像由 ProfileAbility.setup_profile 以 ctx.accountId() 写入，而账户 id 是
+            // AccountContext.LOCAL_ID（"local"）—— 过去这里兜 "default"，导致不传 userId
+            // 的 GET 必然 404，而画像其实存在。
+            String userId = ctx.queryParam("userId").orElse(accounts.current().accountId());
             if (!UserProfileStore.isValidUserId(userId)) {
                 throw ApiSupport.badRequest("userId 非法");
             }
@@ -48,9 +55,12 @@ public final class ProfileHandlers {
      */
     public static final class PutProfile implements RouteHandler {
         private final UserProfileStore store;
+        private final com.jujin.agent.data.AccountStore accounts;
 
-        public PutProfile(@Inject UserProfileStore store) {
+        public PutProfile(@Inject UserProfileStore store,
+                          @Inject com.jujin.agent.data.AccountStore accounts) {
             this.store = store;
+            this.accounts = accounts;
         }
 
         @Override
@@ -61,10 +71,10 @@ public final class ProfileHandlers {
                 throw ApiSupport.badRequest("需要 JSON 请求体");
             }
 
-            // 简单验证（实际应该用完整的反序列化）
+            // userId 缺省 = 当前账户（与 GET 同一规则）；显式传则按传入值写。
             String userId = ApiSupport.strField(body.get("userId"), "userId");
             if (userId == null || userId.isBlank()) {
-                throw ApiSupport.badRequest("缺少 userId");
+                userId = accounts.current().accountId();
             }
             if (!UserProfileStore.isValidUserId(userId)) {
                 throw ApiSupport.badRequest("userId 非法");
@@ -90,10 +100,25 @@ public final class ProfileHandlers {
             ctx.sendJson(200, Map.of("success", true));
         }
 
+        /**
+         * 解析枚举字段 —— <b>没传用默认值，传错必须报错</b>。
+         *
+         * <p>这两件事过去混在同一个 {@code return def} 里，后果是：传
+         * {@code riskTolerance:"MODERATE"}（枚举里没有这个值）会返回
+         * {@code 200 {"success":true}}，而落库的是 CONSERVATIVE。
+         * 该字段会经画像进入选股口径（见 {@code StrategyPlugin}/{@code ScoreSlot}），客户端却没有任何
+         * 手段发现自己传错了 —— 属于本项目反复踩过的"静默失败"。
+         *
+         * <p>与 {@code ApiSupport.market()} 同一口径：非法取值一律 400。
+         */
         private static <E extends Enum<E>> E parseEnum(Class<E> type, Object raw, E def) {
             if (raw == null) return def;
-            try { return Enum.valueOf(type, raw.toString().toUpperCase()); }
-            catch (Exception e) { return def; }
+            try {
+                return Enum.valueOf(type, raw.toString().strip().toUpperCase(java.util.Locale.ROOT));
+            } catch (IllegalArgumentException e) {
+                throw ApiSupport.badRequest("无效取值: " + raw + "（" + type.getSimpleName()
+                    + " 可选 " + java.util.Arrays.toString(type.getEnumConstants()) + "）");
+            }
         }
 
         private static BigDecimal toBigDecimal(Object raw, double def) {

@@ -19,8 +19,10 @@ check() {
     #   ② LegacyTables.java —— 退场表清理清单的**唯一合法落点**。
     #      只跳过这一个文件，而不是放宽成"含 DROP TABLE 就豁免"：
     #      后者会让真正的复活也漏过去。
+    # 注释形态要覆盖三种：`//`、续行 `* ...`、以及单行 `/** ... */`
+    # （最后一种原先漏了 —— 断言一命中只在 Javadoc 里被提到的符号就会误报）
     hits=$(grep -rn --include='*.java' "$symbol" jujin-agent-*/src/main 2>/dev/null \
-        | grep -vE ':[0-9]+: *(\*|//)' \
+        | grep -vE ':[0-9]+: *(/\*|\*|//)' \
         | grep -v 'LegacyTables.java' || true)
     if [ -n "$hits" ]; then
         echo "❌ 已退场符号仍存在: $symbol"
@@ -52,6 +54,53 @@ check "StartGuidance"          "/api/profile/guidance/start 路由已删"
 check "AnswerGuidance"         "/api/profile/guidance/answer 路由已删"
 check "ConfirmProfile"         "/api/profile/guidance/confirm 路由已删"
 
+# ── 2026-11-08 消掉第二套工具循环（D1）────────────────────
+# `LlmClient.chatWithTools` 把"多轮循环 + 执行工具"包在 HTTP 客户端里，
+# 与 AgentLoop 并存 = 同一件事两个答案：那份没有审批、没有事件、
+# 没有停止语义、单轮工具数无上限。DAG 的 manager 节点正是走它。
+# 现在工具循环交回 AgentLoop（ResearchManager.synthesize），实现与接口一并删除。
+check "chatWithTools"  "工具循环只在 AgentLoop 里；客户端只回答'这一轮模型要什么'"
+check "ToolExecutor"   "工具执行器是 chatWithTools 的伴生接口，随它一起退场"
+
+# ── 2026-11-08 清理死代码（A4）─────────────────────────────
+# ModelTier / ModelTierPolicy：三档模型路由（FAST/DEEP/THINKING）写完后从未接线 ——
+# 全仓只有这两个文件互相引用，生产与测试都零调用。真正的档位选择在
+# LlmClientDefault 的三个独立客户端（fast/deep/thinking）里，这里是一份平行设计。
+# 留着最坏的结果不是浪费，而是**下一个人以为它生效了**，按它调参。
+check "ModelTier"              "模型档位路由是平行设计，真实档位在 LlmClientDefault 的三客户端上"
+
+# abilities 的 package-info 曾声明成 com.jujin.agent.tools（目录是 abilities/）：
+# 一个不存在的包名。javac 不校验目录与包名一致，所以它能编译、能发布、能被引用，
+# 只是让 IDE 与 grep 全都找不到这个包 —— 属于"不报错但说错了"。
+check "package com.jujin.agent.tools" "abilities 的包名就是 com.jujin.agent.abilities，不得漂移"
+
+# StyleMatcher / StyleBasedStockPicker：从 init 起就没有任何生产消费者（git log -S 只有
+# "新增"和"搬迁"两次，没有过调用方被删的提交）。它们想做的事已经各有活路径：
+#   画像 → 诊断风格：AnalysisModule 从 AGENT_INVEST_STYLE 绑定，或由模型经
+#     deep_diagnosis 的 style 参数传入（get_profile 工具让它看得到画像）；
+#   按风格选股：StrategyPlugin + ScoreSlot + BatchScoringService。
+# 再留一份就是同一个决策的第三条路径 —— 这个项目退场组件的第一大原因。
+check "StyleMatcher"           "画像→诊断风格已有配置与模型传入两条活路径，不需要第三条硬编码映射"
+check "StyleBasedStockPicker"  "按风格选股已由策略层（StrategyPlugin/ScoreSlot）承担"
+
+# ── 2026-11-08 删除 run_script / GraalJS（A5）───────────────
+# 原本的设想：让模型写 JS 把工具串起来，"改"落在搭接上而非改 Java。
+# 删掉的理由不是"用不上"，而是**它是第三种表达方式**：
+#   编排要么走 DAG（确定性、可契约校验、可回测重放），
+#   要么走 AgentLoop（模型直接多次调工具）——
+#   中间再插一门语言，只多出：63MB 运行时、一层沙箱逃逸面、以及
+#   一个从未 registerInto 过的工具（模型从来就没见过它）。
+# 另注：ToolRegistry.get() 不随之删除 —— AgentLoop 的审批判定要用它拿 sensitivity。
+check "ScriptHost"   "GraalJS 脚本宿主已删除：串联由模型直接多次调用工具完成"
+check "run_script"   "脚本工具从未进能力目录；编排走 DAG 或 AgentLoop"
+
+# 依赖层断言：模块已删，pom 不得把 graalvm 引回来（否则又是 63MB）
+if grep -q "graalvm" pom.xml jujin-agent-*/pom.xml 2>/dev/null; then
+    echo "❌ 已删除的 GraalJS 依赖被重新引入（约 63MB）:"
+    grep -n "graalvm" pom.xml jujin-agent-*/pom.xml 2>/dev/null | sed 's/^/   /'
+    fail=1
+fi
+
 # ── 依赖方向（模块边界不得回落）─────────────────────────────
 layers() {
     local from="$1" to="$2" label="$3"
@@ -67,6 +116,9 @@ layers() {
 layers jujin-agent-abilities harness  "abilities 不得依赖 harness"
 layers jujin-agent-abilities web      "abilities 不得依赖 web"
 layers jujin-agent-harness   web      "harness 不得依赖 web"
+# app 曾声明依赖 cli，但一处都没 import —— 代价是把 JLine（TUI 的行编辑库）
+# 一路带进了服务端的 shaded jar。cli 是终端传输层，服务端不需要它。
+layers jujin-agent-app       cli      "app 不得依赖 cli（会把 JLine 打进服务端 jar）"
 
 if [ "$fail" -eq 0 ]; then
     echo "✅ 退场符号与依赖方向均合规"

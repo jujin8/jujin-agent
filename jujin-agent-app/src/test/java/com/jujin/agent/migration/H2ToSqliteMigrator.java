@@ -112,7 +112,7 @@ public final class H2ToSqliteMigrator {
     private H2ToSqliteMigrator() {}
 
     public static void main(String[] args) throws Exception {
-        Path appDir = args.length > 0 ? Path.of(args[0]) : StoragePaths.ROOT;
+        Path appDir = args.length > 0 ? Path.of(args[0]) : StoragePaths.root();
         boolean dryRun = Boolean.getBoolean("migrate.dryRun");
         boolean overwrite = Boolean.getBoolean("migrate.overwrite");
 

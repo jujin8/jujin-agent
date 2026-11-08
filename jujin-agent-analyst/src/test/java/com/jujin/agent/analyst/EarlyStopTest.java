@@ -139,12 +139,6 @@ class EarlyStopTest {
                 calls.incrementAndGet();
                 return com.jujin.freeway.commons.json.JsonUtils.parseObject("{}");
             }
-            @Override public com.jujin.freeway.commons.json.JsonObject chatWithTools(
-                    String system, String user, java.util.List<Tool> tools,
-                    ToolExecutor exec, int maxTurns) {
-                calls.incrementAndGet();
-                return com.jujin.freeway.commons.json.JsonUtils.parseObject("{}");
-            }
             @Override public com.jujin.freeway.commons.json.JsonObject chatTurn(
                     java.util.List<java.util.Map<String, Object>> messages,
                     java.util.List<Tool> tools) {

@@ -43,7 +43,7 @@ public final class MarketDailyMigrator {
     private MarketDailyMigrator() {}
 
     public static void main(String[] args) throws Exception {
-        migrate(args.length > 0 ? Path.of(args[0]) : StoragePaths.ROOT);
+        migrate(args.length > 0 ? Path.of(args[0]) : StoragePaths.root());
     }
 
     public static void migrate(Path appDir) throws Exception {

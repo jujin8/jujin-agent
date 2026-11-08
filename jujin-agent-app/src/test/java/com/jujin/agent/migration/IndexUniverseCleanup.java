@@ -32,7 +32,7 @@ public final class IndexUniverseCleanup {
     private IndexUniverseCleanup() {}
 
     public static void main(String[] args) throws Exception {
-        cleanup(args.length > 0 ? Path.of(args[0]) : StoragePaths.ROOT);
+        cleanup(args.length > 0 ? Path.of(args[0]) : StoragePaths.root());
     }
 
     public static void cleanup(Path appDir) throws Exception {

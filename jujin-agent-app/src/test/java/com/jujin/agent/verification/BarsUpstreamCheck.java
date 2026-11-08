@@ -47,7 +47,7 @@ public final class BarsUpstreamCheck {
     private static final int DAYS = 20;
 
     public static void main(String[] args) throws Exception {
-        Path dataDir = StoragePaths.DATA;
+        Path dataDir = StoragePaths.data();
         Path dbFile = dataDir.resolve(StoragePaths.DB_QUOTE);
         if (!java.nio.file.Files.exists(dbFile)) {
             System.out.println("找不到 " + dbFile + " —— 先启动一次把库建出来");

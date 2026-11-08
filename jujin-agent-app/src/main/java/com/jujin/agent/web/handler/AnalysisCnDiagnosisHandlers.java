@@ -74,7 +74,7 @@ public final class AnalysisCnDiagnosisHandlers {
     }
 
     private static Path reportDir() throws java.io.IOException {
-        Path dir = StoragePaths.ROOT.resolve(StoragePaths.OUTPUTS_REPORTS);
+        Path dir = StoragePaths.root().resolve(StoragePaths.OUTPUTS_REPORTS);
         Files.createDirectories(dir);
         return dir;
     }

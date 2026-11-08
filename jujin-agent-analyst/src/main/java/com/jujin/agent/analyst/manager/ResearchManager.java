@@ -2,6 +2,7 @@ package com.jujin.agent.analyst.manager;
 
 import com.jujin.agent.analyst.PromptRules;
 import com.jujin.agent.analyst.AnalystRegistry;
+import com.jujin.agent.analyst.DiagnosisEvent;
 import com.jujin.agent.analyst.contract.ManagerInput;
 import com.jujin.agent.analyst.contract.ManagerOutput;
 import com.jujin.agent.data.*;
@@ -9,7 +10,6 @@ import com.jujin.agent.analyst.KEY;
 import com.jujin.agent.analyst.NodeOutput;
 import com.jujin.agent.analyst.DiagnosisMemory;
 import com.jujin.agent.analyst.LlmClient;
-import com.jujin.agent.analyst.LlmClient.Tool;
 import com.jujin.agent.analyst.MarketLabels;
 
 import com.jujin.agent.data.FundFlowClient;
@@ -48,6 +48,25 @@ public final class ResearchManager {
     static final String FOLLOWUP_COUNT = "manager_followup_count";
     /** 已追问过的分析师 role 集合（每人上限 1 次）。 */
     static final String FOLLOWUP_ROLES = "manager_followup_roles";
+
+    /** 循环轮数上限 —— 对齐旧 chatWithTools 的"3 轮工具 + 1 次收尾"。 */
+    static final int MAX_TURNS = 4;
+    /** 单轮工具调用上限（超出由 AgentLoop 回灌 REFUSED，旧路径没有这道闸）。 */
+    static final int MAX_TOOL_CALLS_PER_TURN = 8;
+
+    /**
+     * 工具审批策略 —— **无人值守**：读与联网放行，写入拒绝。
+     *
+     * <p>为什么不是 permissive：DAG 可能在定时任务里跑（无人应答），
+     * 也可能被 agent 的 {@code deep_diagnosis} 调起。四个工具当前都不是写操作，
+     * 所以行为不变；但**将来谁把它标成 WRITE，会被拒绝而不是静默执行** ——
+     * 这正是这条路径此前完全绕过审批所缺的那道闸。
+     */
+    static final com.jujin.agent.runtime.ApprovalPolicy TOOL_APPROVAL =
+        com.jujin.agent.runtime.ApprovalPolicy.unattended(java.util.Set.of());
+
+    /** manager 节点的进度百分比，与图定义（stock-diagnosis.json 的 meta.progress）同值。 */
+    static final int MANAGER_PROGRESS = 54;
 
     @Inject
     public ResearchManager(@Inject("deep") LlmClient deepLlm, NewsClient newsClient,
@@ -132,17 +151,19 @@ public final class ResearchManager {
      * 按本次请求上下文装配 tools —— 工具闭包捕获 code/market/session，
      * 所以注册表是**请求级**的（不可跨请求复用）。
      */
-    private com.jujin.agent.runtime.ToolRegistry toolsFor(
+    com.jujin.agent.runtime.ToolRegistry toolsFor(
             FlowContext ctx, String code, Market market, DataSession session) {
         return new com.jujin.agent.runtime.ToolRegistry()
-            .register(ability("searchNews",
+            .register(tool("searchNews",
                 "Search financial news for specific topics.",
+                com.jujin.agent.runtime.Sensitivity.NETWORK,
                 Map.of("query", Map.of("type", "string", "description", "Search query")),
                 List.of("query"),
                 args -> NewsClient.formatArticles(
                     newsClient.search((String) args.get("query"), market))))
-            .register(ability("getFundFlow",
+            .register(tool("getFundFlow",
                 "Get structured capital flow data (A-shares only).",
+                com.jujin.agent.runtime.Sensitivity.NETWORK,
                 Map.of(KEY.CODE, Map.of("type", "string", "description", "Stock code")),
                 List.of(KEY.CODE),
                 args -> {
@@ -151,19 +172,21 @@ public final class ResearchManager {
                     var nb = fundFlowClient.fetchNorthboundNet();
                     return FundFlowClient.format(ff, nb);
                 }))
-            .register(ability("deepenData",
+            .register(tool("deepenData",
                 "Re-fetch data for a topic with stricter freshness. Use when an analyst report "
                     + "appears stale or when critical claims need the most current data. "
                     + "Topics: FINANCIALS, NEWS, SENTIMENT, FUND_FLOW, SIGNALS.",
+                com.jujin.agent.runtime.Sensitivity.NETWORK,
                 Map.of("topic", Map.of("type", "string",
                     "description", "Data topic to deepen: FINANCIALS|NEWS|SENTIMENT|FUND_FLOW|SIGNALS")),
                 List.of("topic"),
                 args -> runDeepenData((String) args.get("topic"), code, market, session)))
-            .register(ability("ask_analyst",
+            .register(tool("ask_analyst",
                 "Ask ONE analyst a specific follow-up question — use it when reports CONFLICT "
                     + "or a claim needs a focused answer (e.g. \"new plant will change Q3 depreciation?\"). "
                     + "Answer comes back to you only; the pipeline snapshot is NOT modified. "
                     + "Budget: " + MAX_FOLLOWUPS + " per diagnosis, 1 per analyst.",
+                com.jujin.agent.runtime.Sensitivity.READ,
                 Map.of("role", Map.of("type", "string",
                         "description", "Analyst role: " + String.join("|", analysts.keySet())),
                     "question", Map.of("type", "string",
@@ -173,21 +196,29 @@ public final class ResearchManager {
 ;
     }
 
-    /** 轻量 ability 工厂：把"名字/说明/参数/实现"绑成一个对象。 */
     /** 允许抛受检异常的工具体（行情/新闻客户端多数声明 throws IOException）。 */
     @FunctionalInterface
     private interface ThrowingBody {
         String apply(Map<String, Object> args) throws Exception;
     }
 
-    private static com.jujin.agent.runtime.Tool ability(
-            String name, String desc, Map<String, Object> properties,
+    /**
+     * 轻量 tool 工厂：把"名字/说明/副作用等级/参数/实现"绑成一个对象。
+     *
+     * <p><b>副作用等级必须显式声明</b>：这三个工具里有三个是联网取数（会触发外部请求），
+     * 此前全部走 {@code Tool} 的默认值 {@code READ} —— 声明成只读，等于告诉审批闸
+     * "这个工具不用管"。等级决定 AgentLoop 放不放行，写错了闸就是空的。
+     */
+    private static com.jujin.agent.runtime.Tool tool(
+            String name, String desc, com.jujin.agent.runtime.Sensitivity sensitivity,
+            Map<String, Object> properties,
             List<String> required, ThrowingBody body) {
         Map<String, Object> schema = Map.of(
             "type", "object", "properties", properties, "required", required);
         return new com.jujin.agent.runtime.Tool() {
             @Override public String name() { return name; }
             @Override public String description() { return desc; }
+            @Override public com.jujin.agent.runtime.Sensitivity sensitivity() { return sensitivity; }
             @Override public Map<String, Object> parametersSchema() { return schema; }
             @Override public String invoke(Map<String, Object> args) throws Exception {
                 return body.apply(args);
@@ -195,9 +226,52 @@ public final class ResearchManager {
         };
     }
 
-    /** LlmClient 给的是 JsonObject；注册表用 Map，做一层薄适配（键值不变形）。 */
-    private static Map<String, Object> jsonToMap(JsonObject obj) {
-        return obj == null ? Map.of() : obj.toMap();
+    /**
+     * 把 AgentLoop 的循环事件翻成诊断进度事件。
+     *
+     * <p>为什么不直接发 {@code runtime.AgentEvent}：这条路径对前端的契约是
+     * {@link DiagnosisEvent}（node/status/label/progress），换协议是 D2 的事。
+     * 这里只把"正在调哪个工具"塞进 message —— 在此之前，manager 节点从 start 到 done
+     * 之间是**完全静默**的（最长 4 次串行 LLM 请求），用户只能看着进度条不动。
+     */
+    private static java.util.function.Consumer<com.jujin.agent.runtime.AgentEvent> progressSink(
+            FlowContext ctx) {
+        var listener = ctx == null ? null : ctx.<DiagnosisEvent.Listener>getAs(KEY.LISTENER);
+        if (listener == null) return e -> { };
+        return e -> {
+            String msg = switch (e) {
+                case com.jujin.agent.runtime.AgentEvent.ToolStarted s -> "调用 " + s.toolName();
+                case com.jujin.agent.runtime.AgentEvent.ToolFinished f ->
+                    (f.ok() ? "完成 " : "失败 ") + f.toolName()
+                        + (f.ok() || f.error() == null ? "" : "：" + f.error());
+                default -> null;
+            };
+            if (msg != null) {
+                listener.onEvent(new DiagnosisEvent(
+                    "manager", "start", "研报综合", msg, MANAGER_PROGRESS, Map.of()));
+            }
+        };
+    }
+
+    /**
+     * 解析模型最终输出；不是合法 JSON 对象时返回 null（交给调用方兜底）。
+     *
+     * <p>顺手剥掉 {@code ```json} 围栏：AgentLoop 走的是对话式输出，
+     * 模型把 JSON 包进代码块是常态，不剥就等于每次都触发兜底重调。
+     */
+    static JsonObject parseJson(String text) {
+        if (text == null || text.isBlank()) return null;
+        String s = text.strip();
+        if (s.startsWith("```")) {
+            int nl = s.indexOf('\n');
+            int end = s.lastIndexOf("```");
+            if (nl > 0 && end > nl) s = s.substring(nl + 1, end).strip();
+        }
+        try {
+            return com.jujin.freeway.commons.json.JsonUtils.parseObject(s);
+        } catch (RuntimeException e) {
+            return null;
+        }
     }
 
     private static String buildSynthesisInput(ManagerInput input, FlowContext ctx) {
@@ -247,26 +321,31 @@ public final class ResearchManager {
 
         try {
             var registry = toolsFor(ctx, code, input.market(), session);
-            LlmClient.ToolExecutor executor = (toolName, args) -> {
-                // 未知名字 → 带可用名单（模型能立刻改正）；工具自身失败 → 保留原文
-                try {
-                    return registry.invoke(toolName, jsonToMap(args));
-                } catch (com.jujin.agent.runtime.UnknownToolException
-                         | com.jujin.agent.runtime.ToolRegistry.MissingToolArgsException e) {
-                    return e.getMessage();
-                } catch (RuntimeException e) {
-                    LOG.warn("Tool {} failed: {}", toolName, e.toString());
-                    return e.getMessage();
+            // 工具循环交回 AgentLoop：审批、事件、错误分类、单轮工具数上限都在那一边，
+            // 这里只负责"给它模型、给它工具、给它一句话"。
+            var model = new com.jujin.agent.analyst.runtime.LlmAgentModel(
+                deepLlm, prompt(input.market()));
+            var loop = new com.jujin.agent.runtime.AgentLoop(
+                MAX_TURNS, MAX_TOOL_CALLS_PER_TURN, progressSink(ctx), TOOL_APPROVAL);
+            var outcome = loop.run(model, registry, ctx2);
+
+            JsonObject t = parseJson(outcome.finalText());
+            if (t == null) {
+                if (outcome.error() != null) {
+                    throw new IllegalStateException(outcome.error());
                 }
-            };
-            var specs = registry.specs().stream()
-                .map(spec -> new Tool(spec.name(), spec.description(), spec.parametersSchema()))
-                .toList();
-            JsonObject t = deepLlm.chatWithTools(
-                prompt(input.market()), ctx2, specs, executor, 3);
+                // 旧 chatWithTools 的最后一步是"不带工具再打一次、强制 JSON"。
+                // AgentLoop 没有这一步（模型说完就结束），所以这里补同一个语义：
+                // 循环结束仍不是 JSON，就再要一次结构化输出。
+                LOG.warn("manager 循环未给出 JSON（stop={}，{} 轮 / {} 次工具）—— 改走结构化兜底",
+                    outcome.stop(), outcome.turns(), outcome.toolCalls());
+                t = deepLlm.chatStructured(prompt(input.market()),
+                    ctx2 + "\n\n现在只输出最终结论：严格 JSON，不要任何解释文字。");
+            }
             ManagerOutput.commit(ctx, t);
             long elapsed = System.currentTimeMillis() - t0;
-            LOG.info("Research manager done for {} ({} ms)", code, elapsed);
+            LOG.info("Research manager done for {} ({} ms, {} 轮 / {} 次工具)", code, elapsed,
+                outcome.turns(), outcome.toolCalls());
         } catch (Exception e) {
             long elapsed = System.currentTimeMillis() - t0;
             LOG.error("Manager failed for {} after {} ms: {}", code, elapsed, e.getMessage(), e);

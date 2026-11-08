@@ -136,9 +136,6 @@ public final class AnalysisModule implements ModuleEx {
             .to(com.jujin.agent.abilities.diagnosis.DiagnosisAbility.class);
         b.bind(com.jujin.agent.abilities.portfolio.PortfolioAbility.class)
             .to(com.jujin.agent.abilities.portfolio.PortfolioAbility.class);
-        // 脚本宿主（GraalJS）：把已有工具串成流程，"改"落在搭接上
-        b.bind(com.jujin.agent.harness.script.ScriptTool.class)
-            .to(com.jujin.agent.harness.script.ScriptTool.class);
         // 会话事件总线（SSE 推送 + 断线按 seq 续传）
         b.bind(com.jujin.agent.harness.session.SessionHub.class)
             .to(com.jujin.agent.harness.session.SessionHub.class);
@@ -178,9 +175,11 @@ public final class AnalysisModule implements ModuleEx {
             .to(com.jujin.agent.abilities.support.ledger.LedgerStats.class);
         b.bind(com.jujin.agent.abilities.trackrecord.TrackRecordAbility.class)
             .to(com.jujin.agent.abilities.trackrecord.TrackRecordAbility.class);
-        // 回测运行登记表（提交-查询形态的句柄表；内存，重启即失效）
-        b.bind(com.jujin.agent.abilities.backtest.BacktestRuns.class)
-            .to(com.jujin.agent.abilities.backtest.BacktestRuns.class);
+        // 回测任务的**唯一编排点**：提交、校验、并发闸、择时阈值默认值、持久化。
+        // BacktestAbility 与 HTTP 的 POST /api/backtest/run 都走它 —— 此前两条路各自
+        // 组装 engine/信号源/择时门，阈值默认值也是两份（C2 收敛）。
+        b.bind(com.jujin.agent.quant.backtest.BacktestJobService.class)
+            .to(com.jujin.agent.quant.backtest.BacktestJobService.class);
         b.contribute(com.jujin.agent.runtime.Ability.class)
             .add(com.jujin.agent.abilities.backtest.BacktestAbility.class);
         // 画像能力：ProfileFacts 只是把旧状态机翻成"一句人话 + 明确状态"。

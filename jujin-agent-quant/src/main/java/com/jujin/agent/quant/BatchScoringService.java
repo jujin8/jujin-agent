@@ -1,6 +1,7 @@
 package com.jujin.agent.quant;
 
 import com.jujin.agent.data.StoragePaths;
+import com.jujin.agent.quant.strategy.ScoreSlot;
 import com.jujin.agent.quant.strategy.StrategyPlugin;
 import com.jujin.freeway.commons.json.JsonUtils;
 import com.jujin.freeway.ioc.annotation.Inject;
@@ -203,25 +204,42 @@ public final class BatchScoringService {
         }
     }
 
-    private List<StockScore> filterByStrategy(List<StockScore> scores, String strategy) {
-        return switch (strategy.toLowerCase()) {
+    /**
+     * 按策略筛选候选池。
+     *
+     * <p>历史缺陷：这里按字符串列 case，{@code pullback}/{@code aigu-base}/
+     * {@code aigu-nhb} 落到 default 分支 —— **完全不筛**，而排序那边又把它们当
+     * valueScore，于是这三个策略既没筛也没按自己的分排，返回的是一份"看起来正常、
+     * 实际口径错误"的榜单。现改为按插件声明的槽位（{@link ScoreSlot}）分流。
+     *
+     * <p>未知策略保持原行为（不过滤），而不是默默套用 value 口径 —— 让调用方自己
+     * 看得出"这个 id 没被识别"。
+     */
+    // 包内可见（而非 private）：这是"策略 → 筛选口径"的唯一落点，必须有测试盯着。
+    // 历史缺陷正是它把 pullback/aigu-base/aigu-nhb 落进 default 分支**完全不筛**。
+    List<StockScore> filterByStrategy(List<StockScore> scores, String strategy) {
+        var slot = ScoreSlot.ofId(strategy);
+        if (slot.isEmpty()) return scores;
+        return switch (slot.get()) {
             // 各策略筛选: 用该策略排名的 top 40% + 核心维度分不低于数据缺失中性值
-            case "value" -> scores.stream()
+            case VALUE -> scores.stream()
                 .filter(s -> s.fundamentalScore() >= 40)   // 有基本面数据或数据缺失中性
                 .filter(s -> s.valueScore() >= 45)
                 .collect(Collectors.toList());
-            case "momentum" -> scores.stream()
+            case MOMENTUM -> scores.stream()
                 .filter(s -> s.techScore() >= 55)          // 动量必须技术面明显偏强
                 .filter(s -> s.momentumScore() >= 50)
                 .collect(Collectors.toList());
-            case "garp", "growth" -> scores.stream()
+            case GARP -> scores.stream()
                 .filter(s -> s.fundamentalScore() >= 40 && s.techScore() >= 40)
                 .filter(s -> s.garpScore() >= 50)
                 .collect(Collectors.toList());
-            case "aigu" -> scores.stream()
+            // aigu 系（aigu / aigu-base / aigu-nhb / pullback）同一口径：
+            // 四者共用因子权重与槽位，只有买入门控不同 —— 门控在回测/选股里生效，
+            // 这里的批量评分只做"综合分不低于中性值"这一道。
+            case AIGU -> scores.stream()
                 .filter(s -> s.aiguScore() >= 50)
                 .collect(Collectors.toList());
-            default -> scores;
         };
     }
 

@@ -37,7 +37,9 @@ public final class NodeDetailCache {
     /** 缓存格式版本（见 {@link StoreFormat}）。 */
     public static final int FORMAT_VERSION = 1;
 
-    private static final Path DIR = StoragePaths.ROOT.resolve(StoragePaths.STORE_DIAGNOSIS_NODE_CACHE);
+    /** 惰性求值：
+     * 布局在启动期才安装（{ StoragePaths.install}），静态初始化时拿到的会是默认根。 */
+    private static Path dir() { return StoragePaths.root().resolve(StoragePaths.STORE_DIAGNOSIS_NODE_CACHE); }
 
     private NodeDetailCache() {}
 
@@ -69,7 +71,7 @@ public final class NodeDetailCache {
                     sentiment != null ? sentiment : "neutral", summary));
             }
             if (nodes.isEmpty()) return;
-            Files.createDirectories(DIR);
+            Files.createDirectories(dir());
             var obj = JsonUtils.object();
             StoreFormat.putVersion(obj, FORMAT_VERSION);
             for (var e : nodes.entrySet()) {
@@ -131,7 +133,7 @@ public final class NodeDetailCache {
         // mode 入文件名：light 与 full 的节点明细不同，必须隔离。
         // style/mode 来自查询参数 — 与 AnalystCache 同款净化，防 "../" 等注入路径段。
         String m = sanitize((mode == null || mode.isBlank()) ? "full" : mode);
-        return DIR.resolve(market.name() + "_" + code + "_" + date + "_" + m + "_"
+        return dir().resolve(market.name() + "_" + code + "_" + date + "_" + m + "_"
             + sanitize(style == null || style.isBlank() ? "value" : style) + ".json");
     }
 

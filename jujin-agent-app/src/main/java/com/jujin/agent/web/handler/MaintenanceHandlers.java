@@ -40,7 +40,7 @@ public final class MaintenanceHandlers {
         }
         @Override public void handle(HttpContext ctx) throws Exception {
             String accountId = accounts.current().accountId();
-            var dir = com.jujin.agent.data.StoragePaths.ROOT.resolve("diagnosis/memory");
+            var dir = com.jujin.agent.data.StoragePaths.root().resolve("diagnosis/memory");
             var s = importer.importFromMemory(accountId, dir);
             ctx.sendJson(200, Map.of("account", accountId, "dir", dir.toString(),
                 "scanned", s.scanned(), "imported", s.imported(), "skipped", s.skipped()));

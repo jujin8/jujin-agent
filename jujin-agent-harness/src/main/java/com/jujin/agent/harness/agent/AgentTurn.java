@@ -62,12 +62,47 @@ public final class AgentTurn {
     }
 
     /** 本轮结果（给 TurnRunner 的返回值）。 */
+    
+/**
+     * 本轮结果。
+     *
+     *  approvalsAsked 被审批闸拦成"需确认"的工具名（去重保序）。界面要靠它说清
+     *                       "要允许什么" —— 只有一个 awaiting 布尔值时，用户只能看到
+     *                       "在等你"，无从决定。
+     */
     public record Result(String text, boolean awaitingApproval, String stop, int turns,
-                         int toolCalls, int toolFailures) {}
+                         int toolCalls, int toolFailures, java.util.List<String> approvalsAsked) {}
 
-    /** 这一轮"在等用户答复"吗 —— 直接交给 {@code TurnRunner.run(..., onAwaiting)}。 */
+    /**
+     * 派生一个用不同审批策略的实例（共享 catalog / model / streaming）。
+     *
+     * <p>为什么需要：{@code AgentTurn} 是容器里的**单例 bean**，而审批策略必须按
+     * **调用场景**区分 —— 交互式对话和无人值守的定时任务不能用同一套策略
+     * （前者可以问用户，后者问了没人答，只会挂成 AWAITING_USER）。
+     * 之前没有这个入口，于是定时任务只能复用那个 {@code permissive()} 的单例，
+     * 导致"model 自建定时任务"这条自我放大回路是通的。
+     *
+     * <p>不做成 {@code body(..., policy)} 的参数：{@code body} 有多个重载且被
+     * Web/TUI 多处调用，加参数会波及所有调用点，而策略是**实例级**属性而非每轮参数。
+     */
+    public AgentTurn withApprovals(ApprovalPolicy policy) {
+        return new AgentTurn(catalog, model, policy, streaming);
+    }
+
+    /** 这一轮"在等用户答复"吗。 */
     public static boolean isAwaiting(Result r) {
         return r != null && r.awaitingApproval();
+    }
+
+    /**
+     * 交给 {@code TurnRunner.run(..., awaitingTools)}：**空列表 = 无需挂起**。
+     *
+     * <p>为什么带工具名而不是布尔值：客户端要弹"要允许 save_report 吗"，
+     * 只给 {@code true} 它只能显示"在等你"，用户无从判断该不该点允许。
+     */
+    public static java.util.List<String> awaitingTools(Result r) {
+        if (r == null || !r.awaitingApproval()) return java.util.List.of();
+        return r.approvalsAsked() == null ? java.util.List.of() : r.approvalsAsked();
     }
 
     /**
@@ -100,10 +135,11 @@ public final class AgentTurn {
             if (tools.specs().isEmpty()) {
                 // 空工具集要明说：否则模型只能干聊，用户会以为"它不会用工具"
                 return new Result("当前没有可用能力（能力池为空）—— 这是部署问题，请检查能力注册。",
-                    false, "NO_TOOLS", 0, 0, 0);
+                    false, "NO_TOOLS", 0, 0, 0, java.util.List.of());
             }
             if (model == null) {
-                return new Result("agent 路径不可用：未配置 LLM 客户端。", false, "NO_MODEL", 0, 0, 0);
+                return new Result("agent 路径不可用：未配置 LLM 客户端。", false, "NO_MODEL", 0, 0, 0,
+                    java.util.List.of());
             }
 
             // token 级增量：包装成一个"带回调的模型"，回调把文本推进会话流。
@@ -130,7 +166,8 @@ public final class AgentTurn {
                 LOG.warn("[agent-turn] 本轮失败: {}", outcome.error());
             }
             return new Result(outcome.finalText(), awaiting, outcome.stop().name(),
-                outcome.turns(), outcome.toolCalls(), outcome.toolFailures());
+                outcome.turns(), outcome.toolCalls(), outcome.toolFailures(),
+                outcome.approvalsAsked());
         };
     }
 

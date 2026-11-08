@@ -56,12 +56,6 @@ public final class AppModule implements ModuleEx {
                 }
             });
 
-        // ── User profile ─────────────────────────────────────
-        binder.bind(com.jujin.agent.abilities.support.profile.StyleMatcher.class).to(com.jujin.agent.abilities.support.profile.StyleMatcher.class);
-        binder.bind(com.jujin.agent.abilities.support.profile.StyleBasedStockPicker.class)
-            .to(com.jujin.agent.abilities.support.profile.StyleBasedStockPicker.class);
-
-
         // ── 对话历史已并入会话事件流（`message` 事件）──
         // `ChatMemory` / `ChatMessage` 已删除：两套存储 = 两条时间线，
         // 而"历史里有的、事件流里没有"这种不一致无从判断。现在只有一个真相。

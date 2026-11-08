@@ -1,0 +1,236 @@
+package com.jujin.agent.quant.backtest;
+
+import com.jujin.agent.quant.strategy.StrategyPlugin;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+import java.nio.file.Path;
+import java.time.LocalDate;
+import java.time.temporal.ChronoUnit;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.Semaphore;
+import java.util.concurrent.atomic.AtomicInteger;
+
+/**
+ * 回测任务的**唯一编排点** —— 提交、校验、并发闸、进度、持久化都在这里。
+ *
+ * <h2>为什么要它</h2>
+ * 在它之前，同一个动作有三套编排：{@code BacktestAbility}（agent 触发）、
+ * {@code POST /api/backtest/run}（Web/CLI 触发）、CLI 轮询。三套各自组装
+ * engine / 信号源 / 择时门 / 组合管理器，结果：
+ * <ul>
+ *   <li><b>阈值默认值分叉</b>：Ability 里硬编码 75/60/45，HTTP 侧从请求参数取
+ *       （默认值也是 75/60/45，但**是两个来源**）—— agent 跑的回测与用户手点跑的
+ *       回测可能不是同一个口径，而这直接决定结果可比性；</li>
+ *   <li><b>结果可达性不同</b>：HTTP 路径会 {@code serializer.persist}，
+ *       Ability 路径只留在内存里 —— 同样一个 runId，一条路能按 id 查历史，另一条不能；</li>
+ *   <li><b>保护不一致</b>：并发闸与参数校验只有 HTTP 侧有。</li>
+ * </ul>
+ *
+ * <h2>刻意不放在这里的东西</h2>
+ * <b>策略健康自检与回退</b>留在调用方（{@code StrategyHealthService} 在 app 模块）。
+ * 那是"要不要跑这个策略"的**调用策略**，不是"怎么跑一次回测"的编排；
+ * 塞进来会让 quant 反向依赖 app。
+ */
+public final class BacktestJobService {
+
+    private static final Logger LOG = LoggerFactory.getLogger(BacktestJobService.class);
+
+    /** 初始资金默认值 —— **唯一来源**（此前 Ability 与 HTTP 各写各的 100000 / 1000000）。 */
+    public static final double DEFAULT_CAPITAL = 100_000d;
+
+    /** 择时门控默认阈值 —— **唯一来源**。满仓 / 半仓 / 谨慎。 */
+    public static final double DEFAULT_TIMING_FULL = 75d;
+    public static final double DEFAULT_TIMING_HALF = 60d;
+    public static final double DEFAULT_TIMING_CAUTION = 45d;
+
+    /** 单次回测的区间上限（年）。超过就拆批 —— 一年约 20 分钟，再长没有实用价值。 */
+    public static final int MAX_YEARS = 10;
+
+    /** 并发回测上限。回测吃满 CPU，放开只会让每个都变慢。 */
+    public static final int MAX_CONCURRENT = 2;
+
+    public enum State { RUNNING, DONE, FAILED }
+
+    /** 一次回测的可见状态（进度查询与结果取用都读它）。 */
+    public record Run(String runId, State state, String strategyId, LocalDate from, LocalDate to,
+                      int percent, String summary, long elapsedMs) {}
+
+    /**
+     * 一次回测的请求。
+     *
+     * @param timingFull/half/caution 择时阈值，{@code null} = 用上面的默认值
+     * @param formOverrides 形态还原门控的逐次覆盖（baseMin 等），可为空
+     */
+    public record Request(String strategyId, LocalDate from, LocalDate to, double capital,
+                          Double timingFull, Double timingHalf, Double timingCaution,
+                          Map<String, Double> formOverrides) {
+
+        public static Request of(String strategyId, LocalDate from, LocalDate to) {
+            return new Request(strategyId, from, to, DEFAULT_CAPITAL, null, null, null, Map.of());
+        }
+
+        double full() { return timingFull == null ? DEFAULT_TIMING_FULL : timingFull; }
+        double half() { return timingHalf == null ? DEFAULT_TIMING_HALF : timingHalf; }
+        double caution() { return timingCaution == null ? DEFAULT_TIMING_CAUTION : timingCaution; }
+        Map<String, Double> overrides() { return formOverrides == null ? Map.of() : formOverrides; }
+    }
+
+    /** 进度与终态回调。会话事件流、EventBus、日志各写各的实现，服务不关心。 */
+    public interface Listener {
+        default void progress(String runId, LocalDate day, int done, int total) { }
+        default void done(String runId, BacktestResult result, long elapsedMs, int days) { }
+        default void failed(String runId, String error) { }
+    }
+
+    /** 提交结果：要么拿到 runId，要么拿到**带状态码的拒绝**（两种界面各自表达）。 */
+    public sealed interface Submit permits Accepted, Rejected { }
+    public record Accepted(String runId, String strategyId, int totalDays) implements Submit { }
+    public record Rejected(int status, String message) implements Submit { }
+
+    private final List<StrategyPlugin> plugins;
+    private final BacktestEngine engine;
+    private final ScoringSignalProviderFactory signals;
+    private final KlineMarketDataAccessFactory market;
+    private final BacktestSerializer serializer;
+    private final Semaphore slots;
+    private final Map<String, Run> runs = new ConcurrentHashMap<>();
+    private final AtomicInteger seq = new AtomicInteger();
+
+    public BacktestJobService(List<StrategyPlugin> plugins, BacktestEngine engine,
+                              ScoringSignalProviderFactory signals,
+                              KlineMarketDataAccessFactory market,
+                              BacktestSerializer serializer) {
+        this.plugins = plugins == null ? List.of() : List.copyOf(plugins);
+        this.engine = engine;
+        this.signals = signals;
+        this.market = market;
+        this.serializer = serializer;
+        this.slots = new Semaphore(MAX_CONCURRENT);
+    }
+
+    /** 已注册的策略 id（两个入口都用它报"可选值"）。 */
+    public List<String> strategyIds() {
+        return plugins.stream().map(StrategyPlugin::id).toList();
+    }
+
+    /**
+     * 提交一次回测。**立即返回** —— 长任务在虚拟线程里跑，进度走 {@link Listener}。
+     */
+    public Submit submit(Request req, Listener listener) {
+        if (engine == null || signals == null || market == null) {
+            return new Rejected(503, "回测引擎未就绪（部署问题）：BacktestEngine / 信号工厂未注入");
+        }
+        if (req == null || req.strategyId() == null || req.strategyId().isBlank()) {
+            return new Rejected(400, "缺少 strategy");
+        }
+        var plugin = plugins.stream()
+            .filter(p -> p.id().equals(StrategyPlugin.canonicalId(req.strategyId())))
+            .findFirst().orElse(null);
+        if (plugin == null) {
+            return new Rejected(400, "未知策略: " + req.strategyId()
+                + "（可选: " + String.join(", ", strategyIds()) + "）");
+        }
+        if (req.from() == null || req.to() == null) {
+            return new Rejected(400, "缺少 from / to（YYYY-MM-DD）");
+        }
+        if (!req.to().isAfter(req.from())) {
+            return new Rejected(400, "截止日必须晚于起始日");
+        }
+        if (req.from().plusYears(MAX_YEARS).isBefore(req.to())) {
+            return new Rejected(400, "区间过长（上限 " + MAX_YEARS + " 年）—— 请缩短或分批");
+        }
+        if (!Double.isFinite(req.capital()) || req.capital() <= 0) {
+            return new Rejected(400, "初始资金必须为正数");
+        }
+        if (!slots.tryAcquire()) {
+            return new Rejected(429, "回测并发已达上限（" + MAX_CONCURRENT + " 个），请稍后再试");
+        }
+
+        String runId = "bt" + Long.toString(System.currentTimeMillis(), 36)
+            + Integer.toString(seq.incrementAndGet() % 1000);
+        int totalDays = (int) Math.max(1, ChronoUnit.DAYS.between(req.from(), req.to()));
+        runs.put(runId, new Run(runId, State.RUNNING, plugin.id(), req.from(), req.to(),
+            0, null, 0));
+
+        // 组装只做一次 —— 两个入口共用同一份口径
+        var config = new BacktestConfig(req.from(), req.to(), req.capital(),
+            BacktestConfig.DEFAULT_STAMP_TAX, BacktestConfig.DEFAULT_COMMISSION,
+            BacktestConfig.DEFAULT_SLIPPAGE, plugin.benchmarkCode(),
+            BacktestConfig.DEFAULT_MIN_COMMISSION, BacktestConfig.DEFAULT_TRANSFER_FEE,
+            req.overrides());
+        var base = signals.create(plugin, req.overrides());
+        var provider = TimingGate.exemptStrategy(plugin.id())
+            ? base
+            : base.withTimingGate(new TimingGate(req.full(), req.half(), req.caution()));
+        var params = StrategyParams.defaultsFor(plugin.id()).trade();
+        var portfolio = new PortfolioManagerImpl(req.capital(),
+            params.singleMaxPct() / 100.0, params.cashBufferPct() / 100.0,
+            "value".equals(plugin.id()));
+
+        Thread.ofVirtual().name("backtest-" + runId).start(() -> {
+            long t0 = System.currentTimeMillis();
+            try {
+                var md = market.create();
+                md.preloadRange(req.from(), req.to());
+                var dayCounter = new AtomicInteger();
+                var result = engine.run(config, provider, md, portfolio, day -> {
+                    int done = dayCounter.incrementAndGet();
+                    int pct = (int) Math.min(99, done * 100L / totalDays);
+                    var cur = runs.get(runId);
+                    if (cur != null) {
+                        runs.put(runId, new Run(cur.runId(), State.RUNNING, cur.strategyId(),
+                            cur.from(), cur.to(), pct, null, 0));
+                    }
+                    listener.progress(runId, day, done, totalDays);
+                });
+                long elapsed = System.currentTimeMillis() - t0;
+                // **两条入口都持久化**：同一个 runId 在哪条路上跑，都能按 id 回查
+                if (serializer != null) {
+                    try {
+                        serializer.persist(result, runId);
+                    } catch (RuntimeException e) {
+                        LOG.warn("回测结果持久化失败 runId={}: {}", runId, e.getMessage());
+                    }
+                }
+                var cur = runs.get(runId);
+                if (cur != null) {
+                    runs.put(runId, new Run(cur.runId(), State.DONE, cur.strategyId(),
+                        cur.from(), cur.to(), 100,
+                        String.format("区间收益 %.2f%%", result.metrics().totalReturn() * 100),
+                        elapsed));
+                }
+                LOG.info("Backtest done runId={} strategy={} elapsed={}ms 收益={}%",
+                    runId, plugin.id(), elapsed, result.metrics().totalReturn() * 100);
+                listener.done(runId, result, elapsed, dayCounter.get());
+            } catch (Exception e) {
+                long elapsed = System.currentTimeMillis() - t0;
+                String why = e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage();
+                var cur = runs.get(runId);
+                if (cur != null) {
+                    runs.put(runId, new Run(cur.runId(), State.FAILED, cur.strategyId(),
+                        cur.from(), cur.to(), 0, why, elapsed));
+                }
+                LOG.error("Backtest failed runId={}: {}", runId, why);
+                listener.failed(runId, why);
+            } finally {
+                slots.release();
+            }
+        });
+
+        return new Accepted(runId, plugin.id(), totalDays);
+    }
+
+    /** 进度快照（未知 runId 返回 null）。 */
+    public Run status(String runId) {
+        return runId == null ? null : runs.get(runId);
+    }
+
+    /** 正在跑的数量（运维/诊断用）。 */
+    public long runningCount() {
+        return runs.values().stream().filter(r -> r.state() == State.RUNNING).count();
+    }
+}

@@ -129,7 +129,7 @@ public final class DataL0Check {
 
     /** 手工执行入口（与定时任务同一份判据）。 */
     public static void main(String[] args) {
-        var dataDir = StoragePaths.DATA;
+        var dataDir = StoragePaths.data();
         var symbols = new com.jujin.freeway.ioc.symbol.SymbolSource() {
             @Override public String resolve(String name) { return null; }
             @Override public String resolve(String name, String def) { return def; }

@@ -19,18 +19,50 @@ public final class AgentApp {
 
     private static final org.slf4j.Logger LOG = org.slf4j.LoggerFactory.getLogger(AgentApp.class);
 
-    private static final Path RUNTIME_DIR = StoragePaths.ROOT.resolve("runtime");
-    private static final Path PID_FILE = StoragePaths.ROOT.resolve(StoragePaths.RUNTIME_PID);
+    // 惰性求值：布局要到 main 的第 0 步才安装（StoragePaths.install），
+    // 类初始化时求值会固定成默认根。
+    private static Path runtimeDir() { return StoragePaths.root().resolve("runtime"); }
+    private static Path pidFile() { return StoragePaths.root().resolve(StoragePaths.RUNTIME_PID); }
 
     public static void main(String[] args) throws Exception {
-        Files.createDirectories(RUNTIME_DIR);
+        // ═══════════════════════════════════════════════════════════
+        // 第 0 步：定下三个根 —— **必须早于任何目录创建与容器构建**
+        //   StoragePaths 的默认值来自环境变量，但"该用哪个公开数据根"需要看
+        //   真实文件系统才能定（JJ_DATA 显式指定 / $APP/data / 首次初始化），
+        //   这不是静态初始化能做的事。
+        // ═══════════════════════════════════════════════════════════
+        var probe = com.jujin.agent.data.DataRootProbe.resolve(
+            com.jujin.agent.data.EnvCascade::resolve,
+            Path.of(System.getProperty("user.home")),
+            StoragePaths.app());
+        for (var p : probe.problems()) {
+            if (p.fatal()) LOG.error("[layout] {}: {}", p.kind(), p.detail());
+            else LOG.warn("[layout] {}: {}", p.kind(), p.detail());
+        }
+        if (probe.fatal()) {
+            LOG.error("[layout] 启动中止 —— 公开数据根不可用（详见上面的 layout 日志）");
+            System.exit(2);
+        }
+        StoragePaths.install(probe.layout());
+        LOG.info("[layout] {}", probe.layout().describe());
+        try {
+            if (com.jujin.agent.data.DataRootProbe.initialize(probe.layout())) {
+                LOG.info("[layout] 公开数据根已初始化: {}", probe.layout().data());
+            }
+        } catch (IOException e) {
+            // 建不出来就别继续：后面的失败会以 SQLITE_CANTOPEN 的形式散落在各处
+            LOG.error("[layout] 公开数据根初始化失败 {}: {}", probe.layout().data(), e.getMessage());
+            System.exit(2);
+        }
+
+        Files.createDirectories(runtimeDir());
 
         // 嵌入式 H2/CORS 默认值已下沉到 AgentConfigLoader（最低优先级地板层，
         // 由 provider 链顺序保证任何显式值都赢）— 此处不再 System.setProperty
         // （TIER_SYS_PROPS 会反压 application.* 文件层用户值）。
 
         // ── Logging (Freeway 经 freeway-logging.properties 统一接管) ──
-        var logDir = StoragePaths.ROOT.resolve(StoragePaths.LOGS);
+        var logDir = StoragePaths.root().resolve(StoragePaths.LOGS);
         try { Files.createDirectories(logDir); } catch (Exception ignored) {}
         // 仅当用户未显式指定时才设默认（旧实现无条件覆盖 -Dfreeway.log.file*）
         if (System.getProperty("freeway.log.file") == null) {
@@ -56,9 +88,9 @@ public final class AgentApp {
         com.jujin.agent.data.StoragePaths.ensureRoots();
         try {
             com.jujin.agent.data.db.LayoutMigration.run(
-                com.jujin.agent.data.StoragePaths.ROOT,
-                com.jujin.agent.data.StoragePaths.DATA,
-                com.jujin.agent.data.StoragePaths.APP,
+                com.jujin.agent.data.StoragePaths.root(),
+                com.jujin.agent.data.StoragePaths.data(),
+                com.jujin.agent.data.StoragePaths.app(),
                 "0.1.12");
         } catch (RuntimeException e) {
             LOG.warn("目录布局迁移跳过: {}", e.getMessage());
@@ -86,7 +118,7 @@ public final class AgentApp {
 
         // ── Shutdown hook: clean PID file ─────────────────────
         Runtime.getRuntime().addShutdownHook(new Thread(() -> {
-            try { Files.deleteIfExists(PID_FILE); } catch (Exception ignored) {}
+            try { Files.deleteIfExists(pidFile()); } catch (Exception ignored) {}
         }));
 
         // 端口/LLM 状态从容器级联读（application.* / env / CLI 全可见；
@@ -160,7 +192,7 @@ public final class AgentApp {
     }
 
     private static void writePid(long pid) {
-        try { Files.writeString(PID_FILE, String.valueOf(pid)); }
+        try { Files.writeString(pidFile(), String.valueOf(pid)); }
         catch (Exception e) {
             LOG.warn("Failed to write PID file: {}", e.getMessage());
         }

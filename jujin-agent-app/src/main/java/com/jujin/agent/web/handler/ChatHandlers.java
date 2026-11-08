@@ -26,15 +26,18 @@ public final class ChatHandlers {
         private final com.jujin.agent.data.AccountStore accounts;
         private final com.jujin.agent.harness.loop.TurnRunner turns;
         private final com.jujin.agent.harness.agent.AgentTurn agentTurn;
+        private final com.jujin.agent.harness.approval.ApprovalGrants grants;
 
         public SendMessage(@Inject SessionStore sessions,
                            @Inject com.jujin.agent.data.AccountStore accounts,
                            @Inject com.jujin.agent.harness.loop.TurnRunner turns,
-                           @Inject com.jujin.agent.harness.agent.AgentTurn agentTurn) {
+                           @Inject com.jujin.agent.harness.agent.AgentTurn agentTurn,
+                           @Inject com.jujin.agent.harness.approval.ApprovalGrants grants) {
             this.accounts = accounts;
             this.sessions = sessions;
             this.turns = turns;
             this.agentTurn = agentTurn;
+            this.grants = grants;
         }
 
         @Override
@@ -61,7 +64,14 @@ public final class ChatHandlers {
                 var agentResult = new java.util.concurrent.atomic.AtomicReference<
                     com.jujin.agent.harness.agent.AgentTurn.Result>();
                 // 进度出口：deep_diagnosis 的节点进度会写进**同一条会话事件流**
-                final com.jujin.agent.harness.agent.AgentTurn turner = agentTurn;
+                // 客户端声明能处理审批（hitl=true）时，写操作改为 ASK 并读会话授权表；
+                // 否则保持全放行 —— 没有审批界面的客户端不该被挂起。
+                final com.jujin.agent.harness.agent.AgentTurn turner =
+                    Boolean.TRUE.equals(body.get("hitl"))
+                        ? agentTurn.withApprovals(com.jujin.agent.runtime.ApprovalPolicy.withGrants(
+                            com.jujin.agent.runtime.ApprovalPolicy.confirmWrites(),
+                            tool -> grants.isGranted(sessionId, tool)))
+                        : agentTurn;
                 var agentBody = new com.jujin.agent.harness.loop.TurnRunner.Body<
                         com.jujin.agent.harness.agent.AgentTurn.Result>() {
                     @Override public com.jujin.agent.harness.agent.AgentTurn.Result run(
@@ -74,7 +84,7 @@ public final class ChatHandlers {
                     var r = agentBody.run(ctx2);
                     agentResult.set(r);
                     return r;
-                }, com.jujin.agent.harness.agent.AgentTurn::isAwaiting);
+                }, com.jujin.agent.harness.agent.AgentTurn::awaitingTools);
                 if (!turn.ok()) throw new RuntimeException("这一轮执行失败：" + turn.error());
                 var r = agentResult.get();
                 response = r == null ? "" : r.text();
@@ -102,16 +112,19 @@ public final class ChatHandlers {
         private final com.jujin.agent.harness.loop.AsyncTurns asyncTurns;
 
         private final com.jujin.agent.harness.agent.AgentTurn agentTurn;
+        private final com.jujin.agent.harness.approval.ApprovalGrants grants;
 
         @Inject
         public SendMessageAsync(@Inject SessionStore sessions,
                                 @Inject com.jujin.agent.data.AccountStore accounts,
                                 @Inject com.jujin.agent.harness.loop.AsyncTurns asyncTurns,
-                                @Inject com.jujin.agent.harness.agent.AgentTurn agentTurn) {
+                                @Inject com.jujin.agent.harness.agent.AgentTurn agentTurn,
+                                @Inject com.jujin.agent.harness.approval.ApprovalGrants grants) {
             this.accounts = accounts;
             this.sessions = sessions;
             this.asyncTurns = asyncTurns;
             this.agentTurn = agentTurn;
+            this.grants = grants;
         }
 
         @Override
@@ -129,12 +142,22 @@ public final class ChatHandlers {
             var recorder = new com.jujin.agent.data.session.SessionRecorder(sessions, userId, sessionId);
             recorder.message("user", message);
 
+            // 会不会有人回答"要允许吗"，取决于客户端有没有这个界面。
+            // body.hitl=true 表示"我这个客户端能处理审批"（TUI 会传），
+            // 此时才把写操作改成 ASK；不传则保持全放行 —— 否则没有审批界面的客户端
+            // 会看到每轮都停在 AWAITING_USER 然后永远等下去。
+            final var effectiveTurn = Boolean.TRUE.equals(body.get("hitl"))
+                ? agentTurn.withApprovals(com.jujin.agent.runtime.ApprovalPolicy.withGrants(
+                    com.jujin.agent.runtime.ApprovalPolicy.confirmWrites(),
+                    tool -> grants.isGranted(sessionId, tool)))
+                : agentTurn;
+
             var accepted = asyncTurns.submit(userId, sessionId, ctx2 -> {
-                var r = agentTurn.body(accounts.current(),
+                var r = effectiveTurn.body(accounts.current(),
                     accounts.current().defaultMarket(), message, ctx2.events()).run(ctx2);
                 recorder.message("assistant", r == null ? "" : r.text());
                 return r;
-            }, com.jujin.agent.harness.agent.AgentTurn::isAwaiting);
+            }, com.jujin.agent.harness.agent.AgentTurn::awaitingTools);
 
             if (!accepted.accepted()) {
                 // 忙 ≠ 出错：用 429 让客户端知道"可以重试"，而不是 500

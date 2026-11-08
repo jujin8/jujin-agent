@@ -1,6 +1,226 @@
 # Changelog — 架构演进轮次
 
-> 最后更新: 2026-11-04 | jujin-agent v0.1.12
+> 最后更新: 2026-11-09 | jujin-agent v0.1.12
+
+---
+
+## TUI 打通 + 人在环闭环（2026-11-09）
+
+Web 前端的审批界面暂缓，先把 TUI 做成完整的客户端 —— 它同时是 HITL 的界面。
+
+### TUI 此前根本跑不起来
+
+`jujin-agent-cli` 的 pom 里写着「无 `<build>`：本模块当前是库，不含入口」，
+于是 `mvn package` 出来的 jar 没有 `Main-Class`，而 `bin/*.sh` 正是按
+`java -jar jujin-agent-cli-*.jar` 找它 —— 一跑就是 "no main manifest attribute"。
+现补 shade（`Main-Class: TuiMain`，JLine 打进包，产物 1.7 MB）。
+
+### 三块缺失让 HITL 不可能成立
+
+| 缺口 | 现象 | 修法 |
+|---|---|---|
+| 客户端不知道"在等批准什么" | `turn_state` 只有 `state=AWAITING_USER` | `AgentLoop.Outcome` → `AgentTurn.Result` → `TurnRunner` → 会话事件，带出 `approvalsAsked`（工具名，去重保序） |
+| 授权没有生效路径 | `ApprovalPolicy.withGrants` 零生产调用 | `ChatHandlers` 按会话构造策略：`withGrants(confirmWrites(), grants::isGranted)` |
+| TUI 不认这个状态 | `TuiRenderer` 把 `turn_state` 当 NOTHING | `ask()` 直接看帧，捕获挂起态 |
+
+### 一个刻意的闸：谁配 Approval 由客户端声明
+
+`POST /api/chat(/async)` 的 `hitl` 字段为 `true` 才把写操作改成 ASK。
+**不传 = 全放行**（保持现有 Web 行为）。理由：没有审批界面的客户端一旦被挂成
+`AWAITING_USER`，就是"看起来在工作、其实永远等下去"——比放行更糟。
+
+### 踩到并修掉的一个事件顺序坑
+
+第一版 TUI 仍不弹确认。原因是**事件顺序**：
+
+```
+AgentLoop 结束 → 发 finished → TurnRunner 在 finally 里写 turn_state=AWAITING_USER
+```
+
+TUI 一看到 `finished` 就断开订阅，正好把挂在后面的挂起信息漏掉。
+修法：**停止订阅以 `turn_state` 的终态（IDLE / AWAITING_USER）为准**，
+`finished` 只作 3 秒兜底（防任何路径漏发状态事件时把界面挂死）。
+
+这条也解释了为什么"状态与事件同源"这个设计不能只写在注释里 ——
+两个事件来自不同的层，顺序不对称是天然存在的。
+
+### 交互：允许后自动重发
+
+用户点 y → TUI 调 `POST /api/sessions/{id}/approvals` → **自动重发原消息**（上限 2 层，
+防模型反复要同一件事时无限循环）。用户心智是"点一下允许，它继续做完"，
+让他再打一遍同一句话等于把审批成本转嫁回去。
+
+### 实测（真实数据 + 真实模型）
+
+```
+> 调用 add_to_watchlist 把 600519 加入自选
+⚙ add_to_watchlist   ✗ 需用户确认        ← 未执行
+⏸ 需要你确认：模型要调用 add_to_watchlist（本次未执行）
+允许执行 add_to_watchlist？(y/N) y
+↻ 已允许，重发这一条…
+⚙ add_to_watchlist   ✓ 0.0s
+已把 600519（贵州茅台）加入自选，当前自选共 10 只。
+```
+
+对话（`⚙ get_quote` → 1453.00 真实行情）与 `/diag`（15 节点进度 → HOLD 67%）同样跑通。
+
+`mvn -o verify` BUILD SUCCESS，**943 个测试**，两道架构断言均绿。
+
+### 待办
+
+- Web 前端审批卡片（同一套 `/approvals` 契约，已有 5 个测试钉死）
+- `Sessions.main()` 是固定会话 id ⇒ **授权按会话累积、重启才清**；本地单用户可接受，
+  但多用户/远程部署前必须改成按请求身份
+- `/bt`（回测）尚未在 TUI 实测
+
+---
+
+## 消掉第二套工具循环（D1，2026-11-08）
+
+DAG 的 `manager` 节点一直在用 `LlmClient.chatWithTools` —— 一个把"多轮循环 + 执行工具"包在 **HTTP 客户端内部**的旧形态。它与 `AgentLoop` 并存，等于同一件事有两个答案：
+
+| 维度 | AgentLoop | chatWithTools |
+|---|---|---|
+| 审批 | `ApprovalPolicy` 三态 | **无**，工具无条件执行 |
+| 事件 | 5 类 AgentEvent | **零**，前端只见节点级 progress=54 |
+| 工具错误 | 分类回灌 | 一律 `"Error: " + msg`，无日志 |
+| 停止 | `StopReason` + 取消轮询 | 无；轮数用尽静默补一句"请给 JSON" |
+| 单轮工具数 | 上限 8，超出回灌 REFUSED | 无上限 |
+
+最要命的是审批：A1 收了无人值守那半边，但**DAG 内部这条路径完全绕过审批**——即使把 `AgentTurn` 收紧，`deep_diagnosis` 里的 manager 仍然无审批调工具。
+
+### 改动
+
+`ResearchManager.synthesize` 改用 `AgentLoop`：
+
+```java
+var model = new LlmAgentModel(deepLlm, prompt(market));   // 保持 deep 档位
+var loop  = new AgentLoop(MAX_TURNS=4, MAX_TOOL_CALLS_PER_TURN=8,
+                          progressSink(ctx), TOOL_APPROVAL);
+var outcome = loop.run(model, registry, ctx2);
+```
+
+- **审批**：`ApprovalPolicy.unattended(Set.of())` —— READ/NETWORK 放行、WRITE 拒绝。
+  四个工具当前都不是写操作，行为不变；但**将来谁加了写工具会被拒而不是静默执行**。
+- **事件**：循环 sink 把 `AgentEvent` 翻成 `DiagnosisEvent`（node=manager），
+  manager 节点不再是"start 之后长时间静默"。协议换成会话事件流是 D2。
+- **结构化输出**：`AgentLoop` 没有"强制 JSON"的收尾调用，所以循环结束后
+  解析 `finalText` → 失败则走一次 `chatStructured` 兜底 → 再失败才 `commitError`。
+  （踩坑：模型常把 JSON 包在 ```json 围栏里，不剥就等于每次都触发兜底重调。）
+- **副作用声明**：三个联网工具此前全部走 `Tool` 默认的 `READ` —— 声明成只读等于告诉审批闸
+  "不用管"。现按实际标成 `NETWORK`。
+
+### 一处与计划不同的实现
+
+原计划给这 4 个工具单独建 `ResearchAbility implements Ability`。实际读代码后放弃：
+`Ability.toolsFor(AbilityContext)` 的上下文只有账户/市场/事件出口，**带不了 `code` /
+`DataSession` / `FlowContext`**（`ask_analyst` 和 `deepenData` 都要）——做成 Ability
+就只能是个**每请求 new 一次的有状态对象**，收益为零。改为保留请求级 `ToolRegistry`，
+把 `sensitivity()` 直接声明在 Tool 上（这才是审批真正读的东西），并把那个名叫
+`ability(...)` 的工厂改名为 `tool(...)`——它返回的一直是 `Tool`，旧名字本身就是误读源。
+
+### 退场与护栏
+
+删除 `LlmClient.chatWithTools`、`LlmClient.ToolExecutor`、`LlmClientDefault` 里的实现
+（约 50 行），以及 4 个测试替身里的覆写。`check-retired.sh` 追加两条断言。
+
+顺带修了脚本的一个漏：注释过滤正则只认 `*` 和 `//`，**单行 `/** ... */` 没被跳过** ——
+断言一旦命中"只在 Javadoc 里被提到"的符号就会误报。已改为覆盖三种注释形态。
+
+新增 `ResearchManagerLoopTest`（8 例）：工具名/顺序、副作用等级、必填参数、
+审批放行与写工具拒绝、`parseJson` 三种形态（纯 JSON / 围栏 / 散文）。
+
+### 验证
+
+`mvn -o verify` BUILD SUCCESS，**943 个测试**；`DiagnosisPipelineAssemblyTest`
+（40 节点装配 + `PipelineContract` 校验）实际执行未跳过；应用启动冒烟正常。
+
+**未做**：真实 LLM 诊断观察（本机无 key）。这是既定验收方式的后半段，需在有 key 的环境跑一次
+light 与一次 full。
+
+---
+
+## 编排只要两条路，不要第三条（2026-11-08）
+
+这轮本来只是清理（A 批止血），但删除 `run_script` 时牵出一个架构判断，
+值得单独记下来，免得下次重新讨论一遍。
+
+### GraalJS 是什么、为什么删
+
+它的设想是：**让模型写 JS 把已有工具串起来**，"改"落在搭接上而不是改 Java。
+
+实际情况：`ScriptTool` 只被 `AnalysisModule` **bind 过，从未 `registerInto`** ——
+所以能力目录里根本没有 `run_script`，模型从来没见过它。也就是说这条设计
+从落地起就是不可达的。伴生代价是真实的：GraalJS + truffle + icu4j 约 **63 MB**
+依赖（构建时要下），而且其中 35 MB 被 shade 进了成品 jar。
+
+**但删它的真正理由不是"用不上"，而是它是同一件事的第三种表达方式：**
+
+| 方式 | 确定性 | 可校验 | 适合 |
+|---|---|---|---|
+| **DAG**（`stock-diagnosis.json`，40 节点） | 完全确定 | `PipelineContract` 静态校验节点读写键 | 诊断主链路 |
+| **AgentLoop**（模型直接多次调工具） | 每次不同 | 无 | 探索、取数、闲聊 |
+| ~~脚本语言~~ | — | — | **不增加能力，只增加中间层** |
+
+"串联工具"这件事，模型多调几次工具就能做，不需要一门中间语言。
+中间语言换来的是：63 MB 运行时、一层沙箱逃逸面、一个不可达的工具。
+
+### 关于「PM 决定管线」——保留 DAG 的理由
+
+讨论中提出的方向是：既然每个 DAG 节点本质是"让某个分析师干某件事"，
+那就让 PM（模型）现场决定要调哪些角色、按什么顺序。
+
+这个判断对了一半。**节点实现确实可以由 agent 承担，但 DAG 在这套系统里
+不只是编排器，它是可复现性的身份证。** 证据在代码里：
+
+```java
+// DiagnosisFreshness.logicHash()
+String input = LOGIC_VERSION + "|" + dagJson + "|" + style.id() + "|" + ... + mode;
+```
+
+**诊断缓存的逻辑指纹包含 `dagJson` 的哈希** —— 系统已经把"管线长什么样"
+当作逻辑身份的一部分。管线一旦由模型每次现编，这套机制失效，随之失去：
+
+1. **12 起点平移网格协议**：所有策略改动靠"12 个起点都不输"判定，前提是同输入走同路径。
+2. **改动的衡量尺**：改 prompt / 换模型 / 加分析师，现在可以固定其它变量只改一个。
+3. **`PipelineContract` 的静态校验**：漏 key 会构建失败；agent 编排下退化成
+   "模型少问了一句" —— 静默的质量下降。
+4. **成本上界**：40 节点 + 7 分析师 + 3 轮辩论已是固定开销，再加"规划"层不再有上界。
+5. **最要命的一条**：删掉 DAG，就没有东西可以拿来评估 agent 编排好不好。
+
+所以定下的形态是**分层，不是二选一**：
+
+- **宏观编排 = DAG**（默认路径与回归基线）
+- **节点内部 = 可以是 agent**（manager / pm / trader 本来就在调 LLM，给工具是纯收益）
+- **PM 动态编排 = opt-in 实验**（D 批），用 12 起点协议拿 DAG 输出当基线做对比
+
+顺带澄清一个误判：DAG 现在真正的痛点是**接线**（加一个节点要改 4 处：JSON 节点与连边、
+`plannedHandlers`、`PipelineContract`、`AnalystRegistry`，且无编译期保障），
+解法是注册表/DSL，不是"把编排权交给模型"—— 后者只是把编译期能抓的错误，
+推后成运行期才能发现的随机波动。
+
+### 数字
+
+| | 前 | 后 |
+|---|---|---|
+| 成品 jar | 54.2 MB | **19.1 MB** |
+| 模块数 | 9 | 8 |
+| 测试数 | 951 | 923（删掉的 28 个测的是已删代码本身） |
+
+### 同批的其他止血项
+
+- **无人值守审批**：新增 `ApprovalPolicy.unattended(allowedWriteTools)` ——
+  读与外发放行、写入默认拒绝、**绝不产生 ASK**（没人答复，ASK 会把这一轮永远挂住）。
+  `ScheduleRunner` 经新增的 `AgentTurn.withApprovals(...)` 派生自己的实例，
+  白名单只有 `save_report`。此前它复用交互式的 `permissive()` 单例，
+  于是模型能在无人监督时新建定时任务 —— 一条自我放大回路。
+- **`compositeFor` 别名**：`pullback` / `aigu-base` / `aigu-nhb` 曾被当成价值策略排序
+  且完全不筛。改为按插件自声明的 `ScoreSlot` 分流，并加一致性测试防止两处声明漂移。
+- **退场符号断言**：`ModelTier*`、`StyleMatcher`、`StyleBasedStockPicker`、`ScriptHost`、
+  `run_script` 全部进 `check-retired.sh`；另加两条**依赖方向**断言
+  （app 不得依赖 cli、pom 不得重新引入 graalvm）。
+
+全 reactor `mvn -o verify` **BUILD SUCCESS**。
 
 ---
 

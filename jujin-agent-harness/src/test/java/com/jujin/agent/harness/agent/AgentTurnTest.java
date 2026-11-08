@@ -138,6 +138,58 @@ class AgentTurnTest {
         assertEquals(0, calls.get(), "被拦的工具不得执行");
     }
 
+    // ── 无人值守（定时任务派生实例）────────────────────────
+
+    /**
+     * {@code withApprovals} 派生的实例按新策略执行：白名单内的写工具放行，
+     * 其它写入被拒，且**不挂起**。
+     *
+     * <p>这正是定时任务原来缺的一环：它复用了交互式对话那个 permissive 单例，
+     * 于是无人监督时也能改自选、改画像、甚至再建一条定时任务。
+     */
+    @Test
+    void withApprovalsDeniesWritesExceptAllowlist() throws Exception {
+        var reportCalls = new AtomicInteger();
+        var scheduleCalls = new AtomicInteger();
+        var cat = new AbilityCatalog(List.of(
+            ability("report", tool("save_report", Sensitivity.WRITE, reportCalls)),
+            ability("automation", tool("schedule_create", Sensitivity.WRITE, scheduleCalls))));
+
+        var permissive = new AgentTurn(cat, scripted(
+            com.jujin.agent.runtime.AgentTurn.calls(
+                com.jujin.agent.runtime.AgentTurn.call("c1", "save_report", Map.of())),
+            com.jujin.agent.runtime.AgentTurn.calls(
+                com.jujin.agent.runtime.AgentTurn.call("c2", "schedule_create", Map.of())),
+            com.jujin.agent.runtime.AgentTurn.finalText("完")),
+            ApprovalPolicy.permissive());
+
+        var r = permissive
+            .withApprovals(ApprovalPolicy.unattended(java.util.Set.of("save_report")))
+            .body(AccountContext.local(), Market.CN, "跑一轮定时任务").run(ctx());
+
+        assertEquals(1, reportCalls.get(), "白名单内的写工具要执行（定时任务的产物要落库）");
+        assertEquals(0, scheduleCalls.get(), "无人值守时不得自建定时任务");
+        assertFalse(r.awaitingApproval(),
+            "DENY 不能变成 ASK —— 定时任务没人答复，ASK 会把这一轮永远挂住");
+    }
+
+    /** 派生实例不改原实例：交互式对话仍按 permissive 跑。 */
+    @Test
+    void withApprovalsDoesNotMutateSource() throws Exception {
+        var derivedCalls = new AtomicInteger();
+        var cat = new AbilityCatalog(List.of(
+            ability("automation", tool("schedule_create", Sensitivity.WRITE, derivedCalls))));
+
+        new AgentTurn(cat, scripted(
+            com.jujin.agent.runtime.AgentTurn.calls(
+                com.jujin.agent.runtime.AgentTurn.call("c1", "schedule_create", Map.of())),
+            com.jujin.agent.runtime.AgentTurn.finalText("好")), ApprovalPolicy.permissive())
+            .withApprovals(ApprovalPolicy.unattended(java.util.Set.of()))
+            .body(AccountContext.local(), Market.CN, "建个定时").run(ctx());
+
+        assertEquals(0, derivedCalls.get(), "派生实例应拒绝写入");
+    }
+
     @Test
     void readToolDoesNotAwait() throws Exception {
         var calls = new AtomicInteger();
@@ -170,7 +222,7 @@ class AgentTurnTest {
         var result = runner.run("local", "s1",
             new AgentTurn(cat, model, ApprovalPolicy.permissive())
                 .body(AccountContext.local(), Market.CN, "查"),
-            AgentTurn::isAwaiting);
+            AgentTurn::awaitingTools);
 
         assertTrue(result.ok(), result.error());
         assertEquals(SessionStore.TurnState.IDLE, store.turnState("local", "s1"));
@@ -193,7 +245,7 @@ class AgentTurnTest {
         runner.run("local", "s1",
             new AgentTurn(cat, model, ApprovalPolicy.confirmWrites())
                 .body(AccountContext.local(), Market.CN, "存"),
-            AgentTurn::isAwaiting);
+            AgentTurn::awaitingTools);
 
         assertEquals(SessionStore.TurnState.AWAITING_USER, store.turnState("local", "s1"),
             "审批等待必须落成会话状态");

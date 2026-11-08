@@ -100,6 +100,20 @@ public final class SessionRecorder {
         setState(SessionStore.TurnState.AWAITING_USER);
     }
 
+    /**
+     * 挂起，并告诉客户端**要批准哪些工具**。
+     *
+     * <p>只有状态的话，界面只能显示"在等你"，用户不知道在等什么 ——
+     * 而 HITL 的全部意义就是"这笔操作由人来点头"。工具名随事件下发，
+     * 客户端才能把"允许 save_report（写操作）吗"直接摆到用户面前。
+     *
+     * @param tools 被审批闸拦成 ASK 的工具名（去重保序）
+     */
+    public void awaitUser(java.util.List<String> tools) {
+        setState(SessionStore.TurnState.AWAITING_USER,
+            java.util.Map.of("awaitingTools", tools == null ? java.util.List.of() : tools));
+    }
+
     /** 用户答复后恢复 —— 清掉挂起态。 */
     public void resume() {
         setState(SessionStore.TurnState.RUNNING);
@@ -177,11 +191,18 @@ public final class SessionRecorder {
     }
 
     private void setState(SessionStore.TurnState state) {
+        setState(state, java.util.Map.of());
+    }
+
+    /** 带附加字段的状态事件（如挂起时的待批准工具清单）。 */
+    private void setState(SessionStore.TurnState state, java.util.Map<String, Object> extra) {
         try {
             long s = seq.incrementAndGet();
+            var data = new java.util.LinkedHashMap<String, Object>();
+            data.put("state", state.name());
+            if (extra != null) data.putAll(extra);
             var envelope = new EventProtocol.Envelope(
-                EventProtocol.VERSION, s, "turn_state", System.currentTimeMillis(),
-                java.util.Map.of("state", state.name()));
+                EventProtocol.VERSION, s, "turn_state", System.currentTimeMillis(), data);
             store.append(accountId, sessionId, envelope);
             if (store.exists(accountId, sessionId)) onAppend.accept(envelope);
             if (state == SessionStore.TurnState.IDLE) {

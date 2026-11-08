@@ -56,6 +56,8 @@ public final class TuiMain {
 
     public static void main(String[] args) throws Exception {
         String base = CliConfig.DEFAULT_BASE.replace("/api", "");
+        // 与 com.jujin.agent.data.AccountContext.LOCAL_ID 一致：cli 只依赖 freeway-commons，
+        // 不依赖 data，故此处只能是字面量。
         String account = "local";
         for (int i = 0; i < args.length; i++) {
             switch (args[i]) {
@@ -96,9 +98,9 @@ public final class TuiMain {
                 }
                 if (line.isEmpty()) continue;
                 if (line.startsWith("/")) {
-                    if (!command(line, terminal)) return;
+                    if (!command(line, terminal, reader)) return;
                 } else {
-                    ask(line, terminal);
+                    ask(line, terminal, reader);
                 }
                 printStatus(terminal);
             }
@@ -108,7 +110,7 @@ public final class TuiMain {
     // ── 命令 ────────────────────────────────────────────────
 
     /** @return false = 退出 */
-    private boolean command(String line, Terminal t) {
+    private boolean command(String line, Terminal t, LineReader reader) {
         String[] p = line.split("\\s+", 2);
         switch (p[0]) {
             case "/quit", "/exit", "/q" -> {
@@ -133,7 +135,7 @@ public final class TuiMain {
                 t.writer().print("\u001b[2J\u001b[H");
                 t.writer().flush();
             }
-            case "/brief" -> ask("出一份今天的收盘简报（用 get_daily_briefing，别自己编数字）", t);
+            case "/brief" -> ask("出一份今天的收盘简报（用 get_daily_briefing，别自己编数字）", t, reader);
             case "/diag" -> diagnose(p.length > 1 ? p[1].strip() : "", t);
             case "/bt" -> backtest(p.length > 1 ? p[1].strip() : "", t);
             case "/model" -> printLlm(t);
@@ -149,11 +151,21 @@ public final class TuiMain {
 
     // ── 对话 ────────────────────────────────────────────────
 
-    private void ask(String message, Terminal t) {
+    private void ask(String message, Terminal t, LineReader reader) {
+        ask(message, t, reader, 0);
+    }
+
+    /**
+     * @param depth 审批通过后自动重发的层数 —— 上限 2，防"模型反复要同一件事"时无限循环
+     */
+    private void ask(String message, Terminal t, LineReader reader, int depth) {
         String sessionId;
         long submittedAt = System.currentTimeMillis();
         try {
-            var body = "{\"message\":\"" + esc(message) + "\"}";
+            // hitl=true：告诉服务端"本客户端会处理审批"，服务端才把写操作改成 ASK。
+            // 不传则保持全放行 —— 没有审批界面的客户端会被挂起在 AWAITING_USER，
+            // 那是"看起来在工作、其实永远等下去"的最坏形态。
+            var body = "{\"message\":\"" + esc(message) + "\",\"hitl\":true}";
             var req = HttpRequest.newBuilder(URI.create(base + "/api/chat/async"))
                 .timeout(Duration.ofSeconds(15))
                 .header("Content-Type", "application/json")
@@ -181,6 +193,9 @@ public final class TuiMain {
             return;
         }
 
+        // 服务端在等批准哪个工具（空 = 这一轮不需要审批）
+        final var awaiting = new java.util.concurrent.atomic.AtomicReference<java.util.List<String>>(
+            java.util.List.of());
         streaming.set(true);
         // Ctrl+C 中断：单开一个线程等按键，收到就标记并断流
         var stopper = Thread.ofVirtual().start(() -> {
@@ -206,6 +221,32 @@ public final class TuiMain {
             events.stream(account, sessionId, options, frame -> {
                 // 历史回放过滤：从 seq 0 订阅会重放旧轮（实测把"思考中"打了三次）
                 if (frame.at() > 0 && frame.at() < submittedAt - 500) return;
+                // 挂起态要捞出来：turn_state 本身不渲染（内部状态机），但它是
+                // "有待批准的工具"的唯一来源 —— 错过它就等于让用户干等。
+                //
+                // **不能拿 finished 当结束信号**：事件顺序是 AgentLoop 先发 finished，
+                // TurnRunner 之后才写 turn_state（IDLE / AWAITING_USER）——
+                // 一看到 finished 就断开，正好把挂起信息漏在流里（实测踩到：
+                // 审批闸拦下了工具，TUI 却直接回到提示符，用户根本没有机会点允许）。
+                if ("turn_state".equals(frame.type())) {
+                    String st = String.valueOf(frame.data().get("state"));
+                    if ("AWAITING_USER".equals(st)) {
+                        var raw = frame.data().get("awaitingTools");
+                        if (raw instanceof java.util.List<?> l && !l.isEmpty()) {
+                            awaiting.set(l.stream().map(String::valueOf).toList());
+                        }
+                    }
+                    // 终态才停订阅
+                    if ("IDLE".equals(st) || "AWAITING_USER".equals(st)) streaming.set(false);
+                }
+                // finished 只作为**兜底**：等 3 秒仍没等到 turn_state 就收工，
+                // 避免任何一条路径漏发状态事件时把界面挂死。
+                if ("finished".equals(frame.type())) {
+                    Thread.ofVirtual().start(() -> {
+                        try { Thread.sleep(3000); } catch (InterruptedException ignored) { }
+                        streaming.set(false);
+                    });
+                }
                 for (var line : TuiRenderer.render(frame).lines()) {
                     if (line.inline()) {
                         t.writer().print(line.text());
@@ -217,8 +258,6 @@ public final class TuiMain {
                     if (line.inline()) atLineStart.set(false);
                     t.writer().flush();
                 }
-                // 本轮结束：停止订阅（stop 返回 false → stream 退出）
-                if ("finished".equals(frame.type())) streaming.set(false);
             });
         } catch (Exception e) {
             if (streaming.get()) {
@@ -229,6 +268,51 @@ public final class TuiMain {
             }
         } finally {
             streaming.set(false);
+        }
+
+        // ── 人在环：有工具被拦下 → 当场问，允许就自动重发 ──
+        // 为什么不要求用户自己重发：用户的心智是"点一下允许，它继续做完"。
+        // 让他再打一遍同一句话，等于把审批的成本转嫁给了用户。
+        if (awaiting.get().isEmpty() || depth >= 2) return;
+        String tool = awaiting.get().get(0);
+        t.writer().println("⏸ 需要你确认：模型要调用 " + tool + "（本次**未执行**）");
+        t.writer().flush();
+
+        boolean allow;
+        try {
+            String ans = reader.readLine("允许执行 " + tool + "？(y/N) ");
+            allow = ans != null && (ans.equalsIgnoreCase("y") || ans.equalsIgnoreCase("yes")
+                || ans.strip().equals("是") || ans.strip().equals("允许"));
+        } catch (org.jline.reader.EndOfFileException | org.jline.reader.UserInterruptException e) {
+            allow = false;                       // 直接 Ctrl+D/Ctrl+C = 拒绝，绝不默认放行
+        }
+
+        postApproval(sessionId, tool, allow);
+        if (allow) {
+            t.writer().println("↻ 已允许，重发这一条…");
+            t.writer().flush();
+            ask(message, t, reader, depth + 1);
+        } else {
+            t.writer().println("✗ 已拒绝，本次不执行（继续对话可以换别的方式）");
+            t.writer().flush();
+        }
+    }
+
+    /** 记一条会话级授权（服务端只在下一次带 hitl=true 的请求里读它）。 */
+    private void postApproval(String sessionId, String tool, boolean granted) {
+        try {
+            var body = "{\"tool\":\"" + esc(tool) + "\",\"granted\":" + granted + "}";
+            var req = HttpRequest.newBuilder(
+                    URI.create(base + "/api/sessions/" + sessionId + "/approvals"))
+                .timeout(Duration.ofSeconds(10))
+                .header("Content-Type", "application/json")
+                .POST(HttpRequest.BodyPublishers.ofString(body)).build();
+            var resp = http.send(req, HttpResponse.BodyHandlers.ofString());
+            if (resp.statusCode() / 100 != 2) {
+                System.out.println("⚠ 授权记录失败：HTTP " + resp.statusCode());
+            }
+        } catch (Exception e) {
+            System.out.println("⚠ 授权记录失败：" + e.getMessage());
         }
     }
 

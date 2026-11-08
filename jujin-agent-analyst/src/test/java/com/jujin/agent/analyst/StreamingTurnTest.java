@@ -29,8 +29,6 @@ class StreamingTurnTest {
     /** 只实现非流式的客户端：调流式必须明确失败，而不是悄悄走非流式。 */
     private static final class NonStreamingClient implements LlmClient {
         @Override public JsonObject chatStructured(String s, String u) { return JsonUtils.parseObject("{}"); }
-        @Override public JsonObject chatWithTools(String s, String u, List<Tool> t,
-                                                  ToolExecutor e, int m) { return JsonUtils.parseObject("{}"); }
         @Override public JsonObject chatTurn(List<Map<String, Object>> m, List<Tool> t) {
             return JsonUtils.parseObject("{}");
         }
@@ -52,8 +50,6 @@ class StreamingTurnTest {
 
         LlmClient client = new LlmClient() {
             @Override public JsonObject chatStructured(String s, String u) { return JsonUtils.parseObject("{}"); }
-            @Override public JsonObject chatWithTools(String s, String u, List<Tool> t,
-                                                      ToolExecutor e, int m) { return JsonUtils.parseObject("{}"); }
             @Override public JsonObject chatTurn(List<Map<String, Object>> m, List<Tool> t) {
                 nonStreamCalls.incrementAndGet();
                 return JsonUtils.parseObject("{\"choices\":[{\"message\":{\"content\":\"普通\"}}]}");
@@ -87,8 +83,6 @@ class StreamingTurnTest {
         var seen = new ArrayList<String>();
         LlmClient client = new LlmClient() {
             @Override public JsonObject chatStructured(String s, String u) { return JsonUtils.parseObject("{}"); }
-            @Override public JsonObject chatWithTools(String s, String u, List<Tool> t,
-                                                      ToolExecutor e, int m) { return JsonUtils.parseObject("{}"); }
             @Override public JsonObject chatTurn(List<Map<String, Object>> m, List<Tool> t) {
                 return JsonUtils.parseObject("{}");
             }

@@ -1,5 +1,7 @@
 package com.jujin.agent.quant;
 
+import com.jujin.agent.quant.strategy.ScoreSlot;
+
 import java.util.LinkedHashMap;
 import java.util.Map;
 
@@ -55,15 +57,31 @@ public record StockScore(
             valueScore, momentumScore, garpScore, aiguScore, valuationScore, roadmapStage,
             bearStrike, counterStrike, consolZone, aiguBase, aiguBear, aiguStrike, 0);
     }
-    /** 按策略名获取对应的综合分。 */
-    public double compositeFor(String strategy) {
-        if (strategy == null) return valueScore;
-        return switch (strategy.toLowerCase()) {
-            case "momentum" -> momentumScore;
-            case "garp"     -> garpScore;
-            case "aigu"     -> aiguScore;
-            default         -> valueScore;
+    /**
+     * 按**槽位**取综合分 —— 排序的规范入口。
+     *
+     * <p>槽位由插件自己声明（{@code StrategyPlugin.slot()}），基座不再按字符串猜。
+     */
+    public double compositeFor(ScoreSlot slot) {
+        if (slot == null) return valueScore;
+        return switch (slot) {
+            case VALUE    -> valueScore;
+            case MOMENTUM -> momentumScore;
+            case GARP     -> garpScore;
+            case AIGU     -> aiguScore;
         };
+    }
+
+    /**
+     * 按策略 id 取综合分。
+     *
+     * <p>历史缺陷：这里只认 {@code momentum/garp/aigu}，{@code pullback}、
+     * {@code aigu-base}、{@code aigu-nhb} 落到 default 分支 → **按 valueScore 排序**，
+     * 于是 {@code /api/batch/scores?strategy=pullback} 返回的是按价值分排的队列。
+     * 现改为经 {@link ScoreSlot#ofId} 解析，未知 id 仍退回 valueScore（保持旧行为）。
+     */
+    public double compositeFor(String strategy) {
+        return compositeFor(ScoreSlot.ofId(strategy).orElse(ScoreSlot.VALUE));
     }
 
     public Map<String, Object> toJson() {

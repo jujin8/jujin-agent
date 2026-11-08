@@ -53,7 +53,7 @@ public final class IndexKlineReimport {
     private IndexKlineReimport() {}
 
     public static void main(String[] args) throws Exception {
-        run(args.length > 0 ? Path.of(args[0]) : StoragePaths.ROOT);
+        run(args.length > 0 ? Path.of(args[0]) : StoragePaths.root());
     }
 
     public static void run(Path appDir) throws Exception {
@@ -79,7 +79,7 @@ public final class IndexKlineReimport {
                     }
                     @Override public String expand(String input) { return input; }
                 };
-                var dbs = new com.jujin.agent.data.db.PublicDatabases(symbols, StoragePaths.DATA);
+                var dbs = new com.jujin.agent.data.db.PublicDatabases(symbols, StoragePaths.data());
                 dbs.bootstrapAll();
                 dbRows = new com.jujin.agent.data.db.QuoteBars(dbs)
                     .upsert(indexBars, e.getKey(), Market.CN, "D", true);

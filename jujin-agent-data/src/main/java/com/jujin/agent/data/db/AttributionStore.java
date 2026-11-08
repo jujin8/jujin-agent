@@ -156,7 +156,7 @@ public final class AttributionStore {
     }
 
     /** 单账户部署下的默认账户 id（与 `Accounts` 的 local 一致）。 */
-    public static final String DEFAULT_ACCOUNT = "local";
+    public static final String DEFAULT_ACCOUNT = com.jujin.agent.data.AccountContext.LOCAL_ID;
 
     /**
      * 已建过表的账户。

@@ -67,10 +67,11 @@ public final class AsyncTurns {
      * 提交一轮（立即返回）。
      *
      * @param body 一轮的正文
+     * @param awaitingTools 返回"被拦成需确认的工具名"，非空即挂起
      */
     public <T> Accepted submit(String accountId, String sessionId,
                                TurnRunner.Body<T> body,
-                               java.util.function.Predicate<T> onAwaiting) {
+                               java.util.function.Function<T, java.util.List<String>> awaitingTools) {
         if (sessionId == null || sessionId.isBlank()) {
             return Accepted.rejected("缺少会话 id");
         }
@@ -80,7 +81,7 @@ public final class AsyncTurns {
         try {
             pool.execute(() -> {
                 try {
-                    var r = turns.run(accountId, sessionId, body, onAwaiting);
+                    var r = turns.run(accountId, sessionId, body, awaitingTools);
                     if (!r.ok()) LOG.warn("[async] 会话 {} 这一轮失败: {}", sessionId, r.error());
                 } catch (RuntimeException e) {
                     LOG.warn("[async] 会话 {} 提交的任务异常: {}", sessionId, e.getMessage());

@@ -31,21 +31,16 @@ public interface LlmClient {
     JsonObject chatStructured(String systemPrompt, String userMessage)
         throws IOException, InterruptedException;
 
-    /** 多轮工具调用 (tool_calls), 绑 executor 处理工具函数。 */
-    JsonObject chatWithTools(
-        String systemPrompt,
-        String userMessage,
-        List<Tool> tools,
-        ToolExecutor executor,
-        int maxTurns
-    ) throws IOException, InterruptedException;
-
     /**
      * **单轮**调用：给完整 messages（含历史与 tool 结果）+ 工具声明，返回这一轮的原始响应。
      *
-     * <p>为什么不复用 {@link #chatWithTools}：那个方法把"多轮循环 + 执行工具"都包在客户端里，
-     * 而新的 {@code AgentLoop} 要求控制流在模型侧、循环在 agent 层 —— 客户端只该回答
-     * "这一轮模型要什么"。返回原始 {@link com.jujin.freeway.commons.json.JsonObject}
+     * <p>客户端只回答"这一轮模型要什么"，**循环在 agent 层**（{@code AgentLoop}）——
+     * 审批、停止条件、错误分类、单轮工具数上限都只在那里判一次。
+     * 此前这里还有一个 {@code chatWithTools}，把"多轮循环 + 执行工具"包在 HTTP 客户端里，
+     * 于是同一件事有两个答案（且那份没有审批、没有事件、没有停止语义）；2026-11-08 已删除，
+     * 由 {@code scripts/check-retired.sh} 守着不让它复活。
+     *
+     * <p>返回原始 {@link com.jujin.freeway.commons.json.JsonObject}
      * （而非解析后的结构）是刻意的：tool_calls 的原文要原样回灌进下一轮请求，
      * 二次序列化容易丢字段。
      */
@@ -76,11 +71,5 @@ public interface LlmClient {
 
     /** 工具调用回执 — LLM 返回的调用记录。 */
     record ToolCall(String id, String name, JsonObject args) {}
-
-    /** 工具函数执行器 — 每个被调用的工具函数由外部实现。 */
-    @FunctionalInterface
-    interface ToolExecutor {
-        String execute(String toolName, JsonObject args);
-    }
 
 }

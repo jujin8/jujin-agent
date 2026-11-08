@@ -9,7 +9,10 @@ import com.jujin.freeway.ioc.ModuleEx;
 import com.jujin.freeway.ioc.extension.Contribution;
 
 /**
- * 统一 HTTP 层 — 全仓唯一的 Route 注册点（~95 条端点）。
+ * 统一 HTTP 层 — 全仓唯一的 Route 注册点（118 条端点 / 115 个 handler 类）。
+ *
+ * <p>数字不再写"约"：这类注释一旦漂移就没人信，而不写准数又等于没写。
+ * 改动路由时请同步这里（{@code Route.get/post/put/delete(} 的出现次数即条数）。
  *
  * <p>历史缺陷：路由散落在 DataModule（30 条）/AnalysisModule（57 条）/
  * AppModule（13 条）三处，handler 组织 5 种风格并存，LLM 门控双份注册易漂移。

@@ -203,7 +203,7 @@ public final class PurgeDelisted {
             }
             @Override public String expand(String i) { return i; }
         };
-        var dbs = new PublicDatabases(symbols, StoragePaths.DATA);
+        var dbs = new PublicDatabases(symbols, StoragePaths.data());
         dbs.bootstrapAll();
         var purge = new PurgeDelisted(dbs);
         var before = sizeOf();

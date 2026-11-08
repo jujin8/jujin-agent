@@ -106,7 +106,7 @@ public final class TurnRunner {
      *                   传 null 表示这一轮不会挂起。
      */
     public <T> Result run(String accountId, String sessionId, Body<T> body,
-                          java.util.function.Predicate<T> onAwaiting) {
+                          java.util.function.Function<T, java.util.List<String>> awaitingTools) {
         long t0 = System.currentTimeMillis();
         var recorder = new SessionRecorder(store, accountId, sessionId,
             e -> hub.publish(accountId, sessionId, e));
@@ -124,10 +124,15 @@ public final class TurnRunner {
 
         String error = null;
         boolean awaiting = false;
+        java.util.List<String> asked = java.util.List.of();
         try {
             var ctx = new Ctx(accountId, sessionId, recorder);
             T value = body.run(ctx);
-            awaiting = onAwaiting != null && onAwaiting.test(value);
+            if (awaitingTools != null) {
+                var tools = awaitingTools.apply(value);
+                if (tools != null) asked = java.util.List.copyOf(tools);
+            }
+            awaiting = !asked.isEmpty();
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             error = "这一轮被中断";
@@ -138,7 +143,7 @@ public final class TurnRunner {
             beat.cancel(false);
             // **收尾必须无条件执行** —— 停在 RUNNING 就是"前端永远转圈"
             try {
-                if (awaiting) recorder.awaitUser();
+                if (awaiting) recorder.awaitUser(asked);
                 else recorder.endTurn();
             } catch (RuntimeException e) {
                 LOG.warn("turn 状态收尾失败 session={}: {}", sessionId, e.getMessage());

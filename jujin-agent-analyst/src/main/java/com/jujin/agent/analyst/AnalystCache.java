@@ -30,7 +30,9 @@ public final class AnalystCache {
     /** 缓存条目格式版本（见 {@link StoreFormat}）。 */
     public static final int FORMAT_VERSION = 1;
 
-    private static final Path DIR = StoragePaths.ROOT.resolve(StoragePaths.STORE_DIAGNOSIS_ANALYST_CACHE);
+    /** 惰性求值：
+     * 布局在启动期才安装（{ StoragePaths.install}），静态初始化时拿到的会是默认根。 */
+    private static Path dir() { return StoragePaths.root().resolve(StoragePaths.STORE_DIAGNOSIS_ANALYST_CACHE); }
 
     private AnalystCache() {}
 
@@ -40,7 +42,7 @@ public final class AnalystCache {
     /** 命中返回 Entry，否则 null。任何异常按未命中处理（缓存是优化，不能影响主流程）。 */
     public static Entry load(String code, Market market, String role, LocalDate date, String style) {
         try {
-            Path f = DIR.resolve(fileName(market, code, date, role, style));
+            Path f = dir().resolve(fileName(market, code, date, role, style));
             if (!Files.exists(f)) return null;
             var obj = JsonUtils.parseObject(Files.readString(f));
             if (obj == null) return null;
@@ -66,13 +68,13 @@ public final class AnalystCache {
     public static void save(String code, Market market, String role, LocalDate date,
                      String summary, String sentiment, int confidence, String style) {
         try {
-            Files.createDirectories(DIR);
+            Files.createDirectories(dir());
             var obj = JsonUtils.object();
             StoreFormat.putVersion(obj, FORMAT_VERSION);
             obj.put("summary", summary);
             obj.put("sentiment", sentiment);
             obj.put("confidence", confidence);
-            com.jujin.agent.data.AtomicFile.writeString(DIR.resolve(fileName(market, code, date, role, style)), JsonUtils.stringify(obj));
+            com.jujin.agent.data.AtomicFile.writeString(dir().resolve(fileName(market, code, date, role, style)), JsonUtils.stringify(obj));
         } catch (IOException e) {
             LOG.warn("AnalystCache save failed {} {} {}: {}", code, role, date, e.getMessage());
         }

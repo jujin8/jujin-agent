@@ -16,34 +16,22 @@ import java.util.List;
  * assertEquals("BUY", result.getString("decision"));
  * }</pre>
  *
- * <p>也可用 {@link #chatStructured} 与 {@link #chatWithTools} 分别设不同响应,
- * 或者用 {@link #respond(JsonObject, JsonObject)} 构造双响应实例。
+ * <p>此前这里还有一套"chatStructured 与 chatWithTools 各设一个响应"的双响应构造 ——
+ * {@code chatWithTools} 2026-11-08 删除后，那套 API 没有使用者了，一并移除。
+ * 工具循环现在走 {@code AgentLoop}，要驱动它的测试请实现 {@code AgentModel}。
  */
 public class LlmClientFake implements LlmClient {
 
     private final JsonObject structuredResponse;
-    private final JsonObject toolsResponse;
 
-    /** 两个方法返回同一固定 JSON。 */
+    /** 返回同一固定 JSON。 */
     public LlmClientFake(JsonObject fixedResponse) {
         this.structuredResponse = fixedResponse;
-        this.toolsResponse = fixedResponse;
     }
 
-    /** chatStructured / chatWithTools 各自用不同响应。 */
-    public LlmClientFake(JsonObject structuredResponse, JsonObject toolsResponse) {
-        this.structuredResponse = structuredResponse;
-        this.toolsResponse = toolsResponse;
-    }
-
-    /** 从 JSON 字符串创建, 两方法返回同一固定响应。 */
+    /** 从 JSON 字符串创建。 */
     public static LlmClientFake of(String json) {
         return new LlmClientFake(JsonUtils.parseObject(json));
-    }
-
-    /** 构造双响应实例 — chatStructured 与 chatWithTools 各一个。 */
-    public static LlmClientFake respond(JsonObject structured, JsonObject tools) {
-        return new LlmClientFake(structured, tools);
     }
 
     @Override
@@ -56,16 +44,5 @@ public class LlmClientFake implements LlmClient {
     public JsonObject chatTurn(java.util.List<java.util.Map<String, Object>> messages,
                               java.util.List<Tool> tools) {
         return com.jujin.freeway.commons.json.JsonUtils.parseObject("{}");
-    }
-
-    @Override
-    public JsonObject chatWithTools(
-        String systemPrompt,
-        String userMessage,
-        List<Tool> tools,
-        ToolExecutor executor,
-        int maxTurns
-    ) throws IOException, InterruptedException {
-        return toolsResponse;
     }
 }

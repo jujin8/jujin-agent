@@ -120,60 +120,6 @@ public class LlmClientDefault implements LlmClient {
         return call(buildBody(systemPrompt, userMessage));
     }
 
-    @Override
-    public JsonObject chatWithTools(
-        String systemPrompt,
-        String userMessage,
-        List<Tool> tools,
-        ToolExecutor executor,
-        int maxTurns
-    ) throws IOException, InterruptedException {
-        if (tools == null || tools.isEmpty()) return chatStructured(systemPrompt, userMessage);
-
-        List<Map<String, Object>> messages = new ArrayList<>();
-        messages.add(Map.of("role", "system", "content", systemPrompt));
-        messages.add(Map.of("role", "user", "content", userMessage));
-
-        for (int round = 0; round < maxTurns; round++) {
-            var body = buildBodyWithTools(messages, tools);
-            var resp = callRaw(body);
-            var toolCalls = extractToolCalls(resp);
-            if (toolCalls.isEmpty()) {
-                String content = resp.getString("content");
-                if (content != null && !content.isBlank()) {
-                    JsonObject r = parseJsonSafely(content);
-                    if (!r.isEmpty()) return r;
-                    return JsonUtils.parseObject("{\"" + REPLY_KEY + "\":" + JsonUtils.stringify(content) + "}");
-                }
-                break;
-            }
-            var asstMsg = new LinkedHashMap<String, Object>();
-            asstMsg.put("role", "assistant");
-            asstMsg.put("tool_calls", resp.raw().get("tool_calls"));
-            messages.add(asstMsg);
-            for (var tc : toolCalls) {
-                String result;
-                try {
-                    result = executor.execute(tc.name(), tc.args());
-                } catch (Exception e) {
-                    result = "Error: " + e.getMessage();
-                }
-                messages.add(Map.of("role", "tool", "tool_call_id", tc.id(), "content", result != null ? result : ""));
-            }
-        }
-        messages.add(Map.of("role", "user", "content",
-            "Now produce your final answer strictly as the valid JSON object required by "
-            + "the system prompt — no prose, no markdown, no code fences. Keep text fields "
-            + "in Chinese."));
-        var body = buildBodyWithTools(messages, null);
-        String content = callForContent(body);
-        JsonObject r = parseJsonSafely(content);
-        if (r.isEmpty() && !content.isBlank()) {
-            return JsonUtils.parseObject("{\"" + REPLY_KEY + "\":" + JsonUtils.stringify(content) + "}");
-        }
-        return r;
-    }
-
     /**
      * 单轮调用 —— 只做"这一轮模型要什么"，不执行工具、不循环。
      *

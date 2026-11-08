@@ -39,6 +39,16 @@ public final class ScheduleRunner {
     /** 心跳间隔：远小于僵尸判定阈值（默认 5 分钟），留足余量。 */
     static final long HEARTBEAT_SECONDS = 30;
 
+    /**
+     * 无人值守时**唯一**允许的写工具。
+     *
+     * <p>只放 {@code save_report}：定时任务的价值就是"到点跑完存下来"。
+     * 明确**不放** {@code schedule_create} / {@code schedule_cancel} ——
+     * 那会让模型在无人监督时给自己加任务，是自我放大回路；
+     * 也不放改自选、改画像、重算因子 —— 那些都有人在场的动作。
+     */
+    static final java.util.Set<String> UNATTENDED_WRITE_TOOLS = java.util.Set.of("save_report");
+
     private final ScheduleStore store;
     private final AccountStore accounts;
     private final AgentTurn agentTurn;
@@ -53,7 +63,11 @@ public final class ScheduleRunner {
                           AgentTurn agentTurn, TurnRunner turns, PreCondition preCondition) {
         this.store = store;
         this.accounts = accounts;
-        this.agentTurn = agentTurn;
+        // 派生一个**无人值守策略**的实例，而不是直接用注入的单例：
+        // 那个单例是交互式对话在用的 permissive()，复用它会让人不在场时
+        // 也能新建定时任务、改自选、改画像。
+        this.agentTurn = agentTurn.withApprovals(
+            com.jujin.agent.runtime.ApprovalPolicy.unattended(UNATTENDED_WRITE_TOOLS));
         this.turns = turns;
         this.preCondition = preCondition;
     }
@@ -109,7 +123,7 @@ public final class ScheduleRunner {
                     return r;
                 }
             };
-            var turn = turns.run(account.accountId(), sessionId, body, AgentTurn::isAwaiting);
+            var turn = turns.run(account.accountId(), sessionId, body, AgentTurn::awaitingTools);
             if (!turn.ok()) {
                 error = turn.error() == null ? "执行失败" : turn.error();
             } else {

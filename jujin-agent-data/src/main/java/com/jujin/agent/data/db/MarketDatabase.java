@@ -41,7 +41,7 @@ public final class MarketDatabase implements AutoCloseable {
     public MarketDatabase(Container container) {
         SymbolSource s = container.get(SymbolSource.class);
         PoolConfig config = PoolConfig.defaults(
-                MarketDailyStore.jdbcUrl(StoragePaths.DATA),
+                MarketDailyStore.jdbcUrl(StoragePaths.data()),
                 s.resolve(USERNAME),
                 s.resolve(PASSWORD))
             .withMaxSize(s.resolve(POOL_MAX_SIZE))

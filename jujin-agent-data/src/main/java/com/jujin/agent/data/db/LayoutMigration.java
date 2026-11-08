@@ -199,12 +199,12 @@ public final class LayoutMigration {
     private static String readCurrentAccount(Path privateRoot) {
         try {
             Path f = privateRoot.resolve(StoragePaths.ACCOUNTS_FILE);
-            if (!Files.isRegularFile(f)) return "local";
+            if (!Files.isRegularFile(f)) return com.jujin.agent.data.AccountContext.LOCAL_ID;
             var obj = com.jujin.freeway.commons.json.JsonUtils.parseObject(Files.readString(f));
             String cur = obj == null ? null : obj.getString("current");
-            return cur == null || cur.isBlank() ? "local" : cur;
+            return cur == null || cur.isBlank() ? com.jujin.agent.data.AccountContext.LOCAL_ID : cur;
         } catch (Exception e) {
-            return "local";
+            return com.jujin.agent.data.AccountContext.LOCAL_ID;
         }
     }
 

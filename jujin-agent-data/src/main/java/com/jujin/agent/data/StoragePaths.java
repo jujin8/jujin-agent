@@ -77,7 +77,7 @@ import java.nio.file.Path;
  * }</pre>
  * 静态工具类：
  * <pre>{@code
- * StoragePaths.ROOT.resolve(StoragePaths.RUNTIME_CHECKPOINT)
+ * StoragePaths.root().resolve(StoragePaths.RUNTIME_CHECKPOINT)
  * }</pre>
  *
  * @see <a href="file:../../../../../../../../../../../STORAGE.md">STORAGE.md</a>
@@ -96,7 +96,10 @@ public final class StoragePaths {
      * <p>只放**用户私有、不可重建**的东西：配置、账户库、产物、缓存、日志、运行时。
      * 实测 148M（去掉可轮转的 logs 只剩 21M）—— 所以"备份"只需要拷这一棵树。
      */
-    public static final Path ROOT = resolveHome();
+    private static volatile Path root = resolveHome();
+
+    /** 私有根（设计说明见上方注释）。 */
+    public static Path root() { return root; }
 
 
     /**
@@ -104,7 +107,10 @@ public final class StoragePaths {
      *
      * <p>与数据分离后，升级 = 换 `versions/<ver>` + 改 `current` 链接，数据不动。
      */
-    public static final Path APP = resolveApp();
+    private static volatile Path app = resolveApp();
+
+    /** 程序根（设计说明见上方注释）。 */
+    public static Path app() { return app; }
 
     /**
      * **公开数据目录** —— {@code $JJ_APP/data}（程序根下的 {@code data/}，与 {@code versions/} 平级）。
@@ -121,7 +127,42 @@ public final class StoragePaths {
      * <p>仍与私有根分开（实测 4.6G vs 152M）：账户库/产物要能整个备份，
      * 而这份"删了能重采"的数据不该进备份。
      */
-    public static final Path DATA = APP.resolve("data");
+    private static volatile Path data = app.resolve("data");
+
+    /** 公开数据根（设计说明见上方注释）。 */
+    public static Path data() { return data; }
+
+    /**
+     * 已安装的布局；{@code null} 表示还没探查过（用默认值）。
+     */
+    private static volatile StorageLayout installedLayout;
+
+    /**
+     * **一次性**安装探查结果 —— 启动引导的第 0 步，必须在建容器之前调。
+     *
+     * <p>为什么要有这个入口：三个根原本是 {@code static final}，在类初始化时按环境变量
+     * 求值一次，事后既改不了也说不清"为什么是这个目录"。探查（{@link DataRootProbe}）
+     * 需要读到真实文件系统才知道该用哪个根，而那不是静态初始化能做的事。
+     *
+     * <p><b>只允许安装一次</b>：第二次直接抛异常。否则"到底哪个根生效"会随调用顺序变化，
+     * 比出错更难查——这正是把决策收敛成单点要付出的代价，也是它的价值。
+     *
+     * @throws IllegalStateException 已经安装过
+     */
+    public static synchronized void install(StorageLayout layout) {
+        if (layout == null) throw new IllegalArgumentException("layout 不能为 null");
+        if (installedLayout != null) {
+            throw new IllegalStateException("StorageLayout 已安装过（" + installedLayout.describe()
+                + "），不允许重复安装为 " + layout.describe());
+        }
+        root = layout.home();
+        app = layout.app();
+        data = layout.data();
+        installedLayout = layout;
+    }
+
+    /** 已安装的布局；{@code null} = 未探查，使用默认值（测试/工具）。 */
+    public static StorageLayout layout() { return installedLayout; }
 
     /** 私有根环境变量名（备份/迁移/多实例/测试隔离都靠它）。 */
     public static final String ENV_HOME = "JJ_HOME";
@@ -176,7 +217,7 @@ public final class StoragePaths {
 
     /** 公开数据目录的 {@code resolve} 便捷入口（相对路径 → {@code $JJ_APP/data} 下）。 */
     public static Path dataPath(String relative) {
-        return DATA.resolve(relative);
+        return data().resolve(relative);
     }
 
     /**
@@ -187,7 +228,7 @@ public final class StoragePaths {
      * 完全看不出原因是"目录没建"。这个坑我们在账户库上踩过一次，不再踩第二次。
      */
     public static void ensureRoots() {
-        for (Path p : new Path[]{ROOT, APP, DATA}) {
+        for (Path p : new Path[]{root(), app(), data()}) {
             try {
                 java.nio.file.Files.createDirectories(p);
             } catch (java.io.IOException e) {
@@ -199,7 +240,7 @@ public final class StoragePaths {
 
     /** 公开库文件路径（**先建目录**，再返回）。 */
     public static Path dataDbFile(String name) {
-        Path file = DATA.resolve(name);
+        Path file = data().resolve(name);
         try {
             java.nio.file.Files.createDirectories(file.getParent());
         } catch (java.io.IOException e) {

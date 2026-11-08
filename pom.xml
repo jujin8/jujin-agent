@@ -81,7 +81,6 @@
              它是 agent 与 harness 之间的契约层，不得反向依赖领域模块 -->
         <module>jujin-agent-runtime</module>
         <module>jujin-agent-quant</module>
-        <module>jujin-agent-script</module>
         <module>jujin-agent-analyst</module>
         <module>jujin-agent-abilities</module>
         <module>jujin-agent-harness</module>
@@ -101,6 +100,51 @@
 
     <build>
         <plugins>
+            <!--
+              测试隔离 —— 把两个根钉进 target/。
+
+              为什么需要：StoragePaths 的默认私有根是 ~/.jujin-agent，跑一次
+              `mvn test` 就会往开发者真实家目录写 market/、accounts/ 之类的东西。
+              2026-11-08 实测：一次全量测试在 ~/.jujin-agent 下建出了 market/（544K）。
+
+              为什么不改测试代码：StoragePaths 读的是 System.getenv，测试里改不了
+              （同 JVM 内改环境变量不可行），且新写的测试仍然会忘。放在 Maven 层
+              一次性收口。
+
+              不设 JJ_DATA：公开数据根此时走 $APP/data（= target/test-app/data），
+              顺便让"构建目录下的 data/"这条路径在测试里也被真实走到。
+            -->
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-surefire-plugin</artifactId>
+                <configuration>
+                    <environmentVariables>
+                        <JJ_HOME>${project.build.directory}/test-home</JJ_HOME>
+                        <JJ_APP>${project.build.directory}/test-app</JJ_APP>
+                    </environmentVariables>
+                </configuration>
+            </plugin>
+            <!--
+              关掉继承来的 GPG 签名。
+
+              来源：freeway-parent:1.5.7 把 maven-gpg-plugin 绑在 verify 相位的
+              sign-artifacts 上，**无 profile 门控、无条件执行**。本工程是应用
+              （打可执行 jar），不向 Maven Central 发布，签名没有意义；而它的代价是
+              `mvn install` / `mvn verify` 必须带 -Dgpg.skip=true，否则因为没有 gpg
+              直接构建失败 —— 一个与业务无关、每次都要记得的外部依赖。
+
+              为什么在项目里覆盖而不是改父 pom：父 pom 是外部依赖（com.jujin8.freeway），
+              不该为了本地构建去 fork 它。
+
+              将来真要发版：把下面的 skip 改成 ${gpg.skip} 并把属性置 false 即可。
+            -->
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-gpg-plugin</artifactId>
+                <configuration>
+                    <skip>true</skip>
+                </configuration>
+            </plugin>
             <!--
               架构边界断言 —— 绑在 verify（打包前），而不是 test。
 
@@ -126,6 +170,25 @@
                             <executable>bash</executable>
                             <arguments>
                                 <argument>${project.basedir}/scripts/check-retired.sh</argument>
+                            </arguments>
+                            <workingDirectory>${project.basedir}</workingDirectory>
+                        </configuration>
+                    </execution>
+                    <!--
+                      模块依赖一致性 —— pom 声明与实际引用必须双向对齐。
+                      Maven 的传递依赖能让"没声明却能用"编译通过，两个方向的错误都能长期潜伏：
+                      用了没声明（上游一改就莫名其妙编译失败）、声明了没用（白拖依赖进打包）。
+                      实测抓到过 app 用 analyst 不声明、harness 声明 abilities 零引用、
+                      app 声明 cli 把 JLine 打进服务端 jar 三例。
+                    -->
+                    <execution>
+                        <id>check-deps</id>
+                        <phase>verify</phase>
+                        <goals><goal>exec</goal></goals>
+                        <configuration>
+                            <executable>bash</executable>
+                            <arguments>
+                                <argument>${project.basedir}/scripts/check-deps.sh</argument>
                             </arguments>
                             <workingDirectory>${project.basedir}</workingDirectory>
                         </configuration>

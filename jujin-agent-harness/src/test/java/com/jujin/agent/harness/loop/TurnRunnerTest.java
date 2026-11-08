@@ -66,7 +66,7 @@ class TurnRunnerTest {
         var store = store(dir);
         var runner = new TurnRunner(store, new SessionHub(store));
 
-        var result = runner.run(ACC, SID, ctx -> "报告已生成，要存档吗？", text -> true);
+        var result = runner.run(ACC, SID, ctx -> "报告已生成，要存档吗？", text -> java.util.List.of("save_report"));
 
         assertTrue(result.ok());
         assertTrue(result.awaitingUser());
@@ -83,7 +83,7 @@ class TurnRunnerTest {
         var store = store(dir);
         var runner = new TurnRunner(store, new SessionHub(store));
 
-        runner.run(ACC, SID, ctx -> "普通回答", text -> false);
+        runner.run(ACC, SID, ctx -> "普通回答", text -> java.util.List.of());
         assertEquals(SessionStore.TurnState.IDLE, store.turnState(ACC, SID));
     }
 
@@ -95,7 +95,7 @@ class TurnRunnerTest {
 
         var result = runner.run(ACC, SID, ctx -> {
             throw new IllegalStateException("失败");
-        }, text -> true);
+        }, text -> java.util.List.of("save_report"));
 
         assertFalse(result.ok());
         assertFalse(result.awaitingUser());
