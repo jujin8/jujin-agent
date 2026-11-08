@@ -542,12 +542,18 @@ public final class StoragePaths {
 
 
     /**
-     * 构建 K 线文件路径。
+     * 构建**旧版** K 线文件路径（{@code .bin}）。
+     *
+     * <p>⚠️ 生产已不读写这类文件：K 线真身在 {@code quote.db.bars}
+     * （见 {@code KlineStore}）。这个方法只服务于"定位/清理历史残留文件"的
+     * 迁移与诊断工具（如 {@code IndexKlineReimport} 备份旧指数文件）。
+     * 新代码不要用它。
+     *
      * <pre>{@code
      * StoragePaths.klineFile(appDir, "CN", "600519", "")
-     * // → ~/.jujin-agent/market/kline/CN/600519.bin    (日线)
+     * // → <root>/market/kline/CN/600519.bin    (日线)
      * StoragePaths.klineFile(appDir, "CN", "600519", "_W")
-     * // → ~/.jujin-agent/market/kline/CN/600519_W.bin  (周线)
+     * // → <root>/market/kline/CN/600519_W.bin  (周线)
      * }</pre>
      *
      * @param market 市场代码（CN | US | HK）

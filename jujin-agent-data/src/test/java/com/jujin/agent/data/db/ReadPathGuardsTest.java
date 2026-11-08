@@ -36,7 +36,7 @@ class ReadPathGuardsTest {
         var db = dbs(dir);
         db.bootstrapAll();
         var bars = new QuoteBars(db);
-        var store = new KlineStore(dir, new AdjFactorStore(bars), bars);
+        var store = new KlineStore(new AdjFactorStore(bars), bars);
 
         var day1 = LocalDate.of(2024, 1, 2);
         var day2 = LocalDate.of(2024, 1, 3);

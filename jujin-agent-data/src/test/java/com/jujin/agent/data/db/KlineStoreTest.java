@@ -8,7 +8,6 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 import java.math.BigDecimal;
-import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.LocalDate;
 import java.util.ArrayList;
@@ -151,18 +150,6 @@ class KlineStoreTest {
         // 现在靠主键里的 period 列，所以直接断言"日线仍为空"才是等价的行为断言
         assertEquals(0, store.recordCount(CODE, Market.CN, KlineStore.Period.DAILY),
             "写周/月线不得污染日线");
-    }
-
-    private Path cnFile() {
-        return tempDir.resolve(com.jujin.agent.data.StoragePaths.MARKET_KLINE).resolve("CN").resolve(CODE + ".bin");
-    }
-
-    private long fileSize() {
-        try {
-            return Files.size(cnFile());
-        } catch (Exception e) {
-            throw new RuntimeException(e);
-        }
     }
 
     @Test

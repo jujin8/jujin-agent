@@ -60,7 +60,7 @@ class FactorEngineGoldenTest {
         var bars = new QuoteBars(db(dir.resolve("quote.db")));
         out[0] = bars;
         var adj = new AdjFactorStore(bars);
-        var kline = new KlineStore(dir, adj, bars);
+        var kline = new KlineStore(adj, bars);
         var fundDb = db(dir.resolve("fundamental.db"));
         // 财报表由公开库迁移器建（与生产同一份 DDL），否则基本面因子全缺
         PublicDatabases.migrate(fundDb, com.jujin.agent.data.StoragePaths.DB_FUNDAMENTAL);

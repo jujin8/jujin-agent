@@ -90,6 +90,27 @@ if [ -n "$orchestration" ]; then
     fail=1
 fi
 
+# ── 2026-11-09 C4：公开库的表只许有一处 DDL ────────────────
+# `market_context` 曾有两处 DDL：db/schema/quote/V100__init.sql（真正执行）与
+# MarketDailyStore 里一对**从未被执行**的常量。两者说的还不一样（as_of TEXT vs DATE、
+# 数值列 NOT NULL vs 可空），且常量里描述的 daily_chunk 早已改名 daily_universe。
+# 同一张表两处 DDL 的危险在于：改对了那处、生效的是另一处。
+#
+# 注意**不用**"禁止一切内联建表"来实现：账户私有库（schedule/playbook/attribution…）
+# 的表本来就由各自 store 随用随建，那是另一套归属。这里只查"公开库 schema 里已经
+# 声明的表，是否又在 Java 里建了一遍"。
+for t in $(grep -rhoE 'CREATE TABLE IF NOT EXISTS [a-z_]+' \
+        jujin-agent-data/src/main/resources/db/schema/*/*.sql 2>/dev/null \
+        | awk '{print $NF}' | sort -u); do
+    dup=$(grep -rn --include='*.java' "CREATE TABLE IF NOT EXISTS $t" jujin-agent-*/src/main 2>/dev/null \
+        | grep -vE ':[0-9]+: *(\*|//)' || true)
+    if [ -n "$dup" ]; then
+        echo "❌ 公开库表 $t 在 Java 里又建了一次（schema 唯一来源是 db/schema/*/*.sql）:"
+        echo "$dup" | sed 's/^/   /'
+        fail=1
+    fi
+done
+
 # ── 2026-11-08 清理死代码（A4）─────────────────────────────
 # ModelTier / ModelTierPolicy：三档模型路由（FAST/DEEP/THINKING）写完后从未接线 ——
 # 全仓只有这两个文件互相引用，生产与测试都零调用。真正的档位选择在

@@ -72,27 +72,12 @@ public final class PrecomputedFactorStore {
     public static final int DATA_VERSION = 6;  // v6: 财报可用性改用真实公告日(NOTICE_DATE)优先, null回退估算 — 药明年报3-18 vs 估算4-30(提前43天)  // v5: TECH_INDICATORS 补全(2026-08-18 补跑 489万行, MACD/RSI/BOLL 99.9%), 技术因子从中性稀释变为真实参与  // 2026-08: 财报披露日模型(Q1 4-30/H1 8-31/Q3 10-31/年报次年4-30)替代固定+90天; v3=ROE按报告期年化; v4=营收/EPS一并年化(PS/DIVIDEND/REVENUE_SCALE/ASSET_TURNOVER), 消除披露日下Q1累计口径系统性偏差
 
     // ═══════════════════════════════════════════════════════════════
-    // DDL
+    // DDL —— 这里没有 DDL
     // ═══════════════════════════════════════════════════════════════
-
-    private static final String DDL_FACTORS = """
-        CREATE TABLE IF NOT EXISTS precomputed_factors (
-            code              VARCHAR(6)  NOT NULL,
-            as_of             DATE        NOT NULL,
-            factors_json      TEXT        NOT NULL,
-            available_count   INT         DEFAULT 0,
-            computed_at       TIMESTAMP   DEFAULT CURRENT_TIMESTAMP,
-            PRIMARY KEY (code, as_of)
-        )""";
-
-    private static final String DDL_TECH = """
-        CREATE TABLE IF NOT EXISTS tech_indicators (
-            code              VARCHAR(6)  NOT NULL,
-            as_of             DATE        NOT NULL,
-            indicators_json   TEXT        NOT NULL,
-            computed_at       TIMESTAMP   DEFAULT CURRENT_TIMESTAMP,
-            PRIMARY KEY (code, as_of)
-        )""";
+    // 建表权唯一归属 `db/schema/factor/V300__init.sql`（经 PublicDatabases 的
+    // `_migrations_public` 账本执行）。这里曾有一对 DDL_FACTORS / DDL_TECH 常量，
+    // 内容已经过时（缺 V300 后来加的 factor_count / caliber 列），却被 truncateTech
+    // 用来"重置后重建" —— 一次重置就把表结构降级了。删掉：schema 文件是唯一真相。
 
     // ═══════════════════════════════════════════════════════════════
     // SQL 常量
@@ -233,12 +218,14 @@ public final class PrecomputedFactorStore {
         }
     }
 
-    /** 清空技术指标表（CLI: pc-reset --tech）。 */
+    /**
+     * 清空技术指标表（CLI: pc-reset --tech）—— **只删行，不删表**。
+     *
+     * <p>旧实现 DROP 后按内联 DDL 重建：那份 DDL 缺 V300 后来加的 {@code caliber} 列，
+     * 于是"重置"顺手把表结构降级了。表结构归 {@code db/schema/factor}，这里不碰。
+     */
     public void truncateTech() {
-        db.execute("DROP TABLE IF EXISTS tech_indicators");
-        db.execute(DDL_TECH);
-        db.execute("CREATE INDEX IF NOT EXISTS idx_ti_asof ON tech_indicators(as_of)");
-        db.execute("CREATE INDEX IF NOT EXISTS idx_ti_code ON tech_indicators(code)");
+        db.execute("DELETE FROM tech_indicators");
         LOG.info("Truncated tech_indicators");
     }
 
@@ -318,11 +305,19 @@ public final class PrecomputedFactorStore {
     }
 
 
-    /** 清空所有预计算数据。删表重建。 */
+    /**
+     * 清空所有预计算数据 —— **只删行，不删表**。
+     *
+     * <p>旧实现 DROP 两张表就结束了，可是没有任何路径会把它们建回来：
+     * 建表权归 {@code db/schema/factor/V300__init.sql}，由 {@code _migrations_public}
+     * 记账，**已执行过的版本不会重跑**（重启也不会）。结果是一次
+     * {@code POST /api/precompute/reset} 之后，后续所有因子写入都撞
+     * "no such table: precomputed_factors" —— 运维动作把库变成了不可用状态。
+     */
     public void truncateAll() {
-        db.execute("DROP TABLE IF EXISTS precomputed_factors");
-        db.execute("DROP TABLE IF EXISTS tech_indicators");
-        LOG.info("Reset all precomputed tables");
+        db.execute("DELETE FROM precomputed_factors");
+        db.execute("DELETE FROM tech_indicators");
+        LOG.info("Reset all precomputed tables (rows cleared, schema kept)");
     }
 
     // ═══════════════════════════════════════════════════════════════

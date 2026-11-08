@@ -9,90 +9,49 @@ import com.jujin.freeway.ioc.annotation.Inject;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-import java.io.IOException;
 import java.math.BigDecimal;
-import java.nio.ByteBuffer;
-import java.nio.channels.FileChannel;
-import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.StandardOpenOption;
 import java.time.LocalDate;
 import java.util.ArrayList;
-import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import java.util.TreeMap;
 
 /**
- * Fixed-record binary K-line storage — one file per stock.
+ * K 线存储 —— **唯一实现在 SQLite**（{@code quote.db.bars}），一支股票一份行集。
  *
- * <h3>Format V2 (current, 56 bytes/record)</h3>
- * <pre>
- * Offset  Size   Type    Field
- * 0       4      int32   trade_date (epoch days since 1970-01-01)
- * 4       8      float64 open
- * 12      8      float64 high
- * 20      8      float64 low
- * 28      8      float64 close
- * 36      8      int64   volume
- * 44      8      float64 amount (成交额, 元)
- * 52      4      float32 _reserved
- * </pre>
+ * <h2>历史</h2>
+ * 2026-11-06 之前是"每股一个定长二进制文件"（{@code 600519.bin}，56 字节/记录）。
+ * 迁到 SQLite 后，旧的二进制读写、`.bin` 路径拼接、文件锁、V1/V2 记录长度探测
+ * 全部退场 —— 它们已经没有调用方，留着只会让后来人以为还有第二条读写路径。
+ * 磁盘上可能仍有历史 `.bin` 文件，但**系统不再读它们**；要清理用
+ * {@link StoragePaths#klineFile} 定位（只有迁移/清理工具会用到）。
  *
- * <h3>Format V1 (legacy, 44 bytes/record — migrated on first read)</h3>
- * Same layout without amount and reserved fields.
- *
- * <h3>Period suffix convention</h3>
- * <ul>
- *   <li>Daily:   {@code 600519.bin}</li>
- *   <li>Weekly:  {@code 600519_W.bin}</li>
- *   <li>Monthly: {@code 600519_M.bin}</li>
- * </ul>
- *
- * <p>No external dependencies — pure Java NIO.
- * Replaces the H2-based KLineRepository.
+ * <p>{@code bars} 主键是 {@code (code, period, is_index, d)}：周/月线与指数
+ * 各占独立行集，不再靠文件名后缀区分。
  */
 public final class KlineStore {
 
     private static final Logger LOG = LoggerFactory.getLogger(KlineStore.class);
 
-    /** Legacy format size (44 bytes) — OHLCV only, no amount. */
-    private static final int RECORD_SIZE_V1 = 44;
-    /** Current format size (56 bytes) — OHLCV + amount + reserved. */
-    public static final int RECORD_SIZE = 56;
-
-    /** K-line period, used as filename suffix. */
+    /** K 线周期 —— SQLite {@code bars.period} 的取值。 */
     public enum Period {
-        DAILY("", "D"),
-        WEEKLY("_W", "W"),
-        MONTHLY("_M", "M");
+        DAILY("D"),
+        WEEKLY("W"),
+        MONTHLY("M");
 
-        /** 旧 .bin 文件名后缀（只剩导入工具用）。 */
-        final String suffix;
-        /** SQLite `bars.period` 取值 —— 存储里的语义编码，不再是文件名后缀。 */
+        /** SQLite `bars.period` 取值 —— 存储里的语义编码（不再是文件名后缀）。 */
         final String code;
 
-        Period(String suffix, String code) { this.suffix = suffix; this.code = code; }
+        Period(String code) { this.code = code; }
 
         public String code() { return code; }
     }
 
-    /** 指数 K 线子目录 — 指数与股票严格分离，指数只作收益基准，不进交易宇宙。 */
-    public static final String INDEX_SUBDIR = "index";
-
-    private final Path baseDir;
     /** 复权因子存储（方案 A）：K 线存真实价，读取时按累计因子转前复权。 */
     private final AdjFactorStore adjFactorStore;
 
-    /** 同一 JVM 内按文件粒度的写锁 — 跨进程由 FileChannel.lock() 承担。 */
-    private final java.util.concurrent.ConcurrentHashMap<Path, Object> fileLocks =
-        new java.util.concurrent.ConcurrentHashMap<>();
-
-    /**
-     * 复权因子存储按引用注入 — 与写侧（TencentFq 适配器/回填）共享同一实例。
-     * 此前自建第二实例会使先读结果永久缓存，保存因子后仍按未复权读出（P0）。
-     */
-    /** SQLite 存储（quote.db.bars）—— 2026-11-06 起是唯一实现；.bin 只剩导入/诊断用途。 */
+    /** SQLite 存储（quote.db.bars）—— 唯一读写路径。 */
     private final QuoteBars bars;
 
     /**
@@ -102,7 +61,6 @@ public final class KlineStore {
      * 这条只为"不想搭一整套容器"的调用方留，语义与生产一致（同一个库、同一套 schema）。
      */
     public KlineStore(Path baseDir, AdjFactorStore adjFactorStore) {
-        this.baseDir = baseDir.resolve(StoragePaths.MARKET_KLINE);
         this.adjFactorStore = adjFactorStore;
         Path file = baseDir.resolve(StoragePaths.DB_QUOTE);
         try {
@@ -114,9 +72,7 @@ public final class KlineStore {
     }
 
     @Inject
-    public KlineStore(@Inject("dataDir") Path baseDir, AdjFactorStore adjFactorStore,
-                      QuoteBars bars) {
-        this.baseDir = baseDir.resolve(StoragePaths.MARKET_KLINE);
+    public KlineStore(AdjFactorStore adjFactorStore, QuoteBars bars) {
         this.adjFactorStore = adjFactorStore;
         this.bars = bars;
     }
@@ -183,88 +139,6 @@ public final class KlineStore {
         return List.copyOf(result);
     }
 
-    /** 旧二进制实现（保留仅为对照与 .bin 导入；生产路径不再调用）。 */
-    private List<KLineBar> queryLegacyBinary(String code, Market market, Period period,
-                                 LocalDate from, LocalDate to, boolean index, boolean raw) {
-        Path file = filePath(code, market, period, index);
-        if (!Files.exists(file)) return List.of();
-        try (var ch = FileChannel.open(file, StandardOpenOption.READ)) {
-            long size = ch.size();
-            if (size == 0) return List.of();
-
-            int recordSize = detectRecordSize(ch, size);
-            if (recordSize == 0) {
-                LOG.warn("Unrecognized K-line file format: {} (size={})", file, size);
-                return List.of();
-            }
-
-            int n = (int) (size / recordSize);
-            boolean isV1 = recordSize == RECORD_SIZE_V1;
-            int fromDays = (int) from.toEpochDay();
-            int toDays = (int) to.toEpochDay();
-
-            // 二分搜索起始记录（只读 4 字节日期）
-            int start = binarySearchFile(ch, n, recordSize, fromDays);
-            if (start < 0) start = -(start + 1);
-            if (start >= n) return List.of();
-
-            // 二分搜索结束记录（exclusive）
-            int end = binarySearchFile(ch, n, recordSize, toDays + 1);
-            if (end < 0) end = -(end + 1);
-            if (start >= end) return List.of();
-
-            // 只读取需要的字节范围
-            int count = end - start;
-            var buf = ByteBuffer.allocate(count * recordSize);
-            if (readFully(ch, buf, (long) start * recordSize) < count * recordSize) {
-                LOG.warn("K-line file truncated during read: {} (size={})", file, size);
-                return List.of();
-            }
-            buf.flip();
-
-            List<KLineBar> result = new ArrayList<>(count);
-            for (int i = 0; i < count; i++) {
-                int offset = i * recordSize;
-                LocalDate d = LocalDate.ofEpochDay(buf.getInt(offset));
-                BigDecimal amount;
-                if (isV1) {
-                    amount = BigDecimal.ZERO;
-                } else {
-                    amount = BigDecimal.valueOf(buf.getDouble(offset + 44));
-                }
-                result.add(new Bar(d,
-                    BigDecimal.valueOf(buf.getDouble(offset + 4)),
-                    BigDecimal.valueOf(buf.getDouble(offset + 12)),
-                    BigDecimal.valueOf(buf.getDouble(offset + 20)),
-                    BigDecimal.valueOf(buf.getDouble(offset + 28)),
-                    buf.getLong(offset + 36),
-                    amount));
-            }
-            // 方案 A：CN 普通股按累计复权因子转前复权（存储为真实价）
-            if (!raw && !index && market == Market.CN) {
-                result = adjForward(code, result);
-            }
-            return List.copyOf(result);
-        } catch (IOException e) {
-            LOG.warn("Failed to read kline for {}: {}", code, e.getMessage());
-            return List.of();
-        } catch (RuntimeException e) {
-            // 并发 truncate/收缩导致的 BufferUnderflowException 等 — 不向上抛，按"无数据"降级
-            LOG.warn("K-line file changed during read (concurrent writer?): {} — {}", file, e.toString());
-            return List.of();
-        }
-    }
-
-    /** 从 position 起读满 buf（FileChannel.read 不保证一次读满，需循环）。返回实际读入字节数。 */
-    private static int readFully(FileChannel ch, ByteBuffer buf, long position) throws IOException {
-        int total = 0;
-        while (buf.hasRemaining()) {
-            int n = ch.read(buf, position + total);
-            if (n < 0) break;
-            total += n;
-        }
-        return total;
-    }
 
     /** 真实价 → 前复权：adjPrice(t) = raw(t) × C(t)/C(最新)。无因子表则原样返回（向后兼容）。 */
     private List<KLineBar> adjForward(String code, List<KLineBar> raw) {
@@ -297,36 +171,12 @@ public final class KlineStore {
         return barsOrThrow().latest(code, market, period.code(), false);
     }
 
-    private Optional<LocalDate> latestDateLegacy(String code, Market market, Period period) {
-        Path file = filePath(code, market, period);
-        if (!Files.exists(file)) return Optional.empty();
-        try (var ch = FileChannel.open(file, StandardOpenOption.READ)) {
-            long size = ch.size();
-            int rs = detectRecordSize(ch, size);
-            if (rs == 0 || size == 0) return Optional.empty();
-            int n = (int) (size / rs);
-            var dateBuf = ByteBuffer.allocate(4);
-            if (ch.read(dateBuf, (long) (n - 1) * rs) < 4) return Optional.empty();
-            dateBuf.flip();
-            return Optional.of(LocalDate.ofEpochDay(dateBuf.getInt()));
-        } catch (IOException e) { return Optional.empty(); }
-    }
 
     /** 获取某股票 K 线记录数（仅读文件大小，不加载数据）。 */
     public int recordCount(String code, Market market, Period period) {
         return (int) barsOrThrow().count(code, market, period.code());
     }
 
-    private int recordCountLegacy(String code, Market market, Period period) {
-        Path file = filePath(code, market, period);
-        if (!Files.exists(file)) return 0;
-        try (var ch = FileChannel.open(file, StandardOpenOption.READ)) {
-            long size = ch.size();
-            int rs = detectRecordSize(ch, size);
-            if (rs == 0) return 0;
-            return (int) (size / rs);
-        } catch (IOException e) { return 0; }
-    }
 
     /** Get earliest date for a stock (default period = DAILY). */
     public Optional<LocalDate> earliestDate(String code, Market market, Period period) {
@@ -336,19 +186,6 @@ public final class KlineStore {
         return barsOrThrow().earliest(code, market, period.code(), false);
     }
 
-    private Optional<LocalDate> earliestDateLegacy(String code, Market market, Period period) {
-        Path file = filePath(code, market, period);
-        if (!Files.exists(file)) return Optional.empty();
-        try (var ch = FileChannel.open(file, StandardOpenOption.READ)) {
-            long size = ch.size();
-            int rs = detectRecordSize(ch, size);
-            if (rs == 0 || size == 0) return Optional.empty();
-            var buf = ByteBuffer.allocate(rs);
-            if (ch.read(buf) < rs) return Optional.empty();
-            buf.flip();
-            return Optional.of(LocalDate.ofEpochDay(buf.getInt(0)));
-        } catch (IOException e) { return Optional.empty(); }
-    }
 
     /**
      * 检测中间日期缺口（数据完整性）：相邻两个有数据日期之间缺失的交易日。
@@ -390,17 +227,10 @@ public final class KlineStore {
         return barsOrThrow().count(code, market, period.code());
     }
 
-    private long countLegacy(String code, Market market, Period period) {
-        Path file = filePath(code, market, period);
-        if (!Files.exists(file)) return 0;
-        try (var ch = FileChannel.open(file, StandardOpenOption.READ)) {
-            long size = ch.size();
-            int rs = detectRecordSize(ch, size);
-            return rs == 0 ? 0 : size / rs;
-        } catch (IOException e) { return 0; }
+    /** 指数 K 线根数（is_index=1）—— 指数与股票同表、不同行集。 */
+    public long countIndex(String code, Market market, Period period) {
+        return barsOrThrow().count(code, market, period.code(), true);
     }
-
-    // ── Write ───────────────────────────────────────────
 
     /** Upsert daily bars (default CN market). */
     public int upsert(List<? extends KLineBar> bars, String code) {
@@ -413,20 +243,16 @@ public final class KlineStore {
     }
 
     /**
-     * Upsert bars: merge with existing, deduplicate by date, write sorted.
-     * Always writes V2 (56-byte) format.
+     * 写入 K 线 —— 校验、单位归一后进 SQLite（主键去重，天然幂等）。
      *
-     * <p>Fast path: when all incoming bars are strictly newer than the file tail,
-     * append directly (O(new) instead of O(file)). Otherwise falls back to a
-     * full read-merge-rewrite (backfill / corrections / V1 migration).
-     * All writes are serialized per-file (JVM lock + FileChannel lock) so
-     * concurrent collectors/backfills cannot tear or lose data.
+     * <p>返回**合并后该 (code, period) 的总条数**，不是本次写入条数：
+     * 采集链按总数判断"这只票到底有多少根"，改成写入数会静默改变上游统计口径。
      */
     public int upsert(List<? extends KLineBar> bars, String code, Market market, Period period) {
         return upsert(bars, code, market, period, false);
     }
 
-    /** 写入指数 K 线（独立子目录，与股票文件互不干扰）。 */
+    /** 写入指数 K 线 —— 与股票是同一张表里的两组行（{@code is_index=1}），互不覆盖。 */
     public int upsertIndex(List<? extends KLineBar> bars, String code, Market market, Period period) {
         return upsert(bars, code, market, period, true);
     }
@@ -453,77 +279,6 @@ public final class KlineStore {
         barsOrThrow().upsert(normalized, code, market, period.code(), index);
         return (int) barsOrThrow().count(code, market, period.code(), index);
     }
-
-    /** 旧二进制实现（保留仅为 .bin 导入工具与对照测试）。 */
-    private int upsertLegacy(List<? extends KLineBar> bars, String code, Market market, Period period,
-                       boolean index) {
-        if (bars.isEmpty()) return 0;
-        Path file = filePath(code, market, period, index);
-        try {
-            Files.createDirectories(file.getParent());
-        } catch (IOException e) {
-            LOG.error("Failed to create kline dir for {}: {}", code, e.getMessage());
-            return 0;
-        }
-
-        Object jvmLock = fileLocks.computeIfAbsent(file, k -> new Object());
-        synchronized (jvmLock) {
-            // 跨进程锁 + 读写同一 channel，避免并发撕裂/丢数据
-            try (var ch = FileChannel.open(file, StandardOpenOption.CREATE,
-                    StandardOpenOption.READ, StandardOpenOption.WRITE);
-                 var lock = ch.lock()) {
-                long size = ch.size();
-                var incoming = dedupSorted(sanitize(bars, code, market,
-                    periodVolumeCap(index ? INDEX_MAX_VOLUME : (market == Market.CN ? CN_MAX_VOLUME : US_HK_MAX_VOLUME), period)));
-                if (incoming.isEmpty()) return 0;
-
-                if (size == 0) {
-                    // 新文件 — 直接写 V2
-                    var buf = ByteBuffer.allocate(incoming.size() * RECORD_SIZE);
-                    for (var b : incoming) writeRecord(buf, b, true);
-                    buf.flip();
-                    writeFully(ch, buf, 0);
-                    return incoming.size();
-                }
-
-                int rs = detectRecordSize(ch, size);
-                if (rs == 0) {
-                    // 无法识别的格式（含 616 歧义且内容无法判定）— 不覆盖，保护已有数据
-                    LOG.error("Refusing to write unrecognized kline format: {} (size={})", file, size);
-                    return 0;
-                }
-
-                int n = (int) (size / rs);
-                boolean isV1 = rs == RECORD_SIZE_V1;
-                LocalDate tailDate = readDateAt(ch, rs, n - 1);
-
-                var appended = incoming.stream()
-                    .filter(b -> b.date().isAfter(tailDate))
-                    .toList();
-
-                if (appended.size() == incoming.size() && !isV1) {
-                    // 快路径：全部为尾部新增 — 直接追加，O(new)
-                    var buf = ByteBuffer.allocate(appended.size() * RECORD_SIZE);
-                    for (var b : appended) writeRecord(buf, b, true);
-                    buf.flip();
-                    writeFully(ch, buf, size);
-                    return n + appended.size();
-                }
-
-                // 慢路径：回填/覆盖/迁移 — 读全部 + 合并 + 重写 V2
-                var existing = readAll(ch, n, rs);
-                var merged = new TreeMap<LocalDate, KLineBar>();
-                for (var b : existing) merged.put(b.date(), b);
-                for (var b : incoming) merged.put(b.date(), b);
-                return writeAll(ch, merged.values());
-            } catch (IOException e) {
-                LOG.error("Failed to write kline for {}: {}", code, e.getMessage(), e);
-                return 0;
-            }
-        }
-    }
-
-    /** 按日期排序 + 去重（同日期保留传入列表中靠后的）。 */
 
     /**
      * 把成交量统一成「手」。
@@ -557,6 +312,7 @@ public final class KlineStore {
         return out;
     }
 
+    /** 按日期排序 + 去重（同日期保留传入列表中靠后的）。 */
     private static List<KLineBar> dedupSorted(List<? extends KLineBar> bars) {
         var map = new TreeMap<LocalDate, KLineBar>();
         for (var b : bars) map.put(b.date(), b);
@@ -631,157 +387,4 @@ public final class KlineStore {
     }
 
     /** 读取第 index 条记录的 4 字节日期（index 从 0 起）。 */
-    private static LocalDate readDateAt(FileChannel ch, int recordSize, int index) throws IOException {
-        var dateBuf = ByteBuffer.allocate(4);
-        ch.read(dateBuf, (long) index * recordSize);
-        dateBuf.flip();
-        return LocalDate.ofEpochDay(dateBuf.getInt());
-    }
-
-    /** 读全部记录为 KLineBar 列表（V1/V2 兼容解析）。调用方需持有文件锁。 */
-    private static List<KLineBar> readAll(FileChannel ch, int n, int recordSize) throws IOException {
-        var buf = ByteBuffer.allocate(n * recordSize);
-        readFully(ch, buf, 0);
-        buf.flip();
-        boolean isV1 = recordSize == RECORD_SIZE_V1;
-        var result = new ArrayList<KLineBar>(n);
-        for (int i = 0; i < n; i++) {
-            int offset = i * recordSize;
-            LocalDate d = LocalDate.ofEpochDay(buf.getInt(offset));
-            BigDecimal amount;
-            if (isV1) {
-                amount = BigDecimal.ZERO;
-            } else {
-                amount = BigDecimal.valueOf(buf.getDouble(offset + 44));
-            }
-            result.add(new Bar(d,
-                BigDecimal.valueOf(buf.getDouble(offset + 4)),
-                BigDecimal.valueOf(buf.getDouble(offset + 12)),
-                BigDecimal.valueOf(buf.getDouble(offset + 20)),
-                BigDecimal.valueOf(buf.getDouble(offset + 28)),
-                buf.getLong(offset + 36),
-                amount));
-        }
-        return List.copyOf(result);
-    }
-
-    /**
-     * 全量重写（TRUNCATE 语义），返回写入条数。调用方需持有文件锁。
-     *
-     * <p>为什么不用 tmp+rename 原子替换：跨进程互斥依赖 FileChannel.lock（按 inode），
-     * rename 替换后锁指向已分离的旧 inode，另一进程获得的是新 inode 的无锁访问 —
-     * 锁协议失效。保持同一 inode 的 truncate+write 是正确的；此处补 force()
-     * 把崩溃窗口从"任意半截"缩小到"截断与写之间"（同目录同 inode，数据可重建）。
-     */
-    private static int writeAll(FileChannel ch, Collection<KLineBar> bars) throws IOException {
-        var buf = ByteBuffer.allocate(bars.size() * RECORD_SIZE);
-        for (var b : bars) writeRecord(buf, b, true);
-        buf.flip();
-        ch.truncate(0);
-        writeFully(ch, buf, 0);
-        ch.force(true);  // fsync — 慢路径（回填/迁移/纠错）可接受代价
-        return bars.size();
-    }
-
-    /** 从 position 起写满 buf（FileChannel.write 不保证一次写完，需循环）。 */
-    private static void writeFully(FileChannel ch, ByteBuffer buf, long position) throws IOException {
-        while (buf.hasRemaining()) {
-            int written = ch.write(buf, position);
-            if (written <= 0) break;
-            position += written;
-        }
-    }
-
-    // ── Migration ───────────────────────────────────────
-
-    // ── Internal ────────────────────────────────────────
-
-    /** Resolve file path with period suffix. Period.DAILY → no suffix. */
-    public Path filePath(String code, Market market, Period period) {
-        return filePath(code, market, period, false);
-    }
-
-    /** Resolve file path — index=true 时进入指数子目录。 */
-    public Path filePath(String code, Market market, Period period, boolean index) {
-        return baseDir.resolve(market.name())
-            .resolve(index ? INDEX_SUBDIR : "")
-            .resolve(code + period.suffix + ".bin");
-    }
-
-    /**
-     * Detect record size from file size. Returns 0 if unrecognized.
-     *
-     * <p>44 与 56 的最小公倍数为 616 —— 尺寸同时被两者整除（616 的倍数）时无法仅凭
-     * 尺寸区分 V1/V2，此时按文件内容判别：V1 记录间距 44、V2 间距 56，读取候选
-     * 日期偏移，验证哪种间距构成"合法升序日期序列"（见 {@link #disambiguate}）。
-     * 两种假设都无法成立时返回 0（拒绝读写，保护数据）。
-     */
-    private static int detectRecordSize(FileChannel ch, long fileSize) throws IOException {
-        boolean v2 = fileSize % RECORD_SIZE == 0;
-        boolean v1 = fileSize % RECORD_SIZE_V1 == 0;
-        if (v2 && !v1) return RECORD_SIZE;
-        if (v1 && !v2) return RECORD_SIZE_V1;
-        if (v1 && v2) return disambiguate(ch, fileSize);  // 616 倍数歧义 — 按内容判定
-        return 0;
-    }
-
-    /**
-     * 616 倍数歧义判定：V1 记录间距 44B、V2 间距 56B。
-     * 各取 4 个候选日期偏移，能构成"合法日期区间内的严格升序"者为真；
-     * 两者皆真/皆假 → 返回 0（保守拒绝，防止混写损坏数据）。
-     */
-    private static int disambiguate(FileChannel ch, long fileSize) throws IOException {
-        boolean v1ok = plausibleDates(ch, fileSize, new int[] {0, 44, 88, 132});
-        boolean v2ok = plausibleDates(ch, fileSize, new int[] {0, 56, 112, 168});
-        if (v1ok != v2ok) return v1ok ? RECORD_SIZE_V1 : RECORD_SIZE;
-        return 0;
-    }
-
-    /** 校验给定偏移处是否是一串合法升序的 epoch-day 日期。 */
-    private static boolean plausibleDates(FileChannel ch, long fileSize, int[] offsets) throws IOException {
-        int prev = -1;
-        for (int off : offsets) {
-            if ((long) off + 4 > fileSize) return false;
-            var dateBuf = ByteBuffer.allocate(4);
-            if (ch.read(dateBuf, off) < 4) return false;
-            dateBuf.flip();
-            int days = dateBuf.getInt();
-            // 合法日期区间：1970-01-01(0) ~ 2200-01-01(83997)，且严格升序
-            if (days <= prev || days < 0 || days > 100_000) return false;
-            prev = days;
-        }
-        return true;
-    }
-
-    /**
-     * 文件内二分搜索：在已打开的 FileChannel 上随机读取 4 字节日期做搜索。
-     * 只读取 log₂(n) 次 × 4 字节，不加载全文件。
-     */
-    private static int binarySearchFile(FileChannel ch, int n, int recordSize, int targetDays) throws IOException {
-        int lo = 0, hi = n - 1;
-        var dateBuf = ByteBuffer.allocate(4);
-        while (lo <= hi) {
-            int mid = (lo + hi) >>> 1;
-            dateBuf.clear();
-            ch.read(dateBuf, (long) mid * recordSize);
-            dateBuf.flip();
-            int midDays = dateBuf.getInt();
-            if (midDays < targetDays) lo = mid + 1;
-            else if (midDays > targetDays) hi = mid - 1;
-            else return mid;
-        }
-        return -(lo + 1);
-    }
-
-    private static void writeRecord(ByteBuffer buf, KLineBar b, boolean includeAmount) {
-        buf.putInt((int) b.date().toEpochDay());
-        buf.putDouble(b.open().doubleValue());
-        buf.putDouble(b.high().doubleValue());
-        buf.putDouble(b.low().doubleValue());
-        buf.putDouble(b.close().doubleValue());
-        buf.putLong(b.volume());
-        buf.putDouble(includeAmount ? b.amount().doubleValue() : 0.0);
-        buf.putFloat(0f); // reserved
-    }
-
 }

@@ -135,17 +135,18 @@ public final class MarketDataHandlers {
             var gaps = repo.detectGaps(identity.code(), identity.market(),
                 com.jujin.agent.data.db.KlineStore.Period.DAILY, gapTolerance);
             long bars = repo.count(identity);
-            // 指数代码走 index 子目录（普通路径 count=0 时回退探测，避免误报 bars:0）
-            boolean indexPath = bars == 0 && java.nio.file.Files.exists(
-                repo.filePath(code, identity.market(),
-                    com.jujin.agent.data.db.KlineStore.Period.DAILY, true));
+            // 指数与股票是 bars 表里的两组行（is_index 区分），不再是 index/ 子目录下的文件。
+            // 普通行集 0 根时再探指数行集，避免把"确实是指数代码"误报成 bars:0。
+            boolean indexPath = bars == 0 && repo.countIndex(code, identity.market(),
+                com.jujin.agent.data.db.KlineStore.Period.DAILY) > 0;
             ctx.sendJson(200, Map.of("code", code,
                 "bars", bars,
                 "indexPath", indexPath,
                 "gapTolerance", gapTolerance,
                 "gapDays", gaps.size(),
                 "gaps", gaps.stream().limit(20).map(LocalDate::toString).toList(),
-                "storePath", StoragePaths.dataPath(StoragePaths.MARKET_KLINE).toString()));
+                // 行情真身在 quote.db（此前报的是 .bin 目录，那目录早已不写）
+                "storePath", StoragePaths.dataPath(StoragePaths.DB_QUOTE).toString()));
         }
     }
 

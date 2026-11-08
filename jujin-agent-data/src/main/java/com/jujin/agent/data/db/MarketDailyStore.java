@@ -26,25 +26,20 @@ import java.util.TreeMap;
 import java.util.zip.CRC32;
 
 /**
- * 市场每日快照存储 — 独立 H2 数据库 {@code store/market.mv.db}。
+ * 市场每日快照存储 —— 落在**公开快照库**（命名库 {@code market}，其文件即
+ * {@code quote.db}；见 {@link #jdbcUrl}）。
  *
- * <p>回测热数据专用库，与业务主库（{@code store/fundamentals.mv.db}，含因子
- * 预计算表）物理隔离：独立的连接池、独立的页面缓存、独立的 compact 周期。
- * 回测期间高频读取的是本库的小文件（约 300MB），不会被因子预计算的大量
- * 写入污染页面缓存。
+ * <h3>现在存什么</h3>
+ * 价格只有一份真身在 {@code bars}（{@link QuoteBars}）。本类只负责
+ * **靠滚动窗口算出来的派生标记**：ST / 可交易 / 流动性（表 {@code daily_universe}），
+ * 以及择时上下文（表 {@code market_context}）。回测按日读时把两者与 bars 合并成一行。
  *
- * <h3>存储设计：按交易日打包（chunk）而非逐行</h3>
- * <p>逐行 H2 表（6.87M 行 = 每股票每交易日一行）在 MVStore 中写入放大严重
- * （实测 2.3GB 库增量写入到 13GB 仍未完成），且单日全市场查询要跨越整个库的
- * 页面。本库把"一个交易日的全市场快照"打包成一个 BLOB：
- * <ul>
- *   <li>行数 = 交易日数（约 1350 行），不是 6.87M 行</li>
- *   <li>单日读取 = 一次主键查询 + 一个 300KB 二进制解码（毫秒级）</li>
- *   <li>写入 = 每日一个 MERGE，MVStore 页面整洁，compact 极快</li>
- *   <li>解码后的行同时服务价格/停牌/成交量/涨跌停判断，替代回测对 K 线文件的零散读取</li>
- * </ul>
+ * <p>历史上这里存的是"一日一个 BLOB（daily_chunk）"—— 与 bars 重复存了一份行情，
+ * 且 H2 MVStore 增量写入放大严重。2026-11-06 改型后 chunk 表退役，
+ * 下面的 {@code encode}/{@code decode} 只是**旧载荷格式的编解码**，当前只有测试在用；
+ * 生产读写一律走 SQLite 表。
  *
- * <h3>Chunk 二进制格式（V1）</h3>
+ * <h3>旧 Chunk 二进制格式（V1，仅供解码历史载荷参考）</h3>
  * <pre>
  * Header:
  *   0    3  byte[]  magic "JDC"
@@ -63,7 +58,7 @@ import java.util.zip.CRC32;
  *   +0   4  int32   crc32 (整段数据含 header)
  * </pre>
 
- * <h2>所有权：单日全市场快照 chunk 写入（key = as_of + code），属**公开库**（market.db）</h2>
+ * <h2>所有权：单日全市场快照（key = as_of + code），属**公开库**</h2>
  * 公开数据每天由采集/预计算链路补，所以它**不是只读**。真正的约束是三条：
  * <ol>
  *   <li><b>写者白名单</b>：只有采集链路（`DataCollector` / 适配器 / `SectorCollector` /
@@ -93,25 +88,13 @@ public final class MarketDailyStore {
     public static final int SCHEMA_VERSION = 1;
 
     // ── DDL ────────────────────────────────────────────────────────
-
-    private static final String DDL_CHUNK = """
-        CREATE TABLE IF NOT EXISTS daily_chunk (
-            as_of         DATE        NOT NULL PRIMARY KEY,
-            row_count     INT         NOT NULL DEFAULT 0,
-            payload       VARBINARY   NOT NULL,
-            computed_at   TIMESTAMP   DEFAULT CURRENT_TIMESTAMP
-        )""";
-
-    private static final String DDL_MARKET = """
-        CREATE TABLE IF NOT EXISTS market_context (
-            as_of               DATE    NOT NULL PRIMARY KEY,
-            timing_score        DOUBLE DEFAULT 50,
-            drawdown_60d        DOUBLE DEFAULT 0,
-            trend_regime        INT    DEFAULT 1,
-            benchmark_change    DOUBLE DEFAULT 0,
-            sector_heat_json    TEXT,
-            computed_at         TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-        )""";
+    // **这里不写 DDL**：建表权唯一归属 `db/schema/quote/V100__init.sql`
+    //（经 PublicDatabases 的 `_migrations_public` 账本执行）。
+    //
+    // 曾有一对 DDL_CHUNK / DDL_MARKET 常量，从没被执行过 —— 却和 schema 文件说着
+    // 不同的话（`as_of DATE` vs `TEXT`、数值列可空 vs NOT NULL），还描述了一张
+    // 早已改名 daily_universe 的表。同一张表两处 DDL = 改对一处、生效的是另一处，
+    // 所以直接删掉：schema 文件是唯一真相。
 
     private final Database db;
 

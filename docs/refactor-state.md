@@ -10,7 +10,7 @@
 | 项 | 值 |
 |---|---|
 | 模块数 | 8（`runtime / data / quant / analyst / abilities / harness / app / cli`） |
-| 测试 | **964 个，`mvn -o verify` BUILD SUCCESS** |
+| 测试 | **966 个，`mvn -o verify` BUILD SUCCESS** |
 | 架构断言 | `scripts/check-retired.sh`（退场符号 + 依赖方向）、`scripts/check-deps.sh`（pom 声明 ↔ 实际引用）——都绑在 `verify` |
 | 成品 jar | `jujin-agent-app/target/jujin-agent.jar` 19.1 MB；TUI `jujin-agent-cli-0.1.12.jar` 1.7 MB |
 
@@ -127,16 +127,65 @@
   `AnalysisModule.java` 搬到 `QuantWiring.java` —— 否则断言拦下的是搬家。
 - 顺带修正：能力池注释写"= 10 个"，实际（含 automation）11。
 
+### C4：存储收尾（2026-11-09）
+
+| 子项 | 结果 |
+|---|---|
+| `market_context` 两处 DDL | Java 里那份是**从未执行过的死常量**（`DDL_CHUNK`/`DDL_MARKET`），删掉；schema 文件成为唯一来源 |
+| `KlineStore` 的 `.bin` | 整套旧二进制读写（约 350 行）+ `filePath`/`Period.suffix`/文件锁/格式探测全部删除 —— 全是**没有调用方的私有死代码** |
+| 同类的第三处（顺带） | `PrecomputedFactorStore` 也有过时内联 DDL，且 `truncateAll()` **真在用它** |
+
+- **`market_context` 的真相**：`MarketDailyStore.jdbcUrl()` 指向的就是 `quote.db`，
+  建表权在 `db/schema/quote/V100__init.sql`（`as_of TEXT`）。Java 里那对常量既不执行，
+  又说着不同的话（`DATE`、数值列可空），还描述着早已改名的 `daily_chunk` —— 直接删。
+- **`KlineStore` 787 → 390 行**。删的全是死代码：`queryLegacyBinary` / `upsertLegacy` /
+  各 `*Legacy` 计数与日期 / 记录长度探测 / 二分 / 读满 / 写记录。`filePath` 的两个调用点
+  各有正解：`DataStats` 的 `indexPath` 改为查库（新增 `countIndex`，`is_index` 列），
+  `IndexKlineReimport`（迁移工具）改用 `StoragePaths.klineFile`。
+- **顺带发现一个真 bug**：`PrecomputedFactorStore.truncateAll()` 把两张表 DROP 掉却
+  不重建 —— 迁移账本已记过 V300，重启也不会重跑，于是 `POST /api/precompute/reset`
+  之后所有因子写入都撞 `no such table: precomputed_factors`。`truncateTech()` 则按
+  **过时内联 DDL** 重建（丢掉 V300 后来的 `caliber` 列）。都改成 `DELETE FROM`。
+  新增 `PrecomputedFactorStoreResetTest` 两条断言：重置后表还能写、列一个不少
+  （改之前先跑过，两条都是红的）。
+- 新增守护：`check-retired.sh` 遍历 `db/schema/*/*.sql` 里声明的表，
+  **这些表不得在 Java 里再建一次**（账户私有库的表由各 store 自建，不在此列）。
+  反向验证：给 `bars` 写一份内联 DDL → 立刻红。
+
+**`market_context` 没有改 schema，也没有迁移数据**：两份 DDL 里被执行的一直是
+schema 那份，改的只是"另一份不存在了"。所以不需要数据快照。
+
+**真实数据只读核对**（`/Users/dzb/Desktop/jujin-agent/data`，`sqlite3 -readonly`）：
+
+| 检查 | 结果 |
+|---|---|
+| `market_context` 的 `sqlite_master.sql` | 正是 schema 那份（`as_of TEXT NOT NULL PRIMARY KEY`），Java 常量从未生效 |
+| `market_context` 数据 | 1172 行，`typeof(as_of)=text`（`2026-11-06`） |
+| `factor.db` 列 | `tech_indicators` 有 `caliber`、`precomputed_factors` 有 `factor_count`/`caliber`（旧内联 DDL 缺这些列） |
+| `quote.db` 读路径 | `600519` 日线 2877 根；`000906` 指数行 4814 根（⇒ `indexPath` 仍为 true，与旧文件探测语义一致） |
+
+<details><summary>未跑的部分</summary>
+没有跑"真实数据诊断 + 回测"：诊断会真的调用外部 LLM（花钱、外发数据），
+回测会写 outputs 与评分缓存。这一轮**没有改 schema、没有动数据路径**，且 966 个测试
+里含金样本（41 个因子值）与管线装配，故先停在只读核对；要跑请明确说一声。
+</details>
+
 ---
 
 ## 2. 剩余
 
-| 项 | 内容 | 风险 |
-|---|---|---|
-| **C4** | 存储收尾：`market_context` 两处 DDL（schema `as_of TEXT` vs Java 内联 `DATE`）、`KlineStore` 9 处 `.bin` 残留 | **高**（唯一动 schema 与数据路径，单独一轮验收） |
+无。A 批 / B 批 / C1–C6 / D1 全部收口。
 
-C4 现在只需动 `StorageWiring`（数据根与各库）与 `KlineStore`，其余装配与它无关。
-单独一轮：先做数据快照/备份，再改 schema，再全量 verify + 用真实数据跑一次诊断与回测。
+<details>
+<summary>刻意<b>不</b>动的遗留（再来人别当漏网之鱼）</summary>
+
+- `ScoringSignalProvider.dataFingerprint()` 仍按 `market/kline/**` 的**文件 mtime**算评分缓存
+  版本键（`.bin` 目录、`adj`、`index`）。这是**评分缓存版本键**，属高危区：改输入 =
+  缓存整体失效 = 回测结果漂移。要让指纹跟随 SQLite 必须单独一轮验收。
+- `AdjFactorStore` 的 `@Deprecated` 文件模式构造器仍被大量测试使用（测试/工具专用）。
+- `MarketDailyStore.encode`/`decode`（旧 chunk 载荷编解码）只剩测试在用，
+  生产读写走 `daily_universe` + `bars`；保留作历史载荷格式参考。
+</details>
 
 ---
 
