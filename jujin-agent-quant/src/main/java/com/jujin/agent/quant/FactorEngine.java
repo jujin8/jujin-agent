@@ -1,7 +1,6 @@
 package com.jujin.agent.quant;
 
 import com.jujin.agent.data.KLineBar;
-import com.jujin.agent.data.Market;
 import com.jujin.agent.data.StockIdentity;
 import com.jujin.agent.data.FundamentalsRefreshService;
 import com.jujin.agent.data.DatedLine;
@@ -57,23 +56,11 @@ public final class FactorEngine {
 
     private static final Logger LOG = LoggerFactory.getLogger(FactorEngine.class);
 
-    /** 限制并发 H2 查询数（连接池很小，VT 太多会撑爆）。 */
-    private static final java.util.concurrent.Semaphore H2_QUOTA = new java.util.concurrent.Semaphore(
-        Math.max(2, Runtime.getRuntime().availableProcessors()));
-
     /** 所有因子计算需要的最大 K 线根数。新增指标需更多数据时更新此值即可。 */
     static final int MAX_REQUIRED_BARS = 250;  // roadmapStage 需要最多
 
-    /** 从 MAX_REQUIRED_BARS 推导的日历日回看窗口。250 交易日 ≈ 365 日历日。 */
-    private static final int LOOKBACK_CALENDAR_DAYS = MAX_REQUIRED_BARS * 2;  // 500天，含周末假日余量
-
-    private final KlineStore klineStore;
-    private final FinDataStore finDataStore;
-    private final FundamentalsRefreshService fundamentalsRefreshService;
-    private final AdjFactorStore adjFactorStore;
-    private final ConsensusCache consensusCache;
-    private final MarginCache marginCache;
-    private final ValuationCache valuationCache;
+    /** 取数层：K 线/财报/三路缓存/真实价的读取与降级全部在 {@link FactorDataLoader}。 */
+    private final FactorDataLoader data;
 
     @Inject
     public FactorEngine(KlineStore klineStore,
@@ -83,13 +70,8 @@ public final class FactorEngine {
                         ConsensusCache consensusCache,
                         MarginCache marginCache,
                         ValuationCache valuationCache) {
-        this.klineStore = klineStore;
-        this.finDataStore = finDataStore;
-        this.fundamentalsRefreshService = fundamentalsRefreshService;
-        this.adjFactorStore = adjFactorStore;
-        this.consensusCache = consensusCache;
-        this.marginCache = marginCache;
-        this.valuationCache = valuationCache;
+        this.data = new FactorDataLoader(klineStore, finDataStore, fundamentalsRefreshService,
+            adjFactorStore, consensusCache, marginCache, valuationCache);
     }
 
     /**
@@ -99,121 +81,13 @@ public final class FactorEngine {
      * 共享同一实例 — 全局 volatile 下 A 的 finally setCacheOnly(false) 会把 B 的补算
      * 切回非缓存模式，B 可能触发 FundamentalsRefreshService.ensureFresh 网络调用，
      * 破坏"回测零网络"契约。compute 在调用线程内同步执行，ThreadLocal 语义安全。
+     * 标志本体在 {@link FactorDataLoader}（取数层）里。
      */
-    private final ThreadLocal<Boolean> cacheOnlyLocal = ThreadLocal.withInitial(() -> Boolean.FALSE);
-    public void setCacheOnly(boolean v) { cacheOnlyLocal.set(v); }
+    public void setCacheOnly(boolean v) { data.setCacheOnly(v); }
 
     /** 算某股票在 asOf 时点的全部客观因子强度。 */
     public StockFactors compute(StockIdentity stock, LocalDate asOf) {
-        var bars = klineStore.query(stock.code(), Market.CN, KlineStore.Period.DAILY,
-            asOf.minusDays(LOOKBACK_CALENDAR_DAYS), asOf);
-        var fundLines = finDataStore.queryHistory(stock.code(), asOf, 90, 16);
-        // cacheOnly 契约：预计算/回测补算只用本地缓存，不发网络请求
-        if (!cacheOnlyLocal.get()) fundamentalsRefreshService.ensureFresh(stock.code());
-
-        WindowStats stats = null;
-        double[] closeArr = null, highArr = null, lowArr = null, volArr = null;
-        long[] dayArr = null;
-        if (bars != null && !bars.isEmpty()) {
-            int m = bars.size();
-            closeArr = new double[m]; highArr = new double[m]; lowArr = new double[m]; volArr = new double[m];
-            dayArr = new long[m];
-            for (int i = 0; i < m; i++) {
-                var b = bars.get(i);
-                closeArr[i] = b.close().doubleValue();
-                highArr[i] = b.high().doubleValue();
-                lowArr[i] = b.low().doubleValue();
-                volArr[i] = b.volume();
-                dayArr[i] = b.date().toEpochDay();
-            }
-            // 量能股本口径对齐（送转前后股数口径不一，见 rescaleVolumeToSplit）
-            volArr = rescaleVolumeToSplit(stock.code(), volArr, dayArr, m, asOf);
-            stats = scan(closeArr, highArr, lowArr, volArr, m);
-        }
-        // 一致预期 / 两融：单股路径直接读本地缓存（预计算路径由 computeBatch 批量预加载）
-        var consensusSnaps = consensusCache.querySnapshots(stock.code(), asOf);
-        var marginRows = marginCache.query(stock.code(), asOf);
-        var valuationRows = valuationCache.query(stock.code(), asOf);
-        return computeWithData(stock, asOf, stats, closeArr, highArr, lowArr, volArr, dayArr,
-            rawCloseAt(stock.code(), asOf.minusDays(LOOKBACK_CALENDAR_DAYS), asOf),
-            parseFundLines(fundLines), consensusSnaps, marginRows, valuationRows);
-    }
-
-    /**
-     * 送转跳变判定比：单次除权因子跳变超 15% 视为股数变动（10送1.5 及以上）。
-     * 纯现金分红（A 股股息率极少超 10%）不动 —— 多数股票恒返回原数组，无影响。
-     */
-    private static final double SPLIT_JUMP_RATIO = 1.15;
-
-    /**
-     * 把窗口内量能缩放到 asOf 日股本口径。
-     *
-     * <p>背景：K 线前复权只缩放 OHLC，volume 恒为当时股数口径；送股/转增后股数
-     * 翻倍，VOLUME/ACCUMULATION/放量类因子会看到虚假放量突破。纯现金分红不改股数，
-     * 不参与缩放。实现：从复权变化点还原单次跳变比，只对送转级跳变之后 bar 之前
-     * 的量能按累计送转比放大。无送转返回原数组（零分配、零浮点扰动）。
-     *
-     * @param code      股票代码
-     * @param vol       窗口量能（与 dayEpochs 对齐，会被原地修改或整体返回）
-     * @param dayEpochs bar 日期（epoch day，升序）
-     * @param n         有效长度
-     * @param asOf      诊断基准日（只考虑 ≤asOf 的跳变）
-     * @return 缩放后的量能（无送转时返回原数组）
-     */
-    private double[] rescaleVolumeToSplit(String code, double[] vol, long[] dayEpochs, int n,
-                                          LocalDate asOf) {
-        final java.util.List<AdjFactorStore.FactorPoint> pts;
-        try {
-            pts = adjFactorStore.points(code);
-        } catch (Exception e) {
-            return vol;
-        }
-        if (pts.isEmpty()) return vol;
-        // 收集 ≤asOf 的送转跳变（日期升序）：单次比 = 相邻累计因子之比（首点对 1.0）
-        var jumpDates = new java.util.ArrayList<LocalDate>();
-        var jumpRatios = new java.util.ArrayList<Double>();
-        double prev = 1.0;
-        for (var p : pts) {
-            double cum = p.factor();
-            if (cum <= 0) continue;
-            double r = prev > 0 ? cum / prev : 1.0;
-            prev = cum;
-            if (r > SPLIT_JUMP_RATIO && !p.date().isAfter(asOf)) {
-                jumpDates.add(p.date());
-                jumpRatios.add(r);
-            }
-        }
-        if (jumpDates.isEmpty()) return vol;
-        var out = vol.clone();
-        for (int i = 0; i < n; i++) {
-            LocalDate d = LocalDate.ofEpochDay(dayEpochs[i]);
-            double scale = 1.0;
-            for (int j = 0; j < jumpDates.size(); j++) {
-                if (jumpDates.get(j).isAfter(d)) scale *= jumpRatios.get(j);
-            }
-            if (scale != 1.0) out[i] = vol[i] * scale;
-        }
-        return out;
-    }
-
-    /**
-     * asOf 日真实收盘（未复权，供估值类因子）。
-     *
-     * <p>复权口径说明：前复权以最新价为基准，历史 asOf 点的 adj 价会被其后每次
-     * 分红改写；PE/PB/PS/股息用 adj 价 ÷ 报表值会引入未来股本信息（拆股后历史
-     * PE 系统性偏低）。估值必须用当日真实价。缺失回退 adj（行为不变）。
-     */
-    private double rawCloseAt(String code, LocalDate from, LocalDate asOf) {
-        try {
-            var rawBars = klineStore.queryRaw(code, Market.CN, KlineStore.Period.DAILY, from, asOf);
-            if (rawBars == null || rawBars.isEmpty()) return Double.NaN;
-            var last = rawBars.get(rawBars.size() - 1);
-            if (last.date().isAfter(asOf)) return Double.NaN;
-            double v = last.close().doubleValue();
-            return v > 0 ? v : Double.NaN;
-        } catch (Exception e) {
-            return Double.NaN;
-        }
+        return computeWithData(stock, asOf, data.loadWindow(stock, asOf));
     }
 
     /**
@@ -251,8 +125,7 @@ public final class FactorEngine {
         String code = stock.code();
         LocalDate last = dates.get(dates.size() - 1);
 
-        var allBars = klineStore.query(code, Market.CN, KlineStore.Period.DAILY,
-            dates.get(0).minusDays(LOOKBACK_CALENDAR_DAYS), last);
+        var allBars = data.queryBars(code, dates.get(0), last);
         if (allBars == null || allBars.isEmpty()) return Map.of();
 
         return computeBatch(stock, dates, fundLines, allBars, consensus, margin, valuation);
@@ -273,8 +146,7 @@ public final class FactorEngine {
         LocalDate last = dates.get(dates.size() - 1);
 
         // 1. 一次性加载全量 K 线（回看=MAX_REQUIRED_BARS×2 日历日，保证所有指标有足够数据）
-        var allBars = klineStore.query(code, Market.CN, KlineStore.Period.DAILY,
-            first.minusDays(LOOKBACK_CALENDAR_DAYS), last);
+        var allBars = data.queryBars(code, first, last);
         if (allBars == null || allBars.isEmpty()) return Map.of();
 
         return computeBatch(stock, dates, fundLines, allBars);
@@ -310,82 +182,25 @@ public final class FactorEngine {
         // 检查 K 线是否足够各指标计算，不足时打一次日志
         checkInsufficientBars(code, allBars.size());
 
-        // 基本面：优先使用外部传入的预加载数据，避免并发查 H2
-        List<String> allFundLines = fundLines;
-        if (allFundLines == null) {
-            try {
-                H2_QUOTA.acquire();
-                allFundLines = finDataStore.queryHistory(code, last, 90, 32);
-            } catch (InterruptedException e) {
-                Thread.currentThread().interrupt();
-                return Map.of();
-            } finally {
-                H2_QUOTA.release();
-            }
-        }
+        // 基本面：优先使用外部传入的预加载数据（JSON 行 → FundLine，每股票一次解析）；
+        // null 时由取数层从 H2 加载并解析（含并发配额）
+        List<FundLine> parsedFunds = fundLines == null ? null : parseFundLines(fundLines);
 
-        // 把基本面预解析为 FundLine 对象列表（每股票一次 JSON 解析，逐日二分截断复用）
-        var parsedFunds = parseFundLines(allFundLines);
-
-        // 一致预期 / 两融：null 时从本地缓存加载（全市场预计算由调用方批量预加载传入）
-        if (consensus == null) consensus = consensusCache.querySnapshots(code, last);
-        if (margin == null) margin = marginCache.query(code, last);
-        if (valuation == null) valuation = valuationCache.query(code, last);
-
-        // 一次转 double[]（BigDecimal → double，因子计算快 5-10 倍；每股票一次）
-        int m = allBars.size();
-        double[] closeArr = new double[m], highArr = new double[m], lowArr = new double[m];
-        double[] volArr = new double[m];
-        for (int i = 0; i < m; i++) {
-            var b = allBars.get(i);
-            closeArr[i] = b.close().doubleValue();
-            highArr[i] = b.high().doubleValue();
-            lowArr[i] = b.low().doubleValue();
-            volArr[i] = b.volume();
-        }
-
-        // 真实价窗口（估值类因子用，与 adj 窗口同范围；缺失则逐日回退 adj）
-        List<KLineBar> allRawBars = null;
-        try {
-            allRawBars = klineStore.queryRaw(code, Market.CN, KlineStore.Period.DAILY,
-                dates.get(0).minusDays(LOOKBACK_CALENDAR_DAYS), last);
-        } catch (Exception e) {
-            LOG.debug("queryRaw failed for {}: {}", code, e.getMessage());
-        }
+        // 一次 IO：基本面 + 三路缓存 + 真实价窗口都交给取数层（逐日在内存切片）
+        var range = data.preloadRange(stock, dates.get(0), last, allBars, parsedFunds,
+            consensus, margin, valuation);
+        // null = 等待 H2 配额时被中断（取数层已恢复中断标志）
+        if (range == null) return Map.of();
 
         // 逐日计算（内存操作，无 IO）
         Map<LocalDate, StockFactors> results = new HashMap<>();
         for (LocalDate d : dates) {
             try {
-                // 截至 d 日的 bar 数（二分，避免未来信息）
-                int n = filterBarsUpToIndex(allBars, d);
-                if (n == 0) continue;
+                // 截至 d 日的窗口（二分截断，无未来信息）；当日无 K 线时跳过
+                var w = data.windowAt(range, d);
+                if (w.stats() == null) continue;
 
-                long[] daySlice = new long[n];
-                for (int i = 0; i < n; i++) daySlice[i] = allBars.get(i).date().toEpochDay();
-
-                // 量能股本口径对齐（逐日拷贝后缩放，共享数组不动）
-                double[] volSlice = Arrays.copyOf(volArr, n);
-                volSlice = rescaleVolumeToSplit(code, volSlice, daySlice, n, d);
-
-                // 一次扫描窗口统计（全部 K 线因子共享，替代逐因子重复扫描）
-                WindowStats stats = scan(closeArr, highArr, lowArr, volSlice, n);
-
-                // 当日真实收盘（估值用；缺失回退 adj）
-                double rawClose = Double.NaN;
-                if (allRawBars != null && !allRawBars.isEmpty()) {
-                    int rn = filterBarsUpToIndex(allRawBars, d);
-                    if (rn > 0) {
-                        var rb = allRawBars.get(rn - 1);
-                        double v = rb.close().doubleValue();
-                        if (v > 0) rawClose = v;
-                    }
-                }
-                // 过滤到 d 日可用的基本面（考虑 90 天发布延迟，内存二分截断，无 JSON 解析）
-                List<FundLine> fundLinesAsOf = fundLinesUpTo(parsedFunds, d, 90);
-
-                var sf = computeWithData(stock, d, stats, closeArr, highArr, lowArr, volSlice,
-                    daySlice, rawClose, fundLinesAsOf, consensus, margin, valuation);
+                var sf = computeWithData(stock, d, w);
                 if (sf.available() >= 3) {
                     results.put(d, sf);
                 }
@@ -411,20 +226,20 @@ public final class FactorEngine {
      * <p>只计算策略因子（动量/估值/质量/成长/情绪/资金流等）。
      * 技术指标（MACD/RSI/KDJ/Bollinger）由 {@link TechPrecomputeService} 独立计算。
      *
-     * @param s            截至 asOf 的窗口统计（一次扫描共享，K 线为空时为 null）
-     * @param close/high/low/vol 全量 K 线数组（与 s.n 配合取序列，供形态检测因子使用）
-     * @param newsAsOf     预加载新闻截断到 asOf 的内容列表，null 时回退 newsCache 实时查询
-     * @param fundFlowAsOf 预加载资金流截断到 asOf 的内容列表，null 时回退 fundFlowCache 实时查询
-     * @param consensus    预加载的一致预期快照（逐日采集），null 时回退 consensusCache 实时查询
-     * @param margin       预加载的融资融券明细（逐日采集），null 时回退 marginCache 实时查询
+     * @param w 截至 asOf 的窗口输入（K 线数组 + 窗口统计 + 真实价 + 三路缓存），
+     *          由 {@link FactorDataLoader} 一次取齐；{@code w.stats() == null} 表示该日无 K 线
      */
     private StockFactors computeWithData(StockIdentity stock, LocalDate asOf,
-                                         WindowStats s, double[] close, double[] high,
-                                         double[] low, double[] vol, long[] days, double rawClose,
-                                         List<FundLine> fundLines,
-                                         List<ConsensusCache.Snapshot> consensus,
-                                         List<MarginCache.MarginRecord> margin,
-                                         List<ValuationCache.ValuationRecord> valuation) {
+                                         FactorDataLoader.Window w) {
+        WindowStats s = w.stats();
+        double[] close = w.close(), high = w.high(), low = w.low(), vol = w.volume();
+        long[] days = w.days();
+        double rawClose = w.rawClose();
+        List<FundLine> fundLines = w.funds();
+        List<ConsensusCache.Snapshot> consensus = w.consensus();
+        List<MarginCache.MarginRecord> margin = w.margin();
+        List<ValuationCache.ValuationRecord> valuation = w.valuation();
+
         Map<Factor, Double> f = new EnumMap<>(Factor.class);
         String code = stock.code();
 
@@ -841,13 +656,6 @@ public final class FactorEngine {
 
 
 
-    /** 相对强度基准 — 中证500（000905，全市场代表），index 子目录。 */
-    private static final String REL_MOMENTUM_BENCHMARK = "000905";
-
-    /** 市场 120 日动量缓存: asOf → 基准收益（批次内确定，预计算冻结生效时一次性计算）。 */
-    private final java.util.concurrent.ConcurrentHashMap<LocalDate, Double> benchmarkMomentumCache =
-        new java.util.concurrent.ConcurrentHashMap<>();
-
     /**
      * 相对强度因子: 个股120日收益 − 市场(000905)120日收益。
      * 消除"大盘普涨段的绝对动量虚高"与"市场转弱期的逆势追高" —
@@ -860,51 +668,14 @@ public final class FactorEngine {
         return clamp((rel + 0.3) / (0.5 + 0.3) * 100);
     }
 
-    /** 基准指数截至 asOf 的 120 日收益（缓存 per 交易日；失败不缓存，下次重算）。 */
+    /** 基准指数截至 asOf 的 120 日收益（缓存 per 交易日；失败不缓存，下次重算）——取数在 loader。 */
     private double benchmarkMomentum(LocalDate asOf) {
-        Double hit = benchmarkMomentumCache.get(asOf);
-        if (hit != null) return hit;
-        double v;
-        try {
-            var bars = klineStore.queryIndex(REL_MOMENTUM_BENCHMARK, Market.CN,
-                KlineStore.Period.DAILY, asOf.minusDays(400), asOf);
-            // 与个股腿 WindowStats.close120 同窗：close[n-1]/close[n-120]，
-            // 旧实现取 121 档前的价，多算一天、系统性偏置相对动量。
-            if (bars.size() < 120) return 0.0;
-            double p0 = bars.get(bars.size() - 120).close().doubleValue();
-            double p1 = bars.get(bars.size() - 1).close().doubleValue();
-            v = p0 > 0 ? p1 / p0 - 1 : 0.0;
-        } catch (Exception e) {
-            return 0.0;
-        }
-        benchmarkMomentumCache.put(asOf, v);
-        return v;
+        return data.benchmarkMomentum(asOf);
     }
 
-    /** 基准指数日收益表（缓存 per 交易日，近 90 日）— ANOMALY 逆常性对齐用。 */
-    private final java.util.concurrent.ConcurrentHashMap<LocalDate, Map<LocalDate, Double>>
-        benchReturnCache = new java.util.concurrent.ConcurrentHashMap<>();
-
+    /** 基准指数日收益表（缓存 per 交易日，近 90 日）— ANOMALY 逆常性对齐用，取数在 loader。 */
     private Map<LocalDate, Double> benchmarkDailyReturns(LocalDate asOf) {
-        var hit = benchReturnCache.get(asOf);
-        if (hit != null) return hit;
-        Map<LocalDate, Double> m;
-        try {
-            var bars = klineStore.queryIndex(REL_MOMENTUM_BENCHMARK, Market.CN,
-                KlineStore.Period.DAILY, asOf.minusDays(90), asOf);
-            m = new java.util.HashMap<LocalDate, Double>(bars.size());
-            for (int i = 1; i < bars.size(); i++) {
-                double p0 = bars.get(i - 1).close().doubleValue();
-                if (p0 > 0) m.put(bars.get(i).date(), bars.get(i).close().doubleValue() / p0 - 1);
-            }
-            m = Map.copyOf(m);
-        } catch (Exception e) {
-            return Map.of();
-        }
-        // 空表同样不缓存（指数缺数时 ANOMALY 应随补采恢复，而非永久归零）
-        if (m.isEmpty()) return m;
-        benchReturnCache.put(asOf, m);
-        return m;
+        return data.benchmarkDailyReturns(asOf);
     }
 
 
