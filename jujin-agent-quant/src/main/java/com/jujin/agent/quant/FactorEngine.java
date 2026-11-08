@@ -3,7 +3,6 @@ package com.jujin.agent.quant;
 import com.jujin.agent.data.KLineBar;
 import com.jujin.agent.data.StockIdentity;
 import com.jujin.agent.data.FundamentalsRefreshService;
-import com.jujin.agent.data.DatedLine;
 import com.jujin.agent.data.db.AdjFactorStore;
 import com.jujin.agent.data.db.FinDataStore;
 import com.jujin.agent.data.db.KlineStore;
@@ -17,7 +16,6 @@ import org.slf4j.LoggerFactory;
 
 import java.time.LocalDate;
 import java.util.*;
-import java.util.stream.Collectors;
 
 /**
  * 客观因子引擎 — 从本地缓存一次性算出 {@link StockFactors}(各因子 0-100 强度)。
@@ -49,7 +47,6 @@ import java.util.stream.Collectors;
  *
  * <p>Freeway 约定: 构造函数 {@code @Inject}, 全部经 IoC 装配, 不手动 new。
  */
-import com.jujin.agent.quant.FactorMath.WindowStats;
 import static com.jujin.agent.quant.FactorMath.*;
 
 public final class FactorEngine {
@@ -231,424 +228,28 @@ public final class FactorEngine {
      */
     private StockFactors computeWithData(StockIdentity stock, LocalDate asOf,
                                          FactorDataLoader.Window w) {
-        WindowStats s = w.stats();
-        double[] close = w.close(), high = w.high(), low = w.low(), vol = w.volume();
-        long[] days = w.days();
-        double rawClose = w.rawClose();
-        List<FundLine> fundLines = w.funds();
-        List<ConsensusCache.Snapshot> consensus = w.consensus();
-        List<MarginCache.MarginRecord> margin = w.margin();
-        List<ValuationCache.ValuationRecord> valuation = w.valuation();
-
         Map<Factor, Double> f = new EnumMap<>(Factor.class);
-        String code = stock.code();
+        var ctx = new FactorContext(w, asOf, data, f);
 
-        if (s != null && s.close > 0) {
-            // 估值用真实价：s.close 是前复权价（含 asOf 之后分红的未来信息，
-            // 历史 asOf 点的 adj 价会被事后改写）；动量/形态类继续用前复权。
-            // raw 缺失时回退 adj（行为不变）。
-            double price = rawClose > 0 ? rawClose : s.close;
-            if (s.n >= 120) {
-                f.put(Factor.MOMENTUM, momentumIntensity(s));
-                f.put(Factor.REL_MOMENTUM, relMomentumIntensity(s, asOf));
-                f.put(Factor.PRICE52W, price52wIntensity(s));
-            }
-            if (s.n >= 20) {
-                f.put(Factor.VOLUME, volumeIntensity(s));
-            }
-            if (s.n >= 120) {
-                f.put(Factor.REVERSAL, reversalIntensity(momentumRaw(s)));
-            }
-            if (s.n >= 60) {
-                f.put(Factor.ACCUMULATION, accumulationIntensity(s));
-            }
-            if (s.n >= 250) {
-                f.put(Factor.ROADMAP, roadmapStage(s));
-                f.put(Factor.HORIZON_DIST, horizonDistance(s));
-                f.put(Factor.WAVE_POSITION, wavePosition(s, bullRelax(asOf)));
-            }
-            if (s.n >= 120) {
-                f.put(Factor.EFFECTIVE_VOLUME, effectiveVolume(s, close));
-                f.put(Factor.CONSOL_ZONE, consolidationZone(s, close));
-            }
-            if (s.n >= 120) {
-                // 艾古形态三件套（2026-10-20 量化方案）：基座 → 阴出 → 阳现。
-                // 供 aigu-base 等"形态还原"门控使用；现行 aigu 门控不读这三个因子。
-                var pm = com.jujin.agent.quant.AiguPatternMetrics.structure(close, high, low, vol, s.n);
-                f.put(Factor.AIGU_BASE, com.jujin.agent.quant.AiguPatternMetrics.baseScore(pm.base()));
-                f.put(Factor.AIGU_BEAR, com.jujin.agent.quant.AiguPatternMetrics.bearScore(pm.bear()));
-                f.put(Factor.AIGU_STRIKE, com.jujin.agent.quant.AiguPatternMetrics.strikeScore(pm.strike()));
-                // 缩量回调腿（逆击分的回调部分单独量化）— 供"强势回调续涨"门控作必要条件
-                var pmPull = com.jujin.agent.quant.AiguPatternMetrics.pullback(close, vol, s.n);
-                f.put(Factor.AIGU_PULLBACK, com.jujin.agent.quant.AiguPatternMetrics.pullbackScore(pmPull));
-            }
-            if (s.n >= 60) {
-                f.put(Factor.VOLUME_STRUCTURE, volumeStructure(s, vol));
-            }
-            if (s.n >= 60) {
-                f.put(Factor.PATTERN_123, pattern123Intensity(close, vol, s.n));
-                f.put(Factor.ANOMALY, anomalyIntensity(s, close, low, days,
-                    benchmarkDailyReturns(asOf)));
-            }
-            if (s.n >= 20) {
-                f.put(Factor.COUNTER_STRIKE, counterStrikeIntensity(close, high, vol, s.n));
-                f.put(Factor.BEAR_STRIKE, bearStrikeIntensity(s, close, high, vol));
-                f.put(Factor.VOL_PRICE_DIR, volPriceDirection(s));
-                f.put(Factor.VOL_UNIFORM, volumeUniformity(s));
-                f.put(Factor.BIDIR_DIVERGE, bidirDivergence(close, vol, s.n));
-                f.put(Factor.SELLER_OVERHANG, sellerOverhang(s, close, high, vol));
-                f.put(Factor.MOMENTUM_CLIMAX, momentumClimax(close, vol, s.n));
-            }
-            boolean latestLossMaking = latestHasLoss(fundLines);
-            Double ttmEps = ttmEpsFromFundLines(fundLines);
-            if (!latestLossMaking && ttmEps != null && ttmEps > 0) {
-                double ttmPe = price / ttmEps;
-                f.put(Factor.PE, peIntensity(ttmPe));
-                // 合成 PEG = TTM PE / 最新季净利增速（GARP 核心，全历史可用、无前视）
-                // 仅 G>0 时计算：负增长已由 EPS_GROWTH(0.20) 强惩罚，PEG 专注
-                // 衡量"成长股的估值合理性"，避免变成二元信号（实测 G≤0→100 占 60%）
-                Double growthPct = fundLines != null && !fundLines.isEmpty()
-                    && fundLines.get(fundLines.size() - 1).fund() != null
-                    ? fundLines.get(fundLines.size() - 1).fund().netProfitYoy()
-                    : null;
-                if (growthPct != null && growthPct > 0) {
-                    double peg = ttmPe / growthPct;
-                    f.put(Factor.PEG, clamp(peg / 3.0 * 100));
-                }
-            }
-            computeFundamentals(fundLines, price, f);
-
-            // 一致预期因子（数据层已预加载；内部按 asOf 截断，无前视）
-            computeConsensus(consensus, margin, price, asOf, f);
-
-            // 估值历史分位（东财日频 PE 序列，仅用 ≤ asOf 的窗口）
-            computeValuationPercentile(valuation, price, f);
-        }
-
-        // 交互因子
-        if (f.containsKey(Factor.CASH_QUALITY) && f.containsKey(Factor.ROE)) {
-            f.put(Factor.TRUE_PROFIT, Math.min(f.get(Factor.CASH_QUALITY), f.get(Factor.ROE)));
-        }
-        if (s != null && s.n >= 120) {
-            double m20 = momentumRaw20(s);
-            double m60 = momentumRaw60(s);
-            // 带宽 ±0.3（原 ±0.2，强势日 43% 饱和在 100）
-            f.put(Factor.MOMENTUM_ACCEL, clamp((m20 - m60 + 0.3) / 0.6 * 100));
+        // 计算顺序 = 枚举声明顺序：个别因子依赖前面已产出的值（如 TRUE_PROFIT 读
+        // CASH_QUALITY / ROE），因此不要改成并行或按分类分组。
+        for (Factor factor : Factor.values()) {
+            Double v = factor.calc().calc(ctx);
+            if (v != null) f.put(factor, v);
         }
         return StockFactors.of(f);
     }
 
 
-    // ═══════════════════════════════════════════════════
-    // WindowStats — 一次扫描产出全部 K 线窗口中间量
-    // ═══════════════════════════════════════════════════
-
-    /**
-     * 截至某日的 K 线窗口统计 —— 一次倒序扫描 [n-250, n) 产出全部窗口中间量，
-     * 供各 K 线因子共享。替代旧的逐因子重复窗口扫描（约 80 次 → 1 次/天/股）。
-     *
-     * <p>所有字段与原逐因子实现逐一对齐（公式不变，仅合并数据来源）：
-     * <ul>
-     *   <li>close* = 窗口起点收盘（动量/趋势用）</li>
-     *   <li>hi* / lo* = 窗口内 high/low 极值；hiClose250/loClose250 = 250 日 close 极值</li>
-     *   <li>vol* = 窗口内成交量总和；volSq20 = 20 日量平方和（CV 用）</li>
-     *   <li>vwap60 = 60 日量加权均价；volAbove120 = 120 日内 high&gt;close 的量总和</li>
-     *   <li>ema250 = 250 日 EMA（正序递推）；upDays5 = 近 5 日收涨天数</li>
-     * </ul>
-     */
 
 
 
 
 
 
-    // ═══════════════════════════════════════════════════
-    // 基本面: PB/ROE/毛利/净利/负债/流动 + PS + 股息 + 成长 + 稳定性
-    // ═══════════════════════════════════════════════════
-
-    private void computeFundamentals(List<FundLine> lines, double price,
-                                      Map<Factor, Double> f) {
-        if (lines == null || lines.isEmpty()) return;
-
-        // 最新一期基本面快照（已预解析，不再重复 parseFund）
-        FundLine latestLine = lines.get(lines.size() - 1);
-        Fund latest = latestLine.fund();
-        // 负净资产闸门: 资不抵债则所有盈利/估值因子归零
-        boolean insolvent = latest != null
-            && latest.totalEquity != null && latest.totalEquity <= 0;
-        if (latest != null) {
-
-            if (latest.bps != null && latest.bps > 0) {
-                f.put(Factor.PB, insolvent ? 0 : pbIntensity(price / latest.bps));
-            }
-            f.put(Factor.ROE, insolvent ? 0 : (latest.roe != null
-                    ? pctIntensity(annualizeRoe(latestLine.reportDate(), latest.roe), 40) : null));
-            if (latest.grossMargin != null) f.put(Factor.GROSS_MARGIN, insolvent ? 0 : pctIntensity(latest.grossMargin, 60));
-            if (latest.netMargin != null) f.put(Factor.NET_MARGIN, insolvent ? 0 : pctIntensity(latest.netMargin, 40));
-            if (latest.debtRatio != null) f.put(Factor.DEBT, insolvent ? 0 : pctIntensity(latest.debtRatio, 100));
-            if (latest.currentRatio != null) f.put(Factor.CURRENT_RATIO, insolvent ? 0 : pctIntensity(latest.currentRatio, 3));
-
-            // PS 市销率: shares=netProfit/EPS → PS=price/(revenue/shares)
-            // 注意: revenue 为累计口径, 需年化后再算 (Q1 下不年化 PS 会虚高 4 倍)
-            if (!insolvent
-                    && latest.revenue != null && latest.revenue > 0
-                    && latest.netProfit != null && latest.netProfit > 0
-                    && latest.eps != null && latest.eps > 0) {
-                double shares = latest.netProfit / latest.eps;
-                double revenuePerShare = annualizeCumulative(latestLine.reportDate(), latest.revenue) / shares;
-                if (revenuePerShare > 0) {
-                    double ps = price / revenuePerShare;
-                    f.put(Factor.PS, psIntensity(ps));
-                }
-            }
-
-            // 股息率: 年报 EPS × 30% 估算每股股息（A股平均分红率）
-            // 仅对企业有持续盈利的股票生效; EPS≤0 的不参与
-            // 注意: EPS 为累计口径, 需年化 (Q1 下不年化股息率会虚低 4 倍)
-            if (latest.eps != null && latest.eps > 0
-                    && latest.netProfit != null && latest.netProfit > 0
-                    && price > 0) {
-                double estDividend = annualizeCumulative(latestLine.reportDate(), latest.eps) * 0.30;
-                double yield = estDividend / price * 100;
-                f.put(Factor.DIVIDEND, pctIntensity(yield, 5)); // 5%=满分
-            }
-        }
-
-        // 成长: 匹配同季 (mm-dd) 做 YoY
-        if (insolvent) zeroOut(f, Factor.EPS_GROWTH, Factor.REV_GROWTH, Factor.STABILITY,
-            Factor.REVENUE_SCALE,
-            Factor.TRUE_PROFIT, Factor.CASH_QUALITY,
-            Factor.ACCUMULATION, Factor.ROADMAP);
-        else {
-            computeGrowth(lines, f);
-            computeStability(lines, f);
-
-            // 规模因子 + 深度质量因子（12字段补全后新增）
-            // 注意: revenue 为累计口径, 年化后再做规模/周转 (Q1 下不年化规模分会被砍到 1/4)
-            if (latest != null) {
-                Double annualRevenue = latest.revenue != null && latest.revenue > 0
-                        ? annualizeCumulative(latestLine.reportDate(), latest.revenue) : null;
-                if (annualRevenue != null) {
-                    f.put(Factor.REVENUE_SCALE, scaleIntensity(annualRevenue));
-                }
-                // 深度质量: 从 JSON 提取 balance sheet + cash flow 字段（仅最新一期，每日一次解析可接受）
-                String latestJson = latestLine.rawJson();
-                computeDeepQuality(latestJson, annualRevenue, latest.netProfit, latest.eps, f);
-            }
-        }
-    }
-
-
-    /** 现金质量 / 资产周转率 / 权益乘数 / ROA（依赖 balance sheet + cash flow）。 */
-    private void computeDeepQuality(String json, Double revenue, Double netProfit,
-                                     Double eps, Map<Factor, Double> f) {
-        try {
-            var o = com.jujin.freeway.commons.json.JsonUtils.parseObject(json);
-            // 总资产 / 归母权益（优先 API 直接值，无则用 bps 推导）
-            Double ta = dbl(o, "totalAssets");
-            Double te = dbl(o, "totalEquity");
-            // 每股经营现金流
-            Double ocfs = dbl(o, "opCashFlowPerShare");
-
-            // Asset turnover = revenue / totalAssets
-            if (ta != null && ta > 0 && revenue != null && revenue > 0) {
-                double turnover = revenue / ta;
-                f.put(Factor.ASSET_TURNOVER, clamp(turnover / 3.0 * 100));
-            }
-            // Cash quality = opCashFlowPerShare / eps
-            if (ocfs != null && eps != null && eps > 0) {
-                double cq = ocfs / eps;
-                // 带宽 [0,2]（原 cq×100 无上限，实测 60-80% 双峰饱和在 0/100）
-                f.put(Factor.CASH_QUALITY, clamp(cq / 2.0 * 100));
-            }
-        } catch (Exception ignored) {}
-    }
-
-
-    // ═══════════════════════════════════════════════════
-    // 去重/排序/解析
-    // ═══════════════════════════════════════════════════
-
-    private void computeGrowth(List<FundLine> sorted,
-                                Map<Factor, Double> f) {
-        if (sorted.size() < 2) return;
-
-        var latest = sorted.get(sorted.size() - 1);
-        String mmdd = latest.reportDate().toString().substring(5, 10);
-        String year = latest.reportDate().toString().substring(0, 4);
-        Fund latestFund = latest.fund();
-        if (latestFund == null) return;
-
-        for (int i = sorted.size() - 2; i >= 0; i--) {
-            var cand = sorted.get(i);
-            String cMmdd = cand.reportDate().toString().substring(5, 10);
-            String cYear = cand.reportDate().toString().substring(0, 4);
-            if (cMmdd.equals(mmdd) && !cYear.equals(year)) {
-                Fund yearAgo = cand.fund();
-                if (yearAgo == null) break;
-                if (latestFund.eps != null && yearAgo.eps != null && yearAgo.eps > 0) {
-                    double growth = (latestFund.eps - yearAgo.eps) / yearAgo.eps;
-                    f.put(Factor.EPS_GROWTH, pctIntensity(growth * 100, 50));
-                    // 增速加速度(环比改善): 最新期YoY − 上期(去年)YoY — 捕获增速反转
-                    // (药明康德 2024Q1 -11% → 2025Q1 +89%: 静态增速低分但改善+100pp → 高分)
-                    for (int j = i - 1; j >= 0; j--) {
-                        var cand2 = sorted.get(j);
-                        if (cand2.reportDate().toString().substring(5, 10).equals(cMmdd)
-                            && !cand2.reportDate().toString().substring(0, 4).equals(cYear)) {
-                            Fund twoYearsAgo = cand2.fund();
-                            if (twoYearsAgo != null && twoYearsAgo.eps != null && twoYearsAgo.eps > 0) {
-                                double prevGrowth = (yearAgo.eps - twoYearsAgo.eps) / twoYearsAgo.eps;
-                                double accelPp = (growth - prevGrowth) * 100;  // 百分点
-                                f.put(Factor.GROWTH_ACCEL, pctIntensity(accelPp, 100));
-                            }
-                            break;
-                        }
-                    }
-                } else {
-                    // 回退: 同源 netProfitYoy（原 SECTOR_EARNINGS 数据源，已预解析到 Fund），
-                    // 保证 SECTOR_EARNINGS→EPS_GROWTH 合并后覆盖率一致（~98%）
-                    if (latestFund.netProfitYoy != null) {
-                        f.put(Factor.EPS_GROWTH, pctIntensity(Math.max(latestFund.netProfitYoy, 0), 50));
-                    }
-                }
-                if (latestFund.revenue != null && yearAgo.revenue != null && yearAgo.revenue > 0) {
-                    double growth = (latestFund.revenue - yearAgo.revenue) / yearAgo.revenue;
-                    f.put(Factor.REV_GROWTH, pctIntensity(growth * 100, 50));
-                }
-                break;
-            }
-        }
-    }
-
-    // ═══════════════════════════════════════════════════
-    // 一致预期 × 融资融券（数据层已预加载，此处纯内存运算）
-    // ═══════════════════════════════════════════════════
-
-    /**
-     * 一致预期 / 两融因子 — 数据由 {@link #computeBatch} 预加载传入。
-     *
-     * <ul>
-     *   <li>{@link Factor#EXPECT_PEG} — 预期PEG = 次年预期PE / 一致预期EPS增速(%)：
-     *       与 {@link Factor#PEG} 同口径（越高=越贵，强度=peg/3×100 截断）。仅增速&gt;0 计算。</li>
-     *   <li>{@link Factor#EXPECT_REVISION} — 预期修正 = 同财年EPS预测 vs 20日前 的变化率：
-     *       上修=乐观（高分）。</li>
-     *   <li>{@link Factor#MARGIN_NET_BUY} — 融资净买入(5日累计, 亿)：杠杆资金流入方向。</li>
-     *   <li>{@link Factor#MARGIN_BAL_RATIO} — 融资余额/流通市值(%)：杠杆拥挤度（越高越拥挤）。</li>
-     * </ul>
-     */
-    private void computeConsensus(List<ConsensusCache.Snapshot> consensus,
-                                  List<MarginCache.MarginRecord> margin,
-                                  double price, LocalDate asOf, Map<Factor, Double> f) {
-        if (consensus == null || consensus.isEmpty() || price <= 0) return;
-
-        // 最新采集日（≤ asOf；回测逐日调用时列表含未来快照，必须按日过滤，否则前视）
-        ConsensusCache.Snapshot latest = null;
-        for (var s : consensus) {
-            if (!s.date().isAfter(asOf)) latest = s;
-        }
-        if (latest == null) return;
-
-        // ① EXPECT_PEG：最近两个财年的预期 EPS 增速 + 次年预期 PE
-        //    取财年最小的两年（最近可得），EPS 升序（querySnapshots 已按财年升序）
-        var eps = latest.records().stream()
-            .filter(r -> r.eps() != null && r.eps() > 0)
-            .sorted(java.util.Comparator.comparing(ConsensusCache.ConsensusRecord::fiscalYear))
-            .toList();
-        if (eps.size() >= 2) {
-            double g = (eps.get(1).eps() - eps.get(0).eps()) / eps.get(0).eps() * 100;  // 明年 vs 今年
-            if (g > 0) {
-                double fwdPe = price / eps.get(1).eps();
-                double peg = fwdPe / g;
-                // 与 Factor.PEG 同口径（越高=越贵），符号由策略权重决定
-                f.put(Factor.EXPECT_PEG, clamp(peg / 3.0 * 100));
-            }
-        }
-
-        // ② EXPECT_REVISION：同财年 EPS 预测 vs ~20 日前的变化率（财年对齐，避免跨年比较）
-        LocalDate refDate = latest.date().minusDays(20);
-        ConsensusCache.Snapshot pastSnap = null;
-        for (var s : consensus) {
-            if (!s.date().isAfter(refDate)) pastSnap = s;
-        }
-        if (pastSnap != null && !eps.isEmpty()) {
-            var pastByFy = new java.util.HashMap<String, Double>();
-            for (var r : pastSnap.records()) {
-                if (r.eps() != null && r.eps() > 0) pastByFy.put(r.fiscalYear(), r.eps());
-            }
-            for (var nowRec : eps) {
-                Double pastEps = pastByFy.get(nowRec.fiscalYear());
-                if (pastEps != null && pastEps > 0) {
-                    double rev = (nowRec.eps() - pastEps) / pastEps * 100;   // %
-                    f.put(Factor.EXPECT_REVISION, clamp((rev + 5) / 10 * 100));  // ±5% → 0/100
-                    break;
-                }
-            }
-        }
-
-        // ③④ 两融（取 ≤ asOf 的最新一条）
-        if (margin != null && !margin.isEmpty()) {
-            var latestM = margin.stream()
-                .filter(m -> !m.date().isAfter(asOf))
-                .reduce((a, b) -> b)
-                .orElse(null);
-            if (latestM != null) {
-                if (latestM.financeNetBuy5D() != null) {
-                    f.put(Factor.MARGIN_NET_BUY,
-                        clamp((latestM.financeNetBuy5D().doubleValue() + 5) / 10 * 100));  // ±5亿 → 0/100
-                }
-                if (latestM.ratioPct() != null) {
-                    f.put(Factor.MARGIN_BAL_RATIO,
-                        clamp(latestM.ratioPct().doubleValue() / 5 * 100));  // 0-5% → 0-100
-                }
-            }
-        }
-    }
-
-    /**
-     * 估值历史分位 — 当前 PE-TTM 在该股自身历史窗口内的百分位（0-100，越高越贵）。
-     *
-     * <p>数据来自 {@code market/valuation/{code}.jsonl}（东财日频 PE/PB 序列，
-     * 首次深度≈2 年，之后逐日增量）。与同期 PE 因子相比，本因子消除行业/风格差异，
-     * 回答"相对自己贵不贵"。
-     *
-     * <p>样本门槛 120 根（约半年）：样本不足时<strong>不输出</strong>该因子，
-     * 避免短窗口分位抖动（新上市股自然缺失）。
-     */
-    private void computeValuationPercentile(List<ValuationCache.ValuationRecord> valuation,
-                                            double price, Map<Factor, Double> f) {
-        if (valuation == null || valuation.size() < 120) return;
-        var pes = new ArrayList<Double>(valuation.size());
-        for (var r : valuation) {
-            if (r.peTtm() != null) {
-                double v = r.peTtm().doubleValue();
-                if (v > 0) pes.add(v);   // 亏损股 PE 为负/空，剔除
-            }
-        }
-        if (pes.size() < 120) return;
-        double cur = pes.get(pes.size() - 1);   // 序列按日期升序，末位=最新（≤ asOf）
-        int below = 0;
-        for (double v : pes) if (v <= cur) below++;
-        f.put(Factor.PE_PCTL, clamp((double) below / pes.size() * 100));
-    }
-
-    private void computeStability(List<FundLine> sorted,
-                                   Map<Factor, Double> f) {
-        var roes = new ArrayList<Double>();
-        for (var e : sorted) {
-            Fund fu = e.fund();
-            if (fu != null && fu.roe != null) roes.add(annualizeRoe(e.reportDate(), fu.roe));
-        }
-        if (roes.size() >= 3) {
-            double mean = roes.stream().mapToDouble(Double::doubleValue).average().orElse(0);
-            double var = roes.stream().mapToDouble(r -> (r - mean) * (r - mean)).average().orElse(0);
-            double std = Math.sqrt(var);
-            f.put(Factor.STABILITY, clamp((20 - std) / 20 * 100));
-        }
-    }
-
-    // ═══════════════════════════════════════════════════
-    // 强度归一化 (0-100, 越高=因子越显著)
-    // ═══════════════════════════════════════════════════
+    // ── 因子公式已收进 Factor 枚举常量的计算器（FactorCalc），本类不再持有 ──
+    // 基本面 / 成长 / 稳定 / 深度质量 / 一致预期 / 两融 / 估值分位的共享中间量
+    // 由 FactorContext 记忆化，逐个因子的算法见 Factor 声明处。
 
 
 
@@ -656,34 +257,7 @@ public final class FactorEngine {
 
 
 
-    /**
-     * 相对强度因子: 个股120日收益 − 市场(000905)120日收益。
-     * 消除"大盘普涨段的绝对动量虚高"与"市场转弱期的逆势追高" —
-     * 动量策略在 Q4 市场转弱仍买入强势股的亏损场景下自动衰减。
-     */
-    private double relMomentumIntensity(WindowStats s, LocalDate asOf) {
-        double ret = momentumRaw(s);
-        double mktRet = benchmarkMomentum(asOf);
-        double rel = ret - mktRet;
-        return clamp((rel + 0.3) / (0.5 + 0.3) * 100);
-    }
-
-    /** 基准指数截至 asOf 的 120 日收益（缓存 per 交易日；失败不缓存，下次重算）——取数在 loader。 */
-    private double benchmarkMomentum(LocalDate asOf) {
-        return data.benchmarkMomentum(asOf);
-    }
-
-    /** 基准指数日收益表（缓存 per 交易日，近 90 日）— ANOMALY 逆常性对齐用，取数在 loader。 */
-    private Map<LocalDate, Double> benchmarkDailyReturns(LocalDate asOf) {
-        return data.benchmarkDailyReturns(asOf);
-    }
-
-
-
-
-    // ═══════════════════════════════════════════════════
-    // 艾古理论因子
-    // ═══════════════════════════════════════════════════
+    // （相对强度/基准指数取数已分别收进 Factor.REL_MOMENTUM 的计算器与 FactorContext）
 
 
 
@@ -691,19 +265,15 @@ public final class FactorEngine {
 
 
 
-    /**
-     * 路线图历史峰值: 近3月 ROADMAP 曾达到的最高阶段。
-     *
-     * <p>注：曾到过的高度由 PRICE52W 承担（52周价位，原 ROADMAP_PEAK 已合并移除）。
-     */
 
 
 
 
 
-    // ═══════════════════════════════════════════════════
-    // 技术指标
-    // ═══════════════════════════════════════════════════
+
+
+
+
 
     // ═══════════════════════════════════════════════════
     // 基础工具
@@ -731,12 +301,6 @@ public final class FactorEngine {
 
 
 
-    /** 牛市放宽系数: 基准(000905)120日动量 >15% → 0(牛市完全不降分, 恢复原始红5末升高分), 否则 1.0。
-     *  2026-08-20 实验: 阈值 15%→5% 负优化(全程 aigu +156.09%→+59.24%, value -73pp, garp -47pp, momentum -12pp;
-     *  2025 段 aigu 略升但 garp -24pp / momentum -11pp), 已回退 15%。 */
-    private double bullRelax(LocalDate asOf) {
-        return benchmarkMomentum(asOf) > 0.15 ? 0.0 : 1.0;
-    }
 
 
     static final double NEUTRAL = Factor.NEUTRAL;

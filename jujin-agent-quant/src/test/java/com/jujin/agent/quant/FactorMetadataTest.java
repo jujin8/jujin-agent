@@ -97,4 +97,25 @@ class FactorMetadataTest {
             assertFalse(f.dataDeps().isEmpty(), f.name() + " 未声明数据依赖");
         }
     }
+
+    /**
+     * 每个因子都必须有计算器 —— "新增因子只改一处"的长期防线。
+     *
+     * <p>没有这条断言，"新增因子只改枚举声明"很容易退化成"新增因子忘了写公式，
+     * 静默不产出"：编译能过、元数据能过，但该因子在任何股票上都缺失。
+     *
+     * <p>{@link FactorCalc#EXTERNAL} 只允许技术指标使用（它们由
+     * {@code TechPrecomputeService} 独立计算），防止普通因子借占位符绕过公式。
+     */
+    @Test
+    void everyFactorHasCalculator() {
+        for (var f : Factor.values()) {
+            var calc = f.calc();
+            assertNotNull(calc, f.name() + " 缺计算器 —— 请在 Factor 常量声明上给出公式");
+            if (calc == FactorCalc.EXTERNAL) {
+                assertTrue(f.dataDeps().contains(Factor.DataDep.TECH_INDICATORS),
+                    f.name() + " 使用了 EXTERNAL 占位计算器，但未声明 TECH_INDICATORS");
+            }
+        }
+    }
 }
