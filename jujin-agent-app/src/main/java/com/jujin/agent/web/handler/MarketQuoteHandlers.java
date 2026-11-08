@@ -1,16 +1,8 @@
 package com.jujin.agent.web.handler;
 
 import com.jujin.agent.data.*;
-import com.jujin.agent.web.ApiException;
 import com.jujin.agent.data.db.KlineStore;
 import com.jujin.agent.data.indicator.IndicatorService;
-import com.jujin.agent.data.screener.MaGoldenCrossScreener;
-import com.jujin.agent.data.WatchlistStore;
-import com.jujin.agent.data.UsQuoteClient;
-import com.jujin.agent.data.UsKLineClient;
-import com.jujin.agent.data.HkQuoteClient;
-import com.jujin.agent.data.HkKLineClient;
-import com.jujin.agent.data.QuoteService;
 import com.jujin.freeway.http.HttpContext;
 import com.jujin.freeway.http.route.RouteHandler;
 import com.jujin.freeway.ioc.annotation.Inject;
@@ -25,16 +17,30 @@ import static com.jujin.agent.web.ApiSupport.pathVar;
 import static com.jujin.agent.web.ApiSupport.queryParam;
 
 /**
- * 行情查询域 HTTP handlers — 原 MarketHandlers 中行情/K线/指标/watchlist 段（随 HTTP 层统一迁入
- * web/），独立于数据采集/后台管理段。
+ * 行情查询域 HTTP handlers — 行情/K线/指标/watchlist。
  *
- * <p>每个 handler 是 RouteHandler 内部类 with {@code @Inject} constructor — the IoC container
- * provides dependencies.
+ * <h2>市场维度只保留"怎么取数"的差异</h2>
+ * CN/US/HK 三个市场、五类资源（单只行情、批量、自选、K线、指标）曾经是 13 个
+ * 各自复制的 handler：参数解析、错误码、JSON 序列化一模一样，只有末尾那行
+ * "找哪个客户端拿数"不同。复制出来的差异会漂移 —— 例如 US/HK 单只行情会判空回 404，
+ * CN 那份没有；批量解析的 400 文案有 3 份，改漏 2 份也不会报错。
+ *
+ * <p>现在每类资源只有<b>一个基类</b>负责解析 + 响应，各市场用一个 lambda 说明
+ * "怎么取数"。各市场的参数语义仍留在自己的 lambda 里（CN 的 bars 是天数窗口、
+ * US 是取最近 N 根、HK 要把 bars 映射成 Yahoo range）—— 那是真实的业务差异，
+ * 不该为了"看起来整齐"而抹平。
+ *
+ * <p>异常不在这里接：业务校验抛 {@code ApiException}，其余交给全局 ErrorHandler。
  */
 public final class MarketQuoteHandlers {
 
     private MarketQuoteHandlers() {}
 
+    /** 路径参数名：CN/HK 是 {@code code}，US 是 {@code ticker} —— 两个都认。 */
+    private static String stockCode(HttpContext ctx) {
+        String code = pathVar(ctx, "code");
+        return code != null ? code : pathVar(ctx, "ticker");
+    }
 
     /** 解析 int 查询参数；缺失/非法返回 null。 */
     private static Integer intParamOrNull(HttpContext ctx, String name) {
@@ -43,188 +49,186 @@ public final class MarketQuoteHandlers {
         try { return Integer.parseInt(v); } catch (NumberFormatException e) { return null; }
     }
 
-    // ── CN quote ────────────────────────────────────────────
+    /** 单只行情取数：各市场客户端签名不同，包成同一形状。 */
+    @FunctionalInterface
+    interface QuoteFn {
+        GlobalQuote get(String code) throws Exception;
+    }
 
-    public static final class CnQuote implements RouteHandler {
-        private final QuoteService svc;
-        public CnQuote(@Inject QuoteService svc) { this.svc = svc; }
+    /** 批量行情取数。 */
+    @FunctionalInterface
+    interface BatchFn {
+        Map<String, GlobalQuote> get(List<String> codes) throws Exception;
+    }
+
+    /** K线取数 —— 参数语义逐市场不同，所以把 ctx 一并交出去，由 lambda 自己读参数。 */
+    @FunctionalInterface
+    interface BarsFn {
+        List<? extends KLineBar> get(HttpContext ctx, String code) throws Exception;
+    }
+
+    // ── 单只行情 ────────────────────────────────────────────
+
+    public abstract static class QuoteBase implements RouteHandler {
+        private final QuoteFn fn;
+        QuoteBase(QuoteFn fn) { this.fn = fn; }
         @Override public void handle(HttpContext ctx) throws Exception {
-            ctx.sendJson(200, svc.snapshot(pathVar(ctx, "code")));
+            ctx.sendJson(200, toMap(fn.get(stockCode(ctx))));
         }
     }
 
-    public static final class CnBatchQuote implements RouteHandler {
-        private final QuoteService svc;
-        public CnBatchQuote(@Inject QuoteService svc) { this.svc = svc; }
+    public static final class CnQuote extends QuoteBase {
+        public CnQuote(@Inject QuoteService svc) { super(svc::snapshot); }
+    }
+
+    public static final class UsQuote extends QuoteBase {
+        public UsQuote(@Inject UsQuoteClient client) { super(code -> orNotFound(client.fetch(code))); }
+    }
+
+    public static final class HkQuote extends QuoteBase {
+        public HkQuote(@Inject HkQuoteClient client) { super(code -> orNotFound(client.fetch(code))); }
+    }
+
+    /** 取不到就给 404（US/HK 一直如此；CN 的契约是"取不到抛异常"，故不套用）。 */
+    private static GlobalQuote orNotFound(GlobalQuote q) {
+        if (q == null) throw notFound("未找到行情");
+        return q;
+    }
+
+    // ── 批量行情 ────────────────────────────────────────────
+
+    public abstract static class BatchQuoteBase implements RouteHandler {
+        private final BatchFn fn;
+        BatchQuoteBase(BatchFn fn) { this.fn = fn; }
         @Override public void handle(HttpContext ctx) throws Exception {
-            String raw = queryParam(ctx, "codes");
-            if (raw == null || raw.isBlank()) {
-                throw badRequest("缺少 codes 参数");
-            }
-            ctx.sendJson(200, svc.snapshotBatch(Arrays.asList(raw.split(","))));
+            ctx.sendJson(200, toQuoteList(fn.get(codesParam(ctx))));
         }
     }
 
-    public static final class CnKLine implements RouteHandler {
-        private final KlineStore repo;
-        public CnKLine(@Inject KlineStore repo) { this.repo = repo; }
-        @Override public void handle(HttpContext ctx) throws Exception {
-            String code = pathVar(ctx, "code");
-            int bars = intParam(ctx, "bars", 250);
-            ctx.sendJson(200, repo.query(code,
-                LocalDate.now().minusDays(bars), LocalDate.now()));
-        }
+    /** {@code ?codes=a,b,c} → 列表；缺失或空白是 400（三家文案原本各一份）。 */
+    private static List<String> codesParam(HttpContext ctx) {
+        String raw = queryParam(ctx, "codes");
+        if (raw == null || raw.isBlank()) throw badRequest("缺少 codes 参数");
+        return Arrays.asList(raw.split(","));
     }
 
-    public static final class CnIndicator implements RouteHandler {
-        private final KlineStore repo;
-        public CnIndicator(@Inject KlineStore repo) { this.repo = repo; }
-        @Override public void handle(HttpContext ctx) throws Exception {
-            String code = pathVar(ctx, "code");
-            int days = intParam(ctx, "days", 120);
-            var bars = repo.query(code, LocalDate.now().minusDays(days), LocalDate.now());
-            ctx.sendJson(200, IndicatorService.compute(pathVar(ctx, "name"), bars));
-        }
+    public static final class CnBatchQuote extends BatchQuoteBase {
+        public CnBatchQuote(@Inject QuoteService svc) { super(svc::snapshotBatch); }
     }
 
-    // ── US Routes ───────────────────────────────────────────
-
-    public static final class UsQuote implements RouteHandler {
-        private final UsQuoteClient client;
-        public UsQuote(@Inject UsQuoteClient client) { this.client = client; }
-        @Override public void handle(HttpContext ctx) throws Exception {
-            try {
-                var q = client.fetch(pathVar(ctx, "ticker"));
-                if (q == null) { throw notFound("未找到行情"); }
-                ctx.sendJson(200, toMap(q));
-            } catch (Exception e) { com.jujin.agent.web.ApiSupport.fail(ctx, e); }
-        }
+    public static final class UsBatchQuote extends BatchQuoteBase {
+        public UsBatchQuote(@Inject UsQuoteClient client) { super(client::fetchBatch); }
     }
 
-    public static final class UsBatchQuote implements RouteHandler {
-        private final UsQuoteClient client;
-        public UsBatchQuote(@Inject UsQuoteClient client) { this.client = client; }
-        @Override public void handle(HttpContext ctx) throws Exception {
-            try {
-                String raw = queryParam(ctx, "codes");
-                if (raw == null || raw.isBlank()) {
-                    throw badRequest("缺少 codes 参数");
-                }
-                var quotes = client.fetchBatch(Arrays.asList(raw.split(",")));
-                ctx.sendJson(200, quotes.values().stream().map(MarketQuoteHandlers::toMap).toList());
-            } catch (Exception e) { com.jujin.agent.web.ApiSupport.fail(ctx, e); }
-        }
+    public static final class HkBatchQuote extends BatchQuoteBase {
+        public HkBatchQuote(@Inject HkQuoteClient client) { super(client::fetchBatch); }
     }
 
-    public static final class UsWatchlist implements RouteHandler {
-        private final UsQuoteClient client;
+    // ── 自选股行情 ──────────────────────────────────────────
+
+    public abstract static class WatchlistBase implements RouteHandler {
+        private final BatchFn fn;
         private final WatchlistStore wl;
+        private final Market market;
+        WatchlistBase(BatchFn fn, WatchlistStore wl, Market market) {
+            this.fn = fn; this.wl = wl; this.market = market;
+        }
+        @Override public void handle(HttpContext ctx) throws Exception {
+            ctx.sendJson(200, toQuoteList(fn.get(new ArrayList<>(wl.load(market)))));
+        }
+    }
+
+    public static final class UsWatchlist extends WatchlistBase {
         public UsWatchlist(@Inject UsQuoteClient client, @Inject WatchlistStore wl) {
-            this.client = client; this.wl = wl;
-        }
-        @Override public void handle(HttpContext ctx) throws Exception {
-            try {
-                var quotes = client.fetchBatch(new ArrayList<>(wl.load(Market.US)));
-                ctx.sendJson(200, quotes.values().stream().map(MarketQuoteHandlers::toMap).toList());
-            } catch (Exception e) { com.jujin.agent.web.ApiSupport.fail(ctx, e); }
+            super(client::fetchBatch, wl, Market.US);
         }
     }
 
-    public static final class UsKLine implements RouteHandler {
-        private final UsKLineClient client;
-        public UsKLine(@Inject UsKLineClient client) { this.client = client; }
-        @Override public void handle(HttpContext ctx) throws Exception {
-            try {
-                int bars = intParam(ctx, "bars", 120);
-                ctx.sendJson(200, toBarList(client.fetch(pathVar(ctx, "ticker"), bars)));
-            } catch (Exception e) { com.jujin.agent.web.ApiSupport.fail(ctx, e); }
-        }
-    }
-
-    public static final class UsIndicator implements RouteHandler {
-        private final UsKLineClient client;
-        public UsIndicator(@Inject UsKLineClient client) { this.client = client; }
-        @Override public void handle(HttpContext ctx) throws Exception {
-            try {
-                int count = intParam(ctx, "bars", 120);
-                var bars = client.fetch(pathVar(ctx, "ticker"), count);
-                ctx.sendJson(200, IndicatorService.compute(pathVar(ctx, "name"), (List) bars));
-            } catch (Exception e) { com.jujin.agent.web.ApiSupport.fail(ctx, e); }
-        }
-    }
-
-    // ── HK Routes ───────────────────────────────────────────
-
-    public static final class HkQuote implements RouteHandler {
-        private final HkQuoteClient client;
-        public HkQuote(@Inject HkQuoteClient client) { this.client = client; }
-        @Override public void handle(HttpContext ctx) throws Exception {
-            try {
-                var q = client.fetch(pathVar(ctx, "code"));
-                if (q == null) { throw notFound("未找到行情"); }
-                ctx.sendJson(200, toMap(q));
-            } catch (Exception e) { com.jujin.agent.web.ApiSupport.fail(ctx, e); }
-        }
-    }
-
-    public static final class HkBatchQuote implements RouteHandler {
-        private final HkQuoteClient client;
-        public HkBatchQuote(@Inject HkQuoteClient client) { this.client = client; }
-        @Override public void handle(HttpContext ctx) throws Exception {
-            try {
-                String raw = queryParam(ctx, "codes");
-                if (raw == null || raw.isBlank()) {
-                    throw badRequest("缺少 codes 参数");
-                }
-                var quotes = client.fetchBatch(Arrays.asList(raw.split(",")));
-                ctx.sendJson(200, quotes.values().stream().map(MarketQuoteHandlers::toMap).toList());
-            } catch (Exception e) { com.jujin.agent.web.ApiSupport.fail(ctx, e); }
-        }
-    }
-
-    public static final class HkWatchlist implements RouteHandler {
-        private final HkQuoteClient client;
-        private final WatchlistStore wl;
+    public static final class HkWatchlist extends WatchlistBase {
         public HkWatchlist(@Inject HkQuoteClient client, @Inject WatchlistStore wl) {
-            this.client = client; this.wl = wl;
-        }
-        @Override public void handle(HttpContext ctx) throws Exception {
-            try {
-                var quotes = client.fetchBatch(new ArrayList<>(wl.load(Market.HK)));
-                ctx.sendJson(200, quotes.values().stream().map(MarketQuoteHandlers::toMap).toList());
-            } catch (Exception e) { com.jujin.agent.web.ApiSupport.fail(ctx, e); }
+            super(client::fetchBatch, wl, Market.HK);
         }
     }
 
-    public static final class HkKLine implements RouteHandler {
-        private final HkKLineClient client;
-        public HkKLine(@Inject HkKLineClient client) { this.client = client; }
+    // ── K线 ─────────────────────────────────────────────────
+
+    public abstract static class KLineBase implements RouteHandler {
+        private final BarsFn fn;
+        KLineBase(BarsFn fn) { this.fn = fn; }
         @Override public void handle(HttpContext ctx) throws Exception {
-            try {
-                // 修复：旧实现只认 range 忽略 bars → CLI fa kline -b 对港股无效。
-                // bars 优先（映射到 Yahoo range 档位）；未指定时用 range（默认 6mo）。
-                Integer bars = intParamOrNull(ctx, "bars");
-                String range = bars != null
-                    ? bars <= 60 ? "1mo" : bars <= 130 ? "3mo" : bars <= 250 ? "6mo" : bars <= 500 ? "1y" : "max"
-                    : queryParam(ctx, "range", "6mo");
-                ctx.sendJson(200, toBarList(client.fetchHk(pathVar(ctx, "code"), range)));
-            } catch (Exception e) { com.jujin.agent.web.ApiSupport.fail(ctx, e); }
+            ctx.sendJson(200, toBarList(fn.get(ctx, stockCode(ctx))));
         }
     }
 
-    public static final class HkIndicator implements RouteHandler {
-        private final HkKLineClient client;
-        public HkIndicator(@Inject HkKLineClient client) { this.client = client; }
+    public static final class CnKLine extends KLineBase {
+        public CnKLine(@Inject KlineStore repo) {
+            super((ctx, code) -> repo.query(code,
+                LocalDate.now().minusDays(intParam(ctx, "bars", 250)), LocalDate.now()));
+        }
+    }
+
+    public static final class UsKLine extends KLineBase {
+        public UsKLine(@Inject UsKLineClient client) {
+            super((ctx, code) -> client.fetch(code, intParam(ctx, "bars", 120)));
+        }
+    }
+
+    public static final class HkKLine extends KLineBase {
+        public HkKLine(@Inject HkKLineClient client) {
+            super((ctx, code) -> client.fetchHk(code, hkRange(ctx)));
+        }
+    }
+
+    /**
+     * 港股 range 档 —— bars 优先（映射到 Yahoo 档位）；未指定时用 range（默认 6mo）。
+     *
+     * <p>修复过的问题：旧实现只认 range 忽略 bars ⇒ {@code fa kline -b} 对港股无效。
+     */
+    private static String hkRange(HttpContext ctx) {
+        Integer bars = intParamOrNull(ctx, "bars");
+        if (bars == null) return queryParam(ctx, "range", "6mo");
+        if (bars <= 60) return "1mo";
+        if (bars <= 130) return "3mo";
+        if (bars <= 250) return "6mo";
+        if (bars <= 500) return "1y";
+        return "max";
+    }
+
+    // ── 技术指标 ────────────────────────────────────────────
+
+    public abstract static class IndicatorBase implements RouteHandler {
+        private final BarsFn fn;
+        IndicatorBase(BarsFn fn) { this.fn = fn; }
         @Override public void handle(HttpContext ctx) throws Exception {
-            try {
-                String range = queryParam(ctx, "range", "6mo");
-                var bars = client.fetchHk(pathVar(ctx, "code"), range);
-                ctx.sendJson(200, IndicatorService.compute(pathVar(ctx, "name"), (List) bars));
-            } catch (Exception e) { com.jujin.agent.web.ApiSupport.fail(ctx, e); }
+            ctx.sendJson(200, IndicatorService.compute(pathVar(ctx, "name"), fn.get(ctx, stockCode(ctx))));
+        }
+    }
+
+    /** CN 指标的窗口参数叫 {@code days}（与 K 线的 {@code bars} 不是同一个名字，别合并）。 */
+    public static final class CnIndicator extends IndicatorBase {
+        public CnIndicator(@Inject KlineStore repo) {
+            super((ctx, code) -> repo.query(code,
+                LocalDate.now().minusDays(intParam(ctx, "days", 120)), LocalDate.now()));
+        }
+    }
+
+    public static final class UsIndicator extends IndicatorBase {
+        public UsIndicator(@Inject UsKLineClient client) {
+            super((ctx, code) -> client.fetch(code, intParam(ctx, "bars", 120)));
+        }
+    }
+
+    public static final class HkIndicator extends IndicatorBase {
+        public HkIndicator(@Inject HkKLineClient client) {
+            super((ctx, code) -> client.fetchHk(code, hkRange(ctx)));
         }
     }
 
     // ── Shared serialization ────────────────────────────────
+
+    static List<Map<String, Object>> toQuoteList(Map<String, GlobalQuote> quotes) {
+        return quotes.values().stream().<Map<String, Object>>map(MarketQuoteHandlers::toMap).toList();
+    }
 
     static Map<String, Object> toMap(GlobalQuote q) {
         Map<String, Object> m = new LinkedHashMap<>();

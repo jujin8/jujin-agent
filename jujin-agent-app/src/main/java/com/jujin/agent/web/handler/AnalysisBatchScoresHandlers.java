@@ -11,7 +11,6 @@ import com.jujin.agent.quant.StockFactors;
 import com.jujin.agent.quant.strategy.StrategyPlugin;
 import com.jujin.agent.data.StockInfoIndex;
 import com.jujin.agent.web.ApiException;
-import com.jujin.agent.web.ApiSupport;
 import com.jujin.freeway.http.HttpContext;
 import com.jujin.freeway.http.route.RouteHandler;
 import com.jujin.freeway.ioc.annotation.Inject;
@@ -50,28 +49,26 @@ public final class AnalysisBatchScoresHandlers {
             this.selection = selection;
         }
         @Override public void handle(HttpContext ctx) throws Exception {
-            try {
-                String dateStr = queryParam(ctx, "date", LocalDate.now().toString());
-                int topN = intParam(ctx, "topN", 50);
-                String strategy = queryParam(ctx, "strategy");
-                var date = dateParam(dateStr, LocalDate.now(), "date");
-                var scores = service.queryScores(date, topN, strategy);
-                var gate = selection.gateFor(date);
-                var result = new LinkedHashMap<String, Object>();
-                result.put("date", dateStr);
-                result.put("count", scores.size());
-                result.put("strategy", strategy != null ? strategy : "all");
-                result.put("aiguGate", gate.gate());
-                result.put("aiguWeakZone", gate.weakZone());
-                result.put("scores", scores.stream().map(s -> {
-                    var m = (Map<String, Object>) s.toJson();
-                    var failed = AiguPattern.failures(s, gate.gate());
-                    m.put("aiguPattern", failed.isEmpty());
-                    m.put("aiguFail", failed);
-                    return m;
-                }).toList());
-                ctx.sendJson(200, result);
-            } catch (Exception e) { ApiSupport.fail(ctx, e); }
+            String dateStr = queryParam(ctx, "date", LocalDate.now().toString());
+            int topN = intParam(ctx, "topN", 50);
+            String strategy = queryParam(ctx, "strategy");
+            var date = dateParam(dateStr, LocalDate.now(), "date");
+            var scores = service.queryScores(date, topN, strategy);
+            var gate = selection.gateFor(date);
+            var result = new LinkedHashMap<String, Object>();
+            result.put("date", dateStr);
+            result.put("count", scores.size());
+            result.put("strategy", strategy != null ? strategy : "all");
+            result.put("aiguGate", gate.gate());
+            result.put("aiguWeakZone", gate.weakZone());
+            result.put("scores", scores.stream().map(s -> {
+                var m = (Map<String, Object>) s.toJson();
+                var failed = AiguPattern.failures(s, gate.gate());
+                m.put("aiguPattern", failed.isEmpty());
+                m.put("aiguFail", failed);
+                return m;
+            }).toList());
+            ctx.sendJson(200, result);
         }
     }
 
@@ -88,18 +85,16 @@ public final class AnalysisBatchScoresHandlers {
         private final AiguSelectionService selection;
         public AiguSelection(@Inject AiguSelectionService selection) { this.selection = selection; }
         @Override public void handle(HttpContext ctx) throws Exception {
-            try {
-                String dateStr = queryParam(ctx, "date", LocalDate.now().toString());
-                int limit = intParam(ctx, "limit", 10);
-                String modeStr = queryParam(ctx, "mode", "current");
-                var date = dateParam(dateStr, LocalDate.now(), "date");
-                var mode = switch (modeStr == null ? "" : modeStr.toLowerCase().strip()) {
-                    case "base" -> com.jujin.agent.quant.AiguPattern.Mode.BASE_REVERSAL;
-                    case "nhb" -> com.jujin.agent.quant.AiguPattern.Mode.NEW_HIGH_BASE;
-                    default -> com.jujin.agent.quant.AiguPattern.Mode.CURRENT;
-                };
-                ctx.sendJson(200, selection.select(date, limit, mode).toJson());
-            } catch (Exception e) { ApiSupport.fail(ctx, e); }
+            String dateStr = queryParam(ctx, "date", LocalDate.now().toString());
+            int limit = intParam(ctx, "limit", 10);
+            String modeStr = queryParam(ctx, "mode", "current");
+            var date = dateParam(dateStr, LocalDate.now(), "date");
+            var mode = switch (modeStr == null ? "" : modeStr.toLowerCase().strip()) {
+                case "base" -> com.jujin.agent.quant.AiguPattern.Mode.BASE_REVERSAL;
+                case "nhb" -> com.jujin.agent.quant.AiguPattern.Mode.NEW_HIGH_BASE;
+                default -> com.jujin.agent.quant.AiguPattern.Mode.CURRENT;
+            };
+            ctx.sendJson(200, selection.select(date, limit, mode).toJson());
         }
     }
 
@@ -108,14 +103,12 @@ public final class AnalysisBatchScoresHandlers {
         private final RecommendationService service;
         public BatchRecommendations(@Inject RecommendationService service) { this.service = service; }
         @Override public void handle(HttpContext ctx) throws Exception {
-            try {
-                var rec = service.getLatest();
-                if (rec == null) {
-                    throw new ApiException(404,
-                        "暂无荐股结果 — 请先运行 POST /api/batch/run");
-                }
-                ctx.sendJson(200, rec.toJson());
-            } catch (Exception e) { ApiSupport.fail(ctx, e); }
+            var rec = service.getLatest();
+            if (rec == null) {
+                throw new ApiException(404,
+                    "暂无荐股结果 — 请先运行 POST /api/batch/run");
+            }
+            ctx.sendJson(200, rec.toJson());
         }
     }
 
@@ -136,54 +129,52 @@ public final class AnalysisBatchScoresHandlers {
         }
 
         @Override public void handle(HttpContext ctx) throws Exception {
-            try {
-                String code = pathVar(ctx, "code");
-                String strategy = queryParam(ctx, "strategy", "");
-                var identity = stockInfoIndex.getIdentity(code);
-                if (identity == null) {
-                    throw new ApiException(404, "未知股票: " + code);
-                }
+            String code = pathVar(ctx, "code");
+            String strategy = queryParam(ctx, "strategy", "");
+            var identity = stockInfoIndex.getIdentity(code);
+            if (identity == null) {
+                throw new ApiException(404, "未知股票: " + code);
+            }
 
-                var score = scoreEngine.scoreStock(identity);
-                if (score == null) {
-                    throw new ApiException(404, "数据不足，无法评分: " + code);
-                }
+            var score = scoreEngine.scoreStock(identity);
+            if (score == null) {
+                throw new ApiException(404, "数据不足，无法评分: " + code);
+            }
 
-                // 获取因子明细
-                var factors = factorEngine.compute(identity, java.time.LocalDate.now());
-                var result = new LinkedHashMap<String, Object>();
-                result.put("code", score.code());
-                result.put("name", score.name());
-                result.put("industry", score.industry());
+            // 获取因子明细
+            var factors = factorEngine.compute(identity, java.time.LocalDate.now());
+            var result = new LinkedHashMap<String, Object>();
+            result.put("code", score.code());
+            result.put("name", score.name());
+            result.put("industry", score.industry());
 
-                // 四策略综合分
-                var scores = new LinkedHashMap<String, Object>();
-                scores.put("aigu", Math.round(score.aiguScore() * 10) / 10.0);
-                scores.put("value", Math.round(score.valueScore() * 10) / 10.0);
-                scores.put("momentum", Math.round(score.momentumScore() * 10) / 10.0);
-                scores.put("garp", Math.round(score.garpScore() * 10) / 10.0);
-                result.put("scores", scores);
+            // 四策略综合分
+            var scores = new LinkedHashMap<String, Object>();
+            scores.put("aigu", Math.round(score.aiguScore() * 10) / 10.0);
+            scores.put("value", Math.round(score.valueScore() * 10) / 10.0);
+            scores.put("momentum", Math.round(score.momentumScore() * 10) / 10.0);
+            scores.put("garp", Math.round(score.garpScore() * 10) / 10.0);
+            result.put("scores", scores);
 
-                // 因子明细 — 按 strategy 过滤或全量；未知策略回退 value（与旧 StrategyDef.fromId 兜底一致）
-                if (!strategy.isBlank()) {
-                    var plugin = resolvePlugin(strategy);
-                    if (plugin == null) plugin = resolvePlugin("value");
-                    if (plugin != null) {
-                        result.put("strategy", plugin.id());
-                        result.put("strategyLabel", plugin.label());
-                        result.put("factors", factorsForStrategy(factors, plugin));
-                    } else {
-                        result.put("strategy", StrategyPlugin.canonicalId(strategy));
-                        result.put("factors", factorsSummary(factors));
-                    }
+            // 因子明细 — 按 strategy 过滤或全量；未知策略回退 value（与旧 StrategyDef.fromId 兜底一致）
+            if (!strategy.isBlank()) {
+                var plugin = resolvePlugin(strategy);
+                if (plugin == null) plugin = resolvePlugin("value");
+                if (plugin != null) {
+                    result.put("strategy", plugin.id());
+                    result.put("strategyLabel", plugin.label());
+                    result.put("factors", factorsForStrategy(factors, plugin));
                 } else {
-                    // 默认：返回所有 AIGU + 技术 + 动量核心因子
+                    result.put("strategy", StrategyPlugin.canonicalId(strategy));
                     result.put("factors", factorsSummary(factors));
                 }
-                result.put("roadmapStage", Math.round(score.roadmapStage()));
+            } else {
+                // 默认：返回所有 AIGU + 技术 + 动量核心因子
+                result.put("factors", factorsSummary(factors));
+            }
+            result.put("roadmapStage", Math.round(score.roadmapStage()));
 
-                ctx.sendJson(200, result);
-            } catch (Exception e) { ApiSupport.fail(ctx, e); }
+            ctx.sendJson(200, result);
         }
 
         /** 按业务 id 解析策略插件（含 CLI/API 兼容别名）。null 表示未知策略。 */

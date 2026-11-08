@@ -125,6 +125,12 @@ if grep -q "graalvm" pom.xml jujin-agent-*/pom.xml 2>/dev/null; then
     fail=1
 fi
 
+# ── 2026-11-09 handler 不再接异常（C5）────────────────────
+# ApiSupport.fail 与全局 ErrorHandler 做的是同一件事：ApiException 原样抛回、
+# 其余记日志转 500。于是 32 个 handler 各包一层 try/catch 去调它，而那层 catch
+# 只会重复一次同样的判断。写回来 = 错误映射又有两个答案。
+check "ApiSupport.fail"  "错误映射只有 ErrorHandler 一处；handler 直接抛异常"
+
 # ── 依赖方向（模块边界不得回落）─────────────────────────────
 layers() {
     local from="$1" to="$2" label="$3"

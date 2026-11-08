@@ -32,7 +32,7 @@ public final class LedgerHandlers {
         @Override
         public void handle(HttpContext ctx) throws Exception {
             // 默认看当前账户；?account= 显式指定（便于运维对比，但不做跨账户聚合）
-            String accountId = ctx.queryParam("account").orElse(accounts.current().accountId());
+            String accountId = ctx.queryParam("account").orElse(accounts.currentId());
             var m = LedgerStats.toMap(stats.compute(accountId));
             m.put("account", accountId);
             ctx.sendJson(200, m);
@@ -57,7 +57,7 @@ public final class LedgerHandlers {
         }
 
         @Override public void handle(HttpContext ctx) throws Exception {
-            String accountId = accounts.current().accountId();
+            String accountId = accounts.currentId();
             // ?slice=none|pos|trend|vol|mkt —— 情境分片（分桶在查询时做，原始值不动）
             String slice = ctx.queryParam("slice").orElse("none");
             var rows = new java.util.ArrayList<java.util.Map<String, Object>>();

@@ -49,7 +49,7 @@ public final class ChatHandlers {
             }
             // 账户即数据分区：会话归属当前账户，不再用 "default" 兜底
             //（旧兜底会让所有未显式传 userId 的调用共享同一个会话域，且掩盖账户缺失）
-            String userId = accounts.current().accountId();
+            String userId = accounts.currentId();
             String message = ApiSupport.strField(body.get("message"), "message");
 
             if (message == null || message.isBlank()) {
@@ -132,7 +132,7 @@ public final class ChatHandlers {
         public void handle(HttpContext ctx) throws Exception {
             Map<String, Object> body = ctx.bodyAsJson(Map.class);
             if (body == null) throw badRequest("需要 JSON 请求体");
-            String userId = accounts.current().accountId();
+            String userId = accounts.currentId();
             String message = ApiSupport.strField(body.get("message"), "message");
             if (message == null || message.isBlank()) throw badRequest("缺少 message");
 
@@ -196,7 +196,7 @@ public final class ChatHandlers {
 
         @Override
         public void handle(HttpContext ctx) throws Exception {
-            String userId = accounts.current().accountId();
+            String userId = accounts.currentId();
             var out = new java.util.ArrayList<Map<String, Object>>();
             for (var meta : sessions.sessions(userId)) {
                 var msgs = new java.util.ArrayList<Map<String, Object>>();
@@ -238,7 +238,7 @@ public final class ChatHandlers {
 
         @Override
         public void handle(HttpContext ctx) throws Exception {
-            String userId = accounts.current().accountId();
+            String userId = accounts.currentId();
             String sessionId = ApiSupport.strField(ctx.queryParam("sessionId").orElse(null), "sessionId");
             if (sessionId == null || sessionId.isBlank()) {
                 sessionId = com.jujin.agent.data.session.Sessions.main();

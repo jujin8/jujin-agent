@@ -6,7 +6,6 @@ import com.jujin.agent.quant.FactorPrecomputeService;
 import com.jujin.agent.quant.PrecomputeGlobals;
 import com.jujin.agent.quant.TechPrecomputeService;
 import com.jujin.agent.web.ApiException;
-import com.jujin.agent.web.ApiSupport;
 import com.jujin.freeway.commons.logging.JULFileHandler;
 import com.jujin.freeway.http.HttpContext;
 import com.jujin.freeway.http.route.RouteHandler;
@@ -26,6 +25,10 @@ import static com.jujin.agent.web.ApiSupport.queryParam;
 /**
  * Batch 预计算 HTTP handlers — 因子/技术指标预计算与状态查询（原 AnalysisBatchHandlers
  * Precompute 段）。
+ *
+ * <p>异常不在这里接：业务校验抛 {@link ApiException}，其余交给全局 ErrorHandler
+ * （记日志 + 500）。此前每个 handle 都包一层 {@code catch (Exception e) { ApiSupport.fail(...) }}，
+ * 那层与 ErrorHandler 做的事完全相同，纯冗余。
  */
 public final class AnalysisPrecomputeHandlers {
 
@@ -38,18 +41,16 @@ public final class AnalysisPrecomputeHandlers {
         private final FactorPrecomputeService service;
         public PrecomputeReadiness(@Inject FactorPrecomputeService service) { this.service = service; }
         @Override public void handle(HttpContext ctx) throws Exception {
-            try {
-                var today = LocalDate.now();
-                String fromStr = queryParam(ctx, "from", today.minusYears(1).toString());
-                String toStr = queryParam(ctx, "to", today.toString());
-                var report = service.checkReadiness(dateParam(fromStr, null, "from"), dateParam(toStr, null, "to"));
-                var m = new LinkedHashMap<String, Object>();
-                m.put("ready", report.ready());
-                m.put("issues", report.issues());
-                m.put("readyFactors", report.readyFactors());
-                m.put("skippedFactors", report.skippedFactors());
-                ctx.sendJson(200, m);
-            } catch (Exception e) { ApiSupport.fail(ctx, e); }
+            var today = LocalDate.now();
+            String fromStr = queryParam(ctx, "from", today.minusYears(1).toString());
+            String toStr = queryParam(ctx, "to", today.toString());
+            var report = service.checkReadiness(dateParam(fromStr, null, "from"), dateParam(toStr, null, "to"));
+            var m = new LinkedHashMap<String, Object>();
+            m.put("ready", report.ready());
+            m.put("issues", report.issues());
+            m.put("readyFactors", report.readyFactors());
+            m.put("skippedFactors", report.skippedFactors());
+            ctx.sendJson(200, m);
         }
     }
 
@@ -60,21 +61,19 @@ public final class AnalysisPrecomputeHandlers {
             this.factorService = factorService;
         }
         @Override public void handle(HttpContext ctx) throws Exception {
-            try {
-                var s = factorService.getStatus();
-                var p = factorService.getProgress();
-                var m = new LinkedHashMap<String, Object>();
-                m.put("earliestDate", s.earliestDate() != null ? s.earliestDate().toString() : "无");
-                m.put("latestDate", s.latestDate() != null ? s.latestDate().toString() : "无");
-                m.put("tradingDays", s.tradingDays());
-                m.put("totalFactorRows", s.totalFactorRows());
-                m.put("running", p.running());
-                m.put("phase", p.phase());
-                m.put("totalStocks", p.totalStocks());
-                m.put("doneStocks", p.doneStocks());
-                m.put("progressPct", p.pct());
-                ctx.sendJson(200, m);
-            } catch (Exception e) { ApiSupport.fail(ctx, e); }
+            var s = factorService.getStatus();
+            var p = factorService.getProgress();
+            var m = new LinkedHashMap<String, Object>();
+            m.put("earliestDate", s.earliestDate() != null ? s.earliestDate().toString() : "无");
+            m.put("latestDate", s.latestDate() != null ? s.latestDate().toString() : "无");
+            m.put("tradingDays", s.tradingDays());
+            m.put("totalFactorRows", s.totalFactorRows());
+            m.put("running", p.running());
+            m.put("phase", p.phase());
+            m.put("totalStocks", p.totalStocks());
+            m.put("doneStocks", p.doneStocks());
+            m.put("progressPct", p.pct());
+            ctx.sendJson(200, m);
         }
     }
 
@@ -83,10 +82,8 @@ public final class AnalysisPrecomputeHandlers {
         private final PrecomputedFactorStore store;
         public PrecomputeReset(@Inject PrecomputedFactorStore store) { this.store = store; }
         @Override public void handle(HttpContext ctx) throws Exception {
-            try {
-                store.truncateAll();
-                ctx.sendJson(200, Map.of("status", "truncated"));
-            } catch (Exception e) { ApiSupport.fail(ctx, e); }
+            store.truncateAll();
+            ctx.sendJson(200, Map.of("status", "truncated"));
         }
     }
 
@@ -100,23 +97,22 @@ public final class AnalysisPrecomputeHandlers {
             this.eventBus = eventBus;
         }
         @Override public void handle(HttpContext ctx) throws Exception {
-            try {
-                String fromStr = queryParam(ctx, "from", LocalDate.now().minusYears(3).toString());
-                String toStr = queryParam(ctx, "to", LocalDate.now().toString());
-                var from = dateParam(fromStr, null, "from"); var to = dateParam(toStr, null, "to");
-                var p = precomputeService.getProgress();
-                if (p.running()) { throw new ApiException(409, "预计算正在运行中"); }
-                ctx.sendJson(202, Map.of("status","started","from",from.toString(),"to",to.toString()));
-                Thread.ofVirtual().name("precompute-factor").start(() -> {
-                    try {
-                        precomputeService.precomputeAllStockFactors(from, to);
-                        eventBus.publish(new AnalysisEvents.PrecomputeCompleted(from, to, "factor"));
-                    } catch (Exception e) {
-                        LOG.error("Factor precompute failed", e);
-                        eventBus.publish(new AnalysisEvents.PrecomputeFailed(from, to, "factor", e.getMessage()));
-                    }
-                });
-            } catch (Exception e) { ApiSupport.fail(ctx, e); }
+            String fromStr = queryParam(ctx, "from", LocalDate.now().minusYears(3).toString());
+            String toStr = queryParam(ctx, "to", LocalDate.now().toString());
+            var from = dateParam(fromStr, null, "from"); var to = dateParam(toStr, null, "to");
+            var p = precomputeService.getProgress();
+            if (p.running()) { throw new ApiException(409, "预计算正在运行中"); }
+            ctx.sendJson(202, Map.of("status","started","from",from.toString(),"to",to.toString()));
+            Thread.ofVirtual().name("precompute-factor").start(() -> {
+                // 后台任务的异常到不了 ErrorHandler（响应早已提交），必须就地记日志 + 发事件
+                try {
+                    precomputeService.precomputeAllStockFactors(from, to);
+                    eventBus.publish(new AnalysisEvents.PrecomputeCompleted(from, to, "factor"));
+                } catch (Exception e) {
+                    LOG.error("Factor precompute failed", e);
+                    eventBus.publish(new AnalysisEvents.PrecomputeFailed(from, to, "factor", e.getMessage()));
+                }
+            });
         }
     }
 
@@ -130,24 +126,22 @@ public final class AnalysisPrecomputeHandlers {
             this.eventBus = eventBus;
         }
         @Override public void handle(HttpContext ctx) throws Exception {
-            try {
-                String fromStr = queryParam(ctx, "from", LocalDate.now().minusYears(3).toString());
-                String toStr = queryParam(ctx, "to", LocalDate.now().toString());
-                var from = dateParam(fromStr, null, "from"); var to = dateParam(toStr, null, "to");
-                if (techPrecomputeService.isRunning()) {
-                    throw new ApiException(409, "技术指标预计算正在运行中");
+            String fromStr = queryParam(ctx, "from", LocalDate.now().minusYears(3).toString());
+            String toStr = queryParam(ctx, "to", LocalDate.now().toString());
+            var from = dateParam(fromStr, null, "from"); var to = dateParam(toStr, null, "to");
+            if (techPrecomputeService.isRunning()) {
+                throw new ApiException(409, "技术指标预计算正在运行中");
+            }
+            ctx.sendJson(202, Map.of("status","started","from",from.toString(),"to",to.toString()));
+            Thread.ofVirtual().name("precompute-tech").start(() -> {
+                try {
+                    techPrecomputeService.precomputeAll(from, to);
+                    eventBus.publish(new AnalysisEvents.PrecomputeCompleted(from, to, "tech"));
+                } catch (Exception e) {
+                    LOG.error("Tech precompute failed", e);
+                    eventBus.publish(new AnalysisEvents.PrecomputeFailed(from, to, "tech", e.getMessage()));
                 }
-                ctx.sendJson(202, Map.of("status","started","from",from.toString(),"to",to.toString()));
-                Thread.ofVirtual().name("precompute-tech").start(() -> {
-                    try {
-                        techPrecomputeService.precomputeAll(from, to);
-                        eventBus.publish(new AnalysisEvents.PrecomputeCompleted(from, to, "tech"));
-                    } catch (Exception e) {
-                        LOG.error("Tech precompute failed", e);
-                        eventBus.publish(new AnalysisEvents.PrecomputeFailed(from, to, "tech", e.getMessage()));
-                    }
-                });
-            } catch (Exception e) { ApiSupport.fail(ctx, e); }
+            });
         }
     }
 
@@ -156,10 +150,8 @@ public final class AnalysisPrecomputeHandlers {
         private final PrecomputedFactorStore store;
         public PrecomputeResetTech(@Inject PrecomputedFactorStore store) { this.store = store; }
         @Override public void handle(HttpContext ctx) throws Exception {
-            try {
-                store.truncateTech();
-                ctx.sendJson(200, Map.of("status", "tech_truncated"));
-            } catch (Exception e) { ApiSupport.fail(ctx, e); }
+            store.truncateTech();
+            ctx.sendJson(200, Map.of("status", "tech_truncated"));
         }
     }
 
@@ -167,15 +159,13 @@ public final class AnalysisPrecomputeHandlers {
     public static final class PrecomputeTechStatus implements RouteHandler {
         @Inject public PrecomputeTechStatus() {}
         @Override public void handle(HttpContext ctx) throws Exception {
-            try {
-                var m = new LinkedHashMap<String, Object>();
-                var tech = PrecomputeGlobals.step("tech");
-                m.put("running", tech.running);
-                m.put("progressPct", tech.total > 0 ? tech.done * 100 / tech.total : 0);
-                m.put("totalStocks", tech.total);
-                m.put("doneStocks", tech.done);
-                ctx.sendJson(200, m);
-            } catch (Exception e) { ApiSupport.fail(ctx, e); }
+            var m = new LinkedHashMap<String, Object>();
+            var tech = PrecomputeGlobals.step("tech");
+            m.put("running", tech.running);
+            m.put("progressPct", tech.total > 0 ? tech.done * 100 / tech.total : 0);
+            m.put("totalStocks", tech.total);
+            m.put("doneStocks", tech.done);
+            ctx.sendJson(200, m);
         }
     }
 }

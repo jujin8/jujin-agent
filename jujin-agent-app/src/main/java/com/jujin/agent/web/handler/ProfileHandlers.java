@@ -36,7 +36,7 @@ public final class ProfileHandlers {
             // 画像由 ProfileAbility.setup_profile 以 ctx.accountId() 写入，而账户 id 是
             // AccountContext.LOCAL_ID（"local"）—— 过去这里兜 "default"，导致不传 userId
             // 的 GET 必然 404，而画像其实存在。
-            String userId = ctx.queryParam("userId").orElse(accounts.current().accountId());
+            String userId = ctx.queryParam("userId").orElse(accounts.currentId());
             if (!UserProfileStore.isValidUserId(userId)) {
                 throw ApiSupport.badRequest("userId 非法");
             }
@@ -74,7 +74,7 @@ public final class ProfileHandlers {
             // userId 缺省 = 当前账户（与 GET 同一规则）；显式传则按传入值写。
             String userId = ApiSupport.strField(body.get("userId"), "userId");
             if (userId == null || userId.isBlank()) {
-                userId = accounts.current().accountId();
+                userId = accounts.currentId();
             }
             if (!UserProfileStore.isValidUserId(userId)) {
                 throw ApiSupport.badRequest("userId 非法");

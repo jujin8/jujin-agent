@@ -174,7 +174,7 @@ public final class AnalysisCnDiagnosisHandlers {
                 : graph.diagnose(code, Market.CN, null, investStyle);
             Optional<String> fp = freshness.fingerprint(code, Market.CN, style,
                 graphSetup.getDagJson(), graphSetup.debateRounds(), graphSetup.riskRounds(), mode);
-            store.save(accounts.current().accountId(), result, Market.CN, investStyle, fp.orElse(null));
+            store.save(accounts.currentId(), result, Market.CN, investStyle, fp.orElse(null));
             persistReport(result, code, Market.CN, investStyle);
             ctx.sendJson(200, result);
         }
@@ -265,7 +265,7 @@ public final class AnalysisCnDiagnosisHandlers {
                 // Save with fingerprint for future cache hits
                 Optional<String> fp = freshness.fingerprint(code, Market.CN, style,
                     graphSetup.getDagJson(), graphSetup.debateRounds(), graphSetup.riskRounds(), mode);
-                store.save(accounts.current().accountId(), result, Market.CN, investStyle, fp.orElse(null));
+                store.save(accounts.currentId(), result, Market.CN, investStyle, fp.orElse(null));
                 persistReport(result, code, Market.CN, investStyle);
             }
         }

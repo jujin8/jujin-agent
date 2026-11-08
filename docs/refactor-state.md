@@ -10,7 +10,7 @@
 | 项 | 值 |
 |---|---|
 | 模块数 | 8（`runtime / data / quant / analyst / abilities / harness / app / cli`） |
-| 测试 | **959 个，`mvn -o verify` BUILD SUCCESS** |
+| 测试 | **960 个，`mvn -o verify` BUILD SUCCESS** |
 | 架构断言 | `scripts/check-retired.sh`（退场符号 + 依赖方向）、`scripts/check-deps.sh`（pom 声明 ↔ 实际引用）——都绑在 `verify` |
 | 成品 jar | `jujin-agent-app/target/jujin-agent.jar` 19.1 MB；TUI `jujin-agent-cli-0.1.12.jar` 1.7 MB |
 
@@ -86,17 +86,37 @@
 - "精确命中已注册静态路径"优先于模板匹配 ⇒ 例外表自动得出
 - `LlmGateTest` 改为**从真实 HttpModule 派生**，测的是真实装配
 
+### C5：handler 收敛（2026-11-09）
+
+| 子项 | 结果 |
+|---|---|
+| `try{}` 重复 | **32 处外壳全删**（Precompute 7、MarketQuote 10、MarketData 5、BatchScores 4、BacktestRun 4、BatchRun 2） |
+| 账户 id 取值 | `accounts.current().accountId()` **32 处** → `AccountStore.currentId()` |
+| 市场维度 | 行情/批量/自选/K线/指标 **五类资源各一个基类**，CN/US/HK 各一行 lambda 说明"怎么取数" |
+
+- 那层 `catch (Exception e) { ApiSupport.fail(ctx, e); }` 与全局 ErrorHandler **完全重复**
+  （ApiException → 各自状态码，其余 `LOG.error` + 500），handler 本来就会把异常一路抛到它。
+  `ApiSupport.fail` 随之删除并进退场断言。**后台虚拟线程里的 catch 不能删** ——
+  响应早已提交，那里的异常到不了 ErrorHandler，必须就地记日志 + 发事件。
+- 市场 handler 的参数语义差异**保留在各自 lambda**，没有为了整齐抹平：
+  CN 的 `bars` 是天数窗口、US 是取最近 N 根、HK 要把 bars 映射成 Yahoo range、
+  CN 指标的窗口参数还叫 `days`。基类只管解析参数、序列化、响应与 400 文案。
+  行数 258 → 262 基本持平 —— **收益是"每类资源只有一处解析/错误码"，不是行数**。
+- 新增 `RouteGuardTest.everyHandlerClassIsInstantiable`：路由注册到抽象类或无 `@Inject`
+  构造器的类时测试即红（反向验证过）。注意它**不**用 `container.create()` ——
+  单装 HttpModule 会因缺数据模块绑定而让所有 handler 看起来都失败。
+
 ---
 
 ## 2. 剩余
 
 | 项 | 内容 | 风险 |
 |---|---|---|
-| **C5** | handler 收敛：`try{}` 重复（Precompute 9、MarketQuote 11 处）、`accounts.current().accountId()` 散在 11 个文件、市场维度 4 类合一 | 低但面广（机械） |
 | **C3** | 拆 `AnalysisModule`（406 行 / 116 处 bind+contribute）/ `DataModule`（306 行）为 `*Wiring` | 中（改错立即启动失败） |
 | **C4** | 存储收尾：`market_context` 两处 DDL（schema `as_of TEXT` vs Java 内联 `DATE`）、`KlineStore` 9 处 `.bin` 残留 | **高**（唯一动 schema 与数据路径，单独一轮验收） |
 
-顺序按 **C5 → C3 → C4**：C5 会改 handler 文件，要在 C3 改装配之前做完，避免撞车；C4 最后。
+顺序 **C3 → C4**。C3 建议先拆 `AnalysisModule`：它是 116 处 bind+contribute 的单文件，
+拆成 `*Wiring` 后每块的绑定意图才能被单独审阅；`DataModule` 同法。C4 最后，单独一轮验收。
 
 ---
 

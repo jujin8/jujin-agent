@@ -39,7 +39,7 @@ public final class WatchlistStore {
 
     /** 当前账户的自选目录：{@code store/accounts/<id>/watchlist}。 */
     private Path dir() {
-        return accountsDir(accounts.current().accountId());
+        return accountsDir(accounts.currentId());
     }
 
     private Path accountsDir(String accountId) {

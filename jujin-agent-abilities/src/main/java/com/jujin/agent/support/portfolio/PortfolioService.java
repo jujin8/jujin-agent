@@ -99,7 +99,7 @@ public final class PortfolioService {
      * 不加这层的话，切账户后看到的仍是上一个账户的持仓（最坏会记到错的账户上）。
      */
     private void ensureAccountBound() {
-        String wanted = accounts.current().accountId();
+        String wanted = accounts.currentId();
         if (!wanted.equals(loadedAccountId)) {
             LOG.info("持仓数据域切换: {} → {}", loadedAccountId, wanted);
             reload();
@@ -112,7 +112,7 @@ public final class PortfolioService {
         holdings.clear();
         cash = INITIAL_CASH;
         // 先绑定账户再建目录/读盘：顺序反了会给**旧**账户建目录，然后到新账户路径读不到东西
-        loadedAccountId = accounts.current().accountId();
+        loadedAccountId = accounts.currentId();
         Path f = fileFor(loadedAccountId);
         try {
             Files.createDirectories(f.getParent());

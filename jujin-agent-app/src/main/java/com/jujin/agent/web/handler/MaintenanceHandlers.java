@@ -39,7 +39,7 @@ public final class MaintenanceHandlers {
             this.accounts = accounts;
         }
         @Override public void handle(HttpContext ctx) throws Exception {
-            String accountId = accounts.current().accountId();
+            String accountId = accounts.currentId();
             var dir = com.jujin.agent.data.StoragePaths.root().resolve("diagnosis/memory");
             var s = importer.importFromMemory(accountId, dir);
             ctx.sendJson(200, Map.of("account", accountId, "dir", dir.toString(),
@@ -75,7 +75,7 @@ public final class MaintenanceHandlers {
                 }
             }
             String accountId = com.jujin.agent.web.ApiSupport.queryParam(ctx, "account") == null
-                ? accounts.current().accountId()
+                ? accounts.currentId()
                 : com.jujin.agent.web.ApiSupport.queryParam(ctx, "account").strip();
             var s = backfill.run(accountId, today);
             var m = new LinkedHashMap<String, Object>();

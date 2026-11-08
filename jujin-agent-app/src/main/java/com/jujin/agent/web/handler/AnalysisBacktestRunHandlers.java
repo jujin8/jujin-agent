@@ -15,7 +15,6 @@ import com.jujin.agent.quant.backtest.StrategyParams;
 import com.jujin.agent.quant.backtest.TimingGate;
 import com.jujin.agent.quant.strategy.StrategyPlugin;
 import com.jujin.agent.web.ApiException;
-import com.jujin.agent.web.ApiSupport;
 import com.jujin.freeway.commons.logging.JULFileHandler;
 import com.jujin.freeway.http.HttpContext;
 import com.jujin.freeway.http.route.RouteHandler;
@@ -131,102 +130,98 @@ public final class AnalysisBacktestRunHandlers {
                 throw new ApiException(409, "批量评分正在运行，请稍后再试");
             }
             // 任务启动标志：异步任务接手信号量后由任务 finally 释放；
-            // 启动前抛异常（未知策略等）由 catch 统一映射为错误响应。
-            try {
-                String strategyId = queryParam(ctx, "strategy", "momentum");
-                int topN = intParam(ctx, "topN", 30);
-                // 择时阈值：**不传 = 用 BacktestJobService 里的唯一默认值**
-                //（此前这里另写了一份 75/60/45，与 Ability 那份是两套来源）
-                Double timing5 = optDbl(ctx, "timing5");
-                Double timing3 = optDbl(ctx, "timing3");
-                Double timing1 = optDbl(ctx, "timing1");
-                String startStr = queryParam(ctx, "start");
-                if (startStr == null || startStr.isBlank()) {
-                    throw badRequest("缺少 start 参数（YYYY-MM-DD）");
-                }
-                String endStr = queryParam(ctx, "end", LocalDate.now().toString());
-                double capital;
-                try {
-                    capital = Double.parseDouble(queryParam(ctx, "capital", "1000000"));
-                } catch (NumberFormatException e) {
-                    throw badRequest("capital 必须是数字");
-                }
-                if (!Double.isFinite(capital) || capital <= 0) {
-                    throw badRequest("capital 必须为正的有限数");
-                }
-                LocalDate start, end;
-                try {
-                    start = LocalDate.parse(startStr);
-                    end = LocalDate.parse(endStr);
-                } catch (java.time.format.DateTimeParseException e) {
-                    throw badRequest("start/end 格式必须为 YYYY-MM-DD");
-                }
-                if (!end.isAfter(start)) {
-                    throw badRequest("end 必须晚于 start");
-                }
-                var plugin = resolvePlugin(strategyId);
-                if (plugin == null) {
-                    // 修复：参数错误返回 400（旧实现抛 IAE 被统一映射为 500）
-                    throw badRequest(
-                        "未知策略: " + strategyId + " (可选: " + availableStrategies() + ")");
-                }
-                // 自检处置: 静态错误 → 禁用 → 回退 VALUE（保证回测请求不中断）
-                if (strategyHealth.isDisabled(plugin.id())) {
-                    LOG.warn("[backtest] 策略 {} 自检未通过被禁用, 回退 value", plugin.id());
-                    plugin = resolvePlugin("value");
-                    if (plugin == null || strategyHealth.isDisabled(plugin.id())) {
-                        throw new IllegalArgumentException("回退策略 value 不可用");
-                    }
-                }
-                // 形态还原门控阈值 — 逐次回测可传（不重编译即可标定）：
-                // baseMin / bearMin / strikeMin / roadmapLowMax / roadmapHighMin
-                var overrides = new java.util.LinkedHashMap<String, Double>();
-                for (String key : new String[]{"baseMin", "bearMin", "strikeMin",
-                        "roadmapLowMax", "roadmapHighMin"}) {
-                    double v = dblParam(ctx, key, -1);
-                    if (v >= 0) overrides.put(key, v);
-                }
-
-                // ── 编排交给 BacktestJobService（与 BacktestAbility 同一份实现）──
-                // timing5/3/1 传 null = 用服务里的唯一默认值（此前这里另写了一份 75/60/45）
-                final var bridges = new java.util.concurrent.ConcurrentHashMap<String,
-                    BacktestEventBridge>();
-                var submitted = jobs.submit(
-                    new com.jujin.agent.quant.backtest.BacktestJobService.Request(
-                        plugin.id(), start, end, capital, timing5, timing3, timing1, overrides),
-                    new com.jujin.agent.quant.backtest.BacktestJobService.Listener() {
-                        @Override public void progress(String runId, LocalDate day,
-                                                       int done, int total) {
-                            bridgeOf(runId).progress(day, done);
-                        }
-                        @Override public void done(String runId,
-                                   com.jujin.agent.quant.backtest.BacktestResult r,
-                                   long elapsed, int days) {
-                            // 结果已由服务持久化；此时才发终态，CLI 取结果不会 404
-                            bridgeOf(runId).publishCompleted();
-                        }
-                        @Override public void failed(String runId, String error) {
-                            bridgeOf(runId).failed(error);
-                        }
-                        private BacktestEventBridge bridgeOf(String runId) {
-                            return bridges.computeIfAbsent(runId,
-                                id -> new BacktestEventBridge(id, eventBus));
-                        }
-                    });
-
-                if (submitted instanceof com.jujin.agent.quant.backtest.BacktestJobService.Rejected r) {
-                    // 服务用状态码表达拒绝（400 参数 / 429 并发 / 503 未就绪），直接透传
-                    throw new ApiException(r.status(), r.message());
-                }
-                var ok = (com.jujin.agent.quant.backtest.BacktestJobService.Accepted) submitted;
-                ctx.sendJson(202, Map.of(
-                    "status", "started",
-                    "strategy", ok.strategyId(),
-                    "runId", ok.runId(),
-                    "totalDays", ok.totalDays()));
-            } catch (Exception e) {
-                ApiSupport.fail(ctx, e);
+            // 启动前抛异常（未知策略等）由全局 ErrorHandler 统一映射为错误响应。
+            String strategyId = queryParam(ctx, "strategy", "momentum");
+            int topN = intParam(ctx, "topN", 30);
+            // 择时阈值：**不传 = 用 BacktestJobService 里的唯一默认值**
+            //（此前这里另写了一份 75/60/45，与 Ability 那份是两套来源）
+            Double timing5 = optDbl(ctx, "timing5");
+            Double timing3 = optDbl(ctx, "timing3");
+            Double timing1 = optDbl(ctx, "timing1");
+            String startStr = queryParam(ctx, "start");
+            if (startStr == null || startStr.isBlank()) {
+                throw badRequest("缺少 start 参数（YYYY-MM-DD）");
             }
+            String endStr = queryParam(ctx, "end", LocalDate.now().toString());
+            double capital;
+            try {
+                capital = Double.parseDouble(queryParam(ctx, "capital", "1000000"));
+            } catch (NumberFormatException e) {
+                throw badRequest("capital 必须是数字");
+            }
+            if (!Double.isFinite(capital) || capital <= 0) {
+                throw badRequest("capital 必须为正的有限数");
+            }
+            LocalDate start, end;
+            try {
+                start = LocalDate.parse(startStr);
+                end = LocalDate.parse(endStr);
+            } catch (java.time.format.DateTimeParseException e) {
+                throw badRequest("start/end 格式必须为 YYYY-MM-DD");
+            }
+            if (!end.isAfter(start)) {
+                throw badRequest("end 必须晚于 start");
+            }
+            var plugin = resolvePlugin(strategyId);
+            if (plugin == null) {
+                // 修复：参数错误返回 400（旧实现抛 IAE 被统一映射为 500）
+                throw badRequest(
+                    "未知策略: " + strategyId + " (可选: " + availableStrategies() + ")");
+            }
+            // 自检处置: 静态错误 → 禁用 → 回退 VALUE（保证回测请求不中断）
+            if (strategyHealth.isDisabled(plugin.id())) {
+                LOG.warn("[backtest] 策略 {} 自检未通过被禁用, 回退 value", plugin.id());
+                plugin = resolvePlugin("value");
+                if (plugin == null || strategyHealth.isDisabled(plugin.id())) {
+                    throw new IllegalArgumentException("回退策略 value 不可用");
+                }
+            }
+            // 形态还原门控阈值 — 逐次回测可传（不重编译即可标定）：
+            // baseMin / bearMin / strikeMin / roadmapLowMax / roadmapHighMin
+            var overrides = new java.util.LinkedHashMap<String, Double>();
+            for (String key : new String[]{"baseMin", "bearMin", "strikeMin",
+                    "roadmapLowMax", "roadmapHighMin"}) {
+                double v = dblParam(ctx, key, -1);
+                if (v >= 0) overrides.put(key, v);
+            }
+
+            // ── 编排交给 BacktestJobService（与 BacktestAbility 同一份实现）──
+            // timing5/3/1 传 null = 用服务里的唯一默认值（此前这里另写了一份 75/60/45）
+            final var bridges = new java.util.concurrent.ConcurrentHashMap<String,
+                BacktestEventBridge>();
+            var submitted = jobs.submit(
+                new com.jujin.agent.quant.backtest.BacktestJobService.Request(
+                    plugin.id(), start, end, capital, timing5, timing3, timing1, overrides),
+                new com.jujin.agent.quant.backtest.BacktestJobService.Listener() {
+                    @Override public void progress(String runId, LocalDate day,
+                                                   int done, int total) {
+                        bridgeOf(runId).progress(day, done);
+                    }
+                    @Override public void done(String runId,
+                               com.jujin.agent.quant.backtest.BacktestResult r,
+                               long elapsed, int days) {
+                        // 结果已由服务持久化；此时才发终态，CLI 取结果不会 404
+                        bridgeOf(runId).publishCompleted();
+                    }
+                    @Override public void failed(String runId, String error) {
+                        bridgeOf(runId).failed(error);
+                    }
+                    private BacktestEventBridge bridgeOf(String runId) {
+                        return bridges.computeIfAbsent(runId,
+                            id -> new BacktestEventBridge(id, eventBus));
+                    }
+                });
+
+            if (submitted instanceof com.jujin.agent.quant.backtest.BacktestJobService.Rejected r) {
+                // 服务用状态码表达拒绝（400 参数 / 429 并发 / 503 未就绪），直接透传
+                throw new ApiException(r.status(), r.message());
+            }
+            var ok = (com.jujin.agent.quant.backtest.BacktestJobService.Accepted) submitted;
+            ctx.sendJson(202, Map.of(
+                "status", "started",
+                "strategy", ok.strategyId(),
+                "runId", ok.runId(),
+                "totalDays", ok.totalDays()));
         }
     }
 
@@ -278,17 +273,15 @@ public final class AnalysisBacktestRunHandlers {
     public static final class BacktestResultsList implements RouteHandler {
         public BacktestResultsList() {}
         @Override public void handle(HttpContext ctx) throws Exception {
-            try {
-                int limit = com.jujin.agent.web.ApiSupport.intParam(ctx, "limit", 20);
-                var logFile = StoragePaths.root().resolve(StoragePaths.OUTPUTS_BACKTEST).resolve("log.jsonl");
-                if (!java.nio.file.Files.exists(logFile)) {
-                    ctx.sendJson(200, Map.of("results", List.of()));
-                    return;
-                }
-                // 反向 seek 只读末尾部分，每条日志约 200 字节，64KB 可覆盖约 300 条
-                var results = readTailLines(logFile, limit);
-                ctx.sendJson(200, Map.of("results", results));
-            } catch (Exception e) { ApiSupport.fail(ctx, e); }
+            int limit = com.jujin.agent.web.ApiSupport.intParam(ctx, "limit", 20);
+            var logFile = StoragePaths.root().resolve(StoragePaths.OUTPUTS_BACKTEST).resolve("log.jsonl");
+            if (!java.nio.file.Files.exists(logFile)) {
+                ctx.sendJson(200, Map.of("results", List.of()));
+                return;
+            }
+            // 反向 seek 只读末尾部分，每条日志约 200 字节，64KB 可覆盖约 300 条
+            var results = readTailLines(logFile, limit);
+            ctx.sendJson(200, Map.of("results", results));
         }
 
         /** 读取 JSONL 文件末尾 N 行，解析为 JSON 对象列表（最新在前）。 */
@@ -335,26 +328,24 @@ public final class AnalysisBacktestRunHandlers {
     public static final class BacktestResultGet implements RouteHandler {
         public BacktestResultGet() {}
         @Override public void handle(HttpContext ctx) throws Exception {
-            try {
-                String runId = com.jujin.agent.web.ApiSupport.pathVar(ctx, "runId");
-                var dir = StoragePaths.root().resolve(StoragePaths.OUTPUTS_BACKTEST);
-                if (!java.nio.file.Files.exists(dir)) {
-                    throw new ApiException(404, "回测结果目录不存在");
+            String runId = com.jujin.agent.web.ApiSupport.pathVar(ctx, "runId");
+            var dir = StoragePaths.root().resolve(StoragePaths.OUTPUTS_BACKTEST);
+            if (!java.nio.file.Files.exists(dir)) {
+                throw new ApiException(404, "回测结果目录不存在");
+            }
+            // 精确匹配: 文件名以 "runId.json" 结尾（含前缀 ".runId.json" 防止 abc 匹配 abcde）
+            var suffix = "." + runId + ".json";
+            try (var files = java.nio.file.Files.list(dir)) {
+                var match = files
+                    .filter(f -> f.getFileName().toString().endsWith(suffix))
+                    .findFirst();
+                if (match.isPresent()) {
+                    var json = java.nio.file.Files.readString(match.get());
+                    ctx.sendJson(200, com.jujin.freeway.commons.json.JsonUtils.parse(json));
+                } else {
+                    throw new ApiException(404, "未找到 runId=" + runId + " 的回测结果");
                 }
-                // 精确匹配: 文件名以 "runId.json" 结尾（含前缀 ".runId.json" 防止 abc 匹配 abcde）
-                var suffix = "." + runId + ".json";
-                try (var files = java.nio.file.Files.list(dir)) {
-                    var match = files
-                        .filter(f -> f.getFileName().toString().endsWith(suffix))
-                        .findFirst();
-                    if (match.isPresent()) {
-                        var json = java.nio.file.Files.readString(match.get());
-                        ctx.sendJson(200, com.jujin.freeway.commons.json.JsonUtils.parse(json));
-                    } else {
-                        throw new ApiException(404, "未找到 runId=" + runId + " 的回测结果");
-                    }
-                }
-            } catch (Exception e) { ApiSupport.fail(ctx, e); }
+            }
         }
     }
 
@@ -362,30 +353,28 @@ public final class AnalysisBacktestRunHandlers {
     public static final class BacktestLatest implements RouteHandler {
         public BacktestLatest() {}
         @Override public void handle(HttpContext ctx) throws Exception {
-            try {
-                // 与 serializer 写入路径同源（StoragePaths.root()），自定义存储根下不再 404
-                var dir = StoragePaths.root().resolve(StoragePaths.OUTPUTS_BACKTEST);
-                var legacy = dir.resolve("latest_result.json");
-                // 写入方按策略分文件（latest_{strategyId}_result.json）— 兼容旧文件并取最新
-                java.nio.file.Path f = java.nio.file.Files.exists(legacy) ? legacy : null;
-                if (f == null && java.nio.file.Files.isDirectory(dir)) {
-                    try (var files = java.nio.file.Files.list(dir)) {
-                        f = files
-                            .filter(p -> p.getFileName().toString().startsWith("latest_")
-                                && p.getFileName().toString().endsWith("_result.json"))
-                            .max(java.util.Comparator.comparingLong(p -> {
-                                try { return java.nio.file.Files.getLastModifiedTime(p).toMillis(); }
-                                catch (Exception e) { return 0; }
-                            }))
-                            .orElse(null);
-                    }
+            // 与 serializer 写入路径同源（StoragePaths.root()），自定义存储根下不再 404
+            var dir = StoragePaths.root().resolve(StoragePaths.OUTPUTS_BACKTEST);
+            var legacy = dir.resolve("latest_result.json");
+            // 写入方按策略分文件（latest_{strategyId}_result.json）— 兼容旧文件并取最新
+            java.nio.file.Path f = java.nio.file.Files.exists(legacy) ? legacy : null;
+            if (f == null && java.nio.file.Files.isDirectory(dir)) {
+                try (var files = java.nio.file.Files.list(dir)) {
+                    f = files
+                        .filter(p -> p.getFileName().toString().startsWith("latest_")
+                            && p.getFileName().toString().endsWith("_result.json"))
+                        .max(java.util.Comparator.comparingLong(p -> {
+                            try { return java.nio.file.Files.getLastModifiedTime(p).toMillis(); }
+                            catch (Exception e) { return 0; }
+                        }))
+                        .orElse(null);
                 }
-                if (f == null || !java.nio.file.Files.exists(f)) {
-                    throw new ApiException(404, "暂无回测结果");
-                }
-                var json = java.nio.file.Files.readString(f);
-                ctx.sendJson(200, com.jujin.freeway.commons.json.JsonUtils.parse(json));
-            } catch (Exception e) { ApiSupport.fail(ctx, e); }
+            }
+            if (f == null || !java.nio.file.Files.exists(f)) {
+                throw new ApiException(404, "暂无回测结果");
+            }
+            var json = java.nio.file.Files.readString(f);
+            ctx.sendJson(200, com.jujin.freeway.commons.json.JsonUtils.parse(json));
         }
     }
 }

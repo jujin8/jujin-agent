@@ -46,7 +46,7 @@ public final class AnalysisMarketHandlers {
                     }
                     throw e;
                 }
-                store.save(accounts.current().accountId(), result, Market.US);
+                store.save(accounts.currentId(), result, Market.US);
             }
         }
     }
@@ -72,7 +72,7 @@ public final class AnalysisMarketHandlers {
                     }
                     throw e;
                 }
-                store.save(accounts.current().accountId(), result, Market.HK);
+                store.save(accounts.currentId(), result, Market.HK);
             }
         }
     }
@@ -88,7 +88,7 @@ public final class AnalysisMarketHandlers {
         }
         @Override public void handle(HttpContext ctx) throws Exception {
             var result = runDiagnosis(graph, ctx, Market.US);
-            store.save(accounts.current().accountId(), result, Market.US);
+            store.save(accounts.currentId(), result, Market.US);
             ctx.sendJson(200, result);
         }
     }
@@ -104,7 +104,7 @@ public final class AnalysisMarketHandlers {
         }
         @Override public void handle(HttpContext ctx) throws Exception {
             var result = runDiagnosis(graph, ctx, Market.HK);
-            store.save(accounts.current().accountId(), result, Market.HK);
+            store.save(accounts.currentId(), result, Market.HK);
             ctx.sendJson(200, result);
         }
     }

@@ -32,7 +32,7 @@ public final class PlaybookHandlers {
             this.playbook = playbook; this.accounts = accounts;
         }
         @Override public void handle(HttpContext ctx) throws Exception {
-            String accountId = accounts.current().accountId();
+            String accountId = accounts.currentId();
             String status = ctx.queryParam("status").orElse(null);
             var rows = new ArrayList<Map<String, Object>>();
             for (var e : playbook.list(accountId, status)) {
@@ -67,7 +67,7 @@ public final class PlaybookHandlers {
             this.generator = generator; this.accounts = accounts;
         }
         @Override public void handle(HttpContext ctx) throws Exception {
-            String accountId = accounts.current().accountId();
+            String accountId = accounts.currentId();
             var g = generator.generate(accountId);
             ctx.sendJson(200, Map.of("account", accountId, "scanned", g.scanned(),
                 "created", g.created(), "skipped", g.skipped()));
@@ -83,7 +83,7 @@ public final class PlaybookHandlers {
             this.generator = generator; this.playbook = playbook; this.accounts = accounts;
         }
         @Override public void handle(HttpContext ctx) throws Exception {
-            String accountId = accounts.current().accountId();
+            String accountId = accounts.currentId();
             String id = com.jujin.agent.web.ApiSupport.pathVar(ctx, "id");
             var e = playbook.get(accountId, id);
             if (e == null) {
@@ -110,7 +110,7 @@ public final class PlaybookHandlers {
             this.playbook = playbook; this.accounts = accounts;
         }
         @Override public void handle(HttpContext ctx) throws Exception {
-            String accountId = accounts.current().accountId();
+            String accountId = accounts.currentId();
             String id = com.jujin.agent.web.ApiSupport.pathVar(ctx, "id");
             boolean ok = playbook.activate(accountId, id);
             ctx.sendJson(ok ? 200 : 409, Map.of("id", id, "activated", ok,
@@ -125,7 +125,7 @@ public final class PlaybookHandlers {
             this.playbook = playbook; this.accounts = accounts;
         }
         @Override public void handle(HttpContext ctx) throws Exception {
-            String accountId = accounts.current().accountId();
+            String accountId = accounts.currentId();
             String id = com.jujin.agent.web.ApiSupport.pathVar(ctx, "id");
             String why = ctx.queryParam("reason").orElse("手动撤回");
             boolean ok = playbook.retire(accountId, id, why);

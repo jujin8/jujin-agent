@@ -169,39 +169,37 @@ public final class MarketDataHandlers {
         private final SectorCache cache;
         public SectorTrend(@Inject SectorCache cache) { this.cache = cache; }
         @Override public void handle(HttpContext ctx) throws Exception {
-            try {
-                String source = queryParam(ctx, "source", "eastmoney");
-                String type = queryParam(ctx, "type", "concept");
-                int topN = intParam(ctx, "topN", 10);
-                // Support explicit from/to or fall back to days window
-                String fromStr = queryParam(ctx, "from", null);
-                String toStr = queryParam(ctx, "to", null);
-                LocalDate to, from;
-                if (toStr != null && !toStr.isBlank()) {
-                    to = dateParam(toStr, LocalDate.now(), "to");
-                    from = dateParam(fromStr, to.minusDays(30), "from");
-                } else {
-                    to = LocalDate.now();
-                    from = to.minusDays(intParam(ctx, "days", 30));
-                }
-                var data = cache.query(source, type, from, to);
-                var hot = SectorCache.findHottest(data, topN);
-                var result = new LinkedHashMap<String, Object>();
-                result.put("source", source);
-                result.put("type", type);
-                result.put("days", data.stream().map(d -> Map.of(
-                    "date", d.date().toString(),
-                    "sectors", d.sectors().stream().limit(topN)
-                        .map(s -> Map.of("name", s.name(), "changePct", s.changePct(),
-                            "stockCount", s.stockCount(), "leader", s.leader() != null ? s.leader() : ""))
-                        .toList()
-                )).toList());
-                result.put("hottest", hot.stream()
-                    .map(h -> Map.of("name", h.name(), "heat", h.heat(),
-                        "appearanceDays", h.appearanceDays(), "avgChangePct", h.avgChangePct()))
-                    .toList());
-                ctx.sendJson(200, result);
-            } catch (Exception e) { com.jujin.agent.web.ApiSupport.fail(ctx, e); }
+            String source = queryParam(ctx, "source", "eastmoney");
+            String type = queryParam(ctx, "type", "concept");
+            int topN = intParam(ctx, "topN", 10);
+            // Support explicit from/to or fall back to days window
+            String fromStr = queryParam(ctx, "from", null);
+            String toStr = queryParam(ctx, "to", null);
+            LocalDate to, from;
+            if (toStr != null && !toStr.isBlank()) {
+                to = dateParam(toStr, LocalDate.now(), "to");
+                from = dateParam(fromStr, to.minusDays(30), "from");
+            } else {
+                to = LocalDate.now();
+                from = to.minusDays(intParam(ctx, "days", 30));
+            }
+            var data = cache.query(source, type, from, to);
+            var hot = SectorCache.findHottest(data, topN);
+            var result = new LinkedHashMap<String, Object>();
+            result.put("source", source);
+            result.put("type", type);
+            result.put("days", data.stream().map(d -> Map.of(
+                "date", d.date().toString(),
+                "sectors", d.sectors().stream().limit(topN)
+                    .map(s -> Map.of("name", s.name(), "changePct", s.changePct(),
+                        "stockCount", s.stockCount(), "leader", s.leader() != null ? s.leader() : ""))
+                    .toList()
+            )).toList());
+            result.put("hottest", hot.stream()
+                .map(h -> Map.of("name", h.name(), "heat", h.heat(),
+                    "appearanceDays", h.appearanceDays(), "avgChangePct", h.avgChangePct()))
+                .toList());
+            ctx.sendJson(200, result);
         }
     }
 
@@ -211,19 +209,17 @@ public final class MarketDataHandlers {
         private final SectorAccelerationService service;
         public SectorAcceleration(@Inject SectorAccelerationService service) { this.service = service; }
         @Override public void handle(HttpContext ctx) throws Exception {
-            try {
-                String source = queryParam(ctx, "source", "eastmoney");
-                String type = queryParam(ctx, "type", "concept");
-                int days = intParam(ctx, "days", 7);
-                int topN = intParam(ctx, "topN", 20);
-                var data = service.analyze(source, type, days, topN);
-                var result = new LinkedHashMap<String, Object>();
-                result.put("source", source);
-                result.put("type", type);
-                result.put("days", days);
-                result.put("entries", data);
-                ctx.sendJson(200, result);
-            } catch (Exception e) { com.jujin.agent.web.ApiSupport.fail(ctx, e); }
+            String source = queryParam(ctx, "source", "eastmoney");
+            String type = queryParam(ctx, "type", "concept");
+            int days = intParam(ctx, "days", 7);
+            int topN = intParam(ctx, "topN", 20);
+            var data = service.analyze(source, type, days, topN);
+            var result = new LinkedHashMap<String, Object>();
+            result.put("source", source);
+            result.put("type", type);
+            result.put("days", days);
+            result.put("entries", data);
+            ctx.sendJson(200, result);
         }
     }
 
@@ -233,18 +229,16 @@ public final class MarketDataHandlers {
         private final DataBackfillService backfill;
         public BackfillStart(@Inject DataBackfillService backfill) { this.backfill = backfill; }
         @Override public void handle(HttpContext ctx) throws Exception {
-            try {
-                String phasesRaw = queryParam(ctx, "phases");
-                Set<String> phases = phasesRaw != null
-                    ? new HashSet<>(Arrays.asList(phasesRaw.split(","))) : null;
-                String codesRaw = queryParam(ctx, "codes");
-                List<String> codes = codesRaw != null
-                    ? Arrays.asList(codesRaw.split(",")) : null;
-                String sinceRaw = queryParam(ctx, "since");
-                LocalDate sinceDate = dateParam(sinceRaw, null, "since");
-                var result = backfill.backfill(phases, codes, sinceDate);
-                ctx.sendJson(200, result.toJson());
-            } catch (Exception e) { com.jujin.agent.web.ApiSupport.fail(ctx, e); }
+            String phasesRaw = queryParam(ctx, "phases");
+            Set<String> phases = phasesRaw != null
+                ? new HashSet<>(Arrays.asList(phasesRaw.split(","))) : null;
+            String codesRaw = queryParam(ctx, "codes");
+            List<String> codes = codesRaw != null
+                ? Arrays.asList(codesRaw.split(",")) : null;
+            String sinceRaw = queryParam(ctx, "since");
+            LocalDate sinceDate = dateParam(sinceRaw, null, "since");
+            var result = backfill.backfill(phases, codes, sinceDate);
+            ctx.sendJson(200, result.toJson());
         }
     }
 
@@ -252,12 +246,10 @@ public final class MarketDataHandlers {
         private final DataBackfillService backfill;
         public BackfillStatus(@Inject DataBackfillService backfill) { this.backfill = backfill; }
         @Override public void handle(HttpContext ctx) throws Exception {
-            try {
-                var progress = backfill.loadProgress();
-                var m = progress.toJson();
-                m.put("running", backfill.isRunning());
-                ctx.sendJson(200, m);
-            } catch (Exception e) { com.jujin.agent.web.ApiSupport.fail(ctx, e); }
+            var progress = backfill.loadProgress();
+            var m = progress.toJson();
+            m.put("running", backfill.isRunning());
+            ctx.sendJson(200, m);
         }
     }
 
@@ -276,10 +268,8 @@ public final class MarketDataHandlers {
         private final DataReadinessChecker checker;
         public ReadinessStatus(@Inject DataReadinessChecker checker) { this.checker = checker; }
         @Override public void handle(HttpContext ctx) throws Exception {
-            try {
-                var report = checker.check();
-                ctx.sendJson(200, report.toJson());
-            } catch (Exception e) { com.jujin.agent.web.ApiSupport.fail(ctx, e); }
+            var report = checker.check();
+            ctx.sendJson(200, report.toJson());
         }
     }
 }

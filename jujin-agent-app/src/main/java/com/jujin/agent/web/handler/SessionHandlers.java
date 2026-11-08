@@ -63,7 +63,7 @@ public final class SessionHandlers {
                 }
             }
 
-            String accountId = accounts.current().accountId();
+            String accountId = accounts.currentId();
             if (!store.exists(accountId, sessionId)) {
                 // 会话不存在时**不假装空流**：前端据此提示"会话不存在"而不是"没有进度"
                 throw badRequest("会话不存在：" + sessionId);
@@ -161,7 +161,7 @@ public final class SessionHandlers {
 
         @Override
         public void handle(HttpContext ctx) throws Exception {
-            String accountId = accounts.current().accountId();
+            String accountId = accounts.currentId();
             var out = new ArrayList<Map<String, Object>>();
             for (var meta : store.sessions(accountId)) {
                 var state = store.state(accountId, meta.sessionId(), STALE_MS);

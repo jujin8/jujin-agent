@@ -264,7 +264,7 @@ public final class SystemHandlers {
             }
             // GET：列表
             var list = new java.util.ArrayList<Map<String, Object>>();
-            for (var s : store.list(accounts.current().accountId())) {
+            for (var s : store.list(accounts.currentId())) {
                 list.add(store.describe(s));
             }
             ctx.sendJson(200, Map.of("schedules", list));
@@ -281,7 +281,7 @@ public final class SystemHandlers {
         }
         @Override public void handle(HttpContext ctx) throws Exception {
             String id = pathVar(ctx, "id");
-            var runs = store.runs(accounts.current().accountId(), id, 20);
+            var runs = store.runs(accounts.currentId(), id, 20);
             var out = new java.util.ArrayList<Map<String, Object>>();
             for (var r : runs) {
                 var m = new LinkedHashMap<String, Object>();

@@ -3,7 +3,6 @@ package com.jujin.agent.web.handler;
 import com.jujin.agent.quant.BatchScoringService;
 import com.jujin.freeway.ioc.event.EventBus;
 import com.jujin.agent.web.ApiException;
-import com.jujin.agent.web.ApiSupport;
 import com.jujin.freeway.http.HttpContext;
 import com.jujin.freeway.http.route.RouteHandler;
 import com.jujin.freeway.ioc.annotation.Inject;
@@ -27,16 +26,14 @@ public final class AnalysisBatchRunHandlers {
             this.eventBus = eventBus;
         }
         @Override public void handle(HttpContext ctx) throws Exception {
-            try {
-                if (service.isRunning()) {
-                    throw new ApiException(409, "批量评分正在运行，请稍后再试");
-                }
-                var result = service.run();
-                // 批量评分完成事件 → SSE/WebHook（替代消费方轮询/静态标志）
-                eventBus.publish(new com.jujin.agent.analysis.event.AnalysisEvents.BatchScoresReady(
-                    result.date(), result.totalScored(), result.topCount()));
-                ctx.sendJson(200, result.toJson());
-            } catch (Exception e) { ApiSupport.fail(ctx, e); }
+            if (service.isRunning()) {
+                throw new ApiException(409, "批量评分正在运行，请稍后再试");
+            }
+            var result = service.run();
+            // 批量评分完成事件 → SSE/WebHook（替代消费方轮询/静态标志）
+            eventBus.publish(new com.jujin.agent.analysis.event.AnalysisEvents.BatchScoresReady(
+                result.date(), result.totalScored(), result.topCount()));
+            ctx.sendJson(200, result.toJson());
         }
     }
 
@@ -45,12 +42,10 @@ public final class AnalysisBatchRunHandlers {
         private final BatchScoringService service;
         public BatchStatus(@Inject BatchScoringService service) { this.service = service; }
         @Override public void handle(HttpContext ctx) throws Exception {
-            try {
-                var status = service.getLastStatus();
-                var m = status.toJson();
-                m.put("running", service.isRunning());
-                ctx.sendJson(200, m);
-            } catch (Exception e) { ApiSupport.fail(ctx, e); }
+            var status = service.getLastStatus();
+            var m = status.toJson();
+            m.put("running", service.isRunning());
+            ctx.sendJson(200, m);
         }
     }
 

@@ -88,4 +88,37 @@ class RouteGuardTest {
             assertNotNull(r.handler(), "路由缺少 handler: " + r.path());
         }
     }
+
+    /**
+     * 每条路由注册的 handler 类必须"可被容器实例化"—— 结构性检查，不启容器。
+     *
+     * <p>为什么需要：C5 把 13 个市场 handler 收成"抽象基类 + 一行子类"，
+     * 若把基类误注册进路由，上面三条断言全绿（Class 非空、路径合法），启动也不报错，
+     * 只有真请求打到那条路由时才抛"无法实例化抽象类"。这里把发现时机提前到测试期。
+     *
+     * <p>不直接 {@code container.create()}：那要求先把完整模块图装上，
+     * 单装 HttpModule 会因缺 QuoteService 之类的绑定而**所有** handler 都失败
+     * （看起来像这次改动坏了，其实只是没装数据模块）。
+     */
+    @Test
+    void everyHandlerClassIsInstantiable() {
+        var broken = new ArrayList<String>();
+        for (var r : routes()) {
+            if (!(r.handler() instanceof com.jujin.freeway.http.route.ResolvableHandler rh)) continue;
+            var type = rh.handlerType();
+            if (java.lang.reflect.Modifier.isAbstract(type.getModifiers())) {
+                broken.add(r.method() + " " + r.path() + " → 抽象类 " + type.getSimpleName());
+                continue;
+            }
+            // 构造器要能被 IoC 选中：唯一构造器，或显式标 @Inject
+            var ctors = type.getDeclaredConstructors();
+            boolean injectable = ctors.length == 1 || java.util.Arrays.stream(ctors)
+                .anyMatch(ct -> ct.isAnnotationPresent(com.jujin.freeway.ioc.annotation.Inject.class));
+            if (!injectable) {
+                broken.add(r.method() + " " + r.path() + " → "
+                    + type.getSimpleName() + " 有 " + ctors.length + " 个构造器且都没标 @Inject");
+            }
+        }
+        assertTrue(broken.isEmpty(), "路由注册了无法实例化的 handler: " + broken);
+    }
 }

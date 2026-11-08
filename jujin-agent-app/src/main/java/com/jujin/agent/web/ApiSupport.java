@@ -9,8 +9,6 @@ import com.jujin.freeway.http.sse.SseEmitter;
 import java.time.LocalDate;
 import java.util.Locale;
 import java.util.concurrent.atomic.AtomicBoolean;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 
 /**
  * 统一 HTTP handler 辅助 — 参数解析与错误响应。
@@ -18,10 +16,12 @@ import org.slf4j.LoggerFactory;
  * <p>原散落在 {@code DataUtils}（数据模块）与各 handler 中的 HTTP 参数解析
  * 收敛于此，数据模块不再依赖 freeway-http。业务校验失败用 {@link ApiException}
  * 抛出，由全局 ErrorHandler 统一映射，不在 handler 内手写错误体。
+ *
+ * <p><b>handler 不接异常</b>：ErrorHandler 已经把 ApiException 映射成对应状态码、
+ * 把其余异常记日志转 500，所以 {@code handle()} 里不需要 try/catch ——
+ * 那些外壳只会重复一次同样的判断。
  */
 public final class ApiSupport {
-
-    private static final Logger LOG = LoggerFactory.getLogger(ApiSupport.class);
 
     private ApiSupport() {}
 
@@ -140,13 +140,10 @@ public final class ApiSupport {
         return new ApiException(409, message);
     }
 
-    /**
-     * Handler 统一错误收口 — 异常交给全局 ErrorHandler：业务异常（{@link ApiException}）
-     * 原样透传其状态码，其余记日志转 500。handler 内不应手写私有 error() 重复。
-     */
-    public static void fail(HttpContext ctx, Exception e) {
-        if (e instanceof ApiException ae) throw ae;
-        LOG.error("HTTP handler error", e);
-        throw new ApiException(500, "internal error");
-    }
+    // 这里曾有 fail(ctx, e)：业务异常原样抛回、其余记日志转 500。
+    // 它与 AppModule 里的全局 ErrorHandler（ApiException → 各自状态码，
+    // 其余 LOG.error + 500）做的**是同一件事**，于是 32 个 handler 各自包了一层
+    // try/catch 去调它 —— 而异常本来就会一路抛到 ErrorHandler。
+    // handler 不再接异常后，这个方法没有调用点，随最后一批外壳一起删除
+    // （check-retired.sh 盯着它别被写回来）。
 }

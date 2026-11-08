@@ -73,6 +73,17 @@ public final class AccountStore {
         }
     }
 
+    /**
+     * 当前账户 id — 只要 id 的调用点用这个，别写 {@code current().accountId()}。
+     *
+     * <p>两种写法结果完全相同，但后者让每个存储/handler 都多知道一层
+     * {@link AccountContext} 的形状；而且一串表达式里调两次 {@code current()}
+     * 读到的是两次快照（账户恰好在这之间切换时，同一行代码里两个 id 会不一致）。
+     */
+    public String currentId() {
+        return current().accountId();
+    }
+
     /** 按 id 查找。 */
     public Optional<AccountContext> find(String accountId) {
         if (!StoragePaths.isValidAccountId(accountId)) return Optional.empty();

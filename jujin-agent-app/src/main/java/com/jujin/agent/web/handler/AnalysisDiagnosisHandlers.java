@@ -84,7 +84,7 @@ public final class AnalysisDiagnosisHandlers {
             Optional<String> fp = freshness.fingerprint(code, market,
                 InvestStyleProfile.of(investStyle), graphSetup.getDagJson(),
                 graphSetup.debateRounds(), graphSetup.riskRounds(), mode);
-            store.save(accounts.current().accountId(), result, market, investStyle, fp.orElse(null));
+            store.save(accounts.currentId(), result, market, investStyle, fp.orElse(null));
             ctx.sendJson(200, Map.of("rerun", code, "decision", result.decision().name(),
                 "confidence", result.confidence(), "position", result.position()));
         }
