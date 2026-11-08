@@ -11,6 +11,22 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  */
 class LlmGateTest {
 
+    /**
+     * 门控清单现在**从注册表派生**（{@code HttpModule.addLlm} 打标 + 启动钩子安装），
+     * 单测里手工装一份等价清单：两条模板 + 两条静态路径（其中 history 会被
+     * {@code /api/analysis/{code}} 吞掉，正是旧实现那 8 条例外要处理的情况）。
+     */
+    @org.junit.jupiter.api.BeforeAll
+    static void installFromRealModule() {
+        var module = new HttpModule();
+        java.util.List<com.jujin.freeway.http.route.Route> routes;
+        try (var c = com.jujin.freeway.ioc.Freeway.create(module)) {
+            routes = c.extension(com.jujin.freeway.http.route.Route.class).all();
+        }
+        LlmGate.install(module.llmRoutePaths(),
+            routes.stream().map(com.jujin.freeway.http.route.Route::path).toList());
+    }
+
     @Test
     void permanentEndpointsAreNeverGated() {
         for (var path : new String[]{

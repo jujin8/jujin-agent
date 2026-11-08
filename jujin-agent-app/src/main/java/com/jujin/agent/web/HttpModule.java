@@ -25,8 +25,15 @@ import com.jujin.freeway.ioc.extension.Contribution;
  */
 public final class HttpModule implements ModuleEx {
 
+    /** addLlm 注册过的路径（只读；供守护测试安装门控清单，与启动钩子同源）。 */
+    public java.util.Set<String> llmRoutePaths() { return java.util.Set.copyOf(llmPaths); }
+
+    /** addLlm 注册过的路径（每次 bind 重算，供启动钩子安装门控清单）。 */
+    private final java.util.Set<String> llmPaths = new java.util.LinkedHashSet<>();
+
     @Override
     public void bind(Binder b) {
+        llmPaths.clear();
         // ── 基础设施绑定 ─────────────────────────────────────
         b.bind(SseBroadcaster.class).to(SseBroadcaster.class);
         // 过滤器由容器延迟实例化（@Inject SymbolSource），就绪态每次请求现算
@@ -210,16 +217,30 @@ public final class HttpModule implements ModuleEx {
         r.add(Route.get("/api/schedules/{id}/runs", SystemHandlers.ScheduleRunsHandler.class));
         r.add(Route.get("/api/scheduler/status", SystemHandlers.TaskProgressStatus.class));
         r.add(Route.get("/api/scheduler/{id}/status", SystemHandlers.TaskProgressStatus.class));
+
+        // ── 门控清单安装（启动钩子，此时路由表已完整）──
+        // 传全部已注册路径：LlmGate 据此把"精确命中静态端点"优先于"模板匹配"，
+        // 从而不再需要手写 8 条例外（/api/analysis/history 会被 {code} 模板吞掉）。
+        b.contribute(com.jujin.freeway.ioc.RuntimeHook.class).add(
+            "web.llm-gate",
+            new com.jujin.freeway.ioc.RuntimeHook() {
+                @Override public void start(com.jujin.freeway.ioc.Container c) {
+                    var all = c.extension(Route.class).all().stream().map(Route::path).toList();
+                    LlmGate.install(llmPaths, all);
+                }
+            });
     }
 
-    /** LLM 依赖路由注册 — 启动期断言路径已列入 LlmGate 白名单（防双清单漂移）。 */
-    private static void addLlm(Contribution<Route> r, Route... routes) {
+    /**
+     * LLM 依赖路由注册 —— **注册即打标**，白名单由这里自动生成。
+     *
+     * <p>旧实现在这里断言"路径必须已列入 LlmGate 白名单"，于是新增一个 LLM 端点
+     * 要改两处（路由 + 清单），漏改就在线上表现为"没配 key 时 500 而非 503+指引"。
+     * 现在清单反过来从注册派生，断言失去意义，一并删掉。
+     */
+    private void addLlm(Contribution<Route> r, Route... routes) {
         for (Route rt : routes) {
-            if (!LlmGate.isLlmPath(rt.path())) {
-                throw new IllegalStateException(
-                    "LLM 路由未列入 LlmGate 白名单: " + rt.method() + " " + rt.path()
-                    + " — 请同步 LlmGate.LLM_PATHS");
-            }
+            llmPaths.add(rt.path());
             r.add(rt);
         }
     }
