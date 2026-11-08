@@ -10,7 +10,7 @@
 | 项 | 值 |
 |---|---|
 | 模块数 | 8（`runtime / data / quant / analyst / abilities / harness / app / cli`） |
-| 测试 | **960 个，`mvn -o verify` BUILD SUCCESS** |
+| 测试 | **964 个，`mvn -o verify` BUILD SUCCESS** |
 | 架构断言 | `scripts/check-retired.sh`（退场符号 + 依赖方向）、`scripts/check-deps.sh`（pom 声明 ↔ 实际引用）——都绑在 `verify` |
 | 成品 jar | `jujin-agent-app/target/jujin-agent.jar` 19.1 MB；TUI `jujin-agent-cli-0.1.12.jar` 1.7 MB |
 
@@ -106,17 +106,37 @@
   构造器的类时测试即红（反向验证过）。注意它**不**用 `container.create()` ——
   单装 HttpModule 会因缺数据模块绑定而让所有 handler 看起来都失败。
 
+### C3：拆装模块（2026-11-09）
+
+| 原文件 | 拆法 |
+|---|---|
+| `AnalysisModule` 406 → **38 行** | `QuantWiring` / `FlowWiring` / `CapabilityWiring` / `AgentWiring` / `AnalystWiring` / `RuntimeWiring`（+ `AnalysisHealthCheck` 独立成类） |
+| `DataModule` 306 → **33 行** | `StorageWiring` / `MarketWiring` / `AdapterWiring` / `DataRuntimeWiring` |
+
+- 切法按**变更原因**，不是按行数：C4 只动 `StorageWiring`，换数据源只动 `AdapterWiring`，
+  加定时采集只动 `DataRuntimeWiring`，三者互不影响。
+- 跨块状态显式传递：并行 DAG 线程池由 `FlowWiring` 创建、`RuntimeWiring` 在 stop 时关闭。
+- **顺序有意保留**：contribute 的注册顺序决定 Extension 默认顺序（分析师列表、能力池、
+  策略插件），适配器顺序更是**降级优先级**，不能重排。
+- 验证方式：拆分前先把容器里真实装配形状导出成基线（`AnalysisModule` 61 项；
+  加 `DataModule` 后 98 项），每拆一步用同一份探针再导一次，**逐行 diff 两次都完全一致**。
+- 新增 `ModuleAssemblyShapeTest`：钉死能力 11 / 分析师 7 / 策略 7 / 适配器 21 /
+  topic 缓存 6 / 两个模块的 6 个启动钩子，并断言适配器**顺序**与关键 Bean 可解析。
+  反向验证：删掉一个能力 contribute → 立刻红。
+- `check-retired.sh` 的"编排点唯一性"白名单随 `bind(BacktestEngine)` 从
+  `AnalysisModule.java` 搬到 `QuantWiring.java` —— 否则断言拦下的是搬家。
+- 顺带修正：能力池注释写"= 10 个"，实际（含 automation）11。
+
 ---
 
 ## 2. 剩余
 
 | 项 | 内容 | 风险 |
 |---|---|---|
-| **C3** | 拆 `AnalysisModule`（406 行 / 116 处 bind+contribute）/ `DataModule`（306 行）为 `*Wiring` | 中（改错立即启动失败） |
 | **C4** | 存储收尾：`market_context` 两处 DDL（schema `as_of TEXT` vs Java 内联 `DATE`）、`KlineStore` 9 处 `.bin` 残留 | **高**（唯一动 schema 与数据路径，单独一轮验收） |
 
-顺序 **C3 → C4**。C3 建议先拆 `AnalysisModule`：它是 116 处 bind+contribute 的单文件，
-拆成 `*Wiring` 后每块的绑定意图才能被单独审阅；`DataModule` 同法。C4 最后，单独一轮验收。
+C4 现在只需动 `StorageWiring`（数据根与各库）与 `KlineStore`，其余装配与它无关。
+单独一轮：先做数据快照/备份，再改 schema，再全量 verify + 用真实数据跑一次诊断与回测。
 
 ---
 

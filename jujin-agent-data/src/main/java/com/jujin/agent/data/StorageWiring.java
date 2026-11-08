@@ -1,0 +1,93 @@
+package com.jujin.agent.data;
+
+import com.jujin.agent.data.db.AdjFactorStore;
+import com.jujin.agent.data.db.FinDataStore;
+import com.jujin.agent.data.db.KlineStore;
+import com.jujin.freeway.ioc.Binder;
+
+import java.nio.file.Files;
+import java.nio.file.Path;
+
+/**
+ * 数据根与库 —— 进程启动时第一条与磁盘打交道的路径。
+ *
+ * <p>这里定义的是**数据布局**：私有根 {@code appDir}（不可丢）与公开数据根
+ * {@code dataDir}（可重建）分开绑成两个具名 {@code Path}，让"程序只读 /
+ * 公开可重建 / 私有不可丢"这条三层纪律在文件系统上看得见，而不只是代码约定。
+ *
+ * <p>四个非主库以 {@code NamedDatabase} 贡献进框架 registry，消费方统一
+ * {@code registry.get("quote")} —— 此前自建过一套"池 map + 自己的迁移账本"，
+ * 那是与框架并行的第二套机制。
+ */
+final class StorageWiring {
+
+    void bind(Binder b) {
+        var appDir = StoragePaths.root();
+        var legacyDir = Path.of(System.getProperty("user.home"), ".freeway-agent");
+        // 首次启动时：若新目录不存在但旧目录有数据，symlink 保证旧数据可见
+        if (Files.notExists(appDir) && Files.isDirectory(legacyDir)) {
+            try { Files.createSymbolicLink(appDir, legacyDir); }
+            catch (Exception e) { appDir = legacyDir; }
+        }
+
+        // DbModule 由 SPI 自动加载 (META-INF/services/...ModuleEx)
+        // H2 默认配置在 AgentConfigLoader 中提供（内嵌最低优先级默认值）
+
+        // freeway 1.5.0 移除了 Binding.to(T instance)；预构建实例改用 provider 绑定
+        // （默认 SINGLETON，只创建一次，与原语义等价）。
+        final var boundAppDir = appDir;
+        b.bind(Path.class).id("appDir").to(c -> boundAppDir);
+        // **公开数据根**：行情/新闻/板块/两融/估值等 store 用它。
+        b.bind(Path.class).id("dataDir").to(c -> StoragePaths.data());
+        b.bind(FinDataStore.class).to(FinDataStore.class);
+        // 快照库：lazy provider（首次使用才建池；配置读框架级联 — 见 MarketDatabase）
+        // provider 形态：freeway 不把 Container 作为可注入类型 — 它只作为
+        // provider lambda 的参数出现（与框架 DbModule 同款）。
+        // ── 公开库：用 freeway 自己的多库机制（NamedDatabase + DatabaseRegistry）──
+        // `fundamental` 是 freeway 主库（freeway.db.url 指向它），故不重复贡献。
+        for (String dbFile : StoragePaths.PUBLIC_DBS) {
+            String key = com.jujin.agent.data.db.PublicDatabases.shortName(dbFile);
+            if (StoragePaths.DB_FUNDAMENTAL.equals(dbFile)) continue;   // = primary
+            var file = StoragePaths.dataDbFile(dbFile);
+            var pool = com.jujin.freeway.db.PoolConfig.defaults(
+                    StoragePaths.sqliteUrl(file), StoragePaths.SQLITE_USER, "")
+                .withMaxSize(8).withMinIdle(1)
+                .withConnectionTimeout(java.time.Duration.ofSeconds(30));
+            var db = com.jujin.freeway.db.Database.create(pool);
+            b.contribute(com.jujin.freeway.db.NamedDatabase.class)
+                .add(new com.jujin.freeway.db.NamedDatabase(key, db));
+        }
+        b.bind(com.jujin.agent.data.db.PublicDatabases.class)
+            .to(com.jujin.agent.data.db.PublicDatabases.class);
+        b.bind(com.jujin.agent.data.db.MarketDatabase.class)
+            .to(c -> new com.jujin.agent.data.db.MarketDatabase(c));
+        b.bind(com.jujin.agent.data.db.MarketDailyStore.class)
+            .to(c -> new com.jujin.agent.data.db.MarketDailyStore(
+                c.get(com.jujin.agent.data.db.MarketDatabase.class).db(),
+                // **必须传 QuoteBars**：只传库时 loadDay 的 barsStore 为 null，
+                // NPE 被 catch 成 debug → 读取恒为空 → 回测报"缺少快照数据"
+                c.get(com.jujin.agent.data.db.QuoteBars.class)));
+        b.bind(com.jujin.agent.data.db.DataL0Check.class)
+            .to(com.jujin.agent.data.db.DataL0Check.class);
+        b.bind(com.jujin.agent.data.db.PayloadStore.class)
+            .to(com.jujin.agent.data.db.PayloadStore.class);
+        b.bind(com.jujin.agent.data.db.QuoteBars.class)
+            .to(com.jujin.agent.data.db.QuoteBars.class);
+        b.bind(KlineStore.class).to(KlineStore.class);
+        b.bind(AdjFactorStore.class).to(AdjFactorStore.class);
+        // 会话事件流 + 三态（exists/visible/live）
+        b.bind(com.jujin.agent.data.session.SessionStore.class)
+            .to(com.jujin.agent.data.session.SessionStore.class);
+        // 归因埋点：node_attribution / decision_ledger（DAG 拦截器与诊断落库写）
+        b.bind(com.jujin.agent.data.db.AttributionStore.class)
+            .to(com.jujin.agent.data.db.AttributionStore.class);
+        // 账户目录先于依赖它的 store 注册（WatchlistStore 注入 AccountStore 定数据分区）
+        b.bind(AccountStore.class).to(AccountStore.class);
+        b.bind(WatchlistStore.class).to(WatchlistStore.class);
+        b.bind(StockInfoIndex.class).to(StockInfoIndex.class);
+        b.bind(StockInfoEnricher.class).to(StockInfoEnricher.class);
+        b.bind(AlertService.class).to(AlertService.class);
+        b.bind(DataFeed.class).to(DataFeed.class);
+        b.bind(DataService.class).to(DataServiceImpl.class);
+    }
+}

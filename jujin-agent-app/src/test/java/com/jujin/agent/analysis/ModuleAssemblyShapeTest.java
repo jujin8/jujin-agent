@@ -1,0 +1,154 @@
+package com.jujin.agent.analysis;
+
+import com.jujin.agent.data.DataModule;
+import com.jujin.agent.data.StoragePaths;
+import com.jujin.agent.data.spi.SourceAdapter;
+import com.jujin.freeway.db.DbModule;
+import com.jujin.freeway.flow.FlowDriver;
+import com.jujin.freeway.flow.FlowInterceptor;
+import com.jujin.freeway.flow.FlowModule;
+import com.jujin.freeway.http.filter.HealthCheck;
+import com.jujin.freeway.ioc.Container;
+import com.jujin.freeway.ioc.Freeway;
+import com.jujin.freeway.ioc.RuntimeHook;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+import java.nio.file.Path;
+import java.util.List;
+
+import static org.junit.jupiter.api.Assertions.*;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
+
+/**
+ * 装配形状守护 —— 把 {@code AnalysisModule} / {@code DataModule} 拆成 {@code *Wiring}
+ * 之后，"容器里到底有什么、按什么顺序"变成可断言的对象。
+ *
+ * <p>为什么需要：C3 把 116 处 bind+contribute 从一个文件搬到六个文件。搬错一行
+ * （少 contribute 一个能力、把适配器顺序弄反）**不会让任何现有测试变红** ——
+ * 能力池少一个 = agent 少一个工具，适配器顺序变了 = 线上静默换数据源。
+ * 这个测试盯的正是这些"不报错的错误"。
+ *
+ * <p>顺序断言只在 {@link SourceAdapter} 上做：它的注册顺序就是**降级优先级**
+ * （同类数据先试谁），其余 Extension 的顺序不承载语义。
+ */
+class ModuleAssemblyShapeTest {
+
+    @TempDir
+    Path home;
+
+    private String originalUserHome;
+
+    @BeforeEach
+    void redirect() {
+        originalUserHome = System.getProperty("user.home");
+        System.setProperty("user.home", home.toString());
+        System.setProperty("freeway.db.url", StoragePaths.sqliteUrl(home.resolve("shape.db")));
+        System.setProperty("freeway.db.username", StoragePaths.SQLITE_USER);
+    }
+
+    @AfterEach
+    void restore() {
+        System.clearProperty("freeway.db.url");
+        System.clearProperty("freeway.db.username");
+        if (originalUserHome != null) System.setProperty("user.home", originalUserHome);
+    }
+
+    /** 装配一次（不 start，不占端口）。StoragePaths 已指向真实根时跳过，防污染。 */
+    private Container assemble() {
+        var realHome = Path.of(originalUserHome);
+        var sharesReal = StoragePaths.root().equals(realHome.resolve(".jujin-agent"))
+            || StoragePaths.root().equals(realHome.resolve(".jujin8"));
+        assumeTrue(!sharesReal, "StoragePaths 指到真实私有根，跳过");
+        return Freeway.create(new DataModule(), new AnalysisModule(), new DbModule(), new FlowModule());
+    }
+
+    /**
+     * 各项 contribution 的数量。
+     *
+     * <p>数字变化本身不可怕，可怕的是**没人注意到它变了**。能力数少一个 =
+     * agent 少一个工具，且不报错；这正是 C3 拆分最容易犯的错。
+     */
+    @Test
+    void contributionCountsArePinned() {
+        try (var c = assemble()) {
+            assertEquals(11, c.extension(com.jujin.agent.runtime.Ability.class).asMap().size(),
+                "能力池数量变了 —— 分析/数据域各 *Wiring 是否有 contribute 漏掉？");
+            assertEquals(7, c.extension(com.jujin.agent.analyst.analyst.Analyst.class).asMap().size(),
+                "分析师数量变了 —— ResearchManager 靠 List<Analyst> 拿可追问对象");
+            assertEquals(7, c.extension(com.jujin.agent.quant.strategy.StrategyPlugin.class).asMap().size(),
+                "策略插件数量变了");
+            assertEquals(21, c.extension(SourceAdapter.class).all().size(),
+                "数据源适配器数量变了");
+            assertEquals(6, c.extension(com.jujin.agent.data.store.TopicCache.class).all().size(),
+                "topic 缓存数量变了");
+            assertEquals(1, c.extension(FlowDriver.class).all().size(), "FlowDriver 应恰好一个（default）");
+            assertEquals(2, c.extension(FlowInterceptor.class).all().size(), "拦截器链应是 diagnosis + 归因");
+        }
+    }
+
+    /**
+     * 适配器顺序 = 降级优先级 —— 动了顺序等于静默换数据源。
+     *
+     * <p>头两条与 K 线前两条尤其关键：{@code TencentFqKLine} 在前是"前复权、
+     * 唯一持久化源"，{@code DbKLine} 紧随其后让回测/展示优先读本地。
+     */
+    @Test
+    void adapterOrderIsFallbackPriority() {
+        try (var c = assemble()) {
+            var actual = c.extension(SourceAdapter.class).all().stream()
+                .map(a -> a.getClass().getSimpleName()).toList();
+            assertEquals(List.of(
+                "TencentQuoteAdapter", "SinaQuoteAdapter",
+                "TencentFqKLineAdapter", "DbKLineAdapter",
+                "TickFlowKLineAdapter", "SinaKLineAdapter", "YahooKLineAdapter", "MootdxKLineAdapter",
+                "CailianPressNewsAdapter", "EastMoneyNewsAdapter", "GubaSentimentAdapter",
+                "EastMoneyFundamentalsAdapter", "FundFlowAdapter", "VolumePriceFundFlowAdapter",
+                "SignalDataAdapter", "CninfoAnnouncementAdapter",
+                "InfowayFundamentalsAdapter", "InfowayMarketSentimentAdapter",
+                "FuyaoDataAdapter", "DabanAdapter", "MarginAdapter"), actual);
+        }
+    }
+
+    /** 两个模块贡献的启动钩子都还在（拆文件时最容易漏掉整块）。 */
+    @Test
+    void runtimeHooksAreStillRegistered() {
+        try (var c = assemble()) {
+            var names = c.extension(RuntimeHook.class).asMap().keySet();
+            for (var hook : List.of(
+                "analysis.graph.warmup", "analysis.contract-mode", "agent.scheduler",
+                "data.warmup", "data.infoway-enrich", "data.cache.shutdown")) {
+                assertTrue(names.contains(hook), "启动钩子缺失: " + hook + "（实际: " + names + "）");
+            }
+        }
+    }
+
+    /** 跨模块的关键 Bean 都能解析（拆文件时 bind 目标写错会在这里现形）。 */
+    @Test
+    void keyBeansResolve() {
+        try (var c = assemble()) {
+            for (var type : List.<Class<?>>of(
+                com.jujin.agent.analyst.DiagnosisEngine.class,
+                com.jujin.agent.analyst.DiagnosisPort.class,
+                com.jujin.agent.quant.FactorEngine.class,
+                com.jujin.agent.quant.backtest.BacktestJobService.class,
+                com.jujin.agent.data.db.KlineStore.class,
+                com.jujin.agent.data.QuoteService.class,
+                com.jujin.agent.data.AccountStore.class,
+                com.jujin.agent.data.DataFeed.class,
+                com.jujin.agent.harness.session.SessionHub.class,
+                com.jujin.agent.harness.agent.AgentTurn.class,
+                com.jujin.agent.harness.ability.AbilityCatalog.class,
+                com.jujin.agent.scheduler.ScheduleManager.class,
+                HealthCheck.class)) {
+                assertNotNull(c.get(type), "无法解析: " + type.getName());
+            }
+            // 三档 LLM 客户端必须都在（缺一档 → 对应节点静默降级）
+            assertNotNull(c.get(com.jujin.agent.analyst.LlmClient.class, "fast"));
+            assertNotNull(c.get(com.jujin.agent.analyst.LlmClient.class, "deep"));
+            assertNotNull(c.get(com.jujin.agent.analyst.LlmClient.class, "thinking"));
+        }
+    }
+}
