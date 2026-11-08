@@ -101,16 +101,33 @@ public final class BacktestJobService {
     private final Map<String, Run> runs = new ConcurrentHashMap<>();
     private final AtomicInteger seq = new AtomicInteger();
 
+    // 显式 @Inject：本类有两个构造器（另一个是给测试用的并发上限口子），
+    // 不标注的话容器无法判断该用哪个 —— 实测会让 BacktestAbility 装配直接失败。
+    @com.jujin.freeway.ioc.annotation.Inject
     public BacktestJobService(List<StrategyPlugin> plugins, BacktestEngine engine,
                               ScoringSignalProviderFactory signals,
                               KlineMarketDataAccessFactory market,
                               BacktestSerializer serializer) {
+        this(plugins, engine, signals, market, serializer, MAX_CONCURRENT);
+    }
+
+    /**
+     * 可指定并发上限 —— **仅供测试**覆盖"占满后返回 429"这条拒绝语义。
+     *
+     * <p>为什么需要这个口子：429 只有在许可被占满时才可能发生，而正常构造
+     * 至少要真跑两个回测才能占满；那会让测试依赖真实引擎与数据。
+     * 传 0 即可让 tryAcquire 恒失败，从而确定性地验证判定与状态码。
+     */
+    BacktestJobService(List<StrategyPlugin> plugins, BacktestEngine engine,
+                       ScoringSignalProviderFactory signals,
+                       KlineMarketDataAccessFactory market,
+                       BacktestSerializer serializer, int maxConcurrent) {
         this.plugins = plugins == null ? List.of() : List.copyOf(plugins);
         this.engine = engine;
         this.signals = signals;
         this.market = market;
         this.serializer = serializer;
-        this.slots = new Semaphore(MAX_CONCURRENT);
+        this.slots = new Semaphore(Math.max(0, maxConcurrent));
     }
 
     /** 已注册的策略 id（两个入口都用它报"可选值"）。 */

@@ -117,6 +117,27 @@ class BacktestJobServiceTest {
             "别名解析通过后才会走到引擎就绪检查");
     }
 
+    /**
+     * 并发闸：许可占满时必须是 **429**，而不是排队或静默开始。
+     *
+     * <p>用 maxConcurrent=0 让 tryAcquire 恒失败 —— 否则要真跑两个回测才能占满，
+     * 测试就依赖引擎与数据了。工程实例（engine/factories）用空参构造，
+     * 只为通过"就绪检查"，不会被真正执行。
+     */
+    @Test
+    void concurrencyGateReturns429() {
+        var svc = new BacktestJobService(PLUGINS,
+            new com.jujin.agent.quant.backtest.BacktestEngine(),
+            new ScoringSignalProviderFactory(null, null, null, null, null, null, null, 7),
+            new KlineMarketDataAccessFactory(null, null), null, 0);
+
+        var s = svc.submit(req("momentum", "2024-01-02", "2024-03-01"), null);
+
+        assertEquals(429, statusOf(s), "占满后应是 429，调用方据此退避重试");
+        assertTrue(((BacktestJobService.Rejected) s).message().contains("并发"),
+            "拒绝信息要说明是并发受限: " + ((BacktestJobService.Rejected) s).message());
+    }
+
     @Test
     void strategyIdsAreExposedForErrorMessages() {
         assertEquals(List.of("momentum"), service().strategyIds());
