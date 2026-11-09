@@ -112,6 +112,10 @@ final class RuntimeWiring {
                 try { c.get(com.jujin.agent.harness.loop.AsyncTurns.class).shutdown(); }
                 catch (Exception e) { LOG.warn("async turns stop failed: {}", e.getMessage()); }
             }
-        }).after("data.warmup");
+        // **顺序是声明的，不是碰巧的**：钩子按"启动逆序"停，所以写 after 意味着先停。
+        // 这里必须晚于 data.cache.shutdown 启动 ⇒ 早于它停止 ——
+        // 否则缓存先关、调度循环还在触发新任务，就是"任务跑到一半存储已关"。
+        // （在此之前两者是兄弟节点，彼此没有约束，顺序取决于注册顺序。）
+        }).after("data.warmup", "data.cache.shutdown");
     }
 }

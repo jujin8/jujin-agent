@@ -68,6 +68,16 @@ class TurnRunnerLifecycleTest {
                 + "，实际 " + heartbeatThreads() + "）");
     }
 
+    /**
+     * 机制本身：容器只对**单例的 AutoCloseable** 调 close。
+     * 去掉这个接口，所有"归位"都会静默失效（没有编译错误、没有测试变红）。
+     */
+    @Test
+    void runnerIsAutoCloseableSoTheContainerOwnsIt() {
+        assertTrue(AutoCloseable.class.isAssignableFrom(TurnRunner.class),
+            "TurnRunner 必须是 AutoCloseable —— 容器靠它关心跳调度器");
+    }
+
     @Test
     void closeIsIdempotent(@TempDir Path dir) {
         var store = new SessionStore(dir);
