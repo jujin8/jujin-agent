@@ -515,9 +515,16 @@ JUL 配置在**类初始化**（第一次取 logger）时就已读完，于是�
 - **工具输出尺寸上限**：只有单轮工具**个数**上限，没有单条结果尺寸上限。
   `AgentLoop.MAX_TOOL_RESULT_CHARS = 8000`，超限截断 + 自描述标记。
 
+**事件契约（已完成，2026-11-09）**
+- `SessionEventType`：类型名/分组/阶段一次绑定（原先是 `typeOf` 里的一串 `case -> "字符串"`）
+- `EventGroup`：LIFECYCLE/STEP/TOOL/TEXT/PROGRESS，未知类型归 PROGRESS（进度名是开放集合）
+- `SessionEventNormalizer`：报五类不自洽（工具开了没关 / 关了没开 / 一轮两个 finished /
+  增量落在轮外 / 序号不递增）；`SessionStore.violations()` 是只读诊断入口
+- 线上格式**一字未变**；`TurnRunnerEventFlowTest` 真跑一轮要求零违规
+
 **下一步候选（按价值）**
 1. 会话跨轮记忆 + 上下文压缩（现在每轮都是全新对话）
-2. 事件契约分组 + 规整器（solon `ChatEventType`/`ChatEventNormalizer`；我们是扁平字符串）
+2. ~~事件契约分组 + 规整器~~ ✅ 已完成（见下）
 3. 两段式事件出口（HostSink/RunSink + "finished 恰好一次"）
 4. 断线重放缺口检测（我们已有 `after=seq`，缺缺口判断）
 5. 启动恢复（今天已做 `RUNNING→INTERRUPTED` 派生；输入队列尚未存在）
