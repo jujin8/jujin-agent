@@ -4,7 +4,6 @@ import com.jujin.agent.analysis.AnalysisModule;
 import com.jujin.agent.data.DataModule;
 import com.jujin.agent.data.StoragePaths;
 import com.jujin.freeway.boot.FreewayApp;
-import com.jujin.freeway.commons.logging.JULFileHandler;
 import com.jujin.freeway.flow.FlowModule;
 import com.jujin.freeway.http.HttpModule;
 import com.jujin.freeway.ioc.symbol.SymbolSource;
@@ -12,12 +11,57 @@ import com.jujin.freeway.ioc.symbol.SymbolSource;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.logging.Level;
 import java.util.logging.Logger;
 
 public final class AgentApp {
 
+    /**
+     * **日志落点必须在第一次取 logger 之前定好**。
+     *
+     * <p>为什么是静态块而不是 main 里：freeway 的 JUL 配置在 SLF4J provider
+     * 初始化时读取（{@code JULLoggerServiceProvider} → {@code JULEnhancer.configure()}），
+     * 而那个时点就是下面这行 {@code LoggerFactory.getLogger(AgentApp.class)} ——
+     * 类初始化阶段，**早于 main 的任何一行**。
+     *
+     * <p>旧实现在 main 里设置这些属性，于是全部晚于配置读取：`freeway-logging.properties`
+     * 里的相对路径 {@code logs/scheduler.log} 生效，日志跟着**当前工作目录**走。
+     * 实测：仓库根出现了 {@code logs/freeway.log} / {@code logs/scheduler.log}，
+     * 而 {@code ~/.jujin-agent/logs/} 里那份停在 01:11 不再更新。
+     *
+     * <p>静态块按文本顺序执行，所以必须写在 LOG 字段之前。
+     */
+    static {
+        configureLogPaths();
+    }
+
     private static final org.slf4j.Logger LOG = org.slf4j.LoggerFactory.getLogger(AgentApp.class);
+
+    /**
+     * 把日志路径钉成**绝对**路径（相对路径会随 CWD 漂移）。
+     *
+     * <p>只填空缺：用户显式给了 {@code -Dfreeway.log.file.scheduler.path=...} 就尊重他。
+     * 根目录用 {@link StoragePaths#root()} 的默认推导（{@code JJ_HOME} 或 {@code ~/.jujin-agent}），
+     * 与 {@code DataRootProbe} 的 home 推导同一条规则 —— 因此这里早求值也是对的。
+     */
+    static void configureLogPaths() {
+        var logDir = StoragePaths.root().resolve(StoragePaths.LOGS);
+        // 目录必须先建好：handler 是在**第一次取 logger 时**（类初始化阶段）挂的，
+        // 而 main 里那句 createDirectories 到那时还没执行 —— 目录不存在，文件打不开，
+        // 整个命名文件静默失效（实测：配了绝对路径却一个文件都不产生）。
+        try {
+            java.nio.file.Files.createDirectories(logDir);
+        } catch (java.io.IOException | RuntimeException e) {
+            // 建不出来就退回"只有控制台"，不阻断启动
+        }
+        setLogPathIfAbsent("freeway.log.file", logDir.resolve("agent.log"));
+        setLogPathIfAbsent("freeway.log.file.scheduler.path", logDir.resolve("scheduler.log"));
+        setLogPathIfAbsent("freeway.log.file.backtest-trade.path",
+            logDir.resolve("backtest-trade.log"));
+    }
+
+    private static void setLogPathIfAbsent(String key, Path path) {
+        if (System.getProperty(key) == null) System.setProperty(key, path.toString());
+    }
 
     // 惰性求值：布局要到 main 的第 0 步才安装（StoragePaths.install），
     // 类初始化时求值会固定成默认根。
@@ -61,21 +105,11 @@ public final class AgentApp {
         // 由 provider 链顺序保证任何显式值都赢）— 此处不再 System.setProperty
         // （TIER_SYS_PROPS 会反压 application.* 文件层用户值）。
 
-        // ── Logging (Freeway 经 freeway-logging.properties 统一接管) ──
+        // ── Logging ──
+        // 路径已由静态块 configureLogPaths() 钉成绝对路径（见类顶部注释：必须在
+        // 第一次取 logger 之前）。这里只保证目录存在。
         var logDir = StoragePaths.root().resolve(StoragePaths.LOGS);
         try { Files.createDirectories(logDir); } catch (Exception ignored) {}
-        // 仅当用户未显式指定时才设默认（旧实现无条件覆盖 -Dfreeway.log.file*）
-        if (System.getProperty("freeway.log.file") == null) {
-            System.setProperty("freeway.log.file", logDir.resolve("agent.log").toString());
-        }
-        if (System.getProperty("freeway.log.file.scheduler.path") == null) {
-            System.setProperty("freeway.log.file.scheduler.path",
-                logDir.resolve("scheduler.log").toString());
-        }
-        if (System.getProperty("freeway.log.file.backtest-trade.path") == null) {
-            System.setProperty("freeway.log.file.backtest-trade.path",
-                logDir.resolve("backtest-trade.log").toString());
-        }
 
         // freeway 1.5.6: config 在此处 eager 装配（FreewayApp 只在未给 config 时
         // 才消费 .args()，故 CLI 参数由 load() 一次性收口，不再二次传递）。
@@ -108,10 +142,9 @@ public final class AgentApp {
             .config(AgentConfigLoader.load(AgentApp.class.getClassLoader(), args))
             .start();
 
-        // ── Attach named-file log handlers (Freeway's JULEnhancer named-file
-        //     mechanism doesn't attach handlers reliably — workaround for now) ──
-        attachNamedFileHandler("com.jujin.agent.scheduler", logDir.resolve("scheduler.log"));
-        attachNamedFileHandler("com.jujin.agent.backtest.trade", logDir.resolve("backtest-trade.log"));
+        // 命名日志文件的**官方补救入口**：JUL 的 LogManager 懒初始化可能把已挂上的
+        // handler 清掉，启动完成后调一次补挂（幂等，且同路径不会重复挂）。
+        com.jujin.freeway.commons.logging.LogBootstrap.applyNamedFileLoggers();
 
         // ── PID file ──────────────────────────────────────────
         writePid(ProcessHandle.current().pid());
@@ -176,19 +209,6 @@ public final class AgentApp {
         // 无非守护线程静默退出——表现为服务运行一段时间后进程消失（回填、
         // 异步任务被中断）。SIGTERM/shutdown hook 仍正常触发。
         Thread.currentThread().join();
-    }
-
-    /** Attach a JULFileHandler to the scheduler logger for separate log file. */
-    private static void attachNamedFileHandler(String loggerName, Path logFile) throws IOException {
-        var logger = Logger.getLogger(loggerName);
-        if (logger.getHandlers().length > 0) return; // already attached by Freeway
-        // freeway 1.5.2: the 4-arg convenience ctor is gone; flushIntervalMs=250
-        // is what it delegated to (JULFileHandler.DEFAULT_FLUSH_INTERVAL_MS).
-        var handler = new JULFileHandler(logFile.toString(),
-            104857600L, 30, true, 250L);
-        handler.setLevel(java.util.logging.Level.ALL);
-        logger.addHandler(handler);
-        logger.setUseParentHandlers(false);
     }
 
     private static void writePid(long pid) {
