@@ -487,18 +487,6 @@ public final class FactorPrecomputeService {
      *   <li>全部 VT 完成后，一次性写入 H2（减少事务开销）</li>
      * </ol>
      */
-    /** 只算策略因子（含市场上下文）。供 POST /api/precompute/factor 单独调用。 */
-    public void precomputeAllStockFactors(LocalDate from, LocalDate to) {
-        claimRunning("策略因子预计算");
-        PrecomputeGlobals.step("factor").running = true;
-        sectorHeatService.freeze();  // 冻结板块快照 — 批次内因子确定
-        try {
-            precomputeAllStockFactorsInternal(from, to);
-        } finally {
-            releaseRunningLock();
-        }
-    }
-
     /** 内部实现 — 假定调用方已持有 running 锁（precomputeAll / precomputeIncremental 复用）。 */
     private void precomputeAllStockFactorsInternal(LocalDate from, LocalDate to) {
         progressPhase = "market-ctx";

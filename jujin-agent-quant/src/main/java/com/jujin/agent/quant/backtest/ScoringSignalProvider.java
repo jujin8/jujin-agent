@@ -85,33 +85,30 @@ public class ScoringSignalProvider implements SignalProvider {
     }
 
     /**
-     * 因子数据依赖指纹 — 板块快照签名 + 新闻/资金流缓存最新写入时点，SHA-256 截断。
-     * 因子表重算依赖这些实时数据；重算后指纹变化 → 评分缓存自动失效。
-     * 哈希为短字符串，避免超长缓存文件名（"File name too long"）。
+     * 因子数据依赖指纹 —— 板块签名 + **公开库文件 mtime**（SHA-256 截断，短串避免文件名过长）。
+     *
+     * <h3>为什么改成看库文件</h3>
+     * 旧实现读的是 {@code market/kline/**}、{@code market/kline/adj}、{@code store/fundamentals.mv.db}
+     * 的 mtime —— 这些路径在 2026-11-06 五库分家后**已经不存在**（实查 {@code data/market/}
+     * 只剩 {@code stocks.jsonl}）。于是指纹恒为常量：K 线/复权/财报怎么变都不会让评分缓存失效。
+     *
+     * <p>现在直接取五个公开库的 mtime。其中 {@code factor.db} 必须包含：重算因子可以在
+     * {@code DATA_VERSION} 不变的情况下改变数值（2026-11-09 财报深度修复就是如此），
+     * 不纳入就会静默复用旧评分。
+     *
+     * <p><b>当前状态</b>：生产入口没有调用 {@link #withAppDir}，磁盘评分缓存实际未启用；
+     * 这里修的是"一旦启用就正确"，不改变现存行为。
      */
     private String dataFingerprint() {
-        var sb = new StringBuilder();
-        sb.append(sectorHeatService.sectorSignature());
-        if (appDir != null) {
-            sb.append("|news=").append(maxMtime(appDir.resolve(
-                com.jujin.agent.data.StoragePaths.MARKET_NEWS)));
-            sb.append("|flow=").append(maxMtime(appDir.resolve(
-                com.jujin.agent.data.StoragePaths.MARKET_FUNDFLOW)));
-            // K 线尾部更新必须入指纹: 服务重启的 watchlist 陈旧采集更新大盘股 K 线,
-            // 因子窗口(120日)受尾部影响 → 评分微变 → 动量混沌放大 ±110pp(2026-08 实测)。
-            sb.append("|kline=").append(maxMtime(appDir.resolve(
-                com.jujin.agent.data.StoragePaths.MARKET_KLINE).resolve("CN")));
-            // 指数 K 线(REL_MOMENTUM 市场项)与财务库也必须入指纹:
-            // 回填补指数/财报后旧缓存若继续命中 → 评分用的是"数据不足时代"的值
-            // (000905 仅 400 根时 marketTerm=0、财报缺失时 EPS_GROWTH 中性) —
-            // 2026-08 实测 +70.9%(回填前缓存) vs -19.3%(回填后重算) 即此缺陷。
-            sb.append("|klineIdx=").append(maxMtime(appDir.resolve(
-                com.jujin.agent.data.StoragePaths.MARKET_KLINE).resolve("CN/index")));
-            // 复权因子变化点 (market/kline/adj)：方案 A 下新分红只追加因子文件、
-            // K 线 bin 不变 — 不入指纹则除权后旧评分缓存继续命中，前复权口径全错。
-            sb.append("|adj=").append(maxMtime(appDir.resolve(
-                com.jujin.agent.data.StoragePaths.MARKET_KLINE).resolve("adj")));
-            sb.append("|fin=").append(fileMtime(appDir.resolve("store/fundamentals.mv.db")));
+        String sector = sectorHeatService == null ? "" : sectorHeatService.sectorSignature();
+        return dataFingerprint(com.jujin.agent.data.StoragePaths.data(), sector);
+    }
+
+    /** 指纹计算本体（测试可见：dataDir 由调用方给，避免依赖全局 StoragePaths）。 */
+    static String dataFingerprint(java.nio.file.Path dataDir, String sectorSignature) {
+        var sb = new StringBuilder(sectorSignature == null ? "" : sectorSignature);
+        for (var db : DATA_DBS) {
+            sb.append('|').append(db).append('=').append(fileMtime(dataDir.resolve(db)));
         }
         try {
             var md = java.security.MessageDigest.getInstance("SHA-256");
@@ -122,16 +119,13 @@ public class ScoringSignalProvider implements SignalProvider {
         }
     }
 
-    /** 目录内文件最大修改时间（毫秒），无文件返回 0。 */
-    private static long maxMtime(java.nio.file.Path dir) {
-        try (var stream = java.nio.file.Files.list(dir)) {
-            return stream.mapToLong(p -> {
-                try { return p.toFile().lastModified(); } catch (Exception e) { return 0; }
-            }).max().orElse(0);
-        } catch (Exception e) {
-            return 0;
-        }
-    }
+    /** 计入指纹的公开库（顺序固定，保证同数据同指纹）。 */
+    private static final java.util.List<String> DATA_DBS = java.util.List.of(
+        com.jujin.agent.data.StoragePaths.DB_QUOTE,       // bars + adj_factor + 指数行
+        com.jujin.agent.data.StoragePaths.DB_FACTOR,      // 预计算因子/技术指标
+        com.jujin.agent.data.StoragePaths.DB_FUNDAMENTAL, // 财报
+        com.jujin.agent.data.StoragePaths.DB_EVENT,       // 新闻/公告
+        com.jujin.agent.data.StoragePaths.DB_SNAPSHOT);   // 估值/两融/资金流/一致预期/板块
 
     /** 单文件修改时间（毫秒），不存在返回 0。 */
     private static long fileMtime(java.nio.file.Path file) {

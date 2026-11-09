@@ -10,7 +10,7 @@
 | 项 | 值 |
 |---|---|
 | 模块数 | 8（`runtime / data / quant / analyst / abilities / harness / app / cli`） |
-| 测试 | **973 个，`mvn -o verify` BUILD SUCCESS** |
+| 测试 | **974 个，`mvn -o verify` BUILD SUCCESS** |
 | 架构断言 | `scripts/check-retired.sh`（退场符号 + 依赖方向）、`scripts/check-deps.sh`（pom 声明 ↔ 实际引用）——都绑在 `verify` |
 | 成品 jar | `jujin-agent-app/target/jujin-agent.jar` 19.1 MB；TUI `jujin-agent-cli-0.1.12.jar` 1.7 MB |
 
@@ -226,6 +226,19 @@ schema 那份，改的只是"另一份不存在了"。所以不需要数据快�
    "策略能力的估计"，只能当"特定数据快照下的模拟"。任何一次数据/口径变化都要重跑。
 2. 基线只在**这个数据快照**下有效；`outputs/backtest/` 里旧文件保留作历史，别拿来对比。
 
+**B1（预计算入口口径）**：`POST /api/precompute/factor` 原先只调 `precomputeAllStockFactors`
+（市场上下文 + 策略因子），**不含技术指标** —— 于是"重建因子库"之后 `tech_indicators`
+长期为空（真实数据实测：因子 1172 天、tech 0 行）。现在该入口走完整三步
+（market-ctx → factors → tech），只算因子的方法已删除（避免再有人复用它）。
+响应的事件 `kind` 由 `factor` 改为 `all`（CLI/前端都没有消费这个字段，不会破坏契约）。
+独立的 `/api/precompute/tech` 仍在，用于只补技术指标。
+
+**B2（评分缓存指纹）**：`dataFingerprint()` 原先读 `market/kline/**`、`market/kline/adj`、
+`store/fundamentals.mv.db` 的 mtime —— 这些路径在五库分家后**都不存在**，指纹恒为常量，
+任何数据变化都不会让评分缓存失效。现在改为取五个公开库（quote/factor/fundamental/event/snapshot）
+的 mtime；其中 `factor.db` 必须纳入，因为"重算因子但 DATA_VERSION 不变"确实会改变数值
+（2026-11-09 财报深度修复就是如此）。新增 `ScoringSignalProviderTest.dataFingerprintTracksDatabaseFiles`。
+
 **回测进度分母**：`totalDays` 曾用 `ChronoUnit.DAYS.between`（日历天），引擎却按
 交易日推进 ⇒ 2022-10→2026-10 跑完仍显示 `985/1491`，看起来像没跑完。改为
 `BacktestJobService.tradingDaysBetween`（与引擎逐字同源），并用 985 这个真实
@@ -240,10 +253,8 @@ schema 那份，改的只是"另一份不存在了"。所以不需要数据快�
 <details>
 <summary>刻意<b>不</b>动的遗留（再来人别当漏网之鱼）</summary>
 
-- `ScoringSignalProvider.dataFingerprint()` 仍按 `market/kline/**` 的**文件 mtime**算评分缓存
-  版本键（`.bin` 目录、`adj`、`index`）。这是**评分缓存版本键**，属高危区：改输入 =
-  缓存整体失效 = 回测结果漂移。要让指纹跟随 SQLite 必须单独一轮验收。
 - `AdjFactorStore` 的 `@Deprecated` 文件模式构造器仍被大量测试使用（测试/工具专用）。
+- 磁盘评分缓存**生产未启用**（没有调用 `withAppDir`），指纹只影响测试；要启用需单独验收。
 - `MarketDailyStore.encode`/`decode`（旧 chunk 载荷编解码）只剩测试在用，
   生产读写走 `daily_universe` + `bars`；保留作历史载荷格式参考。
 </details>

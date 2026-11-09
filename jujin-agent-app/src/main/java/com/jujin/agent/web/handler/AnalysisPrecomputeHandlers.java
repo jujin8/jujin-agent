@@ -87,7 +87,15 @@ public final class AnalysisPrecomputeHandlers {
         }
     }
 
-    /** POST /api/precompute/factor — 只算策略因子。 */
+    /**
+     * POST /api/precompute/factor — 重建预计算数据：市场上下文 → 策略因子 → 技术指标。
+     *
+     * <p>路径名保留 {@code factor}（客户端契约），但**三步都跑**。此前这里只调
+     * {@code precomputeAllStockFactors}，于是"重建因子库"之后 {@code tech_indicators}
+     * 会长期为空，而 MACD/RSI/BOLL 四个因子按 NEUTRAL(50) 静默参与评分
+     * （2026-11-09 在真实数据上实测到：因子表 1172 天，技术指标 0 行）。
+     * 独立的 tech 端点仍在（{@code /api/precompute/tech}），用于只补技术指标。
+     */
     public static final class PrecomputeFactor implements RouteHandler {
         private final FactorPrecomputeService precomputeService;
         private final EventBus eventBus;
@@ -106,11 +114,11 @@ public final class AnalysisPrecomputeHandlers {
             Thread.ofVirtual().name("precompute-factor").start(() -> {
                 // 后台任务的异常到不了 ErrorHandler（响应早已提交），必须就地记日志 + 发事件
                 try {
-                    precomputeService.precomputeAllStockFactors(from, to);
-                    eventBus.publish(new AnalysisEvents.PrecomputeCompleted(from, to, "factor"));
+                    precomputeService.precomputeAll(from, to);
+                    eventBus.publish(new AnalysisEvents.PrecomputeCompleted(from, to, "all"));
                 } catch (Exception e) {
                     LOG.error("Factor precompute failed", e);
-                    eventBus.publish(new AnalysisEvents.PrecomputeFailed(from, to, "factor", e.getMessage()));
+                    eventBus.publish(new AnalysisEvents.PrecomputeFailed(from, to, "all", e.getMessage()));
                 }
             });
         }
