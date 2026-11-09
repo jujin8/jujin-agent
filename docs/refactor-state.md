@@ -10,7 +10,7 @@
 | 项 | 值 |
 |---|---|
 | 模块数 | 8（`runtime / data / quant / analyst / abilities / harness / app / cli`） |
-| 测试 | **1001 个，`mvn -o verify` BUILD SUCCESS** |
+| 测试 | **1006 个，`mvn -o verify` BUILD SUCCESS** |
 | 架构断言 | `scripts/check-retired.sh`（退场符号 + 模块依赖方向）、`scripts/check-deps.sh`（pom 声明 ↔ 实际引用）、`scripts/check-packages.sh`（quant 包依赖 DAG）——都绑在 `verify` |
 | 成品 jar | `jujin-agent-app/target/jujin-agent.jar` 19.1 MB；TUI `jujin-agent-cli-0.1.12.jar` 1.7 MB |
 
@@ -422,11 +422,48 @@ backtest → backtest.trade, contract, factor, precompute
 ③ contract 不得 import 实现包。已反向验证：故意加一条 `contract → strategy` 的 import，
 `mvn verify` 变红并同时报出"环"与"方向反了"。三道护栏变四道。
 
-**C 阶段未做**：C11 端口化（quant/analyst 仍 import `data.db` 具体表）、C13 OpenAPI 生成。
+**C13 API 契约快照**（已完成，与审计原文略有出入）
+
+审计写的是"从路由表生成 OpenAPI，前端/CLI 用生成客户端"。生成客户端没有价值——
+本项目的 handler 参数是手取的（`queryParam/pathVar`），**没有声明式请求/响应模型**，
+编造 schema 比不写更糟。改成做真正能防漂移的那一半：
+`OpenApiSnapshotTest` 从容器里的真实路由表渲染 `docs/openapi.json`
+（path/method 排序，operationId = handler 类名），逐字比对，不一致即红。
+更新用 `-Djujin.openapi.update=true`，那份 diff 就是 API 变更单。
+111 个路径 / 118 个操作。已反向验证（改一条路径立刻红）。
+
+**C11 端口化（有意不做，附理由）**
+
+"quant/analyst 不再 import `data.db`"要求把各 Store 的嵌套行类型
+（`MarketContextRow`/`TechRow`/`FactorRow`/`SnapshotRow`/`ValuationRecord`/`KlineStore.Period`…）
+搬到中立包，再抽出 8 个端口接口 —— 46 处 import、14 个文件，纯机械但风险不小。
+而它换来的能力是"能换掉 SQLite 存储实现"，这一项**不在路线图里**（审计自己把
+"拆微服务/换框架"列进了不做清单）。同理 C13 的"生成客户端"也没做。
+真要做时按上面的清单一次做完，别做一半 —— 只抽接口不搬类型，接口里仍然全是 `data.db` 的类型。
+
+## 3. D 阶段：可靠性（2026-11-09）
+
+**D14 可复现性证据**（已完成一部分）
+
+实时补算只改内存、不回写 H2（2026-10-15 修复，正确），代价是"这次回测的因子一部分
+来自 H2、一部分来自现算"只出现在日志里。日志会滚掉，而同参数两次跑出不同收益时，
+第一个要回答的正是"两次是不是补算了不同的日期"。
+- `ScoringSignalProvider.diagnostics()`：补算只数 / 日期数 / 因子名
+- `BacktestSerializer` 写进结果 JSON 的 `diagnostics` 与 `log.jsonl`
+- `BacktestSerializerDiagnosticsTest` 钉住三种情形（有补算 / 干净一跑 / 旧调用兼容）
+
+**D15 线程所有权**（完成一处）
+
+`AsyncTurns.shutdown` 此前全项目零调用点。线程是 daemon，进程退出不卡，但停机后
+新提交会落在已死的池里静默积压。现已挂到 stop 钩子（与 `ScheduleManager`、flow 执行器同处）。
+
+**仍剩**：43 处 `Executors./Thread.of*` 统一到 `ExecutorRegistry`（收益是"能说清谁拥有它们"，
+但改动面大且当前无实际故障）；`ScoringSignalProvider` 的两条评分路径合并。
 
 ## 2. 剩余
 
-无。A 批 / B 批 / C1–C6 / C10 / C12 / D1 全部收口。
+无必须项。A 批 / B 批 / C1–C6 / C10 / C12 / C13 / D14（部分）/ D15（部分）全部收口；
+剩余两处见下（C11 与 D15 的完整版，均有明确理由说明为何暂缓）。
 
 <details>
 <summary>刻意<b>不</b>动的遗留（再来人别当漏网之鱼）</summary>
