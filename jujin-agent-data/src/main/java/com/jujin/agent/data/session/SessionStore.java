@@ -50,6 +50,8 @@ public final class SessionStore {
     private static final String EVENTS_FILE = "events.jsonl";
     /** 元数据文件名（可见性等）。 */
     private static final String META_FILE = "meta.json";
+    /** 排队输入文件名（重启恢复用）。 */
+    private static final String QUEUE_FILE = "queue.json";
 
     /** turn 级状态 —— 与 session 级三态是**两层**，不合并。 */
     public enum TurnState {
@@ -454,6 +456,129 @@ public final class SessionStore {
     public Optional<EventProtocol.Envelope> lastEvent(String accountId, String sessionId) {
         var all = events(accountId, sessionId);
         return all.isEmpty() ? Optional.empty() : Optional.of(all.get(all.size() - 1));
+    }
+
+    // ── 排队输入（重启恢复） ────────────────────────────────
+
+    /**
+     * 一条排队中的用户输入。
+     *
+     * <p>为什么只存这三样：恢复后要重放的就只有"说了什么"和"当时是否允许审批"，
+     * 其余（队列位置、时间）都从顺序推得出来。{@code at} 只用于排查（"重启时积压了多久"）。
+     */
+    public record QueuedItem(String message, boolean hitl, long at) { }
+
+    /** 某会话的队列快照 —— 条目按**先进先出**顺序，{@code paused} 一起存。 */
+    public record SavedQueue(List<QueuedItem> items, boolean paused) {
+        public static final SavedQueue EMPTY = new SavedQueue(List.of(), false);
+
+        public SavedQueue {
+            items = items == null ? List.of() : List.copyOf(items);
+        }
+
+        /** 什么都没有 ⇒ 不该留文件。 */
+        public boolean empty() {
+            return items.isEmpty() && !paused;
+        }
+    }
+
+    /** 启动恢复用：磁盘上还有排队输入的会话。 */
+    public record PendingQueue(String accountId, String sessionId, SavedQueue queue) { }
+
+    /**
+     * 落盘该会话的队列（整体替换）。
+     *
+     * <p>为什么整体替换而不是追加：队列最多 8 条，一条条写只会多出一堆
+     * "写到一半进程挂了、文件和内存不一致"的中间态。整体替换天然是幂等的。
+     *
+     * <p>为什么空就删文件：留着 {@code {"items":[],"paused":false}} 会让启动扫描
+     * 每次都要读一遍所有历史会话 —— 而它们全都不是待恢复的。
+     */
+    public synchronized void saveQueue(String accountId, String sessionId, SavedQueue q) {
+        Path dir = sessionDir(accountId, sessionId);
+        Path file = dir.resolve(QUEUE_FILE);
+        try {
+            if (q == null || q.empty()) {
+                Files.deleteIfExists(file);
+                return;
+            }
+            Files.createDirectories(dir);
+            var root = com.jujin.freeway.commons.json.JsonUtils.object();
+            root.put("paused", q.paused());
+            var arr = root.newArray("items");
+            for (var it : q.items()) {
+                var o = arr.addObject();
+                o.put("message", it.message());
+                o.put("hitl", it.hitl());
+                o.put("at", it.at());
+            }
+            // 先写临时文件再原子替换：半个队列比没有队列更糟（恢复出半截顺序）
+            Path tmp = dir.resolve(QUEUE_FILE + ".tmp");
+            Files.writeString(tmp, root.toString(), StandardCharsets.UTF_8);
+            Files.move(tmp, file, StandardCopyOption.REPLACE_EXISTING,
+                StandardCopyOption.ATOMIC_MOVE);
+        } catch (IOException e) {
+            LOG.warn("会话 {} 队列落盘失败: {}", sessionId, e.getMessage());
+        }
+    }
+
+    /** 读该会话落盘的队列（没有就是 {@link SavedQueue#EMPTY}）。 */
+    public SavedQueue loadQueue(String accountId, String sessionId) {
+        Path file = sessionDir(accountId, sessionId).resolve(QUEUE_FILE);
+        if (!Files.isRegularFile(file)) return SavedQueue.EMPTY;
+        try {
+            var root = com.jujin.freeway.commons.json.JsonUtils
+                .parseObject(Files.readString(file, StandardCharsets.UTF_8));
+            if (root == null) return SavedQueue.EMPTY;
+            var items = new java.util.ArrayList<QueuedItem>();
+            var arr = root.getArray("items");
+            if (arr != null) {
+                for (int i = 0; i < arr.size(); i++) {
+                    var o = arr.getObject(i);
+                    if (o == null) continue;
+                    String text = o.getString("message");
+                    if (text == null || text.isBlank()) continue;
+                    items.add(new QueuedItem(text,
+                        Boolean.TRUE.equals(o.getBoolean("hitl")),
+                        o.getLong("at") == null ? 0L : o.getLong("at")));
+                }
+            }
+            return new SavedQueue(items, Boolean.TRUE.equals(root.getBoolean("paused")));
+        } catch (IOException | RuntimeException e) {
+            // 文件坏了不能让启动失败：队列是可丢的东西，事件流才是真相
+            LOG.warn("会话 {} 队列读取失败（按空队列处理）: {}", sessionId, e.getMessage());
+            return SavedQueue.EMPTY;
+        }
+    }
+
+    /**
+     * 扫一遍磁盘上**还有排队输入**的会话（启动恢复用）。
+     *
+     * <p>按目录扫而不是按账户配置枚举：排队输入属于"用户已经说出口的话"，
+     * 不能因为某个账户在当前配置里不存在就悄悄丢掉。
+     */
+    public List<PendingQueue> pendingQueues() {
+        List<PendingQueue> out = new java.util.ArrayList<>();
+        Path accounts = baseDir.resolve("accounts");
+        if (!Files.isDirectory(accounts)) return out;
+        try (var accts = Files.list(accounts)) {
+            for (Path a : accts.toList()) {
+                Path sessions = a.resolve("sessions");
+                if (!Files.isDirectory(sessions)) continue;
+                String accountId = a.getFileName().toString();
+                try (var sess = Files.list(sessions)) {
+                    for (Path sdir : sess.toList()) {
+                        if (!Files.isRegularFile(sdir.resolve(QUEUE_FILE))) continue;
+                        String sessionId = sdir.getFileName().toString();
+                        var q = loadQueue(accountId, sessionId);
+                        if (!q.empty()) out.add(new PendingQueue(accountId, sessionId, q));
+                    }
+                }
+            }
+        } catch (IOException e) {
+            LOG.warn("扫描待恢复队列失败: {}", e.getMessage());
+        }
+        return out;
     }
 
     // ── 路径与解析 ──────────────────────────────────────────

@@ -98,7 +98,7 @@ class SessionRoutesTest {
         store.setVisible(ACC, "s1", false);
         hub.stream(ACC, "s1", 0).subscribe(new SessionHubTestCollector());
 
-        var handler = new SessionHandlers.ListSessions(store, new AccountStore(dir));
+        var handler = new SessionHandlers.ListSessions(store, new AccountStore(dir), new com.jujin.agent.harness.loop.TurnQueue());
         var ctx = new FakeCtx();
         handler.handle(ctx.proxy());
 
@@ -109,9 +109,47 @@ class SessionRoutesTest {
         assertTrue(ctx.json.contains("\"turnState\":\"IDLE\""), ctx.json);
     }
 
+    /**
+     * 排队状态要能从列表里看见。
+     *
+     * <p>看不见的队列等于没有队列：重启恢复出来的那几条是**暂停**的，
+     * 而暂停只有 `/continue` 能解除 —— 用户不知道有东西在等，就永远不会去点。
+     */
+    @Test
+    void listReportsQueuedAndPaused(@TempDir Path dir) throws Exception {
+        var store = new SessionStore(dir);
+        store.append(ACC, "s1", env(1, "turn_started"));
+        var queue = new com.jujin.agent.harness.loop.TurnQueue();
+        queue.offer(new com.jujin.agent.harness.loop.TurnQueue.Item(ACC, "s1", "等着", false));
+        queue.pause("s1");
+
+        var handler = new SessionHandlers.ListSessions(store, new AccountStore(dir), queue);
+        var ctx = new FakeCtx();
+        handler.handle(ctx.proxy());
+
+        assertTrue(ctx.json.contains("\"queued\":1"), ctx.json);
+        assertTrue(ctx.json.contains("\"queuePaused\":true"), ctx.json);
+    }
+
+    /** 空队列不报暂停位：那只是"上次按过停止"，对界面没有意义。 */
+    @Test
+    void emptyQueueIsNotReportedAsPaused(@TempDir Path dir) throws Exception {
+        var store = new SessionStore(dir);
+        store.append(ACC, "s1", env(1, "turn_started"));
+        var queue = new com.jujin.agent.harness.loop.TurnQueue();
+        queue.pause("s1");
+
+        var handler = new SessionHandlers.ListSessions(store, new AccountStore(dir), queue);
+        var ctx = new FakeCtx();
+        handler.handle(ctx.proxy());
+
+        assertTrue(ctx.json.contains("\"queued\":0"), ctx.json);
+        assertTrue(ctx.json.contains("\"queuePaused\":false"), ctx.json);
+    }
+
     @Test
     void listIsEmptyWhenNoSessions(@TempDir Path dir) throws Exception {
-        var handler = new SessionHandlers.ListSessions(new SessionStore(dir), new AccountStore(dir));
+        var handler = new SessionHandlers.ListSessions(new SessionStore(dir), new AccountStore(dir), new com.jujin.agent.harness.loop.TurnQueue());
         var ctx = new FakeCtx();
         handler.handle(ctx.proxy());
         assertTrue(ctx.json.contains("\"sessions\":[]") || ctx.json.contains("sessions")

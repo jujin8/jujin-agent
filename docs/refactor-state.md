@@ -10,7 +10,7 @@
 | 项 | 值 |
 |---|---|
 | 模块数 | 8（`runtime / data / quant / analyst / abilities / harness / app / cli`） |
-| 测试 | **1096 个，`mvn -o verify` BUILD SUCCESS**（四道构建护栏） |
+| 测试 | **1115 个，`mvn -o verify` BUILD SUCCESS**（四道构建护栏） |
 | 架构断言 | `scripts/check-retired.sh`（退场符号 + 模块依赖方向）、`scripts/check-deps.sh`（pom 声明 ↔ 实际引用）、`scripts/check-packages.sh`（quant 包依赖 DAG）——都绑在 `verify` |
 | 成品 jar | `jujin-agent-app/target/jujin-agent.jar` 19.1 MB；TUI `jujin-agent-cli-0.1.12.jar` 1.7 MB |
 
@@ -555,7 +555,7 @@ JUL 配置在**类初始化**（第一次取 logger）时就已读完，于是�
 - `Stop` → **暂停队列**（不清空、不自动续跑）；`POST /api/sessions/{id}/continue`
   显式继续才恢复；新消息不解除暂停
 - 排队的 user 消息在**轮到时**才写（提前写会重复、且时间线错序）
-- 未做：STEER（边跑边补充）、队列持久化（重启丢失）
+- 未做：STEER（边跑边补充）；**队列持久化已完成**（见"排队输入跨重启"）
 
 **事件流保留（已完成，2026-11-10）**
 
@@ -621,13 +621,46 @@ JUL 配置在**类初始化**（第一次取 logger）时就已读完，于是�
 `AgentLoop` 不在轮间查它 —— 要在循环里加协作式中断点（并且没法打断在飞的那次模型调用），
 语义比这个出口本身复杂，单列。
 
+**排队输入跨重启（已完成，2026-11-10）**
+
+队列原来只在内存里。重启（升级、崩溃、休眠后被回收）之后，用户排在那儿的几条消息
+无声消失 —— 而用户看到的现象是"我明明发了"。丢掉的不是缓存，是**别人说出口的话**。
+
+| 决定 | 理由 |
+|---|---|
+| 每会话 `queue.json`，**整体替换** | 最多 8 条，一条条追加只会制造"写到一半进程挂了"的中间态 |
+| 先写 `.tmp` 再 `ATOMIC_MOVE` | 半个队列比没有队列更糟（恢复出半截顺序） |
+| 每次变更都落盘（含 `poll`） | 只落 offer 不落 poll，重启后已经跑过的消息会再跑一遍 —— 又一次模型调用、又一次副作用 |
+| 空队列**删文件** | 留着空快照会让启动扫描把每个历史会话都读一遍；只剩暂停位还会让会话列表永远显示"队列暂停" |
+| **恢复即暂停**，不自动开跑 | 跑起来要花模型钱、可能有外部副作用（存报告、建定时任务），而重启中间隔了多久没人知道 |
+| 按目录扫 `accounts/*/sessions/*/queue.json` | 用户的输入不该因为某个账户不在当前配置里就被丢掉 |
+| 坏文件按空队列处理 | 队列可丢，服务不可停 |
+
+**看得见才算恢复**：`GET /api/sessions` 每项加了 `queued` / `queuePaused`。
+暂停只有 `/continue` 能解除，用户不知道有东西在等就永远不会去点 —— 那和丢掉没区别
+（`queuePaused` 在 `queued==0` 时报 false：那只是上次按过停止留下的位，对界面没意义）。
+
+装配：`TurnQueue` 加 `@Inject TurnQueue(SessionStore)`（生产落盘）、保留无参构造（纯内存）、
+`QueueRecovery` 挂在 `agent.queue.recovery` 钩子上（`after("data.warmup")`，早于调度器
+—— 调度器一起跑就有人提交轮次，那时队列还没捡回来）。
+
+验证：`SessionQueueTest` 6 例（顺序 / 空则删 / 跨账户扫描 / 坏文件 / 无文件）、
+`TurnQueuePersistenceTest` 11 例（四种变更都落盘 / 恢复强制暂停 / 上限截断 /
+落盘失败不致命 / 真存储跨"重启"）、`SessionRoutesTest` +2 例。反向验证：去掉 poll 落盘 +
+去掉恢复暂停 + 去掉空队列保护 → 6 红。
+
+**真机验证**（不是只跑单测）：预置 `queue.json` 两条 → 启动 →
+`/api/sessions` 报 `queued=2, queuePaused=true` → `POST /continue` →
+事件流里两条 user 消息按 FIFO 写入（seq 4 / 81）→ 队列归零、`queue.json` 被删。
+
+**未做**：STEER（边跑边补充）；队列上限 8 条仍然只是内存里的拒绝阈值，没做"过期自动丢弃"。
+
 **下一步候选（按价值）**
 1. ~~会话跨轮记忆~~ ✅ 已完成（见下）；上下文压缩仍待做
 2. ~~事件契约分组 + 规整器~~ ✅ 已完成（见下）
 3. ~~两段式事件出口（HostSink/RunSink + "finished 恰好一次"）~~ ✅ 已完成（见下）
 4. ~~断线重放缺口检测~~ ✅ 已完成：保留策略只删 `model_delta`，语义事件不删 ⇒ 不存在缺口
-5. ~~启动恢复~~ 部分：`RUNNING→INTERRUPTED` 派生已做，`TurnQueue` 也有了；
-   队列**跨重启持久化**仍未做（重启丢队列，用户看到"没发出去"而不是"永远排队中"）
+5. ~~启动恢复~~ ✅ 已完成：`RUNNING→INTERRUPTED` 派生 + 队列跨重启持久化（见下）
 6. 输入 busy 策略：QUEUE 与 REJECT 已落地；STEER 未做（循环是同步的，注入点语义复杂）
 
 **明确不学**：Goal 六态/预算/校验器（我们是单轮问答）、多方言层（只接 OpenAI 兼容）、

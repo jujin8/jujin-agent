@@ -182,11 +182,18 @@ public final class SessionHandlers {
 
         private final SessionStore store;
         private final com.jujin.agent.data.AccountStore accounts;
+        /**
+         * 排队状态就活在这个对象里（{@code TurnFactory} 的计数只是转发）。
+         * 直接拿队列而不是拿 {@code TurnFactory}：列表页只读状态，不需要装配一轮对话的一堆依赖。
+         */
+        private final com.jujin.agent.harness.loop.TurnQueue queue;
 
         @Inject
-        public ListSessions(SessionStore store, com.jujin.agent.data.AccountStore accounts) {
+        public ListSessions(SessionStore store, com.jujin.agent.data.AccountStore accounts,
+                            com.jujin.agent.harness.loop.TurnQueue queue) {
             this.store = store;
             this.accounts = accounts;
+            this.queue = queue;
         }
 
         @Override
@@ -204,6 +211,13 @@ public final class SessionHandlers {
                 m.put("exists", state.exists());
                 m.put("visible", state.visible());
                 m.put("live", state.live());
+                // 排队要能看见：看不见的队列等于没有队列 —— 用户只会觉得"我发了但没反应"。
+                // 重启恢复后队列一律是暂停态，这两个字段正是让用户知道"还有 3 条等着续跑"
+                // 并找到 /continue 的唯一依据。
+                int queued = queue.size(meta.sessionId());
+                m.put("queued", queued);
+                // 没有待跑的就别报"暂停"：那只是用户上次按过停止留下的位，对界面没有意义
+                m.put("queuePaused", queued > 0 && queue.isPaused(meta.sessionId()));
                 out.add(m);
             }
             ctx.sendJson(200, Map.of("sessions", out));

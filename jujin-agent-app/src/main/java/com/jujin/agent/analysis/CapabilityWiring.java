@@ -64,6 +64,9 @@ final class CapabilityWiring {
             .to(com.jujin.agent.harness.loop.TurnFactory.class);
         b.bind(com.jujin.agent.harness.loop.TurnQueue.class)
             .to(com.jujin.agent.harness.loop.TurnQueue.class);
+        // 启动时把上次没跑完的排队输入捡回来（恢复即暂停，等用户显式继续）
+        b.bind(com.jujin.agent.harness.loop.QueueRecovery.class)
+            .to(com.jujin.agent.harness.loop.QueueRecovery.class);
         // 异步一轮（提交即返回；进度走事件流）与 会话级授权
         b.bind(com.jujin.agent.harness.loop.AsyncTurns.class)
             .to(com.jujin.agent.harness.loop.AsyncTurns.class);

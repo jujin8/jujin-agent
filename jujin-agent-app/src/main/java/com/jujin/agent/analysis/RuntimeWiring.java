@@ -55,6 +55,18 @@ final class RuntimeWiring {
             }
         });
 
+        // 排队输入的启动恢复：必须在存储预热之后（要读会话目录），且早于调度器
+        // —— 调度器一起跑就会有人提交轮次，那时队列还没捡回来，meta 会显示 0 条。
+        b.contribute(RuntimeHook.class).add("agent.queue.recovery", new RuntimeHook() {
+            @Override public void start(Container c) {
+                try {
+                    c.get(com.jujin.agent.harness.loop.QueueRecovery.class).recover();
+                } catch (Exception e) {
+                    LOG.warn("排队输入恢复失败: {}", e.getMessage());
+                }
+            }
+        }).after("data.warmup");
+
         // ── Central ScheduleManager — replaces auto.diag + auto.reflect ──
         // Default schedule (overridable via config/agent.scheduler.* env/sysprop):
         //   collect   30 15 * * 1-5  K-line + sector + alerts
