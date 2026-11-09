@@ -68,6 +68,10 @@ import java.util.concurrent.atomic.AtomicLong;
  * <h3>增量模式</h3>
  * 指定 {@code from} 为已有数据的最新日期+1 即可只算新数据。
  * 范围外旧数据保留不变。如需从零开始请调 {@link PrecomputedFactorStore#truncateAll()} 后重跑。
+ *
+ * <p>增量与全量走**同一套步骤**（市场上下文 → 策略因子 → 技术指标）。此前增量只做前两步，
+ * 于是日常 15:30 的 sync 永远不会补技术指标：一次"重建因子库"之后 {@code tech_indicators}
+ * 会长期为空，而 MACD/RSI/BOLL 这几个因子会按 NEUTRAL(50) 静默参与评分。
  */
 public final class FactorPrecomputeService {
 
@@ -338,6 +342,12 @@ public final class FactorPrecomputeService {
 
             progressPhase = "factors";
             precomputeAllStockFactorsInternal(from, to);
+
+            // Step 3: 技术指标（MACD/RSI/KDJ/Bollinger）—— 与全量同一步骤。
+            // 少了这一步，日常增量永远不会补技术指标：重建因子库后 tech_indicators
+            // 长期为空，而那 4 个技术因子会按 NEUTRAL(50) 静默参与评分。
+            progressPhase = "tech";
+            techPrecomputeService.precomputeAll(from, to);
 
             progressPhase = "done";
             LOG.info("=== FactorPrecomputeService: incremental done ({}ms) ===", System.currentTimeMillis() - t0);

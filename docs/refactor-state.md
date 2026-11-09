@@ -16,13 +16,19 @@
 
 ### 构建环境（本机已配好）
 
-- Maven 3.10.0 装在 `~/tools/apache-maven-3.10.0`，`JAVA_HOME` 钉死 `ibm-semeru-open-25.jdk`
-- 写进 `~/.zshenv`；brew 镜像已换 USTC（ghcr 在本机只有 11 KB/s）
+- Maven 3.10.0 装在 `~/tools/apache-maven-3.10.0`
+- **`JAVA_HOME` 用 Homebrew 的 OpenJDK 25（HotSpot）**：
+  `/opt/homebrew/opt/openjdk@25/libexec/openjdk.jdk/Contents/Home`（`brew install openjdk@25`）
+- ⚠️ **不要用 IBM Semeru（Eclipse OpenJ9）跑技术指标预计算**：OpenJ9 0.63 的 JIT 会把
+  `IndicatorCalc.bollinger` 里的 `BigDecimal` 累加算成 0（第 ~5k 次调用后）。
+  实测同版本号 25.0.5.0.3：HotSpot 15,632 行 / 0 失败；OpenJ9 4,418 行 / 3,739 只失败。
+  详见"必须记住的约束"第 7 条
+- 写进 `~/.zshenv`（HotSpot 优先，Semeru 仅作回退）；brew 镜像已换 USTC（ghcr 在本机只有 11 KB/s）
 - **GPG 签名在项目 pom 里关掉**（`maven-gpg-plugin` 的 skip），否则 `mvn install` 会因缺 gpg 失败
 - 测试隔离：surefire 注入 `JJ_HOME/JJ_APP` 指向 `target/`，跑测试不再污染真实家目录
 - **本机没装 npm/node** ⇒ 必须带 `-DskipFrontend=true`，否则 app 模块在 `frontend-install` 阶段报
   `Cannot run program "npm"`。后端迭代的完整命令：
-  `export JAVA_HOME=/Library/Java/JavaVirtualMachines/ibm-semeru-open-25.jdk/Contents/Home && mvn -o -DskipFrontend=true verify`
+  `mvn -o -DskipFrontend=true verify`（`JAVA_HOME` 由 `~/.zshenv` 提供）
 
 ---
 
@@ -197,6 +203,17 @@ schema 那份，改的只是"另一份不存在了"。所以不需要数据快�
 4. `TimingGate`(75/60/45，下单门控) 与 `StrategyParams.TimingPolicy`(65/50/40，仓位槽位) 是**两个不同机制**，数值不一致不是 bug。
 5. `Sessions.main()` 是固定会话 id ⇒ 授权按会话累积、重启才清；多用户/远程部署前必须改成按请求身份。
 6. **高危区不要碰**（会作废回测基线）：因子数值/带宽/窗口、财报披露日模型、`AiguPattern` 阈值、`StrategyParams` 各数值、评分缓存版本键、成交/费用/出场顺序、策略 id 与结果文件名。
+7. **跑技术指标预计算必须用 HotSpot，不要用 OpenJ9**（2026-11-09 实测）：
+   Eclipse OpenJ9 0.63（IBM Semeru 25）的 JIT 会把 `IndicatorCalc.bollinger` 的
+   `BigDecimal` 累加算成 0 —— 第 ~5k 次调用后每只股票都抛 `ArithmeticException: divide by zero`，
+   而 `computeStock` 没有兜住，**整只股票的技术因子全部丢失，日志只有一行 WARN**。
+   A/B（同版本号 25.0.5.0.3、真实数据副本、3 个交易日）：HotSpot 15,632 行 / 0 失败；
+   OpenJ9 4,418 行 / 3,739 只失败。`-Xint` 与 HotSpot 均正常，`ma()` / `kdj()` 不受影响。
+   复现程序：`/tmp/jj-repro/Repro3.java`（需 `-cp jujin-agent-data/target/classes`，
+   且**必须调用真实编译出的类** —— 把源码抄进独立类反而不复现，是 JIT 编译上下文相关的）。
+8. **技术指标不再只在周任务里算**：`precomputeIncremental` 已补上 Step 3（tech）。
+   此前日常增量与 `POST /api/precompute/factor` 都不算 tech，导致 `tech_indicators`
+   在"重建因子库"之后长期为空，4 个技术因子按 NEUTRAL(50) 静默参与评分。
 
 ---
 
