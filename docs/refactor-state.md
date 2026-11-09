@@ -10,7 +10,7 @@
 | 项 | 值 |
 |---|---|
 | 模块数 | 8（`runtime / data / quant / analyst / abilities / harness / app / cli`） |
-| 测试 | **1015 个，`mvn -o verify` BUILD SUCCESS**（四道构建护栏） |
+| 测试 | **1021 个，`mvn -o verify` BUILD SUCCESS**（四道构建护栏） |
 | 架构断言 | `scripts/check-retired.sh`（退场符号 + 模块依赖方向）、`scripts/check-deps.sh`（pom 声明 ↔ 实际引用）、`scripts/check-packages.sh`（quant 包依赖 DAG）——都绑在 `verify` |
 | 成品 jar | `jujin-agent-app/target/jujin-agent.jar` 19.1 MB；TUI `jujin-agent-cli-0.1.12.jar` 1.7 MB |
 
@@ -483,8 +483,20 @@ backtest → backtest.trade, contract, factor, precompute
 `listener.done` 抛异常会被 catch 抓到，把刚写的 DONE 覆盖成 FAILED。
 资源释放仍用 `try/finally` —— 框架文档明确"失败也要执行的清理不要交给 Defer"。
 
-**还剩**：另外 8 处 A 类后台作业（预计算 ×2、回填、调度触发、财报刷新等）尚未套作用域；
-常驻循环的心跳仍是"一个线程服务所有会话"。
+**作业作用域推广**（2026-11-09 第二批）
+- 两个预计算 handler 收敛到 `runJob(work, onCompleted, onFailed)`：完成通知走
+  `Defer.defer`，失败通知留在 catch（作用域失败会丢弃延迟动作，失败通知反而必须发）
+- 财报全市场回填 / 单股财报刷新**没动**：只有日志、没有"成功广播"，套作用域没有可得收益
+
+**日志落点**（同批发现的线上缺陷）
+`freeway-logging.properties` 里是相对路径，而绝对路径是在 `main()` 里设的 ——
+JUL 配置在**类初始化**（第一次取 logger）时就已读完，于是日志一直跟着**当前工作目录**跑
+（仓库根有 logs/，私有根那份停在旧时间）。修法：路径设置挪进静态块（早于 LOG 字段）
+并顺手建目录；删掉手工挂 handler 的兜底，改用 `LogBootstrap.applyNamedFileLoggers()`。
+用**子进程探针**验证两种情形（JUL 配置一个进程只读一次）。
+
+**还剩**：常驻循环的心跳仍是"一个线程服务所有会话"；`ScopedCache`/`THREAD` scope
+尚未用于每作业资源（当前没有这类资源需要托管）。
 
 **仍剩**：43 处 `Executors./Thread.of*` 统一到 `ExecutorRegistry`（收益是"能说清谁拥有它们"，
 但改动面大且当前无实际故障）；`ScoringSignalProvider` 的两条评分路径合并。
