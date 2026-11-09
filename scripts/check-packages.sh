@@ -1,0 +1,98 @@
+#!/usr/bin/env bash
+# quant 包级边界断言 —— 包之间必须是一个 DAG，且只允许既定的方向。
+#
+# 为什么需要：Maven 只到"模块"粒度，quant 内部的包可以随便互引，编译器不会拦。
+# 2026-11-09 审计时 quant 里有 4 处环：
+#   strategy ↔ backtest.trade   （策略实现回调交易模型，交易模型又要策略）
+#   backtest ↔ backtest.trade   （引擎用订单类型，订单上下文要引擎的持仓）
+#   root     ↔ backtest/strategy（根包反向依赖实现包）
+# fix 之后靠"约定"保持，而约定会被下一个人悄悄破坏 —— 所以把它变成构建期断言。
+#
+# 断的是两件事：
+#   ① 不能有环（包之间互指 = 谁也说不清谁是底层）
+#   ② 不能越级（低层包不得反向依赖高层包，见 LAYERS）
+#
+# 用法：bash scripts/check-packages.sh    （绑在 mvn verify；命中即非零退出）
+
+set -u
+fail=0
+
+SRC="jujin-agent-quant/src/main/java/com/jujin/agent/quant"
+
+# 层次：数字越小越底层。低层不得依赖高层（反向 = 底层认识上层，等于没分层）。
+#   contract / factor  同一个底层：Factor 既是"因子定义"也是契约里的词汇
+#                      （StrategyDef 按 Factor 配权重、SelfCheckContext 要求 FactorEngine），
+#                      两者互为词汇表，拆开只会制造假环。无环由规则 ① 单独把关。
+#   precompute / score / risk  基于 factor 的批量作业与判责
+#   strategy            策略实现（消费契约，产出买卖意图）
+#   backtest            回测引擎与交易模型（最上层，消费以上全部）
+LAYERS="contract=1 factor=1 precompute=3 score=3 risk=3 strategy=4 backtest=5"
+
+layer_of() { # $1=包名 → 层次数字（未知包返回空）
+    for kv in $LAYERS; do
+        [ "${kv%%=*}" = "$1" ] && { echo "${kv##*=}"; return; }
+    done
+}
+
+# ── 收集包级依赖（只看主源码的 import）────────────────────────────
+DOT=(.)
+tmp=$(mktemp)
+trap 'rm -f "$tmp"' EXIT
+
+find "$SRC" -name '*.java' | while read -r f; do
+    pkg=$(sed -n 's/^package com\.jujin\.agent\.quant\.\([a-z.]*\);/\1/p' "$f" | head -1)
+    [ -z "$pkg" ] && continue
+    # 只取已知包前缀（backtest.trade 优先于 backtest）
+    sed -n 's/^import com\.jujin\.agent\.quant\.\([a-zA-Z0-9_.]*\);/\1/p' "$f" | \
+    while read -r full; do
+        for cand in backtest.trade backtest contract factor precompute score strategy risk; do
+            case "$full." in
+                "$cand".*) echo "$pkg $cand"; break ;;
+            esac
+        done
+    done
+done | sort -u > "$tmp"
+
+# ── ① 环检测 ────────────────────────────────────────────────────
+cycles=$(awk '{print $1" -> "$2}' "$tmp" | sort -u | while read -r edge; do
+    a=${edge%% *}; rest=${edge#* -> }; b=$rest
+    [ "$a" = "$b" ] && continue
+    if grep -qx "$b $a" "$tmp"; then
+        # 只在 a < b 时报告一次
+        [ "$(printf '%s\n%s\n' "$a" "$b" | sort | head -1)" = "$a" ] && echo "$a ↔ $b"
+    fi
+done)
+
+if [ -n "$cycles" ]; then
+    echo "❌ quant 包之间存在环："
+    echo "$cycles" | sed 's/^/   /'
+    echo "   环 = 没有底层。请把共享类型上提到 contract，或把实现下沉到依赖方。"
+    fail=1
+fi
+
+# ── ② 层次方向 ──────────────────────────────────────────────────
+while read -r a b; do
+    [ "$a" = "$b" ] && continue
+    la=$(layer_of "$a"); lb=$(layer_of "$b")
+    [ -z "$la" ] || [ -z "$lb" ] && continue
+    # 允许"高层 → 低层"，禁止"低层 → 高层"（那意味着底层反过来认识上层）
+    if [ "$la" -lt "$lb" ]; then
+        echo "❌ $a（层次 $la）依赖了上层的 $b（层次 $lb）—— 依赖方向反了"
+        fail=1
+    fi
+done < "$tmp"
+
+# ── ③ contract 必须是"无实现"的（不得引用引擎类）────────────────
+if grep -rq --include='*.java' -E 'import com\.jujin\.agent\.quant\.(backtest|precompute|score)\.[A-Z]' \
+        "$SRC/contract" 2>/dev/null; then
+    echo "❌ contract 依赖了实现包（backtest/precompute/score）—— 契约层必须保持中立"
+    grep -rn --include='*.java' -E 'import com\.jujin\.agent\.quant\.(backtest|precompute|score)\.[A-Z]' \
+        "$SRC/contract" | sed 's/^/   /'
+    fail=1
+fi
+
+if [ "$fail" -eq 0 ]; then
+    n=$(wc -l < "$tmp" | tr -d ' ')
+    echo "✅ quant 包依赖是 DAG（$n 条跨包依赖，0 环）"
+fi
+exit "$fail"
