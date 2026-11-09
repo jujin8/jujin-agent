@@ -10,7 +10,7 @@
 | 项 | 值 |
 |---|---|
 | 模块数 | 8（`runtime / data / quant / analyst / abilities / harness / app / cli`） |
-| 测试 | **966 个，`mvn -o verify` BUILD SUCCESS** |
+| 测试 | **973 个，`mvn -o verify` BUILD SUCCESS** |
 | 架构断言 | `scripts/check-retired.sh`（退场符号 + 依赖方向）、`scripts/check-deps.sh`（pom 声明 ↔ 实际引用）——都绑在 `verify` |
 | 成品 jar | `jujin-agent-app/target/jujin-agent.jar` 19.1 MB；TUI `jujin-agent-cli-0.1.12.jar` 1.7 MB |
 
@@ -175,6 +175,28 @@ schema 那份，改的只是"另一份不存在了"。所以不需要数据快�
 回测会写 outputs 与评分缓存。这一轮**没有改 schema、没有动数据路径**，且 966 个测试
 里含金样本（41 个因子值）与管线装配，故先停在只读核对；要跑请明确说一声。
 </details>
+
+### 数据口径修复：基本面历史深度 + 回测进度分母（2026-11-09）
+
+**双层截断**（回测日志里"缺 4 个因子，实时补算"的根因）：
+
+| 层 | 问题 |
+|---|---|
+| 请求 | `FundamentalsClient` 固定 `pageSize=20`，且 CN 分支**不带排序** ⇒ 每只只落最近 20 期 |
+| 解析 | `parseLicp` / `parseGmain` 又写死 `Math.min(data.size(), 20)` —— **只改一层没用** |
+
+- 20 期 ≈ 5 年，`fin_data` 里 2021 年只有年报（Q1 41 只 / Q2 70 / Q3 59 / Q4 5025），
+  于是 2022 年的 `EPS_GROWTH / REV_GROWTH / GROWTH_ACCEL` 全部为空 —— 它们要和
+  "去年同一报告期"比，而那一天掉在窗口外。缺失按 NEUTRAL(50) 参与评分，不报错。
+- 上游单次可取全：`pageSize=200` + `sortColumns=REPORTDATE&sortTypes=-1` ⇒ 600519
+  一次拿到 104 期（2026-09-30 → 1998-12-31）。**请求数不变**，限流按请求计，耗时不变。
+- 守护：`FundamentalsClientUrlTest`（页大小/排序）+ `FundamentalsParseDepthTest`（解析不截断）。
+- ⚠️ 代码修好 ≠ 数据补齐：已入库的 20 期需要重跑一次 `fundamentals` 刷新才会变成全历史。
+
+**回测进度分母**：`totalDays` 曾用 `ChronoUnit.DAYS.between`（日历天），引擎却按
+交易日推进 ⇒ 2022-10→2026-10 跑完仍显示 `985/1491`，看起来像没跑完。改为
+`BacktestJobService.tradingDaysBetween`（与引擎逐字同源），并用 985 这个真实
+`totalPeriods` 交叉验证过。
 
 ---
 

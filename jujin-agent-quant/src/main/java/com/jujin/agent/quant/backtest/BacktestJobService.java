@@ -1,12 +1,13 @@
 package com.jujin.agent.quant.backtest;
 
+import com.jujin.agent.data.Market;
+import com.jujin.agent.data.TradingCalendar;
 import com.jujin.agent.quant.strategy.StrategyPlugin;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.nio.file.Path;
 import java.time.LocalDate;
-import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -170,7 +171,10 @@ public final class BacktestJobService {
 
         String runId = "bt" + Long.toString(System.currentTimeMillis(), 36)
             + Integer.toString(seq.incrementAndGet() % 1000);
-        int totalDays = (int) Math.max(1, ChronoUnit.DAYS.between(req.from(), req.to()));
+        // 进度分母必须是**交易日**：引擎按 TradingCalendar 跳过周末/休市日推进，
+        // 用日历天会让进度永远停在 ~66%（实测 2022-10→2026-10：1491 日历天 vs 985 交易日，
+        // 跑完仍显示 985/1491，看起来像没跑完）。
+        int totalDays = tradingDaysBetween(req.from(), req.to());
         runs.put(runId, new Run(runId, State.RUNNING, plugin.id(), req.from(), req.to(),
             0, null, 0, 0, totalDays, ""));
 
@@ -263,6 +267,20 @@ public final class BacktestJobService {
         });
 
         return new Accepted(runId, plugin.id(), totalDays);
+    }
+
+    /**
+     * 区间内的**交易日**数 —— 与 {@code BacktestEngine} 的推进口径逐字一致
+     * （左闭右闭、跳过非交易日、一律按 {@link Market#CN} 的日历）。
+     *
+     * <p>两者必须同源：一个用日历天、一个按交易日推进，进度就会永远差一截。
+     */
+    static int tradingDaysBetween(LocalDate from, LocalDate to) {
+        int n = 0;
+        for (LocalDate d = from; !d.isAfter(to); d = d.plusDays(1)) {
+            if (TradingCalendar.isTradingDay(d, Market.CN)) n++;
+        }
+        return Math.max(1, n);
     }
 
     /** 进度快照（未知 runId 返回 null）。 */

@@ -142,4 +142,26 @@ class BacktestJobServiceTest {
     void strategyIdsAreExposedForErrorMessages() {
         assertEquals(List.of("momentum"), service().strategyIds());
     }
+
+    /**
+     * 进度分母必须与引擎的推进口径同源（交易日，不是日历天）。
+     *
+     * <p>实测缺陷：2022-10-01 → 2026-10-31 跑完后进度显示 "985/1491"，
+     * 看起来像没跑完 —— 引擎只推进 985 个交易日，分母却用了 1491 个日历天。
+     * 985 这个数字同时是那次运行 metrics.totalPeriods 的值，等于顺手交叉验证了同源。
+     */
+    @Test
+    void totalDaysCountsTradingDaysNotCalendarDays() {
+        assertEquals(985, BacktestJobService.tradingDaysBetween(
+            LocalDate.parse("2022-10-01"), LocalDate.parse("2026-10-31")),
+            "与 BacktestEngine 的交易日推进口径一致");
+    }
+
+    /** 整段都是休市日时仍返回 1（分母不能是 0，否则进度百分比会除零）。 */
+    @Test
+    void totalDaysIsAtLeastOneOnNonTradingRange() {
+        assertEquals(1, BacktestJobService.tradingDaysBetween(
+            LocalDate.parse("2024-01-06"), LocalDate.parse("2024-01-07")),
+            "周六→周日：0 个交易日，但分母不能为 0");
+    }
 }

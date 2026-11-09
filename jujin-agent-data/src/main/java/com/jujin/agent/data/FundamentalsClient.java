@@ -33,6 +33,15 @@ public final class FundamentalsClient {
 
     private static final String DATACENTER_URL = "https://datacenter-web.eastmoney.com/api/data/v1/get";
 
+    /**
+     * 单次抓取的报表期数上限 —— 上游单页上限实测 ≥200，取 200 即"一只能有的全部历史"
+     * （600519 共 104 期，1998 → 2026）。
+     *
+     * <p>为什么不是 20：20 期 ≈ 5 年，会让"去年同一报告期"在窗口外，成长因子直接为空
+     * （见 {@link #fetch} 里的说明）。请求数不变（仍是每只 1 次），只多传字节。
+     */
+    private static final int HISTORY_PAGE_SIZE = 200;
+
 
     public FundamentalsClient() {
     }
@@ -128,11 +137,7 @@ public final class FundamentalsClient {
             filterField = "SECUCODE";
         }
 
-        String url = DATACENTER_URL + "?reportName=" + reportName
-            + "&columns=ALL"
-            + "&filter=(" + filterField + "=%22" + URLEncoder.encode(apiCode, StandardCharsets.UTF_8) + "%22)"
-            + "&pageNumber=1&pageSize=20"
-            + (market == Market.CN ? "&source=HSF10&client=PC" : "&sortColumns=REPORT_DATE&sortTypes=-1&source=WEB&client=WEB");
+        String url = fundamentalsUrl(reportName, filterField, apiCode, market);
 
         var req = HttpRequest.newBuilder().uri(URI.create(url))
             .timeout(Duration.ofSeconds(10))
@@ -152,6 +157,29 @@ public final class FundamentalsClient {
     }
 
     /** 资产负债表条目: debtRatio, currentRatio, totalAssets, totalEquity。 */
+    /**
+     * 构造基本面抓取 URL。
+     *
+     * <p>曾固定 {@code pageSize=20} 且 CN 不带排序 ⇒ 每只股票**只存最近 20 期**（约 5 年）。
+     * 后果不是"少点历史"，而是 2022 年的 {@code EPS_GROWTH/REV_GROWTH/GROWTH_ACCEL} 全为空：
+     * 它们要和"去年同一报告期"比，而 2021Q1–Q3 恰好掉在 20 期窗口外
+     *（实测 fin_data 2021 年只有年报：Q1 41 只 / Q2 70 / Q3 59 / Q4 5025）。
+     * 上游单次可取全（pageSize=200 ⇒ 600519 一期不落，104 期回到 1998），
+     * 请求数不变、只多传字节；限流按请求数计（2 req/s），所以不增加耗时。
+     *
+     * <p>独立成方法是为了让 {@code FundamentalsClientUrlTest} 能断言这两点 ——
+     * 否则"某次清理把 pageSize 改回 20"不会有任何测试变红。
+     */
+    static String fundamentalsUrl(String reportName, String filterField, String apiCode, Market market) {
+        return DATACENTER_URL + "?reportName=" + reportName
+            + "&columns=ALL"
+            + "&filter=(" + filterField + "=%22" + URLEncoder.encode(apiCode, StandardCharsets.UTF_8) + "%22)"
+            + "&pageNumber=1&pageSize=" + HISTORY_PAGE_SIZE
+            + (market == Market.CN
+                ? "&sortColumns=REPORTDATE&sortTypes=-1&source=HSF10&client=PC"
+                : "&sortColumns=REPORT_DATE&sortTypes=-1&source=WEB&client=WEB");
+    }
+
     private record BsEntry(Double debtRatio, Double currentRatio, Double totalAssets, Double totalEquity) {}
 
     /** CN 资产负债表: RPT_DMSK_FN_BALANCE。 */
@@ -159,7 +187,8 @@ public final class FundamentalsClient {
         try {
             String url = DATACENTER_URL + "?reportName=RPT_DMSK_FN_BALANCE&columns=ALL"
                 + "&filter=(SECURITY_CODE=%22" + URLEncoder.encode(code, StandardCharsets.UTF_8) + "%22)"
-                + "&pageNumber=1&pageSize=20&source=HSF10&client=PC";
+                + "&pageNumber=1&pageSize=" + HISTORY_PAGE_SIZE
+                + "&sortColumns=REPORT_DATE&sortTypes=-1&source=HSF10&client=PC";
             var req = HttpRequest.newBuilder().uri(URI.create(url))
                 .timeout(Duration.ofSeconds(10))
                 .header("User-Agent", DataUtils.UA)
@@ -239,14 +268,16 @@ public final class FundamentalsClient {
     }
 
     /** Parse RPT_LICO_FN_CPD (CN stocks — new API). */
-    private List<FinIndicator> parseLicp(JsonObject root) {
+    List<FinIndicator> parseLicp(JsonObject root) {
         if (root == null) return List.of();
         JsonObject result = root.getObject("result");
         if (result == null) return List.of();
         JsonArray data = result.getArray("data");
         if (data == null) return List.of();
         List<FinIndicator> items = new ArrayList<>();
-        for (int i = 0; i < Math.min(data.size(), 20); i++) {
+        // **不设上限**：解析曾硬编码 Math.min(size, 20)，即使请求 pageSize=200 也只留 20 期 ——
+        // 与抓取层的 20 期窗口叠在一起，造就"库里永远只有 5 年财报"的双层截断。
+        for (int i = 0; i < data.size(); i++) {
             JsonObject r = data.getObject(i);
             if (r == null) continue;
             Double rev = dbl(r, "TOTAL_OPERATE_INCOME");
@@ -270,14 +301,15 @@ public final class FundamentalsClient {
     }
 
     /** Parse RPT_*F10_FN_GMAININDICATOR (US/HK stocks — old API). */
-    private List<FinIndicator> parseGmain(JsonObject root) {
+    List<FinIndicator> parseGmain(JsonObject root) {
         if (root == null) return List.of();
         JsonObject result = root.getObject("result");
         if (result == null) return List.of();
         JsonArray data = result.getArray("data");
         if (data == null) return List.of();
         List<FinIndicator> items = new ArrayList<>();
-        for (int i = 0; i < Math.min(data.size(), 20); i++) {
+        // 同上：解析不设 20 期上限，抓多少留多少。
+        for (int i = 0; i < data.size(); i++) {
             JsonObject r = data.getObject(i);
             if (r == null) continue;
             items.add(new FinIndicator(
