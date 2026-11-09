@@ -112,16 +112,11 @@ public final class AnalysisPrecomputeHandlers {
             var p = precomputeService.getProgress();
             if (p.running()) { throw new ApiException(409, "预计算正在运行中"); }
             ctx.sendJson(202, Map.of("status","started","from",from.toString(),"to",to.toString()));
-            Thread.ofVirtual().name("precompute-factor").start(() -> {
-                // 后台任务的异常到不了 ErrorHandler（响应早已提交），必须就地记日志 + 发事件
-                try {
-                    precomputeService.precomputeAll(from, to);
-                    eventBus.publish(new AnalysisEvents.PrecomputeCompleted(from, to, "all"));
-                } catch (Exception e) {
-                    LOG.error("Factor precompute failed", e);
-                    eventBus.publish(new AnalysisEvents.PrecomputeFailed(from, to, "all", e.getMessage()));
-                }
-            });
+            Thread.ofVirtual().name("precompute-factor").start(() ->
+                runJob(() -> precomputeService.precomputeAll(from, to),
+                    () -> eventBus.publish(new AnalysisEvents.PrecomputeCompleted(from, to, "all")),
+                    e -> eventBus.publish(new AnalysisEvents.PrecomputeFailed(
+                        from, to, "all", e.getMessage()))));
         }
     }
 
@@ -142,16 +137,36 @@ public final class AnalysisPrecomputeHandlers {
                 throw new ApiException(409, "技术指标预计算正在运行中");
             }
             ctx.sendJson(202, Map.of("status","started","from",from.toString(),"to",to.toString()));
-            Thread.ofVirtual().name("precompute-tech").start(() -> {
-                try {
-                    techPrecomputeService.precomputeAll(from, to);
-                    eventBus.publish(new AnalysisEvents.PrecomputeCompleted(from, to, "tech"));
-                } catch (Exception e) {
-                    LOG.error("Tech precompute failed", e);
-                    eventBus.publish(new AnalysisEvents.PrecomputeFailed(from, to, "tech", e.getMessage()));
-                }
-            });
+            Thread.ofVirtual().name("precompute-tech").start(() ->
+                runJob(() -> techPrecomputeService.precomputeAll(from, to),
+                    () -> eventBus.publish(new AnalysisEvents.PrecomputeCompleted(from, to, "tech")),
+                    e -> eventBus.publish(new AnalysisEvents.PrecomputeFailed(
+                        from, to, "tech", e.getMessage()))));
         }
+    }
+
+    /**
+     * 跑一个后台作业：成功 → 提交"完成"通知；失败 → 发"失败"通知。
+     *
+     * <p>**为什么"完成"要走作用域的延迟动作**：通知是外部广播，订阅方抛错或总线已关
+     * 都可能让它炸。直接写在 try 里时，它一炸就落进 catch，于是**成功跑完的作业被报成失败**
+     * （回测侧踩过同一个坑：结果文件在、状态却是 FAILED）。
+     *
+     * <p>"失败"通知不能延迟：作用域失败会**丢弃**延迟动作（框架文档的托盘语义），
+     * 而失败通知恰恰必须在失败时发出去，所以它留在 catch 里直接发。
+     *
+     * <p>包内可见是为了让测试直接驱动，不必真跑预计算。
+     */
+    static void runJob(Runnable work, Runnable onCompleted, java.util.function.Consumer<Exception> onFailed) {
+        com.jujin.freeway.commons.scoped.Defer.within(() -> {
+            try {
+                work.run();
+                com.jujin.freeway.commons.scoped.Defer.defer("notify-completed", onCompleted);
+            } catch (Exception e) {
+                LOG.error("Background job failed", e);
+                onFailed.accept(e);
+            }
+        });
     }
 
     /** POST /api/precompute/reset/tech — 清空 tech_indicators 表。 */
