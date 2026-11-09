@@ -148,6 +148,17 @@ public final class SessionStore {
         return List.copyOf(live.keySet());
     }
 
+    /**
+     * 这条会话事件流**自不自洽**（不变量检查，见 {@code SessionEventNormalizer}）。
+     *
+     * <p>只读诊断：不修流、不改状态。用于排查"客户端卡在某个状态"这类问题 ——
+     * 没有它只能靠肉眼翻 jsonl。
+     */
+    public java.util.List<com.jujin.agent.runtime.SessionEventNormalizer.Violation>
+            violations(String accountId, String sessionId) {
+        return com.jujin.agent.runtime.SessionEventNormalizer.scan(events(accountId, sessionId));
+    }
+
     /** 三态合并视图。 */
     public record State(boolean exists, boolean visible, boolean live) {}
 
