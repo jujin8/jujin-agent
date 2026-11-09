@@ -83,7 +83,11 @@ class ModuleAssemblyShapeTest {
         var sharesReal = StoragePaths.root().equals(realHome.resolve(".jujin-agent"))
             || StoragePaths.root().equals(realHome.resolve(".jujin8"));
         assumeTrue(!sharesReal, "StoragePaths 指到真实私有根，跳过");
-        return Freeway.create(new DataModule(), new AnalysisModule(), new DbModule(), new FlowModule());
+        // 必须带上 AppModule：钩子顺序校验要看得见**全量**钩子
+        // （data.warmup 声明了 after("app.events")，而 app.events 注册在 AppModule 里）。
+        // 少装一个模块时 validateOrdering 会把"模块没装"报成"id 拼错"。
+        return Freeway.create(new com.jujin.agent.app.AppModule(),
+            new DbModule(), new DataModule(), new AnalysisModule(), new FlowModule());
     }
 
     /**
@@ -143,6 +147,25 @@ class ModuleAssemblyShapeTest {
                 "data.warmup", "data.infoway-enrich", "data.cache.shutdown")) {
                 assertTrue(names.contains(hook), "启动钩子缺失: " + hook + "（实际: " + names + "）");
             }
+        }
+    }
+
+    /**
+     * 钩子的 {@code before()/after()} 引用**必须全部解析成功**。
+     *
+     * <p>这条在生产里由启动期把关（{@code HookLifecycle} 会调
+     * {@code Extension.validateOrdering()}，未知 id 直接**拒绝启动**）；
+     * 但本测试走的是 ioc 层 {@code Freeway.create}，不会执行钩子生命周期，
+     * 于是"写错一个 id"在测试里完全静默 —— 直到有人真去启动才发现。
+     *
+     * <p>调一次 validateOrdering 把这道检查搬回测试期。关停顺序是有语义的
+     * （入口先停、缓存后关），顺序声明写错等于关停又退回"碰运气"。
+     */
+    @Test
+    void runtimeHookOrderingReferencesResolve() {
+        try (var c = assemble()) {
+            assertDoesNotThrow(() -> c.extension(RuntimeHook.class).validateOrdering(),
+                "钩子 before/after 引用了不存在的 id —— 生产环境会启动失败");
         }
     }
 
