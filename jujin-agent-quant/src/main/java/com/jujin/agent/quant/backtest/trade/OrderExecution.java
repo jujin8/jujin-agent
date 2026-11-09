@@ -1,6 +1,6 @@
 package com.jujin.agent.quant.backtest.trade;
 
-import com.jujin.agent.quant.backtest.MarketSnapshot;
+import com.jujin.agent.quant.contract.MarketSnapshot;
 
 import java.util.ArrayList;
 import java.util.List;

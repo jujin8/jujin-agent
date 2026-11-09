@@ -1,17 +1,19 @@
 package com.jujin.agent.quant.strategy;
 
-import com.jujin.agent.quant.Factor;
-import com.jujin.agent.quant.SectorHeatService;
-import com.jujin.agent.quant.StockScore;
-import com.jujin.agent.quant.backtest.trade.TradingStrategy;
-import com.jujin.agent.quant.backtest.trade.ValueStrategy;
-import com.jujin.agent.quant.def.ValueStrategyDef;
+import com.jujin.agent.quant.factor.Factor;
+import com.jujin.agent.quant.factor.SectorHeatService;
+import com.jujin.agent.quant.contract.StockScore;
+import com.jujin.agent.quant.contract.TradingStrategy;
+import com.jujin.agent.quant.contract.ValueStrategyDef;
 import com.jujin.freeway.ioc.annotation.Inject;
 
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import com.jujin.agent.quant.contract.ScoreSlot;
+import com.jujin.agent.quant.contract.GateContext;
+import com.jujin.agent.quant.contract.StrategyPlugin;
 
 /**
  * 价值策略插件 — 逆向+大市值+高股息（百亿龙头，等风来）。

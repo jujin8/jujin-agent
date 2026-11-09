@@ -12,6 +12,8 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import com.jujin.agent.quant.contract.Position;
+import com.jujin.agent.quant.contract.MarketDataAccess;
 
 /**
  * 回测引擎 — 不关心信号来源，只管按交易日推进并记账。

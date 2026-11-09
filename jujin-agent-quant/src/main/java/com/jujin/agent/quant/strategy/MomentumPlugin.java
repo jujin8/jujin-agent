@@ -1,11 +1,13 @@
 package com.jujin.agent.quant.strategy;
 
-import com.jujin.agent.quant.Factor;
-import com.jujin.agent.quant.backtest.trade.MomentumStrategy;
-import com.jujin.agent.quant.backtest.trade.TradingStrategy;
-import com.jujin.agent.quant.def.MomentumStrategyDef;
+import com.jujin.agent.quant.factor.Factor;
+import com.jujin.agent.quant.contract.TradingStrategy;
+import com.jujin.agent.quant.contract.MomentumStrategyDef;
 
 import java.util.Map;
+import com.jujin.agent.quant.contract.ScoreSlot;
+import com.jujin.agent.quant.contract.GateContext;
+import com.jujin.agent.quant.contract.StrategyPlugin;
 
 /**
  * 动量策略插件 — 趋势跟随+热点追逐+去弱留强。

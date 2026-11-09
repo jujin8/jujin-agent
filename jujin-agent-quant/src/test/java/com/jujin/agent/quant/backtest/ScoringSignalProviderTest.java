@@ -2,8 +2,8 @@ package com.jujin.agent.quant.backtest;
 
 import com.jujin.agent.quant.backtest.trade.*;
 import com.jujin.agent.data.Market;
-import com.jujin.agent.quant.StockScore;
-import com.jujin.agent.quant.StrategyDef;
+import com.jujin.agent.quant.contract.StockScore;
+import com.jujin.agent.quant.contract.StrategyDef;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -15,6 +15,7 @@ import java.util.List;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.*;
+import com.jujin.agent.quant.contract.MarketSnapshot;
 
 /**
  * {@link ScoringSignalProvider} 轻量测试 — 验证缓存逻辑。

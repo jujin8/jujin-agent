@@ -1,14 +1,14 @@
 package com.jujin.agent.web.handler;
 
-import com.jujin.agent.quant.AiguPattern;
-import com.jujin.agent.quant.AiguSelectionService;
-import com.jujin.agent.quant.BatchScoreEngine;
-import com.jujin.agent.quant.BatchScoringService;
-import com.jujin.agent.quant.Factor;
-import com.jujin.agent.quant.FactorEngine;
-import com.jujin.agent.quant.RecommendationService;
-import com.jujin.agent.quant.StockFactors;
-import com.jujin.agent.quant.strategy.StrategyPlugin;
+import com.jujin.agent.quant.strategy.AiguPattern;
+import com.jujin.agent.quant.strategy.AiguSelectionService;
+import com.jujin.agent.quant.score.BatchScoreEngine;
+import com.jujin.agent.quant.score.BatchScoringService;
+import com.jujin.agent.quant.factor.Factor;
+import com.jujin.agent.quant.factor.FactorEngine;
+import com.jujin.agent.quant.score.RecommendationService;
+import com.jujin.agent.quant.factor.StockFactors;
+import com.jujin.agent.quant.contract.StrategyPlugin;
 import com.jujin.agent.data.StockInfoIndex;
 import com.jujin.agent.web.ApiException;
 import com.jujin.freeway.http.HttpContext;
@@ -90,9 +90,9 @@ public final class AnalysisBatchScoresHandlers {
             String modeStr = queryParam(ctx, "mode", "current");
             var date = dateParam(dateStr, LocalDate.now(), "date");
             var mode = switch (modeStr == null ? "" : modeStr.toLowerCase().strip()) {
-                case "base" -> com.jujin.agent.quant.AiguPattern.Mode.BASE_REVERSAL;
-                case "nhb" -> com.jujin.agent.quant.AiguPattern.Mode.NEW_HIGH_BASE;
-                default -> com.jujin.agent.quant.AiguPattern.Mode.CURRENT;
+                case "base" -> com.jujin.agent.quant.strategy.AiguPattern.Mode.BASE_REVERSAL;
+                case "nhb" -> com.jujin.agent.quant.strategy.AiguPattern.Mode.NEW_HIGH_BASE;
+                default -> com.jujin.agent.quant.strategy.AiguPattern.Mode.CURRENT;
             };
             ctx.sendJson(200, selection.select(date, limit, mode).toJson());
         }

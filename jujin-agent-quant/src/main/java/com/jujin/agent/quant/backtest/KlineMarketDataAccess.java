@@ -5,8 +5,6 @@ import com.jujin.agent.data.IndexCatalog;
 import com.jujin.agent.data.TradingCalendar;
 import com.jujin.agent.data.db.KlineStore;
 import com.jujin.agent.data.db.MarketDailyStore;
-import com.jujin.agent.data.db.MarketDailyStore.SnapshotRow;
-import com.jujin.agent.data.db.PrecomputedFactorStore;
 import com.jujin.agent.data.db.PrecomputedFactorStore.MarketContextRow;
 import com.jujin.freeway.ioc.annotation.Inject;
 import org.slf4j.Logger;
@@ -14,6 +12,8 @@ import org.slf4j.LoggerFactory;
 
 import java.time.LocalDate;
 import java.util.*;
+import com.jujin.agent.quant.contract.MarketSnapshot;
+import com.jujin.agent.quant.contract.MarketDataAccess;
 
 /**
  * 默认市场数据实现 — 三级数据源，按优先级读取：
@@ -475,7 +475,7 @@ public final class KlineMarketDataAccess implements MarketDataAccess {
         // 修复前此处用简化公式（MA 交叉 ±10/±15、regime 恒 1、benchChange 用 20 日涨幅），
         // 与预计算的 TimingScoreUtil 四维度公式（趋势/波动/回撤/量比）+ regime + 日涨幅
         // 不一致 → 预计算范围外的日期（resolveCtx 实时补算路径）择时分/regime 与范围内跳变。
-        double timingScore = com.jujin.agent.quant.TimingScoreUtil.score(filtered);
+        double timingScore = com.jujin.agent.quant.factor.TimingScoreUtil.score(filtered);
 
         int n = filtered.size();
         double today = filtered.get(n - 1).close().doubleValue();
@@ -488,7 +488,7 @@ public final class KlineMarketDataAccess implements MarketDataAccess {
 
         int regime = 1;
         if (n >= 200) {
-            regime = switch (com.jujin.agent.quant.TimingScoreUtil.regime(filtered)) {
+            regime = switch (com.jujin.agent.quant.factor.TimingScoreUtil.regime(filtered)) {
                 case BULL -> 2;
                 case BEAR -> 0;
                 default -> 1;

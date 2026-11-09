@@ -1,12 +1,14 @@
 package com.jujin.agent.quant.strategy;
 
-import com.jujin.agent.quant.StockScore;
+import com.jujin.agent.quant.contract.StockScore;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
 import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.*;
+import com.jujin.agent.quant.contract.ScoreSlot;
+import com.jujin.agent.quant.contract.StrategyPlugin;
 
 /**
  * 策略 id → 评分槽位 的一致性。

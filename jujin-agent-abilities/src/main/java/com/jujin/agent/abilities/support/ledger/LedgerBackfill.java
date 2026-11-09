@@ -4,7 +4,7 @@ import com.jujin.agent.data.KLineBar;
 import com.jujin.agent.data.Market;
 import com.jujin.agent.data.db.AttributionStore;
 import com.jujin.agent.data.db.KlineStore;
-import com.jujin.agent.quant.strategy.StrategyPlugin;
+import com.jujin.agent.quant.contract.StrategyPlugin;
 import com.jujin.freeway.ioc.annotation.Inject;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;

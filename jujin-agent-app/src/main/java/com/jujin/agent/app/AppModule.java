@@ -145,7 +145,7 @@ public final class AppModule implements ModuleEx {
                     var sse = c.get(SseBroadcaster.class);
                     // 预计算/批量评分进度 → 事件（2s 采样节流, 零侵入 quant 模块）
                     publisher = new com.jujin.agent.analysis.event.ProgressEventsPublisher(
-                        bus, c.get(com.jujin.agent.quant.BatchScoringService.class));
+                        bus, c.get(com.jujin.agent.quant.score.BatchScoringService.class));
                     publisher.start();
                     bus.subscribe(com.jujin.agent.quant.backtest.BacktestEvents.Started.class,
                         e -> sse.broadcast(sseJson(e)));

@@ -10,6 +10,12 @@ import java.util.List;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.*;
+import com.jujin.agent.quant.backtest.trade.AdjustType;
+import com.jujin.agent.quant.contract.EntryMode;
+import com.jujin.agent.quant.contract.ExitReason;
+import com.jujin.agent.quant.backtest.trade.Order;
+import com.jujin.agent.quant.contract.MarketSnapshot;
+import com.jujin.agent.quant.contract.MarketDataAccess;
 
 /**
  * {@link PortfolioManager} 单元测试 — 验证订单执行、费用扣除、T+1 规则、涨跌停检测、等额分配。

@@ -1,7 +1,6 @@
 package com.jujin.agent.analyst;
 
 import com.jujin.agent.data.Market;
-import com.jujin.agent.analyst.LlmClient;
 import com.jujin.freeway.commons.json.JsonObject;
 
 /**

@@ -1,7 +1,7 @@
 package com.jujin.agent.quant.backtest;
 
 import com.jujin.agent.quant.strategy.MomentumPlugin;
-import com.jujin.agent.quant.strategy.StrategyPlugin;
+import com.jujin.agent.quant.contract.StrategyPlugin;
 import org.junit.jupiter.api.Test;
 
 import java.time.LocalDate;

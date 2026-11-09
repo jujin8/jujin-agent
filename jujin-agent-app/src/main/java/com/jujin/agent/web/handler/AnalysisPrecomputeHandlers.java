@@ -2,9 +2,9 @@ package com.jujin.agent.web.handler;
 
 import com.jujin.agent.analysis.event.AnalysisEvents;
 import com.jujin.agent.data.db.PrecomputedFactorStore;
-import com.jujin.agent.quant.FactorPrecomputeService;
-import com.jujin.agent.quant.PrecomputeGlobals;
-import com.jujin.agent.quant.TechPrecomputeService;
+import com.jujin.agent.quant.precompute.FactorPrecomputeService;
+import com.jujin.agent.quant.factor.PrecomputeGlobals;
+import com.jujin.agent.quant.factor.TechPrecomputeService;
 import com.jujin.agent.web.ApiException;
 import com.jujin.freeway.commons.logging.JULFileHandler;
 import com.jujin.freeway.http.HttpContext;

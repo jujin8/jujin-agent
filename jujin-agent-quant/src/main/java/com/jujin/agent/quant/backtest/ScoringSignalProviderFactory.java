@@ -1,13 +1,13 @@
 package com.jujin.agent.quant.backtest;
 
-import com.jujin.agent.quant.strategy.StrategyPlugin;
+import com.jujin.agent.quant.contract.StrategyPlugin;
 import com.jujin.agent.data.StockInfoIndex;
 import com.jujin.agent.data.db.FinDataStore;
 import com.jujin.agent.data.db.KlineStore;
 import com.jujin.agent.data.db.MarketDailyStore;
 import com.jujin.agent.data.db.PrecomputedFactorStore;
-import com.jujin.agent.quant.FactorEngine;
-import com.jujin.agent.quant.SectorHeatService;
+import com.jujin.agent.quant.factor.FactorEngine;
+import com.jujin.agent.quant.factor.SectorHeatService;
 import com.jujin.freeway.ioc.annotation.Inject;
 import com.jujin.freeway.ioc.annotation.Symbol;
 

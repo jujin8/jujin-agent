@@ -78,7 +78,7 @@ class ModuleAssemblyShapeTest {
                 "能力池数量变了 —— 分析/数据域各 *Wiring 是否有 contribute 漏掉？");
             assertEquals(7, c.extension(com.jujin.agent.analyst.analyst.Analyst.class).asMap().size(),
                 "分析师数量变了 —— ResearchManager 靠 List<Analyst> 拿可追问对象");
-            assertEquals(7, c.extension(com.jujin.agent.quant.strategy.StrategyPlugin.class).asMap().size(),
+            assertEquals(7, c.extension(com.jujin.agent.quant.contract.StrategyPlugin.class).asMap().size(),
                 "策略插件数量变了");
             assertEquals(21, c.extension(SourceAdapter.class).all().size(),
                 "数据源适配器数量变了");
@@ -132,7 +132,7 @@ class ModuleAssemblyShapeTest {
             for (var type : List.<Class<?>>of(
                 com.jujin.agent.analyst.DiagnosisEngine.class,
                 com.jujin.agent.analyst.DiagnosisPort.class,
-                com.jujin.agent.quant.FactorEngine.class,
+                com.jujin.agent.quant.factor.FactorEngine.class,
                 com.jujin.agent.quant.backtest.BacktestJobService.class,
                 com.jujin.agent.data.db.KlineStore.class,
                 com.jujin.agent.data.QuoteService.class,

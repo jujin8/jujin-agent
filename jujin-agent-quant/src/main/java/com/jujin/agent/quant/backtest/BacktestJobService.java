@@ -2,18 +2,17 @@ package com.jujin.agent.quant.backtest;
 
 import com.jujin.agent.data.Market;
 import com.jujin.agent.data.TradingCalendar;
-import com.jujin.agent.quant.strategy.StrategyPlugin;
+import com.jujin.agent.quant.contract.StrategyPlugin;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-import java.nio.file.Path;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
-import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Semaphore;
 import java.util.concurrent.atomic.AtomicInteger;
+import com.jujin.agent.quant.contract.StrategyParams;
 
 /**
  * 回测任务的**唯一编排点** —— 提交、校验、并发闸、进度、持久化都在这里。

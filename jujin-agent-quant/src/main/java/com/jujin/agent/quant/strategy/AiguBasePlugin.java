@@ -1,12 +1,12 @@
 package com.jujin.agent.quant.strategy;
 
-import com.jujin.agent.quant.AiguPattern;
-import com.jujin.agent.quant.Factor;
-import com.jujin.agent.quant.backtest.trade.AiguStrategy;
-import com.jujin.agent.quant.backtest.trade.TradingStrategy;
-import com.jujin.agent.quant.def.AiguStrategyDef;
+import com.jujin.agent.quant.factor.Factor;
+import com.jujin.agent.quant.contract.TradingStrategy;
+import com.jujin.agent.quant.contract.AiguStrategyDef;
 
 import java.util.Map;
+import com.jujin.agent.quant.contract.ScoreSlot;
+import com.jujin.agent.quant.contract.StrategyPlugin;
 
 /**
  * aigu-base — <b>实验通道</b>：艾古形态还原（基座反转门控）。

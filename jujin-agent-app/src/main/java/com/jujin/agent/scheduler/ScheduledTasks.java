@@ -100,7 +100,7 @@ public final class ScheduledTasks {
         // 若 L2 为空（首次初始化），sync() 会跳过并提示需要先预计算（POST /api/precompute/factor）。
         // 此步完成后的 L2 数据供 17:00 batch 评分使用。
         step("collect", "precompute sync", () -> {
-            var syncResult = c.get(com.jujin.agent.quant.FactorPrecomputeService.class).sync();
+            var syncResult = c.get(com.jujin.agent.quant.precompute.FactorPrecomputeService.class).sync();
             if (syncResult.synced()) {
                 LOG.info("[collect] precompute synced: {} → {}", syncResult.from(), syncResult.to());
             } else {
@@ -143,7 +143,7 @@ public final class ScheduledTasks {
             LOG.info("[weekly-collect] consensus collected: {} stocks", n);
         });
         step("weekly-collect", "precompute", () -> {
-            c.get(com.jujin.agent.quant.FactorPrecomputeService.class)
+            c.get(com.jujin.agent.quant.precompute.FactorPrecomputeService.class)
                 .precomputeAll(LocalDate.now().minusDays(120), LocalDate.now());
             LOG.info("[weekly-collect] precompute all done");
         });
@@ -156,7 +156,7 @@ public final class ScheduledTasks {
             LOG.info("[batch] skipped — backtest in progress");
             return;
         }
-        var bds = c.get(com.jujin.agent.quant.BatchScoringService.class);
+        var bds = c.get(com.jujin.agent.quant.score.BatchScoringService.class);
         if (!bds.isRunning()) {
             var result = bds.run();
             LOG.info("[batch] scoring done: {} stocks", result.totalScored());

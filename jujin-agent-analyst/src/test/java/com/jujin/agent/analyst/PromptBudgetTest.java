@@ -1,6 +1,5 @@
 package com.jujin.agent.analyst;
 
-import com.jujin.agent.analyst.SearchRouter;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.*;

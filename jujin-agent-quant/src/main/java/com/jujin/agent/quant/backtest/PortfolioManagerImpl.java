@@ -10,6 +10,8 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.util.*;
+import com.jujin.agent.quant.contract.MarketSnapshot;
+import com.jujin.agent.quant.contract.Position;
 
 /**
  * 组合管理器默认实现 — 持仓状态机。

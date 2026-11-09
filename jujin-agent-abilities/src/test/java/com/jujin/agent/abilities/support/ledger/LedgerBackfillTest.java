@@ -4,7 +4,7 @@ import com.jujin.agent.data.Market;
 import com.jujin.agent.data.StoragePaths;
 import com.jujin.agent.data.db.AttributionStore;
 import com.jujin.agent.data.db.KlineStore;
-import com.jujin.agent.quant.strategy.StrategyPlugin;
+import com.jujin.agent.quant.contract.StrategyPlugin;
 import com.jujin.freeway.db.Database;
 import com.jujin.freeway.db.PoolConfig;
 import org.junit.jupiter.api.Test;

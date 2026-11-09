@@ -1,11 +1,12 @@
 package com.jujin.agent.quant.strategy;
 
-import com.jujin.agent.quant.Factor;
-import com.jujin.agent.quant.backtest.trade.GarpStrategy;
-import com.jujin.agent.quant.backtest.trade.TradingStrategy;
-import com.jujin.agent.quant.def.GarpStrategyDef;
+import com.jujin.agent.quant.factor.Factor;
+import com.jujin.agent.quant.contract.TradingStrategy;
+import com.jujin.agent.quant.contract.GarpStrategyDef;
 
 import java.util.Map;
+import com.jujin.agent.quant.contract.ScoreSlot;
+import com.jujin.agent.quant.contract.StrategyPlugin;
 
 /**
  * GARP 策略插件 — 以合理价格买成长（增长与估值平衡）。

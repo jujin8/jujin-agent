@@ -1,6 +1,6 @@
 package com.jujin.agent.web.handler;
 
-import com.jujin.agent.quant.BatchScoringService;
+import com.jujin.agent.quant.score.BatchScoringService;
 import com.jujin.freeway.ioc.event.EventBus;
 import com.jujin.agent.web.ApiException;
 import com.jujin.freeway.http.HttpContext;

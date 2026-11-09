@@ -4,16 +4,16 @@ import com.jujin.agent.analysis.StrategyHealthService;
 import com.jujin.agent.analysis.event.BacktestEventBridge;
 import com.jujin.agent.data.SectorRSService;
 import com.jujin.agent.data.StoragePaths;
-import com.jujin.agent.quant.BatchScoringService;
-import com.jujin.agent.quant.SectorHeatService;
+import com.jujin.agent.quant.score.BatchScoringService;
+import com.jujin.agent.quant.factor.SectorHeatService;
 import com.jujin.agent.quant.backtest.BacktestConfig;
 import com.jujin.agent.quant.backtest.BacktestSerializer;
 import com.jujin.agent.quant.backtest.KlineMarketDataAccessFactory;
 import com.jujin.agent.quant.backtest.PortfolioManagerImpl;
 import com.jujin.agent.quant.backtest.ScoringSignalProviderFactory;
-import com.jujin.agent.quant.backtest.StrategyParams;
+import com.jujin.agent.quant.contract.StrategyParams;
 import com.jujin.agent.quant.backtest.TimingGate;
-import com.jujin.agent.quant.strategy.StrategyPlugin;
+import com.jujin.agent.quant.contract.StrategyPlugin;
 import com.jujin.agent.web.ApiException;
 import com.jujin.freeway.commons.logging.JULFileHandler;
 import com.jujin.freeway.http.HttpContext;
@@ -73,7 +73,7 @@ public final class AnalysisBacktestRunHandlers {
         /** 回测的**唯一编排点** —— 校验、并发闸、阈值默认值、持久化都在服务里。 */
         private final com.jujin.agent.quant.backtest.BacktestJobService jobs;
         private final SectorRSService sectorRSService;
-        private final com.jujin.agent.quant.SectorHeatService sectorHeatService;
+        private final com.jujin.agent.quant.factor.SectorHeatService sectorHeatService;
         private final BatchScoringService batchService;
         private final EventBus eventBus;
         private final List<StrategyPlugin> strategyPlugins;
@@ -81,7 +81,7 @@ public final class AnalysisBacktestRunHandlers {
 
         public BacktestRun(@Inject com.jujin.agent.quant.backtest.BacktestJobService jobs,
                            @Inject SectorRSService sectorRSService,
-                           @Inject com.jujin.agent.quant.SectorHeatService sectorHeatService,
+                           @Inject com.jujin.agent.quant.factor.SectorHeatService sectorHeatService,
                            @Inject BatchScoringService batchService,
                            @Inject EventBus eventBus,
                            @Inject List<StrategyPlugin> strategyPlugins,

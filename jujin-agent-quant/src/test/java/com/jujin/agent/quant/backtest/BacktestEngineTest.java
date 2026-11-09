@@ -9,6 +9,12 @@ import java.time.LocalDate;
 import java.util.*;
 
 import static org.junit.jupiter.api.Assertions.*;
+import com.jujin.agent.quant.contract.EntryMode;
+import com.jujin.agent.quant.contract.ExitReason;
+import com.jujin.agent.quant.backtest.trade.Order;
+import com.jujin.agent.quant.contract.MarketSnapshot;
+import com.jujin.agent.quant.contract.Position;
+import com.jujin.agent.quant.contract.MarketDataAccess;
 
 /**
  * {@link BacktestEngine} 单元测试 — 验证主循环、绩效指标计算、进度跟踪。

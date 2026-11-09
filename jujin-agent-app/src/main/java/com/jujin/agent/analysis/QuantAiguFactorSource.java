@@ -4,9 +4,9 @@ import com.jujin.agent.analyst.AiguQuantFactorSource;
 import com.jujin.agent.data.Market;
 import com.jujin.agent.data.StockIdentity;
 import com.jujin.agent.data.StockInfoIndex;
-import com.jujin.agent.quant.Factor;
-import com.jujin.agent.quant.FactorEngine;
-import com.jujin.agent.quant.StockFactors;
+import com.jujin.agent.quant.factor.Factor;
+import com.jujin.agent.quant.factor.FactorEngine;
+import com.jujin.agent.quant.factor.StockFactors;
 import com.jujin.freeway.ioc.annotation.Inject;
 
 import java.time.LocalDate;

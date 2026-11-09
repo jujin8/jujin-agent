@@ -4,6 +4,8 @@ import com.jujin.agent.quant.backtest.trade.Order;
 
 import java.time.LocalDate;
 import java.util.List;
+import com.jujin.agent.quant.contract.MarketSnapshot;
+import com.jujin.agent.quant.contract.Position;
 
 /**
  * 信号源接口 — 回测引擎通过此接口获取每日的交易决策。

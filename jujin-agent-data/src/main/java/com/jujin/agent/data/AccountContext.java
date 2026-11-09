@@ -1,6 +1,5 @@
 package com.jujin.agent.data;
 
-import com.jujin.agent.data.Market;
 
 /**
  * 账户上下文 —— <b>账户是数据分区，不是身份</b>。

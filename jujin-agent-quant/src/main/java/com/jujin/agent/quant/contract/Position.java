@@ -1,0 +1,109 @@
+package com.jujin.agent.quant.contract;
+
+import java.time.LocalDate;
+
+/**
+ * 持仓记录 — 由 PortfolioManager 管理，策略只读。
+ */
+public final class Position {
+
+    private final String code;
+    private final String name;
+    private final String strategyId;
+    private final double shares;
+    private final double avgCost;
+    private final LocalDate entryDate;
+    private final LocalDate availableDate;    // T+1 最早可卖出日
+    private double currentPrice;
+    private boolean suspended;
+    private int addCount;                      // 加仓累计次数
+    private final double initialShares;        // 初始底仓(监测)股数, 加仓时不变
+    private final double monitoringCost;        // 初始底仓入场均价, 加仓时不变
+
+    public Position(String code, String name, String strategyId,
+             double shares, double avgCost, LocalDate entryDate,
+             LocalDate availableDate, double currentPrice) {
+        this(code, name, strategyId, shares, avgCost, entryDate, availableDate, currentPrice, shares, avgCost);
+    }
+
+    public Position(String code, String name, String strategyId,
+             double shares, double avgCost, LocalDate entryDate,
+             LocalDate availableDate, double currentPrice,
+             double initialShares) {
+        this(code, name, strategyId, shares, avgCost, entryDate, availableDate, currentPrice, initialShares, avgCost);
+    }
+
+    public Position(String code, String name, String strategyId,
+             double shares, double avgCost, LocalDate entryDate,
+             LocalDate availableDate, double currentPrice,
+             double initialShares, double monitoringCost) {
+        this.code = code;
+        this.name = name;
+        this.strategyId = strategyId;
+        this.shares = shares;
+        this.avgCost = avgCost;
+        this.entryDate = entryDate;
+        this.availableDate = availableDate;
+        this.currentPrice = currentPrice;
+        this.suspended = false;
+        this.initialShares = initialShares > 0 ? initialShares : shares;
+        this.monitoringCost = monitoringCost > 0 ? monitoringCost : avgCost;
+    }
+
+    /** 每日按市价重估调用 */
+    public void markPrice(double price, boolean isSuspended) {
+        this.currentPrice = price;
+        this.suspended = isSuspended;
+    }
+
+    /** 累加越跌越买次数。 */
+    public void bumpAddCount() { this.addCount++; }
+
+    /**
+     * 设置加仓次数 — 供 PortfolioManager 在 ADD/REDUCE 重建持仓时保留档位状态。
+     * 历史缺陷：重建后 bumpAddCount 使 addCount 恒等于 1，Value 三档加仓状态机损坏。
+     */
+    public void setAddCount(int n) { this.addCount = Math.max(0, n); }
+
+    /** 越跌越买次数。 */
+    public int addCount() { return addCount; }
+
+    /** 初始底仓(监测)股数。加仓时不变，用于三档加仓计算。 */
+    public double initialShares() { return initialShares; }
+
+    /** 初始底仓入场均价。加仓时不变，用于三档加仓计算。 */
+    public double monitoringCost() { return monitoringCost; }
+
+    // ── 只读访问 ───────────────────────────────
+
+    public String code() { return code; }
+    public String name() { return name; }
+    public String strategyId() { return strategyId; }
+    public double shares() { return shares; }
+    public double avgCost() { return avgCost; }
+    public LocalDate entryDate() { return entryDate; }
+    public LocalDate availableDate() { return availableDate; }
+    public double currentPrice() { return currentPrice; }
+    public boolean isSuspended() { return suspended; }
+
+    /** 持仓天数（日历日） */
+    public int holdingDays(LocalDate now) {
+        return (int) java.time.temporal.ChronoUnit.DAYS.between(entryDate, now);
+    }
+
+
+    /** 当日浮盈 */
+    public double pnl() {
+        return (currentPrice - avgCost) * shares;
+    }
+
+    /** 浮盈比例 */
+    public double returnPct() {
+        return avgCost > 0 ? (currentPrice - avgCost) / avgCost : 0;
+    }
+
+    /** 当前市值 */
+    public double marketValue() {
+        return currentPrice * shares;
+    }
+}

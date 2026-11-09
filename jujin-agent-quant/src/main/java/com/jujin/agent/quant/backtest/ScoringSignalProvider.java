@@ -1,19 +1,19 @@
 package com.jujin.agent.quant.backtest;
 
-import com.jujin.agent.quant.StockScore;
-import com.jujin.agent.quant.StockFactors;
-import com.jujin.agent.quant.Factor;
-import com.jujin.agent.quant.FactorEngine;
-import com.jujin.agent.quant.FactorPrecomputeService;
-import com.jujin.agent.quant.SectorHeatService;
-import com.jujin.agent.quant.StrategyDef;
-import com.jujin.agent.quant.strategy.GateContext;
-import com.jujin.agent.quant.strategy.StrategyPlugin;
+import com.jujin.agent.quant.contract.StockScore;
+import com.jujin.agent.quant.factor.StockFactors;
+import com.jujin.agent.quant.factor.Factor;
+import com.jujin.agent.quant.factor.FactorEngine;
+import com.jujin.agent.quant.precompute.FactorPrecomputeService;
+import com.jujin.agent.quant.factor.SectorHeatService;
+import com.jujin.agent.quant.contract.StrategyDef;
+import com.jujin.agent.quant.contract.GateContext;
+import com.jujin.agent.quant.contract.StrategyPlugin;
 import com.jujin.agent.quant.backtest.trade.Order;
-import com.jujin.agent.quant.backtest.trade.TradingStrategy;
-import com.jujin.agent.quant.backtest.trade.DateContext;
+import com.jujin.agent.quant.contract.TradingStrategy;
+import com.jujin.agent.quant.contract.DateContext;
 import com.jujin.agent.quant.backtest.trade.RiskManager;
-import com.jujin.agent.quant.backtest.StrategyParams;
+import com.jujin.agent.quant.contract.StrategyParams;
 import com.jujin.agent.data.Market;
 import com.jujin.agent.data.StockIdentity;
 import com.jujin.agent.data.StockInfoIndex;
@@ -33,6 +33,9 @@ import java.util.concurrent.Executors;
 import java.util.stream.Collectors;
 
 import static java.util.Collections.unmodifiableMap;
+import com.jujin.agent.quant.contract.MarketSnapshot;
+import com.jujin.agent.quant.contract.Position;
+import com.jujin.agent.quant.contract.UniverseFilter;
 
 /**
  * 评分驱动信号源 — 基于 {@link FactorEngine} 多因子模型生成选股信号。

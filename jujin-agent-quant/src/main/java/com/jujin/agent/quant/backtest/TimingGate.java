@@ -1,7 +1,7 @@
 package com.jujin.agent.quant.backtest;
 
 import com.jujin.agent.quant.backtest.trade.AdjustType;
-import com.jujin.agent.quant.backtest.trade.EntryMode;
+import com.jujin.agent.quant.contract.EntryMode;
 import com.jujin.agent.quant.backtest.trade.Order;
 
 import java.util.ArrayList;

@@ -1,8 +1,8 @@
 package com.jujin.agent.quant.backtest;
 
 import com.jujin.agent.quant.backtest.trade.AdjustType;
-import com.jujin.agent.quant.backtest.trade.EntryMode;
-import com.jujin.agent.quant.backtest.trade.ExitReason;
+import com.jujin.agent.quant.contract.EntryMode;
+import com.jujin.agent.quant.contract.ExitReason;
 import com.jujin.agent.quant.backtest.trade.Order;
 import org.junit.jupiter.api.Test;
 
@@ -11,6 +11,7 @@ import java.util.List;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.*;
+import com.jujin.agent.quant.contract.Position;
 
 /**
  * {@link PerformanceAnalyzer} 按笔交易统计单测 — ADD 成本重算、Exit/REDUCE 盈亏、

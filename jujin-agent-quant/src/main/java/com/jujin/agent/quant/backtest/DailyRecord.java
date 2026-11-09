@@ -8,6 +8,7 @@ import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
 import java.util.LinkedHashMap;
+import com.jujin.agent.quant.contract.Position;
 
 /**
  * 回测每日记录 — 一天的持仓、净值、订单完整快照。

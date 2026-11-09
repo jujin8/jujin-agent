@@ -7,6 +7,8 @@ import java.time.LocalDate;
 import java.util.*;
 
 import static org.junit.jupiter.api.Assertions.*;
+import com.jujin.agent.quant.contract.MarketSnapshot;
+import com.jujin.agent.quant.contract.MarketDataAccess;
 
 /**
  * {@link MarketDataAccess} 接口行为测试 — 用内存实现验证接口约定。
