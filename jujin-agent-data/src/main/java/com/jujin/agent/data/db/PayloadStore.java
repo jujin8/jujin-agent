@@ -1,5 +1,6 @@
 package com.jujin.agent.data.db;
 
+import com.jujin.agent.data.DataReadException;
 import com.jujin.agent.data.StoragePaths;
 import com.jujin.freeway.db.Database;
 import com.jujin.freeway.ioc.annotation.Inject;
@@ -133,8 +134,9 @@ public final class PayloadStore {
                 .map(r -> new Row(LocalDate.parse(r.string("as_of")), r.string("payload")))
                 .toList();
         } catch (RuntimeException e) {
+            // 读失败 ≠ 这只票没有该类数据（后者会让下游把"没采到"当成"本来就没有"）
             LOG.warn("[payload] 读取 {} {}@{}: {}", table, code, asOf, e.getMessage());
-            return List.of();
+            throw new DataReadException(table + ":" + code + "@" + asOf, "读取 " + table + " 失败", e);
         }
     }
 
@@ -149,7 +151,8 @@ public final class PayloadStore {
                 .map(r -> new Row(LocalDate.parse(r.string("as_of")), r.string("payload")))
                 .toList();
         } catch (RuntimeException e) {
-            return List.of();
+            LOG.warn("[payload] 读取 {} {}", table, code, e.getMessage());
+            throw new DataReadException(table + ":" + code, "读取 " + table + " 失败", e);
         }
     }
 
@@ -171,7 +174,8 @@ public final class PayloadStore {
                 .filter(v -> v != null && !v.isBlank())
                 .map(LocalDate::parse);
         } catch (RuntimeException e) {
-            return Optional.empty();
+            LOG.warn("[payload] 读取 {} {} 日期边界: {}", table, code, e.getMessage());
+            throw new DataReadException(table + ":" + code, "读取 " + table + " 日期边界失败", e);
         }
     }
 

@@ -1,5 +1,6 @@
 package com.jujin.agent.quant.strategy;
 
+import com.jujin.agent.data.DataReadException;
 import com.jujin.agent.quant.Factor;
 import com.jujin.agent.quant.StockFactors;
 import com.jujin.agent.quant.backtest.trade.TradingStrategy;
@@ -116,8 +117,17 @@ public interface StrategyPlugin {
         }
         // 本策略权重因子的全市场命中率 — 缺失率 > 30% 提示（回测时会实时补算/降级）
         // 技术指标因子(MACD/RSI/BOLL)存在独立的 tech_indicators 表，factors_json 不包含它们
-        var allFactors = ctx.precomputedStore().getAllFactorsForDate(latest);
-        var allTech = ctx.precomputedStore().getAllTechForDate(latest);
+        java.util.Map<String, java.util.Map<String, Double>> allFactors;
+        java.util.Map<String, java.util.Map<String, Double>> allTech;
+        try {
+            allFactors = ctx.precomputedStore().getAllFactorsForDate(latest);
+            allTech = ctx.precomputedStore().getAllTechForDate(latest);
+        } catch (DataReadException e) {
+            // 自检要把"库读不了"明确报出来：旧实现在这里拿到空集，
+            // 于是把"读失败"说成"最新因子日无数据"，指向了完全错误的排查方向。
+            errors.add("读取预计算因子失败：" + e.getMessage());
+            return new SelfCheckResult(false, warnings, errors);
+        }
         if (allFactors.isEmpty()) {
             warnings.add("最新因子日 " + latest + " 无因子数据");
             return new SelfCheckResult(errors.isEmpty(), warnings, errors);

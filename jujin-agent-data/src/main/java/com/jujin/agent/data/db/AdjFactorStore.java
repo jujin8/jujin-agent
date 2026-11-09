@@ -1,5 +1,6 @@
 package com.jujin.agent.data.db;
 
+import com.jujin.agent.data.DataReadException;
 import com.jujin.agent.data.EastMoneyDividendClient.DividendRecord;
 import com.jujin.agent.data.KLineBar;
 import com.jujin.agent.data.Market;
@@ -257,7 +258,8 @@ public final class AdjFactorStore {
             return immutable;
         } catch (IOException e) {
             LOG.warn("Failed to load adj factor for {}: {}", code, e.getMessage());
-            return List.of();
+            throw new DataReadException("adj_factor(file):" + code,
+                "读取复权因子文件失败", e);
         }
     }
 

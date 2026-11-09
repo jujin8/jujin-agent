@@ -1,5 +1,6 @@
 package com.jujin.agent.data.db;
 
+import com.jujin.agent.data.DataReadException;
 import com.jujin.agent.data.StoragePaths;
 import com.jujin.agent.data.KLineBar;
 import com.jujin.agent.data.Market;
@@ -206,8 +207,10 @@ public final class QuoteBars {
                     r.decimal("factor").doubleValue()))
                 .toList();
         } catch (RuntimeException e) {
+            // **不能当"没有因子"**：那会让 factorAt 兜底 1.0 → 静默按未复权价算
             LOG.warn("[bars] 读复权因子失败 {}: {}", code, e.getMessage());
-            return List.of();
+            throw new DataReadException("adj_factor:" + code,
+                "读取复权因子失败", e);
         }
     }
 
@@ -258,7 +261,10 @@ public final class QuoteBars {
                 out.put(r.string("code"), toBar(r));
             }
         } catch (RuntimeException e) {
+            // **不能返回半张表**：回测会把"读失败"当成"该日无行情"，
+            // 于是整段区间的选股全部落空，却看不出任何异常。
             LOG.warn("[bars] queryDay {} 失败: {}", day, e.getMessage());
+            throw new DataReadException("bars.day:" + day, "读取当日全市场行情失败", e);
         }
         return out;
     }

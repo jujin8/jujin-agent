@@ -1,5 +1,6 @@
 package com.jujin.agent.data.db;
 
+import com.jujin.agent.data.DataReadException;
 import com.jujin.agent.data.StoragePaths;
 import com.jujin.freeway.commons.json.JsonArray;
 import com.jujin.freeway.commons.json.JsonObject;
@@ -144,8 +145,10 @@ public final class SectorCache extends JsonlCacheBase {
             byDay.forEach((d, list) -> out.add(new SectorDay(d, list)));
             return out;
         } catch (RuntimeException e) {
+            // 读失败 ≠ 该板块类型没有数据（会让"板块缺失"被当成事实参与判断）
             LOG.warn("SectorCache 读库失败 {}/{}: {}", source, type, e.getMessage());
-            return List.of();
+            throw new DataReadException("sector_snapshot:" + source + "/" + type,
+                "读取板块快照失败", e);
         }
     }
 
@@ -158,7 +161,8 @@ public final class SectorCache extends JsonlCacheBase {
                 .map(r -> new String[]{r.string("source"), r.string("type")})
                 .toList();
         } catch (RuntimeException e) {
-            return List.of();
+            LOG.warn("SectorCache 读 source/type 组合失败: {}", e.getMessage());
+            throw new DataReadException("sector_snapshot", "读取板块来源列表失败", e);
         }
     }
 
@@ -170,7 +174,9 @@ public final class SectorCache extends JsonlCacheBase {
                 .one(com.jujin.freeway.db.Row.class).orElse(null);
             return r == null ? "" : r.longValue("n") + "@" + r.string("d");
         } catch (RuntimeException e) {
-            return "";
+            // 签名读不出来必须拒绝比较：返回 "" 等于宣称"数据没变"
+            LOG.warn("SectorCache 读签名失败: {}", e.getMessage());
+            throw new DataReadException("sector_snapshot", "读取板块数据签名失败", e);
         }
     }
 
@@ -185,7 +191,9 @@ public final class SectorCache extends JsonlCacheBase {
                 .filter(v -> v != null && !v.isBlank())
                 .map(LocalDate::parse);
         } catch (RuntimeException e) {
-            return Optional.empty();
+            LOG.warn("SectorCache 读最新日期失败 {}/{}: {}", source, type, e.getMessage());
+            throw new DataReadException("sector_snapshot:" + source + "/" + type,
+                "读取板块最新日期失败", e);
         }
     }
 

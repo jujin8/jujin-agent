@@ -1,5 +1,6 @@
 package com.jujin.agent.data.db;
 
+import com.jujin.agent.data.DataReadException;
 import com.jujin.agent.data.StoragePaths;
 
 import com.jujin.agent.data.StoreFormat;
@@ -212,9 +213,11 @@ public final class PrecomputedFactorStore {
                 if (!map.isEmpty()) result.put(r.code(), map);
             }
             return result;
-        } catch (Exception e) {
-            LOG.debug("getAllTechForDate failed {}: {}", asOf, e.getMessage());
-            return Map.of();
+        } catch (RuntimeException e) {
+            // 读失败 ≠ 该日没有技术指标（后者会让 MACD/RSI/BOLL 静默按中性参与评分）
+            LOG.warn("getAllTechForDate failed {}: {}", asOf, e.getMessage());
+            throw new DataReadException("tech_indicators:" + asOf,
+                "读取技术指标失败", e);
         }
     }
 
@@ -245,9 +248,10 @@ public final class PrecomputedFactorStore {
                 .one(String.class)
                 .map(PrecomputedFactorStore::deserializeFactorMap)
                 .orElse(Map.of());
-        } catch (Exception e) {
-            LOG.debug("getFactors failed {}@{}: {}", code, asOf, e.getMessage());
-            return Map.of();
+        } catch (RuntimeException e) {
+            LOG.warn("getFactors failed {}@{}: {}", code, asOf, e.getMessage());
+            throw new DataReadException(
+                "precomputed_factors:" + code + "@" + asOf, "读取因子失败", e);
         }
     }
 
@@ -277,9 +281,11 @@ public final class PrecomputedFactorStore {
                     emptyCount, rows.size(), asOf);
             }
             return result;
-        } catch (Exception e) {
-            LOG.debug("getAllFactorsForDate failed {}: {}", asOf, e.getMessage());
-            return Map.of();
+        } catch (RuntimeException e) {
+            // 回测把"读失败"当"该日无因子"会直接改变选股结果，必须抛
+            LOG.warn("getAllFactorsForDate failed {}: {}", asOf, e.getMessage());
+            throw new DataReadException("precomputed_factors:" + asOf,
+                "读取全市场因子失败", e);
         }
     }
 
