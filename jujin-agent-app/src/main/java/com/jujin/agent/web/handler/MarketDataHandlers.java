@@ -21,6 +21,11 @@ import java.util.*;
 import static com.jujin.agent.web.ApiSupport.dateParam;
 import static com.jujin.agent.web.ApiSupport.intParam;
 import static com.jujin.agent.web.ApiSupport.queryParam;
+import com.jujin.agent.data.BaiduKLineClient;
+import com.jujin.agent.data.Market;
+import com.jujin.agent.data.QuoteService;
+import com.jujin.agent.data.StoragePaths;
+import com.jujin.agent.data.WatchlistStore;
 
 /**
  * 行情域 HTTP handlers — 数据采集/统计/板块/回填/就绪等后台管理段
@@ -133,12 +138,12 @@ public final class MarketDataHandlers {
             int gapTolerance = intParam(ctx, "gapTolerance", 5);
             var identity = com.jujin.agent.data.StockIdentity.of(code, Market.detect(code));
             var gaps = repo.detectGaps(identity.code(), identity.market(),
-                com.jujin.agent.data.db.KlineStore.Period.DAILY, gapTolerance);
+                com.jujin.agent.data.model.KlinePeriod.DAILY, gapTolerance);
             long bars = repo.count(identity);
             // 指数与股票是 bars 表里的两组行（is_index 区分），不再是 index/ 子目录下的文件。
             // 普通行集 0 根时再探指数行集，避免把"确实是指数代码"误报成 bars:0。
             boolean indexPath = bars == 0 && repo.countIndex(code, identity.market(),
-                com.jujin.agent.data.db.KlineStore.Period.DAILY) > 0;
+                com.jujin.agent.data.model.KlinePeriod.DAILY) > 0;
             ctx.sendJson(200, Map.of("code", code,
                 "bars", bars,
                 "indexPath", indexPath,

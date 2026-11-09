@@ -11,6 +11,27 @@ import com.jujin.agent.data.store.NewsTopicCache;
 import com.jujin.agent.data.store.TopicCache;
 import com.jujin.freeway.ioc.Binder;
 import com.jujin.freeway.ioc.extension.Contribution;
+import com.jujin.agent.data.adapter.CailianPressNewsAdapter;
+import com.jujin.agent.data.adapter.CninfoAnnouncementAdapter;
+import com.jujin.agent.data.adapter.DabanAdapter;
+import com.jujin.agent.data.adapter.DbKLineAdapter;
+import com.jujin.agent.data.adapter.EastMoneyFundamentalsAdapter;
+import com.jujin.agent.data.adapter.EastMoneyNewsAdapter;
+import com.jujin.agent.data.adapter.FundFlowAdapter;
+import com.jujin.agent.data.adapter.FuyaoDataAdapter;
+import com.jujin.agent.data.adapter.GubaSentimentAdapter;
+import com.jujin.agent.data.adapter.InfowayFundamentalsAdapter;
+import com.jujin.agent.data.adapter.InfowayMarketSentimentAdapter;
+import com.jujin.agent.data.adapter.MarginAdapter;
+import com.jujin.agent.data.adapter.MootdxKLineAdapter;
+import com.jujin.agent.data.adapter.SignalDataAdapter;
+import com.jujin.agent.data.adapter.SinaKLineAdapter;
+import com.jujin.agent.data.adapter.SinaQuoteAdapter;
+import com.jujin.agent.data.adapter.TencentFqKLineAdapter;
+import com.jujin.agent.data.adapter.TencentQuoteAdapter;
+import com.jujin.agent.data.adapter.TickFlowKLineAdapter;
+import com.jujin.agent.data.adapter.VolumePriceFundFlowAdapter;
+import com.jujin.agent.data.adapter.YahooKLineAdapter;
 
 /**
  * 数据源适配器与持久缓存读取侧。

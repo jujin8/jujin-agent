@@ -5,7 +5,7 @@ import com.jujin.agent.data.Market;
 import com.jujin.agent.data.StoragePaths;
 import com.jujin.agent.data.db.AdjFactorStore;
 import com.jujin.agent.data.db.KlineStore;
-import com.jujin.agent.data.db.KlineStore.Period;
+import com.jujin.agent.data.model.KlinePeriod;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -49,7 +49,7 @@ public final class KLineVolumeFix {
                     || fn.endsWith("_W.bin") || fn.endsWith("_M.bin")) continue;
                 String code = fn.substring(0, fn.length() - 4);
 
-                var bars = klineStore.query(code, Market.CN, Period.DAILY,
+                var bars = klineStore.query(code, Market.CN, KlinePeriod.DAILY,
                     java.time.LocalDate.ofEpochDay(0), java.time.LocalDate.now().plusDays(1));
                 if (bars.size() < 50) continue;
                 long[] vols = bars.stream().mapToLong(KLineBar::volume).toArray();
@@ -71,7 +71,7 @@ public final class KLineVolumeFix {
                     }
                 }
                 if (hits > 0) {
-                    klineStore.upsert(corrected, code, Market.CN, Period.DAILY);
+                    klineStore.upsert(corrected, code, Market.CN, KlinePeriod.DAILY);
                     fixedFiles++;
                     fixedBars += hits;
                     LOG.info("fixed {}: {} bars", code, hits);

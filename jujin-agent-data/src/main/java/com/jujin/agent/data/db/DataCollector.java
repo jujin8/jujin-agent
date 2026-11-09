@@ -23,6 +23,8 @@ import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
+import com.jujin.agent.data.TencentFqKLineClient;
+import com.jujin.agent.data.model.KlinePeriod;
 
 /**
  * Periodically collects K-line data via {@link DataFeed} (multi-source failover).
@@ -362,7 +364,7 @@ public final class DataCollector {
             try {
                 var bars = fqClient.fetchIndexDaily(e.getKey(), since, LocalDate.now());
                 if (!bars.isEmpty()) {
-                    repo.upsertIndex(bars, e.getValue(), Market.CN, KlineStore.Period.DAILY);
+                    repo.upsertIndex(bars, e.getValue(), Market.CN, KlinePeriod.DAILY);
                     ok++;
                 } else {
                     LOG.warn("[index] {} 返回空", e.getValue());

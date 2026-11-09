@@ -8,6 +8,7 @@ import java.time.LocalDate;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.*;
+import com.jujin.agent.data.model.KlinePeriod;
 
 /**
  * **读路径防呆** —— 这一组全部来自 2026-11-06/07 四个真实故障。
@@ -50,12 +51,12 @@ class ReadPathGuardsTest {
             "600519", com.jujin.agent.data.Market.CN, "D", false);
 
         assertEquals(2, store.count("600519", com.jujin.agent.data.Market.CN,
-            KlineStore.Period.DAILY), "库里有 2 根");
+            KlinePeriod.DAILY), "库里有 2 根");
         assertTrue(store.earliestDate("600519", com.jujin.agent.data.Market.CN,
-                KlineStore.Period.DAILY).isPresent(),
+                KlinePeriod.DAILY).isPresent(),
             "earliestDate 必须走库；返回空会让预计算把全市场滤掉（实测过）");
         assertEquals(day1, store.earliestDate("600519", com.jujin.agent.data.Market.CN,
-            KlineStore.Period.DAILY).orElseThrow());
+            KlinePeriod.DAILY).orElseThrow());
     }
 
     /**

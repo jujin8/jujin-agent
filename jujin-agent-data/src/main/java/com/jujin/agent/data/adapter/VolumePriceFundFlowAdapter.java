@@ -14,6 +14,7 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Set;
+import com.jujin.agent.data.model.KlinePeriod;
 
 /**
  * 基于 K 线价量关系的资金流估算适配器 — 零外部依赖。
@@ -51,7 +52,7 @@ public final class VolumePriceFundFlowAdapter implements SourceAdapter {
     @Override
     public List<DataItem> fetch(DataTopic topic, String code, Market market) throws Exception {
         LocalDate today = LocalDate.now();
-        var bars = klineStore.query(code, market, KlineStore.Period.DAILY,
+        var bars = klineStore.query(code, market, KlinePeriod.DAILY,
             today.minusDays(VOL_LOOKBACK + 5), today);
         if (bars == null || bars.size() < 2) return List.of();
 
@@ -116,7 +117,7 @@ public final class VolumePriceFundFlowAdapter implements SourceAdapter {
     /** 用基准指数价量估算北向资金意图（简化版）。 */
     private double fetchNorthboundEstimate(LocalDate today) {
         try {
-            var bars = klineStore.query("000300", Market.CN, KlineStore.Period.DAILY,
+            var bars = klineStore.query("000300", Market.CN, KlinePeriod.DAILY,
                 today.minusDays(5), today);
             if (bars == null || bars.size() < 2) return 0;
             int n = bars.size();

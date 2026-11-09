@@ -26,6 +26,7 @@ import java.time.temporal.IsoFields;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
+import com.jujin.agent.data.model.KlinePeriod;
 
 /**
  * 腾讯 K 线适配器（A 股 CN，方案 A）— {@code ifzq.gtimg.cn/appstock/app/fqkline} + 东财分红。
@@ -83,7 +84,7 @@ public final class TencentFqKLineAdapter implements SourceAdapter {
             : List.copyOf(daily);
 
         if (klineStore != null) {
-            try { klineStore.upsert(enriched, code, market, KlineStore.Period.DAILY); }
+            try { klineStore.upsert(enriched, code, market, KlinePeriod.DAILY); }
             catch (Exception e) { /* best-effort persist */ }
         }
         refreshFactors(code, market, daily);
@@ -95,7 +96,7 @@ public final class TencentFqKLineAdapter implements SourceAdapter {
             case KLINE_WEEKLY -> {
                 var weekly = aggregate(enriched, true);
                 if (klineStore != null) {
-                    try { klineStore.upsert(weekly, code, market, KlineStore.Period.WEEKLY); }
+                    try { klineStore.upsert(weekly, code, market, KlinePeriod.WEEKLY); }
                     catch (Exception e) { /* best-effort */ }
                 }
                 yield List.of(new DataItem(DataCategory.MARKET, "weekly-kline",
@@ -105,7 +106,7 @@ public final class TencentFqKLineAdapter implements SourceAdapter {
             case KLINE_MONTHLY -> {
                 var monthly = aggregate(enriched, false);
                 if (klineStore != null) {
-                    try { klineStore.upsert(monthly, code, market, KlineStore.Period.MONTHLY); }
+                    try { klineStore.upsert(monthly, code, market, KlinePeriod.MONTHLY); }
                     catch (Exception e) { /* best-effort */ }
                 }
                 yield List.of(new DataItem(DataCategory.MARKET, "monthly-kline",

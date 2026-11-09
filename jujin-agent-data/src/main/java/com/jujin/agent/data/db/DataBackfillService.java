@@ -17,6 +17,20 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.util.*;
 import java.util.concurrent.atomic.AtomicBoolean;
+import com.jujin.agent.data.AdjFactorRebuildService;
+import com.jujin.agent.data.BaiduKLineClient;
+import com.jujin.agent.data.ConsensusCollector;
+import com.jujin.agent.data.DataFeed;
+import com.jujin.agent.data.MarginCollector;
+import com.jujin.agent.data.Market;
+import com.jujin.agent.data.MootdxClient;
+import com.jujin.agent.data.StockInfoEnricher;
+import com.jujin.agent.data.StockInfoIndex;
+import com.jujin.agent.data.StoragePaths;
+import com.jujin.agent.data.StoreFormat;
+import com.jujin.agent.data.TencentFqKLineClient;
+import com.jujin.agent.data.ValuationCollector;
+import com.jujin.agent.data.model.KlinePeriod;
 
 /**
  * 全量A股数据预采集引擎 — 把 5534 只股票的诊股前置信息拉到本地缓存。
@@ -287,10 +301,10 @@ public final class DataBackfillService {
     }
 
     private void backfillKLineDaily(String code) throws Exception {
-        var latest = klineStore.latestDate(code, Market.CN, KlineStore.Period.DAILY);
+        var latest = klineStore.latestDate(code, Market.CN, KlinePeriod.DAILY);
         if (sinceDate != null) {
-            var earliest = klineStore.earliestDate(code, Market.CN, KlineStore.Period.DAILY);
-            var count = klineStore.recordCount(code, Market.CN, KlineStore.Period.DAILY);
+            var earliest = klineStore.earliestDate(code, Market.CN, KlinePeriod.DAILY);
+            var count = klineStore.recordCount(code, Market.CN, KlinePeriod.DAILY);
             // 检查新鲜度 + K线深度（因子引擎需要 ≥120 根且覆盖到 sinceDate）
             boolean fresh = latest.isPresent() && !latest.get().isBefore(LocalDate.now().minusDays(1));
             boolean deep = earliest.isPresent() && !earliest.get().isAfter(sinceDate);
@@ -299,7 +313,7 @@ public final class DataBackfillService {
             boolean gapless = true;
             if (deep && count >= MIN_DAILY_BARS_FOR_FACTORS) {
                 try {
-                    gapless = klineStore.detectGaps(code, Market.CN, KlineStore.Period.DAILY, 5).isEmpty();
+                    gapless = klineStore.detectGaps(code, Market.CN, KlinePeriod.DAILY, 5).isEmpty();
                 } catch (Exception e) {
                     gapless = false; // 检测失败视为有缺口，重新拉取
                 }
@@ -321,7 +335,7 @@ public final class DataBackfillService {
                 var enriched = amountEnricher != null
                     ? amountEnricher.enrich(code, Market.CN, bars)
                     : List.copyOf(bars);
-                klineStore.upsert(enriched, code, Market.CN, KlineStore.Period.DAILY);
+                klineStore.upsert(enriched, code, Market.CN, KlinePeriod.DAILY);
                 refreshFactors(code);
                 return;
             }
@@ -336,7 +350,7 @@ public final class DataBackfillService {
             // 全部适配器失败，仅作展示兜底，不再以不复权源覆盖 KlineStore 前复权口径。
             var bars = baiduKLineClient.fetch(code);
             if (bars != null && !bars.isEmpty())
-                klineStore.upsert(bars, code, Market.CN, KlineStore.Period.DAILY);
+                klineStore.upsert(bars, code, Market.CN, KlinePeriod.DAILY);
         }
     }
 
@@ -358,29 +372,29 @@ public final class DataBackfillService {
     }
 
     private void backfillKLineWeekly(String code) throws Exception {
-        var latest = klineStore.latestDate(code, Market.CN, KlineStore.Period.WEEKLY);
+        var latest = klineStore.latestDate(code, Market.CN, KlinePeriod.WEEKLY);
         if (sinceDate != null) {
-            var earliest = klineStore.earliestDate(code, Market.CN, KlineStore.Period.WEEKLY);
+            var earliest = klineStore.earliestDate(code, Market.CN, KlinePeriod.WEEKLY);
             if (latest.isPresent() && !latest.get().isBefore(LocalDate.now().minusDays(7))
                 && earliest.isPresent() && !earliest.get().isAfter(sinceDate)) return;
         } else {
             if (latest.isPresent() && !latest.get().isBefore(LocalDate.now().minusDays(7))) return;
         }
         var items = dataFeed.fetch(DataTopic.KLINE_WEEKLY, code, Market.CN, Set.of(DbKLineAdapter.NAME));
-        if (items.isEmpty()) derivePeriodFromDaily(code, KlineStore.Period.WEEKLY);
+        if (items.isEmpty()) derivePeriodFromDaily(code, KlinePeriod.WEEKLY);
     }
 
     private void backfillKLineMonthly(String code) throws Exception {
-        var latest = klineStore.latestDate(code, Market.CN, KlineStore.Period.MONTHLY);
+        var latest = klineStore.latestDate(code, Market.CN, KlinePeriod.MONTHLY);
         if (sinceDate != null) {
-            var earliest = klineStore.earliestDate(code, Market.CN, KlineStore.Period.MONTHLY);
+            var earliest = klineStore.earliestDate(code, Market.CN, KlinePeriod.MONTHLY);
             if (latest.isPresent() && !latest.get().isBefore(LocalDate.now().minusDays(30))
                 && earliest.isPresent() && !earliest.get().isAfter(sinceDate)) return;
         } else {
             if (latest.isPresent() && !latest.get().isBefore(LocalDate.now().minusDays(30))) return;
         }
         var items = dataFeed.fetch(DataTopic.KLINE_MONTHLY, code, Market.CN, Set.of(DbKLineAdapter.NAME));
-        if (items.isEmpty()) derivePeriodFromDaily(code, KlineStore.Period.MONTHLY);
+        if (items.isEmpty()) derivePeriodFromDaily(code, KlinePeriod.MONTHLY);
     }
 
     /** 从日线派生周线/月线（Baidu 只支持日线时的兜底）。
@@ -388,11 +402,11 @@ public final class DataBackfillService {
      * <p>必须读<b>原始价</b>（{@code queryRaw}）：方案 A 约定周/月线与日线同为不复权口径，
      * 读取时再统一应用复权因子。旧实现用 {@code query}（前复权）写了 197 个周线 /
      * 884 个月线文件的前复权值（2026-10-19 修复），前端/诊断再叠加因子即双重缩放。 */
-    private void derivePeriodFromDaily(String code, KlineStore.Period period) throws Exception {
-        var daily = klineStore.queryRaw(code, Market.CN, KlineStore.Period.DAILY,
+    private void derivePeriodFromDaily(String code, KlinePeriod period) throws Exception {
+        var daily = klineStore.queryRaw(code, Market.CN, KlinePeriod.DAILY,
             LocalDate.now().minusDays(1000), LocalDate.now());
         if (daily == null || daily.size() < 20) return;
-        if (period == KlineStore.Period.WEEKLY) {
+        if (period == KlinePeriod.WEEKLY) {
             var w = TechnicalSummary.computeWeekly(daily);
             if (w != null && !w.bars().isEmpty())
                 klineStore.upsert(w.bars(), code, Market.CN, period);

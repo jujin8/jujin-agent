@@ -16,6 +16,7 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Set;
+import com.jujin.agent.data.model.KlinePeriod;
 
 /**
  * K 线持久缓存（二进制文件）— 覆盖日/周/月三个 topic。
@@ -48,9 +49,9 @@ public final class KlineTopicCache implements TopicCache {
     public List<DataItem> load(DataSession session, DataTopic topic) {
         try {
             var period = switch (topic) {
-                case KLINE_WEEKLY -> KlineStore.Period.WEEKLY;
-                case KLINE_MONTHLY -> KlineStore.Period.MONTHLY;
-                default -> KlineStore.Period.DAILY;
+                case KLINE_WEEKLY -> KlinePeriod.WEEKLY;
+                case KLINE_MONTHLY -> KlinePeriod.MONTHLY;
+                default -> KlinePeriod.DAILY;
             };
             int days = topic == DataTopic.KLINE_WEEKLY ? 500
                 : topic == DataTopic.KLINE_MONTHLY ? 2000 : 250;
@@ -81,9 +82,9 @@ public final class KlineTopicCache implements TopicCache {
         if (local.isEmpty()) return false;
         var topic = spec.topic();
         var period = switch (topic) {
-            case KLINE_WEEKLY -> KlineStore.Period.WEEKLY;
-            case KLINE_MONTHLY -> KlineStore.Period.MONTHLY;
-            default -> KlineStore.Period.DAILY;
+            case KLINE_WEEKLY -> KlinePeriod.WEEKLY;
+            case KLINE_MONTHLY -> KlinePeriod.MONTHLY;
+            default -> KlinePeriod.DAILY;
         };
         var latest = klineStore.latestDate(session.code(), session.market(), period);
         if (latest.isEmpty()) return false;

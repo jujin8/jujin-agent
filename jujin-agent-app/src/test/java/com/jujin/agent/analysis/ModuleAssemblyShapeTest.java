@@ -21,6 +21,27 @@ import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
+import com.jujin.agent.data.adapter.CailianPressNewsAdapter;
+import com.jujin.agent.data.adapter.CninfoAnnouncementAdapter;
+import com.jujin.agent.data.adapter.DabanAdapter;
+import com.jujin.agent.data.adapter.DbKLineAdapter;
+import com.jujin.agent.data.adapter.EastMoneyFundamentalsAdapter;
+import com.jujin.agent.data.adapter.EastMoneyNewsAdapter;
+import com.jujin.agent.data.adapter.FundFlowAdapter;
+import com.jujin.agent.data.adapter.FuyaoDataAdapter;
+import com.jujin.agent.data.adapter.GubaSentimentAdapter;
+import com.jujin.agent.data.adapter.InfowayFundamentalsAdapter;
+import com.jujin.agent.data.adapter.InfowayMarketSentimentAdapter;
+import com.jujin.agent.data.adapter.MarginAdapter;
+import com.jujin.agent.data.adapter.MootdxKLineAdapter;
+import com.jujin.agent.data.adapter.SignalDataAdapter;
+import com.jujin.agent.data.adapter.SinaKLineAdapter;
+import com.jujin.agent.data.adapter.SinaQuoteAdapter;
+import com.jujin.agent.data.adapter.TencentFqKLineAdapter;
+import com.jujin.agent.data.adapter.TencentQuoteAdapter;
+import com.jujin.agent.data.adapter.TickFlowKLineAdapter;
+import com.jujin.agent.data.adapter.VolumePriceFundFlowAdapter;
+import com.jujin.agent.data.adapter.YahooKLineAdapter;
 
 /**
  * 装配形状守护 —— 把 {@code AnalysisModule} / {@code DataModule} 拆成 {@code *Wiring}

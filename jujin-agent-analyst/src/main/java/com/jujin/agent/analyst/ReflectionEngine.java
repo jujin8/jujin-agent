@@ -10,6 +10,7 @@ import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.LocalDate;
 import java.time.temporal.ChronoUnit;
+import com.jujin.agent.data.model.KlinePeriod;
 
 /**
  * 诊断记忆反思引擎 — 负责 resolve pending entries、生成 LLM reflection。
@@ -109,7 +110,7 @@ public final class ReflectionEngine {
 
     private BigDecimal indexCloseAt(String code, Market market, LocalDate from, LocalDate to) {
         try {
-            var bars = klineRepo.queryIndex(code, market, KlineStore.Period.DAILY, from, to);
+            var bars = klineRepo.queryIndex(code, market, KlinePeriod.DAILY, from, to);
             return bars.isEmpty() ? null : bars.get(bars.size() - 1).close();
         } catch (Exception e) { return null; }
     }

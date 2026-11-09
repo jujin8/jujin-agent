@@ -15,6 +15,7 @@ import static com.jujin.agent.web.ApiSupport.marketParam;
 import static com.jujin.agent.web.ApiSupport.pathVar;
 import static com.jujin.agent.web.ApiSupport.queryParam;
 import static com.jujin.agent.web.support.AnalysisSerialization.Serialize.decode;
+import com.jujin.agent.data.Market;
 
 /**
  * Memory management routes.

@@ -14,6 +14,10 @@ import org.slf4j.LoggerFactory;
 import java.time.LocalDate;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
+import com.jujin.agent.data.GlobalQuote;
+import com.jujin.agent.data.Market;
+import com.jujin.agent.data.MarketDataGateway;
+import com.jujin.agent.data.StockIdentity;
 
 /**
  * {@code core:collect} DAG 节点 — 数据采集。

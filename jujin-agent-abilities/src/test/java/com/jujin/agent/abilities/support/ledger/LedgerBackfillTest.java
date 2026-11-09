@@ -1,5 +1,7 @@
 package com.jujin.agent.abilities.support.ledger;
 
+import com.jujin.agent.data.model.KlinePeriod;
+
 import com.jujin.agent.data.Market;
 import com.jujin.agent.data.StoragePaths;
 import com.jujin.agent.data.db.AttributionStore;
@@ -51,7 +53,7 @@ class LedgerBackfillTest {
                 BigDecimal.valueOf(c), 1000L, BigDecimal.valueOf(c * 1000)));
             d = d.plusDays(1);
         }
-        store.upsert(bars, code, market, KlineStore.Period.DAILY);
+        store.upsert(bars, code, market, KlinePeriod.DAILY);
     }
 
     private static void seedIndex(KlineStore store, String code, Market market,
@@ -65,7 +67,7 @@ class LedgerBackfillTest {
                 BigDecimal.valueOf(c), 1000L, BigDecimal.valueOf(c * 1000)));
             d = d.plusDays(1);
         }
-        store.upsertIndex(bars, code, market, KlineStore.Period.DAILY);
+        store.upsertIndex(bars, code, market, KlinePeriod.DAILY);
     }
 
     private static StrategyPlugin momentum() {

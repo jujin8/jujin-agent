@@ -2,7 +2,7 @@ package com.jujin.agent.data.db;
 
 import com.jujin.agent.data.Market;
 import com.jujin.agent.data.KLineBar;
-import com.jujin.agent.data.db.KlineStore.Period;
+import com.jujin.agent.data.model.KlinePeriod;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -66,7 +66,7 @@ class KlineStoreTest {
         assertEquals(10, store.upsert(bars("2024-07-01", 10), CODE, Market.CN));
         assertEquals(13, store.upsert(bars("2024-07-15", 3), CODE, Market.CN));
 
-        var all = store.query(CODE, Market.CN, KlineStore.Period.DAILY,
+        var all = store.query(CODE, Market.CN, KlinePeriod.DAILY,
             LocalDate.of(2024, 7, 1), LocalDate.of(2024, 7, 31));
         assertEquals(13, all.size());
         assertEquals(LocalDate.of(2024, 7, 17), all.get(all.size() - 1).date());
@@ -79,7 +79,7 @@ class KlineStoreTest {
         var mixed = List.of(bar("2024-07-08", 99.0), bar("2024-07-15", 25.0));
         store.upsert(mixed, CODE, Market.CN);
 
-        var all = store.query(CODE, Market.CN, KlineStore.Period.DAILY,
+        var all = store.query(CODE, Market.CN, KlinePeriod.DAILY,
             LocalDate.of(2024, 7, 1), LocalDate.of(2024, 7, 31));
         // 10 条初始 + 1 条新增(07-15)；07-08 是覆盖不是新增
         assertEquals(11, all.size());
@@ -93,7 +93,7 @@ class KlineStoreTest {
     void unsortedInputIsSortedOnWrite() {
         var unsorted = List.of(bar("2024-07-03", 3), bar("2024-07-01", 1), bar("2024-07-02", 2));
         store.upsert(unsorted, CODE, Market.CN);
-        var all = store.query(CODE, Market.CN, KlineStore.Period.DAILY,
+        var all = store.query(CODE, Market.CN, KlinePeriod.DAILY,
             LocalDate.of(2024, 7, 1), LocalDate.of(2024, 7, 10));
         assertEquals(3, all.size());
         assertEquals(1.0, all.get(0).close().doubleValue());
@@ -132,7 +132,7 @@ class KlineStoreTest {
         }
 
         // 4 线程 × 50 条，日期互不重叠（2024-02-01 起 200 天） — 全部应保留且无重复
-        var all = store.query(CODE, Market.CN, KlineStore.Period.DAILY,
+        var all = store.query(CODE, Market.CN, KlinePeriod.DAILY,
             LocalDate.of(2024, 2, 1), LocalDate.of(2025, 9, 1));
         // 4 线程 × 50 条，日期互不重叠 — 全部应保留且无重复
         assertEquals(threads * perThread, all.size());
@@ -142,13 +142,13 @@ class KlineStoreTest {
 
     @Test
     void weeklyAndMonthlyPeriodsAppendIndependently() {
-        store.upsert(bars("2024-01-01", 5), CODE, Market.CN, KlineStore.Period.WEEKLY);
-        store.upsert(bars("2024-01-01", 3), CODE, Market.CN, KlineStore.Period.MONTHLY);
-        assertEquals(5, store.recordCount(CODE, Market.CN, KlineStore.Period.WEEKLY));
-        assertEquals(3, store.recordCount(CODE, Market.CN, KlineStore.Period.MONTHLY));
+        store.upsert(bars("2024-01-01", 5), CODE, Market.CN, KlinePeriod.WEEKLY);
+        store.upsert(bars("2024-01-01", 3), CODE, Market.CN, KlinePeriod.MONTHLY);
+        assertEquals(5, store.recordCount(CODE, Market.CN, KlinePeriod.WEEKLY));
+        assertEquals(3, store.recordCount(CODE, Market.CN, KlinePeriod.MONTHLY));
         // 周/月/日必须互不覆盖 —— 原断言靠三个独立 .bin 文件保证；
         // 现在靠主键里的 period 列，所以直接断言"日线仍为空"才是等价的行为断言
-        assertEquals(0, store.recordCount(CODE, Market.CN, KlineStore.Period.DAILY),
+        assertEquals(0, store.recordCount(CODE, Market.CN, KlinePeriod.DAILY),
             "写周/月线不得污染日线");
     }
 
@@ -161,14 +161,14 @@ class KlineStoreTest {
         // 05-13(周一) 续上 — 中间缺 05-10(周五) 1 个交易日，容差 5 内不报
         store.upsert(bars("2024-05-13", 1), CODE, Market.CN);
         store.upsert(bars("2024-05-14", 1), CODE, Market.CN);
-        assertTrue(store.detectGaps(CODE, Market.CN, Period.DAILY, 5).isEmpty());
+        assertTrue(store.detectGaps(CODE, Market.CN, KlinePeriod.DAILY, 5).isEmpty());
         // 容差语义：缺失 ≤ tolerance 允许（短停牌）；容差 0 才报这 1 天
-        assertTrue(store.detectGaps(CODE, Market.CN, Period.DAILY, 1).isEmpty());
-        assertEquals(1, store.detectGaps(CODE, Market.CN, Period.DAILY, 0).size());
+        assertTrue(store.detectGaps(CODE, Market.CN, KlinePeriod.DAILY, 1).isEmpty());
+        assertEquals(1, store.detectGaps(CODE, Market.CN, KlinePeriod.DAILY, 0).size());
 
         // 大缺口：05-14 后直接跳 06-03 — 缺 15 个工作日，超容差 → 报出缺失交易日
         store.upsert(bars("2024-06-03", 1), CODE, Market.CN);
-        var gaps = store.detectGaps(CODE, Market.CN, Period.DAILY, 5);
+        var gaps = store.detectGaps(CODE, Market.CN, KlinePeriod.DAILY, 5);
         assertFalse(gaps.isEmpty());
         assertTrue(gaps.contains(LocalDate.parse("2024-05-15")));
         // 周末不应出现在缺口里（05-18/19 是周末）
@@ -182,7 +182,7 @@ class KlineStoreTest {
         store.upsert(List.of(
             bar("2024-07-08", 99), bar("2024-07-09", 99), bar("2024-07-10", 99)), CODE, Market.CN);
 
-        var all = store.query(CODE, Market.CN, KlineStore.Period.DAILY,
+        var all = store.query(CODE, Market.CN, KlinePeriod.DAILY,
             LocalDate.parse("2024-07-01"), LocalDate.parse("2024-07-12"));
         assertEquals(10, all.size(), "中间覆盖后总数不变（10 个交易日）");
         // 中间日期已更新且值正确（同日期去重保留传入的）
@@ -200,11 +200,11 @@ class KlineStoreTest {
     @org.junit.jupiter.api.Test
     void detectRecordSizeDisambiguates616ByteAmbiguity() throws Exception {
         var v2Bars = bars("2026-01-01", 11);
-        store.upsert(v2Bars, CODE, com.jujin.agent.data.Market.CN, KlineStore.Period.DAILY);
-        var readBack = store.query(CODE, com.jujin.agent.data.Market.CN, KlineStore.Period.DAILY,
+        store.upsert(v2Bars, CODE, com.jujin.agent.data.Market.CN, KlinePeriod.DAILY);
+        var readBack = store.query(CODE, com.jujin.agent.data.Market.CN, KlinePeriod.DAILY,
             LocalDate.of(2020, 1, 1), LocalDate.of(2030, 1, 1));
         assertEquals(11, readBack.size(), "616B V2 文件应完整读出 11 条");
-        assertEquals(11, store.count(CODE, com.jujin.agent.data.Market.CN, KlineStore.Period.DAILY));
+        assertEquals(11, store.count(CODE, com.jujin.agent.data.Market.CN, KlinePeriod.DAILY));
     }
 
     /** sanitize 节假日硬闸：CN 显式休市日的 bar 写入即丢弃（K 线污染修复的回归防护）。 */
@@ -217,7 +217,7 @@ class KlineStoreTest {
             bar("2024-10-01", 9.99),    // 国庆 — 丢弃
             bar("2021-05-03", 12.34));  // 2021 五一（补表前会被当交易日）— 丢弃
         store.upsert(bars, CODE, Market.CN);
-        var readBack = store.query(CODE, Market.CN, KlineStore.Period.DAILY,
+        var readBack = store.query(CODE, Market.CN, KlinePeriod.DAILY,
             LocalDate.of(2021, 1, 1), LocalDate.of(2024, 12, 31));
         assertEquals(1, readBack.size(), "三个休市日 bar 应被 sanitize 丢弃");
         assertEquals(LocalDate.of(2024, 2, 8), readBack.get(0).date());
@@ -230,23 +230,23 @@ class KlineStoreTest {
         var weekly = new KlineStore.Bar(LocalDate.of(2026, 6, 26),
             BigDecimal.valueOf(10), BigDecimal.valueOf(11), BigDecimal.valueOf(9),
             BigDecimal.valueOf(10.5), 300_000_000L, bigVolume);   // 单日闸(1e8)超标、周线闸(6e8)内
-        store.upsert(List.of(weekly), CODE, Market.CN, KlineStore.Period.WEEKLY);
-        assertEquals(1, store.recordCount(CODE, Market.CN, KlineStore.Period.WEEKLY),
+        store.upsert(List.of(weekly), CODE, Market.CN, KlinePeriod.WEEKLY);
+        assertEquals(1, store.recordCount(CODE, Market.CN, KlinePeriod.WEEKLY),
             "周线累计量 3e8 不应被丢弃");
 
         var monthly = new KlineStore.Bar(LocalDate.of(2026, 6, 30),
             BigDecimal.valueOf(10), BigDecimal.valueOf(11), BigDecimal.valueOf(9),
             BigDecimal.valueOf(10.5), 1_500_000_000L, bigVolume); // 月线闸(2.6e9)内
-        store.upsert(List.of(monthly), CODE, Market.CN, KlineStore.Period.MONTHLY);
-        assertEquals(1, store.recordCount(CODE, Market.CN, KlineStore.Period.MONTHLY),
+        store.upsert(List.of(monthly), CODE, Market.CN, KlinePeriod.MONTHLY);
+        assertEquals(1, store.recordCount(CODE, Market.CN, KlinePeriod.MONTHLY),
             "月线累计量 1.5e9 不应被丢弃");
 
         // 同量级的"日线"仍被单日闸丢弃（闸门本身不放松）
         var dailyGarbage = new KlineStore.Bar(LocalDate.of(2026, 6, 25),
             BigDecimal.valueOf(10), BigDecimal.valueOf(11), BigDecimal.valueOf(9),
             BigDecimal.valueOf(10.5), 300_000_000L, bigVolume);
-        store.upsert(List.of(dailyGarbage), CODE, Market.CN, KlineStore.Period.DAILY);
-        assertEquals(0, store.count(CODE, Market.CN, KlineStore.Period.DAILY),
+        store.upsert(List.of(dailyGarbage), CODE, Market.CN, KlinePeriod.DAILY);
+        assertEquals(0, store.count(CODE, Market.CN, KlinePeriod.DAILY),
             "单日 3e8 超 CN 日线闸应被丢弃");
     }
 
@@ -259,8 +259,8 @@ class KlineStoreTest {
         var small = new KlineStore.Bar(LocalDate.of(2026, 8, 11),
             BigDecimal.valueOf(10), BigDecimal.valueOf(11),
             BigDecimal.valueOf(9), BigDecimal.valueOf(10.5), 5_000_000L, BigDecimal.ZERO);
-        store.upsert(List.of(big, small), "AAPL", com.jujin.agent.data.Market.US, KlineStore.Period.DAILY);
-        var readBack = store.query("AAPL", com.jujin.agent.data.Market.US, KlineStore.Period.DAILY,
+        store.upsert(List.of(big, small), "AAPL", com.jujin.agent.data.Market.US, KlinePeriod.DAILY);
+        var readBack = store.query("AAPL", com.jujin.agent.data.Market.US, KlinePeriod.DAILY,
             LocalDate.of(2026, 8, 1), LocalDate.of(2026, 8, 31));
         assertEquals(2, readBack.size(), "美股 2.5 亿股 bar 不应被 sanitize 丢弃");
     }

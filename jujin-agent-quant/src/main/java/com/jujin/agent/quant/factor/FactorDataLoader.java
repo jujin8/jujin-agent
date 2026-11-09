@@ -19,6 +19,7 @@ import java.util.*;
 
 import com.jujin.agent.quant.factor.FactorMath.WindowStats;
 import static com.jujin.agent.quant.factor.FactorMath.*;
+import com.jujin.agent.data.model.KlinePeriod;
 
 /**
  * 因子取数层 — {@link FactorEngine} 需要的全部原始数据在这里取齐。
@@ -122,7 +123,7 @@ final class FactorDataLoader {
      */
     Window loadWindow(StockIdentity stock, LocalDate asOf) {
         String code = stock.code();
-        var bars = klineStore.query(code, Market.CN, KlineStore.Period.DAILY,
+        var bars = klineStore.query(code, Market.CN, KlinePeriod.DAILY,
             asOf.minusDays(LOOKBACK_CALENDAR_DAYS), asOf);
         var fundLines = finDataStore.queryHistory(code, asOf, 90, 16);
         // cacheOnly 契约：预计算/回测补算只用本地缓存，不发网络请求
@@ -158,7 +159,7 @@ final class FactorDataLoader {
 
     /** K 线查询（含回看窗口推导）——批量路径里"没有预取数据"时的唯一读库入口。 */
     List<KLineBar> queryBars(String code, LocalDate from, LocalDate to) {
-        return klineStore.query(code, Market.CN, KlineStore.Period.DAILY,
+        return klineStore.query(code, Market.CN, KlinePeriod.DAILY,
             from.minusDays(LOOKBACK_CALENDAR_DAYS), to);
     }
 
@@ -206,7 +207,7 @@ final class FactorDataLoader {
         // 真实价窗口（估值类因子用，与 adj 窗口同范围；缺失则逐日回退 adj）
         List<KLineBar> allRawBars = null;
         try {
-            allRawBars = klineStore.queryRaw(code, Market.CN, KlineStore.Period.DAILY,
+            allRawBars = klineStore.queryRaw(code, Market.CN, KlinePeriod.DAILY,
                 from.minusDays(LOOKBACK_CALENDAR_DAYS), to);
         } catch (Exception e) {
             LOG.debug("queryRaw failed for {}: {}", code, e.getMessage());
@@ -363,7 +364,7 @@ final class FactorDataLoader {
      */
     private double rawCloseAt(String code, LocalDate from, LocalDate asOf) {
         try {
-            var rawBars = klineStore.queryRaw(code, Market.CN, KlineStore.Period.DAILY, from, asOf);
+            var rawBars = klineStore.queryRaw(code, Market.CN, KlinePeriod.DAILY, from, asOf);
             if (rawBars == null || rawBars.isEmpty()) return Double.NaN;
             var last = rawBars.get(rawBars.size() - 1);
             if (last.date().isAfter(asOf)) return Double.NaN;
@@ -385,7 +386,7 @@ final class FactorDataLoader {
         double v;
         try {
             var bars = klineStore.queryIndex(REL_MOMENTUM_BENCHMARK, Market.CN,
-                KlineStore.Period.DAILY, asOf.minusDays(400), asOf);
+                KlinePeriod.DAILY, asOf.minusDays(400), asOf);
             // 与个股腿 WindowStats.close120 同窗：close[n-1]/close[n-120]，
             // 旧实现取 121 档前的价，多算一天、系统性偏置相对动量。
             if (bars.size() < 120) return 0.0;
@@ -410,7 +411,7 @@ final class FactorDataLoader {
         Map<LocalDate, Double> m;
         try {
             var bars = klineStore.queryIndex(REL_MOMENTUM_BENCHMARK, Market.CN,
-                KlineStore.Period.DAILY, asOf.minusDays(90), asOf);
+                KlinePeriod.DAILY, asOf.minusDays(90), asOf);
             m = new java.util.HashMap<LocalDate, Double>(bars.size());
             for (int i = 1; i < bars.size(); i++) {
                 double p0 = bars.get(i - 1).close().doubleValue();

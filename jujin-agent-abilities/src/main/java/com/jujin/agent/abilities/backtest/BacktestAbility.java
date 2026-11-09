@@ -18,6 +18,7 @@ import com.jujin.freeway.ioc.annotation.Inject;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import com.jujin.agent.quant.backtest.BacktestJobService;
 
 /**
  * 回测能力 —— **把已有回测框架第一次交到 agent 手里**。

@@ -15,6 +15,8 @@ import com.jujin.freeway.flow.FlowContext;
 import com.jujin.freeway.ioc.annotation.Inject;
 
 import java.util.*;
+import com.jujin.agent.data.StockIdentity;
+import com.jujin.agent.data.StockInfo;
 
 public final class AnalystHotMoney extends AnalystPreSearch {
 

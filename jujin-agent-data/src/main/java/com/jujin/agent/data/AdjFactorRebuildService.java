@@ -10,6 +10,7 @@ import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
+import com.jujin.agent.data.model.KlinePeriod;
 
 /**
  * 复权因子重推 — 用 {@link AdjFactorBuilder}（东财事件全集 × 新浪幅度）重算全市场
@@ -162,7 +163,7 @@ public final class AdjFactorRebuildService {
      */
     public int rebuildOne(String code) {
         try {
-            var bars = klineStore.queryRaw(code, Market.CN, KlineStore.Period.DAILY,
+            var bars = klineStore.queryRaw(code, Market.CN, KlinePeriod.DAILY,
                 LocalDate.of(2015, 1, 1), LocalDate.now());
             var divs = dividendClient.fetchDividends(code);
             // 幅度源用新浪（qfq.js 的累计因子干净）；腾讯 qfq 对长年上涨股的老数据

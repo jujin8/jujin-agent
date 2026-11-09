@@ -184,7 +184,7 @@ public final class LedgerBackfill {
             String bench = defaultBenchmark(market);
             if (bench != null) {
                 var b = klines.queryIndex(bench, market,
-                    com.jujin.agent.data.db.KlineStore.Period.DAILY,
+                    com.jujin.agent.data.model.KlinePeriod.DAILY,
                     asOf.minusDays(60), asOf);
                 if (b != null && b.size() >= 21) {
                     var bc = b.stream().map(x -> x.close()).filter(java.util.Objects::nonNull)
@@ -295,7 +295,7 @@ public final class LedgerBackfill {
 
         double benchRet = 0;
         if (bench != null && !bench.isBlank()) {
-            var b = klines.queryIndex(bench, market, com.jujin.agent.data.db.KlineStore.Period.DAILY, from, to);
+            var b = klines.queryIndex(bench, market, com.jujin.agent.data.model.KlinePeriod.DAILY, from, to);
             if (b == null || b.size() < horizon
                 || b.get(0).close() == null || b.get(horizon - 1).close() == null
                 || b.get(0).close().signum() <= 0) {

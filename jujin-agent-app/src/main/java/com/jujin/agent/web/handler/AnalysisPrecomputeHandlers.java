@@ -21,6 +21,7 @@ import java.util.Map;
 
 import static com.jujin.agent.web.ApiSupport.dateParam;
 import static com.jujin.agent.web.ApiSupport.queryParam;
+import com.jujin.agent.quant.factor.Factor;
 
 /**
  * Batch 预计算 HTTP handlers — 因子/技术指标预计算与状态查询（原 AnalysisBatchHandlers

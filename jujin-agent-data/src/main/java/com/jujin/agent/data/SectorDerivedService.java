@@ -8,6 +8,7 @@ import org.slf4j.LoggerFactory;
 
 import java.time.LocalDate;
 import java.util.*;
+import com.jujin.agent.data.model.KlinePeriod;
 
 /**
  * Derives sector/industry performance from component stock price changes.
@@ -96,7 +97,7 @@ public final class SectorDerivedService {
         Map<String, Double> stockChanges = new HashMap<>();
         for (String code : allCodes) {
             try {
-                var bars = klineStore.query(code, Market.CN, KlineStore.Period.DAILY,
+                var bars = klineStore.query(code, Market.CN, KlinePeriod.DAILY,
                     LocalDate.now().minusDays(5), LocalDate.now());
                 if (bars != null && bars.size() >= 2) {
                     double today = bars.get(bars.size()-1).close().doubleValue();

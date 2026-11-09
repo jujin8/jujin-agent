@@ -11,6 +11,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.LocalDate;
 import java.util.*;
+import com.jujin.agent.data.model.KlinePeriod;
 
 /**
  * 数据就绪检查器 — 扫描全量 A 股，评估每只股票各因子的数据准备就绪状态。
@@ -79,7 +80,7 @@ public final class DataReadinessChecker {
 
         for (String code : allCodes) {
             // ── K 线深度检查 ──
-            var dailyBars = klineStore.query(code, Market.CN, KlineStore.Period.DAILY,
+            var dailyBars = klineStore.query(code, Market.CN, KlinePeriod.DAILY,
                 today.minusDays(KLINE_LOOKBACK_DAYS), today);
             if (dailyBars != null && !dailyBars.isEmpty()) {
                 summary.klineHasData++;

@@ -21,6 +21,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import com.jujin.agent.data.model.KlinePeriod;
 
 /**
  * 一次性迁移工具：把预计算库的 {@code stock_daily_meta} + K 线文件 → market 库的
@@ -111,7 +112,7 @@ public final class MarketDailyMigrator {
 
                     // 该股票本批次 K 线（一次读入内存）
                     Map<LocalDate, KLineBar> barMap = new HashMap<>();
-                    for (var b : klineStore.query(code, Market.CN, KlineStore.Period.DAILY,
+                    for (var b : klineStore.query(code, Market.CN, KlinePeriod.DAILY,
                             batchStart.minusDays(2), batchEnd.plusDays(2))) {
                         barMap.put(b.date(), b);
                     }

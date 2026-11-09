@@ -2,7 +2,7 @@ package com.jujin.agent.data.db;
 
 import com.jujin.agent.data.KLineBar;
 import com.jujin.agent.data.Market;
-import com.jujin.agent.data.db.KlineStore.Period;
+import com.jujin.agent.data.model.KlinePeriod;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -52,9 +52,9 @@ public final class AdjustmentDriftDetector {
     /** 单股检测：近 LOOKBACK_DAYS 内是否存在复权失效跳空。 */
     public boolean hasDrift(String code) {
         // 次新股（上市不足 60 交易日）上市初期无涨跌停限制，跳空正常，跳过
-        if (klineStore.recordCount(code, Market.CN, Period.DAILY) < MIN_TRADING_DAYS) return false;
+        if (klineStore.recordCount(code, Market.CN, KlinePeriod.DAILY) < MIN_TRADING_DAYS) return false;
         LocalDate to = LocalDate.now();
-        var bars = klineStore.query(code, Market.CN, Period.DAILY,
+        var bars = klineStore.query(code, Market.CN, KlinePeriod.DAILY,
             to.minusDays(LOOKBACK_DAYS), to);
         return hasDrift(code, bars);
     }

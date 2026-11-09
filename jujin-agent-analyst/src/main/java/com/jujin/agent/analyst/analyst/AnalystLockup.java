@@ -17,6 +17,8 @@ import com.jujin.freeway.ioc.annotation.Inject;
 
 import java.util.Comparator;
 import java.util.List;
+import com.jujin.agent.data.StockIdentity;
+import com.jujin.agent.data.StockInfo;
 
 public final class AnalystLockup extends AnalystBase {
 

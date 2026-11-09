@@ -12,6 +12,7 @@ import java.security.MessageDigest;
 import java.time.LocalDate;
 import java.util.HexFormat;
 import java.util.Optional;
+import com.jujin.agent.data.model.KlinePeriod;
 
 /**
  * Computes a change fingerprint for diagnosis caching.
@@ -83,7 +84,7 @@ public final class DiagnosisFreshness {
     String dataFingerprint(String code, Market market) {
         var sb = new StringBuilder();
         sb.append("kline:");
-        klineStore.latestDate(code, market, KlineStore.Period.DAILY)
+        klineStore.latestDate(code, market, KlinePeriod.DAILY)
             .ifPresentOrElse(d -> sb.append(d), () -> sb.append("none"));
         sb.append("|news:");
         newsCache.latestDate(code)

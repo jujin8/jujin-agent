@@ -14,6 +14,7 @@ import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.*;
 import java.util.concurrent.*;
+import com.jujin.agent.data.model.KlinePeriod;
 
 /**
  * 预处理 Step 2：技术指标。
@@ -265,8 +266,8 @@ public final class TechPrecomputeService {
     // ═══════════════════════════════════════════════════════════════
 
     private List<LocalDate> filterActualDays(String code, List<LocalDate> tradingDays) {
-        var earliest = klineStore.earliestDate(code, Market.CN, KlineStore.Period.DAILY);
-        var latest = klineStore.latestDate(code, Market.CN, KlineStore.Period.DAILY);
+        var earliest = klineStore.earliestDate(code, Market.CN, KlinePeriod.DAILY);
+        var latest = klineStore.latestDate(code, Market.CN, KlinePeriod.DAILY);
         if (earliest.isEmpty() || latest.isEmpty()) return List.of();
         var result = new ArrayList<LocalDate>();
         for (LocalDate d : tradingDays) {
@@ -277,7 +278,7 @@ public final class TechPrecomputeService {
 
     private List<KLineBar> loadBars(String code, List<LocalDate> actualDays) {
         try {
-            return klineStore.query(code, Market.CN, KlineStore.Period.DAILY,
+            return klineStore.query(code, Market.CN, KlinePeriod.DAILY,
                 actualDays.get(0).minusDays(LOOKBACK_DAYS),
                 actualDays.get(actualDays.size() - 1));
         } catch (Exception e) {

@@ -4,6 +4,7 @@ import com.jujin.agent.data.KLineBar;
 import com.jujin.agent.data.StoragePaths;
 import com.jujin.agent.data.TradingCalendar;
 import com.jujin.agent.data.Market;
+import com.jujin.agent.data.model.KlinePeriod;
 import com.jujin.agent.data.StockIdentity;
 import com.jujin.freeway.ioc.annotation.Inject;
 import org.slf4j.Logger;
@@ -33,20 +34,6 @@ import java.util.TreeMap;
 public final class KlineStore {
 
     private static final Logger LOG = LoggerFactory.getLogger(KlineStore.class);
-
-    /** K 线周期 —— SQLite {@code bars.period} 的取值。 */
-    public enum Period {
-        DAILY("D"),
-        WEEKLY("W"),
-        MONTHLY("M");
-
-        /** SQLite `bars.period` 取值 —— 存储里的语义编码（不再是文件名后缀）。 */
-        final String code;
-
-        Period(String code) { this.code = code; }
-
-        public String code() { return code; }
-    }
 
     /** 复权因子存储（方案 A）：K 线存真实价，读取时按累计因子转前复权。 */
     private final AdjFactorStore adjFactorStore;
@@ -116,34 +103,34 @@ public final class KlineStore {
 
     /** Query daily bars in date range (default CN market). */
     public List<KLineBar> query(String code, LocalDate from, LocalDate to) {
-        return query(code, Market.CN, Period.DAILY, from, to);
+        return query(code, Market.CN, KlinePeriod.DAILY, from, to);
     }
 
     /** Query daily bars in date range (default period = DAILY). */
     public List<KLineBar> query(String code, Market market, LocalDate from, LocalDate to) {
-        return query(code, market, Period.DAILY, from, to);
+        return query(code, market, KlinePeriod.DAILY, from, to);
     }
 
     /** Query bars in date range for a given period. Returns empty list if file doesn't exist.
      *  <p>只读取日期范围内的记录，不做全文件读取。二分搜索定位于O(log n)。 */
-    public List<KLineBar> query(String code, Market market, Period period,
+    public List<KLineBar> query(String code, Market market, KlinePeriod period,
                                 LocalDate from, LocalDate to) {
         return query(code, market, period, from, to, false, false);
     }
 
     /** 查询指数 K 线（独立子目录 {@code market/kline/{M}/index/}）。 */
-    public List<KLineBar> queryIndex(String code, Market market, Period period,
+    public List<KLineBar> queryIndex(String code, Market market, KlinePeriod period,
                                      LocalDate from, LocalDate to) {
         return query(code, market, period, from, to, true, false);
     }
 
     /** 查询真实价（不做复权转换）— 方案 A 因子推导/迁移专用。 */
-    public List<KLineBar> queryRaw(String code, Market market, Period period,
+    public List<KLineBar> queryRaw(String code, Market market, KlinePeriod period,
                                    LocalDate from, LocalDate to) {
         return query(code, market, period, from, to, false, true);
     }
 
-    private List<KLineBar> query(String code, Market market, Period period,
+    private List<KLineBar> query(String code, Market market, KlinePeriod period,
                                  LocalDate from, LocalDate to, boolean index, boolean raw) {
         // 2026-11-06：改读 SQLite（quote.db.bars）。原 .bin 二分读逻辑整段退役 ——
         // 两种存储形状不同，必须**整段替换**而不是"顺带兼容"，否则又是一份重复真相。
@@ -181,23 +168,23 @@ public final class KlineStore {
     /** Get latest date for a stock (default period = DAILY). */
     /** 获取最新 K 线日期（默认日线）。 */
     public Optional<LocalDate> latestDate(StockIdentity stock) {
-        return latestDate(stock.code(), stock.market(), Period.DAILY);
+        return latestDate(stock.code(), stock.market(), KlinePeriod.DAILY);
     }
 
     /** 获取最新 K 线日期。只读取文件尾部 4 字节。 */
-    public Optional<LocalDate> latestDate(String code, Market market, Period period) {
+    public Optional<LocalDate> latestDate(String code, Market market, KlinePeriod period) {
         return barsOrThrow().latest(code, market, period.code(), false);
     }
 
 
     /** 获取某股票 K 线记录数（仅读文件大小，不加载数据）。 */
-    public int recordCount(String code, Market market, Period period) {
+    public int recordCount(String code, Market market, KlinePeriod period) {
         return (int) barsOrThrow().count(code, market, period.code());
     }
 
 
     /** Get earliest date for a stock (default period = DAILY). */
-    public Optional<LocalDate> earliestDate(String code, Market market, Period period) {
+    public Optional<LocalDate> earliestDate(String code, Market market, KlinePeriod period) {
         // **必须走库**：旧实现读二进制文件，迁移到 SQLite 后文件不存在 → 恒返回 empty，
         // 而预计算的准入判断是 `earliest.isEmpty() → 跳过`，于是"5,561 只全部被滤掉、0 行因子"
         // （且日志只显示 100% 进度，看不出任何异常）。
@@ -214,7 +201,7 @@ public final class KlineStore {
      *
      * @param tolerance 连续缺失容差（交易日数）；A 股短停牌 1-5 日常见，默认传 5
      */
-    public List<LocalDate> detectGaps(String code, Market market, Period period, int tolerance) {
+    public List<LocalDate> detectGaps(String code, Market market, KlinePeriod period, int tolerance) {
         var bars = query(code, market, period,
             LocalDate.of(2000, 1, 1), LocalDate.now());
         if (bars.size() < 2) return List.of();
@@ -238,26 +225,26 @@ public final class KlineStore {
 
     /** Count bars for a stock (default period = DAILY). */
     public long count(StockIdentity stock) {
-        return count(stock.code(), stock.market(), Period.DAILY);
+        return count(stock.code(), stock.market(), KlinePeriod.DAILY);
     }
 
-    public long count(String code, Market market, Period period) {
+    public long count(String code, Market market, KlinePeriod period) {
         return barsOrThrow().count(code, market, period.code());
     }
 
     /** 指数 K 线根数（is_index=1）—— 指数与股票同表、不同行集。 */
-    public long countIndex(String code, Market market, Period period) {
+    public long countIndex(String code, Market market, KlinePeriod period) {
         return barsOrThrow().count(code, market, period.code(), true);
     }
 
     /** Upsert daily bars (default CN market). */
     public int upsert(List<? extends KLineBar> bars, String code) {
-        return upsert(bars, code, Market.CN, Period.DAILY);
+        return upsert(bars, code, Market.CN, KlinePeriod.DAILY);
     }
 
     /** Upsert daily bars. */
     public int upsert(List<? extends KLineBar> bars, String code, Market market) {
-        return upsert(bars, code, market, Period.DAILY);
+        return upsert(bars, code, market, KlinePeriod.DAILY);
     }
 
     /**
@@ -266,16 +253,16 @@ public final class KlineStore {
      * <p>返回**合并后该 (code, period) 的总条数**，不是本次写入条数：
      * 采集链按总数判断"这只票到底有多少根"，改成写入数会静默改变上游统计口径。
      */
-    public int upsert(List<? extends KLineBar> bars, String code, Market market, Period period) {
+    public int upsert(List<? extends KLineBar> bars, String code, Market market, KlinePeriod period) {
         return upsert(bars, code, market, period, false);
     }
 
     /** 写入指数 K 线 —— 与股票是同一张表里的两组行（{@code is_index=1}），互不覆盖。 */
-    public int upsertIndex(List<? extends KLineBar> bars, String code, Market market, Period period) {
+    public int upsertIndex(List<? extends KLineBar> bars, String code, Market market, KlinePeriod period) {
         return upsert(bars, code, market, period, true);
     }
 
-    private int upsert(List<? extends KLineBar> barsIn, String code, Market market, Period period,
+    private int upsert(List<? extends KLineBar> barsIn, String code, Market market, KlinePeriod period,
                        boolean index) {
         if (barsIn == null || barsIn.isEmpty()) return 0;
         // **校验必须留在写路径上**：这些闸门原本嵌在二进制写逻辑里，换存储时要显式搬过来，
@@ -369,7 +356,7 @@ public final class KlineStore {
      * 静默整批丢弃（2026-10-19 重建时发现：月线 76/76、周线 195/317 被丢）。
      * 垃圾量级（~1.2e9）仍会被日线闸拦截，聚合行按比例放宽。
      */
-    private static long periodVolumeCap(long dailyCap, Period period) {
+    private static long periodVolumeCap(long dailyCap, KlinePeriod period) {
         return switch (period) {
             case WEEKLY -> dailyCap * 6;
             case MONTHLY -> dailyCap * 26;

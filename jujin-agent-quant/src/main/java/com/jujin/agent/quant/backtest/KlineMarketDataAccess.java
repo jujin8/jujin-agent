@@ -14,6 +14,7 @@ import java.time.LocalDate;
 import java.util.*;
 import com.jujin.agent.quant.contract.MarketSnapshot;
 import com.jujin.agent.quant.contract.MarketDataAccess;
+import com.jujin.agent.data.model.KlinePeriod;
 
 /**
  * 默认市场数据实现 — 三级数据源，按优先级读取：
@@ -218,9 +219,9 @@ public final class KlineMarketDataAccess implements MarketDataAccess {
     private List<com.jujin.agent.data.KLineBar> loadBenchmarkSeries(String code) {
         var from = LocalDate.of(2000, 1, 1);
         var to = LocalDate.now().plusDays(1);
-        var bars = klineStore.queryIndex(code, Market.CN, KlineStore.Period.DAILY, from, to);
+        var bars = klineStore.queryIndex(code, Market.CN, KlinePeriod.DAILY, from, to);
         if (!bars.isEmpty()) return bars;
-        var fallback = klineStore.query(code, Market.CN, KlineStore.Period.DAILY, from, to);
+        var fallback = klineStore.query(code, Market.CN, KlinePeriod.DAILY, from, to);
         if (!fallback.isEmpty()) {
             LOG.info("基准指数 {} 走根目录回退（{} 根）", code, fallback.size());
         }
@@ -272,7 +273,7 @@ public final class KlineMarketDataAccess implements MarketDataAccess {
             return OptionalDouble.empty();  // chunk 存在但该股不在 → 无数据放行
         }
         try {
-            var bars = klineStore.query(code, market, KlineStore.Period.DAILY, date.minusDays(10), date);
+            var bars = klineStore.query(code, market, KlinePeriod.DAILY, date.minusDays(10), date);
             if (bars != null) {
                 for (var b : bars) {
                     if (b.date().equals(date))
@@ -289,7 +290,7 @@ public final class KlineMarketDataAccess implements MarketDataAccess {
     @Override
     public List<com.jujin.agent.data.KLineBar> historyBars(String code, Market market,
                                                            LocalDate from, LocalDate to) {
-        var bars = klineStore.query(code, market, KlineStore.Period.DAILY, from, to);
+        var bars = klineStore.query(code, market, KlinePeriod.DAILY, from, to);
         return bars != null ? bars : List.of();
     }
 
@@ -375,7 +376,7 @@ public final class KlineMarketDataAccess implements MarketDataAccess {
             if (r != null && r.highPrice() > 0) return OptionalDouble.of(r.highPrice());
         }
         try {
-            var bars = klineStore.query(code, market, KlineStore.Period.DAILY, date.minusDays(10), date);
+            var bars = klineStore.query(code, market, KlinePeriod.DAILY, date.minusDays(10), date);
             if (bars != null) {
                 for (var b : bars) {
                     if (b.date().equals(date) && b.high().doubleValue() > 0)
@@ -397,7 +398,7 @@ public final class KlineMarketDataAccess implements MarketDataAccess {
             if (r != null && r.lowPrice() > 0) return OptionalDouble.of(r.lowPrice());
         }
         try {
-            var bars = klineStore.query(code, market, KlineStore.Period.DAILY, date.minusDays(10), date);
+            var bars = klineStore.query(code, market, KlinePeriod.DAILY, date.minusDays(10), date);
             if (bars != null) {
                 for (var b : bars) {
                     if (b.date().equals(date) && b.low().doubleValue() > 0)
@@ -413,7 +414,7 @@ public final class KlineMarketDataAccess implements MarketDataAccess {
     // ── K 线回退（预计算未覆盖时兜底） ─────────────────
 
     private OptionalDouble closingPriceFallback(String code, Market market, LocalDate date) {
-        var bars = klineStore.query(code, market, KlineStore.Period.DAILY,
+        var bars = klineStore.query(code, market, KlinePeriod.DAILY,
             date.minusDays(500), date.plusDays(10));
         if (bars == null) return OptionalDouble.empty();
         for (var b : bars) {
@@ -436,7 +437,7 @@ public final class KlineMarketDataAccess implements MarketDataAccess {
 
     private OptionalDouble openPriceFallback(String code, Market market, LocalDate date) {
         // 与 openPrice 语义一致：仅当日开盘价，不回看历史（停牌日不成交）
-        var bars = klineStore.query(code, market, KlineStore.Period.DAILY,
+        var bars = klineStore.query(code, market, KlinePeriod.DAILY,
             date.minusDays(100), date.plusDays(10));
         if (bars != null) {
             for (var b : bars) {

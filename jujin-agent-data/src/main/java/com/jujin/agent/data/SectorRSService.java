@@ -15,6 +15,7 @@ import java.nio.file.Path;
 import java.time.LocalDate;
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
+import com.jujin.agent.data.model.KlinePeriod;
 
 /**
  * 板块 RS 加速度计算服务 — 从行业板块历史快照计算 60→10 天相对强弱加速度。
@@ -366,7 +367,7 @@ public final class SectorRSService {
             String group = e.getKey();
             for (String code : e.getValue()) {
                 try {
-                    var bars = klineStore.query(code, Market.CN, KlineStore.Period.DAILY, from, to);
+                    var bars = klineStore.query(code, Market.CN, KlinePeriod.DAILY, from, to);
                     if (bars == null || bars.size() < 2) continue;
                     for (int i = 1; i < bars.size(); i++) {
                         double prev = bars.get(i - 1).close().doubleValue();
@@ -458,7 +459,7 @@ public final class SectorRSService {
 
     /** 构建基准指数日涨跌幅映射。返回 null = 数据不足。 */
     private Map<LocalDate, Double> buildBenchmarkChanges(LocalDate from, LocalDate to) {
-        var benchBars = klineStore.query(BENCHMARK, Market.CN, KlineStore.Period.DAILY, from, to);
+        var benchBars = klineStore.query(BENCHMARK, Market.CN, KlinePeriod.DAILY, from, to);
         if (benchBars == null || benchBars.size() < MIN_DAYS) return null;
         Map<LocalDate, Double> changes = new HashMap<>();
         for (int i = 1; i < benchBars.size(); i++) {

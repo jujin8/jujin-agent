@@ -14,6 +14,7 @@ import java.time.temporal.ChronoUnit;
 import java.util.Collections;
 import java.util.List;
 import java.util.Set;
+import com.jujin.agent.data.model.KlinePeriod;
 
 /**
  * 统一数据服务 — 消费端只需声明需要什么数据，数据层负责本地检索、过期判断、自动补充和持久化。
@@ -114,22 +115,22 @@ public final class MarketDataGatewayImpl implements MarketDataGateway {
 
     /** 获取 K 线（默认日线 + 250 根 + 容忍 3 天）。 */
     public List<? extends KLineBar> getKLine(StockIdentity stock) {
-        return getKLine(stock, KlineStore.Period.DAILY, 250, Freshness.RECENT);
+        return getKLine(stock, KlinePeriod.DAILY, 250, Freshness.RECENT);
     }
 
     @Override
     public List<? extends KLineBar> getKLine(StockIdentity stock, String periodName) {
-        KlineStore.Period period = switch (periodName.toUpperCase()) {
-            case "WEEKLY" -> KlineStore.Period.WEEKLY;
-            case "MONTHLY" -> KlineStore.Period.MONTHLY;
-            default -> KlineStore.Period.DAILY;
+        KlinePeriod period = switch (periodName.toUpperCase()) {
+            case "WEEKLY" -> KlinePeriod.WEEKLY;
+            case "MONTHLY" -> KlinePeriod.MONTHLY;
+            default -> KlinePeriod.DAILY;
         };
         return getKLine(stock, period, 250, Freshness.RECENT);
     }
 
     /** 获取 K 线数据（完整参数）。 */
     public List<? extends KLineBar> getKLine(StockIdentity stock,
-                                              KlineStore.Period period, int minBars,
+                                              KlinePeriod period, int minBars,
                                               Freshness freshness) {
         LocalDate to = LocalDate.now();
         LocalDate from = to.minusDays(minBars + 10L);
@@ -197,7 +198,7 @@ public final class MarketDataGatewayImpl implements MarketDataGateway {
      * 全部适配器失败后 CN 兜底：Baidu HTTP（日线）/ 本地日线派生（周/月线）。
      * 适配器自身负责持久化到 KlineStore（upsert 按日期去重合并）。
      */
-    private int fetchAndStoreKLine(String code, Market market, KlineStore.Period period) {
+    private int fetchAndStoreKLine(String code, Market market, KlinePeriod period) {
         DataTopic topic = switch (period) {
             case WEEKLY -> DataTopic.KLINE_WEEKLY;
             case MONTHLY -> DataTopic.KLINE_MONTHLY;
@@ -207,7 +208,7 @@ public final class MarketDataGatewayImpl implements MarketDataGateway {
         if (!items.isEmpty()) return items.size();
 
         if (market == Market.CN) {
-            if (period == KlineStore.Period.DAILY) {
+            if (period == KlinePeriod.DAILY) {
                 // 全部适配器失败 → Baidu HTTP 兜底（与回填一致）
                 try {
                     var bars = baiduKLineClient.fetch(code);
@@ -219,10 +220,10 @@ public final class MarketDataGatewayImpl implements MarketDataGateway {
             } else {
                 // 周/月线兜底：从本地日线派生聚合（读原始价——周/月线与日线同为不复权口径）
                 try {
-                    var daily = klineStore.queryRaw(code, market, KlineStore.Period.DAILY,
+                    var daily = klineStore.queryRaw(code, market, KlinePeriod.DAILY,
                         LocalDate.now().minusDays(1000), LocalDate.now());
                     if (daily != null && daily.size() >= 20) {
-                        if (period == KlineStore.Period.WEEKLY) {
+                        if (period == KlinePeriod.WEEKLY) {
                             var w = TechnicalSummary.computeWeekly(daily);
                             if (w != null && !w.bars().isEmpty())
                                 return klineStore.upsert(w.bars(), code, market, period);

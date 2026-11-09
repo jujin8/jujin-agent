@@ -13,6 +13,7 @@ import java.nio.file.Path;
 import java.sql.DriverManager;
 import java.time.LocalDate;
 import java.util.*;
+import com.jujin.agent.data.model.KlinePeriod;
 
 /**
  * 单因子有效性审计 — 逐因子分层收益（top decile 未来20日收益 − bottom decile）。
@@ -94,7 +95,7 @@ public final class FactorIcAudit {
                 var fwdReturn = new HashMap<String, Double>();
                 for (String code : codes) {
                     try {
-                        var bars = klineStore.query(code, Market.CN, KlineStore.Period.DAILY,
+                        var bars = klineStore.query(code, Market.CN, KlinePeriod.DAILY,
                             d, d.plusDays(LOOKAHEAD_CAL));
                         if (bars.size() < FORWARD_DAYS + 1) continue;
                         double p0 = bars.get(0).close().doubleValue();

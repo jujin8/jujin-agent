@@ -5,7 +5,7 @@ import com.jujin.agent.data.Market;
 import com.jujin.agent.data.StoragePaths;
 import com.jujin.agent.data.db.AdjFactorStore;
 import com.jujin.agent.data.db.KlineStore;
-import com.jujin.agent.data.db.KlineStore.Period;
+import com.jujin.agent.data.model.KlinePeriod;
 import com.jujin.freeway.commons.json.JsonArray;
 import com.jujin.freeway.commons.json.JsonUtils;
 import org.slf4j.Logger;
@@ -64,7 +64,7 @@ public final class IndexKlineReimport {
         // ── 1. 全部 CN 基准指数重采到指数命名空间（CN/index/{code}.bin） ──
         for (var e : INDEX_SYMBOLS.entrySet()) {
             var indexBars = fetchAll(http, e.getValue(), LocalDate.of(2000, 1, 1));
-            int n = klineStore.upsertIndex(indexBars, e.getKey(), Market.CN, Period.DAILY);
+            int n = klineStore.upsertIndex(indexBars, e.getKey(), Market.CN, KlinePeriod.DAILY);
             // 注意：upsertIndex **现在已经写库**（quote.db.bars, is_index=1），不再写 .bin。
             // 下面这段额外写一次库里是历史上的"文件+库双写"，保留只为不改变这个已离线跑的
             // 迁移工具的行为（两次 upsert 幂等）；重跑前可只在库缺失时执行。

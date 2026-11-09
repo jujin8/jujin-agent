@@ -30,6 +30,7 @@ import com.jujin.agent.quant.factor.SectorHeatService;
 import com.jujin.agent.quant.factor.TimingScoreUtil;
 import com.jujin.agent.quant.factor.TechPrecomputeService;
 import com.jujin.agent.quant.factor.PrecomputeGlobals;
+import com.jujin.agent.data.model.KlinePeriod;
 
 /**
  * 预处理（Precomputation）总入口。
@@ -188,15 +189,15 @@ public final class FactorPrecomputeService {
         for (int i = 0; i < klineTotal; i++) {
             try {
                 var code = sampled.get(i);
-                var earliest = klineStore.earliestDate(code, Market.CN, KlineStore.Period.DAILY);
-                var latest = klineStore.latestDate(code, Market.CN, KlineStore.Period.DAILY);
+                var earliest = klineStore.earliestDate(code, Market.CN, KlinePeriod.DAILY);
+                var latest = klineStore.latestDate(code, Market.CN, KlinePeriod.DAILY);
                 if (earliest.isEmpty() || latest.isEmpty()) {
                     fileNotFound++;
                     if (i < 3) LOG.debug("K线文件缺失: {}", code);
                     continue;
                 }
                 var enoughHistory = earliest.get().isBefore(firstDay)
-                    || klineStore.count(code, Market.CN, KlineStore.Period.DAILY) >= 250;
+                    || klineStore.count(code, Market.CN, KlinePeriod.DAILY) >= 250;
                 if (!enoughHistory || latest.get().isBefore(lastDay)) {
                     rangeFail++;
                     if (i < 3) LOG.debug("K线范围不足: {} [{}, {}] need [{}, {}]",
@@ -419,7 +420,7 @@ public final class FactorPrecomputeService {
 
     private MarketContextRow computeMarketContext(LocalDate date,
                                                    Map<String, Double> sectorHeat) {
-        var bars = klineStore.queryIndex("000905", Market.CN, KlineStore.Period.DAILY,
+        var bars = klineStore.queryIndex("000905", Market.CN, KlinePeriod.DAILY,
             date.minusDays(400), date);
 
         double timingScore = TimingScoreUtil.score(bars);
@@ -706,8 +707,8 @@ public final class FactorPrecomputeService {
                                       List<ConsensusCache.Snapshot> consensus,
                                       List<MarginCache.MarginRecord> margin,
                                       List<ValuationCache.ValuationRecord> valuation) {
-        var earliestOpt = klineStore.earliestDate(code, Market.CN, KlineStore.Period.DAILY);
-        var latestOpt = klineStore.latestDate(code, Market.CN, KlineStore.Period.DAILY);
+        var earliestOpt = klineStore.earliestDate(code, Market.CN, KlinePeriod.DAILY);
+        var latestOpt = klineStore.latestDate(code, Market.CN, KlinePeriod.DAILY);
         if (earliestOpt.isEmpty() || latestOpt.isEmpty())
             return new StockResult(List.of(), List.of());
 
@@ -729,7 +730,7 @@ public final class FactorPrecomputeService {
         if (loadFrom.isBefore(stockFrom)) loadFrom = stockFrom;
         List<KLineBar> allBars;
         try {
-            allBars = klineStore.query(code, Market.CN, KlineStore.Period.DAILY, loadFrom, stockTo);
+            allBars = klineStore.query(code, Market.CN, KlinePeriod.DAILY, loadFrom, stockTo);
         } catch (Exception e) {
             LOG.debug("Failed to load K-line for {}: {}", code, e.getMessage());
             return new StockResult(List.of(), List.of());
@@ -906,7 +907,7 @@ public final class FactorPrecomputeService {
         var allCodes = stockInfoIndex.allCnCodes();
         LocalDate l1Latest = null;
         for (String code : allCodes) {
-            var d = klineStore.latestDate(code, Market.CN, KlineStore.Period.DAILY);
+            var d = klineStore.latestDate(code, Market.CN, KlinePeriod.DAILY);
             if (d.isPresent() && (l1Latest == null || d.get().isAfter(l1Latest))) {
                 l1Latest = d.get();
             }
