@@ -10,7 +10,7 @@
 | 项 | 值 |
 |---|---|
 | 模块数 | 8（`runtime / data / quant / analyst / abilities / harness / app / cli`） |
-| 测试 | **974 个，`mvn -o verify` BUILD SUCCESS** |
+| 测试 | **975 个，`mvn -o verify` BUILD SUCCESS** |
 | 架构断言 | `scripts/check-retired.sh`（退场符号 + 依赖方向）、`scripts/check-deps.sh`（pom 声明 ↔ 实际引用）——都绑在 `verify` |
 | 成品 jar | `jujin-agent-app/target/jujin-agent.jar` 19.1 MB；TUI `jujin-agent-cli-0.1.12.jar` 1.7 MB |
 
@@ -232,6 +232,25 @@ schema 那份，改的只是"另一份不存在了"。所以不需要数据快�
 （market-ctx → factors → tech），只算因子的方法已删除（避免再有人复用它）。
 响应的事件 `kind` 由 `factor` 改为 `all`（CLI/前端都没有消费这个字段，不会破坏契约）。
 独立的 `/api/precompute/tech` 仍在，用于只补技术指标。
+
+**B3（因子表起点前推，2026-11-09）**：因子表由 2022-01-04 前推到 **2018-01-02**
+（2145 个交易日 / 937.6 万行；技术指标与 `market_context` 同步覆盖，各年天数一致）。
+
+前置条件是补 `TradingCalendar` 的 CN 假期表：原表只编到 2021–2029，往前推会把休市日
+当交易日（历史上曾因此让因子表多出 19 个垃圾日期）。补 2018–2020 共 53 天，
+**来源不是手抄公告，而是 `000300` 指数 K 线反推**（这些工作日没有 bar），
+并反向核对过 `bars` 表在这些日期上一条记录都没有。
+
+实测核对：
+| 检查 | 结果 |
+|---|---|
+| 因子日期 vs `000300` 交易日（2018–2021） | 973 / 973，**零差异** |
+| 因子表里的假日日期 | **0** |
+| 2018-10-08 因子覆盖 | EPS_GROWTH 3303 / REV_GROWTH 3303 / GROWTH_ACCEL 2756 / PEG 2186 / STABILITY 3315（当日 3327 只） |
+| 技术指标按年 | 2018 768,662 行 / 243 天；2019 831,548 / 244；2020 893,629 / 243；2021 1,008,424 / 243 |
+
+⚠️ 前推到 2018 后要注意**幸存者偏差**：回测宇宙取的是**当前**在册的 5323 只，
+而 2018 年只有 3327 只在那时有数据；已退市股票不在宇宙内。
 
 **B2（评分缓存指纹）**：`dataFingerprint()` 原先读 `market/kline/**`、`market/kline/adj`、
 `store/fundamentals.mv.db` 的 mtime —— 这些路径在五库分家后**都不存在**，指纹恒为常量，

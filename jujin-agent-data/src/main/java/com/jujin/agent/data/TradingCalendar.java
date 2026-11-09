@@ -19,12 +19,47 @@ public final class TradingCalendar {
 
     private static final Logger LOG = LoggerFactory.getLogger(TradingCalendar.class);
 
-    // CN major holidays (2021-2029) — 春节/国庆/五一/清明/端午/中秋/元旦
+    // CN major holidays (2018-2029) — 春节/国庆/五一/清明/端午/中秋/元旦
     // 以交易所实际休市（仅工作日）为准编表；调休上班的周末股市本就不开市，无需列入。
     // 缺表会把长假误判为交易日 → 回测向快照库要节假日数据而硬失败，望谨慎增补。
     // 2026-10-19 修复：补 2021 整年（预计算起点 2021-01-01 曾把 18 个休市日当交易日写入因子行）；
     //   补 2026-02-23（春节连休尾，周一）；删 2026-04-07（指数 K 线实证为交易日，旧表误标休市致回测跳日）。
     private static final Set<LocalDate> CN_HOLIDAYS = Set.of(
+        // 2018–2020：为把因子/技术指标的回测起点前推到 2018-01-01 而补。
+        // **来源不是手抄公告，而是指数 K 线反推**：000300 在这些工作日没有 bar ⇒ 交易所休市；
+        // 同时反向核对过 bars 表在这 53 个日期上一条记录都没有（数据本身是干净的）。
+        // 2018（18 天）
+        LocalDate.of(2018, 1, 1),   // 元旦
+        LocalDate.of(2018, 2, 15), LocalDate.of(2018, 2, 16),   // 春节
+        LocalDate.of(2018, 2, 19), LocalDate.of(2018, 2, 20), LocalDate.of(2018, 2, 21),
+        LocalDate.of(2018, 4, 5), LocalDate.of(2018, 4, 6),     // 清明
+        LocalDate.of(2018, 4, 30), LocalDate.of(2018, 5, 1),    // 五一
+        LocalDate.of(2018, 6, 18),                              // 端午
+        LocalDate.of(2018, 9, 24),                              // 中秋
+        LocalDate.of(2018, 10, 1), LocalDate.of(2018, 10, 2), LocalDate.of(2018, 10, 3),
+        LocalDate.of(2018, 10, 4), LocalDate.of(2018, 10, 5),   // 国庆
+        LocalDate.of(2018, 12, 31),                             // 元旦前一日（周一休市）
+        // 2019（18 天）
+        LocalDate.of(2019, 1, 1),
+        LocalDate.of(2019, 2, 4), LocalDate.of(2019, 2, 5), LocalDate.of(2019, 2, 6),
+        LocalDate.of(2019, 2, 7), LocalDate.of(2019, 2, 8),     // 春节
+        LocalDate.of(2019, 4, 5),                               // 清明
+        LocalDate.of(2019, 5, 1), LocalDate.of(2019, 5, 2), LocalDate.of(2019, 5, 3),
+        LocalDate.of(2019, 6, 7),                               // 端午
+        LocalDate.of(2019, 9, 13),                              // 中秋
+        LocalDate.of(2019, 10, 1), LocalDate.of(2019, 10, 2), LocalDate.of(2019, 10, 3),
+        LocalDate.of(2019, 10, 4), LocalDate.of(2019, 10, 7),   // 国庆
+        // 2020（17 天；春节因疫情延长至 1/31，2/3 才复市）
+        LocalDate.of(2020, 1, 1),
+        LocalDate.of(2020, 1, 24), LocalDate.of(2020, 1, 27), LocalDate.of(2020, 1, 28),
+        LocalDate.of(2020, 1, 29), LocalDate.of(2020, 1, 30), LocalDate.of(2020, 1, 31),
+        LocalDate.of(2020, 4, 6),                               // 清明
+        LocalDate.of(2020, 5, 1), LocalDate.of(2020, 5, 4), LocalDate.of(2020, 5, 5),
+        LocalDate.of(2020, 6, 25), LocalDate.of(2020, 6, 26),   // 端午
+        LocalDate.of(2020, 10, 1), LocalDate.of(2020, 10, 2),
+        LocalDate.of(2020, 10, 5), LocalDate.of(2020, 10, 6), LocalDate.of(2020, 10, 7),
+        LocalDate.of(2020, 10, 8),                              // 国庆+中秋
+
         // 2021（预计算起点 2021-01-01 落在本年内，缺失会把休市日当交易日）
         LocalDate.of(2021, 1, 1),   // 元旦（周五）
         LocalDate.of(2021, 2, 11), LocalDate.of(2021, 2, 12),   // 春节
@@ -236,7 +271,7 @@ public final class TradingCalendar {
     /**
      * 是否命中<b>显式假日表</b>（不含周末判定）。
      *
-     * <p>数据质量闸专用：CN 表 2021-2029、US 表 2024-2030 为完整编表区间，
+     * <p>数据质量闸专用：CN 表 2018-2029、US 表 2024-2030 为完整编表区间，
      * 命中即可判定"交易所休市"；区间外日期返回 false（不误杀）。
      * 与 {@link #isTradingDay} 的区别：本方法不把周末算作假日、也不对未编表年份
      * 的未知假日做推断——供"只丢弃确证假日行"的写入门闸使用。

@@ -36,6 +36,39 @@ class TradingCalendarTest {
         assertFalse(TradingCalendar.isTradingDay(springFestival, Market.CN));
     }
 
+    /**
+     * 2018–2020 假期表：为把回测起点前推到 2018 而补。
+     *
+     * <p>期望值不是手抄公告，而是从 {@code 000300} 指数 K 线反推的（这些工作日没有 bar）——
+     * 同一份数据也核对过 bars 表在这些日期上没有记录。漏一天的后果是因子表多一行垃圾日期，
+     * 而回测随后会向快照库要那一天的数据并硬失败。
+     */
+    @Test
+    void testCNHolidays2018To2020() {
+        var holidays = java.util.List.of(
+            // 2018
+            LocalDate.of(2018, 1, 1), LocalDate.of(2018, 2, 15), LocalDate.of(2018, 2, 19),
+            LocalDate.of(2018, 4, 30), LocalDate.of(2018, 10, 2), LocalDate.of(2018, 12, 31),
+            // 2019
+            LocalDate.of(2019, 1, 1), LocalDate.of(2019, 2, 4), LocalDate.of(2019, 5, 2),
+            LocalDate.of(2019, 9, 13), LocalDate.of(2019, 10, 7),
+            // 2020（春节延长至 1/31）
+            LocalDate.of(2020, 1, 1), LocalDate.of(2020, 1, 24), LocalDate.of(2020, 1, 31),
+            LocalDate.of(2020, 4, 6), LocalDate.of(2020, 10, 8));
+        for (var d : holidays) {
+            assertFalse(TradingCalendar.isTradingDay(d, Market.CN), "应休市: " + d);
+            assertTrue(TradingCalendar.isExplicitHoliday(d, Market.CN), "应命中显式假日表: " + d);
+        }
+        // 反例：这些是真交易日，别被误杀
+        for (var d : java.util.List.of(
+            LocalDate.of(2018, 2, 14), LocalDate.of(2018, 10, 8),
+            LocalDate.of(2019, 2, 11), LocalDate.of(2020, 2, 3),
+            LocalDate.of(2020, 10, 9))) {
+            assertTrue(TradingCalendar.isTradingDay(d, Market.CN), "应开市: " + d);
+            assertFalse(TradingCalendar.isExplicitHoliday(d, Market.CN), "不应命中假日表: " + d);
+        }
+    }
+
     @Test
     void testCNHolidayMakeupEdges() {
         // 调休边缘工作日（周五/周一）曾遗漏，致回测向快照库要节假日数据硬失败。
