@@ -39,13 +39,25 @@ public final class TurnRunner implements AutoCloseable {
     /** 心跳间隔：远小于 {@code live} 的过期阈值（60s），留足余量。 */
     public static final long HEARTBEAT_MS = 15_000;
 
-    /** 一轮的结果。 */
+    /**
+     * 一轮的结果。
+     *
+     * @param reason 结构化原因（{@link #REASON_BUSY} 等）；null = 正常返回。
+     *               为什么不用文案匹配：文案一改就静默失效，而失效表现为"该回 409 的回了 500"。
+     */
     public record Result(String text, boolean awaitingUser, long elapsedMs,
-                         int eventCount, String error) {
+                         int eventCount, String error, String reason) {
         public boolean ok() {
             return error == null;
         }
+
+        public boolean busy() {
+            return REASON_BUSY.equals(reason);
+        }
     }
+
+    /** 同一会话已有一轮在跑。 */
+    public static final String REASON_BUSY = "BUSY";
 
     /**
      * 一轮的正文。
@@ -85,6 +97,20 @@ public final class TurnRunner implements AutoCloseable {
     private final SessionHub hub;
     /** 取消标记：sessionId → 是否已请求取消。 */
     private final Map<String, Boolean> cancelFlags = new ConcurrentHashMap<>();
+
+    /**
+     * **会话级并发闸**：sessionId → 本轮代数。
+     *
+     * <p>为什么必须有：`AsyncTurns` 只挡异步入口，**同步聊天路径没有任何守卫** ——
+     * 两个并发的 `POST /api/chat` 会同时跑同一个会话（而且 `Sessions.main()` 是固定
+     * 会话 id，任何两个客户端都会撞）。后果是事件交错、`turn_state` 被两边各写一次，
+     * 先收尾的那一轮会把另一轮刚写的 RUNNING 覆盖成 IDLE。
+     *
+     * <p>代数用于"只有本轮才能收尾"：收尾前比对代数，迟到的旧轮不会覆盖新轮。
+     */
+    private final Map<String, Long> running = new ConcurrentHashMap<>();
+    private final java.util.concurrent.atomic.AtomicLong runGeneration =
+        new java.util.concurrent.atomic.AtomicLong();
     private final ScheduledExecutorService heartbeat =
         Executors.newSingleThreadScheduledExecutor(r -> {
             var t = new Thread(r, "turn-heartbeat");
@@ -134,6 +160,14 @@ public final class TurnRunner implements AutoCloseable {
     public <T> Result run(String accountId, String sessionId, Body<T> body,
                           java.util.function.Function<T, java.util.List<String>> awaitingTools,
                           java.util.function.Function<T, String> failureOf) {
+        // **抢会话闸**：抢不到就直接返回，绝不碰会话状态（beginTurn 都不能写）
+        long generation = runGeneration.incrementAndGet();
+        if (running.putIfAbsent(sessionId, generation) != null) {
+            LOG.warn("turn 拒绝：会话 {} 已有一轮在跑", sessionId);
+            return new Result(null, false, 0, 0,
+                "该会话已有一轮在跑，请等它结束（或先中止）", REASON_BUSY);
+        }
+
         long t0 = System.currentTimeMillis();
         var recorder = new SessionRecorder(store, accountId, sessionId,
             e -> hub.publish(accountId, sessionId, e));
@@ -183,11 +217,14 @@ public final class TurnRunner implements AutoCloseable {
                 LOG.warn("turn 状态收尾失败 session={}: {}", sessionId, e.getMessage());
             }
             cancelFlags.remove(sessionId);
+            // **闸必须最后放**：状态收尾写完才允许下一轮进来，
+            // 否则下一轮的 beginTurn 可能被本轮的收尾覆盖。
+            running.remove(sessionId, generation);
         }
 
         int eventsAfter = recorder.history().size();
         return new Result(null, awaiting, System.currentTimeMillis() - t0,
-            Math.max(0, eventsAfter - eventsBefore), error);
+            Math.max(0, eventsAfter - eventsBefore), error, null);
     }
 
     /** 请求中止某会话当前这一轮（body 需轮询 {@link Context#cancelled()}）。 */

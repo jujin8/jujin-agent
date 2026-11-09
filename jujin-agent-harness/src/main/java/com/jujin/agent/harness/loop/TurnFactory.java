@@ -44,10 +44,19 @@ public final class TurnFactory {
         this.sessions = sessions;
     }
 
-    /** 一轮的结果：正文 + 失败原因 + 是否挂起。 */
-    public record TurnOutcome(String text, String error, boolean awaitingUser) {
+    /**
+     * 一轮的结果：正文 + 失败原因 + 是否挂起。
+     *
+     * @param reason 结构化原因（{@code "BUSY"} = 同一会话已有一轮在跑）；调用方据此选状态码，
+     *               不要用文案匹配。
+     */
+    public record TurnOutcome(String text, String error, boolean awaitingUser, String reason) {
         public boolean ok() {
             return error == null;
+        }
+
+        public boolean busy() {
+            return TurnRunner.REASON_BUSY.equals(reason);
         }
     }
 
@@ -65,11 +74,11 @@ public final class TurnFactory {
         var turn = turns.run(account.accountId(), sessionId,
             ctx -> { var r = runBody(account, message, hitl, ctx); ref.set(r); return r; },
             AgentTurn::awaitingTools, AgentTurn::failureReason);
-        if (!turn.ok()) return new TurnOutcome(null, turn.error(), false);
+        if (!turn.ok()) return new TurnOutcome(null, turn.error(), false, turn.reason());
         var r = ref.get();
         String text = r == null || r.text() == null ? "" : r.text();
         recorder.message("assistant", text);
-        return new TurnOutcome(text, null, turn.awaitingUser());
+        return new TurnOutcome(text, null, turn.awaitingUser(), null);
     }
 
     /**

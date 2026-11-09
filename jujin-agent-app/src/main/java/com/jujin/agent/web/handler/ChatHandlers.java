@@ -44,6 +44,11 @@ public final class ChatHandlers {
             var outcome = turns.runInteractive(accounts.current(), sessionId, message,
                 Boolean.TRUE.equals(body.get("hitl")));
             if (!outcome.ok()) {
+                // 忙碌 ≠ 失败：409 让客户端知道"稍后重试"，502 会让它以为服务挂了。
+                // 同步入口此前没有会话级守卫，两个并发请求会同时跑同一会话。
+                if (outcome.busy()) {
+                    throw new com.jujin.agent.web.ApiException(409, outcome.error());
+                }
                 // 失败要明确告诉调用方，不能回 200 + 空文本
                 throw new com.jujin.agent.web.ApiException(502, "这一轮执行失败：" + outcome.error());
             }
