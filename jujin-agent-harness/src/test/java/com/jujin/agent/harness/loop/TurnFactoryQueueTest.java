@@ -92,6 +92,84 @@ class TurnFactoryQueueTest {
         assertEquals(AsyncTurns.Accepted.Kind.POOL_FULL, overflow.kind());
     }
 
+    /**
+     * Stop 之后队列**暂停**：不自动续跑，但也不清空。
+     * 再发新消息同样只入队 —— 不许新输入静默撤销用户按下的停止。
+     */
+    private static java.util.List<String> userMessages(SessionStore store, String sessionId) {
+        return store.events(ACC, sessionId).stream()
+            .filter(e -> "message".equals(e.type()))
+            .filter(e -> "user".equals(String.valueOf(e.data().get("role"))))
+            .map(e -> String.valueOf(e.data().get("text")))
+            .toList();
+    }
+
+    /** 只等当前这一轮收尾（暂停时队列不会清空，不能等"settled"）。 */
+    private static void awaitIdle(SessionStore store, String sessionId) throws InterruptedException {
+        long deadline = System.currentTimeMillis() + 5000;
+        while (System.currentTimeMillis() < deadline
+            && store.storedTurnState(ACC, sessionId) != SessionStore.TurnState.IDLE) {
+            Thread.sleep(20);
+        }
+    }
+
+    @Test
+    void stopPausesQueueAndNewInputDoesNotResumeIt(@TempDir Path dir) throws Exception {
+        var store = new SessionStore(dir);
+        var queue = new TurnQueue();
+        var f = factory(store, queue);
+
+        f.submitInteractive(AccountContext.local(), "s4", "第一条", false);
+        f.submitInteractive(AccountContext.local(), "s4", "第二条", false);
+
+        assertTrue(f.interrupt("s4"), "停止应反映当时有任务在跑");
+        assertTrue(f.isQueuePaused("s4"), "停止必须暂停队列");
+
+        // 停止后再生效的那条：只能进队列，不能把暂停悄悄解除
+        f.submitInteractive(AccountContext.local(), "s4", "第三条", false);
+        assertTrue(f.isQueuePaused("s4"), "新消息不得静默解除暂停");
+
+        // 等第一条真的跑起来并收尾（异步提交，需要给它一点时间）
+        long deadline = System.currentTimeMillis() + 5000;
+        while (System.currentTimeMillis() < deadline && userMessages(store, "s4").isEmpty()) {
+            Thread.sleep(20);
+        }
+        awaitIdle(store, "s4");
+        assertTrue(queue.size("s4") >= 1, "暂停不清空队列 —— 没跑的那几条还在");
+        assertEquals(1, userMessages(store, "s4").size(),
+            "暂停期间不该有新的轮次被执行: " + userMessages(store, "s4"));
+    }
+
+    /** 显式"继续发送"才会解除暂停，并把队列跑起来。 */
+    @Test
+    void resumeRunsThePausedQueue(@TempDir Path dir) throws Exception {
+        var store = new SessionStore(dir);
+        var queue = new TurnQueue();
+        var f = factory(store, queue);
+
+        f.submitInteractive(AccountContext.local(), "s5", "第一条", false);
+        f.submitInteractive(AccountContext.local(), "s5", "第二条", false);
+        f.interrupt("s5");
+        long wait = System.currentTimeMillis() + 5000;
+        while (System.currentTimeMillis() < wait && userMessages(store, "s5").isEmpty()) {
+            Thread.sleep(20);
+        }
+        awaitIdle(store, "s5");
+        assertTrue(f.isQueuePaused("s5"));
+
+        int queued = f.resumeQueue(AccountContext.local(), "s5", false);
+        assertTrue(queued >= 0, "恢复应返回排队条数");
+
+        long deadline = System.currentTimeMillis() + 5000;
+        while (System.currentTimeMillis() < deadline
+            && (queue.size("s5") > 0
+                || store.storedTurnState(ACC, "s5") != SessionStore.TurnState.IDLE)) {
+            Thread.sleep(20);
+        }
+        assertFalse(f.isQueuePaused("s5"), "继续发送后不该还是暂停态");
+        assertEquals(0, queue.size("s5"), "继续发送后队列应被跑空");
+    }
+
     /** 跑完一轮后，排队的消息会被**同一个线程**接着跑掉。 */
     @Test
     void queuedTurnRunsAfterCurrentOneFinishes(@TempDir Path dir) throws Exception {

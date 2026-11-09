@@ -127,6 +127,47 @@ public final class TurnFactory {
             "排队已满（" + TurnQueue.MAX_PER_SESSION + " 条），请等前面跑完再发");
     }
 
+    /**
+     * 用户按了停止：请求中止这一轮，并**暂停队列**。
+     *
+     * <p>为什么暂停而不是清空：停止常常只是"先看看/改个条件"，排队的那几条还是想要的。
+     * 暂停之后不再自动续跑，直到用户显式 {@link #resumeQueue}。
+     *
+     * @return 停止前是否有任务在跑
+     */
+    public boolean interrupt(String sessionId) {
+        if (sessionId == null || sessionId.isBlank()) return false;
+        boolean wasRunning = asyncTurns.isRunning(sessionId);
+        asyncTurns.interrupt(sessionId);
+        queue.pause(sessionId);
+        return wasRunning;
+    }
+
+    /**
+     * 用户显式"继续发送"：解除暂停，并（若当前没有在跑的轮次）把队列跑起来。
+     *
+     * <p>为什么不能只解除暂停：暂停多半发生在"一轮刚被中止"之后，那时没有任何线程
+     * 会去取队头 —— 不主动踢一脚，队列会安静地躺着直到用户再发消息。
+     *
+     * @return 恢复后排队条数（0 = 没有待续的）
+     */
+    public int resumeQueue(AccountContext account, String sessionId, boolean hitl) {
+        if (sessionId == null || sessionId.isBlank()) return 0;
+        queue.resume(sessionId);
+        int n = queue.size(sessionId);
+        if (n == 0) return 0;
+        // 借一次异步提交把 drain 跑起来：body 什么都不做，真正的活在 afterTurn 里。
+        // 这样它仍然走同一把会话闸，和其它轮次互斥。
+        asyncTurns.submit(account.accountId(), sessionId, ctx -> Boolean.TRUE,
+            null, null, () -> drainSameThread(account, sessionId, hitl));
+        return n;
+    }
+
+    /** 队列是不是被暂停了（观测/测试用）。 */
+    public boolean isQueuePaused(String sessionId) {
+        return queue.isPaused(sessionId);
+    }
+
     /** 排队条数（观测/测试用）。 */
     public int queuedCount(String sessionId) {
         return queue.size(sessionId);

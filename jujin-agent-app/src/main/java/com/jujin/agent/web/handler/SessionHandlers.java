@@ -82,24 +82,54 @@ public final class SessionHandlers {
      * 所以返回 202 + `requested:true`，真实结束由事件流里的 `turn_state → IDLE` 体现。
      */
     public static final class Interrupt implements RouteHandler {
-        private final com.jujin.agent.harness.loop.AsyncTurns asyncTurns;
+        private final com.jujin.agent.harness.loop.TurnFactory turns;
 
         @Inject
-        public Interrupt(com.jujin.agent.harness.loop.AsyncTurns asyncTurns) {
-            this.asyncTurns = asyncTurns;
+        public Interrupt(com.jujin.agent.harness.loop.TurnFactory turns) {
+            this.turns = turns;
         }
 
         @Override
         public void handle(HttpContext ctx) throws Exception {
             String sessionId = pathVar(ctx, "id");
             if (sessionId == null || sessionId.isBlank()) throw badRequest("缺少会话 id");
-            boolean running = asyncTurns.isRunning(sessionId);
-            asyncTurns.interrupt(sessionId);
+            // 停止 = 中止这一轮 + **暂停队列**（排队的消息不丢，但不自动续跑）
+            boolean running = turns.interrupt(sessionId);
             ctx.sendJson(202, Map.of(
                 "sessionId", sessionId,
                 "requested", true,
                 // 说清"当时有没有在跑"：没在跑时中止无意义，客户端不该等
-                "wasRunning", running));
+                "wasRunning", running,
+                "queuePaused", true));
+        }
+    }
+
+    /**
+     * `POST /api/sessions/{id}/continue` —— **显式继续发送**（解除 Stop 造成的队列暂停）。
+     *
+     * <p>为什么需要单独一条：Stop 之后队列是暂停的，而"再发一条消息"不应该静默把
+     * 用户按下的停止撤销掉。继续必须是一个明确动作，否则"我停了它怎么又跑起来了"。
+     */
+    public static final class ContinueQueue implements RouteHandler {
+        private final com.jujin.agent.harness.loop.TurnFactory turns;
+        private final com.jujin.agent.data.AccountStore accounts;
+
+        @Inject
+        public ContinueQueue(com.jujin.agent.harness.loop.TurnFactory turns,
+                             @Inject com.jujin.agent.data.AccountStore accounts) {
+            this.turns = turns;
+            this.accounts = accounts;
+        }
+
+        @Override
+        public void handle(HttpContext ctx) throws Exception {
+            String sessionId = pathVar(ctx, "id");
+            if (sessionId == null || sessionId.isBlank()) throw badRequest("缺少会话 id");
+            int queued = turns.resumeQueue(accounts.current(), sessionId, false);
+            ctx.sendJson(202, Map.of(
+                "sessionId", sessionId,
+                "resumed", true,
+                "queued", queued));
         }
     }
 

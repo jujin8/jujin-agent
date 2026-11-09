@@ -34,6 +34,16 @@ public final class TurnQueue {
     private final Map<String, Deque<Item>> queues = new ConcurrentHashMap<>();
 
     /**
+     * 被暂停的会话 —— **Stop 之后队列不再自动续跑**。
+     *
+     * <p>为什么不能"停止即清空"：用户按停止常常只是"先看看/改个条件"，排队的那几条
+     * 还是想要的。也不能"停止后新消息自动放行旧队列"：那等于把用户明确按下的停止
+     * 悄悄撤销掉（cindy 的注释写得很直白：不许新输入静默释放旧队列）。
+     * 所以暂停只能由**显式的继续动作**解除。
+     */
+    private final java.util.Set<String> paused = ConcurrentHashMap.newKeySet();
+
+    /**
      * 入队。
      *
      * @return 队列位置（1 = 下一个就跑）；{@code -1} 表示队列已满
@@ -55,8 +65,23 @@ public final class TurnQueue {
         }
     }
 
-    /** 取队头；空队列返回 null。 */
+    /** 暂停该会话的队列（Stop 时调用）。幂等。 */
+    public void pause(String sessionId) {
+        if (sessionId != null) paused.add(sessionId);
+    }
+
+    /** 恢复（用户显式"继续发送"时调用）。幂等。 */
+    public void resume(String sessionId) {
+        if (sessionId != null) paused.remove(sessionId);
+    }
+
+    public boolean isPaused(String sessionId) {
+        return sessionId != null && paused.contains(sessionId);
+    }
+
+    /** 取队头；空队列或**已暂停**时返回 null（暂停期间队列不动）。 */
     public Item poll(String sessionId) {
+        if (isPaused(sessionId)) return null;
         var q = queues.get(sessionId);
         if (q == null) return null;
         synchronized (q) {

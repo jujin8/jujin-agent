@@ -306,6 +306,9 @@
     "/api/sessions/{id}/approvals": {
       "post": {"operationId": "Approvals", "responses": {"200": {"description": "OK"}}, "x-handler": "Approvals"}
     },
+    "/api/sessions/{id}/continue": {
+      "post": {"operationId": "ContinueQueue", "responses": {"200": {"description": "OK"}}, "x-handler": "ContinueQueue"}
+    },
     "/api/sessions/{id}/events": {
       "get": {"operationId": "Events", "responses": {"200": {"description": "OK"}}, "x-handler": "Events"}
     },
