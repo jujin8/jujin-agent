@@ -10,7 +10,7 @@
 | 项 | 值 |
 |---|---|
 | 模块数 | 8（`runtime / data / quant / analyst / abilities / harness / app / cli`） |
-| 测试 | **1192 个，`mvn -o verify` BUILD SUCCESS**（四道构建护栏） |
+| 测试 | **1096 个，`mvn -o verify` BUILD SUCCESS**（四道构建护栏） |
 | 架构断言 | `scripts/check-retired.sh`（退场符号 + 模块依赖方向）、`scripts/check-deps.sh`（pom 声明 ↔ 实际引用）、`scripts/check-packages.sh`（quant 包依赖 DAG）——都绑在 `verify` |
 | 成品 jar | `jujin-agent-app/target/jujin-agent.jar` 19.1 MB；TUI `jujin-agent-cli-0.1.12.jar` 1.7 MB |
 
@@ -580,10 +580,51 @@ JUL 配置在**类初始化**（第一次取 logger）时就已读完，于是�
 `SessionCompactionTest` 三例钉住：只删增量、压缩后仍能追加、小会话不重写。
 已反向验证（把过滤器反过来 → 立刻红）。
 
+**两段式事件出口（已完成，2026-11-10）**
+
+问题：`finished` 由 `AgentLoop` 里**三条 return 各补一句** `emit(...)`。这种写法两个方向都会坏，
+而且**都不报错**：
+
+- **漏发** —— 异常从三条 return 之外穿出去（工具抛 `Error`、`registry.specs()` 失败、取字段 NPE），
+  事件流就是 `turn_started` 之后什么都没有。按 `finished` 收摊的客户端**永远等下去**，
+  服务端日志一切正常。
+- **重发** —— 多一条 early return 就多一次 `finished`，客户端按第一个收摊，后面的正文全丢。
+
+根子是**"这一轮结束了"没有单一归属**。所以把它变成对象：
+
+| 层 | 谁 | 落点 |
+|---|---|---|
+| 会话级 | 受理 / 忙时拒绝 / 排队 / 暂停 | `TurnRunner` + `TurnQueue`（早就收口，**没有重建**） |
+| 轮次级 | 一整轮的事件，最后一件事是 `finished` | **`RunSink`**（新） |
+
+- `RunSink` 内部只有一个 `AtomicBoolean`：`emit` 遇到 `Finished` 走 `finish()`，
+  第二次必然被挡下（**丢弃 + WARN**，不抛 —— 它跑在执行路径上，抛等于把"已经报过"变成又一个失败）
+- `AgentLoop.run` 的 `finally` 调 `ensureClosed(ABORTED, …)`：正常路径早就发过了，
+  走到这里还开着就说明异常穿了出去，必须补一条
+- 计数用一个小 holder 带出循环，兜底那条能说清"跑了几轮、调了几次工具"，不报 0 糊过去
+- 新增 `StopReason.ABORTED`：被掀翻**不等于** `MODEL_DONE`（客户端会显示"做完了"），
+  也不等于 `MODEL_ERROR`（指向错的排查方向）
+- `SessionEventNormalizer` 新增 `MISSING_FINISHED`：开了轮没收到 `finished` 就是违规
+  —— 把"恰好一次"变成可断言的，而不只靠代码写好
+
+**漏发判定要延迟**：真实顺序是 `finished` 在前、`turn_state` 在后，但两个线程各写各的，
+卡死顺序会把正常收尾误报成漏发。所以收到终态 `turn_state` 时先挂起（`pendingMissing`），
+**等下一轮开始或流结束**还没有 `finished` 才算漏。没开过循环的轮（`NO_TOOLS`/`NO_MODEL`
+提前返回，压根没有 `turn_started`）不算漏发。
+
+验证：`RunSinkTest` 6 例（恰好一次 / 并发收尾 / 兜底 / 下游故障不外溢）、
+`AgentLoopFinishedOnceTest` 6 例（正常 / 模型 Exception / 模型 `Error` / 工具 `Error` /
+触顶 / 观察者故障）、规整器 +5 例。两处各做反向验证（去掉兜底 → 2 红；去掉去重 → 5 红）。
+`TurnRunnerEventFlowTest` 的真跑流（成功/失败/挂起）在加入 `MISSING_FINISHED` 后仍零违规。
+
+**未做**：按 Stop 让在飞的一轮以 `ABORTED` 收尾。现在 Stop 只暂停队列、置取消标记，
+`AgentLoop` 不在轮间查它 —— 要在循环里加协作式中断点（并且没法打断在飞的那次模型调用），
+语义比这个出口本身复杂，单列。
+
 **下一步候选（按价值）**
 1. ~~会话跨轮记忆~~ ✅ 已完成（见下）；上下文压缩仍待做
 2. ~~事件契约分组 + 规整器~~ ✅ 已完成（见下）
-3. 两段式事件出口（HostSink/RunSink + "finished 恰好一次"）
+3. ~~两段式事件出口（HostSink/RunSink + "finished 恰好一次"）~~ ✅ 已完成（见下）
 4. ~~断线重放缺口检测~~ ✅ 已完成：保留策略只删 `model_delta`，语义事件不删 ⇒ 不存在缺口
 5. ~~启动恢复~~ 部分：`RUNNING→INTERRUPTED` 派生已做，`TurnQueue` 也有了；
    队列**跨重启持久化**仍未做（重启丢队列，用户看到"没发出去"而不是"永远排队中"）
@@ -618,6 +659,11 @@ MountSource/LSP/workspace/ACP（与股票分析无关）。
 ## 3. 必须记住的约束
 
 1. **每项做完跑 `mvn verify` 全量**，别只跑单模块。三道护栏是这批重构唯一的兜底。
+   ⚠️ **统计测试数不要数 `*/target/surefire-reports/*.txt`** —— 报告跨次累积，
+   改包名（`quant.FactorMathTest` → `quant.factor.FactorMathTest`）或删类之后
+   旧报告赖着不走，会虚报几十个测试和偶发 error。要准数就 `mvn clean verify`，
+   或者 `git clone` 一份干净树跑（2026-11-10 就因此把 1096 误报成 1209，且混进
+   一个 11-06 的残留 `MarketDailyStoreDegradationTest`，报 3 个 error）。
 2. **审批策略**：无人值守用 `unattended`（WRITE 拒绝、绝不 ASK——没人回答会把这一轮永远挂住）；交互式靠客户端传 `hitl:true` 才收紧，不传则全放行（保住没有审批界面的 Web）。
 3. **事件顺序不对称**：`AgentLoop` 先发 `finished`，`TurnRunner` 之后才写 `turn_state`。**停止订阅要以 `turn_state` 终态（IDLE / AWAITING_USER）为准**，`finished` 只作兜底——否则会漏掉挂起信息（踩过）。
 4. `TimingGate`(75/60/45，下单门控) 与 `StrategyParams.TimingPolicy`(65/50/40，仓位槽位) 是**两个不同机制**，数值不一致不是 bug。

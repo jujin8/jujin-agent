@@ -1,0 +1,308 @@
+package com.jujin.agent.runtime;
+
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.function.Consumer;
+
+/**
+ * Agent 循环 —— **控制流从代码搬进模型**的那一处。
+ *
+ * <p>它只做四件事，一件都不多做：
+ * <ol>
+ *   <li>把历史 + 可用工具交给模型，拿到"下一步"</li>
+ *   <li>模型要调工具 → 调 {@link ToolRegistry} → 把结果原样回灌（带 {@code toolCallId} 对齐）</li>
+ *   <li>模型给最终文本且不再要工具 → 结束</li>
+ *   <li>触到轮数上限 / 模型报错 → **显式终止**，不留"默默结束"</li>
+ * </ol>
+ *
+ * <p><b>与旧形态的根本区别</b>：这里没有任何"如果用户问 X 就做 Y"的分支。要做什么
+ * 由模型在每一轮决定；本类只保证协议正确（对齐、回灌、上限、可观察）。
+ *
+ * <p><b>三条刻意的设计</b>：
+ * <ul>
+ *   <li><b>工具失败不回灌噪声、也不上抛</b>：失败以"工具结果"的形式回灌给模型
+ *       （含错误原文与可用工具名单），让它自己换策略 —— 上抛异常会把一次可恢复的
+ *       工具错误变成整轮对话失败。</li>
+ *   <li><b>轮数上限是硬停止</b>：模型可能自问自答到天荒地老，上限是成本闸门。</li>
+ *   <li><b>事件流可与决策解耦</b>：{@link Consumer} 可为 no-op，trace/TUI 各自订阅。</li>
+ * </ul>
+ */
+public final class AgentLoop {
+
+    /** 审批策略（默认全放行；本地单用户场景）。 */
+    private final ApprovalPolicy approvals;
+
+    private static final Logger LOG = LoggerFactory.getLogger(AgentLoop.class);
+
+    /** 默认轮数上限（唯一来源：{@link AgentBudget#CHAT}）。 */
+    public static final int DEFAULT_MAX_TURNS = AgentBudget.CHAT.maxTurns();
+
+    /** 单轮工具调用上限（唯一来源：{@link AgentBudget#CHAT}）。 */
+    public static final int DEFAULT_MAX_TOOL_CALLS_PER_TURN = AgentBudget.CHAT.maxToolCallsPerTurn();
+
+    /**
+     * 单条工具结果进 transcript 的**字符上限**。
+     *
+     * <p>为什么必须有：工具结果会原样进对话上下文。行情/回测/财报这类工具一次返回
+     * 几十万字符很正常，一条就能把上下文窗口吃穿 —— 而且失败方式很隐蔽：
+     * 模型不是报错，而是开始"忘掉"前面的指令。
+     *
+     * <p>为什么是截断而不是抛错：截断后模型知道数据不完整（标记里写明了原始长度），
+     * 可以自己缩小范围重查；抛错则等于让一次成功的工具调用变成失败。
+     *
+     * <p>与单轮工具**个数**上限正交：那个防"一轮调一百个工具"，这个防"一个工具返回一本书"。
+     */
+    public static final int MAX_TOOL_RESULT_CHARS = 8_000;
+
+    private final int maxTurns;
+    private final int maxToolCallsPerTurn;
+    private final Consumer<AgentEvent> sink;
+
+    public AgentLoop() {
+        this(DEFAULT_MAX_TURNS, DEFAULT_MAX_TOOL_CALLS_PER_TURN, e -> { });
+    }
+
+    /** 带审批策略：ASK 的工具不执行，把"需用户确认"回灌给模型。 */
+    public AgentLoop(ApprovalPolicy approvals) {
+        this(DEFAULT_MAX_TURNS, DEFAULT_MAX_TOOL_CALLS_PER_TURN, e -> { }, approvals);
+    }
+
+    public AgentLoop(int maxTurns, int maxToolCallsPerTurn, Consumer<AgentEvent> sink) {
+        this(maxTurns, maxToolCallsPerTurn, sink, ApprovalPolicy.permissive());
+    }
+
+    public AgentLoop(int maxTurns, int maxToolCallsPerTurn, Consumer<AgentEvent> sink,
+                     ApprovalPolicy approvals) {
+        if (maxTurns < 1) throw new IllegalArgumentException("maxTurns 必须 ≥ 1");
+        if (maxToolCallsPerTurn < 1) throw new IllegalArgumentException("maxToolCallsPerTurn 必须 ≥ 1");
+        this.maxTurns = maxTurns;
+        this.maxToolCallsPerTurn = maxToolCallsPerTurn;
+        this.sink = sink == null ? e -> { } : sink;
+        this.approvals = approvals == null ? ApprovalPolicy.permissive() : approvals;
+    }
+
+    /**
+     * 一次运行的完整结果（trace 与评估都以它为准）。
+     *
+     * @param approvalsAsked 被审批闸拦成"需确认"的**工具名**（去重、按首次出现顺序）。
+     *        客户端要弹"要允许 X 吗"，就必须知道 X 是什么 —— 只给个 {@code awaiting}
+     *        布尔值，界面只能显示"在等你"，用户不知道该允许什么。
+     */
+    public record Outcome(String finalText, StopReason stop, int turns, int toolCalls,
+                          int toolFailures, List<AgentMessage> transcript, String error,
+                          int approvalsRequested, List<String> approvalsAsked) {
+
+        /** 是否正常结束（模型主动收尾）。 */
+        public boolean normal() {
+            return stop == StopReason.MODEL_DONE;
+        }
+
+        /**
+         * 本轮是否"停在等用户答复"。
+         *
+         * <p>不做文案匹配（`transcript` 里找"需用户确认"这类判断）——
+         * 文案一改就静默失效，而失效的表现是"该等的没等"，用户下一轮答复接不上。
+         * 用计数是因为它是**决策事实**，由 {@link ApprovalPolicy} 给出。
+         */
+        public boolean awaitingApproval() {
+            return approvalsRequested > 0;
+        }
+    }
+
+    /**
+     * 跑一次完整的 agent 回合。
+     *
+     * @param model   模型端口（领域侧适配 {@code LlmClient}）
+     * @param tools 可用工具（声明与执行同源）
+     * @param userInput 用户这一轮的输入
+     */
+    public Outcome run(AgentModel model, ToolRegistry registry, String userInput) {
+        return run(model, registry, List.of(), userInput);
+    }
+
+    /**
+     * 带**跨轮历史**的一轮。
+     *
+     * <p>{@code history} 是本轮之前的多轮消息（用户/助手，不含本轮输入）；本轮输入由本方法追加。
+     * 只回灌对话正文，不回灌工具调用与结果 —— 那是上一轮的执行细节，回放既费上下文
+     * 又会让模型把旧结论当成新观察。需要"记得查过什么"时，让它重查（有缓存，很便宜）。
+     *
+     * @param history 本轮之前的历史（可为空）
+     * @param userInput 本轮用户输入
+     */
+    public Outcome run(AgentModel model, ToolRegistry registry,
+                       List<AgentMessage> history, String userInput) {
+        // **本轮唯一的出口** —— finished 恰好一次由它保证，不靠循环里记得补
+        var run = RunSink.of(sink);
+        var counts = new Counts();
+        try {
+            return runTurns(run, counts, model, registry, history, userInput);
+        } finally {
+            // 三条 return 之外的异常（工具抛 Error、specs() 失败、取字段 NPE…）也必须收尾：
+            // 漏一条 finished，按它收摊的客户端就永远等下去，而且服务端日志一切正常
+            run.ensureClosed(StopReason.ABORTED,
+                counts.turns, counts.toolCalls, counts.toolFailures);
+        }
+    }
+
+    /** 计数 —— 为了让兜底那条 finished 说得清跑了几轮、调了几次工具。 */
+    private static final class Counts {
+        int turns;
+        int toolCalls;
+        int toolFailures;
+    }
+
+    /**
+     * 循环本体。
+     *
+     * <p>它的每一条出口都在 {@link RunSink} 上，而 {@link #run} 的 {@code finally} 兜住
+     * "没有出口"的情况 —— 于是"这一轮结束了"只有一处能说，也只有一处会说。
+     */
+    private Outcome runTurns(RunSink run, Counts counts, AgentModel model, ToolRegistry registry,
+                             List<AgentMessage> history, String userInput) {
+        var transcript = new ArrayList<AgentMessage>(
+            history == null ? List.of() : history);
+        transcript.add(AgentMessage.user(userInput));
+        var specs = registry.specs();
+
+        int approvalsRequested = 0;
+        // 被问的工具名（去重、保序）—— 客户端要靠它说清"要允许什么"
+        java.util.Set<String> approvalsAsked = new java.util.LinkedHashSet<>();
+        String finalText = null;
+        StopReason stop = StopReason.MAX_TURNS;
+
+        for (int turn = 1; turn <= maxTurns; turn++) {
+            counts.turns = turn;
+            run.emit(new AgentEvent.TurnStarted(turn));
+
+            AgentTurn response;
+            try {
+                response = model.next(List.copyOf(transcript), specs);
+            } catch (Exception e) {
+                LOG.warn("[agent] 模型调用失败（第 {} 轮）: {}", turn, e.toString());
+                run.emit(new AgentEvent.Finished(StopReason.MODEL_ERROR, turn,
+                    counts.toolCalls, counts.toolFailures));
+                return new Outcome(null, StopReason.MODEL_ERROR, turn - 1,
+                    counts.toolCalls, counts.toolFailures,
+                    List.copyOf(transcript), e.getMessage(), approvalsRequested,
+                    List.copyOf(approvalsAsked));
+            }
+
+            var calls = response.toolCalls();
+            boolean hasText = response.text() != null && !response.text().isBlank();
+            run.emit(new AgentEvent.ModelResponded(turn, calls.size(), hasText));
+
+            // 落进历史：assistant 消息**必须带上本轮的 tool_calls**（协议要求），
+            // 否则后续 tool 结果没有前驱，下一次请求会被上游判非法。
+            if (hasText || !calls.isEmpty()) {
+                transcript.add(AgentMessage.assistant(response.text(), calls));
+            }
+            if (hasText) {
+                finalText = response.text();
+            }
+
+            if (calls.isEmpty()) {
+                // 不再要工具 → 正常收尾
+                stop = StopReason.MODEL_DONE;
+                run.emit(new AgentEvent.Finished(stop, turn,
+                    counts.toolCalls, counts.toolFailures));
+                return new Outcome(finalText, stop, turn, counts.toolCalls, counts.toolFailures,
+                    List.copyOf(transcript), null, approvalsRequested,
+                    List.copyOf(approvalsAsked));
+            }
+
+            if (calls.size() > maxToolCallsPerTurn) {
+                // 不是静默截断：把超限事实作为工具结果回灌，让模型自己收敛
+                LOG.warn("[agent] 第 {} 轮要求 {} 个工具调用，超上限 {}，回灌提示",
+                    turn, calls.size(), maxToolCallsPerTurn);
+                for (var c : calls) {
+                    transcript.add(AgentMessage.tool(c.id(), c.name(),
+                        "REFUSED: 单轮工具调用超过上限 " + maxToolCallsPerTurn
+                            + "（本次要求 " + calls.size() + " 个）——请拆成多轮，优先调最必要的"));
+                }
+                continue;
+            }
+
+            for (var call : calls) {
+                run.emit(new AgentEvent.ToolStarted(turn, call.id(), call.name()));
+                long t0 = System.currentTimeMillis();
+                String result;
+                boolean ok = true;
+                String error = null;
+                try {
+                    // 审批闸在**执行之前** —— 被问/被拒的工具绝不产生副作用。
+                    // 但**未知工具名不走审批闸**：名字拼错的正解是回"未知工具 + 可用名单"
+                    // 让模型自助纠正，而不是回"权限不足" —— 后者会把它导向错的修法。
+                    var tool = registry.get(call.name());
+                    var decision = tool == null
+                        ? ApprovalPolicy.Decision.ALLOW
+                        : approvals.decide(tool);
+                    if (decision == ApprovalPolicy.Decision.DENY) {
+                        ok = false;
+                        error = "策略拒绝：" + call.name() + "（副作用等级 "
+                            + (tool == null ? "未知" : tool.sensitivity()) + "）";
+                        result = error + " —— 该操作在当前策略下不被允许，请换只读方式或告知用户";
+                    } else if (decision == ApprovalPolicy.Decision.ASK) {
+                        ok = false;
+                        approvalsRequested++;
+                        approvalsAsked.add(call.name());
+                        error = "需用户确认：" + call.name();
+                        // 回灌"未执行"而不是执行后再说 —— 说清状态，模型才不会以为已经做了
+                        result = "该操作需要用户确认后才能执行，**本次未执行**（" + call.name()
+                            + "）。请向用户说明将要做什么并等待答复；不要假设已经完成。";
+                    } else {
+                        result = registry.invoke(call.name(), call.args());
+                    }
+                } catch (UnknownToolException e) {
+                    // 带回可用名单 —— 模型能立刻改正，而不是重试同一个错名字
+                    ok = false;
+                    error = e.getMessage();
+                    result = e.getMessage();
+                } catch (ToolRegistry.MissingToolArgsException e) {
+                    ok = false;
+                    error = e.getMessage();
+                    result = e.getMessage();
+                } catch (RuntimeException e) {
+                    ok = false;
+                    error = e.getMessage();
+                    // 工具自身失败：原文回灌，不伪装成"未知工具"，也不上抛
+                    result = e.getMessage() == null ? (call.name() + " 执行失败") : e.getMessage();
+                }
+                long elapsed = System.currentTimeMillis() - t0;
+                counts.toolCalls++;
+                if (!ok) counts.toolFailures++;
+                run.emit(new AgentEvent.ToolFinished(turn, call.id(), call.name(), ok, elapsed,
+                    error));
+                transcript.add(AgentMessage.tool(call.id(), call.name(), clip(result)));
+            }
+        }
+
+        // 触顶：显式终止 + 说明，绝不返回"看起来正常"的空结果
+        LOG.warn("[agent] 触到轮数上限 {}，强制终止（已调 {} 次工具，失败 {} 次）",
+            maxTurns, counts.toolCalls, counts.toolFailures);
+        run.emit(new AgentEvent.Finished(StopReason.MAX_TURNS, maxTurns,
+            counts.toolCalls, counts.toolFailures));
+        return new Outcome(finalText, StopReason.MAX_TURNS, maxTurns,
+            counts.toolCalls, counts.toolFailures,
+            List.copyOf(transcript),
+            "达到轮数上限 " + maxTurns + "，任务未收尾（已调工具 " + counts.toolCalls + " 次）",
+            approvalsRequested, List.copyOf(approvalsAsked));
+    }
+
+    /**
+     * 工具结果截断 —— 保留头部并**显式告知模型**被截断。
+     *
+     * <p>标记文案是给模型看的行为指令（"需要更多就缩小范围重查"），不是给人看的日志。
+     */
+    static String clip(String result) {
+        if (result == null) return "";
+        if (result.length() <= MAX_TOOL_RESULT_CHARS) return result;
+        return result.substring(0, MAX_TOOL_RESULT_CHARS)
+            + "\n\n[... 输出已截断：原始 " + result.length() + " 字符，这里只保留前 "
+            + MAX_TOOL_RESULT_CHARS + " 字符。需要更多请缩小范围（更短的区间 / 更少的代码）"
+            + "分次查询，不要假设未显示的部分为空]";
+    }
+}
