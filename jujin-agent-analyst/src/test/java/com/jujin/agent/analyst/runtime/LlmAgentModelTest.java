@@ -1,0 +1,188 @@
+package com.jujin.agent.analyst.runtime;
+
+import com.jujin.agent.analyst.LlmClient;
+import com.jujin.agent.runtime.AgentMessage;
+import com.jujin.agent.runtime.AgentTurn;
+import com.jujin.agent.runtime.ToolSpec;
+import com.jujin.freeway.commons.json.JsonObject;
+import com.jujin.freeway.commons.json.JsonUtils;
+import org.junit.jupiter.api.Test;
+
+import java.io.IOException;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+/**
+ * 适配器的协议翻译 —— 不需要网络。
+ *
+ * <p>这里钉的是"循环搬到上层后最容易漏"的两处：assistant 必须带 `tool_calls`、
+ * `tool_call_id` 必须原样带回。两者错了都会表现为上游 400，而不是本地异常。
+ */
+class LlmAgentModelTest {
+
+    /** 假客户端：记录收到的 messages/tools，回放预设响应。 */
+    private static class FakeClient implements LlmClient {
+        private final List<List<Map<String, Object>>> seenMessages = new ArrayList<>();
+        private final List<List<Tool>> seenTools = new ArrayList<>();
+        private JsonObject response = JsonUtils.parseObject("{}");
+
+        FakeClient reply(String json) { this.response = JsonUtils.parseObject(json); return this; }
+
+        @Override public JsonObject chatStructured(String s, String u) { return response; }
+
+
+        @Override public JsonObject chatTurn(List<Map<String, Object>> messages, List<Tool> tools) {
+            seenMessages.add(List.copyOf(messages));
+            seenTools.add(tools == null ? List.of() : List.copyOf(tools));
+            return response;
+        }
+    }
+
+    private static ToolSpec spec(String name) {
+        return new ToolSpec(name, name + " 用途", null, com.jujin.agent.runtime.Sensitivity.READ,
+            Map.of("type", "object"));
+    }
+
+    @Test
+    void systemPromptIsInjectedFirst_andOnlyOnce() throws Exception {
+        var client = new FakeClient().reply("{\"content\":\"hi\"}");
+        var model = new LlmAgentModel(client, "你是投资助手");
+
+        model.next(List.of(AgentMessage.user("你好")), List.of(spec("a")));
+
+        var msgs = client.seenMessages.get(0);
+        assertEquals(2, msgs.size());
+        assertEquals("system", msgs.get(0).get("role"));
+        assertEquals("你是投资助手", msgs.get(0).get("content"));
+        assertEquals("user", msgs.get(1).get("role"));
+    }
+
+    /** 空 system prompt 不产生空 system 消息（避免污染前缀缓存）。 */
+    @Test
+    void blankSystemPrompt_isOmitted() throws Exception {
+        var client = new FakeClient();
+        new LlmAgentModel(client, "  ").next(List.of(AgentMessage.user("x")), List.of());
+        assertEquals(1, client.seenMessages.get(0).size());
+    }
+
+    /**
+     * **核心用例**：assistant 必须带 `tool_calls`，tool 结果必须带 `tool_call_id`
+     * —— 否则上游判"tool message without preceding tool_calls"。
+     */
+    @Test
+    void assistantCarriesToolCalls_toolCarriesCallId() throws Exception {
+        var client = new FakeClient().reply("{\"content\":\"done\"}");
+        var model = new LlmAgentModel(client, "sys");
+
+        var call = new AgentTurn.ToolCall("call_1", "search_news", Map.of("q", "茅台"));
+        var history = List.of(
+            AgentMessage.user("查一下"),
+            AgentMessage.assistant(null, List.of(call)),
+            AgentMessage.tool("call_1", "search_news", "10 条结果"));
+
+        model.next(history, List.of(spec("search_news")));
+
+        var msgs = client.seenMessages.get(0);
+        // system + user + assistant + tool
+        assertEquals(4, msgs.size());
+
+        var asst = msgs.get(2);
+        assertEquals("assistant", asst.get("role"));
+        assertTrue(asst.containsKey("tool_calls"), "assistant 必须带 tool_calls");
+        var tcs = (List<?>) asst.get("tool_calls");
+        assertEquals(1, tcs.size());
+        var tc = (Map<?, ?>) tcs.get(0);
+        assertEquals("call_1", tc.get("id"));
+        assertEquals("function", tc.get("type"));
+        assertEquals("search_news", ((Map<?, ?>) tc.get("function")).get("name"));
+        assertEquals("{\"q\":\"茅台\"}", ((Map<?, ?>) tc.get("function")).get("arguments"));
+
+        var tool = msgs.get(3);
+        assertEquals("tool", tool.get("role"));
+        assertEquals("call_1", tool.get("tool_call_id"), "必须原样带回");
+        assertEquals("10 条结果", tool.get("content"));
+    }
+
+    /** 工具声明要完整翻译成 function 形式（含 parameters）。 */
+    @Test
+    void toolSpecsAreTranslated() throws Exception {
+        var client = new FakeClient();
+        var spec = new ToolSpec("get_quote", "查行情", null,
+            com.jujin.agent.runtime.Sensitivity.READ,
+            Map.of("type", "object", "properties", Map.of("code", Map.of("type", "string"))));
+
+        new LlmAgentModel(client, "s").next(List.of(AgentMessage.user("x")), List.of(spec));
+
+        var tools = client.seenTools.get(0);
+        assertEquals(1, tools.size());
+        assertEquals("get_quote", tools.get(0).name());
+        assertEquals("查行情", tools.get(0).description());
+        assertNotNull(tools.get(0).parameters().get("properties"));
+    }
+
+    /** 有 tool_calls 时返回 AgentTurn.calls；文本与调用可以同时存在。 */
+    @Test
+    void responseWithToolCalls_becomesAgentTurnCalls() throws Exception {
+        var client = new FakeClient().reply("""
+            {"content":"我先查一下",
+             "tool_calls":[{"id":"c1","type":"function",
+                            "function":{"name":"search_news","arguments":"{\\"q\\":\\"茅台\\"}"}}]}
+            """);
+
+        var turn = new LlmAgentModel(client, "s")
+            .next(List.of(AgentMessage.user("x")), List.of(spec("search_news")));
+
+        assertTrue(turn.hasToolCalls());
+        assertEquals(1, turn.toolCalls().size());
+        assertEquals("c1", turn.toolCalls().get(0).id());
+        assertEquals("search_news", turn.toolCalls().get(0).name());
+        assertEquals("茅台", turn.toolCalls().get(0).args().get("q"));
+        assertEquals("我先查一下", turn.text(), "文本与调用可并存");
+    }
+
+    @Test
+    void responseWithoutToolCalls_becomesFinalText() throws Exception {
+        var client = new FakeClient().reply("{\"content\":\"直接回答\"}");
+        var turn = new LlmAgentModel(client, "s").next(List.of(AgentMessage.user("x")), List.of());
+        assertFalse(turn.hasToolCalls());
+        assertEquals("直接回答", turn.text());
+    }
+
+    /** 无名/无 function 的调用被跳过，不影响其它调用。 */
+    @Test
+    void namelessToolCall_isSkipped() throws Exception {
+        var client = new FakeClient().reply("""
+            {"tool_calls":[{"id":"bad"},{"id":"ok","function":{"name":"a","arguments":"{}"}}]}
+            """);
+        var turn = new LlmAgentModel(client, "s").next(List.of(AgentMessage.user("x")), List.of());
+        assertEquals(1, turn.toolCalls().size());
+        assertEquals("a", turn.toolCalls().get(0).name());
+    }
+
+    /** 参数 JSON 坏了 → args 为空 Map，但调用保留（让工具层报"缺参数"，而不是模型以为没调）。 */
+    @Test
+    void malformedArgs_keepsCallWithEmptyArgs() throws Exception {
+        var client = new FakeClient().reply("""
+            {"tool_calls":[{"id":"c1","function":{"name":"a","arguments":"{bad"}}]}
+            """);
+        var turn = new LlmAgentModel(client, "s").next(List.of(AgentMessage.user("x")), List.of());
+        assertEquals(1, turn.toolCalls().size());
+        assertTrue(turn.toolCalls().get(0).args().isEmpty());
+    }
+
+    @Test
+    void clientException_propagates() {
+        LlmClient client = new LlmClient() {
+            @Override public JsonObject chatStructured(String s, String u) { return JsonUtils.parseObject("{}"); }
+            @Override public JsonObject chatTurn(List<Map<String, Object>> m, List<Tool> t) throws IOException {
+                throw new IOException("连接超时");
+            }
+        };
+        var e = assertThrows(IOException.class,
+            () -> new LlmAgentModel(client, "s").next(List.of(AgentMessage.user("x")), List.of()));
+        assertEquals("连接超时", e.getMessage());
+    }
+}

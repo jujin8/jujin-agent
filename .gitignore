@@ -25,13 +25,17 @@ dependency-reduced-pom.xml
 # Reasonix tooling (developer-specific)
 .reasonix/
 reasonix.toml
-auto
+/auto
 /store/
 
 # runtime data (market data, temp files, PID)
-.tmp/
-market/
-runtime/
+# ⚠️ 必须锚定根目录：这些名字同时是 Java 包名（com.jujin.agent.runtime、
+# abilities.market、analyst.runtime）。不锚定时 `runtime/` 会连
+# jujin-agent-runtime/src/**/agent/runtime/ 一起忽略 —— 2026-11-10 发现
+# 整个 runtime 包 37 个文件从未入库，仓库对新克隆直接不可编译。
+/.tmp/
+/market/
+/runtime/
 
 # local agent skill dir (not project code)
 .agents/

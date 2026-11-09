@@ -1,0 +1,172 @@
+package com.jujin.agent.analyst.runtime;
+
+import com.jujin.agent.analyst.LlmClient;
+import com.jujin.agent.runtime.AgentMessage;
+import com.jujin.agent.runtime.AgentModel;
+import com.jujin.agent.runtime.AgentTurn;
+import com.jujin.agent.runtime.ToolSpec;
+import com.jujin.freeway.commons.json.JsonArray;
+import com.jujin.freeway.commons.json.JsonObject;
+
+import java.io.IOException;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+/**
+ * 把 {@link LlmClient} 适配成 {@link AgentModel} —— 循环在 agent 层，客户端只回答"这一轮要什么"。
+ *
+ * <p><b>本类只做协议翻译</b>，不做决策：
+ * <ul>
+ *   <li>{@link AgentMessage}（最小形态）→ OpenAI 兼容消息（system / user / assistant / tool）</li>
+ *   <li>工具声明 {@link ToolSpec} → {@code tools[].function}</li>
+ *   <li>原始响应 → {@link AgentTurn}（文本 + 工具调用）</li>
+ * </ul>
+ *
+ * <p><b>两处必须精确的地方</b>：
+ * <ol>
+ *   <li><b>assistant 消息必须带 {@code tool_calls}</b>：tool 结果没有前驱时，上游会判
+ *       "tool message without preceding tool_calls"。这是循环从客户端搬到上层后最容易漏的一处。</li>
+ *   <li><b>{@code tool_call_id} 必须原样带回</b>：并行多工具时它是唯一对齐凭据。</li>
+ * </ol>
+ *
+ * <p>系统提示词在这里注入（循环不管提示词）；每次 {@link #next} 都把它放在最前，
+ * 保证前缀稳定以便上游提示词缓存命中。
+ */
+public final class LlmAgentModel implements AgentModel {
+
+    /** 正文增量回调（流式）；null = 走非流式。 */
+    private final java.util.function.Consumer<String> onDelta;
+
+    private final LlmClient client;
+    private final String systemPrompt;
+
+    public LlmAgentModel(LlmClient client, String systemPrompt) {
+        this(client, systemPrompt, null);
+    }
+
+    /**
+     * @param onDelta 正文增量回调；传非 null 即启用流式
+     */
+    public LlmAgentModel(LlmClient client, String systemPrompt,
+                         java.util.function.Consumer<String> onDelta) {
+        this.client = client;
+        this.systemPrompt = systemPrompt == null ? "" : systemPrompt;
+        this.onDelta = onDelta;
+    }
+
+    /** 返回一个复用同一 client/prompt、但带增量回调的副本（流式开关）。 */
+    public LlmAgentModel withDelta(java.util.function.Consumer<String> onDelta) {
+        return new LlmAgentModel(client, systemPrompt, onDelta);
+    }
+
+    @Override
+    public AgentTurn next(List<AgentMessage> history, List<ToolSpec> tools) throws Exception {
+        var messages = new ArrayList<Map<String, Object>>(history.size() + 1);
+        if (!systemPrompt.isBlank()) {
+            messages.add(Map.of("role", "system", "content", systemPrompt));
+        }
+        for (var m : history) {
+            messages.add(toProviderMessage(m));
+        }
+        var toolDefs = tools == null ? List.<LlmClient.Tool>of() : tools.stream()
+            .map(s -> new LlmClient.Tool(s.name(), s.description(), s.parametersSchema()))
+            .toList();
+
+        if (onDelta != null) {
+            // **流式**：正文增量即时回调（外部据此推 token 级进度），工具调用由解析器归并
+            return client.chatTurnStream(messages, toolDefs, onDelta);
+        }
+
+        JsonObject resp = client.chatTurn(messages, toolDefs);
+        if (resp == null) return AgentTurn.finalText("");
+
+        String text = resp.getString("content");
+        var calls = extractToolCalls(resp);
+        if (calls.isEmpty()) return AgentTurn.finalText(text == null ? "" : text);
+        return new AgentTurn(calls, text);
+    }
+
+    // ── 协议翻译 ─────────────────────────────────────────────
+
+    /** {@link AgentMessage} → OpenAI 兼容消息。包内可见，便于单测直接验形状。 */
+    Map<String, Object> toProviderMessage(AgentMessage m) {
+        var out = new LinkedHashMap<String, Object>();
+        switch (m.role()) {
+            case USER -> {
+                out.put("role", "user");
+                out.put("content", nullSafe(m.text()));
+            }
+            case ASSISTANT -> {
+                out.put("role", "assistant");
+                // content 为 null 时也必须出现字段：带 tool_calls 的 assistant 消息，
+                // 部分上游要求 content 显式为 null 而非缺省
+                out.put("content", m.text());
+                if (!m.toolCalls().isEmpty()) {
+                    var arr = new ArrayList<Map<String, Object>>(m.toolCalls().size());
+                    for (var c : m.toolCalls()) {
+                        arr.add(Map.of(
+                            "id", c.id(),
+                            "type", "function",
+                            "function", Map.of(
+                                "name", c.name(),
+                                "arguments", stringifyArgs(c.args()))));
+                    }
+                    out.put("tool_calls", arr);
+                }
+            }
+            case TOOL -> {
+                out.put("role", "tool");
+                out.put("tool_call_id", m.toolCallId());
+                out.put("content", nullSafe(m.text()));
+            }
+        }
+        return out;
+    }
+
+    /** 从原始响应里取 tool_calls（保留 id/name/args）。 */
+    List<AgentTurn.ToolCall> extractToolCalls(JsonObject resp) {
+        var out = new ArrayList<AgentTurn.ToolCall>();
+        JsonArray arr = resp.getArray("tool_calls");
+        if (arr == null) return out;
+        for (int i = 0; i < arr.size(); i++) {
+            JsonObject tc = arr.getObject(i);
+            if (tc == null) continue;
+            JsonObject fn = tc.getObject("function");
+            if (fn == null) continue;
+            String name = fn.getString("name");
+            if (name == null || name.isBlank()) continue;
+            String id = tc.getString("id");
+            if (id == null || id.isBlank()) id = name + "#" + i;
+            out.add(new AgentTurn.ToolCall(id, name, parseArgs(fn.getString("arguments"))));
+        }
+        return List.copyOf(out);
+    }
+
+    @SuppressWarnings("unchecked")
+    Map<String, Object> parseArgs(String json) {
+        if (json == null || json.isBlank()) return Map.of();
+        try {
+            Object parsed = com.jujin.freeway.commons.json.JsonUtils.parse(json);
+            if (parsed instanceof JsonObject jo) return jo.toMap();
+            if (parsed instanceof Map<?, ?> m) return (Map<String, Object>) m;
+            return Map.of();
+        } catch (RuntimeException e) {
+            return Map.of();
+        }
+    }
+
+    String stringifyArgs(Map<String, Object> args) {
+        if (args == null || args.isEmpty()) return "{}";
+        try {
+            return com.jujin.freeway.commons.json.JsonUtils.stringify(args);
+        } catch (RuntimeException e) {
+            return "{}";
+        }
+    }
+
+    private static String nullSafe(String s) {
+        return s == null ? "" : s;
+    }
+}

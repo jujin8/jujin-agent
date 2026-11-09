@@ -1,0 +1,247 @@
+package com.jujin.agent.runtime;
+
+import org.junit.jupiter.api.Test;
+
+import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.Deque;
+import java.util.List;
+import java.util.Map;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+/**
+ * 循环语义的离线验证 —— 不需要网络、不需要真模型。
+ *
+ * <p>这一层能测，是因为循环只依赖 {@link AgentModel} 端口。每条用例对准一个
+ * "旧形态会静默出错"的点：对齐、回灌、上限、失败不吞。
+ */
+class AgentLoopTest {
+
+    /** 剧本模型：按预设顺序回放，并记录每次收到的历史长度（用于断言回灌）。 */
+    private static final class ScriptedModel implements AgentModel {
+        private final Deque<AgentTurn> script = new ArrayDeque<>();
+        private final List<List<AgentMessage>> seen = new ArrayList<>();
+        private final List<List<ToolSpec>> seenTools = new ArrayList<>();
+
+        ScriptedModel then(AgentTurn t) { script.add(t); return this; }
+
+        @Override public AgentTurn next(List<AgentMessage> history, List<ToolSpec> tools) {
+            seen.add(List.copyOf(history));
+            seenTools.add(List.copyOf(tools));
+            if (script.isEmpty()) return AgentTurn.finalText("（剧本用尽）");
+            return script.poll();
+        }
+    }
+
+    private static Tool echo(String name) {
+        return new Tool() {
+            @Override public String name() { return name; }
+            @Override public String description() { return name; }
+            @Override public Map<String, Object> parametersSchema() {
+                return Map.of("type", "object",
+                    "properties", Map.of("q", Map.of("type", "string")),
+                    "required", List.of("q"));
+            }
+            @Override public String invoke(Map<String, Object> args) { return name + ":" + args.get("q"); }
+        };
+    }
+
+    // ── 基本循环 ────────────────────────────────────────────
+
+    @Test
+    void noToolCall_finishesInOneTurn() {
+        var model = new ScriptedModel().then(AgentTurn.finalText("直接回答"));
+        var outcome = new AgentLoop().run(model, new ToolRegistry(), "你好");
+
+        assertTrue(outcome.normal());
+        assertEquals(StopReason.MODEL_DONE, outcome.stop());
+        assertEquals(1, outcome.turns());
+        assertEquals("直接回答", outcome.finalText());
+        assertEquals(0, outcome.toolCalls());
+    }
+
+    /** 链式：模型看完工具结果再决定下一个 —— 这就是"控制流在模型里"。 */
+    @Test
+    void toolResultsAreFedBack_andModelChainsNextStep() {
+        var reg = new ToolRegistry().register(echo("a")).register(echo("b"));
+        var model = new ScriptedModel()
+            .then(AgentTurn.calls(AgentTurn.call("c1", "a", Map.of("q", "1"))))
+            .then(AgentTurn.calls(AgentTurn.call("c2", "b", Map.of("q", "2"))))
+            .then(AgentTurn.finalText("综合结果"));
+
+        var outcome = new AgentLoop().run(model, reg, "任务");
+
+        assertTrue(outcome.normal());
+        assertEquals(3, outcome.turns());
+        assertEquals(2, outcome.toolCalls());
+        assertEquals("综合结果", outcome.finalText());
+
+        // 第三次调用模型时，历史里必须已经包含两条工具结果，且 toolCallId 对得上
+        var thirdHistory = model.seen.get(2);
+        var toolMsgs = thirdHistory.stream()
+            .filter(m -> m.role() == AgentMessage.Role.TOOL).toList();
+        assertEquals(2, toolMsgs.size());
+        assertEquals("c1", toolMsgs.get(0).toolCallId());
+        assertEquals("a:1", toolMsgs.get(0).text());
+        assertEquals("c2", toolMsgs.get(1).toolCallId());
+        assertEquals("b:2", toolMsgs.get(1).text());
+    }
+
+    /** 声明必须原样传给模型（顺序稳定，且与执行同源）。 */
+    @Test
+    void toolSpecsArePassedToModel() {
+        var reg = new ToolRegistry().register(echo("x")).register(echo("y"));
+        var model = new ScriptedModel().then(AgentTurn.finalText("ok"));
+        new AgentLoop().run(model, reg, "t");
+
+        assertEquals(List.of("x", "y"),
+            model.seenTools.get(0).stream().map(ToolSpec::name).toList());
+    }
+
+    // ── 失败处理：回灌而不是上抛 ─────────────────────────────
+
+    @Test
+    void unknownTool_errorWithAvailableNamesIsFedBack() {
+        var reg = new ToolRegistry().register(echo("searchNews"));
+        var model = new ScriptedModel()
+            .then(AgentTurn.calls(AgentTurn.call("c1", "searchNwes", Map.of("q", "x"))))
+            .then(AgentTurn.finalText("改用正确的工具"));
+
+        var outcome = new AgentLoop().run(model, reg, "t");
+
+        assertTrue(outcome.normal(), "未知工具不应终止对话");
+        assertEquals(1, outcome.toolFailures());
+
+        var fedBack = model.seen.get(1).stream()
+            .filter(m -> m.role() == AgentMessage.Role.TOOL).findFirst().orElseThrow();
+        assertTrue(fedBack.text().contains("Unknown ability"), fedBack.text());
+        assertTrue(fedBack.text().contains("searchNews"), "必须带可用名单: " + fedBack.text());
+    }
+
+    @Test
+    void missingArg_isFedBackNotThrown() {
+        var reg = new ToolRegistry().register(echo("needsQ"));
+        var model = new ScriptedModel()
+            .then(AgentTurn.calls(AgentTurn.call("c1", "needsQ", Map.of())))
+            .then(AgentTurn.finalText("补参数"));
+
+        var outcome = new AgentLoop().run(model, reg, "t");
+
+        assertTrue(outcome.normal());
+        assertEquals(1, outcome.toolFailures());
+        var fedBack = model.seen.get(1).stream()
+            .filter(m -> m.role() == AgentMessage.Role.TOOL).findFirst().orElseThrow();
+        assertTrue(fedBack.text().contains("缺少必填参数"), fedBack.text());
+    }
+
+    @Test
+    void abilityThrowing_isFedBackWithOriginalMessage() {
+        var reg = new ToolRegistry().register(new Tool() {
+            @Override public String name() { return "boom"; }
+            @Override public String description() { return "会炸"; }
+            @Override public Map<String, Object> parametersSchema() { return Map.of("type", "object"); }
+            @Override public String invoke(Map<String, Object> args) { throw new IllegalStateException("上游 503"); }
+        });
+        var model = new ScriptedModel()
+            .then(AgentTurn.calls(AgentTurn.call("c1", "boom", Map.of())))
+            .then(AgentTurn.finalText("换个办法"));
+
+        var outcome = new AgentLoop().run(model, reg, "t");
+
+        assertTrue(outcome.normal());
+        assertEquals(1, outcome.toolFailures());
+        var fedBack = model.seen.get(1).stream()
+            .filter(m -> m.role() == AgentMessage.Role.TOOL).findFirst().orElseThrow();
+        assertTrue(fedBack.text().contains("上游 503"), "必须保留原文: " + fedBack.text());
+    }
+
+    // ── 上限与终止：显式，不静默 ────────────────────────────
+
+    /** 模型无限自循环 → 硬停止，且结果里说清"没做完"。 */
+    @Test
+    void maxTurns_hardStopsAndSaysSo() {
+        var reg = new ToolRegistry().register(echo("loop"));
+        var model = new ScriptedModel();
+        for (int i = 0; i < 20; i++) {
+            model.then(AgentTurn.calls(AgentTurn.call("c" + i, "loop", Map.of("q", "x"))));
+        }
+
+        var outcome = new AgentLoop(3, 8, null).run(model, reg, "t");
+
+        assertEquals(StopReason.MAX_TURNS, outcome.stop());
+        assertFalse(outcome.normal());
+        assertEquals(3, outcome.turns());
+        assertEquals(3, outcome.toolCalls());
+        assertNotNull(outcome.error());
+        assertTrue(outcome.error().contains("轮数上限"), outcome.error());
+    }
+
+    /** 单轮要求过多工具 → 不静默截断，回灌"超限"提示让模型自己收敛。 */
+    @Test
+    void tooManyToolCallsInOneTurn_isRefusedWithHint() {
+        var reg = new ToolRegistry().register(echo("t"));
+        var calls = new AgentTurn.ToolCall[5];
+        for (int i = 0; i < 5; i++) calls[i] = AgentTurn.call("c" + i, "t", Map.of("q", "x"));
+        var model = new ScriptedModel()
+            .then(new AgentTurn(List.of(calls), null))
+            .then(AgentTurn.finalText("收敛了"));
+
+        var outcome = new AgentLoop(5, 3, null).run(model, reg, "t");
+
+        assertTrue(outcome.normal());
+        assertEquals(0, outcome.toolCalls(), "超限那一轮不得真的执行");
+        var hint = model.seen.get(1).stream()
+            .filter(m -> m.role() == AgentMessage.Role.TOOL).findFirst().orElseThrow();
+        assertTrue(hint.text().contains("REFUSED"), hint.text());
+        assertTrue(hint.text().contains("3"), "要说明上限: " + hint.text());
+    }
+
+    @Test
+    void modelError_terminatesExplicitly() {
+        var model = new AgentModel() {
+            @Override public AgentTurn next(List<AgentMessage> h, List<ToolSpec> t) {
+                throw new IllegalStateException("连接超时");
+            }
+        };
+        var outcome = new AgentLoop().run(model, new ToolRegistry(), "t");
+
+        assertEquals(StopReason.MODEL_ERROR, outcome.stop());
+        assertEquals("连接超时", outcome.error());
+        assertEquals(0, outcome.turns());
+    }
+
+    // ── 事件流 ──────────────────────────────────────────────
+
+    @Test
+    void eventsDescribeEveryStep() {
+        var reg = new ToolRegistry().register(echo("a"));
+        var model = new ScriptedModel()
+            .then(AgentTurn.calls(AgentTurn.call("c1", "a", Map.of("q", "1"))))
+            .then(AgentTurn.finalText("完成"));
+
+        var events = new ArrayList<AgentEvent>();
+        new AgentLoop(5, 4, events::add).run(model, reg, "t");
+
+        assertTrue(events.stream().anyMatch(e -> e instanceof AgentEvent.TurnStarted));
+        assertTrue(events.stream().anyMatch(e -> e instanceof AgentEvent.ModelResponded m
+            && m.toolCallCount() == 1));
+        assertTrue(events.stream().anyMatch(e -> e instanceof AgentEvent.ToolStarted s
+            && "a".equals(s.toolName())));
+        assertTrue(events.stream().anyMatch(e -> e instanceof AgentEvent.ToolFinished f
+            && f.ok()));
+        var last = (AgentEvent.Finished) events.get(events.size() - 1);
+        assertEquals(StopReason.MODEL_DONE, last.reason());
+        assertEquals(1, last.toolCalls());
+    }
+
+    /** 观察者抛异常不得影响主流程。 */
+    @Test
+    void faultyEventSink_doesNotBreakLoop() {
+        var reg = new ToolRegistry().register(echo("a"));
+        var model = new ScriptedModel().then(AgentTurn.finalText("ok"));
+        var outcome = new AgentLoop(3, 3, e -> { throw new RuntimeException("sink 坏了"); })
+            .run(model, reg, "t");
+        assertTrue(outcome.normal());
+    }
+}
