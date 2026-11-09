@@ -10,7 +10,7 @@
 | 项 | 值 |
 |---|---|
 | 模块数 | 8（`runtime / data / quant / analyst / abilities / harness / app / cli`） |
-| 测试 | **1006 个，`mvn -o verify` BUILD SUCCESS**（四道构建护栏） |
+| 测试 | **1015 个，`mvn -o verify` BUILD SUCCESS**（四道构建护栏） |
 | 架构断言 | `scripts/check-retired.sh`（退场符号 + 模块依赖方向）、`scripts/check-deps.sh`（pom 声明 ↔ 实际引用）、`scripts/check-packages.sh`（quant 包依赖 DAG）——都绑在 `verify` |
 | 成品 jar | `jujin-agent-app/target/jujin-agent.jar` 19.1 MB；TUI `jujin-agent-cli-0.1.12.jar` 1.7 MB |
 
@@ -463,10 +463,28 @@ backtest → backtest.trade, contract, factor, precompute
 - `BacktestSerializer` 写进结果 JSON 的 `diagnostics` 与 `log.jsonl`
 - `BacktestSerializerDiagnosticsTest` 钉住三种情形（有补算 / 干净一跑 / 旧调用兼容）
 
-**D15 线程所有权**（完成一处）
+**D15 线程所有权**（2026-11-09 用 freeway 源码重做）
 
-`AsyncTurns.shutdown` 此前全项目零调用点。线程是 daemon，进程退出不卡，但停机后
-新提交会落在已死的池里静默积压。现已挂到 stop 钩子（与 `ScheduleManager`、flow 执行器同处）。
+先更正一个错误结论：一度判断"关停路径整条不存在"。实测 `FreewayApp` 默认
+`shutdownHook=true`，会注册 `freeway-shutdown-hook` → `AppRuntime.close()` →
+`HookLifecycle.stopStarted()`（`Collections.reverse`，**按启动逆序停**）。
+停的顺序：hook.stop（逆序）→ config.close → container.close（`@PreDestroy` + 单例 `AutoCloseable`）。
+所以缺的不是"关停"，是**顺序声明**和**所有权**。
+
+按所有权分两类（框架已经提供机制，不自己造）：
+
+| 类别 | 归属 | 落地 |
+|---|---|---|
+| 入口组件 | `RuntimeHook.stop`（早于 container.close） | `ScheduleLoop.stop()` 接进 `agent.scheduler` 钩子；该钩子声明 `after("data.warmup","data.cache.shutdown")`，启动最晚 ⇒ 停止最早 |
+| 资源组件 | 单例 `AutoCloseable`（container.close 时调） | `TurnRunner.heartbeat`、`ScheduleRunner.heartbeatExec` 各自 close |
+
+**作业作用域（试点：回测）**：worker 体包进 `Defer.within`（`ScopedValue` 不跨线程，
+必须开在 worker 里），成功收尾把通知登记为 `Defer.defer`。这修掉一个真实缺陷：
+`listener.done` 抛异常会被 catch 抓到，把刚写的 DONE 覆盖成 FAILED。
+资源释放仍用 `try/finally` —— 框架文档明确"失败也要执行的清理不要交给 Defer"。
+
+**还剩**：另外 8 处 A 类后台作业（预计算 ×2、回填、调度触发、财报刷新等）尚未套作用域；
+常驻循环的心跳仍是"一个线程服务所有会话"。
 
 **仍剩**：43 处 `Executors./Thread.of*` 统一到 `ExecutorRegistry`（收益是"能说清谁拥有它们"，
 但改动面大且当前无实际故障）；`ScoringSignalProvider` 的两条评分路径合并。
