@@ -530,13 +530,22 @@ JUL 配置在**类初始化**（第一次取 logger）时就已读完，于是�
 - 去重按**文本相等**：TurnFactory 预先写入的本轮 user 消息不会被发两遍
 - 压缩（solon 的 ContextCompressionInterceptor）仍未做 —— 现在只有"丢旧"这一档
 
+**输入模型（已完成 1→3，2026-11-10）**
+- `RejectReason{BUSY, NOT_DEFERRABLE}`：定时任务等程序轮次不排队（有自己的重试节奏）
+- `TurnQueue`：每会话有界队列（上限 8），忙时入队而非丢弃；**跑完一轮的同一线程**
+  继续取队头（不另加调度器），抢闸失败放回队首保序
+- `Stop` → **暂停队列**（不清空、不自动续跑）；`POST /api/sessions/{id}/continue`
+  显式继续才恢复；新消息不解除暂停
+- 排队的 user 消息在**轮到时**才写（提前写会重复、且时间线错序）
+- 未做：STEER（边跑边补充）、队列持久化（重启丢失）
+
 **下一步候选（按价值）**
 1. ~~会话跨轮记忆~~ ✅ 已完成（见下）；上下文压缩仍待做
 2. ~~事件契约分组 + 规整器~~ ✅ 已完成（见下）
 3. 两段式事件出口（HostSink/RunSink + "finished 恰好一次"）
 4. 断线重放缺口检测（我们已有 `after=seq`，缺缺口判断）
 5. 启动恢复（今天已做 `RUNNING→INTERRUPTED` 派生；输入队列尚未存在）
-6. 输入 busy 策略（QUEUE/STEER/REJECT 三态；现在只有 REJECT）
+6. 输入 busy 策略：QUEUE 与 REJECT 已落地；STEER 未做（循环是同步的，注入点语义复杂）
 
 **明确不学**：Goal 六态/预算/校验器（我们是单轮问答）、多方言层（只接 OpenAI 兼容）、
 MountSource/LSP/workspace/ACP（与股票分析无关）。
