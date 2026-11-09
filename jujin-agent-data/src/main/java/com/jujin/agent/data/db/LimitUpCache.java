@@ -12,6 +12,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.LocalDate;
 import java.util.*;
+import com.jujin.agent.data.port.Snapshot;
 
 /**
  * 打板快照缓存 — 每日收盘后持久化全市场打板情绪数据。

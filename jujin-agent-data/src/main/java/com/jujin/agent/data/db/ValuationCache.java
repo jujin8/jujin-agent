@@ -17,6 +17,7 @@ import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
+import com.jujin.agent.data.port.ValuationRecord;
 
 /**
  * 估值历史持久缓存 — {@code ~/.jujin-agent/market/valuation/{code}.jsonl}。
@@ -24,7 +25,7 @@ import java.util.Optional;
  * <p>与 {@link MarginCache} 同款：结构化数字一行一日，供因子引擎按
  * {@code asOf} 截断（分位因子只能看历史，不能看未来）。
  */
-public final class ValuationCache extends JsonlCacheBase {
+public final class ValuationCache extends JsonlCacheBase implements com.jujin.agent.data.port.ValuationPort {
 
     private static final Logger LOG = LoggerFactory.getLogger(ValuationCache.class);
 
@@ -91,9 +92,6 @@ public final class ValuationCache extends JsonlCacheBase {
         return obj.getBigDecimal(key);
     }
 
-    /** 一日估值记录。 */
-    public record ValuationRecord(LocalDate date, BigDecimal peTtm, BigDecimal pbMrq,
-                                  BigDecimal psTtm, BigDecimal pcfOcfTtm,
-                                  BigDecimal totalMcap) {}
+
 
 }

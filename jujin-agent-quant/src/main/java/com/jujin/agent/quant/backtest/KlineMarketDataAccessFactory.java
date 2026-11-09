@@ -1,8 +1,8 @@
 package com.jujin.agent.quant.backtest;
 
-import com.jujin.agent.data.db.KlineStore;
-import com.jujin.agent.data.db.MarketDailyStore;
 import com.jujin.freeway.ioc.annotation.Inject;
+import com.jujin.agent.data.port.KlineReadPort;
+import com.jujin.agent.data.port.MarketSnapshotPort;
 
 /**
  * K 线市场数据访问工厂 — 注入已绑定服务，运行时自定义 benchmark。
@@ -11,11 +11,11 @@ import com.jujin.freeway.ioc.annotation.Inject;
  */
 public final class KlineMarketDataAccessFactory {
 
-    private final KlineStore klineStore;
-    private final MarketDailyStore marketStore;
+    private final KlineReadPort klineStore;
+    private final MarketSnapshotPort marketStore;
 
     @Inject
-    public KlineMarketDataAccessFactory(KlineStore klineStore, MarketDailyStore marketStore) {
+    public KlineMarketDataAccessFactory(KlineReadPort klineStore, MarketSnapshotPort marketStore) {
         this.klineStore = klineStore;
         this.marketStore = marketStore;
     }

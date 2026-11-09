@@ -2,8 +2,6 @@ package com.jujin.agent.quant.score;
 
 import com.jujin.agent.data.StockIdentity;
 import com.jujin.agent.data.StockInfoIndex;
-import com.jujin.agent.data.db.KlineStore;
-import com.jujin.agent.data.db.PrecomputedFactorStore;
 import com.jujin.agent.quant.contract.UniverseFilter;
 import com.jujin.freeway.ioc.annotation.Inject;
 import org.slf4j.Logger;
@@ -19,6 +17,9 @@ import com.jujin.agent.quant.factor.StockFactors;
 import com.jujin.agent.quant.contract.StockScore;
 import com.jujin.agent.quant.contract.StrategyDef;
 import com.jujin.agent.quant.factor.FactorEngine;
+import com.jujin.agent.data.model.KlinePeriod;
+import com.jujin.agent.data.port.KlineReadPort;
+import com.jujin.agent.data.port.FactorStorePort;
 
 /**
  * 全量A股量化评分引擎 — 无 LLM，基于多因子引擎 {@link FactorEngine} 对每只股票打分。
@@ -39,12 +40,12 @@ public final class BatchScoreEngine {
 
     private final StockInfoIndex stockInfoIndex;
     private final FactorEngine factorEngine;
-    private final KlineStore klineStore;
-    private final PrecomputedFactorStore precomputedStore;
+    private final KlineReadPort klineStore;
+    private final FactorStorePort precomputedStore;
 
     @Inject
     public BatchScoreEngine(StockInfoIndex stockInfoIndex, FactorEngine factorEngine,
-                              KlineStore klineStore, PrecomputedFactorStore precomputedStore) {
+                              KlineReadPort klineStore, FactorStorePort precomputedStore) {
         this.stockInfoIndex = stockInfoIndex;
         this.factorEngine = factorEngine;
         this.klineStore = klineStore;
@@ -102,7 +103,7 @@ public final class BatchScoreEngine {
         StockFactors factors = loadFactors(stock, LocalDate.now());
 
         // 数据新鲜度: 最新K线距今>30自然日 → 可能停牌/退市, 排除
-        var latestDate = klineStore.latestDate(stock);
+        var latestDate = klineStore.latestDate(stock.code(), stock.market(), KlinePeriod.DAILY);
         if (latestDate.isPresent() && ChronoUnit.DAYS.between(latestDate.get(), LocalDate.now()) > 30) {
             return null;
         }

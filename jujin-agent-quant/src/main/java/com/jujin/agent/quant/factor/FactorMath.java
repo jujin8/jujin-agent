@@ -4,6 +4,7 @@ import com.jujin.agent.data.KLineBar;
 import java.time.LocalDate;
 import java.util.*;
 import java.util.stream.Collectors;
+import com.jujin.agent.data.port.KlineReadPort;
 
 /**
  * 因子计算的纯函数库 —— 从 {@link FactorEngine} 抽出的静态方法。
@@ -83,7 +84,7 @@ static final class WindowStats {
      * 二分查找 O(log n)，返回截至 upTo 的 bar 数量（含）。
      */
     static int filterBarsUpToIndex(List<KLineBar> all, LocalDate upTo) {
-        // allBars 按日期升序（KlineStore 保证）；二分定位第一个 date > upTo 的位置
+        // allBars 按日期升序（KlineReadPort 保证）；二分定位第一个 date > upTo 的位置
         int lo = 0, hi = all.size();
         while (lo < hi) {
             int mid = (lo + hi) >>> 1;

@@ -13,6 +13,10 @@ import java.time.LocalDate;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.*;
+import com.jujin.agent.data.port.FactorRow;
+import com.jujin.agent.data.port.MarketContextRow;
+import com.jujin.agent.data.port.SnapshotRow;
+import com.jujin.agent.data.port.TechRow;
 
 /**
  * SQLite 兼容性基线 —— 换库前先在目标引擎上把真实 store 跑通。
@@ -65,9 +69,9 @@ class SqliteCompatibilityTest {
                 "000001", com.jujin.agent.data.Market.CN, "D", false);
             var store = new MarketDailyStore(db, bars);
             var rows = List.of(
-                new MarketDailyStore.SnapshotRow("600519", D, false, true, true,
+                new SnapshotRow("600519", D, false, true, true,
                     1600.5, 1590.0, 1610.2, 1585.1, 2_000_000L, 3.2e9),
-                new MarketDailyStore.SnapshotRow("000001", D, true, false, false,
+                new SnapshotRow("000001", D, true, false, false,
                     0, 0, 0, 0, 0L, 0));
 
             store.upsertDailyChunk(D, rows);
@@ -78,7 +82,7 @@ class SqliteCompatibilityTest {
             assertTrue(read.get("000001").isSt());
 
             // upsert 覆盖（同主键）
-            store.upsertDailyChunk(D, List.of(new MarketDailyStore.SnapshotRow(
+            store.upsertDailyChunk(D, List.of(new SnapshotRow(
                 "600519", D, false, true, true, 1700.0, 1600.0, 1710.0, 1590.0, 3_000_000L, 4e9)));
             // 2026-11-06 起：行数由 **bars** 决定（两只票各一根），标记覆盖不新增行。
             // 旧断言（=1）是 BLOB 时代的"一个 as_of 一条记录"，语义已变。
@@ -90,12 +94,12 @@ class SqliteCompatibilityTest {
             assertTrue(store.getAllChunkMatrices(D, D).containsKey(D));
 
             // market_context 的 DECIMAL + 行类型列
-            store.upsertMarketContext(new PrecomputedFactorStore.MarketContextRow(
+            store.upsertMarketContext(new MarketContextRow(
                 D, 62, -8.5, 1, 0.012, java.util.Map.of("银行", 0.5)));
             var ctx = store.getMarketContext(D).orElseThrow();
             assertEquals(62, ctx.timingScore(), 1e-9);
             assertEquals(1, ctx.trendRegime());
-            store.upsertMarketContext(new PrecomputedFactorStore.MarketContextRow(
+            store.upsertMarketContext(new MarketContextRow(
                 D, 55, -9.5, 0, 0.02, java.util.Map.of()));   // upsert 覆盖
             assertEquals(55, store.getMarketContext(D).orElseThrow().timingScore(), 1e-9);
         } finally {
@@ -122,9 +126,9 @@ class SqliteCompatibilityTest {
                 "技术指标 JSON 必须可回读");
 
             store.upsertFactorsBatch(List.of(
-                new PrecomputedFactorStore.FactorRow("000001", D, java.util.Map.of("pe", 8.0), 1)));
+                new FactorRow("000001", D, java.util.Map.of("pe", 8.0), 1)));
             store.upsertTechBatch(List.of(
-                new PrecomputedFactorStore.TechRow("000001", D, "{\"ma20\":11.1}")));
+                new TechRow("000001", D, "{\"ma20\":11.1}")));
             assertNotNull(store.getFactors("000001", D), "batch upsert 必须可用");
             assertNotNull(store.getAllTechForDate(D).get("000001"), "tech batch upsert 必须可用");
         } finally {

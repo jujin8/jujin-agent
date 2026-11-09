@@ -1,9 +1,9 @@
 package com.jujin.agent.quant.contract;
 
 import com.jujin.agent.data.StockInfoIndex;
-import com.jujin.agent.data.db.KlineStore;
 
 import java.time.LocalDate;
+import com.jujin.agent.data.port.KlineReadPort;
 
 /**
  * 选股宇宙过滤器接口 — 定义股票可交易性和流动性的检查规则。
@@ -17,10 +17,10 @@ public interface UniverseFilter {
 
     /** 股票是否可交易: 非ST、上市≥60天、未长期停牌。 */
     boolean isTradeable(String code, String name, LocalDate asOf,
-                        StockInfoIndex index, KlineStore store);
+                        StockInfoIndex index, KlineReadPort store);
 
     /** 流动性门槛: 近20日均成交额 > 1000万。 */
-    boolean isLiquid(String code, LocalDate asOf, KlineStore store);
+    boolean isLiquid(String code, LocalDate asOf, KlineReadPort store);
 
     /** A 股默认过滤实现。 */
     public static UniverseFilter defaultFilter() { return DefaultFilter.INSTANCE; }

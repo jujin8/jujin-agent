@@ -1,5 +1,10 @@
 package com.jujin.agent.data.db;
 
+import com.jujin.agent.data.port.TechRow;
+import com.jujin.agent.data.port.FactorRow;
+import com.jujin.agent.data.port.MarketContextRow;
+import com.jujin.agent.data.port.MetaRow;
+
 import com.jujin.agent.data.DataReadException;
 import com.jujin.agent.data.StoragePaths;
 
@@ -60,7 +65,7 @@ import java.util.*;
  *       重采一次脏一次且不报错** —— 由 {@code PublicStoreIdempotencyTest} 钉住</li>
  * </ol>
  */
-public final class PrecomputedFactorStore {
+public final class PrecomputedFactorStore implements com.jujin.agent.data.port.FactorStorePort {
 
     private static final Logger LOG = LoggerFactory.getLogger(PrecomputedFactorStore.class);
 
@@ -149,16 +154,16 @@ public final class PrecomputedFactorStore {
                 db.batch(upsertFactorsSql(db))
                     .named(chunk.stream().map(r -> {
                         Map<String, Object> m = new java.util.LinkedHashMap<>();
-                        m.put("code", r.code); m.put("as_of", r.asOf);
-                        m.put("factors_json", serializeFactorMap(r.factors));
-                        m.put("available_count", r.availableCount);
+                        m.put("code", r.code()); m.put("as_of", r.asOf());
+                        m.put("factors_json", serializeFactorMap(r.factors()));
+                        m.put("available_count", r.availableCount());
                         return m;
                     }).toList())
                     .execute();
             } catch (Exception e) {
                 LOG.error("batch upsert failed ({} rows): {}", chunk.size(), e.getMessage(), e);
                 // 回退到逐条写入（同线程内重入写闸）
-                for (FactorRow r : chunk) upsertFactors(r.code, r.asOf, r.factors, r.availableCount);
+                for (FactorRow r : chunk) upsertFactors(r.code(), r.asOf(), r.factors(), r.availableCount());
             }
         });
     }
@@ -175,14 +180,14 @@ public final class PrecomputedFactorStore {
                 db.batch(upsertTechSql(db))
                     .named(chunk.stream().map(r -> {
                         Map<String, Object> m = new java.util.LinkedHashMap<>();
-                        m.put("code", r.code); m.put("as_of", r.asOf);
-                        m.put("indicators_json", r.indicatorsJson);
+                        m.put("code", r.code()); m.put("as_of", r.asOf());
+                        m.put("indicators_json", r.indicatorsJson());
                         return m;
                     }).toList())
                     .execute();
             } catch (Exception e) {
                 LOG.error("batch upsert tech failed ({} rows): {}", chunk.size(), e.getMessage(), e);
-                for (TechRow r : chunk) upsertTech(r.code, r.asOf, r.indicatorsJson);
+                for (TechRow r : chunk) upsertTech(r.code(), r.asOf(), r.indicatorsJson());
             }
         });
     }
@@ -232,7 +237,7 @@ public final class PrecomputedFactorStore {
         LOG.info("Truncated tech_indicators");
     }
 
-    public record TechRow(String code, LocalDate asOf, String indicatorsJson) {}
+
     public record TechRowEntity(String code, String indicatorsJson) {}
 
     // ═══════════════════════════════════════════════════════════════
@@ -470,18 +475,9 @@ public final class PrecomputedFactorStore {
     // 数据记录类型
     // ═══════════════════════════════════════════════════════════════
 
-    /** 因子行 — 用于批量写入。 */
-    public record FactorRow(String code, LocalDate asOf,
-                             Map<String, Double> factors, int availableCount) {}
 
-    /** 市场上下文行。 */
-    public record MarketContextRow(
-            LocalDate asOf,
-            double timingScore,
-            double drawdown60d,
-            int trendRegime,
-            double benchmarkChange,
-            Map<String, Double> sectorHeat) {}
+
+
 
     // ═══════════════════════════════════════════════════════════════
     // H2 查询结果映射实体
@@ -490,6 +486,5 @@ public final class PrecomputedFactorStore {
 /** H2 查询结果: 从 precomputed_factors 读回 code + JSON。 */
     public record FactorRowEntity(String code, String factorsJson) {}
 
-    /** 股票元信息（ST/可交易/流动性）— chunk 快照与遗留查询共用。 */
-    public record MetaRow(boolean isSt, boolean tradeable, boolean liquid) {}
+
 }

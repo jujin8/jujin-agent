@@ -10,6 +10,7 @@ import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import com.jujin.agent.data.port.FactorPoint;
 
 /**
  * 复权因子合并推导 — 东财分红记录（事件全集）× 新浪 qfq 因子点（事件幅度）。
@@ -57,7 +58,7 @@ public final class AdjFactorBuilder {
      * @param mergedTrusted true=合并口径可信；false=健全性闸门拦下、返回的是纯东财退路
      * @param note          不可信的原因（可信时为空串）
      */
-    public record Result(List<AdjFactorStore.FactorPoint> points, boolean mergedTrusted, String note) {}
+    public record Result(List<FactorPoint> points, boolean mergedTrusted, String note) {}
 
     /**
      * 合并推导复权变化点（兼容入口，见 {@link #buildDetailed}）。
@@ -67,10 +68,10 @@ public final class AdjFactorBuilder {
      * @param magnitudePts 幅度源的累计因子点（升序；新浪 qfq，最新点为 1.0）
      * @return 累计复权因子变化点（升序）；无任何事件时返回空列表
      */
-    public static List<AdjFactorStore.FactorPoint> build(
+    public static List<FactorPoint> build(
             List<EastMoneyDividendClient.DividendRecord> dividends,
             List<? extends KLineBar> bars,
-            List<AdjFactorStore.FactorPoint> magnitudePts) {
+            List<FactorPoint> magnitudePts) {
         return buildDetailed(dividends, bars, magnitudePts).points();
     }
 
@@ -87,7 +88,7 @@ public final class AdjFactorBuilder {
     public static Result buildDetailed(
             List<EastMoneyDividendClient.DividendRecord> dividends,
             List<? extends KLineBar> bars,
-            List<AdjFactorStore.FactorPoint> magnitudePts) {
+            List<FactorPoint> magnitudePts) {
 
         Map<LocalDate, Double> closeByDate = new HashMap<>();
         if (bars != null) {
@@ -100,8 +101,8 @@ public final class AdjFactorBuilder {
         var divs = new ArrayList<EastMoneyDividendClient.DividendRecord>(dividends);
         divs.sort(Comparator.comparing(EastMoneyDividendClient.DividendRecord::exDate));
 
-        var tp = new ArrayList<AdjFactorStore.FactorPoint>(magnitudePts);
-        tp.sort(Comparator.comparing(AdjFactorStore.FactorPoint::date));
+        var tp = new ArrayList<FactorPoint>(magnitudePts);
+        tp.sort(Comparator.comparing(FactorPoint::date));
 
         // 每个幅度源事件的倍率。新浪 qfq 因子随时间<b>递减</b>（最新点=1.0），
         // 而标准累计复权因子 C 随时间递增，且 C(t) ∝ 1/f(t)。故第 i 个点造成的
@@ -144,12 +145,12 @@ public final class AdjFactorBuilder {
 
         // 倍率≈1 的贡献跳过（无实际调整），其余累计乘积
         contribs.sort(Comparator.comparing(Contribution::date));
-        var points = new ArrayList<AdjFactorStore.FactorPoint>();
+        var points = new ArrayList<FactorPoint>();
         double cum = 1.0;
         for (var c : contribs) {
             if (!(c.mult() > 1.0005 || c.mult() < 0.9995)) continue;   // 无调整
             cum *= c.mult();
-            points.add(new AdjFactorStore.FactorPoint(c.date(), cum));
+            points.add(new FactorPoint(c.date(), cum));
         }
         // 健全性闸门：合并结果必须满足"累计因子单调不减 + 点数合理"。
         // 幅度源异常（负价格/噪声点/口径错位）会产出非单调或海量点，
@@ -168,8 +169,8 @@ public final class AdjFactorBuilder {
      * <p>幅度源本身无有效点（&lt;2 个）时合并结果与纯东财推导等价，不算不健全
      * —— 那种情况下"退化"是数据所限，由调用方按"幅度源不可用"处理。
      */
-    private static boolean isSane(List<AdjFactorStore.FactorPoint> pts,
-                                  List<AdjFactorStore.FactorPoint> magnitudePts) {
+    private static boolean isSane(List<FactorPoint> pts,
+                                  List<FactorPoint> magnitudePts) {
         if (magnitudePts != null && magnitudePts.size() >= 2) {
             if (pts.size() > 60) return false;
         } else if (pts.size() > 200) {
@@ -182,18 +183,18 @@ public final class AdjFactorBuilder {
     }
 
     /** 纯东财分红推导（旧口径）— 合并不可信时的退路。 */
-    private static List<AdjFactorStore.FactorPoint> eastMoneyOnly(
+    private static List<FactorPoint> eastMoneyOnly(
             List<EastMoneyDividendClient.DividendRecord> divs,
             Map<LocalDate, Double> closeByDate) {
         var sorted = new ArrayList<EastMoneyDividendClient.DividendRecord>(divs);
         sorted.sort(Comparator.comparing(EastMoneyDividendClient.DividendRecord::exDate));
-        var points = new ArrayList<AdjFactorStore.FactorPoint>();
+        var points = new ArrayList<FactorPoint>();
         double cum = 1.0;
         for (var d : sorted) {
             double mult = derivedMultiplier(d, closeByDate);
             if (mult <= 0) continue;
             cum *= mult;
-            points.add(new AdjFactorStore.FactorPoint(d.exDate(), cum));
+            points.add(new FactorPoint(d.exDate(), cum));
         }
         return points;
     }
@@ -221,7 +222,7 @@ public final class AdjFactorBuilder {
     }
 
     /** 找与 emDate 配对的幅度源变化点下标；无配对返回 -1。 */
-    private static int matchMagnitude(List<AdjFactorStore.FactorPoint> tp, LocalDate emDate) {
+    private static int matchMagnitude(List<FactorPoint> tp, LocalDate emDate) {
         for (int i = 0; i < tp.size(); i++) {
             if (Math.abs(tp.get(i).date().toEpochDay() - emDate.toEpochDay()) <= EVENT_MATCH_DAYS) return i;
         }

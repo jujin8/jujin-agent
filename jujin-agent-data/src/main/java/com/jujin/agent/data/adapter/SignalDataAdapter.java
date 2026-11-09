@@ -16,6 +16,7 @@ import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
+import com.jujin.agent.data.port.ConsensusRecord;
 
 /** Covers dragon tiger, consensus, concept blocks, industry ranking, hot stocks. */
 public final class SignalDataAdapter implements SourceAdapter {
@@ -54,7 +55,7 @@ public final class SignalDataAdapter implements SourceAdapter {
                         if (consensusCache != null) {
                             try {
                                 var records = eps.stream()
-                                    .map(e -> new ConsensusCache.ConsensusRecord(
+                                    .map(e -> new ConsensusRecord(
                                         e.fiscalYear(), e.analystCount(),
                                         e.epsAvg() != null ? e.epsAvg().doubleValue() : null,
                                         e.forwardPE() != null ? e.forwardPE().doubleValue() : null,

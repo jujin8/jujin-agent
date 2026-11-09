@@ -6,7 +6,7 @@ import com.jujin.agent.data.StoragePaths;
 import com.jujin.agent.data.db.AdjFactorStore;
 import com.jujin.agent.data.db.KlineStore;
 import com.jujin.agent.data.db.MarketDailyStore;
-import com.jujin.agent.data.db.MarketDailyStore.SnapshotRow;
+import com.jujin.agent.data.port.SnapshotRow;
 import com.jujin.agent.data.db.PrecomputedFactorStore;
 import com.jujin.freeway.db.Database;
 import com.jujin.freeway.db.PoolConfig;
@@ -22,6 +22,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import com.jujin.agent.data.model.KlinePeriod;
+import com.jujin.agent.data.port.MarketContextRow;
 
 /**
  * 一次性迁移工具：把预计算库的 {@code stock_daily_meta} + K 线文件 → market 库的
@@ -163,7 +164,7 @@ public final class MarketDailyMigrator {
                     + " CAST(sector_heat_json AS VARCHAR) FROM market_context ORDER BY as_of")) {
                 while (rs.next()) {
                     String sectorJson = rs.getString(6);
-                    marketStore.upsertMarketContext(new PrecomputedFactorStore.MarketContextRow(
+                    marketStore.upsertMarketContext(new MarketContextRow(
                         rs.getObject(1, LocalDate.class),
                         rs.getDouble(2), rs.getDouble(3), rs.getInt(4), rs.getDouble(5),
                         sectorJson == null ? Map.of()

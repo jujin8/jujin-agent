@@ -3,6 +3,7 @@ package com.jujin.agent.analyst;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicLong;
+import com.jujin.agent.data.port.Snapshot;
 
 /**
  * LLM 用量与缓存计量 —— **进程级**。

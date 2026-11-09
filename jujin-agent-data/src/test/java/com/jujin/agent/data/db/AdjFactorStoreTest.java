@@ -9,6 +9,7 @@ import java.time.LocalDate;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.*;
+import com.jujin.agent.data.port.FactorPoint;
 
 /**
  * 复权因子单一实例一致性（P0 回归锚）：KlineStore 与写侧共享同一实例时，
@@ -25,7 +26,7 @@ class AdjFactorStoreTest {
         var d = LocalDate.of(2026, 9, 1);
         // 先读空（旧实现在此把空结果永久缓存 → 之后 save 也看不见）
         assertEquals(1.0, shared.factorAt("600519", d));
-        shared.save("600519", Market.CN, List.of(new AdjFactorStore.FactorPoint(d, 2.0)));
+        shared.save("600519", Market.CN, List.of(new FactorPoint(d, 2.0)));
         assertEquals(2.0, shared.factorAt("600519", d),
             "同一实例：save 后读必须立刻反映");
     }

@@ -5,10 +5,11 @@ import com.jujin.agent.data.Market;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.OptionalDouble;
+import com.jujin.agent.data.port.KlineReadPort;
 
 /**
  * 市场数据获取接口 — 回测引擎通过此接口获取任意历史日期的数据。
- * <p>默认实现 KlineMarketDataAccess 基于 KlineStore + SectorHeatService。
+ * <p>默认实现 KlineMarketDataAccess 基于 KlineReadPort + SectorHeatService。
  * 测试时可注入内存实现。
  */
 public interface MarketDataAccess {

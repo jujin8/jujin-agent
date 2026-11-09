@@ -8,6 +8,7 @@ import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import com.jujin.agent.data.port.FundamentalPort;
 
 /**
  * 估值打分 — 把"便宜度"做成 0-100 的独立打分轴，供价值/GARP 选股共用。
@@ -95,7 +96,7 @@ public final class ValuationScoreUtil {
     }
 
     /**
-     * 由 FinDataStore 的 H2 历史行算 TTM EPS。
+     * 由 FundamentalPort 的 H2 历史行算 TTM EPS。
      *
      * <p>数据源 EPS 为单期值（非累计），多数股票仅有 Q1+年报，缺少 Q2/Q3。
      * 因此不做累计分解，直接用最近年报 EPS 作为 TTM；若有更新的 Q1 可滚动调整。

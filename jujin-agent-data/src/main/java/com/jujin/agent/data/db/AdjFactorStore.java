@@ -14,6 +14,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
+import com.jujin.agent.data.port.FactorPoint;
 
 /**
  * 复权因子存储（方案 A 核心，2026-08 新增）。
@@ -29,7 +30,7 @@ import java.util.concurrent.ConcurrentHashMap;
  * 意味着一套语义、两处 bug（2026-11：文件模式被测试大量使用，于是测试覆盖的是
  * 生产**不走**的那条路径）。
  */
-public final class AdjFactorStore {
+public final class AdjFactorStore implements com.jujin.agent.data.port.AdjFactorPort {
 
     private static final double CHANGE_THRESHOLD = 0.001;   // factor 相对变化 >0.1% 记为变化点
 
@@ -38,8 +39,7 @@ public final class AdjFactorStore {
     /** code → 变化点列表（按日期升序）。 */
     private final ConcurrentHashMap<String, List<FactorPoint>> cache = new ConcurrentHashMap<>();
 
-    /** 因子变化点：date 起该因子生效（含当日）。 */
-    public record FactorPoint(LocalDate date, double factor) {}
+
 
     /**
      * 复权因子落 `quote.db.adj_factor`（2026-11-06 起；原 `market/kline/adj/<code>.jsonl` 已退役）。

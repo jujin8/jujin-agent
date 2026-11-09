@@ -54,16 +54,19 @@ final class MarketWiring {
         b.bind(SectorCache.class).to(SectorCache.class);
         b.bind(AnnouncementsCache.class).to(AnnouncementsCache.class);
         b.bind(ConsensusCache.class).to(ConsensusCache.class);
+        b.bind(com.jujin.agent.data.port.ConsensusPort.class).to(c -> c.get(ConsensusCache.class));
         b.bind(LimitUpCache.class).to(LimitUpCache.class);
         b.bind(CailianPressClient.class).to(CailianPressClient.class);
         b.bind(ConsensusCollector.class).to(ConsensusCollector.class);
         b.bind(MarginCache.class).to(MarginCache.class);
+        b.bind(com.jujin.agent.data.port.MarginPort.class).to(c -> c.get(MarginCache.class));
         b.bind(MarginClient.class).to(MarginClient.class);
         b.bind(MarginCollector.class).to(MarginCollector.class);
         b.bind(SinaAdjFactorClient.class).to(SinaAdjFactorClient.class);
         b.bind(AdjFactorValidator.class).to(AdjFactorValidator.class);
         b.bind(AdjFactorRebuildService.class).to(AdjFactorRebuildService.class);
         b.bind(ValuationCache.class).to(ValuationCache.class);
+        b.bind(com.jujin.agent.data.port.ValuationPort.class).to(c -> c.get(ValuationCache.class));
         b.bind(ValuationClient.class).to(ValuationClient.class);
         b.bind(ValuationCollector.class).to(ValuationCollector.class);
         b.bind(DabanClient.class).to(DabanClient.class);
@@ -75,6 +78,8 @@ final class MarketWiring {
         b.bind(SectorRSService.class).to(SectorRSService.class);
         b.bind(FundamentalsRefreshService.class).to(FundamentalsRefreshService.class);
         b.bind(PrecomputedFactorStore.class).to(PrecomputedFactorStore.class);
+        b.bind(com.jujin.agent.data.port.FactorStorePort.class)
+            .to(c -> c.get(PrecomputedFactorStore.class));
         b.bind(CninfoClient.class).to(CninfoClient.class);
         b.bind(InfowayClient.class).to(InfowayClient.class);
         b.bind(TencentFqKLineClient.class).to(TencentFqKLineClient.class);

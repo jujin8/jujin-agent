@@ -27,6 +27,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
 import com.jujin.agent.data.model.KlinePeriod;
+import com.jujin.agent.data.port.FactorPoint;
 
 /**
  * 腾讯 K 线适配器（A 股 CN，方案 A）— {@code ifzq.gtimg.cn/appstock/app/fqkline} + 东财分红。
@@ -135,8 +136,8 @@ public final class TencentFqKLineAdapter implements SourceAdapter {
         try {
             var divs = dividendClient.fetchDividends(code);
             if (divs.isEmpty()) return;
-            List<AdjFactorStore.FactorPoint> magnitude = sinaClient.fetchCn(code).stream()
-                .map(p -> new AdjFactorStore.FactorPoint(p.date(), p.factor()))
+            List<FactorPoint> magnitude = sinaClient.fetchCn(code).stream()
+                .map(p -> new FactorPoint(p.date(), p.factor()))
                 .toList();
             if (magnitude.isEmpty()) {
                 LOG.warn("[adj-factor] {} 幅度源(新浪)无数据，保留现有因子（不覆盖，防口径回退）", code);

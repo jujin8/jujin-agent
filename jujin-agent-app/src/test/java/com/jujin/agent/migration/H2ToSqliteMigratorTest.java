@@ -3,7 +3,7 @@ package com.jujin.agent.migration;
 import com.jujin.agent.data.StoragePaths;
 import com.jujin.agent.data.db.FinDataStore;
 import com.jujin.agent.data.db.MarketDailyStore;
-import com.jujin.agent.data.db.MarketDailyStore.SnapshotRow;
+import com.jujin.agent.data.port.SnapshotRow;
 import com.jujin.agent.data.db.PrecomputedFactorStore;
 import com.jujin.agent.data.model.FinIndicator;
 import com.jujin.freeway.db.Database;
@@ -19,6 +19,7 @@ import java.util.List;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.*;
+import com.jujin.agent.data.port.MarketContextRow;
 
 /**
  * 迁移工具的端到端验证 —— 用**真实 store 造 H2 夹具**，再搬进 SQLite，最后用**真实 store 读回**。
@@ -201,9 +202,9 @@ class H2ToSqliteMigratorTest {
                 new SnapshotRow("000001", D1, true, false, false, 0, 0, 0, 0, 0L, 0)));
             market.upsertDailyChunk(D2, List.of(
                 new SnapshotRow("600519", D2, false, true, true, 1620.0, 1600.0, 1630.0, 1595.0, 2_100_000L, 3.4e9)));
-            market.upsertMarketContext(new PrecomputedFactorStore.MarketContextRow(
+            market.upsertMarketContext(new MarketContextRow(
                 D1, 62.5, -11.25, 2, 0.0123, Map.of("银行", 0.4, "白酒", 0.25)));
-            market.upsertMarketContext(new PrecomputedFactorStore.MarketContextRow(
+            market.upsertMarketContext(new MarketContextRow(
                 D2, 58.0, -13.75, 1, -0.004, Map.of()));
         } finally {
             marketDb.close();

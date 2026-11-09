@@ -14,6 +14,9 @@ import java.util.List;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.*;
+import com.jujin.agent.data.port.FactorRow;
+import com.jujin.agent.data.port.SnapshotRow;
+import com.jujin.agent.data.port.TechRow;
 
 /**
  * **公开库的写入必须幂等** —— 这是"可重采"的唯一保障。
@@ -94,7 +97,7 @@ class PublicStoreIdempotencyTest {
             PublicDatabases.migrate(db, StoragePaths.DB_FACTOR);
         var store = new PrecomputedFactorStore(db);
             var asOf = LocalDate.of(2024, 6, 3);
-            var rows = List.of(new PrecomputedFactorStore.FactorRow(
+            var rows = List.of(new FactorRow(
                 "600519", asOf, Map.of("RSI", 55.0, "MOMENTUM", 0.3), 2));
 
             store.upsertFactorsBatch(rows);
@@ -115,7 +118,7 @@ class PublicStoreIdempotencyTest {
             PublicDatabases.migrate(db, StoragePaths.DB_FACTOR);
             var store = new PrecomputedFactorStore(db);
             var asOf = LocalDate.of(2024, 6, 3);
-            var rows = List.of(new PrecomputedFactorStore.TechRow(
+            var rows = List.of(new TechRow(
                 "600519", asOf, "{\"rsi\":55}"));
 
             store.upsertTechBatch(rows);
@@ -129,8 +132,8 @@ class PublicStoreIdempotencyTest {
 
     // ── MarketDailyStore ────────────────────────────────────
 
-    private static MarketDailyStore.SnapshotRow snap(String code, LocalDate asOf) {
-        return new MarketDailyStore.SnapshotRow(code, asOf, false, true, true,
+    private static SnapshotRow snap(String code, LocalDate asOf) {
+        return new SnapshotRow(code, asOf, false, true, true,
             10.0, 9.5, 10.2, 9.4, 1_000L, 10_000.0);
     }
 

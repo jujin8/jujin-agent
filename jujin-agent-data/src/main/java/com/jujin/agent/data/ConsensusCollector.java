@@ -8,6 +8,7 @@ import org.slf4j.LoggerFactory;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
+import com.jujin.agent.data.port.ConsensusRecord;
 
 /**
  * 全市场一致预期采集 — 把东财盈利预测（机构一致预期 EPS / 前瞻 PE / PEG）
@@ -54,7 +55,7 @@ public final class ConsensusCollector {
             var eps = client.fetchConsensus(code);
             if (eps.isEmpty()) return false;
             var records = eps.stream()
-                .map(e -> new ConsensusCache.ConsensusRecord(
+                .map(e -> new ConsensusRecord(
                     e.fiscalYear(), e.analystCount(),
                     e.epsAvg() != null ? e.epsAvg().doubleValue() : null,
                     e.forwardPE() != null ? e.forwardPE().doubleValue() : null,

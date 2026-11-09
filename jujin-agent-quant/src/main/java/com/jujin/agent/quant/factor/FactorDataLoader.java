@@ -4,12 +4,6 @@ import com.jujin.agent.data.KLineBar;
 import com.jujin.agent.data.Market;
 import com.jujin.agent.data.StockIdentity;
 import com.jujin.agent.data.FundamentalsRefreshService;
-import com.jujin.agent.data.db.AdjFactorStore;
-import com.jujin.agent.data.db.FinDataStore;
-import com.jujin.agent.data.db.KlineStore;
-import com.jujin.agent.data.db.ConsensusCache;
-import com.jujin.agent.data.db.MarginCache;
-import com.jujin.agent.data.db.ValuationCache;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -20,6 +14,16 @@ import java.util.*;
 import com.jujin.agent.quant.factor.FactorMath.WindowStats;
 import static com.jujin.agent.quant.factor.FactorMath.*;
 import com.jujin.agent.data.model.KlinePeriod;
+import com.jujin.agent.data.port.KlineReadPort;
+import com.jujin.agent.data.port.FactorPoint;
+import com.jujin.agent.data.port.MarginRecord;
+import com.jujin.agent.data.port.Snapshot;
+import com.jujin.agent.data.port.ValuationRecord;
+import com.jujin.agent.data.port.FundamentalPort;
+import com.jujin.agent.data.port.ValuationPort;
+import com.jujin.agent.data.port.MarginPort;
+import com.jujin.agent.data.port.ConsensusPort;
+import com.jujin.agent.data.port.AdjFactorPort;
 
 /**
  * 因子取数层 — {@link FactorEngine} 需要的全部原始数据在这里取齐。
@@ -67,13 +71,13 @@ final class FactorDataLoader {
     /** 相对强度基准 — 中证500（000905，全市场代表），index 子目录。 */
     private static final String REL_MOMENTUM_BENCHMARK = "000905";
 
-    private final KlineStore klineStore;
-    private final FinDataStore finDataStore;
+    private final KlineReadPort klineStore;
+    private final FundamentalPort finDataStore;
     private final FundamentalsRefreshService fundamentalsRefreshService;
-    private final AdjFactorStore adjFactorStore;
-    private final ConsensusCache consensusCache;
-    private final MarginCache marginCache;
-    private final ValuationCache valuationCache;
+    private final AdjFactorPort adjFactorStore;
+    private final ConsensusPort consensusCache;
+    private final MarginPort marginCache;
+    private final ValuationPort valuationCache;
 
     /**
      * 设为 true 时该线程的所有取数仅用本地缓存数据，不发起网络请求（预计算/回测补算用）。
@@ -85,13 +89,13 @@ final class FactorDataLoader {
      */
     private final ThreadLocal<Boolean> cacheOnlyLocal = ThreadLocal.withInitial(() -> Boolean.FALSE);
 
-    FactorDataLoader(KlineStore klineStore,
-                     FinDataStore finDataStore,
+    FactorDataLoader(KlineReadPort klineStore,
+                     FundamentalPort finDataStore,
                      FundamentalsRefreshService fundamentalsRefreshService,
-                     AdjFactorStore adjFactorStore,
-                     ConsensusCache consensusCache,
-                     MarginCache marginCache,
-                     ValuationCache valuationCache) {
+                     AdjFactorPort adjFactorStore,
+                     ConsensusPort consensusCache,
+                     MarginPort marginCache,
+                     ValuationPort valuationCache) {
         this.klineStore = klineStore;
         this.finDataStore = finDataStore;
         this.fundamentalsRefreshService = fundamentalsRefreshService;
@@ -110,9 +114,9 @@ final class FactorDataLoader {
         double[] close, double[] high, double[] low, double[] volume, long[] days,
         double rawClose,                            // NaN = 缺真实价，估值因子回退前复权
         List<FactorEngine.FundLine> funds,          // 已按 asOf 截断
-        List<ConsensusCache.Snapshot> consensus,
-        List<MarginCache.MarginRecord> margin,
-        List<ValuationCache.ValuationRecord> valuation
+        List<Snapshot> consensus,
+        List<MarginRecord> margin,
+        List<ValuationRecord> valuation
     ) {}
 
     /**
@@ -176,9 +180,9 @@ final class FactorDataLoader {
      */
     Range preloadRange(StockIdentity stock, LocalDate from, LocalDate to,
                        List<KLineBar> bars, List<FactorEngine.FundLine> funds,
-                       List<ConsensusCache.Snapshot> consensus,
-                       List<MarginCache.MarginRecord> margin,
-                       List<ValuationCache.ValuationRecord> valuation) {
+                       List<Snapshot> consensus,
+                       List<MarginRecord> margin,
+                       List<ValuationRecord> valuation) {
         String code = stock.code();
         List<KLineBar> allBars = bars != null ? bars : queryBars(code, from, to);
 
@@ -220,9 +224,9 @@ final class FactorDataLoader {
     record Range(
         String code, List<KLineBar> bars, List<KLineBar> rawBars,
         List<FactorEngine.FundLine> funds,
-        List<ConsensusCache.Snapshot> consensus,
-        List<MarginCache.MarginRecord> margin,
-        List<ValuationCache.ValuationRecord> valuation
+        List<Snapshot> consensus,
+        List<MarginRecord> margin,
+        List<ValuationRecord> valuation
     ) {}
 
     /**
@@ -275,7 +279,7 @@ final class FactorDataLoader {
     }
 
     /** 一致预期：缓存读取失败 → 空 List（降级事实写在返回值里）。 */
-    private List<ConsensusCache.Snapshot> snapshotsOrEmpty(String code, LocalDate asOf) {
+    private List<Snapshot> snapshotsOrEmpty(String code, LocalDate asOf) {
         try {
             return consensusCache.querySnapshots(code, asOf);
         } catch (Exception e) {
@@ -285,7 +289,7 @@ final class FactorDataLoader {
     }
 
     /** 两融：缓存读取失败 → 空 List。 */
-    private List<MarginCache.MarginRecord> marginOrEmpty(String code, LocalDate asOf) {
+    private List<MarginRecord> marginOrEmpty(String code, LocalDate asOf) {
         try {
             return marginCache.query(code, asOf);
         } catch (Exception e) {
@@ -295,7 +299,7 @@ final class FactorDataLoader {
     }
 
     /** 估值历史：缓存读取失败 → 空 List（PE_PCTL 当日缺失）。 */
-    private List<ValuationCache.ValuationRecord> valuationOrEmpty(String code, LocalDate asOf) {
+    private List<ValuationRecord> valuationOrEmpty(String code, LocalDate asOf) {
         try {
             return valuationCache.query(code, asOf);
         } catch (Exception e) {
@@ -321,7 +325,7 @@ final class FactorDataLoader {
      */
     private double[] rescaleVolumeToSplit(String code, double[] vol, long[] dayEpochs, int n,
                                           LocalDate asOf) {
-        final java.util.List<AdjFactorStore.FactorPoint> pts;
+        final java.util.List<FactorPoint> pts;
         try {
             pts = adjFactorStore.points(code);
         } catch (Exception e) {

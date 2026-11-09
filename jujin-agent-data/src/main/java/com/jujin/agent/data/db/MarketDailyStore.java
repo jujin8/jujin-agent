@@ -1,5 +1,9 @@
 package com.jujin.agent.data.db;
 
+import com.jujin.agent.data.port.MarketContextRow;
+import com.jujin.agent.data.port.SnapshotRow;
+import com.jujin.agent.data.port.SnapshotMatrix;
+
 import com.jujin.agent.data.Market;
 import com.jujin.agent.data.TradingCalendar;
 
@@ -71,7 +75,7 @@ import java.util.zip.CRC32;
  *       重采一次脏一次且不报错** —— 由 {@code PublicStoreIdempotencyTest} 钉住</li>
  * </ol>
  */
-public final class MarketDailyStore {
+public final class MarketDailyStore implements com.jujin.agent.data.port.MarketSnapshotPort {
 
     private static final Logger LOG = LoggerFactory.getLogger(MarketDailyStore.class);
 
@@ -282,7 +286,7 @@ public final class MarketDailyStore {
      * 批量写入市场上下文 — 包在单事务里，半程失败整体回滚（旧实现逐条 MERGE
      * 无事务，失败留缺口日，回测预加载读到断裂区间）。
      */
-    public void upsertMarketContextBatch(List<PrecomputedFactorStore.MarketContextRow> rows) {
+    public void upsertMarketContextBatch(List<MarketContextRow> rows) {
         if (rows.isEmpty()) return;
         try {
             WriteGate.shared().write(() -> db.transaction(() -> {
@@ -295,7 +299,7 @@ public final class MarketDailyStore {
         }
     }
 
-    public void upsertMarketContext(PrecomputedFactorStore.MarketContextRow ctx) {
+    public void upsertMarketContext(MarketContextRow ctx) {
         String sectorJson = PrecomputedFactorStore.serializeSectorHeat(ctx.sectorHeat());
         db.query("""
             INSERT INTO market_context (as_of, timing_score, drawdown_60d, trend_regime,
@@ -315,7 +319,7 @@ public final class MarketDailyStore {
     }
 
     /** 读取日期范围的全部市场上下文（回测预加载）。 */
-    public Map<LocalDate, PrecomputedFactorStore.MarketContextRow> getAllMarketContexts(
+    public Map<LocalDate, MarketContextRow> getAllMarketContexts(
             LocalDate from, LocalDate to) {
         try {
             var rows = db.query("""
@@ -324,9 +328,9 @@ public final class MarketDailyStore {
                 FROM market_context WHERE as_of BETWEEN :from AND :to""")
                 .param("from", from).param("to", to)
                 .list(MarketContextEntity.class);
-            var result = new HashMap<LocalDate, PrecomputedFactorStore.MarketContextRow>(rows.size());
+            var result = new HashMap<LocalDate, MarketContextRow>(rows.size());
             for (var e : rows) {
-                result.put(e.asOf(), new PrecomputedFactorStore.MarketContextRow(
+                result.put(e.asOf(), new MarketContextRow(
                     e.asOf(), e.timingScore(), e.drawdown60d(),
                     e.trendRegime(), e.benchmarkChange(),
                     PrecomputedFactorStore.deserializeSectorHeat(e.sectorHeatJson())));
@@ -338,7 +342,7 @@ public final class MarketDailyStore {
         }
     }
 
-    public Optional<PrecomputedFactorStore.MarketContextRow> getMarketContext(LocalDate asOf) {
+    public Optional<MarketContextRow> getMarketContext(LocalDate asOf) {
         try {
             return db.query("""
                 SELECT as_of, timing_score, drawdown_60d, trend_regime,
@@ -346,7 +350,7 @@ public final class MarketDailyStore {
                 FROM market_context WHERE as_of = :as_of""")
                 .param("as_of", asOf)
                 .one(MarketContextEntity.class)
-                .map(e -> new PrecomputedFactorStore.MarketContextRow(
+                .map(e -> new MarketContextRow(
                     e.asOf(), e.timingScore(), e.drawdown60d(),
                     e.trendRegime(), e.benchmarkChange(),
                     PrecomputedFactorStore.deserializeSectorHeat(e.sectorHeatJson())));
@@ -517,73 +521,9 @@ public final class MarketDailyStore {
     // 数据记录
     // ═══════════════════════════════════════════════════════════════
 
-    /** 单只股票单日快照（含回测成交所需的全部字段）。 */
-    public record SnapshotRow(
-        String code,
-        LocalDate asOf,
-        boolean isSt,
-        boolean tradeable,
-        boolean liquid,
-        double closePrice,
-        double openPrice,
-        double highPrice,
-        double lowPrice,
-        long volume,
-        double amount) {}
 
-    /**
-     * 单日全市场快照的并行数组矩阵 — 回测热路径主源。
-     *
-     * <p>与 {@link SnapshotRow} 的 Map 形态相比：无逐股票对象/Map.Entry 开销，
-     * 全区间驻留内存时显著降低占用与 GC 压力。数组按 code 升序（编码时已排序），
-     * 单股点查用二分 O(log n)，全市场遍历直接按索引顺序读。
-     */
-    public record SnapshotMatrix(
-        LocalDate asOf,
-        String[] codes,
-        byte[] flags,      // bit0 is_st / bit1 tradeable / bit2 liquid
-        double[] close,
-        double[] open,
-        double[] high,
-        double[] low,
-        long[] volume,
-        double[] amount) {
 
-        public static SnapshotMatrix empty(LocalDate asOf) {
-            return new SnapshotMatrix(asOf, new String[0], new byte[0],
-                new double[0], new double[0], new double[0], new double[0],
-                new long[0], new double[0]);
-        }
 
-        public int size() { return codes.length; }
-
-        /** 按 code 点查（二分，要求数组按字典序升序 — 编码保证）。无此股票返回 null。 */
-        public SnapshotRow get(String code) {
-            int i = indexOf(code);
-            if (i < 0) return null;
-            return new SnapshotRow(codes[i], asOf,
-                (flags[i] & 1) != 0, (flags[i] & 2) != 0, (flags[i] & 4) != 0,
-                close[i], open[i], high[i], low[i], volume[i], amount[i]);
-        }
-
-        /** code → 数组下标；不存在返回负插入点。 */
-        public int indexOf(String code) {
-            int lo = 0, hi = codes.length - 1;
-            while (lo <= hi) {
-                int mid = (lo + hi) >>> 1;
-                int cmp = codes[mid].compareTo(code);
-                if (cmp < 0) lo = mid + 1;
-                else if (cmp > 0) hi = mid - 1;
-                else return mid;
-            }
-            return -(lo + 1);
-        }
-
-        /** 该日是否包含指定股票。 */
-        public boolean contains(String code) {
-            return indexOf(code) >= 0;
-        }
-    }
 
     /** H2 查询结果实体 — daily_chunk。 */
     public record ChunkEntity(LocalDate asOf, byte[] payload) {}

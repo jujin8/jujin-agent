@@ -5,14 +5,7 @@ import com.jujin.agent.data.Market;
 import com.jujin.agent.data.SectorRSService;
 import com.jujin.agent.data.StockInfoIndex;
 import com.jujin.agent.data.TradingCalendar;
-import com.jujin.agent.data.db.FinDataStore;
-import com.jujin.agent.data.db.ConsensusCache;
-import com.jujin.agent.data.db.MarginCache;
-import com.jujin.agent.data.db.ValuationCache;
-import com.jujin.agent.data.db.KlineStore;
-import com.jujin.agent.data.db.MarketDailyStore;
-import com.jujin.agent.data.db.PrecomputedFactorStore;
-import com.jujin.agent.data.db.PrecomputedFactorStore.MarketContextRow;
+import com.jujin.agent.data.port.MarketContextRow;
 import com.jujin.agent.quant.contract.UniverseFilter;
 import com.jujin.freeway.ioc.annotation.Inject;
 import org.slf4j.Logger;
@@ -31,6 +24,18 @@ import com.jujin.agent.quant.factor.TimingScoreUtil;
 import com.jujin.agent.quant.factor.TechPrecomputeService;
 import com.jujin.agent.quant.factor.PrecomputeGlobals;
 import com.jujin.agent.data.model.KlinePeriod;
+import com.jujin.agent.data.port.FactorRow;
+import com.jujin.agent.data.port.SnapshotRow;
+import com.jujin.agent.data.port.KlineReadPort;
+import com.jujin.agent.data.port.FactorStorePort;
+import com.jujin.agent.data.port.MarketSnapshotPort;
+import com.jujin.agent.data.port.MarginRecord;
+import com.jujin.agent.data.port.Snapshot;
+import com.jujin.agent.data.port.ValuationRecord;
+import com.jujin.agent.data.port.FundamentalPort;
+import com.jujin.agent.data.port.ValuationPort;
+import com.jujin.agent.data.port.MarginPort;
+import com.jujin.agent.data.port.ConsensusPort;
 
 /**
  * 预处理（Precomputation）总入口。
@@ -42,7 +47,7 @@ import com.jujin.agent.data.model.KlinePeriod;
  * 把<b>已存在于本地缓存</b>的原始行情/基本面数据做纯数学变换，
  * 产出回测可直接读取的派生数据。基础数据不变就不需要重算。
  * "拉数据"（下载 K 线/基本面到本地缓存）不属于预处理，
- * 由数据层（{@code KlineStore} / {@code FinDataStore} 等）在首次调用时自动完成。
+ * 由数据层（{@code KlineReadPort} / {@code FundamentalPort} 等）在首次调用时自动完成。
  *
  * <h3>预处理包含两个独立步骤</h3>
  * <ul>
@@ -73,7 +78,7 @@ import com.jujin.agent.data.model.KlinePeriod;
  *
  * <h3>增量模式</h3>
  * 指定 {@code from} 为已有数据的最新日期+1 即可只算新数据。
- * 范围外旧数据保留不变。如需从零开始请调 {@link PrecomputedFactorStore#truncateAll()} 后重跑。
+ * 范围外旧数据保留不变。如需从零开始请调 {@link FactorStorePort#truncateAll()} 后重跑。
  *
  * <p>增量与全量走**同一套步骤**（市场上下文 → 策略因子 → 技术指标）。此前增量只做前两步，
  * 于是日常 15:30 的 sync 永远不会补技术指标：一次"重建因子库"之后 {@code tech_indicators}
@@ -103,30 +108,30 @@ public final class FactorPrecomputeService {
 
     private final FactorEngine factorEngine;
     private final StockInfoIndex stockInfoIndex;
-    private final KlineStore klineStore;
-    private final FinDataStore finDataStore;
-    private final PrecomputedFactorStore store;
-    private final MarketDailyStore marketStore;
+    private final KlineReadPort klineStore;
+    private final FundamentalPort finDataStore;
+    private final FactorStorePort store;
+    private final MarketSnapshotPort marketStore;
     private final SectorHeatService sectorHeatService;
     private final SectorRSService sectorRSService;
     private final TechPrecomputeService techPrecomputeService;
-    private final ConsensusCache consensusCache;
-    private final MarginCache marginCache;
-    private final ValuationCache valuationCache;
+    private final ConsensusPort consensusCache;
+    private final MarginPort marginCache;
+    private final ValuationPort valuationCache;
 
     @Inject
     public FactorPrecomputeService(FactorEngine factorEngine,
                                     StockInfoIndex stockInfoIndex,
-                                    KlineStore klineStore,
-                                    FinDataStore finDataStore,
-                                    PrecomputedFactorStore store,
-                                    MarketDailyStore marketStore,
+                                    KlineReadPort klineStore,
+                                    FundamentalPort finDataStore,
+                                    FactorStorePort store,
+                                    MarketSnapshotPort marketStore,
                                     SectorHeatService sectorHeatService,
                                     SectorRSService sectorRSService,
                                     TechPrecomputeService techPrecomputeService,
-                                    ConsensusCache consensusCache,
-                                    MarginCache marginCache,
-                                    ValuationCache valuationCache) {
+                                    ConsensusPort consensusCache,
+                                    MarginPort marginCache,
+                                    ValuationPort valuationCache) {
         this.factorEngine = factorEngine;
         this.stockInfoIndex = stockInfoIndex;
         this.klineStore = klineStore;
@@ -156,7 +161,7 @@ public final class FactorPrecomputeService {
      *
      * <p>幂等：写入使用方言无关 upsert（{@code dialect.upsertClause}，原为 H2 专有 {@code MERGE INTO}），
      * 相同主键自动覆盖，范围外旧数据保留不变。
-     * 如需从零开始请调 {@link PrecomputedFactorStore#truncateAll()} 后重跑。
+     * 如需从零开始请调 {@link FactorStorePort#truncateAll()} 后重跑。
      *
      * @param from 起始日期（含）
      * @param to   截止日期（含）
@@ -515,16 +520,16 @@ public final class FactorPrecomputeService {
         var writerCount = new AtomicLong(0);
         var writerError = new java.util.concurrent.atomic.AtomicReference<String>();
         var writer = Thread.ofPlatform().name("pref-writer").daemon(true).start(() -> {
-            var factorBatch = new ArrayList<PrecomputedFactorStore.FactorRow>();
+            var factorBatch = new ArrayList<FactorRow>();
             // 快照行按日期聚合，全量驻留内存（7.5M 行 ≈ 1GB），
             // 全部股票算完后一次性写 chunk —— 历史缺陷：分批 MERGE 覆盖同一日期
             // 会丢掉前批行（928/954 天 chunk <1000 行），必须最后整体写
-            var chunkAccum = new HashMap<LocalDate, ArrayList<MarketDailyStore.SnapshotRow>>();
+            var chunkAccum = new HashMap<LocalDate, ArrayList<SnapshotRow>>();
             try {
                 while (true) {
                     StockResult r = queue.take();
                     if (r == POISON) break;
-                    factorBatch.addAll(r.factors);
+                    factorBatch.addAll(r.factors());
                     if (factorBatch.size() >= WRITE_BATCH_SIZE) {
                         store.upsertFactorsBatch(factorBatch);
                         factorBatch.clear();
@@ -532,7 +537,7 @@ public final class FactorPrecomputeService {
                     for (var row : r.snapshots) {
                         chunkAccum.computeIfAbsent(row.asOf(), k -> new ArrayList<>(4096)).add(row);
                     }
-                    writerCount.addAndGet(r.factors.size() + r.snapshots.size());
+                    writerCount.addAndGet(r.factors().size() + r.snapshots.size());
                 }
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
@@ -573,9 +578,9 @@ public final class FactorPrecomputeService {
         LOG.info("Fundamental data loaded: {} stocks with data", fundCache.size());
 
         // 一致预期 + 融资融券：与基本面同批预加载（逐日采集文件，避免 VT 并发读文件）
-        var consensusPreload = new ConcurrentHashMap<String, List<ConsensusCache.Snapshot>>();
-        var marginPreload = new ConcurrentHashMap<String, List<MarginCache.MarginRecord>>();
-        var valuationPreload = new ConcurrentHashMap<String, List<ValuationCache.ValuationRecord>>();
+        var consensusPreload = new ConcurrentHashMap<String, List<Snapshot>>();
+        var marginPreload = new ConcurrentHashMap<String, List<MarginRecord>>();
+        var valuationPreload = new ConcurrentHashMap<String, List<ValuationRecord>>();
         for (int i = 0; i < allCodes.size(); i++) {
             String code = allCodes.get(i);
             try {
@@ -662,11 +667,11 @@ public final class FactorPrecomputeService {
     }
 
     /** 一个股票在批次中的计算结果：因子行 + 每日快照行。 */
-    private record StockResult(List<PrecomputedFactorStore.FactorRow> factors,
-                               List<MarketDailyStore.SnapshotRow> snapshots) {}
+    private record StockResult(List<FactorRow> factors,
+                               List<SnapshotRow> snapshots) {}
 
     /** 把按日期聚合的全量快照行一次性写入 market 库的 daily_chunk（每日期一个 BLOB）。 */
-    private void writeChunks(Map<LocalDate, ArrayList<MarketDailyStore.SnapshotRow>> pending) {
+    private void writeChunks(Map<LocalDate, ArrayList<SnapshotRow>> pending) {
         if (pending.isEmpty()) return;
         if (marketStore == null) {
             pending.clear();
@@ -704,9 +709,9 @@ public final class FactorPrecomputeService {
      */
     private StockResult computeStock(String code, List<LocalDate> tradingDays,
                                       List<String> preloadedFunds,
-                                      List<ConsensusCache.Snapshot> consensus,
-                                      List<MarginCache.MarginRecord> margin,
-                                      List<ValuationCache.ValuationRecord> valuation) {
+                                      List<Snapshot> consensus,
+                                      List<MarginRecord> margin,
+                                      List<ValuationRecord> valuation) {
         var earliestOpt = klineStore.earliestDate(code, Market.CN, KlinePeriod.DAILY);
         var latestOpt = klineStore.latestDate(code, Market.CN, KlinePeriod.DAILY);
         if (earliestOpt.isEmpty() || latestOpt.isEmpty())
@@ -750,8 +755,8 @@ public final class FactorPrecomputeService {
         String stockName = identity.name();
         boolean nameIsSt = UniverseFilter.defaultFilter().isStStock(stockName);
 
-        var factorRows = new ArrayList<PrecomputedFactorStore.FactorRow>();
-        var snapshotRows = new ArrayList<MarketDailyStore.SnapshotRow>();
+        var factorRows = new ArrayList<FactorRow>();
+        var snapshotRows = new ArrayList<SnapshotRow>();
 
         for (LocalDate d : actualDays) {
             try {
@@ -762,7 +767,7 @@ public final class FactorPrecomputeService {
                     for (Factor f : Factor.values()) {
                         if (sf.has(f)) map.put(f.name(), sf.get(f));
                     }
-                    factorRows.add(new PrecomputedFactorStore.FactorRow(code, d, map, sf.available()));
+                    factorRows.add(new FactorRow(code, d, map, sf.available()));
                 }
 
                 // ── 每日快照（内存二分判断，不再重读 K 线文件） ──
@@ -770,7 +775,7 @@ public final class FactorPrecomputeService {
                 boolean liquid = isLiquid(d, allBars);
                 var bar = barByDate.get(d);
                 if (bar != null) {
-                    snapshotRows.add(new MarketDailyStore.SnapshotRow(code, d,
+                    snapshotRows.add(new SnapshotRow(code, d,
                         nameIsSt, tradeable, liquid,
                         bar.close().doubleValue(), bar.open().doubleValue(),
                         bar.high().doubleValue(), bar.low().doubleValue(),

@@ -40,6 +40,7 @@ final class StorageWiring {
         // **公开数据根**：行情/新闻/板块/两融/估值等 store 用它。
         b.bind(Path.class).id("dataDir").to(c -> StoragePaths.data());
         b.bind(FinDataStore.class).to(FinDataStore.class);
+        b.bind(com.jujin.agent.data.port.FundamentalPort.class).to(c -> c.get(FinDataStore.class));
         // 快照库：lazy provider（首次使用才建池；配置读框架级联 — 见 MarketDatabase）
         // provider 形态：freeway 不把 Container 作为可注入类型 — 它只作为
         // provider lambda 的参数出现（与框架 DbModule 同款）。
@@ -74,7 +75,13 @@ final class StorageWiring {
         b.bind(com.jujin.agent.data.db.QuoteBars.class)
             .to(com.jujin.agent.data.db.QuoteBars.class);
         b.bind(KlineStore.class).to(KlineStore.class);
+        // 读端口 → 实现：quant 的因子/回测只依赖端口，换实现时改这一行即可
+        b.bind(com.jujin.agent.data.port.KlineReadPort.class)
+            .to(c -> c.get(KlineStore.class));
+        b.bind(com.jujin.agent.data.port.MarketSnapshotPort.class)
+            .to(c -> c.get(com.jujin.agent.data.db.MarketDailyStore.class));
         b.bind(AdjFactorStore.class).to(AdjFactorStore.class);
+        b.bind(com.jujin.agent.data.port.AdjFactorPort.class).to(c -> c.get(AdjFactorStore.class));
         // 会话事件流 + 三态（exists/visible/live）
         b.bind(com.jujin.agent.data.session.SessionStore.class)
             .to(com.jujin.agent.data.session.SessionStore.class);

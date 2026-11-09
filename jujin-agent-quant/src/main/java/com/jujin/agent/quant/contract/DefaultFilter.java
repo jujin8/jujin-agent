@@ -2,10 +2,10 @@ package com.jujin.agent.quant.contract;
 
 import com.jujin.agent.data.Market;
 import com.jujin.agent.data.StockInfoIndex;
-import com.jujin.agent.data.db.KlineStore;
 
 import java.time.LocalDate;
 import com.jujin.agent.data.model.KlinePeriod;
+import com.jujin.agent.data.port.KlineReadPort;
 
 /**
  * A 股默认选股过滤器实现。
@@ -31,7 +31,7 @@ final class DefaultFilter implements UniverseFilter {
 
     @Override
     public boolean isTradeable(String code, String name, LocalDate asOf,
-                                StockInfoIndex index, KlineStore store) {
+                                StockInfoIndex index, KlineReadPort store) {
         if (name == null || name.isBlank()) return false;
         String upper = name.toUpperCase();
         for (String p : ST_PREFIXES) {
@@ -42,7 +42,7 @@ final class DefaultFilter implements UniverseFilter {
     }
 
     @Override
-    public boolean isLiquid(String code, LocalDate asOf, KlineStore store) {
+    public boolean isLiquid(String code, LocalDate asOf, KlineReadPort store) {
         try {
             var bars = store.query(code, Market.CN, KlinePeriod.DAILY,
                 asOf.minusDays(40), asOf);
@@ -59,7 +59,7 @@ final class DefaultFilter implements UniverseFilter {
         } catch (Exception e) { return false; }
     }
 
-    private static int countTradingDays(String code, LocalDate asOf, KlineStore store) {
+    private static int countTradingDays(String code, LocalDate asOf, KlineReadPort store) {
         try {
             var bars = store.query(code, Market.CN, KlinePeriod.DAILY,
                 asOf.minusDays(365), asOf);

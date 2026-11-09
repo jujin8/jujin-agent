@@ -4,8 +4,6 @@ import com.jujin.agent.data.KLineBar;
 import com.jujin.agent.data.Market;
 import com.jujin.agent.data.StockInfoIndex;
 import com.jujin.agent.data.indicator.IndicatorCalc;
-import com.jujin.agent.data.db.KlineStore;
-import com.jujin.agent.data.db.PrecomputedFactorStore;
 import com.jujin.freeway.ioc.annotation.Inject;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -15,12 +13,15 @@ import java.time.LocalDate;
 import java.util.*;
 import java.util.concurrent.*;
 import com.jujin.agent.data.model.KlinePeriod;
+import com.jujin.agent.data.port.TechRow;
+import com.jujin.agent.data.port.KlineReadPort;
+import com.jujin.agent.data.port.FactorStorePort;
 
 /**
  * 预处理 Step 2：技术指标。
  *
  * <p>MACD(12,26)、RSI(14)、Bollinger(20,2)
- * 从已缓存的 K 线算出后写入 {@link PrecomputedFactorStore}（与策略因子同表，
+ * 从已缓存的 K 线算出后写入 {@link FactorStorePort}（与策略因子同表，
  * 通过方言无关 upsert 叠加）。由 {@link FactorPrecomputeService#precomputeAll}
  * 在 Step 1（策略因子）完成后自动触发。
  *
@@ -40,7 +41,7 @@ public final class TechPrecomputeService {
     private static final Logger LOG = LoggerFactory.getLogger(TechPrecomputeService.class);
 
     /** 队列哨兵：通知 writer 线程收尾（唯一实例，用 == 比较，避免与空结果混淆）。 */
-    private static final List<PrecomputedFactorStore.TechRow> POISON = new ArrayList<>(0);
+    private static final List<TechRow> POISON = new ArrayList<>(0);
 
     /** writer 单批次行数。 */
     private static final int WRITE_BATCH_SIZE = 5000;
@@ -49,13 +50,13 @@ public final class TechPrecomputeService {
     private static final int MAX_REQUIRED_BARS = 250;
     private static final int LOOKBACK_DAYS = MAX_REQUIRED_BARS * 2;
 
-    private final KlineStore klineStore;
+    private final KlineReadPort klineStore;
     private final StockInfoIndex stockInfoIndex;
-    private final PrecomputedFactorStore store;
+    private final FactorStorePort store;
 
     @Inject
-    public TechPrecomputeService(KlineStore klineStore, StockInfoIndex stockInfoIndex,
-                                  PrecomputedFactorStore store) {
+    public TechPrecomputeService(KlineReadPort klineStore, StockInfoIndex stockInfoIndex,
+                                  FactorStorePort store) {
         this.klineStore = klineStore;
         this.stockInfoIndex = stockInfoIndex;
         this.store = store;
@@ -78,7 +79,7 @@ public final class TechPrecomputeService {
      * <p>防重入：自身 {@code running} 标志防止并发调用。
      *
      * <p>每只股票一个虚拟线程并发加载 K 线、计算指标、产出 FactorRow，
-     * 结果通过 {@link PrecomputedFactorStore#upsertFactorsBatch} 批量写入。
+     * 结果通过 {@link FactorStorePort#upsertFactorsBatch} 批量写入。
      */
     public void precomputeAll(LocalDate from, LocalDate to) {
         if (!running.compareAndSet(false, true)) {
@@ -97,13 +98,13 @@ public final class TechPrecomputeService {
         var writerCount = new java.util.concurrent.atomic.AtomicLong(0);
 
         // 边算边写：有界队列 + 单 writer 批量落盘，避免全量结果驻留内存（与策略因子同款模式）
-        var queue = new LinkedBlockingQueue<List<PrecomputedFactorStore.TechRow>>(32);
+        var queue = new LinkedBlockingQueue<List<TechRow>>(32);
         // 写者硬化（照抄策略因子侧的既有教训）：upsert 抛错必须记录并退出循环，
         // 否则写者死亡 → 队列满 → 生产者永久阻塞在 put → join 永不返回、
         // running 永真。旧实现只捕 InterruptedException，是已知缺陷的孪生遗漏。
         var writerError = new java.util.concurrent.atomic.AtomicReference<Throwable>();
         var writer = Thread.ofPlatform().name("tech-writer").daemon(true).start(() -> {
-            var batch = new ArrayList<PrecomputedFactorStore.TechRow>();
+            var batch = new ArrayList<TechRow>();
             try {
                 while (writerError.get() == null) {
                     var rows = queue.take();
@@ -196,9 +197,9 @@ public final class TechPrecomputeService {
      * <p>使用滑动缓存：一次加载全量 K 线，预算全量 EMA/RSI/KDJ/Bollinger 序列，
      * 逐日查表 O(1)。避免每天从头算 O(n²)。
      *
-     * <p>返回的 {@link PrecomputedFactorStore.TechRow} 只包含技术指标因子。
+     * <p>返回的 {@link TechRow} 只包含技术指标因子。
      */
-    List<PrecomputedFactorStore.TechRow> computeStock(String code,
+    List<TechRow> computeStock(String code,
                                                          List<LocalDate> tradingDays) {
         var actualDays = filterActualDays(code, tradingDays);
         if (actualDays.isEmpty()) return List.of();
@@ -224,7 +225,7 @@ public final class TechPrecomputeService {
         if (n >= 20) precomputeBollinger(allBars, bollPctB, bollWidth);
 
         // ── 逐日查表 ──
-        var rows = new ArrayList<PrecomputedFactorStore.TechRow>();
+        var rows = new ArrayList<TechRow>();
         for (LocalDate d : actualDays) {
             try {
                 Integer idx = dateIndex.get(d);
@@ -244,8 +245,8 @@ public final class TechPrecomputeService {
                 if (bollPctB.containsKey(d)) map.put(Factor.BOLL_PCT_B.name(), bollPctB.get(d));
                 if (bollWidth.containsKey(d)) map.put(Factor.BOLL_WIDTH.name(), bollWidth.get(d));
 
-                if (!map.isEmpty()) rows.add(new PrecomputedFactorStore.TechRow(
-                    code, d, PrecomputedFactorStore.serializeFactorMap(map)));
+                if (!map.isEmpty()) rows.add(new TechRow(
+                    code, d, serializeTechMap(map)));
             } catch (Exception e) {
                 LOG.debug("tech compute {}@{}: {}", code, d, e.getMessage());
             }
@@ -386,5 +387,17 @@ public final class TechPrecomputeService {
             d = d.plusDays(1);
         }
         return days;
+    }
+
+    /** 技术指标行 → JSON（与因子行同一序列化约定：按 key 升序，便于比对与缓存）。 */
+    private static String serializeTechMap(java.util.Map<String, Double> m) {
+        var sb = new StringBuilder("{");
+        boolean first = true;
+        for (var e : new java.util.TreeMap<>(m).entrySet()) {
+            if (!first) sb.append(',');
+            first = false;
+            sb.append('"').append(e.getKey()).append("\":").append(e.getValue());
+        }
+        return sb.append('}').toString();
     }
 }

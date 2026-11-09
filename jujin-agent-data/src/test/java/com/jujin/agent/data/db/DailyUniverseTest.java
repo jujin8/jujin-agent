@@ -3,7 +3,7 @@ package com.jujin.agent.data.db;
 import com.jujin.agent.data.KLineBar;
 import com.jujin.agent.data.Market;
 import com.jujin.agent.data.StoragePaths;
-import com.jujin.agent.data.db.MarketDailyStore.SnapshotRow;
+import com.jujin.agent.data.port.SnapshotRow;
 import com.jujin.freeway.db.Database;
 import com.jujin.freeway.db.PoolConfig;
 import org.junit.jupiter.api.Test;

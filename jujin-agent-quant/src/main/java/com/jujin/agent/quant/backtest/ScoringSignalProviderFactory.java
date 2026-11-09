@@ -2,14 +2,14 @@ package com.jujin.agent.quant.backtest;
 
 import com.jujin.agent.quant.contract.StrategyPlugin;
 import com.jujin.agent.data.StockInfoIndex;
-import com.jujin.agent.data.db.FinDataStore;
-import com.jujin.agent.data.db.KlineStore;
-import com.jujin.agent.data.db.MarketDailyStore;
-import com.jujin.agent.data.db.PrecomputedFactorStore;
 import com.jujin.agent.quant.factor.FactorEngine;
 import com.jujin.agent.quant.factor.SectorHeatService;
 import com.jujin.freeway.ioc.annotation.Inject;
 import com.jujin.freeway.ioc.annotation.Symbol;
+import com.jujin.agent.data.port.KlineReadPort;
+import com.jujin.agent.data.port.FactorStorePort;
+import com.jujin.agent.data.port.MarketSnapshotPort;
+import com.jujin.agent.data.port.FundamentalPort;
 
 /**
  * 评分信号提供者工厂 — 注入已绑定服务，运行时只传策略。
@@ -19,21 +19,21 @@ import com.jujin.freeway.ioc.annotation.Symbol;
 public final class ScoringSignalProviderFactory {
 
     private final StockInfoIndex stockInfoIndex;
-    private final KlineStore klineStore;
-    private final FinDataStore finDataStore;
+    private final KlineReadPort klineStore;
+    private final FundamentalPort finDataStore;
     private final SectorHeatService sectorHeatService;
-    private final PrecomputedFactorStore precomputedStore;
-    private final MarketDailyStore marketStore;
+    private final FactorStorePort precomputedStore;
+    private final MarketSnapshotPort marketStore;
     private final FactorEngine factorEngine;
     private final int cacheMaxDays;
 
     @Inject
     public ScoringSignalProviderFactory(StockInfoIndex stockInfoIndex,
-                                         KlineStore klineStore,
-                                         FinDataStore finDataStore,
+                                         KlineReadPort klineStore,
+                                         FundamentalPort finDataStore,
                                          SectorHeatService sectorHeatService,
-                                         PrecomputedFactorStore precomputedStore,
-                                         MarketDailyStore marketStore,
+                                         FactorStorePort precomputedStore,
+                                         MarketSnapshotPort marketStore,
                                          FactorEngine factorEngine,
                                          @Symbol("${agent.cache.max-days:7}") int cacheMaxDays) {
         this.stockInfoIndex = stockInfoIndex;

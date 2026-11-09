@@ -3,12 +3,6 @@ package com.jujin.agent.quant.factor;
 import com.jujin.agent.data.KLineBar;
 import com.jujin.agent.data.StockIdentity;
 import com.jujin.agent.data.FundamentalsRefreshService;
-import com.jujin.agent.data.db.AdjFactorStore;
-import com.jujin.agent.data.db.FinDataStore;
-import com.jujin.agent.data.db.KlineStore;
-import com.jujin.agent.data.db.ConsensusCache;
-import com.jujin.agent.data.db.MarginCache;
-import com.jujin.agent.data.db.ValuationCache;
 import com.jujin.freeway.ioc.annotation.Inject;
 
 import org.slf4j.Logger;
@@ -21,7 +15,7 @@ import java.util.*;
  * 客观因子引擎 — 从本地缓存一次性算出 {@link StockFactors}(各因子 0-100 强度)。
  *
  * <p><strong>预处理 Step 1（策略因子）</strong>：本类所有因子都是原始 K 线 + 基本面的纯数学变换，
- * 不依赖策略权重/截面排名/组合状态。计算结果写入 {@link com.jujin.agent.data.db.PrecomputedFactorStore}，
+ * 不依赖策略权重/截面排名/组合状态。计算结果写入 {@link com.jujin.agent.data.db.FactorStorePort}，
  * 回测不重复计算。如需新增因子，请确保它只依赖已有入参（{@code bars, fundLines}）
  * 或现有 cache（newsCache/fundFlowCache 等），不要引入策略层概念。
  *
@@ -48,6 +42,16 @@ import java.util.*;
  * <p>Freeway 约定: 构造函数 {@code @Inject}, 全部经 IoC 装配, 不手动 new。
  */
 import static com.jujin.agent.quant.factor.FactorMath.*;
+import com.jujin.agent.data.port.KlineReadPort;
+import com.jujin.agent.data.port.FactorStorePort;
+import com.jujin.agent.data.port.MarginRecord;
+import com.jujin.agent.data.port.Snapshot;
+import com.jujin.agent.data.port.ValuationRecord;
+import com.jujin.agent.data.port.FundamentalPort;
+import com.jujin.agent.data.port.ValuationPort;
+import com.jujin.agent.data.port.MarginPort;
+import com.jujin.agent.data.port.ConsensusPort;
+import com.jujin.agent.data.port.AdjFactorPort;
 
 public final class FactorEngine {
 
@@ -60,13 +64,13 @@ public final class FactorEngine {
     private final FactorDataLoader data;
 
     @Inject
-    public FactorEngine(KlineStore klineStore,
-                        FinDataStore finDataStore,
+    public FactorEngine(KlineReadPort klineStore,
+                        FundamentalPort finDataStore,
                         FundamentalsRefreshService fundamentalsRefreshService,
-                        AdjFactorStore adjFactorStore,
-                        ConsensusCache consensusCache,
-                        MarginCache marginCache,
-                        ValuationCache valuationCache) {
+                        AdjFactorPort adjFactorStore,
+                        ConsensusPort consensusCache,
+                        MarginPort marginCache,
+                        ValuationPort valuationCache) {
         this.data = new FactorDataLoader(klineStore, finDataStore, fundamentalsRefreshService,
             adjFactorStore, consensusCache, marginCache, valuationCache);
     }
@@ -115,9 +119,9 @@ public final class FactorEngine {
      */
     public Map<LocalDate, StockFactors> computeBatch(StockIdentity stock, List<LocalDate> dates,
                                                      List<String> fundLines,
-                                                     List<ConsensusCache.Snapshot> consensus,
-                                                     List<MarginCache.MarginRecord> margin,
-                                                     List<ValuationCache.ValuationRecord> valuation) {
+                                                     List<Snapshot> consensus,
+                                                     List<MarginRecord> margin,
+                                                     List<ValuationRecord> valuation) {
         if (dates.isEmpty()) return Map.of();
         String code = stock.code();
         LocalDate last = dates.get(dates.size() - 1);
@@ -169,9 +173,9 @@ public final class FactorEngine {
     public Map<LocalDate, StockFactors> computeBatch(StockIdentity stock, List<LocalDate> dates,
                                                        List<String> fundLines,
                                                        List<KLineBar> allBars,
-                                                       List<ConsensusCache.Snapshot> consensus,
-                                                       List<MarginCache.MarginRecord> margin,
-                                                       List<ValuationCache.ValuationRecord> valuation) {
+                                                       List<Snapshot> consensus,
+                                                       List<MarginRecord> margin,
+                                                       List<ValuationRecord> valuation) {
         if (dates.isEmpty()) return Map.of();
         String code = stock.code();
         LocalDate last = dates.get(dates.size() - 1);

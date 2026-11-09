@@ -14,6 +14,8 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Optional;
+import com.jujin.agent.data.port.ConsensusRecord;
+import com.jujin.agent.data.port.Snapshot;
 
 /**
  * Date-keyed analyst consensus cache (一致预期).
@@ -24,7 +26,7 @@ import java.util.Optional;
  * <p>Files: {@code ~/.jujin-agent/market/consensus/{code}.jsonl}
  * <br>Each line: {"date":"2026-07-05","fiscalYear":"2026","analystCount":12,"eps":2.5,"pe":20.0,"peg":1.2}
  */
-public final class ConsensusCache extends JsonlCacheBase {
+public final class ConsensusCache extends JsonlCacheBase implements com.jujin.agent.data.port.ConsensusPort {
 
     private static final org.slf4j.Logger LOG = org.slf4j.LoggerFactory.getLogger(ConsensusCache.class);
 
@@ -133,9 +135,7 @@ public final class ConsensusCache extends JsonlCacheBase {
         return store.latest("consensus", code);
     }
 
-    /** 一条一致预期记录（每股口径）。 */
-    public record ConsensusRecord(String fiscalYear, int analystCount,
-                                  Double eps, Double pe, Double peg) {}
+
 
     /**
      * 一个采集日的全财年预测集合。
@@ -143,7 +143,7 @@ public final class ConsensusCache extends JsonlCacheBase {
      * @param date    采集日（该日东财页面对应的预测值）
      * @param records 各财年预测（fiscalYear 升序）
      */
-    public record Snapshot(LocalDate date, List<ConsensusRecord> records) {}
+
 
     private static String escape(String s) { return DataUtils.escapeJson(s); }
 }

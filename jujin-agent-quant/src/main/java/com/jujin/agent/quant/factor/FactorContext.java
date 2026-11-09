@@ -1,8 +1,5 @@
 package com.jujin.agent.quant.factor;
 
-import com.jujin.agent.data.db.ConsensusCache;
-import com.jujin.agent.data.db.MarginCache;
-import com.jujin.agent.data.db.ValuationCache;
 import com.jujin.agent.quant.factor.FactorEngine.Fund;
 import com.jujin.agent.quant.factor.FactorEngine.FundLine;
 import com.jujin.agent.quant.factor.FactorMath.WindowStats;
@@ -14,6 +11,10 @@ import java.util.List;
 import java.util.Map;
 
 import static com.jujin.agent.quant.factor.FactorMath.*;
+import com.jujin.agent.data.port.ConsensusRecord;
+import com.jujin.agent.data.port.MarginRecord;
+import com.jujin.agent.data.port.Snapshot;
+import com.jujin.agent.data.port.ValuationRecord;
 
 /**
  * 一次 {@code computeWithData} 的只读上下文 —— 每个 {@link FactorCalc} 的入参。
@@ -32,9 +33,9 @@ final class FactorContext {
     private final long[] days;
     private final double rawClose;
     private final List<FundLine> funds;
-    private final List<ConsensusCache.Snapshot> consensus;
-    private final List<MarginCache.MarginRecord> margin;
-    private final List<ValuationCache.ValuationRecord> valuation;
+    private final List<Snapshot> consensus;
+    private final List<MarginRecord> margin;
+    private final List<ValuationRecord> valuation;
     private final LocalDate asOf;
     private final FactorDataLoader data;
     /** 已产出的因子值（按枚举声明顺序写入），供跨因子依赖读取（如 TRUE_PROFIT）。 */
@@ -70,9 +71,9 @@ final class FactorContext {
     long[] days() { return days; }
     double rawClose() { return rawClose; }
     List<FundLine> funds() { return funds; }
-    List<ConsensusCache.Snapshot> consensus() { return consensus; }
-    List<MarginCache.MarginRecord> margin() { return margin; }
-    List<ValuationCache.ValuationRecord> valuation() { return valuation; }
+    List<Snapshot> consensus() { return consensus; }
+    List<MarginRecord> margin() { return margin; }
+    List<ValuationRecord> valuation() { return valuation; }
     LocalDate asOf() { return asOf; }
 
     /** K 线根数；无 K 线时为 0。 */
@@ -295,7 +296,7 @@ final class FactorContext {
         if (consensus == null || consensus.isEmpty() || price() <= 0) return null;
 
         // 最新采集日（≤ asOf；回测逐日调用时列表含未来快照，必须按日过滤，否则前视）
-        ConsensusCache.Snapshot latest = null;
+        Snapshot latest = null;
         for (var s : consensus) {
             if (!s.date().isAfter(asOf)) latest = s;
         }
@@ -305,7 +306,7 @@ final class FactorContext {
         //    取财年最小的两年（最近可得），EPS 升序（querySnapshots 已按财年升序）
         var eps = latest.records().stream()
             .filter(r -> r.eps() != null && r.eps() > 0)
-            .sorted(java.util.Comparator.comparing(ConsensusCache.ConsensusRecord::fiscalYear))
+            .sorted(java.util.Comparator.comparing(ConsensusRecord::fiscalYear))
             .toList();
         Double expectPeg = null;
         if (eps.size() >= 2) {
@@ -321,7 +322,7 @@ final class FactorContext {
         // ② EXPECT_REVISION：同财年 EPS 预测 vs ~20 日前的变化率（财年对齐，避免跨年比较）
         Double expectRevision = null;
         var refDate = latest.date().minusDays(20);
-        ConsensusCache.Snapshot pastSnap = null;
+        Snapshot pastSnap = null;
         for (var s : consensus) {
             if (!s.date().isAfter(refDate)) pastSnap = s;
         }
@@ -343,10 +344,10 @@ final class FactorContext {
     }
 
     private boolean marginLatestDone;
-    private MarginCache.MarginRecord marginLatest;
+    private MarginRecord marginLatest;
 
     /** ≤ asOf 的最新一条两融记录；无数据时 null。 */
-    MarginCache.MarginRecord marginLatest() {
+    MarginRecord marginLatest() {
         if (!marginLatestDone) {
             marginLatest = margin == null || margin.isEmpty() ? null
                 : margin.stream()

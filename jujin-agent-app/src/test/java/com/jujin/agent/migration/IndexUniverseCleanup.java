@@ -3,7 +3,7 @@ package com.jujin.agent.migration;
 import com.jujin.agent.data.IndexCatalog;
 import com.jujin.agent.data.StoragePaths;
 import com.jujin.agent.data.db.MarketDailyStore;
-import com.jujin.agent.data.db.MarketDailyStore.SnapshotRow;
+import com.jujin.agent.data.port.SnapshotRow;
 import com.jujin.freeway.db.Database;
 import com.jujin.freeway.db.PoolConfig;
 import org.slf4j.Logger;

@@ -1,12 +1,12 @@
 package com.jujin.agent.quant.contract;
 
 import com.jujin.agent.data.StockInfoIndex;
-import com.jujin.agent.data.db.KlineStore;
-import com.jujin.agent.data.db.PrecomputedFactorStore;
 import com.jujin.agent.quant.factor.FactorEngine;
 
 import java.time.LocalDate;
 import java.util.List;
+import com.jujin.agent.data.port.KlineReadPort;
+import com.jujin.agent.data.port.FactorStorePort;
 
 /**
  * 策略自检上下文 — 基座（StrategyHealthService）提供的只读数据访问。
@@ -17,13 +17,13 @@ import java.util.List;
 public interface SelfCheckContext {
 
     /** 预计算因子库（H2）；未配置时为 null。 */
-    PrecomputedFactorStore precomputedStore();
+    FactorStorePort precomputedStore();
 
     /** 股票索引（元信息/身份解析）。 */
     StockInfoIndex index();
 
     /** K 线存储。 */
-    KlineStore klineStore();
+    KlineReadPort klineStore();
 
     /** 因子引擎（实时补算能力）。 */
     FactorEngine factorEngine();

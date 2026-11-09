@@ -18,6 +18,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import com.jujin.agent.data.port.FactorPoint;
 
 /**
  * 腾讯前复权日 K 客户端 — {@code https://ifzq.gtimg.cn/appstock/app/fqkline/get}。

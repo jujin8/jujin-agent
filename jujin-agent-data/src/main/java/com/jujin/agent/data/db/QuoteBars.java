@@ -16,6 +16,7 @@ import java.util.Collection;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import com.jujin.agent.data.port.FactorPoint;
 
 /**
  * 行情时序的 SQLite 实现 —— `quote.db.bars`。

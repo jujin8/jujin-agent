@@ -2,7 +2,7 @@ package com.jujin.agent.data.db;
 
 import com.jujin.agent.data.StoragePaths;
 
-import com.jujin.agent.data.db.MarketDailyStore.SnapshotRow;
+import com.jujin.agent.data.port.SnapshotRow;
 import com.jujin.freeway.db.Database;
 import com.jujin.freeway.db.PoolConfig;
 import org.junit.jupiter.api.Test;
@@ -15,6 +15,7 @@ import java.util.List;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.*;
+import com.jujin.agent.data.port.MarketContextRow;
 
 class MarketDailyStoreTest {
 
@@ -137,7 +138,7 @@ class MarketDailyStoreTest {
             com.jujin.agent.data.StoragePaths.SQLITE_USER, ""));
         PublicDatabases.migrate(db, StoragePaths.DB_QUOTE);
         var store = new MarketDailyStore(db);
-        var ctx = new PrecomputedFactorStore.MarketContextRow(
+        var ctx = new MarketContextRow(
             D, 65.0, 0.12, 2, 0.03, Map.of("银行", 1.5, "白酒", -0.8));
 
         store.upsertMarketContext(ctx);

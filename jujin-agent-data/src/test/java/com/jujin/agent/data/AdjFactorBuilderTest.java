@@ -10,6 +10,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.*;
+import com.jujin.agent.data.port.FactorPoint;
 
 /**
  * 复权因子合并推导的纯逻辑回归 — 以宁德时代 2024-04-30 事件的真实现场为 fixture。
@@ -35,10 +36,10 @@ class AdjFactorBuilderTest {
     private static final double SI_EVENT_MULT = 1.024509;
     private static final double SI_F2024 = SI_F2023 / SI_EVENT_MULT;
 
-    private static List<AdjFactorStore.FactorPoint> magnitudePts() {
+    private static List<FactorPoint> magnitudePts() {
         return List.of(
-            new AdjFactorStore.FactorPoint(LocalDate.of(2023, 4, 26), SI_F2023),
-            new AdjFactorStore.FactorPoint(LocalDate.of(2024, 4, 30), SI_F2024));
+            new FactorPoint(LocalDate.of(2023, 4, 26), SI_F2023),
+            new FactorPoint(LocalDate.of(2024, 4, 30), SI_F2024));
     }
 
     /** 东财事件：2024-04-30 每股派息 2.011（=20.11/10），无送转。 */
@@ -157,9 +158,9 @@ class AdjFactorBuilderTest {
     void gateTripMarksResultUntrusted() {
         // 幅度源因子"递增"是非物理的（C ∝ 1/f）→ 区间倍率 <1 → 累计因子掉头向下
         var badMagnitude = List.of(
-            new AdjFactorStore.FactorPoint(LocalDate.of(2023, 4, 26), 1.00),
-            new AdjFactorStore.FactorPoint(LocalDate.of(2024, 4, 30), 1.05),
-            new AdjFactorStore.FactorPoint(LocalDate.of(2025, 4, 30), 1.20));
+            new FactorPoint(LocalDate.of(2023, 4, 26), 1.00),
+            new FactorPoint(LocalDate.of(2024, 4, 30), 1.05),
+            new FactorPoint(LocalDate.of(2025, 4, 30), 1.20));
         var divs = List.of(
             div10派20(),
             new EastMoneyDividendClient.DividendRecord(LocalDate.of(2025, 4, 30), 0, 0, 2.0));

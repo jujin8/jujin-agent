@@ -8,6 +8,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.util.List;
+import com.jujin.agent.data.port.Snapshot;
 
 /**
  * {@code core:quality_gate} DAG 节点 — 数据质量门控。

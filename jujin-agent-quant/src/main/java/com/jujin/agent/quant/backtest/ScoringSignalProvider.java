@@ -18,10 +18,6 @@ import com.jujin.agent.data.Market;
 import com.jujin.agent.data.StockIdentity;
 import com.jujin.agent.data.StockInfoIndex;
 import com.jujin.agent.data.TradingCalendar;
-import com.jujin.agent.data.db.FinDataStore;
-import com.jujin.agent.data.db.KlineStore;
-import com.jujin.agent.data.db.MarketDailyStore;
-import com.jujin.agent.data.db.PrecomputedFactorStore;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -36,6 +32,11 @@ import static java.util.Collections.unmodifiableMap;
 import com.jujin.agent.quant.contract.MarketSnapshot;
 import com.jujin.agent.quant.contract.Position;
 import com.jujin.agent.quant.contract.UniverseFilter;
+import com.jujin.agent.data.port.MetaRow;
+import com.jujin.agent.data.port.KlineReadPort;
+import com.jujin.agent.data.port.FactorStorePort;
+import com.jujin.agent.data.port.MarketSnapshotPort;
+import com.jujin.agent.data.port.FundamentalPort;
 
 /**
  * 评分驱动信号源 — 基于 {@link FactorEngine} 多因子模型生成选股信号。
@@ -61,11 +62,11 @@ public class ScoringSignalProvider implements SignalProvider {
     private final StrategyPlugin plugin;
     private final TradingStrategy strategy;
     private final StockInfoIndex stockInfoIndex;
-    private final KlineStore klineStore;
-    private final FinDataStore finDataStore;
+    private final KlineReadPort klineStore;
+    private final FundamentalPort finDataStore;
     private final SectorHeatService sectorHeatService;
-    private final PrecomputedFactorStore precomputedStore;
-    private final MarketDailyStore marketStore;
+    private final FactorStorePort precomputedStore;
+    private final MarketSnapshotPort marketStore;
     private final FactorEngine factorEngine;
 
     /**
@@ -84,7 +85,7 @@ public class ScoringSignalProvider implements SignalProvider {
 
     /** 评分磁盘缓存格式版本 — 因子集合 + 四策略权重 + 数据语义版本变化时整体失效。
      *  <p>权重必须纳入：调因子权重后若复用旧缓存，分数仍是旧权重算的（结果错误）。
-     *  <p>数据语义版本（{@link com.jujin.agent.data.db.PrecomputedFactorStore#DATA_VERSION}）
+     *  <p>数据语义版本（{@link FactorStorePort#DATA_VERSION}）
      *  必须纳入：数据修复（如量能单元、流动比率单位）不改变因子枚举/权重，但会改变因子值，
      *  旧缓存若不失效会静默复用错误分数。
      *  <p>因子数据依赖指纹（{@link #dataFingerprint()}）必须纳入：板块快照/新闻/资金流缓存
@@ -95,7 +96,7 @@ public class ScoringSignalProvider implements SignalProvider {
     private String scoreCacheVersion() {
         if (scoreCacheVersion == null) {
             scoreCacheVersion = "v3-" + Integer.toHexString(weightsHash())
-                + "-d" + com.jujin.agent.data.db.PrecomputedFactorStore.DATA_VERSION
+                + "-d" + FactorStorePort.DATA_VERSION
                 + "-f" + dataFingerprint();
         }
         return scoreCacheVersion;
@@ -191,11 +192,11 @@ public class ScoringSignalProvider implements SignalProvider {
     private volatile java.util.Map<String, Double> overrides = java.util.Map.of();
 
     public ScoringSignalProvider(StrategyPlugin plugin, StockInfoIndex stockInfoIndex,
-                                  KlineStore klineStore,
-                                  FinDataStore finDataStore,
+                                  KlineReadPort klineStore,
+                                  FundamentalPort finDataStore,
                                   SectorHeatService sectorHeatService,
-                                  PrecomputedFactorStore precomputedStore,
-                                  MarketDailyStore marketStore,
+                                  FactorStorePort precomputedStore,
+                                  MarketSnapshotPort marketStore,
                                   FactorEngine factorEngine) {
         this.plugin = plugin;
         this.strategy = plugin.createStrategy();
@@ -316,15 +317,15 @@ public class ScoringSignalProvider implements SignalProvider {
     }
 
     /** 元信息预筛：market 库 chunk 优先，缺失即无（stock_daily_meta 遗留回退已移除）。 */
-    private Map<String, PrecomputedFactorStore.MetaRow> loadMetaForDate(LocalDate asOf) {
+    private Map<String, MetaRow> loadMetaForDate(LocalDate asOf) {
         if (marketStore != null) {
             var rows = marketStore.getDailyChunk(asOf).orElse(null);
             if (rows != null) {
-                var result = new HashMap<String, PrecomputedFactorStore.MetaRow>(rows.size());
+                var result = new HashMap<String, MetaRow>(rows.size());
                 for (var e : rows.entrySet()) {
                     var r = e.getValue();
                     result.put(e.getKey(),
-                        new PrecomputedFactorStore.MetaRow(r.isSt(), r.tradeable(), r.liquid()));
+                        new MetaRow(r.isSt(), r.tradeable(), r.liquid()));
                 }
                 return result;
             }
@@ -542,7 +543,7 @@ public class ScoringSignalProvider implements SignalProvider {
     private Map<String, Map<String, Double>> loadMergedFactors(LocalDate asOf) {
         if (precomputedStore == null) {
             throw new IllegalStateException(
-                "PrecomputedFactorStore 未配置。\n"
+                "FactorStorePort 未配置。\n"
                 + "请在启动参数中配置数据库连接，或调用 POST /api/precompute/factor 先预计算");
         }
         var allFactors = precomputedStore.getAllFactorsForDate(asOf);

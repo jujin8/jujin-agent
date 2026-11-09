@@ -7,6 +7,7 @@ import java.time.LocalDate;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.*;
+import com.jujin.agent.data.port.FactorPoint;
 
 /** 方案 A 端到端验证：真实价 + 标准复权因子（东财分红推导）重建前复权。 */
 class TencentFqKLineFactorTest {
@@ -78,7 +79,7 @@ class TencentFqKLineFactorTest {
         assertEquals(lastRaw, lastAdj, 0.01, "最新前复权价应等于真实价");
     }
 
-    private static double cumAt(List<AdjFactorStore.FactorPoint> points, LocalDate d) {
+    private static double cumAt(List<FactorPoint> points, LocalDate d) {
         double c = 1.0;
         for (var p : points) {
             if (!p.date().isAfter(d)) c = p.factor();

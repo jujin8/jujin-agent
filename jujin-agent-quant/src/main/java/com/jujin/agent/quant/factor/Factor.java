@@ -1,6 +1,9 @@
 package com.jujin.agent.quant.factor;
 
 import static com.jujin.agent.quant.factor.FactorMath.*;
+import com.jujin.agent.data.port.ValuationPort;
+import com.jujin.agent.data.port.MarginPort;
+import com.jujin.agent.data.port.ConsensusPort;
 
 /**
  * 客观因子枚举 — 单一事实源,三种投资哲学共享、各自带符号读取。
@@ -391,11 +394,11 @@ public enum Factor {
         TECH_INDICATORS,
         /** 打板快照 LimitUpCache JSONL (每日收盘后缓存) */
         LIMIT_UP_CACHE,
-        /** 一致预期 ConsensusCache JSONL (逐日采集) */
+        /** 一致预期 ConsensusPort JSONL (逐日采集) */
         CONSENSUS_CACHE,
-        /** 融资融券 MarginCache JSONL (逐日采集) */
+        /** 融资融券 MarginPort JSONL (逐日采集) */
         MARGIN_CACHE,
-        /** 估值历史 ValuationCache JSONL (东财日频 PE/PB, 逐日采集) */
+        /** 估值历史 ValuationPort JSONL (东财日频 PE/PB, 逐日采集) */
         VALUATION_CACHE,
         /** 仅实时可用 (无历史数据源, precompute 自动跳过) */
         REALTIME_ONLY;

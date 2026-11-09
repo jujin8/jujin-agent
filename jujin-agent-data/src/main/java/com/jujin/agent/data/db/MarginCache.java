@@ -17,6 +17,7 @@ import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
+import com.jujin.agent.data.port.MarginRecord;
 
 /**
  * 融资融券持久缓存 — {@code ~/.jujin-agent/market/margin/{code}.jsonl}。
@@ -30,7 +31,7 @@ import java.util.Optional;
  * <pre>{"date":"2026-10-13","financeBal":169.74,"financeNetBuy":-0.26,</pre>
  * <pre> "financeNetBuy5D":-3.44,"ratioPct":1.065,"secBal":2.61,"text":"..."}</pre>
  */
-public final class MarginCache extends JsonlCacheBase {
+public final class MarginCache extends JsonlCacheBase implements com.jujin.agent.data.port.MarginPort {
 
     private static final Logger LOG = LoggerFactory.getLogger(MarginCache.class);
 
@@ -128,10 +129,6 @@ public final class MarginCache extends JsonlCacheBase {
         return v;
     }
 
-    /** 结构化两融记录 — 金额单位亿元，ratioPct 为百分比原值。 */
-    public record MarginRecord(LocalDate date, BigDecimal financeBal, BigDecimal financeBuy,
-                               BigDecimal financeNetBuy, BigDecimal financeNetBuy3D,
-                               BigDecimal financeNetBuy5D, BigDecimal financeNetBuy10D,
-                               BigDecimal ratioPct, BigDecimal secBal) {}
+
 
 }

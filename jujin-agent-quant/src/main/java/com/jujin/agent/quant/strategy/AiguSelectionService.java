@@ -1,7 +1,6 @@
 package com.jujin.agent.quant.strategy;
 
-import com.jujin.agent.data.db.MarketDailyStore;
-import com.jujin.agent.data.db.PrecomputedFactorStore.MarketContextRow;
+import com.jujin.agent.data.port.MarketContextRow;
 import com.jujin.freeway.ioc.annotation.Inject;
 
 import java.time.LocalDate;
@@ -12,6 +11,7 @@ import java.util.Map;
 import com.jujin.agent.quant.contract.StockScore;
 import com.jujin.agent.quant.contract.GateContext;
 import com.jujin.agent.quant.score.BatchScoringService;
+import com.jujin.agent.data.port.MarketSnapshotPort;
 
 /**
  * 艾古选股 — 把<b>实际买入条件</b>（{@link AiguPattern} 五条件合取）并入选股输出。
@@ -37,10 +37,10 @@ import com.jujin.agent.quant.score.BatchScoringService;
 public final class AiguSelectionService {
 
     private final BatchScoringService batchService;
-    private final MarketDailyStore marketStore;
+    private final MarketSnapshotPort marketStore;
 
     @Inject
-    public AiguSelectionService(BatchScoringService batchService, MarketDailyStore marketStore) {
+    public AiguSelectionService(BatchScoringService batchService, MarketSnapshotPort marketStore) {
         this.batchService = batchService;
         this.marketStore = marketStore;
     }

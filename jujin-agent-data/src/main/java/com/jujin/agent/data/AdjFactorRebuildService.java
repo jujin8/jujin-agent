@@ -11,6 +11,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
 import com.jujin.agent.data.model.KlinePeriod;
+import com.jujin.agent.data.port.FactorPoint;
 
 /**
  * 复权因子重推 — 用 {@link AdjFactorBuilder}（东财事件全集 × 新浪幅度）重算全市场
@@ -169,8 +170,8 @@ public final class AdjFactorRebuildService {
             // 幅度源用新浪（qfq.js 的累计因子干净）；腾讯 qfq 对长年上涨股的老数据
             // 是负值/减常数形态（实测茅台 2016 qfq = day-297.75），比值法不可用。
             // 解析失败/拦截页会抛 IOException（不会静默返回空）→ 本股走 -1。
-            List<AdjFactorStore.FactorPoint> magnitude = sinaClient.fetchCn(code).stream()
-                .map(p -> new AdjFactorStore.FactorPoint(p.date(), p.factor()))
+            List<FactorPoint> magnitude = sinaClient.fetchCn(code).stream()
+                .map(p -> new FactorPoint(p.date(), p.factor()))
                 .toList();
             if ((divs == null || divs.isEmpty()) && magnitude.isEmpty()) {
                 return 0;   // 两源都无事件 — 保持原状（通常是新上市/无送转）
