@@ -46,18 +46,23 @@ public final class TurnRunner implements AutoCloseable {
      *               为什么不用文案匹配：文案一改就静默失效，而失效表现为"该回 409 的回了 500"。
      */
     public record Result(String text, boolean awaitingUser, long elapsedMs,
-                         int eventCount, String error, String reason) {
+                         int eventCount, String error, RejectReason reason) {
         public boolean ok() {
             return error == null;
         }
 
         public boolean busy() {
-            return REASON_BUSY.equals(reason);
+            return reason == RejectReason.BUSY;
         }
     }
 
-    /** 同一会话已有一轮在跑。 */
-    public static final String REASON_BUSY = "BUSY";
+    /**
+     * 本轮是谁发起的 —— 决定忙的时候该怎么处理。
+     *
+     * <p>{@link Kind#PROGRAM} 是程序触发的轮次（定时任务）：它有**自己的重试节奏**，
+     * 替它排队只会让同一任务在队列里堆叠，所以忙时按"不可排队"拒绝而不是"稍后重试"。
+     */
+    public enum Kind { INTERACTIVE, PROGRAM }
 
     /** 历史字符预算默认值（约 8k token 量级）。 */
     public static final int DEFAULT_HISTORY_MAX_CHARS = 24_000;
@@ -190,12 +195,23 @@ public final class TurnRunner implements AutoCloseable {
     public <T> Result run(String accountId, String sessionId, Body<T> body,
                           java.util.function.Function<T, java.util.List<String>> awaitingTools,
                           java.util.function.Function<T, String> failureOf) {
+        return run(accountId, sessionId, body, awaitingTools, failureOf, Kind.INTERACTIVE);
+    }
+
+    /** 带 {@link Kind} 的版本 —— 定时任务等程序触发的轮次传 {@link Kind#PROGRAM}。 */
+    public <T> Result run(String accountId, String sessionId, Body<T> body,
+                          java.util.function.Function<T, java.util.List<String>> awaitingTools,
+                          java.util.function.Function<T, String> failureOf, Kind kind) {
         // **抢会话闸**：抢不到就直接返回，绝不碰会话状态（beginTurn 都不能写）
         long generation = runGeneration.incrementAndGet();
         if (running.putIfAbsent(sessionId, generation) != null) {
-            LOG.warn("turn 拒绝：会话 {} 已有一轮在跑", sessionId);
+            var reason = kind == Kind.PROGRAM ? RejectReason.NOT_DEFERRABLE : RejectReason.BUSY;
+            LOG.warn("turn 拒绝：会话 {} 已有一轮在跑（kind={}）", sessionId, kind);
             return new Result(null, false, 0, 0,
-                "该会话已有一轮在跑，请等它结束（或先中止）", REASON_BUSY);
+                reason == RejectReason.BUSY
+                    ? "该会话已有一轮在跑，请等它结束（或先中止）"
+                    : "该会话已有一轮在跑；程序触发的轮次不排队，本轮作废",
+                reason);
         }
 
         long t0 = System.currentTimeMillis();

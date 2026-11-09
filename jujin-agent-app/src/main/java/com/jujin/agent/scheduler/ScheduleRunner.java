@@ -135,8 +135,9 @@ public final class ScheduleRunner implements AutoCloseable {
                     return r;
                 }
             };
+            // PROGRAM：定时任务有自己的重试节奏，忙时不参与排队（否则同一任务会在队列里堆叠）
             var turn = turns.run(account.accountId(), sessionId, body, AgentTurn::awaitingTools,
-                AgentTurn::failureReason);
+                AgentTurn::failureReason, TurnRunner.Kind.PROGRAM);
             if (!turn.ok()) {
                 error = turn.error() == null ? "执行失败" : turn.error();
             } else {

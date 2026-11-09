@@ -47,16 +47,17 @@ public final class TurnFactory {
     /**
      * 一轮的结果：正文 + 失败原因 + 是否挂起。
      *
-     * @param reason 结构化原因（{@code "BUSY"} = 同一会话已有一轮在跑）；调用方据此选状态码，
+     * @param reason 结构化拒绝原因（同一会话已在跑 / 不可排队）；调用方据此选状态码，
      *               不要用文案匹配。
      */
-    public record TurnOutcome(String text, String error, boolean awaitingUser, String reason) {
+    public record TurnOutcome(String text, String error, boolean awaitingUser,
+                              RejectReason reason) {
         public boolean ok() {
             return error == null;
         }
 
         public boolean busy() {
-            return TurnRunner.REASON_BUSY.equals(reason);
+            return reason == RejectReason.BUSY;
         }
     }
 

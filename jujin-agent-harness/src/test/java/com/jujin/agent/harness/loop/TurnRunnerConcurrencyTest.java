@@ -57,7 +57,7 @@ class TurnRunnerConcurrencyTest {
         var second = turns.run(ACC, "s1", ctx -> "fast", null);
 
         assertFalse(second.ok(), "同一会话的第二轮必须被拒");
-        assertEquals(TurnRunner.REASON_BUSY, second.reason(), "拒绝原因要是结构化的 BUSY");
+        assertEquals(RejectReason.BUSY, second.reason(), "拒绝原因要是结构化的 BUSY");
         assertTrue(second.busy());
         assertEquals(SessionStore.TurnState.RUNNING, store.storedTurnState(ACC, "s1"),
             "被拒的一轮不得改动会话状态");
@@ -124,6 +124,39 @@ class TurnRunnerConcurrencyTest {
 
         var next = turns.run(ACC, "s1", ctx -> "ok", null);
         assertTrue(next.ok(), "异常轮之后闸必须已释放");
+    }
+
+    /**
+     * 程序触发的轮次（定时任务）忙时**不排队** —— 它有自己的重试节奏，
+     * 替它排队只会让同一任务在队列里堆叠。所以原因必须是 NOT_DEFERRABLE，
+     * 客户端/调度器据此判断"别重试"，而不是 BUSY 的"稍后再试"。
+     */
+    @Test
+    void programTurnIsRejectedAsNotDeferrable(@TempDir Path dir) throws Exception {
+        var store = new SessionStore(dir);
+        var turns = runner(store);
+        var started = new CountDownLatch(1);
+        var release = new CountDownLatch(1);
+
+        var slow = new Thread(() -> turns.run(ACC, "s1", ctx -> {
+            started.countDown();
+            try { release.await(5, TimeUnit.SECONDS); } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+            return "slow";
+        }, null));
+        slow.start();
+        assertTrue(started.await(5, TimeUnit.SECONDS));
+
+        var program = turns.run(ACC, "s1", ctx -> "cron", null, null,
+            TurnRunner.Kind.PROGRAM);
+
+        assertEquals(RejectReason.NOT_DEFERRABLE, program.reason(),
+            "程序轮次被拒要给 NOT_DEFERRABLE，不能混成 BUSY");
+        assertFalse(program.busy(), "NOT_DEFERRABLE 不是「稍后重试」的那种忙");
+
+        release.countDown();
+        slow.join(5000);
     }
 
     /** 被拒的一轮不产生任何事件（用户会看到"什么都没发生"，而不是半轮）。 */

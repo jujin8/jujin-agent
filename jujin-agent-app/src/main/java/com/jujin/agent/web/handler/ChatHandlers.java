@@ -45,15 +45,22 @@ public final class ChatHandlers {
                 Boolean.TRUE.equals(body.get("hitl")));
             if (!outcome.ok()) {
                 // 忙碌 ≠ 失败：409 让客户端知道"稍后重试"，502 会让它以为服务挂了。
-                // 同步入口此前没有会话级守卫，两个并发请求会同时跑同一会话。
-                if (outcome.busy()) {
-                    throw new com.jujin.agent.web.ApiException(409, outcome.error());
+                // 原因要**结构化**回给客户端（busy / not_deferrable 的重试策略相反），
+                // 不能只给一句话让它猜。
+                if (outcome.reason() != null) {
+                    ctx.sendJson(409, java.util.Map.of(
+                        "error", outcome.error() == null ? "会话忙" : outcome.error(),
+                        "reason", outcome.reason().name().toLowerCase(java.util.Locale.ROOT)));
+                    return;
                 }
                 // 失败要明确告诉调用方，不能回 200 + 空文本
                 throw new com.jujin.agent.web.ApiException(502, "这一轮执行失败：" + outcome.error());
             }
+            // awaitingUser：这一轮在等用户答复（例如审批）—— 客户端据此弹卡片，
+            // 而不是把"已回复"当成"已经结束"。
             ctx.sendJson(200, Map.of("type", "TEXT",
-                "text", outcome.text() == null ? "" : outcome.text()));
+                "text", outcome.text() == null ? "" : outcome.text(),
+                "awaitingUser", outcome.awaitingUser()));
         }
     }
 
