@@ -5,7 +5,7 @@ import com.jujin.agent.data.StockIdentity;
 import com.jujin.agent.data.StockInfo;
 import com.jujin.agent.data.model.DataItem;
 import com.jujin.agent.data.store.DataSession;
-import com.jujin.agent.data.store.LocalDataStore;
+import com.jujin.agent.data.store.TopicDataResolver;
 import com.jujin.freeway.flow.FlowContext;
 
 import java.util.List;
@@ -27,7 +27,7 @@ public final class CatalystInput {
     public StockInfo stockInfo() { return ctx.getAs(KEY.STOCK_INFO); }
 
     public DataSession dataSession() { return ctx.getAs(KEY.DATA_SESSION); }
-    public LocalDataStore dataStore() { return ctx.getAs(KEY.DATA_STORE); }
+    public TopicDataResolver dataStore() { return ctx.getAs(KEY.DATA_STORE); }
 
     public String thesis() {
         String t = ctx.getAs(KEY.THESIS);

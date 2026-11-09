@@ -72,7 +72,7 @@ public final class TencentFqKLineAdapter implements SourceAdapter {
 
     @Override
     public List<DataItem> fetch(DataTopic topic, String code, Market market, LocalDate asOfDate) throws Exception {
-        // 回测/历史模式：禁止 live fetch（防未来数据泄漏），历史由 LocalDataStore 按 asOf 读取。
+        // 回测/历史模式：禁止 live fetch（防未来数据泄漏），历史由 TopicDataResolver 按 asOf 读取。
         if (asOfDate != null) return List.of();
         var daily = client.fetchRaw(code, market, HIST_START, LocalDate.now());
         if (daily.isEmpty()) return List.of();

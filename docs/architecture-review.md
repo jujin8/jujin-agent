@@ -16,7 +16,7 @@
 
 ```text
 jujin-agent-data-model   (32)  POJO + SPI + 工具 + HTTP 传输接口 + 应用事件      ← 名义"零依赖"
-jujin-agent-data-store   (22)  存储(db) + 缓存 + LocalDataStore + 3 个 adapter
+jujin-agent-data-store   (22)  存储(db) + 缓存 + TopicDataResolver + 3 个 adapter
 jujin-agent-data-client  (22)  19 个直连客户端 + 限流器 + 2 个 adapter
 jujin-agent-data         (43)  编排/指标/选股/采集 + 15 个 adapter + 唯一数据模块装配点
 jujin-agent-strategy     (19)  量化评分：批量评分、推荐、策略定义(4)、因子工具    ← 选股域
@@ -49,9 +49,9 @@ strategy / analyst / backtest 三个 Maven 模块**没有自己的装配点**—
 
 - 四模块包名全是 `com.jujin.agent.data.*`——artifact 边界没有包名背书。
 - adapter 21 个分散 3 模块（client 2、store 3、data 16），装配只在 `DataModule`；`InfowayClient` 孤悬在 data 模块。
-- store 模块职责混杂（db 存储 + 缓存 + adapter + LocalDataStore）。
+- store 模块职责混杂（db 存储 + 缓存 + adapter + TopicDataResolver）。
 - model 模块被污染：HTTP 传输（`HttpGateway`/`HttpExecutor`）、应用事件（`AgentEvent`/`MetricEvent`/`DiagnosticContext`）、引用 `HttpContext` 的工具（`DataUtils`）、存储路径（`StoragePaths`）。
-- 上层穿透存储层：strategy 直接 import store 的 7 个类、analyst 5 个、backtest 4 个；`DataService/DataFeed` 只是行情一条路径的门面。
+- 上层穿透存储层：strategy 直接 import store 的 7 个类、analyst 5 个、backtest 4 个；`MarketDataGateway/DataFeed` 只是行情一条路径的门面。
 - 配置漂移：`PrecomputedFactorStore.jdbcUrl` 双硬编码 `user.home` 出现在 `AppModule.java:44-48`。
 
 ### 1.5 回测域现状（strategy ↔ backtest 的真实耦合）
@@ -121,8 +121,8 @@ data/spi/       SourceAdapter、DataSpec
 data/http/      HttpGateway、HttpExecutor、DefaultHttpGateway（传输收敛一处）
 data/client/    20 个直连客户端（含 InfowayClient 归位）+ EastMoneyRateLimiter
 data/adapter/   21 个 adapter（3 处归并）
-data/store/     KlineStore、MarketDailyStore、FinDataStore、各 Cache、LocalDataStore、DataSession
-data/service/   DataService、DataFeed、QuoteService、采集/回填/指标/选股/板块服务
+data/store/     KlineStore、MarketDailyStore、FinDataStore、各 Cache、TopicDataResolver、DataSession
+data/service/   MarketDataGateway、DataFeed、QuoteService、采集/回填/指标/选股/板块服务
 data/utils/     DataUtils（非 HTTP 部分）、StoragePaths、TradingCalendar
 data/events/    AgentEvent、MetricEvent（若不放 app/web/event/）
 data/DataModule.java   唯一装配点（不再注册路由）

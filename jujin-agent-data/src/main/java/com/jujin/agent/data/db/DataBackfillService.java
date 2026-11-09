@@ -21,8 +21,8 @@ import java.util.concurrent.atomic.AtomicBoolean;
 /**
  * 全量A股数据预采集引擎 — 把 5534 只股票的诊股前置信息拉到本地缓存。
  *
- * <p>与现有 DataFeed/LocalDataStore 体系互补：负责批量预填缓存，
- * 诊股时 LocalDataStore 的 persistent cache 命中就不再走 live fetch。
+ * <p>与现有 DataFeed/TopicDataResolver 体系互补：负责批量预填缓存，
+ * 诊股时 TopicDataResolver 的 persistent cache 命中就不再走 live fetch。
  *
  * <h3>阶段</h3>
  * <ol>

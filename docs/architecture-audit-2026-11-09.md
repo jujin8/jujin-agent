@@ -38,7 +38,7 @@
 
 方向正确：`runtime ← data ← quant/analyst ← abilities ← app`；cli 零耦合。
 但**核心域直接依赖 data 的具体实现**：`KlineStore`（35 文件）、`FinDataStore`（15）、`StoragePaths`（46）。
-端口（`DataService`/`DiagnosisPort`/`SourceAdapter`）存在却常被绕过。
+端口（`MarketDataGateway`/`DiagnosisPort`/`SourceAdapter`）存在却常被绕过。
 
 ### 1.3 装配边界
 
@@ -90,10 +90,10 @@ quant/analyst/abilities/harness **没有自己的装配点**，全部由 app 的
 
 ### P1-4 "唯一数据入口"是纸面上的
 
-`DataService` 注释自称"消费端唯一数据入口"（`data/DataService.java:9-12`），真实消费者只有 `DataAssembler` + 2 个 adapter；
+`MarketDataGateway` 注释自称"消费端唯一数据入口"（`data/MarketDataGateway.java:9-12`），真实消费者只有 `DataAssembler` + 2 个 adapter；
 **27 个 handler 里 17 个直接注入 store**（`DiagnosisStoreV2` 16 次、`WatchlistStore` 10 次…）。
-实际存在 **4 条读取入口**：`DataService` / `LocalDataStore` / 各 `*Store` 直连 / `DbKLineAdapter`；
-且只有 `LocalDataStore` 做了 asOf 防泄漏（`store/LocalDataStore.java:216-219`），其它入口语义不一致。
+实际存在 **4 条读取入口**：`MarketDataGateway` / `TopicDataResolver` / 各 `*Store` 直连 / `DbKLineAdapter`；
+且只有 `TopicDataResolver` 做了 asOf 防泄漏（`store/TopicDataResolver.java:216-219`），其它入口语义不一致。
 
 ### P1-5 配额与重试散落三处
 
@@ -121,7 +121,7 @@ quant/analyst/abilities/harness **没有自己的装配点**，全部由 app 的
 - `AdjFactorStore:258-260` 空列表 → `factorAt` 兜底 1.0 → `KlineStore:146-150` **静默按未复权价**返回
 - `QuoteBars.queryDay:260-262` 部分结果 → `MarketDailyStore:227` 当成"该日无行情"
 - `PrecomputedFactorStore:216/249/281` debug + `Map.of()` → 回测把"读失败"当"无因子"
-- 同类：`PayloadStore:151`、`SectorCache:160`、`AttributionStore:744`、`DataServiceImpl:164-169`
+- 同类：`PayloadStore:151`、`SectorCache:160`、`AttributionStore:744`、`MarketDataGatewayImpl:164-169`
 - 全模块 346 个 catch，72 只 `debug`，约 59 处直接返回空/null
 
 ### P1-7 同名双实现
@@ -169,7 +169,7 @@ DAG（固定 39 节点）与工具循环（开放任务）**并存是对的**—
 ### P1-11 analyst 直连 data 的 5 张表
 
 141 处 import 里多数是值类型/端口，但 **9 个文件直连 `data.db` 具体表**（`DataAssembler:6`、`AnalystBase:10`、`AnalystFundamentals:10`、`DiagnosisFreshness:4-7`、`DiagnosisReplayService:9-11`）。
-换数据实现要同时改 9 处并重建表；回测路径还绕过 `LocalDataStore` 直查 K 线（`DataAssembler:66`）。
+换数据实现要同时改 9 处并重建表；回测路径还绕过 `TopicDataResolver` 直查 K 线（`DataAssembler:66`）。
 
 ### P2 LLM 层
 
@@ -198,7 +198,7 @@ DAG（固定 39 节点）与工具循环（开放任务）**并存是对的**—
 | 实践 | 现状 | 判断 |
 |---|---|---|
 | 模块化单体 + 构建期边界检查（ArchUnit/Spring Modulith） | 三道 shell/测试护栏 | **优于多数项目**，但只到"模块"粒度，包级不设防 |
-| 端口-适配器（hexagonal） | `DiagnosisPort`/`DataService`/`SourceAdapter` 存在但被绕过 | 半成品 |
+| 端口-适配器（hexagonal） | `DiagnosisPort`/`MarketDataGateway`/`SourceAdapter` 存在但被绕过 | 半成品 |
 | 单一组合根 | `AgentApp:100-106` | ✅ |
 | 事件溯源 + 单调 seq 续传 | `SessionHub` 设计正确 | 实现有 seq 多源缺陷 |
 | 图 + 工具循环并存 | DAG(Flow) + AgentLoop，DAG 作为工具 | ✅ 与主流 Agent 框架一致 |
@@ -238,7 +238,7 @@ app（组合根：wiring + HTTP + 调度；每个模块自带 *Wiring）
 
 **B. 数据语义与端口（3–5 天）**
 6. Store 读失败抛类型化异常（`ReadFailed`），与"空结果"分开；接入 `DataL0Check` 告警
-7. 读取入口收敛为一个（推荐 `LocalDataStore` 承担 asOf/防泄漏），删 `DataService`/直连 store 的并行路径
+7. 读取入口收敛为一个（推荐 `TopicDataResolver` 承担 asOf/防泄漏），删 `MarketDataGateway`/直连 store 的并行路径
 8. 删双实现：`AdjFactorStore` 文件模式、`DbKLineAdapter` 与 `KlineStore` 的重复读、两套 `AgentEvent`
 9. 账户库纳入 `db/schema` + 迁移账本，运行时 `ALTER` 归零
 

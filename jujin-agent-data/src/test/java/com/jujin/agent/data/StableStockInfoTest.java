@@ -19,7 +19,7 @@ import static org.junit.jupiter.api.Assertions.*;
  * 回放模式行业/概念前视防护回归 — 2026-10-14 修复。
  *
  * <p>DataAssembler 原来在回测/历史诊断（BACKTEST_DATE 非空）下也调用
- * {@link DataService#getStockInfo}，把 Fuyao 的<b>当前</b>行业/概念快照注入
+ * {@link MarketDataGateway#getStockInfo}，把 Fuyao 的<b>当前</b>行业/概念快照注入
  * 历史日期的 prompt——等于把今天的分类答案递给过去的分析师。金融数据里
  * board/area 是挂牌属性（不变，可用）；industry/conceptTags 会随申万重分类
  * 与题材轮转变化，回放模式必须省略。
@@ -48,15 +48,15 @@ class StableStockInfoTest {
         };
     }
 
-    private DataServiceImpl newService() throws IOException {
+    private MarketDataGatewayImpl newService() throws IOException {
         return newService(new StockInfoEnricher(appDir, new FuyaoClient(offlineGateway())));
     }
 
     /** 允许调用方持有 enricher 引用，以便预置富化缓存。 */
-    private DataServiceImpl newService(StockInfoEnricher enricher) throws IOException {
+    private MarketDataGatewayImpl newService(StockInfoEnricher enricher) throws IOException {
         writeStocksIndex();
         var index = new StockInfoIndex(appDir, offlineGateway());
-        return new DataServiceImpl(
+        return new MarketDataGatewayImpl(
             new KlineStore(appDir),
             new DataFeed(List.<SourceAdapter>of()),
             new TencentQuoteClient(),

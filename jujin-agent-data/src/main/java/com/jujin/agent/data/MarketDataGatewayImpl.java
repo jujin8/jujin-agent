@@ -28,9 +28,9 @@ import java.util.Set;
  *
  * <p>数据层内部实现细节对消费端完全不透明。
  */
-public final class DataServiceImpl implements DataService {
+public final class MarketDataGatewayImpl implements MarketDataGateway {
 
-    private static final Logger LOG = LoggerFactory.getLogger(DataServiceImpl.class);
+    private static final Logger LOG = LoggerFactory.getLogger(MarketDataGatewayImpl.class);
 
     private final KlineStore klineStore;
     private final DataFeed dataFeed;
@@ -39,7 +39,7 @@ public final class DataServiceImpl implements DataService {
     private final StockInfoIndex stockInfoIndex;
     private final StockInfoEnricher stockInfoEnricher;
 
-    public DataServiceImpl(@Inject KlineStore klineStore,
+    public MarketDataGatewayImpl(@Inject KlineStore klineStore,
                        @Inject DataFeed dataFeed,
                        @Inject TencentQuoteClient quoteClient,
                        @Inject BaiduKLineClient baiduKLineClient,
@@ -93,7 +93,7 @@ public final class DataServiceImpl implements DataService {
      * （一次性、不变），可安全用于任何日期；industry/conceptTags 会随申万
      * 重分类与题材轮转变化，必须省略而不是猜。
      *
-     * <p>与 {@link LocalDataStore} 在回放模式禁用 live fetch 同源：没有 asOf
+     * <p>与 {@link TopicDataResolver} 在回放模式禁用 live fetch 同源：没有 asOf
      * 数据源就不给数据，比给错数据好。要还原该维度需接入申万行业变迁史
      * （历史行业归属 + 生效日期）后方可按 asOfDate 解析。
      */

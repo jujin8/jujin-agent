@@ -2,7 +2,7 @@ package com.jujin.agent.analyst.analyst;
 
 import com.jujin.agent.data.Market;
 import com.jujin.agent.analyst.SearchRouter;
-import com.jujin.agent.data.store.LocalDataStore;
+import com.jujin.agent.data.store.TopicDataResolver;
 
 import java.time.LocalDate;
 
@@ -15,12 +15,12 @@ final class Tools {
      * Pre-search with role-specific queries, enrich the analysis context.
      * Results cached per investStyle with style-specific TTL.
      *
-     * @param store       LocalDataStore for search cache access
+     * @param store       TopicDataResolver for search cache access
      * @param code        stock code for cache key
      * @param investStyle investment style for cache partitioning
      * @param ttlMinutes  cache TTL in minutes (use InvestStyleProfile.searchCacheTtlMinutes())
      */
-    static String preSearch(LocalDataStore store, String code, String investStyle, int ttlMinutes,
+    static String preSearch(TopicDataResolver store, String code, String investStyle, int ttlMinutes,
                             SearchRouter router, String role, String stockName,
                             String query1, String query2, Market market, LocalDate asOf) {
         var sb = new StringBuilder();
@@ -37,7 +37,7 @@ final class Tools {
         return sb.toString();
     }
 
-    private static String searchOrCache(LocalDataStore store, String code, String investStyle,
+    private static String searchOrCache(TopicDataResolver store, String code, String investStyle,
                                         int ttlMinutes, SearchRouter router, String role,
                                         String stockName, String query, Market market, LocalDate asOf) {
         if (store != null && investStyle != null) {

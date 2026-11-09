@@ -12,7 +12,7 @@ import com.jujin.agent.data.model.DataItem;
 import com.jujin.agent.data.model.DataTopic;
 import com.jujin.agent.data.spi.DataSpec;
 import com.jujin.agent.data.store.DataSession;
-import com.jujin.agent.data.store.LocalDataStore;
+import com.jujin.agent.data.store.TopicDataResolver;
 import com.jujin.agent.data.indicator.TechnicalSummary;
 import com.jujin.freeway.commons.json.JsonObject;
 import com.jujin.freeway.commons.json.JsonUtils;
@@ -49,7 +49,7 @@ public final class AnalystFundamentals extends AnalystPreSearch {
     @SuppressWarnings("unchecked")
     protected String buildContext(FlowContext ctx, String code, String name, Market market) {
         var session = ctx.<DataSession>getAs(KEY.DATA_SESSION);
-        var store = ctx.<LocalDataStore>getAs(KEY.DATA_STORE);
+        var store = ctx.<TopicDataResolver>getAs(KEY.DATA_STORE);
         var identity = ctx.<StockIdentity>getAs(KEY.STOCK_IDENTITY);
         var info = ctx.<StockInfo>getAs(KEY.STOCK_INFO);
 

@@ -16,7 +16,7 @@ import java.util.List;
  *        — 来自 East Money 批量 API + 代码前缀推导
  *   <li><b>Tier 2（懒加载）</b>：industry, conceptTags
  *        — 来自 FuyaoClient，通过 {@code StockInfoEnricher.enrich} 填充，
- *        由 {@code DataService.enrichStockInfo} 或分析管线按需触发
+ *        由 {@code MarketDataGateway.enrichStockInfo} 或分析管线按需触发
  * </ul>
  *
  * <h3>与 StockIdentity 的关系</h3>

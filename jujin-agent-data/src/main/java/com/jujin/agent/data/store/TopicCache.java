@@ -12,11 +12,11 @@ import java.util.Map;
 import java.util.Set;
 
 /**
- * 本地持久缓存 SPI — LocalDataStore 的 cache-or-fetch 读取侧抽象。
+ * 本地持久缓存 SPI — TopicDataResolver 的 cache-or-fetch 读取侧抽象。
  *
  * <p>与 {@link com.jujin.agent.data.spi.SourceAdapter}（采集侧）对称：每类持久缓存
  * （K 线文件 / 新闻 JSONL / 基本面 H2 / 资金流 JSONL…）实现本接口并在 DataModule
- * 注册，LocalDataStore 按 {@link #topics()} 自动分发 — 新增缓存/topic 无需改主流程。
+ * 注册，TopicDataResolver 按 {@link #topics()} 自动分发 — 新增缓存/topic 无需改主流程。
  *
  * <p>实现类放 {@code com.jujin.agent.data.store} 包（与 {@link DataSession} 同包，
  * 可访问其包级可见的 resolved 状态）。

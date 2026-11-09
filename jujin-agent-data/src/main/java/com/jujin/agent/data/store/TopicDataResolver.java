@@ -18,28 +18,38 @@ import java.util.*;
 import java.util.concurrent.TimeUnit;
 
 /**
- * Local-first data access layer — cache-or-fetch semantics.
+ * **按主题解析**数据（缓存优先，缺了才去抓）—— 分析管线的文本取数入口。
  *
- * <p>For every query:
+ * <p>每次查询依次尝试：
  * <ol>
- *   <li>Check session cache — already resolved? Return immediately</li>
- *   <li>Check persistent cache — exists and fresh enough? Return it</li>
- *   <li>Fetch live via DataFeed, persist, merge, return</li>
+ *   <li>会话缓存 —— 本轮诊断已经解析过？直接返回</li>
+ *   <li>持久缓存 —— 在且够新？返回</li>
+ *   <li>经 {@link DataFeed} 实时抓取 → 落缓存 → 合并 → 返回</li>
+ *   <li>都失败就返回本地陈旧数据（宁可旧，不要空）</li>
  * </ol>
  *
- * <p>Thread-safe: all per-query state lives in {@link DataSession};
- * the persistent caches handle concurrent access internally.
+ * <h2>命名：为什么是 Resolver 而不是 Store</h2>
+ * 它**不存数据**：真身是 {@link TopicCache}（持久）与会话内的 {@link DataSession}；
+ * 也不"本地"：缓存没有时会走网络。它做的是把
+ * {@link com.jujin.agent.data.spi.DataSpec}（要什么 + 要多新）
+ * **解析成**可用的 {@code DataItem} 列表 —— 这正是 Resolver 的职责。
+ *
+ * <p>结构化读取（K 线/报价/身份）不走这里，走
+ * {@link com.jujin.agent.data.MarketDataGateway}。
+ *
+ * <p>线程安全：每次查询的状态都在 {@link DataSession} 里；
+ * 持久缓存各自处理并发访问。
  */
-public final class LocalDataStore {
+public final class TopicDataResolver {
 
-    private static final Logger LOG = LoggerFactory.getLogger(LocalDataStore.class);
+    private static final Logger LOG = LoggerFactory.getLogger(TopicDataResolver.class);
 
     private final Map<DataTopic, TopicCache> topicCaches = new HashMap<>();
     private final DataFeed dataFeed;
     private final EventBus eventBus;
 
     @Inject
-    public LocalDataStore(List<TopicCache> topicCaches, DataFeed dataFeed, EventBus eventBus) {
+    public TopicDataResolver(List<TopicCache> topicCaches, DataFeed dataFeed, EventBus eventBus) {
         for (var tc : topicCaches) {
             for (var t : tc.topics()) this.topicCaches.put(t, tc);
         }

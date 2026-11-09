@@ -20,7 +20,7 @@ import com.jujin.freeway.ioc.extension.Contribution;
  * 调整线上取数策略，**不要顺手重排**：例如 {@code TencentFqKLine} 在前是
  * "前复权、唯一持久化源"，{@code DbKLine} 紧随其后让回测/展示优先读本地。
  *
- * <p>{@code TopicCache} 按 topic 分发，是 LocalDataStore 的持久缓存读取侧。
+ * <p>{@code TopicCache} 按 topic 分发，是 TopicDataResolver 的持久缓存读取侧。
  */
 final class AdapterWiring {
 
@@ -49,7 +49,7 @@ final class AdapterWiring {
         a.add(DabanAdapter.class);
         a.add(MarginAdapter.class);
 
-        // ── TopicCache — LocalDataStore 的持久缓存读取侧（自动按 topic 分发） ──
+        // ── TopicCache — TopicDataResolver 的持久缓存读取侧（自动按 topic 分发） ──
         Contribution<TopicCache> tc = b.contribute(TopicCache.class);
         tc.add(KlineTopicCache.class);
         tc.add(NewsTopicCache.class);

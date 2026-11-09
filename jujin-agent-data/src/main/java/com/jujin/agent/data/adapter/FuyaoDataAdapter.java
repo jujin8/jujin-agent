@@ -24,7 +24,7 @@ import java.util.Set;
  * second opinion for sector analysis — registered under CONTEXT category.
  *
  * <p><b>缓存共享</b>：通过 StockInfoEnricher 的缓存避免同一次诊断中
- * FuyaoDataAdapter 和 DataService.enrichStockInfo() 重复调用 FuyaoClient API。
+ * FuyaoDataAdapter 和 MarketDataGateway.enrichStockInfo() 重复调用 FuyaoClient API。
  */
 public final class FuyaoDataAdapter implements SourceAdapter {
 

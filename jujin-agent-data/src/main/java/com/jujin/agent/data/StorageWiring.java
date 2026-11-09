@@ -88,6 +88,6 @@ final class StorageWiring {
         b.bind(StockInfoEnricher.class).to(StockInfoEnricher.class);
         b.bind(AlertService.class).to(AlertService.class);
         b.bind(DataFeed.class).to(DataFeed.class);
-        b.bind(DataService.class).to(DataServiceImpl.class);
+        b.bind(MarketDataGateway.class).to(MarketDataGatewayImpl.class);
     }
 }

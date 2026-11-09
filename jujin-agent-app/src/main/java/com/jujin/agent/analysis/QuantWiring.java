@@ -5,7 +5,7 @@ import com.jujin.agent.analyst.DiagnosisFreshness;
 import com.jujin.agent.analyst.DiagnosisMemory;
 import com.jujin.agent.analyst.DiagnosisStoreV2;
 import com.jujin.agent.analyst.InvestStyleProfile;
-import com.jujin.agent.data.store.LocalDataStore;
+import com.jujin.agent.data.store.TopicDataResolver;
 import com.jujin.agent.quant.contract.*;
 import com.jujin.agent.quant.factor.FactorEngine;
 import com.jujin.agent.quant.factor.SectorHeatService;
@@ -65,7 +65,7 @@ final class QuantWiring {
         b.bind(ScoringSignalProviderFactory.class).to(ScoringSignalProviderFactory.class);
         b.bind(KlineMarketDataAccessFactory.class).to(KlineMarketDataAccessFactory.class);
         b.bind(PortfolioService.class).to(PortfolioService.class);
-        b.bind(LocalDataStore.class).to(LocalDataStore.class);
+        b.bind(TopicDataResolver.class).to(TopicDataResolver.class);
         b.bind(StrategyHealthService.class).to(StrategyHealthService.class);
 
         // ── 策略插件注册 ──

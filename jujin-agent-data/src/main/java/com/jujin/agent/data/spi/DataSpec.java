@@ -6,7 +6,7 @@ import com.jujin.agent.data.model.DataTopic;
  * Declarative data specification — what data, how fresh, how many items.
  *
  * <p>Each analyst declares its requirements via {@code List<DataSpec>}.
- * The {@code LocalDataStore} resolves them with cache-or-fetch semantics:
+ * The {@code TopicDataResolver} resolves them with cache-or-fetch semantics:
  * if local cache has fresh-enough data, return it directly; otherwise
  * fetch from adapters, persist, and return.
  *

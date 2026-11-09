@@ -5592,7 +5592,7 @@ aigu 的 `reviewInterval`/`replaceDelta` 参数）——`replaceDelta=50` 的评
 | 2 | 周/月线口径错位（同日期收盘与日线比值异常） | 周线 197 只 / 月线 884 只 | 全市场重建：删旧 `_W`/`_M` 后用 `aggregate(原始价日线)` 重写 |
 | 3 | `weekKey` 混用 `WEEK_BASED_YEAR` + **`ALIGNED_WEEK_OF_YEAR`**（对齐周 ≠ ISO 周，跨年错位） | 2023/2025/2026 年周线错位；5,219 只周线仅覆盖近 3 年 | 改为真 ISO 周键（与 `TechnicalSummary.computeWeekly` 的 `YYYY-'W'ww` 一致） |
 | 3b | 同类错位另有两处：`TechnicalSummary.computeWeekly` 用 `DateTimeFormatter("YYYY-'W'ww")`（`Y/w` 依 Locale 的 WeekFields，en_US 周日起首）；`SinaKLineAdapter.aggregate` 亦用对齐周 | 年边界聚合可能错位（fallback 写盘 / feed 展示） | 三处统一为显式 ISO 键（`WEEK_BASED_YEAR` × 100 + `WEEK_OF_WEEK_BASED_YEAR`） |
-| 4 | `derivePeriodFromDaily`（Backfill + DataServiceImpl 兜底）用 `query()`（前复权）当原始价写盘 → 双重缩放 | 197 周线 / 884 月线口径异常的主因 | 改 `queryRaw()` |
+| 4 | `derivePeriodFromDaily`（Backfill + MarketDataGatewayImpl 兜底）用 `query()`（前复权）当原始价写盘 → 双重缩放 | 197 周线 / 884 月线口径异常的主因 | 改 `queryRaw()` |
 | 5 | `KlineStore.sanitize` 只丢周末行，节假日行可写入 | 2024-02-09、2024-04-04 各约 900 只 | 增 CN 显式假日硬闸（2021–2029 编表区间内，区间外不误杀） |
 | 6 | 聚合周期量能闸门沿用单日上限 → 高成交股票周/月 bar 被静默整批丢弃 | 688981 月线 76/76 全丢、周线 195/317 | 上限按周期放大（周 ×6、月 ×26），日线闸不变 |
 | 7 | `TradingCalendar` 缺 2021 整年 18 个休市日、缺 2026-02-23（春节连休尾）、误标 2026-04-07（真交易日） | 预计算把休市日当交易日 → 因子表 19 个垃圾日期；回测漏 2026-04-07 | 补 18 + 1、删 1（指数 K 线实证） |
@@ -6308,9 +6308,9 @@ H2 回写次数归零。
 
 ### 数据层正确性/性能
 - **KlineStore 写路径重构**: 尾部追加（O(new)）+ 每文件双锁（JVM+FileChannel）+ 拒绝覆盖未知格式
-- **LocalDataStore K线新鲜度** 用 latestDate 判定（日3/周10/月45天；回测模式只验覆盖度防未来数据泄漏）
+- **TopicDataResolver K线新鲜度** 用 latestDate 判定（日3/周10/月45天；回测模式只验覆盖度防未来数据泄漏）
 - **DataFeed.collect** 并行等待 + 统一 35s deadline + 超时取消虚拟线程；`Mode` 枚举语义收敛（MERGE/FIRST_HIT）
-- **TopicCache SPI 注册化**（取代 LocalDataStore 手工 switch 分发）；daily_chunk **SnapshotMatrix 并行数组** + 回测预热
+- **TopicCache SPI 注册化**（取代 TopicDataResolver 手工 switch 分发）；daily_chunk **SnapshotMatrix 并行数组** + 回测预热
 - searchCache 风格 TTL 生效（momentum 10/quant 8/garp 20/value 30min）；liveCache 短 TTL（回测禁用）
 - TopicNormalizer 源过滤 + 周/月K线 label + 多源一致性日志；JsonlCacheBase 大小滚动
 

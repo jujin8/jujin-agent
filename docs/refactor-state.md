@@ -353,19 +353,19 @@ value 从 2020 起跑时，2022-10 之后那一段只做出 -3%（NAV 0.891 → 
 | 自检 | `StrategyPlugin.quickCheck` 把读失败报成错误项，不再说成"最新因子日无数据" |
 | 测试 | `DataReadFailureTest`、`ReadFailureSignalsTest`：逐个钉"读挂了必须抛"，并保留反例（表在、没这天的行 → 仍返回空） |
 
-**边界**：网络/上游抓取失败（`DataServiceImpl.getQuote` 等）仍是 best-effort 返回 null/空 ——
+**边界**：网络/上游抓取失败（`MarketDataGatewayImpl.getQuote` 等）仍是 best-effort 返回 null/空 ——
 那是"取不到"而不是"存储读坏了"，两者语义不同，不在 B1 范围内。
 
-**下一步（B2–B4）**：读取入口收敛为一个（asOf 防泄漏只在 `LocalDataStore`）→ 删双实现
+**下一步（B2–B4）**：读取入口收敛为一个（asOf 防泄漏只在 `TopicDataResolver`）→ 删双实现
 （`AdjFactorStore` 文件模式、`DbKLineAdapter`/`KlineStore`、两套 `AgentEvent`、两个 `Freshness`）
 → 账户库纳入 `db/schema` + 迁移账本、运行时 `ALTER` 归零。
 
 **B2 asOf 默认 fail-closed**（已完成，且**修正了审计的一条判断**）
 
-审计说"4 条读取入口"，实测后不成立：`LocalDataStore` 是**分析主题缓存**（DataSpec/TopicCache），
-`DataService` 是**行情读端口**，`DbKLineAdapter` 是 DataFeed 的**适配器**（同一份 K 线的另一个视图），
+审计说"4 条读取入口"，实测后不成立：`TopicDataResolver` 是**分析主题缓存**（DataSpec/TopicCache），
+`MarketDataGateway` 是**行情读端口**，`DbKLineAdapter` 是 DataFeed 的**适配器**（同一份 K 线的另一个视图），
 两者不是重复；真正重复的只有复权因子文件模式（见 B3）。
-把 handler 的 `repo.query(...)` 绕进 `LocalDataStore` 只会多一层没有语义收益的转发。
+把 handler 的 `repo.query(...)` 绕进 `TopicDataResolver` 只会多一层没有语义收益的转发。
 
 真问题是**默认值**：`SourceAdapter.fetch(..., asOfDate)` 的默认实现"忽略日期、返回今天的实时数据"，
 任何走 `DataFeed.collect(..., asOf)` 的回放路径都会把未来数据当历史（回测虚高且看不出来）。

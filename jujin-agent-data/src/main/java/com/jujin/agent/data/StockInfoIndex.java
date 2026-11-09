@@ -33,7 +33,7 @@ import java.util.concurrent.CopyOnWriteArrayList;
  *
  * <h3>与 StockInfoEnricher 的关系</h3>
  * StockInfoIndex 是"目录"，StockInfoEnricher 是"档案"。
- * 两者互不依赖，由 DataService 负责组装完整的 StockInfo。
+ * 两者互不依赖，由 MarketDataGateway 负责组装完整的 StockInfo。
  */
 public final class StockInfoIndex {
 
@@ -98,7 +98,7 @@ public final class StockInfoIndex {
     }
 
     /**
-     * 获取核心字段 — 不含行业/概念（由 DataService 组装 StockInfoEnricher 数据）。
+     * 获取核心字段 — 不含行业/概念（由 MarketDataGateway 组装 StockInfoEnricher 数据）。
      */
     public StockInfo getCore(StockIdentity stock) {
         ensureLoaded();

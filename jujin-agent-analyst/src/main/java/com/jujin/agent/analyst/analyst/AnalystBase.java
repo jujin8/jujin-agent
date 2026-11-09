@@ -11,7 +11,7 @@ import com.jujin.agent.data.db.PlaybookStore;
 import com.jujin.agent.data.model.DataItem;
 import com.jujin.agent.data.spi.DataSpec;
 import com.jujin.agent.data.store.DataSession;
-import com.jujin.agent.data.store.LocalDataStore;
+import com.jujin.agent.data.store.TopicDataResolver;
 import java.time.LocalDate;
 import java.util.List;
 import com.jujin.freeway.commons.json.JsonObject;
@@ -65,7 +65,7 @@ public abstract class AnalystBase implements Analyst {
     private static final ThreadLocal<SessionCtx> SESSION_CTX = new ThreadLocal<>();
 
     /** 每诊断上下文快照。 */
-    protected record SessionCtx(DataSession session, LocalDataStore store, String investStyle,
+    protected record SessionCtx(DataSession session, TopicDataResolver store, String investStyle,
                                 LocalDate asOf) {}
 
     /** 当前诊断的 DataSession（线程绑定，无则 null）。 */
@@ -74,8 +74,8 @@ public abstract class AnalystBase implements Analyst {
         return c != null ? c.session() : null;
     }
 
-    /** 当前诊断的 LocalDataStore（线程绑定，无则 null）。 */
-    protected LocalDataStore currentStore() {
+    /** 当前诊断的 TopicDataResolver（线程绑定，无则 null）。 */
+    protected TopicDataResolver currentStore() {
         var c = SESSION_CTX.get();
         return c != null ? c.store() : null;
     }
@@ -125,7 +125,7 @@ public abstract class AnalystBase implements Analyst {
         // 线程绑定会话上下文（见 SESSION_CTX 注释 — 防止并发诊断串扰）
         SESSION_CTX.set(new SessionCtx(
             ctx.<DataSession>getAs(KEY.DATA_SESSION),
-            ctx.<LocalDataStore>getAs(KEY.DATA_STORE),
+            ctx.<TopicDataResolver>getAs(KEY.DATA_STORE),
             ctx.<String>getOrDefault(KEY.INVEST_STYLE_ID, "value"),
             ctx.<LocalDate>getAs(KEY.BACKTEST_DATE)));
         OUTPUT_CTX.set(new OutputState());
@@ -246,7 +246,7 @@ public abstract class AnalystBase implements Analyst {
 
         SESSION_CTX.set(new SessionCtx(
             ctx.<DataSession>getAs(KEY.DATA_SESSION),
-            ctx.<LocalDataStore>getAs(KEY.DATA_STORE),
+            ctx.<TopicDataResolver>getAs(KEY.DATA_STORE),
             ctx.<String>getOrDefault(KEY.INVEST_STYLE_ID, "value"),
             ctx.<LocalDate>getAs(KEY.BACKTEST_DATE)));
         try {
@@ -407,7 +407,7 @@ public abstract class AnalystBase implements Analyst {
      * Logs a warning for each cross-stock item filtered out.
      */
     /** 会话数据护栏 — collect 必须注入 session/store；缺失即管线破损，响亮失败。 */
-    static LocalDataStore requireStore(DataSession session, LocalDataStore store) {
+    static TopicDataResolver requireStore(DataSession session, TopicDataResolver store) {
         if (session == null || store == null) {
             throw new IllegalStateException(
                 "DataSession/DataStore 未就绪 — core:collect 必须先于分析师节点运行");

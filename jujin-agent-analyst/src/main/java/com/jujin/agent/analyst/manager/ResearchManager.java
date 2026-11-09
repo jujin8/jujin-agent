@@ -20,7 +20,7 @@ import com.jujin.agent.data.model.DataItem;
 import com.jujin.agent.data.model.DataTopic;
 import com.jujin.agent.data.spi.DataSpec;
 import com.jujin.agent.data.store.DataSession;
-import com.jujin.agent.data.store.LocalDataStore;
+import com.jujin.agent.data.store.TopicDataResolver;
 import com.jujin.freeway.commons.json.JsonObject;
 import com.jujin.freeway.flow.FlowContext;
 import com.jujin.freeway.ioc.annotation.Inject;
@@ -38,7 +38,7 @@ public final class ResearchManager {
     private final NewsClient newsClient;
     private final FundFlowClient fundFlowClient;
     private final DiagnosisMemory memory;
-    private final LocalDataStore store;
+    private final TopicDataResolver store;
     /** 可被追问的分析师（按 role 索引）—— 定向追问的落点。 */
     private final Map<String, com.jujin.agent.analyst.analyst.Analyst> analysts;
 
@@ -73,7 +73,7 @@ public final class ResearchManager {
     @Inject
     public ResearchManager(@Inject("deep") LlmClient deepLlm, NewsClient newsClient,
                            FundFlowClient fundFlowClient, DiagnosisMemory memory,
-                           LocalDataStore store,
+                           TopicDataResolver store,
                            List<com.jujin.agent.analyst.analyst.Analyst> analysts) {
         this.deepLlm = deepLlm;
         this.newsClient = newsClient;
