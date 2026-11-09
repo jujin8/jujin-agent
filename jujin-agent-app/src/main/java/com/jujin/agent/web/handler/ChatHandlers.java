@@ -100,17 +100,29 @@ public final class ChatHandlers {
                     "accepted", false, "reason", accepted.reason(), "sessionId", sessionId));
                 return;
             }
-            // reason 形如 queued(2)：已排队，位置即"前面还有几条"。客户端据此显示"排队中"，
-            // 并且**不要再发一遍** —— 这条消息已经受理了。
-            boolean queued = accepted.reason() != null && accepted.reason().startsWith("queued(");
-            ctx.sendJson(202, Map.of(
-                "accepted", true,
-                "queued", queued,
-                "queuePosition", queued ? accepted.reason() : null,
-                "sessionId", sessionId,
-                // 客户端据此订阅事件流（含断线重连的 after 语义）
-                "eventsPath", "/api/sessions/" + sessionId + "/events"));
+            ctx.sendJson(202, acceptedBody(accepted.reason(), sessionId));
         }
+    }
+
+    /**
+     * 202 受理体。
+     *
+     * <p>抽成静态方法是为了能单测：`Map.of` **不接受 null 值** —— 不排队时
+     * `queuePosition` 为 null，直接塞进 Map.of 会把每一次正常提交都变成 500
+     * （实测踩到：第一条消息 HTTP 500，日志里是 Map.of 的 NPE）。
+     */
+    static Map<String, Object> acceptedBody(String reason, String sessionId) {
+        // reason 形如 queued(2)：已排队，位置即"前面还有几条"。客户端据此显示"排队中"，
+        // 并且**不要再发一遍** —— 这条消息已经受理了。
+        boolean queued = reason != null && reason.startsWith("queued(");
+        var m = new java.util.LinkedHashMap<String, Object>();
+        m.put("accepted", true);
+        m.put("sessionId", sessionId);
+        m.put("queued", queued);
+        if (queued) m.put("queuePosition", reason);
+        // 客户端据此订阅事件流（含断线重连的 after 语义）
+        m.put("eventsPath", "/api/sessions/" + sessionId + "/events");
+        return m;
     }
 
     /**

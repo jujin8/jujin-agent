@@ -47,6 +47,8 @@ public final class TuiMain {
     /** SSE 客户端要用**同一个 base**：默认构造落在 8080，而 TUI 可能连 18099（踩过）。 */
     private final SessionEventClient events;
     private final AtomicBoolean streaming = new AtomicBoolean(false);
+    /** 当前会话 id —— /stop、/continue 与 Ctrl+C 都要用它，而它们不在 ask() 的作用域里。 */
+    private volatile String currentSession;
 
     TuiMain(String base, String account) {
         this.base = base.endsWith("/") ? base.substring(0, base.length() - 1) : base;
@@ -124,6 +126,8 @@ public final class TuiMain {
                       /brief           今日收盘简报（走对话，工具取数）
                       /diag <代码> [full]  诊断（默认 light；full=含辩论，慢）
                       /bt [策略] [起] [止]  回测 + 进度
+                      /stop            停止当前这一轮（并暂停队列）
+                      /continue        继续发送（解除 /stop 造成的队列暂停）
                       /model           LLM 用量与缓存命中
                       /data            渠道限流与压力
                       /sched           定时任务列表
@@ -138,6 +142,18 @@ public final class TuiMain {
             case "/brief" -> ask("出一份今天的收盘简报（用 get_daily_briefing，别自己编数字）", t, reader);
             case "/diag" -> diagnose(p.length > 1 ? p[1].strip() : "", t);
             case "/bt" -> backtest(p.length > 1 ? p[1].strip() : "", t);
+            case "/stop" -> {
+                if (interruptServer(t)) {
+                    t.writer().println("⏹ 已请求停止（队列已暂停；/continue 继续发送）");
+                }
+                t.writer().flush();
+            }
+            case "/continue" -> {
+                if (continueQueue(t)) {
+                    t.writer().println("▶ 已继续发送（队列恢复）");
+                }
+                t.writer().flush();
+            }
             case "/model" -> printLlm(t);
             case "/data" -> printDataCoverage(t);
             case "/sched" -> printSchedules(t);
@@ -172,7 +188,8 @@ public final class TuiMain {
                 .POST(HttpRequest.BodyPublishers.ofString(body)).build();
             var resp = http.send(req, HttpResponse.BodyHandlers.ofString());
             if (resp.statusCode() == 429) {
-                t.writer().println("⚠ 上一轮还在跑，稍后再试（或 Ctrl+C 中断）");
+                // 429 = 连排队都不行了（队列满 / 并发满），与"会话忙"不同
+                t.writer().println("⚠ 排队已满，稍后再试（或 /stop 停掉当前这一轮）");
                 t.writer().flush();
                 return;
             }
@@ -182,8 +199,18 @@ public final class TuiMain {
                 return;
             }
             sessionId = extractSessionId(resp.body());
+            currentSession = sessionId;
             if (sessionId == null) {
                 t.writer().println("✗ 服务端没有返回 sessionId");
+                t.writer().flush();
+                return;
+            }
+            // 202 + queued：这一轮**还没开始**，排在前一轮后面。
+            // 此时去订阅事件流会立刻看到上一轮的终态然后返回，用户以为"没反应"。
+            var pos = queuedPosition(resp.body());
+            if (pos != null) {
+                t.writer().println("📥 已排队（第 " + pos + " 位）—— 前一轮跑完会自动执行；"
+                    + "/stop 停止会暂停队列，/continue 继续发送");
                 t.writer().flush();
                 return;
             }
@@ -204,7 +231,10 @@ public final class TuiMain {
                     int c = t.reader().read(200);
                     if (c == 3) {                 // Ctrl+C
                         streaming.set(false);
-                        t.writer().println("\n⏹ 已中断（服务端可能仍跑完，但不再等待）");
+                        // **要真的告诉服务端停**：只断本地流的话，服务端那一轮还在跑，
+                        // 而且现在会顺带暂停队列 —— 排队的消息不会自己动起来。
+                        interruptServer(t);
+                        t.writer().println("\n⏹ 已请求停止（队列已暂停；/continue 继续发送）");
                         t.writer().flush();
                         return;
                     }
@@ -551,6 +581,64 @@ public final class TuiMain {
             return resp.statusCode() / 100 == 2 ? resp.body() : null;
         } catch (Exception e) {
             return null;
+        }
+    }
+
+    /** 排队位置：服务端 202 里带 {@code "queuePosition":"queued(N)"}；未排队返回 null。 */
+    static String queuedPosition(String json) {
+        if (json == null || !json.contains("\"queued\":true")) return null;
+        int i = json.indexOf("\"queuePosition\"");
+        if (i < 0) return "?";
+        int q1 = json.indexOf('"', json.indexOf(':', i) + 1);
+        int q2 = q1 > 0 ? json.indexOf('"', q1 + 1) : -1;
+        String raw = q1 > 0 && q2 > q1 ? json.substring(q1 + 1, q2) : "?";
+        int l = raw.indexOf('(');
+        int r = raw.indexOf(')', l + 1);
+        return l >= 0 && r > l ? raw.substring(l + 1, r) : raw;
+    }
+
+    /** 通知服务端停止当前这一轮（会同时暂停队列）。 */
+    private boolean interruptServer(Terminal t) {
+        var sid = currentSession;
+        if (sid == null) {
+            t.writer().println("还没有会话（先发一条消息）");
+            t.writer().flush();
+            return false;
+        }
+        return post(t, "/api/sessions/" + encode(sid) + "/interrupt");
+    }
+
+    /** 继续发送（解除暂停）。 */
+    private boolean continueQueue(Terminal t) {
+        var sid = currentSession;
+        if (sid == null) {
+            t.writer().println("还没有会话（先发一条消息）");
+            t.writer().flush();
+            return false;
+        }
+        return post(t, "/api/sessions/" + encode(sid) + "/continue");
+    }
+
+    private static String encode(String s) {
+        return java.net.URLEncoder.encode(s, java.nio.charset.StandardCharsets.UTF_8);
+    }
+
+    private boolean post(Terminal t, String path) {
+        try {
+            var req = HttpRequest.newBuilder(URI.create(base + path))
+                .timeout(Duration.ofSeconds(10))
+                .POST(HttpRequest.BodyPublishers.noBody()).build();
+            var resp = http.send(req, HttpResponse.BodyHandlers.ofString());
+            if (resp.statusCode() / 100 != 2) {
+                t.writer().println("✗ 请求失败：HTTP " + resp.statusCode() + " " + resp.body());
+                t.writer().flush();
+                return false;
+            }
+            return true;
+        } catch (Exception e) {
+            t.writer().println("✗ 请求失败：" + e.getMessage());
+            t.writer().flush();
+            return false;
         }
     }
 
