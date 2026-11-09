@@ -1,5 +1,7 @@
 package com.jujin.agent.abilities.support.ledger;
 
+import com.jujin.agent.data.port.Decision;
+
 import com.jujin.agent.data.model.KlinePeriod;
 
 import com.jujin.agent.data.Market;
@@ -80,7 +82,7 @@ class LedgerBackfillTest {
 
     private static void recordDecision(AttributionStore ledger, String ticker, String strategy) {
         ledger.recordDecision("local", "CN:" + ticker + ":" + strategy + ":" + AS_OF,
-            new AttributionStore.Decision(AS_OF, "CN", ticker, strategy, strategy, "BUY", 30, 0.8));
+            new Decision(AS_OF, "CN", ticker, strategy, strategy, "BUY", 30, 0.8));
     }
 
     /** 有数据：收益/超额/MAE 都要算出来。 */
@@ -185,7 +187,7 @@ class LedgerBackfillTest {
             var ledger = new AttributionStore(new com.jujin.agent.data.db.AccountDatabases(appDir));
             var klines = new KlineStore(appDir);
             ledger.recordDecision("local", "CN:600519:weird:2024-01-02",
-                new AttributionStore.Decision(AS_OF, "CN", "600519", "weird", "weird", "BUY", 10, 0.5));
+                new Decision(AS_OF, "CN", "600519", "weird", "weird", "BUY", 10, 0.5));
 
             double[] stock = new double[60];
             for (int i = 0; i < 60; i++) stock[i] = 100;

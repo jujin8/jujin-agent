@@ -1,5 +1,6 @@
 package com.jujin.agent.data.db;
 
+import com.jujin.agent.data.port.Decision;
 import com.jujin.freeway.db.Database;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -67,7 +68,7 @@ public final class LegacyAccountMigration {
                         + " FROM decision_ledger").list(com.jujin.freeway.db.Row.class);
                 for (var r : rows) {
                     ledger.recordDecision(accountId, str(r.raw("diagnosis_id")),
-                        new AttributionStore.Decision(
+                        new Decision(
                             date(r.raw("as_of")), str(r.raw("market")), str(r.raw("ticker")),
                             str(r.raw("style")), str(r.raw("strategy")), str(r.raw("decision")),
                             r.raw("position") == null ? 0
@@ -89,7 +90,7 @@ public final class LegacyAccountMigration {
                         + " elapsed_ms, ok, error FROM node_attribution")
                     .list(com.jujin.freeway.db.Row.class);
                 for (var r : rows) {
-                    ledger.recordNode(accountId, new AttributionStore.NodeRun(
+                    ledger.recordNode(accountId, new com.jujin.agent.data.port.NodeRun(
                         date(r.raw("as_of")), str(r.raw("market")), str(r.raw("ticker")),
                         str(r.raw("style")), str(r.raw("node")), str(r.raw("label")),
                         ((Number) r.raw("elapsed_ms")).longValue(),

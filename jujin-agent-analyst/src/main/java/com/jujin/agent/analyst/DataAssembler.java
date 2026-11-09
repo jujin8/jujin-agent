@@ -3,7 +3,7 @@ package com.jujin.agent.analyst;
 import com.jujin.agent.analyst.contract.CollectInput;
 import com.jujin.agent.analyst.contract.CollectOutput;
 import com.jujin.agent.data.*;
-import com.jujin.agent.data.db.KlineStore;
+import com.jujin.agent.data.port.KlineReadPort;
 import com.jujin.agent.data.store.TopicDataResolver;
 import com.jujin.freeway.flow.FlowContext;
 import com.jujin.freeway.flow.Node;
@@ -29,7 +29,7 @@ public final class DataAssembler {
     private static final Logger LOG = LoggerFactory.getLogger(DataAssembler.class);
 
     private final MarketDataGateway dataService;
-    private final KlineStore klineRepo;
+    private final KlineReadPort klineRepo;
     private final TopicDataResolver store;
 
     /** 实时估值当日缓存（PE/PB 当日不变，避免每次诊断重复拉取腾讯行情）。 */
@@ -37,7 +37,7 @@ public final class DataAssembler {
     private volatile LocalDate quoteCacheDate = LocalDate.MIN;
 
     @Inject
-    public DataAssembler(MarketDataGateway dataService, KlineStore klineRepo,
+    public DataAssembler(MarketDataGateway dataService, KlineReadPort klineRepo,
                           TopicDataResolver store) {
         this.dataService = dataService;
         this.klineRepo = klineRepo;

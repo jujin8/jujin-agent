@@ -3,7 +3,7 @@ package com.jujin.agent.analyst.analyst;
 import com.jujin.agent.data.*;
 import com.jujin.agent.analyst.KEY;
 import com.jujin.agent.analyst.DiagnosisMemory;
-import com.jujin.agent.data.db.PlaybookStore;
+import com.jujin.agent.data.port.PlaybookPort;
 import com.jujin.agent.analyst.LlmClient;
 import com.jujin.agent.analyst.MarketLabels;
 import com.jujin.agent.data.KLineBar;
@@ -23,7 +23,7 @@ public final class AnalystMarket extends AnalystBase {
     public static final String LABEL = "技术面";
 
     @Inject
-    public AnalystMarket(LlmClient fastLlm, DiagnosisMemory memory, PlaybookStore playbook) {
+    public AnalystMarket(LlmClient fastLlm, DiagnosisMemory memory, PlaybookPort playbook) {
         super(fastLlm, memory, playbook);
     }
 

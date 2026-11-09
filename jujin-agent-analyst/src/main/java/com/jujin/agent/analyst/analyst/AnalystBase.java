@@ -7,7 +7,7 @@ import com.jujin.agent.analyst.AnalystCache;
 import com.jujin.agent.analyst.DiagnosisMemory;
 import com.jujin.agent.analyst.LlmClient;
 import com.jujin.agent.data.Market;
-import com.jujin.agent.data.db.PlaybookStore;
+import com.jujin.agent.data.port.PlaybookPort;
 import com.jujin.agent.data.model.DataItem;
 import com.jujin.agent.data.spi.DataSpec;
 import com.jujin.agent.data.store.DataSession;
@@ -93,17 +93,17 @@ public abstract class AnalystBase implements Analyst {
     }
 
     /** 心法库（active 条目进 context）。可空：回测/离线/测试场景。 */
-    protected final PlaybookStore playbook;
+    protected final PlaybookPort playbook;
 
     protected AnalystBase(LlmClient fastLlm, DiagnosisMemory memory) {
-        this(fastLlm, memory, (PlaybookStore) null);
+        this(fastLlm, memory, (PlaybookPort) null);
     }
 
     /**
      * @param playbook 心法库（可空：测试/离线场景）。**注入位置在 context 而不是 system prompt** ——
      *                 system prompt 是岗位说明，心法是近期经验，混在一起会让岗位漂移。
      */
-    protected AnalystBase(LlmClient fastLlm, DiagnosisMemory memory, PlaybookStore playbook) {
+    protected AnalystBase(LlmClient fastLlm, DiagnosisMemory memory, PlaybookPort playbook) {
         this.fastLlm = fastLlm;
         this.memory = memory;
         this.playbook = playbook;

@@ -1,7 +1,7 @@
 package com.jujin.agent.analyst;
 
 import com.jujin.agent.data.Market;
-import com.jujin.agent.data.db.KlineStore;
+import com.jujin.agent.data.port.KlineReadPort;
 import com.jujin.freeway.ioc.annotation.Inject;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -28,12 +28,12 @@ public final class ReflectionEngine {
 
     private final LlmClient fastLlm;
     private final DiagnosisMemory memory;
-    private final KlineStore klineRepo;
+    private final KlineReadPort klineRepo;
 
     @Inject
     public ReflectionEngine(@Inject("fast") LlmClient fastLlm,
                             DiagnosisMemory memory,
-                            KlineStore klineRepo) {
+                            KlineReadPort klineRepo) {
         this.fastLlm = fastLlm;
         this.memory = memory;
         this.klineRepo = klineRepo;

@@ -3,6 +3,8 @@ package com.jujin.agent.data.db;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
+import com.jujin.agent.data.port.Decision;
+
 import java.nio.file.Path;
 import java.util.List;
 
@@ -55,7 +57,7 @@ class AccountSchemaMigrationTest {
         var db = accounts.forAccount(ACC);
         var store = new AttributionStore(accounts);
         store.recordDecision(ACC, "diag-1",
-            new AttributionStore.Decision(java.time.LocalDate.of(2026, 1, 5), "CN",
+            new Decision(java.time.LocalDate.of(2026, 1, 5), "CN",
                 "600519", "value", "value", "BUY", 30, 0.8));
         accounts.close();
 

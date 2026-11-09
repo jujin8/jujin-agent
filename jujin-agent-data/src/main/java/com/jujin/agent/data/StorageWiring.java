@@ -41,6 +41,7 @@ final class StorageWiring {
         b.bind(Path.class).id("dataDir").to(c -> StoragePaths.data());
         b.bind(FinDataStore.class).to(FinDataStore.class);
         b.bind(com.jujin.agent.data.port.FundamentalPort.class).to(c -> c.get(FinDataStore.class));
+        b.bind(com.jujin.agent.data.port.FundamentalStorePort.class).to(c -> c.get(FinDataStore.class));
         // 快照库：lazy provider（首次使用才建池；配置读框架级联 — 见 MarketDatabase）
         // provider 形态：freeway 不把 Container 作为可注入类型 — 它只作为
         // provider lambda 的参数出现（与框架 DbModule 同款）。
@@ -88,6 +89,8 @@ final class StorageWiring {
         // 归因埋点：node_attribution / decision_ledger（DAG 拦截器与诊断落库写）
         b.bind(com.jujin.agent.data.db.AttributionStore.class)
             .to(com.jujin.agent.data.db.AttributionStore.class);
+        b.bind(com.jujin.agent.data.port.AttributionPort.class)
+            .to(c -> c.get(com.jujin.agent.data.db.AttributionStore.class));
         // 账户目录先于依赖它的 store 注册（WatchlistStore 注入 AccountStore 定数据分区）
         b.bind(AccountStore.class).to(AccountStore.class);
         b.bind(WatchlistStore.class).to(WatchlistStore.class);

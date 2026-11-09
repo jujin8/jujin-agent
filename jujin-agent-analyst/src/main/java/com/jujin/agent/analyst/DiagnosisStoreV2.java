@@ -105,7 +105,7 @@ public final class DiagnosisStoreV2 {
      *
      * <p>{@code diagnosis_id} 用"市场:标的:风格:日期"稳定拼法 —— 同一天同风格重跑
      * 覆盖同一行，账本里不留重复（账本是用来统计准确率的，重复行会带偏统计）。
-     * 无 {@code AttributionStore}（工具/单测）时静默跳过。
+     * 无 {@code AttributionPort}（工具/单测）时静默跳过。
      */
     /**
      * 累计失效条件的**种类**（不存内容）。
@@ -133,7 +133,7 @@ public final class DiagnosisStoreV2 {
             java.time.LocalDate date = java.time.LocalDate.parse(
                 asOf.length() > 10 ? asOf.substring(0, 10) : asOf);
             String id = market.name() + ":" + result.ticker() + ":" + style + ":" + date;
-            attribution.recordDecision(accountId, id, new com.jujin.agent.data.db.AttributionStore.Decision(
+            attribution.recordDecision(accountId, id, new com.jujin.agent.data.port.Decision(
                 date,
                 market.name(),
                 result.ticker(),
@@ -163,7 +163,7 @@ public final class DiagnosisStoreV2 {
             if (r == null || r.role() == null) continue;
             try {
                 attribution.recordRoleOpinions(accountId, diagnosisId,
-                    new com.jujin.agent.data.db.AttributionStore.RoleOpinion(
+                    new com.jujin.agent.data.port.RoleOpinion(
                         date, market.name(), result.ticker(), r.role(),
                         normalizeStance(r.sentiment()), r.summary()));
             } catch (RuntimeException e) {

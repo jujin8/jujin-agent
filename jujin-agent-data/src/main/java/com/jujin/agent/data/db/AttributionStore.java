@@ -1,5 +1,9 @@
 package com.jujin.agent.data.db;
 
+import com.jujin.agent.data.port.Decision;
+import com.jujin.agent.data.port.NodeRun;
+import com.jujin.agent.data.port.RoleOpinion;
+
 import com.jujin.freeway.db.Database;
 import com.jujin.freeway.ioc.annotation.Inject;
 import org.slf4j.Logger;
@@ -28,7 +32,7 @@ import java.util.Map;
  * <p><b>回填字段先留空是刻意的</b>：诊断当天不可能知道未来收益。表结构与写入
  * 在 Phase 1 就位，Phase 3 只补回填任务，避免那时再改表（0.x 不承诺回滚）。
  */
-public final class AttributionStore {
+public final class AttributionStore implements com.jujin.agent.data.port.AttributionPort {
 
     private static final Logger LOG = LoggerFactory.getLogger(AttributionStore.class);
 
@@ -71,8 +75,7 @@ public final class AttributionStore {
     // ═══════════════════════════════════════════════════════════
 
     /** 一个角色在某次诊断里的立场。`stance` 归一成 BULLISH / BEARISH / NEUTRAL。 */
-    public record RoleOpinion(LocalDate asOf, String market, String ticker,
-                              String role, String stance, String summary) {}
+    
 
     /**
      * 记录各角色观点（与账本同一个 `diagnosis_id`）。
@@ -245,8 +248,7 @@ public final class AttributionStore {
     // ═══════════════════════════════════════════════════════════
 
     /** 单节点记录。 */
-    public record NodeRun(LocalDate asOf, String market, String ticker, String style,
-                          String node, String label, long elapsedMs, boolean ok, String error) {}
+
 
     /**
      * 记录一次节点执行（同 {@code (as_of, market, ticker, style, node)} 覆盖 —— 重跑幂等）。
@@ -356,8 +358,7 @@ public final class AttributionStore {
     // ═══════════════════════════════════════════════════════════
 
     /** 一条决策（诊断落库时写入；收益字段当天为空，Phase 3 回填）。 */
-    public record Decision(LocalDate asOf, String market, String ticker, String style,
-                           String strategy, String decision, int position, Double confidence) {}
+    
 
     /**
      * 记录一次决策（同 {@code diagnosis_id} 幂等）。

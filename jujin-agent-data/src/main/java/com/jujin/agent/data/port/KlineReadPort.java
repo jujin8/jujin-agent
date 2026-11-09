@@ -24,6 +24,11 @@ import java.util.Optional;
  */
 public interface KlineReadPort {
 
+    /** 日线区间 —— 绝大多数调用方只关心日线，不必每次都写出周期。 */
+    default List<KLineBar> query(String code, Market market, LocalDate from, LocalDate to) {
+        return query(code, market, KlinePeriod.DAILY, from, to);
+    }
+
     /** 某周期的 K 线区间（前复权）。 */
     List<KLineBar> query(String code, Market market, KlinePeriod period,
                          LocalDate from, LocalDate to);

@@ -49,10 +49,13 @@ final class MarketWiring {
 
         // ── Cache/store bindings (shared singletons for adapters) ──
         b.bind(NewsCache.class).to(NewsCache.class);
+        b.bind(com.jujin.agent.data.port.NewsPort.class).to(c -> c.get(NewsCache.class));
 
         b.bind(FundFlowCache.class).to(FundFlowCache.class);
         b.bind(SectorCache.class).to(SectorCache.class);
+        b.bind(com.jujin.agent.data.port.SectorPort.class).to(c -> c.get(SectorCache.class));
         b.bind(AnnouncementsCache.class).to(AnnouncementsCache.class);
+        b.bind(com.jujin.agent.data.port.AnnouncementPort.class).to(c -> c.get(AnnouncementsCache.class));
         b.bind(ConsensusCache.class).to(ConsensusCache.class);
         b.bind(com.jujin.agent.data.port.ConsensusPort.class).to(c -> c.get(ConsensusCache.class));
         b.bind(LimitUpCache.class).to(LimitUpCache.class);

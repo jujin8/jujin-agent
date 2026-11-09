@@ -31,7 +31,7 @@ import java.util.Map;
  * 每条心法必须有 `evidence_samples/hits` 与 `case_ids`（具体哪几次诊断）。
  * 单次反省、单个案例一律进不了心法库 —— 那是自我叙事，不是经验。
  */
-public final class PlaybookStore {
+public final class PlaybookStore implements com.jujin.agent.data.port.PlaybookPort {
 
     private static final Logger LOG = LoggerFactory.getLogger(PlaybookStore.class);
 

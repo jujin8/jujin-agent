@@ -288,7 +288,7 @@ public void registerInto(ToolRegistry reg, AccountContext account, Market market
 
                 var nodes = attribution.slowestNodes(account, key.asOf(), key.market(),
                     key.ticker(), key.style(), 8);
-                long total = nodes.stream().mapToLong(com.jujin.agent.data.db.AttributionStore.NodeRun::elapsedMs)
+                long total = nodes.stream().mapToLong(com.jujin.agent.data.port.NodeRun::elapsedMs)
                     .sum();
                 long failed = nodes.stream()
                     .filter(n -> !n.ok()).count();
@@ -332,7 +332,7 @@ public void registerInto(ToolRegistry reg, AccountContext account, Market market
         };
     }
 
-    private static String nameOf(com.jujin.agent.data.db.AttributionStore.NodeRun n) {
+    private static String nameOf(com.jujin.agent.data.port.NodeRun n) {
         return n.label() == null || n.label().isBlank() ? n.node() : n.label();
     }
 

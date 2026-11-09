@@ -26,7 +26,7 @@ import java.util.Optional;
  * <p>Files: {@code ~/.jujin-agent/market/announcements/{code}.jsonl}
  * <br>Each line: {"date":"2026-07-05","title":"...","type":"...","pdf":"..."}
  */
-public final class AnnouncementsCache extends JsonlCacheBase {
+public final class AnnouncementsCache extends JsonlCacheBase implements com.jujin.agent.data.port.AnnouncementPort {
 
     private static final Logger LOG = LoggerFactory.getLogger(AnnouncementsCache.class);
 

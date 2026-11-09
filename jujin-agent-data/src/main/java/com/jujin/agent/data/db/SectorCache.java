@@ -35,7 +35,7 @@ import java.util.concurrent.ConcurrentHashMap;
  *
  * <p>Each line: {"date":"2026-07-05","snapshot":[{"name":"...","changePct":2.5,...}]}
  */
-public final class SectorCache extends JsonlCacheBase {
+public final class SectorCache extends JsonlCacheBase implements com.jujin.agent.data.port.SectorPort {
 
     private static final Logger LOG = LoggerFactory.getLogger(SectorCache.class);
 

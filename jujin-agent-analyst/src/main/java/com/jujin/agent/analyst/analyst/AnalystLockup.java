@@ -3,7 +3,7 @@ package com.jujin.agent.analyst.analyst;
 import com.jujin.agent.data.*;
 import com.jujin.agent.analyst.KEY;
 import com.jujin.agent.analyst.DiagnosisMemory;
-import com.jujin.agent.data.db.PlaybookStore;
+import com.jujin.agent.data.port.PlaybookPort;
 import com.jujin.agent.analyst.LlmClient;
 import com.jujin.agent.data.Market;
 import com.jujin.agent.data.model.DataItem;
@@ -26,7 +26,7 @@ public final class AnalystLockup extends AnalystBase {
     public static final String LABEL = "解禁";
 
     @Inject
-    public AnalystLockup(LlmClient fastLlm, DiagnosisMemory memory, PlaybookStore playbook) {
+    public AnalystLockup(LlmClient fastLlm, DiagnosisMemory memory, PlaybookPort playbook) {
         super(fastLlm, memory, playbook);
     }
 

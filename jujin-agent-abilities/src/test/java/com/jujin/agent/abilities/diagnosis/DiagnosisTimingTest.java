@@ -1,5 +1,7 @@
 package com.jujin.agent.abilities.diagnosis;
 
+import com.jujin.agent.data.port.NodeRun;
+
 import com.jujin.agent.analyst.DiagnosisEvent;
 import com.jujin.agent.analyst.DiagnosisPort;
 import com.jujin.agent.analyst.DiagnosisResult;
@@ -51,7 +53,7 @@ class DiagnosisTimingTest {
 
     private static void node(AttributionStore store, LocalDate d, String ticker,
                             String node, long ms, boolean ok, String error) {
-        store.recordNode("local", new AttributionStore.NodeRun(d, "CN", ticker, "value",
+        store.recordNode("local", new NodeRun(d, "CN", ticker, "value",
             node, node, ms, ok, error));
     }
 

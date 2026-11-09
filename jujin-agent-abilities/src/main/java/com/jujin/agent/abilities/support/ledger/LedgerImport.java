@@ -1,5 +1,9 @@
 package com.jujin.agent.abilities.support.ledger;
 
+import com.jujin.agent.data.port.RoleOpinion;
+
+import com.jujin.agent.data.port.Decision;
+
 import com.jujin.agent.data.db.AttributionStore;
 import com.jujin.freeway.commons.json.JsonUtils;
 import com.jujin.freeway.ioc.annotation.Inject;
@@ -93,7 +97,7 @@ public final class LedgerImport {
                     Integer pos = r.getInt("position");
                     Double conf = r.getDouble("confidence");
                     String id = "mem:" + ticker + ":" + (style == null ? "" : style) + ":" + asOf;
-                    ledger.recordDecision(accountId, id, new AttributionStore.Decision(
+                    ledger.recordDecision(accountId, id, new Decision(
                         asOf, market == null ? "CN" : market, ticker,
                         style, null, decision, pos == null ? 0 : pos, conf));
                     importRoleOpinions(accountId, id, r, asOf, market, ticker);
@@ -137,7 +141,7 @@ public final class LedgerImport {
                 // 旧数据用 `role_market` 这种前缀，统计时去掉，展示更干净
                 if (role.startsWith("role_")) role = role.substring(5);
                 ledger.recordRoleOpinions(accountId, diagnosisId,
-                    new AttributionStore.RoleOpinion(asOf, market == null ? "CN" : market, ticker,
+                    new RoleOpinion(asOf, market == null ? "CN" : market, ticker,
                         role, normalizeStance(str(rep, "sentiment")), str(rep, "summary")));
             }
         } catch (RuntimeException e) {

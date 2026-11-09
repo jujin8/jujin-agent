@@ -7,7 +7,7 @@ import com.jujin.agent.analyst.DiagnosisMemory;
 import com.jujin.agent.analyst.LlmClient;
 import com.jujin.agent.analyst.MarketLabels;
 import com.jujin.agent.data.Market;
-import com.jujin.agent.data.db.FinDataStore;
+import com.jujin.agent.data.port.FundamentalPort;
 import com.jujin.agent.data.model.DataItem;
 import com.jujin.agent.data.model.DataTopic;
 import com.jujin.agent.data.spi.DataSpec;
@@ -29,11 +29,11 @@ public final class AnalystFundamentals extends AnalystPreSearch {
     public static final String ROLE = "role_fundamentals";
     public static final String LABEL = "基本面";
 
-    private final FinDataStore finDataStore;
+    private final FundamentalPort finDataStore;
 
     @Inject
     public AnalystFundamentals(LlmClient fastLlm, DiagnosisMemory memory, SearchRouter searchRouter,
-                                FinDataStore finDataStore) {
+                                FundamentalPort finDataStore) {
         super(fastLlm, memory, searchRouter);
         this.finDataStore = finDataStore;
     }

@@ -37,7 +37,7 @@ import java.util.Optional;
  *       重采一次脏一次且不报错** —— 由 {@code PublicStoreIdempotencyTest} 钉住</li>
  * </ol>
  */
-public final class FinDataStore implements com.jujin.agent.data.port.FundamentalPort {
+public final class FinDataStore implements com.jujin.agent.data.port.FundamentalStorePort {
 
     private static final Logger LOG = LoggerFactory.getLogger(FinDataStore.class);
 

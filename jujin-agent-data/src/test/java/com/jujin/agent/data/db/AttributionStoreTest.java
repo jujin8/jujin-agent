@@ -1,5 +1,9 @@
 package com.jujin.agent.data.db;
 
+import com.jujin.agent.data.port.Decision;
+
+import com.jujin.agent.data.port.NodeRun;
+
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -37,9 +41,9 @@ class AttributionStoreTest {
     @Test
     void nodeAttribution_roundTrip_andOverwrite(@TempDir Path dir) throws Exception {
         var store = new AttributionStore(accounts(dir));
-        store.recordNode(ACC, new AttributionStore.NodeRun(
+        store.recordNode(ACC, new NodeRun(
             D, "CN", "600519", "value", "bull_0", "多头辩论", 1200, true, null));
-        store.recordNode(ACC, new AttributionStore.NodeRun(
+        store.recordNode(ACC, new NodeRun(
             D, "CN", "600519", "value", "role_market", "市场分析师", 800, true, null));
 
         var slow = store.slowestNodes(ACC, D, "CN", "600519", "value", 10);
@@ -48,7 +52,7 @@ class AttributionStoreTest {
         assertEquals(1200, slow.get(0).elapsedMs());
 
         // 同键覆盖（重跑幂等）
-        store.recordNode(ACC, new AttributionStore.NodeRun(
+        store.recordNode(ACC, new NodeRun(
             D, "CN", "600519", "value", "bull_0", "多头辩论", 300, false, "LLM 超时"));
         var again = store.slowestNodes(ACC, D, "CN", "600519", "value", 10);
         assertEquals(2, again.size(), "同键必须覆盖而不是新增");
@@ -61,7 +65,7 @@ class AttributionStoreTest {
     @Test
     void nodeAttribution_toleratesBlankTickerAndStyle(@TempDir Path dir) throws Exception {
         var store = new AttributionStore(accounts(dir));
-        store.recordNode(ACC, new AttributionStore.NodeRun(
+        store.recordNode(ACC, new NodeRun(
             D, "CN", null, null, "collect", "数据采集", 5000, true, null));
 
         var rows = store.slowestNodes(ACC, D, "CN", null, null, 5);
@@ -73,7 +77,7 @@ class AttributionStoreTest {
     @Test
     void nodeAttribution_truncatesLongError(@TempDir Path dir) throws Exception {
         var store = new AttributionStore(accounts(dir));
-        store.recordNode(ACC, new AttributionStore.NodeRun(
+        store.recordNode(ACC, new NodeRun(
             D, "CN", "600519", "value", "pm", "终判", 100, false, "x".repeat(2000)));
 
         var row = store.slowestNodes(ACC, D, "CN", "600519", "value", 1).get(0);
@@ -83,7 +87,7 @@ class AttributionStoreTest {
     @Test
     void decisionLedger_roundTrip_andIdempotent(@TempDir Path dir) throws Exception {
         var store = new AttributionStore(accounts(dir));
-        var d1 = new AttributionStore.Decision(
+        var d1 = new Decision(
             D, "CN", "600519", "value", "value", "BUY", 30, 0.82);
 
         store.recordDecision(ACC, "CN:600519:value:2024-06-03", d1);
@@ -91,7 +95,7 @@ class AttributionStoreTest {
 
         // 同 diagnosis_id 重跑 → 覆盖，不新增
         store.recordDecision(ACC, "CN:600519:value:2024-06-03",
-            new AttributionStore.Decision(D, "CN", "600519", "value", "value", "HOLD", 0, 0.5));
+            new Decision(D, "CN", "600519", "value", "value", "HOLD", 0, 0.5));
         assertEquals(1, store.decisionCount(ACC), "账本不得因重跑堆重复行");
 
         var pending = store.pendingBackfill(ACC, D, 10);
@@ -104,9 +108,9 @@ class AttributionStoreTest {
     @Test
     void pendingBackfill_respectsDateWindow(@TempDir Path dir) throws Exception {
         var store = new AttributionStore(accounts(dir));
-        store.recordDecision(ACC, "A", new AttributionStore.Decision(
+        store.recordDecision(ACC, "A", new Decision(
             D.minusDays(10), "CN", "600519", "", "", "BUY", 20, 0.7));
-        store.recordDecision(ACC, "B", new AttributionStore.Decision(
+        store.recordDecision(ACC, "B", new Decision(
             D.plusDays(10), "CN", "000858", "", "", "SELL", 0, 0.6));
 
         var pending = store.pendingBackfill(ACC, D, 10);
@@ -124,9 +128,9 @@ class AttributionStoreTest {
     void accountsAreIsolated(@TempDir Path dir) throws Exception {
         var store = new AttributionStore(accounts(dir));
         store.recordDecision("alice", "CN:600519:value:2024-06-03",
-            new AttributionStore.Decision(D, "CN", "600519", "value", "value", "BUY", 30, 0.8));
+            new Decision(D, "CN", "600519", "value", "value", "BUY", 30, 0.8));
         store.recordDecision("bob", "CN:600519:value:2024-06-03",
-            new AttributionStore.Decision(D, "CN", "600519", "value", "value", "SELL", 10, 0.6));
+            new Decision(D, "CN", "600519", "value", "value", "SELL", 10, 0.6));
 
         assertEquals(1, store.decisionCount("alice"));
         assertEquals(1, store.decisionCount("bob"));
@@ -142,7 +146,7 @@ class AttributionStoreTest {
         assertThrows(IllegalArgumentException.class,
             () -> store.decisionCount(""));
         assertThrows(IllegalArgumentException.class,
-            () -> store.recordNode(null, new AttributionStore.NodeRun(
+            () -> store.recordNode(null, new NodeRun(
                 D, "CN", "600519", "value", "x", "y", 1, true, null)));
     }
 
@@ -169,10 +173,10 @@ class AttributionStoreTest {
         var store = new AttributionStore(resolver);
         var db = resolver.forAccount(ACC);
         db.execute("DROP TABLE node_attribution");   // 制造写失败
-        assertDoesNotThrow(() -> store.recordNode(ACC, new AttributionStore.NodeRun(
+        assertDoesNotThrow(() -> store.recordNode(ACC, new NodeRun(
             D, "CN", "600519", "value", "x", "y", 1, true, null)));
         db.execute("DROP TABLE decision_ledger");
-        assertDoesNotThrow(() -> store.recordDecision(ACC, "id", new AttributionStore.Decision(
+        assertDoesNotThrow(() -> store.recordDecision(ACC, "id", new Decision(
             D, "CN", "600519", "", "", "BUY", 1, 0.5)));
     }
 

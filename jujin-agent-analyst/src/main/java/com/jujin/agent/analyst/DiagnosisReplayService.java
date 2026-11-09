@@ -6,9 +6,9 @@ import com.jujin.agent.data.StockIdentity;
 import com.jujin.agent.data.KLineBar;
 import com.jujin.agent.data.Market;
 import com.jujin.agent.data.NewsClient;
-import com.jujin.agent.data.db.FinDataStore;
-import com.jujin.agent.data.db.KlineStore;
-import com.jujin.agent.data.db.NewsCache;
+import com.jujin.agent.data.port.FundamentalStorePort;
+import com.jujin.agent.data.port.KlineReadPort;
+import com.jujin.agent.data.port.NewsPort;
 import com.jujin.freeway.ioc.annotation.Inject;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -37,16 +37,16 @@ public final class DiagnosisReplayService {
     private static final int MAX_REPLAY_DAYS = 30;
 
     private final DiagnosisEngine diagnosisGraph;
-    private final KlineStore klineStore;
+    private final KlineReadPort klineStore;
     private final FundamentalsClient fundClient;
     private final NewsClient newsClient;
-    private final FinDataStore finDataStore;
-    private final NewsCache newsCache;
+    private final FundamentalStorePort finDataStore;
+    private final NewsPort newsCache;
 
     @Inject
-    public DiagnosisReplayService(DiagnosisEngine diagnosisGraph, KlineStore klineStore,
+    public DiagnosisReplayService(DiagnosisEngine diagnosisGraph, KlineReadPort klineStore,
                            FundamentalsClient fundClient, NewsClient newsClient,
-                           FinDataStore finDataStore, NewsCache newsCache) {
+                           FundamentalStorePort finDataStore, NewsPort newsCache) {
         this.diagnosisGraph = diagnosisGraph;
         this.klineStore = klineStore;
         this.fundClient = fundClient;

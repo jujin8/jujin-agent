@@ -1,5 +1,7 @@
 package com.jujin.agent.abilities.trackrecord;
 
+import com.jujin.agent.data.port.Decision;
+
 import com.jujin.agent.abilities.support.ledger.LedgerStats;
 import com.jujin.agent.data.StoragePaths;
 import com.jujin.agent.data.db.AttributionStore;
@@ -42,7 +44,7 @@ class TrackRecordAbilityTest {
                              double confidence, int horizon, Double ret, Double excess, Double mae) {
         LocalDate d = LocalDate.of(2024, 1, 2);
         String id = "CN:" + ticker + ":value:" + d;
-        store.recordDecision("local", id, new AttributionStore.Decision(
+        store.recordDecision("local", id, new Decision(
             d, "CN", ticker, "value", "value", decision, 20, confidence));
         store.backfillDecision("local", id, horizon, ret, excess, mae);
     }

@@ -1,10 +1,10 @@
 package com.jujin.agent.analyst;
 
 import com.jujin.agent.data.Market;
-import com.jujin.agent.data.db.AnnouncementsCache;
-import com.jujin.agent.data.db.KlineStore;
-import com.jujin.agent.data.db.NewsCache;
-import com.jujin.agent.data.db.SectorCache;
+import com.jujin.agent.data.port.AnnouncementPort;
+import com.jujin.agent.data.port.KlineReadPort;
+import com.jujin.agent.data.port.NewsPort;
+import com.jujin.agent.data.port.SectorPort;
 import com.jujin.freeway.ioc.annotation.Inject;
 
 import java.nio.charset.StandardCharsets;
@@ -28,14 +28,14 @@ import com.jujin.agent.data.model.KlinePeriod;
  */
 public final class DiagnosisFreshness {
 
-    private final KlineStore klineStore;
-    private final NewsCache newsCache;
-    private final AnnouncementsCache announcementsCache;
-    private final SectorCache sectorCache;
+    private final KlineReadPort klineStore;
+    private final NewsPort newsCache;
+    private final AnnouncementPort announcementsCache;
+    private final SectorPort sectorCache;
 
     @Inject
-    public DiagnosisFreshness(KlineStore klineStore, NewsCache newsCache,
-                              AnnouncementsCache announcementsCache, SectorCache sectorCache) {
+    public DiagnosisFreshness(KlineReadPort klineStore, NewsPort newsCache,
+                              AnnouncementPort announcementsCache, SectorPort sectorCache) {
         this.klineStore = klineStore;
         this.newsCache = newsCache;
         this.announcementsCache = announcementsCache;

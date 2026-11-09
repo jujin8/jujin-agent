@@ -1,6 +1,7 @@
 package com.jujin.agent.analyst;
 
-import com.jujin.agent.data.db.AttributionStore;
+import com.jujin.agent.data.port.AttributionPort;
+import com.jujin.agent.data.port.NodeRun;
 import com.jujin.freeway.flow.FlowContext;
 import com.jujin.freeway.flow.FlowInterceptor;
 import com.jujin.freeway.flow.Node;
@@ -21,17 +22,17 @@ import java.util.concurrent.ConcurrentHashMap;
  * <p><b>记录什么</b>：{@code (as_of, market, ticker, style, node)} → 耗时 / 成败 / 错误。
  * 同键覆盖，所以重跑幂等；{@code slowestNodes()} 按耗时降序直接回答"哪一步慢"。
  *
- * <p><b>绝不影响诊断</b>：任何异常都被 {@link AttributionStore} 内部吞掉（debug 级），
+ * <p><b>绝不影响诊断</b>：任何异常都被 {@link AttributionPort} 内部吞掉（debug 级），
  * 本类只负责计时与取上下文。
  */
 public final class NodeAttributionInterceptor implements FlowInterceptor {
 
-    private final AttributionStore store;
+    private final AttributionPort store;
     /** 节点开始时间：key = 节点 id（同一 ctx 内串行执行，够用）。 */
     private final Map<String, Long> started = new ConcurrentHashMap<>();
 
     @Inject
-    public NodeAttributionInterceptor(AttributionStore store) {
+    public NodeAttributionInterceptor(AttributionPort store) {
         this.store = store;
     }
 
@@ -78,10 +79,10 @@ public final class NodeAttributionInterceptor implements FlowInterceptor {
      * 空 ticker/style 要归一成空串（表里是 NOT NULL DEFAULT ''，直接传 null 会写失败）；
      * 日期可能来自字符串。这些都是"静默错"，值得有测试盯着。
      */
-    static AttributionStore.NodeRun buildRun(String nodeId, String label, LocalDate asOf,
+    static NodeRun buildRun(String nodeId, String label, LocalDate asOf,
                                              String market, String ticker, String style,
                                              long elapsedMs, String error) {
-        return new AttributionStore.NodeRun(
+        return new NodeRun(
             asOf == null ? LocalDate.now() : asOf,
             market == null || market.isBlank() ? "CN" : market,
             ticker == null ? "" : ticker,

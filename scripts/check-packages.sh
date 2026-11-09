@@ -102,12 +102,17 @@ if [ -n "$leaks" ]; then
     fail=1
 fi
 
-# analyst 尚未端口化（10 个文件仍在读 NewsCache/PlaybookStore 等），此处只记录不阻断
-analyst_leaks=$(grep -rl --include='*.java' 'import com\.jujin\.agent\.data\.db\.' \
-        jujin-agent-analyst/src/main/java 2>/dev/null | wc -l | tr -d ' ')
+# analyst 也已端口化（2026-11-10）：同样不允许直连表级实现
+analyst_leaks=$(grep -rn --include='*.java' 'import com\.jujin\.agent\.data\.db\.' \
+        jujin-agent-analyst/src/main/java 2>/dev/null || true)
+if [ -n "$analyst_leaks" ]; then
+    echo "❌ analyst 主源码依赖了 data 的表级实现（应改用 data.port）："
+    echo "$analyst_leaks" | sed 's/^/   /'
+    fail=1
+fi
 
 if [ "$fail" -eq 0 ]; then
     n=$(wc -l < "$tmp" | tr -d ' ')
-    echo "✅ quant 包依赖是 DAG（$n 条跨包依赖，0 环），且不依赖 data.db（analyst 尚有 ${analyst_leaks} 个文件）"
+    echo "✅ quant 包依赖是 DAG（$n 条跨包依赖，0 环），quant/analyst 均不依赖 data.db"
 fi
 exit "$fail"
