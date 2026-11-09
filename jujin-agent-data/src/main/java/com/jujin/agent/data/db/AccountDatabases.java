@@ -39,6 +39,9 @@ public final class AccountDatabases {
     /** 账户库文件名。 */
     public static final String DB_FILE = "account.db";
 
+    /** 迁移脚本目录名（{@code db/schema/account/}）—— 不是库名，别传给 {@code db()}。 */
+    public static final String DB_SCHEMA = "account";
+
     private final Path appDir;
     private final Map<String, Database> open = new ConcurrentHashMap<>();
 
@@ -48,9 +51,14 @@ public final class AccountDatabases {
     }
 
     /**
-     * 取某账户的库（首次访问时创建目录与库文件）。
+     * 取某账户的库（首次访问时创建目录、库文件并**跑迁移**）。
      *
      * <p>惰性打开：不预先为所有账户建库 —— 只诊断过一个账户的人不该在磁盘上留下空库。
+     *
+     * <p><b>表结构由迁移保证</b>：DDL 唯一来源是 {@code db/schema/account/V600__init.sql}，
+     * 账本是 `_migrations_public`（与公开库同一张表名、同一个迁移器，但每个库各记各的）。
+     * 2026-11-09 之前这块是反的：三个 Store 各自 {@code CREATE TABLE IF NOT EXISTS}
+     * 加启动期 {@code ALTER} 补列，账户库没有任何账本能回答"这是哪一版 schema"。
      */
     public Database forAccount(String accountId) {
         if (!StoragePaths.isValidAccountId(accountId)) {
@@ -58,12 +66,13 @@ public final class AccountDatabases {
         }
         return open.computeIfAbsent(accountId, id -> {
             Path file = appDir.resolve(StoragePaths.accountPath(id, DB_FILE));
+            Database db;
             try {
                 // 目录必须先建好：sqlite 的 pool warm-up 不会替你建父目录，
                 // 失败信息是 "Failed to warm up connection pool"（看不出是缺目录）
                 java.nio.file.Files.createDirectories(file.getParent());
                 LOG.info("打开账户私有库: {}", file);
-                return Database.create(PoolConfig.defaults(
+                db = Database.create(PoolConfig.defaults(
                     StoragePaths.sqliteUrl(file), StoragePaths.SQLITE_USER, ""));
             } catch (java.io.IOException e) {
                 throw new IllegalStateException("无法创建账户库目录 " + file.getParent()
@@ -71,6 +80,11 @@ public final class AccountDatabases {
             } catch (RuntimeException e) {
                 throw new IllegalStateException("无法打开账户库 " + file + ": " + e.getMessage(), e);
             }
+            int applied = PublicDatabases.migrate(db, DB_SCHEMA);
+            if (applied > 0) LOG.info("[account] {} 应用 {} 个迁移", id, applied);
+            // 退场表清理跟着 open 走（幂等）：账户库的"schema 就绪"= 迁移 + 清理退场表
+            LegacyTables.cleanup(db);
+            return db;
         });
     }
 

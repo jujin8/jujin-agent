@@ -35,138 +35,18 @@ public final class AttributionStore {
     /** 表结构版本（见 {@link com.jujin.agent.data.StoreFormat}）。 */
     public static final int SCHEMA_VERSION = 1;
 
-    private static final String DDL_NODE = """
-        CREATE TABLE IF NOT EXISTS node_attribution (
-            account_id  VARCHAR(64)  NOT NULL,
-            as_of       DATE         NOT NULL,
-            market      VARCHAR(8)   NOT NULL,
-            ticker      VARCHAR(16)  NOT NULL DEFAULT '',
-            style       VARCHAR(32)  NOT NULL DEFAULT '',
-            node        VARCHAR(64)  NOT NULL,
-            label       VARCHAR(128),
-            elapsed_ms  INTEGER      NOT NULL,
-            ok          INTEGER      NOT NULL,
-            error       VARCHAR(512),
-            created_at  TIMESTAMP    DEFAULT CURRENT_TIMESTAMP,
-            PRIMARY KEY (account_id, as_of, market, ticker, style, node)
-        )""";
-
-    private static final String DDL_LEDGER = """
-        CREATE TABLE IF NOT EXISTS decision_ledger (
-            account_id          VARCHAR(64)  NOT NULL DEFAULT 'local',
-            diagnosis_id        VARCHAR(64)  NOT NULL,
-            as_of               DATE         NOT NULL,
-            market              VARCHAR(8)   NOT NULL,
-            ticker              VARCHAR(16)  NOT NULL,
-            style               VARCHAR(32)  NOT NULL DEFAULT '',
-            strategy            VARCHAR(32)  NOT NULL DEFAULT '',
-            decision            VARCHAR(16)  NOT NULL,
-            position            INTEGER      NOT NULL DEFAULT 0,
-            confidence          DOUBLE,
-            horizon_days        INTEGER,
-            ret_at_horizon      DOUBLE,
-            excess_at_horizon   DOUBLE,
-            mae                 DOUBLE,
-            backfilled_at       TIMESTAMP,
-            created_at          TIMESTAMP    DEFAULT CURRENT_TIMESTAMP,
-            PRIMARY KEY (account_id, diagnosis_id)
-        )""";
-
-    private static final String IDX_NODE_ASOF =
-        "CREATE INDEX IF NOT EXISTS idx_node_attr_asof"
-            + " ON node_attribution(account_id, as_of, node)";
-    /**
-     * **角色级判责**（`role_verdict`）—— 每个分析师当时说了什么，事后对不对。
-     *
-     * <h2>为什么必须落库，不能只留在记忆文件里</h2>
-     * 角色观点原来只在 `PastEntry.reportsJson`（`DiagnosisMemory` 的**滚动子集**，
-     * 超上限/过期就 rotate 掉）。于是"技术面分析师准不准"根本算不出来 ——
-     * 这是"分析师是僵尸"的结构性原因：**出庭记录只存在易失层**。
-     *
-     * <h2>主键与账本对齐</h2>
-     * `(account_id, diagnosis_id, role)`：判责一次算全部角色，
-     * 不会出现"决策已判责但角色没判"的错位。
-     *
-     * <h2>判据：**方向为主**（用户 2026-11-07 裁决）</h2>
-     * 涨多少无法预判，所以只看"到 horizon 时是否还站在自己那一侧"：
-     * bullish → ret > 0；bearish → ret < 0；neutral → |ret| 在噪声带内。
-     * `score` 保留 0.7×方向 + 0.3×幅度 的加权（方向占绝对主导）。
-     */
-    private static final String DDL_ROLE_VERDICT = """
-        CREATE TABLE IF NOT EXISTS role_verdict (
-            account_id        VARCHAR(64)  NOT NULL DEFAULT 'local',
-            diagnosis_id      VARCHAR(64)  NOT NULL,
-            role              VARCHAR(32)  NOT NULL,
-            as_of             DATE         NOT NULL,
-            market            VARCHAR(8)   NOT NULL,
-            ticker            VARCHAR(16)  NOT NULL,
-            stance            VARCHAR(16)  NOT NULL,
-            summary           VARCHAR(512),
-            horizon_days      INTEGER,
-            ret_at_horizon    DOUBLE,
-            direction_hit     BOOLEAN,
-            score             DOUBLE,
-            verdict           VARCHAR(16),
-            -- 情境（**只用 as_of 当时的数据算**，回填时写；不偷看未来）
-            ctx_pos_pct       DOUBLE,   -- 收盘在 250 日区间的位置 0–100
-            ctx_trend20       DOUBLE,   -- 个股 20 日涨跌幅
-            ctx_mkt_trend20   DOUBLE,   -- 基准（沪深300）20 日涨跌幅
-            ctx_vol20         DOUBLE,   -- 个股 20 日收益率标准差
-            backfilled_at     TIMESTAMP,
-            created_at        TIMESTAMP    DEFAULT CURRENT_TIMESTAMP,
-            PRIMARY KEY (account_id, diagnosis_id, role)
-        )""";
-
-    private static final String IDX_ROLE_PENDING =
-        "CREATE INDEX IF NOT EXISTS idx_role_pending"
-            + " ON role_verdict(account_id, backfilled_at, as_of)";
-    private static final String IDX_ROLE_STATS =
-        "CREATE INDEX IF NOT EXISTS idx_role_stats"
-            + " ON role_verdict(account_id, role, stance)";
-
-    private static final String IDX_LEDGER_ASOF =
-        "CREATE INDEX IF NOT EXISTS idx_ledger_asof"
-            + " ON decision_ledger(account_id, as_of, ticker)";
-    /**
-     * 失效条件**种类**计数（不存内容）—— 回答"有多少条件机器可自动判定"。
-     *
-     * <p>为什么不直接扫历史文件：历史是 per (market, code) 的 JSONL，
-     * 统计要全量扫盘；这里是 O(1) 的计数，且天然跟着诊断一起累积。
-     */
-    private static final String DDL_INVALIDATION = """
-        CREATE TABLE IF NOT EXISTS invalidation_kinds (
-            account_id  VARCHAR(64)  NOT NULL,
-            kind        VARCHAR(32)  NOT NULL,
-            n           INTEGER      NOT NULL DEFAULT 0,
-            PRIMARY KEY (account_id, kind)
-        )""";
-
-    private static final String IDX_LEDGER_PENDING =
-        "CREATE INDEX IF NOT EXISTS idx_ledger_pending"
-            + " ON decision_ledger(account_id, backfilled_at, as_of)";
-
     /** 账户库解析器 —— 每个 accountId 一个独立 sqlite 文件。 */
     private final AccountDatabases accounts;
 
     @Inject
     public AttributionStore(AccountDatabases accounts) {
         this.accounts = accounts;
-        // 只做"默认账户"的建表；其余账户在首次访问时惰性建（不留空库）
-        ensureTables(accounts.forAccount(DEFAULT_ACCOUNT));
+        // 只做"默认账户"的建库+迁移；其余账户在首次访问时惰性建（不留空库）
+        accounts.forAccount(DEFAULT_ACCOUNT);
     }
 
     /** 单账户部署下的默认账户 id（与 `Accounts` 的 local 一致）。 */
     public static final String DEFAULT_ACCOUNT = com.jujin.agent.data.AccountContext.LOCAL_ID;
-
-    /**
-     * 已建过表的账户。
-     *
-     * <p>账户库是**惰性创建**的（不为没诊断过的账户留空库），所以建表也必须跟着惰性 ——
-     * 只在构造时给默认账户建表，新账户会拿到一个**没有表**的库，
-     * 写入失败还被"埋点不抛"的设计吞掉：诊断照常完成，归因/账本永远为空。
-     * 这个坑是 `accountsAreIsolated` 测试抓出来的。
-     */
-    private final java.util.Set<String> initialized = java.util.concurrent.ConcurrentHashMap.newKeySet();
 
     /**
      * 某账户的库连接。
@@ -175,11 +55,8 @@ public final class AttributionStore {
      */
     private Database db(String accountId) {
         requireAccount(accountId);
-        var db = accounts.forAccount(accountId);
-        if (initialized.add(accountId)) {
-            ensureTables(db);
-        }
-        return db;
+        // 表与列由迁移保证（db/schema/account/V600__init.sql）
+        return accounts.forAccount(accountId);
     }
 
     /** 账户 id 校验 —— **在任何 try/catch 之前**，因为它是编程错误不是瞬时故障。 */
@@ -187,50 +64,6 @@ public final class AttributionStore {
         if (accountId == null || accountId.isBlank()) {
             throw new IllegalArgumentException("accountId 不能为空（跨账户读写在语义上不成立）");
         }
-    }
-
-    private void ensureTables(Database db) {
-        db.execute(DDL_NODE);
-        db.execute(DDL_LEDGER);
-        db.execute(IDX_NODE_ASOF);
-        db.execute(IDX_LEDGER_ASOF);
-        db.execute(IDX_LEDGER_PENDING);
-        db.execute(DDL_INVALIDATION);
-        db.execute(DDL_ROLE_VERDICT);
-        ensureColumns(db, "role_verdict", java.util.Map.of(
-            "ctx_pos_pct", "DOUBLE", "ctx_trend20", "DOUBLE",
-            "ctx_mkt_trend20", "DOUBLE", "ctx_vol20", "DOUBLE"));
-        db.execute(IDX_ROLE_PENDING);
-        db.execute(IDX_ROLE_STATS);
-        com.jujin.agent.data.StoreFormat.ensureDbVersion(db, "schema:node_attribution", SCHEMA_VERSION);
-        com.jujin.agent.data.StoreFormat.ensureDbVersion(db, "schema:decision_ledger", SCHEMA_VERSION);
-        com.jujin.agent.data.StoreFormat.ensureDbVersion(db, "schema:role_verdict", SCHEMA_VERSION);
-        LegacyTables.cleanup(db);
-        LOG.info("归因表已就绪（node_attribution / decision_ledger / role_verdict, schema v{}）",
-            SCHEMA_VERSION);
-    }
-
-
-    /** 幂等补列（SQLite 不支持 ADD COLUMN IF NOT EXISTS，用 PRAGMA 自省）。 */
-    private void ensureColumns(Database db, String table, java.util.Map<String, String> columns) {
-        var existing = new java.util.HashSet<String>();
-        try {
-            for (var r : db.query("PRAGMA table_info(" + table + ")")
-                    .list(com.jujin.freeway.db.Row.class)) {
-                existing.add(r.string("name"));
-            }
-        } catch (RuntimeException e) {
-            return;   // 表还不存在：DDL 之后会建
-        }
-        columns.forEach((name, ddl) -> {
-            if (existing.contains(name)) return;
-            try {
-                db.query("ALTER TABLE " + table + " ADD COLUMN " + name + " " + ddl).execute();
-                LOG.info("[attribution] 补列 {}.{}", table, name);
-            } catch (RuntimeException e) {
-                LOG.warn("[attribution] 补列失败 {}.{}: {}", table, name, e.getMessage());
-            }
-        });
     }
 
     // ═══════════════════════════════════════════════════════════

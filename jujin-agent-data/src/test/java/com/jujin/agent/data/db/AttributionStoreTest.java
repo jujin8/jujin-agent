@@ -183,8 +183,10 @@ class AttributionStoreTest {
         var db = resolver.forAccount(AttributionStore.DEFAULT_ACCOUNT);
         db.execute("CREATE TABLE shadow_turn (id INTEGER PRIMARY KEY, x TEXT)");
         db.execute("INSERT INTO shadow_turn (x) VALUES ('stale')");
-        new AttributionStore(resolver);   // 构造即清理
-        var exists = db.query("SELECT COUNT(*) FROM sqlite_master"
+        resolver.close();                 // 丢弃已打开的连接，下一次 open 才会重新迁移+清理
+        new AttributionStore(accounts(dir));   // 打开账户库即清理退场表
+        var reopened = accounts(dir).forAccount(AttributionStore.DEFAULT_ACCOUNT);
+        var exists = reopened.query("SELECT COUNT(*) FROM sqlite_master"
             + " WHERE type='table' AND name='shadow_turn'").one(Integer.class).orElse(-1);
         assertEquals(0, exists, "shadow_turn 应被 DROP");
 

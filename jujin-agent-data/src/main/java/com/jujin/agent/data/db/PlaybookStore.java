@@ -35,33 +35,6 @@ public final class PlaybookStore {
 
     private static final Logger LOG = LoggerFactory.getLogger(PlaybookStore.class);
 
-    private static final String DDL = """
-        CREATE TABLE IF NOT EXISTS playbook_entry (
-            account_id      VARCHAR(64)  NOT NULL DEFAULT 'local',
-            id              VARCHAR(64)  NOT NULL,
-            role            VARCHAR(32)  NOT NULL,
-            slice_key       VARCHAR(64)  NOT NULL,
-            stance          VARCHAR(16)  NOT NULL,
-            finding         VARCHAR(1024) NOT NULL,
-            rule            VARCHAR(1024) NOT NULL,
-            evidence_samples INTEGER     NOT NULL DEFAULT 0,
-            evidence_hits    INTEGER     NOT NULL DEFAULT 0,
-            evidence_avg_ret DOUBLE,
-            case_ids        VARCHAR(2048),
-            status          VARCHAR(16)  NOT NULL DEFAULT 'candidate',
-            version         INTEGER      NOT NULL DEFAULT 1,
-            verify_note     VARCHAR(1024),
-            holdout_samples INTEGER,
-            holdout_hit_rate DOUBLE,
-            created_at      TIMESTAMP    DEFAULT CURRENT_TIMESTAMP,
-            verified_at     TIMESTAMP,
-            activated_at    TIMESTAMP,
-            PRIMARY KEY (account_id, id)
-        )""";
-
-    private static final String IDX_ACTIVE =
-        "CREATE INDEX IF NOT EXISTS idx_playbook_active ON playbook_entry(account_id, role, status)";
-
     public record Entry(String id, String role, String sliceKey, String stance,
                         String finding, String rule,
                         int evidenceSamples, int evidenceHits, Double evidenceAvgRet,
@@ -74,23 +47,16 @@ public final class PlaybookStore {
     }
 
     private final AccountDatabases accounts;
-    private final java.util.Set<String> initialized = java.util.concurrent.ConcurrentHashMap.newKeySet();
 
     @Inject
     public PlaybookStore(AccountDatabases accounts) {
         this.accounts = accounts;
-        ensureTables(accounts.forAccount(AttributionStore.DEFAULT_ACCOUNT));
+        accounts.forAccount(AttributionStore.DEFAULT_ACCOUNT);
     }
 
     private Database db(String accountId) {
-        var d = accounts.forAccount(accountId);
-        if (initialized.add(accountId)) ensureTables(d);
-        return d;
-    }
-
-    private void ensureTables(Database db) {
-        db.execute(DDL);
-        db.execute(IDX_ACTIVE);
+        // 表由迁移保证（db/schema/account/V600__init.sql）
+        return accounts.forAccount(accountId);
     }
 
     // ── 写 ──────────────────────────────────────────────────

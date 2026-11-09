@@ -127,41 +127,6 @@ public final class FinDataStore {
     // Setup
     // ═══════════════════════════════════════════════════════════════
 
-    /**
-     * 幂等补列（SQLite 无 {@code ADD COLUMN IF NOT EXISTS}）。
-     *
-     * <p><b>为什么不能只信列清单</b>：`existingColumns` 在各引擎的标识符大小写约定不同 ——
-     * H2 在 MySQL 兼容模式下把未加引号的标识符**大写**存进 {@code INFORMATION_SCHEMA}，
-     * 而方言实现按小写表名查，于是对 H2 返回空集；只靠它判断会误判"列不存在"，
-     * 紧接着的 ALTER 撞上 "Duplicate column name"（实测：迁移夹具初始化阶段即失败）。
-     *
-     * <p>所以：列清单只当快路径，真正的幂等性由**容忍重复列错误**保证 —— 两个引擎都会
-     * 明确报 duplicate column，这是可靠的判据。
-     */
-    private static void ensureColumn(Database db, String table, String column, String type) {
-        var existing = db.dialect().existingColumns(db, table);
-        for (String c : existing) {
-            if (c.equalsIgnoreCase(column)) return;
-        }
-        try {
-            db.execute("ALTER TABLE " + table + " ADD COLUMN " + column + " " + type);
-        } catch (Exception e) {
-            if (isDuplicateColumn(e)) return; // 列已存在：幂等成立
-            throw e;
-        }
-    }
-
-    /** 各引擎的"列已存在"错误判定（H2: Duplicate column name / SQLite: duplicate column name）。 */
-    private static boolean isDuplicateColumn(Throwable e) {
-        for (Throwable t = e; t != null; t = t.getCause()) {
-            String m = t.getMessage();
-            if (m != null && m.toLowerCase().contains("duplicate column")) return true;
-            if (t.getCause() == t) break;
-        }
-        return false;
-    }
-
-
     // ═══════════════════════════════════════════════════════════════
     // Write
     // ═══════════════════════════════════════════════════════════════
