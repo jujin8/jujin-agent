@@ -32,7 +32,7 @@ import java.util.UUID;
  * 失败写 `last_status=failed` + `last_error`，并记一条 failed run。
  * 静默失败是最糟的：用户以为"每天在看"，其实一周都没产出。
  */
-public final class ScheduleRunner {
+public final class ScheduleRunner implements AutoCloseable {
 
     private static final Logger LOG = LoggerFactory.getLogger(ScheduleRunner.class);
 
@@ -57,6 +57,18 @@ public final class ScheduleRunner {
     private final java.util.concurrent.ScheduledExecutorService heartbeatExec =
         Executors.newScheduledThreadPool(1,
             Thread.ofPlatform().daemon(true).name("schedule-heartbeat").factory());
+
+    /**
+     * 关停定时任务的心跳调度器。
+     *
+     * <p>它和 {@code ScheduleManager.executor} 是两回事：那个负责"到点触发"，
+     * 这个只负责给运行中的记录续心跳（僵尸判定靠它）。之前两个都不归任何人关，
+     * 后者尤其隐蔽 —— 没有任何 {@code stop()} 会走到它。
+     */
+    @Override
+    public void close() {
+        heartbeatExec.shutdownNow();
+    }
 
     @Inject
     public ScheduleRunner(ScheduleStore store, AccountStore accounts,

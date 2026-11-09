@@ -174,7 +174,7 @@ public final class BacktestJobService {
         // 用日历天会让进度永远停在 ~66%（实测 2022-10→2026-10：1491 日历天 vs 985 交易日，
         // 跑完仍显示 985/1491，看起来像没跑完）。
         int totalDays = tradingDaysBetween(req.from(), req.to());
-        runs.put(runId, new Run(runId, State.RUNNING, plugin.id(), req.from(), req.to(),
+        track(new Run(runId, State.RUNNING, plugin.id(), req.from(), req.to(),
             0, null, 0, 0, totalDays, ""));
 
         // 组装只做一次 —— 两个入口共用同一份口径
@@ -192,7 +192,11 @@ public final class BacktestJobService {
             params.singleMaxPct() / 100.0, params.cashBufferPct() / 100.0,
             "value".equals(plugin.id()));
 
-        Thread.ofVirtual().name("backtest-" + runId).start(() -> {
+        Thread.ofVirtual().name("backtest-" + runId).start(() ->
+            // **作业作用域开在 worker 线程里**（ScopedValue 不跨线程，开在提交方等于没开）。
+            // 作用域只为一件事存在：把"成功后才该发生"的副作用（通知）推迟到
+            // 资源回收之后，并让它失败时不污染已提交的结果。
+            com.jujin.freeway.commons.scoped.Defer.within(() -> {
             long t0 = System.currentTimeMillis();
             // 每次回测一份独立日志，文件名带 runId —— 长跑（一年约 20 分钟）出问题时
             // 能按 runId 直接定位那一次，而不是在滚动日志里按时间猜。
@@ -235,16 +239,7 @@ public final class BacktestJobService {
                         LOG.warn("回测结果持久化失败 runId={}: {}", runId, e.getMessage());
                     }
                 }
-                var cur = runs.get(runId);
-                if (cur != null) {
-                    runs.put(runId, new Run(cur.runId(), State.DONE, cur.strategyId(),
-                        cur.from(), cur.to(), 100,
-                        String.format("区间收益 %.2f%%", result.metrics().totalReturn() * 100),
-                        elapsed, cur.currentDay(), cur.totalDays(), cur.lastDate()));
-                }
-                LOG.info("Backtest done runId={} strategy={} elapsed={}ms 收益={}%",
-                    runId, plugin.id(), elapsed, result.metrics().totalReturn() * 100);
-                listener.done(runId, result, elapsed, dayCounter.get());
+                finishRun(runId, result, elapsed, dayCounter.get(), listener);
             } catch (Exception e) {
                 long elapsed = System.currentTimeMillis() - t0;
                 String why = e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage();
@@ -263,7 +258,7 @@ public final class BacktestJobService {
                 }
                 slots.release();
             }
-        });
+            }));
 
         return new Accepted(runId, plugin.id(), totalDays);
     }
@@ -280,6 +275,41 @@ public final class BacktestJobService {
             if (TradingCalendar.isTradingDay(d, Market.CN)) n++;
         }
         return Math.max(1, n);
+    }
+
+    /**
+     * **成功收尾**：改内存状态（DONE），并把"通知"登记为延迟动作。
+     *
+     * <p>为什么通知不在调用点直接调：那是一次外部广播，SSE 断开或监听器抛错
+     * 都不该把一次**已经跑完并落盘**的回测翻成 FAILED。修复前它写在 try 里，
+     * 异常会被 catch 抓住，把刚写的 DONE 覆盖成 FAILED —— 结果文件在、状态却是失败。
+     *
+     * <p>包内可见是为了让测试能在不跑引擎的前提下验证"通知失败不翻状态"这条。
+     *
+     * @return 写入后的记录（runId 未知时 null）
+     */
+    Run finishRun(String runId, BacktestResult result, long elapsed, int days, Listener listener) {
+        var cur = runs.get(runId);
+        Run done = null;
+        if (cur != null) {
+            done = new Run(cur.runId(), State.DONE, cur.strategyId(),
+                cur.from(), cur.to(), 100,
+                String.format("区间收益 %.2f%%", result.metrics().totalReturn() * 100),
+                elapsed, cur.currentDay(), cur.totalDays(), cur.lastDate());
+            runs.put(runId, done);
+            LOG.info("Backtest done runId={} strategy={} elapsed={}ms 收益={}%",
+                runId, cur.strategyId(), elapsed, result.metrics().totalReturn() * 100);
+        }
+        // 作用域外 defer 立即执行（测试/无作用域调用时的等价语义）
+        com.jujin.freeway.commons.scoped.Defer.defer("notify-done",
+            () -> listener.done(runId, result, elapsed, days));
+        return done;
+    }
+
+    /** 登记一条记录（生产由 {@link #submit} 在起跑前写；测试用它预置运行中状态）。 */
+    Run track(Run run) {
+        runs.put(run.runId(), run);
+        return run;
     }
 
     /** 进度快照（未知 runId 返回 null）。 */

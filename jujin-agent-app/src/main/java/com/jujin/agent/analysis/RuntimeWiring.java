@@ -98,6 +98,12 @@ final class RuntimeWiring {
             @Override
             public void stop(Container c) {
                 try { c.get(ScheduleManager.class).stop(); } catch (Exception e) { LOG.warn("scheduler stop failed: {}", e.getMessage()); }
+                // 用户定时任务循环 —— **入口必须先停**：它每 tick 会把到期任务丢进新线程，
+                // 若拖到 container.close 之后（那时存储已在关），就会冒出"任务跑到一半存储已关"。
+                // 框架保证 hook 的 stop 先于 container.close 执行，所以放这里。
+                // （此前 ScheduleLoop.stop() 写了却全项目零调用点。）
+                try { c.get(com.jujin.agent.scheduler.ScheduleLoop.class).stop(); }
+                catch (Exception e) { LOG.warn("user schedule loop stop failed: {}", e.getMessage()); }
                 var ex = flow.executor();
                 if (ex != null) ex.shutdown();  // 关并行 DAG 线程池（虚线程无常驻占用，shutdown 防关闭后误提交）
                 // 异步一轮的线程池：线程是 daemon，进程退出不会卡；但**不关就没人负责**

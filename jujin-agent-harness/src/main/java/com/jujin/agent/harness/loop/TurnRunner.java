@@ -32,7 +32,7 @@ import java.util.concurrent.TimeUnit;
  * <p><b>一条硬保证</b>：{@link #run} 返回时，turn 状态**一定不是 {@code RUNNING}**
  * （要么 IDLE，要么 AWAITING_USER）。所有异常路径都收敛到这里。
  */
-public final class TurnRunner {
+public final class TurnRunner implements AutoCloseable {
 
     private static final Logger LOG = LoggerFactory.getLogger(TurnRunner.class);
 
@@ -95,6 +95,18 @@ public final class TurnRunner {
     public TurnRunner(SessionStore store, SessionHub hub) {
         this.store = store;
         this.hub = hub;
+    }
+
+    /**
+     * 关停心跳调度器。
+     *
+     * <p>容器对**单例**的 {@code AutoCloseable} 会在 close 时调用它
+     * （{@code Shutdown} 的 drainPhase），所以这里不需要谁专门记得去调 ——
+     * 这正是"谁开谁关"该有的样子：那个线程是本对象开的。
+     */
+    @Override
+    public void close() {
+        heartbeat.shutdownNow();
     }
 
     /**
