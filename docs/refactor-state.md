@@ -10,7 +10,7 @@
 | 项 | 值 |
 |---|---|
 | 模块数 | 8（`runtime / data / quant / analyst / abilities / harness / app / cli`） |
-| 测试 | **975 个，`mvn -o verify` BUILD SUCCESS** |
+| 测试 | **994 个，`mvn -o verify` BUILD SUCCESS** |
 | 架构断言 | `scripts/check-retired.sh`（退场符号 + 依赖方向）、`scripts/check-deps.sh`（pom 声明 ↔ 实际引用）——都绑在 `verify` |
 | 成品 jar | `jujin-agent-app/target/jujin-agent.jar` 19.1 MB；TUI `jujin-agent-cli-0.1.12.jar` 1.7 MB |
 
@@ -329,6 +329,33 @@ value 从 2020 起跑时，2022-10 之后那一段只做出 -3%（NAV 0.891 → 
 **刻意保留**：`ResearchManager` 的诊断内循环仍是 analyst 自己的 `AgentLoop`（依赖方向不允许它反向依赖 harness），
 它消费的是同一套 runtime 契约（`AgentBudget`、`ApprovalPolicy`）；`ScheduleRunner` 的无人值守策略也保持独立
 （语义不同：没人能回答 ASK）。
+
+---
+
+### B 阶段：数据语义（2026-11-09 起）
+
+**B1 读失败 ≠ 没有数据**（已完成）
+
+存储层的 read 只有两种合法结果：**有数据**，或**确实没有**（空）。第三种"读挂了"
+以前被 catch 成空集合，于是下游把"库读不了"当成业务事实 —— 最严重的一条链是
+复权因子读失败 → `factorAt` 兜底 1.0 → 整段历史按**未复权价**算，价格口径全错却不报错。
+
+| 主题 | 落点 |
+|---|---|
+| 类型化异常 | 新增 `data/DataReadException`（带 `target`，如 `adj_factor:600519`、`bars.day:2025-01-02`） |
+| 复权链 | `QuoteBars.adjFactors`、`AdjFactorStore.load`（文件模式） |
+| 行情链 | `QuoteBars.queryDay`（曾返回**半张表** → 回测当成"该日无行情"） |
+| 因子链 | `PrecomputedFactorStore.getAllFactorsForDate/getAllTechForDate/getFactors` |
+| 载荷/板块 | `PayloadStore`（估值/两融/资金流/一致预期/新闻）、`SectorCache`（含 `signature()`：签名读不出来必须拒绝比较，返回 `""` 等于宣称"数据没变"） |
+| 自检 | `StrategyPlugin.quickCheck` 把读失败报成错误项，不再说成"最新因子日无数据" |
+| 测试 | `DataReadFailureTest`、`ReadFailureSignalsTest`：逐个钉"读挂了必须抛"，并保留反例（表在、没这天的行 → 仍返回空） |
+
+**边界**：网络/上游抓取失败（`DataServiceImpl.getQuote` 等）仍是 best-effort 返回 null/空 ——
+那是"取不到"而不是"存储读坏了"，两者语义不同，不在 B1 范围内。
+
+**下一步（B2–B4）**：读取入口收敛为一个（asOf 防泄漏只在 `LocalDataStore`）→ 删双实现
+（`AdjFactorStore` 文件模式、`DbKLineAdapter`/`KlineStore`、两套 `AgentEvent`、两个 `Freshness`）
+→ 账户库纳入 `db/schema` + 迁移账本、运行时 `ALTER` 归零。
 
 ## 2. 剩余
 
