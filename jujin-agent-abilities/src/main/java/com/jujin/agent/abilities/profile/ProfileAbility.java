@@ -61,6 +61,7 @@ public final class ProfileAbility implements Ability {
             @Override public String whenToUse() {
                 return "要给出个性化建议（诊断档位、推荐、仓位）之前 —— 先确认用户是谁";
             }
+            @Override public Sensitivity sensitivity() { return Sensitivity.READ; }
             @Override public Map<String, Object> parametersSchema() {
                 return Map.of("type", "object", "properties", Map.of());
             }

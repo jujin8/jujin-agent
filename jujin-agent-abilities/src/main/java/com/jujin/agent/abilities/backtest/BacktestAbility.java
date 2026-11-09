@@ -92,6 +92,7 @@ public final class BacktestAbility implements Ability {
             @Override public String whenToUse() {
                 return "用户提到「回测」「策略」「这个策略」之前的第一步 —— 先确认有哪些策略可选";
             }
+            @Override public Sensitivity sensitivity() { return Sensitivity.READ; }
             @Override public Map<String, Object> parametersSchema() {
                 return Map.of("type", "object", "properties", Map.of());
             }
@@ -326,6 +327,7 @@ public final class BacktestAbility implements Ability {
             @Override public String whenToUse() {
                 return "用户要跑回测前，先确认「能不能跑这段区间/这个规模」 —— 避免承诺跑不了的东西";
             }
+            @Override public Sensitivity sensitivity() { return Sensitivity.READ; }
             @Override public Map<String, Object> parametersSchema() {
                 return Map.of("type", "object", "properties", Map.of());
             }

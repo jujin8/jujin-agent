@@ -270,7 +270,7 @@ Offset  Size   Type     Field         说明
 | GET/DELETE | `/api/memory/{code}` | 查看/清除记忆 |
 | POST | `/api/memory/{code}/reflect` | 手动触发反思 |
 | GET | `/api/watchlist/{market}` | 自选列表 |
-| GET | `/api/alerts` | 预警列表 |
+| GET/POST/DELETE | `/api/alerts` | 预警列表 / 新增 / 删除（`?code=` 缺省删全部） |
 
 ---
 

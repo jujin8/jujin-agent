@@ -57,7 +57,7 @@ public final class HttpModule implements ModuleEx {
         // Alerts
         r.add(Route.get("/api/alerts", MarketHandlers.AlertsList.class));
         r.add(Route.post("/api/alerts", MarketHandlers.AlertsAdd.class));
-        r.add(Route.get("/api/alerts/remove", MarketHandlers.AlertsRemove.class));
+        r.add(Route.delete("/api/alerts", MarketHandlers.AlertsRemove.class));
         // Watchlist
         r.add(Route.get("/api/watchlist/{market}", MarketHandlers.WatchlistGet.class));
         r.add(Route.post("/api/watchlist/{market}", MarketHandlers.WatchlistSave.class));
