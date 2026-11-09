@@ -447,7 +447,12 @@ backtest → backtest.trade, contract, factor, precompute
 - DI 加端口→实现绑定（换实现改一行）
 - `check-packages.sh` 第四条：quant 再依赖 `data.db` 直接失败（已反向验证）
 
-**C11 剩余：analyst 还没端口化**（10 个文件仍读 `NewsCache`/`AnnouncementsCache`/
+**C11 已完成（2026-11-10）**：analyst 也端口化收尾，quant/analyst 主源码对 `data.db` 的 import 均为 0，
+`check-packages.sh` 把这条改成**阻断**（此前 analyst 只统计）。新增端口：
+`NewsPort` / `AnnouncementPort` / `SectorPort` / `PlaybookPort` / `AttributionPort` /
+`FundamentalStorePort`，`NodeRun`/`Decision`/`RoleOpinion` 三个 record 一并上提到 `data.port`。
+
+**旧记录（已过时）：analyst 还没端口化**（10 个文件仍读 `NewsCache`/`AnnouncementsCache`/
 `SectorCache`/`PlaybookStore`/`AttributionStore`/`KlineStore`/`FinDataStore`）。
 缺的是新闻/公告/板块/心法/归因这几个端口，做法与 quant 完全一样。
 脚本里已经把这条统计出来（不阻断），做完把这行改成强制即可。
