@@ -10,7 +10,7 @@
 | 项 | 值 |
 |---|---|
 | 模块数 | 8（`runtime / data / quant / analyst / abilities / harness / app / cli`） |
-| 测试 | **994 个，`mvn -o verify` BUILD SUCCESS** |
+| 测试 | **998 个，`mvn -o verify` BUILD SUCCESS** |
 | 架构断言 | `scripts/check-retired.sh`（退场符号 + 依赖方向）、`scripts/check-deps.sh`（pom 声明 ↔ 实际引用）——都绑在 `verify` |
 | 成品 jar | `jujin-agent-app/target/jujin-agent.jar` 19.1 MB；TUI `jujin-agent-cli-0.1.12.jar` 1.7 MB |
 
@@ -356,6 +356,35 @@ value 从 2020 起跑时，2022-10 之后那一段只做出 -3%（NAV 0.891 → 
 **下一步（B2–B4）**：读取入口收敛为一个（asOf 防泄漏只在 `LocalDataStore`）→ 删双实现
 （`AdjFactorStore` 文件模式、`DbKLineAdapter`/`KlineStore`、两套 `AgentEvent`、两个 `Freshness`）
 → 账户库纳入 `db/schema` + 迁移账本、运行时 `ALTER` 归零。
+
+**B2 asOf 默认 fail-closed**（已完成，且**修正了审计的一条判断**）
+
+审计说"4 条读取入口"，实测后不成立：`LocalDataStore` 是**分析主题缓存**（DataSpec/TopicCache），
+`DataService` 是**行情读端口**，`DbKLineAdapter` 是 DataFeed 的**适配器**（同一份 K 线的另一个视图），
+两者不是重复；真正重复的只有复权因子文件模式（见 B3）。
+把 handler 的 `repo.query(...)` 绕进 `LocalDataStore` 只会多一层没有语义收益的转发。
+
+真问题是**默认值**：`SourceAdapter.fetch(..., asOfDate)` 的默认实现"忽略日期、返回今天的实时数据"，
+任何走 `DataFeed.collect(..., asOf)` 的回放路径都会把未来数据当历史（回测虚高且看不出来）。
+- 默认改为：`asOfDate != null → 返回空`；只有真正按日期取材的适配器才覆写（现有两个覆写者行为不变）
+- 测试 `AsOfFailsClosedTest`：新适配器忘了覆写只会"少一份数据"（可见）
+
+**B3 删双实现 / 撞名分开**（已完成）
+
+| 对象 | 判断 | 处理 |
+|---|---|---|
+| 复权因子文件模式 `market/kline/adj/*.jsonl` | **真重复**（两个后端两种语义，且十来个测试跑在生产不走的路径上） | 删除；`AdjFactorStore(Path)` 改为打开 `quote.db`（与生产同一张表）；`KlineStore(Path)` 单参构造让 K 线与因子共用一个 `QuoteBars` |
+| `data.AgentEvent` vs `runtime.AgentEvent` | **只是撞名**（循环内部轨迹 vs 业务广播/SSE） | 前者改名 `NotifyEvent`，`ResearchManager` 里的全限定名消失 |
+| `data.Freshness` vs `DataSpec.Freshness` | 词汇表不同（容忍天数 vs 缓存 TTL 档位） | **不动**：合并要给 20+ 调用点重新定义语义，风险大于收益 |
+
+**B4 账户库纳入 schema + 迁移账本**（已完成）
+
+- 新增 `db/schema/account/V600__init.sql`（8 张表），`AccountDatabases.forAccount` 建库即迁移并登记
+  `_migrations_public`，再清理退场表
+- `ScheduleStore` / `AttributionStore` / `PlaybookStore` 删光 DDL 与 `ensureColumns`；
+  **全仓库 `ALTER TABLE` 归零**（`FinDataStore` 里没人调用的 `ensureColumn` 一并删除）
+- 用真实账户库副本验证过升级路径：数据不动（1 条决策 + 7 条判责），账本补登 `V600`
+- `AccountSchemaMigrationTest` 钉住：建库即建表即记账、重复打开幂等、旧库保留数据
 
 ## 2. 剩余
 
