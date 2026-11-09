@@ -10,7 +10,7 @@
 | 项 | 值 |
 |---|---|
 | 模块数 | 8（`runtime / data / quant / analyst / abilities / harness / app / cli`） |
-| 测试 | **1006 个，`mvn -o verify` BUILD SUCCESS** |
+| 测试 | **1006 个，`mvn -o verify` BUILD SUCCESS**（四道构建护栏） |
 | 架构断言 | `scripts/check-retired.sh`（退场符号 + 模块依赖方向）、`scripts/check-deps.sh`（pom 声明 ↔ 实际引用）、`scripts/check-packages.sh`（quant 包依赖 DAG）——都绑在 `verify` |
 | 成品 jar | `jujin-agent-app/target/jujin-agent.jar` 19.1 MB；TUI `jujin-agent-cli-0.1.12.jar` 1.7 MB |
 
@@ -432,14 +432,25 @@ backtest → backtest.trade, contract, factor, precompute
 更新用 `-Djujin.openapi.update=true`，那份 diff 就是 API 变更单。
 111 个路径 / 118 个操作。已反向验证（改一条路径立刻红）。
 
-**C11 端口化（有意不做，附理由）**
+**C11 端口化（已完成，2026-11-09 补做）**
 
-"quant/analyst 不再 import `data.db`"要求把各 Store 的嵌套行类型
-（`MarketContextRow`/`TechRow`/`FactorRow`/`SnapshotRow`/`ValuationRecord`/`KlineStore.Period`…）
-搬到中立包，再抽出 8 个端口接口 —— 46 处 import、14 个文件，纯机械但风险不小。
-而它换来的能力是"能换掉 SQLite 存储实现"，这一项**不在路线图里**（审计自己把
-"拆微服务/换框架"列进了不做清单）。同理 C13 的"生成客户端"也没做。
-真要做时按上面的清单一次做完，别做一半 —— 只抽接口不搬类型，接口里仍然全是 `data.db` 的类型。
+第一版我判断"不值得做"（换存储不在路线图），用户否了 —— 理由成立：值得做的不是
+"换存储"这件事本身，而是**依赖方向可断言**。现在做完了：
+
+- 新增 `data.port`：`KlineReadPort` / `FactorStorePort` / `MarketSnapshotPort` /
+  `FundamentalPort` / `ValuationPort` / `MarginPort` / `ConsensusPort` / `AdjFactorPort`
+- 行类型一并上提（它们是读契约的一部分，不是表结构细节）：
+  `SnapshotRow` / `SnapshotMatrix` / `MarketContextRow` / `FactorRow` / `TechRow` /
+  `MetaRow` / `ValuationRecord` / `MarginRecord` / `ConsensusRecord` / `Snapshot` /
+  `FactorPoint`，以及 `KlineStore.Period` → `model.KlinePeriod`
+- **quant 主源码 `import ...data.db.*` 从 46 处（14 文件）降到 0**
+- DI 加端口→实现绑定（换实现改一行）
+- `check-packages.sh` 第四条：quant 再依赖 `data.db` 直接失败（已反向验证）
+
+**C11 剩余：analyst 还没端口化**（10 个文件仍读 `NewsCache`/`AnnouncementsCache`/
+`SectorCache`/`PlaybookStore`/`AttributionStore`/`KlineStore`/`FinDataStore`）。
+缺的是新闻/公告/板块/心法/归因这几个端口，做法与 quant 完全一样。
+脚本里已经把这条统计出来（不阻断），做完把这行改成强制即可。
 
 ## 3. D 阶段：可靠性（2026-11-09）
 
