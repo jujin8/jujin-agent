@@ -31,9 +31,16 @@ public interface SourceAdapter {
 
     /**
      * Fetch data items as-of a specific date (for backtest replay).
-     * Default implementation ignores the date — override for date-aware adapters.
+     *
+     * <p><b>默认拒绝历史重放</b>：外部数据源只会给"现在"的数据，忽略日期直接返回
+     * 就把未来数据灌进了历史（前视偏差，回测指标随之虚高且无法察觉）。
+     * 因此默认实现返回空；只有真正知道"怎么按日期取材"的适配器才覆写本方法。
+     *
+     * <p>这与本项目其它默认值的原则一致：**默认 fail-closed**，
+     * 新增适配器忘了实现只会少一份数据（能看出来），不会静默引入未来数据（看不出来）。
      */
     default List<DataItem> fetch(DataTopic topic, String code, Market market, LocalDate asOfDate) throws Exception {
+        if (asOfDate != null) return List.of();
         return fetch(topic, code, market);
     }
 
