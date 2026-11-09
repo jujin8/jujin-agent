@@ -100,8 +100,13 @@ public final class ChatHandlers {
                     "accepted", false, "reason", accepted.reason(), "sessionId", sessionId));
                 return;
             }
+            // reason 形如 queued(2)：已排队，位置即"前面还有几条"。客户端据此显示"排队中"，
+            // 并且**不要再发一遍** —— 这条消息已经受理了。
+            boolean queued = accepted.reason() != null && accepted.reason().startsWith("queued(");
             ctx.sendJson(202, Map.of(
                 "accepted", true,
+                "queued", queued,
+                "queuePosition", queued ? accepted.reason() : null,
                 "sessionId", sessionId,
                 // 客户端据此订阅事件流（含断线重连的 after 语义）
                 "eventsPath", "/api/sessions/" + sessionId + "/events"));

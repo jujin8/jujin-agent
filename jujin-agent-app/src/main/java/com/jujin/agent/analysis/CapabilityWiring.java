@@ -62,6 +62,8 @@ final class CapabilityWiring {
         // 一轮对话的**唯一装配点**（策略/记录/失败判定）—— 同步与异步入口都走它
         b.bind(com.jujin.agent.harness.loop.TurnFactory.class)
             .to(com.jujin.agent.harness.loop.TurnFactory.class);
+        b.bind(com.jujin.agent.harness.loop.TurnQueue.class)
+            .to(com.jujin.agent.harness.loop.TurnQueue.class);
         // 异步一轮（提交即返回；进度走事件流）与 会话级授权
         b.bind(com.jujin.agent.harness.loop.AsyncTurns.class)
             .to(com.jujin.agent.harness.loop.AsyncTurns.class);

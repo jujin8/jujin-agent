@@ -34,14 +34,30 @@ public final class AsyncTurns {
     /** 排队上限 —— 超了直接拒。 */
     public static final int QUEUE = 8;
 
-    /** 提交结果。 */
-    public record Accepted(boolean accepted, String reason) {
-        public static Accepted ok() {
-            return new Accepted(true, null);
+    /**
+     * 提交结果。
+     *
+     * <p>{@code kind} 区分两种拒绝：**该会话已有任务在跑**（可以排队等它跑完）与
+     * **池子满了**（排队也没意义，整个服务都在忙）。调用方据此决定"排队"还是"直接拒"。
+     * 之前只有一句话，调用方只能拿字符串做匹配 —— 文案一改就静默变错。
+     */
+    public record Accepted(boolean accepted, String reason, Kind kind) {
+
+        public enum Kind {
+            /** 会话已有任务在跑 —— 可排队。 */
+            SESSION_BUSY,
+            /** 全局并发/队列已满 —— 不可排队。 */
+            POOL_FULL,
+            /** 参数不合法。 */
+            INVALID
         }
 
-        public static Accepted rejected(String why) {
-            return new Accepted(false, why);
+        public static Accepted ok() {
+            return new Accepted(true, null, null);
+        }
+
+        public static Accepted rejected(Kind kind, String why) {
+            return new Accepted(false, why, kind);
         }
     }
 
@@ -84,17 +100,36 @@ public final class AsyncTurns {
                                TurnRunner.Body<T> body,
                                java.util.function.Function<T, java.util.List<String>> awaitingTools,
                                java.util.function.Function<T, String> failureOf) {
+        return submit(accountId, sessionId, body, awaitingTools, failureOf, null);
+    }
+
+    /**
+     * 提交一轮，并在**这一轮结束（闸已释放）之后**执行 {@code afterTurn}。
+     *
+     * <p>为什么需要这个钩子：如果想"跑完接着跑队列"，drain 只能放在 {@code turns.run}
+     * 返回之后 —— 放在 body 里面时，本轮还占着会话闸，续跑的那一轮会被自己的闸拒掉。
+     *
+     * <p>{@code afterTurn} 在本轮仍算"会话忙"时执行（{@code running} 还没移除），
+     * 所以期间新提交的消息仍然排队，不会插到队列前面。
+     */
+    public <T> Accepted submit(String accountId, String sessionId,
+                               TurnRunner.Body<T> body,
+                               java.util.function.Function<T, java.util.List<String>> awaitingTools,
+                               java.util.function.Function<T, String> failureOf,
+                               Runnable afterTurn) {
         if (sessionId == null || sessionId.isBlank()) {
-            return Accepted.rejected("缺少会话 id");
+            return Accepted.rejected(Accepted.Kind.INVALID, "缺少会话 id");
         }
         if (!running.add(sessionId)) {
-            return Accepted.rejected("该会话已有任务在跑：" + sessionId);
+            return Accepted.rejected(Accepted.Kind.SESSION_BUSY,
+                "该会话已有任务在跑：" + sessionId);
         }
         try {
             pool.execute(() -> {
                 try {
                     var r = turns.run(accountId, sessionId, body, awaitingTools, failureOf);
                     if (!r.ok()) LOG.warn("[async] 会话 {} 这一轮失败: {}", sessionId, r.error());
+                    if (afterTurn != null) afterTurn.run();
                 } catch (RuntimeException e) {
                     LOG.warn("[async] 会话 {} 提交的任务异常: {}", sessionId, e.getMessage());
                 } finally {
@@ -105,7 +140,8 @@ public final class AsyncTurns {
         } catch (java.util.concurrent.RejectedExecutionException e) {
             running.remove(sessionId);
             // 说清是"忙"而不是"错了" —— 用户/客户端据此重试
-            return Accepted.rejected("当前并发已满（" + MAX_CONCURRENT + " 个任务在跑，"
+            return Accepted.rejected(Accepted.Kind.POOL_FULL,
+                "当前并发已满（" + MAX_CONCURRENT + " 个任务在跑，"
                 + QUEUE + " 个排队），请稍后重试");
         }
     }
