@@ -10,7 +10,7 @@
 | 项 | 值 |
 |---|---|
 | 模块数 | 8（`runtime / data / quant / analyst / abilities / harness / app / cli`） |
-| 测试 | **1115 个，`mvn -o verify` BUILD SUCCESS**（四道构建护栏） |
+| 测试 | **1128 个，`mvn -o verify` BUILD SUCCESS**（四道构建护栏） |
 | 架构断言 | `scripts/check-retired.sh`（退场符号 + 模块依赖方向）、`scripts/check-deps.sh`（pom 声明 ↔ 实际引用）、`scripts/check-packages.sh`（quant 包依赖 DAG）——都绑在 `verify` |
 | 成品 jar | `jujin-agent-app/target/jujin-agent.jar` 19.1 MB；TUI `jujin-agent-cli-0.1.12.jar` 1.7 MB |
 
@@ -652,8 +652,48 @@ JUL 配置在**类初始化**（第一次取 logger）时就已读完，于是�
 **真机验证**（不是只跑单测）：预置 `queue.json` 两条 → 启动 →
 `/api/sessions` 报 `queued=2, queuePaused=true` → `POST /continue` →
 事件流里两条 user 消息按 FIFO 写入（seq 4 / 81）→ 队列归零、`queue.json` 被删。
+（更正：当时想用无效 key 让模型直接失败以省 token，但 `LLM_API_KEY` 环境变量压不过
+`config.json`，那两条实际打到了真实模型 —— 见"按停止……"那段末尾的发现。）
 
 **未做**：STEER（边跑边补充）；队列上限 8 条仍然只是内存里的拒绝阈值，没做"过期自动丢弃"。
+
+**按停止让在飞的一轮以 ABORTED 收尾（已完成，2026-11-10）**
+
+此前 `Stop` 只做两件事：置取消标记 + 暂停队列。而**循环根本不看这个标记** ——
+只有会轮询 `AbilityContext.cancelled()` 的长任务工具有效。于是按了停止之后，
+模型仍然把活干完，最后以 `MODEL_DONE` 收尾：客户端显示"做完了"，而用户明明按了停止。
+
+**为什么是协作式探针，不是中断线程**：模型调用和工具调用都在等外部 IO，打断线程会让
+"这次调用到底做没做"变成查不清的问题 —— 而工具是写盘、存报告、下单的。所以只在
+**轮与轮之间、工具与工具之间**检查，那两个点上半件事都没开始。
+
+| 检查点 | 行为 |
+|---|---|
+| 每轮开头（`model.next` 之前） | 停止 → 不发 `turn_started`，直接 `finished(ABORTED)` |
+| 每批工具逐个之前 | 停止 → 正在跑的不打断，**后面的不再开**（连 `tool_started` 都不发） |
+| 模型调用抛异常时 | 若已停止 → 记 `ABORTED`，不记 `MODEL_ERROR`（排查方向完全不同） |
+| 在飞的模型调用 | **打断不了**，只能等它返回/超时（受限于阻塞 IO，已记录） |
+
+配套语义：
+- `AgentTurn.failureReason`：`ABORTED -> null` —— **主动停止不是故障**，
+  `turn_state` 收成 `IDLE` 而不是 `FAILED`（否则"我停的"和"它挂了"在列表里长得一样）
+- `TurnRunner.Result` / `TurnFactory.TurnOutcome` 带 `aborted`；`/api/chat` 回 `aborted`
+- 被停止的轮次**不写 assistant 消息**：半截文本进了历史，下一轮模型会当成已经说完的话往下接
+- 停止标记在 `finally` 里读、随后清掉，不会漏到下一轮
+
+验证：`AgentLoopCancelTest` 6 例（首轮前停 / 轮间停 / 工具批中停 / 停在报错时优先 /
+无探针不变 / 停止流仍自洽）、`AgentTurnCancelTest` 4 例（**接线**：工具里翻标记 → 循环
+下一轮不再问模型）、`TurnRunnerLifecycleTest` +3 例（IDLE 而非 FAILED / 不误标 / 标记不串轮）。
+反向验证：移除三处检查 → 4 红；断开 `AgentTurn` 接线 → 1 红。
+
+**真机验证**：真实模型，发一句要求调工具的请求，1 秒后 `POST /interrupt`。
+事件流：`turn_started → model_responded(要求 1 个工具) → finished(ABORTED, turns=1) → turn_state IDLE`，
+**没有 tool_started**（工具一个都没开），会话随后照常可用。
+
+**顺带发现（未修）**：`LLM_BASE_URL` 用**环境变量**给不生效，用 `-DLLM_BASE_URL=...`
+生效（同一进程、`ps -E` 确认环境变量在）。同一次实验里 `LLM_API_KEY=sk-fake` 也没能
+压过 `config.json` 里的真 key。现象确定，机制未查（疑在 framework 的 env provider 与
+`TIER_CONFIG_JSON(25)` 的优先级之间）。**要接本地模型/代理上游时请用 `-D` 或 config.json。**
 
 **下一步候选（按价值）**
 1. ~~会话跨轮记忆~~ ✅ 已完成（见下）；上下文压缩仍待做

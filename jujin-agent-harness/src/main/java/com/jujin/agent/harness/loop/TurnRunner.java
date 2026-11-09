@@ -46,13 +46,18 @@ public final class TurnRunner implements AutoCloseable {
      *               为什么不用文案匹配：文案一改就静默失效，而失效表现为"该回 409 的回了 500"。
      */
     public record Result(String text, boolean awaitingUser, long elapsedMs,
-                         int eventCount, String error, RejectReason reason) {
+                         int eventCount, String error, RejectReason reason, boolean aborted) {
         public boolean ok() {
             return error == null;
         }
 
         public boolean busy() {
             return reason == RejectReason.BUSY;
+        }
+
+        /** 这一轮是**用户按停止**结束的（不是失败，也不是正常收尾）。 */
+        public boolean stoppedByUser() {
+            return aborted;
         }
     }
 
@@ -211,7 +216,7 @@ public final class TurnRunner implements AutoCloseable {
                 reason == RejectReason.BUSY
                     ? "该会话已有一轮在跑，请等它结束（或先中止）"
                     : "该会话已有一轮在跑；程序触发的轮次不排队，本轮作废",
-                reason);
+                reason, false);
         }
 
         long t0 = System.currentTimeMillis();
@@ -234,6 +239,7 @@ public final class TurnRunner implements AutoCloseable {
 
         String error = null;
         boolean awaiting = false;
+        boolean aborted = false;
         java.util.List<String> asked = java.util.List.of();
         try {
             var ctx = new Ctx(accountId, sessionId, recorder, historySnapshot);
@@ -257,6 +263,8 @@ public final class TurnRunner implements AutoCloseable {
             LOG.warn("turn 执行失败 session={}: {}", sessionId, error);
         } finally {
             beat.cancel(false);
+            // 停止标记要在这里读：下面会清掉它，而"这一轮是被停的"是结果的一部分
+            aborted = isCancelled(sessionId);
             // **收尾必须无条件执行** —— 停在 RUNNING 就是"前端永远转圈"
             try {
                 if (error != null) recorder.fail(error);
@@ -279,7 +287,7 @@ public final class TurnRunner implements AutoCloseable {
 
         int eventsAfter = recorder.history().size();
         return new Result(null, awaiting, System.currentTimeMillis() - t0,
-            Math.max(0, eventsAfter - eventsBefore), error, null);
+            Math.max(0, eventsAfter - eventsBefore), error, null, aborted);
     }
 
     /** 请求中止某会话当前这一轮（body 需轮询 {@link Context#cancelled()}）。 */

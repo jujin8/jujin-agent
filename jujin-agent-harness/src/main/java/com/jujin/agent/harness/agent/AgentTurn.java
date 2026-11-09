@@ -87,6 +87,8 @@ public final class AgentTurn {
      *   <li>{@code MAX_TURNS} —— 触顶。**没有产出任何文本才算失败**；有文本是"截断"，
      *       把已有结论交还给用户比报错更有用，但要留日志</li>
      *   <li>{@code NO_MODEL} / {@code NO_TOOLS} —— 部署问题，按失败处理（文本说明原因）</li>
+     *   <li>{@code ABORTED} —— **用户按了停止，不是失败**。状态回 IDLE 而不是 FAILED：
+     *       把它记成故障会让"我停的"和"它挂了"在列表里长得一模一样</li>
      * </ul>
      */
     public static String failureReason(Result r) {
@@ -98,6 +100,7 @@ public final class AgentTurn {
             case "NO_TOOLS" -> r.text() == null || r.text().isBlank() ? "能力池为空" : r.text();
             case "MAX_TURNS" -> (r.text() == null || r.text().isBlank())
                 ? "达到轮数上限且没有产出任何文本" : null;
+            case "ABORTED" -> null;   // 用户主动停止（见方法说明）
             default -> null;
         };
     }
@@ -186,8 +189,13 @@ public final class AgentTurn {
                 e -> events.accept(com.jujin.agent.runtime.EventProtocol.typeOf(e),
                     com.jujin.agent.runtime.EventProtocol.dataOf(e)),
                 approvals);
+            // 取消探针交给循环：用户按了停止，就在**下一个安全点**停下
+            // （轮与轮之间、工具与工具之间）。转义句柄而不是布尔值 ——
+            // 停止可能发生在任何时刻，传进去的那一刻还没停。
+            java.util.function.BooleanSupplier cancelled =
+                ctx == null ? () -> false : ctx::cancelled;
             var outcome = loop.run(effectiveModel, tools,
-                historyFor(ctx, userMessage), userMessage);
+                historyFor(ctx, userMessage), userMessage, cancelled);
 
             // 结构化判定，不做文案匹配：文案一改就静默失效，
             // 而失效的表现是"该等的没等" —— 用户下一轮答复就接不上。

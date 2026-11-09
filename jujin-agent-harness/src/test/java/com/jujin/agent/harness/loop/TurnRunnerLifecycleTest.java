@@ -85,4 +85,54 @@ class TurnRunnerLifecycleTest {
         assertDoesNotThrow(turns::close);
         assertDoesNotThrow(turns::close, "重复 close 不该抛（容器 drain 可能重入）");
     }
+
+    // ── 用户停止 ────────────────────────────────────────────
+
+    /**
+     * 被停止的一轮：**状态是 IDLE，不是 FAILED**，结果里带 {@code aborted}。
+     *
+     * <p>把它记成故障，"我停的"和"它挂了"在会话列表里就长得一模一样；
+     * 记成正常结束，客户端会以为模型自己说完了。
+     */
+    @Test
+    void stoppedTurnEndsIdleAndIsMarkedAborted(@TempDir Path dir) {
+        var store = new SessionStore(dir);
+        var turns = new TurnRunner(store, new SessionHub(store));
+
+        var r = turns.run(AccountContext.LOCAL_ID, SID, ctx -> {
+            turns.cancel(SID);          // 用户按停止
+            return "半截回答";
+        }, null);
+
+        assertTrue(r.stoppedByUser(), "结果要说明这一轮是被停的");
+        assertTrue(r.ok(), "主动停止不是失败");
+        assertEquals(SessionStore.TurnState.IDLE, store.turnState(AccountContext.LOCAL_ID, SID),
+            "停止之后会话应回到可交互状态，而不是 FAILED");
+        assertTrue(store.violations(AccountContext.LOCAL_ID, SID).isEmpty(),
+            "停止的流也要自洽: " + store.violations(AccountContext.LOCAL_ID, SID));
+    }
+
+    /** 没被停止的轮次不能被误标。 */
+    @Test
+    void normalTurnIsNotMarkedAborted(@TempDir Path dir) {
+        var store = new SessionStore(dir);
+        var turns = new TurnRunner(store, new SessionHub(store));
+
+        var r = turns.run(AccountContext.LOCAL_ID, SID, ctx -> "ok", null);
+
+        assertFalse(r.stoppedByUser());
+    }
+
+    /** 上一轮的停止标记不能漏到下一轮（否则停过一次之后就永远"被停止"）。 */
+    @Test
+    void cancelFlagDoesNotLeakIntoTheNextTurn(@TempDir Path dir) {
+        var store = new SessionStore(dir);
+        var turns = new TurnRunner(store, new SessionHub(store));
+
+        turns.run(AccountContext.LOCAL_ID, SID, ctx -> { turns.cancel(SID); return "x"; }, null);
+        var second = turns.run(AccountContext.LOCAL_ID, SID, ctx -> "ok", null);
+
+        assertFalse(second.stoppedByUser(), "新的一轮不该继承上一轮的停止");
+        assertFalse(turns.isCancelled(SID), "上一轮的停止标记应在新一轮开始时已清掉");
+    }
 }

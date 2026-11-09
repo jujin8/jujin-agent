@@ -58,9 +58,12 @@ public final class ChatHandlers {
             }
             // awaitingUser：这一轮在等用户答复（例如审批）—— 客户端据此弹卡片，
             // 而不是把"已回复"当成"已经结束"。
+            // aborted：用户按了停止。文本可能只是半截，客户端据此决定要不要显示"已停止"
+            // —— 把它当正常回复显示，用户会以为模型自己说完了。
             ctx.sendJson(200, Map.of("type", "TEXT",
                 "text", outcome.text() == null ? "" : outcome.text(),
-                "awaitingUser", outcome.awaitingUser()));
+                "awaitingUser", outcome.awaitingUser(),
+                "aborted", outcome.aborted()));
         }
     }
 

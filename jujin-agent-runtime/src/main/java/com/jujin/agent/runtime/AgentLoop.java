@@ -135,11 +135,30 @@ public final class AgentLoop {
      */
     public Outcome run(AgentModel model, ToolRegistry registry,
                        List<AgentMessage> history, String userInput) {
+        return run(model, registry, history, userInput, null);
+    }
+
+    /**
+     * 带**取消探针**的一轮 —— 用户按了停止时，循环停在下一个安全点。
+     *
+     * <p>为什么是探针而不是中断线程：模型调用与工具调用都在等外部 IO，
+     * 打断线程会让"这次调用到底做了没有"变成查不清的问题（工具是写盘/下单的）。
+     * 所以只在**轮与轮之间、工具与工具之间**检查 —— 那两个点上半件事都没开始。
+     *
+     * <p>停下来的这一轮以 {@link StopReason#ABORTED} 收尾，**不是** {@code MODEL_DONE}：
+     * 客户端按 reason 显示"做完了"，而用户明明按了停止 —— 那是假话。
+     *
+     * @param cancelled 取消探针（null = 不可取消）
+     */
+    public Outcome run(AgentModel model, ToolRegistry registry,
+                       List<AgentMessage> history, String userInput,
+                       java.util.function.BooleanSupplier cancelled) {
         // **本轮唯一的出口** —— finished 恰好一次由它保证，不靠循环里记得补
         var run = RunSink.of(sink);
         var counts = new Counts();
+        var probe = cancelled == null ? NOT_CANCELLED : cancelled;
         try {
-            return runTurns(run, counts, model, registry, history, userInput);
+            return runTurns(run, counts, model, registry, history, userInput, probe);
         } finally {
             // 三条 return 之外的异常（工具抛 Error、specs() 失败、取字段 NPE…）也必须收尾：
             // 漏一条 finished，按它收摊的客户端就永远等下去，而且服务端日志一切正常
@@ -147,6 +166,9 @@ public final class AgentLoop {
                 counts.turns, counts.toolCalls, counts.toolFailures);
         }
     }
+
+    /** 不可取消（默认）。 */
+    private static final java.util.function.BooleanSupplier NOT_CANCELLED = () -> false;
 
     /** 计数 —— 为了让兜底那条 finished 说得清跑了几轮、调了几次工具。 */
     private static final class Counts {
@@ -162,7 +184,8 @@ public final class AgentLoop {
      * "没有出口"的情况 —— 于是"这一轮结束了"只有一处能说，也只有一处会说。
      */
     private Outcome runTurns(RunSink run, Counts counts, AgentModel model, ToolRegistry registry,
-                             List<AgentMessage> history, String userInput) {
+                             List<AgentMessage> history, String userInput,
+                             java.util.function.BooleanSupplier cancelled) {
         var transcript = new ArrayList<AgentMessage>(
             history == null ? List.of() : history);
         transcript.add(AgentMessage.user(userInput));
@@ -175,6 +198,12 @@ public final class AgentLoop {
         StopReason stop = StopReason.MAX_TURNS;
 
         for (int turn = 1; turn <= maxTurns; turn++) {
+            // 上一轮工具刚跑完就有人按了停止 → 这一轮**不开**（连 turn_started 都不发，
+            // 否则事件流里会出现一个开了就立刻结束的轮，客户端要处理这种噪声）
+            if (cancelled.getAsBoolean()) {
+                return aborted(run, counts, turn - 1, transcript,
+                    approvalsRequested, approvalsAsked, finalText);
+            }
             counts.turns = turn;
             run.emit(new AgentEvent.TurnStarted(turn));
 
@@ -182,6 +211,12 @@ public final class AgentLoop {
             try {
                 response = model.next(List.copyOf(transcript), specs);
             } catch (Exception e) {
+                if (cancelled.getAsBoolean()) {
+                    // 用户按停止的同时上游断了/超时了 —— 记成"模型失败"会把排查方向引偏
+                    LOG.info("[agent] 第 {} 轮在停止请求后中断: {}", turn, e.toString());
+                    return aborted(run, counts, turn - 1, transcript,
+                        approvalsRequested, approvalsAsked, finalText);
+                }
                 LOG.warn("[agent] 模型调用失败（第 {} 轮）: {}", turn, e.toString());
                 run.emit(new AgentEvent.Finished(StopReason.MODEL_ERROR, turn,
                     counts.toolCalls, counts.toolFailures));
@@ -227,6 +262,12 @@ public final class AgentLoop {
             }
 
             for (var call : calls) {
+                // 一批工具里也可能等很久：每调一个之前都再看一眼。
+                // 已经开始的调用不打断（它可能正在写盘），只是不再开新的。
+                if (cancelled.getAsBoolean()) {
+                    return aborted(run, counts, turn, transcript,
+                        approvalsRequested, approvalsAsked, finalText);
+                }
                 run.emit(new AgentEvent.ToolStarted(turn, call.id(), call.name()));
                 long t0 = System.currentTimeMillis();
                 String result;
@@ -289,6 +330,25 @@ public final class AgentLoop {
             counts.toolCalls, counts.toolFailures,
             List.copyOf(transcript),
             "达到轮数上限 " + maxTurns + "，任务未收尾（已调工具 " + counts.toolCalls + " 次）",
+            approvalsRequested, List.copyOf(approvalsAsked));
+    }
+
+    /**
+     * 被用户停止时的出口。
+     *
+     * @param turns 已经**跑完**的轮数（停止发生在第 N 轮之前 ⇒ N-1；
+     *              发生在第 N 轮工具之间 ⇒ N，那一轮已经开始过）
+     */
+    private Outcome aborted(RunSink run, Counts counts, int turns,
+                            List<AgentMessage> transcript, int approvalsRequested,
+                            java.util.Set<String> approvalsAsked, String finalText) {
+        LOG.info("[agent] 本轮被停止（已跑 {} 轮，调工具 {} 次）", turns, counts.toolCalls);
+        run.emit(new AgentEvent.Finished(StopReason.ABORTED, turns,
+            counts.toolCalls, counts.toolFailures));
+        // error 留空：用户主动停止不是故障。原因由 StopReason 结构化表达，
+        // 上层据此把状态收成 IDLE 而不是 FAILED。
+        return new Outcome(finalText, StopReason.ABORTED, turns,
+            counts.toolCalls, counts.toolFailures, List.copyOf(transcript), null,
             approvalsRequested, List.copyOf(approvalsAsked));
     }
 
