@@ -91,8 +91,23 @@ if grep -rq --include='*.java' -E 'import com\.jujin\.agent\.quant\.(backtest|pr
     fail=1
 fi
 
+# ── ④ quant 不得依赖 data 的表级实现 ───────────────────────────
+# 端口化（C11）之后，quant 只认 data.port 的读契约。再冒出 `import ...data.db.X`
+# 就意味着又有人把"读 K 线"和"数据存在 quote.db.bars"绑在一起了 —— 换个存储要改一片。
+leaks=$(grep -rn --include='*.java' 'import com\.jujin\.agent\.data\.db\.' \
+        jujin-agent-quant/src/main/java 2>/dev/null || true)
+if [ -n "$leaks" ]; then
+    echo "❌ quant 主源码依赖了 data 的表级实现（应改用 data.port）："
+    echo "$leaks" | sed 's/^/   /'
+    fail=1
+fi
+
+# analyst 尚未端口化（10 个文件仍在读 NewsCache/PlaybookStore 等），此处只记录不阻断
+analyst_leaks=$(grep -rl --include='*.java' 'import com\.jujin\.agent\.data\.db\.' \
+        jujin-agent-analyst/src/main/java 2>/dev/null | wc -l | tr -d ' ')
+
 if [ "$fail" -eq 0 ]; then
     n=$(wc -l < "$tmp" | tr -d ' ')
-    echo "✅ quant 包依赖是 DAG（$n 条跨包依赖，0 环）"
+    echo "✅ quant 包依赖是 DAG（$n 条跨包依赖，0 环），且不依赖 data.db（analyst 尚有 ${analyst_leaks} 个文件）"
 fi
 exit "$fail"
