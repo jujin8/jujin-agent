@@ -522,8 +522,16 @@ JUL 配置在**类初始化**（第一次取 logger）时就已读完，于是�
   增量落在轮外 / 序号不递增）；`SessionStore.violations()` 是只读诊断入口
 - 线上格式**一字未变**；`TurnRunnerEventFlowTest` 真跑一轮要求零违规
 
+**跨轮记忆（已完成，2026-11-09）**
+- `TurnRunner` 进入本轮时快照历史（只取 `message` 事件，工具调用/结果不回放），
+  经 `Context#history()` 给到 `AgentTurn` → `AgentLoop.run(..., history, input)`
+- 预算 `agent.history.max-chars`（默认 24000，超了从旧到新丢，至少留最后一条）
+- 开关 `agent.history.enabled`（默认开，关掉即回到旧行为）
+- 去重按**文本相等**：TurnFactory 预先写入的本轮 user 消息不会被发两遍
+- 压缩（solon 的 ContextCompressionInterceptor）仍未做 —— 现在只有"丢旧"这一档
+
 **下一步候选（按价值）**
-1. 会话跨轮记忆 + 上下文压缩（现在每轮都是全新对话）
+1. ~~会话跨轮记忆~~ ✅ 已完成（见下）；上下文压缩仍待做
 2. ~~事件契约分组 + 规整器~~ ✅ 已完成（见下）
 3. 两段式事件出口（HostSink/RunSink + "finished 恰好一次"）
 4. 断线重放缺口检测（我们已有 `after=seq`，缺缺口判断）
