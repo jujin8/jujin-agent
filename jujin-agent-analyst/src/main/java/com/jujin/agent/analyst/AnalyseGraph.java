@@ -142,7 +142,7 @@ public final class AnalyseGraph implements DiagnosisEngine {
             ctx.put(KEY.INVEST_STYLE_CTX, activeStyle.toContext());
             ctx.put(KEY.INVEST_STYLE_ID, activeStyle.id());
 
-            if (eventBus != null) eventBus.publish(new AgentEvent.DiagnosisStarted(code, market.name()));
+            if (eventBus != null) eventBus.publish(new NotifyEvent.DiagnosisStarted(code, market.name()));
             if (eventBus != null) eventBus.publish(new MetricEvent.DiagnosisStarted(code, market.name(), mode));
 
             if (memory != null) memory.getPending(code).ifPresent(pending -> {
@@ -165,7 +165,7 @@ public final class AnalyseGraph implements DiagnosisEngine {
                 long durationMs = System.currentTimeMillis() - t0;
                 LOG.error("Diagnosis failed for {} after {} ms", code, durationMs, e);
                 if (eventBus != null) {
-                    eventBus.publish(new AgentEvent.DiagnosisFailed(code, e.getMessage()));
+                    eventBus.publish(new NotifyEvent.DiagnosisFailed(code, e.getMessage()));
                     eventBus.publish(new MetricEvent.DiagnosisFailure(code, market.name(), e.getMessage()));
                 }
                 // Send error SSE event before returning (avoid SSE disconnect)
@@ -184,7 +184,7 @@ public final class AnalyseGraph implements DiagnosisEngine {
             if (nodeErr != null) {
                 LOG.warn("Diagnosis aborted for {}: key node failed ({})", code, nodeErr);
                 if (eventBus != null) {
-                    eventBus.publish(new AgentEvent.DiagnosisFailed(code, nodeErr));
+                    eventBus.publish(new NotifyEvent.DiagnosisFailed(code, nodeErr));
                     eventBus.publish(new MetricEvent.DiagnosisFailure(code, market.name(), nodeErr));
                 }
                 return DiagnosisResult.failed(code, market.name(), nodeErr);
@@ -203,7 +203,7 @@ public final class AnalyseGraph implements DiagnosisEngine {
 
             long durationMs = System.currentTimeMillis() - t0;
             if (eventBus != null && result != null) {
-                eventBus.publish(new AgentEvent.DiagnosisDone(code, market.name(),
+                eventBus.publish(new NotifyEvent.DiagnosisDone(code, market.name(),
                     result.decision().name(),
                     result.confidence() != null ? result.confidence().intValue() : 0,
                     result.position() != null ? result.position().intValue() : 0));

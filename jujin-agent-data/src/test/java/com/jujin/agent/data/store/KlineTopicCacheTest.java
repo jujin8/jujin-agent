@@ -29,7 +29,7 @@ class KlineTopicCacheTest {
 
     @BeforeEach
     void setUp() {
-        store = new KlineStore(tempDir, new AdjFactorStore(tempDir));
+        store = new KlineStore(tempDir);
         cache = new KlineTopicCache(store);
     }
 

@@ -4,19 +4,31 @@ import com.jujin.freeway.commons.json.JsonUtils;
 
 import java.util.LinkedHashMap;
 
-/** Events published to Freeway EventBus for frontend SSE notification. */
-public sealed interface AgentEvent {
+/**
+ * 对外通知事件 —— 发到 EventBus，供 SSE / WebHook 推给前端和外部系统。
+ *
+ * <p><b>与 {@link com.jujin.agent.runtime.AgentEvent} 的区别</b>（两者曾同名，纯属撞名）：
+ * <ul>
+ *   <li>{@code runtime.AgentEvent}：**一轮循环内部**的可观察轨迹（第几轮、调了哪个工具、耗时），
+ *       消费者是 trace / TUI / 会话事件流；</li>
+ *   <li>本接口：**业务层面**的状态广播（采集开始/完成、诊断结果、预警），
+ *       消费者是 SSE 与 WebHook，契约见 {@link #toSse()}。</li>
+ * </ul>
+ * 改名是为了让"撞名"不再逼调用方写全限定名 —— 之前 {@code ResearchManager} 里
+ * 只能写 {@code com.jujin.agent.runtime.AgentEvent.ToolStarted}。
+ */
+public sealed interface NotifyEvent {
 
-    record DataCollectStarted(int watchlistSize) implements AgentEvent {}
-    record DataCollectProgress(String code, int current, int total, String name) implements AgentEvent {}
-    record DataCollectDone(int collected, int stocks) implements AgentEvent {}
-    record DataCollectFailed(String error) implements AgentEvent {}
+    record DataCollectStarted(int watchlistSize) implements NotifyEvent {}
+    record DataCollectProgress(String code, int current, int total, String name) implements NotifyEvent {}
+    record DataCollectDone(int collected, int stocks) implements NotifyEvent {}
+    record DataCollectFailed(String error) implements NotifyEvent {}
 
-    record DiagnosisStarted(String code, String market) implements AgentEvent {}
-    record DiagnosisDone(String code, String market, String decision, int confidence, int position) implements AgentEvent {}
-    record DiagnosisFailed(String code, String error) implements AgentEvent {}
-    record FreshnessAlert(String code, String latestDate) implements AgentEvent {}
-    record PriceAlert(String code, String name, String direction, java.math.BigDecimal targetPrice, String message) implements AgentEvent {}
+    record DiagnosisStarted(String code, String market) implements NotifyEvent {}
+    record DiagnosisDone(String code, String market, String decision, int confidence, int position) implements NotifyEvent {}
+    record DiagnosisFailed(String code, String error) implements NotifyEvent {}
+    record FreshnessAlert(String code, String latestDate) implements NotifyEvent {}
+    record PriceAlert(String code, String name, String direction, java.math.BigDecimal targetPrice, String message) implements NotifyEvent {}
 
     /**
      * Serialize to a JSON string for SSE output.

@@ -23,8 +23,8 @@ class AdjFactorValidatorTest {
 
     private AdjFactorValidator newValidator() {
         Path root = StoragePaths.root();
-        Assumptions.assumeTrue(Files.isDirectory(root.resolve("market/kline/adj")),
-            "本地复权因子目录不存在（未初始化），跳过");
+        Assumptions.assumeTrue(Files.exists(root.resolve(com.jujin.agent.data.StoragePaths.DB_QUOTE)),
+            "本地 quote.db 不存在（未初始化），跳过");
         HttpGateway http = new com.jujin.agent.data.DefaultHttpGateway(3, 200L);
         var store = new AdjFactorStore(root);
         return new AdjFactorValidator(new SinaAdjFactorClient(http), store, null);

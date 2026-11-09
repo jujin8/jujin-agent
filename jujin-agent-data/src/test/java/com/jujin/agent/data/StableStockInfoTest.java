@@ -57,7 +57,7 @@ class StableStockInfoTest {
         writeStocksIndex();
         var index = new StockInfoIndex(appDir, offlineGateway());
         return new DataServiceImpl(
-            new KlineStore(appDir, new AdjFactorStore(appDir)),
+            new KlineStore(appDir),
             new DataFeed(List.<SourceAdapter>of()),
             new TencentQuoteClient(),
             new BaiduKLineClient(),

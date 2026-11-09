@@ -6,6 +6,7 @@ import com.jujin.agent.analyst.DiagnosisEvent;
 import com.jujin.agent.analyst.contract.ManagerInput;
 import com.jujin.agent.analyst.contract.ManagerOutput;
 import com.jujin.agent.data.*;
+import com.jujin.agent.runtime.AgentEvent;
 import com.jujin.agent.analyst.KEY;
 import com.jujin.agent.analyst.NodeOutput;
 import com.jujin.agent.analyst.DiagnosisMemory;
@@ -235,14 +236,14 @@ public final class ResearchManager {
      * 这里只把"正在调哪个工具"塞进 message —— 在此之前，manager 节点从 start 到 done
      * 之间是**完全静默**的（最长 4 次串行 LLM 请求），用户只能看着进度条不动。
      */
-    private static java.util.function.Consumer<com.jujin.agent.runtime.AgentEvent> progressSink(
+    private static java.util.function.Consumer<AgentEvent> progressSink(
             FlowContext ctx) {
         var listener = ctx == null ? null : ctx.<DiagnosisEvent.Listener>getAs(KEY.LISTENER);
         if (listener == null) return e -> { };
         return e -> {
             String msg = switch (e) {
-                case com.jujin.agent.runtime.AgentEvent.ToolStarted s -> "调用 " + s.toolName();
-                case com.jujin.agent.runtime.AgentEvent.ToolFinished f ->
+                case AgentEvent.ToolStarted s -> "调用 " + s.toolName();
+                case AgentEvent.ToolFinished f ->
                     (f.ok() ? "完成 " : "失败 ") + f.toolName()
                         + (f.ok() || f.error() == null ? "" : "：" + f.error());
                 default -> null;

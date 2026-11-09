@@ -1,24 +1,16 @@
 package com.jujin.agent.data.db;
 
-import com.jujin.agent.data.DataReadException;
 import com.jujin.agent.data.EastMoneyDividendClient.DividendRecord;
 import com.jujin.agent.data.KLineBar;
 import com.jujin.agent.data.Market;
 import com.jujin.agent.data.StoragePaths;
-import com.jujin.freeway.commons.json.JsonObject;
-import com.jujin.freeway.commons.json.JsonUtils;
+import com.jujin.freeway.db.Database;
+import com.jujin.freeway.db.PoolConfig;
 
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 
-import java.io.IOException;
-import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.StandardOpenOption;
 import java.time.LocalDate;
 import java.util.ArrayList;
-import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
@@ -32,15 +24,16 @@ import java.util.concurrent.ConcurrentHashMap;
  * <p>任意时点前复权价 = {@code day价(t) × factor(t) / factor(最新)}。
  * 因此 K 线只需存真实价（永不漂移），分红后只需追加新因子变化点，无需重采全历史。
  *
- * <p>存储: {@code market/kline/adj/{code}.jsonl}，每行 {@code {"date":"...","factor":x}}（变化点）。
+ * <p>存储: {@code quote.db.adj_factor}，只有这一个后端。历史上的
+ * {@code market/kline/adj/<code>.jsonl} 文件模式已删除 —— 同一个概念两套存储，
+ * 意味着一套语义、两处 bug（2026-11：文件模式被测试大量使用，于是测试覆盖的是
+ * 生产**不走**的那条路径）。
  */
 public final class AdjFactorStore {
 
-    private static final Logger LOG = LoggerFactory.getLogger(AdjFactorStore.class);
     private static final double CHANGE_THRESHOLD = 0.001;   // factor 相对变化 >0.1% 记为变化点
 
-    private final Path dir;
-    /** 库存储（quote.db.adj_factor）；测试/工具可走文件后备。 */
+    /** 唯一存储后端（quote.db.adj_factor）。 */
     private final QuoteBars bars;
     /** code → 变化点列表（按日期升序）。 */
     private final ConcurrentHashMap<String, List<FactorPoint>> cache = new ConcurrentHashMap<>();
@@ -58,13 +51,26 @@ public final class AdjFactorStore {
     @com.jujin.freeway.ioc.annotation.Inject
     public AdjFactorStore(QuoteBars bars) {
         this.bars = bars;
-        this.dir = null;
     }
 
-    @Deprecated
-    public AdjFactorStore(@com.jujin.freeway.ioc.annotation.Inject("dataDir") Path baseDir) {
-        this.dir = baseDir.resolve(StoragePaths.MARKET_KLINE).resolve("adj");
-        this.bars = null;
+    /**
+     * 测试/工具便捷构造：打开 {@code baseDir} 下的 quote.db —— 与生产**同一个**存储后端。
+     *
+     * <p>曾经这里指向 {@code market/kline/adj/*.jsonl}，于是十来个测试跑在一条
+     * 生产已退役的路径上。现在无论怎么构造都落在同一张表。
+     */
+    public AdjFactorStore(Path baseDir) {
+        this(openQuoteBars(baseDir));
+    }
+
+    private static QuoteBars openQuoteBars(Path baseDir) {
+        Path file = baseDir.resolve(StoragePaths.DB_QUOTE);
+        try {
+            java.nio.file.Files.createDirectories(file.getParent());
+        } catch (java.io.IOException ignored) { }
+        var db = Database.create(PoolConfig.defaults(
+            StoragePaths.sqliteUrl(file), StoragePaths.SQLITE_USER, ""));
+        return new QuoteBars(db);
     }
 
     /**
@@ -77,8 +83,7 @@ public final class AdjFactorStore {
         if (market != Market.CN) return false;
         List<FactorPoint> pts = cache.get(code);
         if (pts != null) return !pts.isEmpty();
-        if (bars != null) return !load(code).isEmpty();
-        return dir != null && Files.exists(filePath(code));
+        return !load(code).isEmpty();
     }
 
     /** 截至 date 的累计复权因子（找 date ≤ t 的最后变化点）。无记录返回 1.0（不调整）。 */
@@ -211,80 +216,19 @@ public final class AdjFactorStore {
 
     // ── IO ──────────────────────────────────────────────
 
-    private Path filePath(String code) {
-        if (dir == null) {
-            // 库模式没有文件目录：说明调用点漏改（见 hasFactors 的注释）
-            throw new IllegalStateException(
-                "AdjFactorStore 运行在库模式（quote.db.adj_factor），不应访问文件路径: " + code);
-        }
-        return dir.resolve(code + ".jsonl");
-    }
-
     private List<FactorPoint> load(String code) {
         List<FactorPoint> cached = cache.get(code);
         if (cached != null) return cached;
-        // 优先库（quote.db.adj_factor）；库不可用时才回退文件（测试/导入工具）
-        if (bars != null) {
-            var pts = bars.adjFactors(code).stream()
-                .map(q -> new FactorPoint(q.date(), q.factor())).toList();
-            if (!pts.isEmpty() || dir == null) {
-                cache.put(code, pts);
-                return pts;
-            }
-        }
-        try {
-            Path f = filePath(code);
-            if (!Files.exists(f)) return List.of();
-            var pts = new ArrayList<FactorPoint>();
-            for (String line : Files.readAllLines(f, StandardCharsets.UTF_8)) {
-                if (line.isBlank()) continue;
-                JsonObject o;
-                try {
-                    o = JsonUtils.parseObject(line);
-                } catch (RuntimeException torn) {
-                    // 撕裂的半行只丢这一行 — 旧写法整文件抛穿 load()，
-                    // factorAt 退 1.0 = 该股终身未复权。
-                    LOG.warn("Adj factor line unparseable for {} (dropped): {}", code, torn.getMessage());
-                    continue;
-                }
-                if (o == null) continue;
-                String d = o.getString("date");
-                Double fac = o.getDouble("factor");
-                if (d == null || fac == null) continue;
-                pts.add(new FactorPoint(LocalDate.parse(d), fac));
-            }
-            var immutable = List.copyOf(pts);
-            cache.put(code, immutable);
-            return immutable;
-        } catch (IOException e) {
-            LOG.warn("Failed to load adj factor for {}: {}", code, e.getMessage());
-            throw new DataReadException("adj_factor(file):" + code,
-                "读取复权因子文件失败", e);
-        }
+        var pts = bars.adjFactors(code).stream()
+            .map(q -> new FactorPoint(q.date(), q.factor())).toList();
+        var immutable = List.copyOf(pts);
+        cache.put(code, immutable);
+        return immutable;
     }
 
     private void write(String code, List<FactorPoint> points) {
-        if (bars != null) {
-            bars.replaceAdjFactors(code, points.stream()
-                .map(p -> new QuoteBars.FactorPoint(p.date(), p.factor())).toList());
-            return;
-        }
-        try {
-            Files.createDirectories(dir);
-            Path f = filePath(code);
-            if (points.isEmpty()) {
-                Files.deleteIfExists(f);
-                return;
-            }
-            var sb = new StringBuilder();
-            for (var p : points) {
-                sb.append("{\"date\":\"").append(p.date())
-                  .append("\",\"factor\":").append(p.factor()).append("}\n");
-            }
-            com.jujin.agent.data.AtomicFile.writeString(f, sb.toString());
-        } catch (IOException e) {
-            LOG.warn("Failed to save adj factor for {}: {}", code, e.getMessage());
-        }
+        bars.replaceAdjFactors(code, points.stream()
+            .map(p -> new QuoteBars.FactorPoint(p.date(), p.factor())).toList());
     }
 
     /** 供测试/诊断。 */
@@ -292,23 +236,4 @@ public final class AdjFactorStore {
         return load(code);
     }
 
-    List<FactorPoint> pointsOfUncached(String code) {
-        var pts = new ArrayList<FactorPoint>();
-        try {
-            Path f = filePath(code);
-            if (Files.exists(f)) {
-                for (String line : Files.readAllLines(f, StandardCharsets.UTF_8)) {
-                    if (line.isBlank()) continue;
-                    JsonObject o = JsonUtils.parseObject(line);
-                    if (o == null) continue;
-                    String d = o.getString("date");
-                    Double fac = o.getDouble("factor");
-                    if (d != null && fac != null) pts.add(new FactorPoint(LocalDate.parse(d), fac));
-                }
-            }
-        } catch (IOException e) {
-            LOG.warn("Failed to read adj factor for {}: {}", code, e.getMessage());
-        }
-        return Collections.unmodifiableList(pts);
-    }
 }

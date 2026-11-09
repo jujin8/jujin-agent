@@ -54,7 +54,7 @@ public final class MarketDailyMigrator {
         String marketUrl = System.getProperty("migrate.marketUrl",
             MarketDailyStore.jdbcUrl(appDir));
 
-        var klineStore = new KlineStore(appDir, new AdjFactorStore(appDir));
+        var klineStore = new KlineStore(appDir);
         var marketDb = Database.create(
             PoolConfig.defaults(marketUrl, "sa", ""));
         var marketStore = new MarketDailyStore(marketDb);

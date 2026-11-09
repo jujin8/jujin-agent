@@ -41,7 +41,7 @@ public final class FactorIcAudit {
 
     public static void main(String[] args) throws Exception {
         Path appDir = Path.of(args.length > 0 ? args[0] : System.getProperty("user.home") + "/.jujin-agent");
-        var klineStore = new KlineStore(appDir, new AdjFactorStore(appDir));
+        var klineStore = new KlineStore(appDir);
 
         // 三库→两库合并后预计算表并入 store/fundamentals（修复：旧路径操作过期数据/直接失败）
         String url = "jdbc:h2:file:" + appDir.resolve(com.jujin.agent.data.StoragePaths.STORE_FUNDAMENTALS)

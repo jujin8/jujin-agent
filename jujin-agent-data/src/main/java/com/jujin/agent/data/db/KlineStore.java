@@ -60,15 +60,33 @@ public final class KlineStore {
      * <p>生产走容器注入（{@code PublicDatabases} 统一持有连接池）；
      * 这条只为"不想搭一整套容器"的调用方留，语义与生产一致（同一个库、同一套 schema）。
      */
+    public KlineStore(Path baseDir) {
+        this(openQuoteBars(baseDir));
+    }
+
+    /**
+     * 同上，但复权因子由调用方给（共用实例时用它；两条连接会各开一个
+     * {@code quote.db}，写不共享缓存 —— 能用单参构造就别用这个）。
+     */
     public KlineStore(Path baseDir, AdjFactorStore adjFactorStore) {
         this.adjFactorStore = adjFactorStore;
+        this.bars = openQuoteBars(baseDir);
+    }
+
+    private static QuoteBars openQuoteBars(Path baseDir) {
         Path file = baseDir.resolve(StoragePaths.DB_QUOTE);
         try {
             java.nio.file.Files.createDirectories(file.getParent());
         } catch (java.io.IOException ignored) { }
         var db = com.jujin.freeway.db.Database.create(com.jujin.freeway.db.PoolConfig.defaults(
             StoragePaths.sqliteUrl(file), StoragePaths.SQLITE_USER, ""));
-        this.bars = new QuoteBars(db);
+        return new QuoteBars(db);
+    }
+
+    /** 单参构造：K 线与复权因子共用同一个 {@link QuoteBars}（与生产一致）。 */
+    private KlineStore(QuoteBars bars) {
+        this.bars = bars;
+        this.adjFactorStore = new AdjFactorStore(bars);
     }
 
     @Inject

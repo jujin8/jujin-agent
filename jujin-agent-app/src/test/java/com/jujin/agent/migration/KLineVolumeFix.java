@@ -37,7 +37,7 @@ public final class KLineVolumeFix {
     }
 
     public static void run(Path appDir) throws Exception {
-        var klineStore = new KlineStore(appDir, new AdjFactorStore(appDir));
+        var klineStore = new KlineStore(appDir);
         var dir = appDir.resolve(StoragePaths.MARKET_KLINE).resolve("CN");
         if (!Files.isDirectory(dir)) return;
 

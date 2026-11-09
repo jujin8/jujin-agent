@@ -2,7 +2,6 @@ package com.jujin.agent.abilities.support.ledger;
 
 import com.jujin.agent.data.Market;
 import com.jujin.agent.data.StoragePaths;
-import com.jujin.agent.data.db.AdjFactorStore;
 import com.jujin.agent.data.db.AttributionStore;
 import com.jujin.agent.data.db.KlineStore;
 import com.jujin.agent.quant.strategy.StrategyPlugin;
@@ -88,8 +87,7 @@ class LedgerBackfillTest {
         var db = sqlite(appDir.resolve("attr.db"));
         try {
             var ledger = new AttributionStore(new com.jujin.agent.data.db.AccountDatabases(appDir));
-            var adj = new AdjFactorStore(appDir);
-            var klines = new KlineStore(appDir, adj);
+            var klines = new KlineStore(appDir);
 
             double[] stock = new double[60];
             for (int i = 0; i < 60; i++) stock[i] = 100 + i * 0.5;      // 稳步上涨
@@ -117,7 +115,7 @@ class LedgerBackfillTest {
         var db = sqlite(appDir.resolve("attr.db"));
         try {
             var ledger = new AttributionStore(new com.jujin.agent.data.db.AccountDatabases(appDir));
-            var klines = new KlineStore(appDir, new AdjFactorStore(appDir));
+            var klines = new KlineStore(appDir);
             recordDecision(ledger, "600519", "momentum");
 
             // momentum 建议持仓 40 交易日 ≈ 58 自然日；这里只过 5 天
@@ -137,7 +135,7 @@ class LedgerBackfillTest {
         var db = sqlite(appDir.resolve("attr.db"));
         try {
             var ledger = new AttributionStore(new com.jujin.agent.data.db.AccountDatabases(appDir));
-            var klines = new KlineStore(appDir, new AdjFactorStore(appDir));
+            var klines = new KlineStore(appDir);
             recordDecision(ledger, "000001", "momentum");   // 没有任何 K 线
 
             var summary = backfill(ledger, klines).run("local", LocalDate.of(2024, 6, 1));
@@ -160,7 +158,7 @@ class LedgerBackfillTest {
         var db = sqlite(appDir.resolve("attr.db"));
         try {
             var ledger = new AttributionStore(new com.jujin.agent.data.db.AccountDatabases(appDir));
-            var klines = new KlineStore(appDir, new AdjFactorStore(appDir));
+            var klines = new KlineStore(appDir);
             double[] stock = new double[60];
             for (int i = 0; i < 60; i++) stock[i] = 100 + i;
             seedKline(klines, "600519", Market.CN, AS_OF, stock);
@@ -183,7 +181,7 @@ class LedgerBackfillTest {
         var db = sqlite(appDir.resolve("attr.db"));
         try {
             var ledger = new AttributionStore(new com.jujin.agent.data.db.AccountDatabases(appDir));
-            var klines = new KlineStore(appDir, new AdjFactorStore(appDir));
+            var klines = new KlineStore(appDir);
             ledger.recordDecision("local", "CN:600519:weird:2024-01-02",
                 new AttributionStore.Decision(AS_OF, "CN", "600519", "weird", "weird", "BUY", 10, 0.5));
 

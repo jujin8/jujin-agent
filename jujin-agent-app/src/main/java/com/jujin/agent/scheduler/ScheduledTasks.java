@@ -1,6 +1,6 @@
 package com.jujin.agent.scheduler;
 
-import com.jujin.agent.data.AgentEvent;
+import com.jujin.agent.data.NotifyEvent;
 import com.jujin.agent.data.AlertService;
 import com.jujin.agent.data.StoragePaths;
 import com.jujin.agent.data.TencentQuoteClient;
@@ -87,7 +87,7 @@ public final class ScheduledTasks {
         step("collect", "alerts check", () -> {
             var triggered = c.get(AlertService.class).check(c.get(TencentQuoteClient.class));
             for (var a : triggered) {
-                c.get(EventBus.class).publish(new AgentEvent.PriceAlert(
+                c.get(EventBus.class).publish(new NotifyEvent.PriceAlert(
                     a.code(), a.name(), a.direction(), a.targetPrice(),
                     "预警: " + a.name() + "(" + a.code() + ") " + a.direction() + " " + a.targetPrice()));
                 c.get(WebhookClient.class)

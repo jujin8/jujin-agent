@@ -57,7 +57,7 @@ public final class IndexKlineReimport {
     }
 
     public static void run(Path appDir) throws Exception {
-        var klineStore = new KlineStore(appDir, new AdjFactorStore(appDir));
+        var klineStore = new KlineStore(appDir);
         var http = HttpClient.newBuilder()
             .connectTimeout(Duration.ofSeconds(10)).build();
 
