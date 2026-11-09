@@ -225,7 +225,13 @@ public final class TuiMain {
             java.util.List.of());
         streaming.set(true);
         // Ctrl+C 中断：单开一个线程等按键，收到就标记并断流
+        // 流式期间的键盘：Ctrl+C 停 / 打字排队 / Enter 发送
+        //
+        // **实测踩到的缺陷**：旧实现只认 Ctrl+C，其余按键被读走丢弃（终端又是 raw 模式，
+        // 于是打进去的字随机插进正在输出的一行里，消息本身还没发出去）。
+        // 现在把按键收进一个输入缓冲，Enter 就提交 —— 服务端此时正忙，会直接进队列。
         var stopper = Thread.ofVirtual().start(() -> {
+            var buffer = new StringBuilder();
             try {
                 while (streaming.get()) {
                     int c = t.reader().read(200);
@@ -238,6 +244,30 @@ public final class TuiMain {
                         t.writer().flush();
                         return;
                     }
+                    if (c == 13 || c == 10) {     // Enter → 提交（服务端忙 → 排队）
+                        var text = buffer.toString().strip();
+                        buffer.setLength(0);
+                        t.writer().println();
+                        if (busyInputKind(text) == BusyInput.COMMAND) {
+                            // 忙时输入以 / 开头 → 当命令处理，**不能当消息发给模型**
+                            // （实测：/stop 被当成普通文本排队，模型收到一句 "/stop"）
+                            if (!commandWhileBusy(t, text)) continue;
+                        } else if (!text.isEmpty()) {
+                            submitWhileBusy(t, text);
+                        }
+                        t.writer().flush();
+                        continue;
+                    }
+                    if (c == 127 || c == 8) {     // 退格
+                        if (buffer.length() > 0) buffer.setLength(buffer.length() - 1);
+                    } else if (c >= 32) {
+                        buffer.append((char) c);
+                    } else {
+                        continue;
+                    }
+                    // 原地重绘输入行：流式输出会往同一行写，下次按键把它覆盖回来
+                    t.writer().print("\r\u001b[K📥 排队输入：" + buffer);
+                    t.writer().flush();
                 }
             } catch (Exception ignored) { }
         });
@@ -595,6 +625,74 @@ public final class TuiMain {
         int l = raw.indexOf('(');
         int r = raw.indexOf(')', l + 1);
         return l >= 0 && r > l ? raw.substring(l + 1, r) : raw;
+    }
+
+    /**
+     * 流式期间允许的少数命令。
+     *
+     * <p>只放"和当前这一轮/队列直接相关"的两个：其它命令往往要读服务端状态并打印面板，
+     * 在流式输出中间插入会互相踩行，等这一轮结束再敲更清楚。
+     *
+     * @return true = 已处理（继续等按键）；false = 应结束读取（如 Ctrl+C 的等价路径）
+     */
+    /** 忙时输入的分类（抽成静态方法以便单测）。 */
+    enum BusyInput { EMPTY, COMMAND, MESSAGE }
+
+    static BusyInput busyInputKind(String text) {
+        if (text == null || text.isBlank()) return BusyInput.EMPTY;
+        return text.strip().startsWith("/") ? BusyInput.COMMAND : BusyInput.MESSAGE;
+    }
+
+    private boolean commandWhileBusy(Terminal t, String line) {
+        var cmd = line.strip().split("\\s+")[0];
+        switch (cmd) {
+            case "/stop" -> {
+                interruptServer(t);
+                t.writer().println("⏹ 已请求停止（队列已暂停；/continue 继续发送）");
+                t.writer().flush();
+                return true;
+            }
+            case "/continue" -> {
+                continueQueue(t);
+                t.writer().println("▶ 已继续发送（队列恢复）");
+                t.writer().flush();
+                return true;
+            }
+            default -> {
+                t.writer().println("忙时只支持 /stop 与 /continue（其余命令等这一轮结束）");
+                t.writer().flush();
+                return true;
+            }
+        }
+    }
+
+    /**
+     * 流式期间提交一条消息 —— 服务端此刻正忙，会把它排进队列。
+     *
+     * <p>用与正常发送相同的端点：客户端不需要区分"空闲发送"和"忙时排队"，
+     * 那本来就是服务端的判定。
+     */
+    private void submitWhileBusy(Terminal t, String message) {
+        try {
+            var body = "{\"message\":\"" + esc(message) + "\",\"hitl\":true}";
+            var req = HttpRequest.newBuilder(URI.create(base + "/api/chat/async"))
+                .timeout(Duration.ofSeconds(10))
+                .header("Content-Type", "application/json")
+                .POST(HttpRequest.BodyPublishers.ofString(body)).build();
+            var resp = http.send(req, HttpResponse.BodyHandlers.ofString());
+            var pos = queuedPosition(resp.body());
+            if (pos != null) {
+                t.writer().println("📥 已排队（第 " + pos + " 位）");
+            } else if (resp.statusCode() == 429) {
+                t.writer().println("⚠ 排队已满，这条没发出去");
+            } else if (resp.statusCode() / 100 != 2) {
+                t.writer().println("✗ 提交失败：HTTP " + resp.statusCode());
+            } else {
+                t.writer().println("✓ 已提交");
+            }
+        } catch (Exception e) {
+            t.writer().println("✗ 提交失败：" + e.getMessage());
+        }
     }
 
     /** 通知服务端停止当前这一轮（会同时暂停队列）。 */
