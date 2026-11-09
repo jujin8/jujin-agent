@@ -10,7 +10,7 @@
 | 项 | 值 |
 |---|---|
 | 模块数 | 8（`runtime / data / quant / analyst / abilities / harness / app / cli`） |
-| 测试 | **1021 个，`mvn -o verify` BUILD SUCCESS**（四道构建护栏） |
+| 测试 | **1033 个，`mvn -o verify` BUILD SUCCESS**（四道构建护栏） |
 | 架构断言 | `scripts/check-retired.sh`（退场符号 + 模块依赖方向）、`scripts/check-deps.sh`（pom 声明 ↔ 实际引用）、`scripts/check-packages.sh`（quant 包依赖 DAG）——都绑在 `verify` |
 | 成品 jar | `jujin-agent-app/target/jujin-agent.jar` 19.1 MB；TUI `jujin-agent-cli-0.1.12.jar` 1.7 MB |
 
@@ -500,6 +500,31 @@ JUL 配置在**类初始化**（第一次取 logger）时就已读完，于是�
 
 **仍剩**：43 处 `Executors./Thread.of*` 统一到 `ExecutorRegistry`（收益是"能说清谁拥有它们"，
 但改动面大且当前无实际故障）；`ScoringSignalProvider` 的两条评分路径合并。
+
+---
+
+### 对照 solon-ai / soloncode 的吸收（2026-11-09）
+
+两个参考实现（`~/Projects/solon-ai`、soloncode）已在本地，逐条对照后：
+
+**已修的两处真实缺陷**
+- **会话级并发闸**：同步聊天入口此前无守卫（`AsyncTurns` 只挡异步），两个并发
+  `POST /api/chat` 会同时跑同一会话（`Sessions.main()` 是固定 id，任何两个客户端都撞）。
+  闸挪进 `TurnRunner`，抢不到直接返回结构化 `BUSY` → HTTP 409；代数校验保证
+  迟到的旧轮不覆盖新轮的状态。
+- **工具输出尺寸上限**：只有单轮工具**个数**上限，没有单条结果尺寸上限。
+  `AgentLoop.MAX_TOOL_RESULT_CHARS = 8000`，超限截断 + 自描述标记。
+
+**下一步候选（按价值）**
+1. 会话跨轮记忆 + 上下文压缩（现在每轮都是全新对话）
+2. 事件契约分组 + 规整器（solon `ChatEventType`/`ChatEventNormalizer`；我们是扁平字符串）
+3. 两段式事件出口（HostSink/RunSink + "finished 恰好一次"）
+4. 断线重放缺口检测（我们已有 `after=seq`，缺缺口判断）
+5. 启动恢复（今天已做 `RUNNING→INTERRUPTED` 派生；输入队列尚未存在）
+6. 输入 busy 策略（QUEUE/STEER/REJECT 三态；现在只有 REJECT）
+
+**明确不学**：Goal 六态/预算/校验器（我们是单轮问答）、多方言层（只接 OpenAI 兼容）、
+MountSource/LSP/workspace/ACP（与股票分析无关）。
 
 ## 2. 剩余
 
