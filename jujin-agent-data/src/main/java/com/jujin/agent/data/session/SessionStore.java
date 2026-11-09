@@ -11,6 +11,7 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 import java.nio.file.StandardOpenOption;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -41,6 +42,9 @@ import java.util.Optional;
 public final class SessionStore {
 
     private static final Logger LOG = LoggerFactory.getLogger(SessionStore.class);
+
+    /** 超过这个大小才考虑压缩（增量占绝大多数，阈值不必太小）。 */
+    static final long COMPACT_THRESHOLD_BYTES = 2L * 1024 * 1024;
 
     /** 事件流文件名。 */
     private static final String EVENTS_FILE = "events.jsonl";
@@ -224,6 +228,61 @@ public final class SessionStore {
         }
         out.sort((a, b) -> Long.compare(a.seq(), b.seq()));
         return out;
+    }
+
+    /**
+     * 事件流的**保留策略**：只删可再生的东西。
+     *
+     * <h2>为什么需要</h2>
+     * 流式增量（{@code model_delta}）是逐 token 写的 —— 一轮对话几百条，而它们的全部内容
+     * 已经被同一轮结束时的那条 {@code message} 覆盖。文件只增不减，长会话会到几十 MB，
+     * 而每次读事件流（历史、状态、体检）都是整文件加载。
+     *
+     * <h2>只删 {@code model_delta}</h2>
+     * 别的都不动：{@code message} / {@code turn_state} / {@code tool_*} 是事实，
+     * 进度类事件（如 {@code diagnosis_node}）是当时的诊断轨迹、不可再生。
+     * 因此**语义事件永远不会丢** —— 客户端手里旧的 {@code after} 仍然接得上，
+     * 不需要那种"我漏了多少"的缺口协议。
+     *
+     * <p>若删完仍在阈值以上（说明是语义事件本身多），只记一条 WARN，不做破坏性截断：
+     * 那种情况该由人决定（归档 / 分库），而不是由清理逻辑替用户丢历史。
+     *
+     * @return 是否真的重写了文件
+     */
+    public synchronized boolean compactIfNeeded(String accountId, String sessionId) {
+        Path file = eventsFile(accountId, sessionId);
+        try {
+            if (!Files.isRegularFile(file)) return false;
+            long size = Files.size(file);
+            if (size < COMPACT_THRESHOLD_BYTES) return false;
+
+            var all = events(accountId, sessionId);
+            var kept = all.stream().filter(e -> e.type() == null
+                || !com.jujin.agent.runtime.SessionEventType.MODEL_DELTA.type().equals(e.type()))
+                .toList();
+            long dropped = all.size() - kept.size();
+            if (dropped == 0) {
+                LOG.warn("会话 {} 事件文件 {}MB 且无可清理的增量（语义事件本身就多）—— 需要考虑归档",
+                    sessionId, size / 1024 / 1024);
+                return false;
+            }
+            var sb = new StringBuilder();
+            for (var e : kept) sb.append(com.jujin.freeway.commons.json.JsonUtils
+                .stringify(e.toMap())).append('\n');
+            Path tmp = file.resolveSibling(EVENTS_FILE + ".compact");
+            Files.writeString(tmp, sb.toString(), StandardCharsets.UTF_8);
+            Files.move(tmp, file, StandardCopyOption.REPLACE_EXISTING,
+                StandardCopyOption.ATOMIC_MOVE);
+            // 去重集合按新的内容重建（否则被删掉的 seq 会让下次同号写入被误判成重复）
+            seenSeq.remove(accountId + "|" + sessionId);
+            LOG.info("会话 {} 事件流压缩：{} → {} 条（丢弃 {} 条增量，{}MB → {}MB）",
+                sessionId, all.size(), kept.size(), dropped,
+                size / 1024 / 1024, Files.size(file) / 1024 / 1024);
+            return true;
+        } catch (IOException e) {
+            LOG.warn("会话 {} 事件流压缩失败: {}", sessionId, e.getMessage());
+            return false;
+        }
     }
 
     /** 只返回某个 seq 之后的事件（断线重连用）。 */

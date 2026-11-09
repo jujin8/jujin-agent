@@ -1,4 +1,4 @@
-# 重构进度与上下文（截至 2026-11-09）
+# 重构进度与上下文（截至 2026-11-10）
 
 > 这份文件的目的：**新开会话时先读它**，不必重新翻代码与历史。
 > 每完成一项就更新对应行与"剩余"段；不确定时以代码与 `mvn verify` 为准。
@@ -10,7 +10,7 @@
 | 项 | 值 |
 |---|---|
 | 模块数 | 8（`runtime / data / quant / analyst / abilities / harness / app / cli`） |
-| 测试 | **1033 个，`mvn -o verify` BUILD SUCCESS**（四道构建护栏） |
+| 测试 | **1192 个，`mvn -o verify` BUILD SUCCESS**（四道构建护栏） |
 | 架构断言 | `scripts/check-retired.sh`（退场符号 + 模块依赖方向）、`scripts/check-deps.sh`（pom 声明 ↔ 实际引用）、`scripts/check-packages.sh`（quant 包依赖 DAG）——都绑在 `verify` |
 | 成品 jar | `jujin-agent-app/target/jujin-agent.jar` 19.1 MB；TUI `jujin-agent-cli-0.1.12.jar` 1.7 MB |
 
@@ -503,8 +503,21 @@ JUL 配置在**类初始化**（第一次取 logger）时就已读完，于是�
 **还剩**：常驻循环的心跳仍是"一个线程服务所有会话"；`ScopedCache`/`THREAD` scope
 尚未用于每作业资源（当前没有这类资源需要托管）。
 
-**仍剩**：43 处 `Executors./Thread.of*` 统一到 `ExecutorRegistry`（收益是"能说清谁拥有它们"，
-但改动面大且当前无实际故障）；`ScoringSignalProvider` 的两条评分路径合并。
+**D15 后半（`ExecutorRegistry` 统一 43 处线程池）—— 评估后不做（2026-11-10）**
+
+做了盘点再决定，结论是不值得。逐处看下来已无不设主的池：
+
+- 长生命周期、需要显式关停的两个（`TurnRunner.heartbeat`、`ScheduleRunner.heartbeatExec`）
+  已经是单例 `AutoCloseable`，由 container.close 收，**归属清楚**；
+- 其余全是**方法内 `try (var pool = Executors.newFixedThreadPool(n))` 的批量并行**
+  （K 线补算、因子回测、批量诊断）——出了方法就关，生命周期短于任何注册表能表达的粒度，
+  套一层 `ExecutorRegistry` 只增加一层间接；
+- 剩下几个是 `Thread.ofVirtual()` / daemon 短任务，随进程结束，本来就没有关停点。
+
+要真做，收益只是"名字集中"；代价是 40+ 处调用点改动、并发语义（拒绝策略、队列长度、
+有序性）在搬动中极易走样，而当前**没有任何实际故障**。**记录在此，不作为待办。**
+
+仍留待做的只有一件：`ScoringSignalProvider` 的两条评分路径合并（不属 D15）。
 
 ---
 
@@ -544,12 +557,36 @@ JUL 配置在**类初始化**（第一次取 logger）时就已读完，于是�
 - 排队的 user 消息在**轮到时**才写（提前写会重复、且时间线错序）
 - 未做：STEER（边跑边补充）、队列持久化（重启丢失）
 
+**事件流保留（已完成，2026-11-10）**
+
+问题：`events.jsonl` 只增不减，而读事件流是**整文件加载**。流式增量逐 token 落盘，
+一轮几百条、内容又被同一轮结束时的 `message` 完全覆盖 —— 长会话几十 MB，SSE 重放和
+每轮取历史都要全量解析。压缩（丢旧消息）也没法只靠"删"：一旦删到语义事件，
+客户端手里的旧 `after=seq` 就接不上了。
+
+做法（`SessionStore.compactIfNeeded`，每轮 `TurnRunner` 收尾时调，失败不影响这一轮）：
+
+| 决定 | 理由 |
+|---|---|
+| **只删 `model_delta`** | 唯一可再生的一类：内容已被本轮 `message` 覆盖，而 `message` 留着 |
+| 语义事件（`message`/`turn_state`/`tool_*`）与未知进度类型**一条不动** | 删了就会在 `after` 上留缺口，等于把"没有缺口"这个前提打掉 |
+| 阈值 2 MB，未到就**不重写** | 每轮都重写整个文件比问题本身更贵 |
+| 先写 `.compact` 再 `ATOMIC_MOVE` | 中途崩了不能留半个事件流 |
+| 删后清 `seenSeq` 缓存 | 否则被删掉的 seq 号下次复用会被误判成重复丢弃 |
+| 无增量可删时只 WARN | 语义事件本身就撑到 2 MB 是异常信号（需要归档），不该静默跳过 |
+
+**序号允许有缺口**：`seq` 只保证递增，不保证连续；客户端按 `seq > after` 过滤，
+压缩前后都接得上，所以**不需要缺口协议**。
+`SessionCompactionTest` 三例钉住：只删增量、压缩后仍能追加、小会话不重写。
+已反向验证（把过滤器反过来 → 立刻红）。
+
 **下一步候选（按价值）**
 1. ~~会话跨轮记忆~~ ✅ 已完成（见下）；上下文压缩仍待做
 2. ~~事件契约分组 + 规整器~~ ✅ 已完成（见下）
 3. 两段式事件出口（HostSink/RunSink + "finished 恰好一次"）
-4. 断线重放缺口检测（我们已有 `after=seq`，缺缺口判断）
-5. 启动恢复（今天已做 `RUNNING→INTERRUPTED` 派生；输入队列尚未存在）
+4. ~~断线重放缺口检测~~ ✅ 已完成：保留策略只删 `model_delta`，语义事件不删 ⇒ 不存在缺口
+5. ~~启动恢复~~ 部分：`RUNNING→INTERRUPTED` 派生已做，`TurnQueue` 也有了；
+   队列**跨重启持久化**仍未做（重启丢队列，用户看到"没发出去"而不是"永远排队中"）
 6. 输入 busy 策略：QUEUE 与 REJECT 已落地；STEER 未做（循环是同步的，注入点语义复杂）
 
 **明确不学**：Goal 六态/预算/校验器（我们是单轮问答）、多方言层（只接 OpenAI 兼容）、
@@ -557,8 +594,14 @@ MountSource/LSP/workspace/ACP（与股票分析无关）。
 
 ## 2. 剩余
 
-无必须项。A 批 / B 批 / C1–C6 / C10 / C12 / C13 / D14（部分）/ D15（部分）全部收口；
-剩余两处见下（C11 与 D15 的完整版，均有明确理由说明为何暂缓）。
+无必须项，也无"待做但排期"的项。
+
+- A 批 / B 批 / C1–C6 / C10 / C12 / C13 全部收口。
+- **C11 端口化：完成**（quant + analyst 双向，主源码对 `data.db` 的 import 为 0，脚本阻断）。
+- **D14 可复现性：完成一部分**，剩下的"评分缓存生产启用"需单独验收。
+- **D15 线程所有权：前半完成（作业作用域试点 + 归属声明），后半 `ExecutorRegistry` 评估后不做**
+  —— 理由见 D15 段：已无不设主的池，收益只是"名字集中"，代价是 40+ 处并发语义搬动。
+- 事件流保留（只在超阈值时删增量）：完成，见"事件流保留"段。
 
 <details>
 <summary>刻意<b>不</b>动的遗留（再来人别当漏网之鱼）</summary>

@@ -265,6 +265,12 @@ public final class TurnRunner implements AutoCloseable {
             } catch (RuntimeException e) {
                 LOG.warn("turn 状态收尾失败 session={}: {}", sessionId, e.getMessage());
             }
+            // 一轮结束后顺手收拾事件流（只在超过阈值时才真的重写；失败不影响这一轮）
+            try {
+                store.compactIfNeeded(accountId, sessionId);
+            } catch (RuntimeException e) {
+                LOG.debug("事件流压缩跳过 session={}: {}", sessionId, e.getMessage());
+            }
             cancelFlags.remove(sessionId);
             // **闸必须最后放**：状态收尾写完才允许下一轮进来，
             // 否则下一轮的 beginTurn 可能被本轮的收尾覆盖。
