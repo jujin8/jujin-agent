@@ -1,0 +1,350 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "jujin-agent HTTP API",
+    "version": "0.1.12",
+    "description": "由 jujin-agent-app 的路由表自动生成（OpenApiSnapshotTest）。不要手改：改路由后按测试类注释里的命令重新生成，并 review diff。"
+  },
+  "paths": {
+    "/api/abilities": {
+      "get": {"operationId": "ListAbilities", "responses": {"200": {"description": "OK"}}, "x-handler": "ListAbilities"}
+    },
+    "/api/abilities/{id}/tools": {
+      "get": {"operationId": "AbilityTools", "responses": {"200": {"description": "OK"}}, "x-handler": "AbilityTools"}
+    },
+    "/api/alerts": {
+      "delete": {"operationId": "AlertsRemove", "responses": {"200": {"description": "OK"}}, "x-handler": "AlertsRemove"},
+      "get": {"operationId": "AlertsList", "responses": {"200": {"description": "OK"}}, "x-handler": "AlertsList"},
+      "post": {"operationId": "AlertsAdd", "responses": {"200": {"description": "OK"}}, "x-handler": "AlertsAdd"}
+    },
+    "/api/analysis/batch/status": {
+      "post": {"operationId": "BatchDiagnosisStatus", "responses": {"200": {"description": "OK"}}, "x-handler": "BatchDiagnosisStatus"}
+    },
+    "/api/analysis/batch/{market}": {
+      "get": {"operationId": "BatchDiagnose", "responses": {"200": {"description": "OK"}}, "x-handler": "BatchDiagnose"}
+    },
+    "/api/analysis/health": {
+      "get": {"operationId": "Health", "responses": {"200": {"description": "OK"}}, "x-handler": "Health"}
+    },
+    "/api/analysis/history": {
+      "get": {"operationId": "HistoryRange", "responses": {"200": {"description": "OK"}}, "x-handler": "HistoryRange"}
+    },
+    "/api/analysis/latest": {
+      "get": {"operationId": "Latest", "responses": {"200": {"description": "OK"}}, "x-handler": "Latest"}
+    },
+    "/api/analysis/stats": {
+      "get": {"operationId": "Stats", "responses": {"200": {"description": "OK"}}, "x-handler": "Stats"}
+    },
+    "/api/analysis/{code}": {
+      "get": {"operationId": "Diagnose", "responses": {"200": {"description": "OK"}}, "x-handler": "Diagnose"}
+    },
+    "/api/analysis/{code}/history": {
+      "get": {"operationId": "GetDiagnosisHistory", "responses": {"200": {"description": "OK"}}, "x-handler": "GetDiagnosisHistory"}
+    },
+    "/api/analysis/{code}/latest": {
+      "get": {"operationId": "GetLatestDiagnosis", "responses": {"200": {"description": "OK"}}, "x-handler": "GetLatestDiagnosis"}
+    },
+    "/api/analysis/{code}/report": {
+      "get": {"operationId": "Report", "responses": {"200": {"description": "OK"}}, "x-handler": "Report"}
+    },
+    "/api/analysis/{code}/rerun": {
+      "post": {"operationId": "ReRun", "responses": {"200": {"description": "OK"}}, "x-handler": "ReRun"}
+    },
+    "/api/analysis/{code}/stream": {
+      "get": {"operationId": "DiagnoseStream", "responses": {"200": {"description": "OK"}}, "x-handler": "DiagnoseStream"}
+    },
+    "/api/analysis/{code}/trend": {
+      "get": {"operationId": "Trend", "responses": {"200": {"description": "OK"}}, "x-handler": "Trend"}
+    },
+    "/api/backtest/batch/{market}": {
+      "get": {"operationId": "BatchBacktest", "responses": {"200": {"description": "OK"}}, "x-handler": "BatchBacktest"}
+    },
+    "/api/backtest/batch/{market}/csv": {
+      "get": {"operationId": "BatchBacktestCsv", "responses": {"200": {"description": "OK"}}, "x-handler": "BatchBacktestCsv"}
+    },
+    "/api/backtest/latest": {
+      "get": {"operationId": "BacktestLatest", "responses": {"200": {"description": "OK"}}, "x-handler": "BacktestLatest"}
+    },
+    "/api/backtest/progress": {
+      "get": {"operationId": "BacktestProgress", "responses": {"200": {"description": "OK"}}, "x-handler": "BacktestProgress"}
+    },
+    "/api/backtest/results": {
+      "get": {"operationId": "BacktestResultsList", "responses": {"200": {"description": "OK"}}, "x-handler": "BacktestResultsList"}
+    },
+    "/api/backtest/results/{runId}": {
+      "get": {"operationId": "BacktestResultGet", "responses": {"200": {"description": "OK"}}, "x-handler": "BacktestResultGet"}
+    },
+    "/api/backtest/run": {
+      "post": {"operationId": "BacktestRun", "responses": {"200": {"description": "OK"}}, "x-handler": "BacktestRun"}
+    },
+    "/api/backtest/{code}": {
+      "get": {"operationId": "Backtest", "responses": {"200": {"description": "OK"}}, "x-handler": "Backtest"}
+    },
+    "/api/batch": {
+      "delete": {"operationId": "BatchStop", "responses": {"200": {"description": "OK"}}, "x-handler": "BatchStop"}
+    },
+    "/api/batch/recommendations": {
+      "get": {"operationId": "BatchRecommendations", "responses": {"200": {"description": "OK"}}, "x-handler": "BatchRecommendations"}
+    },
+    "/api/batch/run": {
+      "post": {"operationId": "BatchRun", "responses": {"200": {"description": "OK"}}, "x-handler": "BatchRun"}
+    },
+    "/api/batch/scores": {
+      "get": {"operationId": "BatchScores", "responses": {"200": {"description": "OK"}}, "x-handler": "BatchScores"}
+    },
+    "/api/batch/status": {
+      "get": {"operationId": "BatchStatus", "responses": {"200": {"description": "OK"}}, "x-handler": "BatchStatus"}
+    },
+    "/api/chat": {
+      "post": {"operationId": "SendMessage", "responses": {"200": {"description": "OK"}}, "x-handler": "SendMessage"}
+    },
+    "/api/chat/async": {
+      "post": {"operationId": "SendMessageAsync", "responses": {"200": {"description": "OK"}}, "x-handler": "SendMessageAsync"}
+    },
+    "/api/chat/history": {
+      "get": {"operationId": "GetHistory", "responses": {"200": {"description": "OK"}}, "x-handler": "GetHistory"}
+    },
+    "/api/chat/session": {
+      "delete": {"operationId": "ClearSession", "responses": {"200": {"description": "OK"}}, "x-handler": "ClearSession"}
+    },
+    "/api/cn/indicator/{code}/{name}": {
+      "get": {"operationId": "CnIndicator", "responses": {"200": {"description": "OK"}}, "x-handler": "CnIndicator"}
+    },
+    "/api/compare": {
+      "get": {"operationId": "Compare", "responses": {"200": {"description": "OK"}}, "x-handler": "Compare"}
+    },
+    "/api/dag": {
+      "get": {"operationId": "Dag", "responses": {"200": {"description": "OK"}}, "x-handler": "Dag"}
+    },
+    "/api/data/backfill": {
+      "delete": {"operationId": "BackfillStop", "responses": {"200": {"description": "OK"}}, "x-handler": "BackfillStop"},
+      "post": {"operationId": "BackfillStart", "responses": {"200": {"description": "OK"}}, "x-handler": "BackfillStart"}
+    },
+    "/api/data/backfill/progress": {
+      "get": {"operationId": "BackfillStatus", "responses": {"200": {"description": "OK"}}, "x-handler": "BackfillStatus"}
+    },
+    "/api/data/collect": {
+      "post": {"operationId": "DataCollect", "responses": {"200": {"description": "OK"}}, "x-handler": "DataCollect"}
+    },
+    "/api/data/freshness": {
+      "get": {"operationId": "DataFreshness", "responses": {"200": {"description": "OK"}}, "x-handler": "DataFreshness"}
+    },
+    "/api/data/readiness": {
+      "get": {"operationId": "ReadinessStatus", "responses": {"200": {"description": "OK"}}, "x-handler": "ReadinessStatus"}
+    },
+    "/api/data/stats": {
+      "get": {"operationId": "DataStats", "responses": {"200": {"description": "OK"}}, "x-handler": "DataStats"}
+    },
+    "/api/datafeed": {
+      "get": {"operationId": "DataFeedInfo", "responses": {"200": {"description": "OK"}}, "x-handler": "DataFeedInfo"}
+    },
+    "/api/events/stream": {
+      "get": {"operationId": "SseStream", "responses": {"200": {"description": "OK"}}, "x-handler": "SseStream"}
+    },
+    "/api/health/all": {
+      "get": {"operationId": "FullHealth", "responses": {"200": {"description": "OK"}}, "x-handler": "FullHealth"}
+    },
+    "/api/hk/analysis/{code}": {
+      "get": {"operationId": "HkDiagnose", "responses": {"200": {"description": "OK"}}, "x-handler": "HkDiagnose"}
+    },
+    "/api/hk/analysis/{code}/stream": {
+      "get": {"operationId": "HkDiagnoseStream", "responses": {"200": {"description": "OK"}}, "x-handler": "HkDiagnoseStream"}
+    },
+    "/api/hk/indicator/{code}/{name}": {
+      "get": {"operationId": "HkIndicator", "responses": {"200": {"description": "OK"}}, "x-handler": "HkIndicator"}
+    },
+    "/api/hk/kline/{code}": {
+      "get": {"operationId": "HkKLine", "responses": {"200": {"description": "OK"}}, "x-handler": "HkKLine"}
+    },
+    "/api/hk/quote/{code}": {
+      "get": {"operationId": "HkQuote", "responses": {"200": {"description": "OK"}}, "x-handler": "HkQuote"}
+    },
+    "/api/hk/quotes/batch": {
+      "get": {"operationId": "HkBatchQuote", "responses": {"200": {"description": "OK"}}, "x-handler": "HkBatchQuote"}
+    },
+    "/api/hk/watchlist": {
+      "get": {"operationId": "HkWatchlist", "responses": {"200": {"description": "OK"}}, "x-handler": "HkWatchlist"}
+    },
+    "/api/ledger/roles": {
+      "get": {"operationId": "RoleVerdicts", "responses": {"200": {"description": "OK"}}, "x-handler": "RoleVerdicts"}
+    },
+    "/api/ledger/stats": {
+      "get": {"operationId": "Stats", "responses": {"200": {"description": "OK"}}, "x-handler": "Stats"}
+    },
+    "/api/maintenance/ledger-backfill": {
+      "post": {"operationId": "LedgerBackfillRun", "responses": {"200": {"description": "OK"}}, "x-handler": "LedgerBackfillRun"}
+    },
+    "/api/maintenance/ledger-import": {
+      "post": {"operationId": "LedgerImportRun", "responses": {"200": {"description": "OK"}}, "x-handler": "LedgerImportRun"}
+    },
+    "/api/memory": {
+      "get": {"operationId": "MemoryList", "responses": {"200": {"description": "OK"}}, "x-handler": "MemoryList"}
+    },
+    "/api/memory/{code}": {
+      "delete": {"operationId": "MemoryDelete", "responses": {"200": {"description": "OK"}}, "x-handler": "MemoryDelete"},
+      "get": {"operationId": "MemoryGet", "responses": {"200": {"description": "OK"}}, "x-handler": "MemoryGet"}
+    },
+    "/api/memory/{code}/reflect": {
+      "post": {"operationId": "MemoryReflect", "responses": {"200": {"description": "OK"}}, "x-handler": "MemoryReflect"}
+    },
+    "/api/metrics": {
+      "get": {"operationId": "MetricsHandler", "responses": {"200": {"description": "OK"}}, "x-handler": "MetricsHandler"}
+    },
+    "/api/metrics/channels": {
+      "get": {"operationId": "MetricsChannelsHandler", "responses": {"200": {"description": "OK"}}, "x-handler": "MetricsChannelsHandler"}
+    },
+    "/api/metrics/debate": {
+      "get": {"operationId": "MetricsDebateHandler", "responses": {"200": {"description": "OK"}}, "x-handler": "MetricsDebateHandler"}
+    },
+    "/api/metrics/invalidation": {
+      "get": {"operationId": "MetricsInvalidationHandler", "responses": {"200": {"description": "OK"}}, "x-handler": "MetricsInvalidationHandler"}
+    },
+    "/api/metrics/llm": {
+      "get": {"operationId": "MetricsLlmHandler", "responses": {"200": {"description": "OK"}}, "x-handler": "MetricsLlmHandler"}
+    },
+    "/api/playbook": {
+      "get": {"operationId": "ListEntries", "responses": {"200": {"description": "OK"}}, "x-handler": "ListEntries"}
+    },
+    "/api/playbook/generate": {
+      "post": {"operationId": "Generate", "responses": {"200": {"description": "OK"}}, "x-handler": "Generate"}
+    },
+    "/api/playbook/{id}/activate": {
+      "post": {"operationId": "Activate", "responses": {"200": {"description": "OK"}}, "x-handler": "Activate"}
+    },
+    "/api/playbook/{id}/retire": {
+      "post": {"operationId": "Retire", "responses": {"200": {"description": "OK"}}, "x-handler": "Retire"}
+    },
+    "/api/playbook/{id}/verify": {
+      "post": {"operationId": "Verify", "responses": {"200": {"description": "OK"}}, "x-handler": "Verify"}
+    },
+    "/api/portfolio": {
+      "get": {"operationId": "PortfolioStateRoute", "responses": {"200": {"description": "OK"}}, "x-handler": "PortfolioStateRoute"}
+    },
+    "/api/portfolio/execute": {
+      "post": {"operationId": "PortfolioExecute", "responses": {"200": {"description": "OK"}}, "x-handler": "PortfolioExecute"}
+    },
+    "/api/precompute/factor": {
+      "post": {"operationId": "PrecomputeFactor", "responses": {"200": {"description": "OK"}}, "x-handler": "PrecomputeFactor"}
+    },
+    "/api/precompute/readiness": {
+      "get": {"operationId": "PrecomputeReadiness", "responses": {"200": {"description": "OK"}}, "x-handler": "PrecomputeReadiness"}
+    },
+    "/api/precompute/reset": {
+      "post": {"operationId": "PrecomputeReset", "responses": {"200": {"description": "OK"}}, "x-handler": "PrecomputeReset"}
+    },
+    "/api/precompute/reset/tech": {
+      "post": {"operationId": "PrecomputeResetTech", "responses": {"200": {"description": "OK"}}, "x-handler": "PrecomputeResetTech"}
+    },
+    "/api/precompute/status": {
+      "get": {"operationId": "PrecomputeStatus", "responses": {"200": {"description": "OK"}}, "x-handler": "PrecomputeStatus"}
+    },
+    "/api/precompute/tech": {
+      "post": {"operationId": "PrecomputeTech", "responses": {"200": {"description": "OK"}}, "x-handler": "PrecomputeTech"}
+    },
+    "/api/precompute/tech-status": {
+      "get": {"operationId": "PrecomputeTechStatus", "responses": {"200": {"description": "OK"}}, "x-handler": "PrecomputeTechStatus"}
+    },
+    "/api/profile": {
+      "get": {"operationId": "GetProfile", "responses": {"200": {"description": "OK"}}, "x-handler": "GetProfile"},
+      "put": {"operationId": "PutProfile", "responses": {"200": {"description": "OK"}}, "x-handler": "PutProfile"}
+    },
+    "/api/pulse/{code}": {
+      "get": {"operationId": "Pulse", "responses": {"200": {"description": "OK"}}, "x-handler": "Pulse"}
+    },
+    "/api/quote/{code}": {
+      "get": {"operationId": "CnQuote", "responses": {"200": {"description": "OK"}}, "x-handler": "CnQuote"}
+    },
+    "/api/quote/{code}/kline": {
+      "get": {"operationId": "CnKLine", "responses": {"200": {"description": "OK"}}, "x-handler": "CnKLine"}
+    },
+    "/api/quotes/batch": {
+      "get": {"operationId": "CnBatchQuote", "responses": {"200": {"description": "OK"}}, "x-handler": "CnBatchQuote"}
+    },
+    "/api/scheduler": {
+      "get": {"operationId": "SchedulerStatus", "responses": {"200": {"description": "OK"}}, "x-handler": "SchedulerStatus"}
+    },
+    "/api/scheduler/status": {
+      "get": {"operationId": "TaskProgressStatus", "responses": {"200": {"description": "OK"}}, "x-handler": "TaskProgressStatus"}
+    },
+    "/api/scheduler/{id}/run": {
+      "post": {"operationId": "SchedulerRun", "responses": {"200": {"description": "OK"}}, "x-handler": "SchedulerRun"}
+    },
+    "/api/scheduler/{id}/status": {
+      "get": {"operationId": "TaskProgressStatus", "responses": {"200": {"description": "OK"}}, "x-handler": "TaskProgressStatus"}
+    },
+    "/api/schedules": {
+      "get": {"operationId": "SchedulesHandler", "responses": {"200": {"description": "OK"}}, "x-handler": "SchedulesHandler"},
+      "post": {"operationId": "SchedulesHandler", "responses": {"200": {"description": "OK"}}, "x-handler": "SchedulesHandler"}
+    },
+    "/api/schedules/{id}": {
+      "delete": {"operationId": "SchedulesHandler", "responses": {"200": {"description": "OK"}}, "x-handler": "SchedulesHandler"}
+    },
+    "/api/schedules/{id}/runs": {
+      "get": {"operationId": "ScheduleRunsHandler", "responses": {"200": {"description": "OK"}}, "x-handler": "ScheduleRunsHandler"}
+    },
+    "/api/screen": {
+      "get": {"operationId": "Screen", "responses": {"200": {"description": "OK"}}, "x-handler": "Screen"}
+    },
+    "/api/search": {
+      "get": {"operationId": "Search", "responses": {"200": {"description": "OK"}}, "x-handler": "Search"}
+    },
+    "/api/sectors/acceleration": {
+      "get": {"operationId": "SectorAcceleration", "responses": {"200": {"description": "OK"}}, "x-handler": "SectorAcceleration"}
+    },
+    "/api/sectors/trend": {
+      "get": {"operationId": "SectorTrend", "responses": {"200": {"description": "OK"}}, "x-handler": "SectorTrend"}
+    },
+    "/api/selection/aigu": {
+      "get": {"operationId": "AiguSelection", "responses": {"200": {"description": "OK"}}, "x-handler": "AiguSelection"}
+    },
+    "/api/sentiment/{market}": {
+      "get": {"operationId": "Sentiment", "responses": {"200": {"description": "OK"}}, "x-handler": "Sentiment"}
+    },
+    "/api/sessions": {
+      "get": {"operationId": "ListSessions", "responses": {"200": {"description": "OK"}}, "x-handler": "ListSessions"}
+    },
+    "/api/sessions/{id}/approvals": {
+      "post": {"operationId": "Approvals", "responses": {"200": {"description": "OK"}}, "x-handler": "Approvals"}
+    },
+    "/api/sessions/{id}/events": {
+      "get": {"operationId": "Events", "responses": {"200": {"description": "OK"}}, "x-handler": "Events"}
+    },
+    "/api/sessions/{id}/interrupt": {
+      "post": {"operationId": "Interrupt", "responses": {"200": {"description": "OK"}}, "x-handler": "Interrupt"}
+    },
+    "/api/strategy/health": {
+      "get": {"operationId": "StrategyHealth", "responses": {"200": {"description": "OK"}}, "x-handler": "StrategyHealth"}
+    },
+    "/api/strategy/score/{code}": {
+      "get": {"operationId": "StrategyScore", "responses": {"200": {"description": "OK"}}, "x-handler": "StrategyScore"}
+    },
+    "/api/us/analysis/{ticker}": {
+      "get": {"operationId": "UsDiagnose", "responses": {"200": {"description": "OK"}}, "x-handler": "UsDiagnose"}
+    },
+    "/api/us/analysis/{ticker}/stream": {
+      "get": {"operationId": "UsDiagnoseStream", "responses": {"200": {"description": "OK"}}, "x-handler": "UsDiagnoseStream"}
+    },
+    "/api/us/indicator/{ticker}/{name}": {
+      "get": {"operationId": "UsIndicator", "responses": {"200": {"description": "OK"}}, "x-handler": "UsIndicator"}
+    },
+    "/api/us/kline/{ticker}": {
+      "get": {"operationId": "UsKLine", "responses": {"200": {"description": "OK"}}, "x-handler": "UsKLine"}
+    },
+    "/api/us/quote/{ticker}": {
+      "get": {"operationId": "UsQuote", "responses": {"200": {"description": "OK"}}, "x-handler": "UsQuote"}
+    },
+    "/api/us/quotes/batch": {
+      "get": {"operationId": "UsBatchQuote", "responses": {"200": {"description": "OK"}}, "x-handler": "UsBatchQuote"}
+    },
+    "/api/us/watchlist": {
+      "get": {"operationId": "UsWatchlist", "responses": {"200": {"description": "OK"}}, "x-handler": "UsWatchlist"}
+    },
+    "/api/watchlist/overview/{market}": {
+      "get": {"operationId": "WatchlistOverview", "responses": {"200": {"description": "OK"}}, "x-handler": "WatchlistOverview"}
+    },
+    "/api/watchlist/{market}": {
+      "get": {"operationId": "WatchlistGet", "responses": {"200": {"description": "OK"}}, "x-handler": "WatchlistGet"},
+      "post": {"operationId": "WatchlistSave", "responses": {"200": {"description": "OK"}}, "x-handler": "WatchlistSave"}
+    }
+  }
+}
