@@ -221,11 +221,60 @@ class SessionStoreTest {
         var store = new SessionStore(dir);
         store.append(ACC, "s1", env(1, "turn_started", Map.of()));
         store.setTurnState(ACC, "s1", SessionStore.TurnState.RUNNING, 2, 1_700_000_000_200L);
+        // RUNNING 现在要**有存活租约**才算数（否则读成 INTERRUPTED，见下面那条崩溃用例）
+        store.heartbeat("s1");
 
         var meta = store.readMeta(ACC, "s1");
         assertNotNull(meta);
         assertEquals(2, meta.eventCount());
         assertEquals(SessionStore.TurnState.RUNNING, meta.turnState());
         assertTrue(meta.visible());
+    }
+
+    // ── 崩溃后的 RUNNING 必须被读成「已中断」（2026-11-09）──────────
+
+    /**
+     * 进程在轮次中途崩溃：事件流里最后一条仍是 RUNNING，而 `live` 注册表（内存）随进程消失。
+     * 不做校正的话前端会永远转圈 —— 库里说在跑，实际没人跑。
+     */
+    @Test
+    void runningStateWithoutLiveLeaseReadsAsInterrupted(@TempDir Path dir) {
+        var store = new SessionStore(dir);
+        store.append(ACC, "s1", env(1, "message", Map.of("role", "user")));
+        store.setTurnState(ACC, "s1", SessionStore.TurnState.RUNNING, 2, 1L);
+
+        // 重启：新的 store 实例 = 空的 live 注册表
+        var reopened = new SessionStore(dir);
+        assertEquals(SessionStore.TurnState.INTERRUPTED, reopened.turnState(ACC, "s1"),
+            "RUNNING 但没有存活心跳 ⇒ 应读成 INTERRUPTED");
+        // 事件流本身不改：真相（没人跑）由 live 决定，写进文件反而会说谎
+        assertEquals(SessionStore.TurnState.RUNNING, reopened.storedTurnState(ACC, "s1"));
+    }
+
+    /** 反向：心跳仍在有效期内 ⇒ 就是 RUNNING（不能把正在跑的轮次判死）。 */
+    @Test
+    void runningStateWithFreshHeartbeatStaysRunning(@TempDir Path dir) {
+        var store = new SessionStore(dir);
+        store.append(ACC, "s1", env(1, "message", Map.of("role", "user")));
+        store.setTurnState(ACC, "s1", SessionStore.TurnState.RUNNING, 2, 1L);
+        store.heartbeat("s1");
+
+        assertEquals(SessionStore.TurnState.RUNNING, store.turnState(ACC, "s1"));
+    }
+
+    /** 心跳过期（阈值传 0）⇒ INTERRUPTED；AWAITING_USER 不受影响（它本来就不需要租约）。 */
+    @Test
+    void expiredHeartbeatReadsAsInterruptedButAwaitingUserDoesNot(@TempDir Path dir) throws Exception {
+        var store = new SessionStore(dir);
+        store.append(ACC, "s1", env(1, "message", Map.of("role", "user")));
+        store.setTurnState(ACC, "s1", SessionStore.TurnState.RUNNING, 2, 1L);
+        store.heartbeat("s1");
+
+        Thread.sleep(5);
+        assertEquals(SessionStore.TurnState.INTERRUPTED, store.turnState(ACC, "s1", 0));
+
+        store.setTurnState(ACC, "s1", SessionStore.TurnState.AWAITING_USER, 3, 2L);
+        assertEquals(SessionStore.TurnState.AWAITING_USER, store.turnState(ACC, "s1", 0),
+            "挂起等答复不是中断");
     }
 }

@@ -54,7 +54,19 @@ public final class SessionStore {
         /** 循环在跑（模型/工具）。 */
         RUNNING,
         /** 主动挂起，等一个明确答复（如"要不要存档"）。 */
-        AWAITING_USER
+        AWAITING_USER,
+        /**
+         * 运行中断了 —— **不是写进去的状态，是读出来的派生状态**。
+         *
+         * <p>进程在轮次中途崩溃时，事件流里最后一条 {@code turn_state} 永远是 RUNNING。
+         * 重启后 {@code live} 注册表是空的（它本来就不落盘），于是"库里说在跑、实际没人跑"，
+         * 前端会一直转圈。这里在读的时候按"RUNNING + 无存活心跳 ⇒ 已中断"派生，
+         * 不写盘、不改事件流：真相（没人跑）由 {@code live} 决定，写进文件反而会说谎。
+         *
+         * <p>前提是**单进程**持有会话（当前部署形态）。多实例各写同一库时这条不成立，
+         * 那时得换成跨进程租约（心跳落库 + 过期回收）。
+         */
+        INTERRUPTED
     }
 
     /** 会话元信息。 */
@@ -117,6 +129,9 @@ public final class SessionStore {
         }
         return true;
     }
+
+    /** 心跳过期阈值：3 个心跳周期（{@code TurnRunner} 每 15s 一跳）留够抖动余量。 */
+    public static final long LIVE_STALE_MS = 45_000;
 
     /** 打一次心跳（循环在跑时周期性调用）。 */
     public void heartbeat(String sessionId) {
@@ -215,8 +230,23 @@ public final class SessionStore {
             EventProtocol.VERSION, seq, "turn_state", at, Map.of("state", state.name())));
     }
 
-    /** 当前 turn 状态（取最后一条 turn_state；没有则 IDLE）。 */
+    /** 当前 turn 状态（取最后一条 turn_state；没有则 IDLE；RUNNING 但无心跳 ⇒ INTERRUPTED）。 */
     public TurnState turnState(String accountId, String sessionId) {
+        return turnState(accountId, sessionId, LIVE_STALE_MS);
+    }
+
+    /** 同上，可指定心跳过期阈值（测试用小时值）。 */
+    public TurnState turnState(String accountId, String sessionId, long staleAfterMs) {
+        TurnState stored = storedTurnState(accountId, sessionId);
+        // RUNNING 是唯一需要校正的状态：IDLE/AWAITING_USER 本来就没有活动实体占着。
+        if (stored == TurnState.RUNNING && !live(sessionId, staleAfterMs)) {
+            return TurnState.INTERRUPTED;
+        }
+        return stored;
+    }
+
+    /** 事件流里最后一条 turn_state（不做存活校正）。 */
+    public TurnState storedTurnState(String accountId, String sessionId) {
         TurnState state = TurnState.IDLE;
         for (var e : events(accountId, sessionId)) {
             if (!"turn_state".equals(e.type())) continue;
