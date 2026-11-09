@@ -154,7 +154,7 @@ DAG（固定 39 节点）与工具循环（开放任务）**并存是对的**—
 而且 DAG 通过 `DiagnosisPort` 被 agent 当工具调用（`abilities/diagnosis/DiagnosisAbility.java:47`）。
 重复的是**编排语义**：轮数预算、重试、校验各写各的（见 P1-5）。
 
-### P1-9 quant 包内已成环
+### P1-9 quant 包内已成环（**已于 2026-11-09 修复**，见 refactor-state C10/C12）
 
 - `strategy → backtest.trade`（`StrategyPlugin.java:5`）与 `backtest → strategy`（`BacktestJobService.java:5`）互指
 - `precompute → backtest.UniverseFilter`（`FactorPrecomputeService.java:17`）
@@ -234,7 +234,7 @@ app（组合根：wiring + HTTP + 调度；每个模块自带 *Wiring）
 2. 停止原因全链路传播：`AgentTurn → TurnRunner → AsyncTurns → HTTP`，失败落 `failed` 事件；修 null text NPE
 3. 单一 turn 工厂：`ResearchManager` 只保留领域逻辑，循环/审批/事件交回 `AgentLoop`
 4. 取消改为一个 `CancelToken`，`AgentLoop` 每轮检查
-5. `Tool.sensitivity()` 默认改 `WRITE`（fail-closed）；`/api/alerts/remove` 改 DELETE
+5. ~~`Tool.sensitivity()` 默认改 `WRITE`（fail-closed）；`/api/alerts/remove` 改 DELETE~~ ✅ 已完成
 
 **B. 数据语义与端口（3–5 天）**
 6. Store 读失败抛类型化异常（`ReadFailed`），与"空结果"分开；接入 `DataL0Check` 告警

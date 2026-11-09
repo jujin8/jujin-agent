@@ -10,8 +10,8 @@
 | 项 | 值 |
 |---|---|
 | 模块数 | 8（`runtime / data / quant / analyst / abilities / harness / app / cli`） |
-| 测试 | **998 个，`mvn -o verify` BUILD SUCCESS** |
-| 架构断言 | `scripts/check-retired.sh`（退场符号 + 依赖方向）、`scripts/check-deps.sh`（pom 声明 ↔ 实际引用）——都绑在 `verify` |
+| 测试 | **1001 个，`mvn -o verify` BUILD SUCCESS** |
+| 架构断言 | `scripts/check-retired.sh`（退场符号 + 模块依赖方向）、`scripts/check-deps.sh`（pom 声明 ↔ 实际引用）、`scripts/check-packages.sh`（quant 包依赖 DAG）——都绑在 `verify` |
 | 成品 jar | `jujin-agent-app/target/jujin-agent.jar` 19.1 MB；TUI `jujin-agent-cli-0.1.12.jar` 1.7 MB |
 
 ### 构建环境（本机已配好）
@@ -322,9 +322,12 @@ value 从 2020 起跑时，2022-10 之后那一段只做出 -3%（NAV 0.891 → 
 | A2 | **停止原因全链路传播**：`TurnRunner.run` 增加 `failureOf`；`AgentTurn.failureReason` 是唯一的 stop→失败映射；失败写 `turn_state.error`；同步/异步/定时任务都接上；顺带修 null 文本 NPE、同步路径改为先写 user 消息 | `runtime`、`harness/loop/TurnRunner.java`、`harness/agent/AgentTurn.java`、`web/handler/ChatHandlers.java`、`scheduler/ScheduleRunner.java` |
 | A3 | **单一 turn 工厂**：`TurnFactory` 收敛"策略选择 → body → 消息记录 → 失败判定"；同步/异步聊天只剩执行方式不同。轮数预算收敛到 `AgentBudget`（CHAT 12/8、MANAGER 4/8），`AgentLoop` 默认值与 manager 内循环共用 | `harness/loop/TurnFactory.java`、`runtime/AgentBudget.java` |
 
-**A 阶段未做的两项**（审计报告里有，风险低，可随时补）：
-- `Tool.sensitivity()` 默认 `READ`（=免审批）→ 改成 fail-closed（WRITE/ASK）
-- `GET /api/alerts/remove` 是变更操作 → 改 `DELETE`
+**A 阶段收尾（2026-11-09 补做）**
+- `Tool.sensitivity()` 默认 `READ` → **`WRITE`（fail-closed）**：默认值只在"作者忘了写"时生效，
+  它决定的是疏忽的后果。原本依赖默认值的只有 3 个真只读工具（list_strategies /
+  get_backtest_capacity / get_profile），已显式声明 READ，其余行为不变。
+  `ToolDefaultsTest` 钉住"未声明 → WRITE，且 unattended 下被拒绝"。
+- `GET /api/alerts/remove` → **`DELETE /api/alerts`**（变更操作挂 GET 会被预取/爬虫误删）
 
 **刻意保留**：`ResearchManager` 的诊断内循环仍是 analyst 自己的 `AgentLoop`（依赖方向不允许它反向依赖 harness），
 它消费的是同一套 runtime 契约（`AgentBudget`、`ApprovalPolicy`）；`ScheduleRunner` 的无人值守策略也保持独立
@@ -386,14 +389,50 @@ value 从 2020 起跑时，2022-10 之后那一段只做出 -3%（NAV 0.891 → 
 - 用真实账户库副本验证过升级路径：数据不动（1 条决策 + 7 条判责），账本补登 `V600`
 - `AccountSchemaMigrationTest` 钉住：建库即建表即记账、重复打开幂等、旧库保留数据
 
+---
+
+### C 阶段：边界与契约（2026-11-09）
+
+**C10 quant 解环**（已完成）
+
+审计 P1-9 的四个环根因相同：**值类型和实现混在同一个包**。新增 `quant.contract`
+（值类型 + 契约，不含实现），根包拆成 `factor / precompute / score`，具体策略实现从
+`backtest.trade` 归位到 `strategy`。
+
+结果（跨包依赖 16 条，**0 环**）：
+
+```
+contract → factor
+backtest.trade / risk / score / precompute → contract, factor
+strategy → contract, factor, score
+backtest → backtest.trade, contract, factor, precompute
+```
+
+- `contract`（25 类）：Factor 之外的公共词汇 —— StockScore/ScoreSlot/StrategyDef+四个策略定义、
+  StrategyParams/Position/MarketSnapshot/MarketDataAccess/UniverseFilter+DefaultFilter、
+  TradingStrategy/Intent(+三个候选)/DateContext、EntryMode/ExitReason、StrategyPlugin/
+  GateContext/SelfCheck*
+- `factor`（13 类）：Factor/FactorMath/FactorCalc/FactorContext/FactorDataLoader/FactorEngine/
+  TechPrecomputeService/SectorHeatService/评分工具
+- `precompute`（1）、`score`（3）、`strategy`（13）、`backtest`（22）+ `backtest.trade`（6）
+
+**C12 包级边界进构建**（已完成）
+
+`scripts/check-packages.sh`（绑 `mvn verify`）：① 环检测 ② 层次方向（低层不得依赖高层）
+③ contract 不得 import 实现包。已反向验证：故意加一条 `contract → strategy` 的 import，
+`mvn verify` 变红并同时报出"环"与"方向反了"。三道护栏变四道。
+
+**C 阶段未做**：C11 端口化（quant/analyst 仍 import `data.db` 具体表）、C13 OpenAPI 生成。
+
 ## 2. 剩余
 
-无。A 批 / B 批 / C1–C6 / D1 全部收口。
+无。A 批 / B 批 / C1–C6 / C10 / C12 / D1 全部收口。
 
 <details>
 <summary>刻意<b>不</b>动的遗留（再来人别当漏网之鱼）</summary>
 
-- `AdjFactorStore` 的 `@Deprecated` 文件模式构造器仍被大量测试使用（测试/工具专用）。
+- `AdjFactorStore(Path)` 构造器仍在测试/工具里用 —— 但它现在打开的就是 `quote.db`，
+  与生产同一个后端，**不是**第二套存储实现了。
 - 磁盘评分缓存**生产未启用**（没有调用 `withAppDir`），指纹只影响测试；要启用需单独验收。
 - `MarketDailyStore.encode`/`decode`（旧 chunk 载荷编解码）只剩测试在用，
   生产读写走 `daily_universe` + `bars`；保留作历史载荷格式参考。
