@@ -70,6 +70,16 @@ public final class SessionStore {
      * 去重必须按"这个 seq 是否已写过"，而不是"比最大值小"。
      */
     private final Map<String, java.util.Set<Long>> seenSeq = new java.util.concurrent.ConcurrentHashMap<>();
+    /**
+     * 每个会话的 **seq 分配器** —— seq 属于会话，不属于某个 recorder。
+     *
+     * <p>修复的缺陷：SessionRecorder 原先在构造时各自快照 lastEvent，于是同一会话存在多个
+     * recorder 时（同步聊天自建一个、TurnRunner 再建一个、异步路径又用旧的那个）会各自从同一个
+     * 起点计数 → **seq 重复**。而 SSE 的 `after=seq` 续传依赖 seq 单调，重复会让客户端永久漏事件。
+     * 现在只有一个分配器，首次使用时从磁盘最大值续接。
+     */
+    private final Map<String, java.util.concurrent.atomic.AtomicLong> seqCounters =
+        new java.util.concurrent.ConcurrentHashMap<>();
     /** 内存中的活跃会话：sessionId → 最后心跳时刻(epoch ms)。 */
     private final Map<String, Long> live = new java.util.concurrent.ConcurrentHashMap<>();
 
@@ -325,6 +335,22 @@ public final class SessionStore {
     }
 
     /** 最近一次事件（恢复用）。 */
+    /** 取该会话的下一个 seq（线程安全；首次使用时从磁盘最大值续接）。 */
+    public long nextSeq(String accountId, String sessionId) {
+        return seqCounter(accountId, sessionId).incrementAndGet();
+    }
+
+    /** 该会话当前已分配到的 seq（观测/测试用）。 */
+    public long currentSeq(String accountId, String sessionId) {
+        return seqCounter(accountId, sessionId).get();
+    }
+
+    private java.util.concurrent.atomic.AtomicLong seqCounter(String accountId, String sessionId) {
+        return seqCounters.computeIfAbsent(accountId + "/" + sessionId,
+            k -> new java.util.concurrent.atomic.AtomicLong(
+                lastEvent(accountId, sessionId).map(EventProtocol.Envelope::seq).orElse(0L)));
+    }
+
     public Optional<EventProtocol.Envelope> lastEvent(String accountId, String sessionId) {
         var all = events(accountId, sessionId);
         return all.isEmpty() ? Optional.empty() : Optional.of(all.get(all.size() - 1));

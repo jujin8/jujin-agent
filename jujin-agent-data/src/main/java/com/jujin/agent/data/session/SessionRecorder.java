@@ -14,7 +14,9 @@ import java.util.function.Consumer;
  * <p><b>它解决三个具体问题</b>：
  * <ol>
  *   <li><b>seq 续接</b>：恢复一个已有会话时，序号必须从上次的最大值接着走。
- *       否则重连方按 seq 判断"我漏了没有"会永远判断错（新事件看起来是旧的）。</li>
+ *       否则重连方按 seq 判断"我漏了没有"会永远判断错（新事件看起来是旧的）。
+ *       ⚠️ <b>序号归会话所有</b>（{@link SessionStore#nextSeq}），不在本类里计数 ——
+ *       同一会话可能同时存在多个 recorder（同步/异步/进度），各自计数会重号。</li>
  *   <li><b>turn 状态与事件同源</b>：状态不是另一个字段，而是事件流里的 `turn_state` 事件 ——
  *       所以"某轮在等用户"这件事天然能被回放</li>
  *   <li><b>心跳</b>：只在真有事件时打 —— 空闲会话不该显得"活着"</li>
@@ -30,8 +32,6 @@ public final class SessionRecorder {
     private final SessionStore store;
     private final String accountId;
     private final String sessionId;
-    /** 序号续接自会话已有事件。 */
-    private final java.util.concurrent.atomic.AtomicLong seq;
     /** 写盘成功后旁路广播（推给 SSE）。默认 no-op。 */
     private final java.util.function.Consumer<EventProtocol.Envelope> onAppend;
 
@@ -49,14 +49,11 @@ public final class SessionRecorder {
         this.accountId = accountId;
         this.sessionId = sessionId;
         this.onAppend = onAppend == null ? e -> { } : onAppend;
-        long last = store.lastEvent(accountId, sessionId)
-            .map(EventProtocol.Envelope::seq).orElse(0L);
-        this.seq = new java.util.concurrent.atomic.AtomicLong(last);
     }
 
-    /** 当前序号（观测/测试用）。 */
+    /** 当前序号（观测/测试用）—— 读的是**会话级**分配器，不是本 recorder 的局部计数。 */
     public long currentSeq() {
-        return seq.get();
+        return store.currentSeq(accountId, sessionId);
     }
 
     /**
@@ -67,7 +64,7 @@ public final class SessionRecorder {
     public Consumer<AgentEvent> sink() {
         return event -> {
             try {
-                long s = seq.incrementAndGet();
+                long s = store.nextSeq(accountId, sessionId);
                 var envelope = new EventProtocol.Envelope(
                     EventProtocol.VERSION, s, EventProtocol.typeOf(event),
                     System.currentTimeMillis(), EventProtocol.dataOf(event));
@@ -141,7 +138,7 @@ public final class SessionRecorder {
      */
     public void progress(String type, java.util.Map<String, Object> data) {
         try {
-            long s = seq.incrementAndGet();
+            long s = store.nextSeq(accountId, sessionId);
             var envelope = new EventProtocol.Envelope(EventProtocol.VERSION, s, type,
                 System.currentTimeMillis(), data == null ? java.util.Map.of() : data);
             store.append(accountId, sessionId, envelope);
@@ -160,7 +157,7 @@ public final class SessionRecorder {
      */
     public void message(String role, String text) {
         try {
-            long s = seq.incrementAndGet();
+            long s = store.nextSeq(accountId, sessionId);
             var envelope = new EventProtocol.Envelope(EventProtocol.VERSION, s, "message",
                 System.currentTimeMillis(),
                 java.util.Map.of("role", role == null ? "" : role, "text", text == null ? "" : text));
@@ -197,7 +194,7 @@ public final class SessionRecorder {
     /** 带附加字段的状态事件（如挂起时的待批准工具清单）。 */
     private void setState(SessionStore.TurnState state, java.util.Map<String, Object> extra) {
         try {
-            long s = seq.incrementAndGet();
+            long s = store.nextSeq(accountId, sessionId);
             var data = new java.util.LinkedHashMap<String, Object>();
             data.put("state", state.name());
             if (extra != null) data.putAll(extra);

@@ -42,6 +42,30 @@ class SessionRecorderTest {
         assertEquals(12L, ((Number) events.get(2).data().get("elapsedMs")).longValue());
     }
 
+    /**
+     * 同一会话并存多个 recorder 时，seq 必须由会话统一分配。
+     *
+     * <p>修复的真实缺陷：同步聊天自建一个 recorder 写消息、TurnRunner 另建一个写进度、
+     * 异步路径末尾又用旧 recorder 写 assistant —— 三个 recorder 各自从同一个 lastEvent
+     * 起算 → **seq 重复**，而 SSE 的 `after=seq` 续传依赖单调，重复即永久漏事件。
+     */
+    @Test
+    void seqIsAllocatedPerSessionNotPerRecorder(@TempDir Path dir) {
+        var store = new SessionStore(dir);
+        var turnRecorder = new SessionRecorder(store, ACC, SID);   // 进度事件
+        var chatRecorder = new SessionRecorder(store, ACC, SID);   // 消息事件
+
+        turnRecorder.sink().accept(new AgentEvent.TurnStarted(1));
+        chatRecorder.sink().accept(new AgentEvent.TurnStarted(2));
+        turnRecorder.sink().accept(new AgentEvent.ModelResponded(1, 0, true));
+        chatRecorder.sink().accept(new AgentEvent.ModelResponded(2, 0, true));
+
+        var seqs = store.events(ACC, SID).stream().map(e -> e.seq()).toList();
+        assertEquals(List.of(1L, 2L, 3L, 4L), seqs, "两个 recorder 必须共用会话级 seq，不得重号");
+        assertEquals(4, turnRecorder.currentSeq());
+        assertEquals(4, chatRecorder.currentSeq());
+    }
+
     /** 恢复已有会话：seq 必须接着上次走，否则重连方判断漏包会永远错。 */
     @Test
     void seqContinuesOnResume(@TempDir Path dir) {
