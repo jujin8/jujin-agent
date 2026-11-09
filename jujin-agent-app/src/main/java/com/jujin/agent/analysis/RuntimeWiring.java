@@ -100,6 +100,11 @@ final class RuntimeWiring {
                 try { c.get(ScheduleManager.class).stop(); } catch (Exception e) { LOG.warn("scheduler stop failed: {}", e.getMessage()); }
                 var ex = flow.executor();
                 if (ex != null) ex.shutdown();  // 关并行 DAG 线程池（虚线程无常驻占用，shutdown 防关闭后误提交）
+                // 异步一轮的线程池：线程是 daemon，进程退出不会卡；但**不关就没人负责**
+                // （原来这个 shutdown 全项目零调用点）。关掉之后新提交会明确报"忙"，
+                // 而不是在已死亡的池里静默积压。
+                try { c.get(com.jujin.agent.harness.loop.AsyncTurns.class).shutdown(); }
+                catch (Exception e) { LOG.warn("async turns stop failed: {}", e.getMessage()); }
             }
         }).after("data.warmup");
     }

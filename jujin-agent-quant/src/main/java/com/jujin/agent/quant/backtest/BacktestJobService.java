@@ -230,7 +230,7 @@ public final class BacktestJobService {
                 // **两条入口都持久化**：同一个 runId 在哪条路上跑，都能按 id 回查
                 if (serializer != null) {
                     try {
-                        serializer.persist(result, runId);
+                        serializer.persist(result, runId, base.diagnostics());
                     } catch (RuntimeException e) {
                         LOG.warn("回测结果持久化失败 runId={}: {}", runId, e.getMessage());
                     }

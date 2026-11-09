@@ -68,6 +68,20 @@ public class ScoringSignalProvider implements SignalProvider {
     private final MarketDailyStore marketStore;
     private final FactorEngine factorEngine;
 
+    /**
+     * 本次回测的**可复现性诊断**：实时补算用过几次、补了哪些日期。
+     *
+     * <p>为什么必须记下来：补算只改内存、不回写 H2（2026-10-15 的可复现性修复），
+     * 代价是"这次回测的因子'一部分来自 H2、一部分来自现算'"这件事只出现在日志里。
+     * 日志会滚掉，而**同参数两次跑出不同收益**时，第一个要回答的就是
+     * "这两次是不是补算了不同的日期"。所以把它写进结果文件，跟着 runId 一起留档。
+     */
+    private final java.util.concurrent.atomic.AtomicInteger supplementedStocks =
+        new java.util.concurrent.atomic.AtomicInteger();
+    private final java.util.Set<String> supplementedDates =
+        java.util.concurrent.ConcurrentHashMap.newKeySet();
+    private volatile java.util.List<String> supplementedFactors = java.util.List.of();
+
     /** 评分磁盘缓存格式版本 — 因子集合 + 四策略权重 + 数据语义版本变化时整体失效。
      *  <p>权重必须纳入：调因子权重后若复用旧缓存，分数仍是旧权重算的（结果错误）。
      *  <p>数据语义版本（{@link com.jujin.agent.data.db.PrecomputedFactorStore#DATA_VERSION}）
@@ -246,6 +260,22 @@ public class ScoringSignalProvider implements SignalProvider {
 
     @Override
     public String strategyId() { return plugin.id(); }
+
+    /**
+     * 本次回测的可复现性诊断（写入结果文件，见 {@link BacktestSerializer}）。
+     *
+     * <p>{@code supplementedStocks > 0} 意味着**这一跑用了现算因子**，与"H2 因子齐全"
+     * 的那一跑不是同一份输入 —— 两次结果不同时先看这里，而不是先怀疑引擎。
+     */
+    public java.util.Map<String, Object> diagnostics() {
+        var m = new java.util.LinkedHashMap<String, Object>();
+        boolean used = supplementedStocks.get() > 0;
+        m.put("realtimeSupplementUsed", used);
+        m.put("realtimeSupplementedStocks", supplementedStocks.get());
+        m.put("realtimeSupplementedDays", supplementedDates.size());
+        m.put("realtimeSupplementedFactors", supplementedFactors);
+        return m;
+    }
 
     @Override
     public List<Order> evaluate(LocalDate date, MarketSnapshot snapshot,
@@ -593,6 +623,11 @@ public class ScoringSignalProvider implements SignalProvider {
             factorEngine.setCacheOnly(false);
         }
         LOG.info("实时补算完成: {} 只（内存态，H2 未改动）", filled);
+        if (filled > 0) {
+            supplementedStocks.addAndGet(filled);
+            supplementedDates.add(asOf.toString());
+            supplementedFactors = missing.stream().map(Factor::name).sorted().toList();
+        }
 
         // ── 可重现性约定（2026-10-15 修复）──
         // 旧实现在此把补算结果 upsertFactors 回写 H2，导致：
