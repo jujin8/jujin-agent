@@ -287,16 +287,16 @@ public enum Factor {
     }, DataDep.CONSENSUS_CACHE, DataDep.FUNDAMENTALS, DataDep.KLINE),
     MARGIN_NET_BUY(Category.SENTIMENT, ctx -> { // 融资净买入(5日累计, 亿)：杠杆资金流入(动量+/价值-)
         if (!ctx.klineOk()) return null;
-        // 原实现在 computeConsensus 内计算：一致预期不可用时两融因子也不产出
-        if (ctx.consensusView() == null) return null;
+        // 2026-11-09：去掉"一致预期不可用则不产出"的耦合 —— 那是旧实现把两融塞在
+        // computeConsensus 里的历史残留。两融与一致预期是两个独立数据源，
+        // 把前者挂死在后者上，会让两融因子在一致预期无历史时永远为空。
         var m = ctx.marginLatest();
         if (m == null || m.financeNetBuy5D() == null) return null;
         return clamp((m.financeNetBuy5D().doubleValue() + 5) / 10 * 100);  // ±5亿 → 0/100
     }, DataDep.KLINE, DataDep.MARGIN_CACHE),
     MARGIN_BAL_RATIO(Category.SENTIMENT, ctx -> { // 融资余额/流通市值(%)：杠杆拥挤度(价值-)
         if (!ctx.klineOk()) return null;
-        // 原实现在 computeConsensus 内计算：一致预期不可用时两融因子也不产出
-        if (ctx.consensusView() == null) return null;
+        // 同上：不再依赖一致预期是否可用
         var m = ctx.marginLatest();
         if (m == null || m.ratioPct() == null) return null;
         return clamp(m.ratioPct().doubleValue() / 5 * 100);  // 0-5% → 0-100

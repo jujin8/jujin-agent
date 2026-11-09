@@ -37,8 +37,10 @@ public final class ValuationClient {
     private static final String URL =
         "https://datacenter-web.eastmoney.com/api/data/v1/get";
 
-    /** 单页最多 500 条；超过则翻页（调用方决定是否继续）。 */
+    /** 增量查询的单页大小（只需最近若干天）。 */
     private static final int PAGE_SIZE = 500;
+    /** 深度查询的单页大小 —— 实测该报表接受 2000，足够覆盖单票全部历史（600519 共 2146 根）。 */
+    private static final int PAGE_SIZE_DEEP = 2000;
 
     private final HttpGateway http;
 
@@ -81,11 +83,45 @@ public final class ValuationClient {
     }
 
     /**
-     * 首次全量深度 — 上游单页最大 {@value #PAGE_SIZE} 根（≈2 年日频），
-     * 用于建立估值分位的基线；后续每日 {@link #fetchSince} 增量。
+     * 首次全量深度 —— **翻页取到上游给的全部历史**（实测 600519 共 2146 根、最早 2018-01-02）。
+     *
+     * <p>旧实现只取一页 {@value #PAGE_SIZE} 根（≈2 年），于是估值分位因子
+     * （{@code PE_PCTL}）的样本永远不够、覆盖率永远上不去。该接口的 pageSize 实测可放到
+     * {@value #PAGE_SIZE_DEEP}，一次就能覆盖一只票的全部历史；这里仍按页循环兜底。
      */
     public List<Valuation> fetchDeep(String code) throws IOException, InterruptedException {
-        return fetch(code, PAGE_SIZE);
+        var out = new ArrayList<Valuation>();
+        int page = 1;
+        while (page <= 10) {
+            var batch = fetchPage(code, page, PAGE_SIZE_DEEP);
+            if (batch.isEmpty()) break;
+            out.addAll(batch);
+            if (batch.size() < PAGE_SIZE_DEEP) break;
+            page++;
+        }
+        out.sort(java.util.Comparator.comparing(Valuation::date));
+        return out;
+    }
+
+    /** 取一页（{@code pageNumber} 从 1 起），接口倒序返回。 */
+    private List<Valuation> fetchPage(String code, int pageNumber, int size)
+            throws IOException, InterruptedException {
+        String url = URL + "?reportName=RPT_VALUEANALYSIS_DET&columns=ALL"
+            + "&filter=(SECURITY_CODE%3D%22" + code + "%22)"
+            + "&sortColumns=TRADE_DATE&sortTypes=-1"
+            + "&pageSize=" + size + "&pageNumber=" + pageNumber
+            + "&source=WEB&client=WEB";
+        var req = HttpRequest.newBuilder()
+            .uri(URI.create(url))
+            .timeout(Duration.ofSeconds(20))
+            .header("User-Agent", DataUtils.UA)
+            .header("Referer", "https://data.eastmoney.com/")
+            .GET().build();
+        var resp = http.send(req);
+        if (resp.statusCode() != 200) {
+            throw new IOException("valuation API error " + resp.statusCode());
+        }
+        return parse(resp.body(), Integer.MAX_VALUE);
     }
 
     private List<Valuation> parse(String body, int days) {
