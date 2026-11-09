@@ -73,6 +73,11 @@ public final class AgentTurn {
     public record Result(String text, boolean awaitingApproval, String stop, int turns,
                          int toolCalls, int toolFailures, java.util.List<String> approvalsAsked) {}
 
+    /** 当前审批策略（读用；交互式入口据此在"能问用户"时收紧为写操作确认）。 */
+    public ApprovalPolicy approvals() {
+        return approvals;
+    }
+
     /**
      * 从一轮结果里判定**失败原因**（null = 成功）。给 {@code TurnRunner} 用。
      *

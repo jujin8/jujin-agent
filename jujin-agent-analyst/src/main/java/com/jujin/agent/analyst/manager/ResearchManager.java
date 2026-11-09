@@ -49,10 +49,11 @@ public final class ResearchManager {
     /** 已追问过的分析师 role 集合（每人上限 1 次）。 */
     static final String FOLLOWUP_ROLES = "manager_followup_roles";
 
-    /** 循环轮数上限 —— 对齐旧 chatWithTools 的"3 轮工具 + 1 次收尾"。 */
-    static final int MAX_TURNS = 4;
-    /** 单轮工具调用上限（超出由 AgentLoop 回灌 REFUSED，旧路径没有这道闸）。 */
-    static final int MAX_TOOL_CALLS_PER_TURN = 8;
+    /** 循环轮数上限 —— 数字定义在 {@link com.jujin.agent.runtime.AgentBudget#MANAGER}（唯一来源）。 */
+    static final int MAX_TURNS = com.jujin.agent.runtime.AgentBudget.MANAGER.maxTurns();
+    /** 单轮工具调用上限（同上；超出由 AgentLoop 回灌 REFUSED，旧路径没有这道闸）。 */
+    static final int MAX_TOOL_CALLS_PER_TURN =
+        com.jujin.agent.runtime.AgentBudget.MANAGER.maxToolCallsPerTurn();
 
     /**
      * 工具审批策略 —— **无人值守**：读与联网放行，写入拒绝。

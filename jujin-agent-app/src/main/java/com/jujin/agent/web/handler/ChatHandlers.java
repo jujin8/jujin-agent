@@ -22,86 +22,33 @@ public final class ChatHandlers {
      * POST /api/chat - 发送消息
      */
     public static final class SendMessage implements RouteHandler {
-        private final SessionStore sessions;
+        private final com.jujin.agent.harness.loop.TurnFactory turns;
         private final com.jujin.agent.data.AccountStore accounts;
-        private final com.jujin.agent.harness.loop.TurnRunner turns;
-        private final com.jujin.agent.harness.agent.AgentTurn agentTurn;
-        private final com.jujin.agent.harness.approval.ApprovalGrants grants;
 
-        public SendMessage(@Inject SessionStore sessions,
-                           @Inject com.jujin.agent.data.AccountStore accounts,
-                           @Inject com.jujin.agent.harness.loop.TurnRunner turns,
-                           @Inject com.jujin.agent.harness.agent.AgentTurn agentTurn,
-                           @Inject com.jujin.agent.harness.approval.ApprovalGrants grants) {
-            this.accounts = accounts;
-            this.sessions = sessions;
+        public SendMessage(@Inject com.jujin.agent.harness.loop.TurnFactory turns,
+                           @Inject com.jujin.agent.data.AccountStore accounts) {
             this.turns = turns;
-            this.agentTurn = agentTurn;
-            this.grants = grants;
+            this.accounts = accounts;
         }
 
         @Override
         @SuppressWarnings("unchecked")
         public void handle(HttpContext ctx) throws Exception {
             Map<String, Object> body = ctx.bodyAsJson(Map.class);
-            if (body == null) {
-                throw badRequest("需要 JSON 请求体");
-            }
-            // 账户即数据分区：会话归属当前账户，不再用 "default" 兜底
-            //（旧兜底会让所有未显式传 userId 的调用共享同一个会话域，且掩盖账户缺失）
-            String userId = accounts.currentId();
+            if (body == null) throw badRequest("需要 JSON 请求体");
             String message = ApiSupport.strField(body.get("message"), "message");
-
-            if (message == null || message.isBlank()) {
-                throw badRequest("缺少 message");
-            }
+            if (message == null || message.isBlank()) throw badRequest("缺少 message");
 
             String sessionId = com.jujin.agent.data.session.Sessions.main();
-
-            // **先写用户消息**：异步路径一直是这么做的；同步路径原来等这一轮跑完才写，
-            // 于是流式过程中会话时间线里看不到"用户刚说了什么"，两条路径的事件顺序也不一致。
-            var recorder = new com.jujin.agent.data.session.SessionRecorder(sessions, userId, sessionId);
-            recorder.message("user", message);
-
-            String response;
-            {
-                // **能力池路径**：工具的唯一来源是 AbilityCatalog
-                var agentResult = new java.util.concurrent.atomic.AtomicReference<
-                    com.jujin.agent.harness.agent.AgentTurn.Result>();
-                // 进度出口：deep_diagnosis 的节点进度会写进**同一条会话事件流**
-                // 客户端声明能处理审批（hitl=true）时，写操作改为 ASK 并读会话授权表；
-                // 否则保持全放行 —— 没有审批界面的客户端不该被挂起。
-                final com.jujin.agent.harness.agent.AgentTurn turner =
-                    Boolean.TRUE.equals(body.get("hitl"))
-                        ? agentTurn.withApprovals(com.jujin.agent.runtime.ApprovalPolicy.withGrants(
-                            com.jujin.agent.runtime.ApprovalPolicy.confirmWrites(),
-                            tool -> grants.isGranted(sessionId, tool)))
-                        : agentTurn;
-                var agentBody = new com.jujin.agent.harness.loop.TurnRunner.Body<
-                        com.jujin.agent.harness.agent.AgentTurn.Result>() {
-                    @Override public com.jujin.agent.harness.agent.AgentTurn.Result run(
-                            com.jujin.agent.harness.loop.TurnRunner.Context c) throws Exception {
-                        return turner.body(accounts.current(), accounts.current().defaultMarket(),
-                            message, c.events()).run(c);
-                    }
-                };
-                // 第三个参数：业务失败判定 —— body 正常返回 ≠ 成功（模型失败/触顶都在返回值里）
-                var turn = turns.run(userId, sessionId, ctx2 -> {
-                    var r = agentBody.run(ctx2);
-                    agentResult.set(r);
-                    return r;
-                }, com.jujin.agent.harness.agent.AgentTurn::awaitingTools,
-                    com.jujin.agent.harness.agent.AgentTurn::failureReason);
-                if (!turn.ok()) {
-                    // 失败要**明确告诉调用方**，不能回 200 + 空文本
-                    throw new com.jujin.agent.web.ApiException(502, "这一轮执行失败：" + turn.error());
-                }
-                var r = agentResult.get();
-                response = r == null || r.text() == null ? "" : r.text();
+            // 装配（策略/消息记录/失败判定）全在 TurnFactory —— 同步与异步只有执行方式不同
+            var outcome = turns.runInteractive(accounts.current(), sessionId, message,
+                Boolean.TRUE.equals(body.get("hitl")));
+            if (!outcome.ok()) {
+                // 失败要明确告诉调用方，不能回 200 + 空文本
+                throw new com.jujin.agent.web.ApiException(502, "这一轮执行失败：" + outcome.error());
             }
-
-            recorder.message("assistant", response);
-            ctx.sendJson(200, Map.of("type", "TEXT", "text", response));
+            ctx.sendJson(200, Map.of("type", "TEXT",
+                "text", outcome.text() == null ? "" : outcome.text()));
         }
     }
 
@@ -113,24 +60,14 @@ public final class ChatHandlers {
      * 同步接口暂时保留给"短任务 + 想要一次性结果"的调用方。
      */
     public static final class SendMessageAsync implements RouteHandler {
-        private final SessionStore sessions;
+        private final com.jujin.agent.harness.loop.TurnFactory turns;
         private final com.jujin.agent.data.AccountStore accounts;
-        private final com.jujin.agent.harness.loop.AsyncTurns asyncTurns;
-
-        private final com.jujin.agent.harness.agent.AgentTurn agentTurn;
-        private final com.jujin.agent.harness.approval.ApprovalGrants grants;
 
         @Inject
-        public SendMessageAsync(@Inject SessionStore sessions,
-                                @Inject com.jujin.agent.data.AccountStore accounts,
-                                @Inject com.jujin.agent.harness.loop.AsyncTurns asyncTurns,
-                                @Inject com.jujin.agent.harness.agent.AgentTurn agentTurn,
-                                @Inject com.jujin.agent.harness.approval.ApprovalGrants grants) {
+        public SendMessageAsync(@Inject com.jujin.agent.harness.loop.TurnFactory turns,
+                                @Inject com.jujin.agent.data.AccountStore accounts) {
+            this.turns = turns;
             this.accounts = accounts;
-            this.sessions = sessions;
-            this.asyncTurns = asyncTurns;
-            this.agentTurn = agentTurn;
-            this.grants = grants;
         }
 
         @Override
@@ -138,38 +75,12 @@ public final class ChatHandlers {
         public void handle(HttpContext ctx) throws Exception {
             Map<String, Object> body = ctx.bodyAsJson(Map.class);
             if (body == null) throw badRequest("需要 JSON 请求体");
-            String userId = accounts.currentId();
             String message = ApiSupport.strField(body.get("message"), "message");
             if (message == null || message.isBlank()) throw badRequest("缺少 message");
 
             String sessionId = com.jujin.agent.data.session.Sessions.main();
-
-            // 异步也要写历史 —— 否则"异步问的话"永远不出现在历史里
-            var recorder = new com.jujin.agent.data.session.SessionRecorder(sessions, userId, sessionId);
-            recorder.message("user", message);
-
-            // 会不会有人回答"要允许吗"，取决于客户端有没有这个界面。
-            // body.hitl=true 表示"我这个客户端能处理审批"（TUI 会传），
-            // 此时才把写操作改成 ASK；不传则保持全放行 —— 否则没有审批界面的客户端
-            // 会看到每轮都停在 AWAITING_USER 然后永远等下去。
-            final var effectiveTurn = Boolean.TRUE.equals(body.get("hitl"))
-                ? agentTurn.withApprovals(com.jujin.agent.runtime.ApprovalPolicy.withGrants(
-                    com.jujin.agent.runtime.ApprovalPolicy.confirmWrites(),
-                    tool -> grants.isGranted(sessionId, tool)))
-                : agentTurn;
-
-            var accepted = asyncTurns.submit(userId, sessionId, ctx2 -> {
-                var r = effectiveTurn.body(accounts.current(),
-                    accounts.current().defaultMarket(), message, ctx2.events()).run(ctx2);
-                // 失败时不再写一条空的 assistant 消息（那会让历史里出现"模型答了个空"）；
-                // turn_state 的 error 字段由 TurnRunner 落盘，客户端据此展示失败。
-                var fail = com.jujin.agent.harness.agent.AgentTurn.failureReason(r);
-                if (fail == null && r != null && r.text() != null && !r.text().isBlank()) {
-                    recorder.message("assistant", r.text());
-                }
-                return r;
-            }, com.jujin.agent.harness.agent.AgentTurn::awaitingTools,
-                com.jujin.agent.harness.agent.AgentTurn::failureReason);
+            var accepted = turns.submitInteractive(accounts.current(), sessionId, message,
+                Boolean.TRUE.equals(body.get("hitl")));
 
             if (!accepted.accepted()) {
                 // 忙 ≠ 出错：用 429 让客户端知道"可以重试"，而不是 500

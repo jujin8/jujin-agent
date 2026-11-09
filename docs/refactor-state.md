@@ -312,6 +312,24 @@ value 从 2020 起跑时，2022-10 之后那一段只做出 -3%（NAV 0.891 → 
 
 ---
 
+### A 阶段：一致性收口（2026-11-09，架构审计后的第一轮）
+
+审计报告见 `docs/architecture-audit-2026-11-09.md`。按"影响 × 风险"先做了三件：
+
+| # | 修复 | 关键文件 |
+|---|---|---|
+| A1 | **会话 seq 归会话所有**：`SessionStore` 维护每会话分配器，`SessionRecorder` 不再自己计数（同会话多 recorder 曾重号 → SSE 续传永久漏事件） | `data/session/SessionStore.java`、`SessionRecorder.java` |
+| A2 | **停止原因全链路传播**：`TurnRunner.run` 增加 `failureOf`；`AgentTurn.failureReason` 是唯一的 stop→失败映射；失败写 `turn_state.error`；同步/异步/定时任务都接上；顺带修 null 文本 NPE、同步路径改为先写 user 消息 | `runtime`、`harness/loop/TurnRunner.java`、`harness/agent/AgentTurn.java`、`web/handler/ChatHandlers.java`、`scheduler/ScheduleRunner.java` |
+| A3 | **单一 turn 工厂**：`TurnFactory` 收敛"策略选择 → body → 消息记录 → 失败判定"；同步/异步聊天只剩执行方式不同。轮数预算收敛到 `AgentBudget`（CHAT 12/8、MANAGER 4/8），`AgentLoop` 默认值与 manager 内循环共用 | `harness/loop/TurnFactory.java`、`runtime/AgentBudget.java` |
+
+**A 阶段未做的两项**（审计报告里有，风险低，可随时补）：
+- `Tool.sensitivity()` 默认 `READ`（=免审批）→ 改成 fail-closed（WRITE/ASK）
+- `GET /api/alerts/remove` 是变更操作 → 改 `DELETE`
+
+**刻意保留**：`ResearchManager` 的诊断内循环仍是 analyst 自己的 `AgentLoop`（依赖方向不允许它反向依赖 harness），
+它消费的是同一套 runtime 契约（`AgentBudget`、`ApprovalPolicy`）；`ScheduleRunner` 的无人值守策略也保持独立
+（语义不同：没人能回答 ASK）。
+
 ## 2. 剩余
 
 无。A 批 / B 批 / C1–C6 / D1 全部收口。
