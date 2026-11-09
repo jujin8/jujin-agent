@@ -186,7 +186,8 @@ public final class AgentTurn {
                 e -> events.accept(com.jujin.agent.runtime.EventProtocol.typeOf(e),
                     com.jujin.agent.runtime.EventProtocol.dataOf(e)),
                 approvals);
-            var outcome = loop.run(effectiveModel, tools, userMessage);
+            var outcome = loop.run(effectiveModel, tools,
+                historyFor(ctx, userMessage), userMessage);
 
             // 结构化判定，不做文案匹配：文案一改就静默失效，
             // 而失效的表现是"该等的没等" —— 用户下一轮答复就接不上。
@@ -198,6 +199,26 @@ public final class AgentTurn {
                 outcome.turns(), outcome.toolCalls(), outcome.toolFailures(),
                 outcome.approvalsAsked());
         };
+    }
+
+    /**
+     * 本轮的历史 + 去重。
+     *
+     * <p>为什么需要去重：{@code TurnFactory} 为了让会话时间线**先出现**"用户刚说了什么"，
+     * 会在一轮开始前就写入 user 消息。那条已经在历史里了，{@code AgentLoop} 又会追加本轮输入 ——
+     * 不去重就会把用户的话发两遍（模型常见反应是"你重复了"）。
+     *
+     * <p>按**文本相等**判断而不是按位置：定时任务等路径不会预先写 user 消息，
+     * 历史末条可能是上一轮的（不能被误删）。
+     */
+    public static java.util.List<com.jujin.agent.runtime.AgentMessage> historyFor(
+            com.jujin.agent.harness.loop.TurnRunner.Context ctx, String userMessage) {
+        var history = ctx == null ? null : ctx.history();
+        if (history == null || history.isEmpty()) return java.util.List.of();
+        var last = history.get(history.size() - 1);
+        boolean lastIsThisInput = last.role() == com.jujin.agent.runtime.AgentMessage.Role.USER
+            && userMessage != null && userMessage.equals(last.text());
+        return lastIsThisInput ? history.subList(0, history.size() - 1) : history;
     }
 
     /**

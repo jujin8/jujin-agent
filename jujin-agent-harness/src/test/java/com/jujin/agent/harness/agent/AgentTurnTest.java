@@ -77,6 +77,9 @@ class AgentTurnTest {
             @Override public com.jujin.agent.runtime.AbilityContext.EventSink events() {
                 return com.jujin.agent.runtime.AbilityContext.EventSink.NOOP;
             }
+            @Override public java.util.List<com.jujin.agent.runtime.AgentMessage> history() {
+                return java.util.List.of();
+            }
         };
     }
 

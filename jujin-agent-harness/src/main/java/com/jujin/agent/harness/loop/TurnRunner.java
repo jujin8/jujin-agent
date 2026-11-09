@@ -59,6 +59,9 @@ public final class TurnRunner implements AutoCloseable {
     /** 同一会话已有一轮在跑。 */
     public static final String REASON_BUSY = "BUSY";
 
+    /** 历史字符预算默认值（约 8k token 量级）。 */
+    public static final int DEFAULT_HISTORY_MAX_CHARS = 24_000;
+
     /**
      * 一轮的正文。
      *
@@ -91,6 +94,17 @@ public final class TurnRunner implements AutoCloseable {
          * **同一条流**，不需要每个能力自己实现推送。
          */
         com.jujin.agent.runtime.AbilityContext.EventSink events();
+
+        /**
+         * **本轮之前**的对话历史（用户/助手正文，已按预算裁剪）。
+         *
+         * <p>只含 {@code message} 事件，不含工具调用与结果 —— 上一轮的工具细节回放
+         * 既费上下文，又容易被模型当成"这一轮的观察"。
+         *
+         * <p>不含本轮输入：本轮 user 消息可能已被调用方提前写入（{@code TurnFactory}
+         * 为了让时间线先出现"用户刚说了什么"），由使用方按文本去重。
+         */
+        java.util.List<com.jujin.agent.runtime.AgentMessage> history();
     }
 
     private final SessionStore store;
@@ -109,6 +123,11 @@ public final class TurnRunner implements AutoCloseable {
      * <p>代数用于"只有本轮才能收尾"：收尾前比对代数，迟到的旧轮不会覆盖新轮。
      */
     private final Map<String, Long> running = new ConcurrentHashMap<>();
+
+    /** 是否把历史对话喂给模型（默认开）。关掉 = 每轮都是全新对话（旧行为）。 */
+    private final boolean historyEnabled;
+    /** 历史字符预算（默认 24000）。超了按轮次从旧到新丢。 */
+    private final int historyMaxChars;
     private final java.util.concurrent.atomic.AtomicLong runGeneration =
         new java.util.concurrent.atomic.AtomicLong();
     private final ScheduledExecutorService heartbeat =
@@ -119,8 +138,19 @@ public final class TurnRunner implements AutoCloseable {
         });
 
     public TurnRunner(SessionStore store, SessionHub hub) {
+        this(store, hub, true, DEFAULT_HISTORY_MAX_CHARS);
+    }
+
+    @com.jujin.freeway.ioc.annotation.Inject
+    public TurnRunner(SessionStore store, SessionHub hub,
+                      @com.jujin.freeway.ioc.annotation.Symbol(
+                          "${agent.history.enabled:true}") boolean historyEnabled,
+                      @com.jujin.freeway.ioc.annotation.Symbol(
+                          "${agent.history.max-chars:24000}") int historyMaxChars) {
         this.store = store;
         this.hub = hub;
+        this.historyEnabled = historyEnabled;
+        this.historyMaxChars = Math.max(0, historyMaxChars);
     }
 
     /**
@@ -172,6 +202,9 @@ public final class TurnRunner implements AutoCloseable {
         var recorder = new SessionRecorder(store, accountId, sessionId,
             e -> hub.publish(accountId, sessionId, e));
         int eventsBefore = recorder.history().size();
+        var historySnapshot = historyEnabled
+            ? conversationHistory(recorder, historyMaxChars)
+            : java.util.List.<com.jujin.agent.runtime.AgentMessage>of();
 
         cancelFlags.remove(sessionId);
         recorder.beginTurn();
@@ -187,7 +220,7 @@ public final class TurnRunner implements AutoCloseable {
         boolean awaiting = false;
         java.util.List<String> asked = java.util.List.of();
         try {
-            var ctx = new Ctx(accountId, sessionId, recorder);
+            var ctx = new Ctx(accountId, sessionId, recorder, historySnapshot);
             T value = body.run(ctx);
             String businessError = failureOf == null ? null : failureOf.apply(value);
             if (businessError != null) {
@@ -241,15 +274,57 @@ public final class TurnRunner implements AutoCloseable {
         return cancelFlags.size();
     }
 
+    /**
+     * 从事件流里取对话正文当历史。
+     *
+     * <p>只认 {@code message} 事件：工具调用/结果不进历史（上一轮的执行细节回放既费
+     * 上下文，又容易被模型当成这一轮的观察）。进度、状态事件同理不进。
+     *
+     * <p>超预算时**从旧到新丢**，但至少保留最后一条 —— 宁可上下文紧一点，
+     * 也不要出现"历史为空、模型以为第一次对话"。
+     */
+    static java.util.List<com.jujin.agent.runtime.AgentMessage> conversationHistory(
+            SessionRecorder recorder, int maxChars) {
+        var msgs = new java.util.ArrayList<com.jujin.agent.runtime.AgentMessage>();
+        for (var e : recorder.history()) {
+            if (!com.jujin.agent.runtime.SessionEventType.MESSAGE.type().equals(e.type())) continue;
+            var data = e.data();
+            if (data == null) continue;
+            String role = String.valueOf(data.getOrDefault("role", ""));
+            String text = String.valueOf(data.getOrDefault("text", ""));
+            if (text.isBlank()) continue;
+            msgs.add("user".equals(role)
+                ? com.jujin.agent.runtime.AgentMessage.user(text)
+                : com.jujin.agent.runtime.AgentMessage.assistant(text));
+        }
+        if (maxChars <= 0) return java.util.List.copyOf(msgs);
+
+        int total = msgs.stream().mapToInt(m -> m.text().length()).sum();
+        int from = 0;
+        while (from < msgs.size() - 1 && total > maxChars) {
+            total -= msgs.get(from).text().length();
+            from++;
+        }
+        return java.util.List.copyOf(msgs.subList(from, msgs.size()));
+    }
+
     private final class Ctx implements Context {
         private final String accountId;
         private final String sessionId;
         private final SessionRecorder recorder;
+        /** 进入本轮时就定下来的历史快照 —— 本轮产生的事件不能在读取中途混进来。 */
+        private final java.util.List<com.jujin.agent.runtime.AgentMessage> history;
 
-        Ctx(String accountId, String sessionId, SessionRecorder recorder) {
+        Ctx(String accountId, String sessionId, SessionRecorder recorder,
+            java.util.List<com.jujin.agent.runtime.AgentMessage> history) {
             this.accountId = accountId;
             this.sessionId = sessionId;
             this.recorder = recorder;
+            this.history = history;
+        }
+
+        @Override public java.util.List<com.jujin.agent.runtime.AgentMessage> history() {
+            return history;
         }
 
         @Override public String accountId() { return accountId; }

@@ -1,0 +1,194 @@
+package com.jujin.agent.harness.loop;
+
+import com.jujin.agent.data.AccountContext;
+import com.jujin.agent.data.session.SessionRecorder;
+import com.jujin.agent.data.session.SessionStore;
+import com.jujin.agent.harness.agent.AgentTurn;
+import com.jujin.agent.harness.session.SessionHub;
+import com.jujin.agent.runtime.AgentMessage;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+/**
+ * 跨轮记忆：**模型要能看到之前的对话**。
+ *
+ * <p>缺陷（2026-11-09 对照 solon-ai 的 workingMemory 设计后发现）：`AgentLoop.run()` 每轮
+ * 新建 transcript，只放这一条用户消息 —— 事件流里存着历史，但**从不回灌给模型**。
+ * 用户问"那它呢"，模型看不到上一轮问了什么。
+ *
+ * <p>范围刻意收窄：**只回灌 message 事件**（用户/助手正文），不回放工具调用与结果。
+ * 工具细节是上一轮的执行过程，回放既费上下文，又容易被模型当成这一轮的观察。
+ */
+class ConversationHistoryTest {
+
+    private static final String ACC = AccountContext.LOCAL_ID;
+
+    private static TurnRunner runner(SessionStore store, boolean enabled, int maxChars) {
+        return new TurnRunner(store, new SessionHub(store), enabled, maxChars);
+    }
+
+    /** 跑一轮，返回本轮开始时 ctx 看到的历史快照。 */
+    private static List<AgentMessage> runTurn(TurnRunner turns, String sessionId, String message) {
+        var seen = new ArrayList<AgentMessage>();
+        turns.run(ACC, sessionId, ctx -> {
+            seen.addAll(ctx.history());
+            return "ok";
+        }, null);
+        return seen;
+    }
+
+    @Test
+    void historyCarriesPreviousMessages(@TempDir Path dir) {
+        var store = new SessionStore(dir);
+        var turns = runner(store, true, 24_000);
+        var rec = new SessionRecorder(store, ACC, "s1", null);
+
+        rec.message("user", "茅台最近怎么样");
+        rec.message("assistant", "营收稳、估值中位");
+        rec.message("user", "那它呢");          // 本轮输入（TurnFactory 会先写）
+
+        var history = runTurn(turns, "s1", "那它呢");
+
+        assertEquals(3, history.size(), history.toString());
+        assertEquals(AgentMessage.Role.USER, history.get(0).role());
+        assertEquals("茅台最近怎么样", history.get(0).text());
+        assertEquals(AgentMessage.Role.ASSISTANT, history.get(1).role());
+        assertEquals(AgentMessage.Role.USER, history.get(2).role());
+    }
+
+    /** 关掉开关 = 回到旧行为（每轮全新对话），便于对比与回滚。 */
+    @Test
+    void disabledSwitchYieldsNoHistory(@TempDir Path dir) {
+        var store = new SessionStore(dir);
+        var rec = new SessionRecorder(store, ACC, "s2", null);
+        rec.message("user", "早先的问题");
+        rec.message("assistant", "早先的回答");
+
+        assertTrue(runTurn(runner(store, false, 24_000), "s2", "新问题").isEmpty());
+    }
+
+    /** 超预算时从**旧到新**丢，且至少留最后一条。 */
+    @Test
+    void budgetDropsOldestFirstButKeepsTheLast(@TempDir Path dir) {
+        var store = new SessionStore(dir);
+        var rec = new SessionRecorder(store, ACC, "s3", null);
+        for (int i = 1; i <= 5; i++) {
+            rec.message("user", "Q" + i + ":" + "x".repeat(100));
+            rec.message("assistant", "A" + i + ":" + "y".repeat(100));
+        }
+
+        // 预算只够最后两条
+        var history = runTurn(runner(store, true, 250), "s3", "下一问");
+
+        assertTrue(history.size() >= 1);
+        assertTrue(history.size() <= 2, "预算 250 只够两条 100 字符的消息: " + history.size());
+        assertEquals("A5:" + "y".repeat(100), history.get(history.size() - 1).text(),
+            "保留的必须是最新那条");
+    }
+
+    /** 进度/状态事件不能混进历史（它们不是对话）。 */
+    @Test
+    void nonMessageEventsAreNotHistory(@TempDir Path dir) {
+        var store = new SessionStore(dir);
+        var rec = new SessionRecorder(store, ACC, "s4", null);
+        rec.message("user", "问题");
+        rec.progress("diagnosis_node", java.util.Map.of("label", "技术面"));
+        rec.message("assistant", "回答");
+
+        var history = runTurn(runner(store, true, 24_000), "s4", "下一个");
+
+        assertEquals(2, history.size(), "只该有两条 message: " + history);
+    }
+
+    /** 本轮 user 消息若已被提前写入，去重后不能发两遍。 */
+    @Test
+    void currentInputIsNotDuplicated() {
+        var ctx = new FakeCtx(List.of(
+            AgentMessage.user("早先"),
+            AgentMessage.assistant("早先的回答"),
+            AgentMessage.user("本轮问题")));
+
+        var history = AgentTurn.historyFor(ctx, "本轮问题");
+
+        assertEquals(2, history.size(), history.toString());
+        assertEquals("早先", history.get(0).text());
+    }
+
+    /** 定时任务路径不预写 user 消息：历史末条是上一轮的，不能被误删。 */
+    @Test
+    void trailingPreviousMessageIsNotDroppedWhenItDiffers() {
+        var ctx = new FakeCtx(List.of(
+            AgentMessage.user("上一轮问题"),
+            AgentMessage.assistant("上一轮回答")));
+
+        var history = AgentTurn.historyFor(ctx, "定时任务的提示词");
+
+        assertEquals(2, history.size(), history.toString());
+    }
+
+    // ── 端到端：模型真的收到了历史 ──────────────────────────
+
+    /** 一个能产出工具的能力（AgentTurn 在空能力池时会直接拒绝执行）。 */
+    private static com.jujin.agent.runtime.Ability demoAbility() {
+        var t = new com.jujin.agent.runtime.Tool() {
+            @Override public String name() { return "demo"; }
+            @Override public String description() { return "demo"; }
+            @Override public com.jujin.agent.runtime.Sensitivity sensitivity() {
+                return com.jujin.agent.runtime.Sensitivity.READ;
+            }
+            @Override public List<String> requiredParams() { return List.of(); }
+            @Override public java.util.Map<String, Object> parametersSchema() {
+                return java.util.Map.of("type", "object", "properties", java.util.Map.of());
+            }
+            @Override public String invoke(java.util.Map<String, Object> args) { return "ok"; }
+        };
+        return new com.jujin.agent.runtime.Ability() {
+            @Override public String id() { return "demo"; }
+            @Override public String name() { return "demo"; }
+            @Override public String description() { return "demo"; }
+            @Override public List<com.jujin.agent.runtime.Tool> toolsFor(
+                    com.jujin.agent.runtime.AbilityContext ctx) { return List.of(t); }
+        };
+    }
+
+    /** 端到端：历史真的进到了发给模型的 transcript 里。 */
+    @Test
+    void modelReceivesHistoryThroughAgentTurn(@TempDir Path dir) {
+        var store = new SessionStore(dir);
+        var rec = new SessionRecorder(store, ACC, "s9", null);
+        rec.message("user", "茅台最近怎么样");
+        rec.message("assistant", "营收稳");
+
+        var seenByModel = new ArrayList<AgentMessage>();
+        com.jujin.agent.runtime.AgentModel model = (history, tools) -> {
+            seenByModel.addAll(history);
+            return com.jujin.agent.runtime.AgentTurn.finalText("答");
+        };
+        var turn = new AgentTurn(new com.jujin.agent.harness.ability.AbilityCatalog(
+            List.of(demoAbility())), model);
+
+        runner(store, true, 24_000).run(ACC, "s9",
+            turn.body(com.jujin.agent.data.AccountContext.local(),
+                com.jujin.agent.data.Market.CN, "那它呢"), null);
+
+        var texts = seenByModel.stream().map(AgentMessage::text).toList();
+        assertEquals(List.of("茅台最近怎么样", "营收稳", "那它呢"), texts,
+            "模型应按时间顺序收到历史 + 本轮输入");
+    }
+
+    private record FakeCtx(List<AgentMessage> history) implements TurnRunner.Context {
+        @Override public String accountId() { return "local"; }
+        @Override public String sessionId() { return "s"; }
+        @Override public boolean cancelled() { return false; }
+        @Override public void log(String message) { }
+        @Override public com.jujin.agent.runtime.AbilityContext.EventSink events() {
+            return com.jujin.agent.runtime.AbilityContext.EventSink.NOOP;
+        }
+    }
+}
