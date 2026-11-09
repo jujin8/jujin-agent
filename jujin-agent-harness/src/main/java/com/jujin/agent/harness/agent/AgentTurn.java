@@ -74,6 +74,30 @@ public final class AgentTurn {
                          int toolCalls, int toolFailures, java.util.List<String> approvalsAsked) {}
 
     /**
+     * 从一轮结果里判定**失败原因**（null = 成功）。给 {@code TurnRunner} 用。
+     *
+     * <p>规则：
+     * <ul>
+     *   <li>{@code MODEL_ERROR} —— 模型调用失败，必然算失败</li>
+     *   <li>{@code MAX_TURNS} —— 触顶。**没有产出任何文本才算失败**；有文本是"截断"，
+     *       把已有结论交还给用户比报错更有用，但要留日志</li>
+     *   <li>{@code NO_MODEL} / {@code NO_TOOLS} —— 部署问题，按失败处理（文本说明原因）</li>
+     * </ul>
+     */
+    public static String failureReason(Result r) {
+        if (r == null) return "这一轮没有返回结果";
+        String stop = r.stop() == null ? "" : r.stop();
+        return switch (stop) {
+            case "MODEL_ERROR" -> "模型调用失败";
+            case "NO_MODEL" -> r.text() == null || r.text().isBlank() ? "未配置 LLM 客户端" : r.text();
+            case "NO_TOOLS" -> r.text() == null || r.text().isBlank() ? "能力池为空" : r.text();
+            case "MAX_TURNS" -> (r.text() == null || r.text().isBlank())
+                ? "达到轮数上限且没有产出任何文本" : null;
+            default -> null;
+        };
+    }
+
+    /**
      * 派生一个用不同审批策略的实例（共享 catalog / model / streaming）。
      *
      * <p>为什么需要：{@code AgentTurn} 是容器里的**单例 bean**，而审批策略必须按

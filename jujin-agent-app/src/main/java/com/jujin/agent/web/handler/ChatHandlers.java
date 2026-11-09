@@ -58,6 +58,11 @@ public final class ChatHandlers {
 
             String sessionId = com.jujin.agent.data.session.Sessions.main();
 
+            // **先写用户消息**：异步路径一直是这么做的；同步路径原来等这一轮跑完才写，
+            // 于是流式过程中会话时间线里看不到"用户刚说了什么"，两条路径的事件顺序也不一致。
+            var recorder = new com.jujin.agent.data.session.SessionRecorder(sessions, userId, sessionId);
+            recorder.message("user", message);
+
             String response;
             {
                 // **能力池路径**：工具的唯一来源是 AbilityCatalog
@@ -80,20 +85,21 @@ public final class ChatHandlers {
                             message, c.events()).run(c);
                     }
                 };
+                // 第三个参数：业务失败判定 —— body 正常返回 ≠ 成功（模型失败/触顶都在返回值里）
                 var turn = turns.run(userId, sessionId, ctx2 -> {
                     var r = agentBody.run(ctx2);
                     agentResult.set(r);
                     return r;
-                }, com.jujin.agent.harness.agent.AgentTurn::awaitingTools);
-                if (!turn.ok()) throw new RuntimeException("这一轮执行失败：" + turn.error());
+                }, com.jujin.agent.harness.agent.AgentTurn::awaitingTools,
+                    com.jujin.agent.harness.agent.AgentTurn::failureReason);
+                if (!turn.ok()) {
+                    // 失败要**明确告诉调用方**，不能回 200 + 空文本
+                    throw new com.jujin.agent.web.ApiException(502, "这一轮执行失败：" + turn.error());
+                }
                 var r = agentResult.get();
-                response = r == null ? "" : r.text();
+                response = r == null || r.text() == null ? "" : r.text();
             }
 
-            // 回写历史（会话事件流只记事件，不记消息正文 —— 正文留在这里）
-            // 历史写进事件流（`message` 事件）—— 与 turn/tool/进度同一条时间线
-            var recorder = new com.jujin.agent.data.session.SessionRecorder(sessions, userId, sessionId);
-            recorder.message("user", message);
             recorder.message("assistant", response);
             ctx.sendJson(200, Map.of("type", "TEXT", "text", response));
         }
@@ -155,9 +161,15 @@ public final class ChatHandlers {
             var accepted = asyncTurns.submit(userId, sessionId, ctx2 -> {
                 var r = effectiveTurn.body(accounts.current(),
                     accounts.current().defaultMarket(), message, ctx2.events()).run(ctx2);
-                recorder.message("assistant", r == null ? "" : r.text());
+                // 失败时不再写一条空的 assistant 消息（那会让历史里出现"模型答了个空"）；
+                // turn_state 的 error 字段由 TurnRunner 落盘，客户端据此展示失败。
+                var fail = com.jujin.agent.harness.agent.AgentTurn.failureReason(r);
+                if (fail == null && r != null && r.text() != null && !r.text().isBlank()) {
+                    recorder.message("assistant", r.text());
+                }
                 return r;
-            }, com.jujin.agent.harness.agent.AgentTurn::awaitingTools);
+            }, com.jujin.agent.harness.agent.AgentTurn::awaitingTools,
+                com.jujin.agent.harness.agent.AgentTurn::failureReason);
 
             if (!accepted.accepted()) {
                 // 忙 ≠ 出错：用 429 让客户端知道"可以重试"，而不是 500

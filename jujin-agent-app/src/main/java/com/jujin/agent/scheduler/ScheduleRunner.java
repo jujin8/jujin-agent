@@ -123,7 +123,8 @@ public final class ScheduleRunner {
                     return r;
                 }
             };
-            var turn = turns.run(account.accountId(), sessionId, body, AgentTurn::awaitingTools);
+            var turn = turns.run(account.accountId(), sessionId, body, AgentTurn::awaitingTools,
+                AgentTurn::failureReason);
             if (!turn.ok()) {
                 error = turn.error() == null ? "执行失败" : turn.error();
             } else {

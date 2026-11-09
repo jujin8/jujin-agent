@@ -72,6 +72,18 @@ public final class AsyncTurns {
     public <T> Accepted submit(String accountId, String sessionId,
                                TurnRunner.Body<T> body,
                                java.util.function.Function<T, java.util.List<String>> awaitingTools) {
+        return submit(accountId, sessionId, body, awaitingTools, null);
+    }
+
+    /**
+     * 提交一轮，并携带**业务失败判定**（模型失败/触顶在返回值里，不在异常里）。
+     *
+     * @param failureOf 从业务返回值取失败原因；null = 只看异常
+     */
+    public <T> Accepted submit(String accountId, String sessionId,
+                               TurnRunner.Body<T> body,
+                               java.util.function.Function<T, java.util.List<String>> awaitingTools,
+                               java.util.function.Function<T, String> failureOf) {
         if (sessionId == null || sessionId.isBlank()) {
             return Accepted.rejected("缺少会话 id");
         }
@@ -81,7 +93,7 @@ public final class AsyncTurns {
         try {
             pool.execute(() -> {
                 try {
-                    var r = turns.run(accountId, sessionId, body, awaitingTools);
+                    var r = turns.run(accountId, sessionId, body, awaitingTools, failureOf);
                     if (!r.ok()) LOG.warn("[async] 会话 {} 这一轮失败: {}", sessionId, r.error());
                 } catch (RuntimeException e) {
                     LOG.warn("[async] 会话 {} 提交的任务异常: {}", sessionId, e.getMessage());

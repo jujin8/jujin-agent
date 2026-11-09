@@ -111,6 +111,18 @@ public final class SessionRecorder {
             java.util.Map.of("awaitingTools", tools == null ? java.util.List.of() : tools));
     }
 
+    /**
+     * 一轮**失败**收尾 —— 状态回 IDLE，并把原因写进事件流。
+     *
+     * <p>为什么不能只 endTurn()：那样前端看到的是"这轮正常结束了"，
+     * 而模型失败/触顶这类失败就成了静默失败（用户以为跑过）。
+     * 原因进 `turn_state` 事件的 `error` 字段，回放与实时推送都能看到。
+     */
+    public void fail(String reason) {
+        setState(SessionStore.TurnState.IDLE,
+            java.util.Map.of("error", reason == null ? "unknown" : reason));
+    }
+
     /** 用户答复后恢复 —— 清掉挂起态。 */
     public void resume() {
         setState(SessionStore.TurnState.RUNNING);

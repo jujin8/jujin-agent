@@ -107,6 +107,21 @@ public final class TurnRunner {
      */
     public <T> Result run(String accountId, String sessionId, Body<T> body,
                           java.util.function.Function<T, java.util.List<String>> awaitingTools) {
+        return run(accountId, sessionId, body, awaitingTools, null);
+    }
+
+    /**
+     * 执行一轮，并**判定业务失败**。
+     *
+     * <p>为什么需要 {@code failureOf}：body 正常返回 ≠ 这一轮成功。模型失败、轮数用尽
+     * 这类失败发生在循环内部，以返回值表达；旧实现只看异常，于是它们被当作"正常结束"，
+     * 前端看到 IDLE、定时任务以为跑过 —— 静默失败。
+     *
+     * @param failureOf 从业务返回值里取失败原因（null = 成功）。传 null 表示"只看异常"。
+     */
+    public <T> Result run(String accountId, String sessionId, Body<T> body,
+                          java.util.function.Function<T, java.util.List<String>> awaitingTools,
+                          java.util.function.Function<T, String> failureOf) {
         long t0 = System.currentTimeMillis();
         var recorder = new SessionRecorder(store, accountId, sessionId,
             e -> hub.publish(accountId, sessionId, e));
@@ -128,11 +143,17 @@ public final class TurnRunner {
         try {
             var ctx = new Ctx(accountId, sessionId, recorder);
             T value = body.run(ctx);
-            if (awaitingTools != null) {
-                var tools = awaitingTools.apply(value);
-                if (tools != null) asked = java.util.List.copyOf(tools);
+            String businessError = failureOf == null ? null : failureOf.apply(value);
+            if (businessError != null) {
+                error = businessError;
+                LOG.warn("turn 业务失败 session={}: {}", sessionId, businessError);
+            } else {
+                if (awaitingTools != null) {
+                    var tools = awaitingTools.apply(value);
+                    if (tools != null) asked = java.util.List.copyOf(tools);
+                }
+                awaiting = !asked.isEmpty();
             }
-            awaiting = !asked.isEmpty();
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             error = "这一轮被中断";
@@ -143,7 +164,8 @@ public final class TurnRunner {
             beat.cancel(false);
             // **收尾必须无条件执行** —— 停在 RUNNING 就是"前端永远转圈"
             try {
-                if (awaiting) recorder.awaitUser(asked);
+                if (error != null) recorder.fail(error);
+                else if (awaiting) recorder.awaitUser(asked);
                 else recorder.endTurn();
             } catch (RuntimeException e) {
                 LOG.warn("turn 状态收尾失败 session={}: {}", sessionId, e.getMessage());

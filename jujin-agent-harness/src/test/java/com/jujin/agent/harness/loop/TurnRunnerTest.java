@@ -44,6 +44,46 @@ class TurnRunnerTest {
         assertFalse(store.live(SID, 60_000), "收尾后不活跃");
     }
 
+    /**
+     * 业务失败（body 正常返回、但返回值表明模型失败）也必须收尾为失败。
+     *
+     * <p>修复的缺陷：旧实现只看异常，于是 MODEL_ERROR / 触顶这类失败被当作"正常结束"——
+     * 前端看到 IDLE、定时任务以为跑过，属于静默失败。
+     */
+    @Test
+    void businessFailureMarksTurnFailed(@TempDir Path dir) {
+        var store = store(dir);
+        var runner = new TurnRunner(store, new SessionHub(store));
+
+        var result = runner.run(ACC, SID, ctx -> "半截答案", null,
+            v -> "模型调用失败");
+
+        assertFalse(result.ok(), "业务失败必须体现在 Result.error 上");
+        assertEquals("模型调用失败", result.error());
+        assertEquals(SessionStore.TurnState.IDLE, store.turnState(ACC, SID),
+            "失败也要收尾，不能停在 RUNNING");
+        var failed = store.events(ACC, SID).stream()
+            .filter(e -> "turn_state".equals(e.type()))
+            .filter(e -> e.data().get("error") != null)
+            .findFirst();
+        assertTrue(failed.isPresent(), "失败原因必须写进事件流（否则回放看不到）");
+        assertEquals("模型调用失败", failed.get().data().get("error"));
+    }
+
+    /** 业务失败时不得再判成"挂起等用户"。 */
+    @Test
+    void businessFailureDoesNotMarkAwaiting(@TempDir Path dir) {
+        var store = store(dir);
+        var runner = new TurnRunner(store, new SessionHub(store));
+
+        var result = runner.run(ACC, SID, ctx -> "x", v -> java.util.List.of("save_report"),
+            v -> "模型调用失败");
+
+        assertFalse(result.ok());
+        assertFalse(result.awaitingUser(), "失败 ≠ 等用户");
+        assertEquals(SessionStore.TurnState.IDLE, store.turnState(ACC, SID));
+    }
+
     /** 异常路径：状态必须回到 IDLE，不能停在 RUNNING。 */
     @Test
     void failingTurnStillEndsIdle(@TempDir Path dir) {
