@@ -11,7 +11,7 @@
 |---|---|
 | 模块数 | 9（`runtime / data-storage / data / quant / assess / abilities / harness / app / cli`） |
 | 测试 | **1271 个，`mvn -o -DskipFrontend=true verify` BUILD SUCCESS**（五道构建护栏 + 上下文压缩离线评测 + 启动守卫） |
-| 架构断言 | `scripts/check-retired.sh`（退场符号 + 模块依赖方向）、`scripts/check-deps.sh`（pom 声明 ↔ 实际引用）、`scripts/check-packages.sh`（quant 包依赖 DAG + 端口化债务棘轮）、`scripts/check-cycles.sh`（包级互相 import）、`scripts/check-unused-deps.sh`（外部依赖声明了却不用）——都绑在 `verify` |
+| 架构断言 | `scripts/check-retired.sh`（退场符号 + 模块依赖方向）、`scripts/check-deps.sh`（pom 声明 ↔ 实际引用）、`scripts/check-packages.sh`（quant 包依赖 DAG + 端口化债务棘轮）、`scripts/check-cycles.sh`（包级互相 import）、`scripts/check-unused-deps.sh`（外部依赖声明了却不用）——都绑在 `verify`；**各自的误报边界见下文「五道守卫」** |
 | 成品 jar | `jujin-agent-app/target/jujin-agent.jar` 16.0 MB；TUI `jujin-agent-cli-0.1.12.jar` 1.7 MB |
 
 ### 构建环境（本机已配好）
@@ -1743,6 +1743,25 @@ test 作用域）、5 个 pom、4 个守卫脚本、`bin/backend.sh`、5 个文�
 自己定的「单数、小写、无版本号」，已改回 `DiagnosisStore`（12 个文件 / 54 处，纯内部改动；
 存储格式版本本来就由 `StoreFormat` 独立记录）。历史文档（CHANGELOG、带日期的审计报告）保持原样，
 那是当时的记录，改了等于篡改。
+
+### 五道守卫：查什么、什么时候会误报（2026-11-10）
+
+**这张表是唯一一份**（README 只列名单并指到这里）。加"误报边界"这一列的理由很具体：
+本项目已经栽过一次——用"类名是否出现在文件里"判包级环，把 `{@link X}` 和错误文案
+一起算了进去，得出"18 个类必须抽接口"的错误结论，照着抽接口会白改一大片。
+**知道一条断言什么时候不可信，才知道什么时候该信它**；碰到红先查这一列，别改代码迁就脚本。
+
+| 守卫 | 查什么 | 什么时候会误报 / 漏报 |
+|---|---|---|
+| `check-retired.sh` | 退场符号黑名单不得复活（`ChatAgent`、`IntentClassifier`、`ChatMemory`、旧命名空间 `com.jujin.agent.support.*`…）；模块依赖方向（`data-storage` 不得依赖任何上层、`harness` 主源码不得出现 `assess` 全限定名、`app` 不得依赖 `cli`、`abilities`/`harness` 不得依赖 `web`）；回测编排唯一落点；公开库表只许由 `db/schema/*.sql` 建 | 判据是「行首是否为注释」：块注释续行（`*`）与单行 `/** … */` 能排除，但**代码行尾注释**和**字符串字面量里的全限定名**会被算成"还在用" → 误报；反向依赖用前缀匹配（`import com.jujin.agent.<模块>`），将来出现同前缀的别的包会被误判 |
+| `check-deps.sh` | 内部模块之间：pom 声明的 compile / test 依赖 ↔ 主源码 / 测试源码的实际引用，两个方向都查（用了没声明、声明了没用） | 靠 `jujin-agent-<名>` ↔ `com.jujin.agent.<名>` 对应；**共用包名的模块认不出**（`data-storage` 与 `data` 都在 `com.jujin.agent.data.*`，所以前者不进 `MODULES`，那条边界交给 Maven 的模块环）；反射/字符串取类名 → 漏报 |
+| `check-cycles.sh` | 全仓任意两个包不得互相 `import`；父子包（`a` 与 `a.b`）不计 | 只认 `import`：**直接用全限定名**（不 import）的互引漏报；嵌套类 `import a.B.C` 会被截成包 `a.B`（幽灵节点），恰好成环时误报；`import static` 不匹配 → 漏报 |
+| `check-packages.sh` | `quant` 包依赖是 DAG；`quant`/`assess` 不得直连 `data.db`；`data` 契约面（`port`/`model`/`spi`）不得反向依赖 `db`/`adapter`/`web`；**端口化债务棘轮**（`abilities`/`app` 直连 `data.db` 的文件清单只减不增） | 棘轮按**文件路径**比基线：文件改名或移动会同时报「新增了直连」❌ 与「债务减少」ℹ️，需同步 `scripts/port-debt.txt`；债务减少只提示、不失败 |
+| `check-unused-deps.sh` | 外部依赖：pom 里声明了、本模块 main+test 一处代码引用都没有 → 红；**没登记的外部依赖也红** | 反射 / SPI（`META-INF/services`）/ JDBC 驱动这类源码里永远没有 `import` 的库会误报 → 在 `scripts/deps-packages.txt` 标 `runtime`；只提供资源、只做注解处理的包同理。口径细节与白名单维护见下一节 |
+
+**共同的漏报面**（这张表之外，别误以为断言覆盖了）：反射、字符串拼类名、SPI 声明、
+XML/properties 里的配置引用——**凡是"名字在运行时才解析"的依赖，静态 grep 都看不见**。
+这类东西只能靠运行期测试与启动日志兜住。
 
 ### 外部依赖：pom 里声明 ≠ 真在用（2026-11-10）
 
