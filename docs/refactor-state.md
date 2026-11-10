@@ -962,6 +962,11 @@ hint 是"价格/数据可能已经变化 —— 需要就重新发起"。
 真正能判断的时刻是"准备跑这个 jar"的那一刻，也就是启动时。检查本身在
 `ContainerWiringTest` 里有三条测试（陈旧拦截 / 新鲜放行 / 部署产物不检查）。
 
+**统一入口**：`ContainerWiringTest.noStaticAssemblyProblems` 一次扫完两类问题并打一张表
+（`@Inject/@Symbol 混用: N 处`、`jar 新鲜度: …`）。严重性不同所以处理不同：
+DI 混用**直接失败**（容器必崩）；jar 陈旧**只告警**（verify 的 `test → package` 顺序决定了
+在测试里判红会拦住每一次正常开发），真正的闸门在启动时。
+
 静态检查第一版用 `contains("@Symbol")`，**漏掉了全限定写法**
 （`@com.jujin.freeway.ioc.annotation.Symbol`）—— 而坑恰恰埋在全限定那一次。
 改成正则 `@(\w+\.)*Symbol\b` 才抓到。凡是"扫源码的守卫"，都要按最坏写法验证一遍。

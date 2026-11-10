@@ -91,21 +91,61 @@ class ContainerWiringTest {
         }
     }
 
-    // ── 静态规则：@Symbol 不能和 @Inject 写在同一个参数上 ──────────────
+    // ── 静态规则：一次报完所有装配问题 ──────────────────────────
 
     /**
-     * 扫源码找"同一参数上又 {@code @Inject} 又 {@code @Symbol}"。
+     * 扫一遍能静态判断的装配问题，**一次报全**。
      *
-     * <p>为什么启动守卫之外还要这一条：启动守卫能抓到，但报的是
-     * {@code Cannot instantiate com.jujin.agent.web.handler.SessionHandlers$ListSessions}，
-     * 还得再往下翻两层才能看到真正的原因。静态检查直接给 **文件:行号**。
+     * <p>为什么合并成一条：分开报的时候，修完一个再跑一次才发现下一个 —— 而这几条
+     * 都是"启动才崩"的问题，本该在一次里说完。
      *
-     * <p>为什么不靠反射：两种注解的保留策略取决于框架，扫描源码不依赖它；
-     * 而且能在还没编译出问题时就说清楚。
+     * <p>两类问题的严重性不同，所以处理不同：
+     * <ul>
+     *   <li><b>{@code @Inject} + {@code @Symbol} 混用 → 直接失败</b>：容器必崩，没有第二次机会；</li>
+     *   <li><b>jar 比源码旧 → 只告警</b>：{@code mvn verify} 的顺序是 {@code test → package}，
+     *       测试跑在打包之前 —— 在测试里把它判红，**每一次正常开发都会被自己拦住**。
+     *       真正的闸门在启动时（{@link com.jujin.agent.app.BuildFreshness#enforce}）：
+     *       跑旧包直接起不来。这里是提前提醒，不是拦截。</li>
+     * </ul>
      */
     @Test
-    void noParameterMixesInjectAndSymbol() throws Exception {
+    void noStaticAssemblyProblems() throws Exception {
         var root = repoRoot();
+        var injectSymbol = injectSymbolMisuse(root);
+        // 必须**指定具体产物**：测试 JVM 自己的 code source 是 target/classes，
+        // 拿它去查永远"不是 jar"，等于没查（第一版就是这个问题）
+        var appJar = root.resolve("jujin-agent-app/target/jujin-agent.jar");
+        var hasJar = java.nio.file.Files.isRegularFile(appJar);
+        var freshness = hasJar
+            ? com.jujin.agent.app.BuildFreshness.check(appJar)
+            : new com.jujin.agent.app.BuildFreshness.Result(false, null, java.util.List.of());
+
+        // 报告块：即使全绿也打出来，让人知道这次扫了什么
+        var report = new StringBuilder("\n=== 装配静态检查 ===\n");
+        report.append("  @Inject/@Symbol 混用: ")
+            .append(injectSymbol.isEmpty() ? "无" : injectSymbol.size() + " 处").append('\n');
+        report.append("  jar 新鲜度: ")
+            .append(!hasJar ? "未检查（还没有产物，本次构建会生成）"
+                : !freshness.checked() ? "未检查（jar 不在源码树里）"
+                : freshness.fresh() ? "与源码一致"
+                : "比源码旧（" + freshness.newer().size() + " 个文件更新）")
+            .append('\n');
+        System.out.print(report);
+
+        assertTrue(injectSymbol.isEmpty(),
+            "同一参数上同时写了 @Inject 与 @Symbol —— 容器会拒绝启动"
+                + "（Cannot combine service injection and @Symbol）：\n  "
+                + String.join("\n  ", injectSymbol));
+
+        // 只是提醒：这里判红会让每次"改完源码跑 verify"都失败（那时还没打包）
+        if (freshness.checked() && !freshness.fresh()) {
+            System.out.println("  ⚠ 启动守卫会拦下这个 jar：先 mvn -pl jujin-agent-app -am package"
+                + "（本次 verify 末尾会重新打包，忽略这条即可）");
+        }
+    }
+
+    /** 同一参数上又 {@code @Inject} 又 {@code @Symbol} 的位置。 */
+    private static java.util.List<String> injectSymbolMisuse(java.nio.file.Path root) throws Exception {
         var bad = new java.util.ArrayList<String>();
         try (var paths = java.nio.file.Files.walk(root)) {
             for (var p : paths.filter(f -> f.toString().endsWith(".java"))
@@ -124,10 +164,7 @@ class ContainerWiringTest {
                 }
             }
         }
-        assertTrue(bad.isEmpty(),
-            "同一参数上同时写了 @Inject 与 @Symbol —— 容器会拒绝启动"
-                + "（Cannot combine service injection and @Symbol）：\n  "
-                + String.join("\n  ", bad));
+        return bad;
     }
 
     private static final java.util.regex.Pattern INJECT =
