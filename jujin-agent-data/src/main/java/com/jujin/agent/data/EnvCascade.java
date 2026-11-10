@@ -15,18 +15,52 @@ package com.jujin.agent.data;
  */
 public final class EnvCascade {
 
-    private EnvCascade() {}
+    /**
+     * 值来自哪一级 —— **和 {@link #resolve} 是同一份顺序**（同一个方法算出来，
+     * 所以两者不会漂移）。
+     *
+     * <p>为什么要暴露它：配置优先级的坑只有一种形态，"我改的这一层没生效、
+     * 实际是另一层在答"。日志里没有来源时，这种坑只能靠翻代码猜。
+     */
+    public enum Layer {
+        /** {@code -Dkey=value}。 */
+        SYSPROP("-D 系统属性"),
+        /** 裸环境变量 {@code key}。 */
+        ENV("环境变量"),
+        /** {@code FREEWAY_key}。 */
+        FREEWAY_ENV("FREEWAY_ 环境变量");
+
+        private final String label;
+
+        Layer(String label) {
+            this.label = label;
+        }
+
+        /** 人读的层名（日志用）。 */
+        public String label() {
+            return label;
+        }
+    }
 
     /** 三级级联解析，全部未命中返回 null。 */
     public static String resolve(String key) {
+        var hit = hit(key);
+        return hit == null ? null : hit.value();
+    }
+
+    /** 解析 + 层名（日志/排查用）。未命中返回 null。 */
+    public static Hit hit(String key) {
         String v = System.getProperty(key);
-        if (v != null && !v.isBlank()) return v;
+        if (v != null && !v.isBlank()) return new Hit(v, Layer.SYSPROP);
         v = System.getenv(key);
-        if (v != null && !v.isBlank()) return v;
+        if (v != null && !v.isBlank()) return new Hit(v, Layer.ENV);
         v = System.getenv("FREEWAY_" + key);
-        if (v != null && !v.isBlank()) return v;
+        if (v != null && !v.isBlank()) return new Hit(v, Layer.FREEWAY_ENV);
         return null;
     }
+
+    /** 一次命中：值 + 来源层。 */
+    public record Hit(String value, Layer layer) { }
 
     /** 四级级联解析，未命中返回默认值。 */
     public static String resolve(String key, String def) {

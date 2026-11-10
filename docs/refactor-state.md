@@ -10,7 +10,7 @@
 | 项 | 值 |
 |---|---|
 | 模块数 | 8（`runtime / data / quant / analyst / abilities / harness / app / cli`） |
-| 测试 | **1128 个，`mvn -o verify` BUILD SUCCESS**（四道构建护栏） |
+| 测试 | **1136 个，`mvn -o verify` BUILD SUCCESS**（四道构建护栏） |
 | 架构断言 | `scripts/check-retired.sh`（退场符号 + 模块依赖方向）、`scripts/check-deps.sh`（pom 声明 ↔ 实际引用）、`scripts/check-packages.sh`（quant 包依赖 DAG）——都绑在 `verify` |
 | 成品 jar | `jujin-agent-app/target/jujin-agent.jar` 19.1 MB；TUI `jujin-agent-cli-0.1.12.jar` 1.7 MB |
 
@@ -694,6 +694,56 @@ JUL 配置在**类初始化**（第一次取 logger）时就已读完，于是�
 生效（同一进程、`ps -E` 确认环境变量在）。同一次实验里 `LLM_API_KEY=sk-fake` 也没能
 压过 `config.json` 里的真 key。现象确定，机制未查（疑在 framework 的 env provider 与
 `TIER_CONFIG_JSON(25)` 的优先级之间）。**要接本地模型/代理上游时请用 `-D` 或 config.json。**
+
+**配置优先级：命令行 > 环境变量 > 配置文件（2026-11-10）**
+
+起因是排查"`LLM_BASE_URL` 环境变量不生效"。结论：**不是 freeway 的 bug**，
+是 app 自己的补全层把顺序摆反了，外加白名单漏键。
+
+freeway 侧是按设计做的（`SymbolProvider` javadoc：
+"Environment variables reach the chain only through the declared prefix mapping —
+there is no raw-env fallback tier"）。默认前缀 `FREEWAY_`，且 `ConfigCascade.convertEnvKey`
+会小写 + `_`→`.`，所以 `LLM_BASE_URL` 根本进不了 env 层，`FREEWAY_LLM_BASE_URL`
+也会变成 `freeway.llm.base.url`，对不上符号名。
+
+jujin-agent 的补全层本来是为了补这个缺口，但：
+
+| 缺陷 | 后果 |
+|---|---|
+| `TIER_KEY_COMPLETION = 28`，排在 `TIER_CONFIG_JSON(25)` **之后** | **配置文件压过环境变量** —— 反了。运维改 env 不生效，且无任何提示 |
+| 靠 `if (json.containsKey(key)) continue` 手动保证文件优先 | 与新顺序相反；顺序该由 order 决定，不该由一行短路决定 |
+| 白名单只有 `LLM_API_KEY`/`INFOWAY_API_KEY`/`NOTIFY_WEBHOOK_URL` | `LLM_BASE_URL`/`LLM_FAST_MODEL`/`LLM_DEEP_MODEL`/`LLM_BACKUP_URL` 静默丢弃 |
+| 同一个键两套答案 | `ConfigBootstrap.resolve` 是 env 赢，`AgentConfigLoader` 是文件赢 —— 谁先被问谁说了算 |
+
+改法（全部对齐通行惯例 —— Spring Boot / git / AWS CLI / pip 同一顺序）：
+
+- `TIER_KEY_COMPLETION: 28 → 12`（夹在框架 `TIER_ENV(10)` 与所有文件层之间）
+- 删掉 `containsKey` 短路，先后由 order 决定
+- 白名单 → **前缀** `LLM_` / `INFOWAY_`，另显式保留 `NOTIFY_WEBHOOK_URL`
+  （历史支持，按前缀收会丢）；候选键集合取「已声明的 ∪ env 里设了的 ∪ `-D` 里设了的」
+  —— 否则新加一个还没被代码声明的 `LLM_XXX` 会再次静默失效
+- **来源日志**：启动时对上述键打 `[config] LLM_API_KEY ← 环境变量`（只打键名与层名，绝不打值）。
+  `EnvCascade` 新增 `hit()` 返回「值 + 层」，层名与 `resolve` 同源，不会漂移
+
+真机四组（`user.home` 指向临时目录，config.json 里放一个假 key）：
+
+| 配置 | 实际生效层 |
+|---|---|
+| 只有 `config.json` | `config.json` |
+| + `LLM_API_KEY` 环境变量 | `环境变量` |
+| + 再加 `-DLLM_API_KEY` | `-D 系统属性` |
+| 只有 `LLM_BASE_URL` 环境变量（假上游验证） | 请求真的打到了假上游 —— 这条在修之前是打不通的 |
+
+验证：`AgentConfigLoaderTest` +4 例（env 赢文件 / 文件兜底 / 前缀规则 / 顺序夹在 env 与
+文件之间）、`EnvCascadeTest` 4 例（顺序 / 层名 / 空串不算命中 / resolve 与 hit 一致）。
+反向验证：把 order 调回 28 并恢复短路 → 2 红。
+
+**行为变更（已确认，2026-11-10）**：`config.json` 和环境变量都有值时，现在 **env 赢**
+（此前是文件赢）。方向按惯例保留，不做"文件优先"的局部例外 —— 需要换掉某台机器的
+某个值时，正确做法是改那台机器的环境变量（或 `-D`），而不是指望文件压过它。
+
+**注意**：`FREEWAY_LLM_BASE_URL` 这类带前缀的写法仍对不上（归一化会变成
+`freeway.llm.base.url`）；补全层做了一层别名桥，把两种拼法都试过，所以它能用了。
 
 **下一步候选（按价值）**
 1. ~~会话跨轮记忆~~ ✅ 已完成（见下）；上下文压缩仍待做
