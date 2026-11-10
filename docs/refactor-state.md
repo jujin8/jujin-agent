@@ -1097,6 +1097,30 @@ PM 每轮报的 confidence 是**自评**：0.8 那些判断实际只对五成，
 `GET /api/pm/momentum?source=backtest` 能按 PM 视角读出来，默认 `source=diagnosis` 里
 看不到回测行（隔离成立）。
 
+**跨年回测实测（2024-01-02 ~ 2025-09-01，momentum，5 只票）**：404 个交易日、
+落库 **60 条**、回填 **57 条**。但**校准曲线跑不出来** —— 见下。
+
+### 一个必须记住的结论：回测样本**不能**喂置信度校准
+
+跑完才发现：`ConfidenceCalibrator` 需要每条的**自评置信度**，而回测决策的 `confidence`
+是 null（策略规则没有自评，这是当初刻意的设计——把策略分数当"LLM 的自评"混进同一条曲线，
+得到的数字既不能解释也不能用）。所以接口如实返回：
+
+```
+校准: 还没有可校准的判断（未回填或全是 HOLD）  applicable=false
+可靠性表: []
+样本外: 训练段只有 34 条，不足以校准，样本外验证不成立
+```
+
+现在能算的只有**方向胜率**（不需要置信度）：57 条方向样本命中 21 条 = **36.8%**；
+BUY 38 条平均 -0.24%（12 条正收益）、SELL 19 条平均 +0.48%（9 条负收益）。
+这是**策略**的成绩，不是"置信度准不准"。
+
+**要做可靠性曲线，缺的一环是**：把策略分数（`ScoringSignalProvider` 的 Top-N 综合分）
+按标的透传到 `decision_ledger.confidence`（`source='backtest'`）。要动 `Order.Enter`
+加字段 → 四个策略的构造点都要跟；或让 `BacktestEventSink.onOrderExecuted` 带上当日的
+分数映射。**没做，因为它是另一件事，且不能靠造假数据糊过去。**
+
 **迁移的坑**：V601 是 `ALTER TABLE ADD COLUMN`，不幂等。正常升级路径没问题（迁移器按版本登记），
 但"迁移账本丢了、表还在"的坏态会撞 duplicate column —— 已在迁移文件里注明是库损坏态、
 需手工补登。`AccountSchemaMigrationTest` 也改成更faithful的模拟（只回退 V601 那条，
