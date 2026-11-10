@@ -10,7 +10,7 @@
 | 项 | 值 |
 |---|---|
 | 模块数 | 8（`runtime / data / quant / analyst / abilities / harness / app / cli`） |
-| 测试 | **1230 个，`mvn -o verify` BUILD SUCCESS**（四道构建护栏 + 上下文压缩离线评测 + 启动守卫） |
+| 测试 | **1241 个，`mvn -o verify` BUILD SUCCESS**（四道构建护栏 + 上下文压缩离线评测 + 启动守卫） |
 | 架构断言 | `scripts/check-retired.sh`（退场符号 + 模块依赖方向）、`scripts/check-deps.sh`（pom 声明 ↔ 实际引用）、`scripts/check-packages.sh`（quant 包依赖 DAG）——都绑在 `verify` |
 | 成品 jar | `jujin-agent-app/target/jujin-agent.jar` 19.1 MB；TUI `jujin-agent-cli-0.1.12.jar` 1.7 MB |
 
@@ -994,6 +994,41 @@ DI 混用**直接失败**（容器必崩）；jar 陈旧**只告警**（verify �
 "中文宽度下表格列对齐（比较**显示列号**而不是 char index）"、"整行不超终端宽度"。
 真机（tmux + `TERM=xterm-256color`）：表格列对齐、代码块保留缩进且 `**` 不被当加粗、
 引用显示为 `│`、列表续行缩进正确。
+
+**PM 档案：身份 + 判断史（最小版，2026-11-10）**
+
+背景：用户提出"把 PM 伙伴化"。对照 cindy 的伙伴设计（Profile/SOUL + canonical 时间线 +
+可压缩上下文，且"压缩/重建/换模型都不改身份"）后判断：**只借聚合，不借交互主体**。
+
+理由：PM 需要的是**可校准**，不是**可信人格**——人格连续会让模型为了不打脸而坚持错判；
+而 cindy 伙伴的群聊/自主轮/IM 绑定对投顾是危险的默认值。同理也**不**做 subagent 化：
+PM 自己调工具会重复取数、时延翻倍、不可复现，还会打掉 `CompletenessGate`
+"PM 拿到全部声明输入"这个前提。
+
+素材本来就在，只是散装：`InvestStyleProfile`（javadoc 写着 "the agent's soul"）、
+`DiagnosisMemory`、`decision_ledger`。缺的是"这位 PM 说过什么、后来怎样"的**视角**。
+
+- `DecisionHistoryPort`（新端口）：决策账本的**读**侧。与 `AttributionPort` 分开 ——
+  后者明确只暴露写（"分析师路径没有读账本的需要"），现在需要读的是另一个消费者
+- `PmProfile`（analyst）：风格档案 + 时间线 + 统计。四个风格天然是四个 PM，各一条时间线
+- `GET /api/pm/{style}`：档案（label/patron/coreBelief/风险/口吻）+ 判断史 + 统计 + **口径说明**
+
+**口径写死在 PmProfile 里**（这是"准不准"的数字，散到展示端各算各的就完了）：
+未回填的不进胜率（诊断当天不可能知道未来收益，把 null 当 0 会把近期判断算成零收益）；
+胜率按方向算（看跌要跌了才算对；HOLD 无可证伪方向不计入）；方向样本 <10 条不给百分比
+（3 次全对就是 100%，比没有更有害）。口径说明随 JSON 一起返回。
+
+**真机看"像不像履历"**：往临时账户库塞 12 条真实形状的决策（9 条已回填），
+`GET /api/pm/value` 输出：档案「价值逆向 / 查理·芒格·李录·段永平」+ 判断史按日期倒序
+（`2026-11-03 600519 BUY 仓位25% 置信0.79 T+5 +2.84%`）+ 人话总结
+"12 次判断，已回填 9 次；方向样本只有 7 条（低于 10 条不给胜率——几次全对不等于能打）"。
+**读起来确实像履历**：能看到"它一贯买什么、买了之后怎样、什么时候改主意"。
+
+验证：`PmProfileTest` 7 例（口径）、`PmRoutesTest` 4 例（契约：未回填必须 null、
+样本不足不给胜率、口径随数据返回、未知风格退回默认）。反向验证：把未回填当 0 算 → 1 红。
+启动守卫顺便抓到一次真实错误：`PmProfile` 没绑定时容器起不来（`MissingBindingException`）。
+
+**未做**：让 PM 成为可对话主体、自主取数、多 PM 协作；`byMonth` 分组已写但接口未用（留给 UI）。
 
 **明确不学**：Goal 六态/预算/校验器（我们是单轮问答）、多方言层（只接 OpenAI 兼容）、
 MountSource/LSP/workspace/ACP（与股票分析无关）。

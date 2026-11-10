@@ -217,6 +217,9 @@
     "/api/playbook/{id}/verify": {
       "post": {"operationId": "Verify", "responses": {"200": {"description": "OK"}}, "x-handler": "Verify"}
     },
+    "/api/pm/{style}": {
+      "get": {"operationId": "Dossier", "responses": {"200": {"description": "OK"}}, "x-handler": "Dossier"}
+    },
     "/api/portfolio": {
       "get": {"operationId": "PortfolioStateRoute", "responses": {"200": {"description": "OK"}}, "x-handler": "PortfolioStateRoute"}
     },

@@ -89,6 +89,9 @@ final class StorageWiring {
         // 归因埋点：node_attribution / decision_ledger（DAG 拦截器与诊断落库写）
         b.bind(com.jujin.agent.data.db.AttributionStore.class)
             .to(com.jujin.agent.data.db.AttributionStore.class);
+        // 决策账本的**读**端口（PM 履历）：同一个实现，另一个消费者 —— 写端口保持"只写"的契约
+        b.bind(com.jujin.agent.data.port.DecisionHistoryPort.class)
+            .to(com.jujin.agent.data.db.AttributionStore.class);
         b.bind(com.jujin.agent.data.port.AttributionPort.class)
             .to(c -> c.get(com.jujin.agent.data.db.AttributionStore.class));
         // 账户目录先于依赖它的 store 注册（WatchlistStore 注入 AccountStore 定数据分区）

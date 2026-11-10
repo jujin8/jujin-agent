@@ -9,7 +9,7 @@ import com.jujin.freeway.ioc.ModuleEx;
 import com.jujin.freeway.ioc.extension.Contribution;
 
 /**
- * 统一 HTTP 层 — 全仓唯一的 Route 注册点（120 条端点 / 116 个 handler 类）。
+ * 统一 HTTP 层 — 全仓唯一的 Route 注册点（121 条端点 / 117 个 handler 类）。
  *
  * <p>数字不再写"约"：这类注释一旦漂移就没人信，而不写准数又等于没写。
  * 改动路由时请同步这里（{@code Route.get/post/put/delete(} 的出现次数即条数）。
@@ -199,6 +199,8 @@ public final class HttpModule implements ModuleEx {
         // 会话与能力清单 —— **不依赖 LLM**：读事件流、读能力目录、发控制信号都不调模型。
         // 放进 addLlm 会让"未配 key 时连历史都看不到"，也让启动断言失真。
         r.add(Route.get("/api/sessions", SessionHandlers.ListSessions.class));
+        // 一个 PM 的履历：身份（风格人设）+ 判断史（decision_ledger 的时间线视角）
+        r.add(Route.get("/api/pm/{style}", PmHandlers.Dossier.class));
         r.add(Route.get("/api/sessions/{id}/events", SessionHandlers.Events.class));
         r.add(Route.post("/api/sessions/{id}/interrupt", SessionHandlers.Interrupt.class));
         r.add(Route.post("/api/sessions/{id}/continue", SessionHandlers.ContinueQueue.class));

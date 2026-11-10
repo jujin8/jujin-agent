@@ -12,6 +12,9 @@ import com.jujin.freeway.ioc.Binder;
 final class AgentWiring {
 
     void bind(Binder b) {
+        // PM 档案：身份（InvestStyleProfile）+ 判断史（decision_ledger）的聚合
+        b.bind(com.jujin.agent.analyst.profile.PmProfile.class)
+            .to(com.jujin.agent.analyst.profile.PmProfile.class);
         // 跨轮摘要：用快档模型；失败返回 null → TurnRunner 保留旧摘要并降级为丢旧
         b.bind(com.jujin.agent.runtime.DigestSupport.class)
             .to(com.jujin.agent.analyst.runtime.LlmDigestWriter.class);

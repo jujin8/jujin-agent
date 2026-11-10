@@ -1,0 +1,43 @@
+package com.jujin.agent.data.port;
+
+import java.time.Instant;
+import java.time.LocalDate;
+import java.util.List;
+
+/**
+ * 决策账本的**读**端口 —— "这位 PM 说过什么，后来怎样"。
+ *
+ * <p>为什么和 {@link AttributionPort} 分开：那个端口明确只暴露写（"分析师路径没有读账本的需要"）。
+ * 现在需要读的**不是分析师**，而是"以某个 PM 的视角回看自己的判断史"—— 一个新的消费者，
+ * 给它自己的端口，比往写端口上挂读方法干净。
+ *
+ * <p>回填字段（{@code retAtHorizon} 等）可能是空的：诊断当天不可能知道未来收益，
+ * 回填由 {@code LedgerBackfill} 事后做。**空表示"还不到回填时机"，不表示"没赚钱"** ——
+ * 调用方必须区分这两种情况，否则统计会把未回填的当成 0。
+ */
+public interface DecisionHistoryPort {
+
+    /**
+     * 一条决策 + 它的回填结果。
+     *
+     * @param retAtHorizon T+N 收益（null = 未回填）
+     * @param mae          区间最大不利偏移（null = 未回填）
+     */
+    record DecisionRecord(LocalDate asOf, String market, String ticker, String style,
+                          String strategy, String decision, int position, Double confidence,
+                          Integer horizonDays, Double retAtHorizon, Double excessAtHorizon,
+                          Double mae, Instant backfilledAt) {
+
+        public boolean backfilled() {
+            return backfilledAt != null && retAtHorizon != null;
+        }
+    }
+
+    /**
+     * 最近的决策，按日期倒序。
+     *
+     * @param style 风格 id（null/空 = 不过滤 —— 看"全部"时不该假装只看一种风格）
+     * @param limit 最多几条（&lt;=0 用默认 50）
+     */
+    List<DecisionRecord> recentDecisions(String accountId, String style, int limit);
+}

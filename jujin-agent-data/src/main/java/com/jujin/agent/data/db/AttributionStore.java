@@ -32,7 +32,8 @@ import java.util.Map;
  * <p><b>回填字段先留空是刻意的</b>：诊断当天不可能知道未来收益。表结构与写入
  * 在 Phase 1 就位，Phase 3 只补回填任务，避免那时再改表（0.x 不承诺回滚）。
  */
-public final class AttributionStore implements com.jujin.agent.data.port.AttributionPort {
+public final class AttributionStore implements com.jujin.agent.data.port.AttributionPort,
+    com.jujin.agent.data.port.DecisionHistoryPort {
 
     private static final Logger LOG = LoggerFactory.getLogger(AttributionStore.class);
 
@@ -356,6 +357,49 @@ public final class AttributionStore implements com.jujin.agent.data.port.Attribu
     // ═══════════════════════════════════════════════════════════
     // decision_ledger —— 决策账本
     // ═══════════════════════════════════════════════════════════
+
+    /**
+     * 最近的决策（含回填结果），按日期倒序。
+     *
+     * <p>回填字段**原样透出 null**：未回填 ≠ 收益 0。统计侧必须分开算，
+     * 否则"刚下的判断"会被当成"零收益"拉低平均。
+     */
+    @Override
+    public java.util.List<com.jujin.agent.data.port.DecisionHistoryPort.DecisionRecord>
+            recentDecisions(String accountId, String style, int limit) {
+        requireAccount(accountId);
+        int cap = limit <= 0 ? 50 : Math.min(limit, 500);
+        var out = new java.util.ArrayList<
+            com.jujin.agent.data.port.DecisionHistoryPort.DecisionRecord>();
+        try {
+            var db = db(accountId);
+            var q = (style == null || style.isBlank())
+                ? db.query("SELECT * FROM decision_ledger WHERE account_id = :a"
+                    + " ORDER BY as_of DESC, ticker ASC LIMIT " + cap).param("a", accountId)
+                : db.query("SELECT * FROM decision_ledger WHERE account_id = :a AND style = :s"
+                    + " ORDER BY as_of DESC, ticker ASC LIMIT " + cap)
+                    .param("a", accountId).param("s", style);
+            for (var r : q.list(com.jujin.freeway.db.Row.class)) {
+                out.add(new com.jujin.agent.data.port.DecisionHistoryPort.DecisionRecord(
+                    java.time.LocalDate.parse(String.valueOf(r.raw("as_of"))),
+                    str(r.raw("market")), str(r.raw("ticker")), str(r.raw("style")),
+                    str(r.raw("strategy")), str(r.raw("decision")),
+                    r.raw("position") == null ? 0 : ((Number) r.raw("position")).intValue(),
+                    r.raw("confidence") == null ? null : ((Number) r.raw("confidence")).doubleValue(),
+                    r.raw("horizon_days") == null ? null : ((Number) r.raw("horizon_days")).intValue(),
+                    r.raw("ret_at_horizon") == null ? null
+                        : ((Number) r.raw("ret_at_horizon")).doubleValue(),
+                    r.raw("excess_at_horizon") == null ? null
+                        : ((Number) r.raw("excess_at_horizon")).doubleValue(),
+                    r.raw("mae") == null ? null : ((Number) r.raw("mae")).doubleValue(),
+                    r.raw("backfilled_at") == null ? null
+                        : java.time.Instant.parse(String.valueOf(r.raw("backfilled_at")))));
+            }
+        } catch (RuntimeException e) {
+            LOG.warn("读取决策账本失败 account={} style={}: {}", accountId, style, e.getMessage());
+        }
+        return java.util.List.copyOf(out);
+    }
 
     /** 一条决策（诊断落库时写入；收益字段当天为空，Phase 3 回填）。 */
     
