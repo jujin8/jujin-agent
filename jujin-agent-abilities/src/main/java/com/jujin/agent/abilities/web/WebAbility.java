@@ -76,8 +76,8 @@ public void registerInto(ToolRegistry reg) {
             @Override public Map<String, Object> parametersSchema() {
                 return Map.of("type", "object", "properties", Map.of(
                     "url", Map.of("type", "string", "description", "完整 URL（与 site 二选一）"),
-                    "site", Map.of("type", "string", "description",
-                        "站点 id（与 url 二选一）：" + String.join(" / ", sites.ids())),
+                    "siteId", Map.of("type", "string", "description",
+                        "站点配方 id（与 url 二选一；**不是域名**）：" + String.join(" / ", sites.ids())),
                     "params", Map.of("type", "object", "description",
                         "站点参数，如 {\"q\":\"央行降准\"} —— 参数名按站点定，写错会直接报错"),
                     "timeoutSec", Map.of("type", "integer", "description", "超时秒数（可选，默认 30，上限 120）")),
@@ -86,12 +86,16 @@ public void registerInto(ToolRegistry reg) {
             @Override public String invoke(Map<String, Object> args) {
                 int timeoutSec = args.get("timeoutSec") instanceof Number n ? n.intValue() : 30;
                 String url;
-                if (args.get("site") != null) {
-                    String siteId = String.valueOf(args.get("site")).trim();
+                if (args.get("siteId") != null) {
+                    String siteId = String.valueOf(args.get("siteId")).trim();
                     var spec = sites.find(siteId).orElse(null);
                     if (spec == null) {
-                        return "未知站点：" + siteId + "（可用：" + String.join(" / ", sites.ids())
-                            + "）。也可以直接用 url 参数抓已知页面。";
+                        // 站点没配方不等于没路走：退化成 cindy 式的两条常规路径。
+                        // 模板只是"省一步"的糖，不该成为阻塞。
+                        return "没有站点配方：" + siteId + "（可用：" + String.join(" / ", sites.ids())
+                            + "）。两条常规路径：" +
+                            "① 已知页面地址 → 直接传 url；" +
+                            "② 只知道站点和关键词 → 先 web_search（site=\"" + siteId + "\"）拿到链接，再对返回的 url 调本工具。";
                     }
                     var params = new java.util.LinkedHashMap<String, String>();
                     if (args.get("params") instanceof Map<?, ?> m) {
@@ -207,7 +211,8 @@ public void registerInto(ToolRegistry reg) {
                     "query", Map.of("type", "string", "description", "查询词"),
                     "limit", Map.of("type", "integer", "description", "结果数（可选，默认 8，上限 20）"),
                     "site", Map.of("type", "string", "description",
-                        "限定域名（可选），如 gov.cn / eastmoney.com —— 只要该站的结果")),
+                        "限定**域名**（可选，如 gov.cn / eastmoney.com）—— 只要该站的结果。"
+                            + "注意：这里是域名，不是 web_fetch 的站点配方 id")),
                     "required", List.of("query"));
             }
             @Override public String invoke(Map<String, Object> args) {

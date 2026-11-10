@@ -10,7 +10,7 @@
 | 项 | 值 |
 |---|---|
 | 模块数 | 13（`runtime / storage / indicators / session / content / account / market / quant / assess / abilities / harness / app / cli`） |
-| 测试 | **1288 个，`mvn -o -DskipFrontend=true verify` BUILD SUCCESS**（五道构建护栏 + 上下文压缩离线评测 + 启动守卫） |
+| 测试 | **1289 个，`mvn -o -DskipFrontend=true verify` BUILD SUCCESS**（五道构建护栏 + 上下文压缩离线评测 + 启动守卫） |
 | 架构断言 | `scripts/check-retired.sh`（退场符号 + 模块依赖方向）、`scripts/check-deps.sh`（pom 声明 ↔ 实际引用）、`scripts/check-packages.sh`（quant 包依赖 DAG + 端口化债务棘轮）、`scripts/check-cycles.sh`（包级互相 import）、`scripts/check-unused-deps.sh`（外部依赖声明了却不用）——都绑在 `verify`；**各自的误报边界见下文「五道守卫」** |
 | 成品 jar | `jujin-agent-app/target/jujin-agent.jar` 16.0 MB；TUI `jujin-agent-cli-0.1.12.jar` 1.7 MB |
 
@@ -1992,6 +1992,17 @@ Maven 直接拒建（reactor cyclic reference）。这不是靠"再拆一个包"
 第二条尤其重要：少了参数时 404 反而是好事（模型会换 URL），200 的空页会被读成
 "这个站没有这条信息"。**新校验上线当场抓到了我自己的内置样例错误**
 （eastmoney 声明了 `page` 却没有对应占位）。
+
+**没有配方 ≠ 没路走**：站点表只是"省一步"的糖。工具面因此明确成三条路，前两条与 cindy 完全一致：
+
+| 意图 | 用法 | 有没有配方 |
+|---|---|---|
+| 已知页面地址 | `web_fetch(url)` | 不需要 |
+| 只知道站点 + 关键词 | 先 `web_search(site="eastmoney.com")` 拿链接，再 `web_fetch(url)` | 不需要（`site` 是**域名**，拼成 `site:` 运算符） |
+| 常用站点的高频查询 | `web_fetch(siteId="eastmoney", params={q:...})` | 需要 |
+
+为此把两个工具的 `site` 语义拆开并改名：**`web_search.site` = 域名**（cindy 的 query 驱动），
+**`web_fetch.siteId` = 配方 id**。同名不同义是最容易被模型用错的地方——它会拿域名去查配方表。
 
 **站点表改为配置驱动**（`SiteRegistry`）：读 `~/.jujin-agent/config.json` 的
 `websearch.sites`，同 id 覆盖内置、新 id 追加；单条写坏只忽略那一条并 WARN，

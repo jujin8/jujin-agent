@@ -36,6 +36,14 @@ class WebSearchTest {
         assertTrue(r.note().contains("bogus"), r.note());
     }
 
+    /** site 是**域名**，拼成 site: 运算符交给 provider —— 与 cindy 的 query 驱动一致。 */
+    @Test
+    void siteBecomesSearchOperator_notARegistryId() {
+        assertEquals("央行降准 site:gov.cn", SearchQuery.of("央行降准", 5, "gov.cn").effectiveTerm());
+        assertEquals("央行降准", SearchQuery.of("央行降准", 5, null).effectiveTerm());
+        assertNull(SearchQuery.of("x", 5, "").site(), "空串等同于不限站点");
+    }
+
     /** provider 抛异常也不能让工具炸：工具层只返回文本。 */
     @Test
     void providerThrowing_isCaught() {
