@@ -5,7 +5,7 @@ import com.jujin.agent.assess.core.DiagnosisFreshness;
 import com.jujin.agent.assess.store.DiagnosisMemory;
 import com.jujin.agent.assess.store.DiagnosisStore;
 import com.jujin.agent.assess.core.InvestStyleProfile;
-import com.jujin.agent.data.store.TopicDataResolver;
+import com.jujin.agent.market.store.TopicDataResolver;
 import com.jujin.agent.quant.contract.*;
 import com.jujin.agent.quant.factor.FactorEngine;
 import com.jujin.agent.quant.factor.SectorHeatService;

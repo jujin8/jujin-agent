@@ -3,7 +3,7 @@ package com.jujin.agent.quant.factor;
 import com.jujin.agent.storage.KLineBar;
 import com.jujin.agent.storage.Market;
 import com.jujin.agent.storage.StockIdentity;
-import com.jujin.agent.data.service.FundamentalsRefreshService;
+import com.jujin.agent.market.service.FundamentalsRefreshService;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;

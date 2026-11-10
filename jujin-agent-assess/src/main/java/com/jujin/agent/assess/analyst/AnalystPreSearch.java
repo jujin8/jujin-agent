@@ -5,7 +5,7 @@ import com.jujin.agent.assess.core.InvestStyleProfile;
 import com.jujin.agent.assess.llm.LlmClient;
 import com.jujin.agent.storage.Market;
 import com.jujin.agent.assess.core.SearchRouter;
-import com.jujin.agent.data.store.DataSession;
+import com.jujin.agent.market.store.DataSession;
 import com.jujin.freeway.commons.json.JsonObject;
 
 import java.time.LocalDate;

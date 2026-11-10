@@ -10,9 +10,9 @@ import com.jujin.agent.storage.Market;
 import com.jujin.agent.assess.core.SearchRouter;
 import com.jujin.agent.storage.model.DataItem;
 import com.jujin.agent.storage.model.DataTopic;
-import com.jujin.agent.data.spi.DataSpec;
-import com.jujin.agent.data.store.DataSession;
-import com.jujin.agent.data.store.TopicDataResolver;
+import com.jujin.agent.market.spi.DataSpec;
+import com.jujin.agent.market.store.DataSession;
+import com.jujin.agent.market.store.TopicDataResolver;
 import com.jujin.freeway.flow.FlowContext;
 import com.jujin.freeway.ioc.annotation.Inject;
 

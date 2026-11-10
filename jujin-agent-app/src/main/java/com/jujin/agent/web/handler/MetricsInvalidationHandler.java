@@ -1,6 +1,6 @@
 package com.jujin.agent.web.handler;
 
-import com.jujin.agent.data.account.AccountStore;
+import com.jujin.agent.market.account.AccountStore;
 import com.jujin.agent.storage.db.AttributionStore;
 import com.jujin.freeway.http.HttpContext;
 import com.jujin.freeway.http.route.RouteHandler;

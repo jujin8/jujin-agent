@@ -1,16 +1,16 @@
 package com.jujin.agent.web.handler;
 
 import com.jujin.agent.storage.*;
-import com.jujin.agent.data.collect.DataBackfillService;
-import com.jujin.agent.data.collect.DataCollector;
-import com.jujin.agent.data.health.DataReadinessChecker;
+import com.jujin.agent.market.collect.DataBackfillService;
+import com.jujin.agent.market.collect.DataCollector;
+import com.jujin.agent.market.health.DataReadinessChecker;
 import com.jujin.agent.storage.db.KlineStore;
 import com.jujin.agent.storage.db.SectorCache;
-import com.jujin.agent.data.collect.SectorCollector;
-import com.jujin.agent.data.service.FundamentalsRefreshService;
-import com.jujin.agent.data.derive.SectorAccelerationService;
-import com.jujin.agent.data.derive.SectorDerivedService;
-import com.jujin.agent.data.screener.MaGoldenCrossScreener;
+import com.jujin.agent.market.collect.SectorCollector;
+import com.jujin.agent.market.service.FundamentalsRefreshService;
+import com.jujin.agent.market.derive.SectorAccelerationService;
+import com.jujin.agent.market.derive.SectorDerivedService;
+import com.jujin.agent.market.screener.MaGoldenCrossScreener;
 import com.jujin.freeway.http.HttpContext;
 import com.jujin.freeway.http.route.RouteHandler;
 import com.jujin.freeway.ioc.annotation.Inject;
@@ -21,11 +21,11 @@ import java.util.*;
 import static com.jujin.agent.web.support.ApiSupport.dateParam;
 import static com.jujin.agent.web.support.ApiSupport.intParam;
 import static com.jujin.agent.web.support.ApiSupport.queryParam;
-import com.jujin.agent.data.client.BaiduKLineClient;
+import com.jujin.agent.market.client.BaiduKLineClient;
 import com.jujin.agent.storage.Market;
-import com.jujin.agent.data.service.QuoteService;
+import com.jujin.agent.market.service.QuoteService;
 import com.jujin.agent.storage.StoragePaths;
-import com.jujin.agent.data.account.WatchlistStore;
+import com.jujin.agent.market.account.WatchlistStore;
 
 /**
  * 行情域 HTTP handlers — 数据采集/统计/板块/回填/就绪等后台管理段

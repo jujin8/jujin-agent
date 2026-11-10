@@ -1,6 +1,6 @@
 package com.jujin.agent.assess.core;
 import com.jujin.agent.storage.Market;
-import com.jujin.agent.data.client.NewsClient;
+import com.jujin.agent.market.client.NewsClient;
 import com.jujin.agent.storage.model.NewsArticle;
 
 import org.slf4j.Logger;

@@ -3,7 +3,7 @@ package com.jujin.agent.analysis;
 import com.jujin.agent.assess.core.AiguQuantFactorSource;
 import com.jujin.agent.storage.Market;
 import com.jujin.agent.storage.StockIdentity;
-import com.jujin.agent.data.index.StockInfoIndex;
+import com.jujin.agent.market.index.StockInfoIndex;
 import com.jujin.agent.quant.factor.Factor;
 import com.jujin.agent.quant.factor.FactorEngine;
 import com.jujin.agent.quant.factor.StockFactors;

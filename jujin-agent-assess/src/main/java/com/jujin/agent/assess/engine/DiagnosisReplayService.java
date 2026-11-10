@@ -3,11 +3,11 @@ package com.jujin.agent.assess.engine;
 import com.jujin.agent.assess.core.DiagnosisResult;
 
 import com.jujin.agent.assess.core.DiagnosisResult.Decision;
-import com.jujin.agent.data.client.FundamentalsClient;
+import com.jujin.agent.market.client.FundamentalsClient;
 import com.jujin.agent.storage.StockIdentity;
 import com.jujin.agent.storage.KLineBar;
 import com.jujin.agent.storage.Market;
-import com.jujin.agent.data.client.NewsClient;
+import com.jujin.agent.market.client.NewsClient;
 import com.jujin.agent.storage.port.FundamentalStorePort;
 import com.jujin.agent.storage.port.KlineReadPort;
 import com.jujin.agent.storage.port.NewsPort;

@@ -1,12 +1,12 @@
 package com.jujin.agent.abilities.support.briefing;
 
-import com.jujin.agent.data.client.GlobalQuote;
+import com.jujin.agent.market.client.GlobalQuote;
 import com.jujin.agent.storage.Market;
 import com.jujin.agent.storage.StoragePaths;
-import com.jujin.agent.data.client.TencentQuoteClient;
+import com.jujin.agent.market.client.TencentQuoteClient;
 import com.jujin.agent.storage.db.PayloadStore;
 import com.jujin.agent.storage.db.QuoteBars;
-import com.jujin.agent.data.account.WatchlistStore;
+import com.jujin.agent.market.account.WatchlistStore;
 import com.jujin.freeway.db.Database;
 import com.jujin.freeway.ioc.annotation.Inject;
 import org.slf4j.Logger;
@@ -56,12 +56,12 @@ public final class DailyBriefing {
     private final WatchlistStore watchlist;
     private final com.jujin.agent.storage.db.PublicDatabases dbs;
     /** 公告在线来源（Cindy 也是现取东财/巨潮，不依赖本地库）。 */
-    private final com.jujin.agent.data.client.CninfoClient announcements;
+    private final com.jujin.agent.market.client.CninfoClient announcements;
 
     @Inject
     public DailyBriefing(QuoteBars bars, TencentQuoteClient quotes, PayloadStore payload,
                          WatchlistStore watchlist, com.jujin.agent.storage.db.PublicDatabases dbs,
-                         com.jujin.agent.data.client.CninfoClient announcements) {
+                         com.jujin.agent.market.client.CninfoClient announcements) {
         this.announcements = announcements;
         this.bars = bars;
         this.quotes = quotes;
@@ -109,7 +109,7 @@ public final class DailyBriefing {
      */
     private void appendIndexes(StringBuilder sb, LocalDate day) {
         var symbols = INDEXES.stream().map(ix -> ix[0]).toList();
-        java.util.Map<String, com.jujin.agent.data.client.GlobalQuote> quoteMap;
+        java.util.Map<String, com.jujin.agent.market.client.GlobalQuote> quoteMap;
         try {
             quoteMap = quotes.fetchBySymbols(symbols);
         } catch (RuntimeException e) {

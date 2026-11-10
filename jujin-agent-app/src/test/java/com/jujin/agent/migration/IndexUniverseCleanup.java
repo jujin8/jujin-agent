@@ -1,6 +1,6 @@
 package com.jujin.agent.migration;
 
-import com.jujin.agent.data.client.IndexCatalog;
+import com.jujin.agent.market.client.IndexCatalog;
 import com.jujin.agent.storage.StoragePaths;
 import com.jujin.agent.storage.db.MarketDailyStore;
 import com.jujin.agent.storage.port.SnapshotRow;

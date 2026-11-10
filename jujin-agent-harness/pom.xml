@@ -25,7 +25,7 @@
             <version>${project.version}</version></dependency>
         <dependency><groupId>com.jujin8.freeway</groupId><artifactId>jujin-agent-content</artifactId>
             <version>${project.version}</version><scope>test</scope></dependency>
-        <dependency><groupId>com.jujin8.freeway</groupId><artifactId>jujin-agent-data</artifactId>
+        <dependency><groupId>com.jujin8.freeway</groupId><artifactId>jujin-agent-market</artifactId>
             <version>${project.version}</version><scope>test</scope></dependency>
         <!-- 只有测试用（AbilityHierarchyTest 造 DiagnosisPort 替身）。
              主源码曾经把 AgentModel 强转成 analyst 的 LlmAgentModel 来开流式增量 ——

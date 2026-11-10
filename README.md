@@ -12,7 +12,7 @@ A 股 AI 量化 Agent 平台：行情数据采集 → 53 因子 × 5 策略评�
 | `jujin-agent-indicators` | 技术指标计算（MA/EMA/MACD/RSI/KDJ/BOLL + 技术面摘要）—— 纯计算零 IO，只依赖 storage |
 | `jujin-agent-content` | 外部内容与本地文档：抓取（含 SSRF 防护）/ 抽取（HTML、PDF）/ 文档与报告存档 / 本地检索。只依赖 storage |
 | `jujin-agent-session` | 会话事件流：seq 续接、三态、按账户分区落盘（只依赖 runtime + storage） |
-| `jujin-agent-data` | 数据域：行情获取与维护（SPI 适配器、直连客户端、衍生计算、采集编排、幂等写入） |
+| `jujin-agent-market` | 行情域：数据源 SPI 与适配器、直连客户端、采集编排、衍生计算、缓存与服务（原名 `data`） |
 | `jujin-agent-quant` | 回测域：选股 / 评分（五策略 momentum·value·garp·aigu·pullback）、回测引擎 |
 | `jujin-agent-assess` | 诊断域：LLM 诊断引擎（40 节点 DAG、7 分析师、多轮辩论、记忆 / 反思、置信度校准） |
 | `jujin-agent-abilities` | Agent 能力 / 工具：选股、组合、回测、报告、账本回填 |
@@ -20,7 +20,7 @@ A 股 AI 量化 Agent 平台：行情数据采集 → 53 因子 × 5 策略评�
 | `jujin-agent-app` | 应用壳：装配入口 + 统一 HTTP 层（`web/HttpModule`）+ 聊天 / 画像 / 调度 |
 | `jujin-agent-cli` | picocli CLI + TUI（纯 JDK HttpClient 访问后端） |
 
-依赖链：`runtime / storage / indicators → session / content / data → quant / assess → abilities → harness → app(umbrella)`；`cli` 只经 HTTP 访问后端。
+依赖链：`runtime / storage / indicators → session / content / market → quant / assess → abilities → harness → app(umbrella)`；`cli` 只经 HTTP 访问后端。
 
 ## 存储
 

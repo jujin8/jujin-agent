@@ -1,7 +1,7 @@
 package com.jujin.agent.quant.contract;
 
 import com.jujin.agent.storage.Market;
-import com.jujin.agent.data.index.StockInfoIndex;
+import com.jujin.agent.market.index.StockInfoIndex;
 
 import java.time.LocalDate;
 import com.jujin.agent.storage.model.KlinePeriod;

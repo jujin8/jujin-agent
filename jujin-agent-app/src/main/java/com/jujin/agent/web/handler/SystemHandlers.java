@@ -28,8 +28,8 @@ import java.util.Map;
 import static com.jujin.agent.web.support.ApiSupport.intParam;
 import static com.jujin.agent.web.support.ApiSupport.pathVar;
 import static com.jujin.agent.web.support.ApiSupport.queryParam;
-import com.jujin.agent.data.service.DataFeed;
-import com.jujin.agent.data.index.StockInfoIndex;
+import com.jujin.agent.market.service.DataFeed;
+import com.jujin.agent.market.index.StockInfoIndex;
 
 /**
  * System-level routes — status, DAG, diagnostics metadata, SSE event stream, scheduler.
@@ -242,10 +242,10 @@ public final class SystemHandlers {
     public static final class SchedulesHandler implements RouteHandler {
         private final com.jujin.agent.scheduler.ScheduleService service;
         private final com.jujin.agent.storage.db.ScheduleStore store;
-        private final com.jujin.agent.data.account.AccountStore accounts;
+        private final com.jujin.agent.market.account.AccountStore accounts;
         public SchedulesHandler(@Inject com.jujin.agent.scheduler.ScheduleService service,
                                 @Inject com.jujin.agent.storage.db.ScheduleStore store,
-                                @Inject com.jujin.agent.data.account.AccountStore accounts) {
+                                @Inject com.jujin.agent.market.account.AccountStore accounts) {
             this.service = service; this.store = store; this.accounts = accounts;
         }
         @Override public void handle(HttpContext ctx) throws Exception {
@@ -283,9 +283,9 @@ public final class SystemHandlers {
     /** 运行历史 —— `GET /api/schedules/{id}/runs`。 */
     public static final class ScheduleRunsHandler implements RouteHandler {
         private final com.jujin.agent.storage.db.ScheduleStore store;
-        private final com.jujin.agent.data.account.AccountStore accounts;
+        private final com.jujin.agent.market.account.AccountStore accounts;
         public ScheduleRunsHandler(@Inject com.jujin.agent.storage.db.ScheduleStore store,
-                                   @Inject com.jujin.agent.data.account.AccountStore accounts) {
+                                   @Inject com.jujin.agent.market.account.AccountStore accounts) {
             this.store = store; this.accounts = accounts;
         }
         @Override public void handle(HttpContext ctx) throws Exception {

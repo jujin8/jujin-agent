@@ -1,7 +1,7 @@
 package com.jujin.agent.quant.backtest;
 
 import com.jujin.agent.quant.contract.StrategyPlugin;
-import com.jujin.agent.data.index.StockInfoIndex;
+import com.jujin.agent.market.index.StockInfoIndex;
 import com.jujin.agent.quant.factor.FactorEngine;
 import com.jujin.agent.quant.factor.SectorHeatService;
 import com.jujin.freeway.ioc.annotation.Inject;

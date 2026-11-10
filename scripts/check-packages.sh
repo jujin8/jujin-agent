@@ -112,20 +112,38 @@ if [ -n "$assess_leaks" ]; then
 fi
 
 
-# ── ⑤ data 内部方向：稳定面不得反向依赖实现面 ─────────────────
-# port/model/spi 是 data 的契约面（quant/assess 只许看这些），
-# 它们一旦 import db/adapter/web，端口化就只剩一个说法。
-for pkg in port model spi; do
-    hits=$(grep -rn --include='*.java' \
-        -E 'import com\.jujin\.agent\.data\.(db|adapter|web)\.' \
-        "jujin-agent-storage/src/main/java/com/jujin/agent/storage/$pkg" 2>/dev/null \
+# ── ⑤ 契约面不得反向依赖实现面 ───────────────────────────────
+# port/model 是存储契约，spi 是数据源契约；它们一旦 import 实现包，"端口化"就只剩一个说法。
+#
+# 2026-11-10 修正：这条检查此前按 `com.jujin.agent.data.(db|adapter|web)` 匹配，
+# 而 storage 与 market 改名后**一处都匹配不到** —— 它静默通过了好几天。
+# 现在除了改正则，还断言"目录存在且非空"：一条永不执行的断言比没有断言更危险。
+check_face() { # $1=目录  $2=标签  $3=禁止的正则
+    local dir="$1" label="$2" forbidden="$3" n hits
+    if [ ! -d "$dir" ]; then
+        echo "❌ 契约面目录不存在: $dir —— 这条断言等于没跑"
+        fail=1; return
+    fi
+    n=$(find "$dir" -name '*.java' 2>/dev/null | wc -l | tr -d ' ')
+    if [ "$n" -eq 0 ]; then
+        echo "❌ 契约面目录为空: $dir —— 这条断言等于没跑"
+        fail=1; return
+    fi
+    hits=$(grep -rn --include='*.java' -E "$forbidden" "$dir" 2>/dev/null \
         | grep -vE ':[0-9]+: *\*' || true)
     if [ -n "$hits" ]; then
-        echo "❌ data.$pkg 依赖了实现包（契约面只许依赖契约面）："
+        echo "❌ $label 依赖了实现包（契约面只许依赖契约面）："
         echo "$hits" | sed 's/^/   /'
         fail=1
     fi
-done
+}
+
+check_face "jujin-agent-storage/src/main/java/com/jujin/agent/storage/port" "storage.port" \
+    'import com\.jujin\.agent\.(storage\.db|market\.|content\.)'
+check_face "jujin-agent-storage/src/main/java/com/jujin/agent/storage/model" "storage.model" \
+    'import com\.jujin\.agent\.(storage\.db|market\.|content\.)'
+check_face "jujin-agent-market/src/main/java/com/jujin/agent/market/spi" "market.spi" \
+    'import com\.jujin\.agent\.(storage\.db|market\.(adapter|client|collect|derive|service|store|wiring)\.)'
 
 # ── ⑥ 上层直连 data.db：只准存量，不准新增（端口化债务棘轮）──────
 # 现状：abilities 9 个文件、app 13 个文件直接注入 store —— 比 quant/assess 还松。

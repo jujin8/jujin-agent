@@ -20,12 +20,12 @@ import static com.jujin.agent.web.support.ApiSupport.marketParam;
 import static com.jujin.agent.web.support.ApiSupport.pathVar;
 import static com.jujin.agent.web.support.ApiSupport.queryParam;
 import static com.jujin.agent.web.support.AnalysisSerialization.Serialize.decode;
-import com.jujin.agent.data.service.DataFeed;
-import com.jujin.agent.data.client.FundamentalsClient;
+import com.jujin.agent.market.service.DataFeed;
+import com.jujin.agent.market.client.FundamentalsClient;
 import com.jujin.agent.storage.Market;
 import com.jujin.agent.storage.StockIdentity;
-import com.jujin.agent.data.client.TencentQuoteClient;
-import com.jujin.agent.data.account.WatchlistStore;
+import com.jujin.agent.market.client.TencentQuoteClient;
+import com.jujin.agent.market.account.WatchlistStore;
 
 /**
  * Operational routes for analysis-related monitoring and portfolio control.

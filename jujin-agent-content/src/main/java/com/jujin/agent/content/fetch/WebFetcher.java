@@ -20,7 +20,7 @@ import java.util.Locale;
 /**
  * 网页抓取 —— 把 URL 变成"能喂给模型的文本"。
  *
- * <p><b>为什么不用 {@link com.jujin.agent.data.client.HttpGateway}</b>：它把响应体按 UTF-8 解码成
+ * <p><b>为什么不用 {@link com.jujin.agent.market.client.HttpGateway}</b>：它把响应体按 UTF-8 解码成
  * {@code String}，而 A 股信息源大量是 **GBK/GB2312** —— 用 UTF-8 解会得到一串乱码，
  * 且**不报错**（这是最坏的失败形态：模型认真分析乱码）。本类因此直接读 {@code byte[]}
  * 再按 {@code Content-Type} 里的 charset 解码，并容忍非法/未知 charset 回落 UTF-8。

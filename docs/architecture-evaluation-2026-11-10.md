@@ -12,7 +12,7 @@
 |---|---|
 | 依赖单向、无环、有守卫、有反向验证 | 依赖图见 §1；五道守卫绑 `verify`；1271 个测试 |
 | `data` 已成 god module | 18.6k 行 / 121 文件 / 17 包，占全仓 24%；四类互不相干的变更理由 |
-| `data-storage` 拆了模块没拆命名空间 | 237 个模块外文件经 `com.jujin.agent.data.*` 引用它，工具与人都分不清归属 |
+| `data-storage` 拆了模块没拆命名空间 | 237 个模块外文件经 `com.jujin.agent.market.*` 引用它，工具与人都分不清归属 |
 | `runtime` 是 32 类平铺 | 与已治好的 `assess` 根包同一种病 |
 | 技术指标数学困在 `data` | `quant`/`assess` 为几个纯函数依赖整个采集层 |
 | 会话关注点三处分散 | 存储 `data.session` / 推送 `harness.session` / 协议 `runtime.SessionEventType` |
@@ -77,17 +77,17 @@ storage ──┴──> data ──> quant ──┐
 拆模块的收益是"编译边界 + 依赖可断言"。这次没拿到第二项：
 
 ```
-com.jujin.agent.data.db.*        → jujin-agent-storage
-com.jujin.agent.data.session.*   → jujin-agent-data      ← 同一个前缀，两个模块
-com.jujin.agent.data.Market      → jujin-agent-storage
-com.jujin.agent.data.MarketQuote → jujin-agent-data
+com.jujin.agent.market.db.*        → jujin-agent-storage
+com.jujin.agent.market.session.*   → jujin-agent-market      ← 同一个前缀，两个模块
+com.jujin.agent.market.Market      → jujin-agent-storage
+com.jujin.agent.market.MarketQuote → jujin-agent-market
 ```
 
 `harness` 里这两行 import，谁也看不出分属两个 Maven 模块：
 
 ```java
-import com.jujin.agent.data.Market;                // storage
-import com.jujin.agent.data.session.SessionStore;  // data
+import com.jujin.agent.market.Market;                // storage
+import com.jujin.agent.market.session.SessionStore;  // data
 ```
 
 连带后果：`check-deps.sh` 必须把 `data-storage` 从 `MODULES` 里剔除（否则它把自己判成
@@ -151,12 +151,12 @@ cli            ← 纯 HTTP
 
 | 优先级 | 动作 | 收益 | 成本 | 风险 |
 |---|---|---|---|---|
-| **P0 ✅ 已完成 2026-11-10** | 包名 `com.jujin.agent.data.*` → `com.jujin.agent.storage.*`；模块名 `jujin-agent-data-storage` → `jujin-agent-storage`；把它加回 `check-deps` 的 `MODULES` | 237 个跨模块引用重新可审计；同一包名不再跨两个模块；模块名 = 根包名的规律恢复 | 237 文件包名 + 4 个 pom + 守卫脚本 + 文档 | **低**（与 assess 改名同型，已验证零持久化风险） |
+| **P0 ✅ 已完成 2026-11-10** | 包名 `com.jujin.agent.market.*` → `com.jujin.agent.storage.*`；模块名 `jujin-agent-market-storage` → `jujin-agent-storage`；把它加回 `check-deps` 的 `MODULES` | 237 个跨模块引用重新可审计；同一包名不再跨两个模块；模块名 = 根包名的规律恢复 | 237 文件包名 + 4 个 pom + 守卫脚本 + 文档 | **低**（与 assess 改名同型，已验证零持久化风险） |
 | **P1 ✅ 已完成 2026-11-10** | `runtime` 分 5 子包（`core`/`tool`/`context`/`event`/`loop`，`ToolSpec` 与 `ToolCallAccumulator` 的落位见 refactor-state）；`harness.loop.AgentTurn` → `TurnExecution` | 32 类平铺 → 4 层；消歧 | 32 文件 + 引用 | 低 |
 | **P2 ✅ 已完成 2026-11-10** | 切出 `session`（`jujin-agent-session`，自带 `SessionModule`） | `harness` 编译路径里的 `data` 降为 test scope；`data` 不再依赖 `runtime` | 27 文件 + IoC 装配 | 中 |
 | **P3 ✅ 模块切分完成 2026-11-10**（端口按测量推迟） | 切出 `content`（原计划名 `documents`，因 WebFetcher/SsrfGuard 不是"文档"而改名）；端口**未做**——实测要搬 6 个 record、而实现只有一个，触发条件见 refactor-state | 工具机制独立成叶子模块；`abilities` 不再从 `data` 取这些实现 | 11 文件 | 中 |
 | **P4 ✅ 已完成 2026-11-10** | 切出 `indicators`（原计划叫 `numeric`，按「名字精确等于内容」改名） | 指标成为 `data`/`quant`/`assess` 共享的叶子模块；注意 `quant`/`assess` 对 `data` 的依赖仍在 | 4 文件 + 引用 | 低 |
-| **P5** | `data` → `market` 收尾改名 | 名字说清它是什么 | 121 文件 | 低 |
+| **P5 ✅ 已完成 2026-11-10** | `data` → `market` 收尾改名（模块 + 包） | 名字说清它是什么；顺带发现并修好两条早已静默失效的断言（schema 路径、契约面正则） | 131 文件 + 81 模块外文件 | 低 |
 
 **为什么从 P0 开始**：不改语义、不碰装配、不动数据，却能把 237 文件的审计盲区补上。
 后面每一步的依赖断言才有意义 —— 现在 `quant` 用了 `storage` 的类，守卫看不见，

@@ -4,8 +4,8 @@ import com.jujin.agent.assess.core.KEY;
 import com.jujin.agent.storage.StockIdentity;
 import com.jujin.agent.storage.StockInfo;
 import com.jujin.agent.storage.model.DataItem;
-import com.jujin.agent.data.store.DataSession;
-import com.jujin.agent.data.store.TopicDataResolver;
+import com.jujin.agent.market.store.DataSession;
+import com.jujin.agent.market.store.TopicDataResolver;
 import com.jujin.freeway.flow.FlowContext;
 
 import java.util.List;

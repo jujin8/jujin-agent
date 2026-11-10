@@ -16,7 +16,7 @@ import com.jujin.agent.quant.backtest.trade.RiskManager;
 import com.jujin.agent.quant.contract.StrategyParams;
 import com.jujin.agent.storage.Market;
 import com.jujin.agent.storage.StockIdentity;
-import com.jujin.agent.data.index.StockInfoIndex;
+import com.jujin.agent.market.index.StockInfoIndex;
 import com.jujin.agent.storage.TradingCalendar;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;

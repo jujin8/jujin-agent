@@ -77,9 +77,9 @@
 
 存储相关的实现（表结构、迁移、读写、三个根）在模块 `jujin-agent-storage` 里，
 包名 `com.jujin.agent.storage.*`（`db` / `port` / `model` / `StoragePaths` 等）。
-2026-11-10 之前它与 `data` 共用 `com.jujin.agent.data.*` 前缀（拆包未拆命名空间），
+2026-11-10 之前它与 `data` 共用 `com.jujin.agent.market.*` 前缀（拆包未拆命名空间），
 导致依赖断言对它失明；现在命名空间独立，`check-deps.sh` 能正常管住它。
-上层的 `jujin-agent-data` 只装数据源协议、衍生计算、采集编排与适配器。
+上层的 `jujin-agent-market` 只装数据源协议、衍生计算、采集编排与适配器。
 
 为什么这样切：改一张表 / 改一次布局的理由，与被上游 API 改版驱动的客户端代码完全不同；
 把它们放在一个 27k 行的 artifact 里，读失败的语义（catch / 空值 / 默认值）没有任何可审计的边界。

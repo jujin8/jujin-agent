@@ -25,7 +25,7 @@ import static com.jujin.agent.web.support.ApiSupport.pathVar;
 import static com.jujin.agent.web.support.ApiSupport.queryParam;
 import static com.jujin.agent.web.support.AnalysisSerialization.Serialize.decode;
 import com.jujin.agent.storage.Market;
-import com.jujin.agent.data.account.WatchlistStore;
+import com.jujin.agent.market.account.WatchlistStore;
 
 /**
  * Batch diagnosis and rerun routes.
@@ -74,10 +74,10 @@ public final class AnalysisDiagnosisHandlers {
         private final DiagnosisStore store;
         private final GraphSetup graphSetup;
         private final DiagnosisFreshness freshness;
-        private final com.jujin.agent.data.account.AccountStore accounts;
+        private final com.jujin.agent.market.account.AccountStore accounts;
         public ReRun(@Inject DiagnosisEngine graph, @Inject DiagnosisStore store,
                      @Inject GraphSetup graphSetup, @Inject DiagnosisFreshness freshness,
-                     @Inject com.jujin.agent.data.account.AccountStore accounts) {
+                     @Inject com.jujin.agent.market.account.AccountStore accounts) {
             this.graph = graph; this.store = store;
             this.graphSetup = graphSetup; this.freshness = freshness;
             this.accounts = accounts;

@@ -1,7 +1,7 @@
 package com.jujin.agent.app;
 
 import com.jujin.agent.analysis.AnalysisModule;
-import com.jujin.agent.data.wiring.DataModule;
+import com.jujin.agent.market.wiring.DataModule;
 import com.jujin.agent.storage.StoragePaths;
 import com.jujin.freeway.boot.FreewayApp;
 import com.jujin.freeway.flow.FlowModule;
@@ -179,7 +179,7 @@ public final class AgentApp {
 
         // 渠道限流**唯一来源**：整张表一次注册（各客户端不再各自 register）
         try {
-            com.jujin.agent.data.client.ChannelPolicies.registerAll(app.get(SymbolSource.class));
+            com.jujin.agent.market.client.ChannelPolicies.registerAll(app.get(SymbolSource.class));
         } catch (RuntimeException e) {
             LOG.warn("渠道限流注册失败: {}", e.getMessage());
         }

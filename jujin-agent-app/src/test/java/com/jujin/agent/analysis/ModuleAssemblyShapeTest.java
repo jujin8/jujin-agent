@@ -1,9 +1,9 @@
 package com.jujin.agent.analysis;
 
-import com.jujin.agent.data.wiring.DataModule;
+import com.jujin.agent.market.wiring.DataModule;
 import com.jujin.agent.session.SessionModule;
 import com.jujin.agent.storage.StoragePaths;
-import com.jujin.agent.data.spi.SourceAdapter;
+import com.jujin.agent.market.spi.SourceAdapter;
 import com.jujin.freeway.db.DbModule;
 import com.jujin.freeway.flow.FlowDriver;
 import com.jujin.freeway.flow.FlowInterceptor;
@@ -22,27 +22,27 @@ import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
-import com.jujin.agent.data.adapter.CailianPressNewsAdapter;
-import com.jujin.agent.data.adapter.CninfoAnnouncementAdapter;
-import com.jujin.agent.data.adapter.DabanAdapter;
-import com.jujin.agent.data.adapter.DbKLineAdapter;
-import com.jujin.agent.data.adapter.EastMoneyFundamentalsAdapter;
-import com.jujin.agent.data.adapter.EastMoneyNewsAdapter;
-import com.jujin.agent.data.adapter.FundFlowAdapter;
-import com.jujin.agent.data.adapter.FuyaoDataAdapter;
-import com.jujin.agent.data.adapter.GubaSentimentAdapter;
-import com.jujin.agent.data.adapter.InfowayFundamentalsAdapter;
-import com.jujin.agent.data.adapter.InfowayMarketSentimentAdapter;
-import com.jujin.agent.data.collect.MarginAdapter;
-import com.jujin.agent.data.adapter.MootdxKLineAdapter;
-import com.jujin.agent.data.adapter.SignalDataAdapter;
-import com.jujin.agent.data.adapter.SinaKLineAdapter;
-import com.jujin.agent.data.adapter.SinaQuoteAdapter;
-import com.jujin.agent.data.adapter.TencentFqKLineAdapter;
-import com.jujin.agent.data.adapter.TencentQuoteAdapter;
-import com.jujin.agent.data.adapter.TickFlowKLineAdapter;
-import com.jujin.agent.data.adapter.VolumePriceFundFlowAdapter;
-import com.jujin.agent.data.adapter.YahooKLineAdapter;
+import com.jujin.agent.market.adapter.CailianPressNewsAdapter;
+import com.jujin.agent.market.adapter.CninfoAnnouncementAdapter;
+import com.jujin.agent.market.adapter.DabanAdapter;
+import com.jujin.agent.market.adapter.DbKLineAdapter;
+import com.jujin.agent.market.adapter.EastMoneyFundamentalsAdapter;
+import com.jujin.agent.market.adapter.EastMoneyNewsAdapter;
+import com.jujin.agent.market.adapter.FundFlowAdapter;
+import com.jujin.agent.market.adapter.FuyaoDataAdapter;
+import com.jujin.agent.market.adapter.GubaSentimentAdapter;
+import com.jujin.agent.market.adapter.InfowayFundamentalsAdapter;
+import com.jujin.agent.market.adapter.InfowayMarketSentimentAdapter;
+import com.jujin.agent.market.collect.MarginAdapter;
+import com.jujin.agent.market.adapter.MootdxKLineAdapter;
+import com.jujin.agent.market.adapter.SignalDataAdapter;
+import com.jujin.agent.market.adapter.SinaKLineAdapter;
+import com.jujin.agent.market.adapter.SinaQuoteAdapter;
+import com.jujin.agent.market.adapter.TencentFqKLineAdapter;
+import com.jujin.agent.market.adapter.TencentQuoteAdapter;
+import com.jujin.agent.market.adapter.TickFlowKLineAdapter;
+import com.jujin.agent.market.adapter.VolumePriceFundFlowAdapter;
+import com.jujin.agent.market.adapter.YahooKLineAdapter;
 
 /**
  * 装配形状守护 —— 把 {@code AnalysisModule} / {@code DataModule} 拆成 {@code *Wiring}
@@ -107,7 +107,7 @@ class ModuleAssemblyShapeTest {
                 "策略插件数量变了");
             assertEquals(21, c.extension(SourceAdapter.class).all().size(),
                 "数据源适配器数量变了");
-            assertEquals(6, c.extension(com.jujin.agent.data.store.TopicCache.class).all().size(),
+            assertEquals(6, c.extension(com.jujin.agent.market.store.TopicCache.class).all().size(),
                 "topic 缓存数量变了");
             assertEquals(1, c.extension(FlowDriver.class).all().size(), "FlowDriver 应恰好一个（default）");
             assertEquals(2, c.extension(FlowInterceptor.class).all().size(), "拦截器链应是 diagnosis + 归因");
@@ -179,9 +179,9 @@ class ModuleAssemblyShapeTest {
                 com.jujin.agent.quant.factor.FactorEngine.class,
                 com.jujin.agent.quant.backtest.BacktestJobService.class,
                 com.jujin.agent.storage.db.KlineStore.class,
-                com.jujin.agent.data.service.QuoteService.class,
-                com.jujin.agent.data.account.AccountStore.class,
-                com.jujin.agent.data.service.DataFeed.class,
+                com.jujin.agent.market.service.QuoteService.class,
+                com.jujin.agent.market.account.AccountStore.class,
+                com.jujin.agent.market.service.DataFeed.class,
                 com.jujin.agent.harness.session.SessionHub.class,
                 com.jujin.agent.harness.loop.TurnExecution.class,
                 com.jujin.agent.harness.ability.AbilityCatalog.class,

@@ -34,13 +34,13 @@ java -jar jujin-agent-cli/target/jujin-agent-cli-*.jar diag 600519              
 
 ## 架构
 
-十二个 Maven 模块，包路径 `com.jujin.agent.*`（**模块名 = 根包名**）。依赖链：`runtime / storage / indicators → session / content / data → quant / assess → abilities → harness → app(umbrella)`；`cli` 只经 HTTP 访问后端。
+十二个 Maven 模块，包路径 `com.jujin.agent.*`（**模块名 = 根包名**）。依赖链：`runtime / storage / indicators → session / content / market → quant / assess → abilities → harness → app(umbrella)`；`cli` 只经 HTTP 访问后端。
 
 | 模块 | 职责 |
 |---|---|
 | `jujin-agent-storage` | 表结构 / 迁移 / 读写 / 三个根（`com.jujin.agent.storage.*`，唯一碰 SQLite 的模块；不依赖任何内部模块） |
 | `jujin-agent-runtime` | 与框架无关的循环原语，五层：`core` 值类型与模型契约 / `tool` 工具协议 / `context` 上下文压缩 / `event` 事件与流解析 / `loop`（`AgentLoop`）；依赖方向 `loop → {tool,context,event} → core` |
-| `jujin-agent-data` | 行情数据：SPI 适配器、直连客户端、缓存与服务（**不再含会话事件流**） |
+| `jujin-agent-market` | 行情数据：SPI 适配器、直连客户端、采集与衍生计算、缓存与服务（原名 `data`；会话/存储/指标/文档已各自独立） |
 | `jujin-agent-indicators` | 技术指标计算（MA/EMA/MACD/RSI/KDJ/BOLL + 技术面摘要 + 风险度量）—— 纯计算零 IO，只依赖 storage |
 | `jujin-agent-content` | 外部内容与本地文档：抓取（含 SSRF 防护）/ 抽取（HTML、PDF）/ 文档与报告存档 / 本地检索。只依赖 storage |
 | `jujin-agent-session` | 会话事件流：seq 续接、三态（exists/visible/live）、按账户分区落盘。只依赖 runtime + storage |

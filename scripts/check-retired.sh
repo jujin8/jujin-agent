@@ -99,9 +99,18 @@ fi
 # 注意**不用**"禁止一切内联建表"来实现：账户私有库（schedule/playbook/attribution…）
 # 的表本来就由各自 store 随用随建，那是另一套归属。这里只查"公开库 schema 里已经
 # 声明的表，是否又在 Java 里建了一遍"。
-for t in $(grep -rhoE 'CREATE TABLE IF NOT EXISTS [a-z_]+' \
-        jujin-agent-data/src/main/resources/db/schema/*/*.sql 2>/dev/null \
-        | awk '{print $NF}' | sort -u); do
+# 线上表清单从 schema 读 —— **路径必须指对**。2026-11-10 发现它仍指向
+# `jujin-agent-data/.../db/schema`，而 schema 在拆模块时已搬到 storage：
+# glob 匹配不到任何文件 → 循环跑 0 次 → 这条断言**静默失效**了好几天。
+# 所以下面先断言"读到了表"，读不到就报错：一条永不执行的断言比没有断言更危险。
+schema_sql="jujin-agent-storage/src/main/resources/db/schema"
+tables=$(grep -rhoE 'CREATE TABLE IF NOT EXISTS [a-z_]+' $schema_sql/*/*.sql 2>/dev/null \
+    | awk '{print $NF}' | sort -u)
+if [ -z "$tables" ]; then
+    echo "❌ 读不到公开库表清单（$schema_sql/*/*.sql）—— 路径失效，这条断言等于没跑"
+    fail=1
+fi
+for t in $tables; do
     dup=$(grep -rn --include='*.java' "CREATE TABLE IF NOT EXISTS $t" jujin-agent-*/src/main 2>/dev/null \
         | grep -vE ':[0-9]+: *(\*|//)' || true)
     if [ -n "$dup" ]; then

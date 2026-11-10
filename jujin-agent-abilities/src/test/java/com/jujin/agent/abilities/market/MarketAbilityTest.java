@@ -25,7 +25,7 @@ class MarketAbilityTest {
 
     private static MarketAbility tools(Path homeDir) {
         return new MarketAbility(null, null, null,
-            new com.jujin.agent.data.account.WatchlistStore(homeDir));
+            new com.jujin.agent.market.account.WatchlistStore(homeDir));
     }
 
     @Test
@@ -67,8 +67,8 @@ class MarketAbilityTest {
 
     @Test
     void watchlistTools_mutateCurrentAccountOnly(@TempDir Path homeDir) {
-        var accounts = new com.jujin.agent.data.account.AccountStore(homeDir);
-        var store = new com.jujin.agent.data.account.WatchlistStore(homeDir, accounts);
+        var accounts = new com.jujin.agent.market.account.AccountStore(homeDir);
+        var store = new com.jujin.agent.market.account.WatchlistStore(homeDir, accounts);
         var t = new MarketAbility(null, null, null, store);
 
         var local = t.registryFor(AccountContext.local(), Market.CN);

@@ -6,7 +6,7 @@ import com.jujin.agent.assess.contract.CollectInput;
 import com.jujin.agent.assess.contract.CollectOutput;
 import com.jujin.agent.storage.*;
 import com.jujin.agent.storage.port.KlineReadPort;
-import com.jujin.agent.data.store.TopicDataResolver;
+import com.jujin.agent.market.store.TopicDataResolver;
 import com.jujin.freeway.flow.FlowContext;
 import com.jujin.freeway.flow.Node;
 import com.jujin.freeway.ioc.annotation.Inject;
@@ -16,9 +16,9 @@ import org.slf4j.LoggerFactory;
 import java.time.LocalDate;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
-import com.jujin.agent.data.client.GlobalQuote;
+import com.jujin.agent.market.client.GlobalQuote;
 import com.jujin.agent.storage.Market;
-import com.jujin.agent.data.gateway.MarketDataGateway;
+import com.jujin.agent.market.gateway.MarketDataGateway;
 import com.jujin.agent.storage.StockIdentity;
 
 /**
