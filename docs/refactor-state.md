@@ -10,8 +10,8 @@
 | 项 | 值 |
 |---|---|
 | 模块数 | 14（`runtime / storage / indicators / session / content / ledger / account / market / quant / assess / abilities / harness / app / cli`） |
-| 测试 | **1303 个，`mvn -o -DskipFrontend=true verify` BUILD SUCCESS**（五道构建护栏 + 上下文压缩离线评测 + 启动守卫） |
-| 架构断言 | `scripts/check-retired.sh`（退场符号 + 模块依赖方向）、`scripts/check-deps.sh`（pom 声明 ↔ 实际引用）、`scripts/check-packages.sh`（quant 包依赖 DAG + 端口化债务**零容忍**）、`scripts/check-cycles.sh`（包级互相 import）、`scripts/check-unused-deps.sh`（外部依赖声明了却不用）——都绑在 `verify`；**各自的误报边界见下文「五道守卫」** |
+| 测试 | **1333 个，`mvn -o -DskipFrontend=true verify` BUILD SUCCESS**（六道构建护栏 + 上下文压缩离线评测 + 启动守卫） |
+| 架构断言 | `scripts/check-retired.sh`（退场符号 + 模块依赖方向）、`scripts/check-deps.sh`（pom 声明 ↔ 实际引用）、`scripts/check-packages.sh`（quant 包依赖 DAG + 端口化债务**零容忍**）、`scripts/check-cycles.sh`（包级互相 import）、`scripts/check-unused-deps.sh`（外部依赖声明了却不用）、`check-packages` ⑦（长活的唯一落点：`full(` 只许在 RunService、abilities 不得裸建线程）——都绑在 `verify`；**各自的误报边界见下文「五道守卫」** |
 | 端口化债务 | **0** —— `abilities` / `app` 主源码对 `storage.db` 表级实现的 import 为 0；基线文件 `scripts/port-debt.txt` 为空，守卫**零容忍**（不是"只减不增"）。里程碑见「M1」 |
 | 成品 jar | `jujin-agent-app/target/jujin-agent.jar` 16.0 MB；TUI `jujin-agent-cli-0.1.12.jar` 1.7 MB |
 
@@ -179,6 +179,34 @@ if (store instanceof FileRunStore files) { files.sweepInterrupted(); }   // ❌
 
 **唯一例外（写死在守卫里）**：`AccountDatabases`（按账户开库的句柄）与 `WriteGate`（写闸）
 是存储基础设施，不是表级实现 —— 住在 app 的私有 store 必须用它们开自己的库，不算债务。
+
+### M2：`runs` 落地 —— 长活不再住在一轮里（2026-11-11）
+
+**一句话**：`deep_diagnosis(depth=full)` 不再阻塞一轮对话；它提交一次 run 并立刻返回 runId，
+结果用 `run_status` 取。这是目标结构（`docs/target-structure-2026-11-11.md`）的**第一步**，
+也是唯一一条"不做就是在冒险"的形态问题。
+
+| 层 | 落点 | 关键决定 |
+|---|---|---|
+| 契约 | `runtime.run`：`RunStatus` 七态 + `RunId` + `RunHandle` + `RunStore` | runtime **不认识任何具体 kind**，否则"与框架无关"不成立 |
+| 实现 | `storage.db.FileRunStore`：`runtime/runs/<id>.json`，原子写 | 一条 run 一个文件；重启时 `interruptLeftovers()` 把残留改写成 `INTERRUPTED` |
+| 服务 | `abilities.diagnosis.DiagnosisRunService` | 提交即返回、虚拟线程执行、终态必须带原因 |
+| 工具面 | `deep_diagnosis` 的 full 分支 + 新 `run_status` | 七态措辞两两不同；**没有 run 服务时明确拒绝，不退回同步** |
+| 断言 | `check-packages` ⑦ | `full(` 只许在 RunService；`abilities` 不得裸建线程/池 |
+
+**为什么七态**（对照 cindy 的 steer 三态）：在排队 vs 在跑、自己停的 vs 环境弄死的、
+没启动 vs 启动后挂了——**每一对"看起来一样"的结局，对使用者和排查者都不同**。
+判据始终一条：不要把两件不同的事说成同一件。
+
+**过程中两次自纠**（都记在正文各步里）：
+
+1. 曾让 full 在"没有 run 服务"时**退回同步执行**，理由是"测试与离线也能跑通"——
+   实质是在不变式上开口子。写断言 a 时暴露：允许同步退化，就永远写不出"full 只在一处执行"。
+2. 启动钩子曾用 `store instanceof FileRunStore` 判断，而容器返回的是**接口代理**，
+   判断永远 false → 钩子在跑但**静默什么都没做**（连日志都没有）。
+   改法是把动作收进契约 `RunStore.interruptLeftovers(reason)`。
+
+**没做的**：取消（要穿透 DAG 线程池 → S1b）、多只并行、SSE 事件改形状。
 
 ### 数据布局（2026-11-08）
 
@@ -1284,8 +1312,9 @@ MountSource/LSP/workspace/ACP（与股票分析无关）。
   —— 理由见 D15 段：已无不设主的池，收益只是"名字集中"，代价是 40+ 处并发语义搬动。
 - 事件流保留（只在超阈值时删增量）：完成，见"事件流保留"段。
 - **目标结构与迁移方案**：见 `docs/target-structure-2026-11-11.md`（从 agent 的本质推出，
-  不是排期承诺）。要动的三处按"偏离本质的距离"排：`runs`（长活不能住在一轮里）→
-  `assess` 三分（`prompts` / `flow` / `nodes`）→ `judgment`（判断的闭环）。
+  不是排期承诺）。S1（`runs`）已完成 → 见 M2；下一步按序：
+  **S1b 取消**（run 的主动停止，要穿透 DAG 线程池）→ **S2 `effects` 抽出** →
+  **S3 `assess` 三分**（`prompts` / `flow` / `nodes`）→ **S4 `judgment`**。
 
 ### 站点配方界面：列表 / 编辑 / 试抓 / 保存（2026-11-10，✅ 已完成）
 
