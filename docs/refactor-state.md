@@ -1488,3 +1488,56 @@ factor.db 17.5G）。
 按职责拆四个 store、`ScoringSignalProvider` 与 `BatchScoreEngine` 两份 `buildScore`/`mean`/`cheapness`
 （逐字节相同）合并 + `StockScore.fromJson` 收掉两个解析器、`StoragePaths` 七关注点分家、
 `analyst` 根包 46 文件分包、`data/web`（网页抓取/文档/报表）迁出 data 模块。
+
+### 模块划分落地（2026-11-10）：拆出 data-storage
+
+按第三轮评估执行第一项。**拆分前先破了环**，否则新模块只会把结重新打一遍。
+
+#### 一、先解环：把采集编排搬出 `data.db`
+
+`data.db` 原来向外依赖 10+ 个网络/采集类（`DataCollector` → `TencentFqKLineClient`/`DataFeed`、
+`DataBackfillService` → 各 Collector/Client…），而 `data` 根包的服务又要用 `data.db` 的 store ——
+**双向依赖**，按文件数切一刀会得到一个互指的两模块。
+
+- 5 个"采集编排/缓存"类搬出 `data.db` → `com.jujin.agent.data.collect`：
+  `DataCollector`、`DataBackfillService`、`ValuationCache`、`MarginCache`、`SectorCollector`
+- `DataReadinessChecker`（读库做覆盖度体检）搬去 `com.jujin.agent.data.health`
+- `EastMoneyDividendClient.DividendRecord` 提到 `data.model`（存储层要用，但不能依赖客户端）
+- `AccountContext`、`cron` 包随之下沉到存储层
+
+之后 `data.db` 只剩对**可下沉类型**的依赖（`StoragePaths`/`Market`/`KLineBar`/`TradingCalendar`/…），
+环消失了。
+
+#### 二、新模块 `jujin-agent-data-storage`
+
+装：`data.db`（29 文件）、`data.port`、`data.model`、`data.cron`，以及根包的存储基础设施
+（`StoragePaths`/`StorageLayout`/`DataRootProbe`/`RootResolution`/`EnvCascade`/`StoreFormat`/
+`AtomicFile`/`DataUtils`/`DataReadException`/`AccountContext`）与基础值类型
+（`Market`/`Exchange`/`Board`/`KLineBar`/`DatedLine`/`StockIdentity`/`StockInfo`/`TradingCalendar`）。
+
+**包名一个没改** —— 所以是 0 处源码改包，只有 pom 与测试目录在动。
+
+代价与取舍（写在 pom 注释里）：`com.jujin.agent.data` 这个**根包**被两个模块共用（拆包）。
+Java 类路径下没问题（最终 shade 成一个 jar），但代价是"按包名判断模块归属"的脚本会失效 ——
+所以 `data-storage → data` 这条边界交给 **Maven 自己**（若依赖上去就是模块环，构建直接失败），
+其余方向仍由 `check-retired.sh` 的 `layers()` 断言。
+
+#### 三、护栏同步
+
+- `check-packages.sh` ⑤（契约面反向依赖）的路径改到 `jujin-agent-data-storage/...`
+- `check-retired.sh` 新增：`data-storage` 不得依赖 runtime/quant/analyst/abilities/harness/app
+
+#### 四、未完成：analyst 根包重排（尝试后回退）
+
+按评估应把 46 个根包文件分到 `store/`、`render/`、`llm/`、`contract/`。实测**卡在包内可见性**：
+`DiagnosisPrompts` 的方法全是包私有，被根包 8 个类直接调用；`ReportGenerator` 同理。
+把它单独移到子包就必须先放宽可见性（等于把封装改掉换整齐），所以本轮**回退**，保持原状。
+
+下一轮的正确做法：先给这几个类做"对外面"（公开入口只留 5 个），再移动；或者在移动的同一次提交里
+一并放宽可见性并补测试覆盖。**不要为了包整齐而拆封装**。
+
+#### 五、app 分层文档
+
+`jujin-agent-app` 加了 `package-info.java`：把 `web`（传输）/ `app`（装配）/ `analysis`（跨域接线）/
+`scheduler`（能力端口的定时实现）四件事分别回答什么问题、各自不该放什么写清楚，并说明
+"web 不拆模块""scheduler 不上移"的理由 —— 组合根本来就该看见所有模块。

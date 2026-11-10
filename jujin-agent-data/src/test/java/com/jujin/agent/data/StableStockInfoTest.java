@@ -1,5 +1,6 @@
 package com.jujin.agent.data;
 
+
 import com.jujin.agent.data.db.AdjFactorStore;
 import com.jujin.agent.data.db.KlineStore;
 import com.jujin.agent.data.spi.SourceAdapter;

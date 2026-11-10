@@ -76,6 +76,7 @@
     </dependencyManagement>
 
     <modules>
+        <module>jujin-agent-data-storage</module>
         <module>jujin-agent-data</module>
         <!-- runtime 只依赖 freeway-commons，排在 data 之后、quant/analyst 之前：
              它是 agent 与 harness 之间的契约层，不得反向依赖领域模块 -->

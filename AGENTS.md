@@ -34,10 +34,11 @@ java -jar jujin-agent-cli/target/jujin-agent-cli-*.jar diag 600519              
 
 ## 架构
 
-八个 Maven 模块，包路径 `com.jujin.agent.*`。依赖链：`runtime ← data ← quant` · `data ← analyst ← abilities ← harness ← app(umbrella)`；`cli` 只经 HTTP 访问后端。
+九个 Maven 模块，包路径 `com.jujin.agent.*`。依赖链：`runtime ← data-storage ← data ← quant / analyst ← abilities ← harness ← app(umbrella)`；`cli` 只经 HTTP 访问后端。
 
 | 模块 | 职责 |
 |---|---|
+| `jujin-agent-data-storage` | 表结构/迁移/读写/路径与三个根（唯一独占 sqlite+h2 的模块；包名仍是 `data.*`，边界靠模块依赖 + 脚本） |
 | `jujin-agent-runtime` | 与框架无关的运行时primitive：`RunSink`、`ContextPolicy/ContextCompressor`（上下文压缩）、`SteerNote`、`ToolPolicy` |
 | `jujin-agent-data` | 行情数据：SPI 适配器、直连客户端、存储/缓存、会话事件流 |
 | `jujin-agent-quant` | 选股/评分、五策略（momentum/value/garp/aigu/pullback）、回测引擎 |

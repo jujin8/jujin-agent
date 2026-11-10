@@ -1,5 +1,6 @@
 package com.jujin.agent.data;
 
+
 import org.slf4j.MDC;
 
 import java.util.UUID;

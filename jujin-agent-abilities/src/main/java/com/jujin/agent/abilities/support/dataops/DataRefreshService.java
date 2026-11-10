@@ -1,6 +1,6 @@
 package com.jujin.agent.abilities.support.dataops;
 
-import com.jujin.agent.data.db.DataCollector;
+import com.jujin.agent.data.collect.DataCollector;
 import com.jujin.freeway.ioc.annotation.Inject;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;

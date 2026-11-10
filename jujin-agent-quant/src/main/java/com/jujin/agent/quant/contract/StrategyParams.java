@@ -1,6 +1,7 @@
 package com.jujin.agent.quant.contract;
 
 
+
 /**
  * 统一策略参数 — 一套参数、两套执行(回测 + paper 实盘)、同一物理约束。
  *

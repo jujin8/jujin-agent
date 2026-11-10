@@ -2,17 +2,17 @@ package com.jujin.agent.data;
 
 import com.jujin.agent.data.db.AnnouncementsCache;
 import com.jujin.agent.data.db.ConsensusCache;
-import com.jujin.agent.data.db.DataBackfillService;
-import com.jujin.agent.data.db.DataCollector;
-import com.jujin.agent.data.db.DataReadinessChecker;
+import com.jujin.agent.data.collect.DataBackfillService;
+import com.jujin.agent.data.collect.DataCollector;
+import com.jujin.agent.data.health.DataReadinessChecker;
 import com.jujin.agent.data.db.FundFlowCache;
 import com.jujin.agent.data.db.LimitUpCache;
-import com.jujin.agent.data.db.MarginCache;
+import com.jujin.agent.data.collect.MarginCache;
 import com.jujin.agent.data.db.NewsCache;
 import com.jujin.agent.data.db.PrecomputedFactorStore;
 import com.jujin.agent.data.db.SectorCache;
-import com.jujin.agent.data.db.SectorCollector;
-import com.jujin.agent.data.db.ValuationCache;
+import com.jujin.agent.data.collect.SectorCollector;
+import com.jujin.agent.data.collect.ValuationCache;
 import com.jujin.freeway.ioc.Binder;
 
 /**

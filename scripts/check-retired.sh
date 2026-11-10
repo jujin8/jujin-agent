@@ -168,6 +168,13 @@ layers() {
         fail=1
     fi
 }
+# 存储层在最底：只许依赖框架。它一旦 import 上层，"改一张表要懂采集/分析" 就回来了。
+# 注意：**不能**用包名判断 storage → data（两者共用 com.jujin.agent.data.*，是拆包）；
+# 那条边界由 Maven 保证 —— data-storage 若依赖 jujin-agent-data 就是模块环，构建直接失败。
+for up in runtime quant analyst abilities harness app; do
+    layers jujin-agent-data-storage "$up" "data-storage 不得依赖 $up"
+done
+
 layers jujin-agent-abilities harness  "abilities 不得依赖 harness"
 layers jujin-agent-abilities web      "abilities 不得依赖 web"
 layers jujin-agent-harness   web      "harness 不得依赖 web"

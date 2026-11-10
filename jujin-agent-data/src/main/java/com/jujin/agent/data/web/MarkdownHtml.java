@@ -1,5 +1,7 @@
 package com.jujin.agent.data.web;
 
+
+
 /**
  * 极简 Markdown → HTML —— 只为"报告能直接打开看"，不是通用渲染器。
  *

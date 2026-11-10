@@ -1,5 +1,7 @@
 package com.jujin.agent.data;
 
+import com.jujin.agent.data.model.DividendRecord;
+
 import com.jujin.agent.data.db.AdjFactorStore;
 import com.jujin.freeway.commons.json.JsonObject;
 import com.jujin.freeway.commons.json.JsonUtils;
@@ -69,7 +71,7 @@ public final class AdjFactorBuilder {
      * @return 累计复权因子变化点（升序）；无任何事件时返回空列表
      */
     public static List<FactorPoint> build(
-            List<EastMoneyDividendClient.DividendRecord> dividends,
+            List<DividendRecord> dividends,
             List<? extends KLineBar> bars,
             List<FactorPoint> magnitudePts) {
         return buildDetailed(dividends, bars, magnitudePts).points();
@@ -86,7 +88,7 @@ public final class AdjFactorBuilder {
      * @see #build(List, List, List)
      */
     public static Result buildDetailed(
-            List<EastMoneyDividendClient.DividendRecord> dividends,
+            List<DividendRecord> dividends,
             List<? extends KLineBar> bars,
             List<FactorPoint> magnitudePts) {
 
@@ -98,8 +100,8 @@ public final class AdjFactorBuilder {
             }
         }
 
-        var divs = new ArrayList<EastMoneyDividendClient.DividendRecord>(dividends);
-        divs.sort(Comparator.comparing(EastMoneyDividendClient.DividendRecord::exDate));
+        var divs = new ArrayList<DividendRecord>(dividends);
+        divs.sort(Comparator.comparing(DividendRecord::exDate));
 
         var tp = new ArrayList<FactorPoint>(magnitudePts);
         tp.sort(Comparator.comparing(FactorPoint::date));
@@ -184,10 +186,10 @@ public final class AdjFactorBuilder {
 
     /** 纯东财分红推导（旧口径）— 合并不可信时的退路。 */
     private static List<FactorPoint> eastMoneyOnly(
-            List<EastMoneyDividendClient.DividendRecord> divs,
+            List<DividendRecord> divs,
             Map<LocalDate, Double> closeByDate) {
-        var sorted = new ArrayList<EastMoneyDividendClient.DividendRecord>(divs);
-        sorted.sort(Comparator.comparing(EastMoneyDividendClient.DividendRecord::exDate));
+        var sorted = new ArrayList<DividendRecord>(divs);
+        sorted.sort(Comparator.comparing(DividendRecord::exDate));
         var points = new ArrayList<FactorPoint>();
         double cum = 1.0;
         for (var d : sorted) {
@@ -200,7 +202,7 @@ public final class AdjFactorBuilder {
     }
 
     /** 东财单事件倍率 — 与 {@code AdjFactorStore.buildFromDividends} 同款公式。 */
-    private static double derivedMultiplier(EastMoneyDividendClient.DividendRecord d,
+    private static double derivedMultiplier(DividendRecord d,
                                             Map<LocalDate, Double> closeByDate) {
         double S = d.bonusPerShare() + d.transferPerShare();
         double D = d.dividendPerShare();

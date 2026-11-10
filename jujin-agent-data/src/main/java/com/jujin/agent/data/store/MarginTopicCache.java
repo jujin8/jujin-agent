@@ -1,6 +1,6 @@
 package com.jujin.agent.data.store;
 
-import com.jujin.agent.data.db.MarginCache;
+import com.jujin.agent.data.collect.MarginCache;
 import com.jujin.agent.data.model.DataCategory;
 import com.jujin.agent.data.model.DataItem;
 import com.jujin.agent.data.model.DataTopic;

@@ -118,7 +118,7 @@ fi
 for pkg in port model spi; do
     hits=$(grep -rn --include='*.java' \
         -E 'import com\.jujin\.agent\.data\.(db|adapter|web)\.' \
-        "jujin-agent-data/src/main/java/com/jujin/agent/data/$pkg" 2>/dev/null \
+        "jujin-agent-data-storage/src/main/java/com/jujin/agent/data/$pkg" 2>/dev/null \
         | grep -vE ':[0-9]+: *\*' || true)
     if [ -n "$hits" ]; then
         echo "❌ data.$pkg 依赖了实现包（契约面只许依赖契约面）："

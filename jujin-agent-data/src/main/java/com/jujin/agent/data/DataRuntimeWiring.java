@@ -2,13 +2,13 @@ package com.jujin.agent.data;
 
 import com.jujin.agent.data.db.AnnouncementsCache;
 import com.jujin.agent.data.db.ConsensusCache;
-import com.jujin.agent.data.db.DataCollector;
+import com.jujin.agent.data.collect.DataCollector;
 import com.jujin.agent.data.db.FundFlowCache;
 import com.jujin.agent.data.db.JsonlCacheBase;
 import com.jujin.agent.data.db.LimitUpCache;
 import com.jujin.agent.data.db.NewsCache;
 import com.jujin.agent.data.db.SectorCache;
-import com.jujin.agent.data.db.SectorCollector;
+import com.jujin.agent.data.collect.SectorCollector;
 import com.jujin.freeway.ioc.Binder;
 import com.jujin.freeway.ioc.Container;
 import com.jujin.freeway.ioc.RuntimeHook;

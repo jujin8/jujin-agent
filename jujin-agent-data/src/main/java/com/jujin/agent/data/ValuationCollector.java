@@ -1,6 +1,6 @@
 package com.jujin.agent.data;
 
-import com.jujin.agent.data.db.ValuationCache;
+import com.jujin.agent.data.collect.ValuationCache;
 import com.jujin.freeway.ioc.annotation.Inject;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;

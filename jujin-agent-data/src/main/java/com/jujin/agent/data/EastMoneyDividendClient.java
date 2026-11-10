@@ -1,5 +1,7 @@
 package com.jujin.agent.data;
 
+import com.jujin.agent.data.model.DividendRecord;
+
 import com.jujin.freeway.commons.json.JsonArray;
 import com.jujin.freeway.commons.json.JsonObject;
 import com.jujin.freeway.commons.json.JsonUtils;
@@ -38,8 +40,6 @@ public final class EastMoneyDividendClient {
     private static final Logger LOG = LoggerFactory.getLogger(EastMoneyDividendClient.class);
 
     /** 除权除息记录（每股口径）。 */
-    public record DividendRecord(LocalDate exDate, double bonusPerShare,
-                                 double transferPerShare, double dividendPerShare) {}
 
     /** 拉取某 A 股全部分红送转记录（含除权除息日）。 */
     public List<DividendRecord> fetchDividends(String code) throws IOException, InterruptedException {

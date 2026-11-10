@@ -5,8 +5,8 @@ import com.jujin.agent.data.AlertService;
 import com.jujin.agent.data.StoragePaths;
 import com.jujin.agent.data.TencentQuoteClient;
 import com.jujin.agent.data.WebhookClient;
-import com.jujin.agent.data.db.DataCollector;
-import com.jujin.agent.data.db.SectorCollector;
+import com.jujin.agent.data.collect.DataCollector;
+import com.jujin.agent.data.collect.SectorCollector;
 import com.jujin.freeway.ioc.Container;
 import com.jujin.freeway.ioc.event.EventBus;
 

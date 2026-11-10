@@ -1,5 +1,7 @@
 package com.jujin.agent.data;
 
+import com.jujin.agent.data.model.DividendRecord;
+
 import com.jujin.agent.data.db.AdjFactorStore;
 import com.jujin.agent.data.db.KlineStore;
 import org.junit.jupiter.api.Test;
@@ -43,8 +45,8 @@ class AdjFactorBuilderTest {
     }
 
     /** 东财事件：2024-04-30 每股派息 2.011（=20.11/10），无送转。 */
-    private static EastMoneyDividendClient.DividendRecord div10派20() {
-        return new EastMoneyDividendClient.DividendRecord(
+    private static DividendRecord div10派20() {
+        return new DividendRecord(
             LocalDate.of(2024, 4, 30), 0, 0, 2.011);
     }
 
@@ -75,7 +77,7 @@ class AdjFactorBuilderTest {
         // 2024-07-01 小额派息（每股 0.5，占价 ~0.24%）— 幅度源无对应点，必须用东财公式
         var divs = List.of(
             div10派20(),
-            new EastMoneyDividendClient.DividendRecord(LocalDate.of(2024, 7, 1), 0, 0, 0.5));
+            new DividendRecord(LocalDate.of(2024, 7, 1), 0, 0, 0.5));
         var pts = AdjFactorBuilder.build(divs, bars(LocalDate.of(2024, 6, 28)), magnitudePts());
         assertEquals(2, pts.size(), "两个事件都要保留");
         // 按日期升序：先 04-30（新浪倍率），后 07-01（东财公式，倍率累计在前者之上）
@@ -99,7 +101,7 @@ class AdjFactorBuilderTest {
         // 同一腾讯区间内的两个东财事件：区间倍率只计一次，第二个记 1.0（防重复调整）
         var divs = List.of(
             div10派20(),
-            new EastMoneyDividendClient.DividendRecord(LocalDate.of(2024, 5, 2), 0, 0, 1.0));
+            new DividendRecord(LocalDate.of(2024, 5, 2), 0, 0, 1.0));
         var pts = AdjFactorBuilder.build(divs, bars(), magnitudePts());
         assertEquals(1, pts.size(), "区间倍率覆盖两个事件");
         assertEquals(SI_EVENT_MULT, pts.get(0).factor(), 1e-6);
@@ -126,7 +128,7 @@ class AdjFactorBuilderTest {
     void dividendWithoutPreCloseIsSkipped() {
         // 除权日前后都取不到收盘价（新上市/长期停牌）→ 该事件跳过，不产出错误倍率
         var divs = List.of(
-            new EastMoneyDividendClient.DividendRecord(LocalDate.of(2024, 3, 1), 0, 0, 1.0));
+            new DividendRecord(LocalDate.of(2024, 3, 1), 0, 0, 1.0));
         var pts = AdjFactorBuilder.build(divs, List.<KLineBar>of(), List.of());
         assertTrue(pts.isEmpty(), "取不到前收盘价时必须跳过而非瞎算");
     }
@@ -163,7 +165,7 @@ class AdjFactorBuilderTest {
             new FactorPoint(LocalDate.of(2025, 4, 30), 1.20));
         var divs = List.of(
             div10派20(),
-            new EastMoneyDividendClient.DividendRecord(LocalDate.of(2025, 4, 30), 0, 0, 2.0));
+            new DividendRecord(LocalDate.of(2025, 4, 30), 0, 0, 2.0));
         var r = AdjFactorBuilder.buildDetailed(divs, bars(LocalDate.of(2025, 4, 29)), badMagnitude);
 
         assertFalse(r.mergedTrusted(), "非单调结果必须被判为不可信");
