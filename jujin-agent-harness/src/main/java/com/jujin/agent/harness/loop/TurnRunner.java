@@ -299,6 +299,11 @@ public final class TurnRunner implements AutoCloseable {
         return sessionId != null && cancelFlags.getOrDefault(sessionId, Boolean.FALSE);
     }
 
+    /** 该会话当前是否有一轮在跑（插话时机判定用）。 */
+    public boolean isRunning(String sessionId) {
+        return sessionId != null && running.containsKey(sessionId);
+    }
+
     /** 正在跑的会话数（观测用）。 */
     public int cancellingCount() {
         return cancelFlags.size();

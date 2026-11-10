@@ -224,6 +224,12 @@ public final class TuiMain {
         final var awaiting = new java.util.concurrent.atomic.AtomicReference<java.util.List<String>>(
             java.util.List.of());
         streaming.set(true);
+        // **必须显式进 raw 模式**：JLine 只在 readLine() 期间开 raw，
+        // 而流式这一段不在 readLine 里 —— 终端回到规范+回显模式后，
+        // 按键要等回车才回得来，ESC 序列（Shift+Enter / 方向键）也就无法识别。
+        // （实测现象：流式中打的字被 tty 回显在输出里，却从未进入输入缓冲。）
+        var prevAttrs = t.getAttributes();
+        try { t.enterRawMode(); } catch (Exception ignored) { }
         // Ctrl+C 中断：单开一个线程等按键，收到就标记并断流
         // 流式期间的键盘：Ctrl+C 停 / 打字排队 / Enter 发送
         //
@@ -243,6 +249,19 @@ public final class TuiMain {
                         t.writer().println("\n⏹ 已请求停止（队列已暂停；/continue 继续发送）");
                         t.writer().flush();
                         return;
+                    }
+                    if (c == 27) {                // ESC 序列：Shift+Enter 等
+                        // **旧实现把 ESC 丢掉、后面的字符当正文塞进缓冲** —— 按一下方向键
+                        // 就会在输入里多出 "[A"，或者把 Shift+Enter 变成 "[13;2u"。
+                        // 现在整段吃掉：认出来的是 Shift+Enter，其余（方向键等）直接忽略。
+                        if (isShiftEnter(t)) {
+                            var text = buffer.toString().strip();
+                            buffer.setLength(0);
+                            t.writer().println();
+                            if (!text.isEmpty()) steerServer(t, text);
+                            t.writer().flush();
+                        }
+                        continue;
                     }
                     if (c == 13 || c == 10) {     // Enter → 提交（服务端忙 → 排队）
                         var text = buffer.toString().strip();
@@ -328,6 +347,8 @@ public final class TuiMain {
             }
         } finally {
             streaming.set(false);
+            // 恢复规范模式：下一步 readLine() 需要它（否则回显/行编辑全乱）
+            try { t.setAttributes(prevAttrs); } catch (Exception ignored) { }
         }
 
         // ── 人在环：有工具被拦下 → 当场问，允许就自动重发 ──
@@ -652,6 +673,17 @@ public final class TuiMain {
                 t.writer().flush();
                 return true;
             }
+            case "/steer" -> {
+                // 老终端里 Shift+Enter 和 Enter 发的是同一个字节，这条是那些环境的兜底入口
+                var text = line.strip().substring("/steer".length()).strip();
+                if (text.isEmpty()) {
+                    t.writer().println("用法：/steer 补充的内容");
+                } else {
+                    steerServer(t, text);
+                }
+                t.writer().flush();
+                return true;
+            }
             case "/continue" -> {
                 continueQueue(t);
                 t.writer().println("▶ 已继续发送（队列恢复）");
@@ -659,10 +691,78 @@ public final class TuiMain {
                 return true;
             }
             default -> {
-                t.writer().println("忙时只支持 /stop 与 /continue（其余命令等这一轮结束）");
+                t.writer().println("忙时只支持 /stop、/continue、/steer（其余命令等这一轮结束）");
                 t.writer().flush();
                 return true;
             }
+        }
+    }
+
+    /**
+     * 读掉一个 ESC 序列，判断是不是 Shift+Enter。
+     *
+     * <p>终端差异（都实测过才知道要认两种）：kitty / iTerm2「Report modify keys」/
+     * WezTerm / Ghostty 发 {@code CSI 13;2u}；xterm 的 modifyOtherKeys=2 发
+     * {@code CSI 27;2;13~}。**老终端根本分不出来**（和 Enter 一模一样）——
+     * 那种情况用 {@code /steer 内容} 兜底。
+     */
+    private boolean isShiftEnter(Terminal t) throws Exception {
+        var seq = new StringBuilder();
+        int c;
+        while ((c = t.reader().read(30)) != -1 && seq.length() < 16) {
+            seq.append((char) c);
+            if (seq.length() >= 2 && (seq.charAt(seq.length() - 1) == 'u'
+                    || seq.charAt(seq.length() - 1) == '~')) break;
+        }
+        return shiftEnterSequence(seq.toString());
+    }
+
+    /**
+     * ESC 之后的字节是否构成 Shift+Enter。
+     *
+     * <p>只认两种已知写法：{@code [13;2u}（kitty / iTerm2 / WezTerm / Ghostty）
+     * 与 {@code [27;2;13~}（xterm modifyOtherKeys=2）。**不做模糊匹配** ——
+     * 认错一个序列的后果是"按方向键把消息发出去了"。
+     */
+    static boolean shiftEnterSequence(String afterEsc) {
+        return "[13;2u".equals(afterEsc) || "[27;2;13~".equals(afterEsc);
+    }
+
+    /**
+     * 流式期间**补充一句**（不打断本轮，模型下一次思考时带上）。
+     *
+     * <p>与 {@link #submitWhileBusy} 的区别是语义：排队是"下一轮再做"，
+     * 插话是"这一轮就考虑进去"。失败自动回落到排队（服务端返回 {@code queued}）。
+     */
+    private void steerServer(Terminal t, String message) {
+        var sid = currentSession;
+        if (sid == null) {
+            t.writer().println("还没有会话（先发一条消息）");
+            t.writer().flush();
+            return;
+        }
+        try {
+            var body = "{\"message\":\"" + esc(message) + "\",\"hitl\":true}";
+            var req = HttpRequest.newBuilder(
+                    URI.create(base + "/api/sessions/" + encode(sid) + "/steer"))
+                .timeout(Duration.ofSeconds(10))
+                .header("Content-Type", "application/json")
+                .POST(HttpRequest.BodyPublishers.ofString(body)).build();
+            var resp = http.send(req, HttpResponse.BodyHandlers.ofString());
+            var out = resp.body() == null ? "" : resp.body();
+            if (out.contains("\"mode\":\"steered\"")) {
+                t.writer().println("↩ 已补充到本轮（模型下一次思考时生效）");
+            } else if (out.contains("\"mode\":\"queued\"")) {
+                t.writer().println("📥 本轮放不下了，已转为排队");
+            } else if (out.contains("\"mode\":\"turn\"")) {
+                t.writer().println("✓ 这一轮刚好结束，已作为新一轮发送");
+            } else if (resp.statusCode() == 429) {
+                t.writer().println("⚠ 补充没送达（排队已满）—— 请重新发送");
+            } else {
+                t.writer().println("✗ 补充失败：HTTP " + resp.statusCode());
+            }
+        } catch (Exception e) {
+            t.writer().println("✗ 补充失败：" + e.getMessage());
         }
     }
 

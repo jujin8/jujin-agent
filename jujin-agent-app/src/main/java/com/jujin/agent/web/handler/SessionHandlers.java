@@ -134,6 +134,78 @@ public final class SessionHandlers {
     }
 
     /**
+     * `POST /api/sessions/{id}/steer` —— **运行中补充一句**。
+     *
+     * <p>body：{@code {"message":"另外把 2021 年也带上"}}。
+     *
+     * <p>三种归宿用 {@code mode} 表达，客户端不需要赌"这一轮是不是刚好结束了"：
+     * <ul>
+     *   <li>{@code steered} —— 已进本轮邮箱，下一次模型调用前生效；</li>
+     *   <li>{@code queued} —— 本轮已在收尾或邮箱已满，转成排队（带位置）；</li>
+     *   <li>{@code turn} —— 会话其实空闲，这句当成新的一轮跑。</li>
+     * </ul>
+     * 只有"连排队都进不去"才回 429 —— 那是真的没送达，必须让用户知道。
+     */
+    public static final class Steer implements RouteHandler {
+        private final com.jujin.agent.harness.loop.TurnFactory turns;
+        private final com.jujin.agent.data.AccountStore accounts;
+
+        @Inject
+        public Steer(com.jujin.agent.harness.loop.TurnFactory turns,
+                     com.jujin.agent.data.AccountStore accounts) {
+            this.turns = turns;
+            this.accounts = accounts;
+        }
+
+        @Override
+        @SuppressWarnings("unchecked")
+        public void handle(HttpContext ctx) throws Exception {
+            String sessionId = pathVar(ctx, "id");
+            if (sessionId == null || sessionId.isBlank()) throw badRequest("缺少会话 id");
+            Map<String, Object> body = ctx.bodyAsJson(Map.class);
+            if (body == null) throw badRequest("需要 JSON 请求体");
+            String message = com.jujin.agent.web.ApiSupport.strField(body.get("message"), "message");
+            if (message == null || message.isBlank()) throw badRequest("缺少 message");
+
+            var receipt = turns.steer(accounts.current(), sessionId, message,
+                Boolean.TRUE.equals(body.get("hitl")));
+
+            var out = new LinkedHashMap<String, Object>();
+            out.put("sessionId", sessionId);
+            switch (receipt.mode()) {
+                case STEERED -> {
+                    out.put("mode", "steered");
+                    out.put("steerId", receipt.steerId());
+                    ctx.sendJson(200, out);
+                }
+                case QUEUED -> {
+                    out.put("mode", "queued");
+                    out.put("position", receipt.position());
+                    out.put("reason", receipt.reason());
+                    ctx.sendJson(200, out);
+                }
+                case TURN -> {
+                    out.put("mode", "turn");
+                    ctx.sendJson(202, out);
+                }
+                default -> {
+                    // 400 vs 429 要分清：能把内容改好后重发的是 400，
+                    // "现在没容量、等会再来"才是 429。混用会让客户端重试策略选错。
+                    boolean capacity = "QUEUE_FULL".equals(receipt.reason());
+                    out.put("error", switch (String.valueOf(receipt.reason())) {
+                        case "TOO_LONG" -> "补充太长（上限 " + com.jujin.agent.harness.loop
+                            .SteerMailbox.MAX_TEXT_CHARS + " 字符），请缩短后再发";
+                        case "EMPTY" -> "缺少 message";
+                        default -> "补充没送达（排队已满）—— 请重新发送";
+                    });
+                    out.put("reason", receipt.reason());
+                    ctx.sendJson(capacity ? 429 : 400, out);
+                }
+            }
+        }
+    }
+
+    /**
      * `POST /api/sessions/{id}/approvals` —— 会话级审批答复。
      *
      * <p>body：{@code {"tool":"save_report","granted":true}}。授权后**同一会话内**

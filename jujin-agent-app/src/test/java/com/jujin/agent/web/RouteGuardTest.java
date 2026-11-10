@@ -38,7 +38,7 @@ class RouteGuardTest {
      */
     @Test
     void routeCountIsPinned() {
-        assertEquals(119, routes().size(),
+        assertEquals(120, routes().size(),
             "路由条数变化 —— 若是有意新增/删除，请同步更新此断言与 HttpModule 类注释");
     }
 

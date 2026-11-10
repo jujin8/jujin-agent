@@ -466,7 +466,12 @@ public final class SessionStore {
      * <p>为什么只存这三样：恢复后要重放的就只有"说了什么"和"当时是否允许审批"，
      * 其余（队列位置、时间）都从顺序推得出来。{@code at} 只用于排查（"重启时积压了多久"）。
      */
-    public record QueuedItem(String message, boolean hitl, long at) { }
+    public record QueuedItem(String message, boolean hitl, long at, boolean messageWritten) {
+        /** 普通排队消息：轮到时才写 user 事件。 */
+        public QueuedItem(String message, boolean hitl, long at) {
+            this(message, hitl, at, false);
+        }
+    }
 
     /** 某会话的队列快照 —— 条目按**先进先出**顺序，{@code paused} 一起存。 */
     public record SavedQueue(List<QueuedItem> items, boolean paused) {
@@ -511,6 +516,7 @@ public final class SessionStore {
                 o.put("message", it.message());
                 o.put("hitl", it.hitl());
                 o.put("at", it.at());
+                o.put("written", it.messageWritten());
             }
             // 先写临时文件再原子替换：半个队列比没有队列更糟（恢复出半截顺序）
             Path tmp = dir.resolve(QUEUE_FILE + ".tmp");
@@ -540,7 +546,8 @@ public final class SessionStore {
                     if (text == null || text.isBlank()) continue;
                     items.add(new QueuedItem(text,
                         Boolean.TRUE.equals(o.getBoolean("hitl")),
-                        o.getLong("at") == null ? 0L : o.getLong("at")));
+                        o.getLong("at") == null ? 0L : o.getLong("at"),
+                        Boolean.TRUE.equals(o.getBoolean("written"))));
                 }
             }
             return new SavedQueue(items, Boolean.TRUE.equals(root.getBoolean("paused")));

@@ -53,7 +53,8 @@ public final class QueueRecovery {
         int messages = 0;
         for (var p : pending) {
             var items = p.queue().items().stream()
-                .map(q -> new TurnQueue.Item(p.accountId(), p.sessionId(), q.message(), q.hitl(), q.at()))
+                .map(q -> new TurnQueue.Item(p.accountId(), p.sessionId(), q.message(), q.hitl(),
+                    q.at(), q.messageWritten()))
                 .toList();
             queue.restore(p.accountId(), p.sessionId(), items, p.queue().paused());
             sessions++;

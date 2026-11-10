@@ -155,6 +155,17 @@ public final class AgentTurn {
      */
     public TurnRunner.Body<Result> body(AccountContext account, Market market, String userMessage,
                                         AbilityContext.EventSink events) {
+        return body(account, market, userMessage, events,
+            com.jujin.agent.runtime.AgentLoop.NO_STEER);
+    }
+
+    /**
+     * 带**插话取样口**的版本 —— 用户在一轮跑着的时候补充的话，由循环在
+     * 下一次模型调用之前并进上下文（注入点只有循环那一处，见 {@code AgentLoop}）。
+     */
+    public TurnRunner.Body<Result> body(AccountContext account, Market market, String userMessage,
+                                        AbilityContext.EventSink events,
+                                        com.jujin.agent.runtime.AgentLoop.SteerFeed steers) {
         return ctx -> {
             ToolRegistry tools = catalog.registryFor(new AbilityContext(
                 account == null ? AccountContext.LOCAL_ID : account.accountId(),
@@ -195,7 +206,7 @@ public final class AgentTurn {
             java.util.function.BooleanSupplier cancelled =
                 ctx == null ? () -> false : ctx::cancelled;
             var outcome = loop.run(effectiveModel, tools,
-                historyFor(ctx, userMessage), userMessage, cancelled);
+                historyFor(ctx, userMessage), userMessage, cancelled, steers);
 
             // 结构化判定，不做文案匹配：文案一改就静默失效，
             // 而失效的表现是"该等的没等" —— 用户下一轮答复就接不上。

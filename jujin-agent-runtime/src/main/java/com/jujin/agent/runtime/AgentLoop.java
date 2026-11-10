@@ -153,12 +153,24 @@ public final class AgentLoop {
     public Outcome run(AgentModel model, ToolRegistry registry,
                        List<AgentMessage> history, String userInput,
                        java.util.function.BooleanSupplier cancelled) {
+        return run(model, registry, history, userInput, cancelled, null);
+    }
+
+    /**
+     * 带**取消探针 + 插话取样口**的一轮。
+     *
+     * @param steer 每轮顶部取样一次（null = 不接插话）
+     */
+    public Outcome run(AgentModel model, ToolRegistry registry,
+                       List<AgentMessage> history, String userInput,
+                       java.util.function.BooleanSupplier cancelled, SteerFeed steer) {
         // **本轮唯一的出口** —— finished 恰好一次由它保证，不靠循环里记得补
         var run = RunSink.of(sink);
         var counts = new Counts();
         var probe = cancelled == null ? NOT_CANCELLED : cancelled;
+        var feed = steer == null ? NO_STEER : steer;
         try {
-            return runTurns(run, counts, model, registry, history, userInput, probe);
+            return runTurns(run, counts, model, registry, history, userInput, probe, feed);
         } finally {
             // 三条 return 之外的异常（工具抛 Error、specs() 失败、取字段 NPE…）也必须收尾：
             // 漏一条 finished，按它收摊的客户端就永远等下去，而且服务端日志一切正常
@@ -169,6 +181,30 @@ public final class AgentLoop {
 
     /** 不可取消（默认）。 */
     private static final java.util.function.BooleanSupplier NOT_CANCELLED = () -> false;
+
+    /**
+     * 注入正文的前缀 —— 让模型一眼看出这是**中途补充**而不是原始需求。
+     *
+     * <p>和 solon-ai 的 {@code SteerProtocol.PREFIX} 同一个用法。只加在注入的那一份上，
+     * 事件流里存的是原文（记录不该被展示层的前缀污染）。
+     */
+    public static final String STEER_PREFIX = "[用户实时补充] ";
+
+    /**
+     * 用户补充的取样口 —— 每轮顶部调一次，把"自上次以来用户又说了什么"取走。
+     *
+     * <p>为什么是拉（drain）而不是推：循环是同步的，推过来的东西只能挂在某个共享队列上，
+     * 而"什么时候取"才是语义所在（必须在上一次模型调用之后、下一次之前）。
+     * 让循环自己取，注入点就只有一处。
+     */
+    @FunctionalInterface
+    public interface SteerFeed {
+        /** 取走当前所有待注入的补充（没有就返回空表）。 */
+        java.util.List<SteerNote> drain();
+    }
+
+    /** 不接插话（默认）。 */
+    public static final SteerFeed NO_STEER = java.util.List::of;
 
     /** 计数 —— 为了让兜底那条 finished 说得清跑了几轮、调了几次工具。 */
     private static final class Counts {
@@ -185,7 +221,7 @@ public final class AgentLoop {
      */
     private Outcome runTurns(RunSink run, Counts counts, AgentModel model, ToolRegistry registry,
                              List<AgentMessage> history, String userInput,
-                             java.util.function.BooleanSupplier cancelled) {
+                             java.util.function.BooleanSupplier cancelled, SteerFeed steer) {
         var transcript = new ArrayList<AgentMessage>(
             history == null ? List.of() : history);
         transcript.add(AgentMessage.user(userInput));
@@ -204,6 +240,12 @@ public final class AgentLoop {
                 return aborted(run, counts, turn - 1, transcript,
                     approvalsRequested, approvalsAsked, finalText);
             }
+            // 用户补充：在这一轮**模型调用之前**追加进上下文。
+            // 放在这里而不是工具执行中间，是因为这是唯一"半个动作都没开始"的位置：
+            // 上一批工具结果已全部进 transcript，所以不会出现 user 消息插进
+            // tool_calls / tool_result 之间把配对打坏的形态。
+            injectSteers(run, turn, transcript, steer);
+
             counts.turns = turn;
             run.emit(new AgentEvent.TurnStarted(turn));
 
@@ -331,6 +373,22 @@ public final class AgentLoop {
             List.copyOf(transcript),
             "达到轮数上限 " + maxTurns + "，任务未收尾（已调工具 " + counts.toolCalls + " 次）",
             approvalsRequested, List.copyOf(approvalsAsked));
+    }
+
+    /** 把待注入的补充按到达顺序追加进 transcript，并逐条报告"已生效"。 */
+    private void injectSteers(RunSink run, int turn, List<AgentMessage> transcript, SteerFeed steer) {
+        java.util.List<SteerNote> notes;
+        try {
+            notes = steer.drain();
+        } catch (RuntimeException e) {
+            LOG.warn("[agent] 补充取样失败，本轮跳过: {}", e.getMessage());
+            return;
+        }
+        if (notes == null || notes.isEmpty()) return;
+        for (SteerNote n : notes) {
+            transcript.add(AgentMessage.user(STEER_PREFIX + n.text()));
+            run.emit(new AgentEvent.SteerApplied(turn, n.id()));
+        }
     }
 
     /**

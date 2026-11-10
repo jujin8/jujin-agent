@@ -57,6 +57,7 @@ public final class EventProtocol {
             case AgentEvent.ModelResponded m -> SessionEventType.MODEL_RESPONDED.type();
             case AgentEvent.ToolStarted s -> SessionEventType.TOOL_STARTED.type();
             case AgentEvent.ToolFinished f -> SessionEventType.TOOL_FINISHED.type();
+            case AgentEvent.SteerApplied s -> SessionEventType.STEER_APPLIED.type();
             case AgentEvent.Finished f -> SessionEventType.FINISHED.type();
         };
     }
@@ -127,6 +128,10 @@ public final class EventProtocol {
                     d.put("ok", f.ok());
                     d.put("elapsedMs", f.elapsedMs());
                     if (f.error() != null) d.put("error", f.error());
+                }
+                case AgentEvent.SteerApplied s -> {
+                    d.put("turn", s.turn());
+                    d.put("steerId", s.steerId());
                 }
                 case AgentEvent.Finished f -> {
                     d.put("reason", f.reason().name());

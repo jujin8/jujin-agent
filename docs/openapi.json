@@ -315,6 +315,9 @@
     "/api/sessions/{id}/interrupt": {
       "post": {"operationId": "Interrupt", "responses": {"200": {"description": "OK"}}, "x-handler": "Interrupt"}
     },
+    "/api/sessions/{id}/steer": {
+      "post": {"operationId": "Steer", "responses": {"200": {"description": "OK"}}, "x-handler": "Steer"}
+    },
     "/api/strategy/health": {
       "get": {"operationId": "StrategyHealth", "responses": {"200": {"description": "OK"}}, "x-handler": "StrategyHealth"}
     },

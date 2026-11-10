@@ -46,7 +46,7 @@ public final class TurnQueue {
             store.saveQueue(accountId, sessionId, new com.jujin.agent.data.session.SessionStore
                 .SavedQueue(items.stream()
                     .map(i -> new com.jujin.agent.data.session.SessionStore.QueuedItem(
-                        i.message(), i.hitl(), i.at()))
+                        i.message(), i.hitl(), i.at(), i.messageWritten()))
                     .toList(), paused)));
     }
 
@@ -64,9 +64,26 @@ public final class TurnQueue {
      *
      * @param at 入队时刻 —— 只用于诊断（"重启时这条积压了多久"），不参与任何排序
      */
-    public record Item(String accountId, String sessionId, String message, boolean hitl, long at) {
+    public record Item(String accountId, String sessionId, String message, boolean hitl, long at,
+                       boolean messageWritten) {
         public Item(String accountId, String sessionId, String message, boolean hitl) {
-            this(accountId, sessionId, message, hitl, System.currentTimeMillis());
+            this(accountId, sessionId, message, hitl, System.currentTimeMillis(), false);
+        }
+
+        public Item(String accountId, String sessionId, String message, boolean hitl, long at) {
+            this(accountId, sessionId, message, hitl, at, false);
+        }
+
+        /**
+         * 排队项是否**已经写过** user 消息事件。
+         *
+         * <p>普通排队消息是轮到时才写（提前写会与它真正发生的时间错位）。
+         * 但插话转来的条目在投递当时就写过了 —— 它确实发生在那一刻。
+         * 不标记就会写第二条：用户会看到自己说的话在时间线上出现两次，
+         * 历史里也会被模型当成说了两遍。
+         */
+        public boolean alreadyWritten() {
+            return messageWritten;
         }
     }
 

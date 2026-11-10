@@ -34,6 +34,8 @@ public final class TurnFactory {
     private final ApprovalGrants grants;
     private final SessionStore sessions;
     private final TurnQueue queue;
+    /** 本轮中途的补充（每会话一本）。不是队列：它是"这一轮的上下文"，不是"下一轮的输入"。 */
+    private final SteerMailbox mailbox = new SteerMailbox();
 
     public TurnFactory(TurnRunner turns, AsyncTurns asyncTurns, AgentTurn baseTurn,
                        ApprovalGrants grants, SessionStore sessions) {
@@ -87,6 +89,8 @@ public final class TurnFactory {
         var turn = turns.run(account.accountId(), sessionId,
             ctx -> { var r = runBody(account, message, hitl, ctx); ref.set(r); return r; },
             AgentTurn::awaitingTools, AgentTurn::failureReason);
+        // 本轮结束：邮箱里没被消费的补充转排队（不转就是"已补充但什么都没发生"）
+        settleSteers(account, sessionId, turn.stoppedByUser());
         if (!turn.ok()) {
             return new TurnOutcome(null, turn.error(), false, turn.reason(), turn.stoppedByUser());
         }
@@ -116,13 +120,118 @@ public final class TurnFactory {
         }, AgentTurn::awaitingTools, AgentTurn::failureReason,
             // **跑完这一轮的那个线程继续取队头** —— 但不能放在 body 里：
             // 那时本轮还占着会话闸，续跑会被自己的闸拒掉。afterTurn 在闸释放后执行。
-            () -> drainSameThread(account, sessionId, hitl));
+            () -> {
+                settleSteers(account, sessionId, false);
+                drainSameThread(account, sessionId, hitl);
+            });
 
         // 会话忙 → 排队；队列也满 → 明确拒绝
         if (!accepted.accepted() && accepted.kind() == AsyncTurns.Accepted.Kind.SESSION_BUSY) {
             return enqueue(queue, new TurnQueue.Item(account.accountId(), sessionId, message, hitl));
         }
         return accepted;
+    }
+
+    /**
+     * 用户在一轮跑着的时候补充一句。
+     *
+     * <p>三种归宿，由这里一次判定（与会话闸同一临界区）：
+     * <ul>
+     *   <li>会话没在跑 → <b>当成普通一轮</b>（用户要的是这句话被执行，
+     *       不是要一句"你没赶上"；客户端因此也不必为这种竞态做判断）；</li>
+     *   <li>邮箱满了 → 转排队（不丢）；</li>
+     *   <li>否则进邮箱，等下一次模型调用前生效。</li>
+     * </ul>
+     *
+     * <p>投递成功立刻写 user 消息事件 —— 与普通排队的"轮到时才写"相反：
+     * 插话确实发生在**此刻**的会话中间，而且进程崩了这句话也还在记录里。
+     */
+    public SteerReceipt steer(AccountContext account, String sessionId, String text, boolean hitl) {
+        if (text == null || text.isBlank()) return new SteerReceipt(Mode.REJECTED, null, 0, "EMPTY");
+        if (text.length() > SteerMailbox.MAX_TEXT_CHARS) {
+            return new SteerReceipt(Mode.REJECTED, null, 0, "TOO_LONG");
+        }
+        String accountId = account == null ? AccountContext.LOCAL_ID : account.accountId();
+
+        if (!turns.isRunning(sessionId)) {
+            // 空闲：这句就是新的一轮，走普通提交（忙则入队），客户端无需关心区别
+            var accepted = submitInteractive(account, sessionId, text, hitl);
+            return new SteerReceipt(Mode.TURN, null, 0,
+                accepted.accepted() ? null : accepted.reason());
+        }
+
+        var note = mailbox.offer(sessionId, text);
+        if (note == null) {
+            // 邮箱满：转排队，并且**在这里就写消息**（否则排到队里的那句永远没有记录）
+            int pos = queue.offer(new TurnQueue.Item(accountId, sessionId, text, hitl,
+                System.currentTimeMillis(), true));
+            if (pos <= 0) return new SteerReceipt(Mode.REJECTED, null, 0, "QUEUE_FULL");
+            recorder(accountId, sessionId).message("user", text);
+            recorder(accountId, sessionId).progress(
+                com.jujin.agent.runtime.SessionEventType.STEER_QUEUED.type(),
+                java.util.Map.of("steerId", "st-queued", "position", pos, "reason", "BOX_FULL"));
+            return new SteerReceipt(Mode.QUEUED, null, pos, "BOX_FULL");
+        }
+        recorder(accountId, sessionId).message("user", text);
+        return new SteerReceipt(Mode.STEERED, note.id(), 0, null);
+    }
+
+    /** 插图归宿。 */
+    public enum Mode { STEERED, QUEUED, TURN, REJECTED }
+
+    /** 投递回执（HTTP 层据此选状态码与响应体）。 */
+    public record SteerReceipt(Mode mode, String steerId, int position, String reason) {
+        public boolean ok() {
+            return mode != Mode.REJECTED;
+        }
+    }
+
+    /** 包内入口：测试直接驱动"收尾转队列"这一下（不必真跑一轮）。 */
+    void settleSteersForTest(AccountContext account, String sessionId, boolean interrupted) {
+        settleSteers(account, sessionId, interrupted);
+    }
+
+    /** 包内入口：把队列跑空（测试用，等价于 {@code afterTurn} 里那一步）。 */
+    void drainForTest(AccountContext account, String sessionId) {
+        drainSameThread(account, sessionId, false);
+    }
+
+    /** 本会话的邮箱（包内可见：测试要往里面投，生产只经由 {@link #steer} 投）。 */
+    SteerMailbox mailboxForTest() {
+        return mailbox;
+    }
+
+    /** 待生效的补充条数（状态栏/观测用）。 */
+    public int steeringCount(String sessionId) {
+        return mailbox.size(sessionId);
+    }
+
+    /**
+     * 本轮结束：邮箱里没被消费的补充**转进排队**，并逐条告知用户。
+     *
+     * <p>为什么必须转而不是丢：用户说了话、服务端也回了"已补充"，
+     * 结果这一轮结束时它悄无声息地消失 —— 那是这个功能最坏的失败形态
+     * （solon-ai 的注释里直接写的是 Codex issue #15842 的教训）。
+     */
+    private void settleSteers(AccountContext account, String sessionId, boolean interrupted) {
+        var leftovers = mailbox.drain(sessionId);
+        if (leftovers.isEmpty()) return;
+        var recorder = recorder(account.accountId(), sessionId);
+        for (var note : leftovers) {
+            int pos = queue.offer(new TurnQueue.Item(account.accountId(), sessionId,
+                note.text(), true, System.currentTimeMillis(), true));
+            if (pos > 0) {
+                recorder.progress(
+                    com.jujin.agent.runtime.SessionEventType.STEER_QUEUED.type(),
+                    java.util.Map.of("steerId", note.id(), "position", pos,
+                        "reason", interrupted ? "RUN_INTERRUPTED" : "RUN_ENDED"));
+            } else {
+                // 排队也满了：必须明说，否则"已补充"之后什么都没有
+                recorder.progress(
+                    com.jujin.agent.runtime.SessionEventType.STEER_DROPPED.type(),
+                    java.util.Map.of("steerId", note.id(), "reason", "QUEUE_FULL"));
+            }
+        }
     }
 
     /** 入队；队列满时给出明确拒绝（而不是静默丢弃）。 */
@@ -203,7 +312,9 @@ public final class TurnFactory {
             var next = queue.poll(sessionId);
             if (next == null) return;
             var recorder = recorder(account.accountId(), sessionId);
-            recorder.message("user", next.message());
+            // 插话转来的条目在投递当时就写过 user 事件了 —— 再写一次，
+            // 用户会看到自己说的话在时间线上出现两遍，历史里也会被模型当成说了两遍
+            if (!next.alreadyWritten()) recorder.message("user", next.message());
             var ref = new AtomicReference<AgentTurn.Result>();
             var turn = turns.run(next.accountId(), sessionId,
                 ctx -> { var r = runBody(account, next.message(), next.hitl(), ctx); ref.set(r); return r; },
@@ -212,6 +323,7 @@ public final class TurnFactory {
                 queue.offerFront(next);   // 闸被别的入口抢走了：放回队首，顺序不变
                 return;
             }
+            settleSteers(account, sessionId, turn.stoppedByUser());
             writeAssistant(recorder, ref.get());
         }
     }
@@ -228,7 +340,11 @@ public final class TurnFactory {
         var turner = hitl
             ? baseTurn.withApprovals(policyFor(ctx.sessionId(), true))
             : baseTurn;
-        return turner.body(account, account.defaultMarket(), message, ctx.events()).run(ctx);
+        // 取样口接到本会话的邮箱：循环每轮顶部取一次，注入点只有那里一处
+        com.jujin.agent.runtime.AgentLoop.SteerFeed steers =
+            () -> mailbox.drain(ctx.sessionId());
+        return turner.body(account, account.defaultMarket(), message, ctx.events(), steers)
+            .run(ctx);
     }
 
     private SessionRecorder recorder(String accountId, String sessionId) {

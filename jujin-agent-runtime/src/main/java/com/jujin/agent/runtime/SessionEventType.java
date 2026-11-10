@@ -42,7 +42,16 @@ public enum SessionEventType {
     MESSAGE("message", EventGroup.TEXT, Phase.INFO),
 
     /** 模型正文增量（token 级流式）。 */
-    MODEL_DELTA("model_delta", EventGroup.TEXT, Phase.DELTA);
+    MODEL_DELTA("model_delta", EventGroup.TEXT, Phase.DELTA),
+
+    /** 用户补充已注入本轮上下文（循环在下一次模型调用前发出）。 */
+    STEER_APPLIED("steer_applied", EventGroup.STEP, Phase.INFO),
+
+    /** 本轮结束/被停止，未消费的补充转入排队。 */
+    STEER_QUEUED("steer_queued", EventGroup.STEP, Phase.INFO),
+
+    /** 补充没送达（转排队也失败）。必须显式告知，不许静默。 */
+    STEER_DROPPED("steer_dropped", EventGroup.STEP, Phase.INFO);
 
     /**
      * 事件在流里的角色。客户端的状态机只需要这三类知识：

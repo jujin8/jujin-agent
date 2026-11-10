@@ -20,6 +20,15 @@ public sealed interface AgentEvent {
     record ToolFinished(int turn, String toolCallId, String toolName, boolean ok,
                         long elapsedMs, String error) implements AgentEvent {}
 
+    /**
+     * 一条用户补充已注入本轮上下文（{@code turn} 为注入时所在的轮）。
+     *
+     * <p>为什么由循环发而不是由投递方发：投递只代表"收到了"，
+     * 而"模型这一次真的会看到它"只有循环知道。两件事必须在界面上分开，
+     * 否则投递成功就会被当成已生效。
+     */
+    record SteerApplied(int turn, String steerId) implements AgentEvent {}
+
     /** 循环结束。 */
     record Finished(StopReason reason, int turns, int toolCalls, int toolFailures) implements AgentEvent {}
 }

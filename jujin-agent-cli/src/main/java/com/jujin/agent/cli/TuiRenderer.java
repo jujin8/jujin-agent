@@ -76,6 +76,15 @@ public final class TuiRenderer {
                 if (!normal) sb.append(" · ").append(reason);
                 return line(sb.toString());
             }
+            case "steer_applied" -> { return line("↩ 已补充到本轮（模型下一次思考时生效）"); }
+            case "steer_queued" -> {
+                long pos = num(data, "position");
+                boolean interrupted = "RUN_INTERRUPTED".equals(strOr(data, "reason", ""));
+                return line(interrupted
+                    ? "⏸ 已停止，这条转入排队（第 " + pos + " 位）—— 发 /continue 才会跑"
+                    : "📥 本轮已结束，这条转入排队（第 " + pos + " 位）");
+            }
+            case "steer_dropped" -> { return line("⚠ 补充没送达（排队已满）—— 请重新发送"); }
             case "resync" -> {
                 // 补齐 0 条 = 没有真的丢失，不必占屏（每次新订阅都可能来一帧）
                 long n = num(data, "count");

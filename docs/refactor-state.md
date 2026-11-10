@@ -10,7 +10,7 @@
 | 项 | 值 |
 |---|---|
 | 模块数 | 8（`runtime / data / quant / analyst / abilities / harness / app / cli`） |
-| 测试 | **1136 个，`mvn -o verify` BUILD SUCCESS**（四道构建护栏） |
+| 测试 | **1155 个，`mvn -o verify` BUILD SUCCESS**（四道构建护栏） |
 | 架构断言 | `scripts/check-retired.sh`（退场符号 + 模块依赖方向）、`scripts/check-deps.sh`（pom 声明 ↔ 实际引用）、`scripts/check-packages.sh`（quant 包依赖 DAG）——都绑在 `verify` |
 | 成品 jar | `jujin-agent-app/target/jujin-agent.jar` 19.1 MB；TUI `jujin-agent-cli-0.1.12.jar` 1.7 MB |
 
@@ -745,13 +745,57 @@ jujin-agent 的补全层本来是为了补这个缺口，但：
 **注意**：`FREEWAY_LLM_BASE_URL` 这类带前缀的写法仍对不上（归一化会变成
 `freeway.llm.base.url`）；补全层做了一层别名桥，把两种拼法都试过，所以它能用了。
 
+**运行中插话 STEER（已完成，2026-11-10）**
+
+方案评审见 `docs/steer-design-2026-11-10.md`。落地按评审结论：**Enter 仍是排队，
+Shift+Enter 才是插话**（插话会改变本轮上下文，和"再说一句"的风险不同，值得显式表达）。
+老终端分不出这两个键，`/steer 内容` 是兜底入口。
+
+| 件 | 落点 |
+|---|---|
+| 投递 | `POST /api/sessions/{id}/steer` → `mode` ∈ `steered` / `queued` / `turn` |
+| 邮箱 | `SteerMailbox`：每会话 5 条、单条 4096 字符、满了由调用方转排队（不丢） |
+| 注入 | `AgentLoop` 每轮顶部、`model.next` 之前 drain → 追加进 transcript（带 `[用户实时补充]` 前缀） |
+| 生效 | `steer_applied`（由循环发，带 turn 与 steerId） |
+| 收尾 | 本轮结束/被停止 → 残留**转进 `TurnQueue`** + `steer_queued(reason)`；队列也满 → `steer_dropped` |
+
+**判定都在 `TurnRunner` 的会话闸内一次完成**：空闲 → 当成普通一轮（用户要的是这句被执行，
+不是一个"你没赶上"）；运行中 → 进邮箱；邮箱满 → 转排队。客户端不需要为竞态做判断。
+
+**注入点为什么是"每轮顶部"**：那是唯一"半个动作都没开始"的位置；上一批工具结果已全部进
+transcript，所以不存在 user 消息插进 `tool_use`/`tool_result` 之间把配对打坏的形态
+（solon-ai 为此专门写了守卫，我们的注入点天然满足）。首轮也不需要它的"首轮不注入"守卫 ——
+插话是本轮跑起来之后才产生的。
+
+**写不写 message 事件**（与排队相反的那条）：投递成功就写。插话发生在当下，而且进程崩了
+这句话也还在记录里。转队列后执行时**不重写**（`Item.messageWritten` 标记，随 `queue.json` 持久化）——
+这条真机当场抓到了缺陷：第一版漏了标记，同一句话在时间线上出现了两次（seq 643 / 793）。
+
+**顺带修掉一个既有缺陷**：流式期间按键根本收不到。JLine 只在 `readLine()` 期间开 raw 模式，
+而流式这一段不在里面 —— 终端是规范+回显模式，打的字被 tty 回显却进不了输入缓冲
+（所以"流式中打字排队"其实一直没生效，只是回车后那行被当成下一条消息）。
+现在流式窗口显式 `enterRawMode()`，结束 `setAttributes(prev)` 恢复。
+
+验证：`AgentLoopSteerTest` 5 例（注入位置/多条顺序/停止优先/流自洽/无补充不变）、
+`SteerMailboxTest` 6 例、`TurnFactorySteerTest` 6 例（空闲→turn、超长/空拒绝、转队列、
+队列满 dropped、不重复写）、`TuiSteerKeyTest` 2 例（只认两种 Shift+Enter 序列，方向键不能误判）。
+反向验证：去掉注入 → 2 红；丢弃残留 → 2 红；去掉 `messageWritten` 判断 → 1 红。
+
+**真机验证**：
+- HTTP：运行中投递 → `steered` + `steer_applied 于第 2 轮`，模型**确实照补充回答了**
+  （"请只用一句话" → 29 字）；空闲投递 → `mode=turn` 并作为新一轮跑完；超长 → 400。
+- TUI（tmux + `TERM=xterm-256color`）：流式中打字出现 `📥 排队输入：…`，Shift+Enter →
+  `↩ 已补充到本轮`；若这一轮已到收尾，事件流给出 `steer_queued(RUN_ENDED)` 并转入队列。
+
+**未做**：撤销待生效插话（solon-ai 有 `cancelOnRun`）；插话进压缩后的上下文（压缩本身还没做）。
+
 **下一步候选（按价值）**
 1. ~~会话跨轮记忆~~ ✅ 已完成（见下）；上下文压缩仍待做
 2. ~~事件契约分组 + 规整器~~ ✅ 已完成（见下）
 3. ~~两段式事件出口（HostSink/RunSink + "finished 恰好一次"）~~ ✅ 已完成（见下）
 4. ~~断线重放缺口检测~~ ✅ 已完成：保留策略只删 `model_delta`，语义事件不删 ⇒ 不存在缺口
 5. ~~启动恢复~~ ✅ 已完成：`RUNNING→INTERRUPTED` 派生 + 队列跨重启持久化（见下）
-6. 输入 busy 策略：QUEUE 与 REJECT 已落地；STEER 未做（循环是同步的，注入点语义复杂）
+6. ~~输入 busy 策略：QUEUE / REJECT / STEER~~ ✅ 全落地（STEER 见"运行中插话"段）
 
 **明确不学**：Goal 六态/预算/校验器（我们是单轮问答）、多方言层（只接 OpenAI 兼容）、
 MountSource/LSP/workspace/ACP（与股票分析无关）。
