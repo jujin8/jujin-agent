@@ -148,13 +148,8 @@ public final class GarpStrategy implements TradingStrategy {
         return s;
     }
 
+    /** 交易日计数 —— 单一实现（曾经四个策略各抄一份）。 */
     private static int countTradingDays(LocalDate from, LocalDate to) {
-        int count = 0;
-        LocalDate d = from;
-        while (!d.isAfter(to)) {
-            if (TradingCalendar.isTradingDay(d, Market.CN)) count++;
-            d = d.plusDays(1);
-        }
-        return count;
+        return TradingCalendar.tradingDaysBetween(from, to);
     }
 }

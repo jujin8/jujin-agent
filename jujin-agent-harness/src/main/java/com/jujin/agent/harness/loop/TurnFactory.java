@@ -383,7 +383,8 @@ public final class TurnFactory {
             .run(ctx);
     }
 
+    /** 统一走 TurnRunner 的工厂：写盘 + 广播，别再自己 new（漏 hub 就是静默丢推送）。 */
     private SessionRecorder recorder(String accountId, String sessionId) {
-        return new SessionRecorder(sessions, accountId, sessionId);
+        return turns.recorderFor(accountId, sessionId);
     }
 }

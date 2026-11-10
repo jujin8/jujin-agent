@@ -250,8 +250,7 @@ public final class TurnRunner implements AutoCloseable {
         }
 
         long t0 = System.currentTimeMillis();
-        var recorder = new SessionRecorder(store, accountId, sessionId,
-            e -> hub.publish(accountId, sessionId, e));
+        var recorder = recorderFor(accountId, sessionId);
         int eventsBefore = recorder.history().size();
         var historySnapshot = historyEnabled
             ? conversationHistory(recorder, historyMaxChars, digests, digestMinNewChars)
@@ -356,6 +355,18 @@ public final class TurnRunner implements AutoCloseable {
     }
 
     /** 该会话当前是否有一轮在跑（插话时机判定用）。 */
+    /**
+     * 会话事件记录器 —— **唯一构造入口**：写盘之后必然广播给 SSE 订阅者。
+     *
+     * <p>为什么必须唯一：TurnFactory 曾经自己 new 一个不带 hub 的 recorder，
+     * 于是经它写入的 steer/排队消息只落盘、推不出去 —— 前端要等重连才看得到。
+     * 这种"少传一个可选参数"的分叉不会报错，只能靠把构造收成一处来消灭。
+     */
+    public SessionRecorder recorderFor(String accountId, String sessionId) {
+        return new SessionRecorder(store, accountId, sessionId,
+            e -> hub.publish(accountId, sessionId, e));
+    }
+
     public boolean isRunning(String sessionId) {
         return sessionId != null && running.containsKey(sessionId);
     }

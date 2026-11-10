@@ -247,6 +247,22 @@ public final class TradingCalendar {
     private TradingCalendar() {}
 
     /**
+     * 区间内交易日数（**左闭右闭**，按 {@link Market#CN} 日历）。
+     *
+     * <p>为什么必须有这一个入口：这段"逐日判断是不是交易日再累加"的循环在策略、回测、
+     * 预计算里各抄了 8 份。抄错一次（右端开闭、跳过周末的写法）就会让进度条、窗口长度、
+     * 采样区间三处口径对不上，而它们都不会报错。
+     */
+    public static int tradingDaysBetween(LocalDate from, LocalDate to) {
+        if (from == null || to == null || to.isBefore(from)) return 0;
+        int n = 0;
+        for (LocalDate d = from; !d.isAfter(to); d = d.plusDays(1)) {
+            if (isTradingDay(d, Market.CN)) n++;
+        }
+        return n;
+    }
+
+    /**
      * Check if the given date is a trading day.
      * @return true if the market trades that day; false for weekends and holidays
      */

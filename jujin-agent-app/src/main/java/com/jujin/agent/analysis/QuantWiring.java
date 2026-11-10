@@ -28,7 +28,7 @@ import com.jujin.agent.quant.strategy.GarpPlugin;
 import com.jujin.agent.quant.strategy.MomentumPlugin;
 import com.jujin.agent.quant.strategy.PullbackPlugin;
 import com.jujin.agent.quant.strategy.ValuePlugin;
-import com.jujin.agent.support.portfolio.PortfolioService;
+import com.jujin.agent.abilities.portfolio.PortfolioService;
 import com.jujin.freeway.ioc.Binder;
 
 /**

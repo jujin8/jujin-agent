@@ -4,7 +4,7 @@ package com.jujin.agent.data;
  * 静态配置级联 — {@code sysprop → env → FREEWAY_env}。
  *
  * <p>供容器未就绪场景（static 初始化、bind 门控、无参构造）使用；与 app 模块
- * {@code ConfigBootstrap} 的前三级完全一致（后者额外追加 config.json 兜底并
+ * 容器就绪后 {@code AgentConfigLoader} 的前三级完全一致（后者额外追加 config.json 兜底并
  * 委托本类）。历史上 TickFlowClient/DataModule/LlmClientDefault 各自手写级联，
  * 顺序与键名规则漂移——现统一于此。
  *

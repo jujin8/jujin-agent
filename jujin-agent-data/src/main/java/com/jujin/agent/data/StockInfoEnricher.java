@@ -92,8 +92,8 @@ public final class StockInfoEnricher {
                 String industry = "";
                 List<String> conceptTags = List.of();
 
-                var ind = fuyaoClient.fetchIndustry(code);
-                if (ind != null) industry = ind.name();
+                // 行业来自 FuyaoClient.fetchIndustry 的分支已删：那个方法自 2026-07 起返回 null
+                //（上游 404），保留 `if (ind != null)` 只会让"为什么行业永远为空"多一处干扰项。
 
                 var concepts = fuyaoClient.fetchConcepts(code);
                 if (!concepts.isEmpty()) {

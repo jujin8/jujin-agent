@@ -108,7 +108,7 @@ public final class AiguPatternMetrics {
         double volScore = p.volRatio() <= 0.60 ? 35 : p.volRatio() <= 0.75 ? 26
             : p.volRatio() <= 0.90 ? 14 : 0;
         double holdScore = p.holdPct() >= 0.50 ? 30 : p.holdPct() >= 0.35 ? 20 : 8;
-        return clamp(depthScore + volScore + holdScore);
+        return FactorMath.clamp(depthScore + volScore + holdScore);
     }
 
     /**
@@ -244,7 +244,7 @@ public final class AiguPatternMetrics {
             : b.widthPct() <= 0.18 ? 12 : 0;
         double volScore = b.volRatio() <= 0.60 ? 30 : b.volRatio() <= 0.80 ? 22
             : b.volRatio() <= 1.00 ? 12 : 0;
-        return clamp(lenScore + widthScore + volScore);
+        return FactorMath.clamp(lenScore + widthScore + volScore);
     }
 
     /** 阴出强度：深度 + 缩量 + 衰竭。 */
@@ -254,7 +254,7 @@ public final class AiguPatternMetrics {
         double volScore = x.volRatio() <= 0.50 ? 35 : x.volRatio() <= 0.70 ? 26
             : x.volRatio() <= 0.90 ? 14 : 0;
         double exhScore = x.exhausted() ? 30 : 10;
-        return clamp(depthScore + volScore + exhScore);
+        return FactorMath.clamp(depthScore + volScore + exhScore);
     }
 
     /** 阳现强度：涨幅 + 量比 + 突破 + 时间序。 */
@@ -265,7 +265,7 @@ public final class AiguPatternMetrics {
             : s.volBurst() >= 1.5 ? 16 : s.volBurst() >= 1.2 ? 8 : 0;
         double breakScore = s.brokeTop() ? (s.breakPct() >= 0.03 ? 25 : 18) : 0;
         double seqScore = s.afterBear() ? 15 : 0;
-        return clamp(gainScore + volScore + breakScore + seqScore);
+        return FactorMath.clamp(gainScore + volScore + breakScore + seqScore);
     }
 
     // ── 工具 ──────────────────────────────────────────────────
@@ -303,9 +303,7 @@ public final class AiguPatternMetrics {
         return legs;
     }
 
-    private static double clamp(double v) {
-        return v < 0 ? 0 : Math.min(v, 100);
-    }
+
 
     /** 调试用：把三件套拼成可读文本（供诊断输出）。 */
     public static String describe(Structure st) {

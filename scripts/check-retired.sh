@@ -175,6 +175,29 @@ layers jujin-agent-harness   web      "harness 不得依赖 web"
 # 一路带进了服务端的 shaded jar。cli 是终端传输层，服务端不需要它。
 layers jujin-agent-app       cli      "app 不得依赖 cli（会把 JLine 打进服务端 jar）"
 
+
+# 外壳层不得认识领域实现：harness 只许依赖 runtime 的 AgentModel 端口。
+# 曾经用 `model instanceof com.jujin.agent.analyst.runtime.LlmAgentModel` 开流式增量 ——
+# 全限定名绕过了 import 审查，check-deps 看不见，IDE 的依赖矩阵也看不见。
+harness_leaks=$(grep -rn --include='*.java' 'com\.jujin\.agent\.analyst\.' \
+    jujin-agent-harness/src/main/java 2>/dev/null \
+    | grep -vE ':[0-9]+: *\*|:[0-9]+: *//' || true)
+if [ -n "$harness_leaks" ]; then
+    echo "❌ harness 主源码引用了 analyst 的具体实现（应只用 runtime 的端口）："
+    echo "$harness_leaks" | sed 's/^/   /'
+    fail=1
+fi
+
+# 旧命名空间 com.jujin.agent.support.* 已并入 abilities.support（2026-11-10）。
+# 那里曾同时存在两个包，导致"support 下的服务超过 X 个就拆模块"这条判据永远数不到全部。
+support_leaks=$(grep -rln --include='*.java' '^package com\.jujin\.agent\.support' \
+    jujin-agent-*/src 2>/dev/null || true)
+if [ -n "$support_leaks" ]; then
+    echo "❌ 出现了已退役的命名空间 com.jujin.agent.support（应放 abilities.support）："
+    echo "$support_leaks" | sed 's/^/   /'
+    fail=1
+fi
+
 if [ "$fail" -eq 0 ]; then
     echo "✅ 退场符号与依赖方向均合规"
 fi

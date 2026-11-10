@@ -355,19 +355,9 @@ public final class StoragePaths {
      */
     public static final String MARKET_KLINE = "market/kline";
 
-    /** 新闻缓存 — 按股分文件，每行一条日期键索引的 JSON */
-    public static final String MARKET_NEWS = "market/news";
 
-    /** 资金流缓存 — 按股分文件，每行一条日期键索引的 JSON */
-    public static final String MARKET_FUNDFLOW = "market/fundflow";
-    public static final String MARKET_MARGIN = "market/margin";
-    public static final String MARKET_VALUATION = "market/valuation";
 
-    /** 公告缓存 — 按股分文件，每行一条日期键索引的 JSON */
-    public static final String MARKET_ANNOUNCEMENTS = "market/announcements";
 
-    /** 一致预期 — 按股分文件，每行一条日期键索引的 JSON */
-    public static final String MARKET_CONSENSUS = "market/consensus";
 
     /**
      * 板块快照目录。
@@ -545,11 +535,7 @@ public final class StoragePaths {
      */
     public static final String OUTPUTS_BACKTEST = "outputs/backtest";
 
-    /** 最新回测快照 — 每次回测覆盖写入 */
-    public static final String OUTPUTS_BACKTEST_LATEST = "outputs/backtest/latest_result.json";
 
-    /** 回测运行日志 — 追加式，记录每次回测的关键指标摘要 */
-    public static final String OUTPUTS_BACKTEST_LOG = "outputs/backtest/log.jsonl";
 
     /**
      * 批量评分目录。
@@ -558,15 +544,6 @@ public final class StoragePaths {
      */
     public static final String OUTPUTS_BATCH = "outputs/batch";
 
-    /**
-     * 每日推荐产出目录。
-     * <p>每次生成两份：
-     * <ul>
-     *   <li>{@code today.json} — 覆盖式当天推荐（前端快速读取）</li>
-     *   <li>{@code daily.jsonl} — 追加式推荐历史</li>
-     * </ul>
-     */
-    public static final String OUTPUTS_RECOMMENDATIONS = "outputs/recommendations";
 
     /** 诊股报告（完整 HTML，文件名带时间戳）。 */
     public static final String OUTPUTS_REPORTS = "outputs/reports";

@@ -235,9 +235,9 @@ public final class AgentTurn {
 
             // token 级增量：包装成一个"带回调的模型"，回调把文本推进会话流。
             // 注意解析与归并仍在 LlmStreamParser 里，这里只是转发。
-            AgentModel effectiveModel = (streaming && model instanceof
-                    com.jujin.agent.analyst.runtime.LlmAgentModel)
-                ? withDelta(model, events)
+            // 增量能力由模型实现自己决定（端口上的 withDelta，默认不支持 = 原样返回）
+            AgentModel effectiveModel = streaming
+                ? model.withDelta(d -> events.accept("model_delta", java.util.Map.of("text", d)))
                 : model;
 
             // **循环事件也要进会话流**：turn_started / model_responded / tool_started /
@@ -295,10 +295,5 @@ public final class AgentTurn {
      * <p>为什么不在 {@link AgentModel} 端口上加 `onDelta`：端口是**模型无关**的契约，
      * 流式是**某个实现的能力**。给端口加回调，会让所有实现（含测试替身）都被迫关心流式。
      */
-    private static AgentModel withDelta(AgentModel model,
-                                        com.jujin.agent.runtime.AbilityContext.EventSink events) {
-        var impl = (com.jujin.agent.analyst.runtime.LlmAgentModel) model;
-        return impl.withDelta(d -> events.accept("model_delta", java.util.Map.of("text", d)));
-    }
 
 }

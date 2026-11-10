@@ -21,12 +21,13 @@
             <version>${project.version}</version></dependency>
         <dependency><groupId>com.jujin8.freeway</groupId><artifactId>jujin-agent-data</artifactId>
             <version>${project.version}</version></dependency>
-        <!-- 主源码有两处用途：AgentTurn 把 AgentModel 强转成 analyst 的 LlmAgentModel
-             以拿到 token 级流式回调。这本身是外壳层知道具体实现的一处渗漏
-             （AgentModel 端口在 runtime 里），改成端口上带 onDelta 才能去掉；
-             在那之前，用到就得声明，不能靠 abilities 传递。 -->
+        <!-- 只有测试用（AbilityHierarchyTest 造 DiagnosisPort 替身）。
+             主源码曾经把 AgentModel 强转成 analyst 的 LlmAgentModel 来开流式增量 ——
+             外壳层认识领域实现的那处渗漏已在 2026-11-10 修掉（withDelta 提升到 AgentModel 端口），
+             所以这里降到 test scope。方向应当始终是"能力依赖 runtime"，不是反过来。 -->
         <dependency><groupId>com.jujin8.freeway</groupId><artifactId>jujin-agent-analyst</artifactId>
-            <version>${project.version}</version></dependency>
+            <version>${project.version}</version>
+            <scope>test</scope></dependency>
         <!-- 只有 AbilityHierarchyTest 用到具体能力实现（校验"能力 → 工具"层级），
              主源码零引用 —— 所以是 test scope。留在 compile 会让外壳层在编译期
              就依赖能力层，方向上是反的（abilities 才该依赖 runtime，不该反过来）。 -->

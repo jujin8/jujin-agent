@@ -53,80 +53,31 @@ public final class ValuationScoreUtil {
             parts.add((1 - priceRank52w) * 100);
         }
         if (dividendYield != null && dividendYield > 0) {
-            parts.add(clamp(dividendYield / DIV_YIELD_REF * 100));
+            parts.add(FactorMath.clamp(dividendYield / DIV_YIELD_REF * 100));
         }
 
         if (parts.isEmpty()) return 50;
         double sum = 0;
         for (double p : parts) sum += p;
-        return clamp(sum / parts.size());
+        return FactorMath.clamp(sum / parts.size());
     }
 
     /** 把某指标按 [cheap, expensive] 线性映射为 100→0 的便宜度分。 */
     private static double scale(double v, double cheap, double expensive) {
         double t = (expensive - v) / (expensive - cheap);
-        return clamp(t * 100);
+        return FactorMath.clamp(t * 100);
     }
 
 
-    private static double clamp(double v) {
-        return Math.max(0, Math.min(100, v));
-    }
+
 
     // ═══════════════════════════════════════════════════
     // 由本地数据解析估值输入（point-in-time）
     // ═══════════════════════════════════════════════════
 
-    /**
-     * 由 K线最近 ~250 根 bar 算 52周价位排名（0=52周最低, 1=52周最高）。
-     * 数据不足返回 null。
-     */
-    public static Double priceRank52w(List<? extends KLineBar> bars) {
-        if (bars == null || bars.size() < 20) return null;
-        int n = Math.min(bars.size(), 250);
-        double last = bars.get(bars.size() - 1).close().doubleValue();
-        if (last <= 0) return null;
-        double lo = Double.MAX_VALUE, hi = -Double.MAX_VALUE;
-        for (int i = bars.size() - n; i < bars.size(); i++) {
-            double c = bars.get(i).close().doubleValue();
-            if (c > 0) { lo = Math.min(lo, c); hi = Math.max(hi, c); }
-        }
-        if (hi <= lo) return 0.5;
-        return clamp01((last - lo) / (hi - lo));
-    }
 
-    /**
-     * 由 FundamentalPort 的 H2 历史行算 TTM EPS。
-     *
-     * <p>数据源 EPS 为单期值（非累计），多数股票仅有 Q1+年报，缺少 Q2/Q3。
-     * 因此不做累计分解，直接用最近年报 EPS 作为 TTM；若有更新的 Q1 可滚动调整。
-     *
-     * <p>算法：
-     * <ol>
-     *   <li>取最近一份年报 (12-31) → TTM 基准
-     *   <li>若有比该年报更新的 Q1 (03-31)，且存在年报同年份的 Q1：
-     *       TTM = 年报EPS − 旧Q1 + 新Q1（用增量滚动，避免年报日期过旧）
-     *   <li>无年报时回退到最近一期 EPS
-     * </ol>
-     */
-    public static Double ttmEpsFromCacheLines(List<String> lines) {
-        if (lines == null || lines.isEmpty()) return null;
 
-        // Parse & deduplicate by reportDate (JSONL may have dupes from append-only writes)
-        Map<LocalDate, Double> unique = new java.util.LinkedHashMap<>();
-        for (String line : lines) {
-            try {
-                JsonObject o = JsonUtils.parseObject(line);
-                String ds = o.getString("reportDate");
-                Object epsObj = o.get("eps");
-                if (ds == null || epsObj == null) continue;
-                double eps = Double.parseDouble(epsObj.toString());
-                if (eps <= 0) continue;
-                unique.put(LocalDate.parse(ds.substring(0, 10)), eps);  // last write wins for same date
-            } catch (Exception ignored) {}
-        }
-        return ttmEpsFromEpsRows(unique);
-    }
+
 
     /**
      * 由预解析的 (reportDate → eps&gt;0) 行算 TTM EPS（无 JSON 解析，供预计算批量场景复用）。

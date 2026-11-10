@@ -56,7 +56,6 @@ public final class TencentFqKLineClient {
     }
 
     /** 复权因子推导结果（供 AdjFactorStore 存储）。 */
-    public record FactorPoint(LocalDate date, double factor) {}
 
     /** 前复权（现有调用，历史连续价）。 */
     public List<TencentFqKLine> fetch(String code, Market market, LocalDate start, LocalDate end)
@@ -80,53 +79,7 @@ public final class TencentFqKLineClient {
         return fetchPaged(symbol, "day", start, end);
     }
 
-    /**
-     * 复权因子变化点（方案 A）。
-     *
-     * <p>腾讯/东财的"前复权 vs 不复权"比率 relFactor(t)=qfq(t)/day(t) 在除权间有
-     * 平滑漂移（~0.3%/日，复权算法特性），但<b>除权日的跳变比例是精确的</b>。
-     * 因此检测 relFactor 跳变点（>1%），用跳变比例重建标准<b>累计复权因子</b>
-     * C(t)=∏_{除权日≤t}(jump)——分段常数、除权日跳变、历史段稳定（追加式）。
-     *
-     * <p>读取前复权: {@code adjPrice(t) = day(t) × C(t) / C(最新)}。
-     */
-    public List<FactorPoint> fetchFactors(String code, Market market, LocalDate start, LocalDate end)
-            throws IOException, InterruptedException {
-        String symbol = TickerNormalizer.qualified(code);
-        var day = fetchPaged(symbol, "day", start, end);
-        var qfq = fetchPaged(symbol, "qfq", start, end);
-        if (day.isEmpty() || qfq.isEmpty()) return List.of();
-        Map<LocalDate, TencentFqKLine> dayByDate = new LinkedHashMap<>();
-        for (var b : day) dayByDate.put(b.date(), b);
-
-        // 逐日 relFactor + 跳变检测（>1% 视为除权除息）
-        var points = new ArrayList<FactorPoint>();
-        double cum = 1.0, prevRel = 0;
-        LocalDate prevDate = null;
-        for (var q : qfq) {
-            var raw = dayByDate.get(q.date());
-            if (raw == null || raw.close().signum() <= 0 || q.close().signum() <= 0) {
-                // 该日不可比（缺行/负价格——腾讯 qfq 对长年上涨股的老数据会给出负值）：
-                // 必须重置 prevRel，否则下次比对跨越缺口，把几天的平滑漂移累积成
-                // >1% 的假跳变（实测茅台 2015-2016 因此产出 463 个噪声点）。
-                prevRel = 0;
-                prevDate = null;
-                continue;
-            }
-            double rel = q.close().doubleValue() / raw.close().doubleValue();
-            if (rel <= 0) { prevRel = 0; prevDate = null; continue; }
-            if (prevRel > 0 && prevDate != null) {
-                double jump = rel / prevRel;
-                if (Math.abs(jump - 1) > 0.01) {
-                    cum *= jump;
-                    points.add(new FactorPoint(q.date(), cum));
-                }
-            }
-            prevRel = rel;
-            prevDate = q.date();
-        }
-        return List.copyOf(points);
-    }
+    
 
     private List<TencentFqKLine> fetchPaged(String symbol, String mode, LocalDate start, LocalDate end)
             throws IOException, InterruptedException {

@@ -1,6 +1,6 @@
 package com.jujin.agent.abilities.portfolio;
 
-import com.jujin.agent.support.portfolio.PortfolioService;
+import com.jujin.agent.abilities.portfolio.PortfolioService;
 import com.jujin.agent.data.AccountContext;
 import com.jujin.agent.data.KLineBar;
 import com.jujin.agent.data.Market;
@@ -211,7 +211,7 @@ public void registerInto(ToolRegistry reg, AccountContext account, Market market
                 }
 
                 // 先按现价算权重（与 portfolio_risk 同一口径）
-                var priced = new ArrayList<Map.Entry<com.jujin.agent.support.portfolio.PortfolioService.Holding, Double>>();
+                var priced = new ArrayList<Map.Entry<com.jujin.agent.abilities.portfolio.PortfolioService.Holding, Double>>();
                 var estimated = new ArrayList<String>();
                 double holdingsValue = 0;
                 for (var h : state.holdings()) {

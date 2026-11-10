@@ -94,14 +94,9 @@ public final class FuyaoDataAdapter implements SourceAdapter {
                                 "fuyao", 5, now, code,
                                 "=== 同花顺行业板块 ===\n- " + cachedIndustry + "\n"));
                         }
-                    } else {
-                        var industry = client.fetchIndustry(code);
-                        if (industry != null) {
-                            enricher.putCache(code, industry.name(), null);
-                            items.add(new DataItem(DataCategory.CONTEXT, "industry",
-                                "fuyao", 5, now, code, FuyaoClient.formatIndustry(industry)));
-                        }
                     }
+                    // 原先 else 里有一条"实时拉行业"的分支：client.fetchIndustry 自 2026-07 起
+                    // 恒返回 null（上游 404），整块不可达，已删。行业只剩缓存一条路。
                 } catch (Exception e) {
                     LOG.debug("Fuyao industry failed for {}: {}", code, e.getMessage());
                 }

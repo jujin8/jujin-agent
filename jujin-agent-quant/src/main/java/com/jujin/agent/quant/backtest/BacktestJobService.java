@@ -352,11 +352,7 @@ public final class BacktestJobService {
      * <p>两者必须同源：一个用日历天、一个按交易日推进，进度就会永远差一截。
      */
     static int tradingDaysBetween(LocalDate from, LocalDate to) {
-        int n = 0;
-        for (LocalDate d = from; !d.isAfter(to); d = d.plusDays(1)) {
-            if (TradingCalendar.isTradingDay(d, Market.CN)) n++;
-        }
-        return Math.max(1, n);
+        return Math.max(1, TradingCalendar.tradingDaysBetween(from, to));
     }
 
     /**

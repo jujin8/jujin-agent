@@ -116,8 +116,6 @@ public final class SectorCache extends JsonlCacheBase implements com.jujin.agent
     }
 
     /** 文件解析缓存: path → (size, mtime, 全量行)。文件更新（size/mtime 变化）自动失效。 */
-    private final ConcurrentHashMap<String, FileCache> parseCache = new ConcurrentHashMap<>();
-    private record FileCache(long size, long mtime, List<SectorDay> allDays) {}
 
     /**
      * 全量读（日期降序，与旧文件读一致）。

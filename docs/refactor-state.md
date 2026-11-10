@@ -10,7 +10,7 @@
 | 项 | 值 |
 |---|---|
 | 模块数 | 8（`runtime / data / quant / analyst / abilities / harness / app / cli`） |
-| 测试 | **1276 个，`mvn -o -DskipFrontend=true verify` BUILD SUCCESS**（四道构建护栏 + 上下文压缩离线评测 + 启动守卫） |
+| 测试 | **1271 个，`mvn -o -DskipFrontend=true verify` BUILD SUCCESS**（四道构建护栏 + 上下文压缩离线评测 + 启动守卫） |
 | 架构断言 | `scripts/check-retired.sh`（退场符号 + 模块依赖方向）、`scripts/check-deps.sh`（pom 声明 ↔ 实际引用）、`scripts/check-packages.sh`（quant 包依赖 DAG）——都绑在 `verify` |
 | 成品 jar | `jujin-agent-app/target/jujin-agent.jar` 19.1 MB；TUI `jujin-agent-cli-0.1.12.jar` 1.7 MB |
 
@@ -1429,3 +1429,62 @@ factor.db 17.5G）。
 - `StoragePaths` 按职责切三刀（StorageRoots / PublicLibraries / AccountPaths）：要动 `AgentApp` 启动序列，且与"根解析统一"耦合，单独做只会多出第四个根概念 —— 等下次动启动流程时一起做
 - `LayoutMigration` 拆成 mover / 迁移清单 / 骨架三块、两套 marker 与版本号统一（`.jujin-data-root` 的 `layout=1` vs `.layout-v2` 的 `3-roots`）：本轮只修了会**算错**的部分（旧库搬迁、骨架目录）
 - 4 个艾古家族插件收敛到抽象基类（约省 40 行重复）、`createStrategy(trade, timing)` 收成 `createStrategy(StrategyParams)`、`Request` 拆 `Timing`/`Overrides` 两簇：都是纯结构收益，留作下一轮
+
+### 全仓清理与模块划分评估（2026-11-10 第三轮）
+
+第三轮把范围放到整个仓库（8 模块 / 726 个 java 文件），做三件事：清冗余、收敛结构、
+评估模块划分。以下按"结论 → 依据 → 刻意不做"组织。
+
+#### 一、清掉的冗余
+
+| 类别 | 内容 | 证据 |
+|---|---|---|
+| 死方法簇 | `TencentFqKLineClient.fetchFactors` + 嵌套 `FactorPoint`、`ValuationScoreUtil.ttmEpsFromCacheLines`/`priceRank52w`、`MarketDailyStore.getAllChunks`/`ChunkEntity`、`AdjFactorStore.derivePoints` | 全仓 0 调用；活路径分别是 `AdjFactorBuilder`、`ttmEpsFromEpsRows`、`getAllChunkMatrices`、`buildFromDividends` |
+| 不可达分支 | `FuyaoClient.fetchIndustry` 恒 `return null`（上游 2026-07 起 404），两个调用方 `if (ind != null)` 恒假 | 删方法 + record + `formatIndustry` + 两处死分支 |
+| 死字段 | `SectorCache.parseCache` + `FileCache` | 读写 0 次；紧邻的注释已写"不再有文件解析缓存"——注释与代码直接矛盾 |
+| 死常量 | `StoragePaths` 9 个（`MARKET_NEWS/FUNDFLOW/MARGIN/VALUATION/ANNOUNCEMENTS/CONSENSUS`、`OUTPUTS_BACKTEST_LATEST/LOG`、`OUTPUTS_RECOMMENDATIONS`） | JSONL→SQLite 迁移后的遗物，0 引用 |
+| 死类 | `ConfigBootstrap`（46 行 + 测试 80 行） | 主源码 0 调用（三处引用全是注释）；配置解析的单点本来就是 `EnvCascade` |
+| 重复实现 | `clamp(v)→[0,100]` 6 份（5 份逐字相同）→ 统一 `FactorMath.clamp`；"区间交易日计数" 8 份 → `TradingCalendar.tradingDaysBetween`；`ScheduleManager` 自带整套 cron 解析（与 `CronDelay` 哨兵值都不同）→ 委托 | 同包同算法各写一份，改一处必漏另一处 |
+
+#### 二、修掉的行为缺陷（不只是整洁）
+
+| 位置 | 问题 | 后果 |
+|---|---|---|
+| `MaintenanceHandlers` 的 ledger-import | 写死 `diagnosis/memory` 字面量 | `LayoutMigration` 把它搬去 `store/diagnosis/memory` 后，端点**恒扫 0 个文件**却返回 200 |
+| `TurnFactory.recorder()` | 自己 new 一个**不带 hub** 的 recorder | 经它写入的 steer/排队消息只落盘、推不给 SSE —— 前端要等重连才看得到 |
+| `harness` → `analyst` | `model instanceof analyst.runtime.LlmAgentModel` 才能开流式增量 | 外壳层认识领域实现；换模型实现（测试替身/第二供应商）增量静默失效。已把 `withDelta` 提升为 `AgentModel` 端口默认方法，依赖降为 test |
+| `abilities` 命名空间 | `com.jujin.agent.support.portfolio.PortfolioService` 逃逸在模块命名空间外 | 该 package-info 写的"support > 5 个就拆模块"判据实际已到 12 个，因为分居两包**没有任何统计能同时数到** → 已并入 `abilities.portfolio` |
+
+#### 三、新增护栏（比拆模块便宜，且是拆之前的必要条件）
+
+现有三道脚本守的都是"已知退场"和"已发生的越界"，没有一条守**边界朝向**：
+
+- `check-packages.sh`：`data.port/model/spi` 不得依赖 `db/adapter/web`（契约面只许依赖契约面）
+- `check-packages.sh`：**端口化债务棘轮** —— `abilities` 9 个文件、`app` 13 个文件直连 `data.db`，
+  这条纪律以前只对 quant/analyst 生效（上两层比中间层还松）。一次改完要动 22 个文件，
+  所以用 `scripts/port-debt.txt` 做基线：**新增即红，存量只减不增**
+- `check-retired.sh`：`harness` 主源码不得出现 `com.jujin.agent.analyst.`（连全限定名一起抓，
+  import 审查对它无效）；`com.jujin.agent.support.*` 为退役命名空间
+
+#### 四、模块划分评估
+
+判据（前三条决定"该不该拆"，后三条决定"拆了有没有意义"）：
+①规模 >20k 行或 >150 文件；②一个模块里"改它的理由" ≥4 且互不相关；③根包占比 >40% 先做包内重排；
+④层次不可合并性；⑤新模块若只有 1 个消费者则不拆；⑥边界必须能被脚本断言。
+
+| 模块 | 规模 | 判定 | 理由 |
+|---|---|---|---|
+| data | 27.7k/206 | **拆 1 个**（`data-storage`：`data/db` + 路径/探针/格式，约 9.5k/41） | 五类变更原因混在一个 artifact；唯一独占 sqlite/h2 依赖；包名不变 → 0 处源码改动，只改 pom。**本轮未做**（要动 5 个 pom + 测试目录） |
+| analyst | 12.2k/85 | 保留 + 根包重排 | 46 文件/7.4k 行（61%）平铺根包，接口/存储/渲染同层 |
+| abilities | 4.9k/25 | 保留（命名空间已统一） | 2.4k/12 文件、只有 1 个消费者，拆模块无收益 |
+| app | 9.0k/63 | 保留 | 它不是"装配"，是**传输层 + 组合根**（51% handler、13% scheduler）。拆 web 模块 = 把 app 复制一份 |
+| runtime / harness | 2.9k / 2.2k | **不合并** | `data` 依赖 runtime 但绝不能看见 TurnRunner/SessionHub，合并会把最底层与最外壳焊死；此轮补了 runtime 的 package-info 把边界写死、修了 pom 描述 |
+| quant / cli | 14.7k / 1.9k | 不动 | 根包已清空、包级 DAG 有脚本守；cli 零内部依赖 |
+
+**明确不建议的动法**：`data/adapter` 独立（2026-08 才合并回来，1664 行/21 文件/零外部消费者）、
+`port` 独立（Maven 无法强制"只准用端口"）、`app` 拆 web 模块、为改名而改 artifactId。
+
+**留给下一轮**（附理由，避免重新论证）：`data-storage` 拆分、`AttributionStore`（823 行/4 张表）
+按职责拆四个 store、`ScoringSignalProvider` 与 `BatchScoreEngine` 两份 `buildScore`/`mean`/`cheapness`
+（逐字节相同）合并 + `StockScore.fromJson` 收掉两个解析器、`StoragePaths` 七关注点分家、
+`analyst` 根包 46 文件分包、`data/web`（网页抓取/文档/报表）迁出 data 模块。

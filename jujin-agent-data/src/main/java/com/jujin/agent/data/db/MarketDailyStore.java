@@ -201,16 +201,7 @@ public final class MarketDailyStore implements com.jujin.agent.data.port.MarketS
         return out;
     }
 
-    /** 日期范围的全部行。 */
-    public Map<LocalDate, Map<String, SnapshotRow>> getAllChunks(LocalDate from, LocalDate to) {
-        var out = new LinkedHashMap<LocalDate, Map<String, SnapshotRow>>();
-        for (LocalDate d = from; !d.isAfter(to); d = d.plusDays(1)) {
-            if (!TradingCalendar.isTradingDay(d, Market.CN)) continue;
-            var m = loadDay(d);
-            if (!m.isEmpty()) out.put(d, m);
-        }
-        return out;
-    }
+    
 
     /**
      * 一天的合并视图：`bars`（价格/量）+ `daily_universe`（标记）。
@@ -526,7 +517,6 @@ public final class MarketDailyStore implements com.jujin.agent.data.port.MarketS
 
 
     /** H2 查询结果实体 — daily_chunk。 */
-    public record ChunkEntity(LocalDate asOf, byte[] payload) {}
 
     /**
      * H2 查询结果实体 — market_context。

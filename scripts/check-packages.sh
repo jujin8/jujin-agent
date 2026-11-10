@@ -111,8 +111,48 @@ if [ -n "$analyst_leaks" ]; then
     fail=1
 fi
 
+
+# ── ⑤ data 内部方向：稳定面不得反向依赖实现面 ─────────────────
+# port/model/spi 是 data 的契约面（quant/analyst 只许看这些），
+# 它们一旦 import db/adapter/web，端口化就只剩一个说法。
+for pkg in port model spi; do
+    hits=$(grep -rn --include='*.java' \
+        -E 'import com\.jujin\.agent\.data\.(db|adapter|web)\.' \
+        "jujin-agent-data/src/main/java/com/jujin/agent/data/$pkg" 2>/dev/null \
+        | grep -vE ':[0-9]+: *\*' || true)
+    if [ -n "$hits" ]; then
+        echo "❌ data.$pkg 依赖了实现包（契约面只许依赖契约面）："
+        echo "$hits" | sed 's/^/   /'
+        fail=1
+    fi
+done
+
+# ── ⑥ 上层直连 data.db：只准存量，不准新增（端口化债务棘轮）──────
+# 现状：abilities 9 个文件、app 13 个文件直接注入 store —— 比 quant/analyst 还松。
+# 一次改完要动 22 个文件，所以先用"基线 + 棘轮"钉住：新增即红，存量只减不增。
+# 减少存量后请同步更新 scripts/port-debt.txt（脚本会提示）。
+debt_list="scripts/port-debt.txt"
+if [ -f "$debt_list" ]; then
+    actual=$(mktemp)
+    grep -rl --include='*.java' 'import com\.jujin\.agent\.data\.db\.' \
+        jujin-agent-abilities/src/main/java jujin-agent-app/src/main/java 2>/dev/null \
+        | sort > "$actual"
+    added=$(comm -13 <(sort "$debt_list") "$actual")
+    removed=$(comm -23 <(sort "$debt_list") "$actual")
+    if [ -n "$added" ]; then
+        echo "❌ 新增了直连 data.db 的代码（应改用 data.port）："
+        echo "$added" | sed 's/^/   /'
+        fail=1
+    fi
+    if [ -n "$removed" ]; then
+        echo "ℹ️  端口化债务减少了，请从 $debt_list 删掉这些行："
+        echo "$removed" | sed 's/^/   /'
+    fi
+    rm -f "$actual"
+fi
+
 if [ "$fail" -eq 0 ]; then
     n=$(wc -l < "$tmp" | tr -d ' ')
-    echo "✅ quant 包依赖是 DAG（$n 条跨包依赖，0 环），quant/analyst 均不依赖 data.db"
+    echo "✅ quant 包依赖是 DAG（$n 条跨包依赖，0 环），quant/analyst 均不依赖 data.db；data 契约面无反向依赖，端口化债务未增加"
 fi
 exit "$fail"

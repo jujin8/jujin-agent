@@ -26,7 +26,7 @@ class PortfolioAbilityTest {
     /** 用反射造一个只有端口、其余依赖为 null 的实例 —— 只调用不碰行情/数据库的路径。 */
     private static PortfolioAbility bare(DiagnosisPort port) throws Exception {
         Constructor<PortfolioAbility> c = PortfolioAbility.class.getConstructor(
-            com.jujin.agent.support.portfolio.PortfolioService.class,
+            com.jujin.agent.abilities.portfolio.PortfolioService.class,
             com.jujin.agent.data.TencentQuoteClient.class,
             com.jujin.agent.data.StockInfoIndex.class,
             com.jujin.agent.data.db.KlineStore.class,

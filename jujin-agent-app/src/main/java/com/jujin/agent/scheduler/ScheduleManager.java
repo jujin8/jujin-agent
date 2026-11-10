@@ -7,11 +7,9 @@ import java.time.DayOfWeek;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
-import java.time.LocalTime;
 import java.time.ZoneId;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
-import java.util.BitSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -202,86 +200,16 @@ public final class ScheduleManager {
     // ── cron parser ────────────────────────────────────────────────
 
     /**
-     * Parse "MM HH * * DDDD" and return millis until the next match.
-     * Returns -1 if no future match exists within 7 days (safety bound).
+     * cron → 距下一次触发的毫秒数（{@code Long.MIN_VALUE} = 表达式非法，register 会响亮拒绝）。
+     *
+     * <p>**委托** {@link com.jujin.agent.data.cron.CronDelay}：用户定时任务（本类之外还有
+     * ScheduleStore 那条链）与基础设施调度必须用同一套 cron 语义，否则同一个表达式
+     * 在两边会算出不同的下次触发时间 —— 那是这类系统里最难查的一类 bug。
+     * 本类曾经自带一份完整解析（分/时/星期 + 钳位），已经和 CronDelay 分叉过（哨兵值都不同）。
      */
     static long computeDelay(String cron) {
-        var parts = cron.trim().split("\\s+");
-        if (parts.length != 5) {
-            return Long.MIN_VALUE; // 结构非法 — 由 register 响亮拒绝
-        }
-        try {
-            return computeDelayParts(parts);
-        } catch (IllegalArgumentException e) {
-            return Long.MIN_VALUE; // 数值/范围非法
-        }
-    }
-
-    private static long computeDelayParts(String[] parts) {
-        int minute = parsePart(parts[0], 0, 59);
-        int hour   = parsePart(parts[1], 0, 23);
-        var dowSet = parseDayOfWeek(parts[4]);
-
-        var now = LocalDateTime.now();
-        // Check the next 7 days for a match
-        for (int i = 0; i <= 7; i++) {
-            var candidate = now.toLocalDate().plusDays(i);
-            int dow = candidate.getDayOfWeek().getValue(); // 1=Mon, 7=Sun
-            if (!dowSet.get(dow)) continue;
-
-            var time = LocalTime.of(hour, minute);
-            var candidateDt = LocalDateTime.of(candidate, time);
-            if (candidateDt.isBefore(now)) continue; // already passed today
-
-            return ChronoUnit.MILLIS.between(now, candidateDt);
-        }
-        return -1; // no match within 7 days
-    }
-
-    /** Parse a single int or range (e.g. 5, or from-to). */
-    private static int parsePart(String s, int min, int max) {
-        int val;
-        if (s.contains("-")) {
-            var range = s.split("-", 2);
-            val = Integer.parseInt(range[0].trim());
-        } else {
-            val = Integer.parseInt(s.trim());
-        }
-        // 旧实现钳位（99 变 :59）——错配的 cron 静默跑在错误时间是第三种
-        // 坏法；越界直接拒绝，register 会因此启动失败。
-        if (val < min || val > max) {
-            throw new IllegalArgumentException(
-                "cron field out of range " + min + "-" + max + ": " + s);
-        }
-        return val;
-    }
-
-    /** Parse day-of-week: *, 1-5, 1,3,5, 0 or 7=Sunday. Returns BitSet indexed by DayOfWeek.getValue() (1-7). */
-    private static BitSet parseDayOfWeek(String s) {
-        var set = new BitSet(8);
-        if ("*".equals(s.trim())) {
-            set.set(1, 8); // all days
-            return set;
-        }
-        for (var part : s.split(",")) {
-            part = part.trim();
-            if (part.contains("-")) {
-                var range = part.split("-", 2);
-                int from = normalizeDow(Integer.parseInt(range[0].trim()));
-                int to   = normalizeDow(Integer.parseInt(range[1].trim()));
-                set.set(Math.min(from, to), Math.max(from, to) + 1);
-            } else {
-                set.set(normalizeDow(Integer.parseInt(part)));
-            }
-        }
-        return set;
-    }
-
-    /** cron dow: 0 and 7 are Sunday → DayOfWeek.getValue() 7. 1-6 pass through (Mon..Sat). */
-    private static int normalizeDow(int v) {
-        if (v == 0 || v == 7) return 7;
-        if (v < 1 || v > 6) throw new IllegalArgumentException("day-of-week out of range 0-7: " + v);
-        return v;
+        long ms = com.jujin.agent.data.cron.CronDelay.msUntilNext(cron, LocalDateTime.now());
+        return ms < 0 ? Long.MIN_VALUE : ms;
     }
 
     // ── helpers ─────────────────────────────────────────────────

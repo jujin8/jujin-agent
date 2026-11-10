@@ -162,9 +162,8 @@ public final class ValueStrategy implements TradingStrategy {
         return intent;
     }
 
+    /** 交易日计数 —— 单一实现（曾经四个策略各抄一份）。 */
     private static int tradingDays(LocalDate from, LocalDate to) {
-        int c = 0; var d = from;
-        while (!d.isAfter(to)) { if (TradingCalendar.isTradingDay(d, Market.CN)) c++; d = d.plusDays(1); }
-        return c;
+        return TradingCalendar.tradingDaysBetween(from, to);
     }
 }

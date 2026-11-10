@@ -196,23 +196,7 @@ public final class AdjFactorStore implements com.jujin.agent.data.port.AdjFactor
         return points;
     }
 
-    /**
-     * 从完整日度序列推导变化点：factor 相对上一变化点变化 > 阈值时记录。
-     * dates/factors 须对齐且按日期升序。
-     */
-    public static List<FactorPoint> derivePoints(List<LocalDate> dates, List<Double> factors) {
-        var points = new ArrayList<FactorPoint>();
-        double last = 0;
-        for (int i = 0; i < dates.size(); i++) {
-            double f = factors.get(i);
-            if (f <= 0) continue;
-            if (points.isEmpty() || Math.abs(f / last - 1) > CHANGE_THRESHOLD) {
-                points.add(new FactorPoint(dates.get(i), f));
-                last = f;
-            }
-        }
-        return points;
-    }
+    
 
     // ── IO ──────────────────────────────────────────────
 

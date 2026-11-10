@@ -236,7 +236,7 @@ public final class TechPrecomputeService {
                     double dif = ema12[idx] - ema26[idx];
                     if (prices[idx] > 0) {
                         // 带宽 ±10%（原 ±3% 实测 30-50% 饱和，A 股 DIF/Price 分布更宽）
-                        map.put(Factor.MACD_DIF.name(), clamp((dif / prices[idx] + 0.10) / 0.20 * 100));
+                        map.put(Factor.MACD_DIF.name(), FactorMath.clamp((dif / prices[idx] + 0.10) / 0.20 * 100));
                     }
                 }
                 if (idx >= 14) { // 15+ bars
@@ -309,8 +309,8 @@ public final class TechPrecomputeService {
                 double upper = p.upper().doubleValue();
                 double lower = p.lower().doubleValue();
                 double middle = p.middle().doubleValue();
-                bollPctB.put(d, clamp((close - lower) / (upper - lower) * 100));
-                if (middle > 0) bollWidth.put(d, clamp((upper - lower) / middle * 100));
+                bollPctB.put(d, FactorMath.clamp((close - lower) / (upper - lower) * 100));
+                if (middle > 0) bollWidth.put(d, FactorMath.clamp((upper - lower) / middle * 100));
             }
         }
     }
@@ -373,9 +373,7 @@ public final class TechPrecomputeService {
         return result;
     }
 
-    private static double clamp(double v) {
-        return Math.max(0, Math.min(100, v));
-    }
+
 
     private static List<LocalDate> collectTradingDays(LocalDate from, LocalDate to) {
         var days = new ArrayList<LocalDate>();

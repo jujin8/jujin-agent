@@ -40,7 +40,10 @@ public final class MaintenanceHandlers {
         }
         @Override public void handle(HttpContext ctx) throws Exception {
             String accountId = accounts.currentId();
-            var dir = com.jujin.agent.data.StoragePaths.home().resolve("diagnosis/memory");
+            // 走常量，不要写字面量：LayoutMigration 会把 diagnosis/memory 搬进 store/diagnosis/memory，
+            // 写死旧路径的结果是"端点永远扫到 0 个文件"却返回 200 —— 静默失败。
+            var dir = com.jujin.agent.data.StoragePaths.home()
+                .resolve(com.jujin.agent.data.StoragePaths.STORE_DIAGNOSIS_MEMORY);
             var s = importer.importFromMemory(accountId, dir);
             ctx.sendJson(200, Map.of("account", accountId, "dir", dir.toString(),
                 "scanned", s.scanned(), "imported", s.imported(), "skipped", s.skipped()));

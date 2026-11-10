@@ -1,4 +1,4 @@
-package com.jujin.agent.support.portfolio;
+package com.jujin.agent.abilities.portfolio;
 
 import com.jujin.agent.analyst.DiagnosisResult;
 import com.jujin.agent.analyst.DiagnosisResult.Decision;

@@ -338,13 +338,7 @@ public class ScoringSignalProvider implements SignalProvider {
     }
 
     private static int tradingDaysBetween(LocalDate from, LocalDate to) {
-        int count = 0;
-        LocalDate d = from;
-        while (!d.isAfter(to)) {
-            if (TradingCalendar.isTradingDay(d, Market.CN)) count++;
-            d = d.plusDays(1);
-        }
-        return count;
+        return TradingCalendar.tradingDaysBetween(from, to);   // 单一实现，别再抄循环
     }
 
     /** 元信息预筛：market 库 chunk 优先，缺失即无（stock_daily_meta 遗留回退已移除）。 */

@@ -40,7 +40,6 @@ public final class FuyaoClient {
     public record ConceptTag(String name, String code) {}
 
     /** Industry sector info. */
-    public record IndustrySector(String name, String code) {}
 
     /**
      * Fetch concept-sector tags for a stock (e.g. "新能源汽车", "人工智能").
@@ -55,14 +54,7 @@ public final class FuyaoClient {
         return parseConcepts(fetchJson(url));
     }
 
-    /**
-     * Fetch industry sector info for a stock.
-     * Note: Fuyao industry API (10jqka) is deprecated as of 2026-07 — returns 404.
-     * Falls back to null; industry data sourced from East Money instead.
-     */
-    public IndustrySector fetchIndustry(String code) {
-        return null;
-    }
+    
 
     // ── HTTP ─────────────────────────────────────────────────
 
@@ -149,13 +141,7 @@ public final class FuyaoClient {
         return sb.toString();
     }
 
-    /** Format industry sector info. */
-    public static String formatIndustry(IndustrySector sector) {
-        if (sector == null) return "";
-        return "=== 同花顺行业板块 ===\n- " + sector.name()
-            + (sector.code() != null && !sector.code().isBlank()
-                ? " (" + sector.code() + ")" : "") + "\n";
-    }
+    
 
     // ── Helpers ──────────────────────────────────────────────
 
