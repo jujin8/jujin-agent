@@ -29,8 +29,8 @@ class TurnStallWatchdogTest {
 
     /** 手工造一个"实质进展"事件；seq 要避开 recorder 自己分配的号，否则会被当重复丢弃。 */
     private static void progress(SessionStore store, long seq) {
-        store.append(ACC, SID, new com.jujin.agent.runtime.EventProtocol.Envelope(
-            com.jujin.agent.runtime.EventProtocol.VERSION, seq, "tool_started", seq,
+        store.append(ACC, SID, new com.jujin.agent.runtime.event.EventProtocol.Envelope(
+            com.jujin.agent.runtime.event.EventProtocol.VERSION, seq, "tool_started", seq,
             Map.of("tool", "get_quote")));
     }
 

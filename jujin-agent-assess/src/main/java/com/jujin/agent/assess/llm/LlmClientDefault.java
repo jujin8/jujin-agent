@@ -2,7 +2,7 @@ package com.jujin.agent.assess.llm;
 
 import com.jujin.agent.assess.core.LlmUsageTracker;
 
-import com.jujin.agent.runtime.LlmStreamParser;
+import com.jujin.agent.runtime.event.LlmStreamParser;
 
 import com.jujin.freeway.commons.json.JsonArray;
 import com.jujin.freeway.commons.json.JsonObject;
@@ -173,7 +173,7 @@ public class LlmClientDefault implements LlmClient {
      * </ol>
      */
     @Override
-    public com.jujin.agent.runtime.AgentTurn chatTurnStream(
+    public com.jujin.agent.runtime.core.AgentTurn chatTurnStream(
             List<Map<String, Object>> messages,
             List<Tool> tools,
             java.util.function.Consumer<String> onContentDelta) throws IOException {

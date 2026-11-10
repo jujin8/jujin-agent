@@ -9,6 +9,19 @@ import java.util.List;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.*;
+import com.jujin.agent.runtime.tool.Tool;
+import com.jujin.agent.runtime.core.ToolSpec;
+import com.jujin.agent.runtime.core.AgentEvent;
+import com.jujin.agent.runtime.core.AgentModel;
+import com.jujin.agent.runtime.core.AgentMessage;
+import com.jujin.agent.runtime.core.AgentTurn;
+import com.jujin.agent.runtime.context.ContextPolicy;
+import com.jujin.agent.runtime.loop.AgentLoop;
+import com.jujin.agent.runtime.event.EventProtocol;
+import com.jujin.agent.runtime.tool.ToolRegistry;
+import com.jujin.agent.runtime.tool.ApprovalPolicy;
+import com.jujin.agent.runtime.event.SessionEventNormalizer;
+import com.jujin.agent.runtime.core.StopReason;
 
 /**
  * 循环里的上下文压缩：**什么时候压、压了要说话、压不下要显式失败**。

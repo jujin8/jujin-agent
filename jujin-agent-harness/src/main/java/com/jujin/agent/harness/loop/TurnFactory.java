@@ -3,9 +3,9 @@ package com.jujin.agent.harness.loop;
 import com.jujin.agent.storage.AccountContext;
 import com.jujin.agent.data.session.SessionRecorder;
 import com.jujin.agent.data.session.SessionStore;
-import com.jujin.agent.harness.loop.AgentTurn;
+import com.jujin.agent.harness.loop.TurnExecution;
 import com.jujin.agent.harness.approval.ApprovalGrants;
-import com.jujin.agent.runtime.ApprovalPolicy;
+import com.jujin.agent.runtime.tool.ApprovalPolicy;
 import com.jujin.freeway.ioc.annotation.Inject;
 
 import java.util.concurrent.atomic.AtomicReference;
@@ -20,7 +20,7 @@ import java.util.concurrent.atomic.AtomicReference;
  *
  * <p>边界：本类只管**交互式**一轮（客户端可能带审批界面）。定时任务的无人值守策略
  * 由 {@code ScheduleRunner} 自己选（语义不同：没人能回答 ASK），它共用的是
- * {@link TurnRunner} 与 {@link AgentTurn#failureReason} 这两个契约，而不是这里。
+ * {@link TurnRunner} 与 {@link TurnExecution#failureReason} 这两个契约，而不是这里。
  *
  * <p>为什么不把 ResearchManager 的诊断内循环也收进来：那是 analyst 模块内的领域循环，
  * 依赖方向不允许它反向依赖 harness（harness → analyst 已存在）。两者共用的是
@@ -30,7 +30,7 @@ public final class TurnFactory {
 
     private final TurnRunner turns;
     private final AsyncTurns asyncTurns;
-    private final AgentTurn baseTurn;
+    private final TurnExecution baseTurn;
     private final ApprovalGrants grants;
     private final SessionStore sessions;
     private static final org.slf4j.Logger LOG =
@@ -46,13 +46,13 @@ public final class TurnFactory {
      */
     private final long approvalTtlMs;
 
-    public TurnFactory(TurnRunner turns, AsyncTurns asyncTurns, AgentTurn baseTurn,
+    public TurnFactory(TurnRunner turns, AsyncTurns asyncTurns, TurnExecution baseTurn,
                        ApprovalGrants grants, SessionStore sessions) {
         this(turns, asyncTurns, baseTurn, grants, sessions, new TurnQueue(), 600_000);
     }
 
     @com.jujin.freeway.ioc.annotation.Inject
-    public TurnFactory(TurnRunner turns, AsyncTurns asyncTurns, AgentTurn baseTurn,
+    public TurnFactory(TurnRunner turns, AsyncTurns asyncTurns, TurnExecution baseTurn,
                        ApprovalGrants grants, SessionStore sessions, TurnQueue queue,
                        @com.jujin.freeway.ioc.annotation.Symbol(
                            "${agent.turn.approval-ttl-ms:600000}") long approvalTtlMs) {
@@ -98,10 +98,10 @@ public final class TurnFactory {
         var recorder = recorder(account.accountId(), sessionId);
         expireStaleApproval(account, recorder, sessionId);
         recorder.message("user", message);
-        var ref = new AtomicReference<AgentTurn.Result>();
+        var ref = new AtomicReference<TurnExecution.Result>();
         var turn = turns.run(account.accountId(), sessionId,
             ctx -> { var r = runBody(account, message, hitl, ctx); ref.set(r); return r; },
-            AgentTurn::awaitingTools, AgentTurn::failureReason);
+            TurnExecution::awaitingTools, TurnExecution::failureReason);
         // 本轮结束：邮箱里没被消费的补充转排队（不转就是"已补充但什么都没发生"）
         settleSteers(account, sessionId, turn.stoppedByUser());
         if (!turn.ok()) {
@@ -131,7 +131,7 @@ public final class TurnFactory {
             var r = runBody(account, message, hitl, ctx);
             writeAssistant(recorder, r);
             return r;
-        }, AgentTurn::awaitingTools, AgentTurn::failureReason,
+        }, TurnExecution::awaitingTools, TurnExecution::failureReason,
             // **跑完这一轮的那个线程继续取队头** —— 但不能放在 body 里：
             // 那时本轮还占着会话闸，续跑会被自己的闸拒掉。afterTurn 在闸释放后执行。
             () -> {
@@ -182,7 +182,7 @@ public final class TurnFactory {
             if (pos <= 0) return new SteerReceipt(Mode.REJECTED, null, 0, "QUEUE_FULL");
             recorder(accountId, sessionId).message("user", text);
             recorder(accountId, sessionId).progress(
-                com.jujin.agent.runtime.SessionEventType.STEER_QUEUED.type(),
+                com.jujin.agent.runtime.event.SessionEventType.STEER_QUEUED.type(),
                 java.util.Map.of("steerId", "st-queued", "position", pos, "reason", "BOX_FULL"));
             return new SteerReceipt(Mode.QUEUED, null, pos, "BOX_FULL");
         }
@@ -258,13 +258,13 @@ public final class TurnFactory {
                 note.text(), true, System.currentTimeMillis(), true));
             if (pos > 0) {
                 recorder.progress(
-                    com.jujin.agent.runtime.SessionEventType.STEER_QUEUED.type(),
+                    com.jujin.agent.runtime.event.SessionEventType.STEER_QUEUED.type(),
                     java.util.Map.of("steerId", note.id(), "position", pos,
                         "reason", interrupted ? "RUN_INTERRUPTED" : "RUN_ENDED"));
             } else {
                 // 排队也满了：必须明说，否则"已补充"之后什么都没有
                 recorder.progress(
-                    com.jujin.agent.runtime.SessionEventType.STEER_DROPPED.type(),
+                    com.jujin.agent.runtime.event.SessionEventType.STEER_DROPPED.type(),
                     java.util.Map.of("steerId", note.id(), "reason", "QUEUE_FULL"));
             }
         }
@@ -327,8 +327,8 @@ public final class TurnFactory {
         return queue.size(sessionId);
     }
 
-    private void writeAssistant(SessionRecorder recorder, AgentTurn.Result r) {
-        var fail = AgentTurn.failureReason(r);
+    private void writeAssistant(SessionRecorder recorder, TurnExecution.Result r) {
+        var fail = TurnExecution.failureReason(r);
         if (fail == null && r != null && r.text() != null && !r.text().isBlank()) {
             recorder.message("assistant", r.text());
         }
@@ -351,10 +351,10 @@ public final class TurnFactory {
             // 插话转来的条目在投递当时就写过 user 事件了 —— 再写一次，
             // 用户会看到自己说的话在时间线上出现两遍，历史里也会被模型当成说了两遍
             if (!next.alreadyWritten()) recorder.message("user", next.message());
-            var ref = new AtomicReference<AgentTurn.Result>();
+            var ref = new AtomicReference<TurnExecution.Result>();
             var turn = turns.run(next.accountId(), sessionId,
                 ctx -> { var r = runBody(account, next.message(), next.hitl(), ctx); ref.set(r); return r; },
-                AgentTurn::awaitingTools, AgentTurn::failureReason);
+                TurnExecution::awaitingTools, TurnExecution::failureReason);
             if (turn.reason() != null) {
                 queue.offerFront(next);   // 闸被别的入口抢走了：放回队首，顺序不变
                 return;
@@ -371,13 +371,13 @@ public final class TurnFactory {
             tool -> grants.isGranted(sessionId, tool));
     }
 
-    private AgentTurn.Result runBody(AccountContext account, String message, boolean hitl,
+    private TurnExecution.Result runBody(AccountContext account, String message, boolean hitl,
                                      TurnRunner.Context ctx) throws Exception {
         var turner = hitl
             ? baseTurn.withApprovals(policyFor(ctx.sessionId(), true))
             : baseTurn;
         // 取样口接到本会话的邮箱：循环每轮顶部取一次，注入点只有那里一处
-        com.jujin.agent.runtime.AgentLoop.SteerFeed steers =
+        com.jujin.agent.runtime.loop.AgentLoop.SteerFeed steers =
             () -> mailbox.drain(ctx.sessionId());
         return turner.body(account, account.defaultMarket(), message, ctx.events(), steers)
             .run(ctx);

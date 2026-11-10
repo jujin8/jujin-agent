@@ -1,7 +1,7 @@
 package com.jujin.agent.harness.session;
 
 import com.jujin.agent.data.session.SessionStore;
-import com.jujin.agent.runtime.EventProtocol;
+import com.jujin.agent.runtime.event.EventProtocol;
 import com.jujin.freeway.commons.json.JsonUtils;
 import com.jujin.freeway.http.sse.SseEvent;
 import com.jujin.freeway.ioc.annotation.Inject;

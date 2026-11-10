@@ -1,7 +1,7 @@
 package com.jujin.agent.data.session;
 
-import com.jujin.agent.runtime.EventProtocol;
-import com.jujin.agent.runtime.SessionEventType;
+import com.jujin.agent.runtime.event.EventProtocol;
+import com.jujin.agent.runtime.event.SessionEventType;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 

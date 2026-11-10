@@ -4,8 +4,8 @@ import com.jujin.agent.assess.graph.AnalyseGraph;
 import com.jujin.agent.assess.core.DiagnosisResult;
 import com.jujin.agent.storage.AccountContext;
 import com.jujin.agent.storage.Market;
-import com.jujin.agent.runtime.ToolRegistry;
-import com.jujin.agent.runtime.ToolSpec;
+import com.jujin.agent.runtime.tool.ToolRegistry;
+import com.jujin.agent.runtime.core.ToolSpec;
 import org.junit.jupiter.api.Test;
 
 import java.lang.reflect.Proxy;
@@ -106,7 +106,7 @@ class DiagnosisAbilityTest {
     @Test
     void blankCodesRejectedBeforeTool() {
         var g = new FakePort();
-        var e = assertThrows(com.jujin.agent.runtime.ToolRegistry.MissingToolArgsException.class,
+        var e = assertThrows(com.jujin.agent.runtime.tool.ToolRegistry.MissingToolArgsException.class,
             () -> reg(g).invoke("deep_diagnosis", Map.of("codes", "  ")));
         assertEquals(List.of("codes"), e.missing());
         assertTrue(g.calls.isEmpty(), "被拒时一次都不应调用诊断");

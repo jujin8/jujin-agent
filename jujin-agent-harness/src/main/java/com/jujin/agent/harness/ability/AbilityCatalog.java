@@ -1,8 +1,8 @@
 package com.jujin.agent.harness.ability;
 
-import com.jujin.agent.runtime.Ability;
-import com.jujin.agent.runtime.AbilityContext;
-import com.jujin.agent.runtime.ToolRegistry;
+import com.jujin.agent.runtime.tool.Ability;
+import com.jujin.agent.runtime.tool.AbilityContext;
+import com.jujin.agent.runtime.tool.ToolRegistry;
 import com.jujin.freeway.ioc.annotation.Inject;
 
 import java.util.List;

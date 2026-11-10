@@ -4,8 +4,8 @@ import com.jujin.agent.data.web.DocSearchStore;
 import com.jujin.agent.data.web.DocumentStore;
 import com.jujin.agent.data.web.SsrfGuard;
 import com.jujin.agent.data.web.WebFetcher;
-import com.jujin.agent.runtime.Tool;
-import com.jujin.agent.runtime.ToolRegistry;
+import com.jujin.agent.runtime.tool.Tool;
+import com.jujin.agent.runtime.tool.ToolRegistry;
 import com.jujin.freeway.ioc.annotation.Inject;
 
 import java.time.Duration;
@@ -16,14 +16,14 @@ import java.util.Optional;
 /**
  * 网络与文档工具 —— `web_fetch` / `doc_search`（＋ `web_search` 待接 provider）。
  *
- * <p>三者都是 {@link com.jujin.agent.runtime.CostTier#FREE}（零 LLM），所以它们在
+ * <p>三者都是 {@link com.jujin.agent.runtime.core.CostTier#FREE}（零 LLM），所以它们在
  * **分层收敛里属于侦察层**：agent 应该先用它们把范围缩小，再决定要不要花 HEAVY 档。
  *
  * <p>共同纪律：**失败要说清是哪种失败**。
  * URL 被安全闸拒绝抓取超时语料里没命中索引读不出来是四件事，
  * 回给模型的话必须不同 —— 否则它会把"抓不到"当成"这事没发生"。
  */
-public final class WebAbility implements com.jujin.agent.runtime.Ability {
+public final class WebAbility implements com.jujin.agent.runtime.tool.Ability {
 
     private final WebFetcher fetcher;
     private final DocumentStore docs;
@@ -44,7 +44,7 @@ public final class WebAbility implements com.jujin.agent.runtime.Ability {
     @Override public String whenToUse() { return "需要外部事实或翻自己的历史积累时"; }
 
 
-    @Override public java.util.List<Tool> toolsFor(com.jujin.agent.runtime.AbilityContext ctx) {
+    @Override public java.util.List<Tool> toolsFor(com.jujin.agent.runtime.tool.AbilityContext ctx) {
         return java.util.List.of(webFetch(), docSearch(), webSearch());
     }
 
@@ -64,7 +64,7 @@ public void registerInto(ToolRegistry reg) {
                 return "抓取一个网页并抽取正文（返回纯文本 + 来源锚点）。用于读政策原文、研报页、公告页、行业数据。只允许公网 http/https。";
             }
             @Override public String whenToUse() { return "已知具体 URL（政策原文、公告页、研报页）时用它；不知道 URL 先用搜索"; }
-            @Override public com.jujin.agent.runtime.Sensitivity sensitivity() { return com.jujin.agent.runtime.Sensitivity.NETWORK; }
+            @Override public com.jujin.agent.runtime.core.Sensitivity sensitivity() { return com.jujin.agent.runtime.core.Sensitivity.NETWORK; }
             @Override public Map<String, Object> parametersSchema() {
                 return Map.of("type", "object", "properties", Map.of(
                     "url", Map.of("type", "string", "description", "完整 URL，必须含 http:// 或 https://"),
@@ -123,7 +123,7 @@ public void registerInto(ToolRegistry reg) {
                     + "用于回答我以前怎么判断的那份研报里怎么说。与 web_search（搜外部）互补。";
             }
             @Override public String whenToUse() { return "用户问「我以前怎么判断的/那份研报里怎么说」，即翻自己的积累"; }
-            @Override public com.jujin.agent.runtime.Sensitivity sensitivity() { return com.jujin.agent.runtime.Sensitivity.READ; }
+            @Override public com.jujin.agent.runtime.core.Sensitivity sensitivity() { return com.jujin.agent.runtime.core.Sensitivity.READ; }
             @Override public Map<String, Object> parametersSchema() {
                 return Map.of("type", "object", "properties", Map.of(
                     "query", Map.of("type", "string", "description", "关键词或短语"),
@@ -168,7 +168,7 @@ public void registerInto(ToolRegistry reg) {
                     + "如果返回未配置，请改用 search_news（财经新闻源）或 web_fetch（已知 URL）。";
             }
             @Override public String whenToUse() { return "需要外部最新信息但不知道具体 URL 时"; }
-            @Override public com.jujin.agent.runtime.Sensitivity sensitivity() { return com.jujin.agent.runtime.Sensitivity.NETWORK; }
+            @Override public com.jujin.agent.runtime.core.Sensitivity sensitivity() { return com.jujin.agent.runtime.core.Sensitivity.NETWORK; }
             @Override public Map<String, Object> parametersSchema() {
                 return Map.of("type", "object", "properties", Map.of(
                     "query", Map.of("type", "string", "description", "查询词"),

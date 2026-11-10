@@ -3,6 +3,8 @@ package com.jujin.agent.runtime;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.*;
+import com.jujin.agent.runtime.core.AgentBudget;
+import com.jujin.agent.runtime.loop.AgentLoop;
 
 /** 预算数字只有一处定义，且 AgentLoop 的默认值必须与预设一致。 */
 class AgentBudgetTest {

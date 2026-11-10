@@ -1,9 +1,9 @@
 package com.jujin.agent.assess.runtime;
 
 import com.jujin.agent.assess.llm.LlmClient;
-import com.jujin.agent.runtime.AgentMessage;
-import com.jujin.agent.runtime.AgentTurn;
-import com.jujin.agent.runtime.ToolSpec;
+import com.jujin.agent.runtime.core.AgentMessage;
+import com.jujin.agent.runtime.core.AgentTurn;
+import com.jujin.agent.runtime.core.ToolSpec;
 import com.jujin.freeway.commons.json.JsonObject;
 import com.jujin.freeway.commons.json.JsonUtils;
 import org.junit.jupiter.api.Test;
@@ -42,7 +42,7 @@ class LlmAgentModelTest {
     }
 
     private static ToolSpec spec(String name) {
-        return new ToolSpec(name, name + " 用途", null, com.jujin.agent.runtime.Sensitivity.READ,
+        return new ToolSpec(name, name + " 用途", null, com.jujin.agent.runtime.core.Sensitivity.READ,
             Map.of("type", "object"));
     }
 
@@ -111,7 +111,7 @@ class LlmAgentModelTest {
     void toolSpecsAreTranslated() throws Exception {
         var client = new FakeClient();
         var spec = new ToolSpec("get_quote", "查行情", null,
-            com.jujin.agent.runtime.Sensitivity.READ,
+            com.jujin.agent.runtime.core.Sensitivity.READ,
             Map.of("type", "object", "properties", Map.of("code", Map.of("type", "string"))));
 
         new LlmAgentModel(client, "s").next(List.of(AgentMessage.user("x")), List.of(spec));

@@ -3,6 +3,7 @@ package com.jujin.agent.runtime;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.*;
+import com.jujin.agent.runtime.context.KeyFacts;
 
 /**
  * 事实抽取 —— 压缩"丢东西"之前要抄下来的那几个字。

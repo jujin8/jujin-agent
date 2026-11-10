@@ -9,8 +9,8 @@ import com.jujin.agent.data.index.StockInfoIndex;
 import com.jujin.agent.data.client.TencentQuoteClient;
 import com.jujin.agent.storage.db.KlineStore;
 import com.jujin.agent.quant.risk.PortfolioRiskService;
-import com.jujin.agent.runtime.Tool;
-import com.jujin.agent.runtime.ToolRegistry;
+import com.jujin.agent.runtime.tool.Tool;
+import com.jujin.agent.runtime.tool.ToolRegistry;
 import com.jujin.freeway.ioc.annotation.Inject;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -33,7 +33,7 @@ import java.util.Map;
  * <p>相关性/回撤需要历史序列，从 {@link KlineStore} 取；样本不足时
  * {@link PortfolioRiskService#pearson} 返回 null —— **宁可不给，也不给噪声**。
  */
-public final class PortfolioAbility implements com.jujin.agent.runtime.Ability {
+public final class PortfolioAbility implements com.jujin.agent.runtime.tool.Ability {
 
     private static final Logger LOG = LoggerFactory.getLogger(PortfolioAbility.class);
 
@@ -67,19 +67,19 @@ public final class PortfolioAbility implements com.jujin.agent.runtime.Ability {
     @Override public String whenToUse() { return "用户问「我的整体风险/是不是押在一个方向」时"; }
 
 
-    @Override public java.util.List<Tool> toolsFor(com.jujin.agent.runtime.AbilityContext ctx) {
+    @Override public java.util.List<Tool> toolsFor(com.jujin.agent.runtime.tool.AbilityContext ctx) {
         var a = accountOf(ctx);
         var m = marketOf(ctx);
         return java.util.List.of(portfolioRisk(a, m), holdingReview(a, m));
     }
 
     /** 从能力上下文还原账户对象（runtime 只给 id/名，业务对象留在本层构造）。 */
-    private static AccountContext accountOf(com.jujin.agent.runtime.AbilityContext ctx) {
+    private static AccountContext accountOf(com.jujin.agent.runtime.tool.AbilityContext ctx) {
         return new AccountContext(ctx.accountId(), ctx.accountName(), null,
             com.jujin.agent.storage.Market.valueOf(ctx.market()));
     }
 
-    private static com.jujin.agent.storage.Market marketOf(com.jujin.agent.runtime.AbilityContext ctx) {
+    private static com.jujin.agent.storage.Market marketOf(com.jujin.agent.runtime.tool.AbilityContext ctx) {
         return com.jujin.agent.storage.Market.valueOf(ctx.market());
     }
 
@@ -99,7 +99,7 @@ public void registerInto(ToolRegistry reg, AccountContext account, Market market
                     + "这是组合视角；单只票的深挖请用 diagnose。";
             }
             @Override public String whenToUse() { return "用户问「我这几只票风险大吗/是不是押在一个方向」"; }
-            @Override public com.jujin.agent.runtime.Sensitivity sensitivity() { return com.jujin.agent.runtime.Sensitivity.READ; }
+            @Override public com.jujin.agent.runtime.core.Sensitivity sensitivity() { return com.jujin.agent.runtime.core.Sensitivity.READ; }
             @Override public Map<String, Object> parametersSchema() {
                 return Map.of("type", "object", "properties", Map.of(
                     "topN", Map.of("type", "integer",
@@ -192,7 +192,7 @@ public void registerInto(ToolRegistry reg, AccountContext account, Market market
                     + "只要整体风险不要逐票结论，用 portfolio_risk（零 LLM）。";
             }
             @Override public String whenToUse() { return "用户明确要「体检持仓」；它逐票跑诊断，成本高"; }
-            @Override public com.jujin.agent.runtime.Sensitivity sensitivity() { return com.jujin.agent.runtime.Sensitivity.READ; }
+            @Override public com.jujin.agent.runtime.core.Sensitivity sensitivity() { return com.jujin.agent.runtime.core.Sensitivity.READ; }
             @Override public Map<String, Object> parametersSchema() {
                 return Map.of("type", "object", "properties", Map.of(
                     "topN", Map.of("type", "integer",

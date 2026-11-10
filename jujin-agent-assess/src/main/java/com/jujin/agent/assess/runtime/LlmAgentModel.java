@@ -1,10 +1,10 @@
 package com.jujin.agent.assess.runtime;
 
 import com.jujin.agent.assess.llm.LlmClient;
-import com.jujin.agent.runtime.AgentMessage;
-import com.jujin.agent.runtime.AgentModel;
-import com.jujin.agent.runtime.AgentTurn;
-import com.jujin.agent.runtime.ToolSpec;
+import com.jujin.agent.runtime.core.AgentMessage;
+import com.jujin.agent.runtime.core.AgentModel;
+import com.jujin.agent.runtime.core.AgentTurn;
+import com.jujin.agent.runtime.core.ToolSpec;
 import com.jujin.freeway.commons.json.JsonArray;
 import com.jujin.freeway.commons.json.JsonObject;
 

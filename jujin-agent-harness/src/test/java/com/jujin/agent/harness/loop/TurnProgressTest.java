@@ -98,6 +98,6 @@ class TurnProgressTest {
     @Test
     void noopSinkIsSafe() {
         assertDoesNotThrow(() ->
-            com.jujin.agent.runtime.AbilityContext.EventSink.NOOP.accept("x", Map.of()));
+            com.jujin.agent.runtime.tool.AbilityContext.EventSink.NOOP.accept("x", Map.of()));
     }
 }

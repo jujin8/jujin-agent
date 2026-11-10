@@ -1,9 +1,9 @@
 package com.jujin.agent.abilities.backtest;
 
 import com.jujin.agent.quant.contract.StrategyPlugin;
-import com.jujin.agent.runtime.AbilityContext;
-import com.jujin.agent.runtime.Sensitivity;
-import com.jujin.agent.runtime.Tool;
+import com.jujin.agent.runtime.tool.AbilityContext;
+import com.jujin.agent.runtime.core.Sensitivity;
+import com.jujin.agent.runtime.tool.Tool;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;

@@ -6,6 +6,9 @@ import java.util.ArrayList;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.*;
+import com.jujin.agent.runtime.core.AgentEvent;
+import com.jujin.agent.runtime.event.RunSink;
+import com.jujin.agent.runtime.core.StopReason;
 
 /**
  * 一轮的出口契约：**finished 恰好一次**。

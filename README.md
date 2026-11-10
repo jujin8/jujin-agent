@@ -7,7 +7,7 @@ A 股 AI 量化 Agent 平台：行情数据采集 → 53 因子 × 5 策略评�
 
 | 模块 | 职责 |
 |---|---|
-| `jujin-agent-runtime` | 与框架无关的运行时原语：`RunSink`、上下文压缩（`ContextPolicy`）、`SteerNote`、`ToolPolicy` |
+| `jujin-agent-runtime` | 与框架无关的循环原语，分五层：`core`（值类型与模型契约）/ `tool`（工具协议）/ `context`（上下文压缩）/ `event`（事件与流解析）/ `loop`（`AgentLoop`） |
 | `jujin-agent-storage` | 表结构 / 迁移 / 读写 / 三个根 —— **唯一碰 SQLite 的模块**（`com.jujin.agent.storage.*`，不依赖任何内部模块） |
 | `jujin-agent-data` | 数据域：行情获取与维护（SPI 适配器、直连客户端、衍生计算、采集编排、幂等写入） |
 | `jujin-agent-quant` | 回测域：选股 / 评分（五策略 momentum·value·garp·aigu·pullback）、回测引擎 |

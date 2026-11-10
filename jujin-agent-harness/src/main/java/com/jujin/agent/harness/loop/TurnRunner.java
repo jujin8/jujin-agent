@@ -113,7 +113,7 @@ public final class TurnRunner implements AutoCloseable {
          * <p>由 {@code TurnRunner} 接到当前会话：写盘 + 广播。所以 Web / TUI 看到的是
          * **同一条流**，不需要每个能力自己实现推送。
          */
-        com.jujin.agent.runtime.AbilityContext.EventSink events();
+        com.jujin.agent.runtime.tool.AbilityContext.EventSink events();
 
         /**
          * **本轮之前**的对话历史（用户/助手正文，已按预算裁剪）。
@@ -124,7 +124,7 @@ public final class TurnRunner implements AutoCloseable {
          * <p>不含本轮输入：本轮 user 消息可能已被调用方提前写入（{@code TurnFactory}
          * 为了让时间线先出现"用户刚说了什么"），由使用方按文本去重。
          */
-        java.util.List<com.jujin.agent.runtime.AgentMessage> history();
+        java.util.List<com.jujin.agent.runtime.core.AgentMessage> history();
     }
 
     private final SessionStore store;
@@ -149,7 +149,7 @@ public final class TurnRunner implements AutoCloseable {
     /** 历史字符预算（默认 48000）。超了先摘要、摘要不可用才丢。 */
     private final int historyMaxChars;
     /** 跨轮摘要生成口（null = 不摘要，退回"丢旧"）。 */
-    private final com.jujin.agent.runtime.DigestSupport digests;
+    private final com.jujin.agent.runtime.context.DigestSupport digests;
     /** 值得再摘一次的最小新增量（低于它不重复调用模型，只把这一轮原样发过去）。 */
     private final int digestMinNewChars;
     /** 多久没进展算卡住（≤0 = 关掉看门狗）。 */
@@ -179,7 +179,7 @@ public final class TurnRunner implements AutoCloseable {
                           "${agent.history.enabled:true}") boolean historyEnabled,
                       @com.jujin.freeway.ioc.annotation.Symbol(
                           "${agent.history.max-chars:48000}") int historyMaxChars,
-                      com.jujin.agent.runtime.DigestSupport digests,
+                      com.jujin.agent.runtime.context.DigestSupport digests,
                       @com.jujin.freeway.ioc.annotation.Symbol(
                           "${agent.history.digest.min-new-chars:6000}") int digestMinNewChars,
                       @com.jujin.freeway.ioc.annotation.Symbol(
@@ -254,7 +254,7 @@ public final class TurnRunner implements AutoCloseable {
         int eventsBefore = recorder.history().size();
         var historySnapshot = historyEnabled
             ? conversationHistory(recorder, historyMaxChars, digests, digestMinNewChars)
-            : java.util.List.<com.jujin.agent.runtime.AgentMessage>of();
+            : java.util.List.<com.jujin.agent.runtime.core.AgentMessage>of();
 
         cancelFlags.remove(sessionId);
         recorder.beginTurn();
@@ -385,7 +385,7 @@ public final class TurnRunner implements AutoCloseable {
      * <p>超预算时**从旧到新丢**，但至少保留最后一条 —— 宁可上下文紧一点，
      * 也不要出现"历史为空、模型以为第一次对话"。
      */
-    static java.util.List<com.jujin.agent.runtime.AgentMessage> conversationHistory(
+    static java.util.List<com.jujin.agent.runtime.core.AgentMessage> conversationHistory(
             SessionRecorder recorder, int maxChars) {
         return conversationHistory(recorder, maxChars, null, 0);
     }
@@ -409,8 +409,8 @@ public final class TurnRunner implements AutoCloseable {
      * @param digests     摘要生成口（null = 不摘要）
      * @param minNewChars 值得再摘一次的最小新增量
      */
-    public static java.util.List<com.jujin.agent.runtime.AgentMessage> conversationHistory(
-            SessionRecorder recorder, int maxChars, com.jujin.agent.runtime.DigestSupport digests,
+    public static java.util.List<com.jujin.agent.runtime.core.AgentMessage> conversationHistory(
+            SessionRecorder recorder, int maxChars, com.jujin.agent.runtime.context.DigestSupport digests,
             int minNewChars) {
         var events = recorder.history();
 
@@ -418,7 +418,7 @@ public final class TurnRunner implements AutoCloseable {
         long coversUpTo = 0;
         String digestText = null;
         for (var e : events) {
-            if (!com.jujin.agent.runtime.SessionEventType.CONTEXT_DIGEST.type().equals(e.type())) continue;
+            if (!com.jujin.agent.runtime.event.SessionEventType.CONTEXT_DIGEST.type().equals(e.type())) continue;
             var d = e.data();
             Object up = d == null ? null : d.get("coversUpTo");
             Object text = d == null ? null : d.get("text");
@@ -431,25 +431,25 @@ public final class TurnRunner implements AutoCloseable {
         }
 
         // 2) 摘要之后的消息才进历史（之前的内容已经被它代表）
-        var msgs = new java.util.ArrayList<com.jujin.agent.runtime.AgentMessage>();
+        var msgs = new java.util.ArrayList<com.jujin.agent.runtime.core.AgentMessage>();
         var seqOf = new java.util.ArrayList<Long>();
         for (var e : events) {
             if (e.seq() <= coversUpTo) continue;
-            if (!com.jujin.agent.runtime.SessionEventType.MESSAGE.type().equals(e.type())) continue;
+            if (!com.jujin.agent.runtime.event.SessionEventType.MESSAGE.type().equals(e.type())) continue;
             var data = e.data();
             if (data == null) continue;
             String role = String.valueOf(data.getOrDefault("role", ""));
             String text = String.valueOf(data.getOrDefault("text", ""));
             if (text.isBlank()) continue;
             msgs.add("user".equals(role)
-                ? com.jujin.agent.runtime.AgentMessage.user(text)
-                : com.jujin.agent.runtime.AgentMessage.assistant(text));
+                ? com.jujin.agent.runtime.core.AgentMessage.user(text)
+                : com.jujin.agent.runtime.core.AgentMessage.assistant(text));
             seqOf.add(e.seq());
         }
 
         if (digestText != null) {
-            msgs.add(0, com.jujin.agent.runtime.AgentMessage
-                .assistant(com.jujin.agent.runtime.ContextDigest.PREFIX + digestText));
+            msgs.add(0, com.jujin.agent.runtime.core.AgentMessage
+                .assistant(com.jujin.agent.runtime.context.ContextDigest.PREFIX + digestText));
             seqOf.add(0, coversUpTo);
         }
         if (maxChars <= 0) return java.util.List.copyOf(msgs);
@@ -484,7 +484,7 @@ public final class TurnRunner implements AutoCloseable {
 
         String summary;
         try {
-            summary = com.jujin.agent.runtime.ContextDigest
+            summary = com.jujin.agent.runtime.context.ContextDigest
                 .parse(digests.summarize(digestText, droppedTexts));
         } catch (RuntimeException e) {
             LOG.warn("跨轮摘要失败（保留旧摘要，本轮按丢旧处理）: {}", e.getMessage());
@@ -493,28 +493,28 @@ public final class TurnRunner implements AutoCloseable {
 
         if (summary == null) {
             // **降级但不丢旧摘要**：记一条事件说明这次没摘成，历史仍按"丢旧"走
-            recorder.progress(com.jujin.agent.runtime.SessionEventType.CONTEXT_DIGEST.type(),
+            recorder.progress(com.jujin.agent.runtime.event.SessionEventType.CONTEXT_DIGEST.type(),
                 java.util.Map.of("coversUpTo", coversUpTo, "text", digestText == null ? "" : digestText,
                     "degraded", true, "droppedChars", dropped));
-            var degraded = new java.util.ArrayList<com.jujin.agent.runtime.AgentMessage>();
+            var degraded = new java.util.ArrayList<com.jujin.agent.runtime.core.AgentMessage>();
             if (digestText != null) {
-                degraded.add(com.jujin.agent.runtime.AgentMessage
-                    .assistant(com.jujin.agent.runtime.ContextDigest.PREFIX + digestText));
+                degraded.add(com.jujin.agent.runtime.core.AgentMessage
+                    .assistant(com.jujin.agent.runtime.context.ContextDigest.PREFIX + digestText));
             }
             degraded.addAll(msgs.subList(dropFrom, msgs.size()));
             return java.util.List.copyOf(degraded);
         }
 
-        recorder.progress(com.jujin.agent.runtime.SessionEventType.CONTEXT_DIGEST.type(),
+        recorder.progress(com.jujin.agent.runtime.event.SessionEventType.CONTEXT_DIGEST.type(),
             java.util.Map.of("coversUpTo", newCoversUpTo, "text", summary,
                 "degraded", false, "droppedChars", dropped,
                 "mergedFrom", dropFrom - (digestText != null ? 1 : 0)));
         LOG.info("跨轮摘要更新：覆盖到 seq={}，丢弃 {} 字符，摘要 {} 字符",
             newCoversUpTo, dropped, summary.length());
 
-        var out = new java.util.ArrayList<com.jujin.agent.runtime.AgentMessage>();
-        out.add(com.jujin.agent.runtime.AgentMessage
-            .assistant(com.jujin.agent.runtime.ContextDigest.PREFIX + summary));
+        var out = new java.util.ArrayList<com.jujin.agent.runtime.core.AgentMessage>();
+        out.add(com.jujin.agent.runtime.core.AgentMessage
+            .assistant(com.jujin.agent.runtime.context.ContextDigest.PREFIX + summary));
         out.addAll(msgs.subList(dropFrom, msgs.size()));
         return java.util.List.copyOf(out);
     }
@@ -524,17 +524,17 @@ public final class TurnRunner implements AutoCloseable {
         private final String sessionId;
         private final SessionRecorder recorder;
         /** 进入本轮时就定下来的历史快照 —— 本轮产生的事件不能在读取中途混进来。 */
-        private final java.util.List<com.jujin.agent.runtime.AgentMessage> history;
+        private final java.util.List<com.jujin.agent.runtime.core.AgentMessage> history;
 
         Ctx(String accountId, String sessionId, SessionRecorder recorder,
-            java.util.List<com.jujin.agent.runtime.AgentMessage> history) {
+            java.util.List<com.jujin.agent.runtime.core.AgentMessage> history) {
             this.accountId = accountId;
             this.sessionId = sessionId;
             this.recorder = recorder;
             this.history = history;
         }
 
-        @Override public java.util.List<com.jujin.agent.runtime.AgentMessage> history() {
+        @Override public java.util.List<com.jujin.agent.runtime.core.AgentMessage> history() {
             return history;
         }
 
@@ -549,7 +549,7 @@ public final class TurnRunner implements AutoCloseable {
             LOG.debug("[turn {}] {}", sessionId, message);
         }
 
-        @Override public com.jujin.agent.runtime.AbilityContext.EventSink events() {
+        @Override public com.jujin.agent.runtime.tool.AbilityContext.EventSink events() {
             // 进度事件走**既有的会话通道**（写盘 + 广播），不新开一条流：
             // 一条流意味着断线续传、回放、埋点全都复用，不需要第二套。
             return (type, data) -> recorder.progress(type, data);

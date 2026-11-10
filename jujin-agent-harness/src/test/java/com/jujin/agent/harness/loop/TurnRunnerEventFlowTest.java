@@ -112,7 +112,7 @@ class TurnRunnerEventFlowTest {
 
         var violations = store.violations(ACC, "s5");
         assertEquals(1, violations.size(), "应恰好报一条: " + violations);
-        assertEquals(com.jujin.agent.runtime.SessionEventNormalizer.Kind.UNCLOSED_TOOL_CALL,
+        assertEquals(com.jujin.agent.runtime.event.SessionEventNormalizer.Kind.UNCLOSED_TOOL_CALL,
             violations.get(0).kind());
     }
 
@@ -126,11 +126,11 @@ class TurnRunnerEventFlowTest {
         }, null);
 
         var types = store.events(ACC, "s6").stream()
-            .map(com.jujin.agent.runtime.EventProtocol.Envelope::type).distinct().toList();
+            .map(com.jujin.agent.runtime.event.EventProtocol.Envelope::type).distinct().toList();
         assertTrue(types.contains("turn_state"), types.toString());
         assertTrue(types.contains("diagnosis_node"), "进度类型名保持原样（不改线上格式）");
-        assertTrue(com.jujin.agent.runtime.EventProtocol.isRequired("turn_state"));
-        assertFalse(com.jujin.agent.runtime.EventProtocol.isRequired("diagnosis_node"));
+        assertTrue(com.jujin.agent.runtime.event.EventProtocol.isRequired("turn_state"));
+        assertFalse(com.jujin.agent.runtime.event.EventProtocol.isRequired("diagnosis_node"));
     }
 
     private static final List<String> UNUSED = List.of();

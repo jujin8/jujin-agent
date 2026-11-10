@@ -3,7 +3,7 @@ package com.jujin.agent.harness.loop;
 import com.jujin.agent.storage.AccountContext;
 import com.jujin.agent.data.session.SessionStore;
 import com.jujin.agent.harness.ability.AbilityCatalog;
-import com.jujin.agent.harness.loop.AgentTurn;
+import com.jujin.agent.harness.loop.TurnExecution;
 import com.jujin.agent.harness.approval.ApprovalGrants;
 import com.jujin.agent.harness.session.SessionHub;
 import org.junit.jupiter.api.Test;
@@ -28,7 +28,7 @@ class TurnFactorySteerTest {
     private static TurnFactory factory(SessionStore store, TurnQueue queue) {
         var turns = new TurnRunner(store, new SessionHub(store));
         var async = new AsyncTurns(turns);
-        return new TurnFactory(turns, async, new AgentTurn(new AbilityCatalog(List.of()), null),
+        return new TurnFactory(turns, async, new TurnExecution(new AbilityCatalog(List.of()), null),
             new ApprovalGrants(), store, queue, 600_000);
     }
 
@@ -94,7 +94,7 @@ class TurnFactorySteerTest {
         assertTrue(queue.peekAll(SID).get(0).alreadyWritten(),
             "投递时已经写过 user 事件，转队列后不能再写第二条");
         assertTrue(store.events(ACC, SID).stream().anyMatch(e ->
-            com.jujin.agent.runtime.SessionEventType.STEER_QUEUED.type().equals(e.type())
+            com.jujin.agent.runtime.event.SessionEventType.STEER_QUEUED.type().equals(e.type())
                 && "RUN_INTERRUPTED".equals(e.data().get("reason"))));
     }
 
@@ -112,7 +112,7 @@ class TurnFactorySteerTest {
         f.settleSteersForTest(AccountContext.local(), SID, false);
 
         assertTrue(store.events(ACC, SID).stream().anyMatch(e ->
-            com.jujin.agent.runtime.SessionEventType.STEER_DROPPED.type().equals(e.type())),
+            com.jujin.agent.runtime.event.SessionEventType.STEER_DROPPED.type().equals(e.type())),
             "转排队失败必须留事件，否则用户以为等着就行");
     }
 

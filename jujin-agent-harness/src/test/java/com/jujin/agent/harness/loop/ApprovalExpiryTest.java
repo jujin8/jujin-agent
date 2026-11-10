@@ -3,7 +3,7 @@ package com.jujin.agent.harness.loop;
 import com.jujin.agent.storage.AccountContext;
 import com.jujin.agent.data.session.SessionStore;
 import com.jujin.agent.harness.ability.AbilityCatalog;
-import com.jujin.agent.harness.loop.AgentTurn;
+import com.jujin.agent.harness.loop.TurnExecution;
 import com.jujin.agent.harness.approval.ApprovalGrants;
 import com.jujin.agent.harness.session.SessionHub;
 import org.junit.jupiter.api.Test;
@@ -31,14 +31,14 @@ class ApprovalExpiryTest {
     private static TurnFactory factory(SessionStore store, TurnQueue queue) {
         var turns = new TurnRunner(store, new SessionHub(store));
         return new TurnFactory(turns, new AsyncTurns(turns),
-            new AgentTurn(new AbilityCatalog(List.of()), null),
+            new TurnExecution(new AbilityCatalog(List.of()), null),
             new ApprovalGrants(), store, queue, 600_000);
     }
 
     /** 让会话停在"等用户确认"上（改一条 turn_state 即可，规则只看它）。 */
     private static void awaitUser(SessionStore store, long at) {
-        store.append(ACC, SID, new com.jujin.agent.runtime.EventProtocol.Envelope(
-            com.jujin.agent.runtime.EventProtocol.VERSION, 900, "turn_state", at,
+        store.append(ACC, SID, new com.jujin.agent.runtime.event.EventProtocol.Envelope(
+            com.jujin.agent.runtime.event.EventProtocol.VERSION, 900, "turn_state", at,
             java.util.Map.of("state", "AWAITING_USER")));
     }
 
@@ -51,8 +51,8 @@ class ApprovalExpiryTest {
         assertEquals(1_000, store.awaitingSinceMs(ACC, SID));
 
         // 新一轮开始（RUNNING）→ 不再"在等"
-        store.append(ACC, SID, new com.jujin.agent.runtime.EventProtocol.Envelope(
-            com.jujin.agent.runtime.EventProtocol.VERSION, 901, "turn_state", 2_000,
+        store.append(ACC, SID, new com.jujin.agent.runtime.event.EventProtocol.Envelope(
+            com.jujin.agent.runtime.event.EventProtocol.VERSION, 901, "turn_state", 2_000,
             java.util.Map.of("state", "RUNNING")));
         assertTrue(store.awaitingSinceMs(ACC, SID) < 0);
     }

@@ -1,10 +1,10 @@
 package com.jujin.agent.abilities.profile;
 
 import com.jujin.agent.abilities.support.profile.ProfileFacts;
-import com.jujin.agent.runtime.Ability;
-import com.jujin.agent.runtime.AbilityContext;
-import com.jujin.agent.runtime.Sensitivity;
-import com.jujin.agent.runtime.Tool;
+import com.jujin.agent.runtime.tool.Ability;
+import com.jujin.agent.runtime.tool.AbilityContext;
+import com.jujin.agent.runtime.core.Sensitivity;
+import com.jujin.agent.runtime.tool.Tool;
 import com.jujin.freeway.ioc.annotation.Inject;
 
 import java.util.List;

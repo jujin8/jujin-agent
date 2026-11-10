@@ -1,6 +1,6 @@
 package com.jujin.agent.harness.loop;
 
-import com.jujin.agent.runtime.SteerNote;
+import com.jujin.agent.runtime.core.SteerNote;
 
 import java.util.ArrayDeque;
 import java.util.Deque;

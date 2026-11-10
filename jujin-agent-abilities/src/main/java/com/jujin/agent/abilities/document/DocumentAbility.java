@@ -4,8 +4,8 @@ import com.jujin.agent.storage.AccountContext;
 import com.jujin.agent.data.web.DocumentExtractor;
 import com.jujin.agent.data.web.DocumentStore;
 import com.jujin.agent.data.web.InboxStore;
-import com.jujin.agent.runtime.Tool;
-import com.jujin.agent.runtime.ToolRegistry;
+import com.jujin.agent.runtime.tool.Tool;
+import com.jujin.agent.runtime.tool.ToolRegistry;
 import com.jujin.freeway.ioc.annotation.Inject;
 
 import java.nio.file.Files;
@@ -21,7 +21,7 @@ import java.util.Map;
  * <p>读进来之后走**同一条物化通道**（{@link DocumentStore}）：一次解析多次使用，
  * 同时被 {@code doc_search} 索引 —— 投喂变成资产积累，而不是一次性投喂。
  */
-public final class DocumentAbility implements com.jujin.agent.runtime.Ability {
+public final class DocumentAbility implements com.jujin.agent.runtime.tool.Ability {
 
     private final InboxStore inbox;
     private final DocumentStore docs;
@@ -49,18 +49,18 @@ public final class DocumentAbility implements com.jujin.agent.runtime.Ability {
     @Override public String whenToUse() { return "用户说「我刚发的那份/我上传的报告」时"; }
 
 
-    @Override public java.util.List<Tool> toolsFor(com.jujin.agent.runtime.AbilityContext ctx) {
+    @Override public java.util.List<Tool> toolsFor(com.jujin.agent.runtime.tool.AbilityContext ctx) {
         var a = accountOf(ctx);
         return java.util.List.of(listInbox(a), readDocument(a));
     }
 
     /** 从能力上下文还原账户对象（runtime 只给 id/名，业务对象留在本层构造）。 */
-    private static AccountContext accountOf(com.jujin.agent.runtime.AbilityContext ctx) {
+    private static AccountContext accountOf(com.jujin.agent.runtime.tool.AbilityContext ctx) {
         return new AccountContext(ctx.accountId(), ctx.accountName(), null,
             com.jujin.agent.storage.Market.valueOf(ctx.market()));
     }
 
-    private static com.jujin.agent.storage.Market marketOf(com.jujin.agent.runtime.AbilityContext ctx) {
+    private static com.jujin.agent.storage.Market marketOf(com.jujin.agent.runtime.tool.AbilityContext ctx) {
         return com.jujin.agent.storage.Market.valueOf(ctx.market());
     }
 
@@ -78,7 +78,7 @@ public void registerInto(ToolRegistry reg, AccountContext account) {
                 return "列出用户投喂给你的文件（当前账户的收件箱）。用户说「我刚发的那份」「我上传的报告」时，先用它确认到底有哪些文件。";
             }
             @Override public String whenToUse() { return "用户说「我刚发的那份/我上传的报告」，先确认有哪些文件"; }
-            @Override public com.jujin.agent.runtime.Sensitivity sensitivity() { return com.jujin.agent.runtime.Sensitivity.READ; }
+            @Override public com.jujin.agent.runtime.core.Sensitivity sensitivity() { return com.jujin.agent.runtime.core.Sensitivity.READ; }
             @Override public Map<String, Object> parametersSchema() {
                 return Map.of("type", "object", "properties", Map.of());
             }
@@ -112,7 +112,7 @@ public void registerInto(ToolRegistry reg, AccountContext account) {
                     + "pdf 与 office 暂不可用（会明确告知）。读过的内容会进本地检索，以后能用 doc_search 搜到。";
             }
             @Override public String whenToUse() { return "已知投喂箱里的文件名，要读正文"; }
-            @Override public com.jujin.agent.runtime.Sensitivity sensitivity() { return com.jujin.agent.runtime.Sensitivity.READ; }
+            @Override public com.jujin.agent.runtime.core.Sensitivity sensitivity() { return com.jujin.agent.runtime.core.Sensitivity.READ; }
             @Override public Map<String, Object> parametersSchema() {
                 return Map.of("type", "object", "properties", Map.of(
                     "name", Map.of("type", "string",

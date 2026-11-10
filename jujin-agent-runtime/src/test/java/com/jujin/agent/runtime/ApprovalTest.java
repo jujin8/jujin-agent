@@ -7,6 +7,17 @@ import java.util.List;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.*;
+import com.jujin.agent.runtime.core.Sensitivity;
+import com.jujin.agent.runtime.tool.Tool;
+import com.jujin.agent.runtime.core.AgentModel;
+import com.jujin.agent.runtime.core.AgentTurn;
+import com.jujin.agent.runtime.tool.ApprovalPolicy;
+import com.jujin.agent.runtime.loop.AgentLoop;
+import com.jujin.agent.runtime.core.AgentMessage;
+import com.jujin.agent.runtime.tool.ToolRegistry;
+import com.jujin.agent.runtime.core.ToolSpec;
+import com.jujin.agent.runtime.core.CostTier;
+import com.jujin.agent.runtime.core.StopReason;
 
 /**
  * 副作用声明 + 审批闸。

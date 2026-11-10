@@ -1,7 +1,7 @@
 package com.jujin.agent.data.session;
 
-import com.jujin.agent.runtime.AgentEvent;
-import com.jujin.agent.runtime.EventProtocol;
+import com.jujin.agent.runtime.core.AgentEvent;
+import com.jujin.agent.runtime.event.EventProtocol;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 

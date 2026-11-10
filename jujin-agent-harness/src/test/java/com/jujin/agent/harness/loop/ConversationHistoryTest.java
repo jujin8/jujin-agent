@@ -3,9 +3,9 @@ package com.jujin.agent.harness.loop;
 import com.jujin.agent.storage.AccountContext;
 import com.jujin.agent.data.session.SessionRecorder;
 import com.jujin.agent.data.session.SessionStore;
-import com.jujin.agent.harness.loop.AgentTurn;
+import com.jujin.agent.harness.loop.TurnExecution;
 import com.jujin.agent.harness.session.SessionHub;
-import com.jujin.agent.runtime.AgentMessage;
+import com.jujin.agent.runtime.core.AgentMessage;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -114,7 +114,7 @@ class ConversationHistoryTest {
             AgentMessage.assistant("早先的回答"),
             AgentMessage.user("本轮问题")));
 
-        var history = AgentTurn.historyFor(ctx, "本轮问题");
+        var history = TurnExecution.historyFor(ctx, "本轮问题");
 
         assertEquals(2, history.size(), history.toString());
         assertEquals("早先", history.get(0).text());
@@ -127,20 +127,20 @@ class ConversationHistoryTest {
             AgentMessage.user("上一轮问题"),
             AgentMessage.assistant("上一轮回答")));
 
-        var history = AgentTurn.historyFor(ctx, "定时任务的提示词");
+        var history = TurnExecution.historyFor(ctx, "定时任务的提示词");
 
         assertEquals(2, history.size(), history.toString());
     }
 
     // ── 端到端：模型真的收到了历史 ──────────────────────────
 
-    /** 一个能产出工具的能力（AgentTurn 在空能力池时会直接拒绝执行）。 */
-    private static com.jujin.agent.runtime.Ability demoAbility() {
-        var t = new com.jujin.agent.runtime.Tool() {
+    /** 一个能产出工具的能力（TurnExecution 在空能力池时会直接拒绝执行）。 */
+    private static com.jujin.agent.runtime.tool.Ability demoAbility() {
+        var t = new com.jujin.agent.runtime.tool.Tool() {
             @Override public String name() { return "demo"; }
             @Override public String description() { return "demo"; }
-            @Override public com.jujin.agent.runtime.Sensitivity sensitivity() {
-                return com.jujin.agent.runtime.Sensitivity.READ;
+            @Override public com.jujin.agent.runtime.core.Sensitivity sensitivity() {
+                return com.jujin.agent.runtime.core.Sensitivity.READ;
             }
             @Override public List<String> requiredParams() { return List.of(); }
             @Override public java.util.Map<String, Object> parametersSchema() {
@@ -148,29 +148,29 @@ class ConversationHistoryTest {
             }
             @Override public String invoke(java.util.Map<String, Object> args) { return "ok"; }
         };
-        return new com.jujin.agent.runtime.Ability() {
+        return new com.jujin.agent.runtime.tool.Ability() {
             @Override public String id() { return "demo"; }
             @Override public String name() { return "demo"; }
             @Override public String description() { return "demo"; }
-            @Override public List<com.jujin.agent.runtime.Tool> toolsFor(
-                    com.jujin.agent.runtime.AbilityContext ctx) { return List.of(t); }
+            @Override public List<com.jujin.agent.runtime.tool.Tool> toolsFor(
+                    com.jujin.agent.runtime.tool.AbilityContext ctx) { return List.of(t); }
         };
     }
 
     /** 端到端：历史真的进到了发给模型的 transcript 里。 */
     @Test
-    void modelReceivesHistoryThroughAgentTurn(@TempDir Path dir) {
+    void modelReceivesHistoryThroughTurnExecution(@TempDir Path dir) {
         var store = new SessionStore(dir);
         var rec = new SessionRecorder(store, ACC, "s9", null);
         rec.message("user", "茅台最近怎么样");
         rec.message("assistant", "营收稳");
 
         var seenByModel = new ArrayList<AgentMessage>();
-        com.jujin.agent.runtime.AgentModel model = (history, tools) -> {
+        com.jujin.agent.runtime.core.AgentModel model = (history, tools) -> {
             seenByModel.addAll(history);
-            return com.jujin.agent.runtime.AgentTurn.finalText("答");
+            return com.jujin.agent.runtime.core.AgentTurn.finalText("答");
         };
-        var turn = new AgentTurn(new com.jujin.agent.harness.ability.AbilityCatalog(
+        var turn = new TurnExecution(new com.jujin.agent.harness.ability.AbilityCatalog(
             List.of(demoAbility())), model);
 
         runner(store, true, 24_000).run(ACC, "s9",
@@ -187,8 +187,8 @@ class ConversationHistoryTest {
         @Override public String sessionId() { return "s"; }
         @Override public boolean cancelled() { return false; }
         @Override public void log(String message) { }
-        @Override public com.jujin.agent.runtime.AbilityContext.EventSink events() {
-            return com.jujin.agent.runtime.AbilityContext.EventSink.NOOP;
+        @Override public com.jujin.agent.runtime.tool.AbilityContext.EventSink events() {
+            return com.jujin.agent.runtime.tool.AbilityContext.EventSink.NOOP;
         }
     }
 }

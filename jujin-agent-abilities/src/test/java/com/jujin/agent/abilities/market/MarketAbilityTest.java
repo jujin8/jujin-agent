@@ -2,8 +2,8 @@ package com.jujin.agent.abilities.market;
 
 import com.jujin.agent.storage.AccountContext;
 import com.jujin.agent.storage.Market;
-import com.jujin.agent.runtime.ToolRegistry;
-import com.jujin.agent.runtime.ToolSpec;
+import com.jujin.agent.runtime.tool.ToolRegistry;
+import com.jujin.agent.runtime.core.ToolSpec;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -114,7 +114,7 @@ class MarketAbilityTest {
     void blankCodesRejectedByRegistry_separatorOnlyHandledByTool(@TempDir Path homeDir) {
         var reg = tools(homeDir).registryFor(AccountContext.local(), Market.CN);
 
-        var e = assertThrows(com.jujin.agent.runtime.ToolRegistry.MissingToolArgsException.class,
+        var e = assertThrows(com.jujin.agent.runtime.tool.ToolRegistry.MissingToolArgsException.class,
             () -> reg.invoke("add_to_watchlist", java.util.Map.of("codes", "   ")));
         assertEquals(List.of("codes"), e.missing());
 
@@ -131,12 +131,12 @@ class MarketAbilityTest {
      * **仅测试使用**，生产代码不这么干。若将来 {@code ToolSpec} 直接带上 required，
      * 这段反射就该删掉。
      */
-    private static com.jujin.agent.runtime.Tool find(ToolRegistry reg, String name) {
+    private static com.jujin.agent.runtime.tool.Tool find(ToolRegistry reg, String name) {
         try {
             var f = ToolRegistry.class.getDeclaredField("tools");
             f.setAccessible(true);
             @SuppressWarnings("unchecked")
-            var map = (java.util.Map<String, com.jujin.agent.runtime.Tool>) f.get(reg);
+            var map = (java.util.Map<String, com.jujin.agent.runtime.tool.Tool>) f.get(reg);
             return map.get(name);
         } catch (ReflectiveOperationException e) {
             throw new AssertionError("无法读取注册表: " + e.getMessage(), e);

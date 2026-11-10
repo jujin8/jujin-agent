@@ -16,10 +16,10 @@ import com.jujin.agent.abilities.profile.ProfileAbility;
 import com.jujin.agent.abilities.report.ReportAbility;
 import com.jujin.agent.abilities.web.WebAbility;
 import com.jujin.agent.assess.engine.DiagnosisPort;
-import com.jujin.agent.runtime.Ability;
-import com.jujin.agent.runtime.AbilityContext;
-import com.jujin.agent.runtime.ToolRegistry;
-import com.jujin.agent.runtime.ToolSpec;
+import com.jujin.agent.runtime.tool.Ability;
+import com.jujin.agent.runtime.tool.AbilityContext;
+import com.jujin.agent.runtime.tool.ToolRegistry;
+import com.jujin.agent.runtime.core.ToolSpec;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -141,11 +141,11 @@ class PrefixStabilityTest {
     void accountSwitchKeepsSamePrefix(@TempDir Path homeDir) {
         var cat = catalog(homeDir);
         var local = render(cat.registryFor(
-            new com.jujin.agent.runtime.AbilityContext("local", "local", "CN",
-                com.jujin.agent.runtime.AbilityContext.EventSink.NOOP)));
+            new com.jujin.agent.runtime.tool.AbilityContext("local", "local", "CN",
+                com.jujin.agent.runtime.tool.AbilityContext.EventSink.NOOP)));
         var family = render(cat.registryFor(
-            new com.jujin.agent.runtime.AbilityContext("family", "家人", "CN",
-                com.jujin.agent.runtime.AbilityContext.EventSink.NOOP)));
+            new com.jujin.agent.runtime.tool.AbilityContext("family", "家人", "CN",
+                com.jujin.agent.runtime.tool.AbilityContext.EventSink.NOOP)));
 
         assertEquals(local, family, "账户切换不应改变发给模型的前缀");
     }

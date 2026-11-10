@@ -1,7 +1,7 @@
 package com.jujin.agent.data.session;
 
 import com.jujin.agent.storage.StoragePaths;
-import com.jujin.agent.runtime.EventProtocol;
+import com.jujin.agent.runtime.event.EventProtocol;
 import com.jujin.freeway.commons.json.JsonUtils;
 import com.jujin.freeway.ioc.annotation.Inject;
 import org.slf4j.Logger;
@@ -164,7 +164,7 @@ public final class SessionStore {
         var all = events(accountId, sessionId);
         for (int i = all.size() - 1; i >= 0; i--) {
             var e = all.get(i);
-            if (!com.jujin.agent.runtime.SessionEventType.TURN_STATE.type().equals(e.type())) continue;
+            if (!com.jujin.agent.runtime.event.SessionEventType.TURN_STATE.type().equals(e.type())) continue;
             Object st = e.data() == null ? null : e.data().get("state");
             return "AWAITING_USER".equalsIgnoreCase(String.valueOf(st)) ? e.at() : -1;
         }
@@ -203,9 +203,9 @@ public final class SessionStore {
      * <p>只读诊断：不修流、不改状态。用于排查"客户端卡在某个状态"这类问题 ——
      * 没有它只能靠肉眼翻 jsonl。
      */
-    public java.util.List<com.jujin.agent.runtime.SessionEventNormalizer.Violation>
+    public java.util.List<com.jujin.agent.runtime.event.SessionEventNormalizer.Violation>
             violations(String accountId, String sessionId) {
-        return com.jujin.agent.runtime.SessionEventNormalizer.scan(events(accountId, sessionId));
+        return com.jujin.agent.runtime.event.SessionEventNormalizer.scan(events(accountId, sessionId));
     }
 
     /** 三态合并视图。 */
@@ -249,7 +249,7 @@ public final class SessionStore {
                 StandardOpenOption.CREATE, StandardOpenOption.APPEND);
             // **唯一的进展刷新点**：所有事件都经过这里，规则集中在事件类型上，
             // 不散落在各个写入方 —— 散落就一定会漏，漏了就会误报"卡住"
-            if (com.jujin.agent.runtime.SessionEventType
+            if (com.jujin.agent.runtime.event.SessionEventType
                     .isProgressSignal(envelope.type(), envelope.data())) {
                 touchProgress(sessionId);
             }
@@ -309,7 +309,7 @@ public final class SessionStore {
 
             var all = events(accountId, sessionId);
             var kept = all.stream().filter(e -> e.type() == null
-                || !com.jujin.agent.runtime.SessionEventType.MODEL_DELTA.type().equals(e.type()))
+                || !com.jujin.agent.runtime.event.SessionEventType.MODEL_DELTA.type().equals(e.type()))
                 .toList();
             long dropped = all.size() - kept.size();
             if (dropped == 0) {

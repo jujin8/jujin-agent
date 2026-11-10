@@ -9,6 +9,18 @@ import java.util.List;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.*;
+import com.jujin.agent.runtime.tool.ToolRegistry;
+import com.jujin.agent.runtime.core.ToolSpec;
+import com.jujin.agent.runtime.core.AgentEvent;
+import com.jujin.agent.runtime.loop.AgentLoop;
+import com.jujin.agent.runtime.core.AgentModel;
+import com.jujin.agent.runtime.core.SteerNote;
+import com.jujin.agent.runtime.core.AgentMessage;
+import com.jujin.agent.runtime.core.AgentTurn;
+import com.jujin.agent.runtime.tool.Tool;
+import com.jujin.agent.runtime.event.EventProtocol;
+import com.jujin.agent.runtime.core.StopReason;
+import com.jujin.agent.runtime.event.SessionEventNormalizer;
 
 /**
  * 运行中补充（STEER）：**注入点、顺序、与停止的优先级**。

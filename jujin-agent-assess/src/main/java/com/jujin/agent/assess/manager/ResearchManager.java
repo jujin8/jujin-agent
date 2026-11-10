@@ -6,7 +6,7 @@ import com.jujin.agent.assess.core.DiagnosisEvent;
 import com.jujin.agent.assess.contract.ManagerInput;
 import com.jujin.agent.assess.contract.ManagerOutput;
 import com.jujin.agent.storage.*;
-import com.jujin.agent.runtime.AgentEvent;
+import com.jujin.agent.runtime.core.AgentEvent;
 import com.jujin.agent.assess.core.KEY;
 import com.jujin.agent.assess.core.NodeOutput;
 import com.jujin.agent.assess.store.DiagnosisMemory;
@@ -50,11 +50,11 @@ public final class ResearchManager {
     /** 已追问过的分析师 role 集合（每人上限 1 次）。 */
     static final String FOLLOWUP_ROLES = "manager_followup_roles";
 
-    /** 循环轮数上限 —— 数字定义在 {@link com.jujin.agent.runtime.AgentBudget#MANAGER}（唯一来源）。 */
-    static final int MAX_TURNS = com.jujin.agent.runtime.AgentBudget.MANAGER.maxTurns();
+    /** 循环轮数上限 —— 数字定义在 {@link com.jujin.agent.runtime.core.AgentBudget#MANAGER}（唯一来源）。 */
+    static final int MAX_TURNS = com.jujin.agent.runtime.core.AgentBudget.MANAGER.maxTurns();
     /** 单轮工具调用上限（同上；超出由 AgentLoop 回灌 REFUSED，旧路径没有这道闸）。 */
     static final int MAX_TOOL_CALLS_PER_TURN =
-        com.jujin.agent.runtime.AgentBudget.MANAGER.maxToolCallsPerTurn();
+        com.jujin.agent.runtime.core.AgentBudget.MANAGER.maxToolCallsPerTurn();
 
     /**
      * 工具审批策略 —— **无人值守**：读与联网放行，写入拒绝。
@@ -64,8 +64,8 @@ public final class ResearchManager {
      * 所以行为不变；但**将来谁把它标成 WRITE，会被拒绝而不是静默执行** ——
      * 这正是这条路径此前完全绕过审批所缺的那道闸。
      */
-    static final com.jujin.agent.runtime.ApprovalPolicy TOOL_APPROVAL =
-        com.jujin.agent.runtime.ApprovalPolicy.unattended(java.util.Set.of());
+    static final com.jujin.agent.runtime.tool.ApprovalPolicy TOOL_APPROVAL =
+        com.jujin.agent.runtime.tool.ApprovalPolicy.unattended(java.util.Set.of());
 
     /** manager 节点的进度百分比，与图定义（stock-diagnosis.json 的 meta.progress）同值。 */
     static final int MANAGER_PROGRESS = 54;
@@ -153,19 +153,19 @@ public final class ResearchManager {
      * 按本次请求上下文装配 tools —— 工具闭包捕获 code/market/session，
      * 所以注册表是**请求级**的（不可跨请求复用）。
      */
-    com.jujin.agent.runtime.ToolRegistry toolsFor(
+    com.jujin.agent.runtime.tool.ToolRegistry toolsFor(
             FlowContext ctx, String code, Market market, DataSession session) {
-        return new com.jujin.agent.runtime.ToolRegistry()
+        return new com.jujin.agent.runtime.tool.ToolRegistry()
             .register(tool("searchNews",
                 "Search financial news for specific topics.",
-                com.jujin.agent.runtime.Sensitivity.NETWORK,
+                com.jujin.agent.runtime.core.Sensitivity.NETWORK,
                 Map.of("query", Map.of("type", "string", "description", "Search query")),
                 List.of("query"),
                 args -> NewsClient.formatArticles(
                     newsClient.search((String) args.get("query"), market))))
             .register(tool("getFundFlow",
                 "Get structured capital flow data (A-shares only).",
-                com.jujin.agent.runtime.Sensitivity.NETWORK,
+                com.jujin.agent.runtime.core.Sensitivity.NETWORK,
                 Map.of(KEY.CODE, Map.of("type", "string", "description", "Stock code")),
                 List.of(KEY.CODE),
                 args -> {
@@ -178,7 +178,7 @@ public final class ResearchManager {
                 "Re-fetch data for a topic with stricter freshness. Use when an analyst report "
                     + "appears stale or when critical claims need the most current data. "
                     + "Topics: FINANCIALS, NEWS, SENTIMENT, FUND_FLOW, SIGNALS.",
-                com.jujin.agent.runtime.Sensitivity.NETWORK,
+                com.jujin.agent.runtime.core.Sensitivity.NETWORK,
                 Map.of("topic", Map.of("type", "string",
                     "description", "Data topic to deepen: FINANCIALS|NEWS|SENTIMENT|FUND_FLOW|SIGNALS")),
                 List.of("topic"),
@@ -188,7 +188,7 @@ public final class ResearchManager {
                     + "or a claim needs a focused answer (e.g. \"new plant will change Q3 depreciation?\"). "
                     + "Answer comes back to you only; the pipeline snapshot is NOT modified. "
                     + "Budget: " + MAX_FOLLOWUPS + " per diagnosis, 1 per analyst.",
-                com.jujin.agent.runtime.Sensitivity.READ,
+                com.jujin.agent.runtime.core.Sensitivity.READ,
                 Map.of("role", Map.of("type", "string",
                         "description", "Analyst role: " + String.join("|", analysts.keySet())),
                     "question", Map.of("type", "string",
@@ -211,16 +211,16 @@ public final class ResearchManager {
      * 此前全部走 {@code Tool} 的默认值 {@code READ} —— 声明成只读，等于告诉审批闸
      * "这个工具不用管"。等级决定 AgentLoop 放不放行，写错了闸就是空的。
      */
-    private static com.jujin.agent.runtime.Tool tool(
-            String name, String desc, com.jujin.agent.runtime.Sensitivity sensitivity,
+    private static com.jujin.agent.runtime.tool.Tool tool(
+            String name, String desc, com.jujin.agent.runtime.core.Sensitivity sensitivity,
             Map<String, Object> properties,
             List<String> required, ThrowingBody body) {
         Map<String, Object> schema = Map.of(
             "type", "object", "properties", properties, "required", required);
-        return new com.jujin.agent.runtime.Tool() {
+        return new com.jujin.agent.runtime.tool.Tool() {
             @Override public String name() { return name; }
             @Override public String description() { return desc; }
-            @Override public com.jujin.agent.runtime.Sensitivity sensitivity() { return sensitivity; }
+            @Override public com.jujin.agent.runtime.core.Sensitivity sensitivity() { return sensitivity; }
             @Override public Map<String, Object> parametersSchema() { return schema; }
             @Override public String invoke(Map<String, Object> args) throws Exception {
                 return body.apply(args);
@@ -327,7 +327,7 @@ public final class ResearchManager {
             // 这里只负责"给它模型、给它工具、给它一句话"。
             var model = new com.jujin.agent.assess.runtime.LlmAgentModel(
                 deepLlm, prompt(input.market()));
-            var loop = new com.jujin.agent.runtime.AgentLoop(
+            var loop = new com.jujin.agent.runtime.loop.AgentLoop(
                 MAX_TURNS, MAX_TOOL_CALLS_PER_TURN, progressSink(ctx), TOOL_APPROVAL);
             var outcome = loop.run(model, registry, ctx2);
 

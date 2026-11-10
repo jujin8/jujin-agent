@@ -1,7 +1,7 @@
 package com.jujin.agent.data.session;
 
-import com.jujin.agent.runtime.AgentEvent;
-import com.jujin.agent.runtime.StopReason;
+import com.jujin.agent.runtime.core.AgentEvent;
+import com.jujin.agent.runtime.core.StopReason;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 

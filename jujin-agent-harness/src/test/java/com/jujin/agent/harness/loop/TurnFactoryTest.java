@@ -3,12 +3,12 @@ package com.jujin.agent.harness.loop;
 import com.jujin.agent.storage.AccountContext;
 import com.jujin.agent.data.session.SessionStore;
 import com.jujin.agent.harness.ability.AbilityCatalog;
-import com.jujin.agent.harness.loop.AgentTurn;
+import com.jujin.agent.harness.loop.TurnExecution;
 import com.jujin.agent.harness.approval.ApprovalGrants;
 import com.jujin.agent.harness.session.SessionHub;
-import com.jujin.agent.runtime.ApprovalPolicy;
-import com.jujin.agent.runtime.Sensitivity;
-import com.jujin.agent.runtime.ToolSpec;
+import com.jujin.agent.runtime.tool.ApprovalPolicy;
+import com.jujin.agent.runtime.core.Sensitivity;
+import com.jujin.agent.runtime.core.ToolSpec;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -32,7 +32,7 @@ class TurnFactoryTest {
         var turns = new TurnRunner(store, new SessionHub(store));
         var async = new AsyncTurns(turns);
         // 空能力池：正好用来验证"部署问题也要按失败传播"
-        var agentTurn = new AgentTurn(new AbilityCatalog(List.of()), null);
+        var agentTurn = new TurnExecution(new AbilityCatalog(List.of()), null);
         return new TurnFactory(turns, async, agentTurn, grants, store);
     }
 

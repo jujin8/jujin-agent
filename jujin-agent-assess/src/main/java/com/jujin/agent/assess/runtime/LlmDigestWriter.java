@@ -1,8 +1,8 @@
 package com.jujin.agent.assess.runtime;
 
 import com.jujin.agent.assess.llm.LlmClient;
-import com.jujin.agent.runtime.DigestSupport;
-import com.jujin.agent.runtime.ContextDigest;
+import com.jujin.agent.runtime.context.DigestSupport;
+import com.jujin.agent.runtime.context.ContextDigest;
 import com.jujin.freeway.commons.json.JsonObject;
 import com.jujin.freeway.ioc.annotation.Inject;
 import org.slf4j.Logger;

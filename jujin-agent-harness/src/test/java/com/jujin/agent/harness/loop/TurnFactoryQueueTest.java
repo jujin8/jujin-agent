@@ -3,7 +3,7 @@ package com.jujin.agent.harness.loop;
 import com.jujin.agent.storage.AccountContext;
 import com.jujin.agent.data.session.SessionStore;
 import com.jujin.agent.harness.ability.AbilityCatalog;
-import com.jujin.agent.harness.loop.AgentTurn;
+import com.jujin.agent.harness.loop.TurnExecution;
 import com.jujin.agent.harness.approval.ApprovalGrants;
 import com.jujin.agent.harness.session.SessionHub;
 import org.junit.jupiter.api.Test;
@@ -32,7 +32,7 @@ class TurnFactoryQueueTest {
         var async = new AsyncTurns(turns);
         // 空能力池 → 每轮都会失败，但"失败"不影响队列语义的验证；
         // 这里只需要它真的跑完一轮（RUNNING → IDLE）
-        var agentTurn = new AgentTurn(new AbilityCatalog(List.of()), null);
+        var agentTurn = new TurnExecution(new AbilityCatalog(List.of()), null);
         return new TurnFactory(turns, async, agentTurn, new ApprovalGrants(), store, queue, 600_000);
     }
 

@@ -6,8 +6,8 @@ import com.jujin.agent.storage.StockIdentity;
 import com.jujin.agent.data.index.StockInfoIndex;
 import com.jujin.agent.data.client.TencentQuoteClient;
 import com.jujin.agent.data.account.WatchlistStore;
-import com.jujin.agent.runtime.ToolRegistry;
-import com.jujin.agent.runtime.Tool;
+import com.jujin.agent.runtime.tool.ToolRegistry;
+import com.jujin.agent.runtime.tool.Tool;
 import com.jujin.freeway.ioc.annotation.Inject;
 
 import java.util.LinkedHashSet;
@@ -16,7 +16,7 @@ import java.util.Map;
 import java.util.Set;
 
 /**
- * 轻工具集 —— 只依赖**已存在**的服务，零 LLM 成本（{@link com.jujin.agent.runtime.CostTier#FREE}）。
+ * 轻工具集 —— 只依赖**已存在**的服务，零 LLM 成本（{@link com.jujin.agent.runtime.core.CostTier#FREE}）。
  *
  * <p><b>注意：这些不是从旧代码搬过来的，是新实现。</b>{@code ChatAgent} 里
  * {@code handleGetQuote} / {@code handleSearchNews} / {@code handleSearchStock} /
@@ -28,7 +28,7 @@ import java.util.Set;
  * <p>装配方式：{@link #registryFor} 按账户 + 市场构造**请求级**注册表 ——
  * 工具闭包捕获当前账户（写自选、读持仓都只作用于该账户的数据分区）。
  */
-public final class MarketAbility implements com.jujin.agent.runtime.Ability {
+public final class MarketAbility implements com.jujin.agent.runtime.tool.Ability {
 
     private final TencentQuoteClient quotes;
     private final NewsClient news;
@@ -57,7 +57,7 @@ public final class MarketAbility implements com.jujin.agent.runtime.Ability {
     @Override public String whenToUse() { return "用户问价格/消息/找代码，或要改自选时"; }
 
 
-    @Override public java.util.List<Tool> toolsFor(com.jujin.agent.runtime.AbilityContext ctx) {
+    @Override public java.util.List<Tool> toolsFor(com.jujin.agent.runtime.tool.AbilityContext ctx) {
         var a = accountOf(ctx);
         var m = marketOf(ctx);
         return java.util.List.of(getQuote(m), searchNews(m), searchStock(m),
@@ -65,12 +65,12 @@ public final class MarketAbility implements com.jujin.agent.runtime.Ability {
     }
 
     /** 从能力上下文还原账户对象（runtime 只给 id/名，业务对象留在本层构造）。 */
-    private static AccountContext accountOf(com.jujin.agent.runtime.AbilityContext ctx) {
+    private static AccountContext accountOf(com.jujin.agent.runtime.tool.AbilityContext ctx) {
         return new AccountContext(ctx.accountId(), ctx.accountName(), null,
             com.jujin.agent.storage.Market.valueOf(ctx.market()));
     }
 
-    private static com.jujin.agent.storage.Market marketOf(com.jujin.agent.runtime.AbilityContext ctx) {
+    private static com.jujin.agent.storage.Market marketOf(com.jujin.agent.runtime.tool.AbilityContext ctx) {
         return com.jujin.agent.storage.Market.valueOf(ctx.market());
     }
 
@@ -95,7 +95,7 @@ public ToolRegistry registryFor(AccountContext account, com.jujin.agent.storage.
                 return "查询单只股票的最新行情（现价/涨跌幅/成交额/PE/PB）。用户问「现在多少钱」「涨了没」「估值多少」时用。";
             }
             @Override public String whenToUse() { return "查现价、涨跌幅、估值倍数时先走它；任何需要「当前价格」的判断都以它为准"; }
-            @Override public com.jujin.agent.runtime.Sensitivity sensitivity() { return com.jujin.agent.runtime.Sensitivity.READ; }
+            @Override public com.jujin.agent.runtime.core.Sensitivity sensitivity() { return com.jujin.agent.runtime.core.Sensitivity.READ; }
             @Override public Map<String, Object> parametersSchema() {
                 return schema(Map.of("code", Map.of("type", "string",
                     "description", "股票代码，如 600519 / AAPL / 00700")), List.of("code"));
@@ -127,7 +127,7 @@ public ToolRegistry registryFor(AccountContext account, com.jujin.agent.storage.
                 return "按关键词搜索财经新闻/公告（支持时间范围）。用户问「有什么消息」「最近出什么事了」时用。";
             }
             @Override public String whenToUse() { return "用户问「最近有什么消息/出什么事了」，或需要解释异动的原因"; }
-            @Override public com.jujin.agent.runtime.Sensitivity sensitivity() { return com.jujin.agent.runtime.Sensitivity.READ; }
+            @Override public com.jujin.agent.runtime.core.Sensitivity sensitivity() { return com.jujin.agent.runtime.core.Sensitivity.READ; }
             @Override public Map<String, Object> parametersSchema() {
                 return schema(Map.of(
                     "query", Map.of("type", "string", "description", "关键词，如 茅台 或 减持"),
@@ -154,7 +154,7 @@ public ToolRegistry registryFor(AccountContext account, com.jujin.agent.storage.
                 return "按名称/拼音/代码片段检索股票，返回候选清单（代码 + 名称）。用户说的是公司名而不是代码时，先用它定位代码。";
             }
             @Override public String whenToUse() { return "用户给的是公司名/拼音而不是代码时必须先定位代码"; }
-            @Override public com.jujin.agent.runtime.Sensitivity sensitivity() { return com.jujin.agent.runtime.Sensitivity.READ; }
+            @Override public com.jujin.agent.runtime.core.Sensitivity sensitivity() { return com.jujin.agent.runtime.core.Sensitivity.READ; }
             @Override public Map<String, Object> parametersSchema() {
                 return schema(Map.of("query", Map.of("type", "string",
                     "description", "公司名、拼音首字母或代码片段，如 茅台 / gzmt / 6005")),
@@ -183,7 +183,7 @@ public ToolRegistry registryFor(AccountContext account, com.jujin.agent.storage.
                 return "列出当前账户的自选股。用户问「我的自选」「我关注了哪些」时用。";
             }
             @Override public String whenToUse() { return "用户问「我的自选有哪些」，也是改动自选前的确认步骤"; }
-            @Override public com.jujin.agent.runtime.Sensitivity sensitivity() { return com.jujin.agent.runtime.Sensitivity.READ; }
+            @Override public com.jujin.agent.runtime.core.Sensitivity sensitivity() { return com.jujin.agent.runtime.core.Sensitivity.READ; }
             @Override public Map<String, Object> parametersSchema() { return schema(Map.of(), List.of()); }
             @Override public String invoke(Map<String, Object> args) {
                 Set<String> codes = watchlist.load(market);
@@ -201,7 +201,7 @@ public ToolRegistry registryFor(AccountContext account, com.jujin.agent.storage.
                 return "把股票加入当前账户的自选。用户说「加自选」「关注一下」时用。";
             }
             @Override public String whenToUse() { return "用户明确说「加入自选/关注一下」"; }
-            @Override public com.jujin.agent.runtime.Sensitivity sensitivity() { return com.jujin.agent.runtime.Sensitivity.WRITE; }
+            @Override public com.jujin.agent.runtime.core.Sensitivity sensitivity() { return com.jujin.agent.runtime.core.Sensitivity.WRITE; }
             @Override public Map<String, Object> parametersSchema() {
                 return schema(Map.of("codes", Map.of("type", "string",
                     "description", "一个或多个股票代码，逗号分隔")), List.of("codes"));
@@ -225,7 +225,7 @@ public ToolRegistry registryFor(AccountContext account, com.jujin.agent.storage.
                 return "把股票从当前账户的自选移除。用户说「删掉」「取消关注」时用。";
             }
             @Override public String whenToUse() { return "用户明确说「删掉/取消关注」"; }
-            @Override public com.jujin.agent.runtime.Sensitivity sensitivity() { return com.jujin.agent.runtime.Sensitivity.WRITE; }
+            @Override public com.jujin.agent.runtime.core.Sensitivity sensitivity() { return com.jujin.agent.runtime.core.Sensitivity.WRITE; }
             @Override public Map<String, Object> parametersSchema() {
                 return schema(Map.of("codes", Map.of("type", "string",
                     "description", "一个或多个股票代码，逗号分隔")), List.of("codes"));

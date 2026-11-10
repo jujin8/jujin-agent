@@ -72,7 +72,7 @@ public interface LlmClient {
      * <p>默认实现抛 {@link UnsupportedOperationException}：**不静默降级成非流式**
      * —— 静默降级的现象是"流式开关打开了但没效果"，排查会从网络一路查到 UI。
      */
-    default com.jujin.agent.runtime.AgentTurn chatTurnStream(
+    default com.jujin.agent.runtime.core.AgentTurn chatTurnStream(
             List<Map<String, Object>> messages, List<Tool> tools,
             java.util.function.Consumer<String> onContentDelta) throws IOException {
         throw new UnsupportedOperationException(

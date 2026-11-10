@@ -1774,6 +1774,36 @@ test 作用域）、5 个 pom、4 个守卫脚本、`bin/backend.sh`、5 个文�
 
 **验证**：`mvn -o -DskipFrontend=true clean verify` BUILD SUCCESS，1271 个测试不增不减，五道守卫全绿。
 
+### P1 落地：runtime 分五层 + AgentTurn 消歧（2026-11-10）
+
+评估文档 §5 说的"32 类平铺、四簇混装"，与 `assess` 根包当初同一种病。现在按**变更理由**分五层：
+
+| 包 | 类数 | 装什么 |
+|---|---|---|
+| `runtime.core` | 10 | 值类型与最小契约：`AgentTurn`（模型的一次响应）、`AgentMessage`、`AgentModel`、`ToolSpec`、`StopReason`、`AgentEvent`、`CostTier`、`Sensitivity`、`AgentBudget`、`SteerNote` |
+| `runtime.tool` | 8 | 工具协议：`Tool`、`ToolRegistry`、`ToolPolicy`、`Ability`、`AbilityContext`、`ApprovalPolicy`、两个工具异常 |
+| `runtime.context` | 5 | 上下文压缩：`ContextPolicy`、`ContextCompressor`、`ContextDigest`、`DigestSupport`、`KeyFacts` |
+| `runtime.event` | 7 | 事件协议与流解析：`RunSink`、`EventProtocol`、`EventGroup`、`SessionEventType`、`SessionEventNormalizer`、`LlmStreamParser`、`ToolCallAccumulator` |
+| `runtime.loop` | 1 | `AgentLoop` —— 唯一同时认识上面四层的地方 |
+
+依赖方向 `loop → {tool, context, event} → core`，同层不互引（`check-cycles.sh` 断言）。
+两个决定值得记：
+
+- `ToolSpec` 放 core 不放 tool：`AgentModel`（core）要引用它——模型收到的工具描述是**值类型**，
+  放 tool 会形成 `core ↔ tool` 环；
+- `ToolCallAccumulator` 放 event 不放 tool：只有 `LlmStreamParser` 用它（增量拼帧的中间状态），
+  放 tool 会让 `event → tool`，而现在两者都只依赖 core。
+
+**消歧**：`harness.loop.AgentTurn` → **`TurnExecution`**。原来 `runtime.AgentTurn`（41 行，模型的一次响应）
+与 `harness.loop.AgentTurn`（300 行，一轮执行）同名，IDE 里只能靠 import 猜。三个测试随之改名
+（`TurnExecutionTest` / `TurnExecutionCancelTest` / `TurnExecutionFailureTest`）。
+
+**过程中踩到并修正的一处**：批量改名时 `\bAgentTurn\b` 把 `com.jujin.agent.runtime.core.AgentTurn`
+的尾段也换成了 `TurnExecution`，导致 harness 测试报"程序包 runtime.core 里没有 TurnExecution"。
+教训：**同名类重命名不能用纯词边界替换**，FQN 里的类名段也是"词"。已还原并全量验证。
+
+**验证**：`mvn -o -DskipFrontend=true clean verify` BUILD SUCCESS，1271 个测试不增不减，五道守卫全绿。
+
 ### 五道守卫：查什么、什么时候会误报（2026-11-10）
 
 **这张表是唯一一份**（README 只列名单并指到这里）。加"误报边界"这一列的理由很具体：

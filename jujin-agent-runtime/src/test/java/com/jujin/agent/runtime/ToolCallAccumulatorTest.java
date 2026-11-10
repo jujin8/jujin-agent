@@ -5,6 +5,8 @@ import org.junit.jupiter.api.Test;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.*;
+import com.jujin.agent.runtime.event.ToolCallAccumulator;
+import com.jujin.agent.runtime.core.AgentTurn;
 
 /**
  * 流式分片累积 —— 三条反直觉规则的逐条验证。

@@ -98,7 +98,7 @@ class ModuleAssemblyShapeTest {
     @Test
     void contributionCountsArePinned() {
         try (var c = assemble()) {
-            assertEquals(11, c.extension(com.jujin.agent.runtime.Ability.class).asMap().size(),
+            assertEquals(11, c.extension(com.jujin.agent.runtime.tool.Ability.class).asMap().size(),
                 "能力池数量变了 —— 分析/数据域各 *Wiring 是否有 contribute 漏掉？");
             assertEquals(7, c.extension(com.jujin.agent.assess.analyst.Analyst.class).asMap().size(),
                 "分析师数量变了 —— ResearchManager 靠 List<Analyst> 拿可追问对象");
@@ -182,7 +182,7 @@ class ModuleAssemblyShapeTest {
                 com.jujin.agent.data.account.AccountStore.class,
                 com.jujin.agent.data.service.DataFeed.class,
                 com.jujin.agent.harness.session.SessionHub.class,
-                com.jujin.agent.harness.loop.AgentTurn.class,
+                com.jujin.agent.harness.loop.TurnExecution.class,
                 com.jujin.agent.harness.ability.AbilityCatalog.class,
                 com.jujin.agent.scheduler.ScheduleManager.class,
                 HealthCheck.class)) {

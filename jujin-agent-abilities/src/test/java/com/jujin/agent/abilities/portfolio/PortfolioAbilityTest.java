@@ -4,8 +4,8 @@ import com.jujin.agent.assess.engine.DiagnosisPort;
 import com.jujin.agent.assess.core.DiagnosisResult;
 import com.jujin.agent.storage.AccountContext;
 import com.jujin.agent.storage.Market;
-import com.jujin.agent.runtime.ToolRegistry;
-import com.jujin.agent.runtime.ToolSpec;
+import com.jujin.agent.runtime.tool.ToolRegistry;
+import com.jujin.agent.runtime.core.ToolSpec;
 import com.jujin.agent.abilities.diagnosis.DiagnosisAbility;
 import org.junit.jupiter.api.Test;
 

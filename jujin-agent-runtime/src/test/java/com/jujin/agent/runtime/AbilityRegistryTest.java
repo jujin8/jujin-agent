@@ -6,6 +6,10 @@ import java.util.List;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.*;
+import com.jujin.agent.runtime.tool.UnknownToolException;
+import com.jujin.agent.runtime.tool.Tool;
+import com.jujin.agent.runtime.tool.ToolRegistry;
+import com.jujin.agent.runtime.core.ToolSpec;
 
 /**
  * 注册表的纪律 —— 每一条都是"旧形态会静默失效"的那个点。

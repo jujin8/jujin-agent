@@ -9,6 +9,18 @@ import java.util.List;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.*;
+import com.jujin.agent.runtime.core.AgentTurn;
+import com.jujin.agent.runtime.core.AgentMessage;
+import com.jujin.agent.runtime.tool.Tool;
+import com.jujin.agent.runtime.core.ToolSpec;
+import com.jujin.agent.runtime.core.AgentModel;
+import com.jujin.agent.runtime.tool.ToolRegistry;
+import com.jujin.agent.runtime.tool.ApprovalPolicy;
+import com.jujin.agent.runtime.context.ContextPolicy;
+import com.jujin.agent.runtime.core.StopReason;
+import com.jujin.agent.runtime.tool.ToolPolicy;
+import com.jujin.agent.runtime.loop.AgentLoop;
+import com.jujin.agent.runtime.core.AgentEvent;
 
 /**
  * 工具调用时限 —— 唯一能真正解掉"界面永远转圈"的地方。

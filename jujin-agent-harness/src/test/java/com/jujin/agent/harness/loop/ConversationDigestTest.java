@@ -2,9 +2,9 @@ package com.jujin.agent.harness.loop;
 
 import com.jujin.agent.data.session.SessionRecorder;
 import com.jujin.agent.data.session.SessionStore;
-import com.jujin.agent.runtime.AgentMessage;
-import com.jujin.agent.runtime.ContextDigest;
-import com.jujin.agent.runtime.DigestSupport;
+import com.jujin.agent.runtime.core.AgentMessage;
+import com.jujin.agent.runtime.context.ContextDigest;
+import com.jujin.agent.runtime.context.DigestSupport;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 

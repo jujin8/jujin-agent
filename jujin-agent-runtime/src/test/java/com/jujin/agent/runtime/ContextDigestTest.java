@@ -5,6 +5,9 @@ import org.junit.jupiter.api.Test;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.*;
+import com.jujin.agent.runtime.event.SessionEventType;
+import com.jujin.agent.runtime.event.EventGroup;
+import com.jujin.agent.runtime.context.ContextDigest;
 
 /**
  * 摘要的**契约**：提示词说什么、什么算失败、多长算超。

@@ -81,17 +81,17 @@ final class CapabilityWiring {
         // ── 能力池：**全部能力**都要 contribute 进来 ──
         // 只 bind 不 contribute 是常见错误：类能构造，但能力池是空的，
         // 于是 agent 手里没有工具（而日志里一切正常）。启动后可用 GET /api/abilities 核对数量。
-        b.contribute(com.jujin.agent.runtime.Ability.class)
+        b.contribute(com.jujin.agent.runtime.tool.Ability.class)
             .add(com.jujin.agent.abilities.market.MarketAbility.class);
-        b.contribute(com.jujin.agent.runtime.Ability.class)
+        b.contribute(com.jujin.agent.runtime.tool.Ability.class)
             .add(com.jujin.agent.abilities.web.WebAbility.class);
-        b.contribute(com.jujin.agent.runtime.Ability.class)
+        b.contribute(com.jujin.agent.runtime.tool.Ability.class)
             .add(com.jujin.agent.abilities.document.DocumentAbility.class);
-        b.contribute(com.jujin.agent.runtime.Ability.class)
+        b.contribute(com.jujin.agent.runtime.tool.Ability.class)
             .add(com.jujin.agent.abilities.report.ReportAbility.class);
-        b.contribute(com.jujin.agent.runtime.Ability.class)
+        b.contribute(com.jujin.agent.runtime.tool.Ability.class)
             .add(com.jujin.agent.abilities.diagnosis.DiagnosisAbility.class);
-        b.contribute(com.jujin.agent.runtime.Ability.class)
+        b.contribute(com.jujin.agent.runtime.tool.Ability.class)
             .add(com.jujin.agent.abilities.portfolio.PortfolioAbility.class);
         // 决策账本回填：把"当时的判断"变成"可度量的结果"
         // 账户私有库解析器（每账户一个 account.db）—— 归因/账本都挂在它上面
@@ -108,7 +108,7 @@ final class CapabilityWiring {
         // 组装 engine/信号源/择时门，阈值默认值也是两份（C2 收敛）。
         b.bind(com.jujin.agent.quant.backtest.BacktestJobService.class)
             .to(com.jujin.agent.quant.backtest.BacktestJobService.class);
-        b.contribute(com.jujin.agent.runtime.Ability.class)
+        b.contribute(com.jujin.agent.runtime.tool.Ability.class)
             .add(com.jujin.agent.abilities.backtest.BacktestAbility.class);
         // 画像能力：ProfileFacts 只是把旧状态机翻成"一句人话 + 明确状态"。
         // 画像相关 Bean **归本模块**（ProfileAbility 依赖它们；AppModule 只是使用方）。
@@ -118,10 +118,10 @@ final class CapabilityWiring {
             .to(com.jujin.agent.abilities.support.profile.UserProfileStore.class);
         b.bind(com.jujin.agent.abilities.support.profile.ProfileFacts.class)
             .to(com.jujin.agent.abilities.support.profile.ProfileFacts.class);
-        b.contribute(com.jujin.agent.runtime.Ability.class)
+        b.contribute(com.jujin.agent.runtime.tool.Ability.class)
             .add(com.jujin.agent.abilities.profile.ProfileAbility.class);
         // 决策复盘：**我准不准**（与"你是谁"的画像不同主体，故独立成能力）
-        b.contribute(com.jujin.agent.runtime.Ability.class)
+        b.contribute(com.jujin.agent.runtime.tool.Ability.class)
             .add(com.jujin.agent.abilities.trackrecord.TrackRecordAbility.class);
         // 数据运维：让 agent **自己把数据补齐**（先查覆盖度，再按需刷新）
         // 五个库分家之后，"该刷哪个、够不够用"是判断而非触发，所以进能力池而不是只留 HTTP 接口
@@ -141,7 +141,7 @@ final class CapabilityWiring {
                         .forEach((k, v) -> m.put(k, v.toMap()));
                     return m;
                 }));
-        b.contribute(com.jujin.agent.runtime.Ability.class)
+        b.contribute(com.jujin.agent.runtime.tool.Ability.class)
             .add(com.jujin.agent.abilities.dataops.DataOpsAbility.class);
         // 用户定时任务：存储/触发在 app 侧，能力只认接口（abilities 不依赖 app）
         b.bind(com.jujin.agent.storage.db.ScheduleStore.class)
@@ -164,7 +164,7 @@ final class CapabilityWiring {
             .to(com.jujin.agent.scheduler.ScheduleRunner.class);
         b.bind(com.jujin.agent.scheduler.ScheduleLoop.class)
             .to(com.jujin.agent.scheduler.ScheduleLoop.class);
-        b.contribute(com.jujin.agent.runtime.Ability.class)
+        b.contribute(com.jujin.agent.runtime.tool.Ability.class)
             .add(com.jujin.agent.abilities.automation.AutomationAbility.class);
         // 至此能力池 = 11 个能力（market/web/document/report/diagnosis/portfolio/backtest/
         //                       profile/trackrecord/dataops/automation）

@@ -39,7 +39,7 @@ java -jar jujin-agent-cli/target/jujin-agent-cli-*.jar diag 600519              
 | 模块 | 职责 |
 |---|---|
 | `jujin-agent-storage` | 表结构 / 迁移 / 读写 / 三个根（`com.jujin.agent.storage.*`，唯一碰 SQLite 的模块；不依赖任何内部模块） |
-| `jujin-agent-runtime` | 与框架无关的运行时primitive：`RunSink`、`ContextPolicy/ContextCompressor`（上下文压缩）、`SteerNote`、`ToolPolicy` |
+| `jujin-agent-runtime` | 与框架无关的循环原语，五层：`core` 值类型与模型契约 / `tool` 工具协议 / `context` 上下文压缩 / `event` 事件与流解析 / `loop`（`AgentLoop`）；依赖方向 `loop → {tool,context,event} → core` |
 | `jujin-agent-data` | 行情数据：SPI 适配器、直连客户端、存储/缓存、会话事件流 |
 | `jujin-agent-quant` | 选股/评分、五策略（momentum/value/garp/aigu/pullback）、回测引擎 |
 | `jujin-agent-assess` | LLM 诊断引擎：AnalyseGraph、分析师、辩论、记忆、PM 档案与置信度校准 |

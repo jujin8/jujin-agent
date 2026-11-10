@@ -14,7 +14,7 @@ import com.jujin.freeway.ioc.ModuleEx;
  *   <li>{@link QuantWiring} —— 量化/诊股核心服务 + 策略插件清单</li>
  *   <li>{@link FlowWiring} —— DAG 驱动、拦截器链、并行线程池</li>
  *   <li>{@link CapabilityWiring} —— 能力池与工具面（bind + contribute 成对）</li>
- *   <li>{@link AgentWiring} —— 对话执行体 AgentTurn</li>
+ *   <li>{@link AgentWiring} —— 对话执行体 TurnExecution</li>
  *   <li>{@link AnalystWiring} —— 七位分析师/辩论/图/三档 LLM/健康检查</li>
  *   <li>{@link RuntimeWiring} —— 启动钩子：图预热、契约模式、调度、关闭回收</li>
  * </ul>

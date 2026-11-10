@@ -2,7 +2,7 @@ package com.jujin.agent.scheduler;
 
 import com.jujin.agent.data.account.AccountStore;
 import com.jujin.agent.storage.db.ScheduleStore;
-import com.jujin.agent.harness.loop.AgentTurn;
+import com.jujin.agent.harness.loop.TurnExecution;
 import com.jujin.agent.harness.loop.TurnRunner;
 import com.jujin.agent.storage.AccountContext;
 import com.jujin.freeway.ioc.annotation.Inject;
@@ -51,7 +51,7 @@ public final class ScheduleRunner implements AutoCloseable {
 
     private final ScheduleStore store;
     private final AccountStore accounts;
-    private final AgentTurn agentTurn;
+    private final TurnExecution agentTurn;
     private final TurnRunner turns;
     private final PreCondition preCondition;
     private final java.util.concurrent.ScheduledExecutorService heartbeatExec =
@@ -72,14 +72,14 @@ public final class ScheduleRunner implements AutoCloseable {
 
     @Inject
     public ScheduleRunner(ScheduleStore store, AccountStore accounts,
-                          AgentTurn agentTurn, TurnRunner turns, PreCondition preCondition) {
+                          TurnExecution agentTurn, TurnRunner turns, PreCondition preCondition) {
         this.store = store;
         this.accounts = accounts;
         // 派生一个**无人值守策略**的实例，而不是直接用注入的单例：
         // 那个单例是交互式对话在用的 permissive()，复用它会让人不在场时
         // 也能新建定时任务、改自选、改画像。
         this.agentTurn = agentTurn.withApprovals(
-            com.jujin.agent.runtime.ApprovalPolicy.unattended(UNATTENDED_WRITE_TOOLS));
+            com.jujin.agent.runtime.tool.ApprovalPolicy.unattended(UNATTENDED_WRITE_TOOLS));
         this.turns = turns;
         this.preCondition = preCondition;
     }
@@ -126,9 +126,9 @@ public final class ScheduleRunner implements AutoCloseable {
 
             AccountContext account = accounts.current();
             String sessionId = "schedule-" + s.id();
-            var ref = new java.util.concurrent.atomic.AtomicReference<AgentTurn.Result>();
-            var body = new TurnRunner.Body<AgentTurn.Result>() {
-                @Override public AgentTurn.Result run(TurnRunner.Context c) throws Exception {
+            var ref = new java.util.concurrent.atomic.AtomicReference<TurnExecution.Result>();
+            var body = new TurnRunner.Body<TurnExecution.Result>() {
+                @Override public TurnExecution.Result run(TurnRunner.Context c) throws Exception {
                     var r = agentTurn.body(account, account.defaultMarket(), s.prompt(), c.events())
                         .run(c);
                     ref.set(r);
@@ -136,8 +136,8 @@ public final class ScheduleRunner implements AutoCloseable {
                 }
             };
             // PROGRAM：定时任务有自己的重试节奏，忙时不参与排队（否则同一任务会在队列里堆叠）
-            var turn = turns.run(account.accountId(), sessionId, body, AgentTurn::awaitingTools,
-                AgentTurn::failureReason, TurnRunner.Kind.PROGRAM);
+            var turn = turns.run(account.accountId(), sessionId, body, TurnExecution::awaitingTools,
+                TurnExecution::failureReason, TurnRunner.Kind.PROGRAM);
             if (!turn.ok()) {
                 error = turn.error() == null ? "执行失败" : turn.error();
             } else {

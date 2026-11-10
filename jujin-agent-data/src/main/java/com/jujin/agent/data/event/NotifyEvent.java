@@ -7,7 +7,7 @@ import java.util.LinkedHashMap;
 /**
  * 对外通知事件 —— 发到 EventBus，供 SSE / WebHook 推给前端和外部系统。
  *
- * <p><b>与 {@link com.jujin.agent.runtime.AgentEvent} 的区别</b>（两者曾同名，纯属撞名）：
+ * <p><b>与 {@link com.jujin.agent.runtime.core.AgentEvent} 的区别</b>（两者曾同名，纯属撞名）：
  * <ul>
  *   <li>{@code runtime.AgentEvent}：**一轮循环内部**的可观察轨迹（第几轮、调了哪个工具、耗时），
  *       消费者是 trace / TUI / 会话事件流；</li>
@@ -15,7 +15,7 @@ import java.util.LinkedHashMap;
  *       消费者是 SSE 与 WebHook，契约见 {@link #toSse()}。</li>
  * </ul>
  * 改名是为了让"撞名"不再逼调用方写全限定名 —— 之前 {@code ResearchManager} 里
- * 只能写 {@code com.jujin.agent.runtime.AgentEvent.ToolStarted}。
+ * 只能写 {@code com.jujin.agent.runtime.core.AgentEvent.ToolStarted}。
  */
 public sealed interface NotifyEvent {
 

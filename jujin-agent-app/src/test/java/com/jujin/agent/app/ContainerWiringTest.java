@@ -76,7 +76,7 @@ class ContainerWiringTest {
             // 1) 关键 bean 装配成功（DI 错误在这里就会抛）
             assertNotNull(app.get(com.jujin.agent.harness.loop.TurnRunner.class));
             assertNotNull(app.get(com.jujin.agent.harness.loop.TurnFactory.class));
-            assertNotNull(app.get(com.jujin.agent.runtime.DigestSupport.class));
+            assertNotNull(app.get(com.jujin.agent.runtime.context.DigestSupport.class));
             assertNotNull(app.get(com.jujin.agent.harness.loop.TurnQueue.class));
 
             // 2) 真的在服务：列表接口能答（这也是 2026-11-10 出过事的那条路由）

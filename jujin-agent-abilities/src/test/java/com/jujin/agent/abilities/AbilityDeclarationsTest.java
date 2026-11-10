@@ -9,9 +9,9 @@ import com.jujin.agent.data.web.DocumentStore;
 import com.jujin.agent.data.web.InboxStore;
 import com.jujin.agent.data.web.ReportStore;
 import com.jujin.agent.data.web.WebFetcher;
-import com.jujin.agent.runtime.ToolRegistry;
-import com.jujin.agent.runtime.Sensitivity;
-import com.jujin.agent.runtime.ToolSpec;
+import com.jujin.agent.runtime.tool.ToolRegistry;
+import com.jujin.agent.runtime.core.Sensitivity;
+import com.jujin.agent.runtime.core.ToolSpec;
 import com.jujin.agent.abilities.diagnosis.DiagnosisAbility;
 import com.jujin.agent.abilities.document.DocumentAbility;
 import com.jujin.agent.abilities.market.MarketAbility;
@@ -65,8 +65,8 @@ class ToolDeclarationsTest {
     }
 
     /** 按声明造一个空壳（只为让注册表能装下 spec，永不执行）。 */
-    private static com.jujin.agent.runtime.Tool noop(ToolSpec spec) {
-        return new com.jujin.agent.runtime.Tool() {
+    private static com.jujin.agent.runtime.tool.Tool noop(ToolSpec spec) {
+        return new com.jujin.agent.runtime.tool.Tool() {
             @Override public String name() { return spec.name(); }
             @Override public String description() { return spec.description(); }
             @Override public String whenToUse() { return spec.whenToUse(); }

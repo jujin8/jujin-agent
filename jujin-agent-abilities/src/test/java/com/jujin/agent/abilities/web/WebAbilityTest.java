@@ -3,8 +3,8 @@ package com.jujin.agent.abilities.web;
 import com.jujin.agent.data.web.DocSearchStore;
 import com.jujin.agent.data.web.DocumentStore;
 import com.jujin.agent.data.web.WebFetcher;
-import com.jujin.agent.runtime.ToolRegistry;
-import com.jujin.agent.runtime.ToolSpec;
+import com.jujin.agent.runtime.tool.ToolRegistry;
+import com.jujin.agent.runtime.core.ToolSpec;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 

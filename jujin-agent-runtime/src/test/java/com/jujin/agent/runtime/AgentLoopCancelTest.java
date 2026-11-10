@@ -11,6 +11,17 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.jupiter.api.Assertions.*;
+import com.jujin.agent.runtime.core.ToolSpec;
+import com.jujin.agent.runtime.core.AgentEvent;
+import com.jujin.agent.runtime.core.AgentModel;
+import com.jujin.agent.runtime.core.AgentMessage;
+import com.jujin.agent.runtime.core.AgentTurn;
+import com.jujin.agent.runtime.event.EventProtocol;
+import com.jujin.agent.runtime.tool.Tool;
+import com.jujin.agent.runtime.tool.ToolRegistry;
+import com.jujin.agent.runtime.event.SessionEventNormalizer;
+import com.jujin.agent.runtime.loop.AgentLoop;
+import com.jujin.agent.runtime.core.StopReason;
 
 /**
  * 停止（取消）在循环里的语义。

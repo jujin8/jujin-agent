@@ -16,11 +16,11 @@ import com.jujin.agent.abilities.portfolio.PortfolioAbility;
 import com.jujin.agent.abilities.report.ReportAbility;
 import com.jujin.agent.abilities.web.WebAbility;
 import com.jujin.agent.assess.engine.DiagnosisPort;
-import com.jujin.agent.runtime.Ability;
-import com.jujin.agent.runtime.AbilityContext;
-import com.jujin.agent.runtime.Sensitivity;
-import com.jujin.agent.runtime.ToolRegistry;
-import com.jujin.agent.runtime.ToolSpec;
+import com.jujin.agent.runtime.tool.Ability;
+import com.jujin.agent.runtime.tool.AbilityContext;
+import com.jujin.agent.runtime.core.Sensitivity;
+import com.jujin.agent.runtime.tool.ToolRegistry;
+import com.jujin.agent.runtime.core.ToolSpec;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -67,7 +67,7 @@ class AbilityHierarchyTest {
 
     private static AbilityContext ctx() {
         return new AbilityContext(AccountContext.LOCAL_ID, "local", "CN",
-            com.jujin.agent.runtime.AbilityContext.EventSink.NOOP);
+            com.jujin.agent.runtime.tool.AbilityContext.EventSink.NOOP);
     }
 
     /** 七个能力：market / web / document / report / diagnosis / portfolio / **backtest**。 */
@@ -106,9 +106,9 @@ class AbilityHierarchyTest {
     void toolsAreGeneratedPerContext(@TempDir Path homeDir) {
         var cat = catalog(homeDir);
         var a = cat.registryFor(new AbilityContext("local", "local", "CN",
-            com.jujin.agent.runtime.AbilityContext.EventSink.NOOP));
+            com.jujin.agent.runtime.tool.AbilityContext.EventSink.NOOP));
         var b = cat.registryFor(new AbilityContext("family", "家人", "CN",
-            com.jujin.agent.runtime.AbilityContext.EventSink.NOOP));
+            com.jujin.agent.runtime.tool.AbilityContext.EventSink.NOOP));
 
         assertEquals(a.names().stream().sorted().toList(), b.names().stream().sorted().toList(),
             "同一套能力在不同账户下暴露同名工具");

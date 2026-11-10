@@ -9,6 +9,16 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
 
 import static org.junit.jupiter.api.Assertions.*;
+import com.jujin.agent.runtime.core.AgentEvent;
+import com.jujin.agent.runtime.loop.AgentLoop;
+import com.jujin.agent.runtime.event.EventProtocol;
+import com.jujin.agent.runtime.tool.Tool;
+import com.jujin.agent.runtime.tool.ToolRegistry;
+import com.jujin.agent.runtime.core.AgentTurn;
+import com.jujin.agent.runtime.core.ToolSpec;
+import com.jujin.agent.runtime.core.AgentMessage;
+import com.jujin.agent.runtime.core.AgentModel;
+import com.jujin.agent.runtime.core.StopReason;
 
 /** 事件协议 v1 —— 版本、序号、类型稳定性，以及"内部类改了协议不变"。 */
 class EventProtocolTest {

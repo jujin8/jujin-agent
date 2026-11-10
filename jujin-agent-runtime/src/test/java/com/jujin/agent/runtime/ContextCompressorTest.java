@@ -7,6 +7,10 @@ import java.util.List;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.*;
+import com.jujin.agent.runtime.context.ContextPolicy;
+import com.jujin.agent.runtime.core.AgentTurn;
+import com.jujin.agent.runtime.core.AgentMessage;
+import com.jujin.agent.runtime.context.ContextCompressor;
 
 /**
  * 轮内上下文压缩 —— 纯函数，所以可以把每条规则钉死。

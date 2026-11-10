@@ -7,6 +7,10 @@ import java.util.List;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.*;
+import com.jujin.agent.runtime.event.EventProtocol;
+import com.jujin.agent.runtime.event.SessionEventNormalizer;
+import com.jujin.agent.runtime.event.SessionEventType;
+import com.jujin.agent.runtime.event.EventGroup;
 
 /**
  * 事件流不变量 —— 流一旦不自洽，客户端不是报错而是**挂住**。

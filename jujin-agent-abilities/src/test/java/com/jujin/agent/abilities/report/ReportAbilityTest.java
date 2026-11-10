@@ -2,7 +2,7 @@ package com.jujin.agent.abilities.report;
 
 import com.jujin.agent.data.web.DocumentStore;
 import com.jujin.agent.data.web.ReportStore;
-import com.jujin.agent.runtime.ToolRegistry;
+import com.jujin.agent.runtime.tool.ToolRegistry;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 

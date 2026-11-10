@@ -1,0 +1,300 @@
+package com.jujin.agent.harness.loop;
+
+import com.jujin.agent.runtime.event.LlmStreamParser;
+
+import com.jujin.agent.storage.AccountContext;
+import com.jujin.agent.storage.Market;
+import com.jujin.agent.harness.ability.AbilityCatalog;
+import com.jujin.agent.runtime.tool.AbilityContext;
+import com.jujin.agent.runtime.loop.AgentLoop;
+import com.jujin.agent.runtime.core.AgentModel;
+import com.jujin.agent.runtime.tool.ApprovalPolicy;
+import com.jujin.agent.runtime.tool.ToolRegistry;
+import com.jujin.freeway.ioc.annotation.Inject;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+/**
+ * agent 路径的一轮 —— **工具的唯一来源是能力池**。
+ *
+ * <p>这是"能力 → 工具 → 真实请求"接通的最后一环。在此之前：
+ * <ul>
+ *   <li>{@code AbilityCatalog} 只有容器绑定与测试在用</li>
+ *   <li>真实请求走 {@code ChatAgent} 的规则路由（8 个 case），工具从别处来</li>
+ * </ul>
+ * 于是"agent 会什么"这个问题有两个答案，而它们必然漂移。
+ *
+ * <p><b>工具从能力池取</b>（不是硬编码）：账户与市场决定作用域，能力池决定范围 ——
+ * 与 shadow 实验用的是同一份，所以对照结论才有意义。
+ *
+ * <p><b>挂起语义接在这里</b>：本轮若有工具被审批闸拦成"需用户确认"，
+ * 这一轮就不是"完成"，而是"在等答复"。这个判断由 {@link Result#awaitingApproval()} 传给
+ * {@code TurnRunner}，最终落成 {@code AWAITING_USER} 状态 —— 用户答复后接得上。
+ */
+public final class TurnExecution {
+
+    private static final Logger LOG = LoggerFactory.getLogger(TurnExecution.class);
+
+    private final AbilityCatalog catalog;
+    private final AgentModel model;
+    private final ApprovalPolicy approvals;
+    /** 是否启用 token 级流式（模型正文增量推给会话事件流）。 */
+    private final boolean streaming;
+    /**
+     * 轮内上下文预算。
+     *
+     * <p>构造时**按模型声明的窗口**推导（{@link ContextPolicy#resolveMaxChars}）：
+     * 配置里给的是成本/质量主线，窗口只做硬上限。模型没声明窗口时按 128k 兜底。
+     */
+    private final com.jujin.agent.runtime.context.ContextPolicy contextPolicy;
+    /** 输出预留（max_tokens）与系统提示长度 —— 它们占窗口却不在 transcript 里。 */
+    private final int outputReserveTokens;
+    /** 单次工具调用时限（毫秒；≤0 = 不限时）。 */
+    private final long toolTimeoutMs;
+
+    @Inject
+    public TurnExecution(AbilityCatalog catalog, AgentModel model) {
+        this(catalog, model, ApprovalPolicy.permissive());
+    }
+
+    public TurnExecution(AbilityCatalog catalog, AgentModel model, ApprovalPolicy approvals) {
+        this(catalog, model, approvals, true);
+    }
+
+    /**
+     * @param streaming 是否推 token 级增量（`model_delta` 事件）。
+     *                  默认开启 —— 模型思考的十几秒里，用户需要看到"它在写"。
+     */
+    public TurnExecution(AbilityCatalog catalog, AgentModel model, ApprovalPolicy approvals,
+                     boolean streaming) {
+        this(catalog, model, approvals, streaming,
+            com.jujin.agent.runtime.context.ContextPolicy.DEFAULT.maxChars(), 16_384, 120_000);
+    }
+
+    /**
+     * @param configuredMaxChars 配置里的轮内预算（成本/质量主线）
+     * @param outputReserveTokens 模型输出预留（窗口扣除用）
+     */
+    public TurnExecution(AbilityCatalog catalog, AgentModel model, ApprovalPolicy approvals,
+                     boolean streaming, int configuredMaxChars, int outputReserveTokens) {
+        this(catalog, model, approvals, streaming, configuredMaxChars, outputReserveTokens, 120_000);
+    }
+
+    /**
+     * @param toolTimeoutMs 单次工具调用时限（毫秒）—— 没有它的后果是"工具卡住 = 整轮永远挂着"
+     */
+    public TurnExecution(AbilityCatalog catalog, AgentModel model, ApprovalPolicy approvals,
+                     boolean streaming, int configuredMaxChars, int outputReserveTokens,
+                     long toolTimeoutMs) {
+        this.toolTimeoutMs = toolTimeoutMs;
+        this.catalog = catalog;
+        this.model = model;
+        this.approvals = approvals == null ? ApprovalPolicy.permissive() : approvals;
+        this.streaming = streaming;
+        this.outputReserveTokens = Math.max(0, outputReserveTokens);
+        long window = model == null ? 0 : model.contextWindowTokens();
+        this.contextPolicy = com.jujin.agent.runtime.context.ContextPolicy.DEFAULT
+            .withMaxChars(com.jujin.agent.runtime.context.ContextPolicy.resolveMaxChars(
+                configuredMaxChars, window, this.outputReserveTokens, SYSTEM_PROMPT.length()));
+        // 预算是一次对话里最影响成本与成败的数字，却完全不可见 —— 打出来
+        LOG.info("[context] 轮内预算 {} 字符（配置 {} / 模型窗口 {} / 输出预留 {}）",
+            contextPolicy.maxChars(), configuredMaxChars,
+            window > 0 ? window : "未声明(按128k)", this.outputReserveTokens);
+    }
+
+    /** 系统提示（构造 TurnExecution 时注入给模型的那段，占用窗口但不在 transcript 里）。 */
+    public static final String SYSTEM_PROMPT =
+        "你是 A 股投资分析助手。可用工具是唯一的取数途径；先查清事实再下结论，不确定就说不确定。";
+
+    /** 本轮结果（给 TurnRunner 的返回值）。 */
+    
+/**
+     * 本轮结果。
+     *
+     *  approvalsAsked 被审批闸拦成"需确认"的工具名（去重保序）。界面要靠它说清
+     *                       "要允许什么" —— 只有一个 awaiting 布尔值时，用户只能看到
+     *                       "在等你"，无从决定。
+     */
+    public record Result(String text, boolean awaitingApproval, String stop, int turns,
+                         int toolCalls, int toolFailures, java.util.List<String> approvalsAsked) {}
+
+    /** 当前审批策略（读用；交互式入口据此在"能问用户"时收紧为写操作确认）。 */
+    public ApprovalPolicy approvals() {
+        return approvals;
+    }
+
+    /**
+     * 从一轮结果里判定**失败原因**（null = 成功）。给 {@code TurnRunner} 用。
+     *
+     * <p>规则：
+     * <ul>
+     *   <li>{@code MODEL_ERROR} —— 模型调用失败，必然算失败</li>
+     *   <li>{@code MAX_TURNS} —— 触顶。**没有产出任何文本才算失败**；有文本是"截断"，
+     *       把已有结论交还给用户比报错更有用，但要留日志</li>
+     *   <li>{@code NO_MODEL} / {@code NO_TOOLS} —— 部署问题，按失败处理（文本说明原因）</li>
+     *   <li>{@code ABORTED} —— **用户按了停止，不是失败**。状态回 IDLE 而不是 FAILED：
+     *       把它记成故障会让"我停的"和"它挂了"在列表里长得一模一样</li>
+     * </ul>
+     */
+    public static String failureReason(Result r) {
+        if (r == null) return "这一轮没有返回结果";
+        String stop = r.stop() == null ? "" : r.stop();
+        return switch (stop) {
+            case "MODEL_ERROR" -> "模型调用失败";
+            case "NO_MODEL" -> r.text() == null || r.text().isBlank() ? "未配置 LLM 客户端" : r.text();
+            case "NO_TOOLS" -> r.text() == null || r.text().isBlank() ? "能力池为空" : r.text();
+            case "MAX_TURNS" -> (r.text() == null || r.text().isBlank())
+                ? "达到轮数上限且没有产出任何文本" : null;
+            case "ABORTED" -> null;   // 用户主动停止（见方法说明）
+            // 压到极限仍放不下 —— 这是**失败**：缺了关键数字的结论比没有结论更危险，
+            // 静默回一个"成功但内容残缺"的回答是最坏的结果
+            case "CONTEXT_OVERFLOW" -> "上下文已到上限，请开新会话或缩小范围（更短的区间 / 更少的代码）";
+            default -> null;
+        };
+    }
+
+    /**
+     * 派生一个用不同审批策略的实例（共享 catalog / model / streaming）。
+     *
+     * <p>为什么需要：{@code TurnExecution} 是容器里的**单例 bean**，而审批策略必须按
+     * **调用场景**区分 —— 交互式对话和无人值守的定时任务不能用同一套策略
+     * （前者可以问用户，后者问了没人答，只会挂成 AWAITING_USER）。
+     * 之前没有这个入口，于是定时任务只能复用那个 {@code permissive()} 的单例，
+     * 导致"model 自建定时任务"这条自我放大回路是通的。
+     *
+     * <p>不做成 {@code body(..., policy)} 的参数：{@code body} 有多个重载且被
+     * Web/TUI 多处调用，加参数会波及所有调用点，而策略是**实例级**属性而非每轮参数。
+     */
+    public TurnExecution withApprovals(ApprovalPolicy policy) {
+        return new TurnExecution(catalog, model, policy, streaming,
+            contextPolicy.maxChars(), outputReserveTokens, toolTimeoutMs);
+    }
+
+    /** 这一轮"在等用户答复"吗。 */
+    public static boolean isAwaiting(Result r) {
+        return r != null && r.awaitingApproval();
+    }
+
+    /**
+     * 交给 {@code TurnRunner.run(..., awaitingTools)}：**空列表 = 无需挂起**。
+     *
+     * <p>为什么带工具名而不是布尔值：客户端要弹"要允许 save_report 吗"，
+     * 只给 {@code true} 它只能显示"在等你"，用户无从判断该不该点允许。
+     */
+    public static java.util.List<String> awaitingTools(Result r) {
+        if (r == null || !r.awaitingApproval()) return java.util.List.of();
+        return r.approvalsAsked() == null ? java.util.List.of() : r.approvalsAsked();
+    }
+
+    /**
+     * 生成本轮正文。
+     *
+     * @param account 当前账户（工具作用域）
+     * @param market  市场
+     */
+    public TurnRunner.Body<Result> body(AccountContext account, Market market, String userMessage) {
+        return ctx -> body(account, market, userMessage, AbilityContext.EventSink.NOOP).run(ctx);
+    }
+
+    /**
+     * 带进度出口的版本 —— **长任务（如深挖诊断）靠它把节点进度送进会话事件流**。
+     *
+     * <p>出口由调用方（`TurnRunner`）挂在会话上，所以 Web 与 TUI 从同一条流看进度，
+     * 不再需要旧路那种"只有网页能订阅的独立 SSE"。
+     */
+    public TurnRunner.Body<Result> body(AccountContext account, Market market, String userMessage,
+                                        AbilityContext.EventSink events) {
+        return body(account, market, userMessage, events,
+            com.jujin.agent.runtime.loop.AgentLoop.NO_STEER);
+    }
+
+    /**
+     * 带**插话取样口**的版本 —— 用户在一轮跑着的时候补充的话，由循环在
+     * 下一次模型调用之前并进上下文（注入点只有循环那一处，见 {@code AgentLoop}）。
+     */
+    public TurnRunner.Body<Result> body(AccountContext account, Market market, String userMessage,
+                                        AbilityContext.EventSink events,
+                                        com.jujin.agent.runtime.loop.AgentLoop.SteerFeed steers) {
+        return ctx -> {
+            ToolRegistry tools = catalog.registryFor(new AbilityContext(
+                account == null ? AccountContext.LOCAL_ID : account.accountId(),
+                account == null ? AccountContext.LOCAL_ID : account.accountName(),
+                market == null ? "CN" : market.name(),
+                events,
+                // 长任务（回测/深挖诊断）靠它轮询"用户按了停止没有"
+                ctx::cancelled));
+
+            if (tools.specs().isEmpty()) {
+                // 空工具集要明说：否则模型只能干聊，用户会以为"它不会用工具"
+                return new Result("当前没有可用能力（能力池为空）—— 这是部署问题，请检查能力注册。",
+                    false, "NO_TOOLS", 0, 0, 0, java.util.List.of());
+            }
+            if (model == null) {
+                return new Result("agent 路径不可用：未配置 LLM 客户端。", false, "NO_MODEL", 0, 0, 0,
+                    java.util.List.of());
+            }
+
+            // token 级增量：包装成一个"带回调的模型"，回调把文本推进会话流。
+            // 注意解析与归并仍在 LlmStreamParser 里，这里只是转发。
+            // 增量能力由模型实现自己决定（端口上的 withDelta，默认不支持 = 原样返回）
+            AgentModel effectiveModel = streaming
+                ? model.withDelta(d -> events.accept("model_delta", java.util.Map.of("text", d)))
+                : model;
+
+            // **循环事件也要进会话流**：turn_started / model_responded / tool_started /
+            // tool_finished 是"它在干什么"的唯一凭据。之前 sink 传 null，
+            // 于是客户端只看得到 turn_state 的 RUNNING/IDLE，中间调了什么完全黑盒。
+            var loop = new AgentLoop(AgentLoop.DEFAULT_MAX_TURNS,
+                AgentLoop.DEFAULT_MAX_TOOL_CALLS_PER_TURN,
+                e -> events.accept(com.jujin.agent.runtime.event.EventProtocol.typeOf(e),
+                    com.jujin.agent.runtime.event.EventProtocol.dataOf(e)),
+                approvals, contextPolicy,
+                new com.jujin.agent.runtime.tool.ToolPolicy(toolTimeoutMs));
+            // 取消探针交给循环：用户按了停止，就在**下一个安全点**停下
+            // （轮与轮之间、工具与工具之间）。转义句柄而不是布尔值 ——
+            // 停止可能发生在任何时刻，传进去的那一刻还没停。
+            java.util.function.BooleanSupplier cancelled =
+                ctx == null ? () -> false : ctx::cancelled;
+            var outcome = loop.run(effectiveModel, tools,
+                historyFor(ctx, userMessage), userMessage, cancelled, steers);
+
+            // 结构化判定，不做文案匹配：文案一改就静默失效，
+            // 而失效的表现是"该等的没等" —— 用户下一轮答复就接不上。
+            boolean awaiting = outcome.awaitingApproval();
+            if (outcome.error() != null) {
+                LOG.warn("[agent-turn] 本轮失败: {}", outcome.error());
+            }
+            return new Result(outcome.finalText(), awaiting, outcome.stop().name(),
+                outcome.turns(), outcome.toolCalls(), outcome.toolFailures(),
+                outcome.approvalsAsked());
+        };
+    }
+
+    /**
+     * 本轮的历史 + 去重。
+     *
+     * <p>为什么需要去重：{@code TurnFactory} 为了让会话时间线**先出现**"用户刚说了什么"，
+     * 会在一轮开始前就写入 user 消息。那条已经在历史里了，{@code AgentLoop} 又会追加本轮输入 ——
+     * 不去重就会把用户的话发两遍（模型常见反应是"你重复了"）。
+     *
+     * <p>按**文本相等**判断而不是按位置：定时任务等路径不会预先写 user 消息，
+     * 历史末条可能是上一轮的（不能被误删）。
+     */
+    public static java.util.List<com.jujin.agent.runtime.core.AgentMessage> historyFor(
+            com.jujin.agent.harness.loop.TurnRunner.Context ctx, String userMessage) {
+        var history = ctx == null ? null : ctx.history();
+        if (history == null || history.isEmpty()) return java.util.List.of();
+        var last = history.get(history.size() - 1);
+        boolean lastIsThisInput = last.role() == com.jujin.agent.runtime.core.AgentMessage.Role.USER
+            && userMessage != null && userMessage.equals(last.text());
+        return lastIsThisInput ? history.subList(0, history.size() - 1) : history;
+    }
+
+    /**
+     * 把"带增量回调的模型"接出来。
+     *
+     * <p>为什么不在 {@link AgentModel} 端口上加 `onDelta`：端口是**模型无关**的契约，
+     * 流式是**某个实现的能力**。给端口加回调，会让所有实现（含测试替身）都被迫关心流式。
+     */
+
+}

@@ -5,6 +5,9 @@ import org.junit.jupiter.api.Test;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.*;
+import com.jujin.agent.runtime.tool.Tool;
+import com.jujin.agent.runtime.core.Sensitivity;
+import com.jujin.agent.runtime.tool.ApprovalPolicy;
 
 /**
  * 工具的**默认值必须 fail-closed**。
