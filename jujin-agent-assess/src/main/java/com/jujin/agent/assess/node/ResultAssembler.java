@@ -10,8 +10,7 @@ import com.jujin.agent.assess.core.DiagnosisResult;
 
 import com.jujin.agent.assess.core.DiagnosisResult.AnalystReport;
 import com.jujin.agent.assess.core.DiagnosisResult.Decision;
-import com.jujin.agent.assess.debate.DebateNeutral;
-import com.jujin.agent.assess.debate.Observer;
+import com.jujin.agent.assess.render.ContextBlocks;
 import com.jujin.agent.storage.StockInfo;
 import com.jujin.freeway.flow.FlowContext;
 
@@ -86,8 +85,8 @@ public final class ResultAssembler {
 
     private String buildSynthesisContext(FlowContext ctx) {
         StringBuilder synth = new StringBuilder();
-        appendText(synth, DebateNeutral.buildContext(ctx));
-        appendText(synth, Observer.buildContext(ctx));
+        appendText(synth, ContextBlocks.neutral(ctx));
+        appendText(synth, ContextBlocks.observer(ctx));
         return synth.toString();
     }
 

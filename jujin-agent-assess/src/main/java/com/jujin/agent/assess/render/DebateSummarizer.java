@@ -1,4 +1,4 @@
-package com.jujin.agent.assess.debate;
+package com.jujin.agent.assess.render;
 
 import com.jujin.agent.assess.core.KEY;
 import com.jujin.freeway.flow.FlowContext;

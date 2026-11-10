@@ -1,24 +1,19 @@
 package com.jujin.agent.assess.render;
 
 import com.jujin.agent.assess.core.InvestStyleProfile;
-import com.jujin.agent.assess.analyst.AssumptionExtractor;
-import com.jujin.agent.assess.analyst.CatalystHunter;
 import com.jujin.agent.assess.contract.PmInput;
-import com.jujin.agent.assess.debate.DebateNeutral;
-import com.jujin.agent.assess.debate.DebateSummarizer;
-import com.jujin.agent.assess.debate.Observer;
 import com.jujin.agent.assess.store.DiagnosisMemory;
 import com.jujin.freeway.flow.FlowContext;
 
 /**
  * PM 终判的**提示词装配** —— 从 {@link PmInput} 搬出来的那一半。
  *
- * <h2>为什么不在 contract 包里</h2>
- * 装配提示词要调用 {@code assess.analyst} 的假设/催化提取器与 {@code debate} 的摘要器；
- * 而 {@code contract.PmInput} 是"核心节点能读哪些 KEY"的**数据契约**。两者放一起就形成了
- * {@code assess.analyst ↔ assess.contract} 的包级环（2026-11-10 体检发现）。
- * 搬到这里之后：{@code render → contract}、{@code render → assess.analyst} 都是单向，
- * {@code PmInput} 退回纯访问器。
+ * <h2>为什么装配要读的上下文块也在 render</h2>
+ * 原先这里直接调 {@code analyst.AssumptionExtractor.buildContext} / {@code debate.Observer.buildContext}
+ * 之类的静态方法 —— 于是 {@code render} 反向依赖实现包，与 {@code analyst/debate → render}
+ * （提示词装配）凑成包级环（2026-11-11 收口时被 check-cycles 拦下）。
+ * 那些方法只做"把 ctx 排成一段中文"，不碰 LLM 也不取数，属于渲染：现在归 {@link ContextBlocks}
+ * 与 {@link DebateSummarizer}，方向变成单向 —— 节点生产事实，render 决定怎么说。
  *
  * <p>装配规则本身没变（分段计量、记忆去重、顺序），只是换了家。
  */
@@ -87,7 +82,7 @@ public final class PmPrompt {
         }
 
         // 观察员
-        var obs = Observer.buildContext(ctx);
+        var obs = ContextBlocks.observer(ctx);
         prompt.note("观察员", obs);
         prompt.appendText(full, obs);
 
@@ -110,13 +105,13 @@ public final class PmPrompt {
         prompt.appendText(full, debateSum);
 
         // 假设 + 中立 + 催化
-        var asm = AssumptionExtractor.buildContext(ctx);
+        var asm = ContextBlocks.assumptions(ctx);
         prompt.note("关键假设", asm);
         prompt.appendText(full, asm);
-        var neu = DebateNeutral.buildContext(ctx);
+        var neu = ContextBlocks.neutral(ctx);
         prompt.note("中立裁判", neu);
         prompt.appendText(full, neu);
-        var cat = CatalystHunter.buildContext(ctx);
+        var cat = ContextBlocks.catalyst(ctx);
         prompt.note("催化剂", cat);
         prompt.appendText(full, cat);
 

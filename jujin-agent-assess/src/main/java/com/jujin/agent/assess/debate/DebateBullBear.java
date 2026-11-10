@@ -12,7 +12,7 @@ import com.jujin.agent.assess.store.DiagnosisMemory;
 
 import com.jujin.agent.assess.llm.LlmClient;
 
-import com.jujin.agent.assess.core.PromptRules;
+import com.jujin.agent.assess.render.SystemPrompts;
 import com.jujin.agent.storage.Market;
 import com.jujin.freeway.commons.json.JsonObject;
 import com.jujin.freeway.flow.FlowContext;
@@ -197,7 +197,7 @@ public final class DebateBullBear {
         // extremeProbability 从未被读取（role 是 stance 的回声），已删——省输出 token、契约不再撒谎。
         String label = MarketLabels.marketLabel(m);
         String opposite = stance.equals("bullish") ? "bearish" : "bullish";
-        return (
+        return SystemPrompts.system(
             "You are a " +
             stance +
             " researcher for " +
@@ -216,7 +216,6 @@ public final class DebateBullBear {
             "Output as JSON: {\"llm_debate_argument\":\"<argument in Chinese, <=600 chars>\"," +
             "\"llm_debate_conviction\":\"high|medium|low\"," +
             "\"llm_debate_confidence\":\"high|medium|low\"}"
-            + PromptRules.JSON_OUT
         );
     }
 }

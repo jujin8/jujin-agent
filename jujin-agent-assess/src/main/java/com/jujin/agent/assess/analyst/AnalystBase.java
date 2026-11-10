@@ -2,7 +2,7 @@ package com.jujin.agent.assess.analyst;
 
 import com.jujin.agent.assess.contract.PipelineContract;
 
-import com.jujin.agent.assess.core.PromptRules;
+import com.jujin.agent.assess.render.SystemPrompts;
 import com.jujin.agent.assess.core.KEY;
 import com.jujin.agent.assess.core.NodeOutput;
 import com.jujin.agent.assess.store.AnalystCache;
@@ -257,12 +257,14 @@ public abstract class AnalystBase implements Analyst {
             String context = cached != null && !cached.isBlank()
                 ? cached
                 : stylePreface(ctx) + buildContext(ctx, code, name, market);
-            String asked = context
+            // 这是**用户消息**不是 system：正文就是这只股票的报告，本条消息本来就不共享前缀，
+            // 所以纪律块追加在末尾（{@link SystemPrompts#user}），不抢占正文位置。
+            String asked = SystemPrompts.user(context
                 + "\n\n=== 定向追问（只回答这一个问题，不要重复整篇分析）===\n"
                 + question
                 + "\n\nOutput as JSON: {\"llm_followup_answer\":\"<中文，<=300 chars，结论先行>\","
-                + "\"llm_followup_confidence\":\"high|medium|low\"}" + PromptRules.JSON_OUT
-                + PromptRules.limits("llm_followup_answer <=300 chars");
+                + "\"llm_followup_confidence\":\"high|medium|low\"}",
+                "llm_followup_answer <=300 chars");
 
             JsonObject r = callLlmOnce(asked, name, market);
             if (r == null) {
@@ -341,23 +343,14 @@ public abstract class AnalystBase implements Analyst {
             + "高权重维度给决定性证据，低权重简述即可） ===\n" + s + "\n";
     }
 
-    /** LLM 调用用系统提示 = 子类 prompt + 共用输出纪律（JSON 单对象/禁 ASCII 引号）。 */
     /**
-     * 分析师 system prompt —— **公共块必须在前**。
+     * 分析师 system prompt = 角色正文 + 共用输出纪律。
      *
-     * <p>原先的顺序是 {@code prompt(m) + JSON_OUT + limits}，而 `prompt(m)` 开头是
-     * 角色专属文本（"You are an A-share lockup analyst…"）。于是 6 个分析师的
-     * system 从第 0 个字符就分叉，**最长公共前缀 ≈ 0** —— 实测各节点缓存命中率只有 1–7%。
-     *
-     * <p>DeepSeek/GLM 用的是 exact-prefix 缓存：把公共块提到最前，公共前缀就从 0
-     * 变成整块输出纪律（约 600 tokens），6 个节点都能命中它。
-     *
-     * <p>代价是提示词顺序变了 —— 输出纪律放前面只会更被遵守，不影响语义。
+     * <p>装配（纪律块在前、上限在后）不在这个类里 —— 它是全管线的规矩，
+     * 见 {@link SystemPrompts#system}。这里只回答"这个角色说什么"。
      */
     protected final String systemPrompt(Market m) {
-        return PromptRules.JSON_OUT
-            + prompt(m)
-            + PromptRules.limits("llm_summary <=200 chars");
+        return SystemPrompts.system(prompt(m), "llm_summary <=200 chars");
     }
 
     /** Fallback message when LLM call fails. */

@@ -10,8 +10,8 @@
 | 项 | 值 |
 |---|---|
 | 模块数 | 15（`runtime / effects / storage / indicators / session / content / ledger / account / market / quant / assess / abilities / harness / app / cli`） |
-| 测试 | **1341 个，`mvn -o -DskipFrontend=true verify` BUILD SUCCESS**（六道构建护栏 + 上下文压缩离线评测 + 启动守卫） |
-| 架构断言 | `scripts/check-retired.sh`（退场符号 + 模块依赖方向）、`scripts/check-deps.sh`（pom 声明 ↔ 实际引用）、`scripts/check-packages.sh`（quant 包依赖 DAG + 端口化债务**零容忍**）、`scripts/check-cycles.sh`（包级互相 import）、`scripts/check-unused-deps.sh`（外部依赖声明了却不用）、`check-packages` ⑦（长活的唯一落点：`full(` 只许在 RunService、abilities 不得裸建线程）——都绑在 `verify`；**各自的误报边界见下文「五道守卫」** |
+| 测试 | **1347 个，`mvn -o -DskipFrontend=true verify` BUILD SUCCESS**（六道构建护栏 + 上下文压缩离线评测 + 启动守卫） |
+| 架构断言 | `scripts/check-retired.sh`（退场符号 + 模块依赖方向）、`scripts/check-deps.sh`（pom 声明 ↔ 实际引用）、`scripts/check-packages.sh`（quant 包依赖 DAG + 端口化债务**零容忍**）、`scripts/check-cycles.sh`（包级互相 import）、`scripts/check-unused-deps.sh`（外部依赖声明了却不用）、`check-packages` ⑦（长活的唯一落点：`full(` 只许在 RunService、abilities 不得裸建线程）、`check-packages` ⑨（提示词装配的唯一落点：`PromptRules` 只许出现在 `assess/render`，四个会拼提示词的包各自必须有 `SystemPrompts` 调用点）——都绑在 `verify`；**各自的误报边界见下文「五道守卫」** |
 | 端口化债务 | **0** —— `abilities` / `app` 主源码对 `storage.db` 表级实现的 import 为 0；基线文件 `scripts/port-debt.txt` 为空，守卫**零容忍**（不是"只减不增"）。里程碑见「M1」 |
 | 成品 jar | `jujin-agent-app/target/jujin-agent.jar` 16.0 MB；TUI `jujin-agent-cli-0.1.12.jar` 1.7 MB |
 
@@ -34,6 +34,54 @@
 ---
 
 ## 1. 已完成
+
+### S3a：提示词装配的唯一落点（2026-11-11）
+
+**问题（实测，不是猜想）**：输出纪律块 `PromptRules.JSON_OUT` 在 9 个类里各拼一次，
+**14 处系统提示词里只有 `AnalystBase` 那 1 处把纪律块放在最前**，其余 13 处都是
+`正文 + JSON_OUT`。DeepSeek/GLM 用的是 exact-prefix 缓存，正文从第 0 个字符就分叉 →
+最长公共前缀 ≈ 0。分析师节点当年因此只有 1–7% 命中率（`AnalystBase` 的注释记着这次修复），
+而 **debate / observer / manager / plan / trader / pm 一直没人修**，仍在低位。
+
+**改了什么**
+
+- 新增 `assess.render.SystemPrompts`，两个方法就把两种用法分开：
+  - `system(body, caps...)` —— 纪律块在**前**（系统提示词的常态）；
+  - `user(body, caps...)` —— 纪律块追加在**尾**（单轮用户消息：定向追问、复盘反思。
+    这些消息的正文就是这只股票的上下文，前缀本来就不共享，把纪律块提前只会挤开数据）。
+- **17 处装配全部改走它**：`AnalystBase`(2)、`CatalystHunter`、`AssumptionExtractor`(2)、
+  `Observer`、`DebateNeutral`、`DebateRisk`(3)、`DebateBullBear`、`ResearchManager`、
+  `DiagnosisPrompts`(5)。
+- 顺手删掉一处死格式化：`PromptRules.JSON_OUT.formatted(label)` —— JSON_OUT 里没有占位符，
+  参数被 `String.formatted` 静默丢弃（不报错，所以一直没人发现）。
+
+**撞上的包级环**（`check-cycles` 当场拦下：`render ↔ analyst`、`render ↔ debate`）
+
+环的根因不是"谁调得多"，而是**职责放错位置**：
+
+| 反向边 | 原样 | 修法 |
+|---|---|---|
+| `render → analyst` | `ReportGenerator` 用 `AnalystMarket.ROLE` 做中文名映射 | 改用 `core.AnalystRole.*` —— 它本来就是这批角色名的唯一定义处 |
+| `render → debate`（及 analyst） | `PmPrompt` 调 `Observer/DebateNeutral/AssumptionExtractor/CatalystHunter.buildContext` 与 `DebateSummarizer` 拼 PM 的用户消息 | 这些方法不碰 LLM、不取数，只做"把 ctx 排成一段中文" —— 属于渲染：搬进 `render.ContextBlocks`(4 个) + `render.DebateSummarizer`(包移动) |
+
+搬完方向变单向：**节点生产事实，render 决定怎么说**。`node` 那两个消费方（`PlanMaker`、
+`ResultAssembler`）跟着改成调 `ContextBlocks`。
+
+**断言（`check-packages.sh` ⑨）**
+
+- `assess/render` 之外不得出现 `PromptRules` —— 想加提示词只能经 `SystemPrompts`；
+- `analyst / debate / manager / render` **四个包各自必须有** `SystemPrompts.system|user` 调用点。
+  这一条防的是"断言变成摆设"：只写前半句，把四处装配删光也照样绿。
+
+反向验证：在 `DebateBullBear` 里写一行 `PromptRules.JSON_OUT` → 红；把包列表塞一个不存在的包 → 红；
+撤掉 → 绿。
+
+**新增测试** `SystemPromptsTest`（6 个）：顺序（系统提示词纪律块在前、用户消息在正文之后）、
+无 caps 时不追加、`null` 正文、以及**拿真实提示词断言** —— `DiagnosisPrompts.plan/trader/pm`
+在所有市场下都以纪律块开头，且纪律块只出现一次（正文里再抄一遍 = 又造一个漂移点）。
+
+**刻意没做（留给 S3c）**：提示词**正文**仍住在各节点类（8 个分析师各一个 `prompt(Market)`）。
+S3a 收的是"怎么拼"，正文搬迁跟 `nodes` 拆分一起做；在此之前改措辞仍要动节点类。
 
 ### S1b 第二步：取消的入口（工具 + HTTP）（2026-11-11）
 
@@ -1379,9 +1427,9 @@ MountSource/LSP/workspace/ACP（与股票分析无关）。
   —— 理由见 D15 段：已无不设主的池，收益只是"名字集中"，代价是 40+ 处并发语义搬动。
 - 事件流保留（只在超阈值时删增量）：完成，见"事件流保留"段。
 - **目标结构与迁移方案**：见 `docs/target-structure-2026-11-11.md`（从 agent 的本质推出，
-  不是排期承诺）。S1（`runs`）已完成 → 见 M2；下一步按序：
-  **S1b 取消**（run 的主动停止，要穿透 DAG 线程池）→ **S2 `effects` 抽出** →
-  **S3 `assess` 三分**（`prompts` / `flow` / `nodes`）→ **S4 `judgment`**。
+  不是排期承诺）。S1（`runs`）→ M2、S1b（取消即作废）、S2（`effects` 抽出）均已完成；
+  当前在 **S3 `assess` 三分**：`prompts`（S3a ✅，见上）→ `flow`（S3b）→ `nodes`（S3c）→
+  之后 **S4 `judgment`**。
 
 ### 站点配方界面：列表 / 编辑 / 试抓 / 保存（2026-11-10，✅ 已完成）
 
@@ -2560,7 +2608,7 @@ schema 一改名，**编译器不报**，只有运行期那条 `no such table` �
 | `check-retired.sh` | 退场符号黑名单不得复活（`ChatAgent`、`IntentClassifier`、`ChatMemory`、旧命名空间 `com.jujin.agent.support.*`…）；模块依赖方向（`storage` 不得依赖任何上层、`harness` 主源码不得出现 `assess` 全限定名、`app` 不得依赖 `cli`、`abilities`/`harness` 不得依赖 `web`）；回测编排唯一落点；公开库表只许由 `db/schema/*.sql` 建 | 判据是「行首是否为注释」：块注释续行（`*`）与单行 `/** … */` 能排除，但**代码行尾注释**和**字符串字面量里的全限定名**会被算成"还在用" → 误报；反向依赖用前缀匹配（`import com.jujin.agent.<模块>`），将来出现同前缀的别的包会被误判 |
 | `check-deps.sh` | 内部模块之间：pom 声明的 compile / test 依赖 ↔ 主源码 / 测试源码的实际引用，两个方向都查（用了没声明、声明了没用） | 靠 `jujin-agent-<名>` ↔ `com.jujin.agent.<名>` 对应；**共用包名的模块认不出**（`storage` 与 `data` 都在 `com.jujin.agent.market.*`，所以前者不进 `MODULES`，那条边界交给 Maven 的模块环）；反射/字符串取类名 → 漏报 |
 | `check-cycles.sh` | 全仓任意两个包不得互相 `import`；父子包（`a` 与 `a.b`）不计 | 只认 `import`：**直接用全限定名**（不 import）的互引漏报；嵌套类 `import a.B.C` 会被截成包 `a.B`（幽灵节点），恰好成环时误报；`import static` 不匹配 → 漏报 |
-| `check-packages.sh` | `quant` 包依赖是 DAG；`quant`/`assess` 不得直连 `storage.db`；`data` 契约面（`port`/`model`/`spi`）不得反向依赖 `db`/`adapter`/`web`；**端口化债务零容忍**（`abilities`/`app` 直连 `storage.db` 的文件清单，基线已清空 → 一条都不允许） | 按**文件路径**比对：基线为空时，文件改名/移动到 abilities/app 会被判成「新增直连」→ 误报，需在 `scripts/port-debt.txt` 里登记豁免；`AccountDatabases`/`WriteGate` 两个基础设施句柄不算债务（住在 app 的私有 store 必须用它们开自己的库） |
+| `check-packages.sh` | 七条：①`quant` 包依赖是 DAG；②`quant`/`assess` 不得直连 `storage.db`；③`data` 契约面（`port`/`model`/`spi`）不得反向依赖 `db`/`adapter`/`web`；④**端口化债务零容忍**（`abilities`/`app` 直连 `storage.db` 的文件清单，基线已清空 → 一条都不允许）；⑤长活唯一落点（`full(` 只在 RunService、abilities 不得裸建线程）；⑥runtime 不得依赖 effects；⑦提示词唯一装配点（`PromptRules` 只在 `assess/render`，且 `analyst/debate/manager/render` 各自必须有 `SystemPrompts` 调用点） | 按**文件路径**比对：基线为空时，文件改名/移动到 abilities/app 会被判成「新增直连」→ 误报，需在 `scripts/port-debt.txt` 里登记豁免；`AccountDatabases`/`WriteGate` 两个基础设施句柄不算债务；⑥用 `new Thread(` **字符串**匹配 → 想裸建线程时换个写法（`Thread.ofPlatform()`）就不报，靠代码评审兜；⑦对"提示词"的判定是"用不用 `PromptRules`"，绕过它自己拼一段不带纪律块的 system 字符串查不出来 |
 | `check-unused-deps.sh` | 外部依赖：pom 里声明了、本模块 main+test 一处代码引用都没有 → 红；**没登记的外部依赖也红** | 反射 / SPI（`META-INF/services`）/ JDBC 驱动这类源码里永远没有 `import` 的库会误报 → 在 `scripts/deps-packages.txt` 标 `runtime`；只提供资源、只做注解处理的包同理。口径细节与白名单维护见下文「外部依赖：pom 里声明 ≠ 真在用」 |
 
 **共同的漏报面**：五道守卫全是静态 grep 家族，盲区是同一个——**名字到运行时才解析的东西**。

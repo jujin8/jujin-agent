@@ -1,6 +1,6 @@
 package com.jujin.agent.assess.manager;
 
-import com.jujin.agent.assess.core.PromptRules;
+import com.jujin.agent.assess.render.SystemPrompts;
 import com.jujin.agent.assess.core.AnalystRegistry;
 import com.jujin.agent.assess.core.DiagnosisEvent;
 import com.jujin.agent.assess.contract.ManagerInput;
@@ -357,7 +357,7 @@ public final class ResearchManager {
 
     private String prompt(Market m) {
         String label = MarketLabels.marketLabel(m);
-        return """
+        return SystemPrompts.system("""
         You are an investment research manager covering %s. Your job is to
         synthesize the analyst reports into a rigorous investment thesis.
 
@@ -410,7 +410,7 @@ public final class ResearchManager {
 
         AFTER your tool calls, the FINAL response must be ONLY the JSON object above —
         no prose preamble, no markdown fences.
-        """.formatted(label) + PromptRules.JSON_OUT + PromptRules.limits("llm_thesis <=600 chars");
+        """.formatted(label), "llm_thesis <=600 chars");
     }
 
     /** Re-fetch data for a topic with stricter freshness via DataSession.extend(). */

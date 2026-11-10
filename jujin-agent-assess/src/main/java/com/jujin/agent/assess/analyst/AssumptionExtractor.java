@@ -1,9 +1,7 @@
 package com.jujin.agent.assess.analyst;
 
-import com.jujin.agent.assess.core.PromptRules;
-import com.jujin.agent.assess.core.KEY;
+import com.jujin.agent.assess.render.SystemPrompts;
 import com.jujin.agent.assess.llm.LlmClient;
-import com.jujin.agent.assess.core.NodeOutput;
 import com.jujin.agent.assess.contract.AssumptionsInput;
 import com.jujin.agent.assess.contract.AssumptionsOutput;
 import com.jujin.agent.assess.debate.DebateBullBear;
@@ -62,28 +60,9 @@ public final class AssumptionExtractor {
         }
     }
 
-    /** Build assumption context for injection into Manager / PM context. */
-    public static String buildContext(FlowContext ctx) {
-        String summary = NodeOutput.output(ctx, "assumptions");
-        String assumptions = ctx.<String>getAs(KEY.ASSUMPTIONS);
-        String risks = ctx.<String>getAs(KEY.ASSUMPTION_RISKS);
-
-        if ((summary == null || summary.isBlank())
-            && (assumptions == null || assumptions.isBlank())
-            && (risks == null || risks.isBlank())) return "";
-
-        var sb = new StringBuilder();
-        sb.append("=== 关键假设评估 ===\n");
-        if (summary != null && !summary.isBlank()) sb.append(summary).append("\n\n");
-        if (assumptions != null && !assumptions.isBlank())
-            sb.append("关键假设:\n").append(assumptions).append("\n");
-        if (risks != null && !risks.isBlank())
-            sb.append("假设风险:\n").append(risks).append("\n");
-        return sb.toString();
-    }
 
     /** Shorter fallback prompt — less demanding, higher success rate. */
-    private static final String ASSUMPTION_SHORT_PROMPT = """
+    private static final String ASSUMPTION_SHORT_PROMPT = SystemPrompts.system("""
         Review the analyst reports below. Identify the 2-3 most critical
         implicit assumptions. For each: state the assumption, which report
         makes it, and rate reliability (high/medium/low). Write a 2-sentence
@@ -93,10 +72,10 @@ public final class AssumptionExtractor {
         {"llm_assumption_summary":"<2 sentences in Chinese>","llm_critical_assumptions":[
           {"assumption":"<statement>","source":"<analyst>","reliability":"high|medium|low","impactIfWrong":"critical|significant|minor","howToVerify":"<>"}
         ],"llm_assumption_key_risks":["<>"],"llm_assumption_quality":"rigorous|adequate|superficial"}
-        """ + PromptRules.JSON_OUT
-            + PromptRules.limits("each assumption <=120 chars", "max 5 assumptions");
+        """,
+        "each assumption <=120 chars", "max 5 assumptions");
 
-    private static final String ASSUMPTION_PROMPT = """
+    private static final String ASSUMPTION_PROMPT = SystemPrompts.system("""
         You are a critical thinking coach. Review the 7 analyst reports and
         investment thesis below. Your job is to identify and evaluate ALL
         IMPLICIT ASSUMPTIONS that the analysts are making — things they take
@@ -130,6 +109,6 @@ public final class AssumptionExtractor {
           "llm_assumption_key_risks": ["<risk if critical assumptions are wrong>", ...],
           "llm_assumption_quality": "rigorous|adequate|superficial"
         }
-        """ + PromptRules.JSON_OUT
-            + PromptRules.limits("each assumption <=120 chars", "max 5 assumptions");
+        """,
+        "each assumption <=120 chars", "max 5 assumptions");
 }

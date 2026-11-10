@@ -224,8 +224,35 @@ if [ -f "$debt_list" ]; then
     rm -f "$actual"
 fi
 
+# ── ⑨ 提示词装配的唯一落点（2026-11-11）──────────────────────
+# 收口前：输出纪律块（PromptRules）在 9 个类里各拼一次，其中 7 处把**角色正文放在最前**。
+# DeepSeek/GLM 用 exact-prefix 缓存，正文从第 0 个字符就分叉 → 最长公共前缀 ≈ 0。
+# 分析师节点当年因此只有 1–7% 命中率；debate / observer / manager 一直没人修。
+#
+# 规矩：assess/render 之外不得出现 PromptRules，装配只能经 SystemPrompts.system / .user
+# （前者纪律块在前，后者追加在末尾——两种用法都由这一个类决定）。
+# 反向验证过：在 debate 里写一行 PromptRules.JSON_OUT，脚本立刻红。
+prompt_leaks=$(grep -rn --include='*.java' 'PromptRules' jujin-agent-assess/src/main 2>/dev/null \
+    | grep -v '/assess/render/' | grep -v '/core/PromptRules.java:' \
+    | grep -vE ':[0-9]+: *(\*|//)' || true)
+if [ -n "$prompt_leaks" ]; then
+    echo "❌ 提示词绕开了唯一装配点（应改用 render.SystemPrompts）:"
+    echo "$prompt_leaks" | sed 's/^/   /'
+    fail=1
+fi
+
+# 扫不到东西 = 断言失效：四个会拼提示词的包，每个都必须有装配点
+for pkg in analyst debate manager render; do
+    n=$(grep -rn --include='*.java' -E 'SystemPrompts\.(system|user)\(' \
+        "jujin-agent-assess/src/main/java/com/jujin/agent/assess/$pkg" 2>/dev/null | wc -l | tr -d ' ')
+    if [ "$n" -lt 1 ]; then
+        echo "❌ assess/$pkg 里一处 SystemPrompts 装配点都没有 —— 这条断言已经扫不到东西了"
+        fail=1
+    fi
+done
+
 if [ "$fail" -eq 0 ]; then
     n=$(wc -l < "$tmp" | tr -d ' ')
-    echo "✅ quant 包依赖是 DAG（$n 条跨包依赖，0 环），quant/assess 均不依赖 data.db；storage 契约面无反向依赖，端口化债务未增加"
+    echo "✅ quant 包依赖是 DAG（$n 条跨包依赖，0 环），quant/assess 均不依赖 data.db；storage 契约面无反向依赖，端口化债务未增加；提示词只经 render.SystemPrompts 装配"
 fi
 exit "$fail"

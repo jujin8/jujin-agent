@@ -1,6 +1,6 @@
 package com.jujin.agent.assess.debate;
 
-import com.jujin.agent.assess.core.PromptRules;
+import com.jujin.agent.assess.render.SystemPrompts;
 import com.jujin.agent.assess.store.DiagnosisMemory;
 import com.jujin.agent.assess.core.KEY;
 import com.jujin.agent.assess.llm.LlmClient;
@@ -185,7 +185,7 @@ public final class DebateRisk {
     private static String riskPrompt(String stance, Market m) {
         String label = MarketLabels.marketLabel(m);
         return switch (stance) {
-            case "aggressive" -> """
+            case "aggressive" -> SystemPrompts.system("""
             You are an aggressive risk-taker. Review the trading plan below.
             Argue for a MORE AGGRESSIVE approach -- larger position, earlier entry,
             wider stop loss to avoid being shaken out. Focus on upside potential
@@ -194,8 +194,8 @@ public final class DebateRisk {
             Judge risk THROUGH the philosophy at the top: its 止损容差 and\n            持仓周期 define what counts as actionable risk.\n\n            Output as JSON: {"llm_risk_argument":"<argument in Chinese, <=500 chars, strongest point first>",
             "llm_risk_position":"<higher %%>",
             "llm_risk_confidence":"high|medium|low"}
-            """ + PromptRules.JSON_OUT;
-            case "conservative" -> """
+            """);
+            case "conservative" -> SystemPrompts.system("""
             You are a conservative risk manager. Review the trading plan below.
             Argue for a MORE CAUTIOUS approach -- smaller position, later entry
             (after confirmation), tighter stop loss. Focus on capital preservation
@@ -204,8 +204,8 @@ public final class DebateRisk {
             Judge risk THROUGH the philosophy at the top: its 止损容差 and\n            持仓周期 define what counts as actionable risk.\n\n            Output as JSON: {"llm_risk_argument":"<argument in Chinese, <=500 chars, strongest point first>",
             "llm_risk_position":"<lower %%>",
             "llm_risk_confidence":"high|medium|low"}
-            """ + PromptRules.JSON_OUT;
-            default -> """
+            """);
+            default -> SystemPrompts.system("""
             You are a balanced risk analyst for %s. Review the trading plan below.
             Argue for a NEUTRAL approach -- moderate position, standard entry,
             balanced stop loss. Weigh both upside and downside equally.
@@ -213,7 +213,7 @@ public final class DebateRisk {
             Judge risk THROUGH the philosophy at the top: its 止损容差 and\n            持仓周期 define what counts as actionable risk.\n\n            Output as JSON: {"llm_risk_argument":"<argument in Chinese, <=500 chars, strongest point first>",
             "llm_risk_position":"<moderate %%>",
             "llm_risk_confidence":"high|medium|low"}
-            """ + PromptRules.JSON_OUT.formatted(label);
+            """.formatted(label));
         };
     }
 }

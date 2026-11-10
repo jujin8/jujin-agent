@@ -1,6 +1,7 @@
 package com.jujin.agent.assess.debate;
 
-import com.jujin.agent.assess.core.PromptRules;
+import com.jujin.agent.assess.render.ContextBlocks;
+import com.jujin.agent.assess.render.SystemPrompts;
 import com.jujin.agent.assess.core.AiguFactorSnapshot;
 import com.jujin.agent.assess.core.AiguQuantFactorSource;
 import com.jujin.agent.assess.store.DiagnosisMemory;
@@ -67,7 +68,7 @@ public final class Observer {
         input.append("\n=== 投资论点 (Research Manager) ===\n")
             .append(ctx.<String>getAs(KEY.THESIS)).append("\n\n");
         input.append("=== 中性裁判评估 (Neutral Debate Referee) ===\n");
-        String neutralCtx = DebateNeutral.buildContext(ctx);
+        String neutralCtx = ContextBlocks.neutral(ctx);
         input.append(neutralCtx.isBlank() ? "(无)" : neutralCtx).append("\n\n");
 
         input.append("=== 多空辩论全文 ===\n");
@@ -129,29 +130,10 @@ public final class Observer {
         }
     }
 
-    public static String buildContext(FlowContext ctx) {
-        String summary = NodeOutput.output(ctx, "observer");
-        if (summary == null || summary.isBlank()) return "";
-        var sb = new StringBuilder();
-        sb.append("=== 艾古理论观察员 独立审视 ===\n");
-        String insight = ctx.<String>getAs(KEY.OBSERVER_INSIGHT);
-        if (insight != null && !insight.isBlank()) sb.append("核心发现: ").append(insight).append("\n");
-        String flaws = ctx.<String>getAs(KEY.OBSERVER_FLAWS);
-        if (flaws != null && !flaws.isBlank()) sb.append("量价盲区: ").append(flaws).append("\n");
-        String inversion = ctx.<String>getAs(KEY.OBSERVER_INVERSION);
-        if (inversion != null && !inversion.isBlank()) sb.append("反趋势推演: ").append(inversion).append("\n");
-        String principles = ctx.<String>getAs(KEY.OBSERVER_PRINCIPLES);
-        if (principles != null && !principles.isBlank()) sb.append("路线图阶段: ").append(principles).append("\n");
-        String quality = ctx.<String>getAs(KEY.OBSERVER_QUALITY);
-        if (quality != null) sb.append("确定性等级: ").append(quality).append("\n");
-        String advice = ctx.<String>getAs(KEY.OBSERVER_ADVICE);
-        if (advice != null && !advice.isBlank()) sb.append("给 PM 的艾古忠告: ").append(advice).append("\n");
-        return sb.toString();
-    }
 
     private static String aiguPrompt(Market m) {
         String label = MarketLabels.marketLabel(m);
-        return """
+        return SystemPrompts.system("""
         You are Aigu (艾古), author of "艾古理论" — a brilliant Chinese stock market theorist
         who sees through the noise to the underlying structure of price and volume.
         You are observing the %s market through the lens of your theory.
@@ -179,11 +161,11 @@ public final class Observer {
           "llm_observer_quality": "必然|高概率|赌",
           "llm_observer_advice": "<one sentence of Aigu-style trading advice, in Chinese>"
         }
-        """.formatted(label) + PromptRules.JSON_OUT
+        """.formatted(label),
             // observer 实测 87s（全管线最慢），而产出只是一段"思考质量评估"。
             // 不设上限 = 让最深模型自由发挥，代价直接体现在耗时上。
-            + PromptRules.limits("llm_observer_insight <=260 chars",
-                "llm_observer_flaws <=120 chars", "llm_observer_inversion <=120 chars",
-                "llm_observer_principles <=160 chars", "llm_observer_advice <=80 chars");
+            "llm_observer_insight <=260 chars",
+            "llm_observer_flaws <=120 chars", "llm_observer_inversion <=120 chars",
+            "llm_observer_principles <=160 chars", "llm_observer_advice <=80 chars");
     }
 }

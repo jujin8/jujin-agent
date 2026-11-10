@@ -77,7 +77,7 @@
 | 4 | 工具面切换（full 提交 run、新增 `run_status`） | ✅ |
 | 5 | 两条断言（`full(` 只许在 RunService、不得裸建线程） | ✅ |
 | 6 | 容器级验收（启动改写 + 新 run 跑通 + 工具面接上） | ✅ |
-| **S1b** | **取消**（穿透 DAG 线程池，先做"取消即失败"再精细化） | ⬜ 下一步 |
+| **S1b** | **取消**（先做"取消即失败"，真中断待形态验证后再做） | ✅ 取消即结果作废（契约 + 工具 + HTTP） |
 
 #### S1 可执行清单（垂直切片：只让 `depth=full` 走 run）
 
@@ -232,6 +232,15 @@ cindy 的「三态」是**一次插话（steer）的三种结局**，藏在一�
 
 - **S3a `prompts`**：把 `render.PmPrompt`、`PromptRules`、各分析师系统提示、诊断提示的装配收到一处，
   按**用途**（决策 / 侦察 / 复盘）而不是按节点组织。断言：其它模块不得自己拼 system prompt。
+
+  **落地结果（2026-11-11）**：收口的是**装配**，不是正文 ——
+  `render.SystemPrompts.system(body, caps…)`（纪律块在前）与 `.user(body, caps…)`（追加在末尾，
+  给定向追问/复盘这类单轮用户消息），17 处装配全部改走它；`check-packages.sh` ⑨ 钉住
+  "`assess/render` 之外不得出现 `PromptRules`"，并要求四个会拼提示词的包各自有调用点（扫不到就红）。
+  顺带消掉 `render ↔ analyst`、`render ↔ debate` 两个包级环：`ReportGenerator` 改用
+  `core.AnalystRole`，PM 的用户消息块搬进 `render.ContextBlocks` / `render.DebateSummarizer`。
+  **正文仍住在节点类**（8 个分析师各一个 `prompt(Market)`），跟 S3c `nodes` 拆分一起搬，
+  所以"改措辞不需要动两者"这条验收还没到。
 - **S3b `flow`**：`AnalyseGraph`/`GraphSetup`/`TaskGraphDriver`/`CompletenessGate`/`QualityGuard` 收进 `flow`，
   只依赖"节点接口"（`DagNode`）与 `runtime`。断言：`flow` 不依赖 `nodes`。
 - **S3c `nodes`**：分析师/辩论/PM/反思等节点实现，依赖 `effects`/`world`/`prompts`。

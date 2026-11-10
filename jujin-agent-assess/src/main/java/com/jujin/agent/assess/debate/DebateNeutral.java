@@ -1,6 +1,6 @@
 package com.jujin.agent.assess.debate;
 
-import com.jujin.agent.assess.core.PromptRules;
+import com.jujin.agent.assess.render.SystemPrompts;
 import com.jujin.agent.assess.store.DiagnosisMemory;
 import com.jujin.agent.assess.core.KEY;
 import com.jujin.agent.assess.llm.LlmClient;
@@ -144,64 +144,10 @@ public final class DebateNeutral {
      * Build the neutral-debate assessment text for injection into Plan / PM context.
      * Returns empty string if no neutral assessment was run.
      */
-    public static String buildContext(FlowContext ctx) {
-        String summary = NodeOutput.output(ctx, "neutral_debate");
-        if (summary == null || summary.isBlank()) return "";
-
-        var sb = new StringBuilder();
-        sb.append("=== 中立方辩论裁判评估 ===\n");
-
-        String netTilt = ctx.<String>getAs(KEY.NEUTRAL_NET_TILT);
-        if (netTilt != null) sb.append("净倾向: ").append(netTilt).append("\n");
-
-        String stronger = ctx.<String>getAs(KEY.NEUTRAL_STRONGER_SIDE);
-        if (stronger != null) sb.append("论据更强方: ")
-            .append(stronger)
-            .append("\n");
-
-        String agreement = ctx.<String>getAs(KEY.NEUTRAL_AGREEMENT);
-        if (agreement != null && !agreement.isBlank()) sb.append("双方共识: ")
-            .append(agreement)
-            .append("\n");
-
-        String disagreement = ctx.<String>getAs(
-            KEY.NEUTRAL_DISAGREEMENT
-        );
-        if (disagreement != null && !disagreement.isBlank()) sb.append(
-            "核心分歧: "
-        )
-            .append(disagreement)
-            .append("\n");
-
-        String bullBest = ctx.<String>getAs(KEY.NEUTRAL_BULL_STRONGEST);
-        if (bullBest != null && !bullBest.isBlank()) sb.append("牛方最强论据: ")
-            .append(bullBest)
-            .append("\n");
-
-        String bearBest = ctx.<String>getAs(KEY.NEUTRAL_BEAR_STRONGEST);
-        if (bearBest != null && !bearBest.isBlank()) sb.append("空方最强论据: ")
-            .append(bearBest)
-            .append("\n");
-
-        String blind = ctx.<String>getAs(KEY.NEUTRAL_BLIND_SPOTS);
-        if (blind != null && !blind.isBlank()) sb.append("盲点: ")
-            .append(blind)
-            .append("\n");
-
-        String advice = ctx.<String>getAs(KEY.NEUTRAL_ADVICE);
-        if (advice != null && !advice.isBlank()) sb.append("给PM的建议: ")
-            .append(advice)
-            .append("\n");
-
-        String conf = ctx.<String>getAs(KEY.NEUTRAL_CONFIDENCE);
-        if (conf != null) sb.append("评估置信度: ").append(conf).append("\n");
-
-        return sb.toString();
-    }
 
     private static String neutralPrompt(Market m) {
         String label = MarketLabels.marketLabel(m);
-        return """
+        return SystemPrompts.system("""
         You are a neutral debate referee for %s. You have read ALL rounds of
         the bull_bear debate above. Your job is NOT to debate or pick a side —
         it is to OBJECTIVELY EVALUATE the quality of arguments from both sides.
@@ -240,11 +186,11 @@ public final class DebateNeutral {
           "llm_neutral_confidence": "high|medium|low",
           "llm_neutral_advice": "<一句话给投资经理的建议 in Chinese>"
         }
-        """.formatted(label) + PromptRules.JSON_OUT
-            + PromptRules.limits("llm_neutral_agreement <=120 chars",
-                "llm_neutral_disagreement <=160 chars",
-                "llm_neutral_bull_strongest <=80 chars",
-                "llm_neutral_bear_strongest <=80 chars",
-                "llm_neutral_advice <=80 chars", "llm_neutral_blind_spots <=3 items");
+        """.formatted(label),
+            "llm_neutral_agreement <=120 chars",
+            "llm_neutral_disagreement <=160 chars",
+            "llm_neutral_bull_strongest <=80 chars",
+            "llm_neutral_bear_strongest <=80 chars",
+            "llm_neutral_advice <=80 chars", "llm_neutral_blind_spots <=3 items");
     }
 }

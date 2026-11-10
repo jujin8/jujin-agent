@@ -6,7 +6,7 @@ import com.jujin.agent.assess.core.DiagnosisResult;
 
 import com.jujin.agent.assess.core.DiagnosisResult.AnalystReport;
 import com.jujin.agent.assess.core.DiagnosisResult.Decision;
-import com.jujin.agent.assess.analyst.*;
+import com.jujin.agent.assess.core.AnalystRole;
 
 /**
  * Generates a self-contained HTML report from a DiagnosisResult.
@@ -290,13 +290,13 @@ public final class ReportGenerator {
         case UNDERWEIGHT -> "减持"; case SELL -> "卖出"; }; }
 
     private static String roleLabel(String r) { return switch (r) {
-        case AnalystMarket.ROLE       -> "技术面";
-        case AnalystFundamentals.ROLE -> "基本面";
-        case AnalystSentiment.ROLE    -> "市场情绪";
-        case AnalystNews.ROLE         -> "财经新闻";
-        case AnalystPolicy.ROLE       -> "政策分析";
-        case AnalystLockup.ROLE       -> "解禁监控";
-        case AnalystHotMoney.ROLE     -> "游资追踪";
+        case AnalystRole.MARKET       -> "技术面";
+        case AnalystRole.FUNDAMENTALS -> "基本面";
+        case AnalystRole.SENTIMENT    -> "市场情绪";
+        case AnalystRole.NEWS         -> "财经新闻";
+        case AnalystRole.POLICY       -> "政策分析";
+        case AnalystRole.LOCKUP       -> "解禁监控";
+        case AnalystRole.HOT_MONEY     -> "游资追踪";
         default -> r; }; }
 
     private static String esc(String s) {

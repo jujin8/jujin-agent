@@ -1,9 +1,8 @@
 package com.jujin.agent.assess.analyst;
 
-import com.jujin.agent.assess.core.PromptRules;
+import com.jujin.agent.assess.render.SystemPrompts;
 import com.jujin.agent.assess.core.KEY;
 import com.jujin.agent.assess.llm.LlmClient;
-import com.jujin.agent.assess.core.NodeOutput;
 import com.jujin.agent.assess.contract.CatalystInput;
 import com.jujin.agent.assess.contract.CatalystOutput;
 import com.jujin.agent.assess.debate.DebateBullBear;
@@ -93,21 +92,8 @@ public final class CatalystHunter {
         }
     }
 
-    public static String buildContext(FlowContext ctx) {
-        String s = NodeOutput.output(ctx, "catalyst");
-        if (s == null || s.isBlank()) return "";
-        var sb = new StringBuilder("=== 催化事件分析 ===\n");
-        sb.append(s).append("\n");
-        String events = ctx.<String>getAs(KEY.CATALYST_EVENTS);
-        if (events != null && !events.isBlank()) sb.append(events).append("\n");
-        String watch = ctx.<String>getAs(KEY.CATALYST_NEAR_TERM_WATCH);
-        if (watch != null && !watch.isBlank()) sb.append("近期关注: ")
-            .append(watch)
-            .append("\n");
-        return sb.toString();
-    }
 
-    private static final String CATALYST_PROMPT = """
+    private static final String CATALYST_PROMPT = SystemPrompts.system("""
         You are a catalyst event analyst. Review the 7 analyst reports and
         investment thesis below. Identify ALL potential catalysts — events
         that could trigger significant price moves (positive or negative).
@@ -138,7 +124,7 @@ public final class CatalystHunter {
           ],
           "llm_catalyst_near_term": "<what to watch in the next month, in Chinese>"
         }
-        """ + PromptRules.JSON_OUT
-            + PromptRules.limits("llm_catalyst_summary <=220 chars",
-                "llm_catalyst_identified <=4 items", "llm_catalyst_near_term <=120 chars");
+        """,
+        "llm_catalyst_summary <=220 chars",
+        "llm_catalyst_identified <=4 items", "llm_catalyst_near_term <=120 chars");
 }

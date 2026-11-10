@@ -12,9 +12,7 @@ import com.jujin.agent.assess.llm.LlmClient;
 
 import com.jujin.agent.assess.contract.PlanInput;
 import com.jujin.agent.assess.contract.PlanOutput;
-import com.jujin.agent.assess.debate.DebateNeutral;
-import com.jujin.agent.assess.debate.Observer;
-import com.jujin.agent.assess.analyst.CatalystHunter;
+import com.jujin.agent.assess.render.ContextBlocks;
 import com.jujin.freeway.flow.FlowContext;
 import com.jujin.freeway.flow.Node;
 import com.jujin.freeway.ioc.annotation.Inject;
@@ -43,9 +41,9 @@ public final class PlanMaker {
         var input = new PlanInput(ctx);
         String context = input.styleCtx() + "\n\n"
             + input.buildContext(debateRounds)
-            + "\n=== 中立方裁判 ===\n" + DebateNeutral.buildContext(ctx)
-            + "\n=== 观察员 ===\n" + Observer.buildContext(ctx)
-            + "\n=== 催化事件 ===\n" + CatalystHunter.buildContext(ctx);
+            + "\n=== 中立方裁判 ===\n" + ContextBlocks.neutral(ctx)
+            + "\n=== 观察员 ===\n" + ContextBlocks.observer(ctx)
+            + "\n=== 催化事件 ===\n" + ContextBlocks.catalyst(ctx);
         var result = LlmNodeRunner.call(ctx, "投资计划", deepLlm,
     DiagnosisPrompts.plan(input.market()),
             () -> context,

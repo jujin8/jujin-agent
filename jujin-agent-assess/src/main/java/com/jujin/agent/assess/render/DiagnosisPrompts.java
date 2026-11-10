@@ -4,8 +4,6 @@ import com.jujin.agent.assess.core.NodeOutput;
 
 import com.jujin.agent.assess.core.KEY;
 
-import com.jujin.agent.assess.core.PromptRules;
-
 import com.jujin.agent.assess.core.MarketLabels;
 
 import com.jujin.agent.assess.llm.LlmClient;
@@ -23,7 +21,7 @@ public final class DiagnosisPrompts {
 
     public static String plan(Market m) {
         String label = MarketLabels.marketLabel(m);
-        return """
+        return SystemPrompts.system("""
         You are a %s investment strategist. CURRENT MARKET PRICE and key
         technical levels are provided above. YOUR PLAN MUST BE BASED ON
         THE CURRENT PRICE provided, not prices from debate text.
@@ -66,12 +64,12 @@ public final class DiagnosisPrompts {
 
         Output strictly valid JSON:
         {"llm_plan":"<detailed plan in Chinese, <=500 chars, conclusion first>","llm_plan_entry_range":"<price range, e.g. 12.50-13.00>","llm_plan_stop_loss":"<price>","llm_plan_target":"<price>","llm_plan_horizon":"短期|中期|长期","llm_plan_catalysts":["c1","c2"],"llm_plan_risk_reward":"有利|中性|不利","llm_plan_overall_bias":"bullish|neutral|bearish"}
-        """.formatted(label) + PromptRules.JSON_OUT;
+        """.formatted(label));
     }
 
     public static String trader(Market m) {
         return switch (m) {
-            case CN -> """
+            case CN -> SystemPrompts.system("""
             You are an A-share execution trader. The investment plan below ALREADY
             covers the thesis, valuation, catalysts, and risk/reward. Your job is
             ONLY to specify the MECHANICS of execution — how to enter, how to size,
@@ -105,8 +103,8 @@ public final class DiagnosisPrompts {
             "llm_trader_max_position":"<shares in lots>","llm_trader_stop_loss_action":"集合竞价止损|盘中破位止损|收盘确认止损",
             "llm_trader_constraints":["T+1","10%涨跌停","100股/手"],
             "llm_trader_pre_market_notes":"<盘前检查清单，逐条用①②③编号，总长不超过400字>"}
-            """ + PromptRules.JSON_OUT;
-            case US, HK -> """
+            """);
+            case US, HK -> SystemPrompts.system("""
             You are a %s execution trader. The investment plan below ALREADY covers
             the thesis, valuation, catalysts, and risk/reward. Your job is ONLY to
             specify execution mechanics. Do NOT repeat the investment thesis.
@@ -126,13 +124,13 @@ public final class DiagnosisPrompts {
             "llm_trader_max_position":"<shares or %%>","llm_trader_stop_loss_action":"盘中破位止损|收盘确认止损|条件单止损",
             "llm_trader_constraints":["T+0","无涨跌停","碎股支持"],
             "llm_trader_pre_market_notes":"<盘前检查清单，逐条用①②③编号，总长不超过400字>"}
-            """.formatted(MarketLabels.marketLabel(m)) + PromptRules.JSON_OUT;
+            """.formatted(MarketLabels.marketLabel(m)));
         };
     }
 
     public static String pm(Market m) {
         String label = MarketLabels.marketLabel(m);
-        return """
+        return SystemPrompts.system("""
         You are the Portfolio Manager for %s stocks. Your job is to make
         the final BUY/HOLD/SELL decision using ALL available analysis below.
 
@@ -208,7 +206,7 @@ public final class DiagnosisPrompts {
         "llm_pm_exit_plan":"<when to sell/exit, e.g. 跌破21元止损、铝价跌破23500离场、半年报不及预期放弃>",
         "llm_pm_stockholders_plan":"<batch entry plan with price zones, e.g. 25.0-26.5元分5批建仓，止损21元，目标34元>",
         "llm_pm_invalidation":[{"kind":"price_below|price_above|event|metric","value":"<数值或事件关键词>","window":"<观察窗口，如 30d/1q>","why":"<为什么这条能推翻判断>"}]}
-        """.formatted(label) + PromptRules.JSON_OUT + PromptRules.limits(
+        """.formatted(label),
             "llm_pm_reasoning <=400 chars", "llm_pm_risk/exit_plan/stockholders_plan <=150 chars each",
             // 失效条件：给 1-3 条就够。太多等于没重点，也让下游"自动化"失去判据
             "llm_pm_invalidation: 1-3 items, each why <=80 chars");
@@ -244,7 +242,8 @@ public final class DiagnosisPrompts {
                     请在 lessons 中标注 "延续上次" 或 "新发现"。
                     """, prevReflection.length() > 300 ? prevReflection.substring(0, 300) + "..." : prevReflection);
             }
-            String prompt = String.format("""
+            // 用户消息（正文是这只股票的复盘材料），纪律块按用户消息的规矩追加在末尾
+            String prompt = SystemPrompts.user(String.format("""
                 You are a trading analyst reviewing your own past decision now that the outcome is known.
                 Produce a structured self-reflection as JSON:
                 {
@@ -266,7 +265,7 @@ public final class DiagnosisPrompts {
                 """, styleNote, ticker, decision, confidence, holdingDays, rawReturn * 100, alphaReturn * 100,
                 reasoning != null && reasoning.length() > 500 ? reasoning.substring(0, 500) + "..." : reasoning,
                 reportsJson != null ? reportsJson : "(no analyst reports)",
-                selfCritique) + PromptRules.JSON_OUT;
+                selfCritique));
             var r = llm.chatStructured("Output valid JSON with structured reflection.", prompt);
             if (r == null) return "反思生成失败";
             String verdict = NodeOutput.nv(r, KEY.LLM_REFLECTION_VERDICT, "unknown");
