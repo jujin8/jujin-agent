@@ -29,8 +29,8 @@ public final class AnalystHotMoney extends AnalystPreSearch {
         org.slf4j.LoggerFactory.getLogger(AnalystHotMoney.class);
 
     /** 在线兜底用的客户端（缓存空时现拉当日数据）。 */
-    private final com.jujin.agent.data.FundFlowClient fundFlowClient;
-    private final com.jujin.agent.data.MarginClient marginClient;
+    private final com.jujin.agent.market.client.FundFlowClient fundFlowClient;
+    private final com.jujin.agent.market.client.MarginClient marginClient;
 
     @Inject
     public AnalystHotMoney(LlmClient fastLlm, DiagnosisMemory memory, SearchRouter searchRouter) {
@@ -38,8 +38,8 @@ public final class AnalystHotMoney extends AnalystPreSearch {
     }
 
     public AnalystHotMoney(LlmClient fastLlm, DiagnosisMemory memory, SearchRouter searchRouter,
-                           com.jujin.agent.data.FundFlowClient fundFlowClient,
-                           com.jujin.agent.data.MarginClient marginClient) {
+                           com.jujin.agent.market.client.FundFlowClient fundFlowClient,
+                           com.jujin.agent.market.client.MarginClient marginClient) {
         super(fastLlm, memory, searchRouter);
         this.fundFlowClient = fundFlowClient;
         this.marginClient = marginClient;

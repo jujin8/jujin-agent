@@ -28,10 +28,10 @@ class HotMoneyOnlineFallbackTest {
     /** 两个客户端都不缺时才可能取到内容（这里只断言不炸、且是字符串）。 */
     @Test
     void fallbackReturnsTextWhenClientsPresent() throws Exception {
-        var gw = new com.jujin.agent.data.DefaultHttpGateway(1, 200);
-        var ff = new com.jujin.agent.data.FundFlowClient(gw,
-            new com.jujin.agent.data.EastMoneyRateLimiter(gw, 2000));
-        var mc = new com.jujin.agent.data.MarginClient(gw);
+        var gw = new com.jujin.agent.market.client.DefaultHttpGateway(1, 200);
+        var ff = new com.jujin.agent.market.client.FundFlowClient(gw,
+            new com.jujin.agent.market.client.EastMoneyRateLimiter(gw, 2000));
+        var mc = new com.jujin.agent.market.client.MarginClient(gw);
         var a = new AnalystHotMoney(null, null, null, ff, mc);
         var m = AnalystHotMoney.class.getDeclaredMethod("onlineFallback",
             String.class, boolean.class, boolean.class);
