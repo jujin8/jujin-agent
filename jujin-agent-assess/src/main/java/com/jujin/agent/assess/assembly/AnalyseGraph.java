@@ -1,4 +1,4 @@
-package com.jujin.agent.assess.graph;
+package com.jujin.agent.assess.assembly;
 
 import com.jujin.agent.assess.core.DiagnosisEvent;
 
@@ -53,23 +53,23 @@ public final class AnalyseGraph implements DiagnosisEngine {
     private final InvestStyleProfile investStyle;
     private final DiagnosisMemory memory;
     private final EventBus eventBus;
-    private final GraphSetup graphSetup;
+    private final PipelineAssembly assembly;
     private final ResultAssembler resultAssembler;
     private final FlowEngine engine;
     private final ReflectionEngine reflectionEngine;
 
     public AnalyseGraph(@Inject DiagnosisMemory memory,
                         @Inject EventBus eventBus,
-                        @Inject GraphSetup graphSetup,
+                        @Inject PipelineAssembly assembly,
                         @Inject FlowEngine engine,
                         @Inject ReflectionEngine reflectionEngine,
                         @Inject InvestStyleProfile investStyle) {
         this.memory = memory;
         this.eventBus = eventBus;
-        this.graphSetup = graphSetup;
+        this.assembly = assembly;
         this.engine = engine;
         this.reflectionEngine = reflectionEngine;
-        this.resultAssembler = new ResultAssembler(graphSetup.debateRounds(), graphSetup.riskRounds());
+        this.resultAssembler = new ResultAssembler(assembly.debateRounds(), assembly.riskRounds());
         this.investStyle = investStyle;
     }
 
@@ -105,14 +105,14 @@ public final class AnalyseGraph implements DiagnosisEngine {
         LOG.info("Starting backtest diagnosis for {} ({}) as-of {}", ticker, code, backtestDate);
         DiagnosticContext.set(code, market.name());
         try {
-            graphSetup.ensureReady();
+            assembly.ensureReady();
             FlowContext ctx = FlowContext.of();
             ctx.put(KEY.ACCOUNT_ID, DiagnosisEngine.REPLAY_ACCOUNT);
             ctx.put(KEY.CODE, code); ctx.put(KEY.MARKET, market); ctx.put(KEY.MODE, "full");
             ctx.put(KEY.BACKTEST_DATE, backtestDate);
             ctx.put(KEY.INVEST_STYLE_CTX, investStyle.toContext());
             ctx.put(KEY.INVEST_STYLE_ID, investStyle.id());
-            engine.eval(graphSetup.getGraph(), ctx);
+            engine.eval(assembly.getGraph(), ctx);
             // 与实时路径一致的关键节点失败早退 — 否则 ResultAssembler 用默认值拼出
             // HOLD 半成品，被回测当有效信号计入胜率（调用方 catch 后跳过该日期）
             String nodeErr = firstNodeError(ctx, "pm", "plan", "trader");
@@ -156,7 +156,7 @@ public final class AnalyseGraph implements DiagnosisEngine {
         long t0 = System.currentTimeMillis();
         DiagnosticContext.set(code, market.name());
         try {
-            graphSetup.ensureReady();
+            assembly.ensureReady();
             FlowContext ctx = FlowContext.of();
             // 账户身份在入口写一次，节点内部（归因拦截器 / 账本写入）直接读
             ctx.put(KEY.ACCOUNT_ID, accountId == null || accountId.isBlank()
@@ -180,7 +180,7 @@ public final class AnalyseGraph implements DiagnosisEngine {
             });
 
             try {
-                engine.eval(graphSetup.getGraph(), ctx);
+                engine.eval(assembly.getGraph(), ctx);
             } catch (Exception e) {
                 // 客户端断线中止：静默上抛，不记失败事件（否则误发"诊股失败"通知）、
                 // 不调 listener（已断线，error 事件只会再次触发中止信号）
@@ -219,7 +219,7 @@ public final class AnalyseGraph implements DiagnosisEngine {
             // 保存节点明细缓存（按 策略+mode+日期，命中时前端可重放全部节点过程）
             try {
                 LocalDate bt = ctx.getAs(KEY.BACKTEST_DATE);
-                NodeDetailCache.save(ctx, graphSetup.getGraph(), code, market,
+                NodeDetailCache.save(ctx, assembly.getGraph(), code, market,
                     activeStyle.id(), mode, bt != null ? bt : LocalDate.now());
             } catch (Exception e) {
                 LOG.warn("NodeDetailCache save failed for {}: {}", code, e.getMessage());

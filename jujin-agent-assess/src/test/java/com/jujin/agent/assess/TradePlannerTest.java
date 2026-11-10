@@ -2,7 +2,7 @@ package com.jujin.agent.assess;
 
 import com.jujin.agent.assess.core.NodeOutput;
 
-import com.jujin.agent.assess.graph.CompletenessGate;
+import com.jujin.agent.assess.node.CompletenessGate;
 
 import com.jujin.agent.assess.core.KEY;
 

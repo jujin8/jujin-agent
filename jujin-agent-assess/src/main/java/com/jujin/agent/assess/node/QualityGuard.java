@@ -1,4 +1,4 @@
-package com.jujin.agent.assess.graph;
+package com.jujin.agent.assess.node;
 
 import com.jujin.agent.assess.core.NodeOutput;
 

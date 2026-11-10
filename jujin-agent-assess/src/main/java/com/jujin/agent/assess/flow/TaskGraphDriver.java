@@ -1,4 +1,4 @@
-package com.jujin.agent.assess.graph;
+package com.jujin.agent.assess.flow;
 
 import com.jujin.agent.assess.core.LlmUsageTracker;
 
@@ -19,7 +19,7 @@ import java.util.concurrent.ExecutorService;
  *
  * <p>引擎不再自带 marker 表：任务词汇表封闭（内联 handler /
  * {@code @name} / {@code #graphId}），{@code @name} 解析到哪是 driver 的职责。
- * 表内容由应用组装——辩论/风险轮数随配置变化，由 {@link GraphSetup#ensureReady()}
+ * 表内容由应用组装——辩论/风险轮数随配置变化，由 {@code PipelineAssembly#ensureReady()}
  * 装配——框架引擎加载后保持不可变。虚线程 executor 供 PARALLEL 分支 fan-out。</p>
  */
 public final class TaskGraphDriver implements FlowDriver {
@@ -100,7 +100,7 @@ public final class TaskGraphDriver implements FlowDriver {
             if (handler == null) {
                 throw new IllegalStateException(
                     "no task handler registered for '@" + name + "' — "
-                        + "GraphSetup.ensureReady() must assemble it before the first "
+                        + "the pipeline assembly must register it before the first "
                         + "eval (a debate/risk round count disagreeing with the graph "
                         + "is the usual cause)");
             }

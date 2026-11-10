@@ -1,6 +1,6 @@
 package com.jujin.agent.abilities.diagnosis;
 
-import com.jujin.agent.assess.graph.AnalyseGraph;
+import com.jujin.agent.assess.assembly.AnalyseGraph;
 import com.jujin.agent.assess.core.DiagnosisResult;
 import com.jujin.agent.storage.AccountContext;
 import com.jujin.agent.storage.Market;

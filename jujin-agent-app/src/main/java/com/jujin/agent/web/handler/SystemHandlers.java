@@ -1,6 +1,6 @@
 package com.jujin.agent.web.handler;
 
-import com.jujin.agent.assess.graph.GraphSetup;
+import com.jujin.agent.assess.assembly.PipelineAssembly;
 
 import com.jujin.agent.assess.llm.LlmClient;
 
@@ -90,10 +90,10 @@ public final class SystemHandlers {
     }
 
     public static final class Dag implements RouteHandler {
-        private final GraphSetup graphSetup;
-        public Dag(@Inject GraphSetup graphSetup) { this.graphSetup = graphSetup; }
+        private final PipelineAssembly assembly;
+        public Dag(@Inject PipelineAssembly assembly) { this.assembly = assembly; }
         @Override public void handle(HttpContext ctx) throws Exception {
-            var g = graphSetup.getGraph();
+            var g = assembly.getGraph();
             String puml = g.toPlantUml();
             ctx.setHeader("Content-Type", "text/plain;charset=utf-8");
             ctx.send(200, puml);

@@ -1,7 +1,7 @@
 package com.jujin.agent.analysis;
 
 import com.jujin.agent.assess.node.DiagnosisInterceptor;
-import com.jujin.agent.assess.graph.TaskGraphDriver;
+import com.jujin.agent.assess.flow.TaskGraphDriver;
 import com.jujin.freeway.flow.FlowDriver;
 import com.jujin.freeway.flow.FlowInterceptor;
 import com.jujin.freeway.ioc.Binder;
@@ -27,7 +27,7 @@ final class FlowWiring {
     void bind(Binder b) {
         // 覆盖默认 FlowDriver：虚线程 executor 供 PARALLEL 分支并发
         //（贡献同名 "default" 时 FlowModule warn 后替换）。v3 词汇表封闭，
-        // @name 解析归 driver — TaskGraphDriver 的 handler 表由 GraphSetup
+        // @name 解析归 driver — TaskGraphDriver 的 handler 表由 PipelineAssembly
         // 在首诊前装配，引擎加载后不可变；SSE 拦截器按 v3 要求在 bind 期贡献成链。
         var vtExecutor = Executors.newVirtualThreadPerTaskExecutor();
         this.flowExecutor = vtExecutor;
@@ -39,6 +39,6 @@ final class FlowWiring {
         // 且它与 SSE 监听器无关（DiagnosisInterceptor 在 listener==null 时早退，
         // 批量/回测/定时这些最需要成本数据的路径恰恰没有 listener）
         b.contribute(FlowInterceptor.class)
-            .add(com.jujin.agent.assess.graph.NodeAttributionInterceptor.class);
+            .add(com.jujin.agent.assess.flow.NodeAttributionInterceptor.class);
     }
 }

@@ -243,6 +243,16 @@ cindy 的「三态」是**一次插话（steer）的三种结局**，藏在一�
   所以"改措辞不需要动两者"这条验收还没到。
 - **S3b `flow`**：`AnalyseGraph`/`GraphSetup`/`TaskGraphDriver`/`CompletenessGate`/`QualityGuard` 收进 `flow`，
   只依赖"节点接口"（`DagNode`）与 `runtime`。断言：`flow` 不依赖 `nodes`。
+
+  **落地结果（2026-11-11）**：原 `assess.graph` 撤销，拆成 `flow`（图机：driver + `GraphSource`
+  + 归因拦截器，**只认名字**）与 `assembly`（`PipelineAssembly` + `AnalyseGraph`，唯一认识实现的地方）。
+  **两处与原计划的偏差**，都是照实况判的：
+  1. `CompletenessGate`/`QualityGuard` 归 `node` 而不是 `flow` —— 它们产出 `NodeOutput`、
+     读管线的键契约，是**节点**；放进 `flow` 会让图机重新认识节点，与本节目的相反。
+  2. 反转点不止"flow 不依赖 nodes"：名字表由 `TaskProvider` 提供，分析师从容器
+     `List<Analyst>` 自动展开。所以"加一个分析师"只动接线，"加一个任务"只动 provider，
+     装配器（`PipelineAssembly`）两边都不用改。
+  断言是 `check-packages` ⑩（含"扫不到就红"），反向验证过。
 - **S3c `nodes`**：分析师/辩论/PM/反思等节点实现，依赖 `effects`/`world`/`prompts`。
 
 **验收**：换一张图（JSON）不需要动 `nodes`；加一个分析师不需要动 `flow`；改措辞不需要动两者。

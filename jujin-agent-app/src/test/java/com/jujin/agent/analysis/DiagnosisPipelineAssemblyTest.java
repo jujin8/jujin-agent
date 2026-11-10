@@ -1,7 +1,7 @@
 package com.jujin.agent.analysis;
 
-import com.jujin.agent.assess.graph.TaskGraphDriver;
-import com.jujin.agent.assess.graph.GraphSetup;
+import com.jujin.agent.assess.flow.TaskGraphDriver;
+import com.jujin.agent.assess.assembly.PipelineAssembly;
 import com.jujin.agent.assess.core.InvestStyleProfile;
 import com.jujin.agent.market.wiring.DataModule;
 import com.jujin.agent.session.SessionModule;
@@ -25,7 +25,7 @@ import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 /**
  * 诊股管线装配回归 — 真实容器装配 Data/Analysis/Db/Flow 四模块并跑
- * {@code GraphSetup.ensureReady()}：全部 handler 可解析、PipelineContract 通过、
+ * {@code PipelineAssembly.ensureReady()}：全部 handler 可解析、PipelineContract 通过、
  * FlowDriver 并行覆盖生效、画像/门控/健康服务可解析。
  *
  * <p>SQLite 临时库 + user.home 重定向到 {@code @TempDir}，全程不碰真实数据、
@@ -68,7 +68,7 @@ class DiagnosisPipelineAssemblyTest {
         try (Container c = Freeway.create(
                 new DataModule(), new SessionModule(), new AnalysisModule(), new DbModule(), new FlowModule())) {
             // 装配：handler 表注册 + 图校验 + 契约校验，任一 mismatch 即抛
-            var setup = c.get(GraphSetup.class);
+            var setup = c.get(PipelineAssembly.class);
             assertDoesNotThrow(setup::ensureReady);
             // 40 = 原 39 + degraded_gate（数据不足早停，2026-11-05）
             assertEquals(40, setup.getGraph().nodes().size());

@@ -82,7 +82,7 @@ public final class PipelineContract {
         for (var a : AnalystRegistry.ALL) {
             // 短名 = ROLE 去 "role_" 前缀（"role_market" → "market"）—
             // 修复：旧实现用 "analyst:" + role() 作 key（analyst:role_market），
-            // 与 consumed()/GraphSetup 注册的短名（analyst:market）不一致 →
+            // 与 consumed()/PipelineAssembly 注册的短名（analyst:market）不一致 →
             // nodeContract 查 produced 恒 miss，分析师产出校验整体失效 + 启动 WARN 噪音；
             // 且 "fundamentals".equals(role()) 恒 false，STRUCTURED_FINANCIALS 从未入表。
             String shortName = a.role().startsWith("role_") ? a.role().substring(5) : a.role();
@@ -437,7 +437,7 @@ public final class PipelineContract {
 
     /**
      * 校验每个已注册 @name 的读写 KEY 是否有生产者/消费者。
-     * 在 {@code GraphSetup.ensureReady()} 启动时调用。
+     * 在 {@code PipelineAssembly.ensureReady()} 启动时调用。
      *
      * <p>校验逻辑：
      * <ol>

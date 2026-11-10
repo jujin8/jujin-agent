@@ -1,6 +1,6 @@
 package com.jujin.agent.assess;
 
-import com.jujin.agent.assess.graph.NodeAttributionInterceptor;
+import com.jujin.agent.assess.flow.NodeAttributionInterceptor;
 
 import org.junit.jupiter.api.Test;
 

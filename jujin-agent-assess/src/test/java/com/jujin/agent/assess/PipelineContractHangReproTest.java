@@ -10,12 +10,12 @@ import java.util.concurrent.TimeUnit;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * 复现 PipelineContract.validate() 在 debate:bear_2 上的挂起（FIXME: GraphSetup.ensureReady）。
- * 用 GraphSetup 注册的完整 marker 集驱动 validate，10s 超时防真挂起。
+ * 复现 PipelineContract.validate() 在 debate:bear_2 上的挂起（FIXME: PipelineAssembly.ensureReady）。
+ * 用 PipelineAssembly 注册的完整 marker 集驱动 validate，10s 超时防真挂起。
  */
 class PipelineContractHangReproTest {
 
-    /** 与 GraphSetup.registerMarkers 一致的 marker 全集（DEBATE=3 轮 / RISK=2 轮）。 */
+    /** 与 PipelineAssembly.registerMarkers 一致的 marker 全集（DEBATE=3 轮 / RISK=2 轮）。 */
     static Set<String> activeMarkers() {
         var set = new java.util.HashSet<String>(Set.of(
             "core:collect", "core:quality_gate", "core:assumptions", "core:manager",

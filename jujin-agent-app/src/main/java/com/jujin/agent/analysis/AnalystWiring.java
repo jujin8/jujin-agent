@@ -4,11 +4,17 @@ import com.jujin.agent.assess.engine.DiagnosisReplayService;
 
 import com.jujin.agent.assess.core.SearchRouter;
 
-import com.jujin.agent.assess.graph.GraphSetup;
+import com.jujin.agent.assess.assembly.PipelineAssembly;
+
+import com.jujin.agent.assess.core.TaskProvider;
+
+import com.jujin.agent.assess.flow.GraphSource;
+
+import com.jujin.agent.assess.node.NodeTasks;
 
 import com.jujin.agent.assess.node.ReflectionEngine;
 
-import com.jujin.agent.assess.graph.QualityGuard;
+import com.jujin.agent.assess.node.QualityGuard;
 
 import com.jujin.agent.assess.node.DataAssembler;
 
@@ -20,9 +26,9 @@ import com.jujin.agent.assess.node.PlanMaker;
 
 import com.jujin.agent.assess.engine.DiagnosisEngine;
 
-import com.jujin.agent.assess.graph.AnalyseGraph;
+import com.jujin.agent.assess.assembly.AnalyseGraph;
 
-import com.jujin.agent.assess.graph.CompletenessGate;
+import com.jujin.agent.assess.node.CompletenessGate;
 
 import com.jujin.agent.assess.llm.LlmClientDefault;
 
@@ -83,7 +89,12 @@ final class AnalystWiring {
         b.bind(DataAssembler.class).to(DataAssembler.class);
         b.bind(QualityGuard.class).to(QualityGuard.class);
         b.bind(ReflectionEngine.class).to(ReflectionEngine.class);
-        b.bind(GraphSetup.class).to(GraphSetup.class);
+        b.bind(PipelineAssembly.class).to(PipelineAssembly.class);
+        // 图定义（数据）与任务供给（实现）分开注入：装配器只认接口，
+        // 加节点 = 写一个 TaskProvider 并 contribute，装配器不用改。
+        b.bind(GraphSource.class).to(GraphSource.class);
+        b.bind(NodeTasks.class).to(NodeTasks.class);
+        b.contribute(TaskProvider.class).add(NodeTasks.class);
         b.bind(SearchRouter.class).to(SearchRouter.class);
         b.bind(DiagnosisReplayService.class).to(DiagnosisReplayService.class);
         // LLM client bindings (fast / deep / thinking)

@@ -4,7 +4,7 @@ import com.jujin.agent.assess.core.InvestStyleProfile;
 
 import com.jujin.agent.assess.core.DiagnosisFreshness;
 
-import com.jujin.agent.assess.graph.GraphSetup;
+import com.jujin.agent.assess.assembly.PipelineAssembly;
 
 import com.jujin.agent.assess.engine.DiagnosisEngine;
 
@@ -72,14 +72,14 @@ public final class AnalysisDiagnosisHandlers {
     public static final class ReRun implements RouteHandler {
         private final DiagnosisEngine graph;
         private final DiagnosisStore store;
-        private final GraphSetup graphSetup;
+        private final PipelineAssembly assembly;
         private final DiagnosisFreshness freshness;
         private final com.jujin.agent.account.AccountStore accounts;
         public ReRun(@Inject DiagnosisEngine graph, @Inject DiagnosisStore store,
-                     @Inject GraphSetup graphSetup, @Inject DiagnosisFreshness freshness,
+                     @Inject PipelineAssembly assembly, @Inject DiagnosisFreshness freshness,
                      @Inject com.jujin.agent.account.AccountStore accounts) {
             this.graph = graph; this.store = store;
-            this.graphSetup = graphSetup; this.freshness = freshness;
+            this.assembly = assembly; this.freshness = freshness;
             this.accounts = accounts;
         }
         @Override public void handle(HttpContext ctx) throws Exception {
@@ -93,8 +93,8 @@ public final class AnalysisDiagnosisHandlers {
             var result = "light".equals(mode) ? graph.diagnoseLight(code, market, null, investStyle)
                 : graph.diagnose(code, market, null, investStyle);
             Optional<String> fp = freshness.fingerprint(code, market,
-                InvestStyleProfile.of(investStyle), graphSetup.getDagJson(),
-                graphSetup.debateRounds(), graphSetup.riskRounds(), mode);
+                InvestStyleProfile.of(investStyle), assembly.getDagJson(),
+                assembly.debateRounds(), assembly.riskRounds(), mode);
             store.save(accounts.currentId(), result, market, investStyle, fp.orElse(null));
             ctx.sendJson(200, Map.of("rerun", code, "decision", result.decision().name(),
                 "confidence", result.confidence(), "position", result.position()));

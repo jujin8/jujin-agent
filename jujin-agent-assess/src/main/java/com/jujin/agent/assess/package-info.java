@@ -5,8 +5,10 @@
  *   <tr><th>包</th><th>装什么</th></tr>
  *   <tr><td>{@code assess.core}</td><td>契约与值类型 + 可复用纯逻辑（{@code KEY}、{@code DagNode}、
  *       {@code DiagnosisResult}、{@code AnalystRegistry}、{@code InvestStyleProfile}、{@code MemoryCaliber}）</td></tr>
- *   <tr><td>{@code assess.graph}</td><td>图装配与拦截（{@code AnalyseGraph}、{@code GraphSetup}、
- *       {@code TaskGraphDriver}、{@code CompletenessGate}、{@code QualityGuard}）</td></tr>
+ *   <tr><td>{@code assess.flow}</td><td><b>图机</b>：只认名字，不认识节点（{@code TaskGraphDriver}、
+ *       {@code GraphSource}、{@code NodeAttributionInterceptor}）</td></tr>
+ *   <tr><td>{@code assess.assembly}</td><td><b>装配</b>：把名字与实现对上（{@code PipelineAssembly}）
+ *       与编排（{@code AnalyseGraph}）—— 唯一允许"认识全部节点"的地方</td></tr>
  *   <tr><td>{@code assess.node}</td><td>单个图节点（{@code PlanMaker}、{@code PmDecider}、
  *       {@code TradePlanner}、{@code DataAssembler}、{@code ResultAssembler}…）</td></tr>
  *   <tr><td>{@code assess.engine}</td><td>编排与重放（{@code DiagnosisEngine}、{@code DiagnosisReplayService}）</td></tr>
@@ -38,8 +40,15 @@
  * 所以：子系统叫 assess，动作叫 diagnosis，角色叫 analyst。
  *
  * <h2>依赖方向</h2>
- * <p>{@code graph → node/engine → core}；{@code contract/render/llm/store/debate/manager/profile/runtime}
+ * <p>{@code assembly → flow/node/engine → core}；{@code contract/render/llm/store/debate/manager/profile/runtime}
  * 只向下依赖 core，彼此不互引（由 {@code scripts/check-cycles.sh} 在 {@code mvn verify} 时断言）。
+ *
+ * <p><b>{@code flow} 是不认识节点的</b>：它只处理"图里的 {@code @name} → 执行体"这件事，
+ * 由 {@code check-packages.sh} ⑩ 断言 —— 一旦 {@code flow} 里出现对 {@code node/analyst/debate}
+ * 的 import，图与节点之间就又没有边界了。
+ *
+ * <p><b>{@code assembly} 也不认识具体分析师</b>：分析师来自容器的 {@code List<Analyst>}，
+ * 其余任务来自 {@code List<TaskProvider>}。加一个分析师只动接线，不动装配器。
  *
  * <p><b>纪律</b>：本模块不直连 {@code data.db}（一律走 {@code data.port}，
  * 由 {@code check-packages.sh} 阻断）；不依赖 {@code harness} / {@code web}。

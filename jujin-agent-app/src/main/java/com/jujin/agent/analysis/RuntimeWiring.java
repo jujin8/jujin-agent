@@ -1,6 +1,6 @@
 package com.jujin.agent.analysis;
 
-import com.jujin.agent.assess.graph.GraphSetup;
+import com.jujin.agent.assess.assembly.PipelineAssembly;
 import com.jujin.agent.assess.contract.PipelineContract;
 import com.jujin.agent.scheduler.ScheduleManager;
 import com.jujin.agent.scheduler.ScheduledTasks;
@@ -38,7 +38,7 @@ final class RuntimeWiring {
 
     void bind(Binder b) {
         b.contribute(RuntimeHook.class).add("analysis.graph.warmup", new RuntimeHook() {
-            @Override public void start(Container c) { c.get(GraphSetup.class).ensureReady(); }
+            @Override public void start(Container c) { c.get(PipelineAssembly.class).ensureReady(); }
         });
         // 契约校验模式接配置（ERROR 档不再是无人配置的死代码）
         b.contribute(RuntimeHook.class).add("analysis.contract-mode", new RuntimeHook() {

@@ -10,8 +10,8 @@
 | 项 | 值 |
 |---|---|
 | 模块数 | 15（`runtime / effects / storage / indicators / session / content / ledger / account / market / quant / assess / abilities / harness / app / cli`） |
-| 测试 | **1347 个，`mvn -o -DskipFrontend=true verify` BUILD SUCCESS**（六道构建护栏 + 上下文压缩离线评测 + 启动守卫） |
-| 架构断言 | `scripts/check-retired.sh`（退场符号 + 模块依赖方向）、`scripts/check-deps.sh`（pom 声明 ↔ 实际引用）、`scripts/check-packages.sh`（quant 包依赖 DAG + 端口化债务**零容忍**）、`scripts/check-cycles.sh`（包级互相 import）、`scripts/check-unused-deps.sh`（外部依赖声明了却不用）、`check-packages` ⑦（长活的唯一落点：`full(` 只许在 RunService、abilities 不得裸建线程）、`check-packages` ⑨（提示词装配的唯一落点：`PromptRules` 只许出现在 `assess/render`，四个会拼提示词的包各自必须有 `SystemPrompts` 调用点）——都绑在 `verify`；**各自的误报边界见下文「五道守卫」** |
+| 测试 | **1351 个，`mvn -o -DskipFrontend=true verify` BUILD SUCCESS**（六道构建护栏 + 上下文压缩离线评测 + 启动守卫） |
+| 架构断言 | `scripts/check-retired.sh`（退场符号 + 模块依赖方向）、`scripts/check-deps.sh`（pom 声明 ↔ 实际引用）、`scripts/check-packages.sh`（quant 包依赖 DAG + 端口化债务**零容忍**）、`scripts/check-cycles.sh`（包级互相 import）、`scripts/check-unused-deps.sh`（外部依赖声明了却不用）、`check-packages` ⑦（长活的唯一落点：`full(` 只许在 RunService、abilities 不得裸建线程）、`check-packages` ⑨（提示词装配的唯一落点：`PromptRules` 只许出现在 `assess/render`，四个会拼提示词的包各自必须有 `SystemPrompts` 调用点）、`check-packages` ⑩（图机 `flow` 不得 import 任何节点实现；装配器不得逐个认识分析师）——都绑在 `verify`；**各自的误报边界见下文「五道守卫」** |
 | 端口化债务 | **0** —— `abilities` / `app` 主源码对 `storage.db` 表级实现的 import 为 0；基线文件 `scripts/port-debt.txt` 为空，守卫**零容忍**（不是"只减不增"）。里程碑见「M1」 |
 | 成品 jar | `jujin-agent-app/target/jujin-agent.jar` 16.0 MB；TUI `jujin-agent-cli-0.1.12.jar` 1.7 MB |
 
@@ -34,6 +34,51 @@
 ---
 
 ## 1. 已完成
+
+### S3b：`graph` 撤销 —— 图机不认识节点（2026-11-11）
+
+**问题**：`assess.graph` 一个包同时装了三件事 —— 图机（driver/拦截器）、装配（`GraphSetup`
+构造器逐个注入 20 个节点 + `plannedHandlers()` 里 20 行 `m.put`）、编排（`AnalyseGraph`）。
+于是"加一个分析师"要改三处（类、接线、装配器），"图与节点之间有没有边界"这件事被一张
+手工表抹掉了。
+
+**拆成三层，方向单一**
+
+| 包 | 装什么 | 认识谁 |
+|---|---|---|
+| `assess.flow` | `TaskGraphDriver`（`@name` → 执行体）、`GraphSource`（读 JSON、回答"图引用了哪些名字"）、`NodeAttributionInterceptor` | **只认名字** |
+| `assess.assembly` | `PipelineAssembly`（合并名字表 + 与图交叉校验 + 契约校验 + 一次性注册）、`AnalyseGraph`（跑一次诊断） | 认 `List<Analyst>` 与 `List<TaskProvider>` 两个接口 |
+| `assess.node` | 新增 `NodeTasks implements TaskProvider`（原 `plannedHandlers()` 里非分析师那一半）；`QualityGuard`/`CompletenessGate` 迁入 —— 它们产出 `NodeOutput`，本来就是**节点**，不是图机 | 认识节点（它就是节点） |
+
+`assess.graph` 包撤销。
+
+**两处反转**
+
+- 分析师：装配器不再逐个注入，改为从容器已有的 `List<Analyst>` 展开成 `analyst:<role>`
+  （`role_market` → `market`，这是全管线唯一一次"两种名字"的换算，放在装配器里）。
+  加一个分析师 = 写类 + 接线里 `contribute(Analyst.class)`，装配器不动。
+- 其余节点：`NodeTasks` 声明名字，装配器只认 `TaskProvider` 接口。加一个任务 =
+  写 provider / 扩 `NodeTasks` + `contribute`，装配器不动。
+
+**校验顺序仍是"先验后注册"**（旧顺序失败后会持续死于 "already registered"，把真因永久掩盖）；
+新增两条更早的失败：提供者一个任务都没给、两个提供者撞名 —— 都在装配期抛，不做静默覆盖。
+
+**断言（`check-packages.sh` ⑩）**
+
+- `assess/flow` 不得 import `node/analyst/debate/manager/render/store/engine/assembly`；
+- `assess/assembly` 不得 import 具体分析师类或 `debate`/`manager`（只许 `Analyst` 接口）；
+- 两条都带"扫不到就红"（`flow` 文件数 < 2 即报错）。
+
+反向验证：往 `flow` 里塞一个 `node` import → 红；往装配器塞 `AnalystMarket` → 红；
+把文件数阈值调到 99 → 红；撤掉 → 绿。
+
+**新增测试** `PipelineAssemblyTest`（4 个，无需容器）：缺名字时报错逐条列名、撞名即拒、
+空提供者视为接线错误、`GraphSource.referencedTasks()` 恰好 30 个（换图时这条先变，
+提醒同步装配与文档）。
+
+**验收对照**：换一张图（JSON）→ 不动任何节点代码 ✓；加一个分析师 → 不动装配器 ✓；
+改措辞 → 只动 `render`（S3a）✓。**没做到**的是"加一个分析师不用写接线"——容器没有
+扫描式注册，`contribute` 那一行仍在接线里（这行是显式清单，保留）。
 
 ### S3a：提示词装配的唯一落点（2026-11-11）
 
@@ -1428,8 +1473,8 @@ MountSource/LSP/workspace/ACP（与股票分析无关）。
 - 事件流保留（只在超阈值时删增量）：完成，见"事件流保留"段。
 - **目标结构与迁移方案**：见 `docs/target-structure-2026-11-11.md`（从 agent 的本质推出，
   不是排期承诺）。S1（`runs`）→ M2、S1b（取消即作废）、S2（`effects` 抽出）均已完成；
-  当前在 **S3 `assess` 三分**：`prompts`（S3a ✅，见上）→ `flow`（S3b）→ `nodes`（S3c）→
-  之后 **S4 `judgment`**。
+  当前在 **S3 `assess` 三分**：`prompts`（S3a ✅，见上）→ `flow`（S3b ✅，见上）→
+  `nodes`（S3c，下一步）→ 之后 **S4 `judgment`**。
 
 ### 站点配方界面：列表 / 编辑 / 试抓 / 保存（2026-11-10，✅ 已完成）
 
@@ -1999,11 +2044,13 @@ assess 根包原有 35 个类平铺，与 7 个子包互相引用（父子环）
 | 层 | 包 | 内容 |
 |---|---|---|
 | L0 | `assess.core` | 词汇与纯类型：`KEY`、`DiagnosisResult/Event/Freshness`、`DagNode`/`NodeOutput`、`InvestStyleProfile`、`PromptRules`、`TokenCounter`、`MarketLabels`、`MemoryCaliber`、`SearchRouter`、`DebateConvergence`、`AnalystRegistry`、`AnalystRole`、`NodeLabels`、`DiagnosisPort`、`AiguFactorSnapshot`、`AiguQuantFactorSource`、`ClientDisconnectedException` |
-| L1 | `assess.node` | 管线节点与写作器：`PlanMaker`/`TradePlanner`/`PmDecider`/`ReflectionEngine`/`DataAssembler`/`ResultAssembler`/`LlmNodeRunner`/`DiagnosisInterceptor` |
+| L1 | `assess.node` | 管线节点与写作器：`PlanMaker`/`TradePlanner`/`PmDecider`/`ReflectionEngine`/`DataAssembler`/`ResultAssembler`/`LlmNodeRunner`/`DiagnosisInterceptor`/`QualityGuard`/`CompletenessGate`/`NodeTasks`（后三个 2026-11-11 从 graph 迁入：它们是**节点**，产出 `NodeOutput`，不是图机） |
 | L1 | `assess.engine` | 诊断引擎门面：`DiagnosisEngine`/`DiagnosisPort`(见上)/`DiagnosisReplayService` |
-| L2 | `assess.graph` | DAG 执行：`AnalyseGraph`/`GraphSetup`/`TaskGraphDriver`/`CompletenessGate`/`QualityGuard`/`NodeAttributionInterceptor` |
+| L1 | `assess.flow` | **图机**：`TaskGraphDriver`（`@name` 解析）/`GraphSource`（图是数据）/`NodeAttributionInterceptor` —— **不认识任何节点** |
+| L2 | `assess.assembly` | **装配与编排**：`PipelineAssembly`（名字 ↔ 实现）/`AnalyseGraph`（跑一次诊断）—— 唯一允许认识全部节点的地方 |
 
-依赖只能向下：`graph → node/engine → core`，`contract/render/llm/store/debate` 各自只依赖 core。
+依赖只能向下：`assembly → flow/node/engine → core`，`contract/render/llm/store/debate` 各自只依赖 core。
+（`assess.graph` 这个包 2026-11-11 已撤销：`flow` 只认名字，`assembly` 才认识实现。）
 
 **过程中推翻了自己的一个结论**：上一轮我用"类名在同一文件里出现"做环检测，得出
 "35 个根类里有 18 个是强连通块、必须抽接口才能拆"。把**注释与字符串字面量剔除**后重算，

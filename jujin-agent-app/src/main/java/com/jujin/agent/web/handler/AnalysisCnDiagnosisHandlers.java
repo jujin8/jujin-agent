@@ -6,7 +6,7 @@ import com.jujin.agent.assess.core.InvestStyleProfile;
 
 import com.jujin.agent.assess.core.DiagnosisFreshness;
 
-import com.jujin.agent.assess.graph.GraphSetup;
+import com.jujin.agent.assess.assembly.PipelineAssembly;
 
 import com.jujin.agent.assess.engine.DiagnosisEngine;
 
@@ -149,15 +149,15 @@ public final class AnalysisCnDiagnosisHandlers {
 
     public static final class Diagnose implements RouteHandler {
         private final DiagnosisEngine graph;
-        private final GraphSetup graphSetup;
+        private final PipelineAssembly assembly;
         private final DiagnosisStore store;
         private final DiagnosisFreshness freshness;
         private final com.jujin.agent.account.AccountStore accounts;
-        public Diagnose(@Inject DiagnosisEngine graph, @Inject GraphSetup graphSetup,
+        public Diagnose(@Inject DiagnosisEngine graph, @Inject PipelineAssembly assembly,
                         @Inject DiagnosisStore store,
                         @Inject DiagnosisFreshness freshness,
                         @Inject com.jujin.agent.account.AccountStore accounts) {
-            this.graph = graph; this.graphSetup = graphSetup; this.store = store;
+            this.graph = graph; this.assembly = assembly; this.store = store;
             this.freshness = freshness;
             this.accounts = accounts;
         }
@@ -171,11 +171,11 @@ public final class AnalysisCnDiagnosisHandlers {
             InvestStyleProfile style = InvestStyleProfile.of(investStyle);
 
             // Check cache
-            graphSetup.ensureReady();
-            String dagJson = graphSetup.getDagJson();
+            assembly.ensureReady();
+            String dagJson = assembly.getDagJson();
             if (dagJson != null) {
                 Optional<String> fp = freshness.fingerprint(code, Market.CN, style, dagJson,
-                    graphSetup.debateRounds(), graphSetup.riskRounds(), mode);
+                    assembly.debateRounds(), assembly.riskRounds(), mode);
                 if (fp.isPresent()) {
                     Optional<Map<String, Object>> cached = store.findCached(code, Market.CN, investStyle, fp.get());
                     if (cached.isPresent() && isCompleteCache(cached.get())) {
@@ -188,7 +188,7 @@ public final class AnalysisCnDiagnosisHandlers {
             var result = "light".equals(mode) ? graph.diagnoseLight(code, Market.CN, null, investStyle)
                 : graph.diagnose(code, Market.CN, null, investStyle);
             Optional<String> fp = freshness.fingerprint(code, Market.CN, style,
-                graphSetup.getDagJson(), graphSetup.debateRounds(), graphSetup.riskRounds(), mode);
+                assembly.getDagJson(), assembly.debateRounds(), assembly.riskRounds(), mode);
             store.save(accounts.currentId(), result, Market.CN, investStyle, fp.orElse(null));
             persistReport(result, code, Market.CN, investStyle);
             ctx.sendJson(200, result);
@@ -198,15 +198,15 @@ public final class AnalysisCnDiagnosisHandlers {
 
     public static final class DiagnoseStream implements RouteHandler {
         private final DiagnosisEngine graph;
-        private final GraphSetup graphSetup;
+        private final PipelineAssembly assembly;
         private final DiagnosisStore store;
         private final DiagnosisFreshness freshness;
         private final com.jujin.agent.account.AccountStore accounts;
-        public DiagnoseStream(@Inject DiagnosisEngine graph, @Inject GraphSetup graphSetup,
+        public DiagnoseStream(@Inject DiagnosisEngine graph, @Inject PipelineAssembly assembly,
                               @Inject DiagnosisStore store,
                               @Inject DiagnosisFreshness freshness,
                               @Inject com.jujin.agent.account.AccountStore accounts) {
-            this.graph = graph; this.graphSetup = graphSetup; this.store = store;
+            this.graph = graph; this.assembly = assembly; this.store = store;
             this.freshness = freshness;
             this.accounts = accounts;
         }
@@ -219,12 +219,12 @@ public final class AnalysisCnDiagnosisHandlers {
             String code = AnalysisSerialization.Serialize.decode(pathVar(ctx, "code"));
 
             // ── Check for cached same-day result (before opening SSE) ──
-            graphSetup.ensureReady();
+            assembly.ensureReady();
             InvestStyleProfile style = InvestStyleProfile.of(investStyle);
-            String dagJson = graphSetup.getDagJson();
+            String dagJson = assembly.getDagJson();
             if (dagJson != null) {
                 Optional<String> fp = freshness.fingerprint(code, Market.CN, style, dagJson,
-                    graphSetup.debateRounds(), graphSetup.riskRounds(), mode);
+                    assembly.debateRounds(), assembly.riskRounds(), mode);
                 if (fp.isPresent()) {
                     Optional<Map<String, Object>> cached = store.findCached(
                         code, Market.CN, investStyle, fp.get());
@@ -279,7 +279,7 @@ public final class AnalysisCnDiagnosisHandlers {
                 }
                 // Save with fingerprint for future cache hits
                 Optional<String> fp = freshness.fingerprint(code, Market.CN, style,
-                    graphSetup.getDagJson(), graphSetup.debateRounds(), graphSetup.riskRounds(), mode);
+                    assembly.getDagJson(), assembly.debateRounds(), assembly.riskRounds(), mode);
                 store.save(accounts.currentId(), result, Market.CN, investStyle, fp.orElse(null));
                 persistReport(result, code, Market.CN, investStyle);
             }

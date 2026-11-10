@@ -251,8 +251,44 @@ for pkg in analyst debate manager render; do
     fi
 done
 
+# ── ⑩ 图机不认识节点（2026-11-11）────────────────────────────
+# `flow` 是图机：它只把 JSON 里的 `@name` 解析成执行体。一旦它 import 了某个具体节点，
+# "图与节点之间有没有边界"这件事就又没了 —— 换一张图会连带改代码，加一个节点要动图机。
+#
+# 收口前这张映射表就在 GraphSetup 里（构造器逐个注入 20 个节点 + 20 行 m.put），
+# 而它当时住在 graph 包，和 driver 挨着。现在：名字表由 TaskProvider 提供
+# （node.NodeTasks），装配在 assembly，flow 只剩"解析 + 执行"。
+#
+# 反向验证过：在 flow 里 import 一个 node 类 → 立刻红。
+flow_leaks=$(grep -rn --include='*.java' -E 'import com\.jujin\.agent\.assess\.(node|analyst|debate|manager|render|store|engine|assembly)\.' \
+    jujin-agent-assess/src/main/java/com/jujin/agent/assess/flow 2>/dev/null \
+    | grep -vE ':[0-9]+: *(\*|//)' || true)
+if [ -n "$flow_leaks" ]; then
+    echo "❌ flow 不得认识节点实现（图机只解析 @name，实现由 TaskProvider 提供）:"
+    echo "$flow_leaks" | sed 's/^/   /'
+    fail=1
+fi
+
+# 扫不到东西 = 断言失效
+flow_files=$(find jujin-agent-assess/src/main/java/com/jujin/agent/assess/flow -name '*.java' 2>/dev/null | wc -l | tr -d ' ')
+if [ "$flow_files" -lt 2 ]; then
+    echo "❌ assess/flow 只有 $flow_files 个文件（期望 ≥2）—— 这条断言可能已经扫不到东西了"
+    fail=1
+fi
+
+# 装配器也不得认识具体分析师/节点：加一个分析师应当只动接线。
+# （它允许 import Analyst 接口与 NodeTasks —— 一个是池的契约，一个是名字表的提供者）
+asm_leaks=$(grep -rn --include='*.java' -E 'import com\.jujin\.agent\.assess\.(analyst\.Analyst[A-Z]|debate\.|manager\.)' \
+    jujin-agent-assess/src/main/java/com/jujin/agent/assess/assembly 2>/dev/null \
+    | grep -vE ':[0-9]+: *(\*|//)' || true)
+if [ -n "$asm_leaks" ]; then
+    echo "❌ 装配器不得逐个认识分析师/节点类（它们该经 List<Analyst> / TaskProvider 进来）:"
+    echo "$asm_leaks" | sed 's/^/   /'
+    fail=1
+fi
+
 if [ "$fail" -eq 0 ]; then
     n=$(wc -l < "$tmp" | tr -d ' ')
-    echo "✅ quant 包依赖是 DAG（$n 条跨包依赖，0 环），quant/assess 均不依赖 data.db；storage 契约面无反向依赖，端口化债务未增加；提示词只经 render.SystemPrompts 装配"
+    echo "✅ quant 包依赖是 DAG（$n 条跨包依赖，0 环），quant/assess 均不依赖 data.db；storage 契约面无反向依赖，端口化债务未增加；提示词只经 render.SystemPrompts 装配；图机（flow）不认识节点"
 fi
 exit "$fail"

@@ -1,8 +1,6 @@
-package com.jujin.agent.assess.graph;
+package com.jujin.agent.assess.flow;
 
 import com.jujin.agent.assess.core.NodeLabels;
-
-import com.jujin.agent.assess.node.DiagnosisInterceptor;
 
 import com.jujin.agent.assess.core.KEY;
 
@@ -22,7 +20,7 @@ import java.util.concurrent.ConcurrentHashMap;
 /**
  * 节点归因拦截器 —— 记录**每个 DAG 节点**的耗时与成败。
  *
- * <p><b>为什么单独一个拦截器，而不是塞进 {@link DiagnosisInterceptor}</b>：后者在
+ * <p><b>为什么单独一个拦截器，而不是塞进 {@code DiagnosisInterceptor}</b>：后者在
  * {@code listener == null} 时直接早退（它服务的是 SSE 推送）。而**归因与有没有人订阅
  * 无关** —— 批量诊断、回测回放、定时任务都不带 listener，若把埋点挂在同一个早退之后，
  * 恰恰是这些最需要成本分析的长任务没有数据。
