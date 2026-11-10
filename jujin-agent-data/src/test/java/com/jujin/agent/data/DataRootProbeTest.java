@@ -192,33 +192,38 @@ class DataRootProbeTest {
 
     // ── 私有根 ──────────────────────────────────────────────
 
+    /** 私有根名固定，不随版本改；`.jujin8` 若也躺在那儿，完全无视。 */
     @Test
-    void prefersNewHomeName(@TempDir Path tmp) throws Exception {
+    void homeNameIsFixed(@TempDir Path tmp) throws Exception {
         Path userHome = Files.createDirectories(tmp.resolve("home"));
-        Files.createDirectories(userHome.resolve(".jujin8"));
-        Files.createDirectories(userHome.resolve(".jujin-agent"));       // 两个都在时新的赢
+        Files.createDirectories(userHome.resolve(".jujin8"));              // 撤案的名字，无视
         Path app = Files.createDirectories(tmp.resolve("app"));
 
         var f = probe(Map.of(), userHome, app);
 
-        assertEquals(userHome.resolve(".jujin8"), f.layout().home());
+        assertEquals(userHome.resolve(".jujin-agent"), f.layout().home());
         assertEquals(StorageLayout.HomeSource.DEFAULT_HOME, f.layout().homeSource());
     }
 
-    /** 只有旧目录 → 继续用它，但报改名提示。 */
+    /**
+     * **只有**撤案名、没有规范名 → 拒绝启动。
+     *
+     * <p>旧文档曾建议 `mv ~/.jujin-agent ~/.jujin8`；照做过的机器如果就这样放行，
+     * 会在旁边新建一个空私有根，而账户库还躺在旧名字下 —— "数据明明在，却看不见"。
+     * 程序不替人搬家，只把人拦住说清楚。
+     */
     @Test
-    void adoptsLegacyHomeWithWarning(@TempDir Path tmp) throws Exception {
+    void refusesWhenOnlyRetiredHomeNameExists(@TempDir Path tmp) throws Exception {
         Path userHome = Files.createDirectories(tmp.resolve("home"));
-        Path legacy = Files.createDirectories(userHome.resolve(".jujin-agent"));
+        Files.createDirectories(userHome.resolve(".jujin8"));
         Path app = Files.createDirectories(tmp.resolve("app"));
 
         var f = probe(Map.of(), userHome, app);
 
-        assertEquals(legacy, f.layout().home(), "兼容期不搬数据，继续用旧根");
-        assertEquals(StorageLayout.HomeSource.LEGACY_HOME, f.layout().homeSource());
+        assertTrue(f.fatal(), "得拦住，别对着空私有根重开一套账户");
         assertTrue(f.problems().stream().anyMatch(
-            p -> p.kind() == DataRootProbe.Problem.Kind.HOME_LEGACY_DIR));
-        assertFalse(f.fatal(), "旧目录只提示，不阻止启动");
+            p -> p.kind() == DataRootProbe.Problem.Kind.HOME_RETIRED_DIR));
+        assertTrue(f.describe().contains("mv "), "必须给出改回来的命令");
     }
 
     @Test

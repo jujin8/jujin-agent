@@ -26,14 +26,8 @@ public record StorageLayout(Path home, Path app, Path data,
     public enum HomeSource {
         /** {@code JJ_HOME} 显式指定。 */
         ENV,
-        /** 新默认位置 {@code ~/.jujin8}。 */
-        DEFAULT_HOME,
-        /**
-         * 旧的 {@code ~/.jujin-agent} —— 改名兼容期继续用它，但会报
-         * {@link DataRootProbe.Problem.Kind#HOME_LEGACY_DIR} 提示改名。
-         * <b>不自动搬</b>：私有数据不可丢，目录改名这种事让人来决定。
-         */
-        LEGACY_HOME
+        /** 默认位置 {@code ~/.jujin-agent}（固定，不随版本改名）。 */
+        DEFAULT_HOME
     }
 
     /** 公开数据根的来源。 */

@@ -49,10 +49,17 @@ public final class DataRootProbe {
     /** 当前布局版本。改动数据根内部结构时 +1。 */
     public static final int LAYOUT_VERSION = 1;
 
-    /** 新的私有根目录名。 */
-    public static final String HOME_NAME = ".jujin8";
-    /** 改名前的私有根目录名 —— 兼容期仍可被发现。 */
-    public static final String LEGACY_HOME_NAME = ".jujin-agent";
+    /** 私有根目录名 —— **固定**，不随版本改名（改名会让"备份哪棵树"变成一道追忆题）。 */
+    public static final String HOME_NAME = ".jujin-agent";
+    /**
+     * 曾经计划要改成的名字，**已撤案**。
+     *
+     * <p>这个常量只为一件事存在：{@code ~/.jujin8} 存在而 {@code ~/.jujin-agent} 不存在时**拒绝启动**。
+     * 曾经有个版本在文档里建议用户 `mv ~/.jujin-agent ~/.jujin8`；照做过的机器，
+     * 现在会拿到一个全新的空私有根，而账户库还躺在旧名字里 —— 那是"数据明明在，却看不见"的经典事故。
+     * 程序不替人搬家，只把人拦住说清楚。真要改回来：{@code mv ~/.jujin8 ~/.jujin-agent}。
+     */
+    private static final String RETIRED_HOME_NAME = ".jujin8";
 
     private DataRootProbe() {}
 
@@ -67,8 +74,8 @@ public final class DataRootProbe {
             DATA_ROOT_NOT_WRITABLE,
             /** marker 里的布局版本比当前二进制新 —— 拒绝启动。 */
             LAYOUT_TOO_NEW,
-            /** 用的是旧目录名 {@code ~/.jujin-agent}，建议改名。 */
-            HOME_LEGACY_DIR,
+            /** 发现已撤案的 {@code ~/.jujin8} —— 拒绝启动，避免对着空私有根重开一套账户。 */
+            HOME_RETIRED_DIR,
             /**
              * {@code $APP/data} 是个**空壳**（目录在、没有 marker 也没有库）。
              *
@@ -85,7 +92,8 @@ public final class DataRootProbe {
 
             /** 是否必须中止启动。 */
             public boolean fatal() {
-                return this == DATA_ROOT_NOT_WRITABLE || this == LAYOUT_TOO_NEW;
+                return this == DATA_ROOT_NOT_WRITABLE || this == LAYOUT_TOO_NEW
+                    || this == HOME_RETIRED_DIR;
             }
         }
 
@@ -174,18 +182,18 @@ public final class DataRootProbe {
         if (v != null) return new Resolved<>(Path.of(v).toAbsolutePath().normalize(),
             StorageLayout.HomeSource.ENV);
 
-        Path current = userHome.resolve(HOME_NAME);
-        Path legacy = userHome.resolve(LEGACY_HOME_NAME);
-        if (Files.isDirectory(current)) {
-            return new Resolved<>(current, StorageLayout.HomeSource.DEFAULT_HOME);
+        Path home = userHome.resolve(HOME_NAME);
+        Path retired = userHome.resolve(RETIRED_HOME_NAME);
+        // 只有一个名字。唯一例外是"有人真的按旧文档改过名" —— 那时**拦住**，
+        // 而不是在旁边新建一个空私有根，让他的账户库从此看不见。
+        if (!Files.isDirectory(home) && Files.isDirectory(retired)) {
+            problems.add(new Problem(Problem.Kind.HOME_RETIRED_DIR,
+                "发现 " + retired + "，但私有根固定是 " + home + "（改名方案已撤案）。"
+                    + "现在启动会新建一个空私有根，原来的账户库/配置仍留在旧名字下。"
+                    + "请先改回来： mv " + retired + " " + home
+                    + "（或设 " + ENV_HOME + " 指向它）"));
         }
-        if (Files.isDirectory(legacy)) {
-            problems.add(new Problem(Problem.Kind.HOME_LEGACY_DIR,
-                "私有根仍是旧目录 " + legacy + "，建议改名（不自动搬，私有数据不可丢）："
-                    + " mv " + legacy + " " + current));
-            return new Resolved<>(legacy, StorageLayout.HomeSource.LEGACY_HOME);
-        }
-        return new Resolved<>(current, StorageLayout.HomeSource.DEFAULT_HOME);
+        return new Resolved<>(home, StorageLayout.HomeSource.DEFAULT_HOME);
     }
 
     /**

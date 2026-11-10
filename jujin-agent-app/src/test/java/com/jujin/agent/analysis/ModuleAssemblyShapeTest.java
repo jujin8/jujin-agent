@@ -80,8 +80,7 @@ class ModuleAssemblyShapeTest {
     /** 装配一次（不 start，不占端口）。StoragePaths 已指向真实根时跳过，防污染。 */
     private Container assemble() {
         var realHome = Path.of(originalUserHome);
-        var sharesReal = StoragePaths.root().equals(realHome.resolve(".jujin-agent"))
-            || StoragePaths.root().equals(realHome.resolve(".jujin8"));
+        var sharesReal = StoragePaths.root().equals(realHome.resolve(".jujin-agent"));
         assumeTrue(!sharesReal, "StoragePaths 指到真实私有根，跳过");
         // 必须带上 AppModule：钩子顺序校验要看得见**全量**钩子
         // （data.warmup 声明了 after("app.events")，而 app.events 注册在 AppModule 里）。

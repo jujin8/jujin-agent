@@ -61,8 +61,7 @@ class DiagnosisPipelineAssemblyTest {
         // 若本 JVM 内已有测试先把它定成了**真实**私有根，重定向无效 ——
         // 此时跳过，而不是去操作真实数据。
         var realHome = Path.of(originalUserHome);
-        var sharesReal = StoragePaths.root().equals(realHome.resolve(".jujin-agent"))
-            || StoragePaths.root().equals(realHome.resolve(".jujin8"));
+        var sharesReal = StoragePaths.root().equals(realHome.resolve(".jujin-agent"));
         assumeTrue(!sharesReal,
             "StoragePaths 已解析到真实私有根 " + StoragePaths.root() + "，跳过（防污染真实数据）");
         try (Container c = Freeway.create(
