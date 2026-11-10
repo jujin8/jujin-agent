@@ -74,4 +74,38 @@ class PrecomputedFactorStoreResetTest {
         assertDoesNotThrow(() -> store.upsertTech("600519", d, "{\"RSI\":51.0}"),
             "重置后必须还能写入技术指标");
     }
+
+    /**
+     * 截断必须**过写闸** —— 它曾是唯一绕过写闸的写路径。
+     *
+     * <p>验证方式是行为式的：另一个线程占住写闸，截断就应该被挡住；
+     * 放行后才完成。只断言"实现了某个接口"证明不了这段代码真的进了闸。
+     */
+    @Test
+    void truncateAll_goesThroughWriteGate() throws Exception {
+        open();
+        var gate = WriteGate.shared();
+        var entered = new java.util.concurrent.CountDownLatch(1);
+        var release = new java.util.concurrent.CountDownLatch(1);
+        Thread holder = new Thread(() -> gate.write(() -> {
+            entered.countDown();
+            try { release.await(); } catch (InterruptedException e) { Thread.currentThread().interrupt(); }
+        }));
+        holder.start();
+        assertTrue(entered.await(5, java.util.concurrent.TimeUnit.SECONDS), "占闸线程应进入");
+
+        var pool = java.util.concurrent.Executors.newSingleThreadExecutor();
+        try {
+            var f = pool.submit(store::truncateAll);
+            assertThrows(java.util.concurrent.TimeoutException.class,
+                () -> f.get(200, java.util.concurrent.TimeUnit.MILLISECONDS),
+                "写闸被占时，截断不能完成（否则说明它没进闸）");
+            release.countDown();
+            f.get(10, java.util.concurrent.TimeUnit.SECONDS);   // 放行后应能完成
+        } finally {
+            release.countDown();
+            pool.shutdownNow();
+            holder.join(1000);
+        }
+    }
 }

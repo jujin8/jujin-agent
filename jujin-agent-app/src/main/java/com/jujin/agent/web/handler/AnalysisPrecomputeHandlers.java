@@ -1,7 +1,6 @@
 package com.jujin.agent.web.handler;
 
 import com.jujin.agent.analysis.event.AnalysisEvents;
-import com.jujin.agent.storage.db.PrecomputedFactorStore;
 import com.jujin.agent.quant.precompute.FactorPrecomputeService;
 import com.jujin.agent.quant.factor.PrecomputeGlobals;
 import com.jujin.agent.quant.factor.TechPrecomputeService;
@@ -80,8 +79,8 @@ public final class AnalysisPrecomputeHandlers {
 
     /** POST /api/precompute/reset — 清空所有预计算数据。 */
     public static final class PrecomputeReset implements RouteHandler {
-        private final PrecomputedFactorStore store;
-        public PrecomputeReset(@Inject PrecomputedFactorStore store) { this.store = store; }
+        private final com.jujin.agent.storage.port.FactorMaintenancePort store;
+        public PrecomputeReset(@Inject com.jujin.agent.storage.port.FactorMaintenancePort store) { this.store = store; }
         @Override public void handle(HttpContext ctx) throws Exception {
             store.truncateAll();
             ctx.sendJson(200, Map.of("status", "truncated"));
@@ -171,8 +170,8 @@ public final class AnalysisPrecomputeHandlers {
 
     /** POST /api/precompute/reset/tech — 清空 tech_indicators 表。 */
     public static final class PrecomputeResetTech implements RouteHandler {
-        private final PrecomputedFactorStore store;
-        public PrecomputeResetTech(@Inject PrecomputedFactorStore store) { this.store = store; }
+        private final com.jujin.agent.storage.port.FactorMaintenancePort store;
+        public PrecomputeResetTech(@Inject com.jujin.agent.storage.port.FactorMaintenancePort store) { this.store = store; }
         @Override public void handle(HttpContext ctx) throws Exception {
             store.truncateTech();
             ctx.sendJson(200, Map.of("status", "tech_truncated"));

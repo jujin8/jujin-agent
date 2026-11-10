@@ -68,7 +68,7 @@ import java.util.*;
  *       重采一次脏一次且不报错** —— 由 {@code PublicStoreIdempotencyTest} 钉住</li>
  * </ol>
  */
-public final class PrecomputedFactorStore implements com.jujin.agent.storage.port.FactorStorePort {
+public final class PrecomputedFactorStore implements com.jujin.agent.storage.port.FactorStorePort , com.jujin.agent.storage.port.FactorMaintenancePort {
 
     private static final Logger LOG = LoggerFactory.getLogger(PrecomputedFactorStore.class);
 
@@ -235,9 +235,13 @@ public final class PrecomputedFactorStore implements com.jujin.agent.storage.por
      * <p>旧实现 DROP 后按内联 DDL 重建：那份 DDL 缺 V300 后来加的 {@code caliber} 列，
      * 于是"重置"顺手把表结构降级了。表结构归 {@code db/schema/factor}，这里不碰。
      */
+    @Override
     public void truncateTech() {
-        db.execute("DELETE FROM tech_indicators");
-        LOG.info("Truncated tech_indicators");
+        // 过写闸：清表也是写，别的写路径都在闸内，这里曾是唯一例外
+        WriteGate.shared().write(() -> {
+            db.execute("DELETE FROM tech_indicators");
+            LOG.info("Truncated tech_indicators");
+        });
     }
 
 
@@ -328,10 +332,14 @@ public final class PrecomputedFactorStore implements com.jujin.agent.storage.por
      * {@code POST /api/precompute/reset} 之后，后续所有因子写入都撞
      * "no such table: precomputed_factors" —— 运维动作把库变成了不可用状态。
      */
+    @Override
     public void truncateAll() {
-        db.execute("DELETE FROM precomputed_factors");
-        db.execute("DELETE FROM tech_indicators");
-        LOG.info("Reset all precomputed tables (rows cleared, schema kept)");
+        // 过写闸：这是最危险的一条写路径（一次清两张表），却在 2026-11-10 之前完全绕过了闸
+        WriteGate.shared().write(() -> {
+            db.execute("DELETE FROM precomputed_factors");
+            db.execute("DELETE FROM tech_indicators");
+            LOG.info("Reset all precomputed tables (rows cleared, schema kept)");
+        });
     }
 
     // ═══════════════════════════════════════════════════════════════

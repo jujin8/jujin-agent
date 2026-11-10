@@ -165,6 +165,8 @@ final class MarketWiring {
         b.bind(PrecomputedFactorStore.class).to(PrecomputedFactorStore.class);
         b.bind(com.jujin.agent.storage.port.FactorStorePort.class)
             .to(c -> c.get(PrecomputedFactorStore.class));
+        // 维护端口（清空/重建）与读端口同一个实现，但**形状分开**：删数不该挂在读端口上
+        b.bind(com.jujin.agent.storage.port.FactorMaintenancePort.class).to(c -> c.get(com.jujin.agent.storage.db.PrecomputedFactorStore.class));
         b.bind(CninfoClient.class).to(CninfoClient.class);
         b.bind(InfowayClient.class).to(InfowayClient.class);
         b.bind(TencentFqKLineClient.class).to(TencentFqKLineClient.class);

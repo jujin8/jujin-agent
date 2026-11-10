@@ -10,7 +10,7 @@
 | 项 | 值 |
 |---|---|
 | 模块数 | 14（`runtime / storage / indicators / session / content / ledger / account / market / quant / assess / abilities / harness / app / cli`） |
-| 测试 | **1300 个，`mvn -o -DskipFrontend=true verify` BUILD SUCCESS**（五道构建护栏 + 上下文压缩离线评测 + 启动守卫） |
+| 测试 | **1301 个，`mvn -o -DskipFrontend=true verify` BUILD SUCCESS**（五道构建护栏 + 上下文压缩离线评测 + 启动守卫） |
 | 架构断言 | `scripts/check-retired.sh`（退场符号 + 模块依赖方向）、`scripts/check-deps.sh`（pom 声明 ↔ 实际引用）、`scripts/check-packages.sh`（quant 包依赖 DAG + 端口化债务棘轮）、`scripts/check-cycles.sh`（包级互相 import）、`scripts/check-unused-deps.sh`（外部依赖声明了却不用）——都绑在 `verify`；**各自的误报边界见下文「五道守卫」** |
 | 成品 jar | `jujin-agent-app/target/jujin-agent.jar` 16.0 MB；TUI `jujin-agent-cli-0.1.12.jar` 1.7 MB |
 
@@ -2107,6 +2107,27 @@ agent 只产出候选，采纳与否由人决定 —— 这与上面的实测结
 `websearch.sites`，同 id 覆盖内置、新 id 追加；单条写坏只忽略那一条并 WARN，
 不拖垮整张表（否则改配置就成了全有或全无）。内置的三个站点降级为**起步样例**——
 站点模板是最容易过期的东西，硬编码等于把"下次改版要发版"写进设计。
+
+### P0 端口化：清库路径补上写闸（2026-11-10）
+
+12 条端口化债务的第一批，唯一一条**正确性风险**而非一致性问题：
+
+`POST /api/precompute/reset` 与 `/reset/tech` 直接调 `PrecomputedFactorStore.truncateAll()` /
+`truncateTech()` —— **一次清两张公开库表，而且既绕过端口、也绕过写闸**。
+其余所有写路径都过 `WriteGate`，唯独这条没有；清库能成功这件事本身就是证据。
+
+**改法**（不是"把实现换成端口"那么简单）：
+
+| 动作 | 理由 |
+|---|---|
+| 新增 `FactorMaintenancePort`（`truncateAll`/`truncateTech`） | **不合进读端口** `FactorStorePort`：读端口服务"用因子算分"的人，语义是取数；把删数塞进去等于宣布"每个读者也可能清库" |
+| 实现里两个方法都过 `WriteGate.shared().write(...)` | 清表也是写；此前它是唯一例外 |
+| handler 改吃端口 | HTTP 层只表达"我要重置"，不碰实现 |
+| 加**行为式**测试 | 另一线程占住写闸 → 截断必须被挡住；放行后才完成。只断言"实现了某接口"证明不了代码真进了闸 |
+
+**反向验证**：把 `WriteGate` 包装去掉 → 测试立刻红（`写闸被占时，截断不能完成`）→ 恢复 → 绿。
+
+**债务 12 → 11。**
 
 ### 判据：私有 store 跟消费者走，共享 store 独立成叶子（2026-11-10）
 
