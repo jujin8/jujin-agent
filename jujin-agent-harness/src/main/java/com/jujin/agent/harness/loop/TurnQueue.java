@@ -41,11 +41,11 @@ public final class TurnQueue {
      * 队列的形状是 harness 的事，存储只该知道"一份可以整体替换的快照"。
      */
     @com.jujin.freeway.ioc.annotation.Inject
-    public TurnQueue(com.jujin.agent.data.session.SessionStore store) {
+    public TurnQueue(com.jujin.agent.session.SessionStore store) {
         this(store == null ? null : (accountId, sessionId, items, paused) ->
-            store.saveQueue(accountId, sessionId, new com.jujin.agent.data.session.SessionStore
+            store.saveQueue(accountId, sessionId, new com.jujin.agent.session.SessionStore
                 .SavedQueue(items.stream()
-                    .map(i -> new com.jujin.agent.data.session.SessionStore.QueuedItem(
+                    .map(i -> new com.jujin.agent.session.SessionStore.QueuedItem(
                         i.message(), i.hitl(), i.at(), i.messageWritten()))
                     .toList(), paused)));
     }

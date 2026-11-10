@@ -1,7 +1,7 @@
 package com.jujin.agent.harness.loop;
 
 import com.jujin.agent.storage.AccountContext;
-import com.jujin.agent.data.session.SessionStore;
+import com.jujin.agent.session.SessionStore;
 import com.jujin.agent.harness.ability.AbilityCatalog;
 import com.jujin.agent.harness.loop.TurnExecution;
 import com.jujin.agent.harness.approval.ApprovalGrants;

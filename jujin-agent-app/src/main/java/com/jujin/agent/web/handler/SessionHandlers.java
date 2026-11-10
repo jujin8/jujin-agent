@@ -4,7 +4,7 @@ import static com.jujin.agent.web.support.ApiSupport.badRequest;
 import static com.jujin.agent.web.support.ApiSupport.pathVar;
 import static com.jujin.agent.web.support.ApiSupport.queryParam;
 
-import com.jujin.agent.data.session.SessionStore;
+import com.jujin.agent.session.SessionStore;
 import com.jujin.agent.harness.session.SessionHub;
 import com.jujin.freeway.commons.json.JsonUtils;
 import com.jujin.freeway.http.HttpContext;

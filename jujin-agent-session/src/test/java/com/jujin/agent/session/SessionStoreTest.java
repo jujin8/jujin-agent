@@ -1,4 +1,4 @@
-package com.jujin.agent.data.session;
+package com.jujin.agent.session;
 
 import com.jujin.agent.runtime.event.EventProtocol;
 import org.junit.jupiter.api.Test;

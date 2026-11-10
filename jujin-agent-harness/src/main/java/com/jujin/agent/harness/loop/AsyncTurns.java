@@ -1,6 +1,6 @@
 package com.jujin.agent.harness.loop;
 
-import com.jujin.agent.data.session.SessionStore;
+import com.jujin.agent.session.SessionStore;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 

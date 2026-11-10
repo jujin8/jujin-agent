@@ -1,6 +1,6 @@
 package com.jujin.agent.harness.loop;
 
-import com.jujin.agent.data.session.SessionStore;
+import com.jujin.agent.session.SessionStore;
 import com.jujin.agent.harness.session.SessionHub;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;

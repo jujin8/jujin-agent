@@ -1,4 +1,4 @@
-package com.jujin.agent.data.session;
+package com.jujin.agent.session;
 
 import com.jujin.agent.runtime.core.AgentEvent;
 import com.jujin.agent.runtime.event.EventProtocol;

@@ -4,6 +4,7 @@ import com.jujin.agent.assess.graph.TaskGraphDriver;
 import com.jujin.agent.assess.graph.GraphSetup;
 import com.jujin.agent.assess.core.InvestStyleProfile;
 import com.jujin.agent.data.wiring.DataModule;
+import com.jujin.agent.session.SessionModule;
 import com.jujin.agent.storage.StoragePaths;
 import com.jujin.agent.web.LlmGateFilter;
 import com.jujin.freeway.db.DbModule;
@@ -65,7 +66,7 @@ class DiagnosisPipelineAssemblyTest {
         assumeTrue(!sharesReal,
             "StoragePaths 已解析到真实私有根 " + StoragePaths.home() + "，跳过（防污染真实数据）");
         try (Container c = Freeway.create(
-                new DataModule(), new AnalysisModule(), new DbModule(), new FlowModule())) {
+                new DataModule(), new SessionModule(), new AnalysisModule(), new DbModule(), new FlowModule())) {
             // 装配：handler 表注册 + 图校验 + 契约校验，任一 mismatch 即抛
             var setup = c.get(GraphSetup.class);
             assertDoesNotThrow(setup::ensureReady);

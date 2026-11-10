@@ -1,8 +1,8 @@
 package com.jujin.agent.harness.loop;
 
 import com.jujin.agent.storage.AccountContext;
-import com.jujin.agent.data.session.SessionRecorder;
-import com.jujin.agent.data.session.SessionStore;
+import com.jujin.agent.session.SessionRecorder;
+import com.jujin.agent.session.SessionStore;
 import com.jujin.agent.harness.loop.TurnExecution;
 import com.jujin.agent.harness.session.SessionHub;
 import com.jujin.agent.runtime.core.AgentMessage;

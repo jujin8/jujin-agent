@@ -145,6 +145,7 @@ public final class AgentApp {
             new AppModule(),
             new com.jujin.freeway.db.DbModule(),
             new DataModule(),
+            new com.jujin.agent.session.SessionModule(),
             new AnalysisModule(),
             new com.jujin.agent.web.HttpModule(),
             new FlowModule(),

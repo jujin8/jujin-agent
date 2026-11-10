@@ -64,6 +64,7 @@ class ContainerWiringTest {
                 new AppModule(),
                 new com.jujin.freeway.db.DbModule(),
                 new com.jujin.agent.data.wiring.DataModule(),
+                new com.jujin.agent.session.SessionModule(),
                 new com.jujin.agent.analysis.AnalysisModule(),
                 new com.jujin.agent.web.HttpModule(),
                 new com.jujin.freeway.flow.FlowModule(),

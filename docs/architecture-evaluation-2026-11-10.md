@@ -153,7 +153,7 @@ cli            ← 纯 HTTP
 |---|---|---|---|---|
 | **P0 ✅ 已完成 2026-11-10** | 包名 `com.jujin.agent.data.*` → `com.jujin.agent.storage.*`；模块名 `jujin-agent-data-storage` → `jujin-agent-storage`；把它加回 `check-deps` 的 `MODULES` | 237 个跨模块引用重新可审计；同一包名不再跨两个模块；模块名 = 根包名的规律恢复 | 237 文件包名 + 4 个 pom + 守卫脚本 + 文档 | **低**（与 assess 改名同型，已验证零持久化风险） |
 | **P1 ✅ 已完成 2026-11-10** | `runtime` 分 5 子包（`core`/`tool`/`context`/`event`/`loop`，`ToolSpec` 与 `ToolCallAccumulator` 的落位见 refactor-state）；`harness.loop.AgentTurn` → `TurnExecution` | 32 类平铺 → 4 层；消歧 | 32 文件 + 引用 | 低 |
-| **P2** | 切出 `session` | `harness` 不再为会话依赖整个采集层（13 处 → 1 个模块） | 27 文件 + IoC 装配 | 中 |
+| **P2 ✅ 已完成 2026-11-10** | 切出 `session`（`jujin-agent-session`，自带 `SessionModule`） | `harness` 编译路径里的 `data` 降为 test scope；`data` 不再依赖 `runtime` | 27 文件 + IoC 装配 | 中 |
 | **P3** | 切出 `documents`，并给 `abilities` 定义文档端口 | 工具机制与工具同层；去掉能力包对宿主实现的直连 | 11 文件 + 1 端口 | 中 |
 | **P4** | 切出 `numeric` | `quant`/`assess` 不再为纯函数依赖采集层 | 4 文件 + 引用 | 低 |
 | **P5** | `data` → `market` 收尾改名 | 名字说清它是什么 | 121 文件 | 低 |

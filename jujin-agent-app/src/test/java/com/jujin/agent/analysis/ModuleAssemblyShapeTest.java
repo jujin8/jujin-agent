@@ -1,6 +1,7 @@
 package com.jujin.agent.analysis;
 
 import com.jujin.agent.data.wiring.DataModule;
+import com.jujin.agent.session.SessionModule;
 import com.jujin.agent.storage.StoragePaths;
 import com.jujin.agent.data.spi.SourceAdapter;
 import com.jujin.freeway.db.DbModule;
@@ -86,7 +87,7 @@ class ModuleAssemblyShapeTest {
         // （data.warmup 声明了 after("app.events")，而 app.events 注册在 AppModule 里）。
         // 少装一个模块时 validateOrdering 会把"模块没装"报成"id 拼错"。
         return Freeway.create(new com.jujin.agent.app.AppModule(),
-            new DbModule(), new DataModule(), new AnalysisModule(), new FlowModule());
+            new DbModule(), new DataModule(), new SessionModule(), new AnalysisModule(), new FlowModule());
     }
 
     /**

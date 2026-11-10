@@ -1,4 +1,4 @@
-package com.jujin.agent.data.session;
+package com.jujin.agent.session;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;

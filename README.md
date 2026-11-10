@@ -3,12 +3,13 @@
 A 股 AI 量化 Agent 平台：行情数据采集 → 53 因子 × 5 策略评分 → 回测引擎 → LLM 诊断引擎 → 前端面板。
 基于自研 [Freeway](https://github.com/dzb/freeway) 框架（IoC/HTTP/Boot）开发，JDK 25+。
 
-## 模块结构（9 个 Maven 模块）
+## 模块结构（10 个 Maven 模块）
 
 | 模块 | 职责 |
 |---|---|
 | `jujin-agent-runtime` | 与框架无关的循环原语，分五层：`core`（值类型与模型契约）/ `tool`（工具协议）/ `context`（上下文压缩）/ `event`（事件与流解析）/ `loop`（`AgentLoop`） |
 | `jujin-agent-storage` | 表结构 / 迁移 / 读写 / 三个根 —— **唯一碰 SQLite 的模块**（`com.jujin.agent.storage.*`，不依赖任何内部模块） |
+| `jujin-agent-session` | 会话事件流：seq 续接、三态、按账户分区落盘（只依赖 runtime + storage） |
 | `jujin-agent-data` | 数据域：行情获取与维护（SPI 适配器、直连客户端、衍生计算、采集编排、幂等写入） |
 | `jujin-agent-quant` | 回测域：选股 / 评分（五策略 momentum·value·garp·aigu·pullback）、回测引擎 |
 | `jujin-agent-assess` | 诊断域：LLM 诊断引擎（40 节点 DAG、7 分析师、多轮辩论、记忆 / 反思、置信度校准） |
@@ -17,7 +18,7 @@ A 股 AI 量化 Agent 平台：行情数据采集 → 53 因子 × 5 策略评�
 | `jujin-agent-app` | 应用壳：装配入口 + 统一 HTTP 层（`web/HttpModule`）+ 聊天 / 画像 / 调度 |
 | `jujin-agent-cli` | picocli CLI + TUI（纯 JDK HttpClient 访问后端） |
 
-依赖链：`runtime / storage → data → quant / assess → abilities → harness → app(umbrella)`；`cli` 只经 HTTP 访问后端。
+依赖链：`runtime / storage → session / data → quant / assess → abilities → harness → app(umbrella)`；`cli` 只经 HTTP 访问后端。
 
 ## 存储
 

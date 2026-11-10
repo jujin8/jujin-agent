@@ -108,9 +108,7 @@ final class StorageWiring {
             .to(c -> c.get(com.jujin.agent.storage.db.MarketDailyStore.class));
         b.bind(AdjFactorStore.class).to(AdjFactorStore.class);
         b.bind(com.jujin.agent.storage.port.AdjFactorPort.class).to(c -> c.get(AdjFactorStore.class));
-        // 会话事件流 + 三态（exists/visible/live）
-        b.bind(com.jujin.agent.data.session.SessionStore.class)
-            .to(com.jujin.agent.data.session.SessionStore.class);
+        // 会话事件流已切到独立模块 jujin-agent-session（SessionModule），data 不再认识它
         // 归因埋点：node_attribution / decision_ledger（DAG 拦截器与诊断落库写）
         b.bind(com.jujin.agent.storage.db.AttributionStore.class)
             .to(com.jujin.agent.storage.db.AttributionStore.class);

@@ -2,7 +2,7 @@ package com.jujin.agent.web.handler;
 
 import static com.jujin.agent.web.support.ApiSupport.badRequest;
 
-import com.jujin.agent.data.session.SessionStore;
+import com.jujin.agent.session.SessionStore;
 import com.jujin.freeway.commons.json.JsonUtils;
 import com.jujin.agent.web.support.ApiSupport;
 import com.jujin.freeway.http.HttpContext;
@@ -39,7 +39,7 @@ public final class ChatHandlers {
             String message = ApiSupport.strField(body.get("message"), "message");
             if (message == null || message.isBlank()) throw badRequest("缺少 message");
 
-            String sessionId = com.jujin.agent.data.session.Sessions.main();
+            String sessionId = com.jujin.agent.session.Sessions.main();
             // 装配（策略/消息记录/失败判定）全在 TurnFactory —— 同步与异步只有执行方式不同
             var outcome = turns.runInteractive(accounts.current(), sessionId, message,
                 Boolean.TRUE.equals(body.get("hitl")));
@@ -93,7 +93,7 @@ public final class ChatHandlers {
             String message = ApiSupport.strField(body.get("message"), "message");
             if (message == null || message.isBlank()) throw badRequest("缺少 message");
 
-            String sessionId = com.jujin.agent.data.session.Sessions.main();
+            String sessionId = com.jujin.agent.session.Sessions.main();
             var accepted = turns.submitInteractive(accounts.current(), sessionId, message,
                 Boolean.TRUE.equals(body.get("hitl")));
 
@@ -196,7 +196,7 @@ public final class ChatHandlers {
             String userId = accounts.currentId();
             String sessionId = ApiSupport.strField(ctx.queryParam("sessionId").orElse(null), "sessionId");
             if (sessionId == null || sessionId.isBlank()) {
-                sessionId = com.jujin.agent.data.session.Sessions.main();
+                sessionId = com.jujin.agent.session.Sessions.main();
             }
             if (!sessions.exists(userId, sessionId)) {
                 ctx.sendJson(404, Map.of(

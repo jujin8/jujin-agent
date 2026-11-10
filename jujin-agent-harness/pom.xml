@@ -21,8 +21,10 @@
             <version>${project.version}</version></dependency>
         <dependency><groupId>com.jujin8.freeway</groupId><artifactId>jujin-agent-storage</artifactId>
             <version>${project.version}</version></dependency>
-        <dependency><groupId>com.jujin8.freeway</groupId><artifactId>jujin-agent-data</artifactId>
+        <dependency><groupId>com.jujin8.freeway</groupId><artifactId>jujin-agent-session</artifactId>
             <version>${project.version}</version></dependency>
+        <dependency><groupId>com.jujin8.freeway</groupId><artifactId>jujin-agent-data</artifactId>
+            <version>${project.version}</version><scope>test</scope></dependency>
         <!-- 只有测试用（AbilityHierarchyTest 造 DiagnosisPort 替身）。
              主源码曾经把 AgentModel 强转成 analyst 的 LlmAgentModel 来开流式增量 ——
              外壳层认识领域实现的那处渗漏已在 2026-11-10 修掉（withDelta 提升到 AgentModel 端口），

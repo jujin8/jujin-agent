@@ -9,7 +9,7 @@
 
 | 项 | 值 |
 |---|---|
-| 模块数 | 9（`runtime / storage / data / quant / assess / abilities / harness / app / cli`） |
+| 模块数 | 10（`runtime / storage / session / data / quant / assess / abilities / harness / app / cli`） |
 | 测试 | **1271 个，`mvn -o -DskipFrontend=true verify` BUILD SUCCESS**（五道构建护栏 + 上下文压缩离线评测 + 启动守卫） |
 | 架构断言 | `scripts/check-retired.sh`（退场符号 + 模块依赖方向）、`scripts/check-deps.sh`（pom 声明 ↔ 实际引用）、`scripts/check-packages.sh`（quant 包依赖 DAG + 端口化债务棘轮）、`scripts/check-cycles.sh`（包级互相 import）、`scripts/check-unused-deps.sh`（外部依赖声明了却不用）——都绑在 `verify`；**各自的误报边界见下文「五道守卫」** |
 | 成品 jar | `jujin-agent-app/target/jujin-agent.jar` 16.0 MB；TUI `jujin-agent-cli-0.1.12.jar` 1.7 MB |
@@ -1801,6 +1801,38 @@ test 作用域）、5 个 pom、4 个守卫脚本、`bin/backend.sh`、5 个文�
 **过程中踩到并修正的一处**：批量改名时 `\bAgentTurn\b` 把 `com.jujin.agent.runtime.core.AgentTurn`
 的尾段也换成了 `TurnExecution`，导致 harness 测试报"程序包 runtime.core 里没有 TurnExecution"。
 教训：**同名类重命名不能用纯词边界替换**，FQN 里的类名段也是"词"。已还原并全量验证。
+
+**验证**：`mvn -o -DskipFrontend=true clean verify` BUILD SUCCESS，1271 个测试不增不减，五道守卫全绿。
+
+### P2 落地：切出 session（2026-11-10）
+
+评估文档 §3 的第一刀：`data` 里三块与行情无关的东西中，**会话事件流**是唯一被 `harness`
+大量使用的那块（23 个文件），也是让"一轮对话骨架"依赖整个采集层的直接原因。
+
+**切出来的模块**：`jujin-agent-session` ↔ `com.jujin.agent.session`
+（`SessionStore` / `SessionRecorder` / `Sessions` + 6 个测试），依赖 `runtime + storage`。
+自己带 `SessionModule` 管绑定 —— 一个模块不能自己装配，就还不是模块。
+
+**可测的收益**（依赖矩阵实测）：
+
+| 模块 | 切之前 | 切之后 |
+|---|---|---|
+| `harness` 编译路径 | `runtime, data, storage` | `runtime, storage, session`（`data` 降到 **test** scope） |
+| `data` | `storage, runtime` | `storage`（会话迁走后再无 runtime 用途） |
+| `session` | — | `runtime, storage` |
+
+`harness` 主源码对 `data` 的 13 处引用，全是为了写会话事件；现在它连 `data` 都不用见了。
+
+**两个护栏自己抓出来的问题**（都不是我发现的）：
+
+1. `check-unused-deps` 报 `session` 声明了 junit 却没用 —— 因为测试还在 `data` 里。
+   顺着这条提示把 6 个会话测试搬过来，`data` 从此不持有它们。
+2. `check-deps` 报 `data` 声明了 `runtime` 但主/测试都不再引用 —— 会话是它唯一的 runtime 用途。
+   摘掉后 `data` 变成只依赖 `storage` 的干净叶子。
+
+**装配**：`SessionModule` 加进 `FreewayApp.create(...)`；两个手工装配的测试
+（`ModuleAssemblyShapeTest`、`DiagnosisPipelineAssemblyTest`）同步补上 —— 少了它，
+`SessionHub` 会因 `MissingBindingException` 起不来，`ContainerWiringTest` 之外没人会告诉你。
 
 **验证**：`mvn -o -DskipFrontend=true clean verify` BUILD SUCCESS，1271 个测试不增不减，五道守卫全绿。
 
