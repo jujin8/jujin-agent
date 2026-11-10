@@ -9,7 +9,7 @@
 
 | 项 | 值 |
 |---|---|
-| 模块数 | 11（`runtime / storage / indicators / session / data / quant / assess / abilities / harness / app / cli`） |
+| 模块数 | 12（`runtime / storage / indicators / session / content / data / quant / assess / abilities / harness / app / cli`） |
 | 测试 | **1271 个，`mvn -o -DskipFrontend=true verify` BUILD SUCCESS**（五道构建护栏 + 上下文压缩离线评测 + 启动守卫） |
 | 架构断言 | `scripts/check-retired.sh`（退场符号 + 模块依赖方向）、`scripts/check-deps.sh`（pom 声明 ↔ 实际引用）、`scripts/check-packages.sh`（quant 包依赖 DAG + 端口化债务棘轮）、`scripts/check-cycles.sh`（包级互相 import）、`scripts/check-unused-deps.sh`（外部依赖声明了却不用）——都绑在 `verify`；**各自的误报边界见下文「五道守卫」** |
 | 成品 jar | `jujin-agent-app/target/jujin-agent.jar` 16.0 MB；TUI `jujin-agent-cli-0.1.12.jar` 1.7 MB |
@@ -1853,6 +1853,50 @@ test 作用域）、5 个 pom、4 个守卫脚本、`bin/backend.sh`、5 个文�
 所以这一步**没有**去掉那条边。它买到的是两件别的事：
 ① 指标数值的改动不再混在 18.6k 行的采集模块里；
 ② 指标成为 `data` / `quant` / `assess` 三者共享的**叶子**，不再由最上层的消费者之一提供。
+
+**验证**：`mvn -o -DskipFrontend=true clean verify` BUILD SUCCESS，1271 个测试不增不减，五道守卫全绿。
+
+### P3 落地：切出 content（2026-11-10）
+
+`data.web` 的 9 个类（1,355 行）与行情无关：一半是**抓取**（`WebFetcher` 含 SSRF 防护），
+一半是**文档与报告存档**（`DocumentStore`/`InboxStore`/`ReportStore`/`DocSearchStore`）。
+现在独立成 `jujin-agent-content` ↔ `com.jujin.agent.content`，只依赖 `storage`。
+
+**命名用 `content` 而不是 `documents`**：`documents` 只承认了后一半，`WebFetcher`/`SsrfGuard`
+是抓取不是文档。`content` 一句话说得清职责——**把外部内容取进来、存起来、能搜**。
+
+包按"取"与"理"分两层（不是三层，避免过度切分）：
+
+| 包 | 内容 |
+|---|---|
+| `content.fetch` | `WebFetcher`（HTTP + 超时/大小限制）、`SsrfGuard` |
+| `content.docs` | 文档处理与存档：`DocumentExtractor`/`PdfTextExtractor`/`MarkdownHtml`/`Charsets` + 四个 store |
+
+**中途踩到并修正的一处方向错误**：`DocumentExtractor` 用 `WebFetcher.detectCharset` 解码字节，
+于是文档抽取依赖网络抓取。把字符集判定抽成 `content.docs.Charsets`（字节→文本属于文本处理），
+`WebFetcher` 反过来调它 —— 方向变成 `fetch → docs`，符合"网络依赖文本处理，而不是反过来"。
+
+**顺手清掉的跨模块漏子**：`InboxAndExtractorTest` 原来 `new AccountStore(homeDir)` 建账户
+（`data.account`）。content 不该为此依赖 data，测试改用纯路径断言。
+
+**依赖矩阵的实测变化**：
+
+| 模块 | 变化 |
+|---|---|
+| `data` | 少了 `web` 包；`jsoup` 依赖随 `MarkdownHtml` 迁走（`check-unused-deps` 抓到的） |
+| `abilities` | `→ content`（原来是 `→ data` 拿这几个实现） |
+| `harness` | `→ content(test)`（两个能力层级测试用），`data` 仍是 test |
+| `content` | 只依赖 `storage` |
+
+**端口这一步：按测量推迟，不按原计划硬做。** 评估里说"给 abilities 定义文档端口"，
+但实测要抽的话得搬/复制 6 个 record（`WebFetcher.Result`、`DocSearchStore.Hit/Result`、
+`InboxStore.Item`、`DocumentStore.SourceRef`、`ReportStore` 的返回值），而**实现只有一个**。
+这正是我们自己写下的判据——"不要在只有一处消费者时提前抽端口"。
+**触发条件写在这里**：出现第二个实现（外部搜索 provider、远程抓取服务、或需要在
+能力测试里替换成替身且构造真 store 代价过大）时，再抽两个端口：
+`WebFetchPort`（取一个 URL）与 `DocumentLibraryPort`（读/写/搜/列），**端口定义放在 abilities**
+（消费者定义接口），`content` 提供实现，`app` 注入。放在 `runtime` 是错的——那里是循环原语，
+不认识领域。
 
 **验证**：`mvn -o -DskipFrontend=true clean verify` BUILD SUCCESS，1271 个测试不增不减，五道守卫全绿。
 

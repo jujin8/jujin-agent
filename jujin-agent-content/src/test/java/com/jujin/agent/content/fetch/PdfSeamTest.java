@@ -1,4 +1,4 @@
-package com.jujin.agent.data.web;
+package com.jujin.agent.content.docs;
 
 import org.junit.jupiter.api.Test;
 

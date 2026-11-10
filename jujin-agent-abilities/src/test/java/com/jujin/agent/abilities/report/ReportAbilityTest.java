@@ -1,7 +1,7 @@
 package com.jujin.agent.abilities.report;
 
-import com.jujin.agent.data.web.DocumentStore;
-import com.jujin.agent.data.web.ReportStore;
+import com.jujin.agent.content.docs.DocumentStore;
+import com.jujin.agent.content.docs.ReportStore;
 import com.jujin.agent.runtime.tool.ToolRegistry;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -89,7 +89,7 @@ class ReportAbilityTest {
 
         assertTrue(out.contains("已进检索：是"), out);
 
-        var search = new com.jujin.agent.data.web.DocSearchStore(docs);
+        var search = new com.jujin.agent.content.docs.DocSearchStore(docs);
         var hits = search.search("硅料", 5, null, null,
             java.util.Set.of(DocumentStore.Kind.ARTIFACT));
         assertEquals(1, hits.hits().size(), "存档的报告应能被 doc_search 搜到");

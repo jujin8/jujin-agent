@@ -123,9 +123,9 @@ import com.jujin.agent.data.session.SessionStore;  // data
 **cindy**：平台与能力包分离 —— 能力包声明工具与数据需求，**通过 host 提供的服务（fs/fetch/agent）
 工作，不直接依赖 host 实现**。
 
-→ 我们：`abilities` 是能力包层。现在它直接依赖 `data.web` 的实现类，
-等于能力包直接拿宿主内部机制，**应反转成端口**：`abilities` 依赖 `runtime` 定义的
-`WebFetchPort`/`DocumentPort`（或 platform 层），由 `app` 注入实现。
+→ 我们：`abilities` 是能力包层，现已不再从 `data` 取抓取/文档实现，改为依赖叶子模块 `content`。
+若将来要反转成端口，**端口应定义在 `abilities`（消费者定义接口）**，不经 `runtime`——
+那里是循环原语，不认识领域。当前推迟的理由见 `refactor-state.md` 的 P3 段。
 这正是 `harness` 已在做的（弱依赖工具），只是 `abilities`→平台服务这一侧还没做。
 
 ## 7. 目标架构
@@ -154,7 +154,7 @@ cli            ← 纯 HTTP
 | **P0 ✅ 已完成 2026-11-10** | 包名 `com.jujin.agent.data.*` → `com.jujin.agent.storage.*`；模块名 `jujin-agent-data-storage` → `jujin-agent-storage`；把它加回 `check-deps` 的 `MODULES` | 237 个跨模块引用重新可审计；同一包名不再跨两个模块；模块名 = 根包名的规律恢复 | 237 文件包名 + 4 个 pom + 守卫脚本 + 文档 | **低**（与 assess 改名同型，已验证零持久化风险） |
 | **P1 ✅ 已完成 2026-11-10** | `runtime` 分 5 子包（`core`/`tool`/`context`/`event`/`loop`，`ToolSpec` 与 `ToolCallAccumulator` 的落位见 refactor-state）；`harness.loop.AgentTurn` → `TurnExecution` | 32 类平铺 → 4 层；消歧 | 32 文件 + 引用 | 低 |
 | **P2 ✅ 已完成 2026-11-10** | 切出 `session`（`jujin-agent-session`，自带 `SessionModule`） | `harness` 编译路径里的 `data` 降为 test scope；`data` 不再依赖 `runtime` | 27 文件 + IoC 装配 | 中 |
-| **P3** | 切出 `documents`，并给 `abilities` 定义文档端口 | 工具机制与工具同层；去掉能力包对宿主实现的直连 | 11 文件 + 1 端口 | 中 |
+| **P3 ✅ 模块切分完成 2026-11-10**（端口按测量推迟） | 切出 `content`（原计划名 `documents`，因 WebFetcher/SsrfGuard 不是"文档"而改名）；端口**未做**——实测要搬 6 个 record、而实现只有一个，触发条件见 refactor-state | 工具机制独立成叶子模块；`abilities` 不再从 `data` 取这些实现 | 11 文件 | 中 |
 | **P4 ✅ 已完成 2026-11-10** | 切出 `indicators`（原计划叫 `numeric`，按「名字精确等于内容」改名） | 指标成为 `data`/`quant`/`assess` 共享的叶子模块；注意 `quant`/`assess` 对 `data` 的依赖仍在 | 4 文件 + 引用 | 低 |
 | **P5** | `data` → `market` 收尾改名 | 名字说清它是什么 | 121 文件 | 低 |
 

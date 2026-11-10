@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+
+    <parent>
+        <groupId>com.jujin8.freeway</groupId>
+        <artifactId>jujin-agent</artifactId>
+        <version>0.1.12</version>
+    </parent>
+
+    <artifactId>jujin-agent-content</artifactId>
+    <name>jujin-agent :: Content</name>
+    <description>外部内容与本地文档：抓取（含 SSRF 防护）/ 抽取（HTML、PDF）/ 文档与报告存档 / 本地检索（从 data 切出）</description>
+
+    <dependencies>
+        <!-- 三个根与私有分区（文档/收件箱/报告都落在私有根下） -->
+        <dependency><groupId>com.jujin8.freeway</groupId><artifactId>jujin-agent-storage</artifactId>
+            <version>${project.version}</version></dependency>
+
+        <!-- Freeway framework -->
+        <dependency><groupId>com.jujin8.freeway</groupId><artifactId>freeway-ioc</artifactId></dependency>
+        <dependency><groupId>com.jujin8.freeway</groupId><artifactId>freeway-commons</artifactId></dependency>
+
+        <!-- Third-party -->
+        <dependency><groupId>org.slf4j</groupId><artifactId>slf4j-api</artifactId></dependency>
+        <!-- HTML → 文本（web_fetch 与 read_document 的 html 分支共用） -->
+        <dependency><groupId>org.jsoup</groupId><artifactId>jsoup</artifactId><version>1.19.1</version></dependency>
+
+        <!-- Test -->
+        <dependency><groupId>org.junit.jupiter</groupId><artifactId>junit-jupiter</artifactId><scope>test</scope></dependency>
+    </dependencies>
+</project>

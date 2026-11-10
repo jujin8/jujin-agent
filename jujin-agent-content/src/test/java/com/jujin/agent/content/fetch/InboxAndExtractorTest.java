@@ -1,7 +1,6 @@
-package com.jujin.agent.data.web;
+package com.jujin.agent.content.docs;
 
 import com.jujin.agent.storage.AccountContext;
-import com.jujin.agent.data.account.AccountStore;
 import com.jujin.agent.storage.Market;
 import com.jujin.agent.storage.StoragePaths;
 import org.junit.jupiter.api.Test;
@@ -50,7 +49,6 @@ class InboxAndExtractorTest {
 
     @Test
     void putAndList_perAccountIsolated(@TempDir Path homeDir) throws Exception {
-        var accounts = new AccountStore(homeDir);
         var inbox = new InboxStore(homeDir);
 
         inbox.put(AccountContext.LOCAL_ID, "研报.md", "# 标题\n正文".getBytes(StandardCharsets.UTF_8));
@@ -60,7 +58,6 @@ class InboxAndExtractorTest {
         assertEquals("研报.md", local.get(0).name());
         assertEquals("md", local.get(0).extension());
 
-        accounts.create("family", "家人账户", Market.CN);
         assertTrue(inbox.list("family").isEmpty(), "另一账户看不到 local 的投喂");
         assertTrue(Files.exists(homeDir.resolve(
             StoragePaths.accountPath(AccountContext.LOCAL_ID, "inbox")).resolve("研报.md")));

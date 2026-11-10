@@ -1,9 +1,9 @@
 package com.jujin.agent.abilities.document;
 
 import com.jujin.agent.storage.AccountContext;
-import com.jujin.agent.data.web.DocumentExtractor;
-import com.jujin.agent.data.web.DocumentStore;
-import com.jujin.agent.data.web.InboxStore;
+import com.jujin.agent.content.docs.DocumentExtractor;
+import com.jujin.agent.content.docs.DocumentStore;
+import com.jujin.agent.content.docs.InboxStore;
 import com.jujin.agent.runtime.tool.Tool;
 import com.jujin.agent.runtime.tool.ToolRegistry;
 import com.jujin.freeway.ioc.annotation.Inject;
@@ -27,18 +27,18 @@ public final class DocumentAbility implements com.jujin.agent.runtime.tool.Abili
     private final DocumentStore docs;
 
     /** PDF 抽取器（依赖未到位时是 UNAVAILABLE 占位，行为为显式降级）。 */
-    private final com.jujin.agent.data.web.PdfTextExtractor pdf;
+    private final com.jujin.agent.content.docs.PdfTextExtractor pdf;
 
     public DocumentAbility(InboxStore inbox, DocumentStore docs) {
-        this(inbox, docs, com.jujin.agent.data.web.PdfTextExtractor.UNAVAILABLE);
+        this(inbox, docs, com.jujin.agent.content.docs.PdfTextExtractor.UNAVAILABLE);
     }
 
     @Inject
     public DocumentAbility(InboxStore inbox, DocumentStore docs,
-                           com.jujin.agent.data.web.PdfTextExtractor pdf) {
+                           com.jujin.agent.content.docs.PdfTextExtractor pdf) {
         this.inbox = inbox;
         this.docs = docs;
-        this.pdf = pdf == null ? com.jujin.agent.data.web.PdfTextExtractor.UNAVAILABLE : pdf;
+        this.pdf = pdf == null ? com.jujin.agent.content.docs.PdfTextExtractor.UNAVAILABLE : pdf;
     }
 
     /** 把两个工具注册进给定注册表（需要账户上下文）。 */

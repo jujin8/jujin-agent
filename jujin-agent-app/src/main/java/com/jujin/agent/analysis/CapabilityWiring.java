@@ -26,26 +26,26 @@ final class CapabilityWiring {
         b.bind(com.jujin.agent.abilities.market.MarketAbility.class)
             .to(com.jujin.agent.abilities.market.MarketAbility.class);
         // 网络/文档工具（web_fetch / doc_search / web_search）
-        b.bind(com.jujin.agent.data.web.WebFetcher.class)
-            .to(com.jujin.agent.data.web.WebFetcher.class);
-        b.bind(com.jujin.agent.data.web.DocumentStore.class)
-            .to(com.jujin.agent.data.web.DocumentStore.class);
-        b.bind(com.jujin.agent.data.web.DocSearchStore.class)
-            .to(com.jujin.agent.data.web.DocSearchStore.class);
+        b.bind(com.jujin.agent.content.fetch.WebFetcher.class)
+            .to(com.jujin.agent.content.fetch.WebFetcher.class);
+        b.bind(com.jujin.agent.content.docs.DocumentStore.class)
+            .to(com.jujin.agent.content.docs.DocumentStore.class);
+        b.bind(com.jujin.agent.content.docs.DocSearchStore.class)
+            .to(com.jujin.agent.content.docs.DocSearchStore.class);
         b.bind(com.jujin.agent.abilities.web.WebAbility.class)
             .to(com.jujin.agent.abilities.web.WebAbility.class);
         // 投喂箱 + 文档工具（list_inbox / read_document）
-        b.bind(com.jujin.agent.data.web.InboxStore.class)
-            .to(com.jujin.agent.data.web.InboxStore.class);
+        b.bind(com.jujin.agent.content.docs.InboxStore.class)
+            .to(com.jujin.agent.content.docs.InboxStore.class);
         // PDF 抽取接缝：当前绑占位实现（显式降级）。
         // 联网后加 org.apache.pdfbox:pdfbox 并改成 .to(PdfBoxTextExtractor.class) 即可。
-        b.bind(com.jujin.agent.data.web.PdfTextExtractor.class)
-            .to(c -> com.jujin.agent.data.web.PdfTextExtractor.UNAVAILABLE);
+        b.bind(com.jujin.agent.content.docs.PdfTextExtractor.class)
+            .to(c -> com.jujin.agent.content.docs.PdfTextExtractor.UNAVAILABLE);
         b.bind(com.jujin.agent.abilities.document.DocumentAbility.class)
             .to(com.jujin.agent.abilities.document.DocumentAbility.class);
         // 报告草稿（内存）+ 存档（用户决定）
-        b.bind(com.jujin.agent.data.web.ReportStore.class)
-            .to(com.jujin.agent.data.web.ReportStore.class);
+        b.bind(com.jujin.agent.content.docs.ReportStore.class)
+            .to(com.jujin.agent.content.docs.ReportStore.class);
         b.bind(com.jujin.agent.abilities.report.ReportAbility.class)
             .to(com.jujin.agent.abilities.report.ReportAbility.class);
         // 诊断工具化（deep_diagnosis）—— 把 39 节点 DAG 交到 agent 手里

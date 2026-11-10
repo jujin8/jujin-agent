@@ -23,6 +23,8 @@
             <version>${project.version}</version></dependency>
         <dependency><groupId>com.jujin8.freeway</groupId><artifactId>jujin-agent-session</artifactId>
             <version>${project.version}</version></dependency>
+        <dependency><groupId>com.jujin8.freeway</groupId><artifactId>jujin-agent-content</artifactId>
+            <version>${project.version}</version><scope>test</scope></dependency>
         <dependency><groupId>com.jujin8.freeway</groupId><artifactId>jujin-agent-data</artifactId>
             <version>${project.version}</version><scope>test</scope></dependency>
         <!-- 只有测试用（AbilityHierarchyTest 造 DiagnosisPort 替身）。

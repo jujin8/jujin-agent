@@ -1,4 +1,4 @@
-package com.jujin.agent.data.web;
+package com.jujin.agent.content.docs;
 
 import com.jujin.agent.storage.AccountContext;
 import com.jujin.agent.storage.StoragePaths;

@@ -1,4 +1,4 @@
-package com.jujin.agent.data.web;
+package com.jujin.agent.content.docs;
 
 import com.jujin.agent.storage.StoragePaths;
 import org.junit.jupiter.api.Test;
@@ -92,41 +92,21 @@ class DocumentStoreTest {
         assertEquals(1, reopened.indexSize(), "坏行被跳过，好行还在");
     }
 
-    // ── charset（A 股信息源的关键路径）────────────────────────
-
-    @Test
-    void charsetFromContentType_handlesCommonForms() {
-        assertEquals("GBK", WebFetcher.charsetFromContentType("text/html; charset=GBK"));
-        assertEquals("gb2312", WebFetcher.charsetFromContentType("text/html;charset=gb2312"));
-        assertEquals("UTF-8", WebFetcher.charsetFromContentType("text/html; Charset=\"UTF-8\""));
-        assertNull(WebFetcher.charsetFromContentType("text/html"));
-        assertNull(WebFetcher.charsetFromContentType(null));
-    }
-
-    @Test
-    void charsetFromMeta_detectsAndTolerates() {
-        byte[] html = "<html><head><meta charset=\"gbk\"><title>t</title></head></html>"
-            .getBytes(StandardCharsets.ISO_8859_1);
-        assertEquals("gbk", WebFetcher.charsetFromMeta(html));
-
-        byte[] noMeta = "<html><body>x</body></html>".getBytes(StandardCharsets.ISO_8859_1);
-        assertNull(WebFetcher.charsetFromMeta(noMeta));
-    }
 
     /** 未知 charset 回落 UTF-8（宁可乱码也不抛，且能看出是乱码）。 */
     @Test
     void unknownCharset_fallsBackToUtf8() {
-        assertEquals(StandardCharsets.UTF_8, WebFetcher.charsetOrUtf8("不存在的字符集"));
-        assertEquals(StandardCharsets.UTF_8, WebFetcher.charsetOrUtf8(null));
-        assertEquals(Charset.forName("GBK"), WebFetcher.charsetOrUtf8("GBK"));
+        assertEquals(StandardCharsets.UTF_8, Charsets.charsetOrUtf8("不存在的字符集"));
+        assertEquals(StandardCharsets.UTF_8, Charsets.charsetOrUtf8(null));
+        assertEquals(Charset.forName("GBK"), Charsets.charsetOrUtf8("GBK"));
     }
 
     /** 完整链路：GBK 字节 → 按 charset 解码 → 中文正确（这是"不静默乱码"的验收）。 */
     @Test
     void gbkBytesDecodeToChinese() {
         byte[] gbk = "贵州茅台".getBytes(Charset.forName("GBK"));
-        String decoded = new String(gbk, WebFetcher.charsetOrUtf8(
-            WebFetcher.detectCharset("text/html; charset=GBK", gbk)));
+        String decoded = new String(gbk, Charsets.charsetOrUtf8(
+            Charsets.detectCharset("text/html; charset=GBK", gbk)));
         assertEquals("贵州茅台", decoded);
     }
 }

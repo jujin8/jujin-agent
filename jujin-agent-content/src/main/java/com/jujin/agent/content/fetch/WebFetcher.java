@@ -1,4 +1,6 @@
-package com.jujin.agent.data.web;
+package com.jujin.agent.content.fetch;
+
+import com.jujin.agent.content.docs.Charsets;
 
 import org.jsoup.Jsoup;
 import org.jsoup.nodes.Document;
@@ -97,8 +99,8 @@ public final class WebFetcher {
         boolean bodyTruncated = body.length > MAX_BYTES;
 
         String contentType = resp.headers().firstValue("content-type").orElse("");
-        String charsetName = detectCharset(contentType, body);
-        Charset cs = charsetOrUtf8(charsetName);
+        String charsetName = Charsets.detectCharset(contentType, body);
+        Charset cs = Charsets.charsetOrUtf8(charsetName);
         String raw = new String(body, 0, bytes, cs);
 
         String title = null;
@@ -121,62 +123,6 @@ public final class WebFetcher {
     // ═══════════════════════════════════════════════════════════
     // charset 处理（A 股信息源的关键路径）
     // ═══════════════════════════════════════════════════════════
-
-    /** 从 Content-Type 取 charset；缺失时看 HTML meta，最后回落 UTF-8。 */
-    static String detectCharset(String contentType, byte[] body) {
-        String fromHeader = charsetFromContentType(contentType);
-        if (fromHeader != null) return fromHeader;
-        String fromMeta = charsetFromMeta(body);
-        return fromMeta != null ? fromMeta : StandardCharsets.UTF_8.name();
-    }
-
-    /** 解析 {@code text/html; charset=GBK} —— 容错：大小写、引号、空白。 */
-    static String charsetFromContentType(String contentType) {
-        if (contentType == null || contentType.isBlank()) return null;
-        for (String part : contentType.split(";")) {
-            String p = part.trim();
-            int eq = p.indexOf('=');
-            if (eq < 0) continue;
-            if (!p.substring(0, eq).trim().equalsIgnoreCase("charset")) continue;
-            String v = p.substring(eq + 1).trim().replace("\"", "").replace("'", "");
-            return v.isBlank() ? null : v;
-        }
-        return null;
-    }
-
-    /** 从 HTML 前 4KB 找 {@code <meta charset=…>} 或 {@code content="…charset=…"}。 */
-    static String charsetFromMeta(byte[] body) {
-        if (body == null || body.length == 0) return null;
-        int n = Math.min(body.length, 4096);
-        String head = new String(body, 0, n, StandardCharsets.ISO_8859_1).toLowerCase(Locale.ROOT);
-        int at = head.indexOf("charset=");
-        if (at < 0) return null;
-        int start = at + "charset=".length();
-        // 引号形式 <meta charset="gbk"> 必须先跳过开引号，否则扫描立刻终止得到空值
-        char quote = 0;
-        if (start < head.length() && (head.charAt(start) == '"' || head.charAt(start) == '\'')) {
-            quote = head.charAt(start);
-            start++;
-        }
-        int end = start;
-        while (end < head.length()) {
-            char c = head.charAt(end);
-            if (quote != 0 ? c == quote : (c == '>' || c == ';' || c == ' ' || c == '\n' || c == '\r')) break;
-            end++;
-        }
-        String v = head.substring(start, end).trim();
-        return v.isBlank() ? null : v;
-    }
-
-    /** 非法/未知 charset 回落 UTF-8（宁可乱码也不抛，但要能看出是乱码）。 */
-    static Charset charsetOrUtf8(String name) {
-        if (name == null || name.isBlank()) return StandardCharsets.UTF_8;
-        try {
-            return Charset.forName(name);
-        } catch (IllegalCharsetNameException | UnsupportedCharsetException e) {
-            return StandardCharsets.UTF_8;
-        }
-    }
 
     private static boolean looksLikeHtml(String s) {
         String head = s.length() > 200 ? s.substring(0, 200) : s;

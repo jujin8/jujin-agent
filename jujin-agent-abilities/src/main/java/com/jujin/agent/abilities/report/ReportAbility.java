@@ -1,6 +1,6 @@
 package com.jujin.agent.abilities.report;
 
-import com.jujin.agent.data.web.ReportStore;
+import com.jujin.agent.content.docs.ReportStore;
 import com.jujin.agent.runtime.tool.Ability;
 import com.jujin.agent.runtime.tool.AbilityContext;
 import com.jujin.agent.runtime.core.Sensitivity;

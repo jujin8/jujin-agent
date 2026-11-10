@@ -1,4 +1,4 @@
-package com.jujin.agent.data.web;
+package com.jujin.agent.content.docs;
 
 import com.jujin.freeway.ioc.annotation.Inject;
 import org.slf4j.Logger;

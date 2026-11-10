@@ -1,4 +1,4 @@
-package com.jujin.agent.data.web;
+package com.jujin.agent.content.fetch;
 
 import java.net.InetAddress;
 import java.net.URI;

@@ -1,4 +1,4 @@
-package com.jujin.agent.data.web;
+package com.jujin.agent.content.docs;
 
 /**
  * PDF 正文抽取的**接缝** —— 接口先就位，实现等依赖到位。

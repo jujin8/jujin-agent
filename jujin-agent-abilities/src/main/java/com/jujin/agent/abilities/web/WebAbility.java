@@ -1,9 +1,9 @@
 package com.jujin.agent.abilities.web;
 
-import com.jujin.agent.data.web.DocSearchStore;
-import com.jujin.agent.data.web.DocumentStore;
-import com.jujin.agent.data.web.SsrfGuard;
-import com.jujin.agent.data.web.WebFetcher;
+import com.jujin.agent.content.docs.DocSearchStore;
+import com.jujin.agent.content.docs.DocumentStore;
+import com.jujin.agent.content.fetch.SsrfGuard;
+import com.jujin.agent.content.fetch.WebFetcher;
 import com.jujin.agent.runtime.tool.Tool;
 import com.jujin.agent.runtime.tool.ToolRegistry;
 import com.jujin.freeway.ioc.annotation.Inject;

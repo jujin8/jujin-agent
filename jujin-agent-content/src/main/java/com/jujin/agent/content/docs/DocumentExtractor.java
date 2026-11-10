@@ -1,4 +1,4 @@
-package com.jujin.agent.data.web;
+package com.jujin.agent.content.docs;
 
 import org.jsoup.Jsoup;
 
@@ -64,7 +64,7 @@ public final class DocumentExtractor {
                 return finish(decoded.text(), fileName, decoded.charset(), decoded.note());
             }
             case "html", "htm" -> {
-                Charset cs = WebFetcher.charsetOrUtf8(WebFetcher.detectCharset("", body));
+                Charset cs = Charsets.charsetOrUtf8(Charsets.detectCharset("", body));
                 String raw = new String(body, cs);
                 var doc = Jsoup.parse(raw);
                 String title = doc.title() == null || doc.title().isBlank() ? fileName : doc.title();
