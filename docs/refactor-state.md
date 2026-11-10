@@ -863,6 +863,18 @@ Tier B 只测事实在 user/assistant 正文里的用例（工具结果不进历
 5. ~~启动恢复~~ ✅ 已完成：`RUNNING→INTERRUPTED` 派生 + 队列跨重启持久化（见下）
 6. ~~输入 busy 策略：QUEUE / REJECT / STEER~~ ✅ 全落地（STEER 见"运行中插话"段）
 
+**待办（明确的 TODO，不是候选）**
+
+- [ ] **用真实会话替换上下文压缩评测的合成语料**（2026-11-10 记）
+  - 现状：`jujin-agent-harness/src/test/resources/eval/context-recall/` 里 15 条语料
+    是**按真实形状构造的**，因为本机只有一条真实会话（35 条消息 / 1125 字符）。
+  - 触发条件：真实会话积累到 **十几条**（每条 ≥ 8 轮、≥ 5000 字符正文）时。
+  - 做法：把 `~/.jujin-agent/accounts/<id>/sessions/<sid>/events.jsonl` 里的 `message`
+    事件导出成 fixture 的 `messages`，事实从原文里人工标 2–4 个（数字/代码/日期）。
+    **评测代码不用改**，只换 JSON；`fixturesArePresent` 里的条数断言要同步。
+  - 验收：Tier A 15+/15+、Tier B 真模型跑通并把通过数写进 `digestBaseline()`。
+  - 注意：真实语料含持仓/成本价，**入库前脱敏**（换代码、改数字），或只放本地不提交。
+
 **明确不学**：Goal 六态/预算/校验器（我们是单轮问答）、多方言层（只接 OpenAI 兼容）、
 MountSource/LSP/workspace/ACP（与股票分析无关）。
 
