@@ -189,9 +189,9 @@ class ModuleAssemblyShapeTest {
                 assertNotNull(c.get(type), "无法解析: " + type.getName());
             }
             // 三档 LLM 客户端必须都在（缺一档 → 对应节点静默降级）
-            assertNotNull(c.get(com.jujin.agent.analyst.LlmClient.class, "fast"));
-            assertNotNull(c.get(com.jujin.agent.analyst.LlmClient.class, "deep"));
-            assertNotNull(c.get(com.jujin.agent.analyst.LlmClient.class, "thinking"));
+            assertNotNull(c.get(com.jujin.agent.analyst.llm.LlmClient.class, "fast"));
+            assertNotNull(c.get(com.jujin.agent.analyst.llm.LlmClient.class, "deep"));
+            assertNotNull(c.get(com.jujin.agent.analyst.llm.LlmClient.class, "thinking"));
         }
     }
 }

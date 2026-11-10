@@ -1,4 +1,4 @@
-package com.jujin.agent.analyst;
+package com.jujin.agent.analyst.llm;
 
 import com.jujin.freeway.commons.json.JsonObject;
 

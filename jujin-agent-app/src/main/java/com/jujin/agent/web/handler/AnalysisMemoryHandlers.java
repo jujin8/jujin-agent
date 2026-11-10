@@ -1,5 +1,7 @@
 package com.jujin.agent.web.handler;
 
+import com.jujin.agent.analyst.store.DiagnosisMemory;
+
 import com.jujin.agent.analyst.*;
 import com.jujin.agent.data.*;
 import com.jujin.agent.web.ApiSupport;

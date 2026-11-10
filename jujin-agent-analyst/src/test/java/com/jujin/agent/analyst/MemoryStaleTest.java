@@ -1,5 +1,7 @@
 package com.jujin.agent.analyst;
 
+import com.jujin.agent.analyst.store.DiagnosisMemory;
+
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 

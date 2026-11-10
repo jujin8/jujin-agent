@@ -1,5 +1,7 @@
 package com.jujin.agent.analyst;
 
+import com.jujin.agent.analyst.llm.LlmClient;
+
 import com.jujin.freeway.commons.json.JsonObject;
 import com.jujin.freeway.commons.json.JsonUtils;
 

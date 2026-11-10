@@ -1,5 +1,9 @@
 package com.jujin.agent.analyst;
 
+import com.jujin.agent.analyst.render.DiagnosisPrompts;
+
+import com.jujin.agent.analyst.llm.LlmClient;
+
 import com.jujin.agent.analyst.contract.TraderInput;
 import com.jujin.agent.analyst.contract.TraderOutput;
 import com.jujin.freeway.commons.json.JsonObject;
@@ -34,7 +38,7 @@ public final class TradePlanner {
     public void accept(FlowContext ctx, Node node) {
         var input = new TraderInput(ctx);
         var result = LlmNodeRunner.call(ctx, "交易方案", fastLlm,
-            DiagnosisPrompts.trader(input.market()),
+    DiagnosisPrompts.trader(input.market()),
             () -> input.styleCtx() + "\n\n" + input.buildInput(),
             msg -> TraderOutput.commitError(ctx, msg),
             "trader");

@@ -1,5 +1,7 @@
 package com.jujin.agent.analyst;
 
+import com.jujin.agent.analyst.contract.PipelineContract;
+
 import com.jujin.agent.analyst.analyst.*;
 import com.jujin.freeway.flow.*;
 

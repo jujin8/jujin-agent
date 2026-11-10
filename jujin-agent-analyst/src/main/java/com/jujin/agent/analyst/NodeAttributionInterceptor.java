@@ -1,5 +1,7 @@
 package com.jujin.agent.analyst;
 
+import com.jujin.agent.analyst.contract.PipelineContract;
+
 import com.jujin.agent.data.port.AttributionPort;
 import com.jujin.agent.data.port.NodeRun;
 import com.jujin.freeway.flow.FlowContext;

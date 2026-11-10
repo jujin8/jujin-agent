@@ -19,7 +19,7 @@ final class AgentWiring {
         b.bind(com.jujin.agent.runtime.DigestSupport.class)
             .to(com.jujin.agent.analyst.runtime.LlmDigestWriter.class);
         b.bind(com.jujin.agent.harness.agent.AgentTurn.class).to(c -> {
-            var llm = c.get(com.jujin.agent.analyst.LlmClient.class);
+            var llm = c.get(com.jujin.agent.analyst.llm.LlmClient.class);
             // 系统提示与上下文预算共用一处定义：改提示长度会改变可用预算
             String sysPrompt = com.jujin.agent.harness.agent.AgentTurn.SYSTEM_PROMPT;
             var cfg = c.get(com.jujin.freeway.ioc.symbol.SymbolSource.class);

@@ -1,5 +1,11 @@
 package com.jujin.agent.analyst;
 
+import com.jujin.agent.analyst.render.DiagnosisPrompts;
+
+import com.jujin.agent.analyst.store.DiagnosisMemory;
+
+import com.jujin.agent.analyst.llm.LlmClient;
+
 import com.jujin.agent.data.Market;
 import com.jujin.agent.data.port.KlineReadPort;
 import com.jujin.freeway.ioc.annotation.Inject;
@@ -139,7 +145,7 @@ public final class ReflectionEngine {
     private String generateReflection(DiagnosisMemory.PastEntry e,
                                        double raw, double alpha, int days,
                                        String prevReflection, String investStyle) {
-        return DiagnosisPrompts.generateReflection(fastLlm,
+    return DiagnosisPrompts.generateReflection(fastLlm,
             e.ticker(), e.decision(), e.confidence(),
             raw, alpha, days,
             e.reasoning(), e.reportsJson(),

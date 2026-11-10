@@ -1,6 +1,6 @@
 package com.jujin.agent.analyst.runtime;
 
-import com.jujin.agent.analyst.LlmClient;
+import com.jujin.agent.analyst.llm.LlmClient;
 import com.jujin.agent.runtime.DigestSupport;
 import com.jujin.agent.runtime.ContextDigest;
 import com.jujin.freeway.commons.json.JsonObject;

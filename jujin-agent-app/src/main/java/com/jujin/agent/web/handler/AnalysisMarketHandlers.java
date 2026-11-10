@@ -1,5 +1,7 @@
 package com.jujin.agent.web.handler;
 
+import com.jujin.agent.analyst.store.DiagnosisStoreV2;
+
 import com.jujin.agent.analyst.*;
 import com.jujin.agent.data.Market;
 import com.jujin.freeway.commons.json.JsonUtils;

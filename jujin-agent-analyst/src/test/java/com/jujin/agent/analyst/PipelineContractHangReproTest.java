@@ -1,5 +1,7 @@
 package com.jujin.agent.analyst;
 
+import com.jujin.agent.analyst.contract.PipelineContract;
+
 import org.junit.jupiter.api.Test;
 
 import java.util.Set;

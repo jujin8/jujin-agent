@@ -1,8 +1,8 @@
 package com.jujin.agent.analyst.analyst;
 
 import com.jujin.agent.analyst.KEY;
-import com.jujin.agent.analyst.DiagnosisMemory;
-import com.jujin.agent.analyst.LlmClient;
+import com.jujin.agent.analyst.store.DiagnosisMemory;
+import com.jujin.agent.analyst.llm.LlmClient;
 import com.jujin.agent.analyst.MarketLabels;
 import com.jujin.agent.data.Market;
 import com.jujin.agent.analyst.SearchRouter;

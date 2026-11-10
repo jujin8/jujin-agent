@@ -1,5 +1,9 @@
 package com.jujin.agent.analyst;
 
+import com.jujin.agent.analyst.store.NodeDetailCache;
+
+import com.jujin.agent.analyst.store.DiagnosisMemory;
+
 import com.jujin.agent.data.*;
 import com.jujin.freeway.flow.*;
 import com.jujin.freeway.ioc.event.EventBus;

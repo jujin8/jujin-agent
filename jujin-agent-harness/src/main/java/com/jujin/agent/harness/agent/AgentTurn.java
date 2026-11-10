@@ -1,5 +1,7 @@
 package com.jujin.agent.harness.agent;
 
+import com.jujin.agent.runtime.LlmStreamParser;
+
 import com.jujin.agent.data.AccountContext;
 import com.jujin.agent.data.Market;
 import com.jujin.agent.harness.ability.AbilityCatalog;

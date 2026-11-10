@@ -1,5 +1,7 @@
 package com.jujin.agent.analyst.manager;
 
+import com.jujin.agent.analyst.llm.LlmClient;
+
 import com.jujin.agent.data.Market;
 import com.jujin.agent.runtime.ApprovalPolicy;
 import com.jujin.agent.runtime.Sensitivity;

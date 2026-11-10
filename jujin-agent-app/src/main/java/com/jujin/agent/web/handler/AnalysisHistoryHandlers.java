@@ -1,7 +1,7 @@
 package com.jujin.agent.web.handler;
 
 import com.jujin.agent.analyst.DiagnosisEngine;
-import com.jujin.agent.analyst.DiagnosisStoreV2;
+import com.jujin.agent.analyst.store.DiagnosisStoreV2;
 import com.jujin.agent.data.Market;
 import com.jujin.freeway.http.HttpContext;
 import com.jujin.freeway.http.route.RouteHandler;

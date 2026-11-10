@@ -1,4 +1,6 @@
-package com.jujin.agent.analyst;
+package com.jujin.agent.analyst.store;
+
+import com.jujin.agent.analyst.DiagnosisResult;
 
 import com.jujin.agent.data.Market;
 import com.jujin.agent.data.StockIdentity;

@@ -1,4 +1,8 @@
-package com.jujin.agent.analyst;
+package com.jujin.agent.analyst.render;
+
+import com.jujin.agent.analyst.InvestStyleProfile;
+
+import com.jujin.agent.analyst.DiagnosisResult;
 
 import com.jujin.agent.analyst.DiagnosisResult.AnalystReport;
 import com.jujin.agent.analyst.DiagnosisResult.Decision;

@@ -1,5 +1,9 @@
 package com.jujin.agent.analysis;
 
+import com.jujin.agent.analyst.llm.LlmClientDefault;
+
+import com.jujin.agent.analyst.llm.LlmClient;
+
 import com.jujin.agent.analyst.*;
 import com.jujin.agent.analyst.analyst.*;
 import com.jujin.agent.analyst.debate.*;

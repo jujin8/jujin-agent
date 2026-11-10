@@ -1,6 +1,6 @@
 package com.jujin.agent.analyst.runtime;
 
-import com.jujin.agent.analyst.LlmClient;
+import com.jujin.agent.analyst.llm.LlmClient;
 import com.jujin.agent.runtime.AgentMessage;
 import com.jujin.agent.runtime.AgentTurn;
 import com.jujin.agent.runtime.ToolSpec;

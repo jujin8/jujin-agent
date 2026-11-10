@@ -1,5 +1,13 @@
 package com.jujin.agent.web.handler;
 
+import com.jujin.agent.analyst.store.NodeDetailCache;
+
+import com.jujin.agent.analyst.render.ReportGenerator;
+
+import com.jujin.agent.analyst.store.DiagnosisMemory;
+
+import com.jujin.agent.analyst.store.DiagnosisStoreV2;
+
 import com.jujin.agent.analyst.*;
 import com.jujin.agent.data.Market;
 import com.jujin.agent.data.StoragePaths;

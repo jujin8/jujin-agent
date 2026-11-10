@@ -1,4 +1,8 @@
-package com.jujin.agent.analyst;
+package com.jujin.agent.analyst.store;
+
+import com.jujin.agent.analyst.MemoryCaliber;
+
+import com.jujin.agent.analyst.DiagnosisResult;
 
 import com.jujin.agent.data.Market;
 import com.jujin.agent.data.StockIdentity;
@@ -106,7 +110,7 @@ public final class DiagnosisMemory {
     }
 
     /** 能不能进**统计**：过期或口径失效都不算 —— 两者都会把准确率带偏。 */
-    static boolean countable(PastEntry e, java.time.LocalDate today) {
+    public static boolean countable(PastEntry e, java.time.LocalDate today) {
         return visible(e, today) && staleReason(e).isEmpty();
     }
 
@@ -121,7 +125,7 @@ public final class DiagnosisMemory {
     }
 
     /** 由重要度算过期日（空串 = 永久）。 */
-    static String expiresAtFor(int importance, java.time.LocalDate from) {
+    public static String expiresAtFor(int importance, java.time.LocalDate from) {
         int days = ttlDaysFor(importance);
         return days <= 0 ? "" : from.plusDays(days).toString();
     }
@@ -144,7 +148,7 @@ public final class DiagnosisMemory {
      * 而两者**同为负**时乘积为正 —— 于是"跌了且跑输"被判成方向对（实测被测试抓到）。
      * 方向对错只能按决策语义判：BUY 期望涨、SELL 期望跌、HOLD 期望不大动。
      */
-    static int importanceFrom(String decision, double rawReturn, double alphaReturn) {
+    public static int importanceFrom(String decision, double rawReturn, double alphaReturn) {
         if (alphaReturn >= 0.05) return 9;
         if (alphaReturn >= 0.02) return 7;
         if (alphaReturn > 0.005) return 6;

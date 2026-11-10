@@ -1,4 +1,8 @@
-package com.jujin.agent.analyst;
+package com.jujin.agent.analyst.contract;
+
+import com.jujin.agent.analyst.AnalystRegistry;
+
+import com.jujin.agent.analyst.KEY;
 
 import com.jujin.freeway.flow.FlowContext;
 import com.jujin.freeway.flow.Node;

@@ -1,5 +1,7 @@
 package com.jujin.agent.analyst;
 
+import com.jujin.agent.analyst.contract.PipelineContract;
+
 import com.jujin.freeway.flow.FlowContext;
 import com.jujin.freeway.flow.Node;
 import org.slf4j.Logger;

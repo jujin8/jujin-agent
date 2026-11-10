@@ -1,5 +1,7 @@
 package com.jujin.agent.analyst;
 
+import com.jujin.agent.analyst.render.DiagnosisPrompts;
+
 /**
  * FlowContext key constants — the DAG's data contract.
  *

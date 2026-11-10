@@ -1,5 +1,9 @@
 package com.jujin.agent.analyst;
 
+import com.jujin.agent.analyst.render.DiagnosisPrompts;
+
+import com.jujin.agent.analyst.llm.LlmClient;
+
 import com.jujin.agent.analyst.contract.PlanInput;
 import com.jujin.agent.analyst.contract.PlanOutput;
 import com.jujin.agent.analyst.debate.DebateNeutral;
@@ -37,7 +41,7 @@ public final class PlanMaker {
             + "\n=== 观察员 ===\n" + Observer.buildContext(ctx)
             + "\n=== 催化事件 ===\n" + CatalystHunter.buildContext(ctx);
         var result = LlmNodeRunner.call(ctx, "投资计划", deepLlm,
-            DiagnosisPrompts.plan(input.market()),
+    DiagnosisPrompts.plan(input.market()),
             () -> context,
             msg -> PlanOutput.commitError(ctx, msg),
             "plan");

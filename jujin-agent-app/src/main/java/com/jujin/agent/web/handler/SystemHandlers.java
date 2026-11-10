@@ -1,5 +1,11 @@
 package com.jujin.agent.web.handler;
 
+import com.jujin.agent.analyst.llm.LlmClient;
+
+import com.jujin.agent.analyst.store.DiagnosisMemory;
+
+import com.jujin.agent.analyst.store.DiagnosisStoreV2;
+
 import static com.jujin.agent.web.ApiSupport.badRequest;
 
 import com.jujin.agent.analyst.*;
@@ -112,8 +118,8 @@ public final class SystemHandlers {
 
     /** Health check — GET /api/analysis/health */
     public static final class Health implements RouteHandler {
-        private final com.jujin.agent.analyst.LlmClient fast;
-        public Health(@Inject("fast") com.jujin.agent.analyst.LlmClient fast) {
+        private final com.jujin.agent.analyst.llm.LlmClient fast;
+        public Health(@Inject("fast") com.jujin.agent.analyst.llm.LlmClient fast) {
             this.fast = fast;
         }
         @Override public void handle(HttpContext ctx) throws Exception {

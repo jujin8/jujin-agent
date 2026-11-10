@@ -1,4 +1,4 @@
-package com.jujin.agent.analyst;
+package com.jujin.agent.runtime;
 
 import org.junit.jupiter.api.Test;
 

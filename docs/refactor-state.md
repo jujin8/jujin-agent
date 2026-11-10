@@ -1527,26 +1527,33 @@ Java 类路径下没问题（最终 shade 成一个 jar），但代价是"按包
 - `check-packages.sh` ⑤（契约面反向依赖）的路径改到 `jujin-agent-data-storage/...`
 - `check-retired.sh` 新增：`data-storage` 不得依赖 runtime/quant/analyst/abilities/harness/app
 
-#### 四、未完成：analyst 根包重排（两次尝试，均回退）
+#### 四、analyst 根包重排（已完成）
 
-按评估应把 46 个根包文件分到 `store/`、`llm/`、`render/`、`contract/`。**卡点不是可见性**
-（`DiagnosisPrompts` 那 4 个包私有方法放开即可），而是三件机械问题：
+根包原来平铺 46 文件 / 7.4k 行（模块的 61%），接口、存储、渲染、LLM 传输全在一层。现分为：
 
-1. **嵌套类型导入遍布根包**：`import com.jujin.agent.analyst.DiagnosisResult.AnalystReport;` 这类写法
-   在移包后要同时保证外层类可解析；
-2. **import 行里的旧 FQN 不会跟着变**：`import com.jujin.agent.analyst.DiagnosisMemory;` 移动后
-   指向不存在的类 —— 只替换"使用处"的批量改法会留下这种残骸；
-3. **测试依赖包私有成员**（`DiagnosisMemory.importanceFrom` 等）：要么连测试一起 `git mv`，
-   要么逐个放开可见性。
+| 子包 | 内容 |
+|---|---|
+| `analyst.store` | `DiagnosisStoreV2`、`DiagnosisMemory`、`MemoryFileIO`、`NodeDetailCache`、`AnalystCache` |
+| `analyst.llm` | `LlmClient`（端口）、`LlmClientDefault`（实现） |
+| `analyst.render` | `ReportGenerator`、`DiagnosisPrompts` |
+| `analyst.contract` | `PipelineContract`（并入已有的 16 个输入/输出 record） |
 
-**下一轮的正确做法**（不要再用 grep 猜"谁引用了谁"）：
-① 先把目标类的测试与类一起 `git mv` 到同包；
-② 用 `mvn compile` 的报错三元组（`找不到符号` / `符号: 类 X` / `位置: 类 a.b.C`）**逐条驱动补 import**，
-   建一张"简单名 → 全名"注册表，每次迭代后重跑；
-③ 再把还指向旧 FQN 的 import 行整体改一次；
-④ 最后处理"不是公共的"这类可见性报错（逐条 `public`，并在 javadoc 说明为什么对外）。
+**三条纪律**（上一轮两次回退的原因，这次逐条绕开）：
 
-原型脚本已跑通到 200 → 66 错误的两轮收敛，剩下的就是旧 FQN 与测试。
+1. **测试与类一起 `git mv`**：`DiagnosisStoreV2Test`、`ReportGeneratorTest`、`LlmStreamParserTest`
+   跟着落到新包，同包访问保留，不必为了测试而放宽封装；
+2. **用 javac 的 `找不到符号 / 符号: 类 X / 位置: 类 a.b.C` 三元组驱动补 import**，每轮重编译，
+   200 → 62 → 44 → 0；不要用 grep 猜"谁引用了谁"（会同时改多和改漏）；
+3. **旧 FQN 与嵌套类型单独一步处理**：`import ...analyst.DiagnosisMemory;` 这类行要整串替换，
+   `LlmClientDefault.FastLlmClient` 这类嵌套形式要保证外层类可解析。
+
+**可见性**：`DiagnosisPrompts` 的 4 个 prompt 构建方法、`DiagnosisMemory` 的
+`importanceFrom`/`expiresAtFor`/`countable` 改为 `public` —— 它们分别被根包 8 个类与统计测试使用，
+跨包后必须放开；这是有意为之，不是泄漏（javadoc 已注明用途）。
+
+**顺带修掉的依赖方向**：`LlmStreamParser`（纯增量拼接，只依赖 `AgentTurn`/`ToolCallAccumulator`）
+从 analyst 下沉到 **runtime**。harness 主源码要用它解析流式增量，此前表现为 harness → analyst 的
+编译依赖（把它降成 test scope 后主源码就编译不过）—— 现在依赖方向回到 `runtime ← harness`。
 
 #### 五、app 分层文档
 

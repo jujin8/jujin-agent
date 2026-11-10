@@ -1,4 +1,14 @@
-package com.jujin.agent.analyst;
+package com.jujin.agent.analyst.render;
+
+import com.jujin.agent.analyst.NodeOutput;
+
+import com.jujin.agent.analyst.KEY;
+
+import com.jujin.agent.analyst.PromptRules;
+
+import com.jujin.agent.analyst.MarketLabels;
+
+import com.jujin.agent.analyst.llm.LlmClient;
 
 import com.jujin.agent.data.Market;
 import com.jujin.freeway.commons.json.JsonObject;
@@ -11,7 +21,7 @@ public final class DiagnosisPrompts {
 
     private DiagnosisPrompts() {}
 
-    static String plan(Market m) {
+    public static String plan(Market m) {
         String label = MarketLabels.marketLabel(m);
         return """
         You are a %s investment strategist. CURRENT MARKET PRICE and key
@@ -59,7 +69,7 @@ public final class DiagnosisPrompts {
         """.formatted(label) + PromptRules.JSON_OUT;
     }
 
-    static String trader(Market m) {
+    public static String trader(Market m) {
         return switch (m) {
             case CN -> """
             You are an A-share execution trader. The investment plan below ALREADY
@@ -120,7 +130,7 @@ public final class DiagnosisPrompts {
         };
     }
 
-    static String pm(Market m) {
+    public static String pm(Market m) {
         String label = MarketLabels.marketLabel(m);
         return """
         You are the Portfolio Manager for %s stocks. Your job is to make
@@ -212,7 +222,7 @@ public final class DiagnosisPrompts {
      * 生成反思 prompt 并调用 LLM，返回格式化的反思文本。
      * 与原 AnalyseGraph.generateReflection 逻辑一致。
      */
-    static String generateReflection(LlmClient llm,
+    public static String generateReflection(LlmClient llm,
                                       String ticker, String decision, int confidence,
                                       double rawReturn, double alphaReturn, int holdingDays,
                                       String reasoning, String reportsJson,

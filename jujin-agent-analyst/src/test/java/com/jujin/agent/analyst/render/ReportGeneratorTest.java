@@ -1,4 +1,8 @@
-package com.jujin.agent.analyst;
+package com.jujin.agent.analyst.render;
+
+import com.jujin.agent.analyst.InvestStyleProfile;
+
+import com.jujin.agent.analyst.DiagnosisResult;
 
 import static org.junit.jupiter.api.Assertions.*;
 

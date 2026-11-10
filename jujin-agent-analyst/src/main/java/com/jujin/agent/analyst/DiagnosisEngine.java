@@ -1,5 +1,9 @@
 package com.jujin.agent.analyst;
 
+import com.jujin.agent.analyst.store.DiagnosisMemory;
+
+import com.jujin.agent.analyst.store.DiagnosisStoreV2;
+
 import com.jujin.agent.data.Market;
 
 import java.time.LocalDate;

@@ -1,5 +1,9 @@
 package com.jujin.agent.analyst.debate;
 
+import com.jujin.agent.analyst.store.DiagnosisMemory;
+
+import com.jujin.agent.analyst.llm.LlmClient;
+
 import com.jujin.agent.analyst.PromptRules;
 import com.jujin.agent.analyst.*;
 import com.jujin.agent.data.Market;
