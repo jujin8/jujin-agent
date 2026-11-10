@@ -218,11 +218,12 @@ public final class AnalysisBacktestRunHandlers {
                     @Override public void ordersExecuted(String runId, java.time.LocalDate date,
                                                          java.util.List<com.jujin.agent.quant.backtest.trade.Order> orders,
                                                          java.util.Map<String, com.jujin.agent.quant.backtest.PortfolioManager.ExitFill> fills,
-                                                         double nav) {
-                        bridgeOf(runId).onOrderExecuted(date, orders, fills, nav);
+                                                         double nav, java.util.Map<String, Double> scores) {
+                        bridgeOf(runId).onOrderExecuted(date, orders, fills, nav, scores);
                         // **同步写**：事件总线是异步派发，Completed 会先于成交事件到达
                         // （实测），那时回填扫不到任何行
-                        ledgerWriter.onOrdersExecuted(accounts.currentId(), runId, date, orders);
+                        ledgerWriter.onOrdersExecuted(accounts.currentId(), runId, date, orders,
+                            scores);
                     }
 
                     @Override public void completed(String runId,

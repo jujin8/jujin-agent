@@ -71,7 +71,14 @@ public final class BacktestEventBridge implements BacktestEventSink {
     @Override
     public void onOrderExecuted(LocalDate date, List<Order> executed,
                                 Map<String, PortfolioManager.ExitFill> exitFills, double nav) {
-        bus.publish(new BacktestEvents.OrderExecuted(runId, date, executed, exitFills, nav));
+        onOrderExecuted(date, executed, exitFills, nav, Map.of());
+    }
+
+    @Override
+    public void onOrderExecuted(LocalDate date, List<Order> executed,
+                                Map<String, PortfolioManager.ExitFill> exitFills, double nav,
+                                Map<String, Double> scores) {
+        bus.publish(new BacktestEvents.OrderExecuted(runId, date, executed, exitFills, nav, scores));
     }
 
     @Override

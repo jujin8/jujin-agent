@@ -22,6 +22,18 @@ public interface BacktestEventSink {
     default void onStarted(String strategyId, int totalDays, LocalDate start, LocalDate end) {}
 
     /** 当日有订单成交（执行完成后，含当日持仓净值）。 */
+    /**
+     * 带**选股分数**的成交事件：标的 → 该策略口径的综合分（0–100）。
+     *
+     * <p>默认实现委托旧签名 —— 不关心的订阅方零改动；需要写决策账本的一方用它，
+     * 因为账本要记"这一判断有多确信"，而回测里唯一可用的那个数就是策略分数。
+     */
+    default void onOrderExecuted(LocalDate date, List<Order> executed,
+                                 java.util.Map<String, PortfolioManager.ExitFill> exitFills,
+                                 double nav, java.util.Map<String, Double> scores) {
+        onOrderExecuted(date, executed, exitFills, nav);
+    }
+
     default void onOrderExecuted(LocalDate date, List<Order> executed,
                                  Map<String, PortfolioManager.ExitFill> exitFills, double nav) {}
 

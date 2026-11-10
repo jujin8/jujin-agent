@@ -103,6 +103,8 @@ public final class BacktestEngine {
         int totalOrders = 0;
         LocalDate d = config.startDate();
         var pendingOrders = new ArrayList<PendingOrder>();
+        // 待成交那批的选股分数（标的 → 综合分）；订单隔日成交，分数跟着走
+        java.util.Map<String, Double> pendingScores = java.util.Map.of();
         try {
         while (!d.isAfter(config.endDate())) {
             if (!TradingCalendar.isTradingDay(d, Market.CN)) { d = d.plusDays(1); continue; }
@@ -152,12 +154,25 @@ public final class BacktestEngine {
 
             // 保存待成交(次日开盘再执行)
             for (var o : orders) pendingOrders.add(new PendingOrder(o, 0));
+            // **选股分数跟着这一批订单走到成交日**：它是这批决策的"为什么"，
+            // 隔日成交时才能一起交给决策账本（订单本身不带分数，见 SignalProvider#lastScores）
+            if (!orders.isEmpty()) {
+                var all = provider.lastScores();
+                var mine = new HashMap<String, Double>();
+                for (var o : orders) {
+                    String code = orderCode(o);
+                    Double sc = all.get(code);
+                    if (sc != null) mine.put(code, sc);
+                }
+                pendingScores = mine;
+            }
 
             // 4. 按收盘价重估
             portfolio.revalue(snapshot);
             // 成交事件在重估后发布 — nav 与当日 DailyRecord.nav 口径一致
             if (!todayExecuted.isEmpty()) {
-                events.onOrderExecuted(d, todayExecuted, todayExitFills, portfolio.nav());
+                events.onOrderExecuted(d, todayExecuted, todayExitFills, portfolio.nav(),
+                    pendingScores);
             }
 
             // 5. 基准累计

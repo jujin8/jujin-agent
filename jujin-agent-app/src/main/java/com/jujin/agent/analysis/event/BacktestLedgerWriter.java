@@ -64,7 +64,16 @@ public final class BacktestLedgerWriter {
      * <p>只写**成交了的**订单：未成交（停牌/涨跌停）说明这一判断没有兑现成动作，
      * 拿它去算"准不准"会把执行约束算成判断错误。
      */
-    public void onOrdersExecuted(String accountId, String runId, LocalDate date, List<Order> orders) {
+    public void onOrdersExecuted(String accountId, String runId, LocalDate date,
+                                 List<Order> orders) {
+        onOrdersExecuted(accountId, runId, date, orders, Map.of());
+    }
+
+    /**
+     * @param scores 当日选股分数（标的 → 该策略口径综合分 0–100）；缺了就写 null
+     */
+    public void onOrdersExecuted(String accountId, String runId, LocalDate date,
+                                 List<Order> orders, Map<String, Double> scores) {
         if (orders == null || orders.isEmpty()) return;
         String strategy = strategyOfRun.getOrDefault(runId, "");
         int written = writtenOfRun.getOrDefault(runId, 0);
@@ -83,8 +92,13 @@ public final class BacktestLedgerWriter {
             int pos = (int) Math.round(targetWeightPct(o));
             // diagnosisId 稳定拼法：同一回测同一天同一票重跑即覆盖，不堆重复行
             String id = "bt:" + runId + ":" + date + ":" + codeOf(o);
+            // **confidence = 策略综合分归一化**（0–100 → 0–1）。
+            // 它是"策略有多确信"，不是 PM 的自评 —— 所以 source=backtest 与 diagnosis 分开，
+            // 校准时各算各的曲线。分数缺失（非评分信号源）就写 null，绝不补一个假值。
+            Double raw = scores == null ? null : scores.get(codeOf(o));
+            Double confidence = raw == null ? null : Math.max(0.0, Math.min(1.0, raw / 100.0));
             batch.add(new AttributionStore.RecordedDecision(id,
-                new Decision(date, "CN", codeOf(o), strategy, strategy, action, pos, null)));
+                new Decision(date, "CN", codeOf(o), strategy, strategy, action, pos, confidence)));
         }
         if (batch.isEmpty()) return;
         try {

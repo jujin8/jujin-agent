@@ -282,6 +282,10 @@ public class ScoringSignalProvider implements SignalProvider {
     public List<Order> evaluate(LocalDate date, MarketSnapshot snapshot,
                                  List<Position> holdings, double availableCash) {
         List<StockScore> ranked = getScores(date);
+        // 记住当日分数：引擎要拿它作为决策的"置信度"写进账本（见 SignalProvider#lastScores）
+        var scores = new java.util.HashMap<String, Double>(ranked.size() * 2);
+        for (var sc : ranked) scores.put(sc.code(), sc.compositeFor(plugin.id()));
+        this.lastScores = java.util.Map.copyOf(scores);
         var ctx = new DateContext(date, snapshot, holdings, availableCash, ranked, overrides);
         var intent = strategy.assess(ctx);
         var orders = riskManager.execute(intent, ctx,
@@ -290,6 +294,13 @@ public class ScoringSignalProvider implements SignalProvider {
             orders = timingGate.filter(orders, snapshot.timingScore());
         }
         return orders;
+    }
+
+    private volatile java.util.Map<String, Double> lastScores = java.util.Map.of();
+
+    @Override
+    public java.util.Map<String, Double> lastScores() {
+        return lastScores;
     }
 
     /** 获取缓存评分（必要时刷新）。供回测信号提供者使用。 */

@@ -100,6 +100,34 @@ class BacktestLedgerWriterTest {
             .findFirst().orElseThrow().decision());
     }
 
+    /** 选股分数 → confidence（0–100 归一化到 0–1）；缺失就 null，绝不补假值。 */
+    @Test
+    void scoreBecomesConfidence(@TempDir Path dir) {
+        var store = new AttributionStore(new AccountDatabases(dir));
+        var writer = new BacktestLedgerWriter(store);
+        var day = LocalDate.of(2026, 3, 2);
+
+        writer.onStarted("run-1", "momentum");
+        writer.onOrdersExecuted(ACC, "run-1", day, List.of(enter("600519")),
+            java.util.Map.of("600519", 78.5));
+
+        var row = store.recentDecisions(ACC, null, "backtest", 50).get(0);
+        assertEquals(0.785, row.confidence(), 1e-9, "78.5 分应落成 0.785 的置信度");
+    }
+
+    @Test
+    void missingScoreLeavesConfidenceNull(@TempDir Path dir) {
+        var store = new AttributionStore(new AccountDatabases(dir));
+        var writer = new BacktestLedgerWriter(store);
+
+        writer.onStarted("run-1", "momentum");
+        writer.onOrdersExecuted(ACC, "run-1", LocalDate.of(2026, 3, 2),
+            List.of(enter("600519")), java.util.Map.of());
+
+        assertNull(store.recentDecisions(ACC, null, "backtest", 50).get(0).confidence(),
+            "没有分数就写 null —— 补 0.5 会让校准曲线凭空多出一档");
+    }
+
     @Test
     void emptyOrdersWriteNothing(@TempDir Path dir) {
         var store = new AttributionStore(new AccountDatabases(dir));

@@ -100,7 +100,19 @@ public final class BacktestJobService {
         /** 当日有成交（决策账本、成交流水靠它）。 */
         default void ordersExecuted(String runId, LocalDate date, java.util.List<Order> orders,
                                     java.util.Map<String, PortfolioManager.ExitFill> exitFills,
-                                    double nav) { }
+                                    double nav) {
+            ordersExecuted(runId, date, orders, exitFills, nav, java.util.Map.of());
+        }
+
+        /**
+         * 带选股分数的版本（决策账本要拿它当"置信度"）。
+         *
+         * <p>回测里唯一可用的"有多确信"就是这个策略分数 —— 它和 PM 的自评不是一回事，
+         * 所以账本按 {@code source} 分开存。
+         */
+        default void ordersExecuted(String runId, LocalDate date, java.util.List<Order> orders,
+                                    java.util.Map<String, PortfolioManager.ExitFill> exitFills,
+                                    double nav, java.util.Map<String, Double> scores) { }
 
         /** 引擎内部完成（早于 {@link #done} —— done 还包含持久化）。 */
         default void completed(String runId, BacktestResult result) { }
@@ -260,8 +272,9 @@ public final class BacktestJobService {
                     @Override public void onOrderExecuted(LocalDate date, java.util.List<Order> executed,
                                                           java.util.Map<String,
                                                               PortfolioManager.ExitFill> exitFills,
-                                                          double nav) {
-                        try { listener.ordersExecuted(runId, date, executed, exitFills, nav); }
+                                                          double nav,
+                                                          java.util.Map<String, Double> scores) {
+                        try { listener.ordersExecuted(runId, date, executed, exitFills, nav, scores); }
                         catch (RuntimeException ignored) { }
                     }
 
