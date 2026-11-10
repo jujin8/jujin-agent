@@ -48,6 +48,11 @@
 
         <!-- Test -->
         <dependency><groupId>org.junit.jupiter</groupId><artifactId>junit-jupiter</artifactId><scope>test</scope></dependency>
+        <!-- H2 驱动：**只有历史搬运工具用**（migration/H2ToSqliteMigrator 及其测试读旧 .mv.db）。
+             运行期存储是 SQLite，主源码零引用；所以既不进主 classpath，也不在根 pom 里
+             统一管版本 —— 只有这一个 test 作用域的消费者，版本就写在这里。 -->
+        <dependency><groupId>com.h2database</groupId><artifactId>h2</artifactId>
+            <version>2.4.240</version><scope>test</scope></dependency>
     </dependencies>
 
     <build>

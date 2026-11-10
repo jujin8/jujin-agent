@@ -12,7 +12,7 @@
 | 模块数 | 9（`runtime / data-storage / data / quant / assess / abilities / harness / app / cli`） |
 | 测试 | **1271 个，`mvn -o -DskipFrontend=true verify` BUILD SUCCESS**（四道构建护栏 + 上下文压缩离线评测 + 启动守卫） |
 | 架构断言 | `scripts/check-retired.sh`（退场符号 + 模块依赖方向）、`scripts/check-deps.sh`（pom 声明 ↔ 实际引用）、`scripts/check-packages.sh`（quant 包依赖 DAG + 端口化债务棘轮）、`scripts/check-cycles.sh`（包级互相 import）——都绑在 `verify` |
-| 成品 jar | `jujin-agent-app/target/jujin-agent.jar` 19.1 MB；TUI `jujin-agent-cli-0.1.12.jar` 1.7 MB |
+| 成品 jar | `jujin-agent-app/target/jujin-agent.jar` 16.0 MB；TUI `jujin-agent-cli-0.1.12.jar` 1.7 MB |
 
 ### 构建环境（本机已配好）
 
@@ -1737,6 +1737,18 @@ test 作用域）、5 个 pom、4 个守卫脚本、`bin/backend.sh`、5 个文�
 **由此定下三个词的分工**（写进 `assess/package-info.java`，防止后来人再纠结）：
 `assess` = 子系统（模块/包）、`analyst` = 角色（7 个，住 `assess.analyst`）、
 `diagnosis` = 一次诊断动作（类型/事件/存储/工具名）。
+
+**依赖残留（2026-11-10 清掉）**：`h2` 曾在根 `dependencyManagement`、`data-storage`、`data`
+三处声明，但三个模块的**主源码一处 `org.h2` 都没有** —— 退役后没跟着摘掉。
+根因是 `check-deps.sh` 只比"内部模块声明 ↔ 内部 import"，外部库没人管。
+清理后：只有 `jujin-agent-app` 以 **test** 作用域声明它（唯一消费者是
+`migration/H2ToSqliteMigrator` 及其测试，读旧 `.mv.db`），版本就地写在那里、不再统一管。
+**效果可测量**：shaded jar 里 `org/h2` 条目从有到 0，成品 jar **19.1 → 16.0 MB**。
+
+> 附带一条构建坑：只改 pom 依赖、不改源码时，`mvn verify` 会显示
+> `Nothing to compile - all classes are up to date`，紧接着 testCompile 按"changed dependency"
+> 全量重编却看不见同模块的 main 产物，报一片"找不到符号"。`mvn clean verify` 即恢复 ——
+> 这不是代码错了，是增量编译的状态失效。第 2 条约束里说的"要准数就 clean"同理。
 
 **顺带修的真缺陷**：`DiagnosisStoreV2` 的 `V2` 是死版本号 —— V1 早已删除，
 类注释里还写着 "Replaces the single-file DiagnosisStore (V1)"。这违反 `STORAGE.md`
