@@ -1,5 +1,6 @@
 package com.jujin.agent.assess.render;
 
+import com.jujin.agent.assess.core.AnalystRegistry;
 import com.jujin.agent.assess.core.KEY;
 import com.jujin.agent.assess.core.NodeOutput;
 import com.jujin.freeway.flow.FlowContext;
@@ -23,6 +24,30 @@ import com.jujin.freeway.flow.FlowContext;
 public final class ContextBlocks {
 
     private ContextBlocks() {}
+
+    /**
+     * 七份原始分析师报告（前置数据质量评估）—— 下游几乎每个 LLM 节点的共同输入块。
+     *
+     * <p>原先住在 {@code DebateBullBear} 里，于是 4 个辩论席、2 个提取器都要 import 辩论类
+     * 才能拿到它（{@code analyst → debate} 的反向依赖）。它一行 LLM 都不碰，
+     * 只是把 ctx 里的报告排成一段 —— 属于渲染。
+     */
+    public static String analystReports(FlowContext ctx) {
+        var sb = new StringBuilder();
+        String qGate = ctx.<String>getOrDefault(KEY.QUALITY_SUMMARY, "");
+        if (!qGate.isBlank()) {
+            sb.append("=== 数据质量评估 (低质量报告需降权使用) ===\n")
+                .append(qGate)
+                .append("\n\n");
+        }
+        sb.append("=== 7份原始分析师报告 ===\n");
+        for (var a : AnalystRegistry.ALL) {
+            sb.append("### ").append(a.label()).append("分析师 ###\n");
+            String report = NodeOutput.output(ctx, a.role());
+            sb.append(report != null ? report : "无").append("\n\n");
+        }
+        return sb.toString();
+    }
 
     /** 艾古观察员的独立审视。 */
     public static String observer(FlowContext ctx) {

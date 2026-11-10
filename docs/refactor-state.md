@@ -10,8 +10,8 @@
 | 项 | 值 |
 |---|---|
 | 模块数 | 15（`runtime / effects / storage / indicators / session / content / ledger / account / market / quant / assess / abilities / harness / app / cli`） |
-| 测试 | **1351 个，`mvn -o -DskipFrontend=true verify` BUILD SUCCESS**（六道构建护栏 + 上下文压缩离线评测 + 启动守卫） |
-| 架构断言 | `scripts/check-retired.sh`（退场符号 + 模块依赖方向）、`scripts/check-deps.sh`（pom 声明 ↔ 实际引用）、`scripts/check-packages.sh`（quant 包依赖 DAG + 端口化债务**零容忍**）、`scripts/check-cycles.sh`（包级互相 import）、`scripts/check-unused-deps.sh`（外部依赖声明了却不用）、`check-packages` ⑦（长活的唯一落点：`full(` 只许在 RunService、abilities 不得裸建线程）、`check-packages` ⑨（提示词装配的唯一落点：`PromptRules` 只许出现在 `assess/render`，四个会拼提示词的包各自必须有 `SystemPrompts` 调用点）、`check-packages` ⑩（图机 `flow` 不得 import 任何节点实现；装配器不得逐个认识分析师）——都绑在 `verify`；**各自的误报边界见下文「五道守卫」** |
+| 测试 | **1356 个，`mvn -o -DskipFrontend=true verify` BUILD SUCCESS**（六道构建护栏 + 上下文压缩离线评测 + 启动守卫） |
+| 架构断言 | `scripts/check-retired.sh`（退场符号 + 模块依赖方向）、`scripts/check-deps.sh`（pom 声明 ↔ 实际引用）、`scripts/check-packages.sh`（quant 包依赖 DAG + 端口化债务**零容忍**）、`scripts/check-cycles.sh`（包级互相 import）、`scripts/check-unused-deps.sh`（外部依赖声明了却不用）、`check-packages` ⑦（长活的唯一落点：`full(` 只许在 RunService、abilities 不得裸建线程）、`check-packages` ⑨（提示词装配的唯一落点：`PromptRules` 与 `SystemPrompts` 调用都只许在 `assess/render`，且 render 里装配点 ≥8）、`check-packages` ⑩（图机 `flow` 不得 import 任何节点实现；装配器不得逐个认识分析师）、`check-packages` ⑪（提示词**正文**只许在 `assess/render`，节点包里一个 text block 都不许有）——都绑在 `verify`；**各自的误报边界见下文「五道守卫」** |
 | 端口化债务 | **0** —— `abilities` / `app` 主源码对 `storage.db` 表级实现的 import 为 0；基线文件 `scripts/port-debt.txt` 为空，守卫**零容忍**（不是"只减不增"）。里程碑见「M1」 |
 | 成品 jar | `jujin-agent-app/target/jujin-agent.jar` 16.0 MB；TUI `jujin-agent-cli-0.1.12.jar` 1.7 MB |
 
@@ -34,6 +34,45 @@
 ---
 
 ## 1. 已完成
+
+### S3c：提示词正文搬进 render —— 节点只负责取数（2026-11-11）
+
+**问题**：改一句措辞要动节点实现。收口前 `assess.analyst` / `assess.debate` / `assess.manager`
+一共 **14 个文件**带提示词正文（7 位分析师 + 4 个辩论席 + 经理 + 2 个提取器），
+评审时分不清一处改动是**行为变化**还是**文案变化**。
+
+**做了什么**
+
+| 从 | 到 | 内容 |
+|---|---|---|
+| `analyst/*Analyst.prompt(Market)`（7 个） | `render.AnalystPrompts.forRole(role, market, style)` | 岗位说明正文 |
+| `analyst/CatalystHunter`、`AssumptionExtractor` 的静态常量 | `render.AnalystPrompts.catalyst()/assumptions()/assumptionsShort()` | 两个提取器的整段系统提示词 |
+| `analyst/AnalystBase.systemPrompt/追问消息` | `render.AnalystPrompts.systemFor(...)` / `.followup(...)` | 装配也从 `analyst` 挪走 |
+| `debate/DebateBullBear.debatePrompt`、`DebateRisk.riskPrompt`、`DebateNeutral.neutralPrompt`、`Observer.aiguPrompt` | `render.DebatePrompts.bullBear/risk/neutral/observer` | 六个席位的正文 |
+| `manager/ResearchManager.prompt` | `render.ManagerPrompt.manager` | 经理正文 |
+
+`AnalystBase.prompt(Market)` 变成 `final` 并按角色取正文 —— 分析师类里再没有提示词，
+只剩"取什么数据、怎么算、写哪些键"。顺带把 `DebateBullBear.buildAnalystReportContext`
+（七份报告的上下文块）搬进 `render.ContextBlocks.analystReports`，切掉 `analyst → debate`
+这条反向依赖：它是**渲染**（把 ctx 排成一段中文），不该住在辩论席里。
+
+**断言**
+
+- ⑨ 收紧：不止 `PromptRules`，`SystemPrompts.system|user` 的**调用**也只许在 `assess/render`
+  （正文与拼装两件事分开判：⑨ 管"怎么拼"，⑪ 管"拼什么字"）；
+- ⑪ 新增：`analyst / debate / manager / node` 四个包里**一个 text block 都不许有**
+  （散文式正文一律在 render），并要求 render 里至少 3 个文件含正文 —— 扫空即红。
+
+反向验证：往 `DebateNeutral` 塞一个探针 text block + 一句 `SystemPrompts.system("x")` →
+两条都红；撤掉 → 绿。
+
+**新增测试** `AnalystPromptsTest`（5 个）：七个角色 × 三个市场都有非空正文且声明了输出字段
+（空正文不会报错，只会让模型答得很差 —— 没有断言就永远发现不了）、未登记角色响亮失败、
+**流派只影响基本面那一段**（其余角色换流派必须逐字相同）、`systemFor` 纪律块在最前且带统一上限、
+`followup` 正文在前。
+
+**已知残留**：`store/DiagnosisMemory` 仍有 3 段记忆/复盘模板文本 —— 那是"历史数据的展示口径"，
+跟 store 的职责一起定，不随提示词走（已在 ⑪ 的注释里写明）。
 
 ### S3b：`graph` 撤销 —— 图机不认识节点（2026-11-11）
 
@@ -1473,8 +1512,8 @@ MountSource/LSP/workspace/ACP（与股票分析无关）。
 - 事件流保留（只在超阈值时删增量）：完成，见"事件流保留"段。
 - **目标结构与迁移方案**：见 `docs/target-structure-2026-11-11.md`（从 agent 的本质推出，
   不是排期承诺）。S1（`runs`）→ M2、S1b（取消即作废）、S2（`effects` 抽出）均已完成；
-  当前在 **S3 `assess` 三分**：`prompts`（S3a ✅，见上）→ `flow`（S3b ✅，见上）→
-  `nodes`（S3c，下一步）→ 之后 **S4 `judgment`**。
+  **S3 `assess` 三分已完成**：`prompts`（S3a）、`flow`（S3b）、`nodes`（S3c）均见上；
+  下一步 **S4 `judgment`**（把"判断被兑现"的校准/回填/履历/经验收成一层）。
 
 ### 站点配方界面：列表 / 编辑 / 试抓 / 保存（2026-11-10，✅ 已完成）
 

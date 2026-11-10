@@ -241,15 +241,25 @@ if [ -n "$prompt_leaks" ]; then
     fail=1
 fi
 
-# 扫不到东西 = 断言失效：四个会拼提示词的包，每个都必须有装配点
-for pkg in analyst debate manager render; do
-    n=$(grep -rn --include='*.java' -E 'SystemPrompts\.(system|user)\(' \
-        "jujin-agent-assess/src/main/java/com/jujin/agent/assess/$pkg" 2>/dev/null | wc -l | tr -d ' ')
-    if [ "$n" -lt 1 ]; then
-        echo "❌ assess/$pkg 里一处 SystemPrompts 装配点都没有 —— 这条断言已经扫不到东西了"
-        fail=1
-    fi
-done
+# 装配点也只在 render：S3c 之后节点包只剩"取数 + 调用 render 的成品提示词"。
+# 判据是**调用**而不是 import —— 一句 `SystemPrompts.system(...)` 落在节点包里，
+# 就等于那段措辞又回到了节点（这与 ⑪ 的"正文"判据互补：一个管拼、一个管字）。
+asm_leaks=$(grep -rn --include='*.java' -E 'SystemPrompts\.(system|user)\(' \
+    jujin-agent-assess/src/main 2>/dev/null \
+    | grep -v '/assess/render/' | grep -vE ':[0-9]+: *(\*|//)' || true)
+if [ -n "$asm_leaks" ]; then
+    echo "❌ 提示词装配只许在 assess/render（节点包请调用 render 里的成品提示词）:"
+    echo "$asm_leaks" | sed 's/^/   /'
+    fail=1
+fi
+
+# 扫不到东西 = 断言失效：render 里必须真有若干装配调用
+asm_calls=$(grep -rn --include='*.java' -E 'SystemPrompts\.(system|user)\(' \
+    jujin-agent-assess/src/main/java/com/jujin/agent/assess/render 2>/dev/null | wc -l | tr -d ' ')
+if [ "$asm_calls" -lt 8 ]; then
+    echo "❌ assess/render 里只有 $asm_calls 处 SystemPrompts 装配（期望 ≥8）—— 这条断言可能扫空了"
+    fail=1
+fi
 
 # ── ⑩ 图机不认识节点（2026-11-11）────────────────────────────
 # `flow` 是图机：它只把 JSON 里的 `@name` 解析成执行体。一旦它 import 了某个具体节点，
@@ -287,8 +297,39 @@ if [ -n "$asm_leaks" ]; then
     fail=1
 fi
 
+# ── ⑪ 提示词正文只在 render（2026-11-11）──────────────────────
+# 收口前：7 个分析师各自带一段 prompt 正文、4 个辩论席各带一段、经理带一段 ——
+# `assess.analyst` / `assess.debate` / `assess.manager` 一共 6 处提示词字面量。
+# 于是"改一句措辞"要动节点实现：评审时看不出这是行为变化还是文案变化。
+#
+# 现在这些正文全在 `assess.render`（AnalystPrompts / DebatePrompts / ManagerPrompt /
+# DiagnosisPrompts / ReportGenerator），节点包只剩"取数、调模型、写键"。
+# 判据：节点包里不得出现 text block 正文（装配调用由 ⑨ 单独管）。
+#
+# 已知残留（不在本轮）：`store/DiagnosisMemory` 里有 3 段记忆/复盘模板文本 ——
+# 那是"历史数据的展示口径"，随 store 的职责一起定，不跟着提示词走。
+prompt_leaks=$(grep -rn --include='*.java' -E '"""' \
+    jujin-agent-assess/src/main/java/com/jujin/agent/assess/analyst \
+    jujin-agent-assess/src/main/java/com/jujin/agent/assess/debate \
+    jujin-agent-assess/src/main/java/com/jujin/agent/assess/manager \
+    jujin-agent-assess/src/main/java/com/jujin/agent/assess/node 2>/dev/null \
+    | grep -vE ':[0-9]+: *(\*|//)' || true)
+if [ -n "$prompt_leaks" ]; then
+    echo "❌ 提示词正文只许出现在 assess/render（节点包只负责取数与调用）:"
+    echo "$prompt_leaks" | sed 's/^/   /'
+    fail=1
+fi
+
+# 扫不到东西 = 断言失效：render 里必须真的有提示词正文
+render_prompts=$(grep -rl --include='*.java' '"""' \
+    jujin-agent-assess/src/main/java/com/jujin/agent/assess/render 2>/dev/null | wc -l | tr -d ' ')
+if [ "$render_prompts" -lt 3 ]; then
+    echo "❌ assess/render 里只有 $render_prompts 个文件含提示词正文（期望 ≥3）—— 这条断言可能扫空了"
+    fail=1
+fi
+
 if [ "$fail" -eq 0 ]; then
     n=$(wc -l < "$tmp" | tr -d ' ')
-    echo "✅ quant 包依赖是 DAG（$n 条跨包依赖，0 环），quant/assess 均不依赖 data.db；storage 契约面无反向依赖，端口化债务未增加；提示词只经 render.SystemPrompts 装配；图机（flow）不认识节点"
+    echo "✅ quant 包依赖是 DAG（$n 条跨包依赖，0 环），quant/assess 均不依赖 data.db；storage 契约面无反向依赖，端口化债务未增加；提示词正文与装配只在 render；图机（flow）不认识节点"
 fi
 exit "$fail"

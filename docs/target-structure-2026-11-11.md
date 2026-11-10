@@ -255,6 +255,17 @@ cindy 的「三态」是**一次插话（steer）的三种结局**，藏在一�
   断言是 `check-packages` ⑩（含"扫不到就红"），反向验证过。
 - **S3c `nodes`**：分析师/辩论/PM/反思等节点实现，依赖 `effects`/`world`/`prompts`。
 
+  **落地结果（2026-11-11）**：做的是这一条的**边界**，不是搬家 —— 节点包本来就分好了，
+  问题是它们各自揣着提示词正文。现在正文全在 `render`：
+  `AnalystPrompts`（7 位分析师 + 2 个提取器 + 分析师系统的装配/追问消息）、
+  `DebatePrompts`（多空/风险/中立/观察员）、`ManagerPrompt`（经理）、
+  加上已有的 `DiagnosisPrompts`/`PmPrompt`；`AnalystBase.prompt` 变 `final`，按角色取。
+  顺带把 `DebateBullBear.buildAnalystReportContext` 搬进 `ContextBlocks`，切掉
+  `analyst → debate` 的反向依赖（它是渲染，不是辩论）。
+  断言：⑨ 收紧到"`SystemPrompts` 调用只在 render"，⑪ 新增"节点包里没有 text block"，
+  两条都反向验证过；`AnalystPromptsTest` 钉住"七角色 × 三市场都有非空正文""流派只影响基本面"。
+  **没做**：`store/DiagnosisMemory` 的 3 段记忆模板（属数据层展示口径，不随提示词走）。
+
 **验收**：换一张图（JSON）不需要动 `nodes`；加一个分析师不需要动 `flow`；改措辞不需要动两者。
 三条都能用断言钉（`flow` 的 import 面、`nodes` 对图定义的依赖）。
 

@@ -2,7 +2,7 @@ package com.jujin.agent.assess.analyst;
 
 import com.jujin.agent.assess.contract.PipelineContract;
 
-import com.jujin.agent.assess.render.SystemPrompts;
+import com.jujin.agent.assess.render.AnalystPrompts;
 import com.jujin.agent.assess.core.KEY;
 import com.jujin.agent.assess.core.NodeOutput;
 import com.jujin.agent.assess.store.AnalystCache;
@@ -257,14 +257,8 @@ public abstract class AnalystBase implements Analyst {
             String context = cached != null && !cached.isBlank()
                 ? cached
                 : stylePreface(ctx) + buildContext(ctx, code, name, market);
-            // 这是**用户消息**不是 system：正文就是这只股票的报告，本条消息本来就不共享前缀，
-            // 所以纪律块追加在末尾（{@link SystemPrompts#user}），不抢占正文位置。
-            String asked = SystemPrompts.user(context
-                + "\n\n=== 定向追问（只回答这一个问题，不要重复整篇分析）===\n"
-                + question
-                + "\n\nOutput as JSON: {\"llm_followup_answer\":\"<中文，<=300 chars，结论先行>\","
-                + "\"llm_followup_confidence\":\"high|medium|low\"}",
-                "llm_followup_answer <=300 chars");
+            // 用户消息的拼法在 render（纪律块追加在末尾，理由见 AnalystPrompts#followup）
+            String asked = AnalystPrompts.followup(context, question);
 
             JsonObject r = callLlmOnce(asked, name, market);
             if (r == null) {
@@ -326,8 +320,15 @@ public abstract class AnalystBase implements Analyst {
     /** Execute the LLM call and return the parsed JSON response. */
     protected abstract JsonObject callLlm(String context, String name, Market market) throws Exception;
 
-    /** Prompt template for this analyst. */
-    protected abstract String prompt(Market m);
+    /**
+     * 岗位说明（提示词正文）—— 按角色从 {@link AnalystPrompts} 取。
+     *
+     * <p>正文不再住在这个类体系里：措辞与"取什么数据、怎么算"是两种变更理由，
+     * 挤在一个文件里会让改一句话也要重新评审节点代码。分析师想换说法就改 render。
+     */
+    protected final String prompt(Market m) {
+        return AnalystPrompts.forRole(role(), m, currentInvestStyle());
+    }
 
     /** 流派导语 — 分析师按"本流派对自己维度的权重与触发变量"组织结论，
      *  不再向中立视角输出（同一下游权重体系，证据侧与决策侧对齐）。 */
@@ -350,7 +351,7 @@ public abstract class AnalystBase implements Analyst {
      * 见 {@link SystemPrompts#system}。这里只回答"这个角色说什么"。
      */
     protected final String systemPrompt(Market m) {
-        return SystemPrompts.system(prompt(m), "llm_summary <=200 chars");
+        return AnalystPrompts.systemFor(role(), m, currentInvestStyle());
     }
 
     /** Fallback message when LLM call fails. */

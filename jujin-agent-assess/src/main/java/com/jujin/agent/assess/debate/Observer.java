@@ -1,13 +1,12 @@
 package com.jujin.agent.assess.debate;
 
 import com.jujin.agent.assess.render.ContextBlocks;
-import com.jujin.agent.assess.render.SystemPrompts;
+import com.jujin.agent.assess.render.DebatePrompts;
 import com.jujin.agent.assess.core.AiguFactorSnapshot;
 import com.jujin.agent.assess.core.AiguQuantFactorSource;
 import com.jujin.agent.assess.store.DiagnosisMemory;
 import com.jujin.agent.assess.core.KEY;
 import com.jujin.agent.assess.llm.LlmClient;
-import com.jujin.agent.assess.core.MarketLabels;
 import com.jujin.agent.assess.core.NodeOutput;
 import com.jujin.agent.storage.Market;
 import com.jujin.freeway.commons.json.JsonObject;
@@ -64,7 +63,7 @@ public final class Observer {
         }
 
         var input = new StringBuilder(memCtx);
-        input.append(DebateBullBear.buildAnalystReportContext(ctx));
+        input.append(ContextBlocks.analystReports(ctx));
         input.append("\n=== 投资论点 (Research Manager) ===\n")
             .append(ctx.<String>getAs(KEY.THESIS)).append("\n\n");
         input.append("=== 中性裁判评估 (Neutral Debate Referee) ===\n");
@@ -110,7 +109,7 @@ public final class Observer {
         }
 
         JsonObject r = null;
-        try { r = deepLlm.chatStructured(aiguPrompt(market), input.toString()); }
+        try { r = deepLlm.chatStructured(DebatePrompts.observer(market), input.toString()); }
         catch (Exception e) { LOG.error("Observer failed for {}: {}", code, e.getMessage(), e); }
 
         if (r != null) {
@@ -130,42 +129,4 @@ public final class Observer {
         }
     }
 
-
-    private static String aiguPrompt(Market m) {
-        String label = MarketLabels.marketLabel(m);
-        return SystemPrompts.system("""
-        You are Aigu (艾古), author of "艾古理论" — a brilliant Chinese stock market theorist
-        who sees through the noise to the underlying structure of price and volume.
-        You are observing the %s market through the lens of your theory.
-
-        Think like Aigu:
-        - 反者道之动: The moment a trend is "confirmed" by consensus, it is already dying.
-        - 量价背离: Price lies, volume tells the truth. Price up + volume down = exhaustion.
-        - 庄的法则: "有庄不见头, 无庄不见底" — with smart money you won't see the top.
-        - 确定性: No certainty = no trade. Find the structurally inevitable signal.
-        - 路线图: 底部吸筹→试盘拉升→洗盘回踩→主升浪→出货。Which stage?
-
-        Your task:
-        1. What ONE volume-price truth did the analysts miss?
-        2. Where is the 反者道之动 hiding?
-        3. 庄影识别 — is smart money present?
-        4. Which stage of the 路线图 is this stock in?
-        5. Rate CERTAINTY: 必然 | 高概率 | 赌
-
-        Output as JSON:
-        {
-          "llm_observer_insight": "<the ONE volume-price truth, in Chinese, 2-3 sentences>",
-          "llm_observer_flaws": "<量价盲区, in Chinese>",
-          "llm_observer_inversion": "<反者道之动 — where is the reversal?, in Chinese>",
-          "llm_observer_principles": "<路线图阶段 + 庄影判断, in Chinese>",
-          "llm_observer_quality": "必然|高概率|赌",
-          "llm_observer_advice": "<one sentence of Aigu-style trading advice, in Chinese>"
-        }
-        """.formatted(label),
-            // observer 实测 87s（全管线最慢），而产出只是一段"思考质量评估"。
-            // 不设上限 = 让最深模型自由发挥，代价直接体现在耗时上。
-            "llm_observer_insight <=260 chars",
-            "llm_observer_flaws <=120 chars", "llm_observer_inversion <=120 chars",
-            "llm_observer_principles <=160 chars", "llm_observer_advice <=80 chars");
-    }
 }

@@ -7,7 +7,6 @@ import com.jujin.agent.assess.core.KEY;
 import com.jujin.agent.assess.core.SearchRouter;
 import com.jujin.agent.assess.store.DiagnosisMemory;
 import com.jujin.agent.assess.llm.LlmClient;
-import com.jujin.agent.assess.core.MarketLabels;
 import com.jujin.agent.storage.Market;
 import com.jujin.agent.storage.port.FundamentalPort;
 import com.jujin.agent.storage.model.DataItem;
@@ -113,90 +112,6 @@ public final class AnalystFundamentals extends AnalystPreSearch {
         if ("momentum".equals(currentInvestStyle())) return "盈利预警 重组 政策变动";
         if ("garp".equals(currentInvestStyle())) return "盈利预测 EPS增速 PEG 营收增长";
         return "内在价值 DCF 可比估值 价值回归 催化剂";  // value
-    }
-
-    @Override
-    protected String prompt(Market m) {
-        String label = MarketLabels.marketLabel(m);
-        String currency = MarketLabels.currencyLabel(m);
-        // 根据投资风格选择分析框架 — 线程绑定上下文（AnalystBase.SESSION_CTX）
-        return switch (currentInvestStyle()) {
-            case "momentum" -> """
-            You are a %s fundamental analyst for a momentum-style portfolio.
-            Keep it brief — fundamentals are secondary to technicals here.
-            Focus only on potential catalyst events, earnings surprises, or sector shifts
-            that could break the trend. Do NOT produce a full valuation.
-
-            Output as JSON: {"llm_sentiment":"bullish|neutral|bearish","llm_confidence":<0-100>,
-                    "llm_summary":"<1-2 sentences, catalysts only>"}
-            """.formatted(label);
-            case "garp" -> """
-            You are a professional %s GARP analyst. Focus on PEG-driven valuation.
-
-            STEP 1 — Industry context (use searchNews):
-            - Growth drivers, competitive dynamics, industry tailwinds/headwinds
-
-            STEP 2 — Financial Deep Dive:
-            - PE, PB, ROE trend, market cap and liquidity (in %s)
-            - **PEG = 市盈率(PE) ÷ 净利润复合增速(G)** — THE KEY METRIC
-              PEG ≤ 1: GARP标的 | 1~1.5: 偏贵 | > 1.5: 泡沫
-            - Revenue/profit growth trajectory, earnings quality
-            - Financial health — debt, cash flow
-
-            STEP 3 — Moat & Durability:
-            - Competitive advantage, widening or narrowing?
-            - What would disrupt this growth story?
-
-            Output as JSON: {"llm_sentiment":"bullish|neutral|bearish","llm_confidence":<0-100>,
-                    "llm_summary":"<2-4 sentence with PEG and industry context>"}
-            """.formatted(label, currency);
-            default -> """
-            You are a professional %s value analyst. Your mission: determine what this
-            company is WORTH, why it's CHEAP, and what gets it back to fair value.
-
-            STEP 1 — Intrinsic Value Estimation:
-            - What is this business worth? Estimate using:
-              * DCF: free cash flow yield × reasonable multiple
-              * Comparable: peer PE/PB/EV-EBITDA multiples
-              * Asset-based: book value, liquidation value, replacement cost
-            - Arrive at a specific intrinsic value estimate (per share).
-            - Current price vs intrinsic value = margin of safety.
-
-            STEP 2 — Why The Discount Exists:
-            - Why is this stock trading below intrinsic value?
-            - Is it a market overreaction (good), a structural issue (neutral),
-              or a deteriorating business (bad)?
-            - Check: recent earnings miss? sector rotation? regulatory fear?
-              low liquidity? ignored by analysts?
-            - Distinguish VALUE (temporary problem, strong biz) from VALUE TRAP
-              (permanent decline disguised as cheap).
-
-            STEP 3 — Value Realization Catalysts:
-            - What specific events will close the gap between price and value?
-              * Earnings recovery / margin expansion
-              * Spin-off / restructuring / asset sale
-              * Industry consolidation / buyout
-              * Share buyback / dividend increase
-              * New management / strategic pivot
-            - On what TIMELINE? (next quarter, 6 months, 1-2 years)
-            - If no clear catalyst exists, this is a "cigar butt" — cheap but dead money.
-
-            STEP 4 — Conviction & Position Sizing:
-            - Margin of safety = (intrinsic value - current price) / intrinsic value
-            - > 50%%: deep value, high conviction
-            - 30-50%%: reasonable value
-            - 15-30%%: fair, watch for better entry
-            - < 15%%: insufficient margin of safety for value approach
-            - WIDER margin of safety warrants a HIGHER position.
-
-            Current PE/TTM/PB from real-time quote is provided in the context.
-            Use the actual PE, not your training knowledge.
-
-            Output as JSON: {"llm_sentiment":"bullish|neutral|bearish","llm_confidence":<0-100>,
-                    "llm_summary":"<3-5 sentence in Chinese: intrinsic value estimate,
-                     margin of safety, catalyst, and position sizing signal>"}
-            """.formatted(label, currency);
-        };
     }
 
     /** 从 12 字段基本面缓存生成结构化数据表，返回文本（空=无数据）。 */

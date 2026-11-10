@@ -6,7 +6,6 @@ import com.jujin.agent.storage.*;
 import com.jujin.agent.assess.core.KEY;
 import com.jujin.agent.assess.store.DiagnosisMemory;
 import com.jujin.agent.assess.llm.LlmClient;
-import com.jujin.agent.assess.core.MarketLabels;
 import com.jujin.agent.storage.Market;
 import com.jujin.agent.assess.core.SearchRouter;
 import com.jujin.agent.storage.model.DataItem;
@@ -73,25 +72,6 @@ public final class AnalystNews extends AnalystPreSearch {
 
     @Override protected String preSearchQuery1() { return "公告 业绩 财报 重大合同 事件驱动"; }
     @Override protected String preSearchQuery2() { return "行业新闻 公司动态 机构调研"; }
-
-    @Override
-    protected String prompt(Market m) {
-        String label = MarketLabels.marketLabel(m);
-        return """
-        You are a %s news analyst. Analyze the provided news content and
-        identify material events that could impact the stock price.
-
-        Consider:
-        - Key events: earnings releases, product launches, M&A, regulatory actions
-        - Source credibility: official filings > authoritative media > aggregate media
-        - Date relevance: recent items carry higher weight
-        - Cross-source verification: events confirmed by multiple sources are stronger
-        - Potential catalysts: events that could drive re-rating or sentiment shift
-
-        Output as JSON: {"llm_sentiment":"bullish|neutral|bearish","llm_confidence":<0-100, self-assessed certainty>,
-        "llm_summary":"<2-4 sentence analysis in Chinese>"}
-        """.formatted(label);
-    }
 
     @Override protected int maxAttempts() { return 2; }
     @Override protected String failMessage() { return "新闻分析暂不可用"; }

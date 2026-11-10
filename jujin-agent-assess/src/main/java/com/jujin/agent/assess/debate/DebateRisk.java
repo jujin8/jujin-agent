@@ -1,10 +1,10 @@
 package com.jujin.agent.assess.debate;
 
-import com.jujin.agent.assess.render.SystemPrompts;
+import com.jujin.agent.assess.render.ContextBlocks;
+import com.jujin.agent.assess.render.DebatePrompts;
 import com.jujin.agent.assess.store.DiagnosisMemory;
 import com.jujin.agent.assess.core.KEY;
 import com.jujin.agent.assess.llm.LlmClient;
-import com.jujin.agent.assess.core.MarketLabels;
 import com.jujin.agent.assess.core.NodeOutput;
 import com.jujin.agent.storage.Market;
 import com.jujin.freeway.commons.json.JsonObject;
@@ -77,7 +77,7 @@ public final class DebateRisk {
             .append("交易方案:\n")
             .append(ctx.<String>getOrDefault(KEY.TRADER_PLAN, ""))
             .append("\n\n");
-        input.append(DebateBullBear.buildAnalystReportContext(ctx));
+        input.append(ContextBlocks.analystReports(ctx));
         input.append("\n--- 风险辩论历史 ---\n");
         for (int r = 0; r < rounds; r++) {
             String prevAgg = ctx.<String>getAs(
@@ -118,7 +118,7 @@ public final class DebateRisk {
         JsonObject r = null;
         try {
             r = fastLlm.chatStructured(
-                riskPrompt(stance, market),
+                DebatePrompts.risk(stance, market),
                 input.toString()
             );
         } catch (Exception e) {
@@ -182,38 +182,4 @@ public final class DebateRisk {
         }
     }
 
-    private static String riskPrompt(String stance, Market m) {
-        String label = MarketLabels.marketLabel(m);
-        return switch (stance) {
-            case "aggressive" -> SystemPrompts.system("""
-            You are an aggressive risk-taker. Review the trading plan below.
-            Argue for a MORE AGGRESSIVE approach -- larger position, earlier entry,
-            wider stop loss to avoid being shaken out. Focus on upside potential
-            and asymmetric reward opportunities.
-
-            Judge risk THROUGH the philosophy at the top: its 止损容差 and\n            持仓周期 define what counts as actionable risk.\n\n            Output as JSON: {"llm_risk_argument":"<argument in Chinese, <=500 chars, strongest point first>",
-            "llm_risk_position":"<higher %%>",
-            "llm_risk_confidence":"high|medium|low"}
-            """);
-            case "conservative" -> SystemPrompts.system("""
-            You are a conservative risk manager. Review the trading plan below.
-            Argue for a MORE CAUTIOUS approach -- smaller position, later entry
-            (after confirmation), tighter stop loss. Focus on capital preservation
-            and downside protection.
-
-            Judge risk THROUGH the philosophy at the top: its 止损容差 and\n            持仓周期 define what counts as actionable risk.\n\n            Output as JSON: {"llm_risk_argument":"<argument in Chinese, <=500 chars, strongest point first>",
-            "llm_risk_position":"<lower %%>",
-            "llm_risk_confidence":"high|medium|low"}
-            """);
-            default -> SystemPrompts.system("""
-            You are a balanced risk analyst for %s. Review the trading plan below.
-            Argue for a NEUTRAL approach -- moderate position, standard entry,
-            balanced stop loss. Weigh both upside and downside equally.
-
-            Judge risk THROUGH the philosophy at the top: its 止损容差 and\n            持仓周期 define what counts as actionable risk.\n\n            Output as JSON: {"llm_risk_argument":"<argument in Chinese, <=500 chars, strongest point first>",
-            "llm_risk_position":"<moderate %%>",
-            "llm_risk_confidence":"high|medium|low"}
-            """.formatted(label));
-        };
-    }
 }

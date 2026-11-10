@@ -7,7 +7,6 @@ import com.jujin.agent.assess.core.KEY;
 import com.jujin.agent.assess.store.DiagnosisMemory;
 import com.jujin.agent.storage.port.PlaybookPort;
 import com.jujin.agent.assess.llm.LlmClient;
-import com.jujin.agent.assess.core.MarketLabels;
 import com.jujin.agent.storage.KLineBar;
 import com.jujin.agent.storage.Market;
 import com.jujin.agent.indicators.TechnicalSummary;
@@ -62,29 +61,6 @@ public final class AnalystMarket extends AnalystBase {
     @Override
     protected JsonObject callLlm(String context, String name, Market market) throws Exception {
         return fastLlm.chatStructured(systemPrompt(market), context);
-    }
-
-    @Override
-    protected String prompt(Market m) {
-        String label = MarketLabels.marketLabel(m);
-        String extra = m == Market.US
-            ? "\n- Compare valuation to S&P 500 peers and sector averages"
-            : m == Market.HK
-              ? "\n- Consider AH premium/discount and Southbound flow"
-              : "\n- Consider A-share policy and sector rotation";
-        return """
-        You are a professional %s technical analyst. Analyze the provided K-line data
-        and pre-computed technical indicators, then produce a concise report in Chinese.
-
-        Consider:
-        - Trend direction (bullish / bearish / sideways)
-        - Support and resistance levels (from the pre-computed key levels)
-        - Volume patterns (accumulation / distribution) and any divergence
-        - Multi-timeframe alignment (daily vs weekly vs monthly direction)%s
-
-        Output as JSON: {"llm_sentiment":"bullish|neutral|bearish","llm_confidence":<0-100, self-assessed certainty>,
-        "llm_summary":"<3-5 sentence analysis in Chinese>"}
-        """.formatted(label, extra);
     }
 
     @Override protected String failMessage() { return "技术分析失败(重试后仍失败)"; }

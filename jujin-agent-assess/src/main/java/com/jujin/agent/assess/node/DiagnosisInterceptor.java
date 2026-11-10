@@ -10,7 +10,6 @@ import com.jujin.agent.assess.core.KEY;
 
 import com.jujin.agent.assess.contract.PipelineContract;
 
-import com.jujin.agent.assess.analyst.*;
 import com.jujin.freeway.flow.*;
 
 import java.util.Collections;

@@ -5,7 +5,6 @@ import com.jujin.agent.assess.core.AnalystRole;
 import com.jujin.agent.assess.core.KEY;
 import com.jujin.agent.assess.store.DiagnosisMemory;
 import com.jujin.agent.assess.llm.LlmClient;
-import com.jujin.agent.assess.core.MarketLabels;
 import com.jujin.agent.storage.Market;
 import com.jujin.agent.assess.core.SearchRouter;
 import com.jujin.agent.storage.StockIdentity;
@@ -87,30 +86,6 @@ public final class AnalystSentiment extends AnalystPreSearch {
 
     @Override protected String preSearchQuery1() { return "散户情绪 看多 看空 市场情绪"; }
     @Override protected String preSearchQuery2() { return "股吧 雪球 热门讨论 舆情"; }
-
-    @Override
-    protected String prompt(Market m) {
-        String label = MarketLabels.marketLabel(m);
-        return """
-        You are a %s sentiment analyst. Analyze the provided news articles below
-        and assess public sentiment. Start from the shared news content. If the
-        content lacks enough material for your analysis, use searchNews to find
-        supplementary data -- but only if truly necessary.
-
-        Consider:
-        - Overall tone of news coverage (positive / negative / neutral)
-        - Key themes (earnings, product launches, regulatory developments, M&A, etc.)
-        - Market attention indicators (media coverage volume, headline prominence)
-        - Any material events that could affect the stock price
-                - Critically: is the current sentiment justified by substantive events,
-                  or does it look like an overreaction? Extreme bearish sentiment without
-                  material negative news is often a contrarian signal -- especially when
-                  the company's underlying business has not changed.
-
-        Output as JSON: {"llm_sentiment":"bullish|neutral|bearish","llm_confidence":<0-100, self-assessed certainty>,
-        "llm_summary":"<2-4 sentence analysis in Chinese>"}
-        """.formatted(label);
-    }
 
     @Override protected int maxAttempts() { return 2; }
     @Override protected String failMessage() { return "情绪分析暂不可用"; }

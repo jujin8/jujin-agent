@@ -16,7 +16,10 @@
  *   <tr><td>{@code assess.debate}</td><td>多空辩论、风险辩论、观察员、摘要</td></tr>
  *   <tr><td>{@code assess.manager}</td><td>研究经理：调度各角色、追问、汇总</td></tr>
  *   <tr><td>{@code assess.contract}</td><td>节点间的输入/输出 record（纯数据，不含装配逻辑）</td></tr>
- *   <tr><td>{@code assess.render}</td><td>提示词与报告生成 —— 只负责"怎么说"，不判断"要不要说"</td></tr>
+ *   <tr><td>{@code assess.render}</td><td>提示词**正文**与**装配**的唯一落点
+ *       （{@code AnalystPrompts}/{@code DebatePrompts}/{@code ManagerPrompt}/{@code DiagnosisPrompts}、
+ *       {@code SystemPrompts}、{@code ContextBlocks}）—— 只负责"怎么说"，不判断"要不要说"。
+ *       节点包（analyst/debate/manager/node）里不得出现提示词正文或装配调用</td></tr>
  *   <tr><td>{@code assess.llm}</td><td>LLM 客户端端口与默认实现</td></tr>
  *   <tr><td>{@code assess.store}</td><td>诊断历史、记忆、检查点、节点缓存</td></tr>
  *   <tr><td>{@code assess.profile}</td><td>PM 档案：风格 + 判断史 + 校准效果</td></tr>

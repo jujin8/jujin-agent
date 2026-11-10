@@ -1,7 +1,5 @@
 package com.jujin.agent.assess.debate;
 
-import com.jujin.agent.assess.core.MarketLabels;
-
 import com.jujin.agent.assess.core.NodeOutput;
 
 import com.jujin.agent.assess.core.KEY;
@@ -12,7 +10,8 @@ import com.jujin.agent.assess.store.DiagnosisMemory;
 
 import com.jujin.agent.assess.llm.LlmClient;
 
-import com.jujin.agent.assess.render.SystemPrompts;
+import com.jujin.agent.assess.render.ContextBlocks;
+import com.jujin.agent.assess.render.DebatePrompts;
 import com.jujin.agent.storage.Market;
 import com.jujin.freeway.commons.json.JsonObject;
 import com.jujin.freeway.flow.FlowContext;
@@ -84,7 +83,7 @@ public final class DebateBullBear {
                 .append("以下矛盾由研究总监在分析报告中识别。你的辩论必须针对这些矛盾展开。\n")
                 .append(conflicts).append("\n\n");
         }
-        ctx2.append(buildAnalystReportContext(ctx))
+        ctx2.append(ContextBlocks.analystReports(ctx))
             .append("\n=== 投资论点 ===\n")
             .append(ctx.<String>getAs(KEY.THESIS))
             .append("\n\n--- 辩论历史 ---\n");
@@ -118,7 +117,7 @@ public final class DebateBullBear {
         JsonObject r = null;
         try {
             r = fastLlm.chatStructured(
-                debatePrompt(market, stance),
+                DebatePrompts.bullBear(stance, market),
                 ctx2.toString()
             );
         } catch (Exception e) {
@@ -175,47 +174,4 @@ public final class DebateBullBear {
         }
     }
 
-    public static String buildAnalystReportContext(FlowContext ctx) {
-        var sb = new StringBuilder();
-        String qGate = ctx.<String>getOrDefault(KEY.QUALITY_SUMMARY, "");
-        if (!qGate.isBlank()) sb.append(
-            "=== 数据质量评估 (低质量报告需降权使用) ===\n"
-        )
-            .append(qGate)
-            .append("\n\n");
-        sb.append("=== 7份原始分析师报告 ===\n");
-        for (var a : ANALYSTS) {
-            sb.append("### ").append(a.label()).append("分析师 ###\n");
-            String report = NodeOutput.output(ctx, a.role());
-            sb.append(report != null ? report : "无").append("\n\n");
-        }
-        return sb.toString();
-    }
-
-    private static String debatePrompt(Market m, String stance) {
-        // 契约只留被消费的三个字段；role/keyEvidence/extremeScenario/
-        // extremeProbability 从未被读取（role 是 stance 的回声），已删——省输出 token、契约不再撒谎。
-        String label = MarketLabels.marketLabel(m);
-        String opposite = stance.equals("bullish") ? "bearish" : "bullish";
-        return SystemPrompts.system(
-            "You are a " +
-            stance +
-            " researcher for " +
-            label +
-            ". Review the investment thesis and debate history below.\n\n" +
-            "Your job (ALL of it goes into the ONE argument field):\n" +
-            "1. ARGUE from the " +
-            stance +
-            " perspective with specific evidence — strongest point first\n" +
-            "Argue inside the philosophy frame given at the top: evidence that moves\n" +
-            "ITS trigger variables weighs most.\n" +
-            "2. STRESS-TEST the " +
-            opposite +
-            " case inside the same argument: name the extreme scenario that would\n" +
-            "   destroy it and estimate its probability (1-100%)\n\n" +
-            "Output as JSON: {\"llm_debate_argument\":\"<argument in Chinese, <=600 chars>\"," +
-            "\"llm_debate_conviction\":\"high|medium|low\"," +
-            "\"llm_debate_confidence\":\"high|medium|low\"}"
-        );
-    }
 }
