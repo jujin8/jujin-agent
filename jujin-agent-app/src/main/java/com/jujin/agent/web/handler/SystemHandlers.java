@@ -6,14 +6,14 @@ import com.jujin.agent.analyst.store.DiagnosisMemory;
 
 import com.jujin.agent.analyst.store.DiagnosisStoreV2;
 
-import static com.jujin.agent.web.ApiSupport.badRequest;
+import static com.jujin.agent.web.support.ApiSupport.badRequest;
 
 import com.jujin.agent.analyst.*;
 import com.jujin.agent.analyst.analyst.*;
 import com.jujin.agent.data.*;
 import com.jujin.agent.scheduler.ScheduleManager;
-import com.jujin.agent.web.ApiSupport;
-import com.jujin.agent.web.event.SseBroadcaster;
+import com.jujin.agent.web.support.ApiSupport;
+import com.jujin.agent.web.support.SseBroadcaster;
 import com.jujin.freeway.http.HttpContext;
 import com.jujin.freeway.http.route.RouteHandler;
 import com.jujin.freeway.http.sse.SseEmitter;
@@ -24,9 +24,9 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
-import static com.jujin.agent.web.ApiSupport.intParam;
-import static com.jujin.agent.web.ApiSupport.pathVar;
-import static com.jujin.agent.web.ApiSupport.queryParam;
+import static com.jujin.agent.web.support.ApiSupport.intParam;
+import static com.jujin.agent.web.support.ApiSupport.pathVar;
+import static com.jujin.agent.web.support.ApiSupport.queryParam;
 import com.jujin.agent.data.service.DataFeed;
 import com.jujin.agent.data.index.StockInfoIndex;
 

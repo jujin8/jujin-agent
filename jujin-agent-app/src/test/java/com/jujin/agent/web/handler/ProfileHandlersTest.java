@@ -2,7 +2,7 @@ package com.jujin.agent.web.handler;
 
 import com.jujin.agent.abilities.support.profile.UserProfileStore;
 import com.jujin.agent.data.account.AccountStore;
-import com.jujin.agent.web.ApiException;
+import com.jujin.agent.web.support.ApiException;
 import com.jujin.freeway.http.HttpContext;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;

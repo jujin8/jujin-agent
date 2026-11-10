@@ -10,11 +10,11 @@ import com.jujin.freeway.ioc.annotation.Inject;
 import java.time.LocalDate;
 import java.util.*;
 
-import static com.jujin.agent.web.ApiSupport.badRequest;
-import static com.jujin.agent.web.ApiSupport.intParam;
-import static com.jujin.agent.web.ApiSupport.notFound;
-import static com.jujin.agent.web.ApiSupport.pathVar;
-import static com.jujin.agent.web.ApiSupport.queryParam;
+import static com.jujin.agent.web.support.ApiSupport.badRequest;
+import static com.jujin.agent.web.support.ApiSupport.intParam;
+import static com.jujin.agent.web.support.ApiSupport.notFound;
+import static com.jujin.agent.web.support.ApiSupport.pathVar;
+import static com.jujin.agent.web.support.ApiSupport.queryParam;
 import com.jujin.agent.data.client.GlobalQuote;
 import com.jujin.agent.data.client.HkKLineClient;
 import com.jujin.agent.data.client.HkQuoteClient;

@@ -18,9 +18,9 @@ import com.jujin.freeway.ioc.annotation.Inject;
 import java.time.LocalDate;
 import java.util.*;
 
-import static com.jujin.agent.web.ApiSupport.dateParam;
-import static com.jujin.agent.web.ApiSupport.intParam;
-import static com.jujin.agent.web.ApiSupport.queryParam;
+import static com.jujin.agent.web.support.ApiSupport.dateParam;
+import static com.jujin.agent.web.support.ApiSupport.intParam;
+import static com.jujin.agent.web.support.ApiSupport.queryParam;
 import com.jujin.agent.data.client.BaiduKLineClient;
 import com.jujin.agent.data.Market;
 import com.jujin.agent.data.service.QuoteService;

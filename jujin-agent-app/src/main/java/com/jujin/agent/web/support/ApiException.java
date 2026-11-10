@@ -1,4 +1,4 @@
-package com.jujin.agent.web;
+package com.jujin.agent.web.support;
 
 /**
  * 业务层 HTTP 异常 — 携带状态码与用户可见消息。

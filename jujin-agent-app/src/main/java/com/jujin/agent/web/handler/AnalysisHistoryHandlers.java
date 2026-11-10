@@ -10,10 +10,10 @@ import com.jujin.freeway.ioc.annotation.Inject;
 import java.time.LocalDate;
 import java.util.*;
 
-import static com.jujin.agent.web.ApiSupport.badRequest;
-import static com.jujin.agent.web.ApiSupport.dateParam;
-import static com.jujin.agent.web.ApiSupport.pathVar;
-import static com.jujin.agent.web.ApiSupport.queryParam;
+import static com.jujin.agent.web.support.ApiSupport.badRequest;
+import static com.jujin.agent.web.support.ApiSupport.dateParam;
+import static com.jujin.agent.web.support.ApiSupport.pathVar;
+import static com.jujin.agent.web.support.ApiSupport.queryParam;
 import static com.jujin.agent.web.support.AnalysisSerialization.Serialize.decode;
 
 /**

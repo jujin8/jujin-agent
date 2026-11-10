@@ -84,7 +84,7 @@ public final class PlaybookHandlers {
         }
         @Override public void handle(HttpContext ctx) throws Exception {
             String accountId = accounts.currentId();
-            String id = com.jujin.agent.web.ApiSupport.pathVar(ctx, "id");
+            String id = com.jujin.agent.web.support.ApiSupport.pathVar(ctx, "id");
             var e = playbook.get(accountId, id);
             if (e == null) {
                 ctx.sendJson(404, Map.of("error", "没有这条心法：" + id));
@@ -111,7 +111,7 @@ public final class PlaybookHandlers {
         }
         @Override public void handle(HttpContext ctx) throws Exception {
             String accountId = accounts.currentId();
-            String id = com.jujin.agent.web.ApiSupport.pathVar(ctx, "id");
+            String id = com.jujin.agent.web.support.ApiSupport.pathVar(ctx, "id");
             boolean ok = playbook.activate(accountId, id);
             ctx.sendJson(ok ? 200 : 409, Map.of("id", id, "activated", ok,
                 "note", ok ? "已生效（下一轮诊断起进 prompt）" : "只有 verified 可以生效"));
@@ -126,7 +126,7 @@ public final class PlaybookHandlers {
         }
         @Override public void handle(HttpContext ctx) throws Exception {
             String accountId = accounts.currentId();
-            String id = com.jujin.agent.web.ApiSupport.pathVar(ctx, "id");
+            String id = com.jujin.agent.web.support.ApiSupport.pathVar(ctx, "id");
             String why = ctx.queryParam("reason").orElse("手动撤回");
             boolean ok = playbook.retire(accountId, id, why);
             ctx.sendJson(ok ? 200 : 409, Map.of("id", id, "retired", ok));

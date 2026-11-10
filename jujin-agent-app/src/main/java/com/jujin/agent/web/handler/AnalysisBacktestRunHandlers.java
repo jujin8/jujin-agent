@@ -8,7 +8,7 @@ import com.jujin.agent.quant.score.BatchScoringService;
 import com.jujin.agent.quant.factor.SectorHeatService;
 import com.jujin.agent.quant.backtest.TimingGate;
 import com.jujin.agent.quant.contract.StrategyPlugin;
-import com.jujin.agent.web.ApiException;
+import com.jujin.agent.web.support.ApiException;
 import com.jujin.freeway.commons.logging.JULFileHandler;
 import com.jujin.freeway.http.HttpContext;
 import com.jujin.freeway.http.route.RouteHandler;
@@ -27,11 +27,11 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicBoolean;
 
-import static com.jujin.agent.web.ApiSupport.badRequest;
-import static com.jujin.agent.web.ApiSupport.dblParam;
-import static com.jujin.agent.web.ApiSupport.intParam;
-import static com.jujin.agent.web.ApiSupport.pathVar;
-import static com.jujin.agent.web.ApiSupport.queryParam;
+import static com.jujin.agent.web.support.ApiSupport.badRequest;
+import static com.jujin.agent.web.support.ApiSupport.dblParam;
+import static com.jujin.agent.web.support.ApiSupport.intParam;
+import static com.jujin.agent.web.support.ApiSupport.pathVar;
+import static com.jujin.agent.web.support.ApiSupport.queryParam;
 import static com.jujin.agent.quant.backtest.TimingGate.exemptStrategy;
 
 /**
@@ -325,7 +325,7 @@ public final class AnalysisBacktestRunHandlers {
     public static final class BacktestResultsList implements RouteHandler {
         public BacktestResultsList() {}
         @Override public void handle(HttpContext ctx) throws Exception {
-            int limit = com.jujin.agent.web.ApiSupport.intParam(ctx, "limit", 20);
+            int limit = com.jujin.agent.web.support.ApiSupport.intParam(ctx, "limit", 20);
             var logFile = StoragePaths.home().resolve(StoragePaths.OUTPUTS_BACKTEST).resolve("log.jsonl");
             if (!java.nio.file.Files.exists(logFile)) {
                 ctx.sendJson(200, Map.of("results", List.of()));
@@ -380,7 +380,7 @@ public final class AnalysisBacktestRunHandlers {
     public static final class BacktestResultGet implements RouteHandler {
         public BacktestResultGet() {}
         @Override public void handle(HttpContext ctx) throws Exception {
-            String runId = com.jujin.agent.web.ApiSupport.pathVar(ctx, "runId");
+            String runId = com.jujin.agent.web.support.ApiSupport.pathVar(ctx, "runId");
             var dir = StoragePaths.home().resolve(StoragePaths.OUTPUTS_BACKTEST);
             if (!java.nio.file.Files.exists(dir)) {
                 throw new ApiException(404, "回测结果目录不存在");

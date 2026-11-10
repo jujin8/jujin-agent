@@ -88,13 +88,13 @@ public final class AbilityHandlers {
 
         @Override
         public void handle(HttpContext ctx) throws Exception {
-            String id = com.jujin.agent.web.ApiSupport.pathVar(ctx, "id");
-            if (id == null || id.isBlank()) throw com.jujin.agent.web.ApiSupport.badRequest("缺少能力 id");
+            String id = com.jujin.agent.web.support.ApiSupport.pathVar(ctx, "id");
+            if (id == null || id.isBlank()) throw com.jujin.agent.web.support.ApiSupport.badRequest("缺少能力 id");
 
             var ability = catalog.all().stream().filter(a -> a.id().equals(id)).findFirst();
             if (ability.isEmpty()) {
                 // 未知能力要报"不存在 + 有哪些" —— 客户端能立刻纠正
-                throw com.jujin.agent.web.ApiSupport.badRequest("未知能力：" + id
+                throw com.jujin.agent.web.support.ApiSupport.badRequest("未知能力：" + id
                     + "（可用：" + catalog.all().stream().map(a -> a.id()).toList() + "）");
             }
             var a = ability.get();

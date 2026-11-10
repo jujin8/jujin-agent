@@ -1,5 +1,7 @@
 package com.jujin.agent.web;
 
+import com.jujin.agent.web.support.ApiException;
+
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.*;

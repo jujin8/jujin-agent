@@ -10,7 +10,7 @@ import com.jujin.agent.quant.score.RecommendationService;
 import com.jujin.agent.quant.factor.StockFactors;
 import com.jujin.agent.quant.contract.StrategyPlugin;
 import com.jujin.agent.data.index.StockInfoIndex;
-import com.jujin.agent.web.ApiException;
+import com.jujin.agent.web.support.ApiException;
 import com.jujin.freeway.http.HttpContext;
 import com.jujin.freeway.http.route.RouteHandler;
 import com.jujin.freeway.ioc.annotation.Inject;
@@ -20,10 +20,10 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
-import static com.jujin.agent.web.ApiSupport.dateParam;
-import static com.jujin.agent.web.ApiSupport.intParam;
-import static com.jujin.agent.web.ApiSupport.pathVar;
-import static com.jujin.agent.web.ApiSupport.queryParam;
+import static com.jujin.agent.web.support.ApiSupport.dateParam;
+import static com.jujin.agent.web.support.ApiSupport.intParam;
+import static com.jujin.agent.web.support.ApiSupport.pathVar;
+import static com.jujin.agent.web.support.ApiSupport.queryParam;
 
 /**
  * Batch 评分查询 HTTP handlers — 评分明细 / 艾古实际可买清单 / 荐股输出

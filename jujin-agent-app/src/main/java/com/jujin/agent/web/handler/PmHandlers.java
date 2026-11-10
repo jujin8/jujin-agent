@@ -9,7 +9,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
-import static com.jujin.agent.web.ApiSupport.badRequest;
+import static com.jujin.agent.web.support.ApiSupport.badRequest;
 
 /**
  * `GET /api/pm/{style}` —— **一个 PM 的履历**：身份 + 判断史。
@@ -45,7 +45,7 @@ public final class PmHandlers {
             // limit 只约束**时间线展示**；校准/效果/样本外一律用全量。
             // 规则：非法/非正 → 默认条数；超出 → 封顶。展示上限是**本层**的概念，
             // 不该写进 data 层的端口契约（那是"一页"而不是"一次读取"）。
-            int limit = displayLimit(com.jujin.agent.web.ApiSupport.intParam(ctx, "limit",
+            int limit = displayLimit(com.jujin.agent.web.support.ApiSupport.intParam(ctx, "limit",
                 com.jujin.agent.data.port.DecisionHistoryPort.DEFAULT_ROWS));
             String accountId = ctx.queryParam("account").orElse(accounts.currentId());
 

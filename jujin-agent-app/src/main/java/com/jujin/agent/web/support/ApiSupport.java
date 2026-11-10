@@ -1,4 +1,4 @@
-package com.jujin.agent.web;
+package com.jujin.agent.web.support;
 
 import com.jujin.agent.analyst.ClientDisconnectedException;
 import com.jujin.agent.analyst.DiagnosisEvent;

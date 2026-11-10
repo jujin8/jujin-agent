@@ -1,8 +1,8 @@
 package com.jujin.agent.web.handler;
 
-import static com.jujin.agent.web.ApiSupport.badRequest;
-import static com.jujin.agent.web.ApiSupport.pathVar;
-import static com.jujin.agent.web.ApiSupport.queryParam;
+import static com.jujin.agent.web.support.ApiSupport.badRequest;
+import static com.jujin.agent.web.support.ApiSupport.pathVar;
+import static com.jujin.agent.web.support.ApiSupport.queryParam;
 
 import com.jujin.agent.data.session.SessionStore;
 import com.jujin.agent.harness.session.SessionHub;
@@ -164,7 +164,7 @@ public final class SessionHandlers {
             if (sessionId == null || sessionId.isBlank()) throw badRequest("缺少会话 id");
             Map<String, Object> body = ctx.bodyAsJson(Map.class);
             if (body == null) throw badRequest("需要 JSON 请求体");
-            String message = com.jujin.agent.web.ApiSupport.strField(body.get("message"), "message");
+            String message = com.jujin.agent.web.support.ApiSupport.strField(body.get("message"), "message");
             if (message == null || message.isBlank()) throw badRequest("缺少 message");
 
             var receipt = turns.steer(accounts.current(), sessionId, message,
@@ -230,7 +230,7 @@ public final class SessionHandlers {
 
             Map<String, Object> body = ctx.bodyAsJson(Map.class);
             if (body == null) throw badRequest("需要 JSON 请求体");
-            String tool = com.jujin.agent.web.ApiSupport.strField(body.get("tool"), "tool");
+            String tool = com.jujin.agent.web.support.ApiSupport.strField(body.get("tool"), "tool");
             if (tool == null || tool.isBlank()) throw badRequest("缺少 tool");
 
             boolean granted = Boolean.TRUE.equals(body.get("granted"));

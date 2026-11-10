@@ -1,10 +1,10 @@
 package com.jujin.agent.web.handler;
 
-import static com.jujin.agent.web.ApiSupport.badRequest;
+import static com.jujin.agent.web.support.ApiSupport.badRequest;
 
 import com.jujin.agent.data.session.SessionStore;
 import com.jujin.freeway.commons.json.JsonUtils;
-import com.jujin.agent.web.ApiSupport;
+import com.jujin.agent.web.support.ApiSupport;
 import com.jujin.freeway.http.HttpContext;
 import com.jujin.freeway.http.route.RouteHandler;
 import com.jujin.freeway.ioc.annotation.Inject;
@@ -54,7 +54,7 @@ public final class ChatHandlers {
                     return;
                 }
                 // 失败要明确告诉调用方，不能回 200 + 空文本
-                throw new com.jujin.agent.web.ApiException(502, "这一轮执行失败：" + outcome.error());
+                throw new com.jujin.agent.web.support.ApiException(502, "这一轮执行失败：" + outcome.error());
             }
             // awaitingUser：这一轮在等用户答复（例如审批）—— 客户端据此弹卡片，
             // 而不是把"已回复"当成"已经结束"。

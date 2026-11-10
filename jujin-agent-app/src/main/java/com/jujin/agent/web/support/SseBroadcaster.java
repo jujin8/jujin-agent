@@ -1,4 +1,4 @@
-package com.jujin.agent.web.event;
+package com.jujin.agent.web.support;
 
 import com.jujin.freeway.http.sse.SseEmitter;
 

@@ -1613,16 +1613,27 @@ Java 类路径下没问题（最终 shade 成一个 jar），但代价是"按包
 测试随类迁移（17 个），跨包后必需的包私有成员（如 `FundamentalsClient.parseLicp`、
 `EastMoneyKLineAmountClient.secid`）改为 `public` —— 它们是测试用的可观测面。
 
-### 仍未清：analyst 根包与 app.web（下一轮）
+### app.web 底座下沉（2026-11-10）
 
-体检剩下的父子互引只有两类，都不是"搬一搬"能解决的：
+`app.web ↔ app.web.handler` 的父子环来自"基础设施放在父包、使用者放在子包"：
+handler 要 `ApiSupport`（响应/参数解析）、`ApiException`（错误映射）、`SseBroadcaster`（推送），
+而父包的 `HttpModule` 又要 import 全部 handler 来注册路由。
 
-- **`analyst` 根包 35 个类里有 18 个是一个强连通块**：`AnalyseGraph`/`GraphSetup`/`KEY`/
-  `NodeOutput`/`DagNode`/`PlanMaker`/`PmDecider`/`TradePlanner`/`ReflectionEngine`/`TaskGraphDriver`…
-  它们互相直接引用（节点读 `KEY`、图用节点、节点回调图）。**移任何一个都不改变环**。
-  正确做法是先抽一层接口（例如 `GraphContext`/`NodeKeys`），让节点只依赖接口，
-  再按 `graph`/`node`/`prompt` 分层。这是设计改动，不是移动。
-- **`app.web ↔ app.web.handler`**：handler 依赖 `ApiSupport`/`SseBroadcaster`，
-  而 `web` 的 `HttpModule` 依赖 handler 完成注册。修法是给 handler 一个只含
-  "响应/参数/SSE" 的 `web.support` 底座包（`ApiSupport`/`ApiException`/`SseBroadcaster` 下沉），
-  `HttpModule` 留在 `web` 只做注册 —— 改动约 40 个 import，属机械活。
+处理：这三个类下沉到 **`web.support`**（`web/support/` 此前只有 `AnalysisSerialization`），
+`web` 只留 `HttpModule`（唯一路由注册点）、`LlmGate`/`LlmGateFilter`、`AnalysisLimits`。
+依赖随之变成 `handler → support`、`HttpModule → handler + support`，单向。
+顺带删掉空掉的 `web/event` 包。
+
+> 判据：**"谁被 28 个 handler 都需要"** 的东西属于底座包；"注册所有人"的那个类只能在上层。
+
+### 仍未清：analyst 根包（需接口抽取）
+
+体检剩下的父子互引只有 analyst 一处（7 对：根包 ↔ `analyst`/`contract`/`debate`/`llm`/`manager`/`render`/`store`）。
+根包 35 个类里 **18 个是一个强连通块**：`AnalyseGraph`/`GraphSetup`/`KEY`/`NodeOutput`/`DagNode`/
+`PlanMaker`/`PmDecider`/`TradePlanner`/`ReflectionEngine`/`TaskGraphDriver`…
+它们**真的互相依赖**（节点读 `KEY`、图用节点、节点回调图），**移动任何一个都不改变环**。
+
+正确做法（下一轮）：先抽一层接口 —— 例如 `GraphContext`（节点从它读上下文，不直接读 `KEY` 常量）
+与 `NodeKeys`（键名常量集中，无行为），让节点只依赖接口；再按 `graph`（DAG 执行）/`node`（管线节点）/
+`prompt`（键与提示词基础件）分层。这是**接口形状的改动**，验证要靠现有 1271 个测试 + 一次真机诊断，
+不宜塞进"搬迁"里。
