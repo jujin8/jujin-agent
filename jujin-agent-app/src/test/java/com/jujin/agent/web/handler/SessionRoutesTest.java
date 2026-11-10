@@ -98,7 +98,7 @@ class SessionRoutesTest {
         store.setVisible(ACC, "s1", false);
         hub.stream(ACC, "s1", 0).subscribe(new SessionHubTestCollector());
 
-        var handler = new SessionHandlers.ListSessions(store, new AccountStore(dir), new com.jujin.agent.harness.loop.TurnQueue());
+        var handler = new SessionHandlers.ListSessions(store, new AccountStore(dir), new com.jujin.agent.harness.loop.TurnQueue(), 300_000L);
         var ctx = new FakeCtx();
         handler.handle(ctx.proxy());
 
@@ -123,7 +123,7 @@ class SessionRoutesTest {
         queue.offer(new com.jujin.agent.harness.loop.TurnQueue.Item(ACC, "s1", "等着", false));
         queue.pause("s1");
 
-        var handler = new SessionHandlers.ListSessions(store, new AccountStore(dir), queue);
+        var handler = new SessionHandlers.ListSessions(store, new AccountStore(dir), queue, 300_000L);
         var ctx = new FakeCtx();
         handler.handle(ctx.proxy());
 
@@ -139,7 +139,7 @@ class SessionRoutesTest {
         var queue = new com.jujin.agent.harness.loop.TurnQueue();
         queue.pause("s1");
 
-        var handler = new SessionHandlers.ListSessions(store, new AccountStore(dir), queue);
+        var handler = new SessionHandlers.ListSessions(store, new AccountStore(dir), queue, 300_000L);
         var ctx = new FakeCtx();
         handler.handle(ctx.proxy());
 
@@ -149,7 +149,7 @@ class SessionRoutesTest {
 
     @Test
     void listIsEmptyWhenNoSessions(@TempDir Path dir) throws Exception {
-        var handler = new SessionHandlers.ListSessions(new SessionStore(dir), new AccountStore(dir), new com.jujin.agent.harness.loop.TurnQueue());
+        var handler = new SessionHandlers.ListSessions(new SessionStore(dir), new AccountStore(dir), new com.jujin.agent.harness.loop.TurnQueue(), 300_000L);
         var ctx = new FakeCtx();
         handler.handle(ctx.proxy());
         assertTrue(ctx.json.contains("\"sessions\":[]") || ctx.json.contains("sessions")

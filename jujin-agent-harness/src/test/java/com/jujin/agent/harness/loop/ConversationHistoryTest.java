@@ -30,7 +30,7 @@ class ConversationHistoryTest {
     private static final String ACC = AccountContext.LOCAL_ID;
 
     private static TurnRunner runner(SessionStore store, boolean enabled, int maxChars) {
-        return new TurnRunner(store, new SessionHub(store), enabled, maxChars, null, 0);
+        return new TurnRunner(store, new SessionHub(store), enabled, maxChars, null, 0, 0);
     }
 
     /** 跑一轮，返回本轮开始时 ctx 看到的历史快照。 */

@@ -100,6 +100,14 @@ public final class SessionStore {
         new java.util.concurrent.ConcurrentHashMap<>();
     /** 内存中的活跃会话：sessionId → 最后心跳时刻(epoch ms)。 */
     private final Map<String, Long> live = new java.util.concurrent.ConcurrentHashMap<>();
+    /**
+     * sessionId → 最后一次**实质进展**的时刻(epoch ms)。
+     *
+     * <p>与 {@link #live} 是两件事：心跳只证明"这一轮还在跑（线程没死）"，
+     * 而一个卡在工具里的轮次照样有心跳。这里只由实质事件刷新（规则见
+     * {@code SessionEventType.isProgressSignal}），用来发现"还活着但没进展"。
+     */
+    private final Map<String, Long> progress = new java.util.concurrent.ConcurrentHashMap<>();
 
     @Inject
     public SessionStore(@Inject("appDir") Path baseDir) {
@@ -145,6 +153,23 @@ public final class SessionStore {
     }
 
     /** 主动结束活跃标记（正常收尾）。 */
+    /** 最后一次实质进展距今多少毫秒（从未有过进展返回 -1）。 */
+    public long idleMs(String sessionId, long now) {
+        Long at = sessionId == null ? null : progress.get(sessionId);
+        return at == null ? -1 : Math.max(0, now - at);
+    }
+
+    /** 这一轮是否"还活着但长时间没有进展"（卡住的候选）。 */
+    public boolean stalled(String sessionId, long thresholdMs, long now) {
+        long idle = idleMs(sessionId, now);
+        return idle >= 0 && idle >= thresholdMs && live(sessionId, LIVE_STALE_MS);
+    }
+
+    /** 记一次进展（事件写入路径统一调用）。 */
+    void touchProgress(String sessionId) {
+        if (sessionId != null) progress.put(sessionId, System.currentTimeMillis());
+    }
+
     public void markDead(String sessionId) {
         live.remove(sessionId);
     }
@@ -204,6 +229,12 @@ public final class SessionStore {
             String line = JsonUtils.stringify(envelope.toMap()) + "\n";
             Files.writeString(file, line, StandardCharsets.UTF_8,
                 StandardOpenOption.CREATE, StandardOpenOption.APPEND);
+            // **唯一的进展刷新点**：所有事件都经过这里，规则集中在事件类型上，
+            // 不散落在各个写入方 —— 散落就一定会漏，漏了就会误报"卡住"
+            if (com.jujin.agent.runtime.SessionEventType
+                    .isProgressSignal(envelope.type(), envelope.data())) {
+                touchProgress(sessionId);
+            }
             touchMeta(accountId, sessionId, envelope);
         } catch (IOException e) {
             LOG.warn("会话事件写入失败 session={}: {}", sessionId, e.getMessage());

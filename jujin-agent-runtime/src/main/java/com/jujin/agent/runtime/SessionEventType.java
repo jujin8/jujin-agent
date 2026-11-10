@@ -60,6 +60,42 @@ public enum SessionEventType {
     CONTEXT_DIGEST("context_digest", EventGroup.STEP, Phase.INFO);
 
     /**
+     * 这条事件算不算**这一轮有进展**。
+     *
+     * <h2>为什么要这条规则</h2>
+     * 进程心跳只能回答"服务还活着"：一个卡在工具里的轮次照样有心跳，界面上就是永远转圈。
+     * 进展必须由**实质事件**驱动，而不是定时器。cindy 的规则写得很准：
+     * {@code status}/{@code usage} 这类传输层心跳不得刷新"零事件看门狗"，
+     * 而 {@code text}/{@code thinking} 只有包含实质文字才算进展。
+     *
+     * <p>对照到我们这里：
+     * <ul>
+     *   <li>离散事实（模型返回、工具开始/结束、消息、状态迁移、插话生效、上下文压缩）→ 算；</li>
+     *   <li>{@code model_delta} → **只有含非空白正文才算**（流式增量可能是空串或纯空白）；</li>
+     *   <li>其余（进度、未知类型）→ 不算。它们是旁支，不能用来证明"主流程在动"。</li>
+     * </ul>
+     *
+     * @param type 事件类型名
+     * @param data 事件载荷（{@code model_delta} 需要看正文）
+     */
+    public static boolean isProgressSignal(String type, java.util.Map<String, Object> data) {
+        if (type == null) return false;
+        switch (type) {
+            case "turn_started", "turn_state", "model_responded", "tool_started",
+                 "tool_finished", "message", "steer_applied", "finished" -> {
+                return true;
+            }
+            case "model_delta" -> {
+                Object text = data == null ? null : data.get("text");
+                return text != null && !String.valueOf(text).isBlank();
+            }
+            default -> {
+                return false;
+            }
+        }
+    }
+
+    /**
      * 事件在流里的角色。客户端的状态机只需要这三类知识：
      * 什么开一个块、什么关一个块、什么只是中间的增量。
      */

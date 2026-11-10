@@ -22,13 +22,14 @@ final class AgentWiring {
             var cfg = c.get(com.jujin.freeway.ioc.symbol.SymbolSource.class);
             int budget = Integer.parseInt(cfg.resolve("agent.context.max-chars", "120000").trim());
             int reserve = Integer.parseInt(cfg.resolve("agent.context.output-reserve", "16384").trim());
+            long toolTimeout = Long.parseLong(cfg.resolve("agent.tool.timeout-ms", "120000").trim());
             var model = llm == null ? null
                 : new com.jujin.agent.analyst.runtime.LlmAgentModel(llm, sysPrompt);
             return new com.jujin.agent.harness.agent.AgentTurn(
                 c.get(com.jujin.agent.harness.ability.AbilityCatalog.class), model,
                 // 本地单用户默认全放行；接定时任务/脚本时改 readOnly() 或 confirmWrites()
                 com.jujin.agent.runtime.ApprovalPolicy.permissive(),
-                true, budget, reserve);
+                true, budget, reserve, toolTimeout);
         });
     }
 }

@@ -252,6 +252,7 @@ public final class SessionHandlers {
         /** 心跳超过该时长视为不活跃。 */
         private static final long STALE_MS = 60_000;
 
+
         private final SessionStore store;
         private final com.jujin.agent.data.AccountStore accounts;
         /**
@@ -259,13 +260,18 @@ public final class SessionHandlers {
          * 直接拿队列而不是拿 {@code TurnFactory}：列表页只读状态，不需要装配一轮对话的一堆依赖。
          */
         private final com.jujin.agent.harness.loop.TurnQueue queue;
+        /** 卡住阈值与看门狗同源（同一个配置键），否则改了配置列表说法会对不上。 */
+        private final long stallHintMs;
 
         @Inject
         public ListSessions(SessionStore store, com.jujin.agent.data.AccountStore accounts,
-                            com.jujin.agent.harness.loop.TurnQueue queue) {
+                            com.jujin.agent.harness.loop.TurnQueue queue,
+                            @com.jujin.freeway.ioc.annotation.Symbol(
+                                "${agent.turn.stall-ms:300000}") long stallHintMs) {
             this.store = store;
             this.accounts = accounts;
             this.queue = queue;
+            this.stallHintMs = Math.max(0, stallHintMs);
         }
 
         @Override
@@ -286,6 +292,10 @@ public final class SessionHandlers {
                 // 排队要能看见：看不见的队列等于没有队列 —— 用户只会觉得"我发了但没反应"。
                 // 重启恢复后队列一律是暂停态，这两个字段正是让用户知道"还有 3 条等着续跑"
                 // 并找到 /continue 的唯一依据。
+                // 还活着但长时间没进展 —— 与 live 分开给：live 只说明进程在，不说明它在动
+                long idleMs = store.idleMs(meta.sessionId(), System.currentTimeMillis());
+                m.put("idleMs", idleMs);
+                m.put("stalled", stallHintMs > 0 && idleMs >= stallHintMs && state.live());
                 int queued = queue.size(meta.sessionId());
                 m.put("queued", queued);
                 // 没有待跑的就别报"暂停"：那只是用户上次按过停止留下的位，对界面没有意义

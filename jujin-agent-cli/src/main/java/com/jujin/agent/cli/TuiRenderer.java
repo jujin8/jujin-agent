@@ -77,6 +77,10 @@ public final class TuiRenderer {
                 return line(sb.toString());
             }
             case "steer_applied" -> { return line("↩ 已补充到本轮（模型下一次思考时生效）"); }
+            case "turn_stalled" -> {
+                long sec = num(data, "idleSeconds");
+                return line("⚠ 已经 " + sec + " 秒没有任何进展（可能卡住）—— Ctrl+C 可中止这一轮");
+            }
             case "context_compressed" -> {
                 long before = num(data, "before");
                 long after = num(data, "after");

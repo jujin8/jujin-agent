@@ -5,6 +5,8 @@ import org.slf4j.LoggerFactory;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
 
 /**
@@ -62,6 +64,10 @@ public final class AgentLoop {
     private final Consumer<AgentEvent> sink;
     /** 轮内上下文预算与降级力度（默认见 {@link ContextPolicy#DEFAULT}）。 */
     private final ContextPolicy contextPolicy;
+    /** 工具执行时限（默认 {@link ToolPolicy#DEFAULT}）。 */
+    private final ToolPolicy toolPolicy;
+    /** 本轮的工具执行器（每轮建、每轮关；null = 不限时）。 */
+    private java.util.concurrent.ExecutorService toolExecutor;
 
     public AgentLoop() {
         this(DEFAULT_MAX_TURNS, DEFAULT_MAX_TOOL_CALLS_PER_TURN, e -> { });
@@ -83,6 +89,11 @@ public final class AgentLoop {
 
     public AgentLoop(int maxTurns, int maxToolCallsPerTurn, Consumer<AgentEvent> sink,
                      ApprovalPolicy approvals, ContextPolicy contextPolicy) {
+        this(maxTurns, maxToolCallsPerTurn, sink, approvals, contextPolicy, ToolPolicy.DEFAULT);
+    }
+
+    public AgentLoop(int maxTurns, int maxToolCallsPerTurn, Consumer<AgentEvent> sink,
+                     ApprovalPolicy approvals, ContextPolicy contextPolicy, ToolPolicy toolPolicy) {
         if (maxTurns < 1) throw new IllegalArgumentException("maxTurns 必须 ≥ 1");
         if (maxToolCallsPerTurn < 1) throw new IllegalArgumentException("maxToolCallsPerTurn 必须 ≥ 1");
         this.maxTurns = maxTurns;
@@ -90,6 +101,7 @@ public final class AgentLoop {
         this.sink = sink == null ? e -> { } : sink;
         this.approvals = approvals == null ? ApprovalPolicy.permissive() : approvals;
         this.contextPolicy = contextPolicy == null ? ContextPolicy.DEFAULT : contextPolicy;
+        this.toolPolicy = toolPolicy == null ? ToolPolicy.DEFAULT : toolPolicy;
     }
 
     /**
@@ -177,9 +189,15 @@ public final class AgentLoop {
         var counts = new Counts();
         var probe = cancelled == null ? NOT_CANCELLED : cancelled;
         var feed = steer == null ? NO_STEER : steer;
+        // 工具时限用的执行器：**每轮一个、用完即关**（虚线程，创建成本可忽略）。
+        // 不做成静态池：静态池没人负责关，而且工具线程卡住时会一直占着。
+        this.toolExecutor = toolPolicy.bounded()
+            ? Executors.newVirtualThreadPerTaskExecutor()
+            : null;
         try {
             return runTurns(run, counts, model, registry, history, userInput, probe, feed);
         } finally {
+            if (toolExecutor != null) toolExecutor.shutdownNow();
             // 三条 return 之外的异常（工具抛 Error、specs() 失败、取字段 NPE…）也必须收尾：
             // 漏一条 finished，按它收摊的客户端就永远等下去，而且服务端日志一切正常
             run.ensureClosed(StopReason.ABORTED,
@@ -352,13 +370,20 @@ public final class AgentLoop {
                         result = "该操作需要用户确认后才能执行，**本次未执行**（" + call.name()
                             + "）。请向用户说明将要做什么并等待答复；不要假设已经完成。";
                     } else {
-                        result = registry.invoke(call.name(), call.args());
+                        result = invokeTool(registry, call);
                     }
                 } catch (UnknownToolException e) {
                     // 带回可用名单 —— 模型能立刻改正，而不是重试同一个错名字
                     ok = false;
                     error = e.getMessage();
                     result = e.getMessage();
+                } catch (ToolTimeoutException e) {
+                    // **超时也是"工具结果"**：模型能据此换更小的范围重查；
+                    // 上抛会让一次超时变成整轮失败（那才是真正不可恢复的）
+                    ok = false;
+                    error = e.getMessage();
+                    result = e.getMessage() + " —— 请缩小范围（更短的区间/更少的代码）分次查询，"
+                        + "或换一个更轻的工具；不要重复同一个调用";
                 } catch (ToolRegistry.MissingToolArgsException e) {
                     ok = false;
                     error = e.getMessage();
@@ -436,6 +461,36 @@ public final class AgentLoop {
         for (SteerNote n : notes) {
             transcript.add(AgentMessage.user(STEER_PREFIX + n.text()));
             run.emit(new AgentEvent.SteerApplied(turn, n.id()));
+        }
+    }
+
+    /**
+     * 执行一次工具，带时限。
+     *
+     * <p>用虚线程 + {@code Future.get(timeout)}：这是 Java 里唯一能给"阻塞调用"设上限的办法
+     * （工具接口是同步的，没有 deadline 参数）。超时后 {@code cancel(true)} 尽力打断；
+     * 阻塞 IO 未必响应中断，所以**只保证这一轮不等它**，不保证它停了 ——
+     * 后面的进展看门狗负责把"长时间没动静"暴露出来。
+     */
+    private String invokeTool(ToolRegistry registry, AgentTurn.ToolCall call) {
+        if (!toolPolicy.bounded() || toolExecutor == null) {
+            return registry.invoke(call.name(), call.args());
+        }
+        var future = toolExecutor.submit(() -> registry.invoke(call.name(), call.args()));
+        try {
+            return future.get(toolPolicy.timeoutMs(), TimeUnit.MILLISECONDS);
+        } catch (java.util.concurrent.TimeoutException te) {
+            future.cancel(true);
+            throw new ToolTimeoutException(call.name(), toolPolicy.timeoutMs());
+        } catch (InterruptedException ie) {
+            future.cancel(true);
+            Thread.currentThread().interrupt();
+            throw new ToolTimeoutException(call.name(), toolPolicy.timeoutMs());
+        } catch (java.util.concurrent.ExecutionException ee) {
+            var cause = ee.getCause();
+            if (cause instanceof RuntimeException re) throw re;
+            if (cause instanceof Error err) throw err;
+            throw new IllegalStateException(cause == null ? "工具执行失败" : cause.toString(), cause);
         }
     }
 

@@ -48,6 +48,8 @@ public final class AgentTurn {
     private final com.jujin.agent.runtime.ContextPolicy contextPolicy;
     /** 输出预留（max_tokens）与系统提示长度 —— 它们占窗口却不在 transcript 里。 */
     private final int outputReserveTokens;
+    /** 单次工具调用时限（毫秒；≤0 = 不限时）。 */
+    private final long toolTimeoutMs;
 
     @Inject
     public AgentTurn(AbilityCatalog catalog, AgentModel model) {
@@ -65,7 +67,7 @@ public final class AgentTurn {
     public AgentTurn(AbilityCatalog catalog, AgentModel model, ApprovalPolicy approvals,
                      boolean streaming) {
         this(catalog, model, approvals, streaming,
-            com.jujin.agent.runtime.ContextPolicy.DEFAULT.maxChars(), 16_384);
+            com.jujin.agent.runtime.ContextPolicy.DEFAULT.maxChars(), 16_384, 120_000);
     }
 
     /**
@@ -74,6 +76,16 @@ public final class AgentTurn {
      */
     public AgentTurn(AbilityCatalog catalog, AgentModel model, ApprovalPolicy approvals,
                      boolean streaming, int configuredMaxChars, int outputReserveTokens) {
+        this(catalog, model, approvals, streaming, configuredMaxChars, outputReserveTokens, 120_000);
+    }
+
+    /**
+     * @param toolTimeoutMs 单次工具调用时限（毫秒）—— 没有它的后果是"工具卡住 = 整轮永远挂着"
+     */
+    public AgentTurn(AbilityCatalog catalog, AgentModel model, ApprovalPolicy approvals,
+                     boolean streaming, int configuredMaxChars, int outputReserveTokens,
+                     long toolTimeoutMs) {
+        this.toolTimeoutMs = toolTimeoutMs;
         this.catalog = catalog;
         this.model = model;
         this.approvals = approvals == null ? ApprovalPolicy.permissive() : approvals;
@@ -154,7 +166,7 @@ public final class AgentTurn {
      */
     public AgentTurn withApprovals(ApprovalPolicy policy) {
         return new AgentTurn(catalog, model, policy, streaming,
-            contextPolicy.maxChars(), outputReserveTokens);
+            contextPolicy.maxChars(), outputReserveTokens, toolTimeoutMs);
     }
 
     /** 这一轮"在等用户答复"吗。 */
@@ -235,7 +247,8 @@ public final class AgentTurn {
                 AgentLoop.DEFAULT_MAX_TOOL_CALLS_PER_TURN,
                 e -> events.accept(com.jujin.agent.runtime.EventProtocol.typeOf(e),
                     com.jujin.agent.runtime.EventProtocol.dataOf(e)),
-                approvals, contextPolicy);
+                approvals, contextPolicy,
+                new com.jujin.agent.runtime.ToolPolicy(toolTimeoutMs));
             // 取消探针交给循环：用户按了停止，就在**下一个安全点**停下
             // （轮与轮之间、工具与工具之间）。转义句柄而不是布尔值 ——
             // 停止可能发生在任何时刻，传进去的那一刻还没停。

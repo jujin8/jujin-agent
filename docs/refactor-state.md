@@ -10,7 +10,7 @@
 | 项 | 值 |
 |---|---|
 | 模块数 | 8（`runtime / data / quant / analyst / abilities / harness / app / cli`） |
-| 测试 | **1192 个，`mvn -o verify` BUILD SUCCESS**（四道构建护栏 + 上下文压缩离线评测） |
+| 测试 | **1206 个，`mvn -o verify` BUILD SUCCESS**（四道构建护栏 + 上下文压缩离线评测） |
 | 架构断言 | `scripts/check-retired.sh`（退场符号 + 模块依赖方向）、`scripts/check-deps.sh`（pom 声明 ↔ 实际引用）、`scripts/check-packages.sh`（quant 包依赖 DAG）——都绑在 `verify` |
 | 成品 jar | `jujin-agent-app/target/jujin-agent.jar` 19.1 MB；TUI `jujin-agent-cli-0.1.12.jar` 1.7 MB |
 
@@ -854,6 +854,36 @@ Tier B 只测事实在 user/assistant 正文里的用例（工具结果不进历
 
 **局限**：本机只有一条真实会话（35 条消息 / 1125 字符），凑不出真实长会话集；
 语料是合成的，等真实数据积累起来替换 fixture 即可，评测代码不用改。
+
+**心跳分两层：工具时限 + 进展看门狗（已完成，2026-11-10）**
+
+问题：心跳只能回答"进程还活着"。一个卡在工具里的轮次照样有心跳，界面上永远转圈，
+服务端日志一切正常 —— 这是最难排查的一类故障。参照 cindy 的规则：
+**传输层心跳不得当作进展**，`text`/`thinking` 只有含实质文字才算。
+
+| 项 | 落点 |
+|---|---|
+| 工具调用时限 | `ToolPolicy`（`agent.tool.timeout-ms`，默认 120s）。虚线程 + `Future.get`，超时**按工具失败回灌**给模型（带"缩小范围/换更轻的工具"），不上抛 |
+| 进展心跳 | `SessionEventType.isProgressSignal(type,data)`：离散事实算；`model_delta` 只在**含非空白正文**时算；旁支事件不算。规则的唯一落点是 `SessionStore.append`（所有事件都经过它） |
+| 零事件看门狗 | 心跳线程每 15s 顺带检查 `idleMs`，超过 `agent.turn.stall-ms`（默认 300s）推一条 `turn_stalled`（每段卡住只推一次，恢复后重新武装） |
+| 对外可见 | `GET /api/sessions` 加 `idleMs` / `stalled`（与看门狗**同一个配置键**）；TUI 打印 `⚠ 已经 N 秒没有任何进展` |
+
+**真机验证**：上游故意慢 45 秒，看门狗阈值压到 5 秒 →
+`turn_stalled idleSeconds=14`（第一次心跳检查时触发），列表 `stalled: true`、`idleMs: 20012`。
+工具时限压到 1ms → 5 次工具 4 次超时，**28 秒这一轮就结束了**，模型自己得出结论
+"取数环境整体无响应，不是单个接口的问题 —— 我不会凭印象给你编一个价格"。
+
+**真机抓到一个单测抓不到的缺陷**：给 `ListSessions` 加 `@Symbol` 参数时我多写了一个 `@Inject`，
+容器启动直接失败（`Cannot combine service injection and @Symbol`）。单测是直接 `new` 的，
+永远不会走 DI；只有真机启动才暴露。**这类改动必须启动一次服务**。
+
+验证：`ToolTimeoutTest` 5 例、`SessionProgressTest` 5 例、`TurnStallWatchdogTest` 4 例。
+反向验证：去掉工具时限 → 测试跑满 30 秒才红（复现线上"工具卡住 = 整轮挂住"）；
+把进展规则放宽成"任何事件都算" → 3 红。
+
+**未做**：cindy 在看门狗触发后会**自动续跑**（只发 CONTINUE、绝不重放原 prompt）。
+我们不跟 —— 我们的工具带副作用（存报告、建定时任务），自动续一轮等于再执行一次。
+所以只标记 + 提示用户（`/stop` 或重发），由人决定。
 
 **下一步候选（按价值）**
 1. ~~会话跨轮记忆~~ ✅ 已完成（见下）；上下文压缩仍待做

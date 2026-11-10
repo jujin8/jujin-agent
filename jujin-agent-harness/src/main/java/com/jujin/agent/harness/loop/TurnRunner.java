@@ -40,6 +40,14 @@ public final class TurnRunner implements AutoCloseable {
     public static final long HEARTBEAT_MS = 15_000;
 
     /**
+     * 多久没有任何**实质进展**算"卡住"（默认 5 分钟）。
+     *
+     * <p>必须大于任何一个单步的上限：模型请求 120s、工具 120s（{@code agent.tool.timeout-ms}）。
+     * 否则正常的慢请求会被误报成卡住 —— 误报一次，用户就不再相信这个提示。
+     */
+    public static final long STALL_MS = 300_000;
+
+    /**
      * 一轮的结果。
      *
      * @param reason 结构化原因（{@link #REASON_BUSY} 等）；null = 正常返回。
@@ -144,6 +152,10 @@ public final class TurnRunner implements AutoCloseable {
     private final com.jujin.agent.runtime.DigestSupport digests;
     /** 值得再摘一次的最小新增量（低于它不重复调用模型，只把这一轮原样发过去）。 */
     private final int digestMinNewChars;
+    /** 多久没进展算卡住（≤0 = 关掉看门狗）。 */
+    private final long stallMs;
+    /** 已就"卡住"发过提示的会话（恢复进展后清掉，避免每 15 秒刷一条）。 */
+    private final java.util.Set<String> stallNotified = java.util.concurrent.ConcurrentHashMap.newKeySet();
     private final java.util.concurrent.atomic.AtomicLong runGeneration =
         new java.util.concurrent.atomic.AtomicLong();
     private final ScheduledExecutorService heartbeat =
@@ -154,7 +166,8 @@ public final class TurnRunner implements AutoCloseable {
         });
 
     public TurnRunner(SessionStore store, SessionHub hub) {
-        this(store, hub, true, DEFAULT_HISTORY_MAX_CHARS, null, DEFAULT_DIGEST_MIN_NEW_CHARS);
+        this(store, hub, true, DEFAULT_HISTORY_MAX_CHARS, null, DEFAULT_DIGEST_MIN_NEW_CHARS,
+            STALL_MS);
     }
 
     /** 跨轮摘要值得再生成一次的最小新增量（字符）。 */
@@ -168,13 +181,16 @@ public final class TurnRunner implements AutoCloseable {
                           "${agent.history.max-chars:48000}") int historyMaxChars,
                       com.jujin.agent.runtime.DigestSupport digests,
                       @com.jujin.freeway.ioc.annotation.Symbol(
-                          "${agent.history.digest.min-new-chars:6000}") int digestMinNewChars) {
+                          "${agent.history.digest.min-new-chars:6000}") int digestMinNewChars,
+                      @com.jujin.freeway.ioc.annotation.Symbol(
+                          "${agent.turn.stall-ms:300000}") long stallMs) {
         this.store = store;
         this.hub = hub;
         this.historyEnabled = historyEnabled;
         this.historyMaxChars = Math.max(0, historyMaxChars);
         this.digests = digests;
         this.digestMinNewChars = Math.max(0, digestMinNewChars);
+        this.stallMs = Math.max(0, stallMs);
     }
 
     /**
@@ -243,9 +259,11 @@ public final class TurnRunner implements AutoCloseable {
 
         cancelFlags.remove(sessionId);
         recorder.beginTurn();
+        stallNotified.remove(sessionId);
         ScheduledFuture<?> beat = heartbeat.scheduleAtFixedRate(() -> {
             try {
                 recorder.heartbeat();
+                watchStall(recorder, sessionId);
             } catch (RuntimeException ignored) {
                 // 心跳失败不影响执行
             }
@@ -302,6 +320,30 @@ public final class TurnRunner implements AutoCloseable {
         int eventsAfter = recorder.history().size();
         return new Result(null, awaiting, System.currentTimeMillis() - t0,
             Math.max(0, eventsAfter - eventsBefore), error, null, aborted);
+    }
+
+    /**
+     * 零事件看门狗：**还活着但长时间没有实质进展**时，推一条事件告诉客户端。
+     *
+     * <p>为什么由心跳线程做：客户端只能看见事件流，而"没有事件"在流里就是沉默 ——
+     * 沉默没法显示成"可能卡住了"。所以得有人主动说一句。
+     *
+     * <p>每一段卡住只推一次（恢复进展后再卡才会再推），否则每 15 秒一条，比不提示更烦。
+     */
+    void watchStall(SessionRecorder recorder, String sessionId) {
+        if (stallMs <= 0) return;
+        long idle = store.idleMs(sessionId, System.currentTimeMillis());
+        if (idle < 0) return;
+        if (idle < stallMs) {
+            stallNotified.remove(sessionId);
+            return;
+        }
+        if (!stallNotified.add(sessionId)) return;      // 这一段已经报过
+        LOG.warn("会话 {} 已有 {}s 没有任何进展（工具/模型可能卡住）", sessionId, idle / 1000);
+        recorder.progress("turn_stalled", java.util.Map.of(
+            "idleMs", idle,
+            "idleSeconds", idle / 1000,
+            "hint", "可以用 /stop 中止这一轮，或等它自己超时"));
     }
 
     /** 请求中止某会话当前这一轮（body 需轮询 {@link Context#cancelled()}）。 */
