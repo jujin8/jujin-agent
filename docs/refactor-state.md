@@ -1292,7 +1292,7 @@ nullable 语义都按设计工作），坏的是**输入**；而跨期符号翻�
 | 根 | 位置 | 环境变量 | 可丢？ |
 |---|---|---|---|
 | 私有根 | `~/.jujin-agent` | `JJ_HOME` | 否（配置/账户库/会话/产物） |
-| 程序根 | **jar 所在目录**（`<program>/versions/<ver>/x.jar` 时取其两级上） | 无（不可配） | 是（换一份即可） |
+| 程序根 | **jar 所在目录**（`<app>/versions/<ver>/x.jar` 时取其两级上） | 无（不可配） | 是（换一份即可） |
 | 公开数据根 | 默认 `$APP/data` | `JJ_DATA` | 是（重采） |
 
 **私有根名固定 `~/.jujin-agent`**：不随版本改名——改名会让"备份哪棵树"变成一道追忆题，
@@ -1369,11 +1369,12 @@ HTTP 参数名沿用历史的 `topN`，内部一律叫 `maxHoldings`：同一个
 
 **命名统一**（一次改到位，避免同一个词指两样东西）
 
-- `StoragePaths.root()/app()/data()` → **`home()/program()/data()`**；`StorageLayout.app` → `program`；
-  `DataSource.APP_DATA*` → `PROGRAM_DATA*`；`appRootOf` → `programRootOf`
+- `StoragePaths.root()` → **`home()`**；`app()/data()` 保持不变。三个根＝`home / app / data`
+  （代码里留 `app` 这个词：`program` 在英文里更像"进程"，不像一棵目录树的根）
 - `@Inject("appDir")` → **`"homeDir"`**（56 个文件）：`appDir` 指私有根、`app()` 指程序根，
-  同一个 `app` 指两个根，是这轮引入的歧义
-- `Problem.Kind.APP_DATA_*` → `DATA_ROOT_*`；`DATA_ROOT_IN_BUILD_DIR` → `PROGRAM_ROOT_IN_BUILD_DIR`
+  同一个 `app` 指两个根才是真正的歧义 —— 改掉 `appDir` 之后 `app()` 就不再有歧义，
+  于是 `app` 一词保留（一度改成 `program`，又按这个理由改回来）
+- `Problem.Kind.APP_DATA_*` → `DATA_ROOT_*`；`DATA_ROOT_IN_BUILD_DIR` → `APP_ROOT_IN_BUILD_DIR`
   （它检查的从来是程序根，不是数据根）
 - `Request.topN` → `Request.maxHoldings`（HTTP 参数名保留 `topN`）：
   `topN` 在仓库里指三样东西（请求参数 / 选股池 / 批量评分返回前 N 名），内部一律用新名字

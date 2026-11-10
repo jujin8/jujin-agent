@@ -108,10 +108,10 @@ public final class StoragePaths {
      * <p>没有写死的安装位置：拷贝到哪就在哪运行。升级形态仍是
      * 换 `versions/<ver>` + 改 `current` 链接，公开数据在 `<app>/data` 原地不动。
      */
-    private static volatile Path program = resolveProgram();
+    private static volatile Path app = resolveApp();
 
     /** 程序根（设计说明见上方注释）。 */
-    public static Path program() { return program; }
+    public static Path app() { return app; }
 
     /**
      * **公开数据目录** —— 程序根下的 {@code data/}（与 {@code versions/} 平级）。
@@ -157,7 +157,7 @@ public final class StoragePaths {
                 + "），不允许重复安装为 " + layout.describe());
         }
         home = layout.home();
-        program = layout.program();
+        app = layout.app();
         data = layout.data();
         installedLayout = layout;
     }
@@ -177,7 +177,7 @@ public final class StoragePaths {
     /** 公开数据根的初始值：{@code JJ_DATA} 优先，否则 {@code <程序根>/data}。 */
     private static Path resolveDataRoot() {
         String v = System.getenv(ENV_DATA);
-        if (v == null || v.isBlank()) return program.resolve("data");
+        if (v == null || v.isBlank()) return app.resolve("data");
         String s = v.strip();
         String home = System.getProperty("user.home");
         if (s.equals("~")) return Path.of(home).toAbsolutePath().normalize();
@@ -213,8 +213,8 @@ public final class StoragePaths {
      * <p><b>没有 {@code JJ_APP} 了</b>：程序根不该由人配置（配置错=数据落错地方），
      * 它只由"这份代码在哪"决定。需要固定公开数据位置时用 {@code JJ_DATA}，那才是数据的事。
      */
-    private static Path resolveProgram() {
-        Path derived = programRootOf(ownCodeSource());
+    private static Path resolveApp() {
+        Path derived = appRootOf(ownCodeSource());
         if (derived != null) return derived;
         return Path.of(System.getProperty("user.dir", ".")).toAbsolutePath().normalize();
     }
@@ -243,7 +243,7 @@ public final class StoragePaths {
      *
      * @return {@code null} 表示"不是从 jar 跑的"，交给调用方回退到工作目录
      */
-    static Path programRootOf(Path codeSource) {
+    static Path appRootOf(Path codeSource) {
         if (codeSource == null || !java.nio.file.Files.isRegularFile(codeSource)) return null;
         // **先解开符号链接**：安装布局是 <app>/current → versions/<ver>，
         // 用户通常 `java -jar <app>/current/jujin-agent.jar`。不解链接就会算出
@@ -307,7 +307,7 @@ public final class StoragePaths {
      * 完全看不出原因是"目录没建"。这个坑我们在账户库上踩过一次，不再踩第二次。
      */
     public static void ensureRoots() {
-        ensureRoots(home(), program(), data());
+        ensureRoots(home(), app(), data());
     }
 
     /**
@@ -322,13 +322,13 @@ public final class StoragePaths {
      * @param app  程序根
      * @param data 本次选定的公开数据根（可能就在 {@code app/data}，也可能在别处）
      */
-    static void ensureRoots(Path home, Path program, Path data) {
-        Path absProgram = program.toAbsolutePath().normalize();
+    static void ensureRoots(Path home, Path app, Path data) {
+        Path absApp = app.toAbsolutePath().normalize();
         Path absData = data.toAbsolutePath().normalize();
         mkdirs(home);
         // 只对 app 归一化、data 原样比较，会在含 ".." 或相对路径时误判"数据不在程序根下"，
         // 于是少建一个本该存在的目录。
-        if (absData.startsWith(absProgram)) mkdirs(absProgram);
+        if (absData.startsWith(absApp)) mkdirs(absApp);
         mkdirs(absData);
     }
 

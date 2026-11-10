@@ -19,7 +19,7 @@ import java.nio.file.Path;
  * @param homeSource 私有根是怎么定的
  * @param dataSource 公开数据根是怎么定的
  */
-public record StorageLayout(Path home, Path program, Path data,
+public record StorageLayout(Path home, Path app, Path data,
                             HomeSource homeSource, DataSource dataSource) {
 
     /** 私有根的来源。 */
@@ -35,15 +35,15 @@ public record StorageLayout(Path home, Path program, Path data,
         /** {@code JJ_DATA} 显式指定 —— 开发阶段把公开数据（实测 18G）放在工程外的标准做法。 */
         ENV,
         /** {@code $APP/data}，自包含部署的标准位置。 */
-        PROGRAM_DATA,
+        APP_DATA,
         /** 没有任何候选命中，将在 {@code $APP/data} 上初始化（首次启动）。 */
-        PROGRAM_DATA_INIT
+        APP_DATA_INIT
     }
 
     /** 日志用的一行摘要 —— 排查路径问题时第一个要看的东西。 */
     public String describe() {
         return "home=" + home + " (" + homeSource + ")"
-            + " program=" + program
+            + " app=" + app
             + " data=" + data + " (" + dataSource + ")";
     }
 }

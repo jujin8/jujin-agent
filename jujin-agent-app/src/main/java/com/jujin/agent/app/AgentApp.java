@@ -89,7 +89,7 @@ public final class AgentApp {
         var probe = com.jujin.agent.data.DataRootProbe.resolve(
             com.jujin.agent.data.EnvCascade::resolve,
             Path.of(System.getProperty("user.home")),
-            StoragePaths.program());
+            StoragePaths.app());
         for (var p : probe.problems()) {
             if (p.fatal()) LOG.error("[layout] {}: {}", p.kind(), p.detail());
             else LOG.warn("[layout] {}: {}", p.kind(), p.detail());
@@ -135,7 +135,7 @@ public final class AgentApp {
             com.jujin.agent.data.db.LayoutMigration.run(
                 com.jujin.agent.data.StoragePaths.home(),
                 com.jujin.agent.data.StoragePaths.data(),
-                com.jujin.agent.data.StoragePaths.program(),
+                com.jujin.agent.data.StoragePaths.app(),
                 "0.1.12");
         } catch (RuntimeException e) {
             LOG.warn("目录布局迁移跳过: {}", e.getMessage());

@@ -14,7 +14,7 @@
 启动第一行日志把决定说清楚，排查路径问题先看它：
 
 ```
-[layout] home=/Users/me/.jujin-agent (DEFAULT_HOME) program=/opt/jujin-agent data=/opt/jujin-agent/data (PROGRAM_DATA)
+[layout] home=/Users/me/.jujin-agent (DEFAULT_HOME) app=/opt/jujin-agent data=/opt/jujin-agent/data (APP_DATA)
 ```
 
 ## 私有根 `~/.jujin-agent`

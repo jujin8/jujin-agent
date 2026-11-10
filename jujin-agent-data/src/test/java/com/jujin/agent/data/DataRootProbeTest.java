@@ -45,7 +45,7 @@ class DataRootProbeTest {
         var f = probe(Map.of(), userHome, app);
 
         assertEquals(data, f.layout().data());
-        assertEquals(StorageLayout.DataSource.PROGRAM_DATA, f.layout().dataSource());
+        assertEquals(StorageLayout.DataSource.APP_DATA, f.layout().dataSource());
     }
 
     /**
@@ -80,7 +80,7 @@ class DataRootProbeTest {
         var f = probe(Map.of(), userHome, app);
 
         assertEquals(data, f.layout().data());
-        assertEquals(StorageLayout.DataSource.PROGRAM_DATA_INIT, f.layout().dataSource());
+        assertEquals(StorageLayout.DataSource.APP_DATA_INIT, f.layout().dataSource());
         assertTrue(f.problems().stream().anyMatch(
                 p -> p.kind() == DataRootProbe.Problem.Kind.DATA_ROOT_EMPTY_SHELL),
             "空壳要明说「不算数」，别让人以为数据在那儿");
@@ -114,7 +114,7 @@ class DataRootProbeTest {
         Files.writeString(data.resolve(StoragePaths.DB_QUOTE), "");
 
         assertTrue(DataRootProbe.isInitialized(data));
-        assertEquals(StorageLayout.DataSource.PROGRAM_DATA,
+        assertEquals(StorageLayout.DataSource.APP_DATA,
             probe(Map.of(), userHome, app).layout().dataSource());
     }
 
@@ -126,7 +126,7 @@ class DataRootProbeTest {
 
         var f = probe(Map.of(), userHome, app);
 
-        assertEquals(StorageLayout.DataSource.PROGRAM_DATA_INIT, f.layout().dataSource());
+        assertEquals(StorageLayout.DataSource.APP_DATA_INIT, f.layout().dataSource());
         assertFalse(Files.exists(f.layout().data()), "探查本身不建目录");
     }
 
@@ -139,7 +139,7 @@ class DataRootProbeTest {
         var f = probe(Map.of(), userHome, app);
 
         assertTrue(f.problems().stream().anyMatch(
-                p -> p.kind() == DataRootProbe.Problem.Kind.PROGRAM_ROOT_IN_BUILD_DIR),
+                p -> p.kind() == DataRootProbe.Problem.Kind.APP_ROOT_IN_BUILD_DIR),
             "target/ 下的 app 必须报构建目录");
         assertFalse(f.fatal(), "只告警，不阻止启动");
     }

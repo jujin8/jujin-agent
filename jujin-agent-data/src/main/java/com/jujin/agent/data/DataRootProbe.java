@@ -69,7 +69,7 @@ public final class DataRootProbe {
     public record Problem(Kind kind, String detail) {
         public enum Kind {
             /** 解析出的 APP 在构建产物里（{@code target/} 或 Maven 工程根）。 */
-            PROGRAM_ROOT_IN_BUILD_DIR,
+            APP_ROOT_IN_BUILD_DIR,
             /** 环境变量指向的目录还不存在 —— 首次启动会创建它。 */
             DATA_ROOT_MISSING,
             /** 公开数据根不可写 —— 不允许静默降级成只读，否则写失败会散落到各处。 */
@@ -127,15 +127,15 @@ public final class DataRootProbe {
      * @param userHome 用户主目录（生产传 {@code System.getProperty("user.home")}）
      * @param programRoot 程序根（生产传 {@link StoragePaths#program()}，本类不重复解析它）
      */
-    public static Finding resolve(Function<String, String> env, Path userHome, Path programRoot) {
+    public static Finding resolve(Function<String, String> env, Path userHome, Path appRoot) {
         var problems = new ArrayList<Problem>();
         var home = resolveHome(env, userHome, problems);
-        var program = programRoot.toAbsolutePath().normalize();
-        var data = resolveData(env, userHome, program, problems);
+        var app = appRoot.toAbsolutePath().normalize();
+        var data = resolveData(env, userHome, app, problems);
 
-        if (isBuildDir(program)) {
-            problems.add(new Problem(Problem.Kind.PROGRAM_ROOT_IN_BUILD_DIR,
-                program + " 看起来是构建产物（target/ 或 Maven 工程）—— mvn clean 会删掉其中的 data/。"
+        if (isBuildDir(app)) {
+            problems.add(new Problem(Problem.Kind.APP_ROOT_IN_BUILD_DIR,
+                app + " 看起来是构建产物（target/ 或 Maven 工程）—— mvn clean 会删掉其中的 data/。"
                     + "开发阶段请设 " + ENV_DATA + " 指向工程外的数据根"));
         }
 
@@ -153,7 +153,7 @@ public final class DataRootProbe {
         }
 
         return new Finding(
-            new StorageLayout(home.path(), program, data.path(), home.source(), data.source()),
+            new StorageLayout(home.path(), app, data.path(), home.source(), data.source()),
             List.copyOf(problems));
     }
 
@@ -216,8 +216,8 @@ public final class DataRootProbe {
      * 现在只有**含 marker 或至少一个库文件**才算已初始化；空目录算空壳，明确报出来。
      */
     private static Resolved<StorageLayout.DataSource> resolveData(
-            Function<String, String> env, Path userHome, Path program, List<Problem> problems) {
-        Path appData = program.resolve("data");
+            Function<String, String> env, Path userHome, Path app, List<Problem> problems) {
+        Path appData = app.resolve("data");
         boolean appInitialized = isInitialized(appData);
 
         String v = expand(env.apply(ENV_DATA), userHome);
@@ -235,13 +235,13 @@ public final class DataRootProbe {
         }
 
         if (appInitialized) {
-            return new Resolved<>(appData, StorageLayout.DataSource.PROGRAM_DATA);
+            return new Resolved<>(appData, StorageLayout.DataSource.APP_DATA);
         }
         if (Files.isDirectory(appData)) {
             problems.add(new Problem(Problem.Kind.DATA_ROOT_EMPTY_SHELL,
                 appData + " 存在但没有 marker 也没有库 —— 按未初始化处理，直接在上面初始化"));
         }
-        return new Resolved<>(appData, StorageLayout.DataSource.PROGRAM_DATA_INIT);
+        return new Resolved<>(appData, StorageLayout.DataSource.APP_DATA_INIT);
     }
 
     /** 这个目录**是不是**一个数据根：有 marker，或者至少有一个公开库文件。 */
@@ -255,12 +255,12 @@ public final class DataRootProbe {
     }
 
     /** APP 根是否为构建产物：路径里有 {@code target} 段，或自身就是 Maven 工程根。 */
-    static boolean isBuildDir(Path program) {
-        for (Path p = program; p != null; p = p.getParent()) {
+    static boolean isBuildDir(Path app) {
+        for (Path p = app; p != null; p = p.getParent()) {
             Path name = p.getFileName();
             if (name != null && "target".equals(name.toString())) return true;
         }
-        return Files.exists(program.resolve("pom.xml"));
+        return Files.exists(app.resolve("pom.xml"));
     }
 
     /** 读 marker 里的布局版本；文件不存在或格式不对返回 0（视为未初始化）。 */
