@@ -10,7 +10,7 @@
 | 项 | 值 |
 |---|---|
 | 模块数 | 14（`runtime / storage / indicators / session / content / ledger / account / market / quant / assess / abilities / harness / app / cli`） |
-| 测试 | **1338 个，`mvn -o -DskipFrontend=true verify` BUILD SUCCESS**（六道构建护栏 + 上下文压缩离线评测 + 启动守卫） |
+| 测试 | **1341 个，`mvn -o -DskipFrontend=true verify` BUILD SUCCESS**（六道构建护栏 + 上下文压缩离线评测 + 启动守卫） |
 | 架构断言 | `scripts/check-retired.sh`（退场符号 + 模块依赖方向）、`scripts/check-deps.sh`（pom 声明 ↔ 实际引用）、`scripts/check-packages.sh`（quant 包依赖 DAG + 端口化债务**零容忍**）、`scripts/check-cycles.sh`（包级互相 import）、`scripts/check-unused-deps.sh`（外部依赖声明了却不用）、`check-packages` ⑦（长活的唯一落点：`full(` 只许在 RunService、abilities 不得裸建线程）——都绑在 `verify`；**各自的误报边界见下文「五道守卫」** |
 | 端口化债务 | **0** —— `abilities` / `app` 主源码对 `storage.db` 表级实现的 import 为 0；基线文件 `scripts/port-debt.txt` 为空，守卫**零容忍**（不是"只减不增"）。里程碑见「M1」 |
 | 成品 jar | `jujin-agent-app/target/jujin-agent.jar` 16.0 MB；TUI `jujin-agent-cli-0.1.12.jar` 1.7 MB |
@@ -34,6 +34,26 @@
 ---
 
 ## 1. 已完成
+
+### S1b 第二步：取消的入口（工具 + HTTP）（2026-11-11）
+
+契约与状态机之上补两个入口，仍然只做"取消即结果作废"。
+
+| 入口 | 内容 | 关键决定 |
+|---|---|---|
+| 工具 `run_cancel` | 模型可停掉自己提交的深挖 | 措辞必须说**"结果不再采用"**，不能说"已停止执行"——后者暗示算力省了，前者才是事实 |
+| `GET /api/runs/{id}` | 界面查一个 run（status/step/stepsDone/elapsed/summary/error） | 状态名原样给（`QUEUED`/`RUNNING`…），人话由界面说；分类不留给前端猜 |
+| `POST /api/runs/{id}/cancel` | 界面取消 | 已终态返回 **409 而不是错误**：那是既成事实，客户端据此提示"已结束"，不该重试 |
+
+**敏感性标 `WRITE`**（它改变持久状态）。这带来一个已知取舍：无人值守任务默认没有写权限，
+所以**跑飞的 run 无法自我取消**，会一直烧到结束。要么把 `run_cancel` 加进
+`ApprovalPolicy.unattended` 的白名单，要么等真中断落地时一并处理——这条写进 javadoc 了，
+不留成暗坑。
+
+**测试 +3**：取消成功时输出含"结果不再采用"且**不含"已停止执行"**、对已结束的 run 说明它现在是什么状态、
+缺失/非法/空 runId 三种回应。
+
+路由 125 → 127（`RouteGuardTest` 与 `docs/openapi.json` 同步；后者 diff 就是这次 API 变更单）。
 
 ### S1b 第一步：取消 = 结果作废，不是立刻停手（2026-11-11）
 

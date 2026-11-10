@@ -110,6 +110,66 @@ class DiagnosisToolSurfaceTest {
         assertTrue(tool.invoke(Map.of()).contains("缺少 runId"));
     }
 
+    // ── run_cancel ──────────────────────────────────────────
+
+    /** 取消成功：措辞必须是"结果不再采用"，不能说"已停止执行"（后者暗示算力省了）。 */
+    @Test
+    void runCancel_saysResultDiscarded_notExecutionStopped(@TempDir Path home) throws Exception {
+        var store = new com.jujin.agent.storage.db.FileRunStore(home, java.time.Clock.systemUTC());
+        var blocked = new CountDownLatch(1);
+        var started = new CountDownLatch(1);
+        var service = new DiagnosisRunService(new DiagnosisPort() {
+            @Override public DiagnosisResult light(String a, String c, Market m, String s,
+                                                   com.jujin.agent.assess.core.DiagnosisEvent.Listener l) {
+                return sample();
+            }
+            @Override public DiagnosisResult full(String a, String c, Market m, String s,
+                                                  com.jujin.agent.assess.core.DiagnosisEvent.Listener l) {
+                started.countDown();
+                try { blocked.await(5, TimeUnit.SECONDS); } catch (InterruptedException e) { Thread.currentThread().interrupt(); }
+                return sample();
+            }
+        }, store);
+        var ability = new DiagnosisAbility(brokenPort(), null, service, store);
+        var runId = service.submit("local", "600519", Market.CN, null).id().value();
+        assertTrue(started.await(2, TimeUnit.SECONDS), "执行应已开始");
+
+        String out = tool(ability, "run_cancel").invoke(Map.of("runId", runId));
+
+        assertTrue(out.contains("结果不再采用"), out);
+        assertFalse(out.contains("已停止执行"), "不能说执行停了——它还在跑: " + out);
+        assertEquals(RunStatus.CANCELLED, store.get(RunId.of(runId)).orElseThrow().status());
+        blocked.countDown();
+    }
+
+    /** 已结束的 run：不是报错，是既成事实 —— 输出要说明它现在是什么状态。 */
+    @Test
+    void runCancel_onFinishedRun_saysWhyNot(@TempDir Path home) throws Exception {
+        var store = new com.jujin.agent.storage.db.FileRunStore(home, java.time.Clock.systemUTC());
+        var ability = new DiagnosisAbility(brokenPort(), null,
+            new DiagnosisRunService(brokenPort(), store), store);
+        var id = store.create(DiagnosisRunService.KIND, "local", "已完成的深挖").id();
+        store.markRunning(id);
+        store.finish(id, RunStatus.SUCCEEDED, "结论：BUY", null);
+
+        String out = tool(ability, "run_cancel").invoke(Map.of("runId", id.value()));
+
+        assertTrue(out.contains("没有取消"), out);
+        assertTrue(out.contains("已完成"), "要说明它现在的状态: " + out);
+    }
+
+    @Test
+    void runCancel_handlesMissingAndMalformedIds(@TempDir Path home) throws Exception {
+        var store = new com.jujin.agent.storage.db.FileRunStore(home, java.time.Clock.systemUTC());
+        var ability = new DiagnosisAbility(brokenPort(), null,
+            new DiagnosisRunService(brokenPort(), store), store);
+        var cancel = tool(ability, "run_cancel");
+
+        assertTrue(cancel.invoke(Map.of("runId", "r-nope")).contains("没有这个 run"));
+        assertTrue(cancel.invoke(Map.of("runId", "../x")).contains("格式不对"));
+        assertTrue(cancel.invoke(Map.of()).contains("缺少 runId"));
+    }
+
     // ── 辅助 ────────────────────────────────────────────────
 
     private static RunHandle handle(RunStatus status) {

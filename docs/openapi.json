@@ -263,6 +263,12 @@
     "/api/quotes/batch": {
       "get": {"operationId": "CnBatchQuote", "responses": {"200": {"description": "OK"}}, "x-handler": "CnBatchQuote"}
     },
+    "/api/runs/{id}": {
+      "get": {"operationId": "GetRun", "responses": {"200": {"description": "OK"}}, "x-handler": "GetRun"}
+    },
+    "/api/runs/{id}/cancel": {
+      "post": {"operationId": "CancelRun", "responses": {"200": {"description": "OK"}}, "x-handler": "CancelRun"}
+    },
     "/api/scheduler": {
       "get": {"operationId": "SchedulerStatus", "responses": {"200": {"description": "OK"}}, "x-handler": "SchedulerStatus"}
     },

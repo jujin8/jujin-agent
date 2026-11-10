@@ -94,6 +94,7 @@ public final class DiagnosisAbility implements com.jujin.agent.runtime.tool.Abil
         base.add(deepDiagnosis(accountOf(ctx), marketOf(ctx), ctx.events()));
         base.add(diagnosisTiming(ctx));
         if (runStore != null) base.add(runStatus());
+        if (runs != null) base.add(runCancel());
         return java.util.List.copyOf(base);
     }
 
@@ -208,6 +209,59 @@ public void registerInto(ToolRegistry reg, AccountContext account, Market market
                     }
                 }
                 return sb.toString().trim();
+            }
+        };
+    }
+
+    // ── run_cancel ──────────────────────────────────────────
+
+    /**
+     * 取消一次深挖。
+     *
+     * <p>**本期语义是"结果作废"**：已经在跑的 DAG 不会被打断，它会跑完再被丢弃 ——
+     * 所以措辞不能说"已停止执行"，只能说"结果不再采用"。两者对用户的含义不同：
+     * 前者暗示算力省了，后者才是事实。
+     *
+     * <p>敏感性标 {@code WRITE}：它改变持久状态。无人值守任务若要允许自我取消，
+     * 需把 {@code run_cancel} 加进 {@code ApprovalPolicy.unattended} 的白名单 ——
+     * 否则一个跑飞的 run 会一直烧到结束（这是本期已知取舍，等真中断落地再一并处理）。
+     */
+    Tool runCancel() {
+        return new Tool() {
+            @Override public String name() { return "run_cancel"; }
+            @Override public String description() {
+                return "取消一次已提交的长任务（如 full 深挖）。"
+                    + "注意：它让**结果不再采用**，但正在跑的任务本身会跑到自然结束。";
+            }
+            @Override public String whenToUse() { return "用户说「算了别跑了」，或提交错了标的时"; }
+            @Override public com.jujin.agent.runtime.core.Sensitivity sensitivity() {
+                return com.jujin.agent.runtime.core.Sensitivity.WRITE;
+            }
+            @Override public Map<String, Object> parametersSchema() {
+                return Map.of("type", "object", "properties", Map.of(
+                    "runId", Map.of("type", "string", "description", "要取消的 runId")),
+                    "required", List.of("runId"));
+            }
+            @Override public String invoke(Map<String, Object> args) {
+                String raw = args.get("runId") == null ? "" : String.valueOf(args.get("runId")).trim();
+                if (raw.isEmpty()) return "缺少 runId。";
+                com.jujin.agent.runtime.run.RunId id;
+                try {
+                    id = com.jujin.agent.runtime.run.RunId.of(raw);
+                } catch (IllegalArgumentException e) {
+                    return "runId 格式不对：" + e.getMessage();
+                }
+                var before = runStore.get(id);
+                if (before.isEmpty()) return "没有这个 run（" + raw + "）。";
+
+                boolean cancelled = runs.cancel(id, "已取消：agent 按要求停止");
+                if (!cancelled) {
+                    // 没取消成功必须说清**为什么** —— 已结束的任务不是错误，是既成事实
+                    var now = runStore.get(id).orElse(before.get());
+                    return "没有取消：" + describe(now) + "\n（已结束的任务无法取消）";
+                }
+                return "已取消 run " + id.value() + "：**结果不再采用**。"
+                    + "正在跑的任务会跑到自然结束，但它的结论会被丢弃。";
             }
         };
     }
