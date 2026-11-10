@@ -198,6 +198,20 @@
                     </execution>
                     <!-- 包级环：Maven 只管模块级，包与包互相 import 编译器不管。
                          2026-11-10 清掉 19 对互引后加此断言，防止再长回来。 -->
+                    <!-- 外部依赖：pom 里声明了、main+test 却一处不用 → 红。
+                         check-deps.sh 只比内部模块，第三方库完全在它视野外（h2 就这样躺了半年）。 -->
+                    <execution>
+                        <id>check-unused-deps</id>
+                        <phase>verify</phase>
+                        <goals><goal>exec</goal></goals>
+                        <configuration>
+                            <executable>bash</executable>
+                            <arguments>
+                                <argument>${project.basedir}/scripts/check-unused-deps.sh</argument>
+                            </arguments>
+                            <workingDirectory>${project.basedir}</workingDirectory>
+                        </configuration>
+                    </execution>
                     <execution>
                         <id>check-cycles</id>
                         <phase>verify</phase>
