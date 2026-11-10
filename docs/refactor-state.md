@@ -10,7 +10,7 @@
 | 项 | 值 |
 |---|---|
 | 模块数 | 14（`runtime / storage / indicators / session / content / ledger / account / market / quant / assess / abilities / harness / app / cli`） |
-| 测试 | **1333 个，`mvn -o -DskipFrontend=true verify` BUILD SUCCESS**（六道构建护栏 + 上下文压缩离线评测 + 启动守卫） |
+| 测试 | **1338 个，`mvn -o -DskipFrontend=true verify` BUILD SUCCESS**（六道构建护栏 + 上下文压缩离线评测 + 启动守卫） |
 | 架构断言 | `scripts/check-retired.sh`（退场符号 + 模块依赖方向）、`scripts/check-deps.sh`（pom 声明 ↔ 实际引用）、`scripts/check-packages.sh`（quant 包依赖 DAG + 端口化债务**零容忍**）、`scripts/check-cycles.sh`（包级互相 import）、`scripts/check-unused-deps.sh`（外部依赖声明了却不用）、`check-packages` ⑦（长活的唯一落点：`full(` 只许在 RunService、abilities 不得裸建线程）——都绑在 `verify`；**各自的误报边界见下文「五道守卫」** |
 | 端口化债务 | **0** —— `abilities` / `app` 主源码对 `storage.db` 表级实现的 import 为 0；基线文件 `scripts/port-debt.txt` 为空，守卫**零容忍**（不是"只减不增"）。里程碑见「M1」 |
 | 成品 jar | `jujin-agent-app/target/jujin-agent.jar` 16.0 MB；TUI `jujin-agent-cli-0.1.12.jar` 1.7 MB |
@@ -34,6 +34,26 @@
 ---
 
 ## 1. 已完成
+
+### S1b 第一步：取消 = 结果作废，不是立刻停手（2026-11-11）
+
+**本期语义**：`cancel` 只把状态落成 `CANCELLED`，**正在跑的 DAG 不会被掐断** ——
+它会跑到自然结束，然后由执行方发现"已是终态"而**丢弃结果**。
+
+为什么先这样：真正中断要穿透 DAG 的线程与 LLM 调用，风险高；而"用户点了停止，
+结论就不再冒出来覆盖他的判断"这件事**本身已经解决了体验问题**。形态被接受后再做真中断。
+
+| 层 | 改动 |
+|---|---|
+| `runtime.run` 契约 | `boolean cancel(RunId, reason)`：**返回布尔而不是抛** —— 已终态返回 false（调用方回 409），只有"取消生效"才 true |
+| `FileRunStore` | `cancel` 先读状态再落 `CANCELLED`；读与写之间的竞态由迁移校验兜住，catch 掉按"没取消成功"返回 |
+| `DiagnosisRunService` | 新增 `cancel(...)`；执行体改用 `finishIfActive(...)`：落终态前先读，**已是终态就丢弃结果**（并吞掉迁移异常——结果作废是预期，不是故障） |
+
+**状态机不变**：`QUEUED/RUNNING → CANCELLED` 合法，任何终态 → `CANCELLED` 非法
+（"成功之后不能改口说取消了"）。这条在 `RunContractTest` 里有专门用例。
+
+**测试**（+5）：取消把 RUNNING/QUEUED 迁到 CANCELLED 且带原因、已终态再取消返回 false 不改状态、
+不存在返回 false、契约层的可达性矩阵，以及最关键的一条——**取消后执行体跑完不许把 CANCELLED 覆盖成 SUCCEEDED**。
 
 ### S1 第六步：验收 —— 在真容器里跑通（2026-11-11）
 

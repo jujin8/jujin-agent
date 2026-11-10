@@ -61,6 +61,15 @@ class RunContractTest {
         assertFalse(RunStatus.QUEUED.canMoveTo(null));
     }
 
+    /** 取消可以从"排队"或"执行中"进来，但不能从任何终态进来（终态不可回退）。 */
+    @Test
+    void cancelIsReachableFromActiveStatesOnly() {
+        assertTrue(RunStatus.QUEUED.canMoveTo(RunStatus.CANCELLED), "还没轮到也可以放弃");
+        assertTrue(RunStatus.RUNNING.canMoveTo(RunStatus.CANCELLED));
+        assertFalse(RunStatus.SUCCEEDED.canMoveTo(RunStatus.CANCELLED), "成功之后不能改口说取消了");
+        assertFalse(RunStatus.CANCELLED.canMoveTo(RunStatus.CANCELLED), "取消是终态，不能再来一次");
+    }
+
     // ── handle 的构造期约束 ─────────────────────────────────
 
     @Test

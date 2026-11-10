@@ -37,6 +37,8 @@ import java.util.stream.Stream;
  *       于是"那次跑到哪了"永久丢失；</li>
  *   <li><b>终态不回退</b>：{@link #finish} 先读旧状态再用 {@link RunStatus#canMoveTo} 校验，
  *       非法则抛；</li>
+ *   <li><b>取消不改执行</b>：{@link #cancel} 只把状态落成 {@code CANCELLED}，
+ *       不打断正在跑的 DAG —— 结果由执行方在返回时发现"已终态"而丢弃（本期语义）；</li>
  *   <li><b>重启不撒谎</b>：{@link #interruptLeftovers} 把残留的 {@code QUEUED/RUNNING}
  *       改写成 {@link RunStatus#INTERRUPTED}。**这是启动钩子必须调用的一次动作** ——
  *       否则界面上会出现一个"进行中 3 天"的 run，比报错更误导。</li>
@@ -108,6 +110,21 @@ public final class FileRunStore implements RunStore {
         write(new RunHandle(h.id(), h.kind(), h.accountId(), h.title(), status,
             h.createdAt(), h.startedAt() == null ? Instant.now(clock) : h.startedAt(),
             Instant.now(clock), h.currentStep(), h.stepsDone(), summary, error));
+    }
+
+    @Override
+    public boolean cancel(RunId id, String reason) {
+        var h = get(id).orElse(null);
+        if (h == null || h.terminal()) return false;      // 不存在 / 已终态：不重复报错
+        try {
+            finish(id, RunStatus.CANCELLED, h.summary(),
+                reason == null || reason.isBlank() ? "已取消：用户或策略主动停止" : reason);
+            return true;
+        } catch (RuntimeException e) {
+            // 竞态：读到非终态之后、写之前，执行方刚好落了终态 → 按"没取消成功"返回，不抛
+            LOG.info("[run] 取消 {} 时状态已变化：{}", id, e.getMessage());
+            return false;
+        }
     }
 
     @Override

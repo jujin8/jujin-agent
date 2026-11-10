@@ -61,6 +61,18 @@ public final class DiagnosisRunService {
         return handle;
     }
 
+    /**
+     * 主动取消 —— **本期语义：结果作废，不打断执行**。
+     *
+     * <p>DAG 会跑到自然结束，但那时 {@link #finishIfActive} 会发现 run 已是终态而丢弃结果。
+     * 这样"用户点了停止就不再产出结论"已经成立，而不必去穿透线程与 LLM 调用。
+     *
+     * @return true = 取消生效；false = 已终态或已不存在
+     */
+    public boolean cancel(RunId id, String reason) {
+        return runs.cancel(id, reason);
+    }
+
     // ── 执行 ────────────────────────────────────────────────
 
     private void execute(RunId id, String accountId, String code, Market market, String style) {
@@ -71,18 +83,38 @@ public final class DiagnosisRunService {
             long elapsed = System.currentTimeMillis() - t0;
             if (Thread.currentThread().isInterrupted()) {
                 // 诊断本身没抛，但线程被要求停下 —— 这不是失败，是"没跑完"
-                runs.finish(id, RunStatus.INTERRUPTED, null, "run 被中断（进程退出或主动停止）");
+                finishIfActive(id, RunStatus.INTERRUPTED, null, "run 被中断（进程退出或主动停止）");
                 return;
             }
             if (r == null) {
                 // 跑了但没结论：这是失败，且必须说清"不是没有风险"
-                runs.finish(id, RunStatus.FAILED, null, "诊断未返回结果（可能数据不足）—— 不算作「没有风险」");
+                finishIfActive(id, RunStatus.FAILED, null,
+                    "诊断未返回结果（可能数据不足）—— 不算作「没有风险」");
                 return;
             }
-            runs.finish(id, RunStatus.SUCCEEDED, DiagnosisSummary.of(r, elapsed), null);
+            finishIfActive(id, RunStatus.SUCCEEDED, DiagnosisSummary.of(r, elapsed), null);
         } catch (RuntimeException | Error e) {
             LOG.warn("[run] 诊断失败 {}：{}", id, e.toString());
-            runs.finish(id, RunStatus.FAILED, null, reasonOf(e));
+            finishIfActive(id, RunStatus.FAILED, null, reasonOf(e));
+        }
+    }
+
+    /**
+     * 只在 run 还"活着"时落终态。
+     *
+     * <p>取消之后执行体仍会跑完（本期不做真中断），这一层负责**丢弃它的结果**：
+     * 读到已终态就什么都不写。读与写之间的极小竞态由 {@code finish} 的迁移校验兜住
+     * （它会抛 IllegalStateException），这里吞掉并记一行 —— 结果作废是预期行为，不是故障。
+     */
+    private void finishIfActive(RunId id, RunStatus status, String summary, String error) {
+        if (runs.get(id).map(RunHandle::terminal).orElse(true)) {
+            LOG.info("[run] {} 已是终态，丢弃本次执行结果（取消/中断生效）", id);
+            return;
+        }
+        try {
+            runs.finish(id, status, summary, error);
+        } catch (IllegalStateException e) {
+            LOG.info("[run] {} 落终态时状态已变化，丢弃结果：{}", id, e.getMessage());
         }
     }
 

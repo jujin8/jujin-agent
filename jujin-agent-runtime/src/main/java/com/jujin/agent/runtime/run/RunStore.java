@@ -58,6 +58,22 @@ public interface RunStore {
     List<RunHandle> nonTerminal();
 
     /**
+     * 主动取消：把 {@code QUEUED/RUNNING} 改成 {@link RunStatus#CANCELLED}。
+     *
+     * <h2>本期语义：取消即"结果作废"，不是"立刻停手"</h2>
+     * 实现只负责把状态落到 {@code CANCELLED}；**正在跑的 DAG 不会被强行掐断**，
+     * 它会跑到自然结束，然后由执行方发现"已经是终态"而丢弃结果。
+     *
+     * <p>为什么先这样：真正中断要穿透 DAG 的线程与 LLM 调用，风险高；
+     * 而"用户点了停止，就不再产出结论"这件事**本身已经解决了体验问题** ——
+     * 结论不会在用户已经放弃之后突然冒出来覆盖他的判断。等形态被接受，再做真中断。
+     *
+     * @param reason 写进 run 的 error（{@code 已取消：…}），便于和失败区分
+     * @return true = 本次取消生效；false = 已终态或不存在（调用方据此回 409/404，不重复报错）
+     */
+    boolean cancel(RunId id, String reason);
+
+    /**
      * 启动钩子调用：把残留的非终态 run 一律改写成 {@link RunStatus#INTERRUPTED}。
      *
      * <p><b>为什么是契约方法而不是"容器钩子自己遍历 + finish"</b>：这里是同一个实现内部的

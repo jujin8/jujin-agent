@@ -128,6 +128,30 @@ class DiagnosisRunServiceTest {
         await(() -> store.get(h.id()).orElseThrow(), RunHandle::terminal);
     }
 
+    /** **取消即结果作废**：执行体跑完也不许把 CANCELLED 覆盖成 SUCCEEDED。 */
+    @Test
+    void cancelDuringRun_discardsResult(@TempDir Path home) throws Exception {
+        var started = new CountDownLatch(1);
+        var release = new CountDownLatch(1);
+        var store = runs(home);
+        var service = new DiagnosisRunService(new FakePort(sample(), () -> {
+            started.countDown();
+            awaitLatch(release);
+        }), store);
+        var id = service.submit("local", "600519", Market.CN, null).id();
+        assertTrue(started.await(2, TimeUnit.SECONDS), "执行应已开始");
+
+        assertTrue(service.cancel(id, "用户点了停止"));
+        assertEquals(RunStatus.CANCELLED, store.get(id).orElseThrow().status());
+
+        release.countDown();       // 执行体跑完，但结果必须被丢弃
+        // 等它收尾（避免 @TempDir 清理竞态），并确认状态没被覆盖
+        Thread.sleep(200);
+        assertEquals(RunStatus.CANCELLED, store.get(id).orElseThrow().status(),
+            "取消后不许出现 SUCCEEDED 覆盖");
+        assertNull(store.get(id).orElseThrow().summary(), "被取消的 run 不该有结论摘要");
+    }
+
     // ── 假端口 ──────────────────────────────────────────────
 
     private static void awaitLatch(CountDownLatch latch) {

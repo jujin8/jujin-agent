@@ -127,6 +127,47 @@ class FileRunStoreTest {
         assertFalse(h.status().executed(), "没启动 ≠ 跑过");
     }
 
+    // ── 取消（S1b：结果作废，不打断执行）──────────────────
+
+    @Test
+    void cancel_movesRunningToCancelled_withReason(@TempDir Path home) {
+        var store = store(home);
+        var id = store.create("k", "local", "跑到一半用户点了停止").id();
+        store.markRunning(id);
+
+        assertTrue(store.cancel(id, "用户点了停止"));
+
+        var h = store.get(id).orElseThrow();
+        assertEquals(RunStatus.CANCELLED, h.status());
+        assertTrue(h.error().contains("用户点了停止"), h.error());
+        assertNotNull(h.finishedAt());
+        assertFalse(h.status().executed(), "取消不算跑过");
+    }
+
+    /** QUEUED 也能取消：还没轮到就放弃，同样是取消，不是失败。 */
+    @Test
+    void cancel_worksOnQueuedRun(@TempDir Path home) {
+        var store = store(home);
+        var id = store.create("k", "local", "排队中放弃").id();
+
+        assertTrue(store.cancel(id, null));
+        assertEquals(RunStatus.CANCELLED, store.get(id).orElseThrow().status());
+        assertNotNull(store.get(id).orElseThrow().error(), "没给理由也要写一句默认原因");
+    }
+
+    /** 已终态再取消：返回 false，不抛、不改状态（调用方据此回 409，而不是当故障）。 */
+    @Test
+    void cancel_onTerminalReturnsFalse(@TempDir Path home) {
+        var store = store(home);
+        var id = store.create("k", "local", "已成功").id();
+        store.markRunning(id);
+        store.finish(id, RunStatus.SUCCEEDED, "ok", null);
+
+        assertFalse(store.cancel(id, "晚了"));
+        assertEquals(RunStatus.SUCCEEDED, store.get(id).orElseThrow().status());
+        assertFalse(store.cancel(RunId.of("r-missing"), null), "不存在也返回 false");
+    }
+
     /** **重启不撒谎**：残留的 RUNNING 必须在启动时被改写成 INTERRUPTED。 */
     @Test
     void interruptLeftovers_rewritesLeftoverRuns(@TempDir Path home) {
