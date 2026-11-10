@@ -8,7 +8,7 @@ A 股 AI 量化 Agent 平台：行情数据采集 → 53 因子 × 5 策略评�
 | 模块 | 职责 |
 |---|---|
 | `jujin-agent-runtime` | 与框架无关的循环原语，分五层：`core`（值类型与模型契约）/ `tool`（工具协议）/ `context`（上下文压缩）/ `event`（事件与流解析）/ `loop`（`AgentLoop`） |
-| `jujin-agent-storage` | 表结构 / 迁移 / 读写 / 三个根 —— **唯一碰 SQLite 的模块**（`com.jujin.agent.storage.*`，不依赖任何内部模块） |
+| `jujin-agent-storage` | 表结构 / 迁移 / 读写 / 三个根 —— **唯一碰 SQLite 的模块**（`com.jujin.agent.storage.*`，不依赖任何内部模块）；`storage.memory` 是**状态归属账本**（每处落盘状态属于哪个作用域） |
 | `jujin-agent-indicators` | 技术指标计算（MA/EMA/MACD/RSI/KDJ/BOLL + 技术面摘要）—— 纯计算零 IO，只依赖 storage |
 | `jujin-agent-content` | 外部内容与本地文档：抓取（含 SSRF 防护）/ 抽取（HTML、PDF）/ 文档与报告存档 / 本地检索。只依赖 storage |
 | `jujin-agent-session` | 会话事件流：seq 续接、三态、按账户分区落盘（只依赖 runtime + storage） |

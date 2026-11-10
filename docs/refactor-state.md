@@ -10,7 +10,7 @@
 | 项 | 值 |
 |---|---|
 | 模块数 | 16（`runtime / effects / storage / indicators / session / content / ledger / account / market / quant / judgment / assess / abilities / harness / app / cli`） |
-| 测试 | **1356 个，`mvn -o -DskipFrontend=true verify` BUILD SUCCESS**（六道构建护栏 + 上下文压缩离线评测 + 启动守卫） |
+| 测试 | **1361 个，`mvn -o -DskipFrontend=true verify` BUILD SUCCESS**（六道构建护栏 + 上下文压缩离线评测 + 启动守卫） |
 | 架构断言 | `scripts/check-retired.sh`（退场符号 + 模块依赖方向）、`scripts/check-deps.sh`（pom 声明 ↔ 实际引用）、`scripts/check-packages.sh`（quant 包依赖 DAG + 端口化债务**零容忍**）、`scripts/check-cycles.sh`（包级互相 import）、`scripts/check-unused-deps.sh`（外部依赖声明了却不用）、`check-packages` ⑦（长活的唯一落点：`full(` 只许在 RunService、abilities 不得裸建线程）、`check-packages` ⑨（提示词装配的唯一落点：`PromptRules` 与 `SystemPrompts` 调用都只许在 `assess/render`，且 render 里装配点 ≥8）、`check-packages` ⑩（图机 `flow` 不得 import 任何节点实现；装配器不得逐个认识分析师）、`check-packages` ⑪（提示词**正文**只许在 `assess/render`，节点包里一个 text block 都不许有）——都绑在 `verify`；**各自的误报边界见下文「五道守卫」** |
 | 端口化债务 | **0** —— `abilities` / `app` 主源码对 `storage.db` 表级实现的 import 为 0；基线文件 `scripts/port-debt.txt` 为空，守卫**零容忍**（不是"只减不增"）。里程碑见「M1」 |
 | 成品 jar | `jujin-agent-app/target/jujin-agent.jar` 16.0 MB；TUI `jujin-agent-cli-0.1.12.jar` 1.7 MB |
@@ -34,6 +34,42 @@
 ---
 
 ## 1. 已完成
+
+### S5：状态归属账本 —— 回答"这个状态该写到哪个作用域"（2026-11-11）
+
+**做法改了**：目标结构写的是"一个 `Memory` 门面 + 四个作用域枚举"。清点之后只做了后者 ——
+**归属账本**（`storage.memory.MemoryCatalog` + `MemoryScope` + `MemoryDomain`），不做通用门面。
+
+- 不做门面的理由：四种作用域的读写强行收成一个接口，等于要求所有 store 都长成键值对 ——
+  而它们有的是 JSON 文档（诊断记忆）、有的是 SQLite 表（账本）、有的是目录树（会话）。
+  形式统一了、语义反而丢了。**要收口的是归属，不是 API。**
+- 作用域多一个 `INSTANCE`：`runtime/` 下的 run 记录、checkpoint、回填进度既不属于账户
+  也不属于任何人；塞进 `PUBLIC` 会让"可跨机共享的公共知识"和"本机运行痕迹"混成一类。
+
+**清点出来的三处真问题（登记为 `risk`，本轮不改行为）**
+
+| 状态 | 现状 | 后果 |
+|---|---|---|
+| `diagnosis.memory` | 完全无账户维度 | A 账户的诊断会成为 B 账户的"上次经验/反思/校准" |
+| `diagnosis.history` | 写入带 accountId、读取（`loadLatest`/`loadRecent`）不带 | 多账户下读到的是谁的最新诊断，取决于落盘顺序 |
+| `alerts` | 单一全局 JSON，`AlertService` 全程不接触 accountId | 多账户下"我的预警"其实是大家的 |
+
+修法都要配磁盘迁移与兼容读（分区到 `accounts/<id>/`），是独立的一步；`scope` 一栏写的是
+**应该**，不是现状 —— 把 scope 改成现状会直接失去分类的意义。
+
+**断言（`MemoryCatalogTest`，5 条，绑 `verify`）**
+
+- 反射扫 `StoragePaths` 里所有 `STORE_/MARKET_/RUNTIME_/OUTPUTS_/DB_/ACCOUNTS_` 常量，
+  **没登记的常量会红并点名** —— 反向验证：临时加一个 `STORE_PROBE` → 红在
+  "这些落盘位置没有登记归属：[store/probe]"；
+- 标成 `ACCOUNT` 的必须真住在 `accounts/` 下（迁移源头 `legacy.*` 与已登记风险项豁免）；
+- 风险项必须是"应为账户级、现状不在 accounts/ 下"这一类 —— **双向棘轮**：修好之后
+  路径变了测试就红，逼着清空 `risk`；
+- `TURN` 不落盘，账本里出现 TURN 条目即判错作用域。
+
+**"上层不依赖具体 store"**：验收要求的棘轮其实已经在 ⑥（端口化债务零容忍）。
+本轮把它从 `abilities/app` 扩到 `harness/session`（两处本来就是 0），
+"这个状态属于谁"从此在**读写路径**上也只有一种答案。
 
 ### S4：`judgment` 独立 —— 判断的闭环只有一个主人（2026-11-11）
 
@@ -1319,6 +1355,17 @@ hint 是"价格/数据可能已经变化 —— 需要就重新发起"。
 
 **待办（明确的 TODO，不是候选）**
 
+- [ ] **把三处账户串味分区到 `accounts/<id>/`**（2026-11-11 记，S5 清点出来的）
+  - 对象：`store/diagnosis/memory`（完全无账户）、`store/diagnosis/history` + `index`
+    （写入带 accountId、读取不带）、`store/alerts.json`（单一全局文件，`AlertService` 不接触 accountId）。
+  - 为什么没在本轮做：分区要配**磁盘迁移 + 兼容读**（旧文件还在，回滚要能读回来），
+    与 S5 的"只做归属账本、不改行为"是两件事；`MemoryCatalog` 里三条 `risk` 就是这件的登记。
+  - 触发条件：多账户真实使用（同一台机器 ≥2 个账户各自诊断/预警）时。
+  - 做法：`StoragePaths.accountPath(id, …)` 分区 + 首访迁移（照 `WatchlistStore` 的
+    `migrateFromOldLocation` 写法）+ 读路径一律带 accountId；做完把 `risk` 清空
+    （`MemoryCatalogTest` 会逼着改）。
+  - 验收：`MemoryCatalogTest` 的三条 risk 清空后仍绿；两个账户各诊断一次，互相看不到对方的"上次经验"。
+
 - [ ] **用真实会话替换上下文压缩评测的合成语料**（2026-11-10 记）
   - 现状：`jujin-agent-harness/src/test/resources/eval/context-recall/` 里 15 条语料
     是**按真实形状构造的**，因为本机只有一条真实会话（35 条消息 / 1125 字符）。
@@ -1544,8 +1591,9 @@ MountSource/LSP/workspace/ACP（与股票分析无关）。
 - 事件流保留（只在超阈值时删增量）：完成，见"事件流保留"段。
 - **目标结构与迁移方案**：见 `docs/target-structure-2026-11-11.md`（从 agent 的本质推出，
   不是排期承诺）。S1（`runs`）→ M2、S1b（取消即作废）、S2（`effects` 抽出）均已完成；
-  **S3 `assess` 三分**（`prompts` / `flow` / `nodes`）与 **S4 `judgment`** 均已完成，见上；
-  下一步 **S5 `memory` 作用域门面**（会话记忆 / 诊断记忆 / 账户偏好三处各有各的读写口径）。
+  S3（`assess` 三分）、S4（`judgment`）、S5（状态归属账本）均已完成，见上；
+  剩下的 **S6 时钟**是可选收尾（把 `Instant.now()` 的零散取用收成注入时钟），
+  另有 S5 清出的三处账户串味待办（诊断记忆 / 诊断历史 / 预警），需磁盘迁移，单独排期。
 
 ### 站点配方界面：列表 / 编辑 / 试抓 / 保存（2026-11-10，✅ 已完成）
 

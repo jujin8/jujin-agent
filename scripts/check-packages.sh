@@ -198,7 +198,10 @@ if [ -f "$debt_list" ]; then
     # `WriteGate`（写闸）是存储基础设施，不是某张表的实现 —— 一个住在 app 的私有
     # store（如 ScheduleStore）必须用它开自己的库，把它算成"绕过端口直连表"是误判。
     # 2026-11-10 收紧到"除这两个之外的 storage.db 导入"。
-    find jujin-agent-abilities/src/main/java jujin-agent-app/src/main/java -name '*.java' -print0 2>/dev/null \
+    # 2026-11-11（S5）扩到 harness/session：上层一律经端口，"这个状态属于谁"才有唯一答案。
+    find jujin-agent-abilities/src/main/java jujin-agent-app/src/main/java \
+         jujin-agent-harness/src/main/java jujin-agent-session/src/main/java \
+         -name '*.java' -print0 2>/dev/null \
         | xargs -0 -r perl -ne '
             next unless /^import com\.jujin\.agent\.storage\.db\.(\w+);/;
             my $c = $1;
