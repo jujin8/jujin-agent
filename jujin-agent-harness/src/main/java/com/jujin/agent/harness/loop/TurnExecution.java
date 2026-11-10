@@ -8,7 +8,7 @@ import com.jujin.agent.harness.ability.AbilityCatalog;
 import com.jujin.agent.runtime.tool.AbilityContext;
 import com.jujin.agent.runtime.loop.AgentLoop;
 import com.jujin.agent.runtime.core.AgentModel;
-import com.jujin.agent.runtime.tool.ApprovalPolicy;
+import com.jujin.agent.effects.ApprovalPolicy;
 import com.jujin.agent.runtime.tool.ToolRegistry;
 import com.jujin.freeway.ioc.annotation.Inject;
 import org.slf4j.Logger;

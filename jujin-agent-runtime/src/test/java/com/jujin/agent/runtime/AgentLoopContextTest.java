@@ -19,7 +19,7 @@ import com.jujin.agent.runtime.context.ContextPolicy;
 import com.jujin.agent.runtime.loop.AgentLoop;
 import com.jujin.agent.runtime.event.EventProtocol;
 import com.jujin.agent.runtime.tool.ToolRegistry;
-import com.jujin.agent.runtime.tool.ApprovalPolicy;
+import com.jujin.agent.runtime.tool.ToolGate;
 import com.jujin.agent.runtime.event.SessionEventNormalizer;
 import com.jujin.agent.runtime.core.StopReason;
 
@@ -71,7 +71,7 @@ class AgentLoopContextTest {
         }
         model.then(AgentTurn.finalText("结论"));
         // 工具结果会被 8000 字符的上限截断，所以 resultChars 要够大才看得出效果
-        new AgentLoop(tools + 2, 4, seen::add, ApprovalPolicy.permissive(), policy)
+        new AgentLoop(tools + 2, 4, seen::add, ToolGate.permissive(), policy)
             .run(model, reg, List.of(), "查一下");
         return seen;
     }
@@ -112,7 +112,7 @@ class AgentLoopContextTest {
             model.then(new AgentTurn(List.of(AgentTurn.call("c" + i, "big", Map.of())),
                 "Z".repeat(2_000)));
         }
-        var outcome = new AgentLoop(10, 4, seen::add, ApprovalPolicy.permissive(),
+        var outcome = new AgentLoop(10, 4, seen::add, ToolGate.permissive(),
             new ContextPolicy(3_000, 60, 2)).run(model, reg, List.of(), "查");
 
         assertEquals(StopReason.CONTEXT_OVERFLOW, outcome.stop(), "实际事件: " + seen);

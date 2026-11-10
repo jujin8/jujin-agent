@@ -1,4 +1,4 @@
-package com.jujin.agent.runtime;
+package com.jujin.agent.effects;
 
 import org.junit.jupiter.api.Test;
 
@@ -11,7 +11,6 @@ import com.jujin.agent.runtime.core.Sensitivity;
 import com.jujin.agent.runtime.tool.Tool;
 import com.jujin.agent.runtime.core.AgentModel;
 import com.jujin.agent.runtime.core.AgentTurn;
-import com.jujin.agent.runtime.tool.ApprovalPolicy;
 import com.jujin.agent.runtime.loop.AgentLoop;
 import com.jujin.agent.runtime.core.AgentMessage;
 import com.jujin.agent.runtime.tool.ToolRegistry;
@@ -104,25 +103,25 @@ class ApprovalTest {
     @Test
     void permissiveAllowsEverything() {
         var p = ApprovalPolicy.permissive();
-        assertEquals(ApprovalPolicy.Decision.ALLOW, p.decide(new Counting("a", Sensitivity.READ).spec()));
-        assertEquals(ApprovalPolicy.Decision.ALLOW, p.decide(new Counting("b", Sensitivity.WRITE).spec()));
-        assertEquals(ApprovalPolicy.Decision.ALLOW, p.decide(new Counting("c", Sensitivity.NETWORK).spec()));
+        assertEquals(com.jujin.agent.runtime.tool.ToolGate.Decision.ALLOW, p.decide(new Counting("a", Sensitivity.READ).spec()));
+        assertEquals(com.jujin.agent.runtime.tool.ToolGate.Decision.ALLOW, p.decide(new Counting("b", Sensitivity.WRITE).spec()));
+        assertEquals(com.jujin.agent.runtime.tool.ToolGate.Decision.ALLOW, p.decide(new Counting("c", Sensitivity.NETWORK).spec()));
     }
 
     @Test
     void confirmWritesAsksOnlyForSideEffects() {
         var p = ApprovalPolicy.confirmWrites();
-        assertEquals(ApprovalPolicy.Decision.ALLOW, p.decide(new Counting("q", Sensitivity.READ).spec()));
-        assertEquals(ApprovalPolicy.Decision.ASK, p.decide(new Counting("w", Sensitivity.WRITE).spec()));
-        assertEquals(ApprovalPolicy.Decision.ASK, p.decide(new Counting("n", Sensitivity.NETWORK).spec()),
+        assertEquals(com.jujin.agent.runtime.tool.ToolGate.Decision.ALLOW, p.decide(new Counting("q", Sensitivity.READ).spec()));
+        assertEquals(com.jujin.agent.runtime.tool.ToolGate.Decision.ASK, p.decide(new Counting("w", Sensitivity.WRITE).spec()));
+        assertEquals(com.jujin.agent.runtime.tool.ToolGate.Decision.ASK, p.decide(new Counting("n", Sensitivity.NETWORK).spec()),
             "外发请求也要问 —— 发出去收不回");
     }
 
     @Test
     void readOnlyDeniesSideEffects() {
         var p = ApprovalPolicy.readOnly();
-        assertEquals(ApprovalPolicy.Decision.ALLOW, p.decide(new Counting("q", Sensitivity.READ).spec()));
-        assertEquals(ApprovalPolicy.Decision.DENY, p.decide(new Counting("w", Sensitivity.WRITE).spec()));
+        assertEquals(com.jujin.agent.runtime.tool.ToolGate.Decision.ALLOW, p.decide(new Counting("q", Sensitivity.READ).spec()));
+        assertEquals(com.jujin.agent.runtime.tool.ToolGate.Decision.DENY, p.decide(new Counting("w", Sensitivity.WRITE).spec()));
     }
 
     // ── 无人值守（定时任务）────────────────────────────────
@@ -132,17 +131,17 @@ class ApprovalTest {
     void unattendedAllowsReadAndNetworkDeniesWrite() {
         var p = ApprovalPolicy.unattended(java.util.Set.of("save_report"));
 
-        assertEquals(ApprovalPolicy.Decision.ALLOW,
+        assertEquals(com.jujin.agent.runtime.tool.ToolGate.Decision.ALLOW,
             p.decide(new Counting("get_quote", Sensitivity.READ).spec()));
-        assertEquals(ApprovalPolicy.Decision.ALLOW,
+        assertEquals(com.jujin.agent.runtime.tool.ToolGate.Decision.ALLOW,
             p.decide(new Counting("web_search", Sensitivity.NETWORK).spec()),
             "定时跑「每天的新闻面」必须能联网");
-        assertEquals(ApprovalPolicy.Decision.DENY,
+        assertEquals(com.jujin.agent.runtime.tool.ToolGate.Decision.DENY,
             p.decide(new Counting("add_to_watchlist", Sensitivity.WRITE).spec()));
-        assertEquals(ApprovalPolicy.Decision.DENY,
+        assertEquals(com.jujin.agent.runtime.tool.ToolGate.Decision.DENY,
             p.decide(new Counting("schedule_create", Sensitivity.WRITE).spec()),
             "不得在无人监督时给自己加定时任务（自我放大回路）");
-        assertEquals(ApprovalPolicy.Decision.ALLOW,
+        assertEquals(com.jujin.agent.runtime.tool.ToolGate.Decision.ALLOW,
             p.decide(new Counting("save_report", Sensitivity.WRITE).spec()),
             "定时任务的产物要落库，这是白名单存在的理由");
     }
@@ -161,7 +160,7 @@ class ApprovalTest {
                 new Counting("r", Sensitivity.READ).spec(),
                 new Counting("w", Sensitivity.WRITE).spec(),
                 new Counting("n", Sensitivity.NETWORK).spec())) {
-            assertNotEquals(ApprovalPolicy.Decision.ASK, p.decide(spec),
+            assertNotEquals(com.jujin.agent.runtime.tool.ToolGate.Decision.ASK, p.decide(spec),
                 "无人值守不能出现 ASK：" + spec.name());
         }
     }
@@ -169,14 +168,14 @@ class ApprovalTest {
     @Test
     void perToolConfirmOverridesLevel() {
         var p = ApprovalPolicy.permissive().requireConfirmFor("get_quote");
-        assertEquals(ApprovalPolicy.Decision.ASK, p.decide(new Counting("get_quote", Sensitivity.READ).spec()),
+        assertEquals(com.jujin.agent.runtime.tool.ToolGate.Decision.ASK, p.decide(new Counting("get_quote", Sensitivity.READ).spec()),
             "按名字收紧，即使它是只读的");
-        assertEquals(ApprovalPolicy.Decision.ALLOW, p.decide(new Counting("other", Sensitivity.READ).spec()));
+        assertEquals(com.jujin.agent.runtime.tool.ToolGate.Decision.ALLOW, p.decide(new Counting("other", Sensitivity.READ).spec()));
     }
 
     @Test
     void nullSpecIsDenied() {
-        assertEquals(ApprovalPolicy.Decision.DENY, ApprovalPolicy.permissive().decide((ToolSpec) null));
+        assertEquals(com.jujin.agent.runtime.tool.ToolGate.Decision.DENY, ApprovalPolicy.permissive().decide((ToolSpec) null));
     }
 
     // ── 闸门行为：不执行 ────────────────────────────────────

@@ -215,10 +215,10 @@ public final class SessionHandlers {
      * 持久化授权会让"我什么时候允许过它写盘"变成查不清的问题。
      */
     public static final class Approvals implements RouteHandler {
-        private final com.jujin.agent.harness.approval.ApprovalGrants grants;
+        private final com.jujin.agent.effects.ApprovalGrants grants;
 
         @Inject
-        public Approvals(com.jujin.agent.harness.approval.ApprovalGrants grants) {
+        public Approvals(com.jujin.agent.effects.ApprovalGrants grants) {
             this.grants = grants;
         }
 

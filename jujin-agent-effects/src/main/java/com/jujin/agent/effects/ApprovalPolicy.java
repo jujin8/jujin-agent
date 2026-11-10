@@ -1,9 +1,11 @@
-package com.jujin.agent.runtime.tool;
+package com.jujin.agent.effects;
 
 import java.util.Map;
 import java.util.Set;
 import com.jujin.agent.runtime.core.Sensitivity;
 import com.jujin.agent.runtime.core.ToolSpec;
+import com.jujin.agent.runtime.tool.Tool;
+import com.jujin.agent.runtime.tool.ToolGate;
 
 /**
  * 审批策略 —— 决定一个工具调用是**直接放行**、**先问用户**、还是**拒绝**。
@@ -19,17 +21,7 @@ import com.jujin.agent.runtime.core.ToolSpec;
  * <p><b>为什么按 sensitivity 而不是按工具名</b>：按名字列白名单，每加一个工具就要改策略表
  * （漏改就是漏洞）。按副作用等级判，新工具只要声明正确就自动获得合适的策略。
  */
-public class ApprovalPolicy {
-
-    /** 决定。 */
-    public enum Decision {
-        /** 直接执行。 */
-        ALLOW,
-        /** 需要用户明确同意后才执行。 */
-        ASK,
-        /** 直接拒绝（连问都不问）。 */
-        DENY
-    }
+public class ApprovalPolicy implements com.jujin.agent.runtime.tool.ToolGate {
 
     /** 全放行（本地单用户默认）。 */
     private static final ApprovalPolicy PERMISSIVE = new ApprovalPolicy(
@@ -86,8 +78,8 @@ public class ApprovalPolicy {
         return new ApprovalPolicy(Set.of(Sensitivity.WRITE), Set.of(),
             Set.of(Sensitivity.READ, Sensitivity.NETWORK)) {
             @Override public Decision decide(ToolSpec spec) {
-                if (spec == null) return Decision.DENY;
-                if (allowed.contains(spec.name())) return Decision.ALLOW;
+                if (spec == null) return ToolGate.Decision.DENY;
+                if (allowed.contains(spec.name())) return ToolGate.Decision.ALLOW;
                 return super.decide(spec);
             }
         };
@@ -123,8 +115,8 @@ public class ApprovalPolicy {
         var b = base == null ? PERMISSIVE : base;
         return new ApprovalPolicy(Set.of(), Set.of(), Set.of()) {
             @Override public Decision decide(ToolSpec spec) {
-                if (spec == null) return Decision.DENY;
-                if (grantCheck != null && grantCheck.test(spec.name())) return Decision.ALLOW;
+                if (spec == null) return ToolGate.Decision.DENY;
+                if (grantCheck != null && grantCheck.test(spec.name())) return ToolGate.Decision.ALLOW;
                 return b.decide(spec);
             }
         };
@@ -136,13 +128,13 @@ public class ApprovalPolicy {
      * <p>顺序即优先级：**DENY > ALLOW > ASK**。
      */
     public Decision decide(ToolSpec spec) {
-        if (spec == null) return Decision.DENY;
-        if (confirmByName.contains(spec.name())) return Decision.ASK;
+        if (spec == null) return ToolGate.Decision.DENY;
+        if (confirmByName.contains(spec.name())) return ToolGate.Decision.ASK;
         var level = spec.sensitivity();
-        if (denied.contains(level)) return Decision.DENY;
-        if (allowedByName.contains(level.name())) return Decision.ALLOW;
-        if (ask.contains(level)) return Decision.ASK;
-        return Decision.ALLOW;
+        if (denied.contains(level)) return ToolGate.Decision.DENY;
+        if (allowedByName.contains(level.name())) return ToolGate.Decision.ALLOW;
+        if (ask.contains(level)) return ToolGate.Decision.ASK;
+        return ToolGate.Decision.ALLOW;
     }
 
     public Decision decide(Tool ability) {

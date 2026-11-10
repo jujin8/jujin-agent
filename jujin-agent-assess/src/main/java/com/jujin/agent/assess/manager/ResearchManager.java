@@ -64,8 +64,8 @@ public final class ResearchManager {
      * 所以行为不变；但**将来谁把它标成 WRITE，会被拒绝而不是静默执行** ——
      * 这正是这条路径此前完全绕过审批所缺的那道闸。
      */
-    static final com.jujin.agent.runtime.tool.ApprovalPolicy TOOL_APPROVAL =
-        com.jujin.agent.runtime.tool.ApprovalPolicy.unattended(java.util.Set.of());
+    static final com.jujin.agent.effects.ApprovalPolicy TOOL_APPROVAL =
+        com.jujin.agent.effects.ApprovalPolicy.unattended(java.util.Set.of());
 
     /** manager 节点的进度百分比，与图定义（stock-diagnosis.json 的 meta.progress）同值。 */
     static final int MANAGER_PROGRESS = 54;

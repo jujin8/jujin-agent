@@ -81,6 +81,7 @@
         <!-- runtime 只依赖 freeway-commons，排在 data 之后、quant/assess 之前：
              它是 agent 与 harness 之间的契约层，不得反向依赖领域模块 -->
         <module>jujin-agent-runtime</module>
+        <module>jujin-agent-effects</module>
         <module>jujin-agent-quant</module>
         <module>jujin-agent-assess</module>
         <module>jujin-agent-abilities</module>

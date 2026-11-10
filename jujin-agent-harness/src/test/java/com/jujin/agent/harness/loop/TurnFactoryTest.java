@@ -4,9 +4,9 @@ import com.jujin.agent.storage.AccountContext;
 import com.jujin.agent.session.SessionStore;
 import com.jujin.agent.harness.ability.AbilityCatalog;
 import com.jujin.agent.harness.loop.TurnExecution;
-import com.jujin.agent.harness.approval.ApprovalGrants;
+import com.jujin.agent.effects.ApprovalGrants;
 import com.jujin.agent.harness.session.SessionHub;
-import com.jujin.agent.runtime.tool.ApprovalPolicy;
+import com.jujin.agent.effects.ApprovalPolicy;
 import com.jujin.agent.runtime.core.Sensitivity;
 import com.jujin.agent.runtime.core.ToolSpec;
 import org.junit.jupiter.api.Test;
@@ -45,7 +45,7 @@ class TurnFactoryTest {
     void withoutHitlWritesAreAllowed(@TempDir Path dir) {
         var store = new SessionStore(dir);
         var factory = factory(store, new ApprovalGrants());
-        assertEquals(ApprovalPolicy.Decision.ALLOW,
+        assertEquals(com.jujin.agent.runtime.tool.ToolGate.Decision.ALLOW,
             factory.policyFor(SID, false).decide(writeTool("save_report")));
     }
 
@@ -56,14 +56,14 @@ class TurnFactoryTest {
         var grants = new ApprovalGrants();
         var factory = factory(store, grants);
 
-        assertEquals(ApprovalPolicy.Decision.ASK,
+        assertEquals(com.jujin.agent.runtime.tool.ToolGate.Decision.ASK,
             factory.policyFor(SID, true).decide(writeTool("save_report")));
 
         grants.grant(SID, "save_report");
-        assertEquals(ApprovalPolicy.Decision.ALLOW,
+        assertEquals(com.jujin.agent.runtime.tool.ToolGate.Decision.ALLOW,
             factory.policyFor(SID, true).decide(writeTool("save_report")),
             "会话内已授权的工具不该再问");
-        assertEquals(ApprovalPolicy.Decision.ASK,
+        assertEquals(com.jujin.agent.runtime.tool.ToolGate.Decision.ASK,
             factory.policyFor(SID, true).decide(writeTool("add_to_watchlist")),
             "授权是按工具粒度的，不影响其它写工具");
     }

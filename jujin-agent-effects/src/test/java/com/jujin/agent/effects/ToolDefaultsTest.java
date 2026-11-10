@@ -1,4 +1,4 @@
-package com.jujin.agent.runtime;
+package com.jujin.agent.effects;
 
 import org.junit.jupiter.api.Test;
 
@@ -7,7 +7,6 @@ import java.util.Map;
 import static org.junit.jupiter.api.Assertions.*;
 import com.jujin.agent.runtime.tool.Tool;
 import com.jujin.agent.runtime.core.Sensitivity;
-import com.jujin.agent.runtime.tool.ApprovalPolicy;
 
 /**
  * 工具的**默认值必须 fail-closed**。
@@ -39,7 +38,7 @@ class ToolDefaultsTest {
 
     @Test
     void undeclaredToolIsNotAllowedUnderUnattended() {
-        assertEquals(ApprovalPolicy.Decision.DENY,
+        assertEquals(com.jujin.agent.runtime.tool.ToolGate.Decision.DENY,
             ApprovalPolicy.unattended(java.util.Set.of()).decide(new Bare().spec()),
             "无人值守下没人能回答审批，未声明成只读的工具必须被拒绝");
     }
@@ -56,7 +55,7 @@ class ToolDefaultsTest {
             }
             @Override public String invoke(Map<String, Object> args) { return "ok"; }
         };
-        assertEquals(ApprovalPolicy.Decision.ALLOW,
+        assertEquals(com.jujin.agent.runtime.tool.ToolGate.Decision.ALLOW,
             ApprovalPolicy.unattended(java.util.Set.of()).decide(read.spec()));
     }
 }

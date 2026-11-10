@@ -3,7 +3,7 @@ package com.jujin.agent.assess.manager;
 import com.jujin.agent.assess.llm.LlmClient;
 
 import com.jujin.agent.storage.Market;
-import com.jujin.agent.runtime.tool.ApprovalPolicy;
+import com.jujin.agent.effects.ApprovalPolicy;
 import com.jujin.agent.runtime.core.Sensitivity;
 import com.jujin.agent.runtime.tool.Tool;
 import com.jujin.agent.runtime.core.ToolSpec;
@@ -82,7 +82,7 @@ class ResearchManagerLoopTest {
     @Test
     void unattendedPolicyAllowsAllCurrentTools() {
         for (var spec : specs()) {
-            assertEquals(ApprovalPolicy.Decision.ALLOW, ResearchManager.TOOL_APPROVAL.decide(spec),
+            assertEquals(com.jujin.agent.runtime.tool.ToolGate.Decision.ALLOW, ResearchManager.TOOL_APPROVAL.decide(spec),
                 "工具 " + spec.name() + " 不该被拦 —— 策略配错会让 manager 直接跑不动");
         }
     }
@@ -103,7 +103,7 @@ class ResearchManagerLoopTest {
             @Override public String invoke(Map<String, Object> args) { return ""; }
         };
 
-        assertEquals(ApprovalPolicy.Decision.DENY, ResearchManager.TOOL_APPROVAL.decide(write),
+        assertEquals(com.jujin.agent.runtime.tool.ToolGate.Decision.DENY, ResearchManager.TOOL_APPROVAL.decide(write),
             "无人值守不能 ASK —— 没人回答，ASK 会把节点永远挂住");
     }
 

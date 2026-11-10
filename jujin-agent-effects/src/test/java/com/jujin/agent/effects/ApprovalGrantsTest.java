@@ -1,7 +1,7 @@
-package com.jujin.agent.harness.approval;
+package com.jujin.agent.effects;
 
 import com.jujin.agent.runtime.tool.Tool;
-import com.jujin.agent.runtime.tool.ApprovalPolicy;
+import com.jujin.agent.effects.ApprovalPolicy;
 import com.jujin.agent.runtime.core.Sensitivity;
 import com.jujin.agent.runtime.core.ToolSpec;
 import org.junit.jupiter.api.Test;
@@ -35,10 +35,10 @@ class ApprovalGrantsTest {
         var policy = ApprovalPolicy.withGrants(ApprovalPolicy.confirmWrites(),
             name -> grants.isGranted("s1", name));
 
-        assertEquals(ApprovalPolicy.Decision.ASK, policy.decide(writeTool().spec()));
+        assertEquals(com.jujin.agent.runtime.tool.ToolGate.Decision.ASK, policy.decide(writeTool().spec()));
 
         grants.grant("s1", "save_report");
-        assertEquals(ApprovalPolicy.Decision.ALLOW, policy.decide(writeTool().spec()));
+        assertEquals(com.jujin.agent.runtime.tool.ToolGate.Decision.ALLOW, policy.decide(writeTool().spec()));
     }
 
     /** **作用域必须是会话** —— 换个会话又要问。 */
@@ -52,7 +52,7 @@ class ApprovalGrantsTest {
 
         var policyS2 = ApprovalPolicy.withGrants(ApprovalPolicy.confirmWrites(),
             name -> grants.isGranted("s2", name));
-        assertEquals(ApprovalPolicy.Decision.ASK, policyS2.decide(writeTool().spec()));
+        assertEquals(com.jujin.agent.runtime.tool.ToolGate.Decision.ASK, policyS2.decide(writeTool().spec()));
     }
 
     @Test
@@ -77,7 +77,7 @@ class ApprovalGrantsTest {
         var grants = new ApprovalGrants();
         var policy = ApprovalPolicy.withGrants(ApprovalPolicy.confirmWrites(),
             name -> grants.isGranted("s1", name));
-        assertEquals(ApprovalPolicy.Decision.DENY, policy.decide((ToolSpec) null));
+        assertEquals(com.jujin.agent.runtime.tool.ToolGate.Decision.DENY, policy.decide((ToolSpec) null));
     }
 
     @Test

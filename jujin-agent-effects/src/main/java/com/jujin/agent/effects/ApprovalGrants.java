@@ -1,4 +1,4 @@
-package com.jujin.agent.harness.approval;
+package com.jujin.agent.effects;
 
 import java.util.List;
 import java.util.Map;

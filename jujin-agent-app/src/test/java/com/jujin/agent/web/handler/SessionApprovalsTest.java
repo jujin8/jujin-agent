@@ -1,6 +1,6 @@
 package com.jujin.agent.web.handler;
 
-import com.jujin.agent.harness.approval.ApprovalGrants;
+import com.jujin.agent.effects.ApprovalGrants;
 import com.jujin.agent.web.support.ApiException;
 import com.jujin.freeway.http.HttpContext;
 import org.junit.jupiter.api.Test;

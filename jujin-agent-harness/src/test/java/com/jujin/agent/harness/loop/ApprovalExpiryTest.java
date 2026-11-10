@@ -4,7 +4,7 @@ import com.jujin.agent.storage.AccountContext;
 import com.jujin.agent.session.SessionStore;
 import com.jujin.agent.harness.ability.AbilityCatalog;
 import com.jujin.agent.harness.loop.TurnExecution;
-import com.jujin.agent.harness.approval.ApprovalGrants;
+import com.jujin.agent.effects.ApprovalGrants;
 import com.jujin.agent.harness.session.SessionHub;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;

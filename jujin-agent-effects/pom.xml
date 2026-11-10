@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+
+    <parent>
+        <groupId>com.jujin8.freeway</groupId>
+        <artifactId>jujin-agent</artifactId>
+        <version>0.1.12</version>
+    </parent>
+
+    <artifactId>jujin-agent-effects</artifactId>
+    <name>jujin-agent :: Effects</name>
+    <description>效果层的策略与批准：审批策略（ApprovalPolicy）、一次性授权（ApprovalGrants）。内核只认 ToolGate 端口</description>
+
+    <dependencies>
+        <!-- 只依赖内核：效果层是"谁来批/批了记在哪"，用的是内核的 ToolSpec/Sensitivity 词汇 -->
+        <dependency><groupId>com.jujin8.freeway</groupId><artifactId>jujin-agent-runtime</artifactId>
+            <version>${project.version}</version></dependency>
+
+
+        <dependency><groupId>org.junit.jupiter</groupId><artifactId>junit-jupiter</artifactId><scope>test</scope></dependency>
+    </dependencies>
+</project>

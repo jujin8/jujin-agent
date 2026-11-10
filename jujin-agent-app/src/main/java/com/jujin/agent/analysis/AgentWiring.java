@@ -31,7 +31,7 @@ final class AgentWiring {
             return new com.jujin.agent.harness.loop.TurnExecution(
                 c.get(com.jujin.agent.harness.ability.AbilityCatalog.class), model,
                 // 本地单用户默认全放行；接定时任务/脚本时改 readOnly() 或 confirmWrites()
-                com.jujin.agent.runtime.tool.ApprovalPolicy.permissive(),
+                com.jujin.agent.effects.ApprovalPolicy.permissive(),
                 true, budget, reserve, toolTimeout);
         });
     }

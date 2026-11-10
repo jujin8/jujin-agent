@@ -79,7 +79,7 @@ public final class ScheduleRunner implements AutoCloseable {
         // 那个单例是交互式对话在用的 permissive()，复用它会让人不在场时
         // 也能新建定时任务、改自选、改画像。
         this.agentTurn = agentTurn.withApprovals(
-            com.jujin.agent.runtime.tool.ApprovalPolicy.unattended(UNATTENDED_WRITE_TOOLS));
+            com.jujin.agent.effects.ApprovalPolicy.unattended(UNATTENDED_WRITE_TOOLS));
         this.turns = turns;
         this.preCondition = preCondition;
     }

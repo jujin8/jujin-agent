@@ -8,7 +8,7 @@ import java.util.List;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
-import com.jujin.agent.runtime.tool.ApprovalPolicy;
+import com.jujin.agent.runtime.tool.ToolGate;
 import com.jujin.agent.runtime.core.AgentEvent;
 import com.jujin.agent.runtime.context.ContextPolicy;
 import com.jujin.agent.runtime.tool.ToolPolicy;
@@ -50,7 +50,7 @@ import com.jujin.agent.runtime.context.ContextCompressor;
 public final class AgentLoop {
 
     /** 审批策略（默认全放行；本地单用户场景）。 */
-    private final ApprovalPolicy approvals;
+    private final ToolGate approvals;
 
     private static final Logger LOG = LoggerFactory.getLogger(AgentLoop.class);
 
@@ -89,32 +89,32 @@ public final class AgentLoop {
     }
 
     /** 带审批策略：ASK 的工具不执行，把"需用户确认"回灌给模型。 */
-    public AgentLoop(ApprovalPolicy approvals) {
+    public AgentLoop(ToolGate approvals) {
         this(DEFAULT_MAX_TURNS, DEFAULT_MAX_TOOL_CALLS_PER_TURN, e -> { }, approvals);
     }
 
     public AgentLoop(int maxTurns, int maxToolCallsPerTurn, Consumer<AgentEvent> sink) {
-        this(maxTurns, maxToolCallsPerTurn, sink, ApprovalPolicy.permissive());
+        this(maxTurns, maxToolCallsPerTurn, sink, ToolGate.permissive());
     }
 
     public AgentLoop(int maxTurns, int maxToolCallsPerTurn, Consumer<AgentEvent> sink,
-                     ApprovalPolicy approvals) {
+                     ToolGate approvals) {
         this(maxTurns, maxToolCallsPerTurn, sink, approvals, ContextPolicy.DEFAULT);
     }
 
     public AgentLoop(int maxTurns, int maxToolCallsPerTurn, Consumer<AgentEvent> sink,
-                     ApprovalPolicy approvals, ContextPolicy contextPolicy) {
+                     ToolGate approvals, ContextPolicy contextPolicy) {
         this(maxTurns, maxToolCallsPerTurn, sink, approvals, contextPolicy, ToolPolicy.DEFAULT);
     }
 
     public AgentLoop(int maxTurns, int maxToolCallsPerTurn, Consumer<AgentEvent> sink,
-                     ApprovalPolicy approvals, ContextPolicy contextPolicy, ToolPolicy toolPolicy) {
+                     ToolGate approvals, ContextPolicy contextPolicy, ToolPolicy toolPolicy) {
         if (maxTurns < 1) throw new IllegalArgumentException("maxTurns 必须 ≥ 1");
         if (maxToolCallsPerTurn < 1) throw new IllegalArgumentException("maxToolCallsPerTurn 必须 ≥ 1");
         this.maxTurns = maxTurns;
         this.maxToolCallsPerTurn = maxToolCallsPerTurn;
         this.sink = sink == null ? e -> { } : sink;
-        this.approvals = approvals == null ? ApprovalPolicy.permissive() : approvals;
+        this.approvals = approvals == null ? ToolGate.permissive() : approvals;
         this.contextPolicy = contextPolicy == null ? ContextPolicy.DEFAULT : contextPolicy;
         this.toolPolicy = toolPolicy == null ? ToolPolicy.DEFAULT : toolPolicy;
     }
@@ -140,7 +140,7 @@ public final class AgentLoop {
          *
          * <p>不做文案匹配（`transcript` 里找"需用户确认"这类判断）——
          * 文案一改就静默失效，而失效的表现是"该等的没等"，用户下一轮答复接不上。
-         * 用计数是因为它是**决策事实**，由 {@link ApprovalPolicy} 给出。
+         * 用计数是因为它是**决策事实**，由 {@link ToolGate} 给出。
          */
         public boolean awaitingApproval() {
             return approvalsRequested > 0;
@@ -369,14 +369,14 @@ public final class AgentLoop {
                     // 让模型自助纠正，而不是回"权限不足" —— 后者会把它导向错的修法。
                     var tool = registry.get(call.name());
                     var decision = tool == null
-                        ? ApprovalPolicy.Decision.ALLOW
+                        ? ToolGate.Decision.ALLOW
                         : approvals.decide(tool);
-                    if (decision == ApprovalPolicy.Decision.DENY) {
+                    if (decision == ToolGate.Decision.DENY) {
                         ok = false;
                         error = "策略拒绝：" + call.name() + "（副作用等级 "
                             + (tool == null ? "未知" : tool.sensitivity()) + "）";
                         result = error + " —— 该操作在当前策略下不被允许，请换只读方式或告知用户";
-                    } else if (decision == ApprovalPolicy.Decision.ASK) {
+                    } else if (decision == ToolGate.Decision.ASK) {
                         ok = false;
                         approvalsRequested++;
                         approvalsAsked.add(call.name());

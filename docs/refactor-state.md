@@ -9,7 +9,7 @@
 
 | 项 | 值 |
 |---|---|
-| 模块数 | 14（`runtime / storage / indicators / session / content / ledger / account / market / quant / assess / abilities / harness / app / cli`） |
+| 模块数 | 15（`runtime / effects / storage / indicators / session / content / ledger / account / market / quant / assess / abilities / harness / app / cli`） |
 | 测试 | **1341 个，`mvn -o -DskipFrontend=true verify` BUILD SUCCESS**（六道构建护栏 + 上下文压缩离线评测 + 启动守卫） |
 | 架构断言 | `scripts/check-retired.sh`（退场符号 + 模块依赖方向）、`scripts/check-deps.sh`（pom 声明 ↔ 实际引用）、`scripts/check-packages.sh`（quant 包依赖 DAG + 端口化债务**零容忍**）、`scripts/check-cycles.sh`（包级互相 import）、`scripts/check-unused-deps.sh`（外部依赖声明了却不用）、`check-packages` ⑦（长活的唯一落点：`full(` 只许在 RunService、abilities 不得裸建线程）——都绑在 `verify`；**各自的误报边界见下文「五道守卫」** |
 | 端口化债务 | **0** —— `abilities` / `app` 主源码对 `storage.db` 表级实现的 import 为 0；基线文件 `scripts/port-debt.txt` 为空，守卫**零容忍**（不是"只减不增"）。里程碑见「M1」 |
@@ -219,6 +219,33 @@ if (store instanceof FileRunStore files) { files.sweepInterrupted(); }   // ❌
 
 **唯一例外（写死在守卫里）**：`AccountDatabases`（按账户开库的句柄）与 `WriteGate`（写闸）
 是存储基础设施，不是表级实现 —— 住在 app 的私有 store 必须用它们开自己的库，不算债务。
+
+### S2：`effects` 抽出 —— 内核只认"批不批"，不认识"怎么批"（2026-11-11）
+
+目标结构里 S2 原本写的是"把 `runtime.tool` 整包搬到 `effects`"。**开工第一步就发现那样会成模块环**：
+
+- `AgentLoop`（内核）要调工具 → 需要 `Tool`/`ToolRegistry`；
+- 而 `effects` 要用 `ToolSpec`/`Sensitivity`（在 `runtime.core`）；
+- 两边互相需要 = **Maven 直接拒建**。
+
+**改成端口倒转**，这也是更正确的方向（内核定义端口、效果层提供实现）：
+
+| 位置 | 内容 |
+|---|---|
+| `runtime.tool.ToolGate`（新端口） | `Decision decide(ToolSpec)` + 三值 `ALLOW/ASK/DENY` + `permissive()` 默认实现 + `decide(Tool)` 便捷重载 |
+| `runtime.loop.AgentLoop` | 字段类型 `ApprovalPolicy` → `ToolGate`，默认 `ToolGate.permissive()` |
+| `jujin-agent-effects`（新模块） | `ApprovalPolicy implements ToolGate`（permissive/readOnly/confirmWrites/unattended 四档）、`ApprovalGrants`（从 `harness.approval` 迁入） |
+
+**收益**：内核不再认识"按敏感度分级 + 名字白名单"这套规则——它只问一个问题。
+以后加"按账户授权""审批卡片超时"这类策略，改的是 `effects`，内核一行不动。
+
+**断言 ⑧**：`runtime` 不得依赖 `effects`。反向验证了**两种写法**——`import` 与
+**只用全限定名**都会红（后者是这类断言的经典漏网，本项目在 harness 上踩过）。
+
+**顺手清掉两处死依赖**（都是 `check-unused-deps` 抓到的）：`effects` 声明了用不到的
+freeway-ioc/commons/slf4j，`abilities` 声明了 `effects` 却只在 javadoc 里提过名字。
+
+**依赖矩阵变化**：`effects → runtime`；`assess`/`harness`/`app` 新增 `→ effects`；`runtime` 仍然零内部依赖。
 
 ### M2：`runs` 落地 —— 长活不再住在一轮里（2026-11-11）
 

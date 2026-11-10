@@ -82,8 +82,8 @@ final class CapabilityWiring {
         // 异步一轮（提交即返回；进度走事件流）与 会话级授权
         b.bind(com.jujin.agent.harness.loop.AsyncTurns.class)
             .to(com.jujin.agent.harness.loop.AsyncTurns.class);
-        b.bind(com.jujin.agent.harness.approval.ApprovalGrants.class)
-            .to(com.jujin.agent.harness.approval.ApprovalGrants.class);
+        b.bind(com.jujin.agent.effects.ApprovalGrants.class)
+            .to(com.jujin.agent.effects.ApprovalGrants.class);
         // 能力层：能力目录（能力 → 工具）。新增能力只需实现 Ability 并注册为 Bean。
         b.bind(com.jujin.agent.harness.ability.AbilityCatalog.class)
             .to(com.jujin.agent.harness.ability.AbilityCatalog.class);

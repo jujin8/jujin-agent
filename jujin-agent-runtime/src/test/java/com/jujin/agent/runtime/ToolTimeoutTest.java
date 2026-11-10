@@ -15,7 +15,7 @@ import com.jujin.agent.runtime.tool.Tool;
 import com.jujin.agent.runtime.core.ToolSpec;
 import com.jujin.agent.runtime.core.AgentModel;
 import com.jujin.agent.runtime.tool.ToolRegistry;
-import com.jujin.agent.runtime.tool.ApprovalPolicy;
+import com.jujin.agent.runtime.tool.ToolGate;
 import com.jujin.agent.runtime.context.ContextPolicy;
 import com.jujin.agent.runtime.core.StopReason;
 import com.jujin.agent.runtime.tool.ToolPolicy;
@@ -70,7 +70,7 @@ class ToolTimeoutTest {
         var seen = new ArrayList<AgentEvent>();
 
         long t0 = System.currentTimeMillis();
-        var outcome = new AgentLoop(5, 5, seen::add, ApprovalPolicy.permissive(),
+        var outcome = new AgentLoop(5, 5, seen::add, ToolGate.permissive(),
             ContextPolicy.DEFAULT, new ToolPolicy(150)).run(model, reg, List.of(), "查");
         long elapsed = System.currentTimeMillis() - t0;
 
@@ -95,7 +95,7 @@ class ToolTimeoutTest {
         }));
         var model = new ScriptedModel().then(AgentTurn.calls(AgentTurn.call("c1", "hang", Map.of())));
 
-        var outcome = new AgentLoop(3, 3, e -> { }, ApprovalPolicy.permissive(),
+        var outcome = new AgentLoop(3, 3, e -> { }, ToolGate.permissive(),
             ContextPolicy.DEFAULT, new ToolPolicy(100)).run(model, reg, List.of(), "查");
 
         // 回灌给模型的**工具结果**（不是事件里的短错误）必须带"下一步怎么办"
@@ -115,7 +115,7 @@ class ToolTimeoutTest {
             .then(AgentTurn.calls(AgentTurn.call("c1", "ok", Map.of())))
             .then(AgentTurn.finalText("好"));
 
-        var outcome = new AgentLoop(5, 5, e -> { }, ApprovalPolicy.permissive(),
+        var outcome = new AgentLoop(5, 5, e -> { }, ToolGate.permissive(),
             ContextPolicy.DEFAULT, new ToolPolicy(120_000)).run(model, reg, List.of(), "查");
 
         assertEquals(StopReason.MODEL_DONE, outcome.stop());
@@ -130,7 +130,7 @@ class ToolTimeoutTest {
             .then(AgentTurn.calls(AgentTurn.call("c1", "boom", Map.of())))
             .then(AgentTurn.finalText("换个办法"));
 
-        var outcome = new AgentLoop(5, 5, e -> { }, ApprovalPolicy.permissive(),
+        var outcome = new AgentLoop(5, 5, e -> { }, ToolGate.permissive(),
             ContextPolicy.DEFAULT, new ToolPolicy(1_000)).run(model, reg, List.of(), "查");
 
         assertEquals(StopReason.MODEL_DONE, outcome.stop());
@@ -145,7 +145,7 @@ class ToolTimeoutTest {
             .then(AgentTurn.calls(AgentTurn.call("c1", "ok", Map.of())))
             .then(AgentTurn.finalText("好"));
 
-        var outcome = new AgentLoop(5, 5, e -> { }, ApprovalPolicy.permissive(),
+        var outcome = new AgentLoop(5, 5, e -> { }, ToolGate.permissive(),
             ContextPolicy.DEFAULT, ToolPolicy.UNBOUNDED).run(model, reg, List.of(), "查");
 
         assertEquals(StopReason.MODEL_DONE, outcome.stop());

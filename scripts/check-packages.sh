@@ -145,6 +145,19 @@ check_face "jujin-agent-storage/src/main/java/com/jujin/agent/storage/model" "st
 check_face "jujin-agent-market/src/main/java/com/jujin/agent/market/spi" "market.spi" \
     'import com\.jujin\.agent\.(storage\.db|market\.(adapter|client|collect|derive|service|store|wiring)\.)'
 
+# ── ⑧ 内核不得认识效果层的实现（2026-11-11）────────────────────
+# `AgentLoop` 只该问"这次调用批不批"（ToolGate 端口），不该知道"按敏感度分级 + 名字白名单"
+# 这套策略——那是 effects 的事。反过来依赖会成**模块环**：effects 要用 runtime 的 ToolSpec/Sensitivity。
+# 反向验证过：在 runtime 里 import effects → 立刻红。
+# 同时认 import 与**全限定名**：只用 FQN 不 import 是这类断言的经典漏网（本项目在 harness 上踩过）
+kernel_leaks=$(grep -rn --include='*.java' -E 'import com\.jujin\.agent\.effects\.|\bcom\.jujin\.agent\.effects\.[A-Z]' \
+    jujin-agent-runtime/src/main 2>/dev/null | grep -vE ':[0-9]+: *(\*|//)' || true)
+if [ -n "$kernel_leaks" ]; then
+    echo "❌ runtime 不得依赖 effects（内核只认 ToolGate 端口，策略在效果层）:"
+    echo "$kernel_leaks" | sed 's/^/   /'
+    fail=1
+fi
+
 # ── ⑦ 长活的唯一落点（2026-11-11）─────────────────────────────
 # 一轮对话有边界，超过边界的工作必须是 run。两条断言把这件事钉死：
 #

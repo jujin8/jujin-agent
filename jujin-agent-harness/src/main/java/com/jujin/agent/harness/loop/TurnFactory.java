@@ -4,8 +4,8 @@ import com.jujin.agent.storage.AccountContext;
 import com.jujin.agent.session.SessionRecorder;
 import com.jujin.agent.session.SessionStore;
 import com.jujin.agent.harness.loop.TurnExecution;
-import com.jujin.agent.harness.approval.ApprovalGrants;
-import com.jujin.agent.runtime.tool.ApprovalPolicy;
+import com.jujin.agent.effects.ApprovalGrants;
+import com.jujin.agent.effects.ApprovalPolicy;
 import com.jujin.freeway.ioc.annotation.Inject;
 
 import java.util.concurrent.atomic.AtomicReference;
