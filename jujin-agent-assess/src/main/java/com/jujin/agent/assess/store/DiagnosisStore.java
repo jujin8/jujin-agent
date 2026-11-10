@@ -40,12 +40,13 @@ import java.util.*;
  * <p>Reading a specific stock's history {@code → O(n)} where n is that stock's entries.
  * Reading all diagnoses for a style {@code → O(m)} where m is total index entries.
  *
- * <p>Replaces the single-file {@code DiagnosisStore} (V1) and the mixed
- * per-market-per-style approach.
+ * <p>前身是单文件存储和"每市场每风格一个文件"的混装做法，两者都已退役。
+ * 类名里不再带版本号：存储格式的版本走 {@link StoreFormat}（有独立字段），
+ * 类名带 V2 只会在 V1 消失后变成一个没人能回答的问题。
  */
-public final class DiagnosisStoreV2 {
+public final class DiagnosisStore {
 
-    private static final Logger LOG = LoggerFactory.getLogger(DiagnosisStoreV2.class);
+    private static final Logger LOG = LoggerFactory.getLogger(DiagnosisStore.class);
 
     /** 历史条目格式版本 — 记录字段语义变更时递增（见 {@link StoreFormat}）。 */
     public static final int HISTORY_FORMAT_VERSION = 1;
@@ -64,11 +65,11 @@ public final class DiagnosisStoreV2 {
     private final com.jujin.agent.data.db.AttributionStore attribution;
 
     /** 无归因存储的便捷构造（工具/单测）：账本写入被跳过，其余行为不变。 */
-    public DiagnosisStoreV2(Path baseDir) {
+    public DiagnosisStore(Path baseDir) {
         this(baseDir, null);
     }
 
-    public DiagnosisStoreV2(@Inject("homeDir") Path baseDir,
+    public DiagnosisStore(@Inject("homeDir") Path baseDir,
                             @Inject com.jujin.agent.data.db.AttributionStore attribution) {
         this.attribution = attribution;
         this.baseDir = baseDir.resolve("store/diagnosis");

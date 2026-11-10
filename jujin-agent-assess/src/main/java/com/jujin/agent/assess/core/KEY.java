@@ -58,7 +58,7 @@ public final class KEY {
      * 本次诊断属于哪个账户 —— **贯穿每个节点的一等维度**。
      *
      * <p>为什么放进 FlowContext 而不是靠"调用链上碰巧有"：
-     * 归因/账本的写入点在节点内部（{@code NodeAttributionInterceptor}、{@code DiagnosisStoreV2}），
+     * 归因/账本的写入点在节点内部（{@code NodeAttributionInterceptor}、{@code DiagnosisStore}），
      * 那里拿不到 web 层的账户上下文。把身份写进 ctx 是最短的、可校验的一条路
      * （cindy 的做法也是 accountId 贯穿协议，而不是靠目录结构隐式表达）。
      */

@@ -18,7 +18,7 @@ import com.jujin.agent.assess.render.ReportGenerator;
 
 import com.jujin.agent.assess.store.DiagnosisMemory;
 
-import com.jujin.agent.assess.store.DiagnosisStoreV2;
+import com.jujin.agent.assess.store.DiagnosisStore;
 
 import com.jujin.agent.data.Market;
 import com.jujin.agent.data.StoragePaths;
@@ -151,12 +151,12 @@ public final class AnalysisCnDiagnosisHandlers {
     public static final class Diagnose implements RouteHandler {
         private final DiagnosisEngine graph;
         private final GraphSetup graphSetup;
-        private final DiagnosisStoreV2 store;
+        private final DiagnosisStore store;
         private final DiagnosisFreshness freshness;
         private final FinDataStore finDataStore;
         private final com.jujin.agent.data.account.AccountStore accounts;
         public Diagnose(@Inject DiagnosisEngine graph, @Inject GraphSetup graphSetup,
-                        @Inject DiagnosisStoreV2 store,
+                        @Inject DiagnosisStore store,
                         @Inject DiagnosisFreshness freshness,
                         @Inject FinDataStore finDataStore,
                         @Inject com.jujin.agent.data.account.AccountStore accounts) {
@@ -203,11 +203,11 @@ public final class AnalysisCnDiagnosisHandlers {
     public static final class DiagnoseStream implements RouteHandler {
         private final DiagnosisEngine graph;
         private final GraphSetup graphSetup;
-        private final DiagnosisStoreV2 store;
+        private final DiagnosisStore store;
         private final DiagnosisFreshness freshness;
         private final com.jujin.agent.data.account.AccountStore accounts;
         public DiagnoseStream(@Inject DiagnosisEngine graph, @Inject GraphSetup graphSetup,
-                              @Inject DiagnosisStoreV2 store,
+                              @Inject DiagnosisStore store,
                               @Inject DiagnosisFreshness freshness,
                               @Inject com.jujin.agent.data.account.AccountStore accounts) {
             this.graph = graph; this.graphSetup = graphSetup; this.store = store;
@@ -295,9 +295,9 @@ public final class AnalysisCnDiagnosisHandlers {
      * GET /api/analysis/{code}/latest?style=value
      */
     public static final class GetLatestDiagnosis implements RouteHandler {
-        private final DiagnosisStoreV2 diagnosisStore;
+        private final DiagnosisStore diagnosisStore;
 
-        public GetLatestDiagnosis(@Inject DiagnosisStoreV2 diagnosisStore) {
+        public GetLatestDiagnosis(@Inject DiagnosisStore diagnosisStore) {
             this.diagnosisStore = diagnosisStore;
         }
 
@@ -322,9 +322,9 @@ public final class AnalysisCnDiagnosisHandlers {
      * GET /api/analysis/{code}/history?style=value&amp;limit=10
      */
     public static final class GetDiagnosisHistory implements RouteHandler {
-        private final DiagnosisStoreV2 diagnosisStore;
+        private final DiagnosisStore diagnosisStore;
 
-        public GetDiagnosisHistory(@Inject DiagnosisStoreV2 diagnosisStore) {
+        public GetDiagnosisHistory(@Inject DiagnosisStore diagnosisStore) {
             this.diagnosisStore = diagnosisStore;
         }
 
@@ -352,9 +352,9 @@ public final class AnalysisCnDiagnosisHandlers {
      * Body: {"codes": ["600519", "000858"], "style": "value"}
      */
     public static final class BatchDiagnosisStatus implements RouteHandler {
-        private final DiagnosisStoreV2 diagnosisStore;
+        private final DiagnosisStore diagnosisStore;
 
-        public BatchDiagnosisStatus(@Inject DiagnosisStoreV2 diagnosisStore) {
+        public BatchDiagnosisStatus(@Inject DiagnosisStore diagnosisStore) {
             this.diagnosisStore = diagnosisStore;
         }
 

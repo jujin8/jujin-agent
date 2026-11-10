@@ -18,7 +18,7 @@ import static org.junit.jupiter.api.Assertions.*;
 /**
  * 诊断历史/索引 JSONL 头行版本 — 新文件带头行、旧文件无头兼容、加载不受头行影响。
  */
-class DiagnosisStoreV2Test {
+class DiagnosisStoreTest {
 
     private static DiagnosisResult result(String code, String date, String style) {
         return new DiagnosisResult(
@@ -26,13 +26,13 @@ class DiagnosisStoreV2Test {
             "理由", List.of(), "", "", "", "", BigDecimal.valueOf(20), "", "", "", null, "[]", false, "") ;
     }
 
-    private Path historyFile(DiagnosisStoreV2 store, Market market, String code) {
+    private Path historyFile(DiagnosisStore store, Market market, String code) {
         return store.historyFile(market, code);
     }
 
     @Test
     void save_writesMetaHeaderOnce(@TempDir Path dir) throws Exception {
-        var store = new DiagnosisStoreV2(dir);
+        var store = new DiagnosisStore(dir);
         store.save("local", result("600519", "2026-08-20", "value"), Market.CN, "value");
 
         Path hf = historyFile(store, Market.CN, "600519");
@@ -48,7 +48,7 @@ class DiagnosisStoreV2Test {
 
     @Test
     void load_legacyFileWithoutHeader_compatible(@TempDir Path dir) throws Exception {
-        var store = new DiagnosisStoreV2(dir);
+        var store = new DiagnosisStore(dir);
         Path hf = historyFile(store, Market.CN, "600519");
         Files.createDirectories(hf.getParent());
         // 旧格式：无头行
@@ -65,7 +65,7 @@ class DiagnosisStoreV2Test {
 
     @Test
     void load_newFileWithHeader_skipsMeta(@TempDir Path dir) throws Exception {
-        var store = new DiagnosisStoreV2(dir);
+        var store = new DiagnosisStore(dir);
         store.save("local", result("000001", "2026-08-19", "momentum"), Market.CN, "momentum");
         store.save("local", result("000001", "2026-08-20", "momentum"), Market.CN, "momentum");
 

@@ -6,7 +6,7 @@ import com.jujin.agent.assess.llm.LlmClient;
 
 import com.jujin.agent.assess.store.DiagnosisMemory;
 
-import com.jujin.agent.assess.store.DiagnosisStoreV2;
+import com.jujin.agent.assess.store.DiagnosisStore;
 
 import static com.jujin.agent.web.support.ApiSupport.badRequest;
 
@@ -39,8 +39,8 @@ public final class SystemHandlers {
     private SystemHandlers() {}
 
     public static final class Latest implements RouteHandler {
-        private final DiagnosisStoreV2 store;
-        public Latest(@Inject DiagnosisStoreV2 store) { this.store = store; }
+        private final DiagnosisStore store;
+        public Latest(@Inject DiagnosisStore store) { this.store = store; }
         @Override public void handle(HttpContext ctx) throws Exception {
             String date = queryParam(ctx, "date");
             LocalDate d = ApiSupport.dateParam(date, LocalDate.now(), "date");
@@ -69,9 +69,9 @@ public final class SystemHandlers {
     }
 
     public static final class FullHealth implements RouteHandler {
-        private final DiagnosisStoreV2 store;
+        private final DiagnosisStore store;
         private final com.jujin.agent.data.db.NewsCache newsCache;
-        public FullHealth(@Inject DiagnosisStoreV2 store,
+        public FullHealth(@Inject DiagnosisStore store,
                           @Inject com.jujin.agent.data.db.NewsCache newsCache) {
             this.store = store; this.newsCache = newsCache;
         }

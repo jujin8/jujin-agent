@@ -1556,14 +1556,14 @@ Java 类路径下没问题（最终 shade 成一个 jar），但代价是"按包
 
 | 子包 | 内容 |
 |---|---|
-| `assess.store` | `DiagnosisStoreV2`、`DiagnosisMemory`、`MemoryFileIO`、`NodeDetailCache`、`AnalystCache` |
+| `assess.store` | `DiagnosisStore`、`DiagnosisMemory`、`MemoryFileIO`、`NodeDetailCache`、`AnalystCache` |
 | `assess.llm` | `LlmClient`（端口）、`LlmClientDefault`（实现） |
 | `assess.render` | `ReportGenerator`、`DiagnosisPrompts` |
 | `assess.contract` | `PipelineContract`（并入已有的 16 个输入/输出 record） |
 
 **三条纪律**（上一轮两次回退的原因，这次逐条绕开）：
 
-1. **测试与类一起 `git mv`**：`DiagnosisStoreV2Test`、`ReportGeneratorTest`、`LlmStreamParserTest`
+1. **测试与类一起 `git mv`**：`DiagnosisStoreTest`、`ReportGeneratorTest`、`LlmStreamParserTest`
    跟着落到新包，同包访问保留，不必为了测试而放宽封装；
 2. **用 javac 的 `找不到符号 / 符号: 类 X / 位置: 类 a.b.C` 三元组驱动补 import**，每轮重编译，
    200 → 62 → 44 → 0；不要用 grep 猜"谁引用了谁"（会同时改多和改漏）；
@@ -1718,6 +1718,31 @@ test 作用域）、5 个 pom、4 个守卫脚本、`bin/backend.sh`、5 个文�
 
 **没有迁移风险**：全仓没有把类名/包名持久化（唯一一处 `getClass().getName()` 是异常文案），
 所以老库、老会话事件、老诊断历史都不受影响。
+
+### 决定：`Diagnosis*` 不改名（2026-11-10）
+
+改完 `assess` 之后有个自然的追问：要不要把 15 个 `Diagnosis*` 类也改成 `Assess*`
+（`DiagnosisEngine` → `AssessEngine` 等）。**结论：不改**，两条理由：
+
+1. **会变成 `assess.engine.AssessEngine`** —— 包已经叫 assess，类再叫 Assess，
+   就是把刚在包层面拆掉的同名问题原样装回去，只是升了一层。
+2. **`diagnosis` 主要长在对外契约上，不在实现里**：
+   工具名 `deep_diagnosis` / `get_diagnosis_timing`（模型可见）、SSE 事件 `diagnosis_node`、
+   磁盘目录 `store/diagnosis/{history,index,memory,analyst-cache,node-cache}`（用户已有数据）、
+   账本列值 `source='diagnosis'`、配置键 `diagnosis.*` → `DIAGNOSIS_*` 环境变量（用户 `config.json` 里写着）、
+   前端 `stores/diagnosis.ts`、资源 `graphs/stock-diagnosis.json`。
+   彻底消除这些是**产品换词**，要配磁盘迁移、配置兼容、账本旧值处理、工具名与前端同步；
+   漏任何一处都不是编译错误，而是静默失效（配置被忽略、老历史读不到、按 source 过滤少一半）。
+
+**由此定下三个词的分工**（写进 `assess/package-info.java`，防止后来人再纠结）：
+`assess` = 子系统（模块/包）、`analyst` = 角色（7 个，住 `assess.analyst`）、
+`diagnosis` = 一次诊断动作（类型/事件/存储/工具名）。
+
+**顺带修的真缺陷**：`DiagnosisStoreV2` 的 `V2` 是死版本号 —— V1 早已删除，
+类注释里还写着 "Replaces the single-file DiagnosisStore (V1)"。这违反 `STORAGE.md`
+自己定的「单数、小写、无版本号」，已改回 `DiagnosisStore`（12 个文件 / 54 处，纯内部改动；
+存储格式版本本来就由 `StoreFormat` 独立记录）。历史文档（CHANGELOG、带日期的审计报告）保持原样，
+那是当时的记录，改了等于篡改。
 
 **顺带修掉的两个问题**：
 

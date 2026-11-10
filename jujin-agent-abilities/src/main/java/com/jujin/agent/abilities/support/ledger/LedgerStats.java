@@ -167,7 +167,7 @@ public final class LedgerStats {
      * 说明这个单位从来没被钉死过。不归一的话，`0.85` 会被分进 "<50" 桶、
      * 算出"宣称置信度 0.85%" 这种荒谬数字，**而且不会报错**。
      *
-     * <p>规范口径是 0–100，写入侧由 {@code DiagnosisStoreV2} 保证；
+     * <p>规范口径是 0–100，写入侧由 {@code DiagnosisStore} 保证；
      * 这里对 ≤1 的值按"分数"解释并放大，兼容历史数据。
      */
     static double normalizeConfidence(double raw) {

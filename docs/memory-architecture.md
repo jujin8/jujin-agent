@@ -595,7 +595,7 @@ async function triggerReflect(code: string) {
 | 类 | 文件 | 职责 |
 |---|---|---|
 | `DiagnosisMemory` | `jujin-agent-assess/.../DiagnosisMemory.java` | 核心：两阶段存储/结算/查询/轮转 |
-| `DiagnosisStoreV2` | `jujin-agent-assess/.../DiagnosisStoreV2.java` | JSONL 诊断历史（用于前端展示） |
+| `DiagnosisStore` | `jujin-agent-assess/.../DiagnosisStore.java` | JSONL 诊断历史（用于前端展示） |
 | `DiagnosisCheckpoint` | `jujin-agent-assess/.../DiagnosisCheckpoint.java` | FlowContext 中断恢复 |
 | `AnalyseGraph` | `jujin-agent-assess/.../AnalyseGraph.java` | 诊断 DAG：调用 resolvePending/markPending |
 | `AnalysisHistoryHandlers` | `jujin-agent-app/.../analysis/handler/AnalysisHistoryHandlers.java` | Memory API 的 RouteHandler |

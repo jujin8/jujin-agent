@@ -6,7 +6,7 @@ import com.jujin.agent.assess.core.DiagnosisResult;
 
 import com.jujin.agent.assess.store.DiagnosisMemory;
 
-import com.jujin.agent.assess.store.DiagnosisStoreV2;
+import com.jujin.agent.assess.store.DiagnosisStore;
 
 import com.jujin.agent.data.Market;
 
@@ -20,7 +20,7 @@ import java.time.LocalDate;
  * <h2>账户身份（2026-11-06 起为一等参数）</h2>
  * 诊断会**产生账户私有数据**：节点归因（`node_attribution`）与决策账本（`decision_ledger`）。
  * 所以 accountId 必须在入口就定下来，写进 {@code FlowContext} 的 {@link KEY#ACCOUNT_ID}，
- * 由节点内部（{@code NodeAttributionInterceptor} / {@code DiagnosisStoreV2}）读出。
+ * 由节点内部（{@code NodeAttributionInterceptor} / {@code DiagnosisStore}）读出。
  *
  * <p>晚一点传、或靠"默认账户"兜底，结果都是**数据写进别人的账户** —— 这类事故不会报错，
  * 只会让账本统计悄悄变脏。因此：
