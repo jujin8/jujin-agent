@@ -13,6 +13,7 @@ import com.jujin.agent.assess.core.InvestStyle;
 import com.jujin.agent.assess.render.DiagnosisPrompts;
 
 import com.jujin.agent.assess.store.DiagnosisMemory;
+import com.jujin.agent.assess.store.DiagnosisMemories;
 
 import com.jujin.agent.assess.llm.LlmClient;
 
@@ -35,7 +36,7 @@ public final class PmDecider {
     private static final Logger LOG = LoggerFactory.getLogger(PmDecider.class);
 
     private final LlmClient thinkingLlm;
-    private final DiagnosisMemory memory;
+    private final DiagnosisMemories memories;
     private final InvestStyle investStyle;
     private final int debateRounds;
     private final int riskRounds;
@@ -43,13 +44,13 @@ public final class PmDecider {
 
     @Inject
     public PmDecider(@Inject("thinking") LlmClient thinkingLlm,
-                     DiagnosisMemory memory,
+                     DiagnosisMemories memories,
                      InvestStyle investStyle,
                      @Symbol("${DIAGNOSIS_DEBATE_ROUNDS:" + KEY.DEFAULT_DEBATE_ROUNDS + "}") int debateRounds,
                      @Symbol("${DIAGNOSIS_RISK_ROUNDS:" + KEY.DEFAULT_RISK_ROUNDS + "}") int riskRounds,
                      @Symbol("${DIAGNOSIS_DEBATE_COMPRESS:false}") boolean debateCompress) {
         this.thinkingLlm = thinkingLlm;
-        this.memory = memory;
+        this.memories = memories;
         this.investStyle = investStyle;
         this.debateRounds = debateRounds;
         this.riskRounds = riskRounds;
@@ -95,7 +96,7 @@ public final class PmDecider {
 
         // 提示词装配在 render 层（PmInput 只是 FlowContext 的纯数据视图）
         var prompt = com.jujin.agent.assess.render.PmPrompt.build(
-            ctx, input, memory, debateRounds, riskRounds, debateCompress, activeStyle);
+            ctx, input, memories, debateRounds, riskRounds, debateCompress, activeStyle);
         String pmInput = input.styleCtx() + "\n\n" + prompt.text();
         LOG.info("PM input context: {} chars, ~{} tokens (style={})",
             pmInput.length(), TokenCounter.estimate(pmInput), activeStyle.id());

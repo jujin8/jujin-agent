@@ -3,6 +3,7 @@ package com.jujin.agent.web.handler;
 import com.jujin.agent.assess.engine.DiagnosisEngine;
 
 import com.jujin.agent.assess.store.DiagnosisMemory;
+import com.jujin.agent.assess.store.DiagnosisMemories;
 
 import com.jujin.agent.storage.*;
 import com.jujin.agent.web.support.ApiSupport;
@@ -27,12 +28,13 @@ public final class AnalysisMemoryHandlers {
 
     private AnalysisMemoryHandlers() {}
 
-    /** GET /api/memory — list all memory entries. */
+    /** GET /api/memories — list all memories entries. */
     public static final class MemoryList implements RouteHandler {
-        private final DiagnosisMemory memory;
-        public MemoryList(@Inject DiagnosisMemory memory) { this.memory = memory; }
+        private final DiagnosisMemories memories;
+        private final com.jujin.agent.account.AccountStore accounts;
+        public MemoryList(@Inject DiagnosisMemories memories, @Inject com.jujin.agent.account.AccountStore accounts) { this.memories = memories; this.accounts = accounts; }
         @Override public void handle(HttpContext ctx) throws Exception {
-            var list = memory.listEntries().stream().map(e -> {
+            var list = memories.forAccount(accounts.currentId()).listEntries().stream().map(e -> {
                 var m = new LinkedHashMap<String, Object>();
                 m.put("ticker", e.ticker()); m.put("investStyle", e.investStyle());
                 m.put("market", e.market());
@@ -48,14 +50,15 @@ public final class AnalysisMemoryHandlers {
         }
     }
 
-    /** GET /api/memory/{code} — view a single memory entry. */
+    /** GET /api/memory/{code} — view a single memories entry. */
     public static final class MemoryGet implements RouteHandler {
-        private final DiagnosisMemory memory;
-        public MemoryGet(@Inject DiagnosisMemory memory) { this.memory = memory; }
+        private final DiagnosisMemories memories;
+        private final com.jujin.agent.account.AccountStore accounts;
+        public MemoryGet(@Inject DiagnosisMemories memories, @Inject com.jujin.agent.account.AccountStore accounts) { this.memories = memories; this.accounts = accounts; }
         @Override public void handle(HttpContext ctx) throws Exception {
             String code = decode(pathVar(ctx, "code")).toUpperCase();
             String investStyle = queryParam(ctx, "investStyle");
-            var entry = memory.getEntry(code, investStyle);
+            var entry = memories.forAccount(accounts.currentId()).getEntry(code, investStyle);
             if (entry == null) {
                 throw notFound("无记忆条目: " + code);
             }
@@ -75,17 +78,21 @@ public final class AnalysisMemoryHandlers {
 
     /** POST /api/memory/{code}/reflect — manually trigger reflection on pending entry. */
     public static final class MemoryReflect implements RouteHandler {
-        private final DiagnosisMemory memory;
+        private final DiagnosisMemories memories;
+        private final com.jujin.agent.account.AccountStore accounts;
         private final DiagnosisEngine graph;
-        public MemoryReflect(@Inject DiagnosisMemory memory, @Inject DiagnosisEngine graph) {
-            this.memory = memory; this.graph = graph;
+        public MemoryReflect(@Inject DiagnosisMemories memories,
+                             @Inject com.jujin.agent.account.AccountStore accounts,
+                             @Inject DiagnosisEngine graph) {
+            this.accounts = accounts;
+            this.memories = memories; this.graph = graph;
         }
         @Override public void handle(HttpContext ctx) throws Exception {
             String code = decode(pathVar(ctx, "code")).toUpperCase();
             String marketStr = queryParam(ctx, "market");
             String investStyle = queryParam(ctx, "investStyle");
             Market market = marketStr != null ? marketParam(marketStr) : Market.detect(code);
-            var pending = memory.getEntry(code, investStyle);
+            var pending = memories.forAccount(accounts.currentId()).getEntry(code, investStyle);
             if (pending == null) {
                 throw notFound("无记忆条目: " + code);
             }
@@ -95,8 +102,8 @@ public final class AnalysisMemoryHandlers {
                     "reflection", pending.reflection())));
                 return;
             }
-            graph.resolvePending(code, market, pending, pending.investStyle());
-            var resolved = memory.getEntry(code, pending.investStyle());
+            graph.resolvePending(accounts.currentId(), code, market, pending, pending.investStyle());
+            var resolved = memories.forAccount(accounts.currentId()).getEntry(code, pending.investStyle());
             ctx.sendJson(200, Map.of("message", "Reflection complete",
                 "rawReturn", resolved != null ? resolved.rawReturn() : "N/A",
                 "alphaReturn", resolved != null ? resolved.alphaReturn() : "N/A",
@@ -104,15 +111,16 @@ public final class AnalysisMemoryHandlers {
         }
     }
 
-    /** DELETE /api/memory/{code} — remove a memory entry. */
+    /** DELETE /api/memory/{code} — remove a memories entry. */
     public static final class MemoryDelete implements RouteHandler {
-        private final DiagnosisMemory memory;
-        public MemoryDelete(@Inject DiagnosisMemory memory) { this.memory = memory; }
+        private final DiagnosisMemories memories;
+        private final com.jujin.agent.account.AccountStore accounts;
+        public MemoryDelete(@Inject DiagnosisMemories memories, @Inject com.jujin.agent.account.AccountStore accounts) { this.memories = memories; this.accounts = accounts; }
         @Override public void handle(HttpContext ctx) throws Exception {
             String code = decode(pathVar(ctx, "code")).toUpperCase();
             String investStyle = queryParam(ctx, "investStyle");
-            boolean existed = memory.deleteEntry(code, investStyle);
-            if (existed) ctx.sendJson(200, Map.of("message", "Deleted memory for " + code));
+            boolean existed = memories.forAccount(accounts.currentId()).deleteEntry(code, investStyle);
+            if (existed) ctx.sendJson(200, Map.of("message", "Deleted memories for " + code));
             else throw notFound("无记忆条目: " + code);
         }
     }

@@ -57,11 +57,11 @@ public final class DiagnosisStore {
     private static final String HISTORY_KIND = "diagnosis-history";
     private static final String INDEX_KIND = "diagnosis-index";
 
-    private final Path baseDir;
+    /** 私有根 —— 历史/索引按账户落在 {@code accounts/<id>/diagnosis/…} 下。 */
+    private final Path home;
     /** 取"今天"的唯一来源（缓存命中判断与 asOf 兜底都从这里取，测试可注入）。 */
     private final java.time.Clock clock;
-    private final Path historyDir;
-    private final Path indexDir;
+
 
     /** 归因账本（可空：无 DB 的场景 —— CLI 工具/单测 —— 只跳过账本写入）。 */
     private final com.jujin.agent.ledger.AttributionStore attribution;
@@ -76,27 +76,69 @@ public final class DiagnosisStore {
                             java.time.Clock clock) {
         this.attribution = attribution;
         this.clock = clock;
-        this.baseDir = baseDir.resolve("store/diagnosis");
-        this.historyDir = baseDir.resolve(StoragePaths.STORE_DIAGNOSIS_HISTORY);
-        this.indexDir = baseDir.resolve(StoragePaths.STORE_DIAGNOSIS_INDEX);
-        try {
-            Files.createDirectories(historyDir);
-            Files.createDirectories(indexDir);
-        } catch (IOException e) {
-            LOG.error("Failed to create diagnosis directories", e);
-        }
+        this.home = baseDir;
+        // 旧数据（全局 history/index）搬进 local 账户；失败不影响新位置使用
+        migrateLegacyToLocal();
     }
 
     // ═══════════════════════════════════════════════════════════════
     // Path helpers
     // ═══════════════════════════════════════════════════════════════
 
-    Path historyFile(Market market, String code) {
-        return historyDir.resolve(market.name() + "_" + code + ".jsonl");
+    Path historyFile(String accountId, Market market, String code) {
+        return accountDir(StoragePaths.accountDiagnosisHistory(accountId))
+            .resolve(market.name() + "_" + code + ".jsonl");
     }
 
-    private Path indexFile(Market market, String investStyle) {
-        return indexDir.resolve(market.name() + "_" + investStyle + ".jsonl");
+    private Path indexFile(String accountId, Market market, String investStyle) {
+        return accountDir(StoragePaths.accountDiagnosisIndex(accountId))
+            .resolve(market.name() + "_" + investStyle + ".jsonl");
+    }
+
+    /** 账户目录（按需创建）—— 写路径上第一次落地时才建，读路径不产生空目录。 */
+    private Path accountDir(String relative) {
+        Path dir = home.resolve(relative);
+        try { Files.createDirectories(dir); } catch (java.io.IOException ignored) {}
+        return dir;
+    }
+
+    /**
+     * 旧数据（全局 {@code store/diagnosis/{history,index}}）搬进 local 账户，只做一次。
+     *
+     * <p>与诊断记忆同一口径（{@code DiagnosisMemories.LEGACY_ACCOUNT}）：旧数据没有账户信息，
+     * 机器级迁移只能选一个确定答案，选单用户安装的默认账户。目标已有数据就不动。
+     */
+    private void migrateLegacyToLocal() {
+        moveTree(home.resolve(StoragePaths.STORE_DIAGNOSIS_HISTORY),
+            home.resolve(StoragePaths.accountDiagnosisHistory(DiagnosisMemories.LEGACY_ACCOUNT)));
+        moveTree(home.resolve(StoragePaths.STORE_DIAGNOSIS_INDEX),
+            home.resolve(StoragePaths.accountDiagnosisIndex(DiagnosisMemories.LEGACY_ACCOUNT)));
+    }
+
+    private static void moveTree(Path legacy, Path target) {
+        if (!Files.isDirectory(legacy)) return;
+        try {
+            if (Files.isDirectory(target) && Files.list(target).findAny().isPresent()) {
+                LOG.info("[diagnosis] {} 已有账户数据，跳过旧数据迁移（旧目录保留：{}）", target, legacy);
+                return;
+            }
+            Files.createDirectories(target);
+            int moved = 0;
+            try (var files = Files.list(legacy)) {
+                for (Path f : (Iterable<Path>) files::iterator) {
+                    Path dest = target.resolve(f.getFileName());
+                    if (Files.exists(dest)) continue;
+                    Files.move(f, dest);
+                    moved++;
+                }
+            }
+            LOG.info("[diagnosis] 旧数据迁移 {} 个文件：{} → {}", moved, legacy, target);
+            try (var rest = Files.list(legacy)) {
+                if (rest.findAny().isEmpty()) Files.delete(legacy);
+            }
+        } catch (java.io.IOException e) {
+            LOG.warn("[diagnosis] 旧数据迁移失败（不影响新位置使用）：{}", e.getMessage());
+        }
     }
 
     // ═══════════════════════════════════════════════════════════════
@@ -201,7 +243,7 @@ public final class DiagnosisStore {
 
         synchronized (saveLock) {
             // Skip if last history entry for this stock has the same date+style+fingerprint
-            Path histFile = historyFile(market, code);
+            Path histFile = historyFile(accountId, market, code);
             if (lastHistoryEntryMatches(histFile, code, result.date(), style, fingerprint)) {
                 return;
             }
@@ -217,7 +259,7 @@ public final class DiagnosisStore {
 
             // 2. Style index entry (minimal)
             var idx = serializeIndex(result, style, fingerprint);
-            appendLine(indexFile(market, style), INDEX_KIND, INDEX_FORMAT_VERSION, JsonUtils.stringify(idx));
+            appendLine(indexFile(accountId, market, style), INDEX_KIND, INDEX_FORMAT_VERSION, JsonUtils.stringify(idx));
         }
     }
 
@@ -423,8 +465,8 @@ public final class DiagnosisStore {
      * Load the latest diagnosis for a specific stock and style.
      * Scans the per-stock history file from the end.
      */
-    public Optional<Map<String, Object>> loadLatest(String code, Market market, String investStyle) {
-        Path file = historyFile(market, code);
+    public Optional<Map<String, Object>> loadLatest(String accountId, String code, Market market, String investStyle) {
+        Path file = historyFile(accountId, market, code);
         var lines = readLines(file);
         for (int i = lines.size() - 1; i >= 0; i--) {
             String line = lines.get(i).strip();
@@ -444,18 +486,19 @@ public final class DiagnosisStore {
     }
 
     /** StockIdentity overload. */
-    public Optional<Map<String, Object>> loadLatest(StockIdentity stock, String investStyle) {
-        return loadLatest(stock.code(), stock.market(), investStyle);
+    public Optional<Map<String, Object>> loadLatest(String accountId, StockIdentity stock,
+                                                    String investStyle) {
+        return loadLatest(accountId, stock.code(), stock.market(), investStyle);
     }
 
     /**
      * Check if a diagnosis exists for today with matching fingerprint.
      * Returns cached result if both date and fingerprint match.
      */
-    public Optional<Map<String, Object>> findCached(String code, Market market,
+    public Optional<Map<String, Object>> findCached(String accountId, String code, Market market,
                                                      String investStyle, String fingerprint) {
         String today = LocalDate.now(clock).format(DateTimeFormatter.ISO_DATE);
-        Optional<Map<String, Object>> latest = loadLatest(code, market, investStyle);
+        Optional<Map<String, Object>> latest = loadLatest(accountId, code, market, investStyle);
         if (latest.isEmpty()) return Optional.empty();
         Map<String, Object> entry = latest.get();
         if (!today.equals(entry.get("date"))) return Optional.empty();
@@ -469,9 +512,9 @@ public final class DiagnosisStore {
     /**
      * Check if a diagnosis exists for today.
      */
-    public boolean existsToday(String code, Market market, String investStyle) {
+    public boolean existsToday(String accountId, String code, Market market, String investStyle) {
         String today = LocalDate.now(clock).format(DateTimeFormatter.ISO_DATE);
-        return loadLatest(code, market, investStyle)
+        return loadLatest(accountId, code, market, investStyle)
             .map(e -> today.equals(e.get("date")))
             .orElse(false);
     }
@@ -479,8 +522,9 @@ public final class DiagnosisStore {
     /**
      * Load recent diagnoses for a specific stock, most recent first.
      */
-    public List<Map<String, Object>> loadRecent(String code, Market market, String investStyle, int limit) {
-        Path file = historyFile(market, code);
+    public List<Map<String, Object>> loadRecent(String accountId, String code, Market market,
+                                                String investStyle, int limit) {
+        Path file = historyFile(accountId, market, code);
         var lines = readLines(file);
         var results = new ArrayList<Map<String, Object>>();
         for (int i = lines.size() - 1; i >= 0 && results.size() < limit; i--) {
@@ -500,8 +544,8 @@ public final class DiagnosisStore {
         return results;
     }
 
-    public List<Map<String, Object>> loadRecent(String code, Market market, int limit) {
-        return loadRecent(code, market, null, limit);
+    public List<Map<String, Object>> loadRecent(String accountId, String code, Market market, int limit) {
+        return loadRecent(accountId, code, market, null, limit);
     }
 
     // ═══════════════════════════════════════════════════════════════
@@ -516,13 +560,13 @@ public final class DiagnosisStore {
     // ═══════════════════════════════════════════════════════════════
 
     /** Query diagnosis history for a stock (scans across all styles, most recent first). */
-    public List<Map<String, Object>> query(String code, int limit) {
+    public List<Map<String, Object>> query(String accountId, String code, int limit) {
         if (limit <= 0) limit = 10;
         var results = new ArrayList<Map<String, Object>>();
 
         // Try per-stock history first (fast path)
         for (Market m : Market.values()) {
-            Path file = historyFile(m, code);
+            Path file = historyFile(accountId, m, code);
             var lines = readLines(file);
             for (int i = lines.size() - 1; i >= 0 && results.size() < limit; i--) {
                 String line = lines.get(i).strip();
@@ -548,10 +592,12 @@ public final class DiagnosisStore {
     }
 
     /** Query diagnoses across all styles by date range. */
-    public List<Map<String, Object>> queryRange(LocalDate from, LocalDate to, int limit) {
+    public List<Map<String, Object>> queryRange(String accountId, LocalDate from, LocalDate to, int limit) {
         var results = new ArrayList<Map<String, Object>>();
 
         // Scan all index files for the date range
+        Path indexDir = home.resolve(StoragePaths.accountDiagnosisIndex(accountId));
+        if (!Files.isDirectory(indexDir)) return List.of();
         try (var files = Files.list(indexDir)) {
             files.filter(f -> f.toString().endsWith(".jsonl")).forEach(f -> {
                 if (results.size() >= limit) return;

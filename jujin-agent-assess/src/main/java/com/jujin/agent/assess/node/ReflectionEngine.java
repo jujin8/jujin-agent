@@ -3,6 +3,7 @@ package com.jujin.agent.assess.node;
 import com.jujin.agent.assess.render.DiagnosisPrompts;
 
 import com.jujin.agent.assess.store.DiagnosisMemory;
+import com.jujin.agent.assess.store.DiagnosisMemories;
 
 import com.jujin.agent.assess.llm.LlmClient;
 
@@ -33,15 +34,15 @@ public final class ReflectionEngine {
     private static final Logger LOG = LoggerFactory.getLogger(ReflectionEngine.class);
 
     private final LlmClient fastLlm;
-    private final DiagnosisMemory memory;
+    private final DiagnosisMemories memories;
     private final KlineReadPort klineRepo;
 
     @Inject
     public ReflectionEngine(@Inject("fast") LlmClient fastLlm,
-                            DiagnosisMemory memory,
+                            DiagnosisMemories memories,
                             KlineReadPort klineRepo) {
         this.fastLlm = fastLlm;
-        this.memory = memory;
+        this.memories = memories;
         this.klineRepo = klineRepo;
     }
 
@@ -49,15 +50,16 @@ public final class ReflectionEngine {
 
     /**
      * Resolve a pending decision: fetch current price vs decision-date price,
-     * compute raw + alpha returns, generate LLM reflection, store in memory.
+     * compute raw + alpha returns, generate LLM reflection, store in memories.
      */
-    public void resolvePending(String code, Market market, DiagnosisMemory.PastEntry pending) {
-        resolvePending(code, market, pending, pending.investStyle());
+    public void resolvePending(String accountId, String code, Market market,
+                               DiagnosisMemory.PastEntry pending) {
+        resolvePending(accountId, code, market, pending, pending.investStyle());
     }
 
     /** Resolve pending with explicit investStyle. */
-    public void resolvePending(String code, Market market, DiagnosisMemory.PastEntry pending,
-                                String investStyle) {
+    public void resolvePending(String accountId, String code, Market market,
+                               DiagnosisMemory.PastEntry pending, String investStyle) {
         LocalDate decisionDate = LocalDate.parse(pending.date());
         final BigDecimal priceNow = fetchCurrentPrice(code, market);
         final BigDecimal priceThen = fetchPriceAtDate(code, market, decisionDate);
@@ -70,28 +72,34 @@ public final class ReflectionEngine {
 
         String style = investStyle != null ? investStyle : pending.investStyle();
         try {
+            var mem = accountId == null ? null : memories.forAccount(accountId);
             String reflection = generateReflection(pending, rawReturn, alphaReturn, holdingDays,
-                memory != null ? memory.getLastReflection(code, style) : null, style);
-            memory.resolve(code, style, new DiagnosisMemory.Outcome(rawReturn, alphaReturn, holdingDays, reflection));
+                mem != null ? mem.getLastReflection(code, style) : null, style);
+            if (mem != null) {
+                mem.resolve(code, style,
+                    new DiagnosisMemory.Outcome(rawReturn, alphaReturn, holdingDays, reflection));
+            }
             LOG.info("Reflection resolved for {}: raw={:+.1%}", code, rawReturn * 100);
         } catch (Exception e) {
             LOG.warn("Reflection generation failed for {}: {}", code, e.getMessage());
         }
     }
 
-    /** Resolve all pending memory entries. */
+    /** Resolve all pending memories entries. */
     public void resolveAllPending() {
-        if (memory == null) return;
         int count = 0;
-        for (var entry : memory.listEntries()) {
-            if (!entry.pending()) continue;
-            try {
-                Market market = entry.market() != null
-                    ? Market.valueOf(entry.market()) : Market.CN;
-                resolvePending(entry.ticker(), market, entry, entry.investStyle());
-                count++;
-            } catch (Exception e) {
-                LOG.warn("Auto-reflect failed for {}: {}", entry.ticker(), e.getMessage());
+        // 记忆按账户落盘 → 逐个账户跑。目录即事实（DiagnosisMemories.accounts()）。
+        for (String accountId : memories.accounts()) {
+            for (var entry : memories.forAccount(accountId).listEntries()) {
+                if (!entry.pending()) continue;
+                try {
+                    Market market = entry.market() != null
+                        ? Market.valueOf(entry.market()) : Market.CN;
+                    resolvePending(accountId, entry.ticker(), market, entry, entry.investStyle());
+                    count++;
+                } catch (Exception e) {
+                    LOG.warn("Auto-reflect failed for {}/{}: {}", accountId, entry.ticker(), e.getMessage());
+                }
             }
         }
         if (count > 0) LOG.info("Auto-reflect resolved {} pending entries", count);

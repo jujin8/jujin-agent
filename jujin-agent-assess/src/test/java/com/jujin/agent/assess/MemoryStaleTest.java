@@ -82,7 +82,7 @@ class MemoryStaleTest {
              "expiresAt":"2026-12-05","caliber":"v0|value|h=120d|pos=30|sl=15"}
             """);
 
-        var mem = new DiagnosisMemory(homeDir, 50);
+        var mem = new DiagnosisMemory(homeDir.resolve(com.jujin.agent.storage.StoragePaths.STORE_DIAGNOSIS_MEMORY), 50);
 
         // 注入：仍出现，但带口径提示
         String ctx = mem.getPastContextForPrompt("600519", "value");

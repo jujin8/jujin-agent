@@ -5,6 +5,7 @@ import com.jujin.agent.assess.render.DebatePrompts;
 import com.jujin.agent.assess.core.AiguFactorSnapshot;
 import com.jujin.agent.assess.core.AiguQuantFactorSource;
 import com.jujin.agent.assess.store.DiagnosisMemory;
+import com.jujin.agent.assess.store.DiagnosisMemories;
 import com.jujin.agent.assess.core.KEY;
 import com.jujin.agent.assess.llm.LlmClient;
 import com.jujin.agent.assess.core.NodeOutput;
@@ -38,14 +39,14 @@ public final class Observer {
     private static final Logger LOG = LoggerFactory.getLogger(Observer.class);
 
     private final LlmClient deepLlm;
-    private final DiagnosisMemory memory;
+    private final DiagnosisMemories memories;
     private final AiguQuantFactorSource quantSource;
 
     @Inject
-    public Observer(@Inject("deep") LlmClient deepLlm, DiagnosisMemory memory,
+    public Observer(@Inject("deep") LlmClient deepLlm, DiagnosisMemories memories,
                     AiguQuantFactorSource quantSource) {
         this.deepLlm = deepLlm;
-        this.memory = memory;
+        this.memories = memories;
         this.quantSource = quantSource != null ? quantSource : AiguQuantFactorSource.NONE;
     }
 
@@ -57,8 +58,8 @@ public final class Observer {
         LOG.info("Aigu-style observer watching for {}", code);
 
         String memCtx = "";
-        if (memory != null) {
-            String hist = memory.getAnalystContextForPrompt(code, "observer");
+        if (memories != null) {
+            String hist = memories.of(ctx).getAnalystContextForPrompt(code, "observer");
             if (!hist.isBlank()) memCtx = hist + "\n\n";
         }
 

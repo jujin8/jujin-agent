@@ -3,6 +3,7 @@ package com.jujin.agent.assess.render;
 import com.jujin.agent.assess.core.InvestStyle;
 import com.jujin.agent.assess.contract.PmInput;
 import com.jujin.agent.assess.store.DiagnosisMemory;
+import com.jujin.agent.assess.store.DiagnosisMemories;
 import com.jujin.freeway.flow.FlowContext;
 
 /**
@@ -26,7 +27,7 @@ public final class PmPrompt {
      * 构建传给 LLM 的完整决策上下文。
      * 整合行情、估值、财务、风险、论点、记忆、计划、交易方案、辩论摘要。
      */
-    public static Result build(FlowContext ctx, PmInput in, DiagnosisMemory memory,
+    public static Result build(FlowContext ctx, PmInput in, DiagnosisMemories memories,
                               int debateRounds, int riskRounds,
                               boolean debateCompress,
                               InvestStyle investStyle) {
@@ -60,23 +61,23 @@ public final class PmPrompt {
         prompt.appendSection(full, "投资论点", in.thesis());
 
         // 诊断记忆（历史准确率 + 过去判断反思）
-        if (memory != null) {
+        if (memories != null) {
             String sid = in.investStyleId();
             String c = in.code();
             // **去重**：getPastContextForPrompt 打的是「同标的、同风格、最新一条」，
             // 而 getPastContextFull 的第一段打的正是同一条（且更全：多出 reasoning）。
             // 两段都拼 = 同一个决策在 PM 输入里出现两次 —— 实测 PM 输入 6.2k tokens，
             // 这类重复对 thinking 模型的耗时是直接成本。
-            String history = memory.getPastContextFull(c, sid);
+            String history = memories.of(ctx).getPastContextFull(c, sid);
             if (history.isBlank()) {
                 // 完全没有历史时才回退到单条摘要（它带一句"结合上次经验"的行为提示）
-                history = memory.getPastContextForPrompt(c, sid);
+                history = memories.of(ctx).getPastContextForPrompt(c, sid);
             } else {
                 history = history + "\n请结合上述历史判断的经验教训做出本次决策。\n";
             }
             prompt.note("记忆-历史判断", history);
             prompt.appendText(full, history);
-            var cal = memory.getCalibrationContext(c, sid);
+            var cal = memories.of(ctx).getCalibrationContext(c, sid);
             prompt.note("记忆-校准", cal);
             prompt.appendText(full, cal);
         }

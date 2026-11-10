@@ -28,12 +28,16 @@ public final class AnalysisHistoryHandlers {
 
     public static final class HistoryRange implements RouteHandler {
         private final DiagnosisStore store;
-        public HistoryRange(@Inject DiagnosisStore store) { this.store = store; }
+        private final com.jujin.agent.account.AccountStore accounts;
+        public HistoryRange(@Inject DiagnosisStore store,
+                            @Inject com.jujin.agent.account.AccountStore accounts) {
+            this.store = store; this.accounts = accounts;
+        }
         @Override public void handle(HttpContext ctx) throws Exception {
             String from = queryParam(ctx, "from"); String to = queryParam(ctx, "to");
             LocalDate f = dateParam(from, LocalDate.now().minusDays(7), "from");
             LocalDate t = dateParam(to, LocalDate.now(), "to");
-            ctx.sendJson(200, store.queryRange(f, t, 50));
+            ctx.sendJson(200, store.queryRange(accounts.currentId(), f, t, 50));
         }
     }
 

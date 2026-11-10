@@ -73,7 +73,7 @@ public interface DiagnosisEngine {
     }
 
     /** 解决待定记忆条目（带画像覆盖）。 */
-    void resolvePending(String code, Market market, DiagnosisMemory.PastEntry pending,
+    void resolvePending(String accountId, String code, Market market, DiagnosisMemory.PastEntry pending,
                         String investStyle);
 
     /** 解决全部待定条目。 */

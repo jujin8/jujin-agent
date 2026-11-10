@@ -5,6 +5,7 @@ import com.jujin.agent.assess.core.AnalystRole;
 import com.jujin.agent.storage.*;
 import com.jujin.agent.assess.core.KEY;
 import com.jujin.agent.assess.store.DiagnosisMemory;
+import com.jujin.agent.assess.store.DiagnosisMemories;
 import com.jujin.agent.assess.llm.LlmClient;
 import com.jujin.agent.storage.Market;
 import com.jujin.agent.assess.core.SearchRouter;
@@ -26,8 +27,8 @@ public final class AnalystNews extends AnalystPreSearch {
     public static final String LABEL = AnalystRole.NEWS_LABEL;
 
     @Inject
-    public AnalystNews(LlmClient fastLlm, DiagnosisMemory memory, SearchRouter searchRouter) {
-        super(fastLlm, memory, searchRouter);
+    public AnalystNews(LlmClient fastLlm, DiagnosisMemories memories, SearchRouter searchRouter) {
+        super(fastLlm, memories, searchRouter);
     }
 
     @Override public String role() { return ROLE; }

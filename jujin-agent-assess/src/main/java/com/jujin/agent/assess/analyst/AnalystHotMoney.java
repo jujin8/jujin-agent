@@ -5,6 +5,7 @@ import com.jujin.agent.assess.core.AnalystRole;
 import com.jujin.agent.storage.*;
 import com.jujin.agent.assess.core.KEY;
 import com.jujin.agent.assess.store.DiagnosisMemory;
+import com.jujin.agent.assess.store.DiagnosisMemories;
 import com.jujin.agent.assess.llm.LlmClient;
 import com.jujin.agent.storage.Market;
 import com.jujin.agent.assess.core.SearchRouter;
@@ -33,14 +34,14 @@ public final class AnalystHotMoney extends AnalystPreSearch {
     private final com.jujin.agent.market.client.MarginClient marginClient;
 
     @Inject
-    public AnalystHotMoney(LlmClient fastLlm, DiagnosisMemory memory, SearchRouter searchRouter) {
-        this(fastLlm, memory, searchRouter, null, null);
+    public AnalystHotMoney(LlmClient fastLlm, DiagnosisMemories memories, SearchRouter searchRouter) {
+        this(fastLlm, memories, searchRouter, null, null);
     }
 
-    public AnalystHotMoney(LlmClient fastLlm, DiagnosisMemory memory, SearchRouter searchRouter,
+    public AnalystHotMoney(LlmClient fastLlm, DiagnosisMemories memories, SearchRouter searchRouter,
                            com.jujin.agent.market.client.FundFlowClient fundFlowClient,
                            com.jujin.agent.market.client.MarginClient marginClient) {
-        super(fastLlm, memory, searchRouter);
+        super(fastLlm, memories, searchRouter);
         this.fundFlowClient = fundFlowClient;
         this.marginClient = marginClient;
     }

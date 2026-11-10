@@ -7,6 +7,7 @@ import com.jujin.agent.assess.core.KEY;
 import com.jujin.agent.assess.core.NodeOutput;
 import com.jujin.agent.assess.store.AnalystCache;
 import com.jujin.agent.assess.store.DiagnosisMemory;
+import com.jujin.agent.assess.store.DiagnosisMemories;
 import com.jujin.agent.assess.llm.LlmClient;
 import com.jujin.agent.storage.Market;
 import com.jujin.agent.storage.port.PlaybookPort;
@@ -26,7 +27,7 @@ import org.slf4j.LoggerFactory;
  *
  * <p>Subclasses implement only the hook methods:
  * {@link #buildContext}, {@link #callLlm}, {@link #prompt}, {@link #failMessage}.
- * The analyze() skeleton (timing, ctx extraction, memory, error handling,
+ * The analyze() skeleton (timing, ctx extraction, memories, error handling,
  * NodeOutput.put) is handled here.
  */
 public abstract class AnalystBase implements Analyst {
@@ -34,7 +35,7 @@ public abstract class AnalystBase implements Analyst {
     private static final Logger LOG = LoggerFactory.getLogger(AnalystBase.class);
 
     protected final LlmClient fastLlm;
-    protected final DiagnosisMemory memory;
+    protected final DiagnosisMemories memories;
 
     /**
      * 输出上下文（线程绑定）— 与 SESSION_CTX 对称。
@@ -97,17 +98,17 @@ public abstract class AnalystBase implements Analyst {
     /** 心法库（active 条目进 context）。可空：回测/离线/测试场景。 */
     protected final PlaybookPort playbook;
 
-    protected AnalystBase(LlmClient fastLlm, DiagnosisMemory memory) {
-        this(fastLlm, memory, (PlaybookPort) null);
+    protected AnalystBase(LlmClient fastLlm, DiagnosisMemories memories) {
+        this(fastLlm, memories, (PlaybookPort) null);
     }
 
     /**
      * @param playbook 心法库（可空：测试/离线场景）。**注入位置在 context 而不是 system prompt** ——
      *                 system prompt 是岗位说明，心法是近期经验，混在一起会让岗位漂移。
      */
-    protected AnalystBase(LlmClient fastLlm, DiagnosisMemory memory, PlaybookPort playbook) {
+    protected AnalystBase(LlmClient fastLlm, DiagnosisMemories memories, PlaybookPort playbook) {
         this.fastLlm = fastLlm;
-        this.memory = memory;
+        this.memories = memories;
         this.playbook = playbook;
     }
 
@@ -172,8 +173,8 @@ public abstract class AnalystBase implements Analyst {
         if (!playbook.isBlank()) {
             context = playbook + "\n\n---\n\n" + context;
         }
-        if (memory != null) {
-            String hist = memory.getAnalystContextForPrompt(code, node());
+        if (memories != null) {
+            String hist = memories.of(ctx).getAnalystContextForPrompt(code, node());
             if (!hist.isBlank())
                 context = hist + "\n\n---\n\n" + context;
         }

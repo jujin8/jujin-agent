@@ -10,6 +10,7 @@ import com.jujin.agent.runtime.core.AgentEvent;
 import com.jujin.agent.assess.core.KEY;
 import com.jujin.agent.assess.core.NodeOutput;
 import com.jujin.agent.assess.store.DiagnosisMemory;
+import com.jujin.agent.assess.store.DiagnosisMemories;
 import com.jujin.agent.assess.llm.LlmClient;
 
 import com.jujin.agent.market.client.FundFlowClient;
@@ -36,7 +37,7 @@ public final class ResearchManager {
     private final LlmClient deepLlm;
     private final NewsClient newsClient;
     private final FundFlowClient fundFlowClient;
-    private final DiagnosisMemory memory;
+    private final DiagnosisMemories memories;
     private final TopicDataResolver store;
     /** 可被追问的分析师（按 role 索引）—— 定向追问的落点。 */
     private final Map<String, com.jujin.agent.assess.analyst.Analyst> analysts;
@@ -71,13 +72,13 @@ public final class ResearchManager {
 
     @Inject
     public ResearchManager(@Inject("deep") LlmClient deepLlm, NewsClient newsClient,
-                           FundFlowClient fundFlowClient, DiagnosisMemory memory,
+                           FundFlowClient fundFlowClient, DiagnosisMemories memories,
                            TopicDataResolver store,
                            List<com.jujin.agent.assess.analyst.Analyst> analysts) {
         this.deepLlm = deepLlm;
         this.newsClient = newsClient;
         this.fundFlowClient = fundFlowClient;
-        this.memory = memory;
+        this.memories = memories;
         this.store = store;
         var m = new java.util.LinkedHashMap<String, com.jujin.agent.assess.analyst.Analyst>();
         if (analysts != null) {
@@ -313,8 +314,8 @@ public final class ResearchManager {
         LOG.info("Research manager synthesizing for {}@{}", code, input.market());
 
         String memCtx = "";
-        if (memory != null) {
-            String hist = memory.getAnalystContextForPrompt(code, "manager");
+        if (memories != null) {
+            String hist = memories.of(ctx).getAnalystContextForPrompt(code, "manager");
             if (!hist.isBlank()) memCtx = hist + "\n\n";
         }
         var session = ctx.<DataSession>getAs(KEY.DATA_SESSION);

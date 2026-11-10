@@ -5,6 +5,7 @@ import com.jujin.agent.assess.core.AnalystRole;
 import com.jujin.agent.storage.*;
 import com.jujin.agent.assess.core.KEY;
 import com.jujin.agent.assess.store.DiagnosisMemory;
+import com.jujin.agent.assess.store.DiagnosisMemories;
 import com.jujin.agent.storage.port.PlaybookPort;
 import com.jujin.agent.assess.llm.LlmClient;
 import com.jujin.agent.storage.Market;
@@ -27,8 +28,8 @@ public final class AnalystPolicy extends AnalystBase {
     public static final String LABEL = AnalystRole.POLICY_LABEL;
 
     @Inject
-    public AnalystPolicy(LlmClient fastLlm, DiagnosisMemory memory, PlaybookPort playbook) {
-        super(fastLlm, memory, playbook);
+    public AnalystPolicy(LlmClient fastLlm, DiagnosisMemories memories, PlaybookPort playbook) {
+        super(fastLlm, memories, playbook);
     }
 
     @Override public String role() { return ROLE; }

@@ -3,6 +3,7 @@ package com.jujin.agent.assess.debate;
 import com.jujin.agent.assess.render.ContextBlocks;
 import com.jujin.agent.assess.render.DebatePrompts;
 import com.jujin.agent.assess.store.DiagnosisMemory;
+import com.jujin.agent.assess.store.DiagnosisMemories;
 import com.jujin.agent.assess.core.KEY;
 import com.jujin.agent.assess.llm.LlmClient;
 import com.jujin.agent.assess.core.NodeOutput;
@@ -25,14 +26,14 @@ public final class DebateRisk {
     private static final Logger LOG = LoggerFactory.getLogger(DebateRisk.class);
 
     private final LlmClient fastLlm;
-    private final DiagnosisMemory memory;
+    private final DiagnosisMemories memories;
     private final int rounds;
 
     @Inject
-    public DebateRisk(LlmClient fastLlm, DiagnosisMemory memory,
+    public DebateRisk(LlmClient fastLlm, DiagnosisMemories memories,
                       @Symbol("${DIAGNOSIS_RISK_ROUNDS:" + KEY.DEFAULT_RISK_ROUNDS + "}") int rounds) {
         this.fastLlm = fastLlm;
-        this.memory = memory;
+        this.memories = memories;
         this.rounds = rounds;
     }
 
@@ -47,10 +48,10 @@ public final class DebateRisk {
                 default -> "neu";
             } + "_" + round;
 
-        // Per-role memory for this risk stance
+        // Per-role memories for this risk stance
         String memCtx = "";
-        if (memory != null) {
-            String hist = memory.getAnalystContextForPrompt(
+        if (memories != null) {
+            String hist = memories.of(ctx).getAnalystContextForPrompt(
                 code,
                 "risk-" + stance
             );

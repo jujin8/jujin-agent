@@ -30,13 +30,21 @@ public final class MarketHandlers {
 
     public static final class AlertsList implements RouteHandler {
         private final AlertService alerts;
-        public AlertsList(@Inject AlertService alerts) { this.alerts = alerts; }
-        @Override public void handle(HttpContext ctx) throws Exception { ctx.sendJson(200, alerts.list()); }
+        private final com.jujin.agent.account.AccountStore accounts;
+        public AlertsList(@Inject AlertService alerts,
+                          @Inject com.jujin.agent.account.AccountStore accounts) {
+            this.alerts = alerts; this.accounts = accounts;
+        }
+        @Override public void handle(HttpContext ctx) throws Exception { ctx.sendJson(200, alerts.list(accounts.currentId())); }
     }
 
     public static final class AlertsAdd implements RouteHandler {
         private final AlertService alerts;
-        public AlertsAdd(@Inject AlertService alerts) { this.alerts = alerts; }
+        private final com.jujin.agent.account.AccountStore accounts;
+        public AlertsAdd(@Inject AlertService alerts,
+                         @Inject com.jujin.agent.account.AccountStore accounts) {
+            this.alerts = alerts; this.accounts = accounts;
+        }
         @Override public void handle(HttpContext ctx) throws Exception {
             String code = queryParam(ctx, "code");
             String target = queryParam(ctx, "target");
@@ -44,17 +52,21 @@ public final class MarketHandlers {
             if (code == null || target == null) {
                 throw badRequest("缺少 code/target 参数");
             }
-            alerts.add(code, code, new BigDecimal(target), dir != null ? dir : "above");
+            alerts.add(accounts.currentId(), code, code, new BigDecimal(target), dir != null ? dir : "above");
             ctx.sendJson(200, Map.of("added", code, "target", target));
         }
     }
 
     public static final class AlertsRemove implements RouteHandler {
         private final AlertService alerts;
-        public AlertsRemove(@Inject AlertService alerts) { this.alerts = alerts; }
+        private final com.jujin.agent.account.AccountStore accounts;
+        public AlertsRemove(@Inject AlertService alerts,
+                            @Inject com.jujin.agent.account.AccountStore accounts) {
+            this.alerts = alerts; this.accounts = accounts;
+        }
         @Override public void handle(HttpContext ctx) throws Exception {
             String code = queryParam(ctx, "code");
-            if (code != null) alerts.remove(code);
+            if (code != null) alerts.remove(accounts.currentId(), code);
             ctx.sendJson(200, Map.of("removed", code != null ? code : "all"));
         }
     }

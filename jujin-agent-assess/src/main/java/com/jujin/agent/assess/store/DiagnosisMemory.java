@@ -1,5 +1,6 @@
 package com.jujin.agent.assess.store;
 
+import com.jujin.agent.assess.store.DiagnosisMemories;
 import com.jujin.agent.assess.core.MemoryCaliber;
 
 import com.jujin.agent.assess.core.DiagnosisResult;
@@ -177,27 +178,35 @@ public final class DiagnosisMemory {
     public record Outcome(double rawReturn, double alphaReturn, int holdingDays, String reflection) {}
 
     /** 便捷构造（单测 / CLI）：用系统时钟。 */
-    public DiagnosisMemory(Path baseDir, int maxEntries) {
-        this(baseDir, maxEntries, java.time.Clock.systemDefaultZone());
+    public DiagnosisMemory(Path accountMemoryDir, int maxEntries) {
+        this(accountMemoryDir, maxEntries, java.time.Clock.systemDefaultZone());
     }
 
     /**
-     * @param clock 取"今天"的唯一来源 —— **记忆的过期判断是业务决策**，不是时间戳：
-     *              拿系统时钟算 TTL，测试就只能靠等待，跨时区/回放场景也无从复现。
+     * 一个账户的记忆。
+     *
+     * <p><b>账户维度由目录承载</b>（{@code accounts/<id>/diagnosis/memory}），类内不再判断
+     * "这是全局还是账户的"—— 那种判断一旦留在实现里，就必然有人绕过它。
+     * 装配与迁移在 {@link DiagnosisMemories}。
+     *
+     * @param accountMemoryDir 该账户的记忆目录
+     * @param clock            取"今天"的唯一来源 —— 过期判断是业务决策，不是时间戳：
+     *                         拿系统时钟算 TTL，测试只能靠等待，回放也无从复现
      */
-    @Inject
-    public DiagnosisMemory(@Inject("homeDir") Path baseDir,
-                           @Symbol("${MEMORY_MAX_ENTRIES:50}") int maxEntries,
-                           java.time.Clock clock) {
+    public DiagnosisMemory(Path accountMemoryDir, int maxEntries, java.time.Clock clock) {
         this.maxEntries = maxEntries;
         this.clock = clock;
-        this.baseDir = baseDir.resolve(StoragePaths.STORE_DIAGNOSIS_MEMORY);
+        this.baseDir = accountMemoryDir;
         try { Files.createDirectories(this.baseDir); } catch (IOException ignored) {}
         this.io = new MemoryFileIO(this.baseDir, this.cache, this.lastReflections, clock);
-        io.migrateFromOldLocation(baseDir);
         io.migrateLegacyFiles();
         io.loadAll();
         io.loadLastReflections();
+    }
+
+    /** 更老的位置（{@code market/memory}）迁移 —— 由 {@link DiagnosisMemories} 触发（它才知道私有根）。 */
+    void migrateFromMarketMemory(Path homeDir) {
+        io.migrateFromOldLocation(homeDir);
     }
 
     // ═══════════════════════════════════════════════════════════════

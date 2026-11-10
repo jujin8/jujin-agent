@@ -1,6 +1,7 @@
 package com.jujin.agent.assess.analyst;
 
 import com.jujin.agent.assess.store.DiagnosisMemory;
+import com.jujin.agent.assess.store.DiagnosisMemories;
 import com.jujin.agent.assess.core.InvestStyle;
 import com.jujin.agent.assess.llm.LlmClient;
 import com.jujin.agent.storage.Market;
@@ -21,8 +22,8 @@ public abstract class AnalystPreSearch extends AnalystBase {
 
     protected final SearchRouter searchRouter;
 
-    protected AnalystPreSearch(LlmClient fastLlm, DiagnosisMemory memory, SearchRouter searchRouter) {
-        super(fastLlm, memory);
+    protected AnalystPreSearch(LlmClient fastLlm, DiagnosisMemories memories, SearchRouter searchRouter) {
+        super(fastLlm, memories);
         this.searchRouter = searchRouter;
     }
 

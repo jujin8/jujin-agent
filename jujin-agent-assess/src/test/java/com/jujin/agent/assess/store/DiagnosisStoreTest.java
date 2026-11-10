@@ -27,7 +27,7 @@ class DiagnosisStoreTest {
     }
 
     private Path historyFile(DiagnosisStore store, Market market, String code) {
-        return store.historyFile(market, code);
+        return store.historyFile("local", market, code);
     }
 
     @Test
@@ -56,7 +56,7 @@ class DiagnosisStoreTest {
             + "\"decision\":\"HOLD\",\"confidence\":60,\"position\":0,\"reasoning\":\"r\","
             + "\"investStyle\":\"value\",\"timestamp\":\"2026-08-19T10:00:00Z\"}\n");
 
-        var latest = store.loadLatest("600519", Market.CN, "value");
+        var latest = store.loadLatest("local", "600519", Market.CN, "value");
         assertTrue(latest.isPresent());
         assertEquals("HOLD", latest.get().get("decision"));
         assertEquals("600519", latest.get().get("code"));
@@ -69,7 +69,7 @@ class DiagnosisStoreTest {
         store.save("local", result("000001", "2026-08-19", "momentum"), Market.CN, "momentum");
         store.save("local", result("000001", "2026-08-20", "momentum"), Market.CN, "momentum");
 
-        var recent = store.loadRecent("000001", Market.CN, "momentum", 10);
+        var recent = store.loadRecent("local", "000001", Market.CN, "momentum", 10);
         assertEquals(2, recent.size());
         assertEquals("2026-08-20", recent.get(0).get("date"));
         assertNull(recent.get(0).get("_meta")); // 头行不得混入结果

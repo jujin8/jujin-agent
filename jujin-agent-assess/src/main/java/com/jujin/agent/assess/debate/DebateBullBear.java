@@ -7,6 +7,7 @@ import com.jujin.agent.assess.core.KEY;
 import com.jujin.agent.assess.core.AnalystRegistry;
 
 import com.jujin.agent.assess.store.DiagnosisMemory;
+import com.jujin.agent.assess.store.DiagnosisMemories;
 
 import com.jujin.agent.assess.llm.LlmClient;
 
@@ -29,12 +30,12 @@ public final class DebateBullBear {
         AnalystRegistry.ALL;
 
     private final LlmClient fastLlm;
-    private final DiagnosisMemory memory;
+    private final DiagnosisMemories memories;
 
     @Inject
-    public DebateBullBear(LlmClient fastLlm, DiagnosisMemory memory) {
+    public DebateBullBear(LlmClient fastLlm, DiagnosisMemories memories) {
         this.fastLlm = fastLlm;
-        this.memory = memory;
+        this.memories = memories;
     }
 
     public boolean runDebateRound(String side, int round, FlowContext ctx) {
@@ -70,8 +71,8 @@ public final class DebateBullBear {
         LOG.info("Debate {} R{} starting for {}", side, round + 1, code);
 
         String memCtx = "";
-        if (memory != null) {
-            String hist = memory.getAnalystContextForPrompt(code, side);
+        if (memories != null) {
+            String hist = memories.of(ctx).getAnalystContextForPrompt(code, side);
             if (!hist.isBlank()) memCtx = hist + "\n\n";
         }
 

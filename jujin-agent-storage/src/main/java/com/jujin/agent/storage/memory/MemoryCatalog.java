@@ -22,14 +22,15 @@ import java.util.Optional;
  * 形式统一了，语义反而丢了。**要收口的是归属，不是 API。**
  *
  * <h2>清点结果（2026-11-11）</h2>
- * 账本按账户分区，而三处用户数据仍是全局的 —— 换账户就会串味：
+ * 三处曾经全局的用户数据（诊断记忆 / 诊断历史+索引 / 预警）**已分区到 accounts/<id>/**，
+ * 旧位置降级为 `legacy.*`（只服务一次性迁移）。此前它们会串味：
  * <ul>
  *   <li>{@code diagnosis.memory}：完全无账户维度，A 账户的诊断会成为 B 的"上次经验"；</li>
  *   <li>{@code diagnosis.history}：写入带 accountId，**读取不带** —— 读回谁的最新诊断取决于落盘顺序；</li>
  *   <li>{@code alerts}：单一全局 JSON，与账户无关（多账户下"我的预警"其实是大家的）。</li>
  * </ul>
- * 这三条登记为 {@code risk}，**没有**在本轮改行为（改分区要配磁盘迁移与兼容读，
- * 是独立一步）。scope 一栏写的是"应该"，不是"现在"。
+ * scope 一栏写的是"应该"；{@code risk} 一栏只在"应该"与"现状"不一致时才有值，
+ * 现在为空 —— 修好一条就清一条（{@code MemoryCatalogTest} 会盯着）。
  */
 public final class MemoryCatalog {
 
@@ -62,23 +63,19 @@ public final class MemoryCatalog {
             "只增不改（回填改写自身的收益列）", null),
 
         // ── ACCOUNT 应为，现状仍是全局（风险已登记）─────────────────
+        // 2026-11-11：三处账户串味已分区（路径见下）。旧位置降级为 legacy.*，只服务迁移。
         new MemoryDomain("diagnosis.memory", MemoryScope.ACCOUNT,
-            StoragePaths.STORE_DIAGNOSIS_MEMORY, "assess",
-            "按条目 TTL 与条数上限淘汰",
-            "**无账户维度**：任一账户的诊断会进入所有账户的"
-                + "「上次分析/反思/校准」上下文。修法要配文件迁移，未在本轮做"),
+            "accounts/{id}/diagnosis/memory", "assess",
+            "按条目 TTL 与条数上限淘汰", null),
         new MemoryDomain("diagnosis.history", MemoryScope.ACCOUNT,
-            StoragePaths.STORE_DIAGNOSIS_HISTORY, "assess",
-            "按日期分文件保留",
-            "写入带 accountId，读取（loadLatest/loadRecent）不带 —— "
-                + "多账户下读到的可能是别人的最新诊断"),
+            "accounts/{id}/diagnosis/history", "assess",
+            "按日期分文件保留", null),
         new MemoryDomain("diagnosis.index", MemoryScope.ACCOUNT,
-            StoragePaths.STORE_DIAGNOSIS_INDEX, "assess",
-            "随 history 更新", "与 history 同源，账户维度同样只写在写入侧"),
+            "accounts/{id}/diagnosis/index", "assess",
+            "随 history 更新", null),
         new MemoryDomain("alerts", MemoryScope.ACCOUNT,
-            StoragePaths.STORE_ALERTS, "account",
-            "触发后自动移除",
-            "单一全局 JSON，AlertService 全程不接触 accountId —— 多账户下预警是共享的"),
+            "accounts/{id}/alerts.json", "account",
+            "触发后自动移除", null),
 
         // ── PUBLIC：与谁在用无关 ─────────────────────────────────
         new MemoryDomain("market.quote-db", MemoryScope.PUBLIC, StoragePaths.DB_QUOTE, "storage",
@@ -129,6 +126,14 @@ public final class MemoryCatalog {
         new MemoryDomain("config", MemoryScope.INSTANCE, StoragePaths.CONFIG, "app",
             "用户/安装时写", null),
         // 遗留位置：只服务于"首次访问把旧文件搬进 local 账户"那一次迁移，之后不再写。
+        new MemoryDomain("legacy.diagnosis-memory", MemoryScope.ACCOUNT,
+            StoragePaths.STORE_DIAGNOSIS_MEMORY, "assess", "迁移后不再写（只读）", null),
+        new MemoryDomain("legacy.diagnosis-history", MemoryScope.ACCOUNT,
+            StoragePaths.STORE_DIAGNOSIS_HISTORY, "assess", "迁移后不再写（只读）", null),
+        new MemoryDomain("legacy.diagnosis-index", MemoryScope.ACCOUNT,
+            StoragePaths.STORE_DIAGNOSIS_INDEX, "assess", "迁移后不再写（只读）", null),
+        new MemoryDomain("legacy.alerts", MemoryScope.ACCOUNT,
+            StoragePaths.STORE_ALERTS, "account", "迁移后不再写（只读）", null),
         new MemoryDomain("legacy.watchlist", MemoryScope.ACCOUNT, StoragePaths.STORE_WATCHLIST, "account",
             "迁移后不再写（只读）", null),
         new MemoryDomain("legacy.profiles", MemoryScope.ACCOUNT, StoragePaths.STORE_PROFILES, "abilities",

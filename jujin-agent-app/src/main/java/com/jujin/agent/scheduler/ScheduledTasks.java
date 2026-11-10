@@ -97,12 +97,16 @@ public final class ScheduledTasks {
                     return null;
                 }
             });
-            for (var a : triggered) {
+            for (var fired : triggered) {
+                var a = fired.alert();
+                // 通知带上账户：预警是"谁的关注"，推送也要回到它的主人
                 c.get(EventBus.class).publish(new NotifyEvent.PriceAlert(
                     a.code(), a.name(), a.direction(), a.targetPrice(),
-                    "预警: " + a.name() + "(" + a.code() + ") " + a.direction() + " " + a.targetPrice()));
+                    "预警[" + fired.accountId() + "]: " + a.name() + "(" + a.code() + ") "
+                        + a.direction() + " " + a.targetPrice()));
                 c.get(WebhookClient.class)
-                    .send("价格预警: " + a.name() + "(" + a.code() + ") " + a.direction() + " " + a.targetPrice());
+                    .send("价格预警[" + fired.accountId() + "]: " + a.name() + "(" + a.code() + ") "
+                        + a.direction() + " " + a.targetPrice());
             }
         });
         // ── 增量预计算：L1 数据采集 → L2 预计算 ──

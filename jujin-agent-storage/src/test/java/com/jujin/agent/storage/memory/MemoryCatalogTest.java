@@ -59,7 +59,8 @@ class MemoryCatalogTest {
     @Test
     void riskEntriesDescribeAccountLeaksNotYetFixed() {
         var risks = MemoryCatalog.withRisk();
-        assertFalse(risks.isEmpty(), "已登记的三处账户串味如果修好了，请删掉本断言并清空对应 risk");
+        // 三处串味 2026-11-11 已分区，risk 应为空；将来再出现"应为账户级但没分区"的，
+        // 必须按同一格式登记（scope=ACCOUNT 且路径不在 accounts/ 下）。
         for (var d : risks) {
             assertEquals(MemoryScope.ACCOUNT, d.scope(),
                 d.name() + " 的风险登记只描述「应为账户级但未分区」；其它问题不该占用这一栏");

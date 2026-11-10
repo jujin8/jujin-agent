@@ -3,6 +3,7 @@ package com.jujin.agent.assess.debate;
 import com.jujin.agent.assess.render.ContextBlocks;
 import com.jujin.agent.assess.render.DebatePrompts;
 import com.jujin.agent.assess.store.DiagnosisMemory;
+import com.jujin.agent.assess.store.DiagnosisMemories;
 import com.jujin.agent.assess.core.KEY;
 import com.jujin.agent.assess.llm.LlmClient;
 import com.jujin.agent.assess.core.NodeOutput;
@@ -28,12 +29,12 @@ public final class DebateNeutral {
     );
 
     private final LlmClient deepLlm;
-    private final DiagnosisMemory memory;
+    private final DiagnosisMemories memories;
 
     @Inject
-    public DebateNeutral(@Inject("deep") LlmClient deepLlm, DiagnosisMemory memory) {
+    public DebateNeutral(@Inject("deep") LlmClient deepLlm, DiagnosisMemories memories) {
         this.deepLlm = deepLlm;
-        this.memory = memory;
+        this.memories = memories;
     }
 
     /**
@@ -49,10 +50,10 @@ public final class DebateNeutral {
 
         LOG.info("Neutral debate referee starting for {}", code);
 
-        // Per-role memory for the neutral stance
+        // Per-role memories for the neutral stance
         String memCtx = "";
-        if (memory != null) {
-            String hist = memory.getAnalystContextForPrompt(code, "neutral");
+        if (memories != null) {
+            String hist = memories.of(ctx).getAnalystContextForPrompt(code, "neutral");
             if (!hist.isBlank()) memCtx = hist + "\n\n";
         }
 

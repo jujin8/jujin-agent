@@ -6,6 +6,7 @@ import com.jujin.agent.storage.*;
 import com.jujin.agent.assess.core.KEY;
 import com.jujin.agent.assess.core.SearchRouter;
 import com.jujin.agent.assess.store.DiagnosisMemory;
+import com.jujin.agent.assess.store.DiagnosisMemories;
 import com.jujin.agent.assess.llm.LlmClient;
 import com.jujin.agent.storage.Market;
 import com.jujin.agent.storage.port.FundamentalPort;
@@ -33,9 +34,9 @@ public final class AnalystFundamentals extends AnalystPreSearch {
     private final FundamentalPort finDataStore;
 
     @Inject
-    public AnalystFundamentals(LlmClient fastLlm, DiagnosisMemory memory, SearchRouter searchRouter,
+    public AnalystFundamentals(LlmClient fastLlm, DiagnosisMemories memories, SearchRouter searchRouter,
                                 FundamentalPort finDataStore) {
-        super(fastLlm, memory, searchRouter);
+        super(fastLlm, memories, searchRouter);
         this.finDataStore = finDataStore;
     }
 

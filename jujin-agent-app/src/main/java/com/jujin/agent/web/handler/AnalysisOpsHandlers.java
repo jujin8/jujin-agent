@@ -40,15 +40,17 @@ public final class AnalysisOpsHandlers {
     public static final class Sentiment implements RouteHandler {
         private final WatchlistStore wl;
         private final DiagnosisStore store;
-        public Sentiment(@Inject WatchlistStore wl, @Inject DiagnosisStore store) {
-            this.wl = wl; this.store = store;
+        private final com.jujin.agent.account.AccountStore accounts;
+        public Sentiment(@Inject WatchlistStore wl, @Inject DiagnosisStore store,
+                         @Inject com.jujin.agent.account.AccountStore accounts) {
+            this.wl = wl; this.store = store; this.accounts = accounts;
         }
         @Override public void handle(HttpContext ctx) throws Exception {
             Market m = marketParam(pathVar(ctx, "market"));
             var stocks = wl.load(m);
             int bullish = 0, bearish = 0, total = 0;
             for (String code : stocks) {
-                var h = store.query(code, 1);
+                var h = store.query(accounts.currentId(), code, 1);
                 if (h.isEmpty()) continue; total++;
                 String dec = (String) h.get(0).get("decision");
                 if ("BUY".equals(dec) || "OVERWEIGHT".equals(dec)) bullish++;
@@ -65,8 +67,10 @@ public final class AnalysisOpsHandlers {
     public static final class Pulse implements RouteHandler {
         private final DataFeed feed;
         private final DiagnosisStore store;
-        public Pulse(@Inject DataFeed feed, @Inject DiagnosisStore store) {
-            this.feed = feed; this.store = store;
+        private final com.jujin.agent.account.AccountStore accounts;
+        public Pulse(@Inject DataFeed feed, @Inject DiagnosisStore store,
+                     @Inject com.jujin.agent.account.AccountStore accounts) {
+            this.feed = feed; this.store = store; this.accounts = accounts;
         }
         @Override public void handle(HttpContext ctx) throws Exception {
             String code = decode(pathVar(ctx, "code"));
@@ -77,7 +81,7 @@ public final class AnalysisOpsHandlers {
                 var items = feed.fetch(DataTopic.QUOTE, code, market);
                 if (!items.isEmpty()) pulse.put("quote", items.get(0).content());
             } catch (Exception ignored) {}
-            var history = store.query(code, 1);
+            var history = store.query(accounts.currentId(), code, 1);
             if (!history.isEmpty()) pulse.put("lastDiagnosis", history.get(0));
             ctx.sendJson(200, pulse);
         }
@@ -88,10 +92,13 @@ public final class AnalysisOpsHandlers {
         private final TencentQuoteClient tc;
         private final DiagnosisStore store;
         private final FundamentalsClient fundamentals;
+        private final com.jujin.agent.account.AccountStore accounts;
         public WatchlistOverview(@Inject WatchlistStore wl, @Inject TencentQuoteClient tc,
                                  @Inject DiagnosisStore store,
-                                 @Inject FundamentalsClient fundamentals) {
+                                 @Inject FundamentalsClient fundamentals,
+                                 @Inject com.jujin.agent.account.AccountStore accounts) {
             this.wl = wl; this.tc = tc; this.store = store; this.fundamentals = fundamentals;
+            this.accounts = accounts;
         }
         @Override public void handle(HttpContext ctx) throws Exception {
             Market m = marketParam(pathVar(ctx, "market"));
@@ -100,7 +107,7 @@ public final class AnalysisOpsHandlers {
             for (String code : stocks) {
                 try {
                     var q = tc.fetchOne(StockIdentity.of(code, m));
-                    var history = store.query(code, 1);
+                    var history = store.query(accounts.currentId(), code, 1);
                     var item = new LinkedHashMap<String, Object>();
                     item.put("code", code);
                     if (q != null) {

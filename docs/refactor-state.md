@@ -35,6 +35,39 @@
 
 ## 1. 已完成
 
+### 账户串味收口：诊断记忆 / 诊断历史 / 预警分区到 `accounts/<id>/`（2026-11-11）
+
+S5 清点出三处**应为账户级、实际全局**的状态，这里把它们真正分区。
+
+**做法（三处同一套）**
+
+| 状态 | 新位置 | 路由/读写的口径 |
+|---|---|---|
+| 诊断记忆 | `accounts/<id>/diagnosis/memory` | 新增 `DiagnosisMemories`（路由）：`forAccount(id)` / `of(FlowContext)`；缺账户**响亮失败**，不静默回落 |
+| 诊断历史 + 索引 | `accounts/<id>/diagnosis/{history,index}` | `DiagnosisStore` 的所有读方法加 `accountId`（`loadLatest/findCached/existsToday/loadRecent/query/queryRange`）；写本来就带 account |
+| 价格预警 | `accounts/<id>/alerts.json` | `AlertService` 改为按账户懒加载；`check()` 返回 `Fired(accountId, alert)`，通知带上账户 |
+
+**迁移**：三处都在**启动时**把旧全局数据搬进 `local` 账户（与自选/组合同一口径），
+规则一致 —— 目标已有数据就不动（宁可不迁，也不要覆盖），搬空后删旧目录。
+
+**关键设计**：账户维度**由目录承载**，类内不再判断"这是全局还是账户的"。判断一旦留在实现里，
+必然有人绕过它。管线内账户来自 `KEY.ACCOUNT_ID`（`runGraph` 入口已归一化）；
+HTTP 侧来自 `AccountStore.currentId()`。
+
+**测试**（4 + 3 + 4 条，均是本次新增）：
+- `DiagnosisMemoriesTest`：两个账户写同名标的互不可见、缺账户响亮失败、旧数据归入 local、
+  已有账户数据不被覆盖；
+- `AlertServiceAccountTest`：按账户隔离、删 A 不动 B、旧文件迁移、不覆盖已有文件；
+- `DiagnosisStoreTest` 改成显式传账户。
+
+`MemoryCatalog` 里三条 `risk` 清空，旧位置降级为 `legacy.*`（只服务迁移）；
+`MemoryCatalogTest` 的"风险项必须非空"断言相应放开 —— 修好就该清。
+
+**没做**：旧数据归属只能选一个确定答案（`local`），多账户老用户需要自己切到 local 再看历史；
+那是迁移的固有限制，不是遗漏。
+
+## 1. 已完成
+
 ### 命名：`InvestStyleProfile` → `InvestStyle`（2026-11-11）
 
 **为什么改**（三条，按分量排）：
@@ -1418,7 +1451,7 @@ hint 是"价格/数据可能已经变化 —— 需要就重新发起"。
   - 做法：域内提供 `XxxTask`（`@Inject` 依赖，方法无参），`ScheduledTasks` 只负责
     `c.get(XxxTask.class).run()` 与进度/日志。断言：`ScheduledTasks` 不得再 import 域服务的具体类。
 
-- [ ] **把三处账户串味分区到 `accounts/<id>/`**（2026-11-11 记，S5 清点出来的）
+- [x] **把三处账户串味分区到 `accounts/<id>/`**（2026-11-11 完成，见「账户串味收口」）
   - 对象：`store/diagnosis/memory`（完全无账户）、`store/diagnosis/history` + `index`
     （写入带 accountId、读取不带）、`store/alerts.json`（单一全局文件，`AlertService` 不接触 accountId）。
   - 为什么没在本轮做：分区要配**磁盘迁移 + 兼容读**（旧文件还在，回滚要能读回来），

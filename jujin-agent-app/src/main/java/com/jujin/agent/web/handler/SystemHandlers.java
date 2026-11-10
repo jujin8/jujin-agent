@@ -5,6 +5,7 @@ import com.jujin.agent.assess.assembly.PipelineAssembly;
 import com.jujin.agent.assess.llm.LlmClient;
 
 import com.jujin.agent.assess.store.DiagnosisMemory;
+import com.jujin.agent.assess.store.DiagnosisMemories;
 
 import com.jujin.agent.assess.store.DiagnosisStore;
 
@@ -40,11 +41,15 @@ public final class SystemHandlers {
 
     public static final class Latest implements RouteHandler {
         private final DiagnosisStore store;
-        public Latest(@Inject DiagnosisStore store) { this.store = store; }
+        private final com.jujin.agent.account.AccountStore accounts;
+        public Latest(@Inject DiagnosisStore store,
+                      @Inject com.jujin.agent.account.AccountStore accounts) {
+            this.store = store; this.accounts = accounts;
+        }
         @Override public void handle(HttpContext ctx) throws Exception {
             String date = queryParam(ctx, "date");
             LocalDate d = ApiSupport.dateParam(date, LocalDate.now(), "date");
-            var results = store.queryRange(d.minusDays(1), d, 50);
+            var results = store.queryRange(accounts.currentId(), d.minusDays(1), d, 50);
             var summary = new LinkedHashMap<String, Object>();
             long buys = results.stream().filter(r ->
                 "BUY".equals(r.get("decision")) || "OVERWEIGHT".equals(r.get("decision"))).count();
@@ -58,11 +63,12 @@ public final class SystemHandlers {
     }
 
     public static final class Stats implements RouteHandler {
-        private final DiagnosisMemory memory;
-        public Stats(@Inject DiagnosisMemory memory) { this.memory = memory; }
+        private final DiagnosisMemories memories;
+        private final com.jujin.agent.account.AccountStore accounts;
+        public Stats(@Inject DiagnosisMemories memories, @Inject com.jujin.agent.account.AccountStore accounts) { this.memories = memories; this.accounts = accounts; }
         @Override public void handle(HttpContext ctx) throws Exception {
             var m = new LinkedHashMap<String, Object>();
-            m.put("memoryEntries", memory.listEntries().size());
+            m.put("memoryEntries", memories.forAccount(accounts.currentId()).listEntries().size());
             m.put("markets", "CN,US,HK");
             ctx.sendJson(200, m);
         }
@@ -71,14 +77,16 @@ public final class SystemHandlers {
     public static final class FullHealth implements RouteHandler {
         private final DiagnosisStore store;
         private final com.jujin.agent.storage.db.NewsCache newsCache;
+        private final com.jujin.agent.account.AccountStore accounts;
         public FullHealth(@Inject DiagnosisStore store,
-                          @Inject com.jujin.agent.storage.db.NewsCache newsCache) {
-            this.store = store; this.newsCache = newsCache;
+                          @Inject com.jujin.agent.storage.db.NewsCache newsCache,
+                          @Inject com.jujin.agent.account.AccountStore accounts) {
+            this.store = store; this.newsCache = newsCache; this.accounts = accounts;
         }
         @Override public void handle(HttpContext ctx) throws Exception {
             var h = new LinkedHashMap<String, Object>();
             h.put("server", "running");
-            try { store.query("600519", 1); h.put("kline_store", "ok"); }
+            try { store.query(accounts.currentId(), "600519", 1); h.put("kline_store", "ok"); }
             catch (Exception e) { h.put("kline_store", "unavailable"); }
             // 修复：旧实现每次健康检查真实抓取一次新闻（打东财、慢端点）；改为本地 NewsCache 探测
             try {

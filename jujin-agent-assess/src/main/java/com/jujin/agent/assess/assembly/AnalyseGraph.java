@@ -19,6 +19,7 @@ import com.jujin.agent.assess.engine.DiagnosisEngine;
 import com.jujin.agent.assess.store.NodeDetailCache;
 
 import com.jujin.agent.assess.store.DiagnosisMemory;
+import com.jujin.agent.assess.store.DiagnosisMemories;
 
 import com.jujin.agent.storage.*;
 import com.jujin.freeway.flow.*;
@@ -51,20 +52,20 @@ public final class AnalyseGraph implements DiagnosisEngine {
 
     private static final Logger LOG = LoggerFactory.getLogger(AnalyseGraph.class);
     private final InvestStyle investStyle;
-    private final DiagnosisMemory memory;
+    private final DiagnosisMemories memories;
     private final EventBus eventBus;
     private final PipelineAssembly assembly;
     private final ResultAssembler resultAssembler;
     private final FlowEngine engine;
     private final ReflectionEngine reflectionEngine;
 
-    public AnalyseGraph(@Inject DiagnosisMemory memory,
+    public AnalyseGraph(@Inject DiagnosisMemories memories,
                         @Inject EventBus eventBus,
                         @Inject PipelineAssembly assembly,
                         @Inject FlowEngine engine,
                         @Inject ReflectionEngine reflectionEngine,
                         @Inject InvestStyle investStyle) {
-        this.memory = memory;
+        this.memories = memories;
         this.eventBus = eventBus;
         this.assembly = assembly;
         this.engine = engine;
@@ -138,9 +139,9 @@ public final class AnalyseGraph implements DiagnosisEngine {
     // Reflection (DiagnosisEngine interface)
     // ═══════════════════════════════════════════════════════════════
 
-    public void resolvePending(String code, Market market, DiagnosisMemory.PastEntry pending,
-                               String investStyle) {
-        reflectionEngine.resolvePending(code, market, pending, investStyle);
+    public void resolvePending(String accountId, String code, Market market,
+                               DiagnosisMemory.PastEntry pending, String investStyle) {
+        reflectionEngine.resolvePending(accountId, code, market, pending, investStyle);
     }
 
     public void resolveAllPending() {
@@ -171,9 +172,9 @@ public final class AnalyseGraph implements DiagnosisEngine {
             if (eventBus != null) eventBus.publish(new NotifyEvent.DiagnosisStarted(code, market.name()));
             if (eventBus != null) eventBus.publish(new MetricEvent.DiagnosisStarted(code, market.name(), mode));
 
-            if (memory != null) memory.getPending(code).ifPresent(pending -> {
+            if (memories != null) memories.forAccount(accountId).getPending(code).ifPresent(pending -> {
                 try {
-                    resolvePending(code, market, pending, pending.investStyle());
+                    resolvePending(accountId, code, market, pending, pending.investStyle());
                 } catch (Exception e) {
                     LOG.warn("Reflection resolve failed for {}: {}", code, e.getMessage());
                 }
@@ -225,7 +226,7 @@ public final class AnalyseGraph implements DiagnosisEngine {
                 LOG.warn("NodeDetailCache save failed for {}: {}", code, e.getMessage());
             }
             if (listener != null) listener.onEvent(DiagnosisEvent.result(result));
-            if (memory != null && result != null) memory.markPending(code, activeStyle.id(), market, result);
+            if (memories != null && result != null) memories.forAccount(accountId).markPending(code, activeStyle.id(), market, result);
 
             long durationMs = System.currentTimeMillis() - t0;
             if (eventBus != null && result != null) {

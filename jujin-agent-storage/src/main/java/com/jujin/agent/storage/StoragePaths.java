@@ -451,6 +451,30 @@ public final class StoragePaths {
         return accountDir(accountId) + "/" + child;
     }
 
+    // ── 账户内状态（2026-11-11：诊断记忆/历史、预警迁入账户目录）────────
+    // 这几处原来是全局的，多账户下会串味（A 账户的诊断会成为 B 的"上次经验"）。
+    // 迁移由各 store 在启动时做一次；旧位置常量保留，只服务那一次迁移。
+
+    /** 账户内的诊断记忆目录：{@code accounts/<id>/diagnosis/memory}。 */
+    public static String accountDiagnosisMemory(String accountId) {
+        return accountPath(accountId, "diagnosis/memory");
+    }
+
+    /** 账户内的诊断历史目录：{@code accounts/<id>/diagnosis/history}。 */
+    public static String accountDiagnosisHistory(String accountId) {
+        return accountPath(accountId, "diagnosis/history");
+    }
+
+    /** 账户内的诊断索引目录：{@code accounts/<id>/diagnosis/index}。 */
+    public static String accountDiagnosisIndex(String accountId) {
+        return accountPath(accountId, "diagnosis/index");
+    }
+
+    /** 账户内的价格预警文件：{@code accounts/<id>/alerts.json}。 */
+    public static String accountAlerts(String accountId) {
+        return accountPath(accountId, "alerts.json");
+    }
+
     /**
      * 自选列表的**遗留位置**：{@code store/watchlist/<market>.json}（无账户维度）。
      *

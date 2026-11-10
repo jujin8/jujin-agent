@@ -5,6 +5,7 @@ import com.jujin.agent.assess.core.AnalystRole;
 import com.jujin.agent.storage.*;
 import com.jujin.agent.assess.core.KEY;
 import com.jujin.agent.assess.store.DiagnosisMemory;
+import com.jujin.agent.assess.store.DiagnosisMemories;
 import com.jujin.agent.storage.port.PlaybookPort;
 import com.jujin.agent.assess.llm.LlmClient;
 import com.jujin.agent.storage.Market;
@@ -28,8 +29,8 @@ public final class AnalystLockup extends AnalystBase {
     public static final String LABEL = AnalystRole.LOCKUP_LABEL;
 
     @Inject
-    public AnalystLockup(LlmClient fastLlm, DiagnosisMemory memory, PlaybookPort playbook) {
-        super(fastLlm, memory, playbook);
+    public AnalystLockup(LlmClient fastLlm, DiagnosisMemories memories, PlaybookPort playbook) {
+        super(fastLlm, memories, playbook);
     }
 
     @Override public String role() { return ROLE; }

@@ -17,6 +17,7 @@ import com.jujin.agent.assess.store.NodeDetailCache;
 import com.jujin.agent.assess.render.ReportGenerator;
 
 import com.jujin.agent.assess.store.DiagnosisMemory;
+import com.jujin.agent.assess.store.DiagnosisMemories;
 
 import com.jujin.agent.assess.store.DiagnosisStore;
 
@@ -177,7 +178,7 @@ public final class AnalysisCnDiagnosisHandlers {
                 Optional<String> fp = freshness.fingerprint(code, Market.CN, style, dagJson,
                     assembly.debateRounds(), assembly.riskRounds(), mode);
                 if (fp.isPresent()) {
-                    Optional<Map<String, Object>> cached = store.findCached(code, Market.CN, investStyle, fp.get());
+                    Optional<Map<String, Object>> cached = store.findCached(accounts.currentId(), code, Market.CN, investStyle, fp.get());
                     if (cached.isPresent() && isCompleteCache(cached.get())) {
                         ctx.sendJson(200, cached.get());
                         return;
@@ -226,7 +227,7 @@ public final class AnalysisCnDiagnosisHandlers {
                 Optional<String> fp = freshness.fingerprint(code, Market.CN, style, dagJson,
                     assembly.debateRounds(), assembly.riskRounds(), mode);
                 if (fp.isPresent()) {
-                    Optional<Map<String, Object>> cached = store.findCached(
+                    Optional<Map<String, Object>> cached = store.findCached(accounts.currentId(),
                         code, Market.CN, investStyle, fp.get());
                     if (cached.isPresent() && isCompleteCache(cached.get())
                             && NodeDetailCache.exists(code, Market.CN, investStyle, mode, LocalDate.now())) {
@@ -292,9 +293,11 @@ public final class AnalysisCnDiagnosisHandlers {
      */
     public static final class GetLatestDiagnosis implements RouteHandler {
         private final DiagnosisStore diagnosisStore;
+        private final com.jujin.agent.account.AccountStore accounts;
 
-        public GetLatestDiagnosis(@Inject DiagnosisStore diagnosisStore) {
-            this.diagnosisStore = diagnosisStore;
+        public GetLatestDiagnosis(@Inject DiagnosisStore diagnosisStore,
+                                  @Inject com.jujin.agent.account.AccountStore accounts) {
+            this.diagnosisStore = diagnosisStore; this.accounts = accounts;
         }
 
         @Override
@@ -303,7 +306,7 @@ public final class AnalysisCnDiagnosisHandlers {
             String style = queryParam(ctx, "style", "value");
 
             Optional<Map<String, Object>> diagnosis =
-                diagnosisStore.loadLatest(code, Market.CN, style);
+                diagnosisStore.loadLatest(accounts.currentId(), code, Market.CN, style);
 
             if (diagnosis.isEmpty()) {
                 throw notFound("未找到诊断报告: " + code + " (" + style + ")");
@@ -319,9 +322,11 @@ public final class AnalysisCnDiagnosisHandlers {
      */
     public static final class GetDiagnosisHistory implements RouteHandler {
         private final DiagnosisStore diagnosisStore;
+        private final com.jujin.agent.account.AccountStore accounts;
 
-        public GetDiagnosisHistory(@Inject DiagnosisStore diagnosisStore) {
-            this.diagnosisStore = diagnosisStore;
+        public GetDiagnosisHistory(@Inject DiagnosisStore diagnosisStore,
+                                  @Inject com.jujin.agent.account.AccountStore accounts) {
+            this.diagnosisStore = diagnosisStore; this.accounts = accounts;
         }
 
         @Override
@@ -331,7 +336,7 @@ public final class AnalysisCnDiagnosisHandlers {
             int limit = intParam(ctx, "limit", 10);
 
             List<Map<String, Object>> history =
-                diagnosisStore.loadRecent(code, Market.CN, style, limit);
+                diagnosisStore.loadRecent(accounts.currentId(), code, Market.CN, style, limit);
 
             ctx.sendJson(200, Map.of(
                 "code", code,
@@ -349,9 +354,11 @@ public final class AnalysisCnDiagnosisHandlers {
      */
     public static final class BatchDiagnosisStatus implements RouteHandler {
         private final DiagnosisStore diagnosisStore;
+        private final com.jujin.agent.account.AccountStore accounts;
 
-        public BatchDiagnosisStatus(@Inject DiagnosisStore diagnosisStore) {
-            this.diagnosisStore = diagnosisStore;
+        public BatchDiagnosisStatus(@Inject DiagnosisStore diagnosisStore,
+                                  @Inject com.jujin.agent.account.AccountStore accounts) {
+            this.diagnosisStore = diagnosisStore; this.accounts = accounts;
         }
 
         @Override
@@ -370,7 +377,7 @@ public final class AnalysisCnDiagnosisHandlers {
 
             Map<String, Boolean> status = new LinkedHashMap<>();
             for (String code : codes) {
-                boolean exists = diagnosisStore.existsToday(code, Market.CN, style);
+                boolean exists = diagnosisStore.existsToday(accounts.currentId(), code, Market.CN, style);
                 status.put(code, exists);
             }
 
@@ -409,16 +416,18 @@ public final class AnalysisCnDiagnosisHandlers {
     /** Trend analysis — GET /api/analysis/{code}/trend */
     public static final class Trend implements RouteHandler {
         private final DiagnosisEngine graph;
-        private final DiagnosisMemory memory;
-        public Trend(@Inject DiagnosisEngine graph, @Inject DiagnosisMemory memory) {
-            this.graph = graph; this.memory = memory;
+        private final DiagnosisMemories memories;
+        private final com.jujin.agent.account.AccountStore accounts;
+        public Trend(@Inject DiagnosisEngine graph, @Inject DiagnosisMemories memories,
+                     @Inject com.jujin.agent.account.AccountStore accounts) {
+            this.graph = graph; this.memories = memories; this.accounts = accounts;
         }
         @Override public void handle(HttpContext ctx) throws Exception {
             String code = AnalysisSerialization.Serialize.decode(pathVar(ctx, "code"));
             Market market = Market.detect(code);
             String investStyle = queryParam(ctx, "investStyle");
             var result = graph.diagnose(code, market, null, investStyle);
-            String prevCtx = memory.getPastContextForPrompt(code);
+            String prevCtx = memories.forAccount(accounts.currentId()).getPastContextForPrompt(code);
             boolean hasPrev = !prevCtx.isBlank();
             String trend = "首次诊股";
             if (hasPrev) {

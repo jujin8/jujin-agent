@@ -41,7 +41,9 @@ import com.jujin.freeway.ioc.Binder;
 final class QuantWiring {
 
     void bind(Binder b) {
-        b.bind(DiagnosisMemory.class).to(DiagnosisMemory.class);
+        // 诊断记忆按账户路由（DiagnosisMemories.forAccount）—— 不再有"全局那一份"。
+        b.bind(com.jujin.agent.assess.store.DiagnosisMemories.class)
+            .to(com.jujin.agent.assess.store.DiagnosisMemories.class);
         b.bind(DiagnosisStore.class).to(DiagnosisStore.class);
         b.bind(AiguQuantFactorSource.class).to(QuantAiguFactorSource.class);
         // 风格画像经容器级联解析（application.* / env / CLI / config.json 全可见；
