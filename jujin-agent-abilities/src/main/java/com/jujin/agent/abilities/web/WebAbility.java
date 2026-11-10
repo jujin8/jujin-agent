@@ -131,6 +131,12 @@ public void registerInto(ToolRegistry reg) {
                         r.text(), r.truncated(), null);
 
                     var sb = new StringBuilder();
+                    String suspect = boilerplateReason(r.text());
+                    if (suspect != null) {
+                        // 200 但没正文是最坏的一种"成功"：模型会把反爬页当资料用。
+                        // 不拦，但必须说出来 —— 它据此换来源比拿到错资料强。
+                        sb.append("⚠️ 正文可疑：").append(suspect).append("\n");
+                    }
                     if (r.title() != null && !r.title().isBlank()) sb.append("标题：").append(r.title()).append("\n");
                     sb.append("来源：").append(ref.id()).append("\n");
                     sb.append("字符数：").append(ref.chars());
@@ -148,6 +154,26 @@ public void registerInto(ToolRegistry reg) {
                 }
             }
         };
+    }
+
+    /** 抓到的是反爬页 / JS 外壳还是正文？返回原因，正常返回 null。 */
+    static String boilerplateReason(String text) {
+        if (text == null || text.isBlank()) return "正文为空（可能是脚本渲染页面或二进制内容）";
+        String t = text.trim();
+        String head = t.substring(0, Math.min(400, t.length()));
+        String lower = head.toLowerCase(java.util.Locale.ROOT);
+        for (String marker : new String[]{"安全验证", "人机验证", "验证码", "访问受限", "请稍后重试",
+                "captcha", "enable javascript", "需要启用 javascript", "javascript is required"}) {
+            if (lower.contains(marker)) {
+                return "命中反爬/验证页特征「" + marker + "」—— 换来源，或改用 web_search 拿别的链接";
+            }
+        }
+        // 极短正文几乎都不是文章：要么被拦，要么是 JS 空壳
+        if (t.length() < 200) {
+            return "正文只有 " + t.length() + " 字符，多半不是文章正文；前 80 字：" + head.replace('\n', ' ')
+                .substring(0, Math.min(80, head.length()));
+        }
+        return null;
     }
 
     // ── doc_search ──────────────────────────────────────────

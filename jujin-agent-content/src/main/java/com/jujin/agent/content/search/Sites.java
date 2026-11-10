@@ -28,10 +28,12 @@ public final class Sites {
 
     private static Map<String, SiteSpec> build() {
         var m = new LinkedHashMap<String, SiteSpec>();
-        m.put("eastmoney", new SiteSpec("eastmoney", "东方财富站内搜索",
-            "https://so.eastmoney.com/web/s?keyword={q}", Set.of("q")));
-        m.put("baidu", new SiteSpec("baidu", "百度",
-            "https://www.baidu.com/s?wd={q}", Set.of("q")));
+        // 2026-11-10 实测（真实网络、同一查询词）：
+        //   bing       200 / 1.4k 正文 / 内含真实结果  ← 保留
+        //   baidu      200 但命中"百度安全验证"反爬页（21 字）  ← 撤掉
+        //   eastmoney  200 但只是 JS 外壳（491 字全是导航）      ← 撤掉
+        // 内置样例的准入标准就是这一条：**抓一次能拿到正文**。
+        // 留着一个跑不通的样例，比不提供更坏 —— 它会让"配了却没用"变成默认体验。
         m.put("bing", new SiteSpec("bing", "Bing",
             "https://www.bing.com/search?q={q}", Set.of("q")));
         return Map.copyOf(m);

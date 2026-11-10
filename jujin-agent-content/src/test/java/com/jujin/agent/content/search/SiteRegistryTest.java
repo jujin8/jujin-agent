@@ -49,6 +49,6 @@ class SiteRegistryTest {
     @Test
     void missingConfigFallsBackToBuiltIns(@TempDir Path home) {
         var reg = new SiteRegistry(home);
-        assertTrue(reg.find("eastmoney").isPresent());
+        assertTrue(reg.find("bing").isPresent());
     }
 }

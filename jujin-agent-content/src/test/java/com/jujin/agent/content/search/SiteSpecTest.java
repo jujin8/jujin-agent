@@ -43,10 +43,10 @@ class SiteSpecTest {
         assertTrue(e.getMessage().contains("不一致"), e.getMessage());
     }
 
+    /** 内置样例只保留实测能拿到正文的（2026-11-10 真跑过三个，只有 bing 可用）。 */
     @Test
-    void builtInSitesAreRegistered() {
-        assertTrue(Sites.find("eastmoney").isPresent());
-        assertTrue(Sites.ids().contains("bing"));
+    void builtInSitesAreVerifiedOnes() {
+        assertTrue(Sites.find("bing").isPresent());
         assertTrue(Sites.find("nope").isEmpty());
     }
 }

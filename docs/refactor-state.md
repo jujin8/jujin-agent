@@ -10,7 +10,7 @@
 | 项 | 值 |
 |---|---|
 | 模块数 | 13（`runtime / storage / indicators / session / content / account / market / quant / assess / abilities / harness / app / cli`） |
-| 测试 | **1289 个，`mvn -o -DskipFrontend=true verify` BUILD SUCCESS**（五道构建护栏 + 上下文压缩离线评测 + 启动守卫） |
+| 测试 | **1293 个，`mvn -o -DskipFrontend=true verify` BUILD SUCCESS**（五道构建护栏 + 上下文压缩离线评测 + 启动守卫） |
 | 架构断言 | `scripts/check-retired.sh`（退场符号 + 模块依赖方向）、`scripts/check-deps.sh`（pom 声明 ↔ 实际引用）、`scripts/check-packages.sh`（quant 包依赖 DAG + 端口化债务棘轮）、`scripts/check-cycles.sh`（包级互相 import）、`scripts/check-unused-deps.sh`（外部依赖声明了却不用）——都绑在 `verify`；**各自的误报边界见下文「五道守卫」** |
 | 成品 jar | `jujin-agent-app/target/jujin-agent.jar` 16.0 MB；TUI `jujin-agent-cli-0.1.12.jar` 1.7 MB |
 
@@ -1976,6 +1976,54 @@ Maven 直接拒建（reactor cyclic reference）。这不是靠"再拆一个包"
 
 新增测试 12 个：解析（含缺 url、limit 上限、时间解析失败）、provider 选择与降级、
 站点参数编码与未声明参数拒绝。
+
+### 站点配方实跑（2026-11-10，真实网络）
+
+三个内置配方用同一查询词「央行降准」各跑一次（`WebFetcher` 真发请求）：
+
+| 站点 | 结果 | 正文 | 判定 |
+|---|---|---|---|
+| `bing` | 200 / 714ms | 1,476 字，含真实结果（pbc.gov.cn 等） | ✅ 可用 |
+| `baidu` | 200 / 2,211ms | 21 字：「百度安全验证」 | ❌ 反爬页 |
+| `eastmoney` | 200 / 150ms | 491 字，全是导航壳（结果靠 JS 渲染） | ❌ 无正文 |
+
+**两个"成功"，三种失败**：这组数据把"站点配方会烂"从担心变成了事实，
+而且是最坏的那种 —— **状态码 200、看起来正常、内容毫无用处**。
+
+由此做了三处改动：
+
+1. **内置样例按实测收敛**：只留 `bing`。留一个跑不通的样例比不提供更坏，
+   它会让"配了却没用"变成默认体验。
+2. **抓取质量闸**（`WebAbility.boilerplateReason`）：正文命中反爬标记
+   （安全验证 / 人机验证 / captcha / 需要启用 JavaScript）或短于 200 字时，
+   在工具输出**前面**明确写"⚠️ 正文可疑：…"。**不拦截**——拦了模型拿不到任何东西；
+   但要让它知道这段东西不能当资料用。
+3. **内置样例的准入标准写死**：抓一次能拿到正文。这条标准同样适用于 agent 驱动（见下）。
+
+### 评估：站点配方能否由 agent 驱动（2026-11-10）
+
+**结论：可以做，但必须"自验证 + 用户确认"，不能让 agent 直接写。** 依据就是上面那组实测。
+
+| 维度 | 判断 |
+|---|---|
+| 收益 | 有限。通用场景 `web_search(site="域名")` 已经覆盖；配方只在"参数名不可猜 + 反复查"时才有额外价值 |
+| 主要风险 | **agent 会编模板**。实测里三个"看起来合理"的模板两个是废的 —— agent 凭记忆写出的只会更差 |
+| 次要风险 | 配方会过期。站点改版后失效而无人知晓，比没配更坏 |
+| 副作用 | 写用户 `config.json` 是持久化改动，需要确认 |
+
+**建议的形态（三步）**：
+
+1. **提议**：新增工具 `remember_site(siteId, title, urlTemplate, params)`，只产出候选，不落盘。
+2. **自验证（不可省）**：用同一个 `WebFetcher` + `boilerplateReason` 真跑一次，全部满足才允许保存：
+   - 状态 200 且未被判为可疑正文；
+   - 正文长度 ≥ 500 字（搜索页有结果时通常远超此值）；
+   - 正文包含查询词（或词的子串）—— 能过滤掉"能打开但没搜到"的页面。
+3. **确认与过期**：写入**独立文件** `sites.auto.json`（不污染用户手写的 `config.json`，
+   优先级 `config.json > sites.auto.json > 内置`）；条目带 `savedAt` / `lastVerifiedAt` /
+   `verifyFails`，连续 3 次验证失败自动标"待复核"并在工具输出里提示。
+
+**明确不做的**：让 agent 自由写地址簿（会变成一堆半坏配方）；用 LLM 判断"这个页面看起来对不对"
+（人看一眼就知道是验证码页，模型反而容易自我说服）。
 
 ### 站点配方：把契约钉死 + 配置驱动（2026-11-10）
 
