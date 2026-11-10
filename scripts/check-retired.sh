@@ -171,7 +171,7 @@ layers() {
 # 存储层在最底：只许依赖框架。它一旦 import 上层，"改一张表要懂采集/分析" 就回来了。
 # 注意：**不能**用包名判断 storage → data（两者共用 com.jujin.agent.data.*，是拆包）；
 # 那条边界由 Maven 保证 —— data-storage 若依赖 jujin-agent-data 就是模块环，构建直接失败。
-for up in runtime quant analyst abilities harness app; do
+for up in runtime quant assess abilities harness app; do
     layers jujin-agent-data-storage "$up" "data-storage 不得依赖 $up"
 done
 
@@ -184,13 +184,13 @@ layers jujin-agent-app       cli      "app 不得依赖 cli（会把 JLine 打�
 
 
 # 外壳层不得认识领域实现：harness 只许依赖 runtime 的 AgentModel 端口。
-# 曾经用 `model instanceof com.jujin.agent.analyst.runtime.LlmAgentModel` 开流式增量 ——
+# 曾经用 `model instanceof com.jujin.agent.assess.runtime.LlmAgentModel` 开流式增量 ——
 # 全限定名绕过了 import 审查，check-deps 看不见，IDE 的依赖矩阵也看不见。
-harness_leaks=$(grep -rn --include='*.java' 'com\.jujin\.agent\.analyst\.' \
+harness_leaks=$(grep -rn --include='*.java' 'com\.jujin\.agent\.assess\.' \
     jujin-agent-harness/src/main/java 2>/dev/null \
     | grep -vE ':[0-9]+: *\*|:[0-9]+: *//' || true)
 if [ -n "$harness_leaks" ]; then
-    echo "❌ harness 主源码引用了 analyst 的具体实现（应只用 runtime 的端口）："
+    echo "❌ harness 主源码引用了 assess 的具体实现（应只用 runtime 的端口）："
     echo "$harness_leaks" | sed 's/^/   /'
     fail=1
 fi

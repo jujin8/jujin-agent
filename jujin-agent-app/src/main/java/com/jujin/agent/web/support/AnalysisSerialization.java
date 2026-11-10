@@ -1,6 +1,6 @@
 package com.jujin.agent.web.support;
 
-import com.jujin.agent.analyst.core.DiagnosisEvent;
+import com.jujin.agent.assess.core.DiagnosisEvent;
 
 import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;

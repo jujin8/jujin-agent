@@ -24,10 +24,10 @@
             <version>${project.version}</version></dependency>
         <dependency><groupId>com.jujin8.freeway</groupId><artifactId>jujin-agent-harness</artifactId>
             <version>${project.version}</version></dependency>
-        <!-- 下面两个此前是靠 abilities 传递进来的（app 主源码 import analyst 14 处、
+        <!-- 下面两个此前是靠 abilities 传递进来的（app 主源码 import assess 14 处、
              runtime 1 处，却一处都没声明）。传递依赖能编译通过，但一旦 abilities
              调整依赖，app 会在毫无关联的时机编译失败。用到的就得显式声明。 -->
-        <dependency><groupId>com.jujin8.freeway</groupId><artifactId>jujin-agent-analyst</artifactId>
+        <dependency><groupId>com.jujin8.freeway</groupId><artifactId>jujin-agent-assess</artifactId>
             <version>${project.version}</version></dependency>
         <dependency><groupId>com.jujin8.freeway</groupId><artifactId>jujin-agent-runtime</artifactId>
             <version>${project.version}</version></dependency>

@@ -1,14 +1,14 @@
 package com.jujin.agent.web.handler;
 
-import com.jujin.agent.analyst.core.InvestStyleProfile;
+import com.jujin.agent.assess.core.InvestStyleProfile;
 
-import com.jujin.agent.analyst.core.DiagnosisFreshness;
+import com.jujin.agent.assess.core.DiagnosisFreshness;
 
-import com.jujin.agent.analyst.graph.GraphSetup;
+import com.jujin.agent.assess.graph.GraphSetup;
 
-import com.jujin.agent.analyst.engine.DiagnosisEngine;
+import com.jujin.agent.assess.engine.DiagnosisEngine;
 
-import com.jujin.agent.analyst.store.DiagnosisStoreV2;
+import com.jujin.agent.assess.store.DiagnosisStoreV2;
 
 import com.jujin.agent.data.*;
 import com.jujin.freeway.http.HttpContext;

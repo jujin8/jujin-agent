@@ -1,6 +1,6 @@
 package com.jujin.agent.analysis;
 
-import com.jujin.agent.analyst.core.AiguQuantFactorSource;
+import com.jujin.agent.assess.core.AiguQuantFactorSource;
 import com.jujin.agent.data.Market;
 import com.jujin.agent.data.StockIdentity;
 import com.jujin.agent.data.index.StockInfoIndex;

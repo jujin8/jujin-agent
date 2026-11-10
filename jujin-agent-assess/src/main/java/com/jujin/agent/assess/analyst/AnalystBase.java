@@ -1,0 +1,525 @@
+package com.jujin.agent.assess.analyst;
+
+import com.jujin.agent.assess.contract.PipelineContract;
+
+import com.jujin.agent.assess.core.PromptRules;
+import com.jujin.agent.assess.core.KEY;
+import com.jujin.agent.assess.core.NodeOutput;
+import com.jujin.agent.assess.store.AnalystCache;
+import com.jujin.agent.assess.store.DiagnosisMemory;
+import com.jujin.agent.assess.llm.LlmClient;
+import com.jujin.agent.data.Market;
+import com.jujin.agent.data.port.PlaybookPort;
+import com.jujin.agent.data.model.DataItem;
+import com.jujin.agent.data.spi.DataSpec;
+import com.jujin.agent.data.store.DataSession;
+import com.jujin.agent.data.store.TopicDataResolver;
+import java.time.LocalDate;
+import java.util.List;
+import com.jujin.freeway.commons.json.JsonObject;
+import com.jujin.freeway.flow.FlowContext;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+/**
+ * Template-method base for analyst implementations.
+ *
+ * <p>Subclasses implement only the hook methods:
+ * {@link #buildContext}, {@link #callLlm}, {@link #prompt}, {@link #failMessage}.
+ * The analyze() skeleton (timing, ctx extraction, memory, error handling,
+ * NodeOutput.put) is handled here.
+ */
+public abstract class AnalystBase implements Analyst {
+
+    private static final Logger LOG = LoggerFactory.getLogger(AnalystBase.class);
+
+    protected final LlmClient fastLlm;
+    protected final DiagnosisMemory memory;
+
+    /**
+     * 输出上下文（线程绑定）— 与 SESSION_CTX 对称。
+     *
+     * <p>修复：旧实现 mySummary/mySentiment/myConfidence 是容器单例的实例字段，
+     * 并发诊断在"写字段"与"NodeOutput.put 读回"之间存在跨诊断脏写窗口 —
+     * A 股诊断可能把 B 股的摘要写进 A 的 ctx（低概率跨股结果污染）。
+     * 输出改走 ThreadLocal 后彻底无实例字段。
+     */
+    private static final ThreadLocal<OutputState> OUTPUT_CTX = new ThreadLocal<>();
+
+    /** 当前诊断的输出状态（线程绑定）。 */
+    private static final class OutputState {
+        String summary;
+        String sentiment = "neutral";
+        int confidence = 50;
+    }
+
+    private static OutputState out() { return OUTPUT_CTX.get(); }
+
+    /**
+     * 每诊断线程绑定的会话上下文（session/store/investStyle）。
+     *
+     * <p>修复：分析师是容器单例，若用实例字段保存 currentSession/currentInvestStyle，
+     * 并发诊断（/stream、/trend、批量重放）会互相覆盖 —— A 股诊断的 callLlm 在
+     * LLM 调用间隙可能读到 B 股写入的 session，把另一只股票的数据拼进 prompt
+     * （跨股数据污染）。callLlm/prompt 均在 analyze() 同线程内同步调用，
+     * ThreadLocal 即可完全隔离。
+     */
+    private static final ThreadLocal<SessionCtx> SESSION_CTX = new ThreadLocal<>();
+
+    /** 每诊断上下文快照。 */
+    protected record SessionCtx(DataSession session, TopicDataResolver store, String investStyle,
+                                LocalDate asOf) {}
+
+    /** 当前诊断的 DataSession（线程绑定，无则 null）。 */
+    protected DataSession currentSession() {
+        var c = SESSION_CTX.get();
+        return c != null ? c.session() : null;
+    }
+
+    /** 当前诊断的 TopicDataResolver（线程绑定，无则 null）。 */
+    protected TopicDataResolver currentStore() {
+        var c = SESSION_CTX.get();
+        return c != null ? c.store() : null;
+    }
+
+    /** 当前诊断的投资风格 id（线程绑定，缺省 value）。 */
+    protected String currentInvestStyle() {
+        var c = SESSION_CTX.get();
+        return c != null ? c.investStyle() : "value";
+    }
+
+    /** 当前诊断的 as-of 日期（线程绑定；回测/历史模式非 null，实时模式 null）。 */
+    protected LocalDate currentAsOf() {
+        var c = SESSION_CTX.get();
+        return c != null ? c.asOf() : null;
+    }
+
+    /** 心法库（active 条目进 context）。可空：回测/离线/测试场景。 */
+    protected final PlaybookPort playbook;
+
+    protected AnalystBase(LlmClient fastLlm, DiagnosisMemory memory) {
+        this(fastLlm, memory, (PlaybookPort) null);
+    }
+
+    /**
+     * @param playbook 心法库（可空：测试/离线场景）。**注入位置在 context 而不是 system prompt** ——
+     *                 system prompt 是岗位说明，心法是近期经验，混在一起会让岗位漂移。
+     */
+    protected AnalystBase(LlmClient fastLlm, DiagnosisMemory memory, PlaybookPort playbook) {
+        this.fastLlm = fastLlm;
+        this.memory = memory;
+        this.playbook = playbook;
+    }
+
+    @Override public String summary()  { var o = out(); return o != null ? o.summary : null; }
+    @Override public String sentiment() { var o = out(); return o != null ? o.sentiment : "neutral"; }
+    /** Analyst's self-assessed confidence (0-100). */
+    public int confidence() { var o = out(); return o != null ? o.confidence : 50; }
+
+    /* ── Template method ────────────────────────────────────── */
+
+    @Override
+    public void analyze(FlowContext ctx) {
+        long t0 = System.currentTimeMillis();
+        String code  = ctx.getAs(KEY.CODE);
+        String name  = ctx.<String>getAs(KEY.NAME);
+        Market market = ctx.getAs(KEY.MARKET);
+        // 线程绑定会话上下文（见 SESSION_CTX 注释 — 防止并发诊断串扰）
+        SESSION_CTX.set(new SessionCtx(
+            ctx.<DataSession>getAs(KEY.DATA_SESSION),
+            ctx.<TopicDataResolver>getAs(KEY.DATA_STORE),
+            ctx.<String>getOrDefault(KEY.INVEST_STYLE_ID, "value"),
+            ctx.<LocalDate>getAs(KEY.BACKTEST_DATE)));
+        OUTPUT_CTX.set(new OutputState());
+        try {
+            analyzeInner(ctx, t0, code, name, market);
+        } finally {
+            SESSION_CTX.remove();
+            OUTPUT_CTX.remove();
+        }
+    }
+
+    private void analyzeInner(FlowContext ctx, long t0, String code, String name, Market market) {
+        LOG.info("{} analyst starting for {}", label(), code);
+
+        if (!supportsMarket(market)) {
+            out().sentiment = "neutral";
+            out().summary = skipMessage(market);
+            NodeOutput.put(ctx, this);
+            ctx.put(KEY.error(node()), "跳过");
+            return;
+        }
+
+        // ── 分析师缓存：当天同股票已诊断过 → 直接复用（分析师输出与 investStyle 无关）──
+        // 命中后跳过 LLM 调用。注意：AnalystCache.load 只校验摘要非空 —
+        // 旧版本可能写入过"暂不可用"内容，历史脏缓存会被当日复用（新写入均在成功分支，不会再脏）。
+        LocalDate asOfDate = ctx.getAs(KEY.BACKTEST_DATE);
+        if (asOfDate == null) asOfDate = LocalDate.now();
+        AnalystCache.Entry cached = AnalystCache.load(code, market, node(), asOfDate, ctxStyleId(ctx));
+        if (cached != null) {
+            out().sentiment = cached.sentiment();
+            out().summary = cached.summary();
+            out().confidence = cached.confidence();
+            NodeOutput.put(ctx, this);
+            LOG.info("{} analyst reused from cache for {} @{}", label(), code, asOfDate);
+            return;
+        }
+
+        String context = stylePreface(ctx) + buildContext(ctx, code, name, market);
+        // **心法**（active 的 playbook 条目）—— 进 context 而不是改 system prompt：
+        // system prompt 是角色的"岗位说明"，心法是"最近学到的经验"，混在一起会让岗位漂移。
+        String playbook = playbookLines(ctx);
+        if (!playbook.isBlank()) {
+            context = playbook + "\n\n---\n\n" + context;
+        }
+        if (memory != null) {
+            String hist = memory.getAnalystContextForPrompt(code, node());
+            if (!hist.isBlank())
+                context = hist + "\n\n---\n\n" + context;
+        }
+
+        // 留一份已构建的上下文给**定向追问**复用：追问只是加一个问题，
+        // 若重建上下文要再付一次数据/搜索的 token（实测单次追问 = 全量 19%）。
+        // 这是内部传输键，不进 PipelineContract（validateNode 只校验声明过的键）。
+        ctx.put(contextKey(role()), context);
+
+        JsonObject r = (maxAttempts() > 1)
+            ? callLlmWithRetry(context, name, market)
+            : callLlmOnce(context, name, market);
+
+        if (r != null && !isEmptyResult(r)) {
+            out().sentiment = NodeOutput.nv(r, KEY.LLM_SENTIMENT, "neutral");
+            out().summary  = NodeOutput.nv(r, KEY.LLM_SUMMARY, "");
+            if (out().summary.isBlank()) {
+                // LLM 返回了 JSON 但摘要为空（截断/幻觉空壳）— 按失败处理，不缓存
+                LOG.warn("{} returned empty summary for {} — treating as failure", label(), code);
+                out().summary = failMessage();
+                out().confidence = 0;
+                ctx.put(KEY.error(node()), "empty summary");
+                NodeOutput.put(ctx, this);
+                LOG.info("{} analyst done for {} ({} ms)", label(), code, System.currentTimeMillis() - t0);
+                return;
+            }
+            try {
+                Object c = r.get(KEY.LLM_CONFIDENCE);
+                if (c != null) out().confidence = Integer.parseInt(c.toString());
+            } catch (NumberFormatException ignored) {}
+        } else {
+            out().sentiment = "neutral";
+            out().summary  = failMessage();
+            out().confidence = 0;
+            ctx.put(KEY.error(node()), r == null ? "retry exhausted" : "unparseable LLM output");
+        }
+        NodeOutput.put(ctx, this);
+        if (r != null && !isEmptyResult(r)) {
+            // 只缓存成功结果（失败态"暂不可用"不缓存，下次重试；
+            // 坏输出/空摘要同样不缓存 — 否则"无分析"会污染当日该角色缓存）
+            AnalystCache.save(code, market, node(), asOfDate, out().summary, out().sentiment, out().confidence, ctxStyleId(ctx));
+        }
+        LOG.info("{} analyst done for {} ({} ms)", label(), code, System.currentTimeMillis() - t0);
+    }
+
+    // ── 定向追问（ask_analyst）────────────────────────────────
+
+    /**
+     * **定向追问** —— 带着一个具体问题重新唤起本分析师，**不写任何 ctx 键**。
+     *
+     * <h2>为什么要"不写 ctx"</h2>
+     * 管线契约（{@code PipelineContract.produced()}）是**静态声明**：
+     * 每个节点一套键，启动时校验"被消费的键都有生产者"。
+     * 如果追问结果写回 {@code KEY.summary(role)}，原始快照会被悄悄改写 ——
+     * 历史、缓存指纹、回放全部失真；如果另开 {@code KEY.followup(role, n)}，
+     * n 不可穷举会让那道启动校验失效。
+     *
+     * <p>所以追问的答案**只回到调用方的 LLM 对话里**（工具返回值语义），
+     * 契约零改动、快照不变、回放不受影响。
+     *
+     * <p>线程绑定（{@code SESSION_CTX} / {@code OUTPUT_CTX}）与 {@link #analyze} 一致 ——
+     * {@code buildContext} 依赖它们取数据会话；但不设置 {@code OUTPUT_CTX} 的产出。
+     *
+     * @return 一句话答案（失败时返回可读原因，**不抛**：追问失败不该打断 manager）
+     */
+    @Override
+    public String ask(FlowContext ctx, String question) {
+        if (question == null || question.isBlank()) return "追问问题为空，未执行。";
+        String code = ctx.getAs(KEY.CODE);
+        String name = ctx.<String>getAs(KEY.NAME);
+        Market market = ctx.getAs(KEY.MARKET);
+
+        SESSION_CTX.set(new SessionCtx(
+            ctx.<DataSession>getAs(KEY.DATA_SESSION),
+            ctx.<TopicDataResolver>getAs(KEY.DATA_STORE),
+            ctx.<String>getOrDefault(KEY.INVEST_STYLE_ID, "value"),
+            ctx.<LocalDate>getAs(KEY.BACKTEST_DATE)));
+        try {
+            // 优先复用 analyze 时已构建的上下文；没有才重建（例如被单独点名追问但本次未跑该分析师）
+            String cached = ctx.getAs(contextKey(role()));
+            String context = cached != null && !cached.isBlank()
+                ? cached
+                : stylePreface(ctx) + buildContext(ctx, code, name, market);
+            String asked = context
+                + "\n\n=== 定向追问（只回答这一个问题，不要重复整篇分析）===\n"
+                + question
+                + "\n\nOutput as JSON: {\"llm_followup_answer\":\"<中文，<=300 chars，结论先行>\","
+                + "\"llm_followup_confidence\":\"high|medium|low\"}" + PromptRules.JSON_OUT
+                + PromptRules.limits("llm_followup_answer <=300 chars");
+
+            JsonObject r = callLlmOnce(asked, name, market);
+            if (r == null) {
+                return label() + "未能回答（LLM 调用失败）。可以基于已有报告继续判断。";
+            }
+            String answer = NodeOutput.nv(r, "llm_followup_answer", "");
+            if (answer.isBlank()) {
+                return label() + "未能回答（返回为空）。可以基于已有报告继续判断。";
+            }
+            String conf = NodeOutput.nv(r, "llm_followup_confidence", "medium");
+            return label() + "答（置信 " + conf + "）：" + answer;
+        } catch (RuntimeException e) {
+            LOG.warn("{} follow-up failed: {}", label(), e.getMessage());
+            return label() + "追问失败：" + e.getMessage();
+        } finally {
+            SESSION_CTX.remove();
+        }
+    }
+
+    /** LLM 返回空对象（非 JSON/解析兜底产物）视为失败。 */
+    private static boolean isEmptyResult(JsonObject r) {
+        if (r == null) return true;
+        try {
+            return r.isEmpty();
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    private JsonObject callLlmOnce(String context, String name, Market market) {
+        try {
+            return callLlm(context, name, market);
+        } catch (Exception e) {
+            LOG.warn("{} analysis failed: {}", label(), e.getMessage());
+            return null;
+        }
+    }
+
+    private JsonObject callLlmWithRetry(String context, String name, Market market) {
+        int attempts = maxAttempts();
+        for (int a = 0; a < attempts; a++) {
+            try {
+                return callLlm(context, name, market);
+            } catch (Exception e) {
+                if (a == 0)
+                    LOG.warn("{} retrying: {}", label(), e.getMessage());
+                else
+                    LOG.error("{} failed after {} attempts", label(), attempts, e);
+            }
+        }
+        return null;
+    }
+
+    /* ── Hook methods ───────────────────────────────────────── */
+
+    /** Build the LLM context string from raw ctx data. */
+    protected abstract String buildContext(FlowContext ctx, String code, String name, Market market);
+
+    /** Execute the LLM call and return the parsed JSON response. */
+    protected abstract JsonObject callLlm(String context, String name, Market market) throws Exception;
+
+    /** Prompt template for this analyst. */
+    protected abstract String prompt(Market m);
+
+    /** 流派导语 — 分析师按"本流派对自己维度的权重与触发变量"组织结论，
+     *  不再向中立视角输出（同一下游权重体系，证据侧与决策侧对齐）。 */
+    /** 缓存键的风格维度 — 与 stylePreface 的导语同源（无档案时归 default）。 */
+    static String ctxStyleId(FlowContext ctx) {
+        String id = ctx.<String>getAs(KEY.INVEST_STYLE_ID);
+        return id != null ? id : "";
+    }
+
+    public static String stylePreface(FlowContext ctx) {
+        String s = ctx.<String>getOrDefault(KEY.INVEST_STYLE_CTX, "");
+        return s.isBlank() ? "" : "\n\n=== 当前投资流派（你的报告将按此权重与视角进入下游决策；"
+            + "高权重维度给决定性证据，低权重简述即可） ===\n" + s + "\n";
+    }
+
+    /** LLM 调用用系统提示 = 子类 prompt + 共用输出纪律（JSON 单对象/禁 ASCII 引号）。 */
+    /**
+     * 分析师 system prompt —— **公共块必须在前**。
+     *
+     * <p>原先的顺序是 {@code prompt(m) + JSON_OUT + limits}，而 `prompt(m)` 开头是
+     * 角色专属文本（"You are an A-share lockup analyst…"）。于是 6 个分析师的
+     * system 从第 0 个字符就分叉，**最长公共前缀 ≈ 0** —— 实测各节点缓存命中率只有 1–7%。
+     *
+     * <p>DeepSeek/GLM 用的是 exact-prefix 缓存：把公共块提到最前，公共前缀就从 0
+     * 变成整块输出纪律（约 600 tokens），6 个节点都能命中它。
+     *
+     * <p>代价是提示词顺序变了 —— 输出纪律放前面只会更被遵守，不影响语义。
+     */
+    protected final String systemPrompt(Market m) {
+        return PromptRules.JSON_OUT
+            + prompt(m)
+            + PromptRules.limits("llm_summary <=200 chars");
+    }
+
+    /** Fallback message when LLM call fails. */
+    /**
+     * 该角色当前生效的心法（没有就空串）。
+     *
+     * <p>账户取自 {@code KEY.ACCOUNT_ID}；回测/重放（`_replay`）**不注入** ——
+     * 历史重放必须与当时一致，不能拿今天的经验改判历史。
+     */
+    private String playbookLines(FlowContext ctx) {
+        if (playbook == null) return "";
+        String accountId = ctx.getAs(KEY.ACCOUNT_ID);
+        if (accountId == null || accountId.isBlank()
+                || com.jujin.agent.assess.engine.DiagnosisEngine.REPLAY_ACCOUNT.equals(accountId)) {
+            return "";
+        }
+        try {
+            var lines = playbook.activeLines(accountId, role());
+            return lines.isEmpty() ? "" : String.join("\n", lines);
+        } catch (RuntimeException e) {
+            return "";
+        }
+    }
+
+    protected abstract String failMessage();
+
+    /** Whether this analyst supports a given market (default true). */
+    protected boolean supportsMarket(Market m) { return true; }
+
+    /** Message when the market is not supported. */
+    protected String skipMessage(Market m) { return ""; }
+
+    /** Max LLM call attempts (default 1 — single try). */
+    protected int maxAttempts() { return 1; }
+
+    /**
+     * Declare data requirements for this analyst.
+     * Each DataSpec describes what topic, how fresh, and minimum items needed.
+     * Override in subclasses to declare per-analyst data contracts.
+     * Default: empty (no additional data requirements).
+     */
+    protected List<DataSpec> dataSpecs() { return List.of(); }
+
+    // ── Shared utilities for subclasses ────────────────────────
+
+    /**
+     * Filter data items by stockCode, rejecting items that belong to a different stock.
+     * Items with null/blank stockCode are allowed through (legacy data, no identity).
+     * Logs a warning for each cross-stock item filtered out.
+     */
+    /** 会话数据护栏 — collect 必须注入 session/store；缺失即管线破损，响亮失败。 */
+    static TopicDataResolver requireStore(DataSession session, TopicDataResolver store) {
+        if (session == null || store == null) {
+            throw new IllegalStateException(
+                "DataSession/DataStore 未就绪 — core:collect 必须先于分析师节点运行");
+        }
+        return store;
+    }
+
+    protected static List<DataItem> filterByCode(List<DataItem> items, String code) {
+        if (items == null || items.isEmpty()) return List.of();
+        if (code == null) return items; // no filter possible
+        return items.stream().filter(item -> {
+            String sc = item.stockCode();
+            if (sc == null || sc.isBlank()) return true; // legacy — let through
+            boolean match = sc.equals(code);
+            if (!match)
+                LOG.warn("Cross-stock data filtered: item for {} in diagnosis of {}", sc, code);
+            return match;
+        }).toList();
+    }
+
+    /**
+     * Prepend a stock identity anchor to the prompt context so the LLM knows
+     * exactly which stock the data belongs to.
+     */
+    // ── 输入预算（实测驱动）────────────────────────────────
+
+    /**
+     * 每个分析师进 prompt 的**数据条数上限**。
+     *
+     * <p>实测：6 个分析师各 13–16k prompt tokens，占全诊断 63%。
+     * 而下游真正消费的只是分析师产出的 `llm_summary`（≤200 字）——
+     * 第 13 条之后的新闻/数据对最终结论几乎无贡献，纯粹在付 token。
+     *
+     * <p>12 条的取法：按可信度排序后取前 12，覆盖"官方公告 + 主流媒体 + 若干门户"。
+     */
+    public static final int MAX_ITEMS_PER_ANALYST = 12;
+
+    /**
+     * 单条内容的**字符上限**。
+     *
+     * <p>数据源常返回整篇公告/研报正文（数千字）。分析师需要的是"发生了什么 + 关键数字"，
+     * 不是全文。400 字约等于 3–5 句，足够判断事件性质。
+     */
+    public static final int MAX_ITEM_CONTENT_CHARS = 400;
+
+    /**
+     * 追问上下文在 ctx 里的键。
+     *
+     * <p>刻意**不放进 {@code KEY}**：它是分析师与自身追问之间的传输细节，
+     * 不是管线契约的一部分（`PipelineContract` 只声明节点间产物），
+     * 而 `validateNode` 也只校验声明过的键 —— 额外键不影响校验。
+     */
+    public static String contextKey(String role) {
+        return "analyst_ctx::" + role;
+    }
+
+    /** 按预算裁剪：先按可信度降序取前 N 条（不改调用方顺序语义）。 */
+    public static List<DataItem> budget(List<DataItem> items) {
+        if (items == null || items.isEmpty()) return List.of();
+        return items.stream()
+            .sorted(java.util.Comparator.comparingInt(DataItem::credibility).reversed())
+            .limit(MAX_ITEMS_PER_ANALYST)
+            .toList();
+    }
+
+    /** 单条格式化（content 截断到 {@link #MAX_ITEM_CONTENT_CHARS}）。 */
+    public static String formatItem(DataItem item) {
+        if (item == null) return "";
+        String head = "[" + item.category() + " | " + item.source()
+            + (item.stockCode() != null && !item.stockCode().isBlank() ? " | " + item.stockCode() : "")
+            + " | cred:" + item.credibility() + "/10 | " + item.timestamp() + "]\n";
+        return head + truncate(item.content(), MAX_ITEM_CONTENT_CHARS);
+    }
+
+    /** 内容截断（保留开头 —— 数据源的结论通常在开头）。 */
+    public static String truncate(String text, int max) {
+        if (text == null) return "";
+        return text.length() <= max ? text : text.substring(0, max) + "…";
+    }
+
+    protected static String anchor(String name, String code) {
+        if (name == null || name.isBlank()) return "";
+        return "分析对象: " + name + (code != null ? "(" + code + ")" : "") + "\n\n";
+    }
+
+    /**
+     * 增强版 anchor — 注入 StockInfo 分类元数据（行业/板块/概念）。
+     *
+     * <p>LLM 不仅知道分析的是哪只股票，还能直接获得行业归属、交易板块和概念标签，
+     * 无需从非结构化新闻中推断。生成格式：
+     * <pre>
+     * 分析对象: 贵州茅台(600519)
+     * 行业: 白酒 | 上交所主板 | 地区: 贵州
+     * 概念: 国企改革, 大消费, MSCI概念
+     * </pre>
+     */
+    protected static String anchor(com.jujin.agent.data.StockIdentity identity,
+                                   com.jujin.agent.data.StockInfo info) {
+        if (identity == null || identity.name() == null || identity.name().isBlank()) return "";
+        var sb = new StringBuilder("分析对象: ")
+            .append(identity.name()).append("(").append(identity.code()).append(")");
+        if (info != null) {
+            boolean hasIndustry = info.industry() != null && !info.industry().isBlank();
+            sb.append("\n行业: ").append(hasIndustry ? info.industry() : "未知");
+            sb.append(" | ").append(info.board().label());
+            if (!info.area().isBlank())
+                sb.append(" | 地区: ").append(info.area());
+            if (!info.conceptTags().isEmpty())
+                sb.append("\n概念: ").append(String.join(", ", info.conceptTags()));
+        }
+        return sb.append("\n\n").toString();
+    }
+}

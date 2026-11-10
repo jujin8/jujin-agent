@@ -1,7 +1,7 @@
 #!/bin/bash
 # jujin-agent 开发模式后端管理（exec:java，非 uber-jar）
 # Usage: bin/backend.sh {start|stop|restart|status}
-# start 会先 install 依赖模块（data/quant/analyst/app），再以 exec:java 启动并等待健康。
+# start 会先 install 依赖模块（data/quant/assess/abilities/harness/app），再以 exec:java 启动并等待健康。
 set -e
 
 APP_DIR="$(cd "$(dirname "$0")/.." && pwd)"
@@ -14,8 +14,8 @@ health() {
 }
 
 cmd_build() {
-    echo "==> mvn -pl jujin-agent-runtime,jujin-agent-data,jujin-agent-quant,jujin-agent-script,jujin-agent-analyst,jujin-agent-abilities,jujin-agent-harness,jujin-agent-app install -DskipTests"
-    (cd "$APP_DIR" && mvn -pl jujin-agent-runtime,jujin-agent-data,jujin-agent-quant,jujin-agent-script,jujin-agent-analyst,jujin-agent-abilities,jujin-agent-harness,jujin-agent-app install -DskipTests -q)
+    echo "==> mvn -pl jujin-agent-runtime,jujin-agent-data-storage,jujin-agent-data,jujin-agent-quant,jujin-agent-assess,jujin-agent-abilities,jujin-agent-harness,jujin-agent-app install -DskipTests"
+    (cd "$APP_DIR" && mvn -pl jujin-agent-runtime,jujin-agent-data-storage,jujin-agent-data,jujin-agent-quant,jujin-agent-assess,jujin-agent-abilities,jujin-agent-harness,jujin-agent-app install -DskipTests -q)
 }
 
 cmd_start() {

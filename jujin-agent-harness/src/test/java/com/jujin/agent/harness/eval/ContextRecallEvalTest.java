@@ -142,8 +142,8 @@ class ContextRecallEvalTest {
         String model = System.getenv().getOrDefault("LLM_FAST_MODEL", "deepseek-v4-flash");
         assertNotNull(key, "需要 LLM_API_KEY");
 
-        var client = new com.jujin.agent.analyst.llm.LlmClientDefault(key, baseUrl, model, 4096);
-        var writer = new com.jujin.agent.analyst.runtime.LlmDigestWriter(client);
+        var client = new com.jujin.agent.assess.llm.LlmClientDefault(key, baseUrl, model, 4096);
+        var writer = new com.jujin.agent.assess.runtime.LlmDigestWriter(client);
 
         var report = new StringBuilder();
         int passed = 0;

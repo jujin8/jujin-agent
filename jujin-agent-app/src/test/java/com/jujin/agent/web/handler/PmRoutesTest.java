@@ -1,6 +1,6 @@
 package com.jujin.agent.web.handler;
 
-import com.jujin.agent.analyst.profile.PmProfile;
+import com.jujin.agent.assess.profile.PmProfile;
 import com.jujin.agent.data.account.AccountStore;
 import com.jujin.agent.data.port.DecisionHistoryPort.DecisionRecord;
 import com.jujin.freeway.http.HttpContext;

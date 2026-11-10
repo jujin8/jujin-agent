@@ -25,7 +25,7 @@
              主源码曾经把 AgentModel 强转成 analyst 的 LlmAgentModel 来开流式增量 ——
              外壳层认识领域实现的那处渗漏已在 2026-11-10 修掉（withDelta 提升到 AgentModel 端口），
              所以这里降到 test scope。方向应当始终是"能力依赖 runtime"，不是反过来。 -->
-        <dependency><groupId>com.jujin8.freeway</groupId><artifactId>jujin-agent-analyst</artifactId>
+        <dependency><groupId>com.jujin8.freeway</groupId><artifactId>jujin-agent-assess</artifactId>
             <version>${project.version}</version>
             <scope>test</scope></dependency>
         <!-- 只有 AbilityHierarchyTest 用到具体能力实现（校验"能力 → 工具"层级），

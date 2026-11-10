@@ -6,7 +6,7 @@
 #   ② 声明了但没用   —— 白白把对方（及其全部传递依赖）拖进编译期与打包
 #
 # 这两个都不是假设：2026-11-08 实测抓到
-#   app      import analyst 14 处 / runtime 1 处，pom 一处都没声明（靠 abilities 传递）
+#   app      import assess 14 处 / runtime 1 处，pom 一处都没声明（靠 abilities 传递）
 #   harness  声明 abilities（compile），主源码零引用，只有测试用
 #   app      声明 cli（compile），零 import —— 把 JLine 一路带进服务端 shaded jar
 #
@@ -15,7 +15,10 @@
 set -u
 fail=0
 
-MODULES="runtime data quant analyst abilities harness app cli"
+# 注意：**data-storage 不在此列**。它与 data 共用 com.jujin.agent.data.* 包名（拆包，不是拆命名空间），
+# 下面按 "com.jujin.agent.<模块>." 前缀判引用会把它自己误判成"引用了 data"。
+# 这两者的边界交给 Maven：data-storage 依赖 jujin-agent-data 就是模块环，构建直接失败。
+MODULES="runtime data quant assess abilities harness app cli"
 
 # 从 pom 里取内部依赖：dependency 块 + artifactId + 是否 test scope
 declared() { # $1=pom  $2=0(compile) | 1(test)

@@ -1,8 +1,8 @@
 package com.jujin.agent.web.handler;
 
-import com.jujin.agent.analyst.engine.DiagnosisEngine;
+import com.jujin.agent.assess.engine.DiagnosisEngine;
 
-import com.jujin.agent.analyst.store.DiagnosisStoreV2;
+import com.jujin.agent.assess.store.DiagnosisStoreV2;
 
 import com.jujin.agent.abilities.portfolio.PortfolioService;
 import com.jujin.agent.data.*;

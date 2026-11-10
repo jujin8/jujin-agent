@@ -1,7 +1,7 @@
 package com.jujin.agent.analysis;
 
-import com.jujin.agent.analyst.graph.GraphSetup;
-import com.jujin.agent.analyst.contract.PipelineContract;
+import com.jujin.agent.assess.graph.GraphSetup;
+import com.jujin.agent.assess.contract.PipelineContract;
 import com.jujin.agent.scheduler.ScheduleManager;
 import com.jujin.agent.scheduler.ScheduledTasks;
 import com.jujin.freeway.ioc.Binder;

@@ -34,7 +34,7 @@ java -jar jujin-agent-cli/target/jujin-agent-cli-*.jar diag 600519              
 
 ## 架构
 
-九个 Maven 模块，包路径 `com.jujin.agent.*`。依赖链：`runtime ← data-storage ← data ← quant / analyst ← abilities ← harness ← app(umbrella)`；`cli` 只经 HTTP 访问后端。
+九个 Maven 模块，包路径 `com.jujin.agent.*`。依赖链：`runtime ← data-storage ← data ← quant / assess ← abilities ← harness ← app(umbrella)`；`cli` 只经 HTTP 访问后端。
 
 | 模块 | 职责 |
 |---|---|
@@ -42,7 +42,7 @@ java -jar jujin-agent-cli/target/jujin-agent-cli-*.jar diag 600519              
 | `jujin-agent-runtime` | 与框架无关的运行时primitive：`RunSink`、`ContextPolicy/ContextCompressor`（上下文压缩）、`SteerNote`、`ToolPolicy` |
 | `jujin-agent-data` | 行情数据：SPI 适配器、直连客户端、存储/缓存、会话事件流 |
 | `jujin-agent-quant` | 选股/评分、五策略（momentum/value/garp/aigu/pullback）、回测引擎 |
-| `jujin-agent-analyst` | LLM 诊断引擎：AnalyseGraph、分析师、辩论、记忆、PM 档案与置信度校准 |
+| `jujin-agent-assess` | LLM 诊断引擎：AnalyseGraph、分析师、辩论、记忆、PM 档案与置信度校准 |
 | `jujin-agent-abilities` | Agent 能力/工具（选股、组合、回测、报告、账本回填） |
 | `jujin-agent-harness` | 一轮对话的执行骨架：`TurnRunner`、`TurnFactory`、会话上下文与心跳 |
 | `jujin-agent-app` | HTTP handler、聊天、画像、装配入口 `AgentApp.main()` |

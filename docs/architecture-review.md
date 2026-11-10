@@ -20,7 +20,7 @@ jujin-agent-data-store   (22)  存储(db) + 缓存 + TopicDataResolver + 3 个 a
 jujin-agent-data-client  (22)  19 个直连客户端 + 限流器 + 2 个 adapter
 jujin-agent-data         (43)  编排/指标/选股/采集 + 15 个 adapter + 唯一数据模块装配点
 jujin-agent-strategy     (19)  量化评分：批量评分、推荐、策略定义(4)、因子工具    ← 选股域
-jujin-agent-analyst      (71)  LLM 诊断引擎                                    ← 诊断域
+jujin-agent-assess      (71)  LLM 诊断引擎                                    ← 诊断域
 jujin-agent-backtest     (47)  回测引擎、4 交易策略、权重校准                    ← 回测域
 jujin-agent-app          (35)  伞项目：装配 + HTTP + 聊天 + 画像 + 调度
 jujin-agent-cli          (2)   picocli，纯 HTTP 访问后端
@@ -83,7 +83,7 @@ strategy / analyst / backtest 三个 Maven 模块**没有自己的装配点**—
 ```text
 jujin-agent-data       数据域  行情数据获取与维护（model+store+client+data 四合一，119 文件）
 jujin-agent-quant      回测域  选股/评分 + 策略定义与执行 + 回测引擎（strategy+backtest 合并，66 文件）
-jujin-agent-analyst    诊断域  个股诊断引擎 + 诊断报告（71 文件，不动）
+jujin-agent-assess    诊断域  个股诊断引擎 + 诊断报告（71 文件，不动）
 jujin-agent-app        应用壳  装配 + 统一 HTTP 层 + 聊天/画像/调度 + 配置
 jujin-agent-cli        （2 文件，不变）
 ```
@@ -157,7 +157,7 @@ app/src/main/java/com/jujin/agent/web/
 
 ### 3.4 诊断域：职责边界确认（不动，但要说清）
 
-- `jujin-agent-analyst`（71 文件）已是干净的诊断域：引擎（AnalyseGraph）+ 7 分析师 + 辩论 + 记忆 + 报告生成（ReportGenerator）。不依赖 strategy/backtest。
+- `jujin-agent-assess`（71 文件）已是干净的诊断域：引擎（AnalyseGraph）+ 7 分析师 + 辩论 + 记忆 + 报告生成（ReportGenerator）。不依赖 strategy/backtest。
 - 诊断域的应用侧留在 app：`analysis/PortfolioService`（诊断决策 → 持仓，依赖 analyst）、`analysis/handler/*`（将来迁 `web/handler/`）。
 - **命名对齐**：`BatchDiagnosisService`（quant 域）实为"批量量化评分 + 荐股"，合并入 quant 后建议改名 `BatchScoringService`——消除与诊断域的语义混淆（这是按职责解耦的实质收益）。
 - **三个"策略/风格"概念厘清**（写入文档，代码不动）：

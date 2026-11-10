@@ -1,24 +1,24 @@
 package com.jujin.agent.web.handler;
 
-import com.jujin.agent.analyst.core.DiagnosisEvent;
+import com.jujin.agent.assess.core.DiagnosisEvent;
 
-import com.jujin.agent.analyst.core.InvestStyleProfile;
+import com.jujin.agent.assess.core.InvestStyleProfile;
 
-import com.jujin.agent.analyst.core.DiagnosisFreshness;
+import com.jujin.agent.assess.core.DiagnosisFreshness;
 
-import com.jujin.agent.analyst.graph.GraphSetup;
+import com.jujin.agent.assess.graph.GraphSetup;
 
-import com.jujin.agent.analyst.engine.DiagnosisEngine;
+import com.jujin.agent.assess.engine.DiagnosisEngine;
 
-import com.jujin.agent.analyst.core.DiagnosisResult;
+import com.jujin.agent.assess.core.DiagnosisResult;
 
-import com.jujin.agent.analyst.store.NodeDetailCache;
+import com.jujin.agent.assess.store.NodeDetailCache;
 
-import com.jujin.agent.analyst.render.ReportGenerator;
+import com.jujin.agent.assess.render.ReportGenerator;
 
-import com.jujin.agent.analyst.store.DiagnosisMemory;
+import com.jujin.agent.assess.store.DiagnosisMemory;
 
-import com.jujin.agent.analyst.store.DiagnosisStoreV2;
+import com.jujin.agent.assess.store.DiagnosisStoreV2;
 
 import com.jujin.agent.data.Market;
 import com.jujin.agent.data.StoragePaths;
@@ -64,7 +64,7 @@ public final class AnalysisCnDiagnosisHandlers {
         try {
             Path file = reportDir().resolve(reportName(market, code));
             Files.writeString(file, ReportGenerator.toHtml(result,
-                com.jujin.agent.analyst.core.InvestStyleProfile.of(styleId), market));
+                com.jujin.agent.assess.core.InvestStyleProfile.of(styleId), market));
             LOG.info("诊股报告已保存: {}", file);
             return Optional.of(file);
         } catch (Exception e) {

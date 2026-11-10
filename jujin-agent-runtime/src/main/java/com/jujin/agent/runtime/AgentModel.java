@@ -27,7 +27,7 @@ public interface AgentModel {
      * 包一层，把**token 级增量**转发给调用方；默认实现返回自身（= 不支持增量）。
      *
      * <p>为什么放在端口上：会话流要"边生成边显示"，但只有具体实现知道怎么开增量。
-     * 以前是 `harness` 把 `model` 强转成 {@code analyst.runtime.LlmAgentModel} 再开 ——
+     * 以前是 `harness` 把 `model` 强转成 {@code assess.runtime.LlmAgentModel} 再开 ——
      * 于是外壳层认识了领域实现的类名，换个模型实现（测试替身、第二个供应商）
      * 增量就静默失效。端口上有这个方法之后，谁能开增量由实现自己决定。
      *

@@ -1,10 +1,10 @@
 package com.jujin.agent.analysis;
 
-import com.jujin.agent.analyst.core.AiguQuantFactorSource;
-import com.jujin.agent.analyst.core.DiagnosisFreshness;
-import com.jujin.agent.analyst.store.DiagnosisMemory;
-import com.jujin.agent.analyst.store.DiagnosisStoreV2;
-import com.jujin.agent.analyst.core.InvestStyleProfile;
+import com.jujin.agent.assess.core.AiguQuantFactorSource;
+import com.jujin.agent.assess.core.DiagnosisFreshness;
+import com.jujin.agent.assess.store.DiagnosisMemory;
+import com.jujin.agent.assess.store.DiagnosisStoreV2;
+import com.jujin.agent.assess.core.InvestStyleProfile;
 import com.jujin.agent.data.store.TopicDataResolver;
 import com.jujin.agent.quant.contract.*;
 import com.jujin.agent.quant.factor.FactorEngine;

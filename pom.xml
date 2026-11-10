@@ -78,11 +78,11 @@
     <modules>
         <module>jujin-agent-data-storage</module>
         <module>jujin-agent-data</module>
-        <!-- runtime 只依赖 freeway-commons，排在 data 之后、quant/analyst 之前：
+        <!-- runtime 只依赖 freeway-commons，排在 data 之后、quant/assess 之前：
              它是 agent 与 harness 之间的契约层，不得反向依赖领域模块 -->
         <module>jujin-agent-runtime</module>
         <module>jujin-agent-quant</module>
-        <module>jujin-agent-analyst</module>
+        <module>jujin-agent-assess</module>
         <module>jujin-agent-abilities</module>
         <module>jujin-agent-harness</module>
         <module>jujin-agent-app</module>
@@ -180,7 +180,7 @@
                       模块依赖一致性 —— pom 声明与实际引用必须双向对齐。
                       Maven 的传递依赖能让"没声明却能用"编译通过，两个方向的错误都能长期潜伏：
                       用了没声明（上游一改就莫名其妙编译失败）、声明了没用（白拖依赖进打包）。
-                      实测抓到过 app 用 analyst 不声明、harness 声明 abilities 零引用、
+                      实测抓到过 app 用 assess 不声明、harness 声明 abilities 零引用、
                       app 声明 cli 把 JLine 打进服务端 jar 三例。
                     -->
                     <!--

@@ -102,18 +102,18 @@ if [ -n "$leaks" ]; then
     fail=1
 fi
 
-# analyst 也已端口化（2026-11-10）：同样不允许直连表级实现
-analyst_leaks=$(grep -rn --include='*.java' 'import com\.jujin\.agent\.data\.db\.' \
-        jujin-agent-analyst/src/main/java 2>/dev/null || true)
-if [ -n "$analyst_leaks" ]; then
-    echo "❌ analyst 主源码依赖了 data 的表级实现（应改用 data.port）："
-    echo "$analyst_leaks" | sed 's/^/   /'
+# assess 也已端口化（2026-11-10）：同样不允许直连表级实现
+assess_leaks=$(grep -rn --include='*.java' 'import com\.jujin\.agent\.data\.db\.' \
+        jujin-agent-assess/src/main/java 2>/dev/null || true)
+if [ -n "$assess_leaks" ]; then
+    echo "❌ assess 主源码依赖了 data 的表级实现（应改用 data.port）："
+    echo "$assess_leaks" | sed 's/^/   /'
     fail=1
 fi
 
 
 # ── ⑤ data 内部方向：稳定面不得反向依赖实现面 ─────────────────
-# port/model/spi 是 data 的契约面（quant/analyst 只许看这些），
+# port/model/spi 是 data 的契约面（quant/assess 只许看这些），
 # 它们一旦 import db/adapter/web，端口化就只剩一个说法。
 for pkg in port model spi; do
     hits=$(grep -rn --include='*.java' \
@@ -128,7 +128,7 @@ for pkg in port model spi; do
 done
 
 # ── ⑥ 上层直连 data.db：只准存量，不准新增（端口化债务棘轮）──────
-# 现状：abilities 9 个文件、app 13 个文件直接注入 store —— 比 quant/analyst 还松。
+# 现状：abilities 9 个文件、app 13 个文件直接注入 store —— 比 quant/assess 还松。
 # 一次改完要动 22 个文件，所以先用"基线 + 棘轮"钉住：新增即红，存量只减不增。
 # 减少存量后请同步更新 scripts/port-debt.txt（脚本会提示）。
 debt_list="scripts/port-debt.txt"
@@ -153,6 +153,6 @@ fi
 
 if [ "$fail" -eq 0 ]; then
     n=$(wc -l < "$tmp" | tr -d ' ')
-    echo "✅ quant 包依赖是 DAG（$n 条跨包依赖，0 环），quant/analyst 均不依赖 data.db；data 契约面无反向依赖，端口化债务未增加"
+    echo "✅ quant 包依赖是 DAG（$n 条跨包依赖，0 环），quant/assess 均不依赖 data.db；data 契约面无反向依赖，端口化债务未增加"
 fi
 exit "$fail"

@@ -15,7 +15,7 @@ import com.jujin.agent.abilities.market.MarketAbility;
 import com.jujin.agent.abilities.portfolio.PortfolioAbility;
 import com.jujin.agent.abilities.report.ReportAbility;
 import com.jujin.agent.abilities.web.WebAbility;
-import com.jujin.agent.analyst.engine.DiagnosisPort;
+import com.jujin.agent.assess.engine.DiagnosisPort;
 import com.jujin.agent.runtime.Ability;
 import com.jujin.agent.runtime.AbilityContext;
 import com.jujin.agent.runtime.Sensitivity;
@@ -43,10 +43,10 @@ class AbilityHierarchyTest {
 
     private static DiagnosisPort fakePort() {
         return new DiagnosisPort() {
-            @Override public com.jujin.agent.analyst.core.DiagnosisResult light(String account, String c, Market m, String s, com.jujin.agent.analyst.core.DiagnosisEvent.Listener l) {
+            @Override public com.jujin.agent.assess.core.DiagnosisResult light(String account, String c, Market m, String s, com.jujin.agent.assess.core.DiagnosisEvent.Listener l) {
                 return null;
             }
-            @Override public com.jujin.agent.analyst.core.DiagnosisResult full(String account, String c, Market m, String s, com.jujin.agent.analyst.core.DiagnosisEvent.Listener l) {
+            @Override public com.jujin.agent.assess.core.DiagnosisResult full(String account, String c, Market m, String s, com.jujin.agent.assess.core.DiagnosisEvent.Listener l) {
                 return null;
             }
         };

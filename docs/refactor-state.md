@@ -9,7 +9,7 @@
 
 | 项 | 值 |
 |---|---|
-| 模块数 | 9（`runtime / data-storage / data / quant / analyst / abilities / harness / app / cli`） |
+| 模块数 | 9（`runtime / data-storage / data / quant / assess / abilities / harness / app / cli`） |
 | 测试 | **1271 个，`mvn -o -DskipFrontend=true verify` BUILD SUCCESS**（四道构建护栏 + 上下文压缩离线评测 + 启动守卫） |
 | 架构断言 | `scripts/check-retired.sh`（退场符号 + 模块依赖方向）、`scripts/check-deps.sh`（pom 声明 ↔ 实际引用）、`scripts/check-packages.sh`（quant 包依赖 DAG + 端口化债务棘轮）、`scripts/check-cycles.sh`（包级互相 import）——都绑在 `verify` |
 | 成品 jar | `jujin-agent-app/target/jujin-agent.jar` 19.1 MB；TUI `jujin-agent-cli-0.1.12.jar` 1.7 MB |
@@ -57,7 +57,7 @@
 
 - `FactorEngineGoldenTest`：合成 K 线 + 四期财报 → **41 个因子值快照**（覆盖 41/52；缺的由 `TechPrecomputeService` 或年报/一致预期承担）
 - `RouteGuardTest`：从容器取真实路由表——条数钉死、无重复 (method,path)、白名单双向一致
-- `check-deps.sh`：pom 声明与实际 import 双向比对（一上线就抓出 app 用 analyst 不声明、harness 声明 abilities 零引用）
+- `check-deps.sh`：pom 声明与实际 import 双向比对（一上线就抓出 app 用 assess 不声明、harness 声明 abilities 零引用）
 - `SessionApprovalsTest`：钉死 `/approvals` 契约（按会话隔离、缺参 400）
 
 ### D1：消掉第二套工具循环
@@ -329,7 +329,7 @@ value 从 2020 起跑时，2022-10 之后那一段只做出 -3%（NAV 0.891 → 
   `ToolDefaultsTest` 钉住"未声明 → WRITE，且 unattended 下被拒绝"。
 - `GET /api/alerts/remove` → **`DELETE /api/alerts`**（变更操作挂 GET 会被预取/爬虫误删）
 
-**刻意保留**：`ResearchManager` 的诊断内循环仍是 analyst 自己的 `AgentLoop`（依赖方向不允许它反向依赖 harness），
+**刻意保留**：`ResearchManager` 的诊断内循环仍是 assess 自己的 `AgentLoop`（依赖方向不允许它反向依赖 harness），
 它消费的是同一套 runtime 契约（`AgentBudget`、`ApprovalPolicy`）；`ScheduleRunner` 的无人值守策略也保持独立
 （语义不同：没人能回答 ASK）。
 
@@ -447,12 +447,12 @@ backtest → backtest.trade, contract, factor, precompute
 - DI 加端口→实现绑定（换实现改一行）
 - `check-packages.sh` 第四条：quant 再依赖 `data.db` 直接失败（已反向验证）
 
-**C11 已完成（2026-11-10）**：analyst 也端口化收尾，quant/analyst 主源码对 `data.db` 的 import 均为 0，
-`check-packages.sh` 把这条改成**阻断**（此前 analyst 只统计）。新增端口：
+**C11 已完成（2026-11-10）**：assess 也端口化收尾，quant/assess 主源码对 `data.db` 的 import 均为 0，
+`check-packages.sh` 把这条改成**阻断**（此前 assess 只统计）。新增端口：
 `NewsPort` / `AnnouncementPort` / `SectorPort` / `PlaybookPort` / `AttributionPort` /
 `FundamentalStorePort`，`NodeRun`/`Decision`/`RoleOpinion` 三个 record 一并上提到 `data.port`。
 
-**旧记录（已过时）：analyst 还没端口化**（10 个文件仍读 `NewsCache`/`AnnouncementsCache`/
+**旧记录（已过时）：assess 还没端口化**（10 个文件仍读 `NewsCache`/`AnnouncementsCache`/
 `SectorCache`/`PlaybookStore`/`AttributionStore`/`KlineStore`/`FinDataStore`）。
 缺的是新闻/公告/板块/心法/归因这几个端口，做法与 quant 完全一样。
 脚本里已经把这条统计出来（不阻断），做完把这行改成强制即可。
@@ -1010,7 +1010,7 @@ PM 自己调工具会重复取数、时延翻倍、不可复现，还会打掉 `
 
 - `DecisionHistoryPort`（新端口）：决策账本的**读**侧。与 `AttributionPort` 分开 ——
   后者明确只暴露写（"分析师路径没有读账本的需要"），现在需要读的是另一个消费者
-- `PmProfile`（analyst）：风格档案 + 时间线 + 统计。四个风格天然是四个 PM，各一条时间线
+- `PmProfile`（assess）：风格档案 + 时间线 + 统计。四个风格天然是四个 PM，各一条时间线
 - `GET /api/pm/{style}`：档案（label/patron/coreBelief/风险/口吻）+ 判断史 + 统计 + **口径说明**
 
 **口径写死在 PmProfile 里**（这是"准不准"的数字，散到展示端各算各的就完了）：
@@ -1131,7 +1131,7 @@ MountSource/LSP/workspace/ACP（与股票分析无关）。
 无必须项，也无"待做但排期"的项。
 
 - A 批 / B 批 / C1–C6 / C10 / C12 / C13 全部收口。
-- **C11 端口化：完成**（quant + analyst 双向，主源码对 `data.db` 的 import 为 0，脚本阻断）。
+- **C11 端口化：完成**（quant + assess 双向，主源码对 `data.db` 的 import 为 0，脚本阻断）。
 - **D14 可复现性：完成一部分**，剩下的"评分缓存生产启用"需单独验收。
 - **D15 线程所有权：前半完成（作业作用域试点 + 归属声明），后半 `ExecutorRegistry` 评估后不做**
   —— 理由见 D15 段：已无不设主的池，收益只是"名字集中"，代价是 40+ 处并发语义搬动。
@@ -1139,8 +1139,8 @@ MountSource/LSP/workspace/ACP（与股票分析无关）。
 
 ### 待办（观察项，2026-11-10）：PmPrompt 的"分支条件"还留在 node 层
 
-**现状**：提示词装配在 `analyst.render.PmPrompt`，但它被参数化的三个量 ——
-`debateRounds` / `riskRounds` / `debateCompress` —— 是 `analyst.node.PmDecider` 上的
+**现状**：提示词装配在 `assess.render.PmPrompt`，但它被参数化的三个量 ——
+`debateRounds` / `riskRounds` / `debateCompress` —— 是 `assess.node.PmDecider` 上的
 `@Symbol` 配置字段，由 `PmDecider` 读进来再当成实参传给 `render`。
 即：**"生成什么文本"在 render，"要不要多说两轮"在 node**。
 
@@ -1475,7 +1475,7 @@ factor.db 17.5G）。
 |---|---|---|
 | `MaintenanceHandlers` 的 ledger-import | 写死 `diagnosis/memory` 字面量 | `LayoutMigration` 把它搬去 `store/diagnosis/memory` 后，端点**恒扫 0 个文件**却返回 200 |
 | `TurnFactory.recorder()` | 自己 new 一个**不带 hub** 的 recorder | 经它写入的 steer/排队消息只落盘、推不给 SSE —— 前端要等重连才看得到 |
-| `harness` → `analyst` | `model instanceof analyst.runtime.LlmAgentModel` 才能开流式增量 | 外壳层认识领域实现；换模型实现（测试替身/第二供应商）增量静默失效。已把 `withDelta` 提升为 `AgentModel` 端口默认方法，依赖降为 test |
+| `harness` → `assess` | `model instanceof assess.runtime.LlmAgentModel` 才能开流式增量 | 外壳层认识领域实现；换模型实现（测试替身/第二供应商）增量静默失效。已把 `withDelta` 提升为 `AgentModel` 端口默认方法，依赖降为 test |
 | `abilities` 命名空间 | `com.jujin.agent.support.portfolio.PortfolioService` 逃逸在模块命名空间外 | 该 package-info 写的"support > 5 个就拆模块"判据实际已到 12 个，因为分居两包**没有任何统计能同时数到** → 已并入 `abilities.portfolio` |
 
 #### 三、新增护栏（比拆模块便宜，且是拆之前的必要条件）
@@ -1484,9 +1484,9 @@ factor.db 17.5G）。
 
 - `check-packages.sh`：`data.port/model/spi` 不得依赖 `db/adapter/web`（契约面只许依赖契约面）
 - `check-packages.sh`：**端口化债务棘轮** —— `abilities` 8 个文件、`app` 12 个文件直连 `data.db`
-  （分层前是 9 / 13），这条纪律以前只对 quant/analyst 生效（上两层比中间层还松）。
+  （分层前是 9 / 13），这条纪律以前只对 quant/assess 生效（上两层比中间层还松）。
   一次改完要动 20 个文件，所以用 `scripts/port-debt.txt` 做基线：**新增即红，存量只减不增**
-- `check-retired.sh`：`harness` 主源码不得出现 `com.jujin.agent.analyst.`（连全限定名一起抓，
+- `check-retired.sh`：`harness` 主源码不得出现 `com.jujin.agent.assess.`（连全限定名一起抓，
   import 审查对它无效）；`com.jujin.agent.support.*` 为退役命名空间
 
 #### 四、模块划分评估
@@ -1498,7 +1498,7 @@ factor.db 17.5G）。
 | 模块 | 规模 | 判定 | 理由 |
 |---|---|---|---|
 | data | 27.7k/206 | **拆 1 个**（`data-storage`：`data/db` + 路径/探针/格式，约 9.5k/41） | 五类变更原因混在一个 artifact；唯一独占 sqlite/h2 依赖；包名不变 → 0 处源码改动，只改 pom。**本轮未做**（要动 5 个 pom + 测试目录） |
-| analyst | 12.2k/85 | 保留 + 根包重排 | 46 文件/7.4k 行（61%）平铺根包，接口/存储/渲染同层 |
+| assess | 12.2k/85 | 保留 + 根包重排 | 46 文件/7.4k 行（61%）平铺根包，接口/存储/渲染同层 |
 | abilities | 4.9k/25 | 保留（命名空间已统一） | 2.4k/12 文件、只有 1 个消费者，拆模块无收益 |
 | app | 9.0k/63 | 保留 | 它不是"装配"，是**传输层 + 组合根**（51% handler、13% scheduler）。拆 web 模块 = 把 app 复制一份 |
 | runtime / harness | 2.9k / 2.2k | **不合并** | `data` 依赖 runtime 但绝不能看见 TurnRunner/SessionHub，合并会把最底层与最外壳焊死；此轮补了 runtime 的 package-info 把边界写死、修了 pom 描述 |
@@ -1510,7 +1510,7 @@ factor.db 17.5G）。
 **留给下一轮**（附理由，避免重新论证）：`data-storage` 拆分、`AttributionStore`（823 行/4 张表）
 按职责拆四个 store、`ScoringSignalProvider` 与 `BatchScoreEngine` 两份 `buildScore`/`mean`/`cheapness`
 （逐字节相同）合并 + `StockScore.fromJson` 收掉两个解析器、`StoragePaths` 七关注点分家、
-`analyst` 根包 46 文件分包、`data/web`（网页抓取/文档/报表）迁出 data 模块。
+`assess` 根包 46 文件分包、`data/web`（网页抓取/文档/报表）迁出 data 模块。
 
 ### 模块划分落地（2026-11-10）：拆出 data-storage
 
@@ -1548,18 +1548,18 @@ Java 类路径下没问题（最终 shade 成一个 jar），但代价是"按包
 #### 三、护栏同步
 
 - `check-packages.sh` ⑤（契约面反向依赖）的路径改到 `jujin-agent-data-storage/...`
-- `check-retired.sh` 新增：`data-storage` 不得依赖 runtime/quant/analyst/abilities/harness/app
+- `check-retired.sh` 新增：`data-storage` 不得依赖 runtime/quant/assess/abilities/harness/app
 
-#### 四、analyst 根包重排（已完成）
+#### 四、assess 根包重排（已完成）
 
 根包原来平铺 46 文件 / 7.4k 行（模块的 61%），接口、存储、渲染、LLM 传输全在一层。现分为：
 
 | 子包 | 内容 |
 |---|---|
-| `analyst.store` | `DiagnosisStoreV2`、`DiagnosisMemory`、`MemoryFileIO`、`NodeDetailCache`、`AnalystCache` |
-| `analyst.llm` | `LlmClient`（端口）、`LlmClientDefault`（实现） |
-| `analyst.render` | `ReportGenerator`、`DiagnosisPrompts` |
-| `analyst.contract` | `PipelineContract`（并入已有的 16 个输入/输出 record） |
+| `assess.store` | `DiagnosisStoreV2`、`DiagnosisMemory`、`MemoryFileIO`、`NodeDetailCache`、`AnalystCache` |
+| `assess.llm` | `LlmClient`（端口）、`LlmClientDefault`（实现） |
+| `assess.render` | `ReportGenerator`、`DiagnosisPrompts` |
+| `assess.contract` | `PipelineContract`（并入已有的 16 个输入/输出 record） |
 
 **三条纪律**（上一轮两次回退的原因，这次逐条绕开）：
 
@@ -1567,7 +1567,7 @@ Java 类路径下没问题（最终 shade 成一个 jar），但代价是"按包
    跟着落到新包，同包访问保留，不必为了测试而放宽封装；
 2. **用 javac 的 `找不到符号 / 符号: 类 X / 位置: 类 a.b.C` 三元组驱动补 import**，每轮重编译，
    200 → 62 → 44 → 0；不要用 grep 猜"谁引用了谁"（会同时改多和改漏）；
-3. **旧 FQN 与嵌套类型单独一步处理**：`import ...analyst.DiagnosisMemory;` 这类行要整串替换，
+3. **旧 FQN 与嵌套类型单独一步处理**：`import ...assess.DiagnosisMemory;` 这类行要整串替换，
    `LlmClientDefault.FastLlmClient` 这类嵌套形式要保证外层类可解析。
 
 **可见性**：`DiagnosisPrompts` 的 4 个 prompt 构建方法、`DiagnosisMemory` 的
@@ -1575,7 +1575,7 @@ Java 类路径下没问题（最终 shade 成一个 jar），但代价是"按包
 跨包后必须放开；这是有意为之，不是泄漏（javadoc 已注明用途）。
 
 **顺带修掉的依赖方向**：`LlmStreamParser`（纯增量拼接，只依赖 `AgentTurn`/`ToolCallAccumulator`）
-从 analyst 下沉到 **runtime**。harness 主源码要用它解析流式增量，此前表现为 harness → analyst 的
+从 assess 下沉到 **runtime**。harness 主源码要用它解析流式增量，此前表现为 harness → assess 的
 编译依赖（把它降成 test scope 后主源码就编译不过）—— 现在依赖方向回到 `runtime ← harness`。
 
 #### 五、app 分层文档
@@ -1590,23 +1590,23 @@ Java 类路径下没问题（最终 shade 成一个 jar），但代价是"按包
 
 **先说结论：没有模块级环**（Maven 本身也不允许）。包级环分两类：
 
-- **父子环**（`data` ↔ `data.db`、`analyst` ↔ `analyst.store` 等 19 对）：根包与子包互引。
+- **父子环**（`data` ↔ `data.db`、`assess` ↔ `assess.store` 等 19 对）：根包与子包互引。
   这是"根包里还留着 DAG 引擎与分析器基类"的正常形态，不构成设计问题 ——
-  `quant` 当年把根包清空后才消除同类现象，`analyst`/`data` 的根包仍是工作区。
+  `quant` 当年把根包清空后才消除同类现象，`assess`/`data` 的根包仍是工作区。
 - **同层环**（真正要清的）：初次扫出 3 个，本轮清掉 2 个：
 
 | 环 | 成因 | 处理 |
 |---|---|---|
 | `harness.agent` ↔ `harness.loop` | `harness.agent` 只有 `AgentTurn` 一个类，而它被 `TurnFactory` 用、又用 `TurnRunner`（单向拆不干净） | 合并：`AgentTurn` + 其两个测试并入 `harness.loop`，`harness.agent` 包消失 |
 | `data.adapter` ↔ `data.collect` | `MarginAdapter` 要写 `MarginCache`（collect），而 `DataBackfillService`（collect）要用 `DbKLineAdapter`（adapter） | `MarginAdapter` 并入 `data.collect`（它本就是"采集并落缓存"的一类） |
-| `analyst.analyst` ↔ `analyst.contract` | `contract.PmInput` 里装着提示词装配（调用 `assumption`/`catalyst` 提取器） | **已修**：装配搬到 `analyst.render.PmPrompt`，`PmInput` 退回纯数据视图 |
+| `assess.assess` ↔ `assess.contract` | `contract.PmInput` 里装着提示词装配（调用 `assumption`/`catalyst` 提取器） | **已修**：装配搬到 `assess.render.PmPrompt`，`PmInput` 退回纯数据视图 |
 
 **结论：同层包环 0 个。** 父子环（根包 ↔ 子包）保留，那是"根包里还有引擎/基类"的正常形态，
-`quant` 清空根包后才消失同类现象，`analyst`/`data` 的根包仍是工作区。
+`quant` 清空根包后才消失同类现象，`assess`/`data` 的根包仍是工作区。
 
 **PmPrompt 这一刀的要点**：`PmInput` 原本是"core:pm 能读哪些 KEY"的数据契约，却顺手做了提示词装配
 （拼行情、财务、记忆、辩论摘要、假设/催化），于是一半逻辑属于 contract、一半属于 render。
-搬出去之后 `render → contract`、`render → analyst.analyst`、`analyst.analyst → contract` 全部单向；
+搬出去之后 `render → contract`、`render → assess.assess`、`assess.assess → contract` 全部单向；
 装配规则一行没改（分段计量、记忆去重、顺序都原样），只是换了家。
 
 > 体检脚本口径：扫描 `src/main` 的 `package` 与 `import com.jujin.agent.*`（含 `.*` 通配），
@@ -1649,16 +1649,16 @@ handler 要 `ApiSupport`（响应/参数解析）、`ApiException`（错误映�
 
 > 判据：**"谁被 28 个 handler 都需要"** 的东西属于底座包；"注册所有人"的那个类只能在上层。
 
-### analyst 根包分层（2026-11-10）
+### assess 根包分层（2026-11-10）
 
-analyst 根包原有 35 个类平铺，与 7 个子包互相引用（父子环）。现在根包清空，分四层：
+assess 根包原有 35 个类平铺，与 7 个子包互相引用（父子环）。现在根包清空，分四层：
 
 | 层 | 包 | 内容 |
 |---|---|---|
-| L0 | `analyst.core` | 词汇与纯类型：`KEY`、`DiagnosisResult/Event/Freshness`、`DagNode`/`NodeOutput`、`InvestStyleProfile`、`PromptRules`、`TokenCounter`、`MarketLabels`、`MemoryCaliber`、`SearchRouter`、`DebateConvergence`、`AnalystRegistry`、`AnalystRole`、`NodeLabels`、`DiagnosisPort`、`AiguFactorSnapshot`、`AiguQuantFactorSource`、`ClientDisconnectedException` |
-| L1 | `analyst.node` | 管线节点与写作器：`PlanMaker`/`TradePlanner`/`PmDecider`/`ReflectionEngine`/`DataAssembler`/`ResultAssembler`/`LlmNodeRunner`/`DiagnosisInterceptor` |
-| L1 | `analyst.engine` | 诊断引擎门面：`DiagnosisEngine`/`DiagnosisPort`(见上)/`DiagnosisReplayService` |
-| L2 | `analyst.graph` | DAG 执行：`AnalyseGraph`/`GraphSetup`/`TaskGraphDriver`/`CompletenessGate`/`QualityGuard`/`NodeAttributionInterceptor` |
+| L0 | `assess.core` | 词汇与纯类型：`KEY`、`DiagnosisResult/Event/Freshness`、`DagNode`/`NodeOutput`、`InvestStyleProfile`、`PromptRules`、`TokenCounter`、`MarketLabels`、`MemoryCaliber`、`SearchRouter`、`DebateConvergence`、`AnalystRegistry`、`AnalystRole`、`NodeLabels`、`DiagnosisPort`、`AiguFactorSnapshot`、`AiguQuantFactorSource`、`ClientDisconnectedException` |
+| L1 | `assess.node` | 管线节点与写作器：`PlanMaker`/`TradePlanner`/`PmDecider`/`ReflectionEngine`/`DataAssembler`/`ResultAssembler`/`LlmNodeRunner`/`DiagnosisInterceptor` |
+| L1 | `assess.engine` | 诊断引擎门面：`DiagnosisEngine`/`DiagnosisPort`(见上)/`DiagnosisReplayService` |
+| L2 | `assess.graph` | DAG 执行：`AnalyseGraph`/`GraphSetup`/`TaskGraphDriver`/`CompletenessGate`/`QualityGuard`/`NodeAttributionInterceptor` |
 
 依赖只能向下：`graph → node/engine → core`，`contract/render/llm/store/debate` 各自只依赖 core。
 
@@ -1671,13 +1671,13 @@ analyst 根包原有 35 个类平铺，与 7 个子包互相引用（父子环�
 
 1. `KEY` 里有一行 `import ...render.DiagnosisPrompts`，只为注释里提到它 —— 删掉即可；
 2. `AnalystRole`（新的 `core` 类）：`AnalystRegistry`（角色清单）与 `InvestStyleProfile`（各风格
-   角色权重表）都要引用 7 个角色名，而这些名字原本定义在 {@code analyst.analyst} 的实现类里。
+   角色权重表）都要引用 7 个角色名，而这些名字原本定义在 {@code assess.assess} 的实现类里。
    把常量提到 core，实现类的 `ROLE`/`LABEL` 变成别名 —— 调用点零改动；
 3. `NodeLabels`（新的 `core` 类）：`resolveLabel`/`resolveProgress` 两个纯函数既被图执行侧
    （`DiagnosisInterceptor` 打点）用、又被存储侧（`NodeDetailCache` 落盘）用，放哪一侧都会
    让另一侧反向依赖。抽到 core 后两边都只是向下依赖。
 
-**结论：全仓包级互引对 0。** 父子环也随之消失（data / analyst / app 三个根包都已清空）。
+**结论：全仓包级互引对 0。** 父子环也随之消失（data / assess / app 三个根包都已清空）。
 
 ### 这条结论现在是断言，不是一次性体检
 
@@ -1687,7 +1687,42 @@ analyst 根包原有 35 个类平铺，与 7 个子包互相引用（父子环�
 - **父子关系不计**（`x` 与 `x.y` 互引是层内拆分不到位，不是环）——判定口径与上表一致；
 - 输出的是**互相 import 的那一对**（A ↔ B），不是 SCC 全量，便于直接定位；
 - 反向验证过：临时造两个类互引，脚本以 exit 1 失败并打印
-  `analyst.core <-> quant.factor`，删掉后恢复绿。
+  `assess.core <-> quant.factor`，删掉后恢复绿。
 
 顺带：`check-packages.sh` 的端口化债务棘轮从 22 行收到 20 行
 （`DataRefreshService`、`ScheduledTasks` 在分层后不再直连 `data.db`）。
+
+### 改名：`analyst` → `assess`（模块 + 根包，2026-11-10）
+
+**问题不是"名字不好听"，是语义撞车**：模块根包叫 `analyst`，里面装着 13 个角色类也得叫
+`analyst` —— 于是 `Analyst`（一个角色）只能住在 `analyst.analyst`，而 `AnalystRegistry`
+（角色清单）住在根包。同一个词既要指"这个系统"，又要指"系统里的一个角色"。
+
+**改法**：系统叫 `assess`（评估诊断），角色仍叫 `analyst`。
+
+| 改前 | 改后 |
+|---|---|
+| `jujin-agent-analyst` / `com.jujin.agent.analyst.*` | `jujin-agent-assess` / `com.jujin.agent.assess.*` |
+| `com.jujin.agent.analyst.analyst.AnalystNews` | `com.jujin.agent.assess.analyst.AnalystNews` |
+
+**为什么是 `assess` 而不是 `diagnosis`**：这个模块不只有诊断，还有校准与评估
+（`ConfidenceCalibrator`、`PmProfile`、`DiagnosisFreshness`——那是"回头看准不准"，不是"今天怎么判"）。
+`diagnosis` 会同时低估它、并与 `DiagnosisEngine`/`DiagnosisResult` 撞声。
+
+**为什么连模块名一起改**：九个模块一直是「模块名 = 根包名」1:1
+（`jujin-agent-data` ↔ `com.jujin.agent.data`），`check-deps.sh` 就是按这个规律
+用 `com.jujin.agent.<模块名>.` 前缀判引用的。只改包不改模块，等于给自己造一个例外。
+
+**范围**：144 个 java 文件 / 540 处引用（模块外 35 个：app 24、abilities 8、harness 3——最后一个是
+test 作用域）、5 个 pom、4 个守卫脚本、`bin/backend.sh`、5 个文档。
+
+**没有迁移风险**：全仓没有把类名/包名持久化（唯一一处 `getClass().getName()` 是异常文案），
+所以老库、老会话事件、老诊断历史都不受影响。
+
+**顺带修掉的两个问题**：
+
+1. `bin/backend.sh` 的模块清单早就过期了 —— 还列着已不存在的 `jujin-agent-script`，
+   又漏了上次拆出来的 `jujin-agent-data-storage`。这两行一执行就 `mvn -pl` 失败。
+2. `check-deps.sh` **不能**把 `data-storage` 放进 `MODULES`：它和 `data` 共用
+   `com.jujin.agent.data.*` 包名（拆包不拆命名空间），前缀判定会把它自己当成
+   "引用了 data 却没声明"。这条边界交给 Maven（模块环直接编译失败），脚本里已注明。

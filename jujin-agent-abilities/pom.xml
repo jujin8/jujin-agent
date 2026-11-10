@@ -14,7 +14,7 @@
     <name>jujin-agent :: Abilities</name>
     <description>能力层 —— agent 能做的事（工具声明 + 它们依赖的领域服务）</description>
 
-    <!-- 依赖方向硬约束：abilities 只许依赖 domain（data/quant/analyst）与 runtime。
+    <!-- 依赖方向硬约束：abilities 只许依赖 domain（data/quant/assess）与 runtime。
          不许依赖 harness、web、app —— 工具不该知道"怎么跑"、更不该知道 HTTP。 -->
     <dependencies>
         <dependency><groupId>com.jujin8.freeway</groupId><artifactId>jujin-agent-runtime</artifactId>
@@ -23,7 +23,7 @@
             <version>${project.version}</version></dependency>
         <dependency><groupId>com.jujin8.freeway</groupId><artifactId>jujin-agent-quant</artifactId>
             <version>${project.version}</version></dependency>
-        <dependency><groupId>com.jujin8.freeway</groupId><artifactId>jujin-agent-analyst</artifactId>
+        <dependency><groupId>com.jujin8.freeway</groupId><artifactId>jujin-agent-assess</artifactId>
             <version>${project.version}</version></dependency>
         <dependency><groupId>com.jujin8.freeway</groupId><artifactId>freeway-commons</artifactId></dependency>
         <dependency><groupId>org.slf4j</groupId><artifactId>slf4j-api</artifactId></dependency>

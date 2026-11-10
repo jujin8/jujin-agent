@@ -1,7 +1,7 @@
 package com.jujin.agent.analysis;
 
-import com.jujin.agent.analyst.node.DiagnosisInterceptor;
-import com.jujin.agent.analyst.graph.TaskGraphDriver;
+import com.jujin.agent.assess.node.DiagnosisInterceptor;
+import com.jujin.agent.assess.graph.TaskGraphDriver;
 import com.jujin.freeway.flow.FlowDriver;
 import com.jujin.freeway.flow.FlowInterceptor;
 import com.jujin.freeway.ioc.Binder;
@@ -39,6 +39,6 @@ final class FlowWiring {
         // 且它与 SSE 监听器无关（DiagnosisInterceptor 在 listener==null 时早退，
         // 批量/回测/定时这些最需要成本数据的路径恰恰没有 listener）
         b.contribute(FlowInterceptor.class)
-            .add(com.jujin.agent.analyst.graph.NodeAttributionInterceptor.class);
+            .add(com.jujin.agent.assess.graph.NodeAttributionInterceptor.class);
     }
 }

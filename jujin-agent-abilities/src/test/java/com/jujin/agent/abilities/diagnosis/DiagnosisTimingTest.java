@@ -2,9 +2,9 @@ package com.jujin.agent.abilities.diagnosis;
 
 import com.jujin.agent.data.port.NodeRun;
 
-import com.jujin.agent.analyst.core.DiagnosisEvent;
-import com.jujin.agent.analyst.engine.DiagnosisPort;
-import com.jujin.agent.analyst.core.DiagnosisResult;
+import com.jujin.agent.assess.core.DiagnosisEvent;
+import com.jujin.agent.assess.engine.DiagnosisPort;
+import com.jujin.agent.assess.core.DiagnosisResult;
 import com.jujin.agent.data.Market;
 import com.jujin.agent.data.StoragePaths;
 import com.jujin.agent.data.db.AttributionStore;

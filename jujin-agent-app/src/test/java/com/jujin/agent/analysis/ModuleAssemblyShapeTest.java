@@ -100,7 +100,7 @@ class ModuleAssemblyShapeTest {
         try (var c = assemble()) {
             assertEquals(11, c.extension(com.jujin.agent.runtime.Ability.class).asMap().size(),
                 "能力池数量变了 —— 分析/数据域各 *Wiring 是否有 contribute 漏掉？");
-            assertEquals(7, c.extension(com.jujin.agent.analyst.analyst.Analyst.class).asMap().size(),
+            assertEquals(7, c.extension(com.jujin.agent.assess.analyst.Analyst.class).asMap().size(),
                 "分析师数量变了 —— ResearchManager 靠 List<Analyst> 拿可追问对象");
             assertEquals(7, c.extension(com.jujin.agent.quant.contract.StrategyPlugin.class).asMap().size(),
                 "策略插件数量变了");
@@ -173,8 +173,8 @@ class ModuleAssemblyShapeTest {
     void keyBeansResolve() {
         try (var c = assemble()) {
             for (var type : List.<Class<?>>of(
-                com.jujin.agent.analyst.engine.DiagnosisEngine.class,
-                com.jujin.agent.analyst.engine.DiagnosisPort.class,
+                com.jujin.agent.assess.engine.DiagnosisEngine.class,
+                com.jujin.agent.assess.engine.DiagnosisPort.class,
                 com.jujin.agent.quant.factor.FactorEngine.class,
                 com.jujin.agent.quant.backtest.BacktestJobService.class,
                 com.jujin.agent.data.db.KlineStore.class,
@@ -189,9 +189,9 @@ class ModuleAssemblyShapeTest {
                 assertNotNull(c.get(type), "无法解析: " + type.getName());
             }
             // 三档 LLM 客户端必须都在（缺一档 → 对应节点静默降级）
-            assertNotNull(c.get(com.jujin.agent.analyst.llm.LlmClient.class, "fast"));
-            assertNotNull(c.get(com.jujin.agent.analyst.llm.LlmClient.class, "deep"));
-            assertNotNull(c.get(com.jujin.agent.analyst.llm.LlmClient.class, "thinking"));
+            assertNotNull(c.get(com.jujin.agent.assess.llm.LlmClient.class, "fast"));
+            assertNotNull(c.get(com.jujin.agent.assess.llm.LlmClient.class, "deep"));
+            assertNotNull(c.get(com.jujin.agent.assess.llm.LlmClient.class, "thinking"));
         }
     }
 }

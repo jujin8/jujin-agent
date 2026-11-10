@@ -47,12 +47,12 @@ public final class PortfolioAbility implements com.jujin.agent.runtime.Ability {
     private final TencentQuoteClient quotes;
     private final StockInfoIndex index;
     private final KlineStore klines;
-    private final com.jujin.agent.analyst.engine.DiagnosisPort diagnosis;
+    private final com.jujin.agent.assess.engine.DiagnosisPort diagnosis;
 
     @Inject
     public PortfolioAbility(PortfolioService portfolio, TencentQuoteClient quotes,
                             StockInfoIndex index, KlineStore klines,
-                            com.jujin.agent.analyst.engine.DiagnosisPort diagnosis) {
+                            com.jujin.agent.assess.engine.DiagnosisPort diagnosis) {
         this.portfolio = portfolio;
         this.quotes = quotes;
         this.index = index;

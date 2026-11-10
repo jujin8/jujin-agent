@@ -9,11 +9,11 @@ A 股 AI 量化 Agent 平台：行情数据采集 → 49 因子 × 4 策略评�
 |---|---|
 | `jujin-agent-data` | 数据域：行情获取与维护（POJO/SPI、HTTP 传输、直连客户端、20 适配器、存储/缓存） |
 | `jujin-agent-quant` | 回测域：选股/评分、策略定义与执行、回测引擎 |
-| `jujin-agent-analyst` | 诊断域：LLM 诊断引擎（39 节点 DAG、7 分析师、多轮辩论、记忆/反思） |
+| `jujin-agent-assess` | 诊断域：LLM 诊断引擎（39 节点 DAG、7 分析师、多轮辩论、记忆/反思） |
 | `jujin-agent-app` | 应用壳：装配 + 统一 HTTP 层（`web/HttpModule`）+ 聊天/画像/调度 |
 | `jujin-agent-cli` | 独立 picocli CLI（纯 HTTP 访问后端） |
 
-依赖链：`data ← quant/analyst ← app`。H2 两库：业务库（基本面+因子）+ 回测快照库。
+依赖链：`data ← quant/assess ← app`。H2 两库：业务库（基本面+因子）+ 回测快照库。
 
 ## 构建与运行
 
