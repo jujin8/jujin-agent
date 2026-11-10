@@ -141,7 +141,7 @@
 - **S3a `prompts`**：把 `render.PmPrompt`、`PromptRules`、各分析师系统提示、诊断提示的装配收到一处，
   按**用途**（决策 / 侦察 / 复盘）而不是按节点组织。断言：其它模块不得自己拼 system prompt。
 - **S3b `flow`**：`AnalyseGraph`/`GraphSetup`/`TaskGraphDriver`/`CompletenessGate`/`QualityGuard` 收进 `flow`，
-  只依赖"节点接口"（`DagNode`）与 `kernel`。断言：`flow` 不依赖 `nodes`。
+  只依赖"节点接口"（`DagNode`）与 `runtime`。断言：`flow` 不依赖 `nodes`。
 - **S3c `nodes`**：分析师/辩论/PM/反思等节点实现，依赖 `effects`/`world`/`prompts`。
 
 **验收**：换一张图（JSON）不需要动 `nodes`；加一个分析师不需要动 `flow`；改措辞不需要动两者。
