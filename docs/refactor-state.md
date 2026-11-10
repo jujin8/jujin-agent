@@ -35,6 +35,28 @@
 
 ## 1. 已完成
 
+### S1 第三步：DiagnosisRunService —— 提交即返回（2026-11-11）
+
+把"深挖一次"从**工具调用**变成**一次 run**。**仍未改动工具面**（`deep_diagnosis` 还是同步的），
+这一步只把 run 这条路建通并测透。
+
+| 实现 | 要点 |
+|---|---|
+| `submit(...)` | 落一条 `QUEUED` 的 run，把执行丢给**虚拟线程**，方法立刻返回快照 |
+| 执行体 | `graph.full(...)` → `SUCCEEDED + 摘要`；异常 → `FAILED + 原因`；返回 null → `FAILED + "不算作没有风险"`；中断标记 → `INTERRUPTED` |
+| 进度 | DAG 的 `start` 事件更新步骤名，`done` 事件**计数**。**百分比不直接当 stepsDone** —— 步数是事实，百分比是估计 |
+| 摘要口径 | `DiagnosisSummary` 从 `DiagnosisAbility` 抽出来，工具与 run 共用一份（否则迟早出现"工具说 A、run 说 B"） |
+
+**测试 5 例**，核心那条是"**DAG 还在跑的时候 `submit` 已经返回了**"——用一个卡在 latch 上的假端口证明，
+而不是靠计时猜。其余：成功带摘要、异常带原因、null 结果不算成功、run 带 kind/account。
+
+**踩到一个已知坑**：测试放行后台线程后没等它结束，`@TempDir` 清理时目录还被写 → 报
+`Failed to close extension context`。和当年 `ApprovalExpiryTest` 的竞态同一个形状 ——
+**凡是起了后台线程的测试，结束前必须等它到终态**，否则失败只会在全量跑时偶发。
+
+> 一处与清单不同的实现：进度**没有**复用 `app.scheduler.TaskProgress` —— 那个类在 app 模块，
+> abilities 不能依赖它。改走 `RunStore.progress()`，语义也更正：进度本来就该落在 run 上。
+
 ### S1 第一步：run 的契约与文件实现（2026-11-11）
 
 目标结构见 `docs/target-structure-2026-11-11.md`。这一步只把**形状**立起来，**没改任何现有行为**。

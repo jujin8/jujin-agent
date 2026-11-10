@@ -172,32 +172,9 @@ public void registerInto(ToolRegistry reg, AccountContext account, Market market
         };
     }
 
-    /** 结果格式化：只给决策需要的信息，不贴全文（全文在诊断报告里）。 */
+    /** 结果格式化 —— 口径与 run 摘要共用一份，见 {@link DiagnosisSummary}。 */
     private static String format(DiagnosisResult r, long elapsedMs) {
-        var sb = new StringBuilder();
-        sb.append("名称：").append(r.tickerName() == null ? r.ticker() : r.tickerName()).append('\n');
-        sb.append("决策：").append(r.decision() == null ? "UNKNOWN" : r.decision().name()).append('\n');
-        if (r.confidence() != null) {
-            sb.append("置信度：").append(r.confidence().setScale(0, java.math.RoundingMode.HALF_UP))
-                .append("%\n");
-        }
-        if (r.position() != null && r.position().signum() > 0) {
-            sb.append("建议仓位：").append(r.position().setScale(0, java.math.RoundingMode.HALF_UP))
-                .append("%\n");
-        }
-        if (r.reasoning() != null && !r.reasoning().isBlank()) {
-            String reasoning = r.reasoning().strip();
-            sb.append("理由：").append(reasoning.length() > 300
-                ? reasoning.substring(0, 300) + "…" : reasoning).append('\n');
-        }
-        if (r.risk() != null && !r.risk().isBlank()) {
-            sb.append("核心风险：").append(r.risk().strip()).append('\n');
-        }
-        if (r.exitPlan() != null && !r.exitPlan().isBlank()) {
-            sb.append("退出计划：").append(r.exitPlan().strip()).append('\n');
-        }
-        sb.append("耗时：").append(elapsedMs).append("ms");
-        return sb.toString();
+        return DiagnosisSummary.of(r, elapsedMs);
     }
 
     /**

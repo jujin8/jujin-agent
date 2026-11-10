@@ -1,0 +1,154 @@
+package com.jujin.agent.abilities.diagnosis;
+
+import com.jujin.agent.assess.core.DiagnosisResult;
+import com.jujin.agent.assess.engine.DiagnosisPort;
+import com.jujin.agent.runtime.run.RunHandle;
+import com.jujin.agent.runtime.run.RunStatus;
+import com.jujin.agent.storage.Market;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+import java.math.BigDecimal;
+import java.nio.file.Path;
+import java.util.List;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import java.util.function.Predicate;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+/**
+ * 提交即返回、终态带原因 —— 这两条是这次形态改动的全部价值所在。
+ *
+ * <p>用真的 `FileRunStore`（同一个实现、同一个文件布局），只把 DAG 换成假端口：
+ * 要验的是"run 的形态对不对"，不是"图跑得对不对"。
+ */
+class DiagnosisRunServiceTest {
+
+    private static com.jujin.agent.storage.db.FileRunStore runs(Path home) {
+        return new com.jujin.agent.storage.db.FileRunStore(home, java.time.Clock.systemUTC());
+    }
+
+    private static DiagnosisRunService service(DiagnosisPort port, Path home) {
+        return new DiagnosisRunService(port, runs(home));
+    }
+
+    private static RunHandle await(java.util.function.Supplier<RunHandle> get, Predicate<RunHandle> until)
+            throws InterruptedException {
+        long deadline = System.currentTimeMillis() + 5000;
+        while (System.currentTimeMillis() < deadline) {
+            var h = get.get();
+            if (until.test(h)) return h;
+            Thread.sleep(10);
+        }
+        fail("等待 run 到达预期状态超时");
+        return null;
+    }
+
+    private static DiagnosisResult sample() {
+        return new DiagnosisResult("600519", "贵州茅台", "2026-11-11",
+            DiagnosisResult.Decision.BUY, BigDecimal.valueOf(82), "估值合理，维持买入",
+            List.of(), "辩论摘要", "计划", "交易方案", "风险摘要",
+            BigDecimal.valueOf(30), "回调超 15%", "跌破成本 20% 止损", "分三批建仓", null, "[]", false, "");
+    }
+
+    // ── 提交即返回 ──────────────────────────────────────────
+
+    /** 核心断言：DAG 还在跑的时候，submit 已经返回了。 */
+    @Test
+    void submitReturnsBeforeDiagnosisFinishes(@TempDir Path home) throws Exception {
+        var started = new CountDownLatch(1);
+        var release = new CountDownLatch(1);
+        DiagnosisPort slow = new FakePort(null, () -> {
+            started.countDown();
+            awaitLatch(release);
+        });
+
+        var store = runs(home);
+        var service = new DiagnosisRunService(slow, store);
+        var handle = service.submit("local", "600519", Market.CN, null);
+
+        assertTrue(started.await(2, TimeUnit.SECONDS), "执行应已开始");
+        assertEquals(RunStatus.QUEUED, handle.status(), "提交返回的是 RUNNING 之前的快照");
+        // 放行并**等它真的结束**：否则临时目录会在后台线程还在写盘时被删掉
+        // （@TempDir 的清理竞态，本仓库在 ApprovalExpiryTest 上踩过一次）
+        release.countDown();
+        await(() -> store.get(handle.id()).orElseThrow(), RunHandle::terminal);
+    }
+
+    /** 成功路径：SUCCEEDED + 摘要里带决策。 */
+    @Test
+    void successRun_endsSucceededWithSummary(@TempDir Path home) throws Exception {
+        var store = runs(home);
+        var service = new DiagnosisRunService(new FakePort(sample(), null), store);
+        var id = service.submit("local", "600519", Market.CN, null).id();
+
+        var done = await(() -> store.get(id).orElseThrow(), RunHandle::terminal);
+
+        assertEquals(RunStatus.SUCCEEDED, done.status());
+        assertTrue(done.summary().contains("决策：BUY"), done.summary());
+        assertNotNull(done.finishedAt());
+    }
+
+    /** 异常 → FAILED 且带原因（不能返回"看起来正常"的空结论）。 */
+    @Test
+    void failureEndsFailedWithReason(@TempDir Path home) throws Exception {
+        var store = runs(home);
+        DiagnosisPort boom = new FakePort(null, () -> { throw new IllegalStateException("LLM 超时"); });
+        var id = new DiagnosisRunService(boom, store).submit("local", "600519", Market.CN, null).id();
+
+        var done = await(() -> store.get(id).orElseThrow(), RunHandle::terminal);
+
+        assertEquals(RunStatus.FAILED, done.status());
+        assertTrue(done.error().contains("LLM 超时"), done.error());
+    }
+
+    /** 跑了但没结论：也是 FAILED，且要说清"不算作没有风险"。 */
+    @Test
+    void nullResult_isFailedNotSilentSuccess(@TempDir Path home) throws Exception {
+        var store = runs(home);
+        var id = new DiagnosisRunService(new FakePort(null, null), store)
+            .submit("local", "600519", Market.CN, null).id();
+
+        var done = await(() -> store.get(id).orElseThrow(), RunHandle::terminal);
+
+        assertEquals(RunStatus.FAILED, done.status());
+        assertTrue(done.error().contains("没有风险"), done.error());
+    }
+
+    @Test
+    void runCarriesKindAndAccount(@TempDir Path home) throws Exception {
+        var store = runs(home);
+        var h = new DiagnosisRunService(new FakePort(sample(), null), store)
+            .submit("acc-1", "600519", Market.CN, null);
+
+        assertEquals(DiagnosisRunService.KIND, h.kind());
+        assertEquals("acc-1", h.accountId());
+        assertTrue(h.title().contains("600519"), h.title());
+        await(() -> store.get(h.id()).orElseThrow(), RunHandle::terminal);
+    }
+
+    // ── 假端口 ──────────────────────────────────────────────
+
+    private static void awaitLatch(CountDownLatch latch) {
+        try {
+            latch.await(5, TimeUnit.SECONDS);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
+    }
+
+    /** 只实现 full：light 在本次改动里不走 run，留 UnsupportedOperationException 反而能发现误用。 */
+    private record FakePort(DiagnosisResult result, Runnable body) implements DiagnosisPort {
+        @Override public DiagnosisResult light(String accountId, String code, Market market,
+                                               String style, com.jujin.agent.assess.core.DiagnosisEvent.Listener l) {
+            throw new UnsupportedOperationException("run 只走 full");
+        }
+
+        @Override public DiagnosisResult full(String accountId, String code, Market market,
+                                              String style, com.jujin.agent.assess.core.DiagnosisEvent.Listener l) {
+            if (body != null) body.run();
+            return result;
+        }
+    }
+}
