@@ -100,7 +100,7 @@ public final class LedgerBackfill {
                 // NaN 表示"基准缺失，超额算不出来" → 存 null，而不是把 NaN 写进库
                 ledger.backfillDecision(accountId, d.diagnosisId(), horizon,
                     finite(outcome.ret()), finite(outcome.excess()), finite(outcome.mae()));
-                judgeRoles(accountId, d, horizon, outcome.ret());
+                judgeRoles(accountId, d, horizon, outcome.ret(), today);
                 filled++;
             }
         }
@@ -121,8 +121,10 @@ public final class LedgerBackfill {
      * （幅度项用 `min(|ret|/0.10, 1)` 归一，避免大牛股把小样本的平均值拉爆）。
      */
     private void judgeRoles(String accountId, AttributionStore.PendingDecision d,
-                            int horizon, double ret) {
-        var roles = ledger.pendingRoleVerdicts(accountId, java.time.LocalDate.now(), BATCH)
+                            int horizon, double ret, LocalDate today) {
+        // 用调用方传入的 today，而不是墙上时间 —— 否则回测/重放会把"今天"当成结算基准，
+        // 角色判责与决策回填落在两个不同的日期上（同一批数据两种口径）。
+        var roles = ledger.pendingRoleVerdicts(accountId, today, BATCH)
             .stream().filter(r -> r.diagnosisId().equals(d.diagnosisId())).toList();
         for (var r : roles) {
             Boolean hit = directionHit(r.stance(), ret);

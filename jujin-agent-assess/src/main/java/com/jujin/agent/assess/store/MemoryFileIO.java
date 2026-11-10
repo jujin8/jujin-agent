@@ -26,12 +26,22 @@ final class MemoryFileIO {
     private final Map<String, DiagnosisMemory.PastEntry> cache;
     private final Map<String, String> lastReflections;
 
+    private final java.time.Clock clock;
+
     MemoryFileIO(Path baseDir,
                  Map<String, DiagnosisMemory.PastEntry> cache,
                  Map<String, String> lastReflections) {
+        this(baseDir, cache, lastReflections, java.time.Clock.systemDefaultZone());
+    }
+
+    MemoryFileIO(Path baseDir,
+                 Map<String, DiagnosisMemory.PastEntry> cache,
+                 Map<String, String> lastReflections,
+                 java.time.Clock clock) {
         this.baseDir = baseDir;
         this.cache = cache;
         this.lastReflections = lastReflections;
+        this.clock = clock;
     }
 
     // ═══════════════════════════════════════════════════════════
@@ -117,17 +127,17 @@ final class MemoryFileIO {
     }
 
     /** 旧文件没有 expiresAt → 用「日期 + 该重要度的 TTL」推算（空 = 永久）。 */
-    private static String legacyExpiresAt(String date, int importance) {
+    private String legacyExpiresAt(String date, int importance) {
         int days = DiagnosisMemory.ttlDaysFor(importance);
         if (days <= 0) return "";
         try {
             String d = date == null ? "" : date.strip();
             var base = d.length() >= 10
                 ? java.time.LocalDate.parse(d.substring(0, 10))
-                : java.time.LocalDate.now();
+                : java.time.LocalDate.now(clock);
             return base.plusDays(days).toString();
         } catch (RuntimeException e) {
-            return java.time.LocalDate.now().plusDays(days).toString();
+            return java.time.LocalDate.now(clock).plusDays(days).toString();
         }
     }
 

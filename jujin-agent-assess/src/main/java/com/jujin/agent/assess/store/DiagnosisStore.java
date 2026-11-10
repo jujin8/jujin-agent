@@ -58,6 +58,8 @@ public final class DiagnosisStore {
     private static final String INDEX_KIND = "diagnosis-index";
 
     private final Path baseDir;
+    /** 取"今天"的唯一来源（缓存命中判断与 asOf 兜底都从这里取，测试可注入）。 */
+    private final java.time.Clock clock;
     private final Path historyDir;
     private final Path indexDir;
 
@@ -66,12 +68,14 @@ public final class DiagnosisStore {
 
     /** 无归因存储的便捷构造（工具/单测）：账本写入被跳过，其余行为不变。 */
     public DiagnosisStore(Path baseDir) {
-        this(baseDir, null);
+        this(baseDir, null, java.time.Clock.systemDefaultZone());
     }
 
     public DiagnosisStore(@Inject("homeDir") Path baseDir,
-                            @Inject com.jujin.agent.ledger.AttributionStore attribution) {
+                            @Inject com.jujin.agent.ledger.AttributionStore attribution,
+                            java.time.Clock clock) {
         this.attribution = attribution;
+        this.clock = clock;
         this.baseDir = baseDir.resolve("store/diagnosis");
         this.historyDir = baseDir.resolve(StoragePaths.STORE_DIAGNOSIS_HISTORY);
         this.indexDir = baseDir.resolve(StoragePaths.STORE_DIAGNOSIS_INDEX);
@@ -132,7 +136,7 @@ public final class DiagnosisStore {
                                       String style) {
         if (attribution == null) return;
         try {
-            String asOf = result.date() != null ? result.date() : java.time.LocalDate.now().toString();
+            String asOf = result.date() != null ? result.date() : java.time.LocalDate.now(clock).toString();
             java.time.LocalDate date = java.time.LocalDate.parse(
                 asOf.length() > 10 ? asOf.substring(0, 10) : asOf);
             String id = market.name() + ":" + result.ticker() + ":" + style + ":" + date;
@@ -450,7 +454,7 @@ public final class DiagnosisStore {
      */
     public Optional<Map<String, Object>> findCached(String code, Market market,
                                                      String investStyle, String fingerprint) {
-        String today = LocalDate.now().format(DateTimeFormatter.ISO_DATE);
+        String today = LocalDate.now(clock).format(DateTimeFormatter.ISO_DATE);
         Optional<Map<String, Object>> latest = loadLatest(code, market, investStyle);
         if (latest.isEmpty()) return Optional.empty();
         Map<String, Object> entry = latest.get();
@@ -466,7 +470,7 @@ public final class DiagnosisStore {
      * Check if a diagnosis exists for today.
      */
     public boolean existsToday(String code, Market market, String investStyle) {
-        String today = LocalDate.now().format(DateTimeFormatter.ISO_DATE);
+        String today = LocalDate.now(clock).format(DateTimeFormatter.ISO_DATE);
         return loadLatest(code, market, investStyle)
             .map(e -> today.equals(e.get("date")))
             .orElse(false);

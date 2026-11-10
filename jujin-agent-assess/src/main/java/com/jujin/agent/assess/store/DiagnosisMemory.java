@@ -39,6 +39,7 @@ public final class DiagnosisMemory {
     public static final int MEMORY_FORMAT_VERSION = 1;
 
     private final int maxEntries;
+    private final java.time.Clock clock;
     final Path baseDir;   // package-visible for MemoryFileIO
     final Map<String, PastEntry> cache = new ConcurrentHashMap<>();   // shared with MemoryFileIO
     final Map<String, String> lastReflections = new ConcurrentHashMap<>();   // shared with MemoryFileIO
@@ -167,15 +168,32 @@ public final class DiagnosisMemory {
         };
     }
 
+    /** 今天的日期（**唯一取时入口**：过期/统计口径都从这里取，测试可注入固定时钟）。 */
+    private java.time.LocalDate today() {
+        return java.time.LocalDate.now(clock);
+    }
+
     /** Outcome of a resolved decision. */
     public record Outcome(double rawReturn, double alphaReturn, int holdingDays, String reflection) {}
 
+    /** 便捷构造（单测 / CLI）：用系统时钟。 */
+    public DiagnosisMemory(Path baseDir, int maxEntries) {
+        this(baseDir, maxEntries, java.time.Clock.systemDefaultZone());
+    }
+
+    /**
+     * @param clock 取"今天"的唯一来源 —— **记忆的过期判断是业务决策**，不是时间戳：
+     *              拿系统时钟算 TTL，测试就只能靠等待，跨时区/回放场景也无从复现。
+     */
+    @Inject
     public DiagnosisMemory(@Inject("homeDir") Path baseDir,
-                           @Symbol("${MEMORY_MAX_ENTRIES:50}") int maxEntries) {
+                           @Symbol("${MEMORY_MAX_ENTRIES:50}") int maxEntries,
+                           java.time.Clock clock) {
         this.maxEntries = maxEntries;
+        this.clock = clock;
         this.baseDir = baseDir.resolve(StoragePaths.STORE_DIAGNOSIS_MEMORY);
         try { Files.createDirectories(this.baseDir); } catch (IOException ignored) {}
-        this.io = new MemoryFileIO(this.baseDir, this.cache, this.lastReflections);
+        this.io = new MemoryFileIO(this.baseDir, this.cache, this.lastReflections, clock);
         io.migrateFromOldLocation(baseDir);
         io.migrateLegacyFiles();
         io.loadAll();
@@ -249,7 +267,7 @@ public final class DiagnosisMemory {
      * 这里删的只是"进 prompt 的记忆"，统计口径不受影响。
      */
     private void rotate() {
-        java.time.LocalDate today = java.time.LocalDate.now();
+        java.time.LocalDate today = today();
 
         // 第一级：清过期（pending 也一样 —— 7 天没结算说明数据拿不到了）
         int expired = 0;
@@ -284,14 +302,14 @@ public final class DiagnosisMemory {
         }
     }
 
-    private static java.time.LocalDate asOfDate(String date) {
+    private java.time.LocalDate asOfDate(String date) {
         try {
             String d = date == null ? "" : date.strip();
             return d.length() >= 10
                 ? java.time.LocalDate.parse(d.substring(0, 10))
-                : java.time.LocalDate.now();
+                : today();
         } catch (RuntimeException e) {
-            return java.time.LocalDate.now();
+            return today();
         }
     }
 
@@ -334,7 +352,7 @@ public final class DiagnosisMemory {
             importance,
             // 从**结算日**起算 TTL：7 天/30 天的意义是"这条经验还能用多久"，
             // 从判断日算会把结算耗时也算进寿命里，等于凭 TTL 吃掉观察期
-            expiresAtFor(importance, java.time.LocalDate.now()),
+            expiresAtFor(importance, today()),
             // 口径指纹取**结算当时**的：这条经验是在那套口径下被验证的
             MemoryCaliber.current(investStyle)
         );
@@ -358,7 +376,7 @@ public final class DiagnosisMemory {
 
     /** Get past context for PM prompt — same investStyle preferred, cross-style as fallback. */
     public String getPastContextForPrompt(String ticker, String investStyle) {
-        var today = java.time.LocalDate.now();
+        var today = today();
         var entry = cache.get(MemoryFileIO.key(ticker, investStyle));
         if (entry != null && entry.expired(today)) entry = null;   // 过期的不进 prompt
         if (entry == null && investStyle != null) {
@@ -427,7 +445,7 @@ public final class DiagnosisMemory {
         var crossTickerDiffStyle = new ArrayList<PastEntry>();
         String k = MemoryFileIO.key(ticker);
 
-        var todayFull = java.time.LocalDate.now();
+        var todayFull = today();
         for (var e : allEntries) {
             if (e.pending() || !visible(e, todayFull)) continue;
             boolean sameTicker = MemoryFileIO.key(e.ticker()).equals(k);
@@ -478,7 +496,7 @@ public final class DiagnosisMemory {
         // Find most recent resolved entry across all invest styles
         String k = MemoryFileIO.key(ticker);
         PastEntry best = null;
-        var todayAnalyst = java.time.LocalDate.now();
+        var todayAnalyst = today();
         for (var e : cache.values()) {
             if (!MemoryFileIO.key(e.ticker()).equals(k) || e.pending()) continue;
             if (!visible(e, todayAnalyst)) continue;
@@ -664,7 +682,7 @@ public final class DiagnosisMemory {
     public Map<String, Object> accuracyStats(String ticker, String investStyle) {
         String k = MemoryFileIO.key(ticker);
         int wins = 0, losses = 0, total = 0, confSum = 0;
-        var todayStats = java.time.LocalDate.now();
+        var todayStats = today();
         for (var e : cache.values()) {
             if (!MemoryFileIO.key(e.ticker()).equals(k) || e.pending()) continue;
             // 过期 / 口径失效都不进校准：校准回答的是"**现在这一版**判断可不可信"

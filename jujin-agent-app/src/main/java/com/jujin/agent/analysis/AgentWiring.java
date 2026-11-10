@@ -12,6 +12,15 @@ import com.jujin.freeway.ioc.Binder;
 final class AgentWiring {
 
     void bind(Binder b) {
+        // 时间端口：**唯一**允许"取当前时间"的来源。需要"今天"的组件（记忆过期、账本结算基准、
+        // 缓存命中判断）一律注入它，而不是各自调 LocalDate.now() —— 那些地方的时间是业务决策，
+        // 测试要能钉住，回测/重放要能替换。
+        //
+        // 时区刻意用**系统默认**而不是 UTC：`LocalDate.now()` 原来的口径就是本机时区，
+        // 换成 UTC 会让 A 股用户在北京时间 08:00 之前拿到"昨天"（UTC 仍是前一天）——
+        // 交易日/过期日都会整体前移一天。要改时区是产品决策，不该由这次收口顺手改掉。
+        b.bind(java.time.Clock.class).to(c -> java.time.Clock.systemDefaultZone());
+
         // PM 档案：身份（InvestStyleProfile）+ 判断史（decision_ledger）的聚合
         b.bind(com.jujin.agent.assess.profile.PmProfile.class)
             .to(com.jujin.agent.assess.profile.PmProfile.class);

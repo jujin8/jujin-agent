@@ -71,7 +71,7 @@ LLM 配置（诊断必需）：`LLM_API_KEY`（或 `DEEPSEEK_API_KEY`）+ `LLM_B
 | `check-retired.sh` | 退场符号不得复活 + 模块依赖方向（含 `judgment` 只认端口与账本） + 表结构唯一来源 |
 | `check-deps.sh` | 内部模块的 pom 声明 ↔ 实际引用（双向） |
 | `check-cycles.sh` | 包级不得互相 `import` |
-| `check-packages.sh` | quant 包依赖 DAG + 契约面方向 + 端口化债务零容忍 + 长活唯一落点 + 提示词唯一装配点 + 图机不认节点 |
+| `check-packages.sh` | quant 包依赖 DAG + 契约面方向 + 端口化债务零容忍 + 长活唯一落点 + 提示词唯一装配点 + 图机不认节点 + 业务日期只来自注入时钟 |
 | `check-unused-deps.sh` | 外部依赖声明了却不用（含未登记） |
 
 **各自的误报/漏报边界见 `docs/refactor-state.md` 的「五道守卫」一节；静态断言共同的盲区

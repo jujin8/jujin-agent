@@ -331,8 +331,35 @@ if [ "$render_prompts" -lt 3 ]; then
     fail=1
 fi
 
+# ── ⑫ 业务日期只来自注入时钟（2026-11-11，S6）──────────────────
+# "今天"在**账本结算基准 / 记忆过期 / 缓存命中判断**里是业务决策，不是时间戳：
+# 各自调 LocalDate.now() 的后果是测试只能靠等待，回测/重放也没法钉住基准日 ——
+# 而 S6 顺手修掉的一处真 bug 就是这么来的（角色判责用墙上时间、决策回填用调用方的日期，
+# 同一批数据落成两个日期）。
+#
+# 判据只收 LocalDate.now()（**日期决策**）。Instant.now() 那种"这行是什么时候写的"
+# 留下的时间戳不算 —— 注入它只增加噪声，不增加可测性。
+clock_leaks=$(grep -rn --include='*.java' 'LocalDate\.now()' \
+    jujin-agent-judgment/src/main \
+    jujin-agent-assess/src/main/java/com/jujin/agent/assess/store 2>/dev/null \
+    | grep -vE ':[0-9]+: *(\*|//)' || true)
+if [ -n "$clock_leaks" ]; then
+    echo "❌ 业务日期必须来自注入的 Clock（LocalDate.now(clock)），不得直接取墙上时间:"
+    echo "$clock_leaks" | sed 's/^/   /'
+    fail=1
+fi
+
+# 扫不到东西 = 断言失效：这两处本来就有若干注入点
+clock_uses=$(grep -rn --include='*.java' 'LocalDate.now(clock)' \
+    jujin-agent-assess/src/main/java/com/jujin/agent/assess/store \
+    jujin-agent-judgment/src/main 2>/dev/null | wc -l | tr -d ' ')
+if [ "$clock_uses" -lt 3 ]; then
+    echo "❌ 只扫到 $clock_uses 处注入时钟的调用（期望 ≥3）—— 这条断言可能扫空了"
+    fail=1
+fi
+
 if [ "$fail" -eq 0 ]; then
     n=$(wc -l < "$tmp" | tr -d ' ')
-    echo "✅ quant 包依赖是 DAG（$n 条跨包依赖，0 环），quant/assess 均不依赖 data.db；storage 契约面无反向依赖，端口化债务未增加；提示词正文与装配只在 render；图机（flow）不认识节点"
+    echo "✅ quant 包依赖是 DAG（$n 条跨包依赖，0 环），quant/assess 均不依赖 data.db；storage 契约面无反向依赖，端口化债务未增加；提示词正文与装配只在 render；图机（flow）不认识节点；业务日期只来自注入时钟"
 fi
 exit "$fail"

@@ -10,8 +10,8 @@
 | 项 | 值 |
 |---|---|
 | 模块数 | 16（`runtime / effects / storage / indicators / session / content / ledger / account / market / quant / judgment / assess / abilities / harness / app / cli`） |
-| 测试 | **1361 个，`mvn -o -DskipFrontend=true verify` BUILD SUCCESS**（六道构建护栏 + 上下文压缩离线评测 + 启动守卫） |
-| 架构断言 | `scripts/check-retired.sh`（退场符号 + 模块依赖方向）、`scripts/check-deps.sh`（pom 声明 ↔ 实际引用）、`scripts/check-packages.sh`（quant 包依赖 DAG + 端口化债务**零容忍**）、`scripts/check-cycles.sh`（包级互相 import）、`scripts/check-unused-deps.sh`（外部依赖声明了却不用）、`check-packages` ⑦（长活的唯一落点：`full(` 只许在 RunService、abilities 不得裸建线程）、`check-packages` ⑨（提示词装配的唯一落点：`PromptRules` 与 `SystemPrompts` 调用都只许在 `assess/render`，且 render 里装配点 ≥8）、`check-packages` ⑩（图机 `flow` 不得 import 任何节点实现；装配器不得逐个认识分析师）、`check-packages` ⑪（提示词**正文**只许在 `assess/render`，节点包里一个 text block 都不许有）——都绑在 `verify`；**各自的误报边界见下文「五道守卫」** |
+| 测试 | **1364 个，`mvn -o -DskipFrontend=true verify` BUILD SUCCESS**（六道构建护栏 + 上下文压缩离线评测 + 启动守卫） |
+| 架构断言 | `scripts/check-retired.sh`（退场符号 + 模块依赖方向）、`scripts/check-deps.sh`（pom 声明 ↔ 实际引用）、`scripts/check-packages.sh`（quant 包依赖 DAG + 端口化债务**零容忍**）、`scripts/check-cycles.sh`（包级互相 import）、`scripts/check-unused-deps.sh`（外部依赖声明了却不用）、`check-packages` ⑦（长活的唯一落点：`full(` 只许在 RunService、abilities 不得裸建线程）、`check-packages` ⑨（提示词装配的唯一落点：`PromptRules` 与 `SystemPrompts` 调用都只许在 `assess/render`，且 render 里装配点 ≥8）、`check-packages` ⑩（图机 `flow` 不得 import 任何节点实现；装配器不得逐个认识分析师）、`check-packages` ⑪（提示词**正文**只许在 `assess/render`，节点包里一个 text block 都不许有）、`check-packages` ⑫（业务日期只来自注入的 `Clock`，`judgment` 与 `assess/store` 不得直接 `LocalDate.now()`）——都绑在 `verify`；**各自的误报边界见下文「五道守卫」** |
 | 端口化债务 | **0** —— `abilities` / `app` 主源码对 `storage.db` 表级实现的 import 为 0；基线文件 `scripts/port-debt.txt` 为空，守卫**零容忍**（不是"只减不增"）。里程碑见「M1」 |
 | 成品 jar | `jujin-agent-app/target/jujin-agent.jar` 16.0 MB；TUI `jujin-agent-cli-0.1.12.jar` 1.7 MB |
 
@@ -34,6 +34,36 @@
 ---
 
 ## 1. 已完成
+
+### S6：时间的唯一来源（2026-11-11）
+
+> 目标结构里这一节的**标题写"时钟"、正文写的是"调度器的触发与任务定义分开"** ——
+> 两者不是一件事。按标题做了时钟；调度拆分留在待办（见下），因为它是另一轮的结构改动。
+
+**顺手修掉一个真 bug**：`LedgerBackfill.judgeRoles` 用 `LocalDate.now()` 判"哪些角色判责到期待办"，
+而决策回填用的是调用方传入的 `today`。回测/重放时两者不同源 —— 同一批数据，决策按回测日结算、
+角色判责按今天取待办，落成两个日期。改成透传 `today`。
+**它不需要时钟，需要的是"别自己取时间"** —— 这也说明"注入时钟"并不是唯一解，
+先问"这个日期是不是本来就该由调用方给"。
+
+**做了三件事**
+
+1. **时间端口**：`java.time.Clock` 在装配处绑定（`AgentWiring`），需要"今天"的组件注入它。
+   时区刻意用**系统默认**而不是 UTC —— `LocalDate.now()` 原来的口径就是本机时区，
+   换 UTC 会让 A 股用户在北京时间 08:00 前拿到"昨天"，交易日与过期日整体前移一天。
+2. **改了四处业务日期**：`DiagnosisMemory`（过期判断，8 处）、`MemoryFileIO`（旧条目推算过期日，2 处）、
+   `DiagnosisStore`（缓存命中与 asOf 兜底，2 处）全部改成注入时钟的 `LocalDate.now(clock)`。
+   两个原本是 `static` 的辅助方法（`asOfDate` / `legacyExpiresAt`）随之变成实例方法。
+3. **`Instant.now()` 不动**：那种"这行是什么时候写的"是**时间戳**，不是业务日期；
+   注入它只增加噪声，不增加可测性（判据写在守卫注释里）。
+
+**断言（`check-packages.sh` ⑫）**：`judgment` 与 `assess/store` 主源码不得出现 `LocalDate.now()`；
+并要求这两处至少有 3 个 `LocalDate.now(clock)` 调用点（扫不到就红）。
+反向验证：往 `LedgerStats` 塞一个 `LocalDate.now()` 常量 → 红并点名；撤掉即绿。
+
+**新增测试** `MemoryClockTest`（3 个）：同一份落盘记忆，用两个不同的固定时钟读 ——
+`2026-01-08` 仍在 prompt 里、`2026-02-08` 已被过滤；并反证"若用墙上时钟，这条早已过期"
+（今天 2026-11-11），以及"过期日不随读取时刻漂移"。
 
 ### S5：状态归属账本 —— 回答"这个状态该写到哪个作用域"（2026-11-11）
 
@@ -1355,6 +1385,15 @@ hint 是"价格/数据可能已经变化 —— 需要就重新发起"。
 
 **待办（明确的 TODO，不是候选）**
 
+- [ ] **调度器的"触发"与"任务定义"分开**（2026-11-11 记）
+  - 现状：`app/scheduler/ScheduledTasks` 里六个任务（collect / weeklyCollect / batch / reflect /
+    cleanup）都是 `static void xxx(Container c)` —— 定义与触发同住 app，且必须靠整个容器才能跑。
+  - 目标（目标结构 S6 的正文）：触发留在 app，任务定义随所属域走 ——
+    诊断复盘 → `judgment`，采集 → `market`。
+  - 触发条件：出现第二个入口需要跑同一批任务时（CLI 子命令、或独立 worker）。
+  - 做法：域内提供 `XxxTask`（`@Inject` 依赖，方法无参），`ScheduledTasks` 只负责
+    `c.get(XxxTask.class).run()` 与进度/日志。断言：`ScheduledTasks` 不得再 import 域服务的具体类。
+
 - [ ] **把三处账户串味分区到 `accounts/<id>/`**（2026-11-11 记，S5 清点出来的）
   - 对象：`store/diagnosis/memory`（完全无账户）、`store/diagnosis/history` + `index`
     （写入带 accountId、读取不带）、`store/alerts.json`（单一全局文件，`AlertService` 不接触 accountId）。
@@ -1591,9 +1630,8 @@ MountSource/LSP/workspace/ACP（与股票分析无关）。
 - 事件流保留（只在超阈值时删增量）：完成，见"事件流保留"段。
 - **目标结构与迁移方案**：见 `docs/target-structure-2026-11-11.md`（从 agent 的本质推出，
   不是排期承诺）。S1（`runs`）→ M2、S1b（取消即作废）、S2（`effects` 抽出）均已完成；
-  S3（`assess` 三分）、S4（`judgment`）、S5（状态归属账本）均已完成，见上；
-  剩下的 **S6 时钟**是可选收尾（把 `Instant.now()` 的零散取用收成注入时钟），
-  另有 S5 清出的三处账户串味待办（诊断记忆 / 诊断历史 / 预警），需磁盘迁移，单独排期。
+  目标结构的 S1–S6 已全部落地（S6 的"时钟"部分；其正文提到的调度拆分见待办）。
+  另有两组待办：S5 清出的三处账户串味（需磁盘迁移）、调度器的触发/定义分离。
 
 ### 站点配方界面：列表 / 编辑 / 试抓 / 保存（2026-11-10，✅ 已完成）
 
