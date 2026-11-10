@@ -35,6 +35,27 @@
 
 ## 1. 已完成
 
+### S1 第五步：两条断言把新形态钉住（2026-11-11）
+
+形态改完不写断言，等于等下一次"顺手"把它改回去。新增 `check-packages.sh` **⑦**：
+
+| 断言 | 内容 | 反向验证 |
+|---|---|---|
+| a | `graph.full(` **只许出现在 `DiagnosisRunService`** —— 工具里直接调 = 一次工具调用占住一轮 | 塞一行 `if (false) graph.full(...)` 进工具 → 立刻红 |
+| b | `abilities` 主源码**不得裸建线程/池**（`new Thread(`、`Executors.`）—— 执行必须经 runs | 塞一个 `Executors.newSingleThreadExecutor()` → 立刻红 |
+
+**同时删掉了一条与不变式冲突的退路**：前一版在没有 run 服务时让 full **退回同步执行**（并打 ⚠️ 提示）。
+那等于给"占用整轮数分钟"留了一条可选路径 —— 这次改动的全部价值就是消掉它。
+现在没有 run 服务时 full **明确拒绝**，并提示可先用 `light`。
+
+> 这条自纠值得记：我当时的理由是"测试与离线也能跑通 full"，听起来是兼容性考虑，
+> 实质是**在不变式上开口子**。断言 a 一写就暴露了这件事 —— 允许同步退化，
+> 就永远写不出"full 只在一处执行"这条断言。
+
+**测试随之调整**：`fullIsExplicitChoice` 改为断言"提交了 run 并返回 runId"（旧断言是"端口被调用了一次"），
+新增 `fullWithoutRunService_isExplicitlyRejected`（明确拒绝且**零次同步调用**）；
+原"full 失败提示 light"的用例移除，失败语义已由 `DiagnosisRunServiceTest` 覆盖。
+
 ### S1 第四步：工具面切换（2026-11-11）
 
 **这一步开始改变对外行为**：`deep_diagnosis` 的 `full` 不再等结果。

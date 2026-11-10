@@ -67,11 +67,36 @@ class DiagnosisAbilityTest {
         assertEquals(List.of("light"), g.calls);
     }
 
+    /** full 是显式选择 —— 但它现在**提交 run 而不是同步等结果**，所以断言的是返回 runId。 */
     @Test
-    void fullIsExplicitChoice() {
+    void fullIsExplicitChoice_andBecomesARun(@org.junit.jupiter.api.io.TempDir java.nio.file.Path home)
+            throws Exception {
         var g = new FakePort();
-        reg(g).invoke("deep_diagnosis", Map.of("codes", "600519", "depth", "full"));
-        assertEquals(List.of("full"), g.calls);
+        var store = new com.jujin.agent.storage.db.FileRunStore(home, java.time.Clock.systemUTC());
+        var runs = new DiagnosisRunService(g, store);
+        var reg = new ToolRegistry();
+        new DiagnosisAbility(g, null, runs, store).registerInto(reg, AccountContext.local(), Market.CN);
+
+        String out = reg.invoke("deep_diagnosis", Map.of("codes", "600519", "depth", "full"));
+
+        assertTrue(out.contains("runId="), out);
+        assertTrue(out.contains("run_status"), "要告诉模型怎么取结果: " + out);
+        // 等后台线程收尾，避免 @TempDir 清理竞态
+        long deadline = System.currentTimeMillis() + 5000;
+        while (System.currentTimeMillis() < deadline && store.nonTerminal().size() > 0) {
+            Thread.sleep(10);
+        }
+    }
+
+    /** 没有 run 服务时：**明确拒绝**，而不是悄悄退回同步（那会把"占用本轮"藏起来）。 */
+    @Test
+    void fullWithoutRunService_isExplicitlyRejected() {
+        var g = new FakePort();
+        String out = reg(g).invoke("deep_diagnosis", Map.of("codes", "600519", "depth", "full"));
+
+        assertTrue(out.contains("run 服务"), out);
+        assertTrue(out.contains("light"), "要给出可用的替代: " + out);
+        assertTrue(g.calls.isEmpty(), "不该有任何同步诊断调用");
     }
 
     /** 数量上限与 web 层同口径（5 只），且**显式拒绝而非静默截断**。 */
@@ -134,18 +159,6 @@ class DiagnosisAbilityTest {
         assertTrue(out.contains("核心风险：回调超 15%"), out);
         assertTrue(out.contains("退出计划"), out);
         assertTrue(out.contains("耗时"), "要带耗时（成本可感知）: " + out);
-    }
-
-    /** 失败必须明说并给重试方向 —— 不能返回"看起来正常"的空结论。 */
-    @Test
-    void failureIsExplicitWithRetryHint() {
-        var g = new FakePort();
-        g.fail = true;
-        String out = reg(g).invoke("deep_diagnosis", Map.of("codes", "600519", "depth", "full"));
-
-        assertTrue(out.contains("诊断失败"), out);
-        assertTrue(out.contains("数据不足"), "要透出原因: " + out);
-        assertTrue(out.contains("light"), "full 失败应提示先用 light: " + out);
     }
 
     /** light 失败时不该建议再用 light（那是死循环式建议）。 */

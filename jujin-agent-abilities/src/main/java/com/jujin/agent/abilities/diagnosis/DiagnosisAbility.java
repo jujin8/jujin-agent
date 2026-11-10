@@ -51,10 +51,10 @@ public final class DiagnosisAbility implements com.jujin.agent.runtime.tool.Abil
     private final com.jujin.agent.ledger.AttributionStore attribution;
 
     /**
-     * 深挖的 run 服务（可为 null：未装配时 full **退回同步**并在输出里明说）。
+     * 深挖的 run 服务。**为 null 时 full 直接不可用**（明确拒绝，不退回同步）。
      *
-     * <p>为什么保留同步退化而不是直接报错：测试与离线工具仍要能跑通 full；
-     * 但**必须说出来** —— 静默退回同步等于把"占用整轮"这件事藏起来。
+     * <p>为什么不留同步退化：那会把"占用整轮数分钟"重新变成一条可选路径，
+     * 而这次改动的全部价值就是消掉它。缺口宁可显式报出来。
      */
     private final DiagnosisRunService runs;
 
@@ -172,21 +172,23 @@ public void registerInto(ToolRegistry reg, AccountContext account, Market market
                     try {
                         var listener = progressListener(code, events);
                         if (full) {
-                            // 深挖走 run：不占这一轮。多只时逐只提交，各自有自己的 runId
+                            // 深挖**只能**走 run：不占这一轮，多只各有自己的 runId。
+                            // 没有 run 服务时明确拒绝，而不是退回同步 —— 退回同步等于把
+                            // "占用本轮数分钟"这件事重新藏起来，正是这次要改掉的东西。
                             if (runs == null) {
-                                sb.append("⚠️ run 服务未装配，本次退回**同步**执行（会占用本轮，可能数分钟）。\n");
-                            } else {
-                                var run = runs.submit(account.accountId(), code, market, style);
-                                sb.append("已提交深挖：runId=").append(run.id().value())
-                                  .append("（").append(code).append("）\n")
-                                  .append("本轮不等待结果 —— 用 run_status(runId=")
-                                  .append(run.id().value()).append(") 查进度与结论。\n");
+                                sb.append("full 档需要 run 服务，但当前未装配（部署问题）。"
+                                    + "可以先用 depth=light 拿到快速结论。\n");
                                 continue;
                             }
+                            var run = runs.submit(account.accountId(), code, market, style);
+                            sb.append("已提交深挖：runId=").append(run.id().value())
+                              .append("（").append(code).append("）\n")
+                              .append("本轮不等待结果 —— 用 run_status(runId=")
+                              .append(run.id().value()).append(") 查进度与结论。\n");
+                            continue;
                         }
                         // 账户身份从能力上下文往下传 —— 诊断会写账户私有的归因/账本
-                        var r = full ? graph.full(account.accountId(), code, market, style, listener)
-                                     : graph.light(account.accountId(), code, market, style, listener);
+                        var r = graph.light(account.accountId(), code, market, style, listener);
                         long elapsed = System.currentTimeMillis() - t0;
                         if (r == null) {
                             sb.append("诊断未返回结果（可能数据不足）—— 不算作「没有风险」\n");

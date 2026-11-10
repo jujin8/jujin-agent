@@ -145,6 +145,32 @@ check_face "jujin-agent-storage/src/main/java/com/jujin/agent/storage/model" "st
 check_face "jujin-agent-market/src/main/java/com/jujin/agent/market/spi" "market.spi" \
     'import com\.jujin\.agent\.(storage\.db|market\.(adapter|client|collect|derive|service|store|wiring)\.)'
 
+# ── ⑦ 长活的唯一落点（2026-11-11）─────────────────────────────
+# 一轮对话有边界，超过边界的工作必须是 run。两条断言把这件事钉死：
+#
+#   a) `graph.full(` 只许出现在 DiagnosisRunService —— 它是唯一提交/执行深挖的地方。
+#      工具里直接调它，就等于"一次工具调用占住一轮几分钟"，而那正是这次改掉的形态。
+#   b) abilities 主源码不得裸建线程/池 —— 执行必须经 runs（RunStore + 虚拟线程），
+#      否则又会长出第二条不受 run 状态机管理的执行路径。
+#
+# 反向验证过：把任一情况塞回去，脚本立刻红。
+full_calls=$(grep -rn --include='*.java' '\.full(' jujin-agent-abilities/src/main 2>/dev/null \
+    | grep -vE ':[0-9]+: *(\*|//)' \
+    | grep -v 'DiagnosisRunService.java' || true)
+if [ -n "$full_calls" ]; then
+    echo "❌ full 档只能在 DiagnosisRunService 里执行（工具里直接调 = 一次工具调用占住一轮）:"
+    echo "$full_calls" | sed 's/^/   /'
+    fail=1
+fi
+
+bare_threads=$(grep -rn --include='*.java' -E 'new Thread\(|Executors\.' jujin-agent-abilities/src/main 2>/dev/null \
+    | grep -vE ':[0-9]+: *(\*|//)' || true)
+if [ -n "$bare_threads" ]; then
+    echo "❌ abilities 不得裸建线程/池 —— 执行必须经 runs（RunStore + 虚拟线程）:"
+    echo "$bare_threads" | sed 's/^/   /'
+    fail=1
+fi
+
 # ── ⑥ 上层直连 data.db：只准存量，不准新增（端口化债务棘轮）──────
 # 历史：分层后 abilities 9 个文件、app 13 个文件直接注入 store（比 quant/assess 还松），
 # 一次改完要动 22 个文件，所以先用"基线 + 棘轮"钉住。
