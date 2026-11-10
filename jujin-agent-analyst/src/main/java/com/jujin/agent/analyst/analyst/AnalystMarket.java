@@ -1,11 +1,13 @@
 package com.jujin.agent.analyst.analyst;
 
+import com.jujin.agent.analyst.core.AnalystRole;
+
 import com.jujin.agent.data.*;
-import com.jujin.agent.analyst.KEY;
+import com.jujin.agent.analyst.core.KEY;
 import com.jujin.agent.analyst.store.DiagnosisMemory;
 import com.jujin.agent.data.port.PlaybookPort;
 import com.jujin.agent.analyst.llm.LlmClient;
-import com.jujin.agent.analyst.MarketLabels;
+import com.jujin.agent.analyst.core.MarketLabels;
 import com.jujin.agent.data.KLineBar;
 import com.jujin.agent.data.Market;
 import com.jujin.agent.data.indicator.TechnicalSummary;
@@ -19,8 +21,8 @@ import com.jujin.agent.data.StockInfo;
 
 public final class AnalystMarket extends AnalystBase {
 
-    public static final String ROLE = "role_market";
-    public static final String LABEL = "技术面";
+    public static final String ROLE = AnalystRole.MARKET;
+    public static final String LABEL = AnalystRole.MARKET_LABEL;
 
     @Inject
     public AnalystMarket(LlmClient fastLlm, DiagnosisMemory memory, PlaybookPort playbook) {

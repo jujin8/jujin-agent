@@ -1,12 +1,14 @@
 package com.jujin.agent.analyst.analyst;
 
+import com.jujin.agent.analyst.core.AnalystRole;
+
 import com.jujin.agent.data.*;
-import com.jujin.agent.analyst.KEY;
+import com.jujin.agent.analyst.core.KEY;
 import com.jujin.agent.analyst.store.DiagnosisMemory;
 import com.jujin.agent.analyst.llm.LlmClient;
-import com.jujin.agent.analyst.MarketLabels;
+import com.jujin.agent.analyst.core.MarketLabels;
 import com.jujin.agent.data.Market;
-import com.jujin.agent.analyst.SearchRouter;
+import com.jujin.agent.analyst.core.SearchRouter;
 import com.jujin.agent.data.model.DataItem;
 import com.jujin.agent.data.model.DataTopic;
 import com.jujin.agent.data.spi.DataSpec;
@@ -21,8 +23,8 @@ import com.jujin.agent.data.StockInfo;
 
 public final class AnalystNews extends AnalystPreSearch {
 
-    public static final String ROLE = "role_news";
-    public static final String LABEL = "新闻";
+    public static final String ROLE = AnalystRole.NEWS;
+    public static final String LABEL = AnalystRole.NEWS_LABEL;
 
     @Inject
     public AnalystNews(LlmClient fastLlm, DiagnosisMemory memory, SearchRouter searchRouter) {

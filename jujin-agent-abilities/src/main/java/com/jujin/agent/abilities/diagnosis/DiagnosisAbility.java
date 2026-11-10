@@ -1,7 +1,7 @@
 package com.jujin.agent.abilities.diagnosis;
 
-import com.jujin.agent.analyst.AnalyseGraph;
-import com.jujin.agent.analyst.DiagnosisResult;
+import com.jujin.agent.analyst.graph.AnalyseGraph;
+import com.jujin.agent.analyst.core.DiagnosisResult;
 import com.jujin.agent.data.AccountContext;
 import com.jujin.agent.data.Market;
 import com.jujin.agent.runtime.CostTier;
@@ -45,19 +45,19 @@ public final class DiagnosisAbility implements com.jujin.agent.runtime.Ability {
     public static final int MAX_CODES_PER_CALL = 5;
 
     /** 只依赖端口 —— 具体图挡在接口后面，工具契约才能离线验证。 */
-    private final com.jujin.agent.analyst.DiagnosisPort graph;
+    private final com.jujin.agent.analyst.engine.DiagnosisPort graph;
 
     /** 归因账本（可为 null：测试/未装配时工具降级说明）。 */
     private final com.jujin.agent.data.db.AttributionStore attribution;
 
     @Inject
-    public DiagnosisAbility(com.jujin.agent.analyst.DiagnosisPort port,
+    public DiagnosisAbility(com.jujin.agent.analyst.engine.DiagnosisPort port,
                             com.jujin.agent.data.db.AttributionStore attribution) {
         this.graph = port;
         this.attribution = attribution;
     }
 
-    public DiagnosisAbility(com.jujin.agent.analyst.DiagnosisPort port) {
+    public DiagnosisAbility(com.jujin.agent.analyst.engine.DiagnosisPort port) {
         this(port, null);
     }
 
@@ -206,7 +206,7 @@ public void registerInto(ToolRegistry reg, AccountContext account, Market market
      * <p>只发**节点级**信息（node/status/label/progress），不发正文 —— 正文可能几万字，
      * 而进度只需要"到哪了"。正文由最终结果给出。
      */
-    private static com.jujin.agent.analyst.DiagnosisEvent.Listener progressListener(
+    private static com.jujin.agent.analyst.core.DiagnosisEvent.Listener progressListener(
             String code, com.jujin.agent.runtime.AbilityContext.EventSink events) {
         if (events == null) return null;
         return event -> {

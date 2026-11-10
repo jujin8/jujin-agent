@@ -1,6 +1,6 @@
 package com.jujin.agent.analyst.contract;
 
-import com.jujin.agent.analyst.KEY;
+import com.jujin.agent.analyst.core.KEY;
 import com.jujin.agent.data.Market;
 import com.jujin.agent.data.indicator.TechnicalSummary;
 import com.jujin.freeway.flow.FlowContext;

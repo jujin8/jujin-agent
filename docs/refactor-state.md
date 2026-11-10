@@ -11,7 +11,7 @@
 |---|---|
 | 模块数 | 9（`runtime / data-storage / data / quant / analyst / abilities / harness / app / cli`） |
 | 测试 | **1271 个，`mvn -o -DskipFrontend=true verify` BUILD SUCCESS**（四道构建护栏 + 上下文压缩离线评测 + 启动守卫） |
-| 架构断言 | `scripts/check-retired.sh`（退场符号 + 模块依赖方向）、`scripts/check-deps.sh`（pom 声明 ↔ 实际引用）、`scripts/check-packages.sh`（quant 包依赖 DAG）——都绑在 `verify` |
+| 架构断言 | `scripts/check-retired.sh`（退场符号 + 模块依赖方向）、`scripts/check-deps.sh`（pom 声明 ↔ 实际引用）、`scripts/check-packages.sh`（quant 包依赖 DAG + 端口化债务棘轮）、`scripts/check-cycles.sh`（包级互相 import）——都绑在 `verify` |
 | 成品 jar | `jujin-agent-app/target/jujin-agent.jar` 19.1 MB；TUI `jujin-agent-cli-0.1.12.jar` 1.7 MB |
 
 ### 构建环境（本机已配好）
@@ -1460,9 +1460,9 @@ factor.db 17.5G）。
 现有三道脚本守的都是"已知退场"和"已发生的越界"，没有一条守**边界朝向**：
 
 - `check-packages.sh`：`data.port/model/spi` 不得依赖 `db/adapter/web`（契约面只许依赖契约面）
-- `check-packages.sh`：**端口化债务棘轮** —— `abilities` 9 个文件、`app` 13 个文件直连 `data.db`，
-  这条纪律以前只对 quant/analyst 生效（上两层比中间层还松）。一次改完要动 22 个文件，
-  所以用 `scripts/port-debt.txt` 做基线：**新增即红，存量只减不增**
+- `check-packages.sh`：**端口化债务棘轮** —— `abilities` 8 个文件、`app` 12 个文件直连 `data.db`
+  （分层前是 9 / 13），这条纪律以前只对 quant/analyst 生效（上两层比中间层还松）。
+  一次改完要动 20 个文件，所以用 `scripts/port-debt.txt` 做基线：**新增即红，存量只减不增**
 - `check-retired.sh`：`harness` 主源码不得出现 `com.jujin.agent.analyst.`（连全限定名一起抓，
   import 审查对它无效）；`com.jujin.agent.support.*` 为退役命名空间
 
@@ -1626,14 +1626,45 @@ handler 要 `ApiSupport`（响应/参数解析）、`ApiException`（错误映�
 
 > 判据：**"谁被 28 个 handler 都需要"** 的东西属于底座包；"注册所有人"的那个类只能在上层。
 
-### 仍未清：analyst 根包（需接口抽取）
+### analyst 根包分层（2026-11-10）
 
-体检剩下的父子互引只有 analyst 一处（7 对：根包 ↔ `analyst`/`contract`/`debate`/`llm`/`manager`/`render`/`store`）。
-根包 35 个类里 **18 个是一个强连通块**：`AnalyseGraph`/`GraphSetup`/`KEY`/`NodeOutput`/`DagNode`/
-`PlanMaker`/`PmDecider`/`TradePlanner`/`ReflectionEngine`/`TaskGraphDriver`…
-它们**真的互相依赖**（节点读 `KEY`、图用节点、节点回调图），**移动任何一个都不改变环**。
+analyst 根包原有 35 个类平铺，与 7 个子包互相引用（父子环）。现在根包清空，分四层：
 
-正确做法（下一轮）：先抽一层接口 —— 例如 `GraphContext`（节点从它读上下文，不直接读 `KEY` 常量）
-与 `NodeKeys`（键名常量集中，无行为），让节点只依赖接口；再按 `graph`（DAG 执行）/`node`（管线节点）/
-`prompt`（键与提示词基础件）分层。这是**接口形状的改动**，验证要靠现有 1271 个测试 + 一次真机诊断，
-不宜塞进"搬迁"里。
+| 层 | 包 | 内容 |
+|---|---|---|
+| L0 | `analyst.core` | 词汇与纯类型：`KEY`、`DiagnosisResult/Event/Freshness`、`DagNode`/`NodeOutput`、`InvestStyleProfile`、`PromptRules`、`TokenCounter`、`MarketLabels`、`MemoryCaliber`、`SearchRouter`、`DebateConvergence`、`AnalystRegistry`、`AnalystRole`、`NodeLabels`、`DiagnosisPort`、`AiguFactorSnapshot`、`AiguQuantFactorSource`、`ClientDisconnectedException` |
+| L1 | `analyst.node` | 管线节点与写作器：`PlanMaker`/`TradePlanner`/`PmDecider`/`ReflectionEngine`/`DataAssembler`/`ResultAssembler`/`LlmNodeRunner`/`DiagnosisInterceptor` |
+| L1 | `analyst.engine` | 诊断引擎门面：`DiagnosisEngine`/`DiagnosisPort`(见上)/`DiagnosisReplayService` |
+| L2 | `analyst.graph` | DAG 执行：`AnalyseGraph`/`GraphSetup`/`TaskGraphDriver`/`CompletenessGate`/`QualityGuard`/`NodeAttributionInterceptor` |
+
+依赖只能向下：`graph → node/engine → core`，`contract/render/llm/store/debate` 各自只依赖 core。
+
+**过程中推翻了自己的一个结论**：上一轮我用"类名在同一文件里出现"做环检测，得出
+"35 个根类里有 18 个是强连通块、必须抽接口才能拆"。把**注释与字符串字面量剔除**后重算，
+真实依赖图是**无环**的 —— 那些"互引"大半是 `{@link X}` 与错误文案里的类名。这个教训写进
+体检口径：**判环只认 import（或剔除注释后的代码引用），不认文本匹配**。
+
+真正需要动手的是三处，都不是接口抽取：
+
+1. `KEY` 里有一行 `import ...render.DiagnosisPrompts`，只为注释里提到它 —— 删掉即可；
+2. `AnalystRole`（新的 `core` 类）：`AnalystRegistry`（角色清单）与 `InvestStyleProfile`（各风格
+   角色权重表）都要引用 7 个角色名，而这些名字原本定义在 {@code analyst.analyst} 的实现类里。
+   把常量提到 core，实现类的 `ROLE`/`LABEL` 变成别名 —— 调用点零改动；
+3. `NodeLabels`（新的 `core` 类）：`resolveLabel`/`resolveProgress` 两个纯函数既被图执行侧
+   （`DiagnosisInterceptor` 打点）用、又被存储侧（`NodeDetailCache` 落盘）用，放哪一侧都会
+   让另一侧反向依赖。抽到 core 后两边都只是向下依赖。
+
+**结论：全仓包级互引对 0。** 父子环也随之消失（data / analyst / app 三个根包都已清空）。
+
+### 这条结论现在是断言，不是一次性体检
+
+手工体检会随时间松掉，所以新增 `scripts/check-cycles.sh` 并绑进 `verify`：
+
+- **只认 `import`**，不认文本匹配（上一节的教训）；注释、字符串里的类名不当依赖；
+- **父子关系不计**（`x` 与 `x.y` 互引是层内拆分不到位，不是环）——判定口径与上表一致；
+- 输出的是**互相 import 的那一对**（A ↔ B），不是 SCC 全量，便于直接定位；
+- 反向验证过：临时造两个类互引，脚本以 exit 1 失败并打印
+  `analyst.core <-> quant.factor`，删掉后恢复绿。
+
+顺带：`check-packages.sh` 的端口化债务棘轮从 22 行收到 20 行
+（`DataRefreshService`、`ScheduledTasks` 在分层后不再直连 `data.db`）。

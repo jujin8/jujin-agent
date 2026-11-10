@@ -8,6 +8,7 @@ logs/
 target
 .DS_Store
 .idea/
+.openidea/
 
 # local maven repo snapshot
 .m2-all/

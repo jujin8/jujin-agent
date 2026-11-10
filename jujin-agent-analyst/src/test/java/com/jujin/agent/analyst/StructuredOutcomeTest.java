@@ -1,5 +1,9 @@
 package com.jujin.agent.analyst;
 
+import com.jujin.agent.analyst.core.KEY;
+
+import com.jujin.agent.analyst.core.DiagnosisResult;
+
 import com.jujin.agent.analyst.contract.PmOutput;
 import com.jujin.freeway.flow.FlowContext;
 import org.junit.jupiter.api.Test;

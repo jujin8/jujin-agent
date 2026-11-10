@@ -1,6 +1,6 @@
 package com.jujin.agent.analyst.llm;
 
-import com.jujin.agent.analyst.LlmUsageTracker;
+import com.jujin.agent.analyst.core.LlmUsageTracker;
 
 import com.jujin.agent.runtime.LlmStreamParser;
 

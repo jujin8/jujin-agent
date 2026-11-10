@@ -1,9 +1,9 @@
 package com.jujin.agent.analyst.analyst;
 
-import com.jujin.agent.analyst.PromptRules;
-import com.jujin.agent.analyst.KEY;
+import com.jujin.agent.analyst.core.PromptRules;
+import com.jujin.agent.analyst.core.KEY;
 import com.jujin.agent.analyst.llm.LlmClient;
-import com.jujin.agent.analyst.NodeOutput;
+import com.jujin.agent.analyst.core.NodeOutput;
 import com.jujin.agent.analyst.contract.CatalystInput;
 import com.jujin.agent.analyst.contract.CatalystOutput;
 import com.jujin.agent.analyst.debate.DebateBullBear;

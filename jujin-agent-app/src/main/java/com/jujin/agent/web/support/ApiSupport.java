@@ -1,7 +1,7 @@
 package com.jujin.agent.web.support;
 
-import com.jujin.agent.analyst.ClientDisconnectedException;
-import com.jujin.agent.analyst.DiagnosisEvent;
+import com.jujin.agent.analyst.core.ClientDisconnectedException;
+import com.jujin.agent.analyst.core.DiagnosisEvent;
 import com.jujin.agent.data.Market;
 import com.jujin.freeway.http.HttpContext;
 import com.jujin.freeway.http.sse.SseEmitter;

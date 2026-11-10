@@ -1,11 +1,11 @@
 package com.jujin.agent.analyst.debate;
 
-import com.jujin.agent.analyst.PromptRules;
+import com.jujin.agent.analyst.core.PromptRules;
 import com.jujin.agent.analyst.store.DiagnosisMemory;
-import com.jujin.agent.analyst.KEY;
+import com.jujin.agent.analyst.core.KEY;
 import com.jujin.agent.analyst.llm.LlmClient;
-import com.jujin.agent.analyst.MarketLabels;
-import com.jujin.agent.analyst.NodeOutput;
+import com.jujin.agent.analyst.core.MarketLabels;
+import com.jujin.agent.analyst.core.NodeOutput;
 import com.jujin.agent.data.Market;
 import com.jujin.freeway.commons.json.JsonObject;
 import com.jujin.freeway.flow.FlowContext;
@@ -148,7 +148,7 @@ public final class DebateRisk {
             NodeOutput.put(ctx, dagNode, arg, sentiment);
             // 收敛度：三视角都写完后记一次（neutral 是最后一个视角）
             if ("neutral".equals(stance)) {
-                com.jujin.agent.analyst.DebateConvergence.recordRisk(
+                com.jujin.agent.analyst.core.DebateConvergence.recordRisk(
                     ctx.getAs(KEY.CODE), round,
                     ctx.<String>getAs(KEY.risk_argument("aggressive", round)),
                     ctx.<String>getAs(KEY.risk_argument("conservative", round)),

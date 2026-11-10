@@ -2,9 +2,9 @@ package com.jujin.agent.analyst.analyst;
 
 import com.jujin.agent.analyst.contract.PipelineContract;
 
-import com.jujin.agent.analyst.PromptRules;
-import com.jujin.agent.analyst.KEY;
-import com.jujin.agent.analyst.NodeOutput;
+import com.jujin.agent.analyst.core.PromptRules;
+import com.jujin.agent.analyst.core.KEY;
+import com.jujin.agent.analyst.core.NodeOutput;
 import com.jujin.agent.analyst.store.AnalystCache;
 import com.jujin.agent.analyst.store.DiagnosisMemory;
 import com.jujin.agent.analyst.llm.LlmClient;
@@ -371,7 +371,7 @@ public abstract class AnalystBase implements Analyst {
         if (playbook == null) return "";
         String accountId = ctx.getAs(KEY.ACCOUNT_ID);
         if (accountId == null || accountId.isBlank()
-                || com.jujin.agent.analyst.DiagnosisEngine.REPLAY_ACCOUNT.equals(accountId)) {
+                || com.jujin.agent.analyst.engine.DiagnosisEngine.REPLAY_ACCOUNT.equals(accountId)) {
             return "";
         }
         try {

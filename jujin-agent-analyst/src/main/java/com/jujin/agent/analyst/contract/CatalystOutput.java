@@ -1,7 +1,7 @@
 package com.jujin.agent.analyst.contract;
 
-import com.jujin.agent.analyst.KEY;
-import com.jujin.agent.analyst.NodeOutput;
+import com.jujin.agent.analyst.core.KEY;
+import com.jujin.agent.analyst.core.NodeOutput;
 import com.jujin.freeway.commons.json.JsonObject;
 import com.jujin.freeway.flow.FlowContext;
 

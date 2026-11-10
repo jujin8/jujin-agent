@@ -173,8 +173,8 @@ class ModuleAssemblyShapeTest {
     void keyBeansResolve() {
         try (var c = assemble()) {
             for (var type : List.<Class<?>>of(
-                com.jujin.agent.analyst.DiagnosisEngine.class,
-                com.jujin.agent.analyst.DiagnosisPort.class,
+                com.jujin.agent.analyst.engine.DiagnosisEngine.class,
+                com.jujin.agent.analyst.engine.DiagnosisPort.class,
                 com.jujin.agent.quant.factor.FactorEngine.class,
                 com.jujin.agent.quant.backtest.BacktestJobService.class,
                 com.jujin.agent.data.db.KlineStore.class,

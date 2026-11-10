@@ -201,6 +201,20 @@
                             <workingDirectory>${project.basedir}</workingDirectory>
                         </configuration>
                     </execution>
+                    <!-- 包级环：Maven 只管模块级，包与包互相 import 编译器不管。
+                         2026-11-10 清掉 19 对互引后加此断言，防止再长回来。 -->
+                    <execution>
+                        <id>check-cycles</id>
+                        <phase>verify</phase>
+                        <goals><goal>exec</goal></goals>
+                        <configuration>
+                            <executable>bash</executable>
+                            <arguments>
+                                <argument>${project.basedir}/scripts/check-cycles.sh</argument>
+                            </arguments>
+                            <workingDirectory>${project.basedir}</workingDirectory>
+                        </configuration>
+                    </execution>
                     <execution>
                         <id>check-deps</id>
                         <phase>verify</phase>

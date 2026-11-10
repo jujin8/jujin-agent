@@ -1,6 +1,6 @@
 package com.jujin.agent.abilities;
 
-import com.jujin.agent.analyst.DiagnosisPort;
+import com.jujin.agent.analyst.engine.DiagnosisPort;
 import com.jujin.agent.data.AccountContext;
 import com.jujin.agent.data.Market;
 import com.jujin.agent.data.account.WatchlistStore;
@@ -55,10 +55,10 @@ class ToolDeclarationsTest {
 
     private static DiagnosisPort fakePort() {
         return new DiagnosisPort() {
-            @Override public com.jujin.agent.analyst.DiagnosisResult light(String account, String c, Market m, String s, com.jujin.agent.analyst.DiagnosisEvent.Listener l) {
+            @Override public com.jujin.agent.analyst.core.DiagnosisResult light(String account, String c, Market m, String s, com.jujin.agent.analyst.core.DiagnosisEvent.Listener l) {
                 return null;
             }
-            @Override public com.jujin.agent.analyst.DiagnosisResult full(String account, String c, Market m, String s, com.jujin.agent.analyst.DiagnosisEvent.Listener l) {
+            @Override public com.jujin.agent.analyst.core.DiagnosisResult full(String account, String c, Market m, String s, com.jujin.agent.analyst.core.DiagnosisEvent.Listener l) {
                 return null;
             }
         };

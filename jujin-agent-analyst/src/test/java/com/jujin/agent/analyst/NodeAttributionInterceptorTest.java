@@ -1,5 +1,7 @@
 package com.jujin.agent.analyst;
 
+import com.jujin.agent.analyst.graph.NodeAttributionInterceptor;
+
 import org.junit.jupiter.api.Test;
 
 import java.time.LocalDate;

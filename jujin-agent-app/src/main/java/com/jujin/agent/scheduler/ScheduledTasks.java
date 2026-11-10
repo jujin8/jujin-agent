@@ -166,7 +166,7 @@ public final class ScheduledTasks {
     /** reflect — 回顾待定记忆条目。 */
     public static void reflect(Container c) {
         try {
-            c.get(com.jujin.agent.analyst.DiagnosisEngine.class).resolveAllPending();
+            c.get(com.jujin.agent.analyst.engine.DiagnosisEngine.class).resolveAllPending();
             LOG.info("[reflect] resolved all pending entries");
         } catch (Exception e) {
             LOG.warn("[reflect] failed: {}", e.getMessage());

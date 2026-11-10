@@ -1,11 +1,18 @@
 package com.jujin.agent.analyst.debate;
 
+import com.jujin.agent.analyst.core.MarketLabels;
+
+import com.jujin.agent.analyst.core.NodeOutput;
+
+import com.jujin.agent.analyst.core.KEY;
+
+import com.jujin.agent.analyst.core.AnalystRegistry;
+
 import com.jujin.agent.analyst.store.DiagnosisMemory;
 
 import com.jujin.agent.analyst.llm.LlmClient;
 
-import com.jujin.agent.analyst.PromptRules;
-import com.jujin.agent.analyst.*;
+import com.jujin.agent.analyst.core.PromptRules;
 import com.jujin.agent.data.Market;
 import com.jujin.freeway.commons.json.JsonObject;
 import com.jujin.freeway.flow.FlowContext;
@@ -135,7 +142,7 @@ public final class DebateBullBear {
             ctx.put(KEY.debate_argument(side, round), arg);
             // 收敛度测量：只在 bear 轮收尾时记（此时本轮 bull 也已在 ctx 里）
             if ("bear".equals(side)) {
-                com.jujin.agent.analyst.DebateConvergence.record(
+                com.jujin.agent.analyst.core.DebateConvergence.record(
                     ctx.getAs(KEY.CODE), round,
                     ctx.<String>getAs(KEY.debate_argument("bull", round)), arg,
                     round > 0 ? ctx.<String>getAs(KEY.debate_argument("bull", round - 1)) : null,

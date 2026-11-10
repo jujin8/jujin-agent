@@ -1,11 +1,11 @@
 package com.jujin.agent.analyst.render;
 
-import com.jujin.agent.analyst.InvestStyleProfile;
+import com.jujin.agent.analyst.core.InvestStyleProfile;
 
-import com.jujin.agent.analyst.DiagnosisResult;
+import com.jujin.agent.analyst.core.DiagnosisResult;
 
-import com.jujin.agent.analyst.DiagnosisResult.AnalystReport;
-import com.jujin.agent.analyst.DiagnosisResult.Decision;
+import com.jujin.agent.analyst.core.DiagnosisResult.AnalystReport;
+import com.jujin.agent.analyst.core.DiagnosisResult.Decision;
 import com.jujin.agent.analyst.analyst.*;
 
 /**

@@ -1,6 +1,6 @@
 package com.jujin.agent.analyst.profile;
 
-import com.jujin.agent.analyst.InvestStyleProfile;
+import com.jujin.agent.analyst.core.InvestStyleProfile;
 import com.jujin.agent.data.port.DecisionHistoryPort;
 import com.jujin.agent.data.port.DecisionHistoryPort.DecisionRecord;
 import com.jujin.freeway.ioc.annotation.Inject;

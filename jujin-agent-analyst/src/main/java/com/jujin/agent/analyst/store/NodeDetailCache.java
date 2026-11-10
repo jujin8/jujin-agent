@@ -1,8 +1,8 @@
 package com.jujin.agent.analyst.store;
 
-import com.jujin.agent.analyst.DiagnosisInterceptor;
+import com.jujin.agent.analyst.core.NodeLabels;
 
-import com.jujin.agent.analyst.NodeOutput;
+import com.jujin.agent.analyst.core.NodeOutput;
 
 import com.jujin.agent.data.Market;
 import com.jujin.agent.data.StoragePaths;
@@ -70,8 +70,8 @@ public final class NodeDetailCache {
                 if (summary == null || summary.isBlank()) continue; // 结构节点无输出
                 String sentiment = NodeOutput.sentiment(ctx, nodeId);
                 nodes.put(nodeId, new NodeDetail(
-                    DiagnosisInterceptor.resolveLabel(n),
-                    DiagnosisInterceptor.resolveProgress(n),
+                    NodeLabels.resolveLabel(n),
+                    NodeLabels.resolveProgress(n),
                     sentiment != null ? sentiment : "neutral", summary));
             }
             if (nodes.isEmpty()) return;

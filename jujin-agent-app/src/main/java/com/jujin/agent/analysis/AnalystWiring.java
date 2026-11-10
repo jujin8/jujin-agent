@@ -1,10 +1,33 @@
 package com.jujin.agent.analysis;
 
+import com.jujin.agent.analyst.engine.DiagnosisReplayService;
+
+import com.jujin.agent.analyst.core.SearchRouter;
+
+import com.jujin.agent.analyst.graph.GraphSetup;
+
+import com.jujin.agent.analyst.node.ReflectionEngine;
+
+import com.jujin.agent.analyst.graph.QualityGuard;
+
+import com.jujin.agent.analyst.node.DataAssembler;
+
+import com.jujin.agent.analyst.node.PmDecider;
+
+import com.jujin.agent.analyst.node.TradePlanner;
+
+import com.jujin.agent.analyst.node.PlanMaker;
+
+import com.jujin.agent.analyst.engine.DiagnosisEngine;
+
+import com.jujin.agent.analyst.graph.AnalyseGraph;
+
+import com.jujin.agent.analyst.graph.CompletenessGate;
+
 import com.jujin.agent.analyst.llm.LlmClientDefault;
 
 import com.jujin.agent.analyst.llm.LlmClient;
 
-import com.jujin.agent.analyst.*;
 import com.jujin.agent.analyst.analyst.*;
 import com.jujin.agent.analyst.debate.*;
 import com.jujin.agent.analyst.manager.ResearchManager;
@@ -51,9 +74,9 @@ final class AnalystWiring {
 
         b.bind(DiagnosisEngine.class).to(AnalyseGraph.class);
         // 能力层只依赖端口：挡在具体图后面，工具契约才能离线验证
-        b.bind(com.jujin.agent.analyst.DiagnosisPort.class)
-            .to(c -> com.jujin.agent.analyst.DiagnosisPort.of(
-                c.get(com.jujin.agent.analyst.DiagnosisEngine.class)));
+        b.bind(com.jujin.agent.analyst.engine.DiagnosisPort.class)
+            .to(c -> com.jujin.agent.analyst.engine.DiagnosisPort.of(
+                c.get(com.jujin.agent.analyst.engine.DiagnosisEngine.class)));
         b.bind(PlanMaker.class).to(PlanMaker.class);
         b.bind(TradePlanner.class).to(TradePlanner.class);
         b.bind(PmDecider.class).to(PmDecider.class);

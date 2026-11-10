@@ -1,11 +1,13 @@
 package com.jujin.agent.analyst.analyst;
 
-import com.jujin.agent.analyst.KEY;
+import com.jujin.agent.analyst.core.AnalystRole;
+
+import com.jujin.agent.analyst.core.KEY;
 import com.jujin.agent.analyst.store.DiagnosisMemory;
 import com.jujin.agent.analyst.llm.LlmClient;
-import com.jujin.agent.analyst.MarketLabels;
+import com.jujin.agent.analyst.core.MarketLabels;
 import com.jujin.agent.data.Market;
-import com.jujin.agent.analyst.SearchRouter;
+import com.jujin.agent.analyst.core.SearchRouter;
 import com.jujin.agent.data.StockIdentity;
 import com.jujin.agent.data.StockInfo;
 import com.jujin.agent.data.model.DataItem;
@@ -21,8 +23,8 @@ import java.util.List;
 
 public final class AnalystSentiment extends AnalystPreSearch {
 
-    public static final String ROLE = "role_sentiment";
-    public static final String LABEL = "情绪";
+    public static final String ROLE = AnalystRole.SENTIMENT;
+    public static final String LABEL = AnalystRole.SENTIMENT_LABEL;
 
     @Inject
     public AnalystSentiment(LlmClient fastLlm, DiagnosisMemory memory, SearchRouter searchRouter) {

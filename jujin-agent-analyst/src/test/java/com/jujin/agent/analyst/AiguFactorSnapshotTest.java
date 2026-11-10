@@ -1,5 +1,7 @@
 package com.jujin.agent.analyst;
 
+import com.jujin.agent.analyst.core.AiguFactorSnapshot;
+
 import com.jujin.agent.data.KLineBar;
 import com.jujin.agent.data.indicator.TechnicalSummary;
 import org.junit.jupiter.api.Test;

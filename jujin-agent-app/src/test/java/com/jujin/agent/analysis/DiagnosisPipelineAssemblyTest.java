@@ -1,8 +1,8 @@
 package com.jujin.agent.analysis;
 
-import com.jujin.agent.analyst.TaskGraphDriver;
-import com.jujin.agent.analyst.GraphSetup;
-import com.jujin.agent.analyst.InvestStyleProfile;
+import com.jujin.agent.analyst.graph.TaskGraphDriver;
+import com.jujin.agent.analyst.graph.GraphSetup;
+import com.jujin.agent.analyst.core.InvestStyleProfile;
 import com.jujin.agent.data.wiring.DataModule;
 import com.jujin.agent.data.StoragePaths;
 import com.jujin.agent.web.LlmGateFilter;
@@ -80,7 +80,7 @@ class DiagnosisPipelineAssemblyTest {
             // 画像 / 门控 / 健康服务可解析（DiagnosisEngine 实例化即校验
             // AnalyseGraph 经 @Inject 消费容器绑定的 InvestStyleProfile，而非自建）
             assertNotNull(c.get(InvestStyleProfile.class));
-            assertNotNull(c.get(com.jujin.agent.analyst.DiagnosisEngine.class));
+            assertNotNull(c.get(com.jujin.agent.analyst.engine.DiagnosisEngine.class));
             assertNotNull(c.create(LlmGateFilter.class));
             assertEquals("CN,US,HK",
                 ((java.util.Map<?, ?>) c.get(HealthCheck.class).check()).get("markets"));

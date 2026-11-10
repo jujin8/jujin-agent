@@ -1,7 +1,7 @@
 package com.jujin.agent.abilities.diagnosis;
 
-import com.jujin.agent.analyst.AnalyseGraph;
-import com.jujin.agent.analyst.DiagnosisResult;
+import com.jujin.agent.analyst.graph.AnalyseGraph;
+import com.jujin.agent.analyst.core.DiagnosisResult;
 import com.jujin.agent.data.AccountContext;
 import com.jujin.agent.data.Market;
 import com.jujin.agent.runtime.ToolRegistry;
@@ -26,20 +26,20 @@ import static org.junit.jupiter.api.Assertions.*;
 class DiagnosisAbilityTest {
 
     /** 端口假实现：记录档位、可设失败/空结果。 */
-    private static final class FakePort implements com.jujin.agent.analyst.DiagnosisPort {
+    private static final class FakePort implements com.jujin.agent.analyst.engine.DiagnosisPort {
         final List<String> calls = new ArrayList<>();
         boolean fail;
         boolean nullResult;
 
         @Override public DiagnosisResult light(String account, String code, Market market, String style,
-                                              com.jujin.agent.analyst.DiagnosisEvent.Listener l) {
+                                              com.jujin.agent.analyst.core.DiagnosisEvent.Listener l) {
             calls.add("light");
             if (fail) throw new IllegalStateException("数据不足");
             return nullResult ? null : sample();
         }
 
         @Override public DiagnosisResult full(String account, String code, Market market, String style,
-                                             com.jujin.agent.analyst.DiagnosisEvent.Listener l) {
+                                             com.jujin.agent.analyst.core.DiagnosisEvent.Listener l) {
             calls.add("full");
             if (fail) throw new IllegalStateException("数据不足");
             return nullResult ? null : sample();

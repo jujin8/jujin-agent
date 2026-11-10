@@ -1,5 +1,7 @@
 package com.jujin.agent.analyst;
 
+import com.jujin.agent.analyst.core.KEY;
+
 import com.jujin.agent.analyst.analyst.Analyst;
 import com.jujin.agent.analyst.manager.ResearchManager;
 import com.jujin.agent.data.Market;

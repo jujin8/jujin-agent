@@ -1,6 +1,11 @@
 package com.jujin.agent.analyst.contract;
 
-import com.jujin.agent.analyst.*;
+import com.jujin.agent.analyst.core.NodeOutput;
+
+import com.jujin.agent.analyst.core.AiguFactorSnapshot;
+
+import com.jujin.agent.analyst.core.KEY;
+
 import com.jujin.agent.data.KLineBar;
 import com.jujin.agent.data.indicator.RiskMetrics;
 import com.jujin.agent.data.indicator.TechnicalSummary;

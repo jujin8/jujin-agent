@@ -1,10 +1,10 @@
 package com.jujin.agent.analyst.analyst;
 
 import com.jujin.agent.analyst.store.DiagnosisMemory;
-import com.jujin.agent.analyst.InvestStyleProfile;
+import com.jujin.agent.analyst.core.InvestStyleProfile;
 import com.jujin.agent.analyst.llm.LlmClient;
 import com.jujin.agent.data.Market;
-import com.jujin.agent.analyst.SearchRouter;
+import com.jujin.agent.analyst.core.SearchRouter;
 import com.jujin.agent.data.store.DataSession;
 import com.jujin.freeway.commons.json.JsonObject;
 

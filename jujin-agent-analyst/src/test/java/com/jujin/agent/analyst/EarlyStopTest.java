@@ -1,5 +1,11 @@
 package com.jujin.agent.analyst;
 
+import com.jujin.agent.analyst.core.InvestStyleProfile;
+
+import com.jujin.agent.analyst.node.PmDecider;
+
+import com.jujin.agent.analyst.core.KEY;
+
 import com.jujin.agent.analyst.contract.PmOutput;
 import com.jujin.freeway.flow.FlowContext;
 import com.jujin.freeway.flow.ExprEvaluator;

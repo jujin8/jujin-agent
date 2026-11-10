@@ -1,11 +1,13 @@
 package com.jujin.agent.analyst.analyst;
 
+import com.jujin.agent.analyst.core.AnalystRole;
+
 import com.jujin.agent.data.*;
-import com.jujin.agent.analyst.KEY;
-import com.jujin.agent.analyst.SearchRouter;
+import com.jujin.agent.analyst.core.KEY;
+import com.jujin.agent.analyst.core.SearchRouter;
 import com.jujin.agent.analyst.store.DiagnosisMemory;
 import com.jujin.agent.analyst.llm.LlmClient;
-import com.jujin.agent.analyst.MarketLabels;
+import com.jujin.agent.analyst.core.MarketLabels;
 import com.jujin.agent.data.Market;
 import com.jujin.agent.data.port.FundamentalPort;
 import com.jujin.agent.data.model.DataItem;
@@ -26,8 +28,8 @@ import com.jujin.agent.data.StockInfo;
 
 public final class AnalystFundamentals extends AnalystPreSearch {
 
-    public static final String ROLE = "role_fundamentals";
-    public static final String LABEL = "基本面";
+    public static final String ROLE = AnalystRole.FUNDAMENTALS;
+    public static final String LABEL = AnalystRole.FUNDAMENTALS_LABEL;
 
     private final FundamentalPort finDataStore;
 

@@ -1,8 +1,8 @@
 package com.jujin.agent.analyst.store;
 
-import com.jujin.agent.analyst.MemoryCaliber;
+import com.jujin.agent.analyst.core.MemoryCaliber;
 
-import com.jujin.agent.analyst.DiagnosisResult;
+import com.jujin.agent.analyst.core.DiagnosisResult;
 
 import com.jujin.agent.data.Market;
 import com.jujin.agent.data.StockIdentity;

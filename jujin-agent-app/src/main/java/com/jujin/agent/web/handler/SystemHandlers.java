@@ -1,5 +1,7 @@
 package com.jujin.agent.web.handler;
 
+import com.jujin.agent.analyst.graph.GraphSetup;
+
 import com.jujin.agent.analyst.llm.LlmClient;
 
 import com.jujin.agent.analyst.store.DiagnosisMemory;
@@ -8,7 +10,6 @@ import com.jujin.agent.analyst.store.DiagnosisStoreV2;
 
 import static com.jujin.agent.web.support.ApiSupport.badRequest;
 
-import com.jujin.agent.analyst.*;
 import com.jujin.agent.analyst.analyst.*;
 import com.jujin.agent.data.*;
 import com.jujin.agent.scheduler.ScheduleManager;

@@ -1,6 +1,6 @@
 package com.jujin.agent.web.handler;
 
-import com.jujin.agent.analyst.DiagnosisReplayService;
+import com.jujin.agent.analyst.engine.DiagnosisReplayService;
 import com.jujin.agent.data.Market;
 import com.jujin.agent.data.account.WatchlistStore;
 import com.jujin.freeway.http.HttpContext;

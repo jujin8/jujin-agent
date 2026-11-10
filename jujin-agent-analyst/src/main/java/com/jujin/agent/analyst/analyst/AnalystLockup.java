@@ -1,7 +1,9 @@
 package com.jujin.agent.analyst.analyst;
 
+import com.jujin.agent.analyst.core.AnalystRole;
+
 import com.jujin.agent.data.*;
-import com.jujin.agent.analyst.KEY;
+import com.jujin.agent.analyst.core.KEY;
 import com.jujin.agent.analyst.store.DiagnosisMemory;
 import com.jujin.agent.data.port.PlaybookPort;
 import com.jujin.agent.analyst.llm.LlmClient;
@@ -22,8 +24,8 @@ import com.jujin.agent.data.StockInfo;
 
 public final class AnalystLockup extends AnalystBase {
 
-    public static final String ROLE = "role_lockup";
-    public static final String LABEL = "解禁";
+    public static final String ROLE = AnalystRole.LOCKUP;
+    public static final String LABEL = AnalystRole.LOCKUP_LABEL;
 
     @Inject
     public AnalystLockup(LlmClient fastLlm, DiagnosisMemory memory, PlaybookPort playbook) {

@@ -1,7 +1,7 @@
 package com.jujin.agent.abilities.portfolio;
 
-import com.jujin.agent.analyst.DiagnosisResult;
-import com.jujin.agent.analyst.DiagnosisResult.Decision;
+import com.jujin.agent.analyst.core.DiagnosisResult;
+import com.jujin.agent.analyst.core.DiagnosisResult.Decision;
 import com.jujin.agent.data.Market;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;

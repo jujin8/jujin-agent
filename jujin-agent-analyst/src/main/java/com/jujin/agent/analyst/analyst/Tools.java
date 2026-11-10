@@ -1,7 +1,7 @@
 package com.jujin.agent.analyst.analyst;
 
 import com.jujin.agent.data.Market;
-import com.jujin.agent.analyst.SearchRouter;
+import com.jujin.agent.analyst.core.SearchRouter;
 import com.jujin.agent.data.store.TopicDataResolver;
 
 import java.time.LocalDate;

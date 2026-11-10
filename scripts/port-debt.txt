@@ -2,7 +2,6 @@ jujin-agent-abilities/src/main/java/com/jujin/agent/abilities/diagnosis/Diagnosi
 jujin-agent-abilities/src/main/java/com/jujin/agent/abilities/portfolio/PortfolioAbility.java
 jujin-agent-abilities/src/main/java/com/jujin/agent/abilities/support/briefing/DailyBriefing.java
 jujin-agent-abilities/src/main/java/com/jujin/agent/abilities/support/dataops/DataCoverage.java
-jujin-agent-abilities/src/main/java/com/jujin/agent/abilities/support/dataops/DataRefreshService.java
 jujin-agent-abilities/src/main/java/com/jujin/agent/abilities/support/ledger/LedgerBackfill.java
 jujin-agent-abilities/src/main/java/com/jujin/agent/abilities/support/ledger/LedgerImport.java
 jujin-agent-abilities/src/main/java/com/jujin/agent/abilities/support/ledger/LedgerStats.java
@@ -13,7 +12,6 @@ jujin-agent-app/src/main/java/com/jujin/agent/scheduler/PreCondition.java
 jujin-agent-app/src/main/java/com/jujin/agent/scheduler/ScheduleLoop.java
 jujin-agent-app/src/main/java/com/jujin/agent/scheduler/ScheduleRunner.java
 jujin-agent-app/src/main/java/com/jujin/agent/scheduler/ScheduleService.java
-jujin-agent-app/src/main/java/com/jujin/agent/scheduler/ScheduledTasks.java
 jujin-agent-app/src/main/java/com/jujin/agent/web/handler/AnalysisCnDiagnosisHandlers.java
 jujin-agent-app/src/main/java/com/jujin/agent/web/handler/AnalysisPrecomputeHandlers.java
 jujin-agent-app/src/main/java/com/jujin/agent/web/handler/MarketDataHandlers.java

@@ -1,11 +1,11 @@
 package com.jujin.agent.analyst.debate;
 
-import com.jujin.agent.analyst.PromptRules;
+import com.jujin.agent.analyst.core.PromptRules;
 import com.jujin.agent.analyst.store.DiagnosisMemory;
-import com.jujin.agent.analyst.KEY;
+import com.jujin.agent.analyst.core.KEY;
 import com.jujin.agent.analyst.llm.LlmClient;
-import com.jujin.agent.analyst.MarketLabels;
-import com.jujin.agent.analyst.NodeOutput;
+import com.jujin.agent.analyst.core.MarketLabels;
+import com.jujin.agent.analyst.core.NodeOutput;
 import com.jujin.agent.data.Market;
 import com.jujin.freeway.commons.json.JsonObject;
 import com.jujin.freeway.flow.FlowContext;

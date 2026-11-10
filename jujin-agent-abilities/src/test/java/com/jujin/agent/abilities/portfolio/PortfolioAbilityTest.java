@@ -1,7 +1,7 @@
 package com.jujin.agent.abilities.portfolio;
 
-import com.jujin.agent.analyst.DiagnosisPort;
-import com.jujin.agent.analyst.DiagnosisResult;
+import com.jujin.agent.analyst.engine.DiagnosisPort;
+import com.jujin.agent.analyst.core.DiagnosisResult;
 import com.jujin.agent.data.AccountContext;
 import com.jujin.agent.data.Market;
 import com.jujin.agent.runtime.ToolRegistry;
@@ -36,10 +36,10 @@ class PortfolioAbilityTest {
 
     private static DiagnosisPort failing() {
         return new DiagnosisPort() {
-            @Override public DiagnosisResult light(String account, String c, Market m, String s, com.jujin.agent.analyst.DiagnosisEvent.Listener l) {
+            @Override public DiagnosisResult light(String account, String c, Market m, String s, com.jujin.agent.analyst.core.DiagnosisEvent.Listener l) {
                 throw new IllegalStateException("行情缺失");
             }
-            @Override public DiagnosisResult full(String account, String c, Market m, String s, com.jujin.agent.analyst.DiagnosisEvent.Listener l) {
+            @Override public DiagnosisResult full(String account, String c, Market m, String s, com.jujin.agent.analyst.core.DiagnosisEvent.Listener l) {
                 throw new IllegalStateException("行情缺失");
             }
         };

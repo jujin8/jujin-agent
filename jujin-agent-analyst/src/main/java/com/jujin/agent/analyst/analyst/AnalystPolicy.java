@@ -1,7 +1,9 @@
 package com.jujin.agent.analyst.analyst;
 
+import com.jujin.agent.analyst.core.AnalystRole;
+
 import com.jujin.agent.data.*;
-import com.jujin.agent.analyst.KEY;
+import com.jujin.agent.analyst.core.KEY;
 import com.jujin.agent.analyst.store.DiagnosisMemory;
 import com.jujin.agent.data.port.PlaybookPort;
 import com.jujin.agent.analyst.llm.LlmClient;
@@ -21,8 +23,8 @@ import com.jujin.agent.data.StockInfo;
 
 public final class AnalystPolicy extends AnalystBase {
 
-    public static final String ROLE = "role_policy";
-    public static final String LABEL = "政策";
+    public static final String ROLE = AnalystRole.POLICY;
+    public static final String LABEL = AnalystRole.POLICY_LABEL;
 
     @Inject
     public AnalystPolicy(LlmClient fastLlm, DiagnosisMemory memory, PlaybookPort playbook) {

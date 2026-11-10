@@ -1,17 +1,17 @@
 package com.jujin.agent.analyst.manager;
 
-import com.jujin.agent.analyst.PromptRules;
-import com.jujin.agent.analyst.AnalystRegistry;
-import com.jujin.agent.analyst.DiagnosisEvent;
+import com.jujin.agent.analyst.core.PromptRules;
+import com.jujin.agent.analyst.core.AnalystRegistry;
+import com.jujin.agent.analyst.core.DiagnosisEvent;
 import com.jujin.agent.analyst.contract.ManagerInput;
 import com.jujin.agent.analyst.contract.ManagerOutput;
 import com.jujin.agent.data.*;
 import com.jujin.agent.runtime.AgentEvent;
-import com.jujin.agent.analyst.KEY;
-import com.jujin.agent.analyst.NodeOutput;
+import com.jujin.agent.analyst.core.KEY;
+import com.jujin.agent.analyst.core.NodeOutput;
 import com.jujin.agent.analyst.store.DiagnosisMemory;
 import com.jujin.agent.analyst.llm.LlmClient;
-import com.jujin.agent.analyst.MarketLabels;
+import com.jujin.agent.analyst.core.MarketLabels;
 
 import com.jujin.agent.data.client.FundFlowClient;
 import com.jujin.agent.data.Market;
@@ -131,7 +131,7 @@ public final class ResearchManager {
         asked.add(role);
         ctx.put(FOLLOWUP_ROLES, asked);
 
-        com.jujin.agent.analyst.LlmUsageTracker.enterRole("ask:" + role);
+        com.jujin.agent.analyst.core.LlmUsageTracker.enterRole("ask:" + role);
         try {
             String answer = analyst.ask(ctx, question);
             // 追问**不发 SSE**（避免破坏前端的节点进度语义），所以日志是唯一的现场痕迹。
@@ -139,7 +139,7 @@ public final class ResearchManager {
             LOG.info("[followup {}] Q: {} → A: {}", role, first(question, 60), first(answer, 60));
             return answer;
         } finally {
-            com.jujin.agent.analyst.LlmUsageTracker.exitRole();
+            com.jujin.agent.analyst.core.LlmUsageTracker.exitRole();
         }
     }
 

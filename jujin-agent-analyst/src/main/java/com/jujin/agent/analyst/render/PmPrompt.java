@@ -1,6 +1,6 @@
 package com.jujin.agent.analyst.render;
 
-import com.jujin.agent.analyst.InvestStyleProfile;
+import com.jujin.agent.analyst.core.InvestStyleProfile;
 import com.jujin.agent.analyst.analyst.AssumptionExtractor;
 import com.jujin.agent.analyst.analyst.CatalystHunter;
 import com.jujin.agent.analyst.contract.PmInput;
