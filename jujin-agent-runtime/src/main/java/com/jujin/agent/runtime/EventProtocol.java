@@ -58,6 +58,7 @@ public final class EventProtocol {
             case AgentEvent.ToolStarted s -> SessionEventType.TOOL_STARTED.type();
             case AgentEvent.ToolFinished f -> SessionEventType.TOOL_FINISHED.type();
             case AgentEvent.SteerApplied s -> SessionEventType.STEER_APPLIED.type();
+            case AgentEvent.ContextCompressed c -> SessionEventType.CONTEXT_COMPRESSED.type();
             case AgentEvent.Finished f -> SessionEventType.FINISHED.type();
         };
     }
@@ -132,6 +133,15 @@ public final class EventProtocol {
                 case AgentEvent.SteerApplied s -> {
                     d.put("turn", s.turn());
                     d.put("steerId", s.steerId());
+                }
+                case AgentEvent.ContextCompressed c -> {
+                    d.put("turn", c.turn());
+                    d.put("before", c.before());
+                    d.put("after", c.after());
+                    d.put("foldedTools", c.foldedTools());
+                    d.put("foldedTurns", c.foldedTurns());
+                    d.put("droppedTurns", c.droppedTurns());
+                    d.put("stage", c.stage());
                 }
                 case AgentEvent.Finished f -> {
                     d.put("reason", f.reason().name());

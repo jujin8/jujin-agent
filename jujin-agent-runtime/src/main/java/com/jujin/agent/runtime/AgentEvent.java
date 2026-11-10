@@ -29,6 +29,15 @@ public sealed interface AgentEvent {
      */
     record SteerApplied(int turn, String steerId) implements AgentEvent {}
 
+    /**
+     * 本轮上下文被压缩过（只影响送给模型的视图，不改事件流）。
+     *
+     * <p>为什么必须发事件：压缩一次的后果是"模型看不见中间那段了"，
+     * 这是排查"它为什么忘了"的唯一线索；悄悄压掉等于把线索抹了。
+     */
+    record ContextCompressed(int turn, int before, int after, int foldedTools,
+                             int foldedTurns, int droppedTurns, int stage) implements AgentEvent {}
+
     /** 循环结束。 */
     record Finished(StopReason reason, int turns, int toolCalls, int toolFailures) implements AgentEvent {}
 }

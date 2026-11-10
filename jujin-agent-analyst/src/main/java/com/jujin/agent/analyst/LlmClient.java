@@ -27,6 +27,19 @@ import java.util.Map;
  */
 public interface LlmClient {
 
+    /**
+     * 模型声明的上下文窗口（token）。0 = 未声明。
+     *
+     * <p>为什么要这个能力：上下文压缩的预算得从"这个模型到底能吃多少"推出来，
+     * 而模型 id 是可配置的（{@code LLM_FAST_MODEL} / {@code LLM_DEEP_MODEL}）。
+     * 在此之前应用只拿到输出上限（max_tokens），只能拍一个常数猜窗口。
+     *
+     * <p>默认 0（未声明）—— 加这个默认值是为了不惊动其它实现与测试替身。
+     */
+    default long contextWindowTokens() {
+        return 0;
+    }
+
     /** 纯文本 prompt, 返回结构化 JSON。 */
     JsonObject chatStructured(String systemPrompt, String userMessage)
         throws IOException, InterruptedException;

@@ -15,5 +15,12 @@ public enum StopReason {
      * 把"工具抛了 {@code Error}、循环被掀翻"记成 {@code MODEL_DONE} 或
      * {@code MODEL_ERROR} 都是假话 —— 前者让客户端显示成"做完了"，后者指向错的排查方向。
      */
-    ABORTED
+    ABORTED,
+    /**
+     * 上下文压到极限仍超预算 —— **显式失败，不带着残缺信息往下跑**。
+     *
+     * <p>比"悄悄把中间那段吃掉、让模型基于半截事实下结论"诚实：对股票分析来说，
+     * 缺了关键数字的结论比没有结论更危险。
+     */
+    CONTEXT_OVERFLOW
 }

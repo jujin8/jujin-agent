@@ -83,13 +83,26 @@ public class LlmClientDefault implements LlmClient {
         return new java.util.concurrent.Semaphore(permits, true);
     }
 
+    @Override
+    public long contextWindowTokens() {
+        return contextWindowTokens;
+    }
+
     private final String apiKey, baseUrl, backupUrl, model;
+    /** 上下文窗口（token，0 = 未声明 → 上层按保守值兜底）。 */
+    private final int contextWindowTokens;
     private final int maxTokens;
     private final boolean thinking;
     private volatile HttpClient http;
 
     public LlmClientDefault(String apiKey, String baseUrl, String model, int maxTokens) {
         this(apiKey, baseUrl, null, model, maxTokens, false);
+    }
+
+    /** 带上下文窗口声明的版本（压缩预算按它推导）。 */
+    public LlmClientDefault(String apiKey, String baseUrl, String model, int maxTokens,
+                            int contextWindowTokens) {
+        this(apiKey, baseUrl, null, model, maxTokens, false, contextWindowTokens);
     }
 
     public LlmClientDefault(
@@ -103,6 +116,14 @@ public class LlmClientDefault implements LlmClient {
         String apiKey, String baseUrl, String backupUrl,
         String model, int maxTokens, boolean thinking
     ) {
+        this(apiKey, baseUrl, backupUrl, model, maxTokens, thinking, 0);
+    }
+
+    LlmClientDefault(
+        String apiKey, String baseUrl, String backupUrl,
+        String model, int maxTokens, boolean thinking, int contextWindowTokens
+    ) {
+        this.contextWindowTokens = contextWindowTokens;
         this.apiKey = apiKey;
         this.baseUrl = baseUrl;
         this.backupUrl = backupUrl;
@@ -536,7 +557,8 @@ public class LlmClientDefault implements LlmClient {
             @Symbol("${LLM_API_KEY:}") String apiKey,
             @Symbol("${LLM_BASE_URL:}") String baseUrl,
             @Symbol("${LLM_FAST_MODEL:}") String model,
-            @Symbol("${LLM_BACKUP_URL:}") String backupUrl
+            @Symbol("${LLM_BACKUP_URL:}") String backupUrl,
+            @Symbol("${LLM_FAST_CONTEXT_WINDOW:0}") int contextWindow
         ) {
             super(
                 apiKey,
@@ -546,7 +568,9 @@ public class LlmClientDefault implements LlmClient {
                 // 12288：flash 是混合推理模型，实测复杂输入（如 12k 字符的假设
                 // 提取）reasoning 能吃满 8192 顶格 → finish=length、正文空/截断，
                 // JSON 解析随之失败。上限只为 reasoning 溢出留余量，计费按实际产出。
-                12288
+                12288,
+                false,
+                contextWindow
             );
         }
     }
@@ -558,14 +582,17 @@ public class LlmClientDefault implements LlmClient {
             @Symbol("${LLM_API_KEY:}") String apiKey,
             @Symbol("${LLM_BASE_URL:}") String baseUrl,
             @Symbol("${LLM_DEEP_MODEL:}") String model,
-            @Symbol("${LLM_BACKUP_URL:}") String backupUrl
+            @Symbol("${LLM_BACKUP_URL:}") String backupUrl,
+            @Symbol("${LLM_DEEP_CONTEXT_WINDOW:0}") int contextWindow
         ) {
             super(
                 apiKey,
                 !baseUrl.isBlank() ? baseUrl : DEFAULT_BASE_URL,
                 backupUrl,
                 !model.isBlank() ? model : DEFAULT_DEEP_MODEL,
-                8192
+                8192,
+                false,
+                contextWindow
             );
         }
     }
@@ -577,7 +604,8 @@ public class LlmClientDefault implements LlmClient {
             @Symbol("${LLM_API_KEY:}") String apiKey,
             @Symbol("${LLM_BASE_URL:}") String baseUrl,
             @Symbol("${LLM_DEEP_MODEL:}") String model,
-            @Symbol("${LLM_BACKUP_URL:}") String backupUrl
+            @Symbol("${LLM_BACKUP_URL:}") String backupUrl,
+            @Symbol("${LLM_DEEP_CONTEXT_WINDOW:0}") int contextWindow
         ) {
             super(
                 apiKey,
@@ -590,7 +618,8 @@ public class LlmClientDefault implements LlmClient {
                 // （600519 实测单节点 292s）。与 FastLlmClient 同源教训；
                 // 仍溢出时由 callForContent 的截断感知重试逐次抬升预算兜底。
                 16384,
-                true
+                true,
+                contextWindow
             );
         }
     }

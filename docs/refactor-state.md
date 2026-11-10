@@ -10,7 +10,7 @@
 | 项 | 值 |
 |---|---|
 | 模块数 | 8（`runtime / data / quant / analyst / abilities / harness / app / cli`） |
-| 测试 | **1155 个，`mvn -o verify` BUILD SUCCESS**（四道构建护栏） |
+| 测试 | **1169 个，`mvn -o verify` BUILD SUCCESS**（四道构建护栏） |
 | 架构断言 | `scripts/check-retired.sh`（退场符号 + 模块依赖方向）、`scripts/check-deps.sh`（pom 声明 ↔ 实际引用）、`scripts/check-packages.sh`（quant 包依赖 DAG）——都绑在 `verify` |
 | 成品 jar | `jujin-agent-app/target/jujin-agent.jar` 19.1 MB；TUI `jujin-agent-cli-0.1.12.jar` 1.7 MB |
 
@@ -546,7 +546,7 @@ JUL 配置在**类初始化**（第一次取 logger）时就已读完，于是�
 - 预算 `agent.history.max-chars`（默认 24000，超了从旧到新丢，至少留最后一条）
 - 开关 `agent.history.enabled`（默认开，关掉即回到旧行为）
 - 去重按**文本相等**：TurnFactory 预先写入的本轮 user 消息不会被发两遍
-- 压缩（solon 的 ContextCompressionInterceptor）仍未做 —— 现在只有"丢旧"这一档
+- 压缩：**P0 轮内压缩已完成**（见"上下文压缩 P0"）；跨轮仍是"丢旧"，P1 未做
 
 **输入模型（已完成 1→3，2026-11-10）**
 - `RejectReason{BUSY, NOT_DEFERRABLE}`：定时任务等程序轮次不排队（有自己的重试节奏）
@@ -788,6 +788,27 @@ transcript，所以不存在 user 消息插进 `tool_use`/`tool_result` 之间�
   `↩ 已补充到本轮`；若这一轮已到收尾，事件流给出 `steer_queued(RUN_ENDED)` 并转入队列。
 
 **未做**：撤销待生效插话（solon-ai 有 `cancelOnRun`）；插话进压缩后的上下文（压缩本身还没做）。
+
+**上下文压缩 P0（已完成，2026-11-10）**
+
+方案见 `docs/context-compression-2026-11-10.md`。只做轮内（唯一真的会爆的一处）：
+一轮最多 12 轮 × 8 次工具 × 8000 字符 ≈ 77 万字符，而此前**只有单条上限、没有总量上限**。
+
+- `ContextCompressor`：纯函数、不调模型，三档降级（折叠工具结果 → 折组 → 丢单条组），
+  确定性（同输入同输出）
+- 注入点在每轮顶部、`model.next` 之前，**先压缩再注入插话**（用户刚补充的必须完整保留）
+- **预算 = min(配置, 窗口 × 0.6 − 输出预留 − 系统提示)**：窗口只做硬上限，
+  主线是成本/质量 —— 每轮都重发整个 transcript，预算翻六倍等于成本翻六倍
+- **模型能力声明**：`AgentModel`/`LlmClient` 加 `contextWindowTokens()`，
+  由 `LLM_FAST_CONTEXT_WINDOW` / `LLM_DEEP_CONTEXT_WINDOW` 配置（默认 0 → 按 128k 兜底）
+- 压不下来 → `StopReason.CONTEXT_OVERFLOW` + 失败态；缺了关键数字的结论比没有结论更危险
+
+真机撞出来的两处修正（都已写进方案文档 §11）：保护段起点不能取"最后一条 user 消息"
+（它在 transcript 前部，会把可压缩部分全罩住 → 压缩永不生效）；预算偏小时保护段自己会
+超预算 → 允许**折叠**保护段里的工具结果（折不是丢）。
+
+验证：`ContextCompressorTest` 8 例、`AgentLoopContextTest` 5 例；反向验证"折组"→ 2 红。
+真机：预算压到 3000，第 4 轮 3914 → 2323 字符、折叠 2 条工具结果，本轮照常出结论。
 
 **下一步候选（按价值）**
 1. ~~会话跨轮记忆~~ ✅ 已完成（见下）；上下文压缩仍待做

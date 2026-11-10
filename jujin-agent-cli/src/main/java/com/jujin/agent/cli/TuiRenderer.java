@@ -77,6 +77,18 @@ public final class TuiRenderer {
                 return line(sb.toString());
             }
             case "steer_applied" -> { return line("↩ 已补充到本轮（模型下一次思考时生效）"); }
+            case "context_compressed" -> {
+                long before = num(data, "before");
+                long after = num(data, "after");
+                long tools = num(data, "foldedTools");
+                long dropped = num(data, "droppedTurns");
+                var sb = new StringBuilder("⤓ 上下文压缩：").append(before / 1000).append("k → ")
+                    .append(after / 1000).append("k 字符");
+                if (tools > 0) sb.append("（折叠 ").append(tools).append(" 条工具结果");
+                if (dropped > 0) sb.append(tools > 0 ? "、" : "（").append("丢弃 ").append(dropped).append(" 组");
+                if (tools > 0 || dropped > 0) sb.append("）");
+                return line(sb.toString());
+            }
             case "steer_queued" -> {
                 long pos = num(data, "position");
                 boolean interrupted = "RUN_INTERRUPTED".equals(strOr(data, "reason", ""));

@@ -60,6 +60,8 @@ public final class AgentLoop {
     private final int maxTurns;
     private final int maxToolCallsPerTurn;
     private final Consumer<AgentEvent> sink;
+    /** 轮内上下文预算与降级力度（默认见 {@link ContextPolicy#DEFAULT}）。 */
+    private final ContextPolicy contextPolicy;
 
     public AgentLoop() {
         this(DEFAULT_MAX_TURNS, DEFAULT_MAX_TOOL_CALLS_PER_TURN, e -> { });
@@ -76,12 +78,18 @@ public final class AgentLoop {
 
     public AgentLoop(int maxTurns, int maxToolCallsPerTurn, Consumer<AgentEvent> sink,
                      ApprovalPolicy approvals) {
+        this(maxTurns, maxToolCallsPerTurn, sink, approvals, ContextPolicy.DEFAULT);
+    }
+
+    public AgentLoop(int maxTurns, int maxToolCallsPerTurn, Consumer<AgentEvent> sink,
+                     ApprovalPolicy approvals, ContextPolicy contextPolicy) {
         if (maxTurns < 1) throw new IllegalArgumentException("maxTurns 必须 ≥ 1");
         if (maxToolCallsPerTurn < 1) throw new IllegalArgumentException("maxToolCallsPerTurn 必须 ≥ 1");
         this.maxTurns = maxTurns;
         this.maxToolCallsPerTurn = maxToolCallsPerTurn;
         this.sink = sink == null ? e -> { } : sink;
         this.approvals = approvals == null ? ApprovalPolicy.permissive() : approvals;
+        this.contextPolicy = contextPolicy == null ? ContextPolicy.DEFAULT : contextPolicy;
     }
 
     /**
@@ -240,6 +248,13 @@ public final class AgentLoop {
                 return aborted(run, counts, turn - 1, transcript,
                     approvalsRequested, approvalsAsked, finalText);
             }
+            // 上下文压缩：也在"模型调用之前"这一处，**先压再注入** ——
+            // 用户刚补充的话必须完整保留，不能被当成"旧内容"折叠掉。
+            if (!compactContext(run, turn, transcript)) {
+                return overflow(run, counts, turn - 1, transcript,
+                    approvalsRequested, approvalsAsked, finalText);
+            }
+
             // 用户补充：在这一轮**模型调用之前**追加进上下文。
             // 放在这里而不是工具执行中间，是因为这是唯一"半个动作都没开始"的位置：
             // 上一批工具结果已全部进 transcript，所以不会出现 user 消息插进
@@ -375,6 +390,39 @@ public final class AgentLoop {
             approvalsRequested, List.copyOf(approvalsAsked));
     }
 
+    /**
+     * 按预算压缩本轮上下文（纯字符串处理，不调模型）。
+     *
+     * <p>压不下来就把 {@code overflow} 置为真并返回，由循环以
+     * {@link StopReason#CONTEXT_OVERFLOW} 显式结束 —— 绝不带着残缺信息继续。
+     */
+    private boolean compactContext(RunSink run, int turn, List<AgentMessage> transcript) {
+        ContextCompressor.Result r;
+        try {
+            r = ContextCompressor.compress(transcript, contextPolicy);
+        } catch (RuntimeException e) {
+            LOG.warn("[agent] 上下文压缩失败（按原样继续）: {}", e.getMessage());
+            return true;
+        }
+        if (r == null) return true;              // 没到预算，一条都没动
+        if (r.compressed()) {
+            transcript.clear();
+            transcript.addAll(r.messages());
+            run.emit(new AgentEvent.ContextCompressed(turn, r.before(), r.after(),
+                r.foldedTools(), r.foldedTurns(), r.droppedTurns(), r.stage()));
+            LOG.info("[agent] 上下文压缩（第 {} 轮）：{} → {} 字符，折叠工具 {} 条 / 组 {} 个，丢弃 {} 组",
+                turn, r.before(), r.after(), r.foldedTools(), r.foldedTurns(), r.droppedTurns());
+        }
+        // 一条都没压下去（超预算的全在保护段里：模型正在用的那几组）——
+        // 这时不能假装压过（不发事件），但也不能就此放过：预算已经是我们的承诺
+        if (r.stillOver(contextPolicy.maxChars())) {
+            LOG.warn("[agent] 压缩后仍超预算（{} > {}），本轮以 CONTEXT_OVERFLOW 结束",
+                r.after(), contextPolicy.maxChars());
+            return false;
+        }
+        return true;
+    }
+
     /** 把待注入的补充按到达顺序追加进 transcript，并逐条报告"已生效"。 */
     private void injectSteers(RunSink run, int turn, List<AgentMessage> transcript, SteerFeed steer) {
         java.util.List<SteerNote> notes;
@@ -389,6 +437,23 @@ public final class AgentLoop {
             transcript.add(AgentMessage.user(STEER_PREFIX + n.text()));
             run.emit(new AgentEvent.SteerApplied(turn, n.id()));
         }
+    }
+
+    /**
+     * 上下文压到极限仍超预算时的出口 —— **显式失败**。
+     *
+     * <p>不带着残缺信息往下跑：缺了关键数字的结论比没有结论更危险。
+     */
+    private Outcome overflow(RunSink run, Counts counts, int turns,
+                             List<AgentMessage> transcript, int approvalsRequested,
+                             java.util.Set<String> approvalsAsked, String finalText) {
+        String why = "上下文已到上限（约 " + contextPolicy.maxChars()
+            + " 字符），压缩后仍放不下 —— 请开新会话或缩小范围（更短的区间 / 更少的代码）";
+        run.emit(new AgentEvent.Finished(StopReason.CONTEXT_OVERFLOW, turns,
+            counts.toolCalls, counts.toolFailures));
+        return new Outcome(finalText, StopReason.CONTEXT_OVERFLOW, turns,
+            counts.toolCalls, counts.toolFailures, List.copyOf(transcript), why,
+            approvalsRequested, List.copyOf(approvalsAsked));
     }
 
     /**

@@ -51,7 +51,10 @@ public enum SessionEventType {
     STEER_QUEUED("steer_queued", EventGroup.STEP, Phase.INFO),
 
     /** 补充没送达（转排队也失败）。必须显式告知，不许静默。 */
-    STEER_DROPPED("steer_dropped", EventGroup.STEP, Phase.INFO);
+    STEER_DROPPED("steer_dropped", EventGroup.STEP, Phase.INFO),
+
+    /** 本轮上下文被压缩（只改送模型的视图，不改事件流）。 */
+    CONTEXT_COMPRESSED("context_compressed", EventGroup.STEP, Phase.INFO);
 
     /**
      * 事件在流里的角色。客户端的状态机只需要这三类知识：

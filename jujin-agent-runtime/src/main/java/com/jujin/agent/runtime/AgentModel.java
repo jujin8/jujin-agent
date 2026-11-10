@@ -12,6 +12,18 @@ import java.util.List;
 public interface AgentModel {
 
     /**
+     * 模型声明的上下文窗口（token）。0 / 未实现 = 未知，调用方按保守值兜底。
+     *
+     * <p>为什么放在端口上而不是让上层去猜：应用现在只知道输出上限（max_tokens），
+     * 模型 id 又是可配置的 —— 上下文压缩的预算必须从"这个模型到底能吃多少"推出来，
+     * 而不是拍一个常数。
+     */
+    default long contextWindowTokens() {
+        return 0;
+    }
+
+
+    /**
      * 基于完整历史与可用工具，给出下一步。
      *
      * @param history 到目前为止的完整对话（含工具结果）

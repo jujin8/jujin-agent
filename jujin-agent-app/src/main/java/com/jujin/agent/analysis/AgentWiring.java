@@ -14,14 +14,18 @@ final class AgentWiring {
     void bind(Binder b) {
         b.bind(com.jujin.agent.harness.agent.AgentTurn.class).to(c -> {
             var llm = c.get(com.jujin.agent.analyst.LlmClient.class);
-            String sysPrompt = "你是 A 股投资分析助手。可用工具是唯一的取数途径；"
-                + "先查清事实再下结论，不确定就说不确定。";
+            // 系统提示与上下文预算共用一处定义：改提示长度会改变可用预算
+            String sysPrompt = com.jujin.agent.harness.agent.AgentTurn.SYSTEM_PROMPT;
+            var cfg = c.get(com.jujin.freeway.ioc.symbol.SymbolSource.class);
+            int budget = Integer.parseInt(cfg.resolve("agent.context.max-chars", "120000").trim());
+            int reserve = Integer.parseInt(cfg.resolve("agent.context.output-reserve", "16384").trim());
             var model = llm == null ? null
                 : new com.jujin.agent.analyst.runtime.LlmAgentModel(llm, sysPrompt);
             return new com.jujin.agent.harness.agent.AgentTurn(
                 c.get(com.jujin.agent.harness.ability.AbilityCatalog.class), model,
                 // 本地单用户默认全放行；接定时任务/脚本时改 readOnly() 或 confirmWrites()
-                com.jujin.agent.runtime.ApprovalPolicy.permissive());
+                com.jujin.agent.runtime.ApprovalPolicy.permissive(),
+                true, budget, reserve);
         });
     }
 }

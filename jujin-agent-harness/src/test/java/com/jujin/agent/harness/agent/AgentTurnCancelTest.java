@@ -115,6 +115,15 @@ class AgentTurnCancelTest {
         assertNull(AgentTurn.failureReason(result), "用户主动停止不能记成故障");
     }
 
+    /** 上下文溢出算失败（静默回一个"成功但残缺"的回答最危险）。 */
+    @Test
+    void contextOverflowIsAFailure() {
+        var r = new AgentTurn.Result(null, false, "CONTEXT_OVERFLOW", 5, 3, 0, List.of());
+        var why = AgentTurn.failureReason(r);
+        assertNotNull(why, "必须报失败，不能当成正常收尾");
+        assertTrue(why.contains("上下文"));
+    }
+
     @Test
     void modelDoneAndMaxTurnsSemanticsUnchanged() {
         assertNull(AgentTurn.failureReason(

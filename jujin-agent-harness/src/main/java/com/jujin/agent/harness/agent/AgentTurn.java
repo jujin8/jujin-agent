@@ -39,6 +39,15 @@ public final class AgentTurn {
     private final ApprovalPolicy approvals;
     /** 是否启用 token 级流式（模型正文增量推给会话事件流）。 */
     private final boolean streaming;
+    /**
+     * 轮内上下文预算。
+     *
+     * <p>构造时**按模型声明的窗口**推导（{@link ContextPolicy#resolveMaxChars}）：
+     * 配置里给的是成本/质量主线，窗口只做硬上限。模型没声明窗口时按 128k 兜底。
+     */
+    private final com.jujin.agent.runtime.ContextPolicy contextPolicy;
+    /** 输出预留（max_tokens）与系统提示长度 —— 它们占窗口却不在 transcript 里。 */
+    private final int outputReserveTokens;
 
     @Inject
     public AgentTurn(AbilityCatalog catalog, AgentModel model) {
@@ -55,11 +64,34 @@ public final class AgentTurn {
      */
     public AgentTurn(AbilityCatalog catalog, AgentModel model, ApprovalPolicy approvals,
                      boolean streaming) {
+        this(catalog, model, approvals, streaming,
+            com.jujin.agent.runtime.ContextPolicy.DEFAULT.maxChars(), 16_384);
+    }
+
+    /**
+     * @param configuredMaxChars 配置里的轮内预算（成本/质量主线）
+     * @param outputReserveTokens 模型输出预留（窗口扣除用）
+     */
+    public AgentTurn(AbilityCatalog catalog, AgentModel model, ApprovalPolicy approvals,
+                     boolean streaming, int configuredMaxChars, int outputReserveTokens) {
         this.catalog = catalog;
         this.model = model;
         this.approvals = approvals == null ? ApprovalPolicy.permissive() : approvals;
         this.streaming = streaming;
+        this.outputReserveTokens = Math.max(0, outputReserveTokens);
+        long window = model == null ? 0 : model.contextWindowTokens();
+        this.contextPolicy = com.jujin.agent.runtime.ContextPolicy.DEFAULT
+            .withMaxChars(com.jujin.agent.runtime.ContextPolicy.resolveMaxChars(
+                configuredMaxChars, window, this.outputReserveTokens, SYSTEM_PROMPT.length()));
+        // 预算是一次对话里最影响成本与成败的数字，却完全不可见 —— 打出来
+        LOG.info("[context] 轮内预算 {} 字符（配置 {} / 模型窗口 {} / 输出预留 {}）",
+            contextPolicy.maxChars(), configuredMaxChars,
+            window > 0 ? window : "未声明(按128k)", this.outputReserveTokens);
     }
+
+    /** 系统提示（构造 AgentTurn 时注入给模型的那段，占用窗口但不在 transcript 里）。 */
+    public static final String SYSTEM_PROMPT =
+        "你是 A 股投资分析助手。可用工具是唯一的取数途径；先查清事实再下结论，不确定就说不确定。";
 
     /** 本轮结果（给 TurnRunner 的返回值）。 */
     
@@ -101,6 +133,9 @@ public final class AgentTurn {
             case "MAX_TURNS" -> (r.text() == null || r.text().isBlank())
                 ? "达到轮数上限且没有产出任何文本" : null;
             case "ABORTED" -> null;   // 用户主动停止（见方法说明）
+            // 压到极限仍放不下 —— 这是**失败**：缺了关键数字的结论比没有结论更危险，
+            // 静默回一个"成功但内容残缺"的回答是最坏的结果
+            case "CONTEXT_OVERFLOW" -> "上下文已到上限，请开新会话或缩小范围（更短的区间 / 更少的代码）";
             default -> null;
         };
     }
@@ -118,7 +153,8 @@ public final class AgentTurn {
      * Web/TUI 多处调用，加参数会波及所有调用点，而策略是**实例级**属性而非每轮参数。
      */
     public AgentTurn withApprovals(ApprovalPolicy policy) {
-        return new AgentTurn(catalog, model, policy, streaming);
+        return new AgentTurn(catalog, model, policy, streaming,
+            contextPolicy.maxChars(), outputReserveTokens);
     }
 
     /** 这一轮"在等用户答复"吗。 */
@@ -199,7 +235,7 @@ public final class AgentTurn {
                 AgentLoop.DEFAULT_MAX_TOOL_CALLS_PER_TURN,
                 e -> events.accept(com.jujin.agent.runtime.EventProtocol.typeOf(e),
                     com.jujin.agent.runtime.EventProtocol.dataOf(e)),
-                approvals);
+                approvals, contextPolicy);
             // 取消探针交给循环：用户按了停止，就在**下一个安全点**停下
             // （轮与轮之间、工具与工具之间）。转义句柄而不是布尔值 ——
             // 停止可能发生在任何时刻，传进去的那一刻还没停。

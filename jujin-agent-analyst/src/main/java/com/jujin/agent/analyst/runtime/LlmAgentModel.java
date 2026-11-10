@@ -62,6 +62,11 @@ public final class LlmAgentModel implements AgentModel {
     }
 
     @Override
+    public long contextWindowTokens() {
+        return client.contextWindowTokens();
+    }
+
+    @Override
     public AgentTurn next(List<AgentMessage> history, List<ToolSpec> tools) throws Exception {
         var messages = new ArrayList<Map<String, Object>>(history.size() + 1);
         if (!systemPrompt.isBlank()) {
