@@ -114,6 +114,21 @@ QUEUED | RUNNING | SUCCEEDED | FAILED | CANCELLED | INTERRUPTED | SKIPPED
 | `INTERRUPTED` | 进程重启时由启动钩子把残留 `RUNNING` 改写（**不假装还在跑**） |
 | `SKIPPED` | 前置检查拦下（市场休市 / 数据不全 / 同一标的已有在跑的 run）——**没启动**，不是失败 |
 
+> **同一个原理的另一个对象**：2026-11-08/09 那轮我核对过 cindy 的「三态」，
+> 它其实是三层判定，最内层就是**一次 steer 的三种结局**（现在源码里仍是这个形状）：
+>
+> ```ts
+> { kind: 'steered' }
+> | { kind: 'queued'; reason: 'NO_ACTIVE_TURN' | 'STEER_UNSUPPORTED'
+>                         | 'INPUT_BOUNDARY_BUSY' | 'STEER_UNCERTAIN' }
+> | { kind: 'gone' }
+> ```
+>
+> 做成了 / 没做成但**还在队里（带原因）** / 已经不在队里了 —— 三者分开说。
+> 我们的 `RejectReason`（`BUSY | NOT_DEFERRABLE`）只移植了一半，`SteerMailbox.offer`
+> 现在返回单一形状；当时在 javadoc 里写了"随积压（排队）落地再分叉"。run 的七态是
+> **同一条原理用在另一个对象上**：状态少不是优点，少一个就多一处"两件不同的事说成同一件"。
+
 - `RunHandle`：`runId / kind / status / startedAt / finishedAt / summary / error`
 - `RunStore` 端口：`create(kind, accountId, meta) → runId`、`markQueued/markRunning(id)`、
   `finish(id, status, summary, error)`、`get(id)`、`progress(id)`
