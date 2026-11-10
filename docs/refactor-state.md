@@ -10,7 +10,7 @@
 | 项 | 值 |
 |---|---|
 | 模块数 | 13（`runtime / storage / indicators / session / content / account / market / quant / assess / abilities / harness / app / cli`） |
-| 测试 | **1293 个，`mvn -o -DskipFrontend=true verify` BUILD SUCCESS**（五道构建护栏 + 上下文压缩离线评测 + 启动守卫） |
+| 测试 | **1298 个，`mvn -o -DskipFrontend=true verify` BUILD SUCCESS**（五道构建护栏 + 上下文压缩离线评测 + 启动守卫） |
 | 架构断言 | `scripts/check-retired.sh`（退场符号 + 模块依赖方向）、`scripts/check-deps.sh`（pom 声明 ↔ 实际引用）、`scripts/check-packages.sh`（quant 包依赖 DAG + 端口化债务棘轮）、`scripts/check-cycles.sh`（包级互相 import）、`scripts/check-unused-deps.sh`（外部依赖声明了却不用）——都绑在 `verify`；**各自的误报边界见下文「五道守卫」** |
 | 成品 jar | `jujin-agent-app/target/jujin-agent.jar` 16.0 MB；TUI `jujin-agent-cli-0.1.12.jar` 1.7 MB |
 
@@ -1136,6 +1136,35 @@ MountSource/LSP/workspace/ACP（与股票分析无关）。
 - **D15 线程所有权：前半完成（作业作用域试点 + 归属声明），后半 `ExecutorRegistry` 评估后不做**
   —— 理由见 D15 段：已无不设主的池，收益只是"名字集中"，代价是 40+ 处并发语义搬动。
 - 事件流保留（只在超阈值时删增量）：完成，见"事件流保留"段。
+
+### 站点配方界面：列表 / 编辑 / 试抓 / 保存（2026-11-10，已落地）
+
+**后端**（4 条新路由，121 → 125）：
+
+| 路由 | 作用 |
+|---|---|
+| `GET /api/sites` | 合并视图（内置 + 用户），每条带 `source` |
+| `PUT /api/sites/{id}` | 用户增改；内置条目拒绝（只读） |
+| `DELETE /api/sites/{id}` | 删用户条目；内置拒绝 |
+| `POST /api/sites/verify` | **试抓一次，不落盘**；同一条 `WebFetcher` + `ContentQuality` |
+
+**「试抓」与运行期同源**：`ContentQuality.boilerplateReason` 从 abilities 抽到 content，
+运行期的 `web_fetch` 与界面的「试抓」调的是同一个方法。这条纪律写在需求里也写进了代码——
+两套判据必然漂移，本项目在指标计算和 Schema 上都吃过这个亏。
+
+**保存的安全边界**（都是实测过的坑）：
+- 只替换 `websearch.sites` 这一节，LLM key / 端口 / 调度参数原样保留（有测试钉住）；
+- **config.json 解析失败就拒绝写**：覆盖一个读不懂的文件等于替用户删掉整份配置；
+- 内置条目只读，界面点"复制"是新建一个换 id 的用户条目。
+
+**前端**：`components/SiteRecipes.vue` 挂进 `SettingsView`——列表（带来源徽标）、
+编辑弹窗（id/名称/模板/参数）、按声明参数生成示例值输入、「试抓一次」回显
+状态码/正文长度/疑似反爬/摘要、保存与删除。
+
+> ⚠️ **前端未在本机验证**：这台机器没有 `npm`/`node`，`npm run build` 跑不了，
+> 所以 `.vue` 只做了静态书写，**没有经过类型检查与构建**。下一步需要能跑
+> `npm install && npm run build` 的环境过一遍（后端已验证：1298 个测试全绿，
+> `ContainerWiringTest` 真启动了应用并断言 `/api/sites` 返回带 `source` 的列表）。
 
 ### 待办（2026-11-10）：站点配方是**用户配置**，Web UI 要能配
 

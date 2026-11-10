@@ -321,6 +321,16 @@
     "/api/sessions/{id}/steer": {
       "post": {"operationId": "Steer", "responses": {"200": {"description": "OK"}}, "x-handler": "Steer"}
     },
+    "/api/sites": {
+      "get": {"operationId": "ListSites", "responses": {"200": {"description": "OK"}}, "x-handler": "ListSites"}
+    },
+    "/api/sites/verify": {
+      "post": {"operationId": "VerifySite", "responses": {"200": {"description": "OK"}}, "x-handler": "VerifySite"}
+    },
+    "/api/sites/{id}": {
+      "delete": {"operationId": "DeleteSite", "responses": {"200": {"description": "OK"}}, "x-handler": "DeleteSite"},
+      "put": {"operationId": "SaveSite", "responses": {"200": {"description": "OK"}}, "x-handler": "SaveSite"}
+    },
     "/api/strategy/health": {
       "get": {"operationId": "StrategyHealth", "responses": {"200": {"description": "OK"}}, "x-handler": "StrategyHealth"}
     },

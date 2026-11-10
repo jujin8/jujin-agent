@@ -87,6 +87,15 @@ class ContainerWiringTest {
                     HttpResponse.BodyHandlers.ofString());
             assertEquals(200, resp.statusCode(), "启动后应能服务: " + resp.body());
             assertTrue(resp.body().contains("sessions"), resp.body());
+
+            // 3) 站点配方（用户配置）—— 列表接口要能答，且带来源字段（界面靠它决定能否编辑）
+            var sites = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(3)).build()
+                .send(HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + "/api/sites"))
+                    .timeout(Duration.ofSeconds(5)).GET().build(),
+                    HttpResponse.BodyHandlers.ofString());
+            assertEquals(200, sites.statusCode(), "站点列表应可读: " + sites.body());
+            assertTrue(sites.body().contains("\"sites\""), sites.body());
+            assertTrue(sites.body().contains("builtin"), "每条要带 source: " + sites.body());
         } finally {
             app.close();
         }

@@ -36,16 +36,129 @@ public final class SiteRegistry {
     private static final Logger LOG = LoggerFactory.getLogger(SiteRegistry.class);
     static final String CONFIG_FILE = "config.json";
 
-    private final Map<String, SiteSpec> sites;
+    /** 来源：内置样例（只读） / 用户配置（可改）。 */
+    public enum Source { BUILTIN, USER }
+
+    /** 条目 = 配方 + 来源（界面要显示"这条能不能改"）。 */
+    public record Entry(SiteSpec spec, Source source) {}
+
+    private final Path homeDir;
+    private volatile Map<String, SiteSpec> sites;
 
     @Inject
     public SiteRegistry(@Inject("homeDir") Path homeDir) {
+        this.homeDir = homeDir;
         this.sites = load(homeDir);
     }
 
     /** 测试用：直接给一份表。 */
     public SiteRegistry(Map<String, SiteSpec> sites) {
+        this.homeDir = null;
         this.sites = Map.copyOf(sites);
+    }
+
+    /** 合并视图（内置 + 用户），带上来源供界面区分。 */
+    public java.util.List<Entry> entries() {
+        var builtin = Sites.defaults();
+        var out = new java.util.ArrayList<Entry>();
+        for (var e : sites.entrySet()) {
+            out.add(new Entry(e.getValue(), builtin.containsKey(e.getKey()) ? Source.BUILTIN : Source.USER));
+        }
+        out.sort(java.util.Comparator.comparing(x -> x.spec().id()));
+        return java.util.List.copyOf(out);
+    }
+
+    public Source sourceOf(String id) {
+        return Sites.defaults().containsKey(id) ? Source.BUILTIN : Source.USER;
+    }
+
+    /**
+     * 保存（新增或覆盖用户条目）。
+     *
+     * <p>持久化到 {@code config.json} 的 {@code websearch.sites}，**原子写**：
+     * 半截 JSON 会让整张表在下次启动时退回内置 —— 用户会以为"我配的都丢了"。
+     */
+    public SiteSpec save(SiteSpec spec) {
+        requireWritable();
+        if (sourceOf(spec.id()) == Source.BUILTIN) {
+            throw new IllegalArgumentException("内置站点 " + spec.id() + " 只读；要改请换个 id");
+        }
+        var user = currentUserSites();
+        user.put(spec.id(), spec);
+        persist(user);
+        return spec;
+    }
+
+    /** 删除用户条目；内置条目拒绝（界面上也应置灰）。 */
+    public void remove(String id) {
+        requireWritable();
+        if (sourceOf(id) == Source.BUILTIN) {
+            throw new IllegalArgumentException("内置站点 " + id + " 只读，不能删除");
+        }
+        var user = currentUserSites();
+        if (user.remove(id) == null) throw new IllegalArgumentException("没有这个用户站点：" + id);
+        persist(user);
+    }
+
+    private void requireWritable() {
+        if (homeDir == null) throw new IllegalStateException("该实例不可持久化（测试用构造器）");
+    }
+
+    /** 当前用户条目（= 合并表减去内置的）。 */
+    private Map<String, SiteSpec> currentUserSites() {
+        var builtin = Sites.defaults();
+        var user = new LinkedHashMap<String, SiteSpec>();
+        sites.forEach((k, v) -> { if (!builtin.containsKey(k)) user.put(k, v); });
+        return user;
+    }
+
+    /**
+     * 整段替换 {@code websearch.sites} 后落盘并重载。
+     *
+     * <p>只动这一节，其余配置（LLM key、端口、调度参数）原样保留 ——
+     * 所以必须先读成功再写；读失败就拒绝写，见 {@link #readForWrite}。
+     */
+    private void persist(Map<String, SiteSpec> user) {
+        Path file = homeDir.resolve(CONFIG_FILE);
+        JsonObject root = readForWrite(file);
+        JsonObject web = root.getObject("websearch");
+        if (web == null) { web = JsonUtils.object(); root.put("websearch", web); }
+        var sitesNode = JsonUtils.object();
+        user.forEach((id, spec) -> sitesNode.put(id, toJson(spec)));
+        web.put("sites", sitesNode);
+        try {
+            com.jujin.agent.storage.AtomicFile.writeString(file, JsonUtils.stringify(root));
+        } catch (java.io.IOException e) {
+            throw new IllegalStateException("写入 config.json 失败：" + e.getMessage(), e);
+        }
+        this.sites = load(homeDir);
+    }
+
+    /**
+     * 读现有配置用于改写。
+     *
+     * <p><b>读失败就拒绝写</b>：把一个解析不了的文件覆盖掉，等于替用户删掉整份配置
+     * （LLM key、端口、调度参数全在里面）。宁可在界面上报错让人去看那个文件。
+     */
+    private static JsonObject readForWrite(Path file) {
+        if (!Files.isRegularFile(file)) return JsonUtils.object();
+        try {
+            JsonObject root = JsonUtils.parseObject(Files.readString(file));
+            return root == null ? JsonUtils.object() : root;
+        } catch (Exception e) {
+            throw new IllegalStateException("config.json 无法解析（" + e.getMessage()
+                + "），为免覆盖你的配置，本次不写入。请先修好 " + file);
+        }
+    }
+
+    private static JsonObject toJson(SiteSpec spec) {
+        var o = JsonUtils.object();
+        o.put("title", spec.title());
+        o.put("url", spec.urlTemplate());
+        var arr = JsonUtils.array();
+        spec.params().forEach(arr::add);
+        o.put("params", arr);
+        return o;
     }
 
     private static Map<String, SiteSpec> load(Path homeDir) {
