@@ -1,6 +1,6 @@
 package com.jujin.agent.quant.backtest;
 
-import com.jujin.agent.data.Market;
+import com.jujin.agent.storage.Market;
 import org.junit.jupiter.api.Test;
 
 import java.time.LocalDate;

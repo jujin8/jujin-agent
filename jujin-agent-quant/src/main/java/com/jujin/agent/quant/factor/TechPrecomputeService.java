@@ -1,7 +1,7 @@
 package com.jujin.agent.quant.factor;
 
-import com.jujin.agent.data.KLineBar;
-import com.jujin.agent.data.Market;
+import com.jujin.agent.storage.KLineBar;
+import com.jujin.agent.storage.Market;
 import com.jujin.agent.data.index.StockInfoIndex;
 import com.jujin.agent.data.indicator.IndicatorCalc;
 import com.jujin.freeway.ioc.annotation.Inject;
@@ -12,10 +12,10 @@ import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.*;
 import java.util.concurrent.*;
-import com.jujin.agent.data.model.KlinePeriod;
-import com.jujin.agent.data.port.TechRow;
-import com.jujin.agent.data.port.KlineReadPort;
-import com.jujin.agent.data.port.FactorStorePort;
+import com.jujin.agent.storage.model.KlinePeriod;
+import com.jujin.agent.storage.port.TechRow;
+import com.jujin.agent.storage.port.KlineReadPort;
+import com.jujin.agent.storage.port.FactorStorePort;
 
 /**
  * 预处理 Step 2：技术指标。
@@ -379,7 +379,7 @@ public final class TechPrecomputeService {
         var days = new ArrayList<LocalDate>();
         LocalDate d = from;
         while (!d.isAfter(to)) {
-            if (com.jujin.agent.data.TradingCalendar.isTradingDay(d, Market.CN)) {
+            if (com.jujin.agent.storage.TradingCalendar.isTradingDay(d, Market.CN)) {
                 days.add(d);
             }
             d = d.plusDays(1);

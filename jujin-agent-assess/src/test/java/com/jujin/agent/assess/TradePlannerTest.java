@@ -10,7 +10,7 @@ import com.jujin.agent.assess.node.TradePlanner;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-import com.jujin.agent.data.Market;
+import com.jujin.agent.storage.Market;
 import com.jujin.freeway.commons.json.JsonUtils;
 import com.jujin.freeway.flow.FlowContext;
 import org.junit.jupiter.api.Test;

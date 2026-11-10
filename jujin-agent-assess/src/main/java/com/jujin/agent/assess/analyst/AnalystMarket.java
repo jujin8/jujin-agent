@@ -2,22 +2,22 @@ package com.jujin.agent.assess.analyst;
 
 import com.jujin.agent.assess.core.AnalystRole;
 
-import com.jujin.agent.data.*;
+import com.jujin.agent.storage.*;
 import com.jujin.agent.assess.core.KEY;
 import com.jujin.agent.assess.store.DiagnosisMemory;
-import com.jujin.agent.data.port.PlaybookPort;
+import com.jujin.agent.storage.port.PlaybookPort;
 import com.jujin.agent.assess.llm.LlmClient;
 import com.jujin.agent.assess.core.MarketLabels;
-import com.jujin.agent.data.KLineBar;
-import com.jujin.agent.data.Market;
+import com.jujin.agent.storage.KLineBar;
+import com.jujin.agent.storage.Market;
 import com.jujin.agent.data.indicator.TechnicalSummary;
 import com.jujin.freeway.commons.json.JsonObject;
 import com.jujin.freeway.flow.FlowContext;
 import com.jujin.freeway.ioc.annotation.Inject;
 
 import java.util.List;
-import com.jujin.agent.data.StockIdentity;
-import com.jujin.agent.data.StockInfo;
+import com.jujin.agent.storage.StockIdentity;
+import com.jujin.agent.storage.StockInfo;
 
 public final class AnalystMarket extends AnalystBase {
 

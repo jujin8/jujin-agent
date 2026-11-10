@@ -1,8 +1,8 @@
 package com.jujin.agent.data.client;
 
-import com.jujin.agent.data.StockIdentity;
+import com.jujin.agent.storage.StockIdentity;
 
-import com.jujin.agent.data.Market;
+import com.jujin.agent.storage.Market;
 
 import com.jujin.freeway.ioc.annotation.Inject;
 import org.slf4j.Logger;
@@ -20,7 +20,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.regex.Matcher;
 
-import static com.jujin.agent.data.DataUtils.*;
+import static com.jujin.agent.storage.DataUtils.*;
 
 /**
  * Fetches US stock quotes — Sina Finance primary, Tencent fallback.

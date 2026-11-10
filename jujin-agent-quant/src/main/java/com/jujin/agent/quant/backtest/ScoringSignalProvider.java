@@ -14,10 +14,10 @@ import com.jujin.agent.quant.contract.TradingStrategy;
 import com.jujin.agent.quant.contract.DateContext;
 import com.jujin.agent.quant.backtest.trade.RiskManager;
 import com.jujin.agent.quant.contract.StrategyParams;
-import com.jujin.agent.data.Market;
-import com.jujin.agent.data.StockIdentity;
+import com.jujin.agent.storage.Market;
+import com.jujin.agent.storage.StockIdentity;
 import com.jujin.agent.data.index.StockInfoIndex;
-import com.jujin.agent.data.TradingCalendar;
+import com.jujin.agent.storage.TradingCalendar;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -32,11 +32,11 @@ import static java.util.Collections.unmodifiableMap;
 import com.jujin.agent.quant.contract.MarketSnapshot;
 import com.jujin.agent.quant.contract.Position;
 import com.jujin.agent.quant.contract.UniverseFilter;
-import com.jujin.agent.data.port.MetaRow;
-import com.jujin.agent.data.port.KlineReadPort;
-import com.jujin.agent.data.port.FactorStorePort;
-import com.jujin.agent.data.port.MarketSnapshotPort;
-import com.jujin.agent.data.port.FundamentalPort;
+import com.jujin.agent.storage.port.MetaRow;
+import com.jujin.agent.storage.port.KlineReadPort;
+import com.jujin.agent.storage.port.FactorStorePort;
+import com.jujin.agent.storage.port.MarketSnapshotPort;
+import com.jujin.agent.storage.port.FundamentalPort;
 
 /**
  * 评分驱动信号源 — 基于 {@link FactorEngine} 多因子模型生成选股信号。
@@ -119,7 +119,7 @@ public class ScoringSignalProvider implements SignalProvider {
      */
     private String dataFingerprint() {
         String sector = sectorHeatService == null ? "" : sectorHeatService.sectorSignature();
-        return dataFingerprint(com.jujin.agent.data.StoragePaths.data(), sector);
+        return dataFingerprint(com.jujin.agent.storage.StoragePaths.data(), sector);
     }
 
     /** 指纹计算本体（测试可见：dataDir 由调用方给，避免依赖全局 StoragePaths）。 */
@@ -139,11 +139,11 @@ public class ScoringSignalProvider implements SignalProvider {
 
     /** 计入指纹的公开库（顺序固定，保证同数据同指纹）。 */
     private static final java.util.List<String> DATA_DBS = java.util.List.of(
-        com.jujin.agent.data.StoragePaths.DB_QUOTE,       // bars + adj_factor + 指数行
-        com.jujin.agent.data.StoragePaths.DB_FACTOR,      // 预计算因子/技术指标
-        com.jujin.agent.data.StoragePaths.DB_FUNDAMENTAL, // 财报
-        com.jujin.agent.data.StoragePaths.DB_EVENT,       // 新闻/公告
-        com.jujin.agent.data.StoragePaths.DB_SNAPSHOT);   // 估值/两融/资金流/一致预期/板块
+        com.jujin.agent.storage.StoragePaths.DB_QUOTE,       // bars + adj_factor + 指数行
+        com.jujin.agent.storage.StoragePaths.DB_FACTOR,      // 预计算因子/技术指标
+        com.jujin.agent.storage.StoragePaths.DB_FUNDAMENTAL, // 财报
+        com.jujin.agent.storage.StoragePaths.DB_EVENT,       // 新闻/公告
+        com.jujin.agent.storage.StoragePaths.DB_SNAPSHOT);   // 估值/两融/资金流/一致预期/板块
 
     /** 单文件修改时间（毫秒），不存在返回 0。 */
     private static long fileMtime(java.nio.file.Path file) {

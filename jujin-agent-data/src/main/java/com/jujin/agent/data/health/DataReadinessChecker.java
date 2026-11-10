@@ -1,19 +1,19 @@
 package com.jujin.agent.data.health;
 
-import com.jujin.agent.data.db.SectorCache;
+import com.jujin.agent.storage.db.SectorCache;
 
-import com.jujin.agent.data.db.FundFlowCache;
+import com.jujin.agent.storage.db.FundFlowCache;
 
-import com.jujin.agent.data.db.NewsCache;
+import com.jujin.agent.storage.db.NewsCache;
 
-import com.jujin.agent.data.db.KlineStore;
+import com.jujin.agent.storage.db.KlineStore;
 
-import com.jujin.agent.data.db.FinDataStore;
+import com.jujin.agent.storage.db.FinDataStore;
 
 
-import com.jujin.agent.data.Market;
+import com.jujin.agent.storage.Market;
 import com.jujin.agent.data.index.StockInfoIndex;
-import com.jujin.agent.data.StoragePaths;
+import com.jujin.agent.storage.StoragePaths;
 import com.jujin.freeway.ioc.annotation.Inject;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -22,7 +22,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.LocalDate;
 import java.util.*;
-import com.jujin.agent.data.model.KlinePeriod;
+import com.jujin.agent.storage.model.KlinePeriod;
 
 /**
  * 数据就绪检查器 — 扫描全量 A 股，评估每只股票各因子的数据准备就绪状态。

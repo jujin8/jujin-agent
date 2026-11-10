@@ -2,7 +2,7 @@ package com.jujin.agent.assess;
 
 import com.jujin.agent.assess.core.AiguFactorSnapshot;
 
-import com.jujin.agent.data.KLineBar;
+import com.jujin.agent.storage.KLineBar;
 import com.jujin.agent.data.indicator.TechnicalSummary;
 import org.junit.jupiter.api.Test;
 

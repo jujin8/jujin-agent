@@ -1,7 +1,7 @@
 package com.jujin.agent.web.handler;
 
 import com.jujin.agent.data.account.AlertService;
-import com.jujin.agent.data.Market;
+import com.jujin.agent.storage.Market;
 import com.jujin.agent.data.account.WatchlistStore;
 import com.jujin.agent.web.support.ApiException;
 import com.jujin.agent.web.support.ApiSupport;

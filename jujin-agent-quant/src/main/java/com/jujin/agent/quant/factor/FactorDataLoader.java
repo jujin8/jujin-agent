@@ -1,8 +1,8 @@
 package com.jujin.agent.quant.factor;
 
-import com.jujin.agent.data.KLineBar;
-import com.jujin.agent.data.Market;
-import com.jujin.agent.data.StockIdentity;
+import com.jujin.agent.storage.KLineBar;
+import com.jujin.agent.storage.Market;
+import com.jujin.agent.storage.StockIdentity;
 import com.jujin.agent.data.service.FundamentalsRefreshService;
 
 import org.slf4j.Logger;
@@ -13,17 +13,17 @@ import java.util.*;
 
 import com.jujin.agent.quant.factor.FactorMath.WindowStats;
 import static com.jujin.agent.quant.factor.FactorMath.*;
-import com.jujin.agent.data.model.KlinePeriod;
-import com.jujin.agent.data.port.KlineReadPort;
-import com.jujin.agent.data.port.FactorPoint;
-import com.jujin.agent.data.port.MarginRecord;
-import com.jujin.agent.data.port.Snapshot;
-import com.jujin.agent.data.port.ValuationRecord;
-import com.jujin.agent.data.port.FundamentalPort;
-import com.jujin.agent.data.port.ValuationPort;
-import com.jujin.agent.data.port.MarginPort;
-import com.jujin.agent.data.port.ConsensusPort;
-import com.jujin.agent.data.port.AdjFactorPort;
+import com.jujin.agent.storage.model.KlinePeriod;
+import com.jujin.agent.storage.port.KlineReadPort;
+import com.jujin.agent.storage.port.FactorPoint;
+import com.jujin.agent.storage.port.MarginRecord;
+import com.jujin.agent.storage.port.Snapshot;
+import com.jujin.agent.storage.port.ValuationRecord;
+import com.jujin.agent.storage.port.FundamentalPort;
+import com.jujin.agent.storage.port.ValuationPort;
+import com.jujin.agent.storage.port.MarginPort;
+import com.jujin.agent.storage.port.ConsensusPort;
+import com.jujin.agent.storage.port.AdjFactorPort;
 
 /**
  * 因子取数层 — {@link FactorEngine} 需要的全部原始数据在这里取齐。

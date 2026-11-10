@@ -8,9 +8,9 @@ import com.jujin.agent.assess.core.NodeOutput;
 import com.jujin.agent.assess.store.AnalystCache;
 import com.jujin.agent.assess.store.DiagnosisMemory;
 import com.jujin.agent.assess.llm.LlmClient;
-import com.jujin.agent.data.Market;
-import com.jujin.agent.data.port.PlaybookPort;
-import com.jujin.agent.data.model.DataItem;
+import com.jujin.agent.storage.Market;
+import com.jujin.agent.storage.port.PlaybookPort;
+import com.jujin.agent.storage.model.DataItem;
 import com.jujin.agent.data.spi.DataSpec;
 import com.jujin.agent.data.store.DataSession;
 import com.jujin.agent.data.store.TopicDataResolver;
@@ -506,8 +506,8 @@ public abstract class AnalystBase implements Analyst {
      * 概念: 国企改革, 大消费, MSCI概念
      * </pre>
      */
-    protected static String anchor(com.jujin.agent.data.StockIdentity identity,
-                                   com.jujin.agent.data.StockInfo info) {
+    protected static String anchor(com.jujin.agent.storage.StockIdentity identity,
+                                   com.jujin.agent.storage.StockInfo info) {
         if (identity == null || identity.name() == null || identity.name().isBlank()) return "";
         var sb = new StringBuilder("分析对象: ")
             .append(identity.name()).append("(").append(identity.code()).append(")");

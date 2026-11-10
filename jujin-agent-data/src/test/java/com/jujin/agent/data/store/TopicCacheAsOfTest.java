@@ -1,9 +1,9 @@
 package com.jujin.agent.data.store;
 
-import com.jujin.agent.data.Market;
-import com.jujin.agent.data.model.DataCategory;
-import com.jujin.agent.data.model.DataItem;
-import com.jujin.agent.data.model.DataTopic;
+import com.jujin.agent.storage.Market;
+import com.jujin.agent.storage.model.DataCategory;
+import com.jujin.agent.storage.model.DataItem;
+import com.jujin.agent.storage.model.DataTopic;
 import com.jujin.agent.data.spi.DataSpec;
 import org.junit.jupiter.api.Test;
 

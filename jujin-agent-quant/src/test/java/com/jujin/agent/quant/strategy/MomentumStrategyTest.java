@@ -1,7 +1,7 @@
 package com.jujin.agent.quant.strategy;
 
 import com.jujin.agent.quant.backtest.*;
-import com.jujin.agent.data.Market;
+import com.jujin.agent.storage.Market;
 import com.jujin.agent.quant.contract.StockScore;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -273,13 +273,13 @@ class MomentumStrategyTest {
             @Override public java.util.OptionalDouble lastAvailablePrice(String c, Market m, LocalDate d, int look) {
                 return java.util.OptionalDouble.of(10.0);
             }
-            @Override public List<com.jujin.agent.data.KLineBar> historyBars(
+            @Override public List<com.jujin.agent.storage.KLineBar> historyBars(
                 String c, Market m, LocalDate from, LocalDate to) {
                 // 5 根日 K: 10.0 → 13.0 (5日 +30%)
-                var bars = new java.util.ArrayList<com.jujin.agent.data.KLineBar>();
+                var bars = new java.util.ArrayList<com.jujin.agent.storage.KLineBar>();
                 double p = 10.0;
                 for (int i = 0; i <= 5; i++) {
-                    bars.add(new com.jujin.agent.data.db.KlineStore.Bar(
+                    bars.add(new com.jujin.agent.storage.db.KlineStore.Bar(
                         DATE.minusDays(5 - i), java.math.BigDecimal.valueOf(p),
                         java.math.BigDecimal.valueOf(p), java.math.BigDecimal.valueOf(p),
                         java.math.BigDecimal.valueOf(p), 100_000, java.math.BigDecimal.ZERO));
@@ -312,12 +312,12 @@ class MomentumStrategyTest {
             @Override public java.util.OptionalDouble lastAvailablePrice(String c, Market m, LocalDate d, int look) {
                 return java.util.OptionalDouble.of(10.8);
             }
-            @Override public List<com.jujin.agent.data.KLineBar> historyBars(
+            @Override public List<com.jujin.agent.storage.KLineBar> historyBars(
                 String c, Market m, LocalDate from, LocalDate to) {
-                var bars = new java.util.ArrayList<com.jujin.agent.data.KLineBar>();
+                var bars = new java.util.ArrayList<com.jujin.agent.storage.KLineBar>();
                 double p = 10.0;
                 for (int i = 0; i <= 5; i++) {
-                    bars.add(new com.jujin.agent.data.db.KlineStore.Bar(
+                    bars.add(new com.jujin.agent.storage.db.KlineStore.Bar(
                         DATE.minusDays(5 - i), java.math.BigDecimal.valueOf(p),
                         java.math.BigDecimal.valueOf(p), java.math.BigDecimal.valueOf(p),
                         java.math.BigDecimal.valueOf(p), 100_000, java.math.BigDecimal.ZERO));

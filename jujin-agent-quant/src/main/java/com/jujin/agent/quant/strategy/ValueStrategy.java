@@ -3,7 +3,7 @@ package com.jujin.agent.quant.strategy;
 import com.jujin.agent.quant.backtest.*;
 import com.jujin.agent.quant.contract.StrategyParams.TradeParams;
 import com.jujin.agent.quant.contract.StrategyParams.TimingPolicy;
-import com.jujin.agent.data.*;
+import com.jujin.agent.storage.*;
 import java.time.LocalDate;
 import java.util.*;
 import com.jujin.agent.quant.contract.EntryMode;
@@ -14,9 +14,9 @@ import com.jujin.agent.quant.contract.StockScore;
 import com.jujin.agent.quant.contract.StrategyDef;
 import com.jujin.agent.quant.contract.StrategyParams;
 import com.jujin.agent.quant.contract.TradingStrategy;
-import com.jujin.agent.data.Market;
+import com.jujin.agent.storage.Market;
 import com.jujin.agent.data.service.SectorRSService;
-import com.jujin.agent.data.TradingCalendar;
+import com.jujin.agent.storage.TradingCalendar;
 
 public final class ValueStrategy implements TradingStrategy {
 

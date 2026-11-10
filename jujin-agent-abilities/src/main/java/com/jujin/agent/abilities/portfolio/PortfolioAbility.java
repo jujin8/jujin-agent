@@ -1,13 +1,13 @@
 package com.jujin.agent.abilities.portfolio;
 
 import com.jujin.agent.abilities.portfolio.PortfolioService;
-import com.jujin.agent.data.AccountContext;
-import com.jujin.agent.data.KLineBar;
-import com.jujin.agent.data.Market;
-import com.jujin.agent.data.StockIdentity;
+import com.jujin.agent.storage.AccountContext;
+import com.jujin.agent.storage.KLineBar;
+import com.jujin.agent.storage.Market;
+import com.jujin.agent.storage.StockIdentity;
 import com.jujin.agent.data.index.StockInfoIndex;
 import com.jujin.agent.data.client.TencentQuoteClient;
-import com.jujin.agent.data.db.KlineStore;
+import com.jujin.agent.storage.db.KlineStore;
 import com.jujin.agent.quant.risk.PortfolioRiskService;
 import com.jujin.agent.runtime.Tool;
 import com.jujin.agent.runtime.ToolRegistry;
@@ -76,11 +76,11 @@ public final class PortfolioAbility implements com.jujin.agent.runtime.Ability {
     /** 从能力上下文还原账户对象（runtime 只给 id/名，业务对象留在本层构造）。 */
     private static AccountContext accountOf(com.jujin.agent.runtime.AbilityContext ctx) {
         return new AccountContext(ctx.accountId(), ctx.accountName(), null,
-            com.jujin.agent.data.Market.valueOf(ctx.market()));
+            com.jujin.agent.storage.Market.valueOf(ctx.market()));
     }
 
-    private static com.jujin.agent.data.Market marketOf(com.jujin.agent.runtime.AbilityContext ctx) {
-        return com.jujin.agent.data.Market.valueOf(ctx.market());
+    private static com.jujin.agent.storage.Market marketOf(com.jujin.agent.runtime.AbilityContext ctx) {
+        return com.jujin.agent.storage.Market.valueOf(ctx.market());
     }
 
 public void registerInto(ToolRegistry reg, AccountContext account, Market market) {

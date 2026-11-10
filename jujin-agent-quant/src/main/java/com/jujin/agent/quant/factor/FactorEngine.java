@@ -1,7 +1,7 @@
 package com.jujin.agent.quant.factor;
 
-import com.jujin.agent.data.KLineBar;
-import com.jujin.agent.data.StockIdentity;
+import com.jujin.agent.storage.KLineBar;
+import com.jujin.agent.storage.StockIdentity;
 import com.jujin.agent.data.service.FundamentalsRefreshService;
 import com.jujin.freeway.ioc.annotation.Inject;
 
@@ -15,7 +15,7 @@ import java.util.*;
  * 客观因子引擎 — 从本地缓存一次性算出 {@link StockFactors}(各因子 0-100 强度)。
  *
  * <p><strong>预处理 Step 1（策略因子）</strong>：本类所有因子都是原始 K 线 + 基本面的纯数学变换，
- * 不依赖策略权重/截面排名/组合状态。计算结果写入 {@link com.jujin.agent.data.db.FactorStorePort}，
+ * 不依赖策略权重/截面排名/组合状态。计算结果写入 {@link com.jujin.agent.storage.db.FactorStorePort}，
  * 回测不重复计算。如需新增因子，请确保它只依赖已有入参（{@code bars, fundLines}）
  * 或现有 cache（newsCache/fundFlowCache 等），不要引入策略层概念。
  *
@@ -42,16 +42,16 @@ import java.util.*;
  * <p>Freeway 约定: 构造函数 {@code @Inject}, 全部经 IoC 装配, 不手动 new。
  */
 import static com.jujin.agent.quant.factor.FactorMath.*;
-import com.jujin.agent.data.port.KlineReadPort;
-import com.jujin.agent.data.port.FactorStorePort;
-import com.jujin.agent.data.port.MarginRecord;
-import com.jujin.agent.data.port.Snapshot;
-import com.jujin.agent.data.port.ValuationRecord;
-import com.jujin.agent.data.port.FundamentalPort;
-import com.jujin.agent.data.port.ValuationPort;
-import com.jujin.agent.data.port.MarginPort;
-import com.jujin.agent.data.port.ConsensusPort;
-import com.jujin.agent.data.port.AdjFactorPort;
+import com.jujin.agent.storage.port.KlineReadPort;
+import com.jujin.agent.storage.port.FactorStorePort;
+import com.jujin.agent.storage.port.MarginRecord;
+import com.jujin.agent.storage.port.Snapshot;
+import com.jujin.agent.storage.port.ValuationRecord;
+import com.jujin.agent.storage.port.FundamentalPort;
+import com.jujin.agent.storage.port.ValuationPort;
+import com.jujin.agent.storage.port.MarginPort;
+import com.jujin.agent.storage.port.ConsensusPort;
+import com.jujin.agent.storage.port.AdjFactorPort;
 
 public final class FactorEngine {
 

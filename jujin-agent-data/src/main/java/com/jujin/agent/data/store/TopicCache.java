@@ -1,9 +1,9 @@
 package com.jujin.agent.data.store;
 
-import com.jujin.agent.data.Freshness;
+import com.jujin.agent.storage.Freshness;
 
-import com.jujin.agent.data.model.DataItem;
-import com.jujin.agent.data.model.DataTopic;
+import com.jujin.agent.storage.model.DataItem;
+import com.jujin.agent.storage.model.DataTopic;
 import com.jujin.agent.data.spi.DataSpec;
 
 import java.time.Duration;

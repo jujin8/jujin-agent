@@ -1,10 +1,10 @@
 package com.jujin.agent.quant.factor;
 
-import com.jujin.agent.data.KLineBar;
+import com.jujin.agent.storage.KLineBar;
 import java.time.LocalDate;
 import java.util.*;
 import java.util.stream.Collectors;
-import com.jujin.agent.data.port.KlineReadPort;
+import com.jujin.agent.storage.port.KlineReadPort;
 
 /**
  * 因子计算的纯函数库 —— 从 {@link FactorEngine} 抽出的静态方法。

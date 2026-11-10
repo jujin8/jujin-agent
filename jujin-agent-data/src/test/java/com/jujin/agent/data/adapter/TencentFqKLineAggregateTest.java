@@ -1,6 +1,6 @@
 package com.jujin.agent.data.adapter;
 
-import com.jujin.agent.data.db.KlineStore;
+import com.jujin.agent.storage.db.KlineStore;
 import org.junit.jupiter.api.Test;
 
 import java.math.BigDecimal;

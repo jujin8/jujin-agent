@@ -1,8 +1,8 @@
 package com.jujin.agent.abilities.market;
 
-import com.jujin.agent.data.AccountContext;
+import com.jujin.agent.storage.AccountContext;
 import com.jujin.agent.data.client.NewsClient;
-import com.jujin.agent.data.StockIdentity;
+import com.jujin.agent.storage.StockIdentity;
 import com.jujin.agent.data.index.StockInfoIndex;
 import com.jujin.agent.data.client.TencentQuoteClient;
 import com.jujin.agent.data.account.WatchlistStore;
@@ -67,14 +67,14 @@ public final class MarketAbility implements com.jujin.agent.runtime.Ability {
     /** 从能力上下文还原账户对象（runtime 只给 id/名，业务对象留在本层构造）。 */
     private static AccountContext accountOf(com.jujin.agent.runtime.AbilityContext ctx) {
         return new AccountContext(ctx.accountId(), ctx.accountName(), null,
-            com.jujin.agent.data.Market.valueOf(ctx.market()));
+            com.jujin.agent.storage.Market.valueOf(ctx.market()));
     }
 
-    private static com.jujin.agent.data.Market marketOf(com.jujin.agent.runtime.AbilityContext ctx) {
-        return com.jujin.agent.data.Market.valueOf(ctx.market());
+    private static com.jujin.agent.storage.Market marketOf(com.jujin.agent.runtime.AbilityContext ctx) {
+        return com.jujin.agent.storage.Market.valueOf(ctx.market());
     }
 
-public ToolRegistry registryFor(AccountContext account, com.jujin.agent.data.Market market) {
+public ToolRegistry registryFor(AccountContext account, com.jujin.agent.storage.Market market) {
         var m = market == null ? account.defaultMarket() : market;
         var reg = new ToolRegistry();
         reg.register(getQuote(m));
@@ -88,7 +88,7 @@ public ToolRegistry registryFor(AccountContext account, com.jujin.agent.data.Mar
 
     // ── 行情 ────────────────────────────────────────────────
 
-    Tool getQuote(com.jujin.agent.data.Market market) {
+    Tool getQuote(com.jujin.agent.storage.Market market) {
         return new Tool() {
             @Override public String name() { return "get_quote"; }
             @Override public String description() {
@@ -120,7 +120,7 @@ public ToolRegistry registryFor(AccountContext account, com.jujin.agent.data.Mar
 
     // ── 新闻 ────────────────────────────────────────────────
 
-    Tool searchNews(com.jujin.agent.data.Market market) {
+    Tool searchNews(com.jujin.agent.storage.Market market) {
         return new Tool() {
             @Override public String name() { return "search_news"; }
             @Override public String description() {
@@ -147,7 +147,7 @@ public ToolRegistry registryFor(AccountContext account, com.jujin.agent.data.Mar
 
     // ── 股票检索 ─────────────────────────────────────────────
 
-    Tool searchStock(com.jujin.agent.data.Market market) {
+    Tool searchStock(com.jujin.agent.storage.Market market) {
         return new Tool() {
             @Override public String name() { return "search_stock"; }
             @Override public String description() {
@@ -176,7 +176,7 @@ public ToolRegistry registryFor(AccountContext account, com.jujin.agent.data.Mar
 
     // ── 自选（写操作，作用于当前账户分区）────────────────────
 
-    Tool listWatchlist(AccountContext account, com.jujin.agent.data.Market market) {
+    Tool listWatchlist(AccountContext account, com.jujin.agent.storage.Market market) {
         return new Tool() {
             @Override public String name() { return "list_watchlist"; }
             @Override public String description() {
@@ -194,7 +194,7 @@ public ToolRegistry registryFor(AccountContext account, com.jujin.agent.data.Mar
         };
     }
 
-    Tool addToWatchlist(AccountContext account, com.jujin.agent.data.Market market) {
+    Tool addToWatchlist(AccountContext account, com.jujin.agent.storage.Market market) {
         return new Tool() {
             @Override public String name() { return "add_to_watchlist"; }
             @Override public String description() {
@@ -218,7 +218,7 @@ public ToolRegistry registryFor(AccountContext account, com.jujin.agent.data.Mar
         };
     }
 
-    Tool removeFromWatchlist(AccountContext account, com.jujin.agent.data.Market market) {
+    Tool removeFromWatchlist(AccountContext account, com.jujin.agent.storage.Market market) {
         return new Tool() {
             @Override public String name() { return "remove_from_watchlist"; }
             @Override public String description() {

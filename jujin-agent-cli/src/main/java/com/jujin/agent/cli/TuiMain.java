@@ -58,7 +58,7 @@ public final class TuiMain {
 
     public static void main(String[] args) throws Exception {
         String base = CliConfig.DEFAULT_BASE.replace("/api", "");
-        // 与 com.jujin.agent.data.AccountContext.LOCAL_ID 一致：cli 只依赖 freeway-commons，
+        // 与 com.jujin.agent.storage.AccountContext.LOCAL_ID 一致：cli 只依赖 freeway-commons，
         // 不依赖 data，故此处只能是字面量。
         String account = "local";
         for (int i = 0; i < args.length; i++) {

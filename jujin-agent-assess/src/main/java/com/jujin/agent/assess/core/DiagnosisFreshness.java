@@ -1,10 +1,10 @@
 package com.jujin.agent.assess.core;
 
-import com.jujin.agent.data.Market;
-import com.jujin.agent.data.port.AnnouncementPort;
-import com.jujin.agent.data.port.KlineReadPort;
-import com.jujin.agent.data.port.NewsPort;
-import com.jujin.agent.data.port.SectorPort;
+import com.jujin.agent.storage.Market;
+import com.jujin.agent.storage.port.AnnouncementPort;
+import com.jujin.agent.storage.port.KlineReadPort;
+import com.jujin.agent.storage.port.NewsPort;
+import com.jujin.agent.storage.port.SectorPort;
 import com.jujin.freeway.ioc.annotation.Inject;
 
 import java.nio.charset.StandardCharsets;
@@ -12,7 +12,7 @@ import java.security.MessageDigest;
 import java.time.LocalDate;
 import java.util.HexFormat;
 import java.util.Optional;
-import com.jujin.agent.data.model.KlinePeriod;
+import com.jujin.agent.storage.model.KlinePeriod;
 
 /**
  * Computes a change fingerprint for diagnosis caching.

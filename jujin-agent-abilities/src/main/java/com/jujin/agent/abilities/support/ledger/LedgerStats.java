@@ -1,6 +1,6 @@
 package com.jujin.agent.abilities.support.ledger;
 
-import com.jujin.agent.data.db.AttributionStore;
+import com.jujin.agent.storage.db.AttributionStore;
 import com.jujin.freeway.ioc.annotation.Inject;
 
 import java.util.ArrayList;
@@ -213,7 +213,7 @@ public final class LedgerStats {
      */
     static int expectation(String decision) {
         // 单一实现：方向词汇（含 OVERWEIGHT/UNDERWEIGHT）只在这里定义一次
-        return com.jujin.agent.data.port.DecisionDirection.of(decision);
+        return com.jujin.agent.storage.port.DecisionDirection.of(decision);
     }
 
     /** 便捷：给 handler 用的 Map 视图。 */

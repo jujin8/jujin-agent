@@ -2,8 +2,8 @@ package com.jujin.agent.abilities.diagnosis;
 
 import com.jujin.agent.assess.graph.AnalyseGraph;
 import com.jujin.agent.assess.core.DiagnosisResult;
-import com.jujin.agent.data.AccountContext;
-import com.jujin.agent.data.Market;
+import com.jujin.agent.storage.AccountContext;
+import com.jujin.agent.storage.Market;
 import com.jujin.agent.runtime.ToolRegistry;
 import com.jujin.agent.runtime.ToolSpec;
 import org.junit.jupiter.api.Test;

@@ -2,7 +2,7 @@ package com.jujin.agent.web.handler;
 
 import com.jujin.agent.assess.profile.PmProfile;
 import com.jujin.agent.data.account.AccountStore;
-import com.jujin.agent.data.port.DecisionHistoryPort.DecisionRecord;
+import com.jujin.agent.storage.port.DecisionHistoryPort.DecisionRecord;
 import com.jujin.freeway.http.HttpContext;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -57,7 +57,7 @@ class PmRoutesTest {
     }
 
     private static String render(List<DecisionRecord> records, @TempDir Path dir) throws Exception {
-        var stub = (com.jujin.agent.data.port.DecisionHistoryPort)
+        var stub = (com.jujin.agent.storage.port.DecisionHistoryPort)
             (accountId, style, source, limit) -> records;
         var handler = new PmHandlers.Dossier(new PmProfile(stub), new AccountStore(dir));
         var ctx = new FakeCtx();
@@ -99,7 +99,7 @@ class PmRoutesTest {
     /** 不认识的风格退回默认档，而不是报错或空档案。 */
     @Test
     void unknownStyleFallsBackToDefault(@TempDir Path dir) throws Exception {
-        var stub = (com.jujin.agent.data.port.DecisionHistoryPort)
+        var stub = (com.jujin.agent.storage.port.DecisionHistoryPort)
             (accountId, style, source, limit) -> List.of();
         var handler = new PmHandlers.Dossier(new PmProfile(stub), new AccountStore(dir));
         var ctx = new FakeCtx();

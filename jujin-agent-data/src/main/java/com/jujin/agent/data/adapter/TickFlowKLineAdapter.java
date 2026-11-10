@@ -1,12 +1,12 @@
 package com.jujin.agent.data.adapter;
 
-import com.jujin.agent.data.DataUtils;
-import com.jujin.agent.data.Market;
+import com.jujin.agent.storage.DataUtils;
+import com.jujin.agent.storage.Market;
 import com.jujin.agent.data.client.TickFlowClient;
-import com.jujin.agent.data.db.KlineStore;
-import com.jujin.agent.data.model.DataCategory;
-import com.jujin.agent.data.model.DataItem;
-import com.jujin.agent.data.model.DataTopic;
+import com.jujin.agent.storage.db.KlineStore;
+import com.jujin.agent.storage.model.DataCategory;
+import com.jujin.agent.storage.model.DataItem;
+import com.jujin.agent.storage.model.DataTopic;
 import com.jujin.agent.data.spi.SourceAdapter;
 import com.jujin.freeway.ioc.annotation.Inject;
 
@@ -14,7 +14,7 @@ import com.jujin.freeway.ioc.annotation.Inject;
 import java.time.Instant;
 import java.util.List;
 import java.util.Set;
-import com.jujin.agent.data.model.KlinePeriod;
+import com.jujin.agent.storage.model.KlinePeriod;
 
 /**
  * Fetches daily/weekly/monthly K-line from TickFlow API (free tier).

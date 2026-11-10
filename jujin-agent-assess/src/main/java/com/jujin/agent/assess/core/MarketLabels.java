@@ -1,6 +1,6 @@
 package com.jujin.agent.assess.core;
 
-import com.jujin.agent.data.Market;
+import com.jujin.agent.storage.Market;
 
 /**
  * Shared prompt helpers used across multiple nodes.

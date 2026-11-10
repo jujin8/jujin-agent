@@ -1,7 +1,7 @@
 package com.jujin.agent.assess;
 
 import com.jujin.agent.assess.analyst.AnalystBase;
-import com.jujin.agent.data.model.DataItem;
+import com.jujin.agent.storage.model.DataItem;
 import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
@@ -18,7 +18,7 @@ import static org.junit.jupiter.api.Assertions.*;
 class InputBudgetTest {
 
     private static DataItem item(String src, int cred, String content) {
-        return new DataItem(com.jujin.agent.data.model.DataCategory.NEWS, "news", src, cred,
+        return new DataItem(com.jujin.agent.storage.model.DataCategory.NEWS, "news", src, cred,
             java.time.Instant.parse("2024-06-03T00:00:00Z"), null, content);
     }
 

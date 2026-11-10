@@ -1,6 +1,6 @@
 package com.jujin.agent.quant.factor;
 
-import com.jujin.agent.data.KLineBar;
+import com.jujin.agent.storage.KLineBar;
 
 import java.util.List;
 

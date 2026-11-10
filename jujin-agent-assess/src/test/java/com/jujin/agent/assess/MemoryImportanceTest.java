@@ -94,7 +94,7 @@ class MemoryImportanceTest {
     /** 旧文件没有 importance/expiresAt → 按待验证默认，且**不会永久占用**。 */
     @Test
     void legacyEntryLoadsWithDefaults(@TempDir Path homeDir) throws Exception {
-        Path dir = homeDir.resolve(com.jujin.agent.data.StoragePaths.STORE_DIAGNOSIS_MEMORY);
+        Path dir = homeDir.resolve(com.jujin.agent.storage.StoragePaths.STORE_DIAGNOSIS_MEMORY);
         Files.createDirectories(dir);
         Files.writeString(dir.resolve("600519_value.json"), """
             {"v":1,"ticker":"600519","investStyle":"value","market":"CN",
@@ -119,7 +119,7 @@ class MemoryImportanceTest {
     void expiredEntryIsNotInjected(@TempDir Path homeDir) throws Exception {
         var mem = new DiagnosisMemory(homeDir, 50);
         // 直接写一条已过期的条目
-        Path dir = homeDir.resolve(com.jujin.agent.data.StoragePaths.STORE_DIAGNOSIS_MEMORY);
+        Path dir = homeDir.resolve(com.jujin.agent.storage.StoragePaths.STORE_DIAGNOSIS_MEMORY);
         Files.createDirectories(dir);
         Files.writeString(dir.resolve("600519_value.json"), """
             {"v":1,"ticker":"600519","investStyle":"value","market":"CN",

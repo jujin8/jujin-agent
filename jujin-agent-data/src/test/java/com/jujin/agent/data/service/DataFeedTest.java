@@ -1,11 +1,11 @@
 package com.jujin.agent.data.service;
 
-import com.jujin.agent.data.Market;
+import com.jujin.agent.storage.Market;
 
 import com.jujin.agent.data.service.DataFeed;
 
-import com.jujin.agent.data.model.DataItem;
-import com.jujin.agent.data.model.DataTopic;
+import com.jujin.agent.storage.model.DataItem;
+import com.jujin.agent.storage.model.DataTopic;
 import com.jujin.agent.data.spi.SourceAdapter;
 import org.junit.jupiter.api.Test;
 
@@ -21,7 +21,7 @@ class DataFeedTest {
     private static final String CODE = "600519";
 
     private static DataItem item(String source, String content, int cred) {
-        return new DataItem(com.jujin.agent.data.model.DataCategory.MARKET,
+        return new DataItem(com.jujin.agent.storage.model.DataCategory.MARKET,
             "quote", source, cred, Instant.now(), CODE, content);
     }
 

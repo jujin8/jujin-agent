@@ -1,6 +1,6 @@
 package com.jujin.agent.data.web;
 
-import com.jujin.agent.data.StoragePaths;
+import com.jujin.agent.storage.StoragePaths;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 

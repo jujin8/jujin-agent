@@ -11,7 +11,7 @@ import com.jujin.agent.assess.store.DiagnosisStore;
 import static com.jujin.agent.web.support.ApiSupport.badRequest;
 
 import com.jujin.agent.assess.analyst.*;
-import com.jujin.agent.data.*;
+import com.jujin.agent.storage.*;
 import com.jujin.agent.scheduler.ScheduleManager;
 import com.jujin.agent.web.support.ApiSupport;
 import com.jujin.agent.web.support.SseBroadcaster;
@@ -70,9 +70,9 @@ public final class SystemHandlers {
 
     public static final class FullHealth implements RouteHandler {
         private final DiagnosisStore store;
-        private final com.jujin.agent.data.db.NewsCache newsCache;
+        private final com.jujin.agent.storage.db.NewsCache newsCache;
         public FullHealth(@Inject DiagnosisStore store,
-                          @Inject com.jujin.agent.data.db.NewsCache newsCache) {
+                          @Inject com.jujin.agent.storage.db.NewsCache newsCache) {
             this.store = store; this.newsCache = newsCache;
         }
         @Override public void handle(HttpContext ctx) throws Exception {
@@ -241,10 +241,10 @@ public final class SystemHandlers {
      */
     public static final class SchedulesHandler implements RouteHandler {
         private final com.jujin.agent.scheduler.ScheduleService service;
-        private final com.jujin.agent.data.db.ScheduleStore store;
+        private final com.jujin.agent.storage.db.ScheduleStore store;
         private final com.jujin.agent.data.account.AccountStore accounts;
         public SchedulesHandler(@Inject com.jujin.agent.scheduler.ScheduleService service,
-                                @Inject com.jujin.agent.data.db.ScheduleStore store,
+                                @Inject com.jujin.agent.storage.db.ScheduleStore store,
                                 @Inject com.jujin.agent.data.account.AccountStore accounts) {
             this.service = service; this.store = store; this.accounts = accounts;
         }
@@ -282,9 +282,9 @@ public final class SystemHandlers {
 
     /** 运行历史 —— `GET /api/schedules/{id}/runs`。 */
     public static final class ScheduleRunsHandler implements RouteHandler {
-        private final com.jujin.agent.data.db.ScheduleStore store;
+        private final com.jujin.agent.storage.db.ScheduleStore store;
         private final com.jujin.agent.data.account.AccountStore accounts;
-        public ScheduleRunsHandler(@Inject com.jujin.agent.data.db.ScheduleStore store,
+        public ScheduleRunsHandler(@Inject com.jujin.agent.storage.db.ScheduleStore store,
                                    @Inject com.jujin.agent.data.account.AccountStore accounts) {
             this.store = store; this.accounts = accounts;
         }

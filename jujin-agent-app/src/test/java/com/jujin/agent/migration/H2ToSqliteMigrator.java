@@ -1,7 +1,7 @@
 package com.jujin.agent.migration;
 
-import com.jujin.agent.data.StoragePaths;
-import com.jujin.agent.data.db.MarketDailyStore;
+import com.jujin.agent.storage.StoragePaths;
+import com.jujin.agent.storage.db.MarketDailyStore;
 import com.jujin.freeway.db.Database;
 import com.jujin.freeway.db.PoolConfig;
 
@@ -369,7 +369,7 @@ public final class H2ToSqliteMigrator {
             case "precomputed_factors", "tech_indicators" ->
                 createTables(dst, "db/schema/factor/V300__init.sql");
             case "fin_data" -> createTables(dst, "db/schema/fundamental/V200__init.sql");
-            case "app_meta" -> com.jujin.agent.data.StoreFormat.ensureMetaTable(dst);
+            case "app_meta" -> com.jujin.agent.storage.StoreFormat.ensureMetaTable(dst);
             default -> { }
         }
     }

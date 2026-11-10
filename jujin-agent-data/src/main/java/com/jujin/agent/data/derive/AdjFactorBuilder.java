@@ -1,10 +1,10 @@
 package com.jujin.agent.data.derive;
 
-import com.jujin.agent.data.KLineBar;
+import com.jujin.agent.storage.KLineBar;
 
-import com.jujin.agent.data.model.DividendRecord;
+import com.jujin.agent.storage.model.DividendRecord;
 
-import com.jujin.agent.data.db.AdjFactorStore;
+import com.jujin.agent.storage.db.AdjFactorStore;
 import com.jujin.freeway.commons.json.JsonObject;
 import com.jujin.freeway.commons.json.JsonUtils;
 
@@ -14,7 +14,7 @@ import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import com.jujin.agent.data.port.FactorPoint;
+import com.jujin.agent.storage.port.FactorPoint;
 
 /**
  * 复权因子合并推导 — 东财分红记录（事件全集）× 新浪 qfq 因子点（事件幅度）。

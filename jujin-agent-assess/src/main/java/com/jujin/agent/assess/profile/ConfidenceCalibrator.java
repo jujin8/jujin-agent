@@ -1,6 +1,6 @@
 package com.jujin.agent.assess.profile;
 
-import com.jujin.agent.data.port.DecisionHistoryPort.DecisionRecord;
+import com.jujin.agent.storage.port.DecisionHistoryPort.DecisionRecord;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -196,12 +196,12 @@ public final class ConfidenceCalibrator {
     }
 
     private static boolean hit(DecisionRecord d) {
-        return com.jujin.agent.data.port.DecisionDirection.hit(d.decision(), d.retAtHorizon());
+        return com.jujin.agent.storage.port.DecisionDirection.hit(d.decision(), d.retAtHorizon());
     }
 
-    /** 方向判定只有一份实现（见 {@link com.jujin.agent.data.port.DecisionDirection}）。 */
+    /** 方向判定只有一份实现（见 {@link com.jujin.agent.storage.port.DecisionDirection}）。 */
     static int direction(String decision) {
-        return com.jujin.agent.data.port.DecisionDirection.of(decision);
+        return com.jujin.agent.storage.port.DecisionDirection.of(decision);
     }
 
     /** 人话总结：说清"能不能校准、校准在纠什么"。 */

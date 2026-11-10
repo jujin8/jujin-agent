@@ -1,7 +1,7 @@
 package com.jujin.agent.quant.backtest;
 
 import com.jujin.agent.quant.backtest.trade.*;
-import com.jujin.agent.data.Market;
+import com.jujin.agent.storage.Market;
 import com.jujin.agent.quant.contract.StockScore;
 import com.jujin.agent.quant.contract.StrategyDef;
 import org.junit.jupiter.api.Test;

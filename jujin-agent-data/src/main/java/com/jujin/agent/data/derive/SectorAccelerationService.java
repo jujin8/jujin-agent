@@ -1,8 +1,8 @@
 package com.jujin.agent.data.derive;
 
-import com.jujin.agent.data.db.SectorCache;
-import com.jujin.agent.data.db.SectorCache.SectorDay;
-import com.jujin.agent.data.db.SectorCache.HeatScore;
+import com.jujin.agent.storage.db.SectorCache;
+import com.jujin.agent.storage.db.SectorCache.SectorDay;
+import com.jujin.agent.storage.db.SectorCache.HeatScore;
 import com.jujin.freeway.ioc.annotation.Inject;
 
 import java.time.LocalDate;

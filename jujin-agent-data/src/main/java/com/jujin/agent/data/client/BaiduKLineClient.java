@@ -1,8 +1,8 @@
 package com.jujin.agent.data.client;
 
-import com.jujin.agent.data.DataUtils;
+import com.jujin.agent.storage.DataUtils;
 
-import com.jujin.agent.data.KLineBar;
+import com.jujin.agent.storage.KLineBar;
 
 import com.jujin.freeway.commons.json.JsonObject;
 import com.jujin.freeway.commons.json.JsonUtils;

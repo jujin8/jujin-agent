@@ -18,6 +18,8 @@
         <!-- Internal modules -->
         <dependency><groupId>com.jujin8.freeway</groupId><artifactId>jujin-agent-data</artifactId>
             <version>${project.version}</version></dependency>
+        <dependency><groupId>com.jujin8.freeway</groupId><artifactId>jujin-agent-storage</artifactId>
+            <version>${project.version}</version></dependency>
         <dependency><groupId>com.jujin8.freeway</groupId><artifactId>jujin-agent-quant</artifactId>
             <version>${project.version}</version></dependency>
         <dependency><groupId>com.jujin8.freeway</groupId><artifactId>jujin-agent-abilities</artifactId>

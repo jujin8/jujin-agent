@@ -2,11 +2,11 @@ package com.jujin.agent.data.adapter;
 
 import com.jujin.agent.data.client.DabanClient;
 import com.jujin.agent.data.client.HotStocksClient;
-import com.jujin.agent.data.Market;
-import com.jujin.agent.data.db.LimitUpCache;
-import com.jujin.agent.data.model.DataCategory;
-import com.jujin.agent.data.model.DataItem;
-import com.jujin.agent.data.model.DataTopic;
+import com.jujin.agent.storage.Market;
+import com.jujin.agent.storage.db.LimitUpCache;
+import com.jujin.agent.storage.model.DataCategory;
+import com.jujin.agent.storage.model.DataItem;
+import com.jujin.agent.storage.model.DataTopic;
 import com.jujin.agent.data.spi.SourceAdapter;
 import com.jujin.freeway.ioc.annotation.Inject;
 import org.slf4j.Logger;

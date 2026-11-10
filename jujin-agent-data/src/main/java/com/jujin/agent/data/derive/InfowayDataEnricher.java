@@ -1,12 +1,12 @@
 package com.jujin.agent.data.derive;
 
-import com.jujin.agent.data.StockIdentity;
+import com.jujin.agent.storage.StockIdentity;
 
-import com.jujin.agent.data.Market;
+import com.jujin.agent.storage.Market;
 
 import com.jujin.agent.data.client.InfowayClient;
 
-import com.jujin.agent.data.db.FinDataStore;
+import com.jujin.agent.storage.db.FinDataStore;
 import com.jujin.freeway.ioc.RuntimeHook;
 import com.jujin.freeway.ioc.annotation.Inject;
 

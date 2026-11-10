@@ -1,6 +1,6 @@
 package com.jujin.agent.data.client;
 
-import com.jujin.agent.data.model.DividendRecord;
+import com.jujin.agent.storage.model.DividendRecord;
 
 import com.jujin.freeway.commons.json.JsonArray;
 import com.jujin.freeway.commons.json.JsonObject;

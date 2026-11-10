@@ -2,8 +2,8 @@ package com.jujin.agent.harness.loop;
 
 import com.jujin.agent.runtime.LlmStreamParser;
 
-import com.jujin.agent.data.AccountContext;
-import com.jujin.agent.data.Market;
+import com.jujin.agent.storage.AccountContext;
+import com.jujin.agent.storage.Market;
 import com.jujin.agent.harness.ability.AbilityCatalog;
 import com.jujin.agent.runtime.AbilityContext;
 import com.jujin.agent.runtime.AgentLoop;

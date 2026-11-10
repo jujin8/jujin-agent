@@ -1,6 +1,6 @@
 package com.jujin.agent.assess.core;
 
-import com.jujin.agent.data.Market;
+import com.jujin.agent.storage.Market;
 
 /**
  * 艾古策略级量化因子源（SPI）— 供观察员等 LLM 节点消费回测域

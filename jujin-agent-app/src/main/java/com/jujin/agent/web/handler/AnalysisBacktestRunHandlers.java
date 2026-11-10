@@ -3,7 +3,7 @@ package com.jujin.agent.web.handler;
 import com.jujin.agent.analysis.StrategyHealthService;
 import com.jujin.agent.analysis.event.BacktestEventBridge;
 import com.jujin.agent.data.service.SectorRSService;
-import com.jujin.agent.data.StoragePaths;
+import com.jujin.agent.storage.StoragePaths;
 import com.jujin.agent.quant.score.BatchScoringService;
 import com.jujin.agent.quant.factor.SectorHeatService;
 import com.jujin.agent.quant.backtest.TimingGate;

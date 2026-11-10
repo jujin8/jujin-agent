@@ -1,6 +1,6 @@
 package com.jujin.agent.data.client;
 
-import com.jujin.agent.data.DataUtils;
+import com.jujin.agent.storage.DataUtils;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;

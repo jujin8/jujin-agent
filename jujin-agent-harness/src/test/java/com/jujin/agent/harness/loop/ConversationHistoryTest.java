@@ -1,6 +1,6 @@
 package com.jujin.agent.harness.loop;
 
-import com.jujin.agent.data.AccountContext;
+import com.jujin.agent.storage.AccountContext;
 import com.jujin.agent.data.session.SessionRecorder;
 import com.jujin.agent.data.session.SessionStore;
 import com.jujin.agent.harness.loop.AgentTurn;
@@ -174,8 +174,8 @@ class ConversationHistoryTest {
             List.of(demoAbility())), model);
 
         runner(store, true, 24_000).run(ACC, "s9",
-            turn.body(com.jujin.agent.data.AccountContext.local(),
-                com.jujin.agent.data.Market.CN, "那它呢"), null);
+            turn.body(com.jujin.agent.storage.AccountContext.local(),
+                com.jujin.agent.storage.Market.CN, "那它呢"), null);
 
         var texts = seenByModel.stream().map(AgentMessage::text).toList();
         assertEquals(List.of("茅台最近怎么样", "营收稳", "那它呢"), texts,

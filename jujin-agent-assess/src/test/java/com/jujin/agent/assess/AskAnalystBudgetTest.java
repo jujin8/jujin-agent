@@ -4,8 +4,8 @@ import com.jujin.agent.assess.core.KEY;
 
 import com.jujin.agent.assess.analyst.Analyst;
 import com.jujin.agent.assess.manager.ResearchManager;
-import com.jujin.agent.data.Market;
-import com.jujin.agent.data.db.AttributionStore;
+import com.jujin.agent.storage.Market;
+import com.jujin.agent.storage.db.AttributionStore;
 import com.jujin.freeway.commons.json.JsonObject;
 import com.jujin.freeway.commons.json.JsonUtils;
 import com.jujin.freeway.flow.FlowContext;

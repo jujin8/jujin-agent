@@ -17,8 +17,9 @@ import com.jujin.agent.data.gateway.MarketDataGatewayImpl;
 import com.jujin.agent.data.client.HttpGateway;
 
 
-import com.jujin.agent.data.db.AdjFactorStore;
-import com.jujin.agent.data.db.KlineStore;
+import com.jujin.agent.storage.Market;
+import com.jujin.agent.storage.db.AdjFactorStore;
+import com.jujin.agent.storage.db.KlineStore;
 import com.jujin.agent.data.spi.SourceAdapter;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;

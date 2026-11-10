@@ -1,28 +1,28 @@
 package com.jujin.agent.data.index;
 
-import com.jujin.agent.data.AtomicFile;
+import com.jujin.agent.storage.AtomicFile;
 
-import com.jujin.agent.data.DataUtils;
+import com.jujin.agent.storage.DataUtils;
 
 import com.jujin.agent.data.client.IndexCatalog;
 
-import com.jujin.agent.data.StoreFormat;
+import com.jujin.agent.storage.StoreFormat;
 
 import com.jujin.agent.data.client.TickerResolver;
 
-import com.jujin.agent.data.StoragePaths;
+import com.jujin.agent.storage.StoragePaths;
 
-import com.jujin.agent.data.StockInfo;
+import com.jujin.agent.storage.StockInfo;
 
-import com.jujin.agent.data.StockIdentity;
+import com.jujin.agent.storage.StockIdentity;
 
 import com.jujin.agent.data.client.HttpGateway;
 
-import com.jujin.agent.data.Board;
+import com.jujin.agent.storage.Board;
 
-import com.jujin.agent.data.Exchange;
+import com.jujin.agent.storage.Exchange;
 
-import com.jujin.agent.data.Market;
+import com.jujin.agent.storage.Market;
 
 import com.jujin.freeway.commons.json.JsonArray;
 import com.jujin.freeway.commons.json.JsonObject;

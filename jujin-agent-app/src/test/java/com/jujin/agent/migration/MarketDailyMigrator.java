@@ -1,13 +1,13 @@
 package com.jujin.agent.migration;
 
-import com.jujin.agent.data.KLineBar;
-import com.jujin.agent.data.Market;
-import com.jujin.agent.data.StoragePaths;
-import com.jujin.agent.data.db.AdjFactorStore;
-import com.jujin.agent.data.db.KlineStore;
-import com.jujin.agent.data.db.MarketDailyStore;
-import com.jujin.agent.data.port.SnapshotRow;
-import com.jujin.agent.data.db.PrecomputedFactorStore;
+import com.jujin.agent.storage.KLineBar;
+import com.jujin.agent.storage.Market;
+import com.jujin.agent.storage.StoragePaths;
+import com.jujin.agent.storage.db.AdjFactorStore;
+import com.jujin.agent.storage.db.KlineStore;
+import com.jujin.agent.storage.db.MarketDailyStore;
+import com.jujin.agent.storage.port.SnapshotRow;
+import com.jujin.agent.storage.db.PrecomputedFactorStore;
 import com.jujin.freeway.db.Database;
 import com.jujin.freeway.db.PoolConfig;
 import org.slf4j.Logger;
@@ -21,8 +21,8 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import com.jujin.agent.data.model.KlinePeriod;
-import com.jujin.agent.data.port.MarketContextRow;
+import com.jujin.agent.storage.model.KlinePeriod;
+import com.jujin.agent.storage.port.MarketContextRow;
 
 /**
  * 一次性迁移工具：把预计算库的 {@code stock_daily_meta} + K 线文件 → market 库的

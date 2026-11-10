@@ -5,7 +5,7 @@ import java.time.Instant;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
-import com.jujin.agent.data.port.Snapshot;
+import com.jujin.agent.storage.port.Snapshot;
 
 /**
  * **任务进度登记处** —— 让"数据更新到哪一步了"变成可查询的事实。

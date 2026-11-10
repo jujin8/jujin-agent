@@ -1,7 +1,7 @@
 package com.jujin.agent.scheduler;
 
-import com.jujin.agent.data.StoragePaths;
-import com.jujin.agent.data.db.PublicDatabases;
+import com.jujin.agent.storage.StoragePaths;
+import com.jujin.agent.storage.db.PublicDatabases;
 import com.jujin.freeway.ioc.annotation.Inject;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;

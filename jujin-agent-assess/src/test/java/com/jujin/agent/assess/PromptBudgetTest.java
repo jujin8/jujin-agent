@@ -34,9 +34,9 @@ class PromptBudgetTest {
     /** format 必须真的截断，并说明"只取了前 N 条"。 */
     @Test
     void formatTruncatesAndSaysSo() {
-        var articles = new java.util.ArrayList<com.jujin.agent.data.model.NewsArticle>();
+        var articles = new java.util.ArrayList<com.jujin.agent.storage.model.NewsArticle>();
         for (int i = 0; i < 40; i++) {
-            articles.add(new com.jujin.agent.data.model.NewsArticle("标题" + i, "摘要" + i,
+            articles.add(new com.jujin.agent.storage.model.NewsArticle("标题" + i, "摘要" + i,
                 "源", java.time.LocalDate.of(2024, 6, 3), ""));
         }
         var result = new SearchRouter.SearchResult(articles, 40, 40, 40);

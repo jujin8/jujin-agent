@@ -1,6 +1,6 @@
 package com.jujin.agent.abilities.support.ledger;
 
-import com.jujin.agent.data.db.AttributionStore;
+import com.jujin.agent.storage.db.AttributionStore;
 import org.junit.jupiter.api.Test;
 
 import java.time.LocalDate;

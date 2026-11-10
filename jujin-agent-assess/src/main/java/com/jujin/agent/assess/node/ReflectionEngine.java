@@ -6,8 +6,8 @@ import com.jujin.agent.assess.store.DiagnosisMemory;
 
 import com.jujin.agent.assess.llm.LlmClient;
 
-import com.jujin.agent.data.Market;
-import com.jujin.agent.data.port.KlineReadPort;
+import com.jujin.agent.storage.Market;
+import com.jujin.agent.storage.port.KlineReadPort;
 import com.jujin.freeway.ioc.annotation.Inject;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -16,7 +16,7 @@ import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.LocalDate;
 import java.time.temporal.ChronoUnit;
-import com.jujin.agent.data.model.KlinePeriod;
+import com.jujin.agent.storage.model.KlinePeriod;
 
 /**
  * 诊断记忆反思引擎 — 负责 resolve pending entries、生成 LLM reflection。

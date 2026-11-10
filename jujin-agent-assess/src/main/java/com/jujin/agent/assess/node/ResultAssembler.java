@@ -12,7 +12,7 @@ import com.jujin.agent.assess.core.DiagnosisResult.AnalystReport;
 import com.jujin.agent.assess.core.DiagnosisResult.Decision;
 import com.jujin.agent.assess.debate.DebateNeutral;
 import com.jujin.agent.assess.debate.Observer;
-import com.jujin.agent.data.StockInfo;
+import com.jujin.agent.storage.StockInfo;
 import com.jujin.freeway.flow.FlowContext;
 
 import java.math.BigDecimal;

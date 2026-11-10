@@ -4,8 +4,8 @@ import com.jujin.agent.assess.core.KEY;
 
 import com.jujin.agent.assess.contract.CollectInput;
 import com.jujin.agent.assess.contract.CollectOutput;
-import com.jujin.agent.data.*;
-import com.jujin.agent.data.port.KlineReadPort;
+import com.jujin.agent.storage.*;
+import com.jujin.agent.storage.port.KlineReadPort;
 import com.jujin.agent.data.store.TopicDataResolver;
 import com.jujin.freeway.flow.FlowContext;
 import com.jujin.freeway.flow.Node;
@@ -17,9 +17,9 @@ import java.time.LocalDate;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import com.jujin.agent.data.client.GlobalQuote;
-import com.jujin.agent.data.Market;
+import com.jujin.agent.storage.Market;
 import com.jujin.agent.data.gateway.MarketDataGateway;
-import com.jujin.agent.data.StockIdentity;
+import com.jujin.agent.storage.StockIdentity;
 
 /**
  * {@code core:collect} DAG 节点 — 数据采集。

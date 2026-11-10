@@ -1,11 +1,11 @@
 package com.jujin.agent.abilities.support.briefing;
 
 import com.jujin.agent.data.client.GlobalQuote;
-import com.jujin.agent.data.Market;
-import com.jujin.agent.data.StoragePaths;
+import com.jujin.agent.storage.Market;
+import com.jujin.agent.storage.StoragePaths;
 import com.jujin.agent.data.client.TencentQuoteClient;
-import com.jujin.agent.data.db.PayloadStore;
-import com.jujin.agent.data.db.QuoteBars;
+import com.jujin.agent.storage.db.PayloadStore;
+import com.jujin.agent.storage.db.QuoteBars;
 import com.jujin.agent.data.account.WatchlistStore;
 import com.jujin.freeway.db.Database;
 import com.jujin.freeway.ioc.annotation.Inject;
@@ -54,13 +54,13 @@ public final class DailyBriefing {
     private final TencentQuoteClient quotes;
     private final PayloadStore payload;
     private final WatchlistStore watchlist;
-    private final com.jujin.agent.data.db.PublicDatabases dbs;
+    private final com.jujin.agent.storage.db.PublicDatabases dbs;
     /** 公告在线来源（Cindy 也是现取东财/巨潮，不依赖本地库）。 */
     private final com.jujin.agent.data.client.CninfoClient announcements;
 
     @Inject
     public DailyBriefing(QuoteBars bars, TencentQuoteClient quotes, PayloadStore payload,
-                         WatchlistStore watchlist, com.jujin.agent.data.db.PublicDatabases dbs,
+                         WatchlistStore watchlist, com.jujin.agent.storage.db.PublicDatabases dbs,
                          com.jujin.agent.data.client.CninfoClient announcements) {
         this.announcements = announcements;
         this.bars = bars;

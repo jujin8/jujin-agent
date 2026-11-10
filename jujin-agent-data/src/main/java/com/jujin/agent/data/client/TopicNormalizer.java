@@ -1,8 +1,8 @@
 package com.jujin.agent.data.client;
 
-import com.jujin.agent.data.model.DataItem;
-import com.jujin.agent.data.model.DataTopic;
-import com.jujin.agent.data.model.DataCategory;
+import com.jujin.agent.storage.model.DataItem;
+import com.jujin.agent.storage.model.DataTopic;
+import com.jujin.agent.storage.model.DataCategory;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;

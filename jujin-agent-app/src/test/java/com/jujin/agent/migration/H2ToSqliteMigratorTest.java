@@ -1,11 +1,11 @@
 package com.jujin.agent.migration;
 
-import com.jujin.agent.data.StoragePaths;
-import com.jujin.agent.data.db.FinDataStore;
-import com.jujin.agent.data.db.MarketDailyStore;
-import com.jujin.agent.data.port.SnapshotRow;
-import com.jujin.agent.data.db.PrecomputedFactorStore;
-import com.jujin.agent.data.model.FinIndicator;
+import com.jujin.agent.storage.StoragePaths;
+import com.jujin.agent.storage.db.FinDataStore;
+import com.jujin.agent.storage.db.MarketDailyStore;
+import com.jujin.agent.storage.port.SnapshotRow;
+import com.jujin.agent.storage.db.PrecomputedFactorStore;
+import com.jujin.agent.storage.model.FinIndicator;
 import com.jujin.freeway.db.Database;
 import com.jujin.freeway.db.PoolConfig;
 import org.junit.jupiter.api.Disabled;
@@ -19,7 +19,7 @@ import java.util.List;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.*;
-import com.jujin.agent.data.port.MarketContextRow;
+import com.jujin.agent.storage.port.MarketContextRow;
 
 /**
  * 迁移工具的端到端验证 —— 用**真实 store 造 H2 夹具**，再搬进 SQLite，最后用**真实 store 读回**。

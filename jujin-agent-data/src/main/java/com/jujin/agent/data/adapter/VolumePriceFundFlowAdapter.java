@@ -1,12 +1,12 @@
 package com.jujin.agent.data.adapter;
 
-import com.jujin.agent.data.KLineBar;
-import com.jujin.agent.data.Market;
-import com.jujin.agent.data.db.FundFlowCache;
-import com.jujin.agent.data.db.KlineStore;
-import com.jujin.agent.data.model.DataCategory;
-import com.jujin.agent.data.model.DataItem;
-import com.jujin.agent.data.model.DataTopic;
+import com.jujin.agent.storage.KLineBar;
+import com.jujin.agent.storage.Market;
+import com.jujin.agent.storage.db.FundFlowCache;
+import com.jujin.agent.storage.db.KlineStore;
+import com.jujin.agent.storage.model.DataCategory;
+import com.jujin.agent.storage.model.DataItem;
+import com.jujin.agent.storage.model.DataTopic;
 import com.jujin.agent.data.spi.SourceAdapter;
 import com.jujin.freeway.ioc.annotation.Inject;
 
@@ -14,7 +14,7 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Set;
-import com.jujin.agent.data.model.KlinePeriod;
+import com.jujin.agent.storage.model.KlinePeriod;
 
 /**
  * 基于 K 线价量关系的资金流估算适配器 — 零外部依赖。

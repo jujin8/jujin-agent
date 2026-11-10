@@ -2,7 +2,7 @@ package com.jujin.agent.quant.factor;
 
 import com.jujin.agent.data.index.StockInfoIndex;
 import com.jujin.agent.data.index.StockInfoEnricher;
-import com.jujin.agent.data.StoragePaths;
+import com.jujin.agent.storage.StoragePaths;
 import com.jujin.freeway.commons.json.JsonArray;
 import com.jujin.freeway.commons.json.JsonUtils;
 import com.jujin.freeway.ioc.annotation.Inject;
@@ -56,13 +56,13 @@ public final class SectorHeatService {
     private static final int ASOF_WINDOW_DAYS = 40;
 
     /** 板块快照来源（2026-11-06 起是 `snapshot.db.sector_snapshot`，不再扫文件）。 */
-    private final com.jujin.agent.data.db.SectorCache sectorCache;
+    private final com.jujin.agent.storage.db.SectorCache sectorCache;
 
     @Inject
     public SectorHeatService(@Inject("dataDir") Path baseDir,
                               StockInfoIndex stockInfoIndex,
                               StockInfoEnricher stockInfoEnricher,
-                              com.jujin.agent.data.db.SectorCache sectorCache) {
+                              com.jujin.agent.storage.db.SectorCache sectorCache) {
         this.sectorCache = sectorCache;
         this.marketDir = baseDir.resolve(StoragePaths.MARKET_SECTORS);
         this.infoFile = baseDir.resolve(StoragePaths.MARKET_STOCK_INFO);
@@ -268,7 +268,7 @@ public final class SectorHeatService {
     }
 
     /** 库里的板块条目 → 热度底表（rankPercentile 按涨跌幅排名折算）。 */
-    private Map<String, SectorEntry> toEntries(List<com.jujin.agent.data.db.SectorCache.SectorEntry> list) {
+    private Map<String, SectorEntry> toEntries(List<com.jujin.agent.storage.db.SectorCache.SectorEntry> list) {
         var sorted = new ArrayList<>(list);
         sorted.sort((a, b) -> Double.compare(b.changePct(), a.changePct()));
         int n = sorted.size();

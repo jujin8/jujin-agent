@@ -50,7 +50,7 @@ public record AbilityContext(String accountId, String accountName, String market
     /**
      * 本地账户上下文。
      *
-     * <p>账户 id 必须与 {@code com.jujin.agent.data.AccountContext.LOCAL_ID} 保持一致 ——
+     * <p>账户 id 必须与 {@code com.jujin.agent.storage.AccountContext.LOCAL_ID} 保持一致 ——
      * 本模块（runtime）刻意不依赖 data 模块（只有 freeway-commons + slf4j），
      * 所以这里只能写字面量。改账户 id 时两处一起改。
      */

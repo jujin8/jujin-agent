@@ -20,7 +20,7 @@ import com.jujin.agent.assess.store.NodeDetailCache;
 
 import com.jujin.agent.assess.store.DiagnosisMemory;
 
-import com.jujin.agent.data.*;
+import com.jujin.agent.storage.*;
 import com.jujin.freeway.flow.*;
 import com.jujin.freeway.ioc.event.EventBus;
 import com.jujin.freeway.ioc.annotation.Inject;
@@ -29,7 +29,7 @@ import org.slf4j.LoggerFactory;
 
 import java.time.LocalDate;
 import com.jujin.agent.data.event.DiagnosticContext;
-import com.jujin.agent.data.Market;
+import com.jujin.agent.storage.Market;
 import com.jujin.agent.data.event.MetricEvent;
 import com.jujin.agent.data.event.NotifyEvent;
 import com.jujin.agent.data.client.TickerNormalizer;

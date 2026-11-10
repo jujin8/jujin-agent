@@ -1,19 +1,19 @@
 package com.jujin.agent.data.collect;
 
-import com.jujin.agent.data.StockInfo;
+import com.jujin.agent.storage.StockInfo;
 
-import com.jujin.agent.data.db.AdjFactorStore;
-import com.jujin.agent.data.db.AnnouncementsCache;
-import com.jujin.agent.data.db.ConsensusCache;
-import com.jujin.agent.data.db.FinDataStore;
-import com.jujin.agent.data.db.FundFlowCache;
-import com.jujin.agent.data.db.KlineStore;
-import com.jujin.agent.data.db.NewsCache;
+import com.jujin.agent.storage.db.AdjFactorStore;
+import com.jujin.agent.storage.db.AnnouncementsCache;
+import com.jujin.agent.storage.db.ConsensusCache;
+import com.jujin.agent.storage.db.FinDataStore;
+import com.jujin.agent.storage.db.FundFlowCache;
+import com.jujin.agent.storage.db.KlineStore;
+import com.jujin.agent.storage.db.NewsCache;
 
-import com.jujin.agent.data.*;
+import com.jujin.agent.storage.*;
 import com.jujin.agent.data.adapter.DbKLineAdapter;
 import com.jujin.agent.data.indicator.TechnicalSummary;
-import com.jujin.agent.data.model.DataTopic;
+import com.jujin.agent.storage.model.DataTopic;
 import com.jujin.freeway.commons.json.JsonObject;
 import com.jujin.freeway.commons.json.JsonUtils;
 import com.jujin.freeway.ioc.annotation.Inject;
@@ -32,15 +32,15 @@ import com.jujin.agent.data.client.BaiduKLineClient;
 import com.jujin.agent.data.collect.ConsensusCollector;
 import com.jujin.agent.data.service.DataFeed;
 import com.jujin.agent.data.collect.MarginCollector;
-import com.jujin.agent.data.Market;
+import com.jujin.agent.storage.Market;
 import com.jujin.agent.data.client.MootdxClient;
 import com.jujin.agent.data.index.StockInfoEnricher;
 import com.jujin.agent.data.index.StockInfoIndex;
-import com.jujin.agent.data.StoragePaths;
-import com.jujin.agent.data.StoreFormat;
+import com.jujin.agent.storage.StoragePaths;
+import com.jujin.agent.storage.StoreFormat;
 import com.jujin.agent.data.client.TencentFqKLineClient;
 import com.jujin.agent.data.collect.ValuationCollector;
-import com.jujin.agent.data.model.KlinePeriod;
+import com.jujin.agent.storage.model.KlinePeriod;
 
 /**
  * 全量A股数据预采集引擎 — 把 5534 只股票的诊股前置信息拉到本地缓存。
@@ -534,7 +534,7 @@ public final class DataBackfillService {
     private synchronized void saveProgress(BackfillProgress progress) {
         try {
             Files.createDirectories(progressFile.getParent());
-            com.jujin.agent.data.AtomicFile.writeString(progressFile, JsonUtils.stringify(progress.toJson()));
+            com.jujin.agent.storage.AtomicFile.writeString(progressFile, JsonUtils.stringify(progress.toJson()));
         } catch (IOException e) {
             LOG.warn("Failed to save backfill progress: {}", e.getMessage());
         }

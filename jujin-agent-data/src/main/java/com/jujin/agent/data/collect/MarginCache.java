@@ -1,12 +1,12 @@
 package com.jujin.agent.data.collect;
 
-import com.jujin.agent.data.db.FundFlowCache;
-import com.jujin.agent.data.db.JsonlCacheBase;
-import com.jujin.agent.data.db.PayloadStore;
+import com.jujin.agent.storage.db.FundFlowCache;
+import com.jujin.agent.storage.db.JsonlCacheBase;
+import com.jujin.agent.storage.db.PayloadStore;
 
-import com.jujin.agent.data.DataUtils;
+import com.jujin.agent.storage.DataUtils;
 import com.jujin.agent.data.client.MarginClient;
-import com.jujin.agent.data.StoragePaths;
+import com.jujin.agent.storage.StoragePaths;
 import com.jujin.freeway.commons.json.JsonObject;
 import com.jujin.freeway.commons.json.JsonUtils;
 import com.jujin.freeway.ioc.annotation.Inject;
@@ -21,7 +21,7 @@ import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
-import com.jujin.agent.data.port.MarginRecord;
+import com.jujin.agent.storage.port.MarginRecord;
 
 /**
  * 融资融券持久缓存 — {@code ~/.jujin-agent/market/margin/{code}.jsonl}。
@@ -35,7 +35,7 @@ import com.jujin.agent.data.port.MarginRecord;
  * <pre>{"date":"2026-10-13","financeBal":169.74,"financeNetBuy":-0.26,</pre>
  * <pre> "financeNetBuy5D":-3.44,"ratioPct":1.065,"secBal":2.61,"text":"..."}</pre>
  */
-public final class MarginCache extends JsonlCacheBase implements com.jujin.agent.data.port.MarginPort {
+public final class MarginCache extends JsonlCacheBase implements com.jujin.agent.storage.port.MarginPort {
 
     private static final Logger LOG = LoggerFactory.getLogger(MarginCache.class);
 

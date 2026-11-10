@@ -1,6 +1,6 @@
 package com.jujin.agent.data.derive;
 
-import com.jujin.agent.data.Market;
+import com.jujin.agent.storage.Market;
 
 import com.jujin.agent.data.index.StockInfoIndex;
 
@@ -8,15 +8,15 @@ import com.jujin.agent.data.account.WatchlistStore;
 
 import com.jujin.agent.data.index.StockInfoEnricher;
 
-import com.jujin.agent.data.db.KlineStore;
-import com.jujin.agent.data.db.SectorCache;
-import com.jujin.agent.data.db.SectorCache.SectorEntry;
+import com.jujin.agent.storage.db.KlineStore;
+import com.jujin.agent.storage.db.SectorCache;
+import com.jujin.agent.storage.db.SectorCache.SectorEntry;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.time.LocalDate;
 import java.util.*;
-import com.jujin.agent.data.model.KlinePeriod;
+import com.jujin.agent.storage.model.KlinePeriod;
 
 /**
  * Derives sector/industry performance from component stock price changes.

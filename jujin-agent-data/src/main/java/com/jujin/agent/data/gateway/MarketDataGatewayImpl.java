@@ -4,19 +4,19 @@ import com.jujin.agent.data.index.StockInfoEnricher;
 
 import com.jujin.agent.data.index.StockInfoIndex;
 
-import com.jujin.agent.data.Freshness;
+import com.jujin.agent.storage.Freshness;
 
 import com.jujin.agent.data.client.TopicNormalizer;
 
 import com.jujin.agent.data.client.GlobalQuote;
 
-import com.jujin.agent.data.KLineBar;
+import com.jujin.agent.storage.KLineBar;
 
-import com.jujin.agent.data.StockInfo;
+import com.jujin.agent.storage.StockInfo;
 
-import com.jujin.agent.data.StockIdentity;
+import com.jujin.agent.storage.StockIdentity;
 
-import com.jujin.agent.data.Market;
+import com.jujin.agent.storage.Market;
 
 import com.jujin.agent.data.client.BaiduKLineClient;
 
@@ -25,10 +25,10 @@ import com.jujin.agent.data.client.TencentQuoteClient;
 import com.jujin.agent.data.service.DataFeed;
 
 import com.jujin.agent.data.adapter.DbKLineAdapter;
-import com.jujin.agent.data.db.KlineStore;
+import com.jujin.agent.storage.db.KlineStore;
 import com.jujin.agent.data.indicator.TechnicalSummary;
-import com.jujin.agent.data.model.DataItem;
-import com.jujin.agent.data.model.DataTopic;
+import com.jujin.agent.storage.model.DataItem;
+import com.jujin.agent.storage.model.DataTopic;
 import com.jujin.freeway.ioc.annotation.Inject;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -38,7 +38,7 @@ import java.time.temporal.ChronoUnit;
 import java.util.Collections;
 import java.util.List;
 import java.util.Set;
-import com.jujin.agent.data.model.KlinePeriod;
+import com.jujin.agent.storage.model.KlinePeriod;
 
 /**
  * 统一数据服务 — 消费端只需声明需要什么数据，数据层负责本地检索、过期判断、自动补充和持久化。

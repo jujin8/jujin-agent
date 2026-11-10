@@ -8,7 +8,7 @@ import com.jujin.agent.assess.store.DiagnosisMemory;
 
 import com.jujin.agent.assess.store.DiagnosisStore;
 
-import com.jujin.agent.data.Market;
+import com.jujin.agent.storage.Market;
 
 import java.time.LocalDate;
 

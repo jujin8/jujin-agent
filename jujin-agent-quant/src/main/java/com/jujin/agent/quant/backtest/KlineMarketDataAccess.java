@@ -1,9 +1,9 @@
 package com.jujin.agent.quant.backtest;
 
-import com.jujin.agent.data.Market;
+import com.jujin.agent.storage.Market;
 import com.jujin.agent.data.client.IndexCatalog;
-import com.jujin.agent.data.TradingCalendar;
-import com.jujin.agent.data.port.MarketContextRow;
+import com.jujin.agent.storage.TradingCalendar;
+import com.jujin.agent.storage.port.MarketContextRow;
 import com.jujin.freeway.ioc.annotation.Inject;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -12,11 +12,11 @@ import java.time.LocalDate;
 import java.util.*;
 import com.jujin.agent.quant.contract.MarketSnapshot;
 import com.jujin.agent.quant.contract.MarketDataAccess;
-import com.jujin.agent.data.model.KlinePeriod;
-import com.jujin.agent.data.port.SnapshotMatrix;
-import com.jujin.agent.data.port.KlineReadPort;
-import com.jujin.agent.data.port.FactorStorePort;
-import com.jujin.agent.data.port.MarketSnapshotPort;
+import com.jujin.agent.storage.model.KlinePeriod;
+import com.jujin.agent.storage.port.SnapshotMatrix;
+import com.jujin.agent.storage.port.KlineReadPort;
+import com.jujin.agent.storage.port.FactorStorePort;
+import com.jujin.agent.storage.port.MarketSnapshotPort;
 
 /**
  * 默认市场数据实现 — 三级数据源，按优先级读取：
@@ -218,7 +218,7 @@ public final class KlineMarketDataAccess implements MarketDataAccess {
      * 加载基准指数日线 — 优先 index 子目录（严格分离布局），
      * 为空时回退根目录（历史采集写入的兼容布局，如 399006.bin）。
      */
-    private List<com.jujin.agent.data.KLineBar> loadBenchmarkSeries(String code) {
+    private List<com.jujin.agent.storage.KLineBar> loadBenchmarkSeries(String code) {
         var from = LocalDate.of(2000, 1, 1);
         var to = LocalDate.now().plusDays(1);
         var bars = klineStore.queryIndex(code, Market.CN, KlinePeriod.DAILY, from, to);
@@ -290,7 +290,7 @@ public final class KlineMarketDataAccess implements MarketDataAccess {
     }
 
     @Override
-    public List<com.jujin.agent.data.KLineBar> historyBars(String code, Market market,
+    public List<com.jujin.agent.storage.KLineBar> historyBars(String code, Market market,
                                                            LocalDate from, LocalDate to) {
         var bars = klineStore.query(code, market, KlinePeriod.DAILY, from, to);
         return bars != null ? bars : List.of();

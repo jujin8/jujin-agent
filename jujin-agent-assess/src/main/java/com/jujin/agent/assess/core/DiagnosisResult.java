@@ -1,6 +1,6 @@
 package com.jujin.agent.assess.core;
 
-import com.jujin.agent.data.StockInfo;
+import com.jujin.agent.storage.StockInfo;
 
 import java.math.BigDecimal;
 import java.util.List;

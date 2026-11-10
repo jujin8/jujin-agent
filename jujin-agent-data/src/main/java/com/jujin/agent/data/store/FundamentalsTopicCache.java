@@ -1,9 +1,9 @@
 package com.jujin.agent.data.store;
 
-import com.jujin.agent.data.db.FinDataStore;
-import com.jujin.agent.data.model.DataCategory;
-import com.jujin.agent.data.model.DataItem;
-import com.jujin.agent.data.model.DataTopic;
+import com.jujin.agent.storage.db.FinDataStore;
+import com.jujin.agent.storage.model.DataCategory;
+import com.jujin.agent.storage.model.DataItem;
+import com.jujin.agent.storage.model.DataTopic;
 import com.jujin.freeway.ioc.annotation.Inject;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;

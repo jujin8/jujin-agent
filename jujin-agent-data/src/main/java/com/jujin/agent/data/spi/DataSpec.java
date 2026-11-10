@@ -1,7 +1,7 @@
 package com.jujin.agent.data.spi;
 
-import com.jujin.agent.data.model.DataTopic;
-import com.jujin.agent.data.Freshness;
+import com.jujin.agent.storage.model.DataTopic;
+import com.jujin.agent.storage.Freshness;
 
 /**
  * Declarative data specification — what data, how fresh, how many items.

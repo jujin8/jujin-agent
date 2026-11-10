@@ -1,6 +1,6 @@
 package com.jujin.agent.quant.factor;
 
-import com.jujin.agent.data.KLineBar;
+import com.jujin.agent.storage.KLineBar;
 import com.jujin.freeway.commons.json.JsonObject;
 import com.jujin.freeway.commons.json.JsonUtils;
 
@@ -8,7 +8,7 @@ import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
-import com.jujin.agent.data.port.FundamentalPort;
+import com.jujin.agent.storage.port.FundamentalPort;
 
 /**
  * 估值打分 — 把"便宜度"做成 0-100 的独立打分轴，供价值/GARP 选股共用。

@@ -34,11 +34,11 @@ java -jar jujin-agent-cli/target/jujin-agent-cli-*.jar diag 600519              
 
 ## 架构
 
-九个 Maven 模块，包路径 `com.jujin.agent.*`。依赖链：`runtime ← data-storage ← data ← quant / assess ← abilities ← harness ← app(umbrella)`；`cli` 只经 HTTP 访问后端。
+九个 Maven 模块，包路径 `com.jujin.agent.*`（**模块名 = 根包名**）。依赖链：`runtime / storage → data → quant / assess → abilities → harness → app(umbrella)`；`cli` 只经 HTTP 访问后端。
 
 | 模块 | 职责 |
 |---|---|
-| `jujin-agent-data-storage` | 表结构/迁移/读写/路径与三个根（唯一独占 sqlite+h2 的模块；包名仍是 `data.*`，边界靠模块依赖 + 脚本） |
+| `jujin-agent-storage` | 表结构 / 迁移 / 读写 / 三个根（`com.jujin.agent.storage.*`，唯一碰 SQLite 的模块；不依赖任何内部模块） |
 | `jujin-agent-runtime` | 与框架无关的运行时primitive：`RunSink`、`ContextPolicy/ContextCompressor`（上下文压缩）、`SteerNote`、`ToolPolicy` |
 | `jujin-agent-data` | 行情数据：SPI 适配器、直连客户端、存储/缓存、会话事件流 |
 | `jujin-agent-quant` | 选股/评分、五策略（momentum/value/garp/aigu/pullback）、回测引擎 |
@@ -46,8 +46,7 @@ java -jar jujin-agent-cli/target/jujin-agent-cli-*.jar diag 600519              
 | `jujin-agent-abilities` | Agent 能力/工具（选股、组合、回测、报告、账本回填） |
 | `jujin-agent-harness` | 一轮对话的执行骨架：`TurnRunner`、`TurnFactory`、会话上下文与心跳 |
 | `jujin-agent-app` | HTTP handler、聊天、画像、装配入口 `AgentApp.main()` |
-| `jujin-agent-cli` | picocli CLI + TUI（Markdown 渲染、审批交互） |
-| `jujin-agent-cli` | picocli CLI（纯 JDK HttpClient 访问后端） |
+| `jujin-agent-cli` | picocli CLI + TUI（Markdown 渲染、审批交互；纯 JDK HttpClient 访问后端） |
 
 **装配**: `FreewayApp.create(AppModule, DbModule, DataModule, AnalysisModule, web.HttpModule, FlowModule, HttpModule)`——前四者与 `web.HttpModule` 在本仓，其余来自 freeway。`web/HttpModule.java` 是**全仓唯一路由注册点**。
 

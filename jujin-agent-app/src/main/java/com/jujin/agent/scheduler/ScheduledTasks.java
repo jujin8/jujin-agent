@@ -2,7 +2,7 @@ package com.jujin.agent.scheduler;
 
 import com.jujin.agent.data.event.NotifyEvent;
 import com.jujin.agent.data.account.AlertService;
-import com.jujin.agent.data.StoragePaths;
+import com.jujin.agent.storage.StoragePaths;
 import com.jujin.agent.data.client.TencentQuoteClient;
 import com.jujin.agent.data.client.WebhookClient;
 import com.jujin.agent.data.collect.DataCollector;
@@ -40,7 +40,7 @@ public final class ScheduledTasks {
      */
     static void guardL0(Container c) {
         try {
-            var report = c.get(com.jujin.agent.data.db.DataL0Check.class).check();
+            var report = c.get(com.jujin.agent.storage.db.DataL0Check.class).check();
             if (report.ok()) {
                 LOG.info("[l0] {}", report.summary());
             } else {
@@ -196,7 +196,7 @@ public final class ScheduledTasks {
             // 250 个自然日：新闻/公告/估值/两融/资金流/一致预期的历史边际价值递减，
             // 而它们每天全市场写入，不清理会线性膨胀。
             try {
-                var store = c.get(com.jujin.agent.data.db.PayloadStore.class);
+                var store = c.get(com.jujin.agent.storage.db.PayloadStore.class);
                 var cutoff = java.time.LocalDate.now().minusDays(EVENT_RETENTION_DAYS);
                 int rows = 0;
                 for (String table : new String[]{"news", "announcements",

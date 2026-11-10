@@ -2,7 +2,7 @@ package com.jujin.agent.assess.manager;
 
 import com.jujin.agent.assess.llm.LlmClient;
 
-import com.jujin.agent.data.Market;
+import com.jujin.agent.storage.Market;
 import com.jujin.agent.runtime.ApprovalPolicy;
 import com.jujin.agent.runtime.Sensitivity;
 import com.jujin.agent.runtime.Tool;

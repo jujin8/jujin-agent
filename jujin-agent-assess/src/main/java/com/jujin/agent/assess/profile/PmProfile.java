@@ -1,8 +1,8 @@
 package com.jujin.agent.assess.profile;
 
 import com.jujin.agent.assess.core.InvestStyleProfile;
-import com.jujin.agent.data.port.DecisionHistoryPort;
-import com.jujin.agent.data.port.DecisionHistoryPort.DecisionRecord;
+import com.jujin.agent.storage.port.DecisionHistoryPort;
+import com.jujin.agent.storage.port.DecisionHistoryPort.DecisionRecord;
 import com.jujin.freeway.ioc.annotation.Inject;
 
 import java.util.ArrayList;
@@ -149,7 +149,7 @@ public final class PmProfile {
 
     /** 方向：+1 看涨、-1 看跌、0 无方向 —— 单一实现在 {@code DecisionDirection}。 */
     private static int direction(String decision) {
-        return com.jujin.agent.data.port.DecisionDirection.of(decision);
+        return com.jujin.agent.storage.port.DecisionDirection.of(decision);
     }
 
     /** 一句话人话总结 —— 比一串数字更能说明"这个 PM 靠不靠谱"。 */

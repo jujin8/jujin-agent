@@ -1,6 +1,6 @@
 package com.jujin.agent.harness.ability;
 
-import com.jujin.agent.data.Market;
+import com.jujin.agent.storage.Market;
 import com.jujin.agent.data.account.WatchlistStore;
 import com.jujin.agent.data.web.DocSearchStore;
 import com.jujin.agent.data.web.DocumentStore;

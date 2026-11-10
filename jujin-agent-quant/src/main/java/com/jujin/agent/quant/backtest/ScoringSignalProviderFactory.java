@@ -6,10 +6,10 @@ import com.jujin.agent.quant.factor.FactorEngine;
 import com.jujin.agent.quant.factor.SectorHeatService;
 import com.jujin.freeway.ioc.annotation.Inject;
 import com.jujin.freeway.ioc.annotation.Symbol;
-import com.jujin.agent.data.port.KlineReadPort;
-import com.jujin.agent.data.port.FactorStorePort;
-import com.jujin.agent.data.port.MarketSnapshotPort;
-import com.jujin.agent.data.port.FundamentalPort;
+import com.jujin.agent.storage.port.KlineReadPort;
+import com.jujin.agent.storage.port.FactorStorePort;
+import com.jujin.agent.storage.port.MarketSnapshotPort;
+import com.jujin.agent.storage.port.FundamentalPort;
 
 /**
  * 评分信号提供者工厂 — 注入已绑定服务，运行时只传策略。

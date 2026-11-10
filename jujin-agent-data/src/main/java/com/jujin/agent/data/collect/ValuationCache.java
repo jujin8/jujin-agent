@@ -1,12 +1,12 @@
 package com.jujin.agent.data.collect;
 
-import com.jujin.agent.data.db.JsonlCacheBase;
-import com.jujin.agent.data.db.PayloadStore;
+import com.jujin.agent.storage.db.JsonlCacheBase;
+import com.jujin.agent.storage.db.PayloadStore;
 
 import com.jujin.agent.data.collect.MarginCache;
 
-import com.jujin.agent.data.DataUtils;
-import com.jujin.agent.data.StoragePaths;
+import com.jujin.agent.storage.DataUtils;
+import com.jujin.agent.storage.StoragePaths;
 import com.jujin.agent.data.client.ValuationClient;
 import com.jujin.freeway.commons.json.JsonObject;
 import com.jujin.freeway.commons.json.JsonUtils;
@@ -22,7 +22,7 @@ import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
-import com.jujin.agent.data.port.ValuationRecord;
+import com.jujin.agent.storage.port.ValuationRecord;
 
 /**
  * 估值历史持久缓存 — {@code ~/.jujin-agent/market/valuation/{code}.jsonl}。
@@ -30,7 +30,7 @@ import com.jujin.agent.data.port.ValuationRecord;
  * <p>与 {@link MarginCache} 同款：结构化数字一行一日，供因子引擎按
  * {@code asOf} 截断（分位因子只能看历史，不能看未来）。
  */
-public final class ValuationCache extends JsonlCacheBase implements com.jujin.agent.data.port.ValuationPort {
+public final class ValuationCache extends JsonlCacheBase implements com.jujin.agent.storage.port.ValuationPort {
 
     private static final Logger LOG = LoggerFactory.getLogger(ValuationCache.class);
 

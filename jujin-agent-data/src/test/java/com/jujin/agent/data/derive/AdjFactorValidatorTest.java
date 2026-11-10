@@ -1,6 +1,6 @@
 package com.jujin.agent.data.derive;
 
-import com.jujin.agent.data.StoragePaths;
+import com.jujin.agent.storage.StoragePaths;
 
 import com.jujin.agent.data.client.DefaultHttpGateway;
 
@@ -12,7 +12,7 @@ import com.jujin.agent.data.client.HttpGateway;
 
 import com.jujin.agent.data.derive.AdjFactorValidator;
 
-import com.jujin.agent.data.db.AdjFactorStore;
+import com.jujin.agent.storage.db.AdjFactorStore;
 import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.Test;
 
@@ -35,7 +35,7 @@ class AdjFactorValidatorTest {
 
     private AdjFactorValidator newValidator() {
         Path root = StoragePaths.home();
-        Assumptions.assumeTrue(Files.exists(root.resolve(com.jujin.agent.data.StoragePaths.DB_QUOTE)),
+        Assumptions.assumeTrue(Files.exists(root.resolve(com.jujin.agent.storage.StoragePaths.DB_QUOTE)),
             "本地 quote.db 不存在（未初始化），跳过");
         HttpGateway http = new com.jujin.agent.data.client.DefaultHttpGateway(3, 200L);
         var store = new AdjFactorStore(root);

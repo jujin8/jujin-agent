@@ -2,10 +2,10 @@ package com.jujin.agent.abilities.portfolio;
 
 import com.jujin.agent.assess.core.DiagnosisResult;
 import com.jujin.agent.assess.core.DiagnosisResult.Decision;
-import com.jujin.agent.data.Market;
-import com.jujin.agent.data.AtomicFile;
-import com.jujin.agent.data.StoragePaths;
-import com.jujin.agent.data.StoreFormat;
+import com.jujin.agent.storage.Market;
+import com.jujin.agent.storage.AtomicFile;
+import com.jujin.agent.storage.StoragePaths;
+import com.jujin.agent.storage.StoreFormat;
 import com.jujin.freeway.commons.json.JsonArray;
 import com.jujin.agent.quant.backtest.BacktestConfig;
 import com.jujin.agent.quant.backtest.FeeModel;
@@ -130,7 +130,7 @@ public final class PortfolioService {
         Path legacy = baseDir.resolve(StoragePaths.STORE_PORTFOLIO);
         if (!Files.exists(legacy)) return;
         Path target = baseDir.resolve(StoragePaths.accountPath(
-            com.jujin.agent.data.AccountContext.LOCAL_ID, "portfolio.json"));
+            com.jujin.agent.storage.AccountContext.LOCAL_ID, "portfolio.json"));
         if (Files.exists(target)) return;
         try {
             Files.createDirectories(target.getParent());

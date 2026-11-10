@@ -1,10 +1,10 @@
 package com.jujin.agent.data.client;
 
-import com.jujin.agent.data.Market;
+import com.jujin.agent.storage.Market;
 
 import com.jujin.agent.data.client.NewsClient;
 
-import com.jujin.agent.data.model.NewsArticle;
+import com.jujin.agent.storage.model.NewsArticle;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;

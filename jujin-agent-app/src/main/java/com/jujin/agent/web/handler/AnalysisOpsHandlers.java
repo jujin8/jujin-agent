@@ -5,8 +5,8 @@ import com.jujin.agent.assess.engine.DiagnosisEngine;
 import com.jujin.agent.assess.store.DiagnosisStore;
 
 import com.jujin.agent.abilities.portfolio.PortfolioService;
-import com.jujin.agent.data.*;
-import com.jujin.agent.data.model.DataTopic;
+import com.jujin.agent.storage.*;
+import com.jujin.agent.storage.model.DataTopic;
 import com.jujin.freeway.http.HttpContext;
 import com.jujin.freeway.http.route.RouteHandler;
 import com.jujin.freeway.ioc.annotation.Inject;
@@ -22,8 +22,8 @@ import static com.jujin.agent.web.support.ApiSupport.queryParam;
 import static com.jujin.agent.web.support.AnalysisSerialization.Serialize.decode;
 import com.jujin.agent.data.service.DataFeed;
 import com.jujin.agent.data.client.FundamentalsClient;
-import com.jujin.agent.data.Market;
-import com.jujin.agent.data.StockIdentity;
+import com.jujin.agent.storage.Market;
+import com.jujin.agent.storage.StockIdentity;
 import com.jujin.agent.data.client.TencentQuoteClient;
 import com.jujin.agent.data.account.WatchlistStore;
 

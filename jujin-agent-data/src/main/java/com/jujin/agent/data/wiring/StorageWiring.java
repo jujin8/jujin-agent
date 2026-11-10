@@ -16,11 +16,11 @@ import com.jujin.agent.data.account.WatchlistStore;
 
 import com.jujin.agent.data.account.AccountStore;
 
-import com.jujin.agent.data.StoragePaths;
+import com.jujin.agent.storage.StoragePaths;
 
-import com.jujin.agent.data.db.AdjFactorStore;
-import com.jujin.agent.data.db.FinDataStore;
-import com.jujin.agent.data.db.KlineStore;
+import com.jujin.agent.storage.db.AdjFactorStore;
+import com.jujin.agent.storage.db.FinDataStore;
+import com.jujin.agent.storage.db.KlineStore;
 import com.jujin.freeway.ioc.Binder;
 
 import java.nio.file.Files;
@@ -65,15 +65,15 @@ final class StorageWiring {
         // **公开数据根**：行情/新闻/板块/两融/估值等 store 用它。
         b.bind(Path.class).id("dataDir").to(c -> StoragePaths.data());
         b.bind(FinDataStore.class).to(FinDataStore.class);
-        b.bind(com.jujin.agent.data.port.FundamentalPort.class).to(c -> c.get(FinDataStore.class));
-        b.bind(com.jujin.agent.data.port.FundamentalStorePort.class).to(c -> c.get(FinDataStore.class));
+        b.bind(com.jujin.agent.storage.port.FundamentalPort.class).to(c -> c.get(FinDataStore.class));
+        b.bind(com.jujin.agent.storage.port.FundamentalStorePort.class).to(c -> c.get(FinDataStore.class));
         // 快照库：lazy provider（首次使用才建池；配置读框架级联 — 见 MarketDatabase）
         // provider 形态：freeway 不把 Container 作为可注入类型 — 它只作为
         // provider lambda 的参数出现（与框架 DbModule 同款）。
         // ── 公开库：用 freeway 自己的多库机制（NamedDatabase + DatabaseRegistry）──
         // `fundamental` 是 freeway 主库（freeway.db.url 指向它），故不重复贡献。
         for (String dbFile : StoragePaths.PUBLIC_DBS) {
-            String key = com.jujin.agent.data.db.PublicDatabases.shortName(dbFile);
+            String key = com.jujin.agent.storage.db.PublicDatabases.shortName(dbFile);
             if (StoragePaths.DB_FUNDAMENTAL.equals(dbFile)) continue;   // = primary
             var file = StoragePaths.dataDbFile(dbFile);
             var pool = com.jujin.freeway.db.PoolConfig.defaults(
@@ -84,41 +84,41 @@ final class StorageWiring {
             b.contribute(com.jujin.freeway.db.NamedDatabase.class)
                 .add(new com.jujin.freeway.db.NamedDatabase(key, db));
         }
-        b.bind(com.jujin.agent.data.db.PublicDatabases.class)
-            .to(com.jujin.agent.data.db.PublicDatabases.class);
-        b.bind(com.jujin.agent.data.db.MarketDatabase.class)
-            .to(c -> new com.jujin.agent.data.db.MarketDatabase(c));
-        b.bind(com.jujin.agent.data.db.MarketDailyStore.class)
-            .to(c -> new com.jujin.agent.data.db.MarketDailyStore(
-                c.get(com.jujin.agent.data.db.MarketDatabase.class).db(),
+        b.bind(com.jujin.agent.storage.db.PublicDatabases.class)
+            .to(com.jujin.agent.storage.db.PublicDatabases.class);
+        b.bind(com.jujin.agent.storage.db.MarketDatabase.class)
+            .to(c -> new com.jujin.agent.storage.db.MarketDatabase(c));
+        b.bind(com.jujin.agent.storage.db.MarketDailyStore.class)
+            .to(c -> new com.jujin.agent.storage.db.MarketDailyStore(
+                c.get(com.jujin.agent.storage.db.MarketDatabase.class).db(),
                 // **必须传 QuoteBars**：只传库时 loadDay 的 barsStore 为 null，
                 // NPE 被 catch 成 debug → 读取恒为空 → 回测报"缺少快照数据"
-                c.get(com.jujin.agent.data.db.QuoteBars.class)));
-        b.bind(com.jujin.agent.data.db.DataL0Check.class)
-            .to(com.jujin.agent.data.db.DataL0Check.class);
-        b.bind(com.jujin.agent.data.db.PayloadStore.class)
-            .to(com.jujin.agent.data.db.PayloadStore.class);
-        b.bind(com.jujin.agent.data.db.QuoteBars.class)
-            .to(com.jujin.agent.data.db.QuoteBars.class);
+                c.get(com.jujin.agent.storage.db.QuoteBars.class)));
+        b.bind(com.jujin.agent.storage.db.DataL0Check.class)
+            .to(com.jujin.agent.storage.db.DataL0Check.class);
+        b.bind(com.jujin.agent.storage.db.PayloadStore.class)
+            .to(com.jujin.agent.storage.db.PayloadStore.class);
+        b.bind(com.jujin.agent.storage.db.QuoteBars.class)
+            .to(com.jujin.agent.storage.db.QuoteBars.class);
         b.bind(KlineStore.class).to(KlineStore.class);
         // 读端口 → 实现：quant 的因子/回测只依赖端口，换实现时改这一行即可
-        b.bind(com.jujin.agent.data.port.KlineReadPort.class)
+        b.bind(com.jujin.agent.storage.port.KlineReadPort.class)
             .to(c -> c.get(KlineStore.class));
-        b.bind(com.jujin.agent.data.port.MarketSnapshotPort.class)
-            .to(c -> c.get(com.jujin.agent.data.db.MarketDailyStore.class));
+        b.bind(com.jujin.agent.storage.port.MarketSnapshotPort.class)
+            .to(c -> c.get(com.jujin.agent.storage.db.MarketDailyStore.class));
         b.bind(AdjFactorStore.class).to(AdjFactorStore.class);
-        b.bind(com.jujin.agent.data.port.AdjFactorPort.class).to(c -> c.get(AdjFactorStore.class));
+        b.bind(com.jujin.agent.storage.port.AdjFactorPort.class).to(c -> c.get(AdjFactorStore.class));
         // 会话事件流 + 三态（exists/visible/live）
         b.bind(com.jujin.agent.data.session.SessionStore.class)
             .to(com.jujin.agent.data.session.SessionStore.class);
         // 归因埋点：node_attribution / decision_ledger（DAG 拦截器与诊断落库写）
-        b.bind(com.jujin.agent.data.db.AttributionStore.class)
-            .to(com.jujin.agent.data.db.AttributionStore.class);
+        b.bind(com.jujin.agent.storage.db.AttributionStore.class)
+            .to(com.jujin.agent.storage.db.AttributionStore.class);
         // 决策账本的**读**端口（PM 履历）：同一个实现，另一个消费者 —— 写端口保持"只写"的契约
-        b.bind(com.jujin.agent.data.port.DecisionHistoryPort.class)
-            .to(com.jujin.agent.data.db.AttributionStore.class);
-        b.bind(com.jujin.agent.data.port.AttributionPort.class)
-            .to(c -> c.get(com.jujin.agent.data.db.AttributionStore.class));
+        b.bind(com.jujin.agent.storage.port.DecisionHistoryPort.class)
+            .to(com.jujin.agent.storage.db.AttributionStore.class);
+        b.bind(com.jujin.agent.storage.port.AttributionPort.class)
+            .to(c -> c.get(com.jujin.agent.storage.db.AttributionStore.class));
         // 账户目录先于依赖它的 store 注册（WatchlistStore 注入 AccountStore 定数据分区）
         b.bind(AccountStore.class).to(AccountStore.class);
         b.bind(WatchlistStore.class).to(WatchlistStore.class);

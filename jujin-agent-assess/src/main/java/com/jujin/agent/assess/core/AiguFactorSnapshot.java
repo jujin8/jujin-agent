@@ -1,6 +1,6 @@
 package com.jujin.agent.assess.core;
 
-import com.jujin.agent.data.KLineBar;
+import com.jujin.agent.storage.KLineBar;
 import com.jujin.agent.data.indicator.TechnicalSummary;
 import com.jujin.freeway.flow.FlowContext;
 

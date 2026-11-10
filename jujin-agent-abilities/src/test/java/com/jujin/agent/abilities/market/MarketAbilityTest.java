@@ -1,7 +1,7 @@
 package com.jujin.agent.abilities.market;
 
-import com.jujin.agent.data.AccountContext;
-import com.jujin.agent.data.Market;
+import com.jujin.agent.storage.AccountContext;
+import com.jujin.agent.storage.Market;
 import com.jujin.agent.runtime.ToolRegistry;
 import com.jujin.agent.runtime.ToolSpec;
 import org.junit.jupiter.api.Test;

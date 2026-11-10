@@ -1,6 +1,6 @@
 package com.jujin.agent.data.client;
 
-import com.jujin.agent.data.Market;
+import com.jujin.agent.storage.Market;
 
 import com.jujin.agent.data.client.TencentFqKLineClient;
 

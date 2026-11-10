@@ -6,7 +6,7 @@ import com.jujin.agent.quant.backtest.trade.Order.Enter;
 import com.jujin.agent.quant.backtest.trade.Order.Exit;
 import com.jujin.agent.quant.backtest.trade.Order.Adjust;
 import com.jujin.agent.quant.backtest.trade.AdjustType;
-import com.jujin.agent.data.Board;
+import com.jujin.agent.storage.Board;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 

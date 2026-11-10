@@ -1,8 +1,8 @@
 package com.jujin.agent.data.derive;
 
-import com.jujin.agent.data.KLineBar;
+import com.jujin.agent.storage.KLineBar;
 
-import com.jujin.agent.data.Market;
+import com.jujin.agent.storage.Market;
 
 import com.jujin.agent.data.index.StockInfoIndex;
 
@@ -10,8 +10,8 @@ import com.jujin.agent.data.client.SinaAdjFactorClient;
 
 import com.jujin.agent.data.client.EastMoneyDividendClient;
 
-import com.jujin.agent.data.db.AdjFactorStore;
-import com.jujin.agent.data.db.KlineStore;
+import com.jujin.agent.storage.db.AdjFactorStore;
+import com.jujin.agent.storage.db.KlineStore;
 import com.jujin.freeway.ioc.annotation.Inject;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -20,8 +20,8 @@ import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
-import com.jujin.agent.data.model.KlinePeriod;
-import com.jujin.agent.data.port.FactorPoint;
+import com.jujin.agent.storage.model.KlinePeriod;
+import com.jujin.agent.storage.port.FactorPoint;
 
 /**
  * 复权因子重推 — 用 {@link AdjFactorBuilder}（东财事件全集 × 新浪幅度）重算全市场

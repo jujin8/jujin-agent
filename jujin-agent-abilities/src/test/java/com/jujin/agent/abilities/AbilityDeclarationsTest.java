@@ -1,8 +1,8 @@
 package com.jujin.agent.abilities;
 
 import com.jujin.agent.assess.engine.DiagnosisPort;
-import com.jujin.agent.data.AccountContext;
-import com.jujin.agent.data.Market;
+import com.jujin.agent.storage.AccountContext;
+import com.jujin.agent.storage.Market;
 import com.jujin.agent.data.account.WatchlistStore;
 import com.jujin.agent.data.web.DocSearchStore;
 import com.jujin.agent.data.web.DocumentStore;

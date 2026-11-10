@@ -202,13 +202,13 @@ public final class ScheduleManager {
     /**
      * cron → 距下一次触发的毫秒数（{@code Long.MIN_VALUE} = 表达式非法，register 会响亮拒绝）。
      *
-     * <p>**委托** {@link com.jujin.agent.data.cron.CronDelay}：用户定时任务（本类之外还有
+     * <p>**委托** {@link com.jujin.agent.storage.cron.CronDelay}：用户定时任务（本类之外还有
      * ScheduleStore 那条链）与基础设施调度必须用同一套 cron 语义，否则同一个表达式
      * 在两边会算出不同的下次触发时间 —— 那是这类系统里最难查的一类 bug。
      * 本类曾经自带一份完整解析（分/时/星期 + 钳位），已经和 CronDelay 分叉过（哨兵值都不同）。
      */
     static long computeDelay(String cron) {
-        long ms = com.jujin.agent.data.cron.CronDelay.msUntilNext(cron, LocalDateTime.now());
+        long ms = com.jujin.agent.storage.cron.CronDelay.msUntilNext(cron, LocalDateTime.now());
         return ms < 0 ? Long.MIN_VALUE : ms;
     }
 

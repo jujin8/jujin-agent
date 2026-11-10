@@ -2,7 +2,7 @@ package com.jujin.agent.abilities.portfolio;
 
 import com.jujin.agent.assess.core.DiagnosisResult;
 import com.jujin.agent.assess.core.DiagnosisResult.Decision;
-import com.jujin.agent.data.Market;
+import com.jujin.agent.storage.Market;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -173,8 +173,8 @@ class PortfolioServiceTest {
     @Test
     void corruptFile_shouldNotSilentlyResetToInitialCash(@TempDir Path homeDir) throws Exception {
         // 账户分区后持仓落在 store/accounts/<local>/portfolio.json
-        Path file = homeDir.resolve(com.jujin.agent.data.StoragePaths.accountPath(
-            com.jujin.agent.data.AccountContext.LOCAL_ID, "portfolio.json"));
+        Path file = homeDir.resolve(com.jujin.agent.storage.StoragePaths.accountPath(
+            com.jujin.agent.storage.AccountContext.LOCAL_ID, "portfolio.json"));
         Files.createDirectories(file.getParent());
         Files.writeString(file, "{ 这不是合法 JSON");
 
@@ -255,7 +255,7 @@ class PortfolioServiceTest {
         assertTrue(familyHoldings > 0);
 
         // 回切：local 的持仓必须原样还在
-        accounts.switchTo(com.jujin.agent.data.AccountContext.LOCAL_ID);
+        accounts.switchTo(com.jujin.agent.storage.AccountContext.LOCAL_ID);
         assertEquals(localHoldings, svc.state().holdings().size(), "回切后原账户持仓不变");
     }
 
@@ -272,8 +272,8 @@ class PortfolioServiceTest {
         var svc = new PortfolioService(homeDir, accounts);
         svc.execute(diag(Decision.BUY, 50), new BigDecimal("100.00"), Market.CN);
 
-        Path localFile = homeDir.resolve(com.jujin.agent.data.StoragePaths.accountPath(
-            com.jujin.agent.data.AccountContext.LOCAL_ID, "portfolio.json"));
+        Path localFile = homeDir.resolve(com.jujin.agent.storage.StoragePaths.accountPath(
+            com.jujin.agent.storage.AccountContext.LOCAL_ID, "portfolio.json"));
         assertEquals(localFile, svc.currentDataFile(), "初始应绑定 local");
 
         accounts.create("family", "家人账户", Market.CN);
@@ -285,7 +285,7 @@ class PortfolioServiceTest {
 
         // 触发重新绑定后，才切到新账户
         svc.state();
-        Path familyFile = homeDir.resolve(com.jujin.agent.data.StoragePaths.accountPath(
+        Path familyFile = homeDir.resolve(com.jujin.agent.storage.StoragePaths.accountPath(
             "family", "portfolio.json"));
         assertEquals(familyFile, svc.currentDataFile(), "新操作前应重绑到当前账户");
     }
@@ -301,9 +301,9 @@ class PortfolioServiceTest {
         accounts.switchTo("family");
         svc.execute(diag(Decision.BUY, 80), new BigDecimal("200.00"), Market.CN);
 
-        Path local = homeDir.resolve(com.jujin.agent.data.StoragePaths.accountPath(
-            com.jujin.agent.data.AccountContext.LOCAL_ID, "portfolio.json"));
-        Path family = homeDir.resolve(com.jujin.agent.data.StoragePaths.accountPath(
+        Path local = homeDir.resolve(com.jujin.agent.storage.StoragePaths.accountPath(
+            com.jujin.agent.storage.AccountContext.LOCAL_ID, "portfolio.json"));
+        Path family = homeDir.resolve(com.jujin.agent.storage.StoragePaths.accountPath(
             "family", "portfolio.json"));
         assertNotEquals(local, family);
         assertTrue(java.nio.file.Files.exists(local));

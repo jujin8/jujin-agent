@@ -94,7 +94,7 @@ fi
 # ── ④ quant 不得依赖 data 的表级实现 ───────────────────────────
 # 端口化（C11）之后，quant 只认 data.port 的读契约。再冒出 `import ...data.db.X`
 # 就意味着又有人把"读 K 线"和"数据存在 quote.db.bars"绑在一起了 —— 换个存储要改一片。
-leaks=$(grep -rn --include='*.java' 'import com\.jujin\.agent\.data\.db\.' \
+leaks=$(grep -rn --include='*.java' 'import com\.jujin\.agent\.storage\.db\.' \
         jujin-agent-quant/src/main/java 2>/dev/null || true)
 if [ -n "$leaks" ]; then
     echo "❌ quant 主源码依赖了 data 的表级实现（应改用 data.port）："
@@ -103,7 +103,7 @@ if [ -n "$leaks" ]; then
 fi
 
 # assess 也已端口化（2026-11-10）：同样不允许直连表级实现
-assess_leaks=$(grep -rn --include='*.java' 'import com\.jujin\.agent\.data\.db\.' \
+assess_leaks=$(grep -rn --include='*.java' 'import com\.jujin\.agent\.storage\.db\.' \
         jujin-agent-assess/src/main/java 2>/dev/null || true)
 if [ -n "$assess_leaks" ]; then
     echo "❌ assess 主源码依赖了 data 的表级实现（应改用 data.port）："
@@ -118,7 +118,7 @@ fi
 for pkg in port model spi; do
     hits=$(grep -rn --include='*.java' \
         -E 'import com\.jujin\.agent\.data\.(db|adapter|web)\.' \
-        "jujin-agent-data-storage/src/main/java/com/jujin/agent/data/$pkg" 2>/dev/null \
+        "jujin-agent-storage/src/main/java/com/jujin/agent/storage/$pkg" 2>/dev/null \
         | grep -vE ':[0-9]+: *\*' || true)
     if [ -n "$hits" ]; then
         echo "❌ data.$pkg 依赖了实现包（契约面只许依赖契约面）："
@@ -134,7 +134,7 @@ done
 debt_list="scripts/port-debt.txt"
 if [ -f "$debt_list" ]; then
     actual=$(mktemp)
-    grep -rl --include='*.java' 'import com\.jujin\.agent\.data\.db\.' \
+    grep -rl --include='*.java' 'import com\.jujin\.agent\.storage\.db\.' \
         jujin-agent-abilities/src/main/java jujin-agent-app/src/main/java 2>/dev/null \
         | sort > "$actual"
     added=$(comm -13 <(sort "$debt_list") "$actual")
@@ -153,6 +153,6 @@ fi
 
 if [ "$fail" -eq 0 ]; then
     n=$(wc -l < "$tmp" | tr -d ' ')
-    echo "✅ quant 包依赖是 DAG（$n 条跨包依赖，0 环），quant/assess 均不依赖 data.db；data 契约面无反向依赖，端口化债务未增加"
+    echo "✅ quant 包依赖是 DAG（$n 条跨包依赖，0 环），quant/assess 均不依赖 data.db；storage 契约面无反向依赖，端口化债务未增加"
 fi
 exit "$fail"

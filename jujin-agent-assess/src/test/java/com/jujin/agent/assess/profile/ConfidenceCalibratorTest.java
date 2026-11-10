@@ -1,6 +1,6 @@
 package com.jujin.agent.assess.profile;
 
-import com.jujin.agent.data.port.DecisionHistoryPort.DecisionRecord;
+import com.jujin.agent.storage.port.DecisionHistoryPort.DecisionRecord;
 import org.junit.jupiter.api.Test;
 
 import java.time.Instant;

@@ -4,7 +4,7 @@ import com.jujin.agent.data.index.StockInfoIndex;
 
 import com.jujin.agent.data.client.SignalDataClient;
 
-import com.jujin.agent.data.db.ConsensusCache;
+import com.jujin.agent.storage.db.ConsensusCache;
 import com.jujin.freeway.ioc.annotation.Inject;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -12,7 +12,7 @@ import org.slf4j.LoggerFactory;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
-import com.jujin.agent.data.port.ConsensusRecord;
+import com.jujin.agent.storage.port.ConsensusRecord;
 
 /**
  * 全市场一致预期采集 — 把东财盈利预测（机构一致预期 EPS / 前瞻 PE / PEG）

@@ -1,13 +1,13 @@
 package com.jujin.agent.data.derive;
 
-import com.jujin.agent.data.KLineBar;
+import com.jujin.agent.storage.KLineBar;
 
 import com.jujin.agent.data.derive.AdjFactorBuilder;
 
-import com.jujin.agent.data.model.DividendRecord;
+import com.jujin.agent.storage.model.DividendRecord;
 
-import com.jujin.agent.data.db.AdjFactorStore;
-import com.jujin.agent.data.db.KlineStore;
+import com.jujin.agent.storage.db.AdjFactorStore;
+import com.jujin.agent.storage.db.KlineStore;
 import org.junit.jupiter.api.Test;
 
 import java.math.BigDecimal;
@@ -16,7 +16,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.*;
-import com.jujin.agent.data.port.FactorPoint;
+import com.jujin.agent.storage.port.FactorPoint;
 
 /**
  * 复权因子合并推导的纯逻辑回归 — 以宁德时代 2024-04-30 事件的真实现场为 fixture。

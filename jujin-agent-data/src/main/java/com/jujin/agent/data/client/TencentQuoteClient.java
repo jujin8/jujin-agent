@@ -1,10 +1,10 @@
 package com.jujin.agent.data.client;
 
-import com.jujin.agent.data.DataUtils;
+import com.jujin.agent.storage.DataUtils;
 
-import com.jujin.agent.data.Market;
+import com.jujin.agent.storage.Market;
 
-import com.jujin.agent.data.StockIdentity;
+import com.jujin.agent.storage.StockIdentity;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;

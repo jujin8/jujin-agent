@@ -15,10 +15,7 @@
 set -u
 fail=0
 
-# 注意：**data-storage 不在此列**。它与 data 共用 com.jujin.agent.data.* 包名（拆包，不是拆命名空间），
-# 下面按 "com.jujin.agent.<模块>." 前缀判引用会把它自己误判成"引用了 data"。
-# 这两者的边界交给 Maven：data-storage 依赖 jujin-agent-data 就是模块环，构建直接失败。
-MODULES="runtime data quant assess abilities harness app cli"
+MODULES="runtime storage data quant assess abilities harness app cli"
 
 # 从 pom 里取内部依赖：dependency 块 + artifactId + 是否 test scope
 declared() { # $1=pom  $2=0(compile) | 1(test)

@@ -1,12 +1,12 @@
 package com.jujin.agent.data.service;
 
-import com.jujin.agent.data.StockIdentity;
+import com.jujin.agent.storage.StockIdentity;
 
-import com.jujin.agent.data.Market;
+import com.jujin.agent.storage.Market;
 
 import com.jujin.agent.data.client.FundamentalsClient;
 
-import com.jujin.agent.data.db.FinDataStore;
+import com.jujin.agent.storage.db.FinDataStore;
 import com.jujin.freeway.ioc.annotation.Inject;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;

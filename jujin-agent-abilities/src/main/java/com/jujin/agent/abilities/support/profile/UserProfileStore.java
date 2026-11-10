@@ -1,7 +1,7 @@
 package com.jujin.agent.abilities.support.profile;
 
-import com.jujin.agent.data.StoragePaths;
-import com.jujin.agent.data.StoreFormat;
+import com.jujin.agent.storage.StoragePaths;
+import com.jujin.agent.storage.StoreFormat;
 import com.jujin.freeway.commons.json.JsonUtils;
 import com.jujin.freeway.ioc.annotation.Inject;
 import org.slf4j.Logger;

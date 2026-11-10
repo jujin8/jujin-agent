@@ -1,11 +1,11 @@
 package com.jujin.agent.web.handler;
 
-import com.jujin.agent.data.*;
+import com.jujin.agent.storage.*;
 import com.jujin.agent.data.collect.DataBackfillService;
 import com.jujin.agent.data.collect.DataCollector;
 import com.jujin.agent.data.health.DataReadinessChecker;
-import com.jujin.agent.data.db.KlineStore;
-import com.jujin.agent.data.db.SectorCache;
+import com.jujin.agent.storage.db.KlineStore;
+import com.jujin.agent.storage.db.SectorCache;
 import com.jujin.agent.data.collect.SectorCollector;
 import com.jujin.agent.data.service.FundamentalsRefreshService;
 import com.jujin.agent.data.derive.SectorAccelerationService;
@@ -22,9 +22,9 @@ import static com.jujin.agent.web.support.ApiSupport.dateParam;
 import static com.jujin.agent.web.support.ApiSupport.intParam;
 import static com.jujin.agent.web.support.ApiSupport.queryParam;
 import com.jujin.agent.data.client.BaiduKLineClient;
-import com.jujin.agent.data.Market;
+import com.jujin.agent.storage.Market;
 import com.jujin.agent.data.service.QuoteService;
-import com.jujin.agent.data.StoragePaths;
+import com.jujin.agent.storage.StoragePaths;
 import com.jujin.agent.data.account.WatchlistStore;
 
 /**
@@ -83,8 +83,8 @@ public final class MarketDataHandlers {
                 var all = new java.util.LinkedHashSet<>(col.watchlist());
                 try {
                     var names = java.nio.file.Files.readAllLines(
-                        com.jujin.agent.data.StoragePaths.dataPath(
-                            com.jujin.agent.data.StoragePaths.MARKET_STOCKS));
+                        com.jujin.agent.storage.StoragePaths.dataPath(
+                            com.jujin.agent.storage.StoragePaths.MARKET_STOCKS));
                     for (String line : names) {
                         if (line.isBlank()) continue;
                         int i = line.indexOf("\"code\"");
@@ -136,14 +136,14 @@ public final class MarketDataHandlers {
         @Override public void handle(HttpContext ctx) throws Exception {
             String code = queryParam(ctx, "code", "600519");
             int gapTolerance = intParam(ctx, "gapTolerance", 5);
-            var identity = com.jujin.agent.data.StockIdentity.of(code, Market.detect(code));
+            var identity = com.jujin.agent.storage.StockIdentity.of(code, Market.detect(code));
             var gaps = repo.detectGaps(identity.code(), identity.market(),
-                com.jujin.agent.data.model.KlinePeriod.DAILY, gapTolerance);
+                com.jujin.agent.storage.model.KlinePeriod.DAILY, gapTolerance);
             long bars = repo.count(identity);
             // 指数与股票是 bars 表里的两组行（is_index 区分），不再是 index/ 子目录下的文件。
             // 普通行集 0 根时再探指数行集，避免把"确实是指数代码"误报成 bars:0。
             boolean indexPath = bars == 0 && repo.countIndex(code, identity.market(),
-                com.jujin.agent.data.model.KlinePeriod.DAILY) > 0;
+                com.jujin.agent.storage.model.KlinePeriod.DAILY) > 0;
             ctx.sendJson(200, Map.of("code", code,
                 "bars", bars,
                 "indexPath", indexPath,
@@ -160,7 +160,7 @@ public final class MarketDataHandlers {
         public DataFreshness(@Inject KlineStore repo) { this.repo = repo; }
         @Override public void handle(HttpContext ctx) throws Exception {
             String code = queryParam(ctx, "code", "600519");
-            var lastDate = repo.latestDate(com.jujin.agent.data.StockIdentity.of(code, Market.detect(code)));
+            var lastDate = repo.latestDate(com.jujin.agent.storage.StockIdentity.of(code, Market.detect(code)));
             boolean fresh = lastDate.map(d ->
                 !d.isBefore(LocalDate.now().minusDays(1))).orElse(false);
             ctx.sendJson(200, Map.of("code", code, "fresh", fresh,

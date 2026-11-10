@@ -1,7 +1,7 @@
 package com.jujin.agent.web.handler;
 
-import com.jujin.agent.data.*;
-import com.jujin.agent.data.db.KlineStore;
+import com.jujin.agent.storage.*;
+import com.jujin.agent.storage.db.KlineStore;
 import com.jujin.agent.data.indicator.IndicatorService;
 import com.jujin.freeway.http.HttpContext;
 import com.jujin.freeway.http.route.RouteHandler;
@@ -18,8 +18,8 @@ import static com.jujin.agent.web.support.ApiSupport.queryParam;
 import com.jujin.agent.data.client.GlobalQuote;
 import com.jujin.agent.data.client.HkKLineClient;
 import com.jujin.agent.data.client.HkQuoteClient;
-import com.jujin.agent.data.KLineBar;
-import com.jujin.agent.data.Market;
+import com.jujin.agent.storage.KLineBar;
+import com.jujin.agent.storage.Market;
 import com.jujin.agent.data.service.QuoteService;
 import com.jujin.agent.data.client.UsKLineClient;
 import com.jujin.agent.data.client.UsQuoteClient;

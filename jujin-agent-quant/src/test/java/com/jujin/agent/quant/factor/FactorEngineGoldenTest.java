@@ -1,15 +1,15 @@
 package com.jujin.agent.quant.factor;
 
-import com.jujin.agent.data.db.FinDataStore;
-import com.jujin.agent.data.Market;
-import com.jujin.agent.data.StockIdentity;
-import com.jujin.agent.data.db.AdjFactorStore;
-import com.jujin.agent.data.db.ConsensusCache;
-import com.jujin.agent.data.db.KlineStore;
+import com.jujin.agent.storage.db.FinDataStore;
+import com.jujin.agent.storage.Market;
+import com.jujin.agent.storage.StockIdentity;
+import com.jujin.agent.storage.db.AdjFactorStore;
+import com.jujin.agent.storage.db.ConsensusCache;
+import com.jujin.agent.storage.db.KlineStore;
 import com.jujin.agent.data.collect.MarginCache;
-import com.jujin.agent.data.db.PayloadStore;
-import com.jujin.agent.data.db.PublicDatabases;
-import com.jujin.agent.data.db.QuoteBars;
+import com.jujin.agent.storage.db.PayloadStore;
+import com.jujin.agent.storage.db.PublicDatabases;
+import com.jujin.agent.storage.db.QuoteBars;
 import com.jujin.agent.data.collect.ValuationCache;
 import com.jujin.freeway.db.Database;
 import com.jujin.freeway.db.PoolConfig;
@@ -51,7 +51,7 @@ class FactorEngineGoldenTest {
 
     private static Database db(Path file) {
         return Database.create(PoolConfig.defaults(
-            com.jujin.agent.data.StoragePaths.sqliteUrl(file), "sqlite", ""));
+            com.jujin.agent.storage.StoragePaths.sqliteUrl(file), "sqlite", ""));
     }
 
     /** 与生产同构的装配，只是库落在临时目录。 */
@@ -63,7 +63,7 @@ class FactorEngineGoldenTest {
         var kline = new KlineStore(adj, bars);
         var fundDb = db(dir.resolve("fundamental.db"));
         // 财报表由公开库迁移器建（与生产同一份 DDL），否则基本面因子全缺
-        PublicDatabases.migrate(fundDb, com.jujin.agent.data.StoragePaths.DB_FUNDAMENTAL);
+        PublicDatabases.migrate(fundDb, com.jujin.agent.storage.StoragePaths.DB_FUNDAMENTAL);
         var pb = new PublicDatabases(null, dir);
         var store = new PayloadStore(pb);
         var engine = new FactorEngine(kline, fundStore = new FinDataStore(fundDb), null, adj,
@@ -81,10 +81,10 @@ class FactorEngineGoldenTest {
             fin("2024-12-31", "2025-03-25", 6.2e10, 23.4, 3.4e10, 21.2, 92.0, 54.4, 14.1)));
     }
 
-    private static com.jujin.agent.data.model.FinIndicator fin(
+    private static com.jujin.agent.storage.model.FinIndicator fin(
             String report, String notice, double rev, double revYoy, double np, double npYoy,
             double gross, double net, double roe) {
-        return new com.jujin.agent.data.model.FinIndicator(
+        return new com.jujin.agent.storage.model.FinIndicator(
             report, notice, "Q", rev, revYoy, np, npYoy, gross, net, roe,
             roe / 2, np / 1.2e9, rev / 3.2e9, 18.0, 1.15, 6.2, 1.7e11, 1.4e11);
     }

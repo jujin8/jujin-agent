@@ -4,7 +4,7 @@ import com.jujin.agent.assess.core.DiagnosisEvent;
 
 import com.jujin.agent.assess.core.DiagnosisResult;
 
-import com.jujin.agent.data.Market;
+import com.jujin.agent.storage.Market;
 
 /**
  * 诊断端口 —— 工具的**唯一依赖**，把"39 节点 DAG"挡在接口后面。

@@ -2,8 +2,8 @@ package com.jujin.agent.abilities.diagnosis;
 
 import com.jujin.agent.assess.graph.AnalyseGraph;
 import com.jujin.agent.assess.core.DiagnosisResult;
-import com.jujin.agent.data.AccountContext;
-import com.jujin.agent.data.Market;
+import com.jujin.agent.storage.AccountContext;
+import com.jujin.agent.storage.Market;
 import com.jujin.agent.runtime.CostTier;
 import com.jujin.agent.runtime.Tool;
 import com.jujin.agent.runtime.ToolRegistry;
@@ -13,7 +13,7 @@ import org.slf4j.LoggerFactory;
 
 import java.util.List;
 import java.util.Map;
-import com.jujin.agent.data.db.AttributionStore;
+import com.jujin.agent.storage.db.AttributionStore;
 
 /**
  * 诊断 harness 的**工具化** —— 把 39 节点 DAG 交到 agent 手里。
@@ -48,11 +48,11 @@ public final class DiagnosisAbility implements com.jujin.agent.runtime.Ability {
     private final com.jujin.agent.assess.engine.DiagnosisPort graph;
 
     /** 归因账本（可为 null：测试/未装配时工具降级说明）。 */
-    private final com.jujin.agent.data.db.AttributionStore attribution;
+    private final com.jujin.agent.storage.db.AttributionStore attribution;
 
     @Inject
     public DiagnosisAbility(com.jujin.agent.assess.engine.DiagnosisPort port,
-                            com.jujin.agent.data.db.AttributionStore attribution) {
+                            com.jujin.agent.storage.db.AttributionStore attribution) {
         this.graph = port;
         this.attribution = attribution;
     }
@@ -76,11 +76,11 @@ public final class DiagnosisAbility implements com.jujin.agent.runtime.Ability {
     /** 从能力上下文还原账户对象（runtime 只给 id/名，业务对象留在本层构造）。 */
     private static AccountContext accountOf(com.jujin.agent.runtime.AbilityContext ctx) {
         return new AccountContext(ctx.accountId(), ctx.accountName(), null,
-            com.jujin.agent.data.Market.valueOf(ctx.market()));
+            com.jujin.agent.storage.Market.valueOf(ctx.market()));
     }
 
-    private static com.jujin.agent.data.Market marketOf(com.jujin.agent.runtime.AbilityContext ctx) {
-        return com.jujin.agent.data.Market.valueOf(ctx.market());
+    private static com.jujin.agent.storage.Market marketOf(com.jujin.agent.runtime.AbilityContext ctx) {
+        return com.jujin.agent.storage.Market.valueOf(ctx.market());
     }
 
 public void registerInto(ToolRegistry reg, AccountContext account, Market market) {
@@ -288,7 +288,7 @@ public void registerInto(ToolRegistry reg, AccountContext account, Market market
 
                 var nodes = attribution.slowestNodes(account, key.asOf(), key.market(),
                     key.ticker(), key.style(), 8);
-                long total = nodes.stream().mapToLong(com.jujin.agent.data.port.NodeRun::elapsedMs)
+                long total = nodes.stream().mapToLong(com.jujin.agent.storage.port.NodeRun::elapsedMs)
                     .sum();
                 long failed = nodes.stream()
                     .filter(n -> !n.ok()).count();
@@ -332,7 +332,7 @@ public void registerInto(ToolRegistry reg, AccountContext account, Market market
         };
     }
 
-    private static String nameOf(com.jujin.agent.data.port.NodeRun n) {
+    private static String nameOf(com.jujin.agent.storage.port.NodeRun n) {
         return n.label() == null || n.label().isBlank() ? n.node() : n.label();
     }
 

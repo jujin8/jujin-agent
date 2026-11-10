@@ -1,14 +1,14 @@
 package com.jujin.agent.data.account;
 
-import com.jujin.agent.data.AtomicFile;
+import com.jujin.agent.storage.AtomicFile;
 
-import com.jujin.agent.data.StoreFormat;
+import com.jujin.agent.storage.StoreFormat;
 
-import com.jujin.agent.data.StoragePaths;
+import com.jujin.agent.storage.StoragePaths;
 
-import com.jujin.agent.data.Market;
+import com.jujin.agent.storage.Market;
 
-import com.jujin.agent.data.AccountContext;
+import com.jujin.agent.storage.AccountContext;
 
 import com.jujin.freeway.commons.json.JsonArray;
 import com.jujin.freeway.commons.json.JsonObject;

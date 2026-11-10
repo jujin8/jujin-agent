@@ -1,9 +1,9 @@
 package com.jujin.agent.quant.factor;
 
 import static com.jujin.agent.quant.factor.FactorMath.*;
-import com.jujin.agent.data.port.ValuationPort;
-import com.jujin.agent.data.port.MarginPort;
-import com.jujin.agent.data.port.ConsensusPort;
+import com.jujin.agent.storage.port.ValuationPort;
+import com.jujin.agent.storage.port.MarginPort;
+import com.jujin.agent.storage.port.ConsensusPort;
 
 /**
  * 客观因子枚举 — 单一事实源,三种投资哲学共享、各自带符号读取。

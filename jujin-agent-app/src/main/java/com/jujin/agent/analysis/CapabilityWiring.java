@@ -95,8 +95,8 @@ final class CapabilityWiring {
             .add(com.jujin.agent.abilities.portfolio.PortfolioAbility.class);
         // 决策账本回填：把"当时的判断"变成"可度量的结果"
         // 账户私有库解析器（每账户一个 account.db）—— 归因/账本都挂在它上面
-        b.bind(com.jujin.agent.data.db.AccountDatabases.class)
-            .to(com.jujin.agent.data.db.AccountDatabases.class);
+        b.bind(com.jujin.agent.storage.db.AccountDatabases.class)
+            .to(com.jujin.agent.storage.db.AccountDatabases.class);
         b.bind(com.jujin.agent.abilities.support.ledger.LedgerBackfill.class)
             .to(com.jujin.agent.abilities.support.ledger.LedgerBackfill.class);
         b.bind(com.jujin.agent.abilities.support.ledger.LedgerStats.class)
@@ -144,16 +144,16 @@ final class CapabilityWiring {
         b.contribute(com.jujin.agent.runtime.Ability.class)
             .add(com.jujin.agent.abilities.dataops.DataOpsAbility.class);
         // 用户定时任务：存储/触发在 app 侧，能力只认接口（abilities 不依赖 app）
-        b.bind(com.jujin.agent.data.db.ScheduleStore.class)
-            .to(com.jujin.agent.data.db.ScheduleStore.class);
+        b.bind(com.jujin.agent.storage.db.ScheduleStore.class)
+            .to(com.jujin.agent.storage.db.ScheduleStore.class);
         b.bind(com.jujin.agent.scheduler.ScheduleService.class)
             .to(com.jujin.agent.scheduler.ScheduleService.class);
         b.bind(com.jujin.agent.abilities.automation.AutomationAbility.Schedules.class)
             .to(com.jujin.agent.scheduler.ScheduleService.class);
-        b.bind(com.jujin.agent.data.db.PlaybookStore.class)
-            .to(com.jujin.agent.data.db.PlaybookStore.class);
-        b.bind(com.jujin.agent.data.port.PlaybookPort.class)
-            .to(c -> c.get(com.jujin.agent.data.db.PlaybookStore.class));
+        b.bind(com.jujin.agent.storage.db.PlaybookStore.class)
+            .to(com.jujin.agent.storage.db.PlaybookStore.class);
+        b.bind(com.jujin.agent.storage.port.PlaybookPort.class)
+            .to(c -> c.get(com.jujin.agent.storage.db.PlaybookStore.class));
         b.bind(com.jujin.agent.abilities.support.ledger.PlaybookGenerator.class)
             .to(com.jujin.agent.abilities.support.ledger.PlaybookGenerator.class);
         b.bind(com.jujin.agent.abilities.support.ledger.LedgerImport.class)

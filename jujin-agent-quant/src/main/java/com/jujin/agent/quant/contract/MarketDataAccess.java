@@ -1,11 +1,11 @@
 package com.jujin.agent.quant.contract;
 
-import com.jujin.agent.data.Market;
+import com.jujin.agent.storage.Market;
 
 import java.time.LocalDate;
 import java.util.List;
 import java.util.OptionalDouble;
-import com.jujin.agent.data.port.KlineReadPort;
+import com.jujin.agent.storage.port.KlineReadPort;
 
 /**
  * 市场数据获取接口 — 回测引擎通过此接口获取任意历史日期的数据。
@@ -54,7 +54,7 @@ public interface MarketDataAccess {
      * 历史 K 线窗口（策略自算指标用）。默认空 — 实现方按需提供。
      * 语义: [from, to] 闭区间，仅含该股票实际交易日。
      */
-    default List<com.jujin.agent.data.KLineBar> historyBars(String code, Market market,
+    default List<com.jujin.agent.storage.KLineBar> historyBars(String code, Market market,
                                                             LocalDate from, LocalDate to) {
         return List.of();
     }

@@ -4,9 +4,9 @@ import com.jujin.agent.assess.core.NodeLabels;
 
 import com.jujin.agent.assess.core.NodeOutput;
 
-import com.jujin.agent.data.Market;
-import com.jujin.agent.data.StoragePaths;
-import com.jujin.agent.data.StoreFormat;
+import com.jujin.agent.storage.Market;
+import com.jujin.agent.storage.StoragePaths;
+import com.jujin.agent.storage.StoreFormat;
 import com.jujin.freeway.commons.json.JsonObject;
 import com.jujin.freeway.commons.json.JsonUtils;
 import com.jujin.freeway.flow.FlowContext;
@@ -86,7 +86,7 @@ public final class NodeDetailCache {
                 nd.put("summary", e.getValue().summary());
                 obj.put(e.getKey(), nd);
             }
-            com.jujin.agent.data.AtomicFile.writeString(file(market, code, date, style, mode), JsonUtils.stringify(obj));
+            com.jujin.agent.storage.AtomicFile.writeString(file(market, code, date, style, mode), JsonUtils.stringify(obj));
         } catch (IOException e) {
             LOG.warn("NodeDetailCache save failed {} {}: {}", code, style, e.getMessage());
         }

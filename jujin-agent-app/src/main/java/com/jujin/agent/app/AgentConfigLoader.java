@@ -1,7 +1,7 @@
 package com.jujin.agent.app;
 
-import com.jujin.agent.data.EnvCascade;
-import com.jujin.agent.data.StoragePaths;
+import com.jujin.agent.storage.EnvCascade;
+import com.jujin.agent.storage.StoragePaths;
 import com.jujin.freeway.boot.AppConfig;
 import com.jujin.freeway.boot.internal.ConfigCascade;
 import com.jujin.freeway.commons.json.JsonObject;

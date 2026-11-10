@@ -1,6 +1,6 @@
 package com.jujin.agent.quant.score;
 
-import com.jujin.agent.data.StockIdentity;
+import com.jujin.agent.storage.StockIdentity;
 import com.jujin.agent.data.index.StockInfoIndex;
 import com.jujin.agent.quant.contract.UniverseFilter;
 import com.jujin.freeway.ioc.annotation.Inject;
@@ -17,9 +17,9 @@ import com.jujin.agent.quant.factor.StockFactors;
 import com.jujin.agent.quant.contract.StockScore;
 import com.jujin.agent.quant.contract.StrategyDef;
 import com.jujin.agent.quant.factor.FactorEngine;
-import com.jujin.agent.data.model.KlinePeriod;
-import com.jujin.agent.data.port.KlineReadPort;
-import com.jujin.agent.data.port.FactorStorePort;
+import com.jujin.agent.storage.model.KlinePeriod;
+import com.jujin.agent.storage.port.KlineReadPort;
+import com.jujin.agent.storage.port.FactorStorePort;
 
 /**
  * 全量A股量化评分引擎 — 无 LLM，基于多因子引擎 {@link FactorEngine} 对每只股票打分。

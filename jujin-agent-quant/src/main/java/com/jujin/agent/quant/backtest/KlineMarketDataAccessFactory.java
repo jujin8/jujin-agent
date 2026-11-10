@@ -1,8 +1,8 @@
 package com.jujin.agent.quant.backtest;
 
 import com.jujin.freeway.ioc.annotation.Inject;
-import com.jujin.agent.data.port.KlineReadPort;
-import com.jujin.agent.data.port.MarketSnapshotPort;
+import com.jujin.agent.storage.port.KlineReadPort;
+import com.jujin.agent.storage.port.MarketSnapshotPort;
 
 /**
  * K 线市场数据访问工厂 — 注入已绑定服务，运行时自定义 benchmark。

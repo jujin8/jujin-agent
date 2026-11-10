@@ -11,10 +11,10 @@ import java.util.List;
 import java.util.Map;
 
 import static com.jujin.agent.quant.factor.FactorMath.*;
-import com.jujin.agent.data.port.ConsensusRecord;
-import com.jujin.agent.data.port.MarginRecord;
-import com.jujin.agent.data.port.Snapshot;
-import com.jujin.agent.data.port.ValuationRecord;
+import com.jujin.agent.storage.port.ConsensusRecord;
+import com.jujin.agent.storage.port.MarginRecord;
+import com.jujin.agent.storage.port.Snapshot;
+import com.jujin.agent.storage.port.ValuationRecord;
 
 /**
  * 一次 {@code computeWithData} 的只读上下文 —— 每个 {@link FactorCalc} 的入参。

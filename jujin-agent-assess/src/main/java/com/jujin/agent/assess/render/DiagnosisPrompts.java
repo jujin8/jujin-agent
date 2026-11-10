@@ -10,7 +10,7 @@ import com.jujin.agent.assess.core.MarketLabels;
 
 import com.jujin.agent.assess.llm.LlmClient;
 
-import com.jujin.agent.data.Market;
+import com.jujin.agent.storage.Market;
 import com.jujin.freeway.commons.json.JsonObject;
 
 /**

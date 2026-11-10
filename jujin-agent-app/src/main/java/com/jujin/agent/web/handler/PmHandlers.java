@@ -46,7 +46,7 @@ public final class PmHandlers {
             // 规则：非法/非正 → 默认条数；超出 → 封顶。展示上限是**本层**的概念，
             // 不该写进 data 层的端口契约（那是"一页"而不是"一次读取"）。
             int limit = displayLimit(com.jujin.agent.web.support.ApiSupport.intParam(ctx, "limit",
-                com.jujin.agent.data.port.DecisionHistoryPort.DEFAULT_ROWS));
+                com.jujin.agent.storage.port.DecisionHistoryPort.DEFAULT_ROWS));
             String accountId = ctx.queryParam("account").orElse(accounts.currentId());
 
             // 来源：默认只看真实诊断（回测判断没有自评置信度，不能混进校准）。
@@ -166,7 +166,7 @@ public final class PmHandlers {
 
     /** 展示条数：非法/非正 → 端口默认；超出 → 封顶（"一页"的上限是 web 层的事）。 */
     private static int displayLimit(int requested) {
-        if (requested <= 0) return com.jujin.agent.data.port.DecisionHistoryPort.DEFAULT_ROWS;
+        if (requested <= 0) return com.jujin.agent.storage.port.DecisionHistoryPort.DEFAULT_ROWS;
         return Math.min(requested, DISPLAY_MAX_ROWS);
     }
 }

@@ -1,6 +1,6 @@
 package com.jujin.agent.quant.score;
 
-import com.jujin.agent.data.StoragePaths;
+import com.jujin.agent.storage.StoragePaths;
 import com.jujin.agent.quant.contract.ScoreSlot;
 import com.jujin.agent.quant.contract.StrategyPlugin;
 import com.jujin.freeway.commons.json.JsonUtils;

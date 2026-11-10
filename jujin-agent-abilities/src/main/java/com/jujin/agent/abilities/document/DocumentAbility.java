@@ -1,6 +1,6 @@
 package com.jujin.agent.abilities.document;
 
-import com.jujin.agent.data.AccountContext;
+import com.jujin.agent.storage.AccountContext;
 import com.jujin.agent.data.web.DocumentExtractor;
 import com.jujin.agent.data.web.DocumentStore;
 import com.jujin.agent.data.web.InboxStore;
@@ -57,11 +57,11 @@ public final class DocumentAbility implements com.jujin.agent.runtime.Ability {
     /** 从能力上下文还原账户对象（runtime 只给 id/名，业务对象留在本层构造）。 */
     private static AccountContext accountOf(com.jujin.agent.runtime.AbilityContext ctx) {
         return new AccountContext(ctx.accountId(), ctx.accountName(), null,
-            com.jujin.agent.data.Market.valueOf(ctx.market()));
+            com.jujin.agent.storage.Market.valueOf(ctx.market()));
     }
 
-    private static com.jujin.agent.data.Market marketOf(com.jujin.agent.runtime.AbilityContext ctx) {
-        return com.jujin.agent.data.Market.valueOf(ctx.market());
+    private static com.jujin.agent.storage.Market marketOf(com.jujin.agent.runtime.AbilityContext ctx) {
+        return com.jujin.agent.storage.Market.valueOf(ctx.market());
     }
 
 public void registerInto(ToolRegistry reg, AccountContext account) {

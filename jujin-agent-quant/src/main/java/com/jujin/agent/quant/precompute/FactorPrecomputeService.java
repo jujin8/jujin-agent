@@ -1,11 +1,11 @@
 package com.jujin.agent.quant.precompute;
 
-import com.jujin.agent.data.KLineBar;
-import com.jujin.agent.data.Market;
+import com.jujin.agent.storage.KLineBar;
+import com.jujin.agent.storage.Market;
 import com.jujin.agent.data.service.SectorRSService;
 import com.jujin.agent.data.index.StockInfoIndex;
-import com.jujin.agent.data.TradingCalendar;
-import com.jujin.agent.data.port.MarketContextRow;
+import com.jujin.agent.storage.TradingCalendar;
+import com.jujin.agent.storage.port.MarketContextRow;
 import com.jujin.agent.quant.contract.UniverseFilter;
 import com.jujin.freeway.ioc.annotation.Inject;
 import org.slf4j.Logger;
@@ -23,19 +23,19 @@ import com.jujin.agent.quant.factor.SectorHeatService;
 import com.jujin.agent.quant.factor.TimingScoreUtil;
 import com.jujin.agent.quant.factor.TechPrecomputeService;
 import com.jujin.agent.quant.factor.PrecomputeGlobals;
-import com.jujin.agent.data.model.KlinePeriod;
-import com.jujin.agent.data.port.FactorRow;
-import com.jujin.agent.data.port.SnapshotRow;
-import com.jujin.agent.data.port.KlineReadPort;
-import com.jujin.agent.data.port.FactorStorePort;
-import com.jujin.agent.data.port.MarketSnapshotPort;
-import com.jujin.agent.data.port.MarginRecord;
-import com.jujin.agent.data.port.Snapshot;
-import com.jujin.agent.data.port.ValuationRecord;
-import com.jujin.agent.data.port.FundamentalPort;
-import com.jujin.agent.data.port.ValuationPort;
-import com.jujin.agent.data.port.MarginPort;
-import com.jujin.agent.data.port.ConsensusPort;
+import com.jujin.agent.storage.model.KlinePeriod;
+import com.jujin.agent.storage.port.FactorRow;
+import com.jujin.agent.storage.port.SnapshotRow;
+import com.jujin.agent.storage.port.KlineReadPort;
+import com.jujin.agent.storage.port.FactorStorePort;
+import com.jujin.agent.storage.port.MarketSnapshotPort;
+import com.jujin.agent.storage.port.MarginRecord;
+import com.jujin.agent.storage.port.Snapshot;
+import com.jujin.agent.storage.port.ValuationRecord;
+import com.jujin.agent.storage.port.FundamentalPort;
+import com.jujin.agent.storage.port.ValuationPort;
+import com.jujin.agent.storage.port.MarginPort;
+import com.jujin.agent.storage.port.ConsensusPort;
 
 /**
  * 预处理（Precomputation）总入口。

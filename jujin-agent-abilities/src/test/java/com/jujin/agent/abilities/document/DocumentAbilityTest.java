@@ -1,6 +1,6 @@
 package com.jujin.agent.abilities.document;
 
-import com.jujin.agent.data.AccountContext;
+import com.jujin.agent.storage.AccountContext;
 import com.jujin.agent.data.web.DocumentStore;
 import com.jujin.agent.data.web.InboxStore;
 import com.jujin.agent.runtime.ToolRegistry;

@@ -1,6 +1,6 @@
 package com.jujin.agent.quant.contract;
 
-import com.jujin.agent.data.Market;
+import com.jujin.agent.storage.Market;
 
 import java.time.LocalDate;
 import java.util.Map;

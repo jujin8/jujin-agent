@@ -2,10 +2,10 @@ package com.jujin.agent.assess.store;
 
 import com.jujin.agent.assess.core.DiagnosisResult;
 
-import com.jujin.agent.data.Market;
-import com.jujin.agent.data.StockIdentity;
-import com.jujin.agent.data.StoragePaths;
-import com.jujin.agent.data.StoreFormat;
+import com.jujin.agent.storage.Market;
+import com.jujin.agent.storage.StockIdentity;
+import com.jujin.agent.storage.StoragePaths;
+import com.jujin.agent.storage.StoreFormat;
 import com.jujin.freeway.commons.json.JsonObject;
 import com.jujin.freeway.commons.json.JsonUtils;
 import com.jujin.freeway.ioc.annotation.Inject;
@@ -62,7 +62,7 @@ public final class DiagnosisStore {
     private final Path indexDir;
 
     /** 归因账本（可空：无 DB 的场景 —— CLI 工具/单测 —— 只跳过账本写入）。 */
-    private final com.jujin.agent.data.db.AttributionStore attribution;
+    private final com.jujin.agent.storage.db.AttributionStore attribution;
 
     /** 无归因存储的便捷构造（工具/单测）：账本写入被跳过，其余行为不变。 */
     public DiagnosisStore(Path baseDir) {
@@ -70,7 +70,7 @@ public final class DiagnosisStore {
     }
 
     public DiagnosisStore(@Inject("homeDir") Path baseDir,
-                            @Inject com.jujin.agent.data.db.AttributionStore attribution) {
+                            @Inject com.jujin.agent.storage.db.AttributionStore attribution) {
         this.attribution = attribution;
         this.baseDir = baseDir.resolve("store/diagnosis");
         this.historyDir = baseDir.resolve(StoragePaths.STORE_DIAGNOSIS_HISTORY);
@@ -136,7 +136,7 @@ public final class DiagnosisStore {
             java.time.LocalDate date = java.time.LocalDate.parse(
                 asOf.length() > 10 ? asOf.substring(0, 10) : asOf);
             String id = market.name() + ":" + result.ticker() + ":" + style + ":" + date;
-            attribution.recordDecision(accountId, id, new com.jujin.agent.data.port.Decision(
+            attribution.recordDecision(accountId, id, new com.jujin.agent.storage.port.Decision(
                 date,
                 market.name(),
                 result.ticker(),
@@ -166,7 +166,7 @@ public final class DiagnosisStore {
             if (r == null || r.role() == null) continue;
             try {
                 attribution.recordRoleOpinions(accountId, diagnosisId,
-                    new com.jujin.agent.data.port.RoleOpinion(
+                    new com.jujin.agent.storage.port.RoleOpinion(
                         date, market.name(), result.ticker(), r.role(),
                         normalizeStance(r.sentiment()), r.summary()));
             } catch (RuntimeException e) {

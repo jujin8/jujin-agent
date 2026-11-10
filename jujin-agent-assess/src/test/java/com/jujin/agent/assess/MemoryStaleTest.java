@@ -72,7 +72,7 @@ class MemoryStaleTest {
     /** 失效条目：不进统计，但仍会出现在注入里（带标注）。 */
     @Test
     void staleIsExcludedFromStatsButAnnotatedInPrompt(@TempDir Path homeDir) throws Exception {
-        Path dir = homeDir.resolve(com.jujin.agent.data.StoragePaths.STORE_DIAGNOSIS_MEMORY);
+        Path dir = homeDir.resolve(com.jujin.agent.storage.StoragePaths.STORE_DIAGNOSIS_MEMORY);
         Files.createDirectories(dir);
         Files.writeString(dir.resolve("600519_value.json"), """
             {"v":1,"ticker":"600519","investStyle":"value","market":"CN",

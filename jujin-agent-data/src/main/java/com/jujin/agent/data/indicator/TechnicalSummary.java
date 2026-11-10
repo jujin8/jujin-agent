@@ -1,6 +1,6 @@
 package com.jujin.agent.data.indicator;
 
-import com.jujin.agent.data.KLineBar;
+import com.jujin.agent.storage.KLineBar;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;

@@ -86,11 +86,11 @@ public final class ReportGenerator {
 
     /** 兼容入口：未指定策略/市场（旧调用与测试）。 */
     public static String toHtml(DiagnosisResult r) {
-        return toHtml(r, null, com.jujin.agent.data.Market.CN);
+        return toHtml(r, null, com.jujin.agent.storage.Market.CN);
     }
 
     public static String toHtml(DiagnosisResult r, InvestStyleProfile style,
-                                com.jujin.agent.data.Market market) {
+                                com.jujin.agent.storage.Market market) {
         StringBuilder body = new StringBuilder();
         body.append(hero(r, style, market));
         if (style != null) body.append(strategyCard(style));
@@ -121,7 +121,7 @@ public final class ReportGenerator {
      * 置信度/仓位进度条、市场与日期 chip、策略 chip。
      */
     private static String hero(DiagnosisResult r, InvestStyleProfile style,
-                               com.jujin.agent.data.Market market) {
+                               com.jujin.agent.storage.Market market) {
         String mkt = switch (market) {
             case US -> "<span class=\"chip mkt-us\">美股</span>";
             case HK -> "<span class=\"chip mkt-hk\">港股</span>";

@@ -80,7 +80,7 @@ public class LlmClientDefault implements LlmClient {
         int permits;
         try {
             permits = Math.max(1, MAX_CONCURRENCY.parse(
-                com.jujin.agent.data.EnvCascade.resolve(MAX_CONCURRENCY.key())));
+                com.jujin.agent.storage.EnvCascade.resolve(MAX_CONCURRENCY.key())));
         } catch (IllegalArgumentException e) {
             permits = MAX_CONCURRENCY.defaultValue();
         }

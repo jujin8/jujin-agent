@@ -1,8 +1,8 @@
 package com.jujin.agent.data.spi;
 
-import com.jujin.agent.data.Market;
-import com.jujin.agent.data.model.DataItem;
-import com.jujin.agent.data.model.DataTopic;
+import com.jujin.agent.storage.Market;
+import com.jujin.agent.storage.model.DataItem;
+import com.jujin.agent.storage.model.DataTopic;
 
 import java.time.LocalDate;
 import java.util.List;

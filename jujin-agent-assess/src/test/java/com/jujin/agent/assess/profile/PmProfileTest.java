@@ -1,6 +1,6 @@
 package com.jujin.agent.assess.profile;
 
-import com.jujin.agent.data.port.DecisionHistoryPort.DecisionRecord;
+import com.jujin.agent.storage.port.DecisionHistoryPort.DecisionRecord;
 import org.junit.jupiter.api.Test;
 
 import java.time.Instant;
@@ -104,7 +104,7 @@ class PmProfileTest {
         var limits = new java.util.ArrayList<Integer>();
         var many = new java.util.ArrayList<DecisionRecord>();
         for (int i = 0; i < 30; i++) many.add(d("BUY", 0.01));   // as_of DESC：前段最新
-        com.jujin.agent.data.port.DecisionHistoryPort fake =
+        com.jujin.agent.storage.port.DecisionHistoryPort fake =
             (account, style, source, limit) -> {
                 limits.add(limit);
                 return many.subList(0, Math.min(limit, many.size()));
@@ -114,7 +114,7 @@ class PmProfileTest {
         var dossier = profile.dossier("local", "momentum", "backtest", 5);
 
         assertEquals(1, limits.size(), "一个档案只查一次库");
-        assertEquals(com.jujin.agent.data.port.DecisionHistoryPort.MAX_ROWS,
+        assertEquals(com.jujin.agent.storage.port.DecisionHistoryPort.MAX_ROWS,
             limits.get(0).intValue(), "读的是统计口径（整段历史）");
         assertEquals(5, dossier.timeline().size(), "时间线取前 limit 条");
         assertEquals(30, dossier.summary().total(), "summary 用全量，不是展示窗口");

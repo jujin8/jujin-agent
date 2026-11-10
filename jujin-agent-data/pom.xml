@@ -17,7 +17,7 @@
     <dependencies>
         <dependency>
             <groupId>com.jujin8.freeway</groupId>
-            <artifactId>jujin-agent-data-storage</artifactId>
+            <artifactId>jujin-agent-storage</artifactId>
             <version>${project.version}</version>
         </dependency>
         <!-- Freeway framework -->

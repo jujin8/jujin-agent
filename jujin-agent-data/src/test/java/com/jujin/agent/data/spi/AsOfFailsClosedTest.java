@@ -1,8 +1,8 @@
 package com.jujin.agent.data.spi;
 
-import com.jujin.agent.data.Market;
-import com.jujin.agent.data.model.DataItem;
-import com.jujin.agent.data.model.DataTopic;
+import com.jujin.agent.storage.Market;
+import com.jujin.agent.storage.model.DataItem;
+import com.jujin.agent.storage.model.DataTopic;
 import org.junit.jupiter.api.Test;
 
 import java.time.Instant;
@@ -29,7 +29,7 @@ class AsOfFailsClosedTest {
         @Override public Set<DataTopic> topics() { return Set.of(DataTopic.NEWS); }
         @Override public Set<Market> markets() { return Set.of(Market.CN); }
         @Override public List<DataItem> fetch(DataTopic topic, String code, Market market) {
-            return List.of(new DataItem(com.jujin.agent.data.model.DataCategory.NEWS,
+            return List.of(new DataItem(com.jujin.agent.storage.model.DataCategory.NEWS,
                 "news", name(), 5, Instant.now(), code, "今天的一条新闻"));
         }
     }

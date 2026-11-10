@@ -3,7 +3,7 @@ package com.jujin.agent.quant.contract;
 import com.jujin.agent.data.index.StockInfoIndex;
 
 import java.time.LocalDate;
-import com.jujin.agent.data.port.KlineReadPort;
+import com.jujin.agent.storage.port.KlineReadPort;
 
 /**
  * 选股宇宙过滤器接口 — 定义股票可交易性和流动性的检查规则。

@@ -1,12 +1,12 @@
 package com.jujin.agent.data.derive;
 
-import com.jujin.agent.data.Market;
+import com.jujin.agent.storage.Market;
 
 import com.jujin.agent.data.index.StockInfoIndex;
 
 import com.jujin.agent.data.client.SinaAdjFactorClient;
 
-import com.jujin.agent.data.db.AdjFactorStore;
+import com.jujin.agent.storage.db.AdjFactorStore;
 import com.jujin.freeway.ioc.annotation.Inject;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;

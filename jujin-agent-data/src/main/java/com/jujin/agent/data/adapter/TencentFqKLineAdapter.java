@@ -1,18 +1,18 @@
 package com.jujin.agent.data.adapter;
 
-import com.jujin.agent.data.DataUtils;
+import com.jujin.agent.storage.DataUtils;
 import com.jujin.agent.data.derive.AdjFactorBuilder;
 import com.jujin.agent.data.client.EastMoneyDividendClient;
 import com.jujin.agent.data.client.SinaAdjFactorClient;
 import com.jujin.agent.data.derive.KLineAmountEnricher;
-import com.jujin.agent.data.Market;
-import com.jujin.agent.data.KLineBar;
+import com.jujin.agent.storage.Market;
+import com.jujin.agent.storage.KLineBar;
 import com.jujin.agent.data.client.TencentFqKLineClient;
-import com.jujin.agent.data.db.AdjFactorStore;
-import com.jujin.agent.data.db.KlineStore;
-import com.jujin.agent.data.model.DataCategory;
-import com.jujin.agent.data.model.DataItem;
-import com.jujin.agent.data.model.DataTopic;
+import com.jujin.agent.storage.db.AdjFactorStore;
+import com.jujin.agent.storage.db.KlineStore;
+import com.jujin.agent.storage.model.DataCategory;
+import com.jujin.agent.storage.model.DataItem;
+import com.jujin.agent.storage.model.DataTopic;
 import com.jujin.agent.data.spi.SourceAdapter;
 import com.jujin.freeway.ioc.annotation.Inject;
 
@@ -26,8 +26,8 @@ import java.time.temporal.IsoFields;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
-import com.jujin.agent.data.model.KlinePeriod;
-import com.jujin.agent.data.port.FactorPoint;
+import com.jujin.agent.storage.model.KlinePeriod;
+import com.jujin.agent.storage.port.FactorPoint;
 
 /**
  * 腾讯 K 线适配器（A 股 CN，方案 A）— {@code ifzq.gtimg.cn/appstock/app/fqkline} + 东财分红。

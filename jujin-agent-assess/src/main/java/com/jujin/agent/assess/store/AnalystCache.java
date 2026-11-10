@@ -1,8 +1,8 @@
 package com.jujin.agent.assess.store;
 
-import com.jujin.agent.data.Market;
-import com.jujin.agent.data.StoragePaths;
-import com.jujin.agent.data.StoreFormat;
+import com.jujin.agent.storage.Market;
+import com.jujin.agent.storage.StoragePaths;
+import com.jujin.agent.storage.StoreFormat;
 import com.jujin.freeway.commons.json.JsonObject;
 import com.jujin.freeway.commons.json.JsonUtils;
 import org.slf4j.Logger;
@@ -74,7 +74,7 @@ public final class AnalystCache {
             obj.put("summary", summary);
             obj.put("sentiment", sentiment);
             obj.put("confidence", confidence);
-            com.jujin.agent.data.AtomicFile.writeString(dir().resolve(fileName(market, code, date, role, style)), JsonUtils.stringify(obj));
+            com.jujin.agent.storage.AtomicFile.writeString(dir().resolve(fileName(market, code, date, role, style)), JsonUtils.stringify(obj));
         } catch (IOException e) {
             LOG.warn("AnalystCache save failed {} {} {}: {}", code, role, date, e.getMessage());
         }

@@ -1,8 +1,8 @@
 package com.jujin.agent.analysis;
 
 import com.jujin.agent.data.index.StockInfoIndex;
-import com.jujin.agent.data.db.KlineStore;
-import com.jujin.agent.data.db.PrecomputedFactorStore;
+import com.jujin.agent.storage.db.KlineStore;
+import com.jujin.agent.storage.db.PrecomputedFactorStore;
 import com.jujin.agent.quant.factor.FactorEngine;
 import com.jujin.agent.quant.contract.SelfCheckContext;
 import com.jujin.agent.quant.contract.SelfCheckResult;

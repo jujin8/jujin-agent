@@ -2,8 +2,8 @@ package com.jujin.agent.abilities.portfolio;
 
 import com.jujin.agent.assess.engine.DiagnosisPort;
 import com.jujin.agent.assess.core.DiagnosisResult;
-import com.jujin.agent.data.AccountContext;
-import com.jujin.agent.data.Market;
+import com.jujin.agent.storage.AccountContext;
+import com.jujin.agent.storage.Market;
 import com.jujin.agent.runtime.ToolRegistry;
 import com.jujin.agent.runtime.ToolSpec;
 import com.jujin.agent.abilities.diagnosis.DiagnosisAbility;
@@ -29,7 +29,7 @@ class PortfolioAbilityTest {
             com.jujin.agent.abilities.portfolio.PortfolioService.class,
             com.jujin.agent.data.client.TencentQuoteClient.class,
             com.jujin.agent.data.index.StockInfoIndex.class,
-            com.jujin.agent.data.db.KlineStore.class,
+            com.jujin.agent.storage.db.KlineStore.class,
             DiagnosisPort.class);
         return c.newInstance(null, null, null, null, port);
     }

@@ -13,7 +13,7 @@ import com.jujin.agent.assess.store.DiagnosisMemory;
 import com.jujin.agent.assess.llm.LlmClient;
 
 import com.jujin.agent.assess.core.PromptRules;
-import com.jujin.agent.data.Market;
+import com.jujin.agent.storage.Market;
 import com.jujin.freeway.commons.json.JsonObject;
 import com.jujin.freeway.flow.FlowContext;
 import com.jujin.freeway.ioc.annotation.Inject;

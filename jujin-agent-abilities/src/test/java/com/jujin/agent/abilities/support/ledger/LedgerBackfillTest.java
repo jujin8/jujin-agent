@@ -1,13 +1,13 @@
 package com.jujin.agent.abilities.support.ledger;
 
-import com.jujin.agent.data.port.Decision;
+import com.jujin.agent.storage.port.Decision;
 
-import com.jujin.agent.data.model.KlinePeriod;
+import com.jujin.agent.storage.model.KlinePeriod;
 
-import com.jujin.agent.data.Market;
-import com.jujin.agent.data.StoragePaths;
-import com.jujin.agent.data.db.AttributionStore;
-import com.jujin.agent.data.db.KlineStore;
+import com.jujin.agent.storage.Market;
+import com.jujin.agent.storage.StoragePaths;
+import com.jujin.agent.storage.db.AttributionStore;
+import com.jujin.agent.storage.db.KlineStore;
 import com.jujin.agent.quant.contract.StrategyPlugin;
 import com.jujin.freeway.db.Database;
 import com.jujin.freeway.db.PoolConfig;
@@ -90,7 +90,7 @@ class LedgerBackfillTest {
     void fillsWhenDataIsAvailable(@TempDir Path homeDir) throws Exception {
         var db = sqlite(homeDir.resolve("attr.db"));
         try {
-            var ledger = new AttributionStore(new com.jujin.agent.data.db.AccountDatabases(homeDir));
+            var ledger = new AttributionStore(new com.jujin.agent.storage.db.AccountDatabases(homeDir));
             var klines = new KlineStore(homeDir);
 
             double[] stock = new double[60];
@@ -118,7 +118,7 @@ class LedgerBackfillTest {
     void doesNotFillBeforeMaturity(@TempDir Path homeDir) throws Exception {
         var db = sqlite(homeDir.resolve("attr.db"));
         try {
-            var ledger = new AttributionStore(new com.jujin.agent.data.db.AccountDatabases(homeDir));
+            var ledger = new AttributionStore(new com.jujin.agent.storage.db.AccountDatabases(homeDir));
             var klines = new KlineStore(homeDir);
             recordDecision(ledger, "600519", "momentum");
 
@@ -138,7 +138,7 @@ class LedgerBackfillTest {
     void missingDataWritesNullNotZero(@TempDir Path homeDir) throws Exception {
         var db = sqlite(homeDir.resolve("attr.db"));
         try {
-            var ledger = new AttributionStore(new com.jujin.agent.data.db.AccountDatabases(homeDir));
+            var ledger = new AttributionStore(new com.jujin.agent.storage.db.AccountDatabases(homeDir));
             var klines = new KlineStore(homeDir);
             recordDecision(ledger, "000001", "momentum");   // 没有任何 K 线
 
@@ -161,7 +161,7 @@ class LedgerBackfillTest {
     void rerunOverwritesSameRow(@TempDir Path homeDir) throws Exception {
         var db = sqlite(homeDir.resolve("attr.db"));
         try {
-            var ledger = new AttributionStore(new com.jujin.agent.data.db.AccountDatabases(homeDir));
+            var ledger = new AttributionStore(new com.jujin.agent.storage.db.AccountDatabases(homeDir));
             var klines = new KlineStore(homeDir);
             double[] stock = new double[60];
             for (int i = 0; i < 60; i++) stock[i] = 100 + i;
@@ -184,7 +184,7 @@ class LedgerBackfillTest {
     void unknownStrategyFallsBackToDefaultHorizon(@TempDir Path homeDir) throws Exception {
         var db = sqlite(homeDir.resolve("attr.db"));
         try {
-            var ledger = new AttributionStore(new com.jujin.agent.data.db.AccountDatabases(homeDir));
+            var ledger = new AttributionStore(new com.jujin.agent.storage.db.AccountDatabases(homeDir));
             var klines = new KlineStore(homeDir);
             ledger.recordDecision("local", "CN:600519:weird:2024-01-02",
                 new Decision(AS_OF, "CN", "600519", "weird", "weird", "BUY", 10, 0.5));

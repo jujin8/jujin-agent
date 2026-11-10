@@ -1,9 +1,9 @@
 package com.jujin.agent.migration;
 
 import com.jujin.agent.data.client.IndexCatalog;
-import com.jujin.agent.data.StoragePaths;
-import com.jujin.agent.data.db.MarketDailyStore;
-import com.jujin.agent.data.port.SnapshotRow;
+import com.jujin.agent.storage.StoragePaths;
+import com.jujin.agent.storage.db.MarketDailyStore;
+import com.jujin.agent.storage.port.SnapshotRow;
 import com.jujin.freeway.db.Database;
 import com.jujin.freeway.db.PoolConfig;
 import org.slf4j.Logger;

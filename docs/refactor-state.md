@@ -9,7 +9,7 @@
 
 | 项 | 值 |
 |---|---|
-| 模块数 | 9（`runtime / data-storage / data / quant / assess / abilities / harness / app / cli`） |
+| 模块数 | 9（`runtime / storage / data / quant / assess / abilities / harness / app / cli`） |
 | 测试 | **1271 个，`mvn -o -DskipFrontend=true verify` BUILD SUCCESS**（五道构建护栏 + 上下文压缩离线评测 + 启动守卫） |
 | 架构断言 | `scripts/check-retired.sh`（退场符号 + 模块依赖方向）、`scripts/check-deps.sh`（pom 声明 ↔ 实际引用）、`scripts/check-packages.sh`（quant 包依赖 DAG + 端口化债务棘轮）、`scripts/check-cycles.sh`（包级互相 import）、`scripts/check-unused-deps.sh`（外部依赖声明了却不用）——都绑在 `verify`；**各自的误报边界见下文「五道守卫」** |
 | 成品 jar | `jujin-agent-app/target/jujin-agent.jar` 16.0 MB；TUI `jujin-agent-cli-0.1.12.jar` 1.7 MB |
@@ -437,20 +437,20 @@ backtest → backtest.trade, contract, factor, precompute
 第一版我判断"不值得做"（换存储不在路线图），用户否了 —— 理由成立：值得做的不是
 "换存储"这件事本身，而是**依赖方向可断言**。现在做完了：
 
-- 新增 `data.port`：`KlineReadPort` / `FactorStorePort` / `MarketSnapshotPort` /
+- 新增 `storage.port`：`KlineReadPort` / `FactorStorePort` / `MarketSnapshotPort` /
   `FundamentalPort` / `ValuationPort` / `MarginPort` / `ConsensusPort` / `AdjFactorPort`
 - 行类型一并上提（它们是读契约的一部分，不是表结构细节）：
   `SnapshotRow` / `SnapshotMatrix` / `MarketContextRow` / `FactorRow` / `TechRow` /
   `MetaRow` / `ValuationRecord` / `MarginRecord` / `ConsensusRecord` / `Snapshot` /
   `FactorPoint`，以及 `KlineStore.Period` → `model.KlinePeriod`
-- **quant 主源码 `import ...data.db.*` 从 46 处（14 文件）降到 0**
+- **quant 主源码 `import ...storage.db.*` 从 46 处（14 文件）降到 0**
 - DI 加端口→实现绑定（换实现改一行）
-- `check-packages.sh` 第四条：quant 再依赖 `data.db` 直接失败（已反向验证）
+- `check-packages.sh` 第四条：quant 再依赖 `storage.db` 直接失败（已反向验证）
 
-**C11 已完成（2026-11-10）**：assess 也端口化收尾，quant/assess 主源码对 `data.db` 的 import 均为 0，
+**C11 已完成（2026-11-10）**：assess 也端口化收尾，quant/assess 主源码对 `storage.db` 的 import 均为 0，
 `check-packages.sh` 把这条改成**阻断**（此前 assess 只统计）。新增端口：
 `NewsPort` / `AnnouncementPort` / `SectorPort` / `PlaybookPort` / `AttributionPort` /
-`FundamentalStorePort`，`NodeRun`/`Decision`/`RoleOpinion` 三个 record 一并上提到 `data.port`。
+`FundamentalStorePort`，`NodeRun`/`Decision`/`RoleOpinion` 三个 record 一并上提到 `storage.port`。
 
 **旧记录（已过时）：assess 还没端口化**（10 个文件仍读 `NewsCache`/`AnnouncementsCache`/
 `SectorCache`/`PlaybookStore`/`AttributionStore`/`KlineStore`/`FinDataStore`）。
@@ -1131,7 +1131,7 @@ MountSource/LSP/workspace/ACP（与股票分析无关）。
 无必须项，也无"待做但排期"的项。
 
 - A 批 / B 批 / C1–C6 / C10 / C12 / C13 全部收口。
-- **C11 端口化：完成**（quant + assess 双向，主源码对 `data.db` 的 import 为 0，脚本阻断）。
+- **C11 端口化：完成**（quant + assess 双向，主源码对 `storage.db` 的 import 为 0，脚本阻断）。
 - **D14 可复现性：完成一部分**，剩下的"评分缓存生产启用"需单独验收。
 - **D15 线程所有权：前半完成（作业作用域试点 + 归属声明），后半 `ExecutorRegistry` 评估后不做**
   —— 理由见 D15 段：已无不设主的池，收益只是"名字集中"，代价是 40+ 处并发语义搬动。
@@ -1482,8 +1482,8 @@ factor.db 17.5G）。
 
 现有三道脚本守的都是"已知退场"和"已发生的越界"，没有一条守**边界朝向**：
 
-- `check-packages.sh`：`data.port/model/spi` 不得依赖 `db/adapter/web`（契约面只许依赖契约面）
-- `check-packages.sh`：**端口化债务棘轮** —— `abilities` 8 个文件、`app` 12 个文件直连 `data.db`
+- `check-packages.sh`：`storage.port/model/spi` 不得依赖 `db/adapter/web`（契约面只许依赖契约面）
+- `check-packages.sh`：**端口化债务棘轮** —— `abilities` 8 个文件、`app` 12 个文件直连 `storage.db`
   （分层前是 9 / 13），这条纪律以前只对 quant/assess 生效（上两层比中间层还松）。
   一次改完要动 20 个文件，所以用 `scripts/port-debt.txt` 做基线：**新增即红，存量只减不增**
 - `check-retired.sh`：`harness` 主源码不得出现 `com.jujin.agent.assess.`（连全限定名一起抓，
@@ -1497,7 +1497,7 @@ factor.db 17.5G）。
 
 | 模块 | 规模 | 判定 | 理由 |
 |---|---|---|---|
-| data | 27.7k/206 | **拆 1 个**（`data-storage`：`data/db` + 路径/探针/格式，约 9.5k/41） | 五类变更原因混在一个 artifact；唯一独占 sqlite/h2 依赖；包名不变 → 0 处源码改动，只改 pom。**本轮未做**（要动 5 个 pom + 测试目录） |
+| data | 27.7k/206 | **拆 1 个**（`storage`：`data/db` + 路径/探针/格式，约 9.5k/41） | 五类变更原因混在一个 artifact；唯一独占 sqlite/h2 依赖；包名不变 → 0 处源码改动，只改 pom。**本轮未做**（要动 5 个 pom + 测试目录） |
 | assess | 12.2k/85 | 保留 + 根包重排 | 46 文件/7.4k 行（61%）平铺根包，接口/存储/渲染同层 |
 | abilities | 4.9k/25 | 保留（命名空间已统一） | 2.4k/12 文件、只有 1 个消费者，拆模块无收益 |
 | app | 9.0k/63 | 保留 | 它不是"装配"，是**传输层 + 组合根**（51% handler、13% scheduler）。拆 web 模块 = 把 app 复制一份 |
@@ -1507,33 +1507,33 @@ factor.db 17.5G）。
 **明确不建议的动法**：`data/adapter` 独立（2026-08 才合并回来，1664 行/21 文件/零外部消费者）、
 `port` 独立（Maven 无法强制"只准用端口"）、`app` 拆 web 模块、为改名而改 artifactId。
 
-**留给下一轮**（附理由，避免重新论证）：`data-storage` 拆分、`AttributionStore`（823 行/4 张表）
+**留给下一轮**（附理由，避免重新论证）：`storage` 拆分、`AttributionStore`（823 行/4 张表）
 按职责拆四个 store、`ScoringSignalProvider` 与 `BatchScoreEngine` 两份 `buildScore`/`mean`/`cheapness`
 （逐字节相同）合并 + `StockScore.fromJson` 收掉两个解析器、`StoragePaths` 七关注点分家、
 `assess` 根包 46 文件分包、`data/web`（网页抓取/文档/报表）迁出 data 模块。
 
-### 模块划分落地（2026-11-10）：拆出 data-storage
+### 模块划分落地（2026-11-10）：拆出 storage
 
 按第三轮评估执行第一项。**拆分前先破了环**，否则新模块只会把结重新打一遍。
 
-#### 一、先解环：把采集编排搬出 `data.db`
+#### 一、先解环：把采集编排搬出 `storage.db`
 
-`data.db` 原来向外依赖 10+ 个网络/采集类（`DataCollector` → `TencentFqKLineClient`/`DataFeed`、
-`DataBackfillService` → 各 Collector/Client…），而 `data` 根包的服务又要用 `data.db` 的 store ——
+`storage.db` 原来向外依赖 10+ 个网络/采集类（`DataCollector` → `TencentFqKLineClient`/`DataFeed`、
+`DataBackfillService` → 各 Collector/Client…），而 `data` 根包的服务又要用 `storage.db` 的 store ——
 **双向依赖**，按文件数切一刀会得到一个互指的两模块。
 
-- 5 个"采集编排/缓存"类搬出 `data.db` → `com.jujin.agent.data.collect`：
+- 5 个"采集编排/缓存"类搬出 `storage.db` → `com.jujin.agent.data.collect`：
   `DataCollector`、`DataBackfillService`、`ValuationCache`、`MarginCache`、`SectorCollector`
 - `DataReadinessChecker`（读库做覆盖度体检）搬去 `com.jujin.agent.data.health`
-- `EastMoneyDividendClient.DividendRecord` 提到 `data.model`（存储层要用，但不能依赖客户端）
+- `EastMoneyDividendClient.DividendRecord` 提到 `storage.model`（存储层要用，但不能依赖客户端）
 - `AccountContext`、`cron` 包随之下沉到存储层
 
-之后 `data.db` 只剩对**可下沉类型**的依赖（`StoragePaths`/`Market`/`KLineBar`/`TradingCalendar`/…），
+之后 `storage.db` 只剩对**可下沉类型**的依赖（`StoragePaths`/`Market`/`KLineBar`/`TradingCalendar`/…），
 环消失了。
 
-#### 二、新模块 `jujin-agent-data-storage`
+#### 二、新模块 `jujin-agent-storage`
 
-装：`data.db`（29 文件）、`data.port`、`data.model`、`data.cron`，以及根包的存储基础设施
+装：`storage.db`（29 文件）、`storage.port`、`storage.model`、`data.cron`，以及根包的存储基础设施
 （`StoragePaths`/`StorageLayout`/`DataRootProbe`/`RootResolution`/`EnvCascade`/`StoreFormat`/
 `AtomicFile`/`DataUtils`/`DataReadException`/`AccountContext`）与基础值类型
 （`Market`/`Exchange`/`Board`/`KLineBar`/`DatedLine`/`StockIdentity`/`StockInfo`/`TradingCalendar`）。
@@ -1542,13 +1542,13 @@ factor.db 17.5G）。
 
 代价与取舍（写在 pom 注释里）：`com.jujin.agent.data` 这个**根包**被两个模块共用（拆包）。
 Java 类路径下没问题（最终 shade 成一个 jar），但代价是"按包名判断模块归属"的脚本会失效 ——
-所以 `data-storage → data` 这条边界交给 **Maven 自己**（若依赖上去就是模块环，构建直接失败），
+所以 `storage → data` 这条边界交给 **Maven 自己**（若依赖上去就是模块环，构建直接失败），
 其余方向仍由 `check-retired.sh` 的 `layers()` 断言。
 
 #### 三、护栏同步
 
-- `check-packages.sh` ⑤（契约面反向依赖）的路径改到 `jujin-agent-data-storage/...`
-- `check-retired.sh` 新增：`data-storage` 不得依赖 runtime/quant/assess/abilities/harness/app
+- `check-packages.sh` ⑤（契约面反向依赖）的路径改到 `jujin-agent-storage/...`
+- `check-retired.sh` 新增：`storage` 不得依赖 runtime/quant/assess/abilities/harness/app
 
 #### 四、assess 根包重排（已完成）
 
@@ -1590,7 +1590,7 @@ Java 类路径下没问题（最终 shade 成一个 jar），但代价是"按包
 
 **先说结论：没有模块级环**（Maven 本身也不允许）。包级环分两类：
 
-- **父子环**（`data` ↔ `data.db`、`assess` ↔ `assess.store` 等 19 对）：根包与子包互引。
+- **父子环**（`data` ↔ `storage.db`、`assess` ↔ `assess.store` 等 19 对）：根包与子包互引。
   这是"根包里还留着 DAG 引擎与分析器基类"的正常形态，不构成设计问题 ——
   `quant` 当年把根包清空后才消除同类现象，`assess`/`data` 的根包仍是工作区。
 - **同层环**（真正要清的）：初次扫出 3 个，本轮清掉 2 个：
@@ -1690,7 +1690,7 @@ assess 根包原有 35 个类平铺，与 7 个子包互相引用（父子环）
   `assess.core <-> quant.factor`，删掉后恢复绿。
 
 顺带：`check-packages.sh` 的端口化债务棘轮从 22 行收到 20 行
-（`DataRefreshService`、`ScheduledTasks` 在分层后不再直连 `data.db`）。
+（`DataRefreshService`、`ScheduledTasks` 在分层后不再直连 `storage.db`）。
 
 ### 改名：`analyst` → `assess`（模块 + 根包，2026-11-10）
 
@@ -1744,6 +1744,36 @@ test 作用域）、5 个 pom、4 个守卫脚本、`bin/backend.sh`、5 个文�
 存储格式版本本来就由 `StoreFormat` 独立记录）。历史文档（CHANGELOG、带日期的审计报告）保持原样，
 那是当时的记录，改了等于篡改。
 
+### P0 落地：storage 命名空间独立（2026-11-10）
+
+完整评估见 `docs/architecture-evaluation-2026-11-10.md`。P0 是它列的第一步，因为它不改语义、
+不碰装配、不动数据，却能把一块 237 文件的审计盲区补上。
+
+**做了什么**
+
+| 动作 | 规模 |
+|---|---|
+| 包名 `com.jujin.agent.data.*` → `com.jujin.agent.storage.*`（`db`/`port`/`model`/`cron`/根） | storage 内 112 个文件 |
+| 模块名 `jujin-agent-data-storage` → `jujin-agent-storage`（恢复"模块名 = 根包名"） | 4 个 pom + `backend.sh` + 守卫 + 文档 |
+| 模块外按**类名**精确改写（不能整串替换：`com.jujin.agent.data.session.*` 属 data 模块，不能动） | 304 个文件 / 1044 处 |
+| 17 处 `import com.jujin.agent.data.*;` → `storage.*` | 通配 import 只能人工判断归属 |
+
+**改名当下立刻暴露的东西**（这正是这次拆分原本丢掉的价值）：
+
+1. `check-deps.sh` 把 storage 加回 `MODULES` 后**立刻红了 5 个模块** ——
+   `quant`/`assess`/`abilities`/`harness`/`app` 都在用 storage 的类，却都靠 `data` 的传递依赖。
+   已给这 5 个 pom 补显式声明（compile）。**反向验证**：摘掉 `quant` 的 storage 声明 → 立刻报红，
+   加回去 → 绿。这条断言此前对 storage 完全失明。
+2. `data` 模块的两个测试（`StableStockInfoTest`、`TencentFqKLineFactorTest`）找不到 `Market`/`KLineBar`
+   —— 它们**没有 import，靠"同包"解析**，因为拆包前两者都在 `com.jujin.agent.data`。
+   这是"跨模块同包"耦合真实存在的最直接证据：编译器替它兜着，人看不见。
+
+**守卫同步**：`check-packages.sh` 的三处 `import ...data.db.` 模式改 `storage.db.`（端口化棘轮基线
+`scripts/port-debt.txt` 的路径不变，因为它记的是 abilities/app 的文件）；`check-retired.sh` 的
+`layers jujin-agent-storage ...` 与"不能靠包名判断 storage→data"那段说明一并改写。
+
+**验证**：`mvn -o -DskipFrontend=true clean verify` BUILD SUCCESS，1271 个测试不增不减，五道守卫全绿。
+
 ### 五道守卫：查什么、什么时候会误报（2026-11-10）
 
 **这张表是唯一一份**（README 只列名单并指到这里）。加"误报边界"这一列的理由很具体：
@@ -1753,10 +1783,10 @@ test 作用域）、5 个 pom、4 个守卫脚本、`bin/backend.sh`、5 个文�
 
 | 守卫 | 查什么 | 什么时候会误报 / 漏报 |
 |---|---|---|
-| `check-retired.sh` | 退场符号黑名单不得复活（`ChatAgent`、`IntentClassifier`、`ChatMemory`、旧命名空间 `com.jujin.agent.support.*`…）；模块依赖方向（`data-storage` 不得依赖任何上层、`harness` 主源码不得出现 `assess` 全限定名、`app` 不得依赖 `cli`、`abilities`/`harness` 不得依赖 `web`）；回测编排唯一落点；公开库表只许由 `db/schema/*.sql` 建 | 判据是「行首是否为注释」：块注释续行（`*`）与单行 `/** … */` 能排除，但**代码行尾注释**和**字符串字面量里的全限定名**会被算成"还在用" → 误报；反向依赖用前缀匹配（`import com.jujin.agent.<模块>`），将来出现同前缀的别的包会被误判 |
-| `check-deps.sh` | 内部模块之间：pom 声明的 compile / test 依赖 ↔ 主源码 / 测试源码的实际引用，两个方向都查（用了没声明、声明了没用） | 靠 `jujin-agent-<名>` ↔ `com.jujin.agent.<名>` 对应；**共用包名的模块认不出**（`data-storage` 与 `data` 都在 `com.jujin.agent.data.*`，所以前者不进 `MODULES`，那条边界交给 Maven 的模块环）；反射/字符串取类名 → 漏报 |
+| `check-retired.sh` | 退场符号黑名单不得复活（`ChatAgent`、`IntentClassifier`、`ChatMemory`、旧命名空间 `com.jujin.agent.support.*`…）；模块依赖方向（`storage` 不得依赖任何上层、`harness` 主源码不得出现 `assess` 全限定名、`app` 不得依赖 `cli`、`abilities`/`harness` 不得依赖 `web`）；回测编排唯一落点；公开库表只许由 `db/schema/*.sql` 建 | 判据是「行首是否为注释」：块注释续行（`*`）与单行 `/** … */` 能排除，但**代码行尾注释**和**字符串字面量里的全限定名**会被算成"还在用" → 误报；反向依赖用前缀匹配（`import com.jujin.agent.<模块>`），将来出现同前缀的别的包会被误判 |
+| `check-deps.sh` | 内部模块之间：pom 声明的 compile / test 依赖 ↔ 主源码 / 测试源码的实际引用，两个方向都查（用了没声明、声明了没用） | 靠 `jujin-agent-<名>` ↔ `com.jujin.agent.<名>` 对应；**共用包名的模块认不出**（`storage` 与 `data` 都在 `com.jujin.agent.data.*`，所以前者不进 `MODULES`，那条边界交给 Maven 的模块环）；反射/字符串取类名 → 漏报 |
 | `check-cycles.sh` | 全仓任意两个包不得互相 `import`；父子包（`a` 与 `a.b`）不计 | 只认 `import`：**直接用全限定名**（不 import）的互引漏报；嵌套类 `import a.B.C` 会被截成包 `a.B`（幽灵节点），恰好成环时误报；`import static` 不匹配 → 漏报 |
-| `check-packages.sh` | `quant` 包依赖是 DAG；`quant`/`assess` 不得直连 `data.db`；`data` 契约面（`port`/`model`/`spi`）不得反向依赖 `db`/`adapter`/`web`；**端口化债务棘轮**（`abilities`/`app` 直连 `data.db` 的文件清单只减不增） | 棘轮按**文件路径**比基线：文件改名或移动会同时报「新增了直连」❌ 与「债务减少」ℹ️，需同步 `scripts/port-debt.txt`；债务减少只提示、不失败 |
+| `check-packages.sh` | `quant` 包依赖是 DAG；`quant`/`assess` 不得直连 `storage.db`；`data` 契约面（`port`/`model`/`spi`）不得反向依赖 `db`/`adapter`/`web`；**端口化债务棘轮**（`abilities`/`app` 直连 `storage.db` 的文件清单只减不增） | 棘轮按**文件路径**比基线：文件改名或移动会同时报「新增了直连」❌ 与「债务减少」ℹ️，需同步 `scripts/port-debt.txt`；债务减少只提示、不失败 |
 | `check-unused-deps.sh` | 外部依赖：pom 里声明了、本模块 main+test 一处代码引用都没有 → 红；**没登记的外部依赖也红** | 反射 / SPI（`META-INF/services`）/ JDBC 驱动这类源码里永远没有 `import` 的库会误报 → 在 `scripts/deps-packages.txt` 标 `runtime`；只提供资源、只做注解处理的包同理。口径细节与白名单维护见下文「外部依赖：pom 里声明 ≠ 真在用」 |
 
 **共同的漏报面**：五道守卫全是静态 grep 家族，盲区是同一个——**名字到运行时才解析的东西**。
@@ -1785,7 +1815,7 @@ test 作用域）、5 个 pom、4 个守卫脚本、`bin/backend.sh`、5 个文�
 2. **`ModuleAssemblyShapeTest`** —— 装配的**形状**断言：逐个扩展点断言数量
    （能力、分析师、策略插件、数据源适配器、`TopicCache`、`FlowDriver` 与拦截器链）。
    反射式注册没有 import 可查，**数数量是唯一可靠的检查**；少一个或多一个都红。
-3. **真库往返测试** —— `data-storage` 的测试开真 SQLite 文件：驱动丢失、schema 不一致
+3. **真库往返测试** —— `storage` 的测试开真 SQLite 文件：驱动丢失、schema 不一致
    会当场失败；H2 只在迁移工具的测试里开（旧 `.mv.db` 专用）。
 4. **`DataL0Check`（结构不变量）** —— OHLC 关系、单位、日期、主键。定时任务与手工检查
    用的是**同一份 Java 判据**，不是另写一套 SQL 脚本（两套实现必然漂移）。
@@ -1812,7 +1842,7 @@ test 作用域）、5 个 pom、4 个守卫脚本、`bin/backend.sh`、5 个文�
 | 包前缀（全限定名也算） | 只看 `import` 行 | `data` 用的正是 `com.jujin.freeway.db.PoolConfig.defaults(...)`，只认 import 会**误杀** |
 
 反向验证过两条分支：塞未登记依赖 → 报"未登记"；塞登记了但没用的（jsoup）→ 报"声明了却不用"。
-首次运行立刻抓出两处陈年残留：`data-storage` 声明了 `pinyin4j` 与 `caffeine`
+首次运行立刻抓出两处陈年残留：`storage` 声明了 `pinyin4j` 与 `caffeine`
 （两者都是 `data` 在用），跟着上次拆模块被复制了过来 —— 已摘除。
 
 #### 白名单怎么维护（`scripts/deps-packages.txt`）
@@ -1839,7 +1869,7 @@ test 作用域）、5 个 pom、4 个守卫脚本、`bin/backend.sh`、5 个文�
 （`jdbc:sqlite:` / `jdbc:h2:`）加载，源码里一处 import 都没有，删了要到**运行期**
 才炸 `No suitable driver` —— 这也正是这条断言不能只数 import 的原因。
 
-**依赖残留（2026-11-10 清掉）**：`h2` 曾在根 `dependencyManagement`、`data-storage`、`data`
+**依赖残留（2026-11-10 清掉）**：`h2` 曾在根 `dependencyManagement`、`storage`、`data`
 三处声明，但三个模块的**主源码一处 `org.h2` 都没有** —— 退役后没跟着摘掉。
 根因是 `check-deps.sh` 只比"内部模块声明 ↔ 内部 import"，外部库没人管。
 清理后：只有 `jujin-agent-app` 以 **test** 作用域声明它（唯一消费者是
@@ -1851,7 +1881,7 @@ test 作用域）、5 个 pom、4 个守卫脚本、`bin/backend.sh`、5 个文�
 > 全量重编却看不见同模块的 main 产物，报一片"找不到符号"。`mvn clean verify` 即恢复 ——
 > 这不是代码错了，是增量编译的状态失效。第 2 条约束里说的"要准数就 clean"同理。
 >
-> **clean 也不是百分百**：2026-11-10 有一次 `clean verify` 在 data-storage 的 testCompile
+> **clean 也不是百分百**：2026-11-10 有一次 `clean verify` 在 storage 的 testCompile
 > 报 `NoSuchFileException`（说刚编好的 `.class` 不存在），同一条命令重跑就绿；
 > 单模块 `-pl ... -am` 编译不复现。遇到这类先原样重跑一次再排查，别急着改代码 ——
 > 对着一个 flaky 的编译状态改源码，是最容易改坏东西的路径。
@@ -1859,7 +1889,7 @@ test 作用域）、5 个 pom、4 个守卫脚本、`bin/backend.sh`、5 个文�
 **顺带修掉的两个问题**：
 
 1. `bin/backend.sh` 的模块清单早就过期了 —— 还列着已不存在的 `jujin-agent-script`，
-   又漏了上次拆出来的 `jujin-agent-data-storage`。这两行一执行就 `mvn -pl` 失败。
-2. `check-deps.sh` **不能**把 `data-storage` 放进 `MODULES`：它和 `data` 共用
+   又漏了上次拆出来的 `jujin-agent-storage`。这两行一执行就 `mvn -pl` 失败。
+2. `check-deps.sh` **不能**把 `storage` 放进 `MODULES`：它和 `data` 共用
    `com.jujin.agent.data.*` 包名（拆包不拆命名空间），前缀判定会把它自己当成
    "引用了 data 却没声明"。这条边界交给 Maven（模块环直接编译失败），脚本里已注明。

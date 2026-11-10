@@ -4,14 +4,16 @@ import com.jujin.agent.data.client.EastMoneyDividendClient;
 
 import com.jujin.agent.data.client.TencentFqKLineClient;
 
-import com.jujin.agent.data.db.AdjFactorStore;
+import com.jujin.agent.storage.KLineBar;
+import com.jujin.agent.storage.Market;
+import com.jujin.agent.storage.db.AdjFactorStore;
 import org.junit.jupiter.api.Test;
 
 import java.time.LocalDate;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.*;
-import com.jujin.agent.data.port.FactorPoint;
+import com.jujin.agent.storage.port.FactorPoint;
 
 /** 方案 A 端到端验证：真实价 + 标准复权因子（东财分红推导）重建前复权。 */
 class TencentFqKLineFactorTest {

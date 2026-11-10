@@ -6,7 +6,7 @@ import com.jujin.agent.assess.core.AiguFactorSnapshot;
 
 import com.jujin.agent.assess.core.KEY;
 
-import com.jujin.agent.data.KLineBar;
+import com.jujin.agent.storage.KLineBar;
 import com.jujin.agent.data.indicator.RiskMetrics;
 import com.jujin.agent.data.indicator.TechnicalSummary;
 import com.jujin.freeway.flow.FlowContext;

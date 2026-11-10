@@ -6,7 +6,7 @@ import java.util.List;
 import java.util.Map;
 import com.jujin.agent.quant.contract.MarketSnapshot;
 import com.jujin.agent.quant.contract.Position;
-import com.jujin.agent.data.port.Snapshot;
+import com.jujin.agent.storage.port.Snapshot;
 
 /**
  * 组合管理器接口 — 持仓状态机。

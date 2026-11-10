@@ -1,8 +1,8 @@
 package com.jujin.agent.data.client;
 
-import com.jujin.agent.data.Market;
+import com.jujin.agent.storage.Market;
 
-import com.jujin.agent.data.KLineBar;
+import com.jujin.agent.storage.KLineBar;
 
 import com.jujin.freeway.commons.json.JsonArray;
 import com.jujin.freeway.commons.json.JsonObject;
@@ -22,7 +22,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import com.jujin.agent.data.port.FactorPoint;
+import com.jujin.agent.storage.port.FactorPoint;
 
 /**
  * 腾讯前复权日 K 客户端 — {@code https://ifzq.gtimg.cn/appstock/app/fqkline/get}。

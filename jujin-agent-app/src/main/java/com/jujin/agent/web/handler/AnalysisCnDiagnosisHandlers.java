@@ -20,9 +20,9 @@ import com.jujin.agent.assess.store.DiagnosisMemory;
 
 import com.jujin.agent.assess.store.DiagnosisStore;
 
-import com.jujin.agent.data.Market;
-import com.jujin.agent.data.StoragePaths;
-import com.jujin.agent.data.db.FinDataStore;
+import com.jujin.agent.storage.Market;
+import com.jujin.agent.storage.StoragePaths;
+import com.jujin.agent.storage.db.FinDataStore;
 import com.jujin.freeway.commons.json.JsonUtils;
 import com.jujin.agent.web.support.ApiSupport;
 import com.jujin.freeway.http.HttpContext;

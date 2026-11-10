@@ -1,8 +1,8 @@
 package com.jujin.agent.data.derive;
 
-import com.jujin.agent.data.KLineBar;
+import com.jujin.agent.storage.KLineBar;
 
-import com.jujin.agent.data.Market;
+import com.jujin.agent.storage.Market;
 
 import com.jujin.agent.data.client.KLineAmountSource;
 

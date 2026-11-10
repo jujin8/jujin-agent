@@ -2,7 +2,7 @@ package com.jujin.agent.app;
 
 import com.jujin.agent.analysis.AnalysisModule;
 import com.jujin.agent.data.wiring.DataModule;
-import com.jujin.agent.data.StoragePaths;
+import com.jujin.agent.storage.StoragePaths;
 import com.jujin.freeway.boot.FreewayApp;
 import com.jujin.freeway.flow.FlowModule;
 import com.jujin.freeway.http.HttpModule;
@@ -86,8 +86,8 @@ public final class AgentApp {
         //   真实文件系统才能定（JJ_DATA 显式指定 / $APP/data / 首次初始化），
         //   这不是静态初始化能做的事。
         // ═══════════════════════════════════════════════════════════
-        var probe = com.jujin.agent.data.DataRootProbe.resolve(
-            com.jujin.agent.data.EnvCascade::resolve,
+        var probe = com.jujin.agent.storage.DataRootProbe.resolve(
+            com.jujin.agent.storage.EnvCascade::resolve,
             Path.of(System.getProperty("user.home")),
             StoragePaths.app());
         for (var p : probe.problems()) {
@@ -101,7 +101,7 @@ public final class AgentApp {
         StoragePaths.install(probe.layout());
         LOG.info("[layout] {}", probe.layout().describe());
         try {
-            if (com.jujin.agent.data.DataRootProbe.initialize(probe.layout().data())) {
+            if (com.jujin.agent.storage.DataRootProbe.initialize(probe.layout().data())) {
                 LOG.info("[layout] 公开数据根已初始化: {}", probe.layout().data());
             }
         } catch (IOException e) {
@@ -130,12 +130,12 @@ public final class AgentApp {
         //   —— 那之后再迁移，"目标已存在"会把真正的大件数据全挡在旧位置
         //   （2026-11-06 真实事故：4.6G 公开数据在迁移后被判定为"目标已存在"而留在旧根）
         // ═══════════════════════════════════════════════════════════
-        com.jujin.agent.data.StoragePaths.ensureRoots();
+        com.jujin.agent.storage.StoragePaths.ensureRoots();
         try {
-            com.jujin.agent.data.db.LayoutMigration.run(
-                com.jujin.agent.data.StoragePaths.home(),
-                com.jujin.agent.data.StoragePaths.data(),
-                com.jujin.agent.data.StoragePaths.app(),
+            com.jujin.agent.storage.db.LayoutMigration.run(
+                com.jujin.agent.storage.StoragePaths.home(),
+                com.jujin.agent.storage.StoragePaths.data(),
+                com.jujin.agent.storage.StoragePaths.app(),
                 "0.1.12");
         } catch (RuntimeException e) {
             LOG.warn("目录布局迁移跳过: {}", e.getMessage());
@@ -171,7 +171,7 @@ public final class AgentApp {
         // **必须在任何采集/查询之前** —— 否则第一次写入时各自懒建，
         // 失败点会分散在业务逻辑里，看不出是 schema 问题。
         try {
-            app.get(com.jujin.agent.data.db.PublicDatabases.class).bootstrapAll();
+            app.get(com.jujin.agent.storage.db.PublicDatabases.class).bootstrapAll();
         } catch (RuntimeException e) {
             LOG.error("公开库 schema 引导失败（数据功能将不可用）: {}", e.getMessage());
         }
@@ -203,10 +203,10 @@ public final class AgentApp {
         // 调参得翻代码。打出来，运维与实验都能当场确认当前值。
         // 一次性：把混在公开库里的账户私有表搬进账户库（幂等；失败不阻塞启动）
         try {
-            var ledgerStore = app.get(com.jujin.agent.data.db.AttributionStore.class);
+            var ledgerStore = app.get(com.jujin.agent.storage.db.AttributionStore.class);
             var pubDb = app.get(com.jujin.freeway.db.Database.class);
-            com.jujin.agent.data.db.LegacyAccountMigration.run(
-                pubDb, ledgerStore, com.jujin.agent.data.db.AttributionStore.DEFAULT_ACCOUNT);
+            com.jujin.agent.storage.db.LegacyAccountMigration.run(
+                pubDb, ledgerStore, com.jujin.agent.storage.db.AttributionStore.DEFAULT_ACCOUNT);
         } catch (RuntimeException e) {
             LOG.warn("存量账户数据迁移跳过: {}", e.getMessage());
         }

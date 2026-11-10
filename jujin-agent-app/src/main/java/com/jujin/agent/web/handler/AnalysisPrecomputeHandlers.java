@@ -1,7 +1,7 @@
 package com.jujin.agent.web.handler;
 
 import com.jujin.agent.analysis.event.AnalysisEvents;
-import com.jujin.agent.data.db.PrecomputedFactorStore;
+import com.jujin.agent.storage.db.PrecomputedFactorStore;
 import com.jujin.agent.quant.precompute.FactorPrecomputeService;
 import com.jujin.agent.quant.factor.PrecomputeGlobals;
 import com.jujin.agent.quant.factor.TechPrecomputeService;

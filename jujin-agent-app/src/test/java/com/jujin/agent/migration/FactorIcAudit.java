@@ -1,9 +1,9 @@
 package com.jujin.agent.migration;
 
-import com.jujin.agent.data.Market;
-import com.jujin.agent.data.db.AdjFactorStore;
-import com.jujin.agent.data.db.KlineStore;
-import com.jujin.agent.data.db.PrecomputedFactorStore;
+import com.jujin.agent.storage.Market;
+import com.jujin.agent.storage.db.AdjFactorStore;
+import com.jujin.agent.storage.db.KlineStore;
+import com.jujin.agent.storage.db.PrecomputedFactorStore;
 import com.jujin.freeway.commons.json.JsonObject;
 import com.jujin.freeway.commons.json.JsonUtils;
 import org.slf4j.Logger;
@@ -13,7 +13,7 @@ import java.nio.file.Path;
 import java.sql.DriverManager;
 import java.time.LocalDate;
 import java.util.*;
-import com.jujin.agent.data.model.KlinePeriod;
+import com.jujin.agent.storage.model.KlinePeriod;
 
 /**
  * 单因子有效性审计 — 逐因子分层收益（top decile 未来20日收益 − bottom decile）。

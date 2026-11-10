@@ -1,8 +1,8 @@
 package com.jujin.agent.data.client;
 
-import com.jujin.agent.data.DataUtils;
+import com.jujin.agent.storage.DataUtils;
 
-import com.jujin.agent.data.model.Announcement;
+import com.jujin.agent.storage.model.Announcement;
 import com.jujin.freeway.commons.json.JsonArray;
 import com.jujin.freeway.commons.json.JsonObject;
 import com.jujin.freeway.commons.json.JsonUtils;

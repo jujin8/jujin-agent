@@ -1,9 +1,9 @@
 package com.jujin.agent.assess.contract;
 
 import com.jujin.agent.assess.core.KEY;
-import com.jujin.agent.data.StockIdentity;
-import com.jujin.agent.data.StockInfo;
-import com.jujin.agent.data.model.DataItem;
+import com.jujin.agent.storage.StockIdentity;
+import com.jujin.agent.storage.StockInfo;
+import com.jujin.agent.storage.model.DataItem;
 import com.jujin.agent.data.store.DataSession;
 import com.jujin.agent.data.store.TopicDataResolver;
 import com.jujin.freeway.flow.FlowContext;

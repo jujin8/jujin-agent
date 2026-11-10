@@ -4,7 +4,7 @@ import com.jujin.agent.assess.graph.TaskGraphDriver;
 import com.jujin.agent.assess.graph.GraphSetup;
 import com.jujin.agent.assess.core.InvestStyleProfile;
 import com.jujin.agent.data.wiring.DataModule;
-import com.jujin.agent.data.StoragePaths;
+import com.jujin.agent.storage.StoragePaths;
 import com.jujin.agent.web.LlmGateFilter;
 import com.jujin.freeway.db.DbModule;
 import com.jujin.freeway.flow.FlowDriver;
@@ -42,10 +42,10 @@ class DiagnosisPipelineAssemblyTest {
         originalUserHome = System.getProperty("user.home");
         System.setProperty("user.home", home.toString());
         System.setProperty("freeway.db.url",
-            com.jujin.agent.data.StoragePaths.sqliteUrl(home.resolve("pipeline.db")));
+            com.jujin.agent.storage.StoragePaths.sqliteUrl(home.resolve("pipeline.db")));
         // SQLite 无用户名概念，但 PoolConfig 要求非空（生产由 AgentConfigLoader 内嵌默认值提供，
         // 本测试走裸容器，需自行给出）
-        System.setProperty("freeway.db.username", com.jujin.agent.data.StoragePaths.SQLITE_USER);
+        System.setProperty("freeway.db.username", com.jujin.agent.storage.StoragePaths.SQLITE_USER);
     }
 
     @AfterEach
