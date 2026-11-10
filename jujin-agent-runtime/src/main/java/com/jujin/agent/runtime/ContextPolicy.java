@@ -24,7 +24,9 @@ public record ContextPolicy(int maxChars, int foldToolChars, int keepRecentGroup
     public static final ContextPolicy OFF = new ContextPolicy(Integer.MAX_VALUE, 400, 2);
 
     public ContextPolicy {
-        if (maxChars < 1_000) throw new IllegalArgumentException("maxChars 太小: " + maxChars);
+        // 下限只防"明显写错的配置"（比如 0 或负数）；评测需要用短语料配小预算，
+        // 所以放到 200，而不是 1000 —— 否则小语料永远触发不了压缩
+        if (maxChars < 200) throw new IllegalArgumentException("maxChars 太小: " + maxChars);
         if (foldToolChars < 40) throw new IllegalArgumentException("foldToolChars 太小: " + foldToolChars);
         if (keepRecentGroups < 0) throw new IllegalArgumentException("keepRecentGroups 不能为负");
     }

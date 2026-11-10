@@ -10,7 +10,7 @@
 | 项 | 值 |
 |---|---|
 | 模块数 | 8（`runtime / data / quant / analyst / abilities / harness / app / cli`） |
-| 测试 | **1183 个，`mvn -o verify` BUILD SUCCESS**（四道构建护栏） |
+| 测试 | **1187 个，`mvn -o verify` BUILD SUCCESS**（四道构建护栏 + 上下文压缩离线评测） |
 | 架构断言 | `scripts/check-retired.sh`（退场符号 + 模块依赖方向）、`scripts/check-deps.sh`（pom 声明 ↔ 实际引用）、`scripts/check-packages.sh`（quant 包依赖 DAG）——都绑在 `verify` |
 | 成品 jar | `jujin-agent-app/target/jujin-agent.jar` 19.1 MB；TUI `jujin-agent-cli-0.1.12.jar` 1.7 MB |
 
@@ -833,6 +833,23 @@ transcript，所以不存在 user 消息插进 `tool_use`/`tool_result` 之间�
 **真机**：预置 24 条消息（12655 字符，开头埋"600519 / 1444.99 / 30%"），历史预算 4000。
 首次请求即触发摘要（`coversUpTo=15`、丢弃 6700 字符 → 209 字摘要），摘要里数字一个没丢，
 回答仍是"成本价 1444.99 元、标的 600519、仓位 30%"。
+
+**上下文压缩离线评测（已完成，2026-11-10）**
+
+`ContextRecallEvalTest`：12 条语料（按真实会话形状构造，事实由我们指定、可复现不含隐私），
+断言"压缩之后关键数字还在"。Tier A（P0，确定性）进 `verify`；Tier B（P1 摘要）要模型，手动开。
+
+**基线 9/12**，三个已知缺口写进 `KNOWN_GAPS`（不在清单里的失败立刻红；修好一个测试会提醒
+更新基线）：
+
+1. `long-tool-mid-fact` —— 折叠只保首尾，中段数字丢（设计取舍，修法是"额外抽数字密集片段"）
+2. `long-chat-early-fact` —— P0 第 3 档丢早期对话（生产里该由 P1 兜；提醒 P0 不是万能）
+3. `multi-tools` —— 短工具结果折不动 → 整组被丢 → 代码丢（修法：丢前抽取代码/数字）
+
+反向验证：把折叠改成首尾也丢 → 9→4 通过、"新增失败 5"报红。
+
+**局限**：本机只有一条真实会话（35 条消息 / 1125 字符），凑不出真实长会话集；
+语料是合成的，等真实数据积累起来替换 fixture 即可，评测代码不用改。
 
 **下一步候选（按价值）**
 1. ~~会话跨轮记忆~~ ✅ 已完成（见下）；上下文压缩仍待做

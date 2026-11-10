@@ -267,5 +267,70 @@ seq=26 coversUpTo=15 degraded=false 丢弃字符=6700 摘要长度=209
 
 数字一个没丢 —— 这正是提示词那四条要保住的东西。
 
-**未做**：摘要质量没有回归基准（现在只有"数字不丢"这一条真机抽查）。要更稳的话，
-下一步该做的是拿十几个真实长会话跑一个"关键事实召回"的离线集，而不是继续加机制。
+**离线评测（2026-11-10 建，见 §13）**：`ContextRecallEvalTest`。
+
+---
+
+## 13. 关键事实召回离线评测（2026-11-10 建）
+
+### 语料的真实来源（必须先说清）
+
+**本机只有一条真实会话**（`~/.jujin-agent`，35 条消息、1125 字符正文），凑不出
+"十几个真实长会话"。所以这 12 条是**按真实会话的形状构造的**：
+
+- 形状来自真实用法：单条超长工具结果、数字密集财报、代码与日期混排、
+  事实埋在中段/首部/尾部/最近一组、短工具结果、超长用户消息
+- **关键事实是我们指定的**，因此可复现、不含任何隐私（持仓、成本价都是编的）
+
+等积累到足够的真实长会话，把 `src/test/resources/eval/context-recall/*.json` 换掉即可，
+评测代码不用改。
+
+### 两档
+
+| 档 | 跑什么 | 何时 |
+|---|---|---|
+| **Tier A** | P0 轮内折叠后，关键事实是否还在 | 每次 `mvn verify`（确定性、不调模型） |
+| **Tier B** | P1 摘要后，关键事实是否还在 | 手动 `-Djj.eval.digest=true`（要 key，会花钱） |
+
+### 基线（Tier A，2026-11-10 首次跑出）
+
+```
+codes-and-dates            keep ✅  1248→436/档1
+dense-numbers              keep ✅   874→432/档1
+long-chat-early-fact       keep ❌  1829→892/档3  丢失=[1444.99, 30%]
+long-tool-head-fact        keep ✅  2432→441/档1
+long-tool-mid-fact         keep ❌  2445→445/档1  丢失=[644.67]
+long-tool-tail-fact        keep ✅  2424→441/档1
+mixed-language             keep ✅  2860→434/档1
+multi-tools                keep ❌  1887→947/档3  丢失=[600519, 000858]
+near-budget                keep ✅   330→330/档0
+no-fact                    keep ✅   613→613/档0
+recent-fact                keep ✅  2923→1353/档1
+single-huge-user           overflow ✅ 9009→9009/档0
+通过 9/12
+```
+
+**三个已知缺口**（写在 `KNOWN_GAPS` 里，删掉一个测试就会提醒"已修复，请更新基线"）：
+
+1. **`long-tool-mid-fact` —— 折叠只保首尾，中段数字会丢。** 这是设计上的取舍：
+   保首尾 200 字大多数时候够用（行情在首部、结论在尾部），但「财报中段的净利」会丢。
+   要修的话方向是折叠时**额外抽若干"数字密集片段"**，而不是把保留长度调大。
+2. **`long-chat-early-fact` —— P0 第 3 档会丢早期对话。** 生产里这段本该由 P1 摘要
+   兜住（Tier B 才测得到），Tier A 只跑 P0 所以必然丢。**这条更多是在提醒边界**：
+   P0 单独跑并不保证跨轮事实，别把它当万能。
+3. **`multi-tools` —— 短工具结果折不动。** 结果短于 `2×foldToolChars+120` 时不折叠，
+   于是四组被第 2 档折成一行、再被第 3 档丢掉，标的代码随之消失。修法：第 3 档丢弃前
+   把被丢组里的**代码/数字**抽成一行保留。
+
+**反向验证**：把折叠改成"首尾也丢" → 通过率 9→4，"新增失败 5"立即报红。
+
+### 怎么用
+
+```bash
+# Tier A（默认，进 verify）
+mvn -o -DskipFrontend=true -pl jujin-agent-harness -am test -Dtest=ContextRecallEvalTest
+
+# Tier B（要 LLM_API_KEY；先不设 baseline，跑完把实际通过数填进 -Djj.eval.digest.baseline）
+mvn -o -DskipFrontend=true -pl jujin-agent-harness -am test -Dtest=ContextRecallEvalTest \
+    -Djj.eval.digest=true -Djj.eval.digest.baseline=<N>
+```

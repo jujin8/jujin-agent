@@ -356,8 +356,9 @@ public final class TurnRunner implements AutoCloseable {
      * @param digests     摘要生成口（null = 不摘要）
      * @param minNewChars 值得再摘一次的最小新增量
      */
-    static java.util.List<com.jujin.agent.runtime.AgentMessage> conversationHistory(
-            SessionRecorder recorder, int maxChars, com.jujin.agent.runtime.DigestSupport digests, int minNewChars) {
+    public static java.util.List<com.jujin.agent.runtime.AgentMessage> conversationHistory(
+            SessionRecorder recorder, int maxChars, com.jujin.agent.runtime.DigestSupport digests,
+            int minNewChars) {
         var events = recorder.history();
 
         // 1) 找最新的一份有效摘要（覆盖到哪个 seq）
