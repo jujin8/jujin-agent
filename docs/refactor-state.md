@@ -1282,9 +1282,8 @@ nullable 语义都按设计工作），坏的是**输入**；而跨期符号翻�
 做同日分组检验 —— 那是数据管道改动，不是策略改动。
 
 **顺带发现**：`POST /api/backtest/run` 解析了 `topN` 却从没传进 `Request` —— 死参数。
-**已修，见本文件末尾「目录布局定稿 + 两个"传了不生效"的参数」**。另：`StoragePaths.resolveApp()` 是"env → 固定安装路径"，
-并非"从 jar 位置推导"，所以裸启动的 app 根恒为 `~/Applications/jujin-agent`（改成启动路径推导
-需要连带处理 `target/` 启动与 `DATA_ROOT_IN_BUILD_DIR` 的冲突，待定）。
+**已修，见本文件末尾「目录布局定稿 + 两个"传了不生效"的参数」**。另：`StoragePaths.resolveApp()` 当时是"env → 固定安装路径"，并非"从 jar 位置推导"，
+裸启动的 app 根恒为 `~/Applications/jujin-agent`。**已按"拷到哪就在哪运行"改掉，见本文件末尾**。
 
 ### 目录布局定稿 + 两个"传了不生效"的参数（2026-11-10）
 
@@ -1293,7 +1292,7 @@ nullable 语义都按设计工作），坏的是**输入**；而跨期符号翻�
 | 根 | 位置 | 环境变量 | 可丢？ |
 |---|---|---|---|
 | 私有根 | `~/.jujin-agent` | `JJ_HOME` | 否（配置/账户库/会话/产物） |
-| 程序根 | mac `~/Applications/jujin-agent`，linux `~/.local/opt/jujin-agent` | `JJ_APP` | 是（重装即可） |
+| 程序根 | **jar 所在目录**（`<app>/versions/<ver>/x.jar` 时取其两级上） | `JJ_APP`（调试覆盖） | 是（换一份即可） |
 | 公开数据根 | 默认 `$APP/data` | `JJ_DATA` | 是（重采） |
 
 **私有根名固定 `~/.jujin-agent`**：不随版本改名——改名会让"备份哪棵树"变成一道追忆题，
@@ -1317,8 +1316,16 @@ nullable 语义都按设计工作），坏的是**输入**；而跨期符号翻�
 三条新诊断（都非致命，但要说出来）：`APP_DATA_EMPTY_SHELL`（空壳按未初始化处理）、
 `APP_DATA_IGNORED`（两处都有数据时，app 里那份没被用）、`DATA_ROOT_MISSING`（JJ_DATA 指向不存在的路径）。
 
+**程序根没有写死的位置**（2026-11-10 撤掉 `~/Applications/jujin-agent` / `~/.local/opt/jujin-agent`）：
+**拷到哪运行，哪里就是程序根**。`<dir>/jujin-agent.jar` → 程序根 `<dir>`；
+`<app>/versions/<ver>/jujin-agent.jar` → 程序根 `<app>`（公开数据必须跨版本存活）；
+不是从 jar 跑（IDE/测试）→ 回退到当前工作目录。`JJ_APP` 只留作显式覆盖。
+
+之所以撤掉：那个路径没人装过，却每次启动都被建出来变成一个空壳，
+还让"数据根是否已存在"永远为真 —— 自包含的前提是"搬到哪都一样能跑"，没有理由替用户规定一个家。
+
 **`ensureRoots()` 不再无条件建三个根**：私有根总建；数据根按**选定路径**建；
-程序根只在数据根落在它下面时才建。此前 mac 上那个默认程序根每启动一次就被重建一次，
+程序根只在数据根落在它下面时才建（自包含形态下它本来就是 jar 所在目录，早就存在）。此前 mac 上那个默认程序根每启动一次就被重建一次，
 哪怕数据全在 `JJ_DATA` 指的外面、这个目录从没被读过。
 
 **`topN` 从死参数变成真参数**：`POST /api/backtest/run?topN=N` 以前解析完就丢掉，

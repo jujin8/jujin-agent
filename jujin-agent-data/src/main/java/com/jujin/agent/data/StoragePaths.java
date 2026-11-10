@@ -103,9 +103,10 @@ public final class StoragePaths {
 
 
     /**
-     * **程序根**（`JJ_APP`）—— 安装器写、运行时只读。
+     * **程序根** —— jar 所在目录（`<app>/versions/<ver>/x.jar` 时取其两级上）。
      *
-     * <p>与数据分离后，升级 = 换 `versions/<ver>` + 改 `current` 链接，数据不动。
+     * <p>没有写死的安装位置：拷贝到哪就在哪运行。升级形态仍是
+     * 换 `versions/<ver>` + 改 `current` 链接，公开数据在 `<app>/data` 原地不动。
      */
     private static volatile Path app = resolveApp();
 
@@ -177,14 +178,59 @@ public final class StoragePaths {
     }
 
 
+    /**
+     * 程序根 = **你把这个 jar 拷到哪里、就在哪里运行**。
+     *
+     * <h3>为什么不再有一个写死的安装路径</h3>
+     * 以前是 mac {@code ~/Applications/jujin-agent} / linux {@code ~/.local/opt/jujin-agent}。
+     * 那个路径没人装过，却每次启动都被建出来（空壳），还反过来影响"数据根存在吗"的判断。
+     * 自包含的意思是"搬到哪都一样能跑"，那就没有理由替用户规定一个家。
+     *
+     * <h3>推导规则</h3>
+     * <ul>
+     *   <li>{@code <dir>/jujin-agent.jar} → 程序根 = {@code <dir>}</li>
+     *   <li>{@code <app>/versions/<ver>/jujin-agent.jar} → 程序根 = {@code <app>}
+     *       （公开数据必须跨版本存活，不能跟着版本目录走）</li>
+     *   <li>不是从 jar 跑（IDE / classes 目录 / 测试）→ 用当前工作目录，
+     *       正是"你在哪运行"；这种形态通常由 {@code JJ_APP} 显式指定</li>
+     * </ul>
+     *
+     * <p>{@code JJ_APP} 仍是显式覆盖项（测试与多实例用），但它不再是"安装位置"。
+     */
     private static Path resolveApp() {
         String v = System.getenv(ENV_APP);
         if (v != null && !v.isBlank()) return Path.of(v).toAbsolutePath().normalize();
-        String home = System.getProperty("user.home");
-        String os = System.getProperty("os.name", "").toLowerCase(java.util.Locale.ROOT);
-        return os.contains("mac")
-            ? Path.of(home, "Applications", "jujin-agent")
-            : Path.of(home, ".local", "opt", "jujin-agent");
+        Path derived = appRootOf(ownCodeSource());
+        if (derived != null) return derived;
+        return Path.of(System.getProperty("user.dir", ".")).toAbsolutePath().normalize();
+    }
+
+    /** 本类自己的代码位置（jar 或 classes 目录）；拿不到返回 null。 */
+    private static Path ownCodeSource() {
+        try {
+            var url = StoragePaths.class.getProtectionDomain().getCodeSource().getLocation();
+            return url == null ? null : Path.of(url.toURI());
+        } catch (RuntimeException | java.net.URISyntaxException e) {
+            return null;
+        }
+    }
+
+    /**
+     * 由代码位置推程序根 —— **纯函数**，便于为每条拷贝形态钉死行为。
+     *
+     * @return {@code null} 表示"不是从 jar 跑的"，交给调用方回退到工作目录
+     */
+    static Path appRootOf(Path codeSource) {
+        if (codeSource == null || !java.nio.file.Files.isRegularFile(codeSource)) return null;
+        Path dir = codeSource.toAbsolutePath().normalize().getParent();
+        if (dir == null) return null;
+        Path parent = dir.getParent();
+        if (parent != null && parent.getFileName() != null
+                && "versions".equals(parent.getFileName().toString())) {
+            Path app = parent.getParent();                 // <app>/versions/<ver>/x.jar → <app>
+            return app == null ? dir : app;
+        }
+        return dir;
     }
 
     // ═══════════════════════════════════════════════════════════
