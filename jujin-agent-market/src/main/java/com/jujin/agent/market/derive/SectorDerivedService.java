@@ -10,7 +10,7 @@ import com.jujin.agent.market.index.StockInfoEnricher;
 
 import com.jujin.agent.storage.db.KlineStore;
 import com.jujin.agent.storage.db.SectorCache;
-import com.jujin.agent.storage.db.SectorCache.SectorEntry;
+import com.jujin.agent.storage.model.SectorEntry;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 

@@ -31,7 +31,7 @@ import java.util.TreeMap;
  * <p>{@code bars} 主键是 {@code (code, period, is_index, d)}：周/月线与指数
  * 各占独立行集，不再靠文件名后缀区分。
  */
-public final class KlineStore implements com.jujin.agent.storage.port.KlineReadPort {
+public final class KlineStore implements com.jujin.agent.storage.port.KlineReadPort , com.jujin.agent.storage.port.KlineMaintenancePort {
 
     private static final Logger LOG = LoggerFactory.getLogger(KlineStore.class);
 

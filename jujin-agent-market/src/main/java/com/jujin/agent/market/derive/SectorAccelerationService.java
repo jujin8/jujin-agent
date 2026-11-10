@@ -1,8 +1,8 @@
 package com.jujin.agent.market.derive;
 
 import com.jujin.agent.storage.db.SectorCache;
-import com.jujin.agent.storage.db.SectorCache.SectorDay;
-import com.jujin.agent.storage.db.SectorCache.HeatScore;
+import com.jujin.agent.storage.model.SectorDay;
+
 import com.jujin.freeway.ioc.annotation.Inject;
 
 import java.time.LocalDate;
@@ -67,7 +67,7 @@ public final class SectorAccelerationService {
         for (String name : names) {
             var heats = new ArrayList<Integer>();
             for (var day : days) {
-                HeatScore hs = SectorCache.computeHeat(List.of(day), name);
+                SectorHeat.HeatScore hs = SectorHeat.computeHeat(List.of(day), name);
                 heats.add(hs.heat());
             }
             dayHeats.put(name, heats);

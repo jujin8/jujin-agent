@@ -14,6 +14,7 @@ import java.nio.file.Path;
 import java.time.LocalDate;
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
+import com.jujin.agent.storage.model.SectorEntry;
 
 /**
  * 板块热度服务 — 从 sector JSONL 快照中读取各板块涨跌幅，
@@ -268,7 +269,7 @@ public final class SectorHeatService {
     }
 
     /** 库里的板块条目 → 热度底表（rankPercentile 按涨跌幅排名折算）。 */
-    private Map<String, SectorEntry> toEntries(List<com.jujin.agent.storage.db.SectorCache.SectorEntry> list) {
+    private Map<String, SectorEntry> toEntries(List<com.jujin.agent.storage.model.SectorEntry> list) {
         var sorted = new ArrayList<>(list);
         sorted.sort((a, b) -> Double.compare(b.changePct(), a.changePct()));
         int n = sorted.size();

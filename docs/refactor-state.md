@@ -2108,6 +2108,31 @@ agent 只产出候选，采纳与否由人决定 —— 这与上面的实测结
 不拖垮整张表（否则改配置就成了全有或全无）。内置的三个站点降级为**起步样例**——
 站点模板是最容易过期的东西，硬编码等于把"下次改版要发版"写进设计。
 
+### P1 端口化：8 条"绕过已存在端口"收口（2026-11-10）
+
+**债务 11 → 3。** 这一步的关键发现是：**很多"端口不够用"其实是端口只建了一半**。
+
+| 文件 | 原来 | 现在 |
+|---|---|---|
+| `PortfolioAbility` / `LedgerBackfill` / `MarketQuoteHandlers` | `KlineStore` | `KlineReadPort`（已存在，只是没人用） |
+| `MarketDataHandlers` | `KlineStore` + `SectorCache` | 读走 `KlineReadPort`；断点/指数覆盖走**新增** `KlineMaintenancePort` |
+| `StrategyHealthService` | `PrecomputedFactorStore.latestAvailableDate` | `FactorStorePort`（方法本来就在） |
+| `AnalysisCnDiagnosisHandlers` | 注入 `FinDataStore` | **死依赖**：注入后一次都没调用，直接删掉 |
+| `PlaybookGenerator` / `PlaybookHandlers` | `PlaybookStore`（读+写全用） | 新增 `PlaybookLifecyclePort`（候选/验证/激活/退役），读端口 `PlaybookPort` 保持"只读"不变 |
+
+**三处"端口只建了一半"的证据**：
+
+- `SectorPort` 只有 `latestDate`（体检用），没有 `query`（取一段板块序列）→ 取数的人只能绕过端口。
+  补 `query` 时还发现 `SectorDay`/`SectorEntry` 是 `SectorCache` 的**嵌套 record**，
+  端口引用不到 → 提升为 `storage.model` 值类型。
+- `PlaybookPort` 只有 `activeLines`，并且**注释明确写着"只暴露读"**（分析师写心法等于自己给自己发奖状）。
+  所以写的一侧不能硬塞进读端口，而是开 `PlaybookLifecyclePort` —— 两个形状各自完整的端口。
+- `SectorCache` 里还长着 `computeHeat`/`findHottest`/`HeatScore` 这类**算法**，
+  于是 HTTP 端点为了算热度得 import 存储实现。已搬到 `market.derive.SectorHeat`（纯搬移，口径未改）。
+
+**顺带纠正的语义**：`KlineStore` 有个 `query(code, from, to)` 重载默认 CN/DAILY，
+端口要求显式给市场与周期 —— 迁移时把两处调用点写明白了。**隐式默认在市场维度上是危险的**。
+
 ### P0 端口化：清库路径补上写闸（2026-11-10）
 
 12 条端口化债务的第一批，唯一一条**正确性风险**而非一致性问题：

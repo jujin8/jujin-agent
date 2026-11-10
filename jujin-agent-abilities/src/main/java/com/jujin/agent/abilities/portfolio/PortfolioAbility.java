@@ -7,7 +7,7 @@ import com.jujin.agent.storage.Market;
 import com.jujin.agent.storage.StockIdentity;
 import com.jujin.agent.market.index.StockInfoIndex;
 import com.jujin.agent.market.client.TencentQuoteClient;
-import com.jujin.agent.storage.db.KlineStore;
+import com.jujin.agent.storage.port.KlineReadPort;
 import com.jujin.agent.quant.risk.PortfolioRiskService;
 import com.jujin.agent.runtime.tool.Tool;
 import com.jujin.agent.runtime.tool.ToolRegistry;
@@ -30,7 +30,7 @@ import java.util.Map;
  * 一只翻倍的票权重早已翻倍，而成本口径看不出来。所以这里按**现价**重算市值；
  * 取不到行情的持仓用成本价兜底，并**在输出里标明哪几只是估算**。
  *
- * <p>相关性/回撤需要历史序列，从 {@link KlineStore} 取；样本不足时
+ * <p>相关性/回撤需要历史序列，从 {@link KlineReadPort} 取；样本不足时
  * {@link PortfolioRiskService#pearson} 返回 null —— **宁可不给，也不给噪声**。
  */
 public final class PortfolioAbility implements com.jujin.agent.runtime.tool.Ability {
@@ -46,12 +46,12 @@ public final class PortfolioAbility implements com.jujin.agent.runtime.tool.Abil
     private final PortfolioService portfolio;
     private final TencentQuoteClient quotes;
     private final StockInfoIndex index;
-    private final KlineStore klines;
+    private final KlineReadPort klines;
     private final com.jujin.agent.assess.engine.DiagnosisPort diagnosis;
 
     @Inject
     public PortfolioAbility(PortfolioService portfolio, TencentQuoteClient quotes,
-                            StockInfoIndex index, KlineStore klines,
+                            StockInfoIndex index, KlineReadPort klines,
                             com.jujin.agent.assess.engine.DiagnosisPort diagnosis) {
         this.portfolio = portfolio;
         this.quotes = quotes;

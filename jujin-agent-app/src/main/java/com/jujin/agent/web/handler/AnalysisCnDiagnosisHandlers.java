@@ -22,7 +22,6 @@ import com.jujin.agent.assess.store.DiagnosisStore;
 
 import com.jujin.agent.storage.Market;
 import com.jujin.agent.storage.StoragePaths;
-import com.jujin.agent.storage.db.FinDataStore;
 import com.jujin.freeway.commons.json.JsonUtils;
 import com.jujin.agent.web.support.ApiSupport;
 import com.jujin.freeway.http.HttpContext;
@@ -153,16 +152,13 @@ public final class AnalysisCnDiagnosisHandlers {
         private final GraphSetup graphSetup;
         private final DiagnosisStore store;
         private final DiagnosisFreshness freshness;
-        private final FinDataStore finDataStore;
         private final com.jujin.agent.account.AccountStore accounts;
         public Diagnose(@Inject DiagnosisEngine graph, @Inject GraphSetup graphSetup,
                         @Inject DiagnosisStore store,
                         @Inject DiagnosisFreshness freshness,
-                        @Inject FinDataStore finDataStore,
                         @Inject com.jujin.agent.account.AccountStore accounts) {
             this.graph = graph; this.graphSetup = graphSetup; this.store = store;
             this.freshness = freshness;
-            this.finDataStore = finDataStore;
             this.accounts = accounts;
         }
         @Override public void handle(HttpContext ctx) throws Exception {

@@ -1,7 +1,7 @@
 package com.jujin.agent.web.handler;
 
 import com.jujin.agent.storage.*;
-import com.jujin.agent.storage.db.KlineStore;
+import com.jujin.agent.storage.port.KlineReadPort;
 import com.jujin.agent.indicators.IndicatorService;
 import com.jujin.freeway.http.HttpContext;
 import com.jujin.freeway.http.route.RouteHandler;
@@ -170,8 +170,11 @@ public final class MarketQuoteHandlers {
     }
 
     public static final class CnKLine extends KLineBase {
-        public CnKLine(@Inject KlineStore repo) {
-            super((ctx, code) -> repo.query(code,
+        public CnKLine(@Inject KlineReadPort repo) {
+            // 端口要求显式给市场与周期 —— KlineStore 那个 (code, from, to) 重载默认 CN/DAILY，
+            // 隐式默认在市场维度上是危险的，这里写明白
+            super((ctx, code) -> repo.query(code, Market.CN,
+                com.jujin.agent.storage.model.KlinePeriod.DAILY,
                 LocalDate.now().minusDays(intParam(ctx, "bars", 250)), LocalDate.now()));
         }
     }
@@ -215,8 +218,9 @@ public final class MarketQuoteHandlers {
 
     /** CN 指标的窗口参数叫 {@code days}（与 K 线的 {@code bars} 不是同一个名字，别合并）。 */
     public static final class CnIndicator extends IndicatorBase {
-        public CnIndicator(@Inject KlineStore repo) {
-            super((ctx, code) -> repo.query(code,
+        public CnIndicator(@Inject KlineReadPort repo) {
+            super((ctx, code) -> repo.query(code, Market.CN,
+                com.jujin.agent.storage.model.KlinePeriod.DAILY,
                 LocalDate.now().minusDays(intParam(ctx, "days", 120)), LocalDate.now()));
         }
     }

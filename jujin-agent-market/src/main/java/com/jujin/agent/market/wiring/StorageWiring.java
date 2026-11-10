@@ -104,6 +104,9 @@ final class StorageWiring {
         // 读端口 → 实现：quant 的因子/回测只依赖端口，换实现时改这一行即可
         b.bind(com.jujin.agent.storage.port.KlineReadPort.class)
             .to(c -> c.get(KlineStore.class));
+        // 体检端口（断点/指数覆盖）与读端口同一个实现，但形状分开：取数与运维不是一件事
+        b.bind(com.jujin.agent.storage.port.KlineMaintenancePort.class)
+            .to(c -> c.get(KlineStore.class));
         b.bind(com.jujin.agent.storage.port.MarketSnapshotPort.class)
             .to(c -> c.get(com.jujin.agent.storage.db.MarketDailyStore.class));
         b.bind(AdjFactorStore.class).to(AdjFactorStore.class);

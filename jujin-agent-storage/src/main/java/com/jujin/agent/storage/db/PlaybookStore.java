@@ -13,6 +13,7 @@ import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import com.jujin.agent.storage.model.PlaybookEntry;
 
 /**
  * 复盘手册存储 —— **共享叶子，不跟着任何一个消费者走**。
@@ -49,20 +50,10 @@ import java.util.Map;
  * 每条心法必须有 `evidence_samples/hits` 与 `case_ids`（具体哪几次诊断）。
  * 单次反省、单个案例一律进不了心法库 —— 那是自我叙事，不是经验。
  */
-public final class PlaybookStore implements com.jujin.agent.storage.port.PlaybookPort {
+public final class PlaybookStore implements com.jujin.agent.storage.port.PlaybookPort, com.jujin.agent.storage.port.PlaybookLifecyclePort {
 
     private static final Logger LOG = LoggerFactory.getLogger(PlaybookStore.class);
 
-    public record Entry(String id, String role, String sliceKey, String stance,
-                        String finding, String rule,
-                        int evidenceSamples, int evidenceHits, Double evidenceAvgRet,
-                        String caseIds, String status, int version, String verifyNote,
-                        Integer holdoutSamples, Double holdoutHitRate,
-                        LocalDateTime createdAt, LocalDateTime verifiedAt,
-                        LocalDateTime activatedAt) {
-        /** 是否可以作为 prompt 里的"经验"出现（只有 active）。 */
-        public boolean injectable() { return "active".equals(status); }
-    }
 
     private final AccountDatabases accounts;
 
@@ -84,7 +75,7 @@ public final class PlaybookStore implements com.jujin.agent.storage.port.Playboo
      *
      * @return true = 新增；false = 已存在（保持原状态，避免每次生成都把 rejected 复活）
      */
-    public boolean createCandidate(String accountId, Entry e) {
+    public boolean createCandidate(String accountId, PlaybookEntry e) {
         var db = db(accountId);
         var existing = get(accountId, e.id());
         if (existing != null) return false;
@@ -138,13 +129,13 @@ public final class PlaybookStore implements com.jujin.agent.storage.port.Playboo
 
     // ── 读 ──────────────────────────────────────────────────
 
-    public Entry get(String accountId, String id) {
+    public PlaybookEntry get(String accountId, String id) {
         return db(accountId).query("SELECT * FROM playbook_entry WHERE account_id = :a AND id = :id")
             .param("a", accountId).param("id", id)
             .one(Row.class).map(PlaybookStore::toEntry).orElse(null);
     }
 
-    public List<Entry> list(String accountId, String status) {
+    public List<PlaybookEntry> list(String accountId, String status) {
         var sql = new StringBuilder("SELECT * FROM playbook_entry WHERE account_id = :a");
         if (status != null && !status.isBlank()) sql.append(" AND status = :st");
         sql.append(" ORDER BY created_at DESC");
@@ -191,8 +182,8 @@ public final class PlaybookStore implements com.jujin.agent.storage.port.Playboo
         }
     }
 
-    private static Entry toEntry(Row r) {
-        return new Entry(
+    private static PlaybookEntry toEntry(Row r) {
+        return new PlaybookEntry(
             r.string("id"), r.string("role"), r.string("slice_key"), r.string("stance"),
             r.string("finding"), r.string("rule"),
             r.integer("evidence_samples") == null ? 0 : r.integer("evidence_samples"),

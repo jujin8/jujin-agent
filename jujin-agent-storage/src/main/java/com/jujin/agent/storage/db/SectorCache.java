@@ -18,6 +18,8 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
+import com.jujin.agent.storage.model.SectorDay;
+import com.jujin.agent.storage.model.SectorEntry;
 
 /**
  * Date-keyed sector/industry performance cache for trend analysis.
@@ -52,15 +54,6 @@ public final class SectorCache extends JsonlCacheBase implements com.jujin.agent
         this.dbs = dbs;
     }
 
-    /**
-     * A single sector entry in a daily snapshot.
-     */
-    public record SectorEntry(
-        String name,
-        double changePct,
-        int stockCount,
-        String leader
-    ) {}
 
     /**
      * Append a daily snapshot of sector performance.
@@ -204,51 +197,4 @@ public final class SectorCache extends JsonlCacheBase implements com.jujin.agent
     // ── Convenience formatter for LLM/API consumption ──────────
 
 
-    /**
-     * Compute simple heat score for a sector over a window.
-     * Returns a value between 0-100 based on avg change% and frequency in top ranks.
-     */
-    public static HeatScore computeHeat(List<SectorDay> days, String sectorName) {
-        if (days.isEmpty()) return new HeatScore(sectorName, 0, 0, 0);
-        double totalChange = 0;
-        int appearances = 0;
-        for (var day : days) {
-            for (var s : day.sectors()) {
-                if (sectorName.equals(s.name())) {
-                    totalChange += s.changePct();
-                    appearances++;
-                    break;
-                }
-            }
-        }
-        double avgChange = appearances > 0 ? totalChange / appearances : 0;
-        double frequency = (double) appearances / days.size();
-        // Heat = avg positive change * frequency, normalized to 0-100
-        double heat = Math.min(100, Math.max(0,
-            (avgChange > 0 ? avgChange * 10 : 0) * frequency));
-        return new HeatScore(sectorName, (int) Math.round(heat), appearances,
-            Math.round(avgChange * 100.0) / 100.0);
-    }
-
-    /** 一天的板块快照（日期 + 该日所有板块条目）。 */
-    public record SectorDay(LocalDate date, List<SectorEntry> sectors) {}
-
-    /** Heat score for a single sector. */
-    public record HeatScore(String name, int heat, int appearanceDays, double avgChangePct) {}
-
-    /**
-     * Find the hottest sectors over a window.
-     */
-    public static List<HeatScore> findHottest(List<SectorDay> days, int topN) {
-        if (days.isEmpty()) return List.of();
-        var names = new ArrayList<String>();
-        for (var day : days)
-            for (var s : day.sectors())
-                if (!names.contains(s.name())) names.add(s.name());
-        return names.stream()
-            .map(n -> computeHeat(days, n))
-            .sorted((a, b) -> Integer.compare(b.heat(), a.heat()))
-            .limit(topN)
-            .toList();
-    }
 }

@@ -29,7 +29,7 @@ class PortfolioAbilityTest {
             com.jujin.agent.abilities.portfolio.PortfolioService.class,
             com.jujin.agent.market.client.TencentQuoteClient.class,
             com.jujin.agent.market.index.StockInfoIndex.class,
-            com.jujin.agent.storage.db.KlineStore.class,
+            com.jujin.agent.storage.port.KlineReadPort.class,
             DiagnosisPort.class);
         return c.newInstance(null, null, null, null, port);
     }

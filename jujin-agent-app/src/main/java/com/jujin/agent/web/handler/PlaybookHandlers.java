@@ -2,7 +2,7 @@ package com.jujin.agent.web.handler;
 
 import com.jujin.agent.abilities.support.ledger.PlaybookGenerator;
 import com.jujin.agent.account.AccountStore;
-import com.jujin.agent.storage.db.PlaybookStore;
+import com.jujin.agent.storage.port.PlaybookLifecyclePort;
 import com.jujin.freeway.http.HttpContext;
 import com.jujin.freeway.http.route.RouteHandler;
 import com.jujin.freeway.ioc.annotation.Inject;
@@ -10,6 +10,7 @@ import com.jujin.freeway.ioc.annotation.Inject;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import com.jujin.agent.storage.model.PlaybookEntry;
 
 /**
  * 心法库接口 —— 「反省 → 心法」这条链的对外面。
@@ -26,9 +27,9 @@ public final class PlaybookHandlers {
     private PlaybookHandlers() {}
 
     public static final class ListEntries implements RouteHandler {
-        private final PlaybookStore playbook;
+        private final PlaybookLifecyclePort playbook;
         private final AccountStore accounts;
-        @Inject public ListEntries(PlaybookStore playbook, AccountStore accounts) {
+        @Inject public ListEntries(PlaybookLifecyclePort playbook, AccountStore accounts) {
             this.playbook = playbook; this.accounts = accounts;
         }
         @Override public void handle(HttpContext ctx) throws Exception {
@@ -76,9 +77,9 @@ public final class PlaybookHandlers {
 
     public static final class Verify implements RouteHandler {
         private final PlaybookGenerator generator;
-        private final PlaybookStore playbook;
+        private final PlaybookLifecyclePort playbook;
         private final AccountStore accounts;
-        @Inject public Verify(PlaybookGenerator generator, PlaybookStore playbook,
+        @Inject public Verify(PlaybookGenerator generator, PlaybookLifecyclePort playbook,
                               AccountStore accounts) {
             this.generator = generator; this.playbook = playbook; this.accounts = accounts;
         }
@@ -104,9 +105,9 @@ public final class PlaybookHandlers {
     }
 
     public static final class Activate implements RouteHandler {
-        private final PlaybookStore playbook;
+        private final PlaybookLifecyclePort playbook;
         private final AccountStore accounts;
-        @Inject public Activate(PlaybookStore playbook, AccountStore accounts) {
+        @Inject public Activate(PlaybookLifecyclePort playbook, AccountStore accounts) {
             this.playbook = playbook; this.accounts = accounts;
         }
         @Override public void handle(HttpContext ctx) throws Exception {
@@ -119,9 +120,9 @@ public final class PlaybookHandlers {
     }
 
     public static final class Retire implements RouteHandler {
-        private final PlaybookStore playbook;
+        private final PlaybookLifecyclePort playbook;
         private final AccountStore accounts;
-        @Inject public Retire(PlaybookStore playbook, AccountStore accounts) {
+        @Inject public Retire(PlaybookLifecyclePort playbook, AccountStore accounts) {
             this.playbook = playbook; this.accounts = accounts;
         }
         @Override public void handle(HttpContext ctx) throws Exception {

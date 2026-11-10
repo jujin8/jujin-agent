@@ -6,7 +6,7 @@ import com.jujin.agent.storage.Market;
 
 import com.jujin.agent.storage.db.KlineStore;
 import com.jujin.agent.storage.db.SectorCache;
-import com.jujin.agent.storage.db.SectorCache.SectorDay;
+import com.jujin.agent.storage.model.SectorDay;
 import com.jujin.freeway.commons.json.JsonUtils;
 import com.jujin.freeway.ioc.annotation.Inject;
 import org.slf4j.Logger;
@@ -20,6 +20,7 @@ import java.time.LocalDate;
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
 import com.jujin.agent.storage.model.KlinePeriod;
+import com.jujin.agent.storage.model.SectorEntry;
 
 /**
  * 板块 RS 加速度计算服务 — 从行业板块历史快照计算 60→10 天相对强弱加速度。
@@ -551,9 +552,9 @@ public final class SectorRSService {
         }
         var result = new ArrayList<SectorDay>();
         for (var e : merged.entrySet()) {
-            var sectors = new ArrayList<SectorCache.SectorEntry>();
+            var sectors = new ArrayList<SectorEntry>();
             for (var se : e.getValue().entrySet()) {
-                sectors.add(new SectorCache.SectorEntry(se.getKey(), se.getValue(), 0, ""));
+                sectors.add(new SectorEntry(se.getKey(), se.getValue(), 0, ""));
             }
             result.add(new SectorDay(e.getKey(), sectors));
         }

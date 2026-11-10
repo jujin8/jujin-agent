@@ -4,7 +4,7 @@ import com.jujin.agent.market.service.DataFeed;
 import com.jujin.agent.storage.DataUtils;
 import com.jujin.agent.market.client.SignalDataClient;
 import com.jujin.agent.storage.db.SectorCache;
-import com.jujin.agent.storage.db.SectorCache.SectorEntry;
+import com.jujin.agent.storage.model.SectorEntry;
 import com.jujin.freeway.commons.json.JsonArray;
 import com.jujin.freeway.commons.json.JsonObject;
 import com.jujin.freeway.commons.json.JsonUtils;

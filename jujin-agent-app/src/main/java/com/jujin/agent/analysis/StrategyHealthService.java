@@ -1,8 +1,8 @@
 package com.jujin.agent.analysis;
 
 import com.jujin.agent.market.index.StockInfoIndex;
-import com.jujin.agent.storage.db.KlineStore;
-import com.jujin.agent.storage.db.PrecomputedFactorStore;
+import com.jujin.agent.storage.port.KlineReadPort;
+import com.jujin.agent.storage.port.FactorStorePort;
 import com.jujin.agent.quant.factor.FactorEngine;
 import com.jujin.agent.quant.contract.SelfCheckContext;
 import com.jujin.agent.quant.contract.SelfCheckResult;
@@ -37,15 +37,15 @@ public final class StrategyHealthService {
 
     @Inject
     public StrategyHealthService(List<StrategyPlugin> plugins,
-                                 PrecomputedFactorStore precomputedStore,
+                                 FactorStorePort precomputedStore,
                                  StockInfoIndex index,
-                                 KlineStore klineStore,
+                                 KlineReadPort klineStore,
                                  FactorEngine factorEngine) {
         this.plugins = plugins;
         this.ctx = new SelfCheckContext() {
-            @Override public PrecomputedFactorStore precomputedStore() { return precomputedStore; }
+            @Override public FactorStorePort precomputedStore() { return precomputedStore; }
             @Override public StockInfoIndex index() { return index; }
-            @Override public KlineStore klineStore() { return klineStore; }
+            @Override public KlineReadPort klineStore() { return klineStore; }
             @Override public FactorEngine factorEngine() { return factorEngine; }
             @Override public java.time.LocalDate latestFactorDate() {
                 return precomputedStore.latestAvailableDate().orElse(null);

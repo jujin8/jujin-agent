@@ -3,7 +3,7 @@ package com.jujin.agent.abilities.support.ledger;
 import com.jujin.agent.storage.KLineBar;
 import com.jujin.agent.storage.Market;
 import com.jujin.agent.ledger.AttributionStore;
-import com.jujin.agent.storage.db.KlineStore;
+import com.jujin.agent.storage.port.KlineReadPort;
 import com.jujin.agent.quant.contract.StrategyPlugin;
 import com.jujin.freeway.ioc.annotation.Inject;
 import org.slf4j.Logger;
@@ -52,11 +52,11 @@ public final class LedgerBackfill {
     public static final int BATCH = 200;
 
     private final AttributionStore ledger;
-    private final KlineStore klines;
+    private final KlineReadPort klines;
     private final Map<String, StrategyPlugin> byId;
 
     @Inject
-    public LedgerBackfill(AttributionStore ledger, KlineStore klines,
+    public LedgerBackfill(AttributionStore ledger, KlineReadPort klines,
                           List<StrategyPlugin> strategies) {
         this.ledger = ledger;
         this.klines = klines;

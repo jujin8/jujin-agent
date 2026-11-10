@@ -1,7 +1,7 @@
 package com.jujin.agent.abilities.support.ledger;
 
 import com.jujin.agent.ledger.AttributionStore;
-import com.jujin.agent.storage.db.PlaybookStore;
+import com.jujin.agent.storage.port.PlaybookLifecyclePort;
 import com.jujin.freeway.ioc.annotation.Inject;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -9,6 +9,7 @@ import org.slf4j.LoggerFactory;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import com.jujin.agent.storage.model.PlaybookEntry;
 
 /**
  * **从角色判责里长出心法候选**（candidate），带证据与统计闸。
@@ -41,10 +42,10 @@ public final class PlaybookGenerator {
     static final double MAX_HOLDOUT_HIT_RATE = 0.45;
 
     private final AttributionStore ledger;
-    private final PlaybookStore playbook;
+    private final PlaybookLifecyclePort playbook;
 
     @Inject
-    public PlaybookGenerator(AttributionStore ledger, PlaybookStore playbook) {
+    public PlaybookGenerator(AttributionStore ledger, PlaybookLifecyclePort playbook) {
         this.ledger = ledger;
         this.playbook = playbook;
     }
@@ -64,7 +65,7 @@ public final class PlaybookGenerator {
                 if (s.hitRate() > MAX_HIT_RATE) continue;
                 scanned++;
                 String id = idOf(s.role(), s.stance());
-                var entry = new PlaybookStore.Entry(
+                var entry = new PlaybookEntry(
                     id, baseRole(s.role()), sliceKeyOf(s.role()), s.stance(),
                     finding(s), rule(s), s.samples(), s.hits(), s.avgRet(),
                     caseIds(accountId, baseRole(s.role()), s.stance()),
@@ -87,7 +88,7 @@ public final class PlaybookGenerator {
      */
     public record Verified(boolean pass, String note, Integer holdoutSamples, Double holdoutHitRate) {}
 
-    public Verified verify(String accountId, PlaybookStore.Entry e) {
+    public Verified verify(String accountId, PlaybookEntry e) {
         String role = e.role();
         String stance = e.stance();
         var rows = ledger.roleSamples(accountId, role, stance);

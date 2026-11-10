@@ -4,8 +4,7 @@ import com.jujin.agent.storage.*;
 import com.jujin.agent.market.collect.DataBackfillService;
 import com.jujin.agent.market.collect.DataCollector;
 import com.jujin.agent.market.health.DataReadinessChecker;
-import com.jujin.agent.storage.db.KlineStore;
-import com.jujin.agent.storage.db.SectorCache;
+import com.jujin.agent.storage.port.SectorPort;
 import com.jujin.agent.market.collect.SectorCollector;
 import com.jujin.agent.market.service.FundamentalsRefreshService;
 import com.jujin.agent.market.derive.SectorAccelerationService;
@@ -131,18 +130,22 @@ public final class MarketDataHandlers {
     }
 
     public static final class DataStats implements RouteHandler {
-        private final KlineStore repo;
-        public DataStats(@Inject KlineStore repo) { this.repo = repo; }
+        private final com.jujin.agent.storage.port.KlineReadPort repo;
+        private final com.jujin.agent.storage.port.KlineMaintenancePort health;
+        public DataStats(@Inject com.jujin.agent.storage.port.KlineReadPort repo,
+                         @Inject com.jujin.agent.storage.port.KlineMaintenancePort health) {
+            this.repo = repo; this.health = health;
+        }
         @Override public void handle(HttpContext ctx) throws Exception {
             String code = queryParam(ctx, "code", "600519");
             int gapTolerance = intParam(ctx, "gapTolerance", 5);
             var identity = com.jujin.agent.storage.StockIdentity.of(code, Market.detect(code));
-            var gaps = repo.detectGaps(identity.code(), identity.market(),
+            var gaps = health.detectGaps(identity.code(), identity.market(),
                 com.jujin.agent.storage.model.KlinePeriod.DAILY, gapTolerance);
-            long bars = repo.count(identity);
+            long bars = repo.count(identity.code(), identity.market(), com.jujin.agent.storage.model.KlinePeriod.DAILY);
             // 指数与股票是 bars 表里的两组行（is_index 区分），不再是 index/ 子目录下的文件。
             // 普通行集 0 根时再探指数行集，避免把"确实是指数代码"误报成 bars:0。
-            boolean indexPath = bars == 0 && repo.countIndex(code, identity.market(),
+            boolean indexPath = bars == 0 && health.countIndex(code, identity.market(),
                 com.jujin.agent.storage.model.KlinePeriod.DAILY) > 0;
             ctx.sendJson(200, Map.of("code", code,
                 "bars", bars,
@@ -156,11 +159,11 @@ public final class MarketDataHandlers {
     }
 
     public static final class DataFreshness implements RouteHandler {
-        private final KlineStore repo;
-        public DataFreshness(@Inject KlineStore repo) { this.repo = repo; }
+        private final com.jujin.agent.storage.port.KlineReadPort repo;
+        public DataFreshness(@Inject com.jujin.agent.storage.port.KlineReadPort repo) { this.repo = repo; }
         @Override public void handle(HttpContext ctx) throws Exception {
             String code = queryParam(ctx, "code", "600519");
-            var lastDate = repo.latestDate(com.jujin.agent.storage.StockIdentity.of(code, Market.detect(code)));
+            var lastDate = repo.latestDate(code, Market.detect(code), com.jujin.agent.storage.model.KlinePeriod.DAILY);
             boolean fresh = lastDate.map(d ->
                 !d.isBefore(LocalDate.now().minusDays(1))).orElse(false);
             ctx.sendJson(200, Map.of("code", code, "fresh", fresh,
@@ -172,8 +175,8 @@ public final class MarketDataHandlers {
     // ── Sector trend ─────────────────────────────────────────
 
     public static final class SectorTrend implements RouteHandler {
-        private final SectorCache cache;
-        public SectorTrend(@Inject SectorCache cache) { this.cache = cache; }
+        private final SectorPort cache;
+        public SectorTrend(@Inject SectorPort cache) { this.cache = cache; }
         @Override public void handle(HttpContext ctx) throws Exception {
             String source = queryParam(ctx, "source", "eastmoney");
             String type = queryParam(ctx, "type", "concept");
@@ -190,7 +193,7 @@ public final class MarketDataHandlers {
                 from = to.minusDays(intParam(ctx, "days", 30));
             }
             var data = cache.query(source, type, from, to);
-            var hot = SectorCache.findHottest(data, topN);
+            var hot = com.jujin.agent.market.derive.SectorHeat.findHottest(data, topN);
             var result = new LinkedHashMap<String, Object>();
             result.put("source", source);
             result.put("type", type);
