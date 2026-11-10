@@ -41,6 +41,10 @@ public final class PmHandlers {
             String accountId = ctx.queryParam("account").orElse(accounts.currentId());
 
             var d = profiles.dossier(accountId, style, limit);
+            // 校准用全量回填历史，不用本页展示的这 20 条（见 PmProfile.dossier 注释）
+            double threshold = 0.7;
+            var effect = PmProfile.effect(
+                profiles.historyFor(accountId, d.profile().id()), d.calibration(), threshold);
             var p = d.profile();
 
             var out = new LinkedHashMap<String, Object>();
@@ -69,6 +73,10 @@ public final class PmHandlers {
                 m.put("decision", r.decision());
                 m.put("position", r.position());
                 m.put("confidence", r.confidence());
+                // 校准后的置信度：**账本里的原值不动**（那是"当时说了什么"的事实），
+                // 这里只是读取时的视图
+                m.put("calibratedConfidence", d.calibration().calibrate(
+                    r.confidence() == null ? 0.5 : r.confidence()));
                 m.put("strategy", r.strategy());
                 // 未回填就明确写 null 而不是 0 —— 下游才不会把它当"零收益"算进平均
                 m.put("horizonDays", r.horizonDays());
@@ -79,6 +87,44 @@ public final class PmHandlers {
                 timeline.add(m);
             }
             out.put("timeline", timeline);
+
+            var cal = new LinkedHashMap<String, Object>();
+            cal.put("applicable", d.calibration().applicable());
+            cal.put("samples", d.calibration().samples());
+            cal.put("verdict", d.calibration().verdict());
+            var buckets = new ArrayList<Map<String, Object>>();
+            for (var b : d.calibration().buckets()) {
+                if (b.samples() == 0) continue;
+                var bm = new LinkedHashMap<String, Object>();
+                bm.put("range", b.label());
+                bm.put("samples", b.samples());
+                bm.put("hits", b.hits());
+                bm.put("hitRate", b.hitRate());
+                buckets.add(bm);
+            }
+            cal.put("reliability", buckets);
+            out.put("calibration", cal);
+
+            // 样本外：用较早的数据校准、在较晚的数据上验证 —— 这才是"校准是否成立"的证据
+            var oos = PmProfile.outOfSample(
+                profiles.historyFor(accountId, d.profile().id()), threshold, 0.6);
+            var oosMap = new LinkedHashMap<String, Object>();
+            oosMap.put("threshold", oos.threshold());
+            oosMap.put("rawSelected", oos.rawSelected());
+            oosMap.put("rawHitRate", oos.rawHitRate());
+            oosMap.put("calibratedSelected", oos.calibratedSelected());
+            oosMap.put("calibratedHitRate", oos.calibratedHitRate());
+            oosMap.put("verdict", oos.verdict());
+            out.put("calibrationOutOfSample", oosMap);
+
+            var eff = new LinkedHashMap<String, Object>();
+            eff.put("threshold", effect.threshold());
+            eff.put("rawSelected", effect.rawSelected());
+            eff.put("rawHitRate", effect.rawHitRate());
+            eff.put("calibratedSelected", effect.calibratedSelected());
+            eff.put("calibratedHitRate", effect.calibratedHitRate());
+            eff.put("verdict", effect.verdict());
+            out.put("calibrationEffect", eff);
 
             var s = d.summary();
             var sum = new LinkedHashMap<String, Object>();
@@ -94,7 +140,11 @@ public final class PmHandlers {
             out.put("notes", java.util.List.of(
                 "未回填的判断不进胜率：诊断当天不可能知道未来收益，把空值当 0 会低估近期判断",
                 "胜率按方向算：看涨看正收益、看跌看负收益；HOLD 没有可证伪方向，不计入",
-                "方向样本少于 " + PmProfile.MIN_SAMPLES_FOR_HIT_RATE + " 条不给百分比"));
+                "方向样本少于 " + PmProfile.MIN_SAMPLES_FOR_HIT_RATE + " 条不给百分比",
+                "校准后的置信度是读取时的视图：账本里的原值不动（那是当时说了什么的事实）",
+                "整体平移不改变排序，所以「胜率变化」看的是按校准分筛出的那批准不准",
+                "calibrationEffect 是**样本内**（同一批数据拟合又评估），几乎必然好看；"
+                    + "calibrationOutOfSample 才是证据"));
 
             ctx.sendJson(200, out);
         }

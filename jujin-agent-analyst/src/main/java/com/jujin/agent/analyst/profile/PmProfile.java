@@ -56,7 +56,7 @@ public final class PmProfile {
      * @param summary  统计口径见类注释
      */
     public record Dossier(InvestStyleProfile profile, List<DecisionRecord> timeline,
-                          Summary summary) { }
+                          Summary summary, ConfidenceCalibrator.Calibration calibration) { }
 
     /**
      * 判断史统计。
@@ -75,7 +75,16 @@ public final class PmProfile {
     public Dossier dossier(String accountId, String styleId, int limit) {
         var style = InvestStyleProfile.of(styleId);
         var records = history.recentDecisions(accountId, style == null ? null : style.id(), limit);
-        return new Dossier(style, records, summarize(records));
+        // 校准用的是**全部**回填历史（limit 只限制时间线展示条数）——
+        // 拿最近 20 条去拟合曲线会随翻页变化，那不是校准，是抖动
+        var all = history.recentDecisions(accountId, style == null ? null : style.id(), 500);
+        return new Dossier(style, records, summarize(records), ConfidenceCalibrator.fit(all));
+    }
+
+    /** 某风格的全部历史（校准与效果统计要用全量，不能只看当前页）。 */
+    public List<DecisionRecord> historyFor(String accountId, String styleId) {
+        var style = InvestStyleProfile.of(styleId);
+        return history.recentDecisions(accountId, style == null ? null : style.id(), 500);
     }
 
     /** 统计（纯函数，便于单测 —— 口径都在这里，别散到各个展示端）。 */
@@ -132,6 +141,87 @@ public final class PmProfile {
         String tone = pct >= 60 ? "方向感不错" : pct >= 45 ? "接近抛硬币" : "方向判断需要复核";
         return total + " 次判断，已回填 " + backfilled + " 次；方向 " + samples + " 条里对 " + hits
             + " 条（" + pct + "%）—— " + tone;
+    }
+
+    /**
+     * **校准效果**：按原始置信度 vs 按校准置信度，各自筛出"高置信"那批的胜率。
+     *
+     * <p>这是"胜率变化"唯一诚实的度量方式。整体平移不会改变排序，所以不能拿
+     * "全部决策的平均胜率"来说事 —— 那在校准前后一模一样。真正的差别在于：
+     * **用校准后的分数去筛，选出来的那批是不是更准**。
+     *
+     * @param threshold 高置信阈值（默认 0.7）
+     */
+    public record CalibrationEffect(double threshold, int rawSelected, Double rawHitRate,
+                                    int calibratedSelected, Double calibratedHitRate,
+                                    String verdict) { }
+
+    public static CalibrationEffect effect(List<DecisionRecord> records,
+                                           ConfidenceCalibrator.Calibration calibration,
+                                           double threshold) {
+        int rawN = 0, rawHits = 0, calN = 0, calHits = 0;
+        for (var d : records) {
+            if (!d.backfilled() || d.confidence() == null) continue;
+            if (ConfidenceCalibrator.direction(d.decision()) == 0) continue;
+            boolean hit = ConfidenceCalibrator.direction(d.decision()) > 0
+                ? d.retAtHorizon() > 0 : d.retAtHorizon() < 0;
+            if (d.confidence() >= threshold) {
+                rawN++;
+                if (hit) rawHits++;
+            }
+            if (calibration.calibrate(d.confidence()) >= threshold) {
+                calN++;
+                if (hit) calHits++;
+            }
+        }
+        // **一条都没选出时给 null，不给 0%**：0% 会被读成"选出来的全错了"，
+        // 而实际是"什么都没选" —— 这两种情况必须分清
+        Double rawRate = rawN == 0 ? null : (double) rawHits / rawN;
+        Double calRate = calN == 0 ? null : (double) calHits / calN;
+        String verdict;
+        if (rawN == 0 && calN == 0) {
+            verdict = "没有置信度 ≥ " + threshold + " 的已回填判断，谈不上筛选效果";
+        } else if (!calibration.applicable()) {
+            verdict = "样本不足，未做校准 —— 两组数字相同是预期的";
+        } else {
+            verdict = "按原始分筛出 " + rawN + " 条（" + rate(rawRate) + "），按校准分筛出 "
+                + calN + " 条（" + rate(calRate) + "）";
+        }
+        return new CalibrationEffect(threshold, rawN, rawRate, calN, calRate, verdict);
+    }
+
+    /**
+     * **样本外**评估：用较早的那部分拟合校准，再看它在较晚的那部分上是否还成立。
+     *
+     * <p>为什么必须有这个：把每个桶映射成它自己的命中率、再用这个分去筛同一批数据，
+     * 好结果是**算出来的**（几乎是恒等式）。样本内的数字再漂亮也不构成证据 ——
+     * 只有"用过去校准、在后来兑现"才算。这条如果不好看，就该老实承认校准还没到位。
+     *
+     * @param trainRatio 前多少比例（按日期升序）用作训练（默认 0.6）
+     */
+    public static CalibrationEffect outOfSample(List<DecisionRecord> records, double threshold,
+                                                double trainRatio) {
+        var sorted = new java.util.ArrayList<>(records == null ? List.<DecisionRecord>of() : records);
+        sorted.sort(java.util.Comparator.comparing(DecisionRecord::asOf,
+            java.util.Comparator.nullsLast(java.util.Comparator.naturalOrder())));
+        int split = (int) Math.round(sorted.size() * Math.max(0.1, Math.min(0.9, trainRatio)));
+        if (sorted.size() < 4 || split <= 0 || split >= sorted.size()) {
+            return new CalibrationEffect(threshold, 0, null, 0, null,
+                "样本太少，无法做样本外评估（需要至少 4 条，训练/验证各 2 条）");
+        }
+        var train = sorted.subList(0, split);
+        var test = sorted.subList(split, sorted.size());
+        var cal = ConfidenceCalibrator.fit(train);
+        var e = effect(test, cal, threshold);
+        String note = cal.applicable()
+            ? "样本外（用前 " + split + " 条校准、后 " + test.size() + " 条验证）：" + e.verdict()
+            : "训练段只有 " + split + " 条，不足以校准，样本外验证不成立";
+        return new CalibrationEffect(e.threshold(), e.rawSelected(), e.rawHitRate(),
+            e.calibratedSelected(), e.calibratedHitRate(), note);
+    }
+
+    private static String rate(Double v) {
+        return v == null ? "无样本" : "胜率 " + Math.round(v * 100) + "%";
     }
 
     /** 便于展示：把记录按月份分组（"履历"读起来要有时间感）。 */
