@@ -112,6 +112,25 @@ public final class TuiMain {
     // ── 命令 ────────────────────────────────────────────────
 
     /** @return false = 退出 */
+    /** 一行渲染结果：保证从行首开始写（半行状态由调用方维护）。 */
+    private static void printRendered(Terminal t, String text, AtomicBoolean atLineStart) {
+        if (!atLineStart.get()) t.writer().println();
+        t.writer().println(text);
+        atLineStart.set(true);
+    }
+
+    /**
+     * 终端是否支持 ANSI 颜色。
+     *
+     * <p>三条否决：`TERM=dumb`、非 TTY（输出被重定向）、以及 {@code NO_COLOR}（用户显式要求）。
+     * 后两条尤其重要：输出进文件时混进转义序列就是脏数据，而且没法 grep。
+     */
+    private static boolean ansiColors(Terminal t) {
+        if (System.getenv("NO_COLOR") != null) return false;
+        if ("dumb".equalsIgnoreCase(t.getType())) return false;
+        return t.getType() != null && !t.getType().startsWith("dumb");
+    }
+
     private boolean command(String line, Terminal t, LineReader reader) {
         String[] p = line.split("\\s+", 2);
         switch (p[0]) {
@@ -297,6 +316,10 @@ public final class TuiMain {
             var options = new SessionEventClient.Options(
                 0, 2, 500, seq -> { }, () -> !streaming.get());
             var atLineStart = new AtomicBoolean(true);
+            // Markdown 渲染：**按整行**渲染，不逐 token —— 增量会切在 `**` 中间、
+            // 表格要等整块才知道列宽。ANSI 只在真终端里开（重定向到文件时不能混转义序列）。
+            var mdWidth = Math.max(40, t.getWidth() > 0 ? t.getWidth() - 2 : 78);
+            var markdown = new MarkdownRenderer(mdWidth, ansiColors(t));
             events.stream(account, sessionId, options, frame -> {
                 // 历史回放过滤：从 seq 0 订阅会重放旧轮（实测把"思考中"打了三次）
                 if (frame.at() > 0 && frame.at() < submittedAt - 500) return;
@@ -326,6 +349,22 @@ public final class TuiMain {
                         streaming.set(false);
                     });
                 }
+                // 正文走 Markdown 渲染器（按行输出）；其它事件仍由 TuiRenderer 处理
+                if ("model_delta".equals(frame.type())) {
+                    Object raw = frame.data() == null ? null : frame.data().get("text");
+                    for (var l : markdown.feed(raw == null ? "" : String.valueOf(raw))) {
+                        printRendered(t, l, atLineStart);
+                    }
+                    t.writer().flush();
+                    return;
+                }
+                // 一轮结束/挂起：把半行和还没输出的表格块吐完（否则它们永远不显示）
+                if ("finished".equals(frame.type()) || "turn_state".equals(frame.type())) {
+                    for (var l : markdown.flush()) printRendered(t, l, atLineStart);
+                    t.writer().flush();
+                }
+                if ("message".equals(frame.type())) return;   // 正文已由 delta 渲染过，别打两遍
+
                 for (var line : TuiRenderer.render(frame).lines()) {
                     if (line.inline()) {
                         t.writer().print(line.text());

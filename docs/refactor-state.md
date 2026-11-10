@@ -10,7 +10,7 @@
 | 项 | 值 |
 |---|---|
 | 模块数 | 8（`runtime / data / quant / analyst / abilities / harness / app / cli`） |
-| 测试 | **1215 个，`mvn -o verify` BUILD SUCCESS**（四道构建护栏 + 上下文压缩离线评测 + 启动守卫） |
+| 测试 | **1230 个，`mvn -o verify` BUILD SUCCESS**（四道构建护栏 + 上下文压缩离线评测 + 启动守卫） |
 | 架构断言 | `scripts/check-retired.sh`（退场符号 + 模块依赖方向）、`scripts/check-deps.sh`（pom 声明 ↔ 实际引用）、`scripts/check-packages.sh`（quant 包依赖 DAG）——都绑在 `verify` |
 | 成品 jar | `jujin-agent-app/target/jujin-agent.jar` 19.1 MB；TUI `jujin-agent-cli-0.1.12.jar` 1.7 MB |
 
@@ -970,6 +970,30 @@ DI 混用**直接失败**（容器必崩）；jar 陈旧**只告警**（verify �
 静态检查第一版用 `contains("@Symbol")`，**漏掉了全限定写法**
 （`@com.jujin.freeway.ioc.annotation.Symbol`）—— 而坑恰恰埋在全限定那一次。
 改成正则 `@(\w+\.)*Symbol\b` 才抓到。凡是"扫源码的守卫"，都要按最坏写法验证一遍。
+
+**TUI 渲染 Markdown（已完成，2026-11-10）**
+
+在此之前 `model_delta` 拿到什么就打印什么：`##`、`**`、`|` 原样漏出来。Web UI 还没有，
+而 TUI 是最主要的交互面，这个不能凑合。
+
+**为什么按整行渲染，不逐 token**：流式增量会切在语法中间（`**毛利` 要等后面的 `**` 才知道
+该加粗），表格列宽还要看整块。按行渲染天然避开这两件事，代价是正文"逐行出现"而不是逐字蹦 ——
+可接受，`⚙ tool` / `思考中…` 已经在提供"它在动"的信号。
+
+`MarkdownRenderer`（cli 模块，**不引第三方**）：标题 / 列表（有序保留编号）/ 引用 / 围栏代码 /
+表格 / 粗体 / 行内代码 / 链接。宽度一律用 JLine 的 `WCWidth.wcwidth` 算**显示宽度**，
+不是 `String.length()` —— 中文占两列，用字符数算表格必歪。`NO_COLOR` / `TERM=dumb` /
+非 TTY 时输出纯文本（不留转义序列，输出进文件不能是脏的）。
+
+真机抓出两处缺陷（都已补测试）：
+1. **列表续行重复编号** —— 一条长要点折成三行，每行都顶 "1. "，读起来像三个并列条目；
+   改成续行只缩进。
+2. **折行没扣前缀宽度** —— 整行超出 3 列，终端自己硬折，把"资金"劈成"资"+"金"。
+
+验证：`MarkdownRendererTest` 15 例，含"分三次喂 vs 一次喂输出相同"、"未闭合围栏不吞后文"、
+"中文宽度下表格列对齐（比较**显示列号**而不是 char index）"、"整行不超终端宽度"。
+真机（tmux + `TERM=xterm-256color`）：表格列对齐、代码块保留缩进且 `**` 不被当加粗、
+引用显示为 `│`、列表续行缩进正确。
 
 **明确不学**：Goal 六态/预算/校验器（我们是单轮问答）、多方言层（只接 OpenAI 兼容）、
 MountSource/LSP/workspace/ACP（与股票分析无关）。
