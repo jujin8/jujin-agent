@@ -1,0 +1,47 @@
+package com.jujin.agent.quant.precompute;
+
+import com.jujin.freeway.ioc.annotation.Inject;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+import java.time.LocalDate;
+
+/**
+ * 预计算的**任务定义** —— 从 `app.scheduler.ScheduledTasks` 搬回量化域。
+ *
+ * <p>两步的语义都属量化：日常增量 `sync()` 只在 L1/L2 日期边界有缺口时补；
+ * 周末全量按 120 天窗口重算。调度器只该决定"什么时候叫它"，不该知道
+ * "增量还是全量、窗口多长"。
+ */
+public final class PrecomputeTasks {
+
+    private static final Logger LOG = LoggerFactory.getLogger(PrecomputeTasks.class);
+
+    private final FactorPrecomputeService precompute;
+
+    @Inject
+    public PrecomputeTasks(FactorPrecomputeService precompute) {
+        this.precompute = precompute;
+    }
+
+    /**
+     * 增量对齐：L1 数据采集完成后调用。
+     *
+     * @return 人读结果（{@code synced from→to} / {@code skipped: …}）
+     */
+    public String sync() {
+        var r = precompute.sync();
+        if (r.synced()) {
+            LOG.info("[precompute] synced: {} → {}", r.from(), r.to());
+            return "synced " + r.from() + " → " + r.to();
+        }
+        LOG.debug("[precompute] sync skipped: {}", r.message());
+        return "skipped: " + r.message();
+    }
+
+    /** 全量重算（周任务）。 */
+    public void all(int days) {
+        LocalDate to = LocalDate.now();
+        precompute.precomputeAll(to.minusDays(days), to);
+    }
+}

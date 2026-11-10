@@ -52,6 +52,11 @@ final class QuantWiring {
             InvestStyle.of(c.get(com.jujin.freeway.ioc.symbol.SymbolSource.class)
                 .resolve("AGENT_INVEST_STYLE", "value")));
         b.bind(DiagnosisFreshness.class).to(DiagnosisFreshness.class);
+        // 批量评分只问"后台忙不忙"（见 quant.contract.BacktestLoadPort）：
+        // 装配层是唯一同时知道回测与评分的地方，这条边不该由 score → backtest 承担。
+        b.bind(com.jujin.agent.quant.contract.BacktestLoadPort.class)
+            .to(c -> () -> c.get(com.jujin.agent.quant.backtest.BacktestJobService.class)
+                .runningCount() > 0);
         b.bind(BatchScoringService.class).to(BatchScoringService.class);
         b.bind(BatchScoreEngine.class).to(BatchScoreEngine.class);
         // 艾古选股：把实际买入条件（五条件合取）并入选股输出

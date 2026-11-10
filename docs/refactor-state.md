@@ -35,6 +35,34 @@
 
 ## 1. 已完成
 
+### 调度器：触发与任务定义分开（2026-11-11）
+
+**问题**：`app.scheduler.ScheduledTasks` 里装着盘后采集的**每一个业务步骤** ——
+指数 → 全市场 K 线 → 漂移重采 → 板块 → 两融 → 估值 → 预计算 → 回填 → 清理。
+这些步骤之间的先后关系是**行情/量化知识**（指数要先于因子预计算、两融与估值都是日频盘后、
+漂移重采是"除权后前复权整体过期"的兜底），写死在调度器里意味着换个入口（CLI 子命令、
+独立 worker）就得把这段抄一遍。
+
+**做法**：定义随所属域走，调度器只留**顺序、进度与通知**。
+
+| 任务定义（新家） | 装什么 |
+|---|---|
+| `market.collect.MarketCollectionTasks` | 指数 / 增量 K 线 / 漂移重采 / 全量重采 / 板块 / 两融 / 估值 / 一致预期 |
+| `quant.precompute.PrecomputeTasks` | 增量 `sync()` 与周级全量重算（窗口长度是量化口径） |
+| `quant.score.BatchScoringTask` | 批量评分 + "回测在跑就让路"这条资源纪律 |
+| `storage.maintenance.RetentionSweep` | 过期文件与库表清理、库膨胀判定（TTL 与阈值是存储口径） |
+
+`ScheduledTasks` 283 → 176 行，只保留 `step()` 进度、任务顺序、预警通知与 L0 守卫的日志壳。
+
+**撞上一条真规则**：`BatchScoringTask` 放在 `quant.score`（层次 3）却要问回测（`quant.backtest`，
+层次 5）—— `check-packages` ② 当场拦下"低层依赖高层"。修法不是放宽层次，而是把需要的
+**那一个问题**提成端口：`quant.contract.BacktestLoadPort`（"后台忙不忙"），
+实现由装配层给（它本就同时知道回测与评分）。
+
+**断言**（`check-retired.sh`）：`ScheduledTasks` 里不得出现具体采集/评分/预计算/清理服务的类型名
+（`DataCollector`、`SectorCollector`、`BatchScoringService`、`FactorPrecomputeService`、
+`PayloadStore`…）。反向验证：塞一句 `DataCollector` → 红并点名。
+
 ### 账户串味收口：诊断记忆 / 诊断历史 / 预警分区到 `accounts/<id>/`（2026-11-11）
 
 S5 清点出三处**应为账户级、实际全局**的状态，这里把它们真正分区。
@@ -1442,7 +1470,7 @@ hint 是"价格/数据可能已经变化 —— 需要就重新发起"。
 
 **待办（明确的 TODO，不是候选）**
 
-- [ ] **调度器的"触发"与"任务定义"分开**（2026-11-11 记）
+- [x] **调度器的"触发"与"任务定义"分开**（2026-11-11 完成，见「调度器：触发与任务定义分开」）
   - 现状：`app/scheduler/ScheduledTasks` 里六个任务（collect / weeklyCollect / batch / reflect /
     cleanup）都是 `static void xxx(Container c)` —— 定义与触发同住 app，且必须靠整个容器才能跑。
   - 目标（目标结构 S6 的正文）：触发留在 app，任务定义随所属域走 ——

@@ -315,10 +315,16 @@ cindy 的「三态」是**一次插话（steer）的三种结局**，藏在一�
 顺手修掉一个真 bug：`LedgerBackfill` 的角色判责用墙上时间、决策回填用调用方日期，
 回放时落成两个日期；改成透传。**这个不需要时钟，需要的是"别自己取时间"。**
 
-#### 原正文（调度器拆分，未做）
+#### 原正文（调度器拆分）—— 已做（2026-11-11）
 
 `scheduler` 的"触发"与"任务定义"分开：触发留在 `delivery`，任务定义随其所属域走
 （诊断复盘 → `judgment`，采集 → `market`）。**不新增模块**。
+
+**落地结果**：`MarketCollectionTasks`（market）/ `PrecomputeTasks`、`BatchScoringTask`（quant）/
+`RetentionSweep`（storage）承接原本写在调度器里的业务步骤；`ScheduledTasks` 283 → 176 行，
+只留顺序、进度与通知。两处按实况调整：**复盘**仍由 `assess` 的 `DiagnosisEngine.resolveAllPending()`
+承担（judgment 不得依赖 assess，这是 S4 定下的方向），调度器只是那一行的调用方；
+**评分问回测**这条依赖被 `check-packages` ② 拦下，改成 `quant.contract.BacktestLoadPort` 端口。
 
 ---
 

@@ -199,6 +199,20 @@ for up in assess abilities harness app content market indicators session effects
     layers jujin-agent-judgment "$up" "judgment 不得依赖 $up"
 done
 
+# ── 调度器只负责"什么时候跑"（2026-11-11）──────────────────────
+# 任务**定义**归各自的域：采集 → market、预计算/评分 → quant、清理 → storage、复盘 → assess。
+# 判据：ScheduledTasks 里不得再出现这些具体服务的类型名 —— 一旦出现，说明又有人在调度器里
+# 写业务步骤，换个入口（CLI/独立 worker）就得把这段抄一遍。
+# 反向验证过：塞一句 DataCollector 进去，脚本立刻红。
+sched_leaks=$(grep -nE 'DataCollector|SectorCollector|MarginCollector|ValuationCollector|ConsensusCollector|BatchScoringService|FactorPrecomputeService|PayloadStore' \
+    jujin-agent-app/src/main/java/com/jujin/agent/scheduler/ScheduledTasks.java 2>/dev/null \
+    | grep -vE ':[0-9]+: *(\*|//)' || true)
+if [ -n "$sched_leaks" ]; then
+    echo "❌ 调度器里出现了具体的域服务（任务定义应放在所属域，见 MarketCollectionTasks / PrecomputeTasks / RetentionSweep）:"
+    echo "$sched_leaks" | sed 's/^/   /'
+    fail=1
+fi
+
 layers jujin-agent-abilities harness  "abilities 不得依赖 harness"
 layers jujin-agent-abilities web      "abilities 不得依赖 web"
 layers jujin-agent-harness   web      "harness 不得依赖 web"
