@@ -166,7 +166,12 @@ if [ -f "$debt_list" ]; then
     added=$(comm -13 <(sort "$debt_list") "$actual")
     removed=$(comm -23 <(sort "$debt_list") "$actual")
     if [ -n "$added" ]; then
-        echo "❌ 新增了直连 data.db 的代码（应改用 data.port）："
+        if [ -s "$debt_list" ]; then
+            echo "❌ 新增了直连 data.db 的代码（应改用 data.port）："
+        else
+            # 基线已清空 → 这条从"棘轮"变成"零容忍"
+            echo "❌ 上层直连了 data.db 的表级实现（基线为空，一条都不允许；应改用 data.port）："
+        fi
         echo "$added" | sed 's/^/   /'
         fail=1
     fi

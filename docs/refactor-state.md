@@ -2108,6 +2108,28 @@ agent 只产出候选，采纳与否由人决定 —— 这与上面的实测结
 不拖垮整张表（否则改配置就成了全有或全无）。内置的三个站点降级为**起步样例**——
 站点模板是最容易过期的东西，硬编码等于把"下次改版要发版"写进设计。
 
+### P3 端口化：最后一条也清零（2026-11-10）
+
+`DailyBriefing`（收盘简报，347 行）是唯一剩下的债务。**它不需要新端口** —— 需要的是
+把三处依赖各归各位，其中两处本来就有端口：
+
+| 依赖 | 原来 | 现在 |
+|---|---|---|
+| `PublicDatabases` + 手写 `SELECT MAX(d)` | 为了拿"最新交易日" | `DataCoveragePort.QUOTE.latest()` —— **上一个端口刚建好，它成了第二个消费者** |
+| `QuoteBars` | 量比的离线回退 | `KlineReadPort`（量能与复权无关，取数语义一致） |
+| `PayloadStore("announcements", …)` | 自己拼表名、自己解析 JSON、直接把 `payload` 原文打进简报 | `AnnouncementPort.recent(code, since, asOf)`，返回结构化的 `Item(date, title, type)` |
+| `prevClose(...)` | **定义了从未调用** | 删 |
+
+**顺带修掉一个显示 bug**：回退分支原来把 `PayloadStore` 的 `payload()` 原样拼进简报 ——
+那是一整行 `{"date":"…","title":"…"}`，用户会看到 JSON。现在端口给结构化条目，按"代码 日期 标题"排。
+
+**`AnnouncementPort` 又一次证明"端口只建了一半"**：它当时只有 `latestDate`（体检用），
+取数的人只能绕过端口直接吃 `PayloadStore`。这与 `SectorPort`（只有 latestDate，没有 query）
+是同一个模式 —— 建端口时只想了一个消费者。
+
+**棘轮基线清零**：`scripts/port-debt.txt` 现在是空文件，脚本语义也随之从"棘轮"
+改成**零容忍**（文案会区分这两种状态）。反向验证：随便造一个 import `FinDataStore` 的文件 → 立刻红。
+
 ### P2 端口化：手写 SQL 收进用例级端口（2026-11-10）
 
 **债务 3 → 1。** 剩下最后一条是 `DailyBriefing`（语义待定，见 P3）。

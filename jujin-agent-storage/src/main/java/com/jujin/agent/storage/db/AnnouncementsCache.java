@@ -69,6 +69,34 @@ public final class AnnouncementsCache extends JsonlCacheBase implements com.juji
         return results;
     }
 
+    /**
+     * 区间内的公告（结构化）。
+     *
+     * <p>与 {@link #query} 的区别：那个返回拼好的展示串，只够"塞进 prompt"；
+     * 简报要按日期排序、要显示日期，所以这里返回 {@link com.jujin.agent.storage.port.AnnouncementPort.Item}。
+     */
+    @Override
+    public List<com.jujin.agent.storage.port.AnnouncementPort.Item> recent(
+            String code, LocalDate since, LocalDate asOf) {
+        var out = new ArrayList<com.jujin.agent.storage.port.AnnouncementPort.Item>();
+        for (var row : store.queryAsOf("announcements", code, asOf)) {
+            try {
+                JsonObject obj = JsonUtils.parseObject(row.payload());
+                if (obj == null) continue;
+                String ds = obj.getString("date");
+                if (ds == null) continue;
+                LocalDate d = LocalDate.parse(ds.length() > 10 ? ds.substring(0, 10) : ds);
+                if (d.isBefore(since) || d.isAfter(asOf)) continue;
+                out.add(new com.jujin.agent.storage.port.AnnouncementPort.Item(
+                    d, obj.getString("title"), obj.getString("type")));
+            } catch (Exception ignored) {
+                // 单行坏了跳过 —— 一条公告的脏数据不该让整段简报消失
+            }
+        }
+        out.sort(java.util.Comparator.comparing(com.jujin.agent.storage.port.AnnouncementPort.Item::date));
+        return out;
+    }
+
     /** 最新公告日期（新鲜度判定）。 */
     public Optional<LocalDate> latestDate(String code) {
         return store.latest("announcements", code);

@@ -2,12 +2,11 @@ package com.jujin.agent.abilities.support.briefing;
 
 import com.jujin.agent.market.client.GlobalQuote;
 import com.jujin.agent.storage.Market;
-import com.jujin.agent.storage.StoragePaths;
 import com.jujin.agent.market.client.TencentQuoteClient;
-import com.jujin.agent.storage.db.PayloadStore;
-import com.jujin.agent.storage.db.QuoteBars;
+import com.jujin.agent.storage.port.AnnouncementPort;
+import com.jujin.agent.storage.port.DataCoveragePort;
+import com.jujin.agent.storage.port.KlineReadPort;
 import com.jujin.agent.account.WatchlistStore;
-import com.jujin.freeway.db.Database;
 import com.jujin.freeway.ioc.annotation.Inject;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -50,24 +49,26 @@ public final class DailyBriefing {
         new String[]{"sz399001", "399001", "深证成指"},
         new String[]{"sz399006", "399006", "创业板指"});
 
-    private final QuoteBars bars;
+    private final KlineReadPort klines;
     private final TencentQuoteClient quotes;
-    private final PayloadStore payload;
     private final WatchlistStore watchlist;
-    private final com.jujin.agent.storage.db.PublicDatabases dbs;
+    private final DataCoveragePort coverage;
+    /** 本地公告库（在线取不到时的回退）—— 走端口，不认识表名与 JSON 形状。 */
+    private final AnnouncementPort announcementStore;
     /** 公告在线来源（Cindy 也是现取东财/巨潮，不依赖本地库）。 */
     private final com.jujin.agent.market.client.CninfoClient announcements;
 
     @Inject
-    public DailyBriefing(QuoteBars bars, TencentQuoteClient quotes, PayloadStore payload,
-                         WatchlistStore watchlist, com.jujin.agent.storage.db.PublicDatabases dbs,
+    public DailyBriefing(KlineReadPort klines, TencentQuoteClient quotes,
+                         WatchlistStore watchlist, DataCoveragePort coverage,
+                         AnnouncementPort announcementStore,
                          com.jujin.agent.market.client.CninfoClient announcements) {
         this.announcements = announcements;
-        this.bars = bars;
+        this.klines = klines;
         this.quotes = quotes;
-        this.payload = payload;
         this.watchlist = watchlist;
-        this.dbs = dbs;
+        this.coverage = coverage;
+        this.announcementStore = announcementStore;
     }
 
     /**
@@ -227,9 +228,11 @@ public final class DailyBriefing {
         // ② 回退：本地 event.db
         if (count == 0) {
             for (String code : codes) {
-                for (var row : payload.queryAsOf("announcements", code, day)) {
-                    if (row.asOf().isBefore(day.minusDays(2))) continue;
-                    lines.add("  " + displayName(code, quoteMap) + " " + code + " " + row.payload());
+                for (var a : announcementStore.recent(code, day.minusDays(2), day)) {
+                    // 原来这里直接打印 payload 原文（一行 JSON），简报里会露出 {"date":…}；
+                    // 现在端口给的是结构化条目，按"代码 日期 标题"排
+                    lines.add("  " + displayName(code, quoteMap) + " " + code + " " + a.date()
+                        + " " + cleanTitle(a.title()));
                     count++;
                     if (count >= 5) break;
                 }
@@ -253,21 +256,10 @@ public final class DailyBriefing {
      * 大盘段与公告段**整段为空**，用户看到的是"简报缺内容"，而不是"缺指数数据"。
      */
     private LocalDate latestTradeDay() {
-        try {
-            var rows = dbs.db(StoragePaths.DB_QUOTE)
-                .query("SELECT MAX(d) AS d FROM bars WHERE is_index = 0 AND period = 'D'")
-                .one(com.jujin.freeway.db.Row.class).orElse(null);
-            long d = rows == null ? 0 : rows.longValue("d");
-            return d > 0 ? LocalDate.ofEpochDay(d) : null;
-        } catch (RuntimeException e) {
-            return null;
-        }
+        // 走覆盖度端口：它已经在算"行情最新到哪天"，简报没理由再写一遍 SQL
+        return coverage.coverage(DataCoveragePort.Dataset.QUOTE).latest();
     }
 
-    private double prevClose(String code, LocalDate day) {
-        var rows = bars.query(code, Market.CN, "D", day.minusDays(10), day.minusDays(1), true);
-        return rows.isEmpty() ? 0 : rows.get(rows.size() - 1).close().doubleValue();
-    }
 
     /**
      * 量比 = 当日量 ÷ 近 5 日均量。
@@ -289,7 +281,8 @@ public final class DailyBriefing {
         }
         // ② 回退：本地行情库
         if (day == null) return 0;
-        var rows = bars.query(code, Market.CN, "D", day.minusDays(15), day.minusDays(1), false);
+        var rows = klines.query(code, Market.CN,
+            com.jujin.agent.storage.model.KlinePeriod.DAILY, day.minusDays(15), day.minusDays(1));
         if (rows.size() < 3) return 0;
         int from = Math.max(0, rows.size() - 5);
         double sum = 0;
