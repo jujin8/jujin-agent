@@ -1,6 +1,6 @@
 package com.jujin.agent.assess.render;
 
-import com.jujin.agent.assess.core.InvestStyleProfile;
+import com.jujin.agent.assess.core.InvestStyle;
 
 import com.jujin.agent.assess.core.DiagnosisResult;
 
@@ -29,7 +29,7 @@ class ReportGeneratorTest {
     @Test
     void strategyCardAndFrontendAlignedDecisionChrome() {
         String html = ReportGenerator.toHtml(result("正常方案", "正常计划"),
-            InvestStyleProfile.MOMENTUM, com.jujin.agent.storage.Market.US);
+            InvestStyle.MOMENTUM, com.jujin.agent.storage.Market.US);
         assertTrue(html.contains("诊断策略 · 趋势动量"), "策略卡缺失");
         assertTrue(html.contains("顺势而为"), "核心理念应进策略卡");
         assertTrue(html.contains("决策风格"), "档案 chips（上限/容差/周期/风格）应可见");

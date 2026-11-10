@@ -1,6 +1,6 @@
 package com.jujin.agent.assess.render;
 
-import com.jujin.agent.assess.core.InvestStyleProfile;
+import com.jujin.agent.assess.core.InvestStyle;
 
 import com.jujin.agent.assess.core.DiagnosisResult;
 
@@ -89,7 +89,7 @@ public final class ReportGenerator {
         return toHtml(r, null, com.jujin.agent.storage.Market.CN);
     }
 
-    public static String toHtml(DiagnosisResult r, InvestStyleProfile style,
+    public static String toHtml(DiagnosisResult r, InvestStyle style,
                                 com.jujin.agent.storage.Market market) {
         StringBuilder body = new StringBuilder();
         body.append(hero(r, style, market));
@@ -120,7 +120,7 @@ public final class ReportGenerator {
      * 决策横幅 — 版式对齐前端 DiagnosisPanel 结论卡：决策大字（同套 .dbox 配色）、
      * 置信度/仓位进度条、市场与日期 chip、策略 chip。
      */
-    private static String hero(DiagnosisResult r, InvestStyleProfile style,
+    private static String hero(DiagnosisResult r, InvestStyle style,
                                com.jujin.agent.storage.Market market) {
         String mkt = switch (market) {
             case US -> "<span class=\"chip mkt-us\">美股</span>";
@@ -150,7 +150,7 @@ public final class ReportGenerator {
     }
 
     /** 策略卡 — 本报告所用的诊断口径：流派档案（核心理念/决策框架/上限/容差/周期/风格）。 */
-    private static String strategyCard(InvestStyleProfile s) {
+    private static String strategyCard(InvestStyle s) {
         var chips = new StringBuilder();
         chips.append("<span class=\"s-chip\">单票上限 ").append(s.risk().maxPositionPct()).append("%</span>")
             .append("<span class=\"s-chip\">止损容差 ").append(s.risk().stopLossTolerancePct()).append("%</span>")

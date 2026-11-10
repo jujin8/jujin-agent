@@ -1,6 +1,6 @@
 package com.jujin.agent.assess.render;
 
-import com.jujin.agent.assess.core.InvestStyleProfile;
+import com.jujin.agent.assess.core.InvestStyle;
 import com.jujin.agent.assess.contract.PmInput;
 import com.jujin.agent.assess.store.DiagnosisMemory;
 import com.jujin.freeway.flow.FlowContext;
@@ -29,7 +29,7 @@ public final class PmPrompt {
     public static Result build(FlowContext ctx, PmInput in, DiagnosisMemory memory,
                               int debateRounds, int riskRounds,
                               boolean debateCompress,
-                              InvestStyleProfile investStyle) {
+                              InvestStyle investStyle) {
         var prompt = new PmPrompt();
         StringBuilder full = new StringBuilder();
 

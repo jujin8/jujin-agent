@@ -10,32 +10,38 @@ package com.jujin.agent.assess.core;
 import java.util.*;
 
 /**
- * Investment style profile — the agent's "soul".
- * <p>
- * Each profile defines a decision framework, observation weights,
- * risk tolerance, and position approach. Injected into Manager,
- * Plan, and PM prompts to personalise the entire analysis pipeline.
+ * 投资流派的**定义** —— 看什么最重、能亏多少、持多久、用什么语气。
+ *
+ * <p>它不是"关于某个主体的档案"（那是 {@code judgment}/{@code assess.profile.PmProfile}），
+ * 而是一份**章程**：同一份定义会被任何账户、任何标的复用，内容不随时间演化。
+ * 注入 Manager / Plan / PM 的提示词，把整条管线的视角对齐到同一个流派。
+ *
+ * <h2>为什么叫 Style 而不是 Profile</h2>
+ * 全仓的词汇早就是 style（{@code INVEST_STYLE_ID}、{@code KEY.INVEST_STYLE_CTX}、
+ * {@code stylePreface()}、参数 {@code investStyle}），类型名是唯一还在说 profile 的地方；
+ * 而 "profile" 已经被"关于某个主体的资料"占用（{@code PmProfile} 的档案、用户画像）。
+ * 一个词两种语义，读起来会以为这两者同类。
  */
-public record InvestStyleProfile(
+public record InvestStyle(
     String id,              // "momentum", "value", "garp", "quant"
     String label,           // 趋势动量, 价值逆向, 成长GARP, 量化对冲
     String patron,          // 代表人物
     String coreBelief,      // 核心理念 (injected into prompts as system preamble)
     String decisionFrame,   // 决策框架 (what to prioritize)
     Map<String, Double> analystWeights, // analyst report weight multipliers
-    RiskProfile risk,
-    TimeProfile time,
+    RiskLimits risk,
+    Horizon time,
     String adviceStyle      // PM advice style (果断激进 | 审慎稳健 | 数据驱动)
 ) {
-    public record RiskProfile(int maxPositionPct, int maxDrawdownPct, int stopLossTolerancePct) {}
-    public record TimeProfile(String defaultHorizon, int swingTimeoutDays) {}
+    public record RiskLimits(int maxPositionPct, int maxDrawdownPct, int stopLossTolerancePct) {}
+    public record Horizon(String defaultHorizon, int swingTimeoutDays) {}
 
     // ═══════════════════════════════════════════════════════════════
     // Predefined profiles
     // ═══════════════════════════════════════════════════════════════
 
     /** 趋势动量 — 短线游资风格，追强汰弱，量价为主 */
-    public static final InvestStyleProfile MOMENTUM = new InvestStyleProfile(
+    public static final InvestStyle MOMENTUM = new InvestStyle(
         "momentum", "趋势动量", "炒股养家 / 鑫多多 / Askiing",
         "顺势而为，强者恒强。市场的方向就是你的方向。不预测，只跟随。"
             + "量价关系比基本面更能告诉你资金在想什么。"
@@ -44,13 +50,13 @@ public record InvestStyleProfile(
             + "基本面权重降低。重点关注量价异动和游资席位。",
         Map.of(AnalystRole.MARKET, 1.3, AnalystRole.HOT_MONEY, 1.5, AnalystRole.SENTIMENT, 1.2,
             AnalystRole.FUNDAMENTALS, 0.5, AnalystRole.NEWS, 0.8, AnalystRole.POLICY, 0.7, AnalystRole.LOCKUP, 0.6),
-        new RiskProfile(30, 10, 8),
-        new TimeProfile("短期(1天-2周)", 14),
+        new RiskLimits(30, 10, 8),
+        new Horizon("短期(1天-2周)", 14),
         "果断激进"
     );
 
     /** 价值逆向 — 芒格/李录风格，长持有，安全边际第一 */
-    public static final InvestStyleProfile VALUE = new InvestStyleProfile(
+    public static final InvestStyle VALUE = new InvestStyle(
         "value", "价值逆向", "查理·芒格 / 李录 / 段永平",
         "用合理的价格买入伟大的公司，然后什么都不做。"
             + "在别人恐惧时贪婪，但只在自己的能力圈内贪婪。"
@@ -60,13 +66,13 @@ public record InvestStyleProfile(
             + "短期技术面和资金流向是噪音。关注护城河、管理层质量和现金流。",
         Map.of(AnalystRole.FUNDAMENTALS, 1.5, AnalystRole.POLICY, 1.2, AnalystRole.LOCKUP, 1.3,
             AnalystRole.MARKET, 0.6, AnalystRole.HOT_MONEY, 0.3, AnalystRole.SENTIMENT, 0.7, AnalystRole.NEWS, 0.8),
-        new RiskProfile(15, 20, 20),
-        new TimeProfile("中长期(6个月-3年)", 180),
+        new RiskLimits(15, 20, 20),
+        new Horizon("中长期(6个月-3年)", 180),
         "审慎稳健"
     );
 
     /** 成长 GARP — Peter Lynch 风格，合理价格买成长 */
-    public static final InvestStyleProfile GARP = new InvestStyleProfile(
+    public static final InvestStyle GARP = new InvestStyle(
         "garp", "成长GARP", "彼得·林奇",
         "寻找 PEG < 1 的成长股——用合理的价格买成长。\n"
             + "核心指标 PEG = 市盈率(PE) ÷ 净利润复合增速(G)。\n"
@@ -80,13 +86,13 @@ public record InvestStyleProfile(
             + "技术面用于择时。财务分析必须输出PEG计算。"  ,
         Map.of(AnalystRole.FUNDAMENTALS, 1.3, AnalystRole.NEWS, 1.2, AnalystRole.SENTIMENT, 1.1,
             AnalystRole.POLICY, 1.0, AnalystRole.MARKET, 0.9, AnalystRole.HOT_MONEY, 0.8, AnalystRole.LOCKUP, 0.7),
-        new RiskProfile(20, 15, 12),
-        new TimeProfile("中期(1-12个月)", 90),
+        new RiskLimits(20, 15, 12),
+        new Horizon("中期(1-12个月)", 90),
         "审慎稳健"
     );
 
     /** 量化对冲 — Simons 风格，纯概率，无观点 */
-    public static final InvestStyleProfile QUANT = new InvestStyleProfile(
+    public static final InvestStyle QUANT = new InvestStyle(
         "quant", "量化对冲", "詹姆斯·西蒙斯",
         "没有观点，只有概率。任何单一事件都是噪音，统计优势才是信号。"
             + "分散是唯一的免费午餐。永远不要让单笔交易决定生死。"
@@ -95,18 +101,18 @@ public record InvestStyleProfile(
             + "避免叙事性分析。关注统计学显著性而非故事。",
         Map.of(AnalystRole.MARKET, 1.4, AnalystRole.HOT_MONEY, 1.3, AnalystRole.FUNDAMENTALS, 0.9,
             AnalystRole.SENTIMENT, 0.5, AnalystRole.NEWS, 0.5, AnalystRole.POLICY, 0.5, AnalystRole.LOCKUP, 0.7),
-        new RiskProfile(5, 5, 2),
-        new TimeProfile("极短期(1-5天)", 5),
+        new RiskLimits(5, 5, 2),
+        new Horizon("极短期(1-5天)", 5),
         "数据驱动"
     );
 
     /** All available profiles for selection. */
-    public static final List<InvestStyleProfile> ALL = List.of(
+    public static final List<InvestStyle> ALL = List.of(
         MOMENTUM, VALUE, GARP, QUANT
     );
 
     /** Lookup by id. Supports aliases: "trend" → momentum, "valueContrarian"/"value" → value, "growth" → garp. */
-    public static InvestStyleProfile of(String id) {
+    public static InvestStyle of(String id) {
         if (id == null || id.isBlank()) return VALUE;
         // 投资风格别名规范化（与 StrategyPlugin.canonicalId 对齐；aigu 无独立风格，归 value）
         String normalized = switch (id.toLowerCase()) {
@@ -121,7 +127,7 @@ public record InvestStyleProfile(
     }
 
     /** Default (value). */
-    public static InvestStyleProfile defaultProfile() { return VALUE; }
+    public static InvestStyle defaultStyle() { return VALUE; }
 
     /**
      * Search cache TTL in minutes — must survive at least one full diagnosis

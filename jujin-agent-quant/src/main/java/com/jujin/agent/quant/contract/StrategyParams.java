@@ -7,7 +7,7 @@ package com.jujin.agent.quant.contract;
  *
  * <p>合并此前散落在三策略的 hardcode 常量 + TechScoreUtil/TimingScoreUtil 的形状阈值。
  * 默认值严格等于现状 hardcode 值(回归保护: 改动后默认行为必须与现状一致)。
- * 风格参数取自用户 {@code InvestStyleProfile.RiskProfile} 教义(单票上限 30/15/20),
+ * 风格参数取自用户 {@code InvestStyle.RiskLimits} 教义(单票上限 30/15/20),
  * 不引入 backtest→analyst 模块依赖(数值在此镜像, 非引用)。
  *
  * <h3>正交拆分</h3>
@@ -49,7 +49,7 @@ public record StrategyParams(
     }
 
     // ═══════════════════════════════════════════════════════════════
-    // 三风格默认参数 (数值镜像自 InvestStyleProfile.RiskProfile 与三策略 hardcode)
+    // 三风格默认参数 (数值镜像自 InvestStyle.RiskLimits 与三策略 hardcode)
     // ═══════════════════════════════════════════════════════════════
 
     /** 动量: 选股池15→持仓≤8,去弱留强,确认期3天。单票上限25%。 */
@@ -213,7 +213,7 @@ public record StrategyParams(
     public record TradeParams(
         String  strategyId,
         int     holdCount,            // 实际持仓数
-        double  singleMaxPct,         // 单票目标上限% (镜像 RiskProfile.maxPositionPct)
+        double  singleMaxPct,         // 单票目标上限% (镜像 RiskLimits.maxPositionPct)
         double  cashBufferPct,        // 账户级机动现金缓冲%
         int     confirmDays,          // 进场确认期(交易日):首仓→观察→补满
         // —— 出场时机 (5类) ——

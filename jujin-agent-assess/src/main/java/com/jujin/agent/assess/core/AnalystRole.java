@@ -4,7 +4,7 @@ package com.jujin.agent.assess.core;
  * 分析师的**角色名与展示名** —— 唯一的定义处。
  *
  * <p>为什么从各 {@code AnalystX} 类里提出来：{@link AnalystRegistry}（角色清单）与
- * {@link InvestStyleProfile}（各风格的角色权重表）都要引用这 7 个角色名，而它们是
+ * {@link InvestStyle}（各风格的角色权重表）都要引用这 7 个角色名，而它们是
  * 位于更低层的"词汇"；把它们留在实现类里，会让 core 反向依赖 {@code assess.analyst}，
  * 进而形成包级环。
  *

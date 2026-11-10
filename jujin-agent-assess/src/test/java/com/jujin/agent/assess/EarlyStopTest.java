@@ -1,6 +1,6 @@
 package com.jujin.agent.assess;
 
-import com.jujin.agent.assess.core.InvestStyleProfile;
+import com.jujin.agent.assess.core.InvestStyle;
 
 import com.jujin.agent.assess.node.PmDecider;
 
@@ -154,7 +154,7 @@ class EarlyStopTest {
         };
 
         var decider = new PmDecider(countingClient, null,
-            InvestStyleProfile.of("value"), 1, 1, false);
+            InvestStyle.of("value"), 1, 1, false);
         var ctx = FlowContext.of();
         ctx.put(KEY.CODE, "600519");
         ctx.put(KEY.QUALITY_FAILURE_COUNT, 6);

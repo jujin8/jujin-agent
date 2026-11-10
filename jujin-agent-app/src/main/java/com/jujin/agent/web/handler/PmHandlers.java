@@ -14,7 +14,7 @@ import static com.jujin.agent.web.support.ApiSupport.badRequest;
 /**
  * `GET /api/pm/{style}` —— **一个 PM 的履历**：身份 + 判断史。
  *
- * <p>为什么值得单独一个接口：素材本来都在（{@code InvestStyleProfile} 是"它是谁"，
+ * <p>为什么值得单独一个接口：素材本来都在（{@code InvestStyle} 是"它是谁"，
  * {@code decision_ledger} 是"它做过什么"），但没有人以"这位 PM 说过什么、后来怎样"的视角
  * 把它们拼起来。每次复盘都得自己 join，口径还未必一致。
  *
@@ -58,7 +58,7 @@ public final class PmHandlers {
             }
             var d = profiles.dossier(accountId, style, source, limit);
             var effect = d.effect();
-            var p = d.profile();
+            var p = d.style();
 
             var out = new LinkedHashMap<String, Object>();
             out.put("account", accountId);

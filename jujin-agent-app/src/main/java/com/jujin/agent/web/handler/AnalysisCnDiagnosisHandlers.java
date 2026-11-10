@@ -2,7 +2,7 @@ package com.jujin.agent.web.handler;
 
 import com.jujin.agent.assess.core.DiagnosisEvent;
 
-import com.jujin.agent.assess.core.InvestStyleProfile;
+import com.jujin.agent.assess.core.InvestStyle;
 
 import com.jujin.agent.assess.core.DiagnosisFreshness;
 
@@ -63,7 +63,7 @@ public final class AnalysisCnDiagnosisHandlers {
         try {
             Path file = reportDir().resolve(reportName(market, code));
             Files.writeString(file, ReportGenerator.toHtml(result,
-                com.jujin.agent.assess.core.InvestStyleProfile.of(styleId), market));
+                com.jujin.agent.assess.core.InvestStyle.of(styleId), market));
             LOG.info("诊股报告已保存: {}", file);
             return Optional.of(file);
         } catch (Exception e) {
@@ -168,7 +168,7 @@ public final class AnalysisCnDiagnosisHandlers {
             String code = AnalysisSerialization.Serialize.decode(pathVar(ctx, "code"));
             String investStyle = queryParam(ctx, "investStyle");
             if (investStyle == null || investStyle.isBlank()) investStyle = "value";
-            InvestStyleProfile style = InvestStyleProfile.of(investStyle);
+            InvestStyle style = InvestStyle.of(investStyle);
 
             // Check cache
             assembly.ensureReady();
@@ -220,7 +220,7 @@ public final class AnalysisCnDiagnosisHandlers {
 
             // ── Check for cached same-day result (before opening SSE) ──
             assembly.ensureReady();
-            InvestStyleProfile style = InvestStyleProfile.of(investStyle);
+            InvestStyle style = InvestStyle.of(investStyle);
             String dagJson = assembly.getDagJson();
             if (dagJson != null) {
                 Optional<String> fp = freshness.fingerprint(code, Market.CN, style, dagJson,

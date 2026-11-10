@@ -35,6 +35,30 @@
 
 ## 1. 已完成
 
+### 命名：`InvestStyleProfile` → `InvestStyle`（2026-11-11）
+
+**为什么改**（三条，按分量排）：
+
+1. **消费方一直叫它 style**：23 个引用文件里，局部变量是 `style`(6) / `investStyle`(5) /
+   `activeStyle`(2)，类型名是唯一还说 profile 的地方；
+2. **`profile` 已被"关于某个主体的资料"占用**：`PmProfile`（PM 档案：身份 + 判断史 + 校准）、
+   用户画像（`UserProfileStore`）。而 `InvestStyle` 恰好**不是**关于谁的资料 ——
+   它是一份常量章程（`MOMENTUM / VALUE / GARP / QUANT`），不随主体演化。
+   同一个词两种语义，读 `Dossier(InvestStyle profile, …)` 会以为两者同类；
+3. **不引入新词**：配置键 `INVEST_STYLE_ID`、`KEY.INVEST_STYLE_CTX`、`stylePreface()`、
+   参数 `investStyle` 早就是 style —— 改名是把不一致收掉，不是换词。
+
+**一并改的同类项**：`defaultProfile()` → `defaultStyle()`；
+内部 `RiskProfile` → `RiskLimits`（它是仓位/回撤/止损三个**上限**，不是档案）、
+`TimeProfile` → `Horizon`（默认周期 + 波段超时）；`PmProfile.Dossier` 的分量
+`profile` → `style`。
+
+**断言**：`check-retired.sh` 加了 `InvestStyleProfile` 与 `defaultProfile` 两条防复活
+（只扫 `src/main` 的代码，历史文档里的旧名不受影响）。
+
+**判据（写进本文件，供以后起名时对照）**：`Profile` 只用于"关于某个主体的资料"
+（`PmProfile`）；**定义/章程**用 `Style` / `Spec` / `Rules`，不要用 `Profile`。
+
 ### S6：时间的唯一来源（2026-11-11）
 
 > 目标结构里这一节的**标题写"时钟"、正文写的是"调度器的触发与任务定义分开"** ——
@@ -122,7 +146,7 @@
 + 框架。测试跟着类走（5 个 ledger 测试 + `ConfidenceCalibratorTest`）。
 留在原处的两处，理由写在 `judgment/package-info.java` 里：
 - `LedgerImport`（外部成交导入）是**数据入口**，不是判断闭环；
-- `PmProfile`（PM 档案）留在 `assess.profile` —— 它的档案要带流派配置 `InvestStyleProfile`，
+- `PmProfile`（PM 档案）留在 `assess.profile` —— 它的档案要带流派配置 `InvestStyle`，
   搬过来会让 judgment 反向依赖 assess。方向是 `assess → judgment`（消费校准与统计）。
 
 **断言**（`check-retired.sh`）：`judgment` 不得 import `assess / abilities / harness / app /
@@ -1496,7 +1520,7 @@ DI 混用**直接失败**（容器必崩）；jar 陈旧**只告警**（verify �
 PM 自己调工具会重复取数、时延翻倍、不可复现，还会打掉 `CompletenessGate`
 "PM 拿到全部声明输入"这个前提。
 
-素材本来就在，只是散装：`InvestStyleProfile`（javadoc 写着 "the agent's soul"）、
+素材本来就在，只是散装：`InvestStyle`（javadoc 写着 "the agent's soul"）、
 `DiagnosisMemory`、`decision_ledger`。缺的是"这位 PM 说过什么、后来怎样"的**视角**。
 
 - `DecisionHistoryPort`（新端口）：决策账本的**读**侧。与 `AttributionPort` 分开 ——
@@ -2200,7 +2224,7 @@ assess 根包原有 35 个类平铺，与 7 个子包互相引用（父子环）
 
 | 层 | 包 | 内容 |
 |---|---|---|
-| L0 | `assess.core` | 词汇与纯类型：`KEY`、`DiagnosisResult/Event/Freshness`、`DagNode`/`NodeOutput`、`InvestStyleProfile`、`PromptRules`、`TokenCounter`、`MarketLabels`、`MemoryCaliber`、`SearchRouter`、`DebateConvergence`、`AnalystRegistry`、`AnalystRole`、`NodeLabels`、`DiagnosisPort`、`AiguFactorSnapshot`、`AiguQuantFactorSource`、`ClientDisconnectedException` |
+| L0 | `assess.core` | 词汇与纯类型：`KEY`、`DiagnosisResult/Event/Freshness`、`DagNode`/`NodeOutput`、`InvestStyle`、`PromptRules`、`TokenCounter`、`MarketLabels`、`MemoryCaliber`、`SearchRouter`、`DebateConvergence`、`AnalystRegistry`、`AnalystRole`、`NodeLabels`、`DiagnosisPort`、`AiguFactorSnapshot`、`AiguQuantFactorSource`、`ClientDisconnectedException` |
 | L1 | `assess.node` | 管线节点与写作器：`PlanMaker`/`TradePlanner`/`PmDecider`/`ReflectionEngine`/`DataAssembler`/`ResultAssembler`/`LlmNodeRunner`/`DiagnosisInterceptor`/`QualityGuard`/`CompletenessGate`/`NodeTasks`（后三个 2026-11-11 从 graph 迁入：它们是**节点**，产出 `NodeOutput`，不是图机） |
 | L1 | `assess.engine` | 诊断引擎门面：`DiagnosisEngine`/`DiagnosisPort`(见上)/`DiagnosisReplayService` |
 | L1 | `assess.flow` | **图机**：`TaskGraphDriver`（`@name` 解析）/`GraphSource`（图是数据）/`NodeAttributionInterceptor` —— **不认识任何节点** |
@@ -2217,7 +2241,7 @@ assess 根包原有 35 个类平铺，与 7 个子包互相引用（父子环）
 真正需要动手的是三处，都不是接口抽取：
 
 1. `KEY` 里有一行 `import ...render.DiagnosisPrompts`，只为注释里提到它 —— 删掉即可；
-2. `AnalystRole`（新的 `core` 类）：`AnalystRegistry`（角色清单）与 `InvestStyleProfile`（各风格
+2. `AnalystRole`（新的 `core` 类）：`AnalystRegistry`（角色清单）与 `InvestStyle`（各风格
    角色权重表）都要引用 7 个角色名，而这些名字原本定义在 {@code assess.assess} 的实现类里。
    把常量提到 core，实现类的 `ROLE`/`LABEL` 变成别名 —— 调用点零改动；
 3. `NodeLabels`（新的 `core` 类）：`resolveLabel`/`resolveProgress` 两个纯函数既被图执行侧

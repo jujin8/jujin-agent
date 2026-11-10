@@ -1,6 +1,6 @@
 package com.jujin.agent.assess.profile;
 
-import com.jujin.agent.assess.core.InvestStyleProfile;
+import com.jujin.agent.assess.core.InvestStyle;
 import com.jujin.agent.judgment.ConfidenceCalibrator;
 import com.jujin.agent.storage.port.DecisionHistoryPort;
 import com.jujin.agent.storage.port.DecisionHistoryPort.DecisionRecord;
@@ -15,14 +15,14 @@ import java.util.Map;
  * 一个 PM 的**档案**：身份 + 判断史。
  *
  * <h2>为什么要有这个聚合</h2>
- * 素材本来就在，但是散装的：{@code InvestStyleProfile} 只是"配置"（CoreBelief/决策框架/风险偏好），
+ * 素材本来就在，但是散装的：{@code InvestStyle} 只是"配置"（CoreBelief/决策框架/风险偏好），
  * {@code decision_ledger} 只是"变更账本"。没有人以**"这位 PM 说过什么、后来怎样"**的视角
  * 把它们串起来 —— 于是每次复盘都得自己去 join，而且口径每次可能不同。
  *
  * <p>这借鉴的是 cindy 的伙伴设计，但**只借聚合，不借交互主体**：
  * <ul>
  *   <li>cindy：伙伴 = 身份（SOUL）+ 长期记忆 + canonical 时间线 + 可压缩上下文；</li>
- *   <li>我们：身份 = {@code InvestStyleProfile}（javadoc 里本来就写着 "the agent's soul"）、
+ *   <li>我们：身份 = {@code InvestStyle}（javadoc 里本来就写着 "the agent's soul"）、
  *       记忆 = {@code DiagnosisMemory}、时间线 = 本类。</li>
  * </ul>
  * 刻意**不**做的：让 PM 成为用户可直接对话的主体、让它自主取数。
@@ -73,11 +73,11 @@ public final class PmProfile {
     /**
      * 一个 PM 的完整档案。
      *
-     * @param profile  身份（风格/理念/风险偏好/建议口吻）
+     * @param style    身份（流派定义：看什么最重 / 能亏多少 / 持多久 / 什么语气）
      * @param timeline 最近若干条判断（含回填结果）
      * @param summary  统计口径见类注释
      */
-    public record Dossier(InvestStyleProfile profile, List<DecisionRecord> timeline,
+    public record Dossier(InvestStyle style, List<DecisionRecord> timeline,
                           Summary summary, ConfidenceCalibrator.Calibration calibration,
                           ConfidenceCalibrator.SelectionComparison effect,
                           ConfidenceCalibrator.SelectionComparison outOfSample) { }
@@ -101,7 +101,7 @@ public final class PmProfile {
      *               （回测重放，无自评置信度，只能看胜率与收益）
      */
     public Dossier dossier(String accountId, String styleId, String source, int limit) {
-        var style = InvestStyleProfile.of(styleId);
+        var style = InvestStyle.of(styleId);
         // **只读一次**：统计口径要整段历史，展示只是它的前 limit 条（store 按 as_of DESC 返回，
         // 前段就是最新）。原来读两遍、summary 还用了展示窗口那份 —— 同一个响应里两个窗口，
         // 而标签写着"全量"。

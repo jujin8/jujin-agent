@@ -2,7 +2,7 @@ package com.jujin.agent.analysis;
 
 import com.jujin.agent.assess.flow.TaskGraphDriver;
 import com.jujin.agent.assess.assembly.PipelineAssembly;
-import com.jujin.agent.assess.core.InvestStyleProfile;
+import com.jujin.agent.assess.core.InvestStyle;
 import com.jujin.agent.market.wiring.DataModule;
 import com.jujin.agent.session.SessionModule;
 import com.jujin.agent.storage.StoragePaths;
@@ -79,8 +79,8 @@ class DiagnosisPipelineAssemblyTest {
             assertInstanceOf(TaskGraphDriver.class, drivers.get("default"));
 
             // 画像 / 门控 / 健康服务可解析（DiagnosisEngine 实例化即校验
-            // AnalyseGraph 经 @Inject 消费容器绑定的 InvestStyleProfile，而非自建）
-            assertNotNull(c.get(InvestStyleProfile.class));
+            // AnalyseGraph 经 @Inject 消费容器绑定的 InvestStyle，而非自建）
+            assertNotNull(c.get(InvestStyle.class));
             assertNotNull(c.get(com.jujin.agent.assess.engine.DiagnosisEngine.class));
             assertNotNull(c.create(LlmGateFilter.class));
             assertEquals("CN,US,HK",

@@ -1,7 +1,7 @@
 package com.jujin.agent.assess.analyst;
 
 import com.jujin.agent.assess.store.DiagnosisMemory;
-import com.jujin.agent.assess.core.InvestStyleProfile;
+import com.jujin.agent.assess.core.InvestStyle;
 import com.jujin.agent.assess.llm.LlmClient;
 import com.jujin.agent.storage.Market;
 import com.jujin.agent.assess.core.SearchRouter;
@@ -33,7 +33,7 @@ public abstract class AnalystPreSearch extends AnalystBase {
         String code = session != null ? session.code() : name;
         String style = currentInvestStyle();
         LocalDate asOf = currentAsOf();  // 回测/历史模式非 null — 新鲜度与缓存键以 asOf 为基准
-        int ttl = InvestStyleProfile.of(style).searchCacheTtlMinutes();
+        int ttl = InvestStyle.of(style).searchCacheTtlMinutes();
         String enriched = Tools.preSearch(currentStore(), code, style, ttl,
             searchRouter, node(), name != null ? name : "",
             preSearchQuery1(), preSearchQuery2(), market, asOf)

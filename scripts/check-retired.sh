@@ -37,6 +37,11 @@ check "routeIntent"           "ChatAgent 的 8 个 case 已由能力池工具取
 check "handleGeneralChat"      "循环本身就是 agent，旧的手写对话兜底不该存在"
 check "diagnosisStreaming"     "agent 自己持有流：进度走会话事件流，不再返回 streamUrl"
 check "ChatAgent"              "路由层已删除；对话一律走 harness/agent/AgentTurn"
+# 2026-11-11：流派定义改名。旧名同时暗示"关于某个主体的档案"，而 Profile 已在
+# PmProfile（PM 档案）/ 用户画像 上另有所指 —— 一个词两种语义，读代码会以为它们同类。
+check "InvestStyleProfile"    "流派定义已改名 InvestStyle（Profile 只用于"关于某个主体的资料"，如 PmProfile）"
+check "defaultProfile"        "已改名 defaultStyle()，与新类型名一致"
+
 check "IntentClassifier"       "意图识别被模型选工具取代"
 check "ChatResponse"           "响应类型统一为纯文本"
 check "ChatMemory"             "对话历史已并入会话事件流（message 事件）—— 两套存储 = 两条时间线"

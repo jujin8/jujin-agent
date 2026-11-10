@@ -12,7 +12,7 @@ import com.jujin.agent.assess.node.ReflectionEngine;
 
 import com.jujin.agent.assess.node.ResultAssembler;
 
-import com.jujin.agent.assess.core.InvestStyleProfile;
+import com.jujin.agent.assess.core.InvestStyle;
 
 import com.jujin.agent.assess.engine.DiagnosisEngine;
 
@@ -50,7 +50,7 @@ import com.jujin.agent.market.client.TickerResolver;
 public final class AnalyseGraph implements DiagnosisEngine {
 
     private static final Logger LOG = LoggerFactory.getLogger(AnalyseGraph.class);
-    private final InvestStyleProfile investStyle;
+    private final InvestStyle investStyle;
     private final DiagnosisMemory memory;
     private final EventBus eventBus;
     private final PipelineAssembly assembly;
@@ -63,7 +63,7 @@ public final class AnalyseGraph implements DiagnosisEngine {
                         @Inject PipelineAssembly assembly,
                         @Inject FlowEngine engine,
                         @Inject ReflectionEngine reflectionEngine,
-                        @Inject InvestStyleProfile investStyle) {
+                        @Inject InvestStyle investStyle) {
         this.memory = memory;
         this.eventBus = eventBus;
         this.assembly = assembly;
@@ -163,8 +163,8 @@ public final class AnalyseGraph implements DiagnosisEngine {
                 ? DiagnosisEngine.REPLAY_ACCOUNT : accountId);
             ctx.put(KEY.CODE, code); ctx.put(KEY.MARKET, market); ctx.put(KEY.MODE, mode);
             if (listener != null) ctx.put(KEY.LISTENER, listener);
-            InvestStyleProfile activeStyle = investStyleOverride != null && !investStyleOverride.isBlank()
-                ? InvestStyleProfile.of(investStyleOverride) : investStyle;
+            InvestStyle activeStyle = investStyleOverride != null && !investStyleOverride.isBlank()
+                ? InvestStyle.of(investStyleOverride) : investStyle;
             ctx.put(KEY.INVEST_STYLE_CTX, activeStyle.toContext());
             ctx.put(KEY.INVEST_STYLE_ID, activeStyle.id());
 

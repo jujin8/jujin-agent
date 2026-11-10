@@ -21,7 +21,7 @@ final class AgentWiring {
         // 交易日/过期日都会整体前移一天。要改时区是产品决策，不该由这次收口顺手改掉。
         b.bind(java.time.Clock.class).to(c -> java.time.Clock.systemDefaultZone());
 
-        // PM 档案：身份（InvestStyleProfile）+ 判断史（decision_ledger）的聚合
+        // PM 档案：身份（InvestStyle）+ 判断史（decision_ledger）的聚合
         b.bind(com.jujin.agent.assess.profile.PmProfile.class)
             .to(com.jujin.agent.assess.profile.PmProfile.class);
         // 跨轮摘要：用快档模型；失败返回 null → TurnRunner 保留旧摘要并降级为丢旧

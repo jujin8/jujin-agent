@@ -18,7 +18,7 @@ final class Tools {
      * @param store       TopicDataResolver for search cache access
      * @param code        stock code for cache key
      * @param investStyle investment style for cache partitioning
-     * @param ttlMinutes  cache TTL in minutes (use InvestStyleProfile.searchCacheTtlMinutes())
+     * @param ttlMinutes  cache TTL in minutes (use InvestStyle.searchCacheTtlMinutes())
      */
     static String preSearch(TopicDataResolver store, String code, String investStyle, int ttlMinutes,
                             SearchRouter router, String role, String stockName,

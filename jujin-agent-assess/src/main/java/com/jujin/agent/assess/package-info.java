@@ -4,7 +4,7 @@
  * <table>
  *   <tr><th>包</th><th>装什么</th></tr>
  *   <tr><td>{@code assess.core}</td><td>契约与值类型 + 可复用纯逻辑（{@code KEY}、{@code DagNode}、
- *       {@code DiagnosisResult}、{@code AnalystRegistry}、{@code InvestStyleProfile}、{@code MemoryCaliber}）</td></tr>
+ *       {@code DiagnosisResult}、{@code AnalystRegistry}、{@code InvestStyle}、{@code MemoryCaliber}）</td></tr>
  *   <tr><td>{@code assess.flow}</td><td><b>图机</b>：只认名字，不认识节点（{@code TaskGraphDriver}、
  *       {@code GraphSource}、{@code NodeAttributionInterceptor}）</td></tr>
  *   <tr><td>{@code assess.assembly}</td><td><b>装配</b>：把名字与实现对上（{@code PipelineAssembly}）

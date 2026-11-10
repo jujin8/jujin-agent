@@ -40,7 +40,7 @@ public final class MemoryCaliber {
      * @param style 投资风格 id；null/未知 → 用 `default`
      */
     public static String current(String style) {
-        var p = InvestStyleProfile.of(style);
+        var p = InvestStyle.of(style);
         return "v" + SETTLEMENT_VERSION
             + "|" + (p == null ? "default" : p.id())
             + "|h=" + (p == null || p.time() == null ? "?" : p.time().defaultHorizon())

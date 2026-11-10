@@ -8,7 +8,7 @@ import com.jujin.agent.assess.core.TokenCounter;
 
 import com.jujin.agent.assess.core.KEY;
 
-import com.jujin.agent.assess.core.InvestStyleProfile;
+import com.jujin.agent.assess.core.InvestStyle;
 
 import com.jujin.agent.assess.render.DiagnosisPrompts;
 
@@ -36,7 +36,7 @@ public final class PmDecider {
 
     private final LlmClient thinkingLlm;
     private final DiagnosisMemory memory;
-    private final InvestStyleProfile investStyle;
+    private final InvestStyle investStyle;
     private final int debateRounds;
     private final int riskRounds;
     private final boolean debateCompress;
@@ -44,7 +44,7 @@ public final class PmDecider {
     @Inject
     public PmDecider(@Inject("thinking") LlmClient thinkingLlm,
                      DiagnosisMemory memory,
-                     InvestStyleProfile investStyle,
+                     InvestStyle investStyle,
                      @Symbol("${DIAGNOSIS_DEBATE_ROUNDS:" + KEY.DEFAULT_DEBATE_ROUNDS + "}") int debateRounds,
                      @Symbol("${DIAGNOSIS_RISK_ROUNDS:" + KEY.DEFAULT_RISK_ROUNDS + "}") int riskRounds,
                      @Symbol("${DIAGNOSIS_DEBATE_COMPRESS:false}") boolean debateCompress) {
@@ -85,12 +85,12 @@ public final class PmDecider {
         var input = new PmInput(ctx);
 
         // 生效风格：优先取请求指定的风格（ctx 内由 AnalyseGraph 写入），
-        // 回退注入的默认画像。修复：容器绑定的 InvestStyleProfile 恒为 VALUE，
+        // 回退注入的默认画像。修复：容器绑定的 InvestStyle 恒为 VALUE，
         // 直接用它会让 momentum 的 25% 被误压到 15%、quant 的 5% 上限形同虚设。
-        InvestStyleProfile activeStyle = investStyle;
+        InvestStyle activeStyle = investStyle;
         String styleId = ctx.getAs(KEY.INVEST_STYLE_ID);
         if (styleId != null && !styleId.isBlank()) {
-            activeStyle = InvestStyleProfile.of(styleId);
+            activeStyle = InvestStyle.of(styleId);
         }
 
         // 提示词装配在 render 层（PmInput 只是 FlowContext 的纯数据视图）

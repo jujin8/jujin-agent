@@ -283,7 +283,7 @@ cindy 的「三态」是**一次插话（steer）的三种结局**，藏在一�
 `ConfidenceCalibrator` / `PlaybookGenerator`，依赖只有 `storage` + `ledger` + `quant` + 框架。
 断言落在 `check-retired.sh` 的层规则（12 个方向全禁），反向验证过。
 两处**刻意不搬**：`LedgerImport`（数据入口，不是判断闭环）、`PmProfile`（档案要带
-`InvestStyleProfile`，搬过去会让 judgment 反向依赖 assess —— 方向应是 `assess → judgment`）。
+`InvestStyle`，搬过去会让 judgment 反向依赖 assess —— 方向应是 `assess → judgment`）。
 
 ### S5 · `memory` 作用域门面
 

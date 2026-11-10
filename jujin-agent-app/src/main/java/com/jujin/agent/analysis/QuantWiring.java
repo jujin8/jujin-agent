@@ -4,7 +4,7 @@ import com.jujin.agent.assess.core.AiguQuantFactorSource;
 import com.jujin.agent.assess.core.DiagnosisFreshness;
 import com.jujin.agent.assess.store.DiagnosisMemory;
 import com.jujin.agent.assess.store.DiagnosisStore;
-import com.jujin.agent.assess.core.InvestStyleProfile;
+import com.jujin.agent.assess.core.InvestStyle;
 import com.jujin.agent.market.store.TopicDataResolver;
 import com.jujin.agent.quant.contract.*;
 import com.jujin.agent.quant.factor.FactorEngine;
@@ -46,8 +46,8 @@ final class QuantWiring {
         b.bind(AiguQuantFactorSource.class).to(QuantAiguFactorSource.class);
         // 风格画像经容器级联解析（application.* / env / CLI / config.json 全可见；
         // 旧实现 bind 期走 ConfigBootstrap 快照，与 @Value("${AGENT_INVEST_STYLE:value}") 双源可分叉）
-        b.bind(InvestStyleProfile.class).to(c ->
-            InvestStyleProfile.of(c.get(com.jujin.freeway.ioc.symbol.SymbolSource.class)
+        b.bind(InvestStyle.class).to(c ->
+            InvestStyle.of(c.get(com.jujin.freeway.ioc.symbol.SymbolSource.class)
                 .resolve("AGENT_INVEST_STYLE", "value")));
         b.bind(DiagnosisFreshness.class).to(DiagnosisFreshness.class);
         b.bind(BatchScoringService.class).to(BatchScoringService.class);

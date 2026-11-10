@@ -26,7 +26,7 @@
  * 由 {@code scripts/check-retired.sh} 的层断言钉住。
  *
  * <p><b>一处刻意的例外</b>：{@code assess.profile.PmProfile}（"这位 PM 说过什么、后来怎样"）
- * 仍留在 assess —— 它的档案要带流派配置 {@code InvestStyleProfile}，那是 assess 的词汇；
+ * 仍留在 assess —— 它的档案要带流派配置 {@code InvestStyle}，那是 assess 的词汇；
  * 把它搬过来会让 judgment 反向依赖 assess。方向是 {@code assess → judgment}（消费校准与统计），
  * 不是一个模块两个主人。
  *

@@ -46,7 +46,7 @@ public final class DiagnosisFreshness {
      * Compute a combined change fingerprint for (code, market, investStyle, mode).
      * Returns empty if logic hash cannot be computed.
      */
-    public Optional<String> fingerprint(String code, Market market, InvestStyleProfile style,
+    public Optional<String> fingerprint(String code, Market market, InvestStyle style,
                                          String dagJson, int debateRounds, int riskRounds, String mode) {
         String logic = logicHash(style, dagJson, debateRounds, riskRounds, mode);
         if (logic == null) return Optional.empty();
@@ -68,7 +68,7 @@ public final class DiagnosisFreshness {
      * 同股同风格同日先 light 后 full 时，若 mode 不进指纹，full 会命中 light 缓存
      * 返回浅度结果。
      */
-    String logicHash(InvestStyleProfile style, String dagJson, int debateRounds, int riskRounds, String mode) {
+    String logicHash(InvestStyle style, String dagJson, int debateRounds, int riskRounds, String mode) {
         if (dagJson == null) return null;
         String input = LOGIC_VERSION + "|" + dagJson
             + "|" + style.id()

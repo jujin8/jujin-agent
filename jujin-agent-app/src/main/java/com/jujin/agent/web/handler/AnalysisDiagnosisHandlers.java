@@ -1,6 +1,6 @@
 package com.jujin.agent.web.handler;
 
-import com.jujin.agent.assess.core.InvestStyleProfile;
+import com.jujin.agent.assess.core.InvestStyle;
 
 import com.jujin.agent.assess.core.DiagnosisFreshness;
 
@@ -93,7 +93,7 @@ public final class AnalysisDiagnosisHandlers {
             var result = "light".equals(mode) ? graph.diagnoseLight(code, market, null, investStyle)
                 : graph.diagnose(code, market, null, investStyle);
             Optional<String> fp = freshness.fingerprint(code, market,
-                InvestStyleProfile.of(investStyle), assembly.getDagJson(),
+                InvestStyle.of(investStyle), assembly.getDagJson(),
                 assembly.debateRounds(), assembly.riskRounds(), mode);
             store.save(accounts.currentId(), result, market, investStyle, fp.orElse(null));
             ctx.sendJson(200, Map.of("rerun", code, "decision", result.decision().name(),
