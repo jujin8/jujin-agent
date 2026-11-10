@@ -1161,10 +1161,13 @@ MountSource/LSP/workspace/ACP（与股票分析无关）。
 编辑弹窗（id/名称/模板/参数）、按声明参数生成示例值输入、「试抓一次」回显
 状态码/正文长度/疑似反爬/摘要、保存与删除。
 
-> ⚠️ **前端未在本机验证**：这台机器没有 `npm`/`node`，`npm run build` 跑不了，
-> 所以 `.vue` 只做了静态书写，**没有经过类型检查与构建**。下一步需要能跑
-> `npm install && npm run build` 的环境过一遍（后端已验证：1298 个测试全绿，
-> `ContainerWiringTest` 真启动了应用并断言 `/api/sites` 返回带 `source` 的列表）。
+**前端已验证**：用 brew 装了 node 26，`npm run build`（= `vue-tsc -b && vite build`）
+通过；`mvn -o clean verify`（**不跳过前端**）也整链通过，`copy-frontend` 把 dist 收进
+`target/classes/frontend`。1298 个测试全绿。
+
+组件写法刻意保守：**不用 `h()` 渲染函数**，列表是普通 `<table>` + scoped 样式，
+只依赖 `NButton`/`NInput`/`NModal`/`NCard` 四个模板组件。理由：`h()` + `DataTableColumns`
+的泛型在类型检查里最容易出"编译过、运行时渲染错"的问题，而这个界面的复杂度不值得冒那个险。
 
 ### 待办（2026-11-10）：站点配方是**用户配置**，Web UI 要能配
 
