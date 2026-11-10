@@ -41,6 +41,16 @@ public final class PmProfile {
     /** 胜率的最小样本数 —— 低于它只说条数，不给百分比。 */
     public static final int MIN_SAMPLES_FOR_HIT_RATE = 10;
 
+    /**
+     * 统计口径读取的行数 —— 要**全量**，不是"最近一页"。
+     *
+     * <p>校准、筛选效果、样本外验证都是"用过去拟合、看后来兑现"，
+     * 只要窗口固定（无论是 20 条还是 500 条），结论就会随新数据滑动：
+     * 同一批历史，今天算出一个胜率，明天又算出另一个，而两边的标签都叫"全量校准"。
+     * 所以这里按端口上限要，宁可多读几千行小记录。
+     */
+    public static final int STATS_ROWS = DecisionHistoryPort.MAX_ROWS;
+
     private final DecisionHistoryPort history;
 
     @Inject
@@ -87,7 +97,7 @@ public final class PmProfile {
         // 校准用的是**全部**回填历史（limit 只限制时间线展示条数）——
         // 拿最近 20 条去拟合曲线会随翻页变化，那不是校准，是抖动
         var all = history.recentDecisions(accountId, style == null ? null : style.id(),
-            source, 500);
+            source, STATS_ROWS);
         return new Dossier(style, records, summarize(records), ConfidenceCalibrator.fit(all));
     }
 
@@ -99,7 +109,7 @@ public final class PmProfile {
     public List<DecisionRecord> historyFor(String accountId, String styleId, String source) {
         var style = InvestStyleProfile.of(styleId);
         return history.recentDecisions(accountId, style == null ? null : style.id(),
-            source, 500);
+            source, STATS_ROWS);
     }
 
     /** 统计（纯函数，便于单测 —— 口径都在这里，别散到各个展示端）。 */

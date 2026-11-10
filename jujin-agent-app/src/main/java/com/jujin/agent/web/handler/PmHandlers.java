@@ -37,7 +37,10 @@ public final class PmHandlers {
         @Override
         public void handle(HttpContext ctx) throws Exception {
             String style = ctx.pathVar("style").orElse("");
-            int limit = ctx.queryParam("limit").map(Integer::parseInt).orElse(20);
+            // limit 只约束**时间线展示**；校准/效果/样本外一律用全量（见 PmProfile.STATS_ROWS）。
+            // 展示上限就是"一页能看多少"，要多了既没人看，也让响应白胖一圈。
+            int limit = Math.min(500,
+                ctx.queryParam("limit").map(Integer::parseInt).orElse(20));
             String accountId = ctx.queryParam("account").orElse(accounts.currentId());
 
             // 来源：默认只看真实诊断（回测判断没有自评置信度，不能混进校准）
@@ -45,8 +48,9 @@ public final class PmHandlers {
             var d = profiles.dossier(accountId, style, source, limit);
             // 校准用全量回填历史，不用本页展示的这 20 条（见 PmProfile.dossier 注释）
             double threshold = 0.7;
-            var effect = PmProfile.effect(
-                profiles.historyFor(accountId, d.profile().id(), source), d.calibration(), threshold);
+            // 效果与样本外共用一份全量历史 —— 各查一次是白读一遍几千行
+            var stats = profiles.historyFor(accountId, d.profile().id(), source);
+            var effect = PmProfile.effect(stats, d.calibration(), threshold);
             var p = d.profile();
 
             var out = new LinkedHashMap<String, Object>();
@@ -110,8 +114,7 @@ public final class PmHandlers {
             out.put("calibration", cal);
 
             // 样本外：用较早的数据校准、在较晚的数据上验证 —— 这才是"校准是否成立"的证据
-            var oos = PmProfile.outOfSample(
-                profiles.historyFor(accountId, d.profile().id(), source), threshold, 0.6);
+            var oos = PmProfile.outOfSample(stats, threshold, 0.6);
             var oosMap = new LinkedHashMap<String, Object>();
             oosMap.put("threshold", oos.threshold());
             oosMap.put("rawSelected", oos.rawSelected());

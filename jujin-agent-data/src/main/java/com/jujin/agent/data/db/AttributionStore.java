@@ -374,7 +374,12 @@ public final class AttributionStore implements com.jujin.agent.data.port.Attribu
     public java.util.List<com.jujin.agent.data.port.DecisionHistoryPort.DecisionRecord>
             recentDecisions(String accountId, String style, String source, int limit) {
         requireAccount(accountId);
-        int cap = limit <= 0 ? 50 : Math.min(limit, 500);
+        // 上限取自端口常量：**展示**按调用方给的 limit 收敛，**统计**（校准/效果/样本外）
+        // 传 MAX_ROWS 拿全量。写死 500 时，全市场跨年回测的校准曲线只反映最后几百条，
+        // 而且随新数据滚动 —— 看上去像全量拟合，其实每天都在换样本。
+        int cap = limit <= 0
+            ? com.jujin.agent.data.port.DecisionHistoryPort.DEFAULT_ROWS
+            : Math.min(limit, com.jujin.agent.data.port.DecisionHistoryPort.MAX_ROWS);
         var out = new java.util.ArrayList<
             com.jujin.agent.data.port.DecisionHistoryPort.DecisionRecord>();
         try {

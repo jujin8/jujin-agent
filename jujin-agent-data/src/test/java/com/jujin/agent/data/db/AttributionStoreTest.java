@@ -104,6 +104,30 @@ class AttributionStoreTest {
         assertEquals(0, pending.get(0).position());
     }
 
+    /**
+     * 读取上限是**统计口径**（{@code MAX_ROWS}），不是一页展示。
+     *
+     * <p>旧实现写死 500：一次全市场跨年回测就有几千条决策，校准曲线于是静默地
+     * 只反映最近几百条，而且每来一天新数据就整体滑动 —— 标签还叫"全量校准"。
+     */
+    @Test
+    void recentDecisionsDoesNotTruncateAtAPageSize(@TempDir Path dir) throws Exception {
+        var store = new AttributionStore(accounts(dir));
+        var batch = new java.util.ArrayList<AttributionStore.RecordedDecision>();
+        for (int i = 0; i < 600; i++) {
+            batch.add(new AttributionStore.RecordedDecision("bt-" + i, new Decision(
+                D.minusDays(i % 300), "CN", String.format("%06d", i), "momentum", "momentum",
+                "BUY", 10, 0.6)));
+        }
+        store.recordDecisions(ACC, "backtest", batch);
+
+        assertEquals(600, store.recentDecisions(ACC, "momentum", "backtest",
+            com.jujin.agent.data.port.DecisionHistoryPort.MAX_ROWS).size(),
+            "统计要全部，不能停在 500");
+        assertEquals(com.jujin.agent.data.port.DecisionHistoryPort.DEFAULT_ROWS,
+            store.recentDecisions(ACC, "momentum", "backtest", 0).size(), "不传 limit 用默认条数");
+    }
+
     /** 未回填的决策才能被回填任务捞到；asOf 晚于给定日期的不捞。 */
     @Test
     void pendingBackfill_respectsDateWindow(@TempDir Path dir) throws Exception {

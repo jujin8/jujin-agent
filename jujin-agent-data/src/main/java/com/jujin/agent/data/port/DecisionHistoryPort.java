@@ -17,6 +17,20 @@ import java.util.List;
  */
 public interface DecisionHistoryPort {
 
+    /** 不指定 {@code limit} 时返回的条数（"看看最近怎么样"的默认口径）。 */
+    int DEFAULT_ROWS = 50;
+
+    /**
+     * 单次读取的**硬上限**。
+     *
+     * <p>原来这里是 500 —— 那是按"展示一页"定的，却同时被统计拿去用了。
+     * 两者要的东西根本不同：**展示要"最近几条"，统计要"全部"**。
+     * 一次全市场跨年回测就能落下几千条决策，500 的窗口会让校准曲线
+     * 静默地只反映最后一小段（而且随新数据滚动），看起来却像"全量拟合"。
+     * 20,000 与回测落库的上限同量级，够装下一次多年全市场回测的全部决策。
+     */
+    int MAX_ROWS = 20_000;
+
     /**
      * 一条决策 + 它的回填结果。
      *
@@ -39,7 +53,7 @@ public interface DecisionHistoryPort {
      * @param style  风格 id（null/空 = 不过滤 —— 看"全部"时不该假装只看一种风格）
      * @param source 来源：{@code diagnosis}（真实诊断，带 LLM 自评置信度）/
      *               {@code backtest}（回测重放，策略规则，无自评置信度）/ null = 全部
-     * @param limit  最多几条（&lt;=0 用默认 50）
+     * @param limit  最多几条（&lt;=0 用 {@link #DEFAULT_ROWS}；超过 {@link #MAX_ROWS} 按上限取）
      */
     List<DecisionRecord> recentDecisions(String accountId, String style, String source, int limit);
 }

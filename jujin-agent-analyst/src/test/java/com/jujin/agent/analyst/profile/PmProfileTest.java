@@ -86,6 +86,34 @@ class PmProfileTest {
         assertTrue(s.verdict().contains("还没有判断记录"));
     }
 
+    /**
+     * **校准读全量，展示读一页** —— 两者要的东西不同。
+     *
+     * <p>时间线是"给人翻的"，条数由调用方给；而校准/效果/样本外是"用过去拟合、看后来兑现"，
+     * 窗口一旦固定（500 条也一样），结论就会随新数据滑动，而标签还叫"全量校准"。
+     * 所以这里钉死：只有第一次（时间线）用调用方的条数，其余都按统计口径要。
+     */
+    @Test
+    void calibrationReadsFullHistoryWhileTimelineReadsAPage() {
+        var limits = new java.util.ArrayList<Integer>();
+        com.jujin.agent.data.port.DecisionHistoryPort fake =
+            (account, style, source, limit) -> {
+                limits.add(limit);
+                return List.of();
+            };
+        var profile = new PmProfile(fake);
+
+        profile.dossier("local", "momentum", "backtest", 20);
+        profile.historyFor("local", "momentum", "backtest");
+
+        assertEquals(3, limits.size(), "dossier 两次（时间线 + 校准），historyFor 一次");
+        assertEquals(20, limits.get(0).intValue(), "时间线用调用方给的条数");
+        assertEquals(PmProfile.STATS_ROWS, limits.get(1).intValue(), "校准必须拿全量");
+        assertEquals(PmProfile.STATS_ROWS, limits.get(2).intValue(), "效果/样本外必须拿全量");
+        assertEquals(com.jujin.agent.data.port.DecisionHistoryPort.MAX_ROWS,
+            PmProfile.STATS_ROWS, "统计口径就是端口的读取上限");
+    }
+
     /** 按月份分组：履历读起来要有时间感。 */
     @Test
     void groupsByMonth() {
