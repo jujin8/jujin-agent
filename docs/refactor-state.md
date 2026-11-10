@@ -1173,7 +1173,18 @@ agent 提议这条线**本轮不做**（触发条件见「评估：站点配方�
 只依赖 `NButton`/`NInput`/`NModal`/`NCard` 四个模板组件。理由：`h()` + `DataTableColumns`
 的泛型在类型检查里最容易出"编译过、运行时渲染错"的问题，而这个界面的复杂度不值得冒那个险。
 
-### 待办（观察项，2026-11-10）：PmPrompt 的"分支条件"还留在 node 层
+### 观察项（✅ 已确认，2026-11-10）：PmPrompt 的"分支条件"还留在 node 层
+
+**状态：已核实属实，当前不改。** 2026-11-10 逐行核对过：
+
+- `assess.node.PmDecider`：`debateRounds` / `riskRounds` / `debateCompress` 三个字段由
+  `@Symbol("${DIAGNOSIS_DEBATE_ROUNDS:…}")` 等注入（构造器第 48–50 行）；
+- 同一类第 97–98 行把这三个值原样传给 `assess.render.PmPrompt.build(ctx, input, memory,
+  debateRounds, riskRounds, debateCompress, activeStyle)`；
+- `PmPrompt` 只消费、不判断。
+
+也就是说分层仍然成立（`node` 决定、`render` 只说），只是**决定逻辑目前是纯配置**，
+没有条件分支。触发条件见下，到了那天再动。
 
 **现状**：提示词装配在 `assess.render.PmPrompt`，但它被参数化的三个量 ——
 `debateRounds` / `riskRounds` / `debateCompress` —— 是 `assess.node.PmDecider` 上的
