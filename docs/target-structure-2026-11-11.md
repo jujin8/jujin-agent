@@ -81,11 +81,46 @@
 
 ##### 1. run 的契约（`runtime`）
 
-- `RunStatus`：`PENDING / RUNNING / SUCCEEDED / FAILED / CANCELLED`
+**先核对过 cindy 的两个 run 契约**（不是三态，是两套）：
+
+| 位置 | 状态数 | 取值 |
+|---|---|---|
+| `maker-scheduler/src/types.ts`（定时任务 run） | **6** | `running / success / failed / aborted / interrupted / skipped` |
+| `maker-core/agents/pi/pi-subagent-runs.ts`（子代理 run） | **5** | `queued / running / completed / failed / stopped` |
+
+真正值得抄的不是个数，是它的**切分位置**（原注释写得比代码更清楚）：
+
+- **`aborted` 与 `interrupted` 分开** —— 前者是用户暂停/调度器 stop 主动中断，
+  后者是"app 崩溃时残留为 running、下次启动由 `Scheduler.start()` 统一改写"。
+  两者都是终态，但**对外的可信度不同**：自己停的是决定，环境弄死的是事故。
+- **`skipped` 是一个独立终态** —— 前置脚本 exit 2 拦截、本轮**根本没启动**。
+  它既不是成功也不是失败，伪装成任何一边都是假信息。
+- **`queued` 与 `running` 分开**（子代理那套）—— 排队与执行对用户是两个事实。
+- **"生而已读"**：`aborted`/`skipped` 落库自带 `readAt`，不产生未读红点 ——
+  不是所有终态都值得打扰用户。
+
+据此把本项目的 `RunStatus` 定为 **7 态**（比初稿多两态）：
+
+```
+QUEUED | RUNNING | SUCCEEDED | FAILED | CANCELLED | INTERRUPTED | SKIPPED
+```
+
+| 态 | 含义（本项目对应物） |
+|---|---|
+| `QUEUED` | 已提交、等线程/预算（与"在跑"分开） |
+| `RUNNING` | DAG 正在跑 |
+| `SUCCEEDED` / `FAILED` | 正常完成 / 有结果但报错 |
+| `CANCELLED` | 用户或 unattended 策略主动取消 |
+| `INTERRUPTED` | 进程重启时由启动钩子把残留 `RUNNING` 改写（**不假装还在跑**） |
+| `SKIPPED` | 前置检查拦下（市场休市 / 数据不全 / 同一标的已有在跑的 run）——**没启动**，不是失败 |
+
 - `RunHandle`：`runId / kind / status / startedAt / finishedAt / summary / error`
-- `RunStore` 端口：`create(kind, accountId, meta) → runId`、`markRunning(id)`、`finish(id, status, summary, error)`、
-  `get(id)`、`progress(id)`
+- `RunStore` 端口：`create(kind, accountId, meta) → runId`、`markQueued/markRunning(id)`、
+  `finish(id, status, summary, error)`、`get(id)`、`progress(id)`
 - 断言（沿用已有的"零内部依赖"检查，无需新增）
+
+> 状态少不是优点。**少一个状态，就多一处"两件不同的事说成同一件"** ——
+> 这个项目今天已经在这上面栽了两次（诊断失败说成"暂无风险"、守卫静默通过）。
 
 ##### 2. 持久化实现（`storage`）
 
@@ -102,8 +137,9 @@
 ##### 4. 工具面（`abilities/diagnosis`）
 
 - `deep_diagnosis`：`depth=full` 分支改为「提交 → 返回 runId + 怎么看结果」；`depth=light` **保持同步不变**
-- 新增工具 `run_status(runId)`：状态 / 耗时 / 摘要；**四种终态措辞必须可区分**
-  （成功 / 失败 / 被中断 / 仍在跑）——"还在跑"和"跑失败了"混成一句是这轮要避免的假信息
+- 新增工具 `run_status(runId)`：状态 / 耗时 / 摘要；**七种状态的措辞必须可区分**，
+  尤其这三组不能混：`RUNNING` vs `QUEUED`（在跑 vs 在排队）、`CANCELLED` vs `INTERRUPTED`
+  （我们停的 vs 环境弄死的）、`SKIPPED` vs `FAILED`（没启动 vs 启动后挂了）
 - **取消不做**（记入 S1b）：取消要穿透 DAG 线程池，先确认 run 形态被接受
 
 ##### 5. 新断言（先反向验证再启用）
