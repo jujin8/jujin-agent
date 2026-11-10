@@ -409,9 +409,9 @@ public final class AgentLoop {
             transcript.clear();
             transcript.addAll(r.messages());
             run.emit(new AgentEvent.ContextCompressed(turn, r.before(), r.after(),
-                r.foldedTools(), r.foldedTurns(), r.droppedTurns(), r.stage()));
+                r.foldedTools(), r.foldedTurns(), r.compressedTurns(), r.stage()));
             LOG.info("[agent] 上下文压缩（第 {} 轮）：{} → {} 字符，折叠工具 {} 条 / 组 {} 个，丢弃 {} 组",
-                turn, r.before(), r.after(), r.foldedTools(), r.foldedTurns(), r.droppedTurns());
+                turn, r.before(), r.after(), r.foldedTools(), r.foldedTurns(), r.compressedTurns());
         }
         // 一条都没压下去（超预算的全在保护段里：模型正在用的那几组）——
         // 这时不能假装压过（不发事件），但也不能就此放过：预算已经是我们的承诺

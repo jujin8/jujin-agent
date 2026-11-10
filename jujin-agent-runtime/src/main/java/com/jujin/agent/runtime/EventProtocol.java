@@ -140,7 +140,7 @@ public final class EventProtocol {
                     d.put("after", c.after());
                     d.put("foldedTools", c.foldedTools());
                     d.put("foldedTurns", c.foldedTurns());
-                    d.put("droppedTurns", c.droppedTurns());
+                    d.put("compressedTurns", c.compressedTurns());
                     d.put("stage", c.stage());
                 }
                 case AgentEvent.Finished f -> {

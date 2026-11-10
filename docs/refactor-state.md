@@ -10,7 +10,7 @@
 | 项 | 值 |
 |---|---|
 | 模块数 | 8（`runtime / data / quant / analyst / abilities / harness / app / cli`） |
-| 测试 | **1187 个，`mvn -o verify` BUILD SUCCESS**（四道构建护栏 + 上下文压缩离线评测） |
+| 测试 | **1192 个，`mvn -o verify` BUILD SUCCESS**（四道构建护栏 + 上下文压缩离线评测） |
 | 架构断言 | `scripts/check-retired.sh`（退场符号 + 模块依赖方向）、`scripts/check-deps.sh`（pom 声明 ↔ 实际引用）、`scripts/check-packages.sh`（quant 包依赖 DAG）——都绑在 `verify` |
 | 成品 jar | `jujin-agent-app/target/jujin-agent.jar` 19.1 MB；TUI `jujin-agent-cli-0.1.12.jar` 1.7 MB |
 
@@ -839,14 +839,18 @@ transcript，所以不存在 user 消息插进 `tool_use`/`tool_result` 之间�
 `ContextRecallEvalTest`：12 条语料（按真实会话形状构造，事实由我们指定、可复现不含隐私），
 断言"压缩之后关键数字还在"。Tier A（P0，确定性）进 `verify`；Tier B（P1 摘要）要模型，手动开。
 
-**基线 9/12**，三个已知缺口写进 `KNOWN_GAPS`（不在清单里的失败立刻红；修好一个测试会提醒
-更新基线）：
+**基线：Tier A 15/15，Tier B（真模型）6/6**（2026-11-10 当天从 9/12 修到全绿）。
 
-1. `long-tool-mid-fact` —— 折叠只保首尾，中段数字丢（设计取舍，修法是"额外抽数字密集片段"）
-2. `long-chat-early-fact` —— P0 第 3 档丢早期对话（生产里该由 P1 兜；提醒 P0 不是万能）
-3. `multi-tools` —— 短工具结果折不动 → 整组被丢 → 代码丢（修法：丢前抽取代码/数字）
+三个缺口同一根因：**丢内容时没把里面的事实抄下来**。新增 `KeyFacts`（按形状抽日期/代码/
+百分比/小数/大整数），三处调用：折叠时抽中段要点、折组那行带要点、第 3 档改成
+"换成 `[已压缩第 N 条起；要点：…]` 一行"而不是整段消失。
 
-反向验证：把折叠改成首尾也丢 → 9→4 通过、"新增失败 5"报红。
+修的过程中撞两个坑：①第 3 档原地替换 → 抽取结果不变 → **循环退不出去**（跑满 400 秒被杀），
+加了已压缩标记判定 + `guard = size+1` 硬保险（这循环在请求路径上，卡死一次就是一次会话挂起）；
+② `30%` 抽不到，原正则只认带小数的百分比。
+
+反向验证：把折叠改成首尾也丢 → 通过 12/15、"新增失败 5"报红。
+Tier B 只测事实在 user/assistant 正文里的用例（工具结果不进历史，是设计）。
 
 **局限**：本机只有一条真实会话（35 条消息 / 1125 字符），凑不出真实长会话集；
 语料是合成的，等真实数据积累起来替换 fixture 即可，评测代码不用改。

@@ -81,7 +81,7 @@ class ContextCompressorTest {
         var deep = new ContextPolicy(1_000, 60, 1);
         var r = ContextCompressor.compress(transcript(30, 900), deep);
         assertNotNull(r);
-        assertTrue(r.droppedTurns() > 0, "预算这么小应该要丢组: " + r);
+        assertTrue(r.compressedTurns() > 0, "预算这么小应该要丢组: " + r);
         assertPairsIntact(r.messages());
     }
 
@@ -117,7 +117,7 @@ class ContextCompressorTest {
 
         assertEquals(a.after(), b.after());
         assertEquals(a.foldedTools(), b.foldedTools());
-        assertEquals(a.droppedTurns(), b.droppedTurns());
+        assertEquals(a.compressedTurns(), b.compressedTurns());
         assertEquals(texts(a.messages()), texts(b.messages()));
     }
 

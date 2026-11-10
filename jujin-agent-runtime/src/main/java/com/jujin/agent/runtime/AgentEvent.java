@@ -36,7 +36,7 @@ public sealed interface AgentEvent {
      * 这是排查"它为什么忘了"的唯一线索；悄悄压掉等于把线索抹了。
      */
     record ContextCompressed(int turn, int before, int after, int foldedTools,
-                             int foldedTurns, int droppedTurns, int stage) implements AgentEvent {}
+                             int foldedTurns, int compressedTurns, int stage) implements AgentEvent {}
 
     /** 循环结束。 */
     record Finished(StopReason reason, int turns, int toolCalls, int toolFailures) implements AgentEvent {}

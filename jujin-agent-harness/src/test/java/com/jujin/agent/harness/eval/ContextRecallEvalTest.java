@@ -50,11 +50,9 @@ class ContextRecallEvalTest {
      * 一条条说清原因（见各自 fixture 的 note）。修好一个就把它从这儿删掉，
      * 测试会告诉你"已知问题已修复，请更新基线"。
      */
-    private static final java.util.Set<String> KNOWN_GAPS = java.util.Set.of(
-        "long-tool-mid-fact",     // 折叠只保首尾，中段数字会丢
-        "long-chat-early-fact",   // P0 第 3 档会丢早期对话（生产里由 P1 摘要兜，Tier A 不跑摘要）
-        "multi-tools"             // 短工具结果低于折叠阈值 → 折不动 → 第 3 档整组丢弃
-    );
+    private static final java.util.Set<String> KNOWN_GAPS = java.util.Set.of();
+    // 2026-11-10 三个缺口已修（见 KeyFacts：折叠抽中段要点、压组带要点、丢组改成留一行要点）。
+    // 留空表示"一个都不许丢"；再出现缺口就往这里加，并写清楚原因。
 
     // ── Tier A：轮内压缩（确定性）────────────────────────────
 
@@ -149,7 +147,12 @@ class ContextRecallEvalTest {
 
         var report = new StringBuilder();
         int passed = 0;
-        var cases = loadCases().stream().filter(c -> !c.facts().isEmpty()).toList();
+        // 只测"事实本来就在对话正文里"的用例：跨轮历史只取 user/assistant 消息
+        // （工具结果不进历史，这是设计），拿工具结果里的数字来考摘要会得出错误结论
+        var cases = loadCases().stream()
+            .filter(c -> !c.facts().isEmpty())
+            .filter(ContextRecallEvalTest::factsLiveInConversation)
+            .toList();
 
         var unexpected = new ArrayList<String>();
         for (var c : cases) {
@@ -171,9 +174,20 @@ class ContextRecallEvalTest {
             "摘要质量的基线回退了：" + passed + " < " + digestBaseline() + "\n" + report);
     }
 
+    /** 这些事实是否都出现在 user/assistant 消息里（工具结果不算）。 */
+    static boolean factsLiveInConversation(Case c) {
+        var conv = new StringBuilder();
+        for (var m : c.messages()) {
+            if (!"tool".equals(m.role()) && m.text() != null) conv.append(m.text()).append('\n');
+        }
+        var text = conv.toString();
+        return c.facts().stream().allMatch(text::contains);
+    }
+
     /** Tier B 的基线（首次跑出来的数字，之后只许往上抬）。 */
     private static int digestBaseline() {
-        return Integer.getInteger("jj.eval.digest.baseline", 0);
+        // 2026-11-10 真模型实测 6/6；以后只许往上抬（-Djj.eval.digest.baseline 可覆盖）
+        return Integer.getInteger("jj.eval.digest.baseline", 6);
     }
 
     // ── 装配 ────────────────────────────────────────────────
@@ -255,7 +269,7 @@ class ContextRecallEvalTest {
     @Test
     void fixturesArePresent() {
         var cases = loadCases();
-        assertEquals(12, cases.size(), "评测语料条数变了就更新基线");
+        assertEquals(15, cases.size(), "评测语料条数变了就更新基线");
         assertTrue(cases.stream().anyMatch(c -> !c.facts().isEmpty()), "至少要有带事实的用例");
         assertTrue(cases.stream().anyMatch(c -> c.facts().isEmpty()), "要有负样本");
     }

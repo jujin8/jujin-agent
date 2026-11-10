@@ -310,7 +310,7 @@ single-huge-user           overflow ✅ 9009→9009/档0
 通过 9/12
 ```
 
-**三个已知缺口**（写在 `KNOWN_GAPS` 里，删掉一个测试就会提醒"已修复，请更新基线"）：
+**三个已知缺口（2026-11-10 当天已全部修复，见 §13.1）**：
 
 1. **`long-tool-mid-fact` —— 折叠只保首尾，中段数字会丢。** 这是设计上的取舍：
    保首尾 200 字大多数时候够用（行情在首部、结论在尾部），但「财报中段的净利」会丢。
@@ -334,3 +334,59 @@ mvn -o -DskipFrontend=true -pl jujin-agent-harness -am test -Dtest=ContextRecall
 mvn -o -DskipFrontend=true -pl jujin-agent-harness -am test -Dtest=ContextRecallEvalTest \
     -Djj.eval.digest=true -Djj.eval.digest.baseline=<N>
 ```
+
+### 13.1 三个缺口怎么修的
+
+三个缺口是**同一个根因**：丢内容时没有把里面的事实抄下来。修法是一个抽取器 + 三处调用：
+
+`KeyFacts`：按形状挑出不能丢的字（ISO 日期 / 6 位代码 / 百分比 / 两位以上小数 / 4 位以上整数），
+去重保序，最多 12 项、整行 ≤220 字符。**只认形状，不理解语义** —— 宁可多留（上限拦着），
+漏一个数字的代价远大于多留十个。
+
+| 缺口 | 修法 |
+|---|---|
+| 折叠只保首尾 | `foldTool` 额外抽**中段要点**：`… [中段要点：644.67、1.82%] …` |
+| 折组只剩工具名 | 折组那一行带上整组要点 |
+| 丢组整段消失 | **不再真删**：换成 `[已压缩第 N 条起；要点：…]` 一行 |
+
+补的第二个 bug 更险：第 3 档改成"原地替换成要点行"之后，**抽取结果不变 → 字符数不变 →
+循环退不出去**。真机/测试直接挂住（跑满 400 秒被我杀掉）。修法是给"已压缩标记"加判定
+`isCompressedMarker`，并加一个 `guard = work.size()+1` 的硬保险 —— 这个循环跑在请求路径上，
+**卡死一次就是一次会话挂起**。
+
+另外 `30%` 一开始没被抽到：原正则只认带小数的百分比（`12.34%`），"仓位 30%" 这种
+整数百分比直接漏了。补成 `\d+(\.\d+)?%`。
+
+### 13.2 修复后的基线（同一天重跑）
+
+**Tier A：12/12 → 补到 15 条语料后仍 15/15**（新增三条多轮对话用例，专门喂 Tier B）。
+`KNOWN_GAPS` 清空 —— 现在的约定是**一个都不许丢**。
+
+```
+chat-fact-first            keep ✅  2069→1584/档3
+chat-fact-mid              keep ✅  1789→1296/档3
+chat-multi-facts           keep ✅   926→457/档3
+long-chat-early-fact       keep ✅  1829→944/档3
+long-tool-mid-fact         keep ✅  2445→472/档1     ← 修前丢失 644.67
+multi-tools                keep ✅  1887→564/档3     ← 修前丢失 600519/000858
+（其余 9 条照旧全绿）
+通过 15/15；已知缺口 0/0 命中，新增失败 0
+```
+
+**Tier B（真模型，deepseek-v4-flash 走 `chatStructured`）：6/6，41.7 秒。**
+
+```
+chat-fact-first ✅   chat-fact-mid ✅   chat-multi-facts ✅
+long-chat-early-fact ✅   near-budget ✅   single-huge-user ✅
+```
+
+Tier B 只测"事实本来就在 user/assistant 正文里"的用例：跨轮历史**只取 message 事件**
+（工具结果不进历史，这是设计），拿工具结果里的数字考摘要会得出错误结论。
+
+**花费**：一次完整 Tier B ≈ 6 次快档模型调用、40 秒，可以随每次改动都跑一遍当回归。
+
+### 13.3 措辞修正
+
+第 3 档不再"丢弃"，事件字段 `droppedTurns` 改名为 `compressedTurns`（压成要点行的组数），
+TUI 文案同步为"压缩 N 组"。**改名的理由是它现在真的不丢东西了** ——
+名字骗人比数字错更麻烦，下一个人会按"丢了"去理解预算。

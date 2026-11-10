@@ -76,7 +76,7 @@ class AgentLoopContextTest {
         var c = compacted.get(0);
         assertTrue(c.before() > c.after(), "压完应该更小: " + c);
         assertTrue(c.stage() >= 1);
-        assertTrue(compacted.stream().allMatch(x -> x.foldedTools() + x.foldedTurns() + x.droppedTurns() > 0),
+        assertTrue(compacted.stream().allMatch(x -> x.foldedTools() + x.foldedTurns() + x.compressedTurns() > 0),
             "报了压缩就该有实际动作");
     }
 
