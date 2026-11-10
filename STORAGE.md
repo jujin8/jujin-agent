@@ -91,4 +91,13 @@
 ## 历史
 
 旧布局（`market/kline/*.bin` 文件树、`store/*.mv.db` H2、三根分离）已全部退役。
-`LayoutMigration` 还认得那些位置，首次启动会把旧数据并进新结构；之后这条路径不再触发。
+
+`LayoutMigration` 对这两类旧数据的处理**不一样**，别混：
+
+- `market/`（`.bin` 文件树）：**搬**进新的公开数据根，之后不再触发；
+- `store/market.db`、`store/fundamentals.db`（H2 库）：**不搬也不读**，只打一条 WARN
+  说"已被五库布局取代，确认无用后可删除"。搬过去没有任何消费者，连
+  `DataRootProbe.isInitialized` 都不认它们，等于把垃圾换个地方放。
+
+真要把旧 H2 里的数据取出来，用 `jujin-agent-app` 测试作用域里的一次性迁移工具
+（`H2ToSqliteMigrator` 等），那不是启动路径的一部分。

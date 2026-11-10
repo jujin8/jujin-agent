@@ -18,8 +18,8 @@ import java.util.List;
  *   旧三根位置（~/Library/Application Support/jujin-agent 等）→ $JJ_APP/data/  ← 二根化
  *   ~/.jujin-agent/bin/jujin-agent.jar   →  &lt;程序根&gt;/versions/&lt;ver&gt;/jujin-agent.jar
  *   ~/.jujin-agent/market/**             →  程序根/data/market/**        （1.4G）
- *   ~/.jujin-agent/store/market.db       →  程序根/data/market.db        （199M）
- *   ~/.jujin-agent/store/fundamentals.db →  程序根/data/fundamentals.db  （3.0G）
+ *   ~/.jujin-agent/store/{market,fundamentals}.db → **不搬**，只 WARN（H2 旧库名，
+ *                                          已由五库布局取代，见下方步骤 1 的注释）
  *   ~/.jujin-agent/accounts.json         →  $JJ_HOME/accounts/accounts.json
  *   ~/.jujin-agent/store/accounts/**     →  $JJ_HOME/accounts/**
  *   ~/.jujin-agent/store/profiles/*.json →  $JJ_HOME/accounts/&lt;id&gt;/profile.json

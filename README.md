@@ -1,37 +1,69 @@
 # jujin-agent
 
-A 股 AI 量化 Agent 平台：行情数据采集 → 49 因子 × 4 策略评分 → 回测引擎 → LLM 诊断引擎 → 前端面板。
+A 股 AI 量化 Agent 平台：行情数据采集 → 53 因子 × 5 策略评分 → 回测引擎 → LLM 诊断引擎 → 前端面板。
 基于自研 [Freeway](https://github.com/dzb/freeway) 框架（IoC/HTTP/Boot）开发，JDK 25+。
 
-## 模块结构（5 后端模块）
+## 模块结构（9 个 Maven 模块）
 
 | 模块 | 职责 |
 |---|---|
-| `jujin-agent-data` | 数据域：行情获取与维护（POJO/SPI、HTTP 传输、直连客户端、20 适配器、存储/缓存） |
-| `jujin-agent-quant` | 回测域：选股/评分、策略定义与执行、回测引擎 |
-| `jujin-agent-assess` | 诊断域：LLM 诊断引擎（39 节点 DAG、7 分析师、多轮辩论、记忆/反思） |
-| `jujin-agent-app` | 应用壳：装配 + 统一 HTTP 层（`web/HttpModule`）+ 聊天/画像/调度 |
-| `jujin-agent-cli` | 独立 picocli CLI（纯 HTTP 访问后端） |
+| `jujin-agent-runtime` | 与框架无关的运行时原语：`RunSink`、上下文压缩（`ContextPolicy`）、`SteerNote`、`ToolPolicy` |
+| `jujin-agent-data-storage` | 表结构 / 迁移 / 读写 / 三个根 —— **唯一碰 SQLite 的模块**（包名仍是 `data.*`，边界靠模块依赖 + 脚本） |
+| `jujin-agent-data` | 数据域：行情获取与维护（SPI 适配器、直连客户端、衍生计算、采集编排、幂等写入） |
+| `jujin-agent-quant` | 回测域：选股 / 评分（五策略 momentum·value·garp·aigu·pullback）、回测引擎 |
+| `jujin-agent-assess` | 诊断域：LLM 诊断引擎（40 节点 DAG、7 分析师、多轮辩论、记忆 / 反思、置信度校准） |
+| `jujin-agent-abilities` | Agent 能力 / 工具：选股、组合、回测、报告、账本回填 |
+| `jujin-agent-harness` | 一轮对话的执行骨架：`TurnRunner`、会话上下文、心跳 |
+| `jujin-agent-app` | 应用壳：装配入口 + 统一 HTTP 层（`web/HttpModule`）+ 聊天 / 画像 / 调度 |
+| `jujin-agent-cli` | picocli CLI + TUI（纯 JDK HttpClient 访问后端） |
 
-依赖链：`data ← quant/assess ← app`。H2 两库：业务库（基本面+因子）+ 回测快照库。
+依赖链：`runtime ← data-storage ← data ← quant / assess ← abilities ← harness ← app(umbrella)`；`cli` 只经 HTTP 访问后端。
+
+## 存储
+
+**三个根，按「丢了会不会疼」切分**。完整布局（含每个子目录装什么）见 [`STORAGE.md`](STORAGE.md)，常量以 `StoragePaths` 为准。
+
+| 根 | 位置 | 怎么改 | 可丢？ | 装什么 |
+|---|---|---|---|---|
+| 私有根 | `~/.jujin-agent` | `JJ_HOME` | **否** | 配置、账户库、会话、日志、产物 |
+| 程序根 | jar 所在目录 | **不可配** | 是 | 运行的那份代码 |
+| 公开数据根 | `<程序根>/data` | `JJ_DATA` | 是（重采） | 行情、财报、因子、事件、快照 |
+
+公开数据是 **5 个 SQLite 库**：`quote.db`（全历史不复权 K 线 + 复权因子，GB 级）、
+`fundamental.db`（季频财报）、`factor.db`（预计算因子与技术指标，十几 GB）、
+`event.db`（新闻 / 公告）、`snapshot.db`（估值 / 两融 / 资金流 / 板块快照）。
+账户数据独立在私有根：`accounts/<id>/account.db`（决策账本、归因、排期）+ `sessions/<id>/events.jsonl`。
+
+启动第一行日志会把三个根的实际取值打出来，排查路径问题先看它：
+
+```
+[layout] home=/Users/me/.jujin-agent (DEFAULT_HOME) app=/opt/jujin-agent data=/opt/jujin-agent/data (APP_DATA)
+```
+
+**H2 已退役**，运行期只用 SQLite。旧 H2 库文件（`store/market.db`、`store/fundamentals.db`）
+**不搬也不读**：`LayoutMigration` 只在启动日志里 WARN 一句「已被五库布局取代，确认无用后可删除」——
+搬过去没有消费者，连「数据根是否已初始化」的判定都不认它们，等于把垃圾换个地方放。
+需要把旧库里的数据取出来，用 `jujin-agent-app` 测试作用域里的一次性迁移工具。
 
 ## 构建与运行
 
 ```bash
+mvn -o -DskipFrontend=true verify        # 全量：编译 + 1271 个测试 + 四道架构断言（retired/packages/cycles/deps）
 mvn -pl jujin-agent-app exec:java -Dexec.mainClass=com.jujin.agent.app.AgentApp  # 启动后端 :8080
-cd jujin-agent-frontend && npm install && npm run dev                                # 前端 :3000
-mvn test                                                                             # 全量测试（真集成测试，需实盘 API）
+bin/backend.sh {start|stop|restart|status}                                       # 开发模式后台起停
+cd jujin-agent-frontend && npm install && npm run dev                           # 前端 :3000
 ```
 
 LLM 配置（诊断必需）：`LLM_API_KEY`（或 `DEEPSEEK_API_KEY`）+ `LLM_BASE_URL`。完整配置见 `docs/configuration.md`。
 
 ## 文档索引
 
-- `CLAUDE.md` — 项目工作指南（架构总览、API 端点速查、数据层、诊断引擎）
-- `docs/architecture-review.md` — 架构重构全方案与实施进度（9→5 模块、统一 HTTP 层、H2 两库）
-- `docs/database-roi.md` — H2 三库→两库合并的 ROI 评估
-- `docs/configuration.md` — 配置参考（LLM/诊断/HTTP/H2/CLI）
+- `AGENTS.md` — 项目工作指南（架构总览、API 端点速查、数据层、诊断引擎、IoC 约定）
+- `STORAGE.md` — 存储布局：三个根、五个公开库、私有根目录树
+- `docs/refactor-state.md` — 当前架构状态与决策记录（9 模块基线、已清掉的包级环与债务、待办）
+- `docs/configuration.md` — 配置参考（LLM / 诊断 / HTTP / 日志 / CLI）；⚠️ §4.2 的数据库段仍是 H2 时代的旧文，存储配置以 `STORAGE.md` 为准
+- `docs/architecture-review.md` — 2026-11 架构重构方案（历史：9→5 模块、统一 HTTP 层、H2 两库 —— 此后模块数又回到 9，现状见 `refactor-state.md`）
+- `docs/database-roi.md` — H2 三库→两库合并的 ROI 评估（历史文档，H2 已退役）
 - `docs/strategy-design.md` — 策略与回测架构
-- `STORAGE.md` — 数据存储模型（目录布局、K 线格式、JSONL 缓存）
 - `DATA_ARCH.md` / `DATA_SPEC.md` — 数据层架构与契约
 - `docs/audit-2026-08-25.md` — 2026-08 代码审计快照（⚠️ 基于旧 9 模块架构，问题请对照当前代码核实）
