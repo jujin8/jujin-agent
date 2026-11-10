@@ -94,6 +94,32 @@ class BacktestJobServiceTest {
         assertEquals(400, statusOf(service().submit(r, null)));
     }
 
+    /** topN 不再静默忽略：0/负数直接 400，而不是"传了也白传"。 */
+    @Test
+    void nonPositiveTopNIs400() {
+        var from = LocalDate.of(2024, 1, 2);
+        var to = LocalDate.of(2024, 3, 1);
+        assertEquals(400, statusOf(service().submit(
+            new BacktestJobService.Request("momentum", from, to, 100_000d,
+                null, null, null, Map.of(), 0), null)));
+        assertEquals(400, statusOf(service().submit(
+            new BacktestJobService.Request("momentum", from, to, 100_000d,
+                null, null, null, Map.of(), -3), null)));
+    }
+
+    /** 合法的 topN 必须被带进请求（此前 handler 解析后直接丢弃）。 */
+    @Test
+    void topNIsCarriedOnTheRequest() {
+        var r = new BacktestJobService.Request("momentum",
+            LocalDate.of(2024, 1, 2), LocalDate.of(2024, 3, 1), 100_000d,
+            null, null, null, Map.of(), 7);
+
+        assertEquals(7, r.topN());
+        assertNull(new BacktestJobService.Request("momentum",
+            LocalDate.of(2024, 1, 2), LocalDate.of(2024, 3, 1), 100_000d,
+            null, null, null, Map.of()).topN(), "旧签名不带 topN = 用策略默认");
+    }
+
     @Test
     void nonPositiveCapitalIs400() {
         var r = new BacktestJobService.Request("momentum",

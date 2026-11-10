@@ -90,6 +90,17 @@ public interface StrategyPlugin {
     /** 构造交易策略实例（基座统一入口，替代装配层的 switch 构造）。 */
     TradingStrategy createStrategy();
 
+    /**
+     * 用**给定的交易参数**构造策略实例 —— 供回测按次覆盖（如 {@code topN="最多持有几只"}）。
+     *
+     * <p>默认实现忽略参数、退回插件自带的默认参数：不认识参数的插件（或未来新增的）
+     * 语义不变，覆盖能力对它们是空操作，而不是启动失败。
+     */
+    default TradingStrategy createStrategy(StrategyParams.TradeParams trade,
+                                           StrategyParams.TimingPolicy timing) {
+        return createStrategy();
+    }
+
     // ── 自检 ────────────────────────────────────────────────
 
     /** 快速自检（秒级，I/O 轻量）— 静态规则 + 数据覆盖度。基座在接入时和 healthz 调用。 */

@@ -33,9 +33,46 @@ class DataRootProbeTest {
         assertEquals(StorageLayout.DataSource.ENV, f.layout().dataSource());
     }
 
-    /** 没设环境变量才看 $APP/data。 */
+    /** 没设环境变量，且 $APP/data 已初始化（这里是自包含部署）→ 用它。 */
     @Test
     void fallsBackToAppData(@TempDir Path tmp) throws Exception {
+        Path userHome = Files.createDirectories(tmp.resolve("home"));
+        Path app = Files.createDirectories(tmp.resolve("app"));
+        Path data = Files.createDirectories(app.resolve("data"));
+        Files.writeString(data.resolve(DataRootProbe.MARKER),
+            "layout=" + DataRootProbe.LAYOUT_VERSION + "\n");
+
+        var f = probe(Map.of(), userHome, app);
+
+        assertEquals(data, f.layout().data());
+        assertEquals(StorageLayout.DataSource.APP_DATA, f.layout().dataSource());
+    }
+
+    /**
+     * **空壳不算数据根** —— 只有目录、没有 marker 也没有库。
+     *
+     * <p>这是把 18G 真实数据挡在门外的那个坑：以前 {@code ensureRoots()} 无条件建
+     * {@code $APP/data}，于是"目录存在"恒为真，JJ_DATA 永远轮不到。
+     */
+    @Test
+    void emptyAppDataIsNotADataRoot(@TempDir Path tmp) throws Exception {
+        Path userHome = Files.createDirectories(tmp.resolve("home"));
+        Path app = Files.createDirectories(tmp.resolve("app"));
+        Files.createDirectories(app.resolve("data"));            // 只有目录
+        Path outside = Files.createDirectories(tmp.resolve("outside"));
+
+        var f = probe(Map.of(DataRootProbe.ENV_DATA, outside.toString()), userHome, app);
+
+        assertEquals(outside, f.layout().data(), "空壳必须让位给 JJ_DATA");
+        assertEquals(StorageLayout.DataSource.ENV, f.layout().dataSource());
+        assertTrue(f.problems().stream().noneMatch(
+                p -> p.kind() == DataRootProbe.Problem.Kind.APP_DATA_IGNORED),
+            "空壳里没有数据，谈不上「被忽略」");
+    }
+
+    /** 没有 JJ_DATA 时，空壳目录按"未初始化"处理，并在上面初始化。 */
+    @Test
+    void emptyShellWithoutEnvIsInitialisedInPlace(@TempDir Path tmp) throws Exception {
         Path userHome = Files.createDirectories(tmp.resolve("home"));
         Path app = Files.createDirectories(tmp.resolve("app"));
         Path data = Files.createDirectories(app.resolve("data"));
@@ -43,7 +80,42 @@ class DataRootProbeTest {
         var f = probe(Map.of(), userHome, app);
 
         assertEquals(data, f.layout().data());
-        assertEquals(StorageLayout.DataSource.APP_DATA, f.layout().dataSource());
+        assertEquals(StorageLayout.DataSource.APP_DATA_INIT, f.layout().dataSource());
+        assertTrue(f.problems().stream().anyMatch(
+                p -> p.kind() == DataRootProbe.Problem.Kind.APP_DATA_EMPTY_SHELL),
+            "空壳要明说「不算数」，别让人以为数据在那儿");
+    }
+
+    /** 两处都有数据 + 设了 JJ_DATA：按 env 走，但必须说清 app 里那份没被用。 */
+    @Test
+    void warnsWhenAppDataHasDataButEnvPointsElsewhere(@TempDir Path tmp) throws Exception {
+        Path userHome = Files.createDirectories(tmp.resolve("home"));
+        Path app = Files.createDirectories(tmp.resolve("app"));
+        Path appData = Files.createDirectories(app.resolve("data"));
+        Files.writeString(appData.resolve(DataRootProbe.MARKER),
+            "layout=" + DataRootProbe.LAYOUT_VERSION + "\n");
+        Path outside = Files.createDirectories(tmp.resolve("outside"));
+
+        var f = probe(Map.of(DataRootProbe.ENV_DATA, outside.toString()), userHome, app);
+
+        assertEquals(outside, f.layout().data());
+        assertTrue(f.problems().stream().anyMatch(
+                p -> p.kind() == DataRootProbe.Problem.Kind.APP_DATA_IGNORED),
+            "两份数据并存时，被忽略的那份要说出来");
+        assertFalse(f.fatal(), "只是提示，不阻止启动");
+    }
+
+    /** 只有库文件、没有 marker 的老数据根也算已初始化（别因为少个 marker 就当空壳）。 */
+    @Test
+    void dbFileWithoutMarkerCountsAsInitialised(@TempDir Path tmp) throws Exception {
+        Path userHome = Files.createDirectories(tmp.resolve("home"));
+        Path app = Files.createDirectories(tmp.resolve("app"));
+        Path data = Files.createDirectories(app.resolve("data"));
+        Files.writeString(data.resolve(StoragePaths.DB_QUOTE), "");
+
+        assertTrue(DataRootProbe.isInitialized(data));
+        assertEquals(StorageLayout.DataSource.APP_DATA,
+            probe(Map.of(), userHome, app).layout().dataSource());
     }
 
     /** 两者都没有 → 首次初始化。 */

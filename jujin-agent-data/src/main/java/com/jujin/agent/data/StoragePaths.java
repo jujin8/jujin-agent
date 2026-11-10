@@ -228,13 +228,33 @@ public final class StoragePaths {
      * 完全看不出原因是"目录没建"。这个坑我们在账户库上踩过一次，不再踩第二次。
      */
     public static void ensureRoots() {
-        for (Path p : new Path[]{root(), app(), data()}) {
-            try {
-                java.nio.file.Files.createDirectories(p);
-            } catch (java.io.IOException e) {
-                org.slf4j.LoggerFactory.getLogger(StoragePaths.class)
-                    .warn("建目录失败 {}: {}", p, e.getMessage());
-            }
+        ensureRoots(root(), app(), data());
+    }
+
+    /**
+     * 按布局建目录 —— **程序根只在数据根落在它下面时才建**。
+     *
+     * <p>原来这里无条件建 {@code app()}，于是 {@code ~/Applications/jujin-agent}（mac 的默认程序根）
+     * 每跑一次就被重建出来，哪怕数据全在 {@code JJ_DATA} 指的外面，这个目录从头到尾没人用过。
+     * 空壳目录不只是碍眼：它会让"数据根已存在吗"这个问题永久为真（见
+     * {@code DataRootProbe.resolveData} 的注释），是同一个坑的另一面。
+     *
+     * @param home 私有根（总是要建：配置、日志、账户库都在下面）
+     * @param app  程序根
+     * @param data 本次选定的公开数据根（可能就在 {@code app/data}，也可能在别处）
+     */
+    static void ensureRoots(Path home, Path app, Path data) {
+        mkdirs(home);
+        if (data.startsWith(app.toAbsolutePath().normalize())) mkdirs(app);
+        mkdirs(data);
+    }
+
+    private static void mkdirs(Path p) {
+        try {
+            java.nio.file.Files.createDirectories(p);
+        } catch (java.io.IOException e) {
+            org.slf4j.LoggerFactory.getLogger(StoragePaths.class)
+                .warn("建目录失败 {}: {}", p, e.getMessage());
         }
     }
 

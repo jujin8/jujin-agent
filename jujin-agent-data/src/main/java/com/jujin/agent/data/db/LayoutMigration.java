@@ -86,8 +86,11 @@ public final class LayoutMigration {
         int moved = 0, skipped = 0, failed = 0;
 
         // 0) 目录骨架先建好（迁移目标 + 运行时都要）
+        //    **不含 appRoot**：数据根在 JJ_DATA 指的外面时，程序根整棵树都没人用，
+        //    顺手建出来只会得到一个每次启动都复活的空壳（mac 上就是 ~/Applications/jujin-agent）。
+        //    真要把 jar 搬进 versions/<ver>/ 时，moveFileIfExists 自己会建父目录。
         for (Path p : List.of(
-                privateRoot, dataRoot, appRoot,
+                privateRoot, dataRoot,
                 privateRoot.resolve("accounts"), privateRoot.resolve("outputs"),
                 privateRoot.resolve("cache"), privateRoot.resolve("logs"),
                 privateRoot.resolve("runtime"), privateRoot.resolve("diagnosis"))) {

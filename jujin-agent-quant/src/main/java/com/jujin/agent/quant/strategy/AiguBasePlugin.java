@@ -6,6 +6,7 @@ import com.jujin.agent.quant.contract.AiguStrategyDef;
 
 import java.util.Map;
 import com.jujin.agent.quant.contract.ScoreSlot;
+import com.jujin.agent.quant.contract.StrategyParams;
 import com.jujin.agent.quant.contract.StrategyPlugin;
 
 /**
@@ -42,5 +43,11 @@ public final class AiguBasePlugin implements StrategyPlugin {
     @Override
     public TradingStrategy createStrategy() {
         return new AiguStrategy(AiguPattern.Mode.BASE_REVERSAL);
+    }
+
+    @Override
+    public TradingStrategy createStrategy(StrategyParams.TradeParams trade,
+                                          StrategyParams.TimingPolicy timing) {
+        return new AiguStrategy(trade, timing, AiguPattern.Mode.BASE_REVERSAL);
     }
 }

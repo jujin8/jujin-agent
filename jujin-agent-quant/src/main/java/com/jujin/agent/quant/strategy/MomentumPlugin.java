@@ -7,6 +7,7 @@ import com.jujin.agent.quant.contract.MomentumStrategyDef;
 import java.util.Map;
 import com.jujin.agent.quant.contract.ScoreSlot;
 import com.jujin.agent.quant.contract.GateContext;
+import com.jujin.agent.quant.contract.StrategyParams;
 import com.jujin.agent.quant.contract.StrategyPlugin;
 
 /**
@@ -52,6 +53,12 @@ public final class MomentumPlugin implements StrategyPlugin {
     @Override
     public TradingStrategy createStrategy() {
         return new MomentumStrategy();
+    }
+
+    @Override
+    public TradingStrategy createStrategy(StrategyParams.TradeParams trade,
+                                          StrategyParams.TimingPolicy timing) {
+        return new MomentumStrategy(trade, timing);
     }
 
     private static double dbl(com.jujin.freeway.commons.json.JsonObject o, String k) {

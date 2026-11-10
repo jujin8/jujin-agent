@@ -68,7 +68,20 @@ public final class DataRootProbe {
             /** marker 里的布局版本比当前二进制新 —— 拒绝启动。 */
             LAYOUT_TOO_NEW,
             /** 用的是旧目录名 {@code ~/.jujin-agent}，建议改名。 */
-            HOME_LEGACY_DIR;
+            HOME_LEGACY_DIR,
+            /**
+             * {@code $APP/data} 是个**空壳**（目录在、没有 marker 也没有库）。
+             *
+             * <p>它不是数据根，只是以前某次启动建出来的空目录。必须说清楚"它不算数"，
+             * 否则下次很容易被当成"已有数据"而把 JJ_DATA 挡在外面。
+             */
+            APP_DATA_EMPTY_SHELL,
+            /**
+             * 两处都有数据：{@code $APP/data} 已初始化，同时又设了 {@code JJ_DATA}。
+             * 本次按 {@code JJ_DATA} 走，app 里那份**没有**被用 —— 这件事必须说出来，
+             * 否则用户会对着一个不生效的数据目录排查半天。
+             */
+            APP_DATA_IGNORED;
 
             /** 是否必须中止启动。 */
             public boolean fatal() {
@@ -175,21 +188,59 @@ public final class DataRootProbe {
         return new Resolved<>(current, StorageLayout.HomeSource.DEFAULT_HOME);
     }
 
+    /**
+     * 定公开数据根。
+     *
+     * <h3>规则（默认自包含，显式指定优先）</h3>
+     * <ol>
+     *   <li>{@code JJ_DATA} 显式设置 → 用它。它代表"人明确说了数据在哪"，
+     *       不该被一个历史遗留目录静默盖掉（项目里 {@code config.json} 与 env 的优先级同理）。</li>
+     *   <li>没设 → {@code $APP/data} 已初始化就用它（装好即用的自包含形态）</li>
+     *   <li>也没有 → 在 {@code $APP/data} 上初始化</li>
+     * </ol>
+     *
+     * <h3>为什么必须区分"目录存在"和"已初始化"</h3>
+     * {@code ensureRoots()} 曾经无条件建 {@code $APP/data}，于是"目录存在"恒为真：
+     * 把它当成"已有数据"，18G 真实数据就永远看不见，还会触发重采。
+     * 现在只有**含 marker 或至少一个库文件**才算已初始化；空目录算空壳，明确报出来。
+     */
     private static Resolved<StorageLayout.DataSource> resolveData(
             Function<String, String> env, Path userHome, Path app, List<Problem> problems) {
+        Path appData = app.resolve("data");
+        boolean appInitialized = isInitialized(appData);
+
         String v = expand(env.apply(ENV_DATA), userHome);
         if (v != null) {
             Path p = Path.of(v).toAbsolutePath().normalize();
             if (!Files.exists(p)) {
                 problems.add(new Problem(Problem.Kind.DATA_ROOT_MISSING,
                     ENV_DATA + " 指向 " + p + "，该目录尚不存在 —— 首次启动会初始化"));
+            } else if (appInitialized && !p.equals(appData)) {
+                problems.add(new Problem(Problem.Kind.APP_DATA_IGNORED,
+                    appData + " 也是已初始化的数据根，但本次按 " + ENV_DATA + " 用 " + p
+                        + " —— app 里那份不会被读也不会被写"));
             }
             return new Resolved<>(p, StorageLayout.DataSource.ENV);
         }
-        Path p = app.resolve("data");
-        return new Resolved<>(p, Files.isDirectory(p)
-            ? StorageLayout.DataSource.APP_DATA
-            : StorageLayout.DataSource.APP_DATA_INIT);
+
+        if (appInitialized) {
+            return new Resolved<>(appData, StorageLayout.DataSource.APP_DATA);
+        }
+        if (Files.isDirectory(appData)) {
+            problems.add(new Problem(Problem.Kind.APP_DATA_EMPTY_SHELL,
+                appData + " 存在但没有 marker 也没有库 —— 按未初始化处理，直接在上面初始化"));
+        }
+        return new Resolved<>(appData, StorageLayout.DataSource.APP_DATA_INIT);
+    }
+
+    /** 这个目录**是不是**一个数据根：有 marker，或者至少有一个公开库文件。 */
+    public static boolean isInitialized(Path dataRoot) {
+        if (dataRoot == null || !Files.isDirectory(dataRoot)) return false;
+        if (Files.isRegularFile(dataRoot.resolve(MARKER))) return true;
+        for (String db : com.jujin.agent.data.StoragePaths.PUBLIC_DBS) {
+            if (Files.isRegularFile(dataRoot.resolve(db))) return true;
+        }
+        return false;
     }
 
     /** APP 根是否为构建产物：路径里有 {@code target} 段，或自身就是 Maven 工程根。 */

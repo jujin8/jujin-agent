@@ -154,7 +154,30 @@ class LayoutMigrationTest {
             assertTrue(Files.isDirectory(home.resolve(d)), "缺目录: " + d);
         }
         assertTrue(Files.isDirectory(dataRoot));
-        assertTrue(Files.isDirectory(app.resolve("versions")) || Files.isDirectory(app));
+    }
+
+    /**
+     * **程序根不在骨架里**：数据在 {@code JJ_DATA} 指的外面时，整棵程序根没人用。
+     *
+     * <p>它会顺手建出一个每次启动都复活的空壳（mac 上就是 {@code ~/Applications/jujin-agent}），
+     * 而"目录存在"又会被误当成"数据根已初始化"。真要搬 jar 进 {@code versions/<ver>/} 时，
+     * {@code moveFileIfExists} 自己会建父目录。
+     */
+    @Test
+    void doesNotCreateAppRootWhenNoJarNeedsMoving(@TempDir Path tmp) throws Exception {
+        Path home = tmp.resolve("home"), dataRoot = tmp.resolve("data"), app = tmp.resolve("app");
+
+        LayoutMigration.run(home, dataRoot, app, "0.2.0", null);
+
+        assertFalse(Files.exists(app), "没有 jar 要搬时不该建程序根");
+
+        // 但真要搬的时候，versions/<ver>/ 会被按需建出来（用一个没迁移过的私有根）
+        Path home2 = tmp.resolve("home2");
+        Path oldJar = Files.createDirectories(home2.resolve("bin")).resolve("jujin-agent.jar");
+        Files.writeString(oldJar, "jar");
+        LayoutMigration.run(home2, tmp.resolve("data2"), app, "0.3.0", null);
+        assertTrue(Files.isRegularFile(app.resolve("versions/0.3.0/jujin-agent.jar")),
+            "该建的时候还是要建");
     }
 
     /** 跨卷判定：同一临时目录下应为 true（真正跨卷的行为由 sameFileStore 决定）。 */

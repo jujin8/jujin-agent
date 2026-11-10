@@ -52,10 +52,21 @@ public final class ScoringSignalProviderFactory {
 
     /** 创建评分源并带上本次回测的参数覆盖（形态还原门控阈值等）。 */
     public ScoringSignalProvider create(StrategyPlugin plugin, java.util.Map<String, Double> overrides) {
+        return create(plugin, overrides, null);
+    }
+
+    /**
+     * 同上，另带**本轮交易参数**（{@code topN} 覆盖后的 {@code TradeParams}）。
+     *
+     * @param trade null = 用策略默认参数
+     */
+    public ScoringSignalProvider create(StrategyPlugin plugin, java.util.Map<String, Double> overrides,
+                                        com.jujin.agent.quant.contract.StrategyParams.TradeParams trade) {
         return new ScoringSignalProvider(plugin, stockInfoIndex, klineStore,
             finDataStore, sectorHeatService, precomputedStore, marketStore, factorEngine)
             .withCacheMaxDays(cacheMaxDays)
             .withOverrides(overrides)
+            .withTradeParams(trade)
             .withScoreRefreshInterval(plugin.scoreRefreshInterval());
     }
 }

@@ -6,6 +6,7 @@ import com.jujin.agent.quant.contract.GarpStrategyDef;
 
 import java.util.Map;
 import com.jujin.agent.quant.contract.ScoreSlot;
+import com.jujin.agent.quant.contract.StrategyParams;
 import com.jujin.agent.quant.contract.StrategyPlugin;
 
 /**
@@ -26,5 +27,11 @@ public final class GarpPlugin implements StrategyPlugin {
     @Override
     public TradingStrategy createStrategy() {
         return new GarpStrategy();
+    }
+
+    @Override
+    public TradingStrategy createStrategy(StrategyParams.TradeParams trade,
+                                          StrategyParams.TimingPolicy timing) {
+        return new GarpStrategy(trade, timing);
     }
 }

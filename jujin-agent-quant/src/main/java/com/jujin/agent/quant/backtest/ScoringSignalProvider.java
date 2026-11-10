@@ -60,7 +60,7 @@ public class ScoringSignalProvider implements SignalProvider {
     }
 
     private final StrategyPlugin plugin;
-    private final TradingStrategy strategy;
+    private TradingStrategy strategy;
     private final StockInfoIndex stockInfoIndex;
     private final KlineReadPort klineStore;
     private final FundamentalPort finDataStore;
@@ -191,6 +191,15 @@ public class ScoringSignalProvider implements SignalProvider {
     /** 本次回测的参数覆盖（形态还原门控阈值等）— 逐次回测可传，无需重编译。 */
     private volatile java.util.Map<String, Double> overrides = java.util.Map.of();
 
+    /**
+     * 本轮生效的交易参数（持仓数上限、止损、择时门控…）——**策略与组合构建共用同一份**。
+     *
+     * <p>原来这里有两个来源：策略在构造时把 {@code defaultsFor(id).trade()} 烘进实例，
+     * 组合构建每次调用又自己取一遍 defaults —— 于是"回测传了 topN"这种覆盖
+     * 即使接进策略，也会在组合层被默认值盖回去。收敛成一个字段才说得清。
+     */
+    private StrategyParams.TradeParams tradeParams;
+
     public ScoringSignalProvider(StrategyPlugin plugin, StockInfoIndex stockInfoIndex,
                                   KlineReadPort klineStore,
                                   FundamentalPort finDataStore,
@@ -199,6 +208,7 @@ public class ScoringSignalProvider implements SignalProvider {
                                   MarketSnapshotPort marketStore,
                                   FactorEngine factorEngine) {
         this.plugin = plugin;
+        this.tradeParams = StrategyParams.defaultsFor(plugin.id()).trade();
         this.strategy = plugin.createStrategy();
         this.stockInfoIndex = stockInfoIndex;
         this.klineStore = klineStore;
@@ -234,6 +244,20 @@ public class ScoringSignalProvider implements SignalProvider {
         return this;
     }
 
+    /**
+     * 覆盖本轮交易参数（回测按次传 {@code topN} 等）。
+     *
+     * <p>会**重建策略实例**：策略在构造时就把参数烘进去了（动量策略用
+     * {@code holdCount/2} 判断"砍掉一半浮盈仓"），只换组合层那份会造成两层不一致。
+     */
+    public ScoringSignalProvider withTradeParams(StrategyParams.TradeParams trade) {
+        if (trade == null) return this;
+        this.tradeParams = trade;
+        this.strategy = plugin.createStrategy(trade,
+            StrategyParams.defaultsFor(plugin.id()).timing());
+        return this;
+    }
+
     /** 设置本次回测的参数覆盖（形态还原门控阈值等）。 */
     public ScoringSignalProvider withOverrides(java.util.Map<String, Double> m) {
         if (m != null && !m.isEmpty()) this.overrides = java.util.Map.copyOf(m);
@@ -249,6 +273,7 @@ public class ScoringSignalProvider implements SignalProvider {
         copy.scoreRefreshInterval = this.scoreRefreshInterval;  // 历史缺陷：漏拷刷新间隔
         copy.cacheMaxDays = this.cacheMaxDays;
         copy.overrides = this.overrides;
+        copy.withTradeParams(this.tradeParams);   // 策略实例不共享：每个日期树各一份参数
         copy.fundCache.putAll(this.fundCache);
         return copy;
     }
@@ -288,8 +313,7 @@ public class ScoringSignalProvider implements SignalProvider {
         this.lastScores = java.util.Map.copyOf(scores);
         var ctx = new DateContext(date, snapshot, holdings, availableCash, ranked, overrides);
         var intent = strategy.assess(ctx);
-        var orders = riskManager.execute(intent, ctx,
-            StrategyParams.defaultsFor(plugin.id()).trade());
+        var orders = riskManager.execute(intent, ctx, tradeParams);
         if (timingGate != null) {
             orders = timingGate.filter(orders, snapshot.timingScore());
         }

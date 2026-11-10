@@ -13,6 +13,7 @@ import java.util.List;
 import java.util.Map;
 import com.jujin.agent.quant.contract.ScoreSlot;
 import com.jujin.agent.quant.contract.GateContext;
+import com.jujin.agent.quant.contract.StrategyParams;
 import com.jujin.agent.quant.contract.StrategyPlugin;
 
 /**
@@ -99,6 +100,12 @@ public final class ValuePlugin implements StrategyPlugin {
     @Override
     public TradingStrategy createStrategy() {
         return new ValueStrategy();
+    }
+
+    @Override
+    public TradingStrategy createStrategy(StrategyParams.TradeParams trade,
+                                          StrategyParams.TimingPolicy timing) {
+        return new ValueStrategy(trade, timing);
     }
 
     // ── 质量闸门（六维交叉验证, 三层拦截，逻辑与评分基座原实现一致）──

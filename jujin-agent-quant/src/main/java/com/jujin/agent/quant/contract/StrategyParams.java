@@ -253,6 +253,54 @@ public record StrategyParams(
     ) {
         public static Builder builder(String strategyId) { return new Builder(strategyId); }
 
+        /**
+         * "最多持有 N 只"的覆盖副本 —— 回测接口的 {@code topN} 就是这个语义。
+         *
+         * <p>为什么改的是 {@code holdCount} 而不是只有 {@code topN}：真正决定仓位数量的是
+         * {@code holdCount}（组合构建 {@code slots = min(holdCount, targetCount) - 已持仓}），
+         * 而 {@code topN} 只是选股池宽度。只改池不改持仓，接口上会显得"传了没用"。
+         * 两者一起收窄，才和"给我前 10 名的组合"这个说法对得上。
+         *
+         * <p>它只是**上限**：真正持有几只还受择时 {@code targetCount} 约束
+         * （趋势差时自己就会降到 3 只/1 只/空仓）。传大于默认值的 {@code cap} 不会让策略多拿票。
+         *
+         * @param cap 最多持有几只（&lt;=0 表示不覆盖，原样返回）
+         */
+        public TradeParams withHoldCap(int cap) {
+            if (cap <= 0) return this;
+            int hold = Math.max(1, Math.min(holdCount, cap));
+            int pool = Math.max(hold, Math.min(topN, cap));
+            // 逐字段复制而不是 new TradeParams(...)：40 个字段按位传参错一位就是静默的语义漂移。
+            // 用 Builder（具名方法）漏掉的字段会退回默认值 —— 由 PmProfile 同款反射测试兜住。
+            return builder(strategyId)
+                .topN(pool).holdCount(hold)
+                .singleMaxPct(singleMaxPct).cashBufferPct(cashBufferPct)
+                .confirmDays(confirmDays)
+                .stopLoss(stopLoss).takeProfit(takeProfit)
+                .signalFloor(signalFloor).rankFloor(rankFloor).scoreFloor(scoreFloor)
+                .addScoreMin(addScoreMin)
+                .entryGateValue(entryValueMin, entryFundMin)
+                .entryGate(entryGate)
+                .minHolding(minHolding).maxHolding(maxHolding)
+                .reviewInterval(reviewInterval).replaceDelta(replaceDelta)
+                .tieredProfit(tier1Gain, tier1Pct, tier2Gain, tier2Pct)
+                .trailingStop(trailTrigger, trailDrawdown)
+                .hardStop(enableHardStop)
+                .kellyFilter(kellyFilter)
+                .sectorBoost(sectorBoostMin, sectorBoostMax)
+                .weakCutCount(weakCutCount)
+                .chopGateBoost(chopGateBoost)
+                .bearGateBoost(bearGateBoost)
+                .bearStopLoss(bearStopLoss)
+                .overheatGate(overheatThreshold, overheatGateBoost)
+                .weakGate(weakThreshold, weakGateBoost)
+                .weakClear(weakClearThreshold)
+                .weakClearWidth(weakClearWidth)
+                .maVeto(maVeto)
+                .chaseFilter(chaseFilter)
+                .build();
+        }
+
         public static class Builder {
             final String strategyId;
             int topN = 10; int holdCount = 5; double singleMaxPct = 100; double cashBufferPct = 0;

@@ -67,12 +67,29 @@ public final class BacktestJobService {
      * @param timingFull/half/caution 择时阈值，{@code null} = 用上面的默认值
      * @param formOverrides 形态还原门控的逐次覆盖（baseMin 等），可为空
      */
+    /**
+     * 一次回测请求。
+     *
+     * @param topN 最多持有几只（null = 用策略默认；见 {@code TradeParams.withHoldCap}）。
+     *             这个参数此前被 handler 解析后**丢掉**了 —— 传了不生效，改不回结果。
+     *             现在它落成 {@code holdCount} 上限：真正持有几只还受择时 targetCount 约束，
+     *             所以传大于默认值的 topN 不会让策略多拿票。
+     */
     public record Request(String strategyId, LocalDate from, LocalDate to, double capital,
                           Double timingFull, Double timingHalf, Double timingCaution,
-                          Map<String, Double> formOverrides) {
+                          Map<String, Double> formOverrides, Integer topN) {
+
+        /** 兼容旧签名（不带 topN）—— 两条入口里不关心持仓上限的那条继续用。 */
+        public Request(String strategyId, LocalDate from, LocalDate to, double capital,
+                       Double timingFull, Double timingHalf, Double timingCaution,
+                       Map<String, Double> formOverrides) {
+            this(strategyId, from, to, capital, timingFull, timingHalf, timingCaution,
+                formOverrides, null);
+        }
 
         public static Request of(String strategyId, LocalDate from, LocalDate to) {
-            return new Request(strategyId, from, to, DEFAULT_CAPITAL, null, null, null, Map.of());
+            return new Request(strategyId, from, to, DEFAULT_CAPITAL, null, null, null, Map.of(),
+                null);
         }
 
         double full() { return timingFull == null ? DEFAULT_TIMING_FULL : timingFull; }
@@ -193,6 +210,10 @@ public final class BacktestJobService {
         if (!Double.isFinite(req.capital()) || req.capital() <= 0) {
             return new Rejected(400, "初始资金必须为正数");
         }
+        // topN 不再静默忽略：非法值直接 400，而不是"传了也白传"
+        if (req.topN() != null && req.topN() <= 0) {
+            return new Rejected(400, "topN 必须为正数（含义：最多持有几只）");
+        }
         if (engine == null || signals == null || market == null) {
             return new Rejected(503, "回测引擎未就绪（部署问题）：BacktestEngine / 信号工厂未注入");
         }
@@ -215,7 +236,10 @@ public final class BacktestJobService {
             BacktestConfig.DEFAULT_SLIPPAGE, plugin.benchmarkCode(),
             BacktestConfig.DEFAULT_MIN_COMMISSION, BacktestConfig.DEFAULT_TRANSFER_FEE,
             req.overrides());
-        var base = signals.create(plugin, req.overrides());
+        var trade = com.jujin.agent.quant.contract.StrategyParams
+            .defaultsFor(plugin.id()).trade();
+        if (req.topN() != null) trade = trade.withHoldCap(req.topN());
+        var base = signals.create(plugin, req.overrides(), trade);
         var provider = TimingGate.exemptStrategy(plugin.id())
             ? base
             : base.withTimingGate(new TimingGate(req.full(), req.half(), req.caution()));

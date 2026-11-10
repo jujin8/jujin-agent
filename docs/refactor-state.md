@@ -1275,12 +1275,63 @@ MountSource/LSP/workspace/ACP（与股票分析无关）。
 nullable 语义都按设计工作），坏的是**输入**；而跨期符号翻转会让统一拟合互相抵消，
 产出"50% 上下的假平衡"——样本外 53%→50% 就是这个机制。
 
-**待定**：回测决策是否继续写 `confidence`。建议回到"回测没有自评置信度"的原始设计（写 null），
-因为拿一个无排序能力的分数冒充概率，只会让下游（仓位、界面"高置信"标签）当真。
+**决定（2026-11-10，用户）：`confidence` 先留着不写 null。** 理由是"现在不行不代表学习迭代后不行"
+—— 分数会随因子/权重演进，留着重跑就有对照基线；把列清空反而让"后来变好了"这件事无法回看。
+代价照旧写在上面：下游不能把 `source=backtest` 的置信度当概率用，校准曲线也只能当"这段历史的实况"。
 要真正判定分数的截面排序能力，得把每日**全截面分数**落盘（现在只落 Top10 日志），
 做同日分组检验 —— 那是数据管道改动，不是策略改动。
 
-**顺带发现（未改）**：`POST /api/backtest/run` 解析了 `topN` 却从没传进 `Request` —— 死参数，
-改它不会让回测有任何变化。另：`StoragePaths.resolveApp()` 是"env → 固定安装路径"，
+**顺带发现**：`POST /api/backtest/run` 解析了 `topN` 却从没传进 `Request` —— 死参数。
+**已修，见本文件末尾「目录布局定稿 + 两个"传了不生效"的参数」**。另：`StoragePaths.resolveApp()` 是"env → 固定安装路径"，
 并非"从 jar 位置推导"，所以裸启动的 app 根恒为 `~/Applications/jujin-agent`（改成启动路径推导
 需要连带处理 `target/` 启动与 `DATA_ROOT_IN_BUILD_DIR` 的冲突，待定）。
+
+### 目录布局定稿 + 两个"传了不生效"的参数（2026-11-10）
+
+**三个根，按"丢了会不会疼"切分**
+
+| 根 | 位置 | 环境变量 | 可丢？ |
+|---|---|---|---|
+| 私有根 | `~/.jujin-agent` | `JJ_HOME` | 否（配置/账户库/会话/产物） |
+| 程序根 | mac `~/Applications/jujin-agent`，linux `~/.local/opt/jujin-agent` | `JJ_APP` | 是（重装即可） |
+| 公开数据根 | 默认 `$APP/data` | `JJ_DATA` | 是（重采） |
+
+**私有根不再下沉一层**（讨论过 `~/.jujin-agent/data`）：备份=`拷一棵树`已经是最简形态；
+`config.json` 在最顶层一眼能找到；下沉只换来"配置与数据分居"，而两者本来就都不可丢。
+迁移成本则是把账户库路径、文档、测试全改一遍 —— 换不来实际收益。
+
+**公开数据根的规则（默认自包含，显式指定优先）**
+
+1. `JJ_DATA` 显式设置 → 用它（与 `config.json` vs 环境变量同一条原则：人明确说了就听人的）
+2. 没设 → `$APP/data` **已初始化**就用它（装好即用的自包含形态）
+3. 也没有 → 在 `$APP/data` 上初始化
+
+**"已初始化"必须有标准**：含 `.jujin-data-root` marker 或至少一个公开库文件。
+只有目录、没有内容的**空壳不算数**——否则它会让"数据根存在吗"永久为真，把 JJ_DATA 挡在门外
+（这是真实踩过的坑，反过来也正是 `ensureRoots()` 当初把 env 摆在最前面的原因；现在从根上修掉）。
+
+三条新诊断（都非致命，但要说出来）：`APP_DATA_EMPTY_SHELL`（空壳按未初始化处理）、
+`APP_DATA_IGNORED`（两处都有数据时，app 里那份没被用）、`DATA_ROOT_MISSING`（JJ_DATA 指向不存在的路径）。
+
+**`ensureRoots()` 不再无条件建三个根**：私有根总建；数据根按**选定路径**建；
+程序根只在数据根落在它下面时才建。此前 mac 上那个默认程序根每启动一次就被重建一次，
+哪怕数据全在 `JJ_DATA` 指的外面、这个目录从没被读过。
+
+**`topN` 从死参数变成真参数**：`POST /api/backtest/run?topN=N` 以前解析完就丢掉，
+传与不传跑出来一模一样。现在它落成 `TradeParams.withHoldCap(N)` —— **最多持有 N 只**
+（选股池同步收窄），并由 `ScoringSignalProvider` 把**同一份** `TradeParams` 同时交给
+策略实例与组合构建（此前策略在构造时烘一份、组合层每次另取一份 defaults，覆盖无从谈起）。
+`topN ≤ 0` 直接 400，不再静默忽略；缺省 = 用策略默认。
+注意它只是上限：真正持有几只还受择时 `targetCount` 约束（趋势差时自己降到 3/1/0），
+所以传大于默认值的 topN 不会让策略多拿票。
+
+**顺带澄清**：agent 里"给我今天 value 选股评分 top10"走的是**批量评分**
+（`GET /api/batch/scores?topN=10` → `BatchScoringService.queryScores`），那条路一直是通的；
+死掉的是**回测**接口上那个同名参数 —— 同名不同路，这才是让人以为"topN 明明能用"的原因。
+
+验证：`StrategyParamsHoldCapTest` 4 例（反射逐字段比对：只有 topN/holdCount 变，
+其余 38 个字段必须原样；cap≤0 原样返回；每个注册策略都能用覆盖参数构造）、
+`BacktestJobServiceTest` 新增 2 例（topN≤0 → 400；topN 真的带进 Request）、
+`DataRootProbeTest` 新增 4 例（空壳不算数据根 / 空壳就地初始化 / 两处都有数据要告警 /
+无 marker 但有库文件算已初始化）、`StoragePathsEnsureRootsTest` 2 例。
+两条关键守卫都反向验证过（目录存在即可 → 空壳测试变红；去掉 holdCount 赋值 → 上限测试变红）。

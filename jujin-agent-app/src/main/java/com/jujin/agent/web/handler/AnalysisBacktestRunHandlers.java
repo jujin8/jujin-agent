@@ -143,7 +143,9 @@ public final class AnalysisBacktestRunHandlers {
             // 任务启动标志：异步任务接手信号量后由任务 finally 释放；
             // 启动前抛异常（未知策略等）由全局 ErrorHandler 统一映射为错误响应。
             String strategyId = queryParam(ctx, "strategy", "momentum");
-            int topN = intParam(ctx, "topN", 30);
+            // 0 / 缺省 = 不指定（用策略默认持仓上限）。以前这里默认 30 但**根本没用**：
+            // 解析出来就丢了 —— 传 topN 与不传跑出来一模一样。
+            int topN = intParam(ctx, "topN", 0);
             // 择时阈值：**不传 = 用 BacktestJobService 里的唯一默认值**
             //（此前这里另写了一份 75/60/45，与 Ability 那份是两套来源）
             Double timing5 = optDbl(ctx, "timing5");
@@ -202,7 +204,8 @@ public final class AnalysisBacktestRunHandlers {
                 BacktestEventBridge>();
             var submitted = jobs.submit(
                 new com.jujin.agent.quant.backtest.BacktestJobService.Request(
-                    plugin.id(), start, end, capital, timing5, timing3, timing1, overrides),
+                    plugin.id(), start, end, capital, timing5, timing3, timing1, overrides,
+                    topN > 0 ? topN : null),
                 new com.jujin.agent.quant.backtest.BacktestJobService.Listener() {
                     @Override public void progress(String runId, LocalDate day,
                                                    int done, int total) {
