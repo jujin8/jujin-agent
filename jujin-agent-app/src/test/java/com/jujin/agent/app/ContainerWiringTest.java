@@ -143,4 +143,79 @@ class ContainerWiringTest {
         }
         return base;
     }
+
+    // ── 启动守卫：jar 陈旧时必须拦下来 ──────────────────────────
+
+    /**
+     * 模拟"改了源码但没重新打包"：jar 比源码旧 → 拦住。
+     *
+     * <p>为什么这条逻辑放在**启动时**而不是 mvn verify 里：verify 的顺序是
+     * {@code test → package}，测试跑在打包之前 —— 在测试里比"jar 比源码旧"永远成立，
+     * 正常开发会被自己判红；而跳过它又正好漏掉真实的危险场景。
+     * 真正能判断的时刻是"准备跑这个 jar"的那一刻。
+     *
+     * <p>这里直接调检查逻辑（不真启进程），因为它就是启动时那一步做的事。
+     */
+    @Test
+    void staleJarIsRejectedAtStartup(@org.junit.jupiter.api.io.TempDir java.nio.file.Path dir)
+            throws Exception {
+        // 造一个"仓库"：jar 比源码旧 1 分钟
+        var app = java.nio.file.Files.createDirectories(
+            dir.resolve("jujin-agent-app/src/main/java/com/jujin/agent"));
+        var jar = dir.resolve("jujin-agent-app/target/jujin-agent.jar");
+        java.nio.file.Files.createDirectories(jar.getParent());
+        java.nio.file.Files.writeString(jar, "fake");
+        var src = java.nio.file.Files.writeString(app.resolve("Foo.java"), "class Foo {}");
+        java.nio.file.Files.setLastModifiedTime(jar,
+            java.nio.file.attribute.FileTime.fromMillis(System.currentTimeMillis() - 60_000));
+        java.nio.file.Files.setLastModifiedTime(src,
+            java.nio.file.attribute.FileTime.fromMillis(System.currentTimeMillis()));
+
+        var r = BuildFreshness.check(jar);
+        assertTrue(r.checked(), "在源码树里的 jar 应当被检查");
+        assertFalse(r.fresh(), "jar 比源码旧却没报");
+        assertTrue(r.newer().stream().anyMatch(p -> p.toString().endsWith("Foo.java")),
+            "要点名是哪个源文件比 jar 新: " + r.newer());
+
+        // 默认 error：直接抛，**起不来**
+        var t = assertThrows(IllegalStateException.class,
+            () -> BuildFreshness.enforce("error", m -> { }, jar));
+        assertTrue(t.getMessage().contains("比源码旧"), t.getMessage());
+        assertTrue(t.getMessage().contains("package"), "要告诉用户重新打包: " + t.getMessage());
+
+        // warn：放行但要说
+        var warned = new java.util.ArrayList<String>();
+        assertDoesNotThrow(() -> BuildFreshness.enforce("warn", warned::add, jar));
+        assertEquals(1, warned.size());
+    }
+
+    /** 源码没有更新时不打扰（这是绝大多数启动的情况）。 */
+    @Test
+    void freshJarPassesSilently(@org.junit.jupiter.api.io.TempDir java.nio.file.Path dir)
+            throws Exception {
+        var app = java.nio.file.Files.createDirectories(
+            dir.resolve("jujin-agent-app/src/main/java/com/jujin/agent"));
+        var jar = dir.resolve("jujin-agent-app/target/jujin-agent.jar");
+        java.nio.file.Files.createDirectories(jar.getParent());
+        java.nio.file.Files.writeString(jar, "fake");
+        var src = java.nio.file.Files.writeString(app.resolve("Foo.java"), "class Foo {}");
+        java.nio.file.Files.setLastModifiedTime(src,
+            java.nio.file.attribute.FileTime.fromMillis(System.currentTimeMillis() - 60_000));
+
+        var r = BuildFreshness.check(jar);
+        assertTrue(r.checked());
+        assertTrue(r.fresh(), "源码没动过，不该报旧: " + r.newer());
+        assertDoesNotThrow(() -> BuildFreshness.enforce("error", m -> { }, jar));
+    }
+
+    /** 部署产物（旁边没有源码树）不检查 —— 生产环境不该被这条拦住。 */
+    @Test
+    void jarOutsideASourceTreeIsNotChecked(@org.junit.jupiter.api.io.TempDir java.nio.file.Path dir)
+            throws Exception {
+        var jar = dir.resolve("jujin-agent.jar");
+        java.nio.file.Files.writeString(jar, "fake");
+        var r = BuildFreshness.check(jar);
+        assertFalse(r.checked(), "没有源码树就不该检查");
+        assertTrue(r.fresh());
+    }
 }

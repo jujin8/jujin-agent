@@ -10,7 +10,7 @@
 | 项 | 值 |
 |---|---|
 | 模块数 | 8（`runtime / data / quant / analyst / abilities / harness / app / cli`） |
-| 测试 | **1212 个，`mvn -o verify` BUILD SUCCESS**（四道构建护栏 + 上下文压缩离线评测 + 启动守卫） |
+| 测试 | **1215 个，`mvn -o verify` BUILD SUCCESS**（四道构建护栏 + 上下文压缩离线评测 + 启动守卫） |
 | 架构断言 | `scripts/check-retired.sh`（退场符号 + 模块依赖方向）、`scripts/check-deps.sh`（pom 声明 ↔ 实际引用）、`scripts/check-packages.sh`（quant 包依赖 DAG）——都绑在 `verify` |
 | 成品 jar | `jujin-agent-app/target/jujin-agent.jar` 19.1 MB；TUI `jujin-agent-cli-0.1.12.jar` 1.7 MB |
 
@@ -955,7 +955,12 @@ hint 是"价格/数据可能已经变化 —— 需要就重新发起"。
 | 坑 | 守卫 | 能抓到吗 |
 |---|---|---|
 | `@Symbol` 混用 `@Inject` | ①启动守卫（容器直接拒起）②`noParameterMixesInjectAndSymbol` 静态扫源码，报**文件:行号** | ✅ 两条都反向验证过 |
-| jar 没重新打包 | **不能是测试** —— verify 的顺序是 `test → package`，在测试里比"jar 比 classes 旧"永远成立，正常开发会被自己判红；跳过它又正好漏掉真实场景。改成独立的 `scripts/check-jar-fresh.sh`，真机验证前跑一次 | ✅ 已反向验证（touch 一个源文件即非零退出） |
+| jar 没重新打包 | **启动守卫**：`BuildFreshness.enforce()` 在 `AgentApp.main` **第 -1 步**执行 —— jar 比源码旧就拒绝启动（`-Djj.jar.freshness=warn|off` 可降级）。只在"jar 位于源码树里"时检查，部署产物不受影响 | ✅ 真机验证：touch 一个源文件后跑 jar → 直接起不来并点名是哪个文件；加 `warn` 能起但打 WARNING |
+
+**为什么 jar 新鲜度必须放在启动时**：verify 的顺序是 `test → package`，测试跑在打包**之前**
+——在测试里比"jar 比源码旧"永远成立，正常开发会被它自己判红；跳过它又正好漏掉危险场景。
+真正能判断的时刻是"准备跑这个 jar"的那一刻，也就是启动时。检查本身在
+`ContainerWiringTest` 里有三条测试（陈旧拦截 / 新鲜放行 / 部署产物不检查）。
 
 静态检查第一版用 `contains("@Symbol")`，**漏掉了全限定写法**
 （`@com.jujin.freeway.ioc.annotation.Symbol`）—— 而坑恰恰埋在全限定那一次。

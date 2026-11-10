@@ -70,6 +70,17 @@ public final class AgentApp {
 
     public static void main(String[] args) throws Exception {
         // ═══════════════════════════════════════════════════════════
+        // 第 -1 步：**你跑的这个 jar 是不是当前源码构建的**
+        //   2026-11-10 为此浪费过两轮"验证"：改完代码只跑了 mvn test（编译 classes），
+        //   然后 java -jar 跑的是上一份产物，于是"改了没生效"。
+        //   放在最前面：容器一建就会跑钩子、拉数据，那时候再报错已经晚了。
+        // ═══════════════════════════════════════════════════════════
+        BuildFreshness.enforce(
+            System.getProperty("jj.jar.freshness",
+                System.getenv().getOrDefault("JJ_JAR_FRESHNESS", "error")),
+            LOG::warn);
+
+        // ═══════════════════════════════════════════════════════════
         // 第 0 步：定下三个根 —— **必须早于任何目录创建与容器构建**
         //   StoragePaths 的默认值来自环境变量，但"该用哪个公开数据根"需要看
         //   真实文件系统才能定（JJ_DATA 显式指定 / $APP/data / 首次初始化），
