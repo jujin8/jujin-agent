@@ -10,7 +10,7 @@
 | 项 | 值 |
 |---|---|
 | 模块数 | 8（`runtime / data / quant / analyst / abilities / harness / app / cli`） |
-| 测试 | **1210 个，`mvn -o verify` BUILD SUCCESS**（四道构建护栏 + 上下文压缩离线评测） |
+| 测试 | **1211 个，`mvn -o verify` BUILD SUCCESS**（四道构建护栏 + 上下文压缩离线评测 + 启动守卫） |
 | 架构断言 | `scripts/check-retired.sh`（退场符号 + 模块依赖方向）、`scripts/check-deps.sh`（pom 声明 ↔ 实际引用）、`scripts/check-packages.sh`（quant 包依赖 DAG）——都绑在 `verify` |
 | 成品 jar | `jujin-agent-app/target/jujin-agent.jar` 19.1 MB；TUI `jujin-agent-cli-0.1.12.jar` 1.7 MB |
 
@@ -923,6 +923,32 @@ hint 是"价格/数据可能已经变化 —— 需要就重新发起"。
     **评测代码不用改**，只换 JSON；`fixturesArePresent` 里的条数断言要同步。
   - 验收：Tier A 15+/15+、Tier B 真模型跑通并把通过数写进 `digestBaseline()`。
   - 注意：真实语料含持仓/成本价，**入库前脱敏**（换代码、改数字），或只放本地不提交。
+
+**启动守卫：在测试里把应用启一次（2026-11-10）**
+
+一天之内两次「`mvn verify` 全绿、一启动就崩」：给 `ListSessions` 加 `@Symbol` 参数时多写了
+`@Inject`（`Cannot combine service injection and @Symbol`）；改完没重新打包在跑旧包。
+两次都瞒过了单测 —— 因为单测是直接 `new` 的，**永远不走 DI，也不走启动钩子**。
+
+新增 `ContainerWiringTest`：真启一次应用（`FreewayApp.create(...).start()`），然后
+
+- 取关键 bean（`TurnRunner` / `TurnFactory` / `DigestSupport` / `TurnQueue`）—— DI 错误在这里抛；
+- 发一个 HTTP 请求到 `/api/sessions` 断言 200 —— 证明**真的在服务**，不是"注册了但起不来"。
+
+做到离线且快的四个开关：`freeway.data.warmup.skip=true`（冻结数据，跳过一切采集）、
+临时探测的空闲端口、surefire 的 `JJ_HOME/JJ_APP` 指向 `target/`、`shutdownHook(false)` + 测试里 close。
+耗时约 8 秒。
+
+**反向验证**：把那个 `@Inject @Symbol` 重新埋回去 → 守卫立刻红，报的就是
+`Cannot combine service injection and @Symbol`。
+
+顺带修了 `ApprovalExpiryTest` 的竞态：它用 `submitInteractive`（异步）却不等后台收尾，
+`@TempDir` 在那一轮还在写盘时被删 → JUnit 报 `failed to close extension context`。
+改用同步的 `runInteractive`（这些用例只验事件，不需要异步）—— 这个问题只在全量跑时出现，
+单跑测试运气好就过了。
+
+**结论**：改了 DI / 模块装配 / 启动钩子，`mvn verify` 通过**不算验证过**，要跑
+`ContainerWiringTest`（现在它在 `verify` 里）。
 
 **明确不学**：Goal 六态/预算/校验器（我们是单轮问答）、多方言层（只接 OpenAI 兼容）、
 MountSource/LSP/workspace/ACP（与股票分析无关）。

@@ -58,24 +58,13 @@ class ApprovalExpiryTest {
     }
 
     /** 等太久 → 新一轮开始时推一条 approval_expired（不自动取消）。 */
-    /** 等后台那一轮收尾，否则 TempDir 会在它还在写盘时被删（JUnit 会报 failed to close）。 */
-    private static void awaitSettled(SessionStore store) throws Exception {
-        long deadline = System.currentTimeMillis() + 5_000;
-        while (System.currentTimeMillis() < deadline) {
-            var st = store.storedTurnState(ACC, SID);
-            if (st != null && st != SessionStore.TurnState.RUNNING) return;
-            Thread.sleep(20);
-        }
-    }
-
     @Test
     void staleApprovalIsAnnouncedOnTheNextTurn(@TempDir Path dir) throws Exception {
         var store = new SessionStore(dir);
         var f = factory(store, new TurnQueue());
         awaitUser(store, System.currentTimeMillis() - 20 * 60_000);   // 20 分钟前
 
-        f.submitInteractive(AccountContext.local(), SID, "算了，换个思路", false);
-        awaitSettled(store);
+        f.runInteractive(AccountContext.local(), SID, "算了，换个思路", false);
 
         var expired = store.events(ACC, SID).stream()
             .filter(e -> "approval_expired".equals(e.type())).toList();
@@ -92,8 +81,7 @@ class ApprovalExpiryTest {
         var f = factory(store, new TurnQueue());
         awaitUser(store, System.currentTimeMillis() - 5_000);          // 5 秒前
 
-        f.submitInteractive(AccountContext.local(), SID, "我再补一个条件", false);
-        awaitSettled(store);
+        f.runInteractive(AccountContext.local(), SID, "我再补一个条件", false);
 
         assertTrue(store.events(ACC, SID).stream()
             .noneMatch(e -> "approval_expired".equals(e.type())));
@@ -105,8 +93,7 @@ class ApprovalExpiryTest {
         var store = new SessionStore(dir);
         var f = factory(store, new TurnQueue());
 
-        f.submitInteractive(AccountContext.local(), SID, "你好", false);
-        awaitSettled(store);
+        f.runInteractive(AccountContext.local(), SID, "你好", false);
 
         assertTrue(store.events(ACC, SID).stream()
             .noneMatch(e -> "approval_expired".equals(e.type())));
