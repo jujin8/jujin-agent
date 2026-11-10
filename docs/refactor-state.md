@@ -35,6 +35,32 @@
 
 ## 1. 已完成
 
+### S1 第六步：验收 —— 在真容器里跑通（2026-11-11）
+
+`ContainerWiringTest`（真启一次应用）新增三段断言，验的是"装配起来真的能用"：
+
+| 断言 | 验什么 |
+|---|---|
+| 启动前埋一条 `RUNNING` 的 run，启动后必须是 `INTERRUPTED` 且带 error | 启动钩子**真的注册了、顺序对了、改写生效了** |
+| 新的 run 能 `create → markRunning → finish(SUCCEEDED)` 并读回 | `RunStore` 在容器里可用、文件落在测试家目录 |
+| `DiagnosisAbility.toolsFor(...)` 含 `run_status` | `RunStore` 真的注入到了能力层（不是只绑了没人用） |
+
+**这一步抓到一个静默失效**，值得单独记：
+
+第一版钩子是这样写的——
+
+```java
+var store = c.get(RunStore.class);
+if (store instanceof FileRunStore files) { files.sweepInterrupted(); }   // ❌
+```
+
+测试红了，而且**日志里什么都没有**。加探针才看到真相：容器返回的是 `$Proxy41`（接口代理），
+`instanceof 实现类` 永远 false —— 钩子确实在跑，只是每次都被这个判断静默跳过。
+
+改法不是"加个 else 打日志"，而是**把动作收进契约**：`RunStore.interruptLeftovers(reason)`。
+理由：这是实现内部的批量动作，实现方最清楚怎么写安全；而调用方**不该靠认实现类**去干活。
+（顺带一提，"按类型判断"这种写法在这里天然不可靠：容器要给接口做代理，代码却按类判断。）
+
 ### S1 第五步：两条断言把新形态钉住（2026-11-11）
 
 形态改完不写断言，等于等下一次"顺手"把它改回去。新增 `check-packages.sh` **⑦**：

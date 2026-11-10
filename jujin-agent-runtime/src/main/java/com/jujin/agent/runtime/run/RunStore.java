@@ -54,8 +54,21 @@ public interface RunStore {
     /** 某账户最近的 run（新在前），用于工具查询与界面列表。 */
     List<RunHandle> recent(String accountId, int limit);
 
-    /** 所有非终态的 run —— 启动钩子用它把残留改写成 {@link RunStatus#INTERRUPTED}。 */
+    /** 所有非终态的 run（只读观察；启动改写请用 {@link #interruptLeftovers}）。 */
     List<RunHandle> nonTerminal();
+
+    /**
+     * 启动钩子调用：把残留的非终态 run 一律改写成 {@link RunStatus#INTERRUPTED}。
+     *
+     * <p><b>为什么是契约方法而不是"容器钩子自己遍历 + finish"</b>：这里是同一个实现内部的
+     * 批量动作，实现方最清楚怎么写得安全（先扫描再逐条改写、单条失败不影响其它）。
+     * 也避免调用方靠 {@code instanceof 实现类} 去认人 —— 容器返回的往往是接口代理，
+     * 那种判断会**静默失效**（2026-11-11 真实踩到：钩子在跑、类型判断永远 false）。
+     *
+     * @param reason 写进每条 run 的 error，便于事后区分"环境中断"与"诊断失败"
+     * @return 被改写的条数（启动日志打这一条就够说明上次有几次没跑完）
+     */
+    int interruptLeftovers(String reason);
 
     /** 供实现内部换算时间；测试可注入固定时钟。 */
     default Instant now() {

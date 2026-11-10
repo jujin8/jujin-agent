@@ -48,6 +48,25 @@ class ContainerWiringTest {
         SYS_PROPS.forEach(System::clearProperty);
     }
 
+    /**
+     * 在家目录里埋一条 RUNNING 的 run（模拟上次进程崩溃时的残留）。
+     *
+     * @return 该 run 的 id，供启动后断言它被改写
+     */
+    private static com.jujin.agent.runtime.run.RunId seedLeftoverRun() throws Exception {
+        var home = java.nio.file.Path.of(System.getenv().getOrDefault("JJ_HOME", "target/test-home"));
+        var dir = home.resolve(com.jujin.agent.storage.StoragePaths.RUNTIME_RUNS);
+        java.nio.file.Files.createDirectories(dir);
+        var id = com.jujin.agent.runtime.run.RunId.of("r-leftover-" + Long.toString(
+            System.nanoTime() % 1_000_000, 36));
+        var now = java.time.Instant.now().toString();
+        var json = "{\"id\":\"" + id.value() + "\",\"kind\":\"diagnosis.full\","
+            + "\"accountId\":\"local\",\"title\":\"上次没跑完的深挖\",\"status\":\"RUNNING\","
+            + "\"createdAt\":\"" + now + "\",\"startedAt\":\"" + now + "\",\"stepsDone\":3}";
+        java.nio.file.Files.writeString(dir.resolve(id.value() + ".json"), json);
+        return id;
+    }
+
     private static int freePort() throws Exception {
         try (var s = new ServerSocket(0)) {
             return s.getLocalPort();
@@ -59,6 +78,9 @@ class ContainerWiringTest {
         int port = freePort();
         System.setProperty("freeway.http.server.port", String.valueOf(port));
         System.setProperty("freeway.data.warmup.skip", "true");
+
+        // 启动前埋一条"上次进程挂着时没跑完"的 run —— 用来验证启动钩子真的会改写它
+        var leftover = seedLeftoverRun();
 
         var app = FreewayApp.create(
                 new AppModule(),
@@ -96,6 +118,31 @@ class ContainerWiringTest {
             assertEquals(200, sites.statusCode(), "站点列表应可读: " + sites.body());
             assertTrue(sites.body().contains("\"sites\""), sites.body());
             assertTrue(sites.body().contains("builtin"), "每条要带 source: " + sites.body());
+
+            // 4) 长任务的 run 存储：装配可用 + **启动钩子把上次残留改写成 INTERRUPTED**
+            var runs = app.get(com.jujin.agent.runtime.run.RunStore.class);
+            assertNotNull(runs);
+
+            var swept = runs.get(leftover).orElseThrow();
+            assertEquals(com.jujin.agent.runtime.run.RunStatus.INTERRUPTED, swept.status(),
+                "上次残留的 RUNNING 必须被启动钩子改写（否则界面上会出现\"进行中 3 天\"的 run）");
+            assertNotNull(swept.error(), "中断也要写原因");
+
+            // 5) 新的 run 能落盘、能读回、能到终态
+            var fresh = runs.create("diagnosis.full", "local", "验收用 run");
+            assertEquals(com.jujin.agent.runtime.run.RunStatus.QUEUED, fresh.status());
+            runs.markRunning(fresh.id());
+            runs.finish(fresh.id(), com.jujin.agent.runtime.run.RunStatus.SUCCEEDED, "结论：BUY", null);
+            assertEquals(com.jujin.agent.runtime.run.RunStatus.SUCCEEDED,
+                runs.get(fresh.id()).orElseThrow().status());
+
+            // 6) 工具面接上了：DiagnosisAbility 能提供 run_status（说明 RunStore 注入成功）
+            var ability = app.get(com.jujin.agent.abilities.diagnosis.DiagnosisAbility.class);
+            var toolNames = ability.toolsFor(new com.jujin.agent.runtime.tool.AbilityContext(
+                    "local", "本地账户", "CN",
+                    com.jujin.agent.runtime.tool.AbilityContext.EventSink.NOOP))
+                .stream().map(com.jujin.agent.runtime.tool.Tool::name).toList();
+            assertTrue(toolNames.contains("run_status"), "工具清单应含 run_status: " + toolNames);
         } finally {
             app.close();
         }

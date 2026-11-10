@@ -129,7 +129,7 @@ class FileRunStoreTest {
 
     /** **重启不撒谎**：残留的 RUNNING 必须在启动时被改写成 INTERRUPTED。 */
     @Test
-    void sweepInterrupted_rewritesLeftoverRuns(@TempDir Path home) {
+    void interruptLeftovers_rewritesLeftoverRuns(@TempDir Path home) {
         var first = store(home);
         var running = first.create("k", "local", "跑到一半进程挂了").id();
         first.markRunning(running);
@@ -138,7 +138,7 @@ class FileRunStoreTest {
         // 模拟重启：新实例、同一目录
         var second = store(home);
         assertEquals(2, second.nonTerminal().size(), "重启前应能看到两条残留");
-        assertEquals(2, second.sweepInterrupted());
+        assertEquals(2, second.interruptLeftovers(null));
 
         assertEquals(RunStatus.INTERRUPTED, second.get(running).orElseThrow().status());
         assertEquals(RunStatus.INTERRUPTED, second.get(queued).orElseThrow().status());

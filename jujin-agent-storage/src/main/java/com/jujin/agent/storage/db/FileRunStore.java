@@ -37,7 +37,7 @@ import java.util.stream.Stream;
  *       于是"那次跑到哪了"永久丢失；</li>
  *   <li><b>终态不回退</b>：{@link #finish} 先读旧状态再用 {@link RunStatus#canMoveTo} 校验，
  *       非法则抛；</li>
- *   <li><b>重启不撒谎</b>：{@link #sweepInterrupted()} 把残留的 {@code QUEUED/RUNNING}
+ *   <li><b>重启不撒谎</b>：{@link #interruptLeftovers} 把残留的 {@code QUEUED/RUNNING}
  *       改写成 {@link RunStatus#INTERRUPTED}。**这是启动钩子必须调用的一次动作** ——
  *       否则界面上会出现一个"进行中 3 天"的 run，比报错更误导。</li>
  * </ol>
@@ -110,17 +110,13 @@ public final class FileRunStore implements RunStore {
             Instant.now(clock), h.currentStep(), h.stepsDone(), summary, error));
     }
 
-    /**
-     * 启动钩子调用：把残留的非终态 run 改写成 {@link RunStatus#INTERRUPTED}。
-     *
-     * @return 被改写的条数（启动日志打这一条就够说明"上次有几次没跑完"）
-     */
-    public int sweepInterrupted() {
+    @Override
+    public int interruptLeftovers(String reason) {
         int swept = 0;
         for (var h : nonTerminal()) {
             try {
-                finish(h.id(), RunStatus.INTERRUPTED, h.summary(),
-                    "进程在本次 run 结束前退出（重启/崩溃），已标记为中断");
+                finish(h.id(), RunStatus.INTERRUPTED, h.summary(), reason == null
+                    ? "进程在本次 run 结束前退出（重启/崩溃），已标记为中断" : reason);
                 swept++;
             } catch (RuntimeException e) {
                 LOG.warn("[run] 改写 {} 为 INTERRUPTED 失败：{}", h.id(), e.getMessage());

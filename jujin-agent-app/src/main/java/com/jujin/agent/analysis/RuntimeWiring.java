@@ -66,11 +66,11 @@ final class RuntimeWiring {
         b.contribute(RuntimeHook.class).add("agent.runs.sweep", new RuntimeHook() {
             @Override public void start(Container c) {
                 try {
+                    // 走接口：容器里拿到的是代理，`instanceof 实现类` 会静默失效（踩过）
                     var store = c.get(com.jujin.agent.runtime.run.RunStore.class);
-                    if (store instanceof com.jujin.agent.storage.db.FileRunStore files) {
-                        int swept = files.sweepInterrupted();
-                        if (swept > 0) LOG.warn("[run] 上次有 {} 个 run 未正常结束，已标记中断", swept);
-                    }
+                    int swept = store.interruptLeftovers(
+                        "进程在本次 run 结束前退出（重启/崩溃），已标记为中断");
+                    if (swept > 0) LOG.warn("[run] 上次有 {} 个 run 未正常结束，已标记中断", swept);
                 } catch (Exception e) {
                     LOG.warn("run 残留改写失败: {}", e.getMessage());
                 }
