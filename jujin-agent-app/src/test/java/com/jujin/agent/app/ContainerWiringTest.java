@@ -90,4 +90,57 @@ class ContainerWiringTest {
             app.close();
         }
     }
+
+    // ── 静态规则：@Symbol 不能和 @Inject 写在同一个参数上 ──────────────
+
+    /**
+     * 扫源码找"同一参数上又 {@code @Inject} 又 {@code @Symbol}"。
+     *
+     * <p>为什么启动守卫之外还要这一条：启动守卫能抓到，但报的是
+     * {@code Cannot instantiate com.jujin.agent.web.handler.SessionHandlers$ListSessions}，
+     * 还得再往下翻两层才能看到真正的原因。静态检查直接给 **文件:行号**。
+     *
+     * <p>为什么不靠反射：两种注解的保留策略取决于框架，扫描源码不依赖它；
+     * 而且能在还没编译出问题时就说清楚。
+     */
+    @Test
+    void noParameterMixesInjectAndSymbol() throws Exception {
+        var root = repoRoot();
+        var bad = new java.util.ArrayList<String>();
+        try (var paths = java.nio.file.Files.walk(root)) {
+            for (var p : paths.filter(f -> f.toString().endsWith(".java"))
+                    .filter(f -> f.toString().contains("/src/main/java/")).toList()) {
+                var lines = java.nio.file.Files.readAllLines(p);
+                for (int i = 0; i < lines.size(); i++) {
+                    var line = lines.get(i);
+                    int comment = line.indexOf("//");
+                    var code = comment >= 0 ? line.substring(0, comment) : line;
+                    // 必须按正则匹配**全限定写法**：坑就埋在全限定那一次
+                    // （{@code @com.jujin.freeway.ioc.annotation.Symbol}），
+                    // 用 contains("@Symbol") 会漏掉它 —— 第一版就是这么漏的。
+                    if (INJECT.matcher(code).find() && SYMBOL.matcher(code).find()) {
+                        bad.add(root.relativize(p) + ":" + (i + 1) + "  " + code.strip());
+                    }
+                }
+            }
+        }
+        assertTrue(bad.isEmpty(),
+            "同一参数上同时写了 @Inject 与 @Symbol —— 容器会拒绝启动"
+                + "（Cannot combine service injection and @Symbol）：\n  "
+                + String.join("\n  ", bad));
+    }
+
+    private static final java.util.regex.Pattern INJECT =
+        java.util.regex.Pattern.compile("@(\\w+\\.)*Inject\\b");
+    private static final java.util.regex.Pattern SYMBOL =
+        java.util.regex.Pattern.compile("@(\\w+\\.)*Symbol\\b");
+
+    /** 从模块目录往上找到仓库根（有 docs/ 的那层）。 */
+    private static java.nio.file.Path repoRoot() {
+        var base = java.nio.file.Path.of(System.getProperty("basedir", System.getProperty("user.dir")));
+        for (var p = base; p != null; p = p.getParent()) {
+            if (java.nio.file.Files.isDirectory(p.resolve("docs"))) return p;
+        }
+        return base;
+    }
 }

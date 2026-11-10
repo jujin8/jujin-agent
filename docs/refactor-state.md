@@ -10,7 +10,7 @@
 | 项 | 值 |
 |---|---|
 | 模块数 | 8（`runtime / data / quant / analyst / abilities / harness / app / cli`） |
-| 测试 | **1211 个，`mvn -o verify` BUILD SUCCESS**（四道构建护栏 + 上下文压缩离线评测 + 启动守卫） |
+| 测试 | **1212 个，`mvn -o verify` BUILD SUCCESS**（四道构建护栏 + 上下文压缩离线评测 + 启动守卫） |
 | 架构断言 | `scripts/check-retired.sh`（退场符号 + 模块依赖方向）、`scripts/check-deps.sh`（pom 声明 ↔ 实际引用）、`scripts/check-packages.sh`（quant 包依赖 DAG）——都绑在 `verify` |
 | 成品 jar | `jujin-agent-app/target/jujin-agent.jar` 19.1 MB；TUI `jujin-agent-cli-0.1.12.jar` 1.7 MB |
 
@@ -949,6 +949,17 @@ hint 是"价格/数据可能已经变化 —— 需要就重新发起"。
 
 **结论**：改了 DI / 模块装配 / 启动钩子，`mvn verify` 通过**不算验证过**，要跑
 `ContainerWiringTest`（现在它在 `verify` 里）。
+
+### 两处坑各自的守卫
+
+| 坑 | 守卫 | 能抓到吗 |
+|---|---|---|
+| `@Symbol` 混用 `@Inject` | ①启动守卫（容器直接拒起）②`noParameterMixesInjectAndSymbol` 静态扫源码，报**文件:行号** | ✅ 两条都反向验证过 |
+| jar 没重新打包 | **不能是测试** —— verify 的顺序是 `test → package`，在测试里比"jar 比 classes 旧"永远成立，正常开发会被自己判红；跳过它又正好漏掉真实场景。改成独立的 `scripts/check-jar-fresh.sh`，真机验证前跑一次 | ✅ 已反向验证（touch 一个源文件即非零退出） |
+
+静态检查第一版用 `contains("@Symbol")`，**漏掉了全限定写法**
+（`@com.jujin.freeway.ioc.annotation.Symbol`）—— 而坑恰恰埋在全限定那一次。
+改成正则 `@(\w+\.)*Symbol\b` 才抓到。凡是"扫源码的守卫"，都要按最坏写法验证一遍。
 
 **明确不学**：Goal 六态/预算/校验器（我们是单轮问答）、多方言层（只接 OpenAI 兼容）、
 MountSource/LSP/workspace/ACP（与股票分析无关）。
