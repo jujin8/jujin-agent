@@ -12,6 +12,7 @@
 | 模块数 | 14（`runtime / storage / indicators / session / content / ledger / account / market / quant / assess / abilities / harness / app / cli`） |
 | 测试 | **1303 个，`mvn -o -DskipFrontend=true verify` BUILD SUCCESS**（五道构建护栏 + 上下文压缩离线评测 + 启动守卫） |
 | 架构断言 | `scripts/check-retired.sh`（退场符号 + 模块依赖方向）、`scripts/check-deps.sh`（pom 声明 ↔ 实际引用）、`scripts/check-packages.sh`（quant 包依赖 DAG + 端口化债务**零容忍**）、`scripts/check-cycles.sh`（包级互相 import）、`scripts/check-unused-deps.sh`（外部依赖声明了却不用）——都绑在 `verify`；**各自的误报边界见下文「五道守卫」** |
+| 端口化债务 | **0** —— `abilities` / `app` 主源码对 `storage.db` 表级实现的 import 为 0；基线文件 `scripts/port-debt.txt` 为空，守卫**零容忍**（不是"只减不增"）。里程碑见「M1」 |
 | 成品 jar | `jujin-agent-app/target/jujin-agent.jar` 16.0 MB；TUI `jujin-agent-cli-0.1.12.jar` 1.7 MB |
 
 ### 构建环境（本机已配好）
@@ -33,6 +34,32 @@
 ---
 
 ## 1. 已完成
+
+### M1：端口化债务清零（22 → 0，2026-11-10）
+
+**一句话**：`abilities` 与 `app` 不再有任何一处绕过端口去读写 `storage.db` 的表级实现；
+基线文件清空，守卫从"新增即红"切成**零容忍**。
+
+| 项 | 值 |
+|---|---|
+| 起点 → 终点 | **22 → 0**（分层后 abilities 9 个 / app 13 个文件直连） |
+| 批次 | 归位两批（`ledger` 15、`ScheduleStore` 12）+ 端口三批（P0 11、P1 3、P2 1、P3 0） |
+| 新增端口 | `FactorMaintenancePort`、`KlineMaintenancePort`、`PlaybookLifecyclePort`、`DataCoveragePort`；补全 `SectorPort`/`PlaybookPort`/`AnnouncementPort` 的取数侧 |
+| 保证方式 | `check-packages.sh` ⑥（零容忍）+ 反向验证 + 空基线自检；CI 每推一次跑一遍 |
+| 细节 | 见下文「端口化债务清零：22 → 0 的全过程」与 P0/P1/P2/P3 四节 |
+
+**它证明的三件事**（比数字更值得记住）：
+
+1. **"端口不够用"三次里有三次是"端口只建了一半"** —— `SectorPort`（只有 `latestDate`）、
+   `PlaybookPort`（只有 `activeLines`）、`AnnouncementPort`（只有 `latestDate`）：
+   建端口时只想到一个消费者，取数那侧只能绕过。修法是**按消费者两侧各建一个形状完整的端口**。
+2. **归位比抽象更根治** —— `ledger` 与 `ScheduleStore` 两批降了 8 条，一条端口都没抽：
+   把 store 放回它该在的模块，依赖自己就消失了。
+3. **零容忍比棘轮省心** —— 基线清空后 `port-debt.txt` 只剩"豁免登记"一个用途；
+   代价是文件被移动/改名到 `abilities`/`app` 时会误报一次（已写进守卫表的误报边界）。
+
+**唯一例外（写死在守卫里）**：`AccountDatabases`（按账户开库的句柄）与 `WriteGate`（写闸）
+是存储基础设施，不是表级实现 —— 住在 app 的私有 store 必须用它们开自己的库，不算债务。
 
 ### 数据布局（2026-11-08）
 
@@ -1132,6 +1159,7 @@ MountSource/LSP/workspace/ACP（与股票分析无关）。
 
 - A 批 / B 批 / C1–C6 / C10 / C12 / C13 全部收口。
 - **C11 端口化：完成**（quant + assess 双向，主源码对 `storage.db` 的 import 为 0，脚本阻断）。
+  上层债务**已清零**（22 → 0，2026-11-10）——见「M1」。
 - **D14 可复现性：完成一部分**，剩下的"评分缓存生产启用"需单独验收。
 - **D15 线程所有权：前半完成（作业作用域试点 + 归属声明），后半 `ExecutorRegistry` 评估后不做**
   —— 理由见 D15 段：已无不设主的池，收益只是"名字集中"，代价是 40+ 处并发语义搬动。
