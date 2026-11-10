@@ -27,6 +27,22 @@ class SiteSpecTest {
         assertTrue(e.getMessage().contains("q"), "要列出可用参数: " + e.getMessage());
     }
 
+    /** 少传参数必须报错：留下的 {page} 会让站点返回 200 但内容错误的页面。 */
+    @Test
+    void missingParam_isRejected() {
+        var e = assertThrows(IllegalArgumentException.class, () -> site.resolve(Map.of("q", "降准")));
+        assertTrue(e.getMessage().contains("缺少参数"), e.getMessage());
+        assertTrue(e.getMessage().contains("page"), "要点名缺哪个: " + e.getMessage());
+    }
+
+    /** 模板占位与声明不一致 —— 在构造期就炸，别等到调用时才发现。 */
+    @Test
+    void templateAndDeclarationMustAgree() {
+        var e = assertThrows(IllegalArgumentException.class,
+            () -> new SiteSpec("t", "测试", "https://x.example/s?q={q}&page={page}", java.util.Set.of("q")));
+        assertTrue(e.getMessage().contains("不一致"), e.getMessage());
+    }
+
     @Test
     void builtInSitesAreRegistered() {
         assertTrue(Sites.find("eastmoney").isPresent());

@@ -5,7 +5,7 @@ import com.jujin.agent.content.docs.DocumentStore;
 import com.jujin.agent.content.fetch.SsrfGuard;
 import com.jujin.agent.content.fetch.WebFetcher;
 import com.jujin.agent.content.search.SearchQuery;
-import com.jujin.agent.content.search.Sites;
+import com.jujin.agent.content.search.SiteRegistry;
 import com.jujin.agent.content.search.WebSearch;
 import com.jujin.agent.runtime.tool.Tool;
 import com.jujin.agent.runtime.tool.ToolRegistry;
@@ -32,13 +32,16 @@ public final class WebAbility implements com.jujin.agent.runtime.tool.Ability {
     private final DocumentStore docs;
     private final DocSearchStore search;
     private final WebSearch webSearch;
+    private final SiteRegistry sites;
 
     @Inject
-    public WebAbility(WebFetcher fetcher, DocumentStore docs, DocSearchStore search, WebSearch webSearch) {
+    public WebAbility(WebFetcher fetcher, DocumentStore docs, DocSearchStore search,
+                      WebSearch webSearch, SiteRegistry sites) {
         this.fetcher = fetcher;
         this.docs = docs;
         this.search = search;
         this.webSearch = webSearch;
+        this.sites = sites;
     }
 
     /** 把三个工具注册进给定注册表。 */
@@ -74,7 +77,7 @@ public void registerInto(ToolRegistry reg) {
                 return Map.of("type", "object", "properties", Map.of(
                     "url", Map.of("type", "string", "description", "完整 URL（与 site 二选一）"),
                     "site", Map.of("type", "string", "description",
-                        "站点 id（与 url 二选一）：" + String.join(" / ", Sites.ids())),
+                        "站点 id（与 url 二选一）：" + String.join(" / ", sites.ids())),
                     "params", Map.of("type", "object", "description",
                         "站点参数，如 {\"q\":\"央行降准\"} —— 参数名按站点定，写错会直接报错"),
                     "timeoutSec", Map.of("type", "integer", "description", "超时秒数（可选，默认 30，上限 120）")),
@@ -85,9 +88,9 @@ public void registerInto(ToolRegistry reg) {
                 String url;
                 if (args.get("site") != null) {
                     String siteId = String.valueOf(args.get("site")).trim();
-                    var spec = Sites.find(siteId).orElse(null);
+                    var spec = sites.find(siteId).orElse(null);
                     if (spec == null) {
-                        return "未知站点：" + siteId + "（可用：" + String.join(" / ", Sites.ids())
+                        return "未知站点：" + siteId + "（可用：" + String.join(" / ", sites.ids())
                             + "）。也可以直接用 url 参数抓已知页面。";
                     }
                     var params = new java.util.LinkedHashMap<String, String>();

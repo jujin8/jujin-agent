@@ -28,6 +28,16 @@ public record SiteSpec(String id, String title, String urlTemplate, java.util.Se
             throw new IllegalArgumentException("站点模板必须是 http(s) URL");
         }
         params = params == null ? java.util.Set.of() : java.util.Set.copyOf(params);
+        // **声明与模板必须一致**：模板里有 {page} 却没声明 page，调用方永远不会传它，
+        // 拼出来的 URL 会带着字面量 {page} 去请求 —— 站点可能返回 200 的空结果页。
+        var declared = java.util.regex.Pattern.compile("\\{(\\w+)\\}");
+        var m = declared.matcher(urlTemplate);
+        var inTemplate = new java.util.LinkedHashSet<String>();
+        while (m.find()) inTemplate.add(m.group(1));
+        if (!inTemplate.equals(params)) {
+            throw new IllegalArgumentException("站点 " + id + " 的参数声明与模板不一致：模板占位 "
+                + inTemplate + "，声明 " + params);
+        }
     }
 
     /** 填参 → 最终 URL；未声明的参数直接报错（静默忽略会拼出一个"看起来对"的错 URL）。 */
@@ -42,6 +52,15 @@ public record SiteSpec(String id, String title, String urlTemplate, java.util.Se
         for (var e : values.entrySet()) {
             out = out.replace("{" + e.getKey() + "}",
                 URLEncoder.encode(e.getValue() == null ? "" : e.getValue(), StandardCharsets.UTF_8));
+        }
+        // **模板占位必须全部填满**：少传一个参数时，留下的 {page} 会让服务端返回 200
+        // 但内容错误的页面 —— 比 404 更坏，模型会以为"这站没有这条信息"。
+        var left = java.util.regex.Pattern.compile("\\{(\\w+)\\}").matcher(out);
+        if (left.find()) {
+            var missing = new java.util.LinkedHashSet<String>();
+            do { missing.add(left.group(1)); } while (left.find());
+            throw new IllegalArgumentException("站点 " + id + " 缺少参数: " + missing
+                + "（可用: " + params + "）");
         }
         return out;
     }

@@ -26,7 +26,7 @@ class WebAbilityTest {
 
     private static WebAbility tools(Path homeDir) {
         var docs = new DocumentStore(homeDir);
-        return new WebAbility(new WebFetcher(), docs, new DocSearchStore(docs), new com.jujin.agent.content.search.WebSearch("", ""));
+        return new WebAbility(new WebFetcher(), docs, new DocSearchStore(docs), new com.jujin.agent.content.search.WebSearch("", ""), new com.jujin.agent.content.search.SiteRegistry(java.util.Map.of()));
     }
 
     private static ToolRegistry reg(Path homeDir) {
@@ -79,7 +79,7 @@ class WebAbilityTest {
         docs.materialize(DocumentStore.Kind.WEB, "https://ex.example/news",
             "某页标题", "公司公告：控股股东拟减持不超过百分之二", false, "2024-06-01");
         var r = new ToolRegistry();
-        new WebAbility(new WebFetcher(), docs, new DocSearchStore(docs), new com.jujin.agent.content.search.WebSearch("", "")).registerInto(r);
+        new WebAbility(new WebFetcher(), docs, new DocSearchStore(docs), new com.jujin.agent.content.search.WebSearch("", ""), new com.jujin.agent.content.search.SiteRegistry(java.util.Map.of())).registerInto(r);
 
         String out = r.invoke("doc_search", Map.of("query", "减持"));
         assertTrue(out.contains("https://ex.example/news"), out);

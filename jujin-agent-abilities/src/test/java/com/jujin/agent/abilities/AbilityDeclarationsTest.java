@@ -42,7 +42,7 @@ class ToolDeclarationsTest {
         new MarketAbility(null, null, null, new WatchlistStore(homeDir))
             .registryFor(AccountContext.local(), Market.CN)
             .specs().forEach(s -> reg.register(noop(s)));
-        new WebAbility(new WebFetcher(), docs, new DocSearchStore(docs), new com.jujin.agent.content.search.WebSearch("", ""))
+        new WebAbility(new WebFetcher(), docs, new DocSearchStore(docs), new com.jujin.agent.content.search.WebSearch("", ""), new com.jujin.agent.content.search.SiteRegistry(java.util.Map.of()))
             .registerInto(reg);
         new DocumentAbility(new InboxStore(homeDir), docs).registerInto(reg, AccountContext.local());
         new ReportAbility(new ReportStore(homeDir, docs), null).registerInto(reg);

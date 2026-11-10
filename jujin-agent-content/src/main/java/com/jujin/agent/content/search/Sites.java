@@ -20,12 +20,16 @@ public final class Sites {
 
     private static final Map<String, SiteSpec> DEFAULT = build();
 
+    /** 内置样例（仅作起步，配置里同 id 会被覆盖）。 */
+    public static Map<String, SiteSpec> defaults() { return DEFAULT; }
+
+
     private Sites() {}
 
     private static Map<String, SiteSpec> build() {
         var m = new LinkedHashMap<String, SiteSpec>();
         m.put("eastmoney", new SiteSpec("eastmoney", "东方财富站内搜索",
-            "https://so.eastmoney.com/web/s?keyword={q}", Set.of("q", "page")));
+            "https://so.eastmoney.com/web/s?keyword={q}", Set.of("q")));
         m.put("baidu", new SiteSpec("baidu", "百度",
             "https://www.baidu.com/s?wd={q}", Set.of("q")));
         m.put("bing", new SiteSpec("bing", "Bing",

@@ -10,7 +10,7 @@
 | 项 | 值 |
 |---|---|
 | 模块数 | 13（`runtime / storage / indicators / session / content / account / market / quant / assess / abilities / harness / app / cli`） |
-| 测试 | **1283 个，`mvn -o -DskipFrontend=true verify` BUILD SUCCESS**（五道构建护栏 + 上下文压缩离线评测 + 启动守卫） |
+| 测试 | **1288 个，`mvn -o -DskipFrontend=true verify` BUILD SUCCESS**（五道构建护栏 + 上下文压缩离线评测 + 启动守卫） |
 | 架构断言 | `scripts/check-retired.sh`（退场符号 + 模块依赖方向）、`scripts/check-deps.sh`（pom 声明 ↔ 实际引用）、`scripts/check-packages.sh`（quant 包依赖 DAG + 端口化债务棘轮）、`scripts/check-cycles.sh`（包级互相 import）、`scripts/check-unused-deps.sh`（外部依赖声明了却不用）——都绑在 `verify`；**各自的误报边界见下文「五道守卫」** |
 | 成品 jar | `jujin-agent-app/target/jujin-agent.jar` 16.0 MB；TUI `jujin-agent-cli-0.1.12.jar` 1.7 MB |
 
@@ -1976,6 +1976,27 @@ Maven 直接拒建（reactor cyclic reference）。这不是靠"再拆一个包"
 
 新增测试 12 个：解析（含缺 url、limit 上限、时间解析失败）、provider 选择与降级、
 站点参数编码与未声明参数拒绝。
+
+### 站点配方：把契约钉死 + 配置驱动（2026-11-10）
+
+**"模板 + 参数"是我们自己引入的形状** —— 查过 cindy 的 web search 插件（只有
+`query`/`provider`/`limit`，没有站点模板）与 solon 的 websearch（同样 query 驱动），
+两边都没有"漏填占位"这个问题，因为它们不让模型拼 URL。既然这个复杂度是自找的，
+契约就得自己钉：
+
+| 校验 | 时机 | 拦什么 |
+|---|---|---|
+| 声明 ↔ 占位一致 | 构造 `SiteSpec` 时 | 模板有 `{page}` 却没声明 `page` —— 调用方永远不会传它 |
+| 占位必须填满 | `resolve()` 时 | 模型漏传参数 → URL 里留下字面量 `{page}`，站点可能返回 **200 但内容错误**的页面 |
+
+第二条尤其重要：少了参数时 404 反而是好事（模型会换 URL），200 的空页会被读成
+"这个站没有这条信息"。**新校验上线当场抓到了我自己的内置样例错误**
+（eastmoney 声明了 `page` 却没有对应占位）。
+
+**站点表改为配置驱动**（`SiteRegistry`）：读 `~/.jujin-agent/config.json` 的
+`websearch.sites`，同 id 覆盖内置、新 id 追加；单条写坏只忽略那一条并 WARN，
+不拖垮整张表（否则改配置就成了全有或全无）。内置的三个站点降级为**起步样例**——
+站点模板是最容易过期的东西，硬编码等于把"下次改版要发版"写进设计。
 
 ### 五道守卫：查什么、什么时候会误报（2026-11-10）
 

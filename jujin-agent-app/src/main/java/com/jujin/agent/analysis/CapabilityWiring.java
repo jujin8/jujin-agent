@@ -29,6 +29,9 @@ final class CapabilityWiring {
         // 外部搜索：provider 由 WEBSEARCH_PROVIDER / WEBSEARCH_API_KEY 选（默认 none = 显式降级）
         b.bind(com.jujin.agent.content.search.WebSearch.class)
             .to(com.jujin.agent.content.search.WebSearch.class);
+        // 站点配方：内置样例 + config.json 的 websearch.sites 覆盖
+        b.bind(com.jujin.agent.content.search.SiteRegistry.class)
+            .to(com.jujin.agent.content.search.SiteRegistry.class);
         b.bind(com.jujin.agent.content.fetch.WebFetcher.class)
             .to(com.jujin.agent.content.fetch.WebFetcher.class);
         b.bind(com.jujin.agent.content.docs.DocumentStore.class)
