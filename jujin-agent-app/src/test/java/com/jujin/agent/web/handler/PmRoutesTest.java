@@ -58,7 +58,7 @@ class PmRoutesTest {
 
     private static String render(List<DecisionRecord> records, @TempDir Path dir) throws Exception {
         var stub = (com.jujin.agent.data.port.DecisionHistoryPort)
-            (accountId, style, limit) -> records;
+            (accountId, style, source, limit) -> records;
         var handler = new PmHandlers.Dossier(new PmProfile(stub), new AccountStore(dir));
         var ctx = new FakeCtx();
         ctx.pathVars.put("style", "value");
@@ -100,7 +100,7 @@ class PmRoutesTest {
     @Test
     void unknownStyleFallsBackToDefault(@TempDir Path dir) throws Exception {
         var stub = (com.jujin.agent.data.port.DecisionHistoryPort)
-            (accountId, style, limit) -> List.of();
+            (accountId, style, source, limit) -> List.of();
         var handler = new PmHandlers.Dossier(new PmProfile(stub), new AccountStore(dir));
         var ctx = new FakeCtx();
         ctx.pathVars.put("style", "no-such-style");

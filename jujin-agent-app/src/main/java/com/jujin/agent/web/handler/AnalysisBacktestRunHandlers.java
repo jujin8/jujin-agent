@@ -76,8 +76,13 @@ public final class AnalysisBacktestRunHandlers {
         private final com.jujin.agent.quant.factor.SectorHeatService sectorHeatService;
         private final BatchScoringService batchService;
         private final EventBus eventBus;
+        /** 账户（决策账本按账户分区）。 */
+        private final com.jujin.agent.data.AccountStore accounts;
         private final List<StrategyPlugin> strategyPlugins;
         private final StrategyHealthService strategyHealth;
+        /** 决策落库：**同步**写在引擎回调线程里（走事件总线会与 Completed 抢跑，实测踩到）。 */
+        private final com.jujin.agent.analysis.event.BacktestLedgerWriter ledgerWriter;
+        private final com.jujin.agent.abilities.support.ledger.LedgerBackfill ledgerBackfill;
 
         public BacktestRun(@Inject com.jujin.agent.quant.backtest.BacktestJobService jobs,
                            @Inject SectorRSService sectorRSService,
@@ -85,7 +90,10 @@ public final class AnalysisBacktestRunHandlers {
                            @Inject BatchScoringService batchService,
                            @Inject EventBus eventBus,
                            @Inject List<StrategyPlugin> strategyPlugins,
-                           @Inject StrategyHealthService strategyHealth) {
+                           @Inject StrategyHealthService strategyHealth,
+                           @Inject com.jujin.agent.data.AccountStore accounts,
+                           @Inject com.jujin.agent.analysis.event.BacktestLedgerWriter ledgerWriter,
+                           @Inject com.jujin.agent.abilities.support.ledger.LedgerBackfill ledgerBackfill) {
             this.jobs = jobs;
             this.sectorRSService = sectorRSService;
             this.sectorHeatService = sectorHeatService;
@@ -93,6 +101,9 @@ public final class AnalysisBacktestRunHandlers {
             this.eventBus = eventBus;
             this.strategyPlugins = strategyPlugins;
             this.strategyHealth = strategyHealth;
+            this.accounts = accounts;
+            this.ledgerWriter = ledgerWriter;
+            this.ledgerBackfill = ledgerBackfill;
         }
 
         /** 按业务 id 解析策略插件（含 CLI/API 兼容别名）。null 表示未知策略。 */
@@ -197,11 +208,42 @@ public final class AnalysisBacktestRunHandlers {
                                                    int done, int total) {
                         bridgeOf(runId).progress(day, done);
                     }
+                    @Override public void started(String runId, String strategyId, int totalDays,
+                                                  java.time.LocalDate from,
+                                                  java.time.LocalDate to) {
+                        bridgeOf(runId).onStarted(strategyId, totalDays, from, to);
+                        ledgerWriter.onStarted(runId, strategyId);
+                    }
+
+                    @Override public void ordersExecuted(String runId, java.time.LocalDate date,
+                                                         java.util.List<com.jujin.agent.quant.backtest.trade.Order> orders,
+                                                         java.util.Map<String, com.jujin.agent.quant.backtest.PortfolioManager.ExitFill> fills,
+                                                         double nav) {
+                        bridgeOf(runId).onOrderExecuted(date, orders, fills, nav);
+                        // **同步写**：事件总线是异步派发，Completed 会先于成交事件到达
+                        // （实测），那时回填扫不到任何行
+                        ledgerWriter.onOrdersExecuted(accounts.currentId(), runId, date, orders);
+                    }
+
+                    @Override public void completed(String runId,
+                                                    com.jujin.agent.quant.backtest.BacktestResult r) {
+                        bridgeOf(runId).onCompleted(r);
+                    }
+
                     @Override public void done(String runId,
                                com.jujin.agent.quant.backtest.BacktestResult r,
                                long elapsed, int days) {
                         // 结果已由服务持久化；此时才发终态，CLI 取结果不会 404
                         bridgeOf(runId).publishCompleted();
+                        // 写完就回填：此刻成交行已在库里（同步写），回测本身也有全部历史 K 线
+                        try {
+                            int wrote = ledgerWriter.finish(runId);
+                            var filled = ledgerBackfill.run(accounts.currentId(),
+                                java.time.LocalDate.now().plusDays(400));
+                            LOG.info("回测决策落库 {} 条，回填 {} 条", wrote, filled.filled());
+                        } catch (RuntimeException ex) {
+                            LOG.warn("回测决策回填失败: {}", ex.getMessage());
+                        }
                     }
                     @Override public void failed(String runId, String error) {
                         bridgeOf(runId).failed(error);

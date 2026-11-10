@@ -64,6 +64,9 @@ final class CapabilityWiring {
             .to(com.jujin.agent.harness.loop.TurnFactory.class);
         b.bind(com.jujin.agent.harness.loop.TurnQueue.class)
             .to(com.jujin.agent.harness.loop.TurnQueue.class);
+        // 回测决策落库（每日成交 → decision_ledger）
+        b.bind(com.jujin.agent.analysis.event.BacktestLedgerWriter.class)
+            .to(com.jujin.agent.analysis.event.BacktestLedgerWriter.class);
         // 启动时把上次没跑完的排队输入捡回来（恢复即暂停，等用户显式继续）
         b.bind(com.jujin.agent.harness.loop.QueueRecovery.class)
             .to(com.jujin.agent.harness.loop.QueueRecovery.class);

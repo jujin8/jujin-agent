@@ -73,18 +73,33 @@ public final class PmProfile {
 
     /** 取某个风格的档案；{@code styleId} 不认识时退回默认风格。 */
     public Dossier dossier(String accountId, String styleId, int limit) {
+        return dossier(accountId, styleId, "diagnosis", limit);
+    }
+
+    /**
+     * @param source 来源：{@code diagnosis}（默认，带 LLM 自评置信度）/ {@code backtest}
+     *               （回测重放，无自评置信度，只能看胜率与收益）
+     */
+    public Dossier dossier(String accountId, String styleId, String source, int limit) {
         var style = InvestStyleProfile.of(styleId);
-        var records = history.recentDecisions(accountId, style == null ? null : style.id(), limit);
+        var records = history.recentDecisions(accountId, style == null ? null : style.id(),
+            source, limit);
         // 校准用的是**全部**回填历史（limit 只限制时间线展示条数）——
         // 拿最近 20 条去拟合曲线会随翻页变化，那不是校准，是抖动
-        var all = history.recentDecisions(accountId, style == null ? null : style.id(), 500);
+        var all = history.recentDecisions(accountId, style == null ? null : style.id(),
+            source, 500);
         return new Dossier(style, records, summarize(records), ConfidenceCalibrator.fit(all));
     }
 
     /** 某风格的全部历史（校准与效果统计要用全量，不能只看当前页）。 */
     public List<DecisionRecord> historyFor(String accountId, String styleId) {
+        return historyFor(accountId, styleId, "diagnosis");
+    }
+
+    public List<DecisionRecord> historyFor(String accountId, String styleId, String source) {
         var style = InvestStyleProfile.of(styleId);
-        return history.recentDecisions(accountId, style == null ? null : style.id(), 500);
+        return history.recentDecisions(accountId, style == null ? null : style.id(),
+            source, 500);
     }
 
     /** 统计（纯函数，便于单测 —— 口径都在这里，别散到各个展示端）。 */

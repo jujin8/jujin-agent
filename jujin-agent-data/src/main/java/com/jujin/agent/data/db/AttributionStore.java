@@ -364,21 +364,28 @@ public final class AttributionStore implements com.jujin.agent.data.port.Attribu
      * <p>回填字段**原样透出 null**：未回填 ≠ 收益 0。统计侧必须分开算，
      * 否则"刚下的判断"会被当成"零收益"拉低平均。
      */
-    @Override
+    /** 兼容旧调用：默认只看真实诊断（回测判断不该混进 PM 校准）。 */
     public java.util.List<com.jujin.agent.data.port.DecisionHistoryPort.DecisionRecord>
             recentDecisions(String accountId, String style, int limit) {
+        return recentDecisions(accountId, style, "diagnosis", limit);
+    }
+
+    @Override
+    public java.util.List<com.jujin.agent.data.port.DecisionHistoryPort.DecisionRecord>
+            recentDecisions(String accountId, String style, String source, int limit) {
         requireAccount(accountId);
         int cap = limit <= 0 ? 50 : Math.min(limit, 500);
         var out = new java.util.ArrayList<
             com.jujin.agent.data.port.DecisionHistoryPort.DecisionRecord>();
         try {
             var db = db(accountId);
-            var q = (style == null || style.isBlank())
-                ? db.query("SELECT * FROM decision_ledger WHERE account_id = :a"
-                    + " ORDER BY as_of DESC, ticker ASC LIMIT " + cap).param("a", accountId)
-                : db.query("SELECT * FROM decision_ledger WHERE account_id = :a AND style = :s"
+            var q = db.query("SELECT * FROM decision_ledger WHERE account_id = :a"
+                    + " AND (:s IS NULL OR style = :s)"
+                    + " AND (:src IS NULL OR source = :src)"
                     + " ORDER BY as_of DESC, ticker ASC LIMIT " + cap)
-                    .param("a", accountId).param("s", style);
+                .param("a", accountId)
+                .param("s", style == null || style.isBlank() ? null : style)
+                .param("src", source == null || source.isBlank() ? null : source);
             for (var r : q.list(com.jujin.freeway.db.Row.class)) {
                 out.add(new com.jujin.agent.data.port.DecisionHistoryPort.DecisionRecord(
                     java.time.LocalDate.parse(String.valueOf(r.raw("as_of"))),
@@ -411,6 +418,45 @@ public final class AttributionStore implements com.jujin.agent.data.port.Attribu
      * 这样同一天重跑不会在账本里堆重复行 —— 账本是用来统计准确率的，重复行会把统计带偏。
      */
     public void recordDecision(String accountId, String diagnosisId, Decision d) {
+        recordDecision(accountId, diagnosisId, d, "diagnosis");
+    }
+
+    /**
+     * 批量写决策（回测用）—— 一次事务写一批。
+     *
+     * <p>回测一次能产生几千条判断，逐条 {@code INSERT} 会让整轮回测被 I/O 拖垮。
+     * 幂等口径不变：同一 {@code diagnosisId} 覆盖。
+     */
+    public void recordDecisions(String accountId, String source,
+                                java.util.List<RecordedDecision> batch) {
+        if (batch == null || batch.isEmpty()) return;
+        requireAccount(accountId);
+        var db = db(accountId);
+        WriteGate.shared().write(() -> {
+            for (var r : batch) {
+                insertDecision(db, accountId, r.diagnosisId(), r.decision(), source);
+            }
+        });
+    }
+
+    /** 一条待写入的决策（{@code diagnosisId} 由调用方保证唯一）。 */
+    public record RecordedDecision(String diagnosisId, Decision decision) { }
+
+    private static void insertDecision(com.jujin.freeway.db.Database db, String accountId,
+                                       String diagnosisId, Decision d, String source) {
+        var dd = d;
+        db.query("INSERT OR REPLACE INTO decision_ledger (account_id, diagnosis_id, as_of, market,"
+                + " ticker, style, strategy, decision, position, confidence, source)"
+                + " VALUES (:a, :id, :as_of, :market, :ticker, :style, :strategy, :decision,"
+                + " :position, :confidence, :source)")
+            .param("a", accountId).param("id", diagnosisId).param("as_of", dd.asOf().toString())
+            .param("market", dd.market()).param("ticker", dd.ticker()).param("style", dd.style())
+            .param("strategy", dd.strategy()).param("decision", dd.decision())
+            .param("position", dd.position()).param("confidence", dd.confidence())
+            .param("source", source).execute();
+    }
+
+    public void recordDecision(String accountId, String diagnosisId, Decision d, String source) {
         requireAccount(accountId);
         try {
             var db = db(accountId);

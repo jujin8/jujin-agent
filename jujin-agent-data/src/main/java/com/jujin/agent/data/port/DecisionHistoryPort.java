@@ -36,8 +36,10 @@ public interface DecisionHistoryPort {
     /**
      * 最近的决策，按日期倒序。
      *
-     * @param style 风格 id（null/空 = 不过滤 —— 看"全部"时不该假装只看一种风格）
-     * @param limit 最多几条（&lt;=0 用默认 50）
+     * @param style  风格 id（null/空 = 不过滤 —— 看"全部"时不该假装只看一种风格）
+     * @param source 来源：{@code diagnosis}（真实诊断，带 LLM 自评置信度）/
+     *               {@code backtest}（回测重放，策略规则，无自评置信度）/ null = 全部
+     * @param limit  最多几条（&lt;=0 用默认 50）
      */
-    List<DecisionRecord> recentDecisions(String accountId, String style, int limit);
+    List<DecisionRecord> recentDecisions(String accountId, String style, String source, int limit);
 }

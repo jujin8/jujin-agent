@@ -40,15 +40,18 @@ public final class PmHandlers {
             int limit = ctx.queryParam("limit").map(Integer::parseInt).orElse(20);
             String accountId = ctx.queryParam("account").orElse(accounts.currentId());
 
-            var d = profiles.dossier(accountId, style, limit);
+            // 来源：默认只看真实诊断（回测判断没有自评置信度，不能混进校准）
+            String source = ctx.queryParam("source").orElse("diagnosis");
+            var d = profiles.dossier(accountId, style, source, limit);
             // 校准用全量回填历史，不用本页展示的这 20 条（见 PmProfile.dossier 注释）
             double threshold = 0.7;
             var effect = PmProfile.effect(
-                profiles.historyFor(accountId, d.profile().id()), d.calibration(), threshold);
+                profiles.historyFor(accountId, d.profile().id(), source), d.calibration(), threshold);
             var p = d.profile();
 
             var out = new LinkedHashMap<String, Object>();
             out.put("account", accountId);
+            out.put("source", source);
 
             var who = new LinkedHashMap<String, Object>();
             who.put("id", p.id());
@@ -75,8 +78,9 @@ public final class PmHandlers {
                 m.put("confidence", r.confidence());
                 // 校准后的置信度：**账本里的原值不动**（那是"当时说了什么"的事实），
                 // 这里只是读取时的视图
-                m.put("calibratedConfidence", d.calibration().calibrate(
-                    r.confidence() == null ? 0.5 : r.confidence()));
+                // 没有自评置信度就没有"校准后"可言 —— 不能拿 0.5 冒充
+                m.put("calibratedConfidence", r.confidence() == null ? null
+                    : d.calibration().calibrate(r.confidence()));
                 m.put("strategy", r.strategy());
                 // 未回填就明确写 null 而不是 0 —— 下游才不会把它当"零收益"算进平均
                 m.put("horizonDays", r.horizonDays());
@@ -107,7 +111,7 @@ public final class PmHandlers {
 
             // 样本外：用较早的数据校准、在较晚的数据上验证 —— 这才是"校准是否成立"的证据
             var oos = PmProfile.outOfSample(
-                profiles.historyFor(accountId, d.profile().id()), threshold, 0.6);
+                profiles.historyFor(accountId, d.profile().id(), source), threshold, 0.6);
             var oosMap = new LinkedHashMap<String, Object>();
             oosMap.put("threshold", oos.threshold());
             oosMap.put("rawSelected", oos.rawSelected());

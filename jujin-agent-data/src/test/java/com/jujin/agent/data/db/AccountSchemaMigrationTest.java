@@ -43,13 +43,18 @@ class AccountSchemaMigrationTest {
         new AccountDatabases(dir).forAccount(ACC);
         var db = new AccountDatabases(dir).forAccount(ACC);   // 第二次打开同一个库
 
-        assertEquals(1, db.query("SELECT COUNT(*) FROM " + PublicDatabases.MIGRATION_TABLE)
-            .one(Integer.class).orElse(0), "迁移不得重复登记");
+        assertEquals(1, db.query("SELECT COUNT(*) FROM " + PublicDatabases.MIGRATION_TABLE
+                + " WHERE version = 'V600'").one(Integer.class).orElse(0), "V600 不得重复登记");
+        assertEquals(1, db.query("SELECT COUNT(*) FROM " + PublicDatabases.MIGRATION_TABLE
+                + " WHERE version = 'V601'").one(Integer.class).orElse(0), "V601 不得重复登记");
     }
 
     /**
-     * 升级路径：**已存在数据的账户库**打开后数据不动、账本补登。
-     * 老库的表是旧版本建的（没有账本），迁移里的 CREATE IF NOT EXISTS 必须是 no-op。
+     * 升级路径：**已存在数据的账户库**打开后数据不动、漏掉的迁移补跑。
+     *
+     * <p>模拟方式要贴合真实：把**某一条**迁移记录删掉（模拟"这个库建于该迁移之前"），
+     * 而不是整张账本删掉 —— 后者是"账本丢失但表还在"的库损坏态，重跑 ALTER 型迁移会撞
+     * 「duplicate column」，那不在自动修复范围内（迁移文件里已注明）。
      */
     @Test
     void existingAccountDbKeepsItsData(@TempDir Path dir) throws Exception {
@@ -61,17 +66,22 @@ class AccountSchemaMigrationTest {
                 "600519", "value", "value", "BUY", 30, 0.8));
         accounts.close();
 
-        // 模拟"旧库"：把账本抹掉，数据留着
+        // 模拟"旧库"：删掉 V601 的登记，假装这个库建于加 source 列之前
         var reopened = new AccountDatabases(dir);
         var raw = reopened.forAccount(ACC);
-        raw.execute("DROP TABLE " + PublicDatabases.MIGRATION_TABLE);
+        raw.execute("DELETE FROM " + PublicDatabases.MIGRATION_TABLE + " WHERE version = 'V601'");
+        // 回退列要先摘索引：SQLite 不允许 DROP COLUMN 时有索引引用它
+        raw.execute("DROP INDEX IF EXISTS idx_ledger_source");
+        raw.execute("ALTER TABLE decision_ledger DROP COLUMN source");
         assertEquals(1, raw.query("SELECT COUNT(*) FROM decision_ledger").one(Integer.class).orElse(0));
 
         var db2 = new AccountDatabases(dir).forAccount(ACC);
         assertEquals(1, db2.query("SELECT COUNT(*) FROM decision_ledger").one(Integer.class).orElse(0),
             "重跑迁移不得删除既有数据");
-        assertEquals(1, db2.query("SELECT COUNT(*) FROM " + PublicDatabases.MIGRATION_TABLE)
-            .one(Integer.class).orElse(0), "旧库应补登账本");
+        assertEquals(1, db2.query("SELECT COUNT(*) FROM " + PublicDatabases.MIGRATION_TABLE
+                + " WHERE version = 'V601'").one(Integer.class).orElse(0), "旧库应补登 V601");
+        assertEquals(2, db2.query("SELECT COUNT(*) FROM " + PublicDatabases.MIGRATION_TABLE)
+            .one(Integer.class).orElse(0), "V600 仍在、V601 补上，共两条");
     }
 
     private static boolean tableExists(com.jujin.freeway.db.Database db, String name) {

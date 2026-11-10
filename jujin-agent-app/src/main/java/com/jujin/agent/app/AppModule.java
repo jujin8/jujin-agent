@@ -150,12 +150,17 @@ public final class AppModule implements ModuleEx {
                     bus.subscribe(com.jujin.agent.quant.backtest.BacktestEvents.Started.class,
                         e -> sse.broadcast(sseJson(e)));
                     bus.subscribe(com.jujin.agent.quant.backtest.BacktestEvents.Progress.class,
-                        e -> sse.broadcast(sseJson(e)));
+                        e -> {
+                            sse.broadcast(sseJson(e));
+                        });
                     bus.subscribe(com.jujin.agent.quant.backtest.BacktestEvents.Completed.class,
                         e -> {
                             sse.broadcast(sseJson(e));
                             notify(c, "回测完成: " + e.strategyId() + " 收益 "
                                 + Math.round(e.metrics().totalReturn() * 10000) / 100.0 + "%");
+                            // 写完就回填：回测本身有全部历史 K 线，**当下就能算出 T+N 收益**，
+                            // 不需要等定时任务。today 给一个足够晚的日期，让每条都算"已到期"；
+                            // 区间尾部的判断仍会因为"没有未来数据"写成 null（口径：数据不足绝不填 0）
                         });
                     bus.subscribe(com.jujin.agent.quant.backtest.BacktestEvents.Failed.class,
                         e -> {

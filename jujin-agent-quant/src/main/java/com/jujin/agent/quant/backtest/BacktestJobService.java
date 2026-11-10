@@ -2,6 +2,7 @@ package com.jujin.agent.quant.backtest;
 
 import com.jujin.agent.data.Market;
 import com.jujin.agent.data.TradingCalendar;
+import com.jujin.agent.quant.backtest.trade.Order;
 import com.jujin.agent.quant.contract.StrategyPlugin;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -84,6 +85,25 @@ public final class BacktestJobService {
     public interface Listener {
         default void progress(String runId, LocalDate day, int done, int total) { }
         default void done(String runId, BacktestResult result, long elapsedMs, int days) { }
+
+        /**
+         * 回测开始（引擎 sink 的第一个事件）。
+         *
+         * <p>这三条回调此前**从未被调用过**：{@code run} 走的是 5 参重载，sink 是
+         * {@code BacktestEventSink.noop()}。于是 app 侧的 {@code backtest.events} 订阅
+         * 只有 {@code Progress} 真正收到过事件 —— 完不成、也不会有成交事件。
+         * 2026-11-10 接上 sink 时发现。
+         */
+        default void started(String runId, String strategyId, int totalDays,
+                             LocalDate start, LocalDate end) { }
+
+        /** 当日有成交（决策账本、成交流水靠它）。 */
+        default void ordersExecuted(String runId, LocalDate date, java.util.List<Order> orders,
+                                    java.util.Map<String, PortfolioManager.ExitFill> exitFills,
+                                    double nav) { }
+
+        /** 引擎内部完成（早于 {@link #done} —— done 还包含持久化）。 */
+        default void completed(String runId, BacktestResult result) { }
         default void failed(String runId, String error) { }
     }
 
@@ -229,6 +249,26 @@ public final class BacktestJobService {
                             done, totalDays, day.toString()));
                     }
                     listener.progress(runId, day, done, totalDays);
+                }, new BacktestEventSink() {
+                    // **真正的 sink**：此前传的是 noop，Started/OrderExecuted/Completed 全丢
+                    @Override public void onStarted(String strategyId, int totalDays,
+                                                    LocalDate start, LocalDate end) {
+                        try { listener.started(runId, strategyId, totalDays, start, end); }
+                        catch (RuntimeException ignored) { /* 事件消费者故障不影响回测 */ }
+                    }
+
+                    @Override public void onOrderExecuted(LocalDate date, java.util.List<Order> executed,
+                                                          java.util.Map<String,
+                                                              PortfolioManager.ExitFill> exitFills,
+                                                          double nav) {
+                        try { listener.ordersExecuted(runId, date, executed, exitFills, nav); }
+                        catch (RuntimeException ignored) { }
+                    }
+
+                    @Override public void onCompleted(BacktestResult r) {
+                        try { listener.completed(runId, r); }
+                        catch (RuntimeException ignored) { }
+                    }
                 });
                 long elapsed = System.currentTimeMillis() - t0;
                 // **两条入口都持久化**：同一个 runId 在哪条路上跑，都能按 id 回查

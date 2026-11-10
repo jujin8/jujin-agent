@@ -10,7 +10,7 @@
 | 项 | 值 |
 |---|---|
 | 模块数 | 8（`runtime / data / quant / analyst / abilities / harness / app / cli`） |
-| 测试 | **1249 个，`mvn -o verify` BUILD SUCCESS**（四道构建护栏 + 上下文压缩离线评测 + 启动守卫） |
+| 测试 | **1254 个，`mvn -o verify` BUILD SUCCESS**（四道构建护栏 + 上下文压缩离线评测 + 启动守卫） |
 | 架构断言 | `scripts/check-retired.sh`（退场符号 + 模块依赖方向）、`scripts/check-deps.sh`（pom 声明 ↔ 实际引用）、`scripts/check-packages.sh`（quant 包依赖 DAG）——都绑在 `verify` |
 | 成品 jar | `jujin-agent-app/target/jujin-agent.jar` 19.1 MB；TUI `jujin-agent-cli-0.1.12.jar` 1.7 MB |
 
@@ -1068,6 +1068,39 @@ PM 每轮报的 confidence 是**自评**：0.8 那些判断实际只对五成，
 
 验证：`ConfidenceCalibratorTest` 8 例（样本不足不校准 / 过度自信下调 / 校准不足上调 /
 稀疏桶收缩 / HOLD 排除 / 未回填排除 / 空选择无胜率 / 效果按子集比），`PmProfileTest` 7 例。
+
+### 回测决策落库 + 历史收益回填（2026-11-10）
+
+目标：让 PM 档案有足够样本做可靠性曲线。回测本来就是历史重放，收益现成。
+
+- **`source` 列（V601 迁移）**：`diagnosis`（真实诊断，带 LLM 自评置信度）/
+  `backtest`（回测重放，策略规则，**无自评置信度**）。两者不能混 —— 拿两种不同的东西
+  拟合同一条校准曲线，得到的数字既不能解释也不能用。`PmProfile` 默认只看 `diagnosis`
+- **`BacktestLedgerWriter`**：只写有方向的成交（Enter/加仓→BUY、Exit/减仓→SELL），
+  **HOLD 不写**（没有可证伪方向）；`confidence=null`；`diagnosisId` 稳定拼法保证重跑幂等
+- **回填复用 `LedgerBackfill`**（口径完整：入场取次日收盘、按策略 horizon、超额对基准、MAE）
+
+**过程中挖出两个既有缺陷**（都不是这次新增的代码）：
+
+1. **回测引擎的 sink 从来没接上**：`BacktestJobService` 走的是 5 参 `run(...)`，
+   sink 是 `BacktestEventSink.noop()` —— 于是 `Started`/`OrderExecuted`/`Completed`
+   三类事件**从未发出过**（只有 `Progress` 走另一条回调）。`BacktestEventBridge` 实现了
+   `BacktestEventSink` 却没人把 bridge 传进去。修法：`Listener` 加三条回调，`run` 传真 sink，
+   handler 转发给 bridge。
+2. **落库不能走异步事件**：修好后事件能到了，但 `Completed` 比 `OrderExecuted` **先到**
+   （总线异步派发），回填时表里还是空的。改成在引擎回调线程里**同步写**，回填放在 `done`
+   （持久化之后）—— 数据走同步、展示走事件。
+
+**真机验证**：momentum 回测 2026-06-01~09-01（40 天观察期，后面还有 45 个交易日数据）→
+落库 **25 条**、回填 **25 条**，`ret_at_horizon`/`excess_at_horizon`/`mae` 都是真实值
+（如 `603259 BUY 2026-07-02 +28.86%`、`688017 BUY 2026-07-02 -38.64%`）。
+`GET /api/pm/momentum?source=backtest` 能按 PM 视角读出来，默认 `source=diagnosis` 里
+看不到回测行（隔离成立）。
+
+**迁移的坑**：V601 是 `ALTER TABLE ADD COLUMN`，不幂等。正常升级路径没问题（迁移器按版本登记），
+但"迁移账本丢了、表还在"的坏态会撞 duplicate column —— 已在迁移文件里注明是库损坏态、
+需手工补登。`AccountSchemaMigrationTest` 也改成更faithful的模拟（只回退 V601 那条，
+而不是整张账本）。
 
 **明确不学**：Goal 六态/预算/校验器（我们是单轮问答）、多方言层（只接 OpenAI 兼容）、
 MountSource/LSP/workspace/ACP（与股票分析无关）。
