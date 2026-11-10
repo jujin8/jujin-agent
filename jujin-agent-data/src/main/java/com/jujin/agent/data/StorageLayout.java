@@ -34,10 +34,14 @@ public record StorageLayout(Path home, Path app, Path data,
     public enum DataSource {
         /** {@code JJ_DATA} 显式指定 —— 开发阶段把公开数据（实测 18G）放在工程外的标准做法。 */
         ENV,
-        /** {@code $APP/data}，自包含部署的标准位置。 */
-        APP_DATA,
-        /** 没有任何候选命中，将在 {@code $APP/data} 上初始化（首次启动）。 */
-        APP_DATA_INIT
+        /**
+         * {@code <程序根>/data} —— 自包含部署的标准位置。
+         *
+         * <p>"目录是否已经初始化"不是**来源**问题，而是状态问题：它体现在
+         * {@link DataRootProbe.Problem.Kind#DATA_ROOT_EMPTY_SHELL} 与
+         * {@code DataRootProbe.isInitialized} 上，不该让枚举再多一个值去表达"待初始化"。
+         */
+        APP_DATA
     }
 
     /** 日志用的一行摘要 —— 排查路径问题时第一个要看的东西。 */

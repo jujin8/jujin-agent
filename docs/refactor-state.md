@@ -10,7 +10,7 @@
 | 项 | 值 |
 |---|---|
 | 模块数 | 8（`runtime / data / quant / analyst / abilities / harness / app / cli`） |
-| 测试 | **1276 个，`mvn -o -DskipFrontend=true verify` BUILD SUCCESS**（四道构建护栏 + 上下文压缩离线评测 + 启动守卫） |
+| 测试 | **1275 个，`mvn -o -DskipFrontend=true verify` BUILD SUCCESS**（四道构建护栏 + 上下文压缩离线评测 + 启动守卫） |
 | 架构断言 | `scripts/check-retired.sh`（退场符号 + 模块依赖方向）、`scripts/check-deps.sh`（pom 声明 ↔ 实际引用）、`scripts/check-packages.sh`（quant 包依赖 DAG）——都绑在 `verify` |
 | 成品 jar | `jujin-agent-app/target/jujin-agent.jar` 19.1 MB；TUI `jujin-agent-cli-0.1.12.jar` 1.7 MB |
 
@@ -1331,7 +1331,7 @@ nullable 语义都按设计工作），坏的是**输入**；而跨期符号翻�
 
 **`topN` 从死参数变成真参数**：`POST /api/backtest/run?topN=N` 以前解析完就丢掉，
 传与不传跑出来一模一样。现在它落成 `TradeParams.withHoldingCap(N)` —— **最多持有 N 只**，
-只改 `holdCount`（`TradeParams.topN` 那栏全仓没有消费方，改它是空写）。并由
+只改 `holdCount`（原来的 `TradeParams.topN`「选股池宽度」全仓零消费方，已删除）。并由
 `ScoringSignalProvider` 把**同一份** `TradeParams` 同时交给策略实例、组合构建与仓位上限
 （此前策略构造时烘一份、组合层另取一份 defaults，覆盖只对一半生效）。
 HTTP 参数名沿用历史的 `topN`，内部一律叫 `maxHoldings`：同一个词指三样东西（请求参数 /
@@ -1382,7 +1382,7 @@ HTTP 参数名沿用历史的 `topN`，内部一律叫 `maxHoldings`：同一个
   → `StrategyParamsHoldingCapTest`（并把反射守卫从"只测 momentum"扩到四个预设 ——
   只测一个预设时，"Builder 默认值恰好等于该预设值"的字段漏拷也能通过）
 
-**其它清理**：`LayoutMigration` 恒为 0 的 `skipped` 字段与假日志、无用的 `fallbackAccount` 参数、
+**其它清理**：`TradeParams.topN`（零消费方的存档字段）、`DataSource.APP_DATA_INIT`（"待初始化"是状态不是来源，状态已由 `DATA_ROOT_EMPTY_SHELL` 表达）、`freshCopy()`（无生产调用）、`LayoutMigration` 恒为 0 的 `skipped` 字段与假日志、无用的 `fallbackAccount` 参数、
 字典序粘在一起的日志标签；`StoragePaths` 的死方法 `resolve(Path,String)`/`layout()`、死常量
 `STORE_ACCOUNTS`、指向旧路径 `store/accounts` 的注释；`Request.of`、handler 里 5 个未用 import；
 `PmHandlers` 每请求多读一遍全量历史（`Dossier` 直接带出 `stats`）；`PmHandlers.limit` 的

@@ -58,7 +58,7 @@ public record StrategyParams(
             new double[]{0.28, 0.20, 0.32, 0.20},
             FactorParams.builder().scoreRefreshInterval(10).build(),
             TradeParams.builder("momentum")
-                .topN(15).holdCount(8).singleMaxPct(25).cashBufferPct(0)
+                .holdCount(8).singleMaxPct(25).cashBufferPct(0)
                 .confirmDays(3)
                 .stopLoss(0.10).takeProfit(0.25)
                 .bearStopLoss(0.08)   // 熊市(regime=BEAR)止损收紧 — 2024-04 微盘崩盘日集中止损提前截断; 牛市保持 0.10 不误伤
@@ -85,7 +85,7 @@ public record StrategyParams(
             new double[]{0.10, 0.60, 0.10, 0.20},
             FactorParams.builder().scoreRefreshInterval(22).publishLagDays(90).build(),
             TradeParams.builder("value")
-                .topN(10).holdCount(5).singleMaxPct(20).cashBufferPct(15)
+                .holdCount(5).singleMaxPct(20).cashBufferPct(15)
                 .confirmDays(20)
                 .takeProfit(0.50)
                 .scoreFloor(40)
@@ -104,7 +104,7 @@ public record StrategyParams(
             new double[]{0.30, 0.40, 0.15, 0.15},
             FactorParams.builder().scoreRefreshInterval(10).build(),
             TradeParams.builder("garp")
-                .topN(10).holdCount(10).singleMaxPct(15).cashBufferPct(5)
+                .holdCount(10).singleMaxPct(15).cashBufferPct(5)
                 .confirmDays(15)
                 .takeProfit(0.30)
                 .minHolding(45).maxHolding(120) // 120天: 150→120 缩短死拿(金岭-31%/绿田-24% 150天死拿); 90天2024起崩(E4 +0.5% vs +24.2%)
@@ -142,7 +142,7 @@ public record StrategyParams(
             new double[]{0.50, 0.10, 0.20, 0.20},
             FactorParams.builder().scoreRefreshInterval(10).build(),
             TradeParams.builder("aigu")
-                .topN(10).holdCount(4).singleMaxPct(20).cashBufferPct(5)
+                .holdCount(4).singleMaxPct(20).cashBufferPct(5)
                 .confirmDays(10)
                 .stopLoss(0.25).takeProfit(0.20)
                 .minHolding(0).maxHolding(150)
@@ -211,8 +211,7 @@ public record StrategyParams(
 
     public record TradeParams(
         String  strategyId,
-        int     topN,                 // 选股池大小 —— **当前无消费方**（全市场评分不看它，仓位看 holdCount）
-        int     holdCount,            // 实际持仓数(≤ topN,独立于选股池)
+        int     holdCount,            // 实际持仓数
         double  singleMaxPct,         // 单票目标上限% (镜像 RiskProfile.maxPositionPct)
         double  cashBufferPct,        // 账户级机动现金缓冲%
         int     confirmDays,          // 进场确认期(交易日):首仓→观察→补满
@@ -256,11 +255,6 @@ public record StrategyParams(
         /**
          * "最多持有 N 只"的覆盖副本 —— 回测接口的 {@code topN} 就是这个语义。
          *
-         * <p>为什么改的是 {@code holdCount} 而不是只有 {@code topN}：真正决定仓位数量的是
-         * {@code holdCount}（组合构建 {@code slots = min(holdCount, targetCount) - 已持仓}），
-         * 而 {@code topN} 只是选股池宽度。只改池不改持仓，接口上会显得"传了没用"。
-         * 两者一起收窄，才和"给我前 10 名的组合"这个说法对得上。
-         *
          * <p>它只是**上限**：真正持有几只还受择时 {@code targetCount} 约束
          * （趋势差时自己就会降到 3 只/1 只/空仓）。传大于默认值的 {@code cap} 不会让策略多拿票。
          *
@@ -274,7 +268,7 @@ public record StrategyParams(
             // 逐字段复制而不是 new TradeParams(...)：41 个字段按位传参错一位就是静默的语义漂移。
             // 用 Builder（具名方法）漏掉的字段会退回默认值 —— 由 StrategyParamsHoldingCapTest 兜住。
             return builder(strategyId)
-                .topN(topN).holdCount(hold)
+                .holdCount(hold)
                 .singleMaxPct(singleMaxPct).cashBufferPct(cashBufferPct)
                 .confirmDays(confirmDays)
                 .stopLoss(stopLoss).takeProfit(takeProfit)
@@ -304,7 +298,7 @@ public record StrategyParams(
 
         public static class Builder {
             final String strategyId;
-            int topN = 10; int holdCount = 5; double singleMaxPct = 100; double cashBufferPct = 0;
+            int holdCount = 5; double singleMaxPct = 100; double cashBufferPct = 0;
             int confirmDays = 10;
             double stopLoss = 0.10; double takeProfit = 0.25;
             double signalFloor = 30; int rankFloor = 200; double scoreFloor = 40;
@@ -328,7 +322,6 @@ public record StrategyParams(
             double trailTrigger = 0.30; double trailDrawdown = 0.15; // 30%移动止盈
             boolean enableHardStop = false; // 硬止损默认关闭 — 接通后按 stopLoss 全仓退出
             Builder(String strategyId) { this.strategyId = strategyId; }
-            public Builder topN(int v){topN=v;return this;}
             public Builder holdCount(int v){holdCount=v;return this;}
             public Builder confirmDays(int v){confirmDays=v;return this;}
             public Builder singleMaxPct(double v){singleMaxPct=v;return this;}
@@ -364,7 +357,7 @@ public record StrategyParams(
             public Builder maVeto(boolean v) { maVeto = v; return this; }
             public Builder chaseFilter(double v) { chaseFilter = v; return this; }
             public TradeParams build() {
-                return new TradeParams(strategyId, topN, holdCount, singleMaxPct, cashBufferPct,
+                return new TradeParams(strategyId, holdCount, singleMaxPct, cashBufferPct,
                     confirmDays, stopLoss, takeProfit, signalFloor, rankFloor, scoreFloor,
                     addScoreMin, entryValueMin, entryFundMin, entryGate,
                     minHolding, maxHolding, reviewInterval, replaceDelta,

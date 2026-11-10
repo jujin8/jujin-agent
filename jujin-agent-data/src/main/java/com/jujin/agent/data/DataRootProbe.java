@@ -241,7 +241,7 @@ public final class DataRootProbe {
             problems.add(new Problem(Problem.Kind.DATA_ROOT_EMPTY_SHELL,
                 appData + " 存在但没有 marker 也没有库 —— 按未初始化处理，直接在上面初始化"));
         }
-        return new Resolved<>(appData, StorageLayout.DataSource.APP_DATA_INIT);
+        return new Resolved<>(appData, StorageLayout.DataSource.APP_DATA);
     }
 
     /** 这个目录**是不是**一个数据根：有 marker，或者至少有一个公开库文件。 */

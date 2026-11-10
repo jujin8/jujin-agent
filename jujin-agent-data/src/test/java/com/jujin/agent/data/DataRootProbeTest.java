@@ -80,7 +80,7 @@ class DataRootProbeTest {
         var f = probe(Map.of(), userHome, app);
 
         assertEquals(data, f.layout().data());
-        assertEquals(StorageLayout.DataSource.APP_DATA_INIT, f.layout().dataSource());
+        assertEquals(StorageLayout.DataSource.APP_DATA, f.layout().dataSource());
         assertTrue(f.problems().stream().anyMatch(
                 p -> p.kind() == DataRootProbe.Problem.Kind.DATA_ROOT_EMPTY_SHELL),
             "空壳要明说「不算数」，别让人以为数据在那儿");
@@ -126,7 +126,7 @@ class DataRootProbeTest {
 
         var f = probe(Map.of(), userHome, app);
 
-        assertEquals(StorageLayout.DataSource.APP_DATA_INIT, f.layout().dataSource());
+        assertEquals(StorageLayout.DataSource.APP_DATA, f.layout().dataSource());
         assertFalse(Files.exists(f.layout().data()), "探查本身不建目录");
     }
 

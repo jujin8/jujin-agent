@@ -272,19 +272,6 @@ public class ScoringSignalProvider implements SignalProvider {
         return this;
     }
 
-    /** 创建新实例同时继承数据依赖 — 供回测引擎多日期复用。 */
-    public ScoringSignalProvider freshCopy() {
-        var copy = new ScoringSignalProvider(plugin, stockInfoIndex,
-            klineStore, finDataStore, sectorHeatService, precomputedStore, marketStore, factorEngine);
-        copy.homeDir = this.homeDir;
-        copy.timingGate = this.timingGate;
-        copy.scoreRefreshInterval = this.scoreRefreshInterval;  // 历史缺陷：漏拷刷新间隔
-        copy.cacheMaxDays = this.cacheMaxDays;
-        copy.overrides = this.overrides;
-        copy.withTradeParams(this.tradeParams);   // 策略实例不共享：每个日期树各一份参数
-        copy.fundCache.putAll(this.fundCache);
-        return copy;
-    }
 
     /** 返回关联的策略插件。 */
     public StrategyPlugin plugin() { return plugin; }

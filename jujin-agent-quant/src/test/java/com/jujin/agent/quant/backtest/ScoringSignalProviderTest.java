@@ -48,15 +48,6 @@ class ScoringSignalProviderTest {
         assertEquals(StrategyDef.MOMENTUM, provider.definition());
     }
 
-    @Test
-    void freshCopy_returnsNewInstance() {
-        var provider = new ScoringSignalProvider(
-            new com.jujin.agent.quant.strategy.MomentumPlugin(), null, null, null, null, null, null, null
-        );
-        var copy = provider.freshCopy();
-        assertNotNull(copy);
-        assertNotSame(provider, copy);
-    }
 
     @Test
     void diskCache_saveAndLoad_roundTrip(@TempDir Path tempDir) throws IOException {
