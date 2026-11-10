@@ -1,6 +1,6 @@
 package com.jujin.agent.abilities.support.ledger;
 
-import com.jujin.agent.storage.db.AttributionStore;
+import com.jujin.agent.ledger.AttributionStore;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.*;

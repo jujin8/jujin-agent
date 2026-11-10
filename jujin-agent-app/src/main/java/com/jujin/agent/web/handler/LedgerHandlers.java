@@ -46,11 +46,11 @@ public final class LedgerHandlers {
      * 所以把标记一起返回 —— 3 个样本的 100% 会被当真，是最容易骗人的数字。
      */
     public static final class RoleVerdicts implements RouteHandler {
-        private final com.jujin.agent.storage.db.AttributionStore ledger;
+        private final com.jujin.agent.ledger.AttributionStore ledger;
         private final com.jujin.agent.account.AccountStore accounts;
 
         @Inject
-        public RoleVerdicts(com.jujin.agent.storage.db.AttributionStore ledger,
+        public RoleVerdicts(com.jujin.agent.ledger.AttributionStore ledger,
                             com.jujin.agent.account.AccountStore accounts) {
             this.ledger = ledger;
             this.accounts = accounts;

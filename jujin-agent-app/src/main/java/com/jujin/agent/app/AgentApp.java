@@ -204,10 +204,10 @@ public final class AgentApp {
         // 调参得翻代码。打出来，运维与实验都能当场确认当前值。
         // 一次性：把混在公开库里的账户私有表搬进账户库（幂等；失败不阻塞启动）
         try {
-            var ledgerStore = app.get(com.jujin.agent.storage.db.AttributionStore.class);
+            var ledgerStore = app.get(com.jujin.agent.ledger.AttributionStore.class);
             var pubDb = app.get(com.jujin.freeway.db.Database.class);
-            com.jujin.agent.storage.db.LegacyAccountMigration.run(
-                pubDb, ledgerStore, com.jujin.agent.storage.db.AttributionStore.DEFAULT_ACCOUNT);
+            com.jujin.agent.ledger.LegacyAccountMigration.run(
+                pubDb, ledgerStore, com.jujin.agent.ledger.AttributionStore.DEFAULT_ACCOUNT);
         } catch (RuntimeException e) {
             LOG.warn("存量账户数据迁移跳过: {}", e.getMessage());
         }

@@ -109,14 +109,7 @@ final class StorageWiring {
         b.bind(AdjFactorStore.class).to(AdjFactorStore.class);
         b.bind(com.jujin.agent.storage.port.AdjFactorPort.class).to(c -> c.get(AdjFactorStore.class));
         // 会话事件流已切到独立模块 jujin-agent-session（SessionModule），data 不再认识它
-        // 归因埋点：node_attribution / decision_ledger（DAG 拦截器与诊断落库写）
-        b.bind(com.jujin.agent.storage.db.AttributionStore.class)
-            .to(com.jujin.agent.storage.db.AttributionStore.class);
-        // 决策账本的**读**端口（PM 履历）：同一个实现，另一个消费者 —— 写端口保持"只写"的契约
-        b.bind(com.jujin.agent.storage.port.DecisionHistoryPort.class)
-            .to(com.jujin.agent.storage.db.AttributionStore.class);
-        b.bind(com.jujin.agent.storage.port.AttributionPort.class)
-            .to(c -> c.get(com.jujin.agent.storage.db.AttributionStore.class));
+        // 决策账本/归因（AttributionStore + 两个端口）已切到 jujin-agent-ledger：LedgerWiring
         // 账户目录先于依赖它的 store 注册（WatchlistStore 注入 AccountStore 定数据分区）
         b.bind(AccountStore.class).to(AccountStore.class);
         b.bind(WatchlistStore.class).to(WatchlistStore.class);

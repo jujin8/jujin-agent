@@ -53,7 +53,7 @@ public final class PlaybookStore implements com.jujin.agent.storage.port.Playboo
     @Inject
     public PlaybookStore(AccountDatabases accounts) {
         this.accounts = accounts;
-        accounts.forAccount(AttributionStore.DEFAULT_ACCOUNT);
+        accounts.forAccount(com.jujin.agent.storage.AccountContext.LOCAL_ID);
     }
 
     private Database db(String accountId) {

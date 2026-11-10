@@ -62,7 +62,7 @@ public final class DiagnosisStore {
     private final Path indexDir;
 
     /** 归因账本（可空：无 DB 的场景 —— CLI 工具/单测 —— 只跳过账本写入）。 */
-    private final com.jujin.agent.storage.db.AttributionStore attribution;
+    private final com.jujin.agent.ledger.AttributionStore attribution;
 
     /** 无归因存储的便捷构造（工具/单测）：账本写入被跳过，其余行为不变。 */
     public DiagnosisStore(Path baseDir) {
@@ -70,7 +70,7 @@ public final class DiagnosisStore {
     }
 
     public DiagnosisStore(@Inject("homeDir") Path baseDir,
-                            @Inject com.jujin.agent.storage.db.AttributionStore attribution) {
+                            @Inject com.jujin.agent.ledger.AttributionStore attribution) {
         this.attribution = attribution;
         this.baseDir = baseDir.resolve("store/diagnosis");
         this.historyDir = baseDir.resolve(StoragePaths.STORE_DIAGNOSIS_HISTORY);

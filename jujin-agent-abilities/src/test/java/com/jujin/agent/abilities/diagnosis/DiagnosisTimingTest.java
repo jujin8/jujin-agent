@@ -7,7 +7,7 @@ import com.jujin.agent.assess.engine.DiagnosisPort;
 import com.jujin.agent.assess.core.DiagnosisResult;
 import com.jujin.agent.storage.Market;
 import com.jujin.agent.storage.StoragePaths;
-import com.jujin.agent.storage.db.AttributionStore;
+import com.jujin.agent.ledger.AttributionStore;
 import com.jujin.agent.runtime.tool.AbilityContext;
 import com.jujin.agent.runtime.core.Sensitivity;
 import com.jujin.agent.runtime.tool.Tool;

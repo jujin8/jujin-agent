@@ -13,7 +13,7 @@ import org.slf4j.LoggerFactory;
 
 import java.util.List;
 import java.util.Map;
-import com.jujin.agent.storage.db.AttributionStore;
+import com.jujin.agent.ledger.AttributionStore;
 
 /**
  * 诊断 harness 的**工具化** —— 把 39 节点 DAG 交到 agent 手里。
@@ -48,11 +48,11 @@ public final class DiagnosisAbility implements com.jujin.agent.runtime.tool.Abil
     private final com.jujin.agent.assess.engine.DiagnosisPort graph;
 
     /** 归因账本（可为 null：测试/未装配时工具降级说明）。 */
-    private final com.jujin.agent.storage.db.AttributionStore attribution;
+    private final com.jujin.agent.ledger.AttributionStore attribution;
 
     @Inject
     public DiagnosisAbility(com.jujin.agent.assess.engine.DiagnosisPort port,
-                            com.jujin.agent.storage.db.AttributionStore attribution) {
+                            com.jujin.agent.ledger.AttributionStore attribution) {
         this.graph = port;
         this.attribution = attribution;
     }

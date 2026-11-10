@@ -9,8 +9,8 @@
 
 | 项 | 值 |
 |---|---|
-| 模块数 | 13（`runtime / storage / indicators / session / content / account / market / quant / assess / abilities / harness / app / cli`） |
-| 测试 | **1298 个，`mvn -o -DskipFrontend=true verify` BUILD SUCCESS**（五道构建护栏 + 上下文压缩离线评测 + 启动守卫） |
+| 模块数 | 14（`runtime / storage / indicators / session / content / ledger / account / market / quant / assess / abilities / harness / app / cli`） |
+| 测试 | **1300 个，`mvn -o -DskipFrontend=true verify` BUILD SUCCESS**（五道构建护栏 + 上下文压缩离线评测 + 启动守卫） |
 | 架构断言 | `scripts/check-retired.sh`（退场符号 + 模块依赖方向）、`scripts/check-deps.sh`（pom 声明 ↔ 实际引用）、`scripts/check-packages.sh`（quant 包依赖 DAG + 端口化债务棘轮）、`scripts/check-cycles.sh`（包级互相 import）、`scripts/check-unused-deps.sh`（外部依赖声明了却不用）——都绑在 `verify`；**各自的误报边界见下文「五道守卫」** |
 | 成品 jar | `jujin-agent-app/target/jujin-agent.jar` 16.0 MB；TUI `jujin-agent-cli-0.1.12.jar` 1.7 MB |
 
@@ -2107,6 +2107,32 @@ agent 只产出候选，采纳与否由人决定 —— 这与上面的实测结
 `websearch.sites`，同 id 覆盖内置、新 id 追加；单条写坏只忽略那一条并 WARN，
 不拖垮整张表（否则改配置就成了全有或全无）。内置的三个站点降级为**起步样例**——
 站点模板是最容易过期的东西，硬编码等于把"下次改版要发版"写进设计。
+
+### ledger 独立：业务 store 不该住在存储层（2026-11-10）
+
+`storage` 的章程是「表结构 / 迁移 / 读写 / 三个根」——**基础设施**。
+但 `AttributionStore`（决策账本 + 归因，823 行）住在它里面，而它的变更理由是
+**业务口径**：T+N 回填怎么算、胜率怎么统计、归因维度怎么记。改这个和改一张表的 DDL
+是完全不同的两件事，却共享同一个 artifact。
+
+现在独立成 `jujin-agent-ledger` ↔ `com.jujin.agent.ledger`，依赖 `storage`，
+被 `assess`（诊断落库）、`abilities`（账本回填/统计）、`app`（回测账本、维护接口）消费。
+
+**连带处理的三处耦合**（都是"同包所以不用 import"的隐藏依赖，搬家时才现形）：
+
+| 位置 | 原来怎么耦合 | 现在 |
+|---|---|---|
+| `PlaybookStore`(storage) | 借 `AttributionStore.DEFAULT_ACCOUNT` 常量 | 直接用 `AccountContext.LOCAL_ID`（常量本就属于账户层） |
+| `LegacyAccountMigration`(storage) | 方法签名收 `AttributionStore` | 随账本迁到 ledger（它就是搬账本行的工具） |
+| `AccountSchemaMigrationTest` / `InvalidationKindsTest`(storage 测试) | 通过账本 store 测账户库 schema、测账本解析函数 | 随被测代码迁到 ledger |
+
+**装配从 `StorageWiring` 挪到 `LedgerWiring`（app）**：同一个实现注册三个面孔 ——
+写端口 `AttributionPort`、读端口 `DecisionHistoryPort`、以及类本身（统计查询）。
+写端口仍然**只写**，"谁在写账本"只有一处。
+
+**收益是可测的**：端口化债务棘轮从 **20 条降到 15 条**（5 个文件不再 import `storage.db`，
+它们改为依赖 `ledger`）。注意这不是靠"抽端口"降的，而是靠**把业务 store 放回它该在的模块** ——
+债务的根因本来就是归属错了。
 
 ### 五道守卫：查什么、什么时候会误报（2026-11-10）
 

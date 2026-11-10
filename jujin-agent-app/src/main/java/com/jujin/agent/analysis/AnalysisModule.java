@@ -12,6 +12,7 @@ import com.jujin.freeway.ioc.ModuleEx;
  *
  * <ul>
  *   <li>{@link QuantWiring} —— 量化/诊股核心服务 + 策略插件清单</li>
+ *   <li>{@link LedgerWiring} —— 决策账本与归因（写端口/读端口/统计查询）</li>
  *   <li>{@link FlowWiring} —— DAG 驱动、拦截器链、并行线程池</li>
  *   <li>{@link CapabilityWiring} —— 能力池与工具面（bind + contribute 成对）</li>
  *   <li>{@link AgentWiring} —— 对话执行体 TurnExecution</li>
@@ -28,6 +29,7 @@ public final class AnalysisModule implements ModuleEx {
     @Override
     public void bind(Binder b) {
         new QuantWiring().bind(b);
+        new LedgerWiring().bind(b);
         var flow = new FlowWiring();
         flow.bind(b);
         new CapabilityWiring().bind(b);
