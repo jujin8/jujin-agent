@@ -10,7 +10,7 @@ import com.jujin.agent.assess.llm.LlmClient;
 import com.jujin.agent.assess.core.MarketLabels;
 import com.jujin.agent.storage.KLineBar;
 import com.jujin.agent.storage.Market;
-import com.jujin.agent.data.indicator.TechnicalSummary;
+import com.jujin.agent.indicators.TechnicalSummary;
 import com.jujin.freeway.commons.json.JsonObject;
 import com.jujin.freeway.flow.FlowContext;
 import com.jujin.freeway.ioc.annotation.Inject;

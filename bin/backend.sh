@@ -14,8 +14,8 @@ health() {
 }
 
 cmd_build() {
-    echo "==> mvn -pl jujin-agent-runtime,jujin-agent-storage,jujin-agent-session,jujin-agent-data,jujin-agent-quant,jujin-agent-assess,jujin-agent-abilities,jujin-agent-harness,jujin-agent-app install -DskipTests"
-    (cd "$APP_DIR" && mvn -pl jujin-agent-runtime,jujin-agent-storage,jujin-agent-session,jujin-agent-data,jujin-agent-quant,jujin-agent-assess,jujin-agent-abilities,jujin-agent-harness,jujin-agent-app install -DskipTests -q)
+    echo "==> mvn -pl jujin-agent-runtime,jujin-agent-storage,jujin-agent-session,jujin-agent-indicators,jujin-agent-data,jujin-agent-quant,jujin-agent-assess,jujin-agent-abilities,jujin-agent-harness,jujin-agent-app install -DskipTests"
+    (cd "$APP_DIR" && mvn -pl jujin-agent-runtime,jujin-agent-storage,jujin-agent-session,jujin-agent-indicators,jujin-agent-data,jujin-agent-quant,jujin-agent-assess,jujin-agent-abilities,jujin-agent-harness,jujin-agent-app install -DskipTests -q)
 }
 
 cmd_start() {

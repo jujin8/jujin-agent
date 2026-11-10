@@ -1,4 +1,4 @@
-package com.jujin.agent.data.indicator;
+package com.jujin.agent.indicators;
 
 import com.jujin.agent.storage.db.KlineStore;
 import org.junit.jupiter.api.Test;

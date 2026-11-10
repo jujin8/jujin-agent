@@ -12,7 +12,7 @@ import com.jujin.agent.storage.db.NewsCache;
 
 import com.jujin.agent.storage.*;
 import com.jujin.agent.data.adapter.DbKLineAdapter;
-import com.jujin.agent.data.indicator.TechnicalSummary;
+import com.jujin.agent.indicators.TechnicalSummary;
 import com.jujin.agent.storage.model.DataTopic;
 import com.jujin.freeway.commons.json.JsonObject;
 import com.jujin.freeway.commons.json.JsonUtils;

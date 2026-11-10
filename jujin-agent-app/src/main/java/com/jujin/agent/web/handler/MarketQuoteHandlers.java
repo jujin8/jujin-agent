@@ -2,7 +2,7 @@ package com.jujin.agent.web.handler;
 
 import com.jujin.agent.storage.*;
 import com.jujin.agent.storage.db.KlineStore;
-import com.jujin.agent.data.indicator.IndicatorService;
+import com.jujin.agent.indicators.IndicatorService;
 import com.jujin.freeway.http.HttpContext;
 import com.jujin.freeway.http.route.RouteHandler;
 import com.jujin.freeway.ioc.annotation.Inject;

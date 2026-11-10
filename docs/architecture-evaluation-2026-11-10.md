@@ -136,7 +136,7 @@ storage        com.jujin.agent.storage.*          ← 命名空间独立、模�
 market         原 data 的 client/adapter/collect/derive/service/store/gateway/spi/health/index
 session        会话事件持久化 + AccountContext      ← 从 data 切出
 documents      网页抓取 / 文档 / 报告 / 收件箱       ← 从 data 切出（data.web）
-numeric        技术指标数学（零 IO）                ← 从 data 切出（data.indicator）
+indicators     技术指标计算（零 IO）                ← 从 data 切出（data.indicator）
 quant          ← market, numeric, storage
 assess         ← market, numeric, session?, storage
 abilities      ← runtime, market, quant, assess, documents
@@ -145,7 +145,7 @@ app            ← 全部 + web / scheduler
 cli            ← 纯 HTTP
 ```
 
-目标仍是**单向链**：`runtime/storage/numeric → market → quant/assess → abilities → harness → app`。
+目标仍是**单向链**：`runtime/storage/indicators → market/session → quant/assess → abilities → harness → app`。
 
 ## 8. 迁移顺序
 
@@ -155,7 +155,7 @@ cli            ← 纯 HTTP
 | **P1 ✅ 已完成 2026-11-10** | `runtime` 分 5 子包（`core`/`tool`/`context`/`event`/`loop`，`ToolSpec` 与 `ToolCallAccumulator` 的落位见 refactor-state）；`harness.loop.AgentTurn` → `TurnExecution` | 32 类平铺 → 4 层；消歧 | 32 文件 + 引用 | 低 |
 | **P2 ✅ 已完成 2026-11-10** | 切出 `session`（`jujin-agent-session`，自带 `SessionModule`） | `harness` 编译路径里的 `data` 降为 test scope；`data` 不再依赖 `runtime` | 27 文件 + IoC 装配 | 中 |
 | **P3** | 切出 `documents`，并给 `abilities` 定义文档端口 | 工具机制与工具同层；去掉能力包对宿主实现的直连 | 11 文件 + 1 端口 | 中 |
-| **P4** | 切出 `numeric` | `quant`/`assess` 不再为纯函数依赖采集层 | 4 文件 + 引用 | 低 |
+| **P4 ✅ 已完成 2026-11-10** | 切出 `indicators`（原计划叫 `numeric`，按「名字精确等于内容」改名） | 指标成为 `data`/`quant`/`assess` 共享的叶子模块；注意 `quant`/`assess` 对 `data` 的依赖仍在 | 4 文件 + 引用 | 低 |
 | **P5** | `data` → `market` 收尾改名 | 名字说清它是什么 | 121 文件 | 低 |
 
 **为什么从 P0 开始**：不改语义、不碰装配、不动数据，却能把 237 文件的审计盲区补上。

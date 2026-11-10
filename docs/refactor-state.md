@@ -9,7 +9,7 @@
 
 | 项 | 值 |
 |---|---|
-| 模块数 | 10（`runtime / storage / session / data / quant / assess / abilities / harness / app / cli`） |
+| 模块数 | 11（`runtime / storage / indicators / session / data / quant / assess / abilities / harness / app / cli`） |
 | 测试 | **1271 个，`mvn -o -DskipFrontend=true verify` BUILD SUCCESS**（五道构建护栏 + 上下文压缩离线评测 + 启动守卫） |
 | 架构断言 | `scripts/check-retired.sh`（退场符号 + 模块依赖方向）、`scripts/check-deps.sh`（pom 声明 ↔ 实际引用）、`scripts/check-packages.sh`（quant 包依赖 DAG + 端口化债务棘轮）、`scripts/check-cycles.sh`（包级互相 import）、`scripts/check-unused-deps.sh`（外部依赖声明了却不用）——都绑在 `verify`；**各自的误报边界见下文「五道守卫」** |
 | 成品 jar | `jujin-agent-app/target/jujin-agent.jar` 16.0 MB；TUI `jujin-agent-cli-0.1.12.jar` 1.7 MB |
@@ -1833,6 +1833,26 @@ test 作用域）、5 个 pom、4 个守卫脚本、`bin/backend.sh`、5 个文�
 **装配**：`SessionModule` 加进 `FreewayApp.create(...)`；两个手工装配的测试
 （`ModuleAssemblyShapeTest`、`DiagnosisPipelineAssemblyTest`）同步补上 —— 少了它，
 `SessionHub` 会因 `MissingBindingException` 起不来，`ContainerWiringTest` 之外没人会告诉你。
+
+**验证**：`mvn -o -DskipFrontend=true clean verify` BUILD SUCCESS，1271 个测试不增不减，五道守卫全绿。
+
+### P4 落地：切出 indicators（2026-11-10）
+
+`data.indicator` 的 4 个类（`IndicatorCalc` / `IndicatorService` / `TechnicalSummary` / `RiskMetrics`，
+937 行）是**纯计算、零 IO**，只为了 `KLineBar` 一个值类型就挂在采集模块里；
+而 `quant`（tech 因子预计算）与 `assess`（技术面摘要进提示词）为了这几个纯函数，
+把整个采集层拖进了编译路径。
+
+现在是独立叶子：`jujin-agent-indicators` ↔ `com.jujin.agent.indicators`，只依赖 `storage`。
+
+**命名用 `indicators` 而不是评估里的 `numeric`**：判据与下面 P3 的 `documents` 同一条 ——
+名字要精确等于内容。里面装的就是技术指标（MA/EMA/MACD/RSI/KDJ/BOLL + 技术面摘要 + 风险度量），
+没有别的数学；叫 `numeric` 是给出一个它并没有的承诺（将来真要放通用数值运算，再开新模块）。
+
+**诚实说明收益边界**：`quant` 与 `assess` 仍然依赖 `data`（它们要用行情服务与缓存），
+所以这一步**没有**去掉那条边。它买到的是两件别的事：
+① 指标数值的改动不再混在 18.6k 行的采集模块里；
+② 指标成为 `data` / `quant` / `assess` 三者共享的**叶子**，不再由最上层的消费者之一提供。
 
 **验证**：`mvn -o -DskipFrontend=true clean verify` BUILD SUCCESS，1271 个测试不增不减，五道守卫全绿。
 

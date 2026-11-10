@@ -15,7 +15,7 @@ import com.jujin.agent.storage.model.DataTopic;
 import com.jujin.agent.data.spi.DataSpec;
 import com.jujin.agent.data.store.DataSession;
 import com.jujin.agent.data.store.TopicDataResolver;
-import com.jujin.agent.data.indicator.TechnicalSummary;
+import com.jujin.agent.indicators.TechnicalSummary;
 import com.jujin.freeway.commons.json.JsonObject;
 import com.jujin.freeway.commons.json.JsonUtils;
 import com.jujin.freeway.flow.FlowContext;

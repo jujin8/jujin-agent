@@ -1,4 +1,4 @@
-package com.jujin.agent.data.indicator;
+package com.jujin.agent.indicators;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;

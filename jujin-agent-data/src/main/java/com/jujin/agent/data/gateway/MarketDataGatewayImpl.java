@@ -26,7 +26,7 @@ import com.jujin.agent.data.service.DataFeed;
 
 import com.jujin.agent.data.adapter.DbKLineAdapter;
 import com.jujin.agent.storage.db.KlineStore;
-import com.jujin.agent.data.indicator.TechnicalSummary;
+import com.jujin.agent.indicators.TechnicalSummary;
 import com.jujin.agent.storage.model.DataItem;
 import com.jujin.agent.storage.model.DataTopic;
 import com.jujin.freeway.ioc.annotation.Inject;
