@@ -1738,22 +1738,53 @@ test 作用域）、5 个 pom、4 个守卫脚本、`bin/backend.sh`、5 个文�
 `assess` = 子系统（模块/包）、`analyst` = 角色（7 个，住 `assess.analyst`）、
 `diagnosis` = 一次诊断动作（类型/事件/存储/工具名）。
 
-**接着加了一条窄口径断言**（`scripts/check-unused-deps.sh`，绑 `verify`）：pom 里声明了、
-本模块 **main+test 一处都没用到**的外部依赖报红。口径刻意收窄，宁少报不多报：
+**顺带修的真缺陷**：`DiagnosisStoreV2` 的 `V2` 是死版本号 —— V1 早已删除，
+类注释里还写着 "Replaces the single-file DiagnosisStore (V1)"。这违反 `STORAGE.md`
+自己定的「单数、小写、无版本号」，已改回 `DiagnosisStore`（12 个文件 / 54 处，纯内部改动；
+存储格式版本本来就由 `StoreFormat` 独立记录）。历史文档（CHANGELOG、带日期的审计报告）保持原样，
+那是当时的记录，改了等于篡改。
 
-- 只看外部依赖（`jujin-agent-*` 归 `check-deps.sh`）；
-- **main 与 test 一起看** —— 只在测试里用的库（h2 驱动、junit）是正当依赖，不该报红；
-- **先剔除注释与字符串再匹配**，且全限定名（不 import 直接用）也算用到 ——
-  `data` 就是用 `com.jujin.freeway.db.PoolConfig.defaults(...)` 这种写法，
-  只认 import 会误杀；
-- 包前缀登记在 `scripts/deps-packages.txt`（`artifactId → 包前缀`，或 `runtime` 表示
-  靠 SPI/驱动自动发现）。**没登记的外部依赖也报红** —— 否则新加的依赖会静默逃过断言。
-  `sqlite-jdbc` / `h2` 就是 `runtime` 类：JDBC 驱动由 `DriverManager` 按 URL 前缀加载，
-  源码里永远不会有 import，删了要到运行期才炸。
+### 外部依赖：pom 里声明 ≠ 真在用（2026-11-10）
 
-反向验证过两条：塞一个未登记依赖 → 报"未登记"；塞一个登记了但没用的（jsoup）→ 报"声明了却不用"。
-**首次运行立刻抓出两处陈年残留**：`data-storage` 声明了 `pinyin4j` 与 `caffeine`，
-两者都是 `data` 模块在用，跟着上次拆模块被复制了过来。已摘除。
+**为此新增了一条窄口径断言**（`scripts/check-unused-deps.sh`，绑 `verify`）：pom 里声明了、
+本模块 **main+test 一处都没用到**的外部依赖报红。
+
+#### 口径（刻意收窄，宁少报不多报）
+
+| 查什么 | 不查什么 | 为什么 |
+|---|---|---|
+| 外部依赖（非 `jujin-agent-*`） | 内部模块 | 内部归 `check-deps.sh`，两边重复没意义 |
+| **main 与 test 合起来**都用不到 | 只在 main 里用不到 | 只在测试里用的库（h2 驱动、junit）是正当依赖 |
+| 剔除注释与字符串后的**代码引用** | 注释/字面量里提到的库名 | 注释不是依赖 |
+| 包前缀（全限定名也算） | 只看 `import` 行 | `data` 用的正是 `com.jujin.freeway.db.PoolConfig.defaults(...)`，只认 import 会**误杀** |
+
+反向验证过两条分支：塞未登记依赖 → 报"未登记"；塞登记了但没用的（jsoup）→ 报"声明了却不用"。
+首次运行立刻抓出两处陈年残留：`data-storage` 声明了 `pinyin4j` 与 `caffeine`
+（两者都是 `data` 在用），跟着上次拆模块被复制了过来 —— 已摘除。
+
+#### 白名单怎么维护（`scripts/deps-packages.txt`）
+
+格式一行一个：`<artifactId> <包前缀[,前缀]>`，或 `<artifactId> runtime`。
+
+**加一个新第三方依赖时**：
+
+1. pom 里声明（版本走根 `dependencyManagement` 就只写 groupId/artifactId）；
+2. 往表里补一行包前缀。不确定就**先跑一次脚本** —— 报"未登记"说明缺这一行，
+   报"声明了却不用"说明前缀写错了；
+3. 若这个库**源码里永远不会有 import**（SPI、JDBC 驱动、反射/服务加载器按名字找类），
+   写 `runtime`。写成包前缀一定会误报，因为它压根不进源码。
+
+**报红时的三种处置**（先判断，别急着删依赖）：
+
+| 报什么 | 含义 | 处置 |
+|---|---|---|
+| `声明了 'X'，但本模块一处都没用到` | 真残留（拆模块、换库的遗迹） | 从 pom 删；确属运行期发现就改标 `runtime` |
+| `外部依赖 'X' 未登记` | 新依赖没进表 | 补一行前缀 |
+| 代码里明明在用却红 | 用法绕过了 import（反射按字符串取类名、SPI 声明在 `META-INF/services`） | 标 `runtime`，并在 pom 该依赖上写一行注释说明为什么 |
+
+`sqlite-jdbc` / `h2` 就是 `runtime` 类的样本：驱动由 `DriverManager` 按 URL 前缀
+（`jdbc:sqlite:` / `jdbc:h2:`）加载，源码里一处 import 都没有，删了要到**运行期**
+才炸 `No suitable driver` —— 这也正是这条断言不能只数 import 的原因。
 
 **依赖残留（2026-11-10 清掉）**：`h2` 曾在根 `dependencyManagement`、`data-storage`、`data`
 三处声明，但三个模块的**主源码一处 `org.h2` 都没有** —— 退役后没跟着摘掉。
@@ -1771,12 +1802,6 @@ test 作用域）、5 个 pom、4 个守卫脚本、`bin/backend.sh`、5 个文�
 > 报 `NoSuchFileException`（说刚编好的 `.class` 不存在），同一条命令重跑就绿；
 > 单模块 `-pl ... -am` 编译不复现。遇到这类先原样重跑一次再排查，别急着改代码 ——
 > 对着一个 flaky 的编译状态改源码，是最容易改坏东西的路径。
-
-**顺带修的真缺陷**：`DiagnosisStoreV2` 的 `V2` 是死版本号 —— V1 早已删除，
-类注释里还写着 "Replaces the single-file DiagnosisStore (V1)"。这违反 `STORAGE.md`
-自己定的「单数、小写、无版本号」，已改回 `DiagnosisStore`（12 个文件 / 54 处，纯内部改动；
-存储格式版本本来就由 `StoreFormat` 独立记录）。历史文档（CHANGELOG、带日期的审计报告）保持原样，
-那是当时的记录，改了等于篡改。
 
 **顺带修掉的两个问题**：
 

@@ -60,6 +60,15 @@ LLM 配置（诊断必需）：`LLM_API_KEY`（或 `DEEPSEEK_API_KEY`）+ `LLM_B
 
 - `AGENTS.md` — 项目工作指南（架构总览、API 端点速查、数据层、诊断引擎、IoC 约定）
 - `STORAGE.md` — 存储布局：三个根、五个公开库、私有根目录树
+- `scripts/*.sh` — 五道架构断言，全部绑在 `mvn verify`：退场符号与模块依赖方向（`check-retired`）、
+  pom 声明 ↔ 实际引用（`check-deps`）、包级互相 import（`check-cycles`）、
+  quant 包依赖 DAG + 端口化债务棘轮（`check-packages`）、
+  **外部依赖声明了却不用**（`check-unused-deps`）
+- `scripts/deps-packages.txt` — 上一条的白名单：`<artifactId> <包前缀>`，或 `runtime`。
+  `check-unused-deps` 的口径是**外部依赖在 main+test 里一处代码引用都没有就报红**
+  （剔除注释与字符串；全限定名也算用到；未登记的依赖同样报红）。加新依赖时补一行前缀；
+  靠 SPI / JDBC 驱动 / 反射按名字找类的库写 `runtime`（源码里永远没有 import，
+  写成前缀必误报）。报红时的三种处置见 `docs/refactor-state.md` 的「白名单怎么维护」
 - `docs/refactor-state.md` — 当前架构状态与决策记录（9 模块基线、已清掉的包级环与债务、待办）
 - `docs/configuration.md` — 配置参考（LLM / 诊断 / HTTP / 日志 / CLI）；⚠️ §4.2 的数据库段仍是 H2 时代的旧文，存储配置以 `STORAGE.md` 为准
 - `docs/architecture-review.md` — 2026-11 架构重构方案（历史：9→5 模块、统一 HTTP 层、H2 两库 —— 此后模块数又回到 9，现状见 `refactor-state.md`）
