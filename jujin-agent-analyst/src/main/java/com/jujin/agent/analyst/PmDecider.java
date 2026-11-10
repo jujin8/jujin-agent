@@ -83,12 +83,14 @@ public final class PmDecider {
             activeStyle = InvestStyleProfile.of(styleId);
         }
 
-        String pmInput = input.styleCtx() + "\n\n"
-            + input.buildDecisionInput(memory, debateRounds, riskRounds, debateCompress, activeStyle);
+        // 提示词装配在 render 层（PmInput 只是 FlowContext 的纯数据视图）
+        var prompt = com.jujin.agent.analyst.render.PmPrompt.build(
+            ctx, input, memory, debateRounds, riskRounds, debateCompress, activeStyle);
+        String pmInput = input.styleCtx() + "\n\n" + prompt.text();
         LOG.info("PM input context: {} chars, ~{} tokens (style={})",
             pmInput.length(), TokenCounter.estimate(pmInput), activeStyle.id());
         // 分段计量：直接回答"PM 输入被谁撑大的"，避免凭感觉瘦身
-        var sizes = input.sectionSizes().entrySet().stream()
+        var sizes = prompt.sections().entrySet().stream()
             .sorted((a, b) -> Integer.compare(b.getValue(), a.getValue()))
             .map(e -> e.getKey() + "=" + e.getValue())
             .reduce((a, b) -> a + ", " + b).orElse("-");

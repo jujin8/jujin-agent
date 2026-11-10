@@ -22,7 +22,7 @@ import com.jujin.agent.data.adapter.FuyaoDataAdapter;
 import com.jujin.agent.data.adapter.GubaSentimentAdapter;
 import com.jujin.agent.data.adapter.InfowayFundamentalsAdapter;
 import com.jujin.agent.data.adapter.InfowayMarketSentimentAdapter;
-import com.jujin.agent.data.adapter.MarginAdapter;
+import com.jujin.agent.data.collect.MarginAdapter;
 import com.jujin.agent.data.adapter.MootdxKLineAdapter;
 import com.jujin.agent.data.adapter.SignalDataAdapter;
 import com.jujin.agent.data.adapter.SinaKLineAdapter;

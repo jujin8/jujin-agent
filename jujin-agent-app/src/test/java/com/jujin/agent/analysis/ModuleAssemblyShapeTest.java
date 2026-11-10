@@ -32,7 +32,7 @@ import com.jujin.agent.data.adapter.FuyaoDataAdapter;
 import com.jujin.agent.data.adapter.GubaSentimentAdapter;
 import com.jujin.agent.data.adapter.InfowayFundamentalsAdapter;
 import com.jujin.agent.data.adapter.InfowayMarketSentimentAdapter;
-import com.jujin.agent.data.adapter.MarginAdapter;
+import com.jujin.agent.data.collect.MarginAdapter;
 import com.jujin.agent.data.adapter.MootdxKLineAdapter;
 import com.jujin.agent.data.adapter.SignalDataAdapter;
 import com.jujin.agent.data.adapter.SinaKLineAdapter;
@@ -182,7 +182,7 @@ class ModuleAssemblyShapeTest {
                 com.jujin.agent.data.AccountStore.class,
                 com.jujin.agent.data.DataFeed.class,
                 com.jujin.agent.harness.session.SessionHub.class,
-                com.jujin.agent.harness.agent.AgentTurn.class,
+                com.jujin.agent.harness.loop.AgentTurn.class,
                 com.jujin.agent.harness.ability.AbilityCatalog.class,
                 com.jujin.agent.scheduler.ScheduleManager.class,
                 HealthCheck.class)) {

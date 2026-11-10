@@ -9,7 +9,7 @@
 
 | 项 | 值 |
 |---|---|
-| 模块数 | 8（`runtime / data / quant / analyst / abilities / harness / app / cli`） |
+| 模块数 | 9（`runtime / data-storage / data / quant / analyst / abilities / harness / app / cli`） |
 | 测试 | **1271 个，`mvn -o -DskipFrontend=true verify` BUILD SUCCESS**（四道构建护栏 + 上下文压缩离线评测 + 启动守卫） |
 | 架构断言 | `scripts/check-retired.sh`（退场符号 + 模块依赖方向）、`scripts/check-deps.sh`（pom 声明 ↔ 实际引用）、`scripts/check-packages.sh`（quant 包依赖 DAG）——都绑在 `verify` |
 | 成品 jar | `jujin-agent-app/target/jujin-agent.jar` 19.1 MB；TUI `jujin-agent-cli-0.1.12.jar` 1.7 MB |
@@ -1560,3 +1560,31 @@ Java 类路径下没问题（最终 shade 成一个 jar），但代价是"按包
 `jujin-agent-app` 加了 `package-info.java`：把 `web`（传输）/ `app`（装配）/ `analysis`（跨域接线）/
 `scheduler`（能力端口的定时实现）四件事分别回答什么问题、各自不该放什么写清楚，并说明
 "web 不拆模块""scheduler 不上移"的理由 —— 组合根本来就该看见所有模块。
+
+### 包级依赖体检（2026-11-10 收尾）
+
+三项模块划分落地后，对**全部 64 个包 / 256 条跨包依赖**做了一次环检测（含通配 import）。
+
+**先说结论：没有模块级环**（Maven 本身也不允许）。包级环分两类：
+
+- **父子环**（`data` ↔ `data.db`、`analyst` ↔ `analyst.store` 等 19 对）：根包与子包互引。
+  这是"根包里还留着 DAG 引擎与分析器基类"的正常形态，不构成设计问题 ——
+  `quant` 当年把根包清空后才消除同类现象，`analyst`/`data` 的根包仍是工作区。
+- **同层环**（真正要清的）：初次扫出 3 个，本轮清掉 2 个：
+
+| 环 | 成因 | 处理 |
+|---|---|---|
+| `harness.agent` ↔ `harness.loop` | `harness.agent` 只有 `AgentTurn` 一个类，而它被 `TurnFactory` 用、又用 `TurnRunner`（单向拆不干净） | 合并：`AgentTurn` + 其两个测试并入 `harness.loop`，`harness.agent` 包消失 |
+| `data.adapter` ↔ `data.collect` | `MarginAdapter` 要写 `MarginCache`（collect），而 `DataBackfillService`（collect）要用 `DbKLineAdapter`（adapter） | `MarginAdapter` 并入 `data.collect`（它本就是"采集并落缓存"的一类） |
+| `analyst.analyst` ↔ `analyst.contract` | `contract.PmInput` 里装着提示词装配（调用 `assumption`/`catalyst` 提取器） | **已修**：装配搬到 `analyst.render.PmPrompt`，`PmInput` 退回纯数据视图 |
+
+**结论：同层包环 0 个。** 父子环（根包 ↔ 子包）保留，那是"根包里还有引擎/基类"的正常形态，
+`quant` 清空根包后才消失同类现象，`analyst`/`data` 的根包仍是工作区。
+
+**PmPrompt 这一刀的要点**：`PmInput` 原本是"core:pm 能读哪些 KEY"的数据契约，却顺手做了提示词装配
+（拼行情、财务、记忆、辩论摘要、假设/催化），于是一半逻辑属于 contract、一半属于 render。
+搬出去之后 `render → contract`、`render → analyst.analyst`、`analyst.analyst → contract` 全部单向；
+装配规则一行没改（分段计量、记忆去重、顺序都原样），只是换了家。
+
+> 体检脚本口径：扫描 `src/main` 的 `package` 与 `import com.jujin.agent.*`（含 `.*` 通配），
+> 以"同层（非父子）互引"判定环。父子环不计入 —— 那会把每个有子包的项目都判红。

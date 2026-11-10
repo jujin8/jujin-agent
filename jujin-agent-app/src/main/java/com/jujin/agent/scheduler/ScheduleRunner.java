@@ -2,7 +2,7 @@ package com.jujin.agent.scheduler;
 
 import com.jujin.agent.data.AccountStore;
 import com.jujin.agent.data.db.ScheduleStore;
-import com.jujin.agent.harness.agent.AgentTurn;
+import com.jujin.agent.harness.loop.AgentTurn;
 import com.jujin.agent.harness.loop.TurnRunner;
 import com.jujin.agent.data.AccountContext;
 import com.jujin.freeway.ioc.annotation.Inject;

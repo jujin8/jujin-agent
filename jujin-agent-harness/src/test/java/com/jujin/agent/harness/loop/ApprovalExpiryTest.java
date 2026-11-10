@@ -3,7 +3,7 @@ package com.jujin.agent.harness.loop;
 import com.jujin.agent.data.AccountContext;
 import com.jujin.agent.data.session.SessionStore;
 import com.jujin.agent.harness.ability.AbilityCatalog;
-import com.jujin.agent.harness.agent.AgentTurn;
+import com.jujin.agent.harness.loop.AgentTurn;
 import com.jujin.agent.harness.approval.ApprovalGrants;
 import com.jujin.agent.harness.session.SessionHub;
 import org.junit.jupiter.api.Test;
