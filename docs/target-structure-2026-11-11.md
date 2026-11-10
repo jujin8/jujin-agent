@@ -8,13 +8,13 @@
 
 | 模块 | 一句话职责 | 依赖 |
 |---|---|---|
-| `kernel` | 循环、模型端口、intent、预算、取消。**零内部依赖** | — |
-| `effects` | 工具契约 + 效果分类（READ/NETWORK/WRITE）+ 审批 + 审计 | kernel |
-| `tools` | 具体能力，**薄**：只声明"我要什么效果"，长活返回 run 句柄 | kernel, effects, world, memory |
-| `runs` | 长任务原语：提交 → 进度 → 结果 → 取消 | kernel |
-| `flow` | DAG 解释器：读图定义、跑节点、断点重放 | kernel, effects |
+| `runtime` | 循环、模型端口、intent、预算、取消。**零内部依赖** | — |
+| `effects` | 工具契约 + 效果分类（READ/NETWORK/WRITE）+ 审批 + 审计 | runtime |
+| `tools` | 具体能力，**薄**：只声明"我要什么效果"，长活返回 run 句柄 | runtime, effects, world, memory |
+| `runs` | 长任务原语：提交 → 进度 → 结果 → 取消 | runtime |
+| `flow` | DAG 解释器：读图定义、跑节点、断点重放 | runtime, effects |
 | `nodes` | 节点库：分析师 / 辩论 / PM。不认识调度 | effects, world, prompts |
-| `prompts` | 提示词装配与预算（按用途分：决策 / 侦察 / 复盘） | kernel |
+| `prompts` | 提示词装配与预算（按用途分：决策 / 侦察 / 复盘） | runtime |
 | `memory` | 记忆作用域阶梯：turn → session → account → public | storage |
 | `market` `content` `indicators` | 外部世界访问，**只读**、无副作用 | storage |
 | `judgment` | 决策 → 结果 → 校准 → 经验 | storage, memory |
@@ -27,6 +27,19 @@
 2. **`world` 侧只读**：`market`/`content`/`indicators` 不得有副作用，写只能经 `storage`/`memory`。
 3. **一轮里只有一处非确定**：`prompts` 是唯一装配 prompt 的地方。
 4. **`judgment` 是一条闭环**：写入、回填、校准、沉淀共享一个变更理由。
+
+### 命名：`runtime` 不叫 `kernel`
+
+沿用现有模块名 `jujin-agent-runtime` ↔ `com.jujin.agent.runtime`。三条理由：
+
+1. **它在目标结构里仍然准确** —— 循环、模型端口、预算、取消都是"执行期原语"。`kernel` 是 OS 隐喻，
+   暗示"被上层调用的内核"；我们是 agent 的执行外壳，`runtime` 更贴。
+2. **`kernel` 并不更小** —— S2 抽走工具契约与审批后，`runtime` 会自动瘦身成"循环 + 模型 + 事件 + 上下文"，
+   那时它比现在更像 runtime，而不是更不像。
+3. **改名的成本有前车之鉴** —— `analyst → assess`（144 文件）、`data → market`（131 文件）
+   各花了一轮。这次不带来任何结构调整，属于纯收益为零的搬动。
+
+> 这条选择不影响任何依赖方向或断言。
 
 ---
 
@@ -53,6 +66,63 @@
 - 反向验证：把一处调用改回同步 → 断言红
 
 **痛点**：`DiagnosisCheckpoint` 的断点恢复要与 run 生命周期对齐；unattended 场景下 run 失败必须留下可查结果。
+
+#### S1 可执行清单（垂直切片：只让 `depth=full` 走 run）
+
+**切片原则**：只改一条路径，其余不动；失败时把 `deep_diagnosis` 的 full 分支切回同步即可回滚。
+
+##### 0. 落点与复用（先定，不写码）
+
+- 端口放 `runtime` 的新包 `runtime.run`（runtime 零依赖，所以**端口在 runtime、实现在 storage**）
+- 持久化放私有根 `runtime/runs/<runId>.json`（`StoragePaths` 已有 `runtime/` 瞬态区）
+- **照抄而不是新造**：`quant.backtest.BacktestJobService` 已经是 `submit → Accepted(runId) | Rejected(status,msg)`
+  + `status(runId)` 的形状；进度登记复用 `app.scheduler.TaskProgress`（`begin/enter/end/snapshot`）。
+  本切片**不抽公共作业基类**（等第二个消费者出现，符合既有判据）
+
+##### 1. run 的契约（`runtime`）
+
+- `RunStatus`：`PENDING / RUNNING / SUCCEEDED / FAILED / CANCELLED`
+- `RunHandle`：`runId / kind / status / startedAt / finishedAt / summary / error`
+- `RunStore` 端口：`create(kind, accountId, meta) → runId`、`markRunning(id)`、`finish(id, status, summary, error)`、
+  `get(id)`、`progress(id)`
+- 断言（沿用已有的"零内部依赖"检查，无需新增）
+
+##### 2. 持久化实现（`storage`）
+
+- `FileRunStore`：一次原子写整份 run 文件（`AtomicFile`）
+- **进程重启语义**：启动时把残留的 `RUNNING` 改写成 `FAILED(interrupted)` —— 不假装它还在跑
+- 验收单测：写入 → 重开 → 状态为 `FAILED(interrupted)`（模拟崩溃）
+
+##### 3. `DiagnosisRunService`（`abilities/diagnosis`）
+
+- `submit(accountId, code, market, style, depth=full) → runId`：**立即返回**，实际执行在虚拟线程
+- 执行体内：`graph.full(...)` + `TaskProgress` 记步 + 完成后 `finish(SUCCEEDED, 摘要)`；异常 → `FAILED(原因)`
+- 验收：提交耗时 < 100ms；状态机 `PENDING → RUNNING → SUCCEEDED`；异常路径 `FAILED` 且 `error` 非空
+
+##### 4. 工具面（`abilities/diagnosis`）
+
+- `deep_diagnosis`：`depth=full` 分支改为「提交 → 返回 runId + 怎么看结果」；`depth=light` **保持同步不变**
+- 新增工具 `run_status(runId)`：状态 / 耗时 / 摘要；**四种终态措辞必须可区分**
+  （成功 / 失败 / 被中断 / 仍在跑）——"还在跑"和"跑失败了"混成一句是这轮要避免的假信息
+- **取消不做**（记入 S1b）：取消要穿透 DAG 线程池，先确认 run 形态被接受
+
+##### 5. 新断言（先反向验证再启用）
+
+| 断言 | 内容 | 反向验证 |
+|---|---|---|
+| a | `graph.full(` 只允许出现在 `DiagnosisRunService`；`DiagnosisAbility` 不得直接调 | 把调用改回工具内同步 → 红 |
+| b | `abilities` 主源码不得裸建线程/池（`new Thread(`、`Executors.`）—— 执行必须经 runs | 塞一行 `Executors.newSingleThreadExecutor()` → 红 |
+
+##### 6. 验收（可测口径）
+
+1. 单测：提交不等完成；状态机；失败落盘；重启后 `interrupted`
+2. 集成：`ContainerWiringTest` 里提交一个 stub run 并轮询到 `SUCCEEDED`
+3. `mvn -o clean verify`（含前端）BUILD SUCCESS，测试数 ≥ 1303
+4. CI 绿；`refactor-state.md` 记一条（做了什么 / 为什么先做这个 / 可测变化）
+
+##### 7. 本切片明确不做
+
+取消、多只并行、SSE 事件改形状、`effects` 抽取、`memory` 门面 —— 它们各自等到能独立验证时再做。
 
 ### S2 · `effects` 抽出
 
