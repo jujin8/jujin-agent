@@ -1,11 +1,11 @@
 package com.jujin.agent.abilities.market;
 
 import com.jujin.agent.data.AccountContext;
-import com.jujin.agent.data.NewsClient;
+import com.jujin.agent.data.client.NewsClient;
 import com.jujin.agent.data.StockIdentity;
-import com.jujin.agent.data.StockInfoIndex;
-import com.jujin.agent.data.TencentQuoteClient;
-import com.jujin.agent.data.WatchlistStore;
+import com.jujin.agent.data.index.StockInfoIndex;
+import com.jujin.agent.data.client.TencentQuoteClient;
+import com.jujin.agent.data.account.WatchlistStore;
 import com.jujin.agent.runtime.ToolRegistry;
 import com.jujin.agent.runtime.Tool;
 import com.jujin.freeway.ioc.annotation.Inject;

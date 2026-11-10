@@ -7,7 +7,7 @@ import com.jujin.agent.data.collect.MarginCache;
 
 import com.jujin.agent.data.DataUtils;
 import com.jujin.agent.data.StoragePaths;
-import com.jujin.agent.data.ValuationClient;
+import com.jujin.agent.data.client.ValuationClient;
 import com.jujin.freeway.commons.json.JsonObject;
 import com.jujin.freeway.commons.json.JsonUtils;
 import com.jujin.freeway.ioc.annotation.Inject;

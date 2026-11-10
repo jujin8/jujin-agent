@@ -15,15 +15,15 @@ import static com.jujin.agent.web.ApiSupport.intParam;
 import static com.jujin.agent.web.ApiSupport.notFound;
 import static com.jujin.agent.web.ApiSupport.pathVar;
 import static com.jujin.agent.web.ApiSupport.queryParam;
-import com.jujin.agent.data.GlobalQuote;
-import com.jujin.agent.data.HkKLineClient;
-import com.jujin.agent.data.HkQuoteClient;
+import com.jujin.agent.data.client.GlobalQuote;
+import com.jujin.agent.data.client.HkKLineClient;
+import com.jujin.agent.data.client.HkQuoteClient;
 import com.jujin.agent.data.KLineBar;
 import com.jujin.agent.data.Market;
-import com.jujin.agent.data.QuoteService;
-import com.jujin.agent.data.UsKLineClient;
-import com.jujin.agent.data.UsQuoteClient;
-import com.jujin.agent.data.WatchlistStore;
+import com.jujin.agent.data.service.QuoteService;
+import com.jujin.agent.data.client.UsKLineClient;
+import com.jujin.agent.data.client.UsQuoteClient;
+import com.jujin.agent.data.account.WatchlistStore;
 
 /**
  * 行情查询域 HTTP handlers — 行情/K线/指标/watchlist。

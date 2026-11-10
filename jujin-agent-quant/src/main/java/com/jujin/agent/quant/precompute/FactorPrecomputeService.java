@@ -2,8 +2,8 @@ package com.jujin.agent.quant.precompute;
 
 import com.jujin.agent.data.KLineBar;
 import com.jujin.agent.data.Market;
-import com.jujin.agent.data.SectorRSService;
-import com.jujin.agent.data.StockInfoIndex;
+import com.jujin.agent.data.service.SectorRSService;
+import com.jujin.agent.data.index.StockInfoIndex;
 import com.jujin.agent.data.TradingCalendar;
 import com.jujin.agent.data.port.MarketContextRow;
 import com.jujin.agent.quant.contract.UniverseFilter;

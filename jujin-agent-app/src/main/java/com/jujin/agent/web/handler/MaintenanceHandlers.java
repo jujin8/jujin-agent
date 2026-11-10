@@ -31,10 +31,10 @@ public final class MaintenanceHandlers {
      */
     public static final class LedgerImportRun implements RouteHandler {
         private final com.jujin.agent.abilities.support.ledger.LedgerImport importer;
-        private final com.jujin.agent.data.AccountStore accounts;
+        private final com.jujin.agent.data.account.AccountStore accounts;
         public LedgerImportRun(
                 @Inject com.jujin.agent.abilities.support.ledger.LedgerImport importer,
-                @Inject com.jujin.agent.data.AccountStore accounts) {
+                @Inject com.jujin.agent.data.account.AccountStore accounts) {
             this.importer = importer;
             this.accounts = accounts;
         }
@@ -57,11 +57,11 @@ public final class MaintenanceHandlers {
      */
     public static final class LedgerBackfillRun implements RouteHandler {
         private final LedgerBackfill backfill;
-        private final com.jujin.agent.data.AccountStore accounts;
+        private final com.jujin.agent.data.account.AccountStore accounts;
 
         @Inject
         public LedgerBackfillRun(LedgerBackfill backfill,
-                                 com.jujin.agent.data.AccountStore accounts) {
+                                 com.jujin.agent.data.account.AccountStore accounts) {
             this.backfill = backfill;
             this.accounts = accounts;
         }

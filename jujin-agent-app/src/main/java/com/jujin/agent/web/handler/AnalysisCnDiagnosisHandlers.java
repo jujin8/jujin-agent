@@ -143,12 +143,12 @@ public final class AnalysisCnDiagnosisHandlers {
         private final DiagnosisStoreV2 store;
         private final DiagnosisFreshness freshness;
         private final FinDataStore finDataStore;
-        private final com.jujin.agent.data.AccountStore accounts;
+        private final com.jujin.agent.data.account.AccountStore accounts;
         public Diagnose(@Inject DiagnosisEngine graph, @Inject GraphSetup graphSetup,
                         @Inject DiagnosisStoreV2 store,
                         @Inject DiagnosisFreshness freshness,
                         @Inject FinDataStore finDataStore,
-                        @Inject com.jujin.agent.data.AccountStore accounts) {
+                        @Inject com.jujin.agent.data.account.AccountStore accounts) {
             this.graph = graph; this.graphSetup = graphSetup; this.store = store;
             this.freshness = freshness;
             this.finDataStore = finDataStore;
@@ -194,11 +194,11 @@ public final class AnalysisCnDiagnosisHandlers {
         private final GraphSetup graphSetup;
         private final DiagnosisStoreV2 store;
         private final DiagnosisFreshness freshness;
-        private final com.jujin.agent.data.AccountStore accounts;
+        private final com.jujin.agent.data.account.AccountStore accounts;
         public DiagnoseStream(@Inject DiagnosisEngine graph, @Inject GraphSetup graphSetup,
                               @Inject DiagnosisStoreV2 store,
                               @Inject DiagnosisFreshness freshness,
-                              @Inject com.jujin.agent.data.AccountStore accounts) {
+                              @Inject com.jujin.agent.data.account.AccountStore accounts) {
             this.graph = graph; this.graphSetup = graphSetup; this.store = store;
             this.freshness = freshness;
             this.accounts = accounts;

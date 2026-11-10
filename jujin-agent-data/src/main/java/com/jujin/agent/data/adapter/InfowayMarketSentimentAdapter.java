@@ -1,6 +1,6 @@
 package com.jujin.agent.data.adapter;
 
-import com.jujin.agent.data.InfowayClient;
+import com.jujin.agent.data.client.InfowayClient;
 import com.jujin.agent.data.Market;
 import com.jujin.agent.data.model.DataCategory;
 import com.jujin.agent.data.model.DataItem;

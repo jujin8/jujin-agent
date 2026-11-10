@@ -49,7 +49,7 @@ public final class PortfolioService {
         BacktestConfig.DEFAULT_MIN_COMMISSION, BacktestConfig.DEFAULT_TRANSFER_FEE);
 
     private final Path baseDir;
-    private final com.jujin.agent.data.AccountStore accounts;
+    private final com.jujin.agent.data.account.AccountStore accounts;
     /** 当前已加载的账户 id；与 {@code accounts.current()} 不一致时按需重载（账户切换即换数据域）。 */
     private String loadedAccountId;
     private final List<Trade> trades = new ArrayList<>();
@@ -65,13 +65,13 @@ public final class PortfolioService {
     public record PortfolioState(BigDecimal cash, List<Trade> trades, List<Holding> holdings,
                                   BigDecimal totalValue, BigDecimal pnl, double pnlPct) {}
 
-    /** 无容器场景（CLI 工具/单测）便捷构造：内部自建 {@link com.jujin.agent.data.AccountStore}。 */
+    /** 无容器场景（CLI 工具/单测）便捷构造：内部自建 {@link com.jujin.agent.data.account.AccountStore}。 */
     public PortfolioService(Path baseDir) {
-        this(baseDir, new com.jujin.agent.data.AccountStore(baseDir));
+        this(baseDir, new com.jujin.agent.data.account.AccountStore(baseDir));
     }
 
     public PortfolioService(@Inject("homeDir") Path baseDir,
-                            @Inject com.jujin.agent.data.AccountStore accounts) {
+                            @Inject com.jujin.agent.data.account.AccountStore accounts) {
         this.baseDir = baseDir;
         this.accounts = accounts;
         migrateLegacyLayout();

@@ -2,7 +2,7 @@ package com.jujin.agent.harness.ability;
 
 import com.jujin.agent.data.AccountContext;
 import com.jujin.agent.data.Market;
-import com.jujin.agent.data.WatchlistStore;
+import com.jujin.agent.data.account.WatchlistStore;
 import com.jujin.agent.data.web.DocSearchStore;
 import com.jujin.agent.data.web.DocumentStore;
 import com.jujin.agent.data.web.InboxStore;

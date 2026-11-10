@@ -12,7 +12,7 @@ import com.jujin.agent.data.db.FinDataStore;
 
 
 import com.jujin.agent.data.Market;
-import com.jujin.agent.data.StockInfoIndex;
+import com.jujin.agent.data.index.StockInfoIndex;
 import com.jujin.agent.data.StoragePaths;
 import com.jujin.freeway.ioc.annotation.Inject;
 import org.slf4j.Logger;

@@ -1,7 +1,7 @@
 package com.jujin.agent.data.adapter;
 
-import com.jujin.agent.data.DabanClient;
-import com.jujin.agent.data.HotStocksClient;
+import com.jujin.agent.data.client.DabanClient;
+import com.jujin.agent.data.client.HotStocksClient;
 import com.jujin.agent.data.Market;
 import com.jujin.agent.data.db.LimitUpCache;
 import com.jujin.agent.data.model.DataCategory;

@@ -1,10 +1,10 @@
 package com.jujin.agent.scheduler;
 
-import com.jujin.agent.data.NotifyEvent;
-import com.jujin.agent.data.AlertService;
+import com.jujin.agent.data.event.NotifyEvent;
+import com.jujin.agent.data.account.AlertService;
 import com.jujin.agent.data.StoragePaths;
-import com.jujin.agent.data.TencentQuoteClient;
-import com.jujin.agent.data.WebhookClient;
+import com.jujin.agent.data.client.TencentQuoteClient;
+import com.jujin.agent.data.client.WebhookClient;
 import com.jujin.agent.data.collect.DataCollector;
 import com.jujin.agent.data.collect.SectorCollector;
 import com.jujin.freeway.ioc.Container;
@@ -76,12 +76,12 @@ public final class ScheduledTasks {
         // ── 融资融券（日频，盘后更新）— 北向停披后资金面少数仍有信息量的维度 ──
         // 增量采集：上游一次返回近 60 日，本地已有最新日期的股票只补新行。
         step("collect", "margin", () -> {
-            int n = c.get(com.jujin.agent.data.MarginCollector.class).collectAllIfStale();
+            int n = c.get(com.jujin.agent.data.collect.MarginCollector.class).collectAllIfStale();
             LOG.info("[collect] margin rows: {}", n);
         });
         // ── 估值历史（日频 PE/PB）— 分位因子的数据前提，越早开始积越有历史 ──
         step("collect", "valuation", () -> {
-            int n = c.get(com.jujin.agent.data.ValuationCollector.class).collectAllIfStale();
+            int n = c.get(com.jujin.agent.data.collect.ValuationCollector.class).collectAllIfStale();
             LOG.info("[collect] valuation rows: {}", n);
         });
         step("collect", "alerts check", () -> {
@@ -114,7 +114,7 @@ public final class ScheduledTasks {
             // **按账户分别回填**：账本是账户私有数据（各自的库），
             // 跨账户聚合会把"别人的准确率"算进你的统计。
             var backfill = c.get(com.jujin.agent.abilities.support.ledger.LedgerBackfill.class);
-            for (var account : c.get(com.jujin.agent.data.AccountStore.class).list()) {
+            for (var account : c.get(com.jujin.agent.data.account.AccountStore.class).list()) {
                 var summary = backfill.run(account.accountId(), java.time.LocalDate.now());
                 if (summary.filled() + summary.skippedNoData() > 0) {
                     LOG.info("[collect] ledger backfill({}): filled={} noData={} notMature={}",
@@ -139,7 +139,7 @@ public final class ScheduledTasks {
         // 一致预期按周补采（7 天 stale）— 盈利预测随研报发布调整，周级节奏；
         // 采集日序列连续后，"预期修正"类时序因子才有数据可用。
         step("weekly-collect", "consensus", () -> {
-            int n = c.get(com.jujin.agent.data.ConsensusCollector.class).collectStale(7);
+            int n = c.get(com.jujin.agent.data.collect.ConsensusCollector.class).collectStale(7);
             LOG.info("[weekly-collect] consensus collected: {} stocks", n);
         });
         step("weekly-collect", "precompute", () -> {

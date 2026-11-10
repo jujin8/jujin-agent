@@ -3,19 +3,19 @@ package com.jujin.agent.data.collect;
 import com.jujin.agent.data.db.AdjustmentDriftDetector;
 import com.jujin.agent.data.db.KlineStore;
 
-import com.jujin.agent.data.DiagnosticContext;
-import com.jujin.agent.data.MetricEvent;
-import com.jujin.agent.data.NotifyEvent;
-import com.jujin.agent.data.DataFeed;
+import com.jujin.agent.data.event.DiagnosticContext;
+import com.jujin.agent.data.event.MetricEvent;
+import com.jujin.agent.data.event.NotifyEvent;
+import com.jujin.agent.data.service.DataFeed;
 import com.jujin.agent.data.StockIdentity;
-import com.jujin.agent.data.StockInfoIndex;
+import com.jujin.agent.data.index.StockInfoIndex;
 import com.jujin.agent.data.model.DataTopic;
 import com.jujin.freeway.ioc.event.EventBus;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import com.jujin.agent.data.Market;
-import com.jujin.agent.data.WatchlistStore;
+import com.jujin.agent.data.account.WatchlistStore;
 
 import java.io.IOException;
 import java.time.LocalDate;
@@ -26,7 +26,7 @@ import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
-import com.jujin.agent.data.TencentFqKLineClient;
+import com.jujin.agent.data.client.TencentFqKLineClient;
 import com.jujin.agent.data.model.KlinePeriod;
 
 /**
@@ -64,7 +64,7 @@ public final class DataCollector {
     private final WatchlistStore watchlistStore;
     private final StockInfoIndex stockInfoIndex;
     private final EventBus eventBus;
-    private final com.jujin.agent.data.TencentFqKLineClient fqClient;
+    private final com.jujin.agent.data.client.TencentFqKLineClient fqClient;
 
     /** 市场上下文指数（腾讯完整符号 → 本地存储代码）。 */
     private static final java.util.LinkedHashMap<String, String> INDEX_SYMBOLS = new java.util.LinkedHashMap<>();
@@ -81,7 +81,7 @@ public final class DataCollector {
     public DataCollector(DataFeed dataFeed, KlineStore repo,
                          WatchlistStore watchlistStore, StockInfoIndex stockInfoIndex,
                          EventBus eventBus,
-                         com.jujin.agent.data.TencentFqKLineClient fqClient) {
+                         com.jujin.agent.data.client.TencentFqKLineClient fqClient) {
         this.dataFeed = java.util.Objects.requireNonNull(dataFeed, "dataFeed");
         this.repo = java.util.Objects.requireNonNull(repo, "repo");
         this.watchlistStore = java.util.Objects.requireNonNull(watchlistStore, "watchlistStore");

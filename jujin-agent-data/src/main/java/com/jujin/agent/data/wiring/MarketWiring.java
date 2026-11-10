@@ -1,0 +1,175 @@
+package com.jujin.agent.data.wiring;
+
+import com.jujin.agent.data.derive.InfowayDataEnricher;
+
+import com.jujin.agent.data.client.WebhookClient;
+
+import com.jujin.agent.data.client.FuyaoClient;
+
+import com.jujin.agent.data.client.TencentFqKLineClient;
+
+import com.jujin.agent.data.client.InfowayClient;
+
+import com.jujin.agent.data.client.CninfoClient;
+
+import com.jujin.agent.data.service.FundamentalsRefreshService;
+
+import com.jujin.agent.data.service.SectorRSService;
+
+import com.jujin.agent.data.derive.SectorDerivedService;
+
+import com.jujin.agent.data.derive.SectorAccelerationService;
+
+import com.jujin.agent.data.client.SignalDataClient;
+
+import com.jujin.agent.data.client.HotStocksClient;
+
+import com.jujin.agent.data.client.DabanClient;
+
+import com.jujin.agent.data.collect.ValuationCollector;
+
+import com.jujin.agent.data.client.ValuationClient;
+
+import com.jujin.agent.data.derive.AdjFactorRebuildService;
+
+import com.jujin.agent.data.derive.AdjFactorValidator;
+
+import com.jujin.agent.data.client.SinaAdjFactorClient;
+
+import com.jujin.agent.data.collect.MarginCollector;
+
+import com.jujin.agent.data.client.MarginClient;
+
+import com.jujin.agent.data.collect.ConsensusCollector;
+
+import com.jujin.agent.data.client.CailianPressClient;
+
+import com.jujin.agent.data.client.FundFlowClient;
+
+import com.jujin.agent.data.client.NewsClient;
+
+import com.jujin.agent.data.client.TickFlowClient;
+
+import com.jujin.agent.data.client.BaiduKLineClient;
+
+import com.jujin.agent.data.client.HkKLineClient;
+
+import com.jujin.agent.data.client.UsKLineClient;
+
+import com.jujin.agent.data.client.HkQuoteClient;
+
+import com.jujin.agent.data.client.UsQuoteClient;
+
+import com.jujin.agent.data.service.QuoteService;
+
+import com.jujin.agent.data.client.FundamentalsClient;
+
+import com.jujin.agent.data.client.TencentQuoteClient;
+
+import com.jujin.agent.data.client.MootdxClient;
+
+import com.jujin.agent.data.derive.KLineAmountEnricher;
+
+import com.jujin.agent.data.client.KLineAmountSource;
+
+import com.jujin.agent.data.client.EastMoneyKLineAmountClient;
+
+import com.jujin.agent.data.client.EastMoneyDividendClient;
+
+import com.jujin.agent.data.client.EastMoneyRateLimiter;
+
+import com.jujin.agent.data.client.HttpGateway;
+
+import com.jujin.agent.data.client.DefaultHttpGateway;
+
+import com.jujin.agent.data.db.AnnouncementsCache;
+import com.jujin.agent.data.db.ConsensusCache;
+import com.jujin.agent.data.collect.DataBackfillService;
+import com.jujin.agent.data.collect.DataCollector;
+import com.jujin.agent.data.health.DataReadinessChecker;
+import com.jujin.agent.data.db.FundFlowCache;
+import com.jujin.agent.data.db.LimitUpCache;
+import com.jujin.agent.data.collect.MarginCache;
+import com.jujin.agent.data.db.NewsCache;
+import com.jujin.agent.data.db.PrecomputedFactorStore;
+import com.jujin.agent.data.db.SectorCache;
+import com.jujin.agent.data.collect.SectorCollector;
+import com.jujin.agent.data.collect.ValuationCache;
+import com.jujin.freeway.ioc.Binder;
+
+/**
+ * 行情侧客户端、采集/回填服务与各类缓存。
+ *
+ * <p>这一块全是"跟外部渠道打交道"的东西：统一 HTTP 传输、东财限流、
+ * 各源客户端（腾讯/mootdx/东财/新浪/百度/富途…）、采集与回填服务、
+ * 以及解析结果的本地缓存。它们都无状态或有自管持久化，直绑即可。
+ */
+final class MarketWiring {
+
+    void bind(Binder b) {
+        b.bind(HttpGateway.class).to(DefaultHttpGateway.class);   // 共享 HTTP 传输(单例、无状态)
+        b.bind(EastMoneyRateLimiter.class).to(EastMoneyRateLimiter.class); // 东财统一限流
+        b.bind(EastMoneyDividendClient.class).to(EastMoneyDividendClient.class);
+        b.bind(KLineAmountSource.class).to(EastMoneyKLineAmountClient.class);
+        b.bind(KLineAmountEnricher.class).to(KLineAmountEnricher.class);
+        b.bind(MootdxClient.class).to(MootdxClient.class);
+        b.bind(TencentQuoteClient.class).to(TencentQuoteClient.class);
+        b.bind(FundamentalsClient.class).to(FundamentalsClient.class);
+        b.bind(QuoteService.class).to(QuoteService.class);
+        b.bind(UsQuoteClient.class).to(UsQuoteClient.class);
+        b.bind(HkQuoteClient.class).to(HkQuoteClient.class);
+        b.bind(UsKLineClient.class).to(UsKLineClient.class);
+        b.bind(HkKLineClient.class).to(HkKLineClient.class);
+        b.bind(BaiduKLineClient.class).to(BaiduKLineClient.class);
+        b.bind(TickFlowClient.class).to(TickFlowClient.class);
+
+        b.bind(NewsClient.class).to(NewsClient.class);
+        b.bind(FundFlowClient.class).to(FundFlowClient.class);
+        b.bind(DataCollector.class).to(DataCollector.class);
+        b.bind(DataBackfillService.class).to(DataBackfillService.class);
+        b.bind(DataReadinessChecker.class).to(DataReadinessChecker.class);
+
+        // ── Cache/store bindings (shared singletons for adapters) ──
+        b.bind(NewsCache.class).to(NewsCache.class);
+        b.bind(com.jujin.agent.data.port.NewsPort.class).to(c -> c.get(NewsCache.class));
+
+        b.bind(FundFlowCache.class).to(FundFlowCache.class);
+        b.bind(SectorCache.class).to(SectorCache.class);
+        b.bind(com.jujin.agent.data.port.SectorPort.class).to(c -> c.get(SectorCache.class));
+        b.bind(AnnouncementsCache.class).to(AnnouncementsCache.class);
+        b.bind(com.jujin.agent.data.port.AnnouncementPort.class).to(c -> c.get(AnnouncementsCache.class));
+        b.bind(ConsensusCache.class).to(ConsensusCache.class);
+        b.bind(com.jujin.agent.data.port.ConsensusPort.class).to(c -> c.get(ConsensusCache.class));
+        b.bind(LimitUpCache.class).to(LimitUpCache.class);
+        b.bind(CailianPressClient.class).to(CailianPressClient.class);
+        b.bind(ConsensusCollector.class).to(ConsensusCollector.class);
+        b.bind(MarginCache.class).to(MarginCache.class);
+        b.bind(com.jujin.agent.data.port.MarginPort.class).to(c -> c.get(MarginCache.class));
+        b.bind(MarginClient.class).to(MarginClient.class);
+        b.bind(MarginCollector.class).to(MarginCollector.class);
+        b.bind(SinaAdjFactorClient.class).to(SinaAdjFactorClient.class);
+        b.bind(AdjFactorValidator.class).to(AdjFactorValidator.class);
+        b.bind(AdjFactorRebuildService.class).to(AdjFactorRebuildService.class);
+        b.bind(ValuationCache.class).to(ValuationCache.class);
+        b.bind(com.jujin.agent.data.port.ValuationPort.class).to(c -> c.get(ValuationCache.class));
+        b.bind(ValuationClient.class).to(ValuationClient.class);
+        b.bind(ValuationCollector.class).to(ValuationCollector.class);
+        b.bind(DabanClient.class).to(DabanClient.class);
+        b.bind(HotStocksClient.class).to(HotStocksClient.class);
+        b.bind(SignalDataClient.class).to(SignalDataClient.class);
+        b.bind(SectorCollector.class).to(SectorCollector.class);
+        b.bind(SectorAccelerationService.class).to(SectorAccelerationService.class);
+        b.bind(SectorDerivedService.class).to(SectorDerivedService.class);
+        b.bind(SectorRSService.class).to(SectorRSService.class);
+        b.bind(FundamentalsRefreshService.class).to(FundamentalsRefreshService.class);
+        b.bind(PrecomputedFactorStore.class).to(PrecomputedFactorStore.class);
+        b.bind(com.jujin.agent.data.port.FactorStorePort.class)
+            .to(c -> c.get(PrecomputedFactorStore.class));
+        b.bind(CninfoClient.class).to(CninfoClient.class);
+        b.bind(InfowayClient.class).to(InfowayClient.class);
+        b.bind(TencentFqKLineClient.class).to(TencentFqKLineClient.class);
+        b.bind(FuyaoClient.class).to(FuyaoClient.class);
+        b.bind(WebhookClient.class).to(WebhookClient.class);
+        b.bind(InfowayDataEnricher.class).to(InfowayDataEnricher.class);
+    }
+}

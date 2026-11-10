@@ -38,11 +38,11 @@ public final class SessionHandlers {
     public static final class Events implements RouteHandler {
         private final SessionStore store;
         private final SessionHub hub;
-        private final com.jujin.agent.data.AccountStore accounts;
+        private final com.jujin.agent.data.account.AccountStore accounts;
 
         @Inject
         public Events(SessionStore store, SessionHub hub,
-                      com.jujin.agent.data.AccountStore accounts) {
+                      com.jujin.agent.data.account.AccountStore accounts) {
             this.store = store;
             this.hub = hub;
             this.accounts = accounts;
@@ -112,11 +112,11 @@ public final class SessionHandlers {
      */
     public static final class ContinueQueue implements RouteHandler {
         private final com.jujin.agent.harness.loop.TurnFactory turns;
-        private final com.jujin.agent.data.AccountStore accounts;
+        private final com.jujin.agent.data.account.AccountStore accounts;
 
         @Inject
         public ContinueQueue(com.jujin.agent.harness.loop.TurnFactory turns,
-                             @Inject com.jujin.agent.data.AccountStore accounts) {
+                             @Inject com.jujin.agent.data.account.AccountStore accounts) {
             this.turns = turns;
             this.accounts = accounts;
         }
@@ -148,11 +148,11 @@ public final class SessionHandlers {
      */
     public static final class Steer implements RouteHandler {
         private final com.jujin.agent.harness.loop.TurnFactory turns;
-        private final com.jujin.agent.data.AccountStore accounts;
+        private final com.jujin.agent.data.account.AccountStore accounts;
 
         @Inject
         public Steer(com.jujin.agent.harness.loop.TurnFactory turns,
-                     com.jujin.agent.data.AccountStore accounts) {
+                     com.jujin.agent.data.account.AccountStore accounts) {
             this.turns = turns;
             this.accounts = accounts;
         }
@@ -254,7 +254,7 @@ public final class SessionHandlers {
 
 
         private final SessionStore store;
-        private final com.jujin.agent.data.AccountStore accounts;
+        private final com.jujin.agent.data.account.AccountStore accounts;
         /**
          * 排队状态就活在这个对象里（{@code TurnFactory} 的计数只是转发）。
          * 直接拿队列而不是拿 {@code TurnFactory}：列表页只读状态，不需要装配一轮对话的一堆依赖。
@@ -264,7 +264,7 @@ public final class SessionHandlers {
         private final long stallHintMs;
 
         @Inject
-        public ListSessions(SessionStore store, com.jujin.agent.data.AccountStore accounts,
+        public ListSessions(SessionStore store, com.jujin.agent.data.account.AccountStore accounts,
                             com.jujin.agent.harness.loop.TurnQueue queue,
                             @com.jujin.freeway.ioc.annotation.Symbol(
                                 "${agent.turn.stall-ms:300000}") long stallHintMs) {

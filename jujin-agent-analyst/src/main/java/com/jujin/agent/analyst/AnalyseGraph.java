@@ -12,12 +12,12 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.time.LocalDate;
-import com.jujin.agent.data.DiagnosticContext;
+import com.jujin.agent.data.event.DiagnosticContext;
 import com.jujin.agent.data.Market;
-import com.jujin.agent.data.MetricEvent;
-import com.jujin.agent.data.NotifyEvent;
-import com.jujin.agent.data.TickerNormalizer;
-import com.jujin.agent.data.TickerResolver;
+import com.jujin.agent.data.event.MetricEvent;
+import com.jujin.agent.data.event.NotifyEvent;
+import com.jujin.agent.data.client.TickerNormalizer;
+import com.jujin.agent.data.client.TickerResolver;
 
 /**
  * Multi-market stock diagnosis as a freeway-flow DAG.

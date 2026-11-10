@@ -3,7 +3,7 @@ package com.jujin.agent.analysis;
 import com.jujin.agent.analyst.TaskGraphDriver;
 import com.jujin.agent.analyst.GraphSetup;
 import com.jujin.agent.analyst.InvestStyleProfile;
-import com.jujin.agent.data.DataModule;
+import com.jujin.agent.data.wiring.DataModule;
 import com.jujin.agent.data.StoragePaths;
 import com.jujin.agent.web.LlmGateFilter;
 import com.jujin.freeway.db.DbModule;

@@ -13,9 +13,9 @@ import com.jujin.agent.analyst.store.DiagnosisMemory;
 import com.jujin.agent.analyst.llm.LlmClient;
 import com.jujin.agent.analyst.MarketLabels;
 
-import com.jujin.agent.data.FundFlowClient;
+import com.jujin.agent.data.client.FundFlowClient;
 import com.jujin.agent.data.Market;
-import com.jujin.agent.data.NewsClient;
+import com.jujin.agent.data.client.NewsClient;
 import com.jujin.agent.data.model.DataItem;
 import com.jujin.agent.data.model.DataTopic;
 import com.jujin.agent.data.spi.DataSpec;

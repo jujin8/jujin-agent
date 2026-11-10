@@ -1,5 +1,7 @@
 package com.jujin.agent.data;
 
+import com.jujin.agent.data.service.FundamentalsRefreshService;
+
 import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;

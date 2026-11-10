@@ -1,5 +1,9 @@
 package com.jujin.agent.data;
 
+import com.jujin.agent.data.client.EastMoneyDividendClient;
+
+import com.jujin.agent.data.client.TencentFqKLineClient;
+
 import com.jujin.agent.data.db.AdjFactorStore;
 import org.junit.jupiter.api.Test;
 

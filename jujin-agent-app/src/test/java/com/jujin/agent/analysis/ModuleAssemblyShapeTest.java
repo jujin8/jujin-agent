@@ -1,6 +1,6 @@
 package com.jujin.agent.analysis;
 
-import com.jujin.agent.data.DataModule;
+import com.jujin.agent.data.wiring.DataModule;
 import com.jujin.agent.data.StoragePaths;
 import com.jujin.agent.data.spi.SourceAdapter;
 import com.jujin.freeway.db.DbModule;
@@ -178,9 +178,9 @@ class ModuleAssemblyShapeTest {
                 com.jujin.agent.quant.factor.FactorEngine.class,
                 com.jujin.agent.quant.backtest.BacktestJobService.class,
                 com.jujin.agent.data.db.KlineStore.class,
-                com.jujin.agent.data.QuoteService.class,
-                com.jujin.agent.data.AccountStore.class,
-                com.jujin.agent.data.DataFeed.class,
+                com.jujin.agent.data.service.QuoteService.class,
+                com.jujin.agent.data.account.AccountStore.class,
+                com.jujin.agent.data.service.DataFeed.class,
                 com.jujin.agent.harness.session.SessionHub.class,
                 com.jujin.agent.harness.loop.AgentTurn.class,
                 com.jujin.agent.harness.ability.AbilityCatalog.class,

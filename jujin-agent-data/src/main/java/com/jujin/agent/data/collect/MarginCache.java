@@ -5,7 +5,7 @@ import com.jujin.agent.data.db.JsonlCacheBase;
 import com.jujin.agent.data.db.PayloadStore;
 
 import com.jujin.agent.data.DataUtils;
-import com.jujin.agent.data.MarginClient;
+import com.jujin.agent.data.client.MarginClient;
 import com.jujin.agent.data.StoragePaths;
 import com.jujin.freeway.commons.json.JsonObject;
 import com.jujin.freeway.commons.json.JsonUtils;

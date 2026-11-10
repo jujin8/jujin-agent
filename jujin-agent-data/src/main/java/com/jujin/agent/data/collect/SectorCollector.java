@@ -1,8 +1,8 @@
 package com.jujin.agent.data.collect;
 
-import com.jujin.agent.data.DataFeed;
+import com.jujin.agent.data.service.DataFeed;
 import com.jujin.agent.data.DataUtils;
-import com.jujin.agent.data.SignalDataClient;
+import com.jujin.agent.data.client.SignalDataClient;
 import com.jujin.agent.data.db.SectorCache;
 import com.jujin.agent.data.db.SectorCache.SectorEntry;
 import com.jujin.freeway.commons.json.JsonArray;
@@ -31,11 +31,11 @@ public final class SectorCollector {
     private final SectorCache cache;
     private final DataFeed dataFeed;
     private final SignalDataClient signalClient;
-    private final com.jujin.agent.data.EastMoneyRateLimiter eastmoney;
+    private final com.jujin.agent.data.client.EastMoneyRateLimiter eastmoney;
 
     @com.jujin.freeway.ioc.annotation.Inject
     public SectorCollector(SectorCache cache, DataFeed dataFeed, SignalDataClient signalClient,
-                           com.jujin.agent.data.EastMoneyRateLimiter eastmoney) {
+                           com.jujin.agent.data.client.EastMoneyRateLimiter eastmoney) {
         this.cache = Objects.requireNonNull(cache, "cache");
         this.dataFeed = Objects.requireNonNull(dataFeed, "dataFeed");
         this.signalClient = Objects.requireNonNull(signalClient, "signalClient");

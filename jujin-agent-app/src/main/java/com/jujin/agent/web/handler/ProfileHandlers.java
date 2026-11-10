@@ -22,10 +22,10 @@ public final class ProfileHandlers {
      */
     public static final class GetProfile implements RouteHandler {
         private final UserProfileStore store;
-        private final com.jujin.agent.data.AccountStore accounts;
+        private final com.jujin.agent.data.account.AccountStore accounts;
 
         public GetProfile(@Inject UserProfileStore store,
-                          @Inject com.jujin.agent.data.AccountStore accounts) {
+                          @Inject com.jujin.agent.data.account.AccountStore accounts) {
             this.store = store;
             this.accounts = accounts;
         }
@@ -55,10 +55,10 @@ public final class ProfileHandlers {
      */
     public static final class PutProfile implements RouteHandler {
         private final UserProfileStore store;
-        private final com.jujin.agent.data.AccountStore accounts;
+        private final com.jujin.agent.data.account.AccountStore accounts;
 
         public PutProfile(@Inject UserProfileStore store,
-                          @Inject com.jujin.agent.data.AccountStore accounts) {
+                          @Inject com.jujin.agent.data.account.AccountStore accounts) {
             this.store = store;
             this.accounts = accounts;
         }

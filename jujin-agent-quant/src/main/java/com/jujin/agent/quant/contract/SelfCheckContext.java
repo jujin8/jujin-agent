@@ -1,6 +1,6 @@
 package com.jujin.agent.quant.contract;
 
-import com.jujin.agent.data.StockInfoIndex;
+import com.jujin.agent.data.index.StockInfoIndex;
 import com.jujin.agent.quant.factor.FactorEngine;
 
 import java.time.LocalDate;

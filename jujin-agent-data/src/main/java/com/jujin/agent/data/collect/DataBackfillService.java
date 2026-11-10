@@ -1,5 +1,7 @@
 package com.jujin.agent.data.collect;
 
+import com.jujin.agent.data.StockInfo;
+
 import com.jujin.agent.data.db.AdjFactorStore;
 import com.jujin.agent.data.db.AnnouncementsCache;
 import com.jujin.agent.data.db.ConsensusCache;
@@ -25,19 +27,19 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.util.*;
 import java.util.concurrent.atomic.AtomicBoolean;
-import com.jujin.agent.data.AdjFactorRebuildService;
-import com.jujin.agent.data.BaiduKLineClient;
-import com.jujin.agent.data.ConsensusCollector;
-import com.jujin.agent.data.DataFeed;
-import com.jujin.agent.data.MarginCollector;
+import com.jujin.agent.data.derive.AdjFactorRebuildService;
+import com.jujin.agent.data.client.BaiduKLineClient;
+import com.jujin.agent.data.collect.ConsensusCollector;
+import com.jujin.agent.data.service.DataFeed;
+import com.jujin.agent.data.collect.MarginCollector;
 import com.jujin.agent.data.Market;
-import com.jujin.agent.data.MootdxClient;
-import com.jujin.agent.data.StockInfoEnricher;
-import com.jujin.agent.data.StockInfoIndex;
+import com.jujin.agent.data.client.MootdxClient;
+import com.jujin.agent.data.index.StockInfoEnricher;
+import com.jujin.agent.data.index.StockInfoIndex;
 import com.jujin.agent.data.StoragePaths;
 import com.jujin.agent.data.StoreFormat;
-import com.jujin.agent.data.TencentFqKLineClient;
-import com.jujin.agent.data.ValuationCollector;
+import com.jujin.agent.data.client.TencentFqKLineClient;
+import com.jujin.agent.data.collect.ValuationCollector;
 import com.jujin.agent.data.model.KlinePeriod;
 
 /**
@@ -71,7 +73,7 @@ public final class DataBackfillService {
     private final StockInfoEnricher stockInfoEnricher;
     private final KlineStore klineStore;
     private final TencentFqKLineClient tencentFqKLineClient;
-    private final com.jujin.agent.data.KLineAmountEnricher amountEnricher;
+    private final com.jujin.agent.data.derive.KLineAmountEnricher amountEnricher;
     private final MootdxClient mootdxClient;
     private final BaiduKLineClient baiduKLineClient;
     private final DataFeed dataFeed;
@@ -98,7 +100,7 @@ public final class DataBackfillService {
             StockInfoEnricher stockInfoEnricher,
             KlineStore klineStore,
             TencentFqKLineClient tencentFqKLineClient,
-            com.jujin.agent.data.KLineAmountEnricher amountEnricher,
+            com.jujin.agent.data.derive.KLineAmountEnricher amountEnricher,
             MootdxClient mootdxClient,
             BaiduKLineClient baiduKLineClient,
             DataFeed dataFeed,

@@ -2,7 +2,7 @@ package com.jujin.agent.quant.factor;
 
 import com.jujin.agent.data.KLineBar;
 import com.jujin.agent.data.Market;
-import com.jujin.agent.data.StockInfoIndex;
+import com.jujin.agent.data.index.StockInfoIndex;
 import com.jujin.agent.data.indicator.IndicatorCalc;
 import com.jujin.freeway.ioc.annotation.Inject;
 import org.slf4j.Logger;

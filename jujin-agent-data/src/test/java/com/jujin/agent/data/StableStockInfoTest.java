@@ -1,5 +1,21 @@
 package com.jujin.agent.data;
 
+import com.jujin.agent.data.client.BaiduKLineClient;
+
+import com.jujin.agent.data.client.TencentQuoteClient;
+
+import com.jujin.agent.data.service.DataFeed;
+
+import com.jujin.agent.data.index.StockInfoIndex;
+
+import com.jujin.agent.data.client.FuyaoClient;
+
+import com.jujin.agent.data.index.StockInfoEnricher;
+
+import com.jujin.agent.data.gateway.MarketDataGatewayImpl;
+
+import com.jujin.agent.data.client.HttpGateway;
+
 
 import com.jujin.agent.data.db.AdjFactorStore;
 import com.jujin.agent.data.db.KlineStore;

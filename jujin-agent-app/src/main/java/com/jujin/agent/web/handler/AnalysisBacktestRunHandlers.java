@@ -2,7 +2,7 @@ package com.jujin.agent.web.handler;
 
 import com.jujin.agent.analysis.StrategyHealthService;
 import com.jujin.agent.analysis.event.BacktestEventBridge;
-import com.jujin.agent.data.SectorRSService;
+import com.jujin.agent.data.service.SectorRSService;
 import com.jujin.agent.data.StoragePaths;
 import com.jujin.agent.quant.score.BatchScoringService;
 import com.jujin.agent.quant.factor.SectorHeatService;
@@ -71,7 +71,7 @@ public final class AnalysisBacktestRunHandlers {
         private final BatchScoringService batchService;
         private final EventBus eventBus;
         /** 账户（决策账本按账户分区）。 */
-        private final com.jujin.agent.data.AccountStore accounts;
+        private final com.jujin.agent.data.account.AccountStore accounts;
         private final List<StrategyPlugin> strategyPlugins;
         private final StrategyHealthService strategyHealth;
         /** 决策落库：**同步**写在引擎回调线程里（走事件总线会与 Completed 抢跑，实测踩到）。 */
@@ -85,7 +85,7 @@ public final class AnalysisBacktestRunHandlers {
                            @Inject EventBus eventBus,
                            @Inject List<StrategyPlugin> strategyPlugins,
                            @Inject StrategyHealthService strategyHealth,
-                           @Inject com.jujin.agent.data.AccountStore accounts,
+                           @Inject com.jujin.agent.data.account.AccountStore accounts,
                            @Inject com.jujin.agent.analysis.event.BacktestLedgerWriter ledgerWriter,
                            @Inject com.jujin.agent.abilities.support.ledger.LedgerBackfill ledgerBackfill) {
             this.jobs = jobs;

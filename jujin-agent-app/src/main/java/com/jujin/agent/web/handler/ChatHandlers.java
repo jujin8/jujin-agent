@@ -23,10 +23,10 @@ public final class ChatHandlers {
      */
     public static final class SendMessage implements RouteHandler {
         private final com.jujin.agent.harness.loop.TurnFactory turns;
-        private final com.jujin.agent.data.AccountStore accounts;
+        private final com.jujin.agent.data.account.AccountStore accounts;
 
         public SendMessage(@Inject com.jujin.agent.harness.loop.TurnFactory turns,
-                           @Inject com.jujin.agent.data.AccountStore accounts) {
+                           @Inject com.jujin.agent.data.account.AccountStore accounts) {
             this.turns = turns;
             this.accounts = accounts;
         }
@@ -76,11 +76,11 @@ public final class ChatHandlers {
      */
     public static final class SendMessageAsync implements RouteHandler {
         private final com.jujin.agent.harness.loop.TurnFactory turns;
-        private final com.jujin.agent.data.AccountStore accounts;
+        private final com.jujin.agent.data.account.AccountStore accounts;
 
         @Inject
         public SendMessageAsync(@Inject com.jujin.agent.harness.loop.TurnFactory turns,
-                                @Inject com.jujin.agent.data.AccountStore accounts) {
+                                @Inject com.jujin.agent.data.account.AccountStore accounts) {
             this.turns = turns;
             this.accounts = accounts;
         }
@@ -140,11 +140,11 @@ public final class ChatHandlers {
      */
     public static final class GetHistory implements RouteHandler {
         private final SessionStore sessions;
-        private final com.jujin.agent.data.AccountStore accounts;
+        private final com.jujin.agent.data.account.AccountStore accounts;
 
         @Inject
         public GetHistory(@Inject SessionStore sessions,
-                          @Inject com.jujin.agent.data.AccountStore accounts) {
+                          @Inject com.jujin.agent.data.account.AccountStore accounts) {
             this.sessions = sessions;
             this.accounts = accounts;
         }
@@ -182,11 +182,11 @@ public final class ChatHandlers {
      */
     public static final class ClearSession implements RouteHandler {
         private final SessionStore sessions;
-        private final com.jujin.agent.data.AccountStore accounts;
+        private final com.jujin.agent.data.account.AccountStore accounts;
 
         @Inject
         public ClearSession(@Inject SessionStore sessions,
-                            @Inject com.jujin.agent.data.AccountStore accounts) {
+                            @Inject com.jujin.agent.data.account.AccountStore accounts) {
             this.sessions = sessions;
             this.accounts = accounts;
         }

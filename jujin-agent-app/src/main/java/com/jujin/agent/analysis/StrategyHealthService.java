@@ -1,6 +1,6 @@
 package com.jujin.agent.analysis;
 
-import com.jujin.agent.data.StockInfoIndex;
+import com.jujin.agent.data.index.StockInfoIndex;
 import com.jujin.agent.data.db.KlineStore;
 import com.jujin.agent.data.db.PrecomputedFactorStore;
 import com.jujin.agent.quant.factor.FactorEngine;

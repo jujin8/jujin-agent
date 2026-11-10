@@ -1,6 +1,6 @@
 package com.jujin.agent.web.handler;
 
-import com.jujin.agent.data.AccountStore;
+import com.jujin.agent.data.account.AccountStore;
 import com.jujin.agent.data.session.SessionStore;
 import com.jujin.agent.harness.session.SessionHub;
 import com.jujin.agent.runtime.EventProtocol;

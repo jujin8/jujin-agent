@@ -2,8 +2,8 @@ package com.jujin.agent.data.store;
 
 import com.github.benmanes.caffeine.cache.Cache;
 import com.github.benmanes.caffeine.cache.Caffeine;
-import com.jujin.agent.data.MetricEvent;
-import com.jujin.agent.data.DataFeed;
+import com.jujin.agent.data.event.MetricEvent;
+import com.jujin.agent.data.service.DataFeed;
 import com.jujin.agent.data.Market;
 import com.jujin.agent.data.model.DataItem;
 import com.jujin.agent.data.model.DataTopic;
@@ -35,7 +35,7 @@ import java.util.concurrent.TimeUnit;
  * **解析成**可用的 {@code DataItem} 列表 —— 这正是 Resolver 的职责。
  *
  * <p>结构化读取（K 线/报价/身份）不走这里，走
- * {@link com.jujin.agent.data.MarketDataGateway}。
+ * {@link com.jujin.agent.data.gateway.MarketDataGateway}。
  *
  * <p>线程安全：每次查询的状态都在 {@link DataSession} 里；
  * 持久缓存各自处理并发访问。

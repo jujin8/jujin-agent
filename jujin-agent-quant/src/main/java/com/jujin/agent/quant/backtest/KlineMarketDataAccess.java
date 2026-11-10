@@ -1,7 +1,7 @@
 package com.jujin.agent.quant.backtest;
 
 import com.jujin.agent.data.Market;
-import com.jujin.agent.data.IndexCatalog;
+import com.jujin.agent.data.client.IndexCatalog;
 import com.jujin.agent.data.TradingCalendar;
 import com.jujin.agent.data.port.MarketContextRow;
 import com.jujin.freeway.ioc.annotation.Inject;

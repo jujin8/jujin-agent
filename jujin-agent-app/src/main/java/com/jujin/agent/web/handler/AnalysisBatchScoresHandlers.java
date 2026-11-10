@@ -9,7 +9,7 @@ import com.jujin.agent.quant.factor.FactorEngine;
 import com.jujin.agent.quant.score.RecommendationService;
 import com.jujin.agent.quant.factor.StockFactors;
 import com.jujin.agent.quant.contract.StrategyPlugin;
-import com.jujin.agent.data.StockInfoIndex;
+import com.jujin.agent.data.index.StockInfoIndex;
 import com.jujin.agent.web.ApiException;
 import com.jujin.freeway.http.HttpContext;
 import com.jujin.freeway.http.route.RouteHandler;

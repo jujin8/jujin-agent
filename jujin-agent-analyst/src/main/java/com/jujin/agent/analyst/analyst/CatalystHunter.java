@@ -7,7 +7,7 @@ import com.jujin.agent.analyst.NodeOutput;
 import com.jujin.agent.analyst.contract.CatalystInput;
 import com.jujin.agent.analyst.contract.CatalystOutput;
 import com.jujin.agent.analyst.debate.DebateBullBear;
-import com.jujin.agent.data.NewsClient;
+import com.jujin.agent.data.client.NewsClient;
 import com.jujin.agent.data.model.DataTopic;
 import com.jujin.agent.data.spi.DataSpec;
 import com.jujin.freeway.commons.json.JsonObject;

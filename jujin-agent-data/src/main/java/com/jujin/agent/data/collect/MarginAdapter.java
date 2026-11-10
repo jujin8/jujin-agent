@@ -1,6 +1,6 @@
 package com.jujin.agent.data.collect;
 
-import com.jujin.agent.data.MarginClient;
+import com.jujin.agent.data.client.MarginClient;
 import com.jujin.agent.data.Market;
 import com.jujin.agent.data.model.DataCategory;
 import com.jujin.agent.data.model.DataItem;

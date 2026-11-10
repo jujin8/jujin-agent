@@ -1,8 +1,8 @@
 package com.jujin.agent.data.adapter;
 
-import com.jujin.agent.data.FuyaoClient;
+import com.jujin.agent.data.client.FuyaoClient;
 import com.jujin.agent.data.Market;
-import com.jujin.agent.data.StockInfoEnricher;
+import com.jujin.agent.data.index.StockInfoEnricher;
 import com.jujin.agent.data.model.DataCategory;
 import com.jujin.agent.data.model.DataItem;
 import com.jujin.agent.data.model.DataTopic;

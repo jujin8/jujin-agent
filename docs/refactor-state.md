@@ -1588,3 +1588,41 @@ Java 类路径下没问题（最终 shade 成一个 jar），但代价是"按包
 
 > 体检脚本口径：扫描 `src/main` 的 `package` 与 `import com.jujin.agent.*`（含 `.*` 通配），
 > 以"同层（非父子）互引"判定环。父子环不计入 —— 那会把每个有子包的项目都判红。
+
+### data 根包分层（2026-11-10）
+
+`data` 根包原来平铺 65 个类，与 8 个子包互相引用（父子环）。现在把每个根类都归了层，
+根包清空，`data` 内部互引对归零：
+
+| 子包 | 装什么 |
+|---|---|
+| `data.client` | 数据源客户端与 HTTP 底座（腾讯/东财/新浪/百度/巨潮/财联社/同花顺…、`HttpExecutor`、限流、ticker 归一） |
+| `data.derive` | 从原始数据算出来的东西（复权因子链、成交额补齐、板块派生/加速度、Infoway 富化） |
+| `data.service` | 门面服务（`QuoteService`、`SectorRSService`、`FundamentalsRefreshService`、`DataFeed`） |
+| `data.gateway` | 行情网关（`MarketDataGateway` 端口 + 实现） |
+| `data.index` | 股票索引与富化（`StockInfoIndex`、`StockInfoEnricher`）—— 从 gateway 分出来，消掉 `adapter ↔ gateway` 的环 |
+| `data.account` | `AccountStore`、`WatchlistStore`、`AlertService` |
+| `data.event` | `MetricEvent`、`NotifyEvent`、`DiagnosticContext` |
+| `data.wiring` | 各 Wiring 与 `DataModule` |
+| `data.collect` | 采集编排（此前已建）：`ConsensusCollector`/`MarginCollector`/`ValuationCollector` 等并入 |
+
+依赖方向因此变成单向：`client → (storage)`、`index → client`、`adapter → index/client/gateway(端口)`、
+`derive → client/index`、`service → 全部下层`、`wiring → 全部`。
+
+**方法**：`git mv` + 包声明 + 全仓 FQ 替换 + **javac 报错驱动的 import 补全**（同前）。
+测试随类迁移（17 个），跨包后必需的包私有成员（如 `FundamentalsClient.parseLicp`、
+`EastMoneyKLineAmountClient.secid`）改为 `public` —— 它们是测试用的可观测面。
+
+### 仍未清：analyst 根包与 app.web（下一轮）
+
+体检剩下的父子互引只有两类，都不是"搬一搬"能解决的：
+
+- **`analyst` 根包 35 个类里有 18 个是一个强连通块**：`AnalyseGraph`/`GraphSetup`/`KEY`/
+  `NodeOutput`/`DagNode`/`PlanMaker`/`PmDecider`/`TradePlanner`/`ReflectionEngine`/`TaskGraphDriver`…
+  它们互相直接引用（节点读 `KEY`、图用节点、节点回调图）。**移任何一个都不改变环**。
+  正确做法是先抽一层接口（例如 `GraphContext`/`NodeKeys`），让节点只依赖接口，
+  再按 `graph`/`node`/`prompt` 分层。这是设计改动，不是移动。
+- **`app.web ↔ app.web.handler`**：handler 依赖 `ApiSupport`/`SseBroadcaster`，
+  而 `web` 的 `HttpModule` 依赖 handler 完成注册。修法是给 handler 一个只含
+  "响应/参数/SSE" 的 `web.support` 底座包（`ApiSupport`/`ApiException`/`SseBroadcaster` 下沉），
+  `HttpModule` 留在 `web` 只做注册 —— 改动约 40 个 import，属机械活。

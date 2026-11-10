@@ -1,5 +1,7 @@
 package com.jujin.agent.data;
 
+import com.jujin.agent.data.client.FundamentalsClient;
+
 import com.jujin.freeway.commons.json.JsonUtils;
 import org.junit.jupiter.api.Test;
 

@@ -1,7 +1,7 @@
 package com.jujin.agent.data.web;
 
 import com.jujin.agent.data.AccountContext;
-import com.jujin.agent.data.AccountStore;
+import com.jujin.agent.data.account.AccountStore;
 import com.jujin.agent.data.Market;
 import com.jujin.agent.data.StoragePaths;
 import org.junit.jupiter.api.Test;

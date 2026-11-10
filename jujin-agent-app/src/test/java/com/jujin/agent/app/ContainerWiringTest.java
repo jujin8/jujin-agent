@@ -63,7 +63,7 @@ class ContainerWiringTest {
         var app = FreewayApp.create(
                 new AppModule(),
                 new com.jujin.freeway.db.DbModule(),
-                new com.jujin.agent.data.DataModule(),
+                new com.jujin.agent.data.wiring.DataModule(),
                 new com.jujin.agent.analysis.AnalysisModule(),
                 new com.jujin.agent.web.HttpModule(),
                 new com.jujin.freeway.flow.FlowModule(),

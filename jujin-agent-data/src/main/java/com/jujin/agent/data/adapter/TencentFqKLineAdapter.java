@@ -1,13 +1,13 @@
 package com.jujin.agent.data.adapter;
 
 import com.jujin.agent.data.DataUtils;
-import com.jujin.agent.data.AdjFactorBuilder;
-import com.jujin.agent.data.EastMoneyDividendClient;
-import com.jujin.agent.data.SinaAdjFactorClient;
-import com.jujin.agent.data.KLineAmountEnricher;
+import com.jujin.agent.data.derive.AdjFactorBuilder;
+import com.jujin.agent.data.client.EastMoneyDividendClient;
+import com.jujin.agent.data.client.SinaAdjFactorClient;
+import com.jujin.agent.data.derive.KLineAmountEnricher;
 import com.jujin.agent.data.Market;
 import com.jujin.agent.data.KLineBar;
-import com.jujin.agent.data.TencentFqKLineClient;
+import com.jujin.agent.data.client.TencentFqKLineClient;
 import com.jujin.agent.data.db.AdjFactorStore;
 import com.jujin.agent.data.db.KlineStore;
 import com.jujin.agent.data.model.DataCategory;

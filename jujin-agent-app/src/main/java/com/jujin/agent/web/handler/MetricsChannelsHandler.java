@@ -1,7 +1,7 @@
 package com.jujin.agent.web.handler;
 
-import com.jujin.agent.data.ChannelPolicies;
-import com.jujin.agent.data.HttpExecutor;
+import com.jujin.agent.data.client.ChannelPolicies;
+import com.jujin.agent.data.client.HttpExecutor;
 import com.jujin.freeway.http.HttpContext;
 import com.jujin.freeway.http.route.RouteHandler;
 

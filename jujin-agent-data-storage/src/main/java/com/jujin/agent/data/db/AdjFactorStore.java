@@ -162,7 +162,7 @@ public final class AdjFactorStore implements com.jujin.agent.data.port.AdjFactor
      * <p>返回 (除权日, 累计因子 C) 变化点，按日期升序。
      *
      * <p><b>注意</b>：这是<b>旧口径</b>（纯东财分红推导）。全市场重推与实时采集
-     * 都应走 {@link com.jujin.agent.data.AdjFactorBuilder}（东财事件全集 × 新浪幅度），
+     * 都应走 {@link com.jujin.agent.data.derive.AdjFactorBuilder}（东财事件全集 × 新浪幅度），
      * 否则会用旧口径静默覆盖合并结果。保留此方法仅作退路与对账基线。
      */
     public static List<FactorPoint> buildFromDividends(
