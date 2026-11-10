@@ -1,0 +1,91 @@
+package com.jujin.agent.harness.loop;
+
+import com.jujin.agent.storage.AccountContext;
+import com.jujin.agent.session.SessionStore;
+import com.jujin.agent.harness.ability.AbilityCatalog;
+import com.jujin.agent.harness.loop.TurnExecution;
+import com.jujin.agent.harness.approval.ApprovalGrants;
+import com.jujin.agent.harness.session.SessionHub;
+import com.jujin.agent.runtime.tool.ApprovalPolicy;
+import com.jujin.agent.runtime.core.Sensitivity;
+import com.jujin.agent.runtime.core.ToolSpec;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+import java.nio.file.Path;
+import java.util.List;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+/**
+ * 一轮对话的装配点 —— 同步与异步**只应有一个答案**。
+ *
+ * <p>修复的缺陷：同步/异步聊天各拼一套（策略选择、user/assistant 消息时机、失败判定），
+ * 改一处漏一处。这里钉住三件事：策略按客户端能力收紧、用户消息先写、失败会传播。
+ */
+class TurnFactoryTest {
+
+    private static final String ACC = AccountContext.LOCAL_ID;
+    private static final String SID = "s1";
+
+    private static TurnFactory factory(SessionStore store, ApprovalGrants grants) {
+        var turns = new TurnRunner(store, new SessionHub(store));
+        var async = new AsyncTurns(turns);
+        // 空能力池：正好用来验证"部署问题也要按失败传播"
+        var agentTurn = new TurnExecution(new AbilityCatalog(List.of()), null);
+        return new TurnFactory(turns, async, agentTurn, grants, store);
+    }
+
+    private static ToolSpec writeTool(String name) {
+        return new ToolSpec(name, "写操作", null, Sensitivity.WRITE, null);
+    }
+
+    /** 客户端没有审批界面（hitl=false）→ 写操作保持放行（本地单用户默认）。 */
+    @Test
+    void withoutHitlWritesAreAllowed(@TempDir Path dir) {
+        var store = new SessionStore(dir);
+        var factory = factory(store, new ApprovalGrants());
+        assertEquals(ApprovalPolicy.Decision.ALLOW,
+            factory.policyFor(SID, false).decide(writeTool("save_report")));
+    }
+
+    /** 客户端声明能处理审批（hitl=true）→ 写操作必须问；已授权的会话直接放行。 */
+    @Test
+    void withHitlWritesAskUntilGranted(@TempDir Path dir) {
+        var store = new SessionStore(dir);
+        var grants = new ApprovalGrants();
+        var factory = factory(store, grants);
+
+        assertEquals(ApprovalPolicy.Decision.ASK,
+            factory.policyFor(SID, true).decide(writeTool("save_report")));
+
+        grants.grant(SID, "save_report");
+        assertEquals(ApprovalPolicy.Decision.ALLOW,
+            factory.policyFor(SID, true).decide(writeTool("save_report")),
+            "会话内已授权的工具不该再问");
+        assertEquals(ApprovalPolicy.Decision.ASK,
+            factory.policyFor(SID, true).decide(writeTool("add_to_watchlist")),
+            "授权是按工具粒度的，不影响其它写工具");
+    }
+
+    /**
+     * 同步一轮：用户消息**先落盘**；部署问题（能力池为空）必须作为失败传播，
+     * 且不写空的 assistant 消息。
+     */
+    @Test
+    void runInteractiveRecordsUserThenFailsLoudly(@TempDir Path dir) {
+        var store = new SessionStore(dir);
+        var outcome = factory(store, new ApprovalGrants())
+            .runInteractive(AccountContext.local(), SID, "你好", false);
+
+        assertFalse(outcome.ok(), "能力池为空是部署问题，必须失败");
+        assertNotNull(outcome.error());
+        var events = store.events(ACC, SID);
+        assertTrue(events.stream().anyMatch(e -> "message".equals(e.type())
+                && "user".equals(e.data().get("role"))),
+            "用户消息要先于这一轮落盘");
+        assertFalse(events.stream().anyMatch(e -> "message".equals(e.type())
+                && "assistant".equals(e.data().get("role"))),
+            "失败时不得写空的 assistant 消息");
+    }
+}

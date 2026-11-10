@@ -1,0 +1,94 @@
+package com.jujin.agent.content.fetch;
+
+import org.junit.jupiter.api.Test;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+/**
+ * URL 准入闸 —— 抓取能力 = "从本机发任意请求"的原语，这道闸就是它的能力边界。
+ */
+class SsrfGuardTest {
+
+    private static void allow(String url) {
+        var v = SsrfGuard.check(url);
+        assertTrue(v.allowed(), url + " 应放行，但被拒：" + v.reason());
+    }
+
+    private static void deny(String url, String expectInReason) {
+        var v = SsrfGuard.check(url);
+        assertFalse(v.allowed(), url + " 应被拒，但放行了");
+        if (expectInReason != null) {
+            assertTrue(v.reason().contains(expectInReason),
+                "拒绝原因应含「" + expectInReason + "」，实得：" + v.reason());
+        }
+    }
+
+    @Test
+    void allowsPublicHttp() {
+        allow("https://www.example.com/news/1");
+        allow("http://example.com");
+        allow("https://1.1.1.1/");
+    }
+
+    @Test
+    void rejectsNonHttpSchemes() {
+        deny("file:///etc/passwd", "http");
+        deny("ftp://example.com/x", "http");
+        deny("gopher://127.0.0.1:6379/", "http");
+        deny("javascript:alert(1)", "http");
+    }
+
+    @Test
+    void rejectsCredentialsInUrl() {
+        deny("https://user:pass@example.com/", "凭据");
+        deny("https://token@example.com/", "凭据");
+    }
+
+    @Test
+    void rejectsLoopbackLiterals() {
+        deny("http://127.0.0.1:8080/api", "127.0.0.1");
+        deny("http://127.1.2.3/", null);
+        deny("http://0.0.0.0/", null);
+    }
+
+    @Test
+    void rejectsPrivateRanges() {
+        deny("http://10.0.0.5/", "私有");
+        deny("http://192.168.1.1/", "私有");
+        deny("http://172.16.0.1/", "私有");
+        deny("http://172.31.255.254/", "私有");
+    }
+
+    @Test
+    void rejectsCloudMetadata() {
+        deny("http://169.254.169.254/latest/meta-data/", "链路本地");
+    }
+
+    @Test
+    void rejectsBlockedHostnames() {
+        deny("http://localhost:3000/", "本机");
+        deny("http://LOCALHOST/", "本机");
+        deny("http://printer.local/", "本机");
+        deny("http://db.internal/", "本机");
+    }
+
+    @Test
+    void rejectsCgnatAndReserved() {
+        deny("http://100.64.0.1/", "CGNAT");
+        deny("http://100.127.255.255/", "CGNAT");
+        deny("http://240.0.0.1/", "保留");
+    }
+
+    @Test
+    void rejectsMalformed() {
+        deny("", null);
+        deny("不是URL", null);
+        deny("http://", "URL 不合法");   // 解析阶段就拒，比"缺主机名"更早
+    }
+
+    @Test
+    void doesNotOverBlock172Range() {
+        allow("http://172.15.0.1/");
+        allow("http://172.32.0.1/");
+    }
+}

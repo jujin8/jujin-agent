@@ -1,9 +1,9 @@
 package com.jujin.agent.quant.backtest;
 
 import com.jujin.agent.quant.backtest.trade.*;
-import com.jujin.agent.data.Market;
-import com.jujin.agent.quant.StockScore;
-import com.jujin.agent.quant.StrategyDef;
+import com.jujin.agent.storage.Market;
+import com.jujin.agent.quant.contract.StockScore;
+import com.jujin.agent.quant.contract.StrategyDef;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -15,6 +15,7 @@ import java.util.List;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.*;
+import com.jujin.agent.quant.contract.MarketSnapshot;
 
 /**
  * {@link ScoringSignalProvider} 轻量测试 — 验证缓存逻辑。
@@ -47,15 +48,6 @@ class ScoringSignalProviderTest {
         assertEquals(StrategyDef.MOMENTUM, provider.definition());
     }
 
-    @Test
-    void freshCopy_returnsNewInstance() {
-        var provider = new ScoringSignalProvider(
-            new com.jujin.agent.quant.strategy.MomentumPlugin(), null, null, null, null, null, null, null
-        );
-        var copy = provider.freshCopy();
-        assertNotNull(copy);
-        assertNotSame(provider, copy);
-    }
 
     @Test
     void diskCache_saveAndLoad_roundTrip(@TempDir Path tempDir) throws IOException {
@@ -93,6 +85,33 @@ class ScoringSignalProviderTest {
         var content = Files.readString(file);
         assertTrue(content.contains("000001"), "缓存内容应包含股票代码");
         assertTrue(content.contains("平安银行"), "缓存内容应包含股票名称");
+    }
+
+    /**
+     * 数据指纹必须跟着**真实数据文件**变。
+     *
+     * <p>旧实现读 {@code market/kline/**}、{@code store/fundamentals.mv.db} 的 mtime，
+     * 而这些路径在五库分家后已不存在 —— 指纹恒为常量，K 线/复权/财报/因子怎么变都不会
+     * 让评分缓存失效（2026-11-09 财报深度修复正是"DATA_VERSION 不变但因子值变"的例子）。
+     */
+    @Test
+    void dataFingerprintTracksDatabaseFiles(@TempDir Path dir) throws Exception {
+        var dbs = List.of("quote.db", "factor.db", "fundamental.db", "event.db", "snapshot.db");
+        for (var db : dbs) Files.writeString(dir.resolve(db), "x");
+
+        var base = ScoringSignalProvider.dataFingerprint(dir, "sector-a");
+        assertEquals(base, ScoringSignalProvider.dataFingerprint(dir, "sector-a"),
+            "同数据必须同指纹（否则缓存永远失效）");
+
+        assertNotEquals(base, ScoringSignalProvider.dataFingerprint(dir, "sector-b"),
+            "板块快照变了，指纹必须变");
+
+        // 重算因子：只有 factor.db 变动（DATA_VERSION 可以不变）
+        Files.setLastModifiedTime(dir.resolve("factor.db"),
+            java.nio.file.attribute.FileTime.fromMillis(
+                Files.getLastModifiedTime(dir.resolve("factor.db")).toMillis() + 10_000));
+        assertNotEquals(base, ScoringSignalProvider.dataFingerprint(dir, "sector-a"),
+            "重算因子后指纹必须变，否则会复用旧评分");
     }
 
     @Test

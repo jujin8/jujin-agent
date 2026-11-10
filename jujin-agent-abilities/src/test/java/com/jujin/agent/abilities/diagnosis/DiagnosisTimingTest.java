@@ -1,14 +1,16 @@
 package com.jujin.agent.abilities.diagnosis;
 
-import com.jujin.agent.analyst.DiagnosisEvent;
-import com.jujin.agent.analyst.DiagnosisPort;
-import com.jujin.agent.analyst.DiagnosisResult;
-import com.jujin.agent.data.Market;
-import com.jujin.agent.data.StoragePaths;
-import com.jujin.agent.data.db.AttributionStore;
-import com.jujin.agent.runtime.AbilityContext;
-import com.jujin.agent.runtime.Sensitivity;
-import com.jujin.agent.runtime.Tool;
+import com.jujin.agent.storage.port.NodeRun;
+
+import com.jujin.agent.assess.core.DiagnosisEvent;
+import com.jujin.agent.assess.engine.DiagnosisPort;
+import com.jujin.agent.assess.core.DiagnosisResult;
+import com.jujin.agent.storage.Market;
+import com.jujin.agent.storage.StoragePaths;
+import com.jujin.agent.storage.db.AttributionStore;
+import com.jujin.agent.runtime.tool.AbilityContext;
+import com.jujin.agent.runtime.core.Sensitivity;
+import com.jujin.agent.runtime.tool.Tool;
 import com.jujin.freeway.db.Database;
 import com.jujin.freeway.db.PoolConfig;
 import org.junit.jupiter.api.Test;
@@ -51,7 +53,7 @@ class DiagnosisTimingTest {
 
     private static void node(AttributionStore store, LocalDate d, String ticker,
                             String node, long ms, boolean ok, String error) {
-        store.recordNode("local", new AttributionStore.NodeRun(d, "CN", ticker, "value",
+        store.recordNode("local", new NodeRun(d, "CN", ticker, "value",
             node, node, ms, ok, error));
     }
 
@@ -70,10 +72,10 @@ class DiagnosisTimingTest {
 
     /** 没有任何记录 → 明说"还没有"，不是空表。 */
     @Test
-    void noRecordsSaysSo(@TempDir Path appDir) throws Exception {
-        var db = sqlite(appDir.resolve("attr.db"));
+    void noRecordsSaysSo(@TempDir Path homeDir) throws Exception {
+        var db = sqlite(homeDir.resolve("attr.db"));
         try {
-            String out = tool(new AttributionStore(new com.jujin.agent.data.db.AccountDatabases(appDir))).invoke(Map.of());
+            String out = tool(new AttributionStore(new com.jujin.agent.storage.db.AccountDatabases(homeDir))).invoke(Map.of());
             assertTrue(out.contains("还没有节点归因记录"), out);
         } finally {
             db.close();
@@ -89,10 +91,10 @@ class DiagnosisTimingTest {
 
     /** 最近一次：按耗时降序列出，并给出占比。 */
     @Test
-    void listsSlowestNodesOfLatestRun(@TempDir Path appDir) throws Exception {
-        var db = sqlite(appDir.resolve("attr.db"));
+    void listsSlowestNodesOfLatestRun(@TempDir Path homeDir) throws Exception {
+        var db = sqlite(homeDir.resolve("attr.db"));
         try {
-            var store = new AttributionStore(new com.jujin.agent.data.db.AccountDatabases(appDir));
+            var store = new AttributionStore(new com.jujin.agent.storage.db.AccountDatabases(homeDir));
             LocalDate d = LocalDate.of(2024, 6, 3);
             node(store, d, "600519", "plan", 86_688, true, null);
             node(store, d, "600519", "manager", 63_082, true, null);
@@ -112,10 +114,10 @@ class DiagnosisTimingTest {
 
     /** 失败节点要标出来 —— 耗时归因也要看"错在哪一步"。 */
     @Test
-    void failedNodesAreFlagged(@TempDir Path appDir) throws Exception {
-        var db = sqlite(appDir.resolve("attr.db"));
+    void failedNodesAreFlagged(@TempDir Path homeDir) throws Exception {
+        var db = sqlite(homeDir.resolve("attr.db"));
         try {
-            var store = new AttributionStore(new com.jujin.agent.data.db.AccountDatabases(appDir));
+            var store = new AttributionStore(new com.jujin.agent.storage.db.AccountDatabases(homeDir));
             LocalDate d = LocalDate.of(2024, 6, 3);
             node(store, d, "600519", "observer", 1_200, false, "LLM timeout");
             node(store, d, "600519", "plan", 5_000, true, null);
@@ -130,10 +132,10 @@ class DiagnosisTimingTest {
 
     /** 只有 1 次记录 → 不给平均榜（单次是环境波动，不是架构结论）。 */
     @Test
-    void singleRunDoesNotPrintAverageBoard(@TempDir Path appDir) throws Exception {
-        var db = sqlite(appDir.resolve("attr.db"));
+    void singleRunDoesNotPrintAverageBoard(@TempDir Path homeDir) throws Exception {
+        var db = sqlite(homeDir.resolve("attr.db"));
         try {
-            var store = new AttributionStore(new com.jujin.agent.data.db.AccountDatabases(appDir));
+            var store = new AttributionStore(new com.jujin.agent.storage.db.AccountDatabases(homeDir));
             node(store, LocalDate.of(2024, 6, 3), "600519", "plan", 5_000, true, null);
 
             String out = tool(store).invoke(Map.of());
@@ -148,10 +150,10 @@ class DiagnosisTimingTest {
 
     /** 多次记录 → 给平均榜（系统性瓶颈）。 */
     @Test
-    void multipleRunsPrintAverageBoard(@TempDir Path appDir) throws Exception {
-        var db = sqlite(appDir.resolve("attr.db"));
+    void multipleRunsPrintAverageBoard(@TempDir Path homeDir) throws Exception {
+        var db = sqlite(homeDir.resolve("attr.db"));
         try {
-            var store = new AttributionStore(new com.jujin.agent.data.db.AccountDatabases(appDir));
+            var store = new AttributionStore(new com.jujin.agent.storage.db.AccountDatabases(homeDir));
             node(store, LocalDate.of(2024, 6, 3), "600519", "plan", 10_000, true, null);
             node(store, LocalDate.of(2024, 6, 4), "000001", "plan", 30_000, true, null);
 
@@ -166,10 +168,10 @@ class DiagnosisTimingTest {
 
     /** 指定 code 但没它的记录 → 明说，不回落到全局最近一次。 */
     @Test
-    void unknownCodeDoesNotFallBackToGlobal(@TempDir Path appDir) throws Exception {
-        var db = sqlite(appDir.resolve("attr.db"));
+    void unknownCodeDoesNotFallBackToGlobal(@TempDir Path homeDir) throws Exception {
+        var db = sqlite(homeDir.resolve("attr.db"));
         try {
-            var store = new AttributionStore(new com.jujin.agent.data.db.AccountDatabases(appDir));
+            var store = new AttributionStore(new com.jujin.agent.storage.db.AccountDatabases(homeDir));
             node(store, LocalDate.of(2024, 6, 3), "600519", "plan", 5_000, true, null);
 
             String out = tool(store).invoke(Map.of("code", "999999"));

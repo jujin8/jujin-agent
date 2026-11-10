@@ -1,0 +1,138 @@
+package com.jujin.agent.content.fetch;
+
+import java.net.InetAddress;
+import java.net.URI;
+import java.net.UnknownHostException;
+import java.util.Locale;
+import java.util.regex.Pattern;
+
+/**
+ * URL 准入闸 —— 把"抓网页"限制在公网 HTTP(S)，挡住内网与凭据。
+ *
+ * <p><b>为什么必须有</b>：抓取能力等于一个"从本机发任意请求"的原语。没有这道闸，
+ * 一个被诱导的 URL 就能读到 {@code 127.0.0.1:8080} 上的自家服务、云元数据
+ * （{@code 169.254.169.254}）、或局域网设备。这不是"风险提示"，是能力边界。
+ *
+ * <p><b>检查顺序</b>（先便宜后昂贵，任一不过即拒）：
+ * <ol>
+ *   <li>协议必须是 http / https</li>
+ *   <li>URL 里不得内嵌凭据（{@code user:pass@host}）—— 会被日志与转发泄出去</li>
+ *   <li>主机名黑名单：{@code localhost} / {@code *.local} / {@code *.internal}</li>
+ *   <li>字面量 IP 必须在公网段（环回/私有/链路本地/CGNAT/组播/保留段全拒）</li>
+ *   <li>主机名解析后的**任一**地址也不得落在上述段（挡 {@code evil.com → 127.0.0.1}）</li>
+ * </ol>
+ *
+ * <p><b>已知残余风险（不掩盖）</b>：DNS rebinding —— 校验时解析到公网 IP、实际连接时
+ * 解析到内网。彻底解决需要"解析一次然后按 IP 连"，而 {@code HttpClient} 不提供该能力。
+ * 本闸把攻击面从"任意内网"降到"需要 rebinding 时序"；
+ * 要完全关闭这类风险，正解是不让 agent 抓任意 URL，而是白名单域名。
+ */
+public final class SsrfGuard {
+
+    private static final Pattern IPV4 = Pattern.compile("^\\d{1,3}(\\.\\d{1,3}){3}$");
+
+    private static final Pattern BLOCKED_HOST_SUFFIX = Pattern.compile(
+        "(^|\\.)(localhost|local|internal|home\\.arpa)$", Pattern.CASE_INSENSITIVE);
+
+    private SsrfGuard() {}
+
+    /** 判定结果（带原因，便于回灌给模型 / 记日志）。 */
+    public record Verdict(boolean allowed, String reason) {
+        public static Verdict ok() {
+            return new Verdict(true, null);
+        }
+
+        public static Verdict deny(String reason) {
+            return new Verdict(false, reason);
+        }
+    }
+
+    /**
+     * 是否允许抓取该 URL。
+     *
+     * @param rawUrl 原始 URL
+     */
+    public static Verdict check(String rawUrl) {
+        URI uri;
+        try {
+            uri = URI.create(rawUrl == null ? "" : rawUrl.trim());
+        } catch (IllegalArgumentException e) {
+            return Verdict.deny("URL 不合法：" + e.getMessage());
+        }
+
+        String scheme = uri.getScheme() == null ? "" : uri.getScheme().toLowerCase(Locale.ROOT);
+        if (!scheme.equals("http") && !scheme.equals("https")) {
+            return Verdict.deny("只允许 http/https，实得: " + (scheme.isBlank() ? "（空）" : scheme));
+        }
+        if (uri.getUserInfo() != null && !uri.getUserInfo().isBlank()) {
+            return Verdict.deny("URL 不得内嵌凭据（user:pass@host）");
+        }
+        String host = uri.getHost();
+        if (host == null || host.isBlank()) {
+            return Verdict.deny("URL 缺少主机名");
+        }
+        host = host.toLowerCase(Locale.ROOT);
+
+        if (BLOCKED_HOST_SUFFIX.matcher(host).find()) {
+            return Verdict.deny("拒绝本机/内网主机名: " + host);
+        }
+
+        // 字面量 IP：直接判段
+        if (IPV4.matcher(host).matches() || host.contains(":")) {
+            return checkLiteralIp(host);
+        }
+
+        // 主机名：解析后逐地址判段（挡 evil.com → 127.0.0.1）
+        try {
+            for (InetAddress addr : InetAddress.getAllByName(host)) {
+                String why = blockedReason(addr);
+                if (why != null) {
+                    return Verdict.deny(host + " 解析到受限地址 " + addr.getHostAddress() + "（" + why + "）");
+                }
+            }
+        } catch (UnknownHostException e) {
+            // 解析不了不等于危险 —— 交给真正的 HTTP 调用去失败并显式报错
+            return Verdict.ok();
+        }
+        return Verdict.ok();
+    }
+
+    /** 便捷布尔形式。 */
+    public static boolean isAllowed(String rawUrl) {
+        return check(rawUrl).allowed();
+    }
+
+    private static Verdict checkLiteralIp(String host) {
+        try {
+            var addr = InetAddress.getByName(host);
+            String why = blockedReason(addr);
+            return why == null ? Verdict.ok() : Verdict.deny("拒绝受限 IP " + host + "（" + why + "）");
+        } catch (UnknownHostException e) {
+            return Verdict.deny("IP 不合法: " + host);
+        }
+    }
+
+    /** 受限地址原因；{@code null} 表示公网可访问。 */
+    static String blockedReason(InetAddress addr) {
+        if (addr.isLoopbackAddress()) return "环回";
+        if (addr.isAnyLocalAddress()) return "通配地址";
+        if (addr.isLinkLocalAddress()) return "链路本地";
+        if (addr.isSiteLocalAddress()) return "私有网段";
+        if (addr.isMulticastAddress()) return "组播";
+
+        byte[] b = addr.getAddress();
+        if (b.length == 4) {
+            int first = b[0] & 0xFF;
+            int second = b[1] & 0xFF;
+            // 云元数据服务（AWS/GCP/阿里云等统一在 169.254.169.254，已由链路本地覆盖）
+            if (first == 100 && second >= 64 && second <= 127) return "CGNAT(100.64/10)";
+            if (first == 0) return "保留段 0/8";
+            if (first >= 240) return "保留段 240/4";
+            if (first == 192 && second == 0 && (b[2] & 0xFF) == 0) return "保留段 192.0.0/24";
+        } else if (b.length == 16) {
+            // IPv6 唯一本地地址 fc00::/7
+            if ((b[0] & 0xFE) == 0xFC) return "IPv6 唯一本地";
+        }
+        return null;
+    }
+}

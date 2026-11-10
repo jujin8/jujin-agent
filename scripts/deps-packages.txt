@@ -1,0 +1,32 @@
+# 外部依赖 → 它提供的包前缀（或 runtime）
+#
+# 为什么需要这份表：`artifact` 名字推不出包名（caffeine → com.github.benmanes.caffeine，
+# pinyin4j → net.sourceforge.pinyin4j）。表由 `check-unused-deps.sh` 消费；
+# **没登记的外部依赖直接报红**，逼着加依赖的人在下面补一行 —— 否则这条断言等于没写。
+#
+# 格式：<artifactId> <包前缀[,前缀]>   或   <artifactId> runtime
+#   runtime = 不在源码里 import，靠 SPI/反射/驱动自动发现（JDBC 驱动是典型）
+#            这类不要写包前缀：写上去反而会误判成"没用"。
+# 多个前缀用逗号分隔（不同 artifact 可能提供同一前缀，反之亦然）。
+#
+# ── 框架 ──────────────────────────────────────────────────────────
+freeway-ioc        com.jujin.freeway.ioc
+freeway-commons    com.jujin.freeway.commons
+freeway-db         com.jujin.freeway.db
+freeway-http       com.jujin.freeway.http
+freeway-flow       com.jujin.freeway.flow
+freeway-boot       com.jujin.freeway.boot
+
+# ── 第三方 ────────────────────────────────────────────────────────
+slf4j-api          org.slf4j.
+junit-jupiter      org.junit.jupiter.
+pinyin4j           net.sourceforge.pinyin4j.
+caffeine           com.github.benmanes.caffeine.
+jsoup              org.jsoup.
+jline              org.jline.
+
+# ── 运行期发现，不进 import ────────────────────────────────────────
+# JDBC 驱动由 DriverManager 按 URL 前缀加载（jdbc:sqlite:/jdbc:h2:），源码里
+# 一处 import 都不会有，删了会在**运行期**才炸 "No suitable driver"。
+sqlite-jdbc        runtime
+h2                 runtime

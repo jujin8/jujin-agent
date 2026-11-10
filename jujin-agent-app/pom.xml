@@ -16,9 +16,17 @@
 
     <dependencies>
         <!-- Internal modules -->
-        <dependency><groupId>com.jujin8.freeway</groupId><artifactId>jujin-agent-data</artifactId>
+        <dependency><groupId>com.jujin8.freeway</groupId><artifactId>jujin-agent-market</artifactId>
             <version>${project.version}</version></dependency>
-        <dependency><groupId>com.jujin8.freeway</groupId><artifactId>jujin-agent-script</artifactId>
+        <dependency><groupId>com.jujin8.freeway</groupId><artifactId>jujin-agent-account</artifactId>
+            <version>${project.version}</version></dependency>
+        <dependency><groupId>com.jujin8.freeway</groupId><artifactId>jujin-agent-storage</artifactId>
+            <version>${project.version}</version></dependency>
+        <dependency><groupId>com.jujin8.freeway</groupId><artifactId>jujin-agent-session</artifactId>
+            <version>${project.version}</version></dependency>
+        <dependency><groupId>com.jujin8.freeway</groupId><artifactId>jujin-agent-indicators</artifactId>
+            <version>${project.version}</version></dependency>
+        <dependency><groupId>com.jujin8.freeway</groupId><artifactId>jujin-agent-content</artifactId>
             <version>${project.version}</version></dependency>
         <dependency><groupId>com.jujin8.freeway</groupId><artifactId>jujin-agent-quant</artifactId>
             <version>${project.version}</version></dependency>
@@ -26,8 +34,16 @@
             <version>${project.version}</version></dependency>
         <dependency><groupId>com.jujin8.freeway</groupId><artifactId>jujin-agent-harness</artifactId>
             <version>${project.version}</version></dependency>
-        <dependency><groupId>com.jujin8.freeway</groupId><artifactId>jujin-agent-cli</artifactId>
+        <!-- 下面两个此前是靠 abilities 传递进来的（app 主源码 import assess 14 处、
+             runtime 1 处，却一处都没声明）。传递依赖能编译通过，但一旦 abilities
+             调整依赖，app 会在毫无关联的时机编译失败。用到的就得显式声明。 -->
+        <dependency><groupId>com.jujin8.freeway</groupId><artifactId>jujin-agent-assess</artifactId>
             <version>${project.version}</version></dependency>
+        <dependency><groupId>com.jujin8.freeway</groupId><artifactId>jujin-agent-runtime</artifactId>
+            <version>${project.version}</version></dependency>
+        <!-- 不要加 jujin-agent-cli：服务端一处都不 import 它，但它是 compile 依赖，
+             会把自己和 JLine（TUI 的行编辑库）一路打进 shaded jar。
+             scripts/check-retired.sh 里有 layers 断言守着这个方向。 -->
 
         <!-- Freeway framework -->
         <dependency><groupId>com.jujin8.freeway</groupId><artifactId>freeway-ioc</artifactId></dependency>
@@ -42,6 +58,11 @@
 
         <!-- Test -->
         <dependency><groupId>org.junit.jupiter</groupId><artifactId>junit-jupiter</artifactId><scope>test</scope></dependency>
+        <!-- H2 驱动：**只有历史搬运工具用**（migration/H2ToSqliteMigrator 及其测试读旧 .mv.db）。
+             运行期存储是 SQLite，主源码零引用；所以既不进主 classpath，也不在根 pom 里
+             统一管版本 —— 只有这一个 test 作用域的消费者，版本就写在这里。 -->
+        <dependency><groupId>com.h2database</groupId><artifactId>h2</artifactId>
+            <version>2.4.240</version><scope>test</scope></dependency>
     </dependencies>
 
     <build>

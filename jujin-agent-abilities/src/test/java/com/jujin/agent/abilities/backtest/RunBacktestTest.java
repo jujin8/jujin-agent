@@ -1,9 +1,9 @@
 package com.jujin.agent.abilities.backtest;
 
-import com.jujin.agent.quant.strategy.StrategyPlugin;
-import com.jujin.agent.runtime.AbilityContext;
-import com.jujin.agent.runtime.Sensitivity;
-import com.jujin.agent.runtime.Tool;
+import com.jujin.agent.quant.contract.StrategyPlugin;
+import com.jujin.agent.runtime.tool.AbilityContext;
+import com.jujin.agent.runtime.core.Sensitivity;
+import com.jujin.agent.runtime.tool.Tool;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
@@ -98,7 +98,7 @@ class RunBacktestTest {
     void zeroTradesIsFlagged() throws Exception {
         var m = java.lang.reflect.Method.class; // 保持编译期无依赖，仅用反射校验方法存在
         var fmt = BacktestAbility.class.getDeclaredMethod("formatResult",
-            com.jujin.agent.quant.strategy.StrategyPlugin.class,
+            com.jujin.agent.quant.contract.StrategyPlugin.class,
             com.jujin.agent.quant.backtest.BacktestResult.class, long.class, int.class);
         fmt.setAccessible(true);
 

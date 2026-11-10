@@ -1,8 +1,8 @@
 package com.jujin.agent.abilities.support.dataops;
 
-import com.jujin.agent.data.StoragePaths;
-import com.jujin.agent.data.db.MarketDailyStore;
-import com.jujin.agent.data.db.PublicDatabases;
+import com.jujin.agent.storage.StoragePaths;
+import com.jujin.agent.storage.db.MarketDailyStore;
+import com.jujin.agent.storage.db.PublicDatabases;
 import com.jujin.freeway.ioc.annotation.Inject;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -105,10 +105,8 @@ public final class DataCoverage {
     /** 落后几个交易日（用交易日历，不是自然日 —— 周一问"落后 2 天"会吓人）。 */
     static int tradingDaysBehind(LocalDate last, LocalDate today) {
         if (last == null || !last.isBefore(today)) return 0;
-        int n = 0;
-        for (LocalDate d = last.plusDays(1); d.isBefore(today.plusDays(1)); d = d.plusDays(1)) {
-            if (com.jujin.agent.data.TradingCalendar.isTradingDay(d, com.jujin.agent.data.Market.CN)) n++;
-        }
-        return n;
+        // 左闭右闭 [last+1, today] —— 与 TradingCalendar 的区间计数同一口径
+        return com.jujin.agent.storage.TradingCalendar
+            .tradingDaysBetween(last.plusDays(1), today);
     }
 }

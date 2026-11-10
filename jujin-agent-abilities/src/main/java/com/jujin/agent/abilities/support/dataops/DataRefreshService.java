@@ -1,6 +1,6 @@
 package com.jujin.agent.abilities.support.dataops;
 
-import com.jujin.agent.data.db.DataCollector;
+import com.jujin.agent.market.collect.DataCollector;
 import com.jujin.freeway.ioc.annotation.Inject;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -27,11 +27,11 @@ public final class DataRefreshService {
     private static final Logger LOG = LoggerFactory.getLogger(DataRefreshService.class);
 
     private final DataCollector collector;
-    private final com.jujin.agent.quant.FactorPrecomputeService precompute;
+    private final com.jujin.agent.quant.precompute.FactorPrecomputeService precompute;
 
     @Inject
     public DataRefreshService(DataCollector collector,
-                              com.jujin.agent.quant.FactorPrecomputeService precompute) {
+                              com.jujin.agent.quant.precompute.FactorPrecomputeService precompute) {
         this.collector = collector;
         this.precompute = precompute;
     }
@@ -103,7 +103,7 @@ public final class DataRefreshService {
      * 异步返回"已提交"会让模型以为因子已经好了 —— 那是最坏的体验（读到旧因子还以为新）。
      */
     public String recomputeFactors(String from, String to) {
-        if (com.jujin.agent.quant.FactorPrecomputeService.isRunning()) {
+        if (com.jujin.agent.quant.precompute.FactorPrecomputeService.isRunning()) {
             return "因子预计算**正在进行中**，不要重复触发。稍后用 data_coverage 看 factor 库的 as_of 是否推进。";
         }
         java.time.LocalDate f = from == null || from.isBlank()

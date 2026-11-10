@@ -1,6 +1,7 @@
 package com.jujin.agent.app;
 
-import com.jujin.agent.data.StoragePaths;
+import com.jujin.agent.storage.EnvCascade;
+import com.jujin.agent.storage.StoragePaths;
 import com.jujin.freeway.boot.AppConfig;
 import com.jujin.freeway.boot.internal.ConfigCascade;
 import com.jujin.freeway.commons.json.JsonObject;
@@ -31,33 +32,44 @@ import java.util.Set;
  *
  * <p>freeway 1.5.2: the {@code ConfigLoader} SPI and {@code AppConfig.snapshot()}
  * are gone — a config <em>is</em> its provider chain. The floor is three
- * declared tiers, consulted after {@code TIER_FILES(20)} and precedence-sorted
- * by the chain itself (a higher tier answering a key makes every lower tier
- * moot — the same "complete only what nothing else provides" the old
- * putIfAbsent merge expressed imperatively):
+ * declared tiers, precedence-sorted by the chain itself (a higher tier
+ * answering a key makes every lower tier moot — the same "complete only what
+ * nothing else provides" the old putIfAbsent merge expressed imperatively):
  * <ul>
+ *   <li>{@code TIER_KEY_COMPLETION(12)} — {@code LLM_*}/{@code INFOWAY_*} 的**裸环境变量**
+ *       （框架的 env 层只认 {@code FREEWAY_} 前缀且会归一化成小写点号，
+ *       {@code LLM_BASE_URL} 这种 UPPER_SNAKE 名字永远到不了它），外加
+ *       {@code DEEPSEEK_API_KEY} 回退；</li>
  *   <li>{@code TIER_CONFIG_JSON(25)} — {@code ~/.jujin-agent/config.json},
  *       nested objects flattened with UPPER_SNAKE aliases (e.g.
  *       {@code {"diagnosis":{"debateCompress":true}}} →
  *       {@code diagnosis.debateCompress} + {@code DIAGNOSIS_DEBATE_COMPRESS});</li>
- *   <li>{@code TIER_KEY_COMPLETION(28)} — {@code LLM_API_KEY}/{@code INFOWAY_API_KEY}/
- *       {@code NOTIFY_WEBHOOK_URL} resolved through the higher tiers' normalized
- *       aliases ({@code freeway.LLM_API_KEY}) and {@link ConfigBootstrap}
- *       (the {@code DEEPSEEK_API_KEY} fallback a plain key lookup would miss);</li>
  *   <li>{@code TIER_EMBEDDED(30)} — embedded runtime defaults (H2/CORS),
  *       lowest priority, any explicit value wins.</li>
  * </ul>
  *
- * <p>Priority (low → high): embedded → completion → config.json →
- * framework cascade (files → env → sysprops → CLI).
+ * <p><b>优先级（高 → 低）</b>：CLI 参数 → {@code -D} 系统属性 → 环境变量
+ * （{@code TIER_ENV} + 补全层）→ 框架配置文件 → {@code config.json} → 内置默认。
+ * 这是命令行工具的通行惯例（Spring Boot / git / AWS CLI / pip 同一顺序）：
+ * 越临时、越具体、越显式写出的值越赢。
+ *
+ * <p>2026-11-10 修正：补全层原先排在 {@code TIER_CONFIG_JSON(25)} **之后**（28），
+ * 于是「配置文件压过环境变量」—— 运维改了环境变量不生效、且无处可查。
+ * 同时它靠 {@code if (json.containsKey(key)) continue} 手动保证文件优先，
+ * 这条短路在新顺序下会反过来把 env 盖掉，一并删除。
  */
 public final class AgentConfigLoader implements AppConfig {
 
     private static final Logger LOG = LoggerFactory.getLogger(AgentConfigLoader.class);
 
-    /** App floor tiers — all below the framework's {@code TIER_FILES(20)}. */
+    /** App floor tiers. */
     private static final int TIER_CONFIG_JSON = 25;
-    private static final int TIER_KEY_COMPLETION = 28;
+    /**
+     * 裸环境变量补全层 —— 必须排在 {@code TIER_ENV(10)} 之后、所有**文件**之前
+     * （{@code TIER_FILES(20)} / {@code TIER_CONFIG_JSON(25)}）：env 赢文件是通行惯例，
+     * 排在文件后面就等于"改了环境变量不生效"，而且没有任何提示。
+     */
+    private static final int TIER_KEY_COMPLETION = 12;
     private static final int TIER_EMBEDDED = 30;
 
     /** {@code ~/.jujin-agent/config.json} — resolved per call so tests can redirect user.home. */
@@ -65,9 +77,21 @@ public final class AgentConfigLoader implements AppConfig {
         return Path.of(System.getProperty("user.home"), ".jujin-agent", StoragePaths.CONFIG);
     }
 
-    /** Keys whose value must reflect the full cascade (FREEWAY_ prefix + DEEPSEEK fallback). */
-    private static final Set<String> API_KEYS =
-        Set.of("LLM_API_KEY", "INFOWAY_API_KEY", "NOTIFY_WEBHOOK_URL");
+    /**
+     * 走裸环境变量补全的键前缀。
+     *
+     * <p>为什么按前缀而不是白名单：白名单是手维护的，漏加一个键的现象是
+     * "这个变量在环境里、但被静默丢弃" —— 2026-11-10 就是这么漏掉
+     * {@code LLM_BASE_URL} 的（同一次排查里 {@code LLM_API_KEY} 却正常，
+     * 因为它在名单里）。按前缀收，同类键不会再漏。
+     */
+    private static final List<String> ENV_BACKED_PREFIXES = List.of("LLM_", "INFOWAY_");
+
+    /**
+     * 前缀规则之外的遗留键 —— {@code NOTIFY_WEBHOOK_URL} 历史上就支持从环境变量给，
+     * 按前缀收会把它丢掉，所以显式保留（改配置名的人请一并改这里）。
+     */
+    private static final Set<String> ENV_BACKED_EXTRAS = Set.of("NOTIFY_WEBHOOK_URL");
 
     private final AppConfig standard;
     private final List<SymbolProvider> providers;
@@ -101,18 +125,35 @@ public final class AgentConfigLoader implements AppConfig {
         List<SymbolProvider> higher = new ArrayList<>(standard.providers());
         higher.sort(Comparator.comparingInt(SymbolProvider::order));
         Map<String, String> completion = new LinkedHashMap<>();
-        for (String key : API_KEYS) {
-            if (json.containsKey(key)) continue;
-            String v = lookupIn(higher, "freeway." + key);
-            if (v == null || v.isBlank()) {
-                v = lookupIn(higher, "freeway." + key.toLowerCase(Locale.ROOT).replace('_', '.'));
+        Map<String, String> origins = new LinkedHashMap<>();
+        for (String key : envBackedCandidates(standard.keys(), json.keySet())) {
+            // 框架的 env 层会把 FREEWAY_X_Y 归一成 freeway.x.y，永远对不上 LLM_BASE_URL
+            // 这种 UPPER_SNAKE 名字 —— 所以这里替它试两种拼法，把别名桥过来。
+            var f = find(higher, "freeway." + key);
+            if (f == null) {
+                f = find(higher, "freeway." + key.toLowerCase(Locale.ROOT).replace('_', '.'));
             }
+            String v = f == null ? null : f.value();
+            String via = f == null ? null : layerName(f.order());
             if (v == null || v.isBlank()) {
-                v = "LLM_API_KEY".equals(key)
-                    ? ConfigBootstrap.resolveApiKey()
-                    : ConfigBootstrap.resolve(key);
+                var hit = EnvCascade.hit(key);
+                if (hit != null) {
+                    v = hit.value();
+                    via = hit.layer().label();
+                }
             }
-            if (v != null && !v.isBlank()) completion.put(key, v);
+            if ((v == null || v.isBlank()) && "LLM_API_KEY".equals(key)) {
+                // 老部署把 key 存在 DEEPSEEK_API_KEY 里，这是纯键名回退
+                var hit = EnvCascade.hit("DEEPSEEK_API_KEY");
+                if (hit != null) {
+                    v = hit.value();
+                    via = hit.layer().label() + "（DEEPSEEK_API_KEY 回退）";
+                }
+            }
+            if (v != null && !v.isBlank()) {
+                completion.put(key, v);
+                origins.put(key, via);
+            }
         }
 
         Map<String, String> embedded = embeddedDefaults();
@@ -129,14 +170,85 @@ public final class AgentConfigLoader implements AppConfig {
         universe.addAll(completed.keySet());
         universe.addAll(embedded.keySet());
         this.declaredKeys = Set.copyOf(universe);
+
+        logOrigins(origins);
+    }
+
+    /**
+     * 需要走环境变量补全的候选键：**已声明的**与**环境里真的设了的**都算。
+     *
+     * <p>后两者不能省：新加一个 {@code LLM_XXX} 环境变量（或 {@code -DLLM_XXX}）时，
+     * 它还没被任何代码声明，只按已声明的键扫会把它漏掉 ——
+     * 而"设了却没生效"正是要根除的现象。
+     */
+    private static List<String> envBackedCandidates(Set<String> declared, Set<String> jsonKeys) {
+        var out = new java.util.LinkedHashSet<String>();
+        for (String k : declared) if (isEnvBacked(k)) out.add(k);
+        for (String k : jsonKeys) if (isEnvBacked(k)) out.add(k);
+        for (String k : System.getenv().keySet()) if (isEnvBacked(k)) out.add(k);
+        for (String k : System.getProperties().stringPropertyNames()) if (isEnvBacked(k)) out.add(k);
+        out.addAll(ENV_BACKED_EXTRAS);
+        return List.copyOf(out);
+    }
+
+    /** 包内可见：前缀规则要有测试兜着（漏一个前缀＝一个键静默失效）。 */
+    static boolean isEnvBacked(String key) {
+        if (key == null) return false;
+        for (String p : ENV_BACKED_PREFIXES) if (key.startsWith(p)) return true;
+        return ENV_BACKED_EXTRAS.contains(key);
+    }
+
+    /**
+     * 启动时把**这些键最终由哪一层给出**打一遍（只打键名与层名，绝不打值）。
+     *
+     * <p>为什么值得多这几行：配置优先级的坑只有一个形态 ——
+     * "我改了这一层，实际生效的是另一层"。日志里没有来源时，这种坑只能靠翻代码猜。
+     */
+    private void logOrigins(Map<String, String> completionOrigins) {
+        // **必须按 order 排**：providers() 是装配顺序（config.json 在补全层之前），
+        // 直接线性扫会报出"配置由 config.json 给出"而运行时实际是 env —— 日志说谎比没日志更糟
+        List<SymbolProvider> sorted = new ArrayList<>(providers);
+        sorted.sort(Comparator.comparingInt(SymbolProvider::order));
+        for (String key : envBackedCandidates(declaredKeys, Set.of())) {
+            var f = find(sorted, key);
+            if (f == null) continue;
+            // 补全层说的是"环境变量的哪一种来源"（裸 env / FREEWAY_ / DEEPSEEK_），
+            // 比笼统的层名有用；其余层用它自己的名字。
+            String layer = f.order() == TIER_KEY_COMPLETION
+                ? completionOrigins.getOrDefault(key, "环境变量")
+                : layerName(f.order());
+            LOG.info("[config] {} ← {}", key, layer);
+        }
     }
 
     private static String lookupIn(List<SymbolProvider> ordered, String key) {
+        var f = find(ordered, key);
+        return f == null ? null : f.value();
+    }
+
+    /** 值 + 由哪一层给出（层就是 provider 的 order）。 */
+    private record Found(String value, int order) { }
+
+    private static Found find(List<SymbolProvider> ordered, String key) {
         for (SymbolProvider provider : ordered) {
             String v = provider.lookup(key);
-            if (v != null) return v;
+            if (v != null) return new Found(v, provider.order());
         }
         return null;
+    }
+
+    /** order → 人读的层名（日志用；新增层请一并补这里）。 */
+    private static String layerName(int order) {
+        return switch (order) {
+            case SymbolProvider.TIER_CLI -> "命令行参数";
+            case SymbolProvider.TIER_SYS_PROPS -> "-D 系统属性";
+            case SymbolProvider.TIER_ENV -> "FREEWAY_ 环境变量";
+            case TIER_KEY_COMPLETION -> "环境变量";
+            case SymbolProvider.TIER_FILES -> "配置文件";
+            case TIER_CONFIG_JSON -> "config.json";
+            case TIER_EMBEDDED -> "内置默认";
+            default -> "order=" + order;
+        };
     }
 
     @Override

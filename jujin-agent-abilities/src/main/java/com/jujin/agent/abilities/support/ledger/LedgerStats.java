@@ -1,6 +1,6 @@
 package com.jujin.agent.abilities.support.ledger;
 
-import com.jujin.agent.data.db.AttributionStore;
+import com.jujin.agent.storage.db.AttributionStore;
 import com.jujin.freeway.ioc.annotation.Inject;
 
 import java.util.ArrayList;
@@ -167,7 +167,7 @@ public final class LedgerStats {
      * 说明这个单位从来没被钉死过。不归一的话，`0.85` 会被分进 "<50" 桶、
      * 算出"宣称置信度 0.85%" 这种荒谬数字，**而且不会报错**。
      *
-     * <p>规范口径是 0–100，写入侧由 {@code DiagnosisStoreV2} 保证；
+     * <p>规范口径是 0–100，写入侧由 {@code DiagnosisStore} 保证；
      * 这里对 ≤1 的值按"分数"解释并放大，兼容历史数据。
      */
     static double normalizeConfidence(double raw) {
@@ -212,12 +212,8 @@ public final class LedgerStats {
      * <p>返回 0 的（HOLD / 未知）**不参与方向胜率** —— 这是本类最容易搞错的一处。
      */
     static int expectation(String decision) {
-        if (decision == null) return 0;
-        return switch (decision.toUpperCase(java.util.Locale.ROOT)) {
-            case "BUY", "OVERWEIGHT" -> 1;
-            case "SELL", "UNDERWEIGHT" -> -1;
-            default -> 0;   // HOLD / 其他：无方向预期
-        };
+        // 单一实现：方向词汇（含 OVERWEIGHT/UNDERWEIGHT）只在这里定义一次
+        return com.jujin.agent.storage.port.DecisionDirection.of(decision);
     }
 
     /** 便捷：给 handler 用的 Map 视图。 */

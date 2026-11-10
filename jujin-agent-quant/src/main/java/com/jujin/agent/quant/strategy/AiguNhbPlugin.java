@@ -1,12 +1,13 @@
 package com.jujin.agent.quant.strategy;
 
-import com.jujin.agent.quant.AiguPattern;
-import com.jujin.agent.quant.Factor;
-import com.jujin.agent.quant.backtest.trade.AiguStrategy;
-import com.jujin.agent.quant.backtest.trade.TradingStrategy;
-import com.jujin.agent.quant.def.AiguStrategyDef;
+import com.jujin.agent.quant.factor.Factor;
+import com.jujin.agent.quant.contract.TradingStrategy;
+import com.jujin.agent.quant.contract.AiguStrategyDef;
 
 import java.util.Map;
+import com.jujin.agent.quant.contract.ScoreSlot;
+import com.jujin.agent.quant.contract.StrategyParams;
+import com.jujin.agent.quant.contract.StrategyPlugin;
 
 /**
  * aigu-nhb — <b>实验通道</b>：艾古形态还原（新高+横盘门控）。
@@ -36,5 +37,11 @@ public final class AiguNhbPlugin implements StrategyPlugin {
     @Override
     public TradingStrategy createStrategy() {
         return new AiguStrategy(AiguPattern.Mode.NEW_HIGH_BASE);
+    }
+
+    @Override
+    public TradingStrategy createStrategy(StrategyParams.TradeParams trade,
+                                          StrategyParams.TimingPolicy timing) {
+        return new AiguStrategy(trade, timing, AiguPattern.Mode.NEW_HIGH_BASE);
     }
 }

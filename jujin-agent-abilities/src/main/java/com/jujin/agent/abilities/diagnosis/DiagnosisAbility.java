@@ -1,18 +1,19 @@
 package com.jujin.agent.abilities.diagnosis;
 
-import com.jujin.agent.analyst.AnalyseGraph;
-import com.jujin.agent.analyst.DiagnosisResult;
-import com.jujin.agent.data.AccountContext;
-import com.jujin.agent.data.Market;
-import com.jujin.agent.runtime.CostTier;
-import com.jujin.agent.runtime.Tool;
-import com.jujin.agent.runtime.ToolRegistry;
+import com.jujin.agent.assess.graph.AnalyseGraph;
+import com.jujin.agent.assess.core.DiagnosisResult;
+import com.jujin.agent.storage.AccountContext;
+import com.jujin.agent.storage.Market;
+import com.jujin.agent.runtime.core.CostTier;
+import com.jujin.agent.runtime.tool.Tool;
+import com.jujin.agent.runtime.tool.ToolRegistry;
 import com.jujin.freeway.ioc.annotation.Inject;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.util.List;
 import java.util.Map;
+import com.jujin.agent.storage.db.AttributionStore;
 
 /**
  * 诊断 harness 的**工具化** —— 把 39 节点 DAG 交到 agent 手里。
@@ -36,7 +37,7 @@ import java.util.Map;
  *       超时/失败把**原因**回给模型，不返回"看起来正常"的空结论。</li>
  * </ol>
  */
-public final class DiagnosisAbility implements com.jujin.agent.runtime.Ability {
+public final class DiagnosisAbility implements com.jujin.agent.runtime.tool.Ability {
 
     private static final Logger LOG = LoggerFactory.getLogger(DiagnosisAbility.class);
 
@@ -44,19 +45,19 @@ public final class DiagnosisAbility implements com.jujin.agent.runtime.Ability {
     public static final int MAX_CODES_PER_CALL = 5;
 
     /** 只依赖端口 —— 具体图挡在接口后面，工具契约才能离线验证。 */
-    private final com.jujin.agent.analyst.DiagnosisPort graph;
+    private final com.jujin.agent.assess.engine.DiagnosisPort graph;
 
     /** 归因账本（可为 null：测试/未装配时工具降级说明）。 */
-    private final com.jujin.agent.data.db.AttributionStore attribution;
+    private final com.jujin.agent.storage.db.AttributionStore attribution;
 
     @Inject
-    public DiagnosisAbility(com.jujin.agent.analyst.DiagnosisPort port,
-                            com.jujin.agent.data.db.AttributionStore attribution) {
+    public DiagnosisAbility(com.jujin.agent.assess.engine.DiagnosisPort port,
+                            com.jujin.agent.storage.db.AttributionStore attribution) {
         this.graph = port;
         this.attribution = attribution;
     }
 
-    public DiagnosisAbility(com.jujin.agent.analyst.DiagnosisPort port) {
+    public DiagnosisAbility(com.jujin.agent.assess.engine.DiagnosisPort port) {
         this(port, null);
     }
 
@@ -67,19 +68,19 @@ public final class DiagnosisAbility implements com.jujin.agent.runtime.Ability {
     @Override public String whenToUse() { return "要回答「这票值不值得买」时"; }
 
 
-    @Override public java.util.List<Tool> toolsFor(com.jujin.agent.runtime.AbilityContext ctx) {
+    @Override public java.util.List<Tool> toolsFor(com.jujin.agent.runtime.tool.AbilityContext ctx) {
         return java.util.List.of(deepDiagnosis(accountOf(ctx), marketOf(ctx), ctx.events()),
             diagnosisTiming(ctx));
     }
 
     /** 从能力上下文还原账户对象（runtime 只给 id/名，业务对象留在本层构造）。 */
-    private static AccountContext accountOf(com.jujin.agent.runtime.AbilityContext ctx) {
+    private static AccountContext accountOf(com.jujin.agent.runtime.tool.AbilityContext ctx) {
         return new AccountContext(ctx.accountId(), ctx.accountName(), null,
-            com.jujin.agent.data.Market.valueOf(ctx.market()));
+            com.jujin.agent.storage.Market.valueOf(ctx.market()));
     }
 
-    private static com.jujin.agent.data.Market marketOf(com.jujin.agent.runtime.AbilityContext ctx) {
-        return com.jujin.agent.data.Market.valueOf(ctx.market());
+    private static com.jujin.agent.storage.Market marketOf(com.jujin.agent.runtime.tool.AbilityContext ctx) {
+        return com.jujin.agent.storage.Market.valueOf(ctx.market());
     }
 
 public void registerInto(ToolRegistry reg, AccountContext account, Market market) {
@@ -87,7 +88,7 @@ public void registerInto(ToolRegistry reg, AccountContext account, Market market
     }
 
     Tool deepDiagnosis(AccountContext account, Market market) {
-        return deepDiagnosis(account, market, com.jujin.agent.runtime.AbilityContext.EventSink.NOOP);
+        return deepDiagnosis(account, market, com.jujin.agent.runtime.tool.AbilityContext.EventSink.NOOP);
     }
 
     /**
@@ -99,7 +100,7 @@ public void registerInto(ToolRegistry reg, AccountContext account, Market market
      * 任何客户端都从**同一条会话事件流**看到它。
      */
     Tool deepDiagnosis(AccountContext account, Market market,
-                       com.jujin.agent.runtime.AbilityContext.EventSink events) {
+                       com.jujin.agent.runtime.tool.AbilityContext.EventSink events) {
         return new Tool() {
             @Override public String name() { return "deep_diagnosis"; }
             @Override public String description() {
@@ -112,7 +113,7 @@ public void registerInto(ToolRegistry reg, AccountContext account, Market market
                     + "\n\n一次最多 " + MAX_CODES_PER_CALL + " 只。要先缩小范围请用 batch_score / portfolio_risk。";
             }
             @Override public String whenToUse() { return "要回答「这票值不值得买」；先 light（便宜），存疑再 full"; }
-            @Override public com.jujin.agent.runtime.Sensitivity sensitivity() { return com.jujin.agent.runtime.Sensitivity.READ; }
+            @Override public com.jujin.agent.runtime.core.Sensitivity sensitivity() { return com.jujin.agent.runtime.core.Sensitivity.READ; }
             @Override public Map<String, Object> parametersSchema() {
                 return Map.of("type", "object", "properties", Map.of(
                     "codes", Map.of("type", "string",
@@ -205,8 +206,8 @@ public void registerInto(ToolRegistry reg, AccountContext account, Market market
      * <p>只发**节点级**信息（node/status/label/progress），不发正文 —— 正文可能几万字，
      * 而进度只需要"到哪了"。正文由最终结果给出。
      */
-    private static com.jujin.agent.analyst.DiagnosisEvent.Listener progressListener(
-            String code, com.jujin.agent.runtime.AbilityContext.EventSink events) {
+    private static com.jujin.agent.assess.core.DiagnosisEvent.Listener progressListener(
+            String code, com.jujin.agent.runtime.tool.AbilityContext.EventSink events) {
         if (events == null) return null;
         return event -> {
             try {
@@ -250,7 +251,7 @@ public void registerInto(ToolRegistry reg, AccountContext account, Market market
      * </ol>
      * 处置完全不同：前者看环境/数据，后者要改架构。
      */
-    Tool diagnosisTiming(com.jujin.agent.runtime.AbilityContext actx) {
+    Tool diagnosisTiming(com.jujin.agent.runtime.tool.AbilityContext actx) {
         return new Tool() {
             @Override public String name() { return "get_diagnosis_timing"; }
             @Override public String description() {
@@ -266,7 +267,7 @@ public void registerInto(ToolRegistry reg, AccountContext account, Market market
                     "code", Map.of("type", "string",
                         "description", "只看某只票最近一次诊断（可选；不给则取全局最近一次）")));
             }
-            @Override public com.jujin.agent.runtime.Sensitivity sensitivity() { return com.jujin.agent.runtime.Sensitivity.READ; }
+            @Override public com.jujin.agent.runtime.core.Sensitivity sensitivity() { return com.jujin.agent.runtime.core.Sensitivity.READ; }
             @Override public String invoke(Map<String, Object> args) {
                 if (attribution == null) {
                     return "耗时归因未装配（部署问题）：AttributionStore 未注入。";
@@ -287,7 +288,7 @@ public void registerInto(ToolRegistry reg, AccountContext account, Market market
 
                 var nodes = attribution.slowestNodes(account, key.asOf(), key.market(),
                     key.ticker(), key.style(), 8);
-                long total = nodes.stream().mapToLong(com.jujin.agent.data.db.AttributionStore.NodeRun::elapsedMs)
+                long total = nodes.stream().mapToLong(com.jujin.agent.storage.port.NodeRun::elapsedMs)
                     .sum();
                 long failed = nodes.stream()
                     .filter(n -> !n.ok()).count();
@@ -331,7 +332,7 @@ public void registerInto(ToolRegistry reg, AccountContext account, Market market
         };
     }
 
-    private static String nameOf(com.jujin.agent.data.db.AttributionStore.NodeRun n) {
+    private static String nameOf(com.jujin.agent.storage.port.NodeRun n) {
         return n.label() == null || n.label().isBlank() ? n.node() : n.label();
     }
 

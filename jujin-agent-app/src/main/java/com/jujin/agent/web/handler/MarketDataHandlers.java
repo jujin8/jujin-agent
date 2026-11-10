@@ -1,16 +1,16 @@
 package com.jujin.agent.web.handler;
 
-import com.jujin.agent.data.*;
-import com.jujin.agent.data.db.DataBackfillService;
-import com.jujin.agent.data.db.DataCollector;
-import com.jujin.agent.data.db.DataReadinessChecker;
-import com.jujin.agent.data.db.KlineStore;
-import com.jujin.agent.data.db.SectorCache;
-import com.jujin.agent.data.db.SectorCollector;
-import com.jujin.agent.data.FundamentalsRefreshService;
-import com.jujin.agent.data.SectorAccelerationService;
-import com.jujin.agent.data.SectorDerivedService;
-import com.jujin.agent.data.screener.MaGoldenCrossScreener;
+import com.jujin.agent.storage.*;
+import com.jujin.agent.market.collect.DataBackfillService;
+import com.jujin.agent.market.collect.DataCollector;
+import com.jujin.agent.market.health.DataReadinessChecker;
+import com.jujin.agent.storage.db.KlineStore;
+import com.jujin.agent.storage.db.SectorCache;
+import com.jujin.agent.market.collect.SectorCollector;
+import com.jujin.agent.market.service.FundamentalsRefreshService;
+import com.jujin.agent.market.derive.SectorAccelerationService;
+import com.jujin.agent.market.derive.SectorDerivedService;
+import com.jujin.agent.market.screener.MaGoldenCrossScreener;
 import com.jujin.freeway.http.HttpContext;
 import com.jujin.freeway.http.route.RouteHandler;
 import com.jujin.freeway.ioc.annotation.Inject;
@@ -18,9 +18,14 @@ import com.jujin.freeway.ioc.annotation.Inject;
 import java.time.LocalDate;
 import java.util.*;
 
-import static com.jujin.agent.web.ApiSupport.dateParam;
-import static com.jujin.agent.web.ApiSupport.intParam;
-import static com.jujin.agent.web.ApiSupport.queryParam;
+import static com.jujin.agent.web.support.ApiSupport.dateParam;
+import static com.jujin.agent.web.support.ApiSupport.intParam;
+import static com.jujin.agent.web.support.ApiSupport.queryParam;
+import com.jujin.agent.market.client.BaiduKLineClient;
+import com.jujin.agent.storage.Market;
+import com.jujin.agent.market.service.QuoteService;
+import com.jujin.agent.storage.StoragePaths;
+import com.jujin.agent.account.WatchlistStore;
 
 /**
  * 行情域 HTTP handlers — 数据采集/统计/板块/回填/就绪等后台管理段
@@ -78,8 +83,8 @@ public final class MarketDataHandlers {
                 var all = new java.util.LinkedHashSet<>(col.watchlist());
                 try {
                     var names = java.nio.file.Files.readAllLines(
-                        com.jujin.agent.data.StoragePaths.dataPath(
-                            com.jujin.agent.data.StoragePaths.MARKET_STOCKS));
+                        com.jujin.agent.storage.StoragePaths.dataPath(
+                            com.jujin.agent.storage.StoragePaths.MARKET_STOCKS));
                     for (String line : names) {
                         if (line.isBlank()) continue;
                         int i = line.indexOf("\"code\"");
@@ -131,21 +136,22 @@ public final class MarketDataHandlers {
         @Override public void handle(HttpContext ctx) throws Exception {
             String code = queryParam(ctx, "code", "600519");
             int gapTolerance = intParam(ctx, "gapTolerance", 5);
-            var identity = com.jujin.agent.data.StockIdentity.of(code, Market.detect(code));
+            var identity = com.jujin.agent.storage.StockIdentity.of(code, Market.detect(code));
             var gaps = repo.detectGaps(identity.code(), identity.market(),
-                com.jujin.agent.data.db.KlineStore.Period.DAILY, gapTolerance);
+                com.jujin.agent.storage.model.KlinePeriod.DAILY, gapTolerance);
             long bars = repo.count(identity);
-            // 指数代码走 index 子目录（普通路径 count=0 时回退探测，避免误报 bars:0）
-            boolean indexPath = bars == 0 && java.nio.file.Files.exists(
-                repo.filePath(code, identity.market(),
-                    com.jujin.agent.data.db.KlineStore.Period.DAILY, true));
+            // 指数与股票是 bars 表里的两组行（is_index 区分），不再是 index/ 子目录下的文件。
+            // 普通行集 0 根时再探指数行集，避免把"确实是指数代码"误报成 bars:0。
+            boolean indexPath = bars == 0 && repo.countIndex(code, identity.market(),
+                com.jujin.agent.storage.model.KlinePeriod.DAILY) > 0;
             ctx.sendJson(200, Map.of("code", code,
                 "bars", bars,
                 "indexPath", indexPath,
                 "gapTolerance", gapTolerance,
                 "gapDays", gaps.size(),
                 "gaps", gaps.stream().limit(20).map(LocalDate::toString).toList(),
-                "storePath", StoragePaths.dataPath(StoragePaths.MARKET_KLINE).toString()));
+                // 行情真身在 quote.db（此前报的是 .bin 目录，那目录早已不写）
+                "storePath", StoragePaths.dataPath(StoragePaths.DB_QUOTE).toString()));
         }
     }
 
@@ -154,7 +160,7 @@ public final class MarketDataHandlers {
         public DataFreshness(@Inject KlineStore repo) { this.repo = repo; }
         @Override public void handle(HttpContext ctx) throws Exception {
             String code = queryParam(ctx, "code", "600519");
-            var lastDate = repo.latestDate(com.jujin.agent.data.StockIdentity.of(code, Market.detect(code)));
+            var lastDate = repo.latestDate(com.jujin.agent.storage.StockIdentity.of(code, Market.detect(code)));
             boolean fresh = lastDate.map(d ->
                 !d.isBefore(LocalDate.now().minusDays(1))).orElse(false);
             ctx.sendJson(200, Map.of("code", code, "fresh", fresh,
@@ -169,39 +175,37 @@ public final class MarketDataHandlers {
         private final SectorCache cache;
         public SectorTrend(@Inject SectorCache cache) { this.cache = cache; }
         @Override public void handle(HttpContext ctx) throws Exception {
-            try {
-                String source = queryParam(ctx, "source", "eastmoney");
-                String type = queryParam(ctx, "type", "concept");
-                int topN = intParam(ctx, "topN", 10);
-                // Support explicit from/to or fall back to days window
-                String fromStr = queryParam(ctx, "from", null);
-                String toStr = queryParam(ctx, "to", null);
-                LocalDate to, from;
-                if (toStr != null && !toStr.isBlank()) {
-                    to = dateParam(toStr, LocalDate.now(), "to");
-                    from = dateParam(fromStr, to.minusDays(30), "from");
-                } else {
-                    to = LocalDate.now();
-                    from = to.minusDays(intParam(ctx, "days", 30));
-                }
-                var data = cache.query(source, type, from, to);
-                var hot = SectorCache.findHottest(data, topN);
-                var result = new LinkedHashMap<String, Object>();
-                result.put("source", source);
-                result.put("type", type);
-                result.put("days", data.stream().map(d -> Map.of(
-                    "date", d.date().toString(),
-                    "sectors", d.sectors().stream().limit(topN)
-                        .map(s -> Map.of("name", s.name(), "changePct", s.changePct(),
-                            "stockCount", s.stockCount(), "leader", s.leader() != null ? s.leader() : ""))
-                        .toList()
-                )).toList());
-                result.put("hottest", hot.stream()
-                    .map(h -> Map.of("name", h.name(), "heat", h.heat(),
-                        "appearanceDays", h.appearanceDays(), "avgChangePct", h.avgChangePct()))
-                    .toList());
-                ctx.sendJson(200, result);
-            } catch (Exception e) { com.jujin.agent.web.ApiSupport.fail(ctx, e); }
+            String source = queryParam(ctx, "source", "eastmoney");
+            String type = queryParam(ctx, "type", "concept");
+            int topN = intParam(ctx, "topN", 10);
+            // Support explicit from/to or fall back to days window
+            String fromStr = queryParam(ctx, "from", null);
+            String toStr = queryParam(ctx, "to", null);
+            LocalDate to, from;
+            if (toStr != null && !toStr.isBlank()) {
+                to = dateParam(toStr, LocalDate.now(), "to");
+                from = dateParam(fromStr, to.minusDays(30), "from");
+            } else {
+                to = LocalDate.now();
+                from = to.minusDays(intParam(ctx, "days", 30));
+            }
+            var data = cache.query(source, type, from, to);
+            var hot = SectorCache.findHottest(data, topN);
+            var result = new LinkedHashMap<String, Object>();
+            result.put("source", source);
+            result.put("type", type);
+            result.put("days", data.stream().map(d -> Map.of(
+                "date", d.date().toString(),
+                "sectors", d.sectors().stream().limit(topN)
+                    .map(s -> Map.of("name", s.name(), "changePct", s.changePct(),
+                        "stockCount", s.stockCount(), "leader", s.leader() != null ? s.leader() : ""))
+                    .toList()
+            )).toList());
+            result.put("hottest", hot.stream()
+                .map(h -> Map.of("name", h.name(), "heat", h.heat(),
+                    "appearanceDays", h.appearanceDays(), "avgChangePct", h.avgChangePct()))
+                .toList());
+            ctx.sendJson(200, result);
         }
     }
 
@@ -211,19 +215,17 @@ public final class MarketDataHandlers {
         private final SectorAccelerationService service;
         public SectorAcceleration(@Inject SectorAccelerationService service) { this.service = service; }
         @Override public void handle(HttpContext ctx) throws Exception {
-            try {
-                String source = queryParam(ctx, "source", "eastmoney");
-                String type = queryParam(ctx, "type", "concept");
-                int days = intParam(ctx, "days", 7);
-                int topN = intParam(ctx, "topN", 20);
-                var data = service.analyze(source, type, days, topN);
-                var result = new LinkedHashMap<String, Object>();
-                result.put("source", source);
-                result.put("type", type);
-                result.put("days", days);
-                result.put("entries", data);
-                ctx.sendJson(200, result);
-            } catch (Exception e) { com.jujin.agent.web.ApiSupport.fail(ctx, e); }
+            String source = queryParam(ctx, "source", "eastmoney");
+            String type = queryParam(ctx, "type", "concept");
+            int days = intParam(ctx, "days", 7);
+            int topN = intParam(ctx, "topN", 20);
+            var data = service.analyze(source, type, days, topN);
+            var result = new LinkedHashMap<String, Object>();
+            result.put("source", source);
+            result.put("type", type);
+            result.put("days", days);
+            result.put("entries", data);
+            ctx.sendJson(200, result);
         }
     }
 
@@ -233,18 +235,16 @@ public final class MarketDataHandlers {
         private final DataBackfillService backfill;
         public BackfillStart(@Inject DataBackfillService backfill) { this.backfill = backfill; }
         @Override public void handle(HttpContext ctx) throws Exception {
-            try {
-                String phasesRaw = queryParam(ctx, "phases");
-                Set<String> phases = phasesRaw != null
-                    ? new HashSet<>(Arrays.asList(phasesRaw.split(","))) : null;
-                String codesRaw = queryParam(ctx, "codes");
-                List<String> codes = codesRaw != null
-                    ? Arrays.asList(codesRaw.split(",")) : null;
-                String sinceRaw = queryParam(ctx, "since");
-                LocalDate sinceDate = dateParam(sinceRaw, null, "since");
-                var result = backfill.backfill(phases, codes, sinceDate);
-                ctx.sendJson(200, result.toJson());
-            } catch (Exception e) { com.jujin.agent.web.ApiSupport.fail(ctx, e); }
+            String phasesRaw = queryParam(ctx, "phases");
+            Set<String> phases = phasesRaw != null
+                ? new HashSet<>(Arrays.asList(phasesRaw.split(","))) : null;
+            String codesRaw = queryParam(ctx, "codes");
+            List<String> codes = codesRaw != null
+                ? Arrays.asList(codesRaw.split(",")) : null;
+            String sinceRaw = queryParam(ctx, "since");
+            LocalDate sinceDate = dateParam(sinceRaw, null, "since");
+            var result = backfill.backfill(phases, codes, sinceDate);
+            ctx.sendJson(200, result.toJson());
         }
     }
 
@@ -252,12 +252,10 @@ public final class MarketDataHandlers {
         private final DataBackfillService backfill;
         public BackfillStatus(@Inject DataBackfillService backfill) { this.backfill = backfill; }
         @Override public void handle(HttpContext ctx) throws Exception {
-            try {
-                var progress = backfill.loadProgress();
-                var m = progress.toJson();
-                m.put("running", backfill.isRunning());
-                ctx.sendJson(200, m);
-            } catch (Exception e) { com.jujin.agent.web.ApiSupport.fail(ctx, e); }
+            var progress = backfill.loadProgress();
+            var m = progress.toJson();
+            m.put("running", backfill.isRunning());
+            ctx.sendJson(200, m);
         }
     }
 
@@ -276,10 +274,8 @@ public final class MarketDataHandlers {
         private final DataReadinessChecker checker;
         public ReadinessStatus(@Inject DataReadinessChecker checker) { this.checker = checker; }
         @Override public void handle(HttpContext ctx) throws Exception {
-            try {
-                var report = checker.check();
-                ctx.sendJson(200, report.toJson());
-            } catch (Exception e) { com.jujin.agent.web.ApiSupport.fail(ctx, e); }
+            var report = checker.check();
+            ctx.sendJson(200, report.toJson());
         }
     }
 }

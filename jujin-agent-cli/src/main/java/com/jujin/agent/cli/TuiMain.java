@@ -47,6 +47,8 @@ public final class TuiMain {
     /** SSE 客户端要用**同一个 base**：默认构造落在 8080，而 TUI 可能连 18099（踩过）。 */
     private final SessionEventClient events;
     private final AtomicBoolean streaming = new AtomicBoolean(false);
+    /** 当前会话 id —— /stop、/continue 与 Ctrl+C 都要用它，而它们不在 ask() 的作用域里。 */
+    private volatile String currentSession;
 
     TuiMain(String base, String account) {
         this.base = base.endsWith("/") ? base.substring(0, base.length() - 1) : base;
@@ -56,6 +58,8 @@ public final class TuiMain {
 
     public static void main(String[] args) throws Exception {
         String base = CliConfig.DEFAULT_BASE.replace("/api", "");
+        // 与 com.jujin.agent.storage.AccountContext.LOCAL_ID 一致：cli 只依赖 freeway-commons，
+        // 不依赖 data，故此处只能是字面量。
         String account = "local";
         for (int i = 0; i < args.length; i++) {
             switch (args[i]) {
@@ -96,9 +100,9 @@ public final class TuiMain {
                 }
                 if (line.isEmpty()) continue;
                 if (line.startsWith("/")) {
-                    if (!command(line, terminal)) return;
+                    if (!command(line, terminal, reader)) return;
                 } else {
-                    ask(line, terminal);
+                    ask(line, terminal, reader);
                 }
                 printStatus(terminal);
             }
@@ -108,7 +112,26 @@ public final class TuiMain {
     // ── 命令 ────────────────────────────────────────────────
 
     /** @return false = 退出 */
-    private boolean command(String line, Terminal t) {
+    /** 一行渲染结果：保证从行首开始写（半行状态由调用方维护）。 */
+    private static void printRendered(Terminal t, String text, AtomicBoolean atLineStart) {
+        if (!atLineStart.get()) t.writer().println();
+        t.writer().println(text);
+        atLineStart.set(true);
+    }
+
+    /**
+     * 终端是否支持 ANSI 颜色。
+     *
+     * <p>三条否决：`TERM=dumb`、非 TTY（输出被重定向）、以及 {@code NO_COLOR}（用户显式要求）。
+     * 后两条尤其重要：输出进文件时混进转义序列就是脏数据，而且没法 grep。
+     */
+    private static boolean ansiColors(Terminal t) {
+        if (System.getenv("NO_COLOR") != null) return false;
+        if ("dumb".equalsIgnoreCase(t.getType())) return false;
+        return t.getType() != null && !t.getType().startsWith("dumb");
+    }
+
+    private boolean command(String line, Terminal t, LineReader reader) {
         String[] p = line.split("\\s+", 2);
         switch (p[0]) {
             case "/quit", "/exit", "/q" -> {
@@ -122,6 +145,8 @@ public final class TuiMain {
                       /brief           今日收盘简报（走对话，工具取数）
                       /diag <代码> [full]  诊断（默认 light；full=含辩论，慢）
                       /bt [策略] [起] [止]  回测 + 进度
+                      /stop            停止当前这一轮（并暂停队列）
+                      /continue        继续发送（解除 /stop 造成的队列暂停）
                       /model           LLM 用量与缓存命中
                       /data            渠道限流与压力
                       /sched           定时任务列表
@@ -133,9 +158,21 @@ public final class TuiMain {
                 t.writer().print("\u001b[2J\u001b[H");
                 t.writer().flush();
             }
-            case "/brief" -> ask("出一份今天的收盘简报（用 get_daily_briefing，别自己编数字）", t);
+            case "/brief" -> ask("出一份今天的收盘简报（用 get_daily_briefing，别自己编数字）", t, reader);
             case "/diag" -> diagnose(p.length > 1 ? p[1].strip() : "", t);
             case "/bt" -> backtest(p.length > 1 ? p[1].strip() : "", t);
+            case "/stop" -> {
+                if (interruptServer(t)) {
+                    t.writer().println("⏹ 已请求停止（队列已暂停；/continue 继续发送）");
+                }
+                t.writer().flush();
+            }
+            case "/continue" -> {
+                if (continueQueue(t)) {
+                    t.writer().println("▶ 已继续发送（队列恢复）");
+                }
+                t.writer().flush();
+            }
             case "/model" -> printLlm(t);
             case "/data" -> printDataCoverage(t);
             case "/sched" -> printSchedules(t);
@@ -149,18 +186,29 @@ public final class TuiMain {
 
     // ── 对话 ────────────────────────────────────────────────
 
-    private void ask(String message, Terminal t) {
+    private void ask(String message, Terminal t, LineReader reader) {
+        ask(message, t, reader, 0);
+    }
+
+    /**
+     * @param depth 审批通过后自动重发的层数 —— 上限 2，防"模型反复要同一件事"时无限循环
+     */
+    private void ask(String message, Terminal t, LineReader reader, int depth) {
         String sessionId;
         long submittedAt = System.currentTimeMillis();
         try {
-            var body = "{\"message\":\"" + esc(message) + "\"}";
+            // hitl=true：告诉服务端"本客户端会处理审批"，服务端才把写操作改成 ASK。
+            // 不传则保持全放行 —— 没有审批界面的客户端会被挂起在 AWAITING_USER，
+            // 那是"看起来在工作、其实永远等下去"的最坏形态。
+            var body = "{\"message\":\"" + esc(message) + "\",\"hitl\":true}";
             var req = HttpRequest.newBuilder(URI.create(base + "/api/chat/async"))
                 .timeout(Duration.ofSeconds(15))
                 .header("Content-Type", "application/json")
                 .POST(HttpRequest.BodyPublishers.ofString(body)).build();
             var resp = http.send(req, HttpResponse.BodyHandlers.ofString());
             if (resp.statusCode() == 429) {
-                t.writer().println("⚠ 上一轮还在跑，稍后再试（或 Ctrl+C 中断）");
+                // 429 = 连排队都不行了（队列满 / 并发满），与"会话忙"不同
+                t.writer().println("⚠ 排队已满，稍后再试（或 /stop 停掉当前这一轮）");
                 t.writer().flush();
                 return;
             }
@@ -170,8 +218,18 @@ public final class TuiMain {
                 return;
             }
             sessionId = extractSessionId(resp.body());
+            currentSession = sessionId;
             if (sessionId == null) {
                 t.writer().println("✗ 服务端没有返回 sessionId");
+                t.writer().flush();
+                return;
+            }
+            // 202 + queued：这一轮**还没开始**，排在前一轮后面。
+            // 此时去订阅事件流会立刻看到上一轮的终态然后返回，用户以为"没反应"。
+            var pos = queuedPosition(resp.body());
+            if (pos != null) {
+                t.writer().println("📥 已排队（第 " + pos + " 位）—— 前一轮跑完会自动执行；"
+                    + "/stop 停止会暂停队列，/continue 继续发送");
                 t.writer().flush();
                 return;
             }
@@ -181,18 +239,73 @@ public final class TuiMain {
             return;
         }
 
+        // 服务端在等批准哪个工具（空 = 这一轮不需要审批）
+        final var awaiting = new java.util.concurrent.atomic.AtomicReference<java.util.List<String>>(
+            java.util.List.of());
         streaming.set(true);
+        // **必须显式进 raw 模式**：JLine 只在 readLine() 期间开 raw，
+        // 而流式这一段不在 readLine 里 —— 终端回到规范+回显模式后，
+        // 按键要等回车才回得来，ESC 序列（Shift+Enter / 方向键）也就无法识别。
+        // （实测现象：流式中打的字被 tty 回显在输出里，却从未进入输入缓冲。）
+        var prevAttrs = t.getAttributes();
+        try { t.enterRawMode(); } catch (Exception ignored) { }
         // Ctrl+C 中断：单开一个线程等按键，收到就标记并断流
+        // 流式期间的键盘：Ctrl+C 停 / 打字排队 / Enter 发送
+        //
+        // **实测踩到的缺陷**：旧实现只认 Ctrl+C，其余按键被读走丢弃（终端又是 raw 模式，
+        // 于是打进去的字随机插进正在输出的一行里，消息本身还没发出去）。
+        // 现在把按键收进一个输入缓冲，Enter 就提交 —— 服务端此时正忙，会直接进队列。
         var stopper = Thread.ofVirtual().start(() -> {
+            var buffer = new StringBuilder();
             try {
                 while (streaming.get()) {
                     int c = t.reader().read(200);
                     if (c == 3) {                 // Ctrl+C
                         streaming.set(false);
-                        t.writer().println("\n⏹ 已中断（服务端可能仍跑完，但不再等待）");
+                        // **要真的告诉服务端停**：只断本地流的话，服务端那一轮还在跑，
+                        // 而且现在会顺带暂停队列 —— 排队的消息不会自己动起来。
+                        interruptServer(t);
+                        t.writer().println("\n⏹ 已请求停止（队列已暂停；/continue 继续发送）");
                         t.writer().flush();
                         return;
                     }
+                    if (c == 27) {                // ESC 序列：Shift+Enter 等
+                        // **旧实现把 ESC 丢掉、后面的字符当正文塞进缓冲** —— 按一下方向键
+                        // 就会在输入里多出 "[A"，或者把 Shift+Enter 变成 "[13;2u"。
+                        // 现在整段吃掉：认出来的是 Shift+Enter，其余（方向键等）直接忽略。
+                        if (isShiftEnter(t)) {
+                            var text = buffer.toString().strip();
+                            buffer.setLength(0);
+                            t.writer().println();
+                            if (!text.isEmpty()) steerServer(t, text);
+                            t.writer().flush();
+                        }
+                        continue;
+                    }
+                    if (c == 13 || c == 10) {     // Enter → 提交（服务端忙 → 排队）
+                        var text = buffer.toString().strip();
+                        buffer.setLength(0);
+                        t.writer().println();
+                        if (busyInputKind(text) == BusyInput.COMMAND) {
+                            // 忙时输入以 / 开头 → 当命令处理，**不能当消息发给模型**
+                            // （实测：/stop 被当成普通文本排队，模型收到一句 "/stop"）
+                            if (!commandWhileBusy(t, text)) continue;
+                        } else if (!text.isEmpty()) {
+                            submitWhileBusy(t, text);
+                        }
+                        t.writer().flush();
+                        continue;
+                    }
+                    if (c == 127 || c == 8) {     // 退格
+                        if (buffer.length() > 0) buffer.setLength(buffer.length() - 1);
+                    } else if (c >= 32) {
+                        buffer.append((char) c);
+                    } else {
+                        continue;
+                    }
+                    // 原地重绘输入行：流式输出会往同一行写，下次按键把它覆盖回来
+                    t.writer().print("\r\u001b[K📥 排队输入：" + buffer);
+                    t.writer().flush();
                 }
             } catch (Exception ignored) { }
         });
@@ -203,9 +316,55 @@ public final class TuiMain {
             var options = new SessionEventClient.Options(
                 0, 2, 500, seq -> { }, () -> !streaming.get());
             var atLineStart = new AtomicBoolean(true);
+            // Markdown 渲染：**按整行**渲染，不逐 token —— 增量会切在 `**` 中间、
+            // 表格要等整块才知道列宽。ANSI 只在真终端里开（重定向到文件时不能混转义序列）。
+            var mdWidth = Math.max(40, t.getWidth() > 0 ? t.getWidth() - 2 : 78);
+            var markdown = new MarkdownRenderer(mdWidth, ansiColors(t));
             events.stream(account, sessionId, options, frame -> {
                 // 历史回放过滤：从 seq 0 订阅会重放旧轮（实测把"思考中"打了三次）
                 if (frame.at() > 0 && frame.at() < submittedAt - 500) return;
+                // 挂起态要捞出来：turn_state 本身不渲染（内部状态机），但它是
+                // "有待批准的工具"的唯一来源 —— 错过它就等于让用户干等。
+                //
+                // **不能拿 finished 当结束信号**：事件顺序是 AgentLoop 先发 finished，
+                // TurnRunner 之后才写 turn_state（IDLE / AWAITING_USER）——
+                // 一看到 finished 就断开，正好把挂起信息漏在流里（实测踩到：
+                // 审批闸拦下了工具，TUI 却直接回到提示符，用户根本没有机会点允许）。
+                if ("turn_state".equals(frame.type())) {
+                    String st = String.valueOf(frame.data().get("state"));
+                    if ("AWAITING_USER".equals(st)) {
+                        var raw = frame.data().get("awaitingTools");
+                        if (raw instanceof java.util.List<?> l && !l.isEmpty()) {
+                            awaiting.set(l.stream().map(String::valueOf).toList());
+                        }
+                    }
+                    // 终态才停订阅
+                    if ("IDLE".equals(st) || "AWAITING_USER".equals(st)) streaming.set(false);
+                }
+                // finished 只作为**兜底**：等 3 秒仍没等到 turn_state 就收工，
+                // 避免任何一条路径漏发状态事件时把界面挂死。
+                if ("finished".equals(frame.type())) {
+                    Thread.ofVirtual().start(() -> {
+                        try { Thread.sleep(3000); } catch (InterruptedException ignored) { }
+                        streaming.set(false);
+                    });
+                }
+                // 正文走 Markdown 渲染器（按行输出）；其它事件仍由 TuiRenderer 处理
+                if ("model_delta".equals(frame.type())) {
+                    Object raw = frame.data() == null ? null : frame.data().get("text");
+                    for (var l : markdown.feed(raw == null ? "" : String.valueOf(raw))) {
+                        printRendered(t, l, atLineStart);
+                    }
+                    t.writer().flush();
+                    return;
+                }
+                // 一轮结束/挂起：把半行和还没输出的表格块吐完（否则它们永远不显示）
+                if ("finished".equals(frame.type()) || "turn_state".equals(frame.type())) {
+                    for (var l : markdown.flush()) printRendered(t, l, atLineStart);
+                    t.writer().flush();
+                }
+                if ("message".equals(frame.type())) return;   // 正文已由 delta 渲染过，别打两遍
+
                 for (var line : TuiRenderer.render(frame).lines()) {
                     if (line.inline()) {
                         t.writer().print(line.text());
@@ -217,8 +376,6 @@ public final class TuiMain {
                     if (line.inline()) atLineStart.set(false);
                     t.writer().flush();
                 }
-                // 本轮结束：停止订阅（stop 返回 false → stream 退出）
-                if ("finished".equals(frame.type())) streaming.set(false);
             });
         } catch (Exception e) {
             if (streaming.get()) {
@@ -229,6 +386,53 @@ public final class TuiMain {
             }
         } finally {
             streaming.set(false);
+            // 恢复规范模式：下一步 readLine() 需要它（否则回显/行编辑全乱）
+            try { t.setAttributes(prevAttrs); } catch (Exception ignored) { }
+        }
+
+        // ── 人在环：有工具被拦下 → 当场问，允许就自动重发 ──
+        // 为什么不要求用户自己重发：用户的心智是"点一下允许，它继续做完"。
+        // 让他再打一遍同一句话，等于把审批的成本转嫁给了用户。
+        if (awaiting.get().isEmpty() || depth >= 2) return;
+        String tool = awaiting.get().get(0);
+        t.writer().println("⏸ 需要你确认：模型要调用 " + tool + "（本次**未执行**）");
+        t.writer().flush();
+
+        boolean allow;
+        try {
+            String ans = reader.readLine("允许执行 " + tool + "？(y/N) ");
+            allow = ans != null && (ans.equalsIgnoreCase("y") || ans.equalsIgnoreCase("yes")
+                || ans.strip().equals("是") || ans.strip().equals("允许"));
+        } catch (org.jline.reader.EndOfFileException | org.jline.reader.UserInterruptException e) {
+            allow = false;                       // 直接 Ctrl+D/Ctrl+C = 拒绝，绝不默认放行
+        }
+
+        postApproval(sessionId, tool, allow);
+        if (allow) {
+            t.writer().println("↻ 已允许，重发这一条…");
+            t.writer().flush();
+            ask(message, t, reader, depth + 1);
+        } else {
+            t.writer().println("✗ 已拒绝，本次不执行（继续对话可以换别的方式）");
+            t.writer().flush();
+        }
+    }
+
+    /** 记一条会话级授权（服务端只在下一次带 hitl=true 的请求里读它）。 */
+    private void postApproval(String sessionId, String tool, boolean granted) {
+        try {
+            var body = "{\"tool\":\"" + esc(tool) + "\",\"granted\":" + granted + "}";
+            var req = HttpRequest.newBuilder(
+                    URI.create(base + "/api/sessions/" + sessionId + "/approvals"))
+                .timeout(Duration.ofSeconds(10))
+                .header("Content-Type", "application/json")
+                .POST(HttpRequest.BodyPublishers.ofString(body)).build();
+            var resp = http.send(req, HttpResponse.BodyHandlers.ofString());
+            if (resp.statusCode() / 100 != 2) {
+                System.out.println("⚠ 授权记录失败：HTTP " + resp.statusCode());
+            }
+        } catch (Exception e) {
+            System.out.println("⚠ 授权记录失败：" + e.getMessage());
         }
     }
 
@@ -467,6 +671,211 @@ public final class TuiMain {
             return resp.statusCode() / 100 == 2 ? resp.body() : null;
         } catch (Exception e) {
             return null;
+        }
+    }
+
+    /** 排队位置：服务端 202 里带 {@code "queuePosition":"queued(N)"}；未排队返回 null。 */
+    static String queuedPosition(String json) {
+        if (json == null || !json.contains("\"queued\":true")) return null;
+        int i = json.indexOf("\"queuePosition\"");
+        if (i < 0) return "?";
+        int q1 = json.indexOf('"', json.indexOf(':', i) + 1);
+        int q2 = q1 > 0 ? json.indexOf('"', q1 + 1) : -1;
+        String raw = q1 > 0 && q2 > q1 ? json.substring(q1 + 1, q2) : "?";
+        int l = raw.indexOf('(');
+        int r = raw.indexOf(')', l + 1);
+        return l >= 0 && r > l ? raw.substring(l + 1, r) : raw;
+    }
+
+    /**
+     * 流式期间允许的少数命令。
+     *
+     * <p>只放"和当前这一轮/队列直接相关"的两个：其它命令往往要读服务端状态并打印面板，
+     * 在流式输出中间插入会互相踩行，等这一轮结束再敲更清楚。
+     *
+     * @return true = 已处理（继续等按键）；false = 应结束读取（如 Ctrl+C 的等价路径）
+     */
+    /** 忙时输入的分类（抽成静态方法以便单测）。 */
+    enum BusyInput { EMPTY, COMMAND, MESSAGE }
+
+    static BusyInput busyInputKind(String text) {
+        if (text == null || text.isBlank()) return BusyInput.EMPTY;
+        return text.strip().startsWith("/") ? BusyInput.COMMAND : BusyInput.MESSAGE;
+    }
+
+    private boolean commandWhileBusy(Terminal t, String line) {
+        var cmd = line.strip().split("\\s+")[0];
+        switch (cmd) {
+            case "/stop" -> {
+                interruptServer(t);
+                t.writer().println("⏹ 已请求停止（队列已暂停；/continue 继续发送）");
+                t.writer().flush();
+                return true;
+            }
+            case "/steer" -> {
+                // 老终端里 Shift+Enter 和 Enter 发的是同一个字节，这条是那些环境的兜底入口
+                var text = line.strip().substring("/steer".length()).strip();
+                if (text.isEmpty()) {
+                    t.writer().println("用法：/steer 补充的内容");
+                } else {
+                    steerServer(t, text);
+                }
+                t.writer().flush();
+                return true;
+            }
+            case "/continue" -> {
+                continueQueue(t);
+                t.writer().println("▶ 已继续发送（队列恢复）");
+                t.writer().flush();
+                return true;
+            }
+            default -> {
+                t.writer().println("忙时只支持 /stop、/continue、/steer（其余命令等这一轮结束）");
+                t.writer().flush();
+                return true;
+            }
+        }
+    }
+
+    /**
+     * 读掉一个 ESC 序列，判断是不是 Shift+Enter。
+     *
+     * <p>终端差异（都实测过才知道要认两种）：kitty / iTerm2「Report modify keys」/
+     * WezTerm / Ghostty 发 {@code CSI 13;2u}；xterm 的 modifyOtherKeys=2 发
+     * {@code CSI 27;2;13~}。**老终端根本分不出来**（和 Enter 一模一样）——
+     * 那种情况用 {@code /steer 内容} 兜底。
+     */
+    private boolean isShiftEnter(Terminal t) throws Exception {
+        var seq = new StringBuilder();
+        int c;
+        while ((c = t.reader().read(30)) != -1 && seq.length() < 16) {
+            seq.append((char) c);
+            if (seq.length() >= 2 && (seq.charAt(seq.length() - 1) == 'u'
+                    || seq.charAt(seq.length() - 1) == '~')) break;
+        }
+        return shiftEnterSequence(seq.toString());
+    }
+
+    /**
+     * ESC 之后的字节是否构成 Shift+Enter。
+     *
+     * <p>只认两种已知写法：{@code [13;2u}（kitty / iTerm2 / WezTerm / Ghostty）
+     * 与 {@code [27;2;13~}（xterm modifyOtherKeys=2）。**不做模糊匹配** ——
+     * 认错一个序列的后果是"按方向键把消息发出去了"。
+     */
+    static boolean shiftEnterSequence(String afterEsc) {
+        return "[13;2u".equals(afterEsc) || "[27;2;13~".equals(afterEsc);
+    }
+
+    /**
+     * 流式期间**补充一句**（不打断本轮，模型下一次思考时带上）。
+     *
+     * <p>与 {@link #submitWhileBusy} 的区别是语义：排队是"下一轮再做"，
+     * 插话是"这一轮就考虑进去"。失败自动回落到排队（服务端返回 {@code queued}）。
+     */
+    private void steerServer(Terminal t, String message) {
+        var sid = currentSession;
+        if (sid == null) {
+            t.writer().println("还没有会话（先发一条消息）");
+            t.writer().flush();
+            return;
+        }
+        try {
+            var body = "{\"message\":\"" + esc(message) + "\",\"hitl\":true}";
+            var req = HttpRequest.newBuilder(
+                    URI.create(base + "/api/sessions/" + encode(sid) + "/steer"))
+                .timeout(Duration.ofSeconds(10))
+                .header("Content-Type", "application/json")
+                .POST(HttpRequest.BodyPublishers.ofString(body)).build();
+            var resp = http.send(req, HttpResponse.BodyHandlers.ofString());
+            var out = resp.body() == null ? "" : resp.body();
+            if (out.contains("\"mode\":\"steered\"")) {
+                t.writer().println("↩ 已补充到本轮（模型下一次思考时生效）");
+            } else if (out.contains("\"mode\":\"queued\"")) {
+                t.writer().println("📥 本轮放不下了，已转为排队");
+            } else if (out.contains("\"mode\":\"turn\"")) {
+                t.writer().println("✓ 这一轮刚好结束，已作为新一轮发送");
+            } else if (resp.statusCode() == 429) {
+                t.writer().println("⚠ 补充没送达（排队已满）—— 请重新发送");
+            } else {
+                t.writer().println("✗ 补充失败：HTTP " + resp.statusCode());
+            }
+        } catch (Exception e) {
+            t.writer().println("✗ 补充失败：" + e.getMessage());
+        }
+    }
+
+    /**
+     * 流式期间提交一条消息 —— 服务端此刻正忙，会把它排进队列。
+     *
+     * <p>用与正常发送相同的端点：客户端不需要区分"空闲发送"和"忙时排队"，
+     * 那本来就是服务端的判定。
+     */
+    private void submitWhileBusy(Terminal t, String message) {
+        try {
+            var body = "{\"message\":\"" + esc(message) + "\",\"hitl\":true}";
+            var req = HttpRequest.newBuilder(URI.create(base + "/api/chat/async"))
+                .timeout(Duration.ofSeconds(10))
+                .header("Content-Type", "application/json")
+                .POST(HttpRequest.BodyPublishers.ofString(body)).build();
+            var resp = http.send(req, HttpResponse.BodyHandlers.ofString());
+            var pos = queuedPosition(resp.body());
+            if (pos != null) {
+                t.writer().println("📥 已排队（第 " + pos + " 位）");
+            } else if (resp.statusCode() == 429) {
+                t.writer().println("⚠ 排队已满，这条没发出去");
+            } else if (resp.statusCode() / 100 != 2) {
+                t.writer().println("✗ 提交失败：HTTP " + resp.statusCode());
+            } else {
+                t.writer().println("✓ 已提交");
+            }
+        } catch (Exception e) {
+            t.writer().println("✗ 提交失败：" + e.getMessage());
+        }
+    }
+
+    /** 通知服务端停止当前这一轮（会同时暂停队列）。 */
+    private boolean interruptServer(Terminal t) {
+        var sid = currentSession;
+        if (sid == null) {
+            t.writer().println("还没有会话（先发一条消息）");
+            t.writer().flush();
+            return false;
+        }
+        return post(t, "/api/sessions/" + encode(sid) + "/interrupt");
+    }
+
+    /** 继续发送（解除暂停）。 */
+    private boolean continueQueue(Terminal t) {
+        var sid = currentSession;
+        if (sid == null) {
+            t.writer().println("还没有会话（先发一条消息）");
+            t.writer().flush();
+            return false;
+        }
+        return post(t, "/api/sessions/" + encode(sid) + "/continue");
+    }
+
+    private static String encode(String s) {
+        return java.net.URLEncoder.encode(s, java.nio.charset.StandardCharsets.UTF_8);
+    }
+
+    private boolean post(Terminal t, String path) {
+        try {
+            var req = HttpRequest.newBuilder(URI.create(base + path))
+                .timeout(Duration.ofSeconds(10))
+                .POST(HttpRequest.BodyPublishers.noBody()).build();
+            var resp = http.send(req, HttpResponse.BodyHandlers.ofString());
+            if (resp.statusCode() / 100 != 2) {
+                t.writer().println("✗ 请求失败：HTTP " + resp.statusCode() + " " + resp.body());
+                t.writer().flush();
+                return false;
+            }
+            return true;
+        } catch (Exception e) {
+            t.writer().println("✗ 请求失败：" + e.getMessage());
+            t.writer().flush();
+            return false;
         }
     }
 

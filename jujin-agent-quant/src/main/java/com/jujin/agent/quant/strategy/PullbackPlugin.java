@@ -1,12 +1,13 @@
 package com.jujin.agent.quant.strategy;
 
-import com.jujin.agent.quant.AiguPattern;
-import com.jujin.agent.quant.Factor;
-import com.jujin.agent.quant.backtest.trade.AiguStrategy;
-import com.jujin.agent.quant.backtest.trade.TradingStrategy;
-import com.jujin.agent.quant.def.AiguStrategyDef;
+import com.jujin.agent.quant.factor.Factor;
+import com.jujin.agent.quant.contract.TradingStrategy;
+import com.jujin.agent.quant.contract.AiguStrategyDef;
 
 import java.util.Map;
+import com.jujin.agent.quant.contract.ScoreSlot;
+import com.jujin.agent.quant.contract.StrategyParams;
+import com.jujin.agent.quant.contract.StrategyPlugin;
 
 /**
  * pullback — <b>强势回调续涨</b>型策略（本仓实测有效的真实打法，第一方命名）。
@@ -46,5 +47,11 @@ public final class PullbackPlugin implements StrategyPlugin {
     @Override
     public TradingStrategy createStrategy() {
         return new AiguStrategy(AiguPattern.Mode.PULLBACK_CONTINUATION);
+    }
+
+    @Override
+    public TradingStrategy createStrategy(StrategyParams.TradeParams trade,
+                                          StrategyParams.TimingPolicy timing) {
+        return new AiguStrategy(trade, timing, AiguPattern.Mode.PULLBACK_CONTINUATION);
     }
 }

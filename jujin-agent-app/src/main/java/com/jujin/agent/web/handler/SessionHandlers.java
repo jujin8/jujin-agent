@@ -1,10 +1,10 @@
 package com.jujin.agent.web.handler;
 
-import static com.jujin.agent.web.ApiSupport.badRequest;
-import static com.jujin.agent.web.ApiSupport.pathVar;
-import static com.jujin.agent.web.ApiSupport.queryParam;
+import static com.jujin.agent.web.support.ApiSupport.badRequest;
+import static com.jujin.agent.web.support.ApiSupport.pathVar;
+import static com.jujin.agent.web.support.ApiSupport.queryParam;
 
-import com.jujin.agent.data.session.SessionStore;
+import com.jujin.agent.session.SessionStore;
 import com.jujin.agent.harness.session.SessionHub;
 import com.jujin.freeway.commons.json.JsonUtils;
 import com.jujin.freeway.http.HttpContext;
@@ -38,11 +38,11 @@ public final class SessionHandlers {
     public static final class Events implements RouteHandler {
         private final SessionStore store;
         private final SessionHub hub;
-        private final com.jujin.agent.data.AccountStore accounts;
+        private final com.jujin.agent.account.AccountStore accounts;
 
         @Inject
         public Events(SessionStore store, SessionHub hub,
-                      com.jujin.agent.data.AccountStore accounts) {
+                      com.jujin.agent.account.AccountStore accounts) {
             this.store = store;
             this.hub = hub;
             this.accounts = accounts;
@@ -63,7 +63,7 @@ public final class SessionHandlers {
                 }
             }
 
-            String accountId = accounts.current().accountId();
+            String accountId = accounts.currentId();
             if (!store.exists(accountId, sessionId)) {
                 // 会话不存在时**不假装空流**：前端据此提示"会话不存在"而不是"没有进度"
                 throw badRequest("会话不存在：" + sessionId);
@@ -82,24 +82,126 @@ public final class SessionHandlers {
      * 所以返回 202 + `requested:true`，真实结束由事件流里的 `turn_state → IDLE` 体现。
      */
     public static final class Interrupt implements RouteHandler {
-        private final com.jujin.agent.harness.loop.AsyncTurns asyncTurns;
+        private final com.jujin.agent.harness.loop.TurnFactory turns;
 
         @Inject
-        public Interrupt(com.jujin.agent.harness.loop.AsyncTurns asyncTurns) {
-            this.asyncTurns = asyncTurns;
+        public Interrupt(com.jujin.agent.harness.loop.TurnFactory turns) {
+            this.turns = turns;
         }
 
         @Override
         public void handle(HttpContext ctx) throws Exception {
             String sessionId = pathVar(ctx, "id");
             if (sessionId == null || sessionId.isBlank()) throw badRequest("缺少会话 id");
-            boolean running = asyncTurns.isRunning(sessionId);
-            asyncTurns.interrupt(sessionId);
+            // 停止 = 中止这一轮 + **暂停队列**（排队的消息不丢，但不自动续跑）
+            boolean running = turns.interrupt(sessionId);
             ctx.sendJson(202, Map.of(
                 "sessionId", sessionId,
                 "requested", true,
                 // 说清"当时有没有在跑"：没在跑时中止无意义，客户端不该等
-                "wasRunning", running));
+                "wasRunning", running,
+                "queuePaused", true));
+        }
+    }
+
+    /**
+     * `POST /api/sessions/{id}/continue` —— **显式继续发送**（解除 Stop 造成的队列暂停）。
+     *
+     * <p>为什么需要单独一条：Stop 之后队列是暂停的，而"再发一条消息"不应该静默把
+     * 用户按下的停止撤销掉。继续必须是一个明确动作，否则"我停了它怎么又跑起来了"。
+     */
+    public static final class ContinueQueue implements RouteHandler {
+        private final com.jujin.agent.harness.loop.TurnFactory turns;
+        private final com.jujin.agent.account.AccountStore accounts;
+
+        @Inject
+        public ContinueQueue(com.jujin.agent.harness.loop.TurnFactory turns,
+                             @Inject com.jujin.agent.account.AccountStore accounts) {
+            this.turns = turns;
+            this.accounts = accounts;
+        }
+
+        @Override
+        public void handle(HttpContext ctx) throws Exception {
+            String sessionId = pathVar(ctx, "id");
+            if (sessionId == null || sessionId.isBlank()) throw badRequest("缺少会话 id");
+            int queued = turns.resumeQueue(accounts.current(), sessionId, false);
+            ctx.sendJson(202, Map.of(
+                "sessionId", sessionId,
+                "resumed", true,
+                "queued", queued));
+        }
+    }
+
+    /**
+     * `POST /api/sessions/{id}/steer` —— **运行中补充一句**。
+     *
+     * <p>body：{@code {"message":"另外把 2021 年也带上"}}。
+     *
+     * <p>三种归宿用 {@code mode} 表达，客户端不需要赌"这一轮是不是刚好结束了"：
+     * <ul>
+     *   <li>{@code steered} —— 已进本轮邮箱，下一次模型调用前生效；</li>
+     *   <li>{@code queued} —— 本轮已在收尾或邮箱已满，转成排队（带位置）；</li>
+     *   <li>{@code turn} —— 会话其实空闲，这句当成新的一轮跑。</li>
+     * </ul>
+     * 只有"连排队都进不去"才回 429 —— 那是真的没送达，必须让用户知道。
+     */
+    public static final class Steer implements RouteHandler {
+        private final com.jujin.agent.harness.loop.TurnFactory turns;
+        private final com.jujin.agent.account.AccountStore accounts;
+
+        @Inject
+        public Steer(com.jujin.agent.harness.loop.TurnFactory turns,
+                     com.jujin.agent.account.AccountStore accounts) {
+            this.turns = turns;
+            this.accounts = accounts;
+        }
+
+        @Override
+        @SuppressWarnings("unchecked")
+        public void handle(HttpContext ctx) throws Exception {
+            String sessionId = pathVar(ctx, "id");
+            if (sessionId == null || sessionId.isBlank()) throw badRequest("缺少会话 id");
+            Map<String, Object> body = ctx.bodyAsJson(Map.class);
+            if (body == null) throw badRequest("需要 JSON 请求体");
+            String message = com.jujin.agent.web.support.ApiSupport.strField(body.get("message"), "message");
+            if (message == null || message.isBlank()) throw badRequest("缺少 message");
+
+            var receipt = turns.steer(accounts.current(), sessionId, message,
+                Boolean.TRUE.equals(body.get("hitl")));
+
+            var out = new LinkedHashMap<String, Object>();
+            out.put("sessionId", sessionId);
+            switch (receipt.mode()) {
+                case STEERED -> {
+                    out.put("mode", "steered");
+                    out.put("steerId", receipt.steerId());
+                    ctx.sendJson(200, out);
+                }
+                case QUEUED -> {
+                    out.put("mode", "queued");
+                    out.put("position", receipt.position());
+                    out.put("reason", receipt.reason());
+                    ctx.sendJson(200, out);
+                }
+                case TURN -> {
+                    out.put("mode", "turn");
+                    ctx.sendJson(202, out);
+                }
+                default -> {
+                    // 400 vs 429 要分清：能把内容改好后重发的是 400，
+                    // "现在没容量、等会再来"才是 429。混用会让客户端重试策略选错。
+                    boolean capacity = "QUEUE_FULL".equals(receipt.reason());
+                    out.put("error", switch (String.valueOf(receipt.reason())) {
+                        case "TOO_LONG" -> "补充太长（上限 " + com.jujin.agent.harness.loop
+                            .SteerMailbox.MAX_TEXT_CHARS + " 字符），请缩短后再发";
+                        case "EMPTY" -> "缺少 message";
+                        default -> "补充没送达（排队已满）—— 请重新发送";
+                    });
+                    out.put("reason", receipt.reason());
+                    ctx.sendJson(capacity ? 429 : 400, out);
+                }
+            }
         }
     }
 
@@ -128,7 +230,7 @@ public final class SessionHandlers {
 
             Map<String, Object> body = ctx.bodyAsJson(Map.class);
             if (body == null) throw badRequest("需要 JSON 请求体");
-            String tool = com.jujin.agent.web.ApiSupport.strField(body.get("tool"), "tool");
+            String tool = com.jujin.agent.web.support.ApiSupport.strField(body.get("tool"), "tool");
             if (tool == null || tool.isBlank()) throw badRequest("缺少 tool");
 
             boolean granted = Boolean.TRUE.equals(body.get("granted"));
@@ -150,18 +252,31 @@ public final class SessionHandlers {
         /** 心跳超过该时长视为不活跃。 */
         private static final long STALE_MS = 60_000;
 
+
         private final SessionStore store;
-        private final com.jujin.agent.data.AccountStore accounts;
+        private final com.jujin.agent.account.AccountStore accounts;
+        /**
+         * 排队状态就活在这个对象里（{@code TurnFactory} 的计数只是转发）。
+         * 直接拿队列而不是拿 {@code TurnFactory}：列表页只读状态，不需要装配一轮对话的一堆依赖。
+         */
+        private final com.jujin.agent.harness.loop.TurnQueue queue;
+        /** 卡住阈值与看门狗同源（同一个配置键），否则改了配置列表说法会对不上。 */
+        private final long stallHintMs;
 
         @Inject
-        public ListSessions(SessionStore store, com.jujin.agent.data.AccountStore accounts) {
+        public ListSessions(SessionStore store, com.jujin.agent.account.AccountStore accounts,
+                            com.jujin.agent.harness.loop.TurnQueue queue,
+                            @com.jujin.freeway.ioc.annotation.Symbol(
+                                "${agent.turn.stall-ms:300000}") long stallHintMs) {
             this.store = store;
             this.accounts = accounts;
+            this.queue = queue;
+            this.stallHintMs = Math.max(0, stallHintMs);
         }
 
         @Override
         public void handle(HttpContext ctx) throws Exception {
-            String accountId = accounts.current().accountId();
+            String accountId = accounts.currentId();
             var out = new ArrayList<Map<String, Object>>();
             for (var meta : store.sessions(accountId)) {
                 var state = store.state(accountId, meta.sessionId(), STALE_MS);
@@ -174,6 +289,21 @@ public final class SessionHandlers {
                 m.put("exists", state.exists());
                 m.put("visible", state.visible());
                 m.put("live", state.live());
+                // 排队要能看见：看不见的队列等于没有队列 —— 用户只会觉得"我发了但没反应"。
+                // 重启恢复后队列一律是暂停态，这两个字段正是让用户知道"还有 3 条等着续跑"
+                // 并找到 /continue 的唯一依据。
+                // 还活着但长时间没进展 —— 与 live 分开给：live 只说明进程在，不说明它在动
+                long idleMs = store.idleMs(meta.sessionId(), System.currentTimeMillis());
+                m.put("idleMs", idleMs);
+                // 在等用户确认的会话：告诉界面"等了多久"，别让一张十分钟前的卡片看起来还新鲜
+                long awaitingSince = store.awaitingSinceMs(accountId, meta.sessionId());
+                m.put("awaitingMs", awaitingSince < 0 ? -1
+                    : Math.max(0, System.currentTimeMillis() - awaitingSince));
+                m.put("stalled", stallHintMs > 0 && idleMs >= stallHintMs && state.live());
+                int queued = queue.size(meta.sessionId());
+                m.put("queued", queued);
+                // 没有待跑的就别报"暂停"：那只是用户上次按过停止留下的位，对界面没有意义
+                m.put("queuePaused", queued > 0 && queue.isPaused(meta.sessionId()));
                 out.add(m);
             }
             ctx.sendJson(200, Map.of("sessions", out));

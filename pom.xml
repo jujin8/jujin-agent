@@ -63,11 +63,6 @@
                 <version>${freeway.version}</version>
             </dependency>
             <dependency>
-                <groupId>com.h2database</groupId>
-                <artifactId>h2</artifactId>
-                <version>2.4.240</version>
-            </dependency>
-            <dependency>
                 <groupId>com.belerweb</groupId>
                 <artifactId>pinyin4j</artifactId>
                 <version>2.5.1</version>
@@ -76,13 +71,17 @@
     </dependencyManagement>
 
     <modules>
-        <module>jujin-agent-data</module>
-        <!-- runtime 只依赖 freeway-commons，排在 data 之后、quant/analyst 之前：
+        <module>jujin-agent-storage</module>
+        <module>jujin-agent-session</module>
+        <module>jujin-agent-indicators</module>
+        <module>jujin-agent-content</module>
+        <module>jujin-agent-market</module>
+        <module>jujin-agent-account</module>
+        <!-- runtime 只依赖 freeway-commons，排在 data 之后、quant/assess 之前：
              它是 agent 与 harness 之间的契约层，不得反向依赖领域模块 -->
         <module>jujin-agent-runtime</module>
         <module>jujin-agent-quant</module>
-        <module>jujin-agent-script</module>
-        <module>jujin-agent-analyst</module>
+        <module>jujin-agent-assess</module>
         <module>jujin-agent-abilities</module>
         <module>jujin-agent-harness</module>
         <module>jujin-agent-app</module>
@@ -101,6 +100,52 @@
 
     <build>
         <plugins>
+            <!--
+              测试隔离 —— 把两个根钉进 target/。
+
+              为什么需要：StoragePaths 的默认私有根是 ~/.jujin-agent，跑一次
+              `mvn test` 就会往开发者真实家目录写 market/、accounts/ 之类的东西。
+              2026-11-08 实测：一次全量测试在 ~/.jujin-agent 下建出了 market/（544K）。
+
+              为什么不改测试代码：StoragePaths 读的是 System.getenv，测试里改不了
+              （同 JVM 内改环境变量不可行），且新写的测试仍然会忘。放在 Maven 层
+              一次性收口。
+
+              JJ_DATA 直接把**公开数据根**钉在 target/test-data：程序根现在由 jar 位置推导，
+              测试跑在 classes 目录下推不出 jar，会落到模块目录 —— 那才是真会污染源码树的方向。
+              公开数据根本来就是"数据在哪"的问题，用 JJ_DATA 表达最直接（没有 JJ_APP 了）。
+            -->
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-surefire-plugin</artifactId>
+                <configuration>
+                    <environmentVariables>
+                        <JJ_HOME>${project.build.directory}/test-home</JJ_HOME>
+                        <JJ_DATA>${project.build.directory}/test-data</JJ_DATA>
+                    </environmentVariables>
+                </configuration>
+            </plugin>
+            <!--
+              关掉继承来的 GPG 签名。
+
+              来源：freeway-parent:1.5.7 把 maven-gpg-plugin 绑在 verify 相位的
+              sign-artifacts 上，**无 profile 门控、无条件执行**。本工程是应用
+              （打可执行 jar），不向 Maven Central 发布，签名没有意义；而它的代价是
+              `mvn install` / `mvn verify` 必须带 -Dgpg.skip=true，否则因为没有 gpg
+              直接构建失败 —— 一个与业务无关、每次都要记得的外部依赖。
+
+              为什么在项目里覆盖而不是改父 pom：父 pom 是外部依赖（com.jujin8.freeway），
+              不该为了本地构建去 fork 它。
+
+              将来真要发版：把下面的 skip 改成 ${gpg.skip} 并把属性置 false 即可。
+            -->
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-gpg-plugin</artifactId>
+                <configuration>
+                    <skip>true</skip>
+                </configuration>
+            </plugin>
             <!--
               架构边界断言 —— 绑在 verify（打包前），而不是 test。
 
@@ -126,6 +171,71 @@
                             <executable>bash</executable>
                             <arguments>
                                 <argument>${project.basedir}/scripts/check-retired.sh</argument>
+                            </arguments>
+                            <workingDirectory>${project.basedir}</workingDirectory>
+                        </configuration>
+                    </execution>
+                    <!--
+                      模块依赖一致性 —— pom 声明与实际引用必须双向对齐。
+                      Maven 的传递依赖能让"没声明却能用"编译通过，两个方向的错误都能长期潜伏：
+                      用了没声明（上游一改就莫名其妙编译失败）、声明了没用（白拖依赖进打包）。
+                      实测抓到过 app 用 assess 不声明、harness 声明 abilities 零引用、
+                      app 声明 cli 把 JLine 打进服务端 jar 三例。
+                    -->
+                    <!--
+                      quant 包级边界 —— 包之间必须是 DAG，且低层不得反向依赖高层。
+                      Maven 只到"模块"粒度，包内怎么互引编译器不管。2026-11-09 审计时
+                      quant 里有 4 处环（strategy↔backtest.trade、backtest↔backtest.trade、
+                      root↔backtest/strategy），靠约定维持不住，改成构建期断言。
+                    -->
+                    <execution>
+                        <id>check-packages</id>
+                        <phase>verify</phase>
+                        <goals><goal>exec</goal></goals>
+                        <configuration>
+                            <executable>bash</executable>
+                            <arguments>
+                                <argument>${project.basedir}/scripts/check-packages.sh</argument>
+                            </arguments>
+                            <workingDirectory>${project.basedir}</workingDirectory>
+                        </configuration>
+                    </execution>
+                    <!-- 包级环：Maven 只管模块级，包与包互相 import 编译器不管。
+                         2026-11-10 清掉 19 对互引后加此断言，防止再长回来。 -->
+                    <!-- 外部依赖：pom 里声明了、main+test 却一处不用 → 红。
+                         check-deps.sh 只比内部模块，第三方库完全在它视野外（h2 就这样躺了半年）。 -->
+                    <execution>
+                        <id>check-unused-deps</id>
+                        <phase>verify</phase>
+                        <goals><goal>exec</goal></goals>
+                        <configuration>
+                            <executable>bash</executable>
+                            <arguments>
+                                <argument>${project.basedir}/scripts/check-unused-deps.sh</argument>
+                            </arguments>
+                            <workingDirectory>${project.basedir}</workingDirectory>
+                        </configuration>
+                    </execution>
+                    <execution>
+                        <id>check-cycles</id>
+                        <phase>verify</phase>
+                        <goals><goal>exec</goal></goals>
+                        <configuration>
+                            <executable>bash</executable>
+                            <arguments>
+                                <argument>${project.basedir}/scripts/check-cycles.sh</argument>
+                            </arguments>
+                            <workingDirectory>${project.basedir}</workingDirectory>
+                        </configuration>
+                    </execution>
+                    <execution>
+                        <id>check-deps</id>
+                        <phase>verify</phase>
+                        <goals><goal>exec</goal></goals>
+                        <configuration>
+                            <executable>bash</executable>
+                            <arguments>
+                                <argument>${project.basedir}/scripts/check-deps.sh</argument>
                             </arguments>
                             <workingDirectory>${project.basedir}</workingDirectory>
                         </configuration>

@@ -1,10 +1,10 @@
 package com.jujin.agent.web.handler;
 
-import static com.jujin.agent.web.ApiSupport.badRequest;
+import static com.jujin.agent.web.support.ApiSupport.badRequest;
 
-import com.jujin.agent.data.session.SessionStore;
+import com.jujin.agent.session.SessionStore;
 import com.jujin.freeway.commons.json.JsonUtils;
-import com.jujin.agent.web.ApiSupport;
+import com.jujin.agent.web.support.ApiSupport;
 import com.jujin.freeway.http.HttpContext;
 import com.jujin.freeway.http.route.RouteHandler;
 import com.jujin.freeway.ioc.annotation.Inject;
@@ -22,70 +22,48 @@ public final class ChatHandlers {
      * POST /api/chat - 发送消息
      */
     public static final class SendMessage implements RouteHandler {
-        private final SessionStore sessions;
-        private final com.jujin.agent.data.AccountStore accounts;
-        private final com.jujin.agent.harness.loop.TurnRunner turns;
-        private final com.jujin.agent.harness.agent.AgentTurn agentTurn;
+        private final com.jujin.agent.harness.loop.TurnFactory turns;
+        private final com.jujin.agent.account.AccountStore accounts;
 
-        public SendMessage(@Inject SessionStore sessions,
-                           @Inject com.jujin.agent.data.AccountStore accounts,
-                           @Inject com.jujin.agent.harness.loop.TurnRunner turns,
-                           @Inject com.jujin.agent.harness.agent.AgentTurn agentTurn) {
-            this.accounts = accounts;
-            this.sessions = sessions;
+        public SendMessage(@Inject com.jujin.agent.harness.loop.TurnFactory turns,
+                           @Inject com.jujin.agent.account.AccountStore accounts) {
             this.turns = turns;
-            this.agentTurn = agentTurn;
+            this.accounts = accounts;
         }
 
         @Override
         @SuppressWarnings("unchecked")
         public void handle(HttpContext ctx) throws Exception {
             Map<String, Object> body = ctx.bodyAsJson(Map.class);
-            if (body == null) {
-                throw badRequest("需要 JSON 请求体");
-            }
-            // 账户即数据分区：会话归属当前账户，不再用 "default" 兜底
-            //（旧兜底会让所有未显式传 userId 的调用共享同一个会话域，且掩盖账户缺失）
-            String userId = accounts.current().accountId();
+            if (body == null) throw badRequest("需要 JSON 请求体");
             String message = ApiSupport.strField(body.get("message"), "message");
+            if (message == null || message.isBlank()) throw badRequest("缺少 message");
 
-            if (message == null || message.isBlank()) {
-                throw badRequest("缺少 message");
+            String sessionId = com.jujin.agent.session.Sessions.main();
+            // 装配（策略/消息记录/失败判定）全在 TurnFactory —— 同步与异步只有执行方式不同
+            var outcome = turns.runInteractive(accounts.current(), sessionId, message,
+                Boolean.TRUE.equals(body.get("hitl")));
+            if (!outcome.ok()) {
+                // 忙碌 ≠ 失败：409 让客户端知道"稍后重试"，502 会让它以为服务挂了。
+                // 原因要**结构化**回给客户端（busy / not_deferrable 的重试策略相反），
+                // 不能只给一句话让它猜。
+                if (outcome.reason() != null) {
+                    ctx.sendJson(409, java.util.Map.of(
+                        "error", outcome.error() == null ? "会话忙" : outcome.error(),
+                        "reason", outcome.reason().name().toLowerCase(java.util.Locale.ROOT)));
+                    return;
+                }
+                // 失败要明确告诉调用方，不能回 200 + 空文本
+                throw new com.jujin.agent.web.support.ApiException(502, "这一轮执行失败：" + outcome.error());
             }
-
-            String sessionId = com.jujin.agent.data.session.Sessions.main();
-
-            String response;
-            {
-                // **能力池路径**：工具的唯一来源是 AbilityCatalog
-                var agentResult = new java.util.concurrent.atomic.AtomicReference<
-                    com.jujin.agent.harness.agent.AgentTurn.Result>();
-                // 进度出口：deep_diagnosis 的节点进度会写进**同一条会话事件流**
-                final com.jujin.agent.harness.agent.AgentTurn turner = agentTurn;
-                var agentBody = new com.jujin.agent.harness.loop.TurnRunner.Body<
-                        com.jujin.agent.harness.agent.AgentTurn.Result>() {
-                    @Override public com.jujin.agent.harness.agent.AgentTurn.Result run(
-                            com.jujin.agent.harness.loop.TurnRunner.Context c) throws Exception {
-                        return turner.body(accounts.current(), accounts.current().defaultMarket(),
-                            message, c.events()).run(c);
-                    }
-                };
-                var turn = turns.run(userId, sessionId, ctx2 -> {
-                    var r = agentBody.run(ctx2);
-                    agentResult.set(r);
-                    return r;
-                }, com.jujin.agent.harness.agent.AgentTurn::isAwaiting);
-                if (!turn.ok()) throw new RuntimeException("这一轮执行失败：" + turn.error());
-                var r = agentResult.get();
-                response = r == null ? "" : r.text();
-            }
-
-            // 回写历史（会话事件流只记事件，不记消息正文 —— 正文留在这里）
-            // 历史写进事件流（`message` 事件）—— 与 turn/tool/进度同一条时间线
-            var recorder = new com.jujin.agent.data.session.SessionRecorder(sessions, userId, sessionId);
-            recorder.message("user", message);
-            recorder.message("assistant", response);
-            ctx.sendJson(200, Map.of("type", "TEXT", "text", response));
+            // awaitingUser：这一轮在等用户答复（例如审批）—— 客户端据此弹卡片，
+            // 而不是把"已回复"当成"已经结束"。
+            // aborted：用户按了停止。文本可能只是半截，客户端据此决定要不要显示"已停止"
+            // —— 把它当正常回复显示，用户会以为模型自己说完了。
+            ctx.sendJson(200, Map.of("type", "TEXT",
+                "text", outcome.text() == null ? "" : outcome.text(),
+                "awaitingUser", outcome.awaitingUser(),
+                "aborted", outcome.aborted()));
         }
     }
 
@@ -97,21 +75,14 @@ public final class ChatHandlers {
      * 同步接口暂时保留给"短任务 + 想要一次性结果"的调用方。
      */
     public static final class SendMessageAsync implements RouteHandler {
-        private final SessionStore sessions;
-        private final com.jujin.agent.data.AccountStore accounts;
-        private final com.jujin.agent.harness.loop.AsyncTurns asyncTurns;
-
-        private final com.jujin.agent.harness.agent.AgentTurn agentTurn;
+        private final com.jujin.agent.harness.loop.TurnFactory turns;
+        private final com.jujin.agent.account.AccountStore accounts;
 
         @Inject
-        public SendMessageAsync(@Inject SessionStore sessions,
-                                @Inject com.jujin.agent.data.AccountStore accounts,
-                                @Inject com.jujin.agent.harness.loop.AsyncTurns asyncTurns,
-                                @Inject com.jujin.agent.harness.agent.AgentTurn agentTurn) {
+        public SendMessageAsync(@Inject com.jujin.agent.harness.loop.TurnFactory turns,
+                                @Inject com.jujin.agent.account.AccountStore accounts) {
+            this.turns = turns;
             this.accounts = accounts;
-            this.sessions = sessions;
-            this.asyncTurns = asyncTurns;
-            this.agentTurn = agentTurn;
         }
 
         @Override
@@ -119,22 +90,12 @@ public final class ChatHandlers {
         public void handle(HttpContext ctx) throws Exception {
             Map<String, Object> body = ctx.bodyAsJson(Map.class);
             if (body == null) throw badRequest("需要 JSON 请求体");
-            String userId = accounts.current().accountId();
             String message = ApiSupport.strField(body.get("message"), "message");
             if (message == null || message.isBlank()) throw badRequest("缺少 message");
 
-            String sessionId = com.jujin.agent.data.session.Sessions.main();
-
-            // 异步也要写历史 —— 否则"异步问的话"永远不出现在历史里
-            var recorder = new com.jujin.agent.data.session.SessionRecorder(sessions, userId, sessionId);
-            recorder.message("user", message);
-
-            var accepted = asyncTurns.submit(userId, sessionId, ctx2 -> {
-                var r = agentTurn.body(accounts.current(),
-                    accounts.current().defaultMarket(), message, ctx2.events()).run(ctx2);
-                recorder.message("assistant", r == null ? "" : r.text());
-                return r;
-            }, com.jujin.agent.harness.agent.AgentTurn::isAwaiting);
+            String sessionId = com.jujin.agent.session.Sessions.main();
+            var accepted = turns.submitInteractive(accounts.current(), sessionId, message,
+                Boolean.TRUE.equals(body.get("hitl")));
 
             if (!accepted.accepted()) {
                 // 忙 ≠ 出错：用 429 让客户端知道"可以重试"，而不是 500
@@ -142,12 +103,29 @@ public final class ChatHandlers {
                     "accepted", false, "reason", accepted.reason(), "sessionId", sessionId));
                 return;
             }
-            ctx.sendJson(202, Map.of(
-                "accepted", true,
-                "sessionId", sessionId,
-                // 客户端据此订阅事件流（含断线重连的 after 语义）
-                "eventsPath", "/api/sessions/" + sessionId + "/events"));
+            ctx.sendJson(202, acceptedBody(accepted.reason(), sessionId));
         }
+    }
+
+    /**
+     * 202 受理体。
+     *
+     * <p>抽成静态方法是为了能单测：`Map.of` **不接受 null 值** —— 不排队时
+     * `queuePosition` 为 null，直接塞进 Map.of 会把每一次正常提交都变成 500
+     * （实测踩到：第一条消息 HTTP 500，日志里是 Map.of 的 NPE）。
+     */
+    static Map<String, Object> acceptedBody(String reason, String sessionId) {
+        // reason 形如 queued(2)：已排队，位置即"前面还有几条"。客户端据此显示"排队中"，
+        // 并且**不要再发一遍** —— 这条消息已经受理了。
+        boolean queued = reason != null && reason.startsWith("queued(");
+        var m = new java.util.LinkedHashMap<String, Object>();
+        m.put("accepted", true);
+        m.put("sessionId", sessionId);
+        m.put("queued", queued);
+        if (queued) m.put("queuePosition", reason);
+        // 客户端据此订阅事件流（含断线重连的 after 语义）
+        m.put("eventsPath", "/api/sessions/" + sessionId + "/events");
+        return m;
     }
 
     /**
@@ -162,18 +140,18 @@ public final class ChatHandlers {
      */
     public static final class GetHistory implements RouteHandler {
         private final SessionStore sessions;
-        private final com.jujin.agent.data.AccountStore accounts;
+        private final com.jujin.agent.account.AccountStore accounts;
 
         @Inject
         public GetHistory(@Inject SessionStore sessions,
-                          @Inject com.jujin.agent.data.AccountStore accounts) {
+                          @Inject com.jujin.agent.account.AccountStore accounts) {
             this.sessions = sessions;
             this.accounts = accounts;
         }
 
         @Override
         public void handle(HttpContext ctx) throws Exception {
-            String userId = accounts.current().accountId();
+            String userId = accounts.currentId();
             var out = new java.util.ArrayList<Map<String, Object>>();
             for (var meta : sessions.sessions(userId)) {
                 var msgs = new java.util.ArrayList<Map<String, Object>>();
@@ -204,21 +182,21 @@ public final class ChatHandlers {
      */
     public static final class ClearSession implements RouteHandler {
         private final SessionStore sessions;
-        private final com.jujin.agent.data.AccountStore accounts;
+        private final com.jujin.agent.account.AccountStore accounts;
 
         @Inject
         public ClearSession(@Inject SessionStore sessions,
-                            @Inject com.jujin.agent.data.AccountStore accounts) {
+                            @Inject com.jujin.agent.account.AccountStore accounts) {
             this.sessions = sessions;
             this.accounts = accounts;
         }
 
         @Override
         public void handle(HttpContext ctx) throws Exception {
-            String userId = accounts.current().accountId();
+            String userId = accounts.currentId();
             String sessionId = ApiSupport.strField(ctx.queryParam("sessionId").orElse(null), "sessionId");
             if (sessionId == null || sessionId.isBlank()) {
-                sessionId = com.jujin.agent.data.session.Sessions.main();
+                sessionId = com.jujin.agent.session.Sessions.main();
             }
             if (!sessions.exists(userId, sessionId)) {
                 ctx.sendJson(404, Map.of(

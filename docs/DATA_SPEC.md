@@ -98,7 +98,7 @@
 
 ## 三、数据主题 → 分析师映射
 
-每个分析师通过 `dataSpecs()` 声明数据需求，`LocalDataStore` 按需供应：
+每个分析师通过 `dataSpecs()` 声明数据需求，`TopicDataResolver` 按需供应：
 
 | 分析师 | Role | 消费的 Topic | 新鲜度 | 必需？ | 备注 |
 |--------|------|-------------|--------|-------|------|
@@ -114,7 +114,7 @@
 
 ## 四、新鲜度阈值
 
-统一调优点，定义在 `LocalDataStore.AGE_LIMITS`：
+统一调优点，定义在 `TopicDataResolver.AGE_LIMITS`：
 
 | Freshness | 时限 | 适用场景 |
 |-----------|------|---------|
@@ -270,7 +270,7 @@ Offset  Size   Type     Field         说明
 | GET/DELETE | `/api/memory/{code}` | 查看/清除记忆 |
 | POST | `/api/memory/{code}/reflect` | 手动触发反思 |
 | GET | `/api/watchlist/{market}` | 自选列表 |
-| GET | `/api/alerts` | 预警列表 |
+| GET/POST/DELETE | `/api/alerts` | 预警列表 / 新增 / 删除（`?code=` 缺省删全部） |
 
 ---
 
@@ -280,13 +280,13 @@ Offset  Size   Type     Field         说明
 |---|------|------|
 | `SourceAdapter` | SPI接口，定义fetch/name/topics/markets | `data-model/spi/` |
 | `DataFeed` | 多源数据采集，failover/parallel策略 | `data-model/data/` |
-| `LocalDataStore` | 本地优先数据访问层，cache-or-fetch | `data-store/store/` |
+| `TopicDataResolver` | 本地优先数据访问层，cache-or-fetch | `data-store/store/` |
 | `DataSession` | 单次诊断的数据会话，持有 asOfDate + 缓存 | `data-store/store/` |
 | `TopicNormalizer` | 多源合并/去重/排序 | `data-model/data/` |
 | `KlineStore` | K线二进制存储引擎（56B/rec, big-endian, 二分搜索） | `data-store/db/` |
 | `*Cache` (5个) | JSONL持久化（News/FundFlow/Consensus/Announcements/Sector） | `data-store/` |
 | `DataCollector` | K线定时采集 | `data/db/` |
 | `SectorCollector` | 板块定时采集 | `data/db/` |
-| `DataService` | 数据门面，组装 StockInfo + Enricher + Quote | `data/` |
+| `MarketDataGateway` | 数据门面，组装 StockInfo + Enricher + Quote | `data/` |
 | `AnalystBase` | 分析师模板方法（含 protected dataSpecs()） | `analyst/analyst/` |
 | `DataSpec` | 数据规格记录(topic, freshness, minItems, allowFetch) | `data-model/spi/` |

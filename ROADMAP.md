@@ -16,7 +16,7 @@
 ### 数据供给架构 (v0.0.7 — 推送→拉取)
 - `DataSpec` — 分析师声明数据需求（topic + 新鲜度 + 最小条数）
 - `DataSession` — 诊断级隔离，同诊断内相同 topic 只需首次拉取
-- `LocalDataStore` — cache-or-fetch 本地优先数据层，封装 KlineStore/NewsCache/FundamentalsCache/FundFlowCache + DataFeed
+- `TopicDataResolver` — cache-or-fetch 本地优先数据层，封装 KlineStore/NewsCache/FundamentalsCache/FundFlowCache + DataFeed
 - 6 分析师 + CatalystHunter 迁移到 `store.query()` 拉取模式（MarketAnalyst 直接使用预计算 TechnicalSummary，不走 DataFeed）
 - 移除 `fetchAllTopics()` / `topicCache` 旧推送式管线
 - `DataItem.stockCode` — 跨股数据身份标识 + `AnalystBase.filterByCode()` 防御过滤

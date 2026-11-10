@@ -1,9 +1,9 @@
 package com.jujin.agent.harness.approval;
 
-import com.jujin.agent.runtime.Tool;
-import com.jujin.agent.runtime.ApprovalPolicy;
-import com.jujin.agent.runtime.Sensitivity;
-import com.jujin.agent.runtime.ToolSpec;
+import com.jujin.agent.runtime.tool.Tool;
+import com.jujin.agent.runtime.tool.ApprovalPolicy;
+import com.jujin.agent.runtime.core.Sensitivity;
+import com.jujin.agent.runtime.core.ToolSpec;
 import org.junit.jupiter.api.Test;
 
 import java.util.Map;

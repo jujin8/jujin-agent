@@ -1,5 +1,8 @@
 package com.jujin.agent.quant.backtest.trade;
 
+import com.jujin.agent.quant.contract.EntryMode;
+import com.jujin.agent.quant.contract.ExitReason;
+
 /**
  * 组合目标 — 组合构建层（PortfolioConstruction）的输出，执行层（OrderExecution）的输入。
  *

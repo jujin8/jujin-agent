@@ -31,16 +31,19 @@ public final class MaintenanceHandlers {
      */
     public static final class LedgerImportRun implements RouteHandler {
         private final com.jujin.agent.abilities.support.ledger.LedgerImport importer;
-        private final com.jujin.agent.data.AccountStore accounts;
+        private final com.jujin.agent.account.AccountStore accounts;
         public LedgerImportRun(
                 @Inject com.jujin.agent.abilities.support.ledger.LedgerImport importer,
-                @Inject com.jujin.agent.data.AccountStore accounts) {
+                @Inject com.jujin.agent.account.AccountStore accounts) {
             this.importer = importer;
             this.accounts = accounts;
         }
         @Override public void handle(HttpContext ctx) throws Exception {
-            String accountId = accounts.current().accountId();
-            var dir = com.jujin.agent.data.StoragePaths.ROOT.resolve("diagnosis/memory");
+            String accountId = accounts.currentId();
+            // 走常量，不要写字面量：LayoutMigration 会把 diagnosis/memory 搬进 store/diagnosis/memory，
+            // 写死旧路径的结果是"端点永远扫到 0 个文件"却返回 200 —— 静默失败。
+            var dir = com.jujin.agent.storage.StoragePaths.home()
+                .resolve(com.jujin.agent.storage.StoragePaths.STORE_DIAGNOSIS_MEMORY);
             var s = importer.importFromMemory(accountId, dir);
             ctx.sendJson(200, Map.of("account", accountId, "dir", dir.toString(),
                 "scanned", s.scanned(), "imported", s.imported(), "skipped", s.skipped()));
@@ -54,11 +57,11 @@ public final class MaintenanceHandlers {
      */
     public static final class LedgerBackfillRun implements RouteHandler {
         private final LedgerBackfill backfill;
-        private final com.jujin.agent.data.AccountStore accounts;
+        private final com.jujin.agent.account.AccountStore accounts;
 
         @Inject
         public LedgerBackfillRun(LedgerBackfill backfill,
-                                 com.jujin.agent.data.AccountStore accounts) {
+                                 com.jujin.agent.account.AccountStore accounts) {
             this.backfill = backfill;
             this.accounts = accounts;
         }
@@ -66,17 +69,17 @@ public final class MaintenanceHandlers {
         @Override
         public void handle(HttpContext ctx) throws Exception {
             LocalDate today = LocalDate.now();
-            String raw = com.jujin.agent.web.ApiSupport.queryParam(ctx, "today");
+            String raw = com.jujin.agent.web.support.ApiSupport.queryParam(ctx, "today");
             if (raw != null && !raw.isBlank()) {
                 try {
                     today = LocalDate.parse(raw.strip());
                 } catch (RuntimeException e) {
-                    throw com.jujin.agent.web.ApiSupport.badRequest("today 必须是 YYYY-MM-DD：" + raw);
+                    throw com.jujin.agent.web.support.ApiSupport.badRequest("today 必须是 YYYY-MM-DD：" + raw);
                 }
             }
-            String accountId = com.jujin.agent.web.ApiSupport.queryParam(ctx, "account") == null
-                ? accounts.current().accountId()
-                : com.jujin.agent.web.ApiSupport.queryParam(ctx, "account").strip();
+            String accountId = com.jujin.agent.web.support.ApiSupport.queryParam(ctx, "account") == null
+                ? accounts.currentId()
+                : com.jujin.agent.web.support.ApiSupport.queryParam(ctx, "account").strip();
             var s = backfill.run(accountId, today);
             var m = new LinkedHashMap<String, Object>();
             m.put("account", accountId);

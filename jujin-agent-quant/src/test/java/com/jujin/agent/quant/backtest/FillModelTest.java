@@ -1,12 +1,14 @@
 package com.jujin.agent.quant.backtest;
 
-import com.jujin.agent.data.Market;
+import com.jujin.agent.storage.Market;
 import org.junit.jupiter.api.Test;
 
 import java.time.LocalDate;
 import java.util.*;
 
 import static org.junit.jupiter.api.Assertions.*;
+import com.jujin.agent.quant.contract.MarketSnapshot;
+import com.jujin.agent.quant.contract.MarketDataAccess;
 
 /**
  * {@link FillModel} 单元测试 — 验证成交价格模型。

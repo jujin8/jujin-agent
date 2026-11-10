@@ -1,11 +1,11 @@
 package com.jujin.agent.migration;
 
-import com.jujin.agent.data.KLineBar;
-import com.jujin.agent.data.Market;
-import com.jujin.agent.data.StoragePaths;
-import com.jujin.agent.data.db.AdjFactorStore;
-import com.jujin.agent.data.db.KlineStore;
-import com.jujin.agent.data.db.KlineStore.Period;
+import com.jujin.agent.storage.KLineBar;
+import com.jujin.agent.storage.Market;
+import com.jujin.agent.storage.StoragePaths;
+import com.jujin.agent.storage.db.AdjFactorStore;
+import com.jujin.agent.storage.db.KlineStore;
+import com.jujin.agent.storage.model.KlinePeriod;
 import com.jujin.freeway.commons.json.JsonArray;
 import com.jujin.freeway.commons.json.JsonUtils;
 import org.slf4j.Logger;
@@ -53,21 +53,21 @@ public final class IndexKlineReimport {
     private IndexKlineReimport() {}
 
     public static void main(String[] args) throws Exception {
-        run(args.length > 0 ? Path.of(args[0]) : StoragePaths.ROOT);
+        run(args.length > 0 ? Path.of(args[0]) : StoragePaths.home());
     }
 
-    public static void run(Path appDir) throws Exception {
-        var klineStore = new KlineStore(appDir, new AdjFactorStore(appDir));
+    public static void run(Path homeDir) throws Exception {
+        var klineStore = new KlineStore(homeDir);
         var http = HttpClient.newBuilder()
             .connectTimeout(Duration.ofSeconds(10)).build();
 
         // ── 1. 全部 CN 基准指数重采到指数命名空间（CN/index/{code}.bin） ──
         for (var e : INDEX_SYMBOLS.entrySet()) {
             var indexBars = fetchAll(http, e.getValue(), LocalDate.of(2000, 1, 1));
-            int n = klineStore.upsertIndex(indexBars, e.getKey(), Market.CN, Period.DAILY);
-            // **同时写库**（quote.db.bars, is_index=1）：`upsertIndex` 走的是旧的二进制文件路径，
-            // 迁到 SQLite 后那些文件没人读了 —— 只写文件等于"导入了但系统看不到"
-            // （实测：指数历史只有 28 天，大盘上下文/基准收益全靠它 → 回测结论全错）
+            int n = klineStore.upsertIndex(indexBars, e.getKey(), Market.CN, KlinePeriod.DAILY);
+            // 注意：upsertIndex **现在已经写库**（quote.db.bars, is_index=1），不再写 .bin。
+            // 下面这段额外写一次库里是历史上的"文件+库双写"，保留只为不改变这个已离线跑的
+            // 迁移工具的行为（两次 upsert 幂等）；重跑前可只在库缺失时执行。
             int dbRows = 0;
             try {
                 // 需要一个 SymbolSource（PublicDatabases 会读 pool 参数）；null 会直接 NPE
@@ -79,9 +79,9 @@ public final class IndexKlineReimport {
                     }
                     @Override public String expand(String input) { return input; }
                 };
-                var dbs = new com.jujin.agent.data.db.PublicDatabases(symbols, StoragePaths.DATA);
+                var dbs = new com.jujin.agent.storage.db.PublicDatabases(symbols, StoragePaths.data());
                 dbs.bootstrapAll();
-                dbRows = new com.jujin.agent.data.db.QuoteBars(dbs)
+                dbRows = new com.jujin.agent.storage.db.QuoteBars(dbs)
                     .upsert(indexBars, e.getKey(), Market.CN, "D", true);
             } catch (RuntimeException ex) {
                 LOG.warn("index {} 写库失败: {}", e.getKey(), ex.getMessage());
@@ -91,8 +91,10 @@ public final class IndexKlineReimport {
         }
 
         // ── 2. 根目录的遗留指数文件备份（可能损坏/混合序列，避免回退读到坏数据） ──
+        // 系统已不再读 .bin（KlineStore 只剩 SQLite 一条路径），这里只是把历史文件挪开；
+        // 路径由 StoragePaths.klineFile 描述（旧文件布局的唯一来源）。
         for (String code : INDEX_SYMBOLS.keySet()) {
-            Path p = klineStore.filePath(code, Market.CN, Period.DAILY, false);
+            Path p = StoragePaths.klineFile(homeDir, "CN", code, "");
             if (!Files.exists(p)) continue;
             Path bak = p.resolveSibling(p.getFileName() + ".legacy.bak");
             Files.move(p, bak, StandardCopyOption.REPLACE_EXISTING);

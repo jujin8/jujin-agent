@@ -1,6 +1,6 @@
 package com.jujin.agent.app;
 
-import com.jujin.agent.data.MetricEvent;
+import com.jujin.agent.market.event.MetricEvent;
 import com.jujin.freeway.ioc.event.EventBus;
 import com.jujin.freeway.ioc.Freeway;
 import org.junit.jupiter.api.Test;

@@ -1,27 +1,23 @@
 package com.jujin.agent.quant.backtest;
 
-import com.jujin.agent.quant.StockScore;
-import com.jujin.agent.quant.StockFactors;
-import com.jujin.agent.quant.Factor;
-import com.jujin.agent.quant.FactorEngine;
-import com.jujin.agent.quant.FactorPrecomputeService;
-import com.jujin.agent.quant.SectorHeatService;
-import com.jujin.agent.quant.StrategyDef;
-import com.jujin.agent.quant.strategy.GateContext;
-import com.jujin.agent.quant.strategy.StrategyPlugin;
+import com.jujin.agent.quant.contract.StockScore;
+import com.jujin.agent.quant.factor.StockFactors;
+import com.jujin.agent.quant.factor.Factor;
+import com.jujin.agent.quant.factor.FactorEngine;
+import com.jujin.agent.quant.precompute.FactorPrecomputeService;
+import com.jujin.agent.quant.factor.SectorHeatService;
+import com.jujin.agent.quant.contract.StrategyDef;
+import com.jujin.agent.quant.contract.GateContext;
+import com.jujin.agent.quant.contract.StrategyPlugin;
 import com.jujin.agent.quant.backtest.trade.Order;
-import com.jujin.agent.quant.backtest.trade.TradingStrategy;
-import com.jujin.agent.quant.backtest.trade.DateContext;
+import com.jujin.agent.quant.contract.TradingStrategy;
+import com.jujin.agent.quant.contract.DateContext;
 import com.jujin.agent.quant.backtest.trade.RiskManager;
-import com.jujin.agent.quant.backtest.StrategyParams;
-import com.jujin.agent.data.Market;
-import com.jujin.agent.data.StockIdentity;
-import com.jujin.agent.data.StockInfoIndex;
-import com.jujin.agent.data.TradingCalendar;
-import com.jujin.agent.data.db.FinDataStore;
-import com.jujin.agent.data.db.KlineStore;
-import com.jujin.agent.data.db.MarketDailyStore;
-import com.jujin.agent.data.db.PrecomputedFactorStore;
+import com.jujin.agent.quant.contract.StrategyParams;
+import com.jujin.agent.storage.Market;
+import com.jujin.agent.storage.StockIdentity;
+import com.jujin.agent.market.index.StockInfoIndex;
+import com.jujin.agent.storage.TradingCalendar;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -33,6 +29,14 @@ import java.util.concurrent.Executors;
 import java.util.stream.Collectors;
 
 import static java.util.Collections.unmodifiableMap;
+import com.jujin.agent.quant.contract.MarketSnapshot;
+import com.jujin.agent.quant.contract.Position;
+import com.jujin.agent.quant.contract.UniverseFilter;
+import com.jujin.agent.storage.port.MetaRow;
+import com.jujin.agent.storage.port.KlineReadPort;
+import com.jujin.agent.storage.port.FactorStorePort;
+import com.jujin.agent.storage.port.MarketSnapshotPort;
+import com.jujin.agent.storage.port.FundamentalPort;
 
 /**
  * 评分驱动信号源 — 基于 {@link FactorEngine} 多因子模型生成选股信号。
@@ -58,16 +62,30 @@ public class ScoringSignalProvider implements SignalProvider {
     private final StrategyPlugin plugin;
     private final TradingStrategy strategy;
     private final StockInfoIndex stockInfoIndex;
-    private final KlineStore klineStore;
-    private final FinDataStore finDataStore;
+    private final KlineReadPort klineStore;
+    private final FundamentalPort finDataStore;
     private final SectorHeatService sectorHeatService;
-    private final PrecomputedFactorStore precomputedStore;
-    private final MarketDailyStore marketStore;
+    private final FactorStorePort precomputedStore;
+    private final MarketSnapshotPort marketStore;
     private final FactorEngine factorEngine;
+
+    /**
+     * 本次回测的**可复现性诊断**：实时补算用过几次、补了哪些日期。
+     *
+     * <p>为什么必须记下来：补算只改内存、不回写 H2（2026-10-15 的可复现性修复），
+     * 代价是"这次回测的因子'一部分来自 H2、一部分来自现算'"这件事只出现在日志里。
+     * 日志会滚掉，而**同参数两次跑出不同收益**时，第一个要回答的就是
+     * "这两次是不是补算了不同的日期"。所以把它写进结果文件，跟着 runId 一起留档。
+     */
+    private final java.util.concurrent.atomic.AtomicInteger supplementedStocks =
+        new java.util.concurrent.atomic.AtomicInteger();
+    private final java.util.Set<String> supplementedDates =
+        java.util.concurrent.ConcurrentHashMap.newKeySet();
+    private volatile java.util.List<String> supplementedFactors = java.util.List.of();
 
     /** 评分磁盘缓存格式版本 — 因子集合 + 四策略权重 + 数据语义版本变化时整体失效。
      *  <p>权重必须纳入：调因子权重后若复用旧缓存，分数仍是旧权重算的（结果错误）。
-     *  <p>数据语义版本（{@link com.jujin.agent.data.db.PrecomputedFactorStore#DATA_VERSION}）
+     *  <p>数据语义版本（{@link FactorStorePort#DATA_VERSION}）
      *  必须纳入：数据修复（如量能单元、流动比率单位）不改变因子枚举/权重，但会改变因子值，
      *  旧缓存若不失效会静默复用错误分数。
      *  <p>因子数据依赖指纹（{@link #dataFingerprint()}）必须纳入：板块快照/新闻/资金流缓存
@@ -78,40 +96,37 @@ public class ScoringSignalProvider implements SignalProvider {
     private String scoreCacheVersion() {
         if (scoreCacheVersion == null) {
             scoreCacheVersion = "v3-" + Integer.toHexString(weightsHash())
-                + "-d" + com.jujin.agent.data.db.PrecomputedFactorStore.DATA_VERSION
+                + "-d" + FactorStorePort.DATA_VERSION
                 + "-f" + dataFingerprint();
         }
         return scoreCacheVersion;
     }
 
     /**
-     * 因子数据依赖指纹 — 板块快照签名 + 新闻/资金流缓存最新写入时点，SHA-256 截断。
-     * 因子表重算依赖这些实时数据；重算后指纹变化 → 评分缓存自动失效。
-     * 哈希为短字符串，避免超长缓存文件名（"File name too long"）。
+     * 因子数据依赖指纹 —— 板块签名 + **公开库文件 mtime**（SHA-256 截断，短串避免文件名过长）。
+     *
+     * <h3>为什么改成看库文件</h3>
+     * 旧实现读的是 {@code market/kline/**}、{@code market/kline/adj}、{@code store/fundamentals.mv.db}
+     * 的 mtime —— 这些路径在 2026-11-06 五库分家后**已经不存在**（实查 {@code data/market/}
+     * 只剩 {@code stocks.jsonl}）。于是指纹恒为常量：K 线/复权/财报怎么变都不会让评分缓存失效。
+     *
+     * <p>现在直接取五个公开库的 mtime。其中 {@code factor.db} 必须包含：重算因子可以在
+     * {@code DATA_VERSION} 不变的情况下改变数值（2026-11-09 财报深度修复就是如此），
+     * 不纳入就会静默复用旧评分。
+     *
+     * <p><b>当前状态</b>：生产入口没有调用 {@link #withAppDir}，磁盘评分缓存实际未启用；
+     * 这里修的是"一旦启用就正确"，不改变现存行为。
      */
     private String dataFingerprint() {
-        var sb = new StringBuilder();
-        sb.append(sectorHeatService.sectorSignature());
-        if (appDir != null) {
-            sb.append("|news=").append(maxMtime(appDir.resolve(
-                com.jujin.agent.data.StoragePaths.MARKET_NEWS)));
-            sb.append("|flow=").append(maxMtime(appDir.resolve(
-                com.jujin.agent.data.StoragePaths.MARKET_FUNDFLOW)));
-            // K 线尾部更新必须入指纹: 服务重启的 watchlist 陈旧采集更新大盘股 K 线,
-            // 因子窗口(120日)受尾部影响 → 评分微变 → 动量混沌放大 ±110pp(2026-08 实测)。
-            sb.append("|kline=").append(maxMtime(appDir.resolve(
-                com.jujin.agent.data.StoragePaths.MARKET_KLINE).resolve("CN")));
-            // 指数 K 线(REL_MOMENTUM 市场项)与财务库也必须入指纹:
-            // 回填补指数/财报后旧缓存若继续命中 → 评分用的是"数据不足时代"的值
-            // (000905 仅 400 根时 marketTerm=0、财报缺失时 EPS_GROWTH 中性) —
-            // 2026-08 实测 +70.9%(回填前缓存) vs -19.3%(回填后重算) 即此缺陷。
-            sb.append("|klineIdx=").append(maxMtime(appDir.resolve(
-                com.jujin.agent.data.StoragePaths.MARKET_KLINE).resolve("CN/index")));
-            // 复权因子变化点 (market/kline/adj)：方案 A 下新分红只追加因子文件、
-            // K 线 bin 不变 — 不入指纹则除权后旧评分缓存继续命中，前复权口径全错。
-            sb.append("|adj=").append(maxMtime(appDir.resolve(
-                com.jujin.agent.data.StoragePaths.MARKET_KLINE).resolve("adj")));
-            sb.append("|fin=").append(fileMtime(appDir.resolve("store/fundamentals.mv.db")));
+        String sector = sectorHeatService == null ? "" : sectorHeatService.sectorSignature();
+        return dataFingerprint(com.jujin.agent.storage.StoragePaths.data(), sector);
+    }
+
+    /** 指纹计算本体（测试可见：dataDir 由调用方给，避免依赖全局 StoragePaths）。 */
+    static String dataFingerprint(java.nio.file.Path dataDir, String sectorSignature) {
+        var sb = new StringBuilder(sectorSignature == null ? "" : sectorSignature);
+        for (var db : DATA_DBS) {
+            sb.append('|').append(db).append('=').append(fileMtime(dataDir.resolve(db)));
         }
         try {
             var md = java.security.MessageDigest.getInstance("SHA-256");
@@ -122,16 +137,13 @@ public class ScoringSignalProvider implements SignalProvider {
         }
     }
 
-    /** 目录内文件最大修改时间（毫秒），无文件返回 0。 */
-    private static long maxMtime(java.nio.file.Path dir) {
-        try (var stream = java.nio.file.Files.list(dir)) {
-            return stream.mapToLong(p -> {
-                try { return p.toFile().lastModified(); } catch (Exception e) { return 0; }
-            }).max().orElse(0);
-        } catch (Exception e) {
-            return 0;
-        }
-    }
+    /** 计入指纹的公开库（顺序固定，保证同数据同指纹）。 */
+    private static final java.util.List<String> DATA_DBS = java.util.List.of(
+        com.jujin.agent.storage.StoragePaths.DB_QUOTE,       // bars + adj_factor + 指数行
+        com.jujin.agent.storage.StoragePaths.DB_FACTOR,      // 预计算因子/技术指标
+        com.jujin.agent.storage.StoragePaths.DB_FUNDAMENTAL, // 财报
+        com.jujin.agent.storage.StoragePaths.DB_EVENT,       // 新闻/公告
+        com.jujin.agent.storage.StoragePaths.DB_SNAPSHOT);   // 估值/两融/资金流/一致预期/板块
 
     /** 单文件修改时间（毫秒），不存在返回 0。 */
     private static long fileMtime(java.nio.file.Path file) {
@@ -171,7 +183,7 @@ public class ScoringSignalProvider implements SignalProvider {
     private final java.util.Map<String, List<String>> fundCache = new ConcurrentHashMap<>();
 
     /** 应用根目录，非 null 时启用磁盘缓存。 */
-    private java.nio.file.Path appDir;
+    private java.nio.file.Path homeDir;
 
     /** 市场择时门控（null = 不启用）。见 {@link TimingGate}。 */
     private volatile TimingGate timingGate;
@@ -179,15 +191,44 @@ public class ScoringSignalProvider implements SignalProvider {
     /** 本次回测的参数覆盖（形态还原门控阈值等）— 逐次回测可传，无需重编译。 */
     private volatile java.util.Map<String, Double> overrides = java.util.Map.of();
 
+    /**
+     * 本轮生效的交易参数（持仓数上限、止损、择时门控…）——**策略与组合构建共用同一份**。
+     *
+     * <p>原来这里有两个来源：策略在构造时把 {@code defaultsFor(id).trade()} 烘进实例，
+     * 组合构建每次调用又自己取一遍 defaults —— 于是"回测传了 topN"这种覆盖
+     * 即使接进策略，也会在组合层被默认值盖回去。收敛成一个字段才说得清。
+     */
+    private final StrategyParams.TradeParams tradeParams;
+
     public ScoringSignalProvider(StrategyPlugin plugin, StockInfoIndex stockInfoIndex,
-                                  KlineStore klineStore,
-                                  FinDataStore finDataStore,
+                                  KlineReadPort klineStore,
+                                  FundamentalPort finDataStore,
                                   SectorHeatService sectorHeatService,
-                                  PrecomputedFactorStore precomputedStore,
-                                  MarketDailyStore marketStore,
+                                  FactorStorePort precomputedStore,
+                                  MarketSnapshotPort marketStore,
                                   FactorEngine factorEngine) {
+        this(plugin, stockInfoIndex, klineStore, finDataStore, sectorHeatService,
+            precomputedStore, marketStore, factorEngine,
+            StrategyParams.defaultsFor(plugin.id()).trade());
+    }
+
+    /**
+     * @param trade 本轮生效的交易参数 —— **由调用方（回测编排）装配一次**，策略实例与
+     *              组合构建共用这一份，provider 自己不再算默认值（那会变成第二个装配点）
+     */
+    public ScoringSignalProvider(StrategyPlugin plugin, StockInfoIndex stockInfoIndex,
+                                  KlineReadPort klineStore,
+                                  FundamentalPort finDataStore,
+                                  SectorHeatService sectorHeatService,
+                                  FactorStorePort precomputedStore,
+                                  MarketSnapshotPort marketStore,
+                                  FactorEngine factorEngine,
+                                  StrategyParams.TradeParams trade) {
         this.plugin = plugin;
-        this.strategy = plugin.createStrategy();
+        this.tradeParams = trade != null ? trade : StrategyParams.defaultsFor(plugin.id()).trade();
+        // 策略实例与组合构建用**同一份**参数：否则覆盖只对一半生效（历史缺陷）
+        this.strategy = plugin.createStrategy(this.tradeParams,
+            StrategyParams.defaultsFor(plugin.id()).timing());
         this.stockInfoIndex = stockInfoIndex;
         this.klineStore = klineStore;
         this.finDataStore = finDataStore;
@@ -205,8 +246,8 @@ public class ScoringSignalProvider implements SignalProvider {
 
 
     /** 设置应用根目录，启用磁盘缓存。路径示例: ~/.jujin-agent */
-    public ScoringSignalProvider withAppDir(java.nio.file.Path appDir) {
-        this.appDir = appDir;
+    public ScoringSignalProvider withAppDir(java.nio.file.Path homeDir) {
+        this.homeDir = homeDir;
         return this;
     }
 
@@ -222,24 +263,16 @@ public class ScoringSignalProvider implements SignalProvider {
         return this;
     }
 
+
+    /** 本轮生效的交易参数（测试/诊断用）。 */
+    public StrategyParams.TradeParams tradeParams() { return tradeParams; }
+
     /** 设置本次回测的参数覆盖（形态还原门控阈值等）。 */
     public ScoringSignalProvider withOverrides(java.util.Map<String, Double> m) {
         if (m != null && !m.isEmpty()) this.overrides = java.util.Map.copyOf(m);
         return this;
     }
 
-    /** 创建新实例同时继承数据依赖 — 供回测引擎多日期复用。 */
-    public ScoringSignalProvider freshCopy() {
-        var copy = new ScoringSignalProvider(plugin, stockInfoIndex,
-            klineStore, finDataStore, sectorHeatService, precomputedStore, marketStore, factorEngine);
-        copy.appDir = this.appDir;
-        copy.timingGate = this.timingGate;
-        copy.scoreRefreshInterval = this.scoreRefreshInterval;  // 历史缺陷：漏拷刷新间隔
-        copy.cacheMaxDays = this.cacheMaxDays;
-        copy.overrides = this.overrides;
-        copy.fundCache.putAll(this.fundCache);
-        return copy;
-    }
 
     /** 返回关联的策略插件。 */
     public StrategyPlugin plugin() { return plugin; }
@@ -250,18 +283,44 @@ public class ScoringSignalProvider implements SignalProvider {
     @Override
     public String strategyId() { return plugin.id(); }
 
+    /**
+     * 本次回测的可复现性诊断（写入结果文件，见 {@link BacktestSerializer}）。
+     *
+     * <p>{@code supplementedStocks > 0} 意味着**这一跑用了现算因子**，与"H2 因子齐全"
+     * 的那一跑不是同一份输入 —— 两次结果不同时先看这里，而不是先怀疑引擎。
+     */
+    public java.util.Map<String, Object> diagnostics() {
+        var m = new java.util.LinkedHashMap<String, Object>();
+        boolean used = supplementedStocks.get() > 0;
+        m.put("realtimeSupplementUsed", used);
+        m.put("realtimeSupplementedStocks", supplementedStocks.get());
+        m.put("realtimeSupplementedDays", supplementedDates.size());
+        m.put("realtimeSupplementedFactors", supplementedFactors);
+        return m;
+    }
+
     @Override
     public List<Order> evaluate(LocalDate date, MarketSnapshot snapshot,
                                  List<Position> holdings, double availableCash) {
         List<StockScore> ranked = getScores(date);
+        // 记住当日分数：引擎要拿它作为决策的"置信度"写进账本（见 SignalProvider#lastScores）
+        var scores = new java.util.HashMap<String, Double>(ranked.size() * 2);
+        for (var sc : ranked) scores.put(sc.code(), sc.compositeFor(plugin.id()));
+        this.lastScores = java.util.Map.copyOf(scores);
         var ctx = new DateContext(date, snapshot, holdings, availableCash, ranked, overrides);
         var intent = strategy.assess(ctx);
-        var orders = riskManager.execute(intent, ctx,
-            StrategyParams.defaultsFor(plugin.id()).trade());
+        var orders = riskManager.execute(intent, ctx, tradeParams);
         if (timingGate != null) {
             orders = timingGate.filter(orders, snapshot.timingScore());
         }
         return orders;
+    }
+
+    private volatile java.util.Map<String, Double> lastScores = java.util.Map.of();
+
+    @Override
+    public java.util.Map<String, Double> lastScores() {
+        return lastScores;
     }
 
     /** 获取缓存评分（必要时刷新）。供回测信号提供者使用。 */
@@ -279,25 +338,19 @@ public class ScoringSignalProvider implements SignalProvider {
     }
 
     private static int tradingDaysBetween(LocalDate from, LocalDate to) {
-        int count = 0;
-        LocalDate d = from;
-        while (!d.isAfter(to)) {
-            if (TradingCalendar.isTradingDay(d, Market.CN)) count++;
-            d = d.plusDays(1);
-        }
-        return count;
+        return TradingCalendar.tradingDaysBetween(from, to);   // 单一实现，别再抄循环
     }
 
     /** 元信息预筛：market 库 chunk 优先，缺失即无（stock_daily_meta 遗留回退已移除）。 */
-    private Map<String, PrecomputedFactorStore.MetaRow> loadMetaForDate(LocalDate asOf) {
+    private Map<String, MetaRow> loadMetaForDate(LocalDate asOf) {
         if (marketStore != null) {
             var rows = marketStore.getDailyChunk(asOf).orElse(null);
             if (rows != null) {
-                var result = new HashMap<String, PrecomputedFactorStore.MetaRow>(rows.size());
+                var result = new HashMap<String, MetaRow>(rows.size());
                 for (var e : rows.entrySet()) {
                     var r = e.getValue();
                     result.put(e.getKey(),
-                        new PrecomputedFactorStore.MetaRow(r.isSt(), r.tradeable(), r.liquid()));
+                        new MetaRow(r.isSt(), r.tradeable(), r.liquid()));
                 }
                 return result;
             }
@@ -311,8 +364,8 @@ public class ScoringSignalProvider implements SignalProvider {
 
     /** 从磁盘加载指定日期的评分结果。无文件或解析失败返回 null。 */
     private List<StockScore> loadFromDisk(LocalDate date) {
-        if (appDir == null) return null;
-        var dir = appDir.resolve("outputs/batch/cache");
+        if (homeDir == null) return null;
+        var dir = homeDir.resolve("outputs/batch/cache");
         String prefix = STRATEGY_SCOPED_CACHE
             ? "scores-" + date + "-" + plugin.id() + "-"
             : "scores-" + date + "-";
@@ -342,9 +395,9 @@ public class ScoringSignalProvider implements SignalProvider {
 
     /** 将评分结果写入磁盘，并清理旧版本缓存。 */
     private void saveToDisk(LocalDate date, List<StockScore> scores) {
-        if (appDir == null || scores.isEmpty()) return;
+        if (homeDir == null || scores.isEmpty()) return;
         try {
-            var dir = appDir.resolve("outputs/batch/cache");
+            var dir = homeDir.resolve("outputs/batch/cache");
             java.nio.file.Files.createDirectories(dir);
             var file = dir.resolve((STRATEGY_SCOPED_CACHE
                 ? "scores-" + date + "-" + plugin.id() + "-"
@@ -515,7 +568,7 @@ public class ScoringSignalProvider implements SignalProvider {
     private Map<String, Map<String, Double>> loadMergedFactors(LocalDate asOf) {
         if (precomputedStore == null) {
             throw new IllegalStateException(
-                "PrecomputedFactorStore 未配置。\n"
+                "FactorStorePort 未配置。\n"
                 + "请在启动参数中配置数据库连接，或调用 POST /api/precompute/factor 先预计算");
         }
         var allFactors = precomputedStore.getAllFactorsForDate(asOf);
@@ -596,6 +649,11 @@ public class ScoringSignalProvider implements SignalProvider {
             factorEngine.setCacheOnly(false);
         }
         LOG.info("实时补算完成: {} 只（内存态，H2 未改动）", filled);
+        if (filled > 0) {
+            supplementedStocks.addAndGet(filled);
+            supplementedDates.add(asOf.toString());
+            supplementedFactors = missing.stream().map(Factor::name).sorted().toList();
+        }
 
         // ── 可重现性约定（2026-10-15 修复）──
         // 旧实现在此把补算结果 upsertFactors 回写 H2，导致：

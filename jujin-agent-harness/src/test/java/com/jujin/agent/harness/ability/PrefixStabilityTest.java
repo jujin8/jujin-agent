@@ -1,12 +1,12 @@
 package com.jujin.agent.harness.ability;
 
-import com.jujin.agent.data.Market;
-import com.jujin.agent.data.WatchlistStore;
-import com.jujin.agent.data.web.DocSearchStore;
-import com.jujin.agent.data.web.DocumentStore;
-import com.jujin.agent.data.web.InboxStore;
-import com.jujin.agent.data.web.ReportStore;
-import com.jujin.agent.data.web.WebFetcher;
+import com.jujin.agent.storage.Market;
+import com.jujin.agent.account.WatchlistStore;
+import com.jujin.agent.content.docs.DocSearchStore;
+import com.jujin.agent.content.docs.DocumentStore;
+import com.jujin.agent.content.docs.InboxStore;
+import com.jujin.agent.content.docs.ReportStore;
+import com.jujin.agent.content.fetch.WebFetcher;
 import com.jujin.agent.abilities.backtest.BacktestAbility;
 import com.jujin.agent.abilities.diagnosis.DiagnosisAbility;
 import com.jujin.agent.abilities.document.DocumentAbility;
@@ -15,11 +15,11 @@ import com.jujin.agent.abilities.portfolio.PortfolioAbility;
 import com.jujin.agent.abilities.profile.ProfileAbility;
 import com.jujin.agent.abilities.report.ReportAbility;
 import com.jujin.agent.abilities.web.WebAbility;
-import com.jujin.agent.analyst.DiagnosisPort;
-import com.jujin.agent.runtime.Ability;
-import com.jujin.agent.runtime.AbilityContext;
-import com.jujin.agent.runtime.ToolRegistry;
-import com.jujin.agent.runtime.ToolSpec;
+import com.jujin.agent.assess.engine.DiagnosisPort;
+import com.jujin.agent.runtime.tool.Ability;
+import com.jujin.agent.runtime.tool.AbilityContext;
+import com.jujin.agent.runtime.tool.ToolRegistry;
+import com.jujin.agent.runtime.core.ToolSpec;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -51,22 +51,22 @@ class PrefixStabilityTest {
 
     private static DiagnosisPort fakePort() {
         return new DiagnosisPort() {
-            @Override public com.jujin.agent.analyst.DiagnosisResult light(String account, String c, Market m, String s, com.jujin.agent.analyst.DiagnosisEvent.Listener l) {
+            @Override public com.jujin.agent.assess.core.DiagnosisResult light(String account, String c, Market m, String s, com.jujin.agent.assess.core.DiagnosisEvent.Listener l) {
                 return null;
             }
-            @Override public com.jujin.agent.analyst.DiagnosisResult full(String account, String c, Market m, String s, com.jujin.agent.analyst.DiagnosisEvent.Listener l) {
+            @Override public com.jujin.agent.assess.core.DiagnosisResult full(String account, String c, Market m, String s, com.jujin.agent.assess.core.DiagnosisEvent.Listener l) {
                 return null;
             }
         };
     }
 
-    private static AbilityCatalog catalog(Path appDir) {
-        var docs = new DocumentStore(appDir);
+    private static AbilityCatalog catalog(Path homeDir) {
+        var docs = new DocumentStore(homeDir);
         List<Ability> all = List.of(
-            new MarketAbility(null, null, null, new WatchlistStore(appDir)),
-            new WebAbility(new WebFetcher(), docs, new DocSearchStore(docs)),
-            new DocumentAbility(new InboxStore(appDir), docs),
-            new ReportAbility(new ReportStore(appDir, docs), null),
+            new MarketAbility(null, null, null, new WatchlistStore(homeDir)),
+            new WebAbility(new WebFetcher(), docs, new DocSearchStore(docs), new com.jujin.agent.content.search.WebSearch("", ""), new com.jujin.agent.content.search.SiteRegistry(java.util.Map.of())),
+            new DocumentAbility(new InboxStore(homeDir), docs),
+            new ReportAbility(new ReportStore(homeDir, docs), null),
             new DiagnosisAbility(fakePort(), null),
             new PortfolioAbility(null, null, null, null, fakePort()),
             new BacktestAbility(List.of()),
@@ -90,8 +90,8 @@ class PrefixStabilityTest {
      * 顺序 = 能力 id 升序 → 组内能力自身顺序。
      */
     @Test
-    void toolOrderMatchesGoldenList(@TempDir Path appDir) {
-        var actual = catalog(appDir).registryFor(ctx()).specs().stream()
+    void toolOrderMatchesGoldenList(@TempDir Path homeDir) {
+        var actual = catalog(homeDir).registryFor(ctx()).specs().stream()
             .map(ToolSpec::name).toList();
 
         assertEquals(List.of(
@@ -120,15 +120,15 @@ class PrefixStabilityTest {
 
     /** 同一份能力池两次物化，结果必须一致（防"每次请求顺序不同"）。 */
     @Test
-    void repeatedMaterialisationIsIdentical(@TempDir Path appDir) {
-        var cat = catalog(appDir);
+    void repeatedMaterialisationIsIdentical(@TempDir Path homeDir) {
+        var cat = catalog(homeDir);
         assertEquals(render(cat.registryFor(ctx())), render(cat.registryFor(ctx())));
     }
 
     /** 工具内容必须逐字节稳定（说明/schema 任一变动都会让前缀失效）。 */
     @Test
-    void toolContentIsByteStable(@TempDir Path appDir) {
-        var cat = catalog(appDir);
+    void toolContentIsByteStable(@TempDir Path homeDir) {
+        var cat = catalog(homeDir);
 
         var a = render(cat.registryFor(ctx()));
         var b = render(cat.registryFor(ctx()));
@@ -138,14 +138,14 @@ class PrefixStabilityTest {
 
     /** 不同账户下工具**集合相同**（只是闭包作用域不同）—— 否则同一用户切账户会掉缓存。 */
     @Test
-    void accountSwitchKeepsSamePrefix(@TempDir Path appDir) {
-        var cat = catalog(appDir);
+    void accountSwitchKeepsSamePrefix(@TempDir Path homeDir) {
+        var cat = catalog(homeDir);
         var local = render(cat.registryFor(
-            new com.jujin.agent.runtime.AbilityContext("local", "local", "CN",
-                com.jujin.agent.runtime.AbilityContext.EventSink.NOOP)));
+            new com.jujin.agent.runtime.tool.AbilityContext("local", "local", "CN",
+                com.jujin.agent.runtime.tool.AbilityContext.EventSink.NOOP)));
         var family = render(cat.registryFor(
-            new com.jujin.agent.runtime.AbilityContext("family", "家人", "CN",
-                com.jujin.agent.runtime.AbilityContext.EventSink.NOOP)));
+            new com.jujin.agent.runtime.tool.AbilityContext("family", "家人", "CN",
+                com.jujin.agent.runtime.tool.AbilityContext.EventSink.NOOP)));
 
         assertEquals(local, family, "账户切换不应改变发给模型的前缀");
     }

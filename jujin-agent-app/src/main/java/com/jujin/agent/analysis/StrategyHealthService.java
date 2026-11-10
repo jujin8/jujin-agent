@@ -1,12 +1,12 @@
 package com.jujin.agent.analysis;
 
-import com.jujin.agent.data.StockInfoIndex;
-import com.jujin.agent.data.db.KlineStore;
-import com.jujin.agent.data.db.PrecomputedFactorStore;
-import com.jujin.agent.quant.FactorEngine;
-import com.jujin.agent.quant.strategy.SelfCheckContext;
-import com.jujin.agent.quant.strategy.SelfCheckResult;
-import com.jujin.agent.quant.strategy.StrategyPlugin;
+import com.jujin.agent.market.index.StockInfoIndex;
+import com.jujin.agent.storage.db.KlineStore;
+import com.jujin.agent.storage.db.PrecomputedFactorStore;
+import com.jujin.agent.quant.factor.FactorEngine;
+import com.jujin.agent.quant.contract.SelfCheckContext;
+import com.jujin.agent.quant.contract.SelfCheckResult;
+import com.jujin.agent.quant.contract.StrategyPlugin;
 import com.jujin.freeway.ioc.annotation.Inject;
 
 import java.util.LinkedHashMap;

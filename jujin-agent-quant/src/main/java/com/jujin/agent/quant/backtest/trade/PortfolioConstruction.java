@@ -1,10 +1,13 @@
 package com.jujin.agent.quant.backtest.trade;
 
-import com.jujin.agent.quant.backtest.StrategyParams.TradeParams;
+import com.jujin.agent.quant.contract.StrategyParams.TradeParams;
 
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
+import com.jujin.agent.quant.contract.DateContext;
+import com.jujin.agent.quant.contract.Intent;
+import com.jujin.agent.quant.contract.ExitReason;
 
 /**
  * 组合构建器 — 意图 + 风控状态 + 槽位 → 组合目标列表（LEAN PortfolioConstruction 语义）。

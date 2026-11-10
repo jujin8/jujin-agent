@@ -1,5 +1,7 @@
 package com.jujin.agent.web;
 
+import com.jujin.agent.web.support.ApiSupport;
+
 /**
  * 分析类请求的规模上限 —— <b>单点定义</b>。
  *

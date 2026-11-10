@@ -1,5 +1,8 @@
 package com.jujin.agent.quant.backtest.trade;
 
+import com.jujin.agent.quant.contract.EntryMode;
+import com.jujin.agent.quant.contract.ExitReason;
+
 /**
  * 交易订单 — 信号层发给组合管理层的操作指令。
  * <p>不可变，创建后即确定全部参数。

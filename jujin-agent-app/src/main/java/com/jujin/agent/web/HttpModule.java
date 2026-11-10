@@ -1,6 +1,6 @@
 package com.jujin.agent.web;
 
-import com.jujin.agent.web.event.SseBroadcaster;
+import com.jujin.agent.web.support.SseBroadcaster;
 import com.jujin.agent.web.handler.*;
 import com.jujin.freeway.http.filter.HttpFilter;
 import com.jujin.freeway.http.route.Route;
@@ -9,7 +9,10 @@ import com.jujin.freeway.ioc.ModuleEx;
 import com.jujin.freeway.ioc.extension.Contribution;
 
 /**
- * 统一 HTTP 层 — 全仓唯一的 Route 注册点（~95 条端点）。
+ * 统一 HTTP 层 — 全仓唯一的 Route 注册点（125 条端点 / 121 个 handler 类）。
+ *
+ * <p>数字不再写"约"：这类注释一旦漂移就没人信，而不写准数又等于没写。
+ * 改动路由时请同步这里（{@code Route.get/post/put/delete(} 的出现次数即条数）。
  *
  * <p>历史缺陷：路由散落在 DataModule（30 条）/AnalysisModule（57 条）/
  * AppModule（13 条）三处，handler 组织 5 种风格并存，LLM 门控双份注册易漂移。
@@ -22,8 +25,15 @@ import com.jujin.freeway.ioc.extension.Contribution;
  */
 public final class HttpModule implements ModuleEx {
 
+    /** addLlm 注册过的路径（只读；供守护测试安装门控清单，与启动钩子同源）。 */
+    public java.util.Set<String> llmRoutePaths() { return java.util.Set.copyOf(llmPaths); }
+
+    /** addLlm 注册过的路径（每次 bind 重算，供启动钩子安装门控清单）。 */
+    private final java.util.Set<String> llmPaths = new java.util.LinkedHashSet<>();
+
     @Override
     public void bind(Binder b) {
+        llmPaths.clear();
         // ── 基础设施绑定 ─────────────────────────────────────
         b.bind(SseBroadcaster.class).to(SseBroadcaster.class);
         // 过滤器由容器延迟实例化（@Inject SymbolSource），就绪态每次请求现算
@@ -47,7 +57,12 @@ public final class HttpModule implements ModuleEx {
         // Alerts
         r.add(Route.get("/api/alerts", MarketHandlers.AlertsList.class));
         r.add(Route.post("/api/alerts", MarketHandlers.AlertsAdd.class));
-        r.add(Route.get("/api/alerts/remove", MarketHandlers.AlertsRemove.class));
+        r.add(Route.delete("/api/alerts", MarketHandlers.AlertsRemove.class));
+        // 站点配方（web_fetch 的 siteId）—— 用户配置，界面维护
+        r.add(Route.get("/api/sites", SiteHandlers.ListSites.class));
+        r.add(Route.put("/api/sites/{id}", SiteHandlers.SaveSite.class));
+        r.add(Route.delete("/api/sites/{id}", SiteHandlers.DeleteSite.class));
+        r.add(Route.post("/api/sites/verify", SiteHandlers.VerifySite.class));
         // Watchlist
         r.add(Route.get("/api/watchlist/{market}", MarketHandlers.WatchlistGet.class));
         r.add(Route.post("/api/watchlist/{market}", MarketHandlers.WatchlistSave.class));
@@ -189,8 +204,13 @@ public final class HttpModule implements ModuleEx {
         // 会话与能力清单 —— **不依赖 LLM**：读事件流、读能力目录、发控制信号都不调模型。
         // 放进 addLlm 会让"未配 key 时连历史都看不到"，也让启动断言失真。
         r.add(Route.get("/api/sessions", SessionHandlers.ListSessions.class));
+        // 一个 PM 的履历：身份（风格人设）+ 判断史（decision_ledger 的时间线视角）
+        r.add(Route.get("/api/pm/{style}", PmHandlers.Dossier.class));
         r.add(Route.get("/api/sessions/{id}/events", SessionHandlers.Events.class));
         r.add(Route.post("/api/sessions/{id}/interrupt", SessionHandlers.Interrupt.class));
+        r.add(Route.post("/api/sessions/{id}/continue", SessionHandlers.ContinueQueue.class));
+        // 运行中补充一句（下一次模型调用前生效；不接受则转排队）
+        r.add(Route.post("/api/sessions/{id}/steer", SessionHandlers.Steer.class));
         r.add(Route.post("/api/sessions/{id}/approvals", SessionHandlers.Approvals.class));
         r.add(Route.get("/api/chat/history", ChatHandlers.GetHistory.class));
         r.add(Route.delete("/api/chat/session", ChatHandlers.ClearSession.class));
@@ -207,16 +227,30 @@ public final class HttpModule implements ModuleEx {
         r.add(Route.get("/api/schedules/{id}/runs", SystemHandlers.ScheduleRunsHandler.class));
         r.add(Route.get("/api/scheduler/status", SystemHandlers.TaskProgressStatus.class));
         r.add(Route.get("/api/scheduler/{id}/status", SystemHandlers.TaskProgressStatus.class));
+
+        // ── 门控清单安装（启动钩子，此时路由表已完整）──
+        // 传全部已注册路径：LlmGate 据此把"精确命中静态端点"优先于"模板匹配"，
+        // 从而不再需要手写 8 条例外（/api/analysis/history 会被 {code} 模板吞掉）。
+        b.contribute(com.jujin.freeway.ioc.RuntimeHook.class).add(
+            "web.llm-gate",
+            new com.jujin.freeway.ioc.RuntimeHook() {
+                @Override public void start(com.jujin.freeway.ioc.Container c) {
+                    var all = c.extension(Route.class).all().stream().map(Route::path).toList();
+                    LlmGate.install(llmPaths, all);
+                }
+            });
     }
 
-    /** LLM 依赖路由注册 — 启动期断言路径已列入 LlmGate 白名单（防双清单漂移）。 */
-    private static void addLlm(Contribution<Route> r, Route... routes) {
+    /**
+     * LLM 依赖路由注册 —— **注册即打标**，白名单由这里自动生成。
+     *
+     * <p>旧实现在这里断言"路径必须已列入 LlmGate 白名单"，于是新增一个 LLM 端点
+     * 要改两处（路由 + 清单），漏改就在线上表现为"没配 key 时 500 而非 503+指引"。
+     * 现在清单反过来从注册派生，断言失去意义，一并删掉。
+     */
+    private void addLlm(Contribution<Route> r, Route... routes) {
         for (Route rt : routes) {
-            if (!LlmGate.isLlmPath(rt.path())) {
-                throw new IllegalStateException(
-                    "LLM 路由未列入 LlmGate 白名单: " + rt.method() + " " + rt.path()
-                    + " — 请同步 LlmGate.LLM_PATHS");
-            }
+            llmPaths.add(rt.path());
             r.add(rt);
         }
     }

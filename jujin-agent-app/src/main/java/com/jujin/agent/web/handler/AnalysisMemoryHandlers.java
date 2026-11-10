@@ -1,8 +1,11 @@
 package com.jujin.agent.web.handler;
 
-import com.jujin.agent.analyst.*;
-import com.jujin.agent.data.*;
-import com.jujin.agent.web.ApiSupport;
+import com.jujin.agent.assess.engine.DiagnosisEngine;
+
+import com.jujin.agent.assess.store.DiagnosisMemory;
+
+import com.jujin.agent.storage.*;
+import com.jujin.agent.web.support.ApiSupport;
 import com.jujin.freeway.http.HttpContext;
 import com.jujin.freeway.http.route.RouteHandler;
 import com.jujin.freeway.ioc.annotation.Inject;
@@ -10,11 +13,12 @@ import com.jujin.freeway.ioc.annotation.Inject;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
-import static com.jujin.agent.web.ApiSupport.notFound;
-import static com.jujin.agent.web.ApiSupport.marketParam;
-import static com.jujin.agent.web.ApiSupport.pathVar;
-import static com.jujin.agent.web.ApiSupport.queryParam;
+import static com.jujin.agent.web.support.ApiSupport.notFound;
+import static com.jujin.agent.web.support.ApiSupport.marketParam;
+import static com.jujin.agent.web.support.ApiSupport.pathVar;
+import static com.jujin.agent.web.support.ApiSupport.queryParam;
 import static com.jujin.agent.web.support.AnalysisSerialization.Serialize.decode;
+import com.jujin.agent.storage.Market;
 
 /**
  * Memory management routes.

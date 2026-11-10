@@ -1,6 +1,6 @@
 package com.jujin.agent.web.handler;
 
-import com.jujin.agent.analyst.DebateConvergence;
+import com.jujin.agent.assess.core.DebateConvergence;
 import com.jujin.freeway.http.HttpContext;
 import com.jujin.freeway.http.route.RouteHandler;
 
@@ -27,11 +27,11 @@ public final class MetricsDebateHandler implements RouteHandler {
         m.put("avgRoundDriftSim", s.avgRoundDriftSim());
         // 分开给：多空辩论与风险辩论是两套东西，混着看会得出错误结论
         m.put("debate", Map.of(
-            "sim", s.avgOf(com.jujin.agent.analyst.DebateConvergence.Round.KIND_DEBATE, false),
-            "drift", s.avgOf(com.jujin.agent.analyst.DebateConvergence.Round.KIND_DEBATE, true)));
+            "sim", s.avgOf(com.jujin.agent.assess.core.DebateConvergence.Round.KIND_DEBATE, false),
+            "drift", s.avgOf(com.jujin.agent.assess.core.DebateConvergence.Round.KIND_DEBATE, true)));
         m.put("risk", Map.of(
-            "sim", s.avgOf(com.jujin.agent.analyst.DebateConvergence.Round.KIND_RISK, false),
-            "drift", s.avgOf(com.jujin.agent.analyst.DebateConvergence.Round.KIND_RISK, true)));
+            "sim", s.avgOf(com.jujin.agent.assess.core.DebateConvergence.Round.KIND_RISK, false),
+            "drift", s.avgOf(com.jujin.agent.assess.core.DebateConvergence.Round.KIND_RISK, true)));
         m.put("rounds", s.rounds());
         m.put("detail", s.detail().stream().map(r -> {
             var x = new LinkedHashMap<String, Object>();

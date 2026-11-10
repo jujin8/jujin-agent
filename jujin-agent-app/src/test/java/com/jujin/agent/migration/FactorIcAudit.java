@@ -1,9 +1,9 @@
 package com.jujin.agent.migration;
 
-import com.jujin.agent.data.Market;
-import com.jujin.agent.data.db.AdjFactorStore;
-import com.jujin.agent.data.db.KlineStore;
-import com.jujin.agent.data.db.PrecomputedFactorStore;
+import com.jujin.agent.storage.Market;
+import com.jujin.agent.storage.db.AdjFactorStore;
+import com.jujin.agent.storage.db.KlineStore;
+import com.jujin.agent.storage.db.PrecomputedFactorStore;
 import com.jujin.freeway.commons.json.JsonObject;
 import com.jujin.freeway.commons.json.JsonUtils;
 import org.slf4j.Logger;
@@ -13,6 +13,7 @@ import java.nio.file.Path;
 import java.sql.DriverManager;
 import java.time.LocalDate;
 import java.util.*;
+import com.jujin.agent.storage.model.KlinePeriod;
 
 /**
  * 单因子有效性审计 — 逐因子分层收益（top decile 未来20日收益 − bottom decile）。
@@ -40,11 +41,11 @@ public final class FactorIcAudit {
     private FactorIcAudit() {}
 
     public static void main(String[] args) throws Exception {
-        Path appDir = Path.of(args.length > 0 ? args[0] : System.getProperty("user.home") + "/.jujin-agent");
-        var klineStore = new KlineStore(appDir, new AdjFactorStore(appDir));
+        Path homeDir = Path.of(args.length > 0 ? args[0] : System.getProperty("user.home") + "/.jujin-agent");
+        var klineStore = new KlineStore(homeDir);
 
         // 三库→两库合并后预计算表并入 store/fundamentals（修复：旧路径操作过期数据/直接失败）
-        String url = "jdbc:h2:file:" + appDir.resolve(com.jujin.agent.data.StoragePaths.STORE_FUNDAMENTALS)
+        String url = "jdbc:h2:file:" + homeDir.resolve("store/fundamentals")
             + ";AUTO_SERVER=TRUE;DB_CLOSE_DELAY=-1;MODE=MySQL;TRACE_LEVEL_FILE=0";
         try (var conn = DriverManager.getConnection(url, "sa", "")) {
             // 1. 交易日序列
@@ -94,7 +95,7 @@ public final class FactorIcAudit {
                 var fwdReturn = new HashMap<String, Double>();
                 for (String code : codes) {
                     try {
-                        var bars = klineStore.query(code, Market.CN, KlineStore.Period.DAILY,
+                        var bars = klineStore.query(code, Market.CN, KlinePeriod.DAILY,
                             d, d.plusDays(LOOKAHEAD_CAL));
                         if (bars.size() < FORWARD_DAYS + 1) continue;
                         double p0 = bars.get(0).close().doubleValue();

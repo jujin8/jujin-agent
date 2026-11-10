@@ -1,8 +1,8 @@
 package com.jujin.agent.abilities.report;
 
-import com.jujin.agent.data.web.DocumentStore;
-import com.jujin.agent.data.web.ReportStore;
-import com.jujin.agent.runtime.ToolRegistry;
+import com.jujin.agent.content.docs.DocumentStore;
+import com.jujin.agent.content.docs.ReportStore;
+import com.jujin.agent.runtime.tool.ToolRegistry;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -21,20 +21,20 @@ import static org.junit.jupiter.api.Assertions.*;
  */
 class ReportAbilityTest {
 
-    private static ToolRegistry reg(Path appDir, ReportStore store) {
+    private static ToolRegistry reg(Path homeDir, ReportStore store) {
         var r = new ToolRegistry();
         new ReportAbility(store, null).registerInto(r);
         return r;
     }
 
-    private static ReportStore store(Path appDir) {
-        return new ReportStore(appDir, new DocumentStore(appDir));
+    private static ReportStore store(Path homeDir) {
+        return new ReportStore(homeDir, new DocumentStore(homeDir));
     }
 
     @Test
-    void writeReport_doesNotTouchDisk(@TempDir Path appDir) throws Exception {
-        var store = store(appDir);
-        var r = reg(appDir, store);
+    void writeReport_doesNotTouchDisk(@TempDir Path homeDir) throws Exception {
+        var store = store(homeDir);
+        var r = reg(homeDir, store);
 
         var out = r.invoke("write_report", Map.of(
             "title", "茅台分析", "markdown", "# 结论\n\n估值合理，维持持有。"));
@@ -47,9 +47,9 @@ class ReportAbilityTest {
     }
 
     @Test
-    void saveReport_writesMdAndHtml(@TempDir Path appDir) throws Exception {
-        var store = store(appDir);
-        var r = reg(appDir, store);
+    void saveReport_writesMdAndHtml(@TempDir Path homeDir) throws Exception {
+        var store = store(homeDir);
+        var r = reg(homeDir, store);
 
         var writeOut = r.invoke("write_report", Map.of(
             "title", "茅台分析", "markdown", "# 结论\n\n- 估值合理\n- 维持持有"));
@@ -78,10 +78,10 @@ class ReportAbilityTest {
     }
 
     @Test
-    void saveReport_withIndex_registersIntoLocalCorpus(@TempDir Path appDir) throws Exception {
-        var docs = new DocumentStore(appDir);
-        var store = new ReportStore(appDir, docs);
-        var r = reg(appDir, store);
+    void saveReport_withIndex_registersIntoLocalCorpus(@TempDir Path homeDir) throws Exception {
+        var docs = new DocumentStore(homeDir);
+        var store = new ReportStore(homeDir, docs);
+        var r = reg(homeDir, store);
 
         String id = extractId(r.invoke("write_report", Map.of(
             "title", "硅料分析", "markdown", "硅料价格有望见底，关注龙头。")));
@@ -89,24 +89,24 @@ class ReportAbilityTest {
 
         assertTrue(out.contains("已进检索：是"), out);
 
-        var search = new com.jujin.agent.data.web.DocSearchStore(docs);
+        var search = new com.jujin.agent.content.docs.DocSearchStore(docs);
         var hits = search.search("硅料", 5, null, null,
             java.util.Set.of(DocumentStore.Kind.ARTIFACT));
         assertEquals(1, hits.hits().size(), "存档的报告应能被 doc_search 搜到");
     }
 
     @Test
-    void saveReport_unknownId_isExplicit(@TempDir Path appDir) {
-        var out = reg(appDir, store(appDir)).invoke("save_report", Map.of("reportId", "report:fake"));
+    void saveReport_unknownId_isExplicit(@TempDir Path homeDir) {
+        var out = reg(homeDir, store(homeDir)).invoke("save_report", Map.of("reportId", "report:fake"));
         assertTrue(out.contains("不存在"), out);
         assertTrue(out.contains("重新生成"), "要给可行动建议: " + out);
     }
 
     /** 引用不存在的来源：告警但不阻断（报告仍有价值，但要能纠正）。 */
     @Test
-    void saveReport_unknownSources_warnsButSaves(@TempDir Path appDir) throws Exception {
-        var store = store(appDir);
-        var r = reg(appDir, store);
+    void saveReport_unknownSources_warnsButSaves(@TempDir Path homeDir) throws Exception {
+        var store = store(homeDir);
+        var r = reg(homeDir, store);
 
         String id = extractId(r.invoke("write_report", Map.of(
             "title", "带引用", "markdown", "正文",
@@ -120,9 +120,9 @@ class ReportAbilityTest {
 
     /** 草稿只在内存且上限 20：超了挤掉最旧的（不会无限增长）。 */
     @Test
-    void draftsAreBounded(@TempDir Path appDir) {
-        var store = store(appDir);
-        var r = reg(appDir, store);
+    void draftsAreBounded(@TempDir Path homeDir) {
+        var store = store(homeDir);
+        var r = reg(homeDir, store);
         for (int i = 0; i < ReportStore.MAX_DRAFTS + 5; i++) {
             r.invoke("write_report", Map.of("title", "报告" + i, "markdown", "内容" + i));
         }
@@ -130,8 +130,8 @@ class ReportAbilityTest {
     }
 
     @Test
-    void schemasAreComplete(@TempDir Path appDir) {
-        var r = reg(appDir, store(appDir));
+    void schemasAreComplete(@TempDir Path homeDir) {
+        var r = reg(homeDir, store(homeDir));
         for (var spec : r.specs()) {
             assertFalse(spec.description().isBlank());
             assertEquals("object", spec.parametersSchema().get("type"));

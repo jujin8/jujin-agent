@@ -31,7 +31,7 @@
         │
         ▼
 ┌─────────────────────────────────────────────────────────────┐
-│  LocalDataStore + DataSession                                │  数据访问层
+│  TopicDataResolver + DataSession                                │  数据访问层
 │  cache-or-fetch 语义 + 回测日期注入                           │
 │  ┌──────────┐ ┌──────────────┐ ┌────────────────┐          │
 │  │DataFeed  │ │TopicNormalizer│ │ *Cache (x6)   │          │
@@ -68,7 +68,7 @@
 
 模式 B: Cache-or-Fetch (缓存优先)
 ─────────────────────────────────
-触发: Analyst.dataSpecs() 声明需求 → LocalDataStore 自动解析
+触发: Analyst.dataSpecs() 声明需求 → TopicDataResolver 自动解析
 路径: 
   1. DataSession 缓存中有? → 直接返回
   2. 本地 JSONL 文件有且未过期? → 读文件返回
@@ -109,7 +109,7 @@
 
 ---
 
-## 三、数据访问层 (LocalDataStore)
+## 三、数据访问层 (TopicDataResolver)
 
 ### 3.1 核心语义：Cache-or-Fetch
 
@@ -160,7 +160,7 @@ List<DataSpec> dataSpecs() {
 }
 ```
 
-`LocalDataStore` 据此决定：
+`TopicDataResolver` 据此决定：
 - **Topic** → 找哪些 Adapter
 - **Freshness** → 缓存是否过期
 - **minItems** → 数据够不够用
@@ -405,7 +405,7 @@ store.query(FINANCIALS, null)           store.query(FINANCIALS, "2026-01-15")
 
 实现机制：
 - `DataSession` 持有 `asOfDate` 参数（null = 实时模式）
-- `LocalDataStore` 所有查询从 `session.asOfDate()` 获取日期约束
+- `TopicDataResolver` 所有查询从 `session.asOfDate()` 获取日期约束
 - `DataSpec.cacheOnly()` 在回测模式下阻止直播拉取（allowFetch = false）
 - `SourceAdapter.fetch(topic, code, market, asOfDate)` 支持日期感知（默认忽略）
 
@@ -444,7 +444,7 @@ SSE 事件无命名 `event:` 类型，统一通过 `data:` 行传输 JSON。
 | 故障场景 | 行为 | 影响 |
 |---------|------|------|
 | 某个 Adapter HTTP 超时 | DataFeed 跳过，30s 超时自动放弃 | 该源数据缺失，其他源继续 |
-| 所有 Adapter 挂掉 | TopicNormalizer 返回空 DataItem，LocalDataStore 返回过期缓存 | Analyst 使用降级数据；分析师失败重试（Fundamentals 3 次、其余 2 次） |
+| 所有 Adapter 挂掉 | TopicNormalizer 返回空 DataItem，TopicDataResolver 返回过期缓存 | Analyst 使用降级数据；分析师失败重试（Fundamentals 3 次、其余 2 次） |
 | 本地缓存文件损坏 | parse 异常被 catch，返回空列表 | 下次诊断重新直播拉取 |
 | API Key 未配置 | InfowayAdapter.isEnabled()=false | 不参与采集，无影响 |
 | K线数据陈旧 | DataFeed 自动触发收集 | 增加首次诊断延迟 ~5s |
@@ -511,10 +511,10 @@ abstract class AnalystBase implements Analyst {
 }
 ```
 
-### 10.4 LocalDataStore (数据中介)
+### 10.4 TopicDataResolver (数据中介)
 
 ```java
-class LocalDataStore {
+class TopicDataResolver {
     DataSession newSession(code, market, btDate);
     List<DataItem> query(session, dataSpec);  // cache-or-fetch
     String querySearchCache(...);
@@ -543,8 +543,8 @@ class SectorCollector {
 | 访问模式 | 读取路径 | 写入路径 | 一致性保证 |
 |---------|---------|---------|-----------|
 | K线查最近250天 | `KlineStore.query()` → heap buffer → 二分搜索 | `DataCollector` → 全量重写（TreeMap 合并 → TRUNCATE_EXISTING） | 单文件隔离（per-stock per-file） |
-| 新闻查最近7天 | `LocalDataStore` → cache-or-fetch → `NewsCache.query()` | `EastMoneyNewsAdapter` → `append()` | 最终一致 |
-| 基本面查最近4期 | `LocalDataStore` → cache-or-fetch → `FinDataStore` (H2 fin_data) | `EastMoneyFundamentalsAdapter` → upsert | 最终一致 |
+| 新闻查最近7天 | `TopicDataResolver` → cache-or-fetch → `NewsCache.query()` | `EastMoneyNewsAdapter` → `append()` | 最终一致 |
+| 基本面查最近4期 | `TopicDataResolver` → cache-or-fetch → `FinDataStore` (H2 fin_data) | `EastMoneyFundamentalsAdapter` → upsert | 最终一致 |
 | 板块趋势查30天 | `SectorCache.query()` → JSONL 线性扫描 | `SectorCollector` → 每日15:30 `append()` | 每日快照 |
 | 实时报价 | `DataFeed.fetch(QUOTE)` → 直播 (无缓存) | 不持久化 | 无状态 |
 | 诊断记忆 | `DiagnosisMemory.getPastContext()` → 内存 Map | `markPending()` → JSON 文件 | 诊断结束时写 |

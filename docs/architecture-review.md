@@ -16,11 +16,11 @@
 
 ```text
 jujin-agent-data-model   (32)  POJO + SPI + 工具 + HTTP 传输接口 + 应用事件      ← 名义"零依赖"
-jujin-agent-data-store   (22)  存储(db) + 缓存 + LocalDataStore + 3 个 adapter
+jujin-agent-data-store   (22)  存储(db) + 缓存 + TopicDataResolver + 3 个 adapter
 jujin-agent-data-client  (22)  19 个直连客户端 + 限流器 + 2 个 adapter
 jujin-agent-data         (43)  编排/指标/选股/采集 + 15 个 adapter + 唯一数据模块装配点
 jujin-agent-strategy     (19)  量化评分：批量评分、推荐、策略定义(4)、因子工具    ← 选股域
-jujin-agent-analyst      (71)  LLM 诊断引擎                                    ← 诊断域
+jujin-agent-assess      (71)  LLM 诊断引擎                                    ← 诊断域
 jujin-agent-backtest     (47)  回测引擎、4 交易策略、权重校准                    ← 回测域
 jujin-agent-app          (35)  伞项目：装配 + HTTP + 聊天 + 画像 + 调度
 jujin-agent-cli          (2)   picocli，纯 HTTP 访问后端
@@ -49,9 +49,9 @@ strategy / analyst / backtest 三个 Maven 模块**没有自己的装配点**—
 
 - 四模块包名全是 `com.jujin.agent.data.*`——artifact 边界没有包名背书。
 - adapter 21 个分散 3 模块（client 2、store 3、data 16），装配只在 `DataModule`；`InfowayClient` 孤悬在 data 模块。
-- store 模块职责混杂（db 存储 + 缓存 + adapter + LocalDataStore）。
+- store 模块职责混杂（db 存储 + 缓存 + adapter + TopicDataResolver）。
 - model 模块被污染：HTTP 传输（`HttpGateway`/`HttpExecutor`）、应用事件（`AgentEvent`/`MetricEvent`/`DiagnosticContext`）、引用 `HttpContext` 的工具（`DataUtils`）、存储路径（`StoragePaths`）。
-- 上层穿透存储层：strategy 直接 import store 的 7 个类、analyst 5 个、backtest 4 个；`DataService/DataFeed` 只是行情一条路径的门面。
+- 上层穿透存储层：strategy 直接 import store 的 7 个类、analyst 5 个、backtest 4 个；`MarketDataGateway/DataFeed` 只是行情一条路径的门面。
 - 配置漂移：`PrecomputedFactorStore.jdbcUrl` 双硬编码 `user.home` 出现在 `AppModule.java:44-48`。
 
 ### 1.5 回测域现状（strategy ↔ backtest 的真实耦合）
@@ -83,7 +83,7 @@ strategy / analyst / backtest 三个 Maven 模块**没有自己的装配点**—
 ```text
 jujin-agent-data       数据域  行情数据获取与维护（model+store+client+data 四合一，119 文件）
 jujin-agent-quant      回测域  选股/评分 + 策略定义与执行 + 回测引擎（strategy+backtest 合并，66 文件）
-jujin-agent-analyst    诊断域  个股诊断引擎 + 诊断报告（71 文件，不动）
+jujin-agent-assess    诊断域  个股诊断引擎 + 诊断报告（71 文件，不动）
 jujin-agent-app        应用壳  装配 + 统一 HTTP 层 + 聊天/画像/调度 + 配置
 jujin-agent-cli        （2 文件，不变）
 ```
@@ -121,8 +121,8 @@ data/spi/       SourceAdapter、DataSpec
 data/http/      HttpGateway、HttpExecutor、DefaultHttpGateway（传输收敛一处）
 data/client/    20 个直连客户端（含 InfowayClient 归位）+ EastMoneyRateLimiter
 data/adapter/   21 个 adapter（3 处归并）
-data/store/     KlineStore、MarketDailyStore、FinDataStore、各 Cache、LocalDataStore、DataSession
-data/service/   DataService、DataFeed、QuoteService、采集/回填/指标/选股/板块服务
+data/store/     KlineStore、MarketDailyStore、FinDataStore、各 Cache、TopicDataResolver、DataSession
+data/service/   MarketDataGateway、DataFeed、QuoteService、采集/回填/指标/选股/板块服务
 data/utils/     DataUtils（非 HTTP 部分）、StoragePaths、TradingCalendar
 data/events/    AgentEvent、MetricEvent（若不放 app/web/event/）
 data/DataModule.java   唯一装配点（不再注册路由）
@@ -157,7 +157,7 @@ app/src/main/java/com/jujin/agent/web/
 
 ### 3.4 诊断域：职责边界确认（不动，但要说清）
 
-- `jujin-agent-analyst`（71 文件）已是干净的诊断域：引擎（AnalyseGraph）+ 7 分析师 + 辩论 + 记忆 + 报告生成（ReportGenerator）。不依赖 strategy/backtest。
+- `jujin-agent-assess`（71 文件）已是干净的诊断域：引擎（AnalyseGraph）+ 7 分析师 + 辩论 + 记忆 + 报告生成（ReportGenerator）。不依赖 strategy/backtest。
 - 诊断域的应用侧留在 app：`analysis/PortfolioService`（诊断决策 → 持仓，依赖 analyst）、`analysis/handler/*`（将来迁 `web/handler/`）。
 - **命名对齐**：`BatchDiagnosisService`（quant 域）实为"批量量化评分 + 荐股"，合并入 quant 后建议改名 `BatchScoringService`——消除与诊断域的语义混淆（这是按职责解耦的实质收益）。
 - **三个"策略/风格"概念厘清**（写入文档，代码不动）：

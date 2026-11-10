@@ -1,17 +1,17 @@
-package com.jujin.agent.tools;
+package com.jujin.agent.abilities;
 
-import com.jujin.agent.analyst.DiagnosisPort;
-import com.jujin.agent.data.AccountContext;
-import com.jujin.agent.data.Market;
-import com.jujin.agent.data.WatchlistStore;
-import com.jujin.agent.data.web.DocSearchStore;
-import com.jujin.agent.data.web.DocumentStore;
-import com.jujin.agent.data.web.InboxStore;
-import com.jujin.agent.data.web.ReportStore;
-import com.jujin.agent.data.web.WebFetcher;
-import com.jujin.agent.runtime.ToolRegistry;
-import com.jujin.agent.runtime.Sensitivity;
-import com.jujin.agent.runtime.ToolSpec;
+import com.jujin.agent.assess.engine.DiagnosisPort;
+import com.jujin.agent.storage.AccountContext;
+import com.jujin.agent.storage.Market;
+import com.jujin.agent.account.WatchlistStore;
+import com.jujin.agent.content.docs.DocSearchStore;
+import com.jujin.agent.content.docs.DocumentStore;
+import com.jujin.agent.content.docs.InboxStore;
+import com.jujin.agent.content.docs.ReportStore;
+import com.jujin.agent.content.fetch.WebFetcher;
+import com.jujin.agent.runtime.tool.ToolRegistry;
+import com.jujin.agent.runtime.core.Sensitivity;
+import com.jujin.agent.runtime.core.ToolSpec;
 import com.jujin.agent.abilities.diagnosis.DiagnosisAbility;
 import com.jujin.agent.abilities.document.DocumentAbility;
 import com.jujin.agent.abilities.market.MarketAbility;
@@ -35,17 +35,17 @@ import static org.junit.jupiter.api.Assertions.*;
 class ToolDeclarationsTest {
 
     /** 把所有真实工具装进一个注册表（依赖用 null/临时目录，只读声明不执行）。 */
-    private static ToolRegistry all(Path appDir) {
-        var docs = new DocumentStore(appDir);
+    private static ToolRegistry all(Path homeDir) {
+        var docs = new DocumentStore(homeDir);
         var reg = new ToolRegistry();
 
-        new MarketAbility(null, null, null, new WatchlistStore(appDir))
+        new MarketAbility(null, null, null, new WatchlistStore(homeDir))
             .registryFor(AccountContext.local(), Market.CN)
             .specs().forEach(s -> reg.register(noop(s)));
-        new WebAbility(new WebFetcher(), docs, new DocSearchStore(docs))
+        new WebAbility(new WebFetcher(), docs, new DocSearchStore(docs), new com.jujin.agent.content.search.WebSearch("", ""), new com.jujin.agent.content.search.SiteRegistry(java.util.Map.of()))
             .registerInto(reg);
-        new DocumentAbility(new InboxStore(appDir), docs).registerInto(reg, AccountContext.local());
-        new ReportAbility(new ReportStore(appDir, docs), null).registerInto(reg);
+        new DocumentAbility(new InboxStore(homeDir), docs).registerInto(reg, AccountContext.local());
+        new ReportAbility(new ReportStore(homeDir, docs), null).registerInto(reg);
         new DiagnosisAbility(fakePort()).registerInto(reg, AccountContext.local(), Market.CN);
         new PortfolioAbility(null, null, null, null, fakePort())
             .registerInto(reg, AccountContext.local(), Market.CN);
@@ -55,18 +55,18 @@ class ToolDeclarationsTest {
 
     private static DiagnosisPort fakePort() {
         return new DiagnosisPort() {
-            @Override public com.jujin.agent.analyst.DiagnosisResult light(String account, String c, Market m, String s, com.jujin.agent.analyst.DiagnosisEvent.Listener l) {
+            @Override public com.jujin.agent.assess.core.DiagnosisResult light(String account, String c, Market m, String s, com.jujin.agent.assess.core.DiagnosisEvent.Listener l) {
                 return null;
             }
-            @Override public com.jujin.agent.analyst.DiagnosisResult full(String account, String c, Market m, String s, com.jujin.agent.analyst.DiagnosisEvent.Listener l) {
+            @Override public com.jujin.agent.assess.core.DiagnosisResult full(String account, String c, Market m, String s, com.jujin.agent.assess.core.DiagnosisEvent.Listener l) {
                 return null;
             }
         };
     }
 
     /** 按声明造一个空壳（只为让注册表能装下 spec，永不执行）。 */
-    private static com.jujin.agent.runtime.Tool noop(ToolSpec spec) {
-        return new com.jujin.agent.runtime.Tool() {
+    private static com.jujin.agent.runtime.tool.Tool noop(ToolSpec spec) {
+        return new com.jujin.agent.runtime.tool.Tool() {
             @Override public String name() { return spec.name(); }
             @Override public String description() { return spec.description(); }
             @Override public String whenToUse() { return spec.whenToUse(); }
@@ -85,19 +85,19 @@ class ToolDeclarationsTest {
      * 这里会第一时间失败 —— 而不是等用户发现"它居然自己存了文件"。
      */
     @Test
-    void sideEffectingListIsExactlyThese(@TempDir Path appDir) {
+    void sideEffectingListIsExactlyThese(@TempDir Path homeDir) {
         assertEquals(List.of(
                 "add_to_watchlist",
                 "remove_from_watchlist",
                 "save_report",
                 "web_fetch",
                 "web_search"),
-            all(appDir).sideEffectingNames());
+            all(homeDir).sideEffectingNames());
     }
 
     @Test
-    void sensitivitySplitIsAsDeclared(@TempDir Path appDir) {
-        var reg = all(appDir);
+    void sensitivitySplitIsAsDeclared(@TempDir Path homeDir) {
+        var reg = all(homeDir);
         assertEquals(List.of("add_to_watchlist", "remove_from_watchlist", "save_report"),
             reg.namesBySensitivity(Sensitivity.WRITE), "写本地持久状态的三个");
         assertEquals(List.of("web_fetch", "web_search"),
@@ -107,8 +107,8 @@ class ToolDeclarationsTest {
 
     /** 每个工具都必须有说明与参数 schema —— 否则模型无法正确调用。 */
     @Test
-    void everyToolHasDescriptionAndSchema(@TempDir Path appDir) {
-        var specs = all(appDir).specs();
+    void everyToolHasDescriptionAndSchema(@TempDir Path homeDir) {
+        var specs = all(homeDir).specs();
         assertTrue(specs.size() >= 16, "工具数应≥16，实得 " + specs.size());
         for (var s : specs) {
             assertFalse(s.description().isBlank(), s.name() + " 缺说明");
@@ -118,8 +118,8 @@ class ToolDeclarationsTest {
 
     /** "何时用"要写进给模型的说明里（它落在 description 里才到得了线上）。 */
     @Test
-    void whenToUseReachesModelDescription(@TempDir Path appDir) {
-        var declared = all(appDir).specs().stream().filter(s -> s.whenToUse() != null).toList();
+    void whenToUseReachesModelDescription(@TempDir Path homeDir) {
+        var declared = all(homeDir).specs().stream().filter(s -> s.whenToUse() != null).toList();
         assertTrue(declared.size() >= 16, "16 个工具都该写何时用，实得 " + declared.size());
         for (var s : declared) {
             assertTrue(s.modelDescription().contains("何时使用："), s.name() + " 未拼进说明");

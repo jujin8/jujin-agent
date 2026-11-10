@@ -1,7 +1,7 @@
 package com.jujin.agent.quant.backtest;
 
 import com.jujin.agent.quant.backtest.trade.*;
-import com.jujin.agent.data.Market;
+import com.jujin.agent.storage.Market;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
@@ -9,6 +9,12 @@ import java.time.LocalDate;
 import java.util.*;
 
 import static org.junit.jupiter.api.Assertions.*;
+import com.jujin.agent.quant.contract.EntryMode;
+import com.jujin.agent.quant.contract.ExitReason;
+import com.jujin.agent.quant.backtest.trade.Order;
+import com.jujin.agent.quant.contract.MarketSnapshot;
+import com.jujin.agent.quant.contract.Position;
+import com.jujin.agent.quant.contract.MarketDataAccess;
 
 /**
  * {@link BacktestEngine} 单元测试 — 验证主循环、绩效指标计算、进度跟踪。
@@ -91,32 +97,6 @@ class BacktestEngineTest {
         assertTrue(result.metrics().totalTrades() > 0, "应有交易");
         assertTrue(result.metrics().winRate() >= 0 && result.metrics().winRate() <= 1);
         assertTrue(result.metrics().avgHoldingDays() >= 0);
-    }
-
-    // ═══════════════════════════════════════════════════════════════
-    // 进度跟踪
-    // ═══════════════════════════════════════════════════════════════
-
-    @Test
-    void progress_tracksDays() {
-        String runId = BacktestEngine.initProgress("momentum", 10);
-        BacktestEngine.updateProgress(runId, 5, "2025-06-09");
-
-        var p = BacktestEngine.getProgress(runId);
-        assertTrue(p.running());
-        assertEquals(5, p.currentDay());
-        assertEquals(10, p.totalDays());
-
-        BacktestEngine.finishProgress(runId);
-        var afterFinish = BacktestEngine.getProgress(runId);
-        assertFalse(afterFinish.running());
-    }
-
-    @Test
-    void progress_unknownRunId_returnsNotRunning() {
-        var p = BacktestEngine.getProgress("UNKNOWN");
-        assertFalse(p.running());
-        assertEquals(0, p.currentDay());
     }
 
     // ═══════════════════════════════════════════════════════════════
@@ -289,7 +269,7 @@ class BacktestEngineTest {
             double price = 10.0;
             double benchPrice = 5000.0;
             for (var d = START; !d.isAfter(END); d = d.plusDays(1)) {
-                if (!com.jujin.agent.data.TradingCalendar.isTradingDay(d, Market.CN)) continue;
+                if (!com.jujin.agent.storage.TradingCalendar.isTradingDay(d, Market.CN)) continue;
                 // 价格小幅随机游走
                 price = price * (1 + (rng.nextDouble() - 0.48) * 0.02);
                 stockPrices.put(d, Math.round(price * 100.0) / 100.0);
@@ -302,7 +282,7 @@ class BacktestEngineTest {
             var benchPrices = new HashMap<LocalDate, Double>();
             double bp = 5000.0;
             for (var d = START; !d.isAfter(END); d = d.plusDays(1)) {
-                if (!com.jujin.agent.data.TradingCalendar.isTradingDay(d, Market.CN)) continue;
+                if (!com.jujin.agent.storage.TradingCalendar.isTradingDay(d, Market.CN)) continue;
                 bp = bp * (1 + (rng.nextDouble() - 0.48) * 0.015);
                 benchPrices.put(d, Math.round(bp * 100.0) / 100.0);
             }

@@ -1,7 +1,16 @@
 package com.jujin.agent.web.handler;
 
-import com.jujin.agent.analyst.*;
-import com.jujin.agent.data.*;
+import com.jujin.agent.assess.core.InvestStyleProfile;
+
+import com.jujin.agent.assess.core.DiagnosisFreshness;
+
+import com.jujin.agent.assess.graph.GraphSetup;
+
+import com.jujin.agent.assess.engine.DiagnosisEngine;
+
+import com.jujin.agent.assess.store.DiagnosisStore;
+
+import com.jujin.agent.storage.*;
 import com.jujin.freeway.http.HttpContext;
 import com.jujin.freeway.http.route.RouteHandler;
 import com.jujin.freeway.ioc.annotation.Inject;
@@ -10,11 +19,13 @@ import java.util.ArrayList;
 import java.util.Map;
 import java.util.Optional;
 
-import static com.jujin.agent.web.ApiSupport.badRequest;
-import static com.jujin.agent.web.ApiSupport.marketParam;
-import static com.jujin.agent.web.ApiSupport.pathVar;
-import static com.jujin.agent.web.ApiSupport.queryParam;
+import static com.jujin.agent.web.support.ApiSupport.badRequest;
+import static com.jujin.agent.web.support.ApiSupport.marketParam;
+import static com.jujin.agent.web.support.ApiSupport.pathVar;
+import static com.jujin.agent.web.support.ApiSupport.queryParam;
 import static com.jujin.agent.web.support.AnalysisSerialization.Serialize.decode;
+import com.jujin.agent.storage.Market;
+import com.jujin.agent.account.WatchlistStore;
 
 /**
  * Batch diagnosis and rerun routes.
@@ -60,13 +71,13 @@ public final class AnalysisDiagnosisHandlers {
 
     public static final class ReRun implements RouteHandler {
         private final DiagnosisEngine graph;
-        private final DiagnosisStoreV2 store;
+        private final DiagnosisStore store;
         private final GraphSetup graphSetup;
         private final DiagnosisFreshness freshness;
-        private final com.jujin.agent.data.AccountStore accounts;
-        public ReRun(@Inject DiagnosisEngine graph, @Inject DiagnosisStoreV2 store,
+        private final com.jujin.agent.account.AccountStore accounts;
+        public ReRun(@Inject DiagnosisEngine graph, @Inject DiagnosisStore store,
                      @Inject GraphSetup graphSetup, @Inject DiagnosisFreshness freshness,
-                     @Inject com.jujin.agent.data.AccountStore accounts) {
+                     @Inject com.jujin.agent.account.AccountStore accounts) {
             this.graph = graph; this.store = store;
             this.graphSetup = graphSetup; this.freshness = freshness;
             this.accounts = accounts;
@@ -84,7 +95,7 @@ public final class AnalysisDiagnosisHandlers {
             Optional<String> fp = freshness.fingerprint(code, market,
                 InvestStyleProfile.of(investStyle), graphSetup.getDagJson(),
                 graphSetup.debateRounds(), graphSetup.riskRounds(), mode);
-            store.save(accounts.current().accountId(), result, market, investStyle, fp.orElse(null));
+            store.save(accounts.currentId(), result, market, investStyle, fp.orElse(null));
             ctx.sendJson(200, Map.of("rerun", code, "decision", result.decision().name(),
                 "confidence", result.confidence(), "position", result.position()));
         }

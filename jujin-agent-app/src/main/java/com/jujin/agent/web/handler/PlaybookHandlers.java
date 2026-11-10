@@ -1,8 +1,8 @@
 package com.jujin.agent.web.handler;
 
 import com.jujin.agent.abilities.support.ledger.PlaybookGenerator;
-import com.jujin.agent.data.AccountStore;
-import com.jujin.agent.data.db.PlaybookStore;
+import com.jujin.agent.account.AccountStore;
+import com.jujin.agent.storage.db.PlaybookStore;
 import com.jujin.freeway.http.HttpContext;
 import com.jujin.freeway.http.route.RouteHandler;
 import com.jujin.freeway.ioc.annotation.Inject;
@@ -32,7 +32,7 @@ public final class PlaybookHandlers {
             this.playbook = playbook; this.accounts = accounts;
         }
         @Override public void handle(HttpContext ctx) throws Exception {
-            String accountId = accounts.current().accountId();
+            String accountId = accounts.currentId();
             String status = ctx.queryParam("status").orElse(null);
             var rows = new ArrayList<Map<String, Object>>();
             for (var e : playbook.list(accountId, status)) {
@@ -67,7 +67,7 @@ public final class PlaybookHandlers {
             this.generator = generator; this.accounts = accounts;
         }
         @Override public void handle(HttpContext ctx) throws Exception {
-            String accountId = accounts.current().accountId();
+            String accountId = accounts.currentId();
             var g = generator.generate(accountId);
             ctx.sendJson(200, Map.of("account", accountId, "scanned", g.scanned(),
                 "created", g.created(), "skipped", g.skipped()));
@@ -83,8 +83,8 @@ public final class PlaybookHandlers {
             this.generator = generator; this.playbook = playbook; this.accounts = accounts;
         }
         @Override public void handle(HttpContext ctx) throws Exception {
-            String accountId = accounts.current().accountId();
-            String id = com.jujin.agent.web.ApiSupport.pathVar(ctx, "id");
+            String accountId = accounts.currentId();
+            String id = com.jujin.agent.web.support.ApiSupport.pathVar(ctx, "id");
             var e = playbook.get(accountId, id);
             if (e == null) {
                 ctx.sendJson(404, Map.of("error", "没有这条心法：" + id));
@@ -110,8 +110,8 @@ public final class PlaybookHandlers {
             this.playbook = playbook; this.accounts = accounts;
         }
         @Override public void handle(HttpContext ctx) throws Exception {
-            String accountId = accounts.current().accountId();
-            String id = com.jujin.agent.web.ApiSupport.pathVar(ctx, "id");
+            String accountId = accounts.currentId();
+            String id = com.jujin.agent.web.support.ApiSupport.pathVar(ctx, "id");
             boolean ok = playbook.activate(accountId, id);
             ctx.sendJson(ok ? 200 : 409, Map.of("id", id, "activated", ok,
                 "note", ok ? "已生效（下一轮诊断起进 prompt）" : "只有 verified 可以生效"));
@@ -125,8 +125,8 @@ public final class PlaybookHandlers {
             this.playbook = playbook; this.accounts = accounts;
         }
         @Override public void handle(HttpContext ctx) throws Exception {
-            String accountId = accounts.current().accountId();
-            String id = com.jujin.agent.web.ApiSupport.pathVar(ctx, "id");
+            String accountId = accounts.currentId();
+            String id = com.jujin.agent.web.support.ApiSupport.pathVar(ctx, "id");
             String why = ctx.queryParam("reason").orElse("手动撤回");
             boolean ok = playbook.retire(accountId, id, why);
             ctx.sendJson(ok ? 200 : 409, Map.of("id", id, "retired", ok));

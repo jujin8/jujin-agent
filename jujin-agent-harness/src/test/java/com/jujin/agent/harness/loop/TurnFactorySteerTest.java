@@ -1,0 +1,146 @@
+package com.jujin.agent.harness.loop;
+
+import com.jujin.agent.storage.AccountContext;
+import com.jujin.agent.session.SessionStore;
+import com.jujin.agent.harness.ability.AbilityCatalog;
+import com.jujin.agent.harness.loop.TurnExecution;
+import com.jujin.agent.harness.approval.ApprovalGrants;
+import com.jujin.agent.harness.session.SessionHub;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+import java.nio.file.Path;
+import java.util.List;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+/**
+ * 插话的**归宿判定**与**收尾转队列** —— 这一层决定用户看到什么。
+ *
+ * <p>三种归宿：空闲 → 当成新一轮；运行中 → 进邮箱；邮箱满 → 转排队。
+ * 无论哪种，"用户说了话"都必须留下记录；一条都不能静默消失。
+ */
+class TurnFactorySteerTest {
+
+    private static final String ACC = AccountContext.LOCAL_ID;
+    private static final String SID = "s-steer";
+
+    private static TurnFactory factory(SessionStore store, TurnQueue queue) {
+        var turns = new TurnRunner(store, new SessionHub(store));
+        var async = new AsyncTurns(turns);
+        return new TurnFactory(turns, async, new TurnExecution(new AbilityCatalog(List.of()), null),
+            new ApprovalGrants(), store, queue, 600_000);
+    }
+
+    private static boolean hasUserMessage(SessionStore store, String text) {
+        return store.events(ACC, SID).stream().anyMatch(e -> "message".equals(e.type())
+            && "user".equals(e.data().get("role")) && text.equals(e.data().get("text")));
+    }
+
+    /** 空闲时插话就是普通一轮 —— 用户要的是这句话被执行，不是一个"你没赶上"。 */
+    @Test
+    void idleSessionTurnsSteerIntoANormalTurn(@TempDir Path dir) throws Exception {
+        var store = new SessionStore(dir);
+        var f = factory(store, new TurnQueue());
+
+        var receipt = f.steer(AccountContext.local(), SID, "补一句", false);
+
+        assertTrue(receipt.ok());
+        assertEquals(TurnFactory.Mode.TURN, receipt.mode());
+        // 作为一轮跑过：事件流里有这条 user 消息。
+        // 异步路径在**轮到它时**才写（这正是排队消息的既有约定），所以要等一小会。
+        long deadline = System.currentTimeMillis() + 3000;
+        while (System.currentTimeMillis() < deadline && !hasUserMessage(store, "补一句")) {
+            Thread.sleep(20);
+        }
+        assertTrue(hasUserMessage(store, "补一句"), "空闲时插话就是一轮，user 消息必须落盘");
+    }
+
+    /** 超长直接拒绝（插进半句话比拒绝更糟）。 */
+    @Test
+    void tooLongIsRejected(@TempDir Path dir) {
+        var f = factory(new SessionStore(dir), new TurnQueue());
+        var receipt = f.steer(AccountContext.local(), SID,
+            "x".repeat(SteerMailbox.MAX_TEXT_CHARS + 1), false);
+        assertEquals(TurnFactory.Mode.REJECTED, receipt.mode());
+        assertEquals("TOO_LONG", receipt.reason());
+    }
+
+    @Test
+    void emptyIsRejected(@TempDir Path dir) {
+        var f = factory(new SessionStore(dir), new TurnQueue());
+        assertEquals(TurnFactory.Mode.REJECTED,
+            f.steer(AccountContext.local(), SID, "  ", false).mode());
+    }
+
+    /**
+     * 收尾转队列：邮箱里没被消费的补充不能在轮结束时消失。
+     *
+     * <p>这是这个功能最坏的失败形态 —— 服务端回过"已补充"，结果什么都没发生。
+     */
+    @Test
+    void leftoversAreQueuedWhenTheTurnEnds(@TempDir Path dir) {
+        var store = new SessionStore(dir);
+        var queue = new TurnQueue();
+        var f = factory(store, queue);
+
+        // 直接投进邮箱再收尾（这里验的是"收尾这一下"，不必真跑一轮）
+        assertNotNull(f.mailboxForTest().offer(SID, "没赶上的一句话"));
+
+        f.settleSteersForTest(AccountContext.local(), SID, true);
+
+        assertEquals(1, queue.size(SID), "应转进队列而不是丢掉");
+        assertEquals("没赶上的一句话", queue.peekAll(SID).get(0).message());
+        assertTrue(queue.peekAll(SID).get(0).alreadyWritten(),
+            "投递时已经写过 user 事件，转队列后不能再写第二条");
+        assertTrue(store.events(ACC, SID).stream().anyMatch(e ->
+            com.jujin.agent.runtime.event.SessionEventType.STEER_QUEUED.type().equals(e.type())
+                && "RUN_INTERRUPTED".equals(e.data().get("reason"))));
+    }
+
+    /** 队列也满：必须显式报"没送达"，不许静默。 */
+    @Test
+    void queueFullReportsDropped(@TempDir Path dir) {
+        var store = new SessionStore(dir);
+        var queue = new TurnQueue();
+        var f = factory(store, queue);
+        for (int i = 0; i < TurnQueue.MAX_PER_SESSION; i++) {
+            queue.offer(new TurnQueue.Item(ACC, SID, "占位" + i, false));
+        }
+        f.mailboxForTest().offer(SID, "没地方放的补充");
+
+        f.settleSteersForTest(AccountContext.local(), SID, false);
+
+        assertTrue(store.events(ACC, SID).stream().anyMatch(e ->
+            com.jujin.agent.runtime.event.SessionEventType.STEER_DROPPED.type().equals(e.type())),
+            "转排队失败必须留事件，否则用户以为等着就行");
+    }
+
+    /**
+     * 转队列的条目**不会**再写一遍 user 消息。
+     *
+     * <p>真机跑出来的缺陷：插话转队列后，轮次执行时又写了一条 message，
+     * 时间线上同一句话出现两次（事件里一眼能看到 seq 643 与 793 内容相同）。
+     */
+    @Test
+    void queuedSteerDoesNotWriteTheUserMessageTwice(@TempDir Path dir) throws Exception {
+        var store = new SessionStore(dir);
+        var queue = new TurnQueue();
+        var f = factory(store, queue);
+
+        f.mailboxForTest().offer(SID, "不该写两遍的话");
+        f.settleSteersForTest(AccountContext.local(), SID, false);
+        assertEquals(1, queue.size(SID));
+
+        // 直接驱动 drain：这一步以前会无条件写 user 消息
+        f.drainForTest(AccountContext.local(), SID);
+
+        long userMessages = store.events(ACC, SID).stream()
+            .filter(e -> "message".equals(e.type()))
+            .filter(e -> "user".equals(e.data().get("role")))
+            .filter(e -> "不该写两遍的话".equals(e.data().get("text")))
+            .count();
+        assertEquals(0, userMessages,
+            "投递时那条已写（这里直接收尾没写），执行时不该再写 —— 实际: " + userMessages);
+    }
+}

@@ -19,12 +19,27 @@
     <dependencies>
         <dependency><groupId>com.jujin8.freeway</groupId><artifactId>jujin-agent-runtime</artifactId>
             <version>${project.version}</version></dependency>
-        <dependency><groupId>com.jujin8.freeway</groupId><artifactId>jujin-agent-data</artifactId>
+        <dependency><groupId>com.jujin8.freeway</groupId><artifactId>jujin-agent-storage</artifactId>
             <version>${project.version}</version></dependency>
+        <dependency><groupId>com.jujin8.freeway</groupId><artifactId>jujin-agent-session</artifactId>
+            <version>${project.version}</version></dependency>
+        <dependency><groupId>com.jujin8.freeway</groupId><artifactId>jujin-agent-account</artifactId>
+            <version>${project.version}</version><scope>test</scope></dependency>
+        <dependency><groupId>com.jujin8.freeway</groupId><artifactId>jujin-agent-content</artifactId>
+            <version>${project.version}</version><scope>test</scope></dependency>
+        <!-- 只有测试用（AbilityHierarchyTest 造 DiagnosisPort 替身）。
+             主源码曾经把 AgentModel 强转成 analyst 的 LlmAgentModel 来开流式增量 ——
+             外壳层认识领域实现的那处渗漏已在 2026-11-10 修掉（withDelta 提升到 AgentModel 端口），
+             所以这里降到 test scope。方向应当始终是"能力依赖 runtime"，不是反过来。 -->
+        <dependency><groupId>com.jujin8.freeway</groupId><artifactId>jujin-agent-assess</artifactId>
+            <version>${project.version}</version>
+            <scope>test</scope></dependency>
+        <!-- 只有 AbilityHierarchyTest 用到具体能力实现（校验"能力 → 工具"层级），
+             主源码零引用 —— 所以是 test scope。留在 compile 会让外壳层在编译期
+             就依赖能力层，方向上是反的（abilities 才该依赖 runtime，不该反过来）。 -->
         <dependency><groupId>com.jujin8.freeway</groupId><artifactId>jujin-agent-abilities</artifactId>
-            <version>${project.version}</version></dependency>
-        <dependency><groupId>com.jujin8.freeway</groupId><artifactId>jujin-agent-script</artifactId>
-            <version>${project.version}</version></dependency>
+            <version>${project.version}</version>
+            <scope>test</scope></dependency>
         <dependency><groupId>com.jujin8.freeway</groupId><artifactId>freeway-http</artifactId></dependency>
         <dependency><groupId>com.jujin8.freeway</groupId><artifactId>freeway-commons</artifactId></dependency>
         <dependency><groupId>org.slf4j</groupId><artifactId>slf4j-api</artifactId></dependency>

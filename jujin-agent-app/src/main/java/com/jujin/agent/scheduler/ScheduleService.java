@@ -1,8 +1,8 @@
 package com.jujin.agent.scheduler;
 
 import com.jujin.agent.abilities.automation.AutomationAbility;
-import com.jujin.agent.data.AccountStore;
-import com.jujin.agent.data.db.ScheduleStore;
+import com.jujin.agent.account.AccountStore;
+import com.jujin.agent.storage.db.ScheduleStore;
 import com.jujin.freeway.ioc.annotation.Inject;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -43,7 +43,7 @@ public final class ScheduleService implements AutomationAbility.Schedules {
             return "cron 无法解析或不会有下一次触发：" + cron
                 + "\n格式是「分 时 * * 周几」，例如 `0 9 * * 1-5`。**没有创建任何任务**。";
         }
-        String accountId = accounts.current().accountId();
+        String accountId = accounts.currentId();
         String id = "sch-" + UUID.randomUUID().toString().substring(0, 8);
         try {
             store.create(accountId, id, name, prompt, cron, next, condition, true);
@@ -57,7 +57,7 @@ public final class ScheduleService implements AutomationAbility.Schedules {
 
     @Override
     public List<String> list() {
-        String accountId = accounts.current().accountId();
+        String accountId = accounts.currentId();
         var out = new ArrayList<String>();
         for (var s : store.list(accountId)) {
             out.add(String.format("%s%s（id=%s）cron=%s 下次=%s 上次=%s%s",
@@ -71,7 +71,7 @@ public final class ScheduleService implements AutomationAbility.Schedules {
 
     @Override
     public boolean cancel(String id) {
-        return store.delete(accounts.current().accountId(), id);
+        return store.delete(accounts.currentId(), id);
     }
 
 }

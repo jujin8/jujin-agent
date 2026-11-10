@@ -1,8 +1,8 @@
 package com.jujin.agent.web.handler;
 
-import com.jujin.agent.analyst.DiagnosisEngine;
-import com.jujin.agent.analyst.DiagnosisStoreV2;
-import com.jujin.agent.data.Market;
+import com.jujin.agent.assess.engine.DiagnosisEngine;
+import com.jujin.agent.assess.store.DiagnosisStore;
+import com.jujin.agent.storage.Market;
 import com.jujin.freeway.http.HttpContext;
 import com.jujin.freeway.http.route.RouteHandler;
 import com.jujin.freeway.ioc.annotation.Inject;
@@ -10,10 +10,10 @@ import com.jujin.freeway.ioc.annotation.Inject;
 import java.time.LocalDate;
 import java.util.*;
 
-import static com.jujin.agent.web.ApiSupport.badRequest;
-import static com.jujin.agent.web.ApiSupport.dateParam;
-import static com.jujin.agent.web.ApiSupport.pathVar;
-import static com.jujin.agent.web.ApiSupport.queryParam;
+import static com.jujin.agent.web.support.ApiSupport.badRequest;
+import static com.jujin.agent.web.support.ApiSupport.dateParam;
+import static com.jujin.agent.web.support.ApiSupport.pathVar;
+import static com.jujin.agent.web.support.ApiSupport.queryParam;
 import static com.jujin.agent.web.support.AnalysisSerialization.Serialize.decode;
 
 /**
@@ -27,8 +27,8 @@ public final class AnalysisHistoryHandlers {
     private AnalysisHistoryHandlers() {}
 
     public static final class HistoryRange implements RouteHandler {
-        private final DiagnosisStoreV2 store;
-        public HistoryRange(@Inject DiagnosisStoreV2 store) { this.store = store; }
+        private final DiagnosisStore store;
+        public HistoryRange(@Inject DiagnosisStore store) { this.store = store; }
         @Override public void handle(HttpContext ctx) throws Exception {
             String from = queryParam(ctx, "from"); String to = queryParam(ctx, "to");
             LocalDate f = dateParam(from, LocalDate.now().minusDays(7), "from");

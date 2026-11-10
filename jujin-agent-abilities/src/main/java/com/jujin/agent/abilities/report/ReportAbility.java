@@ -1,11 +1,11 @@
 package com.jujin.agent.abilities.report;
 
-import com.jujin.agent.data.web.ReportStore;
-import com.jujin.agent.runtime.Ability;
-import com.jujin.agent.runtime.AbilityContext;
-import com.jujin.agent.runtime.Sensitivity;
-import com.jujin.agent.runtime.Tool;
-import com.jujin.agent.runtime.ToolRegistry;
+import com.jujin.agent.content.docs.ReportStore;
+import com.jujin.agent.runtime.tool.Ability;
+import com.jujin.agent.runtime.tool.AbilityContext;
+import com.jujin.agent.runtime.core.Sensitivity;
+import com.jujin.agent.runtime.tool.Tool;
+import com.jujin.agent.runtime.tool.ToolRegistry;
 import com.jujin.freeway.ioc.annotation.Inject;
 
 import java.util.ArrayList;

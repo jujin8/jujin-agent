@@ -1,0 +1,17 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(curl -s --max-time 600 -X POST 'http://localhost:8080/api/backtest/run?strategy=value&topN=10&start=2025-01-01')",
+      "Bash(python3 -m json.tool)",
+      "Read(//Users/apple/.jujin-agent/db/**)",
+      "Read(//Users/apple/.jujin-agent/log/**)",
+      "Read(//Users/apple/.jujin-agent/run/**)",
+      "Bash(kill -9 46488 91814 84323 83795 80209 73712)",
+      "Bash(git -C /Users/apple/Projects/jujin-agent diff --stat)",
+      "Bash(git -C /Users/apple/Projects/jujin-agent diff --stat -- jujin-agent-backtest)",
+      "WebSearch",
+      "Bash(git -C /Users/apple/Projects/jujin-agent log --oneline -8 -- jujin-agent-backtest/src/main/java/com/jujin/agent/backtest/trade/MomentumStrategy.java)",
+      "Bash(git -C /Users/apple/Projects/jujin-agent show HEAD~3:jujin-agent-backtest/src/main/java/com/jujin/agent/backtest/trade/MomentumStrategy.java)"
+    ]
+  }
+}

@@ -1,8 +1,9 @@
 package com.jujin.agent.quant.backtest;
 
-import com.jujin.agent.data.Market;
+import com.jujin.agent.storage.Market;
 
 import java.time.LocalDate;
+import com.jujin.agent.quant.contract.MarketDataAccess;
 
 /**
  * 成交模型 — 决定以什么价格执行订单。

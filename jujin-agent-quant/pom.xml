@@ -15,7 +15,11 @@
     <description>Quant domain — scoring/stock-picking, strategy definitions and execution, backtest engine (formerly jujin-agent-strategy + jujin-agent-backtest)</description>
 
     <dependencies>
-        <dependency><groupId>com.jujin8.freeway</groupId><artifactId>jujin-agent-data</artifactId>
+        <dependency><groupId>com.jujin8.freeway</groupId><artifactId>jujin-agent-market</artifactId>
+            <version>${project.version}</version></dependency>
+        <dependency><groupId>com.jujin8.freeway</groupId><artifactId>jujin-agent-storage</artifactId>
+            <version>${project.version}</version></dependency>
+        <dependency><groupId>com.jujin8.freeway</groupId><artifactId>jujin-agent-indicators</artifactId>
             <version>${project.version}</version></dependency>
 
         <!-- Freeway framework -->

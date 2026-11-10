@@ -1,6 +1,6 @@
 package com.jujin.agent.harness.loop;
 
-import com.jujin.agent.data.session.SessionStore;
+import com.jujin.agent.session.SessionStore;
 import com.jujin.agent.harness.session.SessionHub;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -78,7 +78,7 @@ class TurnProgressTest {
         }
     }
 
-    /** 进度写失败不得打断任务（用不可写的 appDir 制造故障）。 */
+    /** 进度写失败不得打断任务（用不可写的 homeDir 制造故障）。 */
     @Test
     void progressFailureDoesNotBreakTheTurn(@TempDir Path dir) throws Exception {
         var blocked = dir.resolve("blocked");
@@ -98,6 +98,6 @@ class TurnProgressTest {
     @Test
     void noopSinkIsSafe() {
         assertDoesNotThrow(() ->
-            com.jujin.agent.runtime.AbilityContext.EventSink.NOOP.accept("x", Map.of()));
+            com.jujin.agent.runtime.tool.AbilityContext.EventSink.NOOP.accept("x", Map.of()));
     }
 }

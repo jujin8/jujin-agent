@@ -5,6 +5,7 @@ import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import com.jujin.agent.quant.contract.Position;
 
 /**
  * 组合风险计算 —— **纯函数，无 IO**，所以完全可离线验证。

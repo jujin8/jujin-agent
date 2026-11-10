@@ -21,6 +21,9 @@ import static org.junit.jupiter.api.Assertions.*;
  * <p>freeway 1.5.2: a config <em>is</em> its providers — reads resolve through
  * the ordered chain (the same first-non-null-by-tier semantics the container
  * applies) instead of the removed {@code snapshot()} map.
+ *
+ * <p>2026-11-10：补的是**优先级**这半边。补全层原先排在 config.json 之后，
+ * 于是「配置文件压过环境变量」—— 运维改了环境变量不生效、且无处可查。
  */
 class AgentConfigLoaderTest {
 
@@ -29,6 +32,8 @@ class AgentConfigLoaderTest {
     @AfterEach
     void cleanup() {
         System.clearProperty("LLM_API_KEY");
+        System.clearProperty("DEEPSEEK_API_KEY");
+        System.clearProperty("LLM_BASE_URL");
         if (originalUserHome != null) {
             System.setProperty("user.home", originalUserHome);
             originalUserHome = null;
@@ -70,6 +75,64 @@ class AgentConfigLoaderTest {
         assertTrue(cfg.keys().contains("freeway.db.url"));
         assertTrue(cfg.keys().contains("freeway.http.cors.allowed-origins"));
         assertTrue(cfg.keys().contains("freeway.db.pool.max-size"));
+    }
+
+
+    // ── 优先级（2026-11-10）──────────────────────────────────
+
+    /**
+     * **环境变量赢 config.json**。
+     *
+     * <p>用 {@code DEEPSEEK_API_KEY} 当环境变量的替身：它由补全层读，
+     * 而框架的 sysprop 层不会替 {@code LLM_API_KEY} 回答，所以这里测到的
+     * 确实是补全层与 config.json 的先后，不是被更高层顺手满足了。
+     *
+     * <p>旧行为下这条是红的（`if (json.containsKey(key)) continue` 让文件先赢），
+     * 那正是"改了环境变量不生效"的根因。
+     */
+    @Test
+    void envBeatsConfigJson(@TempDir Path home) throws Exception {
+        redirectHome(home, "{\"LLM_API_KEY\":\"from-file\"}");
+        System.setProperty("DEEPSEEK_API_KEY", "from-env");
+        assertEquals("from-env", resolve(load(), "LLM_API_KEY"),
+            "命令行工具的通行顺序是 env > 文件，配置文件不该压过环境变量");
+    }
+
+    /** config.json 仍是兜底：没有环境变量时照常生效。 */
+    @Test
+    void configJsonStillAnswersWhenEnvIsAbsent(@TempDir Path home) throws Exception {
+        redirectHome(home, "{\"LLM_API_KEY\":\"from-file\"}");
+        assertEquals("from-file", resolve(load(), "LLM_API_KEY"));
+    }
+
+    /** 裸环境变量补全按前缀收：同类键不会再漏（LLM_BASE_URL 曾是漏网的那个）。 */
+    @Test
+    void envBackedKeysAreSelectedByPrefix() {
+        assertTrue(AgentConfigLoader.isEnvBacked("LLM_API_KEY"));
+        assertTrue(AgentConfigLoader.isEnvBacked("LLM_BASE_URL"),
+            "就是它被漏掉过 —— 白名单只有 key 没有 base url");
+        assertTrue(AgentConfigLoader.isEnvBacked("LLM_DEEP_MODEL"));
+        assertTrue(AgentConfigLoader.isEnvBacked("INFOWAY_API_KEY"));
+        assertTrue(AgentConfigLoader.isEnvBacked("NOTIFY_WEBHOOK_URL"),
+            "历史支持，按前缀收会丢，要显式保留");
+
+        assertFalse(AgentConfigLoader.isEnvBacked("FA_TOP"));
+        assertFalse(AgentConfigLoader.isEnvBacked("freeway.db.url"));
+        assertFalse(AgentConfigLoader.isEnvBacked("DIAGNOSIS_DEBATE_COMPRESS"),
+            "其余键由框架级联负责，不该被拉进补全层");
+    }
+
+    /** 补全层的顺序必须夹在「环境变量」与「文件」之间 —— 这是本次修正的要害。 */
+    @Test
+    void completionTierSitsBetweenEnvAndFiles() throws Exception {
+        var f = AgentConfigLoader.class.getDeclaredField("TIER_KEY_COMPLETION");
+        f.setAccessible(true);
+        int completion = f.getInt(null);
+
+        assertTrue(completion > SymbolProvider.TIER_ENV,
+            "不能抢在框架自己的 env 层前面");
+        assertTrue(completion < SymbolProvider.TIER_FILES,
+            "必须赢配置文件（TIER_FILES）—— 旧值 28 在文件之后，就是错的");
     }
 
     private static AppConfig load() {

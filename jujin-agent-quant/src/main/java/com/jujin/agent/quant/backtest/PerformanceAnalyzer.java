@@ -1,13 +1,8 @@
 package com.jujin.agent.quant.backtest;
 
-import com.jujin.agent.quant.backtest.trade.AdjustType;
-import com.jujin.agent.quant.backtest.trade.Order;
 
-import java.time.LocalDate;
 import java.util.Arrays;
-import java.util.HashMap;
 import java.util.List;
-import java.util.Map;
 
 /**
  * 绩效分析器 — 从逐日记录计算汇总指标（Backtrader Analyzer / empyrical 范式）。

@@ -1,9 +1,9 @@
 package com.jujin.agent.harness.session;
 
-import com.jujin.agent.data.session.SessionRecorder;
-import com.jujin.agent.data.session.SessionStore;
-import com.jujin.agent.runtime.AgentEvent;
-import com.jujin.agent.runtime.EventProtocol;
+import com.jujin.agent.session.SessionRecorder;
+import com.jujin.agent.session.SessionStore;
+import com.jujin.agent.runtime.core.AgentEvent;
+import com.jujin.agent.runtime.event.EventProtocol;
 import com.jujin.freeway.http.sse.SseEvent;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;

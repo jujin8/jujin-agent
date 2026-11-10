@@ -1,10 +1,12 @@
 package com.jujin.agent.quant.backtest.trade;
 
-import com.jujin.agent.quant.backtest.StrategyParams.TradeParams;
+import com.jujin.agent.quant.contract.StrategyParams.TradeParams;
 
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import com.jujin.agent.quant.contract.DateContext;
+import com.jujin.agent.quant.contract.Intent;
 
 /**
  * 风控执行器门面 — 编排组合构建（PortfolioConstruction）与订单执行（OrderExecution）。

@@ -1,6 +1,6 @@
 package com.jujin.agent.quant.backtest;
 
-import com.jujin.agent.data.StoragePaths;
+import com.jujin.agent.storage.StoragePaths;
 import com.jujin.freeway.commons.json.JsonUtils;
 import com.jujin.freeway.ioc.annotation.Inject;
 
@@ -17,7 +17,7 @@ import java.time.format.DateTimeFormatter;
  * <ol>
  *   <li>{@code latest_result.json} — 最新结果（每次覆盖，方便快速查看）</li>
  *   <li>{@code {strategyId}_{start}_{end}_{timestamp}.{runId}.json}
- *       — 版本快照，runId 由 {@link BacktestEngine#initProgress} 生成，
+ *       — 版本快照，runId 由 {@code BacktestJobService} 生成，
  *       用于 {@code GET /api/backtest/results/{runId}} 精确查找</li>
  *   <li>{@code log.jsonl} — 运行日志（JSONL 追加，每行一条摘要，含 runId）</li>
  * </ol>
@@ -34,22 +34,36 @@ public final class BacktestSerializer {
     private final Path outputDir;
 
     @Inject
-    public BacktestSerializer(@Inject("appDir") Path appDir) {
-        this.outputDir = appDir.resolve(StoragePaths.OUTPUTS_BACKTEST);
+    public BacktestSerializer(@Inject("homeDir") Path homeDir) {
+        this.outputDir = homeDir.resolve(StoragePaths.OUTPUTS_BACKTEST);
     }
 
     /**
      * 持久化完整的回测结果。
      *
      * @param result 回测结果（含 metrics / records / config）
-     * @param runId  由 {@link BacktestEngine#initProgress} 返回的唯一标识，
+     * @param runId  由 {@code BacktestJobService} 返回的唯一标识，
      *               嵌入文件名供 {@code GET /api/backtest/results/{runId}} 精确查找
      */
     public void persist(BacktestResult result, String runId) {
+        persist(result, runId, java.util.Map.of());
+    }
+
+    /**
+     * 持久化回测结果，并附上**可复现性诊断**（如"这一跑用了实时补算的因子"）。
+     *
+     * <p>诊断跟着 runId 一起留档：两次同参数回测收益不同时，先看这里，
+     * 而不是先怀疑引擎 —— 补算与否本来就会改变输入。
+     */
+    public void persist(BacktestResult result, String runId, java.util.Map<String, Object> diagnostics) {
         try {
             Files.createDirectories(outputDir);
 
-            var json = JsonUtils.stringify(result.toJson());
+            var body = result.toJson();
+            if (diagnostics != null && !diagnostics.isEmpty()) {
+                body.put("diagnostics", diagnostics);
+            }
+            var json = JsonUtils.stringify(body);
             var cfg = result.config();
             var now = LocalDateTime.now().format(TS_FMT);
             var metrics = result.metrics();
@@ -71,11 +85,15 @@ public final class BacktestSerializer {
                     "{\"runId\":\"%s\",\"strategy\":\"%s\",\"start\":\"%s\",\"end\":\"%s\"," +
                     "\"totalReturn\":%.4f,\"annReturn\":%.4f,\"sharpe\":%.2f," +
                     "\"maxDrawdown\":%.4f,\"sortino\":%.2f,\"calmar\":%.2f," +
-                    "\"winRate\":%.3f,\"trades\":%d,\"periods\":%d,\"timestamp\":\"%s\"}\n",
+                    "\"winRate\":%.3f,\"trades\":%d,\"periods\":%d,\"timestamp\":\"%s\"," +
+                    "\"realtimeSupplementedStocks\":%d," +
+                    "\"realtimeSupplementedDays\":%d}\n",
                     runId, result.strategyId(), cfg.startDate(), cfg.endDate(),
                     metrics.totalReturn(), metrics.annualizedReturn(), metrics.sharpe(),
                     metrics.maxDrawdown(), metrics.sortino(), metrics.calmar(),
-                    metrics.winRate(), metrics.totalTrades(), metrics.totalPeriods(), now);
+                    metrics.winRate(), metrics.totalTrades(), metrics.totalPeriods(), now,
+                    num(diagnostics, "realtimeSupplementedStocks"),
+                    num(diagnostics, "realtimeSupplementedDays"));
                 Files.writeString(outputDir.resolve("log.jsonl"), logLine,
                     java.nio.file.StandardOpenOption.CREATE, java.nio.file.StandardOpenOption.APPEND);
             }
@@ -83,5 +101,11 @@ public final class BacktestSerializer {
         } catch (IOException e) {
             throw new RuntimeException("Failed to persist backtest result", e);
         }
+    }
+
+    private static long num(java.util.Map<String, Object> m, String k) {
+        if (m == null) return 0L;
+        Object v = m.get(k);
+        return v instanceof Number n ? n.longValue() : 0L;
     }
 }

@@ -1,7 +1,7 @@
 package com.jujin.agent.quant.backtest;
 
-import com.jujin.agent.data.Market;
-import com.jujin.agent.data.TradingCalendar;
+import com.jujin.agent.storage.Market;
+import com.jujin.agent.storage.TradingCalendar;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -12,6 +12,8 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import com.jujin.agent.quant.contract.Position;
+import com.jujin.agent.quant.contract.MarketDataAccess;
 
 /**
  * 回测引擎 — 不关心信号来源，只管按交易日推进并记账。
@@ -36,49 +38,6 @@ public final class BacktestEngine {
     /** 交易记录专用 logger —— 与 PortfolioManagerImpl.TRADE 同名，落独立文件 logs/backtest-trade.log。 */
     private static final Logger TRADE = LoggerFactory.getLogger("com.jujin.agent.backtest.trade");
 
-    /**
-     * 多回测并发进度表。
-     */
-    private static final ProgressTracker DEFAULT_TRACKER = ProgressTracker.defaultTracker();
-
-    /**
-     * 初始化一次回测的进度追踪。
-     *
-     * @return 8 字符唯一 runId，贯穿回测全生命周期：
-     *         进度轮询、结果持久化（嵌入文件名）、错误诊断
-     */
-    public static String initProgress(String strategyId, int totalDays) {
-        return DEFAULT_TRACKER.init(strategyId, totalDays);
-    }
-
-    /**
-     * 更新进度 — 由虚拟线程中的每日回调调用。
-     */
-    public static void updateProgress(String runId, int day, String date) {
-        var p = DEFAULT_TRACKER.get(runId);
-        if (p.running()) DEFAULT_TRACKER.update(runId, day, p.strategyId(), p.totalDays(), date);
-    }
-
-    /** 成功完成时从进度表移除。 */
-    public static void finishProgress(String runId) { DEFAULT_TRACKER.finish(runId); }
-
-    /**
-     * 失败时标记错误状态。不清除进度条目，保留供 CLI
-     * ({@code fa b --runId}) 读取 {@code "ERROR: ..."} 前缀的诊断信息。
-     */
-    public static void failProgress(String runId, String error) { DEFAULT_TRACKER.fail(runId, error); }
-
-    public static BacktestProgress getProgress(String runId) {
-        return DEFAULT_TRACKER.get(runId);
-    }
-
-    /** 是否有正在运行的回测（调度器用，避免重复启动）。 */
-    public static boolean hasActive() {
-        return DEFAULT_TRACKER.hasActive();
-    }
-
-    public record BacktestProgress(boolean running, String strategyId,
-                                    int currentDay, int totalDays, String date) {}
 
     public BacktestEngine() {}
 
@@ -144,6 +103,8 @@ public final class BacktestEngine {
         int totalOrders = 0;
         LocalDate d = config.startDate();
         var pendingOrders = new ArrayList<PendingOrder>();
+        // 待成交那批的选股分数（标的 → 综合分）；订单隔日成交，分数跟着走
+        java.util.Map<String, Double> pendingScores = java.util.Map.of();
         try {
         while (!d.isAfter(config.endDate())) {
             if (!TradingCalendar.isTradingDay(d, Market.CN)) { d = d.plusDays(1); continue; }
@@ -193,12 +154,25 @@ public final class BacktestEngine {
 
             // 保存待成交(次日开盘再执行)
             for (var o : orders) pendingOrders.add(new PendingOrder(o, 0));
+            // **选股分数跟着这一批订单走到成交日**：它是这批决策的"为什么"，
+            // 隔日成交时才能一起交给决策账本（订单本身不带分数，见 SignalProvider#lastScores）
+            if (!orders.isEmpty()) {
+                var all = provider.lastScores();
+                var mine = new HashMap<String, Double>();
+                for (var o : orders) {
+                    String code = orderCode(o);
+                    Double sc = all.get(code);
+                    if (sc != null) mine.put(code, sc);
+                }
+                pendingScores = mine;
+            }
 
             // 4. 按收盘价重估
             portfolio.revalue(snapshot);
             // 成交事件在重估后发布 — nav 与当日 DailyRecord.nav 口径一致
             if (!todayExecuted.isEmpty()) {
-                events.onOrderExecuted(d, todayExecuted, todayExitFills, portfolio.nav());
+                events.onOrderExecuted(d, todayExecuted, todayExitFills, portfolio.nav(),
+                    pendingScores);
             }
 
             // 5. 基准累计

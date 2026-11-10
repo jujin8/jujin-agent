@@ -1,11 +1,14 @@
 package com.jujin.agent.abilities.web;
 
-import com.jujin.agent.data.web.DocSearchStore;
-import com.jujin.agent.data.web.DocumentStore;
-import com.jujin.agent.data.web.SsrfGuard;
-import com.jujin.agent.data.web.WebFetcher;
-import com.jujin.agent.runtime.Tool;
-import com.jujin.agent.runtime.ToolRegistry;
+import com.jujin.agent.content.docs.DocSearchStore;
+import com.jujin.agent.content.docs.DocumentStore;
+import com.jujin.agent.content.fetch.SsrfGuard;
+import com.jujin.agent.content.fetch.WebFetcher;
+import com.jujin.agent.content.search.SearchQuery;
+import com.jujin.agent.content.search.SiteRegistry;
+import com.jujin.agent.content.search.WebSearch;
+import com.jujin.agent.runtime.tool.Tool;
+import com.jujin.agent.runtime.tool.ToolRegistry;
 import com.jujin.freeway.ioc.annotation.Inject;
 
 import java.time.Duration;
@@ -16,24 +19,29 @@ import java.util.Optional;
 /**
  * 网络与文档工具 —— `web_fetch` / `doc_search`（＋ `web_search` 待接 provider）。
  *
- * <p>三者都是 {@link com.jujin.agent.runtime.CostTier#FREE}（零 LLM），所以它们在
+ * <p>三者都是 {@link com.jujin.agent.runtime.core.CostTier#FREE}（零 LLM），所以它们在
  * **分层收敛里属于侦察层**：agent 应该先用它们把范围缩小，再决定要不要花 HEAVY 档。
  *
  * <p>共同纪律：**失败要说清是哪种失败**。
  * URL 被安全闸拒绝抓取超时语料里没命中索引读不出来是四件事，
  * 回给模型的话必须不同 —— 否则它会把"抓不到"当成"这事没发生"。
  */
-public final class WebAbility implements com.jujin.agent.runtime.Ability {
+public final class WebAbility implements com.jujin.agent.runtime.tool.Ability {
 
     private final WebFetcher fetcher;
     private final DocumentStore docs;
     private final DocSearchStore search;
+    private final WebSearch webSearch;
+    private final SiteRegistry sites;
 
     @Inject
-    public WebAbility(WebFetcher fetcher, DocumentStore docs, DocSearchStore search) {
+    public WebAbility(WebFetcher fetcher, DocumentStore docs, DocSearchStore search,
+                      WebSearch webSearch, SiteRegistry sites) {
         this.fetcher = fetcher;
         this.docs = docs;
         this.search = search;
+        this.webSearch = webSearch;
+        this.sites = sites;
     }
 
     /** 把三个工具注册进给定注册表。 */
@@ -44,7 +52,7 @@ public final class WebAbility implements com.jujin.agent.runtime.Ability {
     @Override public String whenToUse() { return "需要外部事实或翻自己的历史积累时"; }
 
 
-    @Override public java.util.List<Tool> toolsFor(com.jujin.agent.runtime.AbilityContext ctx) {
+    @Override public java.util.List<Tool> toolsFor(com.jujin.agent.runtime.tool.AbilityContext ctx) {
         return java.util.List.of(webFetch(), docSearch(), webSearch());
     }
 
@@ -64,16 +72,45 @@ public void registerInto(ToolRegistry reg) {
                 return "抓取一个网页并抽取正文（返回纯文本 + 来源锚点）。用于读政策原文、研报页、公告页、行业数据。只允许公网 http/https。";
             }
             @Override public String whenToUse() { return "已知具体 URL（政策原文、公告页、研报页）时用它；不知道 URL 先用搜索"; }
-            @Override public com.jujin.agent.runtime.Sensitivity sensitivity() { return com.jujin.agent.runtime.Sensitivity.NETWORK; }
+            @Override public com.jujin.agent.runtime.core.Sensitivity sensitivity() { return com.jujin.agent.runtime.core.Sensitivity.NETWORK; }
             @Override public Map<String, Object> parametersSchema() {
                 return Map.of("type", "object", "properties", Map.of(
-                    "url", Map.of("type", "string", "description", "完整 URL，必须含 http:// 或 https://"),
+                    "url", Map.of("type", "string", "description", "完整 URL（与 site 二选一）"),
+                    "siteId", Map.of("type", "string", "description",
+                        "站点配方 id（与 url 二选一；**不是域名**）：" + String.join(" / ", sites.ids())),
+                    "params", Map.of("type", "object", "description",
+                        "站点参数，如 {\"q\":\"央行降准\"} —— 参数名按站点定，写错会直接报错"),
                     "timeoutSec", Map.of("type", "integer", "description", "超时秒数（可选，默认 30，上限 120）")),
-                    "required", List.of("url"));
+                    "required", List.of());
             }
             @Override public String invoke(Map<String, Object> args) {
-                String url = String.valueOf(args.get("url")).trim();
                 int timeoutSec = args.get("timeoutSec") instanceof Number n ? n.intValue() : 30;
+                String url;
+                if (args.get("siteId") != null) {
+                    String siteId = String.valueOf(args.get("siteId")).trim();
+                    var spec = sites.find(siteId).orElse(null);
+                    if (spec == null) {
+                        // 站点没配方不等于没路走：退化成 cindy 式的两条常规路径。
+                        // 模板只是"省一步"的糖，不该成为阻塞。
+                        return "没有站点配方：" + siteId + "（可用：" + String.join(" / ", sites.ids())
+                            + "）。两条常规路径：" +
+                            "① 已知页面地址 → 直接传 url；" +
+                            "② 只知道站点和关键词 → 先 web_search（site=\"" + siteId + "\"）拿到链接，再对返回的 url 调本工具。";
+                    }
+                    var params = new java.util.LinkedHashMap<String, String>();
+                    if (args.get("params") instanceof Map<?, ?> m) {
+                        m.forEach((k, v) -> params.put(String.valueOf(k), v == null ? "" : String.valueOf(v)));
+                    }
+                    try {
+                        url = spec.resolve(params);
+                    } catch (IllegalArgumentException e) {
+                        return "站点参数有误：" + e.getMessage();
+                    }
+                } else if (args.get("url") != null) {
+                    url = String.valueOf(args.get("url")).trim();
+                } else {
+                    return "需要 url，或 site + params 其中之一。";
+                }
 
                 // 安全闸先于任何网络动作：被拒时把**原因**回给模型（它据此换 URL 或改用搜索）
                 var verdict = SsrfGuard.check(url);
@@ -94,6 +131,12 @@ public void registerInto(ToolRegistry reg) {
                         r.text(), r.truncated(), null);
 
                     var sb = new StringBuilder();
+                    String suspect = com.jujin.agent.content.fetch.ContentQuality.boilerplateReason(r.text());
+                    if (suspect != null) {
+                        // 200 但没正文是最坏的一种"成功"：模型会把反爬页当资料用。
+                        // 不拦，但必须说出来 —— 它据此换来源比拿到错资料强。
+                        sb.append("⚠️ 正文可疑：").append(suspect).append("\n");
+                    }
                     if (r.title() != null && !r.title().isBlank()) sb.append("标题：").append(r.title()).append("\n");
                     sb.append("来源：").append(ref.id()).append("\n");
                     sb.append("字符数：").append(ref.chars());
@@ -123,7 +166,7 @@ public void registerInto(ToolRegistry reg) {
                     + "用于回答我以前怎么判断的那份研报里怎么说。与 web_search（搜外部）互补。";
             }
             @Override public String whenToUse() { return "用户问「我以前怎么判断的/那份研报里怎么说」，即翻自己的积累"; }
-            @Override public com.jujin.agent.runtime.Sensitivity sensitivity() { return com.jujin.agent.runtime.Sensitivity.READ; }
+            @Override public com.jujin.agent.runtime.core.Sensitivity sensitivity() { return com.jujin.agent.runtime.core.Sensitivity.READ; }
             @Override public Map<String, Object> parametersSchema() {
                 return Map.of("type", "object", "properties", Map.of(
                     "query", Map.of("type", "string", "description", "关键词或短语"),
@@ -168,18 +211,43 @@ public void registerInto(ToolRegistry reg) {
                     + "如果返回未配置，请改用 search_news（财经新闻源）或 web_fetch（已知 URL）。";
             }
             @Override public String whenToUse() { return "需要外部最新信息但不知道具体 URL 时"; }
-            @Override public com.jujin.agent.runtime.Sensitivity sensitivity() { return com.jujin.agent.runtime.Sensitivity.NETWORK; }
+            @Override public com.jujin.agent.runtime.core.Sensitivity sensitivity() { return com.jujin.agent.runtime.core.Sensitivity.NETWORK; }
             @Override public Map<String, Object> parametersSchema() {
                 return Map.of("type", "object", "properties", Map.of(
                     "query", Map.of("type", "string", "description", "查询词"),
-                    "limit", Map.of("type", "integer", "description", "结果数（可选，默认 8）")),
+                    "limit", Map.of("type", "integer", "description", "结果数（可选，默认 8，上限 20）"),
+                    "site", Map.of("type", "string", "description",
+                        "限定**域名**（可选，如 gov.cn / eastmoney.com）—— 只要该站的结果。"
+                            + "注意：这里是域名，不是 web_fetch 的站点配方 id")),
                     "required", List.of("query"));
             }
             @Override public String invoke(Map<String, Object> args) {
-                // provider 尚未接入：**显式降级**，并给出替代路径。
-                // 静默返回空会让模型以为"网上没有这消息"——这是最危险的假阴性。
-                return "web_search 未配置 provider（外部搜索服务未接入）。"
-                    + "替代方案：用 search_news 查财经新闻源，或用 web_fetch 直接抓已知 URL。";
+                String term = String.valueOf(args.get("query")).trim();
+                int limit = args.get("limit") instanceof Number n ? n.intValue() : SearchQuery.DEFAULT_COUNT;
+                String site = args.get("site") == null ? null : String.valueOf(args.get("site"));
+
+                var result = webSearch.search(SearchQuery.of(term, limit, site));
+                if (result.failed()) {
+                    // 未配置 / 鉴权失败 / 限流 —— 三种都要说清，并给替代路径。
+                    // 静默返回空会让模型以为"网上没有这消息"，那是最危险的假阴性。
+                    return result.note();
+                }
+                if (result.isEmpty()) {
+                    return "没有命中结果（provider=" + result.provider() + "）。"
+                        + "可以换关键词、去掉 site 限定，或改用 web_fetch 直接抓已知 URL。";
+                }
+                var sb = new StringBuilder();
+                sb.append("来源：外部搜索（").append(result.provider()).append("），共 ")
+                    .append(result.hits().size()).append(" 条；需要全文时用 web_fetch 抓 url。\n");
+                int i = 1;
+                for (var h : result.hits()) {
+                    sb.append('\n').append(i++).append(". ").append(h.title()).append('\n')
+                      .append("   ").append(h.url()).append('\n');
+                    if (h.snippet() != null && !h.snippet().isBlank()) {
+                        sb.append("   ").append(h.snippet()).append('\n');
+                    }
+                }
+                return sb.toString().trim();
             }
         };
     }

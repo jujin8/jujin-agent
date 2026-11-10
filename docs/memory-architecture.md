@@ -594,10 +594,10 @@ async function triggerReflect(code: string) {
 
 | 类 | 文件 | 职责 |
 |---|---|---|
-| `DiagnosisMemory` | `jujin-agent-analyst/.../DiagnosisMemory.java` | 核心：两阶段存储/结算/查询/轮转 |
-| `DiagnosisStoreV2` | `jujin-agent-analyst/.../DiagnosisStoreV2.java` | JSONL 诊断历史（用于前端展示） |
-| `DiagnosisCheckpoint` | `jujin-agent-analyst/.../DiagnosisCheckpoint.java` | FlowContext 中断恢复 |
-| `AnalyseGraph` | `jujin-agent-analyst/.../AnalyseGraph.java` | 诊断 DAG：调用 resolvePending/markPending |
+| `DiagnosisMemory` | `jujin-agent-assess/.../DiagnosisMemory.java` | 核心：两阶段存储/结算/查询/轮转 |
+| `DiagnosisStore` | `jujin-agent-assess/.../DiagnosisStore.java` | JSONL 诊断历史（用于前端展示） |
+| `DiagnosisCheckpoint` | `jujin-agent-assess/.../DiagnosisCheckpoint.java` | FlowContext 中断恢复 |
+| `AnalyseGraph` | `jujin-agent-assess/.../AnalyseGraph.java` | 诊断 DAG：调用 resolvePending/markPending |
 | `AnalysisHistoryHandlers` | `jujin-agent-app/.../analysis/handler/AnalysisHistoryHandlers.java` | Memory API 的 RouteHandler |
 | `AnalysisModule` | `jujin-agent-app/.../analysis/AnalysisModule.java` | 注册路由 + RuntimeHook (auto.reflect) |
 | `App.vue` | `jujin-agent-frontend/src/App.vue` | 前端反思面板 |

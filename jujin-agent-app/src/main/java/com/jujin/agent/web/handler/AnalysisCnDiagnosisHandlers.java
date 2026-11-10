@@ -1,11 +1,30 @@
 package com.jujin.agent.web.handler;
 
-import com.jujin.agent.analyst.*;
-import com.jujin.agent.data.Market;
-import com.jujin.agent.data.StoragePaths;
-import com.jujin.agent.data.db.FinDataStore;
+import com.jujin.agent.assess.core.DiagnosisEvent;
+
+import com.jujin.agent.assess.core.InvestStyleProfile;
+
+import com.jujin.agent.assess.core.DiagnosisFreshness;
+
+import com.jujin.agent.assess.graph.GraphSetup;
+
+import com.jujin.agent.assess.engine.DiagnosisEngine;
+
+import com.jujin.agent.assess.core.DiagnosisResult;
+
+import com.jujin.agent.assess.store.NodeDetailCache;
+
+import com.jujin.agent.assess.render.ReportGenerator;
+
+import com.jujin.agent.assess.store.DiagnosisMemory;
+
+import com.jujin.agent.assess.store.DiagnosisStore;
+
+import com.jujin.agent.storage.Market;
+import com.jujin.agent.storage.StoragePaths;
+import com.jujin.agent.storage.db.FinDataStore;
 import com.jujin.freeway.commons.json.JsonUtils;
-import com.jujin.agent.web.ApiSupport;
+import com.jujin.agent.web.support.ApiSupport;
 import com.jujin.freeway.http.HttpContext;
 import com.jujin.freeway.http.route.RouteHandler;
 import com.jujin.freeway.http.sse.SseEmitter;
@@ -20,13 +39,13 @@ import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.*;
 
-import static com.jujin.agent.web.ApiSupport.badRequest;
-import static com.jujin.agent.web.ApiSupport.abortingListener;
-import static com.jujin.agent.web.ApiSupport.intParam;
-import static com.jujin.agent.web.ApiSupport.isClientGone;
-import static com.jujin.agent.web.ApiSupport.notFound;
-import static com.jujin.agent.web.ApiSupport.pathVar;
-import static com.jujin.agent.web.ApiSupport.queryParam;
+import static com.jujin.agent.web.support.ApiSupport.badRequest;
+import static com.jujin.agent.web.support.ApiSupport.abortingListener;
+import static com.jujin.agent.web.support.ApiSupport.intParam;
+import static com.jujin.agent.web.support.ApiSupport.isClientGone;
+import static com.jujin.agent.web.support.ApiSupport.notFound;
+import static com.jujin.agent.web.support.ApiSupport.pathVar;
+import static com.jujin.agent.web.support.ApiSupport.queryParam;
 import com.jujin.agent.web.support.AnalysisSerialization;
 import static com.jujin.agent.web.support.AnalysisSerialization.Serialize.eventMap;
 
@@ -45,7 +64,7 @@ public final class AnalysisCnDiagnosisHandlers {
         try {
             Path file = reportDir().resolve(reportName(market, code));
             Files.writeString(file, ReportGenerator.toHtml(result,
-                com.jujin.agent.analyst.InvestStyleProfile.of(styleId), market));
+                com.jujin.agent.assess.core.InvestStyleProfile.of(styleId), market));
             LOG.info("诊股报告已保存: {}", file);
             return Optional.of(file);
         } catch (Exception e) {
@@ -74,7 +93,7 @@ public final class AnalysisCnDiagnosisHandlers {
     }
 
     private static Path reportDir() throws java.io.IOException {
-        Path dir = StoragePaths.ROOT.resolve(StoragePaths.OUTPUTS_REPORTS);
+        Path dir = StoragePaths.home().resolve(StoragePaths.OUTPUTS_REPORTS);
         Files.createDirectories(dir);
         return dir;
     }
@@ -132,15 +151,15 @@ public final class AnalysisCnDiagnosisHandlers {
     public static final class Diagnose implements RouteHandler {
         private final DiagnosisEngine graph;
         private final GraphSetup graphSetup;
-        private final DiagnosisStoreV2 store;
+        private final DiagnosisStore store;
         private final DiagnosisFreshness freshness;
         private final FinDataStore finDataStore;
-        private final com.jujin.agent.data.AccountStore accounts;
+        private final com.jujin.agent.account.AccountStore accounts;
         public Diagnose(@Inject DiagnosisEngine graph, @Inject GraphSetup graphSetup,
-                        @Inject DiagnosisStoreV2 store,
+                        @Inject DiagnosisStore store,
                         @Inject DiagnosisFreshness freshness,
                         @Inject FinDataStore finDataStore,
-                        @Inject com.jujin.agent.data.AccountStore accounts) {
+                        @Inject com.jujin.agent.account.AccountStore accounts) {
             this.graph = graph; this.graphSetup = graphSetup; this.store = store;
             this.freshness = freshness;
             this.finDataStore = finDataStore;
@@ -174,7 +193,7 @@ public final class AnalysisCnDiagnosisHandlers {
                 : graph.diagnose(code, Market.CN, null, investStyle);
             Optional<String> fp = freshness.fingerprint(code, Market.CN, style,
                 graphSetup.getDagJson(), graphSetup.debateRounds(), graphSetup.riskRounds(), mode);
-            store.save(accounts.current().accountId(), result, Market.CN, investStyle, fp.orElse(null));
+            store.save(accounts.currentId(), result, Market.CN, investStyle, fp.orElse(null));
             persistReport(result, code, Market.CN, investStyle);
             ctx.sendJson(200, result);
         }
@@ -184,13 +203,13 @@ public final class AnalysisCnDiagnosisHandlers {
     public static final class DiagnoseStream implements RouteHandler {
         private final DiagnosisEngine graph;
         private final GraphSetup graphSetup;
-        private final DiagnosisStoreV2 store;
+        private final DiagnosisStore store;
         private final DiagnosisFreshness freshness;
-        private final com.jujin.agent.data.AccountStore accounts;
+        private final com.jujin.agent.account.AccountStore accounts;
         public DiagnoseStream(@Inject DiagnosisEngine graph, @Inject GraphSetup graphSetup,
-                              @Inject DiagnosisStoreV2 store,
+                              @Inject DiagnosisStore store,
                               @Inject DiagnosisFreshness freshness,
-                              @Inject com.jujin.agent.data.AccountStore accounts) {
+                              @Inject com.jujin.agent.account.AccountStore accounts) {
             this.graph = graph; this.graphSetup = graphSetup; this.store = store;
             this.freshness = freshness;
             this.accounts = accounts;
@@ -265,7 +284,7 @@ public final class AnalysisCnDiagnosisHandlers {
                 // Save with fingerprint for future cache hits
                 Optional<String> fp = freshness.fingerprint(code, Market.CN, style,
                     graphSetup.getDagJson(), graphSetup.debateRounds(), graphSetup.riskRounds(), mode);
-                store.save(accounts.current().accountId(), result, Market.CN, investStyle, fp.orElse(null));
+                store.save(accounts.currentId(), result, Market.CN, investStyle, fp.orElse(null));
                 persistReport(result, code, Market.CN, investStyle);
             }
         }
@@ -276,9 +295,9 @@ public final class AnalysisCnDiagnosisHandlers {
      * GET /api/analysis/{code}/latest?style=value
      */
     public static final class GetLatestDiagnosis implements RouteHandler {
-        private final DiagnosisStoreV2 diagnosisStore;
+        private final DiagnosisStore diagnosisStore;
 
-        public GetLatestDiagnosis(@Inject DiagnosisStoreV2 diagnosisStore) {
+        public GetLatestDiagnosis(@Inject DiagnosisStore diagnosisStore) {
             this.diagnosisStore = diagnosisStore;
         }
 
@@ -303,9 +322,9 @@ public final class AnalysisCnDiagnosisHandlers {
      * GET /api/analysis/{code}/history?style=value&amp;limit=10
      */
     public static final class GetDiagnosisHistory implements RouteHandler {
-        private final DiagnosisStoreV2 diagnosisStore;
+        private final DiagnosisStore diagnosisStore;
 
-        public GetDiagnosisHistory(@Inject DiagnosisStoreV2 diagnosisStore) {
+        public GetDiagnosisHistory(@Inject DiagnosisStore diagnosisStore) {
             this.diagnosisStore = diagnosisStore;
         }
 
@@ -333,9 +352,9 @@ public final class AnalysisCnDiagnosisHandlers {
      * Body: {"codes": ["600519", "000858"], "style": "value"}
      */
     public static final class BatchDiagnosisStatus implements RouteHandler {
-        private final DiagnosisStoreV2 diagnosisStore;
+        private final DiagnosisStore diagnosisStore;
 
-        public BatchDiagnosisStatus(@Inject DiagnosisStoreV2 diagnosisStore) {
+        public BatchDiagnosisStatus(@Inject DiagnosisStore diagnosisStore) {
             this.diagnosisStore = diagnosisStore;
         }
 

@@ -1,9 +1,12 @@
 package com.jujin.agent.web.handler;
 
-import com.jujin.agent.support.portfolio.PortfolioService;
-import com.jujin.agent.analyst.*;
-import com.jujin.agent.data.*;
-import com.jujin.agent.data.model.DataTopic;
+import com.jujin.agent.assess.engine.DiagnosisEngine;
+
+import com.jujin.agent.assess.store.DiagnosisStore;
+
+import com.jujin.agent.abilities.portfolio.PortfolioService;
+import com.jujin.agent.storage.*;
+import com.jujin.agent.storage.model.DataTopic;
 import com.jujin.freeway.http.HttpContext;
 import com.jujin.freeway.http.route.RouteHandler;
 import com.jujin.freeway.ioc.annotation.Inject;
@@ -12,11 +15,17 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
-import static com.jujin.agent.web.ApiSupport.badRequest;
-import static com.jujin.agent.web.ApiSupport.marketParam;
-import static com.jujin.agent.web.ApiSupport.pathVar;
-import static com.jujin.agent.web.ApiSupport.queryParam;
+import static com.jujin.agent.web.support.ApiSupport.badRequest;
+import static com.jujin.agent.web.support.ApiSupport.marketParam;
+import static com.jujin.agent.web.support.ApiSupport.pathVar;
+import static com.jujin.agent.web.support.ApiSupport.queryParam;
 import static com.jujin.agent.web.support.AnalysisSerialization.Serialize.decode;
+import com.jujin.agent.market.service.DataFeed;
+import com.jujin.agent.market.client.FundamentalsClient;
+import com.jujin.agent.storage.Market;
+import com.jujin.agent.storage.StockIdentity;
+import com.jujin.agent.market.client.TencentQuoteClient;
+import com.jujin.agent.account.WatchlistStore;
 
 /**
  * Operational routes for analysis-related monitoring and portfolio control.
@@ -30,8 +39,8 @@ public final class AnalysisOpsHandlers {
 
     public static final class Sentiment implements RouteHandler {
         private final WatchlistStore wl;
-        private final DiagnosisStoreV2 store;
-        public Sentiment(@Inject WatchlistStore wl, @Inject DiagnosisStoreV2 store) {
+        private final DiagnosisStore store;
+        public Sentiment(@Inject WatchlistStore wl, @Inject DiagnosisStore store) {
             this.wl = wl; this.store = store;
         }
         @Override public void handle(HttpContext ctx) throws Exception {
@@ -55,8 +64,8 @@ public final class AnalysisOpsHandlers {
 
     public static final class Pulse implements RouteHandler {
         private final DataFeed feed;
-        private final DiagnosisStoreV2 store;
-        public Pulse(@Inject DataFeed feed, @Inject DiagnosisStoreV2 store) {
+        private final DiagnosisStore store;
+        public Pulse(@Inject DataFeed feed, @Inject DiagnosisStore store) {
             this.feed = feed; this.store = store;
         }
         @Override public void handle(HttpContext ctx) throws Exception {
@@ -77,10 +86,10 @@ public final class AnalysisOpsHandlers {
     public static final class WatchlistOverview implements RouteHandler {
         private final WatchlistStore wl;
         private final TencentQuoteClient tc;
-        private final DiagnosisStoreV2 store;
+        private final DiagnosisStore store;
         private final FundamentalsClient fundamentals;
         public WatchlistOverview(@Inject WatchlistStore wl, @Inject TencentQuoteClient tc,
-                                 @Inject DiagnosisStoreV2 store,
+                                 @Inject DiagnosisStore store,
                                  @Inject FundamentalsClient fundamentals) {
             this.wl = wl; this.tc = tc; this.store = store; this.fundamentals = fundamentals;
         }

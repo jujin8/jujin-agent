@@ -1,11 +1,11 @@
 package com.jujin.agent.abilities.portfolio;
 
-import com.jujin.agent.analyst.DiagnosisPort;
-import com.jujin.agent.analyst.DiagnosisResult;
-import com.jujin.agent.data.AccountContext;
-import com.jujin.agent.data.Market;
-import com.jujin.agent.runtime.ToolRegistry;
-import com.jujin.agent.runtime.ToolSpec;
+import com.jujin.agent.assess.engine.DiagnosisPort;
+import com.jujin.agent.assess.core.DiagnosisResult;
+import com.jujin.agent.storage.AccountContext;
+import com.jujin.agent.storage.Market;
+import com.jujin.agent.runtime.tool.ToolRegistry;
+import com.jujin.agent.runtime.core.ToolSpec;
 import com.jujin.agent.abilities.diagnosis.DiagnosisAbility;
 import org.junit.jupiter.api.Test;
 
@@ -26,20 +26,20 @@ class PortfolioAbilityTest {
     /** 用反射造一个只有端口、其余依赖为 null 的实例 —— 只调用不碰行情/数据库的路径。 */
     private static PortfolioAbility bare(DiagnosisPort port) throws Exception {
         Constructor<PortfolioAbility> c = PortfolioAbility.class.getConstructor(
-            com.jujin.agent.support.portfolio.PortfolioService.class,
-            com.jujin.agent.data.TencentQuoteClient.class,
-            com.jujin.agent.data.StockInfoIndex.class,
-            com.jujin.agent.data.db.KlineStore.class,
+            com.jujin.agent.abilities.portfolio.PortfolioService.class,
+            com.jujin.agent.market.client.TencentQuoteClient.class,
+            com.jujin.agent.market.index.StockInfoIndex.class,
+            com.jujin.agent.storage.db.KlineStore.class,
             DiagnosisPort.class);
         return c.newInstance(null, null, null, null, port);
     }
 
     private static DiagnosisPort failing() {
         return new DiagnosisPort() {
-            @Override public DiagnosisResult light(String account, String c, Market m, String s, com.jujin.agent.analyst.DiagnosisEvent.Listener l) {
+            @Override public DiagnosisResult light(String account, String c, Market m, String s, com.jujin.agent.assess.core.DiagnosisEvent.Listener l) {
                 throw new IllegalStateException("行情缺失");
             }
-            @Override public DiagnosisResult full(String account, String c, Market m, String s, com.jujin.agent.analyst.DiagnosisEvent.Listener l) {
+            @Override public DiagnosisResult full(String account, String c, Market m, String s, com.jujin.agent.assess.core.DiagnosisEvent.Listener l) {
                 throw new IllegalStateException("行情缺失");
             }
         };

@@ -12,7 +12,7 @@
 
     <artifactId>jujin-agent-runtime</artifactId>
     <name>jujin-agent :: Runtime</name>
-    <description>Agent runtime contracts — talent/harness registries, cost tiers, model tier policy. No HTTP, no domain stores: this is the layer the agent loop talks to, so it must stay dependency-light.</description>
+        <description>与框架无关的 agent 循环原语：AgentLoop、RunSink、上下文压缩、工具/模型契约、事件协议（零内部依赖）</description>
 
     <dependencies>
         <dependency><groupId>com.jujin8.freeway</groupId><artifactId>freeway-commons</artifactId></dependency>

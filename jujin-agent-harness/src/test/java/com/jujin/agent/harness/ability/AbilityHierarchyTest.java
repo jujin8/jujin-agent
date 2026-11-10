@@ -1,13 +1,13 @@
 package com.jujin.agent.harness.ability;
 
-import com.jujin.agent.data.AccountContext;
-import com.jujin.agent.data.Market;
-import com.jujin.agent.data.WatchlistStore;
-import com.jujin.agent.data.web.DocSearchStore;
-import com.jujin.agent.data.web.DocumentStore;
-import com.jujin.agent.data.web.InboxStore;
-import com.jujin.agent.data.web.ReportStore;
-import com.jujin.agent.data.web.WebFetcher;
+import com.jujin.agent.storage.AccountContext;
+import com.jujin.agent.storage.Market;
+import com.jujin.agent.account.WatchlistStore;
+import com.jujin.agent.content.docs.DocSearchStore;
+import com.jujin.agent.content.docs.DocumentStore;
+import com.jujin.agent.content.docs.InboxStore;
+import com.jujin.agent.content.docs.ReportStore;
+import com.jujin.agent.content.fetch.WebFetcher;
 import com.jujin.agent.abilities.backtest.BacktestAbility;
 import com.jujin.agent.abilities.diagnosis.DiagnosisAbility;
 import com.jujin.agent.abilities.document.DocumentAbility;
@@ -15,12 +15,12 @@ import com.jujin.agent.abilities.market.MarketAbility;
 import com.jujin.agent.abilities.portfolio.PortfolioAbility;
 import com.jujin.agent.abilities.report.ReportAbility;
 import com.jujin.agent.abilities.web.WebAbility;
-import com.jujin.agent.analyst.DiagnosisPort;
-import com.jujin.agent.runtime.Ability;
-import com.jujin.agent.runtime.AbilityContext;
-import com.jujin.agent.runtime.Sensitivity;
-import com.jujin.agent.runtime.ToolRegistry;
-import com.jujin.agent.runtime.ToolSpec;
+import com.jujin.agent.assess.engine.DiagnosisPort;
+import com.jujin.agent.runtime.tool.Ability;
+import com.jujin.agent.runtime.tool.AbilityContext;
+import com.jujin.agent.runtime.core.Sensitivity;
+import com.jujin.agent.runtime.tool.ToolRegistry;
+import com.jujin.agent.runtime.core.ToolSpec;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -43,22 +43,22 @@ class AbilityHierarchyTest {
 
     private static DiagnosisPort fakePort() {
         return new DiagnosisPort() {
-            @Override public com.jujin.agent.analyst.DiagnosisResult light(String account, String c, Market m, String s, com.jujin.agent.analyst.DiagnosisEvent.Listener l) {
+            @Override public com.jujin.agent.assess.core.DiagnosisResult light(String account, String c, Market m, String s, com.jujin.agent.assess.core.DiagnosisEvent.Listener l) {
                 return null;
             }
-            @Override public com.jujin.agent.analyst.DiagnosisResult full(String account, String c, Market m, String s, com.jujin.agent.analyst.DiagnosisEvent.Listener l) {
+            @Override public com.jujin.agent.assess.core.DiagnosisResult full(String account, String c, Market m, String s, com.jujin.agent.assess.core.DiagnosisEvent.Listener l) {
                 return null;
             }
         };
     }
 
-    private static AbilityCatalog catalog(Path appDir) {
-        var docs = new DocumentStore(appDir);
+    private static AbilityCatalog catalog(Path homeDir) {
+        var docs = new DocumentStore(homeDir);
         List<Ability> all = List.of(
-            new MarketAbility(null, null, null, new WatchlistStore(appDir)),
-            new WebAbility(new WebFetcher(), docs, new DocSearchStore(docs)),
-            new DocumentAbility(new InboxStore(appDir), docs),
-            new ReportAbility(new ReportStore(appDir, docs), null),
+            new MarketAbility(null, null, null, new WatchlistStore(homeDir)),
+            new WebAbility(new WebFetcher(), docs, new DocSearchStore(docs), new com.jujin.agent.content.search.WebSearch("", ""), new com.jujin.agent.content.search.SiteRegistry(java.util.Map.of())),
+            new DocumentAbility(new InboxStore(homeDir), docs),
+            new ReportAbility(new ReportStore(homeDir, docs), null),
             new DiagnosisAbility(fakePort()),
             new PortfolioAbility(null, null, null, null, fakePort()),
             new BacktestAbility(List.of()));
@@ -67,21 +67,21 @@ class AbilityHierarchyTest {
 
     private static AbilityContext ctx() {
         return new AbilityContext(AccountContext.LOCAL_ID, "local", "CN",
-            com.jujin.agent.runtime.AbilityContext.EventSink.NOOP);
+            com.jujin.agent.runtime.tool.AbilityContext.EventSink.NOOP);
     }
 
     /** 七个能力：market / web / document / report / diagnosis / portfolio / **backtest**。 */
     @Test
-    void sevenAbilitiesIncludingBacktest(@TempDir Path appDir) {
-        var ids = catalog(appDir).all().stream().map(Ability::id).toList();
+    void sevenAbilitiesIncludingBacktest(@TempDir Path homeDir) {
+        var ids = catalog(homeDir).all().stream().map(Ability::id).toList();
         assertEquals(List.of("backtest", "diagnosis", "document", "market", "portfolio", "report", "web"),
             ids);
     }
 
     /** **回测能力这一层的验收**：它让已有框架第一次成为 agent 能用的事。 */
     @Test
-    void backtestAbilityExposesItsTools(@TempDir Path appDir) {
-        var reg = catalog(appDir).registryFor(ctx());
+    void backtestAbilityExposesItsTools(@TempDir Path homeDir) {
+        var reg = catalog(homeDir).registryFor(ctx());
         assertEquals("backtest", reg.abilityOf("list_strategies"));
         assertEquals("backtest", reg.abilityOf("get_backtest_capacity"));
         assertTrue(reg.has("list_strategies"));
@@ -89,8 +89,8 @@ class AbilityHierarchyTest {
 
     /** 工具全表：每个工具都能追到唯一能力，且没有跨能力重名。 */
     @Test
-    void everyToolBelongsToExactlyOneAbility(@TempDir Path appDir) {
-        var reg = catalog(appDir).registryFor(ctx());
+    void everyToolBelongsToExactlyOneAbility(@TempDir Path homeDir) {
+        var reg = catalog(homeDir).registryFor(ctx());
         var byAbility = reg.toolsByAbility();
 
         int total = byAbility.values().stream().mapToInt(List::size).sum();
@@ -103,12 +103,12 @@ class AbilityHierarchyTest {
 
     /** 能力是**无状态**的：不同上下文生成的工具作用域不同，但工具名相同。 */
     @Test
-    void toolsAreGeneratedPerContext(@TempDir Path appDir) {
-        var cat = catalog(appDir);
+    void toolsAreGeneratedPerContext(@TempDir Path homeDir) {
+        var cat = catalog(homeDir);
         var a = cat.registryFor(new AbilityContext("local", "local", "CN",
-            com.jujin.agent.runtime.AbilityContext.EventSink.NOOP));
+            com.jujin.agent.runtime.tool.AbilityContext.EventSink.NOOP));
         var b = cat.registryFor(new AbilityContext("family", "家人", "CN",
-            com.jujin.agent.runtime.AbilityContext.EventSink.NOOP));
+            com.jujin.agent.runtime.tool.AbilityContext.EventSink.NOOP));
 
         assertEquals(a.names().stream().sorted().toList(), b.names().stream().sorted().toList(),
             "同一套能力在不同账户下暴露同名工具");
@@ -118,8 +118,8 @@ class AbilityHierarchyTest {
 
     /** 能力的元信息必须完整（UI 分组与编排都依赖它）。 */
     @Test
-    void abilityMetadataIsComplete(@TempDir Path appDir) {
-        for (var a : catalog(appDir).all()) {
+    void abilityMetadataIsComplete(@TempDir Path homeDir) {
+        for (var a : catalog(homeDir).all()) {
             assertFalse(a.id().isBlank());
             assertFalse(a.name().isBlank());
             assertFalse(a.description().isBlank());
@@ -129,8 +129,8 @@ class AbilityHierarchyTest {
 
     /** 描述清单要报出每个能力的工具数 —— "这个能力有多大"是可观测的。 */
     @Test
-    void describeReportsToolCounts(@TempDir Path appDir) {
-        var described = catalog(appDir).describe();
+    void describeReportsToolCounts(@TempDir Path homeDir) {
+        var described = catalog(homeDir).describe();
         assertEquals(7, described.size());
         for (var m : described) {
             assertTrue(((Number) m.get("toolCount")).intValue() >= 1, m.get("id") + " 无工具");
@@ -139,8 +139,8 @@ class AbilityHierarchyTest {
 
     /** 审批清单要能从工具层汇总到能力层 —— 否则 HITL 页无法按能力分组。 */
     @Test
-    void sideEffectsAreQueryableAcrossAbilities(@TempDir Path appDir) {
-        var reg = catalog(appDir).registryFor(ctx());
+    void sideEffectsAreQueryableAcrossAbilities(@TempDir Path homeDir) {
+        var reg = catalog(homeDir).registryFor(ctx());
         var sideEffecting = reg.sideEffectingNames();
         assertTrue(sideEffecting.contains("save_report"));
         assertEquals("report", reg.abilityOf("save_report"));
@@ -149,8 +149,8 @@ class AbilityHierarchyTest {
 
     /** 回测能力的工具都是只读 —— 跑回测很贵但不改状态（成本与副作用是两件事）。 */
     @Test
-    void backtestToolsAreReadOnly(@TempDir Path appDir) {
-        var reg = catalog(appDir).registryFor(ctx());
+    void backtestToolsAreReadOnly(@TempDir Path homeDir) {
+        var reg = catalog(homeDir).registryFor(ctx());
         for (ToolSpec spec : reg.specs()) {
             if (!"backtest".equals(reg.abilityOf(spec.name()))) continue;
             assertEquals(Sensitivity.READ, spec.sensitivity(), spec.name() + " 应只读");

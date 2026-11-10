@@ -1,6 +1,7 @@
 package com.jujin.agent.quant.backtest;
 
 import java.time.LocalDate;
+import com.jujin.agent.quant.contract.Position;
 
 /**
  * 结算模型 — 决定持仓何时可卖、资金何时可用（LEAN ISettlementModel 的 A 股版）。

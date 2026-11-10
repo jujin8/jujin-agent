@@ -1,9 +1,9 @@
 package com.jujin.agent.app;
 
-import com.jujin.agent.data.AgentEvent;
-import com.jujin.agent.web.ApiException;
-import com.jujin.agent.web.event.SseBroadcaster;
-import com.jujin.agent.data.WebhookClient;
+import com.jujin.agent.market.event.NotifyEvent;
+import com.jujin.agent.web.support.ApiException;
+import com.jujin.agent.web.support.SseBroadcaster;
+import com.jujin.agent.market.client.WebhookClient;
 import com.jujin.freeway.http.filter.ErrorHandler;
 import com.jujin.freeway.http.staticfile.StaticResourceMount;
 import com.jujin.freeway.ioc.*;
@@ -56,12 +56,6 @@ public final class AppModule implements ModuleEx {
                 }
             });
 
-        // ── User profile ─────────────────────────────────────
-        binder.bind(com.jujin.agent.abilities.support.profile.StyleMatcher.class).to(com.jujin.agent.abilities.support.profile.StyleMatcher.class);
-        binder.bind(com.jujin.agent.abilities.support.profile.StyleBasedStockPicker.class)
-            .to(com.jujin.agent.abilities.support.profile.StyleBasedStockPicker.class);
-
-
         // ── 对话历史已并入会话事件流（`message` 事件）──
         // `ChatMemory` / `ChatMessage` 已删除：两套存储 = 两条时间线，
         // 而"历史里有的、事件流里没有"这种不一致无从判断。现在只有一个真相。
@@ -82,7 +76,7 @@ public final class AppModule implements ModuleEx {
                     var sse = c.get(SseBroadcaster.class);
                     // EventBus 按具体类精确匹配 — 接口订阅永不触发（历史缺陷）。
                     // 必须对每个 record 类型分别订阅。
-                    var handler = (java.util.function.Consumer<AgentEvent>) event -> {
+                    var handler = (java.util.function.Consumer<NotifyEvent>) event -> {
                         sse.broadcast(event.toSse());
                         // WebHook notification for diagnosis done / collect done / alerts
                         String msg = toNotify(event);
@@ -90,45 +84,45 @@ public final class AppModule implements ModuleEx {
                             c.get(WebhookNotifier.class).notify(msg);
                         }
                     };
-                    subscribeAgent(bus, handler, AgentEvent.DataCollectStarted.class);
-                    subscribeAgent(bus, handler, AgentEvent.DataCollectProgress.class);
-                    subscribeAgent(bus, handler, AgentEvent.DataCollectDone.class);
-                    subscribeAgent(bus, handler, AgentEvent.DataCollectFailed.class);
-                    subscribeAgent(bus, handler, AgentEvent.DiagnosisStarted.class);
-                    subscribeAgent(bus, handler, AgentEvent.DiagnosisDone.class);
-                    subscribeAgent(bus, handler, AgentEvent.DiagnosisFailed.class);
-                    subscribeAgent(bus, handler, AgentEvent.FreshnessAlert.class);
-                    subscribeAgent(bus, handler, AgentEvent.PriceAlert.class);
+                    subscribeAgent(bus, handler, NotifyEvent.DataCollectStarted.class);
+                    subscribeAgent(bus, handler, NotifyEvent.DataCollectProgress.class);
+                    subscribeAgent(bus, handler, NotifyEvent.DataCollectDone.class);
+                    subscribeAgent(bus, handler, NotifyEvent.DataCollectFailed.class);
+                    subscribeAgent(bus, handler, NotifyEvent.DiagnosisStarted.class);
+                    subscribeAgent(bus, handler, NotifyEvent.DiagnosisDone.class);
+                    subscribeAgent(bus, handler, NotifyEvent.DiagnosisFailed.class);
+                    subscribeAgent(bus, handler, NotifyEvent.FreshnessAlert.class);
+                    subscribeAgent(bus, handler, NotifyEvent.PriceAlert.class);
                 }
 
-                private void subscribeAgent(EventBus bus, java.util.function.Consumer<AgentEvent> handler,
-                                            Class<? extends AgentEvent> type) {
+                private void subscribeAgent(EventBus bus, java.util.function.Consumer<NotifyEvent> handler,
+                                            Class<? extends NotifyEvent> type) {
                     bus.subscribe(type, handler::accept);
                 }
 
-                private String toNotify(AgentEvent event) {
+                private String toNotify(NotifyEvent event) {
                     return switch (event) {
-                        case AgentEvent.DiagnosisDone d -> "诊股完成: " +
+                        case NotifyEvent.DiagnosisDone d -> "诊股完成: " +
                             d.code() +
                             " " +
                             d.decision() +
                             " (" +
                             d.confidence() +
                             "%)";
-                        case AgentEvent.DiagnosisFailed f -> "诊股失败: " +
+                        case NotifyEvent.DiagnosisFailed f -> "诊股失败: " +
                             f.code() +
                             " — " +
                             f.error();
-                        case AgentEvent.DataCollectDone d -> "数据采集: " +
+                        case NotifyEvent.DataCollectDone d -> "数据采集: " +
                             d.collected() +
                             " 条";
-                        case AgentEvent.DataCollectFailed f -> "采集失败: " +
+                        case NotifyEvent.DataCollectFailed f -> "采集失败: " +
                             f.error();
-                        case AgentEvent.FreshnessAlert a -> "数据新鲜度: " +
+                        case NotifyEvent.FreshnessAlert a -> "数据新鲜度: " +
                             a.code() +
                             " 最新K线: " +
                             a.latestDate();
-                        case AgentEvent.PriceAlert a -> "价格预警: " +
+                        case NotifyEvent.PriceAlert a -> "价格预警: " +
                             a.name() +
                             "(" + a.code() + ") " +
                             a.direction() + " " +
@@ -151,17 +145,22 @@ public final class AppModule implements ModuleEx {
                     var sse = c.get(SseBroadcaster.class);
                     // 预计算/批量评分进度 → 事件（2s 采样节流, 零侵入 quant 模块）
                     publisher = new com.jujin.agent.analysis.event.ProgressEventsPublisher(
-                        bus, c.get(com.jujin.agent.quant.BatchScoringService.class));
+                        bus, c.get(com.jujin.agent.quant.score.BatchScoringService.class));
                     publisher.start();
                     bus.subscribe(com.jujin.agent.quant.backtest.BacktestEvents.Started.class,
                         e -> sse.broadcast(sseJson(e)));
                     bus.subscribe(com.jujin.agent.quant.backtest.BacktestEvents.Progress.class,
-                        e -> sse.broadcast(sseJson(e)));
+                        e -> {
+                            sse.broadcast(sseJson(e));
+                        });
                     bus.subscribe(com.jujin.agent.quant.backtest.BacktestEvents.Completed.class,
                         e -> {
                             sse.broadcast(sseJson(e));
                             notify(c, "回测完成: " + e.strategyId() + " 收益 "
                                 + Math.round(e.metrics().totalReturn() * 10000) / 100.0 + "%");
+                            // 写完就回填：回测本身有全部历史 K 线，**当下就能算出 T+N 收益**，
+                            // 不需要等定时任务。today 给一个足够晚的日期，让每条都算"已到期"；
+                            // 区间尾部的判断仍会因为"没有未来数据"写成 null（口径：数据不足绝不填 0）
                         });
                     bus.subscribe(com.jujin.agent.quant.backtest.BacktestEvents.Failed.class,
                         e -> {

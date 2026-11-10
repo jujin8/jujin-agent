@@ -1,9 +1,9 @@
 package com.jujin.agent.migration;
 
-import com.jujin.agent.data.IndexCatalog;
-import com.jujin.agent.data.StoragePaths;
-import com.jujin.agent.data.db.MarketDailyStore;
-import com.jujin.agent.data.db.MarketDailyStore.SnapshotRow;
+import com.jujin.agent.market.client.IndexCatalog;
+import com.jujin.agent.storage.StoragePaths;
+import com.jujin.agent.storage.db.MarketDailyStore;
+import com.jujin.agent.storage.port.SnapshotRow;
 import com.jujin.freeway.db.Database;
 import com.jujin.freeway.db.PoolConfig;
 import org.slf4j.Logger;
@@ -32,13 +32,13 @@ public final class IndexUniverseCleanup {
     private IndexUniverseCleanup() {}
 
     public static void main(String[] args) throws Exception {
-        cleanup(args.length > 0 ? Path.of(args[0]) : StoragePaths.ROOT);
+        cleanup(args.length > 0 ? Path.of(args[0]) : StoragePaths.home());
     }
 
-    public static void cleanup(Path appDir) throws Exception {
+    public static void cleanup(Path homeDir) throws Exception {
         // 三库→两库合并后预计算表并入 store/fundamentals（修复：旧路径操作过期数据）
         String precomputedUrl = System.getProperty("cleanup.precomputedUrl",
-            "jdbc:h2:file:" + appDir.resolve(com.jujin.agent.data.StoragePaths.STORE_FUNDAMENTALS)
+            "jdbc:h2:file:" + homeDir.resolve("store/fundamentals")
                 + ";AUTO_SERVER=TRUE;DB_CLOSE_DELAY=-1;MODE=MySQL;TRACE_LEVEL_FILE=0");
 
         // ── 1. H2 删除指数行 ──
@@ -54,7 +54,7 @@ public final class IndexUniverseCleanup {
 
         // ── 2. daily_chunk 过滤指数行 ──
         var db = Database.create(PoolConfig.defaults(
-            System.getProperty("cleanup.marketUrl", MarketDailyStore.jdbcUrl(appDir)),
+            System.getProperty("cleanup.marketUrl", MarketDailyStore.jdbcUrl(homeDir)),
             "sa", ""));
         var store = new MarketDailyStore(db);
         List<LocalDate> dates = db.query("SELECT as_of FROM daily_chunk ORDER BY as_of")

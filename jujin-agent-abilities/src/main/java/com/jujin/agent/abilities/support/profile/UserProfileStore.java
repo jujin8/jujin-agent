@@ -1,7 +1,7 @@
 package com.jujin.agent.abilities.support.profile;
 
-import com.jujin.agent.data.StoragePaths;
-import com.jujin.agent.data.StoreFormat;
+import com.jujin.agent.storage.StoragePaths;
+import com.jujin.agent.storage.StoreFormat;
 import com.jujin.freeway.commons.json.JsonUtils;
 import com.jujin.freeway.ioc.annotation.Inject;
 import org.slf4j.Logger;
@@ -36,9 +36,9 @@ public final class UserProfileStore {
 
     private final Path profilesDir;
 
-    public UserProfileStore(@Inject("appDir") Path appDir) {
+    public UserProfileStore(@Inject("homeDir") Path homeDir) {
         // 画像属于账户私有：accounts/<id>/profile.json（原 store/profiles/<id>.json 与 accounts 平行，是两条私有路径）
-        this.profilesDir = appDir.resolve(StoragePaths.ACCOUNTS_DIR);
+        this.profilesDir = homeDir.resolve(StoragePaths.ACCOUNTS_DIR);
         try {
             Files.createDirectories(this.profilesDir);
         } catch (IOException e) {

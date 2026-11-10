@@ -1,17 +1,24 @@
 package com.jujin.agent.web.handler;
 
-import com.jujin.agent.analyst.*;
-import com.jujin.agent.data.Market;
+import com.jujin.agent.assess.core.DiagnosisEvent;
+
+import com.jujin.agent.assess.core.DiagnosisResult;
+
+import com.jujin.agent.assess.engine.DiagnosisEngine;
+
+import com.jujin.agent.assess.store.DiagnosisStore;
+
+import com.jujin.agent.storage.Market;
 import com.jujin.freeway.commons.json.JsonUtils;
 import com.jujin.freeway.http.HttpContext;
 import com.jujin.freeway.http.route.RouteHandler;
 import com.jujin.freeway.http.sse.SseEmitter;
 import com.jujin.freeway.ioc.annotation.Inject;
 
-import static com.jujin.agent.web.ApiSupport.abortingListener;
-import static com.jujin.agent.web.ApiSupport.isClientGone;
-import static com.jujin.agent.web.ApiSupport.pathVar;
-import static com.jujin.agent.web.ApiSupport.queryParam;
+import static com.jujin.agent.web.support.ApiSupport.abortingListener;
+import static com.jujin.agent.web.support.ApiSupport.isClientGone;
+import static com.jujin.agent.web.support.ApiSupport.pathVar;
+import static com.jujin.agent.web.support.ApiSupport.queryParam;
 import static com.jujin.agent.web.support.AnalysisSerialization.Serialize.decode;
 import static com.jujin.agent.web.support.AnalysisSerialization.Serialize.eventMap;
 
@@ -27,10 +34,10 @@ public final class AnalysisMarketHandlers {
 
     public static final class UsDiagnoseStream implements RouteHandler {
         private final DiagnosisEngine graph;
-        private final DiagnosisStoreV2 store;
-        private final com.jujin.agent.data.AccountStore accounts;
-        public UsDiagnoseStream(@Inject DiagnosisEngine graph, @Inject DiagnosisStoreV2 store,
-                  @Inject com.jujin.agent.data.AccountStore accounts) {
+        private final DiagnosisStore store;
+        private final com.jujin.agent.account.AccountStore accounts;
+        public UsDiagnoseStream(@Inject DiagnosisEngine graph, @Inject DiagnosisStore store,
+                  @Inject com.jujin.agent.account.AccountStore accounts) {
             this.graph = graph; this.store = store;
             this.accounts = accounts;
         }
@@ -46,17 +53,17 @@ public final class AnalysisMarketHandlers {
                     }
                     throw e;
                 }
-                store.save(accounts.current().accountId(), result, Market.US);
+                store.save(accounts.currentId(), result, Market.US);
             }
         }
     }
 
     public static final class HkDiagnoseStream implements RouteHandler {
         private final DiagnosisEngine graph;
-        private final DiagnosisStoreV2 store;
-        private final com.jujin.agent.data.AccountStore accounts;
-        public HkDiagnoseStream(@Inject DiagnosisEngine graph, @Inject DiagnosisStoreV2 store,
-                  @Inject com.jujin.agent.data.AccountStore accounts) {
+        private final DiagnosisStore store;
+        private final com.jujin.agent.account.AccountStore accounts;
+        public HkDiagnoseStream(@Inject DiagnosisEngine graph, @Inject DiagnosisStore store,
+                  @Inject com.jujin.agent.account.AccountStore accounts) {
             this.graph = graph; this.store = store;
             this.accounts = accounts;
         }
@@ -72,39 +79,39 @@ public final class AnalysisMarketHandlers {
                     }
                     throw e;
                 }
-                store.save(accounts.current().accountId(), result, Market.HK);
+                store.save(accounts.currentId(), result, Market.HK);
             }
         }
     }
 
     public static final class UsDiagnose implements RouteHandler {
         private final DiagnosisEngine graph;
-        private final DiagnosisStoreV2 store;
-        private final com.jujin.agent.data.AccountStore accounts;
-        public UsDiagnose(@Inject DiagnosisEngine graph, @Inject DiagnosisStoreV2 store,
-                  @Inject com.jujin.agent.data.AccountStore accounts) {
+        private final DiagnosisStore store;
+        private final com.jujin.agent.account.AccountStore accounts;
+        public UsDiagnose(@Inject DiagnosisEngine graph, @Inject DiagnosisStore store,
+                  @Inject com.jujin.agent.account.AccountStore accounts) {
             this.graph = graph; this.store = store;
             this.accounts = accounts;
         }
         @Override public void handle(HttpContext ctx) throws Exception {
             var result = runDiagnosis(graph, ctx, Market.US);
-            store.save(accounts.current().accountId(), result, Market.US);
+            store.save(accounts.currentId(), result, Market.US);
             ctx.sendJson(200, result);
         }
     }
 
     public static final class HkDiagnose implements RouteHandler {
         private final DiagnosisEngine graph;
-        private final DiagnosisStoreV2 store;
-        private final com.jujin.agent.data.AccountStore accounts;
-        public HkDiagnose(@Inject DiagnosisEngine graph, @Inject DiagnosisStoreV2 store,
-                  @Inject com.jujin.agent.data.AccountStore accounts) {
+        private final DiagnosisStore store;
+        private final com.jujin.agent.account.AccountStore accounts;
+        public HkDiagnose(@Inject DiagnosisEngine graph, @Inject DiagnosisStore store,
+                  @Inject com.jujin.agent.account.AccountStore accounts) {
             this.graph = graph; this.store = store;
             this.accounts = accounts;
         }
         @Override public void handle(HttpContext ctx) throws Exception {
             var result = runDiagnosis(graph, ctx, Market.HK);
-            store.save(accounts.current().accountId(), result, Market.HK);
+            store.save(accounts.currentId(), result, Market.HK);
             ctx.sendJson(200, result);
         }
     }

@@ -1,10 +1,10 @@
 package com.jujin.agent.abilities.support.ledger;
 
-import com.jujin.agent.data.KLineBar;
-import com.jujin.agent.data.Market;
-import com.jujin.agent.data.db.AttributionStore;
-import com.jujin.agent.data.db.KlineStore;
-import com.jujin.agent.quant.strategy.StrategyPlugin;
+import com.jujin.agent.storage.KLineBar;
+import com.jujin.agent.storage.Market;
+import com.jujin.agent.storage.db.AttributionStore;
+import com.jujin.agent.storage.db.KlineStore;
+import com.jujin.agent.quant.contract.StrategyPlugin;
 import com.jujin.freeway.ioc.annotation.Inject;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -184,7 +184,7 @@ public final class LedgerBackfill {
             String bench = defaultBenchmark(market);
             if (bench != null) {
                 var b = klines.queryIndex(bench, market,
-                    com.jujin.agent.data.db.KlineStore.Period.DAILY,
+                    com.jujin.agent.storage.model.KlinePeriod.DAILY,
                     asOf.minusDays(60), asOf);
                 if (b != null && b.size() >= 21) {
                     var bc = b.stream().map(x -> x.close()).filter(java.util.Objects::nonNull)
@@ -295,7 +295,7 @@ public final class LedgerBackfill {
 
         double benchRet = 0;
         if (bench != null && !bench.isBlank()) {
-            var b = klines.queryIndex(bench, market, com.jujin.agent.data.db.KlineStore.Period.DAILY, from, to);
+            var b = klines.queryIndex(bench, market, com.jujin.agent.storage.model.KlinePeriod.DAILY, from, to);
             if (b == null || b.size() < horizon
                 || b.get(0).close() == null || b.get(horizon - 1).close() == null
                 || b.get(0).close().signum() <= 0) {

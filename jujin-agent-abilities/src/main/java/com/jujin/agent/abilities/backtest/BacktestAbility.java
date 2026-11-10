@@ -1,24 +1,23 @@
 package com.jujin.agent.abilities.backtest;
 
 import com.jujin.agent.quant.backtest.BacktestConfig;
-import com.jujin.agent.quant.backtest.BacktestEngine;
 import com.jujin.agent.quant.backtest.BacktestMetrics;
 import com.jujin.agent.quant.backtest.BacktestResult;
 import com.jujin.agent.quant.backtest.KlineMarketDataAccessFactory;
 import com.jujin.agent.quant.backtest.PortfolioManagerImpl;
 import com.jujin.agent.quant.backtest.ScoringSignalProviderFactory;
-import com.jujin.agent.quant.backtest.StrategyParams;
 import com.jujin.agent.quant.backtest.TimingGate;
-import com.jujin.agent.quant.strategy.StrategyPlugin;
-import com.jujin.agent.runtime.Ability;
-import com.jujin.agent.runtime.AbilityContext;
-import com.jujin.agent.runtime.Sensitivity;
-import com.jujin.agent.runtime.Tool;
+import com.jujin.agent.quant.contract.StrategyPlugin;
+import com.jujin.agent.runtime.tool.Ability;
+import com.jujin.agent.runtime.tool.AbilityContext;
+import com.jujin.agent.runtime.core.Sensitivity;
+import com.jujin.agent.runtime.tool.Tool;
 import com.jujin.freeway.ioc.annotation.Inject;
 
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import com.jujin.agent.quant.backtest.BacktestJobService;
 
 /**
  * 回测能力 —— **把已有回测框架第一次交到 agent 手里**。
@@ -51,30 +50,22 @@ public final class BacktestAbility implements Ability {
     private static final int MAX_YEARS = 10;
 
     private final List<StrategyPlugin> strategies;
-    private final BacktestEngine engine;
-    private final ScoringSignalProviderFactory signalFactory;
-    private final KlineMarketDataAccessFactory marketFactory;
-    private final java.nio.file.Path appDir;
-    private final BacktestRuns runs;
+    /** **唯一编排点** —— 校验、并发闸、阈值默认值、持久化都在服务里，这里不重复。 */
+    private final com.jujin.agent.quant.backtest.BacktestJobService jobs;
+    /** runId → 给人读的结果摘要（服务只回结构化结果，文案由本能力负责）。 */
+    private final java.util.Map<String, String> summaries = new java.util.concurrent.ConcurrentHashMap<>();
+    private final java.util.Map<String, Long> elapsedMs = new java.util.concurrent.ConcurrentHashMap<>();
 
     @Inject
-    public BacktestAbility(List<StrategyPlugin> strategies, BacktestEngine engine,
-                           ScoringSignalProviderFactory signalFactory,
-                           KlineMarketDataAccessFactory marketFactory,
-                           BacktestRuns runs,
-                           @com.jujin.freeway.ioc.annotation.Inject("appDir")
-                           java.nio.file.Path appDir) {
+    public BacktestAbility(List<StrategyPlugin> strategies,
+                           com.jujin.agent.quant.backtest.BacktestJobService jobs) {
         this.strategies = strategies == null ? List.of() : List.copyOf(strategies);
-        this.engine = engine;
-        this.signalFactory = signalFactory;
-        this.marketFactory = marketFactory;
-        this.runs = runs;
-        this.appDir = appDir;
+        this.jobs = jobs;
     }
 
     /** 测试/轻量场景：只查能力，不跑回测。 */
     public BacktestAbility(List<StrategyPlugin> strategies) {
-        this(strategies, null, null, null, new BacktestRuns(), null);
+        this(strategies, null);
     }
 
     @Override public String id() { return "backtest"; }
@@ -101,6 +92,7 @@ public final class BacktestAbility implements Ability {
             @Override public String whenToUse() {
                 return "用户提到「回测」「策略」「这个策略」之前的第一步 —— 先确认有哪些策略可选";
             }
+            @Override public Sensitivity sensitivity() { return Sensitivity.READ; }
             @Override public Map<String, Object> parametersSchema() {
                 return Map.of("type", "object", "properties", Map.of());
             }
@@ -203,66 +195,44 @@ public final class BacktestAbility implements Ability {
                     ? n.doubleValue() : 100_000d;
                 if (!(capital > 0)) return "初始资金必须为正数。";
 
-                if (engine == null || signalFactory == null || marketFactory == null || runs == null) {
-                    return "回测引擎未就绪（部署问题）：BacktestEngine / 信号工厂未注入。";
+                if (jobs == null) {
+                    return "回测引擎未就绪（部署问题）：BacktestJobService 未注入。";
                 }
 
-                var config = new BacktestConfig(from, to, capital,
-                    BacktestConfig.DEFAULT_STAMP_TAX,
-                    BacktestConfig.DEFAULT_COMMISSION,
-                    BacktestConfig.DEFAULT_SLIPPAGE,
-                    plugin.benchmarkCode(),
-                    BacktestConfig.DEFAULT_MIN_COMMISSION,
-                    BacktestConfig.DEFAULT_TRANSFER_FEE,
-                    Map.of());
-
-                String runId = runs.nextId();
-                runs.put(new BacktestRuns.Run(runId, BacktestRuns.State.RUNNING, plugin.id(),
-                    from.toString(), to.toString(), 0, null, java.time.Instant.now(), 0));
-
-                long totalDays = Math.max(1, java.time.temporal.ChronoUnit.DAYS.between(from, to));
                 var events = ctx.events();
-
-                // 回测跑在虚拟线程里：它不占平台线程，也不需要额外的池
-                Thread.ofVirtual().name("backtest-" + runId).start(() -> {
-                    long t0 = System.currentTimeMillis();
-                    try {
-                        var signals = signalFactory.create(plugin, Map.of()).withAppDir(appDir);
-                        var provider = TimingGate.exemptStrategy(plugin.id())
-                            ? signals
-                            : signals.withTimingGate(new TimingGate(75, 60, 45));
-                        var portfolio = new PortfolioManagerImpl(capital,
-                            StrategyParams.defaultsFor(plugin.id()).trade().singleMaxPct() / 100.0,
-                            StrategyParams.defaultsFor(plugin.id()).trade().cashBufferPct() / 100.0,
-                            "value".equals(plugin.id()));
-
-                        var md = marketFactory.create();
-                        var dayCounter = new java.util.concurrent.atomic.AtomicInteger();
-                        BacktestResult result = engine.run(config, provider, md, portfolio, day -> {
-                            int done = dayCounter.incrementAndGet();
-                            int pct = (int) Math.min(99, done * 100 / totalDays);
-                            runs.progress(runId, pct);
+                // 编排全部交给服务：校验 / 并发闸 / 择时阈值默认值 / 持久化都是同一份实现。
+                // 本能力只负责"把结构化结果翻成人话"和"把逐日进度推进会话事件流"。
+                var submitted = jobs.submit(
+                    com.jujin.agent.quant.backtest.BacktestJobService.Request
+                        .basic(plugin.id(), from, to, capital),
+                    new com.jujin.agent.quant.backtest.BacktestJobService.Listener() {
+                        @Override public void progress(String runId, java.time.LocalDate day,
+                                                       int done, int total) {
                             events.accept("backtest_day", Map.of(
                                 "runId", runId, "strategy", plugin.id(),
-                                "day", day.toString(), "progress", pct));
-                        });
-                        long elapsed = System.currentTimeMillis() - t0;
-                        runs.finish(runId, BacktestRuns.State.DONE,
-                            formatResult(plugin, result, elapsed, dayCounter.get()), elapsed);
-                        events.accept("backtest_done", Map.of(
-                            "runId", runId, "strategy", plugin.id(), "elapsedMs", elapsed));
-                    } catch (RuntimeException e) {
-                        long elapsed = System.currentTimeMillis() - t0;
-                        String why = e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage();
-                        runs.finish(runId, BacktestRuns.State.FAILED, "回测失败：" + why, elapsed);
-                        events.accept("backtest_failed", Map.of("runId", runId, "error", why));
-                    }
-                });
+                                "day", day.toString(), "progress", (int) Math.min(99, done * 100L / total)));
+                        }
+                        @Override public void done(String runId, BacktestResult result,
+                                                   long elapsed, int days) {
+                            summaries.put(runId, formatResult(plugin, result, elapsed, days));
+                            elapsedMs.put(runId, elapsed);
+                            events.accept("backtest_done", Map.of(
+                                "runId", runId, "strategy", plugin.id(), "elapsedMs", elapsed));
+                        }
+                        @Override public void failed(String runId, String error) {
+                            summaries.put(runId, "回测失败：" + error);
+                            events.accept("backtest_failed", Map.of("runId", runId, "error", error));
+                        }
+                    });
 
-                return "回测已提交：runId=" + runId + "｜策略 " + plugin.id()
-                    + "｜区间 " + from + " ~ " + to + "｜约 " + totalDays + " 天\n"
+                if (submitted instanceof com.jujin.agent.quant.backtest.BacktestJobService.Rejected r) {
+                    return "回测未提交：" + r.message();
+                }
+                var ok = (com.jujin.agent.quant.backtest.BacktestJobService.Accepted) submitted;
+                return "回测已提交：runId=" + ok.runId() + "｜策略 " + ok.strategyId()
+                    + "｜区间 " + from + " ~ " + to + "｜约 " + ok.totalDays() + " 天\n"
                     + "实测速率参考：60 余交易日约 5 分钟。\n"
-                    + "用 get_backtest_result(runId=\"" + runId + "\") 查结果；"
+                    + "用 get_backtest_result(runId=\"" + ok.runId() + "\") 查结果；"
                     + "逐日进度在会话事件流里（backtest_day）。";
             }
         };
@@ -287,15 +257,16 @@ public final class BacktestAbility implements Ability {
             @Override public Sensitivity sensitivity() { return Sensitivity.READ; }
             @Override public String invoke(Map<String, Object> args) {
                 String runId = String.valueOf(args.get("runId")).strip();
-                var run = runs == null ? null : runs.get(runId);
+                var run = jobs == null ? null : jobs.status(runId);
                 if (run == null) {
                     return "找不到回测 " + runId + "（句柄在内存里，进程重启后失效 —— 请重新提交）。";
                 }
                 return switch (run.state()) {
-                    case RUNNING -> "回测 " + runId + " 仍在运行：约 " + run.progressPercent()
+                    case RUNNING -> "回测 " + runId + " 仍在运行：约 " + run.percent()
                         + "%（策略 " + run.strategyId() + "｜" + run.from() + " ~ " + run.to() + "）";
-                    case DONE -> run.summary();
-                    case FAILED -> run.summary();
+                    // 文案由本能力给（服务只回结构化结果）；跑完那一刻写入，兜底用服务的摘要
+                    case DONE -> summaries.getOrDefault(runId, run.summary() == null ? "已完成" : run.summary());
+                    case FAILED -> summaries.getOrDefault(runId, "回测失败：" + run.summary());
                 };
             }
         };
@@ -356,6 +327,7 @@ public final class BacktestAbility implements Ability {
             @Override public String whenToUse() {
                 return "用户要跑回测前，先确认「能不能跑这段区间/这个规模」 —— 避免承诺跑不了的东西";
             }
+            @Override public Sensitivity sensitivity() { return Sensitivity.READ; }
             @Override public Map<String, Object> parametersSchema() {
                 return Map.of("type", "object", "properties", Map.of());
             }

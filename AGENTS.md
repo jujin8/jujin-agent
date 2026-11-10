@@ -34,15 +34,23 @@ java -jar jujin-agent-cli/target/jujin-agent-cli-*.jar diag 600519              
 
 ## 架构
 
-五个 Maven 模块，包路径 `com.jujin.agent.*`。依赖链：`data ← quant` · `data ← analyst` · `all ← app(umbrella)`。
+十三个 Maven 模块，包路径 `com.jujin.agent.*`（**模块名 = 根包名**）。依赖链：`runtime / storage / indicators → session / content / account → market → quant / assess → abilities → harness → app(umbrella)`；`cli` 只经 HTTP 访问后端。
 
 | 模块 | 职责 |
 |---|---|
-| `jujin-agent-data` | 行情数据：SPI 适配器、直连客户端、存储/缓存 |
+| `jujin-agent-storage` | 表结构 / 迁移 / 读写 / 三个根（`com.jujin.agent.storage.*`，唯一碰 SQLite 的模块；不依赖任何内部模块） |
+| `jujin-agent-runtime` | 与框架无关的循环原语，五层：`core` 值类型与模型契约 / `tool` 工具协议 / `context` 上下文压缩 / `event` 事件与流解析 / `loop`（`AgentLoop`）；依赖方向 `loop → {tool,context,event} → core` |
+| `jujin-agent-account` | 账户域：账户身份与切换、自选、告警（`QuoteLookup` 取最新价）。私有根 `accounts/` 下的用户偏好 |
+| `jujin-agent-market` | 行情数据：SPI 适配器、直连客户端、采集与衍生计算、缓存与服务（原名 `data`；会话/存储/指标/文档已各自独立） |
+| `jujin-agent-indicators` | 技术指标计算（MA/EMA/MACD/RSI/KDJ/BOLL + 技术面摘要 + 风险度量）—— 纯计算零 IO，只依赖 storage |
+| `jujin-agent-content` | 外部内容与本地文档：抓取（含 SSRF 防护）/ 抽取（HTML、PDF）/ 文档与报告存档 / 本地检索。只依赖 storage |
+| `jujin-agent-session` | 会话事件流：seq 续接、三态（exists/visible/live）、按账户分区落盘。只依赖 runtime + storage |
 | `jujin-agent-quant` | 选股/评分、五策略（momentum/value/garp/aigu/pullback）、回测引擎 |
-| `jujin-agent-analyst` | LLM 诊断引擎：AnalyseGraph、分析师、辩论、记忆 |
+| `jujin-agent-assess` | LLM 诊断引擎：AnalyseGraph、分析师、辩论、记忆、PM 档案与置信度校准 |
+| `jujin-agent-abilities` | Agent 能力/工具（选股、组合、回测、报告、账本回填） |
+| `jujin-agent-harness` | 一轮对话的执行骨架：`TurnRunner`、`TurnFactory`、会话上下文与心跳 |
 | `jujin-agent-app` | HTTP handler、聊天、画像、装配入口 `AgentApp.main()` |
-| `jujin-agent-cli` | picocli CLI（纯 JDK HttpClient 访问后端） |
+| `jujin-agent-cli` | picocli CLI + TUI（Markdown 渲染、审批交互；纯 JDK HttpClient 访问后端） |
 
 **装配**: `FreewayApp.create(AppModule, DbModule, DataModule, AnalysisModule, web.HttpModule, FlowModule, HttpModule)`——前四者与 `web.HttpModule` 在本仓，其余来自 freeway。`web/HttpModule.java` 是**全仓唯一路由注册点**。
 
@@ -57,7 +65,7 @@ java -jar jujin-agent-cli/target/jujin-agent-cli-*.jar diag 600519              
 - **写入质量闸**（`KlineStore.sanitize`）：丢周末行 / CN 显式假日行（2021–2029 编表区间，指数日历实证）/ 垃圾量能 / 非法日期；周/月线量能上限按周期放大（×6 / ×26，防高成交股票聚合 bar 被单日闸静默丢弃）。周线口径 = **真 ISO 周**（周一为首；`TencentFqKLineAdapter.aggregate` / `TechnicalSummary.computeWeekly` / `SinaKLineAdapter.aggregate` 三处统一，2026-10-19）。
 - 东方财富 `push2.*` 子域间歇性被 CDN 拦截——相关客户端各自独立 HttpClient + 3 次重试；板块兜底走腾讯 `qt.gtimg.cn`。
 - **H2 列名映射的坑**：读侧按 `camelToSnake(属性名)` 匹配列标签，而**数字边界不插下划线**——属性 `drawdown60d` ≠ 列 `drawdown_60d`，匹配不上即**静默取默认 0**（primitive 不报错）。含数字的属性一律 `@Column("真实列名")` 显式点名；写侧 round-trip 测试必须逐字段断言（漏断言＝缺陷漏网，见 `MarketDailyStoreTest`）。
-- 持久化布局（KLineStore 二进制 / H2 业务库 / JSONL 缓存 / 产出）详见 `STORAGE.md`；全部缓存可按 `asOfDate` 过滤（防未来数据泄漏）。
+- 持久化布局（三根 + 五个公开库 + 私有根树）详见 `STORAGE.md`；全部缓存可按 `asOfDate` 过滤（防未来数据泄漏）。
 
 ### 诊断引擎
 

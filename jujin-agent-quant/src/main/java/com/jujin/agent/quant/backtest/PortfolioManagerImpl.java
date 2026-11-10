@@ -1,15 +1,18 @@
 package com.jujin.agent.quant.backtest;
 
+
 import com.jujin.agent.quant.backtest.trade.Order;
 import com.jujin.agent.quant.backtest.trade.Order.Enter;
 import com.jujin.agent.quant.backtest.trade.Order.Exit;
 import com.jujin.agent.quant.backtest.trade.Order.Adjust;
 import com.jujin.agent.quant.backtest.trade.AdjustType;
-import com.jujin.agent.data.Board;
+import com.jujin.agent.storage.Board;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.util.*;
+import com.jujin.agent.quant.contract.MarketSnapshot;
+import com.jujin.agent.quant.contract.Position;
 
 /**
  * 组合管理器默认实现 — 持仓状态机。

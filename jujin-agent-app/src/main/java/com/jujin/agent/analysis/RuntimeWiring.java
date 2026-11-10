@@ -1,0 +1,133 @@
+package com.jujin.agent.analysis;
+
+import com.jujin.agent.assess.graph.GraphSetup;
+import com.jujin.agent.assess.contract.PipelineContract;
+import com.jujin.agent.scheduler.ScheduleManager;
+import com.jujin.agent.scheduler.ScheduledTasks;
+import com.jujin.freeway.ioc.Binder;
+import com.jujin.freeway.ioc.Container;
+import com.jujin.freeway.ioc.RuntimeHook;
+import com.jujin.freeway.ioc.symbol.SymbolSpec;
+
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+/**
+ * 启动钩子 —— 图预热、契约模式、调度器、以及容器关闭时的线程池回收。
+ *
+ * <p>全部是"启动后立刻要做"的事，而不是"某个服务怎么构造"，所以单独一块。
+ * 顺序由 {@code after("data.warmup")} 保证：调度要先站住，数据预热要先跑完。
+ *
+ * <h2>为什么图预热放在启动期</h2>
+ * DAG 装配前移到启动期：图校验/handler 计划/契约校验的错配（rounds vs 图、
+ * 非法词汇）在 boot 响亮失败，不再潜伏到第一次诊断请求。
+ */
+final class RuntimeWiring {
+
+    private static final Logger LOG = LoggerFactory.getLogger(RuntimeWiring.class);
+
+    /** 契约校验模式：QUIET|WARN|ERROR（analysis.contract-mode 钩子消费）。 */
+    private static final SymbolSpec<String> CONTRACT_MODE =
+        SymbolSpec.of("agent.pipeline.contract-mode", String.class, "WARN", v -> v);
+
+    private final FlowWiring flow;
+
+    RuntimeWiring(FlowWiring flow) {
+        this.flow = flow;
+    }
+
+    void bind(Binder b) {
+        b.contribute(RuntimeHook.class).add("analysis.graph.warmup", new RuntimeHook() {
+            @Override public void start(Container c) { c.get(GraphSetup.class).ensureReady(); }
+        });
+        // 契约校验模式接配置（ERROR 档不再是无人配置的死代码）
+        b.contribute(RuntimeHook.class).add("analysis.contract-mode", new RuntimeHook() {
+            @Override public void start(Container c) {
+                String v = c.get(com.jujin.freeway.ioc.symbol.SymbolSource.class)
+                    .resolve(CONTRACT_MODE);
+                try {
+                    PipelineContract.configure(
+                        PipelineContract.Mode.valueOf(v.trim().toUpperCase(java.util.Locale.ROOT)));
+                } catch (IllegalArgumentException e) {
+                    LOG.warn("agent.pipeline.contract-mode='{}' 非法（QUIET|WARN|ERROR），回落 WARN", v);
+                    PipelineContract.configure(PipelineContract.Mode.WARN);
+                }
+            }
+        });
+
+        // 排队输入的启动恢复：必须在存储预热之后（要读会话目录），且早于调度器
+        // —— 调度器一起跑就会有人提交轮次，那时队列还没捡回来，meta 会显示 0 条。
+        b.contribute(RuntimeHook.class).add("agent.queue.recovery", new RuntimeHook() {
+            @Override public void start(Container c) {
+                try {
+                    c.get(com.jujin.agent.harness.loop.QueueRecovery.class).recover();
+                } catch (Exception e) {
+                    LOG.warn("排队输入恢复失败: {}", e.getMessage());
+                }
+            }
+        }).after("data.warmup");
+
+        // ── Central ScheduleManager — replaces auto.diag + auto.reflect ──
+        // Default schedule (overridable via config/agent.scheduler.* env/sysprop):
+        //   collect   30 15 * * 1-5  K-line + sector + alerts
+        //   batch     0  17 * * 1-5  quantitative scoring + recommendations
+        //   reflect   0  6  * * 1-5  resolve pending memory entries
+        //   cleanup   0  3  * * *    purge old checkpoints + stale data
+        //   backtest  0  4  * * 1    run strategy backtest
+        b.contribute(RuntimeHook.class).add("agent.scheduler", new RuntimeHook() {
+
+            @Override
+            public void start(Container c) {
+                var mgr = c.get(ScheduleManager.class);
+                var cfg = c.get(com.jujin.freeway.ioc.symbol.SymbolSource.class);
+
+                // ── collect: full market stale-only K-line + sector + alerts ──
+                mgr.register("collect", cfg.resolve("agent.scheduler.collect", "30 15 * * 1-5"),
+                    () -> ScheduledTasks.collect(c));
+
+                // ── weekly-collect: 定期全量重采（兜底 drift 检测漏报的小比例分红/跳空<板上限）──
+                mgr.register("weekly-collect", cfg.resolve("agent.scheduler.weekly-collect", "0 14 * * 6"),
+                    () -> ScheduledTasks.weeklyCollect(c));
+
+                // ── batch: full quantitative scoring + recommendations ──
+                mgr.register("batch", cfg.resolve("agent.scheduler.batch", "0 17 * * 1-5"),
+                    () -> ScheduledTasks.batch(c));
+
+                // ── reflect: resolve pending memory entries ──
+                mgr.register("reflect", cfg.resolve("agent.scheduler.reflect", "0 6 * * 1-5"),
+                    () -> ScheduledTasks.reflect(c));
+
+                // ── cleanup: purge old checkpoints + stale outputs ──
+                // 修复：注释声明"cleanup 0 3 * * *"但从未注册 → 检查点/批量输出/节点缓存
+                // 无限累积。TTL：checkpoint 1 天；batch 输出 / 回测快照 / 节点缓存 /
+                // 分析师会话缓存 14 天。
+                mgr.register("cleanup", cfg.resolve("agent.scheduler.cleanup", "0 3 * * *"),
+                    () -> ScheduledTasks.cleanup(c));
+
+                mgr.start();
+            }
+
+            @Override
+            public void stop(Container c) {
+                try { c.get(ScheduleManager.class).stop(); } catch (Exception e) { LOG.warn("scheduler stop failed: {}", e.getMessage()); }
+                // 用户定时任务循环 —— **入口必须先停**：它每 tick 会把到期任务丢进新线程，
+                // 若拖到 container.close 之后（那时存储已在关），就会冒出"任务跑到一半存储已关"。
+                // 框架保证 hook 的 stop 先于 container.close 执行，所以放这里。
+                // （此前 ScheduleLoop.stop() 写了却全项目零调用点。）
+                try { c.get(com.jujin.agent.scheduler.ScheduleLoop.class).stop(); }
+                catch (Exception e) { LOG.warn("user schedule loop stop failed: {}", e.getMessage()); }
+                var ex = flow.executor();
+                if (ex != null) ex.shutdown();  // 关并行 DAG 线程池（虚线程无常驻占用，shutdown 防关闭后误提交）
+                // 异步一轮的线程池：线程是 daemon，进程退出不会卡；但**不关就没人负责**
+                // （原来这个 shutdown 全项目零调用点）。关掉之后新提交会明确报"忙"，
+                // 而不是在已死亡的池里静默积压。
+                try { c.get(com.jujin.agent.harness.loop.AsyncTurns.class).shutdown(); }
+                catch (Exception e) { LOG.warn("async turns stop failed: {}", e.getMessage()); }
+            }
+        // **顺序是声明的，不是碰巧的**：钩子按"启动逆序"停，所以写 after 意味着先停。
+        // 这里必须晚于 data.cache.shutdown 启动 ⇒ 早于它停止 ——
+        // 否则缓存先关、调度循环还在触发新任务，就是"任务跑到一半存储已关"。
+        // （在此之前两者是兄弟节点，彼此没有约束，顺序取决于注册顺序。）
+        }).after("data.warmup", "data.cache.shutdown");
+    }
+}

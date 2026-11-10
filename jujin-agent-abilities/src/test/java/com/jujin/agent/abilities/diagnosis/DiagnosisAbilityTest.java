@@ -1,11 +1,11 @@
 package com.jujin.agent.abilities.diagnosis;
 
-import com.jujin.agent.analyst.AnalyseGraph;
-import com.jujin.agent.analyst.DiagnosisResult;
-import com.jujin.agent.data.AccountContext;
-import com.jujin.agent.data.Market;
-import com.jujin.agent.runtime.ToolRegistry;
-import com.jujin.agent.runtime.ToolSpec;
+import com.jujin.agent.assess.graph.AnalyseGraph;
+import com.jujin.agent.assess.core.DiagnosisResult;
+import com.jujin.agent.storage.AccountContext;
+import com.jujin.agent.storage.Market;
+import com.jujin.agent.runtime.tool.ToolRegistry;
+import com.jujin.agent.runtime.core.ToolSpec;
 import org.junit.jupiter.api.Test;
 
 import java.lang.reflect.Proxy;
@@ -26,20 +26,20 @@ import static org.junit.jupiter.api.Assertions.*;
 class DiagnosisAbilityTest {
 
     /** 端口假实现：记录档位、可设失败/空结果。 */
-    private static final class FakePort implements com.jujin.agent.analyst.DiagnosisPort {
+    private static final class FakePort implements com.jujin.agent.assess.engine.DiagnosisPort {
         final List<String> calls = new ArrayList<>();
         boolean fail;
         boolean nullResult;
 
         @Override public DiagnosisResult light(String account, String code, Market market, String style,
-                                              com.jujin.agent.analyst.DiagnosisEvent.Listener l) {
+                                              com.jujin.agent.assess.core.DiagnosisEvent.Listener l) {
             calls.add("light");
             if (fail) throw new IllegalStateException("数据不足");
             return nullResult ? null : sample();
         }
 
         @Override public DiagnosisResult full(String account, String code, Market market, String style,
-                                             com.jujin.agent.analyst.DiagnosisEvent.Listener l) {
+                                             com.jujin.agent.assess.core.DiagnosisEvent.Listener l) {
             calls.add("full");
             if (fail) throw new IllegalStateException("数据不足");
             return nullResult ? null : sample();
@@ -106,7 +106,7 @@ class DiagnosisAbilityTest {
     @Test
     void blankCodesRejectedBeforeTool() {
         var g = new FakePort();
-        var e = assertThrows(com.jujin.agent.runtime.ToolRegistry.MissingToolArgsException.class,
+        var e = assertThrows(com.jujin.agent.runtime.tool.ToolRegistry.MissingToolArgsException.class,
             () -> reg(g).invoke("deep_diagnosis", Map.of("codes", "  ")));
         assertEquals(List.of("codes"), e.missing());
         assertTrue(g.calls.isEmpty(), "被拒时一次都不应调用诊断");

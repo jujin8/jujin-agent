@@ -1,11 +1,13 @@
 package com.jujin.agent.quant.strategy;
 
-import com.jujin.agent.quant.Factor;
-import com.jujin.agent.quant.backtest.trade.AiguStrategy;
-import com.jujin.agent.quant.backtest.trade.TradingStrategy;
-import com.jujin.agent.quant.def.AiguStrategyDef;
+import com.jujin.agent.quant.factor.Factor;
+import com.jujin.agent.quant.contract.TradingStrategy;
+import com.jujin.agent.quant.contract.AiguStrategyDef;
 
 import java.util.Map;
+import com.jujin.agent.quant.contract.ScoreSlot;
+import com.jujin.agent.quant.contract.StrategyParams;
+import com.jujin.agent.quant.contract.StrategyPlugin;
 
 /**
  * 艾古策略插件 — 纯技术形态驱动（量价行为+路线图+逆击）。
@@ -25,5 +27,11 @@ public final class AiguPlugin implements StrategyPlugin {
     @Override
     public TradingStrategy createStrategy() {
         return new AiguStrategy();
+    }
+
+    @Override
+    public TradingStrategy createStrategy(StrategyParams.TradeParams trade,
+                                          StrategyParams.TimingPolicy timing) {
+        return new AiguStrategy(trade, timing);
     }
 }

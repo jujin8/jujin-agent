@@ -1,0 +1,47 @@
+/**
+ * 诊断子系统 —— 一次诊断从"要查什么"到"结论 + 置信度 + 可回填的记录"的全过程。
+ *
+ * <table>
+ *   <tr><th>包</th><th>装什么</th></tr>
+ *   <tr><td>{@code assess.core}</td><td>契约与值类型 + 可复用纯逻辑（{@code KEY}、{@code DagNode}、
+ *       {@code DiagnosisResult}、{@code AnalystRegistry}、{@code InvestStyleProfile}、{@code MemoryCaliber}）</td></tr>
+ *   <tr><td>{@code assess.graph}</td><td>图装配与拦截（{@code AnalyseGraph}、{@code GraphSetup}、
+ *       {@code TaskGraphDriver}、{@code CompletenessGate}、{@code QualityGuard}）</td></tr>
+ *   <tr><td>{@code assess.node}</td><td>单个图节点（{@code PlanMaker}、{@code PmDecider}、
+ *       {@code TradePlanner}、{@code DataAssembler}、{@code ResultAssembler}…）</td></tr>
+ *   <tr><td>{@code assess.engine}</td><td>编排与重放（{@code DiagnosisEngine}、{@code DiagnosisReplayService}）</td></tr>
+ *   <tr><td>{@code assess.analyst}</td><td>7 个分析角色及其提取器 —— **角色在这里**，不在根包</td></tr>
+ *   <tr><td>{@code assess.debate}</td><td>多空辩论、风险辩论、观察员、摘要</td></tr>
+ *   <tr><td>{@code assess.manager}</td><td>研究经理：调度各角色、追问、汇总</td></tr>
+ *   <tr><td>{@code assess.contract}</td><td>节点间的输入/输出 record（纯数据，不含装配逻辑）</td></tr>
+ *   <tr><td>{@code assess.render}</td><td>提示词与报告生成 —— 只负责"怎么说"，不判断"要不要说"</td></tr>
+ *   <tr><td>{@code assess.llm}</td><td>LLM 客户端端口与默认实现</td></tr>
+ *   <tr><td>{@code assess.store}</td><td>诊断历史、记忆、检查点、节点缓存</td></tr>
+ *   <tr><td>{@code assess.profile}</td><td>PM 档案：风格 + 判断史 + 校准效果</td></tr>
+ * </table>
+ *
+ * <h2>三个词各管一件事（别再混着用）</h2>
+ * <ul>
+ *   <li><b>{@code assess}</b> —— **子系统**。模块名、根包、回答"这块代码是干什么的"。</li>
+ *   <li><b>{@code analyst}</b> —— **角色**。7 个分析角色住在 {@code assess.analyst}。
+ *       曾经系统与角色同名，角色被迫住进 {@code analyst.analyst}；2026-11-10 拆开。</li>
+ *   <li><b>{@code diagnosis}</b> —— **一次诊断动作**。类名（{@code DiagnosisEngine}、
+ *       {@code DiagnosisResult}、{@code DiagnosisMemory}）、磁盘目录
+ *       {@code store/diagnosis/}、SSE 事件 {@code diagnosis_node}、工具名 {@code deep_diagnosis}、
+ *       配置键 {@code diagnosis.*}、账本条目的 {@code source='diagnosis'}。</li>
+ * </ul>
+ *
+ * <p><b>为什么不把 {@code Diagnosis*} 也改成 {@code Assess*}</b>：两个原因。
+ * 一是会变成 {@code assess.engine.AssessEngine} —— 把刚在包层面拆掉的同名问题原样装回去；
+ * 二是 {@code diagnosis} 主要长在**对外契约**上（工具名、事件名、磁盘目录、配置键、账本值），
+ * 那是"产品换词"，不是包改名：要配磁盘迁移与配置兼容，漏一处就是静默失效。
+ * 所以：子系统叫 assess，动作叫 diagnosis，角色叫 analyst。
+ *
+ * <h2>依赖方向</h2>
+ * <p>{@code graph → node/engine → core}；{@code contract/render/llm/store/debate/manager/profile/runtime}
+ * 只向下依赖 core，彼此不互引（由 {@code scripts/check-cycles.sh} 在 {@code mvn verify} 时断言）。
+ *
+ * <p><b>纪律</b>：本模块不直连 {@code data.db}（一律走 {@code data.port}，
+ * 由 {@code check-packages.sh} 阻断）；不依赖 {@code harness} / {@code web}。
+ */
+package com.jujin.agent.assess;

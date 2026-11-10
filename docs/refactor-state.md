@@ -1,0 +1,2239 @@
+# 重构进度与上下文（截至 2026-11-10）
+
+> 这份文件的目的：**新开会话时先读它**，不必重新翻代码与历史。
+> 每完成一项就更新对应行与"剩余"段；不确定时以代码与 `mvn verify` 为准。
+
+---
+
+## 0. 当前基线
+
+| 项 | 值 |
+|---|---|
+| 模块数 | 13（`runtime / storage / indicators / session / content / account / market / quant / assess / abilities / harness / app / cli`） |
+| 测试 | **1298 个，`mvn -o -DskipFrontend=true verify` BUILD SUCCESS**（五道构建护栏 + 上下文压缩离线评测 + 启动守卫） |
+| 架构断言 | `scripts/check-retired.sh`（退场符号 + 模块依赖方向）、`scripts/check-deps.sh`（pom 声明 ↔ 实际引用）、`scripts/check-packages.sh`（quant 包依赖 DAG + 端口化债务棘轮）、`scripts/check-cycles.sh`（包级互相 import）、`scripts/check-unused-deps.sh`（外部依赖声明了却不用）——都绑在 `verify`；**各自的误报边界见下文「五道守卫」** |
+| 成品 jar | `jujin-agent-app/target/jujin-agent.jar` 16.0 MB；TUI `jujin-agent-cli-0.1.12.jar` 1.7 MB |
+
+### 构建环境（本机已配好）
+
+- Maven 3.10.0 装在 `~/tools/apache-maven-3.10.0`
+- **`JAVA_HOME` 用 Homebrew 的 OpenJDK 25（HotSpot）**：
+  `/opt/homebrew/opt/openjdk@25/libexec/openjdk.jdk/Contents/Home`（`brew install openjdk@25`）
+- ⚠️ **不要用 IBM Semeru（Eclipse OpenJ9）跑技术指标预计算**：OpenJ9 0.63 的 JIT 会把
+  `IndicatorCalc.bollinger` 里的 `BigDecimal` 累加算成 0（第 ~5k 次调用后）。
+  实测同版本号 25.0.5.0.3：HotSpot 15,632 行 / 0 失败；OpenJ9 4,418 行 / 3,739 只失败。
+  详见"必须记住的约束"第 7 条
+- 写进 `~/.zshenv`（HotSpot 优先，Semeru 仅作回退）；brew 镜像已换 USTC（ghcr 在本机只有 11 KB/s）
+- **GPG 签名在项目 pom 里关掉**（`maven-gpg-plugin` 的 skip），否则 `mvn install` 会因缺 gpg 失败
+- 测试隔离：surefire 注入 `JJ_HOME/JJ_DATA` 指向 `target/`，跑测试不再污染真实家目录
+- **本机没装 npm/node** ⇒ 必须带 `-DskipFrontend=true`，否则 app 模块在 `frontend-install` 阶段报
+  `Cannot run program "npm"`。后端迭代的完整命令：
+  `mvn -o -DskipFrontend=true verify`（`JAVA_HOME` 由 `~/.zshenv` 提供）
+
+---
+
+## 1. 已完成
+
+### 数据布局（2026-11-08）
+
+- `StorageLayout`（决策结果）+ `DataRootProbe`（探查器）：**env 优先** → `$APP/data` → 首次初始化；删掉了 `~/.jujin8/data` 这个候选
+- marker `.jujin-data-root` 记录布局版本；**版本高于当前 → 拒绝启动**
+- 私有根改名：~~`.jujin8` 优先~~ **已撤案（2026-11-10）** —— 私有根名固定 `.jujin-agent`，不随版本改；只有撤案名存在时**拒绝启动**并给出 `mv` 命令（别对着空私有根重开一套账户）
+- 账户 id 统一为 `local`（`AccountContext.LOCAL_ID` 唯一来源）
+- 实测：`JJ_DATA` 指向 18 GB 真实数据可用；`moved=0`，一个文件没动
+
+### A 批：止血与清理
+
+| 项 | 内容 |
+|---|---|
+| A1 | `ApprovalPolicy.unattended(allowlist)`：READ/NETWORK 放行、WRITE 拒绝、**绝不产生 ASK**；`AgentTurn.withApprovals` 派生实例；`ScheduleRunner` 白名单只有 `save_report` |
+| A2 | `compositeFor` 改按插件声明的 `ScoreSlot`（`pullback`/`aigu-base`/`aigu-nhb` 曾按 valueScore 排序且完全不筛） |
+| A3 | `ProfileHandlers` 的 userId 兜底改为当前账户（曾是字面量 `"default"`，必然 404） |
+| A4 | 删 `ModelTier*`、`StyleMatcher`、`StyleBasedStockPicker`（自 init 起无生产消费者）；修 `abilities/package-info` 包名；去 app→cli 死依赖（JLine 曾打进服务端 jar）；修 `HttpModule` 注释谎报 |
+| A5 | 删 GraalJS / `run_script` 整个模块：成品 jar **54.2 → 19.1 MB** |
+| A6 | 上述符号全部进 `check-retired.sh`，每条都反向验证过会拦 |
+
+### B 批：护栏
+
+- `FactorEngineGoldenTest`：合成 K 线 + 四期财报 → **41 个因子值快照**（覆盖 41/52；缺的由 `TechPrecomputeService` 或年报/一致预期承担）
+- `RouteGuardTest`：从容器取真实路由表——条数钉死、无重复 (method,path)、白名单双向一致
+- `check-deps.sh`：pom 声明与实际 import 双向比对（一上线就抓出 app 用 assess 不声明、harness 声明 abilities 零引用）
+- `SessionApprovalsTest`：钉死 `/approvals` 契约（按会话隔离、缺参 400）
+
+### D1：消掉第二套工具循环
+
+- `ResearchManager.synthesize` 改用 `AgentLoop`，工具循环不在 HTTP 客户端里
+- 删除 `LlmClient.chatWithTools` / `ToolExecutor`（约 50 行）
+- 工具补上 `sensitivity`（三个联网工具此前全走默认 `READ`，等于审批闸是空的）
+- 工具活动经 sink 翻成 `DiagnosisEvent` 进现有进度流
+- 实测：manager `3 轮 / 4 次工具`，两次 `ask_analyst` 追问正常，诊断结论 HOLD 67%
+
+### TUI + 人在环
+
+- `jujin-agent-cli` 补 shade（`Main-Class: TuiMain`），此前根本没打包配置 → `java -jar` 必失败
+- 审批闭环打通：`AgentLoop.Outcome` → `AgentTurn.Result` → `TurnRunner` → 会话事件带出 `approvalsAsked`；`ChatHandlers` 按会话构造 `withGrants(confirmWrites(), grants::isGranted)`
+- TUI：收到挂起 → 提示工具名 → `y` → 调 `/approvals` → **自动重发**（上限 2 层）
+- 实测：`add_to_watchlist` 被拦 → 用户允许 → 重发后真执行
+
+### C1：FactorEngine 拆分
+
+- 2158 → **307 行**；拆出 `FactorCalc` / `FactorContext` / `FactorDataLoader` / `FactorMath`
+- **金样本仍绿 ⇒ 41 个因子值一个没变**，这次拆分可信
+
+### C2：回测编排收敛
+
+- 新增 `BacktestJobService`（quant）：提交、校验、并发闸、阈值默认值、持久化**唯一来源**
+- `BacktestAbility` 与 `POST /api/backtest/run` 都委托它；删 `BacktestRuns`
+- 择时阈值 `DEFAULT_TIMING_FULL/HALF/CAUTION`、`DEFAULT_CAPITAL`、`MAX_YEARS`、`MAX_CONCURRENT` 各只有一份
+
+### C6：门控注册期打标
+
+- `LlmGate` 不再手写 26 条模板 + 8 条硬编码例外；改为 `addLlm` 注册时打标，启动钩子 `install()` 生成匹配器
+- "精确命中已注册静态路径"优先于模板匹配 ⇒ 例外表自动得出
+- `LlmGateTest` 改为**从真实 HttpModule 派生**，测的是真实装配
+
+### C5：handler 收敛（2026-11-09）
+
+| 子项 | 结果 |
+|---|---|
+| `try{}` 重复 | **32 处外壳全删**（Precompute 7、MarketQuote 10、MarketData 5、BatchScores 4、BacktestRun 4、BatchRun 2） |
+| 账户 id 取值 | `accounts.current().accountId()` **32 处** → `AccountStore.currentId()` |
+| 市场维度 | 行情/批量/自选/K线/指标 **五类资源各一个基类**，CN/US/HK 各一行 lambda 说明"怎么取数" |
+
+- 那层 `catch (Exception e) { ApiSupport.fail(ctx, e); }` 与全局 ErrorHandler **完全重复**
+  （ApiException → 各自状态码，其余 `LOG.error` + 500），handler 本来就会把异常一路抛到它。
+  `ApiSupport.fail` 随之删除并进退场断言。**后台虚拟线程里的 catch 不能删** ——
+  响应早已提交，那里的异常到不了 ErrorHandler，必须就地记日志 + 发事件。
+- 市场 handler 的参数语义差异**保留在各自 lambda**，没有为了整齐抹平：
+  CN 的 `bars` 是天数窗口、US 是取最近 N 根、HK 要把 bars 映射成 Yahoo range、
+  CN 指标的窗口参数还叫 `days`。基类只管解析参数、序列化、响应与 400 文案。
+  行数 258 → 262 基本持平 —— **收益是"每类资源只有一处解析/错误码"，不是行数**。
+- 新增 `RouteGuardTest.everyHandlerClassIsInstantiable`：路由注册到抽象类或无 `@Inject`
+  构造器的类时测试即红（反向验证过）。注意它**不**用 `container.create()` ——
+  单装 HttpModule 会因缺数据模块绑定而让所有 handler 看起来都失败。
+
+### C3：拆装模块（2026-11-09）
+
+| 原文件 | 拆法 |
+|---|---|
+| `AnalysisModule` 406 → **38 行** | `QuantWiring` / `FlowWiring` / `CapabilityWiring` / `AgentWiring` / `AnalystWiring` / `RuntimeWiring`（+ `AnalysisHealthCheck` 独立成类） |
+| `DataModule` 306 → **33 行** | `StorageWiring` / `MarketWiring` / `AdapterWiring` / `DataRuntimeWiring` |
+
+- 切法按**变更原因**，不是按行数：C4 只动 `StorageWiring`，换数据源只动 `AdapterWiring`，
+  加定时采集只动 `DataRuntimeWiring`，三者互不影响。
+- 跨块状态显式传递：并行 DAG 线程池由 `FlowWiring` 创建、`RuntimeWiring` 在 stop 时关闭。
+- **顺序有意保留**：contribute 的注册顺序决定 Extension 默认顺序（分析师列表、能力池、
+  策略插件），适配器顺序更是**降级优先级**，不能重排。
+- 验证方式：拆分前先把容器里真实装配形状导出成基线（`AnalysisModule` 61 项；
+  加 `DataModule` 后 98 项），每拆一步用同一份探针再导一次，**逐行 diff 两次都完全一致**。
+- 新增 `ModuleAssemblyShapeTest`：钉死能力 11 / 分析师 7 / 策略 7 / 适配器 21 /
+  topic 缓存 6 / 两个模块的 6 个启动钩子，并断言适配器**顺序**与关键 Bean 可解析。
+  反向验证：删掉一个能力 contribute → 立刻红。
+- `check-retired.sh` 的"编排点唯一性"白名单随 `bind(BacktestEngine)` 从
+  `AnalysisModule.java` 搬到 `QuantWiring.java` —— 否则断言拦下的是搬家。
+- 顺带修正：能力池注释写"= 10 个"，实际（含 automation）11。
+
+### C4：存储收尾（2026-11-09）
+
+| 子项 | 结果 |
+|---|---|
+| `market_context` 两处 DDL | Java 里那份是**从未执行过的死常量**（`DDL_CHUNK`/`DDL_MARKET`），删掉；schema 文件成为唯一来源 |
+| `KlineStore` 的 `.bin` | 整套旧二进制读写（约 350 行）+ `filePath`/`Period.suffix`/文件锁/格式探测全部删除 —— 全是**没有调用方的私有死代码** |
+| 同类的第三处（顺带） | `PrecomputedFactorStore` 也有过时内联 DDL，且 `truncateAll()` **真在用它** |
+
+- **`market_context` 的真相**：`MarketDailyStore.jdbcUrl()` 指向的就是 `quote.db`，
+  建表权在 `db/schema/quote/V100__init.sql`（`as_of TEXT`）。Java 里那对常量既不执行，
+  又说着不同的话（`DATE`、数值列可空），还描述着早已改名的 `daily_chunk` —— 直接删。
+- **`KlineStore` 787 → 390 行**。删的全是死代码：`queryLegacyBinary` / `upsertLegacy` /
+  各 `*Legacy` 计数与日期 / 记录长度探测 / 二分 / 读满 / 写记录。`filePath` 的两个调用点
+  各有正解：`DataStats` 的 `indexPath` 改为查库（新增 `countIndex`，`is_index` 列），
+  `IndexKlineReimport`（迁移工具）改用 `StoragePaths.klineFile`。
+- **顺带发现一个真 bug**：`PrecomputedFactorStore.truncateAll()` 把两张表 DROP 掉却
+  不重建 —— 迁移账本已记过 V300，重启也不会重跑，于是 `POST /api/precompute/reset`
+  之后所有因子写入都撞 `no such table: precomputed_factors`。`truncateTech()` 则按
+  **过时内联 DDL** 重建（丢掉 V300 后来的 `caliber` 列）。都改成 `DELETE FROM`。
+  新增 `PrecomputedFactorStoreResetTest` 两条断言：重置后表还能写、列一个不少
+  （改之前先跑过，两条都是红的）。
+- 新增守护：`check-retired.sh` 遍历 `db/schema/*/*.sql` 里声明的表，
+  **这些表不得在 Java 里再建一次**（账户私有库的表由各 store 自建，不在此列）。
+  反向验证：给 `bars` 写一份内联 DDL → 立刻红。
+
+**`market_context` 没有改 schema，也没有迁移数据**：两份 DDL 里被执行的一直是
+schema 那份，改的只是"另一份不存在了"。所以不需要数据快照。
+
+**真实数据只读核对**（`/Users/dzb/Desktop/jujin-agent/data`，`sqlite3 -readonly`）：
+
+| 检查 | 结果 |
+|---|---|
+| `market_context` 的 `sqlite_master.sql` | 正是 schema 那份（`as_of TEXT NOT NULL PRIMARY KEY`），Java 常量从未生效 |
+| `market_context` 数据 | 1172 行，`typeof(as_of)=text`（`2026-11-06`） |
+| `factor.db` 列 | `tech_indicators` 有 `caliber`、`precomputed_factors` 有 `factor_count`/`caliber`（旧内联 DDL 缺这些列） |
+| `quote.db` 读路径 | `600519` 日线 2877 根；`000906` 指数行 4814 根（⇒ `indexPath` 仍为 true，与旧文件探测语义一致） |
+
+<details><summary>未跑的部分</summary>
+没有跑"真实数据诊断 + 回测"：诊断会真的调用外部 LLM（花钱、外发数据），
+回测会写 outputs 与评分缓存。这一轮**没有改 schema、没有动数据路径**，且 966 个测试
+里含金样本（41 个因子值）与管线装配，故先停在只读核对；要跑请明确说一声。
+</details>
+
+### 数据口径修复：基本面历史深度 + 回测进度分母（2026-11-09）
+
+**双层截断**（回测日志里"缺 4 个因子，实时补算"的根因）：
+
+| 层 | 问题 |
+|---|---|
+| 请求 | `FundamentalsClient` 固定 `pageSize=20`，且 CN 分支**不带排序** ⇒ 每只只落最近 20 期 |
+| 解析 | `parseLicp` / `parseGmain` 又写死 `Math.min(data.size(), 20)` —— **只改一层没用** |
+
+- 20 期 ≈ 5 年，`fin_data` 里 2021 年只有年报（Q1 41 只 / Q2 70 / Q3 59 / Q4 5025），
+  于是 2022 年的 `EPS_GROWTH / REV_GROWTH / GROWTH_ACCEL` 全部为空 —— 它们要和
+  "去年同一报告期"比，而那一天掉在窗口外。缺失按 NEUTRAL(50) 参与评分，不报错。
+- 上游单次可取全：`pageSize=200` + `sortColumns=REPORTDATE&sortTypes=-1` ⇒ 600519
+  一次拿到 104 期（2026-09-30 → 1998-12-31）。**请求数不变**，限流按请求计，耗时不变。
+- 守护：`FundamentalsClientUrlTest`（页大小/排序）+ `FundamentalsParseDepthTest`（解析不截断）。
+
+**数据已补齐（2026-11-09）**：`POST /api/data/collect?scope=fundamentals` 全市场重刷，约 90 分钟：
+
+| 项 | 结果 |
+|---|---|
+| 刷新 | 成功 **5224** 只 / 上游无数据 99 / 失败 0 · `fin_data` 324,181 行 |
+| 2021 季报 | Q1/Q2/Q3 由 41/70/59 行 → **4794/4915/4945** |
+| 深度抽样 | `600519` 104 期（1998-12-31 → 2026-09-30） |
+| 2022 因子重算 | `POST /api/precompute/factor?from=2022-01-01&to=2022-12-31`（只补 2022，其余年份原本就有） |
+| 覆盖变化（2022-10-10） | EPS_GROWTH 241→**4630**、REV_GROWTH 0→**4626**、GROWTH_ACCEL 0→**3642**；PEG 2192（设计上只在正增长时计算） |
+
+**回测基线（2022-10-01 → 2026-10-31，985 交易日，初始 100 万）**
+
+三次数据状态的完整对照 —— 旧口径的结果都不能再用：
+
+| 策略 | 口径 | 累计收益 | Alpha | 夏普 | 最大回撤 | 胜率 | 笔数 |
+|---|---|---|---|---|---|---|---|
+| **value**<br>(基准 000905 +9.66%) | 修复前 | 11.39% | 0.33% | 0.11 | 37.04% | 43.8% | 16 |
+| | 仅重算 2022 | 24.46% | 3.29% | 0.25 | 29.60% | 43.8% | 16 |
+| | **全区间（最终）** | **125.93%** | **20.73%** | **0.94** | **19.02%** | **68.4%** | **19** |
+| **aigu**<br>(基准 000905 +9.66%) | 修复前 / 仅 2022 | 17.46% | 1.77% | 0.18 | 36.92% | 60.6% | 33 |
+| | **全区间（最终）** | **-2.18%** | **-3.00%** | **-0.03** | **39.36%** | **53.1%** | **32** |
+| **garp**<br>(基准 000906 +6.04%) | 仅重算 2022 | -10.25% | -4.66% | -0.21 | 28.85% | 53.1% | 49 |
+| | **全区间（最终）** | **-13.37%** | **-5.53%** | **-0.26** | **34.33%** | **47.8%** | **46** |
+
+为什么全区间重算又变了一次：`STABILITY` 取 `queryHistory(..., maxQuarters=16)` = 4 年窗口，
+但回填前库里只有 20 期（2021Q4 起），2022–2025 各日实际只取到 3–10 个季度。补齐后才是
+真正的 4 年样本，`STABILITY` 在**所有年份**都变了 —— 它是 value 权重最高的因子（0.15），
+所以 value 变化最大；aigu 只给 0.02，却因选股/门控对分数敏感而整体翻负。
+
+⚠️ **两条比数字更重要的结论**：
+1. **策略对因子微扰极度敏感**（aigu 0.02 的权重也能把 +17% 翻成 -2%）。这类结果不能当
+   "策略能力的估计"，只能当"特定数据快照下的模拟"。任何一次数据/口径变化都要重跑。
+2. 基线只在**这个数据快照**下有效；`outputs/backtest/` 里旧文件保留作历史，别拿来对比。
+
+**B1（预计算入口口径）**：`POST /api/precompute/factor` 原先只调 `precomputeAllStockFactors`
+（市场上下文 + 策略因子），**不含技术指标** —— 于是"重建因子库"之后 `tech_indicators`
+长期为空（真实数据实测：因子 1172 天、tech 0 行）。现在该入口走完整三步
+（market-ctx → factors → tech），只算因子的方法已删除（避免再有人复用它）。
+响应的事件 `kind` 由 `factor` 改为 `all`（CLI/前端都没有消费这个字段，不会破坏契约）。
+独立的 `/api/precompute/tech` 仍在，用于只补技术指标。
+
+**基线（2020-01-01 → 2026-10-31，1653 交易日）—— 2026-11-09 定稿口径**
+
+| 策略 | 累计 | 年化 | 基准 | Alpha | 夏普 | 最大回撤 | 胜率 | 盈亏比 | 笔数 | 平均持有 |
+|---|---|---|---|---|---|---|---|---|---|---|
+| value（基准 000905） | **-13.67%** | -2.22% | +18.96% | -4.80% | -0.10 | 37.52% | 41.7% | 0.76 | 24 | 299.8 天 |
+| aigu（基准 000905） | **-39.21%** | -7.31% | +18.96% | -9.89% | -0.42 | 61.78% | 50.9% | 0.63 | 55 | 165.1 天 |
+| garp（基准 000906） | **-29.85%** | -5.26% | +2.16% | -6.42% | -0.31 | 49.79% | 51.2% | 0.87 | 84 | 137.6 天 |
+
+年度（value）：2021 +5.6% / 2022 -12.3% / 2023 +1.3% / 2024 -0.1% / 2025 -2.2% / 2026 +1.1%
+年度（aigu）：2021 -19.3% / 2022 -27.4% / 2023 -14.2% / 2024 +13.5% / 2025 -0.2% / 2026 +15.8%
+年度（garp）：2021 -5.2% / 2022 -9.9% / 2023 -15.4% / 2024 +1.4% / 2025 +20.8% / 2026 -21.3%
+
+⚠️ **起始日期不同，结果不可比 —— 而且是路径锁定，不是数据差异**
+value 从 2020 起跑时，2022-10 之后那一段只做出 -3%（NAV 0.891 → 0.863）；
+同样这段单独从 2022-10 起跑是 **+125.93%**。两次的交易清单几乎不重叠
+（2022-10 起跑吃到 600938 两次共 +61 万；2020 起跑在同期拿的是另一批）。
+原因：集中持仓 + 平均持有 200~300 天 ⇒ 早期持仓会把仓位锁住数年，
+后续选股被"当时还持有什么"决定。**基线只在"策略 + 起始日 + 数据快照"三元组下成立**，
+不能跨起始日比较，也不能把某一段的高收益当成策略能力。
+
+### 稀疏源数据源摸底与估值历史回补（2026-11-09）
+
+回测日志里"缺 4 个因子/实时补算"背后还有一层：**5 个依赖稀疏源的因子整段为空**。
+逐个向上游求证的结果：
+
+| 源 | 上游历史 | 结论 |
+|---|---|---|
+| 估值（PE/PB 日频，`RPT_VALUEANALYSIS_DET`） | **2018-01-02 起**；pageSize 实测可到 2000，单票一次取全（600519 共 2146 根） | ✅ **已回补** |
+| 两融（`RPTA_WEB_RZRQ_GGMX`） | 2010 年起（600519 共 4014 条），单页上限 500 需翻页 | ⏸ 确认**不做**（因子权重 0，价值不大；抓法已验证可用） |
+| 一致预期（`RPT_WEB_RESPREDICT`） | 接口只返回**当前 1 条快照**，无历史 | ❌ 补不了，继续保持 0 权重 |
+
+**已做**：
+- `ValuationClient.fetchDeep` 改为翻页取全历史（原来只取一页 ≈2 年，这正是 `PE_PCTL`
+  样本永远不够的直接原因）。
+- 解耦：`MARGIN_NET_BUY`/`MARGIN_BAL_RATIO` 原先 `if (ctx.consensusView() == null) return null;`
+  —— 旧实现把两融塞在 `computeConsensus` 里的残留，两融不该依赖一致预期。
+- 真实数据回补：**938.2 万行 / 5238 只 / 2018-01-02 → 2026-11-09**，失败 0（首轮 2 只超时，重跑补齐）。
+  随后 2018–2026 全区间重算因子（2145 交易日 / 937.6 万行，未增删日期）。
+
+**效果（真实交易日抽样）**：`PE_PCTL` 覆盖率 2018-07-02 99.6% / 2019-06-28 99.9% /
+2023-06-30 99.4% / 2026-11-06 98.7% —— 从"整段为空"变成 2018 年中起基本全覆盖。
+
+⚠️ **权重仍是 0，基线不受影响**：全仓只有 `PE_PCTL` 一个因子读估值缓存，
+而它在 value/garp 的权重都是 `0.0`。要真正启用，按 CHANGELOG 的协议还需
+"有效覆盖区间内同窗口对照实验"（历史上 PE_PCTL 启用实验的结论是：garp 明显变差，
+全程的"改善"只是缺失按中性 50 稀释造成的假象）。
+
+**B3（因子表起点前推，2026-11-09）**：因子表由 2022-01-04 前推到 **2018-01-02**
+（2145 个交易日 / 937.6 万行；技术指标与 `market_context` 同步覆盖，各年天数一致）。
+
+前置条件是补 `TradingCalendar` 的 CN 假期表：原表只编到 2021–2029，往前推会把休市日
+当交易日（历史上曾因此让因子表多出 19 个垃圾日期）。补 2018–2020 共 53 天，
+**来源不是手抄公告，而是 `000300` 指数 K 线反推**（这些工作日没有 bar），
+并反向核对过 `bars` 表在这些日期上一条记录都没有。
+
+实测核对：
+| 检查 | 结果 |
+|---|---|
+| 因子日期 vs `000300` 交易日（2018–2021） | 973 / 973，**零差异** |
+| 因子表里的假日日期 | **0** |
+| 2018-10-08 因子覆盖 | EPS_GROWTH 3303 / REV_GROWTH 3303 / GROWTH_ACCEL 2756 / PEG 2186 / STABILITY 3315（当日 3327 只） |
+| 技术指标按年 | 2018 768,662 行 / 243 天；2019 831,548 / 244；2020 893,629 / 243；2021 1,008,424 / 243 |
+
+⚠️ 前推到 2018 后要注意**幸存者偏差**：回测宇宙取的是**当前**在册的 5323 只，
+而 2018 年只有 3327 只在那时有数据；已退市股票不在宇宙内。
+
+**B2（评分缓存指纹）**：`dataFingerprint()` 原先读 `market/kline/**`、`market/kline/adj`、
+`store/fundamentals.mv.db` 的 mtime —— 这些路径在五库分家后**都不存在**，指纹恒为常量，
+任何数据变化都不会让评分缓存失效。现在改为取五个公开库（quote/factor/fundamental/event/snapshot）
+的 mtime；其中 `factor.db` 必须纳入，因为"重算因子但 DATA_VERSION 不变"确实会改变数值
+（2026-11-09 财报深度修复就是如此）。新增 `ScoringSignalProviderTest.dataFingerprintTracksDatabaseFiles`。
+
+**回测进度分母**：`totalDays` 曾用 `ChronoUnit.DAYS.between`（日历天），引擎却按
+交易日推进 ⇒ 2022-10→2026-10 跑完仍显示 `985/1491`，看起来像没跑完。改为
+`BacktestJobService.tradingDaysBetween`（与引擎逐字同源），并用 985 这个真实
+`totalPeriods` 交叉验证过。
+
+---
+
+### A 阶段：一致性收口（2026-11-09，架构审计后的第一轮）
+
+审计报告见 `docs/architecture-audit-2026-11-09.md`。按"影响 × 风险"先做了三件：
+
+| # | 修复 | 关键文件 |
+|---|---|---|
+| A1 | **会话 seq 归会话所有**：`SessionStore` 维护每会话分配器，`SessionRecorder` 不再自己计数（同会话多 recorder 曾重号 → SSE 续传永久漏事件） | `data/session/SessionStore.java`、`SessionRecorder.java` |
+| A2 | **停止原因全链路传播**：`TurnRunner.run` 增加 `failureOf`；`AgentTurn.failureReason` 是唯一的 stop→失败映射；失败写 `turn_state.error`；同步/异步/定时任务都接上；顺带修 null 文本 NPE、同步路径改为先写 user 消息 | `runtime`、`harness/loop/TurnRunner.java`、`harness/agent/AgentTurn.java`、`web/handler/ChatHandlers.java`、`scheduler/ScheduleRunner.java` |
+| A3 | **单一 turn 工厂**：`TurnFactory` 收敛"策略选择 → body → 消息记录 → 失败判定"；同步/异步聊天只剩执行方式不同。轮数预算收敛到 `AgentBudget`（CHAT 12/8、MANAGER 4/8），`AgentLoop` 默认值与 manager 内循环共用 | `harness/loop/TurnFactory.java`、`runtime/AgentBudget.java` |
+
+**A 阶段收尾（2026-11-09 补做）**
+- `Tool.sensitivity()` 默认 `READ` → **`WRITE`（fail-closed）**：默认值只在"作者忘了写"时生效，
+  它决定的是疏忽的后果。原本依赖默认值的只有 3 个真只读工具（list_strategies /
+  get_backtest_capacity / get_profile），已显式声明 READ，其余行为不变。
+  `ToolDefaultsTest` 钉住"未声明 → WRITE，且 unattended 下被拒绝"。
+- `GET /api/alerts/remove` → **`DELETE /api/alerts`**（变更操作挂 GET 会被预取/爬虫误删）
+
+**刻意保留**：`ResearchManager` 的诊断内循环仍是 assess 自己的 `AgentLoop`（依赖方向不允许它反向依赖 harness），
+它消费的是同一套 runtime 契约（`AgentBudget`、`ApprovalPolicy`）；`ScheduleRunner` 的无人值守策略也保持独立
+（语义不同：没人能回答 ASK）。
+
+---
+
+### B 阶段：数据语义（2026-11-09 起）
+
+**B1 读失败 ≠ 没有数据**（已完成）
+
+存储层的 read 只有两种合法结果：**有数据**，或**确实没有**（空）。第三种"读挂了"
+以前被 catch 成空集合，于是下游把"库读不了"当成业务事实 —— 最严重的一条链是
+复权因子读失败 → `factorAt` 兜底 1.0 → 整段历史按**未复权价**算，价格口径全错却不报错。
+
+| 主题 | 落点 |
+|---|---|
+| 类型化异常 | 新增 `data/DataReadException`（带 `target`，如 `adj_factor:600519`、`bars.day:2025-01-02`） |
+| 复权链 | `QuoteBars.adjFactors`、`AdjFactorStore.load`（文件模式） |
+| 行情链 | `QuoteBars.queryDay`（曾返回**半张表** → 回测当成"该日无行情"） |
+| 因子链 | `PrecomputedFactorStore.getAllFactorsForDate/getAllTechForDate/getFactors` |
+| 载荷/板块 | `PayloadStore`（估值/两融/资金流/一致预期/新闻）、`SectorCache`（含 `signature()`：签名读不出来必须拒绝比较，返回 `""` 等于宣称"数据没变"） |
+| 自检 | `StrategyPlugin.quickCheck` 把读失败报成错误项，不再说成"最新因子日无数据" |
+| 测试 | `DataReadFailureTest`、`ReadFailureSignalsTest`：逐个钉"读挂了必须抛"，并保留反例（表在、没这天的行 → 仍返回空） |
+
+**边界**：网络/上游抓取失败（`MarketDataGatewayImpl.getQuote` 等）仍是 best-effort 返回 null/空 ——
+那是"取不到"而不是"存储读坏了"，两者语义不同，不在 B1 范围内。
+
+**下一步（B2–B4）**：读取入口收敛为一个（asOf 防泄漏只在 `TopicDataResolver`）→ 删双实现
+（`AdjFactorStore` 文件模式、`DbKLineAdapter`/`KlineStore`、两套 `AgentEvent`、两个 `Freshness`）
+→ 账户库纳入 `db/schema` + 迁移账本、运行时 `ALTER` 归零。
+
+**B2 asOf 默认 fail-closed**（已完成，且**修正了审计的一条判断**）
+
+审计说"4 条读取入口"，实测后不成立：`TopicDataResolver` 是**分析主题缓存**（DataSpec/TopicCache），
+`MarketDataGateway` 是**行情读端口**，`DbKLineAdapter` 是 DataFeed 的**适配器**（同一份 K 线的另一个视图），
+两者不是重复；真正重复的只有复权因子文件模式（见 B3）。
+把 handler 的 `repo.query(...)` 绕进 `TopicDataResolver` 只会多一层没有语义收益的转发。
+
+真问题是**默认值**：`SourceAdapter.fetch(..., asOfDate)` 的默认实现"忽略日期、返回今天的实时数据"，
+任何走 `DataFeed.collect(..., asOf)` 的回放路径都会把未来数据当历史（回测虚高且看不出来）。
+- 默认改为：`asOfDate != null → 返回空`；只有真正按日期取材的适配器才覆写（现有两个覆写者行为不变）
+- 测试 `AsOfFailsClosedTest`：新适配器忘了覆写只会"少一份数据"（可见）
+
+**B3 删双实现 / 撞名分开**（已完成）
+
+| 对象 | 判断 | 处理 |
+|---|---|---|
+| 复权因子文件模式 `market/kline/adj/*.jsonl` | **真重复**（两个后端两种语义，且十来个测试跑在生产不走的路径上） | 删除；`AdjFactorStore(Path)` 改为打开 `quote.db`（与生产同一张表）；`KlineStore(Path)` 单参构造让 K 线与因子共用一个 `QuoteBars` |
+| `data.AgentEvent` vs `runtime.AgentEvent` | **只是撞名**（循环内部轨迹 vs 业务广播/SSE） | 前者改名 `NotifyEvent`，`ResearchManager` 里的全限定名消失 |
+| `data.Freshness` vs `DataSpec.Freshness` | 词汇表不同（容忍天数 vs 缓存 TTL 档位） | **不动**：合并要给 20+ 调用点重新定义语义，风险大于收益 |
+
+**B4 账户库纳入 schema + 迁移账本**（已完成）
+
+- 新增 `db/schema/account/V600__init.sql`（8 张表），`AccountDatabases.forAccount` 建库即迁移并登记
+  `_migrations_public`，再清理退场表
+- `ScheduleStore` / `AttributionStore` / `PlaybookStore` 删光 DDL 与 `ensureColumns`；
+  **全仓库 `ALTER TABLE` 归零**（`FinDataStore` 里没人调用的 `ensureColumn` 一并删除）
+- 用真实账户库副本验证过升级路径：数据不动（1 条决策 + 7 条判责），账本补登 `V600`
+- `AccountSchemaMigrationTest` 钉住：建库即建表即记账、重复打开幂等、旧库保留数据
+
+---
+
+### C 阶段：边界与契约（2026-11-09）
+
+**C10 quant 解环**（已完成）
+
+审计 P1-9 的四个环根因相同：**值类型和实现混在同一个包**。新增 `quant.contract`
+（值类型 + 契约，不含实现），根包拆成 `factor / precompute / score`，具体策略实现从
+`backtest.trade` 归位到 `strategy`。
+
+结果（跨包依赖 16 条，**0 环**）：
+
+```
+contract → factor
+backtest.trade / risk / score / precompute → contract, factor
+strategy → contract, factor, score
+backtest → backtest.trade, contract, factor, precompute
+```
+
+- `contract`（25 类）：Factor 之外的公共词汇 —— StockScore/ScoreSlot/StrategyDef+四个策略定义、
+  StrategyParams/Position/MarketSnapshot/MarketDataAccess/UniverseFilter+DefaultFilter、
+  TradingStrategy/Intent(+三个候选)/DateContext、EntryMode/ExitReason、StrategyPlugin/
+  GateContext/SelfCheck*
+- `factor`（13 类）：Factor/FactorMath/FactorCalc/FactorContext/FactorDataLoader/FactorEngine/
+  TechPrecomputeService/SectorHeatService/评分工具
+- `precompute`（1）、`score`（3）、`strategy`（13）、`backtest`（22）+ `backtest.trade`（6）
+
+**C12 包级边界进构建**（已完成）
+
+`scripts/check-packages.sh`（绑 `mvn verify`）：① 环检测 ② 层次方向（低层不得依赖高层）
+③ contract 不得 import 实现包。已反向验证：故意加一条 `contract → strategy` 的 import，
+`mvn verify` 变红并同时报出"环"与"方向反了"。三道护栏变四道。
+
+**C13 API 契约快照**（已完成，与审计原文略有出入）
+
+审计写的是"从路由表生成 OpenAPI，前端/CLI 用生成客户端"。生成客户端没有价值——
+本项目的 handler 参数是手取的（`queryParam/pathVar`），**没有声明式请求/响应模型**，
+编造 schema 比不写更糟。改成做真正能防漂移的那一半：
+`OpenApiSnapshotTest` 从容器里的真实路由表渲染 `docs/openapi.json`
+（path/method 排序，operationId = handler 类名），逐字比对，不一致即红。
+更新用 `-Djujin.openapi.update=true`，那份 diff 就是 API 变更单。
+111 个路径 / 118 个操作。已反向验证（改一条路径立刻红）。
+
+**C11 端口化（已完成，2026-11-09 补做）**
+
+第一版我判断"不值得做"（换存储不在路线图），用户否了 —— 理由成立：值得做的不是
+"换存储"这件事本身，而是**依赖方向可断言**。现在做完了：
+
+- 新增 `storage.port`：`KlineReadPort` / `FactorStorePort` / `MarketSnapshotPort` /
+  `FundamentalPort` / `ValuationPort` / `MarginPort` / `ConsensusPort` / `AdjFactorPort`
+- 行类型一并上提（它们是读契约的一部分，不是表结构细节）：
+  `SnapshotRow` / `SnapshotMatrix` / `MarketContextRow` / `FactorRow` / `TechRow` /
+  `MetaRow` / `ValuationRecord` / `MarginRecord` / `ConsensusRecord` / `Snapshot` /
+  `FactorPoint`，以及 `KlineStore.Period` → `model.KlinePeriod`
+- **quant 主源码 `import ...storage.db.*` 从 46 处（14 文件）降到 0**
+- DI 加端口→实现绑定（换实现改一行）
+- `check-packages.sh` 第四条：quant 再依赖 `storage.db` 直接失败（已反向验证）
+
+**C11 已完成（2026-11-10）**：assess 也端口化收尾，quant/assess 主源码对 `storage.db` 的 import 均为 0，
+`check-packages.sh` 把这条改成**阻断**（此前 assess 只统计）。新增端口：
+`NewsPort` / `AnnouncementPort` / `SectorPort` / `PlaybookPort` / `AttributionPort` /
+`FundamentalStorePort`，`NodeRun`/`Decision`/`RoleOpinion` 三个 record 一并上提到 `storage.port`。
+
+**旧记录（已过时）：assess 还没端口化**（10 个文件仍读 `NewsCache`/`AnnouncementsCache`/
+`SectorCache`/`PlaybookStore`/`AttributionStore`/`KlineStore`/`FinDataStore`）。
+缺的是新闻/公告/板块/心法/归因这几个端口，做法与 quant 完全一样。
+脚本里已经把这条统计出来（不阻断），做完把这行改成强制即可。
+
+## 3. D 阶段：可靠性（2026-11-09）
+
+**D14 可复现性证据**（已完成一部分）
+
+实时补算只改内存、不回写 H2（2026-10-15 修复，正确），代价是"这次回测的因子一部分
+来自 H2、一部分来自现算"只出现在日志里。日志会滚掉，而同参数两次跑出不同收益时，
+第一个要回答的正是"两次是不是补算了不同的日期"。
+- `ScoringSignalProvider.diagnostics()`：补算只数 / 日期数 / 因子名
+- `BacktestSerializer` 写进结果 JSON 的 `diagnostics` 与 `log.jsonl`
+- `BacktestSerializerDiagnosticsTest` 钉住三种情形（有补算 / 干净一跑 / 旧调用兼容）
+
+**D15 线程所有权**（2026-11-09 用 freeway 源码重做）
+
+先更正一个错误结论：一度判断"关停路径整条不存在"。实测 `FreewayApp` 默认
+`shutdownHook=true`，会注册 `freeway-shutdown-hook` → `AppRuntime.close()` →
+`HookLifecycle.stopStarted()`（`Collections.reverse`，**按启动逆序停**）。
+停的顺序：hook.stop（逆序）→ config.close → container.close（`@PreDestroy` + 单例 `AutoCloseable`）。
+所以缺的不是"关停"，是**顺序声明**和**所有权**。
+
+按所有权分两类（框架已经提供机制，不自己造）：
+
+| 类别 | 归属 | 落地 |
+|---|---|---|
+| 入口组件 | `RuntimeHook.stop`（早于 container.close） | `ScheduleLoop.stop()` 接进 `agent.scheduler` 钩子；该钩子声明 `after("data.warmup","data.cache.shutdown")`，启动最晚 ⇒ 停止最早 |
+| 资源组件 | 单例 `AutoCloseable`（container.close 时调） | `TurnRunner.heartbeat`、`ScheduleRunner.heartbeatExec` 各自 close |
+
+**作业作用域（试点：回测）**：worker 体包进 `Defer.within`（`ScopedValue` 不跨线程，
+必须开在 worker 里），成功收尾把通知登记为 `Defer.defer`。这修掉一个真实缺陷：
+`listener.done` 抛异常会被 catch 抓到，把刚写的 DONE 覆盖成 FAILED。
+资源释放仍用 `try/finally` —— 框架文档明确"失败也要执行的清理不要交给 Defer"。
+
+**作业作用域推广**（2026-11-09 第二批）
+- 两个预计算 handler 收敛到 `runJob(work, onCompleted, onFailed)`：完成通知走
+  `Defer.defer`，失败通知留在 catch（作用域失败会丢弃延迟动作，失败通知反而必须发）
+- 财报全市场回填 / 单股财报刷新**没动**：只有日志、没有"成功广播"，套作用域没有可得收益
+
+**日志落点**（同批发现的线上缺陷）
+`freeway-logging.properties` 里是相对路径，而绝对路径是在 `main()` 里设的 ——
+JUL 配置在**类初始化**（第一次取 logger）时就已读完，于是日志一直跟着**当前工作目录**跑
+（仓库根有 logs/，私有根那份停在旧时间）。修法：路径设置挪进静态块（早于 LOG 字段）
+并顺手建目录；删掉手工挂 handler 的兜底，改用 `LogBootstrap.applyNamedFileLoggers()`。
+用**子进程探针**验证两种情形（JUL 配置一个进程只读一次）。
+
+**还剩**：常驻循环的心跳仍是"一个线程服务所有会话"；`ScopedCache`/`THREAD` scope
+尚未用于每作业资源（当前没有这类资源需要托管）。
+
+**D15 后半（`ExecutorRegistry` 统一 43 处线程池）—— 评估后不做（2026-11-10）**
+
+做了盘点再决定，结论是不值得。逐处看下来已无不设主的池：
+
+- 长生命周期、需要显式关停的两个（`TurnRunner.heartbeat`、`ScheduleRunner.heartbeatExec`）
+  已经是单例 `AutoCloseable`，由 container.close 收，**归属清楚**；
+- 其余全是**方法内 `try (var pool = Executors.newFixedThreadPool(n))` 的批量并行**
+  （K 线补算、因子回测、批量诊断）——出了方法就关，生命周期短于任何注册表能表达的粒度，
+  套一层 `ExecutorRegistry` 只增加一层间接；
+- 剩下几个是 `Thread.ofVirtual()` / daemon 短任务，随进程结束，本来就没有关停点。
+
+要真做，收益只是"名字集中"；代价是 40+ 处调用点改动、并发语义（拒绝策略、队列长度、
+有序性）在搬动中极易走样，而当前**没有任何实际故障**。**记录在此，不作为待办。**
+
+仍留待做的只有一件：`ScoringSignalProvider` 的两条评分路径合并（不属 D15）。
+
+---
+
+### 对照 solon-ai / soloncode 的吸收（2026-11-09）
+
+两个参考实现（`~/Projects/solon-ai`、soloncode）已在本地，逐条对照后：
+
+**已修的两处真实缺陷**
+- **会话级并发闸**：同步聊天入口此前无守卫（`AsyncTurns` 只挡异步），两个并发
+  `POST /api/chat` 会同时跑同一会话（`Sessions.main()` 是固定 id，任何两个客户端都撞）。
+  闸挪进 `TurnRunner`，抢不到直接返回结构化 `BUSY` → HTTP 409；代数校验保证
+  迟到的旧轮不覆盖新轮的状态。
+- **工具输出尺寸上限**：只有单轮工具**个数**上限，没有单条结果尺寸上限。
+  `AgentLoop.MAX_TOOL_RESULT_CHARS = 8000`，超限截断 + 自描述标记。
+
+**事件契约（已完成，2026-11-09）**
+- `SessionEventType`：类型名/分组/阶段一次绑定（原先是 `typeOf` 里的一串 `case -> "字符串"`）
+- `EventGroup`：LIFECYCLE/STEP/TOOL/TEXT/PROGRESS，未知类型归 PROGRESS（进度名是开放集合）
+- `SessionEventNormalizer`：报五类不自洽（工具开了没关 / 关了没开 / 一轮两个 finished /
+  增量落在轮外 / 序号不递增）；`SessionStore.violations()` 是只读诊断入口
+- 线上格式**一字未变**；`TurnRunnerEventFlowTest` 真跑一轮要求零违规
+
+**跨轮记忆（已完成，2026-11-09）**
+- `TurnRunner` 进入本轮时快照历史（只取 `message` 事件，工具调用/结果不回放），
+  经 `Context#history()` 给到 `AgentTurn` → `AgentLoop.run(..., history, input)`
+- 预算 `agent.history.max-chars`（默认 24000，超了从旧到新丢，至少留最后一条）
+- 开关 `agent.history.enabled`（默认开，关掉即回到旧行为）
+- 去重按**文本相等**：TurnFactory 预先写入的本轮 user 消息不会被发两遍
+- 压缩：**P0 轮内压缩 + P1 跨轮摘要均已完成**（见下）
+
+**输入模型（已完成 1→3，2026-11-10）**
+- `RejectReason{BUSY, NOT_DEFERRABLE}`：定时任务等程序轮次不排队（有自己的重试节奏）
+- `TurnQueue`：每会话有界队列（上限 8），忙时入队而非丢弃；**跑完一轮的同一线程**
+  继续取队头（不另加调度器），抢闸失败放回队首保序
+- `Stop` → **暂停队列**（不清空、不自动续跑）；`POST /api/sessions/{id}/continue`
+  显式继续才恢复；新消息不解除暂停
+- 排队的 user 消息在**轮到时**才写（提前写会重复、且时间线错序）
+- 未做：STEER（边跑边补充）；**队列持久化已完成**（见"排队输入跨重启"）
+
+**事件流保留（已完成，2026-11-10）**
+
+问题：`events.jsonl` 只增不减，而读事件流是**整文件加载**。流式增量逐 token 落盘，
+一轮几百条、内容又被同一轮结束时的 `message` 完全覆盖 —— 长会话几十 MB，SSE 重放和
+每轮取历史都要全量解析。压缩（丢旧消息）也没法只靠"删"：一旦删到语义事件，
+客户端手里的旧 `after=seq` 就接不上了。
+
+做法（`SessionStore.compactIfNeeded`，每轮 `TurnRunner` 收尾时调，失败不影响这一轮）：
+
+| 决定 | 理由 |
+|---|---|
+| **只删 `model_delta`** | 唯一可再生的一类：内容已被本轮 `message` 覆盖，而 `message` 留着 |
+| 语义事件（`message`/`turn_state`/`tool_*`）与未知进度类型**一条不动** | 删了就会在 `after` 上留缺口，等于把"没有缺口"这个前提打掉 |
+| 阈值 2 MB，未到就**不重写** | 每轮都重写整个文件比问题本身更贵 |
+| 先写 `.compact` 再 `ATOMIC_MOVE` | 中途崩了不能留半个事件流 |
+| 删后清 `seenSeq` 缓存 | 否则被删掉的 seq 号下次复用会被误判成重复丢弃 |
+| 无增量可删时只 WARN | 语义事件本身就撑到 2 MB 是异常信号（需要归档），不该静默跳过 |
+
+**序号允许有缺口**：`seq` 只保证递增，不保证连续；客户端按 `seq > after` 过滤，
+压缩前后都接得上，所以**不需要缺口协议**。
+`SessionCompactionTest` 三例钉住：只删增量、压缩后仍能追加、小会话不重写。
+已反向验证（把过滤器反过来 → 立刻红）。
+
+**两段式事件出口（已完成，2026-11-10）**
+
+问题：`finished` 由 `AgentLoop` 里**三条 return 各补一句** `emit(...)`。这种写法两个方向都会坏，
+而且**都不报错**：
+
+- **漏发** —— 异常从三条 return 之外穿出去（工具抛 `Error`、`registry.specs()` 失败、取字段 NPE），
+  事件流就是 `turn_started` 之后什么都没有。按 `finished` 收摊的客户端**永远等下去**，
+  服务端日志一切正常。
+- **重发** —— 多一条 early return 就多一次 `finished`，客户端按第一个收摊，后面的正文全丢。
+
+根子是**"这一轮结束了"没有单一归属**。所以把它变成对象：
+
+| 层 | 谁 | 落点 |
+|---|---|---|
+| 会话级 | 受理 / 忙时拒绝 / 排队 / 暂停 | `TurnRunner` + `TurnQueue`（早就收口，**没有重建**） |
+| 轮次级 | 一整轮的事件，最后一件事是 `finished` | **`RunSink`**（新） |
+
+- `RunSink` 内部只有一个 `AtomicBoolean`：`emit` 遇到 `Finished` 走 `finish()`，
+  第二次必然被挡下（**丢弃 + WARN**，不抛 —— 它跑在执行路径上，抛等于把"已经报过"变成又一个失败）
+- `AgentLoop.run` 的 `finally` 调 `ensureClosed(ABORTED, …)`：正常路径早就发过了，
+  走到这里还开着就说明异常穿了出去，必须补一条
+- 计数用一个小 holder 带出循环，兜底那条能说清"跑了几轮、调了几次工具"，不报 0 糊过去
+- 新增 `StopReason.ABORTED`：被掀翻**不等于** `MODEL_DONE`（客户端会显示"做完了"），
+  也不等于 `MODEL_ERROR`（指向错的排查方向）
+- `SessionEventNormalizer` 新增 `MISSING_FINISHED`：开了轮没收到 `finished` 就是违规
+  —— 把"恰好一次"变成可断言的，而不只靠代码写好
+
+**漏发判定要延迟**：真实顺序是 `finished` 在前、`turn_state` 在后，但两个线程各写各的，
+卡死顺序会把正常收尾误报成漏发。所以收到终态 `turn_state` 时先挂起（`pendingMissing`），
+**等下一轮开始或流结束**还没有 `finished` 才算漏。没开过循环的轮（`NO_TOOLS`/`NO_MODEL`
+提前返回，压根没有 `turn_started`）不算漏发。
+
+验证：`RunSinkTest` 6 例（恰好一次 / 并发收尾 / 兜底 / 下游故障不外溢）、
+`AgentLoopFinishedOnceTest` 6 例（正常 / 模型 Exception / 模型 `Error` / 工具 `Error` /
+触顶 / 观察者故障）、规整器 +5 例。两处各做反向验证（去掉兜底 → 2 红；去掉去重 → 5 红）。
+`TurnRunnerEventFlowTest` 的真跑流（成功/失败/挂起）在加入 `MISSING_FINISHED` 后仍零违规。
+
+**未做**：按 Stop 让在飞的一轮以 `ABORTED` 收尾。现在 Stop 只暂停队列、置取消标记，
+`AgentLoop` 不在轮间查它 —— 要在循环里加协作式中断点（并且没法打断在飞的那次模型调用），
+语义比这个出口本身复杂，单列。
+
+**排队输入跨重启（已完成，2026-11-10）**
+
+队列原来只在内存里。重启（升级、崩溃、休眠后被回收）之后，用户排在那儿的几条消息
+无声消失 —— 而用户看到的现象是"我明明发了"。丢掉的不是缓存，是**别人说出口的话**。
+
+| 决定 | 理由 |
+|---|---|
+| 每会话 `queue.json`，**整体替换** | 最多 8 条，一条条追加只会制造"写到一半进程挂了"的中间态 |
+| 先写 `.tmp` 再 `ATOMIC_MOVE` | 半个队列比没有队列更糟（恢复出半截顺序） |
+| 每次变更都落盘（含 `poll`） | 只落 offer 不落 poll，重启后已经跑过的消息会再跑一遍 —— 又一次模型调用、又一次副作用 |
+| 空队列**删文件** | 留着空快照会让启动扫描把每个历史会话都读一遍；只剩暂停位还会让会话列表永远显示"队列暂停" |
+| **恢复即暂停**，不自动开跑 | 跑起来要花模型钱、可能有外部副作用（存报告、建定时任务），而重启中间隔了多久没人知道 |
+| 按目录扫 `accounts/*/sessions/*/queue.json` | 用户的输入不该因为某个账户不在当前配置里就被丢掉 |
+| 坏文件按空队列处理 | 队列可丢，服务不可停 |
+
+**看得见才算恢复**：`GET /api/sessions` 每项加了 `queued` / `queuePaused`。
+暂停只有 `/continue` 能解除，用户不知道有东西在等就永远不会去点 —— 那和丢掉没区别
+（`queuePaused` 在 `queued==0` 时报 false：那只是上次按过停止留下的位，对界面没意义）。
+
+装配：`TurnQueue` 加 `@Inject TurnQueue(SessionStore)`（生产落盘）、保留无参构造（纯内存）、
+`QueueRecovery` 挂在 `agent.queue.recovery` 钩子上（`after("data.warmup")`，早于调度器
+—— 调度器一起跑就有人提交轮次，那时队列还没捡回来）。
+
+验证：`SessionQueueTest` 6 例（顺序 / 空则删 / 跨账户扫描 / 坏文件 / 无文件）、
+`TurnQueuePersistenceTest` 11 例（四种变更都落盘 / 恢复强制暂停 / 上限截断 /
+落盘失败不致命 / 真存储跨"重启"）、`SessionRoutesTest` +2 例。反向验证：去掉 poll 落盘 +
+去掉恢复暂停 + 去掉空队列保护 → 6 红。
+
+**真机验证**（不是只跑单测）：预置 `queue.json` 两条 → 启动 →
+`/api/sessions` 报 `queued=2, queuePaused=true` → `POST /continue` →
+事件流里两条 user 消息按 FIFO 写入（seq 4 / 81）→ 队列归零、`queue.json` 被删。
+（更正：当时想用无效 key 让模型直接失败以省 token，但 `LLM_API_KEY` 环境变量压不过
+`config.json`，那两条实际打到了真实模型 —— 见"按停止……"那段末尾的发现。）
+
+**未做**：STEER（边跑边补充）；队列上限 8 条仍然只是内存里的拒绝阈值，没做"过期自动丢弃"。
+
+**按停止让在飞的一轮以 ABORTED 收尾（已完成，2026-11-10）**
+
+此前 `Stop` 只做两件事：置取消标记 + 暂停队列。而**循环根本不看这个标记** ——
+只有会轮询 `AbilityContext.cancelled()` 的长任务工具有效。于是按了停止之后，
+模型仍然把活干完，最后以 `MODEL_DONE` 收尾：客户端显示"做完了"，而用户明明按了停止。
+
+**为什么是协作式探针，不是中断线程**：模型调用和工具调用都在等外部 IO，打断线程会让
+"这次调用到底做没做"变成查不清的问题 —— 而工具是写盘、存报告、下单的。所以只在
+**轮与轮之间、工具与工具之间**检查，那两个点上半件事都没开始。
+
+| 检查点 | 行为 |
+|---|---|
+| 每轮开头（`model.next` 之前） | 停止 → 不发 `turn_started`，直接 `finished(ABORTED)` |
+| 每批工具逐个之前 | 停止 → 正在跑的不打断，**后面的不再开**（连 `tool_started` 都不发） |
+| 模型调用抛异常时 | 若已停止 → 记 `ABORTED`，不记 `MODEL_ERROR`（排查方向完全不同） |
+| 在飞的模型调用 | **打断不了**，只能等它返回/超时（受限于阻塞 IO，已记录） |
+
+配套语义：
+- `AgentTurn.failureReason`：`ABORTED -> null` —— **主动停止不是故障**，
+  `turn_state` 收成 `IDLE` 而不是 `FAILED`（否则"我停的"和"它挂了"在列表里长得一样）
+- `TurnRunner.Result` / `TurnFactory.TurnOutcome` 带 `aborted`；`/api/chat` 回 `aborted`
+- 被停止的轮次**不写 assistant 消息**：半截文本进了历史，下一轮模型会当成已经说完的话往下接
+- 停止标记在 `finally` 里读、随后清掉，不会漏到下一轮
+
+验证：`AgentLoopCancelTest` 6 例（首轮前停 / 轮间停 / 工具批中停 / 停在报错时优先 /
+无探针不变 / 停止流仍自洽）、`AgentTurnCancelTest` 4 例（**接线**：工具里翻标记 → 循环
+下一轮不再问模型）、`TurnRunnerLifecycleTest` +3 例（IDLE 而非 FAILED / 不误标 / 标记不串轮）。
+反向验证：移除三处检查 → 4 红；断开 `AgentTurn` 接线 → 1 红。
+
+**真机验证**：真实模型，发一句要求调工具的请求，1 秒后 `POST /interrupt`。
+事件流：`turn_started → model_responded(要求 1 个工具) → finished(ABORTED, turns=1) → turn_state IDLE`，
+**没有 tool_started**（工具一个都没开），会话随后照常可用。
+
+**顺带发现（未修）**：`LLM_BASE_URL` 用**环境变量**给不生效，用 `-DLLM_BASE_URL=...`
+生效（同一进程、`ps -E` 确认环境变量在）。同一次实验里 `LLM_API_KEY=sk-fake` 也没能
+压过 `config.json` 里的真 key。现象确定，机制未查（疑在 framework 的 env provider 与
+`TIER_CONFIG_JSON(25)` 的优先级之间）。**要接本地模型/代理上游时请用 `-D` 或 config.json。**
+
+**配置优先级：命令行 > 环境变量 > 配置文件（2026-11-10）**
+
+起因是排查"`LLM_BASE_URL` 环境变量不生效"。结论：**不是 freeway 的 bug**，
+是 app 自己的补全层把顺序摆反了，外加白名单漏键。
+
+freeway 侧是按设计做的（`SymbolProvider` javadoc：
+"Environment variables reach the chain only through the declared prefix mapping —
+there is no raw-env fallback tier"）。默认前缀 `FREEWAY_`，且 `ConfigCascade.convertEnvKey`
+会小写 + `_`→`.`，所以 `LLM_BASE_URL` 根本进不了 env 层，`FREEWAY_LLM_BASE_URL`
+也会变成 `freeway.llm.base.url`，对不上符号名。
+
+jujin-agent 的补全层本来是为了补这个缺口，但：
+
+| 缺陷 | 后果 |
+|---|---|
+| `TIER_KEY_COMPLETION = 28`，排在 `TIER_CONFIG_JSON(25)` **之后** | **配置文件压过环境变量** —— 反了。运维改 env 不生效，且无任何提示 |
+| 靠 `if (json.containsKey(key)) continue` 手动保证文件优先 | 与新顺序相反；顺序该由 order 决定，不该由一行短路决定 |
+| 白名单只有 `LLM_API_KEY`/`INFOWAY_API_KEY`/`NOTIFY_WEBHOOK_URL` | `LLM_BASE_URL`/`LLM_FAST_MODEL`/`LLM_DEEP_MODEL`/`LLM_BACKUP_URL` 静默丢弃 |
+| 同一个键两套答案 | `ConfigBootstrap.resolve` 是 env 赢，`AgentConfigLoader` 是文件赢 —— 谁先被问谁说了算 |
+
+改法（全部对齐通行惯例 —— Spring Boot / git / AWS CLI / pip 同一顺序）：
+
+- `TIER_KEY_COMPLETION: 28 → 12`（夹在框架 `TIER_ENV(10)` 与所有文件层之间）
+- 删掉 `containsKey` 短路，先后由 order 决定
+- 白名单 → **前缀** `LLM_` / `INFOWAY_`，另显式保留 `NOTIFY_WEBHOOK_URL`
+  （历史支持，按前缀收会丢）；候选键集合取「已声明的 ∪ env 里设了的 ∪ `-D` 里设了的」
+  —— 否则新加一个还没被代码声明的 `LLM_XXX` 会再次静默失效
+- **来源日志**：启动时对上述键打 `[config] LLM_API_KEY ← 环境变量`（只打键名与层名，绝不打值）。
+  `EnvCascade` 新增 `hit()` 返回「值 + 层」，层名与 `resolve` 同源，不会漂移
+
+真机四组（`user.home` 指向临时目录，config.json 里放一个假 key）：
+
+| 配置 | 实际生效层 |
+|---|---|
+| 只有 `config.json` | `config.json` |
+| + `LLM_API_KEY` 环境变量 | `环境变量` |
+| + 再加 `-DLLM_API_KEY` | `-D 系统属性` |
+| 只有 `LLM_BASE_URL` 环境变量（假上游验证） | 请求真的打到了假上游 —— 这条在修之前是打不通的 |
+
+验证：`AgentConfigLoaderTest` +4 例（env 赢文件 / 文件兜底 / 前缀规则 / 顺序夹在 env 与
+文件之间）、`EnvCascadeTest` 4 例（顺序 / 层名 / 空串不算命中 / resolve 与 hit 一致）。
+反向验证：把 order 调回 28 并恢复短路 → 2 红。
+
+**行为变更（已确认，2026-11-10）**：`config.json` 和环境变量都有值时，现在 **env 赢**
+（此前是文件赢）。方向按惯例保留，不做"文件优先"的局部例外 —— 需要换掉某台机器的
+某个值时，正确做法是改那台机器的环境变量（或 `-D`），而不是指望文件压过它。
+
+**注意**：`FREEWAY_LLM_BASE_URL` 这类带前缀的写法仍对不上（归一化会变成
+`freeway.llm.base.url`）；补全层做了一层别名桥，把两种拼法都试过，所以它能用了。
+
+**运行中插话 STEER（已完成，2026-11-10）**
+
+方案评审见 `docs/steer-design-2026-11-10.md`。落地按评审结论：**Enter 仍是排队，
+Shift+Enter 才是插话**（插话会改变本轮上下文，和"再说一句"的风险不同，值得显式表达）。
+老终端分不出这两个键，`/steer 内容` 是兜底入口。
+
+| 件 | 落点 |
+|---|---|
+| 投递 | `POST /api/sessions/{id}/steer` → `mode` ∈ `steered` / `queued` / `turn` |
+| 邮箱 | `SteerMailbox`：每会话 5 条、单条 4096 字符、满了由调用方转排队（不丢） |
+| 注入 | `AgentLoop` 每轮顶部、`model.next` 之前 drain → 追加进 transcript（带 `[用户实时补充]` 前缀） |
+| 生效 | `steer_applied`（由循环发，带 turn 与 steerId） |
+| 收尾 | 本轮结束/被停止 → 残留**转进 `TurnQueue`** + `steer_queued(reason)`；队列也满 → `steer_dropped` |
+
+**判定都在 `TurnRunner` 的会话闸内一次完成**：空闲 → 当成普通一轮（用户要的是这句被执行，
+不是一个"你没赶上"）；运行中 → 进邮箱；邮箱满 → 转排队。客户端不需要为竞态做判断。
+
+**注入点为什么是"每轮顶部"**：那是唯一"半个动作都没开始"的位置；上一批工具结果已全部进
+transcript，所以不存在 user 消息插进 `tool_use`/`tool_result` 之间把配对打坏的形态
+（solon-ai 为此专门写了守卫，我们的注入点天然满足）。首轮也不需要它的"首轮不注入"守卫 ——
+插话是本轮跑起来之后才产生的。
+
+**写不写 message 事件**（与排队相反的那条）：投递成功就写。插话发生在当下，而且进程崩了
+这句话也还在记录里。转队列后执行时**不重写**（`Item.messageWritten` 标记，随 `queue.json` 持久化）——
+这条真机当场抓到了缺陷：第一版漏了标记，同一句话在时间线上出现了两次（seq 643 / 793）。
+
+**顺带修掉一个既有缺陷**：流式期间按键根本收不到。JLine 只在 `readLine()` 期间开 raw 模式，
+而流式这一段不在里面 —— 终端是规范+回显模式，打的字被 tty 回显却进不了输入缓冲
+（所以"流式中打字排队"其实一直没生效，只是回车后那行被当成下一条消息）。
+现在流式窗口显式 `enterRawMode()`，结束 `setAttributes(prev)` 恢复。
+
+验证：`AgentLoopSteerTest` 5 例（注入位置/多条顺序/停止优先/流自洽/无补充不变）、
+`SteerMailboxTest` 6 例、`TurnFactorySteerTest` 6 例（空闲→turn、超长/空拒绝、转队列、
+队列满 dropped、不重复写）、`TuiSteerKeyTest` 2 例（只认两种 Shift+Enter 序列，方向键不能误判）。
+反向验证：去掉注入 → 2 红；丢弃残留 → 2 红；去掉 `messageWritten` 判断 → 1 红。
+
+**真机验证**：
+- HTTP：运行中投递 → `steered` + `steer_applied 于第 2 轮`，模型**确实照补充回答了**
+  （"请只用一句话" → 29 字）；空闲投递 → `mode=turn` 并作为新一轮跑完；超长 → 400。
+- TUI（tmux + `TERM=xterm-256color`）：流式中打字出现 `📥 排队输入：…`，Shift+Enter →
+  `↩ 已补充到本轮`；若这一轮已到收尾，事件流给出 `steer_queued(RUN_ENDED)` 并转入队列。
+
+**未做**：撤销待生效插话（solon-ai 有 `cancelOnRun`）；插话进压缩后的上下文（压缩本身还没做）。
+
+**上下文压缩 P0（已完成，2026-11-10）**
+
+方案见 `docs/context-compression-2026-11-10.md`。只做轮内（唯一真的会爆的一处）：
+一轮最多 12 轮 × 8 次工具 × 8000 字符 ≈ 77 万字符，而此前**只有单条上限、没有总量上限**。
+
+- `ContextCompressor`：纯函数、不调模型，三档降级（折叠工具结果 → 折组 → 丢单条组），
+  确定性（同输入同输出）
+- 注入点在每轮顶部、`model.next` 之前，**先压缩再注入插话**（用户刚补充的必须完整保留）
+- **预算 = min(配置, 窗口 × 0.6 − 输出预留 − 系统提示)**：窗口只做硬上限，
+  主线是成本/质量 —— 每轮都重发整个 transcript，预算翻六倍等于成本翻六倍
+- **模型能力声明**：`AgentModel`/`LlmClient` 加 `contextWindowTokens()`，
+  由 `LLM_FAST_CONTEXT_WINDOW` / `LLM_DEEP_CONTEXT_WINDOW` 配置（默认 0 → 按 128k 兜底）
+- 压不下来 → `StopReason.CONTEXT_OVERFLOW` + 失败态；缺了关键数字的结论比没有结论更危险
+
+真机撞出来的两处修正（都已写进方案文档 §11）：保护段起点不能取"最后一条 user 消息"
+（它在 transcript 前部，会把可压缩部分全罩住 → 压缩永不生效）；预算偏小时保护段自己会
+超预算 → 允许**折叠**保护段里的工具结果（折不是丢）。
+
+验证：`ContextCompressorTest` 8 例、`AgentLoopContextTest` 5 例；反向验证"折组"→ 2 红。
+真机：预算压到 3000，第 4 轮 3914 → 2323 字符、折叠 2 条工具结果，本轮照常出结论。
+
+**上下文压缩 P1：跨轮摘要（已完成，2026-11-10）**
+
+方案 §4/§12。把"超预算就从旧到新丢"换成"**先摘要，摘不了才丢**"，并照 cindy / solon
+的实践对齐三处：
+
+- **滚动合并**：新摘要以旧摘要为输入（摘要链不能断）
+- **滞后带**：新增要丢的内容 < 6000 字符就这轮先原样发（略超预算），不为几百字再调一次模型
+   —— solon 的 `messageTriggerFactor` 注释就是为"临界点反复抖动"写的
+- **失败绝不丢旧摘要**：保留 + `degraded:true` + 退回丢旧
+
+提示词按我们的场景重写（`ContextDigest`）：数字/日期/标的代码逐字照抄、用户原始需求
+原样摘录、结论与风险必须留、≤400 字。solon 保的是"文件路径、函数名"—— 场景不同不能照搬。
+
+`context_digest {coversUpTo, text, degraded, droppedChars}` 落进会话流，重启后仍有效。
+生成走**快档模型**（摘要是压缩不是推理），失败返回 null 由上层降级。
+
+验证：`ContextDigestTest` 7 例（提示词四条要求 / 合并旧摘要 / 空与"无显著进度"算失败 /
+超长按句截断 / 事件登记）、`ConversationDigestTest` 6 例（摘要代替丢 / 滚动 / 失败保留旧摘要 /
+异常降级 / 滞后带 / 无摘要口退回丢旧）。反向验证：丢旧摘要 + 去掉滞后带 → 2 红。
+
+**真机**：预置 24 条消息（12655 字符，开头埋"600519 / 1444.99 / 30%"），历史预算 4000。
+首次请求即触发摘要（`coversUpTo=15`、丢弃 6700 字符 → 209 字摘要），摘要里数字一个没丢，
+回答仍是"成本价 1444.99 元、标的 600519、仓位 30%"。
+
+**上下文压缩离线评测（已完成，2026-11-10）**
+
+`ContextRecallEvalTest`：12 条语料（按真实会话形状构造，事实由我们指定、可复现不含隐私），
+断言"压缩之后关键数字还在"。Tier A（P0，确定性）进 `verify`；Tier B（P1 摘要）要模型，手动开。
+
+**基线：Tier A 15/15，Tier B（真模型）6/6**（2026-11-10 当天从 9/12 修到全绿）。
+
+三个缺口同一根因：**丢内容时没把里面的事实抄下来**。新增 `KeyFacts`（按形状抽日期/代码/
+百分比/小数/大整数），三处调用：折叠时抽中段要点、折组那行带要点、第 3 档改成
+"换成 `[已压缩第 N 条起；要点：…]` 一行"而不是整段消失。
+
+修的过程中撞两个坑：①第 3 档原地替换 → 抽取结果不变 → **循环退不出去**（跑满 400 秒被杀），
+加了已压缩标记判定 + `guard = size+1` 硬保险（这循环在请求路径上，卡死一次就是一次会话挂起）；
+② `30%` 抽不到，原正则只认带小数的百分比。
+
+反向验证：把折叠改成首尾也丢 → 通过 12/15、"新增失败 5"报红。
+Tier B 只测事实在 user/assistant 正文里的用例（工具结果不进历史，是设计）。
+
+**局限**：本机只有一条真实会话（35 条消息 / 1125 字符），凑不出真实长会话集；
+语料是合成的，等真实数据积累起来替换 fixture 即可，评测代码不用改。
+
+**心跳分两层：工具时限 + 进展看门狗（已完成，2026-11-10）**
+
+问题：心跳只能回答"进程还活着"。一个卡在工具里的轮次照样有心跳，界面上永远转圈，
+服务端日志一切正常 —— 这是最难排查的一类故障。参照 cindy 的规则：
+**传输层心跳不得当作进展**，`text`/`thinking` 只有含实质文字才算。
+
+| 项 | 落点 |
+|---|---|
+| 工具调用时限 | `ToolPolicy`（`agent.tool.timeout-ms`，默认 120s）。虚线程 + `Future.get`，超时**按工具失败回灌**给模型（带"缩小范围/换更轻的工具"），不上抛 |
+| 进展心跳 | `SessionEventType.isProgressSignal(type,data)`：离散事实算；`model_delta` 只在**含非空白正文**时算；旁支事件不算。规则的唯一落点是 `SessionStore.append`（所有事件都经过它） |
+| 零事件看门狗 | 心跳线程每 15s 顺带检查 `idleMs`，超过 `agent.turn.stall-ms`（默认 300s）推一条 `turn_stalled`（每段卡住只推一次，恢复后重新武装） |
+| 对外可见 | `GET /api/sessions` 加 `idleMs` / `stalled`（与看门狗**同一个配置键**）；TUI 打印 `⚠ 已经 N 秒没有任何进展` |
+
+**真机验证**：上游故意慢 45 秒，看门狗阈值压到 5 秒 →
+`turn_stalled idleSeconds=14`（第一次心跳检查时触发），列表 `stalled: true`、`idleMs: 20012`。
+工具时限压到 1ms → 5 次工具 4 次超时，**28 秒这一轮就结束了**，模型自己得出结论
+"取数环境整体无响应，不是单个接口的问题 —— 我不会凭印象给你编一个价格"。
+
+**真机抓到一个单测抓不到的缺陷**：给 `ListSessions` 加 `@Symbol` 参数时我多写了一个 `@Inject`，
+容器启动直接失败（`Cannot combine service injection and @Symbol`）。单测是直接 `new` 的，
+永远不会走 DI；只有真机启动才暴露。**这类改动必须启动一次服务**。
+
+验证：`ToolTimeoutTest` 5 例、`SessionProgressTest` 5 例、`TurnStallWatchdogTest` 4 例。
+反向验证：去掉工具时限 → 测试跑满 30 秒才红（复现线上"工具卡住 = 整轮挂住"）；
+把进展规则放宽成"任何事件都算" → 3 红。
+
+**HITL 挂起过期（同批，2026-11-10）**
+
+cindy 的规则是"阻塞等待也不能暂停看门狗"。我们的 `AWAITING_USER` 是**轮次终态**（循环已结束），
+所以看门狗不适用；缺的是"待确认放太久"的提示：
+
+- `SessionStore.awaitingSinceMs`：从**最后一条 `turn_state`** 推出"从什么时候开始在等"，
+  不需要额外字段 —— 事件流本身就是唯一事实
+- 新一轮开始时，若上一轮是 AWAITING_USER 且已等超过 `agent.turn.approval-ttl-ms`
+  （默认 10 分钟）→ 推 `approval_expired {ageMs, ageSeconds, hint}`
+- `GET /api/sessions` 加 `awaitingMs`（等待时长），界面可据此把卡片标旧
+- **不自动取消**：用户可能真的在忙，等了十分钟不代表他不要了
+
+为什么在"新一轮开始"这一刻提示而不是单起定时器：这是我们唯一自然的交互点；
+扫全库还要枚举账户，成本远大于收益。
+
+真机验证（TTL 压到 3 秒）：`add_to_watchlist` + `hitl:true` → 停在 `AWAITING_USER`，
+列表 `awaitingMs=790`；5 秒后发新消息 → `approval_expired ageSeconds=5`，
+hint 是"价格/数据可能已经变化 —— 需要就重新发起"。
+
+**未做**：cindy 在看门狗触发后会**自动续跑**（只发 CONTINUE、绝不重放原 prompt）。
+我们不跟 —— 我们的工具带副作用（存报告、建定时任务），自动续一轮等于再执行一次。
+所以只标记 + 提示用户（`/stop` 或重发），由人决定。
+
+**下一步候选（按价值）**
+1. ~~会话跨轮记忆~~ ✅ 已完成（见下）；上下文压缩仍待做
+2. ~~事件契约分组 + 规整器~~ ✅ 已完成（见下）
+3. ~~两段式事件出口（HostSink/RunSink + "finished 恰好一次"）~~ ✅ 已完成（见下）
+4. ~~断线重放缺口检测~~ ✅ 已完成：保留策略只删 `model_delta`，语义事件不删 ⇒ 不存在缺口
+5. ~~启动恢复~~ ✅ 已完成：`RUNNING→INTERRUPTED` 派生 + 队列跨重启持久化（见下）
+6. ~~输入 busy 策略：QUEUE / REJECT / STEER~~ ✅ 全落地（STEER 见"运行中插话"段）
+
+**待办（明确的 TODO，不是候选）**
+
+- [ ] **用真实会话替换上下文压缩评测的合成语料**（2026-11-10 记）
+  - 现状：`jujin-agent-harness/src/test/resources/eval/context-recall/` 里 15 条语料
+    是**按真实形状构造的**，因为本机只有一条真实会话（35 条消息 / 1125 字符）。
+  - 触发条件：真实会话积累到 **十几条**（每条 ≥ 8 轮、≥ 5000 字符正文）时。
+  - 做法：把 `~/.jujin-agent/accounts/<id>/sessions/<sid>/events.jsonl` 里的 `message`
+    事件导出成 fixture 的 `messages`，事实从原文里人工标 2–4 个（数字/代码/日期）。
+    **评测代码不用改**，只换 JSON；`fixturesArePresent` 里的条数断言要同步。
+  - 验收：Tier A 15+/15+、Tier B 真模型跑通并把通过数写进 `digestBaseline()`。
+  - 注意：真实语料含持仓/成本价，**入库前脱敏**（换代码、改数字），或只放本地不提交。
+
+**启动守卫：在测试里把应用启一次（2026-11-10）**
+
+一天之内两次「`mvn verify` 全绿、一启动就崩」：给 `ListSessions` 加 `@Symbol` 参数时多写了
+`@Inject`（`Cannot combine service injection and @Symbol`）；改完没重新打包在跑旧包。
+两次都瞒过了单测 —— 因为单测是直接 `new` 的，**永远不走 DI，也不走启动钩子**。
+
+新增 `ContainerWiringTest`：真启一次应用（`FreewayApp.create(...).start()`），然后
+
+- 取关键 bean（`TurnRunner` / `TurnFactory` / `DigestSupport` / `TurnQueue`）—— DI 错误在这里抛；
+- 发一个 HTTP 请求到 `/api/sessions` 断言 200 —— 证明**真的在服务**，不是"注册了但起不来"。
+
+做到离线且快的四个开关：`freeway.data.warmup.skip=true`（冻结数据，跳过一切采集）、
+临时探测的空闲端口、surefire 的 `JJ_HOME/JJ_DATA` 指向 `target/`、`shutdownHook(false)` + 测试里 close。
+耗时约 8 秒。
+
+**反向验证**：把那个 `@Inject @Symbol` 重新埋回去 → 守卫立刻红，报的就是
+`Cannot combine service injection and @Symbol`。
+
+顺带修了 `ApprovalExpiryTest` 的竞态：它用 `submitInteractive`（异步）却不等后台收尾，
+`@TempDir` 在那一轮还在写盘时被删 → JUnit 报 `failed to close extension context`。
+改用同步的 `runInteractive`（这些用例只验事件，不需要异步）—— 这个问题只在全量跑时出现，
+单跑测试运气好就过了。
+
+**结论**：改了 DI / 模块装配 / 启动钩子，`mvn verify` 通过**不算验证过**，要跑
+`ContainerWiringTest`（现在它在 `verify` 里）。
+
+### 两处坑各自的守卫
+
+| 坑 | 守卫 | 能抓到吗 |
+|---|---|---|
+| `@Symbol` 混用 `@Inject` | ①启动守卫（容器直接拒起）②`noParameterMixesInjectAndSymbol` 静态扫源码，报**文件:行号** | ✅ 两条都反向验证过 |
+| jar 没重新打包 | **启动守卫**：`BuildFreshness.enforce()` 在 `AgentApp.main` **第 -1 步**执行 —— jar 比源码旧就拒绝启动（`-Djj.jar.freshness=warn|off` 可降级）。只在"jar 位于源码树里"时检查，部署产物不受影响 | ✅ 真机验证：touch 一个源文件后跑 jar → 直接起不来并点名是哪个文件；加 `warn` 能起但打 WARNING |
+
+**为什么 jar 新鲜度必须放在启动时**：verify 的顺序是 `test → package`，测试跑在打包**之前**
+——在测试里比"jar 比源码旧"永远成立，正常开发会被它自己判红；跳过它又正好漏掉危险场景。
+真正能判断的时刻是"准备跑这个 jar"的那一刻，也就是启动时。检查本身在
+`ContainerWiringTest` 里有三条测试（陈旧拦截 / 新鲜放行 / 部署产物不检查）。
+
+**统一入口**：`ContainerWiringTest.noStaticAssemblyProblems` 一次扫完两类问题并打一张表
+（`@Inject/@Symbol 混用: N 处`、`jar 新鲜度: …`）。严重性不同所以处理不同：
+DI 混用**直接失败**（容器必崩）；jar 陈旧**只告警**（verify 的 `test → package` 顺序决定了
+在测试里判红会拦住每一次正常开发），真正的闸门在启动时。
+
+静态检查第一版用 `contains("@Symbol")`，**漏掉了全限定写法**
+（`@com.jujin.freeway.ioc.annotation.Symbol`）—— 而坑恰恰埋在全限定那一次。
+改成正则 `@(\w+\.)*Symbol\b` 才抓到。凡是"扫源码的守卫"，都要按最坏写法验证一遍。
+
+**TUI 渲染 Markdown（已完成，2026-11-10）**
+
+在此之前 `model_delta` 拿到什么就打印什么：`##`、`**`、`|` 原样漏出来。Web UI 还没有，
+而 TUI 是最主要的交互面，这个不能凑合。
+
+**为什么按整行渲染，不逐 token**：流式增量会切在语法中间（`**毛利` 要等后面的 `**` 才知道
+该加粗），表格列宽还要看整块。按行渲染天然避开这两件事，代价是正文"逐行出现"而不是逐字蹦 ——
+可接受，`⚙ tool` / `思考中…` 已经在提供"它在动"的信号。
+
+`MarkdownRenderer`（cli 模块，**不引第三方**）：标题 / 列表（有序保留编号）/ 引用 / 围栏代码 /
+表格 / 粗体 / 行内代码 / 链接。宽度一律用 JLine 的 `WCWidth.wcwidth` 算**显示宽度**，
+不是 `String.length()` —— 中文占两列，用字符数算表格必歪。`NO_COLOR` / `TERM=dumb` /
+非 TTY 时输出纯文本（不留转义序列，输出进文件不能是脏的）。
+
+真机抓出两处缺陷（都已补测试）：
+1. **列表续行重复编号** —— 一条长要点折成三行，每行都顶 "1. "，读起来像三个并列条目；
+   改成续行只缩进。
+2. **折行没扣前缀宽度** —— 整行超出 3 列，终端自己硬折，把"资金"劈成"资"+"金"。
+
+验证：`MarkdownRendererTest` 15 例，含"分三次喂 vs 一次喂输出相同"、"未闭合围栏不吞后文"、
+"中文宽度下表格列对齐（比较**显示列号**而不是 char index）"、"整行不超终端宽度"。
+真机（tmux + `TERM=xterm-256color`）：表格列对齐、代码块保留缩进且 `**` 不被当加粗、
+引用显示为 `│`、列表续行缩进正确。
+
+**PM 档案：身份 + 判断史（最小版，2026-11-10）**
+
+背景：用户提出"把 PM 伙伴化"。对照 cindy 的伙伴设计（Profile/SOUL + canonical 时间线 +
+可压缩上下文，且"压缩/重建/换模型都不改身份"）后判断：**只借聚合，不借交互主体**。
+
+理由：PM 需要的是**可校准**，不是**可信人格**——人格连续会让模型为了不打脸而坚持错判；
+而 cindy 伙伴的群聊/自主轮/IM 绑定对投顾是危险的默认值。同理也**不**做 subagent 化：
+PM 自己调工具会重复取数、时延翻倍、不可复现，还会打掉 `CompletenessGate`
+"PM 拿到全部声明输入"这个前提。
+
+素材本来就在，只是散装：`InvestStyleProfile`（javadoc 写着 "the agent's soul"）、
+`DiagnosisMemory`、`decision_ledger`。缺的是"这位 PM 说过什么、后来怎样"的**视角**。
+
+- `DecisionHistoryPort`（新端口）：决策账本的**读**侧。与 `AttributionPort` 分开 ——
+  后者明确只暴露写（"分析师路径没有读账本的需要"），现在需要读的是另一个消费者
+- `PmProfile`（assess）：风格档案 + 时间线 + 统计。四个风格天然是四个 PM，各一条时间线
+- `GET /api/pm/{style}`：档案（label/patron/coreBelief/风险/口吻）+ 判断史 + 统计 + **口径说明**
+
+**口径写死在 PmProfile 里**（这是"准不准"的数字，散到展示端各算各的就完了）：
+未回填的不进胜率（诊断当天不可能知道未来收益，把 null 当 0 会把近期判断算成零收益）；
+胜率按方向算（看跌要跌了才算对；HOLD 无可证伪方向不计入）；方向样本 <10 条不给百分比
+（3 次全对就是 100%，比没有更有害）。口径说明随 JSON 一起返回。
+
+**真机看"像不像履历"**：往临时账户库塞 12 条真实形状的决策（9 条已回填），
+`GET /api/pm/value` 输出：档案「价值逆向 / 查理·芒格·李录·段永平」+ 判断史按日期倒序
+（`2026-11-03 600519 BUY 仓位25% 置信0.79 T+5 +2.84%`）+ 人话总结
+"12 次判断，已回填 9 次；方向样本只有 7 条（低于 10 条不给胜率——几次全对不等于能打）"。
+**读起来确实像履历**：能看到"它一贯买什么、买了之后怎样、什么时候改主意"。
+
+验证：`PmProfileTest` 7 例（口径）、`PmRoutesTest` 4 例（契约：未回填必须 null、
+样本不足不给胜率、口径随数据返回、未知风格退回默认）。反向验证：把未回填当 0 算 → 1 红。
+启动守卫顺便抓到一次真实错误：`PmProfile` 没绑定时容器起不来（`MissingBindingException`）。
+
+**未做**：让 PM 成为可对话主体、自主取数、多 PM 协作；`byMonth` 分组已写但接口未用（留给 UI）。
+
+### PM 置信度自动校准（2026-11-10）
+
+PM 每轮报的 confidence 是**自评**：0.8 那些判断实际只对五成，这个数就一直虚高着，
+而下游（仓位、界面"高置信"标签）都在当真用。现在用**回填收益**纠正它。
+
+`ConfidenceCalibrator`：按原始置信度分桶（0.5–0.6 / … / 0.9–1.0），算每桶方向命中率，
+校准值 = `w × 桶内命中率 + (1−w) × 原始值`（`w = 桶样本数/5`）。
+
+**为什么不是整体减一个偏移**：整体平移不改变排序，按阈值筛出的子集一模一样 ——
+等于什么都没校准。分桶才能纠正"越自信越离谱"这种非单调偏差。
+
+三条安全阀：全局样本 <10 条不校准（拿 3 条数据校准比不校准更危险）；桶内样本少就向原值收缩
+（1 条命中率不是 0% 就是 100%）；HOLD 不参与（没有可证伪方向）。账本里的 `confidence`
+**原值不动** —— 那是"当时说了什么"的事实，校准只是读取时的视图。
+
+**样本内 vs 样本外**（这次最重要的方法论）：把每桶映射成它自己的命中率、再用这个分去筛同一批
+数据，好结果是**算出来的**。所以接口同时给两个数：
+
+| | 意思 |
+|---|---|
+| `calibrationEffect` | 样本内（同批拟合又评估）—— **几乎必然好看，只作对照** |
+| `calibrationOutOfSample` | 前 60% 校准、后 40% 验证 —— **这才是证据** |
+
+真机（塞 24 条"越自信越离谱"：0.9 档 12 条只对 2 条，0.65 档 12 条对 10 条）：
+
+```
+可靠性表   0.6–0.7  12 条 → 命中 83%
+           0.9–1.0  12 条 → 命中 17%
+样本内     按原始分筛出 12 条（胜率 17%）→ 按校准分 12 条（胜率 83%）
+样本外     前 14 条校准、后 10 条验证：原始分选出 0 条（无样本）→ 校准分 10 条（胜率 80%）
+置信度     0.63 → 0.83，0.68 → 0.83，0.66 → 0.83（这一档被上调，因为历史命中率高）
+```
+
+顺带修掉一个**自己埋的误导**：样本外"选出 0 条"时原本打印"胜率 0%"——
+"什么都没选"被读成"选出来的全错"。改成 `null` + "无样本"。
+
+验证：`ConfidenceCalibratorTest` 8 例（样本不足不校准 / 过度自信下调 / 校准不足上调 /
+稀疏桶收缩 / HOLD 排除 / 未回填排除 / 空选择无胜率 / 效果按子集比），`PmProfileTest` 7 例。
+
+### 回测决策落库 + 历史收益回填（2026-11-10）
+
+目标：让 PM 档案有足够样本做可靠性曲线。回测本来就是历史重放，收益现成。
+
+- **`source` 列（V601 迁移）**：`diagnosis`（真实诊断，带 LLM 自评置信度）/
+  `backtest`（回测重放，策略规则，**无自评置信度**）。两者不能混 —— 拿两种不同的东西
+  拟合同一条校准曲线，得到的数字既不能解释也不能用。`PmProfile` 默认只看 `diagnosis`
+- **`BacktestLedgerWriter`**：只写有方向的成交（Enter/加仓→BUY、Exit/减仓→SELL），
+  **HOLD 不写**（没有可证伪方向）；`confidence=null`；`diagnosisId` 稳定拼法保证重跑幂等
+- **回填复用 `LedgerBackfill`**（口径完整：入场取次日收盘、按策略 horizon、超额对基准、MAE）
+
+**过程中挖出两个既有缺陷**（都不是这次新增的代码）：
+
+1. **回测引擎的 sink 从来没接上**：`BacktestJobService` 走的是 5 参 `run(...)`，
+   sink 是 `BacktestEventSink.noop()` —— 于是 `Started`/`OrderExecuted`/`Completed`
+   三类事件**从未发出过**（只有 `Progress` 走另一条回调）。`BacktestEventBridge` 实现了
+   `BacktestEventSink` 却没人把 bridge 传进去。修法：`Listener` 加三条回调，`run` 传真 sink，
+   handler 转发给 bridge。
+2. **落库不能走异步事件**：修好后事件能到了，但 `Completed` 比 `OrderExecuted` **先到**
+   （总线异步派发），回填时表里还是空的。改成在引擎回调线程里**同步写**，回填放在 `done`
+   （持久化之后）—— 数据走同步、展示走事件。
+
+**真机验证**：momentum 回测 2026-06-01~09-01（40 天观察期，后面还有 45 个交易日数据）→
+落库 **25 条**、回填 **25 条**，`ret_at_horizon`/`excess_at_horizon`/`mae` 都是真实值
+（如 `603259 BUY 2026-07-02 +28.86%`、`688017 BUY 2026-07-02 -38.64%`）。
+`GET /api/pm/momentum?source=backtest` 能按 PM 视角读出来，默认 `source=diagnosis` 里
+看不到回测行（隔离成立）。
+
+**跨年回测实测（2024-01-02 ~ 2025-09-01，momentum，5 只票）**：404 个交易日、
+落库 **60 条**、回填 **57 条**。但**校准曲线跑不出来** —— 见下。
+
+### 一个必须记住的结论：回测样本**不能**喂置信度校准
+
+跑完才发现：`ConfidenceCalibrator` 需要每条的**自评置信度**，而回测决策的 `confidence`
+是 null（策略规则没有自评，这是当初刻意的设计——把策略分数当"LLM 的自评"混进同一条曲线，
+得到的数字既不能解释也不能用）。所以接口如实返回：
+
+```
+校准: 还没有可校准的判断（未回填或全是 HOLD）  applicable=false
+可靠性表: []
+样本外: 训练段只有 34 条，不足以校准，样本外验证不成立
+```
+
+现在能算的只有**方向胜率**（不需要置信度）：57 条方向样本命中 21 条 = **36.8%**；
+BUY 38 条平均 -0.24%（12 条正收益）、SELL 19 条平均 +0.48%（9 条负收益）。
+这是**策略**的成绩，不是"置信度准不准"。
+
+**这一环已补上（2026-11-10，见下"策略分数 → 置信度"）。**
+
+**迁移的坑**：V601 是 `ALTER TABLE ADD COLUMN`，不幂等。正常升级路径没问题（迁移器按版本登记），
+但"迁移账本丢了、表还在"的坏态会撞 duplicate column —— 已在迁移文件里注明是库损坏态、
+需手工补登。`AccountSchemaMigrationTest` 也改成更faithful的模拟（只回退 V601 那条，
+而不是整张账本）。
+
+**明确不学**：Goal 六态/预算/校验器（我们是单轮问答）、多方言层（只接 OpenAI 兼容）、
+MountSource/LSP/workspace/ACP（与股票分析无关）。
+
+## 2. 剩余
+
+无必须项，也无"待做但排期"的项。
+
+- A 批 / B 批 / C1–C6 / C10 / C12 / C13 全部收口。
+- **C11 端口化：完成**（quant + assess 双向，主源码对 `storage.db` 的 import 为 0，脚本阻断）。
+- **D14 可复现性：完成一部分**，剩下的"评分缓存生产启用"需单独验收。
+- **D15 线程所有权：前半完成（作业作用域试点 + 归属声明），后半 `ExecutorRegistry` 评估后不做**
+  —— 理由见 D15 段：已无不设主的池，收益只是"名字集中"，代价是 40+ 处并发语义搬动。
+- 事件流保留（只在超阈值时删增量）：完成，见"事件流保留"段。
+
+### 站点配方界面：列表 / 编辑 / 试抓 / 保存（2026-11-10，已落地）
+
+**后端**（4 条新路由，121 → 125）：
+
+| 路由 | 作用 |
+|---|---|
+| `GET /api/sites` | 合并视图（内置 + 用户），每条带 `source` |
+| `PUT /api/sites/{id}` | 用户增改；内置条目拒绝（只读） |
+| `DELETE /api/sites/{id}` | 删用户条目；内置拒绝 |
+| `POST /api/sites/verify` | **试抓一次，不落盘**；同一条 `WebFetcher` + `ContentQuality` |
+
+**「试抓」与运行期同源**：`ContentQuality.boilerplateReason` 从 abilities 抽到 content，
+运行期的 `web_fetch` 与界面的「试抓」调的是同一个方法。这条纪律写在需求里也写进了代码——
+两套判据必然漂移，本项目在指标计算和 Schema 上都吃过这个亏。
+
+**保存的安全边界**（都是实测过的坑）：
+- 只替换 `websearch.sites` 这一节，LLM key / 端口 / 调度参数原样保留（有测试钉住）；
+- **config.json 解析失败就拒绝写**：覆盖一个读不懂的文件等于替用户删掉整份配置；
+- 内置条目只读，界面点"复制"是新建一个换 id 的用户条目。
+
+**前端**：`components/SiteRecipes.vue` 挂进 `SettingsView`——列表（带来源徽标）、
+编辑弹窗（id/名称/模板/参数）、按声明参数生成示例值输入、「试抓一次」回显
+状态码/正文长度/疑似反爬/摘要、保存与删除。
+
+**前端已验证**：用 brew 装了 node 26，`npm run build`（= `vue-tsc -b && vite build`）
+通过；`mvn -o clean verify`（**不跳过前端**）也整链通过，`copy-frontend` 把 dist 收进
+`target/classes/frontend`。1298 个测试全绿。
+
+组件写法刻意保守：**不用 `h()` 渲染函数**，列表是普通 `<table>` + scoped 样式，
+只依赖 `NButton`/`NInput`/`NModal`/`NCard` 四个模板组件。理由：`h()` + `DataTableColumns`
+的泛型在类型检查里最容易出"编译过、运行时渲染错"的问题，而这个界面的复杂度不值得冒那个险。
+
+### 待办（2026-11-10）：站点配方是**用户配置**，Web UI 要能配
+
+**定案（产品口径）**：站点配方属于**用户配置**，不是 agent 自动生成的东西。
+agent 只能"提议"，最终由用户在界面上确认并保存 —— 依据是上午那组实测：
+三个看起来合理的模板两个是废页，机器判断题面不可靠，人一眼能看出是验证码页。
+
+**Web UI 需要提供**（前端 `jujin-agent-frontend`，Vue）：
+
+| 界面元素 | 说明 |
+|---|---|
+| 列表 | 站点 id / 名称 / 模板 / 参数 / 来源（内置 / 用户 / agent 提议） |
+| 校验提示 | 模板占位 ↔ 参数声明不一致时**就地标红**（后端已抛这个错，前端别自己再算一遍） |
+| "试抓一次" | 填完点一下，走真实抓取并回显：状态码、正文长度、前 120 字、是否被判为可疑正文 |
+| 保存 / 删除 | 只改用户自己的条目；内置条目只读（可以"复制为我的"） |
+| agent 提议区 | 显示待确认的候选（含自验证结果），一键采纳或丢弃 |
+
+**后端需要的接口**（与现有 `/api/*` 风格一致）：
+
+- `GET /api/sites` —— 列出合并后的表（用户配置 > agent 提议 > 内置），带 `source` 字段
+- `PUT /api/sites/{id}` / `DELETE /api/sites/{id}` —— 用户增改删
+- `POST /api/sites/verify` —— 试抓一次，返回状态码/正文长度/摘要/是否可疑（**不落盘**）
+
+**纪律**：UI 的"试抓"必须与运行期走同一条路径（同一个 `WebFetcher` + `boilerplateReason`），
+否则会出现"UI 说没问题、实际抓不到"——两套判据必然漂移，这个项目在别处吃过亏。
+
+### 待办（观察项，2026-11-10）：PmPrompt 的"分支条件"还留在 node 层
+
+**现状**：提示词装配在 `assess.render.PmPrompt`，但它被参数化的三个量 ——
+`debateRounds` / `riskRounds` / `debateCompress` —— 是 `assess.node.PmDecider` 上的
+`@Symbol` 配置字段，由 `PmDecider` 读进来再当成实参传给 `render`。
+即：**"生成什么文本"在 render，"要不要多说两轮"在 node**。
+
+**今天没问题**：这三个量目前是静态配置（`DIAGNOSIS_DEBATE_ROUNDS` 之类），没有条件分支，
+`PmDecider` 传参一次到位。
+
+**什么时候会变成问题**：一旦提示词要**按市场状态分支**（例如极端行情换一套风险措辞、
+或按行情热度决定压缩与否），改动会落在 render，而**触发条件天然来自 node/graph**
+（那里才有上下文与当日数据）。届时 `PmPrompt` 就得回头看 `FlowContext` 自己判条件，
+或者 `PmDecider` 里长出一段"算几轮"的逻辑 —— 两边都会破坏现在的分层。
+
+**届时的做法**（现在**不要**提前抽）：
+把"要不要压缩、加几轮辩论"收敛成一个**纯函数放 `core`**，与 `DebateConvergence` 邻近
+（那本来就是"辩论要不要收敛"的判定），签名只吃可判定的输入、返回一个记录类型的决策；
+`node` 负责取上下文调用它，`render` 只吃结果。这样分支理由与文案仍然分居两侧，但**谁决定**只有一处。
+
+**不改的理由**：现在只有一个实现、没有分支，抽出来就是一个参数搬运层；
+第二个消费者（`DiagnosisFreshness.logicHash` 已经用到这两个轮数）目前也只读不判。
+
+<details>
+<summary>刻意<b>不</b>动的遗留（再来人别当漏网之鱼）</summary>
+
+- `AdjFactorStore(Path)` 构造器仍在测试/工具里用 —— 但它现在打开的就是 `quote.db`，
+  与生产同一个后端，**不是**第二套存储实现了。
+- 磁盘评分缓存**生产未启用**（没有调用 `withAppDir`），指纹只影响测试；要启用需单独验收。
+- `MarketDailyStore.encode`/`decode`（旧 chunk 载荷编解码）只剩测试在用，
+  生产读写走 `daily_universe` + `bars`；保留作历史载荷格式参考。
+</details>
+
+---
+
+## 3. 必须记住的约束
+
+1. **每项做完跑 `mvn verify` 全量**，别只跑单模块。三道护栏是这批重构唯一的兜底。
+   ⚠️ **统计测试数不要数 `*/target/surefire-reports/*.txt`** —— 报告跨次累积，
+   改包名（`quant.FactorMathTest` → `quant.factor.FactorMathTest`）或删类之后
+   旧报告赖着不走，会虚报几十个测试和偶发 error。要准数就 `mvn clean verify`，
+   或者 `git clone` 一份干净树跑（2026-11-10 就因此把 1096 误报成 1209，且混进
+   一个 11-06 的残留 `MarketDailyStoreDegradationTest`，报 3 个 error）。
+2. **审批策略**：无人值守用 `unattended`（WRITE 拒绝、绝不 ASK——没人回答会把这一轮永远挂住）；交互式靠客户端传 `hitl:true` 才收紧，不传则全放行（保住没有审批界面的 Web）。
+3. **事件顺序不对称**：`AgentLoop` 先发 `finished`，`TurnRunner` 之后才写 `turn_state`。**停止订阅要以 `turn_state` 终态（IDLE / AWAITING_USER）为准**，`finished` 只作兜底——否则会漏掉挂起信息（踩过）。
+4. `TimingGate`(75/60/45，下单门控) 与 `StrategyParams.TimingPolicy`(65/50/40，仓位槽位) 是**两个不同机制**，数值不一致不是 bug。
+5. `Sessions.main()` 是固定会话 id ⇒ 授权按会话累积、重启才清；多用户/远程部署前必须改成按请求身份。
+6. **高危区不要碰**（会作废回测基线）：因子数值/带宽/窗口、财报披露日模型、`AiguPattern` 阈值、`StrategyParams` 各数值、评分缓存版本键、成交/费用/出场顺序、策略 id 与结果文件名。
+7. **跑技术指标预计算必须用 HotSpot，不要用 OpenJ9**（2026-11-09 实测）：
+   Eclipse OpenJ9 0.63（IBM Semeru 25）的 JIT 会把 `IndicatorCalc.bollinger` 的
+   `BigDecimal` 累加算成 0 —— 第 ~5k 次调用后每只股票都抛 `ArithmeticException: divide by zero`，
+   而 `computeStock` 没有兜住，**整只股票的技术因子全部丢失，日志只有一行 WARN**。
+   A/B（同版本号 25.0.5.0.3、真实数据副本、3 个交易日）：HotSpot 15,632 行 / 0 失败；
+   OpenJ9 4,418 行 / 3,739 只失败。`-Xint` 与 HotSpot 均正常，`ma()` / `kdj()` 不受影响。
+   复现程序：`/tmp/jj-repro/Repro3.java`（需 `-cp jujin-agent-market/target/classes`，
+   且**必须调用真实编译出的类** —— 把源码抄进独立类反而不复现，是 JIT 编译上下文相关的）。
+8. **技术指标不再只在周任务里算**：`precomputeIncremental` 已补上 Step 3（tech）。
+   此前日常增量与 `POST /api/precompute/factor` 都不算 tech，导致 `tech_indicators`
+   在"重建因子库"之后长期为空，4 个技术因子按 NEUTRAL(50) 静默参与评分。
+   **2026-11-09 已在真实数据上补齐历史**：5,797,996 行 / 1172 个交易日 / 0 只失败（164 秒），
+   日期集合与 `precomputed_factors` 完全一致，每日覆盖 4387–5212 只（均值 4947）；
+   只有 2 只新股（K 线 < 20 根）当日没有技术指标，属正常。
+   ⇒ **技术因子从"中性 50"变成真实值，历史评分与回测结果都会变**，旧回测基线不可直接对比。
+
+---
+
+## 4. 小尾巴
+
+- `BacktestAbility:138` 注释仍提已删除的 `BACKTEST_SLOTS`
+- `~/.jujin-agent/config.json` 存有 API key 且曾在对话中出现 → **建议轮换**
+- Web 前端审批卡片未做（`/api/sessions/{id}/approvals` 契约与测试已就绪）
+- `/bt`（回测）尚未在 TUI 实测
+
+### 策略分数 → 回测决策的置信度（2026-11-10）
+
+走的是**不动 `Order`** 的那条路：
+
+- `SignalProvider.lastScores()`（默认空实现）：`ScoringSignalProvider` 在 `evaluate` 时
+  记下当日 `标的 → compositeFor(策略)` 的映射
+- 引擎把这批分数**跟着待成交订单走到成交日**（订单隔日开盘成交），只带本次成交的标的
+  （全市场几千条的映射进事件没有意义，还会顺 SSE 推给浏览器）
+- `BacktestEventSink.onOrderExecuted` 加 5 参重载（默认委托旧签名），`Listener` 同步加
+- `BacktestLedgerWriter`：`confidence = 分数/100` 归一化；**分数缺失写 null**（不补 0.5，
+  否则校准曲线会凭空多出一档）
+
+**第一次跑出可靠性曲线**（跨年回测 2024-01-02~2025-09-01，momentum，404 交易日）：
+
+```
+落库 73 条 → 回填 70 条，其中 57 条带置信度（0.49–0.785，均值 0.676）
+
+【可靠性表】置信区间 → 实际命中
+  0.0–0.5    1 条  命中 0   0.0%
+  0.5–0.6    3 条  命中 1  33.3%
+  0.6–0.7   39 条  命中 15 38.5%
+  0.7–0.8   14 条  命中 4  28.6%      ← 更自信反而更差
+整体方向胜率 34.3%（70 条）；BUY 46 条 / SELL 24 条
+```
+
+**结论（这才是要回答的问题）**：曲线跑出来了，它说的不是"校准有效"，而是
+**这个策略分数与后续 40 天方向几乎没有正相关**（甚至反向）。校准据此把 0.7–0.8 档从 0.785 压到
+约 0.36，于是"按校准分 ≥0.7 筛选"选出 **0 条** —— 这是**诚实的输出**，不是 bug：
+给定这段历史，没有哪一档配得上"高置信"。样本外同样（原始分筛 12 条胜率 25%，校准后 0 条）。
+
+**两个必须说明的限制**：
+1. 宇宙只有 5 只票（临时数据目录，warmup 只采了自选），样本 57 条、桶内 39/14/3/1；
+2. horizon 40 天，且这段区间动量策略本身是 -15% —— 胜率低既有分数问题也有行情问题。
+   **换全市场 + 更长区间**才能下"分数有没有预测力"的最终结论。
+
+**另外一个诚实性细节**：BUY 46 条里 38 条有分数、SELL 24 条里 19 条有分数 —— 有些
+卖出判断的标的不在当日候选池里（分数不过门控），所以没有分数。这类样本进不了校准桶，
+但**照样进方向胜率统计**（它是有方向的判断）。
+
+### 全市场跨年回测：分数没有预测力，校准拿到的是无效输入（2026-11-10）
+
+把 5 只票换成全市场真数据（`JJ_DATA=~/Projects/jujin-agent-market/data`：`bars` 1118 万根 /
+1172 个交易日 / 每日 4.4k–5.2k 只），momentum 跑 2022-01-04 ~ 2025-09-08，893 个交易日。
+
+**先修掉一个正好卡住这件事的缺陷**：`AttributionStore.recentDecisions` 把读取上限写死 500 ——
+那是按"展示一页"定的，却被校准、筛选效果、样本外验证一起用。一次全市场跨年回测落几千条，
+曲线会静默地只反映最后几百条，还随新数据整体滑动，而标签仍写着"全量校准"。
+改成端口常量 `MAX_ROWS = 20_000`（统计口径）+ `DEFAULT_ROWS = 50`（默认），
+`PmProfile.STATS_ROWS` 显式要全量；展示仍由调用方 `limit` 收敛（handler 侧封顶 500）。
+两条守卫都反向验证过（退回 500 → 单测变红：`expected: <600> but was: <500>`、
+`expected: <20000> but was: <500>`）。
+
+回测本体：**-21.15%**（基准 399006 **-11.72%**）、Sharpe -0.37、最大回撤 33.8%、94 笔成交；
+决策落库 **239 条**、回填 **200 条**，其中 **129 条带分数**。893 天里有 100 天的 5 个因子在
+`factor.db` 缺失、走了内存实时补算（结果文件记 `realtimeSupplementedStocks=489275`，
+同参重跑未必逐位一致）。
+
+**校准曲线（账本口径，产品接口同源）**
+
+```
+置信区间    样本   命中率
+0.6–0.7      5     60%
+0.7–0.8     18     78%
+0.8–0.9     91     45%
+0.9–1.0     15     40%     ← 最自信的一档最差
+样本内  原始分筛 124 条 49% → 校准分筛 18 条 78%（闭环自证，等于算出来的）
+样本外  原始 36 条 53% → 校准 16 条 50%；换一种切法 43%→47%；阈值抬到 0.75 反而更差
+```
+
+→ **没有可复现的增益**，方向还随切法翻转。
+
+**榜内口径（985 个 Top10 样本 / 100 个选股日，前瞻 40 日，不依赖成交）**
+
+| 对照 | 结果 |
+|---|---|
+| 扣当日可投资域中位 | -2.85pp，跑赢中位 34.6% |
+| 对 399006 | 指数 +1.12% vs 榜内 -3.76%，差 **-4.87pp**（t=-6.13） |
+| 非重叠子样本（20 个时点） | -6.44pp（t=-4.61） |
+
+按年：2022 **-4.0pp** / 2023 **-3.7pp** / 2024 **-5.5pp** / 2025 **+3.9pp**（样本 185）。
+分数三分位：低 -2.19 / 中 -4.81 / 高 -1.52 —— **非单调**，高分组不更好。
+逐日"当日最高分 vs 最低分"：100 天里高分赢 45 天。
+
+**结论**：`综合分/100` 当置信度这个映射**没有证据支持**，2022–2024 还是反向的，2025 又翻正
+—— 它随市场环境变号。校准器本身没坏（分桶、向桶内命中率收缩、样本不足不校准、样本外、
+nullable 语义都按设计工作），坏的是**输入**；而跨期符号翻转会让统一拟合互相抵消，
+产出"50% 上下的假平衡"——样本外 53%→50% 就是这个机制。
+
+**决定（2026-11-10，用户）：`confidence` 先留着不写 null。** 理由是"现在不行不代表学习迭代后不行"
+—— 分数会随因子/权重演进，留着重跑就有对照基线；把列清空反而让"后来变好了"这件事无法回看。
+代价照旧写在上面：下游不能把 `source=backtest` 的置信度当概率用，校准曲线也只能当"这段历史的实况"。
+要真正判定分数的截面排序能力，得把每日**全截面分数**落盘（现在只落 Top10 日志），
+做同日分组检验 —— 那是数据管道改动，不是策略改动。
+
+**顺带发现**：`POST /api/backtest/run` 解析了 `topN` 却从没传进 `Request` —— 死参数。
+**已修，见本文件末尾「目录布局定稿 + 两个"传了不生效"的参数」**。另：`StoragePaths.resolveApp()` 当时是"env → 固定安装路径"，并非"从 jar 位置推导"，
+裸启动的 app 根恒为 `~/Applications/jujin-agent`。**已按"拷到哪就在哪运行"改掉，见本文件末尾**。
+
+### 目录布局定稿 + 两个"传了不生效"的参数（2026-11-10）
+
+**三个根，按"丢了会不会疼"切分**
+
+| 根 | 位置 | 环境变量 | 可丢？ |
+|---|---|---|---|
+| 私有根 | `~/.jujin-agent` | `JJ_HOME` | 否（配置/账户库/会话/产物） |
+| 程序根 | **jar 所在目录**（`<app>/versions/<ver>/x.jar` 时取其两级上） | 无（不可配） | 是（换一份即可） |
+| 公开数据根 | 默认 `$APP/data` | `JJ_DATA` | 是（重采） |
+
+**私有根名固定 `~/.jujin-agent`**：不随版本改名——改名会让"备份哪棵树"变成一道追忆题，
+而照旧文档 `mv` 过的机器会拿到空私有根、账户库却留在旧名字下。所以撤掉改名方案，
+只剩一道防呆：`~/.jujin8` 存在而规范名不存在 → 拒绝启动并打印 `mv` 命令（程序不替人搬家）。
+
+**私有根不下沉一层**（讨论过 `~/.jujin-agent/data`）：备份=`拷一棵树`已经是最简形态；
+`config.json` 在最顶层一眼能找到；下沉只换来"配置与数据分居"，而两者本来就都不可丢。
+迁移成本则是把账户库路径、文档、测试全改一遍 —— 换不来实际收益。
+
+**公开数据根的规则（默认自包含，显式指定优先）**
+
+1. `JJ_DATA` 显式设置 → 用它（与 `config.json` vs 环境变量同一条原则：人明确说了就听人的）
+2. 没设 → `$APP/data` **已初始化**就用它（装好即用的自包含形态）
+3. 也没有 → 在 `$APP/data` 上初始化
+
+**"已初始化"必须有标准**：含 `.jujin-data-root` marker 或至少一个公开库文件。
+只有目录、没有内容的**空壳不算数**——否则它会让"数据根存在吗"永久为真，把 JJ_DATA 挡在门外
+（这是真实踩过的坑，反过来也正是 `ensureRoots()` 当初把 env 摆在最前面的原因；现在从根上修掉）。
+
+三条新诊断（都非致命，但要说出来）：`DATA_ROOT_EMPTY_SHELL`（空壳按未初始化处理）、
+`DATA_ROOT_IGNORED`（两处都有数据时，程序根里那份没被用）、`DATA_ROOT_MISSING`（JJ_DATA 指向不存在的路径）。
+
+**程序根没有写死的位置，也没有配置项**（2026-11-10 撤掉默认路径与 `JJ_APP`）：
+**拷到哪运行，哪里就是程序根**。`<dir>/jujin-agent.jar` → 程序根 `<dir>`；
+`<app>/versions/<ver>/jujin-agent.jar` → 程序根 `<app>`（公开数据必须跨版本存活）；
+不是从 jar 跑（IDE/测试）→ 回退到当前工作目录。**没有 `JJ_APP`**：程序根不该由人配置
+（配错=数据落错地方），要固定公开数据位置就用 `JJ_DATA`；测试里正是这么做的。
+
+之所以撤掉：那个路径没人装过，却每次启动都被建出来变成一个空壳，
+还让"数据根是否已存在"永远为真 —— 自包含的前提是"搬到哪都一样能跑"，没有理由替用户规定一个家。
+
+**`ensureRoots()` 不再无条件建三个根**：私有根总建；数据根按**选定路径**建；
+程序根只在数据根落在它下面时才建（自包含形态下它本来就是 jar 所在目录，早就存在）。此前 mac 上那个默认程序根每启动一次就被重建一次，
+哪怕数据全在 `JJ_DATA` 指的外面、这个目录从没被读过。
+
+**`topN` 从死参数变成真参数**：`POST /api/backtest/run?topN=N` 以前解析完就丢掉，
+传与不传跑出来一模一样。现在它落成 `TradeParams.withHoldingCap(N)` —— **最多持有 N 只**，
+只改 `holdCount`（原来的 `TradeParams.topN`「选股池宽度」全仓零消费方，已删除）。并由
+`ScoringSignalProvider` 把**同一份** `TradeParams` 同时交给策略实例、组合构建与仓位上限
+（此前策略构造时烘一份、组合层另取一份 defaults，覆盖只对一半生效）。
+HTTP 参数名沿用历史的 `topN`，内部一律叫 `maxHoldings`：同一个词指三样东西（请求参数 /
+选股池 / 批量评分返回前 N 名）时，读代码必乱。非法或 ≤0 直接 400（解析失败也 400，不再被
+`intParam` 静默当成"没传"）；缺省 = 用策略默认。
+注意它只是上限：真正持有几只还受择时 `targetCount` 约束（趋势差时自己降到 3/1/0），
+所以传大于默认值的 N 不会让策略多拿票 —— 现在生效值会写进回测日志。
+
+**顺带澄清**：agent 里"给我今天 value 选股评分 top10"走的是**批量评分**
+（`GET /api/batch/scores?topN=10` → `BatchScoringService.queryScores`），那条路一直是通的；
+死掉的是**回测**接口上那个同名参数 —— 同名不同路，这才是让人以为"topN 明明能用"的原因。
+
+验证：`StrategyParamsHoldCapTest` 4 例（反射逐字段比对：只有 topN/holdCount 变，
+其余 38 个字段必须原样；cap≤0 原样返回；每个注册策略都能用覆盖参数构造）、
+`BacktestJobServiceTest` 新增 2 例（topN≤0 → 400；topN 真的带进 Request）、
+`DataRootProbeTest` 新增 4 例（空壳不算数据根 / 空壳就地初始化 / 两处都有数据要告警 /
+无 marker 但有库文件算已初始化）、`StoragePathsEnsureRootsTest` 2 例。
+两条关键守卫都反向验证过（目录存在即可 → 空壳测试变红；去掉 holdCount 赋值 → 上限测试变红）。
+
+### 本轮改动的审计与打磨（2026-11-10）
+
+改完不要急着收工：对整轮改动做了一次独立审计（布局/存储、topN/账本两条线各跑一遍只读审查），
+结果是**命名问题一半、真缺陷一半**。
+
+**修掉的真缺陷**
+
+| 位置 | 问题 | 后果 |
+|---|---|---|
+| `LayoutMigration` 第 4 段 | 把诊断数据搬去 `<私有根>/cache`、`<私有根>/diagnosis`，而读侧是 `store/diagnosis/*` | 搬完等于从应用视野里消失，数据还在但没人看 |
+| `StoragePaths.data()` | 只认 `<程序根>/data`，`JJ_DATA` 只有启动引导的探查器读 | 测试/工具/子命令静默写回源码树 |
+| `DataRootProbe.initialize` | 见 marker 存在就返回，坏 marker 永不修复 | `readLayoutVersion` 永远是 0，"版本过高拒绝启动"失效 |
+| `AnalysisBacktestRunHandlers` | `intParam` 解析失败回退默认值 | `?topN=abc`/`?topN=-5` 静默当成"没传"，服务层 400 不可达 |
+| `BacktestJobService.submit` | 组合层另取一份 `defaultsFor(...).trade()` | 参数覆盖只对一半生效，将来给 cap 加仓位字段会静默失效 |
+| `TradeParams.withHoldingCap` 的 javadoc | 声称"选股池同步收窄才说得通" | `TradeParams.topN` 全仓零消费方，那句是错的（同一处还补了"动量去弱留强门槛读 holdCount/2"这个副作用） |
+
+**命名统一**（一次改到位，避免同一个词指两样东西）
+
+- `StoragePaths.root()` → **`home()`**；`app()/data()` 保持不变。三个根＝`home / app / data`
+  （代码里留 `app` 这个词：`program` 在英文里更像"进程"，不像一棵目录树的根）
+- `@Inject("appDir")` → **`"homeDir"`**（56 个文件）：`appDir` 指私有根、`app()` 指程序根，
+  同一个 `app` 指两个根才是真正的歧义 —— 改掉 `appDir` 之后 `app()` 就不再有歧义，
+  于是 `app` 一词保留（一度改成 `program`，又按这个理由改回来）
+- `Problem.Kind.APP_DATA_*` → `DATA_ROOT_*`；`DATA_ROOT_IN_BUILD_DIR` → `APP_ROOT_IN_BUILD_DIR`
+  （它检查的从来是程序根，不是数据根）
+- `Request.topN` → `Request.maxHoldings`（HTTP 参数名保留 `topN`）：
+  `topN` 在仓库里指三样东西（请求参数 / 选股池 / 批量评分返回前 N 名），内部一律用新名字
+- 测试类 `StoragePathsAppRootTest` → `StoragePathsProgramRootTest`；`StrategyParamsHoldCapTest`
+  → `StrategyParamsHoldingCapTest`（并把反射守卫从"只测 momentum"扩到四个预设 ——
+  只测一个预设时，"Builder 默认值恰好等于该预设值"的字段漏拷也能通过）
+
+**其它清理**：`TradeParams.topN`（零消费方的存档字段）、`DataSource.APP_DATA_INIT`（"待初始化"是状态不是来源，状态已由 `DATA_ROOT_EMPTY_SHELL` 表达）、`freshCopy()`（无生产调用）、`LayoutMigration` 恒为 0 的 `skipped` 字段与假日志、无用的 `fallbackAccount` 参数、
+字典序粘在一起的日志标签；`StoragePaths` 的死方法 `resolve(Path,String)`/`layout()`、死常量
+`STORE_ACCOUNTS`、指向旧路径 `store/accounts` 的注释；`Request.of`、handler 里 5 个未用 import；
+`PmHandlers` 每请求多读一遍全量历史（`Dossier` 直接带出 `stats`）；`PmHandlers.limit` 的
+`?limit=abc` 从 500 改成回退默认（原来抛 `NumberFormatException` → 500）；触顶 2 万行时记一条告警。
+
+**文档**：`STORAGE.md` 整篇按三根/五库重写（原来停在 `v0.0.20` 的 kline 文件树时代）；
+`AGENTS.md` 模块表从"五个"更正为八个；体量口径统一为一次实测值（私有根 14M / 公开根 18G /
+factor.db 17.5G）。
+
+### 结构审计：口径、单一实现与职责边界（2026-11-10 第二轮）
+
+第二轮审计只看**结构合理性与一致性**（三份独立只读审查：布局/存储、回测参数链路、PM 统计）。
+修掉的问题里，有一半根本不是命名问题，而是**同一条链路上有两个真相**。
+
+**会算错数的（已修）**
+
+| 问题 | 后果 |
+|---|---|
+| 置信度口径混用：诊断写 0–100、回测写过 0–1，而校准/阈值全按 0–1 | 校准桶**永远为空**却报 `applicable=true`，verdict 还说"N 条样本已用于校准"——看着像"这段历史没有偏差" |
+| 方向判定三份实现，都不认 `OVERWEIGHT`/`UNDERWEIGHT` | 真实决策五值里的两个（加重/减轻仓）被当成"无方向"，**排除在所有胜率与校准之外**；而它们认的 `加仓/买入` 库里根本不会出现 |
+| `market/stock_info.jsonl` 写私有根、两处从公开根读 | 可重建缓存被写到一个地方、从另一个地方读，读方基本读不到 |
+| 迁移把旧库 `market.db`/`fundamentals.db` 搬进公开根 | 五库布局下没有消费者，`DataRootProbe.isInitialized` 也不认 → 迁完等于把垃圾挪个地方（测试还把旧名字钉成了期望） |
+| 根解析两份实现（`StoragePaths` 静态初值 vs `DataRootProbe`） | 探针展开 `~`、认 `-D`、拦 `.jujin8`，静态块只读裸 env —— `-DJJ_HOME=/x` 时日志路径与注入路径分属两个根 |
+| `recentDecisions` 把逐行映射包在 `try` 里 | 一行 `backfilled_at` 解析失败就让整页**静默变短**，与这个类自己"统计不能被静默截断"的原则直接冲突 |
+| 触顶判定 `out.size() >= cap` | 库里正好 2 万条时会误报"被截断"；改成 `LIMIT cap+1` 探针 |
+| `recordDecision(..., source)` 的 SQL 没有 `source` 列 | 参数被静默丢弃，全靠列默认值"碰巧正确" |
+| `ScheduledTasks` 膨胀检查查 `store/fundamentals.db`、`store/market.db` | 这两个文件在新布局里不存在 → 检查永远不触发；改为查 `PUBLIC_DBS` |
+| `StorageWiring` 建旧根符号链接失败就静默换 `homeDir` | 同一次启动里两个私有根并存（`StoragePaths.home()` 的二十多处直接调用仍指向新根） |
+
+**结构收敛（已做）**
+
+- **PM 档案只读一次**：`dossier` 原来读两遍（一次 limit、一次全量），而 `summary` 用的是**展示窗口**那份 —— 同一个响应两个窗口、一个标签。现在读一次全量，`timeline` 取前 `limit` 条
+- `effect`/`outOfSample` 从 `PmProfile` 迁进 `ConfidenceCalibrator`：它们与 `hit`/`direction` 同源，分开放必然长出第二份"方向命中"判断（第一轮已经长出过一次）
+- 删掉 `historyFor`、`byMonth`、3 参 `dossier`（均无生产调用方；`historyFor` 还是"再读一遍两万行"的入口）
+- `source` 加白名单校验：写错一个词以前会得到"这个 PM 没有历史"的空档案 200，现在是 400 并回显合法值
+- 展示上限常量（500）从 `data/port` 搬回 web 层：端口不该知道"一页"是什么
+- **回测参数只有一个装配点**：`ScoringSignalProvider` 构造即接收 `TradeParams`（策略实例与组合构建用同一份），删掉 `withTradeParams` 与靠 `equals` 短路维持的双路径；工厂只留一个 `create`
+- `Request` 的 8 参兼容构造器 → 具名工厂 `Request.basic(...)`（`null,null,null,Map.of()` 那种靠数位置的调用没人看得懂）
+- "价值策略"的身份改由 `TimingPolicy.mode() == CONTRARIAN` 判断，不再按策略 id 认字符串
+- 命名：`minHolding/maxHolding` → **`minHoldingDays/maxHoldingDays`**（和 `holdCount` 只差三个字母，一个论天一个论只，是全链路最容易读错的一对）
+
+**刻意没做（附理由，避免下次重新论证）**
+
+- `StoragePaths` 按职责切三刀（StorageRoots / PublicLibraries / AccountPaths）：要动 `AgentApp` 启动序列，且与"根解析统一"耦合，单独做只会多出第四个根概念 —— 等下次动启动流程时一起做
+- `LayoutMigration` 拆成 mover / 迁移清单 / 骨架三块、两套 marker 与版本号统一（`.jujin-data-root` 的 `layout=1` vs `.layout-v2` 的 `3-roots`）：本轮只修了会**算错**的部分（旧库搬迁、骨架目录）
+- 4 个艾古家族插件收敛到抽象基类（约省 40 行重复）、`createStrategy(trade, timing)` 收成 `createStrategy(StrategyParams)`、`Request` 拆 `Timing`/`Overrides` 两簇：都是纯结构收益，留作下一轮
+
+### 全仓清理与模块划分评估（2026-11-10 第三轮）
+
+第三轮把范围放到整个仓库（8 模块 / 726 个 java 文件），做三件事：清冗余、收敛结构、
+评估模块划分。以下按"结论 → 依据 → 刻意不做"组织。
+
+#### 一、清掉的冗余
+
+| 类别 | 内容 | 证据 |
+|---|---|---|
+| 死方法簇 | `TencentFqKLineClient.fetchFactors` + 嵌套 `FactorPoint`、`ValuationScoreUtil.ttmEpsFromCacheLines`/`priceRank52w`、`MarketDailyStore.getAllChunks`/`ChunkEntity`、`AdjFactorStore.derivePoints` | 全仓 0 调用；活路径分别是 `AdjFactorBuilder`、`ttmEpsFromEpsRows`、`getAllChunkMatrices`、`buildFromDividends` |
+| 不可达分支 | `FuyaoClient.fetchIndustry` 恒 `return null`（上游 2026-07 起 404），两个调用方 `if (ind != null)` 恒假 | 删方法 + record + `formatIndustry` + 两处死分支 |
+| 死字段 | `SectorCache.parseCache` + `FileCache` | 读写 0 次；紧邻的注释已写"不再有文件解析缓存"——注释与代码直接矛盾 |
+| 死常量 | `StoragePaths` 9 个（`MARKET_NEWS/FUNDFLOW/MARGIN/VALUATION/ANNOUNCEMENTS/CONSENSUS`、`OUTPUTS_BACKTEST_LATEST/LOG`、`OUTPUTS_RECOMMENDATIONS`） | JSONL→SQLite 迁移后的遗物，0 引用 |
+| 死类 | `ConfigBootstrap`（46 行 + 测试 80 行） | 主源码 0 调用（三处引用全是注释）；配置解析的单点本来就是 `EnvCascade` |
+| 重复实现 | `clamp(v)→[0,100]` 6 份（5 份逐字相同）→ 统一 `FactorMath.clamp`；"区间交易日计数" 8 份 → `TradingCalendar.tradingDaysBetween`；`ScheduleManager` 自带整套 cron 解析（与 `CronDelay` 哨兵值都不同）→ 委托 | 同包同算法各写一份，改一处必漏另一处 |
+
+#### 二、修掉的行为缺陷（不只是整洁）
+
+| 位置 | 问题 | 后果 |
+|---|---|---|
+| `MaintenanceHandlers` 的 ledger-import | 写死 `diagnosis/memory` 字面量 | `LayoutMigration` 把它搬去 `store/diagnosis/memory` 后，端点**恒扫 0 个文件**却返回 200 |
+| `TurnFactory.recorder()` | 自己 new 一个**不带 hub** 的 recorder | 经它写入的 steer/排队消息只落盘、推不给 SSE —— 前端要等重连才看得到 |
+| `harness` → `assess` | `model instanceof assess.runtime.LlmAgentModel` 才能开流式增量 | 外壳层认识领域实现；换模型实现（测试替身/第二供应商）增量静默失效。已把 `withDelta` 提升为 `AgentModel` 端口默认方法，依赖降为 test |
+| `abilities` 命名空间 | `com.jujin.agent.support.portfolio.PortfolioService` 逃逸在模块命名空间外 | 该 package-info 写的"support > 5 个就拆模块"判据实际已到 12 个，因为分居两包**没有任何统计能同时数到** → 已并入 `abilities.portfolio` |
+
+#### 三、新增护栏（比拆模块便宜，且是拆之前的必要条件）
+
+现有三道脚本守的都是"已知退场"和"已发生的越界"，没有一条守**边界朝向**：
+
+- `check-packages.sh`：`storage.port/model/spi` 不得依赖 `db/adapter/web`（契约面只许依赖契约面）
+- `check-packages.sh`：**端口化债务棘轮** —— `abilities` 8 个文件、`app` 12 个文件直连 `storage.db`
+  （分层前是 9 / 13），这条纪律以前只对 quant/assess 生效（上两层比中间层还松）。
+  一次改完要动 20 个文件，所以用 `scripts/port-debt.txt` 做基线：**新增即红，存量只减不增**
+- `check-retired.sh`：`harness` 主源码不得出现 `com.jujin.agent.assess.`（连全限定名一起抓，
+  import 审查对它无效）；`com.jujin.agent.support.*` 为退役命名空间
+
+#### 四、模块划分评估
+
+判据（前三条决定"该不该拆"，后三条决定"拆了有没有意义"）：
+①规模 >20k 行或 >150 文件；②一个模块里"改它的理由" ≥4 且互不相关；③根包占比 >40% 先做包内重排；
+④层次不可合并性；⑤新模块若只有 1 个消费者则不拆；⑥边界必须能被脚本断言。
+
+| 模块 | 规模 | 判定 | 理由 |
+|---|---|---|---|
+| data | 27.7k/206 | **拆 1 个**（`storage`：`data/db` + 路径/探针/格式，约 9.5k/41） | 五类变更原因混在一个 artifact；唯一独占 sqlite/h2 依赖；包名不变 → 0 处源码改动，只改 pom。**本轮未做**（要动 5 个 pom + 测试目录） |
+| assess | 12.2k/85 | 保留 + 根包重排 | 46 文件/7.4k 行（61%）平铺根包，接口/存储/渲染同层 |
+| abilities | 4.9k/25 | 保留（命名空间已统一） | 2.4k/12 文件、只有 1 个消费者，拆模块无收益 |
+| app | 9.0k/63 | 保留 | 它不是"装配"，是**传输层 + 组合根**（51% handler、13% scheduler）。拆 web 模块 = 把 app 复制一份 |
+| runtime / harness | 2.9k / 2.2k | **不合并** | `data` 依赖 runtime 但绝不能看见 TurnRunner/SessionHub，合并会把最底层与最外壳焊死；此轮补了 runtime 的 package-info 把边界写死、修了 pom 描述 |
+| quant / cli | 14.7k / 1.9k | 不动 | 根包已清空、包级 DAG 有脚本守；cli 零内部依赖 |
+
+**明确不建议的动法**：`data/adapter` 独立（2026-08 才合并回来，1664 行/21 文件/零外部消费者）、
+`port` 独立（Maven 无法强制"只准用端口"）、`app` 拆 web 模块、为改名而改 artifactId。
+
+**留给下一轮**（附理由，避免重新论证）：`storage` 拆分、`AttributionStore`（823 行/4 张表）
+按职责拆四个 store、`ScoringSignalProvider` 与 `BatchScoreEngine` 两份 `buildScore`/`mean`/`cheapness`
+（逐字节相同）合并 + `StockScore.fromJson` 收掉两个解析器、`StoragePaths` 七关注点分家、
+`assess` 根包 46 文件分包、`data/web`（网页抓取/文档/报表）迁出 data 模块。
+
+### 模块划分落地（2026-11-10）：拆出 storage
+
+按第三轮评估执行第一项。**拆分前先破了环**，否则新模块只会把结重新打一遍。
+
+#### 一、先解环：把采集编排搬出 `storage.db`
+
+`storage.db` 原来向外依赖 10+ 个网络/采集类（`DataCollector` → `TencentFqKLineClient`/`DataFeed`、
+`DataBackfillService` → 各 Collector/Client…），而 `data` 根包的服务又要用 `storage.db` 的 store ——
+**双向依赖**，按文件数切一刀会得到一个互指的两模块。
+
+- 5 个"采集编排/缓存"类搬出 `storage.db` → `com.jujin.agent.market.collect`：
+  `DataCollector`、`DataBackfillService`、`ValuationCache`、`MarginCache`、`SectorCollector`
+- `DataReadinessChecker`（读库做覆盖度体检）搬去 `com.jujin.agent.market.health`
+- `EastMoneyDividendClient.DividendRecord` 提到 `storage.model`（存储层要用，但不能依赖客户端）
+- `AccountContext`、`cron` 包随之下沉到存储层
+
+之后 `storage.db` 只剩对**可下沉类型**的依赖（`StoragePaths`/`Market`/`KLineBar`/`TradingCalendar`/…），
+环消失了。
+
+#### 二、新模块 `jujin-agent-storage`
+
+装：`storage.db`（29 文件）、`storage.port`、`storage.model`、`data.cron`，以及根包的存储基础设施
+（`StoragePaths`/`StorageLayout`/`DataRootProbe`/`RootResolution`/`EnvCascade`/`StoreFormat`/
+`AtomicFile`/`DataUtils`/`DataReadException`/`AccountContext`）与基础值类型
+（`Market`/`Exchange`/`Board`/`KLineBar`/`DatedLine`/`StockIdentity`/`StockInfo`/`TradingCalendar`）。
+
+**包名一个没改** —— 所以是 0 处源码改包，只有 pom 与测试目录在动。
+
+代价与取舍（写在 pom 注释里）：`com.jujin.agent.data` 这个**根包**被两个模块共用（拆包）。
+Java 类路径下没问题（最终 shade 成一个 jar），但代价是"按包名判断模块归属"的脚本会失效 ——
+所以 `storage → data` 这条边界交给 **Maven 自己**（若依赖上去就是模块环，构建直接失败），
+其余方向仍由 `check-retired.sh` 的 `layers()` 断言。
+
+#### 三、护栏同步
+
+- `check-packages.sh` ⑤（契约面反向依赖）的路径改到 `jujin-agent-storage/...`
+- `check-retired.sh` 新增：`storage` 不得依赖 runtime/quant/assess/abilities/harness/app
+
+#### 四、assess 根包重排（已完成）
+
+根包原来平铺 46 文件 / 7.4k 行（模块的 61%），接口、存储、渲染、LLM 传输全在一层。现分为：
+
+| 子包 | 内容 |
+|---|---|
+| `assess.store` | `DiagnosisStore`、`DiagnosisMemory`、`MemoryFileIO`、`NodeDetailCache`、`AnalystCache` |
+| `assess.llm` | `LlmClient`（端口）、`LlmClientDefault`（实现） |
+| `assess.render` | `ReportGenerator`、`DiagnosisPrompts` |
+| `assess.contract` | `PipelineContract`（并入已有的 16 个输入/输出 record） |
+
+**三条纪律**（上一轮两次回退的原因，这次逐条绕开）：
+
+1. **测试与类一起 `git mv`**：`DiagnosisStoreTest`、`ReportGeneratorTest`、`LlmStreamParserTest`
+   跟着落到新包，同包访问保留，不必为了测试而放宽封装；
+2. **用 javac 的 `找不到符号 / 符号: 类 X / 位置: 类 a.b.C` 三元组驱动补 import**，每轮重编译，
+   200 → 62 → 44 → 0；不要用 grep 猜"谁引用了谁"（会同时改多和改漏）；
+3. **旧 FQN 与嵌套类型单独一步处理**：`import ...assess.DiagnosisMemory;` 这类行要整串替换，
+   `LlmClientDefault.FastLlmClient` 这类嵌套形式要保证外层类可解析。
+
+**可见性**：`DiagnosisPrompts` 的 4 个 prompt 构建方法、`DiagnosisMemory` 的
+`importanceFrom`/`expiresAtFor`/`countable` 改为 `public` —— 它们分别被根包 8 个类与统计测试使用，
+跨包后必须放开；这是有意为之，不是泄漏（javadoc 已注明用途）。
+
+**顺带修掉的依赖方向**：`LlmStreamParser`（纯增量拼接，只依赖 `AgentTurn`/`ToolCallAccumulator`）
+从 assess 下沉到 **runtime**。harness 主源码要用它解析流式增量，此前表现为 harness → assess 的
+编译依赖（把它降成 test scope 后主源码就编译不过）—— 现在依赖方向回到 `runtime ← harness`。
+
+#### 五、app 分层文档
+
+`jujin-agent-app` 加了 `package-info.java`：把 `web`（传输）/ `app`（装配）/ `analysis`（跨域接线）/
+`scheduler`（能力端口的定时实现）四件事分别回答什么问题、各自不该放什么写清楚，并说明
+"web 不拆模块""scheduler 不上移"的理由 —— 组合根本来就该看见所有模块。
+
+### 包级依赖体检（2026-11-10 收尾）
+
+三项模块划分落地后，对**全部 64 个包 / 256 条跨包依赖**做了一次环检测（含通配 import）。
+
+**先说结论：没有模块级环**（Maven 本身也不允许）。包级环分两类：
+
+- **父子环**（`data` ↔ `storage.db`、`assess` ↔ `assess.store` 等 19 对）：根包与子包互引。
+  这是"根包里还留着 DAG 引擎与分析器基类"的正常形态，不构成设计问题 ——
+  `quant` 当年把根包清空后才消除同类现象，`assess`/`data` 的根包仍是工作区。
+- **同层环**（真正要清的）：初次扫出 3 个，本轮清掉 2 个：
+
+| 环 | 成因 | 处理 |
+|---|---|---|
+| `harness.agent` ↔ `harness.loop` | `harness.agent` 只有 `AgentTurn` 一个类，而它被 `TurnFactory` 用、又用 `TurnRunner`（单向拆不干净） | 合并：`AgentTurn` + 其两个测试并入 `harness.loop`，`harness.agent` 包消失 |
+| `data.adapter` ↔ `data.collect` | `MarginAdapter` 要写 `MarginCache`（collect），而 `DataBackfillService`（collect）要用 `DbKLineAdapter`（adapter） | `MarginAdapter` 并入 `data.collect`（它本就是"采集并落缓存"的一类） |
+| `assess.assess` ↔ `assess.contract` | `contract.PmInput` 里装着提示词装配（调用 `assumption`/`catalyst` 提取器） | **已修**：装配搬到 `assess.render.PmPrompt`，`PmInput` 退回纯数据视图 |
+
+**结论：同层包环 0 个。** 父子环（根包 ↔ 子包）保留，那是"根包里还有引擎/基类"的正常形态，
+`quant` 清空根包后才消失同类现象，`assess`/`data` 的根包仍是工作区。
+
+**PmPrompt 这一刀的要点**：`PmInput` 原本是"core:pm 能读哪些 KEY"的数据契约，却顺手做了提示词装配
+（拼行情、财务、记忆、辩论摘要、假设/催化），于是一半逻辑属于 contract、一半属于 render。
+搬出去之后 `render → contract`、`render → assess.assess`、`assess.assess → contract` 全部单向；
+装配规则一行没改（分段计量、记忆去重、顺序都原样），只是换了家。
+
+> 体检脚本口径：扫描 `src/main` 的 `package` 与 `import com.jujin.agent.*`（含 `.*` 通配），
+> 以"同层（非父子）互引"判定环。父子环不计入 —— 那会把每个有子包的项目都判红。
+
+### data 根包分层（2026-11-10）
+
+`data` 根包原来平铺 65 个类，与 8 个子包互相引用（父子环）。现在把每个根类都归了层，
+根包清空，`data` 内部互引对归零：
+
+| 子包 | 装什么 |
+|---|---|
+| `data.client` | 数据源客户端与 HTTP 底座（腾讯/东财/新浪/百度/巨潮/财联社/同花顺…、`HttpExecutor`、限流、ticker 归一） |
+| `data.derive` | 从原始数据算出来的东西（复权因子链、成交额补齐、板块派生/加速度、Infoway 富化） |
+| `data.service` | 门面服务（`QuoteService`、`SectorRSService`、`FundamentalsRefreshService`、`DataFeed`） |
+| `data.gateway` | 行情网关（`MarketDataGateway` 端口 + 实现） |
+| `data.index` | 股票索引与富化（`StockInfoIndex`、`StockInfoEnricher`）—— 从 gateway 分出来，消掉 `adapter ↔ gateway` 的环 |
+| `data.account` | `AccountStore`、`WatchlistStore`、`AlertService` |
+| `data.event` | `MetricEvent`、`NotifyEvent`、`DiagnosticContext` |
+| `data.wiring` | 各 Wiring 与 `DataModule` |
+| `data.collect` | 采集编排（此前已建）：`ConsensusCollector`/`MarginCollector`/`ValuationCollector` 等并入 |
+
+依赖方向因此变成单向：`client → (storage)`、`index → client`、`adapter → index/client/gateway(端口)`、
+`derive → client/index`、`service → 全部下层`、`wiring → 全部`。
+
+**方法**：`git mv` + 包声明 + 全仓 FQ 替换 + **javac 报错驱动的 import 补全**（同前）。
+测试随类迁移（17 个），跨包后必需的包私有成员（如 `FundamentalsClient.parseLicp`、
+`EastMoneyKLineAmountClient.secid`）改为 `public` —— 它们是测试用的可观测面。
+
+### app.web 底座下沉（2026-11-10）
+
+`app.web ↔ app.web.handler` 的父子环来自"基础设施放在父包、使用者放在子包"：
+handler 要 `ApiSupport`（响应/参数解析）、`ApiException`（错误映射）、`SseBroadcaster`（推送），
+而父包的 `HttpModule` 又要 import 全部 handler 来注册路由。
+
+处理：这三个类下沉到 **`web.support`**（`web/support/` 此前只有 `AnalysisSerialization`），
+`web` 只留 `HttpModule`（唯一路由注册点）、`LlmGate`/`LlmGateFilter`、`AnalysisLimits`。
+依赖随之变成 `handler → support`、`HttpModule → handler + support`，单向。
+顺带删掉空掉的 `web/event` 包。
+
+> 判据：**"谁被 28 个 handler 都需要"** 的东西属于底座包；"注册所有人"的那个类只能在上层。
+
+### assess 根包分层（2026-11-10）
+
+assess 根包原有 35 个类平铺，与 7 个子包互相引用（父子环）。现在根包清空，分四层：
+
+| 层 | 包 | 内容 |
+|---|---|---|
+| L0 | `assess.core` | 词汇与纯类型：`KEY`、`DiagnosisResult/Event/Freshness`、`DagNode`/`NodeOutput`、`InvestStyleProfile`、`PromptRules`、`TokenCounter`、`MarketLabels`、`MemoryCaliber`、`SearchRouter`、`DebateConvergence`、`AnalystRegistry`、`AnalystRole`、`NodeLabels`、`DiagnosisPort`、`AiguFactorSnapshot`、`AiguQuantFactorSource`、`ClientDisconnectedException` |
+| L1 | `assess.node` | 管线节点与写作器：`PlanMaker`/`TradePlanner`/`PmDecider`/`ReflectionEngine`/`DataAssembler`/`ResultAssembler`/`LlmNodeRunner`/`DiagnosisInterceptor` |
+| L1 | `assess.engine` | 诊断引擎门面：`DiagnosisEngine`/`DiagnosisPort`(见上)/`DiagnosisReplayService` |
+| L2 | `assess.graph` | DAG 执行：`AnalyseGraph`/`GraphSetup`/`TaskGraphDriver`/`CompletenessGate`/`QualityGuard`/`NodeAttributionInterceptor` |
+
+依赖只能向下：`graph → node/engine → core`，`contract/render/llm/store/debate` 各自只依赖 core。
+
+**过程中推翻了自己的一个结论**：上一轮我用"类名在同一文件里出现"做环检测，得出
+"35 个根类里有 18 个是强连通块、必须抽接口才能拆"。把**注释与字符串字面量剔除**后重算，
+真实依赖图是**无环**的 —— 那些"互引"大半是 `{@link X}` 与错误文案里的类名。这个教训写进
+体检口径：**判环只认 import（或剔除注释后的代码引用），不认文本匹配**。
+
+真正需要动手的是三处，都不是接口抽取：
+
+1. `KEY` 里有一行 `import ...render.DiagnosisPrompts`，只为注释里提到它 —— 删掉即可；
+2. `AnalystRole`（新的 `core` 类）：`AnalystRegistry`（角色清单）与 `InvestStyleProfile`（各风格
+   角色权重表）都要引用 7 个角色名，而这些名字原本定义在 {@code assess.assess} 的实现类里。
+   把常量提到 core，实现类的 `ROLE`/`LABEL` 变成别名 —— 调用点零改动；
+3. `NodeLabels`（新的 `core` 类）：`resolveLabel`/`resolveProgress` 两个纯函数既被图执行侧
+   （`DiagnosisInterceptor` 打点）用、又被存储侧（`NodeDetailCache` 落盘）用，放哪一侧都会
+   让另一侧反向依赖。抽到 core 后两边都只是向下依赖。
+
+**结论：全仓包级互引对 0。** 父子环也随之消失（data / assess / app 三个根包都已清空）。
+
+### 这条结论现在是断言，不是一次性体检
+
+手工体检会随时间松掉，所以新增 `scripts/check-cycles.sh` 并绑进 `verify`：
+
+- **只认 `import`**，不认文本匹配（上一节的教训）；注释、字符串里的类名不当依赖；
+- **父子关系不计**（`x` 与 `x.y` 互引是层内拆分不到位，不是环）——判定口径与上表一致；
+- 输出的是**互相 import 的那一对**（A ↔ B），不是 SCC 全量，便于直接定位；
+- 反向验证过：临时造两个类互引，脚本以 exit 1 失败并打印
+  `assess.core <-> quant.factor`，删掉后恢复绿。
+
+顺带：`check-packages.sh` 的端口化债务棘轮从 22 行收到 20 行
+（`DataRefreshService`、`ScheduledTasks` 在分层后不再直连 `storage.db`）。
+
+### 改名：`analyst` → `assess`（模块 + 根包，2026-11-10）
+
+**问题不是"名字不好听"，是语义撞车**：模块根包叫 `analyst`，里面装着 13 个角色类也得叫
+`analyst` —— 于是 `Analyst`（一个角色）只能住在 `analyst.analyst`，而 `AnalystRegistry`
+（角色清单）住在根包。同一个词既要指"这个系统"，又要指"系统里的一个角色"。
+
+**改法**：系统叫 `assess`（评估诊断），角色仍叫 `analyst`。
+
+| 改前 | 改后 |
+|---|---|
+| `jujin-agent-analyst` / `com.jujin.agent.analyst.*` | `jujin-agent-assess` / `com.jujin.agent.assess.*` |
+| `com.jujin.agent.analyst.analyst.AnalystNews` | `com.jujin.agent.assess.analyst.AnalystNews` |
+
+**为什么是 `assess` 而不是 `diagnosis`**：这个模块不只有诊断，还有校准与评估
+（`ConfidenceCalibrator`、`PmProfile`、`DiagnosisFreshness`——那是"回头看准不准"，不是"今天怎么判"）。
+`diagnosis` 会同时低估它、并与 `DiagnosisEngine`/`DiagnosisResult` 撞声。
+
+**为什么连模块名一起改**：九个模块一直是「模块名 = 根包名」1:1
+（`jujin-agent-market` ↔ `com.jujin.agent.data`），`check-deps.sh` 就是按这个规律
+用 `com.jujin.agent.<模块名>.` 前缀判引用的。只改包不改模块，等于给自己造一个例外。
+
+**范围**：144 个 java 文件 / 540 处引用（模块外 35 个：app 24、abilities 8、harness 3——最后一个是
+test 作用域）、5 个 pom、4 个守卫脚本、`bin/backend.sh`、5 个文档。
+
+**没有迁移风险**：全仓没有把类名/包名持久化（唯一一处 `getClass().getName()` 是异常文案），
+所以老库、老会话事件、老诊断历史都不受影响。
+
+### 决定：`Diagnosis*` 不改名（2026-11-10）
+
+改完 `assess` 之后有个自然的追问：要不要把 15 个 `Diagnosis*` 类也改成 `Assess*`
+（`DiagnosisEngine` → `AssessEngine` 等）。**结论：不改**，两条理由：
+
+1. **会变成 `assess.engine.AssessEngine`** —— 包已经叫 assess，类再叫 Assess，
+   就是把刚在包层面拆掉的同名问题原样装回去，只是升了一层。
+2. **`diagnosis` 主要长在对外契约上，不在实现里**：
+   工具名 `deep_diagnosis` / `get_diagnosis_timing`（模型可见）、SSE 事件 `diagnosis_node`、
+   磁盘目录 `store/diagnosis/{history,index,memory,analyst-cache,node-cache}`（用户已有数据）、
+   账本列值 `source='diagnosis'`、配置键 `diagnosis.*` → `DIAGNOSIS_*` 环境变量（用户 `config.json` 里写着）、
+   前端 `stores/diagnosis.ts`、资源 `graphs/stock-diagnosis.json`。
+   彻底消除这些是**产品换词**，要配磁盘迁移、配置兼容、账本旧值处理、工具名与前端同步；
+   漏任何一处都不是编译错误，而是静默失效（配置被忽略、老历史读不到、按 source 过滤少一半）。
+
+**由此定下三个词的分工**（写进 `assess/package-info.java`，防止后来人再纠结）：
+`assess` = 子系统（模块/包）、`analyst` = 角色（7 个，住 `assess.analyst`）、
+`diagnosis` = 一次诊断动作（类型/事件/存储/工具名）。
+
+**顺带修的真缺陷**：`DiagnosisStoreV2` 的 `V2` 是死版本号 —— V1 早已删除，
+类注释里还写着 "Replaces the single-file DiagnosisStore (V1)"。这违反 `STORAGE.md`
+自己定的「单数、小写、无版本号」，已改回 `DiagnosisStore`（12 个文件 / 54 处，纯内部改动；
+存储格式版本本来就由 `StoreFormat` 独立记录）。历史文档（CHANGELOG、带日期的审计报告）保持原样，
+那是当时的记录，改了等于篡改。
+
+### P0 落地：storage 命名空间独立（2026-11-10）
+
+完整评估见 `docs/architecture-evaluation-2026-11-10.md`。P0 是它列的第一步，因为它不改语义、
+不碰装配、不动数据，却能把一块 237 文件的审计盲区补上。
+
+**做了什么**
+
+| 动作 | 规模 |
+|---|---|
+| 包名 `com.jujin.agent.market.*` → `com.jujin.agent.storage.*`（`db`/`port`/`model`/`cron`/根） | storage 内 112 个文件 |
+| 模块名 `jujin-agent-market-storage` → `jujin-agent-storage`（恢复"模块名 = 根包名"） | 4 个 pom + `backend.sh` + 守卫 + 文档 |
+| 模块外按**类名**精确改写（不能整串替换：`com.jujin.agent.market.session.*` 属 data 模块，不能动） | 304 个文件 / 1044 处 |
+| 17 处 `import com.jujin.agent.market.*;` → `storage.*` | 通配 import 只能人工判断归属 |
+
+**改名当下立刻暴露的东西**（这正是这次拆分原本丢掉的价值）：
+
+1. `check-deps.sh` 把 storage 加回 `MODULES` 后**立刻红了 5 个模块** ——
+   `quant`/`assess`/`abilities`/`harness`/`app` 都在用 storage 的类，却都靠 `data` 的传递依赖。
+   已给这 5 个 pom 补显式声明（compile）。**反向验证**：摘掉 `quant` 的 storage 声明 → 立刻报红，
+   加回去 → 绿。这条断言此前对 storage 完全失明。
+2. `data` 模块的两个测试（`StableStockInfoTest`、`TencentFqKLineFactorTest`）找不到 `Market`/`KLineBar`
+   —— 它们**没有 import，靠"同包"解析**，因为拆包前两者都在 `com.jujin.agent.data`。
+   这是"跨模块同包"耦合真实存在的最直接证据：编译器替它兜着，人看不见。
+
+**守卫同步**：`check-packages.sh` 的三处 `import ...data.db.` 模式改 `storage.db.`（端口化棘轮基线
+`scripts/port-debt.txt` 的路径不变，因为它记的是 abilities/app 的文件）；`check-retired.sh` 的
+`layers jujin-agent-storage ...` 与"不能靠包名判断 storage→data"那段说明一并改写。
+
+**验证**：`mvn -o -DskipFrontend=true clean verify` BUILD SUCCESS，1271 个测试不增不减，五道守卫全绿。
+
+### P1 落地：runtime 分五层 + AgentTurn 消歧（2026-11-10）
+
+评估文档 §5 说的"32 类平铺、四簇混装"，与 `assess` 根包当初同一种病。现在按**变更理由**分五层：
+
+| 包 | 类数 | 装什么 |
+|---|---|---|
+| `runtime.core` | 10 | 值类型与最小契约：`AgentTurn`（模型的一次响应）、`AgentMessage`、`AgentModel`、`ToolSpec`、`StopReason`、`AgentEvent`、`CostTier`、`Sensitivity`、`AgentBudget`、`SteerNote` |
+| `runtime.tool` | 8 | 工具协议：`Tool`、`ToolRegistry`、`ToolPolicy`、`Ability`、`AbilityContext`、`ApprovalPolicy`、两个工具异常 |
+| `runtime.context` | 5 | 上下文压缩：`ContextPolicy`、`ContextCompressor`、`ContextDigest`、`DigestSupport`、`KeyFacts` |
+| `runtime.event` | 7 | 事件协议与流解析：`RunSink`、`EventProtocol`、`EventGroup`、`SessionEventType`、`SessionEventNormalizer`、`LlmStreamParser`、`ToolCallAccumulator` |
+| `runtime.loop` | 1 | `AgentLoop` —— 唯一同时认识上面四层的地方 |
+
+依赖方向 `loop → {tool, context, event} → core`，同层不互引（`check-cycles.sh` 断言）。
+两个决定值得记：
+
+- `ToolSpec` 放 core 不放 tool：`AgentModel`（core）要引用它——模型收到的工具描述是**值类型**，
+  放 tool 会形成 `core ↔ tool` 环；
+- `ToolCallAccumulator` 放 event 不放 tool：只有 `LlmStreamParser` 用它（增量拼帧的中间状态），
+  放 tool 会让 `event → tool`，而现在两者都只依赖 core。
+
+**消歧**：`harness.loop.AgentTurn` → **`TurnExecution`**。原来 `runtime.AgentTurn`（41 行，模型的一次响应）
+与 `harness.loop.AgentTurn`（300 行，一轮执行）同名，IDE 里只能靠 import 猜。三个测试随之改名
+（`TurnExecutionTest` / `TurnExecutionCancelTest` / `TurnExecutionFailureTest`）。
+
+**过程中踩到并修正的一处**：批量改名时 `\bAgentTurn\b` 把 `com.jujin.agent.runtime.core.AgentTurn`
+的尾段也换成了 `TurnExecution`，导致 harness 测试报"程序包 runtime.core 里没有 TurnExecution"。
+教训：**同名类重命名不能用纯词边界替换**，FQN 里的类名段也是"词"。已还原并全量验证。
+
+**验证**：`mvn -o -DskipFrontend=true clean verify` BUILD SUCCESS，1271 个测试不增不减，五道守卫全绿。
+
+### P2 落地：切出 session（2026-11-10）
+
+评估文档 §3 的第一刀：`data` 里三块与行情无关的东西中，**会话事件流**是唯一被 `harness`
+大量使用的那块（23 个文件），也是让"一轮对话骨架"依赖整个采集层的直接原因。
+
+**切出来的模块**：`jujin-agent-session` ↔ `com.jujin.agent.session`
+（`SessionStore` / `SessionRecorder` / `Sessions` + 6 个测试），依赖 `runtime + storage`。
+自己带 `SessionModule` 管绑定 —— 一个模块不能自己装配，就还不是模块。
+
+**可测的收益**（依赖矩阵实测）：
+
+| 模块 | 切之前 | 切之后 |
+|---|---|---|
+| `harness` 编译路径 | `runtime, data, storage` | `runtime, storage, session`（`data` 降到 **test** scope） |
+| `data` | `storage, runtime` | `storage`（会话迁走后再无 runtime 用途） |
+| `session` | — | `runtime, storage` |
+
+`harness` 主源码对 `data` 的 13 处引用，全是为了写会话事件；现在它连 `data` 都不用见了。
+
+**两个护栏自己抓出来的问题**（都不是我发现的）：
+
+1. `check-unused-deps` 报 `session` 声明了 junit 却没用 —— 因为测试还在 `data` 里。
+   顺着这条提示把 6 个会话测试搬过来，`data` 从此不持有它们。
+2. `check-deps` 报 `data` 声明了 `runtime` 但主/测试都不再引用 —— 会话是它唯一的 runtime 用途。
+   摘掉后 `data` 变成只依赖 `storage` 的干净叶子。
+
+**装配**：`SessionModule` 加进 `FreewayApp.create(...)`；两个手工装配的测试
+（`ModuleAssemblyShapeTest`、`DiagnosisPipelineAssemblyTest`）同步补上 —— 少了它，
+`SessionHub` 会因 `MissingBindingException` 起不来，`ContainerWiringTest` 之外没人会告诉你。
+
+**验证**：`mvn -o -DskipFrontend=true clean verify` BUILD SUCCESS，1271 个测试不增不减，五道守卫全绿。
+
+### P4 落地：切出 indicators（2026-11-10）
+
+`data.indicator` 的 4 个类（`IndicatorCalc` / `IndicatorService` / `TechnicalSummary` / `RiskMetrics`，
+937 行）是**纯计算、零 IO**，只为了 `KLineBar` 一个值类型就挂在采集模块里；
+而 `quant`（tech 因子预计算）与 `assess`（技术面摘要进提示词）为了这几个纯函数，
+把整个采集层拖进了编译路径。
+
+现在是独立叶子：`jujin-agent-indicators` ↔ `com.jujin.agent.indicators`，只依赖 `storage`。
+
+**命名用 `indicators` 而不是评估里的 `numeric`**：判据与下面 P3 的 `documents` 同一条 ——
+名字要精确等于内容。里面装的就是技术指标（MA/EMA/MACD/RSI/KDJ/BOLL + 技术面摘要 + 风险度量），
+没有别的数学；叫 `numeric` 是给出一个它并没有的承诺（将来真要放通用数值运算，再开新模块）。
+
+**诚实说明收益边界**：`quant` 与 `assess` 仍然依赖 `data`（它们要用行情服务与缓存），
+所以这一步**没有**去掉那条边。它买到的是两件别的事：
+① 指标数值的改动不再混在 18.6k 行的采集模块里；
+② 指标成为 `data` / `quant` / `assess` 三者共享的**叶子**，不再由最上层的消费者之一提供。
+
+**验证**：`mvn -o -DskipFrontend=true clean verify` BUILD SUCCESS，1271 个测试不增不减，五道守卫全绿。
+
+### P3 落地：切出 content（2026-11-10）
+
+`data.web` 的 9 个类（1,355 行）与行情无关：一半是**抓取**（`WebFetcher` 含 SSRF 防护），
+一半是**文档与报告存档**（`DocumentStore`/`InboxStore`/`ReportStore`/`DocSearchStore`）。
+现在独立成 `jujin-agent-content` ↔ `com.jujin.agent.content`，只依赖 `storage`。
+
+**命名用 `content` 而不是 `documents`**：`documents` 只承认了后一半，`WebFetcher`/`SsrfGuard`
+是抓取不是文档。`content` 一句话说得清职责——**把外部内容取进来、存起来、能搜**。
+
+包按"取"与"理"分两层（不是三层，避免过度切分）：
+
+| 包 | 内容 |
+|---|---|
+| `content.fetch` | `WebFetcher`（HTTP + 超时/大小限制）、`SsrfGuard` |
+| `content.docs` | 文档处理与存档：`DocumentExtractor`/`PdfTextExtractor`/`MarkdownHtml`/`Charsets` + 四个 store |
+
+**中途踩到并修正的一处方向错误**：`DocumentExtractor` 用 `WebFetcher.detectCharset` 解码字节，
+于是文档抽取依赖网络抓取。把字符集判定抽成 `content.docs.Charsets`（字节→文本属于文本处理），
+`WebFetcher` 反过来调它 —— 方向变成 `fetch → docs`，符合"网络依赖文本处理，而不是反过来"。
+
+**顺手清掉的跨模块漏子**：`InboxAndExtractorTest` 原来 `new AccountStore(homeDir)` 建账户
+（`data.account`）。content 不该为此依赖 data，测试改用纯路径断言。
+
+**依赖矩阵的实测变化**：
+
+| 模块 | 变化 |
+|---|---|
+| `data` | 少了 `web` 包；`jsoup` 依赖随 `MarkdownHtml` 迁走（`check-unused-deps` 抓到的） |
+| `abilities` | `→ content`（原来是 `→ data` 拿这几个实现） |
+| `harness` | `→ content(test)`（两个能力层级测试用），`data` 仍是 test |
+| `content` | 只依赖 `storage` |
+
+**端口这一步：按测量推迟，不按原计划硬做。** 评估里说"给 abilities 定义文档端口"，
+但实测要抽的话得搬/复制 6 个 record（`WebFetcher.Result`、`DocSearchStore.Hit/Result`、
+`InboxStore.Item`、`DocumentStore.SourceRef`、`ReportStore` 的返回值），而**实现只有一个**。
+这正是我们自己写下的判据——"不要在只有一处消费者时提前抽端口"。
+**触发条件写在这里**：出现第二个实现（外部搜索 provider、远程抓取服务、或需要在
+能力测试里替换成替身且构造真 store 代价过大）时，再抽两个端口：
+`WebFetchPort`（取一个 URL）与 `DocumentLibraryPort`（读/写/搜/列），**端口定义放在 abilities**
+（消费者定义接口），`content` 提供实现，`app` 注入。放在 `runtime` 是错的——那里是循环原语，
+不认识领域。
+
+**验证**：`mvn -o -DskipFrontend=true clean verify` BUILD SUCCESS，1271 个测试不增不减，五道守卫全绿。
+
+### P5 收尾：`data` → `market`（2026-11-10）
+
+切走 session（P2）、indicators（P4）、content（P3）之后，`data` 里剩下的**确实只有行情**了：
+数据源 SPI 与 20 个适配器、36 个直连客户端、采集与衍生计算、缓存与服务。
+名字仍然叫「数据域」，是最后一件名不副实的事。
+
+现在：`jujin-agent-market` ↔ `com.jujin.agent.market`（131 个文件 / 81 个模块外文件）。
+
+**改名顺手暴露了两条早已静默失效的断言**——这是本轮最值得记的收获：
+
+| 断言 | 怎么失效的 | 后果 |
+|---|---|---|
+| `check-retired.sh` 的"公开库表只许由 schema 建" | 路径还写着 `jujin-agent-data/.../db/schema`，而 schema 在拆 storage 时已搬家 → glob 匹配 0 个文件 → 循环跑 0 次 | 这条断言**静默通过**了好几天 |
+| `check-packages.sh` ⑤「契约面不得反向依赖实现面」 | 正则还写着 `com.jujin.agent.data.(db\|adapter\|web)`，storage/market 改名后一处都匹配不到 | 同上，且它连扫描范围都错了（`spi` 在 market 而不是 storage） |
+
+两条都已修正，并且**都加了"先证明自己扫到了东西"的自检**：读不到表清单、契约面目录不存在或为空，
+一律报错。**一条永不执行的断言比没有断言更危险**——它给出的是"已验证"的错觉。
+两条都做过反向验证：重新造违规 → 立刻红 → 恢复 → 绿。
+
+`market.spi` 现在也被纳入契约面检查（`DataSpec`/`SourceAdapter` 不得 import
+`market.adapter/client/collect/store` 等实现包），这是原检查漏掉的另一半。
+
+**遗留观察（不在本轮范围）**：`market.account`（`AccountStore`/`AlertService`/`WatchlistStore`）
+是**账户私有状态**，不是行情。它更适合挨着 `session`（两者都是"私有根下的账户数据"）。
+改动面 96 处引用，等有第二个理由动 `session` 时一起做。
+
+**验证**：`mvn -o -DskipFrontend=true clean verify` BUILD SUCCESS，1271 个测试不增不减，五道守卫全绿。
+
+### account 独立：私有域的"谁在用谁"定案（2026-11-10）
+
+`market.account`（`AccountStore`/`WatchlistStore`/`AlertService`）是**账户私有状态**，
+不是行情。切出去时撞上一个真问题：两个模块**互相需要** ——
+
+- account → market：`AlertService.check()` 要取最新价；
+- market → account：`DataCollector`/`SectorDerivedService` 要读自选（采哪些票）。
+
+Maven 直接拒建（reactor cyclic reference）。这不是靠"再拆一个包"能绕过的，必须定方向。
+
+**定案：account 在下，market 在上**（采集读自选是真实的先后关系），
+告警对行情的需求收成一个单方法口子 `account.QuoteLookup.latestPrice(code)`，
+实现由 `app` 的调度器用 `TencentQuoteClient` 注入（取价失败按"本次跳过"处理，
+告警是反复执行的，单次网络抖动不该让整轮失败）。
+
+**代价与收益**：多了一个接口和一处 lambda；换来的是 DAG 成立，且 account 不再认识
+`TencentQuoteClient`（行情客户端长什么样是 market 的内部细节）。
+
+### 外部搜索：provider 抽象 + 站点配方（2026-11-10）
+
+`web_search` 此前是一个**永远返回"未配置"的桩**。现在是真的：
+
+| 层 | 类 | 职责 |
+|---|---|---|
+| 统一模型 | `SearchQuery` / `SearchHit` / `SearchResult` | 上层只认这三样 |
+| provider | `SearchProvider` + `TavilySearchProvider` / `BraveSearchProvider` / `NullSearchProvider` | 各服务商方言 → 统一命中 |
+| 解析 | `Hits.fromTavily` / `Hits.fromBrave` | **不碰网络**，单测可钉死 |
+| 选择 | `WebSearch` | 按 `WEBSEARCH_PROVIDER` / `WEBSEARCH_API_KEY` 选，默认 `none` |
+| 站点配方 | `SiteSpec` + `Sites` | 站点 + 参数 → URL（`web_fetch` 的第二种姿势） |
+
+参照 cindy 的 web search 插件与 solon 的 websearch：**一个请求/响应模型 + 多个 provider**，
+换服务商是配置的事，不是改代码的事。
+
+**三条纪律**（都是这个项目栽过的）：
+
+1. **未配置 ≠ 没有结果**：`NullSearchProvider` 返回 `failed=true` + 替代路径
+   （`search_news` / `web_fetch`）。静默空会让模型得出"网上没这消息"。
+2. **解析失败也要说清**：provider 的 catch 分支一律返回 `failed` 与原因，
+   绝不返回空列表冒充"没搜到"。
+3. **没有 url 的条目直接丢**：留着会让模型去编链接。
+
+**"在搜索的基础上再实现抓取"**：`web_fetch` 现在支持 `site` + `params` 两种姿势 ——
+`{"site":"eastmoney","params":{"q":"央行降准"}}` 由 `SiteSpec` 拼出 URL 再抓。
+参数名按站点声明（`wd`/`q`/`keyword` 各不相同），**写错直接报错而不是 404** ——
+404 会被模型读成"这个站没有这条信息"。拼接后仍走 `SsrfGuard`，站点可配不等于可以打内网。
+
+新增测试 12 个：解析（含缺 url、limit 上限、时间解析失败）、provider 选择与降级、
+站点参数编码与未声明参数拒绝。
+
+### 站点配方实跑（2026-11-10，真实网络）
+
+三个内置配方用同一查询词「央行降准」各跑一次（`WebFetcher` 真发请求）：
+
+| 站点 | 结果 | 正文 | 判定 |
+|---|---|---|---|
+| `bing` | 200 / 714ms | 1,476 字，含真实结果（pbc.gov.cn 等） | ✅ 可用 |
+| `baidu` | 200 / 2,211ms | 21 字：「百度安全验证」 | ❌ 反爬页 |
+| `eastmoney` | 200 / 150ms | 491 字，全是导航壳（结果靠 JS 渲染） | ❌ 无正文 |
+
+**两个"成功"，三种失败**：这组数据把"站点配方会烂"从担心变成了事实，
+而且是最坏的那种 —— **状态码 200、看起来正常、内容毫无用处**。
+
+由此做了三处改动：
+
+1. **内置样例按实测收敛**：只留 `bing`。留一个跑不通的样例比不提供更坏，
+   它会让"配了却没用"变成默认体验。
+2. **抓取质量闸**（`WebAbility.boilerplateReason`）：正文命中反爬标记
+   （安全验证 / 人机验证 / captcha / 需要启用 JavaScript）或短于 200 字时，
+   在工具输出**前面**明确写"⚠️ 正文可疑：…"。**不拦截**——拦了模型拿不到任何东西；
+   但要让它知道这段东西不能当资料用。
+3. **内置样例的准入标准写死**：抓一次能拿到正文。这条标准同样适用于 agent 驱动（见下）。
+
+### 评估：站点配方能否由 agent 驱动（2026-11-10）
+
+**结论：可以做，但必须"自验证 + 用户确认"，不能让 agent 直接写。** 依据就是上面那组实测。
+
+| 维度 | 判断 |
+|---|---|
+| 收益 | 有限。通用场景 `web_search(site="域名")` 已经覆盖；配方只在"参数名不可猜 + 反复查"时才有额外价值 |
+| 主要风险 | **agent 会编模板**。实测里三个"看起来合理"的模板两个是废的 —— agent 凭记忆写出的只会更差 |
+| 次要风险 | 配方会过期。站点改版后失效而无人知晓，比没配更坏 |
+| 副作用 | 写用户 `config.json` 是持久化改动，需要确认 |
+
+**建议的形态（三步）**：
+
+1. **提议**：新增工具 `remember_site(siteId, title, urlTemplate, params)`，只产出候选，不落盘。
+2. **自验证（不可省）**：用同一个 `WebFetcher` + `boilerplateReason` 真跑一次，全部满足才允许保存：
+   - 状态 200 且未被判为可疑正文；
+   - 正文长度 ≥ 500 字（搜索页有结果时通常远超此值）；
+   - 正文包含查询词（或词的子串）—— 能过滤掉"能打开但没搜到"的页面。
+3. **确认与过期**：写入**独立文件** `sites.auto.json`（不污染用户手写的 `config.json`，
+   优先级 `config.json > sites.auto.json > 内置`）；条目带 `savedAt` / `lastVerifiedAt` /
+   `verifyFails`，连续 3 次验证失败自动标"待复核"并在工具输出里提示。
+
+**明确不做的**：让 agent 自由写地址簿（会变成一堆半坏配方）；用 LLM 判断"这个页面看起来对不对"
+（人看一眼就知道是验证码页，模型反而容易自我说服）。
+
+**归属定案**：站点配方是**用户配置**，入口在 Web UI（见「待办：站点配方是用户配置」）。
+agent 只产出候选，采纳与否由人决定 —— 这与上面的实测结论一致，也避免了
+"配置文件里躺着一堆没人知道来路的模板"。
+
+### 站点配方：把契约钉死 + 配置驱动（2026-11-10）
+
+**"模板 + 参数"是我们自己引入的形状** —— 查过 cindy 的 web search 插件（只有
+`query`/`provider`/`limit`，没有站点模板）与 solon 的 websearch（同样 query 驱动），
+两边都没有"漏填占位"这个问题，因为它们不让模型拼 URL。既然这个复杂度是自找的，
+契约就得自己钉：
+
+| 校验 | 时机 | 拦什么 |
+|---|---|---|
+| 声明 ↔ 占位一致 | 构造 `SiteSpec` 时 | 模板有 `{page}` 却没声明 `page` —— 调用方永远不会传它 |
+| 占位必须填满 | `resolve()` 时 | 模型漏传参数 → URL 里留下字面量 `{page}`，站点可能返回 **200 但内容错误**的页面 |
+
+第二条尤其重要：少了参数时 404 反而是好事（模型会换 URL），200 的空页会被读成
+"这个站没有这条信息"。**新校验上线当场抓到了我自己的内置样例错误**
+（eastmoney 声明了 `page` 却没有对应占位）。
+
+**没有配方 ≠ 没路走**：站点表只是"省一步"的糖。工具面因此明确成三条路，前两条与 cindy 完全一致：
+
+| 意图 | 用法 | 有没有配方 |
+|---|---|---|
+| 已知页面地址 | `web_fetch(url)` | 不需要 |
+| 只知道站点 + 关键词 | 先 `web_search(site="eastmoney.com")` 拿链接，再 `web_fetch(url)` | 不需要（`site` 是**域名**，拼成 `site:` 运算符） |
+| 常用站点的高频查询 | `web_fetch(siteId="eastmoney", params={q:...})` | 需要 |
+
+为此把两个工具的 `site` 语义拆开并改名：**`web_search.site` = 域名**（cindy 的 query 驱动），
+**`web_fetch.siteId` = 配方 id**。同名不同义是最容易被模型用错的地方——它会拿域名去查配方表。
+
+**站点表改为配置驱动**（`SiteRegistry`）：读 `~/.jujin-agent/config.json` 的
+`websearch.sites`，同 id 覆盖内置、新 id 追加；单条写坏只忽略那一条并 WARN，
+不拖垮整张表（否则改配置就成了全有或全无）。内置的三个站点降级为**起步样例**——
+站点模板是最容易过期的东西，硬编码等于把"下次改版要发版"写进设计。
+
+### 五道守卫：查什么、什么时候会误报（2026-11-10）
+
+**这张表是唯一一份**（README 只列名单并指到这里）。加"误报边界"这一列的理由很具体：
+本项目已经栽过一次——用"类名是否出现在文件里"判包级环，把 `{@link X}` 和错误文案
+一起算了进去，得出"18 个类必须抽接口"的错误结论，照着抽接口会白改一大片。
+**知道一条断言什么时候不可信，才知道什么时候该信它**；碰到红先查这一列，别改代码迁就脚本。
+
+| 守卫 | 查什么 | 什么时候会误报 / 漏报 |
+|---|---|---|
+| `check-retired.sh` | 退场符号黑名单不得复活（`ChatAgent`、`IntentClassifier`、`ChatMemory`、旧命名空间 `com.jujin.agent.support.*`…）；模块依赖方向（`storage` 不得依赖任何上层、`harness` 主源码不得出现 `assess` 全限定名、`app` 不得依赖 `cli`、`abilities`/`harness` 不得依赖 `web`）；回测编排唯一落点；公开库表只许由 `db/schema/*.sql` 建 | 判据是「行首是否为注释」：块注释续行（`*`）与单行 `/** … */` 能排除，但**代码行尾注释**和**字符串字面量里的全限定名**会被算成"还在用" → 误报；反向依赖用前缀匹配（`import com.jujin.agent.<模块>`），将来出现同前缀的别的包会被误判 |
+| `check-deps.sh` | 内部模块之间：pom 声明的 compile / test 依赖 ↔ 主源码 / 测试源码的实际引用，两个方向都查（用了没声明、声明了没用） | 靠 `jujin-agent-<名>` ↔ `com.jujin.agent.<名>` 对应；**共用包名的模块认不出**（`storage` 与 `data` 都在 `com.jujin.agent.market.*`，所以前者不进 `MODULES`，那条边界交给 Maven 的模块环）；反射/字符串取类名 → 漏报 |
+| `check-cycles.sh` | 全仓任意两个包不得互相 `import`；父子包（`a` 与 `a.b`）不计 | 只认 `import`：**直接用全限定名**（不 import）的互引漏报；嵌套类 `import a.B.C` 会被截成包 `a.B`（幽灵节点），恰好成环时误报；`import static` 不匹配 → 漏报 |
+| `check-packages.sh` | `quant` 包依赖是 DAG；`quant`/`assess` 不得直连 `storage.db`；`data` 契约面（`port`/`model`/`spi`）不得反向依赖 `db`/`adapter`/`web`；**端口化债务棘轮**（`abilities`/`app` 直连 `storage.db` 的文件清单只减不增） | 棘轮按**文件路径**比基线：文件改名或移动会同时报「新增了直连」❌ 与「债务减少」ℹ️，需同步 `scripts/port-debt.txt`；债务减少只提示、不失败 |
+| `check-unused-deps.sh` | 外部依赖：pom 里声明了、本模块 main+test 一处代码引用都没有 → 红；**没登记的外部依赖也红** | 反射 / SPI（`META-INF/services`）/ JDBC 驱动这类源码里永远没有 `import` 的库会误报 → 在 `scripts/deps-packages.txt` 标 `runtime`；只提供资源、只做注解处理的包同理。口径细节与白名单维护见下文「外部依赖：pom 里声明 ≠ 真在用」 |
+
+**共同的漏报面**：五道守卫全是静态 grep 家族，盲区是同一个——**名字到运行时才解析的东西**。
+单独成节，见下面「静态断言管不到的地方」。
+
+### 静态断言管不到的地方（2026-11-10）
+
+五道守卫都靠读源码文本。凡是**名字只在运行时才解析**的引用，它们一律看不见：
+
+| 盲区 | 具体形态 | 静态断言为什么看不见 |
+|---|---|---|
+| 反射 | `Class.forName("…")`、`getMethod("…")`、按字符串拼类名 | 名字是字符串，变个拼法就匹配不上 |
+| JDBC 驱动 | `DriverManager` 按 `jdbc:sqlite:` / `jdbc:h2:` 找 `META-INF/services/java.sql.Driver` | 源码里没有 import，删了要到连接时才炸 `No suitable driver` |
+| 容器装配 | `@Inject` 构造器解析、`@Inject List<T>` 扩展点的注册与计数 | grep 只能看到"注册点"，看不到"是否被解析成功、绑了几个" |
+| 配置引用 | `config.json` / properties / SQL 里写的类名与表名 | 名字在配置里，不在代码里 |
+
+**运行期怎么兜底**（按"发现问题要多久"排序，越靠前越该跑）：
+
+1. **`ContainerWiringTest`（在 `verify` 里）** —— 真启一次应用
+   （`FreewayApp.create(...).start()`），取 `TurnRunner` / `TurnFactory` / `DigestSupport` /
+   `TurnQueue` 等关键 bean（DI 错误在这里抛），再发一个请求到 `/api/sessions` 断言 200
+   （证明真的在服务，而不是"注册了但起不来"）。约 8 秒，离线跑。
+   **这是唯一能证明"装配真的成立"的测试** —— 单测直接 `new`，永远不走 DI。
+   已经抓到过真实问题：`PmProfile` 没绑定时容器起不来（`MissingBindingException`）、
+   `@Symbol` 与 `@Inject` 混用。
+2. **`ModuleAssemblyShapeTest`** —— 装配的**形状**断言：逐个扩展点断言数量
+   （能力、分析师、策略插件、数据源适配器、`TopicCache`、`FlowDriver` 与拦截器链）。
+   反射式注册没有 import 可查，**数数量是唯一可靠的检查**；少一个或多一个都红。
+3. **真库往返测试** —— `storage` 的测试开真 SQLite 文件：驱动丢失、schema 不一致
+   会当场失败；H2 只在迁移工具的测试里开（旧 `.mv.db` 专用）。
+4. **`DataL0Check`（结构不变量）** —— OHLC 关系、单位、日期、主键。定时任务与手工检查
+   用的是**同一份 Java 判据**，不是另写一套 SQL 脚本（两套实现必然漂移）。
+   它能证明"数据没被写坏"，**不能**证明"数值等于上游"—— 那是 L2（`BarsUpstreamCheck`）的事。
+5. **启动日志与启动守卫** —— 第一行 `[layout] home=… app=… data=…` 把三个根的实际取值打出来
+   （排查路径问题先看它）；`BuildFreshness.enforce()` 在 `AgentApp.main` 的第 -1 步执行，
+   jar 比源码旧就拒绝启动。这两条都是"配置/打包"类错误的最后一道网。
+
+**判据**：改了 **DI / 模块装配 / 启动钩子 / 驱动 / 配置键** 中的任何一样，
+`mvn verify` 绿**不算验证过** —— 必须看启动守卫跑没跑、以及真实启动一次。
+
+### 外部依赖：pom 里声明 ≠ 真在用（2026-11-10）
+
+**为此新增了一条窄口径断言**（`scripts/check-unused-deps.sh`，绑 `verify`）：pom 里声明了、
+本模块 **main+test 一处都没用到**的外部依赖报红。
+
+#### 口径（刻意收窄，宁少报不多报）
+
+| 查什么 | 不查什么 | 为什么 |
+|---|---|---|
+| 外部依赖（非 `jujin-agent-*`） | 内部模块 | 内部归 `check-deps.sh`，两边重复没意义 |
+| **main 与 test 合起来**都用不到 | 只在 main 里用不到 | 只在测试里用的库（h2 驱动、junit）是正当依赖 |
+| 剔除注释与字符串后的**代码引用** | 注释/字面量里提到的库名 | 注释不是依赖 |
+| 包前缀（全限定名也算） | 只看 `import` 行 | `data` 用的正是 `com.jujin.freeway.db.PoolConfig.defaults(...)`，只认 import 会**误杀** |
+
+反向验证过两条分支：塞未登记依赖 → 报"未登记"；塞登记了但没用的（jsoup）→ 报"声明了却不用"。
+首次运行立刻抓出两处陈年残留：`storage` 声明了 `pinyin4j` 与 `caffeine`
+（两者都是 `data` 在用），跟着上次拆模块被复制了过来 —— 已摘除。
+
+#### 白名单怎么维护（`scripts/deps-packages.txt`）
+
+格式一行一个：`<artifactId> <包前缀[,前缀]>`，或 `<artifactId> runtime`。
+
+**加一个新第三方依赖时**：
+
+1. pom 里声明（版本走根 `dependencyManagement` 就只写 groupId/artifactId）；
+2. 往表里补一行包前缀。不确定就**先跑一次脚本** —— 报"未登记"说明缺这一行，
+   报"声明了却不用"说明前缀写错了；
+3. 若这个库**源码里永远不会有 import**（SPI、JDBC 驱动、反射/服务加载器按名字找类），
+   写 `runtime`。写成包前缀一定会误报，因为它压根不进源码。
+
+**报红时的三种处置**（先判断，别急着删依赖）：
+
+| 报什么 | 含义 | 处置 |
+|---|---|---|
+| `声明了 'X'，但本模块一处都没用到` | 真残留（拆模块、换库的遗迹） | 从 pom 删；确属运行期发现就改标 `runtime` |
+| `外部依赖 'X' 未登记` | 新依赖没进表 | 补一行前缀 |
+| 代码里明明在用却红 | 用法绕过了 import（反射按字符串取类名、SPI 声明在 `META-INF/services`） | 标 `runtime`，并在 pom 该依赖上写一行注释说明为什么 |
+
+`sqlite-jdbc` / `h2` 就是 `runtime` 类的样本：驱动由 `DriverManager` 按 URL 前缀
+（`jdbc:sqlite:` / `jdbc:h2:`）加载，源码里一处 import 都没有，删了要到**运行期**
+才炸 `No suitable driver` —— 这也正是这条断言不能只数 import 的原因。
+
+**依赖残留（2026-11-10 清掉）**：`h2` 曾在根 `dependencyManagement`、`storage`、`data`
+三处声明，但三个模块的**主源码一处 `org.h2` 都没有** —— 退役后没跟着摘掉。
+根因是 `check-deps.sh` 只比"内部模块声明 ↔ 内部 import"，外部库没人管。
+清理后：只有 `jujin-agent-app` 以 **test** 作用域声明它（唯一消费者是
+`migration/H2ToSqliteMigrator` 及其测试，读旧 `.mv.db`），版本就地写在那里、不再统一管。
+**效果可测量**：shaded jar 里 `org/h2` 条目从有到 0，成品 jar **19.1 → 16.0 MB**。
+
+> 附带一条构建坑：只改 pom 依赖、不改源码时，`mvn verify` 会显示
+> `Nothing to compile - all classes are up to date`，紧接着 testCompile 按"changed dependency"
+> 全量重编却看不见同模块的 main 产物，报一片"找不到符号"。`mvn clean verify` 即恢复 ——
+> 这不是代码错了，是增量编译的状态失效。第 2 条约束里说的"要准数就 clean"同理。
+>
+> **clean 也不是百分百**：2026-11-10 有一次 `clean verify` 在 storage 的 testCompile
+> 报 `NoSuchFileException`（说刚编好的 `.class` 不存在），同一条命令重跑就绿；
+> 单模块 `-pl ... -am` 编译不复现。遇到这类先原样重跑一次再排查，别急着改代码 ——
+> 对着一个 flaky 的编译状态改源码，是最容易改坏东西的路径。
+
+**顺带修掉的两个问题**：
+
+1. `bin/backend.sh` 的模块清单早就过期了 —— 还列着已不存在的 `jujin-agent-script`，
+   又漏了上次拆出来的 `jujin-agent-storage`。这两行一执行就 `mvn -pl` 失败。
+2. `check-deps.sh` **不能**把 `storage` 放进 `MODULES`：它和 `data` 共用
+   `com.jujin.agent.market.*` 包名（拆包不拆命名空间），前缀判定会把它自己当成
+   "引用了 data 却没声明"。这条边界交给 Maven（模块环直接编译失败），脚本里已注明。

@@ -1,13 +1,20 @@
 package com.jujin.agent.web.handler;
 
-import static com.jujin.agent.web.ApiSupport.badRequest;
+import com.jujin.agent.assess.graph.GraphSetup;
 
-import com.jujin.agent.analyst.*;
-import com.jujin.agent.analyst.analyst.*;
-import com.jujin.agent.data.*;
+import com.jujin.agent.assess.llm.LlmClient;
+
+import com.jujin.agent.assess.store.DiagnosisMemory;
+
+import com.jujin.agent.assess.store.DiagnosisStore;
+
+import static com.jujin.agent.web.support.ApiSupport.badRequest;
+
+import com.jujin.agent.assess.analyst.*;
+import com.jujin.agent.storage.*;
 import com.jujin.agent.scheduler.ScheduleManager;
-import com.jujin.agent.web.ApiSupport;
-import com.jujin.agent.web.event.SseBroadcaster;
+import com.jujin.agent.web.support.ApiSupport;
+import com.jujin.agent.web.support.SseBroadcaster;
 import com.jujin.freeway.http.HttpContext;
 import com.jujin.freeway.http.route.RouteHandler;
 import com.jujin.freeway.http.sse.SseEmitter;
@@ -18,9 +25,11 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
-import static com.jujin.agent.web.ApiSupport.intParam;
-import static com.jujin.agent.web.ApiSupport.pathVar;
-import static com.jujin.agent.web.ApiSupport.queryParam;
+import static com.jujin.agent.web.support.ApiSupport.intParam;
+import static com.jujin.agent.web.support.ApiSupport.pathVar;
+import static com.jujin.agent.web.support.ApiSupport.queryParam;
+import com.jujin.agent.market.service.DataFeed;
+import com.jujin.agent.market.index.StockInfoIndex;
 
 /**
  * System-level routes — status, DAG, diagnostics metadata, SSE event stream, scheduler.
@@ -30,8 +39,8 @@ public final class SystemHandlers {
     private SystemHandlers() {}
 
     public static final class Latest implements RouteHandler {
-        private final DiagnosisStoreV2 store;
-        public Latest(@Inject DiagnosisStoreV2 store) { this.store = store; }
+        private final DiagnosisStore store;
+        public Latest(@Inject DiagnosisStore store) { this.store = store; }
         @Override public void handle(HttpContext ctx) throws Exception {
             String date = queryParam(ctx, "date");
             LocalDate d = ApiSupport.dateParam(date, LocalDate.now(), "date");
@@ -60,10 +69,10 @@ public final class SystemHandlers {
     }
 
     public static final class FullHealth implements RouteHandler {
-        private final DiagnosisStoreV2 store;
-        private final com.jujin.agent.data.db.NewsCache newsCache;
-        public FullHealth(@Inject DiagnosisStoreV2 store,
-                          @Inject com.jujin.agent.data.db.NewsCache newsCache) {
+        private final DiagnosisStore store;
+        private final com.jujin.agent.storage.db.NewsCache newsCache;
+        public FullHealth(@Inject DiagnosisStore store,
+                          @Inject com.jujin.agent.storage.db.NewsCache newsCache) {
             this.store = store; this.newsCache = newsCache;
         }
         @Override public void handle(HttpContext ctx) throws Exception {
@@ -110,8 +119,8 @@ public final class SystemHandlers {
 
     /** Health check — GET /api/analysis/health */
     public static final class Health implements RouteHandler {
-        private final com.jujin.agent.analyst.LlmClient fast;
-        public Health(@Inject("fast") com.jujin.agent.analyst.LlmClient fast) {
+        private final com.jujin.agent.assess.llm.LlmClient fast;
+        public Health(@Inject("fast") com.jujin.agent.assess.llm.LlmClient fast) {
             this.fast = fast;
         }
         @Override public void handle(HttpContext ctx) throws Exception {
@@ -232,11 +241,11 @@ public final class SystemHandlers {
      */
     public static final class SchedulesHandler implements RouteHandler {
         private final com.jujin.agent.scheduler.ScheduleService service;
-        private final com.jujin.agent.data.db.ScheduleStore store;
-        private final com.jujin.agent.data.AccountStore accounts;
+        private final com.jujin.agent.storage.db.ScheduleStore store;
+        private final com.jujin.agent.account.AccountStore accounts;
         public SchedulesHandler(@Inject com.jujin.agent.scheduler.ScheduleService service,
-                                @Inject com.jujin.agent.data.db.ScheduleStore store,
-                                @Inject com.jujin.agent.data.AccountStore accounts) {
+                                @Inject com.jujin.agent.storage.db.ScheduleStore store,
+                                @Inject com.jujin.agent.account.AccountStore accounts) {
             this.service = service; this.store = store; this.accounts = accounts;
         }
         @Override public void handle(HttpContext ctx) throws Exception {
@@ -264,7 +273,7 @@ public final class SystemHandlers {
             }
             // GET：列表
             var list = new java.util.ArrayList<Map<String, Object>>();
-            for (var s : store.list(accounts.current().accountId())) {
+            for (var s : store.list(accounts.currentId())) {
                 list.add(store.describe(s));
             }
             ctx.sendJson(200, Map.of("schedules", list));
@@ -273,15 +282,15 @@ public final class SystemHandlers {
 
     /** 运行历史 —— `GET /api/schedules/{id}/runs`。 */
     public static final class ScheduleRunsHandler implements RouteHandler {
-        private final com.jujin.agent.data.db.ScheduleStore store;
-        private final com.jujin.agent.data.AccountStore accounts;
-        public ScheduleRunsHandler(@Inject com.jujin.agent.data.db.ScheduleStore store,
-                                   @Inject com.jujin.agent.data.AccountStore accounts) {
+        private final com.jujin.agent.storage.db.ScheduleStore store;
+        private final com.jujin.agent.account.AccountStore accounts;
+        public ScheduleRunsHandler(@Inject com.jujin.agent.storage.db.ScheduleStore store,
+                                   @Inject com.jujin.agent.account.AccountStore accounts) {
             this.store = store; this.accounts = accounts;
         }
         @Override public void handle(HttpContext ctx) throws Exception {
             String id = pathVar(ctx, "id");
-            var runs = store.runs(accounts.current().accountId(), id, 20);
+            var runs = store.runs(accounts.currentId(), id, 20);
             var out = new java.util.ArrayList<Map<String, Object>>();
             for (var r : runs) {
                 var m = new LinkedHashMap<String, Object>();

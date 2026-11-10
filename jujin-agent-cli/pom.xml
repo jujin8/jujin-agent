@@ -30,6 +30,47 @@
         </dependency>
     </dependencies>
 
-    <!-- 无 <build>：本模块当前是**库**（TUI 的传输层），不含入口。
-         TUI 实现时再加自己的 mainClass 与打包（届时是 tui 而非 fa）。 -->
+    <!--
+      TUI 打包 —— 本模块同时是库和可执行入口。
+
+      为什么要 shade 而不是普通 jar：`java -jar` 只认本 jar 的 manifest，不带依赖。
+      JLine 与 freeway-commons 必须打进去，否则 `bin/*.sh` 拿到的 jar 一跑就
+      NoClassDefFoundError。产物仍是 `jujin-agent-cli-<ver>.jar`（bin 脚本按这个名字找）。
+    -->
+    <build>
+        <plugins>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-shade-plugin</artifactId>
+                <!-- 与 app 模块同版本（本地仓库已有，离线也能打） -->
+                <version>3.6.0</version>
+                <executions>
+                    <execution>
+                        <phase>package</phase>
+                        <goals><goal>shade</goal></goals>
+                        <configuration>
+                            <transformers>
+                                <transformer implementation="org.apache.maven.plugins.shade.resource.ManifestResourceTransformer">
+                                    <mainClass>com.jujin.agent.cli.TuiMain</mainClass>
+                                </transformer>
+                                <transformer implementation="org.apache.maven.plugins.shade.resource.ServicesResourceTransformer"/>
+                            </transformers>
+                            <filters>
+                                <!-- 模块信息会撞，shade 打包时的常规排除 -->
+                                <filter>
+                                    <artifact>*:*</artifact>
+                                    <excludes>
+                                        <exclude>module-info.class</exclude>
+                                        <exclude>META-INF/*.SF</exclude>
+                                        <exclude>META-INF/*.DSA</exclude>
+                                        <exclude>META-INF/*.RSA</exclude>
+                                    </excludes>
+                                </filter>
+                            </filters>
+                        </configuration>
+                    </execution>
+                </executions>
+            </plugin>
+        </plugins>
+    </build>
 </project>

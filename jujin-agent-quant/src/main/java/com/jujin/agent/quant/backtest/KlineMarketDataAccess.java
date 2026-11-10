@@ -1,41 +1,44 @@
 package com.jujin.agent.quant.backtest;
 
-import com.jujin.agent.data.Market;
-import com.jujin.agent.data.IndexCatalog;
-import com.jujin.agent.data.TradingCalendar;
-import com.jujin.agent.data.db.KlineStore;
-import com.jujin.agent.data.db.MarketDailyStore;
-import com.jujin.agent.data.db.MarketDailyStore.SnapshotRow;
-import com.jujin.agent.data.db.PrecomputedFactorStore;
-import com.jujin.agent.data.db.PrecomputedFactorStore.MarketContextRow;
+import com.jujin.agent.storage.Market;
+import com.jujin.agent.market.client.IndexCatalog;
+import com.jujin.agent.storage.TradingCalendar;
+import com.jujin.agent.storage.port.MarketContextRow;
 import com.jujin.freeway.ioc.annotation.Inject;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.time.LocalDate;
 import java.util.*;
+import com.jujin.agent.quant.contract.MarketSnapshot;
+import com.jujin.agent.quant.contract.MarketDataAccess;
+import com.jujin.agent.storage.model.KlinePeriod;
+import com.jujin.agent.storage.port.SnapshotMatrix;
+import com.jujin.agent.storage.port.KlineReadPort;
+import com.jujin.agent.storage.port.FactorStorePort;
+import com.jujin.agent.storage.port.MarketSnapshotPort;
 
 /**
  * 默认市场数据实现 — 三级数据源，按优先级读取：
  *
  * <ol>
- *   <li><b>市场快照库</b>（{@link MarketDailyStore}，store/market.mv.db）：
+ *   <li><b>市场快照库</b>（{@link MarketSnapshotPort}，store/market.mv.db）：
  *       按交易日打包的全市场快照（价格/停牌/成交/涨跌停区间），回测热路径主源，
  *       单日一个 BLOB 解码为内存 Map，不再逐日查 H2 或零散读 K 线文件；</li>
- *   <li><b>预计算库</b>（{@link PrecomputedFactorStore}，主库 fundamentals 内）：
+ *   <li><b>预计算库</b>（{@link FactorStorePort}，主库 fundamentals 内）：
  *       stock_daily_meta 历史兜底路径；</li>
- *   <li><b>K 线文件</b>（{@link KlineStore}）：两者均无数据时的最终兜底。</li>
+ *   <li><b>K 线文件</b>（{@link KlineReadPort}）：两者均无数据时的最终兜底。</li>
  * </ol>
  */
 public final class KlineMarketDataAccess implements MarketDataAccess {
 
     private static final Logger LOG = LoggerFactory.getLogger(KlineMarketDataAccess.class);
 
-    private final KlineStore klineStore;               // 最终兜底
-    private final MarketDailyStore marketStore;        // 主数据源（可为 null）
+    private final KlineReadPort klineStore;               // 最终兜底
+    private final MarketSnapshotPort marketStore;        // 主数据源（可为 null）
 
     /** 解码后的每日快照矩阵缓存: date → 并行数组矩阵（回测生命周期内存驻留）。 */
-    private final Map<LocalDate, MarketDailyStore.SnapshotMatrix> chunkCache = new java.util.concurrent.ConcurrentHashMap<>();
+    private final Map<LocalDate, SnapshotMatrix> chunkCache = new java.util.concurrent.ConcurrentHashMap<>();
 
     /** 基准指数独立价格系列（code → date → close）：指数不进交易宇宙，只作收益基准。 */
     private final Map<String, Map<LocalDate, Double>> benchmarkSeriesCache =
@@ -48,7 +51,7 @@ public final class KlineMarketDataAccess implements MarketDataAccess {
     private final Map<LocalDate, Double> widthCache = new HashMap<>();
 
     @Inject
-    public KlineMarketDataAccess(KlineStore klineStore, MarketDailyStore marketStore) {
+    public KlineMarketDataAccess(KlineReadPort klineStore, MarketSnapshotPort marketStore) {
         this.klineStore = klineStore;
         this.marketStore = marketStore;
     }
@@ -146,7 +149,7 @@ public final class KlineMarketDataAccess implements MarketDataAccess {
         }
 
         throw new IllegalStateException(
-            "MarketDailyStore 未配置或缺少 " + date + " 的快照数据。回测前必须先运行预计算。\n"
+            "MarketSnapshotPort 未配置或缺少 " + date + " 的快照数据。回测前必须先运行预计算。\n"
             + "  请调用 POST /api/precompute/factor"
             + "（body: {\"from\":\"YYYY-MM-DD\",\"to\":\"YYYY-MM-DD\"}）先预计算");
     }
@@ -215,12 +218,12 @@ public final class KlineMarketDataAccess implements MarketDataAccess {
      * 加载基准指数日线 — 优先 index 子目录（严格分离布局），
      * 为空时回退根目录（历史采集写入的兼容布局，如 399006.bin）。
      */
-    private List<com.jujin.agent.data.KLineBar> loadBenchmarkSeries(String code) {
+    private List<com.jujin.agent.storage.KLineBar> loadBenchmarkSeries(String code) {
         var from = LocalDate.of(2000, 1, 1);
         var to = LocalDate.now().plusDays(1);
-        var bars = klineStore.queryIndex(code, Market.CN, KlineStore.Period.DAILY, from, to);
+        var bars = klineStore.queryIndex(code, Market.CN, KlinePeriod.DAILY, from, to);
         if (!bars.isEmpty()) return bars;
-        var fallback = klineStore.query(code, Market.CN, KlineStore.Period.DAILY, from, to);
+        var fallback = klineStore.query(code, Market.CN, KlinePeriod.DAILY, from, to);
         if (!fallback.isEmpty()) {
             LOG.info("基准指数 {} 走根目录回退（{} 根）", code, fallback.size());
         }
@@ -272,7 +275,7 @@ public final class KlineMarketDataAccess implements MarketDataAccess {
             return OptionalDouble.empty();  // chunk 存在但该股不在 → 无数据放行
         }
         try {
-            var bars = klineStore.query(code, market, KlineStore.Period.DAILY, date.minusDays(10), date);
+            var bars = klineStore.query(code, market, KlinePeriod.DAILY, date.minusDays(10), date);
             if (bars != null) {
                 for (var b : bars) {
                     if (b.date().equals(date))
@@ -287,9 +290,9 @@ public final class KlineMarketDataAccess implements MarketDataAccess {
     }
 
     @Override
-    public List<com.jujin.agent.data.KLineBar> historyBars(String code, Market market,
+    public List<com.jujin.agent.storage.KLineBar> historyBars(String code, Market market,
                                                            LocalDate from, LocalDate to) {
-        var bars = klineStore.query(code, market, KlineStore.Period.DAILY, from, to);
+        var bars = klineStore.query(code, market, KlinePeriod.DAILY, from, to);
         return bars != null ? bars : List.of();
     }
 
@@ -375,7 +378,7 @@ public final class KlineMarketDataAccess implements MarketDataAccess {
             if (r != null && r.highPrice() > 0) return OptionalDouble.of(r.highPrice());
         }
         try {
-            var bars = klineStore.query(code, market, KlineStore.Period.DAILY, date.minusDays(10), date);
+            var bars = klineStore.query(code, market, KlinePeriod.DAILY, date.minusDays(10), date);
             if (bars != null) {
                 for (var b : bars) {
                     if (b.date().equals(date) && b.high().doubleValue() > 0)
@@ -397,7 +400,7 @@ public final class KlineMarketDataAccess implements MarketDataAccess {
             if (r != null && r.lowPrice() > 0) return OptionalDouble.of(r.lowPrice());
         }
         try {
-            var bars = klineStore.query(code, market, KlineStore.Period.DAILY, date.minusDays(10), date);
+            var bars = klineStore.query(code, market, KlinePeriod.DAILY, date.minusDays(10), date);
             if (bars != null) {
                 for (var b : bars) {
                     if (b.date().equals(date) && b.low().doubleValue() > 0)
@@ -413,7 +416,7 @@ public final class KlineMarketDataAccess implements MarketDataAccess {
     // ── K 线回退（预计算未覆盖时兜底） ─────────────────
 
     private OptionalDouble closingPriceFallback(String code, Market market, LocalDate date) {
-        var bars = klineStore.query(code, market, KlineStore.Period.DAILY,
+        var bars = klineStore.query(code, market, KlinePeriod.DAILY,
             date.minusDays(500), date.plusDays(10));
         if (bars == null) return OptionalDouble.empty();
         for (var b : bars) {
@@ -436,7 +439,7 @@ public final class KlineMarketDataAccess implements MarketDataAccess {
 
     private OptionalDouble openPriceFallback(String code, Market market, LocalDate date) {
         // 与 openPrice 语义一致：仅当日开盘价，不回看历史（停牌日不成交）
-        var bars = klineStore.query(code, market, KlineStore.Period.DAILY,
+        var bars = klineStore.query(code, market, KlinePeriod.DAILY,
             date.minusDays(100), date.plusDays(10));
         if (bars != null) {
             for (var b : bars) {
@@ -475,7 +478,7 @@ public final class KlineMarketDataAccess implements MarketDataAccess {
         // 修复前此处用简化公式（MA 交叉 ±10/±15、regime 恒 1、benchChange 用 20 日涨幅），
         // 与预计算的 TimingScoreUtil 四维度公式（趋势/波动/回撤/量比）+ regime + 日涨幅
         // 不一致 → 预计算范围外的日期（resolveCtx 实时补算路径）择时分/regime 与范围内跳变。
-        double timingScore = com.jujin.agent.quant.TimingScoreUtil.score(filtered);
+        double timingScore = com.jujin.agent.quant.factor.TimingScoreUtil.score(filtered);
 
         int n = filtered.size();
         double today = filtered.get(n - 1).close().doubleValue();
@@ -488,7 +491,7 @@ public final class KlineMarketDataAccess implements MarketDataAccess {
 
         int regime = 1;
         if (n >= 200) {
-            regime = switch (com.jujin.agent.quant.TimingScoreUtil.regime(filtered)) {
+            regime = switch (com.jujin.agent.quant.factor.TimingScoreUtil.regime(filtered)) {
                 case BULL -> 2;
                 case BEAR -> 0;
                 default -> 1;

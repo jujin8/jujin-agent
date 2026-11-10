@@ -15,11 +15,16 @@
       </div>
     </NSpace>
   </NCard>
+
+  <div style="margin-top:16px">
+    <SiteRecipes />
+  </div>
 </template>
 
 <script setup lang="ts">
 import { NCard, NSpace, NSelect } from 'naive-ui'
 import { useUiStore } from '../stores/ui'
+import SiteRecipes from '../components/SiteRecipes.vue'
 
 const uiStore = useUiStore()
 

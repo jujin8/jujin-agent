@@ -14,10 +14,12 @@
  *   <tr><td>{@link com.jujin.agent.abilities.portfolio}</td><td>portfolio_risk · holding_review</td><td>FREE / HEAVY</td></tr>
  * </table>
  *
- * <p><b>不属于本包的东西</b>：{@code ShadowRunner}（对照实验）、{@code run_script}（脚本搭接）、
- * 事件推送 —— 它们是**外壳层**（`jujin-agent-harness`）的机制，模型不会把它们当能力调。
+ * <p><b>不属于本包的东西</b>：{@code ShadowRunner}（对照实验）、事件推送 ——
+ * 它们是**外壳层**（`jujin-agent-harness`）的机制，模型不会把它们当能力调。
+ *（{@code run_script} 曾在此列：它让模型写 JS 把工具串起来。2026-11-08 删除 ——
+ *  串联本来就能由模型直接多次调用工具完成，不需要一门中间语言；详见 CHANGELOG。）
  *
  * <p><b>纪律</b>：本包不得依赖 {@code harness}、{@code web}；工具实现里不许出现
  * "这次调用是 shadow 还是正式"这类判断。
  */
-package com.jujin.agent.tools;
+package com.jujin.agent.abilities;

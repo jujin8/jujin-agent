@@ -1,10 +1,10 @@
 package com.jujin.agent.abilities.web;
 
-import com.jujin.agent.data.web.DocSearchStore;
-import com.jujin.agent.data.web.DocumentStore;
-import com.jujin.agent.data.web.WebFetcher;
-import com.jujin.agent.runtime.ToolRegistry;
-import com.jujin.agent.runtime.ToolSpec;
+import com.jujin.agent.content.docs.DocSearchStore;
+import com.jujin.agent.content.docs.DocumentStore;
+import com.jujin.agent.content.fetch.WebFetcher;
+import com.jujin.agent.runtime.tool.ToolRegistry;
+import com.jujin.agent.runtime.core.ToolSpec;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -24,27 +24,27 @@ import static org.junit.jupiter.api.Assertions.*;
  */
 class WebAbilityTest {
 
-    private static WebAbility tools(Path appDir) {
-        var docs = new DocumentStore(appDir);
-        return new WebAbility(new WebFetcher(), docs, new DocSearchStore(docs));
+    private static WebAbility tools(Path homeDir) {
+        var docs = new DocumentStore(homeDir);
+        return new WebAbility(new WebFetcher(), docs, new DocSearchStore(docs), new com.jujin.agent.content.search.WebSearch("", ""), new com.jujin.agent.content.search.SiteRegistry(java.util.Map.of()));
     }
 
-    private static ToolRegistry reg(Path appDir) {
+    private static ToolRegistry reg(Path homeDir) {
         var r = new ToolRegistry();
-        tools(appDir).registerInto(r);
+        tools(homeDir).registerInto(r);
         return r;
     }
 
     @Test
-    void registersThreeTools(@TempDir Path appDir) {
+    void registersThreeTools(@TempDir Path homeDir) {
         assertEquals(List.of("web_fetch", "doc_search", "web_search"),
-            reg(appDir).specs().stream().map(ToolSpec::name).toList());
+            reg(homeDir).specs().stream().map(ToolSpec::name).toList());
     }
 
     /** 安全闸在**任何网络动作之前**拒绝，并把原因回给模型（它可据此换 URL）。 */
     @Test
-    void webFetch_blocksInternalUrlsWithReason(@TempDir Path appDir) {
-        var r = reg(appDir);
+    void webFetch_blocksInternalUrlsWithReason(@TempDir Path homeDir) {
+        var r = reg(homeDir);
 
         String local = r.invoke("web_fetch", Map.of("url", "http://127.0.0.1:8080/api/secret"));
         assertTrue(local.contains("被拒绝"), local);
@@ -60,26 +60,26 @@ class WebAbilityTest {
 
     /** web_search 未接 provider → 显式降级并给替代路径（不得静默返回空）。 */
     @Test
-    void webSearch_notConfigured_isExplicit(@TempDir Path appDir) {
-        String out = reg(appDir).invoke("web_search", Map.of("query", "茅台"));
+    void webSearch_notConfigured_isExplicit(@TempDir Path homeDir) {
+        String out = reg(homeDir).invoke("web_search", Map.of("query", "茅台"));
         assertTrue(out.contains("未配置"), out);
         assertTrue(out.contains("search_news"), "要给替代方案: " + out);
         assertTrue(out.contains("web_fetch"), "要给替代方案: " + out);
     }
 
     @Test
-    void docSearch_emptyCorpus_saysSo(@TempDir Path appDir) {
-        String out = reg(appDir).invoke("doc_search", Map.of("query", "茅台"));
+    void docSearch_emptyCorpus_saysSo(@TempDir Path homeDir) {
+        String out = reg(homeDir).invoke("doc_search", Map.of("query", "茅台"));
         assertTrue(out.contains("语料为空"), out);
     }
 
     @Test
-    void docSearch_findsMaterializedContent(@TempDir Path appDir) {
-        var docs = new DocumentStore(appDir);
+    void docSearch_findsMaterializedContent(@TempDir Path homeDir) {
+        var docs = new DocumentStore(homeDir);
         docs.materialize(DocumentStore.Kind.WEB, "https://ex.example/news",
             "某页标题", "公司公告：控股股东拟减持不超过百分之二", false, "2024-06-01");
         var r = new ToolRegistry();
-        new WebAbility(new WebFetcher(), docs, new DocSearchStore(docs)).registerInto(r);
+        new WebAbility(new WebFetcher(), docs, new DocSearchStore(docs), new com.jujin.agent.content.search.WebSearch("", ""), new com.jujin.agent.content.search.SiteRegistry(java.util.Map.of())).registerInto(r);
 
         String out = r.invoke("doc_search", Map.of("query", "减持"));
         assertTrue(out.contains("https://ex.example/news"), out);
@@ -89,8 +89,8 @@ class WebAbilityTest {
 
     /** 参数 schema 必须完整（名字错/漏 required → 模型永远调不对）。 */
     @Test
-    void schemasAreComplete(@TempDir Path appDir) {
-        for (var spec : reg(appDir).specs()) {
+    void schemasAreComplete(@TempDir Path homeDir) {
+        for (var spec : reg(homeDir).specs()) {
             assertFalse(spec.description().isBlank(), spec.name() + " 缺说明");
             assertEquals("object", spec.parametersSchema().get("type"));
             @SuppressWarnings("unchecked")

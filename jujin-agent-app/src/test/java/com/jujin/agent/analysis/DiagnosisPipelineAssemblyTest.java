@@ -1,10 +1,11 @@
 package com.jujin.agent.analysis;
 
-import com.jujin.agent.analyst.TaskGraphDriver;
-import com.jujin.agent.analyst.GraphSetup;
-import com.jujin.agent.analyst.InvestStyleProfile;
-import com.jujin.agent.data.DataModule;
-import com.jujin.agent.data.StoragePaths;
+import com.jujin.agent.assess.graph.TaskGraphDriver;
+import com.jujin.agent.assess.graph.GraphSetup;
+import com.jujin.agent.assess.core.InvestStyleProfile;
+import com.jujin.agent.market.wiring.DataModule;
+import com.jujin.agent.session.SessionModule;
+import com.jujin.agent.storage.StoragePaths;
 import com.jujin.agent.web.LlmGateFilter;
 import com.jujin.freeway.db.DbModule;
 import com.jujin.freeway.flow.FlowDriver;
@@ -42,10 +43,10 @@ class DiagnosisPipelineAssemblyTest {
         originalUserHome = System.getProperty("user.home");
         System.setProperty("user.home", home.toString());
         System.setProperty("freeway.db.url",
-            com.jujin.agent.data.StoragePaths.sqliteUrl(home.resolve("pipeline.db")));
+            com.jujin.agent.storage.StoragePaths.sqliteUrl(home.resolve("pipeline.db")));
         // SQLite 无用户名概念，但 PoolConfig 要求非空（生产由 AgentConfigLoader 内嵌默认值提供，
         // 本测试走裸容器，需自行给出）
-        System.setProperty("freeway.db.username", com.jujin.agent.data.StoragePaths.SQLITE_USER);
+        System.setProperty("freeway.db.username", com.jujin.agent.storage.StoragePaths.SQLITE_USER);
     }
 
     @AfterEach
@@ -57,12 +58,15 @@ class DiagnosisPipelineAssemblyTest {
 
     @Test
     void pipelineAssemblesAndGraphValidates() {
-        // StoragePaths.ROOT 是 static final：若同 JVM 内已有测试先将其初始化为
-        // 真实 home，重定向无效 — 此时跳过而非操作真实数据。
-        assumeTrue(StoragePaths.ROOT.startsWith(home),
-            "StoragePaths 已初始化为真实 home，跳过（防污染真实数据）");
+        // StoragePaths.home() 在类初始化时求值一次，之后不再跟随 user.home。
+        // 若本 JVM 内已有测试先把它定成了**真实**私有根，重定向无效 ——
+        // 此时跳过，而不是去操作真实数据。
+        var realHome = Path.of(originalUserHome);
+        var sharesReal = StoragePaths.home().equals(realHome.resolve(".jujin-agent"));
+        assumeTrue(!sharesReal,
+            "StoragePaths 已解析到真实私有根 " + StoragePaths.home() + "，跳过（防污染真实数据）");
         try (Container c = Freeway.create(
-                new DataModule(), new AnalysisModule(), new DbModule(), new FlowModule())) {
+                new DataModule(), new SessionModule(), new AnalysisModule(), new DbModule(), new FlowModule())) {
             // 装配：handler 表注册 + 图校验 + 契约校验，任一 mismatch 即抛
             var setup = c.get(GraphSetup.class);
             assertDoesNotThrow(setup::ensureReady);
@@ -77,7 +81,7 @@ class DiagnosisPipelineAssemblyTest {
             // 画像 / 门控 / 健康服务可解析（DiagnosisEngine 实例化即校验
             // AnalyseGraph 经 @Inject 消费容器绑定的 InvestStyleProfile，而非自建）
             assertNotNull(c.get(InvestStyleProfile.class));
-            assertNotNull(c.get(com.jujin.agent.analyst.DiagnosisEngine.class));
+            assertNotNull(c.get(com.jujin.agent.assess.engine.DiagnosisEngine.class));
             assertNotNull(c.create(LlmGateFilter.class));
             assertEquals("CN,US,HK",
                 ((java.util.Map<?, ?>) c.get(HealthCheck.class).check()).get("markets"));

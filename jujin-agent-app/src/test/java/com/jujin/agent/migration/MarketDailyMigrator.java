@@ -1,13 +1,13 @@
 package com.jujin.agent.migration;
 
-import com.jujin.agent.data.KLineBar;
-import com.jujin.agent.data.Market;
-import com.jujin.agent.data.StoragePaths;
-import com.jujin.agent.data.db.AdjFactorStore;
-import com.jujin.agent.data.db.KlineStore;
-import com.jujin.agent.data.db.MarketDailyStore;
-import com.jujin.agent.data.db.MarketDailyStore.SnapshotRow;
-import com.jujin.agent.data.db.PrecomputedFactorStore;
+import com.jujin.agent.storage.KLineBar;
+import com.jujin.agent.storage.Market;
+import com.jujin.agent.storage.StoragePaths;
+import com.jujin.agent.storage.db.AdjFactorStore;
+import com.jujin.agent.storage.db.KlineStore;
+import com.jujin.agent.storage.db.MarketDailyStore;
+import com.jujin.agent.storage.port.SnapshotRow;
+import com.jujin.agent.storage.db.PrecomputedFactorStore;
 import com.jujin.freeway.db.Database;
 import com.jujin.freeway.db.PoolConfig;
 import org.slf4j.Logger;
@@ -21,6 +21,8 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import com.jujin.agent.storage.model.KlinePeriod;
+import com.jujin.agent.storage.port.MarketContextRow;
 
 /**
  * 一次性迁移工具：把预计算库的 {@code stock_daily_meta} + K 线文件 → market 库的
@@ -43,18 +45,18 @@ public final class MarketDailyMigrator {
     private MarketDailyMigrator() {}
 
     public static void main(String[] args) throws Exception {
-        migrate(args.length > 0 ? Path.of(args[0]) : StoragePaths.ROOT);
+        migrate(args.length > 0 ? Path.of(args[0]) : StoragePaths.home());
     }
 
-    public static void migrate(Path appDir) throws Exception {
+    public static void migrate(Path homeDir) throws Exception {
         // 三库→两库合并后源表（market_context 等）并入 store/fundamentals（修复：旧 precomputed 路径已失效）
         String oldUrl = System.getProperty("migrate.oldUrl",
-            "jdbc:h2:file:" + appDir.resolve(com.jujin.agent.data.StoragePaths.STORE_FUNDAMENTALS)
+            "jdbc:h2:file:" + homeDir.resolve("store/fundamentals")
                 + ";AUTO_SERVER=TRUE;DB_CLOSE_DELAY=-1;MODE=MySQL;TRACE_LEVEL_FILE=0");
         String marketUrl = System.getProperty("migrate.marketUrl",
-            MarketDailyStore.jdbcUrl(appDir));
+            MarketDailyStore.jdbcUrl(homeDir));
 
-        var klineStore = new KlineStore(appDir, new AdjFactorStore(appDir));
+        var klineStore = new KlineStore(homeDir);
         var marketDb = Database.create(
             PoolConfig.defaults(marketUrl, "sa", ""));
         var marketStore = new MarketDailyStore(marketDb);
@@ -111,7 +113,7 @@ public final class MarketDailyMigrator {
 
                     // 该股票本批次 K 线（一次读入内存）
                     Map<LocalDate, KLineBar> barMap = new HashMap<>();
-                    for (var b : klineStore.query(code, Market.CN, KlineStore.Period.DAILY,
+                    for (var b : klineStore.query(code, Market.CN, KlinePeriod.DAILY,
                             batchStart.minusDays(2), batchEnd.plusDays(2))) {
                         barMap.put(b.date(), b);
                     }
@@ -162,7 +164,7 @@ public final class MarketDailyMigrator {
                     + " CAST(sector_heat_json AS VARCHAR) FROM market_context ORDER BY as_of")) {
                 while (rs.next()) {
                     String sectorJson = rs.getString(6);
-                    marketStore.upsertMarketContext(new PrecomputedFactorStore.MarketContextRow(
+                    marketStore.upsertMarketContext(new MarketContextRow(
                         rs.getObject(1, LocalDate.class),
                         rs.getDouble(2), rs.getDouble(3), rs.getInt(4), rs.getDouble(5),
                         sectorJson == null ? Map.of()
