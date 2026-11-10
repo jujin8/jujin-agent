@@ -114,6 +114,35 @@ QUEUED | RUNNING | SUCCEEDED | FAILED | CANCELLED | INTERRUPTED | SKIPPED
 | `INTERRUPTED` | 进程重启时由启动钩子把残留 `RUNNING` 改写（**不假装还在跑**） |
 | `SKIPPED` | 前置检查拦下（市场休市 / 数据不全 / 同一标的已有在跑的 run）——**没启动**，不是失败 |
 
+### 七态 ↔ 那个「三态」的对应（2026-11-11 核对并落地）
+
+cindy 的「三态」是**一次插话（steer）的三种结局**，藏在一个三层判定里（要不要排队 → 派发边界是否被占 → 这次插话成没成）：
+
+```ts
+{ kind: 'steered' }
+| { kind: 'queued'; reason: 'NO_ACTIVE_TURN' | 'STEER_UNSUPPORTED'
+                        | 'INPUT_BOUNDARY_BUSY' | 'STEER_UNCERTAIN' }
+| { kind: 'gone' }
+```
+
+本项目 run 的七态与它**不是同一对象，但同一原理**——"没做成"必须带原因，而且"还在队里"要单列：
+
+| cindy steer 三态 | 本项目 run 七态 | 共同点 |
+|---|---|---|
+| `steered`（插进去了） | `SUCCEEDED` / `FAILED`（真跑了，成或不成） | 都是"发生了"；成/不成是两个事实 |
+| `queued(reason)`（没插成，仍在队里） | `QUEUED`（已提交未执行） | **"在队里"既不是成功也不是失败**，单列一态 |
+| `gone`（已经不在队里） | `CANCELLED` / `INTERRUPTED` / `SKIPPED`（没做成，但性质不同） | 都以原因区分：自己停的 / 环境弄死的 / 没启动 |
+| （cindy 的四个回落原因） | 见上：`CANCELLED` 用户或策略主动、`INTERRUPTED` 进程重启改写、`SKIPPED` 前置检查拦下 | **每个"没做成"都要说明是谁、为什么** |
+
+两处差异是刻意的：
+
+- run 比 steer 多一个 `QUEUED→RUNNING` 的**执行期**（steer 是瞬时的，要么插进去要么回队）；
+- run 把 cindy 的"消失"拆成三种，因为**"没启动"和"启动后挂了"要查的地方完全不同**。
+
+> 附：本项目 `harness.loop.RejectReason`（`BUSY | NOT_DEFERRABLE`）只移植了 cindy 那条链里"带原因"的一半，
+> `SteerMailbox.offer` 目前返回单一形状，还没有 `steered / queued / gone` 的区分 ——
+> 这是将来"排队/插话"落地时要补的另一半。
+
 > **同一个原理的另一个对象**：2026-11-08/09 那轮我核对过 cindy 的「三态」，
 > 它其实是三层判定，最内层就是**一次 steer 的三种结局**（现在源码里仍是这个形状）：
 >
