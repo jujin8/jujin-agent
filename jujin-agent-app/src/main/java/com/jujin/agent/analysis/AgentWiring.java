@@ -12,6 +12,9 @@ import com.jujin.freeway.ioc.Binder;
 final class AgentWiring {
 
     void bind(Binder b) {
+        // 跨轮摘要：用快档模型；失败返回 null → TurnRunner 保留旧摘要并降级为丢旧
+        b.bind(com.jujin.agent.runtime.DigestSupport.class)
+            .to(com.jujin.agent.analyst.runtime.LlmDigestWriter.class);
         b.bind(com.jujin.agent.harness.agent.AgentTurn.class).to(c -> {
             var llm = c.get(com.jujin.agent.analyst.LlmClient.class);
             // 系统提示与上下文预算共用一处定义：改提示长度会改变可用预算

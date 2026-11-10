@@ -10,7 +10,7 @@
 | 项 | 值 |
 |---|---|
 | 模块数 | 8（`runtime / data / quant / analyst / abilities / harness / app / cli`） |
-| 测试 | **1169 个，`mvn -o verify` BUILD SUCCESS**（四道构建护栏） |
+| 测试 | **1183 个，`mvn -o verify` BUILD SUCCESS**（四道构建护栏） |
 | 架构断言 | `scripts/check-retired.sh`（退场符号 + 模块依赖方向）、`scripts/check-deps.sh`（pom 声明 ↔ 实际引用）、`scripts/check-packages.sh`（quant 包依赖 DAG）——都绑在 `verify` |
 | 成品 jar | `jujin-agent-app/target/jujin-agent.jar` 19.1 MB；TUI `jujin-agent-cli-0.1.12.jar` 1.7 MB |
 
@@ -546,7 +546,7 @@ JUL 配置在**类初始化**（第一次取 logger）时就已读完，于是�
 - 预算 `agent.history.max-chars`（默认 24000，超了从旧到新丢，至少留最后一条）
 - 开关 `agent.history.enabled`（默认开，关掉即回到旧行为）
 - 去重按**文本相等**：TurnFactory 预先写入的本轮 user 消息不会被发两遍
-- 压缩：**P0 轮内压缩已完成**（见"上下文压缩 P0"）；跨轮仍是"丢旧"，P1 未做
+- 压缩：**P0 轮内压缩 + P1 跨轮摘要均已完成**（见下）
 
 **输入模型（已完成 1→3，2026-11-10）**
 - `RejectReason{BUSY, NOT_DEFERRABLE}`：定时任务等程序轮次不排队（有自己的重试节奏）
@@ -809,6 +809,30 @@ transcript，所以不存在 user 消息插进 `tool_use`/`tool_result` 之间�
 
 验证：`ContextCompressorTest` 8 例、`AgentLoopContextTest` 5 例；反向验证"折组"→ 2 红。
 真机：预算压到 3000，第 4 轮 3914 → 2323 字符、折叠 2 条工具结果，本轮照常出结论。
+
+**上下文压缩 P1：跨轮摘要（已完成，2026-11-10）**
+
+方案 §4/§12。把"超预算就从旧到新丢"换成"**先摘要，摘不了才丢**"，并照 cindy / solon
+的实践对齐三处：
+
+- **滚动合并**：新摘要以旧摘要为输入（摘要链不能断）
+- **滞后带**：新增要丢的内容 < 6000 字符就这轮先原样发（略超预算），不为几百字再调一次模型
+   —— solon 的 `messageTriggerFactor` 注释就是为"临界点反复抖动"写的
+- **失败绝不丢旧摘要**：保留 + `degraded:true` + 退回丢旧
+
+提示词按我们的场景重写（`ContextDigest`）：数字/日期/标的代码逐字照抄、用户原始需求
+原样摘录、结论与风险必须留、≤400 字。solon 保的是"文件路径、函数名"—— 场景不同不能照搬。
+
+`context_digest {coversUpTo, text, degraded, droppedChars}` 落进会话流，重启后仍有效。
+生成走**快档模型**（摘要是压缩不是推理），失败返回 null 由上层降级。
+
+验证：`ContextDigestTest` 7 例（提示词四条要求 / 合并旧摘要 / 空与"无显著进度"算失败 /
+超长按句截断 / 事件登记）、`ConversationDigestTest` 6 例（摘要代替丢 / 滚动 / 失败保留旧摘要 /
+异常降级 / 滞后带 / 无摘要口退回丢旧）。反向验证：丢旧摘要 + 去掉滞后带 → 2 红。
+
+**真机**：预置 24 条消息（12655 字符，开头埋"600519 / 1444.99 / 30%"），历史预算 4000。
+首次请求即触发摘要（`coversUpTo=15`、丢弃 6700 字符 → 209 字摘要），摘要里数字一个没丢，
+回答仍是"成本价 1444.99 元、标的 600519、仓位 30%"。
 
 **下一步候选（按价值）**
 1. ~~会话跨轮记忆~~ ✅ 已完成（见下）；上下文压缩仍待做

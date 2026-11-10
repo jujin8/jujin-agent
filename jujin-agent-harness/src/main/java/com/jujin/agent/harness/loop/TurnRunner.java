@@ -70,7 +70,9 @@ public final class TurnRunner implements AutoCloseable {
     public enum Kind { INTERACTIVE, PROGRAM }
 
     /** 历史字符预算默认值（约 8k token 量级）。 */
-    public static final int DEFAULT_HISTORY_MAX_CHARS = 24_000;
+    /** 历史字符预算默认值。比轮内预算小得多：历史只是请求的一部分，
+     *  剩下的位置要留给本轮的工具结果（P0 折叠就是为它准备的）。 */
+    public static final int DEFAULT_HISTORY_MAX_CHARS = 48_000;
 
     /**
      * 一轮的正文。
@@ -136,8 +138,12 @@ public final class TurnRunner implements AutoCloseable {
 
     /** 是否把历史对话喂给模型（默认开）。关掉 = 每轮都是全新对话（旧行为）。 */
     private final boolean historyEnabled;
-    /** 历史字符预算（默认 24000）。超了按轮次从旧到新丢。 */
+    /** 历史字符预算（默认 48000）。超了先摘要、摘要不可用才丢。 */
     private final int historyMaxChars;
+    /** 跨轮摘要生成口（null = 不摘要，退回"丢旧"）。 */
+    private final com.jujin.agent.runtime.DigestSupport digests;
+    /** 值得再摘一次的最小新增量（低于它不重复调用模型，只把这一轮原样发过去）。 */
+    private final int digestMinNewChars;
     private final java.util.concurrent.atomic.AtomicLong runGeneration =
         new java.util.concurrent.atomic.AtomicLong();
     private final ScheduledExecutorService heartbeat =
@@ -148,19 +154,27 @@ public final class TurnRunner implements AutoCloseable {
         });
 
     public TurnRunner(SessionStore store, SessionHub hub) {
-        this(store, hub, true, DEFAULT_HISTORY_MAX_CHARS);
+        this(store, hub, true, DEFAULT_HISTORY_MAX_CHARS, null, DEFAULT_DIGEST_MIN_NEW_CHARS);
     }
+
+    /** 跨轮摘要值得再生成一次的最小新增量（字符）。 */
+    public static final int DEFAULT_DIGEST_MIN_NEW_CHARS = 6_000;
 
     @com.jujin.freeway.ioc.annotation.Inject
     public TurnRunner(SessionStore store, SessionHub hub,
                       @com.jujin.freeway.ioc.annotation.Symbol(
                           "${agent.history.enabled:true}") boolean historyEnabled,
                       @com.jujin.freeway.ioc.annotation.Symbol(
-                          "${agent.history.max-chars:24000}") int historyMaxChars) {
+                          "${agent.history.max-chars:48000}") int historyMaxChars,
+                      com.jujin.agent.runtime.DigestSupport digests,
+                      @com.jujin.freeway.ioc.annotation.Symbol(
+                          "${agent.history.digest.min-new-chars:6000}") int digestMinNewChars) {
         this.store = store;
         this.hub = hub;
         this.historyEnabled = historyEnabled;
         this.historyMaxChars = Math.max(0, historyMaxChars);
+        this.digests = digests;
+        this.digestMinNewChars = Math.max(0, digestMinNewChars);
     }
 
     /**
@@ -224,7 +238,7 @@ public final class TurnRunner implements AutoCloseable {
             e -> hub.publish(accountId, sessionId, e));
         int eventsBefore = recorder.history().size();
         var historySnapshot = historyEnabled
-            ? conversationHistory(recorder, historyMaxChars)
+            ? conversationHistory(recorder, historyMaxChars, digests, digestMinNewChars)
             : java.util.List.<com.jujin.agent.runtime.AgentMessage>of();
 
         cancelFlags.remove(sessionId);
@@ -320,8 +334,53 @@ public final class TurnRunner implements AutoCloseable {
      */
     static java.util.List<com.jujin.agent.runtime.AgentMessage> conversationHistory(
             SessionRecorder recorder, int maxChars) {
+        return conversationHistory(recorder, maxChars, null, 0);
+    }
+
+    /**
+     * 从事件流取对话正文当历史 —— 超预算时**先摘要，摘不了才丢**。
+     *
+     * <h2>为什么不直接丢</h2>
+     * 原来的做法是"从旧到新丢到能放下"，用户看到的是"模型忘了我最开始要什么"。
+     * 摘要是把这段丢掉的内容压成几百字留在最前面（用户的原始需求逐字保留），
+     * 让长会话仍然接得上。
+     *
+     * <h2>三条纪律（照抄 solon-ai 踩过的坑）</h2>
+     * <ul>
+     *   <li><b>滚动合并</b>：新摘要以旧摘要为输入，不是每次把全文重摘一遍；</li>
+     *   <li><b>旧摘要绝不静默丢</b>：生成失败就保留旧的，并记一条 {@code degraded} 事件；</li>
+     *   <li><b>滞后带</b>：新增要丢的内容不到阈值就这轮先原样发（略超预算），
+     *       避免"多一句就摘一次"的抖动。</li>
+     * </ul>
+     *
+     * @param digests     摘要生成口（null = 不摘要）
+     * @param minNewChars 值得再摘一次的最小新增量
+     */
+    static java.util.List<com.jujin.agent.runtime.AgentMessage> conversationHistory(
+            SessionRecorder recorder, int maxChars, com.jujin.agent.runtime.DigestSupport digests, int minNewChars) {
+        var events = recorder.history();
+
+        // 1) 找最新的一份有效摘要（覆盖到哪个 seq）
+        long coversUpTo = 0;
+        String digestText = null;
+        for (var e : events) {
+            if (!com.jujin.agent.runtime.SessionEventType.CONTEXT_DIGEST.type().equals(e.type())) continue;
+            var d = e.data();
+            Object up = d == null ? null : d.get("coversUpTo");
+            Object text = d == null ? null : d.get("text");
+            long upTo = up == null ? 0 : Long.parseLong(String.valueOf(up));
+            String t = text == null ? null : String.valueOf(text);
+            if (t != null && !t.isBlank() && upTo >= coversUpTo) {
+                coversUpTo = upTo;
+                digestText = t;
+            }
+        }
+
+        // 2) 摘要之后的消息才进历史（之前的内容已经被它代表）
         var msgs = new java.util.ArrayList<com.jujin.agent.runtime.AgentMessage>();
-        for (var e : recorder.history()) {
+        var seqOf = new java.util.ArrayList<Long>();
+        for (var e : events) {
+            if (e.seq() <= coversUpTo) continue;
             if (!com.jujin.agent.runtime.SessionEventType.MESSAGE.type().equals(e.type())) continue;
             var data = e.data();
             if (data == null) continue;
@@ -331,16 +390,79 @@ public final class TurnRunner implements AutoCloseable {
             msgs.add("user".equals(role)
                 ? com.jujin.agent.runtime.AgentMessage.user(text)
                 : com.jujin.agent.runtime.AgentMessage.assistant(text));
+            seqOf.add(e.seq());
+        }
+
+        if (digestText != null) {
+            msgs.add(0, com.jujin.agent.runtime.AgentMessage
+                .assistant(com.jujin.agent.runtime.ContextDigest.PREFIX + digestText));
+            seqOf.add(0, coversUpTo);
         }
         if (maxChars <= 0) return java.util.List.copyOf(msgs);
 
         int total = msgs.stream().mapToInt(m -> m.text().length()).sum();
-        int from = 0;
-        while (from < msgs.size() - 1 && total > maxChars) {
-            total -= msgs.get(from).text().length();
-            from++;
+        if (total <= maxChars) return java.util.List.copyOf(msgs);
+
+        // 3) 算出"必须丢掉多少"：从最旧开始累加，且至少留一条
+        int dropTo = 0;
+        int dropped = 0;
+        while (dropTo < msgs.size() - 1 && total - dropped > maxChars) {
+            dropped += msgs.get(dropTo).text().length();
+            dropTo++;
         }
-        return java.util.List.copyOf(msgs.subList(from, msgs.size()));
+        // 摘要那条本身不能进"被丢弃集合"（它是已压缩状态）
+        if (digestText != null && dropTo == 0) return java.util.List.copyOf(msgs);
+        int dropFrom = digestText != null ? Math.max(1, dropTo) : dropTo;
+
+        // 4) 没有摘要能力 → 回到原来的"丢旧"（有界，不会把超预算的历史原样发出去）
+        if (digests == null) {
+            return java.util.List.copyOf(msgs.subList(dropFrom, msgs.size()));
+        }
+        // 滞后带：这次要丢的不够多，就先原样发（略超预算），别为几百字再调一次模型
+        if (dropped < minNewChars) {
+            LOG.debug("历史超预算但不足摘要阈值（{} < {}），本轮原样发送", dropped, minNewChars);
+            return java.util.List.copyOf(msgs);
+        }
+
+        var droppedTexts = new java.util.ArrayList<String>();
+        for (int i = digestText != null ? 1 : 0; i < dropFrom; i++) droppedTexts.add(msgs.get(i).text());
+        long newCoversUpTo = seqOf.get(Math.max(0, dropFrom - 1));
+
+        String summary;
+        try {
+            summary = com.jujin.agent.runtime.ContextDigest
+                .parse(digests.summarize(digestText, droppedTexts));
+        } catch (RuntimeException e) {
+            LOG.warn("跨轮摘要失败（保留旧摘要，本轮按丢旧处理）: {}", e.getMessage());
+            summary = null;
+        }
+
+        if (summary == null) {
+            // **降级但不丢旧摘要**：记一条事件说明这次没摘成，历史仍按"丢旧"走
+            recorder.progress(com.jujin.agent.runtime.SessionEventType.CONTEXT_DIGEST.type(),
+                java.util.Map.of("coversUpTo", coversUpTo, "text", digestText == null ? "" : digestText,
+                    "degraded", true, "droppedChars", dropped));
+            var degraded = new java.util.ArrayList<com.jujin.agent.runtime.AgentMessage>();
+            if (digestText != null) {
+                degraded.add(com.jujin.agent.runtime.AgentMessage
+                    .assistant(com.jujin.agent.runtime.ContextDigest.PREFIX + digestText));
+            }
+            degraded.addAll(msgs.subList(dropFrom, msgs.size()));
+            return java.util.List.copyOf(degraded);
+        }
+
+        recorder.progress(com.jujin.agent.runtime.SessionEventType.CONTEXT_DIGEST.type(),
+            java.util.Map.of("coversUpTo", newCoversUpTo, "text", summary,
+                "degraded", false, "droppedChars", dropped,
+                "mergedFrom", dropFrom - (digestText != null ? 1 : 0)));
+        LOG.info("跨轮摘要更新：覆盖到 seq={}，丢弃 {} 字符，摘要 {} 字符",
+            newCoversUpTo, dropped, summary.length());
+
+        var out = new java.util.ArrayList<com.jujin.agent.runtime.AgentMessage>();
+        out.add(com.jujin.agent.runtime.AgentMessage
+            .assistant(com.jujin.agent.runtime.ContextDigest.PREFIX + summary));
+        out.addAll(msgs.subList(dropFrom, msgs.size()));
+        return java.util.List.copyOf(out);
     }
 
     private final class Ctx implements Context {
