@@ -5,9 +5,13 @@ import com.jujin.agent.assess.core.LlmUsageTracker;
 import com.jujin.freeway.flow.ConditionDesc;
 import com.jujin.freeway.flow.ExprEvaluator;
 import com.jujin.freeway.flow.FlowDriver;
+import com.jujin.freeway.flow.FlowContext;
 import com.jujin.freeway.flow.FlowEvaluation;
 import com.jujin.freeway.flow.TaskDesc;
 import com.jujin.freeway.flow.TaskHandler;
+
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 import java.util.Map;
 import java.util.Set;
@@ -24,11 +28,21 @@ import java.util.concurrent.ExecutorService;
  */
 public final class TaskGraphDriver implements FlowDriver {
 
+    private static final Logger LOG = LoggerFactory.getLogger(TaskGraphDriver.class);
+
     private final Map<String, TaskHandler> handlers = new ConcurrentHashMap<>();
     private final ExecutorService executor;
+    /** 取消信号（可空：CLI/单测没有 run 这一层）。 */
+    private final com.jujin.agent.runtime.run.RunCancellations cancellations;
 
     public TaskGraphDriver(ExecutorService executor) {
+        this(executor, null);
+    }
+
+    public TaskGraphDriver(ExecutorService executor,
+                           com.jujin.agent.runtime.run.RunCancellations cancellations) {
         this.executor = executor;
+        this.cancellations = cancellations;
     }
 
     /** 绑定名字；重名是接线错误，不做静默覆盖。 */
@@ -74,6 +88,7 @@ public final class TaskGraphDriver implements FlowDriver {
         // 节点边界 = 用量归属边界：把节点 id 作为"角色"记到 LlmUsageTracker。
         // 这样"哪个节点烧了多少 token / 缓存命中多少 / 首 token 多慢"才有归属，
         // 否则只有全局总数，无法回答"该瘦身哪一步"。
+        if (cancelled(evaluation.context())) return;      // 取消：不再调度后续节点
         String role = task.node() == null ? null : task.node().id();
         LlmUsageTracker.enterRole(role);
         try {
@@ -81,6 +96,23 @@ public final class TaskGraphDriver implements FlowDriver {
         } finally {
             LlmUsageTracker.exitRole();
         }
+    }
+
+    /**
+     * 这条 run 被要求停了吗 —— 是就 {@code ctx.stop()} 并返回 true。
+     *
+     * <p><b>粒度如实说</b>：检查在**节点边界**，已经发出的那次 LLM 调用会自然返回。
+     * 所以取消的效果是"最多再跑完当前节点"，而不是"立刻掐断"。
+     * 想更细就得穿透到 HTTP 客户端，那既不安全（请求已计费）也不确定（线程中断在
+     * 各客户端的语义不同）。
+     */
+    private boolean cancelled(FlowContext ctx) {
+        if (cancellations == null) return false;
+        String runId = ctx.getAs(com.jujin.agent.assess.core.KEY.RUN_ID);
+        if (!cancellations.isCancelled(runId)) return false;
+        LOG.info("[flow] run {} 已取消，停止调度后续节点（当前节点结果作废）", runId);
+        ctx.stop();
+        return true;
     }
 
     private void runTask(FlowEvaluation evaluation, TaskDesc task) throws Throwable {

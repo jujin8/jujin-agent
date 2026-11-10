@@ -65,6 +65,14 @@ public final class KEY {
     public static final String ACCOUNT_ID = "account_id";
 
     /**
+     * 本次执行所属的 run（{@link com.jujin.agent.runtime.run.RunId} 的值）。
+     *
+     * <p>只有走 run 的路径（提交即返回的深挖）才有；同步诊断/回测重放没有。
+     * 图引擎用它去问"这条 run 被取消了吗"（{@link com.jujin.agent.runtime.run.RunCancellations}）。
+     */
+    public static final String RUN_ID = "run_id";
+
+    /**
      * 本次诊断是否因**数据不足**而降级（早停）。
      *
      * <p>为什么要单独一个键而不是靠 decision 判断：降级时决策必然是 HOLD，

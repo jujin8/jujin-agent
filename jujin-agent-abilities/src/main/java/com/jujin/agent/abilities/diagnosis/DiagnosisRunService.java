@@ -42,11 +42,14 @@ public final class DiagnosisRunService {
 
     private final DiagnosisPort graph;
     private final RunStore runs;
+    private final com.jujin.agent.runtime.run.RunCancellations cancellations;
 
     @Inject
-    public DiagnosisRunService(DiagnosisPort graph, RunStore runs) {
+    public DiagnosisRunService(DiagnosisPort graph, RunStore runs,
+                               com.jujin.agent.runtime.run.RunCancellations cancellations) {
         this.graph = graph;
         this.runs = runs;
+        this.cancellations = cancellations;
     }
 
     /**
@@ -57,29 +60,60 @@ public final class DiagnosisRunService {
     public RunHandle submit(String accountId, String code, Market market, String style) {
         var handle = runs.create(KIND, accountId, "深度诊断 " + code);
         var id = handle.id();
+        cancellations.arm(id);
         Thread.ofVirtual().name("run-" + id.value()).start(() -> execute(id, accountId, code, market, style));
         return handle;
     }
 
     /**
-     * 主动取消 —— **本期语义：结果作废，不打断执行**。
+     * 主动取消 —— **真的停手**（2026-11-11 起）。
      *
-     * <p>DAG 会跑到自然结束，但那时 {@link #finishIfActive} 会发现 run 已是终态而丢弃结果。
+     * <p>先置取消信号，正在跑的 DAG 会在**下一个节点边界**发现并停下（`TaskGraphDriver`）；
+     * 已经发出的那次 LLM 调用会跑完，所以粒度是"最多再跑完当前节点"。
+     * 若执行方没来得及停，{@link #finishIfActive} 仍会丢弃结果 —— 两层保护。
      * 这样"用户点了停止就不再产出结论"已经成立，而不必去穿透线程与 LLM 调用。
      *
      * @return true = 取消生效；false = 已终态或已不存在
      */
     public boolean cancel(RunId id, String reason) {
+        // 先置取消信号，再落状态：执行方在**下一个节点边界**看到它就会停手
+        // （粒度是"最多再跑完当前节点"，见 TaskGraphDriver#cancelled）。
+        cancellations.cancel(id);
         return runs.cancel(id, reason);
     }
 
     // ── 执行 ────────────────────────────────────────────────
 
     private void execute(RunId id, String accountId, String code, Market market, String style) {
+        try {
+            executeInner(id, accountId, code, market, style);
+        } finally {
+            // 无论成败都清掉信号：run 是按天累积的，只 arm 不清会在长跑进程里越积越多
+            cancellations.clear(id);
+        }
+    }
+
+    /**
+     * 带 run 身份的监听器 —— 图执行侧据此在节点边界检查取消。
+     *
+     * <p>监听器本来就是"一次 run 一个"，所以身份搭它的便车，不改 {@code DiagnosisPort} 签名。
+     */
+    private record RunListener(RunId id, DiagnosisEvent.Listener delegate)
+        implements DiagnosisEvent.Listener, com.jujin.agent.runtime.run.RunScoped {
+
+        @Override public RunId runId() { return id; }
+
+        @Override public void onEvent(DiagnosisEvent event) {
+            if (delegate != null) delegate.onEvent(event);
+        }
+    }
+
+    private void executeInner(RunId id, String accountId, String code, Market market, String style) {
         long t0 = System.currentTimeMillis();
         try {
             runs.markRunning(id);
-            DiagnosisResult r = graph.full(accountId, code, market, style, progressListener(id));
+            DiagnosisResult r = graph.full(accountId, code, market, style,
+                new RunListener(id, progressListener(id)));
             long elapsed = System.currentTimeMillis() - t0;
             if (Thread.currentThread().isInterrupted()) {
                 // 诊断本身没抛，但线程被要求停下 —— 这不是失败，是"没跑完"

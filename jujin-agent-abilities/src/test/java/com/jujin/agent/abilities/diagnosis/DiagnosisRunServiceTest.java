@@ -30,7 +30,7 @@ class DiagnosisRunServiceTest {
     }
 
     private static DiagnosisRunService service(DiagnosisPort port, Path home) {
-        return new DiagnosisRunService(port, runs(home));
+        return new DiagnosisRunService(port, runs(home), new com.jujin.agent.runtime.run.RunCancellations());
     }
 
     private static RunHandle await(java.util.function.Supplier<RunHandle> get, Predicate<RunHandle> until)
@@ -65,7 +65,7 @@ class DiagnosisRunServiceTest {
         });
 
         var store = runs(home);
-        var service = new DiagnosisRunService(slow, store);
+        var service = new DiagnosisRunService(slow, store, new com.jujin.agent.runtime.run.RunCancellations());
         var handle = service.submit("local", "600519", Market.CN, null);
 
         assertTrue(started.await(2, TimeUnit.SECONDS), "执行应已开始");
@@ -80,7 +80,7 @@ class DiagnosisRunServiceTest {
     @Test
     void successRun_endsSucceededWithSummary(@TempDir Path home) throws Exception {
         var store = runs(home);
-        var service = new DiagnosisRunService(new FakePort(sample(), null), store);
+        var service = new DiagnosisRunService(new FakePort(sample(), null), store, new com.jujin.agent.runtime.run.RunCancellations());
         var id = service.submit("local", "600519", Market.CN, null).id();
 
         var done = await(() -> store.get(id).orElseThrow(), RunHandle::terminal);
@@ -95,7 +95,7 @@ class DiagnosisRunServiceTest {
     void failureEndsFailedWithReason(@TempDir Path home) throws Exception {
         var store = runs(home);
         DiagnosisPort boom = new FakePort(null, () -> { throw new IllegalStateException("LLM 超时"); });
-        var id = new DiagnosisRunService(boom, store).submit("local", "600519", Market.CN, null).id();
+        var id = new DiagnosisRunService(boom, store, new com.jujin.agent.runtime.run.RunCancellations()).submit("local", "600519", Market.CN, null).id();
 
         var done = await(() -> store.get(id).orElseThrow(), RunHandle::terminal);
 
@@ -107,7 +107,7 @@ class DiagnosisRunServiceTest {
     @Test
     void nullResult_isFailedNotSilentSuccess(@TempDir Path home) throws Exception {
         var store = runs(home);
-        var id = new DiagnosisRunService(new FakePort(null, null), store)
+        var id = new DiagnosisRunService(new FakePort(null, null), store, new com.jujin.agent.runtime.run.RunCancellations())
             .submit("local", "600519", Market.CN, null).id();
 
         var done = await(() -> store.get(id).orElseThrow(), RunHandle::terminal);
@@ -119,7 +119,7 @@ class DiagnosisRunServiceTest {
     @Test
     void runCarriesKindAndAccount(@TempDir Path home) throws Exception {
         var store = runs(home);
-        var h = new DiagnosisRunService(new FakePort(sample(), null), store)
+        var h = new DiagnosisRunService(new FakePort(sample(), null), store, new com.jujin.agent.runtime.run.RunCancellations())
             .submit("acc-1", "600519", Market.CN, null);
 
         assertEquals(DiagnosisRunService.KIND, h.kind());
@@ -137,7 +137,7 @@ class DiagnosisRunServiceTest {
         var service = new DiagnosisRunService(new FakePort(sample(), () -> {
             started.countDown();
             awaitLatch(release);
-        }), store);
+        }), store, new com.jujin.agent.runtime.run.RunCancellations());
         var id = service.submit("local", "600519", Market.CN, null).id();
         assertTrue(started.await(2, TimeUnit.SECONDS), "执行应已开始");
 

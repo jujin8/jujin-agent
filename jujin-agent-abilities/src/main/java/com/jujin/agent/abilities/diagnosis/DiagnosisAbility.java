@@ -218,9 +218,9 @@ public void registerInto(ToolRegistry reg, AccountContext account, Market market
     /**
      * 取消一次深挖。
      *
-     * <p>**本期语义是"结果作废"**：已经在跑的 DAG 不会被打断，它会跑完再被丢弃 ——
-     * 所以措辞不能说"已停止执行"，只能说"结果不再采用"。两者对用户的含义不同：
-     * 前者暗示算力省了，后者才是事实。
+     * <p>**2026-11-11 起是真停手**：取消信号会传到图引擎，正在跑的 DAG 在下一个节点边界停下，
+     * 后续节点不再发起 LLM 调用。粒度如实说 —— 已经发出的那一次调用会跑完，
+     * 所以对外措辞是"停下并作废结果"，不说"立刻掐断"。
      *
      * <p>敏感性标 {@code WRITE}：它改变持久状态。无人值守任务若要允许自我取消，
      * 需把 {@code run_cancel} 加进 {@code ApprovalPolicy.unattended} 的白名单 ——
@@ -231,7 +231,8 @@ public void registerInto(ToolRegistry reg, AccountContext account, Market market
             @Override public String name() { return "run_cancel"; }
             @Override public String description() {
                 return "取消一次已提交的长任务（如 full 深挖）。"
-                    + "注意：它让**结果不再采用**，但正在跑的任务本身会跑到自然结束。";
+                    + "注意：它会让任务在**下一个节点边界停下**（已发出的那一次模型调用会跑完），"
+                    + "结果作废。";
             }
             @Override public String whenToUse() { return "用户说「算了别跑了」，或提交错了标的时"; }
             @Override public com.jujin.agent.runtime.core.Sensitivity sensitivity() {
@@ -261,7 +262,7 @@ public void registerInto(ToolRegistry reg, AccountContext account, Market market
                     return "没有取消：" + describe(now) + "\n（已结束的任务无法取消）";
                 }
                 return "已取消 run " + id.value() + "：**结果不再采用**。"
-                    + "正在跑的任务会跑到自然结束，但它的结论会被丢弃。";
+                    + "正在跑的任务会在下一个节点边界停下，结论作废。";
             }
         };
     }

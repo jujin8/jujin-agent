@@ -73,7 +73,7 @@ class DiagnosisAbilityTest {
             throws Exception {
         var g = new FakePort();
         var store = new com.jujin.agent.storage.db.FileRunStore(home, java.time.Clock.systemUTC());
-        var runs = new DiagnosisRunService(g, store);
+        var runs = new DiagnosisRunService(g, store, new com.jujin.agent.runtime.run.RunCancellations());
         var reg = new ToolRegistry();
         new DiagnosisAbility(g, null, runs, store).registerInto(reg, AccountContext.local(), Market.CN);
 

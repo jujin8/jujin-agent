@@ -164,6 +164,10 @@ public final class AnalyseGraph implements DiagnosisEngine {
                 ? DiagnosisEngine.REPLAY_ACCOUNT : accountId);
             ctx.put(KEY.CODE, code); ctx.put(KEY.MARKET, market); ctx.put(KEY.MODE, mode);
             if (listener != null) ctx.put(KEY.LISTENER, listener);
+            // run 身份：取消检查要靠它在节点边界问"这条 run 被要求停了吗"
+            if (listener instanceof com.jujin.agent.runtime.run.RunScoped scoped) {
+                ctx.put(KEY.RUN_ID, scoped.runId().value());
+            }
             InvestStyle activeStyle = investStyleOverride != null && !investStyleOverride.isBlank()
                 ? InvestStyle.of(investStyleOverride) : investStyle;
             ctx.put(KEY.INVEST_STYLE_CTX, activeStyle.toContext());

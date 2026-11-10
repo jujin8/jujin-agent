@@ -34,7 +34,7 @@ class DiagnosisToolSurfaceTest {
         var started = new CountDownLatch(1);
         var release = new CountDownLatch(1);
         var store = new com.jujin.agent.storage.db.FileRunStore(home, java.time.Clock.systemUTC());
-        var service = new DiagnosisRunService(blockingPort(started, release), store);
+        var service = new DiagnosisRunService(blockingPort(started, release), store, new com.jujin.agent.runtime.run.RunCancellations());
         var ability = new DiagnosisAbility(blockingPort(started, release), null, service, store);
         var tool = tool(ability, "deep_diagnosis");
 
@@ -57,7 +57,7 @@ class DiagnosisToolSurfaceTest {
     @Test
     void lightStillRunsSynchronously(@TempDir Path home) throws Exception {
         var store = new com.jujin.agent.storage.db.FileRunStore(home, java.time.Clock.systemUTC());
-        var service = new DiagnosisRunService(brokenPort(), store);
+        var service = new DiagnosisRunService(brokenPort(), store, new com.jujin.agent.runtime.run.RunCancellations());
         var ability = new DiagnosisAbility(brokenPort(), null, service, store);
 
         String out = tool(ability, "deep_diagnosis").invoke(Map.of("codes", "600519"));
@@ -129,7 +129,7 @@ class DiagnosisToolSurfaceTest {
                 try { blocked.await(5, TimeUnit.SECONDS); } catch (InterruptedException e) { Thread.currentThread().interrupt(); }
                 return sample();
             }
-        }, store);
+        }, store, new com.jujin.agent.runtime.run.RunCancellations());
         var ability = new DiagnosisAbility(brokenPort(), null, service, store);
         var runId = service.submit("local", "600519", Market.CN, null).id().value();
         assertTrue(started.await(2, TimeUnit.SECONDS), "执行应已开始");
@@ -147,7 +147,7 @@ class DiagnosisToolSurfaceTest {
     void runCancel_onFinishedRun_saysWhyNot(@TempDir Path home) throws Exception {
         var store = new com.jujin.agent.storage.db.FileRunStore(home, java.time.Clock.systemUTC());
         var ability = new DiagnosisAbility(brokenPort(), null,
-            new DiagnosisRunService(brokenPort(), store), store);
+            new DiagnosisRunService(brokenPort(), store, new com.jujin.agent.runtime.run.RunCancellations()), store);
         var id = store.create(DiagnosisRunService.KIND, "local", "已完成的深挖").id();
         store.markRunning(id);
         store.finish(id, RunStatus.SUCCEEDED, "结论：BUY", null);
@@ -162,7 +162,7 @@ class DiagnosisToolSurfaceTest {
     void runCancel_handlesMissingAndMalformedIds(@TempDir Path home) throws Exception {
         var store = new com.jujin.agent.storage.db.FileRunStore(home, java.time.Clock.systemUTC());
         var ability = new DiagnosisAbility(brokenPort(), null,
-            new DiagnosisRunService(brokenPort(), store), store);
+            new DiagnosisRunService(brokenPort(), store, new com.jujin.agent.runtime.run.RunCancellations()), store);
         var cancel = tool(ability, "run_cancel");
 
         assertTrue(cancel.invoke(Map.of("runId", "r-nope")).contains("没有这个 run"));

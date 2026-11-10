@@ -31,7 +31,10 @@ final class FlowWiring {
         // 在首诊前装配，引擎加载后不可变；SSE 拦截器按 v3 要求在 bind 期贡献成链。
         var vtExecutor = Executors.newVirtualThreadPerTaskExecutor();
         this.flowExecutor = vtExecutor;
-        var graphDriver = new TaskGraphDriver(vtExecutor);
+        // 取消信号必须**同一个实例**同时给 run 服务与 driver：前者置位，后者在每个节点边界观察
+        var cancellations = new com.jujin.agent.runtime.run.RunCancellations();
+        b.bind(com.jujin.agent.runtime.run.RunCancellations.class).to(c -> cancellations);
+        var graphDriver = new TaskGraphDriver(vtExecutor, cancellations);
         b.bind(TaskGraphDriver.class).to(c -> graphDriver);
         b.contribute(FlowDriver.class).add("default", graphDriver);
         b.contribute(FlowInterceptor.class).add("diagnosis", new DiagnosisInterceptor());
