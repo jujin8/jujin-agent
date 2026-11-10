@@ -146,9 +146,12 @@ check_face "jujin-agent-market/src/main/java/com/jujin/agent/market/spi" "market
     'import com\.jujin\.agent\.(storage\.db|market\.(adapter|client|collect|derive|service|store|wiring)\.)'
 
 # ── ⑥ 上层直连 data.db：只准存量，不准新增（端口化债务棘轮）──────
-# 现状：abilities 9 个文件、app 13 个文件直接注入 store —— 比 quant/assess 还松。
-# 一次改完要动 22 个文件，所以先用"基线 + 棘轮"钉住：新增即红，存量只减不增。
-# 减少存量后请同步更新 scripts/port-debt.txt（脚本会提示）。
+# 历史：分层后 abilities 9 个文件、app 13 个文件直接注入 store（比 quant/assess 还松），
+# 一次改完要动 22 个文件，所以先用"基线 + 棘轮"钉住。
+# **2026-11-10 已清零**（22 → 0，过程见 docs/refactor-state.md「端口化债务清零」）：
+# scripts/port-debt.txt 现在是空文件，语义从"新增即红"切成**零容忍**。
+# 该文件此后只剩一个用途：给"文件移动/改名到 abilities/app"登记豁免。
+# 债务变化后请同步更新 scripts/port-debt.txt（脚本会提示）。
 debt_list="scripts/port-debt.txt"
 if [ -f "$debt_list" ]; then
     actual=$(mktemp)

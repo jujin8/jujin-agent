@@ -11,7 +11,7 @@
 |---|---|
 | 模块数 | 14（`runtime / storage / indicators / session / content / ledger / account / market / quant / assess / abilities / harness / app / cli`） |
 | 测试 | **1303 个，`mvn -o -DskipFrontend=true verify` BUILD SUCCESS**（五道构建护栏 + 上下文压缩离线评测 + 启动守卫） |
-| 架构断言 | `scripts/check-retired.sh`（退场符号 + 模块依赖方向）、`scripts/check-deps.sh`（pom 声明 ↔ 实际引用）、`scripts/check-packages.sh`（quant 包依赖 DAG + 端口化债务棘轮）、`scripts/check-cycles.sh`（包级互相 import）、`scripts/check-unused-deps.sh`（外部依赖声明了却不用）——都绑在 `verify`；**各自的误报边界见下文「五道守卫」** |
+| 架构断言 | `scripts/check-retired.sh`（退场符号 + 模块依赖方向）、`scripts/check-deps.sh`（pom 声明 ↔ 实际引用）、`scripts/check-packages.sh`（quant 包依赖 DAG + 端口化债务**零容忍**）、`scripts/check-cycles.sh`（包级互相 import）、`scripts/check-unused-deps.sh`（外部依赖声明了却不用）——都绑在 `verify`；**各自的误报边界见下文「五道守卫」** |
 | 成品 jar | `jujin-agent-app/target/jujin-agent.jar` 16.0 MB；TUI `jujin-agent-cli-0.1.12.jar` 1.7 MB |
 
 ### 构建环境（本机已配好）
@@ -1530,9 +1530,11 @@ factor.db 17.5G）。
 现有三道脚本守的都是"已知退场"和"已发生的越界"，没有一条守**边界朝向**：
 
 - `check-packages.sh`：`storage.port/model/spi` 不得依赖 `db/adapter/web`（契约面只许依赖契约面）
-- `check-packages.sh`：**端口化债务棘轮** —— `abilities` 8 个文件、`app` 12 个文件直连 `storage.db`
-  （分层前是 9 / 13），这条纪律以前只对 quant/assess 生效（上两层比中间层还松）。
-  一次改完要动 20 个文件，所以用 `scripts/port-debt.txt` 做基线：**新增即红，存量只减不增**
+- `check-packages.sh`：**端口化债务** —— 起初是棘轮：`abilities` 8 个、`app` 12 个文件直连 `storage.db`
+  （分层前 9 / 13），这条纪律以前只对 quant/assess 生效（上两层比中间层还松）。
+  一次改完要动 20 个文件，所以用 `scripts/port-debt.txt` 做基线：**新增即红，存量只减不增**。
+  **2026-11-10 已清零**，基线文件现在是空的、语义改成零容忍 —— 清的路径见下文
+  「端口化债务清零」一节（P0–P3 四批，22 → 0 的全过程）
 - `check-retired.sh`：`harness` 主源码不得出现 `com.jujin.agent.assess.`（连全限定名一起抓，
   import 审查对它无效）；`com.jujin.agent.support.*` 为退役命名空间
 
@@ -2185,6 +2187,35 @@ schema 一改名，**编译器不报**，只有运行期那条 `no such table` �
 **顺带纠正的语义**：`KlineStore` 有个 `query(code, from, to)` 重载默认 CN/DAILY，
 端口要求显式给市场与周期 —— 迁移时把两处调用点写明白了。**隐式默认在市场维度上是危险的**。
 
+### 端口化债务清零：22 → 0 的全过程（2026-11-10）
+
+一句话概括这条线：**根因是归属错了，不是抽象缺了** —— 先归位，抽象才收得动。
+
+| 阶段 | 债务 | 做了什么 | 为什么这一步是这一步 |
+|---|---|---|---|
+| 起点 | **22** | `abilities` 9 个 / `app` 13 个文件直连 `storage.db` | 分层后上两层比中间层还松（quant/assess 早已端口化） |
+| 分层收尾 | **20** | `DataRefreshService`、`ScheduledTasks` 归位后不再直连 | 顺手降的，不是专项 |
+| `ledger` 切出 | **15** | 5 个文件改依赖 `ledger` 而非 `storage.db`（诊断落库、账本回填、回测账本、失效接口） | **不是靠抽端口**，是把业务 store 放回它该在的模块 |
+| `ScheduleStore` 归位 | **12** | 三个调度类不再 import storage.db；store 自身只碰基础设施句柄 | 私有 store 跟消费者走（已在棘轮口径里排除 `AccountDatabases`/`WriteGate`） |
+| **P0** 写闸 | **11** | `truncateAll`/`truncateTech` 补端口 + 过 `WriteGate` | 唯一一条**能删数据**的路径，排在所有一致性工作之前 |
+| **P1** 端口绕过 | **3** | 8 个文件切到已存在的端口；补全 3 个"只建一半"的端口 | 抽象早就付过成本，绕过它等于让它变成装饰品 |
+| **P2** 手写 SQL | **1** | `DataCoverage`/`PreCondition` 的 8 条 SELECT 收进 `DataCoveragePort` | 这条不是绕过端口，是绕过整个存储层：schema 改名编译器不报 |
+| **P3** 简报归位 | **0** | `DailyBriefing` 三处依赖各归各位，删掉一个死方法 | 它不需要新端口 —— 其中两处本来就有端口 |
+
+**三件值得记住的事**：
+
+1. **"端口不够用"十次里有三次是"端口只建了一半"**：`SectorPort` 只有 `latestDate`、
+   `PlaybookPort` 只有 `activeLines`、`AnnouncementPort` 只有 `latestDate` ——
+   建端口时只想到了一个消费者，取数的那一侧只能绕过端口。现在的做法是：
+   **按消费者两侧各建一个形状完整的端口**（读 / 写、体检 / 取数），而不是往一个接口里塞。
+2. **归位比抽象便宜且更根治**：`ledger` 与 `ScheduleStore` 两批一共降了 8 条，
+   一条端口都没抽 —— 把 store 放回它该在的模块，依赖自己就消失了。
+3. **零容忍比棘轮更省心**：基线清空后，`port-debt.txt` 只剩"豁免登记"一个用途，
+   不再需要每次减债后同步行号。代价是文件被移动/改名到 abilities/app 时会误报一次（已在守卫表注明）。
+
+**当前状态**：`scripts/port-debt.txt` 为空文件；守卫从"新增即红"切成"一条都不允许"，
+反向验证过（造一个 `import ...storage.db.FinDataStore` 的文件 → 立刻红 → 删掉 → 绿）。
+
 ### P0 端口化：清库路径补上写闸（2026-11-10）
 
 12 条端口化债务的第一批，唯一一条**正确性风险**而非一致性问题：
@@ -2283,7 +2314,7 @@ schema 一改名，**编译器不报**，只有运行期那条 `no such table` �
 | `check-retired.sh` | 退场符号黑名单不得复活（`ChatAgent`、`IntentClassifier`、`ChatMemory`、旧命名空间 `com.jujin.agent.support.*`…）；模块依赖方向（`storage` 不得依赖任何上层、`harness` 主源码不得出现 `assess` 全限定名、`app` 不得依赖 `cli`、`abilities`/`harness` 不得依赖 `web`）；回测编排唯一落点；公开库表只许由 `db/schema/*.sql` 建 | 判据是「行首是否为注释」：块注释续行（`*`）与单行 `/** … */` 能排除，但**代码行尾注释**和**字符串字面量里的全限定名**会被算成"还在用" → 误报；反向依赖用前缀匹配（`import com.jujin.agent.<模块>`），将来出现同前缀的别的包会被误判 |
 | `check-deps.sh` | 内部模块之间：pom 声明的 compile / test 依赖 ↔ 主源码 / 测试源码的实际引用，两个方向都查（用了没声明、声明了没用） | 靠 `jujin-agent-<名>` ↔ `com.jujin.agent.<名>` 对应；**共用包名的模块认不出**（`storage` 与 `data` 都在 `com.jujin.agent.market.*`，所以前者不进 `MODULES`，那条边界交给 Maven 的模块环）；反射/字符串取类名 → 漏报 |
 | `check-cycles.sh` | 全仓任意两个包不得互相 `import`；父子包（`a` 与 `a.b`）不计 | 只认 `import`：**直接用全限定名**（不 import）的互引漏报；嵌套类 `import a.B.C` 会被截成包 `a.B`（幽灵节点），恰好成环时误报；`import static` 不匹配 → 漏报 |
-| `check-packages.sh` | `quant` 包依赖是 DAG；`quant`/`assess` 不得直连 `storage.db`；`data` 契约面（`port`/`model`/`spi`）不得反向依赖 `db`/`adapter`/`web`；**端口化债务棘轮**（`abilities`/`app` 直连 `storage.db` 的文件清单只减不增） | 棘轮按**文件路径**比基线：文件改名或移动会同时报「新增了直连」❌ 与「债务减少」ℹ️，需同步 `scripts/port-debt.txt`；债务减少只提示、不失败 |
+| `check-packages.sh` | `quant` 包依赖是 DAG；`quant`/`assess` 不得直连 `storage.db`；`data` 契约面（`port`/`model`/`spi`）不得反向依赖 `db`/`adapter`/`web`；**端口化债务零容忍**（`abilities`/`app` 直连 `storage.db` 的文件清单，基线已清空 → 一条都不允许） | 按**文件路径**比对：基线为空时，文件改名/移动到 abilities/app 会被判成「新增直连」→ 误报，需在 `scripts/port-debt.txt` 里登记豁免；`AccountDatabases`/`WriteGate` 两个基础设施句柄不算债务（住在 app 的私有 store 必须用它们开自己的库） |
 | `check-unused-deps.sh` | 外部依赖：pom 里声明了、本模块 main+test 一处代码引用都没有 → 红；**没登记的外部依赖也红** | 反射 / SPI（`META-INF/services`）/ JDBC 驱动这类源码里永远没有 `import` 的库会误报 → 在 `scripts/deps-packages.txt` 标 `runtime`；只提供资源、只做注解处理的包同理。口径细节与白名单维护见下文「外部依赖：pom 里声明 ≠ 真在用」 |
 
 **共同的漏报面**：五道守卫全是静态 grep 家族，盲区是同一个——**名字到运行时才解析的东西**。
