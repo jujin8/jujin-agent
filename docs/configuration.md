@@ -60,7 +60,7 @@ mvn -pl jujin-agent-app exec:java -Dexec.mainClass=com.jujin.agent.app.AgentApp
 
 > freeway 1.3.7 起仅支持 `freeway.http.*` 前缀（旧 `freeway.web.*` 回退已移除）。
 
-### 4.1 数据层 HTTP 传输(HttpGateway,可选)
+### 4.1 数据层 HTTP 传输（HttpGateway，可选）
 
  数据抓取客户端共享单例连接池(`DataUtils.HTTP`),传输统一由 `HttpExecutor` 执行——读超时补丁(默认 10s)、按源令牌桶限流(默认 50 req/s)、指数退避重试(300ms×2ⁿ,上限 10s)。`HttpGateway`(`DefaultHttpGateway`)重试选项统一配置:
 
@@ -71,30 +71,44 @@ mvn -pl jujin-agent-app exec:java -Dexec.mainClass=com.jujin.agent.app.AgentApp
 
 > **按源规则**：各数据源(client 静态块)经 `HttpExecutor.register(hostKey, SourceRules)` 设定自己的超时/重试/限流/状态码重试,如 `gtimg.cn`(8s/30rps)、`sinajs.cn`(8s/30rps)、`eastmoney.com`(10s/2rps/429·5xx 重试)、`tickflow.org`(12s/20rps);最长域后缀匹配。per-call 的**读超时**亦可挂在 `HttpRequest.timeout(...)` 上,显式设置优先于源规则。`LlmClient`(analyst)与 CLI 自带独立 HttpClient,不走统一执行器。
 
-### 4.2 H2 数据库(框架 DbModule,可选)
+### 4.2 存储（SQLite，三个根）
 
-两个 H2 库按语义隔离,每库独立连接池/页面缓存(2026-08 三库→两库合并,详见 `database-roi.md`):
+**运行期只用 SQLite，且 URL 不由用户配置**——库文件位置由代码按三个根算出来，
+配错 URL 等于让数据落到错的地方，所以不给配。要改位置就改根：`JJ_HOME`（私有根）、
+`JJ_DATA`（公开数据根）。完整布局见 `STORAGE.md`。
 
-| 库 | 文件 | 用途 | URL 来源 |
-|---|---|---|---|
-| 业务库(主库) | `store/fundamentals.mv.db` | `fin_data` 基本面 + `precomputed_factors`/`tech_indicators` 预计算因子 + 遗留空表 `stock_daily_meta`（0 行，可 DROP） | `freeway.db.url` 默认值 |
-| 回测快照库 | `store/market.mv.db` | `daily_chunk` 回测热路径(按交易日打包 BLOB) + 遗留 `market_context`（0 行） | `MarketDailyStore.jdbcUrl()` 派生 |
+| 库 | 位置 | 装什么 |
+|---|---|---|
+| `quote.db` | 公开数据根 | K 线（全历史不复权）、复权因子、市场上下文、每日票池 |
+| `fundamental.db` | 公开数据根 | 季频财报；**同时是 freeway 主库**（`freeway.db.url` 指向它） |
+| `factor.db` | 公开数据根 | 预计算因子、技术指标（体量最大） |
+| `event.db` | 公开数据根 | 新闻、公告（滚动 250 日） |
+| `snapshot.db` | 公开数据根 | 估值、两融、资金流、一致预期、板块快照 |
+| `account.db` | 私有根 `accounts/<id>/` | 决策账本、归因、日程、playbook（**按账户分区**） |
 
-**URL 参数**(两库对齐):`AUTO_SERVER=TRUE`(允许 h2 shell/DBeaver 跨进程查看)、`DB_CLOSE_DELAY=-1`(池空闲销毁与直连关闭竞态下保持库打开)、`MODE=MySQL`、`TRACE_LEVEL_FILE=0`(关闭文件 trace,默认会写 `*.trace.db` 残留)、`LOCK_TIMEOUT=10000`(并发写锁等待放宽,默认 2000ms 高峰易超时)、`WRITE_DELAY=1000`(批量写减半 fsync,数据可重采/重算,1s 崩溃窗口可接受)。页面缓存按库:业务库 `CACHE_SIZE=32768`(32MB,含 10.8 万行因子)、回测快照 `CACHE_SIZE=65536`(64MB,读密集)。
+**URL 参数固定**（`StoragePaths.sqliteUrl()`）：`journal_mode=WAL`（读写并发）、
+`busy_timeout=5000`（写锁冲突等 5s 而非立刻 SQLITE_BUSY）、`synchronous=NORMAL`
+（WAL 下崩溃安全，少一半 fsync）、`foreign_keys=ON`（SQLite 默认关）。
 
-**磁盘压缩**: H2 MVStore 对覆盖写/删除不收缩文件，因子预计算全市场重算可膨胀至逻辑数据 10 倍以上。应用启动时自动检测并压缩：
-- 阈值: `agent.db.compact-threshold-mb`（默认 **4096**，即 4GB）
-- 手动压缩: 停止应用后执行 `java -cp h2.jar org.h2.tools.RunScript -url "jdbc:h2:file:~/.jujin-agent/store/fundamentals;AUTO_SERVER=TRUE" -script compact.sql`（脚本内容: `SHUTDOWN COMPACT;`）
+> `freeway.db.url` / `freeway.db.username` / `freeway.db.password` 由
+> `AgentConfigLoader` 在启动时注入（用户名是占位 `sqlite`，驱动忽略）。
+> **不要手工覆盖**——覆盖后会与注册的 `NamedDatabase` 脱节。
 
-连接池参数两库共用同一组键(主库由框架 DbModule 消费,快照库由 AppModule 读取):
+**连接池**（框架 DbModule 消费，可调）：
 
 | 配置项 | 作用 | 默认 |
 |---|---|---|
-| `freeway.db.url` | 主库 JDBC URL(含上述参数) | `jdbc:h2:file:~/.jujin-agent/store/fundamentals;AUTO_SERVER=TRUE;DB_CLOSE_DELAY=-1;MODE=MySQL;TRACE_LEVEL_FILE=0;LOCK_TIMEOUT=10000;WRITE_DELAY=1000` |
-| `freeway.db.pool.max-size` | 每库最大连接数(采集 500 VT 并发写 + 诊断并发读) | `20` |
+| `freeway.db.pool.max-size` | 每库最大连接数 | `20` |
 | `freeway.db.pool.connection-timeout` | 池满等待时间 | `30s` |
 
-> 其余 `freeway.db.*` 池键(如 `pool.min-idle`、`query-timeout`)沿用框架默认。旁路库 URL 由各 Store 静态方法派生,勿在配置中覆盖(会与注册的 NamedDatabase 脱节)。
+**膨胀处理**：SQLite 删除行后文件不会自动缩小，`VACUUM` 可**在线**执行。
+启动时的清理任务只在库文件超过阈值时打一条 WARN 提示人工/定时 VACUUM。
+
+> ⚠️ 阈值当前**硬编码 2048MB**（`ScheduledTasks.dbBloatWarn`），并不是配置项。
+> 旧文档里的 `agent.db.compact-threshold-mb` 已随 H2 一起退役，别再按它配。
+
+> 旧 H2 库（`store/*.mv.db`）**不搬也不读**：`LayoutMigration` 只打一条 WARN。
+> 细节见 `STORAGE.md` 的「历史」段。
 
 ### 5. 日志
 
@@ -137,7 +151,6 @@ com.jujin.agent.quant.backtest.level = FINE
 | 配置项 | 作用 | 默认 |
 |---|---|---|
 | `agent.cache.max-days` | 缓存保留天数，超过该天数的旧文件自动删除 | `7` |
-| `agent.db.compact-threshold-mb` | H2 数据库压缩阈值（MB），超过时启动自动压缩 | `4096` |
 
 **清理策略**：
 - 删除超过 `cacheMaxDays` 天的所有缓存文件
