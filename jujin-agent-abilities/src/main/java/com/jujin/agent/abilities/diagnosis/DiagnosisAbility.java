@@ -50,15 +50,36 @@ public final class DiagnosisAbility implements com.jujin.agent.runtime.tool.Abil
     /** 归因账本（可为 null：测试/未装配时工具降级说明）。 */
     private final com.jujin.agent.ledger.AttributionStore attribution;
 
+    /**
+     * 深挖的 run 服务（可为 null：未装配时 full **退回同步**并在输出里明说）。
+     *
+     * <p>为什么保留同步退化而不是直接报错：测试与离线工具仍要能跑通 full；
+     * 但**必须说出来** —— 静默退回同步等于把"占用整轮"这件事藏起来。
+     */
+    private final DiagnosisRunService runs;
+
+    /** run 的查询口（{@code run_status} 工具用）。 */
+    private final com.jujin.agent.runtime.run.RunStore runStore;
+
     @Inject
     public DiagnosisAbility(com.jujin.agent.assess.engine.DiagnosisPort port,
-                            com.jujin.agent.ledger.AttributionStore attribution) {
+                            com.jujin.agent.ledger.AttributionStore attribution,
+                            DiagnosisRunService runs,
+                            com.jujin.agent.runtime.run.RunStore runStore) {
         this.graph = port;
         this.attribution = attribution;
+        this.runs = runs;
+        this.runStore = runStore;
+    }
+
+    /** 无 run 服务（测试/离线）：full 退回同步，并在输出里明说。 */
+    public DiagnosisAbility(com.jujin.agent.assess.engine.DiagnosisPort port,
+                            com.jujin.agent.ledger.AttributionStore attribution) {
+        this(port, attribution, null, null);
     }
 
     public DiagnosisAbility(com.jujin.agent.assess.engine.DiagnosisPort port) {
-        this(port, null);
+        this(port, null, null, null);
     }
 
     // ── Ability（能力层）────────────────────────────────────
@@ -69,8 +90,11 @@ public final class DiagnosisAbility implements com.jujin.agent.runtime.tool.Abil
 
 
     @Override public java.util.List<Tool> toolsFor(com.jujin.agent.runtime.tool.AbilityContext ctx) {
-        return java.util.List.of(deepDiagnosis(accountOf(ctx), marketOf(ctx), ctx.events()),
-            diagnosisTiming(ctx));
+        var base = new java.util.ArrayList<Tool>();
+        base.add(deepDiagnosis(accountOf(ctx), marketOf(ctx), ctx.events()));
+        base.add(diagnosisTiming(ctx));
+        if (runStore != null) base.add(runStatus());
+        return java.util.List.copyOf(base);
     }
 
     /** 从能力上下文还原账户对象（runtime 只给 id/名，业务对象留在本层构造）。 */
@@ -110,6 +134,7 @@ public void registerInto(ToolRegistry reg, AccountContext account, Market market
                     + "\n- depth=light（默认）：21 节点 / 12 次 LLM 调用 / 数十秒 —— 日常跟踪、持仓体检先用它"
                     + "\n- depth=full：39 节点 / 27 次调用（含牛熊与风险辩论）/ 2–5 分钟 —— 只在用户明确要"
                     + "「深挖」「仔细分析」，或 light 结论存疑时用"
+                    + "\n  **full 不在这里等结果**：它提交一次 run 并立刻返回 runId，之后用 run_status 查。"
                     + "\n\n一次最多 " + MAX_CODES_PER_CALL + " 只。要先缩小范围请用 batch_score / portfolio_risk。";
             }
             @Override public String whenToUse() { return "要回答「这票值不值得买」；先 light（便宜），存疑再 full"; }
@@ -146,6 +171,19 @@ public void registerInto(ToolRegistry reg, AccountContext account, Market market
                     long t0 = System.currentTimeMillis();
                     try {
                         var listener = progressListener(code, events);
+                        if (full) {
+                            // 深挖走 run：不占这一轮。多只时逐只提交，各自有自己的 runId
+                            if (runs == null) {
+                                sb.append("⚠️ run 服务未装配，本次退回**同步**执行（会占用本轮，可能数分钟）。\n");
+                            } else {
+                                var run = runs.submit(account.accountId(), code, market, style);
+                                sb.append("已提交深挖：runId=").append(run.id().value())
+                                  .append("（").append(code).append("）\n")
+                                  .append("本轮不等待结果 —— 用 run_status(runId=")
+                                  .append(run.id().value()).append(") 查进度与结论。\n");
+                                continue;
+                            }
+                        }
                         // 账户身份从能力上下文往下传 —— 诊断会写账户私有的归因/账本
                         var r = full ? graph.full(account.accountId(), code, market, style, listener)
                                      : graph.light(account.accountId(), code, market, style, listener);
@@ -169,6 +207,69 @@ public void registerInto(ToolRegistry reg, AccountContext account, Market market
                 }
                 return sb.toString().trim();
             }
+        };
+    }
+
+    // ── run_status ──────────────────────────────────────────
+
+    /**
+     * 查一次 run 的状态/结论。
+     *
+     * <p>七种状态的措辞**必须彼此可区分**，尤其这三组不能混：
+     * 在跑 vs 在排队、自己停的 vs 环境弄死的、没启动 vs 启动后挂了。
+     * 把任何一组说成同一件事，模型就会得出错误结论（"失败"去重试一个根本没跑的任务，
+     * 或者把"被中断"当成"诊断说没风险"）。
+     */
+    Tool runStatus() {
+        return new Tool() {
+            @Override public String name() { return "run_status"; }
+            @Override public String description() {
+                return "查询一次长任务（如 deep_diagnosis 的 full 深挖）的进度与结论。"
+                    + "七种状态各有不同含义：排队中 / 执行中 / 已完成 / 失败 / 已取消 / 被中断 / 未启动。";
+            }
+            @Override public String whenToUse() { return "提交了深挖之后；或想知道上次那次跑完了没"; }
+            @Override public com.jujin.agent.runtime.core.Sensitivity sensitivity() {
+                return com.jujin.agent.runtime.core.Sensitivity.READ;
+            }
+            @Override public Map<String, Object> parametersSchema() {
+                return Map.of("type", "object", "properties", Map.of(
+                    "runId", Map.of("type", "string", "description", "提交深挖时返回的 runId")),
+                    "required", List.of("runId"));
+            }
+            @Override public String invoke(Map<String, Object> args) {
+                String raw = args.get("runId") == null ? "" : String.valueOf(args.get("runId")).trim();
+                if (raw.isEmpty()) return "缺少 runId。";
+                com.jujin.agent.runtime.run.RunId id;
+                try {
+                    id = com.jujin.agent.runtime.run.RunId.of(raw);
+                } catch (IllegalArgumentException e) {
+                    return "runId 格式不对：" + e.getMessage();
+                }
+                var found = runStore.get(id);
+                if (found.isEmpty()) {
+                    return "没有这个 run（" + raw + "）—— 可能已被清理，或 runId 抄错。";
+                }
+                return describe(found.get());
+            }
+        };
+    }
+
+    /** 一个 run 的人话描述 —— 七态各自的措辞是这条工具的主要价值。 */
+    static String describe(com.jujin.agent.runtime.run.RunHandle h) {
+        long secs = h.elapsedMillis(java.time.Instant.now()) / 1000;
+        String head = "run " + h.id().value() + "（" + h.title() + "）";
+        return switch (h.status()) {
+            case QUEUED -> head + "：**排队中**，还没开始执行 —— 稍后再查，不要重复提交。";
+            case RUNNING -> head + "：**执行中**（" + (h.currentStep() == null ? "准备中" : h.currentStep())
+                + "，已完成 " + h.stepsDone() + " 步，已用 " + secs + "s）—— 不要重复提交。";
+            case SUCCEEDED -> head + "：**已完成**（耗时 " + secs + "s）\n" + h.summary();
+            case FAILED -> head + "：**失败**（耗时 " + secs + "s）—— " + h.error()
+                + "\n这不是「没有风险」，是这次没跑出来。";
+            case CANCELLED -> head + "：**已取消**（主动停止）—— 不是失败，可重新提交。";
+            case INTERRUPTED -> head + "：**被中断**（进程退出或重启打断了它）—— 不是诊断失败，"
+                + "也不是「没有风险」，可以重新提交。";
+            case SKIPPED -> head + "：**未启动**（" + (h.error() == null ? "前置条件不满足" : h.error())
+                + "）—— 它根本没有跑，所以既不是失败，也不能当成任何结论。";
         };
     }
 

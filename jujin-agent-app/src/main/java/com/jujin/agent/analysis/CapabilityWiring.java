@@ -55,6 +55,9 @@ final class CapabilityWiring {
         b.bind(com.jujin.agent.abilities.report.ReportAbility.class)
             .to(com.jujin.agent.abilities.report.ReportAbility.class);
         // 诊断工具化（deep_diagnosis）—— 把 39 节点 DAG 交到 agent 手里
+        // 深挖的 run 服务：提交即返回（DiagnosisAbility 的 full 档依赖它）
+        b.bind(com.jujin.agent.abilities.diagnosis.DiagnosisRunService.class)
+            .to(com.jujin.agent.abilities.diagnosis.DiagnosisRunService.class);
         b.bind(com.jujin.agent.abilities.diagnosis.DiagnosisAbility.class)
             .to(com.jujin.agent.abilities.diagnosis.DiagnosisAbility.class);
         b.bind(com.jujin.agent.abilities.portfolio.PortfolioAbility.class)
