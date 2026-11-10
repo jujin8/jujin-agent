@@ -83,6 +83,7 @@ LLM 配置（诊断必需）：`LLM_API_KEY`（或 `DEEPSEEK_API_KEY`）+ `LLM_B
 - `AGENTS.md` — 项目工作指南（架构总览、API 端点速查、数据层、诊断引擎、IoC 约定）
 - `STORAGE.md` — 存储布局：三个根、五个公开库、私有根目录树
 - `scripts/*.sh` — 五道架构断言；查法与误报边界见 `docs/refactor-state.md` 的「五道守卫」
+- `scripts/export-session-fixture.py` — 把真实会话导出成上下文压缩评测的 fixture（脱敏 + 自动挑事实候选）
 - `scripts/deps-packages.txt` — `check-unused-deps` 的白名单：`<artifactId> <包前缀>`，或 `runtime`。
   加新依赖时补一行前缀；靠 SPI / JDBC 驱动 / 反射按名字找类的库写 `runtime`
   （源码里永远没有 import，写成前缀必误报）。报红时的三种处置见

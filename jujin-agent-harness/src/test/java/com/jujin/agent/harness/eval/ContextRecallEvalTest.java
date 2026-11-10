@@ -36,10 +36,19 @@ import static org.junit.jupiter.api.Assertions.*;
  * </ul>
  *
  * <h2>语料来源（重要）</h2>
- * 这 12 条是**按真实会话形状构造的**（单条超长工具结果、数字密集财报、代码与日期混排、
- * 事实埋在中段/首尾/最近一组等）。本机只有一条真实会话（35 条消息、1125 字符），
- * 凑不出"十几个长会话"，所以先合成；**关键事实是我们指定的**，因此可复现、不含隐私。
- * 等积累到足够的真实长会话，把 fixture 换掉即可，评测代码不用改。
+ * 两档都跑，各有分工：
+ * <ul>
+ *   <li><b>{@code context-recall/*.json}（合成，12+ 条）</b>—— 按真实会话形状构造：
+ *       单条超长工具结果、数字密集财报、代码与日期混排、事实埋在中段/首尾/最近一组。
+ *       事实由我们指定，因此**可复现、不含隐私**，是 Tier A 的确定性底座。</li>
+ *   <li><b>{@code context-recall/real/*.json}（真实会话）</b>—— 由
+ *       {@code scripts/export-session-fixture.py} 从 {@code ~/.jujin-agent/accounts/<id>/sessions/<sid>/events.jsonl}
+ *       导出：6 位代码做确定性置换、数字原样、facts 人工确认。真实会话不会按我们的假设长，
+ *       所以它测的是"合成语料没覆盖到的形状"。</li>
+ * </ul>
+ * 真实语料目前只有 1 条（35 条消息 / 1125 字符的冒烟对话）—— 离"十几个长会话"还差得远，
+ * 所以合成那条腿仍然是主力。等真实会话攒够，跑一次导出脚本丢进 {@code real/} 即可，
+ * **评测代码不用改**（{@link #fixturesArePresent} 只要求 real ≥ 1，不锁死总数）。
  */
 class ContextRecallEvalTest {
 
@@ -85,8 +94,8 @@ class ContextRecallEvalTest {
             if (ok) passed++;
             if (!ok && KNOWN_GAPS.contains(c.id())) knownHit.add(c.id());
             if (!ok && !KNOWN_GAPS.contains(c.id())) unexpected.add(c.id());
-            report.append(String.format("%-26s %-4s %s  压缩=%s%s%n",
-                c.id(), c.expect(), ok ? "✅" : "❌",
+            report.append(String.format("%-26s %-9s %-4s %s  压缩=%s%s%n",
+                c.id(), c.source(), c.expect(), ok ? "✅" : "❌",
                 r == null ? "未触发" : (r.before() + "→" + r.after() + "/档" + r.stage()),
                 missing.isEmpty() ? "" : ("  丢失=" + missing)));
         }
@@ -163,8 +172,8 @@ class ContextRecallEvalTest {
             var missing = c.facts().stream().filter(f -> !text.contains(f)).toList();
             boolean ok = missing.isEmpty();
             if (ok) passed++;
-            report.append(String.format("%-26s %s  摘要=%s  丢失=%s%n",
-                c.id(), ok ? "✅" : "❌", inDigest ? "有" : "无", missing));
+            report.append(String.format("%-26s %-9s %s  摘要=%s  丢失=%s%n",
+                c.id(), c.source(), ok ? "✅" : "❌", inDigest ? "有" : "无", missing));
         }
 
         System.out.println("\n=== P1 跨轮摘要 · 关键事实召回（需模型）===");
@@ -223,7 +232,7 @@ class ContextRecallEvalTest {
     record Msg(String role, String text) { }
 
     record Case(String id, String note, String expect, int budget, List<String> facts,
-                 List<Msg> messages) { }
+                 List<Msg> messages, String source) { }
 
     /**
      * 读语料。
@@ -238,6 +247,14 @@ class ContextRecallEvalTest {
         var dir = Path.of(System.getProperty("basedir", "."),
             "src", "test", "resources", "eval", "context-recall");
         var out = new ArrayList<Case>();
+        collect(dir, out);                       // 合成语料（顶层）
+        collect(dir.resolve("real"), out);       // 真实会话（导出的）
+        if (out.isEmpty()) throw new IllegalStateException("评测语料为空：" + dir.toAbsolutePath());
+        return out;
+    }
+
+    private static void collect(Path dir, List<Case> out) {
+        if (!Files.isDirectory(dir)) return;
         try (var files = Files.list(dir)) {
             for (Path f : files.filter(p -> p.toString().endsWith(".json")).sorted().toList()) {
                 out.add(parseCase(Files.readString(f)));
@@ -245,8 +262,6 @@ class ContextRecallEvalTest {
         } catch (Exception e) {
             throw new IllegalStateException("读取评测语料失败（" + dir.toAbsolutePath() + "）: " + e, e);
         }
-        if (out.isEmpty()) throw new IllegalStateException("评测语料为空：" + dir.toAbsolutePath());
-        return out;
     }
 
     private static Case parseCase(String json) {
@@ -262,15 +277,35 @@ class ContextRecallEvalTest {
         }
         long budget = o.getLong("budget") == null ? 3_000 : o.getLong("budget");
         String expect = o.getString("expect") == null ? "keep" : o.getString("expect");
-        return new Case(o.getString("id"), o.getString("note"), expect, (int) budget, facts, msgs);
+        String source = o.getString("source") == null ? "synthetic" : o.getString("source");
+        return new Case(o.getString("id"), o.getString("note"), expect, (int) budget, facts, msgs, source);
     }
 
-    /** 用例目录必须找得到（防止资源没打进 classpath 时静默跑 0 个）。 */
+    /**
+     * 用例目录必须找得到，且**两档都在**（防止资源没打进 classpath 时静默跑 0 个）。
+     *
+     * <p>不锁死总数：真实语料会随着会话积累变多（跑一次导出脚本就多几条），
+     * 锁总数等于每加一条就要改测试。这里只钉住"每档都不能空"这个下限。
+     */
     @Test
     void fixturesArePresent() {
         var cases = loadCases();
-        assertEquals(15, cases.size(), "评测语料条数变了就更新基线");
-        assertTrue(cases.stream().anyMatch(c -> !c.facts().isEmpty()), "至少要有带事实的用例");
-        assertTrue(cases.stream().anyMatch(c -> c.facts().isEmpty()), "要有负样本");
+        var synthetic = cases.stream().filter(c -> "synthetic".equals(c.source())).toList();
+        var real = cases.stream().filter(c -> "real".equals(c.source())).toList();
+
+        assertTrue(synthetic.size() >= 12, "合成语料少于 12 条（现在 " + synthetic.size() + "）");
+        assertFalse(real.isEmpty(),
+            "没有真实语料：从 ~/.jujin-agent 导出一次（scripts/export-session-fixture.py），"
+                + "把结果放进 resources/eval/context-recall/real/");
+        assertTrue(synthetic.stream().anyMatch(c -> !c.facts().isEmpty()), "至少要有带事实的用例");
+        assertTrue(synthetic.stream().anyMatch(c -> c.facts().isEmpty()), "要有负样本");
+
+        // 真实语料必须"有事实可考"且标了来源 —— 否则它只是多跑了一个用例
+        for (var c : real) {
+            assertFalse(c.facts().isEmpty(), c.id() + " 是真实语料却没有 facts，考不出东西");
+            assertTrue(c.messages().size() >= 8, c.id() + " 只有 " + c.messages().size() + " 条消息");
+            assertNotNull(c.note(), c.id() + " 缺 note，无法追溯来源与脱敏口径");
+        }
+        System.out.printf("语料：合成 %d 条，真实 %d 条%n", synthetic.size(), real.size());
     }
 }
