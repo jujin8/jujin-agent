@@ -120,6 +120,19 @@ public final class WebFetcher {
             contentType, cs.name(), title, text, bytes, bodyTruncated || textTruncated);
     }
 
+    /**
+     * 按"站点 + 参数"抓取 —— `web_fetch` 的第二种姿势。
+     *
+     * <p>为什么要它：让模型自己拼查询串是错误率最高的一步（参数名不可猜、编码易错），
+     * 而"去这个站查这个词"是稳定意图。配方与编码在 {@link com.jujin.agent.content.search.SiteSpec} 里，
+     * **抓取本身仍然走这里** —— 安全闸、超时、体积上限、字符集判定一条都不少。
+     */
+    public Result fetchSite(com.jujin.agent.content.search.SiteSpec site,
+                            java.util.Map<String, String> params,
+                            Duration timeout) throws IOException, InterruptedException {
+        return fetch(site.resolve(params), timeout);
+    }
+
     // ═══════════════════════════════════════════════════════════
     // charset 处理（A 股信息源的关键路径）
     // ═══════════════════════════════════════════════════════════

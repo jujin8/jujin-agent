@@ -6,7 +6,7 @@ import com.jujin.agent.storage.StoragePaths;
 import com.jujin.agent.market.client.TencentQuoteClient;
 import com.jujin.agent.storage.db.PayloadStore;
 import com.jujin.agent.storage.db.QuoteBars;
-import com.jujin.agent.market.account.WatchlistStore;
+import com.jujin.agent.account.WatchlistStore;
 import com.jujin.freeway.db.Database;
 import com.jujin.freeway.ioc.annotation.Inject;
 import org.slf4j.Logger;

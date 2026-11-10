@@ -25,7 +25,7 @@ import com.jujin.agent.market.client.BaiduKLineClient;
 import com.jujin.agent.storage.Market;
 import com.jujin.agent.market.service.QuoteService;
 import com.jujin.agent.storage.StoragePaths;
-import com.jujin.agent.market.account.WatchlistStore;
+import com.jujin.agent.account.WatchlistStore;
 
 /**
  * 行情域 HTTP handlers — 数据采集/统计/板块/回填/就绪等后台管理段

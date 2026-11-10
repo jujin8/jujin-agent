@@ -237,7 +237,7 @@ class PortfolioServiceTest {
      */
     @Test
     void switchingAccount_movesDataDomain(@TempDir Path homeDir) {
-        var accounts = new com.jujin.agent.market.account.AccountStore(homeDir);
+        var accounts = new com.jujin.agent.account.AccountStore(homeDir);
         var svc = new PortfolioService(homeDir, accounts);
 
         svc.execute(diag(Decision.BUY, 50), new BigDecimal("100.00"), Market.CN);
@@ -268,7 +268,7 @@ class PortfolioServiceTest {
      */
     @Test
     void inFlightWriteTargetsTheAccountItWasComputedFor(@TempDir Path homeDir) {
-        var accounts = new com.jujin.agent.market.account.AccountStore(homeDir);
+        var accounts = new com.jujin.agent.account.AccountStore(homeDir);
         var svc = new PortfolioService(homeDir, accounts);
         svc.execute(diag(Decision.BUY, 50), new BigDecimal("100.00"), Market.CN);
 
@@ -293,7 +293,7 @@ class PortfolioServiceTest {
     /** 两个账户的持仓文件物理隔离（同名 code 也不互相覆盖）。 */
     @Test
     void accountsHaveDistinctPortfolioFiles(@TempDir Path homeDir) {
-        var accounts = new com.jujin.agent.market.account.AccountStore(homeDir);
+        var accounts = new com.jujin.agent.account.AccountStore(homeDir);
         var svc = new PortfolioService(homeDir, accounts);
         accounts.create("family", "家人账户", Market.CN);
 

@@ -3,7 +3,7 @@ package com.jujin.agent.abilities;
 import com.jujin.agent.assess.engine.DiagnosisPort;
 import com.jujin.agent.storage.AccountContext;
 import com.jujin.agent.storage.Market;
-import com.jujin.agent.market.account.WatchlistStore;
+import com.jujin.agent.account.WatchlistStore;
 import com.jujin.agent.content.docs.DocSearchStore;
 import com.jujin.agent.content.docs.DocumentStore;
 import com.jujin.agent.content.docs.InboxStore;
@@ -42,7 +42,7 @@ class ToolDeclarationsTest {
         new MarketAbility(null, null, null, new WatchlistStore(homeDir))
             .registryFor(AccountContext.local(), Market.CN)
             .specs().forEach(s -> reg.register(noop(s)));
-        new WebAbility(new WebFetcher(), docs, new DocSearchStore(docs))
+        new WebAbility(new WebFetcher(), docs, new DocSearchStore(docs), new com.jujin.agent.content.search.WebSearch("", ""))
             .registerInto(reg);
         new DocumentAbility(new InboxStore(homeDir), docs).registerInto(reg, AccountContext.local());
         new ReportAbility(new ReportStore(homeDir, docs), null).registerInto(reg);

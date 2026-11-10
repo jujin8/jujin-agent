@@ -25,7 +25,7 @@ import com.jujin.agent.market.client.FundamentalsClient;
 import com.jujin.agent.storage.Market;
 import com.jujin.agent.storage.StockIdentity;
 import com.jujin.agent.market.client.TencentQuoteClient;
-import com.jujin.agent.market.account.WatchlistStore;
+import com.jujin.agent.account.WatchlistStore;
 
 /**
  * Operational routes for analysis-related monitoring and portfolio control.

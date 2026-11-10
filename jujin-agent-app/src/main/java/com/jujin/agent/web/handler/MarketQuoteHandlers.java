@@ -23,7 +23,7 @@ import com.jujin.agent.storage.Market;
 import com.jujin.agent.market.service.QuoteService;
 import com.jujin.agent.market.client.UsKLineClient;
 import com.jujin.agent.market.client.UsQuoteClient;
-import com.jujin.agent.market.account.WatchlistStore;
+import com.jujin.agent.account.WatchlistStore;
 
 /**
  * 行情查询域 HTTP handlers — 行情/K线/指标/watchlist。

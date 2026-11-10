@@ -1,16 +1,13 @@
-package com.jujin.agent.market.account;
+package com.jujin.agent.account;
 
 import com.jujin.agent.storage.AtomicFile;
 
 import com.jujin.agent.storage.StoreFormat;
 
-import com.jujin.agent.storage.Market;
 
-import com.jujin.agent.storage.StockIdentity;
 
 import com.jujin.agent.storage.StoragePaths;
 
-import com.jujin.agent.market.client.TencentQuoteClient;
 
 import com.jujin.freeway.commons.json.JsonArray;
 import com.jujin.freeway.commons.json.JsonObject;
@@ -66,15 +63,14 @@ public final class AlertService {
     }
 
     /** Check alerts against current quotes. Returns triggered alerts. */
-    public List<Alert> check(TencentQuoteClient quoteClient) {
+    public List<Alert> check(QuoteLookup quotes) {
         List<Alert> triggered = new ArrayList<>();
         var toRemove = new ArrayList<Alert>();
         for (Alert a : alerts) {
             if (a.triggered()) continue;
             try {
-                var q = quoteClient.fetchOne(StockIdentity.of(a.code(), Market.detect(a.code())));
-                if (q == null || q.curPrice() == null) continue;
-                BigDecimal price = q.curPrice();
+                BigDecimal price = quotes.latestPrice(a.code());
+                if (price == null) continue;
                 boolean hit = "above".equals(a.direction())
                     ? price.compareTo(a.targetPrice()) >= 0
                     : price.compareTo(a.targetPrice()) <= 0;

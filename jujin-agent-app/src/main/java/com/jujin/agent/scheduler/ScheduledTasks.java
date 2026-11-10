@@ -1,7 +1,7 @@
 package com.jujin.agent.scheduler;
 
 import com.jujin.agent.market.event.NotifyEvent;
-import com.jujin.agent.market.account.AlertService;
+import com.jujin.agent.account.AlertService;
 import com.jujin.agent.storage.StoragePaths;
 import com.jujin.agent.market.client.TencentQuoteClient;
 import com.jujin.agent.market.client.WebhookClient;
@@ -85,7 +85,18 @@ public final class ScheduledTasks {
             LOG.info("[collect] valuation rows: {}", n);
         });
         step("collect", "alerts check", () -> {
-            var triggered = c.get(AlertService.class).check(c.get(TencentQuoteClient.class));
+            var client = c.get(TencentQuoteClient.class);
+            var triggered = c.get(AlertService.class).check(code -> {
+                try {
+                    var q = client.fetchOne(com.jujin.agent.storage.StockIdentity.of(
+                        code, com.jujin.agent.storage.Market.detect(code)));
+                    return q == null ? null : q.curPrice();
+                } catch (java.io.IOException | InterruptedException e) {
+                    // 取价失败按"本次跳过"处理 —— 告警是反复执行的，单次网络抖动不该让整轮失败
+                    if (e instanceof InterruptedException) Thread.currentThread().interrupt();
+                    return null;
+                }
+            });
             for (var a : triggered) {
                 c.get(EventBus.class).publish(new NotifyEvent.PriceAlert(
                     a.code(), a.name(), a.direction(), a.targetPrice(),
@@ -114,7 +125,7 @@ public final class ScheduledTasks {
             // **按账户分别回填**：账本是账户私有数据（各自的库），
             // 跨账户聚合会把"别人的准确率"算进你的统计。
             var backfill = c.get(com.jujin.agent.abilities.support.ledger.LedgerBackfill.class);
-            for (var account : c.get(com.jujin.agent.market.account.AccountStore.class).list()) {
+            for (var account : c.get(com.jujin.agent.account.AccountStore.class).list()) {
                 var summary = backfill.run(account.accountId(), java.time.LocalDate.now());
                 if (summary.filled() + summary.skippedNoData() > 0) {
                     LOG.info("[collect] ledger backfill({}): filled={} noData={} notMature={}",

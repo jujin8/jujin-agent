@@ -26,6 +26,9 @@ final class CapabilityWiring {
         b.bind(com.jujin.agent.abilities.market.MarketAbility.class)
             .to(com.jujin.agent.abilities.market.MarketAbility.class);
         // 网络/文档工具（web_fetch / doc_search / web_search）
+        // 外部搜索：provider 由 WEBSEARCH_PROVIDER / WEBSEARCH_API_KEY 选（默认 none = 显式降级）
+        b.bind(com.jujin.agent.content.search.WebSearch.class)
+            .to(com.jujin.agent.content.search.WebSearch.class);
         b.bind(com.jujin.agent.content.fetch.WebFetcher.class)
             .to(com.jujin.agent.content.fetch.WebFetcher.class);
         b.bind(com.jujin.agent.content.docs.DocumentStore.class)

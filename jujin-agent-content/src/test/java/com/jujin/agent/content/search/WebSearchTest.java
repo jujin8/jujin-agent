@@ -1,0 +1,51 @@
+package com.jujin.agent.content.search;
+
+import org.junit.jupiter.api.Test;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+/** provider 选择与降级 —— 这决定了模型看到的是"没配"还是"没有结果"。 */
+class WebSearchTest {
+
+    @Test
+    void noConfig_degradesExplicitly_notSilently() {
+        var ws = new WebSearch("", "");
+
+        var r = ws.search(SearchQuery.of("央行 降准"));
+
+        assertEquals("none", r.provider());
+        assertTrue(r.failed(), "未配置必须标记为失败，否则调用方会当成'没有结果'");
+        assertTrue(r.hits().isEmpty());
+        assertTrue(r.note().contains("WEBSEARCH_PROVIDER"), r.note());
+        assertTrue(r.note().contains("web_fetch"), "降级说明必须给出替代路径: " + r.note());
+    }
+
+    @Test
+    void knownProviders_areSelectedByName() {
+        assertEquals("tavily", WebSearch.pick("tavily", "k").id());
+        assertEquals("brave", WebSearch.pick(" Brave ", "k").id(), "大小写与空白要容错");
+        assertTrue(WebSearch.pick("tavily", "k").ready());
+        assertFalse(WebSearch.pick("tavily", "").ready(), "没密钥就是没就绪");
+    }
+
+    @Test
+    void unknownProvider_saysSoInsteadOfPretending() {
+        var r = WebSearch.pick("bogus", "k").search(SearchQuery.of("x"));
+        assertTrue(r.failed());
+        assertEquals("none", r.provider());
+        assertTrue(r.note().contains("bogus"), r.note());
+    }
+
+    /** provider 抛异常也不能让工具炸：工具层只返回文本。 */
+    @Test
+    void providerThrowing_isCaught() {
+        SearchProvider boom = new SearchProvider() {
+            @Override public String id() { return "boom"; }
+            @Override public boolean ready() { return true; }
+            @Override public SearchResult search(SearchQuery q) { throw new IllegalStateException("炸了"); }
+        };
+        var r = new WebSearch(boom).search(SearchQuery.of("x"));
+        assertTrue(r.failed());
+        assertTrue(r.note().contains("炸了"), r.note());
+    }
+}

@@ -4,7 +4,7 @@ import com.jujin.agent.storage.Market;
 
 import com.jujin.agent.market.index.StockInfoIndex;
 
-import com.jujin.agent.market.account.WatchlistStore;
+import com.jujin.agent.account.WatchlistStore;
 
 import com.jujin.agent.market.index.StockInfoEnricher;
 

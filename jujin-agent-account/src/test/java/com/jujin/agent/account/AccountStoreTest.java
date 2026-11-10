@@ -1,4 +1,4 @@
-package com.jujin.agent.market.account;
+package com.jujin.agent.account;
 
 import com.jujin.agent.storage.Market;
 
@@ -6,9 +6,9 @@ import com.jujin.agent.storage.StoragePaths;
 
 import com.jujin.agent.storage.AccountContext;
 
-import com.jujin.agent.market.account.WatchlistStore;
+import com.jujin.agent.account.WatchlistStore;
 
-import com.jujin.agent.market.account.AccountStore;
+import com.jujin.agent.account.AccountStore;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;

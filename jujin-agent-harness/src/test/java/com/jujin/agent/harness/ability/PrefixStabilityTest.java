@@ -1,7 +1,7 @@
 package com.jujin.agent.harness.ability;
 
 import com.jujin.agent.storage.Market;
-import com.jujin.agent.market.account.WatchlistStore;
+import com.jujin.agent.account.WatchlistStore;
 import com.jujin.agent.content.docs.DocSearchStore;
 import com.jujin.agent.content.docs.DocumentStore;
 import com.jujin.agent.content.docs.InboxStore;
@@ -64,7 +64,7 @@ class PrefixStabilityTest {
         var docs = new DocumentStore(homeDir);
         List<Ability> all = List.of(
             new MarketAbility(null, null, null, new WatchlistStore(homeDir)),
-            new WebAbility(new WebFetcher(), docs, new DocSearchStore(docs)),
+            new WebAbility(new WebFetcher(), docs, new DocSearchStore(docs), new com.jujin.agent.content.search.WebSearch("", "")),
             new DocumentAbility(new InboxStore(homeDir), docs),
             new ReportAbility(new ReportStore(homeDir, docs), null),
             new DiagnosisAbility(fakePort(), null),

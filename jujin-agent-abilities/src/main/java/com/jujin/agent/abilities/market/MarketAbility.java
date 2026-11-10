@@ -5,7 +5,7 @@ import com.jujin.agent.market.client.NewsClient;
 import com.jujin.agent.storage.StockIdentity;
 import com.jujin.agent.market.index.StockInfoIndex;
 import com.jujin.agent.market.client.TencentQuoteClient;
-import com.jujin.agent.market.account.WatchlistStore;
+import com.jujin.agent.account.WatchlistStore;
 import com.jujin.agent.runtime.tool.ToolRegistry;
 import com.jujin.agent.runtime.tool.Tool;
 import com.jujin.freeway.ioc.annotation.Inject;

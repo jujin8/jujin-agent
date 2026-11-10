@@ -1,7 +1,7 @@
 package com.jujin.agent.scheduler;
 
 import com.jujin.agent.abilities.automation.AutomationAbility;
-import com.jujin.agent.market.account.AccountStore;
+import com.jujin.agent.account.AccountStore;
 import com.jujin.agent.storage.db.ScheduleStore;
 import com.jujin.freeway.ioc.annotation.Inject;
 import org.slf4j.Logger;

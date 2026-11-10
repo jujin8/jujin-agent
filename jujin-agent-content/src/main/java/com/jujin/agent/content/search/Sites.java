@@ -1,0 +1,43 @@
+package com.jujin.agent.content.search;
+
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
+
+/**
+ * 内置的站点抓取配方 —— **让"去某站搜某词"变成一次调用**。
+ *
+ * <p>模板只放查询入口（稳定且公开），不放结果解析规则：解析 HTML 是脆的，
+ * 一旦站点改版就会静默给出错数据。这里只负责把"站点 + 参数"变成 URL，
+ * 抓回来之后仍走 {@code WebFetcher} 的正文抽取，模型自己判断够不够。
+ *
+ * <p>参数名各站不同（{@code wd} / {@code q} / {@code keyword}），所以按站点声明，
+ * 拼错会直接报错而不是 404 —— 后者会让模型以为"这个站没有这条信息"。
+ */
+public final class Sites {
+
+    private static final Map<String, SiteSpec> DEFAULT = build();
+
+    private Sites() {}
+
+    private static Map<String, SiteSpec> build() {
+        var m = new LinkedHashMap<String, SiteSpec>();
+        m.put("eastmoney", new SiteSpec("eastmoney", "东方财富站内搜索",
+            "https://so.eastmoney.com/web/s?keyword={q}", Set.of("q", "page")));
+        m.put("baidu", new SiteSpec("baidu", "百度",
+            "https://www.baidu.com/s?wd={q}", Set.of("q")));
+        m.put("bing", new SiteSpec("bing", "Bing",
+            "https://www.bing.com/search?q={q}", Set.of("q")));
+        return Map.copyOf(m);
+    }
+
+    public static Optional<SiteSpec> find(String id) {
+        return id == null ? Optional.empty() : Optional.ofNullable(DEFAULT.get(id.trim().toLowerCase(java.util.Locale.ROOT)));
+    }
+
+    public static List<String> ids() {
+        return List.copyOf(DEFAULT.keySet());
+    }
+}

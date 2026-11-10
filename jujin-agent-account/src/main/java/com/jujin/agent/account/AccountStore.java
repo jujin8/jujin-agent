@@ -1,4 +1,4 @@
-package com.jujin.agent.market.account;
+package com.jujin.agent.account;
 
 import com.jujin.agent.storage.AtomicFile;
 

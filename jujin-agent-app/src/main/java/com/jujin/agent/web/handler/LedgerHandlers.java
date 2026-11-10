@@ -21,10 +21,10 @@ public final class LedgerHandlers {
 
     public static final class Stats implements RouteHandler {
         private final LedgerStats stats;
-        private final com.jujin.agent.market.account.AccountStore accounts;
+        private final com.jujin.agent.account.AccountStore accounts;
 
         @Inject
-        public Stats(LedgerStats stats, com.jujin.agent.market.account.AccountStore accounts) {
+        public Stats(LedgerStats stats, com.jujin.agent.account.AccountStore accounts) {
             this.stats = stats;
             this.accounts = accounts;
         }
@@ -47,11 +47,11 @@ public final class LedgerHandlers {
      */
     public static final class RoleVerdicts implements RouteHandler {
         private final com.jujin.agent.storage.db.AttributionStore ledger;
-        private final com.jujin.agent.market.account.AccountStore accounts;
+        private final com.jujin.agent.account.AccountStore accounts;
 
         @Inject
         public RoleVerdicts(com.jujin.agent.storage.db.AttributionStore ledger,
-                            com.jujin.agent.market.account.AccountStore accounts) {
+                            com.jujin.agent.account.AccountStore accounts) {
             this.ledger = ledger;
             this.accounts = accounts;
         }

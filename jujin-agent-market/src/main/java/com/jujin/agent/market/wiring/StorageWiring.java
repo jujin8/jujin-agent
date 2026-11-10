@@ -6,15 +6,15 @@ import com.jujin.agent.market.gateway.MarketDataGatewayImpl;
 
 import com.jujin.agent.market.service.DataFeed;
 
-import com.jujin.agent.market.account.AlertService;
+import com.jujin.agent.account.AlertService;
 
 import com.jujin.agent.market.index.StockInfoEnricher;
 
 import com.jujin.agent.market.index.StockInfoIndex;
 
-import com.jujin.agent.market.account.WatchlistStore;
+import com.jujin.agent.account.WatchlistStore;
 
-import com.jujin.agent.market.account.AccountStore;
+import com.jujin.agent.account.AccountStore;
 
 import com.jujin.agent.storage.StoragePaths;
 

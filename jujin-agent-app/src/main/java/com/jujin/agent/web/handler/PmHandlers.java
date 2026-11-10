@@ -31,10 +31,10 @@ public final class PmHandlers {
 
     public static final class Dossier implements RouteHandler {
         private final PmProfile profiles;
-        private final com.jujin.agent.market.account.AccountStore accounts;
+        private final com.jujin.agent.account.AccountStore accounts;
 
         @Inject
-        public Dossier(PmProfile profiles, com.jujin.agent.market.account.AccountStore accounts) {
+        public Dossier(PmProfile profiles, com.jujin.agent.account.AccountStore accounts) {
             this.profiles = profiles;
             this.accounts = accounts;
         }

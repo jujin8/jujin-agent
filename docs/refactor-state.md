@@ -9,8 +9,8 @@
 
 | 项 | 值 |
 |---|---|
-| 模块数 | 12（`runtime / storage / indicators / session / content / market / quant / assess / abilities / harness / app / cli`） |
-| 测试 | **1271 个，`mvn -o -DskipFrontend=true verify` BUILD SUCCESS**（五道构建护栏 + 上下文压缩离线评测 + 启动守卫） |
+| 模块数 | 13（`runtime / storage / indicators / session / content / account / market / quant / assess / abilities / harness / app / cli`） |
+| 测试 | **1283 个，`mvn -o -DskipFrontend=true verify` BUILD SUCCESS**（五道构建护栏 + 上下文压缩离线评测 + 启动守卫） |
 | 架构断言 | `scripts/check-retired.sh`（退场符号 + 模块依赖方向）、`scripts/check-deps.sh`（pom 声明 ↔ 实际引用）、`scripts/check-packages.sh`（quant 包依赖 DAG + 端口化债务棘轮）、`scripts/check-cycles.sh`（包级互相 import）、`scripts/check-unused-deps.sh`（外部依赖声明了却不用）——都绑在 `verify`；**各自的误报边界见下文「五道守卫」** |
 | 成品 jar | `jujin-agent-app/target/jujin-agent.jar` 16.0 MB；TUI `jujin-agent-cli-0.1.12.jar` 1.7 MB |
 
@@ -1927,6 +1927,55 @@ test 作用域）、5 个 pom、4 个守卫脚本、`bin/backend.sh`、5 个文�
 改动面 96 处引用，等有第二个理由动 `session` 时一起做。
 
 **验证**：`mvn -o -DskipFrontend=true clean verify` BUILD SUCCESS，1271 个测试不增不减，五道守卫全绿。
+
+### account 独立：私有域的"谁在用谁"定案（2026-11-10）
+
+`market.account`（`AccountStore`/`WatchlistStore`/`AlertService`）是**账户私有状态**，
+不是行情。切出去时撞上一个真问题：两个模块**互相需要** ——
+
+- account → market：`AlertService.check()` 要取最新价；
+- market → account：`DataCollector`/`SectorDerivedService` 要读自选（采哪些票）。
+
+Maven 直接拒建（reactor cyclic reference）。这不是靠"再拆一个包"能绕过的，必须定方向。
+
+**定案：account 在下，market 在上**（采集读自选是真实的先后关系），
+告警对行情的需求收成一个单方法口子 `account.QuoteLookup.latestPrice(code)`，
+实现由 `app` 的调度器用 `TencentQuoteClient` 注入（取价失败按"本次跳过"处理，
+告警是反复执行的，单次网络抖动不该让整轮失败）。
+
+**代价与收益**：多了一个接口和一处 lambda；换来的是 DAG 成立，且 account 不再认识
+`TencentQuoteClient`（行情客户端长什么样是 market 的内部细节）。
+
+### 外部搜索：provider 抽象 + 站点配方（2026-11-10）
+
+`web_search` 此前是一个**永远返回"未配置"的桩**。现在是真的：
+
+| 层 | 类 | 职责 |
+|---|---|---|
+| 统一模型 | `SearchQuery` / `SearchHit` / `SearchResult` | 上层只认这三样 |
+| provider | `SearchProvider` + `TavilySearchProvider` / `BraveSearchProvider` / `NullSearchProvider` | 各服务商方言 → 统一命中 |
+| 解析 | `Hits.fromTavily` / `Hits.fromBrave` | **不碰网络**，单测可钉死 |
+| 选择 | `WebSearch` | 按 `WEBSEARCH_PROVIDER` / `WEBSEARCH_API_KEY` 选，默认 `none` |
+| 站点配方 | `SiteSpec` + `Sites` | 站点 + 参数 → URL（`web_fetch` 的第二种姿势） |
+
+参照 cindy 的 web search 插件与 solon 的 websearch：**一个请求/响应模型 + 多个 provider**，
+换服务商是配置的事，不是改代码的事。
+
+**三条纪律**（都是这个项目栽过的）：
+
+1. **未配置 ≠ 没有结果**：`NullSearchProvider` 返回 `failed=true` + 替代路径
+   （`search_news` / `web_fetch`）。静默空会让模型得出"网上没这消息"。
+2. **解析失败也要说清**：provider 的 catch 分支一律返回 `failed` 与原因，
+   绝不返回空列表冒充"没搜到"。
+3. **没有 url 的条目直接丢**：留着会让模型去编链接。
+
+**"在搜索的基础上再实现抓取"**：`web_fetch` 现在支持 `site` + `params` 两种姿势 ——
+`{"site":"eastmoney","params":{"q":"央行降准"}}` 由 `SiteSpec` 拼出 URL 再抓。
+参数名按站点声明（`wd`/`q`/`keyword` 各不相同），**写错直接报错而不是 404** ——
+404 会被模型读成"这个站没有这条信息"。拼接后仍走 `SsrfGuard`，站点可配不等于可以打内网。
+
+新增测试 12 个：解析（含缺 url、limit 上限、时间解析失败）、provider 选择与降级、
+站点参数编码与未声明参数拒绝。
 
 ### 五道守卫：查什么、什么时候会误报（2026-11-10）
 
