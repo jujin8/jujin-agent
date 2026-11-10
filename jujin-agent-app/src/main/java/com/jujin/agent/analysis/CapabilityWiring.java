@@ -150,8 +150,8 @@ final class CapabilityWiring {
         b.contribute(com.jujin.agent.runtime.tool.Ability.class)
             .add(com.jujin.agent.abilities.dataops.DataOpsAbility.class);
         // 用户定时任务：存储/触发在 app 侧，能力只认接口（abilities 不依赖 app）
-        b.bind(com.jujin.agent.storage.db.ScheduleStore.class)
-            .to(com.jujin.agent.storage.db.ScheduleStore.class);
+        b.bind(com.jujin.agent.scheduler.ScheduleStore.class)
+            .to(com.jujin.agent.scheduler.ScheduleStore.class);
         b.bind(com.jujin.agent.scheduler.ScheduleService.class)
             .to(com.jujin.agent.scheduler.ScheduleService.class);
         b.bind(com.jujin.agent.abilities.automation.AutomationAbility.Schedules.class)

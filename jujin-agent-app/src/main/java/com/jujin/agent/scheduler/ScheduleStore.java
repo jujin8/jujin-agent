@@ -1,4 +1,6 @@
-package com.jujin.agent.storage.db;
+package com.jujin.agent.scheduler;
+
+import com.jujin.agent.storage.db.AccountDatabases;
 
 import com.jujin.freeway.db.Database;
 import com.jujin.freeway.ioc.annotation.Inject;

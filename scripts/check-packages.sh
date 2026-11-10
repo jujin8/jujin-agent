@@ -152,9 +152,17 @@ check_face "jujin-agent-market/src/main/java/com/jujin/agent/market/spi" "market
 debt_list="scripts/port-debt.txt"
 if [ -f "$debt_list" ]; then
     actual=$(mktemp)
-    grep -rl --include='*.java' 'import com\.jujin\.agent\.storage\.db\.' \
-        jujin-agent-abilities/src/main/java jujin-agent-app/src/main/java 2>/dev/null \
-        | sort > "$actual"
+    # 口径：**表级实现**才算债务。`AccountDatabases`（按账户开库的句柄）与
+    # `WriteGate`（写闸）是存储基础设施，不是某张表的实现 —— 一个住在 app 的私有
+    # store（如 ScheduleStore）必须用它开自己的库，把它算成"绕过端口直连表"是误判。
+    # 2026-11-10 收紧到"除这两个之外的 storage.db 导入"。
+    find jujin-agent-abilities/src/main/java jujin-agent-app/src/main/java -name '*.java' -print0 2>/dev/null \
+        | xargs -0 -r perl -ne '
+            next unless /^import com\.jujin\.agent\.storage\.db\.(\w+);/;
+            my $c = $1;
+            next if $c eq "AccountDatabases" || $c eq "WriteGate";
+            print "$ARGV\n";' \
+        | sort -u > "$actual"
     added=$(comm -13 <(sort "$debt_list") "$actual")
     removed=$(comm -23 <(sort "$debt_list") "$actual")
     if [ -n "$added" ]; then

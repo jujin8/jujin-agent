@@ -241,10 +241,10 @@ public final class SystemHandlers {
      */
     public static final class SchedulesHandler implements RouteHandler {
         private final com.jujin.agent.scheduler.ScheduleService service;
-        private final com.jujin.agent.storage.db.ScheduleStore store;
+        private final com.jujin.agent.scheduler.ScheduleStore store;
         private final com.jujin.agent.account.AccountStore accounts;
         public SchedulesHandler(@Inject com.jujin.agent.scheduler.ScheduleService service,
-                                @Inject com.jujin.agent.storage.db.ScheduleStore store,
+                                @Inject com.jujin.agent.scheduler.ScheduleStore store,
                                 @Inject com.jujin.agent.account.AccountStore accounts) {
             this.service = service; this.store = store; this.accounts = accounts;
         }
@@ -282,9 +282,9 @@ public final class SystemHandlers {
 
     /** 运行历史 —— `GET /api/schedules/{id}/runs`。 */
     public static final class ScheduleRunsHandler implements RouteHandler {
-        private final com.jujin.agent.storage.db.ScheduleStore store;
+        private final com.jujin.agent.scheduler.ScheduleStore store;
         private final com.jujin.agent.account.AccountStore accounts;
-        public ScheduleRunsHandler(@Inject com.jujin.agent.storage.db.ScheduleStore store,
+        public ScheduleRunsHandler(@Inject com.jujin.agent.scheduler.ScheduleStore store,
                                    @Inject com.jujin.agent.account.AccountStore accounts) {
             this.store = store; this.accounts = accounts;
         }

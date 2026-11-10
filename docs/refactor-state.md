@@ -2108,6 +2108,23 @@ agent 只产出候选，采纳与否由人决定 —— 这与上面的实测结
 不拖垮整张表（否则改配置就成了全有或全无）。内置的三个站点降级为**起步样例**——
 站点模板是最容易过期的东西，硬编码等于把"下次改版要发版"写进设计。
 
+### ScheduleStore 归位 app（2026-11-10）
+
+同一个判据的续：`ScheduleStore`（定时任务，297 行）的**唯一消费者是 app 的调度器**
+（`ScheduleService`/`ScheduleRunner`/`ScheduleLoop`/`ScheduleManager`），
+它不是被多层共享的叶子，而是 app 私有存储 —— 私有 store 跟着消费者走。
+
+搬到 `com.jujin.agent.scheduler`，测试随行。
+
+**棘轮口径也顺手收紧了一处**（这次搬家暴露的误判）：债务计量的是"上层绕过端口
+**读写别人的表**"，而 `AccountDatabases`（按账户开库的句柄）与 `WriteGate`（写闸）
+是**存储基础设施**，不是某张表的实现 —— 一个住在 app 的私有 store 必须用它开自己的库。
+把它们算作债务，会把"正确的归属"判成"新增泄漏"。现在只认 `storage.db` 里
+**除这两个之外**的导入，并反向验证过（造一个 import `KlineStore` 的文件 → 立刻红）。
+
+**债务 15 → 12**（三个调度类不再 import `storage.db`；搬过去的 `ScheduleStore` 自身
+只 import 基础设施句柄，不计入）。
+
 ### ledger 独立：业务 store 不该住在存储层（2026-11-10）
 
 `storage` 的章程是「表结构 / 迁移 / 读写 / 三个根」——**基础设施**。
