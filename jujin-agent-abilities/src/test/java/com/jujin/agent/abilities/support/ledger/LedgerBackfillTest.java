@@ -87,11 +87,11 @@ class LedgerBackfillTest {
 
     /** 有数据：收益/超额/MAE 都要算出来。 */
     @Test
-    void fillsWhenDataIsAvailable(@TempDir Path appDir) throws Exception {
-        var db = sqlite(appDir.resolve("attr.db"));
+    void fillsWhenDataIsAvailable(@TempDir Path homeDir) throws Exception {
+        var db = sqlite(homeDir.resolve("attr.db"));
         try {
-            var ledger = new AttributionStore(new com.jujin.agent.data.db.AccountDatabases(appDir));
-            var klines = new KlineStore(appDir);
+            var ledger = new AttributionStore(new com.jujin.agent.data.db.AccountDatabases(homeDir));
+            var klines = new KlineStore(homeDir);
 
             double[] stock = new double[60];
             for (int i = 0; i < 60; i++) stock[i] = 100 + i * 0.5;      // 稳步上涨
@@ -115,11 +115,11 @@ class LedgerBackfillTest {
 
     /** 未到期：一条都不动 —— 早填拿到的是不完整区间。 */
     @Test
-    void doesNotFillBeforeMaturity(@TempDir Path appDir) throws Exception {
-        var db = sqlite(appDir.resolve("attr.db"));
+    void doesNotFillBeforeMaturity(@TempDir Path homeDir) throws Exception {
+        var db = sqlite(homeDir.resolve("attr.db"));
         try {
-            var ledger = new AttributionStore(new com.jujin.agent.data.db.AccountDatabases(appDir));
-            var klines = new KlineStore(appDir);
+            var ledger = new AttributionStore(new com.jujin.agent.data.db.AccountDatabases(homeDir));
+            var klines = new KlineStore(homeDir);
             recordDecision(ledger, "600519", "momentum");
 
             // momentum 建议持仓 40 交易日 ≈ 58 自然日；这里只过 5 天
@@ -135,11 +135,11 @@ class LedgerBackfillTest {
 
     /** 数据不足：写 null，**不写 0**。 */
     @Test
-    void missingDataWritesNullNotZero(@TempDir Path appDir) throws Exception {
-        var db = sqlite(appDir.resolve("attr.db"));
+    void missingDataWritesNullNotZero(@TempDir Path homeDir) throws Exception {
+        var db = sqlite(homeDir.resolve("attr.db"));
         try {
-            var ledger = new AttributionStore(new com.jujin.agent.data.db.AccountDatabases(appDir));
-            var klines = new KlineStore(appDir);
+            var ledger = new AttributionStore(new com.jujin.agent.data.db.AccountDatabases(homeDir));
+            var klines = new KlineStore(homeDir);
             recordDecision(ledger, "000001", "momentum");   // 没有任何 K 线
 
             var summary = backfill(ledger, klines).run("local", LocalDate.of(2024, 6, 1));
@@ -158,11 +158,11 @@ class LedgerBackfillTest {
 
     /** 重跑幂等：同一条不会变成两行。 */
     @Test
-    void rerunOverwritesSameRow(@TempDir Path appDir) throws Exception {
-        var db = sqlite(appDir.resolve("attr.db"));
+    void rerunOverwritesSameRow(@TempDir Path homeDir) throws Exception {
+        var db = sqlite(homeDir.resolve("attr.db"));
         try {
-            var ledger = new AttributionStore(new com.jujin.agent.data.db.AccountDatabases(appDir));
-            var klines = new KlineStore(appDir);
+            var ledger = new AttributionStore(new com.jujin.agent.data.db.AccountDatabases(homeDir));
+            var klines = new KlineStore(homeDir);
             double[] stock = new double[60];
             for (int i = 0; i < 60; i++) stock[i] = 100 + i;
             seedKline(klines, "600519", Market.CN, AS_OF, stock);
@@ -181,11 +181,11 @@ class LedgerBackfillTest {
 
     /** 未知策略/空 strategy → 用默认 horizon，不因查不到而跳过。 */
     @Test
-    void unknownStrategyFallsBackToDefaultHorizon(@TempDir Path appDir) throws Exception {
-        var db = sqlite(appDir.resolve("attr.db"));
+    void unknownStrategyFallsBackToDefaultHorizon(@TempDir Path homeDir) throws Exception {
+        var db = sqlite(homeDir.resolve("attr.db"));
         try {
-            var ledger = new AttributionStore(new com.jujin.agent.data.db.AccountDatabases(appDir));
-            var klines = new KlineStore(appDir);
+            var ledger = new AttributionStore(new com.jujin.agent.data.db.AccountDatabases(homeDir));
+            var klines = new KlineStore(homeDir);
             ledger.recordDecision("local", "CN:600519:weird:2024-01-02",
                 new Decision(AS_OF, "CN", "600519", "weird", "weird", "BUY", 10, 0.5));
 

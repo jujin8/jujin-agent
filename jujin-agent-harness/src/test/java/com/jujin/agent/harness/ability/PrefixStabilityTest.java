@@ -60,13 +60,13 @@ class PrefixStabilityTest {
         };
     }
 
-    private static AbilityCatalog catalog(Path appDir) {
-        var docs = new DocumentStore(appDir);
+    private static AbilityCatalog catalog(Path homeDir) {
+        var docs = new DocumentStore(homeDir);
         List<Ability> all = List.of(
-            new MarketAbility(null, null, null, new WatchlistStore(appDir)),
+            new MarketAbility(null, null, null, new WatchlistStore(homeDir)),
             new WebAbility(new WebFetcher(), docs, new DocSearchStore(docs)),
-            new DocumentAbility(new InboxStore(appDir), docs),
-            new ReportAbility(new ReportStore(appDir, docs), null),
+            new DocumentAbility(new InboxStore(homeDir), docs),
+            new ReportAbility(new ReportStore(homeDir, docs), null),
             new DiagnosisAbility(fakePort(), null),
             new PortfolioAbility(null, null, null, null, fakePort()),
             new BacktestAbility(List.of()),
@@ -90,8 +90,8 @@ class PrefixStabilityTest {
      * 顺序 = 能力 id 升序 → 组内能力自身顺序。
      */
     @Test
-    void toolOrderMatchesGoldenList(@TempDir Path appDir) {
-        var actual = catalog(appDir).registryFor(ctx()).specs().stream()
+    void toolOrderMatchesGoldenList(@TempDir Path homeDir) {
+        var actual = catalog(homeDir).registryFor(ctx()).specs().stream()
             .map(ToolSpec::name).toList();
 
         assertEquals(List.of(
@@ -120,15 +120,15 @@ class PrefixStabilityTest {
 
     /** 同一份能力池两次物化，结果必须一致（防"每次请求顺序不同"）。 */
     @Test
-    void repeatedMaterialisationIsIdentical(@TempDir Path appDir) {
-        var cat = catalog(appDir);
+    void repeatedMaterialisationIsIdentical(@TempDir Path homeDir) {
+        var cat = catalog(homeDir);
         assertEquals(render(cat.registryFor(ctx())), render(cat.registryFor(ctx())));
     }
 
     /** 工具内容必须逐字节稳定（说明/schema 任一变动都会让前缀失效）。 */
     @Test
-    void toolContentIsByteStable(@TempDir Path appDir) {
-        var cat = catalog(appDir);
+    void toolContentIsByteStable(@TempDir Path homeDir) {
+        var cat = catalog(homeDir);
 
         var a = render(cat.registryFor(ctx()));
         var b = render(cat.registryFor(ctx()));
@@ -138,8 +138,8 @@ class PrefixStabilityTest {
 
     /** 不同账户下工具**集合相同**（只是闭包作用域不同）—— 否则同一用户切账户会掉缓存。 */
     @Test
-    void accountSwitchKeepsSamePrefix(@TempDir Path appDir) {
-        var cat = catalog(appDir);
+    void accountSwitchKeepsSamePrefix(@TempDir Path homeDir) {
+        var cat = catalog(homeDir);
         var local = render(cat.registryFor(
             new com.jujin.agent.runtime.AbilityContext("local", "local", "CN",
                 com.jujin.agent.runtime.AbilityContext.EventSink.NOOP)));

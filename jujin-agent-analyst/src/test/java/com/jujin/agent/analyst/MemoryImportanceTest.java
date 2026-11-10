@@ -91,8 +91,8 @@ class MemoryImportanceTest {
 
     /** 旧文件没有 importance/expiresAt → 按待验证默认，且**不会永久占用**。 */
     @Test
-    void legacyEntryLoadsWithDefaults(@TempDir Path appDir) throws Exception {
-        Path dir = appDir.resolve(com.jujin.agent.data.StoragePaths.STORE_DIAGNOSIS_MEMORY);
+    void legacyEntryLoadsWithDefaults(@TempDir Path homeDir) throws Exception {
+        Path dir = homeDir.resolve(com.jujin.agent.data.StoragePaths.STORE_DIAGNOSIS_MEMORY);
         Files.createDirectories(dir);
         Files.writeString(dir.resolve("600519_value.json"), """
             {"v":1,"ticker":"600519","investStyle":"value","market":"CN",
@@ -101,7 +101,7 @@ class MemoryImportanceTest {
              "holdingDays":"40d","reflection":"老反思"}
             """);
 
-        var mem = new DiagnosisMemory(appDir, 50);
+        var mem = new DiagnosisMemory(homeDir, 50);
         var loaded = mem.getEntry("600519", "value");
         assertNotNull(loaded, "旧文件必须能读");
         assertEquals(DiagnosisMemory.DEFAULT_IMPORTANCE, loaded.importance(),
@@ -114,10 +114,10 @@ class MemoryImportanceTest {
 
     /** 过期记忆不得进 prompt。 */
     @Test
-    void expiredEntryIsNotInjected(@TempDir Path appDir) throws Exception {
-        var mem = new DiagnosisMemory(appDir, 50);
+    void expiredEntryIsNotInjected(@TempDir Path homeDir) throws Exception {
+        var mem = new DiagnosisMemory(homeDir, 50);
         // 直接写一条已过期的条目
-        Path dir = appDir.resolve(com.jujin.agent.data.StoragePaths.STORE_DIAGNOSIS_MEMORY);
+        Path dir = homeDir.resolve(com.jujin.agent.data.StoragePaths.STORE_DIAGNOSIS_MEMORY);
         Files.createDirectories(dir);
         Files.writeString(dir.resolve("600519_value.json"), """
             {"v":1,"ticker":"600519","investStyle":"value","market":"CN",
@@ -125,7 +125,7 @@ class MemoryImportanceTest {
              "reasoning":"老判断","pending":false,"rawReturn":"+1.0%","alphaReturn":"-2.0%",
              "holdingDays":"40d","reflection":"过期反思","importance":2,"expiresAt":"2020-01-12"}
             """);
-        var fresh = new DiagnosisMemory(appDir, 50);
+        var fresh = new DiagnosisMemory(homeDir, 50);
         String ctx = fresh.getPastContextForPrompt("600519", "value");
         assertEquals("", ctx, "过期条目不应注入，实际：" + ctx);
     }

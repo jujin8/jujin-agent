@@ -45,7 +45,7 @@ class DataRootProbeTest {
         var f = probe(Map.of(), userHome, app);
 
         assertEquals(data, f.layout().data());
-        assertEquals(StorageLayout.DataSource.APP_DATA, f.layout().dataSource());
+        assertEquals(StorageLayout.DataSource.PROGRAM_DATA, f.layout().dataSource());
     }
 
     /**
@@ -66,7 +66,7 @@ class DataRootProbeTest {
         assertEquals(outside, f.layout().data(), "空壳必须让位给 JJ_DATA");
         assertEquals(StorageLayout.DataSource.ENV, f.layout().dataSource());
         assertTrue(f.problems().stream().noneMatch(
-                p -> p.kind() == DataRootProbe.Problem.Kind.APP_DATA_IGNORED),
+                p -> p.kind() == DataRootProbe.Problem.Kind.DATA_ROOT_IGNORED),
             "空壳里没有数据，谈不上「被忽略」");
     }
 
@@ -80,9 +80,9 @@ class DataRootProbeTest {
         var f = probe(Map.of(), userHome, app);
 
         assertEquals(data, f.layout().data());
-        assertEquals(StorageLayout.DataSource.APP_DATA_INIT, f.layout().dataSource());
+        assertEquals(StorageLayout.DataSource.PROGRAM_DATA_INIT, f.layout().dataSource());
         assertTrue(f.problems().stream().anyMatch(
-                p -> p.kind() == DataRootProbe.Problem.Kind.APP_DATA_EMPTY_SHELL),
+                p -> p.kind() == DataRootProbe.Problem.Kind.DATA_ROOT_EMPTY_SHELL),
             "空壳要明说「不算数」，别让人以为数据在那儿");
     }
 
@@ -100,7 +100,7 @@ class DataRootProbeTest {
 
         assertEquals(outside, f.layout().data());
         assertTrue(f.problems().stream().anyMatch(
-                p -> p.kind() == DataRootProbe.Problem.Kind.APP_DATA_IGNORED),
+                p -> p.kind() == DataRootProbe.Problem.Kind.DATA_ROOT_IGNORED),
             "两份数据并存时，被忽略的那份要说出来");
         assertFalse(f.fatal(), "只是提示，不阻止启动");
     }
@@ -114,7 +114,7 @@ class DataRootProbeTest {
         Files.writeString(data.resolve(StoragePaths.DB_QUOTE), "");
 
         assertTrue(DataRootProbe.isInitialized(data));
-        assertEquals(StorageLayout.DataSource.APP_DATA,
+        assertEquals(StorageLayout.DataSource.PROGRAM_DATA,
             probe(Map.of(), userHome, app).layout().dataSource());
     }
 
@@ -126,7 +126,7 @@ class DataRootProbeTest {
 
         var f = probe(Map.of(), userHome, app);
 
-        assertEquals(StorageLayout.DataSource.APP_DATA_INIT, f.layout().dataSource());
+        assertEquals(StorageLayout.DataSource.PROGRAM_DATA_INIT, f.layout().dataSource());
         assertFalse(Files.exists(f.layout().data()), "探查本身不建目录");
     }
 
@@ -139,7 +139,7 @@ class DataRootProbeTest {
         var f = probe(Map.of(), userHome, app);
 
         assertTrue(f.problems().stream().anyMatch(
-                p -> p.kind() == DataRootProbe.Problem.Kind.DATA_ROOT_IN_BUILD_DIR),
+                p -> p.kind() == DataRootProbe.Problem.Kind.PROGRAM_ROOT_IN_BUILD_DIR),
             "target/ 下的 app 必须报构建目录");
         assertFalse(f.fatal(), "只告警，不阻止启动");
     }
@@ -256,14 +256,26 @@ class DataRootProbeTest {
     @Test
     void initializeIsIdempotentAndWritesMarker(@TempDir Path tmp) throws Exception {
         Path data = tmp.resolve("data");
-        var layout = new StorageLayout(tmp.resolve("home"), tmp.resolve("app"), data,
-            StorageLayout.HomeSource.DEFAULT_HOME, StorageLayout.DataSource.APP_DATA_INIT);
 
-        assertTrue(DataRootProbe.initialize(layout), "首次应真的创建");
+        assertTrue(DataRootProbe.initialize(data), "首次应真的写入 marker");
         assertTrue(Files.exists(data.resolve(DataRootProbe.MARKER)));
         assertEquals(DataRootProbe.LAYOUT_VERSION, DataRootProbe.readLayoutVersion(data));
 
-        assertFalse(DataRootProbe.initialize(layout), "第二次应跳过");
+        assertFalse(DataRootProbe.initialize(data), "第二次应跳过");
+    }
+
+    /**
+     * **坏 marker 必须能被修**：`initialize` 曾经"有 marker 就返回 false"，
+     * 于是空文件/被截断的 marker 永远读出版本 0，"版本过高拒绝启动"这道保护一直失效。
+     */
+    @Test
+    void corruptMarkerIsRewritten(@TempDir Path tmp) throws Exception {
+        Path data = Files.createDirectories(tmp.resolve("data"));
+        Files.writeString(data.resolve(DataRootProbe.MARKER), "garbage\n");
+
+        assertEquals(0, DataRootProbe.readLayoutVersion(data));
+        assertTrue(DataRootProbe.initialize(data), "坏 marker 应被重写");
+        assertEquals(DataRootProbe.LAYOUT_VERSION, DataRootProbe.readLayoutVersion(data));
     }
 
     /** marker 坏掉按未初始化处理，不瞎猜版本。 */

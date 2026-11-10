@@ -359,12 +359,12 @@ public final class AttributionStore implements com.jujin.agent.data.port.Attribu
     // ═══════════════════════════════════════════════════════════
 
     /**
-     * 最近的决策（含回填结果），按日期倒序。
+     * 最近的决策（含回填结果），按日期倒序；兼容旧调用，默认只看真实诊断
+     * （回测判断不该混进 PM 校准）。
      *
      * <p>回填字段**原样透出 null**：未回填 ≠ 收益 0。统计侧必须分开算，
      * 否则"刚下的判断"会被当成"零收益"拉低平均。
      */
-    /** 兼容旧调用：默认只看真实诊断（回测判断不该混进 PM 校准）。 */
     public java.util.List<com.jujin.agent.data.port.DecisionHistoryPort.DecisionRecord>
             recentDecisions(String accountId, String style, int limit) {
         return recentDecisions(accountId, style, "diagnosis", limit);
@@ -409,6 +409,12 @@ public final class AttributionStore implements com.jujin.agent.data.port.Attribu
             }
         } catch (RuntimeException e) {
             LOG.warn("读取决策账本失败 account={} style={}: {}", accountId, style, e.getMessage());
+        }
+        if (cap == com.jujin.agent.data.port.DecisionHistoryPort.MAX_ROWS
+                && out.size() >= cap) {
+            // 真触顶 = 统计窗口被截断，曲线会悄悄只反映一部分历史。现在至少留一条日志。
+            LOG.warn("决策账本读取触顶 {} 条（account={}, style={}, source={}）——"
+                + "统计口径被截断，考虑分批或放宽 MAX_ROWS", cap, accountId, style, source);
         }
         return java.util.List.copyOf(out);
     }

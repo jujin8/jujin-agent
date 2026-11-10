@@ -34,8 +34,8 @@ public final class BacktestSerializer {
     private final Path outputDir;
 
     @Inject
-    public BacktestSerializer(@Inject("appDir") Path appDir) {
-        this.outputDir = appDir.resolve(StoragePaths.OUTPUTS_BACKTEST);
+    public BacktestSerializer(@Inject("homeDir") Path homeDir) {
+        this.outputDir = homeDir.resolve(StoragePaths.OUTPUTS_BACKTEST);
     }
 
     /**

@@ -77,7 +77,7 @@ import java.nio.file.Path;
  * }</pre>
  * 静态工具类：
  * <pre>{@code
- * StoragePaths.root().resolve(StoragePaths.RUNTIME_CHECKPOINT)
+ * StoragePaths.home().resolve(StoragePaths.RUNTIME_CHECKPOINT)
  * }</pre>
  *
  * @see <a href="file:../../../../../../../../../../../STORAGE.md">STORAGE.md</a>
@@ -88,7 +88,7 @@ public final class StoragePaths {
 
     /**
      * 根目录 {@code ~/.jujin-agent}
-     * <p>供无法使用 IoC 注入的静态类使用。IoC 类应通过 {@code @Inject("appDir") Path} 获取。
+     * <p>供无法使用 IoC 注入的静态类使用。IoC 类应通过 {@code @Inject("homeDir") Path} 获取。
      */
     /**
      * **私有根**（`JJ_HOME`）—— 用户目录下的 `.jujin-agent`。
@@ -96,10 +96,10 @@ public final class StoragePaths {
      * <p>只放**用户私有、不可重建**的东西：配置、账户库、产物、缓存、日志、运行时。
      * 实测 148M（去掉可轮转的 logs 只剩 21M）—— 所以"备份"只需要拷这一棵树。
      */
-    private static volatile Path root = resolveHome();
+    private static volatile Path home = resolveHome();
 
     /** 私有根（设计说明见上方注释）。 */
-    public static Path root() { return root; }
+    public static Path home() { return home; }
 
 
     /**
@@ -108,10 +108,10 @@ public final class StoragePaths {
      * <p>没有写死的安装位置：拷贝到哪就在哪运行。升级形态仍是
      * 换 `versions/<ver>` + 改 `current` 链接，公开数据在 `<app>/data` 原地不动。
      */
-    private static volatile Path app = resolveApp();
+    private static volatile Path program = resolveProgram();
 
     /** 程序根（设计说明见上方注释）。 */
-    public static Path app() { return app; }
+    public static Path program() { return program; }
 
     /**
      * **公开数据目录** —— 程序根下的 {@code data/}（与 {@code versions/} 平级）。
@@ -125,10 +125,10 @@ public final class StoragePaths {
      * 代价是**程序根必须可写** —— 所以明确不支持 sudo 装到系统目录；
      * 真要支持系统级安装，公开数据就得搬出去。
      *
-     * <p>仍与私有根分开（实测 4.6G vs 152M）：账户库/产物要能整个备份，
+     * <p>仍与私有根分开（2026-11-10 实测：公开根 18G vs 私有根 14M）：账户库/产物要能整个备份，
      * 而这份"删了能重采"的数据不该进备份。
      */
-    private static volatile Path data = app.resolve("data");
+    private static volatile Path data = resolveDataRoot();
 
     /** 公开数据根（设计说明见上方注释）。 */
     public static Path data() { return data; }
@@ -156,17 +156,34 @@ public final class StoragePaths {
             throw new IllegalStateException("StorageLayout 已安装过（" + installedLayout.describe()
                 + "），不允许重复安装为 " + layout.describe());
         }
-        root = layout.home();
-        app = layout.app();
+        home = layout.home();
+        program = layout.program();
         data = layout.data();
         installedLayout = layout;
     }
 
-    /** 已安装的布局；{@code null} = 未探查，使用默认值（测试/工具）。 */
-    public static StorageLayout layout() { return installedLayout; }
-
     /** 私有根环境变量名（备份/迁移/多实例/测试隔离都靠它）。 */
     public static final String ENV_HOME = "JJ_HOME";
+    /**
+     * 公开数据根环境变量名 —— **显式优先**，一设就生效。
+     *
+     * <p>为什么 {@link #data()} 自己也读它：只有启动引导会跑 {@code DataRootProbe}，
+     * 而测试、工具、命令行子命令都不经过引导。若 env 只在探查器里读，这些路径就会
+     * 静默用回 {@code <程序根>/data} —— 写测试时表现为"往源码树里拉数据"。
+     * 一处定义、两处读取（{@code DataRootProbe} 的规则见那里），比各读各的安全。
+     */
+    public static final String ENV_DATA = "JJ_DATA";
+
+    /** 公开数据根的初始值：{@code JJ_DATA} 优先，否则 {@code <程序根>/data}。 */
+    private static Path resolveDataRoot() {
+        String v = System.getenv(ENV_DATA);
+        if (v == null || v.isBlank()) return program.resolve("data");
+        String s = v.strip();
+        String home = System.getProperty("user.home");
+        if (s.equals("~")) return Path.of(home).toAbsolutePath().normalize();
+        if (s.startsWith("~/")) return Path.of(home, s.substring(2)).toAbsolutePath().normalize();
+        return Path.of(s).toAbsolutePath().normalize();
+    }
 
     private static Path resolveHome() {
         String v = System.getenv(ENV_HOME);
@@ -196,8 +213,8 @@ public final class StoragePaths {
      * <p><b>没有 {@code JJ_APP} 了</b>：程序根不该由人配置（配置错=数据落错地方），
      * 它只由"这份代码在哪"决定。需要固定公开数据位置时用 {@code JJ_DATA}，那才是数据的事。
      */
-    private static Path resolveApp() {
-        Path derived = appRootOf(ownCodeSource());
+    private static Path resolveProgram() {
+        Path derived = programRootOf(ownCodeSource());
         if (derived != null) return derived;
         return Path.of(System.getProperty("user.dir", ".")).toAbsolutePath().normalize();
     }
@@ -226,14 +243,13 @@ public final class StoragePaths {
      *
      * @return {@code null} 表示"不是从 jar 跑的"，交给调用方回退到工作目录
      */
-    static Path appRootOf(Path codeSource) {
+    static Path programRootOf(Path codeSource) {
         if (codeSource == null || !java.nio.file.Files.isRegularFile(codeSource)) return null;
         // **先解开符号链接**：安装布局是 <app>/current → versions/<ver>，
         // 用户通常 `java -jar <app>/current/jujin-agent.jar`。不解链接就会算出
         // app=<app>/current，公开数据落进 current/data —— 换个版本数据就"没了"。
         Path real = canonical(codeSource);
         Path dir = real.getParent();
-        if (dir == null) return null;
         if (dir == null) return null;
         Path parent = dir.getParent();
         if (parent != null && parent.getFileName() != null
@@ -272,20 +288,26 @@ public final class StoragePaths {
     public static final java.util.List<String> PUBLIC_DBS = java.util.List.of(
         DB_QUOTE, DB_FUNDAMENTAL, DB_FACTOR, DB_EVENT, DB_SNAPSHOT);
 
-    /** 公开数据目录的 {@code resolve} 便捷入口（相对路径 → 程序根 {@code data/} 下）。 */
+    /**
+     * 公开数据根下的相对路径 —— **不建目录**（只拼路径）。
+     *
+     * <p>要连父目录一起建请用 {@link #dataDbFile}：SQLite 不会替你建父目录，
+     * 父目录缺失时报的是 {@code SQLITE_CANTOPEN}，完全看不出是"目录没建"。
+     */
     public static Path dataPath(String relative) {
         return data().resolve(relative);
     }
 
     /**
-     * 三个根都建好（幂等）。**任何开库之前必须调**。
+     * 建目录（幂等）：私有根与本次选定的公开数据根必建，程序根按需（见三参版）。
+     * **任何开库之前必须调**。
      *
      * <p>sqlite 不会替你建父目录：父目录缺失时报的是
      * {@code SQLITE_CANTOPEN / Failed to warm up connection pool} ——
      * 完全看不出原因是"目录没建"。这个坑我们在账户库上踩过一次，不再踩第二次。
      */
     public static void ensureRoots() {
-        ensureRoots(root(), app(), data());
+        ensureRoots(home(), program(), data());
     }
 
     /**
@@ -300,10 +322,14 @@ public final class StoragePaths {
      * @param app  程序根
      * @param data 本次选定的公开数据根（可能就在 {@code app/data}，也可能在别处）
      */
-    static void ensureRoots(Path home, Path app, Path data) {
+    static void ensureRoots(Path home, Path program, Path data) {
+        Path absProgram = program.toAbsolutePath().normalize();
+        Path absData = data.toAbsolutePath().normalize();
         mkdirs(home);
-        if (data.startsWith(app.toAbsolutePath().normalize())) mkdirs(app);
-        mkdirs(data);
+        // 只对 app 归一化、data 原样比较，会在含 ".." 或相对路径时误判"数据不在程序根下"，
+        // 于是少建一个本该存在的目录。
+        if (absData.startsWith(absProgram)) mkdirs(absProgram);
+        mkdirs(absData);
     }
 
     private static void mkdirs(Path p) {
@@ -399,7 +425,7 @@ public final class StoragePaths {
     public static final String STORE_DIAGNOSIS_NODE_CACHE = "store/diagnosis/node-cache";
 
     // ═══════════════════════════════════════════════════════════
-    // 账户分区（Layer 2 内的维度）— store/accounts/<accountId>/
+    // 账户分区（私有根内的维度）— accounts/<accountId>/
     // ═══════════════════════════════════════════════════════════
 
     /**
@@ -409,8 +435,6 @@ public final class StoragePaths {
      * 在结构上不可能发生 —— 拼路径这一步就拿不到对方目录（前提是 accountId 经
      * {@link #isValidAccountId} 校验，杜绝 {@code ../} 穿越）。
      */
-    public static final String STORE_ACCOUNTS = "store/accounts";
-
     /** 账户元数据（列表 + 当前账户），位于数据根而非账户分区内。 */
     public static final String ACCOUNTS_DIR = "accounts";
     /** 账户元数据文件：{@code <私有根>/accounts/accounts.json}（**状态**，不是配置）。 */
@@ -428,7 +452,7 @@ public final class StoragePaths {
         return true;
     }
 
-    /** 账户分区目录：{@code store/accounts/<id>}。 */
+    
     /**
      * 账户目录：{@code <私有根>/accounts/<id>}。
      *
@@ -442,16 +466,16 @@ public final class StoragePaths {
         return ACCOUNTS_DIR + "/" + accountId;
     }
 
-    /** 账户内某文件/子目录：{@code store/accounts/<id>/<child>}。 */
+    /** 账户内某文件/子目录：{@code accounts/<id>/<child>}。 */
     public static String accountPath(String accountId, String child) {
         return accountDir(accountId) + "/" + child;
     }
 
     /**
-     * 自选列表 — 账户分区内按市场分文件：{@code store/accounts/<id>/watchlist/<market>.json}。
+     * 自选列表的**遗留位置**：{@code store/watchlist/<market>.json}（无账户维度）。
      *
-     * <p>旧布局 {@code store/watchlist/<market>.json} 无账户维度，首访时由
-     * {@code WatchlistStore} 一次性迁入 {@code local} 账户。
+     * <p>现行位置是 {@code accounts/<id>/watchlist/<market>.json}（见
+     * {@link #accountPath}）。这个常量只服务于"首访时把旧文件搬进 local 账户"那一次迁移。
      */
     public static final String STORE_WATCHLIST = "store/watchlist";
 
@@ -596,25 +620,25 @@ public final class StoragePaths {
     // ═══════════════════════════════════════════════════════════
 
     /**
-     * 解析 appDir 下的子路径。
+     * 解析 homeDir 下的子路径。
      * <pre>{@code
-     * StoragePaths.resolve(appDir, StoragePaths.MARKET_KLINE)
+     * StoragePaths.resolve(homeDir, StoragePaths.MARKET_KLINE)
      * // → ~/.jujin-agent/market/kline
      * }</pre>
      */
-    public static Path resolve(Path appDir, String subPath) {
-        return appDir.resolve(subPath);
+    public static Path resolve(Path homeDir, String subPath) {
+        return homeDir.resolve(subPath);
     }
 
     /**
      * 构建带日期的批量评分目录路径。
      * <pre>{@code
-     * StoragePaths.batchDir(appDir, "2026-07-24")
+     * StoragePaths.batchDir(homeDir, "2026-07-24")
      * // → ~/.jujin-agent/outputs/batch/2026-07-24
      * }</pre>
      */
-    public static Path batchDir(Path appDir, String date) {
-        return appDir.resolve(OUTPUTS_BATCH).resolve(date);
+    public static Path batchDir(Path homeDir, String date) {
+        return homeDir.resolve(OUTPUTS_BATCH).resolve(date);
     }
 
 
@@ -627,9 +651,9 @@ public final class StoragePaths {
      * 新代码不要用它。
      *
      * <pre>{@code
-     * StoragePaths.klineFile(appDir, "CN", "600519", "")
+     * StoragePaths.klineFile(homeDir, "CN", "600519", "")
      * // → <root>/market/kline/CN/600519.bin    (日线)
-     * StoragePaths.klineFile(appDir, "CN", "600519", "_W")
+     * StoragePaths.klineFile(homeDir, "CN", "600519", "_W")
      * // → <root>/market/kline/CN/600519_W.bin  (周线)
      * }</pre>
      *
@@ -637,7 +661,7 @@ public final class StoragePaths {
      * @param code 股票代码
      * @param periodSuffix 周期后缀（"" 日线 | "_W" 周线 | "_M" 月线）
      */
-    public static Path klineFile(Path appDir, String market, String code, String periodSuffix) {
-        return appDir.resolve(MARKET_KLINE).resolve(market).resolve(code + periodSuffix + ".bin");
+    public static Path klineFile(Path homeDir, String market, String code, String periodSuffix) {
+        return homeDir.resolve(MARKET_KLINE).resolve(market).resolve(code + periodSuffix + ".bin");
     }
 }

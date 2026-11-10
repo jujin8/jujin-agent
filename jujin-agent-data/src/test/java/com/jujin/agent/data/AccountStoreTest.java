@@ -26,30 +26,30 @@ class AccountStoreTest {
     // ── 首装与持久化 ───────────────────────────────────────
 
     @Test
-    void firstRun_seedsLocalAccountAsCurrent(@TempDir Path appDir) {
-        var store = new AccountStore(appDir);
+    void firstRun_seedsLocalAccountAsCurrent(@TempDir Path homeDir) {
+        var store = new AccountStore(homeDir);
 
         assertEquals(AccountContext.LOCAL_ID, store.current().accountId());
         assertEquals("本地账户", store.current().accountName());
         assertNull(store.current().operatorId(), "本地场景不伪造 operator 身份");
         assertTrue(store.current().isLocal());
-        assertTrue(Files.exists(appDir.resolve(StoragePaths.ACCOUNTS_FILE)), "首装必须落盘");
+        assertTrue(Files.exists(homeDir.resolve(StoragePaths.ACCOUNTS_FILE)), "首装必须落盘");
     }
 
     @Test
-    void currentAccountSurvivesRestart(@TempDir Path appDir) {
-        var s1 = new AccountStore(appDir);
+    void currentAccountSurvivesRestart(@TempDir Path homeDir) {
+        var s1 = new AccountStore(homeDir);
         s1.create("family", "家人账户", Market.CN);
         s1.switchTo("family");
 
-        var s2 = new AccountStore(appDir);   // 模拟重启
+        var s2 = new AccountStore(homeDir);   // 模拟重启
         assertEquals("family", s2.current().accountId(), "当前账户必须持久化");
         assertEquals(2, s2.list().size());
     }
 
     @Test
-    void createIsIdempotent(@TempDir Path appDir) {
-        var store = new AccountStore(appDir);
+    void createIsIdempotent(@TempDir Path homeDir) {
+        var store = new AccountStore(homeDir);
         var a = store.create("sim", "模拟盘", Market.CN);
         var b = store.create("sim", "另一个名字", Market.US);
 
@@ -59,8 +59,8 @@ class AccountStoreTest {
     }
 
     @Test
-    void switchToUnknownAccount_throws(@TempDir Path appDir) {
-        var store = new AccountStore(appDir);
+    void switchToUnknownAccount_throws(@TempDir Path homeDir) {
+        var store = new AccountStore(homeDir);
         assertThrows(IllegalArgumentException.class, () -> store.switchTo("nope"));
         assertEquals(AccountContext.LOCAL_ID, store.current().accountId(), "失败不得改变当前账户");
     }
@@ -68,8 +68,8 @@ class AccountStoreTest {
     // ── 安全闸：accountId 是路径片段 ─────────────────────────
 
     @Test
-    void illegalAccountId_isRejected(@TempDir Path appDir) {
-        var store = new AccountStore(appDir);
+    void illegalAccountId_isRejected(@TempDir Path homeDir) {
+        var store = new AccountStore(homeDir);
         for (String bad : List.of("../escape", "a/b", "", "x".repeat(65), "账户", "a b")) {
             assertFalse(StoragePaths.isValidAccountId(bad), "应判非法: " + bad);
             assertThrows(RuntimeException.class, () -> store.create(bad, "x", Market.CN),
@@ -82,13 +82,13 @@ class AccountStoreTest {
     }
 
     @Test
-    void corruptAccountsFile_fallsBackToLocalWithoutCrashing(@TempDir Path appDir) throws Exception {
-        Files.createDirectories(appDir);
-        java.nio.file.Path accountsFile = appDir.resolve(StoragePaths.ACCOUNTS_FILE);
+    void corruptAccountsFile_fallsBackToLocalWithoutCrashing(@TempDir Path homeDir) throws Exception {
+        Files.createDirectories(homeDir);
+        java.nio.file.Path accountsFile = homeDir.resolve(StoragePaths.ACCOUNTS_FILE);
         Files.createDirectories(accountsFile.getParent());
         Files.writeString(accountsFile, "{ 不是 json");
 
-        var store = new AccountStore(appDir);
+        var store = new AccountStore(homeDir);
 
         assertEquals(AccountContext.LOCAL_ID, store.current().accountId(), "损坏时回落 local 自愈");
         assertEquals(1, store.list().size());
@@ -97,10 +97,10 @@ class AccountStoreTest {
     // ── 隔离：切账户即换数据域 ───────────────────────────────
 
     @Test
-    void watchlistsAreIsolatedPerAccount(@TempDir Path appDir) {
-        var accounts = new AccountStore(appDir);
+    void watchlistsAreIsolatedPerAccount(@TempDir Path homeDir) {
+        var accounts = new AccountStore(homeDir);
         accounts.create("family", "家人账户", Market.CN);
-        var wl = new WatchlistStore(appDir, accounts);
+        var wl = new WatchlistStore(homeDir, accounts);
 
         // local 账户：放一只**不在默认播种列表里**的票（默认含 600519，用它做探针会假阳性）
         wl.update(Market.CN, s -> { s.clear(); s.add("999999"); return s; });
@@ -119,24 +119,24 @@ class AccountStoreTest {
     }
 
     @Test
-    void legacyWatchlistLayout_isMigratedToLocalAccount(@TempDir Path appDir) throws Exception {
+    void legacyWatchlistLayout_isMigratedToLocalAccount(@TempDir Path homeDir) throws Exception {
         // 旧布局：store/watchlist/cn.json（无账户维度）
-        Path legacy = appDir.resolve(StoragePaths.STORE_WATCHLIST);
+        Path legacy = homeDir.resolve(StoragePaths.STORE_WATCHLIST);
         Files.createDirectories(legacy);
         Files.writeString(legacy.resolve("cn.json"),
             "{\"v\":1,\"market\":\"CN\",\"stocks\":[\"600519\",\"000858\"]}");
 
-        var wl = new WatchlistStore(appDir);  // 构造即迁移
+        var wl = new WatchlistStore(homeDir);  // 构造即迁移
 
         assertEquals(Set.of("600519", "000858"), wl.load(Market.CN), "老用户自选必须还在");
-        assertTrue(Files.exists(appDir.resolve(
+        assertTrue(Files.exists(homeDir.resolve(
                 StoragePaths.accountPath(AccountContext.LOCAL_ID, "watchlist"))
             .resolve("cn.json")), "迁移后应落在 local 账户分区");
         assertFalse(Files.exists(legacy.resolve("cn.json")), "旧文件应已搬走");
     }
 
     @Test
-    void accountDirsAreDistinctPaths(@TempDir Path appDir) {
+    void accountDirsAreDistinctPaths(@TempDir Path homeDir) {
         assertEquals("accounts/local",
             StoragePaths.accountDir(AccountContext.LOCAL_ID));
         assertEquals("accounts/family/watchlist",

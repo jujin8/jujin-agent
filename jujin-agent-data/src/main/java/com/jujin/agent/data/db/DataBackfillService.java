@@ -85,7 +85,7 @@ public final class DataBackfillService {
 
     @Inject
     public DataBackfillService(
-            @Inject("appDir") Path appDir,
+            @Inject("homeDir") Path homeDir,
             StockInfoIndex stockInfoIndex,
             StockInfoEnricher stockInfoEnricher,
             KlineStore klineStore,
@@ -120,7 +120,7 @@ public final class DataBackfillService {
         this.marginCollector = marginCollector;
         this.adjFactorRebuild = adjFactorRebuild;
         this.valuationCollector = valuationCollector;
-        this.progressFile = appDir.resolve(StoragePaths.RUNTIME_BACKFILL);
+        this.progressFile = homeDir.resolve(StoragePaths.RUNTIME_BACKFILL);
     }
 
     // ═══════════════════════════════════════════════════════════════

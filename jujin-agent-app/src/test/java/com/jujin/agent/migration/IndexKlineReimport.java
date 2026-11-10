@@ -53,11 +53,11 @@ public final class IndexKlineReimport {
     private IndexKlineReimport() {}
 
     public static void main(String[] args) throws Exception {
-        run(args.length > 0 ? Path.of(args[0]) : StoragePaths.root());
+        run(args.length > 0 ? Path.of(args[0]) : StoragePaths.home());
     }
 
-    public static void run(Path appDir) throws Exception {
-        var klineStore = new KlineStore(appDir);
+    public static void run(Path homeDir) throws Exception {
+        var klineStore = new KlineStore(homeDir);
         var http = HttpClient.newBuilder()
             .connectTimeout(Duration.ofSeconds(10)).build();
 
@@ -94,7 +94,7 @@ public final class IndexKlineReimport {
         // 系统已不再读 .bin（KlineStore 只剩 SQLite 一条路径），这里只是把历史文件挪开；
         // 路径由 StoragePaths.klineFile 描述（旧文件布局的唯一来源）。
         for (String code : INDEX_SYMBOLS.keySet()) {
-            Path p = StoragePaths.klineFile(appDir, "CN", code, "");
+            Path p = StoragePaths.klineFile(homeDir, "CN", code, "");
             if (!Files.exists(p)) continue;
             Path bak = p.resolveSibling(p.getFileName() + ".legacy.bak");
             Files.move(p, bak, StandardCopyOption.REPLACE_EXISTING);

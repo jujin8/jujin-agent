@@ -158,8 +158,8 @@ final class MemoryFileIO {
     }
 
     /** 一次性：从旧位置 market/memory 迁移到 diagnosis/memory。 */
-    void migrateFromOldLocation(Path appDir) {
-        Path oldDir = appDir.resolve("market/memory");
+    void migrateFromOldLocation(Path homeDir) {
+        Path oldDir = homeDir.resolve("market/memory");
         if (!Files.exists(oldDir)) return;
         boolean hasNewData = false;
         if (Files.exists(baseDir)) {

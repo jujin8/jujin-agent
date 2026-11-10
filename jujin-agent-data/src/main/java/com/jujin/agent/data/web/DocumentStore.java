@@ -72,7 +72,7 @@ public final class DocumentStore {
     private final Path dir;
 
     @Inject
-    public DocumentStore(@Inject("appDir") Path baseDir) {
+    public DocumentStore(@Inject("homeDir") Path baseDir) {
         this.dir = baseDir.resolve(StoragePaths.OUTPUTS_EXTRACT);
         try {
             Files.createDirectories(dir);

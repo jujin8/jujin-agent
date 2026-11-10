@@ -27,12 +27,12 @@ import static org.junit.jupiter.api.Assertions.*;
 class StableStockInfoTest {
 
     @TempDir
-    Path appDir;
+    Path homeDir;
 
     /** 最小 stocks.jsonl — StockInfoIndex 直接读它。 */
     private void writeStocksIndex() throws IOException {
-        Files.createDirectories(appDir.resolve("market"));
-        Files.writeString(appDir.resolve("market/stocks.jsonl"),
+        Files.createDirectories(homeDir.resolve("market"));
+        Files.writeString(homeDir.resolve("market/stocks.jsonl"),
             "{\"code\":\"600519\",\"name\":\"贵州茅台\",\"market\":\"CN\"}\n");
     }
 
@@ -49,15 +49,15 @@ class StableStockInfoTest {
     }
 
     private MarketDataGatewayImpl newService() throws IOException {
-        return newService(new StockInfoEnricher(appDir, new FuyaoClient(offlineGateway())));
+        return newService(new StockInfoEnricher(homeDir, new FuyaoClient(offlineGateway())));
     }
 
     /** 允许调用方持有 enricher 引用，以便预置富化缓存。 */
     private MarketDataGatewayImpl newService(StockInfoEnricher enricher) throws IOException {
         writeStocksIndex();
-        var index = new StockInfoIndex(appDir, offlineGateway());
+        var index = new StockInfoIndex(homeDir, offlineGateway());
         return new MarketDataGatewayImpl(
-            new KlineStore(appDir),
+            new KlineStore(homeDir),
             new DataFeed(List.<SourceAdapter>of()),
             new TencentQuoteClient(),
             new BaiduKLineClient(),
@@ -68,7 +68,7 @@ class StableStockInfoTest {
     /** 有富化缓存时：getStockInfo 带行业/概念，getStockInfoStable 必须剥离。 */
     @Test
     void stableInfoStripsVolatileClassification() throws IOException {
-        var enricher = new StockInfoEnricher(appDir, new FuyaoClient(offlineGateway()));
+        var enricher = new StockInfoEnricher(homeDir, new FuyaoClient(offlineGateway()));
         var svc = newService(enricher);
         var identity = svc.resolveIdentity("600519", Market.CN);
 

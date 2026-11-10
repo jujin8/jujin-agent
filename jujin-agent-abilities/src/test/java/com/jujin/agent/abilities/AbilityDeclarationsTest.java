@@ -35,17 +35,17 @@ import static org.junit.jupiter.api.Assertions.*;
 class ToolDeclarationsTest {
 
     /** 把所有真实工具装进一个注册表（依赖用 null/临时目录，只读声明不执行）。 */
-    private static ToolRegistry all(Path appDir) {
-        var docs = new DocumentStore(appDir);
+    private static ToolRegistry all(Path homeDir) {
+        var docs = new DocumentStore(homeDir);
         var reg = new ToolRegistry();
 
-        new MarketAbility(null, null, null, new WatchlistStore(appDir))
+        new MarketAbility(null, null, null, new WatchlistStore(homeDir))
             .registryFor(AccountContext.local(), Market.CN)
             .specs().forEach(s -> reg.register(noop(s)));
         new WebAbility(new WebFetcher(), docs, new DocSearchStore(docs))
             .registerInto(reg);
-        new DocumentAbility(new InboxStore(appDir), docs).registerInto(reg, AccountContext.local());
-        new ReportAbility(new ReportStore(appDir, docs), null).registerInto(reg);
+        new DocumentAbility(new InboxStore(homeDir), docs).registerInto(reg, AccountContext.local());
+        new ReportAbility(new ReportStore(homeDir, docs), null).registerInto(reg);
         new DiagnosisAbility(fakePort()).registerInto(reg, AccountContext.local(), Market.CN);
         new PortfolioAbility(null, null, null, null, fakePort())
             .registerInto(reg, AccountContext.local(), Market.CN);
@@ -85,19 +85,19 @@ class ToolDeclarationsTest {
      * 这里会第一时间失败 —— 而不是等用户发现"它居然自己存了文件"。
      */
     @Test
-    void sideEffectingListIsExactlyThese(@TempDir Path appDir) {
+    void sideEffectingListIsExactlyThese(@TempDir Path homeDir) {
         assertEquals(List.of(
                 "add_to_watchlist",
                 "remove_from_watchlist",
                 "save_report",
                 "web_fetch",
                 "web_search"),
-            all(appDir).sideEffectingNames());
+            all(homeDir).sideEffectingNames());
     }
 
     @Test
-    void sensitivitySplitIsAsDeclared(@TempDir Path appDir) {
-        var reg = all(appDir);
+    void sensitivitySplitIsAsDeclared(@TempDir Path homeDir) {
+        var reg = all(homeDir);
         assertEquals(List.of("add_to_watchlist", "remove_from_watchlist", "save_report"),
             reg.namesBySensitivity(Sensitivity.WRITE), "写本地持久状态的三个");
         assertEquals(List.of("web_fetch", "web_search"),
@@ -107,8 +107,8 @@ class ToolDeclarationsTest {
 
     /** 每个工具都必须有说明与参数 schema —— 否则模型无法正确调用。 */
     @Test
-    void everyToolHasDescriptionAndSchema(@TempDir Path appDir) {
-        var specs = all(appDir).specs();
+    void everyToolHasDescriptionAndSchema(@TempDir Path homeDir) {
+        var specs = all(homeDir).specs();
         assertTrue(specs.size() >= 16, "工具数应≥16，实得 " + specs.size());
         for (var s : specs) {
             assertFalse(s.description().isBlank(), s.name() + " 缺说明");
@@ -118,8 +118,8 @@ class ToolDeclarationsTest {
 
     /** "何时用"要写进给模型的说明里（它落在 description 里才到得了线上）。 */
     @Test
-    void whenToUseReachesModelDescription(@TempDir Path appDir) {
-        var declared = all(appDir).specs().stream().filter(s -> s.whenToUse() != null).toList();
+    void whenToUseReachesModelDescription(@TempDir Path homeDir) {
+        var declared = all(homeDir).specs().stream().filter(s -> s.whenToUse() != null).toList();
         assertTrue(declared.size() >= 16, "16 个工具都该写何时用，实得 " + declared.size());
         for (var s : declared) {
             assertTrue(s.modelDescription().contains("何时使用："), s.name() + " 未拼进说明");

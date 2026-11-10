@@ -49,9 +49,9 @@ class InboxAndExtractorTest {
     // ── 投喂与列举 ──────────────────────────────────────────
 
     @Test
-    void putAndList_perAccountIsolated(@TempDir Path appDir) throws Exception {
-        var accounts = new AccountStore(appDir);
-        var inbox = new InboxStore(appDir);
+    void putAndList_perAccountIsolated(@TempDir Path homeDir) throws Exception {
+        var accounts = new AccountStore(homeDir);
+        var inbox = new InboxStore(homeDir);
 
         inbox.put(AccountContext.LOCAL_ID, "研报.md", "# 标题\n正文".getBytes(StandardCharsets.UTF_8));
 
@@ -62,13 +62,13 @@ class InboxAndExtractorTest {
 
         accounts.create("family", "家人账户", Market.CN);
         assertTrue(inbox.list("family").isEmpty(), "另一账户看不到 local 的投喂");
-        assertTrue(Files.exists(appDir.resolve(
+        assertTrue(Files.exists(homeDir.resolve(
             StoragePaths.accountPath(AccountContext.LOCAL_ID, "inbox")).resolve("研报.md")));
     }
 
     @Test
-    void put_rejectsOversizeAndEmpty(@TempDir Path appDir) {
-        var inbox = new InboxStore(appDir);
+    void put_rejectsOversizeAndEmpty(@TempDir Path homeDir) {
+        var inbox = new InboxStore(homeDir);
         assertThrows(java.io.IOException.class,
             () -> inbox.put(AccountContext.LOCAL_ID, "big.txt", new byte[(int) InboxStore.MAX_FILE_BYTES + 1]));
         assertThrows(java.io.IOException.class,
@@ -76,8 +76,8 @@ class InboxAndExtractorTest {
     }
 
     @Test
-    void resolve_rejectsMissingAndTraversal(@TempDir Path appDir) {
-        var inbox = new InboxStore(appDir);
+    void resolve_rejectsMissingAndTraversal(@TempDir Path homeDir) {
+        var inbox = new InboxStore(homeDir);
         assertThrows(IllegalArgumentException.class,
             () -> inbox.resolve(AccountContext.LOCAL_ID, "nope.txt"));
         assertThrows(IllegalArgumentException.class,
@@ -86,8 +86,8 @@ class InboxAndExtractorTest {
 
     /** 二进制安全：字节原样落盘（PDF 不能经字符串往返）。 */
     @Test
-    void put_preservesBinaryBytes(@TempDir Path appDir) throws Exception {
-        var inbox = new InboxStore(appDir);
+    void put_preservesBinaryBytes(@TempDir Path homeDir) throws Exception {
+        var inbox = new InboxStore(homeDir);
         byte[] raw = new byte[]{0x25, 0x50, 0x44, 0x46, (byte) 0xFF, 0x00, 0x10};  // %PDF + 高位字节
         inbox.put(AccountContext.LOCAL_ID, "x.pdf", raw);
 

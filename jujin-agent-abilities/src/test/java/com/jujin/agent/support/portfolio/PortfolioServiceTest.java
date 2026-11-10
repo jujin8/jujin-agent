@@ -36,8 +36,8 @@ class PortfolioServiceTest {
     // ── 交易语义（当前行为，必须被账户改造保持）────────────────
 
     @Test
-    void buy_createsHoldingAndDeductsCashWithFee(@TempDir Path appDir) {
-        var svc = new PortfolioService(appDir);
+    void buy_createsHoldingAndDeductsCashWithFee(@TempDir Path homeDir) {
+        var svc = new PortfolioService(homeDir);
         var before = svc.state();
 
         var trade = svc.execute(diag(Decision.BUY, 50), new BigDecimal("100.00"), Market.CN);
@@ -57,8 +57,8 @@ class PortfolioServiceTest {
     }
 
     @Test
-    void holdOrZeroPosition_isNoOp(@TempDir Path appDir) {
-        var svc = new PortfolioService(appDir);
+    void holdOrZeroPosition_isNoOp(@TempDir Path homeDir) {
+        var svc = new PortfolioService(homeDir);
         assertNull(svc.execute(diag(Decision.HOLD, 50), new BigDecimal("100"), Market.CN),
             "HOLD 不成交");
         assertNull(svc.execute(diag(Decision.BUY, 0), new BigDecimal("100"), Market.CN),
@@ -67,8 +67,8 @@ class PortfolioServiceTest {
     }
 
     @Test
-    void sellWithoutHolding_isNoOp(@TempDir Path appDir) {
-        var svc = new PortfolioService(appDir);
+    void sellWithoutHolding_isNoOp(@TempDir Path homeDir) {
+        var svc = new PortfolioService(homeDir);
         assertNull(svc.execute(diag(Decision.SELL, 50), new BigDecimal("100"), Market.CN),
             "无持仓卖出不成交");
     }
@@ -78,8 +78,8 @@ class PortfolioServiceTest {
      * 持 5000 股 SELL 50% = 卖 2500 股（不是按现金折算）。
      */
     @Test
-    void sell_positionIsPercentageOfHolding(@TempDir Path appDir) {
-        var svc = new PortfolioService(appDir);
+    void sell_positionIsPercentageOfHolding(@TempDir Path homeDir) {
+        var svc = new PortfolioService(homeDir);
         svc.execute(diag(Decision.BUY, 50), new BigDecimal("100.00"), Market.CN);
         assertEquals(5000, svc.state().holdings().get(0).shares(), "前提：建仓 5000 股");
 
@@ -91,8 +91,8 @@ class PortfolioServiceTest {
     }
 
     @Test
-    void sell_position100_clearsHolding(@TempDir Path appDir) {
-        var svc = new PortfolioService(appDir);
+    void sell_position100_clearsHolding(@TempDir Path homeDir) {
+        var svc = new PortfolioService(homeDir);
         svc.execute(diag(Decision.BUY, 50), new BigDecimal("100.00"), Market.CN);
 
         var sell = svc.execute(diag(Decision.SELL, 100), new BigDecimal("110.00"), Market.CN);
@@ -104,8 +104,8 @@ class PortfolioServiceTest {
 
     /** 仓位% 超过持仓（如 150%）按可卖数量封顶，等价于清仓，不产生负持仓。 */
     @Test
-    void sell_positionBeyondHolding_isCappedAtHeld(@TempDir Path appDir) {
-        var svc = new PortfolioService(appDir);
+    void sell_positionBeyondHolding_isCappedAtHeld(@TempDir Path homeDir) {
+        var svc = new PortfolioService(homeDir);
         svc.execute(diag(Decision.BUY, 50), new BigDecimal("100.00"), Market.CN);
 
         var sell = svc.execute(diag(Decision.SELL, 150), new BigDecimal("110.00"), Market.CN);
@@ -118,8 +118,8 @@ class PortfolioServiceTest {
 
     /** UNDERWEIGHT 与 SELL 共用卖出分支，口径一致。 */
     @Test
-    void underweight_usesSameHoldingBasedSemantics(@TempDir Path appDir) {
-        var svc = new PortfolioService(appDir);
+    void underweight_usesSameHoldingBasedSemantics(@TempDir Path homeDir) {
+        var svc = new PortfolioService(homeDir);
         svc.execute(diag(Decision.BUY, 50), new BigDecimal("100.00"), Market.CN);
 
         var t = svc.execute(diag(Decision.UNDERWEIGHT, 40), new BigDecimal("105.00"), Market.CN);
@@ -129,8 +129,8 @@ class PortfolioServiceTest {
     }
 
     @Test
-    void sell_repeatedlyUntilHoldingEmpties(@TempDir Path appDir) {
-        var svc = new PortfolioService(appDir);
+    void sell_repeatedlyUntilHoldingEmpties(@TempDir Path homeDir) {
+        var svc = new PortfolioService(homeDir);
         svc.execute(diag(Decision.BUY, 50), new BigDecimal("100.00"), Market.CN);
         for (int i = 0; i < 20 && !svc.state().holdings().isEmpty(); i++)
             svc.execute(diag(Decision.SELL, 100), new BigDecimal("110.00"), Market.CN);
@@ -140,8 +140,8 @@ class PortfolioServiceTest {
 
     /** US 免佣：费用为 0（与港股共用 A 股模型不同）。 */
     @Test
-    void usMarket_hasNoFee(@TempDir Path appDir) {
-        var svc = new PortfolioService(appDir);
+    void usMarket_hasNoFee(@TempDir Path homeDir) {
+        var svc = new PortfolioService(homeDir);
         var trade = svc.execute(
             new DiagnosisResult("AAPL", "Apple", "2026-11-04", Decision.BUY,
                 BigDecimal.valueOf(0.8), "r", List.of(), "", "", "", "",
@@ -154,12 +154,12 @@ class PortfolioServiceTest {
     // ── 持久化 round-trip（账户下沉后必须仍然成立，只是换个文件路径）──
 
     @Test
-    void reload_preservesCashTradesHoldings(@TempDir Path appDir) {
-        var svc1 = new PortfolioService(appDir);
+    void reload_preservesCashTradesHoldings(@TempDir Path homeDir) {
+        var svc1 = new PortfolioService(homeDir);
         svc1.execute(diag(Decision.BUY, 50), new BigDecimal("100.00"), Market.CN);
         var before = svc1.state();
 
-        var svc2 = new PortfolioService(appDir); // 同一 appDir 重新加载
+        var svc2 = new PortfolioService(homeDir); // 同一 homeDir 重新加载
         var after = svc2.state();
 
         assertEquals(0, before.cash().compareTo(after.cash()), "现金必须 round-trip");
@@ -171,14 +171,14 @@ class PortfolioServiceTest {
     // ── 缺陷 1：损坏文件 → 静默重置 → 下次写覆盖原文件 ──────────
 
     @Test
-    void corruptFile_shouldNotSilentlyResetToInitialCash(@TempDir Path appDir) throws Exception {
+    void corruptFile_shouldNotSilentlyResetToInitialCash(@TempDir Path homeDir) throws Exception {
         // 账户分区后持仓落在 store/accounts/<local>/portfolio.json
-        Path file = appDir.resolve(com.jujin.agent.data.StoragePaths.accountPath(
+        Path file = homeDir.resolve(com.jujin.agent.data.StoragePaths.accountPath(
             com.jujin.agent.data.AccountContext.LOCAL_ID, "portfolio.json"));
         Files.createDirectories(file.getParent());
         Files.writeString(file, "{ 这不是合法 JSON");
 
-        var svc = new PortfolioService(appDir);
+        var svc = new PortfolioService(homeDir);
 
         // 现状：静默回到初始现金（100 万），且没有任何备份
         assertEquals(0, svc.state().cash().compareTo(new BigDecimal("1000000")),
@@ -197,8 +197,8 @@ class PortfolioServiceTest {
     // ── 缺陷 3：多 lot 估值必须按股数加权 ─────────────────────
 
     @Test
-    void state_shouldValueHoldingsByWeightedCost_notArithmeticMean(@TempDir Path appDir) {
-        var svc = new PortfolioService(appDir);
+    void state_shouldValueHoldingsByWeightedCost_notArithmeticMean(@TempDir Path homeDir) {
+        var svc = new PortfolioService(homeDir);
         // 第一笔：50% 仓位 @100 → 5000 股
         svc.execute(diag(Decision.BUY, 50), new BigDecimal("100.00"), Market.CN);
         // 第二笔：把剩余现金几乎全投 @110（仓位 100% 会按剩余现金算）
@@ -236,9 +236,9 @@ class PortfolioServiceTest {
      * 切账户后写入必须落到**新账户**文件，旧账户数据保持不动。
      */
     @Test
-    void switchingAccount_movesDataDomain(@TempDir Path appDir) {
-        var accounts = new com.jujin.agent.data.AccountStore(appDir);
-        var svc = new PortfolioService(appDir, accounts);
+    void switchingAccount_movesDataDomain(@TempDir Path homeDir) {
+        var accounts = new com.jujin.agent.data.AccountStore(homeDir);
+        var svc = new PortfolioService(homeDir, accounts);
 
         svc.execute(diag(Decision.BUY, 50), new BigDecimal("100.00"), Market.CN);
         var localHoldings = svc.state().holdings().size();
@@ -267,12 +267,12 @@ class PortfolioServiceTest {
      * 这里直接断言：切换后、下一次操作前，数据文件仍指向旧账户（靠 loadedAccountId 快照）。
      */
     @Test
-    void inFlightWriteTargetsTheAccountItWasComputedFor(@TempDir Path appDir) {
-        var accounts = new com.jujin.agent.data.AccountStore(appDir);
-        var svc = new PortfolioService(appDir, accounts);
+    void inFlightWriteTargetsTheAccountItWasComputedFor(@TempDir Path homeDir) {
+        var accounts = new com.jujin.agent.data.AccountStore(homeDir);
+        var svc = new PortfolioService(homeDir, accounts);
         svc.execute(diag(Decision.BUY, 50), new BigDecimal("100.00"), Market.CN);
 
-        Path localFile = appDir.resolve(com.jujin.agent.data.StoragePaths.accountPath(
+        Path localFile = homeDir.resolve(com.jujin.agent.data.StoragePaths.accountPath(
             com.jujin.agent.data.AccountContext.LOCAL_ID, "portfolio.json"));
         assertEquals(localFile, svc.currentDataFile(), "初始应绑定 local");
 
@@ -285,25 +285,25 @@ class PortfolioServiceTest {
 
         // 触发重新绑定后，才切到新账户
         svc.state();
-        Path familyFile = appDir.resolve(com.jujin.agent.data.StoragePaths.accountPath(
+        Path familyFile = homeDir.resolve(com.jujin.agent.data.StoragePaths.accountPath(
             "family", "portfolio.json"));
         assertEquals(familyFile, svc.currentDataFile(), "新操作前应重绑到当前账户");
     }
 
     /** 两个账户的持仓文件物理隔离（同名 code 也不互相覆盖）。 */
     @Test
-    void accountsHaveDistinctPortfolioFiles(@TempDir Path appDir) {
-        var accounts = new com.jujin.agent.data.AccountStore(appDir);
-        var svc = new PortfolioService(appDir, accounts);
+    void accountsHaveDistinctPortfolioFiles(@TempDir Path homeDir) {
+        var accounts = new com.jujin.agent.data.AccountStore(homeDir);
+        var svc = new PortfolioService(homeDir, accounts);
         accounts.create("family", "家人账户", Market.CN);
 
         svc.execute(diag(Decision.BUY, 50), new BigDecimal("100.00"), Market.CN);
         accounts.switchTo("family");
         svc.execute(diag(Decision.BUY, 80), new BigDecimal("200.00"), Market.CN);
 
-        Path local = appDir.resolve(com.jujin.agent.data.StoragePaths.accountPath(
+        Path local = homeDir.resolve(com.jujin.agent.data.StoragePaths.accountPath(
             com.jujin.agent.data.AccountContext.LOCAL_ID, "portfolio.json"));
-        Path family = appDir.resolve(com.jujin.agent.data.StoragePaths.accountPath(
+        Path family = homeDir.resolve(com.jujin.agent.data.StoragePaths.accountPath(
             "family", "portfolio.json"));
         assertNotEquals(local, family);
         assertTrue(java.nio.file.Files.exists(local));

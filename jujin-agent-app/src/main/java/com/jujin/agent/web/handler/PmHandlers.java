@@ -38,9 +38,12 @@ public final class PmHandlers {
         public void handle(HttpContext ctx) throws Exception {
             String style = ctx.pathVar("style").orElse("");
             // limit 只约束**时间线展示**；校准/效果/样本外一律用全量（见 PmProfile.STATS_ROWS）。
-            // 展示上限就是"一页能看多少"，要多了既没人看，也让响应白胖一圈。
-            int limit = Math.min(500,
-                ctx.queryParam("limit").map(Integer::parseInt).orElse(20));
+            // 解析走 intParam（非法值回退默认，而不是让 NumberFormatException 冒成 500），
+            // 上限取端口常量：展示要小、统计要大，两道闸各有出处。
+            int limit = Math.max(1, Math.min(
+                com.jujin.agent.data.port.DecisionHistoryPort.DISPLAY_MAX_ROWS,
+                com.jujin.agent.web.ApiSupport.intParam(ctx, "limit",
+                    com.jujin.agent.data.port.DecisionHistoryPort.DEFAULT_ROWS)));
             String accountId = ctx.queryParam("account").orElse(accounts.currentId());
 
             // 来源：默认只看真实诊断（回测判断没有自评置信度，不能混进校准）
@@ -48,8 +51,8 @@ public final class PmHandlers {
             var d = profiles.dossier(accountId, style, source, limit);
             // 校准用全量回填历史，不用本页展示的这 20 条（见 PmProfile.dossier 注释）
             double threshold = 0.7;
-            // 效果与样本外共用一份全量历史 —— 各查一次是白读一遍几千行
-            var stats = profiles.historyFor(accountId, d.profile().id(), source);
+            // 效果与样本外直接用 dossier 已经读过的那份全量 —— 再查一遍就是白读几千行
+            var stats = d.stats();
             var effect = PmProfile.effect(stats, d.calibration(), threshold);
             var p = d.profile();
 

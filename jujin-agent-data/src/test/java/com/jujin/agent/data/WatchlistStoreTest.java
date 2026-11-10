@@ -26,15 +26,15 @@ import static org.junit.jupiter.api.Assertions.*;
 class WatchlistStoreTest {
 
     /** 账户分区后自选落盘位置：{@code store/accounts/<local>/watchlist}。 */
-    private static Path watchlistDir(Path appDir) {
-        return appDir.resolve(StoragePaths.accountPath(AccountContext.LOCAL_ID, "watchlist"));
+    private static Path watchlistDir(Path homeDir) {
+        return homeDir.resolve(StoragePaths.accountPath(AccountContext.LOCAL_ID, "watchlist"));
     }
 
     // ── 播种与隔离 ─────────────────────────────────────────
 
     @Test
-    void firstAccess_seedsPerMarketDefaults(@TempDir Path appDir) {
-        var store = new WatchlistStore(appDir);
+    void firstAccess_seedsPerMarketDefaults(@TempDir Path homeDir) {
+        var store = new WatchlistStore(homeDir);
 
         var cn = store.load(Market.CN);
         var us = store.load(Market.US);
@@ -52,12 +52,12 @@ class WatchlistStoreTest {
     }
 
     @Test
-    void marketsArePersistedToSeparateFiles(@TempDir Path appDir) {
-        var store = new WatchlistStore(appDir);
+    void marketsArePersistedToSeparateFiles(@TempDir Path homeDir) {
+        var store = new WatchlistStore(homeDir);
         store.load(Market.CN);
         store.load(Market.US);
 
-        Path dir = watchlistDir(appDir);
+        Path dir = watchlistDir(homeDir);
         assertTrue(Files.exists(dir.resolve("cn.json")));
         assertTrue(Files.exists(dir.resolve("us.json")));
         assertFalse(Files.exists(dir.resolve("hk.json")), "未访问的市场不落盘");
@@ -66,8 +66,8 @@ class WatchlistStoreTest {
     // ── update 是唯一变更入口，且原子 ───────────────────────
 
     @Test
-    void update_addAndRemoveRoundTrips(@TempDir Path appDir) {
-        var store = new WatchlistStore(appDir);
+    void update_addAndRemoveRoundTrips(@TempDir Path homeDir) {
+        var store = new WatchlistStore(homeDir);
         store.load(Market.CN);
 
         store.update(Market.CN, s -> { s.add("999999"); return s; });
@@ -78,8 +78,8 @@ class WatchlistStoreTest {
     }
 
     @Test
-    void update_deduplicates(@TempDir Path appDir) {
-        var store = new WatchlistStore(appDir);
+    void update_deduplicates(@TempDir Path homeDir) {
+        var store = new WatchlistStore(homeDir);
         var next = store.update(Market.CN, s -> {
             var copy = new LinkedHashSet<>(s);
             copy.add("600519"); // 已存在
@@ -91,27 +91,27 @@ class WatchlistStoreTest {
 
     /** 空列表是合法状态：清空自选后必须保持为空，不能被 reseed。 */
     @Test
-    void emptyList_isLegalState_notReseeded(@TempDir Path appDir) {
-        var store = new WatchlistStore(appDir);
+    void emptyList_isLegalState_notReseeded(@TempDir Path homeDir) {
+        var store = new WatchlistStore(homeDir);
         store.load(Market.CN);
 
         store.update(Market.CN, s -> { s.clear(); return s; });
 
         assertTrue(store.load(Market.CN).isEmpty(), "清空后必须保持为空");
-        assertTrue(new WatchlistStore(appDir).load(Market.CN).isEmpty(), "重启后仍为空");
+        assertTrue(new WatchlistStore(homeDir).load(Market.CN).isEmpty(), "重启后仍为空");
     }
 
     // ── 降级护栏 ───────────────────────────────────────────
 
     @Test
-    void corruptFile_isBackedUpAndOriginalsNotOverwritten(@TempDir Path appDir) throws Exception {
-        Path dir = watchlistDir(appDir);
+    void corruptFile_isBackedUpAndOriginalsNotOverwritten(@TempDir Path homeDir) throws Exception {
+        Path dir = watchlistDir(homeDir);
         Files.createDirectories(dir);
         Path file = dir.resolve("cn.json");
         Files.writeString(file, "{ 这不是合法 JSON");
         String original = Files.readString(file);
 
-        var store = new WatchlistStore(appDir);
+        var store = new WatchlistStore(homeDir);
         var loaded = store.load(Market.CN);
         assertFalse(loaded.isEmpty(), "损坏时回落默认自选");
 
@@ -124,21 +124,21 @@ class WatchlistStoreTest {
     }
 
     @Test
-    void missingVersionField_isTreatedAsV1(@TempDir Path appDir) throws Exception {
-        Path dir = watchlistDir(appDir);
+    void missingVersionField_isTreatedAsV1(@TempDir Path homeDir) throws Exception {
+        Path dir = watchlistDir(homeDir);
         Files.createDirectories(dir);
         Files.writeString(dir.resolve("cn.json"), "{\"stocks\":[\"000001\"]}");
 
-        assertEquals(Set.of("000001"), new WatchlistStore(appDir).load(Market.CN),
+        assertEquals(Set.of("000001"), new WatchlistStore(homeDir).load(Market.CN),
             "旧文件无 v 字段视为 v1，结构兼容");
     }
 
     @Test
-    void persistedFile_hasVersionAndMarket(@TempDir Path appDir) throws Exception {
-        var store = new WatchlistStore(appDir);
+    void persistedFile_hasVersionAndMarket(@TempDir Path homeDir) throws Exception {
+        var store = new WatchlistStore(homeDir);
         store.load(Market.CN);
 
-        String json = Files.readString(watchlistDir(appDir).resolve("cn.json"));
+        String json = Files.readString(watchlistDir(homeDir).resolve("cn.json"));
         assertTrue(json.contains("\"v\""), "必须写入格式版本");
         assertTrue(json.contains("\"market\""), "必须写入市场标记");
     }

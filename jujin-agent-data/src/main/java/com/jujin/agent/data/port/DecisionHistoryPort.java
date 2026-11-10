@@ -32,6 +32,12 @@ public interface DecisionHistoryPort {
     int MAX_ROWS = 20_000;
 
     /**
+     * **展示**上限（一页能看多少）。与 {@link #MAX_ROWS}（统计读取上限）是两道不同的闸：
+     * 展示要小、统计要大。写在一起是为了让"谁封顶"只有一个出处。
+     */
+    int DISPLAY_MAX_ROWS = 500;
+
+    /**
      * 一条决策 + 它的回填结果。
      *
      * @param retAtHorizon T+N 收益（null = 未回填）

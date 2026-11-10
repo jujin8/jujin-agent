@@ -78,7 +78,7 @@ class TurnProgressTest {
         }
     }
 
-    /** 进度写失败不得打断任务（用不可写的 appDir 制造故障）。 */
+    /** 进度写失败不得打断任务（用不可写的 homeDir 制造故障）。 */
     @Test
     void progressFailureDoesNotBreakTheTurn(@TempDir Path dir) throws Exception {
         var blocked = dir.resolve("blocked");

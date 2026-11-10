@@ -60,7 +60,7 @@ public class ScoringSignalProvider implements SignalProvider {
     }
 
     private final StrategyPlugin plugin;
-    private TradingStrategy strategy;
+    private volatile TradingStrategy strategy;
     private final StockInfoIndex stockInfoIndex;
     private final KlineReadPort klineStore;
     private final FundamentalPort finDataStore;
@@ -183,7 +183,7 @@ public class ScoringSignalProvider implements SignalProvider {
     private final java.util.Map<String, List<String>> fundCache = new ConcurrentHashMap<>();
 
     /** 应用根目录，非 null 时启用磁盘缓存。 */
-    private java.nio.file.Path appDir;
+    private java.nio.file.Path homeDir;
 
     /** 市场择时门控（null = 不启用）。见 {@link TimingGate}。 */
     private volatile TimingGate timingGate;
@@ -227,8 +227,8 @@ public class ScoringSignalProvider implements SignalProvider {
 
 
     /** 设置应用根目录，启用磁盘缓存。路径示例: ~/.jujin-agent */
-    public ScoringSignalProvider withAppDir(java.nio.file.Path appDir) {
-        this.appDir = appDir;
+    public ScoringSignalProvider withAppDir(java.nio.file.Path homeDir) {
+        this.homeDir = homeDir;
         return this;
     }
 
@@ -252,11 +252,19 @@ public class ScoringSignalProvider implements SignalProvider {
      */
     public ScoringSignalProvider withTradeParams(StrategyParams.TradeParams trade) {
         if (trade == null) return this;
-        this.tradeParams = trade;
-        this.strategy = plugin.createStrategy(trade,
+        // 工厂每次回测都会调一次；参数与默认值相同就没必要再建一个策略实例
+        if (trade.equals(this.tradeParams)) return this;
+        // 先构造后发布：两个字段分开赋值，中途被读到就会拿到"新参数 + 旧策略"。
+        // （目前唯一调用点在交给引擎线程之前，但没有理由留这个缝。）
+        var rebuilt = plugin.createStrategy(trade,
             StrategyParams.defaultsFor(plugin.id()).timing());
+        this.strategy = rebuilt;
+        this.tradeParams = trade;
         return this;
     }
+
+    /** 本轮生效的交易参数（测试/诊断用）。 */
+    public StrategyParams.TradeParams tradeParams() { return tradeParams; }
 
     /** 设置本次回测的参数覆盖（形态还原门控阈值等）。 */
     public ScoringSignalProvider withOverrides(java.util.Map<String, Double> m) {
@@ -268,7 +276,7 @@ public class ScoringSignalProvider implements SignalProvider {
     public ScoringSignalProvider freshCopy() {
         var copy = new ScoringSignalProvider(plugin, stockInfoIndex,
             klineStore, finDataStore, sectorHeatService, precomputedStore, marketStore, factorEngine);
-        copy.appDir = this.appDir;
+        copy.homeDir = this.homeDir;
         copy.timingGate = this.timingGate;
         copy.scoreRefreshInterval = this.scoreRefreshInterval;  // 历史缺陷：漏拷刷新间隔
         copy.cacheMaxDays = this.cacheMaxDays;
@@ -374,8 +382,8 @@ public class ScoringSignalProvider implements SignalProvider {
 
     /** 从磁盘加载指定日期的评分结果。无文件或解析失败返回 null。 */
     private List<StockScore> loadFromDisk(LocalDate date) {
-        if (appDir == null) return null;
-        var dir = appDir.resolve("outputs/batch/cache");
+        if (homeDir == null) return null;
+        var dir = homeDir.resolve("outputs/batch/cache");
         String prefix = STRATEGY_SCOPED_CACHE
             ? "scores-" + date + "-" + plugin.id() + "-"
             : "scores-" + date + "-";
@@ -405,9 +413,9 @@ public class ScoringSignalProvider implements SignalProvider {
 
     /** 将评分结果写入磁盘，并清理旧版本缓存。 */
     private void saveToDisk(LocalDate date, List<StockScore> scores) {
-        if (appDir == null || scores.isEmpty()) return;
+        if (homeDir == null || scores.isEmpty()) return;
         try {
-            var dir = appDir.resolve("outputs/batch/cache");
+            var dir = homeDir.resolve("outputs/batch/cache");
             java.nio.file.Files.createDirectories(dir);
             var file = dir.resolve((STRATEGY_SCOPED_CACHE
                 ? "scores-" + date + "-" + plugin.id() + "-"

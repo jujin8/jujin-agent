@@ -43,7 +43,7 @@ public final class InboxStore {
     private final Path baseDir;
 
     @Inject
-    public InboxStore(@Inject("appDir") Path baseDir) {
+    public InboxStore(@Inject("homeDir") Path baseDir) {
         this.baseDir = baseDir;
     }
 

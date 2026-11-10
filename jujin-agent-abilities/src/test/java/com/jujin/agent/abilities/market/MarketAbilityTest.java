@@ -23,14 +23,14 @@ import static org.junit.jupiter.api.Assertions.*;
  */
 class MarketAbilityTest {
 
-    private static MarketAbility tools(Path appDir) {
+    private static MarketAbility tools(Path homeDir) {
         return new MarketAbility(null, null, null,
-            new com.jujin.agent.data.WatchlistStore(appDir));
+            new com.jujin.agent.data.WatchlistStore(homeDir));
     }
 
     @Test
-    void registryExposesSixLightTools(@TempDir Path appDir) {
-        var reg = tools(appDir).registryFor(AccountContext.local(), Market.CN);
+    void registryExposesSixLightTools(@TempDir Path homeDir) {
+        var reg = tools(homeDir).registryFor(AccountContext.local(), Market.CN);
 
         assertEquals(List.of(
                 "get_quote", "search_news", "search_stock",
@@ -41,8 +41,8 @@ class MarketAbilityTest {
 
     /** 每个工具都必须有说明和可解析的 schema —— 模型靠它决定调不调。 */
     @Test
-    void everyToolHasDescriptionAndSchema(@TempDir Path appDir) {
-        var reg = tools(appDir).registryFor(AccountContext.local(), Market.CN);
+    void everyToolHasDescriptionAndSchema(@TempDir Path homeDir) {
+        var reg = tools(homeDir).registryFor(AccountContext.local(), Market.CN);
         for (var spec : reg.specs()) {
             assertFalse(spec.description().isBlank(), spec.name() + " 缺说明");
             assertEquals("object", spec.parametersSchema().get("type"), spec.name() + " schema 须为 object");
@@ -51,8 +51,8 @@ class MarketAbilityTest {
 
     /** 需要参数的三个工具必须声明 required；纯查询的可以不声明。 */
     @Test
-    void requiredParamsAreDeclared(@TempDir Path appDir) {
-        var reg = tools(appDir).registryFor(AccountContext.local(), Market.CN);
+    void requiredParamsAreDeclared(@TempDir Path homeDir) {
+        var reg = tools(homeDir).registryFor(AccountContext.local(), Market.CN);
 
         for (String name : List.of("get_quote", "search_news", "search_stock")) {
             var t = find(reg, name);
@@ -66,9 +66,9 @@ class MarketAbilityTest {
     // ── 能离线测的行为：自选增删（只碰本地文件 + 账户分区）────
 
     @Test
-    void watchlistTools_mutateCurrentAccountOnly(@TempDir Path appDir) {
-        var accounts = new com.jujin.agent.data.AccountStore(appDir);
-        var store = new com.jujin.agent.data.WatchlistStore(appDir, accounts);
+    void watchlistTools_mutateCurrentAccountOnly(@TempDir Path homeDir) {
+        var accounts = new com.jujin.agent.data.AccountStore(homeDir);
+        var store = new com.jujin.agent.data.WatchlistStore(homeDir, accounts);
         var t = new MarketAbility(null, null, null, store);
 
         var local = t.registryFor(AccountContext.local(), Market.CN);
@@ -91,8 +91,8 @@ class MarketAbilityTest {
     }
 
     @Test
-    void addParsesSeparators(@TempDir Path appDir) {
-        var t = tools(appDir);
+    void addParsesSeparators(@TempDir Path homeDir) {
+        var t = tools(homeDir);
         var reg = t.registryFor(AccountContext.local(), Market.HK);
         reg.invoke("add_to_watchlist", java.util.Map.of("codes", "00700，09988、00388 00941"));
 
@@ -111,8 +111,8 @@ class MarketAbilityTest {
      * </ul>
      */
     @Test
-    void blankCodesRejectedByRegistry_separatorOnlyHandledByTool(@TempDir Path appDir) {
-        var reg = tools(appDir).registryFor(AccountContext.local(), Market.CN);
+    void blankCodesRejectedByRegistry_separatorOnlyHandledByTool(@TempDir Path homeDir) {
+        var reg = tools(homeDir).registryFor(AccountContext.local(), Market.CN);
 
         var e = assertThrows(com.jujin.agent.runtime.ToolRegistry.MissingToolArgsException.class,
             () -> reg.invoke("add_to_watchlist", java.util.Map.of("codes", "   ")));

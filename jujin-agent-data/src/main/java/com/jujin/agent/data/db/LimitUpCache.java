@@ -34,8 +34,8 @@ public final class LimitUpCache extends JsonlCacheBase {
     private final Path cachePath;
 
     @Inject
-    public LimitUpCache(@Inject("dataDir") Path appDir) {
-        this.cachePath = appDir.resolve(StoragePaths.MARKET_SECTORS).resolve(FILE_NAME);
+    public LimitUpCache(@Inject("dataDir") Path homeDir) {
+        this.cachePath = homeDir.resolve(StoragePaths.MARKET_SECTORS).resolve(FILE_NAME);
     }
 
     /** 单日快照 */

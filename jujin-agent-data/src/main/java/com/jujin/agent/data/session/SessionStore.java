@@ -110,7 +110,7 @@ public final class SessionStore {
     private final Map<String, Long> progress = new java.util.concurrent.ConcurrentHashMap<>();
 
     @Inject
-    public SessionStore(@Inject("appDir") Path baseDir) {
+    public SessionStore(@Inject("homeDir") Path baseDir) {
         this.baseDir = baseDir;
     }
 

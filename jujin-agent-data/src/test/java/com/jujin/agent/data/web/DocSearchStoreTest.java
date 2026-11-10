@@ -26,8 +26,8 @@ class DocSearchStoreTest {
     }
 
     @Test
-    void findsExactPhrase_andRanksItFirst(@TempDir Path appDir) {
-        var docs = new DocumentStore(appDir);
+    void findsExactPhrase_andRanksItFirst(@TempDir Path homeDir) {
+        var docs = new DocumentStore(homeDir);
         var search = storeWith(docs,
             "茅台今天涨了三个点，成交放大",
             "光伏硅料价格继续下跌，硅料库存高位",
@@ -42,8 +42,8 @@ class DocSearchStoreTest {
 
     /** 双字命中：中文无空格分词，整串没命中时靠双字覆盖。 */
     @Test
-    void bigramMatching_findsScatteredTerms(@TempDir Path appDir) {
-        var docs = new DocumentStore(appDir);
+    void bigramMatching_findsScatteredTerms(@TempDir Path homeDir) {
+        var docs = new DocumentStore(homeDir);
         var search = storeWith(docs, "硅 料 价格 与 硅 片 库存 的 关系");
 
         var r = search.search("硅料库存", 5, null, null, null);
@@ -52,8 +52,8 @@ class DocSearchStoreTest {
     }
 
     @Test
-    void emptyCorpus_saysSoDistinctly(@TempDir Path appDir) {
-        var search = new DocSearchStore(new DocumentStore(appDir));
+    void emptyCorpus_saysSoDistinctly(@TempDir Path homeDir) {
+        var search = new DocSearchStore(new DocumentStore(homeDir));
         var r = search.search("茅台", 5, null, null, null);
         assertFalse(r.failed(), "空语料不是失败");
         assertTrue(r.hits().isEmpty());
@@ -61,8 +61,8 @@ class DocSearchStoreTest {
     }
 
     @Test
-    void noMatch_saysSearchedCount(@TempDir Path appDir) {
-        var docs = new DocumentStore(appDir);
+    void noMatch_saysSearchedCount(@TempDir Path homeDir) {
+        var docs = new DocumentStore(homeDir);
         var search = storeWith(docs, "无关内容一", "无关内容二");
         var r = search.search("茅台", 5, null, null, null);
         assertTrue(r.hits().isEmpty());
@@ -70,8 +70,8 @@ class DocSearchStoreTest {
     }
 
     @Test
-    void kindFilter_works(@TempDir Path appDir) {
-        var docs = new DocumentStore(appDir);
+    void kindFilter_works(@TempDir Path homeDir) {
+        var docs = new DocumentStore(homeDir);
         docs.materialize(DocumentStore.Kind.WEB, "https://a/1", "w", "茅台网页", false, null);
         docs.materialize(DocumentStore.Kind.UPLOAD, "研报.pdf", "u", "茅台研报", false, null);
         var search = new DocSearchStore(docs);
@@ -84,8 +84,8 @@ class DocSearchStoreTest {
 
     /** 日期窗口：复盘场景只能看当时已有的东西。 */
     @Test
-    void dateWindow_filtersByDate(@TempDir Path appDir) {
-        var docs = new DocumentStore(appDir);
+    void dateWindow_filtersByDate(@TempDir Path homeDir) {
+        var docs = new DocumentStore(homeDir);
         docs.materialize(DocumentStore.Kind.WEB, "https://a/old", "t", "茅台旧闻", false, "2023-01-10");
         docs.materialize(DocumentStore.Kind.WEB, "https://a/new", "t", "茅台新闻", false, "2024-06-10");
         var search = new DocSearchStore(docs);
@@ -97,16 +97,16 @@ class DocSearchStoreTest {
     }
 
     @Test
-    void blankQuery_isRejected(@TempDir Path appDir) {
-        var search = new DocSearchStore(new DocumentStore(appDir));
+    void blankQuery_isRejected(@TempDir Path homeDir) {
+        var search = new DocSearchStore(new DocumentStore(homeDir));
         var r = search.search("   ", 5, null, null, null);
         assertTrue(r.hits().isEmpty());
         assertTrue(r.note().contains("查询为空"));
     }
 
     @Test
-    void respectsLimit(@TempDir Path appDir) {
-        var docs = new DocumentStore(appDir);
+    void respectsLimit(@TempDir Path homeDir) {
+        var docs = new DocumentStore(homeDir);
         for (int i = 0; i < 10; i++) {
             docs.materialize(DocumentStore.Kind.WEB, "https://x/" + i, "t", "茅台 " + i, false, null);
         }
@@ -116,8 +116,8 @@ class DocSearchStoreTest {
 
     /** 命中必须带日期（复盘判断离不开"这是什么时候的信息"）。 */
     @Test
-    void hitsCarryDates(@TempDir Path appDir) {
-        var docs = new DocumentStore(appDir);
+    void hitsCarryDates(@TempDir Path homeDir) {
+        var docs = new DocumentStore(homeDir);
         docs.materialize(DocumentStore.Kind.WEB, "https://d/1", "t", "茅台", false, "2024-06-01");
         var r = new DocSearchStore(docs).search("茅台", 1, null, null, null);
         var h = r.hits().get(0);

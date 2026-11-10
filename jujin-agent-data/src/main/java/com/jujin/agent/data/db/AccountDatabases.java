@@ -42,12 +42,12 @@ public final class AccountDatabases {
     /** 迁移脚本目录名（{@code db/schema/account/}）—— 不是库名，别传给 {@code db()}。 */
     public static final String DB_SCHEMA = "account";
 
-    private final Path appDir;
+    private final Path homeDir;
     private final Map<String, Database> open = new ConcurrentHashMap<>();
 
     @Inject
-    public AccountDatabases(@com.jujin.freeway.ioc.annotation.Inject("appDir") Path appDir) {
-        this.appDir = appDir;
+    public AccountDatabases(@com.jujin.freeway.ioc.annotation.Inject("homeDir") Path homeDir) {
+        this.homeDir = homeDir;
     }
 
     /**
@@ -65,7 +65,7 @@ public final class AccountDatabases {
             throw new IllegalArgumentException("accountId 非法: " + accountId);
         }
         return open.computeIfAbsent(accountId, id -> {
-            Path file = appDir.resolve(StoragePaths.accountPath(id, DB_FILE));
+            Path file = homeDir.resolve(StoragePaths.accountPath(id, DB_FILE));
             Database db;
             try {
                 // 目录必须先建好：sqlite 的 pool warm-up 不会替你建父目录，

@@ -70,7 +70,7 @@ public final class PortfolioService {
         this(baseDir, new com.jujin.agent.data.AccountStore(baseDir));
     }
 
-    public PortfolioService(@Inject("appDir") Path baseDir,
+    public PortfolioService(@Inject("homeDir") Path baseDir,
                             @Inject com.jujin.agent.data.AccountStore accounts) {
         this.baseDir = baseDir;
         this.accounts = accounts;

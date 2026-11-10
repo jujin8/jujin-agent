@@ -62,34 +62,24 @@ public final class BacktestJobService {
                       int currentDay, int totalDays, String lastDate) {}
 
     /**
-     * 一次回测的请求。
-     *
-     * @param timingFull/half/caution 择时阈值，{@code null} = 用上面的默认值
-     * @param formOverrides 形态还原门控的逐次覆盖（baseMin 等），可为空
-     */
-    /**
      * 一次回测请求。
      *
-     * @param topN 最多持有几只（null = 用策略默认；见 {@code TradeParams.withHoldCap}）。
-     *             这个参数此前被 handler 解析后**丢掉**了 —— 传了不生效，改不回结果。
-     *             现在它落成 {@code holdCount} 上限：真正持有几只还受择时 targetCount 约束，
-     *             所以传大于默认值的 topN 不会让策略多拿票。
+     * @param timingFull/half/caution 择时阈值，{@code null} = 用服务里的默认值
+     * @param formOverrides 形态还原门控的逐次覆盖（baseMin 等），可为空
+     * @param maxHoldings 最多持有几只（{@code null} = 用策略默认）。
+     *        HTTP 上叫 {@code ?topN=}（历史名，与 {@code TradeParams.topN}/{@code /api/batch/scores?topN}
+     *        不是一回事），内部一律用这个名字 —— 同一个 {@code topN} 指三样东西，读代码必乱。
      */
     public record Request(String strategyId, LocalDate from, LocalDate to, double capital,
                           Double timingFull, Double timingHalf, Double timingCaution,
-                          Map<String, Double> formOverrides, Integer topN) {
+                          Map<String, Double> formOverrides, Integer maxHoldings) {
 
-        /** 兼容旧签名（不带 topN）—— 两条入口里不关心持仓上限的那条继续用。 */
+        /** 兼容旧签名（不带持仓上限）—— 不关心这件事的调用方继续用。 */
         public Request(String strategyId, LocalDate from, LocalDate to, double capital,
                        Double timingFull, Double timingHalf, Double timingCaution,
                        Map<String, Double> formOverrides) {
             this(strategyId, from, to, capital, timingFull, timingHalf, timingCaution,
                 formOverrides, null);
-        }
-
-        public static Request of(String strategyId, LocalDate from, LocalDate to) {
-            return new Request(strategyId, from, to, DEFAULT_CAPITAL, null, null, null, Map.of(),
-                null);
         }
 
         double full() { return timingFull == null ? DEFAULT_TIMING_FULL : timingFull; }
@@ -210,8 +200,8 @@ public final class BacktestJobService {
         if (!Double.isFinite(req.capital()) || req.capital() <= 0) {
             return new Rejected(400, "初始资金必须为正数");
         }
-        // topN 不再静默忽略：非法值直接 400，而不是"传了也白传"
-        if (req.topN() != null && req.topN() <= 0) {
+        // 不再静默忽略：非法值直接 400，而不是"传了也白传"
+        if (req.maxHoldings() != null && req.maxHoldings() <= 0) {
             return new Rejected(400, "topN 必须为正数（含义：最多持有几只）");
         }
         if (engine == null || signals == null || market == null) {
@@ -236,16 +226,22 @@ public final class BacktestJobService {
             BacktestConfig.DEFAULT_SLIPPAGE, plugin.benchmarkCode(),
             BacktestConfig.DEFAULT_MIN_COMMISSION, BacktestConfig.DEFAULT_TRANSFER_FEE,
             req.overrides());
-        var trade = com.jujin.agent.quant.contract.StrategyParams
-            .defaultsFor(plugin.id()).trade();
-        if (req.topN() != null) trade = trade.withHoldCap(req.topN());
+        // 本轮**唯一**一份交易参数：策略实例、组合构建、仓位上限都从它取。
+        // 以前组合层另取一份 defaults，覆盖只对其中一半生效 —— 那种"改了没反应"最难查。
+        var trade = StrategyParams.defaultsFor(plugin.id()).trade();
+        if (req.maxHoldings() != null) trade = trade.withHoldingCap(req.maxHoldings());
+        if (req.maxHoldings() != null) {
+            // 说清"传了到底生没生效"：真正持有几只 = min(holdCount, 择时 targetCount≤5)，
+            // 所以 momentum 传 6/7 这类值本来就不会有任何区别，别让调用方去猜。
+            LOG.info("回测 {} 持仓上限 topN={} → holdCount={}（最终持仓还受择时 targetCount 约束，"
+                + "动量/价值策略最多 5 只）", runId, req.maxHoldings(), trade.holdCount());
+        }
         var base = signals.create(plugin, req.overrides(), trade);
         var provider = TimingGate.exemptStrategy(plugin.id())
             ? base
             : base.withTimingGate(new TimingGate(req.full(), req.half(), req.caution()));
-        var params = StrategyParams.defaultsFor(plugin.id()).trade();
         var portfolio = new PortfolioManagerImpl(req.capital(),
-            params.singleMaxPct() / 100.0, params.cashBufferPct() / 100.0,
+            trade.singleMaxPct() / 100.0, trade.cashBufferPct() / 100.0,
             "value".equals(plugin.id()));
 
         Thread.ofVirtual().name("backtest-" + runId).start(() ->
@@ -259,7 +255,7 @@ public final class BacktestJobService {
             var btLogger = java.util.logging.Logger.getLogger("com.jujin.agent.quant.backtest");
             com.jujin.freeway.commons.logging.JULFileHandler btHandler = null;
             try {
-                var logPath = com.jujin.agent.data.StoragePaths.root()
+                var logPath = com.jujin.agent.data.StoragePaths.home()
                     .resolve("logs").resolve("backtest-" + plugin.id() + "-" + runId + ".log");
                 java.nio.file.Files.createDirectories(logPath.getParent());
                 btHandler = new com.jujin.freeway.commons.logging.JULFileHandler(

@@ -211,7 +211,7 @@ public record StrategyParams(
 
     public record TradeParams(
         String  strategyId,
-        int     topN,                 // 选股池大小(展示给用户)
+        int     topN,                 // 选股池大小 —— **当前无消费方**（全市场评分不看它，仓位看 holdCount）
         int     holdCount,            // 实际持仓数(≤ topN,独立于选股池)
         double  singleMaxPct,         // 单票目标上限% (镜像 RiskProfile.maxPositionPct)
         double  cashBufferPct,        // 账户级机动现金缓冲%
@@ -266,14 +266,15 @@ public record StrategyParams(
          *
          * @param cap 最多持有几只（&lt;=0 表示不覆盖，原样返回）
          */
-        public TradeParams withHoldCap(int cap) {
+        public TradeParams withHoldingCap(int cap) {
             if (cap <= 0) return this;
+            // holdCount=0 在语义上是"永不建仓"，被 cap 意外压成 0 会静默变成空仓策略，
+            // 所以下限兜到 1；真正要空仓由择时 targetCount 决定。
             int hold = Math.max(1, Math.min(holdCount, cap));
-            int pool = Math.max(hold, Math.min(topN, cap));
-            // 逐字段复制而不是 new TradeParams(...)：40 个字段按位传参错一位就是静默的语义漂移。
-            // 用 Builder（具名方法）漏掉的字段会退回默认值 —— 由 PmProfile 同款反射测试兜住。
+            // 逐字段复制而不是 new TradeParams(...)：41 个字段按位传参错一位就是静默的语义漂移。
+            // 用 Builder（具名方法）漏掉的字段会退回默认值 —— 由 StrategyParamsHoldingCapTest 兜住。
             return builder(strategyId)
-                .topN(pool).holdCount(hold)
+                .topN(topN).holdCount(hold)
                 .singleMaxPct(singleMaxPct).cashBufferPct(cashBufferPct)
                 .confirmDays(confirmDays)
                 .stopLoss(stopLoss).takeProfit(takeProfit)

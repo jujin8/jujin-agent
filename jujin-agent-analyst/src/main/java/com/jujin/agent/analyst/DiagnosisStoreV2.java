@@ -66,7 +66,7 @@ public final class DiagnosisStoreV2 {
         this(baseDir, null);
     }
 
-    public DiagnosisStoreV2(@Inject("appDir") Path baseDir,
+    public DiagnosisStoreV2(@Inject("homeDir") Path baseDir,
                             @Inject com.jujin.agent.data.db.AttributionStore attribution) {
         this.attribution = attribution;
         this.baseDir = baseDir.resolve("store/diagnosis");

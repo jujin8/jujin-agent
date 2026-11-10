@@ -96,7 +96,7 @@ class BacktestJobServiceTest {
 
     /** topN 不再静默忽略：0/负数直接 400，而不是"传了也白传"。 */
     @Test
-    void nonPositiveTopNIs400() {
+    void nonPositiveMaxHoldingsIs400() {
         var from = LocalDate.of(2024, 1, 2);
         var to = LocalDate.of(2024, 3, 1);
         assertEquals(400, statusOf(service().submit(
@@ -107,17 +107,22 @@ class BacktestJobServiceTest {
                 null, null, null, Map.of(), -3), null)));
     }
 
-    /** 合法的 topN 必须被带进请求（此前 handler 解析后直接丢弃）。 */
+    /**
+     * 合法的持仓上限必须被带进请求（此前 handler 解析后直接丢弃）。
+     *
+     * <p>值取 3 而不是 7：择时 {@code targetCount} 最多 5，传 7 在行为上什么都验证不到
+     * —— 那正是这次要修的"传了看不出区别"。
+     */
     @Test
-    void topNIsCarriedOnTheRequest() {
+    void maxHoldingsIsCarriedOnTheRequest() {
         var r = new BacktestJobService.Request("momentum",
             LocalDate.of(2024, 1, 2), LocalDate.of(2024, 3, 1), 100_000d,
-            null, null, null, Map.of(), 7);
+            null, null, null, Map.of(), 3);
 
-        assertEquals(7, r.topN());
+        assertEquals(3, r.maxHoldings());
         assertNull(new BacktestJobService.Request("momentum",
             LocalDate.of(2024, 1, 2), LocalDate.of(2024, 3, 1), 100_000d,
-            null, null, null, Map.of()).topN(), "旧签名不带 topN = 用策略默认");
+            null, null, null, Map.of()).maxHoldings(), "旧签名不带上限 = 用策略默认");
     }
 
     @Test

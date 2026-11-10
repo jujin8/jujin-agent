@@ -11,38 +11,40 @@ import java.util.function.Function;
  * 公开数据根探查 —— 回答"这次启动该用哪个 {@code data} 目录"。
  *
  * <h2>为什么需要它</h2>
- * {@link StoragePaths#DATA} 写死为 {@code $APP/data}，而 Maven 构建出来的 APP 是
+ * 公开数据根的默认值是 {@code <程序根>/data}，而 Maven 构建出来的程序根是
  * {@code target/}：{@code mvn clean} 会把 {@code target/data} 一起删掉。开发阶段
- * 必须能把公开数据放到工程外，部署阶段又要保持自包含。两条诉求没法用一个常量表达，
- * 所以就出现了这个探查器。
+ * 必须能把公开数据放到工程外，部署阶段又要保持自包含。两条诉求没法用一个默认值表达，
+ * 所以就出现了这个探查器（{@link StoragePaths#data()} 自己只认 {@code JJ_DATA} 与默认值，
+ * "哪个才算数据根"的判断集中在这里）。
  *
  * <h2>探查顺序（env 优先，这是刻意的）</h2>
  * <ol>
  *   <li>{@code JJ_DATA} 显式指定 —— 设了就一定生效，不看别的候选</li>
- *   <li>{@code $APP/data} —— 自包含部署的标准位置</li>
- *   <li>都没有 → 在 {@code $APP/data} 上初始化</li>
+ *   <li>程序根下的 {@code data/} —— 自包含部署的标准位置</li>
+ *   <li>都没有 → 在 程序根下的 {@code data/} 上初始化</li>
  * </ol>
  *
- * <p><b>为什么 env 放最前而不是最后</b>：{@link StoragePaths#ensureRoots()} 会<b>无条件
- * 创建</b> {@code $APP/data}，所以"目录存在"永远为真——一旦跑过一次，任何把它放在 env
- * 之后的顺序都会命中那个空目录，导致 18G 真实数据"看不见"并触发重新采集。
+ * <p><b>为什么 env 排在最前</b>：任何按"目录已存在"来决定的做法，都会被一次历史启动
+ * 建出来的空目录骗过去（{@code ensureRoots()} 曾经无条件建 程序根下的 {@code data/}），
+ * 于是 18G 真实数据"看不见"并触发重采。现在双保险：env 永远赢，且"存在"要按内容判定。
  *
- * <p><b>为什么没有 {@code ~/.jujin8/data} 这个候选</b>：公开数据可重建、私有数据不可丢，
- * 把前者嵌进后者会让"备份 {@code ~/.jujin8}"拖上 16G 的 {@code factor.db}，
+ * <p><b>为什么没有"私有根下的 data"这个候选</b>：公开数据可重建、私有数据不可丢，
+ * 把前者嵌进后者会让"备份 {@code ~/.jujin-agent}"拖上十七 GB 的 {@code factor.db}（实测），
  * 也让"重置画像"顺手删掉全部行情。
  *
  * <h2>探针是内容探针，不是目录探针</h2>
- * {@link #MARKER} 记录布局版本。目录存在与否不作数（见上），只看 marker：
- * 版本低 → 迁移，版本高 → <b>拒绝启动</b>（别让旧二进制毁掉新数据）。
+ * "是不是数据根"按**内容**判定：有 {@link #MARKER}，或至少一个公开库文件（老数据根可能没有
+ * marker）。版本高 → <b>拒绝启动</b>（别让旧二进制毁掉新数据）；无 marker 的有内容目录视作
+ * 版本 0，由 {@link #initialize} 补写当前版本。
  *
- * <p>本类<b>只做决策与诊断，不做任何目录搬迁</b>；搬家归 {@code LayoutMigration}。
+ * <p>本类<b>只做决策、诊断，以及初始化空目录与 marker</b>；已有数据的搬迁归 {@code LayoutMigration}。
  */
 public final class DataRootProbe {
 
-    /** 公开数据根的覆盖变量。私有根仍是 {@code JJ_HOME}。 */
-    public static final String ENV_DATA = "JJ_DATA";
-    /** 私有根的覆盖变量（与 {@link StoragePaths#ENV_HOME} 同义，独立声明以免探查器依赖常量类）。 */
-    public static final String ENV_HOME = "JJ_HOME";
+    /** 公开数据根的覆盖变量（唯一定义在 {@link StoragePaths#ENV_DATA}，这里只是别名）。 */
+    public static final String ENV_DATA = StoragePaths.ENV_DATA;
+    /** 私有根的覆盖变量（同上，见 {@link StoragePaths#ENV_HOME}）。 */
+    public static final String ENV_HOME = StoragePaths.ENV_HOME;
 
     /** 公开数据根上的 marker —— 内容探针，也是布局版本来源。 */
     public static final String MARKER = ".jujin-data-root";
@@ -67,7 +69,7 @@ public final class DataRootProbe {
     public record Problem(Kind kind, String detail) {
         public enum Kind {
             /** 解析出的 APP 在构建产物里（{@code target/} 或 Maven 工程根）。 */
-            DATA_ROOT_IN_BUILD_DIR,
+            PROGRAM_ROOT_IN_BUILD_DIR,
             /** 环境变量指向的目录还不存在 —— 首次启动会创建它。 */
             DATA_ROOT_MISSING,
             /** 公开数据根不可写 —— 不允许静默降级成只读，否则写失败会散落到各处。 */
@@ -77,18 +79,18 @@ public final class DataRootProbe {
             /** 发现已撤案的 {@code ~/.jujin8} —— 拒绝启动，避免对着空私有根重开一套账户。 */
             HOME_RETIRED_DIR,
             /**
-             * {@code $APP/data} 是个**空壳**（目录在、没有 marker 也没有库）。
+             * 程序根下的 {@code data/} 是个**空壳**（目录在、没有 marker 也没有库）。
              *
              * <p>它不是数据根，只是以前某次启动建出来的空目录。必须说清楚"它不算数"，
              * 否则下次很容易被当成"已有数据"而把 JJ_DATA 挡在外面。
              */
-            APP_DATA_EMPTY_SHELL,
+            DATA_ROOT_EMPTY_SHELL,
             /**
-             * 两处都有数据：{@code $APP/data} 已初始化，同时又设了 {@code JJ_DATA}。
+             * 两处都有数据：程序根下的 {@code data/} 已初始化，同时又设了 {@code JJ_DATA}。
              * 本次按 {@code JJ_DATA} 走，app 里那份**没有**被用 —— 这件事必须说出来，
              * 否则用户会对着一个不生效的数据目录排查半天。
              */
-            APP_DATA_IGNORED;
+            DATA_ROOT_IGNORED;
 
             /** 是否必须中止启动。 */
             public boolean fatal() {
@@ -123,17 +125,17 @@ public final class DataRootProbe {
      *
      * @param env      键值读取（生产传 {@code EnvCascade::resolve}，测试传 {@code Map::get}）
      * @param userHome 用户主目录（生产传 {@code System.getProperty("user.home")}）
-     * @param appRoot  程序根（生产传 {@link StoragePaths#APP}，本类不重复解析它）
+     * @param programRoot 程序根（生产传 {@link StoragePaths#program()}，本类不重复解析它）
      */
-    public static Finding resolve(Function<String, String> env, Path userHome, Path appRoot) {
+    public static Finding resolve(Function<String, String> env, Path userHome, Path programRoot) {
         var problems = new ArrayList<Problem>();
         var home = resolveHome(env, userHome, problems);
-        var app = appRoot.toAbsolutePath().normalize();
-        var data = resolveData(env, userHome, app, problems);
+        var program = programRoot.toAbsolutePath().normalize();
+        var data = resolveData(env, userHome, program, problems);
 
-        if (isBuildDir(app)) {
-            problems.add(new Problem(Problem.Kind.DATA_ROOT_IN_BUILD_DIR,
-                app + " 看起来是构建产物（target/ 或 Maven 工程）—— mvn clean 会删掉其中的 data/。"
+        if (isBuildDir(program)) {
+            problems.add(new Problem(Problem.Kind.PROGRAM_ROOT_IN_BUILD_DIR,
+                program + " 看起来是构建产物（target/ 或 Maven 工程）—— mvn clean 会删掉其中的 data/。"
                     + "开发阶段请设 " + ENV_DATA + " 指向工程外的数据根"));
         }
 
@@ -151,22 +153,23 @@ public final class DataRootProbe {
         }
 
         return new Finding(
-            new StorageLayout(home.path(), app, data.path(), home.source(), data.source()),
+            new StorageLayout(home.path(), program, data.path(), home.source(), data.source()),
             List.copyOf(problems));
     }
 
     /**
      * 初始化公开数据根：建目录 + 写 marker。幂等 —— 已初始化就跳过。
      *
-     * @return true 表示本次真的创建了（首次启动）
+     * @return true 表示本次写入/重写了 marker（首次启动，或 marker 已损坏）
      * @throws IOException 建目录失败。<b>不吞异常</b>：现在的 {@code ensureRoots()} 只 warn，
      *                     结果要等到开库才以 {@code SQLITE_CANTOPEN} 冒出来，根因完全丢失。
      */
-    public static boolean initialize(StorageLayout layout) throws IOException {
-        Path data = layout.data();
-        Files.createDirectories(data);
-        Path marker = data.resolve(MARKER);
-        if (Files.exists(marker)) return false;
+    public static boolean initialize(Path dataRoot) throws IOException {
+        Files.createDirectories(dataRoot);
+        Path marker = dataRoot.resolve(MARKER);
+        // 有 marker 且**读得出**才算就绪；读不出（空文件、被截断、手改坏）就重写 ——
+        // 否则 readLayoutVersion() 永远返回 0，"版本过高拒绝启动"这道保护会一直失效。
+        if (Files.isRegularFile(marker) && readLayoutVersion(dataRoot) > 0) return false;
         Files.writeString(marker, "layout=" + LAYOUT_VERSION + "\n"
             + "created_at=" + java.time.OffsetDateTime.now() + "\n");
         return true;
@@ -203,18 +206,18 @@ public final class DataRootProbe {
      * <ol>
      *   <li>{@code JJ_DATA} 显式设置 → 用它。它代表"人明确说了数据在哪"，
      *       不该被一个历史遗留目录静默盖掉（项目里 {@code config.json} 与 env 的优先级同理）。</li>
-     *   <li>没设 → {@code $APP/data} 已初始化就用它（装好即用的自包含形态）</li>
-     *   <li>也没有 → 在 {@code $APP/data} 上初始化</li>
+     *   <li>没设 → 程序根下的 {@code data/} 已初始化就用它（装好即用的自包含形态）</li>
+     *   <li>也没有 → 在 程序根下的 {@code data/} 上初始化</li>
      * </ol>
      *
      * <h3>为什么必须区分"目录存在"和"已初始化"</h3>
-     * {@code ensureRoots()} 曾经无条件建 {@code $APP/data}，于是"目录存在"恒为真：
+     * {@code ensureRoots()} 曾经无条件建 程序根下的 {@code data/}，于是"目录存在"恒为真：
      * 把它当成"已有数据"，18G 真实数据就永远看不见，还会触发重采。
      * 现在只有**含 marker 或至少一个库文件**才算已初始化；空目录算空壳，明确报出来。
      */
     private static Resolved<StorageLayout.DataSource> resolveData(
-            Function<String, String> env, Path userHome, Path app, List<Problem> problems) {
-        Path appData = app.resolve("data");
+            Function<String, String> env, Path userHome, Path program, List<Problem> problems) {
+        Path appData = program.resolve("data");
         boolean appInitialized = isInitialized(appData);
 
         String v = expand(env.apply(ENV_DATA), userHome);
@@ -224,7 +227,7 @@ public final class DataRootProbe {
                 problems.add(new Problem(Problem.Kind.DATA_ROOT_MISSING,
                     ENV_DATA + " 指向 " + p + "，该目录尚不存在 —— 首次启动会初始化"));
             } else if (appInitialized && !p.equals(appData)) {
-                problems.add(new Problem(Problem.Kind.APP_DATA_IGNORED,
+                problems.add(new Problem(Problem.Kind.DATA_ROOT_IGNORED,
                     appData + " 也是已初始化的数据根，但本次按 " + ENV_DATA + " 用 " + p
                         + " —— app 里那份不会被读也不会被写"));
             }
@@ -232,13 +235,13 @@ public final class DataRootProbe {
         }
 
         if (appInitialized) {
-            return new Resolved<>(appData, StorageLayout.DataSource.APP_DATA);
+            return new Resolved<>(appData, StorageLayout.DataSource.PROGRAM_DATA);
         }
         if (Files.isDirectory(appData)) {
-            problems.add(new Problem(Problem.Kind.APP_DATA_EMPTY_SHELL,
+            problems.add(new Problem(Problem.Kind.DATA_ROOT_EMPTY_SHELL,
                 appData + " 存在但没有 marker 也没有库 —— 按未初始化处理，直接在上面初始化"));
         }
-        return new Resolved<>(appData, StorageLayout.DataSource.APP_DATA_INIT);
+        return new Resolved<>(appData, StorageLayout.DataSource.PROGRAM_DATA_INIT);
     }
 
     /** 这个目录**是不是**一个数据根：有 marker，或者至少有一个公开库文件。 */
@@ -252,12 +255,12 @@ public final class DataRootProbe {
     }
 
     /** APP 根是否为构建产物：路径里有 {@code target} 段，或自身就是 Maven 工程根。 */
-    static boolean isBuildDir(Path app) {
-        for (Path p = app; p != null; p = p.getParent()) {
+    static boolean isBuildDir(Path program) {
+        for (Path p = program; p != null; p = p.getParent()) {
             Path name = p.getFileName();
             if (name != null && "target".equals(name.toString())) return true;
         }
-        return Files.exists(app.resolve("pom.xml"));
+        return Files.exists(program.resolve("pom.xml"));
     }
 
     /** 读 marker 里的布局版本；文件不存在或格式不对返回 0（视为未初始化）。 */

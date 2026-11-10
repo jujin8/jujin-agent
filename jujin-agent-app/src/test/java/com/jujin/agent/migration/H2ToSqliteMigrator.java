@@ -112,12 +112,12 @@ public final class H2ToSqliteMigrator {
     private H2ToSqliteMigrator() {}
 
     public static void main(String[] args) throws Exception {
-        Path appDir = args.length > 0 ? Path.of(args[0]) : StoragePaths.root();
+        Path homeDir = args.length > 0 ? Path.of(args[0]) : StoragePaths.home();
         boolean dryRun = Boolean.getBoolean("migrate.dryRun");
         boolean overwrite = Boolean.getBoolean("migrate.overwrite");
 
-        System.out.println("迁移源: " + appDir + "  dryRun=" + dryRun + " overwrite=" + overwrite);
-        var report = migrate(appDir, dryRun, overwrite);
+        System.out.println("迁移源: " + homeDir + "  dryRun=" + dryRun + " overwrite=" + overwrite);
+        var report = migrate(homeDir, dryRun, overwrite);
         System.out.println(format(report));
         if (!report.allOk()) {
             System.out.println("❌ 迁移未通过校验，目标库已保留现场，请按 problems 排查");
@@ -129,24 +129,24 @@ public final class H2ToSqliteMigrator {
     /**
      * 执行迁移。
      *
-     * @param appDir    {@code ~/.jujin-agent} 根
+     * @param homeDir    {@code ~/.jujin-agent} 根
      * @param dryRun    true 时只做读取与校验（不写目标库）
      * @param overwrite true 时目标表已存在也重搬；false 时遇到已有数据即拒绝（防误覆盖）
      */
-    public static Report migrate(Path appDir, boolean dryRun, boolean overwrite) throws Exception {
+    public static Report migrate(Path homeDir, boolean dryRun, boolean overwrite) throws Exception {
         var tables = new ArrayList<TableReport>();
         var skipped = new ArrayList<String>();
 
         for (String dbName : List.of("fundamentals", "market")) {
-            Path srcFile = appDir.resolve(StoragePaths.STORE_FUNDAMENTALS + ".mv.db");
-            if (dbName.equals("market")) srcFile = appDir.resolve(StoragePaths.STORE_MARKET + ".mv.db");
+            Path srcFile = homeDir.resolve(StoragePaths.STORE_FUNDAMENTALS + ".mv.db");
+            if (dbName.equals("market")) srcFile = homeDir.resolve(StoragePaths.STORE_MARKET + ".mv.db");
             if (!Files.exists(srcFile)) {
                 skipped.add(dbName + "（无旧库：" + srcFile.getFileName() + "）");
                 continue;
             }
             Path dstFile = dbName.equals("market")
-                ? appDir.resolve(StoragePaths.STORE_MARKET + ".db")
-                : appDir.resolve(StoragePaths.STORE_FUNDAMENTALS + ".db");
+                ? homeDir.resolve(StoragePaths.STORE_MARKET + ".db")
+                : homeDir.resolve(StoragePaths.STORE_FUNDAMENTALS + ".db");
 
             try (Connection src = openH2ReadOnly(srcFile)) {
                 Database dst = null;

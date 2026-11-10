@@ -64,10 +64,10 @@ class TrackRecordAbilityTest {
 
     /** 没数据 → 说"还没有结算"，**不给 0%**。 */
     @Test
-    void noDataSaysNotSettledYetNotZero(@TempDir Path appDir) throws Exception {
-        var db = sqlite(appDir.resolve("attr.db"));
+    void noDataSaysNotSettledYetNotZero(@TempDir Path homeDir) throws Exception {
+        var db = sqlite(homeDir.resolve("attr.db"));
         try {
-            String out = tool(new AttributionStore(new com.jujin.agent.data.db.AccountDatabases(appDir))).invoke(Map.of());
+            String out = tool(new AttributionStore(new com.jujin.agent.data.db.AccountDatabases(homeDir))).invoke(Map.of());
             assertTrue(out.contains("还没有可复盘的数据"), out);
             assertTrue(out.contains("结算"), "要解释成因（未到期），而不是给个 0%: " + out);
             assertFalse(out.contains("命中 0.0%"), "没有数据时不得出现 0%: " + out);
@@ -78,10 +78,10 @@ class TrackRecordAbilityTest {
 
     /** 样本不足 → 冷水在数字前面。 */
     @Test
-    void insufficientSampleCaveatComesBeforeNumbers(@TempDir Path appDir) throws Exception {
-        var db = sqlite(appDir.resolve("attr.db"));
+    void insufficientSampleCaveatComesBeforeNumbers(@TempDir Path homeDir) throws Exception {
+        var db = sqlite(homeDir.resolve("attr.db"));
         try {
-            var store = new AttributionStore(new com.jujin.agent.data.db.AccountDatabases(appDir));
+            var store = new AttributionStore(new com.jujin.agent.data.db.AccountDatabases(homeDir));
             seed(store, "600519", "BUY", 82, 120, 0.029, -0.143, -0.090);
 
             String out = tool(store).invoke(Map.of());
@@ -97,10 +97,10 @@ class TrackRecordAbilityTest {
 
     /** 方向与超额分开报 —— 这是本工具最容易被误读的一处。 */
     @Test
-    void directionAndExcessAreReportedSeparately(@TempDir Path appDir) throws Exception {
-        var db = sqlite(appDir.resolve("attr.db"));
+    void directionAndExcessAreReportedSeparately(@TempDir Path homeDir) throws Exception {
+        var db = sqlite(homeDir.resolve("attr.db"));
         try {
-            var store = new AttributionStore(new com.jujin.agent.data.db.AccountDatabases(appDir));
+            var store = new AttributionStore(new com.jujin.agent.data.db.AccountDatabases(homeDir));
             // 涨了（方向对），但跑输基准（超额错）
             seed(store, "600519", "BUY", 82, 120, 0.10, -0.15, -0.02);
 
@@ -115,10 +115,10 @@ class TrackRecordAbilityTest {
 
     /** HOLD 不计入方向统计 —— 输出里要说明这一点。 */
     @Test
-    void holdIsExcludedAndExplained(@TempDir Path appDir) throws Exception {
-        var db = sqlite(appDir.resolve("attr.db"));
+    void holdIsExcludedAndExplained(@TempDir Path homeDir) throws Exception {
+        var db = sqlite(homeDir.resolve("attr.db"));
         try {
-            var store = new AttributionStore(new com.jujin.agent.data.db.AccountDatabases(appDir));
+            var store = new AttributionStore(new com.jujin.agent.data.db.AccountDatabases(homeDir));
             seed(store, "600519", "HOLD", 70, 120, 0.30, 0.20, -0.01);
 
             String out = tool(store).invoke(Map.of());
@@ -133,10 +133,10 @@ class TrackRecordAbilityTest {
 
     /** 置信度校准要出现，并给出"该怎么用"的结论。 */
     @Test
-    void calibrationIsExplained(@TempDir Path appDir) throws Exception {
-        var db = sqlite(appDir.resolve("attr.db"));
+    void calibrationIsExplained(@TempDir Path homeDir) throws Exception {
+        var db = sqlite(homeDir.resolve("attr.db"));
         try {
-            var store = new AttributionStore(new com.jujin.agent.data.db.AccountDatabases(appDir));
+            var store = new AttributionStore(new com.jujin.agent.data.db.AccountDatabases(homeDir));
             for (int i = 0; i < LedgerStats.MIN_SAMPLES; i++) {
                 seed(store, "60051" + i, "BUY", 85, 120, -0.05, -0.01, -0.06);
             }
@@ -150,10 +150,10 @@ class TrackRecordAbilityTest {
     }
 
     @Test
-    void filtersByStrategy(@TempDir Path appDir) throws Exception {
-        var db = sqlite(appDir.resolve("attr.db"));
+    void filtersByStrategy(@TempDir Path homeDir) throws Exception {
+        var db = sqlite(homeDir.resolve("attr.db"));
         try {
-            var store = new AttributionStore(new com.jujin.agent.data.db.AccountDatabases(appDir));
+            var store = new AttributionStore(new com.jujin.agent.data.db.AccountDatabases(homeDir));
             seed(store, "600519", "BUY", 82, 120, 0.05, 0.01, -0.01);
 
             String out = tool(store).invoke(Map.of("strategy", "momentum"));

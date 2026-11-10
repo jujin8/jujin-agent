@@ -32,7 +32,7 @@ public final class AnalystCache {
 
     /** 惰性求值：
      * 布局在启动期才安装（{ StoragePaths.install}），静态初始化时拿到的会是默认根。 */
-    private static Path dir() { return StoragePaths.root().resolve(StoragePaths.STORE_DIAGNOSIS_ANALYST_CACHE); }
+    private static Path dir() { return StoragePaths.home().resolve(StoragePaths.STORE_DIAGNOSIS_ANALYST_CACHE); }
 
     private AnalystCache() {}
 

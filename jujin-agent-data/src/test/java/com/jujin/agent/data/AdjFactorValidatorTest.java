@@ -22,7 +22,7 @@ class AdjFactorValidatorTest {
     private static final List<String> PROBES = List.of("600519", "000858", "601398", "600036", "000001");
 
     private AdjFactorValidator newValidator() {
-        Path root = StoragePaths.root();
+        Path root = StoragePaths.home();
         Assumptions.assumeTrue(Files.exists(root.resolve(com.jujin.agent.data.StoragePaths.DB_QUOTE)),
             "本地 quote.db 不存在（未初始化），跳过");
         HttpGateway http = new com.jujin.agent.data.DefaultHttpGateway(3, 200L);
@@ -49,9 +49,9 @@ class AdjFactorValidatorTest {
     /** 抽样对账 — 全市场太慢，取 60 只有因子记录的股票，暴露真实分歧。 */
     @Test
     void sampleValidationAcrossMarket() {
-        var index = new StockInfoIndex(StoragePaths.root(), new DefaultHttpGateway(3, 200L));
+        var index = new StockInfoIndex(StoragePaths.home(), new DefaultHttpGateway(3, 200L));
         var v = new AdjFactorValidator(new SinaAdjFactorClient(new DefaultHttpGateway(3, 200L)),
-            new AdjFactorStore(StoragePaths.root()), index);
+            new AdjFactorStore(StoragePaths.home()), index);
         var all = v.validateSample(60);
         System.out.println("sample discrepancies: " + all.size());
         for (var d : all.subList(0, Math.min(10, all.size()))) {

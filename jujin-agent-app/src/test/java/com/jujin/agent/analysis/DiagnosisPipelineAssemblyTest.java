@@ -57,13 +57,13 @@ class DiagnosisPipelineAssemblyTest {
 
     @Test
     void pipelineAssemblesAndGraphValidates() {
-        // StoragePaths.root() 在类初始化时求值一次，之后不再跟随 user.home。
+        // StoragePaths.home() 在类初始化时求值一次，之后不再跟随 user.home。
         // 若本 JVM 内已有测试先把它定成了**真实**私有根，重定向无效 ——
         // 此时跳过，而不是去操作真实数据。
         var realHome = Path.of(originalUserHome);
-        var sharesReal = StoragePaths.root().equals(realHome.resolve(".jujin-agent"));
+        var sharesReal = StoragePaths.home().equals(realHome.resolve(".jujin-agent"));
         assumeTrue(!sharesReal,
-            "StoragePaths 已解析到真实私有根 " + StoragePaths.root() + "，跳过（防污染真实数据）");
+            "StoragePaths 已解析到真实私有根 " + StoragePaths.home() + "，跳过（防污染真实数据）");
         try (Container c = Freeway.create(
                 new DataModule(), new AnalysisModule(), new DbModule(), new FlowModule())) {
             // 装配：handler 表注册 + 图校验 + 契约校验，任一 mismatch 即抛

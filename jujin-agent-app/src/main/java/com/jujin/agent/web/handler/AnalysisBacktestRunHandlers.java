@@ -6,12 +6,6 @@ import com.jujin.agent.data.SectorRSService;
 import com.jujin.agent.data.StoragePaths;
 import com.jujin.agent.quant.score.BatchScoringService;
 import com.jujin.agent.quant.factor.SectorHeatService;
-import com.jujin.agent.quant.backtest.BacktestConfig;
-import com.jujin.agent.quant.backtest.BacktestSerializer;
-import com.jujin.agent.quant.backtest.KlineMarketDataAccessFactory;
-import com.jujin.agent.quant.backtest.PortfolioManagerImpl;
-import com.jujin.agent.quant.backtest.ScoringSignalProviderFactory;
-import com.jujin.agent.quant.contract.StrategyParams;
 import com.jujin.agent.quant.backtest.TimingGate;
 import com.jujin.agent.quant.contract.StrategyPlugin;
 import com.jujin.agent.web.ApiException;
@@ -143,9 +137,21 @@ public final class AnalysisBacktestRunHandlers {
             // 任务启动标志：异步任务接手信号量后由任务 finally 释放；
             // 启动前抛异常（未知策略等）由全局 ErrorHandler 统一映射为错误响应。
             String strategyId = queryParam(ctx, "strategy", "momentum");
-            // 0 / 缺省 = 不指定（用策略默认持仓上限）。以前这里默认 30 但**根本没用**：
-            // 解析出来就丢了 —— 传 topN 与不传跑出来一模一样。
-            int topN = intParam(ctx, "topN", 0);
+            // 持仓上限（HTTP 参数名沿用历史的 topN，与 TradeParams.topN / 批量评分的 topN 不是一回事）。
+            // 缺省 = 不指定（用策略默认）；**非法或非正数直接 400** —— 以前这里默认 30 但根本没用，
+            // 解析出来就丢了；若再用 intParam（解析失败回退默认值），"传错了"会被静默当成"没传"。
+            Integer maxHoldings = null;
+            String rawTopN = queryParam(ctx, "topN", null);
+            if (rawTopN != null && !rawTopN.isBlank()) {
+                try {
+                    maxHoldings = Integer.parseInt(rawTopN.strip());
+                } catch (NumberFormatException e) {
+                    throw badRequest("topN 必须是整数（含义：最多持有几只）");
+                }
+                if (maxHoldings <= 0) {
+                    throw badRequest("topN 必须为正数（含义：最多持有几只）");
+                }
+            }
             // 择时阈值：**不传 = 用 BacktestJobService 里的唯一默认值**
             //（此前这里另写了一份 75/60/45，与 Ability 那份是两套来源）
             Double timing5 = optDbl(ctx, "timing5");
@@ -205,7 +211,7 @@ public final class AnalysisBacktestRunHandlers {
             var submitted = jobs.submit(
                 new com.jujin.agent.quant.backtest.BacktestJobService.Request(
                     plugin.id(), start, end, capital, timing5, timing3, timing1, overrides,
-                    topN > 0 ? topN : null),
+                    maxHoldings),
                 new com.jujin.agent.quant.backtest.BacktestJobService.Listener() {
                     @Override public void progress(String runId, LocalDate day,
                                                    int done, int total) {
@@ -320,7 +326,7 @@ public final class AnalysisBacktestRunHandlers {
         public BacktestResultsList() {}
         @Override public void handle(HttpContext ctx) throws Exception {
             int limit = com.jujin.agent.web.ApiSupport.intParam(ctx, "limit", 20);
-            var logFile = StoragePaths.root().resolve(StoragePaths.OUTPUTS_BACKTEST).resolve("log.jsonl");
+            var logFile = StoragePaths.home().resolve(StoragePaths.OUTPUTS_BACKTEST).resolve("log.jsonl");
             if (!java.nio.file.Files.exists(logFile)) {
                 ctx.sendJson(200, Map.of("results", List.of()));
                 return;
@@ -375,7 +381,7 @@ public final class AnalysisBacktestRunHandlers {
         public BacktestResultGet() {}
         @Override public void handle(HttpContext ctx) throws Exception {
             String runId = com.jujin.agent.web.ApiSupport.pathVar(ctx, "runId");
-            var dir = StoragePaths.root().resolve(StoragePaths.OUTPUTS_BACKTEST);
+            var dir = StoragePaths.home().resolve(StoragePaths.OUTPUTS_BACKTEST);
             if (!java.nio.file.Files.exists(dir)) {
                 throw new ApiException(404, "回测结果目录不存在");
             }
@@ -399,8 +405,8 @@ public final class AnalysisBacktestRunHandlers {
     public static final class BacktestLatest implements RouteHandler {
         public BacktestLatest() {}
         @Override public void handle(HttpContext ctx) throws Exception {
-            // 与 serializer 写入路径同源（StoragePaths.root()），自定义存储根下不再 404
-            var dir = StoragePaths.root().resolve(StoragePaths.OUTPUTS_BACKTEST);
+            // 与 serializer 写入路径同源（StoragePaths.home()），自定义存储根下不再 404
+            var dir = StoragePaths.home().resolve(StoragePaths.OUTPUTS_BACKTEST);
             var legacy = dir.resolve("latest_result.json");
             // 写入方按策略分文件（latest_{strategyId}_result.json）— 兼容旧文件并取最新
             java.nio.file.Path f = java.nio.file.Files.exists(legacy) ? legacy : null;

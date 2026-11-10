@@ -33,12 +33,12 @@ public final class KLineVolumeFix {
     private KLineVolumeFix() {}
 
     public static void main(String[] args) throws Exception {
-        run(args.length > 0 ? Path.of(args[0]) : StoragePaths.root());
+        run(args.length > 0 ? Path.of(args[0]) : StoragePaths.home());
     }
 
-    public static void run(Path appDir) throws Exception {
-        var klineStore = new KlineStore(appDir);
-        var dir = appDir.resolve(StoragePaths.MARKET_KLINE).resolve("CN");
+    public static void run(Path homeDir) throws Exception {
+        var klineStore = new KlineStore(homeDir);
+        var dir = homeDir.resolve(StoragePaths.MARKET_KLINE).resolve("CN");
         if (!Files.isDirectory(dir)) return;
 
         int fixedFiles = 0, fixedBars = 0;

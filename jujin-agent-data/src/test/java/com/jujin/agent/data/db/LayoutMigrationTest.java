@@ -150,9 +150,13 @@ class LayoutMigrationTest {
         Path home = tmp.resolve("home"), dataRoot = tmp.resolve("data"), app = tmp.resolve("app");
         LayoutMigration.run(home, dataRoot, app, "0.2.0", null);
 
-        for (String d : new String[]{"accounts", "outputs", "cache", "logs", "runtime", "diagnosis"}) {
+        // 只建真有人用的目录：<私有根>/cache 与 <私有根>/diagnosis 从来没人读
+        //（诊断数据在 store/diagnosis），建了只会误导排查
+        for (String d : new String[]{"accounts", "outputs", "logs", "runtime"}) {
             assertTrue(Files.isDirectory(home.resolve(d)), "缺目录: " + d);
         }
+        assertFalse(Files.exists(home.resolve("cache")), "没人读的目录不该被建出来");
+        assertFalse(Files.exists(home.resolve("diagnosis")), "没人读的目录不该被建出来");
         assertTrue(Files.isDirectory(dataRoot));
     }
 

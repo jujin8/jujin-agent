@@ -37,10 +37,10 @@ class H2ToSqliteMigratorTest {
     private static final LocalDate D2 = LocalDate.of(2024, 6, 4);
 
     @Test
-    void migratesBothDbs_andPassesAllFourChecks(@TempDir Path appDir) throws Exception {
-        seedH2(appDir);
+    void migratesBothDbs_andPassesAllFourChecks(@TempDir Path homeDir) throws Exception {
+        seedH2(homeDir);
 
-        var report = H2ToSqliteMigrator.migrate(appDir, false, false);
+        var report = H2ToSqliteMigrator.migrate(homeDir, false, false);
 
         assertTrue(report.allOk(), "四道校验必须全绿：\n" + H2ToSqliteMigrator.format(report));
         // 六张表都应出现在报告里（旧库确有这些表）
@@ -65,12 +65,12 @@ class H2ToSqliteMigratorTest {
      */
     @Disabled("H2 已退役：搬运用 DATE 绑值 vs 新 schema 的 TEXT 列，读回不匹配（见方法注释）")
     @Test
-    void migratedDataIsReadableThroughProductionStores(@TempDir Path appDir) throws Exception {
-        seedH2(appDir);
-        assertTrue(H2ToSqliteMigrator.migrate(appDir, false, false).allOk());
+    void migratedDataIsReadableThroughProductionStores(@TempDir Path homeDir) throws Exception {
+        seedH2(homeDir);
+        assertTrue(H2ToSqliteMigrator.migrate(homeDir, false, false).allOk());
 
-        var marketDb = sqlite(appDir.resolve(StoragePaths.STORE_MARKET + ".db"));
-        var fundDb = sqlite(appDir.resolve(StoragePaths.STORE_FUNDAMENTALS + ".db"));
+        var marketDb = sqlite(homeDir.resolve(StoragePaths.STORE_MARKET + ".db"));
+        var fundDb = sqlite(homeDir.resolve(StoragePaths.STORE_FUNDAMENTALS + ".db"));
         try {
             // daily_chunk：BLOB 逐字节保真
             var market = new MarketDailyStore(marketDb);
@@ -106,28 +106,28 @@ class H2ToSqliteMigratorTest {
 
     /** 默认拒绝覆盖：目标库已有数据时不得静默清表。 */
     @Test
-    void refusesToOverwriteExistingTargetByDefault(@TempDir Path appDir) throws Exception {
-        seedH2(appDir);
-        assertTrue(H2ToSqliteMigrator.migrate(appDir, false, false).allOk());
+    void refusesToOverwriteExistingTargetByDefault(@TempDir Path homeDir) throws Exception {
+        seedH2(homeDir);
+        assertTrue(H2ToSqliteMigrator.migrate(homeDir, false, false).allOk());
 
-        var second = H2ToSqliteMigrator.migrate(appDir, false, false);
+        var second = H2ToSqliteMigrator.migrate(homeDir, false, false);
         assertFalse(second.allOk(), "第二次迁移（不带 overwrite）必须拒绝");
         assertTrue(second.tables().stream().anyMatch(t -> t.problems().stream()
             .anyMatch(p -> p.contains("overwrite"))), "必须给出 overwrite 提示");
 
         // 带 overwrite 可重跑（幂等）
-        assertTrue(H2ToSqliteMigrator.migrate(appDir, false, true).allOk(), "overwrite 重搬应通过");
+        assertTrue(H2ToSqliteMigrator.migrate(homeDir, false, true).allOk(), "overwrite 重搬应通过");
     }
 
     /** dryRun 只统计不写：目标库不应被创建。 */
     @Test
-    void dryRun_writesNothing(@TempDir Path appDir) throws Exception {
-        seedH2(appDir);
-        var report = H2ToSqliteMigrator.migrate(appDir, true, false);
+    void dryRun_writesNothing(@TempDir Path homeDir) throws Exception {
+        seedH2(homeDir);
+        var report = H2ToSqliteMigrator.migrate(homeDir, true, false);
 
         assertTrue(report.allOk());
         assertTrue(report.tables().stream().allMatch(t -> t.srcRows() > 0));
-        assertFalse(Files.exists(appDir.resolve(StoragePaths.STORE_MARKET + ".db")),
+        assertFalse(Files.exists(homeDir.resolve(StoragePaths.STORE_MARKET + ".db")),
             "dryRun 不得创建目标库");
     }
 
@@ -186,12 +186,12 @@ class H2ToSqliteMigratorTest {
         db.execute("INSERT INTO app_meta(k, v) VALUES('schema:daily_chunk', '1')");
     }
 
-    private static void seedH2(Path appDir) throws Exception {
-        Files.createDirectories(appDir.resolve("store"));
+    private static void seedH2(Path homeDir) throws Exception {
+        Files.createDirectories(homeDir.resolve("store"));
 
         // ── market 库 ──
         var marketDb = Database.create(PoolConfig.defaults(
-            h2Url(appDir.resolve(StoragePaths.STORE_MARKET)), "sa", ""));
+            h2Url(homeDir.resolve(StoragePaths.STORE_MARKET)), "sa", ""));
         try {
             // H2 老库的表由这个测试自己建（生产代码里的 ensureTables 已移除 ——
             // 建表权唯一归属 db/schema/*/V1__init.sql，那是 SQLite 方言）
@@ -212,7 +212,7 @@ class H2ToSqliteMigratorTest {
 
         // ── fundamentals 库 ──
         var fundDb = Database.create(PoolConfig.defaults(
-            h2Url(appDir.resolve(StoragePaths.STORE_FUNDAMENTALS)), "sa", ""));
+            h2Url(homeDir.resolve(StoragePaths.STORE_FUNDAMENTALS)), "sa", ""));
         try {
             createH2LegacyTables(fundDb);
             var pre = new PrecomputedFactorStore(fundDb);

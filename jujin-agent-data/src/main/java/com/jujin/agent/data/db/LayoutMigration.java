@@ -49,7 +49,7 @@ public final class LayoutMigration {
     private LayoutMigration() {}
 
     /** 迁移结果。 */
-    public record Result(int moved, int skipped, int failed, boolean layoutReady) {}
+    public record Result(int moved, int failed, boolean layoutReady) {}
 
     /**
      * 执行迁移。**失败不抛**：迁移是维护动作，绝不能因为它让应用起不来。
@@ -75,25 +75,26 @@ public final class LayoutMigration {
             LOG.error("[layout] 拒绝迁移：目标根在临时目录，但源是真实数据根 {}。"
                 + "这正是「把线上数据搬进测试临时目录、随后被清理」的路径 —— 已中止，未做任何搬迁。",
                 legacyPublic);
-            return new Result(0, 0, 0, false);
+            return new Result(0, 0, false);
         }
         LOG.info("[layout] 迁移开始：私有={} 公开={} 程序={} legacy={}",
             privateRoot, dataRoot, appRoot, legacyPublic == null ? "无" : legacyPublic);
         Path marker = privateRoot.resolve(MARKER);
         if (Files.exists(marker)) {
-            return new Result(0, 0, 0, true);   // 已迁过
+            return new Result(0, 0, true);   // 已迁过
         }
-        int moved = 0, skipped = 0, failed = 0;
+        int moved = 0, failed = 0;
 
         // 0) 目录骨架先建好（迁移目标 + 运行时都要）
         //    **不含 appRoot**：数据根在 JJ_DATA 指的外面时，程序根整棵树都没人用，
         //    顺手建出来只会得到一个每次启动都复活的空壳（mac 上就是 ~/Applications/jujin-agent）。
         //    真要把 jar 搬进 versions/<ver>/ 时，moveFileIfExists 自己会建父目录。
+        // 只建**真有人用**的目录；<私有根>/cache 与 <私有根>/diagnosis 从来没人读
+        //（诊断数据在 store/diagnosis，见 StoragePaths.STORE_DIAGNOSIS_*），建了只会误导排查。
         for (Path p : List.of(
                 privateRoot, dataRoot,
                 privateRoot.resolve("accounts"), privateRoot.resolve("outputs"),
-                privateRoot.resolve("cache"), privateRoot.resolve("logs"),
-                privateRoot.resolve("runtime"), privateRoot.resolve("diagnosis"))) {
+                privateRoot.resolve("logs"), privateRoot.resolve("runtime"))) {
             try { Files.createDirectories(p); }
             catch (IOException e) { failed++; LOG.warn("[layout] 建目录失败 {}: {}", p, e.getMessage()); }
         }
@@ -135,19 +136,25 @@ public final class LayoutMigration {
         // 3b) 画像与旧全局自选：并入 accounts/<当前账户>/
         //     这两处原来与 accounts/ 平行（两条私有路径），是"切了账户还看到上一个人的东西"的根源
         String current = readCurrentAccount(privateRoot);
-        moved += moveProfiles(privateRoot, current);
+        moved += moveProfiles(privateRoot);
         moved += moveIfExists(privateRoot.resolve("store/watchlist"),
             privateRoot.resolve("accounts/" + current + "/watchlist"),
             "watchlist/", privateRoot);
 
-        // 4) 缓存 / 未账户化的诊断数据
+        // 4) 诊断数据**归位**（方向曾经是反的）
+        //    2026-11-06 那次"两根化"把 analyst-cache/node-cache 搬到 <私有根>/cache/、
+        //    history/memory 搬到 <私有根>/diagnosis/，但读侧一直用 StoragePaths.STORE_DIAGNOSIS_*，
+        //    也就是 store/diagnosis/*。搬过去等于让它们从应用视野里消失（数据还在，只是没人看）。
+        //    现在反过来：把已经搬走的搬回来，并且不再往那两个没人读的位置搬。
         for (String cache : List.of("analyst-cache", "node-cache")) {
-            moved += moveIfExists(privateRoot.resolve("store/diagnosis/" + cache),
-                privateRoot.resolve("cache/" + cache), "cache/" + cache, privateRoot);
+            moved += moveIfExists(privateRoot.resolve("cache/" + cache),
+                privateRoot.resolve("store/diagnosis/" + cache),
+                "store/diagnosis/" + cache + "/", privateRoot);
         }
         for (String diag : List.of("history", "memory")) {
-            moved += moveIfExists(privateRoot.resolve("store/diagnosis/" + diag),
-                privateRoot.resolve("diagnosis/" + diag), "diagnosis/" + diag, privateRoot);
+            moved += moveIfExists(privateRoot.resolve("diagnosis/" + diag),
+                privateRoot.resolve("store/diagnosis/" + diag),
+                "store/diagnosis/" + diag + "/", privateRoot);
         }
 
         try {
@@ -160,13 +167,13 @@ public final class LayoutMigration {
         //（2026-11-06 真实事故：moved 看起来正常，4.6G 却仍在旧根）
         long privFiles = countFiles(privateRoot), privBytes = sizeOf(privateRoot);
         long dataFiles = countFiles(dataRoot), dataBytes = sizeOf(dataRoot);
-        LOG.info("[layout] 迁移完成：moved={} skipped={} failed={}", moved, skipped, failed);
+        LOG.info("[layout] 迁移完成：moved={} failed={}", moved, failed);
         LOG.info("[layout] 私有根 {} 文件 / {} MB；公开根 {} 文件 / {} MB",
             privFiles, privBytes / 1048576, dataFiles, dataBytes / 1048576);
         if (dataFiles == 0 && privFiles > 0) {
             LOG.warn("[layout] ⚠️ 公开根为空但私有根有数据 —— 检查是否被空壳挡住（见上方 WARN）");
         }
-        return new Result(moved, skipped, failed, true);
+        return new Result(moved, failed, true);
     }
 
     /**
@@ -212,8 +219,8 @@ public final class LayoutMigration {
     }
 
     /** {@code store/profiles/<id>.json} → {@code accounts/<id>/profile.json}（逐账户）。 */
-    private static int moveProfiles(Path privateRoot, String fallbackAccount) {
-        Path dir = privateRoot.resolve("store/profiles");
+    private static int moveProfiles(Path privateRoot) {
+        Path dir = privateRoot.resolve(StoragePaths.STORE_PROFILES);
         if (!Files.isDirectory(dir)) return 0;
         int moved = 0;
         try (var it = Files.list(dir)) {
@@ -231,8 +238,7 @@ public final class LayoutMigration {
         return moved;
     }
 
-    private static int moveIfExists(Path from, Path pathTo, String label, Path targetRoot) {
-        final Path to = pathTo;
+    private static int moveIfExists(Path from, Path to, String label, Path targetRoot) {
         if (!Files.exists(from)) return 0;
         if (Files.exists(to)) {
             if (isEmptyShell(to) && countFiles(from) > 0) {
@@ -251,7 +257,7 @@ public final class LayoutMigration {
         }
         if (!sameFileStore(from, targetRoot)) {
             LOG.warn("[layout] {} 跨卷（{} → {}），自动搬迁会退化成复制数 GB —— "
-                + "请手动 mv 或设置 JJ_PUBLIC 到同一分区", label, from, to);
+                + "请手动 mv，或把 JJ_DATA 指到同一分区", label, from, to);
             return 0;
         }
         try {
@@ -280,12 +286,12 @@ public final class LayoutMigration {
                     // 必须递归进去逐文件补搬，否则整棵子树的数据永远留在旧根
                     //（真实事故：7 个 market 子目录 700M 原地不动，日志里一条警告都没有）
                     if (Files.isDirectory(child) && Files.isDirectory(target)) {
-                        moved += mergeDir(child, target, label + child.getFileName() + "/", targetRoot);
+                        moved += mergeDir(child, target, childLabel(label, child), targetRoot);
                     }
                     continue;                                // 文件冲突：不覆盖
                 }
                 moved += Files.isDirectory(child)
-                    ? moveIfExists(child, target, label + child.getFileName(), targetRoot)
+                    ? moveIfExists(child, target, childLabel(label, child), targetRoot)
                     : moveFileIfExists(child, target, targetRoot);
             }
         } catch (IOException e) {
@@ -295,9 +301,14 @@ public final class LayoutMigration {
         return moved;
     }
 
+    /** 子项日志标签：统一由一处拼分隔符，避免 {@code market/} + {@code kline} 粘成 {@code marketkline}。 */
+    private static String childLabel(String label, Path child) {
+        String base = label.endsWith("/") ? label : label + "/";
+        return base + child.getFileName();
+    }
+
     /** 单文件搬迁（不覆盖）。 */
-    private static int moveFileIfExists(Path from, Path pathTo, Path targetRoot) {
-        final Path to = pathTo;
+    private static int moveFileIfExists(Path from, Path to, Path targetRoot) {
         if (!Files.isRegularFile(from)) return 0;
         if (Files.exists(to)) {
             // 0 字节目标（新打开的空库）不该挡住真数据

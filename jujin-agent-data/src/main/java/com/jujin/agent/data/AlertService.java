@@ -36,7 +36,7 @@ public final class AlertService {
     private final List<Alert> alerts = new CopyOnWriteArrayList<>();
     private final Path file;
 
-    public AlertService(@Inject("appDir") Path baseDir) {
+    public AlertService(@Inject("homeDir") Path baseDir) {
         this.file = baseDir.resolve(StoragePaths.STORE_ALERTS);
         load();
     }

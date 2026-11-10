@@ -166,7 +166,7 @@ public final class DiagnosisMemory {
     /** Outcome of a resolved decision. */
     public record Outcome(double rawReturn, double alphaReturn, int holdingDays, String reflection) {}
 
-    public DiagnosisMemory(@Inject("appDir") Path baseDir,
+    public DiagnosisMemory(@Inject("homeDir") Path baseDir,
                            @Symbol("${MEMORY_MAX_ENTRIES:50}") int maxEntries) {
         this.maxEntries = maxEntries;
         this.baseDir = baseDir.resolve(StoragePaths.STORE_DIAGNOSIS_MEMORY);

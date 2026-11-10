@@ -58,7 +58,7 @@ public final class ReportStore {
     };
 
     @Inject
-    public ReportStore(@Inject("appDir") Path baseDir, DocumentStore docs) {
+    public ReportStore(@Inject("homeDir") Path baseDir, DocumentStore docs) {
         this.dir = baseDir.resolve(StoragePaths.OUTPUTS_REPORTS);
         this.docs = docs;
         try {

@@ -35,7 +35,7 @@ public final class BatchScoringService {
 
     private final BatchScoreEngine scoreEngine;
     private final RecommendationService recommendationService;
-    private final Path appDir;
+    private final Path homeDir;
     /** 注册的策略插件（查询排序后处理与回测同一路径；缺失时回退原始分）。 */
     private final List<StrategyPlugin> plugins;
 
@@ -45,10 +45,10 @@ public final class BatchScoringService {
     private volatile BatchRunStatus lastStatus;
 
     @Inject
-    public BatchScoringService(@Inject("appDir") Path appDir, BatchScoreEngine scoreEngine,
+    public BatchScoringService(@Inject("homeDir") Path homeDir, BatchScoreEngine scoreEngine,
                                   RecommendationService recommendationService,
                                   List<StrategyPlugin> plugins) {
-        this.appDir = appDir;
+        this.homeDir = homeDir;
         this.scoreEngine = scoreEngine;
         this.recommendationService = recommendationService;
         this.plugins = plugins;
@@ -294,7 +294,7 @@ public final class BatchScoringService {
     // ═══════════════════════════════════════════════════════════════
 
     private Path batchDir(LocalDate date) {
-        return appDir.resolve("outputs/batch/" + date);
+        return homeDir.resolve("outputs/batch/" + date);
     }
 
     private Path scoresFile(LocalDate date) {
@@ -302,7 +302,7 @@ public final class BatchScoringService {
     }
 
     private Path latestLink() {
-        return appDir.resolve(StoragePaths.OUTPUTS_BATCH).resolve("latest");
+        return homeDir.resolve(StoragePaths.OUTPUTS_BATCH).resolve("latest");
     }
 
     private void updateLatest(LocalDate date) throws IOException {

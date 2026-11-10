@@ -42,7 +42,7 @@ public final class PmProfile {
     public static final int MIN_SAMPLES_FOR_HIT_RATE = 10;
 
     /**
-     * 统计口径读取的行数 —— 要**全量**，不是"最近一页"。
+     * 统计口径读取的行数 —— 要的不是"最近一页"，而是**整段历史**（上限 2 万，触顶会告警）。
      *
      * <p>校准、筛选效果、样本外验证都是"用过去拟合、看后来兑现"，
      * 只要窗口固定（无论是 20 条还是 500 条），结论就会随新数据滑动：
@@ -66,7 +66,8 @@ public final class PmProfile {
      * @param summary  统计口径见类注释
      */
     public record Dossier(InvestStyleProfile profile, List<DecisionRecord> timeline,
-                          Summary summary, ConfidenceCalibrator.Calibration calibration) { }
+                          Summary summary, ConfidenceCalibrator.Calibration calibration,
+                          List<DecisionRecord> stats) { }
 
     /**
      * 判断史统计。
@@ -98,7 +99,9 @@ public final class PmProfile {
         // 拿最近 20 条去拟合曲线会随翻页变化，那不是校准，是抖动
         var all = history.recentDecisions(accountId, style == null ? null : style.id(),
             source, STATS_ROWS);
-        return new Dossier(style, records, summarize(records), ConfidenceCalibrator.fit(all));
+        // stats 就是 fit 用的那份全量：调用方（PM 接口）还要拿它算效果/样本外，
+        // 不这里带出去就得再查一遍 —— 那正是"每请求读两遍两万行"的来源。
+        return new Dossier(style, records, summarize(records), ConfidenceCalibrator.fit(all), all);
     }
 
     /** 某风格的全部历史（校准与效果统计要用全量，不能只看当前页）。 */

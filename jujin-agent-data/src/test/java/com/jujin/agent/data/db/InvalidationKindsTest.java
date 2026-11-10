@@ -37,8 +37,8 @@ class InvalidationKindsTest {
 
     /** 同一份结果重跑不重复计数（与账本同一幂等闸）。 */
     @Test
-    void countsAccumulateOncePerRecord(@TempDir Path appDir) throws Exception {
-        var store = new AttributionStore(new AccountDatabases(appDir));
+    void countsAccumulateOncePerRecord(@TempDir Path homeDir) throws Exception {
+        var store = new AttributionStore(new AccountDatabases(homeDir));
         String json = "[{\"kind\":\"price_above\"},{\"kind\":\"event\"}]";
 
         store.recordInvalidationKinds(ACC, json);

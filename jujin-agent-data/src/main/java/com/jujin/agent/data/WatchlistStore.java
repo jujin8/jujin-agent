@@ -31,7 +31,7 @@ public final class WatchlistStore {
         this(baseDir, new AccountStore(baseDir));
     }
 
-    public WatchlistStore(@Inject("appDir") Path baseDir, @Inject AccountStore accounts) {
+    public WatchlistStore(@Inject("homeDir") Path baseDir, @Inject AccountStore accounts) {
         this.baseDir = baseDir;
         this.accounts = accounts;
         migrateLegacyLayout();

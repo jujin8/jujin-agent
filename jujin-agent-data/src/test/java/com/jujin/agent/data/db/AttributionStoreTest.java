@@ -33,9 +33,9 @@ class AttributionStoreTest {
     /** 测试账户（真实目录布局：store/accounts/&lt;id&gt;/account.db）。 */
     private static final String ACC = "local";
 
-    /** 真实解析器 + 临时 appDir —— 不造假 DB，走与生产一样的路径。 */
-    private static AccountDatabases accounts(Path appDir) {
-        return new AccountDatabases(appDir);
+    /** 真实解析器 + 临时 homeDir —— 不造假 DB，走与生产一样的路径。 */
+    private static AccountDatabases accounts(Path homeDir) {
+        return new AccountDatabases(homeDir);
     }
 
     @Test

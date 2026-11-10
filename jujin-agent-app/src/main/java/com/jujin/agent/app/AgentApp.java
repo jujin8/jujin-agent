@@ -40,11 +40,11 @@ public final class AgentApp {
      * 把日志路径钉成**绝对**路径（相对路径会随 CWD 漂移）。
      *
      * <p>只填空缺：用户显式给了 {@code -Dfreeway.log.file.scheduler.path=...} 就尊重他。
-     * 根目录用 {@link StoragePaths#root()} 的默认推导（{@code JJ_HOME} 或 {@code ~/.jujin-agent}），
+     * 根目录用 {@link StoragePaths#home()} 的默认推导（{@code JJ_HOME} 或 {@code ~/.jujin-agent}），
      * 与 {@code DataRootProbe} 的 home 推导同一条规则 —— 因此这里早求值也是对的。
      */
     static void configureLogPaths() {
-        var logDir = StoragePaths.root().resolve(StoragePaths.LOGS);
+        var logDir = StoragePaths.home().resolve(StoragePaths.LOGS);
         // 目录必须先建好：handler 是在**第一次取 logger 时**（类初始化阶段）挂的，
         // 而 main 里那句 createDirectories 到那时还没执行 —— 目录不存在，文件打不开，
         // 整个命名文件静默失效（实测：配了绝对路径却一个文件都不产生）。
@@ -65,8 +65,8 @@ public final class AgentApp {
 
     // 惰性求值：布局要到 main 的第 0 步才安装（StoragePaths.install），
     // 类初始化时求值会固定成默认根。
-    private static Path runtimeDir() { return StoragePaths.root().resolve("runtime"); }
-    private static Path pidFile() { return StoragePaths.root().resolve(StoragePaths.RUNTIME_PID); }
+    private static Path runtimeDir() { return StoragePaths.home().resolve("runtime"); }
+    private static Path pidFile() { return StoragePaths.home().resolve(StoragePaths.RUNTIME_PID); }
 
     public static void main(String[] args) throws Exception {
         // ═══════════════════════════════════════════════════════════
@@ -89,7 +89,7 @@ public final class AgentApp {
         var probe = com.jujin.agent.data.DataRootProbe.resolve(
             com.jujin.agent.data.EnvCascade::resolve,
             Path.of(System.getProperty("user.home")),
-            StoragePaths.app());
+            StoragePaths.program());
         for (var p : probe.problems()) {
             if (p.fatal()) LOG.error("[layout] {}: {}", p.kind(), p.detail());
             else LOG.warn("[layout] {}: {}", p.kind(), p.detail());
@@ -101,7 +101,7 @@ public final class AgentApp {
         StoragePaths.install(probe.layout());
         LOG.info("[layout] {}", probe.layout().describe());
         try {
-            if (com.jujin.agent.data.DataRootProbe.initialize(probe.layout())) {
+            if (com.jujin.agent.data.DataRootProbe.initialize(probe.layout().data())) {
                 LOG.info("[layout] 公开数据根已初始化: {}", probe.layout().data());
             }
         } catch (IOException e) {
@@ -119,7 +119,7 @@ public final class AgentApp {
         // ── Logging ──
         // 路径已由静态块 configureLogPaths() 钉成绝对路径（见类顶部注释：必须在
         // 第一次取 logger 之前）。这里只保证目录存在。
-        var logDir = StoragePaths.root().resolve(StoragePaths.LOGS);
+        var logDir = StoragePaths.home().resolve(StoragePaths.LOGS);
         try { Files.createDirectories(logDir); } catch (Exception ignored) {}
 
         // freeway 1.5.6: config 在此处 eager 装配（FreewayApp 只在未给 config 时
@@ -133,9 +133,9 @@ public final class AgentApp {
         com.jujin.agent.data.StoragePaths.ensureRoots();
         try {
             com.jujin.agent.data.db.LayoutMigration.run(
-                com.jujin.agent.data.StoragePaths.root(),
+                com.jujin.agent.data.StoragePaths.home(),
                 com.jujin.agent.data.StoragePaths.data(),
-                com.jujin.agent.data.StoragePaths.app(),
+                com.jujin.agent.data.StoragePaths.program(),
                 "0.1.12");
         } catch (RuntimeException e) {
             LOG.warn("目录布局迁移跳过: {}", e.getMessage());

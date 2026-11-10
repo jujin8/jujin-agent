@@ -129,7 +129,7 @@ class SessionRecorderTest {
     /** 记录失败不能让对话失败 —— 用一个坏掉的 store 验证。 */
     @Test
     void recordingFailureDoesNotThrow(@TempDir Path dir) throws Exception {
-        // 用真实故障而不是 mock：把 appDir 指到一个**普通文件**上，
+        // 用真实故障而不是 mock：把 homeDir 指到一个**普通文件**上，
         // 于是 sessions 目录建不出来，写盘必然失败。
         Path blocked = dir.resolve("blocked");
         java.nio.file.Files.writeString(blocked, "not a directory");

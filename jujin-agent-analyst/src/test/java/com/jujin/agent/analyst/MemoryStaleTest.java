@@ -67,8 +67,8 @@ class MemoryStaleTest {
 
     /** 失效条目：不进统计，但仍会出现在注入里（带标注）。 */
     @Test
-    void staleIsExcludedFromStatsButAnnotatedInPrompt(@TempDir Path appDir) throws Exception {
-        Path dir = appDir.resolve(com.jujin.agent.data.StoragePaths.STORE_DIAGNOSIS_MEMORY);
+    void staleIsExcludedFromStatsButAnnotatedInPrompt(@TempDir Path homeDir) throws Exception {
+        Path dir = homeDir.resolve(com.jujin.agent.data.StoragePaths.STORE_DIAGNOSIS_MEMORY);
         Files.createDirectories(dir);
         Files.writeString(dir.resolve("600519_value.json"), """
             {"v":1,"ticker":"600519","investStyle":"value","market":"CN",
@@ -78,7 +78,7 @@ class MemoryStaleTest {
              "expiresAt":"2026-12-05","caliber":"v0|value|h=120d|pos=30|sl=15"}
             """);
 
-        var mem = new DiagnosisMemory(appDir, 50);
+        var mem = new DiagnosisMemory(homeDir, 50);
 
         // 注入：仍出现，但带口径提示
         String ctx = mem.getPastContextForPrompt("600519", "value");

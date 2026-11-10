@@ -15,7 +15,7 @@ import static org.junit.jupiter.api.Assertions.*;
  * 没人装过，却每次启动都被建出来，还让"数据根是否已存在"永远为真。
  * 自包含的前提是"搬到哪都一样能跑"，所以程序根只能由**运行位置**决定。
  */
-class StoragePathsAppRootTest {
+class StoragePathsProgramRootTest {
 
     /** 裸拷一个 jar 到任意目录运行 → 程序根就是那个目录。 */
     @Test
@@ -24,7 +24,7 @@ class StoragePathsAppRootTest {
         Path jar = Files.createFile(dir.resolve("jujin-agent.jar"));
 
         // macOS 上 /var 是 /private/var 的符号链接：推导会解开链接，期望值也要用 realpath
-        assertEquals(dir.toRealPath(), StoragePaths.appRootOf(jar));
+        assertEquals(dir.toRealPath(), StoragePaths.programRootOf(jar));
     }
 
     /** 版本化安装：`<app>/versions/<ver>/x.jar` → 程序根是 `<app>`（数据必须跨版本存活）。 */
@@ -34,7 +34,7 @@ class StoragePathsAppRootTest {
         Path ver = Files.createDirectories(app.resolve("versions").resolve("0.1.13"));
         Path jar = Files.createFile(ver.resolve("jujin-agent.jar"));
 
-        assertEquals(app.toRealPath(), StoragePaths.appRootOf(jar),
+        assertEquals(app.toRealPath(), StoragePaths.programRootOf(jar),
             "数据不能跟着版本目录走，否则每次升级都得到一个空数据集");
     }
 
@@ -50,7 +50,7 @@ class StoragePathsAppRootTest {
         Path jar = Files.createFile(ver.resolve("jujin-agent.jar"));
         Path current = Files.createSymbolicLink(app.resolve("current"), app.resolve("versions/0.1.13"));
 
-        assertEquals(app.toRealPath(), StoragePaths.appRootOf(current.resolve("jujin-agent.jar")),
+        assertEquals(app.toRealPath(), StoragePaths.programRootOf(current.resolve("jujin-agent.jar")),
             "从 current 启动也要算出 <app>，不是 <app>/current");
     }
 
@@ -59,8 +59,8 @@ class StoragePathsAppRootTest {
     void nonJarCodeSourceHasNoAppRoot(@TempDir Path tmp) throws Exception {
         Path classes = Files.createDirectories(tmp.resolve("target").resolve("classes"));
 
-        assertNull(StoragePaths.appRootOf(classes));
-        assertNull(StoragePaths.appRootOf(tmp.resolve("missing.jar")));
-        assertNull(StoragePaths.appRootOf(null));
+        assertNull(StoragePaths.programRootOf(classes));
+        assertNull(StoragePaths.programRootOf(tmp.resolve("missing.jar")));
+        assertNull(StoragePaths.programRootOf(null));
     }
 }

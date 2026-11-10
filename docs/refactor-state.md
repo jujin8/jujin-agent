@@ -10,7 +10,7 @@
 | 项 | 值 |
 |---|---|
 | 模块数 | 8（`runtime / data / quant / analyst / abilities / harness / app / cli`） |
-| 测试 | **1258 个，`mvn -o -DskipFrontend=true verify` BUILD SUCCESS**（四道构建护栏 + 上下文压缩离线评测 + 启动守卫） |
+| 测试 | **1276 个，`mvn -o -DskipFrontend=true verify` BUILD SUCCESS**（四道构建护栏 + 上下文压缩离线评测 + 启动守卫） |
 | 架构断言 | `scripts/check-retired.sh`（退场符号 + 模块依赖方向）、`scripts/check-deps.sh`（pom 声明 ↔ 实际引用）、`scripts/check-packages.sh`（quant 包依赖 DAG）——都绑在 `verify` |
 | 成品 jar | `jujin-agent-app/target/jujin-agent.jar` 19.1 MB；TUI `jujin-agent-cli-0.1.12.jar` 1.7 MB |
 
@@ -1292,7 +1292,7 @@ nullable 语义都按设计工作），坏的是**输入**；而跨期符号翻�
 | 根 | 位置 | 环境变量 | 可丢？ |
 |---|---|---|---|
 | 私有根 | `~/.jujin-agent` | `JJ_HOME` | 否（配置/账户库/会话/产物） |
-| 程序根 | **jar 所在目录**（`<app>/versions/<ver>/x.jar` 时取其两级上） | 无（不可配） | 是（换一份即可） |
+| 程序根 | **jar 所在目录**（`<program>/versions/<ver>/x.jar` 时取其两级上） | 无（不可配） | 是（换一份即可） |
 | 公开数据根 | 默认 `$APP/data` | `JJ_DATA` | 是（重采） |
 
 **私有根名固定 `~/.jujin-agent`**：不随版本改名——改名会让"备份哪棵树"变成一道追忆题，
@@ -1313,8 +1313,8 @@ nullable 语义都按设计工作），坏的是**输入**；而跨期符号翻�
 只有目录、没有内容的**空壳不算数**——否则它会让"数据根存在吗"永久为真，把 JJ_DATA 挡在门外
 （这是真实踩过的坑，反过来也正是 `ensureRoots()` 当初把 env 摆在最前面的原因；现在从根上修掉）。
 
-三条新诊断（都非致命，但要说出来）：`APP_DATA_EMPTY_SHELL`（空壳按未初始化处理）、
-`APP_DATA_IGNORED`（两处都有数据时，app 里那份没被用）、`DATA_ROOT_MISSING`（JJ_DATA 指向不存在的路径）。
+三条新诊断（都非致命，但要说出来）：`DATA_ROOT_EMPTY_SHELL`（空壳按未初始化处理）、
+`DATA_ROOT_IGNORED`（两处都有数据时，程序根里那份没被用）、`DATA_ROOT_MISSING`（JJ_DATA 指向不存在的路径）。
 
 **程序根没有写死的位置，也没有配置项**（2026-11-10 撤掉默认路径与 `JJ_APP`）：
 **拷到哪运行，哪里就是程序根**。`<dir>/jujin-agent.jar` → 程序根 `<dir>`；
@@ -1330,12 +1330,15 @@ nullable 语义都按设计工作），坏的是**输入**；而跨期符号翻�
 哪怕数据全在 `JJ_DATA` 指的外面、这个目录从没被读过。
 
 **`topN` 从死参数变成真参数**：`POST /api/backtest/run?topN=N` 以前解析完就丢掉，
-传与不传跑出来一模一样。现在它落成 `TradeParams.withHoldCap(N)` —— **最多持有 N 只**
-（选股池同步收窄），并由 `ScoringSignalProvider` 把**同一份** `TradeParams` 同时交给
-策略实例与组合构建（此前策略在构造时烘一份、组合层每次另取一份 defaults，覆盖无从谈起）。
-`topN ≤ 0` 直接 400，不再静默忽略；缺省 = 用策略默认。
+传与不传跑出来一模一样。现在它落成 `TradeParams.withHoldingCap(N)` —— **最多持有 N 只**，
+只改 `holdCount`（`TradeParams.topN` 那栏全仓没有消费方，改它是空写）。并由
+`ScoringSignalProvider` 把**同一份** `TradeParams` 同时交给策略实例、组合构建与仓位上限
+（此前策略构造时烘一份、组合层另取一份 defaults，覆盖只对一半生效）。
+HTTP 参数名沿用历史的 `topN`，内部一律叫 `maxHoldings`：同一个词指三样东西（请求参数 /
+选股池 / 批量评分返回前 N 名）时，读代码必乱。非法或 ≤0 直接 400（解析失败也 400，不再被
+`intParam` 静默当成"没传"）；缺省 = 用策略默认。
 注意它只是上限：真正持有几只还受择时 `targetCount` 约束（趋势差时自己降到 3/1/0），
-所以传大于默认值的 topN 不会让策略多拿票。
+所以传大于默认值的 N 不会让策略多拿票 —— 现在生效值会写进回测日志。
 
 **顺带澄清**：agent 里"给我今天 value 选股评分 top10"走的是**批量评分**
 （`GET /api/batch/scores?topN=10` → `BatchScoringService.queryScores`），那条路一直是通的；
@@ -1347,3 +1350,43 @@ nullable 语义都按设计工作），坏的是**输入**；而跨期符号翻�
 `DataRootProbeTest` 新增 4 例（空壳不算数据根 / 空壳就地初始化 / 两处都有数据要告警 /
 无 marker 但有库文件算已初始化）、`StoragePathsEnsureRootsTest` 2 例。
 两条关键守卫都反向验证过（目录存在即可 → 空壳测试变红；去掉 holdCount 赋值 → 上限测试变红）。
+
+### 本轮改动的审计与打磨（2026-11-10）
+
+改完不要急着收工：对整轮改动做了一次独立审计（布局/存储、topN/账本两条线各跑一遍只读审查），
+结果是**命名问题一半、真缺陷一半**。
+
+**修掉的真缺陷**
+
+| 位置 | 问题 | 后果 |
+|---|---|---|
+| `LayoutMigration` 第 4 段 | 把诊断数据搬去 `<私有根>/cache`、`<私有根>/diagnosis`，而读侧是 `store/diagnosis/*` | 搬完等于从应用视野里消失，数据还在但没人看 |
+| `StoragePaths.data()` | 只认 `<程序根>/data`，`JJ_DATA` 只有启动引导的探查器读 | 测试/工具/子命令静默写回源码树 |
+| `DataRootProbe.initialize` | 见 marker 存在就返回，坏 marker 永不修复 | `readLayoutVersion` 永远是 0，"版本过高拒绝启动"失效 |
+| `AnalysisBacktestRunHandlers` | `intParam` 解析失败回退默认值 | `?topN=abc`/`?topN=-5` 静默当成"没传"，服务层 400 不可达 |
+| `BacktestJobService.submit` | 组合层另取一份 `defaultsFor(...).trade()` | 参数覆盖只对一半生效，将来给 cap 加仓位字段会静默失效 |
+| `TradeParams.withHoldingCap` 的 javadoc | 声称"选股池同步收窄才说得通" | `TradeParams.topN` 全仓零消费方，那句是错的（同一处还补了"动量去弱留强门槛读 holdCount/2"这个副作用） |
+
+**命名统一**（一次改到位，避免同一个词指两样东西）
+
+- `StoragePaths.root()/app()/data()` → **`home()/program()/data()`**；`StorageLayout.app` → `program`；
+  `DataSource.APP_DATA*` → `PROGRAM_DATA*`；`appRootOf` → `programRootOf`
+- `@Inject("appDir")` → **`"homeDir"`**（56 个文件）：`appDir` 指私有根、`app()` 指程序根，
+  同一个 `app` 指两个根，是这轮引入的歧义
+- `Problem.Kind.APP_DATA_*` → `DATA_ROOT_*`；`DATA_ROOT_IN_BUILD_DIR` → `PROGRAM_ROOT_IN_BUILD_DIR`
+  （它检查的从来是程序根，不是数据根）
+- `Request.topN` → `Request.maxHoldings`（HTTP 参数名保留 `topN`）：
+  `topN` 在仓库里指三样东西（请求参数 / 选股池 / 批量评分返回前 N 名），内部一律用新名字
+- 测试类 `StoragePathsAppRootTest` → `StoragePathsProgramRootTest`；`StrategyParamsHoldCapTest`
+  → `StrategyParamsHoldingCapTest`（并把反射守卫从"只测 momentum"扩到四个预设 ——
+  只测一个预设时，"Builder 默认值恰好等于该预设值"的字段漏拷也能通过）
+
+**其它清理**：`LayoutMigration` 恒为 0 的 `skipped` 字段与假日志、无用的 `fallbackAccount` 参数、
+字典序粘在一起的日志标签；`StoragePaths` 的死方法 `resolve(Path,String)`/`layout()`、死常量
+`STORE_ACCOUNTS`、指向旧路径 `store/accounts` 的注释；`Request.of`、handler 里 5 个未用 import；
+`PmHandlers` 每请求多读一遍全量历史（`Dossier` 直接带出 `stats`）；`PmHandlers.limit` 的
+`?limit=abc` 从 500 改成回退默认（原来抛 `NumberFormatException` → 500）；触顶 2 万行时记一条告警。
+
+**文档**：`STORAGE.md` 整篇按三根/五库重写（原来停在 `v0.0.20` 的 kline 文件树时代）；
+`AGENTS.md` 模块表从"五个"更正为八个；体量口径统一为一次实测值（私有根 14M / 公开根 18G /
+factor.db 17.5G）。

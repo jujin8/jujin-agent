@@ -46,7 +46,7 @@ public final class AccountStore {
     /** 缓存当前上下文，避免每次取用都读盘/加锁。 */
     private volatile AccountContext current;
 
-    public AccountStore(@Inject("appDir") Path baseDir) {
+    public AccountStore(@Inject("homeDir") Path baseDir) {
         this.file = baseDir.resolve(StoragePaths.ACCOUNTS_FILE);
         try {
             Files.createDirectories(file.getParent());

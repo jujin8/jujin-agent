@@ -11,7 +11,7 @@ import java.nio.file.Path;
 /**
  * 数据根与库 —— 进程启动时第一条与磁盘打交道的路径。
  *
- * <p>这里定义的是**数据布局**：私有根 {@code appDir}（不可丢）与公开数据根
+ * <p>这里定义的是**数据布局**：私有根 {@code homeDir}（不可丢）与公开数据根
  * {@code dataDir}（可重建）分开绑成两个具名 {@code Path}，让"程序只读 /
  * 公开可重建 / 私有不可丢"这条三层纪律在文件系统上看得见，而不只是代码约定。
  *
@@ -22,12 +22,12 @@ import java.nio.file.Path;
 final class StorageWiring {
 
     void bind(Binder b) {
-        var appDir = StoragePaths.root();
+        var homeDir = StoragePaths.home();
         var legacyDir = Path.of(System.getProperty("user.home"), ".freeway-agent");
         // 首次启动时：若新目录不存在但旧目录有数据，symlink 保证旧数据可见
-        if (Files.notExists(appDir) && Files.isDirectory(legacyDir)) {
-            try { Files.createSymbolicLink(appDir, legacyDir); }
-            catch (Exception e) { appDir = legacyDir; }
+        if (Files.notExists(homeDir) && Files.isDirectory(legacyDir)) {
+            try { Files.createSymbolicLink(homeDir, legacyDir); }
+            catch (Exception e) { homeDir = legacyDir; }
         }
 
         // DbModule 由 SPI 自动加载 (META-INF/services/...ModuleEx)
@@ -35,8 +35,8 @@ final class StorageWiring {
 
         // freeway 1.5.0 移除了 Binding.to(T instance)；预构建实例改用 provider 绑定
         // （默认 SINGLETON，只创建一次，与原语义等价）。
-        final var boundAppDir = appDir;
-        b.bind(Path.class).id("appDir").to(c -> boundAppDir);
+        final var boundAppDir = homeDir;
+        b.bind(Path.class).id("homeDir").to(c -> boundAppDir);
         // **公开数据根**：行情/新闻/板块/两融/估值等 store 用它。
         b.bind(Path.class).id("dataDir").to(c -> StoragePaths.data());
         b.bind(FinDataStore.class).to(FinDataStore.class);

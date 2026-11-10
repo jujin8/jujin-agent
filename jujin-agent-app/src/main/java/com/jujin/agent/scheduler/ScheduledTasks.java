@@ -177,7 +177,7 @@ public final class ScheduledTasks {
     public static void cleanup(Container c) {
         try {
             int purged = 0;
-            var root = StoragePaths.root();
+            var root = StoragePaths.home();
             purged += purgeOlderThan(root.resolve(StoragePaths.RUNTIME_CHECKPOINT),
                 Duration.ofDays(1), "checkpoint");
             purged += purgeOlderThan(root.resolve(StoragePaths.OUTPUTS_BATCH),
