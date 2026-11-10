@@ -1757,11 +1757,45 @@ test 作用域）、5 个 pom、4 个守卫脚本、`bin/backend.sh`、5 个文�
 | `check-deps.sh` | 内部模块之间：pom 声明的 compile / test 依赖 ↔ 主源码 / 测试源码的实际引用，两个方向都查（用了没声明、声明了没用） | 靠 `jujin-agent-<名>` ↔ `com.jujin.agent.<名>` 对应；**共用包名的模块认不出**（`data-storage` 与 `data` 都在 `com.jujin.agent.data.*`，所以前者不进 `MODULES`，那条边界交给 Maven 的模块环）；反射/字符串取类名 → 漏报 |
 | `check-cycles.sh` | 全仓任意两个包不得互相 `import`；父子包（`a` 与 `a.b`）不计 | 只认 `import`：**直接用全限定名**（不 import）的互引漏报；嵌套类 `import a.B.C` 会被截成包 `a.B`（幽灵节点），恰好成环时误报；`import static` 不匹配 → 漏报 |
 | `check-packages.sh` | `quant` 包依赖是 DAG；`quant`/`assess` 不得直连 `data.db`；`data` 契约面（`port`/`model`/`spi`）不得反向依赖 `db`/`adapter`/`web`；**端口化债务棘轮**（`abilities`/`app` 直连 `data.db` 的文件清单只减不增） | 棘轮按**文件路径**比基线：文件改名或移动会同时报「新增了直连」❌ 与「债务减少」ℹ️，需同步 `scripts/port-debt.txt`；债务减少只提示、不失败 |
-| `check-unused-deps.sh` | 外部依赖：pom 里声明了、本模块 main+test 一处代码引用都没有 → 红；**没登记的外部依赖也红** | 反射 / SPI（`META-INF/services`）/ JDBC 驱动这类源码里永远没有 `import` 的库会误报 → 在 `scripts/deps-packages.txt` 标 `runtime`；只提供资源、只做注解处理的包同理。口径细节与白名单维护见下一节 |
+| `check-unused-deps.sh` | 外部依赖：pom 里声明了、本模块 main+test 一处代码引用都没有 → 红；**没登记的外部依赖也红** | 反射 / SPI（`META-INF/services`）/ JDBC 驱动这类源码里永远没有 `import` 的库会误报 → 在 `scripts/deps-packages.txt` 标 `runtime`；只提供资源、只做注解处理的包同理。口径细节与白名单维护见下文「外部依赖：pom 里声明 ≠ 真在用」 |
 
-**共同的漏报面**（这张表之外，别误以为断言覆盖了）：反射、字符串拼类名、SPI 声明、
-XML/properties 里的配置引用——**凡是"名字在运行时才解析"的依赖，静态 grep 都看不见**。
-这类东西只能靠运行期测试与启动日志兜住。
+**共同的漏报面**：五道守卫全是静态 grep 家族，盲区是同一个——**名字到运行时才解析的东西**。
+单独成节，见下面「静态断言管不到的地方」。
+
+### 静态断言管不到的地方（2026-11-10）
+
+五道守卫都靠读源码文本。凡是**名字只在运行时才解析**的引用，它们一律看不见：
+
+| 盲区 | 具体形态 | 静态断言为什么看不见 |
+|---|---|---|
+| 反射 | `Class.forName("…")`、`getMethod("…")`、按字符串拼类名 | 名字是字符串，变个拼法就匹配不上 |
+| JDBC 驱动 | `DriverManager` 按 `jdbc:sqlite:` / `jdbc:h2:` 找 `META-INF/services/java.sql.Driver` | 源码里没有 import，删了要到连接时才炸 `No suitable driver` |
+| 容器装配 | `@Inject` 构造器解析、`@Inject List<T>` 扩展点的注册与计数 | grep 只能看到"注册点"，看不到"是否被解析成功、绑了几个" |
+| 配置引用 | `config.json` / properties / SQL 里写的类名与表名 | 名字在配置里，不在代码里 |
+
+**运行期怎么兜底**（按"发现问题要多久"排序，越靠前越该跑）：
+
+1. **`ContainerWiringTest`（在 `verify` 里）** —— 真启一次应用
+   （`FreewayApp.create(...).start()`），取 `TurnRunner` / `TurnFactory` / `DigestSupport` /
+   `TurnQueue` 等关键 bean（DI 错误在这里抛），再发一个请求到 `/api/sessions` 断言 200
+   （证明真的在服务，而不是"注册了但起不来"）。约 8 秒，离线跑。
+   **这是唯一能证明"装配真的成立"的测试** —— 单测直接 `new`，永远不走 DI。
+   已经抓到过真实问题：`PmProfile` 没绑定时容器起不来（`MissingBindingException`）、
+   `@Symbol` 与 `@Inject` 混用。
+2. **`ModuleAssemblyShapeTest`** —— 装配的**形状**断言：逐个扩展点断言数量
+   （能力、分析师、策略插件、数据源适配器、`TopicCache`、`FlowDriver` 与拦截器链）。
+   反射式注册没有 import 可查，**数数量是唯一可靠的检查**；少一个或多一个都红。
+3. **真库往返测试** —— `data-storage` 的测试开真 SQLite 文件：驱动丢失、schema 不一致
+   会当场失败；H2 只在迁移工具的测试里开（旧 `.mv.db` 专用）。
+4. **`DataL0Check`（结构不变量）** —— OHLC 关系、单位、日期、主键。定时任务与手工检查
+   用的是**同一份 Java 判据**，不是另写一套 SQL 脚本（两套实现必然漂移）。
+   它能证明"数据没被写坏"，**不能**证明"数值等于上游"—— 那是 L2（`BarsUpstreamCheck`）的事。
+5. **启动日志与启动守卫** —— 第一行 `[layout] home=… app=… data=…` 把三个根的实际取值打出来
+   （排查路径问题先看它）；`BuildFreshness.enforce()` 在 `AgentApp.main` 的第 -1 步执行，
+   jar 比源码旧就拒绝启动。这两条都是"配置/打包"类错误的最后一道网。
+
+**判据**：改了 **DI / 模块装配 / 启动钩子 / 驱动 / 配置键** 中的任何一样，
+`mvn verify` 绿**不算验证过** —— 必须看启动守卫跑没跑、以及真实启动一次。
 
 ### 外部依赖：pom 里声明 ≠ 真在用（2026-11-10）
 
