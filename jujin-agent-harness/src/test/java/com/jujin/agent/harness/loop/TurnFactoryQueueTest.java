@@ -33,7 +33,7 @@ class TurnFactoryQueueTest {
         // 空能力池 → 每轮都会失败，但"失败"不影响队列语义的验证；
         // 这里只需要它真的跑完一轮（RUNNING → IDLE）
         var agentTurn = new AgentTurn(new AbilityCatalog(List.of()), null);
-        return new TurnFactory(turns, async, agentTurn, new ApprovalGrants(), store, queue);
+        return new TurnFactory(turns, async, agentTurn, new ApprovalGrants(), store, queue, 600_000);
     }
 
     /** 等后台把当前轮和队列都跑完，避免 TempDir 清理与后台线程打架。 */

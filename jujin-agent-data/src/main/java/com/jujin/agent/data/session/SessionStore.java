@@ -153,6 +153,24 @@ public final class SessionStore {
     }
 
     /** 主动结束活跃标记（正常收尾）。 */
+    /**
+     * 会话从什么时候开始**在等用户答复**（epoch ms；不在等待返回 -1）。
+     *
+     * <p>取最后一条 {@code turn_state}：是 AWAITING_USER 就返回它的时间戳，
+     * 否则返回 -1（说明那一轮已经被后来的状态取代）。这样"等了多久"不需要额外记字段，
+     * 事件流本身就是唯一事实。
+     */
+    public long awaitingSinceMs(String accountId, String sessionId) {
+        var all = events(accountId, sessionId);
+        for (int i = all.size() - 1; i >= 0; i--) {
+            var e = all.get(i);
+            if (!com.jujin.agent.runtime.SessionEventType.TURN_STATE.type().equals(e.type())) continue;
+            Object st = e.data() == null ? null : e.data().get("state");
+            return "AWAITING_USER".equalsIgnoreCase(String.valueOf(st)) ? e.at() : -1;
+        }
+        return -1;
+    }
+
     /** 最后一次实质进展距今多少毫秒（从未有过进展返回 -1）。 */
     public long idleMs(String sessionId, long now) {
         Long at = sessionId == null ? null : progress.get(sessionId);

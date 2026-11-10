@@ -33,24 +33,36 @@ public final class TurnFactory {
     private final AgentTurn baseTurn;
     private final ApprovalGrants grants;
     private final SessionStore sessions;
+    private static final org.slf4j.Logger LOG =
+        org.slf4j.LoggerFactory.getLogger(TurnFactory.class);
+
     private final TurnQueue queue;
     /** 本轮中途的补充（每会话一本）。不是队列：它是"这一轮的上下文"，不是"下一轮的输入"。 */
     private final SteerMailbox mailbox = new SteerMailbox();
+    /**
+     * 待确认多久算过期（默认 10 分钟）。
+     *
+     * <p>依据：超过这个时间的报价/因子基本已经过期，拿它做决定的危险大于"再问一遍"的打扰。
+     */
+    private final long approvalTtlMs;
 
     public TurnFactory(TurnRunner turns, AsyncTurns asyncTurns, AgentTurn baseTurn,
                        ApprovalGrants grants, SessionStore sessions) {
-        this(turns, asyncTurns, baseTurn, grants, sessions, new TurnQueue());
+        this(turns, asyncTurns, baseTurn, grants, sessions, new TurnQueue(), 600_000);
     }
 
-    @Inject
+    @com.jujin.freeway.ioc.annotation.Inject
     public TurnFactory(TurnRunner turns, AsyncTurns asyncTurns, AgentTurn baseTurn,
-                       ApprovalGrants grants, SessionStore sessions, TurnQueue queue) {
+                       ApprovalGrants grants, SessionStore sessions, TurnQueue queue,
+                       @com.jujin.freeway.ioc.annotation.Symbol(
+                           "${agent.turn.approval-ttl-ms:600000}") long approvalTtlMs) {
         this.turns = turns;
         this.asyncTurns = asyncTurns;
         this.baseTurn = baseTurn;
         this.grants = grants;
         this.sessions = sessions;
         this.queue = queue == null ? new TurnQueue() : queue;
+        this.approvalTtlMs = Math.max(0, approvalTtlMs);
     }
 
     /**
@@ -84,6 +96,7 @@ public final class TurnFactory {
     public TurnOutcome runInteractive(AccountContext account, String sessionId,
                                       String message, boolean hitl) {
         var recorder = recorder(account.accountId(), sessionId);
+        expireStaleApproval(account, recorder, sessionId);
         recorder.message("user", message);
         var ref = new AtomicReference<AgentTurn.Result>();
         var turn = turns.run(account.accountId(), sessionId,
@@ -110,6 +123,7 @@ public final class TurnFactory {
     public AsyncTurns.Accepted submitInteractive(AccountContext account, String sessionId,
                                                  String message, boolean hitl) {
         var recorder = recorder(account.accountId(), sessionId);
+        expireStaleApproval(account, recorder, sessionId);
         var accepted = asyncTurns.submit(account.accountId(), sessionId, ctx -> {
             // user 消息在**真正轮到时**才写：排队的那条不能提前出现，
             // 否则时间线上会先看到"第二条"，再看到它自己的回答（而且排队的还会写两遍）。
@@ -189,6 +203,28 @@ public final class TurnFactory {
     /** 包内入口：测试直接驱动"收尾转队列"这一下（不必真跑一轮）。 */
     void settleSteersForTest(AccountContext account, String sessionId, boolean interrupted) {
         settleSteers(account, sessionId, interrupted);
+    }
+
+    /**
+     * 上一轮停在"等你确认"，而且已经等太久了 —— 新的一轮开始时说一句。
+     *
+     * <p>为什么不自动取消：用户可能真的在忙，等了十分钟不代表他不要了。
+     * 但也不能装作它还新鲜 —— 一张十分钟前的审批卡片后面接的可能是**已经变化的价格**。
+     *
+     * <p>为什么在"新一轮开始"这个时刻说：这是我们唯一自然的交互点。
+     * 为此单起一个定时器，扫所有会话，成本远大于收益（而且要枚举账户）。
+     */
+    private void expireStaleApproval(AccountContext account, SessionRecorder recorder,
+                                     String sessionId) {
+        long since = sessions.awaitingSinceMs(account.accountId(), sessionId);
+        if (since < 0) return;
+        long age = System.currentTimeMillis() - since;
+        if (age < approvalTtlMs) return;
+        LOG.info("会话 {} 的待确认已过期（等了 {}s），新一轮开始时提示", sessionId, age / 1000);
+        recorder.progress("approval_expired", java.util.Map.of(
+            "ageMs", age,
+            "ageSeconds", age / 1000,
+            "hint", "上一轮的待确认已经等了很久，价格/数据可能已经变化 —— 需要就重新发起"));
     }
 
     /** 包内入口：把队列跑空（测试用，等价于 {@code afterTurn} 里那一步）。 */

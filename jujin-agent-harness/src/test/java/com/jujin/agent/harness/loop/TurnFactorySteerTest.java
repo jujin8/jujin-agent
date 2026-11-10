@@ -29,7 +29,7 @@ class TurnFactorySteerTest {
         var turns = new TurnRunner(store, new SessionHub(store));
         var async = new AsyncTurns(turns);
         return new TurnFactory(turns, async, new AgentTurn(new AbilityCatalog(List.of()), null),
-            new ApprovalGrants(), store, queue);
+            new ApprovalGrants(), store, queue, 600_000);
     }
 
     private static boolean hasUserMessage(SessionStore store, String text) {

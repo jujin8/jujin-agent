@@ -10,7 +10,7 @@
 | 项 | 值 |
 |---|---|
 | 模块数 | 8（`runtime / data / quant / analyst / abilities / harness / app / cli`） |
-| 测试 | **1206 个，`mvn -o verify` BUILD SUCCESS**（四道构建护栏 + 上下文压缩离线评测） |
+| 测试 | **1210 个，`mvn -o verify` BUILD SUCCESS**（四道构建护栏 + 上下文压缩离线评测） |
 | 架构断言 | `scripts/check-retired.sh`（退场符号 + 模块依赖方向）、`scripts/check-deps.sh`（pom 声明 ↔ 实际引用）、`scripts/check-packages.sh`（quant 包依赖 DAG）——都绑在 `verify` |
 | 成品 jar | `jujin-agent-app/target/jujin-agent.jar` 19.1 MB；TUI `jujin-agent-cli-0.1.12.jar` 1.7 MB |
 
@@ -880,6 +880,25 @@ Tier B 只测事实在 user/assistant 正文里的用例（工具结果不进历
 验证：`ToolTimeoutTest` 5 例、`SessionProgressTest` 5 例、`TurnStallWatchdogTest` 4 例。
 反向验证：去掉工具时限 → 测试跑满 30 秒才红（复现线上"工具卡住 = 整轮挂住"）；
 把进展规则放宽成"任何事件都算" → 3 红。
+
+**HITL 挂起过期（同批，2026-11-10）**
+
+cindy 的规则是"阻塞等待也不能暂停看门狗"。我们的 `AWAITING_USER` 是**轮次终态**（循环已结束），
+所以看门狗不适用；缺的是"待确认放太久"的提示：
+
+- `SessionStore.awaitingSinceMs`：从**最后一条 `turn_state`** 推出"从什么时候开始在等"，
+  不需要额外字段 —— 事件流本身就是唯一事实
+- 新一轮开始时，若上一轮是 AWAITING_USER 且已等超过 `agent.turn.approval-ttl-ms`
+  （默认 10 分钟）→ 推 `approval_expired {ageMs, ageSeconds, hint}`
+- `GET /api/sessions` 加 `awaitingMs`（等待时长），界面可据此把卡片标旧
+- **不自动取消**：用户可能真的在忙，等了十分钟不代表他不要了
+
+为什么在"新一轮开始"这一刻提示而不是单起定时器：这是我们唯一自然的交互点；
+扫全库还要枚举账户，成本远大于收益。
+
+真机验证（TTL 压到 3 秒）：`add_to_watchlist` + `hitl:true` → 停在 `AWAITING_USER`，
+列表 `awaitingMs=790`；5 秒后发新消息 → `approval_expired ageSeconds=5`，
+hint 是"价格/数据可能已经变化 —— 需要就重新发起"。
 
 **未做**：cindy 在看门狗触发后会**自动续跑**（只发 CONTINUE、绝不重放原 prompt）。
 我们不跟 —— 我们的工具带副作用（存报告、建定时任务），自动续一轮等于再执行一次。

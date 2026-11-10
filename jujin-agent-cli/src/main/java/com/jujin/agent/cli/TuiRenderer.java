@@ -77,6 +77,11 @@ public final class TuiRenderer {
                 return line(sb.toString());
             }
             case "steer_applied" -> { return line("↩ 已补充到本轮（模型下一次思考时生效）"); }
+            case "approval_expired" -> {
+                long sec = num(data, "ageSeconds");
+                return line("⚠ 上一轮的待确认已经等了 " + (sec / 60) + " 分钟 —— "
+                    + "价格/数据可能已变化，需要就重新发起");
+            }
             case "turn_stalled" -> {
                 long sec = num(data, "idleSeconds");
                 return line("⚠ 已经 " + sec + " 秒没有任何进展（可能卡住）—— Ctrl+C 可中止这一轮");

@@ -295,6 +295,10 @@ public final class SessionHandlers {
                 // 还活着但长时间没进展 —— 与 live 分开给：live 只说明进程在，不说明它在动
                 long idleMs = store.idleMs(meta.sessionId(), System.currentTimeMillis());
                 m.put("idleMs", idleMs);
+                // 在等用户确认的会话：告诉界面"等了多久"，别让一张十分钟前的卡片看起来还新鲜
+                long awaitingSince = store.awaitingSinceMs(accountId, meta.sessionId());
+                m.put("awaitingMs", awaitingSince < 0 ? -1
+                    : Math.max(0, System.currentTimeMillis() - awaitingSince));
                 m.put("stalled", stallHintMs > 0 && idleMs >= stallHintMs && state.live());
                 int queued = queue.size(meta.sessionId());
                 m.put("queued", queued);
