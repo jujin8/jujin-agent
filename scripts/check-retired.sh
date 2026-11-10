@@ -114,7 +114,7 @@ for t in $tables; do
     dup=$(grep -rn --include='*.java' "CREATE TABLE IF NOT EXISTS $t" jujin-agent-*/src/main 2>/dev/null \
         | grep -vE ':[0-9]+: *(\*|//)' || true)
     if [ -n "$dup" ]; then
-        echo "❌ 公开库表 $t 在 Java 里又建了一次（schema 唯一来源是 db/schema/*/*.sql）:"
+        echo "❌ 表 $t 在 Java 里又建了一次（schema 唯一来源是 db/schema/*/*.sql ——公开库与账户库都算）:"
         echo "$dup" | sed 's/^/   /'
         fail=1
     fi

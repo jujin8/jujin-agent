@@ -15,6 +15,22 @@ import java.util.List;
 import java.util.Map;
 
 /**
+ * 复盘手册存储 —— **共享叶子，不跟着任何一个消费者走**。
+ *
+ * <p>2026-11-10 定下的 store 归属判据：私有 store 跟消费者走（如 {@code ScheduleStore}
+ * 已迁到 app 的调度器），但**消费者不止一个时它就不是私有的**。这里有两个消费者、分属两层：
+ * <ul>
+ *   <li>{@code abilities.support.ledger.PlaybookGenerator} —— 生成复盘手册；</li>
+ *   <li>{@code app.web.handler.PlaybookHandlers} —— HTTP 接口。</li>
+ * </ul>
+ * 跟 abilities 走则 app 要依赖 abilities 内部实现，跟 app 走则 abilities 反向依赖 app ——
+ * 两个方向都错。所以它留在 storage，等第三个消费者出现（或它自己长出独立的变更理由）
+ * 再像 {@code ledger} 那样切成独立模块。
+ *
+ * <p>注意 **表结构仍然只在** {@code db/schema/account/V600__init.sql}：
+ * store 可以搬家，schema 不能散 —— 这是账户库能被审计的前提。
+ */
+/**
  * **心法库**（`playbook_entry`）—— 反省沉淀成的可复用规则。
  *
  * <h2>为什么单独一张表</h2>
