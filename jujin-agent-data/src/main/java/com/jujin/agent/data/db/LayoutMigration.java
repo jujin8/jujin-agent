@@ -16,10 +16,10 @@ import java.util.List;
  * <h2>搬什么</h2>
  * <pre>
  *   旧三根位置（~/Library/Application Support/jujin-agent 等）→ $JJ_APP/data/  ← 二根化
- *   ~/.jujin-agent/bin/jujin-agent.jar   →  $JJ_APP/versions/&lt;ver&gt;/jujin-agent.jar
- *   ~/.jujin-agent/market/**             →  $JJ_APP/data/market/**        （1.4G）
- *   ~/.jujin-agent/store/market.db       →  $JJ_APP/data/market.db        （199M）
- *   ~/.jujin-agent/store/fundamentals.db →  $JJ_APP/data/fundamentals.db  （3.0G）
+ *   ~/.jujin-agent/bin/jujin-agent.jar   →  &lt;程序根&gt;/versions/&lt;ver&gt;/jujin-agent.jar
+ *   ~/.jujin-agent/market/**             →  程序根/data/market/**        （1.4G）
+ *   ~/.jujin-agent/store/market.db       →  程序根/data/market.db        （199M）
+ *   ~/.jujin-agent/store/fundamentals.db →  程序根/data/fundamentals.db  （3.0G）
  *   ~/.jujin-agent/accounts.json         →  $JJ_HOME/accounts/accounts.json
  *   ~/.jujin-agent/store/accounts/**     →  $JJ_HOME/accounts/**
  *   ~/.jujin-agent/store/profiles/*.json →  $JJ_HOME/accounts/&lt;id&gt;/profile.json
@@ -34,7 +34,7 @@ import java.util.List;
  *   <li><b>先建目录再搬</b>：目标父目录不存在时 {@code move} 会把目标当文件名</li>
  *   <li><b>失败可回退</b>：源先改名成 {@code .migrating-<ts>} 再搬，成功后才清理 ——
  *       中途断电不能既没新位置又没旧位置</li>
- *   <li><b>跨卷不默默拷</b>：{@code $JJ_APP/data} 落在别的分区时 {@code move} 会退化成
+ *   <li><b>跨卷不默默拷</b>：{@code 程序根/data} 落在别的分区时 {@code move} 会退化成
  *       "复制 4.6G + 删源"。检测到跨卷就**明确提示并跳过**，让人显式决定</li>
  * </ol>
  *
@@ -122,7 +122,7 @@ public final class LayoutMigration {
         moved += moveFileIfExists(privateRoot.resolve("store/fundamentals.db"),
             dataRoot.resolve("fundamentals.db"), dataRoot);
 
-        // 2) 程序（jar）→ $JJ_APP/versions/<ver>/
+        // 2) 程序（jar）→ 程序根/versions/<ver>/
         moved += moveFileIfExists(privateRoot.resolve("bin/jujin-agent.jar"),
             appRoot.resolve("versions/" + version + "/jujin-agent.jar"), appRoot);
 

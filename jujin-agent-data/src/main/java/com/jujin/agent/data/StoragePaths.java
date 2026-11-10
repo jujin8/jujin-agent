@@ -114,7 +114,7 @@ public final class StoragePaths {
     public static Path app() { return app; }
 
     /**
-     * **公开数据目录** —— {@code $JJ_APP/data}（程序根下的 {@code data/}，与 {@code versions/} 平级）。
+     * **公开数据目录** —— 程序根下的 {@code data/}（与 {@code versions/} 平级）。
      *
      * <p><b>为什么在程序根下、且必须与 {@code versions/} 平级</b>：
      * 升级 = 换 {@code versions/<ver>} + 改 {@code current} 链接，{@code data/} 原地不动。
@@ -122,7 +122,7 @@ public final class StoragePaths {
      *
      * <p><b>为什么不再单独一个根</b>（2026-11-06 由三根改两根）：
      * 少一个根、少一个环境变量、少一类跨根迁移（跨卷会退化成拷 4.6G）。
-     * 代价是**{@code $JJ_APP} 必须可写** —— 所以明确不支持 sudo 装到系统目录；
+     * 代价是**程序根必须可写** —— 所以明确不支持 sudo 装到系统目录；
      * 真要支持系统级安装，公开数据就得搬出去。
      *
      * <p>仍与私有根分开（实测 4.6G vs 152M）：账户库/产物要能整个备份，
@@ -167,8 +167,6 @@ public final class StoragePaths {
 
     /** 私有根环境变量名（备份/迁移/多实例/测试隔离都靠它）。 */
     public static final String ENV_HOME = "JJ_HOME";
-    /** 程序根环境变量名。 */
-    public static final String ENV_APP = "JJ_APP";
 
     private static Path resolveHome() {
         String v = System.getenv(ENV_HOME);
@@ -192,17 +190,25 @@ public final class StoragePaths {
      *   <li>{@code <app>/versions/<ver>/jujin-agent.jar} → 程序根 = {@code <app>}
      *       （公开数据必须跨版本存活，不能跟着版本目录走）</li>
      *   <li>不是从 jar 跑（IDE / classes 目录 / 测试）→ 用当前工作目录，
-     *       正是"你在哪运行"；这种形态通常由 {@code JJ_APP} 显式指定</li>
+     *       正是"你在哪运行"（测试里由 surefire 的 {@code JJ_DATA} 固定数据位置）</li>
      * </ul>
      *
-     * <p>{@code JJ_APP} 仍是显式覆盖项（测试与多实例用），但它不再是"安装位置"。
+     * <p><b>没有 {@code JJ_APP} 了</b>：程序根不该由人配置（配置错=数据落错地方），
+     * 它只由"这份代码在哪"决定。需要固定公开数据位置时用 {@code JJ_DATA}，那才是数据的事。
      */
     private static Path resolveApp() {
-        String v = System.getenv(ENV_APP);
-        if (v != null && !v.isBlank()) return Path.of(v).toAbsolutePath().normalize();
         Path derived = appRootOf(ownCodeSource());
         if (derived != null) return derived;
         return Path.of(System.getProperty("user.dir", ".")).toAbsolutePath().normalize();
+    }
+
+    /** 解开父目录里的符号链接（失败就退回规范化绝对路径）。 */
+    private static Path canonical(Path file) {
+        try {
+            return file.toRealPath();
+        } catch (java.io.IOException e) {
+            return file.toAbsolutePath().normalize();
+        }
     }
 
     /** 本类自己的代码位置（jar 或 classes 目录）；拿不到返回 null。 */
@@ -222,7 +228,12 @@ public final class StoragePaths {
      */
     static Path appRootOf(Path codeSource) {
         if (codeSource == null || !java.nio.file.Files.isRegularFile(codeSource)) return null;
-        Path dir = codeSource.toAbsolutePath().normalize().getParent();
+        // **先解开符号链接**：安装布局是 <app>/current → versions/<ver>，
+        // 用户通常 `java -jar <app>/current/jujin-agent.jar`。不解链接就会算出
+        // app=<app>/current，公开数据落进 current/data —— 换个版本数据就"没了"。
+        Path real = canonical(codeSource);
+        Path dir = real.getParent();
+        if (dir == null) return null;
         if (dir == null) return null;
         Path parent = dir.getParent();
         if (parent != null && parent.getFileName() != null
@@ -261,7 +272,7 @@ public final class StoragePaths {
     public static final java.util.List<String> PUBLIC_DBS = java.util.List.of(
         DB_QUOTE, DB_FUNDAMENTAL, DB_FACTOR, DB_EVENT, DB_SNAPSHOT);
 
-    /** 公开数据目录的 {@code resolve} 便捷入口（相对路径 → {@code $JJ_APP/data} 下）。 */
+    /** 公开数据目录的 {@code resolve} 便捷入口（相对路径 → 程序根 {@code data/} 下）。 */
     public static Path dataPath(String relative) {
         return data().resolve(relative);
     }

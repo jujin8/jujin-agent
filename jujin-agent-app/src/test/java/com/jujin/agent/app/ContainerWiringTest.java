@@ -34,7 +34,7 @@ import static org.junit.jupiter.api.Assertions.*;
  * <ul>
  *   <li>{@code freeway.data.warmup.skip=true} —— 冻结数据模式，跳过一切采集（否则要联网几十秒）；</li>
  *   <li>端口用临时探测出来的空闲端口，避免和本机 8080/8081 撞；</li>
- *   <li>数据目录由 surefire 的 {@code JJ_HOME/JJ_APP} 指到 {@code target/}，不碰真实家目录；</li>
+ *   <li>数据目录由 surefire 的 {@code JJ_HOME/JJ_DATA} 指到 {@code target/}，不碰真实家目录；</li>
  *   <li>{@code shutdownHook(false)} + 测试里 close，不往 JVM 挂钩子。</li>
  * </ul>
  */

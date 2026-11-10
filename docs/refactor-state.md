@@ -25,7 +25,7 @@
   详见"必须记住的约束"第 7 条
 - 写进 `~/.zshenv`（HotSpot 优先，Semeru 仅作回退）；brew 镜像已换 USTC（ghcr 在本机只有 11 KB/s）
 - **GPG 签名在项目 pom 里关掉**（`maven-gpg-plugin` 的 skip），否则 `mvn install` 会因缺 gpg 失败
-- 测试隔离：surefire 注入 `JJ_HOME/JJ_APP` 指向 `target/`，跑测试不再污染真实家目录
+- 测试隔离：surefire 注入 `JJ_HOME/JJ_DATA` 指向 `target/`，跑测试不再污染真实家目录
 - **本机没装 npm/node** ⇒ 必须带 `-DskipFrontend=true`，否则 app 模块在 `frontend-install` 阶段报
   `Cannot run program "npm"`。后端迭代的完整命令：
   `mvn -o -DskipFrontend=true verify`（`JAVA_HOME` 由 `~/.zshenv` 提供）
@@ -936,7 +936,7 @@ hint 是"价格/数据可能已经变化 —— 需要就重新发起"。
 - 发一个 HTTP 请求到 `/api/sessions` 断言 200 —— 证明**真的在服务**，不是"注册了但起不来"。
 
 做到离线且快的四个开关：`freeway.data.warmup.skip=true`（冻结数据，跳过一切采集）、
-临时探测的空闲端口、surefire 的 `JJ_HOME/JJ_APP` 指向 `target/`、`shutdownHook(false)` + 测试里 close。
+临时探测的空闲端口、surefire 的 `JJ_HOME/JJ_DATA` 指向 `target/`、`shutdownHook(false)` + 测试里 close。
 耗时约 8 秒。
 
 **反向验证**：把那个 `@Inject @Symbol` 重新埋回去 → 守卫立刻红，报的就是
@@ -1292,7 +1292,7 @@ nullable 语义都按设计工作），坏的是**输入**；而跨期符号翻�
 | 根 | 位置 | 环境变量 | 可丢？ |
 |---|---|---|---|
 | 私有根 | `~/.jujin-agent` | `JJ_HOME` | 否（配置/账户库/会话/产物） |
-| 程序根 | **jar 所在目录**（`<app>/versions/<ver>/x.jar` 时取其两级上） | `JJ_APP`（调试覆盖） | 是（换一份即可） |
+| 程序根 | **jar 所在目录**（`<app>/versions/<ver>/x.jar` 时取其两级上） | 无（不可配） | 是（换一份即可） |
 | 公开数据根 | 默认 `$APP/data` | `JJ_DATA` | 是（重采） |
 
 **私有根名固定 `~/.jujin-agent`**：不随版本改名——改名会让"备份哪棵树"变成一道追忆题，
@@ -1316,10 +1316,11 @@ nullable 语义都按设计工作），坏的是**输入**；而跨期符号翻�
 三条新诊断（都非致命，但要说出来）：`APP_DATA_EMPTY_SHELL`（空壳按未初始化处理）、
 `APP_DATA_IGNORED`（两处都有数据时，app 里那份没被用）、`DATA_ROOT_MISSING`（JJ_DATA 指向不存在的路径）。
 
-**程序根没有写死的位置**（2026-11-10 撤掉 `~/Applications/jujin-agent` / `~/.local/opt/jujin-agent`）：
+**程序根没有写死的位置，也没有配置项**（2026-11-10 撤掉默认路径与 `JJ_APP`）：
 **拷到哪运行，哪里就是程序根**。`<dir>/jujin-agent.jar` → 程序根 `<dir>`；
 `<app>/versions/<ver>/jujin-agent.jar` → 程序根 `<app>`（公开数据必须跨版本存活）；
-不是从 jar 跑（IDE/测试）→ 回退到当前工作目录。`JJ_APP` 只留作显式覆盖。
+不是从 jar 跑（IDE/测试）→ 回退到当前工作目录。**没有 `JJ_APP`**：程序根不该由人配置
+（配错=数据落错地方），要固定公开数据位置就用 `JJ_DATA`；测试里正是这么做的。
 
 之所以撤掉：那个路径没人装过，却每次启动都被建出来变成一个空壳，
 还让"数据根是否已存在"永远为真 —— 自包含的前提是"搬到哪都一样能跑"，没有理由替用户规定一个家。

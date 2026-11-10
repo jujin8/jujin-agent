@@ -111,8 +111,9 @@
               （同 JVM 内改环境变量不可行），且新写的测试仍然会忘。放在 Maven 层
               一次性收口。
 
-              不设 JJ_DATA：公开数据根此时走 $APP/data（= target/test-app/data），
-              顺便让"构建目录下的 data/"这条路径在测试里也被真实走到。
+              JJ_DATA 直接把**公开数据根**钉在 target/test-data：程序根现在由 jar 位置推导，
+              测试跑在 classes 目录下推不出 jar，会落到模块目录 —— 那才是真会污染源码树的方向。
+              公开数据根本来就是"数据在哪"的问题，用 JJ_DATA 表达最直接（没有 JJ_APP 了）。
             -->
             <plugin>
                 <groupId>org.apache.maven.plugins</groupId>
@@ -120,7 +121,7 @@
                 <configuration>
                     <environmentVariables>
                         <JJ_HOME>${project.build.directory}/test-home</JJ_HOME>
-                        <JJ_APP>${project.build.directory}/test-app</JJ_APP>
+                        <JJ_DATA>${project.build.directory}/test-data</JJ_DATA>
                     </environmentVariables>
                 </configuration>
             </plugin>

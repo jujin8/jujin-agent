@@ -34,7 +34,7 @@ import java.util.concurrent.ConcurrentHashMap;
  * 且**改因子口径只需重建 factor.db**。
  *
  * <h2>与账户库的区别</h2>
- * 这里全是**可重建**数据（`$JJ_APP/data/`，不进备份）；
+ * 这里全是**可重建**数据（`程序根/data/`，不进备份）；
  * 账户库是 `$JJ_HOME/accounts/<id>/account.db`，不可重建（见 {@link AccountDatabases}）。
  *
  * <h2>schema 演进</h2>
