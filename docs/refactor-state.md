@@ -10,7 +10,7 @@
 | 项 | 值 |
 |---|---|
 | 模块数 | 14（`runtime / storage / indicators / session / content / ledger / account / market / quant / assess / abilities / harness / app / cli`） |
-| 测试 | **1301 个，`mvn -o -DskipFrontend=true verify` BUILD SUCCESS**（五道构建护栏 + 上下文压缩离线评测 + 启动守卫） |
+| 测试 | **1303 个，`mvn -o -DskipFrontend=true verify` BUILD SUCCESS**（五道构建护栏 + 上下文压缩离线评测 + 启动守卫） |
 | 架构断言 | `scripts/check-retired.sh`（退场符号 + 模块依赖方向）、`scripts/check-deps.sh`（pom 声明 ↔ 实际引用）、`scripts/check-packages.sh`（quant 包依赖 DAG + 端口化债务棘轮）、`scripts/check-cycles.sh`（包级互相 import）、`scripts/check-unused-deps.sh`（外部依赖声明了却不用）——都绑在 `verify`；**各自的误报边界见下文「五道守卫」** |
 | 成品 jar | `jujin-agent-app/target/jujin-agent.jar` 16.0 MB；TUI `jujin-agent-cli-0.1.12.jar` 1.7 MB |
 
@@ -2107,6 +2107,36 @@ agent 只产出候选，采纳与否由人决定 —— 这与上面的实测结
 `websearch.sites`，同 id 覆盖内置、新 id 追加；单条写坏只忽略那一条并 WARN，
 不拖垮整张表（否则改配置就成了全有或全无）。内置的三个站点降级为**起步样例**——
 站点模板是最容易过期的东西，硬编码等于把"下次改版要发版"写进设计。
+
+### P2 端口化：手写 SQL 收进用例级端口（2026-11-10）
+
+**债务 3 → 1。** 剩下最后一条是 `DailyBriefing`（语义待定，见 P3）。
+
+这一批的性质与前面不同：`DataCoverage`（abilities）与 `PreCondition`（app）**不是绕过端口，
+是绕过整个存储层** —— 四条 SELECT 直接写在两个模块里，表名列名散落两层。
+schema 一改名，**编译器不报**，只有运行期那条 `no such table` 的 WARN。
+这正是今天修了一整天的那类失败（`check-retired` 的 schema 路径、`check-packages` 的契约面正则）。
+
+**新端口 `DataCoveragePort`** —— 注意它按**用例**命名，不是表名：
+
+| 元素 | 为什么这么设计 |
+|---|---|
+| `Dataset` 枚举（`QUOTE`/`FUNDAMENTAL`/`FACTOR`/`EVENT`/`SNAPSHOT`） | 产品口径。当前与库一一对应，但某天行情拆冷热时，消费者不该跟着改 |
+| `Coverage(rows, codes, latest)` | 两个消费者要的是同一组事实："够不够用、新不新" |
+| **不抛异常** | 库还没建好时返回空覆盖：对调用方来说"没建"与"没采"是同一种状态，都意味着"该刷了"；抛异常会让整轮调度失败 |
+
+实现放在 `storage.db.PublicDataCoverage`：**SQL 集中一处**，日期列差异（`bars.d` 是 epoch day，
+其余是 ISO 文本）在这一层吃掉，调用方只看到 `LocalDate`。
+
+**两处值得记的细节**：
+
+- `QUOTE` 只数普通行集（`is_index = 0`）—— 指数与股票是两组行，混在一起会让"覆盖多少只"失真；
+- `PreCondition` 的数据指纹改成读端口后，那四个 `SELECT` 与两个私有辅助方法（`count`/`scalar`）一并删掉，
+  它现在只表达"哪些事实进指纹"，不再关心怎么查。
+
+**测试**：装了两条边界 ——（1）五个库都没建时全部返回空覆盖且**不抛**；
+（2）`bars.d` 的 epoch day 被正确转成 `LocalDate`，且指数行集不计入。
+反向验证：把 SQL 里的表名改成 `bars_typo` → 测试立刻红 → 恢复 → 绿。
 
 ### P1 端口化：8 条"绕过已存在端口"收口（2026-11-10）
 

@@ -1,7 +1,7 @@
 package com.jujin.agent.scheduler;
 
-import com.jujin.agent.storage.StoragePaths;
-import com.jujin.agent.storage.db.PublicDatabases;
+import com.jujin.agent.storage.port.DataCoveragePort;
+import com.jujin.agent.storage.port.DataCoveragePort.Dataset;
 import com.jujin.freeway.ioc.annotation.Inject;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -33,11 +33,11 @@ public final class PreCondition {
     public static final String ALWAYS = "ALWAYS";
     public static final String DATA_CHANGED = "DATA_CHANGED";
 
-    private final PublicDatabases dbs;
+    private final DataCoveragePort coverage;
 
     @Inject
-    public PreCondition(PublicDatabases dbs) {
-        this.dbs = dbs;
+    public PreCondition(DataCoveragePort coverage) {
+        this.coverage = coverage;
     }
 
     /** 判定结果：跑 or 跳过（带原因）。 */
@@ -74,29 +74,14 @@ public final class PreCondition {
      * 不能比它省下的那次 agent 调用还贵。
      */
     public String dataSignature() {
-        var sb = new StringBuilder();
-        sb.append("bars:").append(count(StoragePaths.DB_QUOTE,
-            "SELECT COUNT(*) FROM bars"));
-        sb.append("|maxd:").append(scalar(StoragePaths.DB_QUOTE,
-            "SELECT COALESCE(MAX(d),0) FROM bars"));
-        sb.append("|factor:").append(count(StoragePaths.DB_FACTOR,
-            "SELECT COUNT(*) FROM precomputed_factors"));
-        sb.append("|news:").append(count(StoragePaths.DB_EVENT,
-            "SELECT COUNT(*) FROM news"));
-        return sb.toString();
+        var quote = coverage.coverage(Dataset.QUOTE);
+        var factor = coverage.coverage(Dataset.FACTOR);
+        var news = coverage.coverage(Dataset.EVENT);
+        return "bars:" + quote.rows()
+            + "|maxd:" + (quote.latest() == null ? 0 : quote.latest().toEpochDay())
+            + "|factor:" + factor.rows()
+            + "|news:" + news.rows();
     }
 
-    private long count(String db, String sql) {
-        return scalar(db, sql);
-    }
 
-    private long scalar(String dbName, String sql) {
-        try {
-            return dbs.db(dbName).query(sql).one(com.jujin.freeway.db.Row.class)
-                .map(r -> r.longValue(r.columns().iterator().next()))
-                .orElse(0L);
-        } catch (RuntimeException e) {
-            return 0L;     // 库还没建好 → 按"没有数据"处理
-        }
-    }
 }

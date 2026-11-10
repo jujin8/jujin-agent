@@ -1,3 +1,1 @@
 jujin-agent-abilities/src/main/java/com/jujin/agent/abilities/support/briefing/DailyBriefing.java
-jujin-agent-abilities/src/main/java/com/jujin/agent/abilities/support/dataops/DataCoverage.java
-jujin-agent-app/src/main/java/com/jujin/agent/scheduler/PreCondition.java
