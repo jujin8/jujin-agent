@@ -186,6 +186,14 @@ for up in quant assess abilities harness app; do
     layers jujin-agent-storage "$up" "storage 不得依赖 $up"
 done
 
+# judgment 是"判断闭环"的唯一落点：回填 → 履历 → 校准 → 心法沉淀。
+# 它只认存储端口与账本，**不认识分析、工具面与界面** —— 一旦回头认识 assess，
+# "谁负责判断被兑现"就又有两个答案（PmProfile 留在 assess 只是因为档案要带流派配置，
+# 它消费 judgment，不是 judgment 的上级）。
+for up in assess abilities harness app content market indicators session effects runtime account cli; do
+    layers jujin-agent-judgment "$up" "judgment 不得依赖 $up"
+done
+
 layers jujin-agent-abilities harness  "abilities 不得依赖 harness"
 layers jujin-agent-abilities web      "abilities 不得依赖 web"
 layers jujin-agent-harness   web      "harness 不得依赖 web"

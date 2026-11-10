@@ -16,7 +16,8 @@ A 股 AI 量化 Agent 平台：行情数据采集 → 53 因子 × 5 策略评�
 | `jujin-agent-account` | 账户域：账户身份与切换、自选、告警（`QuoteLookup` 取最新价）。私有根 `accounts/` 下的用户偏好 |
 | `jujin-agent-market` | 行情域：数据源 SPI 与适配器、直连客户端、采集编排、衍生计算、缓存与服务（原名 `data`） |
 | `jujin-agent-quant` | 回测域：选股 / 评分（五策略 momentum·value·garp·aigu·pullback）、回测引擎 |
-| `jujin-agent-assess` | 诊断域：LLM 诊断引擎（40 节点 DAG、7 分析师、多轮辩论、记忆 / 反思、置信度校准） |
+| `jujin-agent-judgment` | 判断的闭环：到期回填 → 履历统计 → 置信度校准 → 心法沉淀。只认存储端口与账本，不认识分析/工具面/界面 |
+| `jujin-agent-assess` | 诊断域：LLM 诊断引擎（40 节点 DAG、7 分析师、多轮辩论、提示词装配、记忆 / 反思） |
 | `jujin-agent-abilities` | Agent 能力 / 工具：选股、组合、回测、报告、账本回填 |
 | `jujin-agent-harness` | 一轮对话的执行骨架：`TurnRunner`、会话上下文、心跳 |
 | `jujin-agent-app` | 应用壳：装配入口 + 统一 HTTP 层（`web/HttpModule`）+ 聊天 / 画像 / 调度 |
@@ -67,7 +68,7 @@ LLM 配置（诊断必需）：`LLM_API_KEY`（或 `DEEPSEEK_API_KEY`）+ `LLM_B
 
 | 守卫 | 一句话 |
 |---|---|
-| `check-retired.sh` | 退场符号不得复活 + 模块依赖方向 + 表结构唯一来源 |
+| `check-retired.sh` | 退场符号不得复活 + 模块依赖方向（含 `judgment` 只认端口与账本） + 表结构唯一来源 |
 | `check-deps.sh` | 内部模块的 pom 声明 ↔ 实际引用（双向） |
 | `check-cycles.sh` | 包级不得互相 `import` |
 | `check-packages.sh` | quant 包依赖 DAG + 契约面方向 + 端口化债务零容忍 + 长活唯一落点 + 提示词唯一装配点 + 图机不认节点 |

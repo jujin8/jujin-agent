@@ -1,6 +1,6 @@
 package com.jujin.agent.web.handler;
 
-import com.jujin.agent.abilities.support.ledger.PlaybookGenerator;
+import com.jujin.agent.judgment.PlaybookGenerator;
 import com.jujin.agent.account.AccountStore;
 import com.jujin.agent.storage.port.PlaybookLifecyclePort;
 import com.jujin.freeway.http.HttpContext;

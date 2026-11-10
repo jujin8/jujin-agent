@@ -2,7 +2,7 @@ package com.jujin.agent.abilities.trackrecord;
 
 import com.jujin.agent.storage.port.Decision;
 
-import com.jujin.agent.abilities.support.ledger.LedgerStats;
+import com.jujin.agent.judgment.LedgerStats;
 import com.jujin.agent.storage.StoragePaths;
 import com.jujin.agent.ledger.AttributionStore;
 import com.jujin.agent.runtime.tool.AbilityContext;

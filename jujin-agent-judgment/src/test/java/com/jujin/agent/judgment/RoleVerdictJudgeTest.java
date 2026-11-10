@@ -1,4 +1,4 @@
-package com.jujin.agent.abilities.support.ledger;
+package com.jujin.agent.judgment;
 
 import org.junit.jupiter.api.Test;
 

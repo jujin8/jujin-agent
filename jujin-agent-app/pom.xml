@@ -15,6 +15,8 @@
     <description>AI agent umbrella — HTTP handlers, chat, profile, app bootstrap. Depends on data/strategy/core/backtest.</description>
 
     <dependencies>
+        <dependency><groupId>com.jujin8.freeway</groupId><artifactId>jujin-agent-judgment</artifactId>
+            <version>${project.version}</version></dependency>
         <!-- Internal modules -->
         <dependency><groupId>com.jujin8.freeway</groupId><artifactId>jujin-agent-market</artifactId>
             <version>${project.version}</version></dependency>

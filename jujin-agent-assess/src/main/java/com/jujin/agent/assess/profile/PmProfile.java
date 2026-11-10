@@ -1,6 +1,7 @@
 package com.jujin.agent.assess.profile;
 
 import com.jujin.agent.assess.core.InvestStyleProfile;
+import com.jujin.agent.judgment.ConfidenceCalibrator;
 import com.jujin.agent.storage.port.DecisionHistoryPort;
 import com.jujin.agent.storage.port.DecisionHistoryPort.DecisionRecord;
 import com.jujin.freeway.ioc.annotation.Inject;

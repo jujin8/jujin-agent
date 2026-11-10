@@ -17,6 +17,8 @@
     <!-- 依赖方向硬约束：abilities 只许依赖 domain（data/quant/assess）与 runtime。
          不许依赖 harness、web、app —— 工具不该知道"怎么跑"、更不该知道 HTTP。 -->
     <dependencies>
+        <dependency><groupId>com.jujin8.freeway</groupId><artifactId>jujin-agent-judgment</artifactId>
+            <version>${project.version}</version></dependency>
         <dependency><groupId>com.jujin8.freeway</groupId><artifactId>jujin-agent-runtime</artifactId>
             <version>${project.version}</version></dependency>
         <dependency><groupId>com.jujin8.freeway</groupId><artifactId>jujin-agent-market</artifactId>

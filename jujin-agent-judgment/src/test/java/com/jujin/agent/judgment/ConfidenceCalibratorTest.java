@@ -1,4 +1,4 @@
-package com.jujin.agent.assess.profile;
+package com.jujin.agent.judgment;
 
 import com.jujin.agent.storage.port.DecisionHistoryPort.DecisionRecord;
 import org.junit.jupiter.api.Test;

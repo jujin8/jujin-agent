@@ -83,6 +83,7 @@
         <module>jujin-agent-runtime</module>
         <module>jujin-agent-effects</module>
         <module>jujin-agent-quant</module>
+        <module>jujin-agent-judgment</module>
         <module>jujin-agent-assess</module>
         <module>jujin-agent-abilities</module>
         <module>jujin-agent-harness</module>

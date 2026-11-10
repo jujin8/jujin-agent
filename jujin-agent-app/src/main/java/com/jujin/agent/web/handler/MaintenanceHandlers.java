@@ -1,6 +1,6 @@
 package com.jujin.agent.web.handler;
 
-import com.jujin.agent.abilities.support.ledger.LedgerBackfill;
+import com.jujin.agent.judgment.LedgerBackfill;
 import com.jujin.freeway.commons.json.JsonUtils;
 import com.jujin.freeway.http.HttpContext;
 import com.jujin.freeway.http.route.RouteHandler;
@@ -26,7 +26,7 @@ public final class MaintenanceHandlers {
      * `POST /api/maintenance/ledger-import` —— 把历史决策从旧记忆文件导入账本。
      *
      * <p>账本 2026-11-06 才引入，此前几个月的诊断只在 memory 文件里（且带着旧口径的
-     * 收益结论）。这里只搬**决策事实**，收益留空交给 {@link com.jujin.agent.abilities.support.ledger.LedgerBackfill}
+     * 收益结论）。这里只搬**决策事实**，收益留空交给 {@link com.jujin.agent.judgment.LedgerBackfill}
      * 用真实日线按 horizon 重算。幂等，可反复跑。
      */
     public static final class LedgerImportRun implements RouteHandler {

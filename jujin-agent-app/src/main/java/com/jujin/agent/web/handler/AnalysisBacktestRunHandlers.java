@@ -76,7 +76,7 @@ public final class AnalysisBacktestRunHandlers {
         private final StrategyHealthService strategyHealth;
         /** 决策落库：**同步**写在引擎回调线程里（走事件总线会与 Completed 抢跑，实测踩到）。 */
         private final com.jujin.agent.analysis.event.BacktestLedgerWriter ledgerWriter;
-        private final com.jujin.agent.abilities.support.ledger.LedgerBackfill ledgerBackfill;
+        private final com.jujin.agent.judgment.LedgerBackfill ledgerBackfill;
 
         public BacktestRun(@Inject com.jujin.agent.quant.backtest.BacktestJobService jobs,
                            @Inject SectorRSService sectorRSService,
@@ -87,7 +87,7 @@ public final class AnalysisBacktestRunHandlers {
                            @Inject StrategyHealthService strategyHealth,
                            @Inject com.jujin.agent.account.AccountStore accounts,
                            @Inject com.jujin.agent.analysis.event.BacktestLedgerWriter ledgerWriter,
-                           @Inject com.jujin.agent.abilities.support.ledger.LedgerBackfill ledgerBackfill) {
+                           @Inject com.jujin.agent.judgment.LedgerBackfill ledgerBackfill) {
             this.jobs = jobs;
             this.sectorRSService = sectorRSService;
             this.sectorHeatService = sectorHeatService;

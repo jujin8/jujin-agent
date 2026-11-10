@@ -9,7 +9,7 @@
 
 | 项 | 值 |
 |---|---|
-| 模块数 | 15（`runtime / effects / storage / indicators / session / content / ledger / account / market / quant / assess / abilities / harness / app / cli`） |
+| 模块数 | 16（`runtime / effects / storage / indicators / session / content / ledger / account / market / quant / judgment / assess / abilities / harness / app / cli`） |
 | 测试 | **1356 个，`mvn -o -DskipFrontend=true verify` BUILD SUCCESS**（六道构建护栏 + 上下文压缩离线评测 + 启动守卫） |
 | 架构断言 | `scripts/check-retired.sh`（退场符号 + 模块依赖方向）、`scripts/check-deps.sh`（pom 声明 ↔ 实际引用）、`scripts/check-packages.sh`（quant 包依赖 DAG + 端口化债务**零容忍**）、`scripts/check-cycles.sh`（包级互相 import）、`scripts/check-unused-deps.sh`（外部依赖声明了却不用）、`check-packages` ⑦（长活的唯一落点：`full(` 只许在 RunService、abilities 不得裸建线程）、`check-packages` ⑨（提示词装配的唯一落点：`PromptRules` 与 `SystemPrompts` 调用都只许在 `assess/render`，且 render 里装配点 ≥8）、`check-packages` ⑩（图机 `flow` 不得 import 任何节点实现；装配器不得逐个认识分析师）、`check-packages` ⑪（提示词**正文**只许在 `assess/render`，节点包里一个 text block 都不许有）——都绑在 `verify`；**各自的误报边界见下文「五道守卫」** |
 | 端口化债务 | **0** —— `abilities` / `app` 主源码对 `storage.db` 表级实现的 import 为 0；基线文件 `scripts/port-debt.txt` 为空，守卫**零容忍**（不是"只减不增"）。里程碑见「M1」 |
@@ -34,6 +34,38 @@
 ---
 
 ## 1. 已完成
+
+### S4：`judgment` 独立 —— 判断的闭环只有一个主人（2026-11-11）
+
+**问题**：这个 agent 的价值在"判断被兑现"，但那件事分居三处 ——
+`abilities.support.ledger`（回填 `LedgerBackfill` / 统计 `LedgerStats` / 心法 `PlaybookGenerator`）、
+`assess.profile`（校准 `ConfidenceCalibrator`）、以及各处零散统计。
+**谁都能改，谁都不负责闭环**，而它们改的是同一个东西的定义："这个判断算不算对"。
+一次口径漂移（把未到期的当 0 收益）会同时污染胜率、校准曲线和心法条目。
+
+**做了什么**：新建模块 `jujin-agent-judgment`（16 个模块），四个环节归位：
+
+| 环节 | 类 |
+|---|---|
+| 到期回填（结算） | `LedgerBackfill` |
+| 履历统计 | `LedgerStats` |
+| 置信度校准 | `ConfidenceCalibrator` |
+| 心法沉淀 | `PlaybookGenerator` |
+
+依赖只有 `storage`（读写契约）/ `ledger`（决策与归因账本）/ `quant`（策略持仓周期 → 回填 horizon）
++ 框架。测试跟着类走（5 个 ledger 测试 + `ConfidenceCalibratorTest`）。
+留在原处的两处，理由写在 `judgment/package-info.java` 里：
+- `LedgerImport`（外部成交导入）是**数据入口**，不是判断闭环；
+- `PmProfile`（PM 档案）留在 `assess.profile` —— 它的档案要带流派配置 `InvestStyleProfile`，
+  搬过来会让 judgment 反向依赖 assess。方向是 `assess → judgment`（消费校准与统计）。
+
+**断言**（`check-retired.sh`）：`judgment` 不得 import `assess / abilities / harness / app /
+content / market / indicators / session / effects / runtime / account / cli` 中任何一个。
+反向验证：往 `LedgerStats` 塞一行 `import ...assess.core.KEY` → 立刻红。
+
+**验收对照**："其它模块读校准必须经它" —— `PmProfile` 现在 import `judgment.ConfidenceCalibrator`，
+校准只有这一份实现；"不依赖 delivery" —— 本项目没有 delivery 模块，等价断言是"不认识
+工具面（abilities）与界面（app）"，已由上面的层断言覆盖。
 
 ### S3c：提示词正文搬进 render —— 节点只负责取数（2026-11-11）
 
@@ -1512,8 +1544,8 @@ MountSource/LSP/workspace/ACP（与股票分析无关）。
 - 事件流保留（只在超阈值时删增量）：完成，见"事件流保留"段。
 - **目标结构与迁移方案**：见 `docs/target-structure-2026-11-11.md`（从 agent 的本质推出，
   不是排期承诺）。S1（`runs`）→ M2、S1b（取消即作废）、S2（`effects` 抽出）均已完成；
-  **S3 `assess` 三分已完成**：`prompts`（S3a）、`flow`（S3b）、`nodes`（S3c）均见上；
-  下一步 **S4 `judgment`**（把"判断被兑现"的校准/回填/履历/经验收成一层）。
+  **S3 `assess` 三分**（`prompts` / `flow` / `nodes`）与 **S4 `judgment`** 均已完成，见上；
+  下一步 **S5 `memory` 作用域门面**（会话记忆 / 诊断记忆 / 账户偏好三处各有各的读写口径）。
 
 ### 站点配方界面：列表 / 编辑 / 试抓 / 保存（2026-11-10，✅ 已完成）
 
@@ -2691,7 +2723,7 @@ schema 一改名，**编译器不报**，只有运行期那条 `no such table` �
 
 | 守卫 | 查什么 | 什么时候会误报 / 漏报 |
 |---|---|---|
-| `check-retired.sh` | 退场符号黑名单不得复活（`ChatAgent`、`IntentClassifier`、`ChatMemory`、旧命名空间 `com.jujin.agent.support.*`…）；模块依赖方向（`storage` 不得依赖任何上层、`harness` 主源码不得出现 `assess` 全限定名、`app` 不得依赖 `cli`、`abilities`/`harness` 不得依赖 `web`）；回测编排唯一落点；公开库表只许由 `db/schema/*.sql` 建 | 判据是「行首是否为注释」：块注释续行（`*`）与单行 `/** … */` 能排除，但**代码行尾注释**和**字符串字面量里的全限定名**会被算成"还在用" → 误报；反向依赖用前缀匹配（`import com.jujin.agent.<模块>`），将来出现同前缀的别的包会被误判 |
+| `check-retired.sh` | 退场符号黑名单不得复活（`ChatAgent`、`IntentClassifier`、`ChatMemory`、旧命名空间 `com.jujin.agent.support.*`…）；模块依赖方向（`storage` 不得依赖任何上层、`judgment` 不得依赖 assess/abilities/harness/app 等 12 个方向、`harness` 主源码不得出现 `assess` 全限定名、`app` 不得依赖 `cli`、`abilities`/`harness` 不得依赖 `web`）；回测编排唯一落点；公开库表只许由 `db/schema/*.sql` 建 | 判据是「行首是否为注释」：块注释续行（`*`）与单行 `/** … */` 能排除，但**代码行尾注释**和**字符串字面量里的全限定名**会被算成"还在用" → 误报；反向依赖用前缀匹配（`import com.jujin.agent.<模块>`），将来出现同前缀的别的包会被误判 |
 | `check-deps.sh` | 内部模块之间：pom 声明的 compile / test 依赖 ↔ 主源码 / 测试源码的实际引用，两个方向都查（用了没声明、声明了没用） | 靠 `jujin-agent-<名>` ↔ `com.jujin.agent.<名>` 对应；**共用包名的模块认不出**（`storage` 与 `data` 都在 `com.jujin.agent.market.*`，所以前者不进 `MODULES`，那条边界交给 Maven 的模块环）；反射/字符串取类名 → 漏报 |
 | `check-cycles.sh` | 全仓任意两个包不得互相 `import`；父子包（`a` 与 `a.b`）不计 | 只认 `import`：**直接用全限定名**（不 import）的互引漏报；嵌套类 `import a.B.C` 会被截成包 `a.B`（幽灵节点），恰好成环时误报；`import static` 不匹配 → 漏报 |
 | `check-packages.sh` | 七条：①`quant` 包依赖是 DAG；②`quant`/`assess` 不得直连 `storage.db`；③`data` 契约面（`port`/`model`/`spi`）不得反向依赖 `db`/`adapter`/`web`；④**端口化债务零容忍**（`abilities`/`app` 直连 `storage.db` 的文件清单，基线已清空 → 一条都不允许）；⑤长活唯一落点（`full(` 只在 RunService、abilities 不得裸建线程）；⑥runtime 不得依赖 effects；⑦提示词唯一装配点（`PromptRules` 只在 `assess/render`，且 `analyst/debate/manager/render` 各自必须有 `SystemPrompts` 调用点） | 按**文件路径**比对：基线为空时，文件改名/移动到 abilities/app 会被判成「新增直连」→ 误报，需在 `scripts/port-debt.txt` 里登记豁免；`AccountDatabases`/`WriteGate` 两个基础设施句柄不算债务；⑥用 `new Thread(` **字符串**匹配 → 想裸建线程时换个写法（`Thread.ofPlatform()`）就不报，靠代码评审兜；⑦对"提示词"的判定是"用不用 `PromptRules`"，绕过它自己拼一段不带纪律块的 system 字符串查不出来 |

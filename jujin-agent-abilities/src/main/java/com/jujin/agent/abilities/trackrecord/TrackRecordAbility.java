@@ -1,6 +1,6 @@
 package com.jujin.agent.abilities.trackrecord;
 
-import com.jujin.agent.abilities.support.ledger.LedgerStats;
+import com.jujin.agent.judgment.LedgerStats;
 import com.jujin.agent.runtime.tool.Ability;
 import com.jujin.agent.runtime.tool.AbilityContext;
 import com.jujin.agent.runtime.core.Sensitivity;

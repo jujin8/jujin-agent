@@ -124,7 +124,7 @@ public final class ScheduledTasks {
         step("collect", "ledger backfill", () -> {
             // **按账户分别回填**：账本是账户私有数据（各自的库），
             // 跨账户聚合会把"别人的准确率"算进你的统计。
-            var backfill = c.get(com.jujin.agent.abilities.support.ledger.LedgerBackfill.class);
+            var backfill = c.get(com.jujin.agent.judgment.LedgerBackfill.class);
             for (var account : c.get(com.jujin.agent.account.AccountStore.class).list()) {
                 var summary = backfill.run(account.accountId(), java.time.LocalDate.now());
                 if (summary.filled() + summary.skippedNoData() > 0) {

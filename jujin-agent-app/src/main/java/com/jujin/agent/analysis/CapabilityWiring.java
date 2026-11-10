@@ -106,10 +106,10 @@ final class CapabilityWiring {
         // 账户私有库解析器（每账户一个 account.db）—— 归因/账本都挂在它上面
         b.bind(com.jujin.agent.storage.db.AccountDatabases.class)
             .to(com.jujin.agent.storage.db.AccountDatabases.class);
-        b.bind(com.jujin.agent.abilities.support.ledger.LedgerBackfill.class)
-            .to(com.jujin.agent.abilities.support.ledger.LedgerBackfill.class);
-        b.bind(com.jujin.agent.abilities.support.ledger.LedgerStats.class)
-            .to(com.jujin.agent.abilities.support.ledger.LedgerStats.class);
+        b.bind(com.jujin.agent.judgment.LedgerBackfill.class)
+            .to(com.jujin.agent.judgment.LedgerBackfill.class);
+        b.bind(com.jujin.agent.judgment.LedgerStats.class)
+            .to(com.jujin.agent.judgment.LedgerStats.class);
         b.bind(com.jujin.agent.abilities.trackrecord.TrackRecordAbility.class)
             .to(com.jujin.agent.abilities.trackrecord.TrackRecordAbility.class);
         // 回测任务的**唯一编排点**：提交、校验、并发闸、择时阈值默认值、持久化。
@@ -163,8 +163,8 @@ final class CapabilityWiring {
             .to(com.jujin.agent.storage.db.PlaybookStore.class);
         b.bind(com.jujin.agent.storage.port.PlaybookPort.class)
             .to(c -> c.get(com.jujin.agent.storage.db.PlaybookStore.class));
-        b.bind(com.jujin.agent.abilities.support.ledger.PlaybookGenerator.class)
-            .to(com.jujin.agent.abilities.support.ledger.PlaybookGenerator.class);
+        b.bind(com.jujin.agent.judgment.PlaybookGenerator.class)
+            .to(com.jujin.agent.judgment.PlaybookGenerator.class);
         b.bind(com.jujin.agent.abilities.support.ledger.LedgerImport.class)
             .to(com.jujin.agent.abilities.support.ledger.LedgerImport.class);
         b.bind(com.jujin.agent.scheduler.PreCondition.class)
