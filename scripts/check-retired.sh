@@ -177,9 +177,12 @@ layers() {
         fail=1
     fi
 }
-# 存储层在最底：只许依赖框架。它一旦 import 上层，"改一张表要懂采集/分析" 就回来了。
+# 存储层在最底：只许依赖框架与**零依赖原语**。它一旦 import 领域层，"改一张表要懂采集/分析" 就回来了。
 # 2026-11-10：storage 已独立命名空间（com.jujin.agent.storage.*），不再与 data 共用前缀。
-for up in runtime quant assess abilities harness app; do
+# 2026-11-11：从禁向上清单里去掉 runtime —— storage 现在实现 runtime 定义的端口
+# （FileRunStore implements RunStore）。方向是「适配器 → 端口」，runtime 本身零内部依赖，
+# 不是"上层"；把它算作越界，等于要求适配器住进内核。
+for up in quant assess abilities harness app; do
     layers jujin-agent-storage "$up" "storage 不得依赖 $up"
 done
 

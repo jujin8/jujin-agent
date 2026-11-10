@@ -107,6 +107,8 @@ final class StorageWiring {
         // 体检端口（断点/指数覆盖）与读端口同一个实现，但形状分开：取数与运维不是一件事
         b.bind(com.jujin.agent.storage.port.KlineMaintenancePort.class)
             .to(c -> c.get(KlineStore.class));
+        // 长任务记录（RunStore → FileRunStore）在 RuntimeWiring 绑定：它不是行情数据，
+        // 而是运行时基础设施，市场模块没理由认识它
         // 公开库覆盖度：按产品口径（QUOTE/FUNDAMENTAL/…）而不是表名
         b.bind(com.jujin.agent.storage.port.DataCoveragePort.class)
             .to(com.jujin.agent.storage.db.PublicDataCoverage.class);

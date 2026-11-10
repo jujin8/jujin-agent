@@ -22,6 +22,10 @@
     <artifactId>jujin-agent-storage</artifactId>
 
     <dependencies>
+        <!-- runtime 只为零依赖的最小原语：storage 实现它定义的端口（RunStore 等）。
+             方向是「适配器 → 端口」，不是「存储依赖业务层」。 -->
+        <dependency><groupId>com.jujin8.freeway</groupId><artifactId>jujin-agent-runtime</artifactId>
+            <version>${project.version}</version></dependency>
         <dependency><groupId>com.jujin8.freeway</groupId><artifactId>freeway-ioc</artifactId></dependency>
         <dependency><groupId>com.jujin8.freeway</groupId><artifactId>freeway-commons</artifactId></dependency>
         <dependency><groupId>com.jujin8.freeway</groupId><artifactId>freeway-db</artifactId></dependency>

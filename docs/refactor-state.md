@@ -35,6 +35,28 @@
 
 ## 1. 已完成
 
+### S1 第一步：run 的契约与文件实现（2026-11-11）
+
+目标结构见 `docs/target-structure-2026-11-11.md`。这一步只把**形状**立起来，**没改任何现有行为**。
+
+| 层 | 做了什么 |
+|---|---|
+| `runtime.run` | `RunStatus` 七态 + `RunId` 值类型 + `RunHandle` 只读快照 + `RunStore` 端口。runtime 不认识任何具体 `kind`（否则"与框架无关"不成立） |
+| `storage.db` | `FileRunStore`：`<私有根>/runtime/runs/<id>.json`，一条 run 一个文件、原子写；`sweepInterrupted()` 把残留非终态改写成 `INTERRUPTED` |
+| `app` | `RunStore → FileRunStore` 绑定 + 启动钩子 `agent.runs.sweep`（在存储预热之后、调度器之前） |
+
+**三条不变式放在构造器里，不放在文档里**：`FAILED` 必须带 `error`、终态必须有 `finishedAt`、
+非终态不得有 `finishedAt`；`RunStatus.canMoveTo` 拦住"终态诈尸"（失败后又被改成成功 = 账本说谎）。
+
+**一处依赖方向的调整**：`storage` 现在依赖 `runtime`，`check-retired` 的"存储层不得依赖上层"清单里
+去掉了 `runtime`。理由是方向本身：`FileRunStore implements RunStore` 是**适配器 → 端口**，
+而 runtime 零内部依赖，不是"上层"；把它算作越界等于要求适配器住进内核。
+
+**测试 11 例**（`FileRunStoreTest`）：原子写后原样读回、`markRunning` 幂等、进度**只增不减**、
+终态不可回退（反向验证过：去掉校验 → 立刻红）、`FAILED` 无原因被拒、
+`QUEUED` 可直接 `SKIPPED`（没启动 ≠ 跑过）、**重启把残留改写成 `INTERRUPTED`**、
+坏文件跳过而不抛、`recent` 按账户过滤且新在前。
+
 ### M1：端口化债务清零（22 → 0，2026-11-10）
 
 **一句话**：`abilities` 与 `app` 不再有任何一处绕过端口去读写 `storage.db` 的表级实现；

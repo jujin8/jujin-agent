@@ -500,6 +500,14 @@ public final class StoragePaths {
     public static final String RUNTIME_PID = "runtime/agent.pid";
 
     /**
+     * 长任务（run）的记录目录 —— {@code runtime/runs/<runId>.json}。
+     *
+     * <p>放 {@code runtime/} 是因为它**不是业务数据**：删掉不心疼（丢掉的是"某次跑到哪了"的观察记录，
+     * 不是结论本身）。但**必须在重启后仍可读** —— 否则界面上会挂着一个永远"进行中"的 run。
+     */
+    public static final String RUNTIME_RUNS = "runtime/runs";
+
+    /**
      * 诊断断点 — DAG 中间状态持久化。
      * <p>中断的诊断可从上次完成的节点恢复，而非从头重跑。
      * <p>格式: {@code runtime/checkpoint/{C}_{M}.json}，24h TTL 自动清理。

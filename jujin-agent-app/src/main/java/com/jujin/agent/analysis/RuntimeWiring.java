@@ -55,6 +55,28 @@ final class RuntimeWiring {
             }
         });
 
+        // 长任务记录：一条 run 一个文件（runtime/runs/<id>.json），跨重启可见。
+        // 放这里而不是 StorageWiring：它不是行情数据，是运行时基础设施。
+        b.bind(com.jujin.agent.runtime.run.RunStore.class)
+            .to(com.jujin.agent.storage.db.FileRunStore.class);
+
+        // 长任务的启动改写：上次没跑完的 run 一律标 INTERRUPTED。
+        // **不能省**：否则界面上会挂着一个"进行中 3 天"的 run —— 那比报错更误导。
+        // 放在存储预热之后（要读 runtime/runs 目录），早于调度器（它可能马上提交新 run）。
+        b.contribute(RuntimeHook.class).add("agent.runs.sweep", new RuntimeHook() {
+            @Override public void start(Container c) {
+                try {
+                    var store = c.get(com.jujin.agent.runtime.run.RunStore.class);
+                    if (store instanceof com.jujin.agent.storage.db.FileRunStore files) {
+                        int swept = files.sweepInterrupted();
+                        if (swept > 0) LOG.warn("[run] 上次有 {} 个 run 未正常结束，已标记中断", swept);
+                    }
+                } catch (Exception e) {
+                    LOG.warn("run 残留改写失败: {}", e.getMessage());
+                }
+            }
+        }).after("data.warmup");
+
         // 排队输入的启动恢复：必须在存储预热之后（要读会话目录），且早于调度器
         // —— 调度器一起跑就会有人提交轮次，那时队列还没捡回来，meta 会显示 0 条。
         b.contribute(RuntimeHook.class).add("agent.queue.recovery", new RuntimeHook() {
