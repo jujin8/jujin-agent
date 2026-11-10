@@ -1527,14 +1527,26 @@ Java 类路径下没问题（最终 shade 成一个 jar），但代价是"按包
 - `check-packages.sh` ⑤（契约面反向依赖）的路径改到 `jujin-agent-data-storage/...`
 - `check-retired.sh` 新增：`data-storage` 不得依赖 runtime/quant/analyst/abilities/harness/app
 
-#### 四、未完成：analyst 根包重排（尝试后回退）
+#### 四、未完成：analyst 根包重排（两次尝试，均回退）
 
-按评估应把 46 个根包文件分到 `store/`、`render/`、`llm/`、`contract/`。实测**卡在包内可见性**：
-`DiagnosisPrompts` 的方法全是包私有，被根包 8 个类直接调用；`ReportGenerator` 同理。
-把它单独移到子包就必须先放宽可见性（等于把封装改掉换整齐），所以本轮**回退**，保持原状。
+按评估应把 46 个根包文件分到 `store/`、`llm/`、`render/`、`contract/`。**卡点不是可见性**
+（`DiagnosisPrompts` 那 4 个包私有方法放开即可），而是三件机械问题：
 
-下一轮的正确做法：先给这几个类做"对外面"（公开入口只留 5 个），再移动；或者在移动的同一次提交里
-一并放宽可见性并补测试覆盖。**不要为了包整齐而拆封装**。
+1. **嵌套类型导入遍布根包**：`import com.jujin.agent.analyst.DiagnosisResult.AnalystReport;` 这类写法
+   在移包后要同时保证外层类可解析；
+2. **import 行里的旧 FQN 不会跟着变**：`import com.jujin.agent.analyst.DiagnosisMemory;` 移动后
+   指向不存在的类 —— 只替换"使用处"的批量改法会留下这种残骸；
+3. **测试依赖包私有成员**（`DiagnosisMemory.importanceFrom` 等）：要么连测试一起 `git mv`，
+   要么逐个放开可见性。
+
+**下一轮的正确做法**（不要再用 grep 猜"谁引用了谁"）：
+① 先把目标类的测试与类一起 `git mv` 到同包；
+② 用 `mvn compile` 的报错三元组（`找不到符号` / `符号: 类 X` / `位置: 类 a.b.C`）**逐条驱动补 import**，
+   建一张"简单名 → 全名"注册表，每次迭代后重跑；
+③ 再把还指向旧 FQN 的 import 行整体改一次；
+④ 最后处理"不是公共的"这类可见性报错（逐条 `public`，并在 javadoc 说明为什么对外）。
+
+原型脚本已跑通到 200 → 66 错误的两轮收敛，剩下的就是旧 FQN 与测试。
 
 #### 五、app 分层文档
 
