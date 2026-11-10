@@ -1137,6 +1137,29 @@ MountSource/LSP/workspace/ACP（与股票分析无关）。
   —— 理由见 D15 段：已无不设主的池，收益只是"名字集中"，代价是 40+ 处并发语义搬动。
 - 事件流保留（只在超阈值时删增量）：完成，见"事件流保留"段。
 
+### 待办（观察项，2026-11-10）：PmPrompt 的"分支条件"还留在 node 层
+
+**现状**：提示词装配在 `analyst.render.PmPrompt`，但它被参数化的三个量 ——
+`debateRounds` / `riskRounds` / `debateCompress` —— 是 `analyst.node.PmDecider` 上的
+`@Symbol` 配置字段，由 `PmDecider` 读进来再当成实参传给 `render`。
+即：**"生成什么文本"在 render，"要不要多说两轮"在 node**。
+
+**今天没问题**：这三个量目前是静态配置（`DIAGNOSIS_DEBATE_ROUNDS` 之类），没有条件分支，
+`PmDecider` 传参一次到位。
+
+**什么时候会变成问题**：一旦提示词要**按市场状态分支**（例如极端行情换一套风险措辞、
+或按行情热度决定压缩与否），改动会落在 render，而**触发条件天然来自 node/graph**
+（那里才有上下文与当日数据）。届时 `PmPrompt` 就得回头看 `FlowContext` 自己判条件，
+或者 `PmDecider` 里长出一段"算几轮"的逻辑 —— 两边都会破坏现在的分层。
+
+**届时的做法**（现在**不要**提前抽）：
+把"要不要压缩、加几轮辩论"收敛成一个**纯函数放 `core`**，与 `DebateConvergence` 邻近
+（那本来就是"辩论要不要收敛"的判定），签名只吃可判定的输入、返回一个记录类型的决策；
+`node` 负责取上下文调用它，`render` 只吃结果。这样分支理由与文案仍然分居两侧，但**谁决定**只有一处。
+
+**不改的理由**：现在只有一个实现、没有分支，抽出来就是一个参数搬运层；
+第二个消费者（`DiagnosisFreshness.logicHash` 已经用到这两个轮数）目前也只读不判。
+
 <details>
 <summary>刻意<b>不</b>动的遗留（再来人别当漏网之鱼）</summary>
 
