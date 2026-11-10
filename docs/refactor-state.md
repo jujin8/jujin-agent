@@ -10,7 +10,7 @@
 | 项 | 值 |
 |---|---|
 | 模块数 | 8（`runtime / data / quant / analyst / abilities / harness / app / cli`） |
-| 测试 | **1275 个，`mvn -o -DskipFrontend=true verify` BUILD SUCCESS**（四道构建护栏 + 上下文压缩离线评测 + 启动守卫） |
+| 测试 | **1276 个，`mvn -o -DskipFrontend=true verify` BUILD SUCCESS**（四道构建护栏 + 上下文压缩离线评测 + 启动守卫） |
 | 架构断言 | `scripts/check-retired.sh`（退场符号 + 模块依赖方向）、`scripts/check-deps.sh`（pom 声明 ↔ 实际引用）、`scripts/check-packages.sh`（quant 包依赖 DAG）——都绑在 `verify` |
 | 成品 jar | `jujin-agent-app/target/jujin-agent.jar` 19.1 MB；TUI `jujin-agent-cli-0.1.12.jar` 1.7 MB |
 
@@ -1391,3 +1391,41 @@ HTTP 参数名沿用历史的 `topN`，内部一律叫 `maxHoldings`：同一个
 **文档**：`STORAGE.md` 整篇按三根/五库重写（原来停在 `v0.0.20` 的 kline 文件树时代）；
 `AGENTS.md` 模块表从"五个"更正为八个；体量口径统一为一次实测值（私有根 14M / 公开根 18G /
 factor.db 17.5G）。
+
+### 结构审计：口径、单一实现与职责边界（2026-11-10 第二轮）
+
+第二轮审计只看**结构合理性与一致性**（三份独立只读审查：布局/存储、回测参数链路、PM 统计）。
+修掉的问题里，有一半根本不是命名问题，而是**同一条链路上有两个真相**。
+
+**会算错数的（已修）**
+
+| 问题 | 后果 |
+|---|---|
+| 置信度口径混用：诊断写 0–100、回测写过 0–1，而校准/阈值全按 0–1 | 校准桶**永远为空**却报 `applicable=true`，verdict 还说"N 条样本已用于校准"——看着像"这段历史没有偏差" |
+| 方向判定三份实现，都不认 `OVERWEIGHT`/`UNDERWEIGHT` | 真实决策五值里的两个（加重/减轻仓）被当成"无方向"，**排除在所有胜率与校准之外**；而它们认的 `加仓/买入` 库里根本不会出现 |
+| `market/stock_info.jsonl` 写私有根、两处从公开根读 | 可重建缓存被写到一个地方、从另一个地方读，读方基本读不到 |
+| 迁移把旧库 `market.db`/`fundamentals.db` 搬进公开根 | 五库布局下没有消费者，`DataRootProbe.isInitialized` 也不认 → 迁完等于把垃圾挪个地方（测试还把旧名字钉成了期望） |
+| 根解析两份实现（`StoragePaths` 静态初值 vs `DataRootProbe`） | 探针展开 `~`、认 `-D`、拦 `.jujin8`，静态块只读裸 env —— `-DJJ_HOME=/x` 时日志路径与注入路径分属两个根 |
+| `recentDecisions` 把逐行映射包在 `try` 里 | 一行 `backfilled_at` 解析失败就让整页**静默变短**，与这个类自己"统计不能被静默截断"的原则直接冲突 |
+| 触顶判定 `out.size() >= cap` | 库里正好 2 万条时会误报"被截断"；改成 `LIMIT cap+1` 探针 |
+| `recordDecision(..., source)` 的 SQL 没有 `source` 列 | 参数被静默丢弃，全靠列默认值"碰巧正确" |
+| `ScheduledTasks` 膨胀检查查 `store/fundamentals.db`、`store/market.db` | 这两个文件在新布局里不存在 → 检查永远不触发；改为查 `PUBLIC_DBS` |
+| `StorageWiring` 建旧根符号链接失败就静默换 `homeDir` | 同一次启动里两个私有根并存（`StoragePaths.home()` 的二十多处直接调用仍指向新根） |
+
+**结构收敛（已做）**
+
+- **PM 档案只读一次**：`dossier` 原来读两遍（一次 limit、一次全量），而 `summary` 用的是**展示窗口**那份 —— 同一个响应两个窗口、一个标签。现在读一次全量，`timeline` 取前 `limit` 条
+- `effect`/`outOfSample` 从 `PmProfile` 迁进 `ConfidenceCalibrator`：它们与 `hit`/`direction` 同源，分开放必然长出第二份"方向命中"判断（第一轮已经长出过一次）
+- 删掉 `historyFor`、`byMonth`、3 参 `dossier`（均无生产调用方；`historyFor` 还是"再读一遍两万行"的入口）
+- `source` 加白名单校验：写错一个词以前会得到"这个 PM 没有历史"的空档案 200，现在是 400 并回显合法值
+- 展示上限常量（500）从 `data/port` 搬回 web 层：端口不该知道"一页"是什么
+- **回测参数只有一个装配点**：`ScoringSignalProvider` 构造即接收 `TradeParams`（策略实例与组合构建用同一份），删掉 `withTradeParams` 与靠 `equals` 短路维持的双路径；工厂只留一个 `create`
+- `Request` 的 8 参兼容构造器 → 具名工厂 `Request.basic(...)`（`null,null,null,Map.of()` 那种靠数位置的调用没人看得懂）
+- "价值策略"的身份改由 `TimingPolicy.mode() == CONTRARIAN` 判断，不再按策略 id 认字符串
+- 命名：`minHolding/maxHolding` → **`minHoldingDays/maxHoldingDays`**（和 `holdCount` 只差三个字母，一个论天一个论只，是全链路最容易读错的一对）
+
+**刻意没做（附理由，避免下次重新论证）**
+
+- `StoragePaths` 按职责切三刀（StorageRoots / PublicLibraries / AccountPaths）：要动 `AgentApp` 启动序列，且与"根解析统一"耦合，单独做只会多出第四个根概念 —— 等下次动启动流程时一起做
+- `LayoutMigration` 拆成 mover / 迁移清单 / 骨架三块、两套 marker 与版本号统一（`.jujin-data-root` 的 `layout=1` vs `.layout-v2` 的 `3-roots`）：本轮只修了会**算错**的部分（旧库搬迁、骨架目录）
+- 4 个艾古家族插件收敛到抽象基类（约省 40 行重复）、`createStrategy(trade, timing)` 收成 `createStrategy(StrategyParams)`、`Request` 拆 `Timing`/`Overrides` 两簇：都是纯结构收益，留作下一轮

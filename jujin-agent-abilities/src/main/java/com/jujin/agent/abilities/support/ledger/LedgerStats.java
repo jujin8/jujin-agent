@@ -212,12 +212,8 @@ public final class LedgerStats {
      * <p>返回 0 的（HOLD / 未知）**不参与方向胜率** —— 这是本类最容易搞错的一处。
      */
     static int expectation(String decision) {
-        if (decision == null) return 0;
-        return switch (decision.toUpperCase(java.util.Locale.ROOT)) {
-            case "BUY", "OVERWEIGHT" -> 1;
-            case "SELL", "UNDERWEIGHT" -> -1;
-            default -> 0;   // HOLD / 其他：无方向预期
-        };
+        // 单一实现：方向词汇（含 OVERWEIGHT/UNDERWEIGHT）只在这里定义一次
+        return com.jujin.agent.data.port.DecisionDirection.of(decision);
     }
 
     /** 便捷：给 handler 用的 Map 视图。 */

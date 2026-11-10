@@ -93,39 +93,31 @@ class PmProfileTest {
      * 窗口一旦固定（500 条也一样），结论就会随新数据滑动，而标签还叫"全量校准"。
      * 所以这里钉死：只有第一次（时间线）用调用方的条数，其余都按统计口径要。
      */
+    /**
+     * **只读一次**：统计要整段历史，展示只是它的前 limit 条。
+     *
+     * <p>曾经读两遍（一次 limit、一次全量），而且 `summary` 用的是第一份 ——
+     * 同一个响应里两个窗口、一个标签。这条测试把这个结构钉死。
+     */
     @Test
-    void calibrationReadsFullHistoryWhileTimelineReadsAPage() {
+    void dossierReadsHistoryOnceAndSlicesTimeline() {
         var limits = new java.util.ArrayList<Integer>();
+        var many = new java.util.ArrayList<DecisionRecord>();
+        for (int i = 0; i < 30; i++) many.add(d("BUY", 0.01));   // as_of DESC：前段最新
         com.jujin.agent.data.port.DecisionHistoryPort fake =
             (account, style, source, limit) -> {
                 limits.add(limit);
-                return List.of();
+                return many.subList(0, Math.min(limit, many.size()));
             };
         var profile = new PmProfile(fake);
 
-        profile.dossier("local", "momentum", "backtest", 20);
-        profile.historyFor("local", "momentum", "backtest");
+        var dossier = profile.dossier("local", "momentum", "backtest", 5);
 
-        assertEquals(3, limits.size(), "dossier 两次（时间线 + 校准），historyFor 一次");
-        assertEquals(20, limits.get(0).intValue(), "时间线用调用方给的条数");
-        assertEquals(PmProfile.STATS_ROWS, limits.get(1).intValue(), "校准必须拿全量");
-        assertEquals(PmProfile.STATS_ROWS, limits.get(2).intValue(), "效果/样本外必须拿全量");
+        assertEquals(1, limits.size(), "一个档案只查一次库");
         assertEquals(com.jujin.agent.data.port.DecisionHistoryPort.MAX_ROWS,
-            PmProfile.STATS_ROWS, "统计口径就是端口的读取上限");
+            limits.get(0).intValue(), "读的是统计口径（整段历史）");
+        assertEquals(5, dossier.timeline().size(), "时间线取前 limit 条");
+        assertEquals(30, dossier.summary().total(), "summary 用全量，不是展示窗口");
     }
 
-    /** 按月份分组：履历读起来要有时间感。 */
-    @Test
-    void groupsByMonth() {
-        var g = PmProfile.byMonth(List.of(
-            new DecisionRecord(LocalDate.of(2026, 10, 5), "CN", "600519", "value", "v",
-                "BUY", 10, 0.5, null, null, null, null, null),
-            new DecisionRecord(LocalDate.of(2026, 10, 20), "CN", "000858", "value", "v",
-                "SELL", 0, 0.5, null, null, null, null, null),
-            new DecisionRecord(LocalDate.of(2026, 11, 2), "CN", "300750", "value", "v",
-                "HOLD", 10, 0.5, null, null, null, null, null)));
-
-        assertEquals(2, g.get("2026-10").size());
-        assertEquals(1, g.get("2026-11").size());
-    }
 }

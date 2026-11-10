@@ -63,7 +63,7 @@ public final class SectorRSService {
 
     @Inject
     public SectorRSService(SectorCache sectorCache, KlineStore klineStore,
-                           @Inject("homeDir") Path baseDir) {
+                           @Inject("dataDir") Path baseDir) {
         this.sectorCache = sectorCache;
         this.klineStore = klineStore;
         this.baseDir = baseDir;

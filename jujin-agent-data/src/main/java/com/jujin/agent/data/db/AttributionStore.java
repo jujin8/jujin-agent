@@ -380,43 +380,70 @@ public final class AttributionStore implements com.jujin.agent.data.port.Attribu
         int cap = limit <= 0
             ? com.jujin.agent.data.port.DecisionHistoryPort.DEFAULT_ROWS
             : Math.min(limit, com.jujin.agent.data.port.DecisionHistoryPort.MAX_ROWS);
-        var out = new java.util.ArrayList<
-            com.jujin.agent.data.port.DecisionHistoryPort.DecisionRecord>();
+        java.util.List<com.jujin.freeway.db.Row> rows;
         try {
             var db = db(accountId);
+            // 多取一行：只有"取到 cap+1 行"才说明真被截断，正好 cap 行不算
             var q = db.query("SELECT * FROM decision_ledger WHERE account_id = :a"
                     + " AND (:s IS NULL OR style = :s)"
                     + " AND (:src IS NULL OR source = :src)"
-                    + " ORDER BY as_of DESC, ticker ASC LIMIT " + cap)
+                    + " ORDER BY as_of DESC, ticker ASC LIMIT " + (cap + 1))
                 .param("a", accountId)
                 .param("s", style == null || style.isBlank() ? null : style)
                 .param("src", source == null || source.isBlank() ? null : source);
-            for (var r : q.list(com.jujin.freeway.db.Row.class)) {
+            rows = q.list(com.jujin.freeway.db.Row.class);
+        } catch (RuntimeException e) {
+            LOG.warn("读取决策账本失败 account={} style={}: {}", accountId, style, e.getMessage());
+            return java.util.List.of();
+        }
+
+        // 映射在 try 之外：一行脏数据（例如 backfilled_at 格式不认识）不该让整页
+        // 静默变短 —— 那正是这个类反复强调"统计不能被静默截断"要防的事。
+        var out = new java.util.ArrayList<
+            com.jujin.agent.data.port.DecisionHistoryPort.DecisionRecord>();
+        for (var r : rows) {
+            try {
                 out.add(new com.jujin.agent.data.port.DecisionHistoryPort.DecisionRecord(
                     java.time.LocalDate.parse(String.valueOf(r.raw("as_of"))),
                     str(r.raw("market")), str(r.raw("ticker")), str(r.raw("style")),
                     str(r.raw("strategy")), str(r.raw("decision")),
                     r.raw("position") == null ? 0 : ((Number) r.raw("position")).intValue(),
-                    r.raw("confidence") == null ? null : ((Number) r.raw("confidence")).doubleValue(),
+                    // **口径归一**：列里两种都存过（诊断 0–100、回测曾写 0–1）。
+                    // 端口契约是 0–1（见 DecisionRecord#confidence），只在这里归一一次，
+                    // 别让每个消费方各猜一遍 —— 猜错的表现是"校准桶永远为空但不报错"。
+                    normalizeConfidence(r.raw("confidence")),
                     r.raw("horizon_days") == null ? null : ((Number) r.raw("horizon_days")).intValue(),
                     r.raw("ret_at_horizon") == null ? null
                         : ((Number) r.raw("ret_at_horizon")).doubleValue(),
                     r.raw("excess_at_horizon") == null ? null
                         : ((Number) r.raw("excess_at_horizon")).doubleValue(),
                     r.raw("mae") == null ? null : ((Number) r.raw("mae")).doubleValue(),
-                    r.raw("backfilled_at") == null ? null
-                        : java.time.Instant.parse(String.valueOf(r.raw("backfilled_at")))));
+                    asInstant(r.raw("backfilled_at"))));
+            } catch (RuntimeException e) {
+                LOG.warn("决策账本有一行读不出来，已跳过（as_of={} ticker={}）: {}",
+                    r.raw("as_of"), r.raw("ticker"), e.getMessage());
             }
-        } catch (RuntimeException e) {
-            LOG.warn("读取决策账本失败 account={} style={}: {}", accountId, style, e.getMessage());
         }
-        if (cap == com.jujin.agent.data.port.DecisionHistoryPort.MAX_ROWS
-                && out.size() >= cap) {
+        boolean truncated = out.size() > cap;
+        if (truncated) out.remove(out.size() - 1);      // 多取的那一行只是探针
+        if (truncated && cap == com.jujin.agent.data.port.DecisionHistoryPort.MAX_ROWS) {
             // 真触顶 = 统计窗口被截断，曲线会悄悄只反映一部分历史。现在至少留一条日志。
             LOG.warn("决策账本读取触顶 {} 条（account={}, style={}, source={}）——"
                 + "统计口径被截断，考虑分批或放宽 MAX_ROWS", cap, accountId, style, source);
         }
         return java.util.List.copyOf(out);
+    }
+
+    /**
+     * 置信度归一：&gt;1 视为 0–100 口径除以 100。
+     *
+     * <p>为什么不在写侧一次改干净：历史行两种口径并存，读侧归一才能同时兼容；
+     * 写侧新数据统一写 0–100（与诊断一致），归一只会把它换算成 0–1。
+     */
+    static Double normalizeConfidence(Object raw) {
+        if (raw == null) return null;
+        double v = ((Number) raw).doubleValue();
+        return v > 1.0 ? v / 100.0 : v;
     }
 
     /** 一条决策（诊断落库时写入；收益字段当天为空，Phase 3 回填）。 */
@@ -473,11 +500,11 @@ public final class AttributionStore implements com.jujin.agent.data.port.Attribu
             var db = db(accountId);
             WriteGate.shared().write(() -> db.query(
                     "INSERT INTO decision_ledger (account_id, diagnosis_id, as_of, market, ticker,"
-                        + " style, strategy, decision, position, confidence)"
+                        + " style, strategy, decision, position, confidence, source)"
                         + " VALUES (:account_id, :id, :as_of, :market, :ticker, :style, :strategy,"
-                        + " :decision, :position, :confidence)"
+                        + " :decision, :position, :confidence, :source)"
                         + db.dialect().upsertClause(List.of("account_id", "diagnosis_id"),
-                            List.of("decision", "position", "confidence")))
+                            List.of("decision", "position", "confidence", "source")))
                 .param("account_id", accountId)
                 .param("id", diagnosisId)
                 .param("as_of", d.asOf())
@@ -488,6 +515,7 @@ public final class AttributionStore implements com.jujin.agent.data.port.Attribu
                 .param("decision", d.decision())
                 .param("position", d.position())
                 .param("confidence", d.confidence())
+                .param("source", source)
                 .execute());
         } catch (Exception e) {
             LOG.debug("decision_ledger 写入失败（不影响诊断）: {}", e.getMessage());
@@ -736,6 +764,20 @@ public final class AttributionStore implements com.jujin.agent.data.port.Attribu
     }
 
     // ── helpers ─────────────────────────────────────────────
+
+    /** 时间列：ISO 与 {@code yyyy-MM-dd HH:mm:ss} 两种形态都要能吃（H2/SQLite 各写各的）。 */
+    private static java.time.Instant asInstant(Object v) {
+        if (v == null) return null;
+        if (v instanceof java.time.Instant i) return i;
+        String s = String.valueOf(v).strip();
+        try {
+            return java.time.Instant.parse(s);
+        } catch (java.time.format.DateTimeParseException e) {
+            return java.time.LocalDateTime
+                .parse(s.replace(' ', 'T'), java.time.format.DateTimeFormatter.ISO_LOCAL_DATE_TIME)
+                .atZone(java.time.ZoneOffset.UTC).toInstant();
+        }
+    }
 
     /** 日期列：SQLite 存 TEXT，H2 存 DATE —— 两种表示都要能吃。 */
     private static LocalDate asDate(Object v) {

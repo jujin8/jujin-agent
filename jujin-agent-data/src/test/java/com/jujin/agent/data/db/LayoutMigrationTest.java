@@ -36,9 +36,11 @@ class LayoutMigrationTest {
         assertTrue(r.layoutReady());
 
         assertTrue(Files.exists(dataRoot.resolve("market/kline/CN/600519.day")), "行情应搬到公开根");
-        assertTrue(Files.exists(dataRoot.resolve("market.db")));
-        assertTrue(Files.exists(dataRoot.resolve("fundamentals.db")));
         assertFalse(Files.exists(home.resolve("market")), "私有根不应再留行情");
+        // 旧库名（market.db/fundamentals.db）**不搬**：五库布局下没有消费者，
+        // 搬过去连 DataRootProbe.isInitialized 都不认，等于把垃圾挪个地方。
+        assertFalse(Files.exists(dataRoot.resolve("market.db")), "旧库名不该进公开根");
+        assertTrue(Files.exists(home.resolve("store/market.db")), "旧库原地保留（等人确认后自行删除）");
 
         assertTrue(Files.exists(home.resolve("accounts/accounts.json")), "账户元数据进 accounts/");
         assertTrue(Files.exists(home.resolve("accounts/local/account.db")), "账户库留在私有根");
@@ -96,19 +98,14 @@ class LayoutMigrationTest {
         Path home = tmp.resolve("home"), dataRoot = tmp.resolve("data"), app = tmp.resolve("app");
         // 旧根：真数据
         touch(home.resolve("market/kline/CN/600519.day"));
-        Files.createDirectories(home.resolve("store"));
-        Files.writeString(home.resolve("store/fundamentals.db"), "3GB-of-real-data");
-        // 新根：空壳（store 与 DbModule 造的）
+        // 新根：空壳（store 与 DbModule 造的）—— 同名空目录不该挡住真数据
         Files.createDirectories(dataRoot.resolve("market"));
         Files.createDirectories(dataRoot);
-        Files.writeString(dataRoot.resolve("fundamentals.db"), "");   // 0 字节空库
 
         LayoutMigration.run(home, dataRoot, app, "0.2.0", null);
 
         assertTrue(Files.exists(dataRoot.resolve("market/kline/CN/600519.day")),
-            "空目录壳必须被真数据替换");
-        assertEquals("3GB-of-real-data", Files.readString(dataRoot.resolve("fundamentals.db")),
-            "0 字节空库必须被真库替换");
+            "空目录壳必须被真数据替换（合并进已存在的空目录，而不是放弃）");
     }
 
     /**
@@ -134,7 +131,7 @@ class LayoutMigrationTest {
     @Test
     void runIsIdempotent(@TempDir Path tmp) throws Exception {
         Path home = tmp.resolve("home"), dataRoot = tmp.resolve("data"), app = tmp.resolve("app");
-        touch(home.resolve("store/market.db"));
+        touch(home.resolve("market/kline/CN/600519.day"));
 
         var first = LayoutMigration.run(home, dataRoot, app, "0.2.0", null);
         var second = LayoutMigration.run(home, dataRoot, app, "0.2.0", null);

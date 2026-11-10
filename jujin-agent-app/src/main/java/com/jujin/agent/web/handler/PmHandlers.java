@@ -9,6 +9,8 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
+import static com.jujin.agent.web.ApiSupport.badRequest;
+
 /**
  * `GET /api/pm/{style}` —— **一个 PM 的履历**：身份 + 判断史。
  *
@@ -21,6 +23,9 @@ import java.util.Map;
  * 单独把 3 条样本的 100% 摆出去就是误导。
  */
 public final class PmHandlers {
+
+    /** 一页最多展示多少条时间线（统计不受它限制）。 */
+    private static final int DISPLAY_MAX_ROWS = 500;
 
     private PmHandlers() { }
 
@@ -37,23 +42,22 @@ public final class PmHandlers {
         @Override
         public void handle(HttpContext ctx) throws Exception {
             String style = ctx.pathVar("style").orElse("");
-            // limit 只约束**时间线展示**；校准/效果/样本外一律用全量（见 PmProfile.STATS_ROWS）。
-            // 解析走 intParam（非法值回退默认，而不是让 NumberFormatException 冒成 500），
-            // 上限取端口常量：展示要小、统计要大，两道闸各有出处。
-            int limit = Math.max(1, Math.min(
-                com.jujin.agent.data.port.DecisionHistoryPort.DISPLAY_MAX_ROWS,
-                com.jujin.agent.web.ApiSupport.intParam(ctx, "limit",
-                    com.jujin.agent.data.port.DecisionHistoryPort.DEFAULT_ROWS)));
+            // limit 只约束**时间线展示**；校准/效果/样本外一律用全量。
+            // 规则：非法/非正 → 默认条数；超出 → 封顶。展示上限是**本层**的概念，
+            // 不该写进 data 层的端口契约（那是"一页"而不是"一次读取"）。
+            int limit = displayLimit(com.jujin.agent.web.ApiSupport.intParam(ctx, "limit",
+                com.jujin.agent.data.port.DecisionHistoryPort.DEFAULT_ROWS));
             String accountId = ctx.queryParam("account").orElse(accounts.currentId());
 
-            // 来源：默认只看真实诊断（回测判断没有自评置信度，不能混进校准）
-            String source = ctx.queryParam("source").orElse("diagnosis");
+            // 来源：默认只看真实诊断（回测判断没有自评置信度，不能混进校准）。
+            // **非法值直接 400**：原来是原样透传，写错一个词就得到"这个 PM 没有历史"的空档案，
+            // 看起来像正常结果 —— 这种静默失败最难查。
+            String source = ctx.queryParam("source").orElse(PmProfile.SOURCE_DIAGNOSIS);
+            if (!PmProfile.SOURCES.contains(source)) {
+                throw badRequest("source 只能是 " + PmProfile.SOURCES + "，收到: " + source);
+            }
             var d = profiles.dossier(accountId, style, source, limit);
-            // 校准用全量回填历史，不用本页展示的这 20 条（见 PmProfile.dossier 注释）
-            double threshold = 0.7;
-            // 效果与样本外直接用 dossier 已经读过的那份全量 —— 再查一遍就是白读几千行
-            var stats = d.stats();
-            var effect = PmProfile.effect(stats, d.calibration(), threshold);
+            var effect = d.effect();
             var p = d.profile();
 
             var out = new LinkedHashMap<String, Object>();
@@ -117,7 +121,7 @@ public final class PmHandlers {
             out.put("calibration", cal);
 
             // 样本外：用较早的数据校准、在较晚的数据上验证 —— 这才是"校准是否成立"的证据
-            var oos = PmProfile.outOfSample(stats, threshold, 0.6);
+            var oos = d.outOfSample();
             var oosMap = new LinkedHashMap<String, Object>();
             oosMap.put("threshold", oos.threshold());
             oosMap.put("rawSelected", oos.rawSelected());
@@ -158,5 +162,11 @@ public final class PmHandlers {
 
             ctx.sendJson(200, out);
         }
+    }
+
+    /** 展示条数：非法/非正 → 端口默认；超出 → 封顶（"一页"的上限是 web 层的事）。 */
+    private static int displayLimit(int requested) {
+        if (requested <= 0) return com.jujin.agent.data.port.DecisionHistoryPort.DEFAULT_ROWS;
+        return Math.min(requested, DISPLAY_MAX_ROWS);
     }
 }

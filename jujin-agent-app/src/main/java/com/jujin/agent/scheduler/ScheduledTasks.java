@@ -219,11 +219,12 @@ public final class ScheduledTasks {
      * H2 的 MVStore 空洞需重启 {@code SHUTDOWN COMPACT}（DbCompactHook，已随 H2 一并移除）；
      * SQLite 的 {@code VACUUM} 可在线执行，删除行后文件不会自动缩小，因此只在超阈值时提示人工/定时 VACUUM。
      */
-    private static void dbBloatWarn(java.nio.file.Path root) {
+    private static void dbBloatWarn(java.nio.file.Path home) {
         final long thresholdMb = 2048;
-        for (var dbFile : new String[] {StoragePaths.STORE_FUNDAMENTALS + ".db",
-                                        StoragePaths.STORE_MARKET + ".db"}) {
-            var f = root.resolve(dbFile).toFile();
+        // 查**公开数据根**下的五个库：原来查的是 store/fundamentals.db 与 store/market.db ——
+        // 那是旧布局的名字，五库分家后这两个文件根本不存在，检查永远不触发。
+        for (var dbFile : StoragePaths.PUBLIC_DBS) {
+            var f = StoragePaths.data().resolve(dbFile).toFile();
             if (f.exists() && f.length() > thresholdMb * 1048576L) {
                 LOG.warn("[cleanup] {} 已膨胀至 {}MB(阈值 {}MB) — 建议执行 VACUUM 回收空间",
                     dbFile, f.length() / 1048576, thresholdMb);

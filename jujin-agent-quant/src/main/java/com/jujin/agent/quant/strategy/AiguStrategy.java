@@ -173,7 +173,7 @@ public final class AiguStrategy implements TradingStrategy {
                     "路线图出货 阶段" + Math.round(score.roadmapStage()));
                 continue;
             }
-            if (score != null && days >= tp.minHolding()
+            if (score != null && days >= tp.minHoldingDays()
                 && score.aiguScore() < tp.scoreFloor()) {
                 intent.sell(pos, ExitReason.SIGNAL_REVERSAL,
                     String.format("AIGU反转 %.0f", score.aiguScore()));
@@ -181,7 +181,7 @@ public final class AiguStrategy implements TradingStrategy {
             }
             // 无人区退出: 持仓超过 250 天且不在主升/洗盘阶段 → 温和退出
             // 理论依据: "跟着路线图走"但不过度死拿。既没有明确卖出信号也没有明确持有信号时，
-            // 资金效率优先。250 天阈值比 maxHolding=150 宽松, 避免截断主升浪。
+            // 资金效率优先。250 天阈值比 maxHoldingDays=150 宽松, 避免截断主升浪。
             if (days >= 250 && score != null && score.roadmapStage() < 40) {
                 intent.sell(pos, ExitReason.SIGNAL_REVERSAL,
                     String.format("无人区 %d天 阶段%.0f", days, score.roadmapStage()));

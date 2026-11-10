@@ -104,9 +104,7 @@ public final class LayoutMigration {
         if (legacyPublic != null && Files.isDirectory(legacyPublic)
             && !legacyPublic.equals(dataRoot)) {
             LOG.info("[layout] 发现旧的公开数据根 {}，并入 {}（二根化）", legacyPublic, dataRoot);
-            for (String child : List.of("market", "market.db", "fundamentals.db",
-                    "market.db-wal", "market.db-shm",
-                    "fundamentals.db-wal", "fundamentals.db-shm")) {
+            for (String child : List.of("market")) {
                 Path from = legacyPublic.resolve(child);
                 if (!Files.exists(from)) continue;
                 moved += Files.isDirectory(from)
@@ -118,10 +116,15 @@ public final class LayoutMigration {
         // 1) 公开数据（大件，先做；失败也只是重采）
         moved += moveIfExists(privateRoot.resolve("market"), dataRoot.resolve("market"),
             "market/", dataRoot);
-        moved += moveFileIfExists(privateRoot.resolve("store/market.db"),
-            dataRoot.resolve("market.db"), dataRoot);
-        moved += moveFileIfExists(privateRoot.resolve("store/fundamentals.db"),
-            dataRoot.resolve("fundamentals.db"), dataRoot);
+        // **不再搬 store/market.db、store/fundamentals.db**：那两个是旧库名，
+        // 当前公开库是 PUBLIC_DBS（quote/fundamental/factor/event/snapshot），
+        // 搬过去没有任何消费者，连 DataRootProbe.isInitialized 都不认它们 —— 等于把垃圾挪个地方。
+        for (String retired : List.of("store/market.db", "store/fundamentals.db")) {
+            if (Files.isRegularFile(privateRoot.resolve(retired))) {
+                LOG.warn("[layout] 发现旧库 {} —— 已被五库布局取代，本次不搬也不读（确认无用后可删除）",
+                    privateRoot.resolve(retired));
+            }
+        }
 
         // 2) 程序（jar）→ 程序根/versions/<ver>/
         moved += moveFileIfExists(privateRoot.resolve("bin/jujin-agent.jar"),

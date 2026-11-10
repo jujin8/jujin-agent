@@ -49,7 +49,18 @@ public final class PmProfile {
      * 同一批历史，今天算出一个胜率，明天又算出另一个，而两边的标签都叫"全量校准"。
      * 所以这里按端口上限要，宁可多读几千行小记录。
      */
-    public static final int STATS_ROWS = DecisionHistoryPort.MAX_ROWS;
+    /** 决策来源：真实诊断（带 LLM 自评置信度）。 */
+    public static final String SOURCE_DIAGNOSIS = "diagnosis";
+    /** 决策来源：回测重放（策略规则，没有自评置信度）。 */
+    public static final String SOURCE_BACKTEST = "backtest";
+    /** 合法来源集合（HTTP 参数校验与默认值都从这里取）。 */
+    public static final java.util.List<String> SOURCES =
+        java.util.List.of(SOURCE_DIAGNOSIS, SOURCE_BACKTEST);
+
+    /** 校准效果评估用的"高置信"阈值（0–1 口径）。 */
+    public static final double DEFAULT_THRESHOLD = 0.7;
+    /** 样本外评估的训练段占比。 */
+    public static final double DEFAULT_TRAIN_RATIO = 0.6;
 
     private final DecisionHistoryPort history;
 
@@ -67,7 +78,8 @@ public final class PmProfile {
      */
     public record Dossier(InvestStyleProfile profile, List<DecisionRecord> timeline,
                           Summary summary, ConfidenceCalibrator.Calibration calibration,
-                          List<DecisionRecord> stats) { }
+                          ConfidenceCalibrator.SelectionComparison effect,
+                          ConfidenceCalibrator.SelectionComparison outOfSample) { }
 
     /**
      * 判断史统计。
@@ -82,10 +94,6 @@ public final class PmProfile {
     public record Summary(int total, int backfilled, Map<String, Integer> byAction,
                           Double avgReturn, Double hitRate, String verdict) { }
 
-    /** 取某个风格的档案；{@code styleId} 不认识时退回默认风格。 */
-    public Dossier dossier(String accountId, String styleId, int limit) {
-        return dossier(accountId, styleId, "diagnosis", limit);
-    }
 
     /**
      * @param source 来源：{@code diagnosis}（默认，带 LLM 自评置信度）/ {@code backtest}
@@ -93,27 +101,18 @@ public final class PmProfile {
      */
     public Dossier dossier(String accountId, String styleId, String source, int limit) {
         var style = InvestStyleProfile.of(styleId);
-        var records = history.recentDecisions(accountId, style == null ? null : style.id(),
-            source, limit);
-        // 校准用的是**全部**回填历史（limit 只限制时间线展示条数）——
-        // 拿最近 20 条去拟合曲线会随翻页变化，那不是校准，是抖动
-        var all = history.recentDecisions(accountId, style == null ? null : style.id(),
-            source, STATS_ROWS);
-        // stats 就是 fit 用的那份全量：调用方（PM 接口）还要拿它算效果/样本外，
-        // 不这里带出去就得再查一遍 —— 那正是"每请求读两遍两万行"的来源。
-        return new Dossier(style, records, summarize(records), ConfidenceCalibrator.fit(all), all);
+        // **只读一次**：统计口径要整段历史，展示只是它的前 limit 条（store 按 as_of DESC 返回，
+        // 前段就是最新）。原来读两遍、summary 还用了展示窗口那份 —— 同一个响应里两个窗口，
+        // 而标签写着"全量"。
+        var all = history.recentDecisions(accountId, style.id(), source,
+            DecisionHistoryPort.MAX_ROWS);
+        var timeline = all.subList(0, Math.min(Math.max(limit, 1), all.size()));
+        var calibration = ConfidenceCalibrator.fit(all);
+        return new Dossier(style, List.copyOf(timeline), summarize(all), calibration,
+            ConfidenceCalibrator.effect(all, calibration, DEFAULT_THRESHOLD),
+            ConfidenceCalibrator.outOfSample(all, DEFAULT_THRESHOLD, DEFAULT_TRAIN_RATIO));
     }
 
-    /** 某风格的全部历史（校准与效果统计要用全量，不能只看当前页）。 */
-    public List<DecisionRecord> historyFor(String accountId, String styleId) {
-        return historyFor(accountId, styleId, "diagnosis");
-    }
-
-    public List<DecisionRecord> historyFor(String accountId, String styleId, String source) {
-        var style = InvestStyleProfile.of(styleId);
-        return history.recentDecisions(accountId, style == null ? null : style.id(),
-            source, STATS_ROWS);
-    }
 
     /** 统计（纯函数，便于单测 —— 口径都在这里，别散到各个展示端）。 */
     public static Summary summarize(List<DecisionRecord> records) {
@@ -127,8 +126,8 @@ public final class PmProfile {
         int directionalHits = 0;
 
         for (var d : records) {
-            byAction.merge(d.decision() == null ? "UNKNOWN" : d.decision().toUpperCase(), 1,
-                Integer::sum);
+            byAction.merge(d.decision() == null ? "UNKNOWN"
+                    : d.decision().toUpperCase(java.util.Locale.ROOT), 1, Integer::sum);
             if (!d.backfilled()) continue;
             backfilled++;
             sum += d.retAtHorizon();
@@ -142,18 +141,15 @@ public final class PmProfile {
         Double hitRate = directionalSamples < MIN_SAMPLES_FOR_HIT_RATE
             ? null : (double) directionalHits / directionalSamples;
 
-        return new Summary(records.size(), backfilled, Map.copyOf(byAction), avg, hitRate,
+        // 用不可变 LinkedHashMap 保序：Map.copyOf 会让前端的 BUY/SELL/HOLD 顺序随机变
+        return new Summary(records.size(), backfilled,
+            java.util.Collections.unmodifiableMap(new LinkedHashMap<>(byAction)), avg, hitRate,
             verdict(records.size(), backfilled, directionalSamples, directionalHits));
     }
 
-    /** 方向：+1 看涨、-1 看跌、0 无方向。 */
+    /** 方向：+1 看涨、-1 看跌、0 无方向 —— 单一实现在 {@code DecisionDirection}。 */
     private static int direction(String decision) {
-        if (decision == null) return 0;
-        return switch (decision.toUpperCase()) {
-            case "BUY", "ADD", "加仓", "买入" -> 1;
-            case "SELL", "REDUCE", "减仓", "卖出", "清仓" -> -1;
-            default -> 0;
-        };
+        return com.jujin.agent.data.port.DecisionDirection.of(decision);
     }
 
     /** 一句话人话总结 —— 比一串数字更能说明"这个 PM 靠不靠谱"。 */
@@ -180,85 +176,6 @@ public final class PmProfile {
      *
      * @param threshold 高置信阈值（默认 0.7）
      */
-    public record CalibrationEffect(double threshold, int rawSelected, Double rawHitRate,
-                                    int calibratedSelected, Double calibratedHitRate,
-                                    String verdict) { }
 
-    public static CalibrationEffect effect(List<DecisionRecord> records,
-                                           ConfidenceCalibrator.Calibration calibration,
-                                           double threshold) {
-        int rawN = 0, rawHits = 0, calN = 0, calHits = 0;
-        for (var d : records) {
-            if (!d.backfilled() || d.confidence() == null) continue;
-            if (ConfidenceCalibrator.direction(d.decision()) == 0) continue;
-            boolean hit = ConfidenceCalibrator.direction(d.decision()) > 0
-                ? d.retAtHorizon() > 0 : d.retAtHorizon() < 0;
-            if (d.confidence() >= threshold) {
-                rawN++;
-                if (hit) rawHits++;
-            }
-            if (calibration.calibrate(d.confidence()) >= threshold) {
-                calN++;
-                if (hit) calHits++;
-            }
-        }
-        // **一条都没选出时给 null，不给 0%**：0% 会被读成"选出来的全错了"，
-        // 而实际是"什么都没选" —— 这两种情况必须分清
-        Double rawRate = rawN == 0 ? null : (double) rawHits / rawN;
-        Double calRate = calN == 0 ? null : (double) calHits / calN;
-        String verdict;
-        if (rawN == 0 && calN == 0) {
-            verdict = "没有置信度 ≥ " + threshold + " 的已回填判断，谈不上筛选效果";
-        } else if (!calibration.applicable()) {
-            verdict = "样本不足，未做校准 —— 两组数字相同是预期的";
-        } else {
-            verdict = "按原始分筛出 " + rawN + " 条（" + rate(rawRate) + "），按校准分筛出 "
-                + calN + " 条（" + rate(calRate) + "）";
-        }
-        return new CalibrationEffect(threshold, rawN, rawRate, calN, calRate, verdict);
-    }
 
-    /**
-     * **样本外**评估：用较早的那部分拟合校准，再看它在较晚的那部分上是否还成立。
-     *
-     * <p>为什么必须有这个：把每个桶映射成它自己的命中率、再用这个分去筛同一批数据，
-     * 好结果是**算出来的**（几乎是恒等式）。样本内的数字再漂亮也不构成证据 ——
-     * 只有"用过去校准、在后来兑现"才算。这条如果不好看，就该老实承认校准还没到位。
-     *
-     * @param trainRatio 前多少比例（按日期升序）用作训练（默认 0.6）
-     */
-    public static CalibrationEffect outOfSample(List<DecisionRecord> records, double threshold,
-                                                double trainRatio) {
-        var sorted = new java.util.ArrayList<>(records == null ? List.<DecisionRecord>of() : records);
-        sorted.sort(java.util.Comparator.comparing(DecisionRecord::asOf,
-            java.util.Comparator.nullsLast(java.util.Comparator.naturalOrder())));
-        int split = (int) Math.round(sorted.size() * Math.max(0.1, Math.min(0.9, trainRatio)));
-        if (sorted.size() < 4 || split <= 0 || split >= sorted.size()) {
-            return new CalibrationEffect(threshold, 0, null, 0, null,
-                "样本太少，无法做样本外评估（需要至少 4 条，训练/验证各 2 条）");
-        }
-        var train = sorted.subList(0, split);
-        var test = sorted.subList(split, sorted.size());
-        var cal = ConfidenceCalibrator.fit(train);
-        var e = effect(test, cal, threshold);
-        String note = cal.applicable()
-            ? "样本外（用前 " + split + " 条校准、后 " + test.size() + " 条验证）：" + e.verdict()
-            : "训练段只有 " + split + " 条，不足以校准，样本外验证不成立";
-        return new CalibrationEffect(e.threshold(), e.rawSelected(), e.rawHitRate(),
-            e.calibratedSelected(), e.calibratedHitRate(), note);
-    }
-
-    private static String rate(Double v) {
-        return v == null ? "无样本" : "胜率 " + Math.round(v * 100) + "%";
-    }
-
-    /** 便于展示：把记录按月份分组（"履历"读起来要有时间感）。 */
-    public static Map<String, List<DecisionRecord>> byMonth(List<DecisionRecord> records) {
-        var out = new LinkedHashMap<String, List<DecisionRecord>>();
-        for (var d : records) {
-            String key = d.asOf() == null ? "未知" : d.asOf().toString().substring(0, 7);
-            out.computeIfAbsent(key, k -> new ArrayList<>()).add(d);
-        }
-        return out;
-    }
 }

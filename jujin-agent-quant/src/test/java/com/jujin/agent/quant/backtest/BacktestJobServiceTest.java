@@ -29,8 +29,7 @@ class BacktestJobServiceTest {
     }
 
     private static BacktestJobService.Request req(String strategy, String from, String to) {
-        return new BacktestJobService.Request(strategy, LocalDate.parse(from),
-            LocalDate.parse(to), 100_000d, null, null, null, Map.of());
+        return BacktestJobService.Request.basic(strategy, LocalDate.parse(from), LocalDate.parse(to), 100_000d);
     }
 
     // ── 默认值只有一份 ──────────────────────────────────────
@@ -51,7 +50,7 @@ class BacktestJobServiceTest {
     void explicitTimingOverridesDefaults() {
         var r = new BacktestJobService.Request("momentum",
             LocalDate.of(2024, 1, 2), LocalDate.of(2024, 3, 1), 200_000d,
-            80d, 65d, 50d, Map.of());
+            80d, 65d, 50d, Map.of(), null);
 
         assertEquals(80d, r.full());
         assertEquals(65d, r.half());
@@ -88,8 +87,7 @@ class BacktestJobServiceTest {
     void tooLongRangeIs400() {
         var from = LocalDate.of(2024, 1, 1);
         var tooFar = from.plusYears(BacktestJobService.MAX_YEARS + 1);
-        var r = new BacktestJobService.Request("momentum", from, tooFar, 100_000d,
-            null, null, null, Map.of());
+        var r = BacktestJobService.Request.basic("momentum", from, tooFar, 100_000d);
 
         assertEquals(400, statusOf(service().submit(r, null)));
     }
@@ -120,15 +118,13 @@ class BacktestJobServiceTest {
             null, null, null, Map.of(), 3);
 
         assertEquals(3, r.maxHoldings());
-        assertNull(new BacktestJobService.Request("momentum",
-            LocalDate.of(2024, 1, 2), LocalDate.of(2024, 3, 1), 100_000d,
-            null, null, null, Map.of()).maxHoldings(), "旧签名不带上限 = 用策略默认");
+        assertNull(BacktestJobService.Request.basic("momentum", LocalDate.of(2024, 1, 2), LocalDate.of(2024, 3, 1), 100_000d).maxHoldings(), "旧签名不带上限 = 用策略默认");
     }
 
     @Test
     void nonPositiveCapitalIs400() {
         var r = new BacktestJobService.Request("momentum",
-            LocalDate.of(2024, 1, 2), LocalDate.of(2024, 3, 1), 0d, null, null, null, Map.of());
+            LocalDate.of(2024, 1, 2), LocalDate.of(2024, 3, 1), 0d, null, null, null, Map.of(), null);
 
         assertEquals(400, statusOf(service().submit(r, null)));
     }

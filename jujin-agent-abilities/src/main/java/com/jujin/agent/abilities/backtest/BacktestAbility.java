@@ -6,7 +6,6 @@ import com.jujin.agent.quant.backtest.BacktestResult;
 import com.jujin.agent.quant.backtest.KlineMarketDataAccessFactory;
 import com.jujin.agent.quant.backtest.PortfolioManagerImpl;
 import com.jujin.agent.quant.backtest.ScoringSignalProviderFactory;
-import com.jujin.agent.quant.contract.StrategyParams;
 import com.jujin.agent.quant.backtest.TimingGate;
 import com.jujin.agent.quant.contract.StrategyPlugin;
 import com.jujin.agent.runtime.Ability;
@@ -204,8 +203,8 @@ public final class BacktestAbility implements Ability {
                 // 编排全部交给服务：校验 / 并发闸 / 择时阈值默认值 / 持久化都是同一份实现。
                 // 本能力只负责"把结构化结果翻成人话"和"把逐日进度推进会话事件流"。
                 var submitted = jobs.submit(
-                    new com.jujin.agent.quant.backtest.BacktestJobService.Request(
-                        plugin.id(), from, to, capital, null, null, null, Map.of()),
+                    com.jujin.agent.quant.backtest.BacktestJobService.Request
+                        .basic(plugin.id(), from, to, capital),
                     new com.jujin.agent.quant.backtest.BacktestJobService.Listener() {
                         @Override public void progress(String runId, java.time.LocalDate day,
                                                        int done, int total) {

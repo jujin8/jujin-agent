@@ -209,7 +209,7 @@ public final class MomentumStrategy implements TradingStrategy {
         // 去弱留强
         var mature = new ArrayList<Position>();
         for (var p : ctx.holdings()) {
-            if (tradingDays(p.entryDate(), ctx.date()) >= Math.max(tp.minHolding(), tp.confirmDays()))
+            if (tradingDays(p.entryDate(), ctx.date()) >= Math.max(tp.minHoldingDays(), tp.confirmDays()))
                 mature.add(p);
         }
         if (mature.size() > tp.holdCount() / 2) {
@@ -236,14 +236,14 @@ public final class MomentumStrategy implements TradingStrategy {
         //   2. 趋势衰减: 动量比入场时下降 >30 — 趋势结构破坏
         for (var p : ctx.holdings()) {
             if (intent.sells.stream().anyMatch(sc -> sc.position().code().equals(p.code()))) continue;
-            // 持仓到期: 理念"持股1-4周"硬约束 — maxHolding(20) 交易日强制了结,
+            // 持仓到期: 理念"持股1-4周"硬约束 — maxHoldingDays(20) 交易日强制了结,
             // 让"每周可换股"有兜底(趋势已死的长持仓不再占用槽位)
-            if (tp.maxHolding() > 0 && tradingDays(p.entryDate(), ctx.date()) >= tp.maxHolding()) {
+            if (tp.maxHoldingDays() > 0 && tradingDays(p.entryDate(), ctx.date()) >= tp.maxHoldingDays()) {
                 intent.sell(p, ExitReason.TIME_STOP,
                     "持仓到期 " + tradingDays(p.entryDate(), ctx.date()) + "天");
                 continue;
             }
-            if (tp.minHolding() > 0 && tradingDays(p.entryDate(), ctx.date()) < tp.minHolding()) continue;
+            if (tp.minHoldingDays() > 0 && tradingDays(p.entryDate(), ctx.date()) < tp.minHoldingDays()) continue;
             var s = scoreMap.get(p.code());
 
             if (s != null && s.momentumScore() < tp.signalFloor()) {
@@ -265,7 +265,7 @@ public final class MomentumStrategy implements TradingStrategy {
             var weak = ctx.holdings().stream()
                 .filter(p -> intent.sells.stream().noneMatch(sc -> sc.position().code().equals(p.code())))
                 .filter(p -> p.returnPct() < 0)                                // 只清亏损仓
-                .filter(p -> tradingDays(p.entryDate(), ctx.date()) >= tp.minHolding())
+                .filter(p -> tradingDays(p.entryDate(), ctx.date()) >= tp.minHoldingDays())
                 .sorted(Comparator.comparingInt(
                     (Position p) -> rankMap.getOrDefault(p.code(), Integer.MAX_VALUE)).reversed())
                 .limit(REVIEW_REPLACE_COUNT)

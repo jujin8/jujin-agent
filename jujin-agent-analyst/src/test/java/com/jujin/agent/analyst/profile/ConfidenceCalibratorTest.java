@@ -106,7 +106,7 @@ class ConfidenceCalibratorTest {
         for (int i = 0; i < 10; i++) records.add(d("BUY", 0.55, 0.02));
         var cal = ConfidenceCalibrator.fit(records);
 
-        var eff = PmProfile.effect(records, cal, 0.9);
+        var eff = ConfidenceCalibrator.effect(records, cal, 0.9);
         assertEquals(0, eff.rawSelected());
         assertNull(eff.rawHitRate(), "没选出东西就没有胜率可言");
         assertTrue(eff.verdict().contains("无样本") || eff.verdict().contains("没有"), eff.verdict());
@@ -120,7 +120,7 @@ class ConfidenceCalibratorTest {
         for (int i = 0; i < 10; i++) records.add(d("BUY", 0.65, 0.02));
         var cal = ConfidenceCalibrator.fit(records);
 
-        var eff = PmProfile.effect(records, cal, 0.7);
+        var eff = ConfidenceCalibrator.effect(records, cal, 0.7);
         assertEquals(10, eff.rawSelected(), "按原始分：只有 0.9 那档过线");
         assertEquals(0.2, eff.rawHitRate(), 1e-9, "而这档的胜率只有 20%");
         assertNotNull(eff.calibratedHitRate(), eff.verdict());

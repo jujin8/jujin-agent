@@ -138,15 +138,15 @@ public final class H2ToSqliteMigrator {
         var skipped = new ArrayList<String>();
 
         for (String dbName : List.of("fundamentals", "market")) {
-            Path srcFile = homeDir.resolve(StoragePaths.STORE_FUNDAMENTALS + ".mv.db");
-            if (dbName.equals("market")) srcFile = homeDir.resolve(StoragePaths.STORE_MARKET + ".mv.db");
+            Path srcFile = homeDir.resolve("store/fundamentals" + ".mv.db");
+            if (dbName.equals("market")) srcFile = homeDir.resolve("store/market" + ".mv.db");
             if (!Files.exists(srcFile)) {
                 skipped.add(dbName + "（无旧库：" + srcFile.getFileName() + "）");
                 continue;
             }
             Path dstFile = dbName.equals("market")
-                ? homeDir.resolve(StoragePaths.STORE_MARKET + ".db")
-                : homeDir.resolve(StoragePaths.STORE_FUNDAMENTALS + ".db");
+                ? homeDir.resolve("store/market" + ".db")
+                : homeDir.resolve("store/fundamentals" + ".db");
 
             try (Connection src = openH2ReadOnly(srcFile)) {
                 Database dst = null;

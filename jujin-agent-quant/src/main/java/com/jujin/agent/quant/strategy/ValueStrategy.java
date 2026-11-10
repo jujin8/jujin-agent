@@ -71,7 +71,7 @@ public final class ValueStrategy implements TradingStrategy {
                     String.format("止盈 +%.0f%%", p.returnPct() * 100));
                 continue;
             }
-            if (tp.maxHolding() > 0 && tradingDays(p.entryDate(), ctx.date()) >= tp.maxHolding()) {
+            if (tp.maxHoldingDays() > 0 && tradingDays(p.entryDate(), ctx.date()) >= tp.maxHoldingDays()) {
                 intent.sell(p, ExitReason.TIME_STOP,
                     "价值持仓到期 " + tradingDays(p.entryDate(), ctx.date()) + "天");
                 continue;

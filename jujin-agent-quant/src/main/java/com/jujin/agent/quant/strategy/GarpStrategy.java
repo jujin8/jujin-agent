@@ -23,8 +23,8 @@ import com.jujin.agent.quant.contract.TradingStrategy;
  *
  * <pre>
  * 持仓: TimingPolicy.targetCount (NEUTRAL: 保底仓1只, 永不空仓)
- * 周期: minHolding - maxHolding 天
- * 出场: 止盈 takeProfit / 持仓 &gt; maxHolding 时间止损 / garpScore &lt; scoreFloor
+ * 周期: minHoldingDays - maxHoldingDays 天
+ * 出场: 止盈 takeProfit / 持仓 &gt; maxHoldingDays 时间止损 / garpScore &lt; scoreFloor
  * 换股: 每 reviewInterval 天审视, 评分差 > replaceDelta 才换
  * 因子: garpScore >= entryGate
  * </pre>
@@ -86,7 +86,7 @@ public final class GarpStrategy implements TradingStrategy {
                     String.format("止盈 +%.0f%%", pos.returnPct() * 100));
                 continue;
             }
-            if (tradeDays >= tp.maxHolding()) {
+            if (tradeDays >= tp.maxHoldingDays()) {
                 intent.sell(pos, ExitReason.TIME_STOP,
                     "GARP持仓到期 " + tradeDays + "天");
                 continue;
@@ -102,7 +102,7 @@ public final class GarpStrategy implements TradingStrategy {
                     "路线图出货期 阶段" + Math.round(score.get().roadmapStage()));
                 continue;
             }
-            if (tradeDays >= tp.minHolding() && tradeDays % tp.reviewInterval() == 0) {
+            if (tradeDays >= tp.minHoldingDays() && tradeDays % tp.reviewInterval() == 0) {
                 var better = findReplacement(pos, todayRanked, heldCodes, scoreMap);
                 if (better.isPresent()) {
                     intent.sell(pos, ExitReason.RANK_DECLINE,

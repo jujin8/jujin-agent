@@ -125,7 +125,7 @@ public final class DataRootProbe {
      *
      * @param env      键值读取（生产传 {@code EnvCascade::resolve}，测试传 {@code Map::get}）
      * @param userHome 用户主目录（生产传 {@code System.getProperty("user.home")}）
-     * @param programRoot 程序根（生产传 {@link StoragePaths#program()}，本类不重复解析它）
+     * @param programRoot 程序根（生产传 {@link StoragePaths#app()}，本类不重复解析它）
      */
     public static Finding resolve(Function<String, String> env, Path userHome, Path appRoot) {
         var problems = new ArrayList<Problem>();
@@ -182,10 +182,11 @@ public final class DataRootProbe {
     private static Resolved<StorageLayout.HomeSource> resolveHome(
             Function<String, String> env, Path userHome, List<Problem> problems) {
         String v = expand(env.apply(ENV_HOME), userHome);
-        if (v != null) return new Resolved<>(Path.of(v).toAbsolutePath().normalize(),
-            StorageLayout.HomeSource.ENV);
+        if (v != null) {
+            return new Resolved<>(RootResolution.home(env, userHome), StorageLayout.HomeSource.ENV);
+        }
 
-        Path home = userHome.resolve(HOME_NAME);
+        Path home = RootResolution.home(env, userHome);
         Path retired = userHome.resolve(RETIRED_HOME_NAME);
         // 只有一个名字。唯一例外是"有人真的按旧文档改过名" —— 那时**拦住**，
         // 而不是在旁边新建一个空私有根，让他的账户库从此看不见。
@@ -222,7 +223,7 @@ public final class DataRootProbe {
 
         String v = expand(env.apply(ENV_DATA), userHome);
         if (v != null) {
-            Path p = Path.of(v).toAbsolutePath().normalize();
+            Path p = RootResolution.data(env, userHome, app);   // 同一份展开规则（~ 等）
             if (!Files.exists(p)) {
                 problems.add(new Problem(Problem.Kind.DATA_ROOT_MISSING,
                     ENV_DATA + " 指向 " + p + "，该目录尚不存在 —— 首次启动会初始化"));
@@ -283,10 +284,6 @@ public final class DataRootProbe {
 
     /** 展开 {@code ~} 前缀 —— {@code Path.of("~/x")} 会得到一个名叫 {@code ~} 的目录。 */
     static String expand(String raw, Path userHome) {
-        if (raw == null || raw.isBlank()) return null;
-        String v = raw.strip();
-        if (v.equals("~")) return userHome.toString();
-        if (v.startsWith("~/")) return userHome.resolve(v.substring(2)).toString();
-        return v;
+        return RootResolution.expand(raw, userHome);   // 规则唯一一份
     }
 }

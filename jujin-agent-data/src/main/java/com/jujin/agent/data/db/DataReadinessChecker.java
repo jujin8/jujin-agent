@@ -46,17 +46,17 @@ public final class DataReadinessChecker {
     private final NewsCache newsCache;
     private final FundFlowCache fundFlowCache;
     private final SectorCache sectorCache;
-    private final Path homeDir;
+    private final Path dataDir;   // 公开数据根（注入的是 dataDir，别叫 home）
 
     @Inject
-    public DataReadinessChecker(@Inject("dataDir") Path homeDir,
+    public DataReadinessChecker(@Inject("dataDir") Path dataDir,
                                 StockInfoIndex stockInfoIndex,
                                 KlineStore klineStore,
                                 FinDataStore finDataStore,
                                 NewsCache newsCache,
                                 FundFlowCache fundFlowCache,
                                 SectorCache sectorCache) {
-        this.homeDir = homeDir;
+        this.dataDir = dataDir;
         this.stockInfoIndex = stockInfoIndex;
         this.klineStore = klineStore;
         this.finDataStore = finDataStore;
@@ -164,7 +164,7 @@ public final class DataReadinessChecker {
             // 及 sector JSONL 是否有数据来间接评估。
             // 由于 stock_info.jsonl 已有 5534 条且有 conceptTags 字段，
             // 此处假设概念标签全覆盖。
-            Path infoFile = homeDir.resolve(StoragePaths.MARKET_STOCK_INFO);
+            Path infoFile = dataDir.resolve(StoragePaths.MARKET_STOCK_INFO);
             if (Files.exists(infoFile)) {
                 summary.sectorHeatReady = allCodes.size(); // 全部覆盖
             }
@@ -172,7 +172,7 @@ public final class DataReadinessChecker {
 
         // 板块快照检查
         summary.sectorSnapshots = new HashMap<>();
-        var sectorDir = homeDir.resolve(StoragePaths.MARKET_SECTORS);
+        var sectorDir = dataDir.resolve(StoragePaths.MARKET_SECTORS);
         if (Files.exists(sectorDir)) {
             try {
                 var files = sectorDir.toFile().listFiles((d, n) -> n.endsWith(".jsonl"));

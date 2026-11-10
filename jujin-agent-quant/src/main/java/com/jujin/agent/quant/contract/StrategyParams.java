@@ -68,7 +68,7 @@ public record StrategyParams(
                 .maVeto(true)              // 均线空头否决: 结构性熊市识别(2023-05 起空头比 regime 提前3月)
                 .signalFloor(30).rankFloor(500)
                 .entryGate(44).kellyFilter(0.05).sectorBoost(-3, 5)
-                .minHolding(5)
+                .minHoldingDays(5)
                 // chaseFilter 实验(2026-08): 近5日涨>25%拦截 → 误杀强势主升浪
                 // (博迁新材 41天+47%被拦 损失123.8k), 熊市止损仅少90k → 净负, 已回退关闭
                 .weakCutCount(1)
@@ -89,7 +89,7 @@ public record StrategyParams(
                 .confirmDays(20)
                 .takeProfit(0.50)
                 .scoreFloor(40)
-                .addScoreMin(65).maxHolding(360)
+                .addScoreMin(65).maxHoldingDays(360)
                 .entryGateValue(50, 40)
                 .tieredProfit(0.50,0.30, 1.00,0.50).trailingStop(0.30,0.15).hardStop(false)
                 .build(),
@@ -107,7 +107,7 @@ public record StrategyParams(
                 .holdCount(10).singleMaxPct(15).cashBufferPct(5)
                 .confirmDays(15)
                 .takeProfit(0.30)
-                .minHolding(45).maxHolding(120) // 120天: 150→120 缩短死拿(金岭-31%/绿田-24% 150天死拿); 90天2024起崩(E4 +0.5% vs +24.2%)
+                .minHoldingDays(45).maxHoldingDays(120) // 120天: 150→120 缩短死拿(金岭-31%/绿田-24% 150天死拿); 90天2024起崩(E4 +0.5% vs +24.2%)
                 .scoreFloor(25).reviewInterval(45).replaceDelta(100) // E1: 禁换股(月度升级割肉是主要亏损源); scoreFloor35 误杀(E2 2024起 -21pp)
                 .entryGate(35)
                 .tieredProfit(0.30,0.20, 0.60,0.40).trailingStop(0.25,0.12).hardStop(false)
@@ -122,7 +122,7 @@ public record StrategyParams(
      * <p>2026-10 改进（回测 2025-01~2026-09 基线 -3.21% → +21.56%）：
      * <ul>
      *   <li>scoreFloor 35→40：提高 AIGU 反转信号门槛</li>
-     *   <li>maxHolding 200→150：缩短持仓周期</li>
+     *   <li>maxHoldingDays 200→150：缩短持仓周期</li>
      *   <li>新增量价确认退出（跌幅≥7% 且 量≥2.5倍均量 且 浮盈<5%）</li>
      * </ul>
      *
@@ -132,7 +132,7 @@ public record StrategyParams(
      * 艾古策略的止损由信号驱动（空头逆击/路线图/AIGU反转/量价确认），
      * 价格硬止损与"跟着路线图走"哲学冲突。
      *
-     * <p><strong>第五轮实验结论</strong>：scoreFloor 40→45 + maxHolding 150→120 +
+     * <p><strong>第五轮实验结论</strong>：scoreFloor 40→45 + maxHoldingDays 150→120 +
      * 量价确认 7%/2.5→5%/2.0 导致收益从 +21.56% 暴跌至 -25.1%。
      * 说明第四轮参数已是局部最优，进一步激进调整会破坏策略平衡。
      */
@@ -145,7 +145,7 @@ public record StrategyParams(
                 .holdCount(4).singleMaxPct(20).cashBufferPct(5)
                 .confirmDays(10)
                 .stopLoss(0.25).takeProfit(0.20)
-                .minHolding(0).maxHolding(150)
+                .minHoldingDays(0).maxHoldingDays(150)
                 .scoreFloor(40)
                 // 2026-10: 艾古改为"形态标准"驱动（AiguStrategy.AIGU_GATE=50 常量），
                 // 此参数仅作文档性参考，实际门槛由形态谓词五条件合取决定
@@ -226,7 +226,7 @@ public record StrategyParams(
         int     entryValueMin, int entryFundMin,  // 价值双门控
         double  entryGate,            // 通用入场门控(动量/garp/aigu 单分阈值)
         // —— GARP 时间止损/换股 ——
-        int     minHolding, int maxHolding, int reviewInterval, double replaceDelta,
+        int     minHoldingDays, int maxHoldingDays, int reviewInterval, double replaceDelta,
         // —— 动能止盈(通用) ——
         double  tier1Gain, double tier1Pct,   // 阶梯1: 获利≥tier1Gain 时卖 tier1Pct 仓位
         double  tier2Gain, double tier2Pct,   // 阶梯2: 获利≥tier2Gain 时卖 tier2Pct 仓位
@@ -276,7 +276,7 @@ public record StrategyParams(
                 .addScoreMin(addScoreMin)
                 .entryGateValue(entryValueMin, entryFundMin)
                 .entryGate(entryGate)
-                .minHolding(minHolding).maxHolding(maxHolding)
+                .minHoldingDays(minHoldingDays).maxHoldingDays(maxHoldingDays)
                 .reviewInterval(reviewInterval).replaceDelta(replaceDelta)
                 .tieredProfit(tier1Gain, tier1Pct, tier2Gain, tier2Pct)
                 .trailingStop(trailTrigger, trailDrawdown)
@@ -304,7 +304,7 @@ public record StrategyParams(
             double signalFloor = 30; int rankFloor = 200; double scoreFloor = 40;
             double addScoreMin = 65;
             int entryValueMin = 0; int entryFundMin = 0; double entryGate = 50;
-            int minHolding = 0; int maxHolding = 0; int reviewInterval = 30; double replaceDelta = 15;
+            int minHoldingDays = 0; int maxHoldingDays = 0; int reviewInterval = 30; double replaceDelta = 15;
             double kellyFilter = 0.05; double sectorBoostMin = -3; double sectorBoostMax = 5;
             int weakCutCount = 0;
             double chopGateBoost = 0; // 横盘门槛加成默认 0（momentum 配置生效）
@@ -336,8 +336,8 @@ public record StrategyParams(
             public Builder entryFundMin(int v){entryFundMin=v;return this;}
             public Builder entryGateValue(int v, int f){entryValueMin=v;entryFundMin=f;return this;}
             public Builder entryGate(double v){entryGate=v;return this;}
-            public Builder minHolding(int v){minHolding=v;return this;}
-            public Builder maxHolding(int v){maxHolding=v;return this;}
+            public Builder minHoldingDays(int v){minHoldingDays=v;return this;}
+            public Builder maxHoldingDays(int v){maxHoldingDays=v;return this;}
             public Builder reviewInterval(int v){reviewInterval=v;return this;}
             public Builder replaceDelta(double v){replaceDelta=v;return this;}
             public Builder kellyFilter(double v){kellyFilter=v;return this;}
@@ -360,7 +360,7 @@ public record StrategyParams(
                 return new TradeParams(strategyId, holdCount, singleMaxPct, cashBufferPct,
                     confirmDays, stopLoss, takeProfit, signalFloor, rankFloor, scoreFloor,
                     addScoreMin, entryValueMin, entryFundMin, entryGate,
-                    minHolding, maxHolding, reviewInterval, replaceDelta,
+                    minHoldingDays, maxHoldingDays, reviewInterval, replaceDelta,
                     tier1Gain, tier1Pct, tier2Gain, tier2Pct,
                     trailTrigger, trailDrawdown, enableHardStop,
                     kellyFilter, sectorBoostMin, sectorBoostMax, weakCutCount, chopGateBoost,

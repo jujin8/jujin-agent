@@ -24,10 +24,17 @@ final class StorageWiring {
     void bind(Binder b) {
         var homeDir = StoragePaths.home();
         var legacyDir = Path.of(System.getProperty("user.home"), ".freeway-agent");
-        // 首次启动时：若新目录不存在但旧目录有数据，symlink 保证旧数据可见
+        // 首次启动时：新目录不存在但旧目录有数据 → 建符号链接让旧数据可见。
+        // **失败就抛**：原实现会静默把注入的 homeDir 换成旧目录，而 StoragePaths.home() 的
+        // 二十多处直接调用仍指向新目录 —— 同一次启动里两个私有根并存，比启动失败难查得多。
         if (Files.notExists(homeDir) && Files.isDirectory(legacyDir)) {
-            try { Files.createSymbolicLink(homeDir, legacyDir); }
-            catch (Exception e) { homeDir = legacyDir; }
+            try {
+                Files.createSymbolicLink(homeDir, legacyDir);
+            } catch (Exception e) {
+                throw new IllegalStateException("发现旧私有根 " + legacyDir
+                    + "，但创建链接 " + homeDir + " 失败（" + e.getMessage()
+                    + "）。请手动 mv " + legacyDir + " " + homeDir + " 后重试", e);
+            }
         }
 
         // DbModule 由 SPI 自动加载 (META-INF/services/...ModuleEx)
@@ -35,8 +42,8 @@ final class StorageWiring {
 
         // freeway 1.5.0 移除了 Binding.to(T instance)；预构建实例改用 provider 绑定
         // （默认 SINGLETON，只创建一次，与原语义等价）。
-        final var boundAppDir = homeDir;
-        b.bind(Path.class).id("homeDir").to(c -> boundAppDir);
+        final var boundHomeDir = homeDir;
+        b.bind(Path.class).id("homeDir").to(c -> boundHomeDir);
         // **公开数据根**：行情/新闻/板块/两融/估值等 store 用它。
         b.bind(Path.class).id("dataDir").to(c -> StoragePaths.data());
         b.bind(FinDataStore.class).to(FinDataStore.class);

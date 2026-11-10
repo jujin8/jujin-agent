@@ -42,6 +42,35 @@ class StrategyParamsHoldingCapTest {
         }
     }
 
+    /**
+     * **每个字段都设成非默认值**再 cap：漏拷字段、"Builder 默认值恰好等于该预设取值"
+     * 这类漏网全都会现形。对新增字段天然敏感，不用维护预设列表。
+     */
+    @Test
+    void everyFieldSetToNonDefaultSurvivesTheCap() throws Exception {
+        var all = TradeParams.builder("test")
+            .holdCount(9).singleMaxPct(11).cashBufferPct(12).confirmDays(13)
+            .stopLoss(0.14).takeProfit(0.15).signalFloor(0.16).rankFloor(17).scoreFloor(0.18)
+            .addScoreMin(0.19).entryGateValue(20, 21).entryGate(0.22)
+            .minHoldingDays(23).maxHoldingDays(24).reviewInterval(25).replaceDelta(0.26)
+            .tieredProfit(0.27, 0.28, 0.29, 0.30)
+            .trailingStop(0.31, 0.32).hardStop(true)
+            .kellyFilter(0.33).sectorBoost(-0.34, 0.35).weakCutCount(36)
+            .chopGateBoost(0.37).bearGateBoost(0.38).bearStopLoss(0.39)
+            .overheatGate(0.40, 0.41).weakGate(0.42, 0.43)
+            .weakClear(0.44).weakClearWidth(0.45)
+            .maVeto(true).chaseFilter(0.46)
+            .build();
+        var capped = all.withHoldingCap(2);
+
+        for (var c : TradeParams.class.getRecordComponents()) {
+            if (c.getName().equals("holdCount")) continue;
+            assertEquals(c.getAccessor().invoke(all), c.getAccessor().invoke(capped),
+                "字段 " + c.getName() + " 在 withHoldingCap 里漏拷或写错");
+        }
+        assertEquals(2, capped.holdCount());
+    }
+
     /** cap ≤ 0 表示"不覆盖"，必须原样返回（而不是把 holdCount 压成 0 = 永不建仓）。 */
     @Test
     void nonPositiveCapLeavesParamsUntouched() {

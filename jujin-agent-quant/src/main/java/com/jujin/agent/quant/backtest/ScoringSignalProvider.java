@@ -60,7 +60,7 @@ public class ScoringSignalProvider implements SignalProvider {
     }
 
     private final StrategyPlugin plugin;
-    private volatile TradingStrategy strategy;
+    private final TradingStrategy strategy;
     private final StockInfoIndex stockInfoIndex;
     private final KlineReadPort klineStore;
     private final FundamentalPort finDataStore;
@@ -198,7 +198,7 @@ public class ScoringSignalProvider implements SignalProvider {
      * 组合构建每次调用又自己取一遍 defaults —— 于是"回测传了 topN"这种覆盖
      * 即使接进策略，也会在组合层被默认值盖回去。收敛成一个字段才说得清。
      */
-    private StrategyParams.TradeParams tradeParams;
+    private final StrategyParams.TradeParams tradeParams;
 
     public ScoringSignalProvider(StrategyPlugin plugin, StockInfoIndex stockInfoIndex,
                                   KlineReadPort klineStore,
@@ -207,9 +207,28 @@ public class ScoringSignalProvider implements SignalProvider {
                                   FactorStorePort precomputedStore,
                                   MarketSnapshotPort marketStore,
                                   FactorEngine factorEngine) {
+        this(plugin, stockInfoIndex, klineStore, finDataStore, sectorHeatService,
+            precomputedStore, marketStore, factorEngine,
+            StrategyParams.defaultsFor(plugin.id()).trade());
+    }
+
+    /**
+     * @param trade 本轮生效的交易参数 —— **由调用方（回测编排）装配一次**，策略实例与
+     *              组合构建共用这一份，provider 自己不再算默认值（那会变成第二个装配点）
+     */
+    public ScoringSignalProvider(StrategyPlugin plugin, StockInfoIndex stockInfoIndex,
+                                  KlineReadPort klineStore,
+                                  FundamentalPort finDataStore,
+                                  SectorHeatService sectorHeatService,
+                                  FactorStorePort precomputedStore,
+                                  MarketSnapshotPort marketStore,
+                                  FactorEngine factorEngine,
+                                  StrategyParams.TradeParams trade) {
         this.plugin = plugin;
-        this.tradeParams = StrategyParams.defaultsFor(plugin.id()).trade();
-        this.strategy = plugin.createStrategy();
+        this.tradeParams = trade != null ? trade : StrategyParams.defaultsFor(plugin.id()).trade();
+        // 策略实例与组合构建用**同一份**参数：否则覆盖只对一半生效（历史缺陷）
+        this.strategy = plugin.createStrategy(this.tradeParams,
+            StrategyParams.defaultsFor(plugin.id()).timing());
         this.stockInfoIndex = stockInfoIndex;
         this.klineStore = klineStore;
         this.finDataStore = finDataStore;
@@ -244,24 +263,6 @@ public class ScoringSignalProvider implements SignalProvider {
         return this;
     }
 
-    /**
-     * 覆盖本轮交易参数（回测按次传 {@code topN} 等）。
-     *
-     * <p>会**重建策略实例**：策略在构造时就把参数烘进去了（动量策略用
-     * {@code holdCount/2} 判断"砍掉一半浮盈仓"），只换组合层那份会造成两层不一致。
-     */
-    public ScoringSignalProvider withTradeParams(StrategyParams.TradeParams trade) {
-        if (trade == null) return this;
-        // 工厂每次回测都会调一次；参数与默认值相同就没必要再建一个策略实例
-        if (trade.equals(this.tradeParams)) return this;
-        // 先构造后发布：两个字段分开赋值，中途被读到就会拿到"新参数 + 旧策略"。
-        // （目前唯一调用点在交给引擎线程之前，但没有理由留这个缝。）
-        var rebuilt = plugin.createStrategy(trade,
-            StrategyParams.defaultsFor(plugin.id()).timing());
-        this.strategy = rebuilt;
-        this.tradeParams = trade;
-        return this;
-    }
 
     /** 本轮生效的交易参数（测试/诊断用）。 */
     public StrategyParams.TradeParams tradeParams() { return tradeParams; }

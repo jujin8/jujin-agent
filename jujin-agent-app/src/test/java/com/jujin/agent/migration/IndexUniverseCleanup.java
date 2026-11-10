@@ -38,7 +38,7 @@ public final class IndexUniverseCleanup {
     public static void cleanup(Path homeDir) throws Exception {
         // 三库→两库合并后预计算表并入 store/fundamentals（修复：旧路径操作过期数据）
         String precomputedUrl = System.getProperty("cleanup.precomputedUrl",
-            "jdbc:h2:file:" + homeDir.resolve(com.jujin.agent.data.StoragePaths.STORE_FUNDAMENTALS)
+            "jdbc:h2:file:" + homeDir.resolve("store/fundamentals")
                 + ";AUTO_SERVER=TRUE;DB_CLOSE_DELAY=-1;MODE=MySQL;TRACE_LEVEL_FILE=0");
 
         // ── 1. H2 删除指数行 ──

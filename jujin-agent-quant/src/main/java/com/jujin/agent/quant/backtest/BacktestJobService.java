@@ -74,12 +74,15 @@ public final class BacktestJobService {
                           Double timingFull, Double timingHalf, Double timingCaution,
                           Map<String, Double> formOverrides, Integer maxHoldings) {
 
-        /** 兼容旧签名（不带持仓上限）—— 不关心这件事的调用方继续用。 */
-        public Request(String strategyId, LocalDate from, LocalDate to, double capital,
-                       Double timingFull, Double timingHalf, Double timingCaution,
-                       Map<String, Double> formOverrides) {
-            this(strategyId, from, to, capital, timingFull, timingHalf, timingCaution,
-                formOverrides, null);
+        /**
+         * 基本盘请求：只给策略与区间，其余全用服务默认。
+         *
+         * <p>用它替代原来的 8 参兼容构造器 —— `null, null, null, Map.of()` 这种靠数位置的
+         * 调用没人看得懂，而且加一个组件就全走样。
+         */
+        public static Request basic(String strategyId, LocalDate from, LocalDate to,
+                                    double capital) {
+            return new Request(strategyId, from, to, capital, null, null, null, Map.of(), null);
         }
 
         double full() { return timingFull == null ? DEFAULT_TIMING_FULL : timingFull; }
@@ -137,6 +140,8 @@ public final class BacktestJobService {
     private final KlineMarketDataAccessFactory market;
     private final BacktestSerializer serializer;
     private final Semaphore slots;
+    /** 实际生效的并发上限（测试可用 0 构造）—— 拒绝文案读它，别读常量。 */
+    private final int maxConcurrent;
     private final Map<String, Run> runs = new ConcurrentHashMap<>();
     private final AtomicInteger seq = new AtomicInteger();
 
@@ -167,6 +172,7 @@ public final class BacktestJobService {
         this.market = market;
         this.serializer = serializer;
         this.slots = new Semaphore(Math.max(0, maxConcurrent));
+        this.maxConcurrent = Math.max(0, maxConcurrent);
     }
 
     /** 已注册的策略 id（两个入口都用它报"可选值"）。 */
@@ -208,7 +214,7 @@ public final class BacktestJobService {
             return new Rejected(503, "回测引擎未就绪（部署问题）：BacktestEngine / 信号工厂未注入");
         }
         if (!slots.tryAcquire()) {
-            return new Rejected(429, "回测并发已达上限（" + MAX_CONCURRENT + " 个），请稍后再试");
+            return new Rejected(429, "回测并发已达上限（" + maxConcurrent + " 个），请稍后再试");
         }
 
         String runId = "bt" + Long.toString(System.currentTimeMillis(), 36)
@@ -228,7 +234,8 @@ public final class BacktestJobService {
             req.overrides());
         // 本轮**唯一**一份交易参数：策略实例、组合构建、仓位上限都从它取。
         // 以前组合层另取一份 defaults，覆盖只对其中一半生效 —— 那种"改了没反应"最难查。
-        var trade = StrategyParams.defaultsFor(plugin.id()).trade();
+        var params = StrategyParams.defaultsFor(plugin.id());
+        var trade = params.trade();
         if (req.maxHoldings() != null) trade = trade.withHoldingCap(req.maxHoldings());
         if (req.maxHoldings() != null) {
             // 说清"传了到底生没生效"：真正持有几只 = min(holdCount, 择时 targetCount≤5)，
@@ -240,9 +247,11 @@ public final class BacktestJobService {
         var provider = TimingGate.exemptStrategy(plugin.id())
             ? base
             : base.withTimingGate(new TimingGate(req.full(), req.half(), req.caution()));
+        // 逆向逻辑（现金缓冲按回撤加仓）由**择时模式**表达，别再按策略 id 认字符串：
+        // 新增同族策略时，字符串判断一定会漏。
         var portfolio = new PortfolioManagerImpl(req.capital(),
             trade.singleMaxPct() / 100.0, trade.cashBufferPct() / 100.0,
-            "value".equals(plugin.id()));
+            params.timing().mode() == StrategyParams.TimingMode.CONTRARIAN);
 
         Thread.ofVirtual().name("backtest-" + runId).start(() ->
             // **作业作用域开在 worker 线程里**（ScopedValue 不跨线程，开在提交方等于没开）。

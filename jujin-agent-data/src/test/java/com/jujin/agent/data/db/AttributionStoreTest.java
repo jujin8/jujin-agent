@@ -105,6 +105,28 @@ class AttributionStoreTest {
     }
 
     /**
+     * **置信度口径归一**：库里两种都存过（诊断 0–100、回测曾写 0–1），
+     * 端口只认 0–1。不归一的表现是"校准桶永远为空但 applicable=true"——
+     * 看着像"这段历史没有偏差"，实际是单位错了。
+     */
+    @Test
+    void confidenceIsNormalisedToOneScale(@TempDir Path dir) throws Exception {
+        var store = new AttributionStore(accounts(dir));
+        store.recordDecision(ACC, "diag-80", new Decision(
+            D, "CN", "600519", "value", "value", "BUY", 30, 80.0));
+        store.recordDecision(ACC, "bt-075", new Decision(
+            D, "CN", "000858", "value", "value", "BUY", 30, 0.75));
+
+        var byId = new java.util.HashMap<String, Double>();
+        for (var r : store.recentDecisions(ACC, "value", null,
+                com.jujin.agent.data.port.DecisionHistoryPort.MAX_ROWS)) {
+            byId.put(r.ticker(), r.confidence());
+        }
+        assertEquals(0.80, byId.get("600519"), 1e-9, "0–100 口径要除以 100");
+        assertEquals(0.75, byId.get("000858"), 1e-9, "已是 0–1 的保持不动");
+    }
+
+    /**
      * 读取上限是**统计口径**（{@code MAX_ROWS}），不是一页展示。
      *
      * <p>旧实现写死 500：一次全市场跨年回测就有几千条决策，校准曲线于是静默地

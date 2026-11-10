@@ -79,6 +79,86 @@ public final class ConfidenceCalibrator {
         }
     }
 
+    /**
+     * **校准效果**与**样本外验证** —— 两个纯函数，产出给 PM 接口直接展示。
+     *
+     * <p>为什么放在这里而不是 {@code PmProfile}：它们只依赖"记录 + 校准表"，
+     * 与"去哪读账本"无关；放在一起才能就近复用同一个 {@code hit}/{@code direction}，
+     * 不至于出现两份"方向命中"的判断（那正是本类上一版的真实缺陷）。
+     */
+
+    public record SelectionComparison(double threshold, int rawSelected, Double rawHitRate,
+                                    int calibratedSelected, Double calibratedHitRate,
+                                    String verdict) { }
+
+    public static SelectionComparison effect(List<DecisionRecord> records,
+                                           Calibration calibration,
+                                           double threshold) {
+        int rawN = 0, rawHits = 0, calN = 0, calHits = 0;
+        for (var d : records) {
+            if (!d.backfilled() || d.confidence() == null) continue;
+            if (direction(d.decision()) == 0) continue;
+            boolean hit = direction(d.decision()) > 0
+                ? d.retAtHorizon() > 0 : d.retAtHorizon() < 0;
+            if (d.confidence() >= threshold) {
+                rawN++;
+                if (hit) rawHits++;
+            }
+            if (calibration.calibrate(d.confidence()) >= threshold) {
+                calN++;
+                if (hit) calHits++;
+            }
+        }
+        // **一条都没选出时给 null，不给 0%**：0% 会被读成"选出来的全错了"，
+        // 而实际是"什么都没选" —— 这两种情况必须分清
+        Double rawRate = rawN == 0 ? null : (double) rawHits / rawN;
+        Double calRate = calN == 0 ? null : (double) calHits / calN;
+        String verdict;
+        if (rawN == 0 && calN == 0) {
+            verdict = "没有置信度 ≥ " + threshold + " 的已回填判断，谈不上筛选效果";
+        } else if (!calibration.applicable()) {
+            verdict = "样本不足，未做校准 —— 两组数字相同是预期的";
+        } else {
+            verdict = "按原始分筛出 " + rawN + " 条（" + rate(rawRate) + "），按校准分筛出 "
+                + calN + " 条（" + rate(calRate) + "）";
+        }
+        return new SelectionComparison(threshold, rawN, rawRate, calN, calRate, verdict);
+    }
+
+    /**
+     * **样本外**评估：用较早的那部分拟合校准，再看它在较晚的那部分上是否还成立。
+     *
+     * <p>为什么必须有这个：把每个桶映射成它自己的命中率、再用这个分去筛同一批数据，
+     * 好结果是**算出来的**（几乎是恒等式）。样本内的数字再漂亮也不构成证据 ——
+     * 只有"用过去校准、在后来兑现"才算。这条如果不好看，就该老实承认校准还没到位。
+     *
+     * @param trainRatio 前多少比例（按日期升序）用作训练（默认 0.6）
+     */
+    public static SelectionComparison outOfSample(List<DecisionRecord> records, double threshold,
+                                                double trainRatio) {
+        var sorted = new java.util.ArrayList<>(records == null ? List.<DecisionRecord>of() : records);
+        sorted.sort(java.util.Comparator.comparing(DecisionRecord::asOf,
+            java.util.Comparator.nullsLast(java.util.Comparator.naturalOrder())));
+        int split = (int) Math.round(sorted.size() * Math.max(0.1, Math.min(0.9, trainRatio)));
+        if (sorted.size() < 4 || split <= 0 || split >= sorted.size()) {
+            return new SelectionComparison(threshold, 0, null, 0, null,
+                "样本太少，无法做样本外评估（需要至少 4 条，训练/验证各 2 条）");
+        }
+        var train = sorted.subList(0, split);
+        var test = sorted.subList(split, sorted.size());
+        var cal = ConfidenceCalibrator.fit(train);
+        var e = effect(test, cal, threshold);
+        String note = cal.applicable()
+            ? "样本外（用前 " + split + " 条校准、后 " + test.size() + " 条验证）：" + e.verdict()
+            : "训练段只有 " + split + " 条，不足以校准，样本外验证不成立";
+        return new SelectionComparison(e.threshold(), e.rawSelected(), e.rawHitRate(),
+            e.calibratedSelected(), e.calibratedHitRate(), note);
+    }
+
+    private static String rate(Double v) {
+        return v == null ? "无样本" : "胜率 " + Math.round(v * 100) + "%";
+    }
+
     /** 用历史决策拟合。 */
     public static Calibration fit(List<DecisionRecord> records) {
         var samples = new ArrayList<DecisionRecord>();
@@ -116,17 +196,12 @@ public final class ConfidenceCalibrator {
     }
 
     private static boolean hit(DecisionRecord d) {
-        int dir = direction(d.decision());
-        return dir > 0 ? d.retAtHorizon() > 0 : d.retAtHorizon() < 0;
+        return com.jujin.agent.data.port.DecisionDirection.hit(d.decision(), d.retAtHorizon());
     }
 
+    /** 方向判定只有一份实现（见 {@link com.jujin.agent.data.port.DecisionDirection}）。 */
     static int direction(String decision) {
-        if (decision == null) return 0;
-        return switch (decision.toUpperCase()) {
-            case "BUY", "ADD", "加仓", "买入" -> 1;
-            case "SELL", "REDUCE", "减仓", "卖出", "清仓" -> -1;
-            default -> 0;
-        };
+        return com.jujin.agent.data.port.DecisionDirection.of(decision);
     }
 
     /** 人话总结：说清"能不能校准、校准在纠什么"。 */

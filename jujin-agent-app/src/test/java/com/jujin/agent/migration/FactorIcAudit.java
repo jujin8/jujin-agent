@@ -45,7 +45,7 @@ public final class FactorIcAudit {
         var klineStore = new KlineStore(homeDir);
 
         // 三库→两库合并后预计算表并入 store/fundamentals（修复：旧路径操作过期数据/直接失败）
-        String url = "jdbc:h2:file:" + homeDir.resolve(com.jujin.agent.data.StoragePaths.STORE_FUNDAMENTALS)
+        String url = "jdbc:h2:file:" + homeDir.resolve("store/fundamentals")
             + ";AUTO_SERVER=TRUE;DB_CLOSE_DELAY=-1;MODE=MySQL;TRACE_LEVEL_FILE=0";
         try (var conn = DriverManager.getConnection(url, "sa", "")) {
             // 1. 交易日序列

@@ -46,14 +46,7 @@ public final class ScoringSignalProviderFactory {
         this.cacheMaxDays = cacheMaxDays;
     }
 
-    public ScoringSignalProvider create(StrategyPlugin plugin) {
-        return create(plugin, java.util.Map.of());
-    }
 
-    /** 创建评分源并带上本次回测的参数覆盖（形态还原门控阈值等）。 */
-    public ScoringSignalProvider create(StrategyPlugin plugin, java.util.Map<String, Double> overrides) {
-        return create(plugin, overrides, null);
-    }
 
     /**
      * 同上，另带**本轮交易参数**（{@code topN} 覆盖后的 {@code TradeParams}）。
@@ -63,10 +56,9 @@ public final class ScoringSignalProviderFactory {
     public ScoringSignalProvider create(StrategyPlugin plugin, java.util.Map<String, Double> overrides,
                                         com.jujin.agent.quant.contract.StrategyParams.TradeParams trade) {
         return new ScoringSignalProvider(plugin, stockInfoIndex, klineStore,
-            finDataStore, sectorHeatService, precomputedStore, marketStore, factorEngine)
+            finDataStore, sectorHeatService, precomputedStore, marketStore, factorEngine, trade)
             .withCacheMaxDays(cacheMaxDays)
             .withOverrides(overrides)
-            .withTradeParams(trade)
             .withScoreRefreshInterval(plugin.scoreRefreshInterval());
     }
 }

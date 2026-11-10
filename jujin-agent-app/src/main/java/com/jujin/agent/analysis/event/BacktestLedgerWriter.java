@@ -95,8 +95,10 @@ public final class BacktestLedgerWriter {
             // **confidence = 策略综合分归一化**（0–100 → 0–1）。
             // 它是"策略有多确信"，不是 PM 的自评 —— 所以 source=backtest 与 diagnosis 分开，
             // 校准时各算各的曲线。分数缺失（非评分信号源）就写 null，绝不补一个假值。
+            // **按列契约写 0–100**（与诊断侧一致）。读侧统一归一到 0–1，见
+            // AttributionStore.normalizeConfidence —— 列里两种口径并存过，别再添第三种。
             Double raw = scores == null ? null : scores.get(codeOf(o));
-            Double confidence = raw == null ? null : Math.max(0.0, Math.min(1.0, raw / 100.0));
+            Double confidence = raw == null ? null : Math.max(0.0, Math.min(100.0, raw));
             batch.add(new AttributionStore.RecordedDecision(id,
                 new Decision(date, "CN", codeOf(o), strategy, strategy, action, pos, confidence)));
         }

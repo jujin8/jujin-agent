@@ -55,7 +55,7 @@ public final class StockInfoEnricher {
     private final ConcurrentHashMap<String, CacheEntry> cache = new ConcurrentHashMap<>();
 
     @Inject
-    public StockInfoEnricher(@Inject("homeDir") Path baseDir, @Inject FuyaoClient fuyaoClient) {
+    public StockInfoEnricher(@Inject("dataDir") Path baseDir, @Inject FuyaoClient fuyaoClient) {
         this.fuyaoClient = fuyaoClient;
         this.infoFile = baseDir.resolve(StoragePaths.MARKET_STOCK_INFO);
     }

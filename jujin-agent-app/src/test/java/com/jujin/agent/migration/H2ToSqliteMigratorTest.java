@@ -69,8 +69,8 @@ class H2ToSqliteMigratorTest {
         seedH2(homeDir);
         assertTrue(H2ToSqliteMigrator.migrate(homeDir, false, false).allOk());
 
-        var marketDb = sqlite(homeDir.resolve(StoragePaths.STORE_MARKET + ".db"));
-        var fundDb = sqlite(homeDir.resolve(StoragePaths.STORE_FUNDAMENTALS + ".db"));
+        var marketDb = sqlite(homeDir.resolve("store/market" + ".db"));
+        var fundDb = sqlite(homeDir.resolve("store/fundamentals" + ".db"));
         try {
             // daily_chunk：BLOB 逐字节保真
             var market = new MarketDailyStore(marketDb);
@@ -127,7 +127,7 @@ class H2ToSqliteMigratorTest {
 
         assertTrue(report.allOk());
         assertTrue(report.tables().stream().allMatch(t -> t.srcRows() > 0));
-        assertFalse(Files.exists(homeDir.resolve(StoragePaths.STORE_MARKET + ".db")),
+        assertFalse(Files.exists(homeDir.resolve("store/market" + ".db")),
             "dryRun 不得创建目标库");
     }
 
@@ -191,7 +191,7 @@ class H2ToSqliteMigratorTest {
 
         // ── market 库 ──
         var marketDb = Database.create(PoolConfig.defaults(
-            h2Url(homeDir.resolve(StoragePaths.STORE_MARKET)), "sa", ""));
+            h2Url(homeDir.resolve("store/market")), "sa", ""));
         try {
             // H2 老库的表由这个测试自己建（生产代码里的 ensureTables 已移除 ——
             // 建表权唯一归属 db/schema/*/V1__init.sql，那是 SQLite 方言）
@@ -212,7 +212,7 @@ class H2ToSqliteMigratorTest {
 
         // ── fundamentals 库 ──
         var fundDb = Database.create(PoolConfig.defaults(
-            h2Url(homeDir.resolve(StoragePaths.STORE_FUNDAMENTALS)), "sa", ""));
+            h2Url(homeDir.resolve("store/fundamentals")), "sa", ""));
         try {
             createH2LegacyTables(fundDb);
             var pre = new PrecomputedFactorStore(fundDb);

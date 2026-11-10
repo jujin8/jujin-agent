@@ -83,7 +83,7 @@ class GarpStrategyTest {
 
     @Test
     void timeStop_triggered() {
-        // 持仓 300 天 ≈ 200+ 交易日，远超 maxHolding(150)
+        // 持仓 300 天 ≈ 200+ 交易日，远超 maxHoldingDays(150)
         var pos = List.of(new Position("000001", "成长A", "", 1000, 10.0,
             DATE.minusDays(300), DATE.minusDays(299), 11.0));
 
@@ -132,13 +132,13 @@ class GarpStrategyTest {
 
     @Test
     void minHolding_checkNotBlocked() {
-        // 持仓 100 天远大于 minHolding(45) → 评分跌破应出场
+        // 持仓 100 天远大于 minHoldingDays(45) → 评分跌破应出场
         var pos = List.of(new Position("000001", "成长A", "", 1000, 10.0,
             DATE.minusDays(100), DATE.minusDays(99), 8.0));
         var lowScoreRanked = List.of(score("000001", "成长A", 50, 20));
 
         var orders = run(strategy, ctx(snapshot, pos, lowScoreRanked));
         var exits = orders.stream().filter(o -> o instanceof Order.Exit).toList();
-        assertFalse(exits.isEmpty(), "评分跌破且持仓超 minHolding 应触发信号反转出场");
+        assertFalse(exits.isEmpty(), "评分跌破且持仓超 minHoldingDays 应触发信号反转出场");
     }
 }

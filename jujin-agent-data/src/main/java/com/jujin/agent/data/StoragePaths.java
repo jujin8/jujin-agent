@@ -87,10 +87,6 @@ public final class StoragePaths {
     private StoragePaths() {}
 
     /**
-     * 根目录 {@code ~/.jujin-agent}
-     * <p>供无法使用 IoC 注入的静态类使用。IoC 类应通过 {@code @Inject("homeDir") Path} 获取。
-     */
-    /**
      * **私有根**（`JJ_HOME`）—— 用户目录下的 `.jujin-agent`。
      *
      * <p>只放**用户私有、不可重建**的东西：配置、账户库、产物、缓存、日志、运行时。
@@ -174,22 +170,16 @@ public final class StoragePaths {
      */
     public static final String ENV_DATA = "JJ_DATA";
 
-    /** 公开数据根的初始值：{@code JJ_DATA} 优先，否则 {@code <程序根>/data}。 */
+    /** 公开数据根的初始值：{@code JJ_DATA} 优先，否则 {@code <程序根>/data}（规则同在 RootResolution）。 */
     private static Path resolveDataRoot() {
-        String v = System.getenv(ENV_DATA);
-        if (v == null || v.isBlank()) return app.resolve("data");
-        String s = v.strip();
-        String home = System.getProperty("user.home");
-        if (s.equals("~")) return Path.of(home).toAbsolutePath().normalize();
-        if (s.startsWith("~/")) return Path.of(home, s.substring(2)).toAbsolutePath().normalize();
-        return Path.of(s).toAbsolutePath().normalize();
+        return RootResolution.data(EnvCascade::resolve,
+            Path.of(System.getProperty("user.home")), app);
     }
 
     private static Path resolveHome() {
-        String v = System.getenv(ENV_HOME);
-        return v != null && !v.isBlank()
-            ? Path.of(v).toAbsolutePath().normalize()
-            : Path.of(System.getProperty("user.home"), ".jujin-agent");
+        // 规则只有一份（RootResolution）；这里再写一遍就会出现"-D 改了探针没改静态块"那种分叉
+        return RootResolution.home(EnvCascade::resolve,
+            Path.of(System.getProperty("user.home")));
     }
 
 
@@ -488,14 +478,7 @@ public final class StoragePaths {
     /** 价格预警 — 单一 JSON 文件，启动时加载，触发后自动移除 */
     public static final String STORE_ALERTS = "store/alerts.json";
 
-    /**
-     * SQLite 嵌入式数据库 — 基本面、预计算因子、回测结果（原 H2 {@code store/fundamentals.mv.db}）。
-     * <p>启动时自动创建（若不存在）；单写者模型，写串行化由调用侧保证。
-     */
-    public static final String STORE_FUNDAMENTALS = "store/fundamentals";
 
-    /** SQLite 回测快照库 — daily_chunk + market_context（可独立归档/重建）。 */
-    public static final String STORE_MARKET = "store/market";
 
     // ── SQLite 连接串（单点定义，生产与工具复用，避免多处漂移）──────────
 
