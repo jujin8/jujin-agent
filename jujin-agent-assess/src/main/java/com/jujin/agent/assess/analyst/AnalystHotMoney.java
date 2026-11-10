@@ -25,9 +25,24 @@ public final class AnalystHotMoney extends AnalystPreSearch {
     public static final String ROLE = AnalystRole.HOT_MONEY;
     public static final String LABEL = AnalystRole.HOT_MONEY_LABEL;
 
+    private static final org.slf4j.Logger HOT_LOG =
+        org.slf4j.LoggerFactory.getLogger(AnalystHotMoney.class);
+
+    /** 在线兜底用的客户端（缓存空时现拉当日数据）。 */
+    private final com.jujin.agent.data.FundFlowClient fundFlowClient;
+    private final com.jujin.agent.data.MarginClient marginClient;
+
     @Inject
     public AnalystHotMoney(LlmClient fastLlm, DiagnosisMemory memory, SearchRouter searchRouter) {
+        this(fastLlm, memory, searchRouter, null, null);
+    }
+
+    public AnalystHotMoney(LlmClient fastLlm, DiagnosisMemory memory, SearchRouter searchRouter,
+                           com.jujin.agent.data.FundFlowClient fundFlowClient,
+                           com.jujin.agent.data.MarginClient marginClient) {
         super(fastLlm, memory, searchRouter);
+        this.fundFlowClient = fundFlowClient;
+        this.marginClient = marginClient;
     }
 
     @Override public String role() { return ROLE; }
@@ -74,6 +89,20 @@ public final class AnalystHotMoney extends AnalystPreSearch {
                 context.append(formatItem(item)).append("\n\n");
         }
 
+        // **在线兜底**：诊断是"看当下"，而这两张缓存表可能根本没采过。
+        // 缓存空时现拉一次当日数据 —— 否则游资分析师会悄悄退化成"只能看新闻"
+        // （不报错、不告警，只是那一块分析质量下降，最难发现）。
+        if (flowItems.isEmpty() || marginItems.isEmpty()) {
+            var fb = onlineFallback(code, flowItems.isEmpty(), marginItems.isEmpty());
+            if (!fb.isBlank()) {
+                // 这条日志同时是**数据缺口信号**：缓存里有就不该走到这里
+                HOT_LOG.info("[hot-money] {} 缓存缺{}，已用在线兜底（{} 字符）", code,
+                    (flowItems.isEmpty() && marginItems.isEmpty()) ? "资金流+两融"
+                        : (flowItems.isEmpty() ? "资金流" : "两融"), fb.length());
+                context.append(fb);
+            }
+        }
+
         var newsItems = filterByCode(
             requireStore(session, store).query(session, dataSpecs().get(2)), code);
         var ctxItems2 = filterByCode(
@@ -96,6 +125,49 @@ public final class AnalystHotMoney extends AnalystPreSearch {
             + "追踪热点概念和板块轮动信号。北向资金自 2024-08 起停止披露，不要基于北向做判断。]\n");
 
         return context.toString();
+    }
+
+    /**
+     * 缓存缺失时的在线取数（当日口径）。
+     *
+     * @param needFlow   缺资金流
+     * @param needMargin 缺两融
+     */
+    private String onlineFallback(String code, boolean needFlow, boolean needMargin) {
+        var sb = new StringBuilder();
+        if (needFlow && fundFlowClient != null) {
+            try {
+                var f = fundFlowClient.fetch(code);
+                if (f != null && f.mainFlow() != null) {
+                    sb.append("=== 资金流向 (在线·当日) ===\n")
+                      .append("主力净流入: ").append(f.mainFlow()).append(" 亿")
+                      .append(" (").append(f.mainDirection()).append(")");
+                    // 上游这两个字段可能为 null（实测 600519 返回 null）—— 别把 "null%" 塞给模型
+                    if (f.turnover() != null) sb.append("，换手 ").append(f.turnover()).append("%");
+                    if (f.changePct() != null) sb.append("，涨跌 ").append(f.changePct()).append("%");
+                    sb.append("\n\n");
+                }
+            } catch (Exception e) {
+                HOT_LOG.debug("在线取资金流失败 {}: {}", code, e.getMessage());
+            }
+        }
+        if (needMargin && marginClient != null) {
+            try {
+                var list = marginClient.fetch(code, 5);
+                if (list != null && !list.isEmpty()) {
+                    var last = list.get(list.size() - 1);
+                    sb.append("=== 融资融券 (在线·近 5 日) ===\n")
+                      .append("日期 ").append(last.date())
+                      .append("，融资余额 ").append(last.financeBal()).append(" 亿")
+                      .append("，5 日融资净买入 ").append(last.financeNetBuy5D()).append(" 亿")
+                      .append("，融资余额/流通市值 ").append(last.ratioPct()).append("%\n\n");
+                }
+            } catch (Exception e) {
+                // 两融失败要 warn：缓存本来就没有，在线也拿不到 → 这段分析彻底没了
+                HOT_LOG.warn("在线取两融失败 {}: {}", code, e.getMessage());
+            }
+        }
+        return sb.toString();
     }
 
     @Override protected String preSearchQuery1() { return "龙虎榜 主力资金 游资 融资融券 成交量"; }

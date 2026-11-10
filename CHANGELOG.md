@@ -224,6 +224,50 @@ String input = LOGIC_VERSION + "|" + dagJson + "|" + style.id() + "|" + ... + mo
 
 ---
 
+## 核实：四张"空表"到底谁需要（2026-11-07）
+
+YG 追问"诊断是看当下的，选股评分还需要两融/资金流么"。核实结果**推翻了我上一轮的建议**。
+
+### 事实一：评分完全不需要
+
+| 因子 | 依赖表 | 各策略权重 |
+|---|---|---|
+| `MARGIN_NET_BUY` / `MARGIN_BAL_RATIO` | margin | Value/Momentum 均 **0.0**，aigu/pullback 未出现 |
+| `PE_PCTL` | valuation | **0.0** |
+| `EXPECT_PEG` / `EXPECT_REVISION` | consensus | **0.0** |
+| 资金流 | —— | **连因子都没有** |
+
+### 事实二：诊断也不需要（走在线）
+
+我上一轮写"游资分析师靠 margin/fundflow 缓存表"是**错的**。真实路径：
+
+```
+LocalDataStore.query(spec)
+  → 持久缓存未命中
+  → dataFeed.collect(...)         ← 在线
+       └ MarginAdapter / FundFlowAdapter
+```
+
+`AnalystHotMoney` 从不读那两张表。真跑一次诊断（000858 → SELL 70%），
+新加的兜底日志**一次都没触发**，正好反证了这一点。
+
+### 结论
+
+`event.db` / `snapshot.db` 空着**不影响任何现有功能**：
+评分不用（权重 0）、诊断不用（在线取）、回测不用（只吃因子）。
+它们唯一的价值是**离线/复盘/缓存** —— 也是当初设计它们的初衷。
+"表空着不好"不是补数据的理由。
+
+### 保留的最后一道兜底
+
+`AnalystHotMoney` 增加在线兜底：`DataFeed` 彻底取不到时直接调
+`FundFlowClient` / `MarginClient`。它**正常情况永不触发**，触发时打一条
+`[hot-money] 缓存缺…已用在线兜底` —— 那条日志是"DataFeed 挂了"的信号。
+
+测试：`HotMoneyOnlineFallbackTest` 2 例（无客户端不抛、在线内容不得含 `null%`）。
+
+---
+
 ## 把故障变成防呆（2026-11-07）
 
 YG 的判断："即使发现和基准不一样也做不了什么，确保现在做的都对才是最重要的。"
