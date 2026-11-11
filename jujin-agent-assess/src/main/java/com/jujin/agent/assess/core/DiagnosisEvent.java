@@ -26,6 +26,19 @@ public record DiagnosisEvent(
                 "summary", summary != null ? summary : ""));
     }
 
+    /**
+     * **流式增量**：某个节点正在生成正文，这是其中的一小段。
+     *
+     * <p>与其它 status 的区别：它不是"节点状态"，而是"正文的一段"。前端按顺序拼接即可还原。
+     * {@code progress} 沿用该节点自己的进度值，避免进度条被增量事件拉回去。
+     *
+     * <p>为什么带 node/label：增量可能来自多个节点（经理、将来的 PM），前端要能分清
+     * "这段字是谁在说"。
+     */
+    public static DiagnosisEvent delta(String node, String label, int progress, String text) {
+        return new DiagnosisEvent(node, "delta", label, text == null ? "" : text, progress, Map.of());
+    }
+
     public static DiagnosisEvent error(String node, String label, int progress, String err) {
         return new DiagnosisEvent(node, "error", label, err, progress, Map.of());
     }

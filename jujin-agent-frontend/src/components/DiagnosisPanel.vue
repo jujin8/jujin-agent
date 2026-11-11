@@ -12,6 +12,11 @@
               @click="showDiag = !showDiag">{{ showDiag ? '← 收起进度' : '← 展开进度' }}</NButton>
           </div>
         </template>
+        <!-- 逐字输出：经理正在写的那一段。只有流式端点 + 支持流式的模型才会出现 -->
+        <div v-if="diagStore.diagLoading && diagStore.diagStream" class="diag-stream">
+          <div class="diag-stream-tag">模型正在输出（原始）</div>
+          <span class="diag-stream-caret">▍</span>{{ diagStore.diagStream }}
+        </div>
         <div class="progress-timeline" >
           <template v-for="(group, gi) in stageGroups" :key="'g'+gi">
             <div class="phase-group">
@@ -260,6 +265,23 @@ function clearDiag() {
 
 <style scoped>
 .diag-view { padding: 8px; }
+.diag-stream {
+  margin: 6px 0 10px;
+  padding: 8px 10px;
+  border-left: 3px solid #f0a020;
+  background: #f0a02010;
+  border-radius: 4px;
+  font-size: 12px;
+  line-height: 1.6;
+  color: #666;
+  white-space: pre-wrap;
+  word-break: break-word;
+  max-height: 140px;
+  overflow-y: auto;
+}
+.diag-stream-tag { font-size: 11px; color: #999; margin-bottom: 2px; }
+.diag-stream-caret { color: #f0a020; animation: diag-blink 1s step-end infinite; }
+@keyframes diag-blink { 50% { opacity: 0; } }
 .card-diagnosis { margin-bottom: 8px; }
 .diag-header { display: flex; align-items: center; gap: 8px; }
 .diag-title { font-size: 15px; font-weight: 600; flex: 1; }

@@ -236,6 +236,35 @@ public final class ResearchManager {
      * 这里只把"正在调哪个工具"塞进 message —— 在此之前，manager 节点从 start 到 done
      * 之间是**完全静默**的（最长 4 次串行 LLM 请求），用户只能看着进度条不动。
      */
+    /**
+     * **逐字输出**的出口：模型每吐一段，就作为一节 {@code delta} 事件推给前端。
+     *
+     * <h2>三个刻意的决定</h2>
+     * <ul>
+     *   <li><b>只在有 listener 时开</b>（SSE 端点）：同步诊断/回测/定时任务没有订阅者，
+     *       开流式只会多付"收尾帧解析"的成本，不加一行可见价值；</li>
+     *   <li><b>节流</b>：token 级增量直接推会是几百上千条 SSE。这里攒够约 24 个字符
+     *       或遇到句末标点才 flush —— 人眼感知不到差别，事件数降一个量级；</li>
+     *   <li><b>不改变结果</b>：正文仍由 AgentLoop 拼装，这里只是"顺便往外说"，
+     *       与 {@code LlmStreamParser} 的分工一致。</li>
+     * </ul>
+     */
+    private static java.util.function.Consumer<String> deltaSink(FlowContext ctx) {
+        var listener = ctx == null ? null : ctx.<DiagnosisEvent.Listener>getAs(KEY.LISTENER);
+        if (listener == null) return null;          // 无订阅者 → 走非流式（行为与以前完全一致）
+        var buffer = new StringBuilder();
+        return chunk -> {
+            if (chunk == null || chunk.isEmpty()) return;
+            buffer.append(chunk);
+            boolean enough = buffer.length() >= 24
+                || chunk.indexOf('。') >= 0 || chunk.indexOf('\n') >= 0;
+            if (!enough) return;
+            var text = buffer.toString();
+            buffer.setLength(0);
+            listener.onEvent(DiagnosisEvent.delta("manager", "研报综合", MANAGER_PROGRESS, text));
+        };
+    }
+
     private static java.util.function.Consumer<AgentEvent> progressSink(
             FlowContext ctx) {
         var listener = ctx == null ? null : ctx.<DiagnosisEvent.Listener>getAs(KEY.LISTENER);
@@ -326,7 +355,7 @@ public final class ResearchManager {
             // 工具循环交回 AgentLoop：审批、事件、错误分类、单轮工具数上限都在那一边，
             // 这里只负责"给它模型、给它工具、给它一句话"。
             var model = new com.jujin.agent.assess.runtime.LlmAgentModel(
-                deepLlm, ManagerPrompt.manager(input.market()));
+                deepLlm, ManagerPrompt.manager(input.market()), deltaSink(ctx));
             var loop = new com.jujin.agent.runtime.loop.AgentLoop(
                 MAX_TURNS, MAX_TOOL_CALLS_PER_TURN, progressSink(ctx), TOOL_APPROVAL);
             var outcome = loop.run(model, registry, ctx2);

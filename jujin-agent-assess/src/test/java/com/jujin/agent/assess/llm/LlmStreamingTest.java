@@ -113,6 +113,59 @@ class LlmStreamingTest {
         assertEquals(1, plainHits.get(), "另一次走普通 JSON");
     }
 
+    /** 流式在**还没吐字**时失败 → 退回非流式重问一次（用户不会看到重复内容，也不会失去这次回答）。 */
+    @Test
+    void streamFailureBeforeAnyDeltaFallsBackToPlainCall() throws Exception {
+        var deltas = new CopyOnWriteArrayList<String>();
+        var client = new LlmClient() {
+            @Override public com.jujin.freeway.commons.json.JsonObject chatStructured(String s, String u) {
+                return com.jujin.freeway.commons.json.JsonUtils.parseObject("{}");
+            }
+            @Override public com.jujin.freeway.commons.json.JsonObject chatTurn(
+                    List<java.util.Map<String, Object>> m, List<Tool> t) {
+                return com.jujin.freeway.commons.json.JsonUtils.parseObject(
+                    "{\"content\":" + quote(FULL) + "}");
+            }
+            @Override public com.jujin.agent.runtime.core.AgentTurn chatTurnStream(
+                    List<java.util.Map<String, Object>> m, List<Tool> t,
+                    java.util.function.Consumer<String> onContentDelta) throws java.io.IOException {
+                throw new java.io.IOException("网关不支持流式");
+            }
+        };
+
+        var turn = new LlmAgentModel(client, "sys", deltas::add)
+            .next(List.of(AgentMessage.user("hi")), List.of());
+
+        assertEquals(FULL, turn.text(), "流式失败要退回非流式，而不是把这次回答丢掉");
+        assertTrue(deltas.isEmpty(), "没吐过字，回调不该被调用");
+    }
+
+    /** 流式返回**空正文**且没有工具调用（网关把 stream:true 当普通请求）→ 同样退回非流式。 */
+    @Test
+    void emptyStreamResponseFallsBackToPlainCall() throws Exception {
+        var deltas = new CopyOnWriteArrayList<String>();
+        var client = new LlmClient() {
+            @Override public com.jujin.freeway.commons.json.JsonObject chatStructured(String s, String u) {
+                return com.jujin.freeway.commons.json.JsonUtils.parseObject("{}");
+            }
+            @Override public com.jujin.freeway.commons.json.JsonObject chatTurn(
+                    List<java.util.Map<String, Object>> m, List<Tool> t) {
+                return com.jujin.freeway.commons.json.JsonUtils.parseObject(
+                    "{\"content\":" + quote(FULL) + "}");
+            }
+            @Override public com.jujin.agent.runtime.core.AgentTurn chatTurnStream(
+                    List<java.util.Map<String, Object>> m, List<Tool> t,
+                    java.util.function.Consumer<String> onContentDelta) {
+                return com.jujin.agent.runtime.core.AgentTurn.finalText("");
+            }
+        };
+
+        var turn = new LlmAgentModel(client, "sys", deltas::add)
+            .next(List.of(AgentMessage.user("hi")), List.of());
+
+        assertEquals(FULL, turn.text(), "空流式响应要退回非流式重问一次");
+    }
+
     private static void sse(OutputStream os, String json) throws java.io.IOException {
         os.write(("data: " + json + "\n\n").getBytes(StandardCharsets.UTF_8));
         os.flush();

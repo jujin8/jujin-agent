@@ -36,6 +36,9 @@ import java.util.Map;
  */
 public final class LlmAgentModel implements AgentModel {
 
+    private static final org.slf4j.Logger LOG =
+        org.slf4j.LoggerFactory.getLogger(LlmAgentModel.class);
+
     /** 正文增量回调（流式）；null = 走非流式。 */
     private final java.util.function.Consumer<String> onDelta;
 
@@ -80,8 +83,29 @@ public final class LlmAgentModel implements AgentModel {
             .toList();
 
         if (onDelta != null) {
-            // **流式**：正文增量即时回调（外部据此推 token 级进度），工具调用由解析器归并
-            return client.chatTurnStream(messages, toolDefs, onDelta);
+            // **流式**：正文增量即时回调（外部据此推 token 级进度），工具调用由解析器归并。
+            //
+            // 两条退路都只在"**还没吐过字**"时走：一旦增量已经发给用户，再用非流式重来
+            // 会把同一段正文发第二遍 —— 用户看到重复内容，比慢一点更糟。
+            final boolean[] emitted = {false};
+            AgentTurn streamed = null;
+            try {
+                streamed = client.chatTurnStream(messages, toolDefs, d -> {
+                    emitted[0] = true;
+                    onDelta.accept(d);
+                });
+            } catch (java.io.IOException streamFailure) {
+                if (emitted[0]) throw streamFailure;
+                LOG.warn("流式调用失败（尚未吐字），退回非流式：{}", streamFailure.getMessage());
+            }
+            if (streamed != null && !streamed.hasToolCalls()
+                    && (streamed.text() == null || streamed.text().isBlank()) && !emitted[0]) {
+                // 网关不认 stream:true 时会回一段普通 JSON，解析器读不出正文 → 空响应。
+                // 这时退回非流式重问一次，而不是把一个空答案当成模型的选择。
+                LOG.warn("流式返回空正文（可能网关不支持 SSE），退回非流式重问一次");
+                streamed = null;
+            }
+            if (streamed != null) return streamed;
         }
 
         JsonObject resp = client.chatTurn(messages, toolDefs);

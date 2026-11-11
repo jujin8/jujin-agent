@@ -12,6 +12,8 @@ export const useDiagnosisStore = defineStore('diagnosis', () => {
   const diagLoading = ref(false)
   const diagProgress = ref(0)
   const diagLabel = ref('')
+  /** 流式正文（经理正在写的字）。只在 SSE 端点、且模型支持流式时才会有内容。 */
+  const diagStream = ref('')
   const diagStages = ref<
     { label: string; status: string; progress: number; sentiment?: string; summary?: string }[]
   >([])
@@ -52,6 +54,7 @@ export const useDiagnosisStore = defineStore('diagnosis', () => {
     diagProgress.value = 0
     diagLabel.value = '启动中...'
     diagStages.value = []
+    diagStream.value = ''
     try {
       let streamUrl: string
       if (activeMarket === 'US') streamUrl = `${apiBase}/us/analysis/${code}/stream`
@@ -69,6 +72,15 @@ export const useDiagnosisStore = defineStore('diagnosis', () => {
         es.onmessage = (e) => {
           try {
             const evt = JSON.parse(e.data)
+            // 流式增量：不是节点状态，不能进 stage 列表（否则会用空 summary 覆盖已有阶段）
+            if (evt.status === 'delta') {
+              diagStream.value += evt.message || ''
+              // 只留尾部：一次诊断的正文可能几千字，全量留在 DOM 里没意义
+              if (diagStream.value.length > 600) {
+                diagStream.value = diagStream.value.slice(-600)
+              }
+              return
+            }
             diagProgress.value = evt.progress || 0
             diagLabel.value = evt.label || ''
             if (evt.node && evt.status && evt.label) {
@@ -144,6 +156,7 @@ export const useDiagnosisStore = defineStore('diagnosis', () => {
 
   return {
     diagnosis,
+    diagStream,
     diagLoading,
     diagProgress,
     diagLabel,

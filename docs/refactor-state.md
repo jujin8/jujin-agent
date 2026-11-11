@@ -79,6 +79,46 @@
 差点被当成产品 bug 报出去。修法：`setExecutor(newCachedThreadPool())` + 挂住时长收到 160 秒
 （略大于客户端 150 秒 deadline）。
 
+### 接上流式：经理的正文逐字推到诊断 SSE（2026-11-11）
+
+上一节查明 `chatTurnStream` 是死代码，这一节把它接上 —— 只接一条路，**经理**。
+
+**为什么只接经理**：诊断里所有 LLM 节点的输出都是 JSON（分析师、计划、交易、PM 都是
+`chatStructured`），只有经理走的是 `AgentLoop` 的对话式输出，是唯一"正文"形态。
+把它流出来，用户至少能看到"研究经理正在写"，而不是盯着一个不动的进度条。
+
+**后端**
+
+- `DiagnosisEvent.delta(node, label, progress, text)`：新增 `status=delta` —— 它**不是节点状态**，
+  是"正文的一段"；前端按序拼接即可还原。
+- `ResearchManager.deltaSink(ctx)`：给 `LlmAgentModel` 传增量回调，**只在有 listener 时开**
+  （同步诊断/回测/定时任务没有订阅者，开流式只多付收尾帧解析的成本）；
+  按"攒够 24 字或遇到句末"节流 —— token 级直推会是几百上千条 SSE，人眼无感却压垮事件面。
+
+**前端**
+
+- `diagnosis` store：`diagStream` 累积增量，**只留尾部 600 字**；`delta` 事件单独处理，
+  不进 stage 列表（否则会用空 summary 覆盖已有阶段）。
+- `DiagnosisPanel`：进度条下方一条带光标动画的输出区，标题写"模型正在输出（原始）"。
+
+**两条退路（都在"还没吐字"时才走，否则会给用户看到重复正文）**
+
+1. 流式调用抛 IOException → 退回非流式重问一次；
+2. 流式返回**空正文且无工具调用**（网关把 `stream:true` 当普通请求时的典型表现）→ 同样退回。
+   没有这一条，换一个不支持 SSE 的网关，SSE 诊断端点的经理会直接空回答。
+
+**验证**
+
+| 场景 | 结果 |
+|---|---|
+| 桩按 SSE 分帧 | `GET /api/analysis/600008/stream` 收到 **5 条 delta**（label=研报综合）+ 1 条 result |
+| 桩不支持 SSE（回普通 JSON） | 日志 `流式返回空正文（可能网关不支持 SSE），退回非流式重问一次` → 经理照常完成，result 正常 |
+| 前端 | `npm run build`（`vue-tsc -b && vite build`）通过 —— 这台机器现在有 node 26 |
+
+**如实说明**：推出去的是模型**原始输出**，而经理的输出是 JSON，所以用户看到的是
+`{"llm_thesis":"...` 这样的字符流 —— 它的价值是"活着、在写"，还不是可读文案。
+要变成可读文案需要**字段级预览**（在增量里抠出 `llm_thesis` 的值），那是下一步的事，不混在这次里。
+
 ### 流式 SSE：桩支持了，然后发现它根本没接进生产路径（2026-11-11）
 
 `--fail sse`：返回 `text/event-stream`，把正文切成 `delta.content` 增量帧 + 结束帧 + usage + `[DONE]`。
