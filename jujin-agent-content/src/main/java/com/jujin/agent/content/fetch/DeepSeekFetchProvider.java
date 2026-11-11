@@ -34,9 +34,10 @@ public final class DeepSeekFetchProvider implements UrlFetcher {
     private final HttpClient http;
     private final Duration timeout;
 
+    /** 抓取凭据独立配置（{@code WEBFETCH_API_KEY}）—— 与搜索、与 LLM 都不共用。 */
     @Inject
-    public DeepSeekFetchProvider(@Symbol("${DEEPSEEK_API_KEY:}") String apiKey,
-                                 @Symbol("${DEEPSEEK_BASE_URL:https://api.deepseek.com}") String baseUrl) {
+    public DeepSeekFetchProvider(@Symbol("${WEBFETCH_API_KEY:}") String apiKey,
+                                 @Symbol("${WEBFETCH_BASE_URL:https://api.deepseek.com}") String baseUrl) {
         this(apiKey, baseUrl, Duration.ofSeconds(30));
     }
 

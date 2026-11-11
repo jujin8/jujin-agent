@@ -35,7 +35,7 @@ public final class FetchChannel {
             if (deepseek.ready()) {
                 this.active = deepseek;
             } else {
-                LOG.warn("[webfetch] WEBFETCH_PROVIDER=deepseek 但没有 DEEPSEEK_API_KEY —— 回退到本地抓取");
+                LOG.warn("[webfetch] WEBFETCH_PROVIDER=deepseek 但没有 WEBFETCH_API_KEY —— 回退到本地抓取");
                 this.active = local;
             }
         } else if (!p.isEmpty() && !p.equals("local") && !p.equals("none")) {

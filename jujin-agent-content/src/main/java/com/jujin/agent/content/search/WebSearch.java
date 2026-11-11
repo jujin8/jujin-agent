@@ -28,19 +28,23 @@ public final class WebSearch {
 
     private final SearchProvider provider;
 
+    /**
+     * 搜索凭据**独立配置**（{@code WEBSEARCH_API_KEY}）—— 不复用 LLM 的 key。
+     *
+     * <p>为什么不复用：搜索是另一笔账（按次计费）与另一套权限，混用会让"关掉搜索"
+     * 必须动 LLM 配置；反过来换 LLM 厂家也会把搜索带停。
+     */
     @Inject
     public WebSearch(@Symbol("${WEBSEARCH_PROVIDER:none}") String providerName,
                      @Symbol("${WEBSEARCH_API_KEY:}") String apiKey,
-                     // DeepSeek 搜索与聊天同一个 key：已有部署不必再申请一次
-                     @Symbol("${DEEPSEEK_API_KEY:}") String deepseekKey,
-                     @Symbol("${DEEPSEEK_BASE_URL:https://api.deepseek.com}") String deepseekBase) {
-        this.provider = pick(providerName, apiKey, deepseekKey, deepseekBase);
+                     @Symbol("${WEBSEARCH_BASE_URL:https://api.deepseek.com}") String baseUrl) {
+        this.provider = pick(providerName, apiKey, baseUrl);
         LOG.info("[websearch] provider={} ready={}", provider.id(), provider.ready());
     }
 
-    /** 兼容三参构造（老调用点/测试）：DeepSeek 相关走默认。 */
+    /** 兼容两参构造（测试/老调用点）：base 走默认。 */
     public WebSearch(String providerName, String apiKey) {
-        this(providerName, apiKey, "", "https://api.deepseek.com");
+        this(providerName, apiKey, "https://api.deepseek.com");
     }
 
     /** 供测试直接指定 provider。 */
@@ -49,19 +53,17 @@ public final class WebSearch {
     }
 
     static SearchProvider pick(String providerName, String apiKey) {
-        return pick(providerName, apiKey, "", "https://api.deepseek.com");
+        return pick(providerName, apiKey, "https://api.deepseek.com");
     }
 
-    static SearchProvider pick(String providerName, String apiKey, String deepseekKey,
-                               String deepseekBase) {
+    static SearchProvider pick(String providerName, String apiKey, String baseUrl) {
         String name = providerName == null ? "" : providerName.trim().toLowerCase(Locale.ROOT);
         if (name.isEmpty() || name.equals("none")) return new NullSearchProvider();
         return switch (name) {
             case "tavily" -> new TavilySearchProvider(apiKey);
             case "brave" -> new BraveSearchProvider(apiKey);
-            // DeepSeek 与聊天共用凭据：WEBSEARCH_API_KEY 没单配时回退到 DEEPSEEK_API_KEY
-            case "deepseek" -> new DeepSeekSearchProvider(
-                apiKey == null || apiKey.isBlank() ? deepseekKey : apiKey, deepseekBase);
+            // 只用 WEBSEARCH_API_KEY：**不回退** LLM 的 key（那是另一笔账、另一套权限）
+            case "deepseek" -> new DeepSeekSearchProvider(apiKey, baseUrl);
             default -> new NullSearchProvider("未知的 WEBSEARCH_PROVIDER=" + providerName
                 + "（可用：deepseek / tavily / brave / none）。当前未接外部搜索，可改用 search_news 或 web_fetch。");
         };

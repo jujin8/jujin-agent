@@ -3729,3 +3729,23 @@ DAG 的辩论/观察员会生产 DAG 之外的新论点，而 agent 只能问已
   从 `AgentDiagnosis` 注入账本。
 
 验证：`WebAbilityTest` 断言搜索与语料输出都含 `[E1]`；1449 测试全绿、五道守卫全绿。
+
+#### 配置键：搜索/抓取**独立**于 LLM 凭据（2026-11-11）
+
+原先把 DeepSeek 的搜索/抓取挂在 `DEEPSEEK_API_KEY`（那是 `LLM_API_KEY` 的回退别名）上，
+理由是"少配一个 key"。这个理由站不住：搜索与聊天**两笔账、两套权限** —— 混用会让"关掉搜索"
+必须动 LLM 配置，换 LLM 厂家（比如现在指向别家）也会把搜索带停。
+
+现在四个键各自独立，均支持 `-D` / env / `FREEWAY_` 前缀 / `config.json`，构造期注入（改完重启）：
+
+| 键 | 用途 | 默认 |
+|---|---|---|
+| `WEBSEARCH_PROVIDER` | `none\|deepseek\|tavily\|brave` | `none` |
+| `WEBSEARCH_API_KEY` | 搜索凭据 | 空 |
+| `WEBSEARCH_BASE_URL` | deepseek 搜索网关 | `https://api.deepseek.com` |
+| `WEBFETCH_PROVIDER` | `local\|deepseek` | `local` |
+| `WEBFETCH_API_KEY` | 抓取凭据 | 空 |
+| `WEBFETCH_BASE_URL` | deepseek 抓取网关 | `https://api.deepseek.com` |
+
+不再有任何"回退到 LLM key"的分支；`WebSearchTest.deepseekSearchNeedsItsOwnKey` 钉住
+"没配搜索 key 就是没就绪，且错误串指向正确的键"。`configuration.md` 补了 3.1 节。

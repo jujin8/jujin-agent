@@ -51,6 +51,24 @@ mvn -pl jujin-agent-app exec:java -Dexec.mainClass=com.jujin.agent.app.AgentApp
 | `INFOWAY_API_KEY` | Infoway 增强数据(缺省则该 adapter 优雅降级) | 空 |
 | `NOTIFY_WEBHOOK_URL` | 企业微信机器人通知 URL | 空 |
 
+### 3.1 外部搜索 / 抓取（独立凭据，**不复用 LLM key**）
+
+| 配置项 | 作用 | 默认 |
+|---|---|---|
+| `WEBSEARCH_PROVIDER` | 搜索 provider：`none` / `deepseek` / `tavily` / `brave` | `none` |
+| `WEBSEARCH_API_KEY` | 搜索凭据（above 任一付费 provider 都要） | 空 |
+| `WEBSEARCH_BASE_URL` | `deepseek` provider 的网关地址 | `https://api.deepseek.com` |
+| `WEBFETCH_PROVIDER` | 抓取通道：`local`（自己抽正文）/ `deepseek`（按其返回的 Markdown） | `local` |
+| `WEBFETCH_API_KEY` | 抓取凭据（`deepseek` 通道要） | 空 |
+| `WEBFETCH_BASE_URL` | `deepseek` 抓取的网关地址 | `https://api.deepseek.com` |
+
+> 搜索与抓取各有自己的 key：与聊天是两笔账、两套权限。混用会让"关掉搜索"必须动 LLM 配置，
+> 换 LLM 厂家也会把搜索带停。四者都支持 env / `-D` / `config.json`，优先级
+> `-D` > 环境变量 > `FREEWAY_` 前缀 > `config.json`。改完需重启（值在构造期注入）。
+>
+> 没配 `WEBSEARCH_API_KEY` 时 `web_search` 会抓内置 Bing 搜索页兜底（零 key，正文带噪声并明确标注）；
+> 没配 `WEBFETCH_API_KEY` 时 `WEBFETCH_PROVIDER=deepseek` 会回退本地抓取并 WARN。
+
 ### 4. HTTP 服务(框架,可选)
 
 | 配置项 | 作用 | 默认 |

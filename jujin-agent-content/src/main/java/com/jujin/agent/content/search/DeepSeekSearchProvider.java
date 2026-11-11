@@ -14,8 +14,8 @@ import java.time.Duration;
 /**
  * DeepSeek 搜索 —— {@code POST {base}/v1/tools/search}，与聊天**同一个 API key**。
  *
- * <p>为什么值得接：多数搜索服务要单独申请凭据，而 DeepSeek 的 key 本来就配在
- * {@code DEEPSEEK_API_KEY} / {@code LLM_API_KEY} 上 —— 对已有部署，"能搜"不需要再申请一次。
+ * <p>凭据独立配置（{@code WEBSEARCH_API_KEY}），**不复用 LLM 的 key**：搜索与聊天是两笔账、
+ * 两套权限，混在一起会让"关掉搜索"必须动 LLM 配置，换 LLM 厂家也会把搜索带停。
  * 仍然是按成功请求计费，这一点与 Tavily/Brave 没有区别。
  *
  * <p>接口形状（2026-10 上线）：请求 {@code {"query","count","need_content","ori_question"}}，
@@ -53,7 +53,7 @@ public final class DeepSeekSearchProvider implements SearchProvider {
 
     @Override
     public SearchResult search(SearchQuery query) {
-        if (!ready()) return SearchResult.notConfigured("DeepSeek 搜索未配置密钥（WEBSEARCH_API_KEY / DEEPSEEK_API_KEY）");
+        if (!ready()) return SearchResult.notConfigured("DeepSeek 搜索未配置密钥（WEBSEARCH_API_KEY）");
 
         String body = """
             {"query":%s,"count":%d,"need_content":false}"""
@@ -69,7 +69,7 @@ public final class DeepSeekSearchProvider implements SearchProvider {
             var resp = http.send(req, HttpResponse.BodyHandlers.ofString());
             int code = resp.statusCode();
             if (code == 401 || code == 403) {
-                return SearchResult.failed(id(), "DeepSeek 搜索鉴权失败（HTTP " + code + "）—— 检查 DEEPSEEK_API_KEY");
+                return SearchResult.failed(id(), "DeepSeek 搜索鉴权失败（HTTP " + code + "）—— 检查 WEBSEARCH_API_KEY");
             }
             if (code == 429) {
                 return SearchResult.failed(id(), "DeepSeek 搜索限流（HTTP 429）—— 稍后再试或换 provider");

@@ -128,8 +128,9 @@ Corpus（语料）                        Retriever（检索算法）           
 | `tools/fetch` | `WebFetchSource` 的**第二条通道**（按配置选 `WebFetcher` 或 DeepSeek fetch），**不是新工具** |
 | 429 / 401 / `results:[]` | `RATE_LIMIT` / `AUTH` / `EMPTY` —— 三种必须分开 |
 
-配置沿用现有形状：`WEBSEARCH_PROVIDER=deepseek|tavily|brave|none` + `WEBSEARCH_API_KEY`
-（缺省回退到 `DEEPSEEK_API_KEY`）。这不新增配置项，只是多一个 provider 值。
+配置：`WEBSEARCH_PROVIDER=deepseek|tavily|brave|none` + `WEBSEARCH_API_KEY`（**独立凭据，
+不复用 LLM 的 key**）；抓取另有 `WEBFETCH_PROVIDER=local|deepseek` + `WEBFETCH_API_KEY`。
+两者各自记账、各自开关：关搜索不必动 LLM 配置，换 LLM 厂家也不会把搜索带停。
 
 > 实现纪律：字段名以上线后的官方文档为准，先用**桩服务**把三种失败（429/401/空结果）钉住，
 > 再接真 key 跑一次。仓库里没有 DeepSeek key（当前 `LLM_BASE_URL` 指向别家），
@@ -167,7 +168,7 @@ Corpus（语料）                        Retriever（检索算法）           
 
 | 步 | 状态 | 内容 |
 |---|---|---|
-| P1（DeepSeek） | ✅ 完成 | `DeepSeekSearchProvider`（`/v1/tools/search`）+ `DeepSeekFetchProvider`（`/v1/tools/fetch`）+ `FetchChannel`（`WEBFETCH_PROVIDER=local\|deepseek`）。配置：`WEBSEARCH_PROVIDER=deepseek`，key 缺省回退 `DEEPSEEK_API_KEY`。桩测覆盖 正常/空结果/401/429/5xx/解析，fetch 另测 SSRF 与 4xx |
+| P1（DeepSeek） | ✅ 完成 | `DeepSeekSearchProvider`（`/v1/tools/search`）+ `DeepSeekFetchProvider`（`/v1/tools/fetch`）+ `FetchChannel`（`WEBFETCH_PROVIDER=local\|deepseek`）。配置：`WEBSEARCH_PROVIDER=deepseek` + `WEBSEARCH_API_KEY`（独立凭据，不复用 LLM key）；抓取用 `WEBFETCH_API_KEY`。桩测覆盖 正常/空结果/401/429/5xx/解析，fetch 另测 SSRF 与 4xx |
 | P0（契约） | ✅ 完成 | `storage.evidence`：`Evidence / EvidenceQuery / EvidenceScope / EvidenceResult / EvidenceSource / EvidenceStatus / SourceKind / RetrievalMode / EvidenceGateway`；`content.evidence` 三个适配器：`WebSearchSource`、`WebFetchSource`、`LocalCorpusSource`（RAG 的落点） |
 | P0 余下 | ⬜ 待做 | `MarketSource`（结构化：`DataSpec`+`TopicDataResolver`）、`MemorySource`（`DiagnosisMemories`/`ReportStore`）、`NewsSource`（`NewsClient`/`SearchRouter`） |
 | P1 余下 | ⬜ 待做 | `web_search` / `web_fetch` 工具改为经 `EvidenceGateway`（行为不变，换实现路径） |
