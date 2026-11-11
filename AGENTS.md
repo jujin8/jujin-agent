@@ -95,6 +95,8 @@ JJ_DATA=/Users/dzb/Projects/jujin-agent-data/data java -jar jujin-agent-app/targ
   开关 `agent.memory.inject` / `agent.memory.extract` 正交，都不影响工具本身。
   **注入用 `injectForPrompt`，不要退回“最近 N 条”**：preference/decision 常驻
   （30 条 / 2000 字；超限保留最早 4 条 + 最新 26 条并显式提示），fact/note 只取最新 6 条。
+  **近义合并**：`remember` 会并掉同一件事的两种说法（数字/否定词不同绝不并；保留长正文与旧 id）；
+  存量清理用 `consolidate(accountId, dryRun)`。字面去重保留小数点（1.5% ≠ 15%）。
   **检索不要退回“命中任一二元组即入选”**：IDF + 相对阈值 0.5 + 数字边界 + 单字兜底
   （仅二元组全空且查询 ≥4 字）；标注集 R@5 0.56 → 0.88。
   实体链接在 `abilities.memory.EntityLinker`：名称↔代码，**只认目录里唯一的提法**，

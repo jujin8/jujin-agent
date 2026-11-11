@@ -39,6 +39,109 @@ class AgentMemoryStoreTest {
         assertEquals(1, store.count(ACC));
     }
 
+    /** 同一件事换个说法只留一条，保留信息更全的那份正文。 */
+    @Test
+    void mergesNearDuplicateWording(@TempDir Path home) {
+        var store = new AgentMemoryStore(home);
+        var first = store.remember(ACC, "preference", "用户只做中线，持仓周期 1–3 个月", "tool");
+        var merged = store.remember(ACC, "preference", "用户只做中线，持仓 1 到 3 个月", "tool");
+
+        assertNotNull(merged, "近义条目应并进已有条目，而不是新增");
+        assertEquals(1, store.count(ACC));
+        assertEquals(first.id(), merged.id(), "合并要沿用旧 id（forget 的引用不能失效）");
+        assertTrue(merged.text().contains("中线"), merged.text());
+    }
+
+    /** 数字不同就是两条约束：20% 与 10% 绝不能合并。 */
+    @Test
+    void differentNumbersDoNotMerge(@TempDir Path home) {
+        var store = new AgentMemoryStore(home);
+        store.remember(ACC, "preference", "用户单票仓位不超过 20%", "tool");
+        store.remember(ACC, "preference", "用户单票仓位不超过 10%", "tool");
+        assertEquals(2, store.count(ACC));
+    }
+
+    /** 否定翻转是相反的两件事，相似度再高也不能并。 */
+    @Test
+    void negationFlipDoesNotMerge(@TempDir Path home) {
+        var store = new AgentMemoryStore(home);
+        store.remember(ACC, "preference", "用户不碰 ST 股", "tool");
+        store.remember(ACC, "preference", "用户碰 ST 股", "tool");
+        assertEquals(2, store.count(ACC));
+    }
+
+    /** 一条是另一条的展开（补了细节）→ 并成更全的那条。 */
+    @Test
+    void subsetExpansionMergesToLonger(@TempDir Path home) {
+        var store = new AgentMemoryStore(home);
+        store.remember(ACC, "preference", "用户不碰 ST 股", "tool");
+        store.remember(ACC, "preference", "用户不碰 ST 股，包括 *ST 与摘帽预期炒作", "tool");
+
+        assertEquals(1, store.count(ACC));
+        assertTrue(store.all(ACC).get(0).text().contains("摘帽"), store.all(ACC).get(0).text());
+    }
+
+    /** 缩写说法（去掉"纪律"、换"就"）也要能并 —— 靠重叠系数，不是字面相等。 */
+    @Test
+    void paraphraseStopLossMerges(@TempDir Path home) {
+        var store = new AgentMemoryStore(home);
+        store.remember(ACC, "preference", "用户止损纪律：亏损 8% 无条件离场", "tool");
+        store.remember(ACC, "preference", "用户亏损 8% 就离场", "tool");
+        assertEquals(1, store.count(ACC));
+    }
+
+    /** 小数点不能被当成标点剥掉：1.5% 与 15% 是两条不同约束。 */
+    @Test
+    void decimalPointsAreSignificant(@TempDir Path home) {
+        var store = new AgentMemoryStore(home);
+        store.remember(ACC, "preference", "用户目标年化 1.5%", "tool");
+        store.remember(ACC, "preference", "用户目标年化 15%", "tool");
+        assertEquals(2, store.count(ACC));
+    }
+
+    /**
+     * 存量合并：dry-run 只出报告、不动文件；apply 之后同一份数据可重复跑（第二次 0 条）。
+     */
+    @Test
+    void consolidateReportsThenApplies(@TempDir Path home) throws Exception {
+        var store = new AgentMemoryStore(home);
+        seed(store,
+            "用户只做中线，持仓周期 1–3 个月",
+            "用户只做中线，持仓 1 到 3 个月",
+            "用户不碰 ST 股");
+
+        var dry = store.consolidate(ACC, true);
+        assertEquals(3, dry.before());
+        assertEquals(2, dry.after());
+        assertEquals(1, dry.merged());
+        assertEquals(3, store.count(ACC), "dry-run 不能动数据");
+        assertTrue(dry.mergedAway().contains("用户只做中线，持仓 1 到 3 个月"));
+
+        var applied = store.consolidate(ACC, false);
+        assertEquals(2, store.count(ACC));
+        assertEquals(2, applied.after());
+        assertEquals(0, store.consolidate(ACC, false).merged(), "再跑一次应当无事可做");
+        assertTrue(new AgentMemoryStore(home).count(ACC) == 2, "合并结果要落盘");
+    }
+
+    private static void seed(AgentMemoryStore store, String... texts) throws Exception {
+        Path f = store.file(ACC);
+        Files.createDirectories(f.getParent());
+        var root = com.jujin.freeway.commons.json.JsonUtils.object();
+        com.jujin.agent.storage.StoreFormat.putVersion(root, AgentMemoryStore.FORMAT_VERSION);
+        var arr = root.newArray("entries");
+        for (int i = 0; i < texts.length; i++) {
+            var o = arr.addObject();
+            o.put("id", "m-seed" + i);
+            o.put("kind", "preference");
+            o.put("text", texts[i]);
+            o.put("createdAt", "2026-11-01 10:00:00");
+            o.put("updatedAt", "2026-11-01 10:00:00");
+            o.put("source", "tool");
+        }
+        Files.writeString(f, com.jujin.freeway.commons.json.JsonUtils.stringifyPretty(root));
+    }
+
     @Test
     void blankIsRejected(@TempDir Path home) {
         var store = new AgentMemoryStore(home);

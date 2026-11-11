@@ -117,6 +117,28 @@ public final class AgentMemoryStore {
     /** 中文百分比（"百分之二十" → "20%"）：数字归一的一部分，避免同义数字互相召不回。 */
     private static final Pattern CN_PERCENT = Pattern.compile("百分之([零一二三四五六七八九十百两]+)");
 
+    /**
+     * 近义合并的三个门槛（改之前先看 {@code AgentMemoryStoreTest} 里的成对用例）。
+     *
+     * <p>二元组重叠系数比 Jaccard 更适合"一长一短"（"不碰 ST 股" vs "…包括 *ST…"）；
+     * 长度比挡住"短句恰好被长句包含"的极端情况。
+     */
+    static final double MERGE_OVERLAP = 0.6;
+    static final double MERGE_MIN_LENGTH_RATIO = 0.5;
+    static final int MERGE_MIN_CHARS = 6;
+
+    /** 数字 token：合并前必须完全一致（20% 与 10% 是两条不同的约束）。 */
+    private static final Pattern NUMBER = Pattern.compile("\\d+(?:\\.\\d+)?");
+
+    /**
+     * 否定标记：存在性必须一致（"碰 ST" 与 "不碰 ST" 是相反的两件事）。
+     *
+     * <p>用**词**而不是拆成单字：拆字会把"禁<u>止</u>""<u>回</u>避"里的字当成否定词，
+     * 于是"止损纪律"被判成否定句，和"亏损 8% 就离场"反而合并不了（实测踩到）。
+     */
+    private static final List<String> NEGATIONS = List.of(
+        "不", "别", "勿", "禁止", "回避", "避免", "拒绝", "没");
+
     /** 合法的记忆种类（未知值一律落成 {@link #KIND_NOTE}，不拒绝写入）。 */
     public static final String KIND_PREFERENCE = "preference";
     public static final String KIND_FACT = "fact";
@@ -141,6 +163,18 @@ public final class AgentMemoryStore {
         public Entry {
             if (kind == null || kind.isBlank()) kind = KIND_NOTE;
             if (source == null) source = "manual";
+        }
+    }
+
+    /**
+     * 一次存量合并的结果（dry-run 时 {@code before == after}、文件不动）。
+     *
+     * @param mergedAway 被并掉的正文（按原顺序），给 dry-run 报告用
+     */
+    public record Consolidation(boolean dryRun, int before, int after, int merged,
+                                List<String> mergedAway) {
+        public Consolidation {
+            mergedAway = mergedAway == null ? List.of() : List.copyOf(mergedAway);
         }
     }
 
@@ -361,6 +395,17 @@ public final class AgentMemoryStore {
                 }
             }
             String now = LocalDateTime.now().format(TS);
+            // 同一件事换个说法（"1–3 个月" vs "1 到 3 个月"）不该各占一条：
+            // 并进已有条目，保留较长的那份正文（信息更全），id/createdAt 不变。
+            for (int i = 0; i < list.size(); i++) {
+                var existing = list.get(i);
+                if (!nearDuplicate(existing.text(), clean)) continue;
+                var merged = mergeEntries(existing, clean, k, src, now);
+                list.set(i, merged);
+                save(accountId, list);
+                LOG.info("[memory] 近义条目合并：{} ← {}", existing.text(), clean);
+                return merged;
+            }
             var entry = new Entry("m-" + UUID.randomUUID().toString().substring(0, 8),
                 k, clean, now, now, src);
             list.add(entry);
@@ -372,6 +417,44 @@ public final class AgentMemoryStore {
             save(accountId, list);
             return entry;
         }
+    }
+
+    /**
+     * 存量近义合并（一次性清理用）。
+     *
+     * <p>新写入在 {@link #remember} 里已经会合并；这里处理**历史数据**。
+     * {@code dryRun=true} 只出报告、不动文件 —— 先在真实库上跑 dry-run，看清楚要并哪些，
+     * 再决定是否 apply。
+     */
+    public Consolidation consolidate(String accountId, boolean dryRun) {
+        synchronized (lock) {
+            var list = new ArrayList<>(load(accountId));
+            var kept = new ArrayList<Entry>();
+            var mergedAway = new ArrayList<String>();
+            for (var e : list) {
+                int at = -1;
+                for (int i = 0; i < kept.size(); i++) {
+                    if (nearDuplicate(kept.get(i).text(), e.text())) {
+                        at = i;
+                        break;
+                    }
+                }
+                if (at < 0) {
+                    kept.add(e);
+                    continue;
+                }
+                kept.set(at, mergeEntries(kept.get(at), e));
+                mergedAway.add(e.text());
+            }
+            if (!dryRun && !mergedAway.isEmpty()) save(accountId, kept);
+            return new Consolidation(dryRun, list.size(), kept.size(), mergedAway.size(),
+                mergedAway);
+        }
+    }
+
+    /** 等价于 {@code consolidate(accountId, false)}。 */
+    public Consolidation consolidate(String accountId) {
+        return consolidate(accountId, false);
     }
 
     /** 删一条。返回是否真的删掉了。 */
@@ -472,10 +555,99 @@ public final class AgentMemoryStore {
         };
     }
 
+    /**
+     * 两条正文是不是**同一件事的两种说法**。
+     *
+     * <p>判据顺序很重要：
+     * <ol>
+     *   <li>规范化后完全相同 → 是；</li>
+     *   <li>一条是另一条的**展开**（"不碰 ST 股" ⊂ "…包括 *ST…"）→ 是，保留长的那条；</li>
+     *   <li><b>数字集合不同 → 不是</b>（20% 与 10% 是两条不同约束）；</li>
+     *   <li><b>否定标记不一致 → 不是</b>（"碰 ST" 与 "不碰 ST" 相反）；</li>
+     *   <li>最后才看二元组重叠系数与长度比 —— 只对"换个说法"生效。</li>
+     * </ol>
+     *
+     * <p>先挡数字/否定，是因为相似度对"20%"和"10%"几乎一样高（只差一个字），
+     * 而这两条合并的后果比漏合并严重得多。
+     */
+    static boolean nearDuplicate(String a, String b) {
+        String x = normalizeForCompare(a);
+        String y = normalizeForCompare(b);
+        if (x.isEmpty() || y.isEmpty()) return false;
+        if (x.equals(y)) return true;
+        if (x.length() < 4 || y.length() < 4) return false;
+        if (x.contains(y) || y.contains(x)) return true;
+        if (!numbers(x).equals(numbers(y))) return false;
+        if (hasNegation(x) != hasNegation(y)) return false;
+        if (Math.min(x.length(), y.length()) < MERGE_MIN_CHARS) return false;
+        double ratio = (double) Math.min(x.length(), y.length()) / Math.max(x.length(), y.length());
+        return ratio >= MERGE_MIN_LENGTH_RATIO && overlap(x, y) >= MERGE_OVERLAP;
+    }
+
+    /** 二元组重叠系数 = 交集 / 较短集合大小（对"一长一短"比 Jaccard 稳）。 */
+    private static double overlap(String x, String y) {
+        var a = bigrams(x);
+        var b = bigrams(y);
+        if (a.isEmpty() || b.isEmpty()) return 0;
+        int inter = 0;
+        for (String s : a) if (b.contains(s)) inter++;
+        return (double) inter / Math.min(a.size(), b.size());
+    }
+
+    private static java.util.Set<String> bigrams(String s) {
+        var out = new HashSet<String>();
+        if (s.length() == 1) {
+            out.add(s);
+            return out;
+        }
+        for (int i = 0; i + 2 <= s.length(); i++) out.add(s.substring(i, i + 2));
+        return out;
+    }
+
+    private static java.util.Set<String> numbers(String text) {
+        var out = new HashSet<String>();
+        var m = NUMBER.matcher(text);
+        while (m.find()) out.add(m.group());
+        return out;
+    }
+
+    private static boolean hasNegation(String text) {
+        for (String m : NEGATIONS) {
+            if (text.contains(m)) return true;
+        }
+        return false;
+    }
+
+    /** 合并两条：保留较长正文（信息更全），id/createdAt 用 base 的。 */
+    private static Entry mergeEntries(Entry base, String text, String kind, String source, String now) {
+        boolean useNew = text.length() >= base.text().length();
+        return new Entry(base.id(),
+            useNew ? kind : base.kind(),
+            useNew ? text : base.text(),
+            base.createdAt(),
+            now,
+            source);
+    }
+
+    /** 存量合并用：两条已有条目的合并（updatedAt 取较新、source 取后者）。 */
+    private static Entry mergeEntries(Entry base, Entry other) {
+        boolean useOther = other.text().length() >= base.text().length();
+        String updated = other.updatedAt().compareTo(base.updatedAt()) >= 0
+            ? other.updatedAt() : base.updatedAt();
+        return new Entry(base.id(),
+            useOther ? other.kind() : base.kind(),
+            useOther ? other.text() : base.text(),
+            base.createdAt(),
+            updated,
+            other.source());
+    }
+
     /** 空白/标点差异不算新记忆 —— "我偏好高股息" 与 "我偏好高股息。" 是同一条。 */
     private static String normalizeForCompare(String text) {
         if (text == null) return "";
-        return text.toLowerCase(Locale.ROOT).replaceAll("[\\s，。、；：！？,.!?;:'\"（）()【】\\[\\]]", "");
+        // 不要去掉小数点：1.5% 与 15% 是两条不同的约束（旧写法把 "." 一起剥了）
+        return text.toLowerCase(Locale.ROOT)
+            .replaceAll("[\\s，。、；：！？,!?;:'\"（）()【】\\[\\]]", "");
     }
 
     private enum TermKind { BIGRAM, UNIGRAM, ASCII }
