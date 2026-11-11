@@ -14,7 +14,7 @@
         </template>
         <!-- 逐字输出：经理正在写的那一段。只有流式端点 + 支持流式的模型才会出现 -->
         <div v-if="diagStore.diagLoading && diagStore.diagStream" class="diag-stream">
-          <div class="diag-stream-tag">模型正在输出（原始）</div>
+          <div class="diag-stream-tag">研究经理正在写论点</div>
           <span class="diag-stream-caret">▍</span>{{ diagStore.diagStream }}
         </div>
         <div class="progress-timeline" >

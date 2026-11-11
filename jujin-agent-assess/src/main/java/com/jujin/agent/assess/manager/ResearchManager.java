@@ -8,6 +8,7 @@ import com.jujin.agent.assess.contract.ManagerOutput;
 import com.jujin.agent.storage.*;
 import com.jujin.agent.runtime.core.AgentEvent;
 import com.jujin.agent.assess.core.KEY;
+import com.jujin.agent.assess.core.StreamFieldPreview;
 import com.jujin.agent.assess.core.NodeOutput;
 import com.jujin.agent.assess.store.DiagnosisMemory;
 import com.jujin.agent.assess.store.DiagnosisMemories;
@@ -252,18 +253,26 @@ public final class ResearchManager {
     private static java.util.function.Consumer<String> deltaSink(FlowContext ctx) {
         var listener = ctx == null ? null : ctx.<DiagnosisEvent.Listener>getAs(KEY.LISTENER);
         if (listener == null) return null;          // 无订阅者 → 走非流式（行为与以前完全一致）
+        // 只把**论点正文**推出去：经理的输出是 JSON，直接推原始字符流，用户看到的是
+        // {"llm_thesis":"… 这种结构噪声。提取器能容忍任意位置切开（见 StreamFieldPreview）。
+        var preview = new StreamFieldPreview(FIELD_THESIS);
         var buffer = new StringBuilder();
         return chunk -> {
             if (chunk == null || chunk.isEmpty()) return;
-            buffer.append(chunk);
+            preview.feed(chunk, buffer::append);
             boolean enough = buffer.length() >= 24
-                || chunk.indexOf('。') >= 0 || chunk.indexOf('\n') >= 0;
-            if (!enough) return;
+                || buffer.indexOf("。") >= 0 || buffer.indexOf("\n") >= 0
+                // 字段闭合时把剩下的尾巴也推出去 —— 否则短论点（<24 字）会一直憋着不显示
+                || preview.finished();
+            if (!enough || buffer.length() == 0) return;
             var text = buffer.toString();
             buffer.setLength(0);
             listener.onEvent(DiagnosisEvent.delta("manager", "研报综合", MANAGER_PROGRESS, text));
         };
     }
+
+    /** 流式预览取哪个字段：经理的论点正文。字段名写一次，改契约时只改这里。 */
+    private static final String FIELD_THESIS = "llm_thesis";
 
     private static java.util.function.Consumer<AgentEvent> progressSink(
             FlowContext ctx) {
