@@ -541,6 +541,16 @@ public class LlmClientDefault implements LlmClient {
         } catch (RuntimeException ignored) {
             // 计量绝不打断请求
         }
+        // 模型版本快照：供应商给的自我标识（system_fingerprint / 回显 model）——
+        // 配置没变但实现变了，只有它能发现（见 ModelVersion 的说明与局限）
+        if (json != null) {
+            try {
+                com.jujin.agent.assess.core.ModelVersion.observe(model, gatewayUrl,
+                    json.getString("model"), json.getString("system_fingerprint"));
+            } catch (RuntimeException ignored) {
+                // 观测失败绝不打断请求
+            }
+        }
         JsonArray choices = json != null ? json.getArray("choices") : null;
         if (choices == null || choices.isEmpty()) throw new IOException("LLM returned empty choices");
         JsonObject choice0 = choices.getObject(0);

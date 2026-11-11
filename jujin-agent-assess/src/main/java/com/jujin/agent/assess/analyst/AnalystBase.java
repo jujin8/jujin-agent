@@ -449,13 +449,17 @@ public abstract class AnalystBase implements Analyst {
      * <p>只带模型不够：故障桩那次模型名与真实一致（都是默认模型），区别只在 base URL。
      * 任何一处为空都统一写 unknown，保证键稳定可读。
      */
-    private String modelKey() {
+    String modelKey() {
         if (fastLlm == null) return "unknown";
         String m = fastLlm.modelId();
         String p = fastLlm.providerId();
         String model = m == null || m.isBlank() ? "unknown" : m.trim();
         String provider = p == null || p.isBlank() ? "unknown" : p.trim();
-        return model + "@" + provider;
+        String base = model + "@" + provider;
+        // 供应商给了指纹才拼进键：回显模型与配置模型通常相同，拼进去只是同一件事写两遍。
+        // 指纹变化 ⇒ 键变化 ⇒ 旧条目失联（这正是要的效果）。
+        String token = com.jujin.agent.assess.core.ModelVersion.tokenFor(model, provider);
+        return token != null && token.startsWith("fp:") ? base + "#" + token.substring(3) : base;
     }
 
     /** 本分析师的 LLM 预算（秒）。测试覆盖成 1 秒来钉住超时路径。 */

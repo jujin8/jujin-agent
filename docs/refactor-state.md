@@ -3871,3 +3871,19 @@ market:data / memory:diagnosis / news:finance + announcements 别名。
 验证（真跑）：清空缓存后 `mode=light` 601009 —— 七个分析师写出新键名文件
 （`..._value_mimov26flashhttpsapixiaomimimocomv1_role_*.json`）；再清掉整单缓存重跑，
 七个分析师全部 `reused from cache` —— 写与读都按新键走。1473 测试全绿、五道守卫全绿。
+
+### 模型版本快照：`system_fingerprint` 进缓存键（2026-11-11）
+
+`model@provider` 只能发现**配置**变了；同一个 model id 背后供应商静默换实现时，配置没变、结果变了。
+新增 `assess.core.ModelVersion`：把供应商返回的 `system_fingerprint`（优先）或响应回显的 `model`
+记成 token（`fp:` / `m:` / `unknown`），按 `model@provider` 持久化到
+`store/diagnosis/model-version.json`。
+
+- 分析师缓存键：token 以 `fp:` 开头才拼进键（回显模型与配置模型通常相同，拼进去只是重复）；
+- 整单指纹：三档模型各自有 `fp:` 时拼进去；
+- **局限写进类注释**：指纹只有调用之后才知道，而键要在调用之前算。所以"进程内发生过一次调用并
+  发现变化"之后，旧条目才失联；全程只走缓存时发现不了供应商换实现。这是"不额外付费探测"的代价。
+
+实测（本机供应商）：`system_fingerprint` 不返回，快照记为 `m:mimo-v2.6-flash`，缓存键保持
+`model@provider` 不变 —— 功能是"备而不用"，等换到会回指纹的供应商时自动生效。
+`AnalystModelKeyTest` 钉住"有指纹时键必须跟着变"。

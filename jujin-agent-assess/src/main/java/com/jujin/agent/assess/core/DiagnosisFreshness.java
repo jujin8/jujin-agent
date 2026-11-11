@@ -53,7 +53,8 @@ public final class DiagnosisFreshness {
         this.announcementsCache = announcementsCache;
         this.sectorCache = sectorCache;
         this.modelKey = nz(fastModel) + ":" + nz(deepModel) + ":" + nz(thinkingModel)
-            + "@" + nz(baseUrl);
+            + "@" + nz(baseUrl)
+            + fpOf(fastModel, baseUrl) + fpOf(deepModel, baseUrl) + fpOf(thinkingModel, baseUrl);
     }
 
     /**
@@ -120,6 +121,12 @@ public final class DiagnosisFreshness {
         if (c.isPresent() && i.isPresent())
             return c.get().isAfter(i.get()) ? c : i;
         return c.isPresent() ? c : i;
+    }
+
+    /** 供应商给过指纹才有内容；没有就空串（不改变旧键的行为）。 */
+    private static String fpOf(String model, String baseUrl) {
+        String t = ModelVersion.tokenFor(model, baseUrl);
+        return t != null && t.startsWith("fp:") ? "#" + t.substring(3) : "";
     }
 
     private static String nz(String s) {
