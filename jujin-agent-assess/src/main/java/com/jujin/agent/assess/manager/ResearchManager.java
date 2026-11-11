@@ -65,7 +65,7 @@ public final class ResearchManager {
      * 所以行为不变；但**将来谁把它标成 WRITE，会被拒绝而不是静默执行** ——
      * 这正是这条路径此前完全绕过审批所缺的那道闸。
      */
-    static final com.jujin.agent.effects.ApprovalPolicy TOOL_APPROVAL =
+    public static final com.jujin.agent.effects.ApprovalPolicy TOOL_APPROVAL =
         com.jujin.agent.effects.ApprovalPolicy.unattended(java.util.Set.of());
 
     /** manager 节点的进度百分比，与图定义（stock-diagnosis.json 的 meta.progress）同值。 */
@@ -154,17 +154,17 @@ public final class ResearchManager {
      * 按本次请求上下文装配 tools —— 工具闭包捕获 code/market/session，
      * 所以注册表是**请求级**的（不可跨请求复用）。
      */
-    com.jujin.agent.runtime.tool.ToolRegistry toolsFor(
+    public com.jujin.agent.runtime.tool.ToolRegistry toolsFor(
             FlowContext ctx, String code, Market market, DataSession session) {
         return new com.jujin.agent.runtime.tool.ToolRegistry()
-            .register(tool("searchNews",
+            .register(com.jujin.agent.assess.core.ToolSpecs.tool("searchNews",
                 "Search financial news for specific topics.",
                 com.jujin.agent.runtime.core.Sensitivity.NETWORK,
                 Map.of("query", Map.of("type", "string", "description", "Search query")),
                 List.of("query"),
                 args -> NewsClient.formatArticles(
                     newsClient.search((String) args.get("query"), market))))
-            .register(tool("getFundFlow",
+            .register(com.jujin.agent.assess.core.ToolSpecs.tool("getFundFlow",
                 "Get structured capital flow data (A-shares only).",
                 com.jujin.agent.runtime.core.Sensitivity.NETWORK,
                 Map.of(KEY.CODE, Map.of("type", "string", "description", "Stock code")),
@@ -175,7 +175,7 @@ public final class ResearchManager {
                     var nb = fundFlowClient.fetchNorthboundNet();
                     return FundFlowClient.format(ff, nb);
                 }))
-            .register(tool("deepenData",
+            .register(com.jujin.agent.assess.core.ToolSpecs.tool("deepenData",
                 "Re-fetch data for a topic with stricter freshness. Use when an analyst report "
                     + "appears stale or when critical claims need the most current data. "
                     + "Topics: FINANCIALS, NEWS, SENTIMENT, FUND_FLOW, SIGNALS.",
@@ -184,7 +184,7 @@ public final class ResearchManager {
                     "description", "Data topic to deepen: FINANCIALS|NEWS|SENTIMENT|FUND_FLOW|SIGNALS")),
                 List.of("topic"),
                 args -> runDeepenData((String) args.get("topic"), code, market, session)))
-            .register(tool("ask_analyst",
+            .register(com.jujin.agent.assess.core.ToolSpecs.tool("ask_analyst",
                 "Ask ONE analyst a specific follow-up question — use it when reports CONFLICT "
                     + "or a claim needs a focused answer (e.g. \"new plant will change Q3 depreciation?\"). "
                     + "Answer comes back to you only; the pipeline snapshot is NOT modified. "
@@ -197,36 +197,6 @@ public final class ResearchManager {
                 List.of("role", "question"),
                 args -> askAnalyst(ctx, args)))
 ;
-    }
-
-    /** 允许抛受检异常的工具体（行情/新闻客户端多数声明 throws IOException）。 */
-    @FunctionalInterface
-    private interface ThrowingBody {
-        String apply(Map<String, Object> args) throws Exception;
-    }
-
-    /**
-     * 轻量 tool 工厂：把"名字/说明/副作用等级/参数/实现"绑成一个对象。
-     *
-     * <p><b>副作用等级必须显式声明</b>：这三个工具里有三个是联网取数（会触发外部请求），
-     * 此前全部走 {@code Tool} 的默认值 {@code READ} —— 声明成只读，等于告诉审批闸
-     * "这个工具不用管"。等级决定 AgentLoop 放不放行，写错了闸就是空的。
-     */
-    private static com.jujin.agent.runtime.tool.Tool tool(
-            String name, String desc, com.jujin.agent.runtime.core.Sensitivity sensitivity,
-            Map<String, Object> properties,
-            List<String> required, ThrowingBody body) {
-        Map<String, Object> schema = Map.of(
-            "type", "object", "properties", properties, "required", required);
-        return new com.jujin.agent.runtime.tool.Tool() {
-            @Override public String name() { return name; }
-            @Override public String description() { return desc; }
-            @Override public com.jujin.agent.runtime.core.Sensitivity sensitivity() { return sensitivity; }
-            @Override public Map<String, Object> parametersSchema() { return schema; }
-            @Override public String invoke(Map<String, Object> args) throws Exception {
-                return body.apply(args);
-            }
-        };
     }
 
     /**

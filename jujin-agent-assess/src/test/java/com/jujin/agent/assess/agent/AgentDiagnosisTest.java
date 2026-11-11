@@ -1,0 +1,174 @@
+package com.jujin.agent.assess.agent;
+
+import com.jujin.agent.assess.analyst.AnalystBase;
+import com.jujin.agent.assess.core.KEY;
+import com.jujin.agent.assess.core.NodeOutput;
+import com.jujin.agent.assess.llm.LlmClient;
+import com.jujin.agent.assess.manager.ResearchManager;
+import com.jujin.agent.assess.agent.AgentDiagnosis;
+import com.jujin.agent.storage.Market;
+import com.jujin.freeway.commons.json.JsonObject;
+import com.jujin.freeway.commons.json.JsonUtils;
+import com.jujin.freeway.flow.FlowContext;
+import org.junit.jupiter.api.Test;
+
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.atomic.AtomicInteger;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+/**
+ * agent 模式的两块关键语义 —— **咨询**与**结果映射**。
+ *
+ * <p>为什么单独测这两处：循环本身（多轮、工具回灌、轮数上限）由 runtime 的
+ * `AgentLoopTest` 覆盖；这里要钉的是这次切片新写的东西：
+ * <ol>
+ *   <li>{@code consult_analyst} 真的把某个维度跑起来、把结论回灌给模型，并记进账本；</li>
+ *   <li>预算用尽时**不再调模型**，只回一句"收敛吧"（否则"预算"形同虚设）；</li>
+ *   <li>PM 的最终 JSON 走与 DAG 的 PM 相同的护栏（仓位上限、看多零仓降级、数值兜底）。</li>
+ * </ol>
+ */
+class AgentDiagnosisTest {
+
+    /** 一个"能跑完"的假分析师：analyze 写结论，ask 回一句话。 */
+    private static final class FakeAnalyst extends AnalystBase {
+        final AtomicInteger analyzed = new AtomicInteger();
+        final AtomicInteger asked = new AtomicInteger();
+
+        FakeAnalyst() {
+            super(new LlmClient() {
+                @Override public JsonObject chatStructured(String s, String u) {
+                    return JsonUtils.parseObject(
+                        "{\"llm_sentiment\":\"bullish\",\"llm_confidence\":72,"
+                            + "\"llm_summary\":\"估值有安全边际，等回踩\"}");
+                }
+                @Override public JsonObject chatTurn(List<Map<String, Object>> m, List<Tool> t) {
+                    return JsonUtils.parseObject("{}");
+                }
+            }, null);
+        }
+
+        @Override public String role() { return "market"; }
+        @Override public String label() { return "技术面"; }
+
+        @Override protected String buildContext(FlowContext ctx, String code, String name, Market m) {
+            return "";
+        }
+        @Override protected JsonObject callLlm(String context, String name, Market market) {
+            analyzed.incrementAndGet();
+            return JsonUtils.parseObject(
+                "{\"llm_sentiment\":\"bullish\",\"llm_confidence\":72,"
+                    + "\"llm_summary\":\"估值有安全边际，等回踩\"}");
+        }
+        @Override protected String failMessage() { return "不可用"; }
+        @Override public String ask(FlowContext ctx, String question) {
+            asked.incrementAndGet();
+            return "技术面答：" + question;
+        }
+    }
+
+    private AgentDiagnosis agent(FakeAnalyst a) {
+        // 只测咨询与映射：collector/manager 不参与，可传 null
+        return new AgentDiagnosis(null, null, null, List.of(a));
+    }
+
+    private FlowContext ctx() {
+        var ctx = FlowContext.of();
+        // 唯一标的：分析师缓存按 code+role+日期 落盘，重复跑同一 code 会命中上一次的缓存
+        // （第一次跑通、第二次 analyzed=0 —— 这正是缓存生效的证据，但会掩盖被测行为）
+        ctx.put(KEY.CODE, "AGENT-PROBE-" + System.nanoTime());
+        ctx.put(KEY.MARKET, Market.CN);
+        ctx.put(KEY.ACCOUNT_ID, "local");
+        ctx.put(KEY.INVEST_STYLE_ID, "value");
+        return ctx;
+    }
+
+    /** 咨询一次完整分析：跑起来、写进 ctx、把结论回灌给模型，并记账。 */
+    @Test
+    void consultRunsTheNodeAndFeedsTheConclusionBack() {
+        var a = new FakeAnalyst();
+        var ledger = new AgentDiagnosis.Ledger();
+        var ctx = ctx();
+
+        String answer = agent(a).consult(ctx, ledger, Map.of("role", "market"));
+
+        assertEquals(1, a.analyzed.get(), "consult（无 question）= 完整跑一遍该维度");
+        assertEquals("估值有安全边际，等回踩", NodeOutput.output(ctx, "market"),
+            "结论要写进 ctx —— 最终报告里这一维才有内容");
+        assertTrue(answer.contains("技术面") && answer.contains("估值有安全边际"),
+            "回灌给模型的是可读结论：" + answer);
+        assertEquals(List.of("market"), ledger.entries);
+    }
+
+    /** 带 question 的咨询 → 走追问，不重复跑全量。 */
+    @Test
+    void consultWithAQuestionUsesAsk() {
+        var a = new FakeAnalyst();
+        var ledger = new AgentDiagnosis.Ledger();
+
+        String answer = agent(a).consult(ctx(), ledger,
+            Map.of("role", "market", "question", "量比怎么解释？"));
+
+        assertEquals(1, a.asked.get());
+        assertEquals(0, a.analyzed.get(), "追问不该把整个维度重跑一遍");
+        assertTrue(answer.contains("技术面答：量比怎么解释？"));
+        assertEquals(List.of("market·追问"), ledger.entries);
+    }
+
+    /** 预算用尽：不再跑分析师，只回一句"收敛吧"。 */
+    @Test
+    void budgetExhaustionStopsConsultingWithoutCallingTheAnalyst() {
+        var a = new FakeAnalyst();
+        var ledger = new AgentDiagnosis.Ledger();
+        ledger.count = AgentDiagnosis.MAX_CONSULTS;
+
+        String answer = agent(a).consult(ctx(), ledger, Map.of("role", "market"));
+
+        assertEquals(0, a.analyzed.get(), "预算用尽时不能再花一次模型调用");
+        assertTrue(answer.contains("预算已用尽"), answer);
+        assertEquals(AgentDiagnosis.MAX_CONSULTS, ledger.count, "用尽后计数不再增长");
+    }
+
+    /** 不认识的 role：说清楚有哪些可用，而不是静默失败。 */
+    @Test
+    void unknownRoleListsWhatIsAvailable() {
+        var ledger = new AgentDiagnosis.Ledger();
+        String answer = agent(new FakeAnalyst()).consult(ctx(), ledger, Map.of("role", "nobody"));
+
+        assertTrue(answer.contains("未知分析师") && answer.contains("market"), answer);
+        assertEquals(0, ledger.count);
+    }
+
+    /** 结果映射：仓位压到风格上限；看多却零仓 → 降级 HOLD 并标注。 */
+    @Test
+    void commitAppliesTheSameGuardsAsTheDagPm() {
+        var agent = agent(new FakeAnalyst());
+        var ctx = ctx();
+        var d = JsonUtils.parseObject("""
+            {"llm_pm_decision":"BUY","llm_pm_confidence":130,"llm_pm_position":0,
+             "llm_pm_reasoning":"理由","llm_pm_risk":"风险","llm_pm_exit_plan":"退出",
+             "llm_pm_stockholders_plan":"建仓","llm_pm_invalidation":[]}
+            """);
+
+        agent.commit(ctx, d);
+
+        assertEquals("HOLD", ctx.getAs(KEY.PM_DECISION), "看多却零仓 = 自相矛盾，按纪律改判");
+        assertTrue(ctx.<String>getAs(KEY.PM_REASONING).startsWith("[一致性降级"));
+        assertEquals("100", ctx.getAs(KEY.PM_CONFIDENCE), "置信度 clamp 到 0-100");
+        assertEquals("0", ctx.getAs(KEY.PM_POSITION));
+
+        // 正常 BUY + 超上限仓位 → 压到价值风格的仓位上限
+        var ctx2 = ctx();
+        var d2 = JsonUtils.parseObject("""
+            {"llm_pm_decision":"BUY","llm_pm_confidence":70,"llm_pm_position":95,
+             "llm_pm_reasoning":"理由","llm_pm_risk":"风险","llm_pm_exit_plan":"退出",
+             "llm_pm_stockholders_plan":"建仓","llm_pm_invalidation":[]}
+            """);
+        agent.commit(ctx2, d2);
+        int pos = Integer.parseInt(ctx2.getAs(KEY.PM_POSITION));
+        int cap = com.jujin.agent.assess.core.InvestStyle.of("value").risk().maxPositionPct();
+        assertEquals(cap, pos, "仓位必须压到风格上限 " + cap + "%");
+        assertEquals("BUY", ctx2.getAs(KEY.PM_DECISION));
+    }
+}

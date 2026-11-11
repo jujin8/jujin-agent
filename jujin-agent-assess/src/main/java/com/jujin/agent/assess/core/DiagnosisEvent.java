@@ -69,8 +69,16 @@ public record DiagnosisEvent(
         var list = new ArrayList<Map<String, Object>>();
         for (var ar : r.analystReports()) {
             // confidence 必须随事件下发——此前缺失导致前端/CLI 从 SSE 拿到的分析师置信度恒 0
-            list.add(Map.of("role", ar.role(), "summary", ar.summary(),
-                "sentiment", ar.sentiment(), "confidence", ar.confidence()));
+            //
+            // **null 必须容忍**：agent 模式下 PM 只问它需要的维度，没被问的角色没有摘要
+            // （summary = null）。旧实现用 `Map.of(...)` 直接 NPE，整个 result 事件发不出去 ——
+            // 前端看到的是"跑完了但没有结果"，而且异常堆栈里只指向 Map.of。
+            var m = new LinkedHashMap<String, Object>();
+            m.put("role", ar.role());
+            m.put("summary", ar.summary() == null ? "" : ar.summary());
+            m.put("sentiment", ar.sentiment() == null ? "neutral" : ar.sentiment());
+            m.put("confidence", ar.confidence());
+            list.add(m);
         }
         return JsonUtils.stringify(list);
     }

@@ -18,7 +18,7 @@
       <NSpace align="center" :size="8">
         <NInput v-model:value="diagCode" :placeholder="diagPlaceholder" style="width:120px" size="small"
           :disabled="diagStore.diagLoading" @keyup.enter="goDiagnosis" />
-        <NSelect v-model:value="diagMode" :options="diagModeOptions" size="tiny" style="width:60px" />
+        <NSelect v-model:value="diagMode" :options="diagModeOptions" size="tiny" style="width:72px" />
         <NSelect v-model:value="investStyle" :options="investStyleOptions" size="tiny" style="width:80px" />
         <NButton @click="goDiagnosis" :loading="diagStore.diagLoading" :disabled="diagStore.diagLoading" size="small" type="primary">
           诊股
@@ -69,7 +69,8 @@ const uiStore = useUiStore()
 const diagCode = ref(marketStore.selectedCode || '600519')
 watch(() => marketStore.selectedCode, (v) => { if (v) diagCode.value = v })
 const diagMode = ref(uiStore.defaultDiagMode) // 设置页的默认值此前无人读（M5）
-const diagModeOptions = [{label:'深',value:'full'},{label:'浅',value:'light'}]
+// agent：PM 自己决定查哪个维度（DAG 的深/浅原样保留）
+const diagModeOptions = [{label:'深',value:'full'},{label:'浅',value:'light'},{label:'Agent',value:'agent'}]
 const investStyle = ref(uiStore.defaultInvestStyle)
 const investStyleOptions = [
   {label:'价投',value:'value'},{label:'趋势',value:'momentum'},

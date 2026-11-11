@@ -203,24 +203,57 @@ public final class AnalysisCnDiagnosisHandlers {
         private final DiagnosisStore store;
         private final DiagnosisFreshness freshness;
         private final com.jujin.agent.account.AccountStore accounts;
+        private final com.jujin.agent.assess.agent.AgentDiagnosis agentDiagnosis;
         public DiagnoseStream(@Inject DiagnosisEngine graph, @Inject PipelineAssembly assembly,
                               @Inject DiagnosisStore store,
                               @Inject DiagnosisFreshness freshness,
-                              @Inject com.jujin.agent.account.AccountStore accounts) {
+                              @Inject com.jujin.agent.account.AccountStore accounts,
+                              @Inject com.jujin.agent.assess.agent.AgentDiagnosis agentDiagnosis) {
             this.graph = graph; this.assembly = assembly; this.store = store;
             this.freshness = freshness;
             this.accounts = accounts;
+            this.agentDiagnosis = agentDiagnosis;
         }
         @Override public void handle(HttpContext ctx) throws Exception {
-            // mode 白名单收口：管线只有 light/full 两档；未知值归一为 full，
-            // 防止自由文本流入缓存指纹/缓存文件名（旧实现 mode=medium 永远不命中缓存，每次全量重跑）。
-            String mode = "light".equals(queryParam(ctx, "mode")) ? "light" : "full";
+            // mode 白名单收口：管线有 light/full 两档，外加 agent（PM 自己找节点问）。
+            // 未知值归一为 full，防止自由文本流入缓存指纹/缓存文件名
+            // （旧实现 mode=medium 永远不命中缓存，每次全量重跑）。
+            String rawMode = queryParam(ctx, "mode");
+            String mode = switch (rawMode == null ? "" : rawMode) {
+                case "light" -> "light";
+                case "agent" -> "agent";
+                default -> "full";
+            };
             String investStyle = queryParam(ctx, "investStyle");
             if (investStyle == null || investStyle.isBlank()) investStyle = "value";
             String code = AnalysisSerialization.Serialize.decode(pathVar(ctx, "code"));
             // 请求"到没到服务端"必须可判：排查"整个请求没下文"时，这一行是第一条证据
             // （2026-11-11 那次误判就卡在这里 —— 分不清是浏览器没发、还是服务端没接）。
             LOG.info("SSE 诊断请求到达 CN {} mode={} style={}", code, mode, investStyle);
+
+            // ── agent 模式：没有固定图，也就没有缓存重放/指纹一说 ──
+            // 过程不可复现（模型自己决定问谁），命中缓存等于把上一次的探索当成这一次的结论，
+            // 所以**不查缓存、也不写缓存**；结果同样不落 DiagnosisStore（历史/测评口径不被污染）。
+            if ("agent".equals(mode)) {
+                try (SseEmitter emitter = ctx.sse()) {
+                    DiagnosisEvent.Listener listener = abortingListener(emitter,
+                        event -> JsonUtils.stringify(AnalysisSerialization.Serialize.eventMap(event)));
+                    DiagnosisResult result;
+                    try {
+                        result = agentDiagnosis.diagnose(accounts.currentId(), code, Market.CN,
+                            listener, investStyle);
+                    } catch (RuntimeException e) {
+                        if (isClientGone(e)) {
+                            LOG.debug("client disconnected, agent diagnosis aborted for {}", code);
+                            return;
+                        }
+                        throw e;
+                    }
+                    emitter.send(JsonUtils.stringify(AnalysisSerialization.Serialize.eventMap(
+                        DiagnosisEvent.result(result))));
+                }
+                return;
+            }
 
             // ── Check for cached same-day result (before opening SSE) ──
             assembly.ensureReady();

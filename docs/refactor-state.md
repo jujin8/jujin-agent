@@ -3587,3 +3587,45 @@ schema 一改名，**编译器不报**，只有运行期那条 `no such table` �
   `future.get(budgetSeconds()` 扫得到（防断言扫空）。破坏 → 红 → 恢复 → 绿。
 - 桩 e2e：预算压到 20s，挂住的 `基本面` 23.9s 被放弃并写出 error 事件，整条请求 25.1s 结束；
   另做了"并发第二个诊断"与"杀掉客户端再接一个"两组探针，都能正常开始 —— 与上面的复核一致。
+
+### agent 模式最小切片：入口交给 PM（2026-11-11）
+
+**要验证的问题**：节点都在那儿，能不能让 PM 自己决定"找谁问什么"，最后写出同一份报告？
+DAG 原样保留作为"固定顺序 + 结构化输出"的那一档。
+
+**切片范围**（`mode=agent`，只做 CN 的 SSE 入口）：
+
+| 件 | 实现 | 说明 |
+|---|---|---|
+| 数据 | 复用 `DataAssembler.accept(ctx, null)` | 与 DAG 同一份数据口径，否则两种模式没法对照 |
+| 找谁 | 新工具 `consult_analyst(role, question?)` | 无 question = **完整跑一遍该维度**（写进 ctx，命中当日缓存则近乎免费）；有 question = 追问 |
+| 其他工具 | 直接复用 `ResearchManager.toolsFor(...)` | searchNews / getFundFlow / deepenData / ask_analyst，同一套 schema 与敏感度 |
+| 循环 | `AgentLoop(8 轮, 4 次/轮)` | 审批沿用经理那条"无人值守"策略 |
+| 账本 | `pm_consult` 事件 + 日志 | **问了谁、跳了谁**必须看得见 —— 否则"2 个维度就下结论"无从判断 |
+| 结果 | `PmOutput.commit` + `ResultAssembler.build` | 与 DAG 的 PM 同一套护栏：仓位压风格上限、看多零仓降级、数值 clamp |
+| 缓存 | **不查也不写** | agent 过程不可复现，命中缓存等于把上次的探索当成这次的结论；也不进 `DiagnosisStore` |
+
+**跑通的两只票**（真模型，2026-11-11 下午）：
+
+| | 600026 中远海能 | 600027 华电国际 |
+|---|---|---|
+| 咨询了谁 | 技术/基本面/新闻/情绪（跳过政策、游资、解禁，理由写在结论里） | 基本面/新闻/情绪/政策/技术（跳过解禁） |
+| 决策 | HOLD 64% 仓位 0 | HOLD 62% 仓位 0 |
+| 耗时 | 35s（分析师全部命中 DAG 当日缓存） | 103s（5 个维度现场跑） |
+| 决策层用量 | 3 次模型调用 / ~7.0k tokens | 8 次 / ~16.6k tokens |
+
+**与同一天 DAG 的对照（600026）**：DAG 跑出 **BUY 57% 仓位 5%**，理由主要来自
+观察员的量价结构（量比 0.55x、贴支撑缩量）与辩论中对"周期顶 vs 底部"的裁决；
+agent 跑出 **HOLD 64% 仓位 0**，理由同样引用了同一批分析师结论，但把"安全边际 12–17%
+不够"读成不建仓，也没有"观察员"这类横向证据可用。**分歧点不在数据，在证据组织方式** ——
+DAG 的辩论/观察员会生产 DAG 之外的新论点，而 agent 只能问已有角色。这正好是 B 档的边界。
+
+**顺带修掉的真 bug**：`DiagnosisEvent.analystReportsToJson` 用 `Map.of(...)` 拼分析师列表，
+`summary == null` 直接 NPE —— agent 模式首跑（只问了 4 个维度）整个 `result` 事件发不出去，
+客户端看到"跑完了但没有结果"。DAG 里 7 位分析师总有降级文案，这条路径一直被掩盖。
+已改成容 null，并加 `DiagnosisEventResultTest`。
+
+**架构约束**：`AgentDiagnosis` 同时依赖 `node`（采集/装配）与 `manager`（工具面），
+放在任何一个包里都会造包级环（`check-cycles.sh` 当场红），所以单开 `assess.agent`；
+工具构造器下沉到 `core.ToolSpecs`（两份实现必然漂移），`toolsFor` / `TOOL_APPROVAL`
+提升为 public（agent 与 manager 共用同一条策略，不是复制）。

@@ -70,6 +70,9 @@ final class AnalystWiring {
         b.contribute(Analyst.class).add(AnalystLockup.class);
         b.contribute(Analyst.class).add(AnalystHotMoney.class);
         b.bind(ResearchManager.class).to(ResearchManager.class);
+        // agent 模式的诊断入口（mode=agent）：PM 自己决定问哪个节点，DAG 原样保留
+        b.bind(com.jujin.agent.assess.agent.AgentDiagnosis.class)
+            .to(com.jujin.agent.assess.agent.AgentDiagnosis.class);
         b.bind(DebateBullBear.class).to(DebateBullBear.class);
         b.bind(DebateRisk.class).to(DebateRisk.class);
         b.bind(DebateNeutral.class).to(DebateNeutral.class);
