@@ -83,6 +83,18 @@ class AgentMemoryStoreTest {
         assertTrue(none.isEmpty(), "没有匹配就该是空，不要回退成最近几条");
     }
 
+    /**
+     * 只有一条记忆时，"全库都有"就是"唯一一条"，不能按"无区分度"丢掉 ——
+     * 否则新账户写下的第一条记忆永远搜不到自己（单测从单条开始，正好踩到）。
+     */
+    @Test
+    void singleEntryIsStillSearchable(@TempDir Path home) {
+        var store = new AgentMemoryStore(home);
+        store.remember(ACC, "preference", "用户偏好高股息，回避周期股", "tool");
+        assertEquals(1, store.search(ACC, "高股息", 5).size());
+        assertEquals(1, store.search(ACC, "高分红", 5).size(), "措辞别名要能对上");
+    }
+
     @Test
     void blankQueryReturnsRecent(@TempDir Path home) {
         var store = new AgentMemoryStore(home);

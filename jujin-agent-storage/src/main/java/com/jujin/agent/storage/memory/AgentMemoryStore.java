@@ -13,16 +13,19 @@ import org.slf4j.LoggerFactory;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.text.Normalizer;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.Comparator;
-import java.util.LinkedHashSet;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.regex.Pattern;
 
 /**
  * **跨会话的长期记忆** —— agent 记得住"你是谁、你在意什么、我们一起下过什么结论"。
@@ -84,6 +87,35 @@ public final class AgentMemoryStore {
     /** 注入提示词时，**近期事实/记录**（fact/note）的条数与字符上限。 */
     public static final int INJECT_RECENT_ENTRIES = 6;
     public static final int INJECT_RECENT_CHARS = 600;
+
+    /** 单字在打分里的权重（二元组是 1.0）：召回更宽，但精度低，只在二元组全空时兜底。 */
+    private static final double UNIGRAM_WEIGHT = 0.3;
+
+    /** 相对阈值：低于最高分这个比例的结果不返回（避免"命中一个虚词也算相关"）。 */
+    private static final double RELATIVE_FLOOR = 0.5;
+
+    /** 单字兜底时忽略的字（虚词、代词、常见动词）。整串/二元组匹配不受影响。 */
+    private static final String STOP_UNIGRAMS =
+        "的了我你他她它们在是有没就都也很太要能会可以这那些个什怎么吗呢吧和与及或对把被让给从到为以于之其而且但如若因为所以用户说过多少最";
+
+    /**
+     * 措辞别名 —— **只作用于匹配视图，不改存储正文**。
+     *
+     * <p>中文没有分词，同一件事的两种说法在二元组上可能完全不重合（"高股息" vs "高分红"）。
+     * 这张表刻意很短：它收的是"同一件事的两种常见说法"，不是同义词词典，也不做实体链接。
+     * 个股代码↔名称不在存储层解决（那是行情目录的事），改为在**写入侧**要求
+     * "名称（代码）"一起写（见 {@code memory_write} 的说明与抽取提示词）——
+     * 把 6000 只股票塞进存储层，比漏一次召回更糟。
+     */
+    private static final Map<String, String> ALIASES = Map.of(
+        "不超过", "上限",
+        "股息", "分红",
+        "回撤", "亏损",
+        "止损", "亏损",
+        "离场", "亏损");
+
+    /** 中文百分比（"百分之二十" → "20%"）：数字归一的一部分，避免同义数字互相召不回。 */
+    private static final Pattern CN_PERCENT = Pattern.compile("百分之([零一二三四五六七八九十百两]+)");
 
     /** 合法的记忆种类（未知值一律落成 {@link #KIND_NOTE}，不拒绝写入）。 */
     public static final String KIND_PREFERENCE = "preference";
@@ -160,7 +192,21 @@ public final class AgentMemoryStore {
      *
      * <p>中文没有空格，所以"分词"用**字符二元组**：{@code 高股息} → {@code 高股}、{@code 股息}。
      * 这在本项目的量级（几百条短句）上比任何现成分词器都稳 —— 没有词典就不存在"词典里没这个词"。
-     * 英文/数字按连续字母数字串匹配。
+     *
+     * <h2>为什么不能"命中一个二元组就算相关"</h2>
+     * 第一版是"任一二元组命中 + 按命中长度求和"，实测精确率只有 50%：
+     * "仓位上限"会把"今年计划把仓位降到 60%"也带出来（只共享"仓位"），
+     * "5%"会命中"15% / 500 亿 / 600519"（数字被当成可匹配的子串）。
+     * 现在按四条规则收敛：
+     * <ol>
+     *   <li><b>IDF</b>：全库都出现的词（"用户"）权重降到 1，稀有词权重高；</li>
+     *   <li><b>相对阈值</b>：低于最高分 50% 的结果不返回 —— 命中一个虚词不再算相关；</li>
+     *   <li><b>数字边界</b>：{@code 5%} 不再匹配 {@code 15%} / {@code 500 亿}；</li>
+     *   <li><b>单字兜底只在必要时</b>：二元组全空才退到单字（"亏多少"这类跨词边界的查询），
+     *       且忽略虚词单字 —— 否则"用户说过什么"会返回一批随机记忆，看起来像检索成功。</li>
+     * </ol>
+     *
+     * <p>措辞别名（见 {@link #ALIASES}）只作用于**匹配视图**，不改存储正文。
      *
      * @param query 查询词（空 = 返回最近的）
      * @param limit 上限（≤0 用 8）
@@ -171,18 +217,23 @@ public final class AgentMemoryStore {
         if (query == null || query.isBlank()) {
             return entries.stream().limit(cap).toList();
         }
-        var terms = terms(query);
-        if (terms.isEmpty()) return entries.stream().limit(cap).toList();
+        if (entries.isEmpty()) return List.of();
 
-        record Scored(Entry entry, int score) { }
-        // entries 已是"新的在前"，稳定排序下同分时仍然新的在前 —— 不需要再比时间戳
-        return entries.stream()
-            .map(e -> new Scored(e, score(e.text(), terms)))
-            .filter(s -> s.score() > 0)
-            .sorted(Comparator.comparingInt(Scored::score).reversed())
-            .limit(cap)
-            .map(Scored::entry)
+        String normalized = normalizeText(query);
+        var terms = queryTerms(normalized);
+        var primary = terms.stream()
+            .filter(t -> t.kind() != TermKind.UNIGRAM)
             .toList();
+        var hits = rank(entries, primary, cap);
+        if (hits.isEmpty() && (primary.isEmpty() || normalized.length() >= 4)) {
+            // 二元组全空 → 才退到单字；"美股"这种两字查询不退（"美"/"股"会命中一切带"股"的记忆）
+            var unigrams = terms.stream()
+                .filter(t -> t.kind() == TermKind.UNIGRAM
+                    && STOP_UNIGRAMS.indexOf(t.text().charAt(0)) < 0)
+                .toList();
+            hits = rank(entries, unigrams, cap);
+        }
+        return hits;
     }
 
     /**
@@ -427,9 +478,65 @@ public final class AgentMemoryStore {
         return text.toLowerCase(Locale.ROOT).replaceAll("[\\s，。、；：！？,.!?;:'\"（）()【】\\[\\]]", "");
     }
 
-    static List<String> terms(String query) {
-        var out = new LinkedHashSet<String>();
-        String q = query.toLowerCase(Locale.ROOT);
+    private enum TermKind { BIGRAM, UNIGRAM, ASCII }
+
+    private record Term(String text, TermKind kind) { }
+
+    // ═══════════════════════════════════════════════════════════
+    // 检索：归一化 / 切词 / 打分
+    // ═══════════════════════════════════════════════════════════
+
+    /**
+     * 匹配视图的归一化（不改存储正文）。
+     *
+     * <p>NFKC 收全角、中文百分比转数字、去千分位、别名归并 —— 这几步都只影响"能不能对上"，
+     * 不影响展示给用户/模型的原文。
+     */
+    static String normalizeText(String s) {
+        if (s == null || s.isEmpty()) return "";
+        String t = Normalizer.normalize(s, Normalizer.Form.NFKC).toLowerCase(Locale.ROOT);
+        t = CN_PERCENT.matcher(t).replaceAll(m -> cnPercent(m.group(1)));
+        t = t.replaceAll("(?<=\\d)[,，](?=\\d)", "");
+        t = t.replaceAll("(?<=\\d)\\s+(?=%)", "");
+        for (var e : ALIASES.entrySet()) t = t.replace(e.getKey(), e.getValue());
+        return t;
+    }
+
+    /** "二十" → "20%"；无法解析时原样加百分号（宁可对不上，也不要抛）。 */
+    private static String cnPercent(String cn) {
+        int v = cnNumber(cn);
+        return v >= 0 ? v + "%" : cn + "%";
+    }
+
+    private static int cnNumber(String s) {
+        int total = 0;
+        int number = 0;
+        for (char c : s.toCharArray()) {
+            int d = switch (c) {
+                case '零' -> 0;
+                case '一' -> 1;
+                case '二', '两' -> 2;
+                case '三' -> 3;
+                case '四' -> 4;
+                case '五' -> 5;
+                case '六' -> 6;
+                case '七' -> 7;
+                case '八' -> 8;
+                case '九' -> 9;
+                default -> -1;
+            };
+            if (d >= 0) { number = d; continue; }
+            if (c == '十') { total += (number == 0 ? 1 : number) * 10; number = 0; continue; }
+            if (c == '百') { total += (number == 0 ? 1 : number) * 100; number = 0; continue; }
+            return -1;
+        }
+        return total + number;
+    }
+
+    /** 切查询：汉字取二元组 + 单字；字母数字串取整串（数字后面的 % 算进 token）。 */
+    static List<Term> queryTerms(String q) {
+        var out = new ArrayList<Term>();
+        var seen = new HashSet<Term>();
         int i = 0;
         while (i < q.length()) {
             char c = q.charAt(i);
@@ -438,16 +545,25 @@ public final class AgentMemoryStore {
                 while (j < q.length() && isCjk(q.charAt(j))) j++;
                 String run = q.substring(i, j);
                 if (run.length() == 1) {
-                    out.add(run);
+                    addTerm(out, seen, new Term(run, TermKind.UNIGRAM));
                 } else {
-                    for (int k = 0; k + 2 <= run.length(); k++) out.add(run.substring(k, k + 2));
+                    for (int k = 0; k + 2 <= run.length(); k++) {
+                        addTerm(out, seen, new Term(run.substring(k, k + 2), TermKind.BIGRAM));
+                    }
+                    for (int k = 0; k < run.length(); k++) {
+                        addTerm(out, seen, new Term(run.substring(k, k + 1), TermKind.UNIGRAM));
+                    }
                 }
                 i = j;
             } else if (Character.isLetterOrDigit(c)) {
                 int j = i;
-                while (j < q.length() && Character.isLetterOrDigit(q.charAt(j))
-                    && !isCjk(q.charAt(j))) j++;
-                out.add(q.substring(i, j));
+                while (j < q.length() && Character.isLetterOrDigit(q.charAt(j)) && !isCjk(q.charAt(j))) j++;
+                String tok = q.substring(i, j);
+                if (j < q.length() && q.charAt(j) == '%') {
+                    tok += "%";
+                    j++;
+                }
+                addTerm(out, seen, new Term(tok, TermKind.ASCII));
                 i = j;
             } else {
                 i++;
@@ -456,14 +572,78 @@ public final class AgentMemoryStore {
         return List.copyOf(out);
     }
 
-    static int score(String text, List<String> terms) {
-        if (text == null) return 0;
-        String t = text.toLowerCase(Locale.ROOT);
-        int s = 0;
-        for (String term : terms) {
-            if (t.contains(term)) s += term.length();
+    private static void addTerm(List<Term> out, HashSet<Term> seen, Term t) {
+        if (t.text().isEmpty() || !seen.add(t)) return;
+        out.add(t);
+    }
+
+    /**
+     * 打分并截断。
+     *
+     * <p>IDF 让"用户"这种全库都有的词失去区分度；相对阈值让"只命中一个常见词"的结果出局。
+     * 同分保持传入顺序（entries 已是新的在前）。
+     */
+    private static List<Entry> rank(List<Entry> entries, List<Term> terms, int cap) {
+        if (terms.isEmpty()) return List.of();
+        int n = entries.size();
+        var texts = new String[n];
+        for (int i = 0; i < n; i++) texts[i] = normalizeText(entries.get(i).text());
+
+        var df = new LinkedHashMap<Term, Integer>();
+        for (var t : terms) {
+            int c = 0;
+            for (var text : texts) if (containsTerm(text, t.text())) c++;
+            // 全库都有 = 没有区分度；一条都没有 = 不参与打分（但也不该让查询直接失败）。
+            // n==1 时"全库都有"就是"唯一一条"，不能丢 —— 否则单条记忆永远搜不到自己。
+            if (c > 0 && (n == 1 || c < n)) df.put(t, c);
         }
-        return s;
+        if (df.isEmpty()) return List.of();
+
+        record Hit(Entry entry, double score) { }
+        var hits = new ArrayList<Hit>();
+        for (int i = 0; i < n; i++) {
+            double score = 0;
+            for (var t : df.entrySet()) {
+                if (!containsTerm(texts[i], t.getKey().text())) continue;
+                double idf = Math.log((n + 1.0) / (t.getValue() + 1.0)) + 1.0;
+                score += idf * (t.getKey().kind() == TermKind.UNIGRAM ? UNIGRAM_WEIGHT : 1.0);
+            }
+            if (score > 0) hits.add(new Hit(entries.get(i), score));
+        }
+        if (hits.isEmpty()) return List.of();
+
+        double max = hits.stream().mapToDouble(Hit::score).max().orElse(0);
+        return hits.stream()
+            .filter(h -> h.score() >= max * RELATIVE_FLOOR)
+            .sorted(Comparator.comparingDouble(Hit::score).reversed())
+            .limit(cap)
+            .map(Hit::entry)
+            .toList();
+    }
+
+    /**
+     * 词是否出现在文本里。
+     *
+     * <p>中文按子串；字母数字 token 要求**两端不是字母数字** ——
+     * 否则 {@code 5%} 会匹配 {@code 15%}，{@code 600519} 会匹配更长的编号。
+     * 数字右侧允许 {@code %}（"20" 可以匹配 "20%"），左侧不允许（"5" 不能匹配 "15%"）。
+     */
+    static boolean containsTerm(String text, String term) {
+        if (text == null || term == null || term.isEmpty()) return false;
+        if (isCjk(term.charAt(0))) return text.contains(term);
+        int from = 0;
+        while ((from = text.indexOf(term, from)) >= 0) {
+            int end = from + term.length();
+            boolean leftOk = from == 0 || !isAsciiWordPart(text.charAt(from - 1));
+            boolean rightOk = end == text.length() || !isAsciiWordPart(text.charAt(end));
+            if (leftOk && rightOk) return true;
+            from = end;
+        }
+        return false;
+    }
+
+    private static boolean isAsciiWordPart(char c) {
+        return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '.';
     }
 
     private static boolean isCjk(char c) {
