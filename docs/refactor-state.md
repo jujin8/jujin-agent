@@ -67,9 +67,16 @@
 
 | | 修复前（full 深挖） | 修复后（light） |
 |---|---|---|
-| `accounts/_replay/account.db` 的 `node_attribution` | 25 行，`account_id` 全是 `_replay` | 0 行新增 |
-| `accounts/local/account.db` 的 `node_attribution` | 0 行 | **9 行，`account_id` 全是 `local`** |
+| `accounts/_replay/account.db` 的 `node_attribution` | 25 行，`account_id` 全是 `_replay` | **0 行新增**（停在 25） |
+| `accounts/local/account.db` 的 `node_attribution` | 0 行 | **15 行，`account_id` 全是 `local`** |
+| `accounts/local/account.db` 的 `decision_ledger` | — | **1 条新账**（`as_of=2026-11-11`，HOLD / 62%，`source=diagnosis`） |
 | 日志里的 `_replay` 字样 | `[account] _replay 应用 2 个迁移` | 0 次 |
+
+**产品真的跑通了**：`GET /api/analysis/600519?mode=light` → HTTP 200 / 320 秒，
+输出是一条有数据依据的结论 —— 贵州茅台 **HOLD / 置信 62% / 仓位 0**，理由里带着
+"1439 元、安全边际 11–15%、ROE 24.5%、PE 21.9、合同负债 -74%、MA20 1374、RSI 超买"，
+退出计划是"收盘跌破 1286 且批价/合同负债同步恶化则离场"。这条链路（数据采集 → 7 分析师 →
+质量门 → 经理追问 → 决策 → 落库/记账/写记忆）一次走完。
 
 同一次实跑还顺带验证了上一轮的**账户分区**：`accounts/local/diagnosis/{history,index,memory}`
 都建起来了，旧的 `store/diagnosis/` 只剩两个缓存目录（analyst-cache / node-cache —— 它们本来
