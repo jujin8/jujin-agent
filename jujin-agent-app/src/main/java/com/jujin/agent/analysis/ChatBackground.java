@@ -37,10 +37,6 @@ public final class ChatBackground implements ChatContextSource {
 
     private static final Logger LOG = LoggerFactory.getLogger(ChatBackground.class);
 
-    /** 注入提示词的记忆条数/字符预算（再多就是拿成本换噪声）。 */
-    static final int MEMORY_ENTRIES = AgentMemoryStore.INJECT_ENTRIES;
-    static final int MEMORY_CHARS = AgentMemoryStore.INJECT_MAX_CHARS;
-
     private final AccountStore accounts;
     private final UserProfileStore profiles;
     private final AgentMemoryStore memories;
@@ -84,8 +80,8 @@ public final class ChatBackground implements ChatContextSource {
 
         String rendered = "";
         try {
-            rendered = (!inject || memories == null) ? ""
-                : memories.digest(accountId, MEMORY_ENTRIES, MEMORY_CHARS);
+            // **不是"最近 12 条"**：核心约束常驻，详见 AgentMemoryStore.injectForPrompt
+            rendered = (!inject || memories == null) ? "" : memories.injectForPrompt(accountId);
         } catch (RuntimeException e) {
             LOG.debug("长期记忆读取失败: {}", e.getMessage());
         }

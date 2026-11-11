@@ -60,9 +60,30 @@ public final class AgentMemoryStore {
     /** 单条正文上限。长了就不是"记得住的事实"，是一段文档。 */
     public static final int MAX_TEXT_CHARS = 240;
 
-    /** 注入提示词时的默认条数与预算。 */
-    public static final int INJECT_ENTRIES = 12;
-    public static final int INJECT_MAX_CHARS = 1_500;
+    /** {@link #digest} 的默认条数与预算（"最近 N 条"，给抽取器看去重口径）。 */
+    public static final int DIGEST_ENTRIES = 12;
+    public static final int DIGEST_MAX_CHARS = 1_500;
+
+    /**
+     * 注入提示词时，**长期约束**（preference/decision）的条数与字符上限。
+     *
+     * <p>这不是"最近 N 条"：用户的写入顺序是"先交代原则，后补充琐事"，
+     * 按时间截断恰好会先丢掉最重要的那批（实测 24 条时核心约束全军覆没）。
+     */
+    public static final int INJECT_CORE_ENTRIES = 30;
+    public static final int INJECT_CORE_CHARS = 2_000;
+
+    /**
+     * 核心条目超限时，额外保留**最早几条**。
+     *
+     * <p>最早说定的东西（"只做中线""不碰 ST"）是基础约定，不该因为后来记了一堆
+     * 琐碎事实就被挤出去；同时保留最新的若干条，让后来的修正也能进。
+     */
+    public static final int INJECT_FOUNDING = 4;
+
+    /** 注入提示词时，**近期事实/记录**（fact/note）的条数与字符上限。 */
+    public static final int INJECT_RECENT_ENTRIES = 6;
+    public static final int INJECT_RECENT_CHARS = 600;
 
     /** 合法的记忆种类（未知值一律落成 {@link #KIND_NOTE}，不拒绝写入）。 */
     public static final String KIND_PREFERENCE = "preference";
@@ -165,27 +186,103 @@ public final class AgentMemoryStore {
     }
 
     /**
-     * 渲染成可直接放进系统提示的一段（**没有记忆时返回空串**，不要占位噪声）。
+     * "最近 N 条"的摘要（**没有记忆时返回空串**，不要占位噪声）。
      *
-     * <p>只取最近 N 条而不是"全部相关"：提示词每轮都要发，塞满旧记忆等于用成本换噪声。
-     * 需要深挖时模型可以自己调 {@code memory_search}。
+     * <p>用途是**去重口径**（抽取器看"已经记过什么"），不是注入提示 ——
+     * 注入走 {@link #injectForPrompt}：按最近截断会让最早交代的核心约束先消失。
      */
     public String digest(String accountId, int maxEntries, int maxChars) {
-        int cap = maxEntries > 0 ? maxEntries : INJECT_ENTRIES;
-        int budget = maxChars > 0 ? maxChars : INJECT_MAX_CHARS;
+        int cap = maxEntries > 0 ? maxEntries : DIGEST_ENTRIES;
+        int budget = maxChars > 0 ? maxChars : DIGEST_MAX_CHARS;
         var entries = all(accountId);
         if (entries.isEmpty()) return "";
 
         var sb = new StringBuilder();
         int used = 0;
         for (var e : entries) {
-            String line = "- [" + kindLabel(e.kind()) + "] " + e.text() + "\n";
+            String line = render(e);
             if (used + line.length() > budget) break;
             if (--cap < 0) break;
             sb.append(line);
             used += line.length();
         }
         return sb.toString();
+    }
+
+    /**
+     * 渲染**注入系统提示**的记忆块：长期约束常驻 + 近期事实补充。
+     *
+     * <h2>为什么不能按"最近 N 条"注入</h2>
+     * 记忆的写入顺序天然是"先交代原则，后补充琐事"。按时间截断会先丢掉最早、也最重要的
+     * 那批：实测 24 条时，"只做中线 / 单票 20% / 不碰 ST / 回撤 15%"全部不在提示词里，
+     * 而用户看不到自己交代的约束已经丢了 —— 失效是静默的。
+     *
+     * <h2>选谁进</h2>
+     * <ul>
+     *   <li><b>长期约束</b>（preference / decision）：全进，最多
+     *       {@value #INJECT_CORE_ENTRIES} 条 / {@value #INJECT_CORE_CHARS} 字；</li>
+     *   <li><b>超限</b>：保留最早 {@value #INJECT_FOUNDING} 条（基础约定）＋ 最新的若干条
+     *       （后来的修正），并明说"另有 N 条未列出" —— 截断可以是能力边界，不能是静默的；</li>
+     *   <li><b>近期事实/记录</b>（fact / note）：最新 {@value #INJECT_RECENT_ENTRIES} 条，
+     *       只负责"最近在聊什么"，不占用核心约束的位置。</li>
+     * </ul>
+     *
+     * <p>与 {@link #digest} 的分工：digest 是"最近 N 条"，给抽取器看"已经记过什么"；
+     * 这里回答的是"这一轮该让模型记住什么"。
+     */
+    public String injectForPrompt(String accountId) {
+        var entries = load(accountId);
+        if (entries.isEmpty()) return "";
+
+        var core = new ArrayList<Entry>();
+        var recent = new ArrayList<Entry>();
+        for (var e : entries) {
+            if (KIND_PREFERENCE.equals(e.kind()) || KIND_DECISION.equals(e.kind())) core.add(e);
+            else recent.add(e);
+        }
+
+        var chosen = new ArrayList<Entry>();
+        int hidden = 0;
+        if (core.size() <= INJECT_CORE_ENTRIES) {
+            chosen.addAll(core);                       // 全进，按时间顺序（最早的原则在最前）
+        } else {
+            chosen.addAll(core.subList(0, INJECT_FOUNDING));
+            int keep = INJECT_CORE_ENTRIES - INJECT_FOUNDING;
+            chosen.addAll(core.subList(core.size() - keep, core.size()));
+            hidden = core.size() - chosen.size();
+        }
+
+        var sb = new StringBuilder();
+        int used = 0;
+        int rendered = 0;
+        for (; rendered < chosen.size(); rendered++) {
+            String line = render(chosen.get(rendered));
+            if (used + line.length() > INJECT_CORE_CHARS) break;
+            sb.append(line);
+            used += line.length();
+        }
+        hidden += chosen.size() - rendered;
+
+        if (hidden > 0) {
+            sb.append("（另有 ").append(hidden)
+                .append(" 条长期约束未列出，需要时用 memory_search 查）\n");
+        }
+
+        // 近期事实/记录：最新几条，只补"最近在聊什么"，不与核心约束抢位置
+        int recentUsed = 0;
+        for (int i = recent.size() - 1, n = 0;
+             i >= 0 && n < INJECT_RECENT_ENTRIES; i--, n++) {
+            String line = render(recent.get(i));
+            if (recentUsed + line.length() > INJECT_RECENT_CHARS) break;
+            sb.append(line);
+            recentUsed += line.length();
+        }
+        return sb.toString();
+    }
+
+    /** 一行记忆的渲染（注入与摘要共用同一形状，避免两处格式漂移）。 */
+    private static String render(Entry e) {
+        return "- [" + kindLabel(e.kind()) + "] " + e.text() + "\n";
     }
 
     // ═══════════════════════════════════════════════════════════

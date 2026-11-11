@@ -52,7 +52,7 @@ mvn -pl jujin-agent-app exec:java -Dexec.mainClass=com.jujin.agent.app.AgentApp
 | `agent.context.output-reserve` | 模型输出预留 token（从窗口里先扣掉） | `16384` |
 | `agent.tool.timeout-ms` | 单次工具调用时限；`≤0` = 不限时 | `120000` |
 | `agent.turn.approval-ttl-ms` | 待确认多久算过期（下一轮开始时提示） | `600000` |
-| `agent.memory.inject` | 每轮把**最近的长期记忆**注入系统提示 | `true` |
+| `agent.memory.inject` | 每轮把**长期约束 + 最近事实**注入系统提示（约束常驻，不按时间截断） | `true` |
 | `agent.memory.extract` | 回合末用快档模型**自动抽取**新的长期记忆 | `true` |
 
 > 记忆的两个开关是正交的：关 `inject` 只是不再自动带上（模型仍可调 `memory_search`），

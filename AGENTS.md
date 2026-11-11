@@ -79,6 +79,8 @@ java -jar jujin-agent-cli/target/jujin-agent-cli-*.jar diag 600519              
   300 条上限，中文二元组检索）＋ `abilities.memory.MemoryAbility`（三个工具）＋
   `MemoryExtractor`（回合末抽取，两道闸：信号词门槛 + 字面兜底）。
   开关 `agent.memory.inject` / `agent.memory.extract` 正交，都不影响工具本身。
+  **注入用 `injectForPrompt`，不要退回“最近 N 条”**：preference/decision 常驻
+  （30 条 / 2000 字；超限保留最早 4 条 + 最新 26 条并显式提示），fact/note 只取最新 6 条。
   **抽取只看本轮**（`TurnExecution.currentTurnMessages`）——整段历史喂进去会让每轮重抽旧偏好；
   抽取 payload 必须带**已有记忆**（`digest`），近义重复只能靠模型去重，字面比较挡不住。
 - **数字接地**：`harness/guard/NumberGrounding` 把回答里的数字与本轮工具结果做差集，
