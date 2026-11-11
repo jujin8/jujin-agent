@@ -208,7 +208,8 @@ public void registerInto(ToolRegistry reg) {
             @Override public String name() { return "web_search"; }
             @Override public String description() {
                 return "搜索公开网络（外部信息，非本地语料）。用于查最新政策/新闻/行业数据。"
-                    + "如果返回未配置，请改用 search_news（财经新闻源）或 web_fetch（已知 URL）。";
+                    + "未配置搜索 API 时会自动抓内置 Bing 搜索页兜底（正文带导航噪声，会明确标注）；"
+                    + "配置 WEBSEARCH_PROVIDER=tavily|brave 与 WEBSEARCH_API_KEY 可换成结构化结果。";
             }
             @Override public String whenToUse() { return "需要外部最新信息但不知道具体 URL 时"; }
             @Override public com.jujin.agent.runtime.core.Sensitivity sensitivity() { return com.jujin.agent.runtime.core.Sensitivity.NETWORK; }
@@ -226,6 +227,12 @@ public void registerInto(ToolRegistry reg) {
                 int limit = args.get("limit") instanceof Number n ? n.intValue() : SearchQuery.DEFAULT_COUNT;
                 String site = args.get("site") == null ? null : String.valueOf(args.get("site"));
 
+                // 一个 provider 都没配：按内置站点配方抓搜索页兜底（零 key）。
+                // 配置了 provider 就**不**兜底 —— 鉴权/限流失败要说清，不在背后换一条
+                // 质量更差的路把错误盖过去（与 cindy 的"不做跨 Provider fallback"一致）。
+                if (!webSearch.ready()) {
+                    return siteSearchFallback(term);
+                }
                 var result = webSearch.search(SearchQuery.of(term, limit, site));
                 if (result.failed()) {
                     // 未配置 / 鉴权失败 / 限流 —— 三种都要说清，并给替代路径。
@@ -250,6 +257,59 @@ public void registerInto(ToolRegistry reg) {
                 return sb.toString().trim();
             }
         };
+    }
+
+    // ── 内置 Bing 兜底（没有搜索 API 时）────────────────────
+
+    /**
+     * 没有外部搜索 provider 时，按内置站点配方抓一次搜索页。
+     *
+     * <p>为什么要有这条兜底：不配 key 就完全不能上网，是把"付费凭据"当成"能力开关"，
+     * 而仓库里其实还有一条零 key 的路（站点配方 + 正文抽取，2026-11-10 实测 bing 能拿到正文）。
+     *
+     * <p>必须**标注来源与局限**：这是搜索结果页的正文，夹着导航与广告；把它当成"结构化结果"
+     * 会让模型把页脚链接当资料。返回里同时给出"想要干净结果该怎么配"。
+     */
+    String siteSearchFallback(String term) {
+        var bing = sites.find("bing").orElse(null);
+        if (bing == null) {
+            return "外部搜索未配置（WEBSEARCH_PROVIDER=none），且内置搜索站点不可用。"
+                + "可改用 search_news（财经新闻源）或 web_fetch（已知 URL）。";
+        }
+        // 所有分支都带上同一个开头：模型必须知道"这不是 provider 给的结果，是兜底"
+        final String head = "【未配置搜索 API（WEBSEARCH_PROVIDER=none），改用内置 Bing 搜索页】";
+        try {
+            var r = fetcher.fetchSite(bing, Map.of("q", term), Duration.ofSeconds(20));
+            if (r.status() >= 400) {
+                return head + "抓取失败：HTTP " + r.status()
+                    + "。可改用 search_news（财经新闻源）。";
+            }
+            if (r.text() == null || r.text().isBlank()) {
+                return head + "正文为空（可能是脚本渲染或反爬页）。"
+                    + "可改用 search_news（财经新闻源）。";
+            }
+            var ref = docs == null ? null
+                : docs.materialize(DocumentStore.Kind.WEB, r.url(), r.title(), r.text(), r.truncated(), null);
+            var sb = new StringBuilder();
+            sb.append(head).append('\n')
+              .append("注意：这是搜索结果页的正文，含导航/广告噪声；引用前核对标题、来源与日期。")
+              .append("要结构化结果请配置 WEBSEARCH_PROVIDER=tavily|brave + WEBSEARCH_API_KEY。\n");
+            if (r.title() != null && !r.title().isBlank()) sb.append("页面标题：").append(r.title()).append("\n");
+            if (ref != null) {
+                sb.append("来源：").append(ref.id()).append("（可用 doc_search 复核）\n")
+                  .append("字符数：").append(ref.chars());
+                if (ref.truncated()) sb.append("（已截断）");
+                sb.append("\n");
+            }
+            sb.append("\n").append(r.text());
+            return sb.toString();
+        } catch (IllegalArgumentException e) {
+            // SsrfGuard 拒绝（内网/本机/非 http）—— 站点模板是内置的，正常不会走到
+            return head + "抓取被拒绝：" + e.getMessage();
+        } catch (Exception e) {
+            return head + "抓取失败（网络/超时）：" + e.getMessage()
+                + "。可改用 search_news（财经新闻源）。";
+        }
     }
 
     // ── helpers ─────────────────────────────────────────────

@@ -11,6 +11,7 @@ import org.junit.jupiter.api.io.TempDir;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -99,4 +100,57 @@ class WebAbilityTest {
                 spec.name() + " 应有参数声明");
         }
     }
+    // ── web_search：没有 key 时的内置 Bing 兜底 ──────────────
+
+    /** 未配置 provider：抓内置 Bing 配方兜底，并且**说清自己是什么**（搜索页，不是结构化结果）。 */
+    @Test
+    void webSearch_withoutProvider_fallsBackToBingRecipe(@TempDir Path homeDir) {
+        var docs = new DocumentStore(homeDir);
+        // 回环地址会被 SsrfGuard 拦下 —— 离线、快速，且能证明真的走到了兜底分支
+        var sites = new com.jujin.agent.content.search.SiteRegistry(Map.of("bing",
+            new com.jujin.agent.content.search.SiteSpec("bing", "Bing",
+                "http://127.0.0.1:1/search?q={q}", Set.of("q"))));
+        var r = new ToolRegistry();
+        new WebAbility(new WebFetcher(), docs, new DocSearchStore(docs),
+            new com.jujin.agent.content.search.WebSearch("", ""), sites).registerInto(r);
+
+        String out = r.invoke("web_search", Map.of("query", "北京银行 601169"));
+
+        assertTrue(out.contains("未配置搜索 API"), out);
+        assertTrue(out.contains("内置 Bing"), out);
+        assertTrue(out.contains("抓取被拒绝"), "回环地址必须在发起网络前被拦下：" + out);
+    }
+
+    /** 连兜底站点都没有：给出替代工具，而不是一句"未配置"了事。 */
+    @Test
+    void webSearch_withoutProvider_andNoSite_pointsAtAlternatives(@TempDir Path homeDir) {
+        String out = reg(homeDir).invoke("web_search", Map.of("query", "央行降准"));
+        assertTrue(out.contains("未配置"), out);
+        assertTrue(out.contains("search_news") || out.contains("web_fetch"), out);
+    }
+
+    /** 配了 provider 就不兜底：走 provider，且不掺 Bing 字样（失败也不偷偷换路）。 */
+    @Test
+    void webSearch_withProviderConfigured_doesNotFallBack() {
+        var provider = new com.jujin.agent.content.search.SearchProvider() {
+            @Override public String id() { return "probe"; }
+            @Override public boolean ready() { return true; }
+            @Override public com.jujin.agent.content.search.SearchResult search(
+                    com.jujin.agent.content.search.SearchQuery q) {
+                return com.jujin.agent.content.search.SearchResult.ok("probe",
+                    List.of(com.jujin.agent.content.search.SearchHit.of(
+                        "某条结果", "https://ex.example/a", "摘要")));
+            }
+        };
+        var r = new ToolRegistry();
+        new WebAbility(new WebFetcher(), null, null,
+            new com.jujin.agent.content.search.WebSearch(provider),
+            new com.jujin.agent.content.search.SiteRegistry(Map.of())).registerInto(r);
+
+        String out = r.invoke("web_search", Map.of("query", "任何词"));
+
+        assertTrue(out.contains("来源：外部搜索（probe）"), out);
+        assertFalse(out.contains("Bing"), "配了 provider 就不该走兜底：" + out);
+    }
+
 }

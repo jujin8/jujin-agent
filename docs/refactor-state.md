@@ -3647,3 +3647,25 @@ DAG 的辩论/观察员会生产 DAG 之外的新论点，而 agent 只能问已
 **没有用** web 工具 —— 简报足够时不查，这正是"自主"要保留的判断。
 另测 `web_fetch(siteId=bing, q=…)` 可用（HTTP 200 / 1508 字），即没有 `WEBSEARCH_PROVIDER`
 时仍有可走的路；`web_search` 在 provider=none 时会明确回"未配置 + 替代路径"，不静默空。
+
+#### 追加：`web_search` 没有 key 时用内置 Bing 兜底（2026-11-11）
+
+原先 `WEBSEARCH_PROVIDER=none` 时 `web_search` 直接回"未配置"，等于把**付费凭据**当成
+**能力开关** —— 而仓库里本来还有一条零 key 的路（站点配方 + 正文抽取，2026-11-10 实测 bing 能拿到正文）。
+
+- `WebAbility.siteSearchFallback(term)`：provider 未配置 → 按内置 `bing` 配方抓搜索页；
+  结果带上固定开头 `【未配置搜索 API…改用内置 Bing 搜索页】` + 噪声提示 + "要结构化结果怎么配"，
+  并 materialize 进语料（`doc_search` 可复核）；
+- **配了 provider 就不兜底**：鉴权/限流失败照样如实报错，不在背后换一条质量更差的路
+  （与 cindy 的"不做跨 Provider fallback"一致）；
+- 工具说明同步更新（模型知道兜底存在、知道噪声）。
+
+配置位置（`WebSearch` 的 `@Symbol`）：`~/.jujin-agent/config.json` 里写
+`"WEBSEARCH_PROVIDER": "tavily"` / `"WEBSEARCH_API_KEY": "..."`；或环境变量
+`WEBSEARCH_PROVIDER` / `WEBSEARCH_API_KEY`（优先级更高），`-D` 系统属性最高。
+值是构造期注入，**改完要重启**。
+
+验证：`WebAbilityTest` 三个新例（未配置→走兜底并说明、无站点→给替代工具、配了 provider→不掺兜底），
+另用真网络跑了一次 `web_search(q=北京银行 601169 最新公告)`：200 / 1508 字，
+页面标题与正文都拿到了 —— 但**明显夹带导航与不相关结果**（"北京市"词条），
+这就是"零 key 换来的质量"，是这条兜底的已知边界。
