@@ -12,8 +12,10 @@ export const useDiagnosisStore = defineStore('diagnosis', () => {
   const diagLoading = ref(false)
   const diagProgress = ref(0)
   const diagLabel = ref('')
-  /** 流式正文（经理正在写的字）。只在 SSE 端点、且模型支持流式时才会有内容。 */
+  /** 流式正文（某个节点正在写的字）。只在 SSE 端点、且模型支持流式时才会有内容。 */
   const diagStream = ref('')
+  /** 这段字是谁在写（"研报综合"/"最终决策"）—— 换节点时清空重来，别把两个人的话拼在一起。 */
+  const diagStreamLabel = ref('')
   const diagStages = ref<
     { label: string; status: string; progress: number; sentiment?: string; summary?: string }[]
   >([])
@@ -55,6 +57,7 @@ export const useDiagnosisStore = defineStore('diagnosis', () => {
     diagLabel.value = '启动中...'
     diagStages.value = []
     diagStream.value = ''
+    diagStreamLabel.value = ''
     try {
       let streamUrl: string
       if (activeMarket === 'US') streamUrl = `${apiBase}/us/analysis/${code}/stream`
@@ -74,6 +77,11 @@ export const useDiagnosisStore = defineStore('diagnosis', () => {
             const evt = JSON.parse(e.data)
             // 流式增量：不是节点状态，不能进 stage 列表（否则会用空 summary 覆盖已有阶段）
             if (evt.status === 'delta') {
+              const label = evt.label || ''
+              if (label && label !== diagStreamLabel.value) {
+                diagStream.value = ''
+                diagStreamLabel.value = label
+              }
               diagStream.value += evt.message || ''
               // 只留尾部：一次诊断的正文可能几千字，全量留在 DOM 里没意义
               if (diagStream.value.length > 600) {
@@ -157,6 +165,7 @@ export const useDiagnosisStore = defineStore('diagnosis', () => {
   return {
     diagnosis,
     diagStream,
+    diagStreamLabel,
     diagLoading,
     diagProgress,
     diagLabel,

@@ -72,6 +72,19 @@ public interface LlmClient {
      * <p>默认实现抛 {@link UnsupportedOperationException}：**不静默降级成非流式**
      * —— 静默降级的现象是"流式开关打开了但没效果"，排查会从网络一路查到 UI。
      */
+    /**
+     * 单轮**结构化**调用，但把正文增量顺手交出去（PM/Plan 这类"只要 JSON"的节点用）。
+     *
+     * <p>默认实现退化为非流式：假 client（测试替身）不必实现流式，行为与以前完全一致。
+     * 真正支持流式的实现会把增量交给 {@code onDelta}，返回值仍是解析好的 JSON。
+     */
+    default com.jujin.freeway.commons.json.JsonObject chatStructuredStream(
+            String systemPrompt, String userMessage,
+            java.util.function.Consumer<String> onDelta)
+            throws java.io.IOException, InterruptedException {
+        return chatStructured(systemPrompt, userMessage);
+    }
+
     default com.jujin.agent.runtime.core.AgentTurn chatTurnStream(
             List<Map<String, Object>> messages, List<Tool> tools,
             java.util.function.Consumer<String> onContentDelta) throws IOException {

@@ -106,10 +106,13 @@ public final class PmDecider {
             .map(e -> e.getKey() + "=" + e.getValue())
             .reduce((a, b) -> a + ", " + b).orElse("-");
         LOG.info("PM input sections: {}", sizes);
+        // 逐字输出：把结论理由（llm_pm_reasoning）流给前端 —— 这是用户最想边写边看的那段。
+        // 只在有 listener（SSE 端点）时生效；同步/回测路径走原来的非流式调用。
         var d = LlmNodeRunner.call(ctx, "PM终判", thinkingLlm, DiagnosisPrompts.pm(input.market()),
             () -> pmInput,
             msg -> PmOutput.commitError(ctx, msg),
-            "pm");
+            "pm",
+            new LlmNodeRunner.StreamPreview("llm_pm_reasoning", "pm", "最终决策", 95));
         if (d == null) {
             PmOutput.commitNull(ctx);
             return;

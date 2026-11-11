@@ -188,6 +188,17 @@ public class LlmClientDefault implements LlmClient {
      * </ol>
      */
     @Override
+    public JsonObject chatStructuredStream(String systemPrompt, String userMessage,
+                                           java.util.function.Consumer<String> onDelta)
+            throws IOException, InterruptedException {
+        var messages = List.<Map<String, Object>>of(
+            Map.of("role", "system", "content", systemPrompt),
+            Map.of("role", "user", "content", userMessage));
+        var turn = chatTurnStream(messages, List.of(), onDelta);
+        return parseJsonSafely(turn.text());
+    }
+
+    @Override
     public com.jujin.agent.runtime.core.AgentTurn chatTurnStream(
             List<Map<String, Object>> messages,
             List<Tool> tools,

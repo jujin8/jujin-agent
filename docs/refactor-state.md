@@ -79,6 +79,36 @@
 差点被当成产品 bug 报出去。修法：`setExecutor(newCachedThreadPool())` + 挂住时长收到 160 秒
 （略大于客户端 150 秒 deadline）。
 
+### PM 结论也逐字出：复用同一套提取器（2026-11-11）
+
+经理（论点）之后，把同一机制套到**最终决策的理由**（`llm_pm_reasoning`）—— 那是用户最想
+边写边看的一段。改动比经理那次小：提取器已经在了，只多一个入口。
+
+**入口不同，所以抽了公共件**：经理走 `AgentLoop`（`LlmAgentModel`），而 PM 走
+`LlmNodeRunner`（plan/trader/pm 共用的节点辅助）。于是：
+
+- `LlmClient.chatStructuredStream(...)`：单轮结构化调用 + 增量回调；
+  **默认实现退化为非流式** —— 假 client（测试替身）不必实现流式；
+- `LlmNodeRunner.call(..., StreamPreview)`：新增带预览的重载，`StreamPreview(field, node, label, progress)`
+  一次把"预览哪个字段、事件属于谁"说清。不带预览时走原方法，一行不变。
+
+**与经理那条同样的两条退路**
+
+1. 流式在**吐字前**失败 → 退回非流式重问；
+2. 流式返回空正文（网关把 `stream:true` 当普通请求）→ 同样退回。
+并新增一条更严的判定：**已经吐过字再失败就不重来**（否则用户会看到同一段正文两遍），按失败记录、`ctx.stop()`。
+
+**前端**：`diagStreamLabel` 记住"这段字是谁在写"，换节点时清空重来 ——
+否则经理的论点和 PM 的理由会拼成一段，读起来像同一个人写的。
+
+**验证**
+
+| 层面 | 结果 |
+|---|---|
+| 单元（5 条） | 有 listener 才流式、无 listener 行为不变、吐字前失败回退、**吐字后失败不重来**、preview=null 走旧路径 |
+| 端到端 | 桩按 SSE 分帧 + 只对 pm 生效 → `/api/analysis/600018/stream` 收到 `node=pm,label=最终决策` 的 delta（消息是 `桩`，即 `llm_pm_reasoning` 的值），result 正常 |
+| 前端 | `npm run build` 通过 |
+
 ### 字段级预览：只推论点正文，不推 JSON 结构（2026-11-11）
 
 上一节推的是模型原始输出，而经理的输出是 JSON —— 用户看到的是 `{"llm_thesis":"…`。
