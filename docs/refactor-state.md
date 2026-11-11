@@ -3851,3 +3851,23 @@ market:data / memory:diagnosis / news:finance + announcements 别名。
 清后重跑，四个维度都是真实内容。
 **待办**：把模型/供应商（或"stub/production"标记）纳入分析师缓存键 —— 否则换模型、做注入测试、
 换供应商都会静默复用旧结果。这次只清数据，没改键。
+
+### 缓存键补上"谁产出的"：模型 + 网关（2026-11-11）
+
+**起因**：真跑里出现 `咨询·技术面 桩输出` —— 故障桩的输出被真实模型当成分析结果复用，全程不报错。
+
+**根因不止"没带模型"**：那次桩运行的**模型名与真实运行相同**（都是默认模型），区别只在
+`LLM_BASE_URL`。所以只把模型加入键，那次污染照样会命中 —— 键必须带 **模型 + 网关**。
+
+改动：
+
+| 位置 | 旧键 | 新键 |
+|---|---|---|
+| 分析师缓存（`AnalystCache`） | `{MARKET}_{code}_{date}_{style}_{role}` | 再加 `_{model}@{provider}` 段（如 `value_mimov26flashhttpsapixiaomimimocomv1`）；条目里也记 `model` |
+| 整单结果指纹（`DiagnosisFreshness.logicHash`） | dag + style + rounds + mode | 再拼 `models={fast}:{deep}:{thinking}@{LLM_BASE_URL}`（用配置符号，不让 `core` 认识 `llm` —— 包级环守卫会红） |
+
+`LlmClient` 新增 `modelId()` / `providerId()`（都有默认空实现，测试替身不受影响）。
+
+验证（真跑）：清空缓存后 `mode=light` 601009 —— 七个分析师写出新键名文件
+（`..._value_mimov26flashhttpsapixiaomimimocomv1_role_*.json`）；再清掉整单缓存重跑，
+七个分析师全部 `reused from cache` —— 写与读都按新键走。1473 测试全绿、五道守卫全绿。

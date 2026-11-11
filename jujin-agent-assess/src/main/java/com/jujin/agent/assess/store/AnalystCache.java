@@ -20,7 +20,7 @@ import java.time.LocalDate;
  * 市场数据 + LLM，与投资者画像（investStyle）无关。同一天对同一只股票
  * 用不同策略诊断时，直接复用已生成的分析师结果，跳过 LLM 调用。
  *
- * <p>文件：{@code store/diagnosis/analyst-cache/{MARKET}_{code}_{yyyyMMdd}_{role}.json}
+ * <p>文件：{@code store/diagnosis/analyst-cache/{MARKET}_{code}_{yyyyMMdd}_{style}_{model}@{provider}_{role}.json}
  * 每角色独立文件，避免并行写冲突。顶层 {@code "v": 1} 记录格式版本。
  */
 public final class AnalystCache {
@@ -40,9 +40,10 @@ public final class AnalystCache {
     public record Entry(String summary, String sentiment, int confidence) {}
 
     /** 命中返回 Entry，否则 null。任何异常按未命中处理（缓存是优化，不能影响主流程）。 */
-    public static Entry load(String code, Market market, String role, LocalDate date, String style) {
+    public static Entry load(String code, Market market, String role, LocalDate date, String style,
+                             String model) {
         try {
-            Path f = dir().resolve(fileName(market, code, date, role, style));
+            Path f = dir().resolve(fileName(market, code, date, role, style, model));
             if (!Files.exists(f)) return null;
             var obj = JsonUtils.parseObject(Files.readString(f));
             if (obj == null) return null;
@@ -66,7 +67,7 @@ public final class AnalystCache {
 
     /** 保存单角色缓存（每角色独立文件，7 位分析师并行写不冲突）。 */
     public static void save(String code, Market market, String role, LocalDate date,
-                     String summary, String sentiment, int confidence, String style) {
+                     String summary, String sentiment, int confidence, String style, String model) {
         try {
             Files.createDirectories(dir());
             var obj = JsonUtils.object();
@@ -74,7 +75,10 @@ public final class AnalystCache {
             obj.put("summary", summary);
             obj.put("sentiment", sentiment);
             obj.put("confidence", confidence);
-            com.jujin.agent.storage.AtomicFile.writeString(dir().resolve(fileName(market, code, date, role, style)), JsonUtils.stringify(obj));
+            // 写进正文只为人读：键由文件名承担，这里让"这条缓存是哪个模型产出的"可查
+            if (model != null && !model.isBlank()) obj.put("model", model);
+            com.jujin.agent.storage.AtomicFile.writeString(
+                dir().resolve(fileName(market, code, date, role, style, model)), JsonUtils.stringify(obj));
         } catch (IOException e) {
             LOG.warn("AnalystCache save failed {} {} {}: {}", code, role, date, e.getMessage());
         }
@@ -82,9 +86,14 @@ public final class AnalystCache {
 
     // style 是键维度：分析师输入含流派导语（按流派权重与视角组织结论），
     // 同一天跨流派复用 value 导向的摘要会让 momentum/quant 的诊断拿错尺子。
-    private static String fileName(Market market, String code, LocalDate date, String role, String style) {
+    private static String fileName(Market market, String code, LocalDate date, String role,
+                                   String style, String model) {
         String s = style == null || style.isBlank() ? "default"
             : style.toLowerCase().replaceAll("[^a-z0-9]", "");
-        return market.name() + "_" + code + "_" + date + "_" + s + "_" + role + ".json";
+        // **模型也在键里**：换模型/换供应商/用桩做注入测试，旧输出都不再等价。
+        // 空模型（测试替身）统一落成 "model" 段 —— 保持可读，也避免文件名里出现空段。
+        String m = model == null || model.isBlank() ? "unknown"
+            : model.toLowerCase().replaceAll("[^a-z0-9]", "");
+        return market.name() + "_" + code + "_" + date + "_" + s + "_" + m + "_" + role + ".json";
     }
 }

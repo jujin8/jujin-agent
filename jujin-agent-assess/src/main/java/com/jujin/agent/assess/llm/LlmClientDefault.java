@@ -91,6 +91,16 @@ public class LlmClientDefault implements LlmClient {
     }
 
     @Override
+    public String modelId() {
+        return model;
+    }
+
+    @Override
+    public String providerId() {
+        return baseUrl;
+    }
+
+    @Override
     public long contextWindowTokens() {
         return contextWindowTokens;
     }

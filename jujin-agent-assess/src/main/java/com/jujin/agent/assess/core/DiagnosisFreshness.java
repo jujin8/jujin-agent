@@ -5,6 +5,7 @@ import com.jujin.agent.storage.port.AnnouncementPort;
 import com.jujin.agent.storage.port.KlineReadPort;
 import com.jujin.agent.storage.port.NewsPort;
 import com.jujin.agent.storage.port.SectorPort;
+import com.jujin.freeway.ioc.annotation.Symbol;
 import com.jujin.freeway.ioc.annotation.Inject;
 
 import java.nio.charset.StandardCharsets;
@@ -32,14 +33,27 @@ public final class DiagnosisFreshness {
     private final NewsPort newsCache;
     private final AnnouncementPort announcementsCache;
     private final SectorPort sectorCache;
+    /**
+     * 三档模型 + 网关都进指纹：换模型/换供应商 = 结论不再等价（与分析师缓存键同一理由）。
+     *
+     * <p>用**配置符号**而不是注入 LlmClient：`core` 不该认识 `llm`（包级环守卫会红），
+     * 而"这台机器用的是哪个模型、打到哪个网关"本身就是配置。
+     */
+    private final String modelKey;
 
     @Inject
     public DiagnosisFreshness(KlineReadPort klineStore, NewsPort newsCache,
-                              AnnouncementPort announcementsCache, SectorPort sectorCache) {
+                              AnnouncementPort announcementsCache, SectorPort sectorCache,
+                              @Symbol("${LLM_FAST_MODEL:}") String fastModel,
+                              @Symbol("${LLM_DEEP_MODEL:}") String deepModel,
+                              @Symbol("${LLM_THINKING_MODEL:}") String thinkingModel,
+                              @Symbol("${LLM_BASE_URL:}") String baseUrl) {
         this.klineStore = klineStore;
         this.newsCache = newsCache;
         this.announcementsCache = announcementsCache;
         this.sectorCache = sectorCache;
+        this.modelKey = nz(fastModel) + ":" + nz(deepModel) + ":" + nz(thinkingModel)
+            + "@" + nz(baseUrl);
     }
 
     /**
@@ -76,7 +90,10 @@ public final class DiagnosisFreshness {
             + "|" + style.decisionFrame()
             + "|" + debateRounds
             + "|" + riskRounds
-            + "|" + (mode != null ? mode : "");
+            + "|" + (mode != null ? mode : "")
+            // **模型也进指纹**：换模型/供应商后，同一天同一只票的旧结果不再等价。
+            // 与分析师缓存键同一理由（2026-11-11 的桩污染事故）。
+            + "|models=" + modelKey;
         return sha256(input);
     }
 
@@ -103,6 +120,10 @@ public final class DiagnosisFreshness {
         if (c.isPresent() && i.isPresent())
             return c.get().isAfter(i.get()) ? c : i;
         return c.isPresent() ? c : i;
+    }
+
+    private static String nz(String s) {
+        return s == null || s.isBlank() ? "unknown" : s.trim();
     }
 
     static String sha256(String input) {

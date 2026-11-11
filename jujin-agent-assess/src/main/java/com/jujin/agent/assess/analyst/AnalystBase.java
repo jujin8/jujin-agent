@@ -206,7 +206,8 @@ public abstract class AnalystBase implements Analyst {
         // 旧版本可能写入过"暂不可用"内容，历史脏缓存会被当日复用（新写入均在成功分支，不会再脏）。
         LocalDate asOfDate = ctx.getAs(KEY.BACKTEST_DATE);
         if (asOfDate == null) asOfDate = LocalDate.now();
-        AnalystCache.Entry cached = AnalystCache.load(code, market, node(), asOfDate, ctxStyleId(ctx));
+        AnalystCache.Entry cached = AnalystCache.load(code, market, node(), asOfDate, ctxStyleId(ctx),
+            modelKey());
         if (cached != null) {
             out().sentiment = cached.sentiment();
             out().summary = cached.summary();
@@ -277,7 +278,8 @@ public abstract class AnalystBase implements Analyst {
         if (r != null && !isEmptyResult(r)) {
             // 只缓存成功结果（失败态"暂不可用"不缓存，下次重试；
             // 坏输出/空摘要同样不缓存 — 否则"无分析"会污染当日该角色缓存）
-            AnalystCache.save(code, market, node(), asOfDate, out().summary, out().sentiment, out().confidence, ctxStyleId(ctx));
+            AnalystCache.save(code, market, node(), asOfDate, out().summary, out().sentiment,
+                out().confidence, ctxStyleId(ctx), modelKey());
         }
         LOG.info("{} analyst done for {} ({} ms)", label(), code, System.currentTimeMillis() - t0);
     }
@@ -440,6 +442,21 @@ public abstract class AnalystBase implements Analyst {
     }
 
     // ── 预算 ─────────────────────────────────────────────────
+
+    /**
+     * 缓存键里的"谁产出的"——**模型 + 网关**。
+     *
+     * <p>只带模型不够：故障桩那次模型名与真实一致（都是默认模型），区别只在 base URL。
+     * 任何一处为空都统一写 unknown，保证键稳定可读。
+     */
+    private String modelKey() {
+        if (fastLlm == null) return "unknown";
+        String m = fastLlm.modelId();
+        String p = fastLlm.providerId();
+        String model = m == null || m.isBlank() ? "unknown" : m.trim();
+        String provider = p == null || p.isBlank() ? "unknown" : p.trim();
+        return model + "@" + provider;
+    }
 
     /** 本分析师的 LLM 预算（秒）。测试覆盖成 1 秒来钉住超时路径。 */
     protected int budgetSeconds() { return ANALYST_BUDGET_SECONDS; }
