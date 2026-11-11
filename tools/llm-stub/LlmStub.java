@@ -48,6 +48,10 @@ import java.util.List;
  *
  * # 丢包：响应声称 N 字节、只写一半就断开（传输层中断）
  * java tools/llm-stub/LlmStub.java --roles policy --fail drop
+ *
+ * # 慢响应：拖 N 毫秒再回（默认 160000 = 超过客户端 150s deadline）
+ * java tools/llm-stub/LlmStub.java --roles policy --fail slow
+ * java tools/llm-stub/LlmStub.java --roles policy --fail slow --slow-ms 100000   # 慢但能成
  * </pre>
  *
  * <h2>三种失败模式，覆盖三类"模型端不听话"</h2>
@@ -67,7 +71,9 @@ import java.util.List;
  *       模型空壳（推理模型偶发 finish=stop 无正文），客户端有专门的抬预算/退避重试；</li>
  *   <li>{@code --fail drop}：**响应写到一半断开**（声称 Content-Length=N，只写 N/2 就 close）——
  *       传输层中断（链路抖动、LB 掐连接、代理超时）。与"空 body"的区别是：
- *       那边是**完整的 0 字节**，这边是**承诺了长度却没写完**。</li>
+ *       那边是**完整的 0 字节**，这边是**承诺了长度却没写完**；</li>
+ *   <li>{@code --fail slow}：**拖 N 毫秒再回**（{@code --slow-ms}，默认 160000）。
+ *       用来区分两种"慢"：慢到超过客户端 deadline（该失败）、以及慢但仍在预算内（该成功）。</li>
  * </ul>
  * {@code --fail-count N} 控制"每个角色失败几次"：默认 0 = 一直失败（验证降级路径），
  * 设 1 则只失败第一次（验证"重试恢复"）。
@@ -145,8 +151,9 @@ public class LlmStub {
     public static void main(String[] args) throws Exception {
         int port = 9099;
         String refuse = "policy";
-        String failMode = "none";          // none|429|5xx(500/502)|timeout|trunc|empty|empty-content|drop
+        String failMode = "none";          // none|429|5xx|timeout|trunc|empty|empty-content|drop|slow
         int failCount = 0;                 // 0 = 一直失败；N = 每个角色只失败 N 次
+        long slowMs = 160_000;             // --fail slow 的拖延时长（默认超过客户端 150s deadline）
         String refusal = DEFAULT_REFUSAL;
         Path log = Path.of("/tmp/llm-stub-calls.log");
         for (int i = 0; i < args.length; i++) {
@@ -155,12 +162,13 @@ public class LlmStub {
                 case "--roles", "--refuse" -> refuse = args[++i];
                 case "--fail" -> failMode = args[++i];
                 case "--fail-count" -> failCount = Integer.parseInt(args[++i]);
+                case "--slow-ms" -> slowMs = Long.parseLong(args[++i]);
                 case "--refuse-text" -> refusal = args[++i];
                 case "--log" -> log = Path.of(args[++i]);
                 case "--help", "-h" -> {
                     System.out.println("""
                         java LlmStub.java [--port 9099] [--roles policy,...] \
-                        [--fail none|429|timeout] [--fail-count N] \
+                        [--fail none|429|5xx|timeout|trunc|empty|empty-content|drop|slow] [--fail-count N] [--slow-ms N] \
                         [--refuse-text "..."] [--log /tmp/llm-stub-calls.log]
                         可用角色: %s""".formatted(ROLES.stream().map(r -> r[0]).toList()));
                     return;
@@ -174,6 +182,7 @@ public class LlmStub {
         final String refusalText = refusal;
         final Path logPath = log;
         final String mode = failMode;
+        final long slow = slowMs;
         final int failTimes = failCount;
         var failedSoFar = new java.util.concurrent.ConcurrentHashMap<String, Integer>();
         var server = HttpServer.create(new InetSocketAddress("127.0.0.1", port), 0);
@@ -193,6 +202,12 @@ public class LlmStub {
                 sleepQuietly(160_000);   // 略大于客户端 deadline（150s），够它先放弃
                 closeQuietly(exchange);
                 return;
+            }
+            if (failThis && "slow".equals(mode)) {
+                // 拖 N 毫秒再回：模拟"模型很慢"。超过客户端 deadline 的那次会被放弃，
+                // 但桩仍会把响应写完 —— 这样才能看出客户端是不是真的不再等它。
+                try { log(logPath, "SLOW:" + role + "(" + slow + "ms)", request, "-"); } catch (Exception ignored) { }
+                sleepQuietly(slow);
             }
             if (failThis && "drop".equals(mode)) {
                 // 声称完整长度、只写一半就断开：客户端会拿到"fixed content-length: N, bytes received: M"
