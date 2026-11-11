@@ -21,7 +21,7 @@ import java.util.List;
  * 之后 P@5 已经 0.83），真正剩下的是"换个说法就查不到"——"止损怎么执行"找不到
  * "20 日线跌破就减半"。重排解决不了漏掉；补漏可以。
  *
- * <p>所以这里只做一件事：在词法**已经命中一些（1–2 条）**、但数量不足时，让快档模型从候选池里
+ * <p>所以这里只做一件事：在词法**已经命中一些（1–4 条）**、但数量不足时，让快档模型从候选池里
  * 找出「关键词没命中、语义上确实能回答」的 1 条。**只追加，不替换、不排序** ——
  * 这样词法已有的召回永远不会被模型丢掉。
  *
@@ -31,7 +31,8 @@ import java.util.List;
  * preference / decision 之后**：R@5=1.00 / P@5=0.73 —— 召回多救回 2 条，
  * 噪声主要剩"话题相关"的核心约束（如"ST 股能买吗"补上"不接受保本稳赚"）。
  *
- * <p>开关 {@code agent.memory.rerank} 默认 {@code true}；关掉就完全退回词法。
+ * <p>开关 {@code agent.memory.rerank} 默认 {@code false}：开启的收益是 R@5 0.96 → 1.00，
+ * 代价是 P@5 0.83 → 0.73。默认取精度；需要"核心约束绝不漏"时再打开。
  *
  * <h2>三条硬约束</h2>
  * <ul>
@@ -59,7 +60,7 @@ public final class MemoryReranker {
 
     @Inject
     public MemoryReranker(LlmClient llm,
-                          @Symbol("${agent.memory.rerank:true}") boolean enabled) {
+                          @Symbol("${agent.memory.rerank:false}") boolean enabled) {
         this.llm = llm;
         this.enabled = enabled;
     }

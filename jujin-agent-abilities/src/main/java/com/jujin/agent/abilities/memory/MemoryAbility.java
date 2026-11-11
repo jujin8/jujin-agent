@@ -46,8 +46,8 @@ public final class MemoryAbility implements Ability {
     /** 语义补漏（默认关闭，见 {@link MemoryReranker} 类注释里的实测数字）。 */
     private final MemoryReranker reranker;
 
-    /** 词法命中不超过这个数才考虑补漏（3 条以上召回已经够）。 */
-    static final int RERANK_MAX_HITS = 2;
+    /** 词法命中不超过这个数才考虑补漏（5 条以上召回已经够）。 */
+    static final int RERANK_MAX_HITS = 4;
     /** 候选池大小。 */
     static final int RERANK_CANDIDATES = 20;
 

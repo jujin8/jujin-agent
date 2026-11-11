@@ -149,11 +149,11 @@ class MemoryAbilityTest {
         assertEquals(1, calls.get());
     }
 
-    /** 词法命中 3 条（超过阈值 2）时不再花模型调用。 */
+    /** 词法命中 5 条（超过阈值 4）时不再花模型调用。 */
     @Test
     void rerankIsSkippedWhenLexicalHitsAreEnough(@TempDir Path home) throws Exception {
         var store = new AgentMemoryStore(home);
-        for (int i = 0; i < 3; i++) {
+        for (int i = 0; i < 5; i++) {
             store.remember("local", "fact", "用户仓位记录 " + i + "：" + i + "0%", "tool");
         }
 
@@ -166,6 +166,26 @@ class MemoryAbilityTest {
         String found = tools.get("memory_search").invoke(Map.of("query", "仓位"));
         assertTrue(found.contains("匹配"), found);
         assertEquals(0, calls.get(), "命中足够时不该调用补漏");
+    }
+
+    /** 边界：词法命中正好 4 条时仍然补漏。 */
+    @Test
+    void rerankTriggersAtUpperBound(@TempDir Path home) throws Exception {
+        var store = new AgentMemoryStore(home);
+        for (int i = 0; i < 4; i++) {
+            store.remember("local", "fact", "用户仓位记录 " + i + "：" + i + "0%", "tool");
+        }
+        store.remember("local", "preference", "用户最大可接受回撤 15%", "tool");
+
+        var calls = new AtomicInteger();
+        var ability = new MemoryAbility(store, EntityLinker.of(List.of()),
+            new MemoryReranker(fakeLlm("{\"ids\":[1]}", calls), true, true));
+        var tools = ability.toolsFor(AbilityContext.local("CN")).stream()
+            .collect(Collectors.toMap(Tool::name, Function.identity()));
+
+        String found = tools.get("memory_search").invoke(Map.of("query", "仓位"));
+        assertTrue(found.contains("回撤"), found);
+        assertEquals(1, calls.get());
     }
 
     private static LlmClient fakeLlm(String json, AtomicInteger calls) {
