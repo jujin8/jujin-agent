@@ -5,7 +5,10 @@
 set -e
 
 APP_DIR="$(cd "$(dirname "$0")/.." && pwd)"
-PORT="${PORT:-8080}"
+# 端口以应用配置为准（freeway.http.server.port），脚本只负责探活；
+# 显式 PORT 仍然优先。否则会出现"脚本探 8080、应用听 8081"的假超时。
+PORT_FROM_CONFIG="$(python3 -c 'import json,os;d=json.load(open(os.path.expanduser("~/.jujin-agent/config.json")));print(d.get("freeway",{}).get("http",{}).get("server",{}).get("port",""))' 2>/dev/null || true)"
+PORT="${PORT:-${PORT_FROM_CONFIG:-8080}}"
 LOG="$APP_DIR/logs/backend-dev.log"
 MAIN_CLASS=com.jujin.agent.app.AgentApp
 
@@ -39,8 +42,9 @@ health() {
 }
 
 cmd_build() {
-    echo "==> mvn -pl jujin-agent-runtime,jujin-agent-effects,jujin-agent-storage,jujin-agent-session,jujin-agent-indicators,jujin-agent-content,jujin-agent-market,jujin-agent-account,jujin-agent-quant,jujin-agent-assess,jujin-agent-abilities,jujin-agent-harness,jujin-agent-app install -DskipTests"
-    (cd "$APP_DIR" && mvn -pl jujin-agent-runtime,jujin-agent-effects,jujin-agent-storage,jujin-agent-session,jujin-agent-indicators,jujin-agent-content,jujin-agent-market,jujin-agent-account,jujin-agent-quant,jujin-agent-assess,jujin-agent-abilities,jujin-agent-harness,jujin-agent-app install -DskipTests -q)
+    # -am 按 app 的依赖闭包构建：手写模块清单漏过 ledger/judgment（2026-11-11 实测直接 build 失败）
+    echo "==> mvn -pl jujin-agent-app -am install -DskipTests -DskipFrontend=true"
+    (cd "$APP_DIR" && mvn -pl jujin-agent-app -am install -DskipTests -DskipFrontend=true -q)
 }
 
 cmd_start() {
