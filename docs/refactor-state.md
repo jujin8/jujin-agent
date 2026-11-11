@@ -78,8 +78,17 @@
 新增 `CompletenessGateDegradedTest`：钉住"分析师失败进降级名单"，并逐个遍历七位角色 ——
 漏一个就等于那个维度的失败永远看不见。
 
-**顺带说一句工具本身**：Python 起的桩在这台机器的沙箱里连不上（绑定成功但连不通），
-换成 `java LlmStub.java` 就正常 —— 记录在此，免得下次再花时间试 Python。
+**工具已收入仓库**：`tools/llm-stub/LlmStub.java`（单文件，`java tools/llm-stub/LlmStub.java` 即可跑）。
+默认"政策角色一律拒答、其余返回超集 JSON"，支持 `--port/--refuse/--refuse-text/--log`；
+每次请求记一行到日志（`REFUSED:policy` / `OK:market` + 请求字节数 + 路径 + 返回内容头），
+"某个节点到底打了几次"看这个文件就是答案。用法写在 README 的文档清单里。
+
+**为什么是 Java 而不是 Python**：本机沙箱里 Python 起的监听端口**绑得通但连不上**，
+Java 的可以（同样一行命令）。实测结论，不是偏好。
+
+**入库后的复验**（用仓库里这份，重新起应用跑 `601988?mode=light`）：
+`REFUSED:policy` **2 次**、其余角色各 1 次，完整性摘要 `降级节点: [role_policy]`，
+结论 HOLD/50 —— 与手工版行为一致。
 
 ### 模型拒答与"格式坏了"要分开（2026-11-11）
 
