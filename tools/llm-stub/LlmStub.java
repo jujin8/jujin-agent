@@ -52,6 +52,10 @@ import java.util.List;
  * # 慢响应：拖 N 毫秒再回（默认 160000 = 超过客户端 150s deadline）
  * java tools/llm-stub/LlmStub.java --roles policy --fail slow
  * java tools/llm-stub/LlmStub.java --roles policy --fail slow --slow-ms 100000   # 慢但能成
+ *
+ * # 先要工具、再给结论（走经理的工具循环，不是失败）：失败 1 次后正常返回 JSON
+ * java tools/llm-stub/LlmStub.java --roles manager --fail tool-calls --fail-count 1
+ * java tools/llm-stub/LlmStub.java --roles manager --fail tool-calls --tool-name no_such_tool
  * </pre>
  *
  * <h2>三种失败模式，覆盖三类"模型端不听话"</h2>
@@ -73,7 +77,11 @@ import java.util.List;
  *       传输层中断（链路抖动、LB 掐连接、代理超时）。与"空 body"的区别是：
  *       那边是**完整的 0 字节**，这边是**承诺了长度却没写完**；</li>
  *   <li>{@code --fail slow}：**拖 N 毫秒再回**（{@code --slow-ms}，默认 160000）。
- *       用来区分两种"慢"：慢到超过客户端 deadline（该失败）、以及慢但仍在预算内（该成功）。</li>
+ *       用来区分两种"慢"：慢到超过客户端 deadline（该失败）、以及慢但仍在预算内（该成功）；</li>
+ *   <li>{@code --fail tool-calls}：**不是失败，是正常的协议响应** ——
+ *       返回 {@code finish_reason=tool_calls} + 一个工具调用（默认 {@code searchNews}），
+ *       让经理的工具循环真的转起来。{@code --fail-count 1} = 先要一次工具、第二次给结论；
+ *       0 = 一直要工具（看循环撞到 MAX_TURNS 之后怎么收场）。</li>
  * </ul>
  * {@code --fail-count N} 控制"每个角色失败几次"：默认 0 = 一直失败（验证降级路径），
  * 设 1 则只失败第一次（验证"重试恢复"）。
@@ -82,6 +90,11 @@ import java.util.List;
  * 应用有分析师缓存（{@code store/diagnosis/analyst-cache/<市场>_<代码>_<日期>_<风格>_role_*.json}）：
  * 同一天对同一只股票再跑，命中缓存就**根本不发 LLM 请求**，桩看到 0 次调用 ——
  * 那不是桩的问题。验证时换一只没跑过的股票（或清掉当日缓存）。
+ *
+ * <h2>每次验证都起一个新的桩</h2>
+ * {@code --fail-count} 是**按进程累计**的：验证"失败一次再恢复"时，如果桩已经处理过同一角色的请求，
+ * 计数早就用掉了，应用看到的就是"一直正常"。实测踩到过一次，白跑一轮。
+ * 每次 probe 前 {@code pkill -f LlmStub} 再起，并看启动横幅确认模式与 fail-count。
  *
  * <h2>它记什么</h2>
  * 每次请求追加一行到 {@code --log}（默认 {@code /tmp/llm-stub-calls.log}）：
@@ -151,9 +164,11 @@ public class LlmStub {
     public static void main(String[] args) throws Exception {
         int port = 9099;
         String refuse = "policy";
-        String failMode = "none";          // none|429|5xx|timeout|trunc|empty|empty-content|drop|slow
+        String failMode = "none";          // …|slow|tool-calls
         int failCount = 0;                 // 0 = 一直失败；N = 每个角色只失败 N 次
         long slowMs = 160_000;             // --fail slow 的拖延时长（默认超过客户端 150s deadline）
+        String toolName = "searchNews";    // --fail tool-calls 要调用的工具
+        String toolArgs = "{\"query\":\"600519 政策\"}";
         String refusal = DEFAULT_REFUSAL;
         Path log = Path.of("/tmp/llm-stub-calls.log");
         for (int i = 0; i < args.length; i++) {
@@ -163,12 +178,15 @@ public class LlmStub {
                 case "--fail" -> failMode = args[++i];
                 case "--fail-count" -> failCount = Integer.parseInt(args[++i]);
                 case "--slow-ms" -> slowMs = Long.parseLong(args[++i]);
+                case "--tool-name" -> toolName = args[++i];
+                case "--tool-args" -> toolArgs = args[++i];
                 case "--refuse-text" -> refusal = args[++i];
                 case "--log" -> log = Path.of(args[++i]);
                 case "--help", "-h" -> {
                     System.out.println("""
                         java LlmStub.java [--port 9099] [--roles policy,...] \
-                        [--fail none|429|5xx|timeout|trunc|empty|empty-content|drop|slow] [--fail-count N] [--slow-ms N] \
+                        [--fail none|429|5xx|timeout|trunc|empty|empty-content|drop|slow|tool-calls] \
+                        [--fail-count N] [--slow-ms N] [--tool-name n] [--tool-args json] \
                         [--refuse-text "..."] [--log /tmp/llm-stub-calls.log]
                         可用角色: %s""".formatted(ROLES.stream().map(r -> r[0]).toList()));
                     return;
@@ -183,6 +201,8 @@ public class LlmStub {
         final Path logPath = log;
         final String mode = failMode;
         final long slow = slowMs;
+        final String tool = toolName;
+        final String argsJson = toolArgs;
         final int failTimes = failCount;
         var failedSoFar = new java.util.concurrent.ConcurrentHashMap<String, Integer>();
         var server = HttpServer.create(new InetSocketAddress("127.0.0.1", port), 0);
@@ -201,6 +221,16 @@ public class LlmStub {
                 try { log(logPath, "TIMEOUT:" + role, request, "-"); } catch (Exception ignored) { }
                 sleepQuietly(160_000);   // 略大于客户端 deadline（150s），够它先放弃
                 closeQuietly(exchange);
+                return;
+            }
+            if (failThis && "tool-calls".equals(mode)) {
+                // 这是一次**正常的协议响应**：模型说"我要调工具"，不是故障。
+                // AgentLoop 会执行它、把结果回灌、再来一轮 —— 第二次（fail-count 用尽后）给结论。
+                try { log(logPath, "TOOLCALL:" + role + "(" + tool + ")", request, "-"); } catch (Exception ignored) { }
+                byte[] body = toolCallEnvelope(tool, argsJson).getBytes(StandardCharsets.UTF_8);
+                exchange.getResponseHeaders().add("Content-Type", "application/json");
+                exchange.sendResponseHeaders(200, body.length);
+                try (OutputStream os = exchange.getResponseBody()) { os.write(body); }
                 return;
             }
             if (failThis && "slow".equals(mode)) {
@@ -330,6 +360,18 @@ public class LlmStub {
                "message":{"role":"assistant","content":%s}}],
              "usage":{"prompt_tokens":10,"completion_tokens":10,"total_tokens":20}}
             """.formatted(finishReason, quote(content));
+    }
+
+    /** tool_calls 外壳：content 为 null、finish_reason=tool_calls，arguments 是**字符串化的 JSON**。 */
+    private static String toolCallEnvelope(String toolName, String argsJson) {
+        return """
+            {"id":"stub","object":"chat.completion","created":0,"model":"stub",
+             "choices":[{"index":0,"finish_reason":"tool_calls",
+               "message":{"role":"assistant","content":null,"tool_calls":[
+                 {"id":"call_stub_1","type":"function",
+                  "function":{"name":%s,"arguments":%s}}]}}],
+             "usage":{"prompt_tokens":10,"completion_tokens":10,"total_tokens":20}}
+            """.formatted(quote(toolName), quote(argsJson));
     }
 
     private static String quote(String s) {
