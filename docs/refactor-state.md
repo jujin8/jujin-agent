@@ -79,6 +79,24 @@
 差点被当成产品 bug 报出去。修法：`setExecutor(newCachedThreadPool())` + 挂住时长收到 160 秒
 （略大于客户端 150 秒 deadline）。
 
+### 四个节点全都逐字出：plan / trader 补上（2026-11-11）
+
+机制已经在，这里各加一行 `StreamPreview`：
+
+| 节点 | 预览字段 | 事件 label | 进度 |
+|---|---|---|---|
+| manager | `llm_thesis` | 研报综合 | 70 |
+| plan | `llm_plan` | 投资计划 | 74 |
+| trader | `llm_trader_strategy` | 交易方案 | 78 |
+| pm | `llm_pm_reasoning` | 最终决策 | 95 |
+
+**实跑**（桩只对 plan/trader 走 SSE）：`/api/analysis/600020/stream` 依次收到
+`node=plan,label=投资计划,message=桩计划`、`node=trader,label=交易方案,message=桩策略`，result 正常。
+四个节点的 label 与进度都对得上，前端换节点时会清空重来（`diagStreamLabel`）。
+
+**为什么只这四个**：它们有"正文"字段可讲。分析师/辩论/风险节点的输出是短 JSON
+（摘要 + 置信度），逐字推出来反而更吵。
+
 ### PM 结论也逐字出：复用同一套提取器（2026-11-11）
 
 经理（论点）之后，把同一机制套到**最终决策的理由**（`llm_pm_reasoning`）—— 那是用户最想

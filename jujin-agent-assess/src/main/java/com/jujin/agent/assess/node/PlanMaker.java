@@ -48,7 +48,9 @@ public final class PlanMaker {
     DiagnosisPrompts.plan(input.market()),
             () -> context,
             msg -> PlanOutput.commitError(ctx, msg),
-            "plan");
+            "plan",
+            // 逐字输出：计划的正文段（llm_plan）。只在 SSE 端点生效，其余路径一行不变。
+            new LlmNodeRunner.StreamPreview("llm_plan", "plan", "投资计划", 74));
         if (result == null) return;
         String plan = NodeOutput.nv(result, KEY.LLM_PLAN, null);
         if (plan == null) {

@@ -47,7 +47,9 @@ public final class TradePlanner {
     DiagnosisPrompts.trader(input.market()),
             () -> input.styleCtx() + "\n\n" + input.buildInput(),
             msg -> TraderOutput.commitError(ctx, msg),
-            "trader");
+            "trader",
+            // 逐字输出：执行策略正文（llm_trader_strategy）。同上，只在 SSE 端点生效。
+            new LlmNodeRunner.StreamPreview("llm_trader_strategy", "trader", "交易方案", 78));
         if (result == null) return;
         String strategy = NodeOutput.nv(result, KEY.LLM_TRADER_STRATEGY, null);
         if (strategy == null) {
