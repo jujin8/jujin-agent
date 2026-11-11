@@ -36,14 +36,20 @@ public final class LocalCorpusSource implements EvidenceSource {
         String text = query == null ? "" : query.text();
         if (text == null || text.isBlank()) return EvidenceResult.empty("查询词为空");
         int limit = query.limit() <= 0 ? 8 : query.limit();
-        LocalDate to = scope == null ? null : scope.asOf();
-        var r = search.search(text, limit, null, to, java.util.Set.of());
+        // 工具层过滤（from/to）优先；没给才用 scope.asOf（回测/历史模式）
+        LocalDate from = parseDate(query.structured().get("from"));
+        LocalDate to = parseDate(query.structured().get("to"));
+        if (to == null && scope != null) to = scope.asOf();
+        var r = search.search(text, limit, from, to, java.util.Set.of());
         if (r.failed()) return EvidenceResult.failed(EvidenceStatus.BAD_RESPONSE, r.note());
         if (r.hits().isEmpty()) return EvidenceResult.empty(r.note());
         Instant now = Instant.now();
         List<Evidence> items = r.hits().stream()
-            .map(h -> new Evidence(id(), h.title(), h.uri(), h.snippet(),
-                parseDate(h.publishedAt()), now, (double) h.score(), null, false, null))
+            // uri = 文档 id（报告与 doc_search 都靠它找回原文）；原文 URL 放 note；
+            // authority = 来源类型（WEB/INBOX/REPORT），工具输出照旧标它
+            .map(h -> new Evidence(id(), h.title(), h.id(), h.snippet(),
+                parseDate(h.publishedAt() != null ? h.publishedAt() : h.fetchedAt()),
+                now, (double) h.score(), h.source(), false, h.uri()))
             .toList();
         return EvidenceResult.ok(items);
     }

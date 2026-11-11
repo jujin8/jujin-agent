@@ -32,6 +32,14 @@ public final class WebFetchSource implements EvidenceSource {
         if (url == null || url.isBlank()) return EvidenceResult.empty("缺少 url");
         try {
             var r = channel.fetch(url, Duration.ofSeconds(30));
+            if (r.status() >= 400) {
+                return EvidenceResult.failed(EvidenceStatus.BAD_RESPONSE,
+                    "抓取失败：HTTP " + r.status());
+            }
+            if (r.text() == null || r.text().isBlank()) {
+                // 200 但没正文：不是"页面不存在"，是抓到了但抽不出东西
+                return EvidenceResult.empty("正文为空（脚本渲染或反二进制内容）：" + r.url());
+            }
             var e = new Evidence(id(), r.title(), r.url(), r.text(),
                 null, Instant.now(), null, null, r.truncated(), null);
             return EvidenceResult.ok(List.of(e));

@@ -64,7 +64,10 @@ class PrefixStabilityTest {
         var docs = new DocumentStore(homeDir);
         List<Ability> all = List.of(
             new MarketAbility(null, null, null, new WatchlistStore(homeDir)),
-            new WebAbility(new WebFetcher(), docs, new DocSearchStore(docs), new com.jujin.agent.content.search.WebSearch("", ""), new com.jujin.agent.content.search.SiteRegistry(java.util.Map.of())),
+            new WebAbility(new com.jujin.agent.content.search.WebSearch("", ""),
+                com.jujin.agent.content.fetch.FetchChannel.localOnly(new WebFetcher()),
+                new DocSearchStore(docs),
+                new com.jujin.agent.content.search.SiteRegistry(java.util.Map.of()), docs),
             new DocumentAbility(new InboxStore(homeDir), docs),
             new ReportAbility(new ReportStore(homeDir, docs), null),
             new DiagnosisAbility(fakePort(), null),

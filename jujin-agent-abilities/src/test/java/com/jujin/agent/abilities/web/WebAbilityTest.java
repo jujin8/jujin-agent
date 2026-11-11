@@ -27,7 +27,10 @@ class WebAbilityTest {
 
     private static WebAbility tools(Path homeDir) {
         var docs = new DocumentStore(homeDir);
-        return new WebAbility(new WebFetcher(), docs, new DocSearchStore(docs), new com.jujin.agent.content.search.WebSearch("", ""), new com.jujin.agent.content.search.SiteRegistry(java.util.Map.of()));
+        return new WebAbility(new com.jujin.agent.content.search.WebSearch("", ""),
+            com.jujin.agent.content.fetch.FetchChannel.localOnly(new WebFetcher()),
+            new DocSearchStore(docs),
+            new com.jujin.agent.content.search.SiteRegistry(java.util.Map.of()), docs);
     }
 
     private static ToolRegistry reg(Path homeDir) {
@@ -80,7 +83,10 @@ class WebAbilityTest {
         docs.materialize(DocumentStore.Kind.WEB, "https://ex.example/news",
             "某页标题", "公司公告：控股股东拟减持不超过百分之二", false, "2024-06-01");
         var r = new ToolRegistry();
-        new WebAbility(new WebFetcher(), docs, new DocSearchStore(docs), new com.jujin.agent.content.search.WebSearch("", ""), new com.jujin.agent.content.search.SiteRegistry(java.util.Map.of())).registerInto(r);
+        new WebAbility(new com.jujin.agent.content.search.WebSearch("", ""),
+            com.jujin.agent.content.fetch.FetchChannel.localOnly(new WebFetcher()),
+            new DocSearchStore(docs),
+            new com.jujin.agent.content.search.SiteRegistry(java.util.Map.of()), docs).registerInto(r);
 
         String out = r.invoke("doc_search", Map.of("query", "减持"));
         assertTrue(out.contains("https://ex.example/news"), out);
@@ -111,8 +117,9 @@ class WebAbilityTest {
             new com.jujin.agent.content.search.SiteSpec("bing", "Bing",
                 "http://127.0.0.1:1/search?q={q}", Set.of("q"))));
         var r = new ToolRegistry();
-        new WebAbility(new WebFetcher(), docs, new DocSearchStore(docs),
-            new com.jujin.agent.content.search.WebSearch("", ""), sites).registerInto(r);
+        new WebAbility(new com.jujin.agent.content.search.WebSearch("", ""),
+            com.jujin.agent.content.fetch.FetchChannel.localOnly(new WebFetcher()),
+            new DocSearchStore(docs), sites, docs).registerInto(r);
 
         String out = r.invoke("web_search", Map.of("query", "北京银行 601169"));
 
@@ -143,9 +150,9 @@ class WebAbilityTest {
             }
         };
         var r = new ToolRegistry();
-        new WebAbility(new WebFetcher(), null, null,
-            new com.jujin.agent.content.search.WebSearch(provider),
-            new com.jujin.agent.content.search.SiteRegistry(Map.of())).registerInto(r);
+        new WebAbility(new com.jujin.agent.content.search.WebSearch(provider),
+            com.jujin.agent.content.fetch.FetchChannel.localOnly(new WebFetcher()),
+            null, new com.jujin.agent.content.search.SiteRegistry(Map.of()), null).registerInto(r);
 
         String out = r.invoke("web_search", Map.of("query", "任何词"));
 

@@ -3701,3 +3701,20 @@ DAG 的辩论/观察员会生产 DAG 之外的新论点，而 agent 只能问已
 （靠传递依赖编译）—— `check-deps.sh` 当场红，已补 compile scope。
 
 1449 个测试全绿，五道守卫全绿。余项：market/memory 适配器、工具改经网关、P2/P3。
+
+### 工具改经网关：P0 契约的真实调用验证（2026-11-11）
+
+`web_search` / `web_fetch` / `doc_search` 三个工具不再各自直连 `WebSearch` / `FetchChannel` /
+`DocSearchStore`，一律走 `EvidenceGateway.retrieve(...)`（行为不变，只换实现路径）：
+
+- 未配置的判定在网关（`NOT_CONFIGURED`）→ `web_search` 据此触发 bing 兜底；
+- 鉴权/限流/超时/空/正文可疑**各自措辞**（网关给枚举，工具给句子）；
+- `doc_search` 的 from/to 经 `EvidenceQuery.structured` 传下去，`LocalCorpusSource` 用它过滤；
+  Evidence.uri = 文档 id、note = 原文 URL、authority = 来源类型 —— 输出里两样都能看到。
+
+**真实调用验证**（jshell + 真网络，非模拟）：构造三源网关（`web:search` / `web:fetch` / `local:docs`），
+`web_search("中远海能 600026 公告")` 在 provider=none 下走 bing 兜底 → 经网关取回 1726 字并物化；
+紧接着 `doc_search("中远海能")` 从本地语料命中同一条（uri=文档 id、原文=bing URL）；
+`web_fetch("https://www.sse.com.cn/")` 经网关取回 2279 字。**Web 与 Local 两类来源在同一次会话里串起来了。**
+
+1449 个测试全绿、五道守卫全绿。余项：证据编号（`[E1]` 进 prompt + 报告列来源）、RAG 向量检索。

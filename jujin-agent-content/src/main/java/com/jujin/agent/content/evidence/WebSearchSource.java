@@ -50,7 +50,7 @@ public final class WebSearchSource implements EvidenceSource {
             .map(h -> new Evidence(id(), h.title(), h.url(), h.snippet(),
                 h.publishedAt() == null ? null
                     : LocalDate.ofInstant(h.publishedAt(), ZoneOffset.UTC),
-                now, h.score(), null, false, null))
+                now, h.score(), r.provider(), false, null))
             .toList();
         return EvidenceResult.ok(items);
     }
