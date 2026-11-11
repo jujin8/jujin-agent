@@ -98,8 +98,8 @@ JJ_DATA=/Users/dzb/Projects/jujin-agent-data/data java -jar jujin-agent-app/targ
   **近义合并**：`remember` 会并掉同一件事的两种说法（数字/否定词不同绝不并；保留长正文与旧 id）；
   存量清理用 `consolidate(accountId, dryRun)`。字面去重保留小数点（1.5% ≠ 15%）。
   **语义补漏**（`MemoryReranker`）：词法命中 ≤4 条时追加 1 条 **decision**
-  （候选只收 decision；默认关：关 0.96/0.83，开 0.98/0.76）；
-  0 条不调用，失败退回词法。
+  （候选只收 decision；默认关：关 0.96/0.83，开 0.98/0.76）；0 条不调用，失败退回词法。
+  默认关的理由与再测门槛写在类注释里：真实语料、P@5≥0.80 且 R@5>0.96 才考虑默认开。
   **检索不要退回“命中任一二元组即入选”**：IDF + 相对阈值 0.5 + 数字边界 + 单字兜底
   （仅二元组全空且查询 ≥4 字）；标注集 R@5 0.56 → 0.88。
   实体链接在 `abilities.memory.EntityLinker`：名称↔代码，**只认目录里唯一的提法**，
