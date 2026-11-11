@@ -38,6 +38,9 @@ import java.util.List;
  *
  * # 输出被截断（HTTP 200 + finish_reason=length + 半截 JSON）
  * java tools/llm-stub/LlmStub.java --roles policy --fail trunc
+ *
+ * # 服务端 5xx（默认 500；也可 --fail 502）
+ * java tools/llm-stub/LlmStub.java --roles policy --fail 5xx --fail-count 1
  * </pre>
  *
  * <h2>三种失败模式，覆盖三类"模型端不听话"</h2>
@@ -48,7 +51,9 @@ import java.util.List;
  *       也是最容易被误判成"模型卡住"的一种；</li>
  *   <li>{@code --fail trunc}：**HTTP 200 但正文被截断**（{@code finish_reason=length} +
  *       半截 JSON）—— 真实模型在 reasoning 吃满预算时就是这么回来的，
- *       最容易被误当成"格式坏了"。</li>
+ *       最容易被误当成"格式坏了"；</li>
+ *   <li>{@code --fail 5xx} / {@code 500} / {@code 502}：**服务端错误**（网关抖动、上游过载）。
+ *       与 429 同属"等一会儿再试可能就好"的一类，正好检验退避策略。</li>
  * </ul>
  * {@code --fail-count N} 控制"每个角色失败几次"：默认 0 = 一直失败（验证降级路径），
  * 设 1 则只失败第一次（验证"重试恢复"）。
@@ -126,7 +131,7 @@ public class LlmStub {
     public static void main(String[] args) throws Exception {
         int port = 9099;
         String refuse = "policy";
-        String failMode = "none";          // none | 429 | timeout | trunc
+        String failMode = "none";          // none | 429 | 5xx(500/502) | timeout | trunc
         int failCount = 0;                 // 0 = 一直失败；N = 每个角色只失败 N 次
         String refusal = DEFAULT_REFUSAL;
         Path log = Path.of("/tmp/llm-stub-calls.log");
@@ -175,6 +180,16 @@ public class LlmStub {
                 closeQuietly(exchange);
                 return;
             }
+            if (failThis && serverErrorStatus(mode) > 0) {
+                int status = serverErrorStatus(mode);
+                byte[] body = ("{\"error\":{\"message\":\"upstream overloaded (stub " + status + ")\","
+                    + "\"type\":\"server_error\"}}").getBytes(StandardCharsets.UTF_8);
+                try { log(logPath, status + ":" + role, request, "-"); } catch (Exception ignored) { }
+                exchange.getResponseHeaders().add("Content-Type", "application/json");
+                exchange.sendResponseHeaders(status, body.length);
+                try (OutputStream os = exchange.getResponseBody()) { os.write(body); }
+                return;
+            }
             if (failThis && "429".equals(mode)) {
                 byte[] body = ("{\"error\":{\"message\":\"rate limit exceeded (stub)\","
                     + "\"type\":\"rate_limit_error\"}}").getBytes(StandardCharsets.UTF_8);
@@ -211,6 +226,15 @@ public class LlmStub {
         System.out.printf("LLM 桩已启动：http://127.0.0.1:%d/v1  （拒答: %s；日志: %s）%n",
             port, refusedRoles, log);
         Thread.currentThread().join();
+    }
+
+    /** {@code --fail 5xx} → 500；{@code 500}/{@code 502} 可显式指定；其余返回 0。 */
+    private static int serverErrorStatus(String mode) {
+        return switch (mode) {
+            case "5xx", "500" -> 500;
+            case "502" -> 502;
+            default -> 0;
+        };
     }
 
     private static void log(Path logPath, String verdict, String request, String contentHead)
