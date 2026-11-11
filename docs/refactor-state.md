@@ -79,6 +79,42 @@
 差点被当成产品 bug 报出去。修法：`setExecutor(newCachedThreadPool())` + 挂住时长收到 160 秒
 （略大于客户端 150 秒 deadline）。
 
+### 流式 SSE：桩支持了，然后发现它根本没接进生产路径（2026-11-11）
+
+`--fail sse`：返回 `text/event-stream`，把正文切成 `delta.content` 增量帧 + 结束帧 + usage + `[DONE]`。
+压的是 `chatTurnStream` 与 `LlmStreamParser` 的拼帧正确性。
+
+**实跑得出一个与预期不符的结论**：把经理角色切成 SSE 后，经理**直接失败**：
+
+```
+[agent] 模型调用失败（第 1 轮）: LLM response body is not JSON (HTTP 200, 2341 bytes)
+```
+
+这说明经理那条链走的是**非流式** —— 它没在消费 SSE 帧，而是把整个流当普通 JSON 读。
+顺着查下去，结论比"经理不流式"更大：
+
+- `chatTurnStream` 只在 `LlmAgentModel` 的 **三参构造（带 onDelta）** 下才会被调用；
+- 全仓 `main` 代码里 **没有任何一处**用三参构造 —— 两处（`AgentWiring`、`ResearchManager`）都是两参；
+- 诊断页的进度是 **节点级**（`DiagnosisInterceptor` 发 `DiagnosisEvent.start/done`），
+  **不是 token 级**。
+
+也就是说：**token 级流式现在是死代码**，只被 `StreamingTurnTest` 用假 client 间接覆盖着
+（而那条测试连 HTTP 和解析器都没走）。
+
+**做了什么**
+
+1. 桩支持 `--fail sse`（`--sse-chunks` 控制帧数）—— 以后真要接流式，压测工具已就位；
+2. **补上真实覆盖**：`LlmStreamingTest` 用真 socket 跑 `chatTurnStream` ——
+   帧边界刻意切在 JSON 字符串中间（真实上游就是这么分的），断言"回调拿到的是增量、拼起来等于全文"，
+   并钉住 `LlmAgentModel` 的分叉规则（**给了 onDelta 才走流式**）；
+3. 把发现写在这里，而不是把死代码删掉 —— 删掉容易，但"要不要给诊断页做 token 级进度"
+   是产品决定（需要前端配合），不该由一次压测顺手定。
+
+**顺带验证**：这次看到的是上一节新加的清晰错误 —— `LLM response body is not JSON (HTTP 200, 2341 bytes)`，
+换作以前会是一句 JSON 解析库的原话。
+
+**待决定（不是 bug）**：`chatTurnStream` 要么接进诊断 SSE（产品 + 前端），要么明确标注为未启用。
+
 ### 工具调用：让经理的工具循环真的转起来（2026-11-11，同一个桩）
 
 `--fail tool-calls`：返回 `finish_reason=tool_calls` + 一个工具调用（默认 `searchNews`）。

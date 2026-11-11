@@ -56,6 +56,10 @@ import java.util.List;
  * # 先要工具、再给结论（走经理的工具循环，不是失败）：失败 1 次后正常返回 JSON
  * java tools/llm-stub/LlmStub.java --roles manager --fail tool-calls --fail-count 1
  * java tools/llm-stub/LlmStub.java --roles manager --fail tool-calls --tool-name no_such_tool
+ *
+ * # 流式 SSE：按 text/event-stream 分帧吐字（压 chatTurnStream / LlmStreamParser）
+ * java tools/llm-stub/LlmStub.java --roles manager --fail sse
+ * java tools/llm-stub/LlmStub.java --roles manager --fail sse --sse-chunks 5
  * </pre>
  *
  * <h2>三种失败模式，覆盖三类"模型端不听话"</h2>
@@ -78,6 +82,9 @@ import java.util.List;
  *       那边是**完整的 0 字节**，这边是**承诺了长度却没写完**；</li>
  *   <li>{@code --fail slow}：**拖 N 毫秒再回**（{@code --slow-ms}，默认 160000）。
  *       用来区分两种"慢"：慢到超过客户端 deadline（该失败）、以及慢但仍在预算内（该成功）；</li>
+ *   <li>{@code --fail sse}：**不是失败，是流式协议** —— 按 {@code text/event-stream} 分帧吐字
+ *       （{@code delta.content} 增量 + 可选 usage 帧 + {@code [DONE]}）。
+ *       压的是 {@code chatTurnStream} 与 {@code LlmStreamParser} 的拼帧正确性；</li>
  *   <li>{@code --fail tool-calls}：**不是失败，是正常的协议响应** ——
  *       返回 {@code finish_reason=tool_calls} + 一个工具调用（默认 {@code searchNews}），
  *       让经理的工具循环真的转起来。{@code --fail-count 1} = 先要一次工具、第二次给结论；
@@ -164,11 +171,12 @@ public class LlmStub {
     public static void main(String[] args) throws Exception {
         int port = 9099;
         String refuse = "policy";
-        String failMode = "none";          // …|slow|tool-calls
+        String failMode = "none";          // …|slow|tool-calls|sse
         int failCount = 0;                 // 0 = 一直失败；N = 每个角色只失败 N 次
         long slowMs = 160_000;             // --fail slow 的拖延时长（默认超过客户端 150s deadline）
         String toolName = "searchNews";    // --fail tool-calls 要调用的工具
         String toolArgs = "{\"query\":\"600519 政策\"}";
+        int sseChunks = 4;                 // --fail sse 把正文切成几帧
         String refusal = DEFAULT_REFUSAL;
         Path log = Path.of("/tmp/llm-stub-calls.log");
         for (int i = 0; i < args.length; i++) {
@@ -180,6 +188,7 @@ public class LlmStub {
                 case "--slow-ms" -> slowMs = Long.parseLong(args[++i]);
                 case "--tool-name" -> toolName = args[++i];
                 case "--tool-args" -> toolArgs = args[++i];
+                case "--sse-chunks" -> sseChunks = Integer.parseInt(args[++i]);
                 case "--refuse-text" -> refusal = args[++i];
                 case "--log" -> log = Path.of(args[++i]);
                 case "--help", "-h" -> {
@@ -187,6 +196,7 @@ public class LlmStub {
                         java LlmStub.java [--port 9099] [--roles policy,...] \
                         [--fail none|429|5xx|timeout|trunc|empty|empty-content|drop|slow|tool-calls] \
                         [--fail-count N] [--slow-ms N] [--tool-name n] [--tool-args json] \
+                        [--sse-chunks N] \
                         [--refuse-text "..."] [--log /tmp/llm-stub-calls.log]
                         可用角色: %s""".formatted(ROLES.stream().map(r -> r[0]).toList()));
                     return;
@@ -203,6 +213,7 @@ public class LlmStub {
         final long slow = slowMs;
         final String tool = toolName;
         final String argsJson = toolArgs;
+        final int chunks = Math.max(1, sseChunks);
         final int failTimes = failCount;
         var failedSoFar = new java.util.concurrent.ConcurrentHashMap<String, Integer>();
         var server = HttpServer.create(new InetSocketAddress("127.0.0.1", port), 0);
@@ -220,6 +231,27 @@ public class LlmStub {
                 // 挂住不回：让客户端自己的 deadline 触发（最贵的一条路径，故意保留它的真实耗时）
                 try { log(logPath, "TIMEOUT:" + role, request, "-"); } catch (Exception ignored) { }
                 sleepQuietly(160_000);   // 略大于客户端 deadline（150s），够它先放弃
+                closeQuietly(exchange);
+                return;
+            }
+            if (failThis && "sse".equals(mode)) {
+                // 流式协议：分帧吐字 + 结束帧 + [DONE]。不是故障剧本，是另一条**正常**通道。
+                try { log(logPath, "SSE:" + role, request, "-"); } catch (Exception ignored) { }
+                exchange.getResponseHeaders().add("Content-Type", "text/event-stream; charset=utf-8");
+                exchange.getResponseHeaders().add("Cache-Control", "no-cache");
+                exchange.sendResponseHeaders(200, 0);      // 0 = chunked
+                try (OutputStream os = exchange.getResponseBody()) {
+                    for (String part : splitInto(SUPERSET, chunks)) {
+                        writeSse(os, "{\"choices\":[{\"index\":0,\"delta\":{\"content\":"
+                            + quote(part) + "}}]}");
+                    }
+                    writeSse(os, "{\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}");
+                    // usage 通常在最后一帧（客户端开了 stream_options.include_usage）
+                    writeSse(os, "{\"choices\":[],\"usage\":{\"prompt_tokens\":10,"
+                        + "\"completion_tokens\":10,\"total_tokens\":20}}");
+                    os.write("data: [DONE]\n\n".getBytes(StandardCharsets.UTF_8));
+                    os.flush();
+                } catch (Exception ignored) { }
                 closeQuietly(exchange);
                 return;
             }
@@ -387,6 +419,21 @@ public class LlmStub {
             }
         }
         return b.append('"').toString();
+    }
+
+    /** 把正文切成 n 段（每段一个 delta 帧）。 */
+    private static List<String> splitInto(String text, int n) {
+        var out = new ArrayList<String>();
+        int size = Math.max(1, text.length() / n);
+        for (int i = 0; i < text.length(); i += size) {
+            out.add(text.substring(i, Math.min(text.length(), i + size)));
+        }
+        return out;
+    }
+
+    private static void writeSse(OutputStream os, String json) throws java.io.IOException {
+        os.write(("data: " + json + "\n\n").getBytes(StandardCharsets.UTF_8));
+        os.flush();
     }
 
     private static String head(String content) {

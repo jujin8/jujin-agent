@@ -84,7 +84,7 @@ LLM 配置（诊断必需）：`LLM_API_KEY`（或 `DEEPSEEK_API_KEY`）+ `LLM_B
 - `STORAGE.md` — 存储布局：三个根、五个公开库、私有根目录树
 - `scripts/*.sh` — 五道架构断言；查法与误报边界见 `docs/refactor-state.md` 的「五道守卫」
 - `scripts/export-session-fixture.py` — 把真实会话导出成上下文压缩评测的 fixture（脱敏 + 自动挑事实候选）
-- `tools/llm-stub/LlmStub.java` — **可预期的模型端桩**：按剧本让某个角色拒答 / 429 / 5xx / 挂住超时 / 慢响应 / 半截 JSON / 空响应 / 传输中断 / 先要工具（`--fail none|429|5xx|timeout|slow|trunc|empty|empty-content|drop|tool-calls`），其余返回合法 JSON。
+- `tools/llm-stub/LlmStub.java` — **可预期的模型端桩**：按剧本让某个角色拒答 / 429 / 5xx / 超时 / 慢响应 / 半截 JSON / 空响应 / 传输中断 / 先要工具 / 流式 SSE（`--fail none|429|5xx|timeout|slow|trunc|empty|empty-content|drop|tool-calls|sse`），其余返回合法 JSON。
   用来验证"模型出错时应用怎么表现"（重试次数、错误措辞、质量门、完整性摘要、缓存行为）。
   `java tools/llm-stub/LlmStub.java` → 应用设 `LLM_BASE_URL=http://127.0.0.1:9099/v1`；
   每次请求记一行到 `/tmp/llm-stub-calls.log`
