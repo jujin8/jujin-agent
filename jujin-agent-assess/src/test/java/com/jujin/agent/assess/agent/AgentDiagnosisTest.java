@@ -70,7 +70,7 @@ class AgentDiagnosisTest {
 
     private AgentDiagnosis agent(FakeAnalyst a) {
         // 只测咨询与映射：collector/manager 不参与，可传 null
-        return new AgentDiagnosis(null, null, null, List.of(a));
+        return new AgentDiagnosis(null, null, null, new com.jujin.agent.storage.evidence.EvidenceGateway(List.of()), List.of(a));
     }
 
     private FlowContext ctx() {
@@ -180,7 +180,7 @@ class AgentDiagnosisTest {
     @Test
     void extraToolsFromTheDeliveryLayerAreRegistered() {
         var manager = new ResearchManager(null, null, null, null, null, null);
-        var agent = new AgentDiagnosis(null, manager, null, List.of(new FakeAnalyst()));
+        var agent = new AgentDiagnosis(null, manager, null, new com.jujin.agent.storage.evidence.EvidenceGateway(List.of()), List.of(new FakeAnalyst()));
         var ledger = new AgentDiagnosis.Ledger();
 
         var reg = agent.registryFor(ctx(), "600519", Market.CN, ledger,
@@ -194,6 +194,56 @@ class AgentDiagnosisTest {
         assertTrue(names.contains("web_search"), "装配层给的工具必须进来：" + names);
         assertTrue(names.contains("consult_analyst"), "内置咨询不能被挤掉：" + names);
         assertTrue(names.contains("ask_analyst"), "经理那套工具仍然在：" + names);
+    }
+
+    /** `get_market_data`：结构化取数走网关，输出带 [E#]，默认取当前标的。 */
+    @Test
+    void marketDataToolReadsThroughTheGateway() {
+        var marketSource = new com.jujin.agent.storage.evidence.EvidenceSource() {
+            @Override public String id() { return "market:data"; }
+            @Override public com.jujin.agent.storage.evidence.SourceKind kind() {
+                return com.jujin.agent.storage.evidence.SourceKind.LOCAL;
+            }
+            @Override public com.jujin.agent.storage.evidence.RetrievalMode mode() {
+                return com.jujin.agent.storage.evidence.RetrievalMode.STRUCTURED;
+            }
+            @Override public com.jujin.agent.runtime.core.Sensitivity sensitivity() {
+                return com.jujin.agent.runtime.core.Sensitivity.READ;
+            }
+            @Override public com.jujin.agent.runtime.core.CostTier cost() {
+                return com.jujin.agent.runtime.core.CostTier.FREE;
+            }
+            @Override public Readiness readiness() { return Readiness.yes(); }
+            @Override public com.jujin.agent.storage.evidence.EvidenceResult retrieve(
+                    com.jujin.agent.storage.evidence.EvidenceQuery q,
+                    com.jujin.agent.storage.evidence.EvidenceScope s) {
+                assertEquals("600519", q.structured().get("code"), "默认标的要带上");
+                assertEquals("KLINE_DAILY", q.structured().get("topic"));
+                return com.jujin.agent.storage.evidence.EvidenceResult.ok(List.of(
+                    new com.jujin.agent.storage.evidence.Evidence("market:data", "600519 KLINE_DAILY",
+                        "market:KLINE_DAILY:600519:local", "收盘 12.49", java.time.LocalDate.of(2026, 11, 10),
+                        java.time.Instant.now(), null, "cred:8", false, "daily-kline")));
+            }
+        };
+        var manager = new ResearchManager(null, null, null, null, null, null);
+        var agent = new AgentDiagnosis(null, manager, null,
+            new com.jujin.agent.storage.evidence.EvidenceGateway(List.of(marketSource)),
+            List.of(new FakeAnalyst()));
+        var ledger = new AgentDiagnosis.Ledger();
+        var evLedger = new com.jujin.agent.storage.evidence.EvidenceLedger();
+        var reg = agent.registryFor(ctx(), "600519", Market.CN, ledger, evLedger, null);
+
+        String out = reg.invoke("get_market_data", Map.of("topic", "KLINE_DAILY"));
+
+        assertTrue(out.contains("本地结构化数据"), out);
+        assertTrue(out.contains("[E1]"), "证据要编号：" + out);
+        assertTrue(out.contains("收盘 12.49"), out);
+        assertEquals(1, evLedger.size(), "账本要记到这次取数");
+
+        // 缺必填参数由工具注册表拦下（schema 里 topic 是 required），不会进到工具体
+        var ex = assertThrows(RuntimeException.class,
+            () -> reg.invoke("get_market_data", Map.of()));
+        assertTrue(String.valueOf(ex.getMessage()).contains("topic"), ex.getMessage());
     }
 
 }

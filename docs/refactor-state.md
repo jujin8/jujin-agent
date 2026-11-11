@@ -3834,3 +3834,20 @@ P0 现在 6/7，只剩 AnnouncementSource。
 
 P0 至此收口：**7/7（6 个源 + 1 个别名）** —— web:search / web:fetch / local:docs /
 market:data / memory:diagnosis / news:finance + announcements 别名。
+
+### PM 拿到 `get_market_data`：结构化取数真跑通（2026-11-11）
+
+- 工具：`get_market_data(topic, code?, freshness?)` —— 走 `market:data` 源（`DataSpec` + `TopicDataResolver`），
+  与分析师取数同一条路径，不另开一套；topic 用系统枚举，公告可用 `ANNOUNCEMENTS`（源里映射到 `POLICY`）；
+- 编号：与联网工具共用同一个 run 级账本，输出带 `[E#]`；缺必填参数由工具注册表按 schema 拦下；
+- 真跑（600015 华夏银行，真模型）：PM 在咨询之后调了 `get_market_data`，证据账本记到
+  `[E1] 600015 SIGNALS（eastmoney）（market:data，2026-11-11）` —— 结构化取数从源到账本全链路打通。
+
+**顺带抓到一个数据卫生问题（已处理）**：真跑里出现 `咨询·技术面 桩输出` —— 分析师缓存里混进了
+**故障桩的输出**。根因：`AnalystCache` 的键只有 `code + role + date + style`，**没有模型/供应商维度**，
+白天用 `tools/llm-stub` 做的注入测试（当时用的是真实 home）把当日缓存写脏了；之后真实模型跑同一只票
+直接命中，把桩文本当分析结果用。
+处置：全量清掉 `store/diagnosis/analyst-cache/` 里含"桩输出"的 181 个文件（备份 `/tmp/poisoned-cache-backup/`），
+清后重跑，四个维度都是真实内容。
+**待办**：把模型/供应商（或"stub/production"标记）纳入分析师缓存键 —— 否则换模型、做注入测试、
+换供应商都会静默复用旧结果。这次只清数据，没改键。

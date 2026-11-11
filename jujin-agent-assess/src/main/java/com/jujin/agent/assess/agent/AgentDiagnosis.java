@@ -14,7 +14,10 @@ import com.jujin.agent.assess.node.DataAssembler;
 import com.jujin.agent.assess.node.ResultAssembler;
 import com.jujin.agent.assess.render.AgentPrompts;
 import com.jujin.agent.assess.runtime.LlmAgentModel;
+import com.jujin.agent.storage.evidence.EvidenceGateway;
 import com.jujin.agent.storage.evidence.EvidenceLedger;
+import com.jujin.agent.storage.evidence.EvidenceQuery;
+import com.jujin.agent.storage.evidence.EvidenceScope;
 import com.jujin.agent.indicators.TechnicalSummary;
 import com.jujin.agent.runtime.loop.AgentLoop;
 import com.jujin.agent.storage.Market;
@@ -73,6 +76,8 @@ public final class AgentDiagnosis {
     private final LlmClient thinkingLlm;
     private final ResearchManager manager;
     private final DataAssembler collector;
+    /** 结构化取数（market:data）走网关 —— 与联网工具同一套契约与证据编号。 */
+    private final EvidenceGateway evidenceGateway;
     private final Map<String, Analyst> analysts;
     /** 辩论轮数为 0：agent 模式没有固定辩论，传进去只会去找不存在的键。 */
     private final ResultAssembler resultAssembler = new ResultAssembler(0, 0);
@@ -81,10 +86,12 @@ public final class AgentDiagnosis {
     public AgentDiagnosis(@Inject("thinking") LlmClient thinkingLlm,
                           ResearchManager manager,
                           DataAssembler collector,
+                          EvidenceGateway evidenceGateway,
                           List<Analyst> analysts) {
         this.thinkingLlm = thinkingLlm;
         this.manager = manager;
         this.collector = collector;
+        this.evidenceGateway = evidenceGateway;
         var m = new LinkedHashMap<String, Analyst>();
         for (var a : analysts) m.put(a.role(), a);
         this.analysts = Map.copyOf(m);
@@ -176,7 +183,8 @@ public final class AgentDiagnosis {
                 EvidenceLedger> extraTools) {
         var registry = manager.toolsFor(ctx, code, market,
                 ctx.<com.jujin.agent.market.store.DataSession>getAs(KEY.DATA_SESSION))
-            .register(consultTool(ctx, ledger));
+            .register(consultTool(ctx, ledger))
+            .register(marketDataTool(ctx, evidenceGateway, evidence, code, market));
         if (extraTools != null) extraTools.accept(registry, evidence);
         return registry;
     }
@@ -195,6 +203,80 @@ public final class AgentDiagnosis {
                 LOG.info("[agent tool] {} 开始", st.toolName());
             }
         };
+    }
+
+    // ── get_market_data（结构化取数）─────────────────────────
+
+    /**
+     * **结构化取数**工具 —— 让 PM 能直接要"这只票的 K 线/财务/资金/公告"，
+     * 而不是只能靠联网搜或问分析师。
+     *
+     * <p>走 `market:data` 源（`DataSpec` + `TopicDataResolver`）：命中本地缓存就是本地数据，
+     * 未命中才走网络 —— 与分析师取数同一条路径，不另开一套。
+     *
+     * <p>topic 用系统里的枚举名（`KLINE_DAILY` / `FINANCIALS` / `FUND_FLOW` / `POLICY` …），
+     * 公告则用业务叫法 `ANNOUNCEMENTS`（源里映射到 `POLICY`）。
+     */
+    private com.jujin.agent.runtime.tool.Tool marketDataTool(
+            FlowContext ctx, EvidenceGateway gateway, EvidenceLedger ledger,
+            String defaultCode, Market market) {
+        return com.jujin.agent.assess.core.ToolSpecs.tool("get_market_data",
+            "Read STRUCTURED data for one stock from our own store (kline / financials / news / "
+                + "fund flow / announcements / margin …). Use this for exact numbers instead of "
+                + "searching the web. topic is a system enum: QUOTE|KLINE_DAILY|KLINE_WEEKLY|"
+                + "KLINE_MONTHLY|NEWS|FINANCIALS|SENTIMENT|FUND_FLOW|SIGNALS|INDUSTRY|POLICY|"
+                + "ANNOUNCEMENTS|LIMIT_UP|HOT_STOCKS|MARGIN.",
+            com.jujin.agent.runtime.core.Sensitivity.READ,
+            Map.of("topic", Map.of("type", "string",
+                    "description", "数据主题（系统枚举，见说明；公告可用 ANNOUNCEMENTS）"),
+                "code", Map.of("type", "string", "description", "股票代码（可选，默认当前标的）"),
+                "freshness", Map.of("type", "string",
+                    "description", "新鲜度（可选）：REALTIME|INTRADAY|DAILY|NEWS_CYCLE|FUNDAMENTAL|STABLE")),
+            List.of("topic"),
+            args -> readMarketData(ctx, gateway, ledger, defaultCode, market, args));
+    }
+
+    private String readMarketData(FlowContext ctx, EvidenceGateway gateway, EvidenceLedger ledger,
+                                  String defaultCode, Market market, Map<String, Object> args) {
+        String topic = String.valueOf(args.getOrDefault("topic", "")).strip();
+        if (topic.isEmpty()) return "需要 topic（如 KLINE_DAILY / FINANCIALS / FUND_FLOW / ANNOUNCEMENTS）。";
+        String code = String.valueOf(args.getOrDefault("code", defaultCode)).strip();
+        var structured = new LinkedHashMap<String, String>();
+        structured.put("code", code);
+        structured.put("topic", topic);
+        var fresh = args.get("freshness");
+        if (fresh != null && !String.valueOf(fresh).isBlank()) {
+            structured.put("freshness", String.valueOf(fresh).strip());
+        }
+        var scope = new EvidenceScope(ctx.getAs(KEY.ACCOUNT_ID), market,
+            ctx.getAs(KEY.BACKTEST_DATE), "tool:market");
+        var r = gateway.retrieve("market:data", new EvidenceQuery(null, structured, 0),
+            scope, ledger);
+
+        return switch (r.status()) {
+            case OK -> formatMarket(r, code, topic);
+            case EMPTY -> "没有取到 " + topic + " 数据：" + (r.note() == null ? "本地没有" : r.note());
+            case NOT_CONFIGURED -> "结构化数据源未就绪：" + r.note();
+            default -> "取数失败（" + r.status() + "）：" + r.note();
+        };
+    }
+
+    private static String formatMarket(
+            com.jujin.agent.storage.evidence.EvidenceResult r, String code, String topic) {
+        var sb = new StringBuilder();
+        sb.append("【本地结构化数据】").append(code).append(" · ").append(topic)
+          .append(" · 共 ").append(r.items().size()).append(" 条（引用时用 [E#]）\n");
+        for (var e : r.items()) {
+            sb.append('\n').append("[").append(label(e)).append("] ").append(e.title()).append('\n');
+            if (e.dated() != null) sb.append("   日期：").append(e.dated()).append('\n');
+            if (e.authority() != null) sb.append("   ").append(e.authority()).append('\n');
+            sb.append("   ").append(e.text()).append('\n');
+        }
+        return sb.toString().trim();
+    }
+
+    private static String label(com.jujin.agent.storage.evidence.Evidence e) {
+        return e.id() == null || e.id().isBlank() ? "E1" : e.id();
     }
 
     // ── 咨询 ─────────────────────────────────────────────────
