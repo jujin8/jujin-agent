@@ -164,7 +164,9 @@ public final class WebAbility implements com.jujin.agent.runtime.tool.Ability {
             // 200 但没正文是最坏的一种"成功"：模型会把反爬页当资料用。
             sb.append("⚠️ 正文可疑：").append(suspect).append("\n");
         }
-        if (!e.title().isBlank()) sb.append("标题：").append(e.title()).append("\n");
+        sb.append("[E1] ");
+        if (!e.title().isBlank()) sb.append(e.title());
+        sb.append("\n");
         if (ref != null) {
             sb.append("来源：").append(ref.id()).append("\n");
             sb.append("字符数：").append(ref.chars());
@@ -211,9 +213,11 @@ public final class WebAbility implements com.jujin.agent.runtime.tool.Ability {
                 if (r.status() == EvidenceStatus.NOT_CONFIGURED) return "未配置：" + r.note();
                 if (r.items().isEmpty()) return r.note() != null ? r.note() : "没有命中";
 
-                var sb = new StringBuilder("在本地语料中找到 " + r.items().size() + " 条：\n");
+                var sb = new StringBuilder("在本地语料中找到 " + r.items().size() + " 条（引用时用 [E#]）：\n");
+                int n = 1;
                 for (var e : r.items()) {
-                    sb.append("\n【").append(e.authority() == null ? "LOCAL" : e.authority()).append("】")
+                    sb.append("\n[E").append(n++).append("]【")
+                      .append(e.authority() == null ? "LOCAL" : e.authority()).append("】")
                       .append(e.uri()).append("\n");
                     if (!e.title().isBlank()) sb.append("标题：").append(e.title()).append("\n");
                     if (e.dated() != null) sb.append("日期：").append(e.dated()).append("\n");
@@ -271,10 +275,10 @@ public final class WebAbility implements com.jujin.agent.runtime.tool.Ability {
                 }
                 var sb = new StringBuilder();
                 sb.append("来源：外部搜索（").append(providerOf(r)).append("），共 ")
-                    .append(r.items().size()).append(" 条；需要全文时用 web_fetch 抓 url。\n");
+                    .append(r.items().size()).append(" 条（引用时用 [E#]）；需要全文时用 web_fetch 抓 url。\n");
                 int i = 1;
                 for (var e : r.items()) {
-                    sb.append('\n').append(i++).append(". ").append(e.title()).append('\n')
+                    sb.append('\n').append("[E").append(i++).append("] ").append(e.title()).append('\n')
                       .append("   ").append(e.uri()).append('\n');
                     if (!e.text().isBlank()) sb.append("   ").append(e.text()).append('\n');
                 }

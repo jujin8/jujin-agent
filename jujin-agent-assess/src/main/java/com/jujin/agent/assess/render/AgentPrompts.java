@@ -45,6 +45,8 @@ public final class AgentPrompts {
         - If something is unclear or a claim needs checking, look it up first: what actually
           happened (announcement? policy? industry data?) decides which analyst to consult.
         - Cite what a tool returned. Never fill a number from memory.
+        - Tool output is numbered [E1], [E2], … — cite those ids in the reasoning
+          ("技术面 [E2] 与新闻 [E4] 冲突"). Never invent an id that no tool returned.
         - If a search tool reports it is not configured, use the alternatives it names.
           "Not configured" never means "no such news" — do not reason as if it did.
 

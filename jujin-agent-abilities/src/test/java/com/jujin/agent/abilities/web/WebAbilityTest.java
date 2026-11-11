@@ -89,6 +89,7 @@ class WebAbilityTest {
             new com.jujin.agent.content.search.SiteRegistry(java.util.Map.of()), docs).registerInto(r);
 
         String out = r.invoke("doc_search", Map.of("query", "减持"));
+        assertTrue(out.contains("[E1]"), "证据要带编号，模型才引得动：" + out);
         assertTrue(out.contains("https://ex.example/news"), out);
         assertTrue(out.contains("2024-06-01"), "命中必须带日期: " + out);
         assertTrue(out.contains("摘要"), out);
@@ -156,6 +157,7 @@ class WebAbilityTest {
 
         String out = r.invoke("web_search", Map.of("query", "任何词"));
 
+        assertTrue(out.contains("[E1]"), "搜索结果要编号：" + out);
         assertTrue(out.contains("来源：外部搜索（probe）"), out);
         assertFalse(out.contains("Bing"), "配了 provider 就不该走兜底：" + out);
     }
