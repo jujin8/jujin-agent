@@ -42,6 +42,8 @@ public final class WebAbility implements com.jujin.agent.runtime.tool.Ability {
     static final String SRC_SEARCH = "web:search";
     static final String SRC_FETCH = "web:fetch";
     static final String SRC_DOCS = "local:docs";
+    /** 财经新闻源（免费、总是可用）—— `web_search` 在没有通用搜索时的第一顺位降级。 */
+    static final String SRC_NEWS = "news:finance";
 
     private final EvidenceGateway evidence;
     private final SiteRegistry sites;
@@ -270,8 +272,12 @@ public final class WebAbility implements com.jujin.agent.runtime.tool.Ability {
                 var r = evidence.retrieve(SRC_SEARCH,
                     new EvidenceQuery(term, structured, limit), scope(), ledger);
                 if (r.status() == EvidenceStatus.NOT_CONFIGURED) {
-                    // 一个 provider 都没配：抓内置 Bing 搜索页兜底（零 key）。
+                    // 没配通用搜索：先落到**财经新闻源**（免费、带日期与来源、结构化），
+                    // 再落到抓 Bing 搜索页（零 key，但正文带噪声）。免费且结构化的排在抓页面之前。
                     // 配了 provider 就**不**兜底 —— 鉴权/限流失败要说清，不在背后换更差的路。
+                    var news = evidence.retrieve(SRC_NEWS,
+                        new EvidenceQuery(term, Map.of(), limit), scope(), ledger);
+                    if (news.usable()) return formatNews(news);
                     return siteSearchFallback(term, ledger);
                 }
                 if (!r.usable()) {
@@ -294,6 +300,20 @@ public final class WebAbility implements com.jujin.agent.runtime.tool.Ability {
                 return sb.toString().trim();
             }
         };
+    }
+
+    /** 财经新闻源的输出：明确标注"这是财经新闻，不是全网"。 */
+    private static String formatNews(EvidenceResult r) {
+        var sb = new StringBuilder();
+        sb.append("【未配置搜索 API（WEBSEARCH_PROVIDER=none），改用财经新闻源】\n")
+          .append("注意：这是财经新闻（东方财富/雅虎），不是全网检索；每条带日期与来源，引用时用 [E#]。\n");
+        for (var e : r.items()) {
+            sb.append('\n').append("[").append(label(e)).append("] ").append(e.title()).append('\n');
+            if (e.uri() != null && !e.uri().isBlank()) sb.append("   ").append(e.uri()).append('\n');
+            if (e.dated() != null) sb.append("   ").append(e.dated()).append('\n');
+            if (!e.text().isBlank()) sb.append("   ").append(e.text()).append('\n');
+        }
+        return sb.toString().trim();
     }
 
     private static String providerOf(EvidenceResult r) {

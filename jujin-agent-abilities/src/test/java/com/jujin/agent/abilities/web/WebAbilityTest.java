@@ -193,4 +193,51 @@ class WebAbilityTest {
         assertEquals(2, ledger.size());
     }
 
+    /** 没有通用搜索时，**先落财经新闻源**（免费、带日期），再落抓搜索页。 */
+    @Test
+    void webSearchFallsBackToFinanceNewsBeforeBing(@TempDir Path homeDir) {
+        var docs = new DocumentStore(homeDir);
+        var news = new com.jujin.agent.storage.evidence.EvidenceSource() {
+            @Override public String id() { return "news:finance"; }
+            @Override public com.jujin.agent.storage.evidence.SourceKind kind() {
+                return com.jujin.agent.storage.evidence.SourceKind.WEB;
+            }
+            @Override public com.jujin.agent.storage.evidence.RetrievalMode mode() {
+                return com.jujin.agent.storage.evidence.RetrievalMode.KEYWORD;
+            }
+            @Override public com.jujin.agent.runtime.core.Sensitivity sensitivity() {
+                return com.jujin.agent.runtime.core.Sensitivity.NETWORK;
+            }
+            @Override public com.jujin.agent.runtime.core.CostTier cost() {
+                return com.jujin.agent.runtime.core.CostTier.FREE;
+            }
+            @Override public Readiness readiness() { return Readiness.yes(); }
+            @Override public com.jujin.agent.storage.evidence.EvidenceResult retrieve(
+                    com.jujin.agent.storage.evidence.EvidenceQuery q,
+                    com.jujin.agent.storage.evidence.EvidenceScope s) {
+                return com.jujin.agent.storage.evidence.EvidenceResult.ok(List.of(
+                    new com.jujin.agent.storage.evidence.Evidence("news:finance", "某公告",
+                        "https://ex.example/a", "摘要", java.time.LocalDate.of(2026, 11, 10),
+                        java.time.Instant.now(), null, "东方财富", false, null)));
+            }
+        };
+        var gw = new com.jujin.agent.storage.evidence.EvidenceGateway(List.of(
+            new com.jujin.agent.content.evidence.WebSearchSource(
+                new com.jujin.agent.content.search.WebSearch("", "")),
+            new com.jujin.agent.content.evidence.WebFetchSource(
+                com.jujin.agent.content.fetch.FetchChannel.localOnly(new WebFetcher())),
+            new com.jujin.agent.content.evidence.LocalCorpusSource(new DocSearchStore(docs)),
+            news));
+        var reg = new ToolRegistry();
+        new WebAbility(gw, new com.jujin.agent.content.search.SiteRegistry(java.util.Map.of()), docs)
+            .registerInto(reg);
+
+        String out = reg.invoke("web_search", Map.of("query", "中远海能 公告"));
+
+        assertTrue(out.contains("财经新闻源"), out);
+        assertTrue(out.contains("某公告"), out);
+        assertTrue(out.contains("[E1]"), out);
+        assertFalse(out.contains("Bing"), "新闻源能用就不该去抓搜索页：" + out);
+    }
+
 }

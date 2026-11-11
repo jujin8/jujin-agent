@@ -3801,3 +3801,22 @@ DAG 的辩论/观察员会生产 DAG 之外的新论点，而 agent 只能问已
 
 测试：`MarketDataSourceTest` 5 例（缺参/未知 topic/映射带出处/空库说原因/取数异常）、
 `MemorySourceTest` 5 例（缺参/无账户拒/无记忆/带账户的 uri/读取异常）。1464 全绿、五道守卫全绿。
+
+### NewsSource 与 web:search 的重叠评估（2026-11-11）
+
+结论：**不合并成一个源，但合并成一条路**。
+
+- 二者同为 WEB/KEYWORD，但后端与保证不同：`web:search` 是通用搜索（付费/要凭据，日期不一定有），
+  财经新闻是东财/雅虎（免费、恒可用、每条带日期与来源）；
+- 合并**实现**的代价太高：`NewsClient` 在 market、`WebSearch` 在 content，塞进一个源要么让
+  content 依赖 market，要么把新闻客户端搬进 content（违反"外部世界访问归 market"）；
+- 所以合并**入口**：新增 `news:finance` 源，`web_search` 的降级链改为
+  `provider → news:finance → 抓 Bing 搜索页`。免费且结构化的排在抓页面之前，模型看到同一个工具、
+  同一套 `[E#]`、同一套失败措辞；
+- 残留：DAG 经理的 `searchNews` 工具与分析师的 `SearchRouter` 仍直连 NewsClient（输出格式被
+  提示词/上下文依赖）。它们与 `news:finance` 是**同源不同入口**，不是第二个源 —— 要收需先改提示词，
+  留作后续。
+
+测试：`NewsSourceTest` 4 例（映射带日期与来源/asOf 下传/空结果说明/异常），
+`WebAbilityTest.webSearchFallsBackToFinanceNewsBeforeBing`。1469 全绿、五道守卫全绿。
+P0 现在 6/7，只剩 AnnouncementSource。

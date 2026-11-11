@@ -170,7 +170,7 @@ Corpus（语料）                        Retriever（检索算法）           
 |---|---|---|
 | P1（DeepSeek） | ✅ 完成 | `DeepSeekSearchProvider`（`/v1/tools/search`）+ `DeepSeekFetchProvider`（`/v1/tools/fetch`）+ `FetchChannel`（`WEBFETCH_PROVIDER=local\|deepseek`）。配置：`WEBSEARCH_PROVIDER=deepseek` + `WEBSEARCH_API_KEY`（独立凭据，不复用 LLM key）；抓取用 `WEBFETCH_API_KEY`。桩测覆盖 正常/空结果/401/429/5xx/解析，fetch 另测 SSRF 与 4xx |
 | P0（契约） | ✅ 完成 | `storage.evidence`：`Evidence / EvidenceQuery / EvidenceScope / EvidenceResult / EvidenceSource / EvidenceStatus / SourceKind / RetrievalMode / EvidenceGateway`；`content.evidence` 三个适配器：`WebSearchSource`、`WebFetchSource`、`LocalCorpusSource`（RAG 的落点） |
-| P0 余下 | 🟡 5/7 完成 | ✅ `MarketDataSource`（`market:data`，STRUCTURED：`DataSpec`+`TopicDataResolver`）、`MemorySource`（`memory:diagnosis`，STRUCTURED：账户+股票+角色）。⬜ `NewsSource`（`NewsClient`/`SearchRouter`）、`AnnouncementSource`（`AnnouncementsTopicCache`） |
+| P0 余下 | 🟡 6/7 完成 | ✅ `MarketDataSource`（`market:data`）、`MemorySource`（`memory:diagnosis`）、`NewsSource`（`news:finance`，见下条"与 web:search 的关系"）。⬜ `AnnouncementSource`（`AnnouncementsTopicCache`） |
 | P1 余下 | ⬜ 待做 | `web_search` / `web_fetch` 工具改为经 `EvidenceGateway`（行为不变，换实现路径） |
 | P2 / P3 | ⬜ 待做 | 证据编号进 prompt；`LocalCorpusSource` 接报告/记忆语料 + 向量检索 |
 
@@ -178,3 +178,28 @@ Corpus（语料）                        Retriever（检索算法）           
 全被丢弃降级 EMPTY 并说明）；未就绪的 source 回 `NOT_CONFIGURED` 而不是空结果；source 抛异常
 折成 `BAD_RESPONSE` 不炸调用方。适配器测试钉住"web 命中带 uri/日期""未配置与限流分类不同"
 "本地语料 uri 能找回原文"。
+
+
+## 10. `news:finance` 与 `web:search` 的重叠评估（2026-11-11）
+
+**结论：不合并成一个源，但合并成一条路。**
+
+| | `web:search` | `news:finance` |
+|---|---|---|
+| 形态 | WEB / KEYWORD | WEB / KEYWORD |
+| 后端 | DeepSeek / Tavily / Brave（付费、要凭据）或抓 Bing 搜索页（零 key） | 东方财富（A 股）/ 雅虎 RSS（美港股），**免费、恒可用** |
+| 覆盖 | 全网任意内容 | 只要财经新闻，但每条带日期与来源 |
+| 日期 | provider 不一定给 | 一定有 |
+
+**为什么不合并实现**：`NewsClient` 在 `market`，`WebSearch` 在 `content`。把两者塞进一个源，
+要么 `content` 依赖 `market`（数据层反而在内容层之上），要么反过来把新闻客户端搬进 `content`（违反
+"外部世界访问归 market"）。为一个"同一个 KB 里的两个后端"付这个代价不值。
+
+**怎么合并**：合并**入口**，不合并实现 ——
+`web_search` 的降级链变成 `provider → news:finance → 抓 Bing 搜索页`：
+免费且结构化的排在抓页面之前，模型看到的是同一个工具、同一套 `[E#]` 编号、同一套失败措辞。
+对使用者来说"通用搜索"与"财经新闻"不再是两条并列的路，而是一条路的两个后端。
+
+**残留（明确记录）**：DAG 经理的 `searchNews` 工具与分析师的 `SearchRouter` 仍直连 `NewsClient` ——
+它们的输出格式被提示词/分析上下文依赖，迁移要先改提示词。它们与 `news:finance` 是**同源不同入口**，
+不是第二个源；要收的话下一步做，不要在这次里顺手改掉格式。

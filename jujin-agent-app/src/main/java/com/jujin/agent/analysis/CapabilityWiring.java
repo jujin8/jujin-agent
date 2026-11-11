@@ -59,10 +59,14 @@ final class CapabilityWiring {
             .to(com.jujin.agent.market.evidence.MarketDataSource.class);
         b.bind(com.jujin.agent.assess.evidence.MemorySource.class)
             .to(com.jujin.agent.assess.evidence.MemorySource.class);
+        b.bind(com.jujin.agent.market.evidence.NewsSource.class)
+            .to(com.jujin.agent.market.evidence.NewsSource.class);
         b.contribute(com.jujin.agent.storage.evidence.EvidenceSource.class)
             .add(com.jujin.agent.market.evidence.MarketDataSource.class);
         b.contribute(com.jujin.agent.storage.evidence.EvidenceSource.class)
             .add(com.jujin.agent.assess.evidence.MemorySource.class);
+        b.contribute(com.jujin.agent.storage.evidence.EvidenceSource.class)
+            .add(com.jujin.agent.market.evidence.NewsSource.class);
         b.bind(com.jujin.agent.storage.evidence.EvidenceGateway.class)
             .to(com.jujin.agent.storage.evidence.EvidenceGateway.class);
         b.bind(com.jujin.agent.content.docs.DocumentStore.class)
