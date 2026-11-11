@@ -13,13 +13,29 @@ import java.time.LocalDate;
  * @param fetchedAt 我们什么时候拿到的（判断"这条是不是旧的"）
  */
 public record Evidence(
+    /** 本次诊断内唯一的证据编号（"E1"），由 {@link EvidenceLedger} 分配；未编号时为 null。 */
+    String id,
     String sourceId, String title, String uri, String text,
     LocalDate dated, Instant fetchedAt, Double score, String authority,
     boolean truncated, String note) {
 
+    /** source 产出证据时还不知道编号 —— 账本分配前一律为 null。 */
+    public Evidence(String sourceId, String title, String uri, String text,
+                    LocalDate dated, Instant fetchedAt, Double score, String authority,
+                    boolean truncated, String note) {
+        this(null, sourceId, title, uri, text, dated, fetchedAt, score, authority,
+            truncated, note);
+    }
+
     public Evidence {
         text = text == null ? "" : text;
         title = title == null || title.isBlank() ? uri : title;
+    }
+
+    /** 带上账本分配的编号（record 不可变，返回副本）。 */
+    public Evidence withId(String newId) {
+        return new Evidence(newId, sourceId, title, uri, text, dated, fetchedAt, score,
+            authority, truncated, note);
     }
 
     /** 证据自身日期是否晚于截止日 —— 回测/历史模式下必须丢弃。 */

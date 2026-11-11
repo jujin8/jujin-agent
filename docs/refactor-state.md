@@ -3771,3 +3771,16 @@ DAG 的辩论/观察员会生产 DAG 之外的新论点，而 agent 只能问已
 （QuantWiring）、`MEMORY_MAX_ENTRIES`、`INFOWAY_API_KEY`、`NOTIFY_WEBHOOK_URL`、`diagnosis.*`
 （嵌套键会被拍平成 `DIAGNOSIS_DEBATE_COMPRESS` 这类别名）、`http.maxAttempts`/`http.retryBackoffMs`、
 `freeway.http.server.port/host`。
+
+#### P2 收口：run 级证据账本（2026-11-11）
+
+- **账本**：`storage.evidence.EvidenceLedger` —— 编号在**网关**分配（`retrieve(..., ledger)`），
+  跨工具调用连续（E1、E2…），全方法同步（工具可能并行跑在不同虚拟线程上）；
+- **贯通**：`AgentDiagnosis` 每次诊断建一个账本，经 `extraTools` 交给装配层，
+  `WebAbility.registerInto(reg, ledger)` 让三个工具都用它；`Evidence` 增加 `id` 字段（10 参构造保持兼容）；
+- **落点**：结束时发一条 `pm_evidence`「证据来源」事件 + 日志（与 `pm_consult`「咨询轨迹」并列：
+  一个答"看了什么"，一个答"问了谁"）；agent 模式本就不落报告文件，所以"报告列来源"落在这一事件上；
+- **实跑（南京银行 601009，真模型）**：PM 全程用 `ask_analyst` 追问三个维度、没用网络工具，
+  事件如实显示"（本次未取用任何外部证据）" —— 账本不编造。
+  同一次还暴露一处措辞问题：模型把分析师引用写成 `[E-fundamentals]`；提示词已改成
+  "[E#] 只给外部证据，分析师按角色名引用"。

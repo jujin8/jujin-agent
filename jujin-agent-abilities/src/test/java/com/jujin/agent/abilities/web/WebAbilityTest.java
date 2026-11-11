@@ -162,4 +162,35 @@ class WebAbilityTest {
         assertFalse(out.contains("Bing"), "配了 provider 就不该走兜底：" + out);
     }
 
+    /** 带 run 级账本时，证据编号**跨工具调用连续**（E1 → E2），不是每次都从 E1 数。 */
+    @Test
+    void evidenceIdsContinueAcrossToolCalls(@TempDir Path homeDir) {
+        var hit = new com.jujin.agent.content.search.SearchHit("标题", "https://ex.example/a", "摘要",
+            java.time.Instant.parse("2026-11-10T00:00:00Z"), 1.0);
+        var ws = new com.jujin.agent.content.search.WebSearch(
+            new com.jujin.agent.content.search.SearchProvider() {
+                @Override public String id() { return "probe"; }
+                @Override public boolean ready() { return true; }
+                @Override public com.jujin.agent.content.search.SearchResult search(
+                        com.jujin.agent.content.search.SearchQuery q) {
+                    return com.jujin.agent.content.search.SearchResult.ok("probe", List.of(hit));
+                }
+            });
+        var docs = new DocumentStore(homeDir);
+        var reg = new ToolRegistry();
+        var ledger = new com.jujin.agent.storage.evidence.EvidenceLedger();
+        new WebAbility(ws,
+            com.jujin.agent.content.fetch.FetchChannel.localOnly(new WebFetcher()),
+            new DocSearchStore(docs),
+            new com.jujin.agent.content.search.SiteRegistry(java.util.Map.of()), docs)
+            .registerInto(reg, ledger);
+
+        String first = reg.invoke("web_search", Map.of("query", "一"));
+        String second = reg.invoke("web_search", Map.of("query", "二"));
+
+        assertTrue(first.contains("[E1]"), first);
+        assertTrue(second.contains("[E2]"), "第二次调用应接着编号：" + second);
+        assertEquals(2, ledger.size());
+    }
+
 }

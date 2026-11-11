@@ -109,4 +109,48 @@ class EvidenceGatewayTest {
         assertEquals(EvidenceStatus.BAD_RESPONSE, r.status());
         assertTrue(r.note().contains("boom"));
     }
+    /** 账本：编号**跨调用连续**（这是 run 级账本存在的理由）。 */
+    @Test
+    void ledgerNumbersAcrossCalls() {
+        var src = new EvidenceSource() {
+            int n;
+            @Override public String id() { return "web:search"; }
+            @Override public SourceKind kind() { return SourceKind.WEB; }
+            @Override public RetrievalMode mode() { return RetrievalMode.KEYWORD; }
+            @Override public com.jujin.agent.runtime.core.Sensitivity sensitivity() {
+                return com.jujin.agent.runtime.core.Sensitivity.NETWORK;
+            }
+            @Override public com.jujin.agent.runtime.core.CostTier cost() {
+                return com.jujin.agent.runtime.core.CostTier.FREE;
+            }
+            @Override public Readiness readiness() { return Readiness.yes(); }
+            @Override public EvidenceResult retrieve(EvidenceQuery q, EvidenceScope s) {
+                n++;
+                return EvidenceResult.ok(List.of(ev(LocalDate.of(2026, 11, 1), "u" + n)));
+            }
+        };
+        var gw = new EvidenceGateway(List.of(src));
+        var ledger = new EvidenceLedger();
+        var scope = EvidenceScope.live(null, "test");
+
+        var a = gw.retrieve("web:search", EvidenceQuery.keywords("x", 1), scope, ledger);
+        var b = gw.retrieve("web:search", EvidenceQuery.keywords("y", 1), scope, ledger);
+
+        assertEquals("E1", a.items().get(0).id());
+        assertEquals("E2", b.items().get(0).id(), "第二次调用不能从 E1 重新数");
+        assertEquals(2, ledger.size());
+        assertTrue(ledger.summary().contains("[E1]") && ledger.summary().contains("[E2]"),
+            ledger.summary());
+    }
+
+    /** 同一个证据重复 assign 不能换号（幂等）。 */
+    @Test
+    void ledgerIsIdempotent() {
+        var ledger = new EvidenceLedger();
+        var e = ledger.assign(ev(LocalDate.of(2026, 11, 1), "a"));
+        assertEquals("E1", e.id());
+        assertEquals("E1", ledger.assign(e).id());
+        assertEquals(1, ledger.size());
+    }
+
 }

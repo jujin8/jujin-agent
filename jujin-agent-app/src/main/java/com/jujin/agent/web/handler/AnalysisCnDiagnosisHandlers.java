@@ -245,7 +245,7 @@ public final class AnalysisCnDiagnosisHandlers {
                     DiagnosisResult result;
                     try {
                         result = agentDiagnosis.diagnose(accounts.currentId(), code, Market.CN,
-                            listener, investStyle, webAbility::registerInto);
+                            listener, investStyle, webAbility::registerInto);   // (registry, ledger) -> 三工具带账本
                     } catch (RuntimeException e) {
                         if (isClientGone(e)) {
                             LOG.debug("client disconnected, agent diagnosis aborted for {}", code);

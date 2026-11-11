@@ -35,7 +35,20 @@ public final class EvidenceGateway {
         return sources.stream().filter(s -> s.id().equals(id)).findFirst();
     }
 
-    /** 按 id 取一次证据。 */
+    /**
+     * 带账本的取用：返回的证据带上 run 级编号（`E1`、`E2`…）。
+     *
+     * <p>编号在**网关**分配，不在工具里分配 —— 工具会各自数数，跨工具就重号了。
+     */
+    public EvidenceResult retrieve(String sourceId, EvidenceQuery query, EvidenceScope scope,
+                                   EvidenceLedger ledger) {
+        var r = retrieve(sourceId, query, scope);
+        if (ledger == null || r.items().isEmpty()) return r;
+        var numbered = r.items().stream().map(ledger::assign).toList();
+        return new EvidenceResult(numbered, r.status(), r.note());
+    }
+
+    /** 按 id 取一次证据（不带编号；节点/内部调用用这个）。 */
     public EvidenceResult retrieve(String sourceId, EvidenceQuery query, EvidenceScope scope) {
         var src = source(sourceId).orElse(null);
         if (src == null) {

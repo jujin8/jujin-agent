@@ -14,6 +14,7 @@ import com.jujin.agent.assess.node.DataAssembler;
 import com.jujin.agent.assess.node.ResultAssembler;
 import com.jujin.agent.assess.render.AgentPrompts;
 import com.jujin.agent.assess.runtime.LlmAgentModel;
+import com.jujin.agent.storage.evidence.EvidenceLedger;
 import com.jujin.agent.indicators.TechnicalSummary;
 import com.jujin.agent.runtime.loop.AgentLoop;
 import com.jujin.agent.storage.Market;
@@ -94,10 +95,12 @@ public final class AgentDiagnosis {
      *
      * @param extraTools 额外的工具面（联网检索等），由**交付层**注入 —— assess 不认识
      *                   abilities/content，给 PM 什么能力属于装配决策。传 null 表示只给内置工具。
+     *                   **同时交出 run 级证据账本**：工具用它给证据编号，编号跨调用连续。
      */
     public DiagnosisResult diagnose(String accountId, String code, Market market,
                                     DiagnosisEvent.Listener listener, String styleId,
-                                    java.util.function.Consumer<com.jujin.agent.runtime.tool.ToolRegistry> extraTools) {
+                                    java.util.function.BiConsumer<com.jujin.agent.runtime.tool.ToolRegistry,
+                                        EvidenceLedger> extraTools) {
         long t0 = System.currentTimeMillis();
         String style = styleId == null || styleId.isBlank() ? "value" : styleId;
         var ctx = FlowContext.of();
@@ -120,9 +123,10 @@ public final class AgentDiagnosis {
 
         // 2) PM 自己决定问谁
         var ledger = new Ledger();
+        var evidence = new EvidenceLedger();
         DiagnosisResult result;
         try {
-            var registry = registryFor(ctx, code, market, ledger, extraTools);
+            var registry = registryFor(ctx, code, market, ledger, evidence, extraTools);
             var briefing = AgentPrompts.briefing(code, ctx.getAs(KEY.NAME), market,
                 LocalDate.now().toString(), style, snapshot(ctx), roster());
             var model = new LlmAgentModel(thinkingLlm, AgentPrompts.pmAgentSystem(market));
@@ -151,6 +155,10 @@ public final class AgentDiagnosis {
         // 咨询账本：单独一条事件 —— 否则"PM 用 2 个维度就下了结论"在界面上看不出来
         emit(ctx, DiagnosisEvent.done("pm_consult", "PM 咨询轨迹", PM_PROGRESS, "neutral",
             ledger.text()));
+        // 证据账本：本次引用了哪些外部证据 —— 与咨询轨迹分开，一个是"问了谁"，一个是"看了什么"
+        emit(ctx, DiagnosisEvent.done("pm_evidence", "证据来源", PM_PROGRESS, "neutral",
+            evidence.summary()));
+        LOG.info("[agent] 证据账本 {} 条：{}", evidence.size(), evidence.summary());
         result = resultAssembler.build(code, ctx, "agent");
         return result;
     }
@@ -163,11 +171,13 @@ public final class AgentDiagnosis {
      */
     com.jujin.agent.runtime.tool.ToolRegistry registryFor(
             FlowContext ctx, String code, Market market, Ledger ledger,
-            java.util.function.Consumer<com.jujin.agent.runtime.tool.ToolRegistry> extraTools) {
+            EvidenceLedger evidence,
+            java.util.function.BiConsumer<com.jujin.agent.runtime.tool.ToolRegistry,
+                EvidenceLedger> extraTools) {
         var registry = manager.toolsFor(ctx, code, market,
                 ctx.<com.jujin.agent.market.store.DataSession>getAs(KEY.DATA_SESSION))
             .register(consultTool(ctx, ledger));
-        if (extraTools != null) extraTools.accept(registry);
+        if (extraTools != null) extraTools.accept(registry, evidence);
         return registry;
     }
 

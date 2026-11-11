@@ -184,7 +184,8 @@ class AgentDiagnosisTest {
         var ledger = new AgentDiagnosis.Ledger();
 
         var reg = agent.registryFor(ctx(), "600519", Market.CN, ledger,
-            r -> r.register(com.jujin.agent.assess.core.ToolSpecs.tool("web_search",
+            new com.jujin.agent.storage.evidence.EvidenceLedger(),
+            (r, ev) -> r.register(com.jujin.agent.assess.core.ToolSpecs.tool("web_search",
                 "probe", com.jujin.agent.runtime.core.Sensitivity.NETWORK,
                 Map.of("query", Map.of("type", "string")), List.of("query"),
                 args -> "probe")));
