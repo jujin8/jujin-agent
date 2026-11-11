@@ -47,6 +47,15 @@ public abstract class AnalystBase implements Analyst {
      */
     private static final ThreadLocal<OutputState> OUTPUT_CTX = new ThreadLocal<>();
 
+    /**
+     * 本节点被模型端**拒答**的原话（没有拒答就是 null）。
+     *
+     * <p>为什么用 ThreadLocal 而不是改 {@code callLlm} 的返回类型：拒答与"格式坏了"最终
+     * 都表现为"没拿到 JSON"，差别只在**怎么解释**。为解释去改所有调用签名不值得，
+     * 而这条信息必须能到达错误串（它进 PM 的上下文）—— 与分析输出一样是线程绑定的一次性事实。
+     */
+    private static final ThreadLocal<String> REFUSAL_CTX = new ThreadLocal<>();
+
     /** 当前诊断的输出状态（线程绑定）。 */
     private static final class OutputState {
         String summary;
@@ -184,9 +193,12 @@ public abstract class AnalystBase implements Analyst {
         // 这是内部传输键，不进 PipelineContract（validateNode 只校验声明过的键）。
         ctx.put(contextKey(role()), context);
 
+        REFUSAL_CTX.remove();
         JsonObject r = (maxAttempts() > 1)
             ? callLlmWithRetry(context, name, market)
             : callLlmOnce(context, name, market);
+        String refusal = REFUSAL_CTX.get();
+        REFUSAL_CTX.remove();
 
         if (r != null && !isEmptyResult(r)) {
             out().sentiment = NodeOutput.nv(r, KEY.LLM_SENTIMENT, "neutral");
@@ -209,7 +221,11 @@ public abstract class AnalystBase implements Analyst {
             out().sentiment = "neutral";
             out().summary  = failMessage();
             out().confidence = 0;
-            ctx.put(KEY.error(node()), r == null ? "retry exhausted" : "unparseable LLM output");
+            // 拒答与"格式坏了"是两件事：前者是供应商内容策略，重新调也不会变；
+            // 后者可能是提示词/模型问题。错误串会进 PM 的上下文，必须能分辨。
+            ctx.put(KEY.error(node()), refusal != null
+                ? "模型拒答（供应商内容策略）：" + refusal
+                : (r == null ? "retry exhausted" : "unparseable LLM output"));
         }
         NodeOutput.put(ctx, this);
         if (r != null && !isEmptyResult(r)) {
@@ -292,6 +308,10 @@ public abstract class AnalystBase implements Analyst {
     private JsonObject callLlmOnce(String context, String name, Market market) {
         try {
             return callLlm(context, name, market);
+        } catch (com.jujin.agent.assess.llm.LlmRefusalException e) {
+            LOG.warn("{} 被模型端拒答：{}", label(), e.getMessage());
+            REFUSAL_CTX.set(e.getMessage());
+            return null;
         } catch (Exception e) {
             LOG.warn("{} analysis failed: {}", label(), e.getMessage());
             return null;
@@ -303,6 +323,17 @@ public abstract class AnalystBase implements Analyst {
         for (int a = 0; a < attempts; a++) {
             try {
                 return callLlm(context, name, market);
+            } catch (com.jujin.agent.assess.llm.LlmRefusalException e) {
+                // 拒答**不是**确定性的：同一提示词在另一时刻能通过（2026-11-11 实测：
+                // 08:28 的 full 深挖被拒，08:45 用同一段提示词直接调又正常返回）。
+                // 所以给它一次重试机会（总量仍受 maxAttempts 约束），两次都被拒才认定本维度缺失。
+                if (a + 1 < attempts) {
+                    LOG.warn("{} 被模型端拒答，重试一次：{}", label(), e.getMessage());
+                    continue;
+                }
+                LOG.warn("{} 连续被模型端拒答，本维度缺失：{}", label(), e.getMessage());
+                REFUSAL_CTX.set(e.getMessage());
+                return null;
             } catch (Exception e) {
                 if (a == 0)
                     LOG.warn("{} retrying: {}", label(), e.getMessage());

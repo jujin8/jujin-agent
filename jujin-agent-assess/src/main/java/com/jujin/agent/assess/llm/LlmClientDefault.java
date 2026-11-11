@@ -242,7 +242,34 @@ public class LlmClientDefault implements LlmClient {
     // ═══════════════════════════════════════════════════════════
 
     private JsonObject call(String body) throws IOException, InterruptedException {
-        return parseJsonSafely(callForContent(body));
+        String content = callForContent(body);
+        if (looksLikeRefusal(content)) throw new LlmRefusalException(trim(content));
+        return parseJsonSafely(content);
+    }
+
+    /**
+     * 这是不是一句**拒答**而不是 JSON。
+     *
+     * <p>判据刻意收窄：只认供应商明确说"拒绝/高风险/无法协助"的那几种说法。
+     * 放宽到"任何非 JSON 文本"会把格式错误也说成拒答 —— 那会掩盖真正要修的 bug。
+     */
+    static boolean looksLikeRefusal(String content) {
+        if (content == null || content.isBlank()) return false;
+        String head = content.strip();
+        if (head.startsWith("{")) return false;          // 以 JSON 开头的不是拒答
+        String low = head.toLowerCase(java.util.Locale.ROOT);
+        for (String marker : new String[]{
+                "was rejected", "high risk", "rejected because",
+                "cannot assist", "can't assist", "unable to assist", "can't help with",
+                "无法协助", "不能提供", "抱歉，我无法"}) {
+            if (low.contains(marker)) return true;
+        }
+        return false;
+    }
+
+    private static String trim(String content) {
+        String s = content.strip();
+        return s.length() <= 200 ? s : s.substring(0, 200) + "…";
     }
 
     /**

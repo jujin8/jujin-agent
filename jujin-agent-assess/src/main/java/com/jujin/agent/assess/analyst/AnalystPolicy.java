@@ -1,6 +1,9 @@
 package com.jujin.agent.assess.analyst;
 
 import com.jujin.agent.assess.core.AnalystRole;
+import com.jujin.agent.assess.render.AnalystPrompts;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 import com.jujin.agent.storage.*;
 import com.jujin.agent.assess.core.KEY;
@@ -23,6 +26,8 @@ import com.jujin.agent.storage.StockIdentity;
 import com.jujin.agent.storage.StockInfo;
 
 public final class AnalystPolicy extends AnalystBase {
+
+    private static final Logger LOG = LoggerFactory.getLogger(AnalystPolicy.class);
 
     public static final String ROLE = AnalystRole.POLICY;
     public static final String LABEL = AnalystRole.POLICY_LABEL;
