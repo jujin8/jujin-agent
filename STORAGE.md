@@ -66,6 +66,10 @@
 **「已初始化」= 有 `.jujin-data-root` marker 或至少一个公开库文件。只有目录的空壳不算数** ——
 否则「数据根存在吗」永远为真，真实数据会被一个空目录挡在门外，然后触发重采。
 
+**从仓库跑 jar / `exec:java` 时程序根是构建目录**（`jujin-agent-app/target`），公开数据根就是
+`target/data` —— 必须显式 `JJ_DATA=<真实数据根>`。启动日志会给出 `APP_ROOT_IN_BUILD_DIR` 与
+`DATA_ROOT_IGNORED` 两条警告，出现即表示 `JJ_DATA` 没生效。
+
 | 库 | 装什么 | 体量级 |
 |---|---|---|
 | `quote.db` | `bars`（全历史不复权）、`adj_factor`、`market_context`、`daily_universe` | GB |

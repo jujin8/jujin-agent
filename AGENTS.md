@@ -24,6 +24,18 @@ java -jar jujin-agent-cli/target/jujin-agent-cli-*.jar diag 600519              
 
 其他脚本：`backtest.sh`（回测）、`precompute.sh`（历史因子重算）、`topscore.sh`（评分 TOP10）、`fa.sh`（CLI 启动器）。
 
+**开发环境必须设 `JJ_DATA`**：从仓库直接跑 jar / `exec:java` 时，程序根会解析成构建目录
+（`jujin-agent-app/target`），公开数据根随之变成 `target/data` —— 看不到真实行情（18G），
+也没有 `market/stocks.jsonl`（5323 只股票目录，实体链接要用）。启动前：
+
+```bash
+JJ_DATA=/Users/dzb/Projects/jujin-agent-data/data java -jar jujin-agent-app/target/jujin-agent.jar
+# JJ_HOME 保持默认 ~/.jujin-agent（账户/记忆/日志都在私有根）
+```
+
+启动日志第一行 `[layout] ...` 会同时给出 `APP_ROOT_IN_BUILD_DIR` 和 `DATA_ROOT_IGNORED` 两条警告，
+看到它们就说明 `JJ_DATA` 没生效。规则本身见 `STORAGE.md`「公开数据根」。
+
 **日志**: SLF4J → JUL，统一在 `jujin-agent-app/src/main/resources/freeway-logging.properties`（JUL 别名 DEBUG=FINE）。专用文件：`scheduler.log`、`backtest-trade.log`（回测交易流水，logger `com.jujin.agent.backtest.trade`；路径由 `AgentApp` 以 sysprop 锚定到 `~/.jujin-agent/logs/`——freeway named file 机制在 JUL 惰性初始化下不可靠，应用侧手工挂载兜底）。
 
 ## 配置
