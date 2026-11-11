@@ -27,9 +27,30 @@ import java.util.List;
  * LLM_BASE_URL=http://127.0.0.1:9099/v1 java -jar jujin-agent-app/target/jujin-agent.jar
  * curl 'http://127.0.0.1:8081/api/analysis/600519?mode=light'
  *
- * # 换端口 / 换拒绝范围 / 换拒绝话术 / 换日志
- * java tools/llm-stub/LlmStub.java --port 9098 --refuse policy,news --refuse-text "内容不合规"
+ * # 换端口 / 换失败范围 / 换拒绝话术 / 换日志
+ * java tools/llm-stub/LlmStub.java --port 9098 --roles policy,news --refuse-text "内容不合规"
+ *
+ * # 429 限流（瞬时故障：只失败第一次，第二次正常 —— 验证"重试之后能恢复"）
+ * java tools/llm-stub/LlmStub.java --roles policy --fail 429 --fail-count 1
+ *
+ * # 超时（请求挂住不回，等客户端自己的 deadline 触发）
+ * java tools/llm-stub/LlmStub.java --roles policy --fail timeout --fail-count 1
  * </pre>
+ *
+ * <h2>三种失败模式，覆盖三类"模型端不听话"</h2>
+ * <ul>
+ *   <li>{@code --fail none}（默认）：政策提示词返回一句**拒答文本** —— HTTP 200，正文不是 JSON；</li>
+ *   <li>{@code --fail 429}：返回 **HTTP 429** + 限流错误体 —— 典型的瞬时故障，重试应当能过；</li>
+ *   <li>{@code --fail timeout}：**不回响应**，让客户端等到自己的 deadline —— 最贵的一种，
+ *       也是最容易被误判成"模型卡住"的一种。</li>
+ * </ul>
+ * {@code --fail-count N} 控制"每个角色失败几次"：默认 0 = 一直失败（验证降级路径），
+ * 设 1 则只失败第一次（验证"重试恢复"）。
+ *
+ * <h2>用之前先换一个"当天没诊断过"的标的</h2>
+ * 应用有分析师缓存（{@code store/diagnosis/analyst-cache/<市场>_<代码>_<日期>_<风格>_role_*.json}）：
+ * 同一天对同一只股票再跑，命中缓存就**根本不发 LLM 请求**，桩看到 0 次调用 ——
+ * 那不是桩的问题。验证时换一只没跑过的股票（或清掉当日缓存）。
  *
  * <h2>它记什么</h2>
  * 每次请求追加一行到 {@code --log}（默认 {@code /tmp/llm-stub-calls.log}）：
@@ -94,17 +115,22 @@ public class LlmStub {
     public static void main(String[] args) throws Exception {
         int port = 9099;
         String refuse = "policy";
+        String failMode = "none";          // none | 429 | timeout
+        int failCount = 0;                 // 0 = 一直失败；N = 每个角色只失败 N 次
         String refusal = DEFAULT_REFUSAL;
         Path log = Path.of("/tmp/llm-stub-calls.log");
         for (int i = 0; i < args.length; i++) {
             switch (args[i]) {
                 case "--port" -> port = Integer.parseInt(args[++i]);
-                case "--refuse" -> refuse = args[++i];
+                case "--roles", "--refuse" -> refuse = args[++i];
+                case "--fail" -> failMode = args[++i];
+                case "--fail-count" -> failCount = Integer.parseInt(args[++i]);
                 case "--refuse-text" -> refusal = args[++i];
                 case "--log" -> log = Path.of(args[++i]);
                 case "--help", "-h" -> {
                     System.out.println("""
-                        java LlmStub.java [--port 9099] [--refuse policy,...] \
+                        java LlmStub.java [--port 9099] [--roles policy,...] \
+                        [--fail none|429|timeout] [--fail-count N] \
                         [--refuse-text "..."] [--log /tmp/llm-stub-calls.log]
                         可用角色: %s""".formatted(ROLES.stream().map(r -> r[0]).toList()));
                     return;
@@ -117,19 +143,45 @@ public class LlmStub {
         final List<String> refusedRoles = List.of(refuse.split(","));
         final String refusalText = refusal;
         final Path logPath = log;
+        final String mode = failMode;
+        final int failTimes = failCount;
+        var failedSoFar = new java.util.concurrent.ConcurrentHashMap<String, Integer>();
         var server = HttpServer.create(new InetSocketAddress("127.0.0.1", port), 0);
+        // 必须并发：默认 executor 是单线程，"timeout 剧本"会把后续请求全部堵在队列里 ——
+        // 实测踩到：政策第一次挂住后，重试那次也超时，连不相关的分析师一起掉，看起来像产品 bug。
+        server.setExecutor(java.util.concurrent.Executors.newCachedThreadPool());
         server.createContext("/", exchange -> {
             String request = new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
             String role = detectRole(request);
-            boolean refuseThis = role != null && refusedRoles.contains(role);
+            boolean targeted = role != null && refusedRoles.contains(role);
+            int seen = targeted ? failedSoFar.merge(role, 1, Integer::sum) : 0;
+            boolean failThis = targeted && (failTimes <= 0 || seen <= failTimes);
+
+            if (failThis && "timeout".equals(mode)) {
+                // 挂住不回：让客户端自己的 deadline 触发（最贵的一条路径，故意保留它的真实耗时）
+                try { log(logPath, "TIMEOUT:" + role, request, "-"); } catch (Exception ignored) { }
+                sleepQuietly(160_000);   // 略大于客户端 deadline（150s），够它先放弃
+                closeQuietly(exchange);
+                return;
+            }
+            if (failThis && "429".equals(mode)) {
+                byte[] body = ("{\"error\":{\"message\":\"rate limit exceeded (stub)\","
+                    + "\"type\":\"rate_limit_error\"}}").getBytes(StandardCharsets.UTF_8);
+                try { log(logPath, "429:" + role, request, "-"); } catch (Exception ignored) { }
+                exchange.getResponseHeaders().add("Content-Type", "application/json");
+                exchange.sendResponseHeaders(429, body.length);
+                try (OutputStream os = exchange.getResponseBody()) { os.write(body); }
+                return;
+            }
+
+            // 只有 --fail none 才是"拒答剧本"；429/timeout 是"故障剧本"，故障次数用尽后必须
+            // 正常返回 —— 否则"从 429 恢复"这件事永远验证不了（第二次仍会被拒）。
+            boolean refuseThis = targeted && !failThis && "none".equals(mode);
             String content = refuseThis ? refusalText : SUPERSET;
 
             try {
-                Files.writeString(logPath,
-                    (refuseThis ? "REFUSED:" + role : "OK:" + (role == null ? "?" : role))
-                        + "\t" + request.length() + "\t" + exchange.getRequestURI()
-                        + "\t" + head(content) + "\n",
-                    StandardOpenOption.CREATE, StandardOpenOption.APPEND);
+                log(logPath, refuseThis ? "REFUSED:" + role : "OK:" + (role == null ? "?" : role),
+                    request, head(content));
             } catch (Exception ignored) {
                 // 日志失败不该影响应答
             }
@@ -143,6 +195,21 @@ public class LlmStub {
         System.out.printf("LLM 桩已启动：http://127.0.0.1:%d/v1  （拒答: %s；日志: %s）%n",
             port, refusedRoles, log);
         Thread.currentThread().join();
+    }
+
+    private static void log(Path logPath, String verdict, String request, String contentHead)
+            throws java.io.IOException {
+        Files.writeString(logPath,
+            verdict + "\t" + request.length() + "\t" + contentHead + "\n",
+            StandardOpenOption.CREATE, StandardOpenOption.APPEND);
+    }
+
+    private static void sleepQuietly(long ms) {
+        try { Thread.sleep(ms); } catch (InterruptedException e) { Thread.currentThread().interrupt(); }
+    }
+
+    private static void closeQuietly(com.sun.net.httpserver.HttpExchange ex) {
+        try { ex.close(); } catch (Exception ignored) { }
     }
 
     /** 从请求体里认出这是哪个角色的提示词（认不出返回 null → 按正常返回）。 */

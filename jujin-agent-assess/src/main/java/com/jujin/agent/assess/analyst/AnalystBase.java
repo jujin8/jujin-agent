@@ -318,6 +318,34 @@ public abstract class AnalystBase implements Analyst {
         }
     }
 
+    /** 瞬时故障的重试间隔 —— 429/5xx 紧跟一次立刻重试，多半还是同样的结果。 */
+    private static final long RETRY_BACKOFF_MS = 1500;
+
+    /**
+     * 这个错误值得"等一下再试"吗。
+     *
+     * <p>依据来自拒答/故障桩的实跑（2026-11-11）：429 的重试在 **2.8 秒**内就打出去了
+     * （请求本身耗时），对真正的限流毫无意义；而超时那次重试又恰好赶在连接还是坏的时候。
+     * 判据只认明确的瞬时信号（429/5xx/超时），其余错误保持原样 —— 不做无差别退避。
+     */
+    static boolean transientError(String message) {
+        if (message == null) return false;
+        String m = message.toLowerCase(java.util.Locale.ROOT);
+        for (String marker : new String[]{"429", " 500", " 502", " 503", " 504",
+                "timed out", "deadline exceeded", "connection reset"}) {
+            if (m.contains(marker)) return true;
+        }
+        return false;
+    }
+
+    private static void backoff() {
+        try {
+            Thread.sleep(RETRY_BACKOFF_MS);
+        } catch (InterruptedException ie) {
+            Thread.currentThread().interrupt();
+        }
+    }
+
     private JsonObject callLlmWithRetry(String context, String name, Market market) {
         int attempts = maxAttempts();
         for (int a = 0; a < attempts; a++) {
@@ -335,10 +363,15 @@ public abstract class AnalystBase implements Analyst {
                 REFUSAL_CTX.set(e.getMessage());
                 return null;
             } catch (Exception e) {
-                if (a == 0)
-                    LOG.warn("{} retrying: {}", label(), e.getMessage());
-                else
+                boolean transientError = transientError(e.getMessage());
+                if (a == 0) {
+                    LOG.warn("{} retrying{}: {}", label(),
+                        transientError ? "（瞬时故障，" + RETRY_BACKOFF_MS + "ms 后）" : "",
+                        e.getMessage());
+                    if (transientError) backoff();
+                } else {
                     LOG.error("{} failed after {} attempts", label(), attempts, e);
+                }
             }
         }
         return null;
