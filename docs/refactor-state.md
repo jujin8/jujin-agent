@@ -3820,3 +3820,17 @@ DAG 的辩论/观察员会生产 DAG 之外的新论点，而 agent 只能问已
 测试：`NewsSourceTest` 4 例（映射带日期与来源/asOf 下传/空结果说明/异常），
 `WebAbilityTest.webSearchFallsBackToFinanceNewsBeforeBing`。1469 全绿、五道守卫全绿。
 P0 现在 6/7，只剩 AnnouncementSource。
+
+### 公告定位：不新增源，作为 POLICY 的别名（2026-11-11）
+
+`AnnouncementsTopicCache` 只是 `TopicCache` 的一个实现，`topics()` 声明 `DataTopic.POLICY`，
+读取侧走 `TopicDataResolver` 的普通路径 —— 它**本来就是"本地结构化数据"的一部分**，
+只是数据来源是外网公告。给它单开 `announcement:*` 源等于把 POLICY 路径再抄一遍
+（同样的缓存、同样的 asOf、同样的失败语义）。
+
+实现：`market:data` 的 `topic` 接受 `ANNOUNCEMENTS` / `ANNOUNCEMENT` / `NOTICE`，
+统一映射到 `DataTopic.POLICY`；未知 topic 的报错现在会列出可用值。
+测试 `MarketDataSourceTest.announcementsAliasToPolicyTopic` 钉住映射。
+
+P0 至此收口：**7/7（6 个源 + 1 个别名）** —— web:search / web:fetch / local:docs /
+market:data / memory:diagnosis / news:finance + announcements 别名。

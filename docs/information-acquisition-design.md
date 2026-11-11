@@ -82,7 +82,7 @@ public enum Status { OK, EMPTY, NOT_CONFIGURED, AUTH, RATE_LIMIT, BLOCKED, TIMEO
 | `WebSearchSource` | `WebSearch` + providers | WEB / KEYWORD | provider 换掉不动上层 |
 | `WebFetchSource` | `WebFetcher`（+ `SiteRegistry` 配方） | WEB / FETCH | 配方 = `structured` 参数 |
 | `NewsSource` | `NewsClient` + `SearchRouter` | WEB / KEYWORD | 补 `asOf` 过滤与空结果分类 |
-| `AnnouncementSource` | `AnnouncementsTopicCache` | WEB→LOCAL / KEYWORD | 公告是"抓来存下再查"，天然跨越两类 |
+| ~~`AnnouncementSource`~~ | `AnnouncementsTopicCache` | ~~独立源~~ | **不单开**：它就是 `market:data` 的 `topic=POLICY`（见 §11） |
 | `MarketSource` | `DataSpec` + `TopicDataResolver` | LOCAL / STRUCTURED | 缓存即"本地副本"，`Freshness` 保留 |
 | `LocalCorpusSource` | `DocumentStore` + `DocSearchStore` | LOCAL / KEYWORD | 明天换向量 = 实现换，契约不动 |
 | `MemorySource` | `DiagnosisMemories` + `ReportStore` | LOCAL / KEYWORD | 记忆作用域（turn/session/account）在 `scope` 里 |
@@ -170,7 +170,7 @@ Corpus（语料）                        Retriever（检索算法）           
 |---|---|---|
 | P1（DeepSeek） | ✅ 完成 | `DeepSeekSearchProvider`（`/v1/tools/search`）+ `DeepSeekFetchProvider`（`/v1/tools/fetch`）+ `FetchChannel`（`WEBFETCH_PROVIDER=local\|deepseek`）。配置：`WEBSEARCH_PROVIDER=deepseek` + `WEBSEARCH_API_KEY`（独立凭据，不复用 LLM key）；抓取用 `WEBFETCH_API_KEY`。桩测覆盖 正常/空结果/401/429/5xx/解析，fetch 另测 SSRF 与 4xx |
 | P0（契约） | ✅ 完成 | `storage.evidence`：`Evidence / EvidenceQuery / EvidenceScope / EvidenceResult / EvidenceSource / EvidenceStatus / SourceKind / RetrievalMode / EvidenceGateway`；`content.evidence` 三个适配器：`WebSearchSource`、`WebFetchSource`、`LocalCorpusSource`（RAG 的落点） |
-| P0 余下 | 🟡 6/7 完成 | ✅ `MarketDataSource`（`market:data`）、`MemorySource`（`memory:diagnosis`）、`NewsSource`（`news:finance`，见下条"与 web:search 的关系"）。⬜ `AnnouncementSource`（`AnnouncementsTopicCache`） |
+| P0 余下 | ✅ 7/7（6 个源 + 1 个别名） | ✅ `MarketDataSource`（`market:data`）、`MemorySource`（`memory:diagnosis`）、`NewsSource`（`news:finance`，见 §10）；公告**不单开源**，作为 `market:data` 的 `topic=ANNOUNCEMENTS` 别名落到 `POLICY`（见 §11） |
 | P1 余下 | ⬜ 待做 | `web_search` / `web_fetch` 工具改为经 `EvidenceGateway`（行为不变，换实现路径） |
 | P2 / P3 | ⬜ 待做 | 证据编号进 prompt；`LocalCorpusSource` 接报告/记忆语料 + 向量检索 |
 
@@ -203,3 +203,21 @@ Corpus（语料）                        Retriever（检索算法）           
 **残留（明确记录）**：DAG 经理的 `searchNews` 工具与分析师的 `SearchRouter` 仍直连 `NewsClient` ——
 它们的输出格式被提示词/分析上下文依赖，迁移要先改提示词。它们与 `news:finance` 是**同源不同入口**，
 不是第二个源；要收的话下一步做，不要在这次里顺手改掉格式。
+
+
+## 11. 公告的定位：不是第五个源，是 POLICY 的别名（2026-11-11）
+
+**它"跨 web/local"吗？** 表面上像：公告从巨潮抓来、落成 JSONL、再被读。但看代码就清楚 ——
+`AnnouncementsTopicCache` 实现的是 `TopicCache`，`topics()` 只声明 `DataTopic.POLICY`，
+读取侧就是 `TopicDataResolver` 的普通一条 topic：**它已经是"本地结构化数据"的一部分**，
+只是数据的来源恰好是外网公告。
+
+所以结论是：**不新增源**。新增一个 `announcement:*` 源等于把 `market:data` 的 POLICY 路径
+再抄一遍（同样的缓存、同样的 asOf、同样的失败语义）。
+
+实现上只加了一层**别名**：`market:data` 的 `topic` 接受 `ANNOUNCEMENTS` / `ANNOUNCEMENT` / `NOTICE`，
+统一映射到 `DataTopic.POLICY`。业务语言叫"公告"，系统里它就是 POLICY —— 一个 topic，两种叫法。
+
+**顺带的判断**：`market:data` 与 `news:finance` 的边界不是"公告 vs 新闻"，而是
+**结构化 topic vs 关键词检索**：前者要求你知道要什么（KLINE/NEWS/FINANCIALS/POLICY），
+后者给一串关键词让源去匹配。公告属于前者。

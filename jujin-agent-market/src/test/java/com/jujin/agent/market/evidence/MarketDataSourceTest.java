@@ -81,4 +81,27 @@ class MarketDataSourceTest {
         assertEquals(EvidenceStatus.BAD_RESPONSE, r.status());
         assertTrue(r.note().contains("db down"));
     }
+    /**
+     * **公告不是新源，是 POLICY topic 的业务别名。**
+     *
+     * <p>巨潮公告缓存的读取侧就是 `DataTopic.POLICY`，读取路径/缓存/asOf 语义与其它 topic
+     * 完全一样 —— 给"公告"单开一个证据源只会多一条同样的路。
+     */
+    @Test
+    void announcementsAliasToPolicyTopic() {
+        var seen = new com.jujin.agent.storage.model.DataTopic[]{null};
+        var src = new MarketDataSource((c, m, a, spec) -> {
+            seen[0] = spec.topic();
+            return List.of(item("local-announcements", "年度报告披露"));
+        });
+
+        var r = src.retrieve(EvidenceQuery.structured(
+            Map.of("code", "600026", "topic", "announcements")), scope());
+
+        assertEquals(EvidenceStatus.OK, r.status());
+        assertEquals(com.jujin.agent.storage.model.DataTopic.POLICY, seen[0],
+            "公告必须落到 POLICY topic");
+        assertTrue(r.items().get(0).text().contains("年度报告"));
+    }
+
 }

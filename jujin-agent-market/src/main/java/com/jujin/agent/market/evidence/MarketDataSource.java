@@ -45,6 +45,18 @@ public final class MarketDataSource implements EvidenceSource {
         this.query = query;
     }
 
+    /**
+     * 别名表 —— 有些数据在业务语言里有更常用的名字。
+     *
+     * <p>今天只有一条：**公告 = {@link DataTopic#POLICY}**（巨潮公告缓存就是 POLICY 的读取侧）。
+     * 不给它单开一个证据源：公告的读取路径、缓存、asOf 语义与其它 topic 完全一致，
+     * "公告"只是这个 topic 的业务叫法。
+     */
+    private static final java.util.Map<String, DataTopic> ALIASES = java.util.Map.of(
+        "ANNOUNCEMENTS", DataTopic.POLICY,
+        "ANNOUNCEMENT", DataTopic.POLICY,
+        "NOTICE", DataTopic.POLICY);
+
     @Override public String id() { return "market:data"; }
     @Override public SourceKind kind() { return SourceKind.LOCAL; }
     @Override public RetrievalMode mode() { return RetrievalMode.STRUCTURED; }
@@ -60,10 +72,17 @@ public final class MarketDataSource implements EvidenceSource {
         if (topicName == null || topicName.isBlank()) return EvidenceResult.empty("缺少 topic");
 
         DataTopic topic;
-        try {
-            topic = DataTopic.valueOf(topicName.trim().toUpperCase(java.util.Locale.ROOT));
-        } catch (IllegalArgumentException e) {
-            return EvidenceResult.empty("未知 topic：" + topicName);
+        String key = topicName.trim().toUpperCase(java.util.Locale.ROOT);
+        DataTopic alias = ALIASES.get(key);
+        if (alias != null) {
+            topic = alias;
+        } else {
+            try {
+                topic = DataTopic.valueOf(key);
+            } catch (IllegalArgumentException e) {
+                return EvidenceResult.empty("未知 topic：" + topicName
+                    + "（可用：" + java.util.Arrays.toString(DataTopic.values()) + "）");
+            }
         }
         DataSpec spec;
         try {
