@@ -178,6 +178,9 @@ final class CapabilityWiring {
             .add(com.jujin.agent.abilities.memory.MemoryAbility.class);
         b.bind(com.jujin.agent.abilities.memory.MemoryExtractor.class)
             .to(com.jujin.agent.abilities.memory.MemoryExtractor.class);
+        // 语义补漏：默认关闭（agent.memory.rerank=false），实测召回+4%但精度-25%，见类注释
+        b.bind(com.jujin.agent.abilities.memory.MemoryReranker.class)
+            .to(com.jujin.agent.abilities.memory.MemoryReranker.class);
         // 数据运维：让 agent **自己把数据补齐**（先查覆盖度，再按需刷新）
         // 五个库分家之后，"该刷哪个、够不够用"是判断而非触发，所以进能力池而不是只留 HTTP 接口
         b.bind(com.jujin.agent.abilities.support.briefing.DailyBriefing.class)

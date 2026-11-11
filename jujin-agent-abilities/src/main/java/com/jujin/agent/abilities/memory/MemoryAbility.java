@@ -8,6 +8,7 @@ import com.jujin.agent.runtime.tool.Tool;
 import com.jujin.agent.storage.memory.AgentMemoryStore;
 import com.jujin.freeway.ioc.annotation.Inject;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 
@@ -42,24 +43,43 @@ public final class MemoryAbility implements Ability {
      */
     private final StockInfoIndex index;
     private volatile EntityLinker linker;
+    /** 语义补漏（默认关闭，见 {@link MemoryReranker} 类注释里的实测数字）。 */
+    private final MemoryReranker reranker;
+
+    /** 词法命中少于这个数才考虑补漏（>=5 条时召回已经够）。 */
+    static final int RERANK_BELOW = 5;
+    /** 候选池大小。 */
+    static final int RERANK_CANDIDATES = 20;
 
     /** 测试/离线装配：只有种子表。 */
     public MemoryAbility(AgentMemoryStore store) {
-        this(store, (StockInfoIndex) null);
+        this(store, (StockInfoIndex) null, null);
+    }
+
+    /** 测试/离线装配：种子表 + 可空补漏器。 */
+    public MemoryAbility(AgentMemoryStore store, StockInfoIndex index) {
+        this(store, index, null);
     }
 
     @Inject
-    public MemoryAbility(AgentMemoryStore store, StockInfoIndex index) {
+    public MemoryAbility(AgentMemoryStore store, StockInfoIndex index, MemoryReranker reranker) {
         this.store = store;
         this.index = index;
         this.linker = EntityLinker.from(index);
+        this.reranker = reranker;
     }
 
     /** 测试用：直接注入一份实体目录。 */
     MemoryAbility(AgentMemoryStore store, EntityLinker linker) {
+        this(store, linker, null);
+    }
+
+    /** 测试用：实体目录 + 补漏器。 */
+    MemoryAbility(AgentMemoryStore store, EntityLinker linker, MemoryReranker reranker) {
         this.store = store;
         this.index = null;
         this.linker = linker == null ? EntityLinker.of(List.<EntityLinker.Stock>of()) : linker;
+        this.reranker = reranker;
     }
 
     @Override public String id() { return "memory"; }
@@ -114,7 +134,24 @@ public final class MemoryAbility implements Ability {
                 String query = args.get("query") == null ? "" : String.valueOf(args.get("query"));
                 int limit = intArg(args.get("limit"), 8);
                 // 实体链接："茅台" → 补 600519；通用后缀（银行/集团/时代）有歧义不补
-                var hits = store.search(actx.accountId(), linker().expand(query), limit);
+                var expanded = linker().expand(query);
+                var hits = store.search(actx.accountId(), expanded, limit);
+                // 语义补漏：只在"词法命中了一些、但不够"时追加 1 条；不替换、不重排
+                if (reranker != null && reranker.enabled()
+                    && !hits.isEmpty() && hits.size() < RERANK_BELOW && hits.size() < limit) {
+                    var candidates = store.rerankCandidates(
+                        actx.accountId(), expanded, RERANK_CANDIDATES);
+                    var extra = reranker.suggest(query, hits, candidates);
+                    if (!extra.isEmpty()) {
+                        var merged = new ArrayList<>(hits);
+                        for (var e : extra) {
+                            if (merged.size() >= limit) break;
+                            boolean seen = merged.stream().anyMatch(m -> m.id().equals(e.id()));
+                            if (!seen) merged.add(e);
+                        }
+                        hits = merged;
+                    }
+                }
                 if (hits.isEmpty()) {
                     return store.isEmpty(actx.accountId())
                         ? "还没有任何长期记忆。用户明确说「记住」时用 memory_write 写入。"

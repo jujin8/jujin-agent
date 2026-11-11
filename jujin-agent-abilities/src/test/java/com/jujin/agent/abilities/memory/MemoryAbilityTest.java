@@ -1,5 +1,6 @@
 package com.jujin.agent.abilities.memory;
 
+import com.jujin.agent.assess.llm.LlmClient;
 import com.jujin.agent.runtime.core.Sensitivity;
 import com.jujin.agent.runtime.tool.AbilityContext;
 import com.jujin.agent.runtime.tool.Tool;
@@ -10,6 +11,7 @@ import org.junit.jupiter.api.io.TempDir;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
@@ -125,6 +127,59 @@ class MemoryAbilityTest {
             .collect(Collectors.toMap(Tool::name, Function.identity()));
         String found = tools.get("memory_search").invoke(Map.of("query", "银行"));
         assertTrue(found.contains("没有匹配"), found);
+    }
+
+    /** 词法漏掉的语义相关条目：补漏器追加 1 条，原有召回不丢。 */
+    @Test
+    void rerankAppendsOneSemanticHit(@TempDir Path home) throws Exception {
+        var store = new AgentMemoryStore(home);
+        store.remember("local", "fact", "用户不做融资融券，不加杠杆", "tool");
+        store.remember("local", "fact", "用户最大可接受回撤 15%", "tool");
+
+        var calls = new AtomicInteger();
+        var llm = fakeLlm("{\"ids\":[1]}", calls);
+        var ability = new MemoryAbility(store, EntityLinker.of(List.of()),
+            new MemoryReranker(llm, true, true));
+        var tools = ability.toolsFor(AbilityContext.local("CN")).stream()
+            .collect(Collectors.toMap(Tool::name, Function.identity()));
+
+        String found = tools.get("memory_search").invoke(Map.of("query", "杠杆"));
+        assertTrue(found.contains("杠杆"), found);
+        assertTrue(found.contains("回撤"), "语义补漏要追加进来：" + found);
+        assertEquals(1, calls.get());
+    }
+
+    /** 词法已经命中 >=5 条时不再花模型调用。 */
+    @Test
+    void rerankIsSkippedWhenLexicalHitsAreEnough(@TempDir Path home) throws Exception {
+        var store = new AgentMemoryStore(home);
+        for (int i = 0; i < 6; i++) {
+            store.remember("local", "fact", "用户仓位记录 " + i + "：" + i + "0%", "tool");
+        }
+
+        var calls = new AtomicInteger();
+        var ability = new MemoryAbility(store, EntityLinker.of(List.of()),
+            new MemoryReranker(fakeLlm("{\"ids\":[1]}", calls), true, true));
+        var tools = ability.toolsFor(AbilityContext.local("CN")).stream()
+            .collect(Collectors.toMap(Tool::name, Function.identity()));
+
+        String found = tools.get("memory_search").invoke(Map.of("query", "仓位"));
+        assertTrue(found.contains("匹配"), found);
+        assertEquals(0, calls.get(), "命中足够时不该调用补漏");
+    }
+
+    private static LlmClient fakeLlm(String json, AtomicInteger calls) {
+        return new LlmClient() {
+            @Override public com.jujin.freeway.commons.json.JsonObject chatStructured(
+                    String systemPrompt, String userMessage) {
+                calls.incrementAndGet();
+                return com.jujin.freeway.commons.json.JsonUtils.parseObject(json);
+            }
+            @Override public com.jujin.freeway.commons.json.JsonObject chatTurn(
+                    List<Map<String, Object>> messages, List<Tool> tools) {
+                throw new UnsupportedOperationException();
+            }
+        };
     }
 
     /** 抽取器的门槛：短句且无长期信号 → 不花模型调用；长期信号 → 放行。 */

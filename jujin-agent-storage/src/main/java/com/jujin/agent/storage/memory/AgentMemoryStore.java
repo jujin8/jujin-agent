@@ -94,6 +94,9 @@ public final class AgentMemoryStore {
     /** 相对阈值：低于最高分这个比例的结果不返回（避免"命中一个虚词也算相关"）。 */
     private static final double RELATIVE_FLOOR = 0.5;
 
+    /** 候选池阈值：给语义 rerank 的放宽版，宁多勿漏（最终由模型筛）。 */
+    private static final double CANDIDATE_FLOOR = 0.25;
+
     /** 单字兜底时忽略的字（虚词、代词、常见动词）。整串/二元组匹配不受影响。 */
     private static final String STOP_UNIGRAMS =
         "的了我你他她它们在是有没就都也很太要能会可以这那些个什怎么吗呢吧和与及或对把被让给从到为以于之其而且但如若因为所以用户说过多少最";
@@ -258,14 +261,14 @@ public final class AgentMemoryStore {
         var primary = terms.stream()
             .filter(t -> t.kind() != TermKind.UNIGRAM)
             .toList();
-        var hits = rank(entries, primary, cap);
+        var hits = rank(entries, primary, cap, RELATIVE_FLOOR);
         if (hits.isEmpty() && (primary.isEmpty() || normalized.length() >= 4)) {
             // 二元组全空 → 才退到单字；"美股"这种两字查询不退（"美"/"股"会命中一切带"股"的记忆）
             var unigrams = terms.stream()
                 .filter(t -> t.kind() == TermKind.UNIGRAM
                     && STOP_UNIGRAMS.indexOf(t.text().charAt(0)) < 0)
                 .toList();
-            hits = rank(entries, unigrams, cap);
+            hits = rank(entries, unigrams, cap, RELATIVE_FLOOR);
         }
         return hits;
     }
@@ -292,6 +295,49 @@ public final class AgentMemoryStore {
             used += line.length();
         }
         return sb.toString();
+    }
+
+    /**
+     * 给语义 rerank 的候选池（最多 {@code cap} 条）。
+     *
+     * <p>词法检索在"换个说法"上会漏（"止损" 查不到 "跌破就减半"），但 rerank 需要先看到候选。
+     * 候选 = **放宽阈值的词法命中** + **核心约束** + **最近的记录**，按这个顺序去重填充。
+     * 放宽不等于乱给：词法仍按 IDF 排序，只是不再要求达到最高分的一半。
+     */
+    public List<Entry> rerankCandidates(String accountId, String query, int cap) {
+        int n = cap > 0 ? cap : 20;
+        var entries = all(accountId);
+        if (entries.isEmpty()) return List.of();
+        if (query == null || query.isBlank()) return entries.size() <= n ? entries : entries.subList(0, n);
+
+        String normalized = normalizeText(query);
+        var terms = queryTerms(normalized);
+        var primary = terms.stream().filter(t -> t.kind() != TermKind.UNIGRAM).toList();
+        var hits = rank(entries, primary, n, CANDIDATE_FLOOR);
+        if (hits.isEmpty()) {
+            var unigrams = terms.stream()
+                .filter(t -> t.kind() == TermKind.UNIGRAM
+                    && STOP_UNIGRAMS.indexOf(t.text().charAt(0)) < 0)
+                .toList();
+            hits = rank(entries, unigrams, n, CANDIDATE_FLOOR);
+        }
+
+        var out = new ArrayList<Entry>(hits);
+        var ids = new HashSet<String>();
+        for (var e : out) ids.add(e.id());
+        // 核心约束先补：语义漏召回最可能漏的是"老约定"，而不是最近的流水账
+        for (var e : entries) {
+            if (out.size() >= n) break;
+            if ((KIND_PREFERENCE.equals(e.kind()) || KIND_DECISION.equals(e.kind()))
+                && ids.add(e.id())) {
+                out.add(e);
+            }
+        }
+        for (var e : entries) {
+            if (out.size() >= n) break;
+            if (ids.add(e.id())) out.add(e);
+        }
+        return List.copyOf(out);
     }
 
     /**
@@ -755,7 +801,7 @@ public final class AgentMemoryStore {
      * <p>IDF 让"用户"这种全库都有的词失去区分度；相对阈值让"只命中一个常见词"的结果出局。
      * 同分保持传入顺序（entries 已是新的在前）。
      */
-    private static List<Entry> rank(List<Entry> entries, List<Term> terms, int cap) {
+    private static List<Entry> rank(List<Entry> entries, List<Term> terms, int cap, double floor) {
         if (terms.isEmpty()) return List.of();
         int n = entries.size();
         var texts = new String[n];
@@ -786,7 +832,7 @@ public final class AgentMemoryStore {
 
         double max = hits.stream().mapToDouble(Hit::score).max().orElse(0);
         return hits.stream()
-            .filter(h -> h.score() >= max * RELATIVE_FLOOR)
+            .filter(h -> h.score() >= max * floor)
             .sorted(Comparator.comparingDouble(Hit::score).reversed())
             .limit(cap)
             .map(Hit::entry)
