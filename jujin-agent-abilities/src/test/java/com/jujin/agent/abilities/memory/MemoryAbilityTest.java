@@ -134,7 +134,7 @@ class MemoryAbilityTest {
     void rerankAppendsOneSemanticHit(@TempDir Path home) throws Exception {
         var store = new AgentMemoryStore(home);
         store.remember("local", "fact", "用户不做融资融券，不加杠杆", "tool");
-        store.remember("local", "fact", "用户最大可接受回撤 15%", "tool");
+        store.remember("local", "preference", "用户最大可接受回撤 15%", "tool");
 
         var calls = new AtomicInteger();
         var llm = fakeLlm("{\"ids\":[1]}", calls);

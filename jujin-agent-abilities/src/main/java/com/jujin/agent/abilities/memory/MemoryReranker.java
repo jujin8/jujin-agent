@@ -25,12 +25,13 @@ import java.util.List;
  * 找出「关键词没命中、语义上确实能回答」的 1 条。**只追加，不替换、不排序** ——
  * 这样词法已有的召回永远不会被模型丢掉。
  *
- * <h2>为什么默认关闭</h2>
- * 实测（24 条标注集）：词法 R@5=0.96 / P@5=0.83；补漏后 R@5=1.00 / P@5≈0.58。
- * 召回只多救回 2 条，但几乎每个查询都会被塞进一条"话题相关"的噪声
- * （"仓位上限" → "今年计划把仓位降到 60%" 就是典型）。这种误加会比漏召回更危险 ——
- * 用户会把它当成约束引用。开关 {@code agent.memory.rerank} 默认 {@code false}，
- * 要不要用、用在什么场景，交给使用方判断。
+ * <h2>只收核心约束，且默认开启</h2>
+ * 实测（24 条标注集）：词法 R@5=0.96 / P@5=0.83；混入事实的补漏是 1.00 / 0.58
+ * （"仓位上限" → "今年计划把仓位降到 60%" 就是典型误加）。**按 kind 收窄到
+ * preference / decision 之后**：R@5=1.00 / P@5=0.73 —— 召回多救回 2 条，
+ * 噪声主要剩"话题相关"的核心约束（如"ST 股能买吗"补上"不接受保本稳赚"）。
+ *
+ * <p>开关 {@code agent.memory.rerank} 默认 {@code true}；关掉就完全退回词法。
  *
  * <h2>三条硬约束</h2>
  * <ul>
@@ -47,8 +48,8 @@ public final class MemoryReranker {
     public static final int MAX_EXTRA = 1;
 
     private static final String SYSTEM = """
-        你是记忆检索的补漏器。给你一个用户查询、候选记忆、以及关键词检索已经命中的条目。
-        只找出「关键词没命中、但语义上确实能回答这个查询」的候选，最多 1 条。
+        你是记忆检索的补漏器。给你一个用户查询、候选长期约束、以及关键词检索已经命中的条目。
+        只找出「关键词没命中、但语义上确实能回答这个查询」的长期约束，最多 1 条。
         判断标准是**能直接回答**，不是话题相关；候选里可能没有答案，没有就返回空。
         只输出 JSON：{"ids":[...]}（编号从 1 开始，最多 1 个）。
         """;
@@ -58,7 +59,7 @@ public final class MemoryReranker {
 
     @Inject
     public MemoryReranker(LlmClient llm,
-                          @Symbol("${agent.memory.rerank:false}") boolean enabled) {
+                          @Symbol("${agent.memory.rerank:true}") boolean enabled) {
         this.llm = llm;
         this.enabled = enabled;
     }
@@ -107,7 +108,7 @@ public final class MemoryReranker {
                 hitLines.append(e.text());
             }
         }
-        String user = "用户查询：" + query + "\n\n候选记忆：\n" + numbered
+        String user = "用户查询：" + query + "\n\n候选长期约束：\n" + numbered
             + "\n关键词已命中（不用再选）：" + (hitLines.isEmpty() ? "无" : hitLines);
 
         try {
