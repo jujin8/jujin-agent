@@ -186,8 +186,8 @@ public final class AnalysisCnDiagnosisHandlers {
                 }
             }
 
-            var result = "light".equals(mode) ? graph.diagnoseLight(code, Market.CN, null, investStyle)
-                : graph.diagnose(code, Market.CN, null, investStyle);
+            var result = "light".equals(mode) ? graph.diagnoseLight(accounts.currentId(), code, Market.CN, null, investStyle)
+                : graph.diagnose(accounts.currentId(), code, Market.CN, null, investStyle);
             Optional<String> fp = freshness.fingerprint(code, Market.CN, style,
                 assembly.getDagJson(), assembly.debateRounds(), assembly.riskRounds(), mode);
             store.save(accounts.currentId(), result, Market.CN, investStyle, fp.orElse(null));
@@ -269,8 +269,10 @@ public final class AnalysisCnDiagnosisHandlers {
                     event -> JsonUtils.stringify(AnalysisSerialization.Serialize.eventMap(event)));
                 DiagnosisResult result;
                 try {
-                    if ("light".equals(mode)) result = graph.diagnoseLight(code, Market.CN, listener, investStyle);
-                    else result = graph.diagnose(code, Market.CN, listener, investStyle);
+                    if ("light".equals(mode)) {
+                        result = graph.diagnoseLight(accounts.currentId(), code, Market.CN, listener, investStyle);
+                    }
+                    else result = graph.diagnose(accounts.currentId(), code, Market.CN, listener, investStyle);
                 } catch (RuntimeException e) {
                     if (isClientGone(e)) {
                         LOG.debug("client disconnected, diagnosis aborted for {}", code);
@@ -395,14 +397,18 @@ public final class AnalysisCnDiagnosisHandlers {
      */
     public static final class Report implements RouteHandler {
         private final DiagnosisEngine graph;
-        public Report(@Inject DiagnosisEngine graph) { this.graph = graph; }
+        private final com.jujin.agent.account.AccountStore accounts;
+        public Report(@Inject DiagnosisEngine graph,
+                      @Inject com.jujin.agent.account.AccountStore accounts) {
+            this.graph = graph; this.accounts = accounts;
+        }
         @Override public void handle(HttpContext ctx) throws Exception {
             String code = AnalysisSerialization.Serialize.decode(pathVar(ctx, "code"));
             var file = latestReport(code, Market.CN);
             if (file.isEmpty()) {
                 String style = queryParam(ctx, "investStyle");
                 if (style == null || style.isBlank()) style = "value";
-                file = persistReport(graph.diagnose(code, Market.CN, null, style), code, Market.CN, style);
+                file = persistReport(graph.diagnose(accounts.currentId(), code, Market.CN, null, style), code, Market.CN, style);
             }
             if (file.isEmpty()) {
                 ctx.sendJson(500, Map.of("error", "报告生成失败"));
@@ -426,7 +432,7 @@ public final class AnalysisCnDiagnosisHandlers {
             String code = AnalysisSerialization.Serialize.decode(pathVar(ctx, "code"));
             Market market = Market.detect(code);
             String investStyle = queryParam(ctx, "investStyle");
-            var result = graph.diagnose(code, market, null, investStyle);
+            var result = graph.diagnose(accounts.currentId(), code, market, null, investStyle);
             String prevCtx = memories.forAccount(accounts.currentId()).getPastContextForPrompt(code);
             boolean hasPrev = !prevCtx.isBlank();
             String trend = "首次诊股";

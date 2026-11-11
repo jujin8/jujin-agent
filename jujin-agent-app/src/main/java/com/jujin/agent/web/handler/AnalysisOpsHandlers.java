@@ -153,15 +153,17 @@ public final class AnalysisOpsHandlers {
         private final DiagnosisEngine graph;
         private final PortfolioService pf;
         private final TencentQuoteClient tc;
+        private final com.jujin.agent.account.AccountStore accounts;
         public PortfolioExecute(@Inject DiagnosisEngine graph, @Inject PortfolioService pf,
-                                 @Inject TencentQuoteClient tc) {
-            this.graph = graph; this.pf = pf; this.tc = tc;
+                                 @Inject TencentQuoteClient tc,
+                                 @Inject com.jujin.agent.account.AccountStore accounts) {
+            this.graph = graph; this.pf = pf; this.tc = tc; this.accounts = accounts;
         }
         @Override public void handle(HttpContext ctx) throws Exception {
             String code = queryParam(ctx, "code");
             if (code == null) { throw badRequest("缺少 code 参数"); }
             Market market = Market.detect(code);
-            var result = graph.diagnose(code, market);
+            var result = graph.diagnose(accounts.currentId(), code, market, null, null);
             var price = tc.fetchOne(StockIdentity.of(code, market));
             var trade = pf.execute(result, price != null ? price.curPrice() : null, market);
             ctx.sendJson(200, Map.of("trade", trade != null ? trade.decision().name() : "HOLD",

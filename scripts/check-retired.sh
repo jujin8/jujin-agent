@@ -41,6 +41,17 @@ check "ChatAgent"              "路由层已删除；对话一律走 harness/age
 # PmProfile（PM 档案）/ 用户画像 上另有所指 —— 一个词两种语义，读代码会以为它们同类。
 check "InvestStyleProfile"    "流派定义已改名 InvestStyle（Profile 只用于"关于某个主体的资料"，如 PmProfile）"
 check "defaultProfile"        "已改名 defaultStyle()，与新类型名一致"
+# 2026-11-11：实时诊断的节点归因曾经全写进 _replay 账户（端到端实跑抓到）。
+# 根因是引擎留了"不带 accountId"的便捷重载，默认落重放账户，而 HTTP 实时路径恰好调它们。
+# 重载已删除（编译器守住了），这里再补一条静态断言：**app 侧不得出现重放账户**。
+replay_leaks=$(grep -rn --include='*.java' 'REPLAY_ACCOUNT\|"_replay"' \
+    jujin-agent-app/src/main jujin-agent-abilities/src/main 2>/dev/null \
+    | grep -vE ':[0-9]+: *(\*|//)' || true)
+if [ -n "$replay_leaks" ]; then
+    echo "❌ 实时路径不得使用重放账户（_replay）：归因/账本会写错账户"
+    echo "$replay_leaks" | sed 's/^/   /'
+    fail=1
+fi
 
 check "IntentClassifier"       "意图识别被模型选工具取代"
 check "ChatResponse"           "响应类型统一为纯文本"

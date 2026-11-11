@@ -35,6 +35,52 @@
 
 ## 1. 已完成
 
+### 端到端实跑抓到：实时诊断的节点归因写进了 `_replay` 账户（2026-11-11）
+
+架构改完八轮（S1–S6 + 调度器 + 账户分区），1379 个测试与六道守卫全绿，但**产品本身从没被
+端到端跑过**。这次真的起了 jar、调 `GET /api/analysis/600519` 跑一次 full 深挖，抓到一个
+单测永远看不见的 bug。
+
+**证据**：诊断开始后，日志里出现
+`[account] _replay 应用 2 个迁移`，而 `accounts/_replay/account.db` 的 `node_attribution`
+当天多了 9 行、`accounts/local/account.db` 是 0 行 —— 一次**实时**诊断的节点归因
+（"哪一步慢 / 烧了多少 token"的唯一来源）全写进了重放账户。
+
+**根因**：`DiagnosisEngine` 有四个"不带 accountId"的便捷重载
+（`diagnose(ticker, market, …)` / `diagnoseLight(ticker, market, …)`），它们默认落
+`REPLAY_ACCOUNT`。这是给回测/重放留的，但 **HTTP/UI 的实时诊断恰好调的就是它们** ——
+签名看起来人畜无害，运行期悄无声息。账户分区那轮修的是"读谁的数据"，这条是"写谁的账"，
+同一族问题。
+
+**修法：删掉重载，不标记 @Deprecated**
+
+留着就会有人再调，而且编译期看不出来。四个重载删除后，编译器把**全部 15 个调用点**
+（CN/US/HK 诊断、流式、报告、跨股对比、组合执行、自选批量）一次性列了出来，
+每个都补 `accounts.currentId()` —— 该注入 `AccountStore` 的 7 个 handler 一并补上。
+回测仍用 `diagnoseWithDate(...)`，它本来就没有账户。
+
+**顺带**：`AnalysisMarketHandlers` 的两个 static 取数帮助方法原来直接用实例字段，
+现在把 `AccountStore` 作为参数显式传下去（static 方法里没有隐式 this，这也避免了下一个人
+"再补一个静态调用点"时看不到账户）。
+
+**修复验证（同一次实跑，重启后 `mode=light`）**：
+
+| | 修复前（full 深挖） | 修复后（light） |
+|---|---|---|
+| `accounts/_replay/account.db` 的 `node_attribution` | 25 行，`account_id` 全是 `_replay` | 0 行新增 |
+| `accounts/local/account.db` 的 `node_attribution` | 0 行 | **9 行，`account_id` 全是 `local`** |
+| 日志里的 `_replay` 字样 | `[account] _replay 应用 2 个迁移` | 0 次 |
+
+同一次实跑还顺带验证了上一轮的**账户分区**：`accounts/local/diagnosis/{history,index,memory}`
+都建起来了，旧的 `store/diagnosis/` 只剩两个缓存目录（analyst-cache / node-cache —— 它们本来
+就是 PUBLIC），`accounts/local/diagnosis/memory/600519_value.json` 与
+`history/CN_600519.jsonl` 都在账户目录里（后者是迁移过来的 11-09 那条）。
+
+**另一个实跑发现（未改）**：政策分析师的提示词被模型端拒绝
+（`The request was rejected because it was considered high risk`，10~11 秒后返回），
+该节点按设计降级、整图继续（quality gate 6/7）。这是**供应商侧内容策略**，不是代码 bug；
+要处理只能改写提示词（让它不出现"政策/监管/制裁"这类触发词），留作观察项。
+
 ### 取消：从"结果作废"到"真停手"（2026-11-11）
 
 S1b 当时刻意只做了"取消 = 结果作废"：状态改成 CANCELLED，DAG 跑到自然结束再丢弃。

@@ -45,7 +45,11 @@ public final class AnalysisHistoryHandlers {
     public static final class Compare implements RouteHandler {
 
         private final DiagnosisEngine graph;
-        public Compare(@Inject DiagnosisEngine graph) { this.graph = graph; }
+        private final com.jujin.agent.account.AccountStore accounts;
+        public Compare(@Inject DiagnosisEngine graph,
+                       @Inject com.jujin.agent.account.AccountStore accounts) {
+            this.graph = graph; this.accounts = accounts;
+        }
         @Override public void handle(HttpContext ctx) throws Exception {
             String raw = queryParam(ctx, "codes");
             if (raw == null || raw.isBlank()) {
@@ -58,7 +62,7 @@ public final class AnalysisHistoryHandlers {
             var results = new ArrayList<Map<String, Object>>();
             for (String code : codes) {
                 try {
-                    var r = graph.diagnose(code.trim(), mkt);
+                    var r = graph.diagnose(accounts.currentId(), code.trim(), mkt, null, null);
                     results.add(Map.of("code", r.ticker(), "name", r.tickerName(),
                         "decision", r.decision().name(), "confidence", r.confidence(),
                         "position", r.position()));

@@ -45,7 +45,7 @@ public final class AnalysisMarketHandlers {
             try (SseEmitter emitter = ctx.sse()) {
                 DiagnosisResult result;
                 try {
-                    result = streamDiagnosis(graph, ctx, Market.US, emitter);
+                    result = streamDiagnosis(graph, accounts, ctx, Market.US, emitter);
                 } catch (RuntimeException e) {
                     if (isClientGone(e)) {
                         LOG.debug("client disconnected, US diagnosis aborted");
@@ -71,7 +71,7 @@ public final class AnalysisMarketHandlers {
             try (SseEmitter emitter = ctx.sse()) {
                 DiagnosisResult result;
                 try {
-                    result = streamDiagnosis(graph, ctx, Market.HK, emitter);
+                    result = streamDiagnosis(graph, accounts, ctx, Market.HK, emitter);
                 } catch (RuntimeException e) {
                     if (isClientGone(e)) {
                         LOG.debug("client disconnected, HK diagnosis aborted");
@@ -94,7 +94,7 @@ public final class AnalysisMarketHandlers {
             this.accounts = accounts;
         }
         @Override public void handle(HttpContext ctx) throws Exception {
-            var result = runDiagnosis(graph, ctx, Market.US);
+            var result = runDiagnosis(graph, accounts, ctx, Market.US);
             store.save(accounts.currentId(), result, Market.US);
             ctx.sendJson(200, result);
         }
@@ -110,13 +110,14 @@ public final class AnalysisMarketHandlers {
             this.accounts = accounts;
         }
         @Override public void handle(HttpContext ctx) throws Exception {
-            var result = runDiagnosis(graph, ctx, Market.HK);
+            var result = runDiagnosis(graph, accounts, ctx, Market.HK);
             store.save(accounts.currentId(), result, Market.HK);
             ctx.sendJson(200, result);
         }
     }
 
-    private static DiagnosisResult streamDiagnosis(DiagnosisEngine graph, HttpContext ctx, Market market, SseEmitter emitter) {
+    private static DiagnosisResult streamDiagnosis(DiagnosisEngine graph,
+            com.jujin.agent.account.AccountStore accounts, HttpContext ctx, Market market, SseEmitter emitter) {
         String mode = queryParam(ctx, "mode");
         String investStyle = queryParam(ctx, "investStyle");
         // SseEmitter.send() 已有内置 synchronized(this)，外层锁会阻塞
@@ -127,17 +128,20 @@ public final class AnalysisMarketHandlers {
         String codeVar = market == Market.US ? "ticker" : "code";
         String ticker = decode(pathVar(ctx, codeVar));
         DiagnosisResult result;
-        if ("light".equals(mode)) result = graph.diagnoseLight(ticker, market, listener, investStyle);
-        else result = graph.diagnose(ticker, market, listener, investStyle);
+        if ("light".equals(mode)) {
+            result = graph.diagnoseLight(accounts.currentId(), ticker, market, listener, investStyle);
+        }
+        else result = graph.diagnose(accounts.currentId(), ticker, market, listener, investStyle);
         return result;
     }
 
-    private static DiagnosisResult runDiagnosis(DiagnosisEngine graph, HttpContext ctx, Market market) {
+    private static DiagnosisResult runDiagnosis(DiagnosisEngine graph,
+            com.jujin.agent.account.AccountStore accounts, HttpContext ctx, Market market) {
         String codeVar = market == Market.US ? "ticker" : "code";
         String ticker = decode(pathVar(ctx, codeVar));
         String mode = queryParam(ctx, "mode");
         String investStyle = queryParam(ctx, "investStyle");
-        return "light".equals(mode) ? graph.diagnoseLight(ticker, market, null, investStyle)
-            : graph.diagnose(ticker, market, null, investStyle);
+        return "light".equals(mode) ? graph.diagnoseLight(accounts.currentId(), ticker, market, null, investStyle)
+            : graph.diagnose(accounts.currentId(), ticker, market, null, investStyle);
     }
 }

@@ -38,11 +38,12 @@ public final class AnalysisDiagnosisHandlers {
     private AnalysisDiagnosisHandlers() {}
 
     public static final class BatchDiagnose implements RouteHandler {
-
         private final DiagnosisEngine graph;
         private final WatchlistStore wl;
-        public BatchDiagnose(@Inject DiagnosisEngine graph, @Inject WatchlistStore wl) {
-            this.graph = graph; this.wl = wl;
+        private final com.jujin.agent.account.AccountStore accounts;
+        public BatchDiagnose(@Inject DiagnosisEngine graph, @Inject WatchlistStore wl,
+                             @Inject com.jujin.agent.account.AccountStore accounts) {
+            this.graph = graph; this.wl = wl; this.accounts = accounts;
         }
         @Override public void handle(HttpContext ctx) throws Exception {
             // {market} 无约束时 GET batch/status 落入本路由（market="status"）→ 400 而非 500
@@ -55,8 +56,8 @@ public final class AnalysisDiagnosisHandlers {
             var results = new ArrayList<Map<String, Object>>();
             for (String code : stocks) {
                 try {
-                    var r = "light".equals(mode) ? graph.diagnoseLight(code, m)
-                        : graph.diagnose(code, m);
+                    var r = "light".equals(mode) ? graph.diagnoseLight(accounts.currentId(), code, m, null, null)
+                        : graph.diagnose(accounts.currentId(), code, m, null, null);
                     results.add(Map.of("code", r.ticker(), "name", r.tickerName(),
                         "decision", r.decision().name(), "confidence", r.confidence(),
                         "position", r.position()));
@@ -90,8 +91,8 @@ public final class AnalysisDiagnosisHandlers {
             String investStyle = queryParam(ctx, "investStyle");
             if (investStyle == null || investStyle.isBlank()) investStyle = "value";
             Market market = Market.detect(code);
-            var result = "light".equals(mode) ? graph.diagnoseLight(code, market, null, investStyle)
-                : graph.diagnose(code, market, null, investStyle);
+            var result = "light".equals(mode) ? graph.diagnoseLight(accounts.currentId(), code, market, null, investStyle)
+                : graph.diagnose(accounts.currentId(), code, market, null, investStyle);
             Optional<String> fp = freshness.fingerprint(code, market,
                 InvestStyle.of(investStyle), assembly.getDagJson(),
                 assembly.debateRounds(), assembly.riskRounds(), mode);
