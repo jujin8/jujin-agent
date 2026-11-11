@@ -134,7 +134,7 @@ class MemoryAbilityTest {
     void rerankAppendsOneSemanticHit(@TempDir Path home) throws Exception {
         var store = new AgentMemoryStore(home);
         store.remember("local", "fact", "用户不做融资融券，不加杠杆", "tool");
-        store.remember("local", "preference", "用户最大可接受回撤 15%", "tool");
+        store.remember("local", "decision", "用户上次说回撤超过 15% 就减仓", "tool");
 
         var calls = new AtomicInteger();
         var llm = fakeLlm("{\"ids\":[1]}", calls);
@@ -145,7 +145,7 @@ class MemoryAbilityTest {
 
         String found = tools.get("memory_search").invoke(Map.of("query", "杠杆"));
         assertTrue(found.contains("杠杆"), found);
-        assertTrue(found.contains("回撤"), "语义补漏要追加进来：" + found);
+        assertTrue(found.contains("回撤超过 15%"), "语义补漏要追加进来：" + found);
         assertEquals(1, calls.get());
     }
 
@@ -175,7 +175,7 @@ class MemoryAbilityTest {
         for (int i = 0; i < 4; i++) {
             store.remember("local", "fact", "用户仓位记录 " + i + "：" + i + "0%", "tool");
         }
-        store.remember("local", "preference", "用户最大可接受回撤 15%", "tool");
+        store.remember("local", "decision", "用户上次说回撤超过 15% 就减仓", "tool");
 
         var calls = new AtomicInteger();
         var ability = new MemoryAbility(store, EntityLinker.of(List.of()),
@@ -184,7 +184,7 @@ class MemoryAbilityTest {
             .collect(Collectors.toMap(Tool::name, Function.identity()));
 
         String found = tools.get("memory_search").invoke(Map.of("query", "仓位"));
-        assertTrue(found.contains("回撤"), found);
+        assertTrue(found.contains("回撤超过 15%"), found);
         assertEquals(1, calls.get());
     }
 

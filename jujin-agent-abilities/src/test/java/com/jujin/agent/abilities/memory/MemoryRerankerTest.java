@@ -17,7 +17,11 @@ import static org.junit.jupiter.api.Assertions.*;
 class MemoryRerankerTest {
 
     private static Entry entry(String id, String text) {
-        return new Entry(id, "fact", text, "2026-11-01 10:00:00", "2026-11-01 10:00:00", "tool");
+        return entry(id, "decision", text);
+    }
+
+    private static Entry entry(String id, String kind, String text) {
+        return new Entry(id, kind, text, "2026-11-01 10:00:00", "2026-11-01 10:00:00", "tool");
     }
 
     private static class Fake implements LlmClient {
@@ -85,6 +89,17 @@ class MemoryRerankerTest {
         assertTrue(reranker.suggest("杠杆",
             List.of(entry("m-1", "a")), List.of(entry("m-2", "b"))).isEmpty());
         assertEquals(1, fake.calls);
+    }
+
+    /** 防御：候选池已经只收 decision，补漏器自己再挡一次非 decision。 */
+    @Test
+    void ignoresNonDecisionCandidates() {
+        var fake = new Fake();
+        fake.resp = JsonUtils.parseObject("{\"ids\":[1]}");
+        var reranker = new MemoryReranker(fake, true, true);
+        assertTrue(reranker.suggest("杠杆",
+            List.of(entry("m-1", "a")),
+            List.of(entry("m-2", "preference", "用户最大可接受回撤 15%"))).isEmpty());
     }
 
     @Test

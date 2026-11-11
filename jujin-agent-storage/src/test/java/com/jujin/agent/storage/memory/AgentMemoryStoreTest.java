@@ -143,19 +143,16 @@ class AgentMemoryStoreTest {
     }
 
     /**
-     * rerank 候选池：只收核心约束（preference/decision），事实/记录不进来。
-     *
-     * <p>混入事实的代价是实测过的："仓位上限"会被补上"今年计划把仓位降到 60%"
-     * —— 一条计划被当成上限引用。
+     * rerank 候选池：**只收 decision**，preference / fact / note 都不进来。
      */
     @Test
-    void rerankCandidatesAreCoreOnly(@TempDir Path home) {
+    void rerankCandidatesAreDecisionOnly(@TempDir Path home) {
         var store = new AgentMemoryStore(home);
         store.remember(ACC, "decision", "用户上次说 20 日线跌破就减半", "tool");
         store.remember(ACC, "preference", "用户止损纪律：亏损 8% 无条件离场", "tool");
         store.remember(ACC, "preference", "用户要求所有建议都给止损位", "tool");
         for (int i = 0; i < 25; i++) {
-            store.remember(ACC, "preference", "用户约束编号 " + i + "：长期纪律", "tool");
+            store.remember(ACC, "decision", "用户决策编号 " + i + "：长期规则", "tool");
         }
         for (int i = 0; i < 5; i++) {
             store.remember(ACC, "fact", "用户问过 6000" + (10 + i) + " 的财报", "tool");
@@ -166,11 +163,10 @@ class AgentMemoryStoreTest {
         assertEquals(20, candidates.size());
         assertEquals(20, candidates.stream().map(AgentMemoryStore.Entry::id).distinct().count());
         assertTrue(candidates.stream().allMatch(e ->
-                AgentMemoryStore.KIND_PREFERENCE.equals(e.kind())
-                    || AgentMemoryStore.KIND_DECISION.equals(e.kind())),
-            "候选池里不能有事实/记录：" + candidates);
+                AgentMemoryStore.KIND_DECISION.equals(e.kind())),
+            "候选池里只能是 decision：" + candidates);
         assertTrue(candidates.stream().anyMatch(e -> e.text().contains("跌破")),
-            "词法漏掉的核心约束要进候选池：" + candidates);
+            "词法漏掉的决策要进候选池：" + candidates);
         assertTrue(candidates.stream().noneMatch(e -> e.text().contains("财报")));
     }
 

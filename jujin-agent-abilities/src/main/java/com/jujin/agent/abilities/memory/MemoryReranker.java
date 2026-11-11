@@ -1,6 +1,7 @@
 package com.jujin.agent.abilities.memory;
 
 import com.jujin.agent.assess.llm.LlmClient;
+import com.jujin.agent.storage.memory.AgentMemoryStore;
 import com.jujin.agent.storage.memory.AgentMemoryStore.Entry;
 import com.jujin.freeway.commons.json.JsonArray;
 import com.jujin.freeway.commons.json.JsonObject;
@@ -31,8 +32,12 @@ import java.util.List;
  * preference / decision 之后**：R@5=1.00 / P@5=0.73 —— 召回多救回 2 条，
  * 噪声主要剩"话题相关"的核心约束（如"ST 股能买吗"补上"不接受保本稳赚"）。
  *
- * <p>开关 {@code agent.memory.rerank} 默认 {@code false}：开启的收益是 R@5 0.96 → 1.00，
- * 代价是 P@5 0.83 → 0.73。默认取精度；需要"核心约束绝不漏"时再打开。
+ * <p>补漏候选**只收 decision**（已定下的规则）：preference 多半是"话题相关"
+ * （"ST 股能买吗" → 「不接受保本稳赚」），补进来更容易误导。标注集：核心候选 1.00/0.73，
+ * 只补 decision 0.98/0.76 —— 精度回来一点，召回少一点。
+ *
+ * <p>开关 {@code agent.memory.rerank} 默认 {@code false}；打开后 R@5 0.98 / P@5 0.76
+ * （纯词法 0.96 / 0.83）。默认取精度；需要"已定规则绝不漏"时再打开。
  *
  * <h2>三条硬约束</h2>
  * <ul>
@@ -49,8 +54,9 @@ public final class MemoryReranker {
     public static final int MAX_EXTRA = 1;
 
     private static final String SYSTEM = """
-        你是记忆检索的补漏器。给你一个用户查询、候选长期约束、以及关键词检索已经命中的条目。
-        只找出「关键词没命中、但语义上确实能回答这个查询」的长期约束，最多 1 条。
+        你是记忆检索的补漏器。给你一个用户查询、候选决策（用户已经定下的规则）、
+        以及关键词检索已经命中的条目。
+        只找出「关键词没命中、但语义上确实能回答这个查询」的决策，最多 1 条。
         判断标准是**能直接回答**，不是话题相关；候选里可能没有答案，没有就返回空。
         只输出 JSON：{"ids":[...]}（编号从 1 开始，最多 1 个）。
         """;
@@ -109,7 +115,7 @@ public final class MemoryReranker {
                 hitLines.append(e.text());
             }
         }
-        String user = "用户查询：" + query + "\n\n候选长期约束：\n" + numbered
+        String user = "用户查询：" + query + "\n\n候选决策（用户已经定下的规则）：\n" + numbered
             + "\n关键词已命中（不用再选）：" + (hitLines.isEmpty() ? "无" : hitLines);
 
         try {
@@ -121,6 +127,8 @@ public final class MemoryReranker {
                 Integer n = arr.getInt(i);
                 if (n == null || n < 1 || n > fresh.size()) continue;
                 var pick = fresh.get(n - 1);
+                // 防御：候选池已经只收 decision，这里再挡一次，避免上游改坏后补进偏好/事实
+                if (!AgentMemoryStore.KIND_DECISION.equals(pick.kind())) continue;
                 LOG.debug("[memory] 语义补漏（{}）：{}", query, pick.text());
                 return List.of(pick);
             }

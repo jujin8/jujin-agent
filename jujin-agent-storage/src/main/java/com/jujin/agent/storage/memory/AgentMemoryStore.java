@@ -298,13 +298,14 @@ public final class AgentMemoryStore {
     }
 
     /**
-     * 给语义补漏的候选池（最多 {@code cap} 条）—— **只收核心约束**（preference / decision）。
+     * 给语义补漏的候选池（最多 {@code cap} 条）—— **只收 decision**（用户已经定下的规则）。
      *
      * <p>词法检索在"换个说法"上会漏（"止损" 查不到 "跌破就减半"），补漏需要先看到候选。
-     * 候选 = **放宽阈值的词法命中**（只留核心）+ **核心约束**，按这个顺序去重填充。
+     * 候选 = **放宽阈值的词法命中**（只留 decision）+ **decision**，按这个顺序去重填充。
      *
-     * <p>事实/记录不进来：实测混入事实时，"仓位上限" 会被补上「今年计划把仓位降到 60%」——
-     * 一条计划被当成上限引用，比漏召回更危险。收窄到核心后，标注集 P@5 从 0.58 回到 0.73。
+     * <p>preference / fact / note 都不进来：实测 preference 虽然也是核心约束，但补进来
+     * 多半是"话题相关"（"ST 股能买吗" → 「不接受保本稳赚」）；decision 是用户明确定过的规则，
+     * 补错的空间最小。标注集上：核心候选 P@5 0.73 → 只补 decision 0.76。
      */
     public List<Entry> rerankCandidates(String accountId, String query, int cap) {
         int n = cap > 0 ? cap : 20;
@@ -327,11 +328,11 @@ public final class AgentMemoryStore {
         var out = new ArrayList<Entry>();
         var ids = new HashSet<String>();
         for (var e : hits) {
-            if (isCoreConstraint(e) && ids.add(e.id())) out.add(e);
+            if (isDecision(e) && ids.add(e.id())) out.add(e);
         }
-        // 核心约束填充：最早的 4 条 + 最新的若干条（与注入同一套选法）。
-        // 只按"最新"填会把最早交代的约定挤出候选 —— 而语义漏召回最容易漏的正是它们。
-        for (var e : coreSelection(entries, n)) {
+        // decision 填充：最早的 4 条 + 最新的若干条（与注入同一套选法）。
+        // 只按"最新"填会把最早定下的规则挤出候选 —— 而语义漏召回最容易漏的正是它们。
+        for (var e : decisionSelection(entries, n)) {
             if (out.size() >= n) break;
             if (ids.add(e.id())) out.add(e);
         }
@@ -409,26 +410,26 @@ public final class AgentMemoryStore {
         return sb.toString();
     }
 
-    /** 核心约束：会直接影响建议的那类记忆（偏好 / 已定的决策）。 */
-    private static boolean isCoreConstraint(Entry e) {
-        return KIND_PREFERENCE.equals(e.kind()) || KIND_DECISION.equals(e.kind());
+    /** 补漏只认 decision：用户明确"定下来"的规则，补错的空间最小。 */
+    private static boolean isDecision(Entry e) {
+        return KIND_DECISION.equals(e.kind());
     }
 
     /**
-     * 核心约束的候选顺序：按写入时间从早到晚；超过 cap 时保留最早 {@value #INJECT_FOUNDING}
-     * 条（基础约定）+ 最新的若干条（后来的修正）。
+     * decision 的候选顺序：按写入时间从早到晚；超过 cap 时保留最早 {@value #INJECT_FOUNDING}
+     * 条（基础规则）+ 最新的若干条（后来的修正）。
      */
-    private static List<Entry> coreSelection(List<Entry> newestFirst, int cap) {
+    private static List<Entry> decisionSelection(List<Entry> newestFirst, int cap) {
         var chronological = new ArrayList<Entry>(newestFirst);
         java.util.Collections.reverse(chronological);
-        var core = new ArrayList<Entry>();
+        var decisions = new ArrayList<Entry>();
         for (var e : chronological) {
-            if (isCoreConstraint(e)) core.add(e);
+            if (isDecision(e)) decisions.add(e);
         }
-        if (core.size() <= cap) return core;
+        if (decisions.size() <= cap) return decisions;
         var out = new ArrayList<Entry>(cap);
-        out.addAll(core.subList(0, INJECT_FOUNDING));
-        out.addAll(core.subList(core.size() - (cap - INJECT_FOUNDING), core.size()));
+        out.addAll(decisions.subList(0, INJECT_FOUNDING));
+        out.addAll(decisions.subList(decisions.size() - (cap - INJECT_FOUNDING), decisions.size()));
         return out;
     }
 
