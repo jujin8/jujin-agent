@@ -13,6 +13,7 @@ import org.slf4j.LoggerFactory;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 
 /**
  * 记忆检索的**语义补漏**（rerank 的保守版）。
@@ -31,30 +32,32 @@ import java.util.List;
  * <p>24 条标注集 / 15 个查询（mimo）的实测：
  *
  * <pre>
- * 方案                         R@5    P@5
- * 纯词法（含实体链接）         0.96   0.83
- * 补漏 preference+decision     1.00   0.73
- * 补漏只 decision（当前）      0.98   0.76
- * 触发收紧到 ≤2                0.96   0.75
+ * 方案                               R@5    P@5
+ * 纯词法（含实体链接）               0.96   0.83
+ * 补漏 preference+decision           1.00   0.73
+ * 补漏只 decision                    0.98   0.76
+ * 只 decision + 只在约束类查询触发   0.98   0.81
+ * 触发收紧到 ≤2                      0.96   0.75
  * </pre>
  *
  * <p>为什么默认关：
  * <ol>
  *   <li><b>错误记忆比漏记忆贵</b>：多出来的一条会被模型当成"你说过"引用；
  *       漏召回的表现是"没查到"，可纠正。</li>
- *   <li><b>边际收益太小</b>：R 只从 0.96 到 0.98，P 从 0.83 掉到 0.76；
- *       就为救回"止损 → 跌破就减半"一条，几乎每个触发查询都多一条噪声。</li>
- *   <li><b>成本与非确定性</b>：命中 1–4 条的搜索多一次快档模型调用（在工具关键路径上），
- *       同一查询两次可能补不同条目。</li>
+ *   <li><b>边际收益仍小于噪声</b>：约束类查询闸门把 P 拉回 0.81，但仍比关闭低 0.02，
+ *       R 只多 0.02；而且这份语料只有 24 条、1 条 decision，统计意义有限。</li>
+ *   <li><b>成本与非确定性</b>：命中 1–4 条的约束类搜索多一次快档模型调用
+ *       （在工具关键路径上），同一查询两次可能补不同条目。</li>
  * </ol>
  *
  * <p><b>什么条件下重新评估</b>：
  * <ul>
- *   <li>换到**真实记忆语料**（几百条、decision 数量足够）重跑同一套标注；
- *       现在只有 24 条合成语料、1 条 decision，数字是回归夹具，不是基准；</li>
- *   <li>候选/触发策略变了（例如只在约束类查询上触发、decision 抽取质量提升）；</li>
- *   <li>评测门槛：开启后 **P@5 ≥ 0.80 且 R@5 > 0.96**，才考虑默认开；
- *       如果产品明确选"已定规则绝不漏优先于噪声"，那就显式打开，不要改默认。</li>
+ *   <li>换到**真实记忆语料**（几百条、decision 数量足够）重跑同一套标注 ——
+ *       这是当前最缺的一条；现在只有 24 条合成语料、1 条 decision，数字是回归夹具；</li>
+ *   <li>decision 抽取质量提升（现在真实库里 decision 很少，候选池经常只有 0–1 条）；</li>
+ *   <li>评测门槛：开启后 **P@5 ≥ 0.80 且 R@5 > 0.96** —— 合成集已达标（0.98/0.81），
+ *       但真实语料未验证；真实语料复测通过后再考虑默认开。若产品明确选"已定规则绝不漏
+ *       优先于噪声"，那就显式打开，不要改默认。</li>
  * </ul>
  *
  * <h2>三条硬约束</h2>
@@ -70,6 +73,19 @@ public final class MemoryReranker {
 
     /** 最多追加几条（多了就是拿噪声换召回，见类注释的实测数字）。 */
     public static final int MAX_EXTRA = 1;
+
+    /**
+     * 约束类查询的词表 —— 只有这些问题才值得为"漏掉的规则"多调一次模型。
+     *
+     * <p>刻意用**领域词**而不是"查询里有没有 decision 相关词"的语义判断：
+     * 这里是触发闸，误判成约束只是多一次调用，误判成非约束就永远不会补。
+     * "亏" 单字是为了覆盖"亏多少 / 亏损"这类口语问法。
+     */
+    private static final List<String> CONSTRAINT_WORDS = List.of(
+        "仓位", "止损", "止盈", "回撤", "亏损", "亏", "杠杆", "融资", "融券", "st",
+        "禁买", "不碰", "回避", "换手", "纪律", "规则", "原则", "上限", "下限",
+        "风控", "风险", "期限", "中线", "短线", "长期", "分红", "股息", "偏好", "约束",
+        "减仓", "加仓", "清仓", "持仓", "单票", "总仓", "保本", "稳赚", "次新", "追高");
 
     private static final String SYSTEM = """
         你是记忆检索的补漏器。给你一个用户查询、候选决策（用户已经定下的规则）、
@@ -98,6 +114,16 @@ public final class MemoryReranker {
         return enabled && llm != null;
     }
 
+    /** 查询是不是在问"规则/约束"（仓位、止损、禁买、偏好……）。 */
+    public static boolean isConstraintQuery(String query) {
+        if (query == null || query.isBlank()) return false;
+        String q = query.toLowerCase(Locale.ROOT);
+        for (String w : CONSTRAINT_WORDS) {
+            if (q.contains(w)) return true;
+        }
+        return false;
+    }
+
     /**
      * 从候选池里挑 1 条词法漏掉的语义相关记忆。
      *
@@ -108,6 +134,7 @@ public final class MemoryReranker {
      */
     public List<Entry> suggest(String query, List<Entry> lexical, List<Entry> candidates) {
         if (!enabled() || query == null || query.isBlank()
+            || !isConstraintQuery(query)
             || lexical == null || lexical.isEmpty()
             || candidates == null || candidates.isEmpty()) {
             return List.of();

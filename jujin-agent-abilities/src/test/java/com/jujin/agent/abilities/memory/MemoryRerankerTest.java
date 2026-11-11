@@ -91,6 +91,30 @@ class MemoryRerankerTest {
         assertEquals(1, fake.calls);
     }
 
+    /** 触发闸：只对"规则/约束"类查询补漏，问个股/行情不补。 */
+    @Test
+    void constraintQueryClassifier() {
+        for (String q : new String[]{"止损怎么执行", "仓位上限", "能不能加杠杆",
+            "ST 股能买吗", "我最多能亏多少", "亏损"}) {
+            assertTrue(MemoryReranker.isConstraintQuery(q), q);
+        }
+        for (String q : new String[]{"茅台还在吗", "股", "5%", "用户说过什么", "光伏",
+            "22 条里的 20% 是多少"}) {
+            assertFalse(MemoryReranker.isConstraintQuery(q), q);
+        }
+    }
+
+    @Test
+    void nonConstraintQueryDoesNotCallModel() {
+        var fake = new Fake();
+        fake.resp = JsonUtils.parseObject("{\"ids\":[1]}");
+        var reranker = new MemoryReranker(fake, true, true);
+        assertTrue(reranker.suggest("茅台还在吗",
+            List.of(entry("m-1", "用户持有 600519")),
+            List.of(entry("m-2", "用户上次说跌破就减半"))).isEmpty());
+        assertEquals(0, fake.calls);
+    }
+
     /** 防御：候选池已经只收 decision，补漏器自己再挡一次非 decision。 */
     @Test
     void ignoresNonDecisionCandidates() {

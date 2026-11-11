@@ -138,6 +138,7 @@ public final class MemoryAbility implements Ability {
                 var hits = store.search(actx.accountId(), expanded, limit);
                 // 语义补漏：只在"词法命中了一些、但不够"时追加 1 条；不替换、不重排
                 if (reranker != null && reranker.enabled()
+                    && MemoryReranker.isConstraintQuery(query)
                     && !hits.isEmpty() && hits.size() <= RERANK_MAX_HITS && hits.size() < limit) {
                     var candidates = store.rerankCandidates(
                         actx.accountId(), expanded, RERANK_CANDIDATES);
