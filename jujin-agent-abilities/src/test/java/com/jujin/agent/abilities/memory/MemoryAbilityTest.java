@@ -8,6 +8,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 import java.nio.file.Path;
+import java.util.List;
 import java.util.Map;
 import java.util.function.Function;
 import java.util.stream.Collectors;
@@ -86,6 +87,44 @@ class MemoryAbilityTest {
     void blankWriteRejected(@TempDir Path home) throws Exception {
         String r = tools(home).get("memory_write").invoke(Map.of("text", "   "));
         assertTrue(r.contains("没有写入"), r);
+    }
+
+    /** 实体链接：记忆里只写了代码，用户问简称也要能找到。 */
+    @Test
+    void searchLinksStockNameToCode(@TempDir Path home) throws Exception {
+        var t = tools(home);
+        t.get("memory_write").invoke(Map.of("text", "用户持有 600519 作为底仓"));
+
+        String found = t.get("memory_search").invoke(Map.of("query", "茅台"));
+        assertTrue(found.contains("600519"), found);
+    }
+
+    /** 通用后缀有多家时不能瞎补：查"银行"不该把招商银行的记忆翻出来。 */
+    @Test
+    void ambiguousMentionIsNotLinked(@TempDir Path home) throws Exception {
+        var linker = EntityLinker.of(List.of(
+            new EntityLinker.Stock("600036", "招商银行"),
+            new EntityLinker.Stock("601398", "工商银行")));
+        var store = new AgentMemoryStore(home);
+        store.remember("local", "fact", "用户持有 600036 作为底仓", "tool");
+
+        var ability = new MemoryAbility(store, linker);
+        var tools = ability.toolsFor(AbilityContext.local("CN")).stream()
+            .collect(Collectors.toMap(Tool::name, Function.identity()));
+        String found = tools.get("memory_search").invoke(Map.of("query", "银行"));
+        assertTrue(found.contains("没有匹配"), found);
+    }
+
+    /** 种子表兜底时，"银行"在种子里恰好只有招商银行，也必须被通用词规则挡住。 */
+    @Test
+    void genericQueryDoesNotLinkThroughSeeds(@TempDir Path home) throws Exception {
+        var store = new AgentMemoryStore(home);
+        store.remember("local", "fact", "用户持有 600036 作为底仓", "tool");
+
+        var tools = new MemoryAbility(store).toolsFor(AbilityContext.local("CN")).stream()
+            .collect(Collectors.toMap(Tool::name, Function.identity()));
+        String found = tools.get("memory_search").invoke(Map.of("query", "银行"));
+        assertTrue(found.contains("没有匹配"), found);
     }
 
     /** 抽取器的门槛：短句且无长期信号 → 不花模型调用；长期信号 → 放行。 */

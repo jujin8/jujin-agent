@@ -82,7 +82,9 @@ java -jar jujin-agent-cli/target/jujin-agent-cli-*.jar diag 600519              
   **注入用 `injectForPrompt`，不要退回“最近 N 条”**：preference/decision 常驻
   （30 条 / 2000 字；超限保留最早 4 条 + 最新 26 条并显式提示），fact/note 只取最新 6 条。
   **检索不要退回“命中任一二元组即入选”**：IDF + 相对阈值 0.5 + 数字边界 + 单字兜底
-  （仅二元组全空且查询 ≥4 字）；标注集 R@5 0.56 → 0.88。个股名称↔代码属于实体链接，未做。
+  （仅二元组全空且查询 ≥4 字）；标注集 R@5 0.56 → 0.88。
+  实体链接在 `abilities.memory.EntityLinker`：名称↔代码，**只认目录里唯一的提法**，
+  通用后缀（银行/集团/时代/平安）有歧义不补；目录未加载时退回种子表，不触发下载。
   **抽取只看本轮**（`TurnExecution.currentTurnMessages`）——整段历史喂进去会让每轮重抽旧偏好；
   抽取 payload 必须带**已有记忆**（`digest`），近义重复只能靠模型去重，字面比较挡不住。
 - **数字接地**：`harness/guard/NumberGrounding` 把回答里的数字与本轮工具结果做差集，

@@ -1,5 +1,6 @@
 package com.jujin.agent.abilities.memory;
 
+import com.jujin.agent.market.index.StockInfoIndex;
 import com.jujin.agent.runtime.core.Sensitivity;
 import com.jujin.agent.runtime.tool.Ability;
 import com.jujin.agent.runtime.tool.AbilityContext;
@@ -33,10 +34,32 @@ import java.util.Map;
 public final class MemoryAbility implements Ability {
 
     private final AgentMemoryStore store;
+    /**
+     * 行情目录（可空）：把"茅台"补成 600519，让用户怎么称呼都能对上记忆。
+     *
+     * <p>目录为空时退回 {@link com.jujin.agent.market.client.TickerResolver} 的种子表，且**不触发下载** ——
+     * 一次记忆检索不该卡在一次网络抓取上。
+     */
+    private final StockInfoIndex index;
+    private volatile EntityLinker linker;
+
+    /** 测试/离线装配：只有种子表。 */
+    public MemoryAbility(AgentMemoryStore store) {
+        this(store, (StockInfoIndex) null);
+    }
 
     @Inject
-    public MemoryAbility(AgentMemoryStore store) {
+    public MemoryAbility(AgentMemoryStore store, StockInfoIndex index) {
         this.store = store;
+        this.index = index;
+        this.linker = EntityLinker.from(index);
+    }
+
+    /** 测试用：直接注入一份实体目录。 */
+    MemoryAbility(AgentMemoryStore store, EntityLinker linker) {
+        this.store = store;
+        this.index = null;
+        this.linker = linker == null ? EntityLinker.of(List.<EntityLinker.Stock>of()) : linker;
     }
 
     @Override public String id() { return "memory"; }
@@ -51,6 +74,20 @@ public final class MemoryAbility implements Ability {
     @Override
     public List<Tool> toolsFor(AbilityContext ctx) {
         return List.of(search(ctx), write(ctx), forget(ctx));
+    }
+
+    /**
+     * 目录后来加载了（例如用户先搜过股票）就重建；否则一直用种子表。
+     *
+     * <p>不在这里调 {@code ensureLoaded()}：那会触发一次全市场抓取，把记忆检索拖成网络操作。
+     */
+    private EntityLinker linker() {
+        var l = linker;
+        if (index != null && index.size() > l.universeSize()) {
+            l = EntityLinker.from(index);
+            linker = l;
+        }
+        return l;
     }
 
     private Tool search(AbilityContext actx) {
@@ -76,7 +113,8 @@ public final class MemoryAbility implements Ability {
             @Override public String invoke(Map<String, Object> args) {
                 String query = args.get("query") == null ? "" : String.valueOf(args.get("query"));
                 int limit = intArg(args.get("limit"), 8);
-                var hits = store.search(actx.accountId(), query, limit);
+                // 实体链接："茅台" → 补 600519；通用后缀（银行/集团/时代）有歧义不补
+                var hits = store.search(actx.accountId(), linker().expand(query), limit);
                 if (hits.isEmpty()) {
                     return store.isEmpty(actx.accountId())
                         ? "还没有任何长期记忆。用户明确说「记住」时用 memory_write 写入。"

@@ -228,6 +228,23 @@ public final class StockInfoIndex {
     public int size() { return entries.size(); }
 
 
+    /**
+     * 全量 CN 目录（代码 + 名称）。
+     *
+     * <p>给"实体链接"这类需要一次性扫全表的调用方用：{@code allCnCodes() + getIdentity()}
+     * 是 O(n²)（每个 code 再线性找一遍），5000 只股票时会肉眼可见地卡一下。
+     */
+    public List<StockIdentity> allCn() {
+        ensureLoaded();
+        var result = new ArrayList<StockIdentity>(entries.size());
+        for (var e : entries) {
+            if (e.market == Market.CN) {
+                result.add(StockIdentity.of(e.code, e.name, e.market));
+            }
+        }
+        return result;
+    }
+
     /** 获取所有 CN 市场条目的代码列表。 */
     public List<String> allCnCodes() {
         ensureLoaded();
