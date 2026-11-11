@@ -167,6 +167,17 @@ final class CapabilityWiring {
         // 决策复盘：**我准不准**（与"你是谁"的画像不同主体，故独立成能力）
         b.contribute(com.jujin.agent.runtime.tool.Ability.class)
             .add(com.jujin.agent.abilities.trackrecord.TrackRecordAbility.class);
+        // ── 长期记忆（跨会话）──────────────────────────────────────
+        // 存储放 storage（harness 与 abilities 都要读它，只有 storage 是谁都依赖、
+        // 自己不依赖任何人的那一层）；抽取器放 abilities（它要调模型）。
+        b.bind(com.jujin.agent.storage.memory.AgentMemoryStore.class)
+            .to(com.jujin.agent.storage.memory.AgentMemoryStore.class);
+        b.bind(com.jujin.agent.abilities.memory.MemoryAbility.class)
+            .to(com.jujin.agent.abilities.memory.MemoryAbility.class);
+        b.contribute(com.jujin.agent.runtime.tool.Ability.class)
+            .add(com.jujin.agent.abilities.memory.MemoryAbility.class);
+        b.bind(com.jujin.agent.abilities.memory.MemoryExtractor.class)
+            .to(com.jujin.agent.abilities.memory.MemoryExtractor.class);
         // 数据运维：让 agent **自己把数据补齐**（先查覆盖度，再按需刷新）
         // 五个库分家之后，"该刷哪个、够不够用"是判断而非触发，所以进能力池而不是只留 HTTP 接口
         b.bind(com.jujin.agent.abilities.support.briefing.DailyBriefing.class)

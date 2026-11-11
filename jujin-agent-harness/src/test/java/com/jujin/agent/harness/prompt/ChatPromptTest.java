@@ -1,0 +1,81 @@
+package com.jujin.agent.harness.prompt;
+
+import org.junit.jupiter.api.Test;
+
+import java.time.LocalDate;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+/**
+ * 对话系统提示的**三件事**：前缀稳定、动态部分真的进去了、没有就明说。
+ *
+ * <p>前缀稳定不是洁癖：DeepSeek/GLM 用 exact-prefix 缓存，正文从第 0 个字符就分叉
+ * 等于每一轮都按原价付费（分析师那边曾因此只有 1–7% 命中率）。
+ */
+class ChatPromptTest {
+
+    @Test
+    void staticCoreIsThePrefixForEveryContext() {
+        var a = ChatPrompt.build(new ChatContext(LocalDate.of(2026, 11, 11), "本地账户", "", ""));
+        var b = ChatPrompt.build(new ChatContext(LocalDate.of(2027, 3, 1), "妈妈的账户",
+            "风险承受 保守型", "- [偏好] 不碰 ST\n"));
+
+        assertTrue(a.startsWith(ChatPrompt.CORE), "动态内容不能跑到静态正文前面");
+        assertTrue(b.startsWith(ChatPrompt.CORE));
+
+        // 两份提示的最长公共前缀至少是整段正文（= 缓存命中）
+        int common = 0;
+        int max = Math.min(a.length(), b.length());
+        while (common < max && a.charAt(common) == b.charAt(common)) common++;
+        assertTrue(common >= ChatPrompt.CORE.length(),
+            "公共前缀只有 " + common + "，正文 " + ChatPrompt.CORE.length());
+    }
+
+    @Test
+    void carriesTodayAndWeekday() {
+        var p = ChatPrompt.build(new ChatContext(LocalDate.of(2026, 11, 11), "", "", ""));
+        assertTrue(p.contains("2026-11-11"), p);
+        assertTrue(p.contains("周三"), p);
+    }
+
+    @Test
+    void carriesProfileAndMemories() {
+        var p = ChatPrompt.build(new ChatContext(LocalDate.of(2026, 11, 11), "本地账户",
+            "风险承受 稳健型；期限 中期；单笔上限 20 万元",
+            "- [偏好] 不碰 ST 股\n- [决策] 20 日线跌破就走\n"));
+
+        assertTrue(p.contains("本地账户"));
+        assertTrue(p.contains("稳健型"));
+        assertTrue(p.contains("不碰 ST 股"));
+        assertTrue(p.contains("20 日线跌破就走"));
+    }
+
+    /** 没画像必须**明说未设置**，否则模型会自己假设一个用户，给出不合适的仓位。 */
+    @Test
+    void missingProfileIsSaidOutLoud() {
+        var p = ChatPrompt.build(new ChatContext(LocalDate.of(2026, 11, 11), "", "", ""));
+        assertTrue(p.contains("未设置"), p);
+    }
+
+    @Test
+    void emptyContextStillHasCore() {
+        assertFalse(ChatPrompt.build(null).isBlank());
+        assertFalse(ChatPrompt.build(ChatContext.empty()).isBlank());
+        assertEquals(ChatPrompt.CORE, ChatPrompt.core());
+        assertTrue(ChatPrompt.coreChars() > 500);
+    }
+
+    /** 周末要能提示"最新行情是上一交易日" —— 否则周六也会说"今天盘中"。 */
+    @Test
+    void weekendNoteOnlyOnWeekend() {
+        assertEquals("", ChatPrompt.marketNote(LocalDate.of(2026, 11, 11)));   // 周三
+        assertFalse(ChatPrompt.marketNote(LocalDate.of(2026, 11, 14)).isBlank()); // 周六
+    }
+
+    /** 正文要有**角色定义**（没有角色，模型会退化成通用问答）。 */
+    @Test
+    void coreDefinesTheRole() {
+        assertTrue(ChatPrompt.CORE.contains("你是聚金"), "缺角色定义");
+        assertTrue(ChatPrompt.CORE.contains("A 股"), "缺市场范围");
+    }
+}

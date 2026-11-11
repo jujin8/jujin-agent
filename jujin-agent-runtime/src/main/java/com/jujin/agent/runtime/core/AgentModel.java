@@ -38,6 +38,21 @@ public interface AgentModel {
     }
 
     /**
+     * 换一段**本轮的**系统提示；默认返回自身（= 不支持按轮换提示）。
+     *
+     * <p>为什么要这个：提示里含"今天几号、这个账户是谁、记得他什么"这类**每轮都不同**的
+     * 内容，而 {@code TurnExecution} 是容器单例。没有这个入口，只能把日期/画像写死在
+     * 启动时那一份提示里 —— 跑过午夜就错一天，切账户就串味。
+     *
+     * <p>段位与 {@link #withDelta} 相同：谁来拼消息由实现决定，循环只负责传形状。
+     *
+     * @param systemPrompt 本轮完整的系统提示（空串 = 不要系统消息）
+     */
+    default AgentModel withSystemPrompt(String systemPrompt) {
+        return this;
+    }
+
+    /**
      * 基于完整历史与可用工具，给出下一步。
      *
      * @param history 到目前为止的完整对话（含工具结果）

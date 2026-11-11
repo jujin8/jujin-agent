@@ -44,6 +44,22 @@ mvn -pl jujin-agent-app exec:java -Dexec.mainClass=com.jujin.agent.app.AgentApp
 > 注意：辩论轮数与 `graphs/stock-diagnosis.json` 硬编码的轮次（多空 3 轮、风险 2 轮）必须一致；
 > 只改环境变量不改 JSON 会导致启动期 marker 校验失败（`validateGraphMarkers` fail-fast）。
 
+### 2.1 对话 agent（聊天侧，全可选）
+
+| 配置项 | 作用 | 默认 |
+|---|---|---|
+| `agent.context.max-chars` | 单次请求的上下文预算（成本/质量主线，窗口只做硬上限） | `120000` |
+| `agent.context.output-reserve` | 模型输出预留 token（从窗口里先扣掉） | `16384` |
+| `agent.tool.timeout-ms` | 单次工具调用时限；`≤0` = 不限时 | `120000` |
+| `agent.turn.approval-ttl-ms` | 待确认多久算过期（下一轮开始时提示） | `600000` |
+| `agent.memory.inject` | 每轮把**最近的长期记忆**注入系统提示 | `true` |
+| `agent.memory.extract` | 回合末用快档模型**自动抽取**新的长期记忆 | `true` |
+
+> 记忆的两个开关是正交的：关 `inject` 只是不再自动带上（模型仍可调 `memory_search`），
+> 关 `extract` 只是不再自动写（模型仍可调 `memory_write`）。
+> 存储位置：`~/.jujin-agent/accounts/<id>/agent-memory/memory.json`，
+> 上限 300 条，超限按写入顺序淘汰最旧。
+
 ### 3. 可选增强 / 通知
 
 | 配置项 | 作用 | 默认 |

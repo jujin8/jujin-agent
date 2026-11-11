@@ -5,6 +5,10 @@ import com.jujin.agent.runtime.event.LlmStreamParser;
 import com.jujin.agent.storage.AccountContext;
 import com.jujin.agent.storage.Market;
 import com.jujin.agent.harness.ability.AbilityCatalog;
+import com.jujin.agent.harness.guard.NumberGrounding;
+import com.jujin.agent.harness.prompt.ChatContext;
+import com.jujin.agent.harness.prompt.ChatContextSource;
+import com.jujin.agent.harness.prompt.ChatPrompt;
 import com.jujin.agent.runtime.tool.AbilityContext;
 import com.jujin.agent.runtime.loop.AgentLoop;
 import com.jujin.agent.runtime.core.AgentModel;
@@ -52,6 +56,31 @@ public final class TurnExecution {
     /** 单次工具调用时限（毫秒；≤0 = 不限时）。 */
     private final long toolTimeoutMs;
 
+    /**
+     * 配置里的轮内预算（**未经窗口裁剪**）。
+     *
+     * <p>为什么要单独留一份：系统提示现在是**每轮生成**的（日期/画像/记忆），长度会变，
+     * 所以真实预算必须每轮重算。构造期算好的那份只能当默认值。
+     */
+    private final int configuredMaxChars;
+
+    /**
+     * 本轮上下文的来源（日期/账户/画像/记忆）。
+     *
+     * <p>默认 {@link ChatContextSource#EMPTY}：只有日期。这样离线测试与旧装配不用改，
+     * 但生产装配必须给真的 —— 否则模型永远不知道用户是谁（这正是本轮修的问题）。
+     */
+    private final ChatContextSource contextSource;
+
+    /**
+     * 一轮结束后的记忆沉淀口（null = 不沉淀）。
+     *
+     * <p>放在这里而不是 {@code TurnFactory}：这一层手里有**本轮完整 transcript**
+     * （含工具调用），而不只是会话事件流里的 user/assistant 文本 ——
+     * 提炼"我们最后定了什么"需要看到工具给了什么。
+     */
+    private final com.jujin.agent.harness.memory.TurnMemoryHook memoryHook;
+
     @Inject
     public TurnExecution(AbilityCatalog catalog, AgentModel model) {
         this(catalog, model, ApprovalPolicy.permissive());
@@ -86,25 +115,54 @@ public final class TurnExecution {
     public TurnExecution(AbilityCatalog catalog, AgentModel model, ApprovalPolicy approvals,
                      boolean streaming, int configuredMaxChars, int outputReserveTokens,
                      long toolTimeoutMs) {
+        this(catalog, model, approvals, streaming, configuredMaxChars, outputReserveTokens,
+            toolTimeoutMs, ChatContextSource.EMPTY, com.jujin.agent.harness.memory.TurnMemoryHook.NONE);
+    }
+
+    /**
+     * 完整构造：多了**本轮上下文来源**。
+     *
+     * @param contextSource 每轮取日期/账户/画像/记忆；null = 只给日期
+     */
+    public TurnExecution(AbilityCatalog catalog, AgentModel model, ApprovalPolicy approvals,
+                     boolean streaming, int configuredMaxChars, int outputReserveTokens,
+                     long toolTimeoutMs, ChatContextSource contextSource) {
+        this(catalog, model, approvals, streaming, configuredMaxChars, outputReserveTokens,
+            toolTimeoutMs, contextSource, com.jujin.agent.harness.memory.TurnMemoryHook.NONE);
+    }
+
+    /**
+     * 全量构造（装配层用）。
+     *
+     * @param memoryHook 一轮结束后的记忆沉淀口；null/{@code NONE} = 不沉淀
+     */
+    public TurnExecution(AbilityCatalog catalog, AgentModel model, ApprovalPolicy approvals,
+                     boolean streaming, int configuredMaxChars, int outputReserveTokens,
+                     long toolTimeoutMs, ChatContextSource contextSource,
+                     com.jujin.agent.harness.memory.TurnMemoryHook memoryHook) {
+        this.memoryHook = memoryHook == null
+            ? com.jujin.agent.harness.memory.TurnMemoryHook.NONE : memoryHook;
         this.toolTimeoutMs = toolTimeoutMs;
         this.catalog = catalog;
         this.model = model;
         this.approvals = approvals == null ? ApprovalPolicy.permissive() : approvals;
         this.streaming = streaming;
         this.outputReserveTokens = Math.max(0, outputReserveTokens);
+        this.configuredMaxChars = configuredMaxChars;
+        this.contextSource = contextSource == null ? ChatContextSource.EMPTY : contextSource;
         long window = model == null ? 0 : model.contextWindowTokens();
         this.contextPolicy = com.jujin.agent.runtime.context.ContextPolicy.DEFAULT
             .withMaxChars(com.jujin.agent.runtime.context.ContextPolicy.resolveMaxChars(
-                configuredMaxChars, window, this.outputReserveTokens, SYSTEM_PROMPT.length()));
+                configuredMaxChars, window, this.outputReserveTokens, ChatPrompt.coreChars()));
         // 预算是一次对话里最影响成本与成败的数字，却完全不可见 —— 打出来
-        LOG.info("[context] 轮内预算 {} 字符（配置 {} / 模型窗口 {} / 输出预留 {}）",
+        LOG.info("[context] 轮内预算 {} 字符（配置 {} / 模型窗口 {} / 输出预留 {} / 提示 {}）",
             contextPolicy.maxChars(), configuredMaxChars,
-            window > 0 ? window : "未声明(按128k)", this.outputReserveTokens);
+            window > 0 ? window : "未声明(按128k)", this.outputReserveTokens,
+            contextSource == null ? "静态" : "每轮动态");
     }
 
-    /** 系统提示（构造 TurnExecution 时注入给模型的那段，占用窗口但不在 transcript 里）。 */
-    public static final String SYSTEM_PROMPT =
-        "你是 A 股投资分析助手。可用工具是唯一的取数途径；先查清事实再下结论，不确定就说不确定。";
+    /** 系统提示的**静态正文**（不随轮变化的规则部分）。 */
+    public static final String SYSTEM_PROMPT = ChatPrompt.core();
 
     /** 本轮结果（给 TurnRunner 的返回值）。 */
     
@@ -167,7 +225,17 @@ public final class TurnExecution {
      */
     public TurnExecution withApprovals(ApprovalPolicy policy) {
         return new TurnExecution(catalog, model, policy, streaming,
-            contextPolicy.maxChars(), outputReserveTokens, toolTimeoutMs);
+            configuredMaxChars, outputReserveTokens, toolTimeoutMs, contextSource, memoryHook);
+    }
+
+    /**
+     * 换**本轮上下文来源**（装配层给真实现；测试可注入固定日期/画像）。
+     *
+     * <p>语义上与 {@link #withApprovals} 相同：共享 catalog/model/streaming，只换一块策略。
+     */
+    public TurnExecution withContextSource(ChatContextSource source) {
+        return new TurnExecution(catalog, model, approvals, streaming,
+            configuredMaxChars, outputReserveTokens, toolTimeoutMs, source, memoryHook);
     }
 
     /** 这一轮"在等用户答复"吗。 */
@@ -234,12 +302,38 @@ public final class TurnExecution {
                     java.util.List.of());
             }
 
+            // ── 本轮系统提示：日期 / 账户 / 画像 / 长期记忆 ──────────────
+            // 为什么在这里拼而不是构造期：TurnExecution 是单例，构造期拿到的日期
+            // 跑过午夜就是错的，画像与记忆更是每轮都可能变。
+            String accountId = account == null ? AccountContext.LOCAL_ID : account.accountId();
+            ChatContext chatCtx;
+            try {
+                chatCtx = contextSource.forTurn(accountId,
+                    ctx == null ? "" : String.valueOf(ctx.sessionId()));
+            } catch (RuntimeException e) {
+                // 取上下文失败不该让整轮失败：记忆/画像是增强项，退化成"只有日期"
+                LOG.warn("[chat] 本轮上下文获取失败，退化为仅日期: {}", e.getMessage());
+                chatCtx = ChatContext.empty();
+            }
+            String systemPrompt = ChatPrompt.build(chatCtx);
+
+            // 提示变长会挤掉对话预算 —— 按本轮的提示重算一次（窗口仍是硬上限）
+            var turnPolicy = contextPolicy;
+            if (configuredMaxChars > 0) {
+                turnPolicy = contextPolicy.withMaxChars(
+                    com.jujin.agent.runtime.context.ContextPolicy.resolveMaxChars(
+                        configuredMaxChars, model.contextWindowTokens(),
+                        outputReserveTokens, systemPrompt.length()));
+            }
+
             // token 级增量：包装成一个"带回调的模型"，回调把文本推进会话流。
             // 注意解析与归并仍在 LlmStreamParser 里，这里只是转发。
             // 增量能力由模型实现自己决定（端口上的 withDelta，默认不支持 = 原样返回）
-            AgentModel effectiveModel = streaming
-                ? model.withDelta(d -> events.accept("model_delta", java.util.Map.of("text", d)))
-                : model;
+            AgentModel effectiveModel = model.withSystemPrompt(systemPrompt);
+            if (streaming) {
+                effectiveModel = effectiveModel.withDelta(
+                    d -> events.accept("model_delta", java.util.Map.of("text", d)));
+            }
 
             // **循环事件也要进会话流**：turn_started / model_responded / tool_started /
             // tool_finished 是"它在干什么"的唯一凭据。之前 sink 传 null，
@@ -248,7 +342,7 @@ public final class TurnExecution {
                 AgentLoop.DEFAULT_MAX_TOOL_CALLS_PER_TURN,
                 e -> events.accept(com.jujin.agent.runtime.event.EventProtocol.typeOf(e),
                     com.jujin.agent.runtime.event.EventProtocol.dataOf(e)),
-                approvals, contextPolicy,
+                approvals, turnPolicy,
                 new com.jujin.agent.runtime.tool.ToolPolicy(toolTimeoutMs));
             // 取消探针交给循环：用户按了停止，就在**下一个安全点**停下
             // （轮与轮之间、工具与工具之间）。转义句柄而不是布尔值 ——
@@ -258,13 +352,66 @@ public final class TurnExecution {
             var outcome = loop.run(effectiveModel, tools,
                 historyFor(ctx, userMessage), userMessage, cancelled, steers);
 
+            // ── 数字接地：回答里的数字必须在**本轮工具结果**里有出处 ──────
+            // 诊断链路有质量门，聊天链路此前没有任何事后校验：工具挂了、没调工具，
+            // 模型照样能写出"市盈率 32.5 倍"。这里做最小的一件事 —— 做差集，把
+            // 找不到出处的数字如实告诉用户（不重试、不改写结论）。
+            String finalText = outcome.finalText();
+            try {
+                var evidence = new java.util.ArrayList<String>();
+                for (var m : outcome.transcript()) {
+                    if (m.role() == com.jujin.agent.runtime.core.AgentMessage.Role.TOOL
+                        && m.text() != null && !m.text().isBlank()) {
+                        evidence.add(m.text());
+                    }
+                }
+                var ground = NumberGrounding.check(finalText, evidence, userMessage);
+                if (ground.worthTelling()) {
+                    LOG.warn("[agent-turn] 有 {} 个数字未在工具结果中找到出处: {}",
+                        ground.ungrounded().size(), ground.ungrounded());
+                    events.accept(
+                        com.jujin.agent.runtime.event.SessionEventType.GROUNDING_WARN.type(),
+                        java.util.Map.of(
+                            "numbers", ground.ungrounded(),
+                            "checked", ground.checked(),
+                            "note", NumberGrounding.note(ground)));
+                    finalText = NumberGrounding.annotate(finalText, ground);
+                }
+            } catch (RuntimeException e) {
+                // 校验是增强项：它自己出错不能影响已经生成好的回答
+                LOG.debug("[agent-turn] 接地校验跳过: {}", e.getMessage());
+            }
+
+            // ── 记忆沉淀：把这一轮里"值得长期记住的事"写下来 ──────────────
+            // 异步、永不阻塞、永不抛出：抽取失败不该让一次成功的回答变成失败。
+            if (memoryHook != com.jujin.agent.harness.memory.TurnMemoryHook.NONE
+                && outcome.transcript().size() >= 2) {
+                // **只给本轮**：outcome.transcript() 前面挂着整段会话历史。
+                // 整段喂进抽取器 = 每轮把前几轮说过的偏好重新抽一遍，而字面去重
+                // 挡不住"换个说法"（实测同一句"只做中线"在随后两轮各写成一条新记忆）。
+                var transcript = currentTurnMessages(outcome.transcript(), userMessage);
+                String sid = ctx == null ? "" : String.valueOf(ctx.sessionId());
+                final String acc = accountId;
+                try {
+                    Thread.startVirtualThread(() -> {
+                        try {
+                            memoryHook.afterTurn(acc, sid, transcript);
+                        } catch (RuntimeException e) {
+                            LOG.debug("[agent-turn] 记忆沉淀失败（不影响本轮）: {}", e.getMessage());
+                        }
+                    });
+                } catch (RuntimeException e) {
+                    LOG.debug("[agent-turn] 记忆沉淀未能启动: {}", e.getMessage());
+                }
+            }
+
             // 结构化判定，不做文案匹配：文案一改就静默失效，
             // 而失效的表现是"该等的没等" —— 用户下一轮答复就接不上。
             boolean awaiting = outcome.awaitingApproval();
             if (outcome.error() != null) {
                 LOG.warn("[agent-turn] 本轮失败: {}", outcome.error());
             }
-            return new Result(outcome.finalText(), awaiting, outcome.stop().name(),
+            return new Result(finalText, awaiting, outcome.stop().name(),
                 outcome.turns(), outcome.toolCalls(), outcome.toolFailures(),
                 outcome.approvalsAsked());
         };
@@ -288,6 +435,30 @@ public final class TurnExecution {
         boolean lastIsThisInput = last.role() == com.jujin.agent.runtime.core.AgentMessage.Role.USER
             && userMessage != null && userMessage.equals(last.text());
         return lastIsThisInput ? history.subList(0, history.size() - 1) : history;
+    }
+
+    /**
+     * 截出**本轮**的 transcript（从最后一条与本轮输入相同的用户消息开始）。
+     *
+     * <p>为什么不能整段用：{@code outcome.transcript()} 是从会话历史接上去的，
+     * 整段喂给记忆抽取器会让**每一轮都把前几轮说过的偏好重新抽一遍**。
+     * 实测：同一句"只做中线"在随后两轮各被写成一条新记忆（措辞不同，
+     * {@code AgentMemoryStore} 的字面去重挡不住），条数随轮数单调上涨。
+     *
+     * <p>定位方式是"最后一条与本轮输入相同的用户消息"：steer 追加的用户消息在它之后，
+     * 仍属于本轮；找不到（例如输入被压缩裁剪过）就退化成整段 —— 宁可多给，不可漏给。
+     */
+    static java.util.List<com.jujin.agent.runtime.core.AgentMessage> currentTurnMessages(
+            java.util.List<com.jujin.agent.runtime.core.AgentMessage> transcript, String userMessage) {
+        if (transcript == null || transcript.isEmpty() || userMessage == null) return transcript;
+        for (int i = transcript.size() - 1; i >= 0; i--) {
+            var m = transcript.get(i);
+            if (m.role() == com.jujin.agent.runtime.core.AgentMessage.Role.USER
+                && userMessage.equals(m.text())) {
+                return java.util.List.copyOf(transcript.subList(i, transcript.size()));
+            }
+        }
+        return transcript;
     }
 
     /**

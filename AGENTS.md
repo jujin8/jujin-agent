@@ -68,6 +68,24 @@ java -jar jujin-agent-cli/target/jujin-agent-cli-*.jar diag 600519              
 - **H2 列名映射的坑**：读侧按 `camelToSnake(属性名)` 匹配列标签，而**数字边界不插下划线**——属性 `drawdown60d` ≠ 列 `drawdown_60d`，匹配不上即**静默取默认 0**（primitive 不报错）。含数字的属性一律 `@Column("真实列名")` 显式点名；写侧 round-trip 测试必须逐字段断言（漏断言＝缺陷漏网，见 `MarketDailyStoreTest`）。
 - 持久化布局（三根 + 五个公开库 + 私有根树）详见 `STORAGE.md`；全部缓存可按 `asOfDate` 过滤（防未来数据泄漏）。
 
+### 对话链路（聊天侧）
+
+- **提示词**：`harness/prompt/ChatPrompt` —— 静态正文 `CORE` + 每轮追加的 `ChatContext`
+  （今天/账户/画像/记忆）。静态必须逐字稳定（exact-prefix 缓存），**改动态内容不要动 CORE**。
+  上下文由 `ChatContextSource` 提供（接口在 harness，实现在 `app/analysis/ChatBackground`）——
+  harness 不认识画像/记忆的具体 store。模型侧经 `AgentModel.withSystemPrompt` 逐轮换；
+  `TurnExecution` 是单例，**别在构造期取日期**。
+- **长期记忆**：`storage.memory.AgentMemoryStore`（`accounts/<id>/agent-memory/memory.json`，
+  300 条上限，中文二元组检索）＋ `abilities.memory.MemoryAbility`（三个工具）＋
+  `MemoryExtractor`（回合末抽取，两道闸：信号词门槛 + 字面兜底）。
+  开关 `agent.memory.inject` / `agent.memory.extract` 正交，都不影响工具本身。
+  **抽取只看本轮**（`TurnExecution.currentTurnMessages`）——整段历史喂进去会让每轮重抽旧偏好；
+  抽取 payload 必须带**已有记忆**（`digest`），近义重复只能靠模型去重，字面比较挡不住。
+- **数字接地**：`harness/guard/NumberGrounding` 把回答里的数字与本轮工具结果做差集，
+  缺出处加脚注 + 记 `grounding_warn` 事件。**只在本轮调过工具时跑**（纯对话没有"出处"概念）；
+  单个百分比不打扰（多半是推算）；ISO 日期不算数据点（口径，来自系统提示的今天）。
+  判据正则复用 `KeyFacts`，不要另写一套。
+
 ### 诊断引擎
 
 - DAG 定义 `graphs/stock-diagnosis.json`（39 节点）。两档：**light**（21 节点，跳过辩论）/ **full**（+ 牛熊辩论 3 轮、中立辩论、观察者、催化剂、风险辩论 2 轮）。

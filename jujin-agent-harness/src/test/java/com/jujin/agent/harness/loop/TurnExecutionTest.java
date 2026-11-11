@@ -253,4 +253,217 @@ class TurnExecutionTest {
         assertEquals(SessionStore.TurnState.AWAITING_USER, store.turnState("local", "s1"),
             "审批等待必须落成会话状态");
     }
+
+    // ── 本轮系统提示（日期/画像/记忆）─────────────────────────
+
+    /**
+     * 每轮的系统提示必须**真的到模型手里**，且静态正文在前。
+     *
+     * <p>防的是"拼好了但没用"：TurnExecution 是单例，模型也是构造期注入的；
+     * 没有 {@code withSystemPrompt} 这一跳，日期与画像永远到不了线上。
+     */
+    @Test
+    void dynamicPromptReachesModel(@TempDir Path dir) throws Exception {
+        var seenPrompt = new java.util.concurrent.atomic.AtomicReference<String>();
+        var calls = new AtomicInteger();
+        var cat = new AbilityCatalog(List.of(ability("m", tool("t", Sensitivity.READ, calls))));
+
+        AgentModel model = new AgentModel() {
+            @Override public AgentModel withSystemPrompt(String p) {
+                seenPrompt.set(p);
+                return this;
+            }
+            @Override public com.jujin.agent.runtime.core.AgentTurn next(
+                    List<AgentMessage> h, List<ToolSpec> t) {
+                return com.jujin.agent.runtime.core.AgentTurn.finalText("好");
+            }
+        };
+
+        var source = new com.jujin.agent.harness.prompt.ChatContextSource() {
+            @Override public com.jujin.agent.harness.prompt.ChatContext forTurn(
+                    String accountId, String sessionId) {
+                return new com.jujin.agent.harness.prompt.ChatContext(
+                    java.time.LocalDate.of(2026, 11, 11), "本地账户", "风险承受 保守型",
+                    "- [偏好] 不碰 ST\n");
+            }
+        };
+
+        new TurnExecution(cat, model, ApprovalPolicy.permissive(), true,
+            120_000, 16_384, 120_000, source)
+            .body(AccountContext.local(), Market.CN, "伯克希尔怎么样").run(ctx());
+
+        String prompt = seenPrompt.get();
+        assertNotNull(prompt, "模型没收到系统提示");
+        assertTrue(prompt.startsWith(com.jujin.agent.harness.prompt.ChatPrompt.CORE),
+            "动态内容跑到了静态正文前面（提示词缓存会全灭）");
+        assertTrue(prompt.contains("2026-11-11"));
+        assertTrue(prompt.contains("保守型"));
+        assertTrue(prompt.contains("不碰 ST"));
+    }
+
+    /** 上下文来源抛异常不能拖垮这一轮 —— 退化成"只有日期"。 */
+    @Test
+    void contextSourceFailureDoesNotBreakTheTurn() throws Exception {
+        var calls = new AtomicInteger();
+        var cat = new AbilityCatalog(List.of(ability("m", tool("t", Sensitivity.READ, calls))));
+        var model = scripted(com.jujin.agent.runtime.core.AgentTurn.finalText("好"));
+
+        var r = new TurnExecution(cat, model, ApprovalPolicy.permissive(), true,
+            120_000, 16_384, 120_000,
+            (a, s) -> { throw new IllegalStateException("画像库坏了"); })
+            .body(AccountContext.local(), Market.CN, "在吗").run(ctx());
+
+        assertEquals("好", r.text());
+        assertEquals("MODEL_DONE", r.stop());
+    }
+
+    // ── 数字接地 ────────────────────────────────────────────
+
+    /** 工具给了 1444.99，回答里却写 1588.00 —— 必须被点出来。 */
+    @Test
+    void ungroundedNumberIsCalledOut() throws Exception {
+        var cat = new AbilityCatalog(List.of(ability("market", new Tool() {
+            @Override public String name() { return "get_quote"; }
+            @Override public String description() { return "行情"; }
+            @Override public Sensitivity sensitivity() { return Sensitivity.READ; }
+            @Override public Map<String, Object> parametersSchema() {
+                return Map.of("type", "object", "properties", Map.of());
+            }
+            @Override public String invoke(Map<String, Object> args) {
+                return "600519 最新价 1444.99 元";
+            }
+        })));
+        var model = scripted(
+            com.jujin.agent.runtime.core.AgentTurn.calls(
+                com.jujin.agent.runtime.core.AgentTurn.call("c1", "get_quote", Map.of())),
+            com.jujin.agent.runtime.core.AgentTurn.finalText("600519 最新价 1588.00 元。"));
+
+        var events = new java.util.ArrayList<String>();
+        var r = new TurnExecution(cat, model, ApprovalPolicy.permissive())
+            .body(AccountContext.local(), Market.CN, "茅台多少",
+                (type, data) -> events.add(type))
+            .run(ctx());
+
+        assertTrue(r.text().contains("1588.00"), "原回答要保留");
+        assertTrue(r.text().contains("⚠️"), "缺出处要加脚注，实际：" + r.text());
+        assertTrue(events.contains("grounding_warn"), "事件流要能看到，实际：" + events);
+    }
+
+    /** 有出处的数字不该被加脚注（误报一次，用户就不再信这个提示）。 */
+    @Test
+    void groundedAnswerStaysClean() throws Exception {
+        var cat = new AbilityCatalog(List.of(ability("market", new Tool() {
+            @Override public String name() { return "get_quote"; }
+            @Override public String description() { return "行情"; }
+            @Override public Sensitivity sensitivity() { return Sensitivity.READ; }
+            @Override public Map<String, Object> parametersSchema() {
+                return Map.of("type", "object", "properties", Map.of());
+            }
+            @Override public String invoke(Map<String, Object> args) {
+                return "600519 最新价 1444.99 元，涨 0.55%";
+            }
+        })));
+        var model = scripted(
+            com.jujin.agent.runtime.core.AgentTurn.calls(
+                com.jujin.agent.runtime.core.AgentTurn.call("c1", "get_quote", Map.of())),
+            com.jujin.agent.runtime.core.AgentTurn.finalText("最新价 1444.99 元，涨 0.55%。"));
+
+        var r = new TurnExecution(cat, model, ApprovalPolicy.permissive())
+            .body(AccountContext.local(), Market.CN, "茅台多少").run(ctx());
+
+        assertFalse(r.text().contains("⚠️"), "有出处却报了：" + r.text());
+    }
+
+    /** 没调工具（纯对话）不校验 —— 否则会把"复利算出来的 2.16"当成造假。 */
+    @Test
+    void chatWithoutToolsIsNotFlagged() throws Exception {
+        var calls = new AtomicInteger();
+        var cat = new AbilityCatalog(List.of(ability("m", tool("t", Sensitivity.READ, calls))));
+        var model = scripted(com.jujin.agent.runtime.core.AgentTurn.finalText(
+            "10 年 8% 年化大约 2.16 倍。"));
+
+        var r = new TurnExecution(cat, model, ApprovalPolicy.permissive())
+            .body(AccountContext.local(), Market.CN, "讲讲复利").run(ctx());
+
+        assertFalse(r.text().contains("⚠️"), r.text());
+    }
+
+    // ── 记忆沉淀 ────────────────────────────────────────────
+
+    /** 一轮结束后，hook 要收到**本轮完整 transcript**（含工具结果）。 */
+    @Test
+    void memoryHookReceivesTranscript() throws Exception {
+        var calls = new AtomicInteger();
+        var cat = new AbilityCatalog(List.of(
+            ability("m", tool("t", Sensitivity.READ, calls))));
+        var model = scripted(
+            com.jujin.agent.runtime.core.AgentTurn.calls(
+                com.jujin.agent.runtime.core.AgentTurn.call("c1", "t", Map.of())),
+            com.jujin.agent.runtime.core.AgentTurn.finalText("好"));
+
+        var latch = new java.util.concurrent.CountDownLatch(1);
+        var got = new java.util.concurrent.atomic.AtomicReference<List<AgentMessage>>();
+
+        new TurnExecution(cat, model, ApprovalPolicy.permissive(), true,
+            120_000, 16_384, 120_000,
+            com.jujin.agent.harness.prompt.ChatContextSource.EMPTY,
+            (accountId, sessionId, transcript) -> {
+                got.set(transcript);
+                latch.countDown();
+            })
+            .body(AccountContext.local(), Market.CN, "记住我只做中线").run(ctx());
+
+        assertTrue(latch.await(3, java.util.concurrent.TimeUnit.SECONDS), "沉淀口没被调用");
+        var transcript = got.get();
+        assertTrue(transcript.stream().anyMatch(m -> m.role() == AgentMessage.Role.USER
+            && m.text().contains("我只做中线")), "缺用户原话");
+        assertTrue(transcript.stream().anyMatch(m -> m.role() == AgentMessage.Role.TOOL),
+            "缺工具结果 —— 提炼「最后定了什么」需要看到它");
+    }
+
+    /**
+     * 沉淀口只能看到**本轮**。
+     *
+     * <p>transcript 是从会话历史接上去的；整段交给抽取器，会让每轮都把前几轮说过的
+     * 偏好重新抽一遍（措辞不同，store 的字面去重挡不住），记忆条数随轮数单调上涨。
+     */
+    @Test
+    void memoryHookSeesOnlyCurrentTurn() throws Exception {
+        var cat = new AbilityCatalog(List.of(
+            ability("m", tool("t", Sensitivity.READ, new AtomicInteger()))));
+        var model = scripted(com.jujin.agent.runtime.core.AgentTurn.finalText("好"));
+
+        var latch = new java.util.concurrent.CountDownLatch(1);
+        var got = new java.util.concurrent.atomic.AtomicReference<List<AgentMessage>>();
+        var withHistory = new TurnRunner.Context() {
+            @Override public String accountId() { return "local"; }
+            @Override public String sessionId() { return "s1"; }
+            @Override public boolean cancelled() { return false; }
+            @Override public void log(String message) { }
+            @Override public com.jujin.agent.runtime.tool.AbilityContext.EventSink events() {
+                return com.jujin.agent.runtime.tool.AbilityContext.EventSink.NOOP;
+            }
+            @Override public java.util.List<AgentMessage> history() {
+                return java.util.List.of(
+                    AgentMessage.user("上一轮：我只做中线"),
+                    AgentMessage.assistant("记下了"));
+            }
+        };
+
+        new TurnExecution(cat, model, ApprovalPolicy.permissive(), true,
+            120_000, 16_384, 120_000,
+            com.jujin.agent.harness.prompt.ChatContextSource.EMPTY,
+            (accountId, sessionId, transcript) -> {
+                got.set(transcript);
+                latch.countDown();
+            })
+            .body(AccountContext.local(), Market.CN, "这一轮换个话题").run(withHistory);
+
+        assertTrue(latch.await(3, java.util.concurrent.TimeUnit.SECONDS), "沉淀口没被调用");
+        var transcript = got.get();
+        assertTrue(transcript.stream().noneMatch(m -> m.text() != null
+                && m.text().contains("上一轮")), "历史混进了沉淀口：" + transcript);
+        assertEquals(AgentMessage.Role.USER, transcript.get(0).role());
+        assertEquals("这一轮换个话题", transcript.get(0).text());
+    }
 }

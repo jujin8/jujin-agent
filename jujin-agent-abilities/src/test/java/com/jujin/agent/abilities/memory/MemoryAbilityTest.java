@@ -1,0 +1,102 @@
+package com.jujin.agent.abilities.memory;
+
+import com.jujin.agent.runtime.core.Sensitivity;
+import com.jujin.agent.runtime.tool.AbilityContext;
+import com.jujin.agent.runtime.tool.Tool;
+import com.jujin.agent.storage.memory.AgentMemoryStore;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+import java.nio.file.Path;
+import java.util.Map;
+import java.util.function.Function;
+import java.util.stream.Collectors;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+/**
+ * 记忆工具的三条行为：**写得进、查得到、删得掉**，且声明诚实（写操作要审批）。
+ */
+class MemoryAbilityTest {
+
+    private static Map<String, Tool> tools(Path home) {
+        return new MemoryAbility(new AgentMemoryStore(home))
+            .toolsFor(AbilityContext.local("CN")).stream()
+            .collect(Collectors.toMap(Tool::name, Function.identity()));
+    }
+
+    @Test
+    void declaresThreeTools(@TempDir Path home) {
+        var t = tools(home);
+        assertEquals(java.util.Set.of("memory_search", "memory_write", "memory_forget"), t.keySet());
+        assertEquals(Sensitivity.READ, t.get("memory_search").sensitivity());
+        assertEquals(Sensitivity.WRITE, t.get("memory_write").sensitivity());
+        assertEquals(Sensitivity.WRITE, t.get("memory_forget").sensitivity());
+    }
+
+    @Test
+    void writeThenSearch(@TempDir Path home) throws Exception {
+        var t = tools(home);
+        String saved = t.get("memory_write").invoke(
+            Map.of("text", "用户偏好高股息，回避周期股", "kind", "preference"));
+        assertTrue(saved.contains("已记住"), saved);
+        assertTrue(saved.contains("m-"), saved);
+
+        String found = t.get("memory_search").invoke(Map.of("query", "高股息"));
+        assertTrue(found.contains("高股息"), found);
+        assertTrue(found.contains("偏好"), found);
+    }
+
+    /** 重复写入返回"没写入"，而不是报错 —— 用户重复交代不是故障。 */
+    @Test
+    void duplicateWriteIsAQuietNoop(@TempDir Path home) throws Exception {
+        var t = tools(home);
+        t.get("memory_write").invoke(Map.of("text", "用户不做短线"));
+        String second = t.get("memory_write").invoke(Map.of("text", "用户不做短线。"));
+        assertTrue(second.contains("没有写入"), second);
+    }
+
+    @Test
+    void searchWithoutMemoryExplainsHowToWrite(@TempDir Path home) throws Exception {
+        String r = tools(home).get("memory_search").invoke(Map.of("query", "止损"));
+        assertTrue(r.contains("还没有任何长期记忆"), r);
+        assertTrue(r.contains("memory_write"), "空的时候要告诉模型下一步怎么做");
+    }
+
+    @Test
+    void searchMissIsNotSilentFallback(@TempDir Path home) throws Exception {
+        var t = tools(home);
+        t.get("memory_write").invoke(Map.of("text", "用户单票上限 20%"));
+        String miss = t.get("memory_search").invoke(Map.of("query", "美股期权"));
+        assertTrue(miss.contains("没有匹配"), miss);
+    }
+
+    @Test
+    void forgetById(@TempDir Path home) throws Exception {
+        var t = tools(home);
+        String saved = t.get("memory_write").invoke(Map.of("text", "用户持有 600519"));
+        String id = saved.substring(saved.indexOf("m-"), saved.indexOf("m-") + 10);
+
+        assertTrue(t.get("memory_forget").invoke(Map.of("id", id)).contains("已删除"));
+        assertTrue(t.get("memory_forget").invoke(Map.of("id", id)).contains("没有找到"));
+    }
+
+    /** 空正文要挡住：写一条空记忆会让提示词里多一行噪音。 */
+    @Test
+    void blankWriteRejected(@TempDir Path home) throws Exception {
+        String r = tools(home).get("memory_write").invoke(Map.of("text", "   "));
+        assertTrue(r.contains("没有写入"), r);
+    }
+
+    /** 抽取器的门槛：短句且无长期信号 → 不花模型调用；长期信号 → 放行。 */
+    @Test
+    void extractorGatesOnCueWords() {
+        assertFalse(MemoryExtractor.hasCue("茅台现在多少钱"));
+        assertTrue(MemoryExtractor.hasCue("记住，我不碰 ST 股"));
+        assertTrue(MemoryExtractor.hasCue("我以后只做中线"));
+
+        assertFalse(MemoryExtractor.looksDurable("今天茅台涨了 2.3%"));
+        assertFalse(MemoryExtractor.looksDurable("这只票能买吗？"));
+        assertTrue(MemoryExtractor.looksDurable("用户只做中线，持仓 1–3 个月"));
+    }
+}

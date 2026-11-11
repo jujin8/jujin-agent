@@ -476,6 +476,17 @@ public final class StoragePaths {
     }
 
     /**
+     * 账户内的**长期记忆**目录：{@code accounts/<id>/agent-memory}。
+     *
+     * <p>与 {@code diagnosis/memory} 的区别：那份是**诊断引擎**对每只股票的历史判断，
+     * 按标的组织；这一份是**对话 agent** 对用户本人的记忆，按人组织。
+     * 两者混在一处会让"这只票上次怎么判的"和"这个人偏好什么"互相污染。
+     */
+    public static String accountAgentMemory(String accountId) {
+        return accountPath(accountId, "agent-memory");
+    }
+
+    /**
      * 自选列表的**遗留位置**：{@code store/watchlist/<market>.json}（无账户维度）。
      *
      * <p>现行位置是 {@code accounts/<id>/watchlist/<market>.json}（见

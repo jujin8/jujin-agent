@@ -57,7 +57,15 @@ public enum SessionEventType {
     CONTEXT_COMPRESSED("context_compressed", EventGroup.STEP, Phase.INFO),
 
     /** 跨轮摘要更新（{@code coversUpTo} 之前的消息由 {@code text} 代表）。 */
-    CONTEXT_DIGEST("context_digest", EventGroup.STEP, Phase.INFO);
+    CONTEXT_DIGEST("context_digest", EventGroup.STEP, Phase.INFO),
+
+    /**
+     * 数字接地校验发现"没有出处的数字"（回答末尾已附脚注，这条是给监控的）。
+     *
+     * <p><b>刻意不算进展信号</b>（见 {@link #isProgressSignal}）：它在 {@code finished}
+     * 之后才发 —— 那时这一轮已经收尾，拿它刷新看门狗只会掩盖真正的卡顿。
+     */
+    GROUNDING_WARN("grounding_warn", EventGroup.STEP, Phase.INFO);
 
     /**
      * 这条事件算不算**这一轮有进展**。

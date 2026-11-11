@@ -27,6 +27,10 @@
 │   └── local/               每个账户一个分区（accountId 过合法性校验，防 ../ 穿越）
 │       ├── account.db       账户库：决策账本、归因、排期、角色裁决…
 │       ├── sessions/<id>/   events.jsonl（会话事件流）+ meta.json
+│       ├── diagnosis/       memory/（每只票的判断史）+ history/ + index/
+│       ├── agent-memory/    memory.json —— **对话 agent 对用户本人的长期记忆**
+│       ├── profile.json     投资画像（风险/期限/风格/资金/单笔上限）
+│       ├── alerts.json      价格预警
 │       └── watchlist/cn.json
 ├── logs/                    agent.log、scheduler.log、backtest-<策略>-<runId>.log
 ├── outputs/                 backtest/（结果 + log.jsonl）、extract/（网页正文）、reports/

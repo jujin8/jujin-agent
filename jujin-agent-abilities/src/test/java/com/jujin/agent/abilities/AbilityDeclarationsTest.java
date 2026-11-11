@@ -52,6 +52,9 @@ class ToolDeclarationsTest {
         new DiagnosisAbility(fakePort()).registerInto(reg, AccountContext.local(), Market.CN);
         new PortfolioAbility(null, null, null, null, fakePort())
             .registerInto(reg, AccountContext.local(), Market.CN);
+        reg.registerAbility(new com.jujin.agent.abilities.memory.MemoryAbility(
+            new com.jujin.agent.storage.memory.AgentMemoryStore(homeDir)),
+            com.jujin.agent.runtime.tool.AbilityContext.local("CN"));
 
         return reg;
     }
@@ -91,6 +94,8 @@ class ToolDeclarationsTest {
     void sideEffectingListIsExactlyThese(@TempDir Path homeDir) {
         assertEquals(List.of(
                 "add_to_watchlist",
+                "memory_forget",
+                "memory_write",
                 "remove_from_watchlist",
                 "save_report",
                 "web_fetch",
@@ -101,8 +106,9 @@ class ToolDeclarationsTest {
     @Test
     void sensitivitySplitIsAsDeclared(@TempDir Path homeDir) {
         var reg = all(homeDir);
-        assertEquals(List.of("add_to_watchlist", "remove_from_watchlist", "save_report"),
-            reg.namesBySensitivity(Sensitivity.WRITE), "写本地持久状态的三个");
+        assertEquals(List.of("add_to_watchlist", "memory_forget", "memory_write",
+                "remove_from_watchlist", "save_report"),
+            reg.namesBySensitivity(Sensitivity.WRITE), "写本地持久状态的五个");
         assertEquals(List.of("web_fetch", "web_search"),
             reg.namesBySensitivity(Sensitivity.NETWORK), "外发请求的两个");
         assertTrue(reg.namesBySensitivity(Sensitivity.READ).size() >= 8, "其余都是只读");

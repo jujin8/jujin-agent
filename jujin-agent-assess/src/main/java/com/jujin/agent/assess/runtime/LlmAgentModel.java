@@ -64,6 +64,17 @@ public final class LlmAgentModel implements AgentModel {
         return new LlmAgentModel(client, systemPrompt, onDelta);
     }
 
+    /**
+     * 换本轮的 system prompt（日期 / 画像 / 记忆每轮都可能变）。
+     *
+     * <p>副本共享 client 与增量回调：一轮里只有提示不同，别的都不该重造。
+     * 提示留在**消息列表最前面**（见 {@link #next}）—— 那是缓存命中的前提。
+     */
+    @Override
+    public LlmAgentModel withSystemPrompt(String prompt) {
+        return new LlmAgentModel(client, prompt, onDelta);
+    }
+
     @Override
     public long contextWindowTokens() {
         return client.contextWindowTokens();

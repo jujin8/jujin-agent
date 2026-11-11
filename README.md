@@ -18,8 +18,8 @@ A 股 AI 量化 Agent 平台：行情数据采集 → 53 因子 × 5 策略评�
 | `jujin-agent-quant` | 回测域：选股 / 评分（五策略 momentum·value·garp·aigu·pullback）、回测引擎 |
 | `jujin-agent-judgment` | 判断的闭环：到期回填 → 履历统计 → 置信度校准 → 心法沉淀。只认存储端口与账本，不认识分析/工具面/界面 |
 | `jujin-agent-assess` | 诊断域：LLM 诊断引擎（40 节点 DAG、7 分析师、多轮辩论、提示词装配、记忆 / 反思） |
-| `jujin-agent-abilities` | Agent 能力 / 工具：选股、组合、回测、报告、账本回填 |
-| `jujin-agent-harness` | 一轮对话的执行骨架：`TurnRunner`、会话上下文、心跳 |
+| `jujin-agent-abilities` | Agent 能力 / 工具：选股、组合、回测、报告、账本回填、**长期记忆**（`memory_search`/`memory_write`/`memory_forget` + 回合末抽取） |
+| `jujin-agent-harness` | 一轮对话的执行骨架：`TurnRunner`、会话上下文、心跳；`prompt`（对话系统提示，静态正文 + 本轮上下文）、`guard`（数字接地校验）、`memory`（回合末沉淀口） |
 | `jujin-agent-app` | 应用壳：装配入口 + 统一 HTTP 层（`web/HttpModule`）+ 聊天 / 画像 / 调度 |
 | `jujin-agent-cli` | picocli CLI + TUI（纯 JDK HttpClient 访问后端） |
 

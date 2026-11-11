@@ -101,6 +101,12 @@ class ContainerWiringTest {
             assertNotNull(app.get(com.jujin.agent.harness.loop.TurnFactory.class));
             assertNotNull(app.get(com.jujin.agent.runtime.context.DigestSupport.class));
             assertNotNull(app.get(com.jujin.agent.harness.loop.TurnQueue.class));
+            // 对话执行体：它的构造 lambda 要解析账户/画像/记忆/时钟 —— 少一个绑定这里就炸，
+            // 而线上表现是"每一轮都拿不到画像与记忆"（不报错，只是静默降级）
+            assertNotNull(app.get(com.jujin.agent.harness.loop.TurnExecution.class));
+            // 长期记忆的两半：存储（storage）与抽取器（abilities 调模型）
+            assertNotNull(app.get(com.jujin.agent.storage.memory.AgentMemoryStore.class));
+            assertNotNull(app.get(com.jujin.agent.abilities.memory.MemoryExtractor.class));
 
             // 2) 真的在服务：列表接口能答（这也是 2026-11-10 出过事的那条路由）
             var resp = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(3)).build()

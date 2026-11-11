@@ -29,19 +29,39 @@ final class AgentWiring {
             .to(com.jujin.agent.assess.runtime.LlmDigestWriter.class);
         b.bind(com.jujin.agent.harness.loop.TurnExecution.class).to(c -> {
             var llm = c.get(com.jujin.agent.assess.llm.LlmClient.class);
-            // 系统提示与上下文预算共用一处定义：改提示长度会改变可用预算
+            // 系统提示与上下文预算共用一处定义：改提示长度会改变可用预算。
+            // 注意这里给的是**静态正文**：每轮的日期/画像/记忆由 ChatContextSource 追加
+            // （TurnExecution 是单例，构造期拿到的日期跑过午夜就是错的）。
             String sysPrompt = com.jujin.agent.harness.loop.TurnExecution.SYSTEM_PROMPT;
             var cfg = c.get(com.jujin.freeway.ioc.symbol.SymbolSource.class);
             int budget = Integer.parseInt(cfg.resolve("agent.context.max-chars", "120000").trim());
             int reserve = Integer.parseInt(cfg.resolve("agent.context.output-reserve", "16384").trim());
             long toolTimeout = Long.parseLong(cfg.resolve("agent.tool.timeout-ms", "120000").trim());
+            // 两个独立的开关（都不是"总闸"）：
+            //   inject  —— 每轮把最近记忆注入提示（几乎零成本）；
+            //   extract —— 回合末自动抽取（花一次快档模型调用）。
+            // 关任何一个都不影响 memory_search / memory_write 工具 —— 那由模型显式使用。
+            boolean memoryInject = Boolean.parseBoolean(
+                cfg.resolve("agent.memory.inject", "true").trim());
+            boolean memoryExtract = Boolean.parseBoolean(
+                cfg.resolve("agent.memory.extract", "true").trim());
             var model = llm == null ? null
                 : new com.jujin.agent.assess.runtime.LlmAgentModel(llm, sysPrompt);
+
+            var background = new com.jujin.agent.analysis.ChatBackground(
+                c.get(com.jujin.agent.account.AccountStore.class),
+                c.get(com.jujin.agent.abilities.support.profile.UserProfileStore.class),
+                c.get(com.jujin.agent.storage.memory.AgentMemoryStore.class),
+                c.get(java.time.Clock.class),
+                c.get(com.jujin.agent.abilities.memory.MemoryExtractor.class),
+                memoryInject, memoryExtract);
+
             return new com.jujin.agent.harness.loop.TurnExecution(
                 c.get(com.jujin.agent.harness.ability.AbilityCatalog.class), model,
                 // 本地单用户默认全放行；接定时任务/脚本时改 readOnly() 或 confirmWrites()
                 com.jujin.agent.effects.ApprovalPolicy.permissive(),
-                true, budget, reserve, toolTimeout);
+                true, budget, reserve, toolTimeout,
+                background, background.memoryHook());
         });
     }
 }

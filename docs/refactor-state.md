@@ -3887,3 +3887,42 @@ market:data / memory:diagnosis / news:finance + announcements 别名。
 实测（本机供应商）：`system_fingerprint` 不返回，快照记为 `m:mimo-v2.6-flash`，缓存键保持
 `model@provider` 不变 —— 功能是"备而不用"，等换到会回指纹的供应商时自动生效。
 `AnalystModelKeyTest` 钉住"有指纹时键必须跟着变"。
+
+### 聊天侧三缺口：提示词 / 长期记忆 / 数字接地（2026-11-11）
+
+诊断链路早就有提示词工程、质量门、记忆与反思；聊天链路三样都没有。本轮补的就是这三块，
+判据是**"缺了它，agent 只能算一次性问答工具"**。
+
+| 缺什么 | 判据（改之前） | 落点 | 关键约束 |
+|---|---|---|---|
+| 对话系统提示 | 只有一句"你是 A 股投资分析助手"，模型不知道今天几号、用户是谁 | `harness/prompt/ChatPrompt` | **静态正文必须逐字稳定**（exact-prefix 缓存）；动态内容一律追加在末尾 |
+| 跨会话记忆 | 换 sessionId 即白纸，34 个工具里没有任何记忆读写 | `storage.memory.AgentMemoryStore` + `abilities.memory.MemoryAbility` + `MemoryExtractor` | 账户分区；写操作 `WRITE`；抽取要过"信号词门槛 + 字面兜底"两道闸 |
+| 数字接地 | 工具挂了也能写出"市盈率 32.5 倍"，且与正确回答长得一模一样 | `harness/guard/NumberGrounding` | 只在本轮**真调过工具**时跑；单百分比不打扰；不重试不改写 |
+
+**两个新端口，都是"内核定义形状、装配层给实现"**：
+
+- `ChatContextSource`（harness → app 的 `ChatBackground`）—— harness 不认识画像/记忆的具体 store，
+  与 `AgentModel.withDelta` 是同一条理由（外壳层不许认识领域实现）。
+- `TurnMemoryHook`（harness → app）—— 抽取必然要调模型，而 harness 不依赖 assess。
+
+**逐轮提示带来的两处连带修改**（都是必须的）：
+1. `AgentModel.withSystemPrompt`：TurnExecution 是容器单例，构造期拿到的日期跑过午夜就是错的；
+2. 预算按本轮提示长度重算 —— 提示变长会挤掉对话空间，而窗口仍是硬上限。
+   顺带修掉 `withApprovals` 传 `contextPolicy.maxChars()`（已裁剪值）导致**二次裁剪**的旧写法。
+
+**验收**：`mvn verify` 1535 条测试 / 0 失败；五道守卫全绿。真实模型冒烟
+（`-Dlive.smoke=true`，默认不跑）实测：提示带上了当天日期与已有记忆，模型按工具纪律
+主动说明"本轮没有写记忆的接口"，回合末抽取沉淀 2 条正确记忆。
+
+**落地实测补的缺陷（记忆重复沉淀）**：真对话里同一句"只做中线"被反复记住 ——
+`TurnExecution` 交给抽取口的是**带历史**的整段 transcript，于是每轮重抽前几轮的偏好；
+且模型已用 `memory_write` 写过之后，回合末兜底还会「换个说法」再写一条
+（`1–3 个月` vs `1 到 3 个月`，字面去重挡不住）。修法：只把**本轮**交给沉淀口
+（`currentTurnMessages`），抽取 payload 带上**已有记忆**（`digest`，60 条 / 4000 字），
+让语义去重由模型做。实测第二轮"再确认一下我的仓位纪律"抽了但新写入 0 条。
+测试 1535 → 1541（harness 2 + abilities 4）。
+
+**同日实测又修掉一处误报**：数字接地把 "截至 2026-11-11" 里的日期判成"没有出处"，
+给完全正确的行情回答挂了脚注。日期是**口径**（提示词要求写、来自系统提示的今天），
+不是工具能给出的数据点 —— `NumberGrounding.isDate` 排除 ISO 日期。
+校验的误报比漏报更快毁掉信任：用户一旦习惯性忽略脚注，真的编造数字也会被一起忽略。

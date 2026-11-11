@@ -76,6 +76,9 @@ public final class MemoryCatalog {
         new MemoryDomain("alerts", MemoryScope.ACCOUNT,
             "accounts/{id}/alerts.json", "account",
             "触发后自动移除", null),
+        new MemoryDomain("agent-memory", MemoryScope.ACCOUNT,
+            "accounts/{id}/agent-memory", "storage",
+            "条数上限 " + AgentMemoryStore.MAX_ENTRIES + "，超限按更新时间淘汰最旧；用户可显式删除", null),
 
         // ── PUBLIC：与谁在用无关 ─────────────────────────────────
         new MemoryDomain("market.quote-db", MemoryScope.PUBLIC, StoragePaths.DB_QUOTE, "storage",

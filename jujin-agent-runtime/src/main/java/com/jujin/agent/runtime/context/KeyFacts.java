@@ -47,7 +47,29 @@ public final class KeyFacts {
      * @return 形如 {@code "600519、1444.99、30%"}；没有要点时返回空串
      */
     public static String extract(String text, int maxItems) {
-        if (text == null || text.isEmpty()) return "";
+        var seen = tokens(text, maxItems);
+        if (seen.isEmpty()) return "";
+        var sb = new StringBuilder();
+        for (String s : seen) {
+            if (sb.length() + s.length() + 1 > MAX_TOTAL_CHARS) break;
+            if (sb.length() > 0) sb.append('、');
+            sb.append(s);
+        }
+        return sb.toString();
+    }
+
+    /**
+     * 抽出文本里的"事实形状"清单（去重、按 {@link #PATTERNS} 的优先级排序）。
+     *
+     * <p>与 {@link #extract} 的区别：那个是**给人读的一行摘要**（有总长度上限），
+     * 这个是**给程序比对的集合**（逐个返回，便于做"答案里的数字在不在证据里"）。
+     * 两者共用同一组正则 —— 判据只有一份，否则"压缩时算事实"和"校验时算事实"
+     * 迟早会对不上。
+     *
+     * @param maxItems 最多几项（&le;0 用 {@link #MAX_ITEMS}；比对场景可以给大一些）
+     */
+    public static List<String> tokens(String text, int maxItems) {
+        if (text == null || text.isEmpty()) return List.of();
         int cap = maxItems > 0 ? maxItems : MAX_ITEMS;
         var seen = new LinkedHashSet<String>();
         for (var p : PATTERNS) {
@@ -58,14 +80,7 @@ public final class KeyFacts {
             }
             if (seen.size() >= cap) break;
         }
-        if (seen.isEmpty()) return "";
-        var sb = new StringBuilder();
-        for (String s : seen) {
-            if (sb.length() + s.length() + 1 > MAX_TOTAL_CHARS) break;
-            if (sb.length() > 0) sb.append('、');
-            sb.append(s);
-        }
-        return sb.toString();
+        return List.copyOf(seen);
     }
 
     /** 文本里是否含有任何"不能丢"的东西（用于决定要不要保留一行）。 */

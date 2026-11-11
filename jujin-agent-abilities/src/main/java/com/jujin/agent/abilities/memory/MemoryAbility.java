@@ -1,0 +1,169 @@
+package com.jujin.agent.abilities.memory;
+
+import com.jujin.agent.runtime.core.Sensitivity;
+import com.jujin.agent.runtime.tool.Ability;
+import com.jujin.agent.runtime.tool.AbilityContext;
+import com.jujin.agent.runtime.tool.Tool;
+import com.jujin.agent.storage.memory.AgentMemoryStore;
+import com.jujin.freeway.ioc.annotation.Inject;
+
+import java.util.List;
+import java.util.Map;
+
+/**
+ * 长期记忆 —— **"你是谁、你在意什么、我们下过什么结论"**。
+ *
+ * <h2>为什么这是一个能力，而不是塞进画像</h2>
+ * 画像（{@code ProfileAbility}）是**结构化字段**：风险承受、期限、风格、资金。
+ * 那是问卷式的、有限的、要用户回答的。记忆是**开放文本**：用户随口说的
+ * "我不碰 ST""上次说好 20 日线破了就走"—— 塞不进枚举，但下次必须想起来。
+ * 两者主体相同、形状不同，混在一起会让画像变成一锅 JSON。
+ *
+ * <h2>写操作要审批</h2>
+ * {@code memory_write} / {@code memory_forget} 声明为 {@link Sensitivity#WRITE}：
+ * 记忆会被注入**之后每一轮**的提示词，写错一条比答错一句影响更长
+ * （"用户偏好满仓"这条错记忆会污染所有后续建议）。
+ * 默认策略是全放行（本地单用户），但接无人值守/多人时必须收紧 —— 声明正确，策略才有得选。
+ *
+ * <h2>为什么允许模型自己写</h2>
+ * 只在"用户明确要求记住"和"用户陈述了稳定偏好"时写，这条判据写在工具说明里。
+ * 不给自动写入（回合末抽取另有 {@code MemoryExtractor}，且它受独立开关控制）：
+ * 让模型在对话中途随手记东西，很快会变成一坨自我总结。
+ */
+public final class MemoryAbility implements Ability {
+
+    private final AgentMemoryStore store;
+
+    @Inject
+    public MemoryAbility(AgentMemoryStore store) {
+        this.store = store;
+    }
+
+    @Override public String id() { return "memory"; }
+    @Override public String name() { return "长期记忆"; }
+    @Override public String description() {
+        return "跨会话记住用户本人：投资偏好、长期约束、既有决策。";
+    }
+    @Override public String whenToUse() {
+        return "用户说「记住 / 以后都 / 我一向 / 别再」时，或需要回忆他之前说过什么时";
+    }
+
+    @Override
+    public List<Tool> toolsFor(AbilityContext ctx) {
+        return List.of(search(ctx), write(ctx), forget(ctx));
+    }
+
+    private Tool search(AbilityContext actx) {
+        return new Tool() {
+            @Override public String name() { return "memory_search"; }
+            @Override public String description() {
+                return "在**跨会话长期记忆**里检索：用户说过的偏好、约束、既有决策。\n"
+                    + "\n**用途**：用户问「我之前说过什么 / 你还记得吗」，或做建议前需要知道他的约束"
+                    + "（比如他说过不碰 ST、只做中线）。\n"
+                    + "**与 doc_search 的区别**：doc_search 搜文档，这个搜**关于用户自己的记忆**。";
+            }
+            @Override public String whenToUse() {
+                return "需要回忆用户偏好/约束/既有决定时；给建议前确认「他有没有说过不要这个」";
+            }
+            @Override public Sensitivity sensitivity() { return Sensitivity.READ; }
+            @Override public Map<String, Object> parametersSchema() {
+                return Map.of("type", "object", "properties", Map.of(
+                    "query", Map.of("type", "string",
+                        "description", "关键词，如「高股息」「止损」「ST」；留空返回最近的记忆"),
+                    "limit", Map.of("type", "integer",
+                        "description", "最多返回几条，默认 8")));
+            }
+            @Override public String invoke(Map<String, Object> args) {
+                String query = args.get("query") == null ? "" : String.valueOf(args.get("query"));
+                int limit = intArg(args.get("limit"), 8);
+                var hits = store.search(actx.accountId(), query, limit);
+                if (hits.isEmpty()) {
+                    return store.isEmpty(actx.accountId())
+                        ? "还没有任何长期记忆。用户明确说「记住」时用 memory_write 写入。"
+                        : "没有匹配「" + query + "」的记忆。可以换个关键词，或先问用户。";
+                }
+                var sb = new StringBuilder("匹配 ").append(hits.size()).append(" 条记忆：\n");
+                for (var e : hits) {
+                    sb.append("- [").append(AgentMemoryStore.kindLabel(e.kind())).append("] ")
+                        .append(e.text())
+                        .append("（id ").append(e.id())
+                        .append("，更新于 ").append(e.updatedAt()).append("）\n");
+                }
+                sb.append("\n共 ").append(store.count(actx.accountId())).append(" 条长期记忆。");
+                return sb.toString();
+            }
+        };
+    }
+
+    private Tool write(AbilityContext actx) {
+        return new Tool() {
+            @Override public String name() { return "memory_write"; }
+            @Override public String description() {
+                return "写入一条**跨会话长期记忆**（会写本地文件，且注入之后每一轮对话）。\n"
+                    + "\n**什么时候写**：用户明确说「记住」；或用户陈述了**稳定的**投资偏好与约束"
+                    + "（投资期限、风险偏好、禁买清单、止损纪律、常用策略）。\n"
+                    + "**什么时候不写**：一次性的行情数字、临时情绪、对某只票的短期看法 —— 那些会过期。\n"
+                    + "**一条只写一件事**，写成陈述句（「用户不做短线，持仓周期 1–3 个月」），不要写对话摘要。";
+            }
+            @Override public String whenToUse() {
+                return "用户说「记住 / 以后都这样」时，或陈述了长期偏好与硬约束时";
+            }
+            @Override public Sensitivity sensitivity() { return Sensitivity.WRITE; }
+            @Override public Map<String, Object> parametersSchema() {
+                return Map.of("type", "object",
+                    "properties", Map.of(
+                        "text", Map.of("type", "string",
+                            "description", "一句话，陈述句，不超过 120 字"),
+                        "kind", Map.of("type", "string",
+                            "description", "种类：preference（偏好）/ fact（事实）/ decision（决策）/ note（记录）")),
+                    "required", List.of("text"));
+            }
+            @Override public String invoke(Map<String, Object> args) {
+                String text = args.get("text") == null ? "" : String.valueOf(args.get("text"));
+                String kind = args.get("kind") == null ? AgentMemoryStore.KIND_NOTE
+                    : String.valueOf(args.get("kind"));
+                var saved = store.remember(actx.accountId(), kind, text, "tool");
+                if (saved == null) {
+                    return "没有写入：正文为空，或这条记忆已经存在（完全相同的内容只存一次）。";
+                }
+                return "已记住（id " + saved.id() + "，共 " + store.count(actx.accountId()) + " 条）："
+                    + saved.text();
+            }
+        };
+    }
+
+    private Tool forget(AbilityContext actx) {
+        return new Tool() {
+            @Override public String name() { return "memory_forget"; }
+            @Override public String description() {
+                return "删除一条长期记忆（用户说「忘掉那个 / 那条不对」时用）。\n"
+                    + "id 必须来自 memory_search 的结果，不要自己编。";
+            }
+            @Override public String whenToUse() { return "用户要求删除或更正某条记忆时"; }
+            @Override public Sensitivity sensitivity() { return Sensitivity.WRITE; }
+            @Override public Map<String, Object> parametersSchema() {
+                return Map.of("type", "object",
+                    "properties", Map.of("id", Map.of("type", "string",
+                        "description", "记忆 id，形如 m-1a2b3c4d")),
+                    "required", List.of("id"));
+            }
+            @Override public String invoke(Map<String, Object> args) {
+                String id = args.get("id") == null ? "" : String.valueOf(args.get("id")).strip();
+                if (store.forget(actx.accountId(), id)) {
+                    return "已删除记忆 " + id + "，还剩 " + store.count(actx.accountId()) + " 条。";
+                }
+                return "没有找到 id 为 " + id + " 的记忆。先用 memory_search 确认 id。";
+            }
+        };
+    }
+
+    private static int intArg(Object v, int fallback) {
+        if (v instanceof Number n) return n.intValue();
+        if (v == null) return fallback;
+        try {
+            return Integer.parseInt(String.valueOf(v).strip());
+        } catch (NumberFormatException e) {
+            return fallback;
+        }
+    }
+}

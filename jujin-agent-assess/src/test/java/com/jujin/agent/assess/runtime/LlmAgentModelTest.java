@@ -173,6 +173,56 @@ class LlmAgentModelTest {
         assertTrue(turn.toolCalls().get(0).args().isEmpty());
     }
 
+    /**
+     * **换提示不换客户端**：每轮的日期/画像/记忆要真的进到请求里，且仍在最前。
+     *
+     * <p>这是 `AgentModel.withSystemPrompt` 的落地验证 —— 没有它，日期与画像
+     * 只存在于 TurnExecution 的局部变量里，线上永远看不到。
+     */
+    @Test
+    void withSystemPrompt_replacesPromptAndKeepsItFirst() throws Exception {
+        var client = new FakeClient().reply("{\"content\":\"hi\"}");
+        var base = new LlmAgentModel(client, "旧提示");
+
+        var perTurn = base.withSystemPrompt("新提示：今天是 2026-11-11");
+        perTurn.next(List.of(AgentMessage.user("你好")), List.of());
+
+        var msgs = client.seenMessages.get(0);
+        assertEquals("system", msgs.get(0).get("role"));
+        assertEquals("新提示：今天是 2026-11-11", msgs.get(0).get("content"));
+
+        // 原实例不受影响（TurnExecution 是单例，派生不能改自己）
+        base.next(List.of(AgentMessage.user("你好")), List.of());
+        assertEquals("旧提示", client.seenMessages.get(1).get(0).get("content"));
+    }
+
+    /** 派生要保住流式回调 —— 否则换提示的代价是"这一轮不再流式"。 */
+    @Test
+    void withSystemPrompt_keepsDeltaCallback() throws Exception {
+        var streamCalls = new java.util.concurrent.atomic.AtomicInteger();
+        LlmClient client = new LlmClient() {
+            @Override public JsonObject chatStructured(String s, String u) {
+                return JsonUtils.parseObject("{}");
+            }
+            @Override public JsonObject chatTurn(List<Map<String, Object>> m, List<Tool> t) {
+                throw new AssertionError("派生实例丢了增量回调 —— 走了非流式");
+            }
+            @Override public AgentTurn chatTurnStream(List<Map<String, Object>> m, List<Tool> t,
+                    java.util.function.Consumer<String> onDelta) {
+                streamCalls.incrementAndGet();
+                onDelta.accept("hi");
+                return AgentTurn.finalText("hi");
+            }
+        };
+
+        var deltas = new ArrayList<String>();
+        var derived = new LlmAgentModel(client, "s", deltas::add).withSystemPrompt("新提示");
+        derived.next(List.of(AgentMessage.user("x")), List.of());
+
+        assertEquals(1, streamCalls.get());
+        assertEquals(List.of("hi"), deltas, "增量回调没传到客户端");
+    }
+
     @Test
     void clientException_propagates() {
         LlmClient client = new LlmClient() {
