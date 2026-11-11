@@ -34,6 +34,28 @@ final class CapabilityWiring {
             .to(com.jujin.agent.content.search.SiteRegistry.class);
         b.bind(com.jujin.agent.content.fetch.WebFetcher.class)
             .to(com.jujin.agent.content.fetch.WebFetcher.class);
+        // 抓取的第二条通道：WEBFETCH_PROVIDER=local|deepseek（默认 local）。
+        // 与搜索同一套 DeepSeek 凭据；没 key 时通道自己回退到本地并 WARN。
+        b.bind(com.jujin.agent.content.fetch.DeepSeekFetchProvider.class)
+            .to(com.jujin.agent.content.fetch.DeepSeekFetchProvider.class);
+        b.bind(com.jujin.agent.content.fetch.FetchChannel.class)
+            .to(com.jujin.agent.content.fetch.FetchChannel.class);
+        // ── 证据源（docs/information-acquisition-design.md）──
+        // 来源只有两类（web/local），RAG 是取用方式；网关统一做前视防护与"未配置"判定。
+        b.bind(com.jujin.agent.content.evidence.WebSearchSource.class)
+            .to(com.jujin.agent.content.evidence.WebSearchSource.class);
+        b.bind(com.jujin.agent.content.evidence.WebFetchSource.class)
+            .to(com.jujin.agent.content.evidence.WebFetchSource.class);
+        b.bind(com.jujin.agent.content.evidence.LocalCorpusSource.class)
+            .to(com.jujin.agent.content.evidence.LocalCorpusSource.class);
+        b.contribute(com.jujin.agent.storage.evidence.EvidenceSource.class)
+            .add(com.jujin.agent.content.evidence.WebSearchSource.class);
+        b.contribute(com.jujin.agent.storage.evidence.EvidenceSource.class)
+            .add(com.jujin.agent.content.evidence.WebFetchSource.class);
+        b.contribute(com.jujin.agent.storage.evidence.EvidenceSource.class)
+            .add(com.jujin.agent.content.evidence.LocalCorpusSource.class);
+        b.bind(com.jujin.agent.storage.evidence.EvidenceGateway.class)
+            .to(com.jujin.agent.storage.evidence.EvidenceGateway.class);
         b.bind(com.jujin.agent.content.docs.DocumentStore.class)
             .to(com.jujin.agent.content.docs.DocumentStore.class);
         b.bind(com.jujin.agent.content.docs.DocSearchStore.class)

@@ -3684,3 +3684,20 @@ DAG 的辩论/观察员会生产 DAG 之外的新论点，而 agent 只能问已
 
 落地分 P0–P3（契约与适配器 → DeepSeek provider → 证据编号 → RAG），每步可独立上线。
 本仓库没有 DeepSeek key（LLM 指向别家），P1 的真调用验证要等有 key 时再做，先以桩测钉住三种失败。
+
+### DeepSeek 搜索/抓取 + 证据契约（2026-11-11）
+
+按 `docs/information-acquisition-design.md` 落地前两步：
+
+- **P1 DeepSeek**：`DeepSeekSearchProvider`（`POST /v1/tools/search`，summary 优先于 snippet、
+  date 解析成日期、rerank_score 作分数）+ `DeepSeekFetchProvider`（`POST /v1/tools/fetch`，
+  自己过一遍 SsrfGuard）+ `FetchChannel`（`WEBFETCH_PROVIDER=local|deepseek`，配了 deepseek
+  但没 key 时回退本地并 WARN）。配置不新增：`WEBSEARCH_PROVIDER=deepseek`，key 回退 `DEEPSEEK_API_KEY`；
+- **P0 契约**：`storage.evidence`（Evidence/Query/Scope/Result/Source/Status + Gateway），
+  `content.evidence` 三个适配器（web 搜索 / 抓页 / 本地语料）。网关统一做 asOf 前视过滤与
+  "未配置"判定；RAG 落在 `LocalCorpusSource`（今天关键字，换向量不动契约）。
+
+守卫抓到一个真问题：`content` 用了 `runtime.core.Sensitivity/CostTier` 却没在 pom 声明
+（靠传递依赖编译）—— `check-deps.sh` 当场红，已补 compile scope。
+
+1449 个测试全绿，五道守卫全绿。余项：market/memory 适配器、工具改经网关、P2/P3。

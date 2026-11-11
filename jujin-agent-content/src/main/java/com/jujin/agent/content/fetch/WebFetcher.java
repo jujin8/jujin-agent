@@ -31,7 +31,11 @@ import java.util.Locale;
  * <p><b>四道硬闸</b>：{@link SsrfGuard} 准入 · 30s 超时（上限 120s）· 5MB 响应体 ·
  * 输出文本截断（显式标记 {@code truncated}，绝不静默）。
  */
-public final class WebFetcher {
+public final class WebFetcher implements UrlFetcher {
+
+    @Override public String id() { return "local"; }
+
+    @Override public boolean ready() { return true; }
 
     /** 默认超时。 */
     public static final Duration DEFAULT_TIMEOUT = Duration.ofSeconds(30);

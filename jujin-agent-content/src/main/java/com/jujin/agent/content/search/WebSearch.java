@@ -30,9 +30,17 @@ public final class WebSearch {
 
     @Inject
     public WebSearch(@Symbol("${WEBSEARCH_PROVIDER:none}") String providerName,
-                     @Symbol("${WEBSEARCH_API_KEY:}") String apiKey) {
-        this.provider = pick(providerName, apiKey);
+                     @Symbol("${WEBSEARCH_API_KEY:}") String apiKey,
+                     // DeepSeek 搜索与聊天同一个 key：已有部署不必再申请一次
+                     @Symbol("${DEEPSEEK_API_KEY:}") String deepseekKey,
+                     @Symbol("${DEEPSEEK_BASE_URL:https://api.deepseek.com}") String deepseekBase) {
+        this.provider = pick(providerName, apiKey, deepseekKey, deepseekBase);
         LOG.info("[websearch] provider={} ready={}", provider.id(), provider.ready());
+    }
+
+    /** 兼容三参构造（老调用点/测试）：DeepSeek 相关走默认。 */
+    public WebSearch(String providerName, String apiKey) {
+        this(providerName, apiKey, "", "https://api.deepseek.com");
     }
 
     /** 供测试直接指定 provider。 */
@@ -41,13 +49,21 @@ public final class WebSearch {
     }
 
     static SearchProvider pick(String providerName, String apiKey) {
+        return pick(providerName, apiKey, "", "https://api.deepseek.com");
+    }
+
+    static SearchProvider pick(String providerName, String apiKey, String deepseekKey,
+                               String deepseekBase) {
         String name = providerName == null ? "" : providerName.trim().toLowerCase(Locale.ROOT);
         if (name.isEmpty() || name.equals("none")) return new NullSearchProvider();
         return switch (name) {
             case "tavily" -> new TavilySearchProvider(apiKey);
             case "brave" -> new BraveSearchProvider(apiKey);
+            // DeepSeek 与聊天共用凭据：WEBSEARCH_API_KEY 没单配时回退到 DEEPSEEK_API_KEY
+            case "deepseek" -> new DeepSeekSearchProvider(
+                apiKey == null || apiKey.isBlank() ? deepseekKey : apiKey, deepseekBase);
             default -> new NullSearchProvider("未知的 WEBSEARCH_PROVIDER=" + providerName
-                + "（可用：tavily / brave / none）。当前未接外部搜索，可改用 search_news 或 web_fetch。");
+                + "（可用：deepseek / tavily / brave / none）。当前未接外部搜索，可改用 search_news 或 web_fetch。");
         };
     }
 

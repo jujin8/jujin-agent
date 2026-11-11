@@ -42,7 +42,7 @@ public interface EvidenceSource {
     SourceKind kind();            // WEB | LOCAL
     RetrievalMode mode();         // STRUCTURED | KEYWORD | FETCH | VECTOR
     Sensitivity sensitivity();    // READ | NETWORK（交给现有 ToolGate）
-    CostTier cost();              // FREE | NETWORK | HEAVY
+    CostTier cost();              // FREE | CHEAP | HEAVY（LLM 成本档，不是现金成本）
     Readiness readiness();        // READY / NOT_CONFIGURED(note) —— 绝不静默
     EvidenceResult retrieve(EvidenceQuery q, EvidenceScope scope);
 }
@@ -159,3 +159,21 @@ Corpus（语料）                        Retriever（检索算法）           
 - 不在 P3 之前引入向量库依赖 —— 收益没量化前，多一个索引就多一份漂移。
 - 不把"搜索"做成工具层的特例：工具只是 source 的一个视图，`web_search` / `web_fetch` 保持
   现在的名字与入参（模型看到的契约不变）。
+
+
+---
+
+## 9. 落地状态（2026-11-11 当晚）
+
+| 步 | 状态 | 内容 |
+|---|---|---|
+| P1（DeepSeek） | ✅ 完成 | `DeepSeekSearchProvider`（`/v1/tools/search`）+ `DeepSeekFetchProvider`（`/v1/tools/fetch`）+ `FetchChannel`（`WEBFETCH_PROVIDER=local\|deepseek`）。配置：`WEBSEARCH_PROVIDER=deepseek`，key 缺省回退 `DEEPSEEK_API_KEY`。桩测覆盖 正常/空结果/401/429/5xx/解析，fetch 另测 SSRF 与 4xx |
+| P0（契约） | ✅ 完成 | `storage.evidence`：`Evidence / EvidenceQuery / EvidenceScope / EvidenceResult / EvidenceSource / EvidenceStatus / SourceKind / RetrievalMode / EvidenceGateway`；`content.evidence` 三个适配器：`WebSearchSource`、`WebFetchSource`、`LocalCorpusSource`（RAG 的落点） |
+| P0 余下 | ⬜ 待做 | `MarketSource`（结构化：`DataSpec`+`TopicDataResolver`）、`MemorySource`（`DiagnosisMemories`/`ReportStore`）、`NewsSource`（`NewsClient`/`SearchRouter`） |
+| P1 余下 | ⬜ 待做 | `web_search` / `web_fetch` 工具改为经 `EvidenceGateway`（行为不变，换实现路径） |
+| P2 / P3 | ⬜ 待做 | 证据编号进 prompt；`LocalCorpusSource` 接报告/记忆语料 + 向量检索 |
+
+**已立的约束（有测试）**：网关统一做 asOf 前视过滤（`EvidenceGatewayTest`：未来证据被丢弃、
+全被丢弃降级 EMPTY 并说明）；未就绪的 source 回 `NOT_CONFIGURED` 而不是空结果；source 抛异常
+折成 `BAD_RESPONSE` 不炸调用方。适配器测试钉住"web 命中带 uri/日期""未配置与限流分类不同"
+"本地语料 uri 能找回原文"。

@@ -18,6 +18,9 @@
         <!-- 三个根与私有分区（文档/收件箱/报告都落在私有根下） -->
         <dependency><groupId>com.jujin8.freeway</groupId><artifactId>jujin-agent-storage</artifactId>
             <version>${project.version}</version></dependency>
+        <!-- 证据源的 sensitivity / cost 用内核的两枚举（EvidenceSource 契约的一部分） -->
+        <dependency><groupId>com.jujin8.freeway</groupId><artifactId>jujin-agent-runtime</artifactId>
+            <version>${project.version}</version></dependency>
 
         <!-- Freeway framework -->
         <dependency><groupId>com.jujin8.freeway</groupId><artifactId>freeway-ioc</artifactId></dependency>

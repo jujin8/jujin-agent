@@ -28,14 +28,15 @@ import java.util.Optional;
  */
 public final class WebAbility implements com.jujin.agent.runtime.tool.Ability {
 
-    private final WebFetcher fetcher;
+    private final com.jujin.agent.content.fetch.FetchChannel fetcher;
     private final DocumentStore docs;
     private final DocSearchStore search;
     private final WebSearch webSearch;
     private final SiteRegistry sites;
 
     @Inject
-    public WebAbility(WebFetcher fetcher, DocumentStore docs, DocSearchStore search,
+    public WebAbility(com.jujin.agent.content.fetch.FetchChannel fetcher,
+                      DocumentStore docs, DocSearchStore search,
                       WebSearch webSearch, SiteRegistry sites) {
         this.fetcher = fetcher;
         this.docs = docs;
@@ -46,6 +47,13 @@ public final class WebAbility implements com.jujin.agent.runtime.tool.Ability {
 
     /** 把三个工具注册进给定注册表。 */
     // ── Ability（能力层）────────────────────────────────────
+    /** 测试/离线场景：只走本地抓取（不依赖装配层的通道选择）。 */
+    public WebAbility(WebFetcher localFetcher, DocumentStore docs, DocSearchStore search,
+                      WebSearch webSearch, SiteRegistry sites) {
+        this(com.jujin.agent.content.fetch.FetchChannel.localOnly(localFetcher), docs, search,
+            webSearch, sites);
+    }
+
     @Override public String id() { return "web"; }
     @Override public String name() { return "网络与检索"; }
     @Override public String description() { return "抓取网页、搜索外部信息、检索本地语料"; }

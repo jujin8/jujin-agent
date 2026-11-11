@@ -64,16 +64,59 @@ public final class Hits {
         return out;
     }
 
+    /**
+     * DeepSeek：{@code {"results":[{"title","url","snippet","summary","content","date",
+     * "rerank_score","authority"}]}}。
+     *
+     * <p>正文取值顺序 {@code summary → snippet → content}：summary 是给模型写的 600–800 字，
+     * snippet 只有 100–200 字，content 要 {@code need_content=true} 才有。**不编时间**：
+     * {@code date} 解析不出来就留 null。
+     */
+    public static List<SearchHit> fromDeepSeek(String body, int limit) {
+        var out = new ArrayList<SearchHit>();
+        JsonObject root = JsonUtils.parseObject(body);
+        JsonArray results = root.getArray("results");
+        if (results == null) return out;
+        for (int i = 0; i < results.size() && out.size() < limit; i++) {
+            JsonObject o = results.getObject(i);
+            if (o == null) continue;
+            String url = o.getString("url");
+            if (url == null || url.isBlank()) continue;
+            String snippet = text(o.getString("summary"),
+                text(o.getString("snippet"), text(o.getString("content"), "")));
+            out.add(new SearchHit(
+                text(o.getString("title"), url),
+                url,
+                snippet,
+                parseInstant(o.getString("date")),
+                o.getDouble("rerank_score")));
+        }
+        return out;
+    }
+
     private static String text(String s, String fallback) {
         return s == null || s.isBlank() ? fallback : s.trim();
     }
 
-    /** provider 的时间格式不统一，解析不出来就当没有 —— **不编时间**。 */
+    /**
+     * provider 的时间格式不统一，解析不出来就当没有 —— **不编时间**。
+     *
+     * <p>两种都要认：完整 ISO 时间（Tavily 的 {@code published_date}）与**只有日期**
+     * （DeepSeek 的 {@code date}=2026-11-10）。后者的时间部分补 00:00 UTC —— 只用于排序与
+     * 展示，不参与"截止到哪天"的判断（那个用 {@code LocalDate}）。
+     */
     private static Instant parseInstant(String raw) {
         if (raw == null || raw.isBlank()) return null;
+        String s = raw.trim();
         try {
-            return Instant.parse(raw);
-        } catch (DateTimeParseException e) {
+            return Instant.parse(s);
+        } catch (DateTimeParseException ignored) {
+            // 落到下面按日期解析
+        }
+        try {
+            return java.time.LocalDate.parse(s.length() > 10 ? s.substring(0, 10) : s)
+                .atStartOfDay(java.time.ZoneOffset.UTC).toInstant();
+        } catch (RuntimeException e) {
             return null;
         }
     }
