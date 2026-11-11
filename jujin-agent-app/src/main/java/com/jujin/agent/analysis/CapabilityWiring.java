@@ -54,6 +54,15 @@ final class CapabilityWiring {
             .add(com.jujin.agent.content.evidence.WebFetchSource.class);
         b.contribute(com.jujin.agent.storage.evidence.EvidenceSource.class)
             .add(com.jujin.agent.content.evidence.LocalCorpusSource.class);
+        // 本地结构化数据（行情/财务/新闻）与历史记忆
+        b.bind(com.jujin.agent.market.evidence.MarketDataSource.class)
+            .to(com.jujin.agent.market.evidence.MarketDataSource.class);
+        b.bind(com.jujin.agent.assess.evidence.MemorySource.class)
+            .to(com.jujin.agent.assess.evidence.MemorySource.class);
+        b.contribute(com.jujin.agent.storage.evidence.EvidenceSource.class)
+            .add(com.jujin.agent.market.evidence.MarketDataSource.class);
+        b.contribute(com.jujin.agent.storage.evidence.EvidenceSource.class)
+            .add(com.jujin.agent.assess.evidence.MemorySource.class);
         b.bind(com.jujin.agent.storage.evidence.EvidenceGateway.class)
             .to(com.jujin.agent.storage.evidence.EvidenceGateway.class);
         b.bind(com.jujin.agent.content.docs.DocumentStore.class)

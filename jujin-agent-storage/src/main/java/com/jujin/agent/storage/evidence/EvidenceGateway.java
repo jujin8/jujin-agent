@@ -20,11 +20,16 @@ import java.util.Optional;
  */
 public final class EvidenceGateway {
 
+    private static final org.slf4j.Logger LOG =
+        org.slf4j.LoggerFactory.getLogger(EvidenceGateway.class);
+
     private final List<EvidenceSource> sources;
 
     @com.jujin.freeway.ioc.annotation.Inject
     public EvidenceGateway(List<EvidenceSource> sources) {
         this.sources = sources == null ? List.of() : List.copyOf(sources);
+        // 启动时把"有哪些证据源"打出来：漏 contribute 时不会报错，只会少一条路（与能力池同款坑）
+        LOG.info("[evidence] sources={}", this.sources.stream().map(EvidenceSource::id).toList());
     }
 
     public List<EvidenceSource> sources() {

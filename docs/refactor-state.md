@@ -3784,3 +3784,20 @@ DAG 的辩论/观察员会生产 DAG 之外的新论点，而 agent 只能问已
   事件如实显示"（本次未取用任何外部证据）" —— 账本不编造。
   同一次还暴露一处措辞问题：模型把分析师引用写成 `[E-fundamentals]`；提示词已改成
   "[E#] 只给外部证据，分析师按角色名引用"。
+
+### P0 补齐：Market / Memory 两个本地源（2026-11-11）
+
+| 源 id | 形态 | 包装 | 关键语义 |
+|---|---|---|---|
+| `market:data` | LOCAL / **STRUCTURED** | `DataSpec` + `TopicDataResolver` | 查询用 `code`/`topic`/`freshness`，不是关键词；缓存命中即本地，未命中才走网络（新鲜度由 `Freshness` 表达，不由"web/local"决定） |
+| `memory:diagnosis` | LOCAL / **STRUCTURED** | `DiagnosisMemories` | 按**账户 + 股票 + 角色**取记忆，不做关键词扫；`scope.accountId` 为空直接拒 —— 不回落默认账户，否则 S5 修掉的"串味"会以另一种形式回来 |
+
+两者与 `local:docs` 的区别刻意保留：**结构化查询 vs 关键词检索**是不同取用方式，合并成
+"一个本地源"会让调用方重新长出分支。`market` 的查询步与 `memory` 的读取步各留了一个
+函数式接缝（`TopicQuery` / `MemoryLookup`），测试不联网、不建库。
+
+启动日志现在会打印已注册的证据源（漏 contribute 不会报错、只会少一条路，与能力池同款坑）：
+`[evidence] sources=[web:search, web:fetch, local:docs, market:data, memory:diagnosis]`。
+
+测试：`MarketDataSourceTest` 5 例（缺参/未知 topic/映射带出处/空库说原因/取数异常）、
+`MemorySourceTest` 5 例（缺参/无账户拒/无记忆/带账户的 uri/读取异常）。1464 全绿、五道守卫全绿。

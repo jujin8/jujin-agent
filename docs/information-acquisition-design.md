@@ -170,7 +170,7 @@ Corpus（语料）                        Retriever（检索算法）           
 |---|---|---|
 | P1（DeepSeek） | ✅ 完成 | `DeepSeekSearchProvider`（`/v1/tools/search`）+ `DeepSeekFetchProvider`（`/v1/tools/fetch`）+ `FetchChannel`（`WEBFETCH_PROVIDER=local\|deepseek`）。配置：`WEBSEARCH_PROVIDER=deepseek` + `WEBSEARCH_API_KEY`（独立凭据，不复用 LLM key）；抓取用 `WEBFETCH_API_KEY`。桩测覆盖 正常/空结果/401/429/5xx/解析，fetch 另测 SSRF 与 4xx |
 | P0（契约） | ✅ 完成 | `storage.evidence`：`Evidence / EvidenceQuery / EvidenceScope / EvidenceResult / EvidenceSource / EvidenceStatus / SourceKind / RetrievalMode / EvidenceGateway`；`content.evidence` 三个适配器：`WebSearchSource`、`WebFetchSource`、`LocalCorpusSource`（RAG 的落点） |
-| P0 余下 | ⬜ 待做 | `MarketSource`（结构化：`DataSpec`+`TopicDataResolver`）、`MemorySource`（`DiagnosisMemories`/`ReportStore`）、`NewsSource`（`NewsClient`/`SearchRouter`） |
+| P0 余下 | 🟡 5/7 完成 | ✅ `MarketDataSource`（`market:data`，STRUCTURED：`DataSpec`+`TopicDataResolver`）、`MemorySource`（`memory:diagnosis`，STRUCTURED：账户+股票+角色）。⬜ `NewsSource`（`NewsClient`/`SearchRouter`）、`AnnouncementSource`（`AnnouncementsTopicCache`） |
 | P1 余下 | ⬜ 待做 | `web_search` / `web_fetch` 工具改为经 `EvidenceGateway`（行为不变，换实现路径） |
 | P2 / P3 | ⬜ 待做 | 证据编号进 prompt；`LocalCorpusSource` 接报告/记忆语料 + 向量检索 |
 

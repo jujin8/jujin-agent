@@ -20,6 +20,12 @@
             <artifactId>jujin-agent-storage</artifactId>
             <version>${project.version}</version>
         </dependency>
+        <!-- 证据源的 sensitivity / cost 用内核的两枚举（EvidenceSource 契约的一部分） -->
+        <dependency>
+            <groupId>com.jujin8.freeway</groupId>
+            <artifactId>jujin-agent-runtime</artifactId>
+            <version>${project.version}</version>
+        </dependency>
         <!-- 采集要读自选（DataCollector/SectorDerivedService）：account 在下，market 在上 -->
         <dependency><groupId>com.jujin8.freeway</groupId><artifactId>jujin-agent-account</artifactId>
             <version>${project.version}</version></dependency>
