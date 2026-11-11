@@ -292,9 +292,28 @@ public class LlmClientDefault implements LlmClient {
             try {
                 var resp = callRaw(current);
                 String content = resp.getString("content");
+                String finish = resp.finishReason();
+                if ("length".equals(finish)) {
+                    // **截断**：模型把正文截在字符串中段。以前这里只在"正文为空"时才抬预算，
+                    // 于是"半截 JSON"（更常见的形态）直接落到解析失败、且**不重试** ——
+                    // 用截断桩实跑（2026-11-11）看到的正是：一次调用、一个维度没了，
+                    // 而抬预算这套机制本来就是为它准备的。
+                    if (attempt < 3 && budget < TRUNCATION_RETRY_MAX_TOKENS) {
+                        budget = Math.min(budget * 2, TRUNCATION_RETRY_MAX_TOKENS);
+                        current = withMaxTokens(body, budget);
+                        escalated = true;
+                        LOG.warn("LLM truncated (finish=length{}) — retrying with max_tokens={} (attempt {}/3)",
+                            content == null || content.isBlank() ? ", empty" : ", partial",
+                            budget, attempt);
+                        continue;
+                    }
+                    // 预算到顶仍截断：如实抛，让上层按"截断"而不是"格式坏了"记录
+                    throw new IOException("LLM output truncated (finish=length, max_tokens="
+                        + budget + ")");
+                }
                 if (content == null || content.isBlank()) {
                     throw new IOException("LLM returned empty content (finish="
-                        + (resp.finishReason() != null ? resp.finishReason() : "?") + ")");
+                        + (finish != null ? finish : "?") + ")");
                 }
                 return content;
             } catch (IOException e) {

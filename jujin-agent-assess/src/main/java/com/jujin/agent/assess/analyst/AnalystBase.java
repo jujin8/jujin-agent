@@ -363,6 +363,13 @@ public abstract class AnalystBase implements Analyst {
                 REFUSAL_CTX.set(e.getMessage());
                 return null;
             } catch (Exception e) {
+                String msg = e.getMessage() == null ? "" : e.getMessage();
+                if (msg.contains("truncated")) {
+                    // 客户端已经把 max_tokens 抬到上限才抛的（见 LlmClientDefault）：从分析师这层
+                    // 再重试一次，等于把同一条抬升阶梯从头再走一遍 —— 实测是 6 次调用换同一个结果。
+                    LOG.warn("{} 输出被截断且预算已到顶，不再重试：{}", label(), msg);
+                    return null;
+                }
                 boolean transientError = transientError(e.getMessage());
                 if (a == 0) {
                     LOG.warn("{} retrying{}: {}", label(),

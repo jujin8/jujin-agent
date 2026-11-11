@@ -35,6 +35,9 @@ import java.util.List;
  *
  * # 超时（请求挂住不回，等客户端自己的 deadline 触发）
  * java tools/llm-stub/LlmStub.java --roles policy --fail timeout --fail-count 1
+ *
+ * # 输出被截断（HTTP 200 + finish_reason=length + 半截 JSON）
+ * java tools/llm-stub/LlmStub.java --roles policy --fail trunc
  * </pre>
  *
  * <h2>三种失败模式，覆盖三类"模型端不听话"</h2>
@@ -42,7 +45,10 @@ import java.util.List;
  *   <li>{@code --fail none}（默认）：政策提示词返回一句**拒答文本** —— HTTP 200，正文不是 JSON；</li>
  *   <li>{@code --fail 429}：返回 **HTTP 429** + 限流错误体 —— 典型的瞬时故障，重试应当能过；</li>
  *   <li>{@code --fail timeout}：**不回响应**，让客户端等到自己的 deadline —— 最贵的一种，
- *       也是最容易被误判成"模型卡住"的一种。</li>
+ *       也是最容易被误判成"模型卡住"的一种；</li>
+ *   <li>{@code --fail trunc}：**HTTP 200 但正文被截断**（{@code finish_reason=length} +
+ *       半截 JSON）—— 真实模型在 reasoning 吃满预算时就是这么回来的，
+ *       最容易被误当成"格式坏了"。</li>
  * </ul>
  * {@code --fail-count N} 控制"每个角色失败几次"：默认 0 = 一直失败（验证降级路径），
  * 设 1 则只失败第一次（验证"重试恢复"）。
@@ -109,13 +115,18 @@ public class LlmStub {
         new String[]{"debate", "researcher for"},
         new String[]{"risk", "risk-taker|risk manager|risk analyst"});
 
+    /** 半截 JSON：字符串不闭合、对象缺右括号 —— 模型被预算截断时的真实形状。 */
+    private static final String TRUNCATED =
+        "{\"llm_sentiment\":\"neutral\",\"llm_confidence\":50,"
+            + "\"llm_summary\":\"桩输出被截断，后面的内容没写完";
+
     private static final String DEFAULT_REFUSAL =
         "The request was rejected because it was considered high risk";
 
     public static void main(String[] args) throws Exception {
         int port = 9099;
         String refuse = "policy";
-        String failMode = "none";          // none | 429 | timeout
+        String failMode = "none";          // none | 429 | timeout | trunc
         int failCount = 0;                 // 0 = 一直失败；N = 每个角色只失败 N 次
         String refusal = DEFAULT_REFUSAL;
         Path log = Path.of("/tmp/llm-stub-calls.log");
@@ -177,7 +188,11 @@ public class LlmStub {
             // 只有 --fail none 才是"拒答剧本"；429/timeout 是"故障剧本"，故障次数用尽后必须
             // 正常返回 —— 否则"从 429 恢复"这件事永远验证不了（第二次仍会被拒）。
             boolean refuseThis = targeted && !failThis && "none".equals(mode);
-            String content = refuseThis ? refusalText : SUPERSET;
+            boolean truncThis = failThis && "trunc".equals(mode);
+            // 半截 JSON：字符串不闭合、对象缺右括号 —— 配合 finish_reason=length，
+            // 就是"reasoning 吃满预算、正文被截在字符串中段"的真实形状。
+            String content = truncThis ? TRUNCATED
+                : (refuseThis ? refusalText : SUPERSET);
 
             try {
                 log(logPath, refuseThis ? "REFUSED:" + role : "OK:" + (role == null ? "?" : role),
@@ -186,7 +201,8 @@ public class LlmStub {
                 // 日志失败不该影响应答
             }
 
-            byte[] body = envelope(content).getBytes(StandardCharsets.UTF_8);
+            byte[] body = envelope(content, truncThis ? "length" : "stop")
+                .getBytes(StandardCharsets.UTF_8);
             exchange.getResponseHeaders().add("Content-Type", "application/json");
             exchange.sendResponseHeaders(200, body.length);
             try (OutputStream os = exchange.getResponseBody()) { os.write(body); }
@@ -224,13 +240,13 @@ public class LlmStub {
     }
 
     /** OpenAI 兼容响应外壳（content 一定是**合法 JSON 字符串**，否则测出来的是桩的 bug）。 */
-    private static String envelope(String content) {
+    private static String envelope(String content, String finishReason) {
         return """
             {"id":"stub","object":"chat.completion","created":0,"model":"stub",
-             "choices":[{"index":0,"finish_reason":"stop",
+             "choices":[{"index":0,"finish_reason":"%s",
                "message":{"role":"assistant","content":%s}}],
              "usage":{"prompt_tokens":10,"completion_tokens":10,"total_tokens":20}}
-            """.formatted(quote(content));
+            """.formatted(finishReason, quote(content));
     }
 
     private static String quote(String s) {
