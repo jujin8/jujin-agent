@@ -18,6 +18,9 @@ import java.util.List;
  */
 public final class Hits {
 
+    /** 单条摘要上限：summary 可能整篇返回，不能让它吃掉整个上下文。 */
+    static final int MAX_SNIPPET_CHARS = 600;
+
     private Hits() {}
 
     /** Tavily：{@code {"results":[{"title","url","content","score","published_date"}]}} */
@@ -82,8 +85,13 @@ public final class Hits {
             if (o == null) continue;
             String url = o.getString("url");
             if (url == null || url.isBlank()) continue;
-            String snippet = text(o.getString("summary"),
+            // summary 名义上 600–800 字，实测可能**就是整篇正文**（2026-11-11 真实调用：
+            // 一条三季报的 summary 带回了全文）。这里截到 600 字：搜索结果的用途是
+            // "知道发生了什么、值不值得点开"，全文要 web_fetch 去取。
+            String raw = text(o.getString("summary"),
                 text(o.getString("snippet"), text(o.getString("content"), "")));
+            String snippet = raw.length() <= MAX_SNIPPET_CHARS ? raw
+                : raw.substring(0, MAX_SNIPPET_CHARS) + "…";
             out.add(new SearchHit(
                 text(o.getString("title"), url),
                 url,

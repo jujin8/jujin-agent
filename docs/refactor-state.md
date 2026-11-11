@@ -3749,3 +3749,25 @@ DAG 的辩论/观察员会生产 DAG 之外的新论点，而 agent 只能问已
 
 不再有任何"回退到 LLM key"的分支；`WebSearchTest.deepseekSearchNeedsItsOwnKey` 钉住
 "没配搜索 key 就是没就绪，且错误串指向正确的键"。`configuration.md` 补了 3.1 节。
+
+#### DeepSeek 真实调用验证 + 摘要截断（2026-11-11 晚）
+
+配好独立 key 后第一次真调用（`WEBSEARCH_PROVIDER=deepseek` / `WEBFETCH_PROVIDER=deepseek`）：
+
+- 启动日志 `[websearch] provider=deepseek ready=true`、`[webfetch] channel=deepseek`；
+- 搜索「贵州茅台 600519 2026年三季报 营收」→ 3 条真实结果，**日期与 rerank_score 都解析出来了**
+  （2026-10-30 / 2.72 等），标题为"贵州茅台:贵州茅台2026年第三季度报告"这类站点前缀形式；
+- 抓取 `https://www.sse.com.cn/` → HTTP 200、标题正常，但**正文只有 438 字**；同一 URL 走本地
+  抓取是 2279 字 —— DeepSeek 的正文抽取对首页这类页面偏保守，抓具体公告页时应以实际效果为准；
+- 工具层经网关输出 `[E1]` 编号、provider=deepseek，链路打通。
+
+**顺带发现并修掉**：DeepSeek 的 `summary` 名义上 600–800 字，实测**可能是整篇正文**
+（一条三季报把全文带回来了）。`Hits.fromDeepSeek` 现在把摘要截到 600 字（`MAX_SNIPPET_CHARS`），
+全文交给 `web_fetch` 取 —— 否则一条搜索结果就能吃掉整个上下文。新增测试钉住截断。
+
+**config.json 清理**：`http.connectTimeoutSec` 在源码里**没有任何读取点**（只在 `HttpGateway`
+的 javadoc 里出现过），已从配置里删除（备份 `config.json.bak-20261111`）。其余键逐个核过都有消费者：
+`LLM_*`（含 `LLM_BACKUP_URL` 的故障转移）、`WEBSEARCH_*`/`WEBFETCH_*`、`AGENT_INVEST_STYLE`
+（QuantWiring）、`MEMORY_MAX_ENTRIES`、`INFOWAY_API_KEY`、`NOTIFY_WEBHOOK_URL`、`diagnosis.*`
+（嵌套键会被拍平成 `DIAGNOSIS_DEBATE_COMPRESS` 这类别名）、`http.maxAttempts`/`http.retryBackoffMs`、
+`freeway.http.server.port/host`。

@@ -121,4 +121,18 @@ class DeepSeekSearchProviderTest {
         assertEquals("https://api.deepseek.com/v1/tools/search",
             new DeepSeekSearchProvider("k", "https://api.deepseek.com/v1").endpointForTest("/tools/search"));
     }
+    /** summary 整篇返回时必须截断 —— 否则一条搜索结果就能吃掉整个上下文。 */
+    @Test
+    void overlyLongSummaryIsTruncated() throws Exception {
+        String longSummary = "长".repeat(2000);
+        String body = "{\"results\":[{\"title\":\"t\",\"url\":\"https://ex.example/a\","
+            + "\"summary\":\"" + longSummary + "\"}]}";
+        var r = stub(200, body, null).search(SearchQuery.of("q"));
+
+        assertFalse(r.failed(), r.note());
+        assertEquals(Hits.MAX_SNIPPET_CHARS + 1, r.hits().get(0).snippet().length(),
+            "600 字 + 省略号");
+        assertTrue(r.hits().get(0).snippet().endsWith("…"));
+    }
+
 }
