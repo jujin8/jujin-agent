@@ -3669,3 +3669,18 @@ DAG 的辩论/观察员会生产 DAG 之外的新论点，而 agent 只能问已
 另用真网络跑了一次 `web_search(q=北京银行 601169 最新公告)`：200 / 1508 字，
 页面标题与正文都拿到了 —— 但**明显夹带导航与不相关结果**（"北京市"词条），
 这就是"零 key 换来的质量"，是这条兜底的已知边界。
+
+### 信息获取的整体设计（2026-11-11）
+
+接搜索 provider 时暴露的真问题：**每接一个源就改一次工具**，且"RAG 算哪类数据源"没有答案。
+设计文档：`docs/information-acquisition-design.md`。三条结论：
+
+1. **来源只有两类**（Web / Local）；**RAG 不是第三类来源，是"取用方式"**（keyword / structured /
+   fetch / vector），所以它落在 `Corpus + Retriever`，藏在一个 `LocalCorpusSource` 后面；
+2. 统一契约 `EvidenceSource → Evidence(uri, dated, fetchedAt, …)`，四条不变量：失败必须分类
+   （EMPTY≠NOT_CONFIGURED≠AUTH/RATE_LIMIT）、证据带出处与日期、`asOf` 前视过滤在网关统一做、缓存键显式；
+3. DeepSeek 的 `POST /v1/tools/search` 与 `/v1/tools/fetch`（2026-10 上线，同 key、按成功请求计费）
+   接成 `SearchProvider` 的第四个实现 + fetch 的第二条通道 —— **不是新工具**，配置项不新增。
+
+落地分 P0–P3（契约与适配器 → DeepSeek provider → 证据编号 → RAG），每步可独立上线。
+本仓库没有 DeepSeek key（LLM 指向别家），P1 的真调用验证要等有 key 时再做，先以桩测钉住三种失败。
