@@ -12,10 +12,14 @@
               @click="showDiag = !showDiag">{{ showDiag ? '← 收起进度' : '← 展开进度' }}</NButton>
           </div>
         </template>
-        <!-- 逐字输出：经理正在写的那一段。只有流式端点 + 支持流式的模型才会出现 -->
-        <div v-if="diagStore.diagLoading && diagStore.diagStream" class="diag-stream">
-          <div class="diag-stream-tag">{{ diagStore.diagStreamLabel || '模型' }} 正在输出</div>
-          <span class="diag-stream-caret">▍</span>{{ diagStore.diagStream }}
+        <!-- 逐字输出：四个节点各一栏，同时可见。只有流式端点 + 支持流式的模型才会出现 -->
+        <div v-if="diagStore.diagLoading && diagStore.diagStreams.length" class="diag-streams">
+          <div v-for="s in diagStore.diagStreams" :key="s.label" class="diag-stream">
+            <div class="diag-stream-tag">{{ s.label }} 正在输出</div>
+            <span v-if="diagStore.diagStreamActive === s.label" class="diag-stream-caret">▍</span>{{
+              s.text
+            }}
+          </div>
         </div>
         <div class="progress-timeline" >
           <template v-for="(group, gi) in stageGroups" :key="'g'+gi">
@@ -265,8 +269,9 @@ function clearDiag() {
 
 <style scoped>
 .diag-view { padding: 8px; }
+.diag-streams { display: flex; flex-direction: column; gap: 6px; }
 .diag-stream {
-  margin: 6px 0 10px;
+  margin: 0;
   padding: 8px 10px;
   border-left: 3px solid #f0a020;
   background: #f0a02010;
@@ -276,7 +281,7 @@ function clearDiag() {
   color: #666;
   white-space: pre-wrap;
   word-break: break-word;
-  max-height: 140px;
+  max-height: 120px;
   overflow-y: auto;
 }
 .diag-stream-tag { font-size: 11px; color: #999; margin-bottom: 2px; }

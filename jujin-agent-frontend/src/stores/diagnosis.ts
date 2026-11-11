@@ -7,15 +7,29 @@ const apiBase = '/api'
 
 let activeDiagES: EventSource | null = null
 
+/** 流式分区的固定顺序（与 DAG 先后一致；未列出的排在最后）。 */
+const STREAM_ORDER: Record<string, number> = {
+  研报综合: 1,
+  投资计划: 2,
+  交易方案: 3,
+  最终决策: 4,
+}
+
 export const useDiagnosisStore = defineStore('diagnosis', () => {
   const diagnosis = ref<any>(null)
   const diagLoading = ref(false)
   const diagProgress = ref(0)
   const diagLabel = ref('')
-  /** 流式正文（某个节点正在写的字）。只在 SSE 端点、且模型支持流式时才会有内容。 */
-  const diagStream = ref('')
-  /** 这段字是谁在写（"研报综合"/"最终决策"）—— 换节点时清空重来，别把两个人的话拼在一起。 */
-  const diagStreamLabel = ref('')
+  /**
+   * 流式正文**分区**：每个节点一栏，各自累积、同时可见。
+   *
+   * <p>为什么不是"只有一个当前节点"：四个节点的正文是**依次**生成的，但它们讲的是同一只股票
+   * 的不同侧面（经理论点 → 执行计划 → 交易方案 → 最终理由）。用户往下看时才对照得起来；
+   * 换节点就清空，等于逼他记住上一栏写了什么。
+   */
+  const diagStreams = ref<{ label: string; text: string }[]>([])
+  /** 最近一次有增量的分区（光标画在它上面）。 */
+  const diagStreamActive = ref('')
   const diagStages = ref<
     { label: string; status: string; progress: number; sentiment?: string; summary?: string }[]
   >([])
@@ -56,8 +70,8 @@ export const useDiagnosisStore = defineStore('diagnosis', () => {
     diagProgress.value = 0
     diagLabel.value = '启动中...'
     diagStages.value = []
-    diagStream.value = ''
-    diagStreamLabel.value = ''
+    diagStreams.value = []
+    diagStreamActive.value = ''
     try {
       let streamUrl: string
       if (activeMarket === 'US') streamUrl = `${apiBase}/us/analysis/${code}/stream`
@@ -77,16 +91,20 @@ export const useDiagnosisStore = defineStore('diagnosis', () => {
             const evt = JSON.parse(e.data)
             // 流式增量：不是节点状态，不能进 stage 列表（否则会用空 summary 覆盖已有阶段）
             if (evt.status === 'delta') {
-              const label = evt.label || ''
-              if (label && label !== diagStreamLabel.value) {
-                diagStream.value = ''
-                diagStreamLabel.value = label
+              const label = evt.label || '模型'
+              const chunk = evt.message || ''
+              let slot = diagStreams.value.find((s) => s.label === label)
+              if (!slot) {
+                slot = { label, text: '' }
+                diagStreams.value.push(slot)
+                // 固定顺序：与 DAG 里的先后一致，不受到达顺序影响
+                diagStreams.value.sort(
+                  (a, b) => (STREAM_ORDER[a.label] || 99) - (STREAM_ORDER[b.label] || 99),
+                )
               }
-              diagStream.value += evt.message || ''
-              // 只留尾部：一次诊断的正文可能几千字，全量留在 DOM 里没意义
-              if (diagStream.value.length > 600) {
-                diagStream.value = diagStream.value.slice(-600)
-              }
+              // 只留尾部：一栏几千字全留在 DOM 里没意义
+              slot.text = (slot.text + chunk).slice(-800)
+              diagStreamActive.value = label
               return
             }
             diagProgress.value = evt.progress || 0
@@ -164,8 +182,8 @@ export const useDiagnosisStore = defineStore('diagnosis', () => {
 
   return {
     diagnosis,
-    diagStream,
-    diagStreamLabel,
+    diagStreams,
+    diagStreamActive,
     diagLoading,
     diagProgress,
     diagLabel,

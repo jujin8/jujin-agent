@@ -79,6 +79,23 @@
 差点被当成产品 bug 报出去。修法：`setExecutor(newCachedThreadPool())` + 挂住时长收到 160 秒
 （略大于客户端 150 秒 deadline）。
 
+### 前端：四个分区同时显示，而不是换节点就清空（2026-11-11）
+
+原来前端只有**一个**流式框：换了节点就清空重来。四个节点的正文是**依次**生成的，但它们讲的是
+同一只股票的不同侧面（经理论点 → 执行计划 → 交易方案 → 最终理由）—— 清空等于逼用户记住上一栏。
+
+**改法**
+
+- store：`diagStream`（单串）→ `diagStreams: { label, text }[]`，按 `label` 归栏、各自累积
+  （每栏只留尾部 800 字）；新增 `diagStreamActive` 记住最近有增量的一栏，光标只画在它上面；
+- 分区顺序用 `STREAM_ORDER` 固定（研报综合 → 投资计划 → 交易方案 → 最终决策），
+  **不受到达顺序影响**；未登记的分区排在最后；
+- 面板：一个 `v-for` 列表，每栏自带标签与独立滚动区。
+
+**验证**：桩对 manager/plan/trader/pm 四个角色都走 SSE，`/api/analysis/600021/stream` 依次收到
+四个 label 的 delta（研报综合 / 投资计划 / 交易方案 / 最终决策），result 正常；
+`npm run build`（`vue-tsc -b && vite build`）通过。
+
 ### 四个节点全都逐字出：plan / trader 补上（2026-11-11）
 
 机制已经在，这里各加一行 `StreamPreview`：
