@@ -46,8 +46,8 @@ public final class MemoryAbility implements Ability {
     /** 语义补漏（默认关闭，见 {@link MemoryReranker} 类注释里的实测数字）。 */
     private final MemoryReranker reranker;
 
-    /** 词法命中少于这个数才考虑补漏（>=5 条时召回已经够）。 */
-    static final int RERANK_BELOW = 5;
+    /** 词法命中不超过这个数才考虑补漏（3 条以上召回已经够）。 */
+    static final int RERANK_MAX_HITS = 2;
     /** 候选池大小。 */
     static final int RERANK_CANDIDATES = 20;
 
@@ -138,7 +138,7 @@ public final class MemoryAbility implements Ability {
                 var hits = store.search(actx.accountId(), expanded, limit);
                 // 语义补漏：只在"词法命中了一些、但不够"时追加 1 条；不替换、不重排
                 if (reranker != null && reranker.enabled()
-                    && !hits.isEmpty() && hits.size() < RERANK_BELOW && hits.size() < limit) {
+                    && !hits.isEmpty() && hits.size() <= RERANK_MAX_HITS && hits.size() < limit) {
                     var candidates = store.rerankCandidates(
                         actx.accountId(), expanded, RERANK_CANDIDATES);
                     var extra = reranker.suggest(query, hits, candidates);

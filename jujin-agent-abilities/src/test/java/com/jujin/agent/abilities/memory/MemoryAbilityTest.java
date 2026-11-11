@@ -149,11 +149,11 @@ class MemoryAbilityTest {
         assertEquals(1, calls.get());
     }
 
-    /** 词法已经命中 >=5 条时不再花模型调用。 */
+    /** 词法命中 3 条（超过阈值 2）时不再花模型调用。 */
     @Test
     void rerankIsSkippedWhenLexicalHitsAreEnough(@TempDir Path home) throws Exception {
         var store = new AgentMemoryStore(home);
-        for (int i = 0; i < 6; i++) {
+        for (int i = 0; i < 3; i++) {
             store.remember("local", "fact", "用户仓位记录 " + i + "：" + i + "0%", "tool");
         }
 

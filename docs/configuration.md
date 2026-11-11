@@ -54,7 +54,7 @@ mvn -pl jujin-agent-app exec:java -Dexec.mainClass=com.jujin.agent.app.AgentApp
 | `agent.turn.approval-ttl-ms` | 待确认多久算过期（下一轮开始时提示） | `600000` |
 | `agent.memory.inject` | 每轮把**长期约束 + 最近事实**注入系统提示（约束常驻，不按时间截断） | `true` |
 | `agent.memory.extract` | 回合末用快档模型**自动抽取**新的长期记忆 | `true` |
-| `agent.memory.rerank` | `memory_search` 命中不足时用快档模型补 1 条**核心约束**（只限 preference/decision；实测 R@5 0.96→1.00，P@5 0.83→0.73） | `true` |
+| `agent.memory.rerank` | `memory_search` 命中 ≤2 条时用快档模型补 1 条**核心约束**（实测 R@5 0.96、P@5 0.75；≤4 时 R 1.00/P 0.73） | `true` |
 
 > 记忆的两个开关是正交的：关 `inject` 只是不再自动带上（模型仍可调 `memory_search`），
 > 关 `extract` 只是不再自动写（模型仍可调 `memory_write`）。
