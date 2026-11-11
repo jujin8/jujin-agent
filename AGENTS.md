@@ -34,7 +34,9 @@ JJ_DATA=/Users/dzb/Projects/jujin-agent-data/data java -jar jujin-agent-app/targ
 ```
 
 启动日志第一行 `[layout] ...` 会同时给出 `APP_ROOT_IN_BUILD_DIR` 和 `DATA_ROOT_IGNORED` 两条警告，
-看到它们就说明 `JJ_DATA` 没生效。规则本身见 `STORAGE.md`「公开数据根」。
+看到它们就说明 `JJ_DATA` 没生效。`bin/backend.sh` 会自动探测**同级的** `../jujin-agent-data/data`
+（需已初始化）并 export，显式 `JJ_DATA` 优先；找不到就直接报错，不静默落回 `<repo>/data`。
+规则本身见 `STORAGE.md`「公开数据根」。
 
 **日志**: SLF4J → JUL，统一在 `jujin-agent-app/src/main/resources/freeway-logging.properties`（JUL 别名 DEBUG=FINE）。专用文件：`scheduler.log`、`backtest-trade.log`（回测交易流水，logger `com.jujin.agent.backtest.trade`；路径由 `AgentApp` 以 sysprop 锚定到 `~/.jujin-agent/logs/`——freeway named file 机制在 JUL 惰性初始化下不可靠，应用侧手工挂载兜底）。
 
