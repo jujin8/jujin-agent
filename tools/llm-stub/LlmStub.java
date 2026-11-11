@@ -45,6 +45,9 @@ import java.util.List;
  * # 空响应：200 但正文 0 字节（协议层异常）／200 但 content 为空串（模型空壳）
  * java tools/llm-stub/LlmStub.java --roles policy --fail empty
  * java tools/llm-stub/LlmStub.java --roles policy --fail empty-content
+ *
+ * # 丢包：响应声称 N 字节、只写一半就断开（传输层中断）
+ * java tools/llm-stub/LlmStub.java --roles policy --fail drop
  * </pre>
  *
  * <h2>三种失败模式，覆盖三类"模型端不听话"</h2>
@@ -61,7 +64,10 @@ import java.util.List;
  *   <li>{@code --fail empty}：**200 但 HTTP 正文 0 字节** —— 协议层异常（代理截断、网关 bug），
  *       连 OpenAI 外壳都没有；</li>
  *   <li>{@code --fail empty-content}：**200 且外壳正常，但 {@code content} 为空串** ——
- *       模型空壳（推理模型偶发 finish=stop 无正文），客户端有专门的抬预算/退避重试。</li>
+ *       模型空壳（推理模型偶发 finish=stop 无正文），客户端有专门的抬预算/退避重试；</li>
+ *   <li>{@code --fail drop}：**响应写到一半断开**（声称 Content-Length=N，只写 N/2 就 close）——
+ *       传输层中断（链路抖动、LB 掐连接、代理超时）。与"空 body"的区别是：
+ *       那边是**完整的 0 字节**，这边是**承诺了长度却没写完**。</li>
  * </ul>
  * {@code --fail-count N} 控制"每个角色失败几次"：默认 0 = 一直失败（验证降级路径），
  * 设 1 则只失败第一次（验证"重试恢复"）。
@@ -139,7 +145,7 @@ public class LlmStub {
     public static void main(String[] args) throws Exception {
         int port = 9099;
         String refuse = "policy";
-        String failMode = "none";          // none|429|5xx(500/502)|timeout|trunc|empty|empty-content
+        String failMode = "none";          // none|429|5xx(500/502)|timeout|trunc|empty|empty-content|drop
         int failCount = 0;                 // 0 = 一直失败；N = 每个角色只失败 N 次
         String refusal = DEFAULT_REFUSAL;
         Path log = Path.of("/tmp/llm-stub-calls.log");
@@ -186,6 +192,20 @@ public class LlmStub {
                 try { log(logPath, "TIMEOUT:" + role, request, "-"); } catch (Exception ignored) { }
                 sleepQuietly(160_000);   // 略大于客户端 deadline（150s），够它先放弃
                 closeQuietly(exchange);
+                return;
+            }
+            if (failThis && "drop".equals(mode)) {
+                // 声称完整长度、只写一半就断开：客户端会拿到"fixed content-length: N, bytes received: M"
+                byte[] full = envelope(SUPERSET, "stop").getBytes(StandardCharsets.UTF_8);
+                int half = full.length / 2;
+                try { log(logPath, "DROP:" + role, request, "-"); } catch (Exception ignored) { }
+                exchange.getResponseHeaders().add("Content-Type", "application/json");
+                exchange.sendResponseHeaders(200, full.length);   // 承诺 N 字节
+                try (OutputStream os = exchange.getResponseBody()) {
+                    os.write(full, 0, half);                     // 只写一半
+                    os.flush();
+                } catch (Exception ignored) { }
+                closeQuietly(exchange);                          // 然后断开
                 return;
             }
             if (failThis && "empty".equals(mode)) {

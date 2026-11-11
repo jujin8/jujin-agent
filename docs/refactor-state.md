@@ -79,6 +79,40 @@
 差点被当成产品 bug 报出去。修法：`setExecutor(newCachedThreadPool())` + 挂住时长收到 160 秒
 （略大于客户端 150 秒 deadline）。
 
+### 传输中断（丢包）—— 实测把整次诊断挂死（2026-11-11）
+
+`--fail drop`：响应**声称 Content-Length=N、只写 N/2 就断开**（链路抖动 / LB 掐连接 / 代理超时）。
+
+**实跑结果：诊断永不返回。** 政策分析师 10:25:52 打出 "starting" 之后**再也没有任何日志**；
+等满 300 秒，`GET /api/analysis/...` 仍是 `HTTP 000`。其余六位分析师 6 秒内就跑完了，
+整个 fork 卡在这一个节点上。
+
+**根因不是"超时没生效"，而是超时之后的清理把自己锁死**：
+
+1. 响应头到了（200），所以 `HttpRequest.timeout(120s)` 不再起作用（它只管到响应头）；
+2. 我们的总 deadline（`orTimeout(150s)`）生效了，抛 `deadline exceeded`；
+3. `callRaw` 捕获后判为连接级失败 → `rebuildClient()` → **`http.close()`**；
+4. `HttpClient.close()` 会**等待所有在途请求结束** —— 而我们要丢掉的恰恰是那条
+   "正文永远读不完"的连接。于是关客户端这一步自己等自己，线程永久阻塞。
+
+**修法**：`rebuildClient()` 改用 `http.shutdownNow()`（立即关闭，不等在途请求）。
+
+**实跑复验（同一个桩、同一个标的）**：
+
+| | 修复前 | 修复后 |
+|---|---|---|
+| 结果 | 300 秒仍未返回（`HTTP 000`） | **304 秒返回 HTTP 200**，质量门 6/7、降级 `[role_policy]` |
+| 调用 | 1 次后无声无息 | 2 次（150 秒超时 → 退避 1.5s → 再 150 秒超时） |
+| 日志 | 只有 "starting" | `retrying（瞬时故障，1500ms 后）: LLM request deadline exceeded (150s)` → `failed after 2 attempts` |
+
+**代价如实说**：一次传输中断要花 **2 × 150 秒**才判失败 —— 因为总 deadline 是 150 秒，
+而分析师层还会重试一次。要更快只能把 deadline 调小（对慢模型有风险），这是权衡不是遗漏。
+
+**为了能测这条路径，顺手做的一处工程改动**：deadline 从 `static final` 常量变成实例字段，
+并提供测试用工厂 `LlmClientDefault.withDeadlineSeconds(...)` —— 否则验证"会不会永久挂住"要等 150 秒。
+`LlmDropTest` 用 2 秒 deadline + 20 秒总限时钉住这条语义；**反向验证过**：
+把 `shutdownNow()` 换回 `close()`，测试在 20 秒时被 `assertTimeoutPreemptively` 掐断（正是线上那个挂死）。
+
 ### 空响应的两种形态（2026-11-11，同一个桩）
 
 `--fail empty`（200 + **0 字节正文**）与 `--fail empty-content`（200 + 外壳正常但 `content=""`）。

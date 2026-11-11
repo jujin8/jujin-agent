@@ -68,7 +68,7 @@ public class LlmClientDefault implements LlmClient {
     private static final int KEEPALIVE_SECONDS = 30;
 
     /** 我们自己的发送 deadline（秒）— 兜底 HttpRequest.timeout 不触发的路径。 */
-    private static final int SEND_DEADLINE_SECONDS = 150;
+    private static final int DEFAULT_DEADLINE_SECONDS = 150;
 
     static {
         // HttpClient 属性在 client 构建时读取；本类 static init 早于任何实例化
@@ -98,6 +98,8 @@ public class LlmClientDefault implements LlmClient {
     private final int maxTokens;
     private final boolean thinking;
     private volatile HttpClient http;
+    /** 单次调用总 deadline（秒）：覆盖「响应头到了、正文卡住」这种 request.timeout 管不到的形态。 */
+    private int deadlineSeconds = DEFAULT_DEADLINE_SECONDS;
 
     public LlmClientDefault(String apiKey, String baseUrl, String model, int maxTokens) {
         this(apiKey, baseUrl, null, model, maxTokens, false);
@@ -121,6 +123,19 @@ public class LlmClientDefault implements LlmClient {
         String model, int maxTokens, boolean thinking
     ) {
         this(apiKey, baseUrl, backupUrl, model, maxTokens, thinking, 0);
+    }
+
+    /**
+     * 测试用工厂：把单次调用的 deadline 缩到秒级。
+     *
+     * <p>为什么不用构造器：5 个参数的构造器已经被 `(key, baseUrl, backupUrl, model, maxTokens)` 占用，
+     * 再加一个同 erasure 的会编译冲突；起个名字也更清楚这是"只在测试里用"。
+     */
+    static LlmClientDefault withDeadlineSeconds(String apiKey, String baseUrl, String model,
+                                                int maxTokens, int deadlineSeconds) {
+        var client = new LlmClientDefault(apiKey, baseUrl, null, model, maxTokens, false, 0);
+        client.deadlineSeconds = deadlineSeconds;
+        return client;
     }
 
     LlmClientDefault(
@@ -192,7 +207,7 @@ public class LlmClientDefault implements LlmClient {
                 .header("Content-Type", "application/json")
                 .header("Authorization", "Bearer " + apiKey)
                 .header("Accept", "text/event-stream")
-                .timeout(Duration.ofSeconds(SEND_DEADLINE_SECONDS))
+                .timeout(Duration.ofSeconds(deadlineSeconds))
                 .POST(HttpRequest.BodyPublishers.ofString(streamBody))
                 .build();
 
@@ -397,9 +412,17 @@ public class LlmClientDefault implements LlmClient {
             || m.contains("closed") || m.contains("i/o");
     }
 
-    /** 丢弃当前 HttpClient 及其连接池（半死连接的唯一出路）。 */
+    /**
+     * 丢弃当前 HttpClient 及其连接池（半死连接的唯一出路）。
+     *
+     * <p><b>必须用 {@code shutdownNow()} 而不是 {@code close()}</b>：{@code close()} 会**等待**
+     * 所有在途请求结束，而我们要丢掉的恰恰是"响应头已到、正文卡住"的连接 ——
+     * 它可能永远不结束，于是这里死等，把调用线程（以及整次诊断）永久挂住。
+     * 2026-11-11 用"响应中途断开"的桩实跑抓到：政策分析师在 150 秒超时后走到这里就再没有下文，
+     * 300 秒后 HTTP 请求仍未返回。
+     */
     private synchronized void rebuildClient() {
-        try { http.close(); } catch (Exception ignored) {}
+        try { http.shutdownNow(); } catch (Exception ignored) {}
         http = HttpClient.newBuilder()
             .connectTimeout(Duration.ofSeconds(30))
             .build();
@@ -412,7 +435,7 @@ public class LlmClientDefault implements LlmClient {
             .uri(URI.create(gatewayUrl + "/chat/completions"))
             .header("Content-Type", "application/json")
             .header("Authorization", "Bearer " + apiKey)
-            .timeout(Duration.ofSeconds(120))
+            .timeout(Duration.ofSeconds(Math.min(120, deadlineSeconds)))
             .POST(HttpRequest.BodyPublishers.ofString(body))
             .build();
         // 自己的 deadline：实测 JDK HttpClient 在连接池里的 keep-alive 连接被服务端
@@ -422,12 +445,12 @@ public class LlmClientDefault implements LlmClient {
         HttpResponse<String> resp;
         try {
             resp = http.sendAsync(req, HttpResponse.BodyHandlers.ofString())
-                .orTimeout(SEND_DEADLINE_SECONDS, java.util.concurrent.TimeUnit.SECONDS)
+                .orTimeout(deadlineSeconds, java.util.concurrent.TimeUnit.SECONDS)
                 .join();
         } catch (java.util.concurrent.CompletionException ce) {
             Throwable cause = ce.getCause() != null ? ce.getCause() : ce;
             if (cause instanceof java.util.concurrent.TimeoutException) {
-                throw new IOException("LLM request deadline exceeded (" + SEND_DEADLINE_SECONDS + "s) — stale connection?", cause);
+                throw new IOException("LLM request deadline exceeded (" + deadlineSeconds + "s) — stale connection?", cause);
             }
             if (cause instanceof IOException ioe) throw ioe;
             throw new IOException("LLM request failed: " + cause, cause);
