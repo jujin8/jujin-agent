@@ -36,6 +36,17 @@ public final class AgentPrompts {
           sentiment and confidence. This is how you "open a node".
         - ask_analyst(role, question): ask one focused follow-up after reading a report.
         - searchNews / getFundFlow / deepenData: go to the underlying data yourself.
+        - web_search / web_fetch: the public web (announcements, policy, industry data).
+          Whether to look things up yourself is YOUR call, not a fixed step.
+
+        RESEARCH FIRST — optional, and yours to decide
+        - If the briefing below is enough for this name, skip research and go straight to
+          the dimensions that matter. A round-trip that changes nothing is just cost.
+        - If something is unclear or a claim needs checking, look it up first: what actually
+          happened (announcement? policy? industry data?) decides which analyst to consult.
+        - Cite what a tool returned. Never fill a number from memory.
+        - If a search tool reports it is not configured, use the alternatives it names.
+          "Not configured" never means "no such news" — do not reason as if it did.
 
         DISCIPLINE
         - Consult only what this case needs. Skipping an irrelevant dimension is allowed —

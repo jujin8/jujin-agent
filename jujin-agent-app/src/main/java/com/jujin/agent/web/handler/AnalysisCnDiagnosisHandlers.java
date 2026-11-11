@@ -204,15 +204,19 @@ public final class AnalysisCnDiagnosisHandlers {
         private final DiagnosisFreshness freshness;
         private final com.jujin.agent.account.AccountStore accounts;
         private final com.jujin.agent.assess.agent.AgentDiagnosis agentDiagnosis;
+        /** PM 的额外工具面（联网检索/抓网页）—— 给不给由装配层决定，agent 自己不筛。 */
+        private final com.jujin.agent.abilities.web.WebAbility webAbility;
         public DiagnoseStream(@Inject DiagnosisEngine graph, @Inject PipelineAssembly assembly,
                               @Inject DiagnosisStore store,
                               @Inject DiagnosisFreshness freshness,
                               @Inject com.jujin.agent.account.AccountStore accounts,
-                              @Inject com.jujin.agent.assess.agent.AgentDiagnosis agentDiagnosis) {
+                              @Inject com.jujin.agent.assess.agent.AgentDiagnosis agentDiagnosis,
+                              @Inject com.jujin.agent.abilities.web.WebAbility webAbility) {
             this.graph = graph; this.assembly = assembly; this.store = store;
             this.freshness = freshness;
             this.accounts = accounts;
             this.agentDiagnosis = agentDiagnosis;
+            this.webAbility = webAbility;
         }
         @Override public void handle(HttpContext ctx) throws Exception {
             // mode 白名单收口：管线有 light/full 两档，外加 agent（PM 自己找节点问）。
@@ -241,7 +245,7 @@ public final class AnalysisCnDiagnosisHandlers {
                     DiagnosisResult result;
                     try {
                         result = agentDiagnosis.diagnose(accounts.currentId(), code, Market.CN,
-                            listener, investStyle);
+                            listener, investStyle, webAbility::registerInto);
                     } catch (RuntimeException e) {
                         if (isClientGone(e)) {
                             LOG.debug("client disconnected, agent diagnosis aborted for {}", code);

@@ -89,9 +89,15 @@ public final class AgentDiagnosis {
         this.analysts = Map.copyOf(m);
     }
 
-    /** 一次 agent 诊断。同步返回结果（SSE 端点直接用它，不进 run）。 */
+    /**
+     * 一次 agent 诊断。同步返回结果（SSE 端点直接用它，不进 run）。
+     *
+     * @param extraTools 额外的工具面（联网检索等），由**交付层**注入 —— assess 不认识
+     *                   abilities/content，给 PM 什么能力属于装配决策。传 null 表示只给内置工具。
+     */
     public DiagnosisResult diagnose(String accountId, String code, Market market,
-                                    DiagnosisEvent.Listener listener, String styleId) {
+                                    DiagnosisEvent.Listener listener, String styleId,
+                                    java.util.function.Consumer<com.jujin.agent.runtime.tool.ToolRegistry> extraTools) {
         long t0 = System.currentTimeMillis();
         String style = styleId == null || styleId.isBlank() ? "value" : styleId;
         var ctx = FlowContext.of();
@@ -116,14 +122,12 @@ public final class AgentDiagnosis {
         var ledger = new Ledger();
         DiagnosisResult result;
         try {
-            var registry = manager.toolsFor(ctx, code, market,
-                    ctx.<com.jujin.agent.market.store.DataSession>getAs(KEY.DATA_SESSION))
-                .register(consultTool(ctx, ledger));
+            var registry = registryFor(ctx, code, market, ledger, extraTools);
             var briefing = AgentPrompts.briefing(code, ctx.getAs(KEY.NAME), market,
                 LocalDate.now().toString(), style, snapshot(ctx), roster());
             var model = new LlmAgentModel(thinkingLlm, AgentPrompts.pmAgentSystem(market));
             var loop = new AgentLoop(MAX_TURNS, MAX_TOOL_CALLS_PER_TURN,
-                e -> { }, ResearchManager.TOOL_APPROVAL);
+                toolLog(), ResearchManager.TOOL_APPROVAL);
             var outcome = loop.run(model, registry, briefing);
 
             JsonObject decision = parse(outcome.finalText());
@@ -149,6 +153,38 @@ public final class AgentDiagnosis {
             ledger.text()));
         result = resultAssembler.build(code, ctx, "agent");
         return result;
+    }
+
+    /**
+     * 组装 PM 的工具面：经理那套（新闻/资金/深挖/追问）+ 咨询 + 装配层给的额外能力。
+     *
+     * <p>额外能力（联网检索/抓网页）**由装配层决定给不给** —— 与"能力全面放开、限制放在
+     * 权限维度"一致：不在 assess 里替 PM 预先筛掉"它不该用的工具"，也不替它决定要不要用。
+     */
+    com.jujin.agent.runtime.tool.ToolRegistry registryFor(
+            FlowContext ctx, String code, Market market, Ledger ledger,
+            java.util.function.Consumer<com.jujin.agent.runtime.tool.ToolRegistry> extraTools) {
+        var registry = manager.toolsFor(ctx, code, market,
+                ctx.<com.jujin.agent.market.store.DataSession>getAs(KEY.DATA_SESSION))
+            .register(consultTool(ctx, ledger));
+        if (extraTools != null) extraTools.accept(registry);
+        return registry;
+    }
+
+    /**
+     * 工具调用日志 —— 只记"调了什么、成没成"，不记参数（参数里可能带长查询词）。
+     *
+     * <p>为什么必须有：PM 用了哪些工具是"它有没有自主研究"的唯一现场证据。
+     * 首版把 sink 写成空实现，结果跑完只知道"6 次工具调用"，说不出是哪六个。
+     */
+    private static java.util.function.Consumer<com.jujin.agent.runtime.core.AgentEvent> toolLog() {
+        return e -> {
+            if (e instanceof com.jujin.agent.runtime.core.AgentEvent.ToolFinished f) {
+                LOG.info("[agent tool] {} → {}", f.toolName(), f.ok() ? "ok" : "failed");
+            } else if (e instanceof com.jujin.agent.runtime.core.AgentEvent.ToolStarted st) {
+                LOG.info("[agent tool] {} 开始", st.toolName());
+            }
+        };
     }
 
     // ── 咨询 ─────────────────────────────────────────────────

@@ -171,4 +171,28 @@ class AgentDiagnosisTest {
         assertEquals(cap, pos, "仓位必须压到风格上限 " + cap + "%");
         assertEquals("BUY", ctx2.getAs(KEY.PM_DECISION));
     }
+    /**
+     * 额外工具面（联网检索）由**装配层**注入 —— 不在 assess 里预先筛。
+     *
+     * <p>参照 Cindy 的「Agent 与用户同权」：能力全面放开，限制放在权限维度。
+     * 这里要钉的是：传进来的贡献器真的被应用，而且不会挤掉内置工具。
+     */
+    @Test
+    void extraToolsFromTheDeliveryLayerAreRegistered() {
+        var manager = new ResearchManager(null, null, null, null, null, null);
+        var agent = new AgentDiagnosis(null, manager, null, List.of(new FakeAnalyst()));
+        var ledger = new AgentDiagnosis.Ledger();
+
+        var reg = agent.registryFor(ctx(), "600519", Market.CN, ledger,
+            r -> r.register(com.jujin.agent.assess.core.ToolSpecs.tool("web_search",
+                "probe", com.jujin.agent.runtime.core.Sensitivity.NETWORK,
+                Map.of("query", Map.of("type", "string")), List.of("query"),
+                args -> "probe")));
+
+        var names = reg.specs().stream().map(com.jujin.agent.runtime.core.ToolSpec::name).toList();
+        assertTrue(names.contains("web_search"), "装配层给的工具必须进来：" + names);
+        assertTrue(names.contains("consult_analyst"), "内置咨询不能被挤掉：" + names);
+        assertTrue(names.contains("ask_analyst"), "经理那套工具仍然在：" + names);
+    }
+
 }

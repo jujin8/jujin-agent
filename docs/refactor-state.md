@@ -3629,3 +3629,21 @@ DAG 的辩论/观察员会生产 DAG 之外的新论点，而 agent 只能问已
 放在任何一个包里都会造包级环（`check-cycles.sh` 当场红），所以单开 `assess.agent`；
 工具构造器下沉到 `core.ToolSpecs`（两份实现必然漂移），`toolsFor` / `TOOL_APPROVAL`
 提升为 public（agent 与 manager 共用同一条策略，不是复制）。
+
+#### 追加：PM 能自己上网查（2026-11-11）
+
+参照 Cindy 的两条产品规则：**Agent 与用户同权**（能力全面放开，限制放在权限维度）与
+**不为"更安全"降级原生体验**。落到这里就是：PM 能用的信息工具，不该由 assess 预先筛掉。
+
+- `AgentDiagnosis.diagnose(..., Consumer<ToolRegistry> extraTools)`：额外工具面由**装配层**注入；
+  SSE 处理器把 `WebAbility`（`web_search` / `web_fetch` / `doc_search`，与对话里的 agent 同一套）
+  注册进去。assess 不认识 abilities/content，给不给是装配决策。
+- 提示词加了一节 **RESEARCH FIRST — optional, and yours to decide**：简报够用就别查
+  （一次往返没有收益就是成本）；有疑问先查事实再决定问谁；"搜索未配置"不等于"没有这条新闻"。
+- `AgentLoop` 的 sink 从空实现改成**工具调用日志**（`[agent tool] name → ok/failed`）——
+  首版跑完只知道"6 次工具调用"，说不出是哪六个。
+
+实跑（601169 北京银行，48s / 3 轮 / 6 次工具）：PM 选了 4 次咨询 + `getFundFlow` + `deepenData`，
+**没有用** web 工具 —— 简报足够时不查，这正是"自主"要保留的判断。
+另测 `web_fetch(siteId=bing, q=…)` 可用（HTTP 200 / 1508 字），即没有 `WEBSEARCH_PROVIDER`
+时仍有可走的路；`web_search` 在 provider=none 时会明确回"未配置 + 替代路径"，不静默空。
