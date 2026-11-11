@@ -218,6 +218,9 @@ public final class AnalysisCnDiagnosisHandlers {
             String investStyle = queryParam(ctx, "investStyle");
             if (investStyle == null || investStyle.isBlank()) investStyle = "value";
             String code = AnalysisSerialization.Serialize.decode(pathVar(ctx, "code"));
+            // 请求"到没到服务端"必须可判：排查"整个请求没下文"时，这一行是第一条证据
+            // （2026-11-11 那次误判就卡在这里 —— 分不清是浏览器没发、还是服务端没接）。
+            LOG.info("SSE 诊断请求到达 CN {} mode={} style={}", code, mode, investStyle);
 
             // ── Check for cached same-day result (before opening SSE) ──
             assembly.ensureReady();

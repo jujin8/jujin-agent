@@ -127,6 +127,9 @@ public final class AnalysisMarketHandlers {
             event -> JsonUtils.stringify(eventMap(event)));
         String codeVar = market == Market.US ? "ticker" : "code";
         String ticker = decode(pathVar(ctx, codeVar));
+        // 请求"到没到服务端"必须可判：排查"整个请求没下文"时，这一行是第一条证据
+        // （2026-11-11 那次误判就卡在这里 —— 分不清是浏览器没发、还是服务端没接）。
+        LOG.info("SSE 诊断请求到达 {} {} mode={}", market, ticker, mode);
         DiagnosisResult result;
         if ("light".equals(mode)) {
             result = graph.diagnoseLight(accounts.currentId(), ticker, market, listener, investStyle);

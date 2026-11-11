@@ -70,6 +70,9 @@ public class LlmClientDefault implements LlmClient {
     /** 我们自己的发送 deadline（秒）— 兜底 HttpRequest.timeout 不触发的路径。 */
     private static final int DEFAULT_DEADLINE_SECONDS = 150;
 
+    /** 等全局并发槽位的默认上限（秒）— 8 个槽位正常情况毫秒级就能拿到。 */
+    private static final int DEFAULT_ACQUIRE_TIMEOUT_SECONDS = 60;
+
     static {
         // HttpClient 属性在 client 构建时读取；本类 static init 早于任何实例化
         System.setProperty("jdk.httpclient.keepalive.timeout", String.valueOf(KEEPALIVE_SECONDS));
@@ -100,6 +103,25 @@ public class LlmClientDefault implements LlmClient {
     private volatile HttpClient http;
     /** 单次调用总 deadline（秒）：覆盖「响应头到了、正文卡住」这种 request.timeout 管不到的形态。 */
     private int deadlineSeconds = DEFAULT_DEADLINE_SECONDS;
+
+    /**
+     * 等一个全局并发槽位的上限（秒）。
+     *
+     * <p>旧实现是 {@code acquire()} / {@code acquireUninterruptibly()} —— **无上限**。
+     * 槽位一旦被挂死的调用占满（半死连接、流式正文卡住），后面每个调用都停在原地，
+     * 日志里只有开始没有失败：对用户就是"整个请求没下文"。
+     * 等不到必须**说出来**，不能变成静默的永久等待。
+     */
+    private int acquireTimeoutSeconds = DEFAULT_ACQUIRE_TIMEOUT_SECONDS;
+
+    /** 测试用：把等槽位的上限缩到秒级（生产走 {@link #DEFAULT_ACQUIRE_TIMEOUT_SECONDS}）。 */
+    LlmClientDefault acquireTimeoutSeconds(int seconds) {
+        this.acquireTimeoutSeconds = Math.max(1, seconds);
+        return this;
+    }
+
+    /** 仅供测试：让"槽位耗尽"这条路径可复现（不对外暴露为能力）。 */
+    static java.util.concurrent.Semaphore globalConcurrency() { return GLOBAL_CONCURRENCY; }
 
     public LlmClientDefault(String apiKey, String baseUrl, String model, int maxTokens) {
         this(apiKey, baseUrl, null, model, maxTokens, false);
@@ -211,7 +233,10 @@ public class LlmClientDefault implements LlmClient {
                 + ",\"stream\":true,\"stream_options\":{\"include_usage\":true}}"
             : built;
 
-        GLOBAL_CONCURRENCY.acquireUninterruptibly();
+        if (!acquirePermit()) {
+            throw new IOException("LLM 并发槽位等待超时（" + acquireTimeoutSeconds
+                + "s）：上游占用未释放，本次流式请求未发出");
+        }
         try {
             var req = HttpRequest.newBuilder()
                 .uri(URI.create(baseUrl + "/chat/completions"))
@@ -388,8 +413,26 @@ public class LlmClientDefault implements LlmClient {
         }
     }
 
+    /**
+     * 等一个全局并发槽位，**有上限**。
+     *
+     * @return false = 等满了上限也没拿到（调用方负责把这件事说出来）
+     */
+    private boolean acquirePermit() throws IOException {
+        try {
+            return GLOBAL_CONCURRENCY.tryAcquire(acquireTimeoutSeconds,
+                java.util.concurrent.TimeUnit.SECONDS);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new IOException("LLM 并发槽位等待被中断", e);
+        }
+    }
+
     private Message callRaw(String body) throws IOException, InterruptedException {
-        GLOBAL_CONCURRENCY.acquire();
+        if (!acquirePermit()) {
+            throw new IOException("LLM 并发槽位等待超时（" + acquireTimeoutSeconds
+                + "s）：上游占用未释放，本次请求未发出");
+        }
         try {
             try {
                 return callRawAt(baseUrl, body);

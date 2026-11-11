@@ -3542,3 +3542,48 @@ schema 一改名，**编译器不报**，只有运行期那条 `no such table` �
 2. `check-deps.sh` **不能**把 `storage` 放进 `MODULES`：它和 `data` 共用
    `com.jujin.agent.market.*` 包名（拆包不拆命名空间），前缀判定会把它自己当成
    "引用了 data 却没声明"。这条边界交给 Maven（模块环直接编译失败），脚本里已注明。
+
+### 模型调用的两处等待都加上限（2026-11-11）
+
+**先纠正一次误判**：当天早些时候我以为"旧实例卡住、整条诊断没下文"。复核后**没有这回事**——
+
+- 日志里 `基本面` 13:06:23 开始、**13:07:01 完成（38188 ms）**，经理 13:07:01.257 紧接着开跑；
+- 那条"没有 `Starting diagnosis` 的第二个请求"也**不存在**：两次 Playwright 进程里，第一个
+  在 `page.goto` 阶段就被杀（输出 `Target page…closed`，从没点过诊股），第二个就是产生那条
+  日志的进程本身。整份日志里 `Starting diagnosis for 600025` 只有 **1 条**。
+
+误判来自两件事：把两个浏览器进程当成了两次请求，以及**过早读日志**（应用日志走异步 flush，
+我 `tail` 的那一屏只是当时的最新几行）。教训很具体：**判断"有没有下文"要看最终日志，
+不能看某一刻的 tail；判断"请求有没有发出"要看客户端网络事件，不能靠猜。**
+
+**但两处无上限等待是真的**，与那次误读无关，属于同一类"静默等下去"：
+
+1. `chatStructured` 内部阶梯（空内容最多 3 次 × 每次 150s）× 分析师级 `maxAttempts`
+   （基本面 = 3）—— 最坏 ~22 分钟才出失败；
+2. 全局并发槽位 `Semaphore.acquire()` —— **无上限**。8 个槽位若被挂死的调用占满，
+   后续每个调用都在原地排队，日志里只有开始、没有失败。
+
+**改法（保留）**
+
+| 位置 | 旧 | 新 |
+|---|---|---|
+| `AnalystBase.callWithinBudget` | 调用线程上直接跑 | 一次会话（含重试）跑在虚拟线程，`get(LLM_ANALYST_TIMEOUT_SECONDS=240s)`；超时 `cancel(true)` + 按缺失处理（降级文案 + error 锚点 → SSE error 事件），管线继续 |
+| `LlmClientDefault.acquirePermit` | `acquire()` / `acquireUninterruptibly()` | `tryAcquire(60s)`，等不到抛 `IOException`（流式与非流式同一处） |
+
+细节：`SESSION_CTX` 显式带进工作线程、`REFUSAL_CTX` 复制回调用线程（不搬它，拒答会退化成
+"解析失败"）；节点输出的写点仍只在调用线程，避免"工作线程还在跑、主线程已经写了降级结果"。
+
+**这次调查真正留下的东西**：SSE 诊断入口加了一行日志 ——
+`SSE 诊断请求到达 CN 600026 mode=full style=value`（US/HK 走共用的 `streamDiagnosis`，同样加）。
+以后再遇到"没有 `Starting diagnosis`"，这一行直接回答**请求到没到服务端**：
+有它 = 卡在管线里（现在还会被预算剪断并留下 `LLM 超时`）；没有它 = 浏览器没发或没连上。
+
+**验证**
+
+- `AnalystBudgetTest`（2 例）：预算 1s，挂住的调用必须返回、按失败记录、错误串写明"超时"、
+  工作线程**确实被打断**；`LlmConcurrencyWaitTest`：占满槽位 → 1s 内拿到明确错误。
+- 反向验证：`get(budget)` 换成 3600s、`tryAcquire` 换回 `acquire()` → 三条测试全红，恢复即绿。
+- 守卫 ⑬（`check-packages.sh`）：无上限等待出现即红；并校验 `tryAcquire` 与
+  `future.get(budgetSeconds()` 扫得到（防断言扫空）。破坏 → 红 → 恢复 → 绿。
+- 桩 e2e：预算压到 20s，挂住的 `基本面` 23.9s 被放弃并写出 error 事件，整条请求 25.1s 结束；
+  另做了"并发第二个诊断"与"杀掉客户端再接一个"两组探针，都能正常开始 —— 与上面的复核一致。

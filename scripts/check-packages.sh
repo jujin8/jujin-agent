@@ -358,8 +358,33 @@ if [ "$clock_uses" -lt 3 ]; then
     fail=1
 fi
 
+# ── ⑬ 模型调用的两处等待都必须有上限（2026-11-11）──────────────
+# 依据：真模型实跑里，旧实例的「基本面 analyst starting」之后再没有 done —— 同批六个
+# 分析师 20 秒内就完成了，整条诊断却停在原地，前端进度条不动、请求没有回音。
+# 两处"无声等待"是候选根因，都改成有上限：
+#   a) 全局并发槽位：`Semaphore.acquire()` 无上限 → tryAcquire(timeout) + 明确报错
+#   b) 分析师的 LLM 会话：多层重试叠加最坏 20 分钟 → future.get(budget) + 按缺失处理
+# 反向验证过：把任一处换回无上限写法，脚本立刻红。
+unbounded_wait=$(grep -rn --include='*.java' \
+    -E 'GLOBAL_CONCURRENCY\.(acquire|acquireUninterruptibly)\(\)' \
+    jujin-agent-assess/src/main 2>/dev/null | grep -vE ':[0-9]+: *(\*|//)' || true)
+if [ -n "$unbounded_wait" ]; then
+    echo "❌ LLM 并发槽位不得无上限等待 —— 等不到要抛错，不能静默挂住:"
+    echo "$unbounded_wait" | sed 's/^/   /'
+    fail=1
+fi
+# 扫不到东西 = 断言失效：这两个"有上限"的写法本来就必须在
+bounded_wait=$(grep -c 'tryAcquire(' \
+    jujin-agent-assess/src/main/java/com/jujin/agent/assess/llm/LlmClientDefault.java 2>/dev/null || true)
+budgeted_call=$(grep -c 'future.get(budgetSeconds()' \
+    jujin-agent-assess/src/main/java/com/jujin/agent/assess/analyst/AnalystBase.java 2>/dev/null || true)
+if [ "${bounded_wait:-0}" -lt 1 ] || [ "${budgeted_call:-0}" -lt 1 ]; then
+    echo "❌ 扫不到有上限的等待（槽位 tryAcquire=$bounded_wait，分析师预算=$budgeted_call）—— 这条断言可能扫空了"
+    fail=1
+fi
+
 if [ "$fail" -eq 0 ]; then
     n=$(wc -l < "$tmp" | tr -d ' ')
-    echo "✅ quant 包依赖是 DAG（$n 条跨包依赖，0 环），quant/assess 均不依赖 data.db；storage 契约面无反向依赖，端口化债务未增加；提示词正文与装配只在 render；图机（flow）不认识节点；业务日期只来自注入时钟"
+    echo "✅ quant 包依赖是 DAG（$n 条跨包依赖，0 环），quant/assess 均不依赖 data.db；storage 契约面无反向依赖，端口化债务未增加；提示词正文与装配只在 render；图机（flow）不认识节点；业务日期只来自注入时钟；模型调用的等待都有上限"
 fi
 exit "$fail"

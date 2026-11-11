@@ -76,6 +76,47 @@ public abstract class AnalystBase implements Analyst {
      */
     private static final ThreadLocal<SessionCtx> SESSION_CTX = new ThreadLocal<>();
 
+    /**
+     * 单个分析师**整次 LLM 会话**的预算（秒）—— 超时按缺失处理，不拖住整条管线。
+     *
+     * <h2>为什么必须有</h2>
+     * 一次 {@code chatStructured} 内部有自己的阶梯（空内容最多 3 次，每次 150s deadline），
+     * 外面还套着分析师级的 {@link #maxAttempts()}（基本面 = 3）。最坏情况是
+     * 3 × 3 × 150s ≈ 22 分钟没有任何输出。
+     *
+     * <p>2026-11-11 真模型实跑抓到的正是这个形态：旧实例上「基本面 analyst starting」
+     * 之后再没有 done，六个同批分析师早就完成了，整条诊断因此停在原地 —— 前端只有
+     * 一个不再变化的进度条，HTTP 请求也没有回音。
+     *
+     * <p>超时**不是**再等一轮：这一维按缺失处理（降级文案 + error 锚点 → SSE error 事件），
+     * 管线继续跑。一条挂住的连接不该决定整次诊断的结局。
+     */
+    private static final com.jujin.freeway.ioc.symbol.SymbolSpec<Integer> BUDGET_SECONDS =
+        com.jujin.freeway.ioc.symbol.SymbolSpec.of("LLM_ANALYST_TIMEOUT_SECONDS", Integer.class, 240,
+            Integer::parseInt);
+
+    /** 预算的生效值（环境变量覆盖，下限 10s —— 再短会把正常调用剪掉）。 */
+    private static final int ANALYST_BUDGET_SECONDS = resolveBudget();
+
+    private static int resolveBudget() {
+        try {
+            return Math.max(10, BUDGET_SECONDS.parse(
+                com.jujin.agent.storage.EnvCascade.resolve(BUDGET_SECONDS.key())));
+        } catch (IllegalArgumentException e) {
+            return BUDGET_SECONDS.defaultValue();
+        }
+    }
+
+    /**
+     * LLM 调用跑在这里 —— 虚拟线程按任务创建，超时后立刻放手（不占平台线程）。
+     *
+     * <p>为什么不是 {@code future.orTimeout} 之类：我们要的是"**不再等**这个结果"，
+     * 而不是"把调用杀掉"——底层 HTTP 有自己的 150s deadline，会自己收尾并归还
+     * 全局并发槽位；这里只负责让节点在一个上界内返回。
+     */
+    private static final java.util.concurrent.ExecutorService LLM_WORKER =
+        java.util.concurrent.Executors.newVirtualThreadPerTaskExecutor();
+
     /** 每诊断上下文快照。 */
     protected record SessionCtx(DataSession session, TopicDataResolver store, String investStyle,
                                 LocalDate asOf) {}
@@ -194,9 +235,11 @@ public abstract class AnalystBase implements Analyst {
         ctx.put(contextKey(role()), context);
 
         REFUSAL_CTX.remove();
-        JsonObject r = (maxAttempts() > 1)
-            ? callLlmWithRetry(context, name, market)
-            : callLlmOnce(context, name, market);
+        final String prompt = context;          // 上面的拼接改了 context 的引用，lambda 要一个不变量
+        Budgeted call = callWithinBudget(() -> (maxAttempts() > 1)
+            ? callLlmWithRetry(prompt, name, market)
+            : callLlmOnce(prompt, name, market));
+        JsonObject r = call.value();
         String refusal = REFUSAL_CTX.get();
         REFUSAL_CTX.remove();
 
@@ -223,9 +266,12 @@ public abstract class AnalystBase implements Analyst {
             out().confidence = 0;
             // 拒答与"格式坏了"是两件事：前者是供应商内容策略，重新调也不会变；
             // 后者可能是提示词/模型问题。错误串会进 PM 的上下文，必须能分辨。
-            ctx.put(KEY.error(node()), refusal != null
-                ? "模型拒答（供应商内容策略）：" + refusal
-                : (r == null ? "retry exhausted" : "unparseable LLM output"));
+            // 超时是第三种：不是模型说的，是"我们不再等了"—— 也要说清楚。
+            ctx.put(KEY.error(node()), call.timedOut()
+                ? "LLM 超时：预算 " + budgetSeconds() + "s 用尽（该维度按缺失处理）"
+                : refusal != null
+                    ? "模型拒答（供应商内容策略）：" + refusal
+                    : (r == null ? "retry exhausted" : "unparseable LLM output"));
         }
         NodeOutput.put(ctx, this);
         if (r != null && !isEmptyResult(r)) {
@@ -277,7 +323,12 @@ public abstract class AnalystBase implements Analyst {
             // 用户消息的拼法在 render（纪律块追加在末尾，理由见 AnalystPrompts#followup）
             String asked = AnalystPrompts.followup(context, question);
 
-            JsonObject r = callLlmOnce(asked, name, market);
+            Budgeted call = callWithinBudget(() -> callLlmOnce(asked, name, market));
+            if (call.timedOut()) {
+                return label() + "未能回答（超时 " + budgetSeconds()
+                    + "s，已放弃这次追问）。可以基于已有报告继续判断。";
+            }
+            JsonObject r = call.value();
             if (r == null) {
                 return label() + "未能回答（LLM 调用失败）。可以基于已有报告继续判断。";
             }
@@ -313,7 +364,10 @@ public abstract class AnalystBase implements Analyst {
             REFUSAL_CTX.set(e.getMessage());
             return null;
         } catch (Exception e) {
-            LOG.warn("{} analysis failed: {}", label(), e.getMessage());
+            // 中断（预算到点被取消）的 message 是 null —— 只打 null 会让人以为"没原因"，
+            // 而这条日志正是事后判断"是超时还是网络错"的依据
+            LOG.warn("{} analysis failed: {}", label(),
+                e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage());
             return null;
         }
     }
@@ -383,6 +437,66 @@ public abstract class AnalystBase implements Analyst {
             }
         }
         return null;
+    }
+
+    // ── 预算 ─────────────────────────────────────────────────
+
+    /** 本分析师的 LLM 预算（秒）。测试覆盖成 1 秒来钉住超时路径。 */
+    protected int budgetSeconds() { return ANALYST_BUDGET_SECONDS; }
+
+    /**
+     * 一次 LLM 会话的结果：值、或"预算用尽"。
+     *
+     * <p>为什么把超时和"调用失败返回 null"分开：两者在 ctx 里的解释不同 ——
+     * 一个是"等太久了"，一个是"模型/网络说了不行"，错误串要能分辨（它会进 PM 的上下文）。
+     */
+    protected record Budgeted(JsonObject value, boolean timedOut) {
+        static Budgeted of(JsonObject v) { return new Budgeted(v, false); }
+        static Budgeted timeout()      { return new Budgeted(null, true); }
+    }
+
+    /**
+     * 在预算内跑一次 LLM 会话（可含重试）。
+     *
+     * <p>线程绑定的状态**显式带过去**：{@code SESSION_CTX}（追问型分析师要在 callLlm 里读
+     * 数据会话）由调用线程复制进工作线程；{@code REFUSAL_CTX} 由工作线程写、成功时再复制回来
+     * —— 拒答原话是"这次调用的事实"，漏掉它错误串就退化成"解析失败"。
+     *
+     * <p>超时只做两件事：取消（让底层 HTTP 尽快收尾）和交回一个标记。**不在调用线程上
+     * 写任何节点输出** —— 输出的写点仍全部留在 {@link #analyzeInner}，避免"工作线程还在跑，
+     * 主线程已经写了降级结果"的竞态。
+     */
+    protected Budgeted callWithinBudget(java.util.function.Supplier<JsonObject> work) {
+        SessionCtx session = SESSION_CTX.get();
+        var refusal = new java.util.concurrent.atomic.AtomicReference<String>();
+        var future = LLM_WORKER.submit(() -> {
+            SESSION_CTX.set(session);
+            try {
+                return work.get();
+            } finally {
+                refusal.set(REFUSAL_CTX.get());
+                REFUSAL_CTX.remove();
+                SESSION_CTX.remove();
+            }
+        });
+        try {
+            JsonObject r = future.get(budgetSeconds(), java.util.concurrent.TimeUnit.SECONDS);
+            REFUSAL_CTX.set(refusal.get());
+            return Budgeted.of(r);
+        } catch (java.util.concurrent.TimeoutException e) {
+            future.cancel(true);
+            LOG.warn("{} 的 LLM 会话超过 {}s 预算，本次按缺失处理（不拖住管线）",
+                label(), budgetSeconds());
+            return Budgeted.timeout();
+        } catch (InterruptedException e) {
+            future.cancel(true);
+            Thread.currentThread().interrupt();
+            return Budgeted.timeout();
+        } catch (java.util.concurrent.ExecutionException e) {
+            Throwable cause = e.getCause() != null ? e.getCause() : e;
+            LOG.warn("{} 的 LLM 工作线程异常：{}", label(), cause.getMessage());
+            return Budgeted.timeout();
+        }
     }
 
     /* ── Hook methods ───────────────────────────────────────── */
