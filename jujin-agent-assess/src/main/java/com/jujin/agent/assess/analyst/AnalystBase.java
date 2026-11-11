@@ -332,7 +332,7 @@ public abstract class AnalystBase implements Analyst {
         if (message == null) return false;
         String m = message.toLowerCase(java.util.Locale.ROOT);
         for (String marker : new String[]{"429", " 500", " 502", " 503", " 504",
-                "timed out", "deadline exceeded", "connection reset"}) {
+                "timed out", "deadline exceeded", "connection reset", "empty body"}) {
             if (m.contains(marker)) return true;
         }
         return false;
@@ -364,10 +364,11 @@ public abstract class AnalystBase implements Analyst {
                 return null;
             } catch (Exception e) {
                 String msg = e.getMessage() == null ? "" : e.getMessage();
-                if (msg.contains("truncated")) {
-                    // 客户端已经把 max_tokens 抬到上限才抛的（见 LlmClientDefault）：从分析师这层
-                    // 再重试一次，等于把同一条抬升阶梯从头再走一遍 —— 实测是 6 次调用换同一个结果。
-                    LOG.warn("{} 输出被截断且预算已到顶，不再重试：{}", label(), msg);
+                if (msg.contains("empty content") || msg.contains("truncated")) {
+                    // 这两类错误客户端内部已经走过完整阶梯（空内容：3 次带退避；截断：抬预算到顶）。
+                    // 从分析师这层再重试一次，等于把同一条阶梯从头再走一遍 ——
+                    // 实测（截断/空内容桩，2026-11-11）都是 6 次调用换同一个结果。
+                    LOG.warn("{} 客户端阶梯已用完（空内容/截断），不再重试：{}", label(), msg);
                     return null;
                 }
                 boolean transientError = transientError(e.getMessage());

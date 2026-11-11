@@ -79,6 +79,31 @@
 差点被当成产品 bug 报出去。修法：`setExecutor(newCachedThreadPool())` + 挂住时长收到 160 秒
 （略大于客户端 150 秒 deadline）。
 
+### 空响应的两种形态（2026-11-11，同一个桩）
+
+`--fail empty`（200 + **0 字节正文**）与 `--fail empty-content`（200 + 外壳正常但 `content=""`）。
+两者看起来都是"空的"，但走的是两条不同的路，而且**各有一个问题**。
+
+| 形态 | 修复前 | 修复后 |
+|---|---|---|
+| 空 body（0 字节） | 抛 `Unexpected end of input at index 0` —— 排障时看不出"响应是空的"；且不算瞬时故障，**不退避** | `LLM returned empty body (HTTP 200, 0 bytes) — 代理/网关截断或上游异常`，按瞬时故障**退避 1.5s** 后重试 |
+| 空 content（`content=""`） | 客户端 3 次阶梯（1.5s/3s 退避）走完抛错，**分析师再从头走一遍 = 6 次调用** | 仍是 3 次；分析师层认出"客户端阶梯已用完"，不再重复 |
+
+**两处修法的依据**
+
+1. 空 body 那条：`callRawAt` 原来直接 `JsonUtils.parseObject(resp.body())`，
+   0 字节时抛的是解析库的原话。现在先判空给一句人话，再把 JSON 解析异常包一层
+   （`LLM response body is not JSON (HTTP 200, N bytes)`）—— 两种坏法不再混在一起。
+2. 空 content 那条：和上一节的截断是同一个模式 —— **客户端内部已经有阶梯，上层不要再重走**。
+   `callLlmWithRetry` 现在对 `empty content` / `truncated` 直接返回空，不再重试。
+
+**实跑复验**：空 body → 2 次调用（1 次失败 + 1.5s 退避后重试）、质量门 6/7、降级 `[role_policy]`；
+空 content → **3 次**调用（原 6 次）、6/7、降级 `[role_policy]`。
+两条都是"持续失败"的剧本，所以降级是正确结果；换成 `--fail-count 1` 都能恢复（与 5xx/429 同构）。
+
+**测试**：`LlmEmptyResponseTest`（真 HTTP 桩）钉住"空 body 说清是空的、带回状态码"与
+"空 content 的阶梯恰好 3 次"；`TransientErrorTest` 补了 empty body 属于瞬时故障。
+
 ### 5xx 的覆盖（2026-11-11，同一个桩）
 
 第五种剧本 `--fail 5xx`（=`500`，另有 `--fail 502`）：服务端错误，与 429 同属"等一会儿再试可能就好"。

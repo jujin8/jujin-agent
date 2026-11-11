@@ -41,6 +41,10 @@ import java.util.List;
  *
  * # 服务端 5xx（默认 500；也可 --fail 502）
  * java tools/llm-stub/LlmStub.java --roles policy --fail 5xx --fail-count 1
+ *
+ * # 空响应：200 但正文 0 字节（协议层异常）／200 但 content 为空串（模型空壳）
+ * java tools/llm-stub/LlmStub.java --roles policy --fail empty
+ * java tools/llm-stub/LlmStub.java --roles policy --fail empty-content
  * </pre>
  *
  * <h2>三种失败模式，覆盖三类"模型端不听话"</h2>
@@ -53,7 +57,11 @@ import java.util.List;
  *       半截 JSON）—— 真实模型在 reasoning 吃满预算时就是这么回来的，
  *       最容易被误当成"格式坏了"；</li>
  *   <li>{@code --fail 5xx} / {@code 500} / {@code 502}：**服务端错误**（网关抖动、上游过载）。
- *       与 429 同属"等一会儿再试可能就好"的一类，正好检验退避策略。</li>
+ *       与 429 同属"等一会儿再试可能就好"的一类，正好检验退避策略；</li>
+ *   <li>{@code --fail empty}：**200 但 HTTP 正文 0 字节** —— 协议层异常（代理截断、网关 bug），
+ *       连 OpenAI 外壳都没有；</li>
+ *   <li>{@code --fail empty-content}：**200 且外壳正常，但 {@code content} 为空串** ——
+ *       模型空壳（推理模型偶发 finish=stop 无正文），客户端有专门的抬预算/退避重试。</li>
  * </ul>
  * {@code --fail-count N} 控制"每个角色失败几次"：默认 0 = 一直失败（验证降级路径），
  * 设 1 则只失败第一次（验证"重试恢复"）。
@@ -131,7 +139,7 @@ public class LlmStub {
     public static void main(String[] args) throws Exception {
         int port = 9099;
         String refuse = "policy";
-        String failMode = "none";          // none | 429 | 5xx(500/502) | timeout | trunc
+        String failMode = "none";          // none|429|5xx(500/502)|timeout|trunc|empty|empty-content
         int failCount = 0;                 // 0 = 一直失败；N = 每个角色只失败 N 次
         String refusal = DEFAULT_REFUSAL;
         Path log = Path.of("/tmp/llm-stub-calls.log");
@@ -178,6 +186,22 @@ public class LlmStub {
                 try { log(logPath, "TIMEOUT:" + role, request, "-"); } catch (Exception ignored) { }
                 sleepQuietly(160_000);   // 略大于客户端 deadline（150s），够它先放弃
                 closeQuietly(exchange);
+                return;
+            }
+            if (failThis && "empty".equals(mode)) {
+                // 200 + 零字节正文：连 JSON 外壳都没有，模拟代理截断/网关 bug
+                try { log(logPath, "EMPTY:" + role, request, "-"); } catch (Exception ignored) { }
+                exchange.sendResponseHeaders(200, -1);   // -1 = no response body
+                closeQuietly(exchange);
+                return;
+            }
+            if (failThis && "empty-content".equals(mode)) {
+                // 200 + 正常外壳 + content 空串：模型空壳（推理模型偶发）
+                byte[] body = envelope("", "stop").getBytes(StandardCharsets.UTF_8);
+                try { log(logPath, "EMPTY-CONTENT:" + role, request, "-"); } catch (Exception ignored) { }
+                exchange.getResponseHeaders().add("Content-Type", "application/json");
+                exchange.sendResponseHeaders(200, body.length);
+                try (OutputStream os = exchange.getResponseBody()) { os.write(body); }
                 return;
             }
             if (failThis && serverErrorStatus(mode) > 0) {

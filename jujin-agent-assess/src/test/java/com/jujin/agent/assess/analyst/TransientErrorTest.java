@@ -21,6 +21,8 @@ class TransientErrorTest {
         assertTrue(AnalystBase.transientError(
             "LLM request deadline exceeded (150s) — stale connection?"));
         assertTrue(AnalystBase.transientError("Connection reset by peer"));
+        assertTrue(AnalystBase.transientError(
+            "LLM returned empty body (HTTP 200, 0 bytes) — 代理/网关截断或上游异常"));
     }
 
     /** 拒答、解析失败、401 这些不该退避：等多久都不会变，退避只会让诊断更慢。 */
