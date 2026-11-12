@@ -22,6 +22,10 @@ public final class InMemoryAsyncRunningStore implements AsyncRunningStore {
         return key != null && running.contains(key);
     }
 
+    @Override public boolean touch(SessionKey key) {
+        return key != null && running.contains(key);
+    }
+
     @Override public int count() {
         return running.size();
     }

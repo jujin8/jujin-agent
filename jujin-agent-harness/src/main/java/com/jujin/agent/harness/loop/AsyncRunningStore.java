@@ -11,5 +11,8 @@ public interface AsyncRunningStore {
 
     boolean contains(SessionKey key);
 
+    /** 续期；不存在或已过期返回 false（防止复活已被其他副本接管的登记）。 */
+    boolean touch(SessionKey key);
+
     int count();
 }

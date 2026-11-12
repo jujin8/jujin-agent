@@ -181,17 +181,19 @@ class PostgresIntegrationTest {
     @Test
     void asyncRunningAndQueueLimitAreSharedOnPostgres() {
         var db = db();
-        var key = SessionKey.of("it-async", "s");
+        String account = "it-async-" + System.nanoTime();
+        var key = SessionKey.of(account, "s");
         var running = new PostgresAsyncRunningStore(db);
         assertTrue(running.add(key));
         assertFalse(running.add(key));
+        assertTrue(running.touch(key));
         running.remove(key);
 
         var queue = new TurnQueue(new PostgresTurnQueueBackend(db));
         for (int i = 0; i < TurnQueue.MAX_PER_SESSION; i++) {
-            assertTrue(queue.offer(new TurnQueue.Item("it-async", "s", "m" + i, false)) > 0);
+            assertTrue(queue.offer(new TurnQueue.Item(account, "s", "m" + i, false)) > 0);
         }
-        assertEquals(-1, queue.offer(new TurnQueue.Item("it-async", "s", "overflow", false)));
+        assertEquals(-1, queue.offer(new TurnQueue.Item(account, "s", "overflow", false)));
     }
 
     @Test

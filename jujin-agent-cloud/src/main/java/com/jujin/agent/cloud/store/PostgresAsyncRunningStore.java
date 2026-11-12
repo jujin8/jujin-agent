@@ -59,6 +59,15 @@ public final class PostgresAsyncRunningStore implements AsyncRunningStore {
     }
 
     @Override
+    public boolean touch(SessionKey key) {
+        if (key == null) return false;
+        long now = System.currentTimeMillis();
+        return db.execute("UPDATE cloud_async_running SET expires_at = ? "
+                + "WHERE account_id = ? AND session_id = ? AND expires_at > ?",
+            now + TTL_MS, key.accountId(), key.sessionId(), now).rows() > 0;
+    }
+
+    @Override
     public int count() {
         return db.query("SELECT COUNT(*) AS n FROM cloud_async_running WHERE expires_at > ?",
             System.currentTimeMillis()).one(Long.class).orElse(0L).intValue();

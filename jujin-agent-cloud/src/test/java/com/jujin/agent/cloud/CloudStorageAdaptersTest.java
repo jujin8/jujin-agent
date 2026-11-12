@@ -245,7 +245,9 @@ class CloudStorageAdaptersTest {
         assertTrue(running.add(key));
         assertFalse(running.add(key));
         assertTrue(running.contains(key));
+        assertTrue(running.touch(key), "运行中的异步任务应能续期");
         running.remove(key);
+        assertFalse(running.touch(key), "删除后不能再续期");
 
         var queue = new TurnQueue(new PostgresTurnQueueBackend(database));
         for (int i = 0; i < TurnQueue.MAX_PER_SESSION; i++) {

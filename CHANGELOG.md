@@ -7388,6 +7388,11 @@ aigu +108.4%（超额+65.4pp）| momentum +34.5% | garp +18.5% | value +13.5%—
 | `DIAGNOSIS_DEBATE_ROUNDS` | `3` | 牛熊辩论轮次 |
 | `DIAGNOSIS_RISK_ROUNDS` | `2` | 风险辩论轮次 |
 | `MEMORY_MAX_ENTRIES` | `50` | 记忆日志最大条数 |
+## 账户/云改造 18：异步运行登记续期（2026-11-12）
+
+`AsyncRunningStore` 增加 `touch`，`AsyncTurns` 为每个受理任务每 3 分钟续期，避免超过 10 分钟的
+长任务被其他副本重复受理。真实 PG 8/8 通过，默认 `mvn verify` 1779 测试。
+
 ## 账户/云改造 17：AsyncTurns 运行登记与队列上限跨副本（2026-11-12）
 
 新增 `AsyncRunningStore`（本地/Postgres），异步提交的重复拒绝和运行计数跨副本共享；

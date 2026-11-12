@@ -6,6 +6,9 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.util.concurrent.ArrayBlockingQueue;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
@@ -34,6 +37,9 @@ public final class AsyncTurns {
 
     /** 排队上限 —— 超了直接拒。 */
     public static final int QUEUE = 8;
+
+    /** 运行登记续期间隔（登记 TTL 是 10 分钟）。 */
+    static final long RUNNING_HEARTBEAT_MS = 3 * 60 * 1000;
 
     /**
      * 提交结果。
@@ -65,6 +71,8 @@ public final class AsyncTurns {
     private final TurnRunner turns;
     private final ThreadPoolExecutor pool;
     private final AsyncRunningStore running;
+    private final ScheduledExecutorService heartbeat = Executors.newSingleThreadScheduledExecutor(
+        Thread.ofPlatform().daemon(true).name("async-running-heartbeat").factory());
 
     public AsyncTurns(TurnRunner turns) {
         this(turns, new InMemoryAsyncRunningStore());
@@ -131,6 +139,11 @@ public final class AsyncTurns {
             return Accepted.rejected(Accepted.Kind.SESSION_BUSY,
                 "该会话已有任务在跑：" + sessionId);
         }
+        var beat = heartbeat.scheduleAtFixedRate(() -> {
+            if (!running.touch(key)) {
+                LOG.warn("[async] 会话 {} 运行登记续期失败（可能已过期）", sessionId);
+            }
+        }, RUNNING_HEARTBEAT_MS, RUNNING_HEARTBEAT_MS, TimeUnit.MILLISECONDS);
         try {
             pool.execute(() -> {
                 try {
@@ -140,11 +153,13 @@ public final class AsyncTurns {
                 } catch (RuntimeException e) {
                     LOG.warn("[async] 会话 {} 提交的任务异常: {}", sessionId, e.getMessage());
                 } finally {
+                    beat.cancel(false);
                     running.remove(key);
                 }
             });
             return Accepted.ok();
         } catch (java.util.concurrent.RejectedExecutionException e) {
+            beat.cancel(false);
             running.remove(key);
             // 说清是"忙"而不是"错了" —— 用户/客户端据此重试
             return Accepted.rejected(Accepted.Kind.POOL_FULL,
@@ -179,5 +194,6 @@ public final class AsyncTurns {
     /** 关闭（测试/停机）。 */
     public void shutdown() {
         pool.shutdownNow();
+        heartbeat.shutdownNow();
     }
 }

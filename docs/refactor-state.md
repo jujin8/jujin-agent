@@ -4562,3 +4562,14 @@ cloud adapter 原先的 `db.transaction(...)` 会让并发请求互相打断。�
 **边界**：`AsyncRunningStore` 10 分钟 TTL 没有心跳续期；超过 10 分钟的异步任务可能被
 第二副本再次受理（TurnRunner 的 60s 租约仍会阻止同时执行）。队列上限已原子化，但
 `offerFront` 在极端并发下仍可能返回“已放入但随后被另一副本先 poll”。
+
+
+### 账户/云改造 18：异步运行登记续期（2026-11-12）
+
+- `AsyncRunningStore` 增加 `touch(key)`；`PostgresAsyncRunningStore` 只在登记仍存在且未过期时续期。
+- `AsyncTurns` 为每个已受理任务启动独立续期线程（每 3 分钟），任务结束/拒绝时取消；
+  避免超过 10 分钟的长任务被另一副本误判为“已释放”而重复受理。
+- H2 与真实 PG 测试覆盖续期/删除后续期失败；真实 PG 8/8 通过。
+- 默认 `mvn verify` 测试保持 1779（PG 用例由 `JJ_TEST_POSTGRES_URL` 启用）。
+
+**边界**：续期线程随异步任务生命周期，不跨进程迁移；进程崩溃后登记最多 10 分钟过期。
