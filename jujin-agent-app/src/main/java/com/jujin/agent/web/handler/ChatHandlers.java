@@ -23,12 +23,12 @@ public final class ChatHandlers {
      */
     public static final class SendMessage implements RouteHandler {
         private final com.jujin.agent.harness.loop.TurnFactory turns;
-        private final com.jujin.agent.account.AccountStore accounts;
+        private final com.jujin.agent.web.support.RequestAccounts requestAccounts;
 
         public SendMessage(@Inject com.jujin.agent.harness.loop.TurnFactory turns,
-                           @Inject com.jujin.agent.account.AccountStore accounts) {
+                           @Inject com.jujin.agent.web.support.RequestAccounts requestAccounts) {
             this.turns = turns;
-            this.accounts = accounts;
+            this.requestAccounts = requestAccounts;
         }
 
         @Override
@@ -41,7 +41,7 @@ public final class ChatHandlers {
 
             String sessionId = com.jujin.agent.session.Sessions.main();
             // 装配（策略/消息记录/失败判定）全在 TurnFactory —— 同步与异步只有执行方式不同
-            var outcome = turns.runInteractive(accounts.current(), sessionId, message,
+            var outcome = turns.runInteractive(requestAccounts.require(), sessionId, message,
                 Boolean.TRUE.equals(body.get("hitl")));
             if (!outcome.ok()) {
                 // 忙碌 ≠ 失败：409 让客户端知道"稍后重试"，502 会让它以为服务挂了。
@@ -76,13 +76,13 @@ public final class ChatHandlers {
      */
     public static final class SendMessageAsync implements RouteHandler {
         private final com.jujin.agent.harness.loop.TurnFactory turns;
-        private final com.jujin.agent.account.AccountStore accounts;
+        private final com.jujin.agent.web.support.RequestAccounts requestAccounts;
 
         @Inject
         public SendMessageAsync(@Inject com.jujin.agent.harness.loop.TurnFactory turns,
-                                @Inject com.jujin.agent.account.AccountStore accounts) {
+                                @Inject com.jujin.agent.web.support.RequestAccounts requestAccounts) {
             this.turns = turns;
-            this.accounts = accounts;
+            this.requestAccounts = requestAccounts;
         }
 
         @Override
@@ -94,7 +94,7 @@ public final class ChatHandlers {
             if (message == null || message.isBlank()) throw badRequest("缺少 message");
 
             String sessionId = com.jujin.agent.session.Sessions.main();
-            var accepted = turns.submitInteractive(accounts.current(), sessionId, message,
+            var accepted = turns.submitInteractive(requestAccounts.require(), sessionId, message,
                 Boolean.TRUE.equals(body.get("hitl")));
 
             if (!accepted.accepted()) {
@@ -140,18 +140,18 @@ public final class ChatHandlers {
      */
     public static final class GetHistory implements RouteHandler {
         private final SessionStore sessions;
-        private final com.jujin.agent.account.AccountStore accounts;
+        private final com.jujin.agent.web.support.RequestAccounts requestAccounts;
 
         @Inject
         public GetHistory(@Inject SessionStore sessions,
-                          @Inject com.jujin.agent.account.AccountStore accounts) {
+                          @Inject com.jujin.agent.web.support.RequestAccounts requestAccounts) {
             this.sessions = sessions;
-            this.accounts = accounts;
+            this.requestAccounts = requestAccounts;
         }
 
         @Override
         public void handle(HttpContext ctx) throws Exception {
-            String userId = accounts.currentId();
+            String userId = requestAccounts.id();
             var out = new java.util.ArrayList<Map<String, Object>>();
             for (var meta : sessions.sessions(userId)) {
                 var msgs = new java.util.ArrayList<Map<String, Object>>();
@@ -182,18 +182,18 @@ public final class ChatHandlers {
      */
     public static final class ClearSession implements RouteHandler {
         private final SessionStore sessions;
-        private final com.jujin.agent.account.AccountStore accounts;
+        private final com.jujin.agent.web.support.RequestAccounts requestAccounts;
 
         @Inject
         public ClearSession(@Inject SessionStore sessions,
-                            @Inject com.jujin.agent.account.AccountStore accounts) {
+                            @Inject com.jujin.agent.web.support.RequestAccounts requestAccounts) {
             this.sessions = sessions;
-            this.accounts = accounts;
+            this.requestAccounts = requestAccounts;
         }
 
         @Override
         public void handle(HttpContext ctx) throws Exception {
-            String userId = accounts.currentId();
+            String userId = requestAccounts.id();
             String sessionId = ApiSupport.strField(ctx.queryParam("sessionId").orElse(null), "sessionId");
             if (sessionId == null || sessionId.isBlank()) {
                 sessionId = com.jujin.agent.session.Sessions.main();

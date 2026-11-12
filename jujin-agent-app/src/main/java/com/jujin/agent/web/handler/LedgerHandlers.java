@@ -21,18 +21,19 @@ public final class LedgerHandlers {
 
     public static final class Stats implements RouteHandler {
         private final LedgerStats stats;
-        private final com.jujin.agent.account.AccountStore accounts;
+        private final com.jujin.agent.web.support.RequestAccounts requestAccounts;
 
         @Inject
-        public Stats(LedgerStats stats, com.jujin.agent.account.AccountStore accounts) {
+        public Stats(LedgerStats stats, com.jujin.agent.web.support.RequestAccounts requestAccounts) {
             this.stats = stats;
-            this.accounts = accounts;
+            this.requestAccounts = requestAccounts;
         }
 
         @Override
         public void handle(HttpContext ctx) throws Exception {
-            // 默认看当前账户；?account= 显式指定（便于运维对比，但不做跨账户聚合）
-            String accountId = ctx.queryParam("account").orElse(accounts.currentId());
+            // 只认请求账户；?account= 只允许回显当前账户，不能用来读别人
+            requestAccounts.requireSame(ctx.queryParam("account").orElse(null), "account");
+            String accountId = requestAccounts.id();
             var m = LedgerStats.toMap(stats.compute(accountId));
             m.put("account", accountId);
             ctx.sendJson(200, m);
@@ -47,17 +48,17 @@ public final class LedgerHandlers {
      */
     public static final class RoleVerdicts implements RouteHandler {
         private final com.jujin.agent.ledger.AttributionStore ledger;
-        private final com.jujin.agent.account.AccountStore accounts;
+        private final com.jujin.agent.web.support.RequestAccounts requestAccounts;
 
         @Inject
         public RoleVerdicts(com.jujin.agent.ledger.AttributionStore ledger,
-                            com.jujin.agent.account.AccountStore accounts) {
+                            com.jujin.agent.web.support.RequestAccounts requestAccounts) {
             this.ledger = ledger;
-            this.accounts = accounts;
+            this.requestAccounts = requestAccounts;
         }
 
         @Override public void handle(HttpContext ctx) throws Exception {
-            String accountId = accounts.currentId();
+            String accountId = requestAccounts.id();
             // ?slice=none|pos|trend|vol|mkt —— 情境分片（分桶在查询时做，原始值不动）
             String slice = ctx.queryParam("slice").orElse("none");
             var rows = new java.util.ArrayList<java.util.Map<String, Object>>();

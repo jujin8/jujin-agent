@@ -38,14 +38,14 @@ public final class SessionHandlers {
     public static final class Events implements RouteHandler {
         private final SessionStore store;
         private final SessionHub hub;
-        private final com.jujin.agent.account.AccountStore accounts;
+        private final com.jujin.agent.web.support.RequestAccounts requestAccounts;
 
         @Inject
         public Events(SessionStore store, SessionHub hub,
-                      com.jujin.agent.account.AccountStore accounts) {
+                      com.jujin.agent.web.support.RequestAccounts requestAccounts) {
             this.store = store;
             this.hub = hub;
-            this.accounts = accounts;
+            this.requestAccounts = requestAccounts;
         }
 
         @Override
@@ -63,7 +63,7 @@ public final class SessionHandlers {
                 }
             }
 
-            String accountId = accounts.currentId();
+            String accountId = requestAccounts.id();
             if (!store.exists(accountId, sessionId)) {
                 // 会话不存在时**不假装空流**：前端据此提示"会话不存在"而不是"没有进度"
                 throw badRequest("会话不存在：" + sessionId);
@@ -83,10 +83,13 @@ public final class SessionHandlers {
      */
     public static final class Interrupt implements RouteHandler {
         private final com.jujin.agent.harness.loop.TurnFactory turns;
+        private final com.jujin.agent.web.support.RequestAccounts requestAccounts;
 
         @Inject
-        public Interrupt(com.jujin.agent.harness.loop.TurnFactory turns) {
+        public Interrupt(com.jujin.agent.harness.loop.TurnFactory turns,
+                         com.jujin.agent.web.support.RequestAccounts requestAccounts) {
             this.turns = turns;
+            this.requestAccounts = requestAccounts;
         }
 
         @Override
@@ -94,7 +97,7 @@ public final class SessionHandlers {
             String sessionId = pathVar(ctx, "id");
             if (sessionId == null || sessionId.isBlank()) throw badRequest("缺少会话 id");
             // 停止 = 中止这一轮 + **暂停队列**（排队的消息不丢，但不自动续跑）
-            boolean running = turns.interrupt(sessionId);
+            boolean running = turns.interrupt(requestAccounts.id(), sessionId);
             ctx.sendJson(202, Map.of(
                 "sessionId", sessionId,
                 "requested", true,
@@ -112,20 +115,20 @@ public final class SessionHandlers {
      */
     public static final class ContinueQueue implements RouteHandler {
         private final com.jujin.agent.harness.loop.TurnFactory turns;
-        private final com.jujin.agent.account.AccountStore accounts;
+        private final com.jujin.agent.web.support.RequestAccounts requestAccounts;
 
         @Inject
         public ContinueQueue(com.jujin.agent.harness.loop.TurnFactory turns,
-                             @Inject com.jujin.agent.account.AccountStore accounts) {
+                             @Inject com.jujin.agent.web.support.RequestAccounts requestAccounts) {
             this.turns = turns;
-            this.accounts = accounts;
+            this.requestAccounts = requestAccounts;
         }
 
         @Override
         public void handle(HttpContext ctx) throws Exception {
             String sessionId = pathVar(ctx, "id");
             if (sessionId == null || sessionId.isBlank()) throw badRequest("缺少会话 id");
-            int queued = turns.resumeQueue(accounts.current(), sessionId, false);
+            int queued = turns.resumeQueue(requestAccounts.require(), sessionId, false);
             ctx.sendJson(202, Map.of(
                 "sessionId", sessionId,
                 "resumed", true,
@@ -148,13 +151,13 @@ public final class SessionHandlers {
      */
     public static final class Steer implements RouteHandler {
         private final com.jujin.agent.harness.loop.TurnFactory turns;
-        private final com.jujin.agent.account.AccountStore accounts;
+        private final com.jujin.agent.web.support.RequestAccounts requestAccounts;
 
         @Inject
         public Steer(com.jujin.agent.harness.loop.TurnFactory turns,
-                     com.jujin.agent.account.AccountStore accounts) {
+                     com.jujin.agent.web.support.RequestAccounts requestAccounts) {
             this.turns = turns;
-            this.accounts = accounts;
+            this.requestAccounts = requestAccounts;
         }
 
         @Override
@@ -167,7 +170,7 @@ public final class SessionHandlers {
             String message = com.jujin.agent.web.support.ApiSupport.strField(body.get("message"), "message");
             if (message == null || message.isBlank()) throw badRequest("缺少 message");
 
-            var receipt = turns.steer(accounts.current(), sessionId, message,
+            var receipt = turns.steer(requestAccounts.require(), sessionId, message,
                 Boolean.TRUE.equals(body.get("hitl")));
 
             var out = new LinkedHashMap<String, Object>();
@@ -256,7 +259,7 @@ public final class SessionHandlers {
 
 
         private final SessionStore store;
-        private final com.jujin.agent.account.AccountStore accounts;
+        private final com.jujin.agent.web.support.RequestAccounts requestAccounts;
         /**
          * 排队状态就活在这个对象里（{@code TurnFactory} 的计数只是转发）。
          * 直接拿队列而不是拿 {@code TurnFactory}：列表页只读状态，不需要装配一轮对话的一堆依赖。
@@ -266,19 +269,19 @@ public final class SessionHandlers {
         private final long stallHintMs;
 
         @Inject
-        public ListSessions(SessionStore store, com.jujin.agent.account.AccountStore accounts,
+        public ListSessions(SessionStore store, com.jujin.agent.web.support.RequestAccounts requestAccounts,
                             com.jujin.agent.harness.loop.TurnQueue queue,
                             @com.jujin.freeway.ioc.annotation.Symbol(
                                 "${agent.turn.stall-ms:300000}") long stallHintMs) {
             this.store = store;
-            this.accounts = accounts;
+            this.requestAccounts = requestAccounts;
             this.queue = queue;
             this.stallHintMs = Math.max(0, stallHintMs);
         }
 
         @Override
         public void handle(HttpContext ctx) throws Exception {
-            String accountId = accounts.currentId();
+            String accountId = requestAccounts.id();
             var out = new ArrayList<Map<String, Object>>();
             for (var meta : store.sessions(accountId)) {
                 var state = store.state(accountId, meta.sessionId(), STALE_MS);

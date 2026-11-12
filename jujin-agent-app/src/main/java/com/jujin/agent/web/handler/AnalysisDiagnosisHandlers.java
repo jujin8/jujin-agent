@@ -40,10 +40,10 @@ public final class AnalysisDiagnosisHandlers {
     public static final class BatchDiagnose implements RouteHandler {
         private final DiagnosisEngine graph;
         private final WatchlistStore wl;
-        private final com.jujin.agent.account.AccountStore accounts;
+        private final com.jujin.agent.web.support.RequestAccounts requestAccounts;
         public BatchDiagnose(@Inject DiagnosisEngine graph, @Inject WatchlistStore wl,
-                             @Inject com.jujin.agent.account.AccountStore accounts) {
-            this.graph = graph; this.wl = wl; this.accounts = accounts;
+                             @Inject com.jujin.agent.web.support.RequestAccounts requestAccounts) {
+            this.graph = graph; this.wl = wl; this.requestAccounts = requestAccounts;
         }
         @Override public void handle(HttpContext ctx) throws Exception {
             // {market} 无约束时 GET batch/status 落入本路由（market="status"）→ 400 而非 500
@@ -56,8 +56,8 @@ public final class AnalysisDiagnosisHandlers {
             var results = new ArrayList<Map<String, Object>>();
             for (String code : stocks) {
                 try {
-                    var r = "light".equals(mode) ? graph.diagnoseLight(accounts.currentId(), code, m, null, null)
-                        : graph.diagnose(accounts.currentId(), code, m, null, null);
+                    var r = "light".equals(mode) ? graph.diagnoseLight(requestAccounts.id(), code, m, null, null)
+                        : graph.diagnose(requestAccounts.id(), code, m, null, null);
                     results.add(Map.of("code", r.ticker(), "name", r.tickerName(),
                         "decision", r.decision().name(), "confidence", r.confidence(),
                         "position", r.position()));
@@ -75,13 +75,13 @@ public final class AnalysisDiagnosisHandlers {
         private final DiagnosisStore store;
         private final PipelineAssembly assembly;
         private final DiagnosisFreshness freshness;
-        private final com.jujin.agent.account.AccountStore accounts;
+        private final com.jujin.agent.web.support.RequestAccounts requestAccounts;
         public ReRun(@Inject DiagnosisEngine graph, @Inject DiagnosisStore store,
                      @Inject PipelineAssembly assembly, @Inject DiagnosisFreshness freshness,
-                     @Inject com.jujin.agent.account.AccountStore accounts) {
+                     @Inject com.jujin.agent.web.support.RequestAccounts requestAccounts) {
             this.graph = graph; this.store = store;
             this.assembly = assembly; this.freshness = freshness;
-            this.accounts = accounts;
+            this.requestAccounts = requestAccounts;
         }
         @Override public void handle(HttpContext ctx) throws Exception {
             String code = decode(pathVar(ctx, "code"));
@@ -91,12 +91,12 @@ public final class AnalysisDiagnosisHandlers {
             String investStyle = queryParam(ctx, "investStyle");
             if (investStyle == null || investStyle.isBlank()) investStyle = "value";
             Market market = Market.detect(code);
-            var result = "light".equals(mode) ? graph.diagnoseLight(accounts.currentId(), code, market, null, investStyle)
-                : graph.diagnose(accounts.currentId(), code, market, null, investStyle);
+            var result = "light".equals(mode) ? graph.diagnoseLight(requestAccounts.id(), code, market, null, investStyle)
+                : graph.diagnose(requestAccounts.id(), code, market, null, investStyle);
             Optional<String> fp = freshness.fingerprint(code, market,
                 InvestStyle.of(investStyle), assembly.getDagJson(),
                 assembly.debateRounds(), assembly.riskRounds(), mode);
-            store.save(accounts.currentId(), result, market, investStyle, fp.orElse(null));
+            store.save(requestAccounts.id(), result, market, investStyle, fp.orElse(null));
             ctx.sendJson(200, Map.of("rerun", code, "decision", result.decision().name(),
                 "confidence", result.confidence(), "position", result.position()));
         }

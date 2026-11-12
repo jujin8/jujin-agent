@@ -71,7 +71,7 @@ public final class AnalysisBacktestRunHandlers {
         private final BatchScoringService batchService;
         private final EventBus eventBus;
         /** 账户（决策账本按账户分区）。 */
-        private final com.jujin.agent.account.AccountStore accounts;
+        private final com.jujin.agent.web.support.RequestAccounts requestAccounts;
         private final List<StrategyPlugin> strategyPlugins;
         private final StrategyHealthService strategyHealth;
         /** 决策落库：**同步**写在引擎回调线程里（走事件总线会与 Completed 抢跑，实测踩到）。 */
@@ -85,7 +85,7 @@ public final class AnalysisBacktestRunHandlers {
                            @Inject EventBus eventBus,
                            @Inject List<StrategyPlugin> strategyPlugins,
                            @Inject StrategyHealthService strategyHealth,
-                           @Inject com.jujin.agent.account.AccountStore accounts,
+                           @Inject com.jujin.agent.web.support.RequestAccounts requestAccounts,
                            @Inject com.jujin.agent.analysis.event.BacktestLedgerWriter ledgerWriter,
                            @Inject com.jujin.agent.judgment.LedgerBackfill ledgerBackfill) {
             this.jobs = jobs;
@@ -95,7 +95,7 @@ public final class AnalysisBacktestRunHandlers {
             this.eventBus = eventBus;
             this.strategyPlugins = strategyPlugins;
             this.strategyHealth = strategyHealth;
-            this.accounts = accounts;
+            this.requestAccounts = requestAccounts;
             this.ledgerWriter = ledgerWriter;
             this.ledgerBackfill = ledgerBackfill;
         }
@@ -134,6 +134,8 @@ public final class AnalysisBacktestRunHandlers {
             if (batchService.isRunning()) {
                 throw new ApiException(409, "批量评分正在运行，请稍后再试");
             }
+            // 回调运行在回测线程：账户必须在提交前捕获，不能在线程里再读 RequestContext。
+            final String accountId = requestAccounts.id();
             // 任务启动标志：异步任务接手信号量后由任务 finally 释放；
             // 启动前抛异常（未知策略等）由全局 ErrorHandler 统一映射为错误响应。
             String strategyId = queryParam(ctx, "strategy", "momentum");
@@ -231,7 +233,7 @@ public final class AnalysisBacktestRunHandlers {
                         bridgeOf(runId).onOrderExecuted(date, orders, fills, nav, scores);
                         // **同步写**：事件总线是异步派发，Completed 会先于成交事件到达
                         // （实测），那时回填扫不到任何行
-                        ledgerWriter.onOrdersExecuted(accounts.currentId(), runId, date, orders,
+                        ledgerWriter.onOrdersExecuted(accountId, runId, date, orders,
                             scores);
                     }
 
@@ -248,7 +250,7 @@ public final class AnalysisBacktestRunHandlers {
                         // 写完就回填：此刻成交行已在库里（同步写），回测本身也有全部历史 K 线
                         try {
                             int wrote = ledgerWriter.finish(runId);
-                            var filled = ledgerBackfill.run(accounts.currentId(),
+                            var filled = ledgerBackfill.run(accountId,
                                 java.time.LocalDate.now().plusDays(400));
                             LOG.info("回测决策落库 {} 条，回填 {} 条", wrote, filled.filled());
                         } catch (RuntimeException ex) {

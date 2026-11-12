@@ -1,7 +1,7 @@
 package com.jujin.agent.web.handler;
 
 import com.jujin.agent.judgment.PlaybookGenerator;
-import com.jujin.agent.account.AccountStore;
+import com.jujin.agent.web.support.RequestAccounts;
 import com.jujin.agent.storage.port.PlaybookLifecyclePort;
 import com.jujin.freeway.http.HttpContext;
 import com.jujin.freeway.http.route.RouteHandler;
@@ -28,12 +28,12 @@ public final class PlaybookHandlers {
 
     public static final class ListEntries implements RouteHandler {
         private final PlaybookLifecyclePort playbook;
-        private final AccountStore accounts;
-        @Inject public ListEntries(PlaybookLifecyclePort playbook, AccountStore accounts) {
-            this.playbook = playbook; this.accounts = accounts;
+        private final RequestAccounts requestAccounts;
+        @Inject public ListEntries(PlaybookLifecyclePort playbook, RequestAccounts requestAccounts) {
+            this.playbook = playbook; this.requestAccounts = requestAccounts;
         }
         @Override public void handle(HttpContext ctx) throws Exception {
-            String accountId = accounts.currentId();
+            String accountId = requestAccounts.id();
             String status = ctx.queryParam("status").orElse(null);
             var rows = new ArrayList<Map<String, Object>>();
             for (var e : playbook.list(accountId, status)) {
@@ -63,12 +63,12 @@ public final class PlaybookHandlers {
 
     public static final class Generate implements RouteHandler {
         private final PlaybookGenerator generator;
-        private final AccountStore accounts;
-        @Inject public Generate(PlaybookGenerator generator, AccountStore accounts) {
-            this.generator = generator; this.accounts = accounts;
+        private final RequestAccounts requestAccounts;
+        @Inject public Generate(PlaybookGenerator generator, RequestAccounts requestAccounts) {
+            this.generator = generator; this.requestAccounts = requestAccounts;
         }
         @Override public void handle(HttpContext ctx) throws Exception {
-            String accountId = accounts.currentId();
+            String accountId = requestAccounts.id();
             var g = generator.generate(accountId);
             ctx.sendJson(200, Map.of("account", accountId, "scanned", g.scanned(),
                 "created", g.created(), "skipped", g.skipped()));
@@ -78,13 +78,13 @@ public final class PlaybookHandlers {
     public static final class Verify implements RouteHandler {
         private final PlaybookGenerator generator;
         private final PlaybookLifecyclePort playbook;
-        private final AccountStore accounts;
+        private final RequestAccounts requestAccounts;
         @Inject public Verify(PlaybookGenerator generator, PlaybookLifecyclePort playbook,
-                              AccountStore accounts) {
-            this.generator = generator; this.playbook = playbook; this.accounts = accounts;
+                              RequestAccounts requestAccounts) {
+            this.generator = generator; this.playbook = playbook; this.requestAccounts = requestAccounts;
         }
         @Override public void handle(HttpContext ctx) throws Exception {
-            String accountId = accounts.currentId();
+            String accountId = requestAccounts.id();
             String id = com.jujin.agent.web.support.ApiSupport.pathVar(ctx, "id");
             var e = playbook.get(accountId, id);
             if (e == null) {
@@ -106,12 +106,12 @@ public final class PlaybookHandlers {
 
     public static final class Activate implements RouteHandler {
         private final PlaybookLifecyclePort playbook;
-        private final AccountStore accounts;
-        @Inject public Activate(PlaybookLifecyclePort playbook, AccountStore accounts) {
-            this.playbook = playbook; this.accounts = accounts;
+        private final RequestAccounts requestAccounts;
+        @Inject public Activate(PlaybookLifecyclePort playbook, RequestAccounts requestAccounts) {
+            this.playbook = playbook; this.requestAccounts = requestAccounts;
         }
         @Override public void handle(HttpContext ctx) throws Exception {
-            String accountId = accounts.currentId();
+            String accountId = requestAccounts.id();
             String id = com.jujin.agent.web.support.ApiSupport.pathVar(ctx, "id");
             boolean ok = playbook.activate(accountId, id);
             ctx.sendJson(ok ? 200 : 409, Map.of("id", id, "activated", ok,
@@ -121,12 +121,12 @@ public final class PlaybookHandlers {
 
     public static final class Retire implements RouteHandler {
         private final PlaybookLifecyclePort playbook;
-        private final AccountStore accounts;
-        @Inject public Retire(PlaybookLifecyclePort playbook, AccountStore accounts) {
-            this.playbook = playbook; this.accounts = accounts;
+        private final RequestAccounts requestAccounts;
+        @Inject public Retire(PlaybookLifecyclePort playbook, RequestAccounts requestAccounts) {
+            this.playbook = playbook; this.requestAccounts = requestAccounts;
         }
         @Override public void handle(HttpContext ctx) throws Exception {
-            String accountId = accounts.currentId();
+            String accountId = requestAccounts.id();
             String id = com.jujin.agent.web.support.ApiSupport.pathVar(ctx, "id");
             String why = ctx.queryParam("reason").orElse("手动撤回");
             boolean ok = playbook.retire(accountId, id, why);

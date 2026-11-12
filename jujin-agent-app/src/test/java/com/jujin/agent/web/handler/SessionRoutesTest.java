@@ -1,6 +1,11 @@
 package com.jujin.agent.web.handler;
 
 import com.jujin.agent.account.AccountStore;
+import com.jujin.agent.runtime.identity.RequestAccount;
+import com.jujin.agent.runtime.identity.RequestContext;
+import com.jujin.agent.storage.Market;
+import com.jujin.agent.web.support.RequestAccounts;
+import com.jujin.freeway.http.route.RouteHandler;
 import com.jujin.agent.session.SessionStore;
 import com.jujin.agent.harness.session.SessionHub;
 import com.jujin.agent.runtime.event.EventProtocol;
@@ -23,6 +28,22 @@ import static org.junit.jupiter.api.Assertions.*;
 class SessionRoutesTest {
 
     private static final String ACC = "local";
+
+    private static RequestAccounts accounts(Path dir) {
+        return new RequestAccounts(new AccountStore(dir));
+    }
+
+    /** 直接调 Handler 的测试没有 HTTP filter，必须在测试里显式开账户作用域。 */
+    private static void handle(RouteHandler handler, HttpContext ctx) throws Exception {
+        handleAs(ACC, handler, ctx);
+    }
+
+    private static void handleAs(String accountId, RouteHandler handler, HttpContext ctx) throws Exception {
+        RequestContext.call(RequestAccount.local(accountId), () -> {
+            handler.handle(ctx);
+            return null;
+        });
+    }
 
     /** 只拦路由用到的方法，其余走默认值 —— HttpContext 成员多，手写实现太脆。 */
     private static final class FakeCtx {
@@ -68,11 +89,11 @@ class SessionRoutesTest {
     @Test
     void events_rejectsUnknownSession(@TempDir Path dir) {
         var store = new SessionStore(dir);
-        var handler = new SessionHandlers.Events(store, new SessionHub(store), new AccountStore(dir));
+        var handler = new SessionHandlers.Events(store, new SessionHub(store), accounts(dir));
         var ctx = new FakeCtx();
         ctx.pathVars.put("id", "nope");
 
-        var ex = assertThrows(RuntimeException.class, () -> handler.handle(ctx.proxy()));
+        var ex = assertThrows(RuntimeException.class, () -> handle(handler, ctx.proxy()));
         assertTrue(String.valueOf(ex.getMessage()).contains("不存在")
             || String.valueOf(ex.getCause()).contains("不存在"), String.valueOf(ex.getMessage()));
     }
@@ -81,12 +102,12 @@ class SessionRoutesTest {
     void events_rejectsBadAfter(@TempDir Path dir) {
         var store = new SessionStore(dir);
         store.append(ACC, "s1", env(1, "turn_started"));
-        var handler = new SessionHandlers.Events(store, new SessionHub(store), new AccountStore(dir));
+        var handler = new SessionHandlers.Events(store, new SessionHub(store), accounts(dir));
         var ctx = new FakeCtx();
         ctx.pathVars.put("id", "s1");
         ctx.query.put("after", "不是数字");
 
-        assertThrows(RuntimeException.class, () -> handler.handle(ctx.proxy()));
+        assertThrows(RuntimeException.class, () -> handle(handler, ctx.proxy()));
     }
 
     /** 列表必须把三态分开给 —— 前端不该自己推导。 */
@@ -98,9 +119,9 @@ class SessionRoutesTest {
         store.setVisible(ACC, "s1", false);
         hub.stream(ACC, "s1", 0).subscribe(new SessionHubTestCollector());
 
-        var handler = new SessionHandlers.ListSessions(store, new AccountStore(dir), new com.jujin.agent.harness.loop.TurnQueue(), 300_000L);
+        var handler = new SessionHandlers.ListSessions(store, accounts(dir), new com.jujin.agent.harness.loop.TurnQueue(), 300_000L);
         var ctx = new FakeCtx();
-        handler.handle(ctx.proxy());
+        handle(handler, ctx.proxy());
 
         assertNotNull(ctx.json, "应有 JSON 响应");
         assertTrue(ctx.json.contains("\"exists\":true"), ctx.json);
@@ -123,9 +144,9 @@ class SessionRoutesTest {
         queue.offer(new com.jujin.agent.harness.loop.TurnQueue.Item(ACC, "s1", "等着", false));
         queue.pause(com.jujin.agent.runtime.session.SessionKey.of(ACC, "s1"));
 
-        var handler = new SessionHandlers.ListSessions(store, new AccountStore(dir), queue, 300_000L);
+        var handler = new SessionHandlers.ListSessions(store, accounts(dir), queue, 300_000L);
         var ctx = new FakeCtx();
-        handler.handle(ctx.proxy());
+        handle(handler, ctx.proxy());
 
         assertTrue(ctx.json.contains("\"queued\":1"), ctx.json);
         assertTrue(ctx.json.contains("\"queuePaused\":true"), ctx.json);
@@ -139,9 +160,9 @@ class SessionRoutesTest {
         var queue = new com.jujin.agent.harness.loop.TurnQueue();
         queue.pause(com.jujin.agent.runtime.session.SessionKey.of(ACC, "s1"));
 
-        var handler = new SessionHandlers.ListSessions(store, new AccountStore(dir), queue, 300_000L);
+        var handler = new SessionHandlers.ListSessions(store, accounts(dir), queue, 300_000L);
         var ctx = new FakeCtx();
-        handler.handle(ctx.proxy());
+        handle(handler, ctx.proxy());
 
         assertTrue(ctx.json.contains("\"queued\":0"), ctx.json);
         assertTrue(ctx.json.contains("\"queuePaused\":false"), ctx.json);
@@ -149,9 +170,9 @@ class SessionRoutesTest {
 
     @Test
     void listIsEmptyWhenNoSessions(@TempDir Path dir) throws Exception {
-        var handler = new SessionHandlers.ListSessions(new SessionStore(dir), new AccountStore(dir), new com.jujin.agent.harness.loop.TurnQueue(), 300_000L);
+        var handler = new SessionHandlers.ListSessions(new SessionStore(dir), accounts(dir), new com.jujin.agent.harness.loop.TurnQueue(), 300_000L);
         var ctx = new FakeCtx();
-        handler.handle(ctx.proxy());
+        handle(handler, ctx.proxy());
         assertTrue(ctx.json.contains("\"sessions\":[]") || ctx.json.contains("sessions")
             && ctx.json.contains("[]"), ctx.json);
     }
@@ -167,6 +188,29 @@ class SessionRoutesTest {
         var state = store.state(ACC, "s1", 60_000);
         assertTrue(state.exists());
         assertFalse(state.live(), "有人订阅 ≠ 有实体在跑");
+    }
+
+    /** 同一 sessionId 在两个账户下是两段独立历史 —— Handler 不能读 accounts.current()。 */
+    @Test
+    void listUsesRequestAccountNotCurrentAccount(@TempDir Path dir) throws Exception {
+        var accounts = new AccountStore(dir);
+        accounts.create("family", "家庭", Market.CN);
+        var store = new SessionStore(dir);
+        store.append(ACC, "local-session", env(1, "turn_started"));
+        store.append("family", "family-session", env(1, "turn_started"));
+
+        var handler = new SessionHandlers.ListSessions(store, new RequestAccounts(accounts),
+            new com.jujin.agent.harness.loop.TurnQueue(), 300_000L);
+
+        var localCtx = new FakeCtx();
+        handleAs(ACC, handler, localCtx.proxy());
+        assertTrue(localCtx.json.contains("local-session"), localCtx.json);
+        assertFalse(localCtx.json.contains("family-session"), "local 不能看到 family 的会话: " + localCtx.json);
+
+        var familyCtx = new FakeCtx();
+        handleAs("family", handler, familyCtx.proxy());
+        assertTrue(familyCtx.json.contains("family-session"), familyCtx.json);
+        assertFalse(familyCtx.json.contains("local-session"), "family 不能看到 local 的会话: " + familyCtx.json);
     }
 
     private static final class SessionHubTestCollector

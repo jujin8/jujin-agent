@@ -28,16 +28,16 @@ public final class AnalysisHistoryHandlers {
 
     public static final class HistoryRange implements RouteHandler {
         private final DiagnosisStore store;
-        private final com.jujin.agent.account.AccountStore accounts;
+        private final com.jujin.agent.web.support.RequestAccounts requestAccounts;
         public HistoryRange(@Inject DiagnosisStore store,
-                            @Inject com.jujin.agent.account.AccountStore accounts) {
-            this.store = store; this.accounts = accounts;
+                            @Inject com.jujin.agent.web.support.RequestAccounts requestAccounts) {
+            this.store = store; this.requestAccounts = requestAccounts;
         }
         @Override public void handle(HttpContext ctx) throws Exception {
             String from = queryParam(ctx, "from"); String to = queryParam(ctx, "to");
             LocalDate f = dateParam(from, LocalDate.now().minusDays(7), "from");
             LocalDate t = dateParam(to, LocalDate.now(), "to");
-            ctx.sendJson(200, store.queryRange(accounts.currentId(), f, t, 50));
+            ctx.sendJson(200, store.queryRange(requestAccounts.id(), f, t, 50));
         }
     }
 
@@ -45,10 +45,10 @@ public final class AnalysisHistoryHandlers {
     public static final class Compare implements RouteHandler {
 
         private final DiagnosisEngine graph;
-        private final com.jujin.agent.account.AccountStore accounts;
+        private final com.jujin.agent.web.support.RequestAccounts requestAccounts;
         public Compare(@Inject DiagnosisEngine graph,
-                       @Inject com.jujin.agent.account.AccountStore accounts) {
-            this.graph = graph; this.accounts = accounts;
+                       @Inject com.jujin.agent.web.support.RequestAccounts requestAccounts) {
+            this.graph = graph; this.requestAccounts = requestAccounts;
         }
         @Override public void handle(HttpContext ctx) throws Exception {
             String raw = queryParam(ctx, "codes");
@@ -62,7 +62,7 @@ public final class AnalysisHistoryHandlers {
             var results = new ArrayList<Map<String, Object>>();
             for (String code : codes) {
                 try {
-                    var r = graph.diagnose(accounts.currentId(), code.trim(), mkt, null, null);
+                    var r = graph.diagnose(requestAccounts.id(), code.trim(), mkt, null, null);
                     results.add(Map.of("code", r.ticker(), "name", r.tickerName(),
                         "decision", r.decision().name(), "confidence", r.confidence(),
                         "position", r.position()));

@@ -31,15 +31,15 @@ public final class MaintenanceHandlers {
      */
     public static final class LedgerImportRun implements RouteHandler {
         private final com.jujin.agent.abilities.support.ledger.LedgerImport importer;
-        private final com.jujin.agent.account.AccountStore accounts;
+        private final com.jujin.agent.web.support.RequestAccounts requestAccounts;
         public LedgerImportRun(
                 @Inject com.jujin.agent.abilities.support.ledger.LedgerImport importer,
-                @Inject com.jujin.agent.account.AccountStore accounts) {
+                @Inject com.jujin.agent.web.support.RequestAccounts requestAccounts) {
             this.importer = importer;
-            this.accounts = accounts;
+            this.requestAccounts = requestAccounts;
         }
         @Override public void handle(HttpContext ctx) throws Exception {
-            String accountId = accounts.currentId();
+            String accountId = requestAccounts.id();
             // 走常量，不要写字面量：LayoutMigration 会把 diagnosis/memory 搬进 store/diagnosis/memory，
             // 写死旧路径的结果是"端点永远扫到 0 个文件"却返回 200 —— 静默失败。
             var dir = com.jujin.agent.storage.StoragePaths.home()
@@ -57,13 +57,13 @@ public final class MaintenanceHandlers {
      */
     public static final class LedgerBackfillRun implements RouteHandler {
         private final LedgerBackfill backfill;
-        private final com.jujin.agent.account.AccountStore accounts;
+        private final com.jujin.agent.web.support.RequestAccounts requestAccounts;
 
         @Inject
         public LedgerBackfillRun(LedgerBackfill backfill,
-                                 com.jujin.agent.account.AccountStore accounts) {
+                                 com.jujin.agent.web.support.RequestAccounts requestAccounts) {
             this.backfill = backfill;
-            this.accounts = accounts;
+            this.requestAccounts = requestAccounts;
         }
 
         @Override
@@ -77,9 +77,8 @@ public final class MaintenanceHandlers {
                     throw com.jujin.agent.web.support.ApiSupport.badRequest("today 必须是 YYYY-MM-DD：" + raw);
                 }
             }
-            String accountId = com.jujin.agent.web.support.ApiSupport.queryParam(ctx, "account") == null
-                ? accounts.currentId()
-                : com.jujin.agent.web.support.ApiSupport.queryParam(ctx, "account").strip();
+            requestAccounts.requireSame(com.jujin.agent.web.support.ApiSupport.queryParam(ctx, "account"), "account");
+            String accountId = requestAccounts.id();
             var s = backfill.run(accountId, today);
             var m = new LinkedHashMap<String, Object>();
             m.put("account", accountId);

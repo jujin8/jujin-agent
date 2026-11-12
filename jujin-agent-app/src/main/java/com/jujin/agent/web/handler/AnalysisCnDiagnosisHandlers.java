@@ -153,14 +153,14 @@ public final class AnalysisCnDiagnosisHandlers {
         private final PipelineAssembly assembly;
         private final DiagnosisStore store;
         private final DiagnosisFreshness freshness;
-        private final com.jujin.agent.account.AccountStore accounts;
+        private final com.jujin.agent.web.support.RequestAccounts requestAccounts;
         public Diagnose(@Inject DiagnosisEngine graph, @Inject PipelineAssembly assembly,
                         @Inject DiagnosisStore store,
                         @Inject DiagnosisFreshness freshness,
-                        @Inject com.jujin.agent.account.AccountStore accounts) {
+                        @Inject com.jujin.agent.web.support.RequestAccounts requestAccounts) {
             this.graph = graph; this.assembly = assembly; this.store = store;
             this.freshness = freshness;
-            this.accounts = accounts;
+            this.requestAccounts = requestAccounts;
         }
         @Override public void handle(HttpContext ctx) throws Exception {
             // mode 白名单收口：管线只有 light/full 两档；未知值归一为 full，
@@ -178,7 +178,7 @@ public final class AnalysisCnDiagnosisHandlers {
                 Optional<String> fp = freshness.fingerprint(code, Market.CN, style, dagJson,
                     assembly.debateRounds(), assembly.riskRounds(), mode);
                 if (fp.isPresent()) {
-                    Optional<Map<String, Object>> cached = store.findCached(accounts.currentId(), code, Market.CN, investStyle, fp.get());
+                    Optional<Map<String, Object>> cached = store.findCached(requestAccounts.id(), code, Market.CN, investStyle, fp.get());
                     if (cached.isPresent() && isCompleteCache(cached.get())) {
                         ctx.sendJson(200, cached.get());
                         return;
@@ -186,11 +186,11 @@ public final class AnalysisCnDiagnosisHandlers {
                 }
             }
 
-            var result = "light".equals(mode) ? graph.diagnoseLight(accounts.currentId(), code, Market.CN, null, investStyle)
-                : graph.diagnose(accounts.currentId(), code, Market.CN, null, investStyle);
+            var result = "light".equals(mode) ? graph.diagnoseLight(requestAccounts.id(), code, Market.CN, null, investStyle)
+                : graph.diagnose(requestAccounts.id(), code, Market.CN, null, investStyle);
             Optional<String> fp = freshness.fingerprint(code, Market.CN, style,
                 assembly.getDagJson(), assembly.debateRounds(), assembly.riskRounds(), mode);
-            store.save(accounts.currentId(), result, Market.CN, investStyle, fp.orElse(null));
+            store.save(requestAccounts.id(), result, Market.CN, investStyle, fp.orElse(null));
             persistReport(result, code, Market.CN, investStyle);
             ctx.sendJson(200, result);
         }
@@ -202,19 +202,19 @@ public final class AnalysisCnDiagnosisHandlers {
         private final PipelineAssembly assembly;
         private final DiagnosisStore store;
         private final DiagnosisFreshness freshness;
-        private final com.jujin.agent.account.AccountStore accounts;
+        private final com.jujin.agent.web.support.RequestAccounts requestAccounts;
         private final com.jujin.agent.assess.agent.AgentDiagnosis agentDiagnosis;
         /** PM 的额外工具面（联网检索/抓网页）—— 给不给由装配层决定，agent 自己不筛。 */
         private final com.jujin.agent.abilities.web.WebAbility webAbility;
         public DiagnoseStream(@Inject DiagnosisEngine graph, @Inject PipelineAssembly assembly,
                               @Inject DiagnosisStore store,
                               @Inject DiagnosisFreshness freshness,
-                              @Inject com.jujin.agent.account.AccountStore accounts,
+                              @Inject com.jujin.agent.web.support.RequestAccounts requestAccounts,
                               @Inject com.jujin.agent.assess.agent.AgentDiagnosis agentDiagnosis,
                               @Inject com.jujin.agent.abilities.web.WebAbility webAbility) {
             this.graph = graph; this.assembly = assembly; this.store = store;
             this.freshness = freshness;
-            this.accounts = accounts;
+            this.requestAccounts = requestAccounts;
             this.agentDiagnosis = agentDiagnosis;
             this.webAbility = webAbility;
         }
@@ -244,7 +244,7 @@ public final class AnalysisCnDiagnosisHandlers {
                         event -> JsonUtils.stringify(AnalysisSerialization.Serialize.eventMap(event)));
                     DiagnosisResult result;
                     try {
-                        result = agentDiagnosis.diagnose(accounts.currentId(), code, Market.CN,
+                        result = agentDiagnosis.diagnose(requestAccounts.id(), code, Market.CN,
                             listener, investStyle, webAbility::registerInto);   // (registry, ledger) -> 三工具带账本
                     } catch (RuntimeException e) {
                         if (isClientGone(e)) {
@@ -267,7 +267,7 @@ public final class AnalysisCnDiagnosisHandlers {
                 Optional<String> fp = freshness.fingerprint(code, Market.CN, style, dagJson,
                     assembly.debateRounds(), assembly.riskRounds(), mode);
                 if (fp.isPresent()) {
-                    Optional<Map<String, Object>> cached = store.findCached(accounts.currentId(),
+                    Optional<Map<String, Object>> cached = store.findCached(requestAccounts.id(),
                         code, Market.CN, investStyle, fp.get());
                     if (cached.isPresent() && isCompleteCache(cached.get())
                             && NodeDetailCache.exists(code, Market.CN, investStyle, mode, LocalDate.now())) {
@@ -310,9 +310,9 @@ public final class AnalysisCnDiagnosisHandlers {
                 DiagnosisResult result;
                 try {
                     if ("light".equals(mode)) {
-                        result = graph.diagnoseLight(accounts.currentId(), code, Market.CN, listener, investStyle);
+                        result = graph.diagnoseLight(requestAccounts.id(), code, Market.CN, listener, investStyle);
                     }
-                    else result = graph.diagnose(accounts.currentId(), code, Market.CN, listener, investStyle);
+                    else result = graph.diagnose(requestAccounts.id(), code, Market.CN, listener, investStyle);
                 } catch (RuntimeException e) {
                     if (isClientGone(e)) {
                         LOG.debug("client disconnected, diagnosis aborted for {}", code);
@@ -323,7 +323,7 @@ public final class AnalysisCnDiagnosisHandlers {
                 // Save with fingerprint for future cache hits
                 Optional<String> fp = freshness.fingerprint(code, Market.CN, style,
                     assembly.getDagJson(), assembly.debateRounds(), assembly.riskRounds(), mode);
-                store.save(accounts.currentId(), result, Market.CN, investStyle, fp.orElse(null));
+                store.save(requestAccounts.id(), result, Market.CN, investStyle, fp.orElse(null));
                 persistReport(result, code, Market.CN, investStyle);
             }
         }
@@ -335,11 +335,11 @@ public final class AnalysisCnDiagnosisHandlers {
      */
     public static final class GetLatestDiagnosis implements RouteHandler {
         private final DiagnosisStore diagnosisStore;
-        private final com.jujin.agent.account.AccountStore accounts;
+        private final com.jujin.agent.web.support.RequestAccounts requestAccounts;
 
         public GetLatestDiagnosis(@Inject DiagnosisStore diagnosisStore,
-                                  @Inject com.jujin.agent.account.AccountStore accounts) {
-            this.diagnosisStore = diagnosisStore; this.accounts = accounts;
+                                  @Inject com.jujin.agent.web.support.RequestAccounts requestAccounts) {
+            this.diagnosisStore = diagnosisStore; this.requestAccounts = requestAccounts;
         }
 
         @Override
@@ -348,7 +348,7 @@ public final class AnalysisCnDiagnosisHandlers {
             String style = queryParam(ctx, "style", "value");
 
             Optional<Map<String, Object>> diagnosis =
-                diagnosisStore.loadLatest(accounts.currentId(), code, Market.CN, style);
+                diagnosisStore.loadLatest(requestAccounts.id(), code, Market.CN, style);
 
             if (diagnosis.isEmpty()) {
                 throw notFound("未找到诊断报告: " + code + " (" + style + ")");
@@ -364,11 +364,11 @@ public final class AnalysisCnDiagnosisHandlers {
      */
     public static final class GetDiagnosisHistory implements RouteHandler {
         private final DiagnosisStore diagnosisStore;
-        private final com.jujin.agent.account.AccountStore accounts;
+        private final com.jujin.agent.web.support.RequestAccounts requestAccounts;
 
         public GetDiagnosisHistory(@Inject DiagnosisStore diagnosisStore,
-                                  @Inject com.jujin.agent.account.AccountStore accounts) {
-            this.diagnosisStore = diagnosisStore; this.accounts = accounts;
+                                  @Inject com.jujin.agent.web.support.RequestAccounts requestAccounts) {
+            this.diagnosisStore = diagnosisStore; this.requestAccounts = requestAccounts;
         }
 
         @Override
@@ -378,7 +378,7 @@ public final class AnalysisCnDiagnosisHandlers {
             int limit = intParam(ctx, "limit", 10);
 
             List<Map<String, Object>> history =
-                diagnosisStore.loadRecent(accounts.currentId(), code, Market.CN, style, limit);
+                diagnosisStore.loadRecent(requestAccounts.id(), code, Market.CN, style, limit);
 
             ctx.sendJson(200, Map.of(
                 "code", code,
@@ -396,11 +396,11 @@ public final class AnalysisCnDiagnosisHandlers {
      */
     public static final class BatchDiagnosisStatus implements RouteHandler {
         private final DiagnosisStore diagnosisStore;
-        private final com.jujin.agent.account.AccountStore accounts;
+        private final com.jujin.agent.web.support.RequestAccounts requestAccounts;
 
         public BatchDiagnosisStatus(@Inject DiagnosisStore diagnosisStore,
-                                  @Inject com.jujin.agent.account.AccountStore accounts) {
-            this.diagnosisStore = diagnosisStore; this.accounts = accounts;
+                                  @Inject com.jujin.agent.web.support.RequestAccounts requestAccounts) {
+            this.diagnosisStore = diagnosisStore; this.requestAccounts = requestAccounts;
         }
 
         @Override
@@ -419,7 +419,7 @@ public final class AnalysisCnDiagnosisHandlers {
 
             Map<String, Boolean> status = new LinkedHashMap<>();
             for (String code : codes) {
-                boolean exists = diagnosisStore.existsToday(accounts.currentId(), code, Market.CN, style);
+                boolean exists = diagnosisStore.existsToday(requestAccounts.id(), code, Market.CN, style);
                 status.put(code, exists);
             }
 
@@ -437,10 +437,10 @@ public final class AnalysisCnDiagnosisHandlers {
      */
     public static final class Report implements RouteHandler {
         private final DiagnosisEngine graph;
-        private final com.jujin.agent.account.AccountStore accounts;
+        private final com.jujin.agent.web.support.RequestAccounts requestAccounts;
         public Report(@Inject DiagnosisEngine graph,
-                      @Inject com.jujin.agent.account.AccountStore accounts) {
-            this.graph = graph; this.accounts = accounts;
+                      @Inject com.jujin.agent.web.support.RequestAccounts requestAccounts) {
+            this.graph = graph; this.requestAccounts = requestAccounts;
         }
         @Override public void handle(HttpContext ctx) throws Exception {
             String code = AnalysisSerialization.Serialize.decode(pathVar(ctx, "code"));
@@ -448,7 +448,7 @@ public final class AnalysisCnDiagnosisHandlers {
             if (file.isEmpty()) {
                 String style = queryParam(ctx, "investStyle");
                 if (style == null || style.isBlank()) style = "value";
-                file = persistReport(graph.diagnose(accounts.currentId(), code, Market.CN, null, style), code, Market.CN, style);
+                file = persistReport(graph.diagnose(requestAccounts.id(), code, Market.CN, null, style), code, Market.CN, style);
             }
             if (file.isEmpty()) {
                 ctx.sendJson(500, Map.of("error", "报告生成失败"));
@@ -463,17 +463,17 @@ public final class AnalysisCnDiagnosisHandlers {
     public static final class Trend implements RouteHandler {
         private final DiagnosisEngine graph;
         private final DiagnosisMemories memories;
-        private final com.jujin.agent.account.AccountStore accounts;
+        private final com.jujin.agent.web.support.RequestAccounts requestAccounts;
         public Trend(@Inject DiagnosisEngine graph, @Inject DiagnosisMemories memories,
-                     @Inject com.jujin.agent.account.AccountStore accounts) {
-            this.graph = graph; this.memories = memories; this.accounts = accounts;
+                     @Inject com.jujin.agent.web.support.RequestAccounts requestAccounts) {
+            this.graph = graph; this.memories = memories; this.requestAccounts = requestAccounts;
         }
         @Override public void handle(HttpContext ctx) throws Exception {
             String code = AnalysisSerialization.Serialize.decode(pathVar(ctx, "code"));
             Market market = Market.detect(code);
             String investStyle = queryParam(ctx, "investStyle");
-            var result = graph.diagnose(accounts.currentId(), code, market, null, investStyle);
-            String prevCtx = memories.forAccount(accounts.currentId()).getPastContextForPrompt(code);
+            var result = graph.diagnose(requestAccounts.id(), code, market, null, investStyle);
+            String prevCtx = memories.forAccount(requestAccounts.id()).getPastContextForPrompt(code);
             boolean hasPrev = !prevCtx.isBlank();
             String trend = "首次诊股";
             if (hasPrev) {

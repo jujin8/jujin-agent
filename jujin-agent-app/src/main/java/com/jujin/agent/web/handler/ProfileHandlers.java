@@ -22,21 +22,19 @@ public final class ProfileHandlers {
      */
     public static final class GetProfile implements RouteHandler {
         private final UserProfileStore store;
-        private final com.jujin.agent.account.AccountStore accounts;
+        private final com.jujin.agent.web.support.RequestAccounts requestAccounts;
 
         public GetProfile(@Inject UserProfileStore store,
-                          @Inject com.jujin.agent.account.AccountStore accounts) {
+                          @Inject com.jujin.agent.web.support.RequestAccounts requestAccounts) {
             this.store = store;
-            this.accounts = accounts;
+            this.requestAccounts = requestAccounts;
         }
 
         @Override
         public void handle(HttpContext ctx) throws Exception {
-            // 兜底是**当前账户**，不是字面量 "default"：
-            // 画像由 ProfileAbility.setup_profile 以 ctx.accountId() 写入，而账户 id 是
-            // AccountContext.LOCAL_ID（"local"）—— 过去这里兜 "default"，导致不传 userId
-            // 的 GET 必然 404，而画像其实存在。
-            String userId = ctx.queryParam("userId").orElse(accounts.currentId());
+            // 只认请求账户；?userId= 只允许回显当前账户。
+            requestAccounts.requireSame(ctx.queryParam("userId").orElse(null), "userId");
+            String userId = requestAccounts.id();
             if (!UserProfileStore.isValidUserId(userId)) {
                 throw ApiSupport.badRequest("userId 非法");
             }
@@ -55,12 +53,12 @@ public final class ProfileHandlers {
      */
     public static final class PutProfile implements RouteHandler {
         private final UserProfileStore store;
-        private final com.jujin.agent.account.AccountStore accounts;
+        private final com.jujin.agent.web.support.RequestAccounts requestAccounts;
 
         public PutProfile(@Inject UserProfileStore store,
-                          @Inject com.jujin.agent.account.AccountStore accounts) {
+                          @Inject com.jujin.agent.web.support.RequestAccounts requestAccounts) {
             this.store = store;
-            this.accounts = accounts;
+            this.requestAccounts = requestAccounts;
         }
 
         @Override
@@ -71,10 +69,11 @@ public final class ProfileHandlers {
                 throw ApiSupport.badRequest("需要 JSON 请求体");
             }
 
-            // userId 缺省 = 当前账户（与 GET 同一规则）；显式传则按传入值写。
+            // userId 缺省 = 当前账户；显式传别的账户直接拒绝，不能靠 body 跨账户写。
             String userId = ApiSupport.strField(body.get("userId"), "userId");
+            requestAccounts.requireSame(userId, "userId");
             if (userId == null || userId.isBlank()) {
-                userId = accounts.currentId();
+                userId = requestAccounts.id();
             }
             if (!UserProfileStore.isValidUserId(userId)) {
                 throw ApiSupport.badRequest("userId 非法");

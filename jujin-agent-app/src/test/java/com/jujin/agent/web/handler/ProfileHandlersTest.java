@@ -2,6 +2,10 @@ package com.jujin.agent.web.handler;
 
 import com.jujin.agent.abilities.support.profile.UserProfileStore;
 import com.jujin.agent.account.AccountStore;
+import com.jujin.agent.runtime.identity.RequestAccount;
+import com.jujin.agent.runtime.identity.RequestContext;
+import com.jujin.agent.web.support.RequestAccounts;
+import com.jujin.freeway.http.route.RouteHandler;
 import com.jujin.agent.web.support.ApiException;
 import com.jujin.freeway.http.HttpContext;
 import org.junit.jupiter.api.Test;
@@ -23,6 +27,15 @@ import static org.junit.jupiter.api.Assertions.*;
  * 而画像会影响选股口径（{@code StrategyPlugin} / {@code ScoreSlot}）。
  */
 class ProfileHandlersTest {
+
+    private static final String ACC = "local";
+
+    private static void handle(RouteHandler handler, HttpContext ctx) throws Exception {
+        RequestContext.call(RequestAccount.local(ACC), () -> {
+            handler.handle(ctx);
+            return null;
+        });
+    }
 
     /** 只实现 handler 用到的那几个方法，其余走默认值。 */
     private static final class FakeCtx {
@@ -62,7 +75,8 @@ class ProfileHandlersTest {
     }
 
     private static ProfileHandlers.PutProfile handler(Path dir) {
-        return new ProfileHandlers.PutProfile(new UserProfileStore(dir), new AccountStore(dir));
+        return new ProfileHandlers.PutProfile(new UserProfileStore(dir),
+            new RequestAccounts(new AccountStore(dir)));
     }
 
     /** 传了枚举里没有的值 —— 必须 400，且把可选值告诉调用方。 */
@@ -70,7 +84,7 @@ class ProfileHandlersTest {
     void rejectsUnknownEnumValue(@TempDir Path dir) {
         var ctx = new FakeCtx(Map.of("riskTolerance", "MODERATE"));
 
-        var ex = assertThrows(ApiException.class, () -> handler(dir).handle(ctx.proxy()));
+        var ex = assertThrows(ApiException.class, () -> handle(handler(dir), ctx.proxy()));
 
         assertEquals(400, ex.status(), "非法枚举应报 400 而不是静默兜底");
         assertTrue(ex.getMessage().contains("MODERATE"), "错误信息应回显收到的值: " + ex.getMessage());
@@ -83,7 +97,7 @@ class ProfileHandlersTest {
     void defaultsWhenFieldAbsent(@TempDir Path dir) throws Exception {
         var ctx = new FakeCtx(Map.of());
 
-        handler(dir).handle(ctx.proxy());
+        handle(handler(dir), ctx.proxy());
 
         assertEquals(200, ctx.status);
         var saved = new UserProfileStore(dir).load("local");
@@ -96,17 +110,29 @@ class ProfileHandlersTest {
     void enumValueIsCaseInsensitive(@TempDir Path dir) throws Exception {
         var ctx = new FakeCtx(Map.of("riskTolerance", "balanced"));
 
-        handler(dir).handle(ctx.proxy());
+        handle(handler(dir), ctx.proxy());
 
         assertEquals(200, ctx.status);
         assertEquals("BALANCED", new UserProfileStore(dir).load("local").orElseThrow()
             .riskTolerance().name());
     }
 
+    /** body 里传别的 userId 不能跨账户写。 */
+    @Test
+    void rejectsForeignUserIdInBody(@TempDir Path dir) {
+        var ctx = new FakeCtx(Map.of("userId", "family", "riskTolerance", "BALANCED"));
+
+        var ex = assertThrows(ApiException.class, () -> handle(handler(dir), ctx.proxy()));
+
+        assertEquals(400, ex.status());
+        assertTrue(ex.getMessage().contains("userId"), ex.getMessage());
+        assertNull(ctx.status, "不应写入任何画像");
+    }
+
     /** 画像落在 accounts/<当前账户>/ 下，不是字面量账户名。 */
     @Test
     void profileGoesToCurrentAccountDir(@TempDir Path dir) throws Exception {
-        handler(dir).handle(new FakeCtx(Map.of()).proxy());
+        handle(handler(dir), new FakeCtx(Map.of()).proxy());
 
         assertTrue(Files.exists(dir.resolve("accounts/local/profile.json")),
             "画像应在 accounts/local/profile.json，实际: "

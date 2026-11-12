@@ -40,17 +40,17 @@ public final class AnalysisOpsHandlers {
     public static final class Sentiment implements RouteHandler {
         private final WatchlistStore wl;
         private final DiagnosisStore store;
-        private final com.jujin.agent.account.AccountStore accounts;
+        private final com.jujin.agent.web.support.RequestAccounts requestAccounts;
         public Sentiment(@Inject WatchlistStore wl, @Inject DiagnosisStore store,
-                         @Inject com.jujin.agent.account.AccountStore accounts) {
-            this.wl = wl; this.store = store; this.accounts = accounts;
+                         @Inject com.jujin.agent.web.support.RequestAccounts requestAccounts) {
+            this.wl = wl; this.store = store; this.requestAccounts = requestAccounts;
         }
         @Override public void handle(HttpContext ctx) throws Exception {
             Market m = marketParam(pathVar(ctx, "market"));
             var stocks = wl.load(m);
             int bullish = 0, bearish = 0, total = 0;
             for (String code : stocks) {
-                var h = store.query(accounts.currentId(), code, 1);
+                var h = store.query(requestAccounts.id(), code, 1);
                 if (h.isEmpty()) continue; total++;
                 String dec = (String) h.get(0).get("decision");
                 if ("BUY".equals(dec) || "OVERWEIGHT".equals(dec)) bullish++;
@@ -67,10 +67,10 @@ public final class AnalysisOpsHandlers {
     public static final class Pulse implements RouteHandler {
         private final DataFeed feed;
         private final DiagnosisStore store;
-        private final com.jujin.agent.account.AccountStore accounts;
+        private final com.jujin.agent.web.support.RequestAccounts requestAccounts;
         public Pulse(@Inject DataFeed feed, @Inject DiagnosisStore store,
-                     @Inject com.jujin.agent.account.AccountStore accounts) {
-            this.feed = feed; this.store = store; this.accounts = accounts;
+                     @Inject com.jujin.agent.web.support.RequestAccounts requestAccounts) {
+            this.feed = feed; this.store = store; this.requestAccounts = requestAccounts;
         }
         @Override public void handle(HttpContext ctx) throws Exception {
             String code = decode(pathVar(ctx, "code"));
@@ -81,7 +81,7 @@ public final class AnalysisOpsHandlers {
                 var items = feed.fetch(DataTopic.QUOTE, code, market);
                 if (!items.isEmpty()) pulse.put("quote", items.get(0).content());
             } catch (Exception ignored) {}
-            var history = store.query(accounts.currentId(), code, 1);
+            var history = store.query(requestAccounts.id(), code, 1);
             if (!history.isEmpty()) pulse.put("lastDiagnosis", history.get(0));
             ctx.sendJson(200, pulse);
         }
@@ -92,13 +92,13 @@ public final class AnalysisOpsHandlers {
         private final TencentQuoteClient tc;
         private final DiagnosisStore store;
         private final FundamentalsClient fundamentals;
-        private final com.jujin.agent.account.AccountStore accounts;
+        private final com.jujin.agent.web.support.RequestAccounts requestAccounts;
         public WatchlistOverview(@Inject WatchlistStore wl, @Inject TencentQuoteClient tc,
                                  @Inject DiagnosisStore store,
                                  @Inject FundamentalsClient fundamentals,
-                                 @Inject com.jujin.agent.account.AccountStore accounts) {
+                                 @Inject com.jujin.agent.web.support.RequestAccounts requestAccounts) {
             this.wl = wl; this.tc = tc; this.store = store; this.fundamentals = fundamentals;
-            this.accounts = accounts;
+            this.requestAccounts = requestAccounts;
         }
         @Override public void handle(HttpContext ctx) throws Exception {
             Market m = marketParam(pathVar(ctx, "market"));
@@ -107,7 +107,7 @@ public final class AnalysisOpsHandlers {
             for (String code : stocks) {
                 try {
                     var q = tc.fetchOne(StockIdentity.of(code, m));
-                    var history = store.query(accounts.currentId(), code, 1);
+                    var history = store.query(requestAccounts.id(), code, 1);
                     var item = new LinkedHashMap<String, Object>();
                     item.put("code", code);
                     if (q != null) {
@@ -153,17 +153,17 @@ public final class AnalysisOpsHandlers {
         private final DiagnosisEngine graph;
         private final PortfolioService pf;
         private final TencentQuoteClient tc;
-        private final com.jujin.agent.account.AccountStore accounts;
+        private final com.jujin.agent.web.support.RequestAccounts requestAccounts;
         public PortfolioExecute(@Inject DiagnosisEngine graph, @Inject PortfolioService pf,
                                  @Inject TencentQuoteClient tc,
-                                 @Inject com.jujin.agent.account.AccountStore accounts) {
-            this.graph = graph; this.pf = pf; this.tc = tc; this.accounts = accounts;
+                                 @Inject com.jujin.agent.web.support.RequestAccounts requestAccounts) {
+            this.graph = graph; this.pf = pf; this.tc = tc; this.requestAccounts = requestAccounts;
         }
         @Override public void handle(HttpContext ctx) throws Exception {
             String code = queryParam(ctx, "code");
             if (code == null) { throw badRequest("缺少 code 参数"); }
             Market market = Market.detect(code);
-            var result = graph.diagnose(accounts.currentId(), code, market, null, null);
+            var result = graph.diagnose(requestAccounts.id(), code, market, null, null);
             var price = tc.fetchOne(StockIdentity.of(code, market));
             var trade = pf.execute(result, price != null ? price.curPrice() : null, market);
             ctx.sendJson(200, Map.of("trade", trade != null ? trade.decision().name() : "HOLD",

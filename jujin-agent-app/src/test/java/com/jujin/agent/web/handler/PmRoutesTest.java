@@ -2,6 +2,11 @@ package com.jujin.agent.web.handler;
 
 import com.jujin.agent.assess.profile.PmProfile;
 import com.jujin.agent.account.AccountStore;
+import com.jujin.agent.runtime.identity.RequestAccount;
+import com.jujin.agent.runtime.identity.RequestContext;
+import com.jujin.agent.web.support.RequestAccounts;
+import com.jujin.agent.web.support.ApiException;
+import com.jujin.freeway.http.route.RouteHandler;
 import com.jujin.agent.storage.port.DecisionHistoryPort.DecisionRecord;
 import com.jujin.freeway.http.HttpContext;
 import org.junit.jupiter.api.Test;
@@ -24,6 +29,19 @@ import static org.junit.jupiter.api.Assertions.*;
  * 口径说明必须**随数据一起**返回（单独把一个 3 条样本的百分比摆出去就是误导）。
  */
 class PmRoutesTest {
+
+    private static final String ACC = "local";
+
+    private static RequestAccounts accounts(Path dir) {
+        return new RequestAccounts(new AccountStore(dir));
+    }
+
+    private static void handle(RouteHandler handler, HttpContext ctx) throws Exception {
+        RequestContext.call(RequestAccount.local(ACC), () -> {
+            handler.handle(ctx);
+            return null;
+        });
+    }
 
     /** 只拦路由用到的四个方法。 */
     private static final class FakeCtx {
@@ -59,10 +77,10 @@ class PmRoutesTest {
     private static String render(List<DecisionRecord> records, @TempDir Path dir) throws Exception {
         var stub = (com.jujin.agent.storage.port.DecisionHistoryPort)
             (accountId, style, source, limit) -> records;
-        var handler = new PmHandlers.Dossier(new PmProfile(stub), new AccountStore(dir));
+        var handler = new PmHandlers.Dossier(new PmProfile(stub), accounts(dir));
         var ctx = new FakeCtx();
         ctx.pathVars.put("style", "value");
-        handler.handle(ctx.proxy());
+        handle(handler, ctx.proxy());
         return ctx.json;
     }
 
@@ -96,15 +114,32 @@ class PmRoutesTest {
         assertTrue(json.contains("不给百分比") || json.contains("低于"), json);
     }
 
+    /** ?account= 只能回显当前账户；不能用它读别人的档案。 */
+    @Test
+    void rejectsForeignAccountQuery(@TempDir Path dir) {
+        var stub = (com.jujin.agent.storage.port.DecisionHistoryPort)
+            (accountId, style, source, limit) -> List.of();
+        var handler = new PmHandlers.Dossier(new PmProfile(stub), accounts(dir));
+        var ctx = new FakeCtx();
+        ctx.pathVars.put("style", "value");
+        ctx.query.put("account", "family");
+
+        var ex = assertThrows(ApiException.class, () -> handle(handler, ctx.proxy()));
+
+        assertEquals(400, ex.status());
+        assertTrue(ex.getMessage().contains("account"), ex.getMessage());
+        assertNull(ctx.json, "不应读取任何账户档案");
+    }
+
     /** 不认识的风格退回默认档，而不是报错或空档案。 */
     @Test
     void unknownStyleFallsBackToDefault(@TempDir Path dir) throws Exception {
         var stub = (com.jujin.agent.storage.port.DecisionHistoryPort)
             (accountId, style, source, limit) -> List.of();
-        var handler = new PmHandlers.Dossier(new PmProfile(stub), new AccountStore(dir));
+        var handler = new PmHandlers.Dossier(new PmProfile(stub), accounts(dir));
         var ctx = new FakeCtx();
         ctx.pathVars.put("style", "no-such-style");
-        handler.handle(ctx.proxy());
+        handle(handler, ctx.proxy());
 
         assertNotNull(ctx.json, "应返回默认风格的档案");
         assertTrue(ctx.json.contains("\"profile\""), ctx.json);

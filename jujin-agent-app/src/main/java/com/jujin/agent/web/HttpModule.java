@@ -36,6 +36,9 @@ public final class HttpModule implements ModuleEx {
         llmPaths.clear();
         // ── 基础设施绑定 ─────────────────────────────────────
         b.bind(SseBroadcaster.class).to(SseBroadcaster.class);
+        // Handler 取账户的唯一入口：只认 RequestContext，不认 accounts.current()
+        b.bind(com.jujin.agent.web.support.RequestAccounts.class)
+            .to(com.jujin.agent.web.support.RequestAccounts.class);
         // 过滤器由容器延迟实例化（@Inject SymbolSource），就绪态每次请求现算
         b.contribute(HttpFilter.class).add(LlmGateFilter.class);
 

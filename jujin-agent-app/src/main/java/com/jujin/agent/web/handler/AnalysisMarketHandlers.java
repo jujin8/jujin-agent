@@ -35,17 +35,17 @@ public final class AnalysisMarketHandlers {
     public static final class UsDiagnoseStream implements RouteHandler {
         private final DiagnosisEngine graph;
         private final DiagnosisStore store;
-        private final com.jujin.agent.account.AccountStore accounts;
+        private final com.jujin.agent.web.support.RequestAccounts requestAccounts;
         public UsDiagnoseStream(@Inject DiagnosisEngine graph, @Inject DiagnosisStore store,
-                  @Inject com.jujin.agent.account.AccountStore accounts) {
+                  @Inject com.jujin.agent.web.support.RequestAccounts requestAccounts) {
             this.graph = graph; this.store = store;
-            this.accounts = accounts;
+            this.requestAccounts = requestAccounts;
         }
         @Override public void handle(HttpContext ctx) throws Exception {
             try (SseEmitter emitter = ctx.sse()) {
                 DiagnosisResult result;
                 try {
-                    result = streamDiagnosis(graph, accounts, ctx, Market.US, emitter);
+                    result = streamDiagnosis(graph, requestAccounts.id(), ctx, Market.US, emitter);
                 } catch (RuntimeException e) {
                     if (isClientGone(e)) {
                         LOG.debug("client disconnected, US diagnosis aborted");
@@ -53,7 +53,7 @@ public final class AnalysisMarketHandlers {
                     }
                     throw e;
                 }
-                store.save(accounts.currentId(), result, Market.US);
+                store.save(requestAccounts.id(), result, Market.US);
             }
         }
     }
@@ -61,17 +61,17 @@ public final class AnalysisMarketHandlers {
     public static final class HkDiagnoseStream implements RouteHandler {
         private final DiagnosisEngine graph;
         private final DiagnosisStore store;
-        private final com.jujin.agent.account.AccountStore accounts;
+        private final com.jujin.agent.web.support.RequestAccounts requestAccounts;
         public HkDiagnoseStream(@Inject DiagnosisEngine graph, @Inject DiagnosisStore store,
-                  @Inject com.jujin.agent.account.AccountStore accounts) {
+                  @Inject com.jujin.agent.web.support.RequestAccounts requestAccounts) {
             this.graph = graph; this.store = store;
-            this.accounts = accounts;
+            this.requestAccounts = requestAccounts;
         }
         @Override public void handle(HttpContext ctx) throws Exception {
             try (SseEmitter emitter = ctx.sse()) {
                 DiagnosisResult result;
                 try {
-                    result = streamDiagnosis(graph, accounts, ctx, Market.HK, emitter);
+                    result = streamDiagnosis(graph, requestAccounts.id(), ctx, Market.HK, emitter);
                 } catch (RuntimeException e) {
                     if (isClientGone(e)) {
                         LOG.debug("client disconnected, HK diagnosis aborted");
@@ -79,7 +79,7 @@ public final class AnalysisMarketHandlers {
                     }
                     throw e;
                 }
-                store.save(accounts.currentId(), result, Market.HK);
+                store.save(requestAccounts.id(), result, Market.HK);
             }
         }
     }
@@ -87,15 +87,15 @@ public final class AnalysisMarketHandlers {
     public static final class UsDiagnose implements RouteHandler {
         private final DiagnosisEngine graph;
         private final DiagnosisStore store;
-        private final com.jujin.agent.account.AccountStore accounts;
+        private final com.jujin.agent.web.support.RequestAccounts requestAccounts;
         public UsDiagnose(@Inject DiagnosisEngine graph, @Inject DiagnosisStore store,
-                  @Inject com.jujin.agent.account.AccountStore accounts) {
+                  @Inject com.jujin.agent.web.support.RequestAccounts requestAccounts) {
             this.graph = graph; this.store = store;
-            this.accounts = accounts;
+            this.requestAccounts = requestAccounts;
         }
         @Override public void handle(HttpContext ctx) throws Exception {
-            var result = runDiagnosis(graph, accounts, ctx, Market.US);
-            store.save(accounts.currentId(), result, Market.US);
+            var result = runDiagnosis(graph, requestAccounts.id(), ctx, Market.US);
+            store.save(requestAccounts.id(), result, Market.US);
             ctx.sendJson(200, result);
         }
     }
@@ -103,21 +103,21 @@ public final class AnalysisMarketHandlers {
     public static final class HkDiagnose implements RouteHandler {
         private final DiagnosisEngine graph;
         private final DiagnosisStore store;
-        private final com.jujin.agent.account.AccountStore accounts;
+        private final com.jujin.agent.web.support.RequestAccounts requestAccounts;
         public HkDiagnose(@Inject DiagnosisEngine graph, @Inject DiagnosisStore store,
-                  @Inject com.jujin.agent.account.AccountStore accounts) {
+                  @Inject com.jujin.agent.web.support.RequestAccounts requestAccounts) {
             this.graph = graph; this.store = store;
-            this.accounts = accounts;
+            this.requestAccounts = requestAccounts;
         }
         @Override public void handle(HttpContext ctx) throws Exception {
-            var result = runDiagnosis(graph, accounts, ctx, Market.HK);
-            store.save(accounts.currentId(), result, Market.HK);
+            var result = runDiagnosis(graph, requestAccounts.id(), ctx, Market.HK);
+            store.save(requestAccounts.id(), result, Market.HK);
             ctx.sendJson(200, result);
         }
     }
 
     private static DiagnosisResult streamDiagnosis(DiagnosisEngine graph,
-            com.jujin.agent.account.AccountStore accounts, HttpContext ctx, Market market, SseEmitter emitter) {
+            String accountId, HttpContext ctx, Market market, SseEmitter emitter) {
         String mode = queryParam(ctx, "mode");
         String investStyle = queryParam(ctx, "investStyle");
         // SseEmitter.send() 已有内置 synchronized(this)，外层锁会阻塞
@@ -132,19 +132,19 @@ public final class AnalysisMarketHandlers {
         LOG.info("SSE 诊断请求到达 {} {} mode={}", market, ticker, mode);
         DiagnosisResult result;
         if ("light".equals(mode)) {
-            result = graph.diagnoseLight(accounts.currentId(), ticker, market, listener, investStyle);
+            result = graph.diagnoseLight(accountId, ticker, market, listener, investStyle);
         }
-        else result = graph.diagnose(accounts.currentId(), ticker, market, listener, investStyle);
+        else result = graph.diagnose(accountId, ticker, market, listener, investStyle);
         return result;
     }
 
     private static DiagnosisResult runDiagnosis(DiagnosisEngine graph,
-            com.jujin.agent.account.AccountStore accounts, HttpContext ctx, Market market) {
+            String accountId, HttpContext ctx, Market market) {
         String codeVar = market == Market.US ? "ticker" : "code";
         String ticker = decode(pathVar(ctx, codeVar));
         String mode = queryParam(ctx, "mode");
         String investStyle = queryParam(ctx, "investStyle");
-        return "light".equals(mode) ? graph.diagnoseLight(accounts.currentId(), ticker, market, null, investStyle)
-            : graph.diagnose(accounts.currentId(), ticker, market, null, investStyle);
+        return "light".equals(mode) ? graph.diagnoseLight(accountId, ticker, market, null, investStyle)
+            : graph.diagnose(accountId, ticker, market, null, investStyle);
     }
 }

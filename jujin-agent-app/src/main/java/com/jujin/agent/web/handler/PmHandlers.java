@@ -31,12 +31,12 @@ public final class PmHandlers {
 
     public static final class Dossier implements RouteHandler {
         private final PmProfile profiles;
-        private final com.jujin.agent.account.AccountStore accounts;
+        private final com.jujin.agent.web.support.RequestAccounts requestAccounts;
 
         @Inject
-        public Dossier(PmProfile profiles, com.jujin.agent.account.AccountStore accounts) {
+        public Dossier(PmProfile profiles, com.jujin.agent.web.support.RequestAccounts requestAccounts) {
             this.profiles = profiles;
-            this.accounts = accounts;
+            this.requestAccounts = requestAccounts;
         }
 
         @Override
@@ -47,7 +47,8 @@ public final class PmHandlers {
             // 不该写进 data 层的端口契约（那是"一页"而不是"一次读取"）。
             int limit = displayLimit(com.jujin.agent.web.support.ApiSupport.intParam(ctx, "limit",
                 com.jujin.agent.storage.port.DecisionHistoryPort.DEFAULT_ROWS));
-            String accountId = ctx.queryParam("account").orElse(accounts.currentId());
+            requestAccounts.requireSame(ctx.queryParam("account").orElse(null), "account");
+            String accountId = requestAccounts.id();
 
             // 来源：默认只看真实诊断（回测判断没有自评置信度，不能混进校准）。
             // **非法值直接 400**：原来是原样透传，写错一个词就得到"这个 PM 没有历史"的空档案，
