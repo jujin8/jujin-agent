@@ -1052,8 +1052,15 @@ YG 决定："退市/长停的直接清理掉了，存储没有意义。"
 本次清理 238/5,562（4.3%），且全部为 180 天以上无交易 —— 对近年回测影响有限，
 但跨十年的长周期回测会系统性偏乐观。这条写进工具 javadoc，不留口头约定。
 
----
+## 账户/云改造 8：归因账本端口化 + 调度共享账户目录（2026-11-12）
 
+新增 `AccountDatabasePort` 与 `AttributionStorePort`；`AttributionStore` 可运行在本地 SQLite
+或 cloud Postgres 共享账户库（`db/schema/cloud-account/`）。去掉 SQLite 专用
+`INSERT OR REPLACE`，统一走 dialect upsert。`ScheduleLoop` 改依赖 `AccountDirectoryPort`，
+cloud 从共享账户目录枚举；请求内仍只返回当前租户。测试 1763，`mvn verify` 全绿。
+H2 不支持 ON CONFLICT，归因 upsert 仍需要真实 PostgreSQL 集成测试。
+
+---
 ## 心法库：反省沉淀成规则（2026-11-07）
 
 前面几步给了"角色有多少次判断错、在什么情境下错"。这一步把它变成**能进 prompt 的规则**。

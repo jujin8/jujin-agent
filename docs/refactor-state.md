@@ -4363,3 +4363,24 @@ cloud 适配器与入口（5）下一步。
 **未完成/边界**：`DiagnosisStore` 的本地实现仍写文件；`ScheduleLoop` 仍从本地 `AccountStore`
 枚举账户（cloud 多租户调度应由 BFF/共享账户目录驱动）；账本/归因仍是本地 SQLite；
 `cloud_session` 仍是单行 JSONL，多副本并发写需要行锁/事件表分片。
+
+
+### 账户/云改造 8：归因账本端口化 + 调度共享账户目录（2026-11-12）
+
+- 新增 `AccountDatabasePort`（storage.db）：只回答“这个 accountId 用哪个 Database”。
+  本地 `AccountDatabases` 按账户开 SQLite；cloud `PostgresAccountDatabases` 返回共享
+  Postgres Database，表由 `db/schema/cloud-account/` 迁移。
+- `AttributionStore` 改为依赖 `AccountDatabasePort`，SQL/回填/统计逻辑不变；
+  cloud 通过 Postgres 账户库适配器运行同一份逻辑。补 `AttributionStorePort` 完整端口
+  （写 + 回填 + 统计），本地/cloud 都绑定。
+- `AttributionStore.insertDecision` 去掉 SQLite 专用 `INSERT OR REPLACE`，改用
+  `Dialect.upsertClause`（本地 SQLite / cloud Postgres 同一路径）。
+- `ScheduleLoop` 改为依赖 `AccountDirectoryPort`；本地绑定 `AccountStore`，
+  cloud 绑定 `PostgresAccountDirectory`。无请求上下文的调度扫描走共享目录，
+  请求内仍只返回当前租户。
+
+测试 1763（与上一步相同，新增适配器覆盖；本地/cloud 入口全绿）。`mvn verify` 全绿。
+
+**注意**：H2 的 PostgreSQL 方言不支持 `ON CONFLICT`，归因 upsert 的 Postgres 契约未在 H2 中覆盖；
+需要真实 PostgreSQL 做一次集成测试。`ScheduleLoop` 的云调度仍依赖 cloud_account 已被 JWT 请求
+或 BFF 同步写入；多副本认领/租约仍未实现。
