@@ -55,7 +55,7 @@ A 股 AI 量化 Agent 平台：行情数据采集 → 53 因子 × 5 策略评�
 ## 构建与运行
 
 ```bash
-mvn -o -DskipFrontend=true verify        # 全量：编译 + 1769 个测试 + 五道架构断言（retired/packages/cycles/deps/unused-deps）
+mvn -o -DskipFrontend=true verify        # 全量：编译 + 1771 个测试 + 五道架构断言（retired/packages/cycles/deps/unused-deps）
 mvn -pl jujin-agent-app exec:java -Dexec.mainClass=com.jujin.agent.app.AgentApp  # 启动后端 :8080
 bin/backend.sh {start|stop|restart|status}                                       # 开发模式后台起停
 cd jujin-agent-frontend && npm install && npm run dev                           # 前端 :3000

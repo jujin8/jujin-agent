@@ -4425,3 +4425,24 @@ H2 模式新增双 store 实例顺序分配测试；`PostgresIntegrationTest` �
 
 **边界**：事件表没有按时间分区/归档；`FOR UPDATE` 是会话行锁，单会话极高并发时
 seq 分配会串行（正确性优先）；旧 JSONL 迁移失败只告警，需运维检查。
+
+
+### 账户/云改造 11：cloud_session_event 月分区与归档（2026-11-12）
+
+事件表从单表改为**应用层月分区**（普通表，H2/Postgres 通用）：
+
+- `db/schema/cloud/V4__session_event_partitions.sql` 新增 `cloud_session_event_partition`
+  注册表与 `cloud_session_event_archive` 归档表；
+- 事件写入按 `at` 的 UTC 月份落到 `cloud_session_event_YYYYMM`，首次写入自动建分区；
+- 读取合并 V3 基表（升级迁移后为空）+ 所有月分区，按 seq 排序；
+- 启动时把 V3 `cloud_session_event` 基表事件迁入月分区并清空基表；
+- `PostgresSessionStore.archiveOldPartitions(retentionMonths)`：
+  把早于“当前月 - 保留月数”的完整月分区复制到归档表（按主键去重）、删除分区和注册项；
+- `CloudSessionArchiver` RuntimeHook 启动时按 `agent.cloud.session.retention-months`（默认 12）归档。
+
+新增 H2 归档测试与真实 PG 归档测试（env-gated）。测试 1769 → 1771，
+`mvn verify` 全绿；真实 PG 用例本机仍跳过（4 个）。
+
+**边界**：这是应用层月分区，不是 PostgreSQL 声明式 `PARTITION BY`；读取会逐个分区查询
+（未做 UNION 下推/分区裁剪），分区数量增长后需要优化；归档只在启动时跑，且当前月永不归档；
+多副本同时归档时删除分区会有一个失败，属于幂等可接受竞态。

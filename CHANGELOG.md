@@ -1267,8 +1267,14 @@ L0 结构体检 11 条全绿；上游对账 5 只 × 20 根逐根全对。
 
 全 reactor `mvn -o test` **BUILD SUCCESS**。
 
----
+## 账户/云改造 11：cloud_session_event 月分区与归档（2026-11-12）
 
+事件写入按月落到 `cloud_session_event_YYYYMM`，启动时把 V3 基表迁入分区；新增
+`cloud_session_event_archive` 与 `archiveOldPartitions`，`CloudSessionArchiver` 按
+`agent.cloud.session.retention-months`（默认 12）在启动时归档。测试 1769 → 1771，
+`mvn verify` 全绿；真实 PG 用例本机跳过（4 个）。
+
+---
 ## 角色级判责落库（步骤 1，方案 A）（2026-11-07）
 
 ### 为什么这是"分析师是僵尸"的根
