@@ -155,8 +155,11 @@ Vue 3 + TS + Vite 8 + naive-ui + pinia。6 视图（Home/Chat/Backtest/Batch/Sec
 
 - **触发**：真实长会话（每条 ≥8 条消息、≥5000 字符）达到 **12 条**；现在不够，**不要伪造语料**。
   `check-real-corpus.sh` **从这一行读取门槛**（改这里即可，不要改脚本里的数字）。
-- **检查脚本**：`scripts/check-real-corpus.sh` —— 打印当前合格会话数与下一步命令，只看不改数据；
-  退出码 `0`=已到线、`1`=未到线、`2`=检查失败（缺 python3 / 脚本报错 / 参数非法）。
+- **检查脚本**：`scripts/check-real-corpus.sh` —— 只检查、不导出；门槛从本节触发行解析
+  （`≥N 条消息` / `≥M 字符` / `达到 **K 条**`），改文档即改门槛；
+  `THRESHOLD` / `MIN_MSGS` / `MIN_CHARS` 可临时覆盖，`AGENTS_FILE` 可指向别的文档（测试用）。
+  输出当前数量与下一步命令；退出码 `0`=已到线、`1`=未到线、`2`=检查失败
+  （缺 python3 / 脚本报错 / 参数非法 / 触发行缺失或格式变了）。
 - **够格后按顺序**：
   1. `python3 scripts/export-session-fixture.py --out jujin-agent-harness/src/test/resources/eval/context-recall/real`
   2. 逐条人工确认 `facts`（自动挑的只是候选；结论依赖的数字才算）
