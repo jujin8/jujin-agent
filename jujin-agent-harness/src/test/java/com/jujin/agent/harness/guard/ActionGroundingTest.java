@@ -347,6 +347,30 @@ class ActionGroundingTest {
             .worthTelling(), "被拒绝不能给\"超时\"当证据");
     }
 
+    /** transcript 带整段会话历史；上一轮的工具结果不能给本轮声明背书。 */
+    @Test
+    void historicalResultsDoNotBackCurrentClaims() {
+        var oldMemory = tool("memory_write",
+            "已记住（id m-12345678，共 3 条）：用户不碰 ST");
+        assertTrue(ActionGrounding.check("已保存这条记忆。",
+            List.of(oldMemory), List.of()).worthTelling());
+        assertTrue(ActionGrounding.check("已写入，id m-12345678。",
+            List.of(oldMemory), List.of()).worthTelling(), "历史 ID 不能当本轮 ID 证据");
+
+        var oldQuote = tool("get_quote", "未取到 abc 的行情（代码可能不存在或行情源暂不可用）");
+        assertTrue(ActionGrounding.check("未知的股票代码：abc。",
+            List.of(oldQuote), List.of()).worthTelling());
+
+        var currentRun = new ToolRun("t-memory_write", "memory_write", ToolStatus.OK, 1, 0, null);
+        assertFalse(ActionGrounding.check("已保存这条记忆。",
+            List.of(oldMemory), List.of(currentRun)).worthTelling());
+
+        var blank = tool("web_fetch", "");
+        var blankRun = new ToolRun("t-web_fetch", "web_fetch", ToolStatus.OK, 1, 0, null);
+        assertTrue(ActionGrounding.check("工具返回原文：",
+            List.of(blank), List.of(blankRun)).worthTelling(), "空结果不是工具原文");
+    }
+
     /** 结果声明清单是覆盖基线：新增/删除声明必须同步测试与文档。 */
     @Test
     void allResultClaimsAreInventoried() {

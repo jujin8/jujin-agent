@@ -6,6 +6,7 @@ import com.jujin.agent.runtime.tool.ToolRun;
 
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
@@ -450,30 +451,28 @@ public final class ActionGrounding {
         boolean failureEvidence = false;
         boolean forgetSucceeded = false;
 
+        // 本轮调用 id：outcome.transcript() 前面挂着整段会话历史，
+        // 结果/ID 证据只能认这些 id，不能让上一轮的工具结果给本轮声明背书。
+        Set<String> currentCallIds = new HashSet<>();
+        if (toolRuns != null) {
+            for (var run : toolRuns) {
+                if (run != null && run.toolCallId() != null) currentCallIds.add(run.toolCallId());
+            }
+        }
+
         if (transcript != null) {
             for (var m : transcript) {
                 if (m == null || m.role() != AgentMessage.Role.TOOL) continue;
                 String text = m.text() == null ? "" : m.text();
+                if (m.toolCallId() != null) toolTexts.put(m.toolCallId(), text);
+                if (m.toolCallId() == null || !currentCallIds.contains(m.toolCallId())) continue;
                 Matcher id = MEMORY_ID.matcher(text);
                 while (id.find()) knownIds.add(id.group().toLowerCase(Locale.ROOT));
-                if (m.toolCallId() != null) toolTexts.put(m.toolCallId(), text);
             }
         }
 
         boolean structuredMode = toolRuns != null && !toolRuns.isEmpty();
-        if (!structuredMode) {
-            // 没有逐条 status 时，只给**未迁工具**留文本兜底；已迁工具不猜
-            if (transcript != null) {
-                for (var m : transcript) {
-                    if (m == null || m.role() != AgentMessage.Role.TOOL || m.toolName() == null) continue;
-                    if (STRUCTURED_TOOLS.contains(m.toolName())) continue;
-                    String text = m.text() == null ? "" : m.text();
-                    boolean failed = FAILURE_EVIDENCE.matcher(text).find();
-                    if (failed) failureEvidence = true;
-                    if (!failed) successfulTools.add(m.toolName());
-                }
-            }
-        } else {
+        if (structuredMode) {
             for (var run : toolRuns) {
                 if (run == null || run.toolName() == null) continue;
                 boolean structured = STRUCTURED_TOOLS.contains(run.toolName());
@@ -512,13 +511,9 @@ public final class ActionGrounding {
                     continue;
                 }
                 String text = run.toolCallId() == null ? "" : toolTexts.getOrDefault(run.toolCallId(), "");
+                // 空结果是没拿到正文，不是"工具返回了原文"
+                if (text.isBlank()) continue;
                 toolEvidence.add(new ToolEvidence(run.toolName(), text, run.status()));
-            }
-        } else if (transcript != null) {
-            for (var m : transcript) {
-                if (m == null || m.role() != AgentMessage.Role.TOOL || m.toolName() == null) continue;
-                toolEvidence.add(new ToolEvidence(m.toolName(),
-                    m.text() == null ? "" : m.text(), null));
             }
         }
 

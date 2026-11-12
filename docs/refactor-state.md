@@ -4136,3 +4136,10 @@ web_search/doc_search/search_news 和 web_fetch 的结果文本。测试 1641 �
 `ActionGrounding.resultClaimLabels()` 盘点 38 类结果声明；新增
 `allResultClaimsAreInventoried` 锁标签集合，补搜索结果失败/未配置/空结果、抓取失败、
 刷新/重算失败的取证用例。文档新增分组清单。测试 1646 → 1648。
+
+
+### Phase 9：结果声明边界（2026-11-12）
+
+结果声明/ID 证据只认本轮 `ToolRun.toolCallId`，历史 transcript 不能背书；空结果文本不算
+“工具返回原文”。保留审批/拒绝非结果、PARTIAL 非整体成功、问句/条件/否定/引用跳过。
+测试 1648 → 1649。
