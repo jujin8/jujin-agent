@@ -11,8 +11,10 @@ import org.junit.jupiter.api.Test;
 import java.lang.reflect.Proxy;
 import java.math.BigDecimal;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -28,14 +30,16 @@ class DiagnosisAbilityTest {
     /** 端口假实现：记录档位、可设失败/空结果。 */
     private static final class FakePort implements com.jujin.agent.assess.engine.DiagnosisPort {
         final List<String> calls = new ArrayList<>();
+        final Set<String> failCodes = new HashSet<>();
         boolean fail;
         boolean nullResult;
+        DiagnosisResult result = sample();
 
         @Override public DiagnosisResult light(String account, String code, Market market, String style,
                                               com.jujin.agent.assess.core.DiagnosisEvent.Listener l) {
             calls.add("light");
-            if (fail) throw new IllegalStateException("数据不足");
-            return nullResult ? null : sample();
+            if (fail || failCodes.contains(code)) throw new IllegalStateException("数据不足");
+            return nullResult ? null : result;
         }
 
         @Override public DiagnosisResult full(String account, String code, Market market, String style,
@@ -50,6 +54,22 @@ class DiagnosisAbilityTest {
                 DiagnosisResult.Decision.BUY, BigDecimal.valueOf(82), "估值合理，维持买入",
                 List.of(), "辩论摘要", "计划", "交易方案", "风险摘要",
                 BigDecimal.valueOf(30), "回调超 15%", "跌破成本 20% 止损", "分三批建仓", null, "[]", false, "");
+        }
+
+        /** 构造 7 位分析师里 valid 位有效的结果；失败位用真实哨兵文本。 */
+        static DiagnosisResult withCoverage(int valid, boolean degraded) {
+            var reports = new ArrayList<DiagnosisResult.AnalystReport>();
+            for (int i = 0; i < 7; i++) {
+                boolean ok = i < valid;
+                reports.add(new DiagnosisResult.AnalystReport("role" + i,
+                    ok ? "有效分析（" + i + "）" : "新闻分析暂不可用", "neutral", 50));
+            }
+            var s = sample();
+            return new DiagnosisResult(s.ticker(), s.tickerName(), s.date(), s.decision(),
+                s.confidence(), s.reasoning(), reports, s.debateSummary(), s.investmentPlan(),
+                s.tradingPlan(), s.riskDebateSummary(), s.position(), s.risk(), s.exitPlan(),
+                s.stockholdersPlan(), s.stockInfo(), s.invalidation(), degraded,
+                degraded ? "7 位分析师中 6 位失败" : "");
         }
     }
 
@@ -77,8 +97,10 @@ class DiagnosisAbilityTest {
         var reg = new ToolRegistry();
         new DiagnosisAbility(g, null, runs, store).registerInto(reg, AccountContext.local(), Market.CN);
 
-        String out = reg.invoke("deep_diagnosis", Map.of("codes", "600519", "depth", "full"));
+        var result = reg.invokeResult("deep_diagnosis", Map.of("codes", "600519", "depth", "full"));
+        String out = result.text();
 
+        assertEquals(com.jujin.agent.runtime.core.ToolStatus.OK, result.status());
         assertTrue(out.contains("runId="), out);
         assertTrue(out.contains("run_status"), "要告诉模型怎么取结果: " + out);
         // 等后台线程收尾，避免 @TempDir 清理竞态
@@ -178,6 +200,69 @@ class DiagnosisAbilityTest {
         String out = reg(g).invoke("deep_diagnosis", Map.of("codes", "600519"));
         assertTrue(out.contains("未返回结果"), out);
         assertTrue(out.contains("不算作"), "要说清这不是「没有风险」: " + out);
+    }
+
+    /** 分析师覆盖不足：有结论，但只能算 PARTIAL（不是完整诊断）。 */
+    @Test
+    void partialCoverageIsPartial() {
+        var g = new FakePort();
+        g.result = FakePort.withCoverage(6, false);
+        var r = reg(g).invokeResult("deep_diagnosis", Map.of("codes", "600519"));
+
+        assertEquals(com.jujin.agent.runtime.core.ToolStatus.PARTIAL, r.status());
+        assertEquals(1, r.succeeded());
+        assertEquals(0, r.failed());
+        assertTrue(r.text().contains("分析覆盖：6/7"), r.text());
+        assertTrue(r.text().contains("仅供参考"), r.text());
+    }
+
+    /** 降级（6/7 失败、PM 说"没资格判断"）：不是成功，也不是普通 PARTIAL。 */
+    @Test
+    void degradedIsFailed() {
+        var g = new FakePort();
+        g.result = FakePort.withCoverage(1, true);
+        var r = reg(g).invokeResult("deep_diagnosis", Map.of("codes", "600519"));
+
+        assertEquals(com.jujin.agent.runtime.core.ToolStatus.FAILED, r.status());
+        assertEquals(0, r.succeeded());
+        assertEquals(1, r.failed());
+        assertTrue(r.text().contains("不构成决策建议"), r.text());
+    }
+
+    /** 7 位全废但未标 degraded：仍然没有可用结论，按 FAILED。 */
+    @Test
+    void zeroCoverageIsFailed() {
+        var g = new FakePort();
+        g.result = FakePort.withCoverage(0, false);
+        var r = reg(g).invokeResult("deep_diagnosis", Map.of("codes", "600519"));
+
+        assertEquals(com.jujin.agent.runtime.core.ToolStatus.FAILED, r.status());
+        assertTrue(r.text().contains("没有有效分析师结论"), r.text());
+    }
+
+    /** 多只里一只正常、一只失败 → 整体 PARTIAL，计数如实。 */
+    @Test
+    void mixedCodeOutcomeIsPartial() {
+        var g = new FakePort();
+        g.failCodes.add("000858");
+        var r = reg(g).invokeResult("deep_diagnosis", Map.of("codes", "600519,000858"));
+
+        assertEquals(com.jujin.agent.runtime.core.ToolStatus.PARTIAL, r.status());
+        assertEquals(1, r.succeeded());
+        assertEquals(1, r.failed());
+        assertTrue(r.text().contains("诊断失败"), r.text());
+    }
+
+    /** 全部失败 → FAILED（不能伪装成"没有风险"）。 */
+    @Test
+    void allCodesFailedIsFailed() {
+        var g = new FakePort();
+        g.fail = true;
+        var r = reg(g).invokeResult("deep_diagnosis", Map.of("codes", "600519,000858"));
+
+        assertEquals(com.jujin.agent.runtime.core.ToolStatus.FAILED, r.status());
+        assertEquals(0, r.succeeded());
+        assertEquals(2, r.failed());
     }
 
     @Test

@@ -5,6 +5,7 @@ import com.jujin.agent.assess.core.DiagnosisResult;
 import com.jujin.agent.storage.AccountContext;
 import com.jujin.agent.storage.Market;
 import com.jujin.agent.runtime.core.CostTier;
+import com.jujin.agent.runtime.core.ToolStatus;
 import com.jujin.agent.runtime.tool.Tool;
 import com.jujin.agent.runtime.tool.ToolResult;
 import com.jujin.agent.runtime.tool.ToolRegistry;
@@ -34,8 +35,8 @@ import com.jujin.agent.ledger.AttributionStore;
  *   <li><b>默认 light</b> —— 不给 depth 就走便宜的。让"贵"成为一次显式选择。</li>
  *   <li><b>一次最多 5 只</b>（与 HTTP 层的 {@code AnalysisLimits} 同一口径）——
  *       工具层不复用那个常量（它在 web 包），但口径必须一致，否则两处会给出不同答案。</li>
- *   <li><b>超时不做假承诺</b> —— full 档可能跑几分钟，工具层如实同步等待；
- *       超时/失败把**原因**回给模型，不返回"看起来正常"的空结论。</li>
+ *   <li><b>不假装有结论</b> —— full 只提交 run，不在本轮等结果；light 同步执行，
+ *       但失败/降级/覆盖不足都如实报 status，绝不用空结论冒充"没有风险"。</li>
  * </ol>
  */
 public final class DiagnosisAbility implements com.jujin.agent.runtime.tool.Ability {
@@ -153,12 +154,30 @@ public void registerInto(ToolRegistry reg, AccountContext account, Market market
                     "required", List.of("codes"));
             }
             @Override public String invoke(Map<String, Object> args) {
+                return invokeResult(args).text();
+            }
+
+            /**
+             * 状态口径（Phase 2d）：
+             * <ul>
+             *   <li>OK：每个 code 都拿到**完整**结果（light 7/7 位分析师有效；
+             *       full 的提交动作全部成功）；</li>
+             *   <li>PARTIAL：有可用结果，但至少一个 code 覆盖不足（分析师失败哨兵）
+             *       或部分 code 失败；</li>
+             *   <li>FAILED：没有可用结果 —— 全部异常/null/降级，或 full 提交失败。</li>
+             * </ul>
+             *
+             * <p>降级（6/7 失败、PM 明说"没资格判断"）**不算成功**：它虽然有 HOLD，
+             * 但不是诊断结论，按 FAILED 计；多只里混有降级则整体 PARTIAL。
+             */
+            @Override public ToolResult invokeResult(Map<String, Object> args) {
                 var codes = parseCodes(args.get("codes"));
-                if (codes.isEmpty()) return "没有可诊断的代码";
+                if (codes.isEmpty()) return ToolResult.failed("没有可诊断的代码");
                 if (codes.size() > MAX_CODES_PER_CALL) {
                     // 与 web 层同一口径：显式拒绝而非静默截断
-                    return "一次最多 " + MAX_CODES_PER_CALL + " 只（本次 " + codes.size()
-                        + " 只）—— 请先用 batch_score 或 portfolio_risk 缩小范围，或分批调用。";
+                    return ToolResult.failed("一次最多 " + MAX_CODES_PER_CALL + " 只（本次 "
+                        + codes.size() + " 只）—— 请先用 batch_score 或 portfolio_risk 缩小范围，"
+                        + "或分批调用。");
                 }
                 String depth = String.valueOf(args.getOrDefault("depth", "light")).trim().toLowerCase();
                 boolean full = depth.equals("full");
@@ -168,6 +187,9 @@ public void registerInto(ToolRegistry reg, AccountContext account, Market market
                 sb.append("诊断结果（").append(full ? "full 深挖" : "light 快扫")
                     .append("，账户 ").append(account.accountName()).append("）\n");
 
+                int succeeded = 0;
+                int failed = 0;
+                int partial = 0;
                 for (String code : codes) {
                     sb.append("\n=== ").append(code).append(" ===\n");
                     long t0 = System.currentTimeMillis();
@@ -178,11 +200,13 @@ public void registerInto(ToolRegistry reg, AccountContext account, Market market
                             // 没有 run 服务时明确拒绝，而不是退回同步 —— 退回同步等于把
                             // "占用本轮数分钟"这件事重新藏起来，正是这次要改掉的东西。
                             if (runs == null) {
+                                failed++;
                                 sb.append("full 档需要 run 服务，但当前未装配（部署问题）。"
                                     + "可以先用 depth=light 拿到快速结论。\n");
                                 continue;
                             }
                             var run = runs.submit(account.accountId(), code, market, style);
+                            succeeded++;
                             sb.append("已提交深挖：runId=").append(run.id().value())
                               .append("（").append(code).append("）\n")
                               .append("本轮不等待结果 —— 用 run_status(runId=")
@@ -193,13 +217,39 @@ public void registerInto(ToolRegistry reg, AccountContext account, Market market
                         var r = graph.light(account.accountId(), code, market, style, listener);
                         long elapsed = System.currentTimeMillis() - t0;
                         if (r == null) {
+                            failed++;
                             sb.append("诊断未返回结果（可能数据不足）—— 不算作「没有风险」\n");
                             continue;
                         }
-                        sb.append(format(r, elapsed));
+                        if (r.degraded()) {
+                            // 降级结果带 HOLD，但 PM 已明确说"没资格判断"；不能当成功
+                            failed++;
+                            sb.append(format(r, elapsed));
+                            continue;
+                        }
+                        var coverage = DiagnosisSummary.coverage(r);
+                        if (coverage.total() > 0 && coverage.valid() == 0) {
+                            // 7 位全废但没被标 degraded：仍然没有可用结论，不能算成功
+                            failed++;
+                            sb.append(format(r, elapsed))
+                              .append("\n没有有效分析师结论，本次不能据此决策。\n");
+                            continue;
+                        }
+                        if (coverage.incomplete()) {
+                            // 有结论，计入可用的 succeeded；整体仍因 partial 标 PARTIAL
+                            succeeded++;
+                            partial++;
+                            sb.append(format(r, elapsed))
+                              .append("\n分析覆盖不足：").append(coverage.valid()).append('/')
+                              .append(coverage.total()).append(" 位分析师有效，结论仅供参考。\n");
+                        } else {
+                            succeeded++;
+                            sb.append(format(r, elapsed));
+                        }
                     } catch (Exception e) {
                         long elapsed = System.currentTimeMillis() - t0;
                         LOG.warn("deep_diagnosis 失败 {}: {}", code, e.getMessage());
+                        failed++;
                         // 失败要明说，且提示可换档重试 —— 不能返回空结论
                         sb.append("诊断失败（").append(elapsed).append("ms）：")
                             .append(e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage())
@@ -209,7 +259,14 @@ public void registerInto(ToolRegistry reg, AccountContext account, Market market
                             .append('\n');
                     }
                 }
-                return sb.toString().trim();
+
+                String detail = null;
+                if (partial > 0) detail = partial + " 只分析覆盖不足";
+                if (failed > 0) detail = (detail == null ? "" : detail + "；") + failed + " 只失败";
+                ToolStatus status = succeeded == 0
+                    ? ToolStatus.FAILED
+                    : (failed > 0 || partial > 0 ? ToolStatus.PARTIAL : ToolStatus.OK);
+                return new ToolResult(status, sb.toString().trim(), succeeded, failed, detail);
             }
         };
     }

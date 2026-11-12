@@ -442,9 +442,9 @@ Phase 2a 只迁**副作用单操作**：
 | `FAILED` | — | ✅ |
 | `NEEDS_APPROVAL` / `DENIED` | — | —（审批/拒绝不是失败） |
 
-已迁工具（2a/2b/2c 共 18 个）不再用“没有/未/失败”等字面猜；`memory_write` 幂等、
+已迁工具（2a/2b/2c 共 18 个；Phase 2d 加入 `deep_diagnosis` 后为 19 个）不再用“没有/未/失败”等字面猜；`memory_write` 幂等、
 `add_to_watchlist` 重复添加这类文本不会再被误判。未迁工具保留原文本兜底，等迁移完成再删。
-旧入口 `check(..., int toolFailures)` 保留给历史调用/测试，新代码走 `toolRuns`。
+旧入口 `check(..., int toolFailures)` 当时保留给历史调用/测试（Phase 2d 已删除），新代码走 `toolRuns`。
 
 测试 1625 → 1629（幂等成功 / status FAILED 不被成功文案掩盖 / 审批既非失败也非成功 /
 PARTIAL 只支持部分失败）。
@@ -464,9 +464,28 @@ PARTIAL 只支持部分失败）。
   普通解释（"abc 不是合法代码"）、条件句（"如果...会返回..."）、拒绝编造（"没有调用工具..."）
   都跳过。
 
-证据只取**本轮** `ToolRun` 对应的工具消息（旧入口仍走 transcript 文本兜底）。
+证据只取**本轮** `ToolRun` 对应的工具消息（未迁工具在无 status 时才走 transcript 文本兜底）。
 用户看到的脚注从"以下操作/ID 没有记录"扩为"以下操作/ID/工具结果没有对应证据"。
 测试 1629 → 1634（5 条真机伪造 / 结果匹配 / 拒绝与超时区分 / 解释句不误报）。
+
+### 23. Phase 2d：deep_diagnosis 的 PARTIAL + 清理文本兜底
+
+`deep_diagnosis` 不再默认 `OK`：
+
+- 覆盖度按 `analystReports` 里有效报告数 / 7 计算；失败哨兵（`暂不可用`/`分析失败`等）
+  短文本判废，长报告引用这些词不算。
+- 单 code：完整 → 成功；1–6/7 覆盖 → 可用但整体 `PARTIAL`；`degraded`（6/7 失败）、
+  0/7、异常、null → 失败。
+- 多 code：全完整 `OK`；部分覆盖不足/部分失败 `PARTIAL`；全部失败 `FAILED`。
+- `full` 档：提交 run 成功计成功，部分提交失败 `PARTIAL`，无 run 服务/全部失败 `FAILED`；
+  “已提交”仍不等于“已完成”。
+- 摘要新增“分析覆盖：N/7 位分析师有效”；降级结果明确“不构成决策建议”。
+
+`ActionGrounding` 同步清理：`STRUCTURED_TOOLS` 加入 `deep_diagnosis`（19 个），
+生产路径对已迁工具**只信 status**，不再用结果文本猜成功/失败；未迁工具保留文本兜底。
+旧 `check(answer, transcript, int toolFailures)` 已删除，调用方必须传 `toolRuns`；
+未迁工具保留文本兜底。
+测试 1634 → 1640（覆盖不足/降级/0 覆盖/多 code 混合/deep status 不被失败文本推翻）。
 
 ### 验收
 

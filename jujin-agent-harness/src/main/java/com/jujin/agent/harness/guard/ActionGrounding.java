@@ -268,22 +268,9 @@ public final class ActionGrounding {
         "refresh_data", "holding_review", "recompute_factors",
         // Phase 2c：只读/搜索
         "get_quote", "web_search", "web_fetch", "doc_search", "read_document",
-        "get_daily_briefing");
-
-    /**
-     * 校验一段最终回答（旧入口：只有失败计数，没有逐条状态）。
-     *
-     * <p>保留给未接 `toolRuns` 的调用方与历史测试；新代码应优先用
-     * {@link #check(String, List, List)}，它按 {@link ToolStatus} 判断，
-     * 不再把"等待审批/被拒绝"当成失败。
-     *
-     * @param answer      最终正文（可空）
-     * @param transcript  本轮完整消息（含 user/assistant/tool）
-     * @param toolFailures 本轮工具失败次数（来自循环的旧计数，含审批未执行）
-     */
-    public static Result check(String answer, List<AgentMessage> transcript, int toolFailures) {
-        return analyze(answer, transcript, null, toolFailures);
-    }
+        "get_daily_briefing",
+        // Phase 2d：深度诊断（覆盖不足 / 降级也走 status）
+        "deep_diagnosis");
 
     /**
      * 校验一段最终回答。
@@ -296,18 +283,18 @@ public final class ActionGrounding {
      * @param toolRuns   本轮逐次工具调用记录（来自 {@code Outcome.toolRuns()}）
      */
     public static Result check(String answer, List<AgentMessage> transcript, List<ToolRun> toolRuns) {
-        return analyze(answer, transcript, toolRuns, 0);
+        return analyze(answer, transcript, toolRuns);
     }
 
     private static Result analyze(String answer, List<AgentMessage> transcript,
-                                  List<ToolRun> toolRuns, int legacyToolFailures) {
+                                  List<ToolRun> toolRuns) {
         if (answer == null || answer.isBlank()) return Result.clean();
         String textAnswer = sanitize(answer);
 
         Set<String> knownIds = new LinkedHashSet<>();
         Set<String> successfulTools = new LinkedHashSet<>();
         Map<String, String> toolTexts = new HashMap<>();
-        boolean failureEvidence = legacyToolFailures > 0;
+        boolean failureEvidence = false;
         boolean forgetSucceeded = false;
 
         if (transcript != null) {
@@ -322,40 +309,43 @@ public final class ActionGrounding {
 
         boolean structuredMode = toolRuns != null && !toolRuns.isEmpty();
         if (!structuredMode) {
-            // 旧路径：没有逐条状态，只能从工具结果文本猜；保持历史行为
+            // 没有逐条 status 时，只给**未迁工具**留文本兜底；已迁工具不猜
             if (transcript != null) {
                 for (var m : transcript) {
-                    if (m == null || m.role() != AgentMessage.Role.TOOL) continue;
+                    if (m == null || m.role() != AgentMessage.Role.TOOL || m.toolName() == null) continue;
+                    if (STRUCTURED_TOOLS.contains(m.toolName())) continue;
                     String text = m.text() == null ? "" : m.text();
                     boolean failed = FAILURE_EVIDENCE.matcher(text).find();
                     if (failed) failureEvidence = true;
-                    if (!failed && m.toolName() != null) successfulTools.add(m.toolName());
-                    if ("memory_forget".equals(m.toolName()) && !failed) forgetSucceeded = true;
+                    if (!failed) successfulTools.add(m.toolName());
                 }
             }
         } else {
             for (var run : toolRuns) {
                 if (run == null || run.toolName() == null) continue;
-                String text = run.toolCallId() == null ? "" : toolTexts.getOrDefault(run.toolCallId(), "");
                 boolean structured = STRUCTURED_TOOLS.contains(run.toolName());
-                boolean failedText = FAILURE_EVIDENCE.matcher(text).find();
 
-                if (run.status() == ToolStatus.FAILED) failureEvidence = true;
-                // PARTIAL 里有失败子操作：可以支持"部分失败"，但不能算整体成功
-                if (run.status() == ToolStatus.PARTIAL && run.failed() > 0) failureEvidence = true;
-
-                if (run.status() == ToolStatus.OK) {
-                    // 已迁工具信 status；未迁工具仍看文本兜底
-                    if (structured || !failedText) successfulTools.add(run.toolName());
-                }
-                if (!structured && failedText) failureEvidence = true;
-
-                if ("memory_forget".equals(run.toolName())) {
-                    if (structured
-                        ? run.status() == ToolStatus.OK
-                        : run.status() == ToolStatus.OK && !failedText) {
+                if (structured) {
+                    // 已迁工具：**只信 status**，不再从结果文本猜"没有/未/失败"
+                    if (run.status() == ToolStatus.FAILED) failureEvidence = true;
+                    // PARTIAL 里有失败子操作：可以支持"部分失败"，但不能算整体成功
+                    if (run.status() == ToolStatus.PARTIAL && run.failed() > 0) failureEvidence = true;
+                    if (run.status() == ToolStatus.OK) successfulTools.add(run.toolName());
+                    if ("memory_forget".equals(run.toolName())
+                        && run.status() == ToolStatus.OK) {
                         forgetSucceeded = true;
                     }
+                    continue;
+                }
+
+                // 未迁工具：迁移期的文本兜底，迁一个删一个
+                String text = run.toolCallId() == null ? "" : toolTexts.getOrDefault(run.toolCallId(), "");
+                boolean failedText = FAILURE_EVIDENCE.matcher(text).find();
+                if (run.status() == ToolStatus.FAILED || failedText) failureEvidence = true;
+                if (run.status() == ToolStatus.OK && !failedText) successfulTools.add(run.toolName());
+                if ("memory_forget".equals(run.toolName())
+                    && run.status() == ToolStatus.OK && !failedText) {
+                    forgetSucceeded = true;
                 }
             }
         }

@@ -76,9 +76,11 @@ JJ_DATA=/Users/dzb/Projects/jujin-agent-data/data java -jar jujin-agent-app/targ
 Phase 2a 已迁 9 个副作用单操作（memory_write/forget、add/remove watchlist、setup_profile、
 schedule_create/cancel、save_report、run_cancel）：失败分支显式 `FAILED`。
 Phase 2b 已迁批量：`refresh_data`、`holding_review`、`recompute_factors`、多 code 自选
-返回 `PARTIAL` + 真实计数；`deep_diagnosis` 待定。Phase 2c 已迁只读/搜索：
-`get_quote`/`web_search`/`web_fetch`/`doc_search`/`read_document` 源不可用 → `FAILED`，
-空结果保持 `OK`；`get_daily_briefing` 缺节 → `PARTIAL`。其余只读默认 `OK`、异常 `FAILED`。
+返回 `PARTIAL` + 真实计数。Phase 2d 已迁 `deep_diagnosis`：分析师覆盖完整才 `OK`，
+覆盖不足或部分 code 失败 `PARTIAL`，全部降级/失败/无有效分析师结论 `FAILED`。
+Phase 2c 已迁只读/搜索：`get_quote`/`web_search`/`web_fetch`/`doc_search`/
+`read_document` 源不可用 → `FAILED`，空结果保持 `OK`；`get_daily_briefing` 缺节 → `PARTIAL`。
+其余只读默认 `OK`、异常 `FAILED`。
 `toolFailures` 是旧计数（审批未执行也算"未完成"）——**新判断用 status/toolRuns，
 不要再用它区分失败与审批**。
 
@@ -127,7 +129,7 @@ Phase 2b 已迁批量：`refresh_data`、`holding_review`、`recompute_factors`�
 - **动作接地**：`harness/guard/ActionGrounding` 校验回答里的记忆 ID、工具失败声明、
   删除记忆声明 —— ID 必须在本轮工具结果里；失败声明必须有失败调用；删除记忆必须有成功的
   `memory_forget`。**Phase 3 起按 `Outcome.toolRuns` 的 status 判断**：已迁工具
-  （2a/2b/2c 共 18 个，`STRUCTURED_TOOLS`）只看 `OK`/`PARTIAL`/`FAILED`，
+  （2a/2b/2c/2d 共 19 个，`STRUCTURED_TOOLS`）只看 `OK`/`PARTIAL`/`FAILED`，
   `NEEDS_APPROVAL`/`DENIED` 既不算成功也不算失败；未迁工具保留文本兜底。
   **非动作结果声明**也校验：复述“未知的股票代码 / 抓取被拒绝 / 没有命中结果 /
   没有这个任务”等工具式措辞，或写“工具返回原文：”，本轮必须有对应工具结果文本；

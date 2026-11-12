@@ -4068,7 +4068,7 @@ schedule_cancel（缺 id/不存在 FAILED）、save_report（IOException FAILED�
 `TurnExecution` 改传 `Outcome.toolRuns`；已迁 18 个工具只看 status：OK 才算成功，
 PARTIAL 可支持“部分失败”但不算整体成功，FAILED 是失败，NEEDS_APPROVAL/DENIED 两者都不算。
 `memory_write` 幂等、`add_to_watchlist` 重复添加的文本不再误判。未迁工具保留文本兜底；
-旧 `check(..., int toolFailures)` 入口保留。测试 1625 → 1629。
+旧 `check(..., int toolFailures)` 入口当时保留（Phase 2d 已删除）。测试 1625 → 1629。
 
 
 ### ActionGrounding：非动作工具结果声明（2026-11-12）
@@ -4077,3 +4077,12 @@ PARTIAL 可支持“部分失败”但不算整体成功，FAILED 是失败，NE
 新增“工具返回原文”框架识别 + 股票/抓取/搜索/记忆/定时任务/文档/刷新七类措辞；要求本轮
 `ToolRun` 对应工具结果文本有同类证据，拒绝与超时分开。普通解释、条件句、拒绝转述跳过。
 测试 1629 → 1634。
+
+
+### Phase 2d：deep_diagnosis 覆盖度 + ActionGrounding 兜底清理（2026-11-12）
+
+`deep_diagnosis` 状态：覆盖完整 OK；1–6/7 有效 PARTIAL；degraded（6/7 失败）/0 有效/异常/null
+FAILED；多 code 全完整 OK、混合 PARTIAL、全败 FAILED；full 提交成功计成功、部分失败 PARTIAL。
+`DiagnosisSummary` 打印覆盖度，降级标注“不构成决策建议”。`STRUCTURED_TOOLS` 加入
+deep_diagnosis（19 个）；生产路径已迁工具只信 status，未迁工具保留文本兜底；旧 int 入口标兼容。
+测试 1634 → 1640。

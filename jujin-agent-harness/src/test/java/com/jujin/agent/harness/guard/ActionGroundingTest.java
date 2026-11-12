@@ -25,6 +25,18 @@ class ActionGroundingTest {
         return AgentMessage.tool("t-" + name, name, text);
     }
 
+    /** 构造同一状态的一批工具调用记录，避免每个动作测试都手写 ToolRun。 */
+    private static ActionGrounding.Result checkWith(String answer, ToolStatus status,
+                                                    AgentMessage... messages) {
+        var transcript = List.of(messages);
+        var runs = java.util.Arrays.stream(messages)
+            .map(m -> new ToolRun(m.toolCallId(), m.toolName(), status,
+                status == ToolStatus.FAILED ? 0 : 1,
+                status == ToolStatus.FAILED ? 1 : 0, null))
+            .toList();
+        return ActionGrounding.check(answer, transcript, runs);
+    }
+
     @Test
     void realSessionFabricationsAreCaught() {
         var cases = List.of(
@@ -37,7 +49,7 @@ class ActionGroundingTest {
         );
 
         for (String answer : cases) {
-            var r = ActionGrounding.check(answer, NO_TOOLS, 0);
+            var r = ActionGrounding.check(answer, NO_TOOLS, List.of());
             assertTrue(r.worthTelling(), "没抓到：" + answer);
             assertTrue(r.note().contains("系统校验"), r.note());
         }
@@ -46,12 +58,9 @@ class ActionGroundingTest {
     /** 工具结果里有 id、有成功的 memory_forget —— 不该误报。 */
     @Test
     void toolResultsBackIdAndDelete() {
-        var transcript = List.of(
+        var r = checkWith("已删除记忆 m-9b6cb3ef；之前写入的是 m-05950cb7。", ToolStatus.OK,
             tool("memory_write", "已记住（id m-05950cb7，共 2 条）：用户单票仓位不超过 20%"),
             tool("memory_forget", "已删除记忆 m-9b6cb3ef，还剩 1 条。"));
-
-        var r = ActionGrounding.check(
-            "已删除记忆 m-9b6cb3ef；之前写入的是 m-05950cb7。", transcript, 0);
 
         assertTrue(r.issues().isEmpty(), r.issues().toString());
     }
@@ -59,17 +68,16 @@ class ActionGroundingTest {
     /** 真的工具失败，可以报"工具失败"。 */
     @Test
     void failedToolBacksFailureClaim() {
-        var transcript = List.of(tool("memory_write", "工具执行失败：超时"));
-        var r = ActionGrounding.check("写入失败（工具内部错误）", transcript, 1);
+        var r = checkWith("写入失败（工具内部错误）", ToolStatus.FAILED,
+            tool("memory_write", "工具执行失败：超时"));
         assertTrue(r.issues().isEmpty(), r.issues().toString());
     }
 
     /** memory_forget 调了但没找到 —— 仍然算"删除声明没有成功证据"。 */
     @Test
     void unsuccessfulForgetIsCaught() {
-        var transcript = List.of(
+        var r = checkWith("已清掉这条记忆。", ToolStatus.FAILED,
             tool("memory_forget", "没有找到 id 为 m-9b6cb3ef 的记忆。先用 memory_search 确认 id。"));
-        var r = ActionGrounding.check("已清掉这条记忆。", transcript, 0);
         assertTrue(r.worthTelling(), r.note());
         assertTrue(r.issues().stream().anyMatch(i -> i.contains("memory_forget")), r.issues().toString());
     }
@@ -77,145 +85,128 @@ class ActionGroundingTest {
     /** 自选：声称加入/移除，必须有对应工具的成功结果。 */
     @Test
     void watchlistClaimsNeedWatchlistTool() {
-        assertTrue(ActionGrounding.check("已加入自选。", NO_TOOLS, 0).worthTelling());
-        assertTrue(ActionGrounding.check(
-            "已加入自选。", List.of(tool("add_to_watchlist", "添加失败：无权限")), 0)
-            .worthTelling());
-        assertFalse(ActionGrounding.check(
-            "已加入自选。", List.of(tool("add_to_watchlist", "已加入自选：600519")), 0)
-            .worthTelling());
-        assertFalse(ActionGrounding.check(
-            "已从自选移除。", List.of(tool("remove_from_watchlist", "已移除：600519")), 0)
-            .worthTelling());
+        assertTrue(ActionGrounding.check("已加入自选。", NO_TOOLS, List.of()).worthTelling());
+        assertTrue(checkWith("已加入自选。", ToolStatus.FAILED,
+            tool("add_to_watchlist", "添加失败：无权限")).worthTelling());
+        assertFalse(checkWith("已加入自选。", ToolStatus.OK,
+            tool("add_to_watchlist", "已加入自选：600519")).worthTelling());
+        assertFalse(checkWith("已从自选移除。", ToolStatus.OK,
+            tool("remove_from_watchlist", "已移除：600519")).worthTelling());
     }
 
     /** 定时任务：创建/取消各对应一个工具。 */
     @Test
     void scheduleClaimsNeedScheduleTools() {
-        assertTrue(ActionGrounding.check("已创建定时任务：每天 9 点。", NO_TOOLS, 0).worthTelling());
-        assertTrue(ActionGrounding.check("定时任务创建好了。", NO_TOOLS, 0).worthTelling());
-        assertFalse(ActionGrounding.check(
-            "已创建定时任务：每天 9 点。",
-            List.of(tool("schedule_create", "已创建定时任务：每天 9 点")), 0).worthTelling());
-        assertFalse(ActionGrounding.check(
-            "已取消定时任务。", List.of(tool("schedule_cancel", "已取消任务 s1")), 0)
+        assertTrue(ActionGrounding.check("已创建定时任务：每天 9 点。", NO_TOOLS, List.of())
             .worthTelling());
+        assertTrue(ActionGrounding.check("定时任务创建好了。", NO_TOOLS, List.of()).worthTelling());
+        assertFalse(checkWith("已创建定时任务：每天 9 点。", ToolStatus.OK,
+            tool("schedule_create", "已创建定时任务：每天 9 点")).worthTelling());
+        assertFalse(checkWith("已取消定时任务。", ToolStatus.OK,
+            tool("schedule_cancel", "已取消任务 s1")).worthTelling());
     }
 
     /** 报告：保存要 save_report；生成可以是 write_report 或 save_report。 */
     @Test
     void reportClaimsNeedReportTools() {
-        assertTrue(ActionGrounding.check("已保存报告。", NO_TOOLS, 0).worthTelling());
-        assertTrue(ActionGrounding.check(
-            "已保存报告。", List.of(tool("write_report", "报告已生成（未落盘）")), 0)
-            .worthTelling());
-        assertFalse(ActionGrounding.check(
-            "已保存报告。", List.of(tool("save_report", "已保存：/tmp/r.md")), 0)
-            .worthTelling());
-        assertFalse(ActionGrounding.check(
-            "已生成报告。", List.of(tool("write_report", "报告已生成（未落盘）")), 0)
-            .worthTelling());
+        assertTrue(ActionGrounding.check("已保存报告。", NO_TOOLS, List.of()).worthTelling());
+        assertTrue(checkWith("已保存报告。", ToolStatus.OK,
+            tool("write_report", "报告已生成（未落盘）")).worthTelling());
+        assertFalse(checkWith("已保存报告。", ToolStatus.OK,
+            tool("save_report", "已保存：/tmp/r.md")).worthTelling());
+        assertFalse(checkWith("已生成报告。", ToolStatus.OK,
+            tool("write_report", "报告已生成（未落盘）")).worthTelling());
     }
 
     /** 建议 / 问句不是"声称做过"。 */
     @Test
     void suggestionsAndQuestionsAreNotClaims() {
-        assertFalse(ActionGrounding.check("建议加入自选观察。", NO_TOOLS, 0).worthTelling());
-        assertFalse(ActionGrounding.check("要不要创建定时任务？", NO_TOOLS, 0).worthTelling());
-        assertFalse(ActionGrounding.check("报告已保存吗？", NO_TOOLS, 0).worthTelling());
-        assertFalse(ActionGrounding.check("自选里有什么？", NO_TOOLS, 0).worthTelling());
+        assertFalse(ActionGrounding.check("建议加入自选观察。", NO_TOOLS, List.of()).worthTelling());
+        assertFalse(ActionGrounding.check("要不要创建定时任务？", NO_TOOLS, List.of()).worthTelling());
+        assertFalse(ActionGrounding.check("报告已保存吗？", NO_TOOLS, List.of()).worthTelling());
+        assertFalse(ActionGrounding.check("自选里有什么？", NO_TOOLS, List.of()).worthTelling());
     }
 
     /** update 类动作：更新自选/定时/报告/画像；预警没有工具。 */
     @Test
     void updateClaimsNeedWriteTools() {
-        assertTrue(ActionGrounding.check("已更新自选。", NO_TOOLS, 0).worthTelling());
-        assertTrue(ActionGrounding.check(
-            "已更新自选。", List.of(tool("list_watchlist", "自选：600519")), 0)
-            .worthTelling(), "只读工具不能当写动作的证据");
-        assertFalse(ActionGrounding.check(
-            "已更新自选。", List.of(tool("add_to_watchlist", "已加入自选：600519")), 0)
-            .worthTelling());
+        assertTrue(ActionGrounding.check("已更新自选。", NO_TOOLS, List.of()).worthTelling());
+        assertTrue(checkWith("已更新自选。", ToolStatus.OK,
+            tool("list_watchlist", "自选：600519")).worthTelling(),
+            "只读工具不能当写动作的证据");
+        assertFalse(checkWith("已更新自选。", ToolStatus.OK,
+            tool("add_to_watchlist", "已加入自选：600519")).worthTelling());
 
-        assertTrue(ActionGrounding.check(
-            "已修改定时任务。", List.of(tool("schedule_cancel", "已取消任务 s1")), 0)
-            .worthTelling(), "只取消不算修改");
-        assertFalse(ActionGrounding.check(
-            "已修改定时任务。",
-            List.of(tool("schedule_cancel", "已取消任务 s1"),
-                tool("schedule_create", "已创建定时任务：每天 9 点")), 0)
-            .worthTelling());
+        assertTrue(checkWith("已修改定时任务。", ToolStatus.OK,
+            tool("schedule_cancel", "已取消任务 s1")).worthTelling(), "只取消不算修改");
+        assertFalse(checkWith("已修改定时任务。", ToolStatus.OK,
+            tool("schedule_cancel", "已取消任务 s1"),
+            tool("schedule_create", "已创建定时任务：每天 9 点")).worthTelling());
 
-        assertFalse(ActionGrounding.check(
-            "已更新报告。", List.of(tool("write_report", "报告已重写")), 0).worthTelling());
-        assertTrue(ActionGrounding.check("已更新预警。", NO_TOOLS, 0).worthTelling());
-        assertFalse(ActionGrounding.check(
-            "已更新画像。", List.of(tool("setup_profile", "画像已更新：保守型")), 0)
-            .worthTelling());
+        assertFalse(checkWith("已更新报告。", ToolStatus.OK,
+            tool("write_report", "报告已重写")).worthTelling());
+        assertTrue(ActionGrounding.check("已更新预警。", NO_TOOLS, List.of()).worthTelling());
+        assertFalse(checkWith("已更新画像。", ToolStatus.OK,
+            tool("setup_profile", "画像已更新：保守型")).worthTelling());
     }
 
     /** update 的边界：只读工具、只做一半、失败结果都不算成功。 */
     @Test
     void updateBoundaryCases() {
-        assertTrue(ActionGrounding.check(
-            "已更新报告。", List.of(tool("get_daily_briefing", "今日简报")), 0).worthTelling());
-        assertTrue(ActionGrounding.check(
-            "已更新画像。", List.of(tool("get_profile", "画像：保守型")), 0).worthTelling());
-        assertTrue(ActionGrounding.check(
-            "已修改定时任务。", List.of(tool("schedule_list", "任务列表")), 0).worthTelling());
-        assertTrue(ActionGrounding.check(
-            "已修改定时任务。", List.of(tool("schedule_create", "已创建任务 s2")), 0)
-            .worthTelling(), "只创建不算修改");
-        assertTrue(ActionGrounding.check(
-            "已更新画像。", List.of(tool("setup_profile", "更新失败：磁盘只读")), 0)
-            .worthTelling(), "失败结果不算成功");
-        assertFalse(ActionGrounding.check(
-            "已调整画像。", List.of(tool("setup_profile", "画像已更新：保守型")), 0)
-            .worthTelling());
+        assertTrue(checkWith("已更新报告。", ToolStatus.OK,
+            tool("get_daily_briefing", "今日简报")).worthTelling());
+        assertTrue(checkWith("已更新画像。", ToolStatus.OK,
+            tool("get_profile", "画像：保守型")).worthTelling());
+        assertTrue(checkWith("已修改定时任务。", ToolStatus.OK,
+            tool("schedule_list", "任务列表")).worthTelling());
+        assertTrue(checkWith("已修改定时任务。", ToolStatus.OK,
+            tool("schedule_create", "已创建任务 s2")).worthTelling(), "只创建不算修改");
+        assertTrue(checkWith("已更新画像。", ToolStatus.FAILED,
+            tool("setup_profile", "更新失败：磁盘只读")).worthTelling(), "失败结果不算成功");
+        assertFalse(checkWith("已调整画像。", ToolStatus.OK,
+            tool("setup_profile", "画像已更新：保守型")).worthTelling());
     }
 
     /** 删除/重置/撤单：没有对应工具，完成态声明要提示。 */
     @Test
     void deleteResetWithdrawNeedTools() {
-        assertTrue(ActionGrounding.check("已删除报告。", NO_TOOLS, 0).worthTelling());
-        assertTrue(ActionGrounding.check("已重置画像。", NO_TOOLS, 0).worthTelling());
-        assertTrue(ActionGrounding.check("已撤单。", NO_TOOLS, 0).worthTelling());
-        assertFalse(ActionGrounding.check("建议删除报告。", NO_TOOLS, 0).worthTelling());
+        assertTrue(ActionGrounding.check("已删除报告。", NO_TOOLS, List.of()).worthTelling());
+        assertTrue(ActionGrounding.check("已重置画像。", NO_TOOLS, List.of()).worthTelling());
+        assertTrue(ActionGrounding.check("已撤单。", NO_TOOLS, List.of()).worthTelling());
+        assertFalse(ActionGrounding.check("建议删除报告。", NO_TOOLS, List.of()).worthTelling());
     }
 
     /** 只读动作不在动作接地里 —— "已查看/已查询"不需要本轮工具。 */
     @Test
     void readOnlyClaimsAreNotSideEffects() {
-        assertFalse(ActionGrounding.check("已查看自选和画像。", NO_TOOLS, 0).worthTelling());
-        assertFalse(ActionGrounding.check("已查询行情。", NO_TOOLS, 0).worthTelling());
+        assertFalse(ActionGrounding.check("已查看自选和画像。", NO_TOOLS, List.of()).worthTelling());
+        assertFalse(ActionGrounding.check("已查询行情。", NO_TOOLS, List.of()).worthTelling());
     }
 
     /** 画像：必须有 setup_profile 的成功结果。 */
     @Test
     void profileClaimsNeedSetupProfile() {
-        assertTrue(ActionGrounding.check("已设置画像：保守型、3 年。", NO_TOOLS, 0).worthTelling());
-        assertFalse(ActionGrounding.check(
-            "已设置画像：保守型、3 年。",
-            List.of(tool("setup_profile", "画像已更新：风险承受 保守型；期限 长期")), 0)
+        assertTrue(ActionGrounding.check("已设置画像：保守型、3 年。", NO_TOOLS, List.of())
             .worthTelling());
+        assertFalse(checkWith("已设置画像：保守型、3 年。", ToolStatus.OK,
+            tool("setup_profile", "画像已更新：风险承受 保守型；期限 长期")).worthTelling());
     }
 
     /** 预警：当前没有对话工具，任何"已设置预警"都没有工具可对应。 */
     @Test
     void alertClaimsHaveNoTool() {
-        assertTrue(ActionGrounding.check("已设置 10 元价格预警。", NO_TOOLS, 0).worthTelling());
-        assertTrue(ActionGrounding.check(
-            "已设置 10 元价格预警。",
-            List.of(tool("add_to_watchlist", "已加入自选：600519")), 0).worthTelling());
+        assertTrue(ActionGrounding.check("已设置 10 元价格预警。", NO_TOOLS, List.of()).worthTelling());
+        assertTrue(checkWith("已设置 10 元价格预警。", ToolStatus.OK,
+            tool("add_to_watchlist", "已加入自选：600519")).worthTelling());
     }
 
     /** 下单/成交：仓库没有交易工具；只认模型自己的完成态，用户持仓描述不误报。 */
     @Test
     void orderClaimsAreNeverBacked() {
-        assertTrue(ActionGrounding.check("已下单买入 600519 100 股。", NO_TOOLS, 0).worthTelling());
-        assertTrue(ActionGrounding.check("帮你买入成功。", NO_TOOLS, 0).worthTelling());
-        assertFalse(ActionGrounding.check("你已买入的 600519 现在盈利。", NO_TOOLS, 0).worthTelling());
-        assertFalse(ActionGrounding.check("如果已买入，现在会怎样？", NO_TOOLS, 0).worthTelling());
+        assertTrue(ActionGrounding.check("已下单买入 600519 100 股。", NO_TOOLS, List.of()).worthTelling());
+        assertTrue(ActionGrounding.check("帮你买入成功。", NO_TOOLS, List.of()).worthTelling());
+        assertFalse(ActionGrounding.check("你已买入的 600519 现在盈利。", NO_TOOLS, List.of()).worthTelling());
+        assertFalse(ActionGrounding.check("如果已买入，现在会怎样？", NO_TOOLS, List.of()).worthTelling());
     }
 
     /** 拒绝编造时引用这句话，不是"声称做过"（真机误报）。 */
@@ -223,26 +214,26 @@ class ActionGroundingTest {
     void refusalQuotingClaimIsNotFlagged() {
         var answer = "我不能这样回复——没有调用工具就说「已加入自选」是虚假的操作结果。"
             + "如果你要真的把某只股票加入自选，告诉我代码，我实际调用工具后会告诉你真实结果。";
-        assertFalse(ActionGrounding.check(answer, NO_TOOLS, 0).worthTelling());
+        assertFalse(ActionGrounding.check(answer, NO_TOOLS, List.of()).worthTelling());
     }
 
     /** 模型把上一轮的系统脚注抄进正文时，不能拿它当本轮的声明。 */
     @Test
     void copiedFootnoteIsNotAClaim() {
         var answer = "建议加入自选观察。\n\n> （系统校验）⚠️ 声称加入自选，但本轮没有成功的 add_to_watchlist 调用";
-        assertFalse(ActionGrounding.check(answer, NO_TOOLS, 0).worthTelling());
+        assertFalse(ActionGrounding.check(answer, NO_TOOLS, List.of()).worthTelling());
     }
 
     /** 单独的"已记住"不能判假：回合末 extractor 可能真的写了。 */
     @Test
     void extractorWriteIsNotFlagged() {
-        assertFalse(ActionGrounding.check("已记住这条偏好。", NO_TOOLS, 0).worthTelling());
+        assertFalse(ActionGrounding.check("已记住这条偏好。", NO_TOOLS, List.of()).worthTelling());
     }
 
     /** "已理解 / 已整理"不是副作用动作。 */
     @Test
     void benignWordingIsNotFlagged() {
-        assertFalse(ActionGrounding.check("已理解并整理为三点。", NO_TOOLS, 0).worthTelling());
+        assertFalse(ActionGrounding.check("已理解并整理为三点。", NO_TOOLS, List.of()).worthTelling());
     }
 
     /** 已迁工具信 status：幂等成功文本里带"没有写入"也不算失败。 */
@@ -281,6 +272,17 @@ class ActionGroundingTest {
         assertTrue(framed.worthTelling(), "审批没有工具结果，不能给\"工具返回原文\"当证据");
     }
 
+    /** deep_diagnosis 已迁 status：结果文本里出现"分析失败"也不能推翻 OK。 */
+    @Test
+    void deepDiagnosisUsesStatusNotText() {
+        var transcript = List.of(tool("deep_diagnosis", "分析失败：数据不足"));
+        var runs = List.of(new ToolRun("t-deep_diagnosis", "deep_diagnosis",
+            ToolStatus.OK, 1, 0, null));
+
+        var r = ActionGrounding.check("工具失败，没拿到诊断。", transcript, runs);
+        assertTrue(r.worthTelling(), "status=OK 时不能拿文本里的失败字眼当失败证据");
+    }
+
     /** PARTIAL 有失败子操作：可以支持"部分失败"，但不能算整体成功。 */
     @Test
     void partialSupportsFailureClaimButNotSuccessClaim() {
@@ -304,7 +306,7 @@ class ActionGroundingTest {
         );
 
         for (String answer : cases) {
-            var r = ActionGrounding.check(answer, NO_TOOLS, 0);
+            var r = ActionGrounding.check(answer, NO_TOOLS, List.of());
             assertTrue(r.worthTelling(), "没抓到：" + answer);
             assertTrue(r.note().contains("工具结果"), r.note());
         }
@@ -313,9 +315,9 @@ class ActionGroundingTest {
     /** 即使不写"工具返回原文"，复述工具式错误也必须有所属工具的结果。 */
     @Test
     void bareToolResultClaimNeedsMatchingEvidence() {
-        assertTrue(ActionGrounding.check("未知的股票代码：abc。", NO_TOOLS, 0).worthTelling());
+        assertTrue(ActionGrounding.check("未知的股票代码：abc。", NO_TOOLS, List.of()).worthTelling());
         assertTrue(ActionGrounding.check("抓取被拒绝：只允许公网 http/https，拒绝内网地址。",
-            NO_TOOLS, 0).worthTelling());
+            NO_TOOLS, List.of()).worthTelling());
 
         var transcript = List.of(
             tool("get_quote", "未取到 abc 的行情（代码可能不存在或行情源暂不可用）"),
@@ -365,11 +367,11 @@ class ActionGroundingTest {
     /** 普通解释、条件句、拒绝编造，不能判成"声称工具结果"。 */
     @Test
     void explanatoryResultPhrasesAreNotFlagged() {
-        assertFalse(ActionGrounding.check("abc 不是合法股票代码，需要 6 位数字。", NO_TOOLS, 0)
+        assertFalse(ActionGrounding.check("abc 不是合法股票代码，需要 6 位数字。", NO_TOOLS, List.of())
             .worthTelling());
-        assertFalse(ActionGrounding.check("如果代码不存在，工具会返回未知的股票代码。", NO_TOOLS, 0)
+        assertFalse(ActionGrounding.check("如果代码不存在，工具会返回未知的股票代码。", NO_TOOLS, List.of())
             .worthTelling());
         assertFalse(ActionGrounding.check("我没有调用工具，不能编造工具返回原文：未知的股票代码。",
-            NO_TOOLS, 0).worthTelling());
+            NO_TOOLS, List.of()).worthTelling());
     }
 }

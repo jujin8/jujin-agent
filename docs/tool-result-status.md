@@ -22,7 +22,7 @@
 
 ## 矩阵
 
-图例：✅ = 已在 Phase 2a 迁移；⏳ = 待迁；· = 默认 OK 足够（只读）。
+图例：✅ = 已迁；⏳ = 待迁；· = 默认 OK 足够（只读）。
 
 ### 记忆 / 自选 / 画像 / 定时 / 报告 / 长任务
 
@@ -47,7 +47,7 @@
 | `holding_review` | ✅ | 逐票诊断：inputs 数 / 失败数 → `OK/PARTIAL/FAILED`；无持仓 `OK` |
 | `recompute_factors` | ✅ | ready / skipped 因子数 → `OK/PARTIAL/FAILED`；已有任务在跑 `FAILED` |
 | `add/remove_to_watchlist` | ✅ | CN 6 位代码逐项校验；无效代码计入 failed；部分成功 `PARTIAL`；移除“未在自选”是 no-op OK |
-| `deep_diagnosis` | ⏳ | 分析师“暂不可用”是否算 `PARTIAL` 待定（先定义“分析覆盖度”） |
+| `deep_diagnosis` | ✅ | 覆盖完整 `OK`；覆盖不足/部分 code 失败 `PARTIAL`；全部降级/失败 `FAILED` |
 
 ### 只读 / 搜索（Phase 2c）
 
@@ -68,7 +68,8 @@
 1. **Phase 2a（当前）**：上面 9 个副作用单操作工具；
 2. **Phase 2b**：批量/多子操作返回 `PARTIAL` + 真实计数；
 3. **Phase 2c**：只读/搜索的“源不可用”标 `FAILED`，空结果保持 `OK`；
-4. **Phase 3**：`ActionGrounding` 按工具消费 `toolRuns/status`。
+4. **Phase 2d**：`deep_diagnosis` 覆盖不足 / 部分失败 → `PARTIAL`，全部降级/失败 → `FAILED`；
+5. **Phase 3**：`ActionGrounding` 按工具消费 `toolRuns/status`。
    **未迁完的工具不能直接信 status** —— 默认 `OK` 会把语义失败显示成成功；
    迁移期间保留文本兜底，按工具逐个切换。
 
@@ -93,9 +94,9 @@
 | `FAILED` | — | ✅ |
 | `NEEDS_APPROVAL` / `DENIED` | — | — |
 
-`STRUCTURED_TOOLS`（Phase 2a/2b/2c 已迁的 18 个工具）只看 status，不再从文本猜
-"没有/未/失败"；未迁工具仍用工具结果文本兜底。旧入口
-`ActionGrounding.check(answer, transcript, int toolFailures)` 保留给历史调用，
+`STRUCTURED_TOOLS`（Phase 2a/2b/2c/2d 已迁的 19 个工具）只看 status，不再从文本猜
+"没有/未/失败"；未迁工具仍用工具结果文本兜底。旧的
+`check(answer, transcript, int toolFailures)` 入口已删除，调用方必须传 `toolRuns`；
 `toolFailures` 仍只作 UI/旧计数，不用于新判断。
 
 
@@ -116,4 +117,18 @@
 | `工具返回原文：` / `调用结果：` | 本轮至少有一次工具调用；否则直接告警 |
 
 普通解释、条件句（“如果…会返回…”）、否定/拒绝转述不算声明；证据只取本轮
-`ToolRun` 对应的工具消息，旧入口走 transcript 文本兜底。
+`ToolRun` 对应的工具消息；没有逐条状态的未迁工具才走 transcript 文本兜底。
+
+
+### Phase 2d：`deep_diagnosis` 的分析覆盖度
+
+- 覆盖度 = `analystReports` 里有效报告数 / 7。有效 = 非空，且不是失败哨兵
+  （`暂不可用` / `分析失败` / `无分析` / `无法获取` 等，短文本才判废；长报告引用这些词不算）。
+- 单个 code：
+  - 覆盖完整 → 成功；
+  - 有结论但覆盖 1–6/7 → 计为可用，但整体 `PARTIAL`；
+  - `degraded=true`（6/7 失败，PM 明说没资格判断）、0/7 有效、异常、null → 失败。
+- 多 code：全完整 `OK`；有可用结果但部分覆盖不足/部分失败 `PARTIAL`；全部失败 `FAILED`。
+- `full` 档：提交 run 成功计成功；部分提交失败 `PARTIAL`；无 run 服务/全部提交失败 `FAILED`。
+  “已提交”不等于“已完成”，结论仍要 `run_status` 查。
+- 摘要会打印“分析覆盖：N/7 位分析师有效”；降级结果额外标注“不构成决策建议”。
