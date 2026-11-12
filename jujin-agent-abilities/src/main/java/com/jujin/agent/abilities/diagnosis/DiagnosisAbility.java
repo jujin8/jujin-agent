@@ -91,7 +91,6 @@ public final class DiagnosisAbility implements com.jujin.agent.runtime.tool.Abil
     @Override public String description() { return "多视角诊断（7 分析师 + 博弈 + 裁决）"; }
     @Override public String whenToUse() { return "要回答「这票值不值得买」时"; }
 
-
     @Override public java.util.List<Tool> toolsFor(com.jujin.agent.runtime.tool.AbilityContext ctx) {
         var base = new java.util.ArrayList<Tool>();
         base.add(deepDiagnosis(accountOf(ctx), marketOf(ctx), ctx.events()));
@@ -154,9 +153,6 @@ public void registerInto(ToolRegistry reg, AccountContext account, Market market
                         "description", "投资风格覆盖（可选，如 value/momentum/garp/aigu/pullback；不传用账户画像）")),
                     "required", List.of("codes"));
             }
-            @Override public String invoke(Map<String, Object> args) {
-                return invokeResult(args).text();
-            }
 
             /**
              * 状态口径（Phase 2d）：
@@ -171,7 +167,7 @@ public void registerInto(ToolRegistry reg, AccountContext account, Market market
              * <p>降级（6/7 失败、PM 明说"没资格判断"）**不算成功**：它虽然有 HOLD，
              * 但不是诊断结论，按 FAILED 计；多只里混有降级则整体 PARTIAL。
              */
-            @Override public ToolResult invokeResult(Map<String, Object> args) {
+            @Override public ToolResult invoke(Map<String, Object> args) {
                 var codes = parseCodes(args.get("codes"));
                 if (codes.isEmpty()) return ToolResult.failed("没有可诊断的代码");
                 if (codes.size() > MAX_CODES_PER_CALL) {
@@ -302,11 +298,8 @@ public void registerInto(ToolRegistry reg, AccountContext account, Market market
                     "runId", Map.of("type", "string", "description", "要取消的 runId")),
                     "required", List.of("runId"));
             }
-            @Override public String invoke(Map<String, Object> args) {
-                return invokeResult(args).text();
-            }
 
-            @Override public ToolResult invokeResult(Map<String, Object> args) {
+            @Override public ToolResult invoke(Map<String, Object> args) {
                 String raw = args.get("runId") == null ? "" : String.valueOf(args.get("runId")).trim();
                 if (raw.isEmpty()) return ToolResult.failed("缺少 runId。");
                 com.jujin.agent.runtime.run.RunId id;
@@ -357,7 +350,11 @@ public void registerInto(ToolRegistry reg, AccountContext account, Market market
                     "runId", Map.of("type", "string", "description", "提交深挖时返回的 runId")),
                     "required", List.of("runId"));
             }
-            @Override public String invoke(Map<String, Object> args) {
+            @Override public ToolResult invoke(Map<String, Object> args) throws Exception {
+                return ToolResult.ok(invokeText(args));
+            }
+
+            private String invokeText(Map<String, Object> args) {
                 String raw = args.get("runId") == null ? "" : String.valueOf(args.get("runId")).trim();
                 if (raw.isEmpty()) return "缺少 runId。";
                 com.jujin.agent.runtime.run.RunId id;
@@ -467,7 +464,11 @@ public void registerInto(ToolRegistry reg, AccountContext account, Market market
                         "description", "只看某只票最近一次诊断（可选；不给则取全局最近一次）")));
             }
             @Override public com.jujin.agent.runtime.core.Sensitivity sensitivity() { return com.jujin.agent.runtime.core.Sensitivity.READ; }
-            @Override public String invoke(Map<String, Object> args) {
+            @Override public ToolResult invoke(Map<String, Object> args) throws Exception {
+                return ToolResult.ok(invokeText(args));
+            }
+
+            private String invokeText(Map<String, Object> args) {
                 if (attribution == null) {
                     return "耗时归因未装配（部署问题）：AttributionStore 未注入。";
                 }

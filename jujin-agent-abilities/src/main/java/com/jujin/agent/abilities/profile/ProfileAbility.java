@@ -66,7 +66,11 @@ public final class ProfileAbility implements Ability {
             @Override public Map<String, Object> parametersSchema() {
                 return Map.of("type", "object", "properties", Map.of());
             }
-            @Override public String invoke(Map<String, Object> args) {
+            @Override public ToolResult invoke(Map<String, Object> args) throws Exception {
+                return ToolResult.ok(invokeText(args));
+            }
+
+            private String invokeText(Map<String, Object> args) {
                 var p = facts.load(ctx.accountId());
                 if (p == null) {
                     // 未设置要明说 —— 空对象会让模型以为"有画像但字段都空"
@@ -122,11 +126,8 @@ public final class ProfileAbility implements Ability {
                     "totalCapital", Map.of("type", "number", "description", "总资金（万元）"),
                     "maxSinglePosition", Map.of("type", "number", "description", "单笔上限（万元）")));
             }
-            @Override public String invoke(Map<String, Object> args) {
-                return invokeResult(args).text();
-            }
 
-            @Override public ToolResult invokeResult(Map<String, Object> args) {
+            @Override public ToolResult invoke(Map<String, Object> args) {
                 var risk = com.jujin.agent.abilities.support.profile.ProfileFacts
                     .parseRisk(str(args.get("riskTolerance")));
                 var horizon = com.jujin.agent.abilities.support.profile.ProfileFacts

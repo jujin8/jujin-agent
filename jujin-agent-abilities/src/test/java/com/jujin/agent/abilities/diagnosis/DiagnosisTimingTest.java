@@ -75,7 +75,7 @@ class DiagnosisTimingTest {
     void noRecordsSaysSo(@TempDir Path homeDir) throws Exception {
         var db = sqlite(homeDir.resolve("attr.db"));
         try {
-            String out = tool(new AttributionStore(new com.jujin.agent.storage.db.AccountDatabases(homeDir))).invoke(Map.of());
+            String out = tool(new AttributionStore(new com.jujin.agent.storage.db.AccountDatabases(homeDir))).invoke(Map.of()).text();
             assertTrue(out.contains("还没有节点归因记录"), out);
         } finally {
             db.close();
@@ -85,7 +85,7 @@ class DiagnosisTimingTest {
     /** 未装配（store 为 null）要说部署问题，不是 NPE。 */
     @Test
     void missingStoreSaysDeploymentIssue() throws Exception {
-        String out = tool(null).invoke(Map.of());
+        String out = tool(null).invoke(Map.of()).text();
         assertTrue(out.contains("未装配"), out);
     }
 
@@ -100,7 +100,7 @@ class DiagnosisTimingTest {
             node(store, d, "600519", "manager", 63_082, true, null);
             node(store, d, "600519", "pm", 52_291, true, null);
 
-            String out = tool(store).invoke(Map.of("code", "600519"));
+            String out = tool(store).invoke(Map.of("code", "600519")).text();
             assertTrue(out.contains("600519"), out);
             assertTrue(out.contains("86.7s"), "最长节点要显示秒: " + out);
             int plan = out.indexOf("86.7s");
@@ -122,7 +122,7 @@ class DiagnosisTimingTest {
             node(store, d, "600519", "observer", 1_200, false, "LLM timeout");
             node(store, d, "600519", "plan", 5_000, true, null);
 
-            String out = tool(store).invoke(Map.of());
+            String out = tool(store).invoke(Map.of()).text();
             assertTrue(out.contains("失败 1 个"), out);
             assertTrue(out.contains("LLM timeout"), "要带错误信息: " + out);
         } finally {
@@ -138,7 +138,7 @@ class DiagnosisTimingTest {
             var store = new AttributionStore(new com.jujin.agent.storage.db.AccountDatabases(homeDir));
             node(store, LocalDate.of(2024, 6, 3), "600519", "plan", 5_000, true, null);
 
-            String out = tool(store).invoke(Map.of());
+            String out = tool(store).invoke(Map.of()).text();
             // 「还算不出平均耗时排行」里也含这个词 —— 用只在该榜出现时才有的说法断言
             assertFalse(out.contains("系统性瓶颈"), "1 次不该给平均榜: " + out);
             assertFalse(out.contains("跨 1 次"), out);
@@ -157,7 +157,7 @@ class DiagnosisTimingTest {
             node(store, LocalDate.of(2024, 6, 3), "600519", "plan", 10_000, true, null);
             node(store, LocalDate.of(2024, 6, 4), "000001", "plan", 30_000, true, null);
 
-            String out = tool(store).invoke(Map.of());
+            String out = tool(store).invoke(Map.of()).text();
             assertTrue(out.contains("平均耗时排行"), out);
             assertTrue(out.contains("跨 2 次诊断"), out);
             assertTrue(out.contains("系统性瓶颈"), "要说明平均榜的意义: " + out);
@@ -174,7 +174,7 @@ class DiagnosisTimingTest {
             var store = new AttributionStore(new com.jujin.agent.storage.db.AccountDatabases(homeDir));
             node(store, LocalDate.of(2024, 6, 3), "600519", "plan", 5_000, true, null);
 
-            String out = tool(store).invoke(Map.of("code", "999999"));
+            String out = tool(store).invoke(Map.of("code", "999999")).text();
             assertTrue(out.contains("没有 999999"), "不能静默换成别的票: " + out);
         } finally {
             db.close();

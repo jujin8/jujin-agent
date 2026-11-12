@@ -9,21 +9,25 @@ import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-/** 默认契约：存量 Tool 不改一行，也被包成 OK；partial/failed 的计数可读。 */
+/** 文本工具包成 OK；partial/failed 的计数可读。 */
 class ToolResultTest {
 
     @Test
-    void defaultInvokeResultWrapsLegacyInvokeAsOk() throws Exception {
+    void textInvokeWrapsAsOk() throws Exception {
         var tool = new Tool() {
             @Override public String name() { return "legacy"; }
             @Override public String description() { return "legacy"; }
             @Override public Map<String, Object> parametersSchema() {
                 return Map.of("type", "object");
             }
-            @Override public String invoke(Map<String, Object> args) { return "结果"; }
+            @Override public ToolResult invoke(Map<String, Object> args) throws Exception {
+                return ToolResult.ok(invokeText(args));
+            }
+
+            private String invokeText(Map<String, Object> args) { return "结果"; }
         };
 
-        var r = tool.invokeResult(Map.of());
+        var r = tool.invoke(Map.of());
         assertEquals(ToolStatus.OK, r.status());
         assertEquals("结果", r.text());
         assertEquals(1, r.succeeded());

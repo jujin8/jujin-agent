@@ -9,6 +9,7 @@ import java.util.Map;
 import static org.junit.jupiter.api.Assertions.*;
 import com.jujin.agent.runtime.core.Sensitivity;
 import com.jujin.agent.runtime.tool.Tool;
+import com.jujin.agent.runtime.tool.ToolResult;
 import com.jujin.agent.runtime.core.AgentModel;
 import com.jujin.agent.runtime.core.AgentTurn;
 import com.jujin.agent.runtime.loop.AgentLoop;
@@ -43,9 +44,9 @@ class ApprovalTest {
             return Map.of("type", "object", "properties", Map.of());
         }
         @Override public Sensitivity sensitivity() { return sensitivity; }
-        @Override public String invoke(Map<String, Object> args) {
+        @Override public ToolResult invoke(Map<String, Object> args) {
             calls.add(name);
-            return name + " 执行了";
+            return ToolResult.ok(name + " 执行了");
         }
     }
 
@@ -68,7 +69,11 @@ class ApprovalTest {
             @Override public String name() { return "x"; }
             @Override public String description() { return "x"; }
             @Override public Map<String, Object> parametersSchema() { return Map.of("type", "object"); }
-            @Override public String invoke(Map<String, Object> args) { return ""; }
+            @Override public ToolResult invoke(Map<String, Object> args) throws Exception {
+                return ToolResult.ok(invokeText(args));
+            }
+
+            private String invokeText(Map<String, Object> args) { return ""; }
         };
         // 2026-11-09 起默认 WRITE（fail-closed）：忘声明 = 多问一句，而不是悄悄放行
         // 见 ToolDefaultsTest —— 这里只钉"默认值不是 READ"

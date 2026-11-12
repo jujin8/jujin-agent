@@ -146,7 +146,7 @@ class ConversationHistoryTest {
             @Override public java.util.Map<String, Object> parametersSchema() {
                 return java.util.Map.of("type", "object", "properties", java.util.Map.of());
             }
-            @Override public String invoke(java.util.Map<String, Object> args) { return "ok"; }
+            @Override public com.jujin.agent.runtime.tool.ToolResult invoke(java.util.Map<String, Object> args) { return com.jujin.agent.runtime.tool.ToolResult.ok("ok"); }
         };
         return new com.jujin.agent.runtime.tool.Ability() {
             @Override public String id() { return "demo"; }

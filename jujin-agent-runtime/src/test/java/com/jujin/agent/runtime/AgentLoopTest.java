@@ -55,7 +55,11 @@ class AgentLoopTest {
                     "properties", Map.of("q", Map.of("type", "string")),
                     "required", List.of("q"));
             }
-            @Override public String invoke(Map<String, Object> args) { return name + ":" + args.get("q"); }
+            @Override public ToolResult invoke(Map<String, Object> args) throws Exception {
+                return ToolResult.ok(invokeText(args));
+            }
+
+            private String invokeText(Map<String, Object> args) { return name + ":" + args.get("q"); }
         };
     }
 
@@ -153,7 +157,11 @@ class AgentLoopTest {
             @Override public String name() { return "boom"; }
             @Override public String description() { return "会炸"; }
             @Override public Map<String, Object> parametersSchema() { return Map.of("type", "object"); }
-            @Override public String invoke(Map<String, Object> args) { throw new IllegalStateException("上游 503"); }
+            @Override public ToolResult invoke(Map<String, Object> args) throws Exception {
+                return ToolResult.ok(invokeText(args));
+            }
+
+            private String invokeText(Map<String, Object> args) { throw new IllegalStateException("上游 503"); }
         });
         var model = new ScriptedModel()
             .then(AgentTurn.calls(AgentTurn.call("c1", "boom", Map.of())))
@@ -177,8 +185,8 @@ class AgentLoopTest {
             @Override public String name() { return "refresh"; }
             @Override public String description() { return "批量刷新"; }
             @Override public Map<String, Object> parametersSchema() { return Map.of("type", "object"); }
-            @Override public String invoke(Map<String, Object> args) { return "不应被调用"; }
-            @Override public ToolResult invokeResult(Map<String, Object> args) {
+
+            @Override public ToolResult invoke(Map<String, Object> args) {
                 return ToolResult.partial("合计 2 成功 / 1 失败", 2, 1);
             }
         });
@@ -214,8 +222,8 @@ class AgentLoopTest {
             @Override public String name() { return "refresh"; }
             @Override public String description() { return "批量刷新"; }
             @Override public Map<String, Object> parametersSchema() { return Map.of("type", "object"); }
-            @Override public String invoke(Map<String, Object> args) { return "不应被调用"; }
-            @Override public ToolResult invokeResult(Map<String, Object> args) {
+
+            @Override public ToolResult invoke(Map<String, Object> args) {
                 return ToolResult.failed("刷新失败：上游 503");
             }
         });

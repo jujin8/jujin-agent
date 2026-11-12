@@ -42,11 +42,11 @@ class MemoryAbilityTest {
     void writeThenSearch(@TempDir Path home) throws Exception {
         var t = tools(home);
         String saved = t.get("memory_write").invoke(
-            Map.of("text", "用户偏好高股息，回避周期股", "kind", "preference"));
+            Map.of("text", "用户偏好高股息，回避周期股", "kind", "preference")).text();
         assertTrue(saved.contains("已记住"), saved);
         assertTrue(saved.contains("m-"), saved);
 
-        String found = t.get("memory_search").invoke(Map.of("query", "高股息"));
+        String found = t.get("memory_search").invoke(Map.of("query", "高股息")).text();
         assertTrue(found.contains("高股息"), found);
         assertTrue(found.contains("偏好"), found);
     }
@@ -56,13 +56,13 @@ class MemoryAbilityTest {
     void writeAndForgetStatuses(@TempDir Path home) throws Exception {
         var t = tools(home);
         assertEquals(ToolStatus.FAILED, t.get("memory_write")
-            .invokeResult(Map.of("text", "  ")).status());
+            .invoke(Map.of("text", "  ")).status());
         assertEquals(ToolStatus.OK, t.get("memory_write")
-            .invokeResult(Map.of("text", "用户不做短线")).status());
+            .invoke(Map.of("text", "用户不做短线")).status());
         assertEquals(ToolStatus.OK, t.get("memory_write")
-            .invokeResult(Map.of("text", "用户不做短线")).status(), "重复写入是幂等成功");
+            .invoke(Map.of("text", "用户不做短线")).status(), "重复写入是幂等成功");
         assertEquals(ToolStatus.FAILED, t.get("memory_forget")
-            .invokeResult(Map.of("id", "m-nope")).status());
+            .invoke(Map.of("id", "m-nope")).status());
     }
 
     /** 重复写入返回"没写入"，而不是报错 —— 用户重复交代不是故障。 */
@@ -70,13 +70,13 @@ class MemoryAbilityTest {
     void duplicateWriteIsAQuietNoop(@TempDir Path home) throws Exception {
         var t = tools(home);
         t.get("memory_write").invoke(Map.of("text", "用户不做短线"));
-        String second = t.get("memory_write").invoke(Map.of("text", "用户不做短线。"));
+        String second = t.get("memory_write").invoke(Map.of("text", "用户不做短线。")).text();
         assertTrue(second.contains("没有写入"), second);
     }
 
     @Test
     void searchWithoutMemoryExplainsHowToWrite(@TempDir Path home) throws Exception {
-        String r = tools(home).get("memory_search").invoke(Map.of("query", "止损"));
+        String r = tools(home).get("memory_search").invoke(Map.of("query", "止损")).text();
         assertTrue(r.contains("还没有任何长期记忆"), r);
         assertTrue(r.contains("memory_write"), "空的时候要告诉模型下一步怎么做");
     }
@@ -85,24 +85,24 @@ class MemoryAbilityTest {
     void searchMissIsNotSilentFallback(@TempDir Path home) throws Exception {
         var t = tools(home);
         t.get("memory_write").invoke(Map.of("text", "用户单票上限 20%"));
-        String miss = t.get("memory_search").invoke(Map.of("query", "美股期权"));
+        String miss = t.get("memory_search").invoke(Map.of("query", "美股期权")).text();
         assertTrue(miss.contains("没有匹配"), miss);
     }
 
     @Test
     void forgetById(@TempDir Path home) throws Exception {
         var t = tools(home);
-        String saved = t.get("memory_write").invoke(Map.of("text", "用户持有 600519"));
+        String saved = t.get("memory_write").invoke(Map.of("text", "用户持有 600519")).text();
         String id = saved.substring(saved.indexOf("m-"), saved.indexOf("m-") + 10);
 
-        assertTrue(t.get("memory_forget").invoke(Map.of("id", id)).contains("已删除"));
-        assertTrue(t.get("memory_forget").invoke(Map.of("id", id)).contains("没有找到"));
+        assertTrue(t.get("memory_forget").invoke(Map.of("id", id)).text().contains("已删除"));
+        assertTrue(t.get("memory_forget").invoke(Map.of("id", id)).text().contains("没有找到"));
     }
 
     /** 空正文要挡住：写一条空记忆会让提示词里多一行噪音。 */
     @Test
     void blankWriteRejected(@TempDir Path home) throws Exception {
-        String r = tools(home).get("memory_write").invoke(Map.of("text", "   "));
+        String r = tools(home).get("memory_write").invoke(Map.of("text", "   ")).text();
         assertTrue(r.contains("没有写入"), r);
     }
 
@@ -112,7 +112,7 @@ class MemoryAbilityTest {
         var t = tools(home);
         t.get("memory_write").invoke(Map.of("text", "用户持有 600519 作为底仓"));
 
-        String found = t.get("memory_search").invoke(Map.of("query", "茅台"));
+        String found = t.get("memory_search").invoke(Map.of("query", "茅台")).text();
         assertTrue(found.contains("600519"), found);
     }
 
@@ -128,7 +128,7 @@ class MemoryAbilityTest {
         var ability = new MemoryAbility(store, linker);
         var tools = ability.toolsFor(AbilityContext.local("CN")).stream()
             .collect(Collectors.toMap(Tool::name, Function.identity()));
-        String found = tools.get("memory_search").invoke(Map.of("query", "银行"));
+        String found = tools.get("memory_search").invoke(Map.of("query", "银行")).text();
         assertTrue(found.contains("没有匹配"), found);
     }
 
@@ -140,7 +140,7 @@ class MemoryAbilityTest {
 
         var tools = new MemoryAbility(store).toolsFor(AbilityContext.local("CN")).stream()
             .collect(Collectors.toMap(Tool::name, Function.identity()));
-        String found = tools.get("memory_search").invoke(Map.of("query", "银行"));
+        String found = tools.get("memory_search").invoke(Map.of("query", "银行")).text();
         assertTrue(found.contains("没有匹配"), found);
     }
 
@@ -158,7 +158,7 @@ class MemoryAbilityTest {
         var tools = ability.toolsFor(AbilityContext.local("CN")).stream()
             .collect(Collectors.toMap(Tool::name, Function.identity()));
 
-        String found = tools.get("memory_search").invoke(Map.of("query", "杠杆"));
+        String found = tools.get("memory_search").invoke(Map.of("query", "杠杆")).text();
         assertTrue(found.contains("杠杆"), found);
         assertTrue(found.contains("回撤超过 15%"), "语义补漏要追加进来：" + found);
         assertEquals(1, calls.get());
@@ -178,7 +178,7 @@ class MemoryAbilityTest {
         var tools = ability.toolsFor(AbilityContext.local("CN")).stream()
             .collect(Collectors.toMap(Tool::name, Function.identity()));
 
-        String found = tools.get("memory_search").invoke(Map.of("query", "仓位"));
+        String found = tools.get("memory_search").invoke(Map.of("query", "仓位")).text();
         assertTrue(found.contains("匹配"), found);
         assertEquals(0, calls.get(), "命中足够时不该调用补漏");
     }
@@ -198,7 +198,7 @@ class MemoryAbilityTest {
         var tools = ability.toolsFor(AbilityContext.local("CN")).stream()
             .collect(Collectors.toMap(Tool::name, Function.identity()));
 
-        String found = tools.get("memory_search").invoke(Map.of("query", "仓位"));
+        String found = tools.get("memory_search").invoke(Map.of("query", "仓位")).text();
         assertTrue(found.contains("回撤超过 15%"), found);
         assertEquals(1, calls.get());
     }

@@ -12,6 +12,7 @@ import static org.junit.jupiter.api.Assertions.*;
 import com.jujin.agent.runtime.core.AgentTurn;
 import com.jujin.agent.runtime.core.AgentMessage;
 import com.jujin.agent.runtime.tool.Tool;
+import com.jujin.agent.runtime.tool.ToolResult;
 import com.jujin.agent.runtime.tool.ToolRegistry;
 import com.jujin.agent.runtime.core.ToolSpec;
 import com.jujin.agent.runtime.core.AgentEvent;
@@ -72,7 +73,11 @@ class AgentLoopFinishedOnceTest {
             @Override public Map<String, Object> parametersSchema() {
                 return Map.of("type", "object", "properties", Map.of());
             }
-            @Override public String invoke(Map<String, Object> args) { return body.get(); }
+            @Override public ToolResult invoke(Map<String, Object> args) throws Exception {
+                return ToolResult.ok(invokeText(args));
+            }
+
+            private String invokeText(Map<String, Object> args) { return body.get(); }
         };
     }
 

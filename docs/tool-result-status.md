@@ -1,8 +1,8 @@
 # 工具结果状态矩阵（ToolStatus）
 
-> 契约：`Tool.invokeResult(args) -> ToolResult(status, text, succeeded, failed, detail)`。
+> 契约：`Tool.invoke(args) -> ToolResult(status, text, succeeded, failed, detail)`。
 > 文本仍是给模型看的自然语言；状态只给循环、遥测和守卫用。
-> 存量工具默认 `OK`（Phase 1 兼容桥），**不是终态**。
+> 纯文本工具默认 `OK`；有失败/部分成功语义的工具在 `invoke` 里显式返回状态。
 
 ## 状态语义
 
@@ -75,7 +75,7 @@
 
 ## 新增工具检查清单
 
-- [ ] 有失败分支 → 覆盖 `invokeResult`，返回 `FAILED`（不要默认 `OK`）；
+- [ ] 有失败分支 → 在 `invoke` 里返回 `FAILED`（不要默认 `OK`）；
 - [ ] 多子操作 → 返回 `PARTIAL` + `succeeded/failed`；
 - [ ] 空结果 / 幂等 → `OK` + detail，不要标失败；
 - [ ] 不返回 `NEEDS_APPROVAL/DENIED`（由循环设置）；

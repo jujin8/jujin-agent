@@ -72,11 +72,8 @@ public final class ReportAbility implements Ability {
                     "max_codes", Map.of("type", "integer", "description", "最多展示几只自选股（默认 20）")));
             }
             @Override public Sensitivity sensitivity() { return Sensitivity.READ; }
-            @Override public String invoke(Map<String, Object> args) {
-                return invokeResult(args).text();
-            }
 
-            @Override public ToolResult invokeResult(Map<String, Object> args) {
+            @Override public ToolResult invoke(Map<String, Object> args) {
                 String date = args.get("date") == null ? null : String.valueOf(args.get("date"));
                 int max = args.get("max_codes") instanceof Number n ? n.intValue() : 20;
                 String out = briefing.build(ctx.accountId(),
@@ -113,7 +110,11 @@ public final class ReportAbility implements Ability {
                         "items", Map.of("type", "string"))),
                     "required", List.of("title", "markdown"));
             }
-            @Override public String invoke(Map<String, Object> args) {
+            @Override public ToolResult invoke(Map<String, Object> args) throws Exception {
+                return ToolResult.ok(invokeText(args));
+            }
+
+            private String invokeText(Map<String, Object> args) {
                 String title = String.valueOf(args.get("title")).trim();
                 String markdown = String.valueOf(args.get("markdown"));
                 List<String> sources = asStringList(args.get("sources"));
@@ -154,11 +155,8 @@ public final class ReportAbility implements Ability {
                         "是否同时登记进本地检索（默认 false）")),
                     "required", List.of("reportId"));
             }
-            @Override public String invoke(Map<String, Object> args) {
-                return invokeResult(args).text();
-            }
 
-            @Override public ToolResult invokeResult(Map<String, Object> args) {
+            @Override public ToolResult invoke(Map<String, Object> args) {
                 String id = String.valueOf(args.get("reportId")).trim();
                 boolean index = Boolean.TRUE.equals(args.get("index"))
                     || "true".equalsIgnoreCase(String.valueOf(args.get("index")));

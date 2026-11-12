@@ -512,9 +512,9 @@ public final class AgentLoop {
      */
     private ToolResult invokeToolResult(ToolRegistry registry, AgentTurn.ToolCall call) {
         if (!toolPolicy.bounded() || toolExecutor == null) {
-            return registry.invokeResult(call.name(), call.args());
+            return registry.invoke(call.name(), call.args());
         }
-        var future = toolExecutor.submit(() -> registry.invokeResult(call.name(), call.args()));
+        var future = toolExecutor.submit(() -> registry.invoke(call.name(), call.args()));
         try {
             return future.get(toolPolicy.timeoutMs(), TimeUnit.MILLISECONDS);
         } catch (java.util.concurrent.TimeoutException te) {

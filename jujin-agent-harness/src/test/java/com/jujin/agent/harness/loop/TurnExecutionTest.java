@@ -13,6 +13,7 @@ import com.jujin.agent.runtime.core.AgentModel;
 import com.jujin.agent.effects.ApprovalPolicy;
 import com.jujin.agent.runtime.core.Sensitivity;
 import com.jujin.agent.runtime.tool.Tool;
+import com.jujin.agent.runtime.tool.ToolResult;
 import com.jujin.agent.runtime.core.ToolSpec;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -49,7 +50,11 @@ class TurnExecutionTest {
             @Override public Map<String, Object> parametersSchema() {
                 return Map.of("type", "object", "properties", Map.of());
             }
-            @Override public String invoke(Map<String, Object> args) {
+            @Override public ToolResult invoke(Map<String, Object> args) throws Exception {
+                return ToolResult.ok(invokeText(args));
+            }
+
+            private String invokeText(Map<String, Object> args) {
                 calls.incrementAndGet();
                 return name + " 结果";
             }
@@ -329,7 +334,11 @@ class TurnExecutionTest {
             @Override public Map<String, Object> parametersSchema() {
                 return Map.of("type", "object", "properties", Map.of());
             }
-            @Override public String invoke(Map<String, Object> args) {
+            @Override public ToolResult invoke(Map<String, Object> args) throws Exception {
+                return ToolResult.ok(invokeText(args));
+            }
+
+            private String invokeText(Map<String, Object> args) {
                 return "600519 最新价 1444.99 元";
             }
         })));
@@ -377,7 +386,11 @@ class TurnExecutionTest {
             @Override public Map<String, Object> parametersSchema() {
                 return Map.of("type", "object", "properties", Map.of());
             }
-            @Override public String invoke(Map<String, Object> args) {
+            @Override public ToolResult invoke(Map<String, Object> args) throws Exception {
+                return ToolResult.ok(invokeText(args));
+            }
+
+            private String invokeText(Map<String, Object> args) {
                 return "600519 最新价 1444.99 元，涨 0.55%";
             }
         })));

@@ -68,11 +68,11 @@ class MarketAbilityTest {
     void watchlistWriteStatuses(@TempDir Path homeDir) {
         var reg = tools(homeDir).registryFor(AccountContext.local(), Market.CN);
         // 必填参数缺失由注册表拦（MissingToolArgs）；这里测的是"给了但解析后为空"
-        assertEquals(ToolStatus.FAILED, reg.invokeResult("add_to_watchlist",
+        assertEquals(ToolStatus.FAILED, reg.invoke("add_to_watchlist",
             java.util.Map.of("codes", ",,")).status());
-        assertEquals(ToolStatus.OK, reg.invokeResult("add_to_watchlist",
+        assertEquals(ToolStatus.OK, reg.invoke("add_to_watchlist",
             java.util.Map.of("codes", "600519")).status());
-        assertEquals(ToolStatus.FAILED, reg.invokeResult("remove_from_watchlist",
+        assertEquals(ToolStatus.FAILED, reg.invoke("remove_from_watchlist",
             java.util.Map.of("codes", ",,")).status());
     }
 
@@ -81,14 +81,14 @@ class MarketAbilityTest {
     void watchlistMultiCodePartial(@TempDir Path homeDir) {
         var reg = tools(homeDir).registryFor(AccountContext.local(), Market.CN);
 
-        var add = reg.invokeResult("add_to_watchlist",
+        var add = reg.invoke("add_to_watchlist",
             java.util.Map.of("codes", "999999,abc"));
         assertEquals(ToolStatus.PARTIAL, add.status());
         assertEquals(1, add.succeeded());
         assertEquals(1, add.failed());
         assertTrue(add.text().contains("abc"), add.text());
 
-        var remove = reg.invokeResult("remove_from_watchlist",
+        var remove = reg.invoke("remove_from_watchlist",
             java.util.Map.of("codes", "999999,abc"));
         assertEquals(ToolStatus.PARTIAL, remove.status());
         assertEquals(1, remove.succeeded());
@@ -105,19 +105,19 @@ class MarketAbilityTest {
 
         var local = t.registryFor(AccountContext.local(), Market.CN);
         local.invoke("add_to_watchlist", java.util.Map.of("codes", "999999,888888"));
-        var listed = local.invoke("list_watchlist", java.util.Map.of());
+        var listed = local.invoke("list_watchlist", java.util.Map.of()).text();
         assertTrue(listed.contains("999999"), listed);
         assertTrue(listed.contains("888888"), listed);
 
         local.invoke("remove_from_watchlist", java.util.Map.of("codes", "999999"));
-        var after = local.invoke("list_watchlist", java.util.Map.of());
+        var after = local.invoke("list_watchlist", java.util.Map.of()).text();
         assertFalse(after.contains("999999"), after);
         assertTrue(after.contains("888888"), "未指定的代码不受影响");
 
         // 另一账户：显式传 family，不能看到 local 的自选
         var familyCtx = new AccountContext("family", "家人账户", null, Market.CN);
         var family = t.registryFor(familyCtx, Market.CN);
-        var familyList = family.invoke("list_watchlist", java.util.Map.of());
+        var familyList = family.invoke("list_watchlist", java.util.Map.of()).text();
         assertFalse(familyList.contains("888888"), "family 不得看到 local 的自选: " + familyList);
     }
 
@@ -127,7 +127,7 @@ class MarketAbilityTest {
         var reg = t.registryFor(AccountContext.local(), Market.HK);
         reg.invoke("add_to_watchlist", java.util.Map.of("codes", "00700，09988、00388 00941"));
 
-        var listed = reg.invoke("list_watchlist", java.util.Map.of());
+        var listed = reg.invoke("list_watchlist", java.util.Map.of()).text();
         for (String c : List.of("00700", "09988", "00388", "00941")) {
             assertTrue(listed.contains(c), "分隔符应支持中英文逗号/顿号/空格: " + c);
         }
@@ -149,9 +149,9 @@ class MarketAbilityTest {
             () -> reg.invoke("add_to_watchlist", java.util.Map.of("codes", "   ")));
         assertEquals(List.of("codes"), e.missing());
 
-        String r1 = reg.invoke("add_to_watchlist", java.util.Map.of("codes", ",,，、"));
+        String r1 = reg.invoke("add_to_watchlist", java.util.Map.of("codes", ",,，、")).text();
         assertTrue(r1.contains("没有可加入"), r1);
-        String r2 = reg.invoke("remove_from_watchlist", java.util.Map.of("codes", ",,," ));
+        String r2 = reg.invoke("remove_from_watchlist", java.util.Map.of("codes", ",,," )).text();
         assertTrue(r2.contains("没有可移除"), r2);
     }
 

@@ -8,6 +8,7 @@ import java.util.Map;
 import static org.junit.jupiter.api.Assertions.*;
 import com.jujin.agent.runtime.tool.UnknownToolException;
 import com.jujin.agent.runtime.tool.Tool;
+import com.jujin.agent.runtime.tool.ToolResult;
 import com.jujin.agent.runtime.tool.ToolRegistry;
 import com.jujin.agent.runtime.core.ToolSpec;
 
@@ -29,7 +30,11 @@ class ToolRegistryTest {
                     "properties", Map.of("q", Map.of("type", "string")),
                     "required", List.of("q"));
             }
-            @Override public String invoke(Map<String, Object> args) { return result; }
+            @Override public ToolResult invoke(Map<String, Object> args) throws Exception {
+                return ToolResult.ok(invokeText(args));
+            }
+
+            private String invokeText(Map<String, Object> args) { return result; }
         };
     }
 
@@ -40,8 +45,8 @@ class ToolRegistryTest {
 
         assertEquals(List.of("searchNews", "getFundFlow"),
             reg.specs().stream().map(ToolSpec::name).toList(), "声明顺序 = 注册顺序");
-        assertEquals("news", reg.invoke("searchNews", Map.of("q", "x")));
-        assertEquals("flow", reg.invoke("getFundFlow", Map.of("q", "y")));
+        assertEquals("news", reg.invoke("searchNews", Map.of("q", "x")).text());
+        assertEquals("flow", reg.invoke("getFundFlow", Map.of("q", "y")).text());
     }
 
     /** 重名必须失败：静默覆盖会让"调错工具"变成"调到了另一个工具"。 */
@@ -50,7 +55,7 @@ class ToolRegistryTest {
         var reg = new ToolRegistry().register(ability("dup", "a"));
         var e = assertThrows(IllegalStateException.class, () -> reg.register(ability("dup", "b")));
         assertTrue(e.getMessage().contains("dup"));
-        assertEquals("a", reg.invoke("dup", Map.of("q", "1")), "先注册的必须保持不变");
+        assertEquals("a", reg.invoke("dup", Map.of("q", "1")).text(), "先注册的必须保持不变");
     }
 
     /** 未知工具的错误必须带可用名单 —— 否则模型会重试同一个错名字。 */
@@ -87,7 +92,11 @@ class ToolRegistryTest {
             @Override public String name() { return "boom"; }
             @Override public String description() { return "总是失败"; }
             @Override public Map<String, Object> parametersSchema() { return Map.of("type", "object"); }
-            @Override public String invoke(Map<String, Object> args) {
+            @Override public ToolResult invoke(Map<String, Object> args) throws Exception {
+                return ToolResult.ok(invokeText(args));
+            }
+
+            private String invokeText(Map<String, Object> args) {
                 throw new IllegalStateException("上游 503");
             }
         });
@@ -105,7 +114,11 @@ class ToolRegistryTest {
             @Override public String name() { return "  "; }
             @Override public String description() { return ""; }
             @Override public Map<String, Object> parametersSchema() { return Map.of(); }
-            @Override public String invoke(Map<String, Object> args) { return ""; }
+            @Override public ToolResult invoke(Map<String, Object> args) throws Exception {
+                return ToolResult.ok(invokeText(args));
+            }
+
+            private String invokeText(Map<String, Object> args) { return ""; }
         }));
     }
 }

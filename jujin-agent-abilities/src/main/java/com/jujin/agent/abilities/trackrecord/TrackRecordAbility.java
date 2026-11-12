@@ -5,6 +5,7 @@ import com.jujin.agent.runtime.tool.Ability;
 import com.jujin.agent.runtime.tool.AbilityContext;
 import com.jujin.agent.runtime.core.Sensitivity;
 import com.jujin.agent.runtime.tool.Tool;
+import com.jujin.agent.runtime.tool.ToolResult;
 import com.jujin.freeway.ioc.annotation.Inject;
 
 import java.util.List;
@@ -68,7 +69,11 @@ public final class TrackRecordAbility implements Ability {
                         "description", "只看某个策略（可选，如 momentum / value）")));
             }
             @Override public Sensitivity sensitivity() { return Sensitivity.READ; }
-            @Override public String invoke(Map<String, Object> args) {
+            @Override public ToolResult invoke(Map<String, Object> args) throws Exception {
+                return ToolResult.ok(invokeText(args));
+            }
+
+            private String invokeText(Map<String, Object> args) {
                 var summary = stats.compute(actx.accountId());
                 if (summary.totalRows() == 0) {
                     return "还没有可复盘的数据。\n"

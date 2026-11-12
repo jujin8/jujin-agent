@@ -58,7 +58,6 @@ public final class MarketAbility implements com.jujin.agent.runtime.tool.Ability
     @Override public String description() { return "查行情、搜新闻、检索股票、读写自选股"; }
     @Override public String whenToUse() { return "用户问价格/消息/找代码，或要改自选时"; }
 
-
     @Override public java.util.List<Tool> toolsFor(com.jujin.agent.runtime.tool.AbilityContext ctx) {
         var a = accountOf(ctx);
         var m = marketOf(ctx);
@@ -102,11 +101,8 @@ public ToolRegistry registryFor(AccountContext account, com.jujin.agent.storage.
                 return schema(Map.of("code", Map.of("type", "string",
                     "description", "股票代码，如 600519 / AAPL / 00700")), List.of("code"));
             }
-            @Override public String invoke(Map<String, Object> args) throws Exception {
-                return invokeResult(args).text();
-            }
 
-            @Override public ToolResult invokeResult(Map<String, Object> args) throws Exception {
+            @Override public ToolResult invoke(Map<String, Object> args) throws Exception {
                 String code = String.valueOf(args.get("code")).trim();
                 var q = quotes.fetchOne(StockIdentity.of(code, market));
                 if (q == null) {
@@ -142,7 +138,11 @@ public ToolRegistry registryFor(AccountContext account, com.jujin.agent.storage.
                     "days", Map.of("type", "integer", "description", "最近多少天（可选，默认 30）")),
                     List.of("query"));
             }
-            @Override public String invoke(Map<String, Object> args) {
+            @Override public ToolResult invoke(Map<String, Object> args) throws Exception {
+                return ToolResult.ok(invokeText(args));
+            }
+
+            private String invokeText(Map<String, Object> args) {
                 String q = String.valueOf(args.get("query")).trim();
                 int days = args.get("days") instanceof Number n ? n.intValue() : 30;
                 var from = java.time.LocalDate.now().minusDays(Math.max(days, 1));
@@ -168,7 +168,11 @@ public ToolRegistry registryFor(AccountContext account, com.jujin.agent.storage.
                     "description", "公司名、拼音首字母或代码片段，如 茅台 / gzmt / 6005")),
                     List.of("query"));
             }
-            @Override public String invoke(Map<String, Object> args) {
+            @Override public ToolResult invoke(Map<String, Object> args) throws Exception {
+                return ToolResult.ok(invokeText(args));
+            }
+
+            private String invokeText(Map<String, Object> args) {
                 String q = String.valueOf(args.get("query")).trim();
                 List<StockIdentity> hits = index.search(q, 10);
                 if (hits == null || hits.isEmpty()) return "没有匹配「" + q + "」的股票";
@@ -193,7 +197,11 @@ public ToolRegistry registryFor(AccountContext account, com.jujin.agent.storage.
             @Override public String whenToUse() { return "用户问「我的自选有哪些」，也是改动自选前的确认步骤"; }
             @Override public com.jujin.agent.runtime.core.Sensitivity sensitivity() { return com.jujin.agent.runtime.core.Sensitivity.READ; }
             @Override public Map<String, Object> parametersSchema() { return schema(Map.of(), List.of()); }
-            @Override public String invoke(Map<String, Object> args) {
+            @Override public ToolResult invoke(Map<String, Object> args) throws Exception {
+                return ToolResult.ok(invokeText(args));
+            }
+
+            private String invokeText(Map<String, Object> args) {
                 Set<String> codes = watchlist.load(account.accountId(), market);
                 if (codes == null || codes.isEmpty()) return "当前账户（" + account.accountName() + "）的自选是空的";
                 return "当前账户（" + account.accountName() + "）自选 " + codes.size() + " 只：\n"
@@ -214,11 +222,8 @@ public ToolRegistry registryFor(AccountContext account, com.jujin.agent.storage.
                 return schema(Map.of("codes", Map.of("type", "string",
                     "description", "一个或多个股票代码，逗号分隔")), List.of("codes"));
             }
-            @Override public String invoke(Map<String, Object> args) {
-                return invokeResult(args).text();
-            }
 
-            @Override public ToolResult invokeResult(Map<String, Object> args) {
+            @Override public ToolResult invoke(Map<String, Object> args) {
                 var parsed = parseCodes(args.get("codes"));
                 var valid = new LinkedHashSet<String>();
                 var invalid = new LinkedHashSet<String>();
@@ -266,11 +271,8 @@ public ToolRegistry registryFor(AccountContext account, com.jujin.agent.storage.
                 return schema(Map.of("codes", Map.of("type", "string",
                     "description", "一个或多个股票代码，逗号分隔")), List.of("codes"));
             }
-            @Override public String invoke(Map<String, Object> args) {
-                return invokeResult(args).text();
-            }
 
-            @Override public ToolResult invokeResult(Map<String, Object> args) {
+            @Override public ToolResult invoke(Map<String, Object> args) {
                 var parsed = parseCodes(args.get("codes"));
                 var valid = new LinkedHashSet<String>();
                 var invalid = new LinkedHashSet<String>();

@@ -6,6 +6,7 @@ import com.jujin.agent.storage.Market;
 import com.jujin.agent.effects.ApprovalPolicy;
 import com.jujin.agent.runtime.core.Sensitivity;
 import com.jujin.agent.runtime.tool.Tool;
+import com.jujin.agent.runtime.tool.ToolResult;
 import com.jujin.agent.runtime.core.ToolSpec;
 import org.junit.jupiter.api.Test;
 
@@ -100,7 +101,11 @@ class ResearchManagerLoopTest {
             @Override public String description() { return "写操作"; }
             @Override public Sensitivity sensitivity() { return Sensitivity.WRITE; }
             @Override public Map<String, Object> parametersSchema() { return Map.of("type", "object"); }
-            @Override public String invoke(Map<String, Object> args) { return ""; }
+            @Override public ToolResult invoke(Map<String, Object> args) throws Exception {
+                return ToolResult.ok(invokeText(args));
+            }
+
+            private String invokeText(Map<String, Object> args) { return ""; }
         };
 
         assertEquals(com.jujin.agent.runtime.tool.ToolGate.Decision.DENY, ResearchManager.TOOL_APPROVAL.decide(write),

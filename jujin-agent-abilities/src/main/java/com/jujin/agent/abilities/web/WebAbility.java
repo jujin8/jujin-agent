@@ -118,11 +118,8 @@ public final class WebAbility implements com.jujin.agent.runtime.tool.Ability {
                     "timeoutSec", Map.of("type", "integer", "description", "超时秒数（可选，默认 30，上限 120）")),
                     "required", List.of());
             }
-            @Override public String invoke(Map<String, Object> args) {
-                return invokeResult(args).text();
-            }
 
-            @Override public ToolResult invokeResult(Map<String, Object> args) {
+            @Override public ToolResult invoke(Map<String, Object> args) {
                 String url = resolveUrl(args);
                 if (url.startsWith("没有站点配方：") || url.startsWith("站点参数有误：")
                         || url.startsWith("需要 url")) {
@@ -218,11 +215,8 @@ public final class WebAbility implements com.jujin.agent.runtime.tool.Ability {
                     "to", Map.of("type", "string", "description", "截止日期 YYYY-MM-DD（可选）")),
                     "required", List.of("query"));
             }
-            @Override public String invoke(Map<String, Object> args) {
-                return invokeResult(args).text();
-            }
 
-            @Override public ToolResult invokeResult(Map<String, Object> args) {
+            @Override public ToolResult invoke(Map<String, Object> args) {
                 String query = String.valueOf(args.get("query")).trim();
                 int limit = args.get("limit") instanceof Number n ? n.intValue() : 5;
                 var structured = new LinkedHashMap<String, String>();
@@ -278,11 +272,8 @@ public final class WebAbility implements com.jujin.agent.runtime.tool.Ability {
                             + "注意：这里是域名，不是 web_fetch 的站点配方 id")),
                     "required", List.of("query"));
             }
-            @Override public String invoke(Map<String, Object> args) {
-                return invokeResult(args).text();
-            }
 
-            @Override public ToolResult invokeResult(Map<String, Object> args) {
+            @Override public ToolResult invoke(Map<String, Object> args) {
                 String term = String.valueOf(args.get("query")).trim();
                 int limit = args.get("limit") instanceof Number n ? n.intValue() : SearchQuery.DEFAULT_COUNT;
                 String site = args.get("site") == null ? null : String.valueOf(args.get("site"));

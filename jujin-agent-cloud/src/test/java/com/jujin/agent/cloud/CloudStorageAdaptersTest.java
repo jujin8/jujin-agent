@@ -262,6 +262,7 @@ class CloudStorageAdaptersTest {
 
     @Test
     void asyncSlotsAreGlobalAcrossReplicas() {
+        database.db().execute("UPDATE cloud_async_slot SET owner = NULL, expires_at = 0");
         var a = new PostgresAsyncSlotStore(database, 2);
         var b = new PostgresAsyncSlotStore(database, 2);
         int s1 = a.tryAcquire("owner-a", 60_000L);

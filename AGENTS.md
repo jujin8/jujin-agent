@@ -108,7 +108,7 @@ cloud/DB 测试直连真实 PostgreSQL（默认本机 `jujin8`，`JJ_TEST_POSTGR
 当前绑定 `UNAVAILABLE` 占位（视觉模型未接入），未配置/识别为空/OCR 失败都显式说明，
 不返回空正文。office（docx/xlsx/ppt）仍需先转换。
 
-**工具结果契约**: `Tool.invokeResult` → `ToolResult(status, text, succeeded, failed)`；
+**工具结果契约**: `Tool.invoke` → `ToolResult(status, text, succeeded, failed)`；
 `AgentLoop` 只走这个入口，`Outcome.toolRuns` / `ToolFinished` 带结构化状态。
 Phase 2a 已迁 9 个副作用单操作（memory_write/forget、add/remove watchlist、setup_profile、
 schedule_create/cancel、save_report、run_cancel）：失败分支显式 `FAILED`。

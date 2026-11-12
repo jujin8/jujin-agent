@@ -97,7 +97,7 @@ class DiagnosisAbilityTest {
         var reg = new ToolRegistry();
         new DiagnosisAbility(g, null, runs, store).registerInto(reg, AccountContext.local(), Market.CN);
 
-        var result = reg.invokeResult("deep_diagnosis", Map.of("codes", "600519", "depth", "full"));
+        var result = reg.invoke("deep_diagnosis", Map.of("codes", "600519", "depth", "full"));
         String out = result.text();
 
         assertEquals(com.jujin.agent.runtime.core.ToolStatus.OK, result.status());
@@ -114,7 +114,7 @@ class DiagnosisAbilityTest {
     @Test
     void fullWithoutRunService_isExplicitlyRejected() {
         var g = new FakePort();
-        String out = reg(g).invoke("deep_diagnosis", Map.of("codes", "600519", "depth", "full"));
+        String out = reg(g).invoke("deep_diagnosis", Map.of("codes", "600519", "depth", "full")).text();
 
         assertTrue(out.contains("run 服务"), out);
         assertTrue(out.contains("light"), "要给出可用的替代: " + out);
@@ -126,7 +126,7 @@ class DiagnosisAbilityTest {
     void overLimitIsRejectedNotTruncated() {
         var g = new FakePort();
         String out = reg(g).invoke("deep_diagnosis",
-            Map.of("codes", "1,2,3,4,5,6"));
+            Map.of("codes", "1,2,3,4,5,6")).text();
 
         assertTrue(out.contains("一次最多 5 只"), out);
         assertTrue(out.contains("batch_score"), "要给替代路径: " + out);
@@ -136,7 +136,7 @@ class DiagnosisAbilityTest {
     @Test
     void exactlyFiveIsAllowed() {
         var g = new FakePort();
-        String out = reg(g).invoke("deep_diagnosis", Map.of("codes", "1,2,3,4,5"));
+        String out = reg(g).invoke("deep_diagnosis", Map.of("codes", "1,2,3,4,5")).text();
         assertEquals(5, g.calls.size());
         assertFalse(out.contains("一次最多"), out);
     }
@@ -163,7 +163,7 @@ class DiagnosisAbilityTest {
     @Test
     void separatorOnlyCodes_handledByTool() {
         var g = new FakePort();
-        assertTrue(reg(g).invoke("deep_diagnosis", Map.of("codes", ",,，、"))
+        assertTrue(reg(g).invoke("deep_diagnosis", Map.of("codes", ",,，、")).text()
             .contains("没有可诊断"));
         assertTrue(g.calls.isEmpty());
     }
@@ -172,7 +172,7 @@ class DiagnosisAbilityTest {
     @Test
     void resultCarriesDecisionEssentials() {
         var g = new FakePort();
-        String out = reg(g).invoke("deep_diagnosis", Map.of("codes", "600519"));
+        String out = reg(g).invoke("deep_diagnosis", Map.of("codes", "600519")).text();
 
         assertTrue(out.contains("BUY"), out);
         assertTrue(out.contains("置信度：82%"), out);
@@ -188,7 +188,7 @@ class DiagnosisAbilityTest {
     void lightFailureSuggestsDataCheckNotLight() {
         var g = new FakePort();
         g.fail = true;
-        String out = reg(g).invoke("deep_diagnosis", Map.of("codes", "600519"));
+        String out = reg(g).invoke("deep_diagnosis", Map.of("codes", "600519")).text();
         assertTrue(out.contains("缺数据") || out.contains("稍后重试"), out);
     }
 
@@ -197,7 +197,7 @@ class DiagnosisAbilityTest {
     void nullResultIsFlagged() {
         var g = new FakePort();
         g.nullResult = true;
-        String out = reg(g).invoke("deep_diagnosis", Map.of("codes", "600519"));
+        String out = reg(g).invoke("deep_diagnosis", Map.of("codes", "600519")).text();
         assertTrue(out.contains("未返回结果"), out);
         assertTrue(out.contains("不算作"), "要说清这不是「没有风险」: " + out);
     }
@@ -207,7 +207,7 @@ class DiagnosisAbilityTest {
     void partialCoverageIsPartial() {
         var g = new FakePort();
         g.result = FakePort.withCoverage(6, false);
-        var r = reg(g).invokeResult("deep_diagnosis", Map.of("codes", "600519"));
+        var r = reg(g).invoke("deep_diagnosis", Map.of("codes", "600519"));
 
         assertEquals(com.jujin.agent.runtime.core.ToolStatus.PARTIAL, r.status());
         assertEquals(1, r.succeeded());
@@ -221,7 +221,7 @@ class DiagnosisAbilityTest {
     void degradedIsFailed() {
         var g = new FakePort();
         g.result = FakePort.withCoverage(1, true);
-        var r = reg(g).invokeResult("deep_diagnosis", Map.of("codes", "600519"));
+        var r = reg(g).invoke("deep_diagnosis", Map.of("codes", "600519"));
 
         assertEquals(com.jujin.agent.runtime.core.ToolStatus.FAILED, r.status());
         assertEquals(0, r.succeeded());
@@ -234,7 +234,7 @@ class DiagnosisAbilityTest {
     void zeroCoverageIsFailed() {
         var g = new FakePort();
         g.result = FakePort.withCoverage(0, false);
-        var r = reg(g).invokeResult("deep_diagnosis", Map.of("codes", "600519"));
+        var r = reg(g).invoke("deep_diagnosis", Map.of("codes", "600519"));
 
         assertEquals(com.jujin.agent.runtime.core.ToolStatus.FAILED, r.status());
         assertTrue(r.text().contains("没有有效分析师结论"), r.text());
@@ -245,7 +245,7 @@ class DiagnosisAbilityTest {
     void mixedCodeOutcomeIsPartial() {
         var g = new FakePort();
         g.failCodes.add("000858");
-        var r = reg(g).invokeResult("deep_diagnosis", Map.of("codes", "600519,000858"));
+        var r = reg(g).invoke("deep_diagnosis", Map.of("codes", "600519,000858"));
 
         assertEquals(com.jujin.agent.runtime.core.ToolStatus.PARTIAL, r.status());
         assertEquals(1, r.succeeded());
@@ -258,7 +258,7 @@ class DiagnosisAbilityTest {
     void allCodesFailedIsFailed() {
         var g = new FakePort();
         g.fail = true;
-        var r = reg(g).invokeResult("deep_diagnosis", Map.of("codes", "600519,000858"));
+        var r = reg(g).invoke("deep_diagnosis", Map.of("codes", "600519,000858"));
 
         assertEquals(com.jujin.agent.runtime.core.ToolStatus.FAILED, r.status());
         assertEquals(0, r.succeeded());

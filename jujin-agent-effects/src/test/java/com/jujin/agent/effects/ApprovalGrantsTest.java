@@ -1,6 +1,7 @@
 package com.jujin.agent.effects;
 
 import com.jujin.agent.runtime.tool.Tool;
+import com.jujin.agent.runtime.tool.ToolResult;
 import com.jujin.agent.effects.ApprovalPolicy;
 import com.jujin.agent.runtime.core.Sensitivity;
 import com.jujin.agent.runtime.core.ToolSpec;
@@ -30,7 +31,11 @@ class ApprovalGrantsTest {
             @Override public Map<String, Object> parametersSchema() {
                 return Map.of("type", "object", "properties", Map.of());
             }
-            @Override public String invoke(Map<String, Object> args) { return "ok"; }
+            @Override public ToolResult invoke(Map<String, Object> args) throws Exception {
+                return ToolResult.ok(invokeText(args));
+            }
+
+            private String invokeText(Map<String, Object> args) { return "ok"; }
         };
     }
 

@@ -13,6 +13,7 @@ import com.jujin.agent.runtime.core.AgentEvent;
 import com.jujin.agent.runtime.loop.AgentLoop;
 import com.jujin.agent.runtime.event.EventProtocol;
 import com.jujin.agent.runtime.tool.Tool;
+import com.jujin.agent.runtime.tool.ToolResult;
 import com.jujin.agent.runtime.tool.ToolRegistry;
 import com.jujin.agent.runtime.core.AgentTurn;
 import com.jujin.agent.runtime.core.ToolSpec;
@@ -38,7 +39,11 @@ class EventProtocolTest {
             @Override public String name() { return "t"; }
             @Override public String description() { return "t"; }
             @Override public Map<String, Object> parametersSchema() { return Map.of("type", "object"); }
-            @Override public String invoke(Map<String, Object> args) { return "r"; }
+            @Override public ToolResult invoke(Map<String, Object> args) throws Exception {
+                return ToolResult.ok(invokeText(args));
+            }
+
+            private String invokeText(Map<String, Object> args) { return "r"; }
         });
         var model = new AgentModel() {
             private int n = 0;

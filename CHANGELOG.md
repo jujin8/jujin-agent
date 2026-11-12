@@ -2,6 +2,22 @@
 
 > 最后更新: 2026-11-12 | jujin-agent v0.1.12
 
+## 工具接口收敛：只剩 Tool.invoke（2026-11-13）
+
+`Tool.invokeResult` 与旧的文本 `invoke` 合并为一个入口：
+
+```java
+ToolResult invoke(Map<String, Object> args) throws Exception;
+```
+
+- `ToolRegistry.invoke(name, args)` 直接返回 `ToolResult`；不再保留 `String` 兼容重载；
+- 所有工具实现统一返回 `ToolResult`：纯文本工具包成 `OK`，批量/部分成功工具显式返回
+  `PARTIAL`/`FAILED`；
+- `AgentLoop` 只走 `invoke`，`ToolStarted`/`ToolFinished`、`ToolRun`、`ActionGrounding`
+  拿到的仍是同一条结构化结果；
+- 测试 1777，真实 PostgreSQL 集成测试全绿，`mvn -o -DskipFrontend=true verify` 通过。
+
+---
 ## 账户/云改造 3B：Handler 显式取请求账户（2026-11-12）
 
 Handler 不再用 `AccountStore.current()/currentId()` 隐式取账户。新增 `RequestAccounts`，

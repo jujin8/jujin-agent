@@ -18,6 +18,7 @@ import com.jujin.agent.runtime.core.SteerNote;
 import com.jujin.agent.runtime.core.AgentMessage;
 import com.jujin.agent.runtime.core.AgentTurn;
 import com.jujin.agent.runtime.tool.Tool;
+import com.jujin.agent.runtime.tool.ToolResult;
 import com.jujin.agent.runtime.event.EventProtocol;
 import com.jujin.agent.runtime.core.StopReason;
 import com.jujin.agent.runtime.event.SessionEventNormalizer;
@@ -50,7 +51,11 @@ class AgentLoopSteerTest {
             @Override public Map<String, Object> parametersSchema() {
                 return Map.of("type", "object", "properties", Map.of());
             }
-            @Override public String invoke(Map<String, Object> args) { return "ok"; }
+            @Override public ToolResult invoke(Map<String, Object> args) throws Exception {
+                return ToolResult.ok(invokeText(args));
+            }
+
+            private String invokeText(Map<String, Object> args) { return "ok"; }
         };
     }
 

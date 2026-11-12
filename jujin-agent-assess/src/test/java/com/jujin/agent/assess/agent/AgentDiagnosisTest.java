@@ -233,7 +233,7 @@ class AgentDiagnosisTest {
         var evLedger = new com.jujin.agent.storage.evidence.EvidenceLedger();
         var reg = agent.registryFor(ctx(), "600519", Market.CN, ledger, evLedger, null);
 
-        String out = reg.invoke("get_market_data", Map.of("topic", "KLINE_DAILY"));
+        String out = reg.invoke("get_market_data", Map.of("topic", "KLINE_DAILY")).text();
 
         assertTrue(out.contains("本地结构化数据"), out);
         assertTrue(out.contains("[E1]"), "证据要编号：" + out);

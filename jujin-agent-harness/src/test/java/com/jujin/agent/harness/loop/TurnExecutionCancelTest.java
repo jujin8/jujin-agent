@@ -8,6 +8,7 @@ import com.jujin.agent.runtime.tool.AbilityContext;
 import com.jujin.agent.runtime.core.AgentMessage;
 import com.jujin.agent.runtime.core.AgentModel;
 import com.jujin.agent.runtime.tool.Tool;
+import com.jujin.agent.runtime.tool.ToolResult;
 import com.jujin.agent.runtime.core.ToolSpec;
 import org.junit.jupiter.api.Test;
 
@@ -44,7 +45,11 @@ class TurnExecutionCancelTest {
                     @Override public Map<String, Object> parametersSchema() {
                         return Map.of("type", "object", "properties", Map.of());
                     }
-                    @Override public String invoke(Map<String, Object> args) {
+                    @Override public ToolResult invoke(Map<String, Object> args) throws Exception {
+                        return ToolResult.ok(invokeText(args));
+                    }
+
+                    private String invokeText(Map<String, Object> args) {
                         onTool.run();
                         return "工具结果";
                     }

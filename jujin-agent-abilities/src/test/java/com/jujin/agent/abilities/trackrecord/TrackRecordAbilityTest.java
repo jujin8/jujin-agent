@@ -67,7 +67,7 @@ class TrackRecordAbilityTest {
     void noDataSaysNotSettledYetNotZero(@TempDir Path homeDir) throws Exception {
         var db = sqlite(homeDir.resolve("attr.db"));
         try {
-            String out = tool(new AttributionStore(new com.jujin.agent.storage.db.AccountDatabases(homeDir))).invoke(Map.of());
+            String out = tool(new AttributionStore(new com.jujin.agent.storage.db.AccountDatabases(homeDir))).invoke(Map.of()).text();
             assertTrue(out.contains("还没有可复盘的数据"), out);
             assertTrue(out.contains("结算"), "要解释成因（未到期），而不是给个 0%: " + out);
             assertFalse(out.contains("命中 0.0%"), "没有数据时不得出现 0%: " + out);
@@ -84,7 +84,7 @@ class TrackRecordAbilityTest {
             var store = new AttributionStore(new com.jujin.agent.storage.db.AccountDatabases(homeDir));
             seed(store, "600519", "BUY", 82, 120, 0.029, -0.143, -0.090);
 
-            String out = tool(store).invoke(Map.of());
+            String out = tool(store).invoke(Map.of()).text();
             int warn = out.indexOf("样本量不足");
             int numbers = out.indexOf("方向命中");
             assertTrue(warn >= 0, "必须提示样本不足: " + out);
@@ -104,7 +104,7 @@ class TrackRecordAbilityTest {
             // 涨了（方向对），但跑输基准（超额错）
             seed(store, "600519", "BUY", 82, 120, 0.10, -0.15, -0.02);
 
-            String out = tool(store).invoke(Map.of());
+            String out = tool(store).invoke(Map.of()).text();
             assertTrue(out.contains("方向命中 100.0%"), out);
             assertTrue(out.contains("超额命中 0.0%"), out);
             assertTrue(out.contains("两者分开看"), "必须解释为什么要分开: " + out);
@@ -121,7 +121,7 @@ class TrackRecordAbilityTest {
             var store = new AttributionStore(new com.jujin.agent.storage.db.AccountDatabases(homeDir));
             seed(store, "600519", "HOLD", 70, 120, 0.30, 0.20, -0.01);
 
-            String out = tool(store).invoke(Map.of());
+            String out = tool(store).invoke(Map.of()).text();
             assertTrue(out.contains("非 HOLD"), out);
             // 口径说明里也会出现"方向命中"四个字 —— 这里只断言**没有数字行**
             assertFalse(out.contains("｜方向命中"), "全是 HOLD 时不该报方向命中率: " + out);
@@ -140,7 +140,7 @@ class TrackRecordAbilityTest {
             for (int i = 0; i < LedgerStats.MIN_SAMPLES; i++) {
                 seed(store, "60051" + i, "BUY", 85, 120, -0.05, -0.01, -0.06);
             }
-            String out = tool(store).invoke(Map.of());
+            String out = tool(store).invoke(Map.of()).text();
             assertTrue(out.contains("置信度校准"), out);
             assertTrue(out.contains("85"), "应显示宣称置信度: " + out);
             assertTrue(out.contains("不可信"), "要给出该调低其权重的结论: " + out);
@@ -156,7 +156,7 @@ class TrackRecordAbilityTest {
             var store = new AttributionStore(new com.jujin.agent.storage.db.AccountDatabases(homeDir));
             seed(store, "600519", "BUY", 82, 120, 0.05, 0.01, -0.01);
 
-            String out = tool(store).invoke(Map.of("strategy", "momentum"));
+            String out = tool(store).invoke(Map.of("strategy", "momentum")).text();
             assertTrue(out.contains("没有策略 momentum"), out);
         } finally {
             db.close();

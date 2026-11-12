@@ -38,7 +38,7 @@ class ReportAbilityTest {
         var r = reg(homeDir, store);
 
         var out = r.invoke("write_report", Map.of(
-            "title", "茅台分析", "markdown", "# 结论\n\n估值合理，维持持有。"));
+            "title", "茅台分析", "markdown", "# 结论\n\n估值合理，维持持有。")).text();
 
         assertTrue(out.contains("未存档"), out);
         assertTrue(out.contains("reportId"), out);
@@ -53,10 +53,10 @@ class ReportAbilityTest {
         var r = reg(homeDir, store);
 
         var writeOut = r.invoke("write_report", Map.of(
-            "title", "茅台分析", "markdown", "# 结论\n\n- 估值合理\n- 维持持有"));
+            "title", "茅台分析", "markdown", "# 结论\n\n- 估值合理\n- 维持持有")).text();
         String id = extractId(writeOut);
 
-        var saveOut = r.invoke("save_report", Map.of("reportId", id));
+        var saveOut = r.invoke("save_report", Map.of("reportId", id)).text();
 
         assertTrue(saveOut.contains("已存档"), saveOut);
         assertTrue(saveOut.contains(".md"), saveOut);
@@ -85,8 +85,8 @@ class ReportAbilityTest {
         var r = reg(homeDir, store);
 
         String id = extractId(r.invoke("write_report", Map.of(
-            "title", "硅料分析", "markdown", "硅料价格有望见底，关注龙头。")));
-        var out = r.invoke("save_report", Map.of("reportId", id, "index", true));
+            "title", "硅料分析", "markdown", "硅料价格有望见底，关注龙头。")).text());
+        var out = r.invoke("save_report", Map.of("reportId", id, "index", true)).text();
 
         assertTrue(out.contains("已进检索：是"), out);
 
@@ -99,7 +99,7 @@ class ReportAbilityTest {
     @Test
     void saveReport_unknownId_isExplicit(@TempDir Path homeDir) {
         var r = reg(homeDir, store(homeDir));
-        var result = r.invokeResult("save_report", Map.of("reportId", "report:fake"));
+        var result = r.invoke("save_report", Map.of("reportId", "report:fake"));
         assertTrue(result.text().contains("不存在"), result.text());
         assertTrue(result.text().contains("重新生成"), "要给可行动建议: " + result.text());
         assertEquals(ToolStatus.FAILED, result.status());
@@ -113,9 +113,9 @@ class ReportAbilityTest {
 
         String id = extractId(r.invoke("write_report", Map.of(
             "title", "带引用", "markdown", "正文",
-            "sources", List.of("WEB:https://real.example/x"))));
+            "sources", List.of("WEB:https://real.example/x"))).text());
 
-        var out = r.invoke("save_report", Map.of("reportId", id));
+        var out = r.invoke("save_report", Map.of("reportId", id)).text();
         assertTrue(out.contains("已存档"), "不得因引用失效而拒绝存档: " + out);
         assertTrue(out.contains("找不到对应来源"), out);
         assertTrue(out.contains("WEB:https://real.example/x"), "要指出是哪一条: " + out);

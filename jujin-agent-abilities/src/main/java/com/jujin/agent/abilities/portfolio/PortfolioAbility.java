@@ -66,7 +66,6 @@ public final class PortfolioAbility implements com.jujin.agent.runtime.tool.Abil
     @Override public String description() { return "组合风险画像与持仓体检"; }
     @Override public String whenToUse() { return "用户问「我的整体风险/是不是押在一个方向」时"; }
 
-
     @Override public java.util.List<Tool> toolsFor(com.jujin.agent.runtime.tool.AbilityContext ctx) {
         var a = accountOf(ctx);
         var m = marketOf(ctx);
@@ -105,7 +104,11 @@ public void registerInto(ToolRegistry reg, AccountContext account, Market market
                     "topN", Map.of("type", "integer",
                         "description", "只报前 N 大持仓的明细（可选，默认 10）")));
             }
-            @Override public String invoke(Map<String, Object> args) {
+            @Override public ToolResult invoke(Map<String, Object> args) throws Exception {
+                return ToolResult.ok(invokeText(args));
+            }
+
+            private String invokeText(Map<String, Object> args) {
                 int topN = args.get("topN") instanceof Number n ? n.intValue() : 10;
 
                 var state = portfolio.state(account.accountId());
@@ -200,11 +203,8 @@ public void registerInto(ToolRegistry reg, AccountContext account, Market market
                     "style", Map.of("type", "string",
                         "description", "投资风格覆盖（可选，如 value/momentum）")));
             }
-            @Override public String invoke(Map<String, Object> args) {
-                return invokeResult(args).text();
-            }
 
-            @Override public ToolResult invokeResult(Map<String, Object> args) {
+            @Override public ToolResult invoke(Map<String, Object> args) {
                 int topN = args.get("topN") instanceof Number n ? n.intValue() : 3;
                 topN = Math.max(1, Math.min(topN, MAX_REVIEW));
                 String style = args.get("style") == null ? null : String.valueOf(args.get("style")).trim();

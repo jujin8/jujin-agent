@@ -57,10 +57,10 @@ class ProfileAbilityTest {
     void setupStatuses(@TempDir Path homeDir) throws Exception {
         var t = setup(homeDir);
         assertEquals(ToolStatus.FAILED,
-            t.invokeResult(Map.of("riskTolerance", "乱写")).status());
-        assertEquals(ToolStatus.FAILED, t.invokeResult(Map.of()).status());
+            t.invoke(Map.of("riskTolerance", "乱写")).status());
+        assertEquals(ToolStatus.FAILED, t.invoke(Map.of()).status());
         assertEquals(ToolStatus.OK,
-            t.invokeResult(Map.of("riskTolerance", "CONSERVATIVE")).status());
+            t.invoke(Map.of("riskTolerance", "CONSERVATIVE")).status());
     }
 
     /** 一句话答完三项 —— 固定问卷脚本接不住，字段式接口可以。 */
@@ -71,7 +71,7 @@ class ProfileAbilityTest {
             "horizon", "LONG_TERM",
             "style", "VALUE",
             "totalCapital", 20,
-            "maxSinglePosition", 5));
+            "maxSinglePosition", 5)).text();
 
         assertTrue(out.contains("画像已更新"), out);
         var p = load(homeDir);
@@ -110,7 +110,7 @@ class ProfileAbilityTest {
     /** 无法识别 → 报错 + 可选项，**不静默丢弃**。 */
     @Test
     void unknownValueIsExplicitlyRejected(@TempDir Path homeDir) throws Exception {
-        String out = setup(homeDir).invoke(Map.of("riskTolerance", "激进型"));
+        String out = setup(homeDir).invoke(Map.of("riskTolerance", "激进型")).text();
         assertTrue(out.contains("无法识别"), out);
         assertTrue(out.contains("CONSERVATIVE"), "要给出可选项: " + out);
         assertNull(load(homeDir), "不得写入任何东西");
@@ -119,14 +119,14 @@ class ProfileAbilityTest {
     /** 一个字段都没给 → 明确说明，不写空画像。 */
     @Test
     void emptyCallIsRejected(@TempDir Path homeDir) throws Exception {
-        String out = setup(homeDir).invoke(Map.of());
+        String out = setup(homeDir).invoke(Map.of()).text();
         assertTrue(out.contains("没有可写入的字段"), out);
         assertNull(load(homeDir));
     }
 
     @Test
     void nonPositiveCapitalIsRejected(@TempDir Path homeDir) throws Exception {
-        String out = setup(homeDir).invoke(Map.of("totalCapital", -5));
+        String out = setup(homeDir).invoke(Map.of("totalCapital", -5)).text();
         assertTrue(out.contains("必须为正数"), out);
         assertNull(load(homeDir));
     }
@@ -134,7 +134,7 @@ class ProfileAbilityTest {
     /** 未设置时 get_profile 要明说，而不是空对象。 */
     @Test
     void getProfileSaysNotSet(@TempDir Path homeDir) throws Exception {
-        String out = get(homeDir).invoke(Map.of());
+        String out = get(homeDir).invoke(Map.of()).text();
         assertTrue(out.contains("未设置投资画像"), out);
         assertTrue(out.contains("setup_profile"), "要指路: " + out);
     }
@@ -143,7 +143,7 @@ class ProfileAbilityTest {
     @Test
     void getProfileEchoesAfterSetup(@TempDir Path homeDir) throws Exception {
         setup(homeDir).invoke(Map.of("riskTolerance", "CONSERVATIVE", "totalCapital", 20));
-        String out = get(homeDir).invoke(Map.of());
+        String out = get(homeDir).invoke(Map.of()).text();
         assertTrue(out.contains("保守型"), out);
         assertTrue(out.contains("20 万元"), out);
     }

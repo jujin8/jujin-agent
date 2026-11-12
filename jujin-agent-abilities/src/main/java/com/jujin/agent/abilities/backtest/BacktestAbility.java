@@ -12,6 +12,7 @@ import com.jujin.agent.runtime.tool.Ability;
 import com.jujin.agent.runtime.tool.AbilityContext;
 import com.jujin.agent.runtime.core.Sensitivity;
 import com.jujin.agent.runtime.tool.Tool;
+import com.jujin.agent.runtime.tool.ToolResult;
 import com.jujin.freeway.ioc.annotation.Inject;
 
 import java.util.ArrayList;
@@ -96,7 +97,11 @@ public final class BacktestAbility implements Ability {
             @Override public Map<String, Object> parametersSchema() {
                 return Map.of("type", "object", "properties", Map.of());
             }
-            @Override public String invoke(Map<String, Object> args) {
+            @Override public ToolResult invoke(Map<String, Object> args) throws Exception {
+                return ToolResult.ok(invokeText(args));
+            }
+
+            private String invokeText(Map<String, Object> args) {
                 if (strategies.isEmpty()) {
                     // 空要明说 —— 否则模型会以为"这个系统没有策略"而放弃回测
                     return "未发现任何策略插件（这是部署问题：StrategyPlugin 未被容器注册）";
@@ -166,7 +171,11 @@ public final class BacktestAbility implements Ability {
                     "required", List.of("strategy", "from", "to"));
             }
             @Override public Sensitivity sensitivity() { return Sensitivity.READ; }
-            @Override public String invoke(Map<String, Object> args) {
+            @Override public ToolResult invoke(Map<String, Object> args) throws Exception {
+                return ToolResult.ok(invokeText(args));
+            }
+
+            private String invokeText(Map<String, Object> args) {
                 // **参数校验在前**：策略名/日期/资金是可立即纠正的错误；
                 // "引擎未就绪"是部署问题，先说后者会把前者盖住。
                 String strategyId = String.valueOf(args.get("strategy")).strip();
@@ -255,7 +264,11 @@ public final class BacktestAbility implements Ability {
                     "required", List.of("runId"));
             }
             @Override public Sensitivity sensitivity() { return Sensitivity.READ; }
-            @Override public String invoke(Map<String, Object> args) {
+            @Override public ToolResult invoke(Map<String, Object> args) throws Exception {
+                return ToolResult.ok(invokeText(args));
+            }
+
+            private String invokeText(Map<String, Object> args) {
                 String runId = String.valueOf(args.get("runId")).strip();
                 var run = jobs == null ? null : jobs.status(runId);
                 if (run == null) {
@@ -331,7 +344,11 @@ public final class BacktestAbility implements Ability {
             @Override public Map<String, Object> parametersSchema() {
                 return Map.of("type", "object", "properties", Map.of());
             }
-            @Override public String invoke(Map<String, Object> args) {
+            @Override public ToolResult invoke(Map<String, Object> args) throws Exception {
+                return ToolResult.ok(invokeText(args));
+            }
+
+            private String invokeText(Map<String, Object> args) {
                 var sb = new StringBuilder("回测能力边界：\n");
                 sb.append("- 可用策略：").append(strategies.size()).append(" 个\n");
                 if (!strategies.isEmpty()) {

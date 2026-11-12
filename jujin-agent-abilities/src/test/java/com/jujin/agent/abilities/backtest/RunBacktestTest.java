@@ -40,46 +40,46 @@ class RunBacktestTest {
 
     @Test
     void unknownStrategyFailsFastWithList() throws Exception {
-        String out = tool().invoke(Map.of("strategy", "nope", "from", "2024-01-01", "to", "2024-06-01"));
+        String out = tool().invoke(Map.of("strategy", "nope", "from", "2024-01-01", "to", "2024-06-01")).text();
         assertTrue(out.contains("未知策略"), out);
         assertTrue(out.contains("momentum"), "要列出可用策略: " + out);
     }
 
     @Test
     void badDateFormatIsExplicit() throws Exception {
-        String out = tool().invoke(Map.of("strategy", "momentum", "from", "2024/01/01", "to", "2024-06-01"));
+        String out = tool().invoke(Map.of("strategy", "momentum", "from", "2024/01/01", "to", "2024-06-01")).text();
         assertTrue(out.contains("YYYY-MM-DD"), out);
     }
 
     @Test
     void reversedRangeIsRejected() throws Exception {
-        String out = tool().invoke(Map.of("strategy", "momentum", "from", "2024-06-01", "to", "2024-01-01"));
+        String out = tool().invoke(Map.of("strategy", "momentum", "from", "2024-06-01", "to", "2024-01-01")).text();
         assertTrue(out.contains("截止日必须晚于起始日"), out);
     }
 
     @Test
     void overLongRangeIsRejected() throws Exception {
-        String out = tool().invoke(Map.of("strategy", "momentum", "from", "2000-01-01", "to", "2024-01-01"));
+        String out = tool().invoke(Map.of("strategy", "momentum", "from", "2000-01-01", "to", "2024-01-01")).text();
         assertTrue(out.contains("区间过长"), out);
     }
 
     @Test
     void nonPositiveCapitalIsRejected() throws Exception {
         String out = tool().invoke(Map.of("strategy", "momentum",
-            "from", "2024-01-01", "to", "2024-06-01", "capital", -5));
+            "from", "2024-01-01", "to", "2024-06-01", "capital", -5)).text();
         assertTrue(out.contains("初始资金必须为正数"), out);
     }
 
     @Test
     void missingEngineSaysDeploymentIssue() throws Exception {
-        String out = tool().invoke(Map.of("strategy", "momentum", "from", "2024-01-01", "to", "2024-06-01"));
+        String out = tool().invoke(Map.of("strategy", "momentum", "from", "2024-01-01", "to", "2024-06-01")).text();
         assertTrue(out.contains("回测引擎未就绪"), out);
     }
 
     /** 策略别名规范化（trend → momentum）。 */
     @Test
     void strategyAliasIsCanonicalised() throws Exception {
-        String out = tool().invoke(Map.of("strategy", "trend", "from", "2024-01-01", "to", "2024-06-01"));
+        String out = tool().invoke(Map.of("strategy", "trend", "from", "2024-01-01", "to", "2024-06-01")).text();
         assertTrue(out.contains("回测引擎未就绪"), "别名应被识别: " + out);
     }
 
@@ -123,7 +123,7 @@ class RunBacktestTest {
         var a = new BacktestAbility(List.of(momentum()));
         var get = a.toolsFor(AbilityContext.local("CN")).stream()
             .filter(t -> t.name().equals("get_backtest_result")).findFirst().orElseThrow();
-        String out = get.invoke(Map.of("runId", "bt-999"));
+        String out = get.invoke(Map.of("runId", "bt-999")).text();
         assertTrue(out.contains("找不到回测"), out);
     }
 }

@@ -35,6 +35,13 @@
 
 ## 1. 已完成
 
+### 工具接口收敛：Tool.invoke 返回 ToolResult（2026-11-13）
+
+`Tool.invokeResult` 与旧文本入口合并为 `ToolResult invoke(Map<String,Object>)`：
+纯文本工具在实现里包成 `OK`，结构化工具直接返回 `PARTIAL`/`FAILED`；
+`ToolRegistry` 只保留一个返回 `ToolResult` 的 `invoke`，`AgentLoop` 与守卫无需再区分入口。
+测试 1777，真实 PostgreSQL 集成测试 8/8，本地 CI 等价 verify 通过。
+
 ### full 深挖首次完整跑通（2026-11-11）
 
 架构改完八轮后，**旗舰路径（full：3 轮多空辩论 + 2 轮风险辩论，27 次调用）第一次被完整观察**。

@@ -40,7 +40,7 @@ class DiagnosisToolSurfaceTest {
         var tool = tool(ability, "deep_diagnosis");
 
         long t0 = System.currentTimeMillis();
-        String out = tool.invoke(Map.of("codes", "600519", "depth", "full"));
+        String out = tool.invoke(Map.of("codes", "600519", "depth", "full")).text();
         long elapsed = System.currentTimeMillis() - t0;
 
         assertTrue(out.contains("已提交深挖"), out);
@@ -61,7 +61,7 @@ class DiagnosisToolSurfaceTest {
         var service = new DiagnosisRunService(brokenPort(), store, new com.jujin.agent.runtime.run.RunCancellations());
         var ability = new DiagnosisAbility(brokenPort(), null, service, store);
 
-        String out = tool(ability, "deep_diagnosis").invoke(Map.of("codes", "600519"));
+        String out = tool(ability, "deep_diagnosis").invoke(Map.of("codes", "600519")).text();
 
         assertTrue(out.contains("决策：BUY"), out);
         assertFalse(out.contains("runId="), "light 不该提交 run: " + out);
@@ -106,9 +106,9 @@ class DiagnosisToolSurfaceTest {
         var ability = new DiagnosisAbility(brokenPort(), null, null, store);
         var tool = tool(ability, "run_status");
 
-        assertTrue(tool.invoke(Map.of("runId", "r-does-not-exist")).contains("没有这个 run"));
-        assertTrue(tool.invoke(Map.of("runId", "../etc/passwd")).contains("格式不对"));
-        assertTrue(tool.invoke(Map.of()).contains("缺少 runId"));
+        assertTrue(tool.invoke(Map.of("runId", "r-does-not-exist")).text().contains("没有这个 run"));
+        assertTrue(tool.invoke(Map.of("runId", "../etc/passwd")).text().contains("格式不对"));
+        assertTrue(tool.invoke(Map.of()).text().contains("缺少 runId"));
     }
 
     // ── run_cancel ──────────────────────────────────────────
@@ -135,7 +135,7 @@ class DiagnosisToolSurfaceTest {
         var runId = service.submit("local", "600519", Market.CN, null).id().value();
         assertTrue(started.await(2, TimeUnit.SECONDS), "执行应已开始");
 
-        String out = tool(ability, "run_cancel").invoke(Map.of("runId", runId));
+        String out = tool(ability, "run_cancel").invoke(Map.of("runId", runId)).text();
 
         assertTrue(out.contains("结果不再采用"), out);
         assertFalse(out.contains("已停止执行"), "不能说执行停了——它还在跑: " + out);
@@ -153,7 +153,7 @@ class DiagnosisToolSurfaceTest {
         store.markRunning(id);
         store.finish(id, RunStatus.SUCCEEDED, "结论：BUY", null);
 
-        String out = tool(ability, "run_cancel").invoke(Map.of("runId", id.value()));
+        String out = tool(ability, "run_cancel").invoke(Map.of("runId", id.value())).text();
 
         assertTrue(out.contains("没有取消"), out);
         assertTrue(out.contains("已完成"), "要说明它现在的状态: " + out);
@@ -166,12 +166,12 @@ class DiagnosisToolSurfaceTest {
             new DiagnosisRunService(brokenPort(), store, new com.jujin.agent.runtime.run.RunCancellations()), store);
         var cancel = tool(ability, "run_cancel");
 
-        assertEquals(ToolStatus.FAILED, cancel.invokeResult(Map.of("runId", "r-nope")).status());
-        assertEquals(ToolStatus.FAILED, cancel.invokeResult(Map.of("runId", "../x")).status());
-        assertEquals(ToolStatus.FAILED, cancel.invokeResult(Map.of()).status());
-        assertTrue(cancel.invoke(Map.of("runId", "r-nope")).contains("没有这个 run"));
-        assertTrue(cancel.invoke(Map.of("runId", "../x")).contains("格式不对"));
-        assertTrue(cancel.invoke(Map.of()).contains("缺少 runId"));
+        assertEquals(ToolStatus.FAILED, cancel.invoke(Map.of("runId", "r-nope")).status());
+        assertEquals(ToolStatus.FAILED, cancel.invoke(Map.of("runId", "../x")).status());
+        assertEquals(ToolStatus.FAILED, cancel.invoke(Map.of()).status());
+        assertTrue(cancel.invoke(Map.of("runId", "r-nope")).text().contains("没有这个 run"));
+        assertTrue(cancel.invoke(Map.of("runId", "../x")).text().contains("格式不对"));
+        assertTrue(cancel.invoke(Map.of()).text().contains("缺少 runId"));
     }
 
     // ── 辅助 ────────────────────────────────────────────────

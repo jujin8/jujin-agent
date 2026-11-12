@@ -75,7 +75,11 @@ public final class DataOpsAbility implements Ability {
                 return Map.of("type", "object", "properties", Map.of());
             }
             @Override public Sensitivity sensitivity() { return Sensitivity.READ; }
-            @Override public String invoke(Map<String, Object> args) {
+            @Override public ToolResult invoke(Map<String, Object> args) throws Exception {
+                return ToolResult.ok(invokeText(args));
+            }
+
+            private String invokeText(Map<String, Object> args) {
                 return coverage.report();
             }
         };
@@ -108,11 +112,8 @@ public final class DataOpsAbility implements Ability {
                     "required", List.of("kind"));
             }
             @Override public Sensitivity sensitivity() { return Sensitivity.WRITE; }
-            @Override public String invoke(Map<String, Object> args) {
-                return invokeResult(args).text();
-            }
 
-            @Override public ToolResult invokeResult(Map<String, Object> args) {
+            @Override public ToolResult invoke(Map<String, Object> args) {
                 String kind = args.get("kind") == null ? "" : String.valueOf(args.get("kind")).strip();
                 List<String> codes = toStringList(args.get("codes"));
                 int maxAge = args.get("max_age_days") instanceof Number n ? n.intValue() : 0;
@@ -139,11 +140,8 @@ public final class DataOpsAbility implements Ability {
                     "to", Map.of("type", "string", "description", "截止日 yyyy-MM-dd（可选，默认今天）")));
             }
             @Override public Sensitivity sensitivity() { return Sensitivity.WRITE; }
-            @Override public String invoke(Map<String, Object> args) {
-                return invokeResult(args).text();
-            }
 
-            @Override public ToolResult invokeResult(Map<String, Object> args) {
+            @Override public ToolResult invoke(Map<String, Object> args) {
                 String from = args.get("from") == null ? null : String.valueOf(args.get("from"));
                 String to = args.get("to") == null ? null : String.valueOf(args.get("to"));
                 return refresher.recomputeFactorsResult(from, to);
@@ -171,7 +169,11 @@ public final class DataOpsAbility implements Ability {
                         "description", "任务 id（collect / weekly-collect / batch / reflect / cleanup）；不传=全部")));
             }
             @Override public Sensitivity sensitivity() { return Sensitivity.READ; }
-            @Override public String invoke(Map<String, Object> args) {
+            @Override public ToolResult invoke(Map<String, Object> args) throws Exception {
+                return ToolResult.ok(invokeText(args));
+            }
+
+            private String invokeText(Map<String, Object> args) {
                 Object t = args.get("task");
                 return status.report(t == null ? null : String.valueOf(t));
             }

@@ -64,11 +64,8 @@ public final class AutomationAbility implements Ability {
                     "required", List.of("name", "prompt", "cron"));
             }
             @Override public Sensitivity sensitivity() { return Sensitivity.WRITE; }
-            @Override public String invoke(Map<String, Object> args) {
-                return invokeResult(args).text();
-            }
 
-            @Override public ToolResult invokeResult(Map<String, Object> args) {
+            @Override public ToolResult invoke(Map<String, Object> args) {
                 String name = str(args.get("name"));
                 String prompt = str(args.get("prompt"));
                 String cron = str(args.get("cron"));
@@ -95,7 +92,11 @@ public final class AutomationAbility implements Ability {
                 return Map.of("type", "object", "properties", Map.of());
             }
             @Override public Sensitivity sensitivity() { return Sensitivity.READ; }
-            @Override public String invoke(Map<String, Object> args) {
+            @Override public ToolResult invoke(Map<String, Object> args) throws Exception {
+                return ToolResult.ok(invokeText(args));
+            }
+
+            private String invokeText(Map<String, Object> args) {
                 var list = schedules.list(accountId);
                 return list.isEmpty() ? "还没有任何定时任务。" : String.join("\n", list);
             }
@@ -115,11 +116,8 @@ public final class AutomationAbility implements Ability {
                     "required", List.of("id"));
             }
             @Override public Sensitivity sensitivity() { return Sensitivity.WRITE; }
-            @Override public String invoke(Map<String, Object> args) {
-                return invokeResult(args).text();
-            }
 
-            @Override public ToolResult invokeResult(Map<String, Object> args) {
+            @Override public ToolResult invoke(Map<String, Object> args) {
                 String id = str(args.get("id"));
                 if (id.isBlank()) return ToolResult.failed("要给 id（先用 schedule_list 查）。");
                 if (schedules.cancel(accountId, id)) return ToolResult.ok("已取消 " + id);

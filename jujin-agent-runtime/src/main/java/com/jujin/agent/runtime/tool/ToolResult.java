@@ -6,8 +6,8 @@ import com.jujin.agent.runtime.core.ToolStatus;
  * 工具执行结果 —— **结构化状态 + 给模型看的文本**。
  *
  * <p>文本保持原样回灌（模型只认自然语言）；状态给循环、遥测和守卫用。
- * 默认实现由 {@link Tool#invokeResult} 把旧的 {@code invoke} 包成 {@link ToolStatus#OK}，
- * 所以存量工具不需要改一行。
+ * 工具只有 {@link Tool#invoke} 一个执行入口；纯文本工具在实现里把文本包成
+ * {@link ToolStatus#OK}，有失败/部分成功语义的工具显式返回其他状态。
  *
  * @param status    执行状态
  * @param text      给模型看的文本（非 null）

@@ -73,7 +73,7 @@ class DocumentAbilityTest {
 
     @Test
     void emptyInbox_saysSo(@TempDir Path homeDir) {
-        String out = reg(homeDir, AccountContext.local()).invoke("list_inbox", Map.of());
+        String out = reg(homeDir, AccountContext.local()).invoke("list_inbox", Map.of()).text();
         assertTrue(out.contains("空的"), out);
     }
 
@@ -83,7 +83,7 @@ class DocumentAbilityTest {
         inbox.put(AccountContext.LOCAL_ID, "研报.md", "内容".getBytes(StandardCharsets.UTF_8));
         inbox.put(AccountContext.LOCAL_ID, "年报.pdf", new byte[]{0x25, 0x50});
 
-        String out = reg(homeDir, AccountContext.local()).invoke("list_inbox", Map.of());
+        String out = reg(homeDir, AccountContext.local()).invoke("list_inbox", Map.of()).text();
         assertTrue(out.contains("研报.md"), out);
         assertTrue(out.contains("年报.pdf"), out);
         assertTrue(out.contains("格式暂不支持"), "不支持的要标出来: " + out);
@@ -95,8 +95,8 @@ class DocumentAbilityTest {
             "# 某券商研报\n硅料价格有望见底".getBytes(StandardCharsets.UTF_8));
 
         var tools = reg(homeDir, AccountContext.local());
-        assertEquals(ToolStatus.OK, tools.invokeResult("read_document", Map.of("name", "研报.md")).status());
-        String out = tools.invoke("read_document", Map.of("name", "研报.md"));
+        assertEquals(ToolStatus.OK, tools.invoke("read_document", Map.of("name", "研报.md")).status());
+        String out = tools.invoke("read_document", Map.of("name", "研报.md")).text();
 
         assertTrue(out.contains("硅料价格有望见底"), out);
         assertTrue(out.contains("字符数"), out);
@@ -116,12 +116,12 @@ class DocumentAbilityTest {
             pdfWithText("PDF body text"));
 
         var tools = regWithPdf(homeDir, AccountContext.local());
-        String list = tools.invoke("list_inbox", Map.of());
+        String list = tools.invoke("list_inbox", Map.of()).text();
         assertFalse(list.contains("格式暂不支持"), "PDFBox 到位后 PDF 应算支持: " + list);
 
         assertEquals(ToolStatus.OK,
-            tools.invokeResult("read_document", Map.of("name", "研报.pdf")).status());
-        String out = tools.invoke("read_document", Map.of("name", "研报.pdf"));
+            tools.invoke("read_document", Map.of("name", "研报.pdf")).status());
+        String out = tools.invoke("read_document", Map.of("name", "研报.pdf")).text();
         assertTrue(out.contains("PDF body text"), out);
         assertTrue(out.contains("--- 第 1 页 ---"), out);
         assertTrue(out.contains("字符数"), out);
@@ -134,8 +134,8 @@ class DocumentAbilityTest {
 
         var tools = regWithPdfAndOcr(homeDir, AccountContext.local());
         assertEquals(ToolStatus.OK,
-            tools.invokeResult("read_document", Map.of("name", "扫描件.pdf")).status());
-        String out = tools.invoke("read_document", Map.of("name", "扫描件.pdf"));
+            tools.invoke("read_document", Map.of("name", "扫描件.pdf")).status());
+        String out = tools.invoke("read_document", Map.of("name", "扫描件.pdf")).text();
 
         assertTrue(out.contains("OCR body text"), out);
         assertTrue(out.contains("说明："), out);
@@ -148,8 +148,8 @@ class DocumentAbilityTest {
         new InboxStore(homeDir).put(AccountContext.LOCAL_ID, "研报.pdf", new byte[]{0x25, 0x50, 0x44, 0x46});
 
         var r = reg(homeDir, AccountContext.local());
-        assertEquals(ToolStatus.FAILED, r.invokeResult("read_document", Map.of("name", "研报.pdf")).status());
-        String out = r.invoke("read_document", Map.of("name", "研报.pdf"));
+        assertEquals(ToolStatus.FAILED, r.invoke("read_document", Map.of("name", "研报.pdf")).status());
+        String out = r.invoke("read_document", Map.of("name", "研报.pdf")).text();
 
         assertTrue(out.contains("无法读取"), out);
         assertTrue(out.contains("PDF"), out);
@@ -159,8 +159,8 @@ class DocumentAbilityTest {
     @Test
     void readDocument_missingFile_hintsListInbox(@TempDir Path homeDir) {
         var r = reg(homeDir, AccountContext.local());
-        assertEquals(ToolStatus.FAILED, r.invokeResult("read_document", Map.of("name", "不存在.md")).status());
-        String out = r.invoke("read_document", Map.of("name", "不存在.md"));
+        assertEquals(ToolStatus.FAILED, r.invoke("read_document", Map.of("name", "不存在.md")).status());
+        String out = r.invoke("read_document", Map.of("name", "不存在.md")).text();
         assertTrue(out.contains("没有这个文件"), out);
         assertTrue(out.contains("list_inbox"), "要提示先列举: " + out);
     }
@@ -168,7 +168,7 @@ class DocumentAbilityTest {
     @Test
     void readDocument_rejectsPathTraversal(@TempDir Path homeDir) {
         String out = reg(homeDir, AccountContext.local())
-            .invoke("read_document", Map.of("name", "../../etc/passwd"));
+            .invoke("read_document", Map.of("name", "../../etc/passwd")).text();
         assertTrue(out.contains("不得包含"), out);
     }
 }

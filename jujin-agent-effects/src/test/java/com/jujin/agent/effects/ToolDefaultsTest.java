@@ -6,6 +6,7 @@ import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.*;
 import com.jujin.agent.runtime.tool.Tool;
+import com.jujin.agent.runtime.tool.ToolResult;
 import com.jujin.agent.runtime.core.Sensitivity;
 
 /**
@@ -25,7 +26,7 @@ class ToolDefaultsTest {
         @Override public Map<String, Object> parametersSchema() {
             return Map.of("type", "object", "properties", Map.of());
         }
-        @Override public String invoke(Map<String, Object> args) { return "ok"; }
+        @Override public ToolResult invoke(Map<String, Object> args) { return ToolResult.ok("ok"); }
     }
 
     @Test
@@ -53,7 +54,11 @@ class ToolDefaultsTest {
             @Override public Map<String, Object> parametersSchema() {
                 return Map.of("type", "object", "properties", Map.of());
             }
-            @Override public String invoke(Map<String, Object> args) { return "ok"; }
+            @Override public ToolResult invoke(Map<String, Object> args) throws Exception {
+                return ToolResult.ok(invokeText(args));
+            }
+
+            private String invokeText(Map<String, Object> args) { return "ok"; }
         };
         assertEquals(com.jujin.agent.runtime.tool.ToolGate.Decision.ALLOW,
             ApprovalPolicy.unattended(java.util.Set.of()).decide(read.spec()));

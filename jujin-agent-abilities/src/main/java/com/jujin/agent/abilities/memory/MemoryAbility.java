@@ -132,7 +132,11 @@ public final class MemoryAbility implements Ability {
                     "limit", Map.of("type", "integer",
                         "description", "最多返回几条，默认 8")));
             }
-            @Override public String invoke(Map<String, Object> args) {
+            @Override public ToolResult invoke(Map<String, Object> args) throws Exception {
+                return ToolResult.ok(invokeText(args));
+            }
+
+            private String invokeText(Map<String, Object> args) {
                 String query = args.get("query") == null ? "" : String.valueOf(args.get("query"));
                 int limit = intArg(args.get("limit"), 8);
                 // 实体链接："茅台" → 补 600519；通用后缀（银行/集团/时代）有歧义不补
@@ -198,11 +202,8 @@ public final class MemoryAbility implements Ability {
                             "description", "种类：preference（偏好）/ fact（事实）/ decision（决策）/ note（记录）")),
                     "required", List.of("text"));
             }
-            @Override public String invoke(Map<String, Object> args) {
-                return invokeResult(args).text();
-            }
 
-            @Override public ToolResult invokeResult(Map<String, Object> args) {
+            @Override public ToolResult invoke(Map<String, Object> args) {
                 String text = args.get("text") == null ? "" : String.valueOf(args.get("text"));
                 if (text.isBlank()) {
                     return ToolResult.failed("没有写入：正文不能为空。");
@@ -235,11 +236,8 @@ public final class MemoryAbility implements Ability {
                         "description", "记忆 id，形如 m-1a2b3c4d")),
                     "required", List.of("id"));
             }
-            @Override public String invoke(Map<String, Object> args) {
-                return invokeResult(args).text();
-            }
 
-            @Override public ToolResult invokeResult(Map<String, Object> args) {
+            @Override public ToolResult invoke(Map<String, Object> args) {
                 String id = args.get("id") == null ? "" : String.valueOf(args.get("id")).strip();
                 if (id.isEmpty()) {
                     return ToolResult.failed("没有删除：缺少 id（先用 memory_search 查）。");

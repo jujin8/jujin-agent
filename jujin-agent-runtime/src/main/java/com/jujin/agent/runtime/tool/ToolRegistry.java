@@ -163,16 +163,7 @@ public final class ToolRegistry {
      * @throws MissingToolArgsException 缺少必填参数
      * @throws ToolFailedException 工具自身抛错（保留原文）
      */
-    public String invoke(String name, Map<String, Object> args) {
-        return invokeResult(name, args).text();
-    }
-
-    /**
-     * 结构化执行入口 —— 循环用这个，能拿到 OK / PARTIAL / FAILED 与子操作计数。
-     *
-     * <p>{@link #invoke} 保留给旧的直接调用方，语义等价于 {@code invokeResult(...).text()}。
-     */
-    public ToolResult invokeResult(String name, Map<String, Object> args) {
+    public ToolResult invoke(String name, Map<String, Object> args) {
         Tool t = tools.get(name);
         if (t == null) throw new UnknownToolException(name, names());
 
@@ -184,9 +175,9 @@ public final class ToolRegistry {
             throw new MissingToolArgsException(name, missing);
         }
         try {
-            var result = t.invokeResult(safeArgs);
+            var result = t.invoke(safeArgs);
             if (result == null) {
-                throw new IllegalStateException("invokeResult 返回 null（工具：" + name + "）");
+                throw new IllegalStateException("invoke 返回 null（工具：" + name + "）");
             }
             return result;
         } catch (UnknownToolException | MissingToolArgsException e) {

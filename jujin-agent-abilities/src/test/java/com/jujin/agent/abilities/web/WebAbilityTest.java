@@ -52,15 +52,15 @@ class WebAbilityTest {
         var r = reg(homeDir);
 
         assertEquals(ToolStatus.FAILED,
-            r.invokeResult("web_fetch", Map.of("url", "http://127.0.0.1:8080/api/secret")).status());
-        String local = r.invoke("web_fetch", Map.of("url", "http://127.0.0.1:8080/api/secret"));
+            r.invoke("web_fetch", Map.of("url", "http://127.0.0.1:8080/api/secret")).status());
+        String local = r.invoke("web_fetch", Map.of("url", "http://127.0.0.1:8080/api/secret")).text();
         assertTrue(local.contains("被拒绝"), local);
         assertTrue(local.contains("127.0.0.1"), local);
 
-        String meta = r.invoke("web_fetch", Map.of("url", "http://169.254.169.254/latest/meta-data/"));
+        String meta = r.invoke("web_fetch", Map.of("url", "http://169.254.169.254/latest/meta-data/")).text();
         assertTrue(meta.contains("被拒绝"), meta);
 
-        String file = r.invoke("web_fetch", Map.of("url", "file:///etc/passwd"));
+        String file = r.invoke("web_fetch", Map.of("url", "file:///etc/passwd")).text();
         assertTrue(file.contains("被拒绝"), file);
         assertTrue(file.contains("http"), "要说明只允许 http/https: " + file);
     }
@@ -70,8 +70,8 @@ class WebAbilityTest {
     void webSearch_notConfigured_isExplicit(@TempDir Path homeDir) {
         var r = reg(homeDir);
         assertEquals(ToolStatus.FAILED,
-            r.invokeResult("web_search", Map.of("query", "茅台")).status(), "无 provider 无兜底 → FAILED");
-        String out = r.invoke("web_search", Map.of("query", "茅台"));
+            r.invoke("web_search", Map.of("query", "茅台")).status(), "无 provider 无兜底 → FAILED");
+        String out = r.invoke("web_search", Map.of("query", "茅台")).text();
         assertTrue(out.contains("未配置"), out);
         assertTrue(out.contains("search_news"), "要给替代方案: " + out);
         assertTrue(out.contains("web_fetch"), "要给替代方案: " + out);
@@ -81,8 +81,8 @@ class WebAbilityTest {
     void docSearch_emptyCorpus_saysSo(@TempDir Path homeDir) {
         var r = reg(homeDir);
         assertEquals(ToolStatus.OK,
-            r.invokeResult("doc_search", Map.of("query", "茅台")).status(), "空结果仍是 OK");
-        String out = r.invoke("doc_search", Map.of("query", "茅台"));
+            r.invoke("doc_search", Map.of("query", "茅台")).status(), "空结果仍是 OK");
+        String out = r.invoke("doc_search", Map.of("query", "茅台")).text();
         assertTrue(out.contains("语料为空"), out);
     }
 
@@ -97,7 +97,7 @@ class WebAbilityTest {
             new DocSearchStore(docs),
             new com.jujin.agent.content.search.SiteRegistry(java.util.Map.of()), docs).registerInto(r);
 
-        String out = r.invoke("doc_search", Map.of("query", "减持"));
+        String out = r.invoke("doc_search", Map.of("query", "减持")).text();
         assertTrue(out.contains("[E1]"), "证据要带编号，模型才引得动：" + out);
         assertTrue(out.contains("https://ex.example/news"), out);
         assertTrue(out.contains("2024-06-01"), "命中必须带日期: " + out);
@@ -132,9 +132,9 @@ class WebAbilityTest {
             new DocSearchStore(docs), sites, docs).registerInto(r);
 
         assertEquals(ToolStatus.FAILED,
-            r.invokeResult("web_search", Map.of("query", "北京银行 601169")).status(),
+            r.invoke("web_search", Map.of("query", "北京银行 601169")).status(),
             "兜底抓取被拦 → FAILED");
-        String out = r.invoke("web_search", Map.of("query", "北京银行 601169"));
+        String out = r.invoke("web_search", Map.of("query", "北京银行 601169")).text();
 
         assertTrue(out.contains("未配置搜索 API"), out);
         assertTrue(out.contains("内置 Bing"), out);
@@ -144,7 +144,7 @@ class WebAbilityTest {
     /** 连兜底站点都没有：给出替代工具，而不是一句"未配置"了事。 */
     @Test
     void webSearch_withoutProvider_andNoSite_pointsAtAlternatives(@TempDir Path homeDir) {
-        String out = reg(homeDir).invoke("web_search", Map.of("query", "央行降准"));
+        String out = reg(homeDir).invoke("web_search", Map.of("query", "央行降准")).text();
         assertTrue(out.contains("未配置"), out);
         assertTrue(out.contains("search_news") || out.contains("web_fetch"), out);
     }
@@ -167,8 +167,8 @@ class WebAbilityTest {
             com.jujin.agent.content.fetch.FetchChannel.localOnly(new WebFetcher()),
             null, new com.jujin.agent.content.search.SiteRegistry(Map.of()), null).registerInto(r);
 
-        assertEquals(ToolStatus.OK, r.invokeResult("web_search", Map.of("query", "任何词")).status());
-        String out = r.invoke("web_search", Map.of("query", "任何词"));
+        assertEquals(ToolStatus.OK, r.invoke("web_search", Map.of("query", "任何词")).status());
+        String out = r.invoke("web_search", Map.of("query", "任何词")).text();
 
         assertTrue(out.contains("[E1]"), "搜索结果要编号：" + out);
         assertTrue(out.contains("来源：外部搜索（probe）"), out);
@@ -191,7 +191,7 @@ class WebAbilityTest {
             com.jujin.agent.content.fetch.FetchChannel.localOnly(new WebFetcher()),
             null, new com.jujin.agent.content.search.SiteRegistry(Map.of()), null).registerInto(r);
 
-        var result = r.invokeResult("web_search", Map.of("query", "没有这个词"));
+        var result = r.invoke("web_search", Map.of("query", "没有这个词"));
         assertEquals(ToolStatus.OK, result.status());
         assertTrue(result.text().contains("没有命中"), result.text());
     }
@@ -212,7 +212,7 @@ class WebAbilityTest {
             com.jujin.agent.content.fetch.FetchChannel.localOnly(new WebFetcher()),
             null, new com.jujin.agent.content.search.SiteRegistry(Map.of()), null).registerInto(r);
 
-        var result = r.invokeResult("web_search", Map.of("query", "任何词"));
+        var result = r.invoke("web_search", Map.of("query", "任何词"));
         assertEquals(ToolStatus.FAILED, result.status());
     }
 
@@ -239,8 +239,8 @@ class WebAbilityTest {
             new com.jujin.agent.content.search.SiteRegistry(java.util.Map.of()), docs)
             .registerInto(reg, ledger);
 
-        String first = reg.invoke("web_search", Map.of("query", "一"));
-        String second = reg.invoke("web_search", Map.of("query", "二"));
+        String first = reg.invoke("web_search", Map.of("query", "一")).text();
+        String second = reg.invoke("web_search", Map.of("query", "二")).text();
 
         assertTrue(first.contains("[E1]"), first);
         assertTrue(second.contains("[E2]"), "第二次调用应接着编号：" + second);
@@ -286,7 +286,7 @@ class WebAbilityTest {
         new WebAbility(gw, new com.jujin.agent.content.search.SiteRegistry(java.util.Map.of()), docs)
             .registerInto(reg);
 
-        String out = reg.invoke("web_search", Map.of("query", "中远海能 公告"));
+        String out = reg.invoke("web_search", Map.of("query", "中远海能 公告")).text();
 
         assertTrue(out.contains("财经新闻源"), out);
         assertTrue(out.contains("某公告"), out);

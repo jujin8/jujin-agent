@@ -60,7 +60,6 @@ public final class DocumentAbility implements com.jujin.agent.runtime.tool.Abili
     @Override public String description() { return "列出并读取用户放进投喂箱的文件"; }
     @Override public String whenToUse() { return "用户说「我刚发的那份/我上传的报告」时"; }
 
-
     @Override public java.util.List<Tool> toolsFor(com.jujin.agent.runtime.tool.AbilityContext ctx) {
         var a = accountOf(ctx);
         return java.util.List.of(listInbox(a), readDocument(a));
@@ -94,7 +93,11 @@ public void registerInto(ToolRegistry reg, AccountContext account) {
             @Override public Map<String, Object> parametersSchema() {
                 return Map.of("type", "object", "properties", Map.of());
             }
-            @Override public String invoke(Map<String, Object> args) {
+            @Override public ToolResult invoke(Map<String, Object> args) throws Exception {
+                return ToolResult.ok(invokeText(args));
+            }
+
+            private String invokeText(Map<String, Object> args) {
                 var items = inbox.listFor(account);
                 if (items.isEmpty()) {
                     return "投喂箱是空的（账户：" + account.accountName()
@@ -131,11 +134,8 @@ public void registerInto(ToolRegistry reg, AccountContext account) {
                         "description", "投喂箱里的文件名（如 某券商研报.md），不要传路径")),
                     "required", List.of("name"));
             }
-            @Override public String invoke(Map<String, Object> args) {
-                return invokeResult(args).text();
-            }
 
-            @Override public ToolResult invokeResult(Map<String, Object> args) {
+            @Override public ToolResult invoke(Map<String, Object> args) {
                 String name = String.valueOf(args.get("name")).trim();
                 java.nio.file.Path file;
                 try {

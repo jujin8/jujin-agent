@@ -1,6 +1,7 @@
 package com.jujin.agent.assess.core;
 
 import com.jujin.agent.runtime.tool.Tool;
+import com.jujin.agent.runtime.tool.ToolResult;
 
 import java.util.List;
 import java.util.Map;
@@ -40,7 +41,11 @@ public final class ToolSpecs {
                 return sensitivity;
             }
             @Override public Map<String, Object> parametersSchema() { return schema; }
-            @Override public String invoke(Map<String, Object> args) throws Exception {
+            @Override public ToolResult invoke(Map<String, Object> args) throws Exception {
+                return ToolResult.ok(invokeText(args));
+            }
+
+            private String invokeText(Map<String, Object> args) throws Exception {
                 return body.apply(args);
             }
         };

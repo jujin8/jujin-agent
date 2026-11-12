@@ -37,7 +37,7 @@ class DataOpsAbilityTest {
 
     @Test
     void refreshPartialIsPropagated() throws Exception {
-        var r = tools().get("refresh_data").invokeResult(Map.of("kind", "quote"));
+        var r = tools().get("refresh_data").invoke(Map.of("kind", "quote"));
         assertEquals(ToolStatus.PARTIAL, r.status());
         assertEquals(2, r.succeeded());
         assertEquals(1, r.failed());
@@ -45,7 +45,7 @@ class DataOpsAbilityTest {
 
     @Test
     void recomputePartialIsPropagated() throws Exception {
-        var r = tools().get("recompute_factors").invokeResult(Map.of());
+        var r = tools().get("recompute_factors").invoke(Map.of());
         assertEquals(ToolStatus.PARTIAL, r.status());
         assertEquals(2, r.succeeded());
         assertEquals(1, r.failed());
