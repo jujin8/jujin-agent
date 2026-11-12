@@ -123,6 +123,9 @@ final class CapabilityWiring {
             .to(com.jujin.agent.harness.loop.AsyncTurns.class);
         b.bind(com.jujin.agent.harness.loop.AsyncRunningStore.class)
             .to(com.jujin.agent.harness.loop.InMemoryAsyncRunningStore.class);
+        b.bind(com.jujin.agent.harness.loop.AsyncSlotStore.class)
+            .to(c -> new com.jujin.agent.harness.loop.InMemoryAsyncSlotStore(
+                com.jujin.agent.harness.loop.AsyncTurns.MAX_CONCURRENT));
         b.bind(com.jujin.agent.effects.ApprovalGrants.class)
             .to(c -> new com.jujin.agent.effects.ApprovalGrants(
                 c.get(com.jujin.agent.effects.ApprovalGrantStore.class)));

@@ -4588,3 +4588,15 @@ cloud adapter 原先的 `db.transaction(...)` 会让并发请求互相打断。�
 - 生产入口继续使用 `JJ_CLOUD_POSTGRES_*`；测试可用 `JJ_TEST_POSTGRES_*` 覆盖。
 
 默认 `mvn verify` 1775 测试通过，cloud/DB 用例直接使用 PG。
+
+
+### 账户/云改造 20：全局异步并发槽（2026-11-13）
+
+- 新增 `AsyncSlotStore`：
+  - 本地 `InMemoryAsyncSlotStore`；
+  - cloud `PostgresAsyncSlotStore`（`cloud_async_slot`，2 个槽，TTL 续期）；
+- `AsyncTurns` 提交时先占全局槽，任务结束/拒绝释放；心跳同时续会话运行登记与槽；
+- 本地 profile 仍用进程内槽；cloud 用 `.primary()` Postgres 实现；
+- `db/schema/cloud/V12__async_slots.sql` 初始化 2 个槽位。
+
+测试新增跨实例槽互斥/释放/续期；默认 `mvn verify` 1776 测试、4 skip，真实 PG 用例全部执行。

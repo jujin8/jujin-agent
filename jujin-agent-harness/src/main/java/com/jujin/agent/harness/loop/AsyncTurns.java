@@ -71,17 +71,21 @@ public final class AsyncTurns {
     private final TurnRunner turns;
     private final ThreadPoolExecutor pool;
     private final AsyncRunningStore running;
+    private final AsyncSlotStore slots;
     private final ScheduledExecutorService heartbeat = Executors.newSingleThreadScheduledExecutor(
         Thread.ofPlatform().daemon(true).name("async-running-heartbeat").factory());
 
     public AsyncTurns(TurnRunner turns) {
-        this(turns, new InMemoryAsyncRunningStore());
+        this(turns, new InMemoryAsyncRunningStore(),
+            new InMemoryAsyncSlotStore(MAX_CONCURRENT));
     }
 
     @com.jujin.freeway.ioc.annotation.Inject
-    public AsyncTurns(TurnRunner turns, AsyncRunningStore running) {
+    public AsyncTurns(TurnRunner turns, AsyncRunningStore running, AsyncSlotStore slots) {
         this.turns = turns;
         this.running = running == null ? new InMemoryAsyncRunningStore() : running;
+        this.slots = slots == null
+            ? new InMemoryAsyncSlotStore(MAX_CONCURRENT) : slots;
         this.pool = new ThreadPoolExecutor(MAX_CONCURRENT, MAX_CONCURRENT,
             0L, TimeUnit.MILLISECONDS, new ArrayBlockingQueue<>(QUEUE),
             r -> {
@@ -139,9 +143,19 @@ public final class AsyncTurns {
             return Accepted.rejected(Accepted.Kind.SESSION_BUSY,
                 "该会话已有任务在跑：" + sessionId);
         }
+        String owner = "async-" + java.util.UUID.randomUUID();
+        int slot = slots.tryAcquire(owner, RUNNING_HEARTBEAT_MS * 4);
+        if (slot < 0) {
+            running.remove(key);
+            return Accepted.rejected(Accepted.Kind.POOL_FULL,
+                "当前并发已满（全副本上限 " + MAX_CONCURRENT + "）");
+        }
         var beat = heartbeat.scheduleAtFixedRate(() -> {
             if (!running.touch(key)) {
                 LOG.warn("[async] 会话 {} 运行登记续期失败（可能已过期）", sessionId);
+            }
+            if (!slots.touch(slot, owner, RUNNING_HEARTBEAT_MS * 4)) {
+                LOG.warn("[async] 并发槽 {} 续期失败", slot);
             }
         }, RUNNING_HEARTBEAT_MS, RUNNING_HEARTBEAT_MS, TimeUnit.MILLISECONDS);
         try {
@@ -154,12 +168,14 @@ public final class AsyncTurns {
                     LOG.warn("[async] 会话 {} 提交的任务异常: {}", sessionId, e.getMessage());
                 } finally {
                     beat.cancel(false);
+                    slots.release(slot, owner);
                     running.remove(key);
                 }
             });
             return Accepted.ok();
         } catch (java.util.concurrent.RejectedExecutionException e) {
             beat.cancel(false);
+            slots.release(slot, owner);
             running.remove(key);
             // 说清是"忙"而不是"错了" —— 用户/客户端据此重试
             return Accepted.rejected(Accepted.Kind.POOL_FULL,

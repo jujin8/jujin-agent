@@ -12,6 +12,8 @@ import com.jujin.agent.scheduler.ScheduleStorePort;
 import com.jujin.agent.effects.ApprovalGrantStore;
 import com.jujin.agent.harness.loop.TurnLeaseStore;
 import com.jujin.agent.harness.loop.AsyncRunningStore;
+import com.jujin.agent.harness.loop.AsyncSlotStore;
+import com.jujin.agent.harness.loop.AsyncTurns;
 import com.jujin.agent.harness.loop.TurnQueue;
 import com.jujin.agent.harness.loop.SteerMailbox;
 import com.jujin.agent.assess.store.DiagnosisStorePort;
@@ -24,6 +26,7 @@ import com.jujin.agent.cloud.store.PostgresPortfolioRepository;
 import com.jujin.agent.cloud.store.PostgresAccountDatabases;
 import com.jujin.agent.cloud.store.PostgresApprovalGrantStore;
 import com.jujin.agent.cloud.store.PostgresAsyncRunningStore;
+import com.jujin.agent.cloud.store.PostgresAsyncSlotStore;
 import com.jujin.agent.cloud.store.PostgresAccountDirectory;
 import com.jujin.agent.cloud.store.PostgresSessionStore;
 import com.jujin.agent.cloud.store.PostgresSteerMailboxBackend;
@@ -77,6 +80,9 @@ public final class CloudModule implements ModuleEx {
             .to(PostgresWatchlistStore.class).primary();
         binder.bind(AsyncRunningStore.class).id("postgres")
             .to(PostgresAsyncRunningStore.class).primary();
+        binder.bind(AsyncSlotStore.class).id("postgres")
+            .to(c -> new PostgresAsyncSlotStore(c.get(CloudDatabase.class),
+                AsyncTurns.MAX_CONCURRENT)).primary();
         binder.bind(TurnQueue.class).id("postgres")
             .to(c -> new TurnQueue(new PostgresTurnQueueBackend(c.get(CloudDatabase.class))))
             .primary();

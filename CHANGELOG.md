@@ -7388,6 +7388,11 @@ aigu +108.4%（超额+65.4pp）| momentum +34.5% | garp +18.5% | value +13.5%—
 | `DIAGNOSIS_DEBATE_ROUNDS` | `3` | 牛熊辩论轮次 |
 | `DIAGNOSIS_RISK_ROUNDS` | `2` | 风险辩论轮次 |
 | `MEMORY_MAX_ENTRIES` | `50` | 记忆日志最大条数 |
+## 账户/云改造 20：全局异步并发槽（2026-11-13）
+
+新增 `AsyncSlotStore`（本地内存 / Postgres），`AsyncTurns` 先占全局 2 个并发槽再提交任务，
+心跳续期、结束释放，避免多副本各自跑满 2 个任务。默认 `mvn verify` 1776 测试。
+
 ## 账户/云改造 19：PostgreSQL 连接配置收口（2026-11-12）
 
 新增 `CloudPostgresConfig` 统一连接键；cloud 测试默认配置移到

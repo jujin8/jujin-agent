@@ -8,6 +8,7 @@ import com.jujin.agent.cloud.store.PostgresApprovalGrantStore;
 import com.jujin.agent.cloud.store.PostgresDiagnosisStore;
 import com.jujin.agent.cloud.store.PostgresTurnLeaseStore;
 import com.jujin.agent.cloud.store.PostgresAsyncRunningStore;
+import com.jujin.agent.cloud.store.PostgresAsyncSlotStore;
 import com.jujin.agent.cloud.store.PostgresTurnQueueBackend;
 import com.jujin.agent.cloud.store.PostgresSteerMailboxBackend;
 import com.jujin.agent.cloud.store.PostgresMemoryRepository;
@@ -254,6 +255,19 @@ class CloudStorageAdaptersTest {
         }
         assertEquals(-1, queue.offer(new TurnQueue.Item(acct, "async", "overflow", false)),
             "第 9 条必须被上限拒绝");
+    }
+
+    @Test
+    void asyncSlotsAreGlobalAcrossReplicas() {
+        var a = new PostgresAsyncSlotStore(database, 2);
+        var b = new PostgresAsyncSlotStore(database, 2);
+        int s1 = a.tryAcquire("owner-a", 60_000L);
+        int s2 = b.tryAcquire("owner-b", 60_000L);
+        assertTrue(s1 >= 0 && s2 >= 0);
+        assertEquals(-1, a.tryAcquire("owner-c", 60_000L), "全局槽满后必须拒绝");
+        assertTrue(b.touch(s2, "owner-b", 60_000L));
+        a.release(s1, "owner-a");
+        assertTrue(b.tryAcquire("owner-c", 60_000L) >= 0);
     }
 
     @Test
