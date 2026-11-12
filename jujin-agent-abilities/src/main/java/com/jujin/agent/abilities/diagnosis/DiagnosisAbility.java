@@ -6,6 +6,7 @@ import com.jujin.agent.storage.AccountContext;
 import com.jujin.agent.storage.Market;
 import com.jujin.agent.runtime.core.CostTier;
 import com.jujin.agent.runtime.tool.Tool;
+import com.jujin.agent.runtime.tool.ToolResult;
 import com.jujin.agent.runtime.tool.ToolRegistry;
 import com.jujin.freeway.ioc.annotation.Inject;
 import org.slf4j.Logger;
@@ -244,25 +245,30 @@ public void registerInto(ToolRegistry reg, AccountContext account, Market market
                     "required", List.of("runId"));
             }
             @Override public String invoke(Map<String, Object> args) {
+                return invokeResult(args).text();
+            }
+
+            @Override public ToolResult invokeResult(Map<String, Object> args) {
                 String raw = args.get("runId") == null ? "" : String.valueOf(args.get("runId")).trim();
-                if (raw.isEmpty()) return "缺少 runId。";
+                if (raw.isEmpty()) return ToolResult.failed("缺少 runId。");
                 com.jujin.agent.runtime.run.RunId id;
                 try {
                     id = com.jujin.agent.runtime.run.RunId.of(raw);
                 } catch (IllegalArgumentException e) {
-                    return "runId 格式不对：" + e.getMessage();
+                    return ToolResult.failed("runId 格式不对：" + e.getMessage());
                 }
                 var before = runStore.get(id);
-                if (before.isEmpty()) return "没有这个 run（" + raw + "）。";
+                if (before.isEmpty()) return ToolResult.failed("没有这个 run（" + raw + "）。");
 
                 boolean cancelled = runs.cancel(id, "已取消：agent 按要求停止");
                 if (!cancelled) {
                     // 没取消成功必须说清**为什么** —— 已结束的任务不是错误，是既成事实
                     var now = runStore.get(id).orElse(before.get());
-                    return "没有取消：" + describe(now) + "\n（已结束的任务无法取消）";
+                    return ToolResult.failed("没有取消：" + describe(now)
+                        + "\n（已结束的任务无法取消）");
                 }
-                return "已取消 run " + id.value() + "：**结果不再采用**。"
-                    + "正在跑的任务会在下一个节点边界停下，结论作废。";
+                return ToolResult.ok("已取消 run " + id.value() + "：**结果不再采用**。"
+                    + "正在跑的任务会在下一个节点边界停下，结论作废。");
             }
         };
     }

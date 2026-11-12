@@ -2,6 +2,7 @@ package com.jujin.agent.abilities.memory;
 
 import com.jujin.agent.assess.llm.LlmClient;
 import com.jujin.agent.runtime.core.Sensitivity;
+import com.jujin.agent.runtime.core.ToolStatus;
 import com.jujin.agent.runtime.tool.AbilityContext;
 import com.jujin.agent.runtime.tool.Tool;
 import com.jujin.agent.storage.memory.AgentMemoryStore;
@@ -48,6 +49,20 @@ class MemoryAbilityTest {
         String found = t.get("memory_search").invoke(Map.of("query", "高股息"));
         assertTrue(found.contains("高股息"), found);
         assertTrue(found.contains("偏好"), found);
+    }
+
+    /** 写/删的状态：空白正文与未找到是 FAILED，成功与重复写入是 OK。 */
+    @Test
+    void writeAndForgetStatuses(@TempDir Path home) throws Exception {
+        var t = tools(home);
+        assertEquals(ToolStatus.FAILED, t.get("memory_write")
+            .invokeResult(Map.of("text", "  ")).status());
+        assertEquals(ToolStatus.OK, t.get("memory_write")
+            .invokeResult(Map.of("text", "用户不做短线")).status());
+        assertEquals(ToolStatus.OK, t.get("memory_write")
+            .invokeResult(Map.of("text", "用户不做短线")).status(), "重复写入是幂等成功");
+        assertEquals(ToolStatus.FAILED, t.get("memory_forget")
+            .invokeResult(Map.of("id", "m-nope")).status());
     }
 
     /** 重复写入返回"没写入"，而不是报错 —— 用户重复交代不是故障。 */

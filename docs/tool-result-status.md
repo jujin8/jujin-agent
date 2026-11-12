@@ -1,0 +1,76 @@
+# 工具结果状态矩阵（ToolStatus）
+
+> 契约：`Tool.invokeResult(args) -> ToolResult(status, text, succeeded, failed, detail)`。
+> 文本仍是给模型看的自然语言；状态只给循环、遥测和守卫用。
+> 存量工具默认 `OK`（Phase 1 兼容桥），**不是终态**。
+
+## 状态语义
+
+| 状态 | 含义 | 典型场景 |
+|---|---|---|
+| `OK` | 操作完成，或目标状态已经成立（幂等） | 保存成功；`memory_write` 发现已存在；查询成功但结果为空 |
+| `PARTIAL` | 执行了，但只有部分子操作成功 | `refresh_data` 2 成功 / 1 失败；`holding_review` 某只诊断失败 |
+| `FAILED` | 动作没完成 | 缺参数、id 不存在、字段非法、写盘失败、数据源不可用 |
+| `NEEDS_APPROVAL` | 被审批闸拦下，等确认；**没有执行** | 循环设置，工具不返回 |
+| `DENIED` | 被策略拒绝；**没有执行** | 循环设置，工具不返回 |
+
+三条容易错的边界：
+
+- **空结果不是失败**：搜索不到、列表为空、没有持仓 → `OK` + 文本说明；
+- **幂等不是失败**：重复写入、已在自选、目标状态已成立 → `OK` + detail；
+- **审批不是失败**：`NEEDS_APPROVAL/DENIED` 没有执行，不能计入 `FAILED`。
+
+## 矩阵
+
+图例：✅ = 已在 Phase 2a 迁移；⏳ = 待迁；· = 默认 OK 足够（只读）。
+
+### 记忆 / 自选 / 画像 / 定时 / 报告 / 长任务
+
+| 工具 | 类型 | 状态 | 规则 |
+|---|---|---|---|
+| `memory_write` | 写 | ✅ | 空白正文 `FAILED`；新写入/已存在 `OK`（已存在是幂等） |
+| `memory_forget` | 写 | ✅ | 缺 id / 未找到 `FAILED`；删除成功 `OK` |
+| `add_to_watchlist` | 写（多 code） | ✅/⏳ | 空 codes `FAILED`；非空成功 `OK`；**逐 code 部分成功留 Phase 2b** |
+| `remove_from_watchlist` | 写（多 code） | ✅/⏳ | 同上 |
+| `setup_profile` | 写 | ✅ | 字段非法 / 无可写字段 `FAILED`；更新成功 `OK`（部分字段更新是正常语义，不是 PARTIAL） |
+| `schedule_create` | 写 | ✅ | 缺参 / cron 解析失败 / 创建失败 `FAILED`；成功 `OK` |
+| `schedule_cancel` | 写 | ✅ | 缺 id / 不存在 `FAILED`；取消成功 `OK` |
+| `save_report` | 写 | ✅ | `IOException` `FAILED`；存档成功 `OK` |
+| `write_report` | 生成（不落盘） | · | 默认 `OK`；异常由循环置 `FAILED` |
+| `run_cancel` | 写 | ✅ | 缺参 / 格式错 / run 不存在 / 取消失败 `FAILED`；成功 `OK` |
+
+### 批量 / 多子操作（Phase 2b）
+
+| 工具 | 规则 |
+|---|---|
+| `refresh_data` | 按 code 循环：全成功 `OK`，部分 `PARTIAL(succeeded,failed)`，全失败 `FAILED` |
+| `holding_review` | 逐票诊断：部分失败 `PARTIAL`，并在 `detail` 写哪几只没参与比对 |
+| `recompute_factors` | 有因子被跳过 → `PARTIAL`，`failed` 记跳过数；全跑完 `OK` |
+| `add/remove_to_watchlist` | 多 code 逐项校验后，部分成功 `PARTIAL` |
+| `deep_diagnosis` | 分析师“暂不可用”是否算 `PARTIAL` 待定（先定义“分析覆盖度”） |
+
+### 只读 / 搜索（Phase 2c，优先低）
+
+| 工具 | 规则 |
+|---|---|
+| `get_quote` / `get_profile` / `list_watchlist` / `schedule_list` / `memory_search` / `search_stock` / `data_coverage` / `data_update_status` / `list_inbox` / `list_strategies` / `get_backtest_capacity` / `get_backtest_result` / `get_diagnosis_timing` / `get_track_record` / `run_status` / `portfolio_risk` / `get_daily_briefing` | 查询成功即 `OK`（空结果也 `OK`）；源不可用/超时/鉴权失败 `FAILED` |
+| `search_news` / `doc_search` / `read_document` | 0 结果 `OK`；抓取/解析/未配置 `FAILED` |
+| `web_search` / `web_fetch` | 0 结果 `OK`；provider 未配置/鉴权/限流/超时 `FAILED`（detail 写原因） |
+| `run_backtest` | 提交与完成是否分开待定；至少不能把“已提交”说成“已完成” |
+
+## 迁移与守卫顺序
+
+1. **Phase 2a（当前）**：上面 9 个副作用单操作工具；
+2. **Phase 2b**：批量/多子操作返回 `PARTIAL` + 真实计数；
+3. **Phase 2c**：只读/搜索的“源不可用”标 `FAILED`，空结果保持 `OK`；
+4. **Phase 3**：`ActionGrounding` 按工具消费 `toolRuns/status`。
+   **未迁完的工具不能直接信 status** —— 默认 `OK` 会把语义失败显示成成功；
+   迁移期间保留文本兜底，按工具逐个切换。
+
+## 新增工具检查清单
+
+- [ ] 有失败分支 → 覆盖 `invokeResult`，返回 `FAILED`（不要默认 `OK`）；
+- [ ] 多子操作 → 返回 `PARTIAL` + `succeeded/failed`；
+- [ ] 空结果 / 幂等 → `OK` + detail，不要标失败；
+- [ ] 不返回 `NEEDS_APPROVAL/DENIED`（由循环设置）；
+- [ ] 文本保持人类可读，状态不替代文本。

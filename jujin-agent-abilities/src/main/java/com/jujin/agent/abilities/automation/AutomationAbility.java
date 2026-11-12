@@ -4,6 +4,7 @@ import com.jujin.agent.runtime.tool.Ability;
 import com.jujin.agent.runtime.tool.AbilityContext;
 import com.jujin.agent.runtime.core.Sensitivity;
 import com.jujin.agent.runtime.tool.Tool;
+import com.jujin.agent.runtime.tool.ToolResult;
 import com.jujin.freeway.ioc.annotation.Inject;
 
 import java.util.List;
@@ -63,13 +64,21 @@ public final class AutomationAbility implements Ability {
             }
             @Override public Sensitivity sensitivity() { return Sensitivity.WRITE; }
             @Override public String invoke(Map<String, Object> args) {
+                return invokeResult(args).text();
+            }
+
+            @Override public ToolResult invokeResult(Map<String, Object> args) {
                 String name = str(args.get("name"));
                 String prompt = str(args.get("prompt"));
                 String cron = str(args.get("cron"));
                 if (name.isBlank() || prompt.isBlank() || cron.isBlank()) {
-                    return "缺参数：name / prompt / cron 都要给。";
+                    return ToolResult.failed("缺参数：name / prompt / cron 都要给。");
                 }
-                return schedules.create(name, prompt, cron);
+                String created = schedules.create(name, prompt, cron);
+                if (created.startsWith("cron 无法解析") || created.startsWith("创建失败")) {
+                    return ToolResult.failed(created);
+                }
+                return ToolResult.ok(created);
             }
         };
     }
@@ -106,9 +115,14 @@ public final class AutomationAbility implements Ability {
             }
             @Override public Sensitivity sensitivity() { return Sensitivity.WRITE; }
             @Override public String invoke(Map<String, Object> args) {
+                return invokeResult(args).text();
+            }
+
+            @Override public ToolResult invokeResult(Map<String, Object> args) {
                 String id = str(args.get("id"));
-                if (id.isBlank()) return "要给 id（先用 schedule_list 查）。";
-                return schedules.cancel(id) ? "已取消 " + id : "没有这个任务：" + id;
+                if (id.isBlank()) return ToolResult.failed("要给 id（先用 schedule_list 查）。");
+                if (schedules.cancel(id)) return ToolResult.ok("已取消 " + id);
+                return ToolResult.failed("没有这个任务：" + id);
             }
         };
     }

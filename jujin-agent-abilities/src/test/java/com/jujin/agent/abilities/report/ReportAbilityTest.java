@@ -3,6 +3,7 @@ package com.jujin.agent.abilities.report;
 import com.jujin.agent.content.docs.DocumentStore;
 import com.jujin.agent.content.docs.ReportStore;
 import com.jujin.agent.runtime.tool.ToolRegistry;
+import com.jujin.agent.runtime.core.ToolStatus;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -97,9 +98,11 @@ class ReportAbilityTest {
 
     @Test
     void saveReport_unknownId_isExplicit(@TempDir Path homeDir) {
-        var out = reg(homeDir, store(homeDir)).invoke("save_report", Map.of("reportId", "report:fake"));
-        assertTrue(out.contains("不存在"), out);
-        assertTrue(out.contains("重新生成"), "要给可行动建议: " + out);
+        var r = reg(homeDir, store(homeDir));
+        var result = r.invokeResult("save_report", Map.of("reportId", "report:fake"));
+        assertTrue(result.text().contains("不存在"), result.text());
+        assertTrue(result.text().contains("重新生成"), "要给可行动建议: " + result.text());
+        assertEquals(ToolStatus.FAILED, result.status());
     }
 
     /** 引用不存在的来源：告警但不阻断（报告仍有价值，但要能纠正）。 */

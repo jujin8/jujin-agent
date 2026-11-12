@@ -5,6 +5,7 @@ import com.jujin.agent.runtime.tool.Ability;
 import com.jujin.agent.runtime.tool.AbilityContext;
 import com.jujin.agent.runtime.core.Sensitivity;
 import com.jujin.agent.runtime.tool.Tool;
+import com.jujin.agent.runtime.tool.ToolResult;
 import com.jujin.agent.runtime.tool.ToolRegistry;
 import com.jujin.freeway.ioc.annotation.Inject;
 
@@ -144,6 +145,10 @@ public final class ReportAbility implements Ability {
                     "required", List.of("reportId"));
             }
             @Override public String invoke(Map<String, Object> args) {
+                return invokeResult(args).text();
+            }
+
+            @Override public ToolResult invokeResult(Map<String, Object> args) {
                 String id = String.valueOf(args.get("reportId")).trim();
                 boolean index = Boolean.TRUE.equals(args.get("index"))
                     || "true".equalsIgnoreCase(String.valueOf(args.get("index")));
@@ -158,9 +163,9 @@ public final class ReportAbility implements Ability {
                         sb.append("\n注意：以下引用在本地找不到对应来源，可能已失效或填错：")
                             .append(String.join(", ", saved.unknownSources()));
                     }
-                    return sb.toString();
+                    return ToolResult.ok(sb.toString());
                 } catch (java.io.IOException e) {
-                    return "存档失败：" + e.getMessage();
+                    return ToolResult.failed("存档失败：" + e.getMessage());
                 }
             }
         };

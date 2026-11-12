@@ -5,6 +5,7 @@ import com.jujin.agent.runtime.tool.Ability;
 import com.jujin.agent.runtime.tool.AbilityContext;
 import com.jujin.agent.runtime.core.Sensitivity;
 import com.jujin.agent.runtime.tool.Tool;
+import com.jujin.agent.runtime.tool.ToolResult;
 import com.jujin.freeway.ioc.annotation.Inject;
 
 import java.util.List;
@@ -122,6 +123,10 @@ public final class ProfileAbility implements Ability {
                     "maxSinglePosition", Map.of("type", "number", "description", "单笔上限（万元）")));
             }
             @Override public String invoke(Map<String, Object> args) {
+                return invokeResult(args).text();
+            }
+
+            @Override public ToolResult invokeResult(Map<String, Object> args) {
                 var risk = com.jujin.agent.abilities.support.profile.ProfileFacts
                     .parseRisk(str(args.get("riskTolerance")));
                 var horizon = com.jujin.agent.abilities.support.profile.ProfileFacts
@@ -133,28 +138,28 @@ public final class ProfileAbility implements Ability {
 
                 // 给了值却解析不出来 → 明确报错并给可选清单，**不静默丢弃**
                 if (str(args.get("riskTolerance")) != null && risk == null) {
-                    return "风险承受无法识别：" + args.get("riskTolerance")
-                        + "。可选：" + com.jujin.agent.abilities.support.profile.ProfileFacts.riskOptions();
+                    return ToolResult.failed("风险承受无法识别：" + args.get("riskTolerance")
+                        + "。可选：" + com.jujin.agent.abilities.support.profile.ProfileFacts.riskOptions());
                 }
                 if (str(args.get("horizon")) != null && horizon == null) {
-                    return "投资期限无法识别：" + args.get("horizon")
-                        + "。可选：" + com.jujin.agent.abilities.support.profile.ProfileFacts.horizonOptions();
+                    return ToolResult.failed("投资期限无法识别：" + args.get("horizon")
+                        + "。可选：" + com.jujin.agent.abilities.support.profile.ProfileFacts.horizonOptions());
                 }
                 if (str(args.get("style")) != null && style == null) {
-                    return "风格无法识别：" + args.get("style")
-                        + "。可选：" + com.jujin.agent.abilities.support.profile.ProfileFacts.styleOptions();
+                    return ToolResult.failed("风格无法识别：" + args.get("style")
+                        + "。可选：" + com.jujin.agent.abilities.support.profile.ProfileFacts.styleOptions());
                 }
                 if (moneyInvalid(args.get("totalCapital")) || moneyInvalid(args.get("maxSinglePosition"))) {
-                    return "资金必须为正数（单位：万元）。";
+                    return ToolResult.failed("资金必须为正数（单位：万元）。");
                 }
                 if (risk == null && horizon == null && style == null && total == null && single == null) {
-                    return "没有可写入的字段 —— 至少给一个（riskTolerance / horizon / style / "
-                        + "totalCapital / maxSinglePosition）。";
+                    return ToolResult.failed("没有可写入的字段 —— 至少给一个（riskTolerance / horizon / style / "
+                        + "totalCapital / maxSinglePosition）。");
                 }
 
                 var merged = facts.apply(ctx.accountId(), new com.jujin.agent.abilities.support.profile.InvestorProfile(
                     ctx.accountId(), risk, horizon, style, total, single, null, null));
-                return "画像已更新：\n" + facts.describe(merged);
+                return ToolResult.ok("画像已更新：\n" + facts.describe(merged));
             }
         };
     }

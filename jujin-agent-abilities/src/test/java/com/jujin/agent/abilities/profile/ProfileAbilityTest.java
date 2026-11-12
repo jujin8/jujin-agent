@@ -5,6 +5,7 @@ import com.jujin.agent.abilities.support.profile.ProfileFacts;
 import com.jujin.agent.abilities.support.profile.UserProfileStore;
 import com.jujin.agent.runtime.tool.AbilityContext;
 import com.jujin.agent.runtime.core.Sensitivity;
+import com.jujin.agent.runtime.core.ToolStatus;
 import com.jujin.agent.runtime.tool.Tool;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -50,6 +51,16 @@ class ProfileAbilityTest {
         // 旧的 action=start|answer 步进接口已退场
         assertNull(t.spec().parametersSchema().get("properties") instanceof Map<?, ?> m
             ? m.get("action") : "not-a-map", "不应再有 action 参数");
+    }
+
+    @Test
+    void setupStatuses(@TempDir Path homeDir) throws Exception {
+        var t = setup(homeDir);
+        assertEquals(ToolStatus.FAILED,
+            t.invokeResult(Map.of("riskTolerance", "乱写")).status());
+        assertEquals(ToolStatus.FAILED, t.invokeResult(Map.of()).status());
+        assertEquals(ToolStatus.OK,
+            t.invokeResult(Map.of("riskTolerance", "CONSERVATIVE")).status());
     }
 
     /** 一句话答完三项 —— 固定问卷脚本接不住，字段式接口可以。 */

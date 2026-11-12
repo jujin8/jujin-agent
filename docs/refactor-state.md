@@ -4031,3 +4031,14 @@ Phase 1 只改契约与循环：`ToolResult(status,text,succeeded,failed)` + `To
 默认包 OK；`AgentLoop` 走 `invokeResult`，`ToolFinished`/`Outcome.toolRuns` 带 status 与计数；
 旧 `toolFailures` 保留（ASK 仍算未完成），新判断用 status。批量工具迁移与 guard 切换留 Phase 2/3。
 测试 1604 → 1612。
+
+
+### 工具结果状态矩阵 + Phase 2a（2026-11-12）
+
+`docs/tool-result-status.md` 落定状态语义（OK/ PARTIAL/ FAILED/ NEEDS_APPROVAL/ DENIED）、
+逐工具矩阵与迁移顺序。Phase 2a 迁 9 个副作用单操作：memory_write（空白 FAILED、重复 OK 幂等）、
+memory_forget（缺 id/未找到 FAILED）、add/remove watchlist（解析为空 FAILED；多 code 部分成功留 2b）、
+setup_profile（字段非法/无可写 FAILED）、schedule_create（缺参/cron 失败/创建失败 FAILED）、
+schedule_cancel（缺 id/不存在 FAILED）、save_report（IOException FAILED）、run_cancel
+（缺参/格式/不存在/取消失败 FAILED）。`write_report` 无失败分支保持默认 OK；批量与只读留 2b/2c。
+测试 1612 → 1619。

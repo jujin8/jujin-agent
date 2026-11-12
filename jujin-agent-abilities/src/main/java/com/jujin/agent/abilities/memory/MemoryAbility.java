@@ -5,6 +5,7 @@ import com.jujin.agent.runtime.core.Sensitivity;
 import com.jujin.agent.runtime.tool.Ability;
 import com.jujin.agent.runtime.tool.AbilityContext;
 import com.jujin.agent.runtime.tool.Tool;
+import com.jujin.agent.runtime.tool.ToolResult;
 import com.jujin.agent.storage.memory.AgentMemoryStore;
 import com.jujin.freeway.ioc.annotation.Inject;
 
@@ -197,15 +198,23 @@ public final class MemoryAbility implements Ability {
                     "required", List.of("text"));
             }
             @Override public String invoke(Map<String, Object> args) {
+                return invokeResult(args).text();
+            }
+
+            @Override public ToolResult invokeResult(Map<String, Object> args) {
                 String text = args.get("text") == null ? "" : String.valueOf(args.get("text"));
+                if (text.isBlank()) {
+                    return ToolResult.failed("没有写入：正文不能为空。");
+                }
                 String kind = args.get("kind") == null ? AgentMemoryStore.KIND_NOTE
                     : String.valueOf(args.get("kind"));
                 var saved = store.remember(actx.accountId(), kind, text, "tool");
                 if (saved == null) {
-                    return "没有写入：正文为空，或这条记忆已经存在（完全相同的内容只存一次）。";
+                    // 内容完全相同 → 目标状态已成立，是幂等成功，不是失败
+                    return ToolResult.ok("没有写入：这条记忆已经存在（完全相同的内容只存一次）。");
                 }
-                return "已记住（id " + saved.id() + "，共 " + store.count(actx.accountId()) + " 条）："
-                    + saved.text();
+                return ToolResult.ok("已记住（id " + saved.id() + "，共 "
+                    + store.count(actx.accountId()) + " 条）：" + saved.text());
             }
         };
     }
@@ -226,11 +235,19 @@ public final class MemoryAbility implements Ability {
                     "required", List.of("id"));
             }
             @Override public String invoke(Map<String, Object> args) {
+                return invokeResult(args).text();
+            }
+
+            @Override public ToolResult invokeResult(Map<String, Object> args) {
                 String id = args.get("id") == null ? "" : String.valueOf(args.get("id")).strip();
-                if (store.forget(actx.accountId(), id)) {
-                    return "已删除记忆 " + id + "，还剩 " + store.count(actx.accountId()) + " 条。";
+                if (id.isEmpty()) {
+                    return ToolResult.failed("没有删除：缺少 id（先用 memory_search 查）。");
                 }
-                return "没有找到 id 为 " + id + " 的记忆。先用 memory_search 确认 id。";
+                if (store.forget(actx.accountId(), id)) {
+                    return ToolResult.ok("已删除记忆 " + id + "，还剩 "
+                        + store.count(actx.accountId()) + " 条。");
+                }
+                return ToolResult.failed("没有找到 id 为 " + id + " 的记忆。先用 memory_search 确认 id。");
             }
         };
     }

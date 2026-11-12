@@ -4,6 +4,7 @@ import com.jujin.agent.storage.AccountContext;
 import com.jujin.agent.storage.Market;
 import com.jujin.agent.runtime.tool.ToolRegistry;
 import com.jujin.agent.runtime.core.ToolSpec;
+import com.jujin.agent.runtime.core.ToolStatus;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -61,6 +62,18 @@ class MarketAbilityTest {
         }
         assertTrue(find(reg, "list_watchlist").requiredParams().isEmpty(), "列自选不需要参数");
         assertTrue(find(reg, "add_to_watchlist").requiredParams().contains("codes"));
+    }
+
+    @Test
+    void watchlistWriteStatuses(@TempDir Path homeDir) {
+        var reg = tools(homeDir).registryFor(AccountContext.local(), Market.CN);
+        // 必填参数缺失由注册表拦（MissingToolArgs）；这里测的是"给了但解析后为空"
+        assertEquals(ToolStatus.FAILED, reg.invokeResult("add_to_watchlist",
+            java.util.Map.of("codes", ",,")).status());
+        assertEquals(ToolStatus.OK, reg.invokeResult("add_to_watchlist",
+            java.util.Map.of("codes", "600519")).status());
+        assertEquals(ToolStatus.FAILED, reg.invokeResult("remove_from_watchlist",
+            java.util.Map.of("codes", ",,")).status());
     }
 
     // ── 能离线测的行为：自选增删（只碰本地文件 + 账户分区）────

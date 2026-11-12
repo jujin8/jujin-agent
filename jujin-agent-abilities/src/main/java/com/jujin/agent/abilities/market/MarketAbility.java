@@ -8,6 +8,7 @@ import com.jujin.agent.market.client.TencentQuoteClient;
 import com.jujin.agent.account.WatchlistStore;
 import com.jujin.agent.runtime.tool.ToolRegistry;
 import com.jujin.agent.runtime.tool.Tool;
+import com.jujin.agent.runtime.tool.ToolResult;
 import com.jujin.freeway.ioc.annotation.Inject;
 
 import java.util.LinkedHashSet;
@@ -207,13 +208,18 @@ public ToolRegistry registryFor(AccountContext account, com.jujin.agent.storage.
                     "description", "一个或多个股票代码，逗号分隔")), List.of("codes"));
             }
             @Override public String invoke(Map<String, Object> args) {
+                return invokeResult(args).text();
+            }
+
+            @Override public ToolResult invokeResult(Map<String, Object> args) {
                 var add = parseCodes(args.get("codes"));
-                if (add.isEmpty()) return "没有可加入的代码";
+                if (add.isEmpty()) return ToolResult.failed("没有可加入的代码");
                 var after = watchlist.update(market, cur -> {
                     cur.addAll(add);
                     return cur;
                 });
-                return "已加入 " + String.join("、", add) + "；当前共 " + after.size() + " 只";
+                return ToolResult.ok("已加入 " + String.join("、", add) + "；当前共 "
+                    + after.size() + " 只");
             }
         };
     }
@@ -231,13 +237,19 @@ public ToolRegistry registryFor(AccountContext account, com.jujin.agent.storage.
                     "description", "一个或多个股票代码，逗号分隔")), List.of("codes"));
             }
             @Override public String invoke(Map<String, Object> args) {
+                return invokeResult(args).text();
+            }
+
+            @Override public ToolResult invokeResult(Map<String, Object> args) {
                 var del = parseCodes(args.get("codes"));
-                if (del.isEmpty()) return "没有可移除的代码";
+                if (del.isEmpty()) return ToolResult.failed("没有可移除的代码");
                 var after = watchlist.update(market, cur -> {
                     cur.removeAll(del);
                     return cur;
                 });
-                return "已移除 " + String.join("、", del) + "；当前共 " + after.size() + " 只";
+                // 多 code 的"部分成功"要等 2b 的逐 code 校验；现在非空即按整体成功
+                return ToolResult.ok("已移除 " + String.join("、", del) + "；当前共 "
+                    + after.size() + " 只");
             }
         };
     }

@@ -5,6 +5,7 @@ import com.jujin.agent.assess.engine.DiagnosisPort;
 import com.jujin.agent.runtime.run.RunHandle;
 import com.jujin.agent.runtime.run.RunId;
 import com.jujin.agent.runtime.run.RunStatus;
+import com.jujin.agent.runtime.core.ToolStatus;
 import com.jujin.agent.storage.Market;
 import com.jujin.agent.storage.AccountContext;
 import org.junit.jupiter.api.Test;
@@ -165,6 +166,9 @@ class DiagnosisToolSurfaceTest {
             new DiagnosisRunService(brokenPort(), store, new com.jujin.agent.runtime.run.RunCancellations()), store);
         var cancel = tool(ability, "run_cancel");
 
+        assertEquals(ToolStatus.FAILED, cancel.invokeResult(Map.of("runId", "r-nope")).status());
+        assertEquals(ToolStatus.FAILED, cancel.invokeResult(Map.of("runId", "../x")).status());
+        assertEquals(ToolStatus.FAILED, cancel.invokeResult(Map.of()).status());
         assertTrue(cancel.invoke(Map.of("runId", "r-nope")).contains("没有这个 run"));
         assertTrue(cancel.invoke(Map.of("runId", "../x")).contains("格式不对"));
         assertTrue(cancel.invoke(Map.of()).contains("缺少 runId"));
