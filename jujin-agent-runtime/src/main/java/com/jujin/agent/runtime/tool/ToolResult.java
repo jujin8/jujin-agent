@@ -39,6 +39,18 @@ public record ToolResult(ToolStatus status, String text, int succeeded, int fail
         return new ToolResult(ToolStatus.FAILED, text, 0, 1, null);
     }
 
+    /**
+     * 按子操作计数推导状态：全成 `OK`、全败 `FAILED`、混合 `PARTIAL`。
+     *
+     * <p>批量工具（刷新 N 只 / 体检 N 只 / 重算 N 个因子）用这个，
+     * 不要自己再写一遍 if/else —— "0 成功 0 失败"按 OK 处理（无事可做）。
+     */
+    public static ToolResult counts(String text, int succeeded, int failed) {
+        if (failed <= 0) return new ToolResult(ToolStatus.OK, text, Math.max(0, succeeded), 0, null);
+        if (succeeded <= 0) return new ToolResult(ToolStatus.FAILED, text, 0, failed, null);
+        return new ToolResult(ToolStatus.PARTIAL, text, succeeded, failed, null);
+    }
+
     /** 被审批闸拦下，等用户确认；没有执行。 */
     public static ToolResult needsApproval(String text) {
         return new ToolResult(ToolStatus.NEEDS_APPROVAL, text, 0, 0, null);

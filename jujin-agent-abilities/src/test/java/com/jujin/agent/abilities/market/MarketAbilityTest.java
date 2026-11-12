@@ -76,6 +76,26 @@ class MarketAbilityTest {
             java.util.Map.of("codes", ",,")).status());
     }
 
+    /** 多 code：一个有效、一个无效 → PARTIAL，并把无效代码说清楚。 */
+    @Test
+    void watchlistMultiCodePartial(@TempDir Path homeDir) {
+        var reg = tools(homeDir).registryFor(AccountContext.local(), Market.CN);
+
+        var add = reg.invokeResult("add_to_watchlist",
+            java.util.Map.of("codes", "999999,abc"));
+        assertEquals(ToolStatus.PARTIAL, add.status());
+        assertEquals(1, add.succeeded());
+        assertEquals(1, add.failed());
+        assertTrue(add.text().contains("abc"), add.text());
+
+        var remove = reg.invokeResult("remove_from_watchlist",
+            java.util.Map.of("codes", "999999,abc"));
+        assertEquals(ToolStatus.PARTIAL, remove.status());
+        assertEquals(1, remove.succeeded());
+        assertEquals(1, remove.failed());
+        assertTrue(remove.text().contains("无效代码"), remove.text());
+    }
+
     // ── 能离线测的行为：自选增删（只碰本地文件 + 账户分区）────
 
     @Test

@@ -11,6 +11,7 @@ import com.jujin.agent.storage.port.KlineReadPort;
 import com.jujin.agent.quant.risk.PortfolioRiskService;
 import com.jujin.agent.runtime.tool.Tool;
 import com.jujin.agent.runtime.tool.ToolRegistry;
+import com.jujin.agent.runtime.tool.ToolResult;
 import com.jujin.freeway.ioc.annotation.Inject;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -201,13 +202,17 @@ public void registerInto(ToolRegistry reg, AccountContext account, Market market
                         "description", "投资风格覆盖（可选，如 value/momentum）")));
             }
             @Override public String invoke(Map<String, Object> args) {
+                return invokeResult(args).text();
+            }
+
+            @Override public ToolResult invokeResult(Map<String, Object> args) {
                 int topN = args.get("topN") instanceof Number n ? n.intValue() : 3;
                 topN = Math.max(1, Math.min(topN, MAX_REVIEW));
                 String style = args.get("style") == null ? null : String.valueOf(args.get("style")).trim();
 
                 var state = portfolio.state();
                 if (state.holdings().isEmpty()) {
-                    return "当前账户（" + account.accountName() + "）没有持仓，无需体检。";
+                    return ToolResult.ok("当前账户（" + account.accountName() + "）没有持仓，无需体检。");
                 }
 
                 // 先按现价算权重（与 portfolio_risk 同一口径）
@@ -275,7 +280,8 @@ public void registerInto(ToolRegistry reg, AccountContext account, Market market
                 if (!estimated.isEmpty()) {
                     sb.append("\n注：以下按成本价估算市值 —— ").append(String.join("、", estimated)).append('\n');
                 }
-                return sb.toString().trim();
+                int failed = toReview.size() - inputs.size();
+                return ToolResult.counts(sb.toString().trim(), inputs.size(), failed);
             }
         };
     }

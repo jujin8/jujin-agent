@@ -41,13 +41,13 @@
 
 ### 批量 / 多子操作（Phase 2b）
 
-| 工具 | 规则 |
-|---|---|
-| `refresh_data` | 按 code 循环：全成功 `OK`，部分 `PARTIAL(succeeded,failed)`，全失败 `FAILED` |
-| `holding_review` | 逐票诊断：部分失败 `PARTIAL`，并在 `detail` 写哪几只没参与比对 |
-| `recompute_factors` | 有因子被跳过 → `PARTIAL`，`failed` 记跳过数；全跑完 `OK` |
-| `add/remove_to_watchlist` | 多 code 逐项校验后，部分成功 `PARTIAL` |
-| `deep_diagnosis` | 分析师“暂不可用”是否算 `PARTIAL` 待定（先定义“分析覆盖度”） |
+| 工具 | 状态 | 规则 |
+|---|---|---|
+| `refresh_data` | ✅ | 按 code 循环：全成功 `OK`，部分 `PARTIAL(succeeded,failed)`，全失败 `FAILED`；非 quote / 未接入类别 `FAILED` |
+| `holding_review` | ✅ | 逐票诊断：inputs 数 / 失败数 → `OK/PARTIAL/FAILED`；无持仓 `OK` |
+| `recompute_factors` | ✅ | ready / skipped 因子数 → `OK/PARTIAL/FAILED`；已有任务在跑 `FAILED` |
+| `add/remove_to_watchlist` | ✅ | CN 6 位代码逐项校验；无效代码计入 failed；部分成功 `PARTIAL`；移除“未在自选”是 no-op OK |
+| `deep_diagnosis` | ⏳ | 分析师“暂不可用”是否算 `PARTIAL` 待定（先定义“分析覆盖度”） |
 
 ### 只读 / 搜索（Phase 2c，优先低）
 

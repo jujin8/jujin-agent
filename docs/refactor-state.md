@@ -4042,3 +4042,13 @@ setup_profile（字段非法/无可写 FAILED）、schedule_create（缺参/cron
 schedule_cancel（缺 id/不存在 FAILED）、save_report（IOException FAILED）、run_cancel
 （缺参/格式/不存在/取消失败 FAILED）。`write_report` 无失败分支保持默认 OK；批量与只读留 2b/2c。
 测试 1612 → 1619。
+
+
+### Phase 2b：批量工具 PARTIAL + 真实计数（2026-11-12）
+
+`refresh_data` 按 code 统计成功/失败；`holding_review` 统计参与比对的票数/诊断失败数；
+`recompute_factors` 统计 ready/skipped 因子；多 code 自选按 CN 6 位代码逐项校验，
+无效代码计 failed，混合 `PARTIAL`，移除“未在自选”是 no-op。新增
+`ToolResult.counts(text, succeeded, failed)` 统一推导 OK/PARTIAL/FAILED。
+`DataRefreshService` 去掉 final 供测试替换，不触发真采集。`deep_diagnosis` 的
+“分析覆盖度”仍待定义。测试 1619 → 1623。

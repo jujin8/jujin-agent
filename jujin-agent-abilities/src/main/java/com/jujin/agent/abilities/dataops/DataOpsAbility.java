@@ -6,6 +6,7 @@ import com.jujin.agent.runtime.tool.Ability;
 import com.jujin.agent.runtime.tool.AbilityContext;
 import com.jujin.agent.runtime.core.Sensitivity;
 import com.jujin.agent.runtime.tool.Tool;
+import com.jujin.agent.runtime.tool.ToolResult;
 import com.jujin.freeway.ioc.annotation.Inject;
 
 import java.util.List;
@@ -108,10 +109,14 @@ public final class DataOpsAbility implements Ability {
             }
             @Override public Sensitivity sensitivity() { return Sensitivity.WRITE; }
             @Override public String invoke(Map<String, Object> args) {
+                return invokeResult(args).text();
+            }
+
+            @Override public ToolResult invokeResult(Map<String, Object> args) {
                 String kind = args.get("kind") == null ? "" : String.valueOf(args.get("kind")).strip();
                 List<String> codes = toStringList(args.get("codes"));
                 int maxAge = args.get("max_age_days") instanceof Number n ? n.intValue() : 0;
-                return refresher.refresh(kind, codes, maxAge);
+                return refresher.refreshResult(kind, codes, maxAge);
             }
         };
     }
@@ -135,9 +140,13 @@ public final class DataOpsAbility implements Ability {
             }
             @Override public Sensitivity sensitivity() { return Sensitivity.WRITE; }
             @Override public String invoke(Map<String, Object> args) {
+                return invokeResult(args).text();
+            }
+
+            @Override public ToolResult invokeResult(Map<String, Object> args) {
                 String from = args.get("from") == null ? null : String.valueOf(args.get("from"));
                 String to = args.get("to") == null ? null : String.valueOf(args.get("to"));
-                return refresher.recomputeFactors(from, to);
+                return refresher.recomputeFactorsResult(from, to);
             }
         };
     }

@@ -1,6 +1,7 @@
 package com.jujin.agent.abilities.market;
 
 import com.jujin.agent.storage.AccountContext;
+import com.jujin.agent.storage.Market;
 import com.jujin.agent.market.client.NewsClient;
 import com.jujin.agent.storage.StockIdentity;
 import com.jujin.agent.market.index.StockInfoIndex;
@@ -212,14 +213,37 @@ public ToolRegistry registryFor(AccountContext account, com.jujin.agent.storage.
             }
 
             @Override public ToolResult invokeResult(Map<String, Object> args) {
-                var add = parseCodes(args.get("codes"));
-                if (add.isEmpty()) return ToolResult.failed("没有可加入的代码");
+                var parsed = parseCodes(args.get("codes"));
+                var valid = new LinkedHashSet<String>();
+                var invalid = new LinkedHashSet<String>();
+                for (String c : parsed) {
+                    if (validCode(c, market)) valid.add(c); else invalid.add(c);
+                }
+                if (valid.isEmpty()) {
+                    return ToolResult.failed("没有可加入的代码"
+                        + (invalid.isEmpty() ? "" : "（无效代码：" + String.join("、", invalid) + "）"));
+                }
+                var before = new LinkedHashSet<>(watchlist.load(market));
+                var added = new LinkedHashSet<>(valid);
+                added.removeAll(before);
+                var present = new LinkedHashSet<>(valid);
+                present.retainAll(before);
                 var after = watchlist.update(market, cur -> {
-                    cur.addAll(add);
+                    cur.addAll(valid);
                     return cur;
                 });
-                return ToolResult.ok("已加入 " + String.join("、", add) + "；当前共 "
-                    + after.size() + " 只");
+                var sb = new StringBuilder();
+                if (!added.isEmpty()) sb.append("已加入 ").append(String.join("、", added));
+                if (!present.isEmpty()) {
+                    if (sb.length() > 0) sb.append("；");
+                    sb.append("已在自选 ").append(String.join("、", present));
+                }
+                if (!invalid.isEmpty()) {
+                    if (sb.length() > 0) sb.append("；");
+                    sb.append("无效代码 ").append(String.join("、", invalid));
+                }
+                sb.append("；当前共 ").append(after.size()).append(" 只");
+                return ToolResult.counts(sb.toString(), valid.size(), invalid.size());
             }
         };
     }
@@ -241,15 +265,38 @@ public ToolRegistry registryFor(AccountContext account, com.jujin.agent.storage.
             }
 
             @Override public ToolResult invokeResult(Map<String, Object> args) {
-                var del = parseCodes(args.get("codes"));
-                if (del.isEmpty()) return ToolResult.failed("没有可移除的代码");
+                var parsed = parseCodes(args.get("codes"));
+                var valid = new LinkedHashSet<String>();
+                var invalid = new LinkedHashSet<String>();
+                for (String c : parsed) {
+                    if (validCode(c, market)) valid.add(c); else invalid.add(c);
+                }
+                if (valid.isEmpty()) {
+                    return ToolResult.failed("没有可移除的代码"
+                        + (invalid.isEmpty() ? "" : "（无效代码：" + String.join("、", invalid) + "）"));
+                }
+                var before = new LinkedHashSet<>(watchlist.load(market));
+                var removed = new LinkedHashSet<>(valid);
+                removed.retainAll(before);
+                var absent = new LinkedHashSet<>(valid);
+                absent.removeAll(before);
                 var after = watchlist.update(market, cur -> {
-                    cur.removeAll(del);
+                    cur.removeAll(valid);
                     return cur;
                 });
-                // 多 code 的"部分成功"要等 2b 的逐 code 校验；现在非空即按整体成功
-                return ToolResult.ok("已移除 " + String.join("、", del) + "；当前共 "
-                    + after.size() + " 只");
+                var sb = new StringBuilder();
+                if (!removed.isEmpty()) sb.append("已移除 ").append(String.join("、", removed));
+                if (!absent.isEmpty()) {
+                    if (sb.length() > 0) sb.append("；");
+                    sb.append("未在自选 ").append(String.join("、", absent));
+                }
+                if (!invalid.isEmpty()) {
+                    if (sb.length() > 0) sb.append("；");
+                    sb.append("无效代码 ").append(String.join("、", invalid));
+                }
+                sb.append("；当前共 ").append(after.size()).append(" 只");
+                // 未在自选 = 目标状态已成立（no-op），不算 failure；无效代码才算
+                return ToolResult.counts(sb.toString(), removed.size(), invalid.size());
             }
         };
     }
@@ -264,6 +311,11 @@ public ToolRegistry registryFor(AccountContext account, com.jujin.agent.storage.
             if (!c.isEmpty()) out.add(c);
         }
         return out;
+    }
+
+    /** CN 自选只接受 6 位代码；其它市场保持宽松（代码格式不是这一层能定的）。 */
+    private static boolean validCode(String code, Market market) {
+        return market != Market.CN || code.matches("\\d{6}");
     }
 
     private static Map<String, Object> schema(Map<String, Object> properties, List<String> required) {

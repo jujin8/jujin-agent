@@ -1,6 +1,7 @@
 package com.jujin.agent.abilities.support.dataops;
 
 import com.jujin.agent.market.collect.DataCollector;
+import com.jujin.agent.runtime.tool.ToolResult;
 import com.jujin.freeway.ioc.annotation.Inject;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -15,6 +16,9 @@ import java.util.Locale;
  * 五个库的写入节奏完全不同（日频/季频/批量/事件/收盘一次），
  * 合成一个入口的话，模型无法表达"我只要行情，别去刷新闻"。
  *
+ * <p>**非 final**：测试用子类替换 {@code refreshResult} / {@code recomputeFactorsResult}，
+ * 避免为了验证状态触发真采集。
+ *
  * <h2>纪律</h2>
  * <ul>
  *   <li><b>幂等</b>：底层 upsert 按主键去重，重复刷不会堆行</li>
@@ -22,7 +26,7 @@ import java.util.Locale;
  *   <li><b>如实报告</b>：返回"刷了哪些、多少条、耗时"，失败也照实说，不假装成功</li>
  * </ul>
  */
-public final class DataRefreshService {
+public class DataRefreshService {
 
     private static final Logger LOG = LoggerFactory.getLogger(DataRefreshService.class);
 
@@ -42,28 +46,39 @@ public final class DataRefreshService {
      * @param maxAgeDays 只刷落后超过 N 天的（0 = 只要不是最新就刷）
      */
     public String refresh(String kind, List<String> codes, int maxAgeDays) {
+        return refreshResult(kind, codes, maxAgeDays).text();
+    }
+
+    /**
+     * 结构化刷新：按 code 的循环统计成功/失败；非 quote 类别当前无法刷新 -> FAILED。
+     */
+    public ToolResult refreshResult(String kind, List<String> codes, int maxAgeDays) {
         String k = kind == null ? "" : kind.strip().toLowerCase(Locale.ROOT);
         long start = System.currentTimeMillis();
         try {
             return switch (k) {
-                case "quote" -> refreshQuote(codes, maxAgeDays, start);
-                case "fundamental" -> notWired("fundamental", "财报采集走财务链路（季频），当前未暴露为按需刷新");
-                case "event" -> notWired("event", "新闻/公告采集器尚未接入本工具（第 3 步迁移 JSONL 后接入）");
-                case "snapshot" -> notWired("snapshot", "估值/两融/板块采集器尚未接入本工具（同上）");
-                default -> "kind 必须是 quote / fundamental / event / snapshot 之一，收到: " + kind;
+                case "quote" -> refreshQuoteResult(codes, maxAgeDays, start);
+                case "fundamental" -> ToolResult.failed(
+                    notWired("fundamental", "财报采集走财务链路（季频），当前未暴露为按需刷新"));
+                case "event" -> ToolResult.failed(
+                    notWired("event", "新闻/公告采集器尚未接入本工具（第 3 步迁移 JSONL 后接入）"));
+                case "snapshot" -> ToolResult.failed(
+                    notWired("snapshot", "估值/两融/板块采集器尚未接入本工具（同上）"));
+                default -> ToolResult.failed(
+                    "kind 必须是 quote / fundamental / event / snapshot 之一，收到: " + kind);
             };
         } catch (RuntimeException e) {
             LOG.warn("[dataops] 刷新失败 kind={}: {}", k, e.getMessage());
-            return "刷新失败（kind=" + k + "）：" + e.getMessage()
-                + "\n数据仍是刷新前的状态（幂等，重试安全）。";
+            return ToolResult.failed("刷新失败（kind=" + k + "）：" + e.getMessage()
+                + "\n数据仍是刷新前的状态（幂等，重试安全）。");
         }
     }
 
-    private String refreshQuote(List<String> codes, int maxAgeDays, long start) {
+    private ToolResult refreshQuoteResult(List<String> codes, int maxAgeDays, long start) {
         if (codes == null || codes.isEmpty()) {
             int n = maxAgeDays > 0 ? collector.collectAllIfStale(maxAgeDays) : collector.collectAll();
-            return "行情全市场刷新完成：写入 " + n + " 根，耗时 " + secs(start) + "。"
-                + "\n注意：全市场采集不含指数；指数用 refresh_data(kind=quote) 之外的链路。";
+            return ToolResult.ok("行情全市场刷新完成：写入 " + n + " 根，耗时 " + secs(start) + "。"
+                + "\n注意：全市场采集不含指数；指数用 refresh_data(kind=quote) 之外的链路。");
         }
         var sb = new StringBuilder("行情按标的刷新：\n");
         int ok = 0, failed = 0;
@@ -79,7 +94,7 @@ public final class DataRefreshService {
         }
         sb.append("合计 ").append(ok).append(" 成功 / ").append(failed).append(" 失败，耗时 ")
           .append(secs(start)).append("。");
-        return sb.toString();
+        return ToolResult.counts(sb.toString(), ok, failed);
     }
 
     private String notWired(String kind, String why) {
@@ -103,8 +118,14 @@ public final class DataRefreshService {
      * 异步返回"已提交"会让模型以为因子已经好了 —— 那是最坏的体验（读到旧因子还以为新）。
      */
     public String recomputeFactors(String from, String to) {
+        return recomputeFactorsResult(from, to).text();
+    }
+
+    /** 结构化重算：ready / skipped 因子数作为 succeeded / failed。 */
+    public ToolResult recomputeFactorsResult(String from, String to) {
         if (com.jujin.agent.quant.precompute.FactorPrecomputeService.isRunning()) {
-            return "因子预计算**正在进行中**，不要重复触发。稍后用 data_coverage 看 factor 库的 as_of 是否推进。";
+            return ToolResult.failed(
+                "因子预计算**正在进行中**，不要重复触发。稍后用 data_coverage 看 factor 库的 as_of 是否推进。");
         }
         java.time.LocalDate f = from == null || from.isBlank()
             ? java.time.LocalDate.now().minusYears(3) : java.time.LocalDate.parse(from);
@@ -119,14 +140,17 @@ public final class DataRefreshService {
             precompute.precomputeAll(f, t);
             var sb = new StringBuilder("因子重算完成 [").append(f).append(" → ").append(t)
                 .append("]，耗时 ").append(secs(start)).append("。\n");
+            int ready = readiness.readyFactors().size();
+            int skipped = readiness.skippedFactors().size();
             if (!readiness.ready()) {
                 sb.append("⚠️ 就绪检查未完全通过，以下因子被跳过（结果里它们会是缺的）：\n");
                 readiness.skippedFactors().keySet().forEach(k -> sb.append("  - ").append(k).append('\n'));
                 readiness.issues().forEach(i -> sb.append("  原因: ").append(i).append('\n'));
             }
-            return sb.toString();
+            return ToolResult.counts(sb.toString(), ready, skipped);
         } catch (RuntimeException e) {
-            return "因子重算失败：" + e.getMessage() + "\n（行情可能还没补齐；先 data_coverage 看 quote 的新鲜度。）";
+            return ToolResult.failed("因子重算失败：" + e.getMessage()
+                + "\n（行情可能还没补齐；先 data_coverage 看 quote 的新鲜度。）");
         }
     }
 }

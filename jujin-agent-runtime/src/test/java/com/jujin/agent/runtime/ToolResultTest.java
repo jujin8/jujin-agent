@@ -41,6 +41,16 @@ class ToolResultTest {
     }
 
     @Test
+    void countsInfersStatus() {
+        assertEquals(ToolStatus.OK, ToolResult.counts("all", 3, 0).status());
+        assertEquals(ToolStatus.PARTIAL, ToolResult.counts("mixed", 2, 1).status());
+        assertEquals(ToolStatus.FAILED, ToolResult.counts("none", 0, 3).status());
+        assertEquals(ToolStatus.OK, ToolResult.counts("nothing", 0, 0).status());
+        assertEquals(2, ToolResult.counts("mixed", 2, 1).succeeded());
+        assertEquals(1, ToolResult.counts("mixed", 2, 1).failed());
+    }
+
+    @Test
     void failedAndApprovalAreNotExecuted() {
         assertFalse(ToolResult.failed("上游 503").executed());
         assertFalse(ToolResult.needsApproval("等确认").executed());
