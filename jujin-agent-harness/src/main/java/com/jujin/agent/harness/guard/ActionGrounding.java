@@ -144,10 +144,29 @@ public final class ActionGrounding {
             Set.of("schedule_create"),
             Pattern.compile("已创建：|id=sch-|下次触发|没有创建任何任务|cron\\s*无法解析")),
         new ResultClaim("文档读取结果",
-            Pattern.compile("格式暂不支持|无法读取\\s*[：:]|没有这个文件"
-                + "|文件\\s*[^\\s，。；:：]{1,16}\\s*不存在"),
+            Pattern.compile("格式暂不支持|无法读取\\s*[：:]|读取失败\\s*[：:]"
+                + "|没有这个文件|文件\\s*[^\\s，。；:：]{1,16}\\s*不存在"),
             Set.of("read_document", "list_inbox"),
-            Pattern.compile("格式暂不支持|无法读取|没有这个文件|不存在")),
+            Pattern.compile("格式暂不支持|无法读取|读取失败|没有这个文件|不存在")),
+        // 仓库没有 write_file/read_file：实际文件 I/O 是 save_report（写盘）与
+        // read_document（读投喂箱）；这里按能力映射，不校验不存在的工具名。
+        new ResultClaim("文件写入成功",
+            Pattern.compile("报告已存档|已保存到文件|文件已写入|写入文件成功"),
+            Set.of("save_report"),
+            Pattern.compile("报告已存档|Markdown：|HTML：|已进检索")),
+        new ResultClaim("文件写入失败",
+            Pattern.compile("存档失败|保存失败|无法保存(到)?文件|文件写入失败"),
+            Set.of("save_report"),
+            Pattern.compile("存档失败|保存失败|无法保存|文件写入失败")),
+        new ResultClaim("文件读取成功",
+            Pattern.compile("已读取(文件|文档)|读取成功|文件内容如下|已读入"),
+            Set.of("read_document"),
+            Pattern.compile("文件：|字符数：|来源：")),
+        new ResultClaim("本地语料检索结果",
+            Pattern.compile("在本地语料中找到\\s*\\d+\\s*条|本地语料为空|语料为空"
+                + "|没有命中(?!结果)|未配置\\s*[：:]"),
+            Set.of("doc_search"),
+            Pattern.compile("在本地语料中找到|本地语料为空|语料为空|没有命中|未配置")),
         new ResultClaim("数据刷新结果",
             Pattern.compile("刷新失败\\s*[（(：:]|重算失败\\s*[（(：:]"),
             Set.of("refresh_data", "recompute_factors"),

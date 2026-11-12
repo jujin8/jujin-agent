@@ -347,6 +347,52 @@ class ActionGroundingTest {
             .worthTelling(), "被拒绝不能给\"超时\"当证据");
     }
 
+    /** doc_search 与文件读/写结果声明，也要有工具证据。 */
+    @Test
+    void docSearchAndFileResultClaimsNeedEvidence() {
+        assertTrue(ActionGrounding.check("在本地语料中找到 3 条。", NO_TOOLS, List.of())
+            .worthTelling());
+        assertTrue(ActionGrounding.check("本地语料为空。", NO_TOOLS, List.of()).worthTelling());
+        assertTrue(ActionGrounding.check("文件已写入。", NO_TOOLS, List.of()).worthTelling());
+        assertTrue(ActionGrounding.check("已读取文件。", NO_TOOLS, List.of()).worthTelling());
+        assertTrue(ActionGrounding.check("存档失败。", NO_TOOLS, List.of()).worthTelling());
+
+        var docs = tool("doc_search", "在本地语料中找到 3 条（引用时用 [E#]）：\n[E1] ...");
+        var docsRun = new ToolRun("t-doc_search", "doc_search", ToolStatus.OK, 1, 0, null);
+        assertFalse(ActionGrounding.check("在本地语料中找到 3 条。",
+            List.of(docs), List.of(docsRun)).worthTelling());
+
+        var emptyDocs = tool("doc_search", "本地语料为空：还没有可检索的网页或文档。");
+        assertFalse(ActionGrounding.check("本地语料为空。",
+            List.of(emptyDocs), List.of(docsRun)).worthTelling());
+
+        var saved = tool("save_report", "报告已存档：\nMarkdown：r.md\nHTML：r.html\n已进检索：否");
+        var savedRun = new ToolRun("t-save_report", "save_report", ToolStatus.OK, 1, 0, null);
+        assertFalse(ActionGrounding.check("文件已写入。",
+            List.of(saved), List.of(savedRun)).worthTelling());
+
+        var saveFailed = tool("save_report", "存档失败：磁盘已满");
+        var saveFailedRun = new ToolRun("t-save_report", "save_report",
+            ToolStatus.FAILED, 0, 1, "磁盘已满");
+        assertTrue(ActionGrounding.check("文件已写入。",
+            List.of(saveFailed), List.of(saveFailedRun)).worthTelling(),
+            "失败不能给成功声明当证据");
+        assertFalse(ActionGrounding.check("存档失败。",
+            List.of(saveFailed), List.of(saveFailedRun)).worthTelling());
+
+        var read = tool("read_document", "文件：研报.md\n字符数：42\n来源：UPLOAD:abc\n\n正文");
+        var readRun = new ToolRun("t-read_document", "read_document", ToolStatus.OK, 1, 0, null);
+        assertFalse(ActionGrounding.check("已读取文件。",
+            List.of(read), List.of(readRun)).worthTelling());
+
+        var readFailed = tool("read_document", "读取失败：磁盘错误（研报.md）");
+        var readFailedRun = new ToolRun("t-read_document", "read_document",
+            ToolStatus.FAILED, 0, 1, "磁盘错误");
+        assertTrue(ActionGrounding.check("已读取文件。",
+            List.of(readFailed), List.of(readFailedRun)).worthTelling(),
+            "读取失败不能给“已读取”当证据");
+    }
+
     /** memory 保存/检索与 schedule_create 的结果声明，也要有工具证据。 */
     @Test
     void memoryAndScheduleCreateResultClaimsNeedEvidence() {

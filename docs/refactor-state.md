@@ -4107,3 +4107,11 @@ web_search/doc_search/search_news 和 web_fetch 的结果文本。测试 1641 �
 `memory_write`（保存）补 `已保存/写入长期记忆`（证据：已记住 / id m-… / 已经存在）；
 `memory_search` 补匹配 N 条 / 没有匹配 / 没有任何长期记忆；`schedule_create` 补
 已创建 id=sch-… / 下次触发 / cron 无法解析 / 没有创建任何任务。测试 1642 → 1643。
+
+
+### Phase 5：doc_search 与文件读/写结果声明（2026-11-12）
+
+`doc_search` 补本地语料/条数/空结果/未配置；文件读取映射到实际工具 `read_document`
+（`已读取文件` 需 `文件：`/`字符数：`/`来源：`，`读取失败` 归入文档失败）；文件写入映射到
+`save_report`（`报告已存档`/`文件已写入`，`存档失败` 单独校验）。仓库没有 `write_file`/
+`read_file`，未伪造工具名。测试 1643 → 1644。

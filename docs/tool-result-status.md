@@ -117,12 +117,19 @@
 | `匹配 N 条记忆`、`找到 N 条记忆`、`没有匹配…记忆`、`没有任何长期记忆` | `memory_search` 对应结果 |
 | `没有这个任务`、`任务不存在`、`未知的任务 id`、`没有找到该任务` | `schedule_cancel` / `schedule_list` 对应结果 |
 | `已创建：…（id=sch-…）`、`下次触发`、`cron 无法解析`、`没有创建任何任务` | `schedule_create` 对应结果 |
-| `格式暂不支持`、`无法读取`、`没有这个文件` | `read_document` / `list_inbox` 对应结果 |
+| `格式暂不支持`、`无法读取`、`读取失败`、`没有这个文件` | `read_document` / `list_inbox` 对应结果 |
+| `在本地语料中找到 N 条`、`本地语料为空`、`没有命中` | `doc_search` 对应结果 |
+| `报告已存档`、`文件已写入`、`Markdown/HTML` | `save_report` 对应结果 |
+| `已读取文件`、`读取成功`、`文件内容如下` | `read_document` 对应结果 |
+| `存档失败`、`保存失败`、`文件写入失败` | `save_report` 对应结果 |
 | `刷新失败`、`重算失败` | `refresh_data` / `recompute_factors` 对应结果 |
 | `工具返回原文：` / `调用结果：` | 本轮至少有一次工具调用；否则直接告警 |
 
 普通解释、条件句（“如果…会返回…”）、否定/拒绝转述不算声明；证据只取本轮
 `ToolRun` 对应的工具消息；没有逐条状态的未迁工具才走 transcript 文本兜底。
+
+> 仓库没有名为 `write_file` / `read_file` 的工具：实际写盘是 `save_report`，
+> 读投喂箱文件是 `read_document`；这里按能力映射，不校验不存在的工具名。
 
 
 ### Phase 2d：`deep_diagnosis` 的分析覆盖度
