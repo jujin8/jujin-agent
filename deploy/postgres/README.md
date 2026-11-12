@@ -1,0 +1,32 @@
+# jujin8 PostgreSQL 接入（本机）
+
+当前状态（2026-11-12）：
+
+- 角色 `dzb`：超级用户，已设置密码（本机开发用；不要交给应用）。
+- 角色 `app`：应用角色，非超级用户，可登录；密码保存在
+  `~/.jujin-agent/secrets/postgres-app-password`（600）。
+- `app` 已有 `jujin8` 的 connect、public schema usage/create、现有表/序列/函数权限，
+  并设置了默认权限。
+- `pg_hba.conf` **尚未应用**新规则，仍是 localhost trust；本机 JDBC 测试不受影响。
+
+## 应用 / 回滚
+
+```bash
+# 先审阅 staged 规则
+cat deploy/postgres/pg_hba.conf.jujin8-app
+
+# 应用（自动备份当前 pg_hba.conf）
+bash deploy/postgres/apply-jujin8-hba.sh
+
+# 回滚（使用 apply 打印的备份路径）
+bash deploy/postgres/rollback-jujin8-hba.sh /opt/homebrew/var/postgresql@18/pg_hba.conf.bak-YYYYmmdd-HHMMSS
+```
+
+## 注意
+
+- 规则只允许 `app` 从 `127.0.0.1/32` 和 `10.0.0.0/8` 连接；其他来源 reject。
+- 当前 `listen_addresses = localhost`，内网/容器要访问必须先改监听并配置防火墙。
+- `dzb` 只允许本机 TCP；不要远程暴露超级用户。
+- 应用连接串建议：
+  `jdbc:postgresql://127.0.0.1:5432/jujin8`，用户 `app`，密码读取上面的 secrets 文件。
+- 生产应把 `app` 密码换成独立强密码，并纳入密钥管理；`root` 只是本机临时管理密码。

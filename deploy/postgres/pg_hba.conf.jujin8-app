@@ -1,0 +1,18 @@
+# jujin8 cloud 访问规则（staged，未自动应用）
+# 生成时间：2026-11-12
+#
+# 应用：bash deploy/postgres/apply-jujin8-hba.sh
+# 回滚：bash deploy/postgres/rollback-jujin8-hba.sh <备份文件>
+#
+# 说明：
+# - 本机 socket 只允许 dzb（peer），其他 local 连接拒绝
+# - app 角色允许本机 127.0.0.1 与内网 10/8，使用 scram-sha-256
+# - dzb 仅允许本机 TCP（管理/集成测试），不允许远程
+# - 其他来源一律拒绝（显式规则，不依赖默认）
+local   all             dzb                                     peer
+local   all             all                                     reject
+
+host    jujin8          app             127.0.0.1/32            scram-sha-256
+host    jujin8          app             10.0.0.0/8              scram-sha-256
+host    jujin8          dzb             127.0.0.1/32            scram-sha-256
+host    all             all             0.0.0.0/0               reject
