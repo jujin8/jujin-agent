@@ -4001,3 +4001,8 @@ preference/decision；数字抹成 `#` 后完全相等才算同一句式；数�
 删除记忆声明必须有成功的 `memory_forget`。单独的"已记住"不判假（extractor 可能真写），
 不重试不改写；自选/定时/报告的动作映射留后续。脚注 + `action_warn`（不算进展信号）。
 4 条真实记录写成回归用例 + 正例 + TurnExecution 集成；测试 1584 → 1591。
+
+**第二版（同日）**：动作映射到工具名 —— 自选 `add_to_watchlist`/`remove_from_watchlist`、
+定时任务 `schedule_create`/`schedule_cancel`、报告 `save_report`/`write_report`。
+关键闸门：同一分句里动作 + 完成态（已/了/成功/完成/好了）才算声称；建议与问句不触发，
+否则每句"建议加入自选"都会被判成假声明。测试 1591 → 1595。

@@ -72,6 +72,58 @@ class ActionGroundingTest {
         assertTrue(r.issues().stream().anyMatch(i -> i.contains("memory_forget")), r.issues().toString());
     }
 
+    /** 自选：声称加入/移除，必须有对应工具的成功结果。 */
+    @Test
+    void watchlistClaimsNeedWatchlistTool() {
+        assertTrue(ActionGrounding.check("已加入自选。", NO_TOOLS, 0).worthTelling());
+        assertTrue(ActionGrounding.check(
+            "已加入自选。", List.of(tool("add_to_watchlist", "添加失败：无权限")), 0)
+            .worthTelling());
+        assertFalse(ActionGrounding.check(
+            "已加入自选。", List.of(tool("add_to_watchlist", "已加入自选：600519")), 0)
+            .worthTelling());
+        assertFalse(ActionGrounding.check(
+            "已从自选移除。", List.of(tool("remove_from_watchlist", "已移除：600519")), 0)
+            .worthTelling());
+    }
+
+    /** 定时任务：创建/取消各对应一个工具。 */
+    @Test
+    void scheduleClaimsNeedScheduleTools() {
+        assertTrue(ActionGrounding.check("已创建定时任务：每天 9 点。", NO_TOOLS, 0).worthTelling());
+        assertTrue(ActionGrounding.check("定时任务创建好了。", NO_TOOLS, 0).worthTelling());
+        assertFalse(ActionGrounding.check(
+            "已创建定时任务：每天 9 点。",
+            List.of(tool("schedule_create", "已创建定时任务：每天 9 点")), 0).worthTelling());
+        assertFalse(ActionGrounding.check(
+            "已取消定时任务。", List.of(tool("schedule_cancel", "已取消任务 s1")), 0)
+            .worthTelling());
+    }
+
+    /** 报告：保存要 save_report；生成可以是 write_report 或 save_report。 */
+    @Test
+    void reportClaimsNeedReportTools() {
+        assertTrue(ActionGrounding.check("已保存报告。", NO_TOOLS, 0).worthTelling());
+        assertTrue(ActionGrounding.check(
+            "已保存报告。", List.of(tool("write_report", "报告已生成（未落盘）")), 0)
+            .worthTelling());
+        assertFalse(ActionGrounding.check(
+            "已保存报告。", List.of(tool("save_report", "已保存：/tmp/r.md")), 0)
+            .worthTelling());
+        assertFalse(ActionGrounding.check(
+            "已生成报告。", List.of(tool("write_report", "报告已生成（未落盘）")), 0)
+            .worthTelling());
+    }
+
+    /** 建议 / 问句不是"声称做过"。 */
+    @Test
+    void suggestionsAndQuestionsAreNotClaims() {
+        assertFalse(ActionGrounding.check("建议加入自选观察。", NO_TOOLS, 0).worthTelling());
+        assertFalse(ActionGrounding.check("要不要创建定时任务？", NO_TOOLS, 0).worthTelling());
+        assertFalse(ActionGrounding.check("报告已保存吗？", NO_TOOLS, 0).worthTelling());
+        assertFalse(ActionGrounding.check("自选里有什么？", NO_TOOLS, 0).worthTelling());
+    }
+
     /** 单独的"已记住"不能判假：回合末 extractor 可能真的写了。 */
     @Test
     void extractorWriteIsNotFlagged() {

@@ -115,8 +115,10 @@ JJ_DATA=/Users/dzb/Projects/jujin-agent-data/data java -jar jujin-agent-app/targ
   判据正则复用 `KeyFacts`，不要另写一套。
 - **动作接地**：`harness/guard/ActionGrounding` 校验回答里的记忆 ID、工具失败声明、
   删除记忆声明 —— ID 必须在本轮工具结果里；失败声明必须有失败调用；删除记忆必须有成功的
-  `memory_forget`。单独的"已记住"不判假（extractor 可能真写）；脚注 + `action_warn`，
-  不重试不改写；自选/定时/报告的动作映射留后续。
+  `memory_forget`。第二版映射：加入/移除自选 → `add_to_watchlist`/`remove_from_watchlist`；
+  创建/取消定时任务 → `schedule_create`/`schedule_cancel`；保存报告 → `save_report`；
+  生成报告 → `write_report`/`save_report`。**同一分句有完成态才算声称**，建议/问句不触发。
+  单独的"已记住"不判假（extractor 可能真写）；脚注 + `action_warn`，不重试不改写。
 
 ### 诊断引擎
 

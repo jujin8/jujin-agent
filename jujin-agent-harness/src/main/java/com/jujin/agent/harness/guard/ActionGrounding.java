@@ -49,9 +49,56 @@ public final class ActionGrounding {
         "(清掉|删掉|已删除|删除了|已移除|移除了).{0,8}记忆|memory_forget",
         Pattern.CASE_INSENSITIVE);
 
-    /** 工具结果里的失败迹象（用于判断"失败声明"有没有证据、forget 是否成功）。 */
+    /** 工具结果里的失败迹象（用于判断"失败声明"有没有证据、动作是否成功）。 */
     private static final Pattern FAILURE_EVIDENCE = Pattern.compile(
         "失败|错误|异常|没有找到|未找到|无法|没有写入|拒绝|不允许");
+
+    /**
+     * 副作用动作 → 必须出现的工具名（第二版）。
+     *
+     * <p>只收**只能由工具完成**的动作；"已记住"不在内（回合末 extractor 也能写）。
+     * 工具名以 Ability 里的声明为准，改工具名时这里要同步。
+     */
+    private static final List<ActionRule> ACTION_RULES = List.of(
+        new ActionRule(Pattern.compile(
+            "(加入|加进|加到|添加|放进|收录).{0,6}自选|自选.{0,6}(加入|添加|收录)"),
+            "加入自选", Set.of("add_to_watchlist")),
+        new ActionRule(Pattern.compile(
+            "(移除|删除|移出|去掉|踢出).{0,6}自选|自选.{0,6}(移除|删除|去掉|踢出)"),
+            "移除自选", Set.of("remove_from_watchlist")),
+        new ActionRule(Pattern.compile(
+            "(创建|新建|设置|添加|安排|定).{0,12}(定时任务|定时|周期任务|计划任务"
+                + "|每天.{0,8}(任务|提醒)|每周.{0,8}(任务|提醒)|每月.{0,8}(任务|提醒))"
+                + "|(定时任务|定时|周期任务|计划任务|每天.{0,8}(任务|提醒)"
+                + "|每周.{0,8}(任务|提醒)|每月.{0,8}(任务|提醒)).{0,6}(创建|新建|设置|添加|安排)"),
+            "创建定时任务", Set.of("schedule_create")),
+        new ActionRule(Pattern.compile(
+            "(取消|删除|停用|关掉|关闭).{0,12}(定时任务|定时|周期任务|计划任务"
+                + "|每天.{0,8}(任务|提醒)|每周.{0,8}(任务|提醒)|每月.{0,8}(任务|提醒))"
+                + "|(定时任务|定时|周期任务|计划任务|每天.{0,8}(任务|提醒)"
+                + "|每周.{0,8}(任务|提醒)|每月.{0,8}(任务|提醒)).{0,6}(取消|删除|停用|关掉|关闭)"),
+            "取消定时任务", Set.of("schedule_cancel")),
+        new ActionRule(Pattern.compile(
+            "(保存|存档|存下|存好|存到|落盘).{0,8}报告|报告.{0,8}(保存|存档|存下|存好|存到|落盘)"),
+            "保存报告", Set.of("save_report")),
+        new ActionRule(Pattern.compile(
+            "(生成|写好|撰写|产出|写了).{0,8}报告|报告.{0,8}(生成|写好|撰写|产出)"),
+            "生成报告", Set.of("write_report", "save_report")));
+
+    /**
+     * 完成态标记：只在**同一分句**里同时出现"动作 + 完成态"才算声称做过。
+     *
+     * <p>"建议加入自选" / "要不要创建定时任务" 是建议或提问，不是声称；
+     * 没有这道闸，动作映射会把每一句建议都判成"没有工具调用"。
+     */
+    private static final Pattern COMPLETION = Pattern.compile("已|已经|刚刚|成功|完成|好了|搞定|了");
+
+    /** 一条动作声明对应的工具集合。 */
+    private record ActionRule(Pattern claim, String label, Set<String> tools) {
+        ActionRule {
+            tools = Set.copyOf(tools);
+        }
+    }
 
     /**
      * 校验结果。
@@ -88,6 +135,7 @@ public final class ActionGrounding {
         if (answer == null || answer.isBlank()) return Result.clean();
 
         Set<String> knownIds = new LinkedHashSet<>();
+        Set<String> successfulTools = new LinkedHashSet<>();
         boolean failureEvidence = toolFailures > 0;
         boolean forgetSucceeded = false;
 
@@ -99,6 +147,7 @@ public final class ActionGrounding {
                 while (id.find()) knownIds.add(id.group().toLowerCase(Locale.ROOT));
                 boolean failed = FAILURE_EVIDENCE.matcher(text).find();
                 if (failed) failureEvidence = true;
+                if (!failed && m.toolName() != null) successfulTools.add(m.toolName());
                 if ("memory_forget".equals(m.toolName()) && !failed) forgetSucceeded = true;
             }
         }
@@ -119,8 +168,36 @@ public final class ActionGrounding {
             issues.add("声称删除/清空记忆，但本轮没有成功的 memory_forget 调用");
         }
 
+        for (var rule : ACTION_RULES) {
+            if (!hasCompletedClaim(answer, rule)) continue;
+            if (rule.tools().stream().anyMatch(successfulTools::contains)) continue;
+            issues.add("声称" + rule.label() + "，但本轮没有成功的 "
+                + String.join(" / ", rule.tools()) + " 调用");
+        }
+
         if (issues.isEmpty()) return Result.clean();
         return new Result(issues, note(issues));
+    }
+
+    /**
+     * 同一分句里既有动作、又有完成态标记，才算"声称做过"。
+     *
+     * <p>问句（"报告已保存吗？"）和建议（"建议加入自选"）不算 —— 后者通常没有完成态，
+     * 前者靠句末问号挡掉。分句保留标点，才能判断它是不是问句。
+     */
+    private static boolean hasCompletedClaim(String answer, ActionRule rule) {
+        for (String clause : answer.split("(?<=[。！？；;\\n，,])")) {
+            String c = clause.strip();
+            if (c.endsWith("？") || c.endsWith("?")) continue;
+            if (c.contains("是否") || c.contains("要不要") || c.contains("需不需要")
+                || c.contains("可以吗") || c.contains("要不要我")) {
+                continue;
+            }
+            if (rule.claim().matcher(c).find() && COMPLETION.matcher(c).find()) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /** 正文里出现的记忆 id（去重、保序）。 */
