@@ -487,6 +487,19 @@ PARTIAL 只支持部分失败）。
 未迁工具保留文本兜底。
 测试 1634 → 1640（覆盖不足/降级/0 覆盖/多 code 混合/deep status 不被失败文本推翻）。
 
+### 24. ActionGrounding：补“未知的任务 id / 没有找到该记忆”
+
+结果声明再加两个真机常见变体：
+
+- `未知的任务 id：sch-nope` / `未知任务 id` / `没有找到该任务`：必须有
+  `schedule_cancel` / `schedule_list` 的结果；`schedule_list` 空列表的
+  “还没有任何定时任务”也算证据。
+- `没有找到该记忆` / `没有找到这条/相关记忆` / `记忆不存在`：必须有
+  `memory_forget` / `memory_search` 的结果；搜索空结果的“没有匹配”也算证据。
+
+无工具调用或工具结果对不上时，照旧追加“本轮工具记录里没有对应证据”脚注。
+测试 1640 → 1641。
+
 ### 验收
 
 `agent.memory.inject` / `agent.memory.extract` 两个开关正交（默认都开）。

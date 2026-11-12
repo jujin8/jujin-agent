@@ -347,6 +347,42 @@ class ActionGroundingTest {
             .worthTelling(), "被拒绝不能给\"超时\"当证据");
     }
 
+    /** “未知的任务 id”“没有找到该记忆”也要有对应工具结果。 */
+    @Test
+    void unknownTaskIdAndMissingMemoryNeedEvidence() {
+        assertTrue(ActionGrounding.check("未知的任务 id：sch-nope。", NO_TOOLS, List.of())
+            .worthTelling());
+        assertTrue(ActionGrounding.check("未知任务 id：sch-nope。", NO_TOOLS, List.of())
+            .worthTelling());
+        assertTrue(ActionGrounding.check("没有找到该记忆。", NO_TOOLS, List.of()).worthTelling());
+
+        var cancelText = tool("schedule_cancel", "没有这个任务：sch-nope");
+        var cancelRun = new ToolRun("t-schedule_cancel", "schedule_cancel",
+            ToolStatus.FAILED, 0, 1, "没有这个任务");
+        assertFalse(ActionGrounding.check("未知的任务 id：sch-nope。",
+            List.of(cancelText), List.of(cancelRun)).worthTelling());
+
+        var emptyList = tool("schedule_list", "还没有任何定时任务。");
+        var listRun = new ToolRun("t-schedule_list", "schedule_list",
+            ToolStatus.OK, 1, 0, null);
+        assertFalse(ActionGrounding.check("没有找到该任务。",
+            List.of(emptyList), List.of(listRun)).worthTelling());
+
+        var forgetText = tool("memory_forget",
+            "没有找到 id 为 m-nope 的记忆。先用 memory_search 确认 id。");
+        var forgetRun = new ToolRun("t-memory_forget", "memory_forget",
+            ToolStatus.FAILED, 0, 1, "没有找到");
+        assertFalse(ActionGrounding.check("没有找到该记忆。",
+            List.of(forgetText), List.of(forgetRun)).worthTelling());
+
+        var searchText = tool("memory_search",
+            "没有匹配「m-nope」的记忆。可以换个关键词，或先问用户。");
+        var searchRun = new ToolRun("t-memory_search", "memory_search",
+            ToolStatus.OK, 1, 0, null);
+        assertFalse(ActionGrounding.check("没有找到该记忆。",
+            List.of(searchText), List.of(searchRun)).worthTelling());
+    }
+
     /** 记忆/定时任务/刷新的工具式错误，同样要能匹配到对应工具结果。 */
     @Test
     void otherToolResultClaimsAreBackedByTheirTools() {

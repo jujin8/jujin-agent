@@ -99,14 +99,16 @@ public final class ActionGrounding {
             Pattern.compile("检索失败|未配置搜索|没有命中|未配置")),
         new ResultClaim("记忆查询结果",
             Pattern.compile("未知的记忆\\s*(id|ID)|未知的?记忆\\s*id"
-                + "|无效的记忆\\s*(id|ID)|没有找到\\s*id\\s*为\\s*\\S+\\s*的记忆"),
+                + "|无效的记忆\\s*(id|ID)|没有找到\\s*id\\s*为\\s*\\S+\\s*的记忆"
+                + "|没有找到[^，。；\\n]{0,12}记忆|记忆\\s*(不存在|未找到)"),
             Set.of("memory_forget", "memory_search"),
-            Pattern.compile("没有找到|未知|不存在|无效")),
+            Pattern.compile("没有找到|未知|不存在|无效|没有匹配|还没有任何|没有任何")),
         new ResultClaim("定时任务查询结果",
-            Pattern.compile("没有这个任务\\s*[：:]|未知的任务"
+            Pattern.compile("没有这个任务\\s*[：:]|未知的任务\\s*(id|ID)?"
+                + "|未知任务\\s*(id|ID)?|没有找到[^，。；\\n]{0,12}任务"
                 + "|任务\\s*[^\\s，。；:：]{1,16}\\s*不存在"),
             Set.of("schedule_cancel", "schedule_list"),
-            Pattern.compile("没有这个任务|不存在|没有找到")),
+            Pattern.compile("没有这个任务|不存在|没有找到|还没有任何|没有任何")),
         new ResultClaim("文档读取结果",
             Pattern.compile("格式暂不支持|无法读取\\s*[：:]|没有这个文件"
                 + "|文件\\s*[^\\s，。；:：]{1,16}\\s*不存在"),

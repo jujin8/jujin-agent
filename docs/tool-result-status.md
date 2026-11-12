@@ -110,8 +110,8 @@
 | `抓取被拒绝`、`只允许公网`、`内网拒绝` | `web_fetch` / `web_search` 结果里有拒绝/只允许公网/内网 |
 | `抓取失败（网络/超时）`、`正文为空` | 结果里有抓取失败/超时/网络/正文为空（不能拿拒绝顶替） |
 | `检索失败`、`未配置搜索 API`、`没有命中结果` | `web_search` / `doc_search` / `search_news` 对应结果 |
-| `未知的记忆 id`、`没有找到 id 为 …` | `memory_forget` / `memory_search` 对应结果 |
-| `没有这个任务`、`任务不存在` | `schedule_cancel` / `schedule_list` 对应结果 |
+| `未知的记忆 id`、`没有找到 id 为 …`、`没有找到该记忆` | `memory_forget` / `memory_search` 对应结果 |
+| `没有这个任务`、`任务不存在`、`未知的任务 id`、`没有找到该任务` | `schedule_cancel` / `schedule_list` 对应结果 |
 | `格式暂不支持`、`无法读取`、`没有这个文件` | `read_document` / `list_inbox` 对应结果 |
 | `刷新失败`、`重算失败` | `refresh_data` / `recompute_factors` 对应结果 |
 | `工具返回原文：` / `调用结果：` | 本轮至少有一次工具调用；否则直接告警 |
