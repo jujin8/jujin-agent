@@ -4233,3 +4233,26 @@ body/query 跨账户写。回测端点的账本回调在线程池执行，账户
 
 **未完成**：`ScheduleLoop` 仍用 `accounts.list()` 扫描全部账户（这是全局调度，应保留）；
 `MetricsInvalidationHandler` 仍跨账户聚合；架构守卫（3D）与存储端口（4）未开始。
+
+
+### 账户/云改造 3D：清理兼容重载与架构守卫（2026-11-12）
+
+删除 3A 留下的“账户从当前请求上下文现取”的兼容重载：
+
+- `TurnRunner.cancel/isCancelled/isRunning(String)`；
+- `AsyncTurns.interrupt/isRunning(String)`；
+- `TurnFactory.interrupt/isQueuePaused/queuedCount/steeringCount(String)`；
+- `ApprovalGrants.grant/revoke/isGranted/granted/clear(String, ...)`。
+
+现在所有运行态入口都要求显式 `accountId` + `sessionId`（或 `SessionKey`）。编译器已经守住了
+调用点；另外补了两层守卫：
+
+- `AccountKeyGuardTest`（harness）：反射断言不存在裸 sessionId 重载；
+- `AccountBoundaryGuardTest`（app）：源码扫描 Handler 不得出现 `accounts.current()/currentId()`，
+  Watchlist/Portfolio/Schedule 不得依赖 `AccountStore`；
+- `scripts/check-retired.sh` 加同样的源码 grep，`mvn verify` 阶段先跑。
+
+测试 1740 → 1744；`mvn verify` 全绿（`check-retired` 通过）。
+
+**未完成**：存储端口（4）与 cloud 适配器/入口（5）；`MetricsInvalidationHandler` 的跨账户聚合
+仍待 cloud 管理员权限模型。

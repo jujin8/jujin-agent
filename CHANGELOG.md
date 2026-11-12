@@ -734,8 +734,15 @@ TUI 一看到 `finished` 就断开订阅，正好把挂在后面的挂起信息�
   但多用户/远程部署前必须改成按请求身份
 - `/bt`（回测）尚未在 TUI 实测
 
----
+## 账户/云改造 3D：清理兼容重载与架构守卫（2026-11-12）
 
+删除 TurnRunner/AsyncTurns/TurnFactory/ApprovalGrants 中“账户从 RequestContext 现取”的
+裸 sessionId 兼容重载，所有运行态入口必须显式传账户。新增反射守卫
+`AccountKeyGuardTest`、源码边界守卫 `AccountBoundaryGuardTest`，并把 Handler 当前账户与
+存储/服务 AccountStore 依赖检查加入 `scripts/check-retired.sh`。测试 1740 → 1744，
+`mvn verify` 全绿。
+
+---
 ## 消掉第二套工具循环（D1，2026-11-08）
 
 DAG 的 `manager` 节点一直在用 `LlmClient.chatWithTools` —— 一个把"多轮循环 + 执行工具"包在 **HTTP 客户端内部**的旧形态。它与 `AgentLoop` 并存，等于同一件事有两个答案：

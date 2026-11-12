@@ -77,6 +77,8 @@ JJ_DATA=/Users/dzb/Projects/jujin-agent-data/data java -jar jujin-agent-app/targ
 异步/线程池任务在提交前捕获 accountId，不能在回调线程里读 `RequestContext`。
 存储/服务层同样显式收 accountId：`WatchlistStore.load/update/save(accountId, ...)`、
 `PortfolioService.state/execute(accountId, ...)`、`ScheduleService.create/list/cancel(accountId, ...)`。
+运行态不保留裸 sessionId 兼容重载；`AccountKeyGuardTest`/`AccountBoundaryGuardTest` 与
+`scripts/check-retired.sh` 会拦住回退。
 
 **文档读取**: `read_document` 的 PDF 分支走 `PdfBoxTextExtractor`（PDFBox 2.0.37，
 32MB / 200 页 / 30s，只抽嵌入文字）；扫描件无文字走 `PdfOcrExtractor` 降级，
