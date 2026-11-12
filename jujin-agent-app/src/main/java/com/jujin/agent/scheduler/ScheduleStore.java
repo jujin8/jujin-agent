@@ -89,7 +89,7 @@ public final class ScheduleStore implements ScheduleStorePort {
     /** 暂停/恢复（恢复时由调用方传入新的 nextFireAt）。 */
     @Override
     public boolean setPaused(String accountId, String id, boolean paused, long nextFireAt) {
-        var r = db(accountId).query("UPDATE schedule SET paused = :p, next_fire_at = :next "
+        var r = db(accountId).query("UPDATE schedule SET paused = :p, next_fire_at = :next, lease_owner = NULL, lease_expires_at = 0 "
                 + "WHERE id = :id")
             .param("p", paused ? 1 : 0).param("next", paused ? 0 : nextFireAt).param("id", id)
             .execute();
@@ -110,18 +110,59 @@ public final class ScheduleStore implements ScheduleStorePort {
      */
     @Override
     public boolean claimDue(String accountId, String id, long expectedNextFireAt) {
-        var r = db(accountId).query("UPDATE schedule SET next_fire_at = 0 "
-                + "WHERE id = :id AND paused = 0 AND next_fire_at = :expected")
+        return claimDue(accountId, id, expectedNextFireAt, "local", 0);
+    }
+
+    /** 认领并写入租约（owner + 过期时间）；多副本只有 CAS 成功者拿到。 */
+    public boolean claimDue(String accountId, String id, long expectedNextFireAt,
+                            String owner, long leaseTtlMs) {
+        long expires = leaseTtlMs > 0 ? System.currentTimeMillis() + leaseTtlMs : 0;
+        var r = db(accountId).query("UPDATE schedule SET next_fire_at = 0, "
+                + "lease_owner = :owner, lease_expires_at = :expires "
+                + "WHERE id = :id AND paused = 0 AND next_fire_at = :expected "
+                + "AND (lease_owner IS NULL OR lease_expires_at <= :now)")
+            .param("owner", owner).param("expires", expires)
+            .param("now", System.currentTimeMillis())
             .param("id", id).param("expected", expectedNextFireAt)
             .execute();
         return r != null && r.rows() > 0;
+    }
+
+    /** 续租；只有当前 owner 仍持有租约时成功。 */
+    public boolean renewLease(String accountId, String id, String owner, long leaseTtlMs) {
+        if (leaseTtlMs <= 0) return false;
+        return db(accountId).query("UPDATE schedule SET lease_expires_at = :expires "
+                + "WHERE id = :id AND lease_owner = :owner AND next_fire_at = 0")
+            .param("expires", System.currentTimeMillis() + leaseTtlMs)
+            .param("id", id).param("owner", owner)
+            .execute().rows() > 0;
+    }
+
+    /** 回收过期租约：按 cron 重排，交给任意副本再次认领。 */
+    public int reclaimExpiredLeases(String accountId, long now) {
+        int n = 0;
+        for (var s : db(accountId).query("SELECT * FROM schedule WHERE next_fire_at = 0 "
+                + "AND paused = 0 AND lease_expires_at > 0 AND lease_expires_at <= :now",
+                now).list(com.jujin.freeway.db.Row.class).stream()
+            .map(ScheduleStore::toSchedule).toList()) {
+            long next = nextFireAt(s.cron(), now);
+            var r = db(accountId).query("UPDATE schedule SET next_fire_at = :next, "
+                    + "lease_owner = NULL, lease_expires_at = 0 "
+                    + "WHERE id = :id AND next_fire_at = 0 AND lease_owner IS NOT NULL "
+                    + "AND lease_expires_at <= :now")
+                .param("next", next).param("id", s.id()).param("now", now)
+                .execute();
+            if (r != null && r.rows() > 0) n++;
+        }
+        return n;
     }
 
     /** 触发结束：记录结果并排下一次。 */
     @Override
     public void finish(String accountId, String id, long nextFireAt, boolean ok, String error) {
         db(accountId).query("UPDATE schedule SET next_fire_at = :next, last_fired_at = :now, "
-                + "last_status = :status, last_error = :err WHERE id = :id")
+                + "last_status = :status, last_error = :err, lease_owner = NULL, "
+                + "lease_expires_at = 0 WHERE id = :id")
             .param("next", nextFireAt)
             .param("now", System.currentTimeMillis())
             .param("status", ok ? "ok" : "failed")
@@ -224,8 +265,15 @@ public final class ScheduleStore implements ScheduleStorePort {
     @Override
     public int rescheduleOrphans(String accountId, java.util.function.ToLongFunction<String> nextFromCron) {
         int n = 0;
+        long now = System.currentTimeMillis();
         for (var s : list(accountId)) {
             if (!s.paused() && s.nextFireAt() == 0) {
+                var lease = db(accountId).query("SELECT lease_owner, lease_expires_at FROM schedule "
+                        + "WHERE id = :id", s.id()).one(com.jujin.freeway.db.Row.class).orElse(null);
+                if (lease != null && lease.string("lease_owner") != null
+                        && lease.longValue("lease_expires_at") > now) {
+                    continue; // 别的副本正在跑
+                }
                 long next = nextFromCron.applyAsLong(s.cron());
                 if (next > 0) {
                     setPaused(accountId, s.id(), false, next);

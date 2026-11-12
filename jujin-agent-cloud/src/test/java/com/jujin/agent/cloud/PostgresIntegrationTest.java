@@ -1,0 +1,87 @@
+package com.jujin.agent.cloud;
+
+import com.jujin.agent.cloud.store.CloudDatabase;
+import com.jujin.agent.cloud.store.PostgresAccountDatabases;
+import com.jujin.agent.cloud.store.PostgresScheduleStore;
+import com.jujin.agent.ledger.AttributionStore;
+import com.jujin.agent.scheduler.ScheduleStore;
+import com.jujin.agent.storage.port.Decision;
+import com.jujin.freeway.commons.coercion.CoercerDefault;
+import com.jujin.freeway.ioc.symbol.SymbolProvider;
+import com.jujin.freeway.ioc.symbol.SymbolSource;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
+
+import java.time.LocalDate;
+import java.util.List;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+/**
+ * 真实 PostgreSQL 集成测试（需显式提供 JJ_TEST_POSTGRES_URL + JDBC 驱动）。
+ *
+ * <p>H2 的 PostgreSQL 方言不支持 `ON CONFLICT`，所以归因 upsert 与租约 CAS
+ * 必须用真实 PG 验证。CI 默认没有 PG 会跳过；发布前应带 DSN 跑一次。
+ */
+@EnabledIfEnvironmentVariable(named = "JJ_TEST_POSTGRES_URL", matches = ".+")
+class PostgresIntegrationTest {
+
+    private CloudDatabase database;
+
+    @AfterEach
+    void cleanup() {
+        if (database != null) database.close();
+        System.clearProperty("agent.cloud.postgres.url");
+        System.clearProperty("agent.cloud.postgres.username");
+        System.clearProperty("agent.cloud.postgres.password");
+    }
+
+    private CloudDatabase db() {
+        System.setProperty("agent.cloud.postgres.url", System.getenv("JJ_TEST_POSTGRES_URL"));
+        System.setProperty("agent.cloud.postgres.username",
+            System.getenv().getOrDefault("JJ_TEST_POSTGRES_USERNAME", "postgres"));
+        System.setProperty("agent.cloud.postgres.password",
+            System.getenv().getOrDefault("JJ_TEST_POSTGRES_PASSWORD", ""));
+        database = new CloudDatabase(
+            SymbolSource.of(new CoercerDefault(), SymbolProvider.systemProperties()));
+        return database;
+    }
+
+    @Test
+    void attributionUpsertIsIdempotentOnPostgres() {
+        var ledger = new AttributionStore(new PostgresAccountDatabases(db()));
+        String account = "it-" + System.nanoTime();
+        var id = "CN:600519:value:2026-11-12";
+        ledger.recordDecision(account, id, new Decision(
+            LocalDate.of(2026, 11, 12), "CN", "600519", "value", "value",
+            "BUY", 50, 0.8));
+        // 同一个 diagnosisId 再写一次：Postgres ON CONFLICT 必须覆盖而不是新增
+        ledger.recordDecision(account, id, new Decision(
+            LocalDate.of(2026, 11, 12), "CN", "600519", "value", "value",
+            "HOLD", 20, 0.6));
+
+        assertEquals(1, ledger.decisionCount(account), "幂等 upsert 只能留一行");
+        var recent = ledger.recentDecisions(account, "value", 10);
+        assertEquals("HOLD", recent.get(0).decision(), "第二次写入必须覆盖");
+    }
+
+    @Test
+    void scheduleLeaseClaimIsExclusiveOnPostgres() throws Exception {
+        var store = new PostgresScheduleStore(db());
+        String account = "it-" + System.nanoTime();
+        store.create(account, "s1", "集成测试", "分析 600519", "0 9 * * 1-5", 1000L);
+
+        assertTrue(store.claimDue(account, "s1", 1000L, "replica-A", 1L));
+        assertFalse(store.claimDue(account, "s1", 0L, "replica-B", 60_000L),
+            "active lease 必须阻止第二个副本");
+
+        assertTrue(store.claimDue(account, "s1", 0L, "replica-A", 1L) == false,
+            "下一副本不能绕过 active lease");
+        Thread.sleep(5);
+        assertEquals(1, store.reclaimExpiredLeases(account, System.currentTimeMillis()));
+        var s = store.get(account, "s1");
+        assertTrue(s.nextFireAt() > 0);
+        assertTrue(store.claimDue(account, "s1", s.nextFireAt(), "replica-B", 60_000L));
+    }
+}

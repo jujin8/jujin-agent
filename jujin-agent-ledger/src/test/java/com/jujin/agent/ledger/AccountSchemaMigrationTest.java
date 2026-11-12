@@ -82,8 +82,8 @@ class AccountSchemaMigrationTest {
             "重跑迁移不得删除既有数据");
         assertEquals(1, db2.query("SELECT COUNT(*) FROM " + PublicDatabases.MIGRATION_TABLE
                 + " WHERE version = 'V601'").one(Integer.class).orElse(0), "旧库应补登 V601");
-        assertEquals(2, db2.query("SELECT COUNT(*) FROM " + PublicDatabases.MIGRATION_TABLE)
-            .one(Integer.class).orElse(0), "V600 仍在、V601 补上，共两条");
+        assertEquals(3, db2.query("SELECT COUNT(*) FROM " + PublicDatabases.MIGRATION_TABLE)
+            .one(Integer.class).orElse(0), "V600/V601/V602 各一条");
     }
 
     private static boolean tableExists(com.jujin.freeway.db.Database db, String name) {

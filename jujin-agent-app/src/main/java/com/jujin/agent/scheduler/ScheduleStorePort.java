@@ -19,6 +19,13 @@ public interface ScheduleStorePort {
 
     boolean claimDue(String accountId, String id, long expectedNextFireAt);
 
+    boolean claimDue(String accountId, String id, long expectedNextFireAt,
+                     String owner, long leaseTtlMs);
+
+    boolean renewLease(String accountId, String id, String owner, long leaseTtlMs);
+
+    int reclaimExpiredLeases(String accountId, long now);
+
     void finish(String accountId, String id, long nextFireAt, boolean ok, String error);
 
     void recordRun(String accountId, ScheduleStore.Run run);

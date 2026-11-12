@@ -40,7 +40,7 @@ public final class PostgresScheduleStore implements ScheduleStorePort {
 
     @Override
     public boolean setPaused(String accountId, String id, boolean paused, long nextFireAt) {
-        return db.execute("UPDATE cloud_schedule SET paused = ?, next_fire_at = ? "
+        return db.execute("UPDATE cloud_schedule SET paused = ?, next_fire_at = ?, lease_owner = NULL, lease_expires_at = 0 "
                 + "WHERE account_id = ? AND id = ?",
             paused ? 1 : 0, paused ? 0 : nextFireAt, accountId, id).rows() > 0;
     }
@@ -53,15 +53,49 @@ public final class PostgresScheduleStore implements ScheduleStorePort {
 
     @Override
     public boolean claimDue(String accountId, String id, long expectedNextFireAt) {
-        return db.execute("UPDATE cloud_schedule SET next_fire_at = 0 WHERE account_id = ? "
-                + "AND id = ? AND paused = 0 AND next_fire_at = ?",
-            accountId, id, expectedNextFireAt).rows() > 0;
+        return claimDue(accountId, id, expectedNextFireAt, "local", 0);
+    }
+
+    @Override
+    public boolean claimDue(String accountId, String id, long expectedNextFireAt,
+                            String owner, long leaseTtlMs) {
+        long expires = leaseTtlMs > 0 ? System.currentTimeMillis() + leaseTtlMs : 0;
+        return db.execute("UPDATE cloud_schedule SET next_fire_at = 0, lease_owner = ?, "
+                + "lease_expires_at = ? WHERE account_id = ? AND id = ? AND paused = 0 "
+                + "AND next_fire_at = ? AND (lease_owner IS NULL OR lease_expires_at <= ?)",
+            owner, expires, accountId, id, expectedNextFireAt, System.currentTimeMillis()).rows() > 0;
+    }
+
+    @Override
+    public boolean renewLease(String accountId, String id, String owner, long leaseTtlMs) {
+        if (leaseTtlMs <= 0) return false;
+        return db.execute("UPDATE cloud_schedule SET lease_expires_at = ? WHERE account_id = ? "
+                + "AND id = ? AND lease_owner = ? AND next_fire_at = 0",
+            System.currentTimeMillis() + leaseTtlMs, accountId, id, owner).rows() > 0;
+    }
+
+    @Override
+    public int reclaimExpiredLeases(String accountId, long now) {
+        int n = 0;
+        for (Row r : db.query("SELECT * FROM cloud_schedule WHERE account_id = ? "
+                + "AND next_fire_at = 0 AND paused = 0 AND lease_expires_at > 0 "
+                + "AND lease_expires_at <= ?", accountId, now).list(Row.class)) {
+            var s = toSchedule(r);
+            long next = ScheduleStore.nextFireAt(s.cron(), now);
+            int rows = db.execute("UPDATE cloud_schedule SET next_fire_at = ?, lease_owner = NULL, "
+                    + "lease_expires_at = 0 WHERE account_id = ? AND id = ? AND next_fire_at = 0 "
+                    + "AND lease_owner IS NOT NULL AND lease_expires_at <= ?",
+                next, accountId, s.id(), now).rows();
+            if (rows > 0) n++;
+        }
+        return n;
     }
 
     @Override
     public void finish(String accountId, String id, long nextFireAt, boolean ok, String error) {
         db.execute("UPDATE cloud_schedule SET next_fire_at = ?, last_fired_at = ?, "
-                + "last_status = ?, last_error = ? WHERE account_id = ? AND id = ?",
+                + "last_status = ?, last_error = ?, lease_owner = NULL, lease_expires_at = 0 "
+                + "WHERE account_id = ? AND id = ?",
             nextFireAt, System.currentTimeMillis(), ok ? "ok" : "failed", error, accountId, id);
     }
 
@@ -125,8 +159,16 @@ public final class PostgresScheduleStore implements ScheduleStorePort {
     @Override
     public int rescheduleOrphans(String accountId, java.util.function.ToLongFunction<String> nextFromCron) {
         int n = 0;
+        long now = System.currentTimeMillis();
         for (var s : list(accountId)) {
             if (!s.paused() && s.nextFireAt() == 0) {
+                var lease = db.query("SELECT lease_owner, lease_expires_at FROM cloud_schedule "
+                        + "WHERE account_id = ? AND id = ?", accountId, s.id())
+                    .one(Row.class).orElse(null);
+                if (lease != null && lease.string("lease_owner") != null
+                        && lease.longValue("lease_expires_at") > now) {
+                    continue;
+                }
                 long next = nextFromCron.applyAsLong(s.cron());
                 if (next > 0) {
                     setPaused(accountId, s.id(), false, next);

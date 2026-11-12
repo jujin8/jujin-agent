@@ -34,6 +34,7 @@ public final class ScheduleLoop {
     private final ScheduleStorePort store;
     private final ScheduleRunner runner;
     private final AccountDirectoryPort accounts;
+    private final String ownerId = instanceId();
     private final ScheduledExecutorService executor = Executors.newSingleThreadScheduledExecutor(
         Thread.ofPlatform().daemon(true).name("user-schedule").factory());
 
@@ -43,6 +44,19 @@ public final class ScheduleLoop {
         this.runner = runner;
         this.accounts = accounts;
     }
+
+    /** 副本标识：主机名 + pid；拿不到就随机 UUID。 */
+    private static String instanceId() {
+        try {
+            return java.net.InetAddress.getLocalHost().getHostName()
+                + ":" + ProcessHandle.current().pid();
+        } catch (Exception e) {
+            return "replica-" + java.util.UUID.randomUUID();
+        }
+    }
+
+    /** 租约时长：大于一次常规任务；心跳会续租，崩溃后最多这么久被其他副本回收。 */
+    static final long LEASE_TTL_MS = 5 * 60 * 1000;
 
     /** 启动（幂等）。 */
     public void start() {
@@ -85,12 +99,17 @@ public final class ScheduleLoop {
             } catch (RuntimeException e) {
                 LOG.debug("[schedule] 收尸失败 {}: {}", accountId, e.getMessage());
             }
+            try {
+                store.reclaimExpiredLeases(accountId, now);
+            } catch (RuntimeException e) {
+                LOG.debug("[schedule] 租约回收失败 {}: {}", accountId, e.getMessage());
+            }
             for (var s : store.due(accountId, now)) {
-                if (!store.claimDue(accountId, s.id(), s.nextFireAt())) {
+                if (!store.claimDue(accountId, s.id(), s.nextFireAt(), ownerId, LEASE_TTL_MS)) {
                     continue;   // 别的实例已认领
                 }
                 try {
-                    runner.fire(account, s);
+                    runner.fire(account, s, ownerId);
                 } catch (RuntimeException e) {
                     LOG.warn("[schedule] 触发失败 {}: {}", s.id(), e.getMessage());
                     // 失败也要排下一次，否则这条任务永久停摆

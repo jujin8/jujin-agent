@@ -92,6 +92,11 @@ public final class ScheduleRunner implements AutoCloseable {
      * </ol>
      */
     public String fire(AccountContext account, ScheduleStore.Schedule s) {
+        return fire(account, s, "local");
+    }
+
+    /** owner 用于续租；空/未知 owner 时只续运行心跳。 */
+    public String fire(AccountContext account, ScheduleStore.Schedule s, String leaseOwner) {
         String accountId = account.accountId();
         long firedAt = System.currentTimeMillis();
         String runId = "run-" + UUID.randomUUID().toString().substring(0, 8);
@@ -119,8 +124,8 @@ public final class ScheduleRunner implements AutoCloseable {
             store.beginRun(accountId, runId, s.id(), firedAt);
             // 心跳：长任务也健康，所以判僵尸看心跳而不是时长
             hb = heartbeatExec.scheduleWithFixedDelay(
-                () -> safeHeartbeat(accountId, runId), HEARTBEAT_SECONDS, HEARTBEAT_SECONDS,
-                TimeUnit.SECONDS);
+                () -> safeHeartbeat(accountId, runId, s.id(), leaseOwner),
+                HEARTBEAT_SECONDS, HEARTBEAT_SECONDS, TimeUnit.SECONDS);
 
             String sessionId = "schedule-" + s.id();
             var ref = new java.util.concurrent.atomic.AtomicReference<TurnExecution.Result>();
@@ -179,9 +184,12 @@ public final class ScheduleRunner implements AutoCloseable {
         return text;
     }
 
-    private void safeHeartbeat(String accountId, String runId) {
+    private void safeHeartbeat(String accountId, String runId, String scheduleId, String owner) {
         try {
             store.heartbeat(accountId, runId);
+            if (owner != null && !owner.isBlank()) {
+                store.renewLease(accountId, scheduleId, owner, ScheduleLoop.LEASE_TTL_MS);
+            }
         } catch (RuntimeException e) {
             LOG.debug("[schedule] 心跳失败 {}: {}", runId, e.getMessage());
         }
