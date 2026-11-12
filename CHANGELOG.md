@@ -7388,3 +7388,9 @@ aigu +108.4%（超额+65.4pp）| momentum +34.5% | garp +18.5% | value +13.5%—
 | `DIAGNOSIS_DEBATE_ROUNDS` | `3` | 牛熊辩论轮次 |
 | `DIAGNOSIS_RISK_ROUNDS` | `2` | 风险辩论轮次 |
 | `MEMORY_MAX_ENTRIES` | `50` | 记忆日志最大条数 |
+## 账户/云改造 15：运行时租约与审批跨副本（2026-11-12）
+
+新增 `TurnLeaseStore`/`ApprovalGrantStore` 及其 Postgres 实现；`TurnRunner` 的会话闸、
+取消标记与卡住通知，以及会话审批授权改为跨副本共享。cloud schema 增加
+`cloud_turn_lease`/`cloud_approval_grant`。真实 PG 集成测试 6/6 通过；默认测试
+1773 → 1775（PG 用例需 DSN）。TurnQueue/SteerMailbox 仍是进程内状态。

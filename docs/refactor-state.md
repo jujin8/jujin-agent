@@ -4502,3 +4502,25 @@ cloud adapter 原先的 `db.transaction(...)` 会让并发请求互相打断。�
 默认 `mvn verify` 仍跳过环境门控的 5 个 PG 用例；带
 `JJ_TEST_POSTGRES_URL=jdbc:postgresql://127.0.0.1:5432/jujin8` 实跑 5/5 通过。
 测试总数 1773（默认 10 skip）。
+
+
+### 账户/云改造 15：运行时租约与审批跨副本（2026-11-12）
+
+- 新增 `TurnLeaseStore`：
+  - 本地 `InMemoryTurnLeaseStore`；
+  - cloud `PostgresTurnLeaseStore`（`cloud_turn_lease`）：会话闸 generation、取消标记、
+    卡住通知标记都落共享库；租约 60s，`TurnRunner` 心跳续租；
+- `TurnRunner` 移除进程内 `running/cancelFlags/stallNotified` map，改为依赖 `TurnLeaseStore`；
+  cloud 使用 `.primary()` Postgres 实现；
+- 新增 `ApprovalGrantStore`：
+  - 本地 `InMemoryApprovalGrantStore`；
+  - cloud `PostgresApprovalGrantStore`（`cloud_approval_grant`）；
+  - `ApprovalGrants` 委托存储，本地/cloud wiring 分别绑定；
+- cloud schema 增加 `cloud_turn_lease`、`cloud_approval_grant`；
+- `PostgresIntegrationTest` 增加运行时租约/审批用例，本机 PG 6/6 通过。
+
+测试 1773 → 1775（H2 +1，PG +1 默认跳过）；`mvn verify` 全绿。
+
+**边界**：`TurnQueue` 与 `SteerMailbox` 仍是 harness 进程内状态（队列有 SessionStore 快照，
+但没有跨副本轮询）；多副本请求仍需会话粘性，或下一步把它们也端口化。取消/审批已跨副本，
+但 `AsyncTurns.running` 仍主要用于本实例并发计数。
