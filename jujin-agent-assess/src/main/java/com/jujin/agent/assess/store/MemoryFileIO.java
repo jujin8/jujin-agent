@@ -16,32 +16,19 @@ import java.util.Set;
 /**
  * 记忆文件的 IO 与迁移。
  */
-final class MemoryFileIO {
+final class MemoryFileIO implements DiagnosisMemoryStore.MemoryIO {
 
     private static final Logger LOG = LoggerFactory.getLogger(MemoryFileIO.class);
     private static final Set<String> KNOWN_INVEST_STYLES =
         Set.of("momentum", "value", "garp", "quant");
 
     private final Path baseDir;
-    private final Map<String, DiagnosisMemory.PastEntry> cache;
-    private final Map<String, String> lastReflections;
-
     private final java.time.Clock clock;
 
-    MemoryFileIO(Path baseDir,
-                 Map<String, DiagnosisMemory.PastEntry> cache,
-                 Map<String, String> lastReflections) {
-        this(baseDir, cache, lastReflections, java.time.Clock.systemDefaultZone());
-    }
-
-    MemoryFileIO(Path baseDir,
-                 Map<String, DiagnosisMemory.PastEntry> cache,
-                 Map<String, String> lastReflections,
-                 java.time.Clock clock) {
+    MemoryFileIO(Path baseDir, java.time.Clock clock) {
         this.baseDir = baseDir;
-        this.cache = cache;
-        this.lastReflections = lastReflections;
         this.clock = clock;
+        migrateLegacyFiles();
     }
 
     // ═══════════════════════════════════════════════════════════
@@ -69,7 +56,9 @@ final class MemoryFileIO {
     // 加载 / 保存
     // ═══════════════════════════════════════════════════════════
 
-    void loadAll() {
+    @Override
+    public Map<String, DiagnosisMemory.PastEntry> loadAll() {
+        var loaded = new LinkedHashMap<String, DiagnosisMemory.PastEntry>();
         try (var files = Files.list(baseDir)) {
             files.filter(f -> f.toString().endsWith(".json") && !f.getFileName().toString().startsWith("."))
                 .forEach(f -> {
@@ -95,7 +84,7 @@ final class MemoryFileIO {
                         String parsedStyle = obj.getString("investStyle");
                         if (parsedStyle == null || parsedStyle.isBlank())
                             parsedStyle = investStyle;
-                        cache.put(key(ticker, parsedStyle), new DiagnosisMemory.PastEntry(
+                        loaded.put(key(ticker, parsedStyle), new DiagnosisMemory.PastEntry(
                             ticker, parsedStyle,
                             obj.getString("market"), obj.getString("date"), obj.getString("decision"),
                             obj.getInt("confidence") != null ? obj.getInt("confidence") : 0,
@@ -124,6 +113,7 @@ final class MemoryFileIO {
                 }
             });
         } catch (IOException ignored) {}
+        return loaded;
     }
 
     /** 旧文件没有 expiresAt → 用「日期 + 该重要度的 TTL」推算（空 = 永久）。 */
@@ -141,7 +131,8 @@ final class MemoryFileIO {
         }
     }
 
-    void save(String ticker, DiagnosisMemory.PastEntry entry) {
+    @Override
+    public void save(DiagnosisMemory.PastEntry entry) {
         try {
             var m = new LinkedHashMap<String, Object>();
             StoreFormat.putVersion(m, DiagnosisMemory.MEMORY_FORMAT_VERSION);
@@ -163,7 +154,7 @@ final class MemoryFileIO {
             com.jujin.agent.storage.AtomicFile.writeString(baseDir.resolve(filename(entry.ticker(), entry.investStyle())),
                 JsonUtils.stringify(m));
         } catch (IOException e) {
-            LOG.warn("Failed to save memory for {}", ticker, e);
+            LOG.warn("Failed to save memory for {}", entry.ticker(), e);
         }
     }
 
@@ -232,38 +223,41 @@ final class MemoryFileIO {
         return baseDir.resolve(".last_reflections.json");
     }
 
-    void saveLastReflections() {
+    @Override
+    public void saveLastReflections(Map<String, String> reflections) {
         try {
             var copy = new LinkedHashMap<String, Object>();
             StoreFormat.putVersion(copy, DiagnosisMemory.MEMORY_FORMAT_VERSION);
-            for (var e : lastReflections.entrySet()) {
-                copy.put(e.getKey(), e.getValue());
-            }
+            copy.putAll(reflections);
             com.jujin.agent.storage.AtomicFile.writeString(lastReflectionsFile(), JsonUtils.stringify(copy));
         } catch (IOException e) {
             LOG.warn("Failed to persist lastReflections: {}", e.getMessage());
         }
     }
 
-    void loadLastReflections() {
+    @Override
+    public Map<String, String> loadLastReflections() {
+        var loaded = new LinkedHashMap<String, String>();
         Path f = lastReflectionsFile();
-        if (!Files.exists(f)) return;
+        if (!Files.exists(f)) return loaded;
         try {
             JsonObject obj = JsonUtils.parseObject(Files.readString(f));
             if (obj != null) {
                 for (String key : obj.keySet()) {
                     if (StoreFormat.VERSION_KEY.equals(key)) continue; // 版本字段，非条目
                     String val = obj.getString(key);
-                    if (val != null) lastReflections.put(key, val);
+                    if (val != null) loaded.put(key, val);
                 }
-                LOG.info("Loaded {} lastReflections entries from disk", lastReflections.size());
+                LOG.info("Loaded {} lastReflections entries from disk", loaded.size());
             }
         } catch (Exception e) {
             LOG.warn("Failed to load lastReflections: {}", e.getMessage());
         }
+        return loaded;
     }
 
-    void deleteFile(String ticker, String investStyle) {
+    @Override
+    public void delete(String ticker, String investStyle) {
         try {
             Files.deleteIfExists(baseDir.resolve(filename(ticker, investStyle)));
         } catch (IOException ignored) {}

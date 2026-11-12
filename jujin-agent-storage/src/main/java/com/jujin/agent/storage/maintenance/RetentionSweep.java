@@ -51,8 +51,7 @@ public final class RetentionSweep {
         files += purgeOlderThan(home.resolve(StoragePaths.RUNTIME_CHECKPOINT), Duration.ofDays(1), "checkpoint");
         files += purgeOlderThan(home.resolve(StoragePaths.OUTPUTS_BATCH), Duration.ofDays(14), "batch-output");
         files += purgeOlderThan(home.resolve(StoragePaths.OUTPUTS_BACKTEST), Duration.ofDays(14), "backtest-snapshot");
-        files += purgeOlderThan(home.resolve(StoragePaths.STORE_DIAGNOSIS_NODE_CACHE), Duration.ofDays(14), "node-cache");
-        files += purgeOlderThan(home.resolve(StoragePaths.STORE_DIAGNOSIS_ANALYST_CACHE), Duration.ofDays(14), "analyst-cache");
+        files += purgeAccountCaches(Duration.ofDays(14));
         // HTML 诊股报告：每次诊断一个新时间戳文件，无 TTL 会无限累积；
         // 历史结论已存 JSONL，HTML 保留 90 天供回看
         files += purgeOlderThan(home.resolve(StoragePaths.OUTPUTS_REPORTS), Duration.ofDays(90), "report-html");
@@ -97,6 +96,26 @@ public final class RetentionSweep {
             }
         }
         return List.copyOf(out);
+    }
+
+    /** 诊断缓存已按账户分区；逐账户清理，旧全局目录只服务迁移。 */
+    private int purgeAccountCaches(Duration ttl) {
+        Path root = home.resolve(StoragePaths.ACCOUNTS_DIR);
+        if (!Files.isDirectory(root)) return 0;
+        int purged = 0;
+        try (Stream<Path> accounts = Files.list(root)) {
+            for (Path dir : accounts.filter(Files::isDirectory).toList()) {
+                String id = dir.getFileName().toString();
+                if (!StoragePaths.isValidAccountId(id)) continue;
+                purged += purgeOlderThan(home.resolve(
+                    StoragePaths.accountDiagnosisAnalystCache(id)), ttl, "analyst-cache");
+                purged += purgeOlderThan(home.resolve(
+                    StoragePaths.accountDiagnosisNodeCache(id)), ttl, "node-cache");
+            }
+        } catch (IOException e) {
+            LOG.warn("[retention] 账户诊断缓存清理失败: {}", e.getMessage());
+        }
+        return purged;
     }
 
     /** 删除目录下早于 TTL 的文件（按修改时间），返回删除数。 */

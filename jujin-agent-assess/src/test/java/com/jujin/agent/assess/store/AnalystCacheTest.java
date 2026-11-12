@@ -21,24 +21,33 @@ class AnalystCacheTest {
 
     @Test
     void differentModelsDoNotShareCache() {
-        AnalystCache.save(CODE, Market.CN, "role_market", DAY,
+        AnalystCache.save("local", CODE, Market.CN, "role_market", DAY,
             "真实模型给的结论", "bullish", 72, "value", "model-a");
 
-        var same = AnalystCache.load(CODE, Market.CN, "role_market", DAY, "value", "model-a");
+        var same = AnalystCache.load("local", CODE, Market.CN, "role_market", DAY, "value", "model-a");
         assertNotNull(same, "同模型必须命中");
         assertEquals("真实模型给的结论", same.summary());
 
-        assertNull(AnalystCache.load(CODE, Market.CN, "role_market", DAY, "value", "model-b"),
+        assertNull(AnalystCache.load("local", CODE, Market.CN, "role_market", DAY, "value", "model-b"),
             "换模型不能命中旧缓存");
-        assertNull(AnalystCache.load(CODE, Market.CN, "role_market", DAY, "value", ""),
+        assertNull(AnalystCache.load("local", CODE, Market.CN, "role_market", DAY, "value", ""),
             "未声明模型（测试替身/桩）与具名模型互不命中");
     }
 
     /** 空模型统一落成 unknown 段，文件名可读、不出现空段。 */
     @Test
     void blankModelGetsStableSegment() {
-        AnalystCache.save(CODE, Market.CN, "role_news", DAY, "桩内容", "neutral", 50, "value", "");
-        assertNotNull(AnalystCache.load(CODE, Market.CN, "role_news", DAY, "value", ""));
-        assertNull(AnalystCache.load(CODE, Market.CN, "role_news", DAY, "value", "deepseek-v4-flash"));
+        AnalystCache.save("local", CODE, Market.CN, "role_news", DAY, "桩内容", "neutral", 50, "value", "");
+        assertNotNull(AnalystCache.load("local", CODE, Market.CN, "role_news", DAY, "value", ""));
+        assertNull(AnalystCache.load("local", CODE, Market.CN, "role_news", DAY, "value", "deepseek-v4-flash"));
     }
+    /** 账户记忆/心法会进分析师 prompt —— 不同账户绝不能复用同一份缓存。 */
+    @Test
+    void differentAccountsDoNotShareCache() {
+        AnalystCache.save("alice", CODE, Market.CN, "role_market", DAY,
+            "alice 的结论", "bullish", 70, "value", "model-a");
+        assertNotNull(AnalystCache.load("alice", CODE, Market.CN, "role_market", DAY, "value", "model-a"));
+        assertNull(AnalystCache.load("bob", CODE, Market.CN, "role_market", DAY, "value", "model-a"));
+    }
+
 }

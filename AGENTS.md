@@ -83,7 +83,8 @@ JJ_DATA=/Users/dzb/Projects/jujin-agent-data/data java -jar jujin-agent-app/targ
 `scripts/check-retired.sh` 会拦住回退。
 
 **存储端口**: `WatchlistPort` / `PortfolioPort` / `SessionStorePort` / `AgentMemoryPort` /
-`AccountDirectoryPort` / `UserProfilePort` / `ScheduleStorePort` / `DiagnosisStorePort`
+`AccountDirectoryPort` / `UserProfilePort` / `ScheduleStorePort` / `DiagnosisStorePort` /
+`DiagnosisMemoryStore` / `AlertStorePort` / `NodeDetailStore`
 由本地实现实现；cloud 用 `jujin-agent-cloud` 的 Postgres 实现以 `.primary()` 覆盖，
 业务逻辑不复制。`AccountDatabasePort`/`AttributionStorePort` 让归因账本同一份 SQL 跑
 SQLite 或共享 Postgres；`ScheduleLoop` 通过共享 `AccountDirectoryPort` 枚举账户，并使用 owner/TTL 租约认领
@@ -101,7 +102,8 @@ cloud/DB 测试直连真实 PostgreSQL（默认本机 `jujin8`，`JJ_TEST_POSTGR
 `TurnLeaseStore`（cloud Postgres），审批授权走 `ApprovalGrantStore`；`TurnQueue`/
 `SteerMailbox` 通过 backend 端口支持 cloud Postgres 跨副本读取；`AsyncTurns` 的运行登记
 走 `AsyncRunningStore`（每 3 分钟续期），全局并发由 `AsyncSlotStore` 控制，队列上限由
-`cloud_turn_queue_state.queued` CAS 保证。
+`cloud_turn_queue_state.queued` CAS 保证。诊断记忆/预警/节点明细也走端口；分析师缓存
+与节点明细缓存按 `accounts/<id>/diagnosis/...` 隔离，不能再跨账户复用。
 
 **文档读取**: `read_document` 的 PDF 分支走 `PdfBoxTextExtractor`（PDFBox 2.0.37，
 32MB / 200 页 / 30s，只抽嵌入文字）；扫描件无文字走 `PdfOcrExtractor` 降级，

@@ -470,6 +470,16 @@ public final class StoragePaths {
         return accountPath(accountId, "diagnosis/index");
     }
 
+    /** 账户内的分析师缓存：{@code accounts/<id>/diagnosis/analyst-cache}。 */
+    public static String accountDiagnosisAnalystCache(String accountId) {
+        return accountPath(accountId, "diagnosis/analyst-cache");
+    }
+
+    /** 账户内的节点明细缓存：{@code accounts/<id>/diagnosis/node-cache}。 */
+    public static String accountDiagnosisNodeCache(String accountId) {
+        return accountPath(accountId, "diagnosis/node-cache");
+    }
+
     /** 账户内的价格预警文件：{@code accounts/<id>/alerts.json}。 */
     public static String accountAlerts(String accountId) {
         return accountPath(accountId, "alerts.json");

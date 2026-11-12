@@ -18,6 +18,9 @@ import com.jujin.agent.cloud.store.PostgresScheduleStore;
 import com.jujin.agent.cloud.store.PostgresUserProfileStore;
 import com.jujin.agent.cloud.store.PostgresPortfolioRepository;
 import com.jujin.agent.cloud.store.PostgresSessionStore;
+import com.jujin.agent.cloud.store.PostgresAlertStore;
+import com.jujin.agent.cloud.store.PostgresNodeDetailStore;
+import com.jujin.agent.cloud.store.PostgresDiagnosisMemoryStore;
 import com.jujin.agent.cloud.store.PostgresWatchlistStore;
 import com.jujin.agent.runtime.event.EventProtocol;
 import com.jujin.agent.runtime.identity.RequestAccount;
@@ -27,6 +30,8 @@ import com.jujin.agent.harness.loop.SteerMailbox;
 import com.jujin.agent.runtime.identity.RequestContext;
 import com.jujin.agent.abilities.support.profile.InvestorProfile;
 import com.jujin.agent.assess.core.DiagnosisResult;
+import com.jujin.agent.assess.store.DiagnosisMemories;
+import com.jujin.agent.assess.store.NodeDetailStore;
 import com.jujin.agent.scheduler.ScheduleStore;
 import com.jujin.agent.storage.db.PlaybookStore;
 import com.jujin.agent.storage.model.PlaybookEntry;
@@ -316,4 +321,42 @@ class CloudStorageAdaptersTest {
         assertTrue(store.pendingQueues().stream()
             .anyMatch(q -> q.accountId().equals(acct) && q.sessionId().equals("s1")));
     }
+    @Test
+    void alertsAndNodeDetailsAreAccountScoped() {
+        var alerts = new PostgresAlertStore(database);
+        alerts.save(acct, List.of(new com.jujin.agent.account.AlertService.Alert(
+            "600519", "贵州茅台", BigDecimal.valueOf(1800), "above", false)));
+        assertEquals(1, alerts.load(acct).size());
+        assertTrue(alerts.load(acctB).isEmpty());
+        assertEquals(List.of(acct), alerts.accounts().stream()
+            .filter(a -> a.equals(acct) || a.equals(acctB)).toList());
+
+        var details = new PostgresNodeDetailStore(database);
+        var nodes = Map.of("pm", new NodeDetailStore.Detail("最终结论", 100, "bullish", "HOLD"));
+        details.save(acct, "600519", Market.CN, "value", "full",
+            java.time.LocalDate.of(2026, 1, 5), nodes);
+        assertTrue(details.exists(acct, "600519", Market.CN, "value", "full",
+            java.time.LocalDate.of(2026, 1, 5)));
+        assertEquals("HOLD", details.load(acct, "600519", Market.CN, "value", "full",
+            java.time.LocalDate.of(2026, 1, 5)).get("pm").summary());
+        assertFalse(details.exists(acctB, "600519", Market.CN, "value", "full",
+            java.time.LocalDate.of(2026, 1, 5)));
+    }
+
+    @Test
+    void diagnosisMemoriesAreAccountScoped() {
+        var store = new PostgresDiagnosisMemoryStore(database);
+        var memories = new DiagnosisMemories(store, 50, java.time.Clock.systemDefaultZone());
+        var result = new DiagnosisResult(
+            "600519", "贵州茅台", java.time.LocalDate.now().toString(),
+            DiagnosisResult.Decision.BUY, BigDecimal.valueOf(0.8), "r", List.of(), "", "", "", "",
+            BigDecimal.valueOf(50), "", "", "", null, "[]", false, "");
+        memories.forAccount(acct).markPending("600519", "value", Market.CN, result);
+
+        assertEquals(1, memories.forAccount(acct).listEntries().size());
+        assertTrue(memories.forAccount(acctB).listEntries().isEmpty());
+        assertTrue(memories.accounts().contains(acct));
+        assertFalse(memories.accounts().contains(acctB));
+    }
+
 }

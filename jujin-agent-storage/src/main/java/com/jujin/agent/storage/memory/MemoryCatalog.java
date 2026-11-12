@@ -22,8 +22,8 @@ import java.util.Optional;
  * 形式统一了，语义反而丢了。**要收口的是归属，不是 API。**
  *
  * <h2>清点结果（2026-11-11）</h2>
- * 三处曾经全局的用户数据（诊断记忆 / 诊断历史+索引 / 预警）**已分区到 accounts/<id>/**，
- * 旧位置降级为 `legacy.*`（只服务一次性迁移）。此前它们会串味：
+ * 诊断记忆 / 诊断历史+索引 / 预警 / 分析师缓存 / 节点明细缓存都已分区到
+ * `accounts/<id>/`，旧位置降级为 `legacy.*`（只服务一次性迁移）。此前它们会串味：
  * <ul>
  *   <li>{@code diagnosis.memory}：完全无账户维度，A 账户的诊断会成为 B 的"上次经验"；</li>
  *   <li>{@code diagnosis.history}：写入带 accountId，**读取不带** —— 读回谁的最新诊断取决于落盘顺序；</li>
@@ -99,13 +99,13 @@ public final class MemoryCatalog {
             "覆盖写", null),
         new MemoryDomain("market.stocks", MemoryScope.PUBLIC, StoragePaths.MARKET_STOCKS, "market",
             "覆盖写", null),
-        // 缓存：内容由入参（标的/角色/日期/风格）唯一决定，与"是谁在问"无关 —— 所以是 PUBLIC。
-        new MemoryDomain("diagnosis.analyst-cache", MemoryScope.PUBLIC,
-            StoragePaths.STORE_DIAGNOSIS_ANALYST_CACHE, "assess",
-            "按 (标的,角色,日期,风格) 键覆盖；过期由 TTL 决定", null),
-        new MemoryDomain("diagnosis.node-cache", MemoryScope.PUBLIC,
-            StoragePaths.STORE_DIAGNOSIS_NODE_CACHE, "assess",
-            "按 (标的,风格,模式,日期) 键覆盖", null),
+        // 缓存：分析师 prompt 会注入账户记忆/心法，节点明细是账户诊断内容 —— 必须按账户隔离。
+        new MemoryDomain("diagnosis.analyst-cache", MemoryScope.ACCOUNT,
+            StoragePaths.ACCOUNTS_DIR + "/{id}/diagnosis/analyst-cache", "assess",
+            "按 (账户,标的,角色,日期,风格,模型) 键覆盖；过期由 TTL 决定", null),
+        new MemoryDomain("diagnosis.node-cache", MemoryScope.ACCOUNT,
+            StoragePaths.ACCOUNTS_DIR + "/{id}/diagnosis/node-cache", "assess",
+            "按 (账户,标的,风格,模式,日期) 键覆盖", null),
 
         // ── INSTANCE：本机运行态，重启可重建，多机不共享 ─────────────
         new MemoryDomain("runtime.runs", MemoryScope.INSTANCE, StoragePaths.RUNTIME_RUNS, "storage",
@@ -135,6 +135,10 @@ public final class MemoryCatalog {
             StoragePaths.STORE_DIAGNOSIS_HISTORY, "assess", "迁移后不再写（只读）", null),
         new MemoryDomain("legacy.diagnosis-index", MemoryScope.ACCOUNT,
             StoragePaths.STORE_DIAGNOSIS_INDEX, "assess", "迁移后不再写（只读）", null),
+        new MemoryDomain("legacy.diagnosis-analyst-cache", MemoryScope.ACCOUNT,
+            StoragePaths.STORE_DIAGNOSIS_ANALYST_CACHE, "assess", "旧全局缓存；迁移后不再写（只读）", null),
+        new MemoryDomain("legacy.diagnosis-node-cache", MemoryScope.ACCOUNT,
+            StoragePaths.STORE_DIAGNOSIS_NODE_CACHE, "assess", "旧全局缓存；迁移后不再写（只读）", null),
         new MemoryDomain("legacy.alerts", MemoryScope.ACCOUNT,
             StoragePaths.STORE_ALERTS, "account", "迁移后不再写（只读）", null),
         new MemoryDomain("legacy.watchlist", MemoryScope.ACCOUNT, StoragePaths.STORE_WATCHLIST, "account",

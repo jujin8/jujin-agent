@@ -1,7 +1,23 @@
 # Changelog — 架构演进轮次
 
-> 最后更新: 2026-11-12 | jujin-agent v0.1.12
+> 最后更新: 2026-11-13 | jujin-agent v0.1.12
 
+## 账户/云改造 23：剩余账户私有状态端口化（2026-11-13）
+
+把文档里剩下的本地账户状态收口到端口：
+
+- `DiagnosisMemoryStore`：本地 `FileDiagnosisMemoryStore`，cloud `PostgresDiagnosisMemoryStore`；
+  TTL/轮转/反思逻辑仍共用 `DiagnosisMemory`，不复制一份云版业务逻辑；
+- `AlertStorePort`：本地 `FileAlertStore`，cloud `PostgresAlertStore`；
+- `NodeDetailStore`：本地 `FileNodeDetailStore`，cloud `PostgresNodeDetailStore`；
+  API 强制 `accountId`，旧全局节点缓存归入 `local`；
+- `AnalystCache` / `NodeDetailCache` 从全局路径迁到 `accounts/<id>/diagnosis/...`，
+  分析师缓存键补 `accountId`，避免账户记忆/心法经缓存串味。
+
+新增 cloud schema `V13__node_detail.sql`、`V14__alerts.sql`、`V15__diagnosis_memory.sql`。
+测试 1777 → 1782，真实 PostgreSQL 用例全绿，`mvn -o -DskipFrontend=true verify` 通过。
+
+---
 ## 工具接口收敛：只剩 Tool.invoke（2026-11-13）
 
 `Tool.invokeResult` 与旧的文本 `invoke` 合并为一个入口：

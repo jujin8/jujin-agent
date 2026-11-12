@@ -14,14 +14,17 @@ import java.nio.file.Path;
 import java.time.LocalDate;
 
 /**
- * 分析师结果缓存（按 股票×日期×角色，跨 investStyle 复用）。
+ * 分析师结果缓存（按 账户×股票×日期×角色×风格×模型）。
  *
- * <p>8 位分析师（技术面/基本面/情绪/新闻/政策/解禁/游资）的输出只依赖
- * 市场数据 + LLM，与投资者画像（investStyle）无关。同一天对同一只股票
- * 用不同策略诊断时，直接复用已生成的分析师结果，跳过 LLM 调用。
+ * <p>同一账户、同一标的、同一风格与模型，同一天内复用已生成的分析师结果，
+ * 跳过重复 LLM 调用。缓存键必须包含**账户**：分析师 prompt 会注入账户记忆
+ * 与心法，跨账户复用会把 A 的经验带进 B 的判断。
  *
- * <p>文件：{@code store/diagnosis/analyst-cache/{MARKET}_{code}_{yyyyMMdd}_{style}_{model}@{provider}_{role}.json}
+ * <p>文件：{@code accounts/<id>/diagnosis/analyst-cache/{MARKET}_{code}_{yyyyMMdd}_{style}_{model}_{role}.json}
  * 每角色独立文件，避免并行写冲突。顶层 {@code "v": 1} 记录格式版本。
+ *
+ * <p><b>账户维度</b>：分析师 prompt 会注入该账户的诊断记忆/心法，
+ * 因此缓存键必须包含 accountId —— 否则 A 的分析结果会被 B 复用。
  */
 public final class AnalystCache {
 
@@ -30,9 +33,10 @@ public final class AnalystCache {
     /** 缓存条目格式版本（见 {@link StoreFormat}）。 */
     public static final int FORMAT_VERSION = 1;
 
-    /** 惰性求值：
-     * 布局在启动期才安装（{ StoragePaths.install}），静态初始化时拿到的会是默认根。 */
-    private static Path dir() { return StoragePaths.home().resolve(StoragePaths.STORE_DIAGNOSIS_ANALYST_CACHE); }
+    /** 账户下的缓存目录；accountId 由调用方从 FlowContext 取。 */
+    private static Path dir(String accountId) {
+        return StoragePaths.home().resolve(StoragePaths.accountDiagnosisAnalystCache(accountId));
+    }
 
     private AnalystCache() {}
 
@@ -40,10 +44,10 @@ public final class AnalystCache {
     public record Entry(String summary, String sentiment, int confidence) {}
 
     /** 命中返回 Entry，否则 null。任何异常按未命中处理（缓存是优化，不能影响主流程）。 */
-    public static Entry load(String code, Market market, String role, LocalDate date, String style,
-                             String model) {
+    public static Entry load(String accountId, String code, Market market, String role, LocalDate date,
+                             String style, String model) {
         try {
-            Path f = dir().resolve(fileName(market, code, date, role, style, model));
+            Path f = dir(accountId).resolve(fileName(market, code, date, role, style, model));
             if (!Files.exists(f)) return null;
             var obj = JsonUtils.parseObject(Files.readString(f));
             if (obj == null) return null;
@@ -66,10 +70,11 @@ public final class AnalystCache {
     }
 
     /** 保存单角色缓存（每角色独立文件，7 位分析师并行写不冲突）。 */
-    public static void save(String code, Market market, String role, LocalDate date,
+    public static void save(String accountId, String code, Market market, String role, LocalDate date,
                      String summary, String sentiment, int confidence, String style, String model) {
         try {
-            Files.createDirectories(dir());
+            Path d = dir(accountId);
+            Files.createDirectories(d);
             var obj = JsonUtils.object();
             StoreFormat.putVersion(obj, FORMAT_VERSION);
             obj.put("summary", summary);
@@ -78,7 +83,7 @@ public final class AnalystCache {
             // 写进正文只为人读：键由文件名承担，这里让"这条缓存是哪个模型产出的"可查
             if (model != null && !model.isBlank()) obj.put("model", model);
             com.jujin.agent.storage.AtomicFile.writeString(
-                dir().resolve(fileName(market, code, date, role, style, model)), JsonUtils.stringify(obj));
+                d.resolve(fileName(market, code, date, role, style, model)), JsonUtils.stringify(obj));
         } catch (IOException e) {
             LOG.warn("AnalystCache save failed {} {} {}: {}", code, role, date, e.getMessage());
         }

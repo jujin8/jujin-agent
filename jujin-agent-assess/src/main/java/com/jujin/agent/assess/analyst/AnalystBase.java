@@ -201,13 +201,15 @@ public abstract class AnalystBase implements Analyst {
             return;
         }
 
-        // ── 分析师缓存：当天同股票已诊断过 → 直接复用（分析师输出与 investStyle 无关）──
+        // ── 分析师缓存：同账户/股票/风格/模型当天已诊断过 → 直接复用 ──
         // 命中后跳过 LLM 调用。注意：AnalystCache.load 只校验摘要非空 —
         // 旧版本可能写入过"暂不可用"内容，历史脏缓存会被当日复用（新写入均在成功分支，不会再脏）。
         LocalDate asOfDate = ctx.getAs(KEY.BACKTEST_DATE);
         if (asOfDate == null) asOfDate = LocalDate.now();
-        AnalystCache.Entry cached = AnalystCache.load(code, market, node(), asOfDate, ctxStyleId(ctx),
-            modelKey());
+        String accountId = ctx.getAs(KEY.ACCOUNT_ID);
+        AnalystCache.Entry cached = accountId == null ? null
+            : AnalystCache.load(accountId, code, market, node(), asOfDate,
+                ctxStyleId(ctx), modelKey());
         if (cached != null) {
             out().sentiment = cached.sentiment();
             out().summary = cached.summary();
@@ -278,8 +280,10 @@ public abstract class AnalystBase implements Analyst {
         if (r != null && !isEmptyResult(r)) {
             // 只缓存成功结果（失败态"暂不可用"不缓存，下次重试；
             // 坏输出/空摘要同样不缓存 — 否则"无分析"会污染当日该角色缓存）
-            AnalystCache.save(code, market, node(), asOfDate, out().summary, out().sentiment,
-                out().confidence, ctxStyleId(ctx), modelKey());
+            if (accountId != null) {
+                AnalystCache.save(accountId, code, market, node(), asOfDate, out().summary,
+                    out().sentiment, out().confidence, ctxStyleId(ctx), modelKey());
+            }
         }
         LOG.info("{} analyst done for {} ({} ms)", label(), code, System.currentTimeMillis() - t0);
     }

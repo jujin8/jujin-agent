@@ -17,6 +17,7 @@ import com.jujin.agent.assess.core.InvestStyle;
 import com.jujin.agent.assess.engine.DiagnosisEngine;
 
 import com.jujin.agent.assess.store.NodeDetailCache;
+import com.jujin.agent.assess.store.NodeDetailStore;
 
 import com.jujin.agent.assess.store.DiagnosisMemory;
 import com.jujin.agent.assess.store.DiagnosisMemories;
@@ -58,13 +59,15 @@ public final class AnalyseGraph implements DiagnosisEngine {
     private final ResultAssembler resultAssembler;
     private final FlowEngine engine;
     private final ReflectionEngine reflectionEngine;
+    private final NodeDetailStore nodeDetails;
 
     public AnalyseGraph(@Inject DiagnosisMemories memories,
                         @Inject EventBus eventBus,
                         @Inject PipelineAssembly assembly,
                         @Inject FlowEngine engine,
                         @Inject ReflectionEngine reflectionEngine,
-                        @Inject InvestStyle investStyle) {
+                        @Inject InvestStyle investStyle,
+                        @Inject NodeDetailStore nodeDetails) {
         this.memories = memories;
         this.eventBus = eventBus;
         this.assembly = assembly;
@@ -72,6 +75,7 @@ public final class AnalyseGraph implements DiagnosisEngine {
         this.reflectionEngine = reflectionEngine;
         this.resultAssembler = new ResultAssembler(assembly.debateRounds(), assembly.riskRounds());
         this.investStyle = investStyle;
+        this.nodeDetails = nodeDetails;
     }
 
     // ═══════════════════════════════════════════════════════════════
@@ -224,8 +228,8 @@ public final class AnalyseGraph implements DiagnosisEngine {
             // 保存节点明细缓存（按 策略+mode+日期，命中时前端可重放全部节点过程）
             try {
                 LocalDate bt = ctx.getAs(KEY.BACKTEST_DATE);
-                NodeDetailCache.save(ctx, assembly.getGraph(), code, market,
-                    activeStyle.id(), mode, bt != null ? bt : LocalDate.now());
+                nodeDetails.save(accountId, code, market, activeStyle.id(), mode,
+                    bt != null ? bt : LocalDate.now(), NodeDetailCache.collect(ctx, assembly.getGraph()));
             } catch (Exception e) {
                 LOG.warn("NodeDetailCache save failed for {}: {}", code, e.getMessage());
             }

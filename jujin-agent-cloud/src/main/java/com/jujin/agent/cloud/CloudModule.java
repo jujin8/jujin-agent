@@ -57,7 +57,8 @@ import com.jujin.freeway.ioc.RuntimeHook;
  * </ul>
  *
  * <p>cloud 入口仍包含 {@code DataModule}/{@code SessionModule} 的本地具体绑定（行情、账户元数据、
- * 调度等），但账户私有状态端口已用 Postgres 实现覆盖：Watchlist/Portfolio/Memory/Session。
+ * 调度等），但账户私有状态端口已用 Postgres 实现覆盖：Watchlist/Portfolio/Memory/Session/
+ * DiagnosisStore/DiagnosisMemory/Alert/NodeDetail。
  * 其余仍走本地实现的端口/具体类，后续按同一方式替换。
  */
 public final class CloudModule implements ModuleEx {
@@ -114,6 +115,12 @@ public final class CloudModule implements ModuleEx {
             .to(c -> new PostgresDiagnosisStore(c.get(CloudDatabase.class),
                 c.get(AttributionStorePort.class), c.get(java.time.Clock.class)))
             .primary();
+        binder.bind(com.jujin.agent.assess.store.NodeDetailStore.class).id("postgres")
+            .to(com.jujin.agent.cloud.store.PostgresNodeDetailStore.class).primary();
+        binder.bind(com.jujin.agent.assess.store.DiagnosisMemoryStore.class).id("postgres")
+            .to(com.jujin.agent.cloud.store.PostgresDiagnosisMemoryStore.class).primary();
+        binder.bind(com.jujin.agent.account.AlertStorePort.class).id("postgres")
+            .to(com.jujin.agent.cloud.store.PostgresAlertStore.class).primary();
         binder.contribute(HttpFilter.class).add(CloudAuthFilter.class);
         // 启动即验证 DSN/连接池/迁移：不能等第一条业务请求才发现 URL 缺失。
         binder.contribute(RuntimeHook.class).add("cloud.postgres", new RuntimeHook() {

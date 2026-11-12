@@ -45,9 +45,14 @@ final class QuantWiring {
         // 诊断记忆按账户路由（DiagnosisMemories.forAccount）—— 不再有"全局那一份"。
         b.bind(com.jujin.agent.assess.store.DiagnosisMemories.class)
             .to(com.jujin.agent.assess.store.DiagnosisMemories.class);
+        b.bind(com.jujin.agent.assess.store.DiagnosisMemoryStore.class)
+            .to(com.jujin.agent.assess.store.FileDiagnosisMemoryStore.class);
         b.bind(DiagnosisStore.class).to(DiagnosisStore.class);
         b.bind(com.jujin.agent.assess.store.DiagnosisStorePort.class)
             .to(DiagnosisStore.class);
+        // 节点明细缓存：账户私有，本地落 accounts/<id>/diagnosis/node-cache
+        b.bind(com.jujin.agent.assess.store.NodeDetailStore.class)
+            .to(com.jujin.agent.assess.store.FileNodeDetailStore.class);
         b.bind(AiguQuantFactorSource.class).to(QuantAiguFactorSource.class);
         // 风格画像经容器级联解析（application.* / env / CLI / config.json 全可见；
         // 旧实现 bind 期走 ConfigBootstrap 快照，与 @Value("${AGENT_INVEST_STYLE:value}") 双源可分叉）

@@ -128,6 +128,8 @@ final class StorageWiring {
         b.bind(StockInfoIndex.class).to(StockInfoIndex.class);
         b.bind(StockInfoEnricher.class).to(StockInfoEnricher.class);
         b.bind(AlertService.class).to(AlertService.class);
+        b.bind(com.jujin.agent.account.AlertStorePort.class)
+            .to(com.jujin.agent.account.FileAlertStore.class);
         b.bind(DataFeed.class).to(DataFeed.class);
         b.bind(MarketDataGateway.class).to(MarketDataGatewayImpl.class);
     }

@@ -12,7 +12,7 @@ import com.jujin.agent.assess.engine.DiagnosisEngine;
 
 import com.jujin.agent.assess.core.DiagnosisResult;
 
-import com.jujin.agent.assess.store.NodeDetailCache;
+import com.jujin.agent.assess.store.NodeDetailStore;
 
 import com.jujin.agent.assess.render.ReportGenerator;
 
@@ -206,17 +206,20 @@ public final class AnalysisCnDiagnosisHandlers {
         private final com.jujin.agent.assess.agent.AgentDiagnosis agentDiagnosis;
         /** PM 的额外工具面（联网检索/抓网页）—— 给不给由装配层决定，agent 自己不筛。 */
         private final com.jujin.agent.abilities.web.WebAbility webAbility;
+        private final NodeDetailStore nodeDetails;
         public DiagnoseStream(@Inject DiagnosisEngine graph, @Inject PipelineAssembly assembly,
                               @Inject DiagnosisStorePort store,
                               @Inject DiagnosisFreshness freshness,
                               @Inject com.jujin.agent.web.support.RequestAccounts requestAccounts,
                               @Inject com.jujin.agent.assess.agent.AgentDiagnosis agentDiagnosis,
-                              @Inject com.jujin.agent.abilities.web.WebAbility webAbility) {
+                              @Inject com.jujin.agent.abilities.web.WebAbility webAbility,
+                              @Inject NodeDetailStore nodeDetails) {
             this.graph = graph; this.assembly = assembly; this.store = store;
             this.freshness = freshness;
             this.requestAccounts = requestAccounts;
             this.agentDiagnosis = agentDiagnosis;
             this.webAbility = webAbility;
+            this.nodeDetails = nodeDetails;
         }
         @Override public void handle(HttpContext ctx) throws Exception {
             // mode 白名单收口：管线有 light/full 两档，外加 agent（PM 自己找节点问）。
@@ -270,11 +273,11 @@ public final class AnalysisCnDiagnosisHandlers {
                     Optional<Map<String, Object>> cached = store.findCached(requestAccounts.id(),
                         code, Market.CN, investStyle, fp.get());
                     if (cached.isPresent() && isCompleteCache(cached.get())
-                            && NodeDetailCache.exists(code, Market.CN, investStyle, mode, LocalDate.now())) {
+                            && nodeDetails.exists(requestAccounts.id(), code, Market.CN, investStyle, mode, LocalDate.now())) {
                         // 缓存命中：重放全部节点事件（start→done），再发 result，
                         // 前端看到完整诊断过程与内容
                         try (SseEmitter emitter = ctx.sse()) {
-                            var nodes = NodeDetailCache.load(code, Market.CN, investStyle, mode, LocalDate.now());
+                            var nodes = nodeDetails.load(requestAccounts.id(), code, Market.CN, investStyle, mode, LocalDate.now());
                             if (nodes != null) {
                                 for (var e : nodes.entrySet()) {
                                     var d = e.getValue();

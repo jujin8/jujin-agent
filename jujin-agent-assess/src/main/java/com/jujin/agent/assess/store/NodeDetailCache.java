@@ -1,10 +1,7 @@
 package com.jujin.agent.assess.store;
 
 import com.jujin.agent.assess.core.NodeLabels;
-
 import com.jujin.agent.assess.core.NodeOutput;
-
-import com.jujin.agent.storage.Market;
 import com.jujin.agent.storage.StoragePaths;
 import com.jujin.agent.storage.StoreFormat;
 import com.jujin.freeway.commons.json.JsonObject;
@@ -12,46 +9,25 @@ import com.jujin.freeway.commons.json.JsonUtils;
 import com.jujin.freeway.flow.FlowContext;
 import com.jujin.freeway.flow.Graph;
 import com.jujin.freeway.flow.Node;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 
-import java.io.IOException;
-import java.nio.file.Files;
-import java.nio.file.Path;
-import java.time.LocalDate;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
 /**
- * 诊断节点明细缓存：保存一次诊断中所有节点的输出
- * （collect / 7 位分析师 / quality_gate / manager / 辩论 / plan / trader / 风险辩论 / pm 的
- * summary + sentiment + label + progress）。
+ * 从 FlowContext 收集节点明细，以及本地/云端共用的 JSON 编解码。
  *
- * <p>缓存命中时前端可以重放全部节点内容（过程展示），而不是只看到最终结果。
- * 文件按 股票 × 日期 × investStyle 区分——诊断策略可能改变，节点明细（尤其下游节点）
- * 随策略不同，必须按策略隔离。
- *
- * <p>文件：{@code store/diagnosis/node-cache/{MARKET}_{code}_{yyyyMMdd}_{style}.json}
- * 顶层 {@code "v": 1} 记录格式版本。
+ * <p>持久化本身在 {@link NodeDetailStore}：本地是账户目录下的 JSON 文件，
+ * cloud 是共享 Postgres。本类不再直接写盘，避免绕过端口。
  */
 public final class NodeDetailCache {
-
-    private static final Logger LOG = LoggerFactory.getLogger(NodeDetailCache.class);
 
     /** 缓存格式版本（见 {@link StoreFormat}）。 */
     public static final int FORMAT_VERSION = 1;
 
-    /** 惰性求值：
-     * 布局在启动期才安装（{ StoragePaths.install}），静态初始化时拿到的会是默认根。 */
-    private static Path dir() { return StoragePaths.home().resolve(StoragePaths.STORE_DIAGNOSIS_NODE_CACHE); }
-
     private NodeDetailCache() {}
 
-    /** 节点明细：label/progress 用于前端展示，sentiment/summary 为节点内容。 */
-    public record NodeDetail(String label, int progress, String sentiment, String summary) {}
-
     /**
-     * 从 FlowContext 收集全部节点输出并保存。
+     * 按图定义序收集所有有输出的节点。
      *
      * <p>直接遍历图的节点定义序（collect → 分析师 → … → pm，LinkedHashMap
      * 保序），以节点 id 读 {@code <id>_summary}/{@code <id>_sentiment} — 与
@@ -59,52 +35,46 @@ public final class NodeDetailCache {
      * risk 系节点的全名键（risk_aggressive_0_summary）反推出图中不存在的
      * "risk_aggressive_0"，重放 label 退化为裸英文 id、前端分组丢失。
      */
-    public static void save(FlowContext ctx, Graph graph, String code, Market market,
-                            String style, String mode, LocalDate date) {
-        if (graph == null) return;
-        try {
-            var nodes = new LinkedHashMap<String, NodeDetail>();
-            for (Node n : graph.nodes().values()) {
-                String nodeId = n.id();
-                String summary = NodeOutput.output(ctx, nodeId);
-                if (summary == null || summary.isBlank()) continue; // 结构节点无输出
-                String sentiment = NodeOutput.sentiment(ctx, nodeId);
-                nodes.put(nodeId, new NodeDetail(
-                    NodeLabels.resolveLabel(n),
-                    NodeLabels.resolveProgress(n),
-                    sentiment != null ? sentiment : "neutral", summary));
-            }
-            if (nodes.isEmpty()) return;
-            Files.createDirectories(dir());
-            var obj = JsonUtils.object();
-            StoreFormat.putVersion(obj, FORMAT_VERSION);
-            for (var e : nodes.entrySet()) {
-                var nd = JsonUtils.object();
-                nd.put("label", e.getValue().label());
-                nd.put("progress", e.getValue().progress());
-                nd.put("sentiment", e.getValue().sentiment());
-                nd.put("summary", e.getValue().summary());
-                obj.put(e.getKey(), nd);
-            }
-            com.jujin.agent.storage.AtomicFile.writeString(file(market, code, date, style, mode), JsonUtils.stringify(obj));
-        } catch (IOException e) {
-            LOG.warn("NodeDetailCache save failed {} {}: {}", code, style, e.getMessage());
+    public static Map<String, NodeDetailStore.Detail> collect(FlowContext ctx, Graph graph) {
+        var nodes = new LinkedHashMap<String, NodeDetailStore.Detail>();
+        if (graph == null) return nodes;
+        for (Node n : graph.nodes().values()) {
+            String nodeId = n.id();
+            String summary = NodeOutput.output(ctx, nodeId);
+            if (summary == null || summary.isBlank()) continue; // 结构节点无输出
+            String sentiment = NodeOutput.sentiment(ctx, nodeId);
+            nodes.put(nodeId, new NodeDetailStore.Detail(
+                NodeLabels.resolveLabel(n),
+                NodeLabels.resolveProgress(n),
+                sentiment != null ? sentiment : "neutral", summary));
         }
+        return nodes;
     }
 
-    /** 读取节点明细（保序），无缓存返回 null。 */
-    public static Map<String, NodeDetail> load(String code, Market market, String style, String mode, LocalDate date) {
+    /** 序列化为带版本头的 JSON；空明细返回 null（调用方不写空缓存）。 */
+    public static String toJson(Map<String, NodeDetailStore.Detail> nodes) {
+        if (nodes == null || nodes.isEmpty()) return null;
+        var obj = JsonUtils.object();
+        StoreFormat.putVersion(obj, FORMAT_VERSION);
+        for (var e : nodes.entrySet()) {
+            var nd = JsonUtils.object();
+            nd.put("label", e.getValue().label());
+            nd.put("progress", e.getValue().progress());
+            nd.put("sentiment", e.getValue().sentiment());
+            nd.put("summary", e.getValue().summary());
+            obj.put(e.getKey(), nd);
+        }
+        return JsonUtils.stringify(obj);
+    }
+
+    /** 解析 JSON；格式版本高于代码、空内容或坏 JSON 都返回 null（缓存未命中）。 */
+    public static Map<String, NodeDetailStore.Detail> fromJson(String json) {
+        if (json == null || json.isBlank()) return null;
         try {
-            Path f = file(market, code, date, style, mode);
-            if (!Files.exists(f)) return null;
-            JsonObject obj = JsonUtils.parseObject(Files.readString(f));
+            JsonObject obj = JsonUtils.parseObject(json);
             if (obj == null) return null;
-            if (StoreFormat.readVersion(obj) > FORMAT_VERSION) {
-                LOG.warn("NodeDetailCache {}: 格式 v{} > 代码 v{}，按未命中处理", f.getFileName(),
-                    StoreFormat.readVersion(obj), FORMAT_VERSION);
-                return null;
-            }
-            var out = new LinkedHashMap<String, NodeDetail>();
+            if (StoreFormat.readVersion(obj) > FORMAT_VERSION) return null;
+            var out = new LinkedHashMap<String, NodeDetailStore.Detail>();
             for (String nodeId : obj.keySet()) {
                 if (StoreFormat.VERSION_KEY.equals(nodeId)) continue;
                 JsonObject nd = obj.getObject(nodeId);
@@ -116,32 +86,25 @@ public final class NodeDetailCache {
                 if (sentiment == null) sentiment = "neutral";
                 int progress = 60;
                 Object p = nd.get("progress");
-                if (p != null) { try { progress = Integer.parseInt(p.toString()); } catch (NumberFormatException ignored) {} }
-                out.put(nodeId, new NodeDetail(
-                    label != null ? label : nodeId,
-                    progress, sentiment, summary));
+                if (p != null) {
+                    try { progress = Integer.parseInt(p.toString()); } catch (NumberFormatException ignored) {}
+                }
+                out.put(nodeId, new NodeDetailStore.Detail(
+                    label != null ? label : nodeId, progress, sentiment, summary));
             }
             return out.isEmpty() ? null : out;
         } catch (Exception e) {
-            LOG.debug("NodeDetailCache load miss {} {} {}: {}", code, style, date, e.getMessage());
             return null;
         }
     }
 
-    /** 是否存在节点明细缓存。 */
-    public static boolean exists(String code, Market market, String style, String mode, LocalDate date) {
-        return Files.exists(file(market, code, date, style, mode));
-    }
-
-    private static Path file(Market market, String code, LocalDate date, String style, String mode) {
-        // mode 入文件名：light 与 full 的节点明细不同，必须隔离。
-        // style/mode 来自查询参数 — 与 AnalystCache 同款净化，防 "../" 等注入路径段。
-        String m = sanitize((mode == null || mode.isBlank()) ? "full" : mode);
-        return dir().resolve(market.name() + "_" + code + "_" + date + "_" + m + "_"
-            + sanitize(style == null || style.isBlank() ? "value" : style) + ".json");
-    }
-
-    private static String sanitize(String v) {
+    /** 文件名净化：style/mode 来自查询参数，防 "../" 等路径段。 */
+    public static String sanitize(String v) {
         return v.replaceAll("[^A-Za-z0-9_.-]", "_");
+    }
+
+    /** 账户目录（本地实现用）。 */
+    public static String accountDir(String accountId) {
+        return StoragePaths.accountDiagnosisNodeCache(accountId);
     }
 }

@@ -41,10 +41,9 @@ public final class DiagnosisMemory {
 
     private final int maxEntries;
     private final java.time.Clock clock;
-    final Path baseDir;   // package-visible for MemoryFileIO
-    final Map<String, PastEntry> cache = new ConcurrentHashMap<>();   // shared with MemoryFileIO
-    final Map<String, String> lastReflections = new ConcurrentHashMap<>();   // shared with MemoryFileIO
-    private final MemoryFileIO io;
+    final Map<String, PastEntry> cache = new ConcurrentHashMap<>();
+    final Map<String, String> lastReflections = new ConcurrentHashMap<>();
+    private final DiagnosisMemoryStore.MemoryIO io;
 
     /**
      * 一条决策记忆。
@@ -194,19 +193,17 @@ public final class DiagnosisMemory {
      *                         拿系统时钟算 TTL，测试只能靠等待，回放也无从复现
      */
     public DiagnosisMemory(Path accountMemoryDir, int maxEntries, java.time.Clock clock) {
-        this.maxEntries = maxEntries;
-        this.clock = clock;
-        this.baseDir = accountMemoryDir;
-        try { Files.createDirectories(this.baseDir); } catch (IOException ignored) {}
-        this.io = new MemoryFileIO(this.baseDir, this.cache, this.lastReflections, clock);
-        io.migrateLegacyFiles();
-        io.loadAll();
-        io.loadLastReflections();
+        this(new MemoryFileIO(accountMemoryDir, clock), maxEntries, clock);
+        try { Files.createDirectories(accountMemoryDir); } catch (IOException ignored) {}
     }
 
-    /** 更老的位置（{@code market/memory}）迁移 —— 由 {@link DiagnosisMemories} 触发（它才知道私有根）。 */
-    void migrateFromMarketMemory(Path homeDir) {
-        io.migrateFromOldLocation(homeDir);
+    /** 端口实现（本地文件 / cloud Postgres）共用同一套 TTL、轮转、反思逻辑。 */
+    DiagnosisMemory(DiagnosisMemoryStore.MemoryIO io, int maxEntries, java.time.Clock clock) {
+        this.maxEntries = maxEntries;
+        this.clock = clock;
+        this.io = io;
+        cache.putAll(io.loadAll());
+        lastReflections.putAll(io.loadLastReflections());
     }
 
     // ═══════════════════════════════════════════════════════════════
@@ -247,7 +244,7 @@ public final class DiagnosisMemory {
         var old = cache.get(MemoryFileIO.key(ticker, investStyle));
         if (old != null && !old.pending() && old.reflection() != null) {
             lastReflections.put(MemoryFileIO.key(ticker, investStyle), old.reflection());
-            io.saveLastReflections();
+            io.saveLastReflections(lastReflections);
         }
 
         var entry = new PastEntry(
@@ -261,7 +258,7 @@ public final class DiagnosisMemory {
             MemoryCaliber.current(investStyle)
         );
         cache.put(MemoryFileIO.key(ticker, investStyle), entry);
-        io.save(ticker, entry);
+        io.save(entry);
         rotate();
     }
 
@@ -283,7 +280,7 @@ public final class DiagnosisMemory {
         for (var e : new ArrayList<>(cache.values())) {
             if (e.expired(today)) {
                 cache.remove(MemoryFileIO.key(e.ticker(), e.investStyle()));
-                io.deleteFile(e.ticker(), e.investStyle());
+                io.delete(e.ticker(), e.investStyle());
                 expired++;
             }
         }
@@ -301,7 +298,7 @@ public final class DiagnosisMemory {
             for (int i = 0; i < toDrop && i < resolved.size(); i++) {
                 var e = resolved.get(i);
                 cache.remove(MemoryFileIO.key(e.ticker(), e.investStyle()));
-                io.deleteFile(e.ticker(), e.investStyle());
+                io.delete(e.ticker(), e.investStyle());
                 dropped++;
             }
         }
@@ -366,11 +363,11 @@ public final class DiagnosisMemory {
             MemoryCaliber.current(investStyle)
         );
         cache.put(MemoryFileIO.key(ticker, investStyle), resolved);
-        io.save(ticker, resolved);
+        io.save(resolved);
         // Also snapshot for self-assessment continuity
         if (outcome.reflection() != null) {
             lastReflections.put(MemoryFileIO.key(ticker, investStyle), outcome.reflection());
-            io.saveLastReflections();
+            io.saveLastReflections(lastReflections);
         }
     }
 
@@ -652,9 +649,9 @@ public final class DiagnosisMemory {
             removalKey = MemoryFileIO.key(ticker, investStyle);
             removed = cache.remove(removalKey);
             if (removed != null) {
-                io.deleteFile(removed.ticker(), removed.investStyle());
+                io.delete(removed.ticker(), removed.investStyle());
                 lastReflections.remove(removalKey);
-                io.saveLastReflections();
+                io.saveLastReflections(lastReflections);
             }
             return removed != null;
         } else {
@@ -666,12 +663,12 @@ public final class DiagnosisMemory {
                 var e = iter.next();
                 if (MemoryFileIO.key(e.getValue().ticker()).equals(k)) {
                     iter.remove();
-                    io.deleteFile(e.getValue().ticker(), e.getValue().investStyle());
+                    io.delete(e.getValue().ticker(), e.getValue().investStyle());
                     lastReflections.remove(e.getKey());
                     any = true;
                 }
             }
-            if (any) io.saveLastReflections();
+            if (any) io.saveLastReflections(lastReflections);
             return any;
         }
     }
