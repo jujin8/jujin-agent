@@ -68,15 +68,27 @@ public final class PostgresSessionStore implements SessionStorePort {
         }
     }
 
-    /** 事件表：V3 基表（迁移后为空）+ 所有月分区。 */
-    private List<String> eventTables() {
+    /** 事件表：V3 基表（迁移后为空）+ 该会话实际出现过的月分区（裁剪）。 */
+    private List<String> eventTables(String accountId, String sessionId) {
         var out = new ArrayList<String>();
         out.add("cloud_session_event");
-        for (Row r : db.query("SELECT partition_month FROM cloud_session_event_partition ORDER BY partition_month")
-            .list(Row.class)) {
+        for (Row r : db.query("SELECT partition_month FROM cloud_session_event_month "
+                + "WHERE account_id = ? AND session_id = ? ORDER BY partition_month",
+                accountId, sessionId).list(Row.class)) {
             out.add(table(r.string("partition_month")));
         }
         return out;
+    }
+
+    /** 记一条“该会话在这个月有事件”，供读取时裁剪分区。 */
+    private void indexMonth(String accountId, String sessionId, String month) {
+        long n = db.query("SELECT COUNT(*) AS n FROM cloud_session_event_month "
+                + "WHERE account_id = ? AND session_id = ? AND partition_month = ?",
+                accountId, sessionId, month).one(Long.class).orElse(0L);
+        if (n == 0) {
+            db.execute("INSERT INTO cloud_session_event_month(account_id, session_id, partition_month) "
+                + "VALUES (?, ?, ?)", accountId, sessionId, month);
+        }
     }
 
     private record SessionRow(String meta, String queue, long liveAt, long progressAt,
@@ -107,7 +119,7 @@ public final class PostgresSessionStore implements SessionStorePort {
 
     private long countEvents(String accountId, String sessionId) {
         long n = 0;
-        for (String t : eventTables()) {
+        for (String t : eventTables(accountId, sessionId)) {
             n += db.query("SELECT COUNT(*) AS n FROM " + t
                     + " WHERE account_id = ? AND session_id = ?", accountId, sessionId)
                 .one(Long.class).orElse(0L);
@@ -218,7 +230,10 @@ public final class PostgresSessionStore implements SessionStorePort {
     @Override
     public void append(String accountId, String sessionId, EventProtocol.Envelope envelope) {
         String month = monthOf(envelope.at());
-        synchronized (this) { ensurePartition(month); }
+        synchronized (this) {
+            ensurePartition(month);
+            indexMonth(accountId, sessionId, month);
+        }
         String t = table(month);
         db.transaction(() -> {
             ensureRow(accountId, sessionId);
@@ -248,7 +263,7 @@ public final class PostgresSessionStore implements SessionStorePort {
     @Override
     public List<EventProtocol.Envelope> events(String accountId, String sessionId) {
         var out = new ArrayList<EventProtocol.Envelope>();
-        for (String t : eventTables()) {
+        for (String t : eventTables(accountId, sessionId)) {
             out.addAll(db.query("SELECT seq, type, at, data FROM " + t
                     + " WHERE account_id = ? AND session_id = ?", accountId, sessionId)
                 .list(Row.class).stream().map(PostgresSessionStore::toEnvelope).toList());
@@ -372,6 +387,7 @@ public final class PostgresSessionStore implements SessionStorePort {
                 long at = r.longValue("at");
                 String month = monthOf(at);
                 ensurePartition(month);
+                indexMonth(accountId, sessionId, month);
                 String t = table(month);
                 long n = db.query("SELECT COUNT(*) AS n FROM " + t
                         + " WHERE account_id = ? AND session_id = ? AND seq = ?",
@@ -411,6 +427,7 @@ public final class PostgresSessionStore implements SessionStorePort {
                     + "AND a.seq = e.seq)", now).rows();
             archived += Math.max(0, rows);
             db.execute("DROP TABLE IF EXISTS " + t);
+            db.execute("DELETE FROM cloud_session_event_month WHERE partition_month = ?", month);
             db.execute("DELETE FROM cloud_session_event_partition WHERE partition_month = ?", month);
         }
         return archived;

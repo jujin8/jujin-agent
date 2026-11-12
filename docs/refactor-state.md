@@ -4446,3 +4446,22 @@ seq 分配会串行（正确性优先）；旧 JSONL 迁移失败只告警，需
 **边界**：这是应用层月分区，不是 PostgreSQL 声明式 `PARTITION BY`；读取会逐个分区查询
 （未做 UNION 下推/分区裁剪），分区数量增长后需要优化；归档只在启动时跑，且当前月永不归档；
 多副本同时归档时删除分区会有一个失败，属于幂等可接受竞态。
+
+
+### 账户/云改造 12：归档定时任务与分区裁剪（2026-11-12）
+
+- `CloudSessionArchiver` 从“仅启动一次”改为每日定时：
+  - 启动先跑一次；
+  - 之后每 `agent.cloud.session.archive-interval-minutes`（默认 1440）执行；
+  - `stop` 关闭归档线程。
+- 分区裁剪：新增 `cloud_session_event_month(account_id, session_id, partition_month)`：
+  - append/迁移时登记会话实际出现的月份；
+  - `events/countEvents` 只扫描该会话的月分区 + V3 基表，不再全表枚举；
+  - 归档时同步删除这些映射。
+- `db/schema/cloud/V5__session_event_month_index.sql`。
+
+测试 1771 保持全绿（新增行为由现有 `CloudStorageAdaptersTest`/PG 测试覆盖）；
+`mvn verify` BUILD SUCCESS。
+
+**边界**：每日定时从进程启动时刻起算，不做跨副本选主（多副本会各自归档，删除操作幂等）；
+分区裁剪是应用层 SQL 列表，不是数据库原生 partition pruning；归档当前月永不处理。
