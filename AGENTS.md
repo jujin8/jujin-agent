@@ -71,6 +71,11 @@ JJ_DATA=/Users/dzb/Projects/jujin-agent-data/data java -jar jujin-agent-app/targ
 
 **IoC 约定**: `@Inject` 构造器；`.to(Xxx.class)` 不用 lambda；路由/钩子用 `b.contribute(Route.class|RuntimeHook.class).add(...)`；插件用 `@Inject List<T>` 消费（不支持 `Extension<T>`，具名用 `Map<String,V>`）。
 
+**工具结果契约**: `Tool.invokeResult` → `ToolResult(status, text, succeeded, failed)`；
+`AgentLoop` 只走这个入口，`Outcome.toolRuns` / `ToolFinished` 带结构化状态。存量工具默认 `OK`；
+批量工具以后覆盖返回 `PARTIAL`。`toolFailures` 是旧计数（审批未执行也算"未完成"）——
+**新判断用 status/toolRuns，不要再用它区分失败与审批**。
+
 ### 数据层要点
 
 - 两条通道：直连客户端（每类自带 HTTP/TCP）+ `SourceAdapter` SPI → `DataFeed`（并行采集、可信度合并、故障转移、健康感知路由；`/api/datafeed?detail=adapters` 查看）。

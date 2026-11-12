@@ -129,6 +129,9 @@ public final class EventProtocol {
                     d.put("tool", f.toolName());
                     d.put("ok", f.ok());
                     d.put("elapsedMs", f.elapsedMs());
+                    d.put("status", f.status().name());
+                    d.put("succeeded", f.succeeded());
+                    d.put("failed", f.failed());
                     if (f.error() != null) d.put("error", f.error());
                 }
                 case AgentEvent.SteerApplied s -> {

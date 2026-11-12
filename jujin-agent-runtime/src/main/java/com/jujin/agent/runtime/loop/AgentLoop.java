@@ -14,6 +14,9 @@ import com.jujin.agent.runtime.context.ContextPolicy;
 import com.jujin.agent.runtime.tool.ToolPolicy;
 import com.jujin.agent.runtime.core.AgentModel;
 import com.jujin.agent.runtime.tool.ToolRegistry;
+import com.jujin.agent.runtime.tool.ToolResult;
+import com.jujin.agent.runtime.tool.ToolRun;
+import com.jujin.agent.runtime.core.ToolStatus;
 import com.jujin.agent.runtime.core.StopReason;
 import com.jujin.agent.runtime.core.AgentMessage;
 import com.jujin.agent.runtime.event.RunSink;
@@ -128,7 +131,20 @@ public final class AgentLoop {
      */
     public record Outcome(String finalText, StopReason stop, int turns, int toolCalls,
                           int toolFailures, List<AgentMessage> transcript, String error,
-                          int approvalsRequested, List<String> approvalsAsked) {
+                          int approvalsRequested, List<String> approvalsAsked,
+                          List<ToolRun> toolRuns) {
+
+        public Outcome {
+            toolRuns = toolRuns == null ? List.of() : List.copyOf(toolRuns);
+        }
+
+        /** 旧构造器：没有结构化工具记录（兼容已有调用方/测试）。 */
+        public Outcome(String finalText, StopReason stop, int turns, int toolCalls,
+                       int toolFailures, List<AgentMessage> transcript, String error,
+                       int approvalsRequested, List<String> approvalsAsked) {
+            this(finalText, stop, turns, toolCalls, toolFailures, transcript, error,
+                approvalsRequested, approvalsAsked, List.of());
+        }
 
         /** 是否正常结束（模型主动收尾）。 */
         public boolean normal() {
@@ -266,6 +282,7 @@ public final class AgentLoop {
         var transcript = new ArrayList<AgentMessage>(
             history == null ? List.of() : history);
         transcript.add(AgentMessage.user(userInput));
+        var toolRuns = new ArrayList<ToolRun>();
         var specs = registry.specs();
 
         int approvalsRequested = 0;
@@ -279,13 +296,13 @@ public final class AgentLoop {
             // 否则事件流里会出现一个开了就立刻结束的轮，客户端要处理这种噪声）
             if (cancelled.getAsBoolean()) {
                 return aborted(run, counts, turn - 1, transcript,
-                    approvalsRequested, approvalsAsked, finalText);
+                    approvalsRequested, approvalsAsked, finalText, toolRuns);
             }
             // 上下文压缩：也在"模型调用之前"这一处，**先压再注入** ——
             // 用户刚补充的话必须完整保留，不能被当成"旧内容"折叠掉。
             if (!compactContext(run, turn, transcript)) {
                 return overflow(run, counts, turn - 1, transcript,
-                    approvalsRequested, approvalsAsked, finalText);
+                    approvalsRequested, approvalsAsked, finalText, toolRuns);
             }
 
             // 用户补充：在这一轮**模型调用之前**追加进上下文。
@@ -305,7 +322,7 @@ public final class AgentLoop {
                     // 用户按停止的同时上游断了/超时了 —— 记成"模型失败"会把排查方向引偏
                     LOG.info("[agent] 第 {} 轮在停止请求后中断: {}", turn, e.toString());
                     return aborted(run, counts, turn - 1, transcript,
-                        approvalsRequested, approvalsAsked, finalText);
+                        approvalsRequested, approvalsAsked, finalText, toolRuns);
                 }
                 LOG.warn("[agent] 模型调用失败（第 {} 轮）: {}", turn, e.toString());
                 run.emit(new AgentEvent.Finished(StopReason.MODEL_ERROR, turn,
@@ -313,7 +330,7 @@ public final class AgentLoop {
                 return new Outcome(null, StopReason.MODEL_ERROR, turn - 1,
                     counts.toolCalls, counts.toolFailures,
                     List.copyOf(transcript), e.getMessage(), approvalsRequested,
-                    List.copyOf(approvalsAsked));
+                    List.copyOf(approvalsAsked), List.copyOf(toolRuns));
             }
 
             var calls = response.toolCalls();
@@ -336,7 +353,7 @@ public final class AgentLoop {
                     counts.toolCalls, counts.toolFailures));
                 return new Outcome(finalText, stop, turn, counts.toolCalls, counts.toolFailures,
                     List.copyOf(transcript), null, approvalsRequested,
-                    List.copyOf(approvalsAsked));
+                    List.copyOf(approvalsAsked), List.copyOf(toolRuns));
             }
 
             if (calls.size() > maxToolCallsPerTurn) {
@@ -347,6 +364,8 @@ public final class AgentLoop {
                     transcript.add(AgentMessage.tool(c.id(), c.name(),
                         "REFUSED: 单轮工具调用超过上限 " + maxToolCallsPerTurn
                             + "（本次要求 " + calls.size() + " 个）——请拆成多轮，优先调最必要的"));
+                    toolRuns.add(new ToolRun(c.id(), c.name(), ToolStatus.DENIED, 0, 0,
+                        "超过单轮工具调用上限"));
                 }
                 continue;
             }
@@ -356,12 +375,11 @@ public final class AgentLoop {
                 // 已经开始的调用不打断（它可能正在写盘），只是不再开新的。
                 if (cancelled.getAsBoolean()) {
                     return aborted(run, counts, turn, transcript,
-                        approvalsRequested, approvalsAsked, finalText);
+                        approvalsRequested, approvalsAsked, finalText, toolRuns);
                 }
                 run.emit(new AgentEvent.ToolStarted(turn, call.id(), call.name()));
                 long t0 = System.currentTimeMillis();
-                String result;
-                boolean ok = true;
+                ToolResult result;
                 String error = null;
                 try {
                     // 审批闸在**执行之前** —— 被问/被拒的工具绝不产生副作用。
@@ -372,49 +390,54 @@ public final class AgentLoop {
                         ? ToolGate.Decision.ALLOW
                         : approvals.decide(tool);
                     if (decision == ToolGate.Decision.DENY) {
-                        ok = false;
                         error = "策略拒绝：" + call.name() + "（副作用等级 "
                             + (tool == null ? "未知" : tool.sensitivity()) + "）";
-                        result = error + " —— 该操作在当前策略下不被允许，请换只读方式或告知用户";
+                        result = ToolResult.denied(error
+                            + " —— 该操作在当前策略下不被允许，请换只读方式或告知用户");
                     } else if (decision == ToolGate.Decision.ASK) {
-                        ok = false;
                         approvalsRequested++;
                         approvalsAsked.add(call.name());
                         error = "需用户确认：" + call.name();
                         // 回灌"未执行"而不是执行后再说 —— 说清状态，模型才不会以为已经做了
-                        result = "该操作需要用户确认后才能执行，**本次未执行**（" + call.name()
-                            + "）。请向用户说明将要做什么并等待答复；不要假设已经完成。";
+                        result = ToolResult.needsApproval(
+                            "该操作需要用户确认后才能执行，**本次未执行**（" + call.name()
+                                + "）。请向用户说明将要做什么并等待答复；不要假设已经完成。");
                     } else {
-                        result = invokeTool(registry, call);
+                        result = invokeToolResult(registry, call);
                     }
                 } catch (UnknownToolException e) {
                     // 带回可用名单 —— 模型能立刻改正，而不是重试同一个错名字
-                    ok = false;
                     error = e.getMessage();
-                    result = e.getMessage();
+                    result = ToolResult.failed(e.getMessage());
                 } catch (ToolTimeoutException e) {
                     // **超时也是"工具结果"**：模型能据此换更小的范围重查；
                     // 上抛会让一次超时变成整轮失败（那才是真正不可恢复的）
-                    ok = false;
                     error = e.getMessage();
-                    result = e.getMessage() + " —— 请缩小范围（更短的区间/更少的代码）分次查询，"
-                        + "或换一个更轻的工具；不要重复同一个调用";
+                    result = ToolResult.failed(e.getMessage()
+                        + " —— 请缩小范围（更短的区间/更少的代码）分次查询，"
+                        + "或换一个更轻的工具；不要重复同一个调用");
                 } catch (ToolRegistry.MissingToolArgsException e) {
-                    ok = false;
                     error = e.getMessage();
-                    result = e.getMessage();
+                    result = ToolResult.failed(e.getMessage());
                 } catch (RuntimeException e) {
-                    ok = false;
                     error = e.getMessage();
                     // 工具自身失败：原文回灌，不伪装成"未知工具"，也不上抛
-                    result = e.getMessage() == null ? (call.name() + " 执行失败") : e.getMessage();
+                    result = ToolResult.failed(
+                        e.getMessage() == null ? (call.name() + " 执行失败") : e.getMessage());
                 }
                 long elapsed = System.currentTimeMillis() - t0;
                 counts.toolCalls++;
+                boolean ok = result.executed();
+                // 旧语义：ok=false 一律算"未完成"（审批也包含），保留给 UI/指标；
+                // 精确状态在 toolRuns / ToolFinished.status 里，新的守卫不要再依赖这个计数。
                 if (!ok) counts.toolFailures++;
+                var runError = error != null ? error
+                    : (result.status() == ToolStatus.FAILED ? result.detail() : null);
                 run.emit(new AgentEvent.ToolFinished(turn, call.id(), call.name(), ok, elapsed,
-                    error));
-                transcript.add(AgentMessage.tool(call.id(), call.name(), clip(result)));
+                    error, result.status(), result.succeeded(), result.failed()));
+                toolRuns.add(new ToolRun(call.id(), call.name(), result.status(),
+                    result.succeeded(), result.failed(), runError));
+                transcript.add(AgentMessage.tool(call.id(), call.name(), clip(result.text())));
             }
         }
 
@@ -427,7 +450,7 @@ public final class AgentLoop {
             counts.toolCalls, counts.toolFailures,
             List.copyOf(transcript),
             "达到轮数上限 " + maxTurns + "，任务未收尾（已调工具 " + counts.toolCalls + " 次）",
-            approvalsRequested, List.copyOf(approvalsAsked));
+            approvalsRequested, List.copyOf(approvalsAsked), List.copyOf(toolRuns));
     }
 
     /**
@@ -487,11 +510,11 @@ public final class AgentLoop {
      * 阻塞 IO 未必响应中断，所以**只保证这一轮不等它**，不保证它停了 ——
      * 后面的进展看门狗负责把"长时间没动静"暴露出来。
      */
-    private String invokeTool(ToolRegistry registry, AgentTurn.ToolCall call) {
+    private ToolResult invokeToolResult(ToolRegistry registry, AgentTurn.ToolCall call) {
         if (!toolPolicy.bounded() || toolExecutor == null) {
-            return registry.invoke(call.name(), call.args());
+            return registry.invokeResult(call.name(), call.args());
         }
-        var future = toolExecutor.submit(() -> registry.invoke(call.name(), call.args()));
+        var future = toolExecutor.submit(() -> registry.invokeResult(call.name(), call.args()));
         try {
             return future.get(toolPolicy.timeoutMs(), TimeUnit.MILLISECONDS);
         } catch (java.util.concurrent.TimeoutException te) {
@@ -516,14 +539,15 @@ public final class AgentLoop {
      */
     private Outcome overflow(RunSink run, Counts counts, int turns,
                              List<AgentMessage> transcript, int approvalsRequested,
-                             java.util.Set<String> approvalsAsked, String finalText) {
+                             java.util.Set<String> approvalsAsked, String finalText,
+                             List<ToolRun> toolRuns) {
         String why = "上下文已到上限（约 " + contextPolicy.maxChars()
             + " 字符），压缩后仍放不下 —— 请开新会话或缩小范围（更短的区间 / 更少的代码）";
         run.emit(new AgentEvent.Finished(StopReason.CONTEXT_OVERFLOW, turns,
             counts.toolCalls, counts.toolFailures));
         return new Outcome(finalText, StopReason.CONTEXT_OVERFLOW, turns,
             counts.toolCalls, counts.toolFailures, List.copyOf(transcript), why,
-            approvalsRequested, List.copyOf(approvalsAsked));
+            approvalsRequested, List.copyOf(approvalsAsked), List.copyOf(toolRuns));
     }
 
     /**
@@ -534,7 +558,8 @@ public final class AgentLoop {
      */
     private Outcome aborted(RunSink run, Counts counts, int turns,
                             List<AgentMessage> transcript, int approvalsRequested,
-                            java.util.Set<String> approvalsAsked, String finalText) {
+                            java.util.Set<String> approvalsAsked, String finalText,
+                            List<ToolRun> toolRuns) {
         LOG.info("[agent] 本轮被停止（已跑 {} 轮，调工具 {} 次）", turns, counts.toolCalls);
         run.emit(new AgentEvent.Finished(StopReason.ABORTED, turns,
             counts.toolCalls, counts.toolFailures));
@@ -542,7 +567,7 @@ public final class AgentLoop {
         // 上层据此把状态收成 IDLE 而不是 FAILED。
         return new Outcome(finalText, StopReason.ABORTED, turns,
             counts.toolCalls, counts.toolFailures, List.copyOf(transcript), null,
-            approvalsRequested, List.copyOf(approvalsAsked));
+            approvalsRequested, List.copyOf(approvalsAsked), List.copyOf(toolRuns));
     }
 
     /**

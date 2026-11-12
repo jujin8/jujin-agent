@@ -16,9 +16,23 @@ public sealed interface AgentEvent {
     /** 开始执行一个工具调用。 */
     record ToolStarted(int turn, String toolCallId, String toolName) implements AgentEvent {}
 
-    /** 工具执行结束（成功或失败都发，{@code ok=false} 时带错误摘要）。 */
+    /**
+     * 工具执行结束（成功或失败都发，{@code ok=false} 时带错误摘要）。
+     *
+     * <p>{@code status} 把"失败"拆细：PARTIAL 是部分成功、NEEDS_APPROVAL/DENIED 是没执行；
+     * {@code ok} 保持旧语义（是否算完成），{@code succeeded/failed} 是子操作计数。
+     */
     record ToolFinished(int turn, String toolCallId, String toolName, boolean ok,
-                        long elapsedMs, String error) implements AgentEvent {}
+                        long elapsedMs, String error, ToolStatus status,
+                        int succeeded, int failed) implements AgentEvent {
+
+        /** 旧构造器：没有结构化状态时按 ok 推断（兼容已有调用方/测试）。 */
+        public ToolFinished(int turn, String toolCallId, String toolName, boolean ok,
+                            long elapsedMs, String error) {
+            this(turn, toolCallId, toolName, ok, elapsedMs, error,
+                ok ? ToolStatus.OK : ToolStatus.FAILED, 0, 0);
+        }
+    }
 
     /**
      * 一条用户补充已注入本轮上下文（{@code turn} 为注入时所在的轮）。

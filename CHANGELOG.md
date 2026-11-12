@@ -361,10 +361,29 @@ update 类的边界补齐：
 
 测试 1602 → 1604（update 边界 / 删除重置撤单）。
 
+### 17. 工具结果契约 Phase 1：状态 + 子操作计数
+
+调查发现 `ok=true/false` 把三件事混在一起：审批未执行、语义失败、批量部分成功。
+部分成功的计数（"2 成功 / 1 失败"）只存在于中文文本里，守卫只能猜。
+
+这一步只改契约和循环，**存量工具零改动**：
+
+- `ToolResult(status, text, succeeded, failed, detail)`，状态 `OK / PARTIAL / FAILED /
+  NEEDS_APPROVAL / DENIED`；`Tool.invokeResult` 默认把旧的 `invoke` 包成 `OK`；
+- `ToolRegistry.invokeResult` 统一校验/异常；`invoke` 保留为 `invokeResult(...).text()`；
+- `AgentLoop` 走 `invokeResult`；`ToolFinished` 事件带 status/succeeded/failed；
+  `Outcome.toolRuns` 记录每次调用的结构化结果（不进模型上下文）；
+- **旧 `toolFailures` 语义保留**（审批未执行仍算"未完成"），新守卫以后看 `toolRuns/status`，
+  不再把审批当失败、把部分成功当全失败；
+- 批量工具（refresh_data / holding_review / recompute_factors）还没迁，下一步覆盖 `invokeResult`
+  返回 `PARTIAL` 即可。
+
+测试 1604 → 1612（默认包装 / PARTIAL / FAILED / 审批状态 / 事件序列化）。
+
 ### 验收
 
 `agent.memory.inject` / `agent.memory.extract` 两个开关正交（默认都开）。
-新增测试 108 条：存储 28（去重/隔离/重启/坏文件/上限/预算/注入 3/检索 5/近义合并 7/候选池 1）、提示 7（前缀稳定/上下文/未设置）、
+新增测试 116 条：存储 28（去重/隔离/重启/坏文件/上限/预算/注入 3/检索 5/近义合并 7/候选池 1）、提示 7（前缀稳定/上下文/未设置）、
 接地 13（出处/编造/年份/日期/千分位/阈值）、工具 13（三工具/审批等级/去重/删除/实体链接 3/补漏 2）、
 实体 7（唯一提法/歧义/全称/反查/不重复/空目录/种子兜底）、补漏 7（只追加/无证据不调用/关闭/失败/越界/约束闸门/非约束不调用）、
 接线 9（对话背景 8 + 容器 3）、

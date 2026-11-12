@@ -39,6 +39,20 @@ public interface Tool {
     String invoke(Map<String, Object> args) throws Exception;
 
     /**
+     * 结构化执行入口 —— 默认把 {@link #invoke} 的文本包成 {@link ToolStatus#OK}。
+     *
+     * <p><b>存量工具不需要改</b>：批量/部分成功的工具（如 refresh_data、holding_review）
+     * 以后可以在自己的实现里覆盖它，返回 {@link ToolResult#partial}，循环与守卫就能拿到
+     * succeeded / failed，而不是从中文文本里猜。
+     *
+     * <p>注意：覆盖了本方法的工具仍要实现 {@link #invoke}（供旧的直接调用方）；
+     * 循环只走本方法。
+     */
+    default ToolResult invokeResult(Map<String, Object> args) throws Exception {
+        return ToolResult.ok(invoke(args));
+    }
+
+    /**
      * "什么场景该想起我" —— 与 {@link #description()}（我干什么）分工不同。
      *
      * <p>为什么分成两个：description 是给**模型选工具**看的（越具体越好）；

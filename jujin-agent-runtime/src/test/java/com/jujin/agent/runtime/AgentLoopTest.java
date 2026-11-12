@@ -17,6 +17,9 @@ import com.jujin.agent.runtime.core.AgentModel;
 import com.jujin.agent.runtime.core.AgentEvent;
 import com.jujin.agent.runtime.loop.AgentLoop;
 import com.jujin.agent.runtime.tool.ToolRegistry;
+import com.jujin.agent.runtime.tool.ToolResult;
+import com.jujin.agent.runtime.tool.ToolGate;
+import com.jujin.agent.runtime.core.ToolStatus;
 import com.jujin.agent.runtime.core.StopReason;
 
 /**
@@ -163,6 +166,84 @@ class AgentLoopTest {
         var fedBack = model.seen.get(1).stream()
             .filter(m -> m.role() == AgentMessage.Role.TOOL).findFirst().orElseThrow();
         assertTrue(fedBack.text().contains("上游 503"), "必须保留原文: " + fedBack.text());
+    }
+
+    // ── 结构化工具结果 ──────────────────────────────────────
+
+    /** PARTIAL 是执行了，但不是全部成功：不计失败，toolRuns 带计数。 */
+    @Test
+    void partialToolResultIsStructured() {
+        var reg = new ToolRegistry().register(new Tool() {
+            @Override public String name() { return "refresh"; }
+            @Override public String description() { return "批量刷新"; }
+            @Override public Map<String, Object> parametersSchema() { return Map.of("type", "object"); }
+            @Override public String invoke(Map<String, Object> args) { return "不应被调用"; }
+            @Override public ToolResult invokeResult(Map<String, Object> args) {
+                return ToolResult.partial("合计 2 成功 / 1 失败", 2, 1);
+            }
+        });
+        var model = new ScriptedModel()
+            .then(AgentTurn.calls(AgentTurn.call("c1", "refresh", Map.of())))
+            .then(AgentTurn.finalText("ok"));
+        var events = new ArrayList<AgentEvent>();
+        var outcome = new AgentLoop(AgentLoop.DEFAULT_MAX_TURNS,
+            AgentLoop.DEFAULT_MAX_TOOL_CALLS_PER_TURN, events::add).run(model, reg, "t");
+
+        assertEquals(0, outcome.toolFailures(), "PARTIAL 不是失败");
+        assertEquals(1, outcome.toolRuns().size());
+        var run = outcome.toolRuns().get(0);
+        assertEquals(ToolStatus.PARTIAL, run.status());
+        assertEquals(2, run.succeeded());
+        assertEquals(1, run.failed());
+
+        var fedBack = model.seen.get(1).stream()
+            .filter(m -> m.role() == AgentMessage.Role.TOOL).findFirst().orElseThrow();
+        assertEquals("合计 2 成功 / 1 失败", fedBack.text());
+
+        var finished = events.stream().filter(e -> e instanceof AgentEvent.ToolFinished)
+            .map(AgentEvent.ToolFinished.class::cast).findFirst().orElseThrow();
+        assertEquals(ToolStatus.PARTIAL, finished.status());
+        assertEquals(2, finished.succeeded());
+        assertEquals(1, finished.failed());
+    }
+
+    /** 工具自己返回 FAILED：计入失败，status 也带出去。 */
+    @Test
+    void semanticFailedResultIsStructured() {
+        var reg = new ToolRegistry().register(new Tool() {
+            @Override public String name() { return "refresh"; }
+            @Override public String description() { return "批量刷新"; }
+            @Override public Map<String, Object> parametersSchema() { return Map.of("type", "object"); }
+            @Override public String invoke(Map<String, Object> args) { return "不应被调用"; }
+            @Override public ToolResult invokeResult(Map<String, Object> args) {
+                return ToolResult.failed("刷新失败：上游 503");
+            }
+        });
+        var model = new ScriptedModel()
+            .then(AgentTurn.calls(AgentTurn.call("c1", "refresh", Map.of())))
+            .then(AgentTurn.finalText("ok"));
+        var outcome = new AgentLoop().run(model, reg, "t");
+
+        assertEquals(1, outcome.toolFailures());
+        var run = outcome.toolRuns().get(0);
+        assertEquals(ToolStatus.FAILED, run.status());
+        assertEquals(0, run.succeeded());
+        assertEquals(1, run.failed());
+    }
+
+    /** 审批未执行：旧计数仍算"未完成"，但结构化状态是 NEEDS_APPROVAL，不是 FAILED。 */
+    @Test
+    void approvalIsNeedsApprovalNotFailed() {
+        var reg = new ToolRegistry().register(echo("save"));
+        var model = new ScriptedModel()
+            .then(AgentTurn.calls(AgentTurn.call("c1", "save", Map.of("q", "x"))))
+            .then(AgentTurn.finalText("等确认"));
+        var outcome = new AgentLoop(spec -> ToolGate.Decision.ASK).run(model, reg, "t");
+
+        assertEquals(1, outcome.toolFailures(), "旧语义：未完成");
+        var run = outcome.toolRuns().get(0);
+        assertEquals(ToolStatus.NEEDS_APPROVAL, run.status());
+        assertEquals(0, run.failed(), "审批不是工具失败");
     }
 
     // ── 上限与终止：显式，不静默 ────────────────────────────

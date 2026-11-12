@@ -4021,3 +4021,13 @@ preference/decision；数字抹成 `#` 后完全相等才算同一句式；数�
 **第五版（同日）**：update 边界 —— 只读工具不能当写证据；修改定时任务必须取消+创建同时成功；
 失败结果不算成功；调整画像归 setup_profile。删除报告/重置画像/撤单没有工具，完成态声明直接提示。
 测试 1602 → 1604。
+
+
+### 工具结果契约 Phase 1：状态与子操作计数（2026-11-12）
+
+调查：真实会话 26 次工具调用，24 ok、2 not-ok —— 两次都是 `add_to_watchlist` 的审批 ASK，
+不是错误。`ok/false` 把审批、语义失败、批量部分成功混在一起；部分成功只存在于中文文本。
+Phase 1 只改契约与循环：`ToolResult(status,text,succeeded,failed)` + `Tool.invokeResult`
+默认包 OK；`AgentLoop` 走 `invokeResult`，`ToolFinished`/`Outcome.toolRuns` 带 status 与计数；
+旧 `toolFailures` 保留（ASK 仍算未完成），新判断用 status。批量工具迁移与 guard 切换留 Phase 2/3。
+测试 1604 → 1612。

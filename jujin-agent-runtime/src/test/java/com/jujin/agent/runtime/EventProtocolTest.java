@@ -85,6 +85,16 @@ class EventProtocolTest {
     }
 
     @Test
+    void toolFinishedCarriesStructuredStatus() {
+        var f = new EventProtocol.EnvelopeFactory();
+        var env = f.wrap(new AgentEvent.ToolFinished(1, "c", "refresh", true, 5, null,
+            com.jujin.agent.runtime.core.ToolStatus.PARTIAL, 2, 1));
+        assertEquals("PARTIAL", env.data().get("status"));
+        assertEquals(2, env.data().get("succeeded"));
+        assertEquals(1, env.data().get("failed"));
+    }
+
+    @Test
     void toolFinishedOmitsErrorWhenOk() {
         var f = new EventProtocol.EnvelopeFactory();
         var ok = f.wrap(new AgentEvent.ToolFinished(1, "c", "t", true, 5, null));
