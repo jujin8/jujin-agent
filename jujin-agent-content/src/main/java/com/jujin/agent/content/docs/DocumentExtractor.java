@@ -14,7 +14,7 @@ import java.util.Locale;
  *   <tr><th>格式</th><th>支持</th><th>说明</th></tr>
  *   <tr><td>txt / md / csv / json</td><td>✅</td><td>纯文本，走 charset 容错解码</td></tr>
  *   <tr><td>html / htm</td><td>✅</td><td>jsoup 抽正文与标题</td></tr>
- *   <tr><td><b>pdf</b></td><td>✅（注入 PDFBox 时）</td><td>只抽嵌入文字；扫描件无文字 → 明确提示需要 OCR，不返回空正文；默认 {@link PdfTextExtractor#UNAVAILABLE} 供离线/测试</td></tr>
+ *   <tr><td><b>pdf</b></td><td>✅（注入 PDFBox 时）</td><td>先抽嵌入文字；无文字时走 {@link PdfOcrExtractor} OCR 降级；OCR 未配置/识别为空都显式说明，不返回空正文</td></tr>
  *   <tr><td>docx / xlsx</td><td>❌ 显式降级</td><td>需 POI（约 10MB），建议先导出 PDF/文本</td></tr>
  * </table>
  *
@@ -48,13 +48,24 @@ public final class DocumentExtractor {
      * @param bytes    文件内容
      */
     public static Extracted extract(String fileName, byte[] bytes) {
-        return extract(fileName, bytes, PdfTextExtractor.UNAVAILABLE);
+        return extract(fileName, bytes, PdfTextExtractor.UNAVAILABLE, PdfOcrExtractor.UNAVAILABLE);
     }
 
     /**
      * 带 PDF 抽取器的重载 —— 依赖到位后由容器注入真实实现。
      */
     public static Extracted extract(String fileName, byte[] bytes, PdfTextExtractor pdf) {
+        return extract(fileName, bytes, pdf, PdfOcrExtractor.UNAVAILABLE);
+    }
+
+    /**
+     * 带 PDF 文字抽取 + OCR 降级的完整重载。
+     *
+     * <p>PDFBox 抽不到文字时再调用 OCR；OCR 未配置、识别为空或失败都要显式说明，
+     * 不能把扫描件当成“没有内容”。
+     */
+    public static Extracted extract(String fileName, byte[] bytes, PdfTextExtractor pdf,
+                                    PdfOcrExtractor ocr) {
         String ext = InboxStore.extensionOf(fileName);
         byte[] body = bytes == null ? new byte[0] : bytes;
 
@@ -78,17 +89,39 @@ public final class DocumentExtractor {
                     return new Extracted(false, "", fileName, "", false,
                         extractor.unavailableReason());
                 }
+                String text;
                 try {
-                    String text = extractor.extract(body);
-                    if (text == null || text.isBlank()) {
-                        return new Extracted(false, "", fileName, "", false,
-                            "PDF 解析成功但没提取到文字（可能是扫描件/纯图片 PDF）——"
-                                + "需要 OCR 才能读，当前不支持。");
-                    }
-                    return finish(text, fileName, java.nio.charset.StandardCharsets.UTF_8, null);
+                    text = extractor.extract(body);
                 } catch (Exception e) {
                     return new Extracted(false, "", fileName, "", false,
                         "PDF 解析失败：" + (e.getMessage() == null
+                            ? e.getClass().getSimpleName() : e.getMessage()));
+                }
+                if (text != null && !text.isBlank()) {
+                    return finish(text, fileName, java.nio.charset.StandardCharsets.UTF_8, null);
+                }
+
+                // 扫描件/纯图片：PDFBox 没文字，进入 OCR 降级
+                var ocrExtractor = ocr == null ? PdfOcrExtractor.UNAVAILABLE : ocr;
+                if (!ocrExtractor.available()) {
+                    return new Extracted(false, "", fileName, "", false,
+                        "PDF 没有可提取文字（可能是扫描件/纯图片）。"
+                            + ocrExtractor.unavailableReason());
+                }
+                try {
+                    String recognized = ocrExtractor.extract(body);
+                    if (recognized == null || recognized.isBlank()) {
+                        return new Extracted(false, "", fileName, "", false,
+                            "OCR 已执行但没有识别出文字。请换更清晰的扫描件，"
+                                + "或把关键页转成图片/文本后再投喂。");
+                    }
+                    // OCR 有误差：成功也要把质量提示带回给模型
+                    return finish(recognized, fileName, java.nio.charset.StandardCharsets.UTF_8,
+                        "本 PDF 没有嵌入文字，以下内容由 OCR/视觉模型识别，"
+                            + "可能有错字、漏行或版式误差；引用数字/结论前请核对原页。");
+                } catch (Exception e) {
+                    return new Extracted(false, "", fileName, "", false,
+                        "PDF 的 OCR 降级失败：" + (e.getMessage() == null
                             ? e.getClass().getSimpleName() : e.getMessage()));
                 }
             }

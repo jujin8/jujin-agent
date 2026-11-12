@@ -33,6 +33,27 @@ class DocumentAbilityTest {
         return r;
     }
 
+    private static ToolRegistry regWithPdfAndOcr(Path homeDir, AccountContext account) {
+        var r = new ToolRegistry();
+        var ocr = new com.jujin.agent.content.docs.PdfOcrExtractor() {
+            @Override public boolean available() { return true; }
+            @Override public String extract(byte[] bytes) { return "OCR body text"; }
+            @Override public String unavailableReason() { return "unused"; }
+        };
+        new DocumentAbility(new InboxStore(homeDir), new DocumentStore(homeDir),
+            new PdfBoxTextExtractor(), ocr).registerInto(r, account);
+        return r;
+    }
+
+    private static byte[] blankPdf() throws Exception {
+        try (var doc = new org.apache.pdfbox.pdmodel.PDDocument();
+             var out = new ByteArrayOutputStream()) {
+            doc.addPage(new org.apache.pdfbox.pdmodel.PDPage());
+            doc.save(out);
+            return out.toByteArray();
+        }
+    }
+
     private static byte[] pdfWithText(String text) throws Exception {
         try (var doc = new org.apache.pdfbox.pdmodel.PDDocument();
              var out = new ByteArrayOutputStream()) {
@@ -104,6 +125,21 @@ class DocumentAbilityTest {
         assertTrue(out.contains("PDF body text"), out);
         assertTrue(out.contains("--- 第 1 页 ---"), out);
         assertTrue(out.contains("字符数"), out);
+    }
+
+    /** 扫描件：PDFBox 无文字 → OCR 降级成功，并明确标注识别质量。 */
+    @Test
+    void readDocument_scannedPdfFallsBackToOcr(@TempDir Path homeDir) throws Exception {
+        new InboxStore(homeDir).put(AccountContext.LOCAL_ID, "扫描件.pdf", blankPdf());
+
+        var tools = regWithPdfAndOcr(homeDir, AccountContext.local());
+        assertEquals(ToolStatus.OK,
+            tools.invokeResult("read_document", Map.of("name", "扫描件.pdf")).status());
+        String out = tools.invoke("read_document", Map.of("name", "扫描件.pdf"));
+
+        assertTrue(out.contains("OCR body text"), out);
+        assertTrue(out.contains("说明："), out);
+        assertTrue(out.contains("OCR"), out);
     }
 
     /** 默认（未注入）仍显式降级：不得返回空正文（模型会以为文件没内容）。 */

@@ -609,6 +609,19 @@ PARTIAL 只支持部分失败）。
 - 测试：新增 PDFBox 真文件测试 5 例、`DocumentAbility` 真实 PDF 读取 1 例。
   测试 1687 → 1693；全仓 `mvn verify` 通过（0 失败）。
 
+### 34. Phase 11：扫描件 PDF 的 OCR 降级链路
+
+- 新增 `PdfOcrExtractor` 接缝：PDFBox 抽不到嵌入文字时调用；当前 `CapabilityWiring`
+  绑定 `UNAVAILABLE` 占位（视觉模型未接入），**不假装识别**。
+- `DocumentExtractor` 完整四级降级：
+  1. PDFBox 抽出嵌入文字 → 成功；
+  2. 无文字且 OCR 未配置 → 明确“扫描件需要 OCR/视觉模型”，失败不返回空正文；
+  3. OCR 已配置但返回空 → “OCR 已执行但没有识别出文字”；
+  4. OCR 抛错 → “OCR 降级失败：原因”。
+- OCR 成功时把“识别可能有错字/漏行，数字请核对原页”的 `note` 带回 `read_document`。
+- 测试 1693 → 1700：OCR 接缝 5 例 + 真实空白 PDF 降级 1 例 + `read_document` 扫描件链路 1 例。
+  全仓 `mvn verify` 通过（0 失败）。
+
 ### 验收
 
 `agent.memory.inject` / `agent.memory.extract` 两个开关正交（默认都开）。

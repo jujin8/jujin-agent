@@ -4158,3 +4158,10 @@ web_search/doc_search/search_news 和 web_fetch 的结果文本。测试 1641 �
 （32MB / 200 页 / 30s，独立守护线程，临时文件内存策略，逐页标记，加密拒绝，空文字交给 OCR 降级），
 `CapabilityWiring` 从 `UNAVAILABLE` 换绑。`read_document` / `list_inbox` 真正支持文本型 PDF；
 扫描件仍显式降级。测试 1687 → 1693。
+
+
+### Phase 11：扫描件 PDF OCR 降级（2026-11-12）
+
+新增 `PdfOcrExtractor` 接缝（当前 `UNAVAILABLE` 占位，视觉模型未接入）；`DocumentExtractor`
+在 PDFBox 无嵌入文字时调用 OCR，区分“未配置 / 识别为空 / OCR 失败”，均不返回空正文。
+OCR 成功时把识别质量提示带回 `read_document`。测试 1693 → 1700。

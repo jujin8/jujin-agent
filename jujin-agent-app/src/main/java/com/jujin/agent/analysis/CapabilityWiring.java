@@ -81,6 +81,9 @@ final class CapabilityWiring {
         // PDF 抽取：PDFBox 只读嵌入文字（不做 OCR；扫描件由 DocumentExtractor 显式降级）。
         b.bind(com.jujin.agent.content.docs.PdfTextExtractor.class)
             .to(com.jujin.agent.content.docs.PdfBoxTextExtractor.class);
+        // 扫描件 OCR：视觉模型未接入前保持显式降级，不把空正文当已读取。
+        b.bind(com.jujin.agent.content.docs.PdfOcrExtractor.class)
+            .to(c -> com.jujin.agent.content.docs.PdfOcrExtractor.UNAVAILABLE);
         b.bind(com.jujin.agent.abilities.document.DocumentAbility.class)
             .to(com.jujin.agent.abilities.document.DocumentAbility.class);
         // 报告草稿（内存）+ 存档（用户决定）

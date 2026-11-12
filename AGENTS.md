@@ -72,8 +72,9 @@ JJ_DATA=/Users/dzb/Projects/jujin-agent-data/data java -jar jujin-agent-app/targ
 **IoC 约定**: `@Inject` 构造器；`.to(Xxx.class)` 不用 lambda；路由/钩子用 `b.contribute(Route.class|RuntimeHook.class).add(...)`；插件用 `@Inject List<T>` 消费（不支持 `Extension<T>`，具名用 `Map<String,V>`）。
 
 **文档读取**: `read_document` 的 PDF 分支走 `PdfBoxTextExtractor`（PDFBox 2.0.37，
-32MB / 200 页 / 30s，只抽嵌入文字）；扫描件无文字显式提示需要 OCR，不返回空正文。
-office（docx/xlsx/ppt）仍需先转换。
+32MB / 200 页 / 30s，只抽嵌入文字）；扫描件无文字走 `PdfOcrExtractor` 降级，
+当前绑定 `UNAVAILABLE` 占位（视觉模型未接入），未配置/识别为空/OCR 失败都显式说明，
+不返回空正文。office（docx/xlsx/ppt）仍需先转换。
 
 **工具结果契约**: `Tool.invokeResult` → `ToolResult(status, text, succeeded, failed)`；
 `AgentLoop` 只走这个入口，`Outcome.toolRuns` / `ToolFinished` 带结构化状态。

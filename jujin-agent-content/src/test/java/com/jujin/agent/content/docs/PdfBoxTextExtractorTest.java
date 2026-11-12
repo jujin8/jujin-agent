@@ -51,6 +51,21 @@ class PdfBoxTextExtractorTest {
     }
 
     @Test
+    void realBlankPdfFallsBackToOcr() throws Exception {
+        var ocr = new PdfOcrExtractor() {
+            @Override public boolean available() { return true; }
+            @Override public String extract(byte[] bytes) { return "OCR body text"; }
+            @Override public String unavailableReason() { return "unused"; }
+        };
+
+        var ex = DocumentExtractor.extract("扫描件.pdf", blankPdf(), extractor, ocr);
+
+        assertTrue(ex.supported(), ex.note());
+        assertTrue(ex.text().contains("OCR body text"), ex.text());
+        assertTrue(ex.note().contains("OCR"), ex.note());
+    }
+
+    @Test
     void oversizedInputIsRejectedBeforeParsing() {
         var e = assertThrows(Exception.class,
             () -> extractor.extract(new byte[PdfBoxTextExtractor.MAX_BYTES + 1]));

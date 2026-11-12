@@ -27,19 +27,30 @@ public final class DocumentAbility implements com.jujin.agent.runtime.tool.Abili
     private final InboxStore inbox;
     private final DocumentStore docs;
 
-    /** PDF 抽取器（依赖未到位时是 UNAVAILABLE 占位，行为为显式降级）。 */
+    /** PDF 文字抽取器（PDFBox；扫描件再走 OCR）。 */
     private final com.jujin.agent.content.docs.PdfTextExtractor pdf;
 
+    /** 扫描件 OCR 降级（当前生产装配为显式降级占位）。 */
+    private final com.jujin.agent.content.docs.PdfOcrExtractor ocr;
+
     public DocumentAbility(InboxStore inbox, DocumentStore docs) {
-        this(inbox, docs, com.jujin.agent.content.docs.PdfTextExtractor.UNAVAILABLE);
+        this(inbox, docs, com.jujin.agent.content.docs.PdfTextExtractor.UNAVAILABLE,
+            com.jujin.agent.content.docs.PdfOcrExtractor.UNAVAILABLE);
+    }
+
+    public DocumentAbility(InboxStore inbox, DocumentStore docs,
+                           com.jujin.agent.content.docs.PdfTextExtractor pdf) {
+        this(inbox, docs, pdf, com.jujin.agent.content.docs.PdfOcrExtractor.UNAVAILABLE);
     }
 
     @Inject
     public DocumentAbility(InboxStore inbox, DocumentStore docs,
-                           com.jujin.agent.content.docs.PdfTextExtractor pdf) {
+                           com.jujin.agent.content.docs.PdfTextExtractor pdf,
+                           com.jujin.agent.content.docs.PdfOcrExtractor ocr) {
         this.inbox = inbox;
         this.docs = docs;
         this.pdf = pdf == null ? com.jujin.agent.content.docs.PdfTextExtractor.UNAVAILABLE : pdf;
+        this.ocr = ocr == null ? com.jujin.agent.content.docs.PdfOcrExtractor.UNAVAILABLE : ocr;
     }
 
     /** 把两个工具注册进给定注册表（需要账户上下文）。 */
@@ -135,7 +146,7 @@ public void registerInto(ToolRegistry reg, AccountContext account) {
                 }
                 try {
                     byte[] bytes = Files.readAllBytes(file);
-                    var ex = DocumentExtractor.extract(name, bytes, pdf);
+                    var ex = DocumentExtractor.extract(name, bytes, pdf, ocr);
                     if (!ex.supported()) {
                         // **明确告知不支持**，绝不返回空正文（否则模型会断言"文件里没内容"）
                         return ToolResult.failed("无法读取 " + name + "：" + ex.note());
@@ -148,8 +159,11 @@ public void registerInto(ToolRegistry reg, AccountContext account) {
                     if (ex.title() != null && !ex.title().isBlank()) sb.append("标题：").append(ex.title()).append("\n");
                     sb.append("字符数：").append(ref.chars());
                     if (ex.truncated()) sb.append("（**已截断**，原文更长 —— 结论请只基于给出的部分**）");
-                    sb.append("\n来源：").append(ref.id()).append("\n\n");
-                    sb.append(ex.text());
+                    sb.append("\n来源：").append(ref.id()).append("\n");
+                    if (ex.note() != null && !ex.note().isBlank()) {
+                        sb.append("说明：").append(ex.note()).append("\n");
+                    }
+                    sb.append("\n").append(ex.text());
                     return ToolResult.ok(sb.toString());
                 } catch (java.io.IOException e) {
                     return ToolResult.failed("读取失败：" + e.getMessage() + "（" + name + "）");
