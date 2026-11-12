@@ -99,6 +99,19 @@ class PostgresIntegrationTest {
     }
 
     @Test
+    void sessionMonthlyPartitionsArchiveOnPostgres() {
+        var store = new PostgresSessionStore(db());
+        long oldAt = java.time.LocalDate.of(2020, 1, 15).atStartOfDay(java.time.ZoneOffset.UTC)
+            .toInstant().toEpochMilli();
+        long seq = store.nextSeq("it-parts", "old");
+        store.append("it-parts", "old", new com.jujin.agent.runtime.event.EventProtocol.Envelope(
+            com.jujin.agent.runtime.event.EventProtocol.VERSION, seq, "turn_started", oldAt,
+            java.util.Map.of("turn", 1)));
+        assertTrue(store.archiveOldPartitions(1) >= 1);
+        assertTrue(store.events("it-parts", "old").isEmpty());
+    }
+
+    @Test
     void scheduleLeaseClaimIsExclusiveOnPostgres() throws Exception {
         var store = new PostgresScheduleStore(db());
         String account = "it-" + System.nanoTime();

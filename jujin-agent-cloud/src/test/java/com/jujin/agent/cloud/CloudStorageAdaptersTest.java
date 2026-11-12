@@ -148,6 +148,23 @@ class CloudStorageAdaptersTest {
     }
 
     @Test
+    void oldSessionPartitionsAreArchivedAndDropped() {
+        var store = new PostgresSessionStore(database);
+        long oldAt = java.time.LocalDate.of(2020, 1, 15).atStartOfDay(java.time.ZoneOffset.UTC)
+            .toInstant().toEpochMilli();
+        long oldSeq = store.nextSeq("local", "old");
+        store.append("local", "old", new EventProtocol.Envelope(
+            EventProtocol.VERSION, oldSeq, "turn_started", oldAt, Map.of("turn", 1)));
+        long newSeq = store.nextSeq("local", "new");
+        store.append("local", "new", new EventProtocol.Envelope(
+            EventProtocol.VERSION, newSeq, "turn_started", System.currentTimeMillis(), Map.of("turn", 1)));
+
+        assertTrue(store.archiveOldPartitions(1) >= 1);
+        assertTrue(store.events("local", "old").isEmpty(), "归档后旧分区不再出现在在线读取");
+        assertEquals(1, store.events("local", "new").size(), "当前分区不受影响");
+    }
+
+    @Test
     void sessionEventsAndQueuesArePersisted() {
         var store = new PostgresSessionStore(database);
         long seq = store.nextSeq("local", "s1");

@@ -71,8 +71,10 @@ public final class CloudModule implements ModuleEx {
         binder.bind(AgentMemoryPort.class).id("postgres")
             .to(c -> new AgentMemoryStore(new PostgresMemoryRepository(c.get(CloudDatabase.class))))
             .primary();
+        binder.bind(PostgresSessionStore.class).to(PostgresSessionStore.class);
         binder.bind(SessionStorePort.class).id("postgres")
-            .to(PostgresSessionStore.class).primary();
+            .to(c -> c.get(PostgresSessionStore.class)).primary();
+        binder.contribute(RuntimeHook.class).add(CloudSessionArchiver.class);
         binder.bind(UserProfilePort.class).id("postgres")
             .to(PostgresUserProfileStore.class).primary();
         binder.bind(ScheduleStorePort.class).id("postgres")

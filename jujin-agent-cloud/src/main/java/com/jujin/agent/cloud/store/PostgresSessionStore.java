@@ -10,6 +10,9 @@ import com.jujin.freeway.db.Database;
 import com.jujin.freeway.db.Row;
 
 import java.time.Instant;
+import java.time.YearMonth;
+import java.time.ZoneOffset;
+import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -32,9 +35,48 @@ public final class PostgresSessionStore implements SessionStorePort {
 
     private final Database db;
 
+    private static final DateTimeFormatter MONTH = DateTimeFormatter.ofPattern("yyyyMM");
+
     public PostgresSessionStore(CloudDatabase database) {
         this.db = database.db();
         migrateLegacyJsonl();
+        migrateBaseEventTable();
+        ensurePartition(YearMonth.now(ZoneOffset.UTC).format(MONTH));
+    }
+
+    /** 每月一个普通表，H2/Postgres 通用；Postgres 也可在后续改成原生分区。 */
+    private static String table(String month) {
+        return "cloud_session_event_" + month;
+    }
+
+    private static String monthOf(long at) {
+        long ts = at > 0 ? at : System.currentTimeMillis();
+        return YearMonth.from(Instant.ofEpochMilli(ts).atZone(ZoneOffset.UTC)).format(MONTH);
+    }
+
+    private void ensurePartition(String month) {
+        String t = table(month);
+        db.execute("CREATE TABLE IF NOT EXISTS " + t + " ("
+            + "account_id TEXT NOT NULL, session_id TEXT NOT NULL, seq BIGINT NOT NULL, "
+            + "type TEXT NOT NULL, at BIGINT NOT NULL, data TEXT NOT NULL, "
+            + "PRIMARY KEY (account_id, session_id, seq))");
+        long n = db.query("SELECT COUNT(*) AS n FROM cloud_session_event_partition WHERE partition_month = ?",
+            month).one(Long.class).orElse(0L);
+        if (n == 0) {
+            db.execute("INSERT INTO cloud_session_event_partition(partition_month, created_at) VALUES (?, ?)",
+                month, System.currentTimeMillis());
+        }
+    }
+
+    /** 事件表：V3 基表（迁移后为空）+ 所有月分区。 */
+    private List<String> eventTables() {
+        var out = new ArrayList<String>();
+        out.add("cloud_session_event");
+        for (Row r : db.query("SELECT partition_month FROM cloud_session_event_partition ORDER BY partition_month")
+            .list(Row.class)) {
+            out.add(table(r.string("partition_month")));
+        }
+        return out;
     }
 
     private record SessionRow(String meta, String queue, long liveAt, long progressAt,
@@ -64,9 +106,13 @@ public final class PostgresSessionStore implements SessionStorePort {
     }
 
     private long countEvents(String accountId, String sessionId) {
-        return db.query("SELECT COUNT(*) AS n FROM cloud_session_event "
-                + "WHERE account_id = ? AND session_id = ?", accountId, sessionId)
-            .one(Long.class).orElse(0L);
+        long n = 0;
+        for (String t : eventTables()) {
+            n += db.query("SELECT COUNT(*) AS n FROM " + t
+                    + " WHERE account_id = ? AND session_id = ?", accountId, sessionId)
+                .one(Long.class).orElse(0L);
+        }
+        return n;
     }
 
     @Override
@@ -171,13 +217,16 @@ public final class PostgresSessionStore implements SessionStorePort {
 
     @Override
     public void append(String accountId, String sessionId, EventProtocol.Envelope envelope) {
+        String month = monthOf(envelope.at());
+        synchronized (this) { ensurePartition(month); }
+        String t = table(month);
         db.transaction(() -> {
             ensureRow(accountId, sessionId);
-            boolean exists = db.query("SELECT COUNT(*) AS n FROM cloud_session_event "
-                    + "WHERE account_id = ? AND session_id = ? AND seq = ?",
+            boolean exists = db.query("SELECT COUNT(*) AS n FROM " + t
+                    + " WHERE account_id = ? AND session_id = ? AND seq = ?",
                     accountId, sessionId, envelope.seq()).one(Long.class).orElse(0L) > 0;
             if (exists) return;
-            db.execute("INSERT INTO cloud_session_event(account_id, session_id, seq, type, at, data) "
+            db.execute("INSERT INTO " + t + "(account_id, session_id, seq, type, at, data) "
                     + "VALUES (?, ?, ?, ?, ?, ?)",
                 accountId, sessionId, envelope.seq(), envelope.type(), envelope.at(),
                 JsonUtils.stringify(envelope.data()));
@@ -198,17 +247,19 @@ public final class PostgresSessionStore implements SessionStorePort {
 
     @Override
     public List<EventProtocol.Envelope> events(String accountId, String sessionId) {
-        return db.query("SELECT seq, type, at, data FROM cloud_session_event "
-                + "WHERE account_id = ? AND session_id = ? ORDER BY seq", accountId, sessionId)
-            .list(Row.class).stream().map(PostgresSessionStore::toEnvelope).toList();
+        var out = new ArrayList<EventProtocol.Envelope>();
+        for (String t : eventTables()) {
+            out.addAll(db.query("SELECT seq, type, at, data FROM " + t
+                    + " WHERE account_id = ? AND session_id = ?", accountId, sessionId)
+                .list(Row.class).stream().map(PostgresSessionStore::toEnvelope).toList());
+        }
+        out.sort(java.util.Comparator.comparingLong(EventProtocol.Envelope::seq));
+        return List.copyOf(out);
     }
 
     @Override
     public List<EventProtocol.Envelope> eventsAfter(String accountId, String sessionId, long after) {
-        return db.query("SELECT seq, type, at, data FROM cloud_session_event "
-                + "WHERE account_id = ? AND session_id = ? AND seq > ? ORDER BY seq",
-                accountId, sessionId, after)
-            .list(Row.class).stream().map(PostgresSessionStore::toEnvelope).toList();
+        return events(accountId, sessionId).stream().filter(e -> e.seq() > after).toList();
     }
 
     @Override
@@ -307,6 +358,62 @@ public final class PostgresSessionStore implements SessionStorePort {
             if (!q.empty()) out.add(new SessionStore.PendingQueue(accountId, sessionId, q));
         }
         return out;
+    }
+
+    /** V3→V4：把旧基表事件搬到按月分区，然后清空基表（基表保留给旧读取路径）。 */
+    private void migrateBaseEventTable() {
+        try {
+            var rows = db.query("SELECT account_id, session_id, seq, type, at, data "
+                    + "FROM cloud_session_event").list(Row.class);
+            for (Row r : rows) {
+                String accountId = r.string("account_id");
+                String sessionId = r.string("session_id");
+                long seq = r.longValue("seq");
+                long at = r.longValue("at");
+                String month = monthOf(at);
+                ensurePartition(month);
+                String t = table(month);
+                long n = db.query("SELECT COUNT(*) AS n FROM " + t
+                        + " WHERE account_id = ? AND session_id = ? AND seq = ?",
+                        accountId, sessionId, seq).one(Long.class).orElse(0L);
+                if (n == 0) {
+                    db.execute("INSERT INTO " + t + "(account_id, session_id, seq, type, at, data) "
+                            + "VALUES (?, ?, ?, ?, ?, ?)",
+                        accountId, sessionId, seq, r.string("type"), at, r.string("data"));
+                }
+            }
+            if (!rows.isEmpty()) db.execute("DELETE FROM cloud_session_event");
+        } catch (RuntimeException e) {
+            org.slf4j.LoggerFactory.getLogger(PostgresSessionStore.class)
+                .warn("[cloud] cloud_session_event 基表迁移跳过: {}", e.getMessage());
+        }
+    }
+
+    /**
+     * 归档早于“当前月 - retentionMonths”的完整月分区：复制到归档表后删除分区。
+     *
+     * @return 归档的事件行数
+     */
+    public int archiveOldPartitions(int retentionMonths) {
+        int months = Math.max(1, retentionMonths);
+        String cutoff = YearMonth.now(ZoneOffset.UTC).minusMonths(months).format(MONTH);
+        int archived = 0;
+        for (Row r : db.query("SELECT partition_month FROM cloud_session_event_partition "
+                + "WHERE partition_month < ? ORDER BY partition_month", cutoff).list(Row.class)) {
+            String month = r.string("partition_month");
+            String t = table(month);
+            long now = System.currentTimeMillis();
+            int rows = db.execute("INSERT INTO cloud_session_event_archive"
+                    + "(account_id, session_id, seq, type, at, data, archived_at) "
+                    + "SELECT e.account_id, e.session_id, e.seq, e.type, e.at, e.data, ? "
+                    + "FROM " + t + " e WHERE NOT EXISTS (SELECT 1 FROM cloud_session_event_archive a "
+                    + "WHERE a.account_id = e.account_id AND a.session_id = e.session_id "
+                    + "AND a.seq = e.seq)", now).rows();
+            archived += Math.max(0, rows);
+            db.execute("DROP TABLE IF EXISTS " + t);
+            db.execute("DELETE FROM cloud_session_event_partition WHERE partition_month = ?", month);
+        }
+        return archived;
     }
 
     /** 旧版升级：把 cloud_session.events 的 JSONL 拆成事件行，然后清空该列。 */
