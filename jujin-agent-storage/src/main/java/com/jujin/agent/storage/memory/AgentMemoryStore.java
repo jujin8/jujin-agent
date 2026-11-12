@@ -182,6 +182,7 @@ public final class AgentMemoryStore implements AgentMemoryPort {
     }
 
     private final Path home;
+    private final AgentMemoryRepository repository;
 
     /** accountId → 条目表（一次性载入，写时同步回盘）。本地单用户，量小到不值得做增量加载。 */
     private final Map<String, List<Entry>> cache = new ConcurrentHashMap<>();
@@ -192,11 +193,19 @@ public final class AgentMemoryStore implements AgentMemoryPort {
     @Inject
     public AgentMemoryStore(@Inject("homeDir") Path home) {
         this.home = home;
+        this.repository = new FileAgentMemoryRepository(home);
     }
 
-    /** 记忆文件：{@code accounts/<id>/agent-memory/memory.json}。 */
+    /** 端口实现（cloud Postgres/测试）：记忆规则完全复用。 */
+    public AgentMemoryStore(AgentMemoryRepository repository) {
+        this.home = null;
+        this.repository = repository;
+    }
+
+    /** 本地记忆文件；cloud 端口实现没有文件路径（返回 null）。 */
     public Path file(String accountId) {
-        return home.resolve(StoragePaths.accountAgentMemory(accountId)).resolve("memory.json");
+        return home == null ? null
+            : home.resolve(StoragePaths.accountAgentMemory(accountId)).resolve("memory.json");
     }
 
     // ═══════════════════════════════════════════════════════════
@@ -590,76 +599,25 @@ public final class AgentMemoryStore implements AgentMemoryPort {
         if (accountId == null || accountId.isBlank()) return List.of();
         var cached = cache.get(accountId);
         if (cached != null) return cached;
-
-        Path f = file(accountId);
-        var list = new ArrayList<Entry>();
-        if (Files.exists(f)) {
-            try {
-                JsonObject root = JsonUtils.parseObject(Files.readString(f));
-                if (root != null) {
-                    int v = StoreFormat.readVersion(root);
-                    if (v > FORMAT_VERSION) {
-                        LOG.warn("agent-memory 版本 {} 高于代码期望 {}（{}），按尽力解析处理",
-                            v, FORMAT_VERSION, f);
-                    }
-                    JsonArray arr = root.getArray("entries");
-                    if (arr != null) {
-                        for (int i = 0; i < arr.size(); i++) {
-                            JsonObject o = arr.getObject(i);
-                            if (o == null) continue;
-                            String text = clean(o.getString("text"));
-                            if (text.isEmpty()) continue;
-                            list.add(new Entry(
-                                o.getString("id") == null ? "m-" + i : o.getString("id"),
-                                normalizeKind(o.getString("kind")),
-                                text,
-                                orEmpty(o.getString("createdAt")),
-                                orEmpty(o.getString("updatedAt")),
-                                o.getString("source") == null ? "manual" : o.getString("source")));
-                        }
-                    }
-                }
-            } catch (IOException | RuntimeException e) {
-                // 坏文件不阻断对话：记忆是增强项，读不出来就当没有（但要说一句）
-                LOG.warn("长期记忆读取失败（按空处理）{}: {}", f, e.getMessage());
-            }
-        }
-        // 刻意**不排序**：文件顺序 = 插入顺序，是淘汰与"最近"判定的唯一依据
-        var frozen = List.copyOf(list);
+        var frozen = List.copyOf(repository.load(accountId));
         cache.put(accountId, frozen);
         return frozen;
     }
 
     private void save(String accountId, List<Entry> list) {
-        JsonObject root = JsonUtils.object();
-        StoreFormat.putVersion(root, FORMAT_VERSION);
-        JsonArray arr = root.newArray("entries");
-        for (var e : list) {
-            JsonObject o = arr.addObject();
-            o.put("id", e.id());
-            o.put("kind", e.kind());
-            o.put("text", e.text());
-            o.put("createdAt", e.createdAt());
-            o.put("updatedAt", e.updatedAt());
-            o.put("source", e.source());
-        }
-        try {
-            AtomicFile.writeString(file(accountId), JsonUtils.stringifyPretty(root));
-            cache.put(accountId, List.copyOf(list));
-        } catch (IOException e) {
-            LOG.warn("长期记忆写入失败（本轮不落盘）{}: {}", file(accountId), e.getMessage());
-        }
+        repository.save(accountId, List.copyOf(list));
+        cache.put(accountId, List.copyOf(list));
     }
 
     /** 去掉换行与多余空白，并截断到 {@link #MAX_TEXT_CHARS}。 */
-    static String clean(String text) {
+    public static String clean(String text) {
         if (text == null) return "";
         String s = text.replace('\r', ' ').replace('\n', ' ').strip()
             .replaceAll("\\s{2,}", " ");
         return s.length() <= MAX_TEXT_CHARS ? s : s.substring(0, MAX_TEXT_CHARS) + "…";
     }
 
-    static String normalizeKind(String kind) {
+    public static String normalizeKind(String kind) {
         if (kind == null) return KIND_NOTE;
         return switch (kind.strip().toLowerCase(Locale.ROOT)) {
             case KIND_PREFERENCE, "偏好" -> KIND_PREFERENCE;

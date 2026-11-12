@@ -15,7 +15,9 @@ import com.jujin.freeway.flow.FlowModule;
  * <ul>
  *   <li>{@code agent.cloud.jwt-secret}（env {@code JJ_CLOUD_JWT_SECRET}），至少 32 字符；</li>
  *   <li>{@code agent.cloud.jwt-audience}，默认 {@code jujin-agent}；</li>
- *   <li>可选 {@code agent.cloud.jwt-issuer}，配置后强校验 {@code iss}。</li>
+ *   <li>可选 {@code agent.cloud.jwt-issuer}，配置后强校验 {@code iss}；</li>
+ *   <li>{@code agent.cloud.postgres.url}（env {@code JJ_CLOUD_POSTGRES_URL}）；
+ *       username/password/pool 见 {@code CloudDatabase}。</li>
  * </ul>
  *
  * <p>当前仍是单实例/本地存储端口的首个 cloud 入口；BFF 通过
@@ -30,6 +32,9 @@ public final class CloudApp {
         bridgeEnv("JJ_CLOUD_JWT_SECRET", "agent.cloud.jwt-secret");
         bridgeEnv("JJ_CLOUD_JWT_AUDIENCE", "agent.cloud.jwt-audience");
         bridgeEnv("JJ_CLOUD_JWT_ISSUER", "agent.cloud.jwt-issuer");
+        bridgeEnv("JJ_CLOUD_POSTGRES_URL", "agent.cloud.postgres.url");
+        bridgeEnv("JJ_CLOUD_POSTGRES_USERNAME", "agent.cloud.postgres.username");
+        bridgeEnv("JJ_CLOUD_POSTGRES_PASSWORD", "agent.cloud.postgres.password");
 
         FreewayApp.create(
                 new CloudModule(),

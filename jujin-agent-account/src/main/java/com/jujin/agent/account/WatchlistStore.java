@@ -156,7 +156,7 @@ public final class WatchlistStore implements WatchlistPort {
         }
     }
 
-    private static Set<String> defaultWatchlist(Market market) {
+    public static Set<String> defaultWatchlist(Market market) {
         return switch (market) {
             case US -> Set.of("AAPL","TSLA","MSFT","GOOGL","NVDA","META","AMZN","BABA","NIO","JD");
             case HK -> Set.of("00700","09988","00388","00941","01810","02318","09618","02015","09888","09626");

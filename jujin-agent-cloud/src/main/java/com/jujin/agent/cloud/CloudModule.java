@@ -1,6 +1,17 @@
 package com.jujin.agent.cloud;
 
 import com.jujin.agent.account.AccountDirectoryPort;
+import com.jujin.agent.account.WatchlistPort;
+import com.jujin.agent.abilities.portfolio.PortfolioPort;
+import com.jujin.agent.abilities.portfolio.PortfolioService;
+import com.jujin.agent.storage.memory.AgentMemoryPort;
+import com.jujin.agent.storage.memory.AgentMemoryStore;
+import com.jujin.agent.session.SessionStorePort;
+import com.jujin.agent.cloud.store.CloudDatabase;
+import com.jujin.agent.cloud.store.PostgresMemoryRepository;
+import com.jujin.agent.cloud.store.PostgresPortfolioRepository;
+import com.jujin.agent.cloud.store.PostgresSessionStore;
+import com.jujin.agent.cloud.store.PostgresWatchlistStore;
 import com.jujin.agent.app.SharedAppModule;
 import com.jujin.agent.web.handler.AnalysisCnDiagnosisHandlers;
 import com.jujin.agent.web.handler.ChatHandlers;
@@ -9,6 +20,7 @@ import com.jujin.freeway.http.filter.HttpFilter;
 import com.jujin.freeway.http.route.Route;
 import com.jujin.freeway.ioc.Binder;
 import com.jujin.freeway.ioc.ModuleEx;
+import com.jujin.freeway.ioc.RuntimeHook;
 
 /**
  * cloud profile 的模块装配 —— 与 local 共用业务/HTTP 装配，但**不注册 local 过滤器**。
@@ -20,8 +32,9 @@ import com.jujin.freeway.ioc.ModuleEx;
  *       避免出现“云端专用业务实现”第二条管线。</li>
  * </ul>
  *
- * <p>当前 cloud 入口仍复用 {@code DataModule}/{@code SessionModule} 的本地端口实现；
- * Postgres/对象存储适配器只需要替换端口绑定（下一步），不需要改这里或 handler。
+ * <p>cloud 入口仍包含 {@code DataModule}/{@code SessionModule} 的本地具体绑定（行情、账户元数据、
+ * 调度等），但账户私有状态端口已用 Postgres 实现覆盖：Watchlist/Portfolio/Memory/Session。
+ * 其余仍走本地实现的端口/具体类，后续按同一方式替换。
  */
 public final class CloudModule implements ModuleEx {
 
@@ -30,7 +43,24 @@ public final class CloudModule implements ModuleEx {
     @Override
     public void bind(Binder binder) {
         binder.bind(AccountDirectoryPort.class).to(CloudAccountDirectory.class);
+        binder.bind(CloudDatabase.class).to(CloudDatabase.class);
+        binder.bind(WatchlistPort.class).id("postgres")
+            .to(PostgresWatchlistStore.class).primary();
+        binder.bind(PortfolioPort.class).id("postgres")
+            .to(c -> new PortfolioService(new PostgresPortfolioRepository(c.get(CloudDatabase.class))))
+            .primary();
+        binder.bind(AgentMemoryPort.class).id("postgres")
+            .to(c -> new AgentMemoryStore(new PostgresMemoryRepository(c.get(CloudDatabase.class))))
+            .primary();
+        binder.bind(SessionStorePort.class).id("postgres")
+            .to(PostgresSessionStore.class).primary();
         binder.contribute(HttpFilter.class).add(CloudAuthFilter.class);
+        // 启动即验证 DSN/连接池/迁移：不能等第一条业务请求才发现 URL 缺失。
+        binder.contribute(RuntimeHook.class).add("cloud.postgres", new RuntimeHook() {
+            @Override public void start(com.jujin.freeway.ioc.Container c) {
+                c.get(CloudDatabase.class);
+            }
+        });
 
         var routes = binder.contribute(Route.class);
         routes.add(Route.post("/internal/v1/chat", ChatHandlers.SendMessage.class));

@@ -36,7 +36,8 @@ class CloudEntryWiringTest {
     private static final String SECRET = "0123456789abcdef0123456789abcdef";
     private static final List<String> SYS_PROPS = List.of(
         "freeway.http.server.port", "freeway.data.warmup.skip",
-        "agent.cloud.jwt-secret", "agent.cloud.jwt-audience", "agent.profile");
+        "agent.cloud.jwt-secret", "agent.cloud.jwt-audience", "agent.profile",
+        "agent.cloud.postgres.url", "agent.cloud.postgres.username", "agent.cloud.postgres.password");
 
     @AfterEach
     void cleanup() {
@@ -76,6 +77,10 @@ class CloudEntryWiringTest {
         System.setProperty("agent.cloud.jwt-secret", SECRET);
         System.setProperty("agent.cloud.jwt-audience", "jujin-agent");
         System.setProperty("agent.profile", "cloud");
+        System.setProperty("agent.cloud.postgres.url",
+            "jdbc:h2:mem:cloud-entry-" + port + ";MODE=PostgreSQL;DB_CLOSE_DELAY=-1");
+        System.setProperty("agent.cloud.postgres.username", "sa");
+        System.setProperty("agent.cloud.postgres.password", "");
 
         var app = FreewayApp.create(
                 new CloudModule(),

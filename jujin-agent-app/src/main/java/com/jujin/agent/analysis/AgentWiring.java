@@ -49,7 +49,7 @@ final class AgentWiring {
                 : new com.jujin.agent.assess.runtime.LlmAgentModel(llm, sysPrompt);
 
             var background = new com.jujin.agent.analysis.ChatBackground(
-                c.get(com.jujin.agent.account.AccountStore.class),
+                c.get(com.jujin.agent.account.AccountDirectoryPort.class),
                 c.get(com.jujin.agent.abilities.support.profile.UserProfileStore.class),
                 c.get(com.jujin.agent.storage.memory.AgentMemoryPort.class),
                 c.get(java.time.Clock.class),

@@ -1,25 +1,18 @@
 package com.jujin.agent.abilities.portfolio;
 
 import com.jujin.agent.assess.core.DiagnosisResult;
+
+import java.nio.file.Path;
 import com.jujin.agent.assess.core.DiagnosisResult.Decision;
 import com.jujin.agent.storage.Market;
-import com.jujin.agent.storage.AtomicFile;
-import com.jujin.agent.storage.StoragePaths;
-import com.jujin.agent.storage.StoreFormat;
-import com.jujin.freeway.commons.json.JsonArray;
 import com.jujin.agent.quant.backtest.BacktestConfig;
 import com.jujin.agent.quant.backtest.FeeModel;
-import com.jujin.freeway.commons.json.JsonObject;
-import com.jujin.freeway.commons.json.JsonUtils;
 import com.jujin.freeway.ioc.annotation.Inject;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-import java.io.IOException;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
-import java.nio.file.Files;
-import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -48,7 +41,7 @@ public final class PortfolioService implements PortfolioPort {
         BacktestConfig.DEFAULT_COMMISSION, BacktestConfig.DEFAULT_STAMP_TAX,
         BacktestConfig.DEFAULT_MIN_COMMISSION, BacktestConfig.DEFAULT_TRANSFER_FEE);
 
-    private final Path baseDir;
+    private final PortfolioRepository repository;
     /** 当前已加载的账户 id；每次操作都按显式 accountId 检查，不同则重载。 */
     private String loadedAccountId;
     private final List<Trade> trades = new ArrayList<>();
@@ -64,26 +57,19 @@ public final class PortfolioService implements PortfolioPort {
     public record PortfolioState(BigDecimal cash, List<Trade> trades, List<Holding> holdings,
                                   BigDecimal totalValue, BigDecimal pnl, double pnlPct) {}
 
-    /** 账户由调用方显式传入；构造期不绑定任何账户，首次 state/execute 才加载。 */
+    /** 本地实现：账户目录 JSON；账户由调用方显式传入，首次 state/execute 才加载。 */
     public PortfolioService(@Inject("homeDir") Path baseDir) {
-        this.baseDir = baseDir;
-        migrateLegacyLayout();
+        this(new FilePortfolioRepository(baseDir));
     }
 
-    /**
-     * 指定账户的持仓文件：{@code store/accounts/<id>/portfolio.json}。
-     *
-     * <p>必须**按传入的 accountId** 拼路径，不能在这里读 {@code accounts.current()}：
-     * {@code execute()} 是"算 + 写"一体的临界区，若中途切了账户，写路径跟着变就会把
-     * 交易记到另一个账户上。数据永远落回"它被计算时的那个账户"。
-     */
-    private Path fileFor(String accountId) {
-        return baseDir.resolve(StoragePaths.accountPath(accountId, "portfolio.json"));
+    /** 端口实现（cloud Postgres/测试）：业务逻辑完全复用。 */
+    public PortfolioService(PortfolioRepository repository) {
+        this.repository = repository;
     }
 
-    /** 指定账户的数据文件（测试/持久化用；不读任何“当前账户”）。 */
+    /** 指定账户的本地文件（仅本地实现有；测试/迁移用）。 */
     Path dataFile(String accountId) {
-        return fileFor(accountId);
+        return repository.file(accountId);
     }
 
     /**
@@ -100,38 +86,18 @@ public final class PortfolioService implements PortfolioPort {
         }
     }
 
-    /** 从指定账户文件重载内存态（先清空，避免两个账户的数据叠加）。 */
+    /** 从指定账户快照重载内存态（先清空，避免两个账户的数据叠加）。 */
     private void reload(String accountId) {
         trades.clear();
         holdings.clear();
-        cash = INITIAL_CASH;
-        // 先绑定账户再建目录/读盘：顺序反了会给**旧**账户建目录，然后到新账户路径读不到东西
+        var snapshot = repository.load(accountId);
+        cash = snapshot.cash() == null ? INITIAL_CASH : snapshot.cash();
         loadedAccountId = accountId;
-        Path f = fileFor(loadedAccountId);
-        try {
-            Files.createDirectories(f.getParent());
-        } catch (IOException e) {
-            LOG.error("无法创建持仓目录 {}：持仓将无法持久化", f.getParent(), e);
-        }
-        load();
-    }
-
-    /**
-     * 旧布局一次性迁移：{@code store/portfolio.json} → {@code store/accounts/local/portfolio.json}。
-     * 只在目标不存在时搬（幂等、不覆盖），让老用户升级后持仓还在。
-     */
-    private void migrateLegacyLayout() {
-        Path legacy = baseDir.resolve(StoragePaths.STORE_PORTFOLIO);
-        if (!Files.exists(legacy)) return;
-        Path target = baseDir.resolve(StoragePaths.accountPath(
-            com.jujin.agent.storage.AccountContext.LOCAL_ID, "portfolio.json"));
-        if (Files.exists(target)) return;
-        try {
-            Files.createDirectories(target.getParent());
-            Files.move(legacy, target);
-            LOG.info("持仓旧布局已迁入 local 账户: {} → {}", legacy, target);
-        } catch (IOException e) {
-            LOG.error("持仓旧布局迁移失败（旧文件保留）: {}", e.getMessage(), e);
+        if (snapshot.trades() != null) trades.addAll(snapshot.trades());
+        if (snapshot.holdings() != null) {
+            for (var h : snapshot.holdings()) {
+                holdings.computeIfAbsent(h.code(), k -> new ArrayList<>()).add(h);
+            }
         }
     }
 
@@ -261,63 +227,13 @@ public final class PortfolioService implements PortfolioPort {
 
     // ── Persistence ──────────────────────────────────────
 
-    private void load() {
-        Path file = dataFile(loadedAccountId);
-        if (!Files.exists(file)) return;
+    private void save() {
         try {
-            String json = Files.readString(file);
-            JsonObject obj = JsonUtils.parseObject(json);
-            cash = new BigDecimal(obj.getString("cash"));
-            JsonArray arr = obj.getArray("trades");
-            if (arr != null) for (int i = 0; i < arr.size(); i++) {
-                JsonObject t = arr.getObject(i);
-                trades.add(new Trade(t.getString("date"), t.getString("code"), t.getString("name"),
-                    Decision.valueOf(t.getString("decision")),
-                    t.getInt("position"), new BigDecimal(t.getString("price")),
-                    t.getInt("shares"), new BigDecimal(t.getString("fee")), t.getString("reason")));
-            }
-            JsonArray hArr = obj.getArray("holdings");
-            if (hArr != null) for (int i = 0; i < hArr.size(); i++) {
-                JsonObject h = hArr.getObject(i);
-                String code = h.getString("code");
-                holdings.computeIfAbsent(code, k -> new ArrayList<>())
-                    .add(new Holding(code, h.getString("name"),
-                        h.getInt("shares"), new BigDecimal(h.getString("costBasis"))));
-            }
-        } catch (Exception e) {
-            // 损坏的持仓文件绝不能静默当"全新组合"——那样下一次 save 会直接覆盖原文件，
-            // 持仓永久丢失。先备份原件（保留人工恢复的可能），再显式报错。
-            Path bak = file.resolveSibling(file.getFileName() + ".corrupt-"
-                + System.currentTimeMillis() + ".json");
-            try {
-                Files.copy(file, bak);
-                LOG.error("持仓文件无法解析（{}），已备份到 {} —— 本次以初始现金启动，"
-                    + "原件不会被覆盖直到下一次 save；请据此手工恢复", e.getMessage(), bak, e);
-            } catch (IOException copyFail) {
-                LOG.error("持仓文件无法解析（{}）且备份失败（{}）—— 下一次 save 将覆盖原文件",
-                    e.getMessage(), copyFail.getMessage(), e);
-            }
+            repository.save(loadedAccountId, new PortfolioRepository.Snapshot(
+                cash, List.copyOf(trades), flattenHoldings()));
+        } catch (RuntimeException e) {
+            LOG.error("持仓保存失败 {} —— 本次交易未落盘", loadedAccountId, e);
         }
     }
 
-    private void save() {
-        try {
-            var m = new LinkedHashMap<String, Object>();
-            StoreFormat.putVersion(m, FORMAT_VERSION);
-            m.put("cash", cash.toString());
-            m.put("trades", trades.stream().map(t -> Map.of(
-                "date", t.date(), "code", t.code(), "name", t.name(),
-                "decision", t.decision().name(), "position", t.position(),
-                "price", t.price().toString(), "shares", t.shares(),
-                "fee", t.fee().toString(), "reason", t.reason())).toList());
-            m.put("holdings", flattenHoldings().stream().map(h -> Map.of(
-                "code", h.code(), "name", h.name(), "shares", h.shares(),
-                "costBasis", h.costBasis().toString())).toList());
-            // store/ 是"不可丢"层：整文件原子写（临时文件 + ATOMIC_MOVE），
-            // Files.writeString 的截断-重写会留半截 JSON，正是下一次 load 失败的来源。
-            AtomicFile.writeString(dataFile(loadedAccountId), JsonUtils.stringify(m));
-        } catch (IOException e) {
-            LOG.error("持仓保存失败 {} —— 本次交易未落盘", dataFile(loadedAccountId), e);
-        }
-    }
 }
