@@ -4283,3 +4283,29 @@ ChatBackground / SessionRecorder / SessionHub / TurnRunner / TurnFactory）改�
 **未完成**：`DiagnosisStore`/`ScheduleStore`/`AccountStore`/`UserProfileStore` 仍是具体类
 （调度工具的 `AutomationAbility.Schedules` 已是端口，但运行记录存储未端口化）；
 cloud 适配器与入口（5）下一步。
+
+
+### 账户/云改造 5：cloud 入口与内部认证（2026-11-12）
+
+新增第 15 个模块 `jujin-agent-cloud`：
+
+- `CloudApp.main()`：cloud profile 入口，复用 `DataModule`/`SessionModule`/`AnalysisModule`/
+  `HttpModule` 的业务装配，但用 `CloudModule` 替代 local `AppModule`；
+- `CloudModule`：注册 `CloudAuthFilter`、`CloudAccountDirectory`，并提供
+  `/internal/v1/chat`、`/internal/v1/sessions/*`、`/internal/v1/diagnose/*` 别名；
+- `CloudAuthFilter`：只认 `Authorization: Bearer <内部 JWT>`；HS256 校验，强校验
+  `aud=jujin-agent`、`exp`、可选 `iss`、`account_id`/`sub`，失败 401，
+  **不回落到 local**；
+- `CloudJwtVerifier`：JDK HMAC-SHA256 最小实现（无第三方 JWT 依赖），拒绝 `alg=none`
+  与错签名；请求 id 可由 `X-Request-Id` 覆盖；
+- `CloudAccountDirectory`：实现 `AccountDirectoryPort`，只返回当前已验证 JWT 的账户，
+  跨 accountId 查询为空（`RequestAccounts` 会 403）。
+
+`AppModule` 拆成 `SharedAppModule`（通用装配）+ local 外壳；cloud 不使用
+`LocalAccountContextFilter`，因此本地默认账户不会成为云端回退路径。
+
+测试：JWT 有效/过期/错 aud/错签名/缺字段，filter 401 与上下文绑定，
+账户目录跨租户拒绝，cloud 入口真实启动后内部路由无 token 401 / 有 token 200。
+本地存储端口仍绑定 local 实现；Postgres/对象存储适配器待下一步替换端口绑定。
+
+`mvn verify` 全绿；测试 1745 → 1756。

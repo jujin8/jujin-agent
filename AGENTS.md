@@ -15,7 +15,8 @@ jujin-agent 工作指南（合并自 CLAUDE.md，细节见文末补充文档）�
 mvn test                                       # 全部测试（真集成测试，实盘 API 无 mock）
 mvn -pl jujin-agent-app test -Dtest=XxxTest    # 单项测试
 mvn install -DskipTests                        # 构建全部（升版本号后必须先执行，否则 exec:java 解析不到根 POM）
-mvn -pl jujin-agent-app exec:java -Dexec.mainClass=com.jujin.agent.app.AgentApp   # 开发模式后端 :8080
+mvn -pl jujin-agent-app exec:java -Dexec.mainClass=com.jujin.agent.app.AgentApp   # local 后端 :8080
+mvn -pl jujin-agent-cloud exec:java -Dexec.mainClass=com.jujin.agent.cloud.CloudApp -Dagent.cloud.jwt-secret=...  # cloud 入口
 bin/backend.sh start|stop|status               # 开发后端管理（logs/backend-dev.log）
 bin/jujin-agent.sh start|stop|status           # 生产 uber-jar
 cd jujin-agent-frontend && npm run dev         # 前端 :3000（/api → :8080）
@@ -48,7 +49,7 @@ JJ_DATA=/Users/dzb/Projects/jujin-agent-data/data java -jar jujin-agent-app/targ
 
 ## 架构
 
-十四个 Maven 模块，包路径 `com.jujin.agent.*`（**模块名 = 根包名**）。依赖链：`runtime / storage / indicators → session / content / ledger / account → market → quant / assess → abilities → harness → app(umbrella)`；`cli` 只经 HTTP 访问后端。
+十五个 Maven 模块，包路径 `com.jujin.agent.*`（**模块名 = 根包名**）。依赖链：`runtime / storage / indicators → session / content / ledger / account → market → quant / assess → abilities → harness → app(umbrella) → cloud(entry)`；`cli` 只经 HTTP 访问后端。
 
 | 模块 | 职责 |
 |---|---|
@@ -64,7 +65,8 @@ JJ_DATA=/Users/dzb/Projects/jujin-agent-data/data java -jar jujin-agent-app/targ
 | `jujin-agent-assess` | LLM 诊断引擎：AnalyseGraph、分析师、辩论、记忆、PM 档案与置信度校准 |
 | `jujin-agent-abilities` | Agent 能力/工具（选股、组合、回测、报告、账本回填） |
 | `jujin-agent-harness` | 一轮对话的执行骨架：`TurnRunner`、`TurnFactory`、会话上下文与心跳 |
-| `jujin-agent-app` | HTTP handler、聊天、画像、装配入口 `AgentApp.main()` |
+| `jujin-agent-app` | local 应用壳：共享装配、HTTP handler、聊天、画像，入口 `AgentApp.main()` |
+| `jujin-agent-cloud` | cloud 入口：内部 JWT `CloudAuthFilter`、cloud 账户目录、`/internal/v1/*` 别名，入口 `CloudApp.main()` |
 | `jujin-agent-cli` | picocli CLI + TUI（Markdown 渲染、审批交互；纯 JDK HttpClient 访问后端） |
 
 **装配**: `FreewayApp.create(AppModule, DbModule, DataModule, AnalysisModule, web.HttpModule, FlowModule, HttpModule)`——前四者与 `web.HttpModule` 在本仓，其余来自 freeway。`web/HttpModule.java` 是**全仓唯一路由注册点**。

@@ -3,7 +3,7 @@
 A 股 AI 量化 Agent 平台：行情数据采集 → 53 因子 × 5 策略评分 → 回测引擎 → LLM 诊断引擎 → 前端面板。
 基于自研 [Freeway](https://github.com/dzb/freeway) 框架（IoC/HTTP/Boot）开发，JDK 25+。
 
-## 模块结构（14 个 Maven 模块）
+## 模块结构（15 个 Maven 模块）
 
 | 模块 | 职责 |
 |---|---|
@@ -20,7 +20,8 @@ A 股 AI 量化 Agent 平台：行情数据采集 → 53 因子 × 5 策略评�
 | `jujin-agent-assess` | 诊断域：LLM 诊断引擎（40 节点 DAG、7 分析师、多轮辩论、提示词装配、记忆 / 反思） |
 | `jujin-agent-abilities` | Agent 能力 / 工具：选股、组合、回测、报告、账本回填、**长期记忆**（`memory_search`/`memory_write`/`memory_forget` + 回合末抽取） |
 | `jujin-agent-harness` | 一轮对话的执行骨架：`TurnRunner`、会话上下文、心跳；`prompt`（对话系统提示，静态正文 + 本轮上下文）、`guard`（数字接地校验）、`memory`（回合末沉淀口） |
-| `jujin-agent-app` | 应用壳：装配入口 + 统一 HTTP 层（`web/HttpModule`）+ 聊天 / 画像 / 调度 |
+| `jujin-agent-app` | local 应用壳：共享装配 + 本地账户过滤器 + 统一 HTTP 层（`web/HttpModule`）+ 聊天 / 画像 / 调度 |
+| `jujin-agent-cloud` | cloud 入口：内部 JWT 鉴权（`CloudAuthFilter`）+ 账户目录适配器 + `/internal/v1/*` 别名；复用共享业务装配 |
 | `jujin-agent-cli` | picocli CLI + TUI（纯 JDK HttpClient 访问后端） |
 
 依赖链：`runtime / storage / indicators → session / content / ledger / account → market → quant / assess → abilities → harness → app(umbrella)`；`cli` 只经 HTTP 访问后端。
@@ -54,7 +55,7 @@ A 股 AI 量化 Agent 平台：行情数据采集 → 53 因子 × 5 策略评�
 ## 构建与运行
 
 ```bash
-mvn -o -DskipFrontend=true verify        # 全量：编译 + 1271 个测试 + 五道架构断言（retired/packages/cycles/deps/unused-deps）
+mvn -o -DskipFrontend=true verify        # 全量：编译 + 1756 个测试 + 五道架构断言（retired/packages/cycles/deps/unused-deps）
 mvn -pl jujin-agent-app exec:java -Dexec.mainClass=com.jujin.agent.app.AgentApp  # 启动后端 :8080
 bin/backend.sh {start|stop|restart|status}                                       # 开发模式后台起停
 cd jujin-agent-frontend && npm install && npm run dev                           # 前端 :3000

@@ -897,8 +897,15 @@ String input = LOGIC_VERSION + "|" + dagJson + "|" + style.id() + "|" + ... + mo
 
 全 reactor `mvn -o verify` **BUILD SUCCESS**。
 
----
+## 账户/云改造 5：cloud 入口与内部认证（2026-11-12）
 
+新增 `jujin-agent-cloud` 模块与 `CloudApp` 入口：`CloudAuthFilter` 校验 BFF 内部 HS256 JWT
+（aud/exp/account_id/sub，失败 401，不回落 local），`CloudAccountDirectory` 只返回当前 JWT
+账户，`CloudModule` 提供 `/internal/v1/*` 别名并复用共享业务装配。`AppModule` 拆出
+`SharedAppModule`，cloud 不注册本地账户过滤器。测试覆盖 JWT/filter/目录/入口启动，测试
+1745 → 1756，`mvn verify` 全绿。Postgres/对象存储适配器仍待替换端口绑定。
+
+---
 ## 核实：四张"空表"到底谁需要（2026-11-07）
 
 YG 追问"诊断是看当下的，选股评分还需要两融/资金流么"。核实结果**推翻了我上一轮的建议**。
