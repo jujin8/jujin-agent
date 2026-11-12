@@ -113,7 +113,10 @@
 | `检索失败`、`未配置搜索 API`、`没有命中结果`、`外部搜索未配置` | `web_search` / `doc_search` / `search_news` 对应结果 |
 | `来源：外部搜索`、`共 N 条`、`搜到 N 条`、`改用财经新闻源/Bing` | `web_search` / `doc_search` / `search_news` 结果里有来源/条数/降级标记 |
 | `未知的记忆 id`、`没有找到 id 为 …`、`没有找到该记忆` | `memory_forget` / `memory_search` 对应结果 |
+| `已保存/写入长期记忆`、`记忆已保存` | `memory_write` 结果里的 `已记住` / `id m-…` / “已经存在” |
+| `匹配 N 条记忆`、`找到 N 条记忆`、`没有匹配…记忆`、`没有任何长期记忆` | `memory_search` 对应结果 |
 | `没有这个任务`、`任务不存在`、`未知的任务 id`、`没有找到该任务` | `schedule_cancel` / `schedule_list` 对应结果 |
+| `已创建：…（id=sch-…）`、`下次触发`、`cron 无法解析`、`没有创建任何任务` | `schedule_create` 对应结果 |
 | `格式暂不支持`、`无法读取`、`没有这个文件` | `read_document` / `list_inbox` 对应结果 |
 | `刷新失败`、`重算失败` | `refresh_data` / `recompute_factors` 对应结果 |
 | `工具返回原文：` / `调用结果：` | 本轮至少有一次工具调用；否则直接告警 |

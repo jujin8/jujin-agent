@@ -347,6 +347,48 @@ class ActionGroundingTest {
             .worthTelling(), "被拒绝不能给\"超时\"当证据");
     }
 
+    /** memory 保存/检索与 schedule_create 的结果声明，也要有工具证据。 */
+    @Test
+    void memoryAndScheduleCreateResultClaimsNeedEvidence() {
+        assertTrue(ActionGrounding.check("已保存这条记忆。", NO_TOOLS, List.of()).worthTelling());
+        assertTrue(ActionGrounding.check("匹配 3 条记忆。", NO_TOOLS, List.of()).worthTelling());
+        assertTrue(ActionGrounding.check("没有匹配的记忆。", NO_TOOLS, List.of()).worthTelling());
+        assertTrue(ActionGrounding.check("cron 无法解析，没有创建任何任务。",
+            NO_TOOLS, List.of()).worthTelling());
+        assertTrue(ActionGrounding.check("已创建：晨报（id=sch-1234）。",
+            NO_TOOLS, List.of()).worthTelling());
+
+        var saved = tool("memory_write", "已记住（id m-12345678，共 3 条）：用户不碰 ST");
+        var savedRun = new ToolRun("t-memory_write", "memory_write", ToolStatus.OK, 1, 0, null);
+        assertFalse(ActionGrounding.check("已保存这条记忆。",
+            List.of(saved), List.of(savedRun)).worthTelling());
+
+        var duplicate = tool("memory_write", "没有写入：这条记忆已经存在（完全相同的内容只存一次）。");
+        assertFalse(ActionGrounding.check("已保存这条记忆。",
+            List.of(duplicate), List.of(savedRun)).worthTelling());
+
+        var matched = tool("memory_search", "匹配 3 条记忆：\n- 用户不碰 ST\n\n共 5 条长期记忆。");
+        var matchedRun = new ToolRun("t-memory_search", "memory_search", ToolStatus.OK, 1, 0, null);
+        assertFalse(ActionGrounding.check("匹配 3 条记忆。",
+            List.of(matched), List.of(matchedRun)).worthTelling());
+        assertFalse(ActionGrounding.check("找到 3 条记忆。",
+            List.of(matched), List.of(matchedRun)).worthTelling());
+
+        var empty = tool("memory_search", "没有匹配「ST」的记忆。可以换个关键词，或先问用户。");
+        assertFalse(ActionGrounding.check("没有匹配的记忆。",
+            List.of(empty), List.of(matchedRun)).worthTelling());
+
+        var created = tool("schedule_create", "已创建：晨报（id=sch-1234）\n下次触发：2026-11-13T09:00:00Z");
+        var createdRun = new ToolRun("t-schedule_create", "schedule_create", ToolStatus.OK, 1, 0, null);
+        assertFalse(ActionGrounding.check("已创建：晨报（id=sch-1234）。",
+            List.of(created), List.of(createdRun)).worthTelling());
+
+        var badCron = tool("schedule_create", "cron 无法解析或不会有下一次触发：bad\n**没有创建任何任务**。");
+        var badRun = new ToolRun("t-schedule_create", "schedule_create", ToolStatus.FAILED, 0, 1, "cron");
+        assertFalse(ActionGrounding.check("cron 无法解析，没有创建任何任务。",
+            List.of(badCron), List.of(badRun)).worthTelling());
+    }
+
     /** web_search/web_fetch 的来源/条数/成功/通道/正文可疑，也要有工具证据。 */
     @Test
     void webSearchAndFetchResultClaimsNeedEvidence() {

@@ -108,7 +108,7 @@ public final class ActionGrounding {
         new ResultClaim("搜索结果（来源/条数）",
             Pattern.compile("来源\\s*[:：]\\s*外部搜索"
                 + "|外部搜索.{0,24}共\\s*\\d+\\s*条"
-                + "|(搜索到|搜到|找到)\\s*\\d+\\s*条"
+                + "|(搜索到|搜到|找到)\\s*\\d+\\s*条(?!\\s*(相关)?记忆)"
                 + "|改用(内置\\s*Bing\\s*搜索页|财经新闻源)"),
             Set.of("web_search", "doc_search", "search_news"),
             Pattern.compile("来源\\s*[:：]\\s*外部搜索|共\\s*\\d+\\s*条|找到\\s*\\d+\\s*条"
@@ -119,12 +119,30 @@ public final class ActionGrounding {
                 + "|没有找到[^，。；\\n]{0,12}记忆|记忆\\s*(不存在|未找到)"),
             Set.of("memory_forget", "memory_search"),
             Pattern.compile("没有找到|未知|不存在|无效|没有匹配|还没有任何|没有任何")),
+        new ResultClaim("记忆保存结果",
+            Pattern.compile("已(保存|写入|存下).{0,8}记忆"
+                + "|记忆(已保存|已写入|保存成功|写入成功)"),
+            Set.of("memory_write"),
+            Pattern.compile("已记住|已经存在|这条记忆|id\\s*m-[0-9a-f]{8}")),
+        new ResultClaim("记忆检索结果",
+            Pattern.compile("匹配\\s*\\d+\\s*条记忆|找到\\s*\\d+\\s*条记忆"
+                + "|检索到\\s*\\d+\\s*条记忆|没有匹配[^，。；\\n]{0,12}记忆"
+                + "|还没有任何长期记忆|没有任何长期记忆"),
+            Set.of("memory_search"),
+            Pattern.compile("匹配\\s*\\d+\\s*条记忆|共\\s*\\d+\\s*条长期记忆"
+                + "|没有匹配|还没有任何长期记忆|没有任何长期记忆")),
         new ResultClaim("定时任务查询结果",
             Pattern.compile("没有这个任务\\s*[：:]|未知的任务\\s*(id|ID)?"
                 + "|未知任务\\s*(id|ID)?|没有找到[^，。；\\n]{0,12}任务"
                 + "|任务\\s*[^\\s，。；:：]{1,16}\\s*不存在"),
             Set.of("schedule_cancel", "schedule_list"),
             Pattern.compile("没有这个任务|不存在|没有找到|还没有任何|没有任何")),
+        new ResultClaim("定时任务创建结果",
+            Pattern.compile("已创建[：:]?\\s*\\S{1,30}[（(]id=sch-[^）)]+[）)]"
+                + "|下次触发|没有创建任何任务"
+                + "|cron\\s*.{0,6}(无法解析|格式|不合法|错误)"),
+            Set.of("schedule_create"),
+            Pattern.compile("已创建：|id=sch-|下次触发|没有创建任何任务|cron\\s*无法解析")),
         new ResultClaim("文档读取结果",
             Pattern.compile("格式暂不支持|无法读取\\s*[：:]|没有这个文件"
                 + "|文件\\s*[^\\s，。；:：]{1,16}\\s*不存在"),

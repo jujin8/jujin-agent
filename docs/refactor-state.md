@@ -4100,3 +4100,10 @@ schedule_list 空列表“还没有任何定时任务”、memory_search 空结�
 补正向声明：`来源：外部搜索`、`共/搜到/找到 N 条`、`改用财经新闻源/Bing`、`抓取成功`、
 `已抓取到`、`正文可疑`、`抓取通道未就绪`、`外部搜索未配置`；证据分别落到
 web_search/doc_search/search_news 和 web_fetch 的结果文本。测试 1641 → 1642。
+
+
+### Phase 4：memory 保存/检索 + schedule_create 结果声明（2026-11-12）
+
+`memory_write`（保存）补 `已保存/写入长期记忆`（证据：已记住 / id m-… / 已经存在）；
+`memory_search` 补匹配 N 条 / 没有匹配 / 没有任何长期记忆；`schedule_create` 补
+已创建 id=sch-… / 下次触发 / cron 无法解析 / 没有创建任何任务。测试 1642 → 1643。
