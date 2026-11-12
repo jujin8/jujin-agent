@@ -349,6 +349,24 @@ class TurnExecutionTest {
         assertTrue(events.contains("grounding_warn"), "事件流要能看到，实际：" + events);
     }
 
+    /** 没有工具调用却报出记忆 id —— 动作接地要在回答末尾点出来。 */
+    @Test
+    void fabricatedMemoryIdIsCalledOut() throws Exception {
+        var cat = new AbilityCatalog(List.of(
+            ability("m", tool("t", Sensitivity.READ, new AtomicInteger()))));
+        var model = scripted(com.jujin.agent.runtime.core.AgentTurn.finalText(
+            "已写入，id：`m-05950cb7`"));
+
+        var events = new java.util.ArrayList<String>();
+        var r = new TurnExecution(cat, model, ApprovalPolicy.permissive())
+            .body(AccountContext.local(), Market.CN, "记住这条",
+                (type, data) -> events.add(type))
+            .run(ctx());
+
+        assertTrue(r.text().contains("⚠️"), "缺动作脚注，实际：" + r.text());
+        assertTrue(events.contains("action_warn"), "事件流要能看到，实际：" + events);
+    }
+
     /** 有出处的数字不该被加脚注（误报一次，用户就不再信这个提示）。 */
     @Test
     void groundedAnswerStaysClean() throws Exception {

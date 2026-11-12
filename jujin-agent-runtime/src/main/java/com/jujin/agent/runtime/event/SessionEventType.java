@@ -65,7 +65,14 @@ public enum SessionEventType {
      * <p><b>刻意不算进展信号</b>（见 {@link #isProgressSignal}）：它在 {@code finished}
      * 之后才发 —— 那时这一轮已经收尾，拿它刷新看门狗只会掩盖真正的卡顿。
      */
-    GROUNDING_WARN("grounding_warn", EventGroup.STEP, Phase.INFO);
+    GROUNDING_WARN("grounding_warn", EventGroup.STEP, Phase.INFO),
+
+    /**
+     * 动作接地校验发现"声称做过、但本轮工具结果里没有记录"（回答末尾已附脚注）。
+     *
+     * <p>与 {@link #GROUNDING_WARN} 同理：它在 {@code finished} 之后发，**不算进展信号**。
+     */
+    ACTION_WARN("action_warn", EventGroup.STEP, Phase.INFO);
 
     /**
      * 这条事件算不算**这一轮有进展**。

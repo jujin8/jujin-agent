@@ -113,6 +113,10 @@ JJ_DATA=/Users/dzb/Projects/jujin-agent-data/data java -jar jujin-agent-app/targ
   缺出处加脚注 + 记 `grounding_warn` 事件。**只在本轮调过工具时跑**（纯对话没有"出处"概念）；
   单个百分比不打扰（多半是推算）；ISO 日期不算数据点（口径，来自系统提示的今天）。
   判据正则复用 `KeyFacts`，不要另写一套。
+- **动作接地**：`harness/guard/ActionGrounding` 校验回答里的记忆 ID、工具失败声明、
+  删除记忆声明 —— ID 必须在本轮工具结果里；失败声明必须有失败调用；删除记忆必须有成功的
+  `memory_forget`。单独的"已记住"不判假（extractor 可能真写）；脚注 + `action_warn`，
+  不重试不改写；自选/定时/报告的动作映射留后续。
 
 ### 诊断引擎
 

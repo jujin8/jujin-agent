@@ -5,6 +5,7 @@ import com.jujin.agent.runtime.event.LlmStreamParser;
 import com.jujin.agent.storage.AccountContext;
 import com.jujin.agent.storage.Market;
 import com.jujin.agent.harness.ability.AbilityCatalog;
+import com.jujin.agent.harness.guard.ActionGrounding;
 import com.jujin.agent.harness.guard.NumberGrounding;
 import com.jujin.agent.harness.prompt.ChatContext;
 import com.jujin.agent.harness.prompt.ChatContextSource;
@@ -380,6 +381,24 @@ public final class TurnExecution {
             } catch (RuntimeException e) {
                 // 校验是增强项：它自己出错不能影响已经生成好的回答
                 LOG.debug("[agent-turn] 接地校验跳过: {}", e.getMessage());
+            }
+
+            // ── 动作接地：声称"已记住/已删除/工具失败"时，本轮工具有没有记录 ──
+            // 真实会话里抓到过 4 次：没有工具调用，却报出了 id / 工具失败 / 清掉记忆。
+            try {
+                var action = ActionGrounding.check(finalText, outcome.transcript(),
+                    outcome.toolFailures());
+                if (action.worthTelling()) {
+                    LOG.warn("[agent-turn] 动作/工具结果校验: {}", action.issues());
+                    events.accept(
+                        com.jujin.agent.runtime.event.SessionEventType.ACTION_WARN.type(),
+                        java.util.Map.of(
+                            "issues", action.issues(),
+                            "note", action.note()));
+                    finalText = ActionGrounding.annotate(finalText, action);
+                }
+            } catch (RuntimeException e) {
+                LOG.debug("[agent-turn] 动作接地校验跳过: {}", e.getMessage());
             }
 
             // ── 记忆沉淀：把这一轮里"值得长期记住的事"写下来 ──────────────
