@@ -90,13 +90,29 @@ public final class ActionGrounding {
             Set.of("web_fetch", "web_search"),
             Pattern.compile("抓取被拒绝|只允许公网|内网|拒绝|不允许")),
         new ResultClaim("网页抓取结果（失败）",
-            Pattern.compile("抓取失败\\s*[（(：:]|抓取到了但正文为空"),
+            Pattern.compile("抓取失败\\s*[（(：:]|抓取到了但正文为空|抓取通道未就绪"),
             Set.of("web_fetch", "web_search"),
-            Pattern.compile("抓取失败|超时|网络|正文为空")),
+            Pattern.compile("抓取失败|超时|网络|正文为空|未就绪")),
+        new ResultClaim("网页抓取结果（成功）",
+            Pattern.compile("抓取成功|抓取完成|已抓取(到|网页|页面|正文)?"),
+            Set.of("web_fetch"),
+            Pattern.compile("(?m)^\\[E\\d+\\]|字符数：|正文可疑")),
+        new ResultClaim("网页正文可疑",
+            Pattern.compile("正文可疑|疑似反爬|反爬页|脚本渲染"),
+            Set.of("web_fetch"),
+            Pattern.compile("正文可疑|反爬|脚本渲染")),
         new ResultClaim("搜索结果",
-            Pattern.compile("检索失败\\s*[：:]|未配置搜索\\s*API|没有命中结果"),
+            Pattern.compile("检索失败\\s*[：:]|未配置搜索\\s*API|没有命中结果|外部搜索未配置"),
             Set.of("web_search", "doc_search", "search_news"),
-            Pattern.compile("检索失败|未配置搜索|没有命中|未配置")),
+            Pattern.compile("检索失败|未配置搜索|没有命中|未配置|外部搜索未配置")),
+        new ResultClaim("搜索结果（来源/条数）",
+            Pattern.compile("来源\\s*[:：]\\s*外部搜索"
+                + "|外部搜索.{0,24}共\\s*\\d+\\s*条"
+                + "|(搜索到|搜到|找到)\\s*\\d+\\s*条"
+                + "|改用(内置\\s*Bing\\s*搜索页|财经新闻源)"),
+            Set.of("web_search", "doc_search", "search_news"),
+            Pattern.compile("来源\\s*[:：]\\s*外部搜索|共\\s*\\d+\\s*条|找到\\s*\\d+\\s*条"
+                + "|改用(内置\\s*Bing|财经新闻源)")),
         new ResultClaim("记忆查询结果",
             Pattern.compile("未知的记忆\\s*(id|ID)|未知的?记忆\\s*id"
                 + "|无效的记忆\\s*(id|ID)|没有找到\\s*id\\s*为\\s*\\S+\\s*的记忆"

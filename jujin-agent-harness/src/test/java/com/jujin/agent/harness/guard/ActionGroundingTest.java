@@ -347,6 +347,46 @@ class ActionGroundingTest {
             .worthTelling(), "被拒绝不能给\"超时\"当证据");
     }
 
+    /** web_search/web_fetch 的来源/条数/成功/通道/正文可疑，也要有工具证据。 */
+    @Test
+    void webSearchAndFetchResultClaimsNeedEvidence() {
+        assertTrue(ActionGrounding.check("来源：外部搜索（deepseek），共 8 条。",
+            NO_TOOLS, List.of()).worthTelling());
+        assertTrue(ActionGrounding.check("搜到 3 条结果。", NO_TOOLS, List.of()).worthTelling());
+        assertTrue(ActionGrounding.check("外部搜索未配置。", NO_TOOLS, List.of()).worthTelling());
+        assertTrue(ActionGrounding.check("抓取成功，正文如下。", NO_TOOLS, List.of()).worthTelling());
+        assertTrue(ActionGrounding.check("抓取通道未就绪。", NO_TOOLS, List.of()).worthTelling());
+        assertTrue(ActionGrounding.check("正文可疑：疑似反爬页。", NO_TOOLS, List.of())
+            .worthTelling());
+
+        var search = tool("web_search",
+            "来源：外部搜索（deepseek），共 8 条（引用时用 [E#]）；需要全文时用 web_fetch 抓 url。");
+        var searchRun = new ToolRun("t-web_search", "web_search", ToolStatus.OK, 1, 0, null);
+        assertFalse(ActionGrounding.check("来源：外部搜索（deepseek），共 8 条。",
+            List.of(search), List.of(searchRun)).worthTelling());
+        assertFalse(ActionGrounding.check("搜到 8 条结果。",
+            List.of(search), List.of(searchRun)).worthTelling());
+
+        var news = tool("web_search",
+            "【未配置搜索 API（WEBSEARCH_PROVIDER=none），改用财经新闻源】\n注意：这是财经新闻。");
+        assertFalse(ActionGrounding.check("改用财经新闻源。",
+            List.of(news), List.of(searchRun)).worthTelling());
+
+        var fetched = tool("web_fetch", "[E1] 页面标题\n来源：doc-1\n字符数：1234\n\n正文");
+        var fetchedRun = new ToolRun("t-web_fetch", "web_fetch", ToolStatus.OK, 1, 0, null);
+        assertFalse(ActionGrounding.check("抓取成功，正文如下。",
+            List.of(fetched), List.of(fetchedRun)).worthTelling());
+
+        var notReady = tool("web_fetch", "抓取通道未就绪：WEBFETCH_PROVIDER 未配置");
+        var notReadyRun = new ToolRun("t-web_fetch", "web_fetch", ToolStatus.FAILED, 0, 1, "未就绪");
+        assertFalse(ActionGrounding.check("抓取通道未就绪。",
+            List.of(notReady), List.of(notReadyRun)).worthTelling());
+
+        var suspect = tool("web_fetch", "⚠️ 正文可疑：疑似反爬页\n[E1] ...");
+        assertFalse(ActionGrounding.check("正文可疑：疑似反爬页。",
+            List.of(suspect), List.of(fetchedRun)).worthTelling());
+    }
+
     /** “未知的任务 id”“没有找到该记忆”也要有对应工具结果。 */
     @Test
     void unknownTaskIdAndMissingMemoryNeedEvidence() {

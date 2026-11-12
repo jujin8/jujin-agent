@@ -4093,3 +4093,10 @@ deep_diagnosis（19 个）；生产路径已迁工具只信 status，未迁工�
 补“未知的任务 id / 未知任务 id / 没有找到该任务 / 没有找到该记忆 / 记忆不存在”；
 schedule_list 空列表“还没有任何定时任务”、memory_search 空结果“没有匹配”也算证据。
 测试 1640 → 1641。
+
+
+### ActionGrounding：web_search / web_fetch 结果声明（2026-11-12）
+
+补正向声明：`来源：外部搜索`、`共/搜到/找到 N 条`、`改用财经新闻源/Bing`、`抓取成功`、
+`已抓取到`、`正文可疑`、`抓取通道未就绪`、`外部搜索未配置`；证据分别落到
+web_search/doc_search/search_news 和 web_fetch 的结果文本。测试 1641 → 1642。
