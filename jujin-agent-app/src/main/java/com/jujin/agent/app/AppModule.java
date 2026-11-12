@@ -5,7 +5,9 @@ import com.jujin.agent.web.support.ApiException;
 import com.jujin.agent.web.support.SseBroadcaster;
 import com.jujin.agent.market.client.WebhookClient;
 import com.jujin.freeway.http.filter.ErrorHandler;
+import com.jujin.freeway.http.filter.HttpFilter;
 import com.jujin.freeway.http.staticfile.StaticResourceMount;
+import com.jujin.agent.web.LocalAccountContextFilter;
 import com.jujin.freeway.ioc.*;
 import com.jujin.freeway.ioc.annotation.Inject;
 import com.jujin.freeway.ioc.event.EventBus;
@@ -25,6 +27,9 @@ public final class AppModule implements ModuleEx {
 
     @Override
     public void bind(Binder binder) {
+        // local profile 的请求账户入口：默认当前 local，显式 header 可切本地账户。
+        // 放在 AppModule 而不是共享 HttpModule：cloud profile 会有自己的 CloudAuthFilter。
+        binder.contribute(HttpFilter.class).add(LocalAccountContextFilter.class);
         // ── H2 两库（方案 A，2026-08）——按"可再生快照"语义隔离 ─
         // 业务库（主库）: store/fundamentals.mv.db → fin_data + precomputed_factors
         //   + tech_indicators + stock_daily_meta + market_context（三库合并后预计算并入）
