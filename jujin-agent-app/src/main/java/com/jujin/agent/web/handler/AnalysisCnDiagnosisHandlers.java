@@ -19,7 +19,7 @@ import com.jujin.agent.assess.render.ReportGenerator;
 import com.jujin.agent.assess.store.DiagnosisMemory;
 import com.jujin.agent.assess.store.DiagnosisMemories;
 
-import com.jujin.agent.assess.store.DiagnosisStore;
+import com.jujin.agent.assess.store.DiagnosisStorePort;
 
 import com.jujin.agent.storage.Market;
 import com.jujin.agent.storage.StoragePaths;
@@ -151,11 +151,11 @@ public final class AnalysisCnDiagnosisHandlers {
     public static final class Diagnose implements RouteHandler {
         private final DiagnosisEngine graph;
         private final PipelineAssembly assembly;
-        private final DiagnosisStore store;
+        private final DiagnosisStorePort store;
         private final DiagnosisFreshness freshness;
         private final com.jujin.agent.web.support.RequestAccounts requestAccounts;
         public Diagnose(@Inject DiagnosisEngine graph, @Inject PipelineAssembly assembly,
-                        @Inject DiagnosisStore store,
+                        @Inject DiagnosisStorePort store,
                         @Inject DiagnosisFreshness freshness,
                         @Inject com.jujin.agent.web.support.RequestAccounts requestAccounts) {
             this.graph = graph; this.assembly = assembly; this.store = store;
@@ -200,14 +200,14 @@ public final class AnalysisCnDiagnosisHandlers {
     public static final class DiagnoseStream implements RouteHandler {
         private final DiagnosisEngine graph;
         private final PipelineAssembly assembly;
-        private final DiagnosisStore store;
+        private final DiagnosisStorePort store;
         private final DiagnosisFreshness freshness;
         private final com.jujin.agent.web.support.RequestAccounts requestAccounts;
         private final com.jujin.agent.assess.agent.AgentDiagnosis agentDiagnosis;
         /** PM 的额外工具面（联网检索/抓网页）—— 给不给由装配层决定，agent 自己不筛。 */
         private final com.jujin.agent.abilities.web.WebAbility webAbility;
         public DiagnoseStream(@Inject DiagnosisEngine graph, @Inject PipelineAssembly assembly,
-                              @Inject DiagnosisStore store,
+                              @Inject DiagnosisStorePort store,
                               @Inject DiagnosisFreshness freshness,
                               @Inject com.jujin.agent.web.support.RequestAccounts requestAccounts,
                               @Inject com.jujin.agent.assess.agent.AgentDiagnosis agentDiagnosis,
@@ -334,10 +334,10 @@ public final class AnalysisCnDiagnosisHandlers {
      * GET /api/analysis/{code}/latest?style=value
      */
     public static final class GetLatestDiagnosis implements RouteHandler {
-        private final DiagnosisStore diagnosisStore;
+        private final DiagnosisStorePort diagnosisStore;
         private final com.jujin.agent.web.support.RequestAccounts requestAccounts;
 
-        public GetLatestDiagnosis(@Inject DiagnosisStore diagnosisStore,
+        public GetLatestDiagnosis(@Inject DiagnosisStorePort diagnosisStore,
                                   @Inject com.jujin.agent.web.support.RequestAccounts requestAccounts) {
             this.diagnosisStore = diagnosisStore; this.requestAccounts = requestAccounts;
         }
@@ -363,10 +363,10 @@ public final class AnalysisCnDiagnosisHandlers {
      * GET /api/analysis/{code}/history?style=value&amp;limit=10
      */
     public static final class GetDiagnosisHistory implements RouteHandler {
-        private final DiagnosisStore diagnosisStore;
+        private final DiagnosisStorePort diagnosisStore;
         private final com.jujin.agent.web.support.RequestAccounts requestAccounts;
 
-        public GetDiagnosisHistory(@Inject DiagnosisStore diagnosisStore,
+        public GetDiagnosisHistory(@Inject DiagnosisStorePort diagnosisStore,
                                   @Inject com.jujin.agent.web.support.RequestAccounts requestAccounts) {
             this.diagnosisStore = diagnosisStore; this.requestAccounts = requestAccounts;
         }
@@ -395,10 +395,10 @@ public final class AnalysisCnDiagnosisHandlers {
      * Body: {"codes": ["600519", "000858"], "style": "value"}
      */
     public static final class BatchDiagnosisStatus implements RouteHandler {
-        private final DiagnosisStore diagnosisStore;
+        private final DiagnosisStorePort diagnosisStore;
         private final com.jujin.agent.web.support.RequestAccounts requestAccounts;
 
-        public BatchDiagnosisStatus(@Inject DiagnosisStore diagnosisStore,
+        public BatchDiagnosisStatus(@Inject DiagnosisStorePort diagnosisStore,
                                   @Inject com.jujin.agent.web.support.RequestAccounts requestAccounts) {
             this.diagnosisStore = diagnosisStore; this.requestAccounts = requestAccounts;
         }

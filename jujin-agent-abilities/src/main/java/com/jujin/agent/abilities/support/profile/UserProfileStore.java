@@ -20,7 +20,7 @@ import java.util.regex.Pattern;
  *
  * <p>存储位置: ~/.jujin-agent/profiles/{userId}.json，顶层 {@code "v": 1} 记录格式版本。
  */
-public final class UserProfileStore {
+public final class UserProfileStore implements UserProfilePort {
 
     private static final Logger LOG = LoggerFactory.getLogger(UserProfileStore.class);
 
@@ -72,6 +72,7 @@ public final class UserProfileStore {
     /**
      * 保存画像
      */
+    @Override
     public void save(InvestorProfile profile) {
         if (!profile.isValid()) {
             LOG.warn("Invalid profile, skipping save: {}", profile);
@@ -101,6 +102,7 @@ public final class UserProfileStore {
     /**
      * 加载画像
      */
+    @Override
     public Optional<InvestorProfile> load(String userId) {
         Path file = profileFile(userId);
         if (file == null || !Files.exists(file)) {
@@ -128,7 +130,7 @@ public final class UserProfileStore {
     /**
      * 从JsonObject解析InvestorProfile
      */
-    private InvestorProfile parseProfile(Object jsonObj) {
+    public static InvestorProfile parseProfile(Object jsonObj) {
         if (!(jsonObj instanceof com.jujin.freeway.commons.json.JsonObject)) {
             throw new IllegalArgumentException("Expected JsonObject, got: " + jsonObj.getClass());
         }
@@ -198,6 +200,7 @@ public final class UserProfileStore {
     /**
      * 删除画像
      */
+    @Override
     public boolean delete(String userId) {
         Path file = profileFile(userId);
         if (file == null) return false;
@@ -216,6 +219,7 @@ public final class UserProfileStore {
     /**
      * 检查画像是否存在
      */
+    @Override
     public boolean exists(String userId) {
         Path file = profileFile(userId);
         return file != null && Files.exists(file);

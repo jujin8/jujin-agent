@@ -44,7 +44,7 @@ import java.util.*;
  * 类名里不再带版本号：存储格式的版本走 {@link StoreFormat}（有独立字段），
  * 类名带 V2 只会在 V1 消失后变成一个没人能回答的问题。
  */
-public final class DiagnosisStore {
+public final class DiagnosisStore implements DiagnosisStorePort {
 
     private static final Logger LOG = LoggerFactory.getLogger(DiagnosisStore.class);
 
@@ -324,7 +324,7 @@ public final class DiagnosisStore {
     // ═══════════════════════════════════════════════════════════════
 
     /** Full serialization for history files — includes reasoning. */
-    private Map<String, Object> serializeFull(DiagnosisResult r, String investStyle, String fingerprint) {
+    public static Map<String, Object> serializeFull(DiagnosisResult r, String investStyle, String fingerprint) {
         var m = new LinkedHashMap<String, Object>();
         m.put("code", r.ticker());
         m.put("name", r.tickerName() != null ? r.tickerName() : "");
@@ -373,7 +373,7 @@ public final class DiagnosisStore {
     }
 
     /** Minimal serialization for index files — key decision fields only. */
-    private Map<String, Object> serializeIndex(DiagnosisResult r, String investStyle, String fingerprint) {
+    public static Map<String, Object> serializeIndex(DiagnosisResult r, String investStyle, String fingerprint) {
         var m = new LinkedHashMap<String, Object>();
         m.put("code", r.ticker());
         m.put("name", r.tickerName() != null ? r.tickerName() : "");
@@ -391,7 +391,7 @@ public final class DiagnosisStore {
     }
 
     /** Parse a JSONL line into a Map. */
-    private Map<String, Object> parseEntry(JsonObject obj) {
+    public static Map<String, Object> parseEntry(JsonObject obj) {
         var m = new LinkedHashMap<String, Object>();
         m.put("code", obj.getString("code"));
         m.put("name", obj.getString("name"));

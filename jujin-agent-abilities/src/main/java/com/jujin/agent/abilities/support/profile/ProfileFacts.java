@@ -28,10 +28,10 @@ import java.util.Locale;
  */
 public final class ProfileFacts {
 
-    private final UserProfileStore store;
+    private final UserProfilePort store;
 
     @Inject
-    public ProfileFacts(UserProfileStore store) {
+    public ProfileFacts(UserProfilePort store) {
         this.store = store;
     }
 

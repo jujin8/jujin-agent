@@ -4,11 +4,20 @@ import com.jujin.agent.abilities.portfolio.PortfolioPort;
 import com.jujin.agent.abilities.portfolio.PortfolioService;
 import com.jujin.agent.account.WatchlistPort;
 import com.jujin.agent.cloud.store.CloudDatabase;
+import com.jujin.agent.cloud.store.PostgresDiagnosisStore;
 import com.jujin.agent.cloud.store.PostgresMemoryRepository;
+import com.jujin.agent.cloud.store.PostgresAccountDirectory;
+import com.jujin.agent.cloud.store.PostgresScheduleStore;
+import com.jujin.agent.cloud.store.PostgresUserProfileStore;
 import com.jujin.agent.cloud.store.PostgresPortfolioRepository;
 import com.jujin.agent.cloud.store.PostgresSessionStore;
 import com.jujin.agent.cloud.store.PostgresWatchlistStore;
 import com.jujin.agent.runtime.event.EventProtocol;
+import com.jujin.agent.runtime.identity.RequestAccount;
+import com.jujin.agent.runtime.identity.RequestContext;
+import com.jujin.agent.abilities.support.profile.InvestorProfile;
+import com.jujin.agent.assess.core.DiagnosisResult;
+import com.jujin.agent.scheduler.ScheduleStore;
 import com.jujin.agent.session.SessionStore;
 import com.jujin.agent.storage.Market;
 import com.jujin.agent.storage.memory.AgentMemoryStore;
@@ -87,6 +96,55 @@ class CloudStorageAdaptersTest {
         assertNotNull(saved);
         assertTrue(store.injectForPrompt("local").contains("只做中线"));
         assertTrue(store.isEmpty("family"));
+    }
+
+    @Test
+    void profileAndAccountDirectoryRoundTrip() {
+        var profiles = new PostgresUserProfileStore(database);
+        var p = new InvestorProfile("local", InvestorProfile.RiskTolerance.BALANCED,
+            InvestorProfile.InvestmentHorizon.LONG_TERM, InvestorProfile.InvestmentStyle.VALUE,
+            BigDecimal.valueOf(100), BigDecimal.valueOf(20),
+            java.time.LocalDateTime.now(), java.time.LocalDateTime.now());
+        profiles.save(p);
+        assertEquals("BALANCED", profiles.load("local").orElseThrow().riskTolerance().name());
+        assertFalse(profiles.exists("family"));
+
+        var dir = new PostgresAccountDirectory(database);
+        var req = new RequestAccount("user_1", "acc_1", "req_1", Set.of());
+        var found = RequestContext.call(req, () -> dir.find("acc_1"));
+        assertTrue(found.isPresent());
+        assertTrue(RequestContext.call(req, () -> dir.find("acc_2")).isEmpty());
+    }
+
+    @Test
+    void scheduleStoreRoundTripsAndClaims() {
+        var store = new PostgresScheduleStore(database);
+        var s = store.create("local", "sch-1", "晨报", "分析 600519", "0 9 * * 1-5", 1000L);
+        assertEquals("晨报", s.name());
+        assertTrue(store.claimDue("local", "sch-1", 1000L));
+        assertFalse(store.claimDue("local", "sch-1", 1000L));
+        store.finish("local", "sch-1", 2000L, true, null);
+        assertEquals(2000L, store.get("local", "sch-1").nextFireAt());
+        store.beginRun("local", "run-1", "sch-1", 3000L);
+        store.heartbeat("local", "run-1");
+        store.closeRun("local", "run-1", "ok", true, "done", null, false, null);
+        assertEquals(1, store.runs("local", "sch-1", 10).size());
+        assertTrue(store.list("local").size() == 1);
+        assertTrue(store.list("family").isEmpty());
+    }
+
+    @Test
+    void diagnosisHistoryRoundTrips() {
+        var store = new PostgresDiagnosisStore(database, null, java.time.Clock.systemDefaultZone());
+        var result = new DiagnosisResult(
+            "600519", "贵州茅台", java.time.LocalDate.now().toString(),
+            DiagnosisResult.Decision.BUY, BigDecimal.valueOf(0.8), "r", List.of(), "", "", "", "",
+            BigDecimal.valueOf(50), "", "", "", null, "[]", false, "");
+        store.save("local", result, Market.CN, "value", "fp-1");
+        assertTrue(store.loadLatest("local", "600519", Market.CN, "value").isPresent());
+        assertTrue(store.findCached("local", "600519", Market.CN, "value", "fp-1").isPresent());
+        assertEquals(1, store.query("local", "600519", 10).size());
+        assertTrue(store.loadLatest("family", "600519", Market.CN, "value").isEmpty());
     }
 
     @Test

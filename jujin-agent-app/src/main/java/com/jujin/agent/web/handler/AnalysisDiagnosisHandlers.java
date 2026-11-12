@@ -8,7 +8,7 @@ import com.jujin.agent.assess.assembly.PipelineAssembly;
 
 import com.jujin.agent.assess.engine.DiagnosisEngine;
 
-import com.jujin.agent.assess.store.DiagnosisStore;
+import com.jujin.agent.assess.store.DiagnosisStorePort;
 
 import com.jujin.agent.storage.*;
 import com.jujin.freeway.http.HttpContext;
@@ -72,11 +72,11 @@ public final class AnalysisDiagnosisHandlers {
 
     public static final class ReRun implements RouteHandler {
         private final DiagnosisEngine graph;
-        private final DiagnosisStore store;
+        private final DiagnosisStorePort store;
         private final PipelineAssembly assembly;
         private final DiagnosisFreshness freshness;
         private final com.jujin.agent.web.support.RequestAccounts requestAccounts;
-        public ReRun(@Inject DiagnosisEngine graph, @Inject DiagnosisStore store,
+        public ReRun(@Inject DiagnosisEngine graph, @Inject DiagnosisStorePort store,
                      @Inject PipelineAssembly assembly, @Inject DiagnosisFreshness freshness,
                      @Inject com.jujin.agent.web.support.RequestAccounts requestAccounts) {
             this.graph = graph; this.store = store;

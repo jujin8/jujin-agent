@@ -162,6 +162,8 @@ final class CapabilityWiring {
         // 而只在 AppModule 绑则只装配 AnalysisModule 的场景（如管线装配测试）会缺依赖。
         b.bind(com.jujin.agent.abilities.support.profile.UserProfileStore.class)
             .to(com.jujin.agent.abilities.support.profile.UserProfileStore.class);
+        b.bind(com.jujin.agent.abilities.support.profile.UserProfilePort.class)
+            .to(com.jujin.agent.abilities.support.profile.UserProfileStore.class);
         b.bind(com.jujin.agent.abilities.support.profile.ProfileFacts.class)
             .to(com.jujin.agent.abilities.support.profile.ProfileFacts.class);
         b.contribute(com.jujin.agent.runtime.tool.Ability.class)
@@ -207,6 +209,8 @@ final class CapabilityWiring {
             .add(com.jujin.agent.abilities.dataops.DataOpsAbility.class);
         // 用户定时任务：存储/触发在 app 侧，能力只认接口（abilities 不依赖 app）
         b.bind(com.jujin.agent.scheduler.ScheduleStore.class)
+            .to(com.jujin.agent.scheduler.ScheduleStore.class);
+        b.bind(com.jujin.agent.scheduler.ScheduleStorePort.class)
             .to(com.jujin.agent.scheduler.ScheduleStore.class);
         b.bind(com.jujin.agent.scheduler.ScheduleService.class)
             .to(com.jujin.agent.scheduler.ScheduleService.class);

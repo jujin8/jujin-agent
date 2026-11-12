@@ -2,7 +2,7 @@ package com.jujin.agent.web.handler;
 
 import com.jujin.agent.assess.engine.DiagnosisEngine;
 
-import com.jujin.agent.assess.store.DiagnosisStore;
+import com.jujin.agent.assess.store.DiagnosisStorePort;
 
 import com.jujin.agent.abilities.portfolio.PortfolioPort;
 import com.jujin.agent.storage.*;
@@ -39,9 +39,9 @@ public final class AnalysisOpsHandlers {
 
     public static final class Sentiment implements RouteHandler {
         private final WatchlistPort wl;
-        private final DiagnosisStore store;
+        private final DiagnosisStorePort store;
         private final com.jujin.agent.web.support.RequestAccounts requestAccounts;
-        public Sentiment(@Inject WatchlistPort wl, @Inject DiagnosisStore store,
+        public Sentiment(@Inject WatchlistPort wl, @Inject DiagnosisStorePort store,
                          @Inject com.jujin.agent.web.support.RequestAccounts requestAccounts) {
             this.wl = wl; this.store = store; this.requestAccounts = requestAccounts;
         }
@@ -66,9 +66,9 @@ public final class AnalysisOpsHandlers {
 
     public static final class Pulse implements RouteHandler {
         private final DataFeed feed;
-        private final DiagnosisStore store;
+        private final DiagnosisStorePort store;
         private final com.jujin.agent.web.support.RequestAccounts requestAccounts;
-        public Pulse(@Inject DataFeed feed, @Inject DiagnosisStore store,
+        public Pulse(@Inject DataFeed feed, @Inject DiagnosisStorePort store,
                      @Inject com.jujin.agent.web.support.RequestAccounts requestAccounts) {
             this.feed = feed; this.store = store; this.requestAccounts = requestAccounts;
         }
@@ -90,11 +90,11 @@ public final class AnalysisOpsHandlers {
     public static final class WatchlistOverview implements RouteHandler {
         private final WatchlistPort wl;
         private final TencentQuoteClient tc;
-        private final DiagnosisStore store;
+        private final DiagnosisStorePort store;
         private final FundamentalsClient fundamentals;
         private final com.jujin.agent.web.support.RequestAccounts requestAccounts;
         public WatchlistOverview(@Inject WatchlistPort wl, @Inject TencentQuoteClient tc,
-                                 @Inject DiagnosisStore store,
+                                 @Inject DiagnosisStorePort store,
                                  @Inject FundamentalsClient fundamentals,
                                  @Inject com.jujin.agent.web.support.RequestAccounts requestAccounts) {
             this.wl = wl; this.tc = tc; this.store = store; this.fundamentals = fundamentals;

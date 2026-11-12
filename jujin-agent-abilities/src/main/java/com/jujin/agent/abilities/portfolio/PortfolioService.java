@@ -58,6 +58,7 @@ public final class PortfolioService implements PortfolioPort {
                                   BigDecimal totalValue, BigDecimal pnl, double pnlPct) {}
 
     /** 本地实现：账户目录 JSON；账户由调用方显式传入，首次 state/execute 才加载。 */
+    @Inject
     public PortfolioService(@Inject("homeDir") Path baseDir) {
         this(new FilePortfolioRepository(baseDir));
     }

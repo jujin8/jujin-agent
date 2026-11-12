@@ -21,10 +21,10 @@ public final class ProfileHandlers {
      * 获取用户画像 GET /api/profile
      */
     public static final class GetProfile implements RouteHandler {
-        private final UserProfileStore store;
+        private final UserProfilePort store;
         private final com.jujin.agent.web.support.RequestAccounts requestAccounts;
 
-        public GetProfile(@Inject UserProfileStore store,
+        public GetProfile(@Inject UserProfilePort store,
                           @Inject com.jujin.agent.web.support.RequestAccounts requestAccounts) {
             this.store = store;
             this.requestAccounts = requestAccounts;
@@ -52,10 +52,10 @@ public final class ProfileHandlers {
      * 保存用户画像 PUT /api/profile
      */
     public static final class PutProfile implements RouteHandler {
-        private final UserProfileStore store;
+        private final UserProfilePort store;
         private final com.jujin.agent.web.support.RequestAccounts requestAccounts;
 
-        public PutProfile(@Inject UserProfileStore store,
+        public PutProfile(@Inject UserProfilePort store,
                           @Inject com.jujin.agent.web.support.RequestAccounts requestAccounts) {
             this.store = store;
             this.requestAccounts = requestAccounts;

@@ -7,7 +7,7 @@ import com.jujin.agent.assess.llm.LlmClient;
 import com.jujin.agent.assess.store.DiagnosisMemory;
 import com.jujin.agent.assess.store.DiagnosisMemories;
 
-import com.jujin.agent.assess.store.DiagnosisStore;
+import com.jujin.agent.assess.store.DiagnosisStorePort;
 
 import static com.jujin.agent.web.support.ApiSupport.badRequest;
 
@@ -40,9 +40,9 @@ public final class SystemHandlers {
     private SystemHandlers() {}
 
     public static final class Latest implements RouteHandler {
-        private final DiagnosisStore store;
+        private final DiagnosisStorePort store;
         private final com.jujin.agent.web.support.RequestAccounts requestAccounts;
-        public Latest(@Inject DiagnosisStore store,
+        public Latest(@Inject DiagnosisStorePort store,
                       @Inject com.jujin.agent.web.support.RequestAccounts requestAccounts) {
             this.store = store; this.requestAccounts = requestAccounts;
         }
@@ -75,10 +75,10 @@ public final class SystemHandlers {
     }
 
     public static final class FullHealth implements RouteHandler {
-        private final DiagnosisStore store;
+        private final DiagnosisStorePort store;
         private final com.jujin.agent.storage.db.NewsCache newsCache;
         private final com.jujin.agent.web.support.RequestAccounts requestAccounts;
-        public FullHealth(@Inject DiagnosisStore store,
+        public FullHealth(@Inject DiagnosisStorePort store,
                           @Inject com.jujin.agent.storage.db.NewsCache newsCache,
                           @Inject com.jujin.agent.web.support.RequestAccounts requestAccounts) {
             this.store = store; this.newsCache = newsCache; this.requestAccounts = requestAccounts;
@@ -249,10 +249,10 @@ public final class SystemHandlers {
      */
     public static final class SchedulesHandler implements RouteHandler {
         private final com.jujin.agent.scheduler.ScheduleService service;
-        private final com.jujin.agent.scheduler.ScheduleStore store;
+        private final com.jujin.agent.scheduler.ScheduleStorePort store;
         private final com.jujin.agent.web.support.RequestAccounts requestAccounts;
         public SchedulesHandler(@Inject com.jujin.agent.scheduler.ScheduleService service,
-                                @Inject com.jujin.agent.scheduler.ScheduleStore store,
+                                @Inject com.jujin.agent.scheduler.ScheduleStorePort store,
                                 @Inject com.jujin.agent.web.support.RequestAccounts requestAccounts) {
             this.service = service; this.store = store; this.requestAccounts = requestAccounts;
         }
@@ -291,9 +291,9 @@ public final class SystemHandlers {
 
     /** 运行历史 —— `GET /api/schedules/{id}/runs`。 */
     public static final class ScheduleRunsHandler implements RouteHandler {
-        private final com.jujin.agent.scheduler.ScheduleStore store;
+        private final com.jujin.agent.scheduler.ScheduleStorePort store;
         private final com.jujin.agent.web.support.RequestAccounts requestAccounts;
-        public ScheduleRunsHandler(@Inject com.jujin.agent.scheduler.ScheduleStore store,
+        public ScheduleRunsHandler(@Inject com.jujin.agent.scheduler.ScheduleStorePort store,
                                    @Inject com.jujin.agent.web.support.RequestAccounts requestAccounts) {
             this.store = store; this.requestAccounts = requestAccounts;
         }

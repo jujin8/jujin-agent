@@ -31,14 +31,14 @@ public final class ScheduleLoop {
 
     private static final long TICK_SECONDS = 30;
 
-    private final ScheduleStore store;
+    private final ScheduleStorePort store;
     private final ScheduleRunner runner;
     private final AccountStore accounts;
     private final ScheduledExecutorService executor = Executors.newSingleThreadScheduledExecutor(
         Thread.ofPlatform().daemon(true).name("user-schedule").factory());
 
     @Inject
-    public ScheduleLoop(ScheduleStore store, ScheduleRunner runner, AccountStore accounts) {
+    public ScheduleLoop(ScheduleStorePort store, ScheduleRunner runner, AccountStore accounts) {
         this.store = store;
         this.runner = runner;
         this.accounts = accounts;

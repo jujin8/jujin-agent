@@ -1,7 +1,7 @@
 package com.jujin.agent.web.handler;
 
 import com.jujin.agent.assess.engine.DiagnosisEngine;
-import com.jujin.agent.assess.store.DiagnosisStore;
+import com.jujin.agent.assess.store.DiagnosisStorePort;
 import com.jujin.agent.storage.Market;
 import com.jujin.freeway.http.HttpContext;
 import com.jujin.freeway.http.route.RouteHandler;
@@ -27,9 +27,9 @@ public final class AnalysisHistoryHandlers {
     private AnalysisHistoryHandlers() {}
 
     public static final class HistoryRange implements RouteHandler {
-        private final DiagnosisStore store;
+        private final DiagnosisStorePort store;
         private final com.jujin.agent.web.support.RequestAccounts requestAccounts;
-        public HistoryRange(@Inject DiagnosisStore store,
+        public HistoryRange(@Inject DiagnosisStorePort store,
                             @Inject com.jujin.agent.web.support.RequestAccounts requestAccounts) {
             this.store = store; this.requestAccounts = requestAccounts;
         }

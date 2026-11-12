@@ -1,0 +1,196 @@
+package com.jujin.agent.cloud.store;
+
+import com.jujin.agent.scheduler.ScheduleStore;
+import com.jujin.agent.scheduler.ScheduleStorePort;
+import com.jujin.freeway.db.Database;
+import com.jujin.freeway.db.Row;
+
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+/** 用户定时任务的 Postgres 实现；account_id 是每张表的主键前缀。 */
+public final class PostgresScheduleStore implements ScheduleStorePort {
+
+    private final Database db;
+
+    public PostgresScheduleStore(CloudDatabase database) {
+        this.db = database.db();
+    }
+
+    @Override
+    public ScheduleStore.Schedule create(String accountId, String id, String name, String prompt,
+                                         String cron, long nextFireAt) {
+        return create(accountId, id, name, prompt, cron, nextFireAt, "ALWAYS", true);
+    }
+
+    @Override
+    public ScheduleStore.Schedule create(String accountId, String id, String name, String prompt,
+                                         String cron, long nextFireAt, String condition,
+                                         boolean silentWhenUnchanged) {
+        db.execute("INSERT INTO cloud_schedule(account_id, id, name, prompt, cron, next_fire_at, "
+                + "paused, created_at, condition, silent_when_unchanged) "
+                + "VALUES (?, ?, ?, ?, ?, ?, 0, ?, ?, ?)",
+            accountId, id, name, prompt, cron, nextFireAt, System.currentTimeMillis(),
+            condition == null ? "ALWAYS" : condition, silentWhenUnchanged ? 1 : 0);
+        return get(accountId, id);
+    }
+
+    @Override
+    public boolean setPaused(String accountId, String id, boolean paused, long nextFireAt) {
+        return db.execute("UPDATE cloud_schedule SET paused = ?, next_fire_at = ? "
+                + "WHERE account_id = ? AND id = ?",
+            paused ? 1 : 0, paused ? 0 : nextFireAt, accountId, id).rows() > 0;
+    }
+
+    @Override
+    public boolean delete(String accountId, String id) {
+        return db.execute("DELETE FROM cloud_schedule WHERE account_id = ? AND id = ?",
+            accountId, id).rows() > 0;
+    }
+
+    @Override
+    public boolean claimDue(String accountId, String id, long expectedNextFireAt) {
+        return db.execute("UPDATE cloud_schedule SET next_fire_at = 0 WHERE account_id = ? "
+                + "AND id = ? AND paused = 0 AND next_fire_at = ?",
+            accountId, id, expectedNextFireAt).rows() > 0;
+    }
+
+    @Override
+    public void finish(String accountId, String id, long nextFireAt, boolean ok, String error) {
+        db.execute("UPDATE cloud_schedule SET next_fire_at = ?, last_fired_at = ?, "
+                + "last_status = ?, last_error = ? WHERE account_id = ? AND id = ?",
+            nextFireAt, System.currentTimeMillis(), ok ? "ok" : "failed", error, accountId, id);
+    }
+
+    @Override
+    public void recordRun(String accountId, ScheduleStore.Run run) {
+        db.execute("INSERT INTO cloud_schedule_run(id, account_id, schedule_id, fired_at, "
+                + "finished_at, ok, result_text, error, status, heartbeat_at, silent, skipped_reason) "
+                + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            run.id(), accountId, run.scheduleId(), run.firedAt(), run.finishedAt(),
+            run.ok() ? 1 : 0, run.resultText(), run.error(), run.status(), run.heartbeatAt(),
+            run.silent() ? 1 : 0, run.skippedReason());
+    }
+
+    @Override
+    public void beginRun(String accountId, String runId, String scheduleId, long firedAt) {
+        db.execute("INSERT INTO cloud_schedule_run(id, account_id, schedule_id, fired_at, "
+                + "finished_at, ok, status, heartbeat_at) "
+                + "VALUES (?, ?, ?, ?, 0, 0, 'running', ?)",
+            runId, accountId, scheduleId, firedAt, firedAt);
+    }
+
+    @Override
+    public void heartbeat(String accountId, String runId) {
+        db.execute("UPDATE cloud_schedule_run SET heartbeat_at = ? "
+                + "WHERE account_id = ? AND id = ? AND status = 'running'",
+            System.currentTimeMillis(), accountId, runId);
+    }
+
+    @Override
+    public void closeRun(String accountId, String runId, String status, boolean ok,
+                         String text, String error, boolean silent, String skippedReason) {
+        db.execute("UPDATE cloud_schedule_run SET finished_at = ?, status = ?, ok = ?, "
+                + "result_text = ?, error = ?, silent = ?, skipped_reason = ? "
+                + "WHERE account_id = ? AND id = ?",
+            System.currentTimeMillis(), status, ok ? 1 : 0, text, error, silent ? 1 : 0,
+            skippedReason, accountId, runId);
+    }
+
+    @Override
+    public List<String> reclaimZombieRuns(String accountId, long staleBefore) {
+        var ids = new ArrayList<String>();
+        for (Row r : db.query("SELECT id, schedule_id FROM cloud_schedule_run "
+                + "WHERE account_id = ? AND status = 'running' "
+                + "AND COALESCE(heartbeat_at, fired_at) < ?", accountId, staleBefore).list(Row.class)) {
+            int rows = db.execute("UPDATE cloud_schedule_run SET status = 'interrupted', "
+                    + "finished_at = ?, error = COALESCE(error, '心跳超时，判定为中断') "
+                    + "WHERE account_id = ? AND id = ? AND status = 'running'",
+                System.currentTimeMillis(), accountId, r.string("id")).rows();
+            if (rows > 0) ids.add(r.string("schedule_id"));
+        }
+        return ids.stream().distinct().toList();
+    }
+
+    @Override
+    public void setFingerprints(String accountId, String scheduleId, String resultHash,
+                                String dataSignature) {
+        db.execute("UPDATE cloud_schedule SET last_result_hash = ?, last_data_signature = ? "
+                + "WHERE account_id = ? AND id = ?", resultHash, dataSignature, accountId, scheduleId);
+    }
+
+    @Override
+    public int rescheduleOrphans(String accountId, java.util.function.ToLongFunction<String> nextFromCron) {
+        int n = 0;
+        for (var s : list(accountId)) {
+            if (!s.paused() && s.nextFireAt() == 0) {
+                long next = nextFromCron.applyAsLong(s.cron());
+                if (next > 0) {
+                    setPaused(accountId, s.id(), false, next);
+                    n++;
+                }
+            }
+        }
+        return n;
+    }
+
+    @Override
+    public List<ScheduleStore.Schedule> list(String accountId) {
+        return db.query("SELECT * FROM cloud_schedule WHERE account_id = ? ORDER BY created_at DESC",
+                accountId).list(Row.class).stream().map(PostgresScheduleStore::toSchedule).toList();
+    }
+
+    @Override
+    public ScheduleStore.Schedule get(String accountId, String id) {
+        return db.query("SELECT * FROM cloud_schedule WHERE account_id = ? AND id = ?",
+                accountId, id).one(Row.class).map(PostgresScheduleStore::toSchedule).orElse(null);
+    }
+
+    @Override
+    public List<ScheduleStore.Schedule> due(String accountId, long now) {
+        return db.query("SELECT * FROM cloud_schedule WHERE account_id = ? AND paused = 0 "
+                + "AND next_fire_at > 0 AND next_fire_at <= ? ORDER BY next_fire_at",
+                accountId, now).list(Row.class).stream().map(PostgresScheduleStore::toSchedule).toList();
+    }
+
+    @Override
+    public List<ScheduleStore.Run> runs(String accountId, String scheduleId, int limit) {
+        return db.query("SELECT * FROM cloud_schedule_run WHERE account_id = ? AND schedule_id = ? "
+                + "ORDER BY fired_at DESC LIMIT ?", accountId, scheduleId, limit)
+            .list(Row.class).stream().map(r -> new ScheduleStore.Run(
+                r.string("id"), r.string("schedule_id"), r.longValue("fired_at"),
+                r.longValue("finished_at"), r.integer("ok") != null && r.integer("ok") == 1,
+                r.string("result_text"), r.string("error"), r.string("status"),
+                r.longValue("heartbeat_at"), r.integer("silent") != null && r.integer("silent") == 1,
+                r.string("skipped_reason"))).toList();
+    }
+
+    @Override
+    public Map<String, Object> describe(ScheduleStore.Schedule s) {
+        var m = new LinkedHashMap<String, Object>();
+        m.put("id", s.id());
+        m.put("name", s.name());
+        m.put("cron", s.cron());
+        m.put("paused", s.paused());
+        m.put("prompt", s.prompt());
+        m.put("nextFireAt", s.nextFireAt() > 0 ? Instant.ofEpochMilli(s.nextFireAt()).toString() : null);
+        m.put("lastFiredAt", s.lastFiredAt() > 0 ? Instant.ofEpochMilli(s.lastFiredAt()).toString() : null);
+        m.put("lastStatus", s.lastStatus());
+        m.put("lastError", s.lastError());
+        return m;
+    }
+
+    private static ScheduleStore.Schedule toSchedule(Row r) {
+        return new ScheduleStore.Schedule(r.string("id"), r.string("account_id"), r.string("name"),
+            r.string("prompt"), r.string("cron"), r.longValue("next_fire_at"),
+            r.integer("paused") != null && r.integer("paused") == 1,
+            r.longValue("created_at"), r.longValue("last_fired_at"),
+            r.string("last_status"), r.string("last_error"),
+            r.string("condition") == null ? "ALWAYS" : r.string("condition"),
+            r.integer("silent_when_unchanged") == null || r.integer("silent_when_unchanged") == 1,
+            r.string("last_result_hash"), r.string("last_data_signature"));
+    }
+}

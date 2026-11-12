@@ -48,7 +48,7 @@ public final class ScheduleRunner implements AutoCloseable {
      */
     static final java.util.Set<String> UNATTENDED_WRITE_TOOLS = java.util.Set.of("save_report");
 
-    private final ScheduleStore store;
+    private final ScheduleStorePort store;
     private final TurnExecution agentTurn;
     private final TurnRunner turns;
     private final PreCondition preCondition;
@@ -69,7 +69,7 @@ public final class ScheduleRunner implements AutoCloseable {
     }
 
     @Inject
-    public ScheduleRunner(ScheduleStore store,
+    public ScheduleRunner(ScheduleStorePort store,
                           TurnExecution agentTurn, TurnRunner turns, PreCondition preCondition) {
         this.store = store;
         // 派生一个**无人值守策略**的实例，而不是直接用注入的单例：

@@ -20,10 +20,10 @@ public final class ScheduleService implements AutomationAbility.Schedules {
 
     private static final Logger LOG = LoggerFactory.getLogger(ScheduleService.class);
 
-    private final ScheduleStore store;
+    private final ScheduleStorePort store;
 
     @Inject
-    public ScheduleService(ScheduleStore store) {
+    public ScheduleService(ScheduleStorePort store) {
         this.store = store;
     }
 

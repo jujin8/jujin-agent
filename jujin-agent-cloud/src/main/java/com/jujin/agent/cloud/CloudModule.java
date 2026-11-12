@@ -6,11 +6,19 @@ import com.jujin.agent.abilities.portfolio.PortfolioPort;
 import com.jujin.agent.abilities.portfolio.PortfolioService;
 import com.jujin.agent.storage.memory.AgentMemoryPort;
 import com.jujin.agent.storage.memory.AgentMemoryStore;
+import com.jujin.agent.abilities.support.profile.UserProfilePort;
 import com.jujin.agent.session.SessionStorePort;
+import com.jujin.agent.scheduler.ScheduleStorePort;
+import com.jujin.agent.assess.store.DiagnosisStorePort;
+import com.jujin.agent.ledger.AttributionStore;
 import com.jujin.agent.cloud.store.CloudDatabase;
 import com.jujin.agent.cloud.store.PostgresMemoryRepository;
 import com.jujin.agent.cloud.store.PostgresPortfolioRepository;
+import com.jujin.agent.cloud.store.PostgresAccountDirectory;
 import com.jujin.agent.cloud.store.PostgresSessionStore;
+import com.jujin.agent.cloud.store.PostgresDiagnosisStore;
+import com.jujin.agent.cloud.store.PostgresScheduleStore;
+import com.jujin.agent.cloud.store.PostgresUserProfileStore;
 import com.jujin.agent.cloud.store.PostgresWatchlistStore;
 import com.jujin.agent.app.SharedAppModule;
 import com.jujin.agent.web.handler.AnalysisCnDiagnosisHandlers;
@@ -42,7 +50,8 @@ public final class CloudModule implements ModuleEx {
 
     @Override
     public void bind(Binder binder) {
-        binder.bind(AccountDirectoryPort.class).to(CloudAccountDirectory.class);
+        binder.bind(AccountDirectoryPort.class).id("postgres")
+            .to(PostgresAccountDirectory.class).primary();
         binder.bind(CloudDatabase.class).to(CloudDatabase.class);
         binder.bind(WatchlistPort.class).id("postgres")
             .to(PostgresWatchlistStore.class).primary();
@@ -54,6 +63,14 @@ public final class CloudModule implements ModuleEx {
             .primary();
         binder.bind(SessionStorePort.class).id("postgres")
             .to(PostgresSessionStore.class).primary();
+        binder.bind(UserProfilePort.class).id("postgres")
+            .to(PostgresUserProfileStore.class).primary();
+        binder.bind(ScheduleStorePort.class).id("postgres")
+            .to(PostgresScheduleStore.class).primary();
+        binder.bind(DiagnosisStorePort.class).id("postgres")
+            .to(c -> new PostgresDiagnosisStore(c.get(CloudDatabase.class),
+                c.get(AttributionStore.class), c.get(java.time.Clock.class)))
+            .primary();
         binder.contribute(HttpFilter.class).add(CloudAuthFilter.class);
         // 启动即验证 DSN/连接池/迁移：不能等第一条业务请求才发现 URL 缺失。
         binder.contribute(RuntimeHook.class).add("cloud.postgres", new RuntimeHook() {

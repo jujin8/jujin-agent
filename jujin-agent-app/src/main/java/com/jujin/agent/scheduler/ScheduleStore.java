@@ -30,7 +30,7 @@ import java.util.Map;
  * 把到期任务抢下来并置空，抢不到就跳过。这样多进程/多实例不会重复触发，
  * 与 cindy 的 {@code claimDueFire} 是同一个思路（它更完整：还有心跳与僵尸回收）。
  */
-public final class ScheduleStore {
+public final class ScheduleStore implements ScheduleStorePort {
 
     private static final Logger LOG = LoggerFactory.getLogger(ScheduleStore.class);
 
@@ -62,6 +62,7 @@ public final class ScheduleStore {
     // ── 写 ──────────────────────────────────────────────────
 
     /** 新建（id 由调用方给，便于日志/工具返回）。 */
+    @Override
     public Schedule create(String accountId, String id, String name, String prompt,
                            String cron, long nextFireAt) {
         return create(accountId, id, name, prompt, cron, nextFireAt, "ALWAYS", true);
@@ -86,6 +87,7 @@ public final class ScheduleStore {
     }
 
     /** 暂停/恢复（恢复时由调用方传入新的 nextFireAt）。 */
+    @Override
     public boolean setPaused(String accountId, String id, boolean paused, long nextFireAt) {
         var r = db(accountId).query("UPDATE schedule SET paused = :p, next_fire_at = :next "
                 + "WHERE id = :id")
@@ -94,6 +96,7 @@ public final class ScheduleStore {
         return r != null && r.rows() > 0;
     }
 
+    @Override
     public boolean delete(String accountId, String id) {
         var r = db(accountId).query("DELETE FROM schedule WHERE id = :id").param("id", id).execute();
         return r != null && r.rows() > 0;
@@ -105,6 +108,7 @@ public final class ScheduleStore {
      * <p>抢到后置 0（表示"已被认领、尚未重排"）；跑完由 {@link #finish} 写下一个触发时间。
      * 进程中途崩溃留下的 0 由启动时的 {@link #rescheduleOrphans} 兜底。
      */
+    @Override
     public boolean claimDue(String accountId, String id, long expectedNextFireAt) {
         var r = db(accountId).query("UPDATE schedule SET next_fire_at = 0 "
                 + "WHERE id = :id AND paused = 0 AND next_fire_at = :expected")
@@ -114,6 +118,7 @@ public final class ScheduleStore {
     }
 
     /** 触发结束：记录结果并排下一次。 */
+    @Override
     public void finish(String accountId, String id, long nextFireAt, boolean ok, String error) {
         db(accountId).query("UPDATE schedule SET next_fire_at = :next, last_fired_at = :now, "
                 + "last_status = :status, last_error = :err WHERE id = :id")
@@ -125,6 +130,7 @@ public final class ScheduleStore {
             .execute();
     }
 
+    @Override
     public void recordRun(String accountId, Run run) {
         db(accountId).query("INSERT INTO schedule_run "
                 + "(id, schedule_id, fired_at, finished_at, ok, result_text, error, "
@@ -145,6 +151,7 @@ public final class ScheduleStore {
      * <p>为什么先写行再跑：崩溃时库里留下 `running` + 心跳，才能被扫出来判为 interrupted。
      * "跑完才写记录"在崩溃时就什么都没留下 —— 用户以为今天没触发。
      */
+    @Override
     public void beginRun(String accountId, String runId, String scheduleId, long firedAt) {
         db(accountId).query("INSERT INTO schedule_run "
                 + "(id, schedule_id, fired_at, finished_at, ok, status, heartbeat_at) "
@@ -155,6 +162,7 @@ public final class ScheduleStore {
     }
 
     /** 运行期心跳续期（僵尸判定靠它，而不是靠"跑了多久"—— 长任务也可能健康）。 */
+    @Override
     public void heartbeat(String accountId, String runId) {
         db(accountId).query("UPDATE schedule_run SET heartbeat_at = :hb "
                 + "WHERE id = :id AND status = 'running'")
@@ -163,6 +171,7 @@ public final class ScheduleStore {
     }
 
     /** 一次运行收口（status: ok / failed / skipped / interrupted）。 */
+    @Override
     public void closeRun(String accountId, String runId, String status, boolean ok,
                          String text, String error, boolean silent, String skippedReason) {
         db(accountId).query("UPDATE schedule_run SET finished_at = :fin, status = :status, "
@@ -184,6 +193,7 @@ public final class ScheduleStore {
      *
      * @return 被回收的 run 所属 scheduleId（去重）
      */
+    @Override
     public List<String> reclaimZombieRuns(String accountId, long staleBefore) {
         var ids = new java.util.ArrayList<String>();
         for (var r : db(accountId).query("SELECT id, schedule_id FROM schedule_run "
@@ -201,6 +211,7 @@ public final class ScheduleStore {
     }
 
     /** 记录本次运行的两个指纹：结果指纹（排查用）+ 数据指纹（条件/静默判定用）。 */
+    @Override
     public void setFingerprints(String accountId, String scheduleId,
                                 String resultHash, String dataSignature) {
         db(accountId).query("UPDATE schedule SET last_result_hash = :h, "
@@ -210,6 +221,7 @@ public final class ScheduleStore {
     }
 
     /** 崩溃兜底：把"已认领但没重排"（next_fire_at=0 且未暂停）的任务按 cron 重排。 */
+    @Override
     public int rescheduleOrphans(String accountId, java.util.function.ToLongFunction<String> nextFromCron) {
         int n = 0;
         for (var s : list(accountId)) {
@@ -227,11 +239,13 @@ public final class ScheduleStore {
 
     // ── 读 ──────────────────────────────────────────────────
 
+    @Override
     public List<Schedule> list(String accountId) {
         return db(accountId).query("SELECT * FROM schedule ORDER BY created_at DESC")
             .list(com.jujin.freeway.db.Row.class).stream().map(ScheduleStore::toSchedule).toList();
     }
 
+    @Override
     public Schedule get(String accountId, String id) {
         return db(accountId).query("SELECT * FROM schedule WHERE id = :id")
             .param("id", id)
@@ -240,6 +254,7 @@ public final class ScheduleStore {
     }
 
     /** 到期的任务（未暂停 + next_fire_at <= now 且 > 0）。 */
+    @Override
     public List<Schedule> due(String accountId, long now) {
         return db(accountId).query("SELECT * FROM schedule "
                 + "WHERE paused = 0 AND next_fire_at > 0 AND next_fire_at <= :now "
@@ -248,6 +263,7 @@ public final class ScheduleStore {
             .list(com.jujin.freeway.db.Row.class).stream().map(ScheduleStore::toSchedule).toList();
     }
 
+    @Override
     public List<Run> runs(String accountId, String scheduleId, int limit) {
         return db(accountId).query("SELECT * FROM schedule_run WHERE schedule_id = :sid "
                 + "ORDER BY fired_at DESC LIMIT :limit")
@@ -275,6 +291,7 @@ public final class ScheduleStore {
     }
 
     /** 供工具/接口用的人读视图。 */
+    @Override
     public Map<String, Object> describe(Schedule s) {
         var m = new LinkedHashMap<String, Object>();
         m.put("id", s.id());

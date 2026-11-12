@@ -6,7 +6,7 @@ import com.jujin.agent.assess.core.DiagnosisResult;
 
 import com.jujin.agent.assess.engine.DiagnosisEngine;
 
-import com.jujin.agent.assess.store.DiagnosisStore;
+import com.jujin.agent.assess.store.DiagnosisStorePort;
 
 import com.jujin.agent.storage.Market;
 import com.jujin.freeway.commons.json.JsonUtils;
@@ -34,9 +34,9 @@ public final class AnalysisMarketHandlers {
 
     public static final class UsDiagnoseStream implements RouteHandler {
         private final DiagnosisEngine graph;
-        private final DiagnosisStore store;
+        private final DiagnosisStorePort store;
         private final com.jujin.agent.web.support.RequestAccounts requestAccounts;
-        public UsDiagnoseStream(@Inject DiagnosisEngine graph, @Inject DiagnosisStore store,
+        public UsDiagnoseStream(@Inject DiagnosisEngine graph, @Inject DiagnosisStorePort store,
                   @Inject com.jujin.agent.web.support.RequestAccounts requestAccounts) {
             this.graph = graph; this.store = store;
             this.requestAccounts = requestAccounts;
@@ -60,9 +60,9 @@ public final class AnalysisMarketHandlers {
 
     public static final class HkDiagnoseStream implements RouteHandler {
         private final DiagnosisEngine graph;
-        private final DiagnosisStore store;
+        private final DiagnosisStorePort store;
         private final com.jujin.agent.web.support.RequestAccounts requestAccounts;
-        public HkDiagnoseStream(@Inject DiagnosisEngine graph, @Inject DiagnosisStore store,
+        public HkDiagnoseStream(@Inject DiagnosisEngine graph, @Inject DiagnosisStorePort store,
                   @Inject com.jujin.agent.web.support.RequestAccounts requestAccounts) {
             this.graph = graph; this.store = store;
             this.requestAccounts = requestAccounts;
@@ -86,9 +86,9 @@ public final class AnalysisMarketHandlers {
 
     public static final class UsDiagnose implements RouteHandler {
         private final DiagnosisEngine graph;
-        private final DiagnosisStore store;
+        private final DiagnosisStorePort store;
         private final com.jujin.agent.web.support.RequestAccounts requestAccounts;
-        public UsDiagnose(@Inject DiagnosisEngine graph, @Inject DiagnosisStore store,
+        public UsDiagnose(@Inject DiagnosisEngine graph, @Inject DiagnosisStorePort store,
                   @Inject com.jujin.agent.web.support.RequestAccounts requestAccounts) {
             this.graph = graph; this.store = store;
             this.requestAccounts = requestAccounts;
@@ -102,9 +102,9 @@ public final class AnalysisMarketHandlers {
 
     public static final class HkDiagnose implements RouteHandler {
         private final DiagnosisEngine graph;
-        private final DiagnosisStore store;
+        private final DiagnosisStorePort store;
         private final com.jujin.agent.web.support.RequestAccounts requestAccounts;
-        public HkDiagnose(@Inject DiagnosisEngine graph, @Inject DiagnosisStore store,
+        public HkDiagnose(@Inject DiagnosisEngine graph, @Inject DiagnosisStorePort store,
                   @Inject com.jujin.agent.web.support.RequestAccounts requestAccounts) {
             this.graph = graph; this.store = store;
             this.requestAccounts = requestAccounts;

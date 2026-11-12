@@ -2,7 +2,7 @@ package com.jujin.agent.analysis;
 
 import com.jujin.agent.account.AccountDirectoryPort;
 import com.jujin.agent.abilities.support.profile.InvestorProfile;
-import com.jujin.agent.abilities.support.profile.UserProfileStore;
+import com.jujin.agent.abilities.support.profile.UserProfilePort;
 import com.jujin.agent.harness.prompt.ChatContext;
 import com.jujin.agent.harness.prompt.ChatContextSource;
 import com.jujin.agent.harness.memory.TurnMemoryHook;
@@ -38,7 +38,7 @@ public final class ChatBackground implements ChatContextSource {
     private static final Logger LOG = LoggerFactory.getLogger(ChatBackground.class);
 
     private final AccountDirectoryPort accounts;
-    private final UserProfileStore profiles;
+    private final UserProfilePort profiles;
     private final AgentMemoryPort memories;
     private final Clock clock;
     private final MemoryExtractor extractor;
@@ -47,7 +47,7 @@ public final class ChatBackground implements ChatContextSource {
     /** 回合末自动抽取（花一次快档模型调用；关掉不影响工具）。 */
     private final boolean extract;
 
-    public ChatBackground(AccountDirectoryPort accounts, UserProfileStore profiles,
+    public ChatBackground(AccountDirectoryPort accounts, UserProfilePort profiles,
                           AgentMemoryPort memories, Clock clock,
                           MemoryExtractor extractor, boolean inject, boolean extract) {
         this.accounts = accounts;
