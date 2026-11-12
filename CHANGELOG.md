@@ -1151,8 +1151,14 @@ POST /api/playbook/{id}/retire       撤回（心法失效必须能收回）
 **下一步该做的**：真回放闸（不是统计闸）。现在验证是"历史上成立"，还没验证"改了下一次会更好" ——
 那需要单节点回放：拿历史某日的分析师输入重跑一次，对比改前改后的输出。
 
----
+## 账户/云改造 9：真实 Postgres 集成测试与调度租约（2026-11-12）
 
+新增 env-gated `PostgresIntegrationTest`，验证真实 PG 的 `ON CONFLICT` upsert 与调度租约；
+`ScheduleStorePort` 增加 owner/TTL claim、续租、过期回收，SQLite `V602` 与 cloud PG `V2`
+同步加列；`ScheduleLoop` 用实例 id + 5 分钟租约认领，`ScheduleRunner` 心跳续租。
+新增 `ScheduleLeaseTest`。测试 1763 → 1768（2 个真实 PG 用例本机跳过），`mvn verify` 全绿。
+
+---
 ## 数据重建验收：基线复现（2026-11-06/07）
 
 YG 要求"验证，数据基础要全面，尤其这次是重新采集的"。结论：**重建的数据合格**，

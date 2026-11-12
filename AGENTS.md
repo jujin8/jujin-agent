@@ -86,8 +86,10 @@ JJ_DATA=/Users/dzb/Projects/jujin-agent-data/data java -jar jujin-agent-app/targ
 `AccountDirectoryPort` / `UserProfilePort` / `ScheduleStorePort` / `DiagnosisStorePort`
 由本地实现实现；cloud 用 `jujin-agent-cloud` 的 Postgres 实现以 `.primary()` 覆盖，
 业务逻辑不复制。`AccountDatabasePort`/`AttributionStorePort` 让归因账本同一份 SQL 跑
-SQLite 或共享 Postgres；`ScheduleLoop` 通过共享 `AccountDirectoryPort` 枚举账户。
-Postgres 连接池/迁移见 `CloudDatabase` 与 `db/schema/cloud*/`。
+SQLite 或共享 Postgres；`ScheduleLoop` 通过共享 `AccountDirectoryPort` 枚举账户，并使用 owner/TTL 租约认领
+（`ScheduleStorePort.claimDue(owner, ttl)`、`renewLease`、`reclaimExpiredLeases`）。
+Postgres 连接池/迁移见 `CloudDatabase` 与 `db/schema/cloud*/`；真实 PG 测试由
+`JJ_TEST_POSTGRES_URL` 启用。
 
 **文档读取**: `read_document` 的 PDF 分支走 `PdfBoxTextExtractor`（PDFBox 2.0.37，
 32MB / 200 页 / 30s，只抽嵌入文字）；扫描件无文字走 `PdfOcrExtractor` 降级，

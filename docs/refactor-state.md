@@ -4384,3 +4384,23 @@ cloud 适配器与入口（5）下一步。
 **注意**：H2 的 PostgreSQL 方言不支持 `ON CONFLICT`，归因 upsert 的 Postgres 契约未在 H2 中覆盖；
 需要真实 PostgreSQL 做一次集成测试。`ScheduleLoop` 的云调度仍依赖 cloud_account 已被 JWT 请求
 或 BFF 同步写入；多副本认领/租约仍未实现。
+
+
+### 账户/云改造 9：真实 Postgres 集成测试与调度租约（2026-11-12）
+
+- 新增 `PostgresIntegrationTest`（`@EnabledIfEnvironmentVariable JJ_TEST_POSTGRES_URL`）：
+  - 真实 Postgres 下验证 `decision_ledger` 的 `ON CONFLICT` upsert 幂等/覆盖；
+  - 验证 `cloud_schedule` 租约 CAS、过期回收、他副本认领。
+  - 本机没有 PostgreSQL/驱动，`mvn verify` 中该测试跳过（不是伪造通过）；CI/发布前必须带 DSN 跑一次。
+- `ScheduleStorePort` 增加 `claimDue(owner, ttl)` / `renewLease` / `reclaimExpiredLeases`：
+  - 本地 SQLite（`V602__schedule_lease.sql`）与 cloud Postgres（`V2__schedule_lease.sql`）都记录
+    `lease_owner` / `lease_expires_at`；
+  - `claimDue` 同时 CAS `next_fire_at` 与 active lease，避免第二副本抢走；
+  - `ScheduleLoop` 用实例 id（host:pid）+ 5 分钟租约认领；`ScheduleRunner` 心跳续租；
+  - 过期租约按 cron 重排后允许其他副本再次认领；`rescheduleOrphans` 不再抢 active lease。
+- 新增 `ScheduleLeaseTest` 覆盖本地 CAS/续租/过期回收/孤儿重排。
+
+测试 1763 → 1768（+3 租约，+2 真实 PG 默认跳过）；`mvn verify` 全绿。
+
+**边界**：真实 PG 集成测试默认未执行（本机无 PG/驱动）；`cloud_account` 仍由 JWT/BFF 登记；
+租约 TTL 是固定 5 分钟，超长任务依赖心跳续租；多副本事件流/会话写仍未做行锁。
