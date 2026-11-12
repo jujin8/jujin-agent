@@ -121,7 +121,7 @@ class SessionRoutesTest {
         store.append(ACC, "s1", env(1, "turn_started"));
         var queue = new com.jujin.agent.harness.loop.TurnQueue();
         queue.offer(new com.jujin.agent.harness.loop.TurnQueue.Item(ACC, "s1", "等着", false));
-        queue.pause("s1");
+        queue.pause(com.jujin.agent.runtime.session.SessionKey.of(ACC, "s1"));
 
         var handler = new SessionHandlers.ListSessions(store, new AccountStore(dir), queue, 300_000L);
         var ctx = new FakeCtx();
@@ -137,7 +137,7 @@ class SessionRoutesTest {
         var store = new SessionStore(dir);
         store.append(ACC, "s1", env(1, "turn_started"));
         var queue = new com.jujin.agent.harness.loop.TurnQueue();
-        queue.pause("s1");
+        queue.pause(com.jujin.agent.runtime.session.SessionKey.of(ACC, "s1"));
 
         var handler = new SessionHandlers.ListSessions(store, new AccountStore(dir), queue, 300_000L);
         var ctx = new FakeCtx();

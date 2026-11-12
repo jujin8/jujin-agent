@@ -1,5 +1,8 @@
 package com.jujin.agent.effects;
 
+import com.jujin.agent.runtime.identity.RequestContext;
+import com.jujin.agent.runtime.session.SessionKey;
+
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -21,37 +24,60 @@ import java.util.concurrent.ConcurrentHashMap;
 public final class ApprovalGrants {
 
     /** sessionId → 已授权工具名。 */
-    private final Map<String, Set<String>> grants = new ConcurrentHashMap<>();
+    private final Map<SessionKey, Set<String>> grants = new ConcurrentHashMap<>();
 
     /** 授权（幂等）。 */
+    public void grant(SessionKey key, String toolName) {
+        if (key == null || toolName == null || toolName.isBlank()) return;
+        grants.computeIfAbsent(key, k -> ConcurrentHashMap.newKeySet()).add(toolName);
+    }
+
+    /** 兼容旧调用：账户从当前请求上下文取。 */
     public void grant(String sessionId, String toolName) {
-        if (sessionId == null || toolName == null || toolName.isBlank()) return;
-        grants.computeIfAbsent(sessionId, k -> ConcurrentHashMap.newKeySet()).add(toolName);
+        if (sessionId != null) grant(SessionKey.of(RequestContext.require().accountId(), sessionId), toolName);
     }
 
     /** 撤销。 */
-    public void revoke(String sessionId, String toolName) {
-        var set = grants.get(sessionId);
+    public void revoke(SessionKey key, String toolName) {
+        var set = grants.get(key);
         if (set == null || toolName == null) return;
         set.remove(toolName);
-        if (set.isEmpty()) grants.remove(sessionId);
+        if (set.isEmpty()) grants.remove(key);
+    }
+
+    public void revoke(String sessionId, String toolName) {
+        if (sessionId != null) revoke(SessionKey.of(RequestContext.require().accountId(), sessionId), toolName);
     }
 
     /** 是否已授权。 */
-    public boolean isGranted(String sessionId, String toolName) {
-        var set = grants.get(sessionId);
+    public boolean isGranted(SessionKey key, String toolName) {
+        var set = grants.get(key);
         return set != null && set.contains(toolName);
     }
 
+    public boolean isGranted(String sessionId, String toolName) {
+        return sessionId != null
+            && isGranted(SessionKey.of(RequestContext.require().accountId(), sessionId), toolName);
+    }
+
     /** 某会话已授权的工具（排序后返回，便于展示）。 */
-    public List<String> granted(String sessionId) {
-        var set = grants.get(sessionId);
+    public List<String> granted(SessionKey key) {
+        var set = grants.get(key);
         return set == null ? List.of() : set.stream().sorted().toList();
     }
 
+    public List<String> granted(String sessionId) {
+        return sessionId == null ? List.of()
+            : granted(SessionKey.of(RequestContext.require().accountId(), sessionId));
+    }
+
     /** 会话结束/清理时调用。 */
+    public void clear(SessionKey key) {
+        if (key != null) grants.remove(key);
+    }
+
     public void clear(String sessionId) {
-        if (sessionId != null) grants.remove(sessionId);
+        if (sessionId != null) clear(SessionKey.of(RequestContext.require().accountId(), sessionId));
     }
 
     /** 当前被授权过的会话数（观测）。 */

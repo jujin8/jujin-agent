@@ -32,7 +32,7 @@ class SessionProgressTest {
             "tool_started", "tool_finished", "message", "steer_applied", "finished"}) {
             var store = new SessionStore(dir.resolve(type));
             store.append(ACC, SID, env(1, type, Map.of()));
-            assertTrue(store.idleMs(SID, System.currentTimeMillis()) >= 0,
+            assertTrue(store.idleMs(ACC, SID, System.currentTimeMillis()) >= 0,
                 type + " 应该算进展");
         }
     }
@@ -42,10 +42,10 @@ class SessionProgressTest {
     void blankDeltasAreNotProgress(@TempDir Path dir) {
         var store = new SessionStore(dir);
         store.append(ACC, SID, env(1, "model_delta", Map.of("text", "   ")));
-        assertEquals(-1, store.idleMs(SID, System.currentTimeMillis()), "空白增量不算进展");
+        assertEquals(-1, store.idleMs(ACC, SID, System.currentTimeMillis()), "空白增量不算进展");
 
         store.append(ACC, SID, env(2, "model_delta", Map.of("text", "茅")));
-        assertTrue(store.idleMs(SID, System.currentTimeMillis()) >= 0, "有实质文字才算");
+        assertTrue(store.idleMs(ACC, SID, System.currentTimeMillis()) >= 0, "有实质文字才算");
     }
 
     /** 旁支事件（进度、未知类型）不算 —— 它们不能证明主流程在动。 */
@@ -54,7 +54,7 @@ class SessionProgressTest {
         var store = new SessionStore(dir);
         store.append(ACC, SID, env(1, "diagnosis_node", Map.of("progress", 30)));
         store.append(ACC, SID, env(2, "turn_stalled", Map.of("idleMs", 300000)));
-        assertEquals(-1, store.idleMs(SID, System.currentTimeMillis()));
+        assertEquals(-1, store.idleMs(ACC, SID, System.currentTimeMillis()));
     }
 
     /** 规则本身可单测（放协议层，写入方不各写一份）。 */
@@ -76,15 +76,15 @@ class SessionProgressTest {
         long now = System.currentTimeMillis();
 
         // 没有心跳：不算 stalled（那是"进程没了"，由 INTERRUPTED 负责）
-        assertTrue(store.idleMs(SID, now) < 0);
-        assertFalse(store.stalled(SID, 1_000, now));
+        assertTrue(store.idleMs(ACC, SID, now) < 0);
+        assertFalse(store.stalled(ACC, SID, 1_000, now));
 
         // 有心跳 + 刚有进展：不 stalled
-        store.heartbeat(SID);
+        store.heartbeat(ACC, SID);
         store.append(ACC, SID, env(1, "tool_started", Map.of()));
-        assertFalse(store.stalled(SID, 1_000, System.currentTimeMillis()));
+        assertFalse(store.stalled(ACC, SID, 1_000, System.currentTimeMillis()));
 
         // 有心跳 + 很久没进展：stalled
-        assertTrue(store.stalled(SID, 1_000, System.currentTimeMillis() + 5_000));
+        assertTrue(store.stalled(ACC, SID, 1_000, System.currentTimeMillis() + 5_000));
     }
 }

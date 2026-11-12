@@ -1,5 +1,6 @@
 package com.jujin.agent.harness.loop;
 
+import com.jujin.agent.runtime.session.SessionKey;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -16,6 +17,8 @@ import static org.junit.jupiter.api.Assertions.*;
  * 会再跑一遍 —— 而重跑意味着又一次模型调用、又一次可能的副作用。
  */
 class TurnQueuePersistenceTest {
+
+    private static SessionKey key(String sid) { return SessionKey.of("local", sid); }
 
     /** 记录每次落盘快照，同时可以模拟"重启后读回来"。 */
     private static final class Recorder implements TurnQueue.Sink {
@@ -60,7 +63,7 @@ class TurnQueuePersistenceTest {
         q.offer(item("s1", "A", false));
         q.offer(item("s1", "B", false));
 
-        q.poll("s1");
+        q.poll(key("s1"));
 
         assertEquals(List.of("B"), sink.last().messages(),
             "取走的那条必须从磁盘上消失，否则重启会重跑一遍");
@@ -71,7 +74,7 @@ class TurnQueuePersistenceTest {
         var sink = new Recorder();
         var q = TurnQueue.withSink(sink);
         q.offer(item("s1", "A", false));
-        q.poll("s1");
+        q.poll(key("s1"));
 
         assertTrue(sink.last().messages().isEmpty());
         assertFalse(sink.last().paused(), "没有待跑的就不该留暂停位");
@@ -84,10 +87,10 @@ class TurnQueuePersistenceTest {
         var q = TurnQueue.withSink(sink);
         q.offer(item("s1", "A", false));
 
-        q.pause("s1");
+        q.pause(key("s1"));
         assertTrue(sink.last().paused());
 
-        q.resume("s1");
+        q.resume(key("s1"));
         assertFalse(sink.last().paused());
     }
 
@@ -97,9 +100,9 @@ class TurnQueuePersistenceTest {
         var sink = new Recorder();
         var q = TurnQueue.withSink(sink);
         q.offer(item("s1", "A", false));
-        q.poll("s1");
+        q.poll(key("s1"));
 
-        q.pause("s1");
+        q.pause(key("s1"));
 
         assertTrue(sink.last().messages().isEmpty());
         assertFalse(sink.last().paused());
@@ -114,13 +117,13 @@ class TurnQueuePersistenceTest {
             new TurnQueue.Item("local", "s1", "旧的一", false),
             new TurnQueue.Item("local", "s1", "旧的二", false)), false);
 
-        assertTrue(q.isPaused("s1"), "恢复必须暂停：重启中间隔了多久没人知道，不能自动开跑");
-        assertEquals(2, q.size("s1"));
-        assertNull(q.poll("s1"), "暂停状态下取不到队头");
-        assertEquals(2, q.size("s1"), "取不到也不该把条目弄丢");
-        q.resume("s1");
-        assertEquals("旧的一", q.poll("s1").message());
-        assertEquals("旧的二", q.poll("s1").message());
+        assertTrue(q.isPaused(key("s1")), "恢复必须暂停：重启中间隔了多久没人知道，不能自动开跑");
+        assertEquals(2, q.size(key("s1")));
+        assertNull(q.poll(key("s1")), "暂停状态下取不到队头");
+        assertEquals(2, q.size(key("s1")), "取不到也不该把条目弄丢");
+        q.resume(key("s1"));
+        assertEquals("旧的一", q.poll(key("s1")).message());
+        assertEquals("旧的二", q.poll(key("s1")).message());
     }
 
     /** 恢复后落盘的内容应该是"已暂停"，否则下次启动又会读回未暂停的快照。 */
@@ -145,7 +148,7 @@ class TurnQueuePersistenceTest {
         }
 
         q.restore("local", "s1", many, true);
-        assertEquals(TurnQueue.MAX_PER_SESSION, q.size("s1"));
+        assertEquals(TurnQueue.MAX_PER_SESSION, q.size(key("s1")));
     }
 
     /** 落盘失败不能反过来把队列搞死（内存里那份还在）。 */
@@ -156,7 +159,7 @@ class TurnQueuePersistenceTest {
         });
 
         assertDoesNotThrow(() -> q.offer(item("s1", "A", false)));
-        assertEquals(1, q.size("s1"), "落盘失败只丢持久性，不能丢内存里的队列");
+        assertEquals(1, q.size(key("s1")), "落盘失败只丢持久性，不能丢内存里的队列");
     }
 
     /** 不装配 Sink 时行为与从前完全一致（纯内存）。 */
@@ -164,7 +167,7 @@ class TurnQueuePersistenceTest {
     void memoryOnlyQueueStillWorks() {
         var q = new TurnQueue();
         assertEquals(1, q.offer(item("s1", "A", false)));
-        assertEquals("A", q.poll("s1").message());
+        assertEquals("A", q.poll(key("s1")).message());
     }
 
     // ── 与真实存储串起来 ────────────────────────────────────
@@ -182,10 +185,10 @@ class TurnQueuePersistenceTest {
         var recovered = new QueueRecovery(store, second).recover();
 
         assertEquals(1, recovered, "应恢复 1 个会话");
-        assertTrue(second.isPaused("s1"), "恢复即暂停");
-        assertEquals(2, second.size("s1"));
-        second.resume("s1");
-        assertEquals("还没跑的一", second.poll("s1").message());
-        assertTrue(second.poll("s1").hitl(), "hitl 也要恢复");
+        assertTrue(second.isPaused(key("s1")), "恢复即暂停");
+        assertEquals(2, second.size(key("s1")));
+        second.resume(key("s1"));
+        assertEquals("还没跑的一", second.poll(key("s1")).message());
+        assertTrue(second.poll(key("s1")).hitl(), "hitl 也要恢复");
     }
 }

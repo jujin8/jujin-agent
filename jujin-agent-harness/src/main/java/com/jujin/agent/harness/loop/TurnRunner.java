@@ -1,6 +1,8 @@
 package com.jujin.agent.harness.loop;
 
 import com.jujin.agent.session.SessionRecorder;
+import com.jujin.agent.runtime.identity.RequestContext;
+import com.jujin.agent.runtime.session.SessionKey;
 import com.jujin.agent.session.SessionStore;
 import com.jujin.agent.harness.session.SessionHub;
 import org.slf4j.Logger;
@@ -129,8 +131,8 @@ public final class TurnRunner implements AutoCloseable {
 
     private final SessionStore store;
     private final SessionHub hub;
-    /** 取消标记：sessionId → 是否已请求取消。 */
-    private final Map<String, Boolean> cancelFlags = new ConcurrentHashMap<>();
+    /** 取消标记：SessionKey → 是否已请求取消。 */
+    private final Map<SessionKey, Boolean> cancelFlags = new ConcurrentHashMap<>();
 
     /**
      * **会话级并发闸**：sessionId → 本轮代数。
@@ -142,7 +144,7 @@ public final class TurnRunner implements AutoCloseable {
      *
      * <p>代数用于"只有本轮才能收尾"：收尾前比对代数，迟到的旧轮不会覆盖新轮。
      */
-    private final Map<String, Long> running = new ConcurrentHashMap<>();
+    private final Map<SessionKey, Long> running = new ConcurrentHashMap<>();
 
     /** 是否把历史对话喂给模型（默认开）。关掉 = 每轮都是全新对话（旧行为）。 */
     private final boolean historyEnabled;
@@ -155,7 +157,7 @@ public final class TurnRunner implements AutoCloseable {
     /** 多久没进展算卡住（≤0 = 关掉看门狗）。 */
     private final long stallMs;
     /** 已就"卡住"发过提示的会话（恢复进展后清掉，避免每 15 秒刷一条）。 */
-    private final java.util.Set<String> stallNotified = java.util.concurrent.ConcurrentHashMap.newKeySet();
+    private final java.util.Set<SessionKey> stallNotified = java.util.concurrent.ConcurrentHashMap.newKeySet();
     private final java.util.concurrent.atomic.AtomicLong runGeneration =
         new java.util.concurrent.atomic.AtomicLong();
     private final ScheduledExecutorService heartbeat =
@@ -237,9 +239,10 @@ public final class TurnRunner implements AutoCloseable {
     public <T> Result run(String accountId, String sessionId, Body<T> body,
                           java.util.function.Function<T, java.util.List<String>> awaitingTools,
                           java.util.function.Function<T, String> failureOf, Kind kind) {
+        var key = SessionKey.of(accountId, sessionId);
         // **抢会话闸**：抢不到就直接返回，绝不碰会话状态（beginTurn 都不能写）
         long generation = runGeneration.incrementAndGet();
-        if (running.putIfAbsent(sessionId, generation) != null) {
+        if (running.putIfAbsent(key, generation) != null) {
             var reason = kind == Kind.PROGRAM ? RejectReason.NOT_DEFERRABLE : RejectReason.BUSY;
             LOG.warn("turn 拒绝：会话 {} 已有一轮在跑（kind={}）", sessionId, kind);
             return new Result(null, false, 0, 0,
@@ -256,13 +259,13 @@ public final class TurnRunner implements AutoCloseable {
             ? conversationHistory(recorder, historyMaxChars, digests, digestMinNewChars)
             : java.util.List.<com.jujin.agent.runtime.core.AgentMessage>of();
 
-        cancelFlags.remove(sessionId);
+        cancelFlags.remove(key);
         recorder.beginTurn();
-        stallNotified.remove(sessionId);
+        stallNotified.remove(key);
         ScheduledFuture<?> beat = heartbeat.scheduleAtFixedRate(() -> {
             try {
                 recorder.heartbeat();
-                watchStall(recorder, sessionId);
+                watchStall(recorder, accountId, sessionId);
             } catch (RuntimeException ignored) {
                 // 心跳失败不影响执行
             }
@@ -295,7 +298,7 @@ public final class TurnRunner implements AutoCloseable {
         } finally {
             beat.cancel(false);
             // 停止标记要在这里读：下面会清掉它，而"这一轮是被停的"是结果的一部分
-            aborted = isCancelled(sessionId);
+            aborted = isCancelled(accountId, sessionId);
             // **收尾必须无条件执行** —— 停在 RUNNING 就是"前端永远转圈"
             try {
                 if (error != null) recorder.fail(error);
@@ -310,10 +313,10 @@ public final class TurnRunner implements AutoCloseable {
             } catch (RuntimeException e) {
                 LOG.debug("事件流压缩跳过 session={}: {}", sessionId, e.getMessage());
             }
-            cancelFlags.remove(sessionId);
+            cancelFlags.remove(key);
             // **闸必须最后放**：状态收尾写完才允许下一轮进来，
             // 否则下一轮的 beginTurn 可能被本轮的收尾覆盖。
-            running.remove(sessionId, generation);
+            running.remove(key, generation);
         }
 
         int eventsAfter = recorder.history().size();
@@ -329,15 +332,16 @@ public final class TurnRunner implements AutoCloseable {
      *
      * <p>每一段卡住只推一次（恢复进展后再卡才会再推），否则每 15 秒一条，比不提示更烦。
      */
-    void watchStall(SessionRecorder recorder, String sessionId) {
+    void watchStall(SessionRecorder recorder, String accountId, String sessionId) {
         if (stallMs <= 0) return;
-        long idle = store.idleMs(sessionId, System.currentTimeMillis());
+        long idle = store.idleMs(accountId, sessionId, System.currentTimeMillis());
+        var key = SessionKey.of(accountId, sessionId);
         if (idle < 0) return;
         if (idle < stallMs) {
-            stallNotified.remove(sessionId);
+            stallNotified.remove(key);
             return;
         }
-        if (!stallNotified.add(sessionId)) return;      // 这一段已经报过
+        if (!stallNotified.add(key)) return;      // 这一段已经报过
         LOG.warn("会话 {} 已有 {}s 没有任何进展（工具/模型可能卡住）", sessionId, idle / 1000);
         recorder.progress("turn_stalled", java.util.Map.of(
             "idleMs", idle,
@@ -346,12 +350,24 @@ public final class TurnRunner implements AutoCloseable {
     }
 
     /** 请求中止某会话当前这一轮（body 需轮询 {@link Context#cancelled()}）。 */
+    public void cancel(String accountId, String sessionId) {
+        if (accountId != null && sessionId != null) {
+            cancelFlags.put(SessionKey.of(accountId, sessionId), Boolean.TRUE);
+        }
+    }
+
+    /** 兼容旧调用：账号从当前请求上下文取；后台任务必须用显式重载。 */
     public void cancel(String sessionId) {
-        if (sessionId != null) cancelFlags.put(sessionId, Boolean.TRUE);
+        if (sessionId != null) cancel(RequestContext.require().accountId(), sessionId);
+    }
+
+    public boolean isCancelled(String accountId, String sessionId) {
+        return accountId != null && sessionId != null
+            && cancelFlags.getOrDefault(SessionKey.of(accountId, sessionId), Boolean.FALSE);
     }
 
     public boolean isCancelled(String sessionId) {
-        return sessionId != null && cancelFlags.getOrDefault(sessionId, Boolean.FALSE);
+        return sessionId != null && isCancelled(RequestContext.require().accountId(), sessionId);
     }
 
     /** 该会话当前是否有一轮在跑（插话时机判定用）。 */
@@ -367,8 +383,13 @@ public final class TurnRunner implements AutoCloseable {
             e -> hub.publish(accountId, sessionId, e));
     }
 
+    public boolean isRunning(String accountId, String sessionId) {
+        return accountId != null && sessionId != null
+            && running.containsKey(SessionKey.of(accountId, sessionId));
+    }
+
     public boolean isRunning(String sessionId) {
-        return sessionId != null && running.containsKey(sessionId);
+        return sessionId != null && isRunning(RequestContext.require().accountId(), sessionId);
     }
 
     /** 正在跑的会话数（观测用）。 */
@@ -542,7 +563,7 @@ public final class TurnRunner implements AutoCloseable {
 
         @Override public String sessionId() { return sessionId; }
 
-        @Override public boolean cancelled() { return isCancelled(sessionId); }
+        @Override public boolean cancelled() { return isCancelled(accountId, sessionId); }
 
         @Override public void log(String message) {
             // 只记 debug：会话事件流是给前端看的，不该被调试文本污染

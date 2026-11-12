@@ -100,7 +100,7 @@ class TurnRunnerLifecycleTest {
         var turns = new TurnRunner(store, new SessionHub(store));
 
         var r = turns.run(AccountContext.LOCAL_ID, SID, ctx -> {
-            turns.cancel(SID);          // 用户按停止
+            turns.cancel(AccountContext.LOCAL_ID, SID);          // 用户按停止
             return "半截回答";
         }, null);
 
@@ -129,10 +129,10 @@ class TurnRunnerLifecycleTest {
         var store = new SessionStore(dir);
         var turns = new TurnRunner(store, new SessionHub(store));
 
-        turns.run(AccountContext.LOCAL_ID, SID, ctx -> { turns.cancel(SID); return "x"; }, null);
+        turns.run(AccountContext.LOCAL_ID, SID, ctx -> { turns.cancel(AccountContext.LOCAL_ID, SID); return "x"; }, null);
         var second = turns.run(AccountContext.LOCAL_ID, SID, ctx -> "ok", null);
 
         assertFalse(second.stoppedByUser(), "新的一轮不该继承上一轮的停止");
-        assertFalse(turns.isCancelled(SID), "上一轮的停止标记应在新一轮开始时已清掉");
+        assertFalse(turns.isCancelled(AccountContext.LOCAL_ID, SID), "上一轮的停止标记应在新一轮开始时已清掉");
     }
 }

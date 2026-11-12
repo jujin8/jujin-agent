@@ -69,7 +69,7 @@ public final class SessionRecorder {
                     EventProtocol.VERSION, s, EventProtocol.typeOf(event),
                     System.currentTimeMillis(), EventProtocol.dataOf(event));
                 store.append(accountId, sessionId, envelope);
-                store.heartbeat(sessionId);
+                store.heartbeat(accountId, sessionId);
                 if (store.exists(accountId, sessionId)) onAppend.accept(envelope);
             } catch (RuntimeException e) {
                 LOG.debug("会话记录失败（不影响对话）: {}", e.getMessage());
@@ -136,7 +136,7 @@ public final class SessionRecorder {
      * 显示成"空闲"。心跳与事件是两件事。
      */
     public void heartbeat() {
-        store.heartbeat(sessionId);
+        store.heartbeat(accountId, sessionId);
     }
 
     /**
@@ -154,7 +154,7 @@ public final class SessionRecorder {
             var envelope = new EventProtocol.Envelope(EventProtocol.VERSION, s, type,
                 System.currentTimeMillis(), data == null ? java.util.Map.of() : data);
             store.append(accountId, sessionId, envelope);
-            store.heartbeat(sessionId);
+            store.heartbeat(accountId, sessionId);
             if (store.exists(accountId, sessionId)) onAppend.accept(envelope);
         } catch (RuntimeException e) {
             LOG.debug("进度事件写入失败（不影响任务）: {}", e.getMessage());
@@ -215,9 +215,9 @@ public final class SessionRecorder {
             store.append(accountId, sessionId, envelope);
             if (store.exists(accountId, sessionId)) onAppend.accept(envelope);
             if (state == SessionStore.TurnState.IDLE) {
-                store.markDead(sessionId);      // 收尾即不活跃
+                store.markDead(accountId, sessionId);      // 收尾即不活跃
             } else {
-                store.heartbeat(sessionId);
+                store.heartbeat(accountId, sessionId);
             }
         } catch (RuntimeException e) {
             LOG.debug("turn 状态写入失败: {}", e.getMessage());

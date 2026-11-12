@@ -48,11 +48,11 @@ class AsyncTurnsTest {
 
         assertTrue(accepted.accepted());
         assertTrue(elapsed < 500, "提交应立刻返回，实耗 " + elapsed + "ms");
-        assertTrue(async.isRunning(SID), "任务应已在跑");
+        assertTrue(async.isRunning(ACC, SID), "任务应已在跑");
 
         gate.countDown();
-        for (int i = 0; i < 100 && async.isRunning(SID); i++) Thread.sleep(20);
-        assertFalse(async.isRunning(SID), "跑完应释放");
+        for (int i = 0; i < 100 && async.isRunning(ACC, SID); i++) Thread.sleep(20);
+        assertFalse(async.isRunning(ACC, SID), "跑完应释放");
         async.shutdown();
     }
 
@@ -73,7 +73,7 @@ class AsyncTurnsTest {
         assertTrue(second.reason().contains("已有任务在跑"), second.reason());
 
         gate.countDown();
-        for (int i = 0; i < 100 && async.isRunning(SID); i++) Thread.sleep(20);
+        for (int i = 0; i < 100 && async.isRunning(ACC, SID); i++) Thread.sleep(20);
         async.shutdown();
     }
 
@@ -108,8 +108,8 @@ class AsyncTurnsTest {
     void interruptDelegatesToRunner(@TempDir Path dir) {
         var store = new SessionStore(dir);
         var async = async(dir, store);
-        assertTrue(async.interrupt(SID));
-        assertFalse(async.interrupt(null));
+        assertTrue(async.interrupt(ACC, SID));
+        assertFalse(async.interrupt(ACC, null));
         async.shutdown();
     }
 
@@ -123,7 +123,7 @@ class AsyncTurnsTest {
             throw new IllegalStateException("boom");
         }, null).accepted());
 
-        for (int i = 0; i < 100 && async.isRunning(SID); i++) Thread.sleep(20);
+        for (int i = 0; i < 100 && async.isRunning(ACC, SID); i++) Thread.sleep(20);
 
         assertTrue(async.submit(ACC, SID, ctx -> "ok", null).accepted(), "后续提交应仍可用");
         Thread.sleep(200);

@@ -2,6 +2,7 @@ package com.jujin.agent.session;
 
 import com.jujin.agent.storage.StoragePaths;
 import com.jujin.agent.runtime.event.EventProtocol;
+import com.jujin.agent.runtime.session.SessionKey;
 import com.jujin.freeway.commons.json.JsonUtils;
 import com.jujin.freeway.ioc.annotation.Inject;
 import org.slf4j.Logger;
@@ -99,7 +100,7 @@ public final class SessionStore {
     private final Map<String, java.util.concurrent.atomic.AtomicLong> seqCounters =
         new java.util.concurrent.ConcurrentHashMap<>();
     /** 内存中的活跃会话：sessionId → 最后心跳时刻(epoch ms)。 */
-    private final Map<String, Long> live = new java.util.concurrent.ConcurrentHashMap<>();
+    private final Map<SessionKey, Long> live = new java.util.concurrent.ConcurrentHashMap<>();
     /**
      * sessionId → 最后一次**实质进展**的时刻(epoch ms)。
      *
@@ -107,7 +108,7 @@ public final class SessionStore {
      * 而一个卡在工具里的轮次照样有心跳。这里只由实质事件刷新（规则见
      * {@code SessionEventType.isProgressSignal}），用来发现"还活着但没进展"。
      */
-    private final Map<String, Long> progress = new java.util.concurrent.ConcurrentHashMap<>();
+    private final Map<SessionKey, Long> progress = new java.util.concurrent.ConcurrentHashMap<>();
 
     @Inject
     public SessionStore(@Inject("homeDir") Path baseDir) {
@@ -134,11 +135,12 @@ public final class SessionStore {
      *
      * @param staleAfterMs 心跳超过这个时长即视为不活跃（进程崩溃后自动转 false）
      */
-    public boolean live(String sessionId, long staleAfterMs) {
-        Long beat = live.get(sessionId);
+    public boolean live(String accountId, String sessionId, long staleAfterMs) {
+        var key = SessionKey.of(accountId, sessionId);
+        Long beat = live.get(key);
         if (beat == null) return false;
         if (System.currentTimeMillis() - beat > staleAfterMs) {
-            live.remove(sessionId);   // 惰性清理：不靠后台任务
+            live.remove(key);   // 惰性清理：不靠后台任务
             return false;
         }
         return true;
@@ -148,8 +150,8 @@ public final class SessionStore {
     public static final long LIVE_STALE_MS = 45_000;
 
     /** 打一次心跳（循环在跑时周期性调用）。 */
-    public void heartbeat(String sessionId) {
-        live.put(sessionId, System.currentTimeMillis());
+    public void heartbeat(String accountId, String sessionId) {
+        live.put(SessionKey.of(accountId, sessionId), System.currentTimeMillis());
     }
 
     /** 主动结束活跃标记（正常收尾）。 */
@@ -172,29 +174,33 @@ public final class SessionStore {
     }
 
     /** 最后一次实质进展距今多少毫秒（从未有过进展返回 -1）。 */
-    public long idleMs(String sessionId, long now) {
-        Long at = sessionId == null ? null : progress.get(sessionId);
+    public long idleMs(String accountId, String sessionId, long now) {
+        var key = SessionKey.of(accountId, sessionId);
+        Long at = progress.get(key);
         return at == null ? -1 : Math.max(0, now - at);
     }
 
     /** 这一轮是否"还活着但长时间没有进展"（卡住的候选）。 */
-    public boolean stalled(String sessionId, long thresholdMs, long now) {
-        long idle = idleMs(sessionId, now);
-        return idle >= 0 && idle >= thresholdMs && live(sessionId, LIVE_STALE_MS);
+    public boolean stalled(String accountId, String sessionId, long thresholdMs, long now) {
+        long idle = idleMs(accountId, sessionId, now);
+        return idle >= 0 && idle >= thresholdMs && live(accountId, sessionId, LIVE_STALE_MS);
     }
 
     /** 记一次进展（事件写入路径统一调用）。 */
-    void touchProgress(String sessionId) {
-        if (sessionId != null) progress.put(sessionId, System.currentTimeMillis());
+    void touchProgress(String accountId, String sessionId) {
+        progress.put(SessionKey.of(accountId, sessionId), System.currentTimeMillis());
     }
 
-    public void markDead(String sessionId) {
-        live.remove(sessionId);
+    public void markDead(String accountId, String sessionId) {
+        live.remove(SessionKey.of(accountId, sessionId));
     }
 
-    /** 当前活跃会话 id（观测/测试用）。 */
-    public List<String> liveSessionIds() {
-        return List.copyOf(live.keySet());
+    /** 当前活跃会话 id（观测/测试用）；只返回该账户的会话。 */
+    public List<String> liveSessionIds(String accountId) {
+        return live.keySet().stream()
+            .filter(k -> k.accountId().equals(accountId))
+            .map(SessionKey::sessionId)
+            .toList();
     }
 
     /**
@@ -213,7 +219,7 @@ public final class SessionStore {
 
     public State state(String accountId, String sessionId, long staleAfterMs) {
         return new State(exists(accountId, sessionId), visible(accountId, sessionId),
-            live(sessionId, staleAfterMs));
+            live(accountId, sessionId, staleAfterMs));
     }
 
     // ═══════════════════════════════════════════════════════
@@ -251,7 +257,7 @@ public final class SessionStore {
             // 不散落在各个写入方 —— 散落就一定会漏，漏了就会误报"卡住"
             if (com.jujin.agent.runtime.event.SessionEventType
                     .isProgressSignal(envelope.type(), envelope.data())) {
-                touchProgress(sessionId);
+                touchProgress(accountId, sessionId);
             }
             touchMeta(accountId, sessionId, envelope);
         } catch (IOException e) {
@@ -360,7 +366,7 @@ public final class SessionStore {
     public TurnState turnState(String accountId, String sessionId, long staleAfterMs) {
         TurnState stored = storedTurnState(accountId, sessionId);
         // RUNNING 是唯一需要校正的状态：IDLE/AWAITING_USER 本来就没有活动实体占着。
-        if (stored == TurnState.RUNNING && !live(sessionId, staleAfterMs)) {
+        if (stored == TurnState.RUNNING && !live(accountId, sessionId, staleAfterMs)) {
             return TurnState.INTERRUPTED;
         }
         return stored;

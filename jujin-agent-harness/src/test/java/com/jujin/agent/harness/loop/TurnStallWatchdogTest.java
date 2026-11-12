@@ -39,12 +39,12 @@ class TurnStallWatchdogTest {
     void emitsOnceWhenStalled(@TempDir Path dir) throws Exception {
         var store = new SessionStore(dir);
         var turns = runner(store, 30);           // 30ms 没进展就算卡住
-        store.heartbeat(SID);
+        store.heartbeat(ACC, SID);
         progress(store, 1);
         Thread.sleep(60);
 
         var recorder = new SessionRecorder(store, ACC, SID, e -> { });
-        turns.watchStall(recorder, SID);
+        turns.watchStall(recorder, ACC, SID);
 
         var stalled = store.events(ACC, SID).stream()
             .filter(e -> "turn_stalled".equals(e.type())).toList();
@@ -58,14 +58,14 @@ class TurnStallWatchdogTest {
     void doesNotSpamWithinTheSameStall(@TempDir Path dir) throws Exception {
         var store = new SessionStore(dir);
         var turns = runner(store, 30);
-        store.heartbeat(SID);
+        store.heartbeat(ACC, SID);
         progress(store, 1);
         Thread.sleep(60);
         var recorder = new SessionRecorder(store, ACC, SID, e -> { });
 
-        turns.watchStall(recorder, SID);
-        turns.watchStall(recorder, SID);
-        turns.watchStall(recorder, SID);
+        turns.watchStall(recorder, ACC, SID);
+        turns.watchStall(recorder, ACC, SID);
+        turns.watchStall(recorder, ACC, SID);
 
         assertEquals(1, store.events(ACC, SID).stream()
             .filter(e -> "turn_stalled".equals(e.type())).count());
@@ -76,16 +76,16 @@ class TurnStallWatchdogTest {
     void newProgressRearmsTheWatchdog(@TempDir Path dir) throws Exception {
         var store = new SessionStore(dir);
         var turns = runner(store, 30);
-        store.heartbeat(SID);
+        store.heartbeat(ACC, SID);
         progress(store, 1);
         Thread.sleep(60);
         var recorder = new SessionRecorder(store, ACC, SID, e -> { });
-        turns.watchStall(recorder, SID);
+        turns.watchStall(recorder, ACC, SID);
 
         progress(store, 100);                     // 有新进展 → 重新武装（seq 要避开 recorder 分配的）
-        turns.watchStall(recorder, SID);          // 刚有进展，不该报
+        turns.watchStall(recorder, ACC, SID);          // 刚有进展，不该报
         Thread.sleep(60);
-        turns.watchStall(recorder, SID);          // 又静默了 → 再报
+        turns.watchStall(recorder, ACC, SID);          // 又静默了 → 再报
 
         assertEquals(2, store.events(ACC, SID).stream()
             .filter(e -> "turn_stalled".equals(e.type())).count());
@@ -96,11 +96,11 @@ class TurnStallWatchdogTest {
     void disabledWatchdogStaysSilent(@TempDir Path dir) throws Exception {
         var store = new SessionStore(dir);
         var turns = runner(store, 0);
-        store.heartbeat(SID);
+        store.heartbeat(ACC, SID);
         progress(store, 1);
         Thread.sleep(60);
 
-        turns.watchStall(new SessionRecorder(store, ACC, SID, e -> { }), SID);
+        turns.watchStall(new SessionRecorder(store, ACC, SID, e -> { }), ACC, SID);
 
         assertTrue(store.events(ACC, SID).stream()
             .noneMatch(e -> "turn_stalled".equals(e.type())));

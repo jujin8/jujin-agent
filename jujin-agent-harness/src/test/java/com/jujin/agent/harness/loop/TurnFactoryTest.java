@@ -1,6 +1,7 @@
 package com.jujin.agent.harness.loop;
 
 import com.jujin.agent.storage.AccountContext;
+import com.jujin.agent.runtime.session.SessionKey;
 import com.jujin.agent.session.SessionStore;
 import com.jujin.agent.harness.ability.AbilityCatalog;
 import com.jujin.agent.harness.loop.TurnExecution;
@@ -46,7 +47,7 @@ class TurnFactoryTest {
         var store = new SessionStore(dir);
         var factory = factory(store, new ApprovalGrants());
         assertEquals(com.jujin.agent.runtime.tool.ToolGate.Decision.ALLOW,
-            factory.policyFor(SID, false).decide(writeTool("save_report")));
+            factory.policyFor(ACC, SID, false).decide(writeTool("save_report")));
     }
 
     /** 客户端声明能处理审批（hitl=true）→ 写操作必须问；已授权的会话直接放行。 */
@@ -57,14 +58,14 @@ class TurnFactoryTest {
         var factory = factory(store, grants);
 
         assertEquals(com.jujin.agent.runtime.tool.ToolGate.Decision.ASK,
-            factory.policyFor(SID, true).decide(writeTool("save_report")));
+            factory.policyFor(ACC, SID, true).decide(writeTool("save_report")));
 
-        grants.grant(SID, "save_report");
+        grants.grant(SessionKey.of(ACC, SID), "save_report");
         assertEquals(com.jujin.agent.runtime.tool.ToolGate.Decision.ALLOW,
-            factory.policyFor(SID, true).decide(writeTool("save_report")),
+            factory.policyFor(ACC, SID, true).decide(writeTool("save_report")),
             "会话内已授权的工具不该再问");
         assertEquals(com.jujin.agent.runtime.tool.ToolGate.Decision.ASK,
-            factory.policyFor(SID, true).decide(writeTool("add_to_watchlist")),
+            factory.policyFor(ACC, SID, true).decide(writeTool("add_to_watchlist")),
             "授权是按工具粒度的，不影响其它写工具");
     }
 

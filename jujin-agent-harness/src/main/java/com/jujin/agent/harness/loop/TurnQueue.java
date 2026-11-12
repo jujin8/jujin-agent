@@ -1,5 +1,7 @@
 package com.jujin.agent.harness.loop;
 
+import com.jujin.agent.runtime.session.SessionKey;
+
 import java.util.ArrayDeque;
 import java.util.Deque;
 import java.util.Map;
@@ -98,9 +100,7 @@ public final class TurnQueue {
         void save(String accountId, String sessionId, java.util.List<Item> items, boolean paused);
     }
 
-    private final Map<String, Deque<Item>> queues = new ConcurrentHashMap<>();
-    /** sessionId → accountId（落盘要按账户分区，而队列接口只带 sessionId）。 */
-    private final Map<String, String> accountOf = new ConcurrentHashMap<>();
+    private final Map<SessionKey, Deque<Item>> queues = new ConcurrentHashMap<>();
     private final Sink sink;
 
     /**
@@ -111,7 +111,7 @@ public final class TurnQueue {
      * 悄悄撤销掉（cindy 的注释写得很直白：不许新输入静默释放旧队列）。
      * 所以暂停只能由**显式的继续动作**解除。
      */
-    private final java.util.Set<String> paused = ConcurrentHashMap.newKeySet();
+    private final java.util.Set<SessionKey> paused = ConcurrentHashMap.newKeySet();
 
     /**
      * 入队。
@@ -119,66 +119,72 @@ public final class TurnQueue {
      * @return 队列位置（1 = 下一个就跑）；{@code -1} 表示队列已满
      */
     public int offer(Item item) {
-        accountOf.put(item.sessionId(), item.accountId());
-        var q = queues.computeIfAbsent(item.sessionId(), k -> new ArrayDeque<>());
+        var key = keyOf(item);
+        var q = queues.computeIfAbsent(key, k -> new ArrayDeque<>());
         int pos;
         synchronized (q) {
             if (q.size() >= MAX_PER_SESSION) return -1;
             q.addLast(item);
             pos = q.size();
         }
-        persist(item.sessionId());
+        persist(key);
         return pos;
     }
 
     /** 放回队首（抢闸失败时用，保持先进先出）。 */
     public void offerFront(Item item) {
-        accountOf.put(item.sessionId(), item.accountId());
-        var q = queues.computeIfAbsent(item.sessionId(), k -> new ArrayDeque<>());
+        var key = keyOf(item);
+        var q = queues.computeIfAbsent(key, k -> new ArrayDeque<>());
         synchronized (q) {
             q.addFirst(item);
         }
-        persist(item.sessionId());
+        persist(key);
     }
 
     /** 暂停该会话的队列（Stop 时调用）。幂等。 */
-    public void pause(String sessionId) {
-        if (sessionId == null) return;
-        paused.add(sessionId);
-        persist(sessionId);
+    public void pause(SessionKey key) {
+        if (key == null) return;
+        paused.add(key);
+        persist(key);
     }
 
     /** 恢复（用户显式"继续发送"时调用）。幂等。 */
-    public void resume(String sessionId) {
-        if (sessionId == null) return;
-        paused.remove(sessionId);
-        persist(sessionId);
+    public void resume(SessionKey key) {
+        if (key == null) return;
+        paused.remove(key);
+        persist(key);
     }
 
-    public boolean isPaused(String sessionId) {
-        return sessionId != null && paused.contains(sessionId);
+    public boolean isPaused(SessionKey key) {
+        return key != null && paused.contains(key);
     }
 
     /** 取队头；空队列或**已暂停**时返回 null（暂停期间队列不动）。 */
-    public Item poll(String sessionId) {
-        if (isPaused(sessionId)) return null;
-        var q = queues.get(sessionId);
+    public Item poll(SessionKey key) {
+        if (key == null || isPaused(key)) return null;
+        var q = queues.get(key);
         if (q == null) return null;
         Item head;
         synchronized (q) {
             head = q.pollFirst();
         }
-        if (head != null) persist(sessionId);   // 取走也要落盘，否则重启会重跑一遍
+        if (head != null) persist(key);   // 取走也要落盘，否则重启会重跑一遍
         return head;
     }
 
     /** 当前排队条数（观测/测试用）。 */
-    public int size(String sessionId) {
-        var q = queues.get(sessionId);
+    public int size(SessionKey key) {
+        if (key == null) return 0;
+        var q = queues.get(key);
         if (q == null) return 0;
         synchronized (q) {
             return q.size();
         }
+    }
+
+    /** Item → 运行态 key。 */
+    private static SessionKey keyOf(Item item) {
+        return SessionKey.of(item.accountId(), item.sessionId());
     }
 
     /**
@@ -194,8 +200,8 @@ public final class TurnQueue {
      */
     public void restore(String accountId, String sessionId, java.util.List<Item> items, boolean wasPaused) {
         if (accountId == null || sessionId == null) return;
-        accountOf.put(sessionId, accountId);
-        var q = queues.computeIfAbsent(sessionId, k -> new ArrayDeque<>());
+        var key = SessionKey.of(accountId, sessionId);
+        var q = queues.computeIfAbsent(key, k -> new ArrayDeque<>());
         synchronized (q) {
             q.clear();
             for (var it : items) {
@@ -203,18 +209,16 @@ public final class TurnQueue {
                 q.addLast(it);
             }
         }
-        paused.add(sessionId);   // 恢复即暂停：见方法说明
+        paused.add(key);   // 恢复即暂停：见方法说明
         // 把"已恢复且暂停"写回去：否则下次启动读到的是旧的 paused=false，
         // 会以为是从没停过的队列（实际差别在人的预期上，不在代码里 —— 恢复永远暂停）
-        persist(sessionId);
+        persist(key);
     }
 
     /** 把该会话的当前快照交给 {@link Sink}（没装配 Sink 就什么都不做）。 */
-    private void persist(String sessionId) {
-        if (sink == null || sessionId == null) return;
-        String accountId = accountOf.get(sessionId);
-        if (accountId == null) return;   // 不知道属于谁就没法定位账户分区
-        var q = queues.get(sessionId);
+    private void persist(SessionKey key) {
+        if (sink == null || key == null) return;
+        var q = queues.get(key);
         java.util.List<Item> items;
         if (q == null) {
             items = java.util.List.of();
@@ -226,17 +230,17 @@ public final class TurnQueue {
         try {
             // 没有待跑的就不留文件：只剩一个暂停位会让会话列表永远显示"队列暂停"，
             // 而它对应的是"当时按过停止"，重启后没有意义
-            sink.save(accountId, sessionId, items, !items.isEmpty() && isPaused(sessionId));
+            sink.save(key.accountId(), key.sessionId(), items, !items.isEmpty() && isPaused(key));
         } catch (RuntimeException e) {
             // 落盘失败不能反过来把一轮对话搞死：内存里的队列还在，只是重启后会丢
             org.slf4j.LoggerFactory.getLogger(TurnQueue.class)
-                .warn("队列落盘失败 session={}: {}", sessionId, e.getMessage());
+                .warn("队列落盘失败 session={}: {}", key.storageKey(), e.getMessage());
         }
     }
 
     /** 队列里还有谁（观测用，按顺序）。 */
-    public java.util.List<Item> peekAll(String sessionId) {
-        var q = queues.get(sessionId);
+    public java.util.List<Item> peekAll(SessionKey key) {
+        var q = queues.get(key);
         if (q == null) return java.util.List.of();
         synchronized (q) {
             return java.util.List.copyOf(q);

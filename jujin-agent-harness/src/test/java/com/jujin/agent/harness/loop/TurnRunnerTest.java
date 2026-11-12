@@ -6,6 +6,9 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 import java.nio.file.Path;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -41,7 +44,7 @@ class TurnRunnerTest {
         assertTrue(result.ok(), result.error());
         assertEquals(0, result.elapsedMs() >= 0 ? 0 : 1);
         assertEquals(SessionStore.TurnState.IDLE, store.turnState(ACC, SID), "正常结束回到 IDLE");
-        assertFalse(store.live(SID, 60_000), "收尾后不活跃");
+        assertFalse(store.live(ACC, SID, 60_000), "收尾后不活跃");
     }
 
     /**
@@ -144,6 +147,36 @@ class TurnRunnerTest {
 
     // ── 取消 ────────────────────────────────────────────────
 
+    /**
+     * 不同账户的同一个 sessionId 是两把不同的会话锁。
+     *
+     * <p>旧实现只按 sessionId 做 key，B 账户会在 A 账户跑着时被误判为 BUSY；
+     * 这里让 A 卡住，B 必须能正常跑完，然后 A 再收尾。
+     */
+    @Test
+    void differentAccountsSameSessionDoNotShareTurnGate(@TempDir Path dir) throws Exception {
+        var runner = runner(dir);
+        var aStarted = new CountDownLatch(1);
+        var releaseA = new CountDownLatch(1);
+
+        var a = CompletableFuture.supplyAsync(() -> runner.run("acc-a", SID, ctx -> {
+            aStarted.countDown();
+            try {
+                releaseA.await(2, TimeUnit.SECONDS);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+            return "A";
+        }, null));
+
+        assertTrue(aStarted.await(2, TimeUnit.SECONDS), "A 账户应先进入 body");
+        var b = runner.run("acc-b", SID, ctx -> "B", null);
+        assertTrue(b.ok(), "B 账户不能因为 A 同 sessionId 就被判忙：" + b.error());
+
+        releaseA.countDown();
+        assertTrue(a.get(3, TimeUnit.SECONDS).ok(), "A 账户也应正常结束");
+    }
+
     @Test
     void cancelIsVisibleToBody(@TempDir Path dir) {
         var runner = runner(dir);
@@ -151,7 +184,7 @@ class TurnRunnerTest {
 
         runner.run(ACC, SID, ctx -> {
             // 模拟：另一线程请求取消
-            runner.cancel(SID);
+            runner.cancel(ACC, SID);
             seen.set(ctx.cancelled());
             return "done";
         }, null);
@@ -162,12 +195,12 @@ class TurnRunnerTest {
     @Test
     void cancelFlagIsClearedAfterTurn(@TempDir Path dir) {
         var runner = runner(dir);
-        runner.cancel(SID);
-        assertTrue(runner.isCancelled(SID));
+        runner.cancel(ACC, SID);
+        assertTrue(runner.isCancelled(ACC, SID));
 
         runner.run(ACC, SID, ctx -> "x", null);
 
-        assertFalse(runner.isCancelled(SID), "上一轮的取消不该影响下一轮");
+        assertFalse(runner.isCancelled(ACC, SID), "上一轮的取消不该影响下一轮");
         assertEquals(0, runner.cancellingCount());
     }
 
@@ -175,8 +208,8 @@ class TurnRunnerTest {
     void cancelOfUnknownSessionIsNoOp() {
         var runner = new TurnRunner(store(java.nio.file.Paths.get(
             System.getProperty("java.io.tmpdir"))), null);
-        assertDoesNotThrow(() -> runner.cancel(null));
-        assertFalse(runner.isCancelled(null));
+        assertDoesNotThrow(() -> runner.cancel(ACC, null));
+        assertFalse(runner.isCancelled(ACC, null));
     }
 
     // ── 事件与心跳 ──────────────────────────────────────────
@@ -204,7 +237,7 @@ class TurnRunnerTest {
 
         var during = new AtomicReference<Boolean>();
         runner.run(ACC, SID, ctx -> {
-            during.set(store.live(SID, 60_000));
+            during.set(store.live(ACC, SID, 60_000));
             return "x";
         }, null);
 

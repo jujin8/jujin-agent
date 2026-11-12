@@ -66,30 +66,30 @@ class SessionStoreTest {
     void liveIsMemoryOnly(@TempDir Path dir) {
         var store = new SessionStore(dir);
         store.append(ACC, "s1", env(1, "turn_started", Map.of()));
-        store.heartbeat("s1");
-        assertTrue(store.live("s1", STALE));
+        store.heartbeat(ACC, "s1");
+        assertTrue(store.live(ACC, "s1", STALE));
 
         var reopened = new SessionStore(dir);
         assertTrue(reopened.exists(ACC, "s1"));
-        assertFalse(reopened.live("s1", STALE), "进程重启后 live 必须归 false");
+        assertFalse(reopened.live(ACC, "s1", STALE), "进程重启后 live 必须归 false");
     }
 
     @Test
     void staleHeartbeatTurnsLiveOff() throws Exception {
         var store = new SessionStore(dir());
-        store.heartbeat("s1");
-        assertTrue(store.live("s1", 50));
+        store.heartbeat(ACC, "s1");
+        assertTrue(store.live(ACC, "s1", 50));
         Thread.sleep(80);
-        assertFalse(store.live("s1", 50), "心跳过期即不活跃");
-        assertTrue(store.liveSessionIds().isEmpty(), "惰性清理生效");
+        assertFalse(store.live(ACC, "s1", 50), "心跳过期即不活跃");
+        assertTrue(store.liveSessionIds(ACC).isEmpty(), "惰性清理生效");
     }
 
     @Test
     void markDeadClearsLive() {
         var store = new SessionStore(dir());
-        store.heartbeat("s1");
-        store.markDead("s1");
-        assertFalse(store.live("s1", STALE));
+        store.heartbeat(ACC, "s1");
+        store.markDead(ACC, "s1");
+        assertFalse(store.live(ACC, "s1", STALE));
     }
 
     // ── 三态正交（8 种组合里挑真实存在的）──────────────────────
@@ -100,7 +100,7 @@ class SessionStoreTest {
         var store = new SessionStore(dir);
         store.append(ACC, "bg", env(1, "turn_started", Map.of()));
         store.setVisible(ACC, "bg", false);
-        store.heartbeat("bg");
+        store.heartbeat(ACC, "bg");
 
         var s = store.state(ACC, "bg", STALE);
         assertTrue(s.exists());
@@ -196,9 +196,9 @@ class SessionStoreTest {
         var store = new SessionStore(dir);
         store.append(ACC, "s1", env(1, "turn_started", Map.of()));
         store.setTurnState(ACC, "s1", SessionStore.TurnState.AWAITING_USER, 2, 1L);
-        store.heartbeat("s1");
+        store.heartbeat(ACC, "s1");
 
-        assertTrue(store.live("s1", STALE), "会话是活的");
+        assertTrue(store.live(ACC, "s1", STALE), "会话是活的");
         assertEquals(SessionStore.TurnState.AWAITING_USER, store.turnState(ACC, "s1"), "turn 在等用户");
     }
 
@@ -222,7 +222,7 @@ class SessionStoreTest {
         store.append(ACC, "s1", env(1, "turn_started", Map.of()));
         store.setTurnState(ACC, "s1", SessionStore.TurnState.RUNNING, 2, 1_700_000_000_200L);
         // RUNNING 现在要**有存活租约**才算数（否则读成 INTERRUPTED，见下面那条崩溃用例）
-        store.heartbeat("s1");
+        store.heartbeat(ACC, "s1");
 
         var meta = store.readMeta(ACC, "s1");
         assertNotNull(meta);
@@ -257,7 +257,7 @@ class SessionStoreTest {
         var store = new SessionStore(dir);
         store.append(ACC, "s1", env(1, "message", Map.of("role", "user")));
         store.setTurnState(ACC, "s1", SessionStore.TurnState.RUNNING, 2, 1L);
-        store.heartbeat("s1");
+        store.heartbeat(ACC, "s1");
 
         assertEquals(SessionStore.TurnState.RUNNING, store.turnState(ACC, "s1"));
     }
@@ -268,7 +268,7 @@ class SessionStoreTest {
         var store = new SessionStore(dir);
         store.append(ACC, "s1", env(1, "message", Map.of("role", "user")));
         store.setTurnState(ACC, "s1", SessionStore.TurnState.RUNNING, 2, 1L);
-        store.heartbeat("s1");
+        store.heartbeat(ACC, "s1");
 
         Thread.sleep(5);
         assertEquals(SessionStore.TurnState.INTERRUPTED, store.turnState(ACC, "s1", 0));

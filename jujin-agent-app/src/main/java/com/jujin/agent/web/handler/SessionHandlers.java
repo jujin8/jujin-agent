@@ -233,15 +233,17 @@ public final class SessionHandlers {
             String tool = com.jujin.agent.web.support.ApiSupport.strField(body.get("tool"), "tool");
             if (tool == null || tool.isBlank()) throw badRequest("缺少 tool");
 
+            var key = com.jujin.agent.runtime.session.SessionKey.of(
+                com.jujin.agent.runtime.identity.RequestContext.require().accountId(), sessionId);
             boolean granted = Boolean.TRUE.equals(body.get("granted"));
-            if (granted) grants.grant(sessionId, tool);
-            else grants.revoke(sessionId, tool);
+            if (granted) grants.grant(key, tool);
+            else grants.revoke(key, tool);
 
             ctx.sendJson(200, Map.of(
                 "sessionId", sessionId,
                 "tool", tool,
                 "granted", granted,
-                "grantedTools", grants.granted(sessionId)));
+                "grantedTools", grants.granted(key)));
         }
     }
 
@@ -293,17 +295,17 @@ public final class SessionHandlers {
                 // 重启恢复后队列一律是暂停态，这两个字段正是让用户知道"还有 3 条等着续跑"
                 // 并找到 /continue 的唯一依据。
                 // 还活着但长时间没进展 —— 与 live 分开给：live 只说明进程在，不说明它在动
-                long idleMs = store.idleMs(meta.sessionId(), System.currentTimeMillis());
+                long idleMs = store.idleMs(accountId, meta.sessionId(), System.currentTimeMillis());
                 m.put("idleMs", idleMs);
                 // 在等用户确认的会话：告诉界面"等了多久"，别让一张十分钟前的卡片看起来还新鲜
                 long awaitingSince = store.awaitingSinceMs(accountId, meta.sessionId());
                 m.put("awaitingMs", awaitingSince < 0 ? -1
                     : Math.max(0, System.currentTimeMillis() - awaitingSince));
                 m.put("stalled", stallHintMs > 0 && idleMs >= stallHintMs && state.live());
-                int queued = queue.size(meta.sessionId());
+                int queued = queue.size(com.jujin.agent.runtime.session.SessionKey.of(accountId, meta.sessionId()));
                 m.put("queued", queued);
                 // 没有待跑的就别报"暂停"：那只是用户上次按过停止留下的位，对界面没有意义
-                m.put("queuePaused", queued > 0 && queue.isPaused(meta.sessionId()));
+                m.put("queuePaused", queued > 0 && queue.isPaused(com.jujin.agent.runtime.session.SessionKey.of(accountId, meta.sessionId())));
                 out.add(m);
             }
             ctx.sendJson(200, Map.of("sessions", out));

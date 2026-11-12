@@ -1,6 +1,8 @@
 package com.jujin.agent.harness.loop;
 
 import com.jujin.agent.storage.AccountContext;
+import com.jujin.agent.runtime.identity.RequestContext;
+import com.jujin.agent.runtime.session.SessionKey;
 import com.jujin.agent.session.SessionRecorder;
 import com.jujin.agent.session.SessionStore;
 import com.jujin.agent.harness.loop.TurnExecution;
@@ -167,14 +169,15 @@ public final class TurnFactory {
         }
         String accountId = account == null ? AccountContext.LOCAL_ID : account.accountId();
 
-        if (!turns.isRunning(sessionId)) {
+        if (!turns.isRunning(accountId, sessionId)) {
             // 空闲：这句就是新的一轮，走普通提交（忙则入队），客户端无需关心区别
             var accepted = submitInteractive(account, sessionId, text, hitl);
             return new SteerReceipt(Mode.TURN, null, 0,
                 accepted.accepted() ? null : accepted.reason());
         }
 
-        var note = mailbox.offer(sessionId, text);
+        var key = SessionKey.of(accountId, sessionId);
+        var note = mailbox.offer(key, text);
         if (note == null) {
             // 邮箱满：转排队，并且**在这里就写消息**（否则排到队里的那句永远没有记录）
             int pos = queue.offer(new TurnQueue.Item(accountId, sessionId, text, hitl,
@@ -238,8 +241,12 @@ public final class TurnFactory {
     }
 
     /** 待生效的补充条数（状态栏/观测用）。 */
+    public int steeringCount(String accountId, String sessionId) {
+        return mailbox.size(SessionKey.of(accountId, sessionId));
+    }
+
     public int steeringCount(String sessionId) {
-        return mailbox.size(sessionId);
+        return steeringCount(RequestContext.require().accountId(), sessionId);
     }
 
     /**
@@ -250,7 +257,7 @@ public final class TurnFactory {
      * （solon-ai 的注释里直接写的是 Codex issue #15842 的教训）。
      */
     private void settleSteers(AccountContext account, String sessionId, boolean interrupted) {
-        var leftovers = mailbox.drain(sessionId);
+        var leftovers = mailbox.drain(SessionKey.of(account.accountId(), sessionId));
         if (leftovers.isEmpty()) return;
         var recorder = recorder(account.accountId(), sessionId);
         for (var note : leftovers) {
@@ -289,12 +296,18 @@ public final class TurnFactory {
      *
      * @return 停止前是否有任务在跑
      */
-    public boolean interrupt(String sessionId) {
-        if (sessionId == null || sessionId.isBlank()) return false;
-        boolean wasRunning = asyncTurns.isRunning(sessionId);
-        asyncTurns.interrupt(sessionId);
-        queue.pause(sessionId);
+    public boolean interrupt(String accountId, String sessionId) {
+        if (accountId == null || sessionId == null || sessionId.isBlank()) return false;
+        var key = SessionKey.of(accountId, sessionId);
+        boolean wasRunning = asyncTurns.isRunning(accountId, sessionId);
+        asyncTurns.interrupt(accountId, sessionId);
+        queue.pause(key);
         return wasRunning;
+    }
+
+    /** 兼容旧调用：账户从当前请求上下文取；后台任务必须用显式重载。 */
+    public boolean interrupt(String sessionId) {
+        return sessionId != null && interrupt(RequestContext.require().accountId(), sessionId);
     }
 
     /**
@@ -307,8 +320,9 @@ public final class TurnFactory {
      */
     public int resumeQueue(AccountContext account, String sessionId, boolean hitl) {
         if (sessionId == null || sessionId.isBlank()) return 0;
-        queue.resume(sessionId);
-        int n = queue.size(sessionId);
+        var key = SessionKey.of(account.accountId(), sessionId);
+        queue.resume(key);
+        int n = queue.size(key);
         if (n == 0) return 0;
         // 借一次异步提交把 drain 跑起来：body 什么都不做，真正的活在 afterTurn 里。
         // 这样它仍然走同一把会话闸，和其它轮次互斥。
@@ -318,13 +332,21 @@ public final class TurnFactory {
     }
 
     /** 队列是不是被暂停了（观测/测试用）。 */
+    public boolean isQueuePaused(String accountId, String sessionId) {
+        return queue.isPaused(SessionKey.of(accountId, sessionId));
+    }
+
     public boolean isQueuePaused(String sessionId) {
-        return queue.isPaused(sessionId);
+        return sessionId != null && isQueuePaused(RequestContext.require().accountId(), sessionId);
     }
 
     /** 排队条数（观测/测试用）。 */
+    public int queuedCount(String accountId, String sessionId) {
+        return queue.size(SessionKey.of(accountId, sessionId));
+    }
+
     public int queuedCount(String sessionId) {
-        return queue.size(sessionId);
+        return sessionId != null ? queuedCount(RequestContext.require().accountId(), sessionId) : 0;
     }
 
     private void writeAssistant(SessionRecorder recorder, TurnExecution.Result r) {
@@ -344,8 +366,9 @@ public final class TurnFactory {
      * 由它继续，顺序不会乱。
      */
     private void drainSameThread(AccountContext account, String sessionId, boolean baselineHitl) {
+        var key = SessionKey.of(account.accountId(), sessionId);
         while (true) {
-            var next = queue.poll(sessionId);
+            var next = queue.poll(key);
             if (next == null) return;
             var recorder = recorder(account.accountId(), sessionId);
             // 插话转来的条目在投递当时就写过 user 事件了 —— 再写一次，
@@ -365,20 +388,21 @@ public final class TurnFactory {
     }
 
     /** 交互式审批策略：客户端声明能处理审批（hitl）才收紧为"写操作要问"。 */
-    ApprovalPolicy policyFor(String sessionId, boolean hitl) {
+    ApprovalPolicy policyFor(String accountId, String sessionId, boolean hitl) {
         if (!hitl) return baseTurn.approvals();
+        var key = SessionKey.of(accountId, sessionId);
         return ApprovalPolicy.withGrants(ApprovalPolicy.confirmWrites(),
-            tool -> grants.isGranted(sessionId, tool));
+            tool -> grants.isGranted(key, tool));
     }
 
     private TurnExecution.Result runBody(AccountContext account, String message, boolean hitl,
                                      TurnRunner.Context ctx) throws Exception {
         var turner = hitl
-            ? baseTurn.withApprovals(policyFor(ctx.sessionId(), true))
+            ? baseTurn.withApprovals(policyFor(ctx.accountId(), ctx.sessionId(), true))
             : baseTurn;
         // 取样口接到本会话的邮箱：循环每轮顶部取一次，注入点只有那里一处
         com.jujin.agent.runtime.loop.AgentLoop.SteerFeed steers =
-            () -> mailbox.drain(ctx.sessionId());
+            () -> mailbox.drain(SessionKey.of(ctx.accountId(), ctx.sessionId()));
         return turner.body(account, account.defaultMarket(), message, ctx.events(), steers)
             .run(ctx);
     }

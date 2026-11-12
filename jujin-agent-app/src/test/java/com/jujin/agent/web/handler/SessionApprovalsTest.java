@@ -1,6 +1,9 @@
 package com.jujin.agent.web.handler;
 
 import com.jujin.agent.effects.ApprovalGrants;
+import com.jujin.agent.runtime.identity.RequestAccount;
+import com.jujin.agent.runtime.identity.RequestContext;
+import com.jujin.agent.runtime.session.SessionKey;
 import com.jujin.agent.web.support.ApiException;
 import com.jujin.freeway.http.HttpContext;
 import org.junit.jupiter.api.Test;
@@ -22,6 +25,14 @@ import static org.junit.jupiter.api.Assertions.*;
  * 这里写进 grants 的工具，agent 下一轮才会被放行。
  */
 class SessionApprovalsTest {
+
+    private static final String ACC = "local";
+
+    private static SessionKey key(String sid) { return SessionKey.of(ACC, sid); }
+
+    private static void handle(SessionHandlers.Approvals handler, HttpContext ctx) throws Exception {
+        RequestContext.call(RequestAccount.local(ACC), () -> { handler.handle(ctx); return null; });
+    }
 
     private static final class FakeCtx {
         final String sessionId;
@@ -66,10 +77,10 @@ class SessionApprovalsTest {
         var grants = new ApprovalGrants();
         var ctx = new FakeCtx("s1", Map.of("tool", "web_fetch", "granted", true));
 
-        handler(grants).handle(ctx.proxy());
+        handle(handler(grants), ctx.proxy());
 
         assertEquals(200, ctx.status);
-        assertTrue(grants.isGranted("s1", "web_fetch"), "授权必须落到会话授权表里");
+        assertTrue(grants.isGranted(key("s1"), "web_fetch"), "授权必须落到会话授权表里");
         assertTrue(ctx.json.contains("web_fetch"), "响应应回显已授权工具: " + ctx.json);
     }
 
@@ -77,12 +88,12 @@ class SessionApprovalsTest {
     @Test
     void revokeRemovesGrant() throws Exception {
         var grants = new ApprovalGrants();
-        grants.grant("s1", "web_fetch");
+        grants.grant(key("s1"), "web_fetch");
 
-        handler(grants).handle(
+        handle(handler(grants),
             new FakeCtx("s1", Map.of("tool", "web_fetch", "granted", false)).proxy());
 
-        assertFalse(grants.isGranted("s1", "web_fetch"), "撤销后不得再放行");
+        assertFalse(grants.isGranted(key("s1"), "web_fetch"), "撤销后不得再放行");
     }
 
     /** 授权按会话隔离 —— 一个会话的同意不能泄漏给另一个。 */
@@ -90,11 +101,11 @@ class SessionApprovalsTest {
     void grantsAreScopedPerSession() throws Exception {
         var grants = new ApprovalGrants();
 
-        handler(grants).handle(
+        handle(handler(grants),
             new FakeCtx("s1", Map.of("tool", "web_fetch", "granted", true)).proxy());
 
-        assertTrue(grants.isGranted("s1", "web_fetch"));
-        assertFalse(grants.isGranted("s2", "web_fetch"), "授权不得跨会话泄漏");
+        assertTrue(grants.isGranted(key("s1"), "web_fetch"));
+        assertFalse(grants.isGranted(key("s2"), "web_fetch"), "授权不得跨会话泄漏");
     }
 
     /** 缺 tool 必须 400 —— 否则会写进一条空名字的授权，永不过期地放行"空工具"。 */
@@ -102,7 +113,7 @@ class SessionApprovalsTest {
     void missingToolIsRejected() {
         var ctx = new FakeCtx("s1", Map.of("granted", true));
 
-        var ex = assertThrows(ApiException.class, () -> handler(new ApprovalGrants()).handle(ctx.proxy()));
+        var ex = assertThrows(ApiException.class, () -> handle(handler(new ApprovalGrants()), ctx.proxy()));
 
         assertEquals(400, ex.status());
         assertNull(ctx.status, "不应返回成功响应");
@@ -113,7 +124,7 @@ class SessionApprovalsTest {
     void missingSessionIdIsRejected() {
         var ctx = new FakeCtx("", Map.of("tool", "web_fetch", "granted", true));
 
-        var ex = assertThrows(ApiException.class, () -> handler(new ApprovalGrants()).handle(ctx.proxy()));
+        var ex = assertThrows(ApiException.class, () -> handle(handler(new ApprovalGrants()), ctx.proxy()));
 
         assertEquals(400, ex.status());
     }

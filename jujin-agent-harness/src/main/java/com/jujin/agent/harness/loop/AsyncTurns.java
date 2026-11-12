@@ -1,6 +1,8 @@
 package com.jujin.agent.harness.loop;
 
 import com.jujin.agent.session.SessionStore;
+import com.jujin.agent.runtime.identity.RequestContext;
+import com.jujin.agent.runtime.session.SessionKey;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -63,8 +65,8 @@ public final class AsyncTurns {
 
     private final TurnRunner turns;
     private final ThreadPoolExecutor pool;
-    /** 正在跑的会话（防同一会话重复提交把上下文搅乱）。 */
-    private final java.util.Set<String> running = ConcurrentHashMap.newKeySet();
+    /** 正在跑的会话（账户+会话；防同一账户会话重复提交把上下文搅乱）。 */
+    private final java.util.Set<SessionKey> running = ConcurrentHashMap.newKeySet();
 
     public AsyncTurns(TurnRunner turns) {
         this.turns = turns;
@@ -117,10 +119,11 @@ public final class AsyncTurns {
                                java.util.function.Function<T, java.util.List<String>> awaitingTools,
                                java.util.function.Function<T, String> failureOf,
                                Runnable afterTurn) {
-        if (sessionId == null || sessionId.isBlank()) {
-            return Accepted.rejected(Accepted.Kind.INVALID, "缺少会话 id");
+        if (accountId == null || accountId.isBlank() || sessionId == null || sessionId.isBlank()) {
+            return Accepted.rejected(Accepted.Kind.INVALID, "缺少账户或会话 id");
         }
-        if (!running.add(sessionId)) {
+        var key = SessionKey.of(accountId, sessionId);
+        if (!running.add(key)) {
             return Accepted.rejected(Accepted.Kind.SESSION_BUSY,
                 "该会话已有任务在跑：" + sessionId);
         }
@@ -133,12 +136,12 @@ public final class AsyncTurns {
                 } catch (RuntimeException e) {
                     LOG.warn("[async] 会话 {} 提交的任务异常: {}", sessionId, e.getMessage());
                 } finally {
-                    running.remove(sessionId);
+                    running.remove(key);
                 }
             });
             return Accepted.ok();
         } catch (java.util.concurrent.RejectedExecutionException e) {
-            running.remove(sessionId);
+            running.remove(key);
             // 说清是"忙"而不是"错了" —— 用户/客户端据此重试
             return Accepted.rejected(Accepted.Kind.POOL_FULL,
                 "当前并发已满（" + MAX_CONCURRENT + " 个任务在跑，"
@@ -146,16 +149,26 @@ public final class AsyncTurns {
         }
     }
 
-    /** 请求中止某会话当前这一轮。 */
-    public boolean interrupt(String sessionId) {
-        if (sessionId == null) return false;
-        turns.cancel(sessionId);
+    /** 请求中止某账户会话当前这一轮。 */
+    public boolean interrupt(String accountId, String sessionId) {
+        if (accountId == null || sessionId == null) return false;
+        turns.cancel(accountId, sessionId);
         return true;
     }
 
-    /** 某会话是否在跑。 */
+    /** 兼容旧调用：账户从当前请求上下文取；后台任务必须用显式重载。 */
+    public boolean interrupt(String sessionId) {
+        return sessionId != null && interrupt(RequestContext.require().accountId(), sessionId);
+    }
+
+    /** 某账户会话是否在跑。 */
+    public boolean isRunning(String accountId, String sessionId) {
+        return accountId != null && sessionId != null
+            && running.contains(SessionKey.of(accountId, sessionId));
+    }
+
     public boolean isRunning(String sessionId) {
-        return running.contains(sessionId);
+        return sessionId != null && isRunning(RequestContext.require().accountId(), sessionId);
     }
 
     /** 正在跑的会话数（观测）。 */

@@ -1,6 +1,7 @@
 package com.jujin.agent.harness.loop;
 
 import com.jujin.agent.storage.AccountContext;
+import com.jujin.agent.runtime.session.SessionKey;
 import com.jujin.agent.session.SessionStore;
 import com.jujin.agent.harness.ability.AbilityCatalog;
 import com.jujin.agent.harness.loop.TurnExecution;
@@ -27,6 +28,8 @@ class TurnFactoryQueueTest {
 
     private static final String ACC = AccountContext.LOCAL_ID;
 
+    private static SessionKey key(String sid) { return SessionKey.of(ACC, sid); }
+
     private static TurnFactory factory(SessionStore store, TurnQueue queue) {
         var turns = new TurnRunner(store, new SessionHub(store));
         var async = new AsyncTurns(turns);
@@ -40,7 +43,7 @@ class TurnFactoryQueueTest {
     private static void awaitSettled(SessionStore store, TurnQueue queue, String sessionId) {
         long deadline = System.currentTimeMillis() + 5000;
         while (System.currentTimeMillis() < deadline) {
-            if (queue.size(sessionId) == 0
+            if (queue.size(key(sessionId)) == 0
                 && store.storedTurnState(ACC, sessionId) == SessionStore.TurnState.IDLE) {
                 return;
             }
@@ -122,12 +125,12 @@ class TurnFactoryQueueTest {
         f.submitInteractive(AccountContext.local(), "s4", "第一条", false);
         f.submitInteractive(AccountContext.local(), "s4", "第二条", false);
 
-        assertTrue(f.interrupt("s4"), "停止应反映当时有任务在跑");
-        assertTrue(f.isQueuePaused("s4"), "停止必须暂停队列");
+        assertTrue(f.interrupt(ACC, "s4"), "停止应反映当时有任务在跑");
+        assertTrue(f.isQueuePaused(ACC, "s4"), "停止必须暂停队列");
 
         // 停止后再生效的那条：只能进队列，不能把暂停悄悄解除
         f.submitInteractive(AccountContext.local(), "s4", "第三条", false);
-        assertTrue(f.isQueuePaused("s4"), "新消息不得静默解除暂停");
+        assertTrue(f.isQueuePaused(ACC, "s4"), "新消息不得静默解除暂停");
 
         // 等第一条真的跑起来并收尾（异步提交，需要给它一点时间）
         long deadline = System.currentTimeMillis() + 5000;
@@ -135,7 +138,7 @@ class TurnFactoryQueueTest {
             Thread.sleep(20);
         }
         awaitIdle(store, "s4");
-        assertTrue(queue.size("s4") >= 1, "暂停不清空队列 —— 没跑的那几条还在");
+        assertTrue(queue.size(key("s4")) >= 1, "暂停不清空队列 —— 没跑的那几条还在");
         assertEquals(1, userMessages(store, "s4").size(),
             "暂停期间不该有新的轮次被执行: " + userMessages(store, "s4"));
     }
@@ -149,25 +152,25 @@ class TurnFactoryQueueTest {
 
         f.submitInteractive(AccountContext.local(), "s5", "第一条", false);
         f.submitInteractive(AccountContext.local(), "s5", "第二条", false);
-        f.interrupt("s5");
+        f.interrupt(ACC, "s5");
         long wait = System.currentTimeMillis() + 5000;
         while (System.currentTimeMillis() < wait && userMessages(store, "s5").isEmpty()) {
             Thread.sleep(20);
         }
         awaitIdle(store, "s5");
-        assertTrue(f.isQueuePaused("s5"));
+        assertTrue(f.isQueuePaused(ACC, "s5"));
 
         int queued = f.resumeQueue(AccountContext.local(), "s5", false);
         assertTrue(queued >= 0, "恢复应返回排队条数");
 
         long deadline = System.currentTimeMillis() + 5000;
         while (System.currentTimeMillis() < deadline
-            && (queue.size("s5") > 0
+            && (queue.size(key("s5")) > 0
                 || store.storedTurnState(ACC, "s5") != SessionStore.TurnState.IDLE)) {
             Thread.sleep(20);
         }
-        assertFalse(f.isQueuePaused("s5"), "继续发送后不该还是暂停态");
-        assertEquals(0, queue.size("s5"), "继续发送后队列应被跑空");
+        assertFalse(f.isQueuePaused(ACC, "s5"), "继续发送后不该还是暂停态");
+        assertEquals(0, queue.size(key("s5")), "继续发送后队列应被跑空");
     }
 
     /** 跑完一轮后，排队的消息会被**同一个线程**接着跑掉。 */

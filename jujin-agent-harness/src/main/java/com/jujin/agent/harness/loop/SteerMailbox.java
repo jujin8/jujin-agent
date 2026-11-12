@@ -1,6 +1,7 @@
 package com.jujin.agent.harness.loop;
 
 import com.jujin.agent.runtime.core.SteerNote;
+import com.jujin.agent.runtime.session.SessionKey;
 
 import java.util.ArrayDeque;
 import java.util.Deque;
@@ -28,7 +29,7 @@ public final class SteerMailbox {
     /** 单条长度上限（{@code solon-ai} 同值）。 */
     public static final int MAX_TEXT_CHARS = 4096;
 
-    private final Map<String, Deque<SteerNote>> boxes = new ConcurrentHashMap<>();
+    private final Map<SessionKey, Deque<SteerNote>> boxes = new ConcurrentHashMap<>();
     private final AtomicLong seq = new AtomicLong();
 
     /**
@@ -36,11 +37,11 @@ public final class SteerMailbox {
      *
      * @return 落地后的条目；邮箱已满返回 {@code null}（调用方转排队，不是丢弃）
      */
-    public SteerNote offer(String sessionId, String text) {
-        if (sessionId == null || text == null || text.isBlank()) return null;
+    public SteerNote offer(SessionKey key, String text) {
+        if (key == null || text == null || text.isBlank()) return null;
         String clipped = text.length() > MAX_TEXT_CHARS ? text.substring(0, MAX_TEXT_CHARS) : text;
         var note = new SteerNote("st-" + seq.incrementAndGet(), clipped);
-        var box = boxes.computeIfAbsent(sessionId, k -> new ArrayDeque<>());
+        var box = boxes.computeIfAbsent(key, k -> new ArrayDeque<>());
         synchronized (box) {
             if (box.size() >= MAX_PER_SESSION) return null;
             box.addLast(note);
@@ -49,8 +50,8 @@ public final class SteerMailbox {
     }
 
     /** 取走该会话所有待注入的补充（保持到达顺序）。 */
-    public List<SteerNote> drain(String sessionId) {
-        var box = boxes.get(sessionId);
+    public List<SteerNote> drain(SessionKey key) {
+        var box = boxes.get(key);
         if (box == null) return List.of();
         synchronized (box) {
             if (box.isEmpty()) return List.of();
@@ -61,8 +62,8 @@ public final class SteerMailbox {
     }
 
     /** 待生效条数（观测/状态栏用）。 */
-    public int size(String sessionId) {
-        var box = boxes.get(sessionId);
+    public int size(SessionKey key) {
+        var box = boxes.get(key);
         if (box == null) return 0;
         synchronized (box) {
             return box.size();
@@ -70,7 +71,7 @@ public final class SteerMailbox {
     }
 
     /** 清空（会话被删除时用）。 */
-    public void clear(String sessionId) {
-        boxes.remove(sessionId);
+    public void clear(SessionKey key) {
+        boxes.remove(key);
     }
 }

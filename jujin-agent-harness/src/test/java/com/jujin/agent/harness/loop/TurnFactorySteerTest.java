@@ -1,6 +1,7 @@
 package com.jujin.agent.harness.loop;
 
 import com.jujin.agent.storage.AccountContext;
+import com.jujin.agent.runtime.session.SessionKey;
 import com.jujin.agent.session.SessionStore;
 import com.jujin.agent.harness.ability.AbilityCatalog;
 import com.jujin.agent.harness.loop.TurnExecution;
@@ -85,13 +86,13 @@ class TurnFactorySteerTest {
         var f = factory(store, queue);
 
         // 直接投进邮箱再收尾（这里验的是"收尾这一下"，不必真跑一轮）
-        assertNotNull(f.mailboxForTest().offer(SID, "没赶上的一句话"));
+        assertNotNull(f.mailboxForTest().offer(SessionKey.of(ACC, SID), "没赶上的一句话"));
 
         f.settleSteersForTest(AccountContext.local(), SID, true);
 
-        assertEquals(1, queue.size(SID), "应转进队列而不是丢掉");
-        assertEquals("没赶上的一句话", queue.peekAll(SID).get(0).message());
-        assertTrue(queue.peekAll(SID).get(0).alreadyWritten(),
+        assertEquals(1, queue.size(SessionKey.of(ACC, SID)), "应转进队列而不是丢掉");
+        assertEquals("没赶上的一句话", queue.peekAll(SessionKey.of(ACC, SID)).get(0).message());
+        assertTrue(queue.peekAll(SessionKey.of(ACC, SID)).get(0).alreadyWritten(),
             "投递时已经写过 user 事件，转队列后不能再写第二条");
         assertTrue(store.events(ACC, SID).stream().anyMatch(e ->
             com.jujin.agent.runtime.event.SessionEventType.STEER_QUEUED.type().equals(e.type())
@@ -107,7 +108,7 @@ class TurnFactorySteerTest {
         for (int i = 0; i < TurnQueue.MAX_PER_SESSION; i++) {
             queue.offer(new TurnQueue.Item(ACC, SID, "占位" + i, false));
         }
-        f.mailboxForTest().offer(SID, "没地方放的补充");
+        f.mailboxForTest().offer(SessionKey.of(ACC, SID), "没地方放的补充");
 
         f.settleSteersForTest(AccountContext.local(), SID, false);
 
@@ -128,9 +129,9 @@ class TurnFactorySteerTest {
         var queue = new TurnQueue();
         var f = factory(store, queue);
 
-        f.mailboxForTest().offer(SID, "不该写两遍的话");
+        f.mailboxForTest().offer(SessionKey.of(ACC, SID), "不该写两遍的话");
         f.settleSteersForTest(AccountContext.local(), SID, false);
-        assertEquals(1, queue.size(SID));
+        assertEquals(1, queue.size(SessionKey.of(ACC, SID)));
 
         // 直接驱动 drain：这一步以前会无条件写 user 消息
         f.drainForTest(AccountContext.local(), SID);
