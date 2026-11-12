@@ -347,6 +347,23 @@ class ActionGroundingTest {
             .worthTelling(), "被拒绝不能给\"超时\"当证据");
     }
 
+    /** 仓库没有待办/命令工具：相关完成态或结果声明必须提示无工具。 */
+    @Test
+    void todoAndShellClaimsHaveNoTool() {
+        assertTrue(ActionGrounding.check("已创建待办：明天复盘。", NO_TOOLS, List.of())
+            .worthTelling());
+        assertTrue(ActionGrounding.check("待办已标记完成。", NO_TOOLS, List.of()).worthTelling());
+        assertTrue(ActionGrounding.check("创建待办成功。", NO_TOOLS, List.of()).worthTelling());
+        assertTrue(ActionGrounding.check("命令执行成功。", NO_TOOLS, List.of()).worthTelling());
+        assertTrue(ActionGrounding.check("执行命令成功。", NO_TOOLS, List.of()).worthTelling());
+        assertTrue(ActionGrounding.check("命令执行失败。", NO_TOOLS, List.of()).worthTelling());
+        assertTrue(ActionGrounding.check("退出码 0。", NO_TOOLS, List.of()).worthTelling());
+        assertTrue(ActionGrounding.check("命令输出：hello", NO_TOOLS, List.of()).worthTelling());
+
+        assertFalse(ActionGrounding.check("建议创建一个待办。", NO_TOOLS, List.of()).worthTelling());
+        assertFalse(ActionGrounding.check("已查看待办列表。", NO_TOOLS, List.of()).worthTelling());
+    }
+
     /** doc_search 与文件读/写结果声明，也要有工具证据。 */
     @Test
     void docSearchAndFileResultClaimsNeedEvidence() {
