@@ -89,7 +89,8 @@ JJ_DATA=/Users/dzb/Projects/jujin-agent-data/data java -jar jujin-agent-app/targ
 SQLite 或共享 Postgres；`ScheduleLoop` 通过共享 `AccountDirectoryPort` 枚举账户，并使用 owner/TTL 租约认领
 （`ScheduleStorePort.claimDue(owner, ttl)`、`renewLease`、`reclaimExpiredLeases`）。
 Postgres 连接池/迁移见 `CloudDatabase` 与 `db/schema/cloud*/`；真实 PG 测试由
-`JJ_TEST_POSTGRES_URL` 启用。
+`JJ_TEST_POSTGRES_URL` 启用。`cloud_session` 已拆成 `cloud_session_event` 逐事件表，
+跨副本 seq 由 `SELECT ... FOR UPDATE` 会话行锁分配，不再写单行 JSONL。
 
 **文档读取**: `read_document` 的 PDF 分支走 `PdfBoxTextExtractor`（PDFBox 2.0.37，
 32MB / 200 页 / 30s，只抽嵌入文字）；扫描件无文字走 `PdfOcrExtractor` 降级，

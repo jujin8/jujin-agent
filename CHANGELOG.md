@@ -1207,8 +1207,14 @@ L0 结构体检 11 条全绿；上游对账 5 只 × 20 根逐根全对。
 > 二进制→SQLite 的迁移必须逐条核对**读**路径（写路径改对了照样会翻车），
 > 而且每一层的失败都必须 warn 以上可见 —— 这次的 4 个坑里有 3 个被 debug 吞掉。
 
----
+## 账户/云改造 10：cloud_session 逐事件表 + 行锁 seq（2026-11-12）
 
+`cloud_session` 的整行 JSONL 改为 `cloud_session_event` 逐事件表；`nextSeq` 用
+`SELECT ... FOR UPDATE` 在数据库事务内跨副本串行分配，`append` 按 seq 幂等写入。
+新增 V3 迁移与旧 JSONL 启动迁移；`PostgresIntegrationTest` 增加双实例并发 append。
+测试 1768 → 1769，`mvn verify` 全绿；3 个真实 PG 用例本机跳过。
+
+---
 ## 角色判责的情境分片（2026-11-07）
 
 "sentiment 看多 39.3%" 这个数**没法直接拿来改心法** —— 不知道它在什么情况下不准，

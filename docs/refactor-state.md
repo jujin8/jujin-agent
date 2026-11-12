@@ -4404,3 +4404,24 @@ cloud 适配器与入口（5）下一步。
 
 **边界**：真实 PG 集成测试默认未执行（本机无 PG/驱动）；`cloud_account` 仍由 JWT/BFF 登记；
 租约 TTL 是固定 5 分钟，超长任务依赖心跳续租；多副本事件流/会话写仍未做行锁。
+
+
+### 账户/云改造 10：cloud_session 逐事件表 + 行锁 seq（2026-11-12）
+
+旧实现把整个会话事件流放在 `cloud_session.events` 一行 JSONL 中：两个副本同时 append 会
+互相覆盖，且单行更新是写热点。现在：
+
+- `db/schema/cloud/V3__session_events.sql` 新增 `cloud_session_event`，主键
+  `(account_id, session_id, seq)`；事件逐行写入，不再整行覆盖；
+- `PostgresSessionStore.nextSeq` 在数据库事务里 `SELECT seq ... FOR UPDATE` 锁会话行，
+  跨副本串行分配；`append` 先查同 seq 幂等再插入；
+- 启动时把旧 `cloud_session.events` JSONL 拆进事件表并清空旧列（升级兼容）；
+- `sessions/messages/exists` 改为从事件表读取/计数；`cloud_session` 只保留元数据、
+  队列、心跳和 seq 分配器。
+
+H2 模式新增双 store 实例顺序分配测试；`PostgresIntegrationTest` 增加并发 append
+（20 个任务、两个 store 实例）验证 seq 不重复、事件不丢。测试 1768 → 1769，
+`mvn verify` 全绿；真实 PG 用例仍因本机无 PG 跳过（现在共 3 个）。
+
+**边界**：事件表没有按时间分区/归档；`FOR UPDATE` 是会话行锁，单会话极高并发时
+seq 分配会串行（正确性优先）；旧 JSONL 迁移失败只告警，需运维检查。
