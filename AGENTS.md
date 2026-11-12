@@ -154,6 +154,7 @@ Vue 3 + TS + Vite 8 + naive-ui + pinia。6 视图（Home/Chat/Backtest/Batch/Sec
 > **攒够 12 条长会话后，先运行 `scripts/check-real-corpus.sh` 再开始复测。**
 
 - **触发**：真实长会话（每条 ≥8 条消息、≥5000 字符）达到 **12 条**；现在不够，**不要伪造语料**。
+  `check-real-corpus.sh` **从这一行读取门槛**（改这里即可，不要改脚本里的数字）。
 - **检查脚本**：`scripts/check-real-corpus.sh` —— 打印当前合格会话数与下一步命令，只看不改数据；
   退出码 `0`=已到线、`1`=未到线、`2`=检查失败（缺 python3 / 脚本报错 / 参数非法）。
 - **够格后按顺序**：
