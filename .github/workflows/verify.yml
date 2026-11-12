@@ -1,8 +1,11 @@
 # 全量验证 —— 把"本地记得跑"变成"推送就跑"。
 #
-# 为什么需要：本项目所有质量保证都在 verify 里（1300 个测试 + 五道架构断言 +
+# 为什么需要：本项目所有质量保证都在 verify 里（1775 个测试 + 五道架构断言 +
 # 前端类型检查与打包），但它们此前只存在于开发者本机。第一次开 PR 时，
 # 页面上没有任何自动化检查——"跑过了"只有自己知道。
+#
+# PostgreSQL：cloud/DB 测试直接连真实 PG，不用 H2。service 的库/账号/密码
+# 与 jujin-agent-cloud/src/test/resources/postgres-test.properties 对齐。
 #
 # 依赖可达性已核实：com.jujin8.freeway:* 1.5.7 在 Maven Central 上（HTTP 200），
 # 所以这里不需要私有仓库凭据，也不需要 -o 离线模式。
@@ -23,6 +26,29 @@ jobs:
   verify:
     runs-on: ubuntu-latest
     timeout-minutes: 40
+
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_DB: jujin8
+          POSTGRES_USER: dzb
+          POSTGRES_PASSWORD: root
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U dzb -d jujin8"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+
+    env:
+      JJ_TEST_POSTGRES_URL: jdbc:postgresql://127.0.0.1:5432/jujin8
+      JJ_TEST_POSTGRES_USERNAME: dzb
+      JJ_TEST_POSTGRES_PASSWORD: root
+      JJ_CLOUD_POSTGRES_URL: jdbc:postgresql://127.0.0.1:5432/jujin8
+      JJ_CLOUD_POSTGRES_USERNAME: dzb
+      JJ_CLOUD_POSTGRES_PASSWORD: root
 
     steps:
       - uses: actions/checkout@v4
