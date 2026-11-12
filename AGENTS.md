@@ -161,6 +161,7 @@ Phase 2c 已迁只读/搜索：`get_quote`/`web_search`/`web_fetch`/`doc_search`
   全部 **38 类结果声明**见 `docs/tool-result-status.md` 的清单；
   `resultClaimLabels()` + `allResultClaimsAreInventoried` 锁住集合，
   `everyResultClaimWarnsWithoutEvidenceAndPassesWithIt` 参数化逐条验证正反两面；
+  英文/印尼语变体复用同一批标签（`Tool returned:` / `Hasil tool:` 等框架也校验），
   新增声明必须同步测试/文档。
   **证据边界**：只认本轮 `ToolRun.toolCallId` 对应的工具消息；历史 transcript 结果、
   空结果文本、审批/拒绝都不算；PARTIAL 不能当整体成功。

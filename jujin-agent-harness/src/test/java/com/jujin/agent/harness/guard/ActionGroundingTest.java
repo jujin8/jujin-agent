@@ -377,6 +377,78 @@ class ActionGroundingTest {
     /** 每条结果声明：无工具要告警；有对应工具结果时不告警。 */
     private record ResultClaimCase(String label, String answer, String toolName, String toolText) { }
 
+    private static Stream<ResultClaimCase> multilingualResultClaimCases() {
+        return Stream.of(
+            new ResultClaimCase("股票代码查询结果", "Unknown stock code: ABC",
+                "get_quote", "未取到 ABC 的行情（代码可能不存在或行情源暂不可用）"),
+            new ResultClaimCase("股票代码查询结果", "Kode saham tidak dikenal: ABC",
+                "get_quote", "未取到 ABC 的行情（代码可能不存在或行情源暂不可用）"),
+            new ResultClaimCase("网页抓取结果（被拒绝）",
+                "Fetch blocked: only public http/https allowed",
+                "web_fetch", "抓取被拒绝：只允许公网 http/https"),
+            new ResultClaimCase("网页抓取结果（失败）",
+                "Pengambilan gagal: waktu habis",
+                "web_fetch", "抓取失败（网络/超时）：connect timed out"),
+            new ResultClaimCase("网页抓取结果（成功）", "Fetched successfully",
+                "web_fetch", "[E1] title\n字符数：1234\n\n正文"),
+            new ResultClaimCase("搜索结果", "Pencarian gagal: tidak ada hasil",
+                "web_search", "没有命中结果（provider=deepseek）"),
+            new ResultClaimCase("搜索结果（来源/条数）",
+                "Source: web search, 8 results",
+                "web_search", "来源：外部搜索（deepseek），共 8 条（引用时用 [E#]）"),
+            new ResultClaimCase("记忆保存结果", "Memori disimpan",
+                "memory_write", "已记住（id m-12345678，共 3 条）：用户不碰 ST"),
+            new ResultClaimCase("记忆查询结果", "Memory not found",
+                "memory_forget", "没有找到 id 为 m-nope 的记忆。"),
+            new ResultClaimCase("记忆检索结果", "Tidak ada memori yang cocok",
+                "memory_search", "没有匹配「x」的记忆。"),
+            new ResultClaimCase("定时任务查询结果", "Task not found",
+                "schedule_cancel", "没有这个任务：sch-nope"),
+            new ResultClaimCase("定时任务创建结果", "Tugas terjadwal dibuat",
+                "schedule_create", "已创建：晨报（id=sch-1）"),
+            new ResultClaimCase("文档读取结果", "Unable to read file: unsupported format",
+                "read_document", "无法读取 研报.pdf：格式暂不支持"),
+            new ResultClaimCase("文件读取成功", "Berhasil membaca file",
+                "read_document", "文件：研报.md\n字符数：42\n来源：UPLOAD:abc"),
+            new ResultClaimCase("文件写入成功", "File written",
+                "save_report", "报告已存档：\nMarkdown：r.md\nHTML：r.html"),
+            new ResultClaimCase("文件写入失败", "Gagal menyimpan file",
+                "save_report", "存档失败：磁盘已满"),
+            new ResultClaimCase("本地语料检索结果", "Local corpus empty",
+                "doc_search", "本地语料为空：还没有可检索的网页或文档。"),
+            new ResultClaimCase("命令执行结果", "Perintah gagal", null, null),
+            new ResultClaimCase("命令执行结果", "Command output: hello", null, null)
+        );
+    }
+
+    @ParameterizedTest(name = "{0} / {1}")
+    @MethodSource("multilingualResultClaimCases")
+    void multilingualResultClaimsWarnWithoutEvidenceAndPassWithIt(ResultClaimCase c) {
+        var noTool = ActionGrounding.check(c.answer(), NO_TOOLS, List.of());
+        assertTrue(noTool.issues().stream().anyMatch(i -> i.contains(c.label())),
+            "无工具应报告 " + c.label() + "：" + noTool.issues());
+
+        if (c.toolName() == null) return;
+        var withTool = checkWith(c.answer(), ToolStatus.OK, tool(c.toolName(), c.toolText()));
+        assertFalse(withTool.worthTelling(),
+            c.label() + " 有工具证据仍告警：" + withTool.issues());
+    }
+
+    /** 英文/印尼语的工具返框架也不能绕过。 */
+    @Test
+    void multilingualFramingWithoutToolWarns() {
+        assertTrue(ActionGrounding.check("Tool returned: unknown task id: sch-nope",
+            NO_TOOLS, List.of()).worthTelling());
+        assertTrue(ActionGrounding.check("Hasil tool: kode saham tidak dikenal: ABC",
+            NO_TOOLS, List.of()).worthTelling());
+
+        var cancel = tool("schedule_cancel", "没有这个任务：sch-nope");
+        var run = new ToolRun("t-schedule_cancel", "schedule_cancel",
+            ToolStatus.FAILED, 0, 1, "没有这个任务");
+        assertFalse(ActionGrounding.check("Tool returned: unknown task id: sch-nope",
+            List.of(cancel), List.of(run)).worthTelling());
+    }
+
     private static Stream<ResultClaimCase> resultClaimCases() {
         return Stream.of(
             new ResultClaimCase("股票代码查询结果", "未知的股票代码：abc",

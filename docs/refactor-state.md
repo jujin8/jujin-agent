@@ -4165,3 +4165,10 @@ web_search/doc_search/search_news 和 web_fetch 的结果文本。测试 1641 �
 新增 `PdfOcrExtractor` 接缝（当前 `UNAVAILABLE` 占位，视觉模型未接入）；`DocumentExtractor`
 在 PDFBox 无嵌入文字时调用 OCR，区分“未配置 / 识别为空 / OCR 失败”，均不返回空正文。
 OCR 成功时把识别质量提示带回 `read_document`。测试 1693 → 1700。
+
+
+### Phase 12：结果声明英文/印尼语覆盖（2026-11-12）
+
+新增英文/印尼语结果声明变体（复用 38 类标签）与 `Tool returned:`/`Hasil tool:` 框架；
+证据仍可按中文工具原文匹配。参数化新增 19 个多语言用例 + 1 个框架用例。
+测试 1700 → 1720。

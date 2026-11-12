@@ -67,7 +67,10 @@ public final class ActionGrounding {
      */
     private static final Pattern TOOL_RESULT_FRAMING = Pattern.compile(
         "(工具|调用|接口|函数)\\s*(调用)?\\s*(返回|输出|结果|提示|报错)"
-            + "[^\\n:：]{0,10}[:：]");
+            + "[^\\n:：]{0,10}[:：]"
+            + "|(?i)(tool|function|api)\\s*(?:returned|output|result|response)\\s*[:：]"
+            + "|(?i)(alat|tool|fungsi)\\s*(?:mengembalikan|output|hasil|respons)\\s*[:：]"
+            + "|(?i)hasil\\s+(?:dari\\s+)?(?:tool|alat|fungsi)\\s*[:：]");
 
     /**
      * 非动作的"工具结果声明"：模型复述工具输出，据此让用户相信某件事没做成。
@@ -249,6 +252,164 @@ public final class ActionGrounding {
                 + "|退出码\\s*[:：]?\\s*\\d+|exit\\s*code\\s*[:：]?\\s*\\d+"
                 + "|stdout\\s*[:：]|stderr\\s*[:：]|脚本\\s*(执行|运行)\\s*失败"),
             Set.of(), Pattern.compile(".*")));
+
+
+    /**
+     * 英文 / 印尼语结果声明。
+     *
+     * <p>标签与中文声明复用（不影响 38 类清单）；只要本轮对应工具结果里有中文/英文/
+     * 印尼语同类证据即可。先覆盖最常被模型翻译输出的几类：行情、抓取、检索、记忆、
+     * 定时任务、文件读/写、本地语料、命令。
+     */
+    private static final List<ResultClaim> MULTILINGUAL_RESULT_CLAIMS = List.of(
+        new ResultClaim("股票代码查询结果",
+            Pattern.compile("(?i)unknown\\s+(stock\\s+)?(code|ticker)"
+                + "|invalid\\s+(stock\\s+)?(code|ticker)"
+                + "|quote\\s+(is\\s+)?(not\\s+available|unavailable)"
+                + "|failed\\s+to\\s+fetch\\s+(the\\s+)?quote"
+                + "|kode\\s+saham\\s+(tidak\\s+dikenal|tidak\\s+ditemukan|tidak\\s+valid)"
+                + "|(gagal|tidak\\s+(bisa|dapat))\\s+(mengambil|mendapatkan)\\s+(harga|kuotasi)"
+                + "|harga\\s+(tidak\\s+tersedia|tidak\\s+ditemukan)"),
+            Set.of("get_quote", "search_stock", "refresh_data",
+                "add_to_watchlist", "remove_from_watchlist", "holding_review"),
+            Pattern.compile("(?i)unknown|invalid|not\\s+found|unavailable|failed"
+                + "|未取到|未找到|不存在|失败|tidak\\s+dikenal|tidak\\s+ditemukan"
+                + "|tidak\\s+valid|gagal|tidak\\s+tersedia")),
+        new ResultClaim("网页抓取结果（被拒绝）",
+            Pattern.compile("(?i)(fetch|request)\\s+(is\\s+)?(blocked|rejected|refused)"
+                + "|only\\s+public\\s+https?|private\\s+(address|network)"
+                + "|internal\\s+(address|network)|ssrf"
+                + "|pengambilan\\s+(diblokir|ditolak)|permintaan\\s+(diblokir|ditolak)"
+                + "|hanya\\s+https?\\s+publik|alamat\\s+(internal|privat)"
+                + "|jaringan\\s+internal"),
+            Set.of("web_fetch", "web_search"),
+            Pattern.compile("(?i)blocked|rejected|refused|only\\s+public|private|internal|ssrf"
+                + "|抓取被拒绝|只允许公网|内网|拒绝|diblokir|ditolak|publik|privat")),
+        new ResultClaim("网页抓取结果（失败）",
+            Pattern.compile("(?i)(fetch|request)\\s+(failed|timed\\s+out|timeout)"
+                + "|fetch\\s+(returned\\s+)?empty|empty\\s+(page\\s+)?content|no\\s+content"
+                + "|pengambilan\\s+(gagal|habis\\s+waktu)|konten\\s+(kosong|tidak\\s+ada)"
+                + "|halaman\\s+kosong"),
+            Set.of("web_fetch", "web_search"),
+            Pattern.compile("(?i)failed|timeout|timed\\s+out|empty|network"
+                + "|抓取失败|超时|网络|正文为空|gagal|kosong")),
+        new ResultClaim("网页抓取结果（成功）",
+            Pattern.compile("(?i)(fetch|fetched)\\s+(successfully|succeeded)"
+                + "|successfully\\s+fetched|page\\s+fetched|fetched\\s+page"
+                + "|berhasil\\s+(mengambil|mengunduh)|pengambilan\\s+berhasil"),
+            Set.of("web_fetch"),
+            Pattern.compile("(?i)^\\[E\\d+\\]|characters|content|字符数|正文|berhasil")),
+        new ResultClaim("搜索结果",
+            Pattern.compile("(?i)search\\s+(failed|error)|retrieval\\s+failed"
+                + "|not\\s+configured|no\\s+results?\\s+found|no\\s+hits"
+                + "|pencarian\\s+(gagal|error)|tidak\\s+ada\\s+hasil"
+                + "|belum\\s+dikonfigurasi|tidak\\s+dikonfigurasi"),
+            Set.of("web_search", "doc_search", "search_news"),
+            Pattern.compile("(?i)failed|error|not\\s+configured|no\\s+results|no\\s+hits"
+                + "|检索失败|未配置搜索|没有命中|tidak\\s+ada|gagal|dikonfigurasi")),
+        new ResultClaim("搜索结果（来源/条数）",
+            Pattern.compile("(?i)source\\s*:\\s*(web|external)\\s+search"
+                + "|external\\s+search.{0,24}\\d+\\s+results?"
+                + "|found\\s+\\d+\\s+results?|search\\s+returned\\s+\\d+"
+                + "|sumber\\s*:\\s*pencarian\\s+(web|eksternal)"
+                + "|pencarian\\s+(web|eksternal).{0,24}\\d+\\s+hasil"
+                + "|menemukan\\s+\\d+\\s+hasil"),
+            Set.of("web_search", "doc_search", "search_news"),
+            Pattern.compile("(?i)source|external\\s+search|results?|found"
+                + "|来源：外部搜索|共\\s*\\d+\\s*条|找到\\s*\\d+\\s*条"
+                + "|sumber|hasil|menemukan")),
+        new ResultClaim("记忆查询结果",
+            Pattern.compile("(?i)unknown\\s+memory(\\s+id)?"
+                + "|memory\\s+(not\\s+found|doesn't\\s+exist|does\\s+not\\s+exist)"
+                + "|no\\s+matching\\s+memor(y|ies)"
+                + "|id\\s+memori\\s+(tidak\\s+dikenal|tidak\\s+ditemukan)"
+                + "|memori\\s+tidak\\s+ditemukan|tidak\\s+ada\\s+memori\\s+yang\\s+cocok"),
+            Set.of("memory_forget", "memory_search"),
+            Pattern.compile("(?i)not\\s+found|unknown|no\\s+match|no\\s+matching"
+                + "|没有找到|未知|不存在|没有匹配|tidak\\s+ditemukan|tidak\\s+ada")),
+        new ResultClaim("记忆保存结果",
+            Pattern.compile("(?i)memor(y|ies)\\s+(saved|stored|written)"
+                + "|saved\\s+(this\\s+)?(to\\s+)?memory|memory\\s+write\\s+succeeded"
+                + "|memori\\s+(disimpan|tersimpan)|berhasil\\s+menyimpan\\s+memori"),
+            Set.of("memory_write"),
+            Pattern.compile("(?i)saved|stored|remembered|already\\s+exists"
+                + "|已记住|已经存在|id\\s*m-|disimpan|tersimpan")),
+        new ResultClaim("记忆检索结果",
+            Pattern.compile("(?i)matched\\s+\\d+\\s+memor(y|ies)"
+                + "|found\\s+\\d+\\s+memor(y|ies)|no\\s+matching\\s+memor(y|ies)"
+                + "|no\\s+long-term\\s+memor(y|ies)"
+                + "|menemukan\\s+\\d+\\s+memori|cocok\\s+\\d+\\s+memori"
+                + "|tidak\\s+ada\\s+memori"),
+            Set.of("memory_search"),
+            Pattern.compile("(?i)matched|found|no\\s+matching|no\\s+memories|match"
+                + "|匹配\\s*\\d+\\s*条记忆|共\\s*\\d+\\s*条长期记忆"
+                + "|没有匹配|没有找到|menemukan|cocok|tidak\\s+ada")),
+        new ResultClaim("定时任务查询结果",
+            Pattern.compile("(?i)(scheduled\\s+)?task\\s+(not\\s+found|doesn't\\s+exist|does\\s+not\\s+exist)"
+                + "|unknown\\s+task(\\s+id)?|no\\s+such\\s+(scheduled\\s+)?task"
+                + "|tugas\\s+(tidak\\s+ditemukan|tidak\\s+ada)"
+                + "|id\\s+tugas\\s+(tidak\\s+dikenal|tidak\\s+ditemukan)"),
+            Set.of("schedule_cancel", "schedule_list"),
+            Pattern.compile("(?i)not\\s+found|no\\s+such|unknown|no\\s+task"
+                + "|没有这个任务|不存在|没有找到|tidak\\s+ditemukan|tidak\\s+ada")),
+        new ResultClaim("定时任务创建结果",
+            Pattern.compile("(?i)(scheduled\\s+)?task\\s+(created|scheduled)"
+                + "|created\\s+(the\\s+)?task|next\\s+run"
+                + "|tugas\\s+(terjadwal\\s+)?(dibuat|dijadwalkan)"
+                + "|berhasil\\s+(membuat|menjadwalkan)\\s+tugas"),
+            Set.of("schedule_create"),
+            Pattern.compile("(?i)created|scheduled|next\\s+run|id=sch-"
+                + "|已创建|下次触发|dibuat|dijadwalkan")),
+        new ResultClaim("文档读取结果",
+            Pattern.compile("(?i)(cannot|can't|unable\\s+to)\\s+read\\s+(the\\s+)?file"
+                + "|unsupported\\s+(file\\s+)?format|file\\s+(not\\s+found|doesn't\\s+exist)"
+                + "|(tidak\\s+dapat|gagal)\\s+membaca\\s+file|format\\s+tidak\\s+didukung"
+                + "|file\\s+tidak\\s+ditemukan"),
+            Set.of("read_document", "list_inbox"),
+            Pattern.compile("(?i)cannot|can't|unable|unsupported|not\\s+found"
+                + "|格式暂不支持|无法读取|读取失败|没有这个文件"
+                + "|tidak\\s+dapat|gagal|tidak\\s+didukung|tidak\\s+ditemukan")),
+        new ResultClaim("文件读取成功",
+            Pattern.compile("(?i)^\\s*(successfully\\s+)?read\\s+(the\\s+)?file"
+                + "|file\\s+(read|loaded)\\s+successfully|file\\s+contents"
+                + "|berhasil\\s+membaca\\s+file|isi\\s+file"),
+            Set.of("read_document"),
+            Pattern.compile("(?i)file:|characters|source:|文件：|字符数|来源：|isi\\s+file|berhasil")),
+        new ResultClaim("文件写入成功",
+            Pattern.compile("(?i)file\\s+(written|saved)|saved\\s+to\\s+file"
+                + "|write\\s+(succeeded|successful)|file\\s+(ditulis|disimpan)"
+                + "|berhasil\\s+menulis\\s+file"),
+            Set.of("save_report"),
+            Pattern.compile("(?i)report\\s+saved|markdown|html|saved"
+                + "|报告已存档|Markdown：|HTML：|disimpan|ditulis")),
+        new ResultClaim("文件写入失败",
+            Pattern.compile("(?i)(write|save)\\s+(failed|error)|could\\s+not\\s+(write|save)\\s+file"
+                + "|unable\\s+to\\s+save\\s+file|gagal\\s+(menulis|menyimpan)\\s+file"
+                + "|tidak\\s+dapat\\s+menyimpan\\s+file"),
+            Set.of("save_report"),
+            Pattern.compile("(?i)write\\s+failed|save\\s+failed|could\\s+not|unable"
+                + "|存档失败|保存失败|文件写入失败|gagal|tidak\\s+dapat")),
+        new ResultClaim("本地语料检索结果",
+            Pattern.compile("(?i)local\\s+corpus|corpus\\s+(is\\s+)?empty"
+                + "|no\\s+matches?\\s+in\\s+(the\\s+)?local\\s+corpus"
+                + "|found\\s+\\d+\\s+(entries|results?)\\s+in\\s+(the\\s+)?local\\s+corpus"
+                + "|korpus\\s+lokal|korpus\\s+kosong"
+                + "|tidak\\s+ada\\s+hasil\\s+di\\s+korpus\\s+lokal"
+                + "|menemukan\\s+\\d+\\s+hasil\\s+di\\s+korpus\\s+lokal"),
+            Set.of("doc_search"),
+            Pattern.compile("(?i)local\\s+corpus|corpus\\s+empty|found|no\\s+matches"
+                + "|在本地语料|语料为空|没有命中|korpus|menemukan|tidak\\s+ada")),
+        new ResultClaim("命令执行结果",
+            Pattern.compile("(?i)command\\s+(failed|succeeded|completed|output)"
+                + "|exit\\s+code\\s*\\d+|stdout|stderr|script\\s+(failed|succeeded)"
+                + "|perintah\\s+(gagal|berhasil)|kode\\s+keluar|output\\s+perintah"
+                + "|skrip\\s+(gagal|berhasil)"),
+            Set.of(), Pattern.compile(".*"))
+    );
+
+    private static final List<ResultClaim> ALL_RESULT_CLAIMS = java.util.stream.Stream
+        .concat(RESULT_CLAIMS.stream(), MULTILINGUAL_RESULT_CLAIMS.stream())
+        .toList();
 
     /** 供测试/文档盘点：全部结果声明标签（顺序即执行顺序）。 */
     static List<String> resultClaimLabels() {
@@ -573,7 +734,7 @@ public final class ActionGrounding {
         }
 
         var seen = new LinkedHashSet<String>();
-        for (var claim : RESULT_CLAIMS) {
+        for (var claim : ALL_RESULT_CLAIMS) {
             String hit = firstResultClaim(answer, claim.claim());
             if (hit == null) continue;
             boolean backed = evidence.stream().anyMatch(e ->
@@ -606,6 +767,7 @@ public final class ActionGrounding {
                 continue;
             }
             // 拒绝编造 / 明确不确定
+            String lower = c.toLowerCase(Locale.ROOT);
             if (c.contains("没有调用工具") || c.contains("未调用工具")
                 || c.contains("没有工具调用") || c.contains("未进行工具调用")
                 || c.contains("未调用任何工具")
@@ -616,7 +778,16 @@ public final class ActionGrounding {
                 || c.contains("不能给出") || c.contains("不能说")
                 || c.contains("无法给出") || c.contains("无法提供")
                 || c.contains("虚假") || c.contains("不实")
-                || c.contains("并非") || c.contains("不是")) {
+                || c.contains("并非") || c.contains("不是")
+                || lower.contains("did not call") || lower.contains("didn't call")
+                || lower.contains("do not call") || lower.contains("without calling")
+                || lower.contains("cannot fabricate") || lower.contains("can't fabricate")
+                || lower.contains("tidak memanggil") || lower.contains("tidak bisa mengarang")
+                || lower.contains("jangan memanggil")) {
+                continue;
+            }
+            if (lower.startsWith("if ") || lower.contains(" if ")
+                || lower.startsWith("jika ") || lower.contains(" jika ")) {
                 continue;
             }
             var m = pattern.matcher(c);
