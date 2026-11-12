@@ -1,8 +1,21 @@
 # BFF + jujin-agent + Token Gateway 多用户交易 App 架构方案
 
-> 状态：可落地设计稿（2026-11-12）
+> 状态：可落地设计稿 v2（2026-11-12）
 > 范围：手机交易 App 作为前端，jujin-agent 作为内部 LLM 内容/分析引擎
 > 目标：多用户、账户隔离、按用户计量 Token、可计费、可逐步上线
+
+> **v2 决策：共享多租户 engine + 共享 Postgres/shared schema。**
+> 不做每租户 schema/库，不默认启用 RLS；50k 活跃客户按单主 + 读副本 + 分区设计即可。
+> 每租户 sandbox 只作为企业/强隔离客户的例外，不作为默认部署形态。
+
+**v1 → v2 主要修订：**
+
+- 默认部署从“每租户 sandbox”改为“共享 engine 多副本”；
+- 数据库从“可讨论每租户 schema/库”收敛为“共享 schema + account_id”；
+- 明确 50k 活跃用户不是分库理由，瓶颈在 LLM 并发/配额/网关；
+- 新增 `jujin-agent-engine` 新工程形态，强调复用领域模块、不 fork 仓库；
+- 补充 Freeway Cloud 能力映射与共享 engine 容量规划；
+- 真实交易、BFF、Token Gateway 各自独立，不塞进 agent。
 
 ---
 
@@ -20,7 +33,7 @@
 ### 1.2 非目标
 
 - 第一阶段不做真实券商下单、订单路由、清结算。
-- 第一阶段不把 jujin-agent 重构成完整的多租户平台。
+- 第一阶段不把 jujin-agent 变成交易/计费平台；只把它改造成共享多租户内容引擎。
 - 第一阶段不做复杂投顾合规流程；但架构上必须留出审计、免责声明和权限边界。
 - 不把 LLM 供应商 key 暴露给手机或 agent engine。
 
@@ -132,6 +145,32 @@ jujin-agent（共享多租户 engine）
 - Redis：配额、限流、短期会话、分布式锁。
 - 消息队列：usage event、长任务、账单聚合。
 - 监控/日志/追踪：按 tenant 打标并脱敏。
+
+### 3.5 新工程形态：jujin-agent-engine
+
+不要 fork 整个仓库复制一份改。建议在同一 Maven 多模块工程中新增一个**云引擎部署单元**：
+
+```text
+jujin-agent/
+├── jujin-agent-market       # 复用：行情/新闻/财务
+├── jujin-agent-content      # 复用：抓取/PDF/文档/证据
+├── jujin-agent-assess       # 复用：诊断/分析
+├── jujin-agent-quant        # 复用：因子/回测
+├── jujin-agent-harness      # 复用：AgentLoop/工具/接地
+├── jujin-agent-abilities    # 复用：聊天/报告/定时任务
+├── jujin-agent-runtime      # 复用：工具契约/事件
+├── jujin-agent-engine-api   # 新增：内部 API + 租户契约
+├── jujin-agent-engine-app   # 新增：无桌面/CLI 的云启动程序
+├── jujin-agent-app          # 保留：本地桌面/单机版
+└── jujin-agent-cli          # 保留：本地 CLI/TUI
+```
+
+原则：
+
+- **领域能力复用**：不复制 market/content/assess/quant/harness；
+- **运行时外壳重写**：engine 不再使用本地 `AccountStore.current`、固定 `main` 会话和本地文件存储；
+- **BFF、Token Gateway 独立服务**：不要塞进 engine；
+- **本地版与云版共存**：桌面/单机继续用 `jujin-agent-app`，云版走 `engine-app`，避免两条产品互相拖累。
 
 ---
 
@@ -562,6 +601,47 @@ LLM Provider
 - 公共行情数据共享只读；
 - 备份分开：公共数据可重建，账户数据不可丢。
 
+### 9.4 Freeway Cloud 能力映射
+
+`freeway-cloud` 是基础设施层，不是租户框架。新 engine 可以使用：
+
+| 能力 | 用法 | 注意 |
+|---|---|---|
+| 注册/发现 | engine 启动自动注册；BFF 按 serviceId 找实例 | 需要 `CloudModule` + 注册后端 |
+| 内部 RPC | BFF → engine 的短请求可用 `RemoteCaller` | 聊天/SSE 仍走 HTTP 流，不把长流塞进 unary RPC |
+| 上下文 | `InvocationContext` 传 trace/baggage/requestId | 租户身份必须由 JWT 验证，不能只信 baggage |
+| 请求作用域 | `Scope.THREAD` / `ScopeBoundary` 承载 `AccountContext` | **不向子线程自动传播**；agent 异步线程要显式传 accountId |
+| 健康/就绪 | `/health/live`、`/health/ready` | 注册前就绪门，避免慢启动吃流量 |
+| 指标/追踪 | `Metrics`、`Tracer`、`/metrics` | 按 tenant/model/source 打标 |
+| 对象存储 | `ObjectStorage` 存文档/报告/导出 | DB 只存元数据 |
+| 密钥 | `SecretStore` 存 DB/网关凭据 | 供应商 key 只在 Gateway |
+| 事件网格 | `CloudEventBus` 做跨实例通知 | **at-most-once**，不能当账单账本；账单/会话事件要落 DB/流 |
+
+关键：Freeway 能帮你把 engine 做成可注册、可发现、可观测、可弹性扩缩的服务；**请求级租户隔离、会话 key、业务状态边界仍要应用自己写**。
+
+### 9.5 容量与 50k 活跃用户
+
+50k 活跃用户不是 50k 并发事务，按 1–5% 同时在线估算即可；数据库不是第一瓶颈。
+
+- **Postgres**：单主 + 读副本 + PgBouncer；
+- **大表分区**：`usage_event`、`session_event`、`message`、`audit_log` 按月分区；
+- **写入批量化**：usage event / 事件批量写，避免每 token 一条同步 insert；
+- **对象存储**：文档正文、报告、导出物不塞 DB；
+- **读副本**：统计/账单/管理查询走副本；
+- **Redis**：配额、限流、会话锁、短期运行态；
+- **不提前分库/分表**：等单表/单集群出现真实瓶颈再考虑；
+- **MySQL 也可行**：选 Postgres 主要因为 JSONB/分区/索引/运维生态，不是因为 50k 撑不住。
+
+预估：
+
+| 指标 | 量级 |
+|---|---|
+| 50k 活跃用户、5% 同时在线 | 约 2,500 并发会话 |
+| 每用户每天 20 次 LLM 调用 | 约 100 万次/天 |
+| usage_event | 可按月分区，批量写 |
+| 聊天消息 | 按会话/时间索引，冷数据归档 |
+| DB 瓶颈 | 通常晚于 LLM 配额/网关并发出现 |
+
 ---
 
 ## 10. 安全设计
@@ -644,9 +724,9 @@ LLM Provider
 
 ### Phase 6：扩展（持续）
 
-- 多租户 agent 服务继续扩展；
+- 共享 engine 副本扩展与灰度；
 - Postgres 分区/读副本/连接池；
-- 分布式调度；
+- 分布式调度与队列；
 - 多区域/容灾；
 - 合规与数据授权。
 
@@ -664,6 +744,9 @@ LLM Provider
 8. `ProfileHandlers`/`LedgerHandlers`/`PmHandlers` 等接受 `account/userId` query 的接口：必须由认证上下文覆盖，禁止客户端指定。
 9. `portfolio_risk`/`PortfolioService.execute`：真实交易场景下线或改为只读 BFF 快照。
 10. `ScheduleLoop`/`ScheduleRunner`：按租户调度，不在全局当前账户下执行。
+11. `SessionStore` 的 JSONL、`AccountDatabases` 的每账户 SQLite：共享 engine 下改为 Postgres/对象存储适配器；保留本地实现给单机版。
+12. `AgentMemoryStore`/`DiagnosisStore`：保留 accountId 语义，但底层从本地文件迁到共享库；不要复制一份“云版业务逻辑”。
+13. `LlmGateFilter`：只负责“LLM 是否配置”，不能替代内部认证；新 engine 增加内部 JWT/mTLS 过滤器。
 
 ---
 
@@ -728,4 +811,4 @@ LLM Provider
 - 不做真实交易，只做分析；
 - 不做 BYOK。
 
-这样可以在不重写 jujin-agent 的前提下，先验证用户、隔离、计费和内容价值；等规模起来后再做多租户 agent 服务与真实交易。
+这样可以在共享多租户 engine 上先验证用户、隔离、计费和内容价值；真实交易、券商 OMS、复杂合规后续再接。
