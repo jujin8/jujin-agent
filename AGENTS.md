@@ -262,3 +262,6 @@ Vue 3 + TS + Vite 8 + naive-ui + pinia。6 视图（Home/Chat/Backtest/Batch/Sec
 - `docs/configuration.md` — 全部配置键、默认值、解析机制
 - `docs/deployment.md` — 部署说明
 - `CHANGELOG.md` — 架构演进轮次记录（含踩坑与回滚原因）
+
+
+**账户枚举**: 定时回填/预热走 `AccountDirectoryPort`；`MetricsInvalidationHandler` 只统计当前请求账户。

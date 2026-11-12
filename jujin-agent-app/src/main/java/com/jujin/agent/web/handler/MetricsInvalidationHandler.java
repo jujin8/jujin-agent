@@ -1,6 +1,5 @@
 package com.jujin.agent.web.handler;
 
-import com.jujin.agent.account.AccountStore;
 import com.jujin.agent.ledger.AttributionStore;
 import com.jujin.agent.ledger.AttributionStorePort;
 import com.jujin.freeway.http.HttpContext;
@@ -31,18 +30,19 @@ public final class MetricsInvalidationHandler implements RouteHandler {
     private static final Set<String> AUTOMATABLE = Set.of("price_below", "price_above", "metric");
 
     private final AttributionStorePort ledger;
-    private final AccountStore accounts;
+    private final com.jujin.agent.web.support.RequestAccounts requestAccounts;
 
     @Inject
-    public MetricsInvalidationHandler(AttributionStorePort ledger, AccountStore accounts) {
+    public MetricsInvalidationHandler(AttributionStorePort ledger,
+                                      com.jujin.agent.web.support.RequestAccounts requestAccounts) {
         this.ledger = ledger;
-        this.accounts = accounts;
+        this.requestAccounts = requestAccounts;
     }
 
     @Override
     public void handle(HttpContext ctx) throws Exception {
-        var ids = accounts.list().stream().map(a -> a.accountId()).toArray(String[]::new);
-        var kinds = ledger.invalidationKindsAll(ids);
+        // 只统计当前请求账户；跨账户合计由运维/管理员接口另做。
+        var kinds = ledger.invalidationKindsAll(new String[]{requestAccounts.id()});
 
         long total = kinds.stream().mapToLong(AttributionStore.KindCount::n).sum();
         long automatable = kinds.stream()
@@ -66,7 +66,7 @@ public final class MetricsInvalidationHandler implements RouteHandler {
             "automatableRatio = price_below/price_above/metric 占全部失效条件的比例（带数值阈值→可自动比对）",
             "event 类型需要语义判断（读新闻/财报），不能直接变成阈值预警",
             "样本 <50 条时只作参考：这个比例是用来决定「建静态预警还是让 agent 定期复查」的",
-            "跨账户只合计种类与次数，不含条件内容"));
+            "只统计当前请求账户的种类与次数，不含条件内容"));
         ctx.sendJson(200, m);
     }
 }

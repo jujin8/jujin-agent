@@ -63,7 +63,7 @@ final class DataRuntimeWiring {
                     // 自选是账户级数据，预热必须逐账户采集；K 线/板块缓存是全局的。
                     try {
                         var collector = c.get(DataCollector.class);
-                        for (var account : c.get(com.jujin.agent.account.AccountStore.class).list()) {
+                        for (var account : c.get(com.jujin.agent.account.AccountDirectoryPort.class).list()) {
                             try {
                                 collector.collectWatchlistIfStale(account.accountId(), 1);
                             } catch (Exception e) {

@@ -4600,3 +4600,18 @@ cloud adapter 原先的 `db.transaction(...)` 会让并发请求互相打断。�
 - `db/schema/cloud/V12__async_slots.sql` 初始化 2 个槽位。
 
 测试新增跨实例槽互斥/释放/续期；默认 `mvn verify` 1776 测试、4 skip，真实 PG 用例全部执行。
+
+
+### 账户/云改造 21：剩余的全局账户枚举收口（2026-11-13）
+
+- `ScheduledTasks` 的账本回填、`DataRuntimeWiring` 的自选预热从
+  `AccountStore.list()` 改为 `AccountDirectoryPort.list()`：
+  - 本地仍是 `AccountStore`；
+  - cloud 走 `PostgresAccountDirectory` 的共享 `cloud_account`；
+- `MetricsInvalidationHandler` 不再用 `AccountStore.list()` 跨账户聚合，改为只统计
+  `RequestAccounts.id()` 当前请求账户；跨账户统计留给未来的管理员接口。
+
+默认 `mvn verify` 1776 测试全绿（4 skip）。
+
+**边界**：`MetricsInvalidationHandler` 的跨账户汇总能力被移除；如需运维总览，应另建
+带管理员权限的接口，而不是让普通 Handler 枚举所有账户。

@@ -7388,6 +7388,11 @@ aigu +108.4%（超额+65.4pp）| momentum +34.5% | garp +18.5% | value +13.5%—
 | `DIAGNOSIS_DEBATE_ROUNDS` | `3` | 牛熊辩论轮次 |
 | `DIAGNOSIS_RISK_ROUNDS` | `2` | 风险辩论轮次 |
 | `MEMORY_MAX_ENTRIES` | `50` | 记忆日志最大条数 |
+## 账户/云改造 21：剩余全局账户枚举收口（2026-11-13）
+
+`ScheduledTasks` 账本回填、`DataRuntimeWiring` 自选预热改用 `AccountDirectoryPort`；
+`MetricsInvalidationHandler` 只统计当前请求账户，不再跨账户聚合。默认 `mvn verify` 1776 测试。
+
 ## 账户/云改造 20：全局异步并发槽（2026-11-13）
 
 新增 `AsyncSlotStore`（本地内存 / Postgres），`AsyncTurns` 先占全局 2 个并发槽再提交任务，
