@@ -265,3 +265,6 @@ Vue 3 + TS + Vite 8 + naive-ui + pinia。6 视图（Home/Chat/Backtest/Batch/Sec
 
 
 **账户枚举**: 定时回填/预热走 `AccountDirectoryPort`；`MetricsInvalidationHandler` 只统计当前请求账户。
+
+
+**心法库**: `PlaybookStore` 依赖 `AccountDatabasePort`，local SQLite / cloud Postgres 共用同一 SQL。

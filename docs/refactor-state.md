@@ -4615,3 +4615,17 @@ cloud adapter 原先的 `db.transaction(...)` 会让并发请求互相打断。�
 
 **边界**：`MetricsInvalidationHandler` 的跨账户汇总能力被移除；如需运维总览，应另建
 带管理员权限的接口，而不是让普通 Handler 枚举所有账户。
+
+
+### 账户/云改造 22：心法库走共享账户库（2026-11-13）
+
+- `PlaybookStore` 从 `AccountDatabases` 改为 `AccountDatabasePort`：
+  - 本地 profile 仍是 SQLite `account.db`；
+  - cloud 走 `PostgresAccountDatabases`，与归因账本共用共享 Postgres；
+- `db/schema/cloud-account/V2__playbook.sql` 增加 `playbook_entry` 表与索引；
+- 测试新增 Playbook 在 Postgres 账户库的创建/列表/账户隔离。
+
+默认 `mvn verify` 1776 → 1777 测试（4 skip），cloud/DB 用例全部真实 PG。
+
+**未完成**：`DiagnosisMemories`、`NodeDetailCache`、`AlertService` 仍是本地文件/状态；
+它们属于下一批账户私有状态端口化。

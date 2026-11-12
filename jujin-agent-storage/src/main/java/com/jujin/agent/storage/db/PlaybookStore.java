@@ -55,10 +55,10 @@ public final class PlaybookStore implements com.jujin.agent.storage.port.Playboo
     private static final Logger LOG = LoggerFactory.getLogger(PlaybookStore.class);
 
 
-    private final AccountDatabases accounts;
+    private final AccountDatabasePort accounts;
 
     @Inject
-    public PlaybookStore(AccountDatabases accounts) {
+    public PlaybookStore(AccountDatabasePort accounts) {
         this.accounts = accounts;
         accounts.forAccount(com.jujin.agent.storage.AccountContext.LOCAL_ID);
     }

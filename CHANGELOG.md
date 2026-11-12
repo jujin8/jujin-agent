@@ -7388,6 +7388,11 @@ aigu +108.4%（超额+65.4pp）| momentum +34.5% | garp +18.5% | value +13.5%—
 | `DIAGNOSIS_DEBATE_ROUNDS` | `3` | 牛熊辩论轮次 |
 | `DIAGNOSIS_RISK_ROUNDS` | `2` | 风险辩论轮次 |
 | `MEMORY_MAX_ENTRIES` | `50` | 记忆日志最大条数 |
+## 账户/云改造 22：心法库走共享账户库（2026-11-13）
+
+`PlaybookStore` 改用 `AccountDatabasePort`，cloud 走共享 Postgres 账户库；
+新增 `cloud-account/V2__playbook.sql`。默认 `mvn verify` 1777 测试。
+
 ## 账户/云改造 21：剩余全局账户枚举收口（2026-11-13）
 
 `ScheduledTasks` 账本回填、`DataRuntimeWiring` 自选预热改用 `AccountDirectoryPort`；

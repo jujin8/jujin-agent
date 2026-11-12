@@ -13,6 +13,7 @@ import com.jujin.agent.cloud.store.PostgresTurnQueueBackend;
 import com.jujin.agent.cloud.store.PostgresSteerMailboxBackend;
 import com.jujin.agent.cloud.store.PostgresMemoryRepository;
 import com.jujin.agent.cloud.store.PostgresAccountDirectory;
+import com.jujin.agent.cloud.store.PostgresAccountDatabases;
 import com.jujin.agent.cloud.store.PostgresScheduleStore;
 import com.jujin.agent.cloud.store.PostgresUserProfileStore;
 import com.jujin.agent.cloud.store.PostgresPortfolioRepository;
@@ -27,6 +28,8 @@ import com.jujin.agent.runtime.identity.RequestContext;
 import com.jujin.agent.abilities.support.profile.InvestorProfile;
 import com.jujin.agent.assess.core.DiagnosisResult;
 import com.jujin.agent.scheduler.ScheduleStore;
+import com.jujin.agent.storage.db.PlaybookStore;
+import com.jujin.agent.storage.model.PlaybookEntry;
 import com.jujin.agent.session.SessionStore;
 import com.jujin.agent.storage.Market;
 import com.jujin.agent.storage.memory.AgentMemoryStore;
@@ -268,6 +271,18 @@ class CloudStorageAdaptersTest {
         assertTrue(b.touch(s2, "owner-b", 60_000L));
         a.release(s1, "owner-a");
         assertTrue(b.tryAcquire("owner-c", 60_000L) >= 0);
+    }
+
+    @Test
+    void playbookStoreUsesSharedAccountDatabase() {
+        var store = new PlaybookStore(new PostgresAccountDatabases(database));
+        var entry = new PlaybookEntry("pb-" + java.util.UUID.randomUUID(), "technical",
+            "trend", "BULLISH", "测试发现", "测试规则", 3, 1, 0.02, "[]",
+            "candidate", 1, null, null, null,
+            java.time.LocalDateTime.now(), null, null);
+        assertTrue(store.createCandidate(acct, entry));
+        assertEquals(1, store.list(acct, null).size());
+        assertTrue(store.list(acctB, null).isEmpty());
     }
 
     @Test
