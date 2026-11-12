@@ -4571,6 +4571,6 @@ cloud adapter 原先的 `db.transaction(...)` 会让并发请求互相打断。�
   避免超过 10 分钟的长任务被另一副本误判为“已释放”而重复受理。
 - cloud/DB 测试不再使用 H2：`CloudStorageAdaptersTest`、`CloudEntryWiringTest`、
   `PostgresIntegrationTest` 默认直连本机 `jujin8`（可用 `JJ_TEST_POSTGRES_*` 覆盖）。
-- 测试 1779（默认 5 skip，均为非 cloud 的既有跳过）；真实 PG 8/8 通过。
+- 测试 1775（默认 4 skip，均为非 cloud 的既有跳过）；真实 PG 8/8 通过。
 
 **边界**：续期线程随异步任务生命周期，不跨进程迁移；进程崩溃后登记最多 10 分钟过期。

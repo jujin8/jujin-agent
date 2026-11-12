@@ -44,7 +44,7 @@ JJ_DATA=/Users/dzb/Projects/jujin-agent-data/data java -jar jujin-agent-app/targ
 ## 配置
 
 - LLM key 必配其一：`LLM_API_KEY` / `DEEPSEEK_API_KEY`（未配置时 `LlmGateFilter` 对白名单路径返回 503）。
-- 唯一配置来源 = `app/AgentConfigLoader.java`（`AgentApp.main` 经 `.config(...)` 注入）：`~/.jujin-agent/config.json` + 框架级联 + API key 补齐（`DEEPSEEK→LLM` 回退）+ 内嵌默认值（H2/CORS，最低优先级）。实现 `AppConfig.keys()` 上报键宇宙（1.5.6 `UnknownKeysHook` 启动期未知键检查依赖它）。
+- 唯一配置来源 = `app/AgentConfigLoader.java`（`AgentApp.main` 经 `.config(...)` 注入）：`~/.jujin-agent/config.json` + 框架级联 + API key 补齐（`DEEPSEEK→LLM` 回退）+ 内嵌默认值（SQLite/CORS，最低优先级）。实现 `AppConfig.keys()` 上报键宇宙（1.5.6 `UnknownKeysHook` 启动期未知键检查依赖它）。
 - 各层经容器 `@Value`/注入消费配置，**不 import 配置类**；门控期（容器绑定前）才用 `app/ConfigBootstrap.java` 级联。
 
 ## 架构
@@ -127,7 +127,7 @@ Phase 2c 已迁只读/搜索：`get_quote`/`web_search`/`web_fetch`/`doc_search`
 - **K 线方案 A**：`KlineStore` 存不复权真实价（永不漂移），`AdjFactorStore` 存复权因子变化点（东财事件 × 新浪幅度合并推导；幅度源不可用或序列不健全时**不写盘**，见 CHANGELOG 2026-10-16），读取时转前复权。**新分红只需追加因子点，K 线零重采**。
 - **写入质量闸**（`KlineStore.sanitize`）：丢周末行 / CN 显式假日行（2021–2029 编表区间，指数日历实证）/ 垃圾量能 / 非法日期；周/月线量能上限按周期放大（×6 / ×26，防高成交股票聚合 bar 被单日闸静默丢弃）。周线口径 = **真 ISO 周**（周一为首；`TencentFqKLineAdapter.aggregate` / `TechnicalSummary.computeWeekly` / `SinaKLineAdapter.aggregate` 三处统一，2026-10-19）。
 - 东方财富 `push2.*` 子域间歇性被 CDN 拦截——相关客户端各自独立 HttpClient + 3 次重试；板块兜底走腾讯 `qt.gtimg.cn`。
-- **H2 列名映射的坑**：读侧按 `camelToSnake(属性名)` 匹配列标签，而**数字边界不插下划线**——属性 `drawdown60d` ≠ 列 `drawdown_60d`，匹配不上即**静默取默认 0**（primitive 不报错）。含数字的属性一律 `@Column("真实列名")` 显式点名；写侧 round-trip 测试必须逐字段断言（漏断言＝缺陷漏网，见 `MarketDailyStoreTest`）。
+- **列名映射的坑**：读侧按 `camelToSnake(属性名)` 匹配列标签，而**数字边界不插下划线**——属性 `drawdown60d` ≠ 列 `drawdown_60d`，匹配不上即**静默取默认 0**（primitive 不报错）。含数字的属性一律 `@Column("真实列名")` 显式点名；写侧 round-trip 测试必须逐字段断言（漏断言＝缺陷漏网，见 `MarketDailyStoreTest`）。
 - 持久化布局（三根 + 五个公开库 + 私有根树）详见 `STORAGE.md`；全部缓存可按 `asOfDate` 过滤（防未来数据泄漏）。
 
 ### 对话链路（聊天侧）

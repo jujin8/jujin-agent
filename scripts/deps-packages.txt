@@ -27,8 +27,7 @@ pdfbox             org.apache.pdfbox.
 jline              org.jline.
 
 # ── 运行期发现，不进 import ────────────────────────────────────────
-# JDBC 驱动由 DriverManager 按 URL 前缀加载（jdbc:sqlite:/jdbc:h2:），源码里
+# JDBC 驱动由 DriverManager 按 URL 前缀加载（jdbc:sqlite: / jdbc:postgresql:），源码里
 # 一处 import 都不会有，删了会在**运行期**才炸 "No suitable driver"。
 sqlite-jdbc        runtime
-h2                 runtime
 postgresql         runtime
