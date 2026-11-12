@@ -248,6 +248,11 @@ public final class ActionGrounding {
                 + "|stdout\\s*[:：]|stderr\\s*[:：]|脚本\\s*(执行|运行)\\s*失败"),
             Set.of(), Pattern.compile(".*")));
 
+    /** 供测试/文档盘点：全部结果声明标签（顺序即执行顺序）。 */
+    static List<String> resultClaimLabels() {
+        return RESULT_CLAIMS.stream().map(ResultClaim::label).toList();
+    }
+
     /**
      * 副作用动作 → 必须出现的工具名。
      *

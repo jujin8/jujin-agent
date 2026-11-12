@@ -347,6 +347,80 @@ class ActionGroundingTest {
             .worthTelling(), "被拒绝不能给\"超时\"当证据");
     }
 
+    /** 结果声明清单是覆盖基线：新增/删除声明必须同步测试与文档。 */
+    @Test
+    void allResultClaimsAreInventoried() {
+        var expected = List.of(
+            "股票代码查询结果",
+            "网页抓取结果（被拒绝）", "网页抓取结果（失败）", "网页抓取结果（成功）",
+            "网页正文可疑",
+            "搜索结果", "搜索结果（来源/条数）",
+            "记忆查询结果", "记忆保存结果", "记忆检索结果",
+            "定时任务查询结果", "定时任务创建结果",
+            "文档读取结果", "文件写入成功", "文件写入失败", "文件读取成功",
+            "本地语料检索结果",
+            "行情结果", "股票检索结果", "新闻检索结果", "自选列表结果", "投资画像结果",
+            "数据覆盖度结果", "数据更新状态结果", "策略列表结果",
+            "回测能力结果", "回测提交结果", "回测查询结果",
+            "组合风险结果", "持仓体检结果",
+            "收盘简报结果", "报告生成结果", "诊断耗时结果", "决策复盘结果",
+            "run 状态结果", "投喂箱结果", "数据刷新结果", "命令执行结果");
+
+        var actual = ActionGrounding.resultClaimLabels();
+        assertEquals(expected, actual);
+        assertEquals(actual.size(), new java.util.HashSet<>(actual).size(), "标签不能重复");
+    }
+
+    /** 搜索结果失败/未配置/空结果与刷新/重算失败，也要有对应工具结果。 */
+    @Test
+    void searchAndRefreshResultClaimsNeedEvidence() {
+        var noTool = List.of(
+            "检索失败：上游 503",
+            "未配置搜索 API",
+            "没有命中结果（provider=deepseek）",
+            "抓取失败（网络/超时）",
+            "刷新失败（kind=quote）：连接超时",
+            "重算失败（from=2026-01-01）：数据不足");
+        for (String answer : noTool) {
+            assertTrue(ActionGrounding.check(answer, NO_TOOLS, List.of()).worthTelling(),
+                "无工具应告警：" + answer);
+        }
+
+        var searchFailed = tool("web_search", "检索失败：上游 503（这不代表没有相关资料）");
+        var searchFailedRun = new ToolRun("t-web_search", "web_search",
+            ToolStatus.FAILED, 0, 1, "上游 503");
+        assertFalse(ActionGrounding.check("检索失败：上游 503。",
+            List.of(searchFailed), List.of(searchFailedRun)).worthTelling());
+
+        var notConfigured = tool("web_search",
+            "【未配置搜索 API（WEBSEARCH_PROVIDER=none），改用财经新闻源】");
+        var okRun = new ToolRun("t-web_search", "web_search", ToolStatus.OK, 1, 0, null);
+        assertFalse(ActionGrounding.check("未配置搜索 API。",
+            List.of(notConfigured), List.of(okRun)).worthTelling());
+
+        var empty = tool("web_search",
+            "没有命中结果（provider=deepseek）。可以换关键词、去掉 site 限定。");
+        assertFalse(ActionGrounding.check("没有命中结果（provider=deepseek）。",
+            List.of(empty), List.of(okRun)).worthTelling());
+
+        var timeout = tool("web_fetch", "抓取失败（网络/超时）：connect timed out");
+        var timeoutRun = new ToolRun("t-web_fetch", "web_fetch", ToolStatus.FAILED, 0, 1, "超时");
+        assertFalse(ActionGrounding.check("抓取失败（网络/超时）。",
+            List.of(timeout), List.of(timeoutRun)).worthTelling());
+
+        var refresh = tool("refresh_data", "刷新失败（kind=quote）：连接超时\n数据仍是刷新前的状态。");
+        var refreshRun = new ToolRun("t-refresh_data", "refresh_data",
+            ToolStatus.FAILED, 0, 1, "连接超时");
+        assertFalse(ActionGrounding.check("刷新失败（kind=quote）：连接超时。",
+            List.of(refresh), List.of(refreshRun)).worthTelling());
+
+        var recompute = tool("recompute_factors", "重算失败（from=2026-01-01）：数据不足");
+        var recomputeRun = new ToolRun("t-recompute_factors", "recompute_factors",
+            ToolStatus.FAILED, 0, 1, "数据不足");
+        assertFalse(ActionGrounding.check("重算失败（from=2026-01-01）：数据不足。",
+            List.of(recompute), List.of(recomputeRun)).worthTelling());
+    }
+
     /** 其余只读/数据/回测/组合工具的结果签名也要有本轮工具证据。 */
     @Test
     void remainingToolResultClaimsNeedEvidence() {

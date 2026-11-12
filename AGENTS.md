@@ -153,6 +153,8 @@ Phase 2c 已迁只读/搜索：`get_quote`/`web_search`/`web_fetch`/`doc_search`
   **同一分句有完成态才算声称**；建议/问句不触发；引用（「已加入自选」）和否定分句
   （没有/未/不能/虚假）也不算，模型抄回的 `>（系统校验）` 脚注先剥掉。
   单独的"已记住"不判假（extractor 可能真写）；脚注 + `action_warn`，不重试不改写。
+  全部 **38 类结果声明**见 `docs/tool-result-status.md` 的清单；
+  `resultClaimLabels()` + `allResultClaimsAreInventoried` 锁住集合，新增声明必须同步测试/文档。
 
 ### 诊断引擎
 

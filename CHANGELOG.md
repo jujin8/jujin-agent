@@ -566,6 +566,17 @@ PARTIAL 只支持部分失败）。
 
 测试 1645 → 1646；全仓 `mvn verify` 已跑。
 
+### 30. Phase 8：结果声明清单与覆盖收口
+
+- `ActionGrounding.resultClaimLabels()` 盘点全部 **38 类**结果声明，测试
+  `allResultClaimsAreInventoried` 锁住标签集合，防止新增声明漏测试/漏文档。
+- 补 `搜索结果` 失败/未配置/空结果、`抓取失败`、`刷新失败`、`重算失败` 的
+  无工具告警与有工具结果不告警用例。
+- 文档新增“结果声明清单（38 类）”分组表；每条声明统一按本轮 `ToolRun` 文本取证，
+  审批/拒绝不算结果，无工具声明直接告警。
+
+测试 1646 → 1648；全仓 `mvn verify` 已跑。
+
 ### 验收
 
 `agent.memory.inject` / `agent.memory.extract` 两个开关正交（默认都开）。
