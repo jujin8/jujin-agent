@@ -54,10 +54,14 @@ public final class ActionGrounding {
         "失败|错误|异常|没有找到|未找到|无法|没有写入|拒绝|不允许");
 
     /**
-     * 副作用动作 → 必须出现的工具名（第二版）。
+     * 副作用动作 → 必须出现的工具名。
      *
      * <p>只收**只能由工具完成**的动作；"已记住"不在内（回合末 extractor 也能写）。
      * 工具名以 Ability 里的声明为准，改工具名时这里要同步。
+     *
+     * <p><b>只读边界</b>：查看/查询/读取不在表里 —— 它们可能由注入上下文或上一轮满足，
+     * 不能要求本轮必须有工具；反过来，写动作只认精确工具名，`list_watchlist`/`get_profile`
+     * 这类只读工具**不会**被当成写动作的证据。
      */
     private static final List<ActionRule> ACTION_RULES = List.of(
         new ActionRule(Pattern.compile(
@@ -85,6 +89,22 @@ public final class ActionGrounding {
             "(生成|写好|撰写|产出|写了).{0,8}报告|报告.{0,8}(生成|写好|撰写|产出)"),
             "生成报告", Set.of("write_report", "save_report")),
         new ActionRule(Pattern.compile(
+            "(更新|修改|调整|改成|改为|改到).{0,8}自选|自选.{0,8}(更新|修改|调整|改成|改为|改到)"),
+            "更新自选", Set.of("add_to_watchlist", "remove_from_watchlist")),
+        new ActionRule(Pattern.compile(
+            "(更新|修改|调整|改成|改为|改到).{0,12}(定时任务|定时|周期任务|计划任务"
+                + "|每天.{0,8}(任务|提醒)|每周.{0,8}(任务|提醒)|每月.{0,8}(任务|提醒))"
+                + "|(定时任务|定时|周期任务|计划任务|每天.{0,8}(任务|提醒)"
+                + "|每周.{0,8}(任务|提醒)|每月.{0,8}(任务|提醒)).{0,6}(更新|修改|调整)"),
+            "更新定时任务", Set.of("schedule_create", "schedule_cancel"), true),
+        new ActionRule(Pattern.compile(
+            "(更新|修改|调整|改写).{0,8}报告|报告.{0,8}(更新|修改|调整|改写)"),
+            "更新报告", Set.of("write_report", "save_report")),
+        new ActionRule(Pattern.compile(
+            "(更新|修改|调整).{0,8}(预警|价格提醒|到价提醒)"
+                + "|(预警|价格提醒|到价提醒).{0,6}(更新|修改|调整)"),
+            "更新预警", Set.of()),
+        new ActionRule(Pattern.compile(
             "(已|已经|刚刚|成功|帮你|为你|给你).{0,8}(设置|更新|修改|保存|写入).{0,8}画像"
                 + "|画像.{0,8}(已|成功).{0,6}(设置|更新|修改|保存|写入)"),
             "设置/更新画像", Set.of("setup_profile")),
@@ -110,8 +130,16 @@ public final class ActionGrounding {
      */
     private static final Pattern COMPLETION = Pattern.compile("已|已经|刚刚|成功|完成|好了|搞定|了");
 
-    /** 一条动作声明对应的工具集合。 */
-    private record ActionRule(Pattern claim, String label, Set<String> tools) {
+    /**
+     * 一条动作声明对应的工具集合。
+     *
+     * @param requireAll true = 必须**同时**出现这些工具（如"修改定时任务" = 取消旧的 + 创建新的）
+     */
+    private record ActionRule(Pattern claim, String label, Set<String> tools, boolean requireAll) {
+        ActionRule(Pattern claim, String label, Set<String> tools) {
+            this(claim, label, tools, false);
+        }
+
         ActionRule {
             tools = Set.copyOf(tools);
         }
@@ -188,7 +216,10 @@ public final class ActionGrounding {
 
         for (var rule : ACTION_RULES) {
             if (!hasCompletedClaim(textAnswer, rule)) continue;
-            if (rule.tools().stream().anyMatch(successfulTools::contains)) continue;
+            boolean backed = rule.requireAll()
+                ? successfulTools.containsAll(rule.tools())
+                : rule.tools().stream().anyMatch(successfulTools::contains);
+            if (backed) continue;
             if (rule.tools().isEmpty()) {
                 issues.add("声称" + rule.label() + "，但当前没有可执行该操作的工具");
             } else {

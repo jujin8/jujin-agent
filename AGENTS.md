@@ -118,6 +118,9 @@ JJ_DATA=/Users/dzb/Projects/jujin-agent-data/data java -jar jujin-agent-app/targ
   `memory_forget`。第二版映射：加入/移除自选 → `add_to_watchlist`/`remove_from_watchlist`；
   创建/取消定时任务 → `schedule_create`/`schedule_cancel`；保存报告 → `save_report`；
   生成报告 → `write_report`/`save_report`；设置/更新画像 → `setup_profile`。
+  **update 类**：更新自选 → add/remove；修改定时任务需 `schedule_cancel` + `schedule_create`
+  **同时**成功；更新报告 → write/save；更新预警无工具。
+  **只读动作（查看/查询）不在表里**：可能由注入上下文或上一轮满足；只读工具也不能当写动作证据。
   **预警和下单没有对应工具**：完成态声明直接提示"当前没有可执行该操作的工具"；
   下单只认模型自己的完成态（句首「已…」/第一人称/「下单成功」），用户持仓描述与条件句不触发。
   **同一分句有完成态才算声称**；建议/问句不触发；引用（「已加入自选」）和否定分句

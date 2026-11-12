@@ -124,6 +124,41 @@ class ActionGroundingTest {
         assertFalse(ActionGrounding.check("自选里有什么？", NO_TOOLS, 0).worthTelling());
     }
 
+    /** update 类动作：更新自选/定时/报告/画像；预警没有工具。 */
+    @Test
+    void updateClaimsNeedWriteTools() {
+        assertTrue(ActionGrounding.check("已更新自选。", NO_TOOLS, 0).worthTelling());
+        assertTrue(ActionGrounding.check(
+            "已更新自选。", List.of(tool("list_watchlist", "自选：600519")), 0)
+            .worthTelling(), "只读工具不能当写动作的证据");
+        assertFalse(ActionGrounding.check(
+            "已更新自选。", List.of(tool("add_to_watchlist", "已加入自选：600519")), 0)
+            .worthTelling());
+
+        assertTrue(ActionGrounding.check(
+            "已修改定时任务。", List.of(tool("schedule_cancel", "已取消任务 s1")), 0)
+            .worthTelling(), "只取消不算修改");
+        assertFalse(ActionGrounding.check(
+            "已修改定时任务。",
+            List.of(tool("schedule_cancel", "已取消任务 s1"),
+                tool("schedule_create", "已创建定时任务：每天 9 点")), 0)
+            .worthTelling());
+
+        assertFalse(ActionGrounding.check(
+            "已更新报告。", List.of(tool("write_report", "报告已重写")), 0).worthTelling());
+        assertTrue(ActionGrounding.check("已更新预警。", NO_TOOLS, 0).worthTelling());
+        assertFalse(ActionGrounding.check(
+            "已更新画像。", List.of(tool("setup_profile", "画像已更新：保守型")), 0)
+            .worthTelling());
+    }
+
+    /** 只读动作不在动作接地里 —— "已查看/已查询"不需要本轮工具。 */
+    @Test
+    void readOnlyClaimsAreNotSideEffects() {
+        assertFalse(ActionGrounding.check("已查看自选和画像。", NO_TOOLS, 0).worthTelling());
+        assertFalse(ActionGrounding.check("已查询行情。", NO_TOOLS, 0).worthTelling());
+    }
+
     /** 画像：必须有 setup_profile 的成功结果。 */
     @Test
     void profileClaimsNeedSetupProfile() {
