@@ -4256,3 +4256,30 @@ body/query 跨账户写。回测端点的账本回调在线程池执行，账户
 
 **未完成**：存储端口（4）与 cloud 适配器/入口（5）；`MetricsInvalidationHandler` 的跨账户聚合
 仍待 cloud 管理员权限模型。
+
+
+### 账户/云改造 4：账户私有状态端口（2026-11-12）
+
+先把**云适配器需要替换的账户私有状态**抽成端口，本地实现保持原样并通过绑定注入：
+
+| 端口 | 本地实现 | 绑定位置 |
+|---|---|---|
+| `WatchlistPort`（account） | `WatchlistStore` | `StorageWiring` |
+| `PortfolioPort`（abilities） | `PortfolioService` | `QuantWiring` |
+| `SessionStorePort`（session） | `SessionStore`（JSONL 事件流） | `SessionModule` |
+| `AgentMemoryPort`（storage.memory） | `AgentMemoryStore`（JSON） | `CapabilityWiring` |
+| `AutomationAbility.Schedules`（已有） | `ScheduleService` | `CapabilityWiring` |
+
+消费者（Handler / MarketAbility / DailyBriefing / PortfolioAbility / MemoryAbility /
+ChatBackground / SessionRecorder / SessionHub / TurnRunner / TurnFactory）改为依赖端口；
+本地实现同时保留具体类绑定，测试与本地装配仍可直接 `new` 具体类。
+
+端口值类型暂时复用本地 record（事件信封、三态、PortfolioState/Trade、Memory Entry），
+这样换存储实现不改变协议形状；**端口方法一律显式 accountId，没有当前账户重载**。
+`StoragePortGuardTest` 钉住“本地实现必须实现端口”。
+
+测试 1744 → 1745；`mvn verify` 全绿。
+
+**未完成**：`DiagnosisStore`/`ScheduleStore`/`AccountStore`/`UserProfileStore` 仍是具体类
+（调度工具的 `AutomationAbility.Schedules` 已是端口，但运行记录存储未端口化）；
+cloud 适配器与入口（5）下一步。

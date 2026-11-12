@@ -80,6 +80,10 @@ JJ_DATA=/Users/dzb/Projects/jujin-agent-data/data java -jar jujin-agent-app/targ
 运行态不保留裸 sessionId 兼容重载；`AccountKeyGuardTest`/`AccountBoundaryGuardTest` 与
 `scripts/check-retired.sh` 会拦住回退。
 
+**存储端口**: `WatchlistPort` / `PortfolioPort` / `SessionStorePort` / `AgentMemoryPort`
+由本地实现（`WatchlistStore` / `PortfolioService` / `SessionStore` / `AgentMemoryStore`）实现，
+wiring 绑定端口；新增云端适配器时实现端口，不改业务逻辑。
+
 **文档读取**: `read_document` 的 PDF 分支走 `PdfBoxTextExtractor`（PDFBox 2.0.37，
 32MB / 200 页 / 30s，只抽嵌入文字）；扫描件无文字走 `PdfOcrExtractor` 降级，
 当前绑定 `UNAVAILABLE` 占位（视觉模型未接入），未配置/识别为空/OCR 失败都显式说明，

@@ -806,8 +806,15 @@ var outcome = loop.run(model, registry, ctx2);
 **未做**：真实 LLM 诊断观察（本机无 key）。这是既定验收方式的后半段，需在有 key 的环境跑一次
 light 与一次 full。
 
----
+## 账户/云改造 4：账户私有状态端口（2026-11-12）
 
+新增 `WatchlistPort`、`PortfolioPort`、`SessionStorePort`、`AgentMemoryPort`，分别由
+`WatchlistStore`、`PortfolioService`、`SessionStore`、`AgentMemoryStore` 本地实现；Handler
+与领域消费者改为依赖端口，wiring 同时保留具体类绑定。`AutomationAbility.Schedules` 继续
+作为定时任务端口。端口方法全部显式 accountId。新增 `StoragePortGuardTest`，测试
+1744 → 1745，`mvn verify` 全绿。
+
+---
 ## 编排只要两条路，不要第三条（2026-11-08）
 
 这轮本来只是清理（A 批止血），但删除 `run_script` 时牵出一个架构判断，
