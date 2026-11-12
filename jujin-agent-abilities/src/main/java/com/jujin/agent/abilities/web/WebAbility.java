@@ -7,6 +7,7 @@ import com.jujin.agent.content.fetch.SsrfGuard;
 import com.jujin.agent.content.search.SearchQuery;
 import com.jujin.agent.content.search.SiteRegistry;
 import com.jujin.agent.runtime.tool.Tool;
+import com.jujin.agent.runtime.tool.ToolResult;
 import com.jujin.agent.runtime.tool.ToolRegistry;
 import com.jujin.agent.storage.evidence.Evidence;
 import com.jujin.agent.storage.evidence.EvidenceGateway;
@@ -118,25 +119,32 @@ public final class WebAbility implements com.jujin.agent.runtime.tool.Ability {
                     "required", List.of());
             }
             @Override public String invoke(Map<String, Object> args) {
+                return invokeResult(args).text();
+            }
+
+            @Override public ToolResult invokeResult(Map<String, Object> args) {
                 String url = resolveUrl(args);
                 if (url.startsWith("没有站点配方：") || url.startsWith("站点参数有误：")
                         || url.startsWith("需要 url")) {
-                    return url;                            // 参数问题，直接回给模型
+                    return ToolResult.failed(url);          // 参数问题，直接回给模型
                 }
                 // 安全闸先于任何网络动作：被拒时把**原因**回给模型（它据此换 URL 或改用搜索）
                 var verdict = SsrfGuard.check(url);
                 if (!verdict.allowed()) {
-                    return "抓取被拒绝：" + verdict.reason()
-                        + "（只允许公网 http/https；内网、本机、云元数据地址一律拒绝）";
+                    return ToolResult.failed("抓取被拒绝：" + verdict.reason()
+                        + "（只允许公网 http/https；内网、本机、云元数据地址一律拒绝）");
                 }
                 var r = evidence.retrieve(SRC_FETCH, EvidenceQuery.structured(Map.of("url", url)), scope(), ledger);
                 return switch (r.status()) {
-                    case OK -> formatFetched(r.items().get(0));
-                    case BLOCKED -> "抓取被拒绝：" + r.note();
-                    case EMPTY -> "抓取到了但正文为空（可能是脚本渲染页面或二进制内容）：" + url;
-                    case TIMEOUT -> "抓取失败（网络/超时）：" + r.note() + "（" + url + "）";
-                    case AUTH, RATE_LIMIT, BAD_RESPONSE -> "抓取失败：" + r.note() + "（" + url + "）";
-                    case NOT_CONFIGURED -> "抓取通道未就绪：" + r.note();
+                    case OK -> ToolResult.ok(formatFetched(r.items().get(0)));
+                    case BLOCKED -> ToolResult.failed("抓取被拒绝：" + r.note());
+                    case EMPTY -> ToolResult.failed(
+                        "抓取到了但正文为空（可能是脚本渲染页面或二进制内容）：" + url);
+                    case TIMEOUT -> ToolResult.failed(
+                        "抓取失败（网络/超时）：" + r.note() + "（" + url + "）");
+                    case AUTH, RATE_LIMIT, BAD_RESPONSE -> ToolResult.failed(
+                        "抓取失败：" + r.note() + "（" + url + "）");
+                    case NOT_CONFIGURED -> ToolResult.failed("抓取通道未就绪：" + r.note());
                 };
             }
         };
@@ -211,6 +219,10 @@ public final class WebAbility implements com.jujin.agent.runtime.tool.Ability {
                     "required", List.of("query"));
             }
             @Override public String invoke(Map<String, Object> args) {
+                return invokeResult(args).text();
+            }
+
+            @Override public ToolResult invokeResult(Map<String, Object> args) {
                 String query = String.valueOf(args.get("query")).trim();
                 int limit = args.get("limit") instanceof Number n ? n.intValue() : 5;
                 var structured = new LinkedHashMap<String, String>();
@@ -221,10 +233,14 @@ public final class WebAbility implements com.jujin.agent.runtime.tool.Ability {
                     new EvidenceQuery(query, structured, Math.max(1, limit)), scope(), ledger);
                 if (r.status() == EvidenceStatus.BAD_RESPONSE) {
                     // 检索失败要明说，不能与"没命中"混同
-                    return "检索失败：" + r.note() + "（这不代表没有相关资料）";
+                    return ToolResult.failed("检索失败：" + r.note() + "（这不代表没有相关资料）");
                 }
-                if (r.status() == EvidenceStatus.NOT_CONFIGURED) return "未配置：" + r.note();
-                if (r.items().isEmpty()) return r.note() != null ? r.note() : "没有命中";
+                if (r.status() == EvidenceStatus.NOT_CONFIGURED) {
+                    return ToolResult.failed("未配置：" + r.note());
+                }
+                if (r.items().isEmpty()) {
+                    return ToolResult.ok(r.note() != null ? r.note() : "没有命中");
+                }
 
                 var sb = new StringBuilder("在本地语料中找到 " + r.items().size() + " 条（引用时用 [E#]）：\n");
                 for (var e : r.items()) {
@@ -236,7 +252,7 @@ public final class WebAbility implements com.jujin.agent.runtime.tool.Ability {
                     if (e.note() != null) sb.append("原文：").append(e.note()).append("\n");
                     sb.append("摘要：").append(e.text()).append("\n");
                 }
-                return sb.toString().trim();
+                return ToolResult.ok(sb.toString().trim());
             }
         };
     }
@@ -263,6 +279,10 @@ public final class WebAbility implements com.jujin.agent.runtime.tool.Ability {
                     "required", List.of("query"));
             }
             @Override public String invoke(Map<String, Object> args) {
+                return invokeResult(args).text();
+            }
+
+            @Override public ToolResult invokeResult(Map<String, Object> args) {
                 String term = String.valueOf(args.get("query")).trim();
                 int limit = args.get("limit") instanceof Number n ? n.intValue() : SearchQuery.DEFAULT_COUNT;
                 String site = args.get("site") == null ? null : String.valueOf(args.get("site"));
@@ -277,17 +297,17 @@ public final class WebAbility implements com.jujin.agent.runtime.tool.Ability {
                     // 配了 provider 就**不**兜底 —— 鉴权/限流失败要说清，不在背后换更差的路。
                     var news = evidence.retrieve(SRC_NEWS,
                         new EvidenceQuery(term, Map.of(), limit), scope(), ledger);
-                    if (news.usable()) return formatNews(news);
+                    if (news.usable()) return ToolResult.ok(formatNews(news));
                     return siteSearchFallback(term, ledger);
                 }
                 if (!r.usable()) {
                     // 鉴权 / 限流 / 网络 / 解析 —— 都要说清，并给替代路径。
                     // 静默返回空会让模型以为"网上没有这消息"，那是最危险的假阴性。
                     if (r.status() == EvidenceStatus.EMPTY) {
-                        return "没有命中结果（provider=" + providerOf(r) + "）。"
-                            + "可以换关键词、去掉 site 限定，或改用 web_fetch 直接抓已知 URL。";
+                        return ToolResult.ok("没有命中结果（provider=" + providerOf(r) + "）。"
+                            + "可以换关键词、去掉 site 限定，或改用 web_fetch 直接抓已知 URL。");
                     }
-                    return r.note();
+                    return ToolResult.failed(r.note());
                 }
                 var sb = new StringBuilder();
                 sb.append("来源：外部搜索（").append(providerOf(r)).append("），共 ")
@@ -297,7 +317,7 @@ public final class WebAbility implements com.jujin.agent.runtime.tool.Ability {
                       .append("   ").append(e.uri()).append('\n');
                     if (!e.text().isBlank()) sb.append("   ").append(e.text()).append('\n');
                 }
-                return sb.toString().trim();
+                return ToolResult.ok(sb.toString().trim());
             }
         };
     }
@@ -329,26 +349,27 @@ public final class WebAbility implements com.jujin.agent.runtime.tool.Ability {
      * <p>必须**标注来源与局限**：这是搜索结果页的正文，夹着导航与广告；把它当成"结构化结果"
      * 会让模型把页脚链接当资料。返回里同时给出"想要干净结果该怎么配"。
      */
-    String siteSearchFallback(String term, EvidenceLedger ledger) {
+    ToolResult siteSearchFallback(String term, EvidenceLedger ledger) {
         var bing = sites.find("bing").orElse(null);
         if (bing == null) {
-            return "外部搜索未配置（WEBSEARCH_PROVIDER=none），且内置搜索站点不可用。"
-                + "可改用 search_news（财经新闻源）或 web_fetch（已知 URL）。";
+            return ToolResult.failed("外部搜索未配置（WEBSEARCH_PROVIDER=none），且内置搜索站点不可用。"
+                + "可改用 search_news（财经新闻源）或 web_fetch（已知 URL）。");
         }
         final String head = "【未配置搜索 API（WEBSEARCH_PROVIDER=none），改用内置 Bing 搜索页】";
         String url;
         try {
             url = bing.resolve(Map.of("q", term));
         } catch (IllegalArgumentException e) {
-            return head + "站点参数有误：" + e.getMessage();
+            return ToolResult.failed(head + "站点参数有误：" + e.getMessage());
         }
         var r = evidence.retrieve(SRC_FETCH, EvidenceQuery.structured(Map.of("url", url)), scope(), ledger);
         if (!r.usable()) {
             return switch (r.status()) {
-                case EMPTY -> head + "正文为空（可能是脚本渲染或反爬页）。可改用 search_news（财经新闻源）。";
-                case BLOCKED -> head + "抓取被拒绝：" + r.note();
-                default -> head + "抓取失败（" + r.status() + "）：" + r.note()
-                    + "。可改用 search_news（财经新闻源）。";
+                case EMPTY -> ToolResult.failed(
+                    head + "正文为空（可能是脚本渲染或反爬页）。可改用 search_news（财经新闻源）。");
+                case BLOCKED -> ToolResult.failed(head + "抓取被拒绝：" + r.note());
+                default -> ToolResult.failed(head + "抓取失败（" + r.status() + "）：" + r.note()
+                    + "。可改用 search_news（财经新闻源）。");
             };
         }
         var e = r.items().get(0);
@@ -366,7 +387,7 @@ public final class WebAbility implements com.jujin.agent.runtime.tool.Ability {
             sb.append("\n");
         }
         sb.append("\n").append(e.text());
-        return sb.toString();
+        return ToolResult.ok(sb.toString());
     }
 
     // ── helpers ─────────────────────────────────────────────

@@ -4,6 +4,7 @@ import com.jujin.agent.storage.AccountContext;
 import com.jujin.agent.content.docs.DocumentStore;
 import com.jujin.agent.content.docs.InboxStore;
 import com.jujin.agent.runtime.tool.ToolRegistry;
+import com.jujin.agent.runtime.core.ToolStatus;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -45,8 +46,9 @@ class DocumentAbilityTest {
         new InboxStore(homeDir).put(AccountContext.LOCAL_ID, "研报.md",
             "# 某券商研报\n硅料价格有望见底".getBytes(StandardCharsets.UTF_8));
 
-        String out = reg(homeDir, AccountContext.local())
-            .invoke("read_document", Map.of("name", "研报.md"));
+        var tools = reg(homeDir, AccountContext.local());
+        assertEquals(ToolStatus.OK, tools.invokeResult("read_document", Map.of("name", "研报.md")).status());
+        String out = tools.invoke("read_document", Map.of("name", "研报.md"));
 
         assertTrue(out.contains("硅料价格有望见底"), out);
         assertTrue(out.contains("字符数"), out);
@@ -64,8 +66,9 @@ class DocumentAbilityTest {
     void readDocument_pdfExplicitAndNoEmptyBody(@TempDir Path homeDir) throws Exception {
         new InboxStore(homeDir).put(AccountContext.LOCAL_ID, "研报.pdf", new byte[]{0x25, 0x50, 0x44, 0x46});
 
-        String out = reg(homeDir, AccountContext.local())
-            .invoke("read_document", Map.of("name", "研报.pdf"));
+        var r = reg(homeDir, AccountContext.local());
+        assertEquals(ToolStatus.FAILED, r.invokeResult("read_document", Map.of("name", "研报.pdf")).status());
+        String out = r.invoke("read_document", Map.of("name", "研报.pdf"));
 
         assertTrue(out.contains("无法读取"), out);
         assertTrue(out.contains("PDF"), out);
@@ -74,8 +77,9 @@ class DocumentAbilityTest {
 
     @Test
     void readDocument_missingFile_hintsListInbox(@TempDir Path homeDir) {
-        String out = reg(homeDir, AccountContext.local())
-            .invoke("read_document", Map.of("name", "不存在.md"));
+        var r = reg(homeDir, AccountContext.local());
+        assertEquals(ToolStatus.FAILED, r.invokeResult("read_document", Map.of("name", "不存在.md")).status());
+        String out = r.invoke("read_document", Map.of("name", "不存在.md"));
         assertTrue(out.contains("没有这个文件"), out);
         assertTrue(out.contains("list_inbox"), "要提示先列举: " + out);
     }

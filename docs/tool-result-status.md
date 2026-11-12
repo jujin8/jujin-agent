@@ -49,14 +49,19 @@
 | `add/remove_to_watchlist` | ✅ | CN 6 位代码逐项校验；无效代码计入 failed；部分成功 `PARTIAL`；移除“未在自选”是 no-op OK |
 | `deep_diagnosis` | ⏳ | 分析师“暂不可用”是否算 `PARTIAL` 待定（先定义“分析覆盖度”） |
 
-### 只读 / 搜索（Phase 2c，优先低）
+### 只读 / 搜索（Phase 2c）
 
-| 工具 | 规则 |
-|---|---|
-| `get_quote` / `get_profile` / `list_watchlist` / `schedule_list` / `memory_search` / `search_stock` / `data_coverage` / `data_update_status` / `list_inbox` / `list_strategies` / `get_backtest_capacity` / `get_backtest_result` / `get_diagnosis_timing` / `get_track_record` / `run_status` / `portfolio_risk` / `get_daily_briefing` | 查询成功即 `OK`（空结果也 `OK`）；源不可用/超时/鉴权失败 `FAILED` |
-| `search_news` / `doc_search` / `read_document` | 0 结果 `OK`；抓取/解析/未配置 `FAILED` |
-| `web_search` / `web_fetch` | 0 结果 `OK`；provider 未配置/鉴权/限流/超时 `FAILED`（detail 写原因） |
-| `run_backtest` | 提交与完成是否分开待定；至少不能把“已提交”说成“已完成” |
+| 工具 | 状态 | 规则 |
+|---|---|---|
+| `get_quote` | ✅ | 取不到行情（代码不存在/源不可用）`FAILED` |
+| `search_news` / `search_stock` | ✅ | 0 结果 `OK`；源异常由循环 `FAILED` |
+| `web_search` | ✅ | 0 结果 `OK`；provider 鉴权/限流/超时 `FAILED`；未配置时新闻源成功 `OK`，兜底也失败 `FAILED` |
+| `web_fetch` | ✅ | 成功 `OK`；SSRF 拒绝 / 空正文 / 超时 / 鉴权 / 限流 / 未配置 `FAILED` |
+| `doc_search` | ✅ | 0 命中 `OK`；索引读失败 / 未配置 `FAILED` |
+| `read_document` | ✅ | 成功 `OK`；文件名非法 / 格式不支持 / IO 失败 `FAILED` |
+| `get_daily_briefing` | ✅ | 有“本节跳过/取不到” → `PARTIAL`；完整 `OK` |
+| `get_profile` / `list_watchlist` / `schedule_list` / `memory_search` / `data_coverage` / `data_update_status` / `list_inbox` / `list_strategies` / `get_backtest_capacity` / `get_backtest_result` / `get_diagnosis_timing` / `get_track_record` / `run_status` / `portfolio_risk` | 默认 | 查询成功即 `OK`（空结果也 `OK`）；源异常由循环 `FAILED` |
+| `run_backtest` | ⏳ | 提交与完成是否分开待定；至少不能把“已提交”说成“已完成” |
 
 ## 迁移与守卫顺序
 

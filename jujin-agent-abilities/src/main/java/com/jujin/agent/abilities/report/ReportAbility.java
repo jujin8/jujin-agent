@@ -6,6 +6,7 @@ import com.jujin.agent.runtime.tool.AbilityContext;
 import com.jujin.agent.runtime.core.Sensitivity;
 import com.jujin.agent.runtime.tool.Tool;
 import com.jujin.agent.runtime.tool.ToolResult;
+import com.jujin.agent.runtime.core.ToolStatus;
 import com.jujin.agent.runtime.tool.ToolRegistry;
 import com.jujin.freeway.ioc.annotation.Inject;
 
@@ -72,10 +73,19 @@ public final class ReportAbility implements Ability {
             }
             @Override public Sensitivity sensitivity() { return Sensitivity.READ; }
             @Override public String invoke(Map<String, Object> args) {
+                return invokeResult(args).text();
+            }
+
+            @Override public ToolResult invokeResult(Map<String, Object> args) {
                 String date = args.get("date") == null ? null : String.valueOf(args.get("date"));
                 int max = args.get("max_codes") instanceof Number n ? n.intValue() : 20;
-                return briefing.build(ctx.accountId(),
+                String out = briefing.build(ctx.accountId(),
                     date == null || date.isBlank() ? null : java.time.LocalDate.parse(date), max);
+                // 简报会"缺数据就跳过本节"——那是部分可用，不是全成功
+                if (out.contains("本节跳过") || out.contains("暂时取不到")) {
+                    return new ToolResult(ToolStatus.PARTIAL, out, 0, 1, "部分数据源不可用");
+                }
+                return ToolResult.ok(out);
             }
         };
     }

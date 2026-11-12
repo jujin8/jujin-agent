@@ -4052,3 +4052,12 @@ schedule_cancel（缺 id/不存在 FAILED）、save_report（IOException FAILED�
 `ToolResult.counts(text, succeeded, failed)` 统一推导 OK/PARTIAL/FAILED。
 `DataRefreshService` 去掉 final 供测试替换，不触发真采集。`deep_diagnosis` 的
 “分析覆盖度”仍待定义。测试 1619 → 1623。
+
+
+### Phase 2c：只读/搜索的源不可用（2026-11-12）
+
+`get_quote` 取不到行情 FAILED；`web_search` 0 结果 OK、provider 失败 FAILED、未配置时新闻源
+成功 OK/兜底失败 FAILED；`web_fetch` SSRF/空正文/超时/鉴权/限流/未配置 FAILED；`doc_search`
+0 命中 OK、索引失败 FAILED；`read_document` 非法名/格式不支持/IO FAILED；`get_daily_briefing`
+缺节 PARTIAL。其余只读默认 OK、异常由循环 FAILED。顺带修掉 doc_search 证据编号变成全角
+`[E1】` 的输出回归。测试 1623 → 1625。

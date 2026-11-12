@@ -103,9 +103,15 @@ public ToolRegistry registryFor(AccountContext account, com.jujin.agent.storage.
                     "description", "股票代码，如 600519 / AAPL / 00700")), List.of("code"));
             }
             @Override public String invoke(Map<String, Object> args) throws Exception {
+                return invokeResult(args).text();
+            }
+
+            @Override public ToolResult invokeResult(Map<String, Object> args) throws Exception {
                 String code = String.valueOf(args.get("code")).trim();
                 var q = quotes.fetchOne(StockIdentity.of(code, market));
-                if (q == null) return "未取到 " + code + " 的行情（代码可能不存在或行情源暂不可用）";
+                if (q == null) {
+                    return ToolResult.failed("未取到 " + code + " 的行情（代码可能不存在或行情源暂不可用）");
+                }
                 var sb = new StringBuilder();
                 sb.append(q.name() == null ? code : q.name()).append("（").append(q.code()).append("）\n");
                 sb.append("现价：").append(q.curPrice()).append("\n");
@@ -115,7 +121,7 @@ public ToolRegistry registryFor(AccountContext account, com.jujin.agent.storage.
                 if (q.amount() != null) sb.append("成交额：").append(q.amount()).append("\n");
                 if (q.pe() != null) sb.append("PE：").append(q.pe()).append("  ");
                 if (q.pb() != null) sb.append("PB：").append(q.pb());
-                return sb.toString().trim();
+                return ToolResult.ok(sb.toString().trim());
             }
         };
     }

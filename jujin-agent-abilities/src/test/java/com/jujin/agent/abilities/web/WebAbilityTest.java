@@ -4,6 +4,7 @@ import com.jujin.agent.content.docs.DocSearchStore;
 import com.jujin.agent.content.docs.DocumentStore;
 import com.jujin.agent.content.fetch.WebFetcher;
 import com.jujin.agent.runtime.tool.ToolRegistry;
+import com.jujin.agent.runtime.core.ToolStatus;
 import com.jujin.agent.runtime.core.ToolSpec;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -50,6 +51,8 @@ class WebAbilityTest {
     void webFetch_blocksInternalUrlsWithReason(@TempDir Path homeDir) {
         var r = reg(homeDir);
 
+        assertEquals(ToolStatus.FAILED,
+            r.invokeResult("web_fetch", Map.of("url", "http://127.0.0.1:8080/api/secret")).status());
         String local = r.invoke("web_fetch", Map.of("url", "http://127.0.0.1:8080/api/secret"));
         assertTrue(local.contains("被拒绝"), local);
         assertTrue(local.contains("127.0.0.1"), local);
@@ -65,7 +68,10 @@ class WebAbilityTest {
     /** web_search 未接 provider → 显式降级并给替代路径（不得静默返回空）。 */
     @Test
     void webSearch_notConfigured_isExplicit(@TempDir Path homeDir) {
-        String out = reg(homeDir).invoke("web_search", Map.of("query", "茅台"));
+        var r = reg(homeDir);
+        assertEquals(ToolStatus.FAILED,
+            r.invokeResult("web_search", Map.of("query", "茅台")).status(), "无 provider 无兜底 → FAILED");
+        String out = r.invoke("web_search", Map.of("query", "茅台"));
         assertTrue(out.contains("未配置"), out);
         assertTrue(out.contains("search_news"), "要给替代方案: " + out);
         assertTrue(out.contains("web_fetch"), "要给替代方案: " + out);
@@ -73,7 +79,10 @@ class WebAbilityTest {
 
     @Test
     void docSearch_emptyCorpus_saysSo(@TempDir Path homeDir) {
-        String out = reg(homeDir).invoke("doc_search", Map.of("query", "茅台"));
+        var r = reg(homeDir);
+        assertEquals(ToolStatus.OK,
+            r.invokeResult("doc_search", Map.of("query", "茅台")).status(), "空结果仍是 OK");
+        String out = r.invoke("doc_search", Map.of("query", "茅台"));
         assertTrue(out.contains("语料为空"), out);
     }
 
@@ -122,6 +131,9 @@ class WebAbilityTest {
             com.jujin.agent.content.fetch.FetchChannel.localOnly(new WebFetcher()),
             new DocSearchStore(docs), sites, docs).registerInto(r);
 
+        assertEquals(ToolStatus.FAILED,
+            r.invokeResult("web_search", Map.of("query", "北京银行 601169")).status(),
+            "兜底抓取被拦 → FAILED");
         String out = r.invoke("web_search", Map.of("query", "北京银行 601169"));
 
         assertTrue(out.contains("未配置搜索 API"), out);
@@ -155,11 +167,53 @@ class WebAbilityTest {
             com.jujin.agent.content.fetch.FetchChannel.localOnly(new WebFetcher()),
             null, new com.jujin.agent.content.search.SiteRegistry(Map.of()), null).registerInto(r);
 
+        assertEquals(ToolStatus.OK, r.invokeResult("web_search", Map.of("query", "任何词")).status());
         String out = r.invoke("web_search", Map.of("query", "任何词"));
 
         assertTrue(out.contains("[E1]"), "搜索结果要编号：" + out);
         assertTrue(out.contains("来源：外部搜索（probe）"), out);
         assertFalse(out.contains("Bing"), "配了 provider 就不该走兜底：" + out);
+    }
+
+    /** 搜索成功但没有命中 → OK（空结果不是失败）。 */
+    @Test
+    void webSearch_emptyIsOk() {
+        var provider = new com.jujin.agent.content.search.SearchProvider() {
+            @Override public String id() { return "probe"; }
+            @Override public boolean ready() { return true; }
+            @Override public com.jujin.agent.content.search.SearchResult search(
+                    com.jujin.agent.content.search.SearchQuery q) {
+                return com.jujin.agent.content.search.SearchResult.ok("probe", List.of());
+            }
+        };
+        var r = new ToolRegistry();
+        new WebAbility(new com.jujin.agent.content.search.WebSearch(provider),
+            com.jujin.agent.content.fetch.FetchChannel.localOnly(new WebFetcher()),
+            null, new com.jujin.agent.content.search.SiteRegistry(Map.of()), null).registerInto(r);
+
+        var result = r.invokeResult("web_search", Map.of("query", "没有这个词"));
+        assertEquals(ToolStatus.OK, result.status());
+        assertTrue(result.text().contains("没有命中"), result.text());
+    }
+
+    /** provider 报错 → FAILED，不能与"没命中"混同。 */
+    @Test
+    void webSearch_providerFailureIsFailed() {
+        var provider = new com.jujin.agent.content.search.SearchProvider() {
+            @Override public String id() { return "probe"; }
+            @Override public boolean ready() { return true; }
+            @Override public com.jujin.agent.content.search.SearchResult search(
+                    com.jujin.agent.content.search.SearchQuery q) {
+                return com.jujin.agent.content.search.SearchResult.failed("probe", "上游 503");
+            }
+        };
+        var r = new ToolRegistry();
+        new WebAbility(new com.jujin.agent.content.search.WebSearch(provider),
+            com.jujin.agent.content.fetch.FetchChannel.localOnly(new WebFetcher()),
+            null, new com.jujin.agent.content.search.SiteRegistry(Map.of()), null).registerInto(r);
+
+        var result = r.invokeResult("web_search", Map.of("query", "任何词"));
+        assertEquals(ToolStatus.FAILED, result.status());
     }
 
     /** 带 run 级账本时，证据编号**跨工具调用连续**（E1 → E2），不是每次都从 E1 数。 */

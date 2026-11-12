@@ -5,6 +5,7 @@ import com.jujin.agent.content.docs.DocumentExtractor;
 import com.jujin.agent.content.docs.DocumentStore;
 import com.jujin.agent.content.docs.InboxStore;
 import com.jujin.agent.runtime.tool.Tool;
+import com.jujin.agent.runtime.tool.ToolResult;
 import com.jujin.agent.runtime.tool.ToolRegistry;
 import com.jujin.freeway.ioc.annotation.Inject;
 
@@ -120,20 +121,24 @@ public void registerInto(ToolRegistry reg, AccountContext account) {
                     "required", List.of("name"));
             }
             @Override public String invoke(Map<String, Object> args) {
+                return invokeResult(args).text();
+            }
+
+            @Override public ToolResult invokeResult(Map<String, Object> args) {
                 String name = String.valueOf(args.get("name")).trim();
                 java.nio.file.Path file;
                 try {
                     file = inbox.resolve(account.accountId(), name);
                 } catch (IllegalArgumentException e) {
                     // 名字非法/不存在 —— 原因回给模型，并提示先 list_inbox
-                    return e.getMessage() + "（可先用 list_inbox 查看有哪些文件）";
+                    return ToolResult.failed(e.getMessage() + "（可先用 list_inbox 查看有哪些文件）");
                 }
                 try {
                     byte[] bytes = Files.readAllBytes(file);
                     var ex = DocumentExtractor.extract(name, bytes, pdf);
                     if (!ex.supported()) {
                         // **明确告知不支持**，绝不返回空正文（否则模型会断言"文件里没内容"）
-                        return "无法读取 " + name + "：" + ex.note();
+                        return ToolResult.failed("无法读取 " + name + "：" + ex.note());
                     }
                     var ref = docs.materialize(DocumentStore.Kind.UPLOAD, name,
                         ex.title(), ex.text(), ex.truncated(), null);
@@ -145,9 +150,9 @@ public void registerInto(ToolRegistry reg, AccountContext account) {
                     if (ex.truncated()) sb.append("（**已截断**，原文更长 —— 结论请只基于给出的部分**）");
                     sb.append("\n来源：").append(ref.id()).append("\n\n");
                     sb.append(ex.text());
-                    return sb.toString();
+                    return ToolResult.ok(sb.toString());
                 } catch (java.io.IOException e) {
-                    return "读取失败：" + e.getMessage() + "（" + name + "）";
+                    return ToolResult.failed("读取失败：" + e.getMessage() + "（" + name + "）");
                 }
             }
         };

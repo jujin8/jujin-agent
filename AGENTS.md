@@ -76,9 +76,11 @@ JJ_DATA=/Users/dzb/Projects/jujin-agent-data/data java -jar jujin-agent-app/targ
 Phase 2a 已迁 9 个副作用单操作（memory_write/forget、add/remove watchlist、setup_profile、
 schedule_create/cancel、save_report、run_cancel）：失败分支显式 `FAILED`。
 Phase 2b 已迁批量：`refresh_data`、`holding_review`、`recompute_factors`、多 code 自选
-返回 `PARTIAL` + 真实计数；`deep_diagnosis` 待定。只读工具仍默认 `OK`，见
-`docs/tool-result-status.md` 的矩阵与 2c 顺序。`toolFailures` 是旧计数（审批未执行也算
-"未完成"）——**新判断用 status/toolRuns，不要再用它区分失败与审批**。
+返回 `PARTIAL` + 真实计数；`deep_diagnosis` 待定。Phase 2c 已迁只读/搜索：
+`get_quote`/`web_search`/`web_fetch`/`doc_search`/`read_document` 源不可用 → `FAILED`，
+空结果保持 `OK`；`get_daily_briefing` 缺节 → `PARTIAL`。其余只读默认 `OK`、异常 `FAILED`。
+`toolFailures` 是旧计数（审批未执行也算"未完成"）——**新判断用 status/toolRuns，
+不要再用它区分失败与审批**。
 
 ### 数据层要点
 
