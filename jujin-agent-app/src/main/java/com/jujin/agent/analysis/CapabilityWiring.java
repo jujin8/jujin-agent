@@ -120,7 +120,12 @@ final class CapabilityWiring {
         b.bind(com.jujin.agent.harness.loop.AsyncTurns.class)
             .to(com.jujin.agent.harness.loop.AsyncTurns.class);
         b.bind(com.jujin.agent.effects.ApprovalGrants.class)
-            .to(com.jujin.agent.effects.ApprovalGrants.class);
+            .to(c -> new com.jujin.agent.effects.ApprovalGrants(
+                c.get(com.jujin.agent.effects.ApprovalGrantStore.class)));
+        b.bind(com.jujin.agent.effects.ApprovalGrantStore.class)
+            .to(com.jujin.agent.effects.InMemoryApprovalGrantStore.class);
+        b.bind(com.jujin.agent.harness.loop.TurnLeaseStore.class)
+            .to(com.jujin.agent.harness.loop.InMemoryTurnLeaseStore.class);
         // 能力层：能力目录（能力 → 工具）。新增能力只需实现 Ability 并注册为 Bean。
         b.bind(com.jujin.agent.harness.ability.AbilityCatalog.class)
             .to(com.jujin.agent.harness.ability.AbilityCatalog.class);

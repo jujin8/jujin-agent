@@ -4,7 +4,9 @@ import com.jujin.agent.abilities.portfolio.PortfolioPort;
 import com.jujin.agent.abilities.portfolio.PortfolioService;
 import com.jujin.agent.account.WatchlistPort;
 import com.jujin.agent.cloud.store.CloudDatabase;
+import com.jujin.agent.cloud.store.PostgresApprovalGrantStore;
 import com.jujin.agent.cloud.store.PostgresDiagnosisStore;
+import com.jujin.agent.cloud.store.PostgresTurnLeaseStore;
 import com.jujin.agent.cloud.store.PostgresMemoryRepository;
 import com.jujin.agent.cloud.store.PostgresAccountDirectory;
 import com.jujin.agent.cloud.store.PostgresScheduleStore;
@@ -14,6 +16,7 @@ import com.jujin.agent.cloud.store.PostgresSessionStore;
 import com.jujin.agent.cloud.store.PostgresWatchlistStore;
 import com.jujin.agent.runtime.event.EventProtocol;
 import com.jujin.agent.runtime.identity.RequestAccount;
+import com.jujin.agent.runtime.session.SessionKey;
 import com.jujin.agent.runtime.identity.RequestContext;
 import com.jujin.agent.abilities.support.profile.InvestorProfile;
 import com.jujin.agent.assess.core.DiagnosisResult;
@@ -181,6 +184,29 @@ class CloudStorageAdaptersTest {
             "active lease 不能被抢");
         Thread.sleep(600);
         assertTrue(store.acquireArchiveLease("replica-B", 60_000L));
+    }
+
+    @Test
+    void turnLeaseAndApprovalsAreShared() {
+        var key = SessionKey.of("acc", "s");
+        var leases = new PostgresTurnLeaseStore(database);
+        assertTrue(leases.tryStart(key, 1L));
+        assertFalse(leases.tryStart(key, 2L), "同一会话只能有一轮");
+        assertTrue(leases.isRunning(key));
+        leases.heartbeat(key, 1L);
+        assertTrue(leases.cancel(key));
+        assertTrue(leases.isCancelled(key));
+        assertTrue(leases.markStall(key));
+        assertFalse(leases.markStall(key), "同一段卡住只通知一次");
+        leases.finish(key, 1L);
+        assertFalse(leases.isRunning(key));
+
+        var grants = new PostgresApprovalGrantStore(database);
+        grants.grant(key, "save_report");
+        assertTrue(grants.isGranted(key, "save_report"));
+        assertEquals(List.of("save_report"), grants.granted(key));
+        grants.revoke(key, "save_report");
+        assertFalse(grants.isGranted(key, "save_report"));
     }
 
     @Test

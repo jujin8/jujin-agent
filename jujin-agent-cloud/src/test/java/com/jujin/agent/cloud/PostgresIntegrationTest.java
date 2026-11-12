@@ -4,6 +4,9 @@ import com.jujin.agent.cloud.store.CloudDatabase;
 import com.jujin.agent.cloud.store.PostgresAccountDatabases;
 import com.jujin.agent.cloud.store.PostgresScheduleStore;
 import com.jujin.agent.cloud.store.PostgresSessionStore;
+import com.jujin.agent.cloud.store.PostgresTurnLeaseStore;
+import com.jujin.agent.cloud.store.PostgresApprovalGrantStore;
+import com.jujin.agent.runtime.session.SessionKey;
 import com.jujin.agent.ledger.AttributionStore;
 import com.jujin.agent.scheduler.ScheduleStore;
 import com.jujin.agent.storage.port.Decision;
@@ -128,6 +131,26 @@ class PostgresIntegrationTest {
         assertFalse(store.acquireArchiveLease("replica-A", 60_000L));
         Thread.sleep(600);
         assertTrue(store.acquireArchiveLease("replica-A", 60_000L));
+    }
+
+    @Test
+    void turnLeaseAndApprovalsAreSharedOnPostgres() {
+        var db = db();
+        var key = SessionKey.of("it-lease", "s");
+        var leases = new PostgresTurnLeaseStore(db);
+        assertTrue(leases.tryStart(key, 1L));
+        assertFalse(leases.tryStart(key, 2L));
+        leases.heartbeat(key, 1L);
+        assertTrue(leases.cancel(key));
+        assertTrue(leases.isCancelled(key));
+        leases.finish(key, 1L);
+        assertFalse(leases.isRunning(key));
+
+        var grants = new PostgresApprovalGrantStore(db);
+        grants.grant(key, "save_report");
+        assertTrue(grants.isGranted(key, "save_report"));
+        grants.revoke(key, "save_report");
+        assertFalse(grants.isGranted(key, "save_report"));
     }
 
     @Test

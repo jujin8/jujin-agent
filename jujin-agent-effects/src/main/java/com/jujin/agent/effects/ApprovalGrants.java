@@ -3,9 +3,6 @@ package com.jujin.agent.effects;
 import com.jujin.agent.runtime.session.SessionKey;
 
 import java.util.List;
-import java.util.Map;
-import java.util.Set;
-import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * 会话级授权 —— 用户说过"可以"之后，**同一会话内**这个工具不再问。
@@ -22,42 +19,44 @@ import java.util.concurrent.ConcurrentHashMap;
  */
 public final class ApprovalGrants {
 
-    /** sessionId → 已授权工具名。 */
-    private final Map<SessionKey, Set<String>> grants = new ConcurrentHashMap<>();
+    private final ApprovalGrantStore store;
+
+    /** 无容器/测试：单进程内存实现。 */
+    public ApprovalGrants() {
+        this(new InMemoryApprovalGrantStore());
+    }
+
+    public ApprovalGrants(ApprovalGrantStore store) {
+        this.store = store == null ? new InMemoryApprovalGrantStore() : store;
+    }
 
     /** 授权（幂等）。 */
     public void grant(SessionKey key, String toolName) {
-        if (key == null || toolName == null || toolName.isBlank()) return;
-        grants.computeIfAbsent(key, k -> ConcurrentHashMap.newKeySet()).add(toolName);
+        store.grant(key, toolName);
     }
 
     /** 撤销。 */
     public void revoke(SessionKey key, String toolName) {
-        var set = grants.get(key);
-        if (set == null || toolName == null) return;
-        set.remove(toolName);
-        if (set.isEmpty()) grants.remove(key);
+        store.revoke(key, toolName);
     }
 
     /** 是否已授权。 */
     public boolean isGranted(SessionKey key, String toolName) {
-        var set = grants.get(key);
-        return set != null && set.contains(toolName);
+        return store.isGranted(key, toolName);
     }
 
     /** 某会话已授权的工具（排序后返回，便于展示）。 */
     public List<String> granted(SessionKey key) {
-        var set = grants.get(key);
-        return set == null ? List.of() : set.stream().sorted().toList();
+        return store.granted(key);
     }
 
     /** 会话结束/清理时调用。 */
     public void clear(SessionKey key) {
-        if (key != null) grants.remove(key);
+        store.clear(key);
     }
 
     /** 当前被授权过的会话数（观测）。 */
     public int sessionCount() {
-        return grants.size();
+        return store.sessionCount();
     }
 }

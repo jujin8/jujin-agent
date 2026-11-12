@@ -1,0 +1,21 @@
+package com.jujin.agent.effects;
+
+import com.jujin.agent.runtime.session.SessionKey;
+
+import java.util.List;
+
+/** 会话级审批授权存储端口：本地内存 / cloud 共享 Postgres。 */
+public interface ApprovalGrantStore {
+
+    void grant(SessionKey key, String toolName);
+
+    void revoke(SessionKey key, String toolName);
+
+    boolean isGranted(SessionKey key, String toolName);
+
+    List<String> granted(SessionKey key);
+
+    void clear(SessionKey key);
+
+    int sessionCount();
+}

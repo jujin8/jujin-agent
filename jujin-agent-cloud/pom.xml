@@ -22,6 +22,8 @@
         <dependency><groupId>com.jujin8.freeway</groupId><artifactId>jujin-agent-storage</artifactId><version>${project.version}</version></dependency>
         <dependency><groupId>com.jujin8.freeway</groupId><artifactId>jujin-agent-account</artifactId><version>${project.version}</version></dependency>
         <dependency><groupId>com.jujin8.freeway</groupId><artifactId>jujin-agent-runtime</artifactId><version>${project.version}</version></dependency>
+        <dependency><groupId>com.jujin8.freeway</groupId><artifactId>jujin-agent-effects</artifactId><version>${project.version}</version></dependency>
+        <dependency><groupId>com.jujin8.freeway</groupId><artifactId>jujin-agent-harness</artifactId><version>${project.version}</version></dependency>
 
         <dependency><groupId>com.jujin8.freeway</groupId><artifactId>freeway-boot</artifactId></dependency>
         <dependency><groupId>com.jujin8.freeway</groupId><artifactId>freeway-http</artifactId></dependency>

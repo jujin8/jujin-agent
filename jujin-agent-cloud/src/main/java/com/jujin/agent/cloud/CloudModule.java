@@ -9,6 +9,8 @@ import com.jujin.agent.storage.memory.AgentMemoryStore;
 import com.jujin.agent.abilities.support.profile.UserProfilePort;
 import com.jujin.agent.session.SessionStorePort;
 import com.jujin.agent.scheduler.ScheduleStorePort;
+import com.jujin.agent.effects.ApprovalGrantStore;
+import com.jujin.agent.harness.loop.TurnLeaseStore;
 import com.jujin.agent.assess.store.DiagnosisStorePort;
 import com.jujin.agent.ledger.AttributionStore;
 import com.jujin.agent.ledger.AttributionStorePort;
@@ -17,8 +19,10 @@ import com.jujin.agent.cloud.store.CloudDatabase;
 import com.jujin.agent.cloud.store.PostgresMemoryRepository;
 import com.jujin.agent.cloud.store.PostgresPortfolioRepository;
 import com.jujin.agent.cloud.store.PostgresAccountDatabases;
+import com.jujin.agent.cloud.store.PostgresApprovalGrantStore;
 import com.jujin.agent.cloud.store.PostgresAccountDirectory;
 import com.jujin.agent.cloud.store.PostgresSessionStore;
+import com.jujin.agent.cloud.store.PostgresTurnLeaseStore;
 import com.jujin.agent.cloud.store.PostgresDiagnosisStore;
 import com.jujin.agent.cloud.store.PostgresScheduleStore;
 import com.jujin.agent.cloud.store.PostgresUserProfileStore;
@@ -65,6 +69,13 @@ public final class CloudModule implements ModuleEx {
         binder.bind(CloudDatabase.class).to(CloudDatabase.class);
         binder.bind(WatchlistPort.class).id("postgres")
             .to(PostgresWatchlistStore.class).primary();
+        binder.bind(TurnLeaseStore.class).id("postgres")
+            .to(PostgresTurnLeaseStore.class).primary();
+        binder.bind(ApprovalGrantStore.class).id("postgres")
+            .to(PostgresApprovalGrantStore.class).primary();
+        binder.bind(com.jujin.agent.effects.ApprovalGrants.class)
+            .to(c -> new com.jujin.agent.effects.ApprovalGrants(
+                c.get(ApprovalGrantStore.class))).primary();
         binder.bind(PortfolioPort.class).id("postgres")
             .to(c -> new PortfolioService(new PostgresPortfolioRepository(c.get(CloudDatabase.class))))
             .primary();
