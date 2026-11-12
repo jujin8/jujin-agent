@@ -4309,3 +4309,28 @@ cloud 适配器与入口（5）下一步。
 本地存储端口仍绑定 local 实现；Postgres/对象存储适配器待下一步替换端口绑定。
 
 `mvn verify` 全绿；测试 1745 → 1756。
+
+
+### 账户/云改造 6：cloud Postgres 端口实现（2026-11-12）
+
+`jujin-agent-cloud` 增加 Postgres 存储层：
+
+- `CloudDatabase`：连接池配置（`agent.cloud.postgres.url/username/password` +
+  `pool.max-size/min-idle/connection-timeout`），启动时执行 `db/schema/cloud/` 迁移
+  （独立账本 `_migrations_cloud`）；URL 缺失直接失败，不回落本地；
+- `db/schema/cloud/V1__init.sql`：`cloud_watchlist`、`cloud_portfolio`、`cloud_memory`、
+  `cloud_session`，共享 schema、每表带 `account_id`；
+- 四个端口替换为 Postgres 实现并 `.primary()`：
+  - `PostgresWatchlistStore` → `WatchlistPort`
+  - `PostgresPortfolioRepository` + `PortfolioService` → `PortfolioPort`
+  - `PostgresMemoryRepository` + `AgentMemoryStore` → `AgentMemoryPort`
+  - `PostgresSessionStore` → `SessionStorePort`
+- 本地实现保留：`DataModule`/`SessionModule` 仍绑定本地具体类；cloud 的端口主绑定覆盖注入，
+  业务逻辑（组合计算、记忆检索、seq/三态）不复制。
+
+测试用 H2 PostgreSQL 模式跑端口契约（连接池/迁移/账户隔离/组合/记忆/会话队列），不依赖外部 PG；
+真实部署需在 cloud 运行时提供 PostgreSQL JDBC 驱动。测试 1756 → 1760，`mvn verify` 全绿。
+
+**未完成/边界**：`DiagnosisStore`、`ScheduleStore`、`AccountStore`、`UserProfileStore` 仍本地；
+`cloud_session` 当前是单行 JSONL，多副本并发写需要行锁/事件表分片；`CloudApp` 的行情/调度
+仍复用本地实现，真实生产需按端口继续替换。

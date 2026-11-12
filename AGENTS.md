@@ -83,8 +83,9 @@ JJ_DATA=/Users/dzb/Projects/jujin-agent-data/data java -jar jujin-agent-app/targ
 `scripts/check-retired.sh` 会拦住回退。
 
 **存储端口**: `WatchlistPort` / `PortfolioPort` / `SessionStorePort` / `AgentMemoryPort`
-由本地实现（`WatchlistStore` / `PortfolioService` / `SessionStore` / `AgentMemoryStore`）实现，
-wiring 绑定端口；新增云端适配器时实现端口，不改业务逻辑。
+由本地实现（`WatchlistStore` / `PortfolioService` / `SessionStore` / `AgentMemoryStore`）实现；
+cloud 用 `jujin-agent-cloud` 的 Postgres 实现以 `.primary()` 覆盖，业务逻辑不复制。
+Postgres 连接池/迁移见 `CloudDatabase` 与 `db/schema/cloud/`。
 
 **文档读取**: `read_document` 的 PDF 分支走 `PdfBoxTextExtractor`（PDFBox 2.0.37，
 32MB / 200 页 / 30s，只抽嵌入文字）；扫描件无文字走 `PdfOcrExtractor` 降级，

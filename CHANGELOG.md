@@ -948,8 +948,14 @@ LocalDataStore.query(spec)
 
 测试：`HotMoneyOnlineFallbackTest` 2 例（无客户端不抛、在线内容不得含 `null%`）。
 
----
+## 账户/云改造 6：cloud Postgres 端口实现（2026-11-12）
 
+`jujin-agent-cloud` 增加 `CloudDatabase`（连接池 + `db/schema/cloud` 迁移）和 PostgreSQL 端口
+实现：Watchlist、Portfolio、Memory、Session。cloud 以 `.primary()` 覆盖本地端口绑定，业务逻辑
+仍复用现有 store/service；本地 profile 绑定不变。H2 PostgreSQL 模式测试迁移与端口契约，
+测试 1756 → 1760，`mvn verify` 全绿。诊断/调度/账户目录等仍为本地实现。
+
+---
 ## 把故障变成防呆（2026-11-07）
 
 YG 的判断："即使发现和基准不一样也做不了什么，确保现在做的都对才是最重要的。"
