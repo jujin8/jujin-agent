@@ -1410,8 +1410,13 @@ HK/US 暂无指数数据则明确 null，不编基准）。修后 `ret_filled=66
 `PastEntry.reportsJson`（滚动子集，会被 rotate 淘汰）。这就是步骤 1 要补的结构：
 角色级判责落库。
 
----
+## 账户/云改造 13：归档选主（2026-11-12）
 
+新增 `cloud_archive_lease` 与 `acquireArchiveLease/releaseArchiveLease`；`CloudSessionArchiver`
+每个副本启动每日定时器，但只有取得租约的副本执行归档，结束后释放。测试 1771 → 1773，
+`mvn verify` 全绿；真实 PG 选主用例本机跳过。
+
+---
 ## 财报全市场回填：三次「沉默的失败」（2026-11-06）
 
 `fin_data` 从 0 → 全面回填。过程中连续踩了三个"**没有报错、但数据没进来**"的坑，

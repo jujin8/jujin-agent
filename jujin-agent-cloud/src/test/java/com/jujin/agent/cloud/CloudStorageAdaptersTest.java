@@ -165,6 +165,25 @@ class CloudStorageAdaptersTest {
     }
 
     @Test
+    void archiveLeaderLeaseIsExclusive() throws Exception {
+        var store = new PostgresSessionStore(database);
+        assertTrue(store.acquireArchiveLease("replica-A", 60_000L));
+        assertFalse(store.acquireArchiveLease("replica-B", 60_000L),
+            "同一时刻只能有一个归档 leader");
+        store.releaseArchiveLease("replica-A");
+        assertTrue(store.acquireArchiveLease("replica-B", 60_000L),
+            "释放后其他副本可以接管");
+
+        // 过期租约可被抢占
+        store.releaseArchiveLease("replica-B");
+        assertTrue(store.acquireArchiveLease("replica-A", 500L));
+        assertFalse(store.acquireArchiveLease("replica-B", 60_000L),
+            "active lease 不能被抢");
+        Thread.sleep(600);
+        assertTrue(store.acquireArchiveLease("replica-B", 60_000L));
+    }
+
+    @Test
     void sessionEventsAndQueuesArePersisted() {
         var store = new PostgresSessionStore(database);
         long seq = store.nextSeq("local", "s1");

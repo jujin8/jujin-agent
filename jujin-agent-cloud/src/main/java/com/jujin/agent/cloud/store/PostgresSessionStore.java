@@ -375,6 +375,45 @@ public final class PostgresSessionStore implements SessionStorePort {
         return out;
     }
 
+    /**
+     * 尝试取得归档选主租约。只有 CAS/过期抢占成功的副本能执行归档。
+     *
+     * @param owner 副本标识（host:pid:uuid）
+     * @param ttlMs 租约时长；归档通常很快，但留足余量避免半途被抢
+     */
+    public boolean acquireArchiveLease(String owner, long ttlMs) {
+        long now = System.currentTimeMillis();
+        long expires = now + Math.max(1, ttlMs);
+        var acquired = new boolean[1];
+        db.transaction(() -> {
+            var current = db.query("SELECT owner, expires_at FROM cloud_archive_lease "
+                    + "WHERE lease_id = 'session-archive'").one(Row.class).orElse(null);
+            if (current == null) {
+                db.execute("INSERT INTO cloud_archive_lease(lease_id, owner, expires_at) "
+                    + "VALUES ('session-archive', ?, ?)", owner, expires);
+                acquired[0] = true;
+                return;
+            }
+            long currentExpires = current.longValue("expires_at");
+            String currentOwner = current.string("owner");
+            if (currentExpires > now && !owner.equals(currentOwner)) {
+                acquired[0] = false;
+                return;
+            }
+            int rows = db.execute("UPDATE cloud_archive_lease SET owner = ?, expires_at = ? "
+                    + "WHERE lease_id = 'session-archive' AND (expires_at <= ? OR owner = ?)",
+                owner, expires, now, owner).rows();
+            acquired[0] = rows > 0;
+        });
+        return acquired[0];
+    }
+
+    /** 释放归档租约；不是当前 owner 时 no-op。 */
+    public void releaseArchiveLease(String owner) {
+        db.execute("UPDATE cloud_archive_lease SET expires_at = 0 "
+            + "WHERE lease_id = 'session-archive' AND owner = ?", owner);
+    }
+
     /** V3→V4：把旧基表事件搬到按月分区，然后清空基表（基表保留给旧读取路径）。 */
     private void migrateBaseEventTable() {
         try {

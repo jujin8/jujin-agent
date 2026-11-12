@@ -7,24 +7,27 @@ import com.jujin.freeway.ioc.annotation.Inject;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import java.util.UUID;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
 
 /**
- * cloud 会话事件归档 —— **每日定时**把超过保留期的完整月分区移入归档表并删除。
+ * cloud 会话事件归档 —— **选主 + 每日定时**把超过保留期的完整月分区归档。
  *
- * <p>启动时先跑一次（重启/升级后立刻收敛），之后按固定间隔（默认 1440 分钟）执行。
- * 只处理已经过去的整月，当前月永不归档；多副本同时删除分区会有一个失败，
- * 属于幂等可接受竞态（表/注册项已不存在）。
+ * <p>每个副本都会起定时器，但只有拿到 `cloud_archive_lease` 的副本执行归档；
+ * 租约过期后其他副本可接管。启动先试一次，之后每
+ * `agent.cloud.session.archive-interval-minutes`（默认 1440）重试。
  */
 public final class CloudSessionArchiver implements RuntimeHook {
 
     private static final Logger LOG = LoggerFactory.getLogger(CloudSessionArchiver.class);
+    private static final long LEASE_TTL_MS = 30 * 60 * 1000;
 
     private final PostgresSessionStore store;
     private final int retentionMonths;
     private final long intervalMinutes;
+    private final String ownerId = ownerId();
     private final ScheduledExecutorService executor = Executors.newSingleThreadScheduledExecutor(
         Thread.ofPlatform().daemon(true).name("cloud-session-archive").factory());
 
@@ -39,23 +42,40 @@ public final class CloudSessionArchiver implements RuntimeHook {
         this.intervalMinutes = Math.max(1, intervalMinutes);
     }
 
-    @Override
-    public void start(Container container) {
-        runArchive();
-        executor.scheduleWithFixedDelay(this::runArchive, intervalMinutes, intervalMinutes,
-            TimeUnit.MINUTES);
-        LOG.info("[cloud] 会话归档已启动：保留 {} 个月，每 {} 分钟检查", retentionMonths, intervalMinutes);
+    private static String ownerId() {
+        try {
+            return java.net.InetAddress.getLocalHost().getHostName()
+                + ":" + ProcessHandle.current().pid() + ":" + UUID.randomUUID();
+        } catch (Exception e) {
+            return "replica-" + UUID.randomUUID();
+        }
     }
 
-    /** 启动先跑一次 + 定时任务共用；异常不终止后续周期。 */
-    void runArchive() {
+    @Override
+    public void start(Container container) {
+        runArchiveAsLeader();
+        executor.scheduleWithFixedDelay(this::runArchiveAsLeader, intervalMinutes, intervalMinutes,
+            TimeUnit.MINUTES);
+        LOG.info("[cloud] 会话归档已启动：保留 {} 个月，每 {} 分钟选主检查",
+            retentionMonths, intervalMinutes);
+    }
+
+    /** 只有选主成功的副本执行；异常不终止后续周期。 */
+    void runArchiveAsLeader() {
+        if (!store.acquireArchiveLease(ownerId, LEASE_TTL_MS)) {
+            LOG.debug("[cloud] 本副本未取得归档租约，跳过本轮");
+            return;
+        }
         try {
             int archived = store.archiveOldPartitions(retentionMonths);
             if (archived > 0) {
-                LOG.info("[cloud] 会话事件归档 {} 行（保留 {} 个月）", archived, retentionMonths);
+                LOG.info("[cloud] 会话事件归档 {} 行（owner={}，保留 {} 个月）",
+                    archived, ownerId, retentionMonths);
             }
         } catch (RuntimeException e) {
             LOG.warn("[cloud] 会话事件归档跳过: {}", e.getMessage());
+        } finally {
+            store.releaseArchiveLease(ownerId);
         }
     }
 

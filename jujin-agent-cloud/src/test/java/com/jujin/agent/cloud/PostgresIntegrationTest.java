@@ -112,6 +112,18 @@ class PostgresIntegrationTest {
     }
 
     @Test
+    void archiveLeaderLeaseIsExclusiveOnPostgres() throws Exception {
+        var store = new PostgresSessionStore(db());
+        assertTrue(store.acquireArchiveLease("replica-A", 60_000L));
+        assertFalse(store.acquireArchiveLease("replica-B", 60_000L));
+        store.releaseArchiveLease("replica-A");
+        assertTrue(store.acquireArchiveLease("replica-B", 500L));
+        assertFalse(store.acquireArchiveLease("replica-A", 60_000L));
+        Thread.sleep(600);
+        assertTrue(store.acquireArchiveLease("replica-A", 60_000L));
+    }
+
+    @Test
     void scheduleLeaseClaimIsExclusiveOnPostgres() throws Exception {
         var store = new PostgresScheduleStore(db());
         String account = "it-" + System.nanoTime();

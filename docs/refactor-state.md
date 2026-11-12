@@ -4465,3 +4465,19 @@ seq 分配会串行（正确性优先）；旧 JSONL 迁移失败只告警，需
 
 **边界**：每日定时从进程启动时刻起算，不做跨副本选主（多副本会各自归档，删除操作幂等）；
 分区裁剪是应用层 SQL 列表，不是数据库原生 partition pruning；归档当前月永不处理。
+
+
+### 账户/云改造 13：归档选主（2026-11-12）
+
+- `db/schema/cloud/V6__archive_lease.sql` 新增 `cloud_archive_lease`；
+- `PostgresSessionStore.acquireArchiveLease(owner, ttl)` / `releaseArchiveLease(owner)`：
+  事务内检查租约，active 且 owner 不同则失败；过期可抢占；
+- `CloudSessionArchiver` 每个副本都起每日定时器，但只有拿到租约的副本执行归档；
+  启动先试一次，之后按 `archive-interval-minutes`（默认 1440）重试；
+- 租约 TTL 30 分钟；归档结束释放；异常也释放，下一轮重新选主；
+- H2 双 owner 互斥/释放/过期抢占测试；真实 PG 集成测试增加同一用例。
+
+测试 1771 → 1773（+1 H2 选主，+1 PG 默认跳过）；`mvn verify` 全绿。
+
+**边界**：租约固定 30 分钟不续租，归档若超过 30 分钟可能被另一副本接管（当前归档预期远小于此）；
+选主只约束归档，不影响会话写入/调度租约；多副本仍需共享 Postgres。
