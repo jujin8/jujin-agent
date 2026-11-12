@@ -4150,3 +4150,11 @@ web_search/doc_search/search_news 和 web_fetch 的结果文本。测试 1641 �
 新增 38 个参数的 `@ParameterizedTest`：逐条声明无工具告警、有工具结果不告警（命令类只测告警）。
 顺带修出 `无法读取 研报.pdf：…` 的文档声明匹配缺口（文件名在冒号前）。
 测试 1649 → 1687。
+
+
+### PDF 文本读取：PDFBox（2026-11-12）
+
+下载并加入 `org.apache.pdfbox:pdfbox:2.0.37`；新增 `PdfBoxTextExtractor`
+（32MB / 200 页 / 30s，独立守护线程，临时文件内存策略，逐页标记，加密拒绝，空文字交给 OCR 降级），
+`CapabilityWiring` 从 `UNAVAILABLE` 换绑。`read_document` / `list_inbox` 真正支持文本型 PDF；
+扫描件仍显式降级。测试 1687 → 1693。

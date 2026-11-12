@@ -1,6 +1,6 @@
 # Changelog — 架构演进轮次
 
-> 最后更新: 2026-11-11 | jujin-agent v0.1.12
+> 最后更新: 2026-11-12 | jujin-agent v0.1.12
 
 ---
 
@@ -596,6 +596,18 @@ PARTIAL 只支持部分失败）。
 - 原有回归保留；结果声明清单与参数化用例共用同一组标签。
 
 测试 1649 → 1687（+38 参数化调用）；全仓 `mvn verify` 已跑。
+
+### 33. PDF 文本读取：PDFBox 实现（2026-11-12）
+
+- 联网下载 `org.apache.pdfbox:pdfbox:2.0.37`，加进 `jujin-agent-content`，并登记
+  `scripts/deps-packages.txt`（`pdfbox org.apache.pdfbox.`）。
+- 新增 `PdfBoxTextExtractor`：32MB / 200 页 / 30s 上限；独立守护线程解析，超时取消；
+  `PDDocument` 用临时文件内存策略；逐页输出 `--- 第 N 页 ---`；加密 PDF 明确拒绝；
+  只有页码标记/空白时返回空串，交给 `DocumentExtractor` 报“需要 OCR”。
+- `CapabilityWiring` 从 `UNAVAILABLE` 换绑到 PDFBox；`read_document` / `list_inbox`
+  现在真正支持文本型 PDF，扫描件仍显式降级，绝不返回空正文。
+- 测试：新增 PDFBox 真文件测试 5 例、`DocumentAbility` 真实 PDF 读取 1 例。
+  测试 1687 → 1693；全仓 `mvn verify` 通过（0 失败）。
 
 ### 验收
 
@@ -5273,9 +5285,10 @@ pdfjs.getDocument({
 **研报与年报就是 PDF** —— 所以 PDF 不是延后，是**需求已到期**。
 `jujin-agent-tool-inventory.md` 已同步更正（划掉原判断并写明新理由）。
 
-### 当前唯一阻塞：离线取不到 pdfbox
+### 当时的唯一阻塞：离线取不到 pdfbox
 
 `~/.m2` 无 pdfbox/openhtmltopdf，全盘也无该 jar。所以这轮**只做接缝，不做假装**。
+（**已解决，2026-11-12**：下载 PDFBox 2.0.37，新增 `PdfBoxTextExtractor` 并换绑；见本节末尾。）
 
 **`PdfTextExtractor`（data/web）**：
 
@@ -5301,7 +5314,8 @@ pdfjs 约 60 行含 shim）+ 容器换绑一行。**其余代码一行不用改*
 **空文字说明 OCR 缺失** / 抛错透出原因 / PDF 路径同样截断 / 非 PDF 不受影响）。
 全 reactor `mvn -o test` BUILD SUCCESS；`data 227 / runtime 25 / quant 135 / analyst 45 / app 110 = 542 passed`，0 failure，skip 2。
 
-**待办（需联网）**：加 pdfbox 依赖 + 实现 `PdfBoxTextExtractor` + 换绑。
+**已落地（2026-11-12）**：`org.apache.pdfbox:pdfbox:2.0.37` + `PdfBoxTextExtractor`
++ `CapabilityWiring` 换绑；32MB / 200 页 / 30s，只抽嵌入文字，扫描件仍报 OCR 缺失。
 
 ---
 
@@ -5322,7 +5336,7 @@ pdfjs 约 60 行含 shim）+ 容器换绑一行。**其余代码一行不用改*
 |---|---|
 | txt / md / csv / json | ✅ 纯文本，带 charset 兜底 |
 | html / htm | ✅ jsoup 抽标题与正文 |
-| **pdf** | ❌ **显式降级** —— pdfbox 依赖当前离线环境取不到；**明确告知并给替代路径**（导出 txt/md/html，或粘贴正文） |
+| **pdf** | ✅（PDFBox 2.0.37）—— 只抽嵌入文字；扫描件无文字显式提示需要 OCR，不返回空正文 |
 | office（docx/xlsx/ppt） | ❌ 显式降级 —— 需 POI（约 10MB） |
 
 **为什么不支持时必须说出来**：投喂 PDF 却得到空正文，模型会断言"这份文件里没有相关内容" ——

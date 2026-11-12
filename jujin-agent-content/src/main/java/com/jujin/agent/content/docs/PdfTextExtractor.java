@@ -1,15 +1,18 @@
 package com.jujin.agent.content.docs;
 
 /**
- * PDF 正文抽取的**接缝** —— 接口先就位，实现等依赖到位。
+ * PDF 正文抽取的**接缝**。
  *
- * <p><b>两条实现路线都可行（这个接口同时容纳它们）</b>：
+ * <p><b>现状</b>：{@link PdfBoxTextExtractor} 已实现生产路径（PDFBox 2.0.37，32MB / 200 页 /
+ * 30s 超时；只抽嵌入文字，不 OCR）。{@link #UNAVAILABLE} 保留给测试/离线装配。
+ *
+ * <p><b>两条实现路线曾同时可行（这个接口同时容纳它们）</b>：
  *
  * <table>
  *   <tr><th>路线</th><th>来源</th><th>要求</th><th>权衡</th></tr>
- *   <tr><td><b>PDFBox</b>（Java）</td><td>solon-ai `PdfTool`</td>
+ *   <tr><td><b>PDFBox</b>（Java）</td><td>{@link PdfBoxTextExtractor}</td>
  *       <td>pom 加 `org.apache.pdfbox:pdfbox`（约 6MB）</td>
- *       <td>JIT 执行，快；纯 Java 无 shim</td></tr>
+ *       <td>JIT 执行，快；纯 Java 无 shim（当前采用）</td></tr>
  *   <tr><td><b>pdfjs</b>（JS on GraalJS）</td><td>cindy `reviewPdfUtilityProcess`</td>
  *       <td>GraalJS 就位 + `pdfjs-dist` 包（约 1.6MB）+ 三个 shim</td>
  *       <td>复用 cindy 已验证的配置；但 stock JDK 上解释执行，大 PDF 慢</td></tr>
@@ -23,7 +26,7 @@ package com.jujin.agent.content.docs;
  * 在 GraalJS 里需要补的只有三个 shim：{@code Promise}（自带）、{@code setTimeout}、
  * {@code structuredClone}；且三者都在我们的沙箱默认关闭集合之外，要**显式放行**。
  *
- * <p>所以接缝不是"只能等 PDFBox"：联网后无论走哪条，都只需新增一个实现类 + 换绑一行。
+ * <p>所以接缝不是"只能等 PDFBox"：无论走哪条，都只需一个实现类 + 换绑一行。
  *
  * <p><b>三条安全约束（借自 cindy 的 pdfInspector 设计）</b>：PDF 属于**不可信输入**
  * （模型生成 / 用户投喂都可能畸形）。所以实现必须：

@@ -3,11 +3,13 @@ package com.jujin.agent.abilities.document;
 import com.jujin.agent.storage.AccountContext;
 import com.jujin.agent.content.docs.DocumentStore;
 import com.jujin.agent.content.docs.InboxStore;
+import com.jujin.agent.content.docs.PdfBoxTextExtractor;
 import com.jujin.agent.runtime.tool.ToolRegistry;
 import com.jujin.agent.runtime.core.ToolStatus;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
+import java.io.ByteArrayOutputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.util.Map;
@@ -21,6 +23,31 @@ class DocumentAbilityTest {
         var r = new ToolRegistry();
         new DocumentAbility(new InboxStore(homeDir), new DocumentStore(homeDir)).registerInto(r, account);
         return r;
+    }
+
+    /** 生产装配：注入 PDFBox 抽取器。 */
+    private static ToolRegistry regWithPdf(Path homeDir, AccountContext account) {
+        var r = new ToolRegistry();
+        new DocumentAbility(new InboxStore(homeDir), new DocumentStore(homeDir),
+            new PdfBoxTextExtractor()).registerInto(r, account);
+        return r;
+    }
+
+    private static byte[] pdfWithText(String text) throws Exception {
+        try (var doc = new org.apache.pdfbox.pdmodel.PDDocument();
+             var out = new ByteArrayOutputStream()) {
+            var page = new org.apache.pdfbox.pdmodel.PDPage();
+            doc.addPage(page);
+            try (var cs = new org.apache.pdfbox.pdmodel.PDPageContentStream(doc, page)) {
+                cs.beginText();
+                cs.setFont(org.apache.pdfbox.pdmodel.font.PDType1Font.HELVETICA, 12);
+                cs.newLineAtOffset(72, 700);
+                cs.showText(text);
+                cs.endText();
+            }
+            doc.save(out);
+            return out.toByteArray();
+        }
     }
 
     @Test
@@ -61,7 +88,25 @@ class DocumentAbilityTest {
         assertEquals(1, r.hits().size(), "投喂内容应进入本地语料");
     }
 
-    /** PDF 不支持时必须明说，且**不得返回空正文**（模型会以为文件没内容）。 */
+    /** 注入 PDFBox 后，read_document 真正读取文本型 PDF。 */
+    @Test
+    void readDocument_readsTextPdfWithPdfBox(@TempDir Path homeDir) throws Exception {
+        new InboxStore(homeDir).put(AccountContext.LOCAL_ID, "研报.pdf",
+            pdfWithText("PDF body text"));
+
+        var tools = regWithPdf(homeDir, AccountContext.local());
+        String list = tools.invoke("list_inbox", Map.of());
+        assertFalse(list.contains("格式暂不支持"), "PDFBox 到位后 PDF 应算支持: " + list);
+
+        assertEquals(ToolStatus.OK,
+            tools.invokeResult("read_document", Map.of("name", "研报.pdf")).status());
+        String out = tools.invoke("read_document", Map.of("name", "研报.pdf"));
+        assertTrue(out.contains("PDF body text"), out);
+        assertTrue(out.contains("--- 第 1 页 ---"), out);
+        assertTrue(out.contains("字符数"), out);
+    }
+
+    /** 默认（未注入）仍显式降级：不得返回空正文（模型会以为文件没内容）。 */
     @Test
     void readDocument_pdfExplicitAndNoEmptyBody(@TempDir Path homeDir) throws Exception {
         new InboxStore(homeDir).put(AccountContext.LOCAL_ID, "研报.pdf", new byte[]{0x25, 0x50, 0x44, 0x46});

@@ -30,6 +30,8 @@
         <dependency><groupId>org.slf4j</groupId><artifactId>slf4j-api</artifactId></dependency>
         <!-- HTML → 文本（web_fetch 与 read_document 的 html 分支共用） -->
         <dependency><groupId>org.jsoup</groupId><artifactId>jsoup</artifactId><version>1.19.1</version></dependency>
+        <!-- PDF 文本抽取；只读嵌入文字，不做 OCR（扫描件会显式降级） -->
+        <dependency><groupId>org.apache.pdfbox</groupId><artifactId>pdfbox</artifactId><version>2.0.37</version></dependency>
 
         <!-- Test -->
         <dependency><groupId>org.junit.jupiter</groupId><artifactId>junit-jupiter</artifactId><scope>test</scope></dependency>

@@ -23,6 +23,7 @@ junit-jupiter      org.junit.jupiter.
 pinyin4j           net.sourceforge.pinyin4j.
 caffeine           com.github.benmanes.caffeine.
 jsoup              org.jsoup.
+pdfbox             org.apache.pdfbox.
 jline              org.jline.
 
 # ── 运行期发现，不进 import ────────────────────────────────────────

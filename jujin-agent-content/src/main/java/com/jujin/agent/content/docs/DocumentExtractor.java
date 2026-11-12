@@ -14,7 +14,7 @@ import java.util.Locale;
  *   <tr><th>格式</th><th>支持</th><th>说明</th></tr>
  *   <tr><td>txt / md / csv / json</td><td>✅</td><td>纯文本，走 charset 容错解码</td></tr>
  *   <tr><td>html / htm</td><td>✅</td><td>jsoup 抽正文与标题</td></tr>
- *   <tr><td><b>pdf</b></td><td>❌ <b>显式降级</b></td><td>pdfbox 依赖当前环境取不到；**明确告知而非静默返回空**</td></tr>
+ *   <tr><td><b>pdf</b></td><td>✅（注入 PDFBox 时）</td><td>只抽嵌入文字；扫描件无文字 → 明确提示需要 OCR，不返回空正文；默认 {@link PdfTextExtractor#UNAVAILABLE} 供离线/测试</td></tr>
  *   <tr><td>docx / xlsx</td><td>❌ 显式降级</td><td>需 POI（约 10MB），建议先导出 PDF/文本</td></tr>
  * </table>
  *
@@ -103,7 +103,7 @@ public final class DocumentExtractor {
             default -> {
                 return new Extracted(false, "", fileName, "", false,
                     "不支持的格式 ." + ext + "。支持：txt / md / csv / json / html"
-                        + "（pdf 与 office 暂不可用，请先转换）。");
+                        + "（pdf 需 PDFBox 抽取器；office 暂不可用，请先转换）。");
             }
         }
     }

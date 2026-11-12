@@ -78,10 +78,9 @@ final class CapabilityWiring {
         // 投喂箱 + 文档工具（list_inbox / read_document）
         b.bind(com.jujin.agent.content.docs.InboxStore.class)
             .to(com.jujin.agent.content.docs.InboxStore.class);
-        // PDF 抽取接缝：当前绑占位实现（显式降级）。
-        // 联网后加 org.apache.pdfbox:pdfbox 并改成 .to(PdfBoxTextExtractor.class) 即可。
+        // PDF 抽取：PDFBox 只读嵌入文字（不做 OCR；扫描件由 DocumentExtractor 显式降级）。
         b.bind(com.jujin.agent.content.docs.PdfTextExtractor.class)
-            .to(c -> com.jujin.agent.content.docs.PdfTextExtractor.UNAVAILABLE);
+            .to(com.jujin.agent.content.docs.PdfBoxTextExtractor.class);
         b.bind(com.jujin.agent.abilities.document.DocumentAbility.class)
             .to(com.jujin.agent.abilities.document.DocumentAbility.class);
         // 报告草稿（内存）+ 存档（用户决定）
