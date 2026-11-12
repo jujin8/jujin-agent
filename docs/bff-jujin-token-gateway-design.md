@@ -22,7 +22,7 @@
 - 第一阶段不做真实券商下单、订单路由、清结算。
 - 第一阶段不把 jujin-agent 重构成完整的多租户平台。
 - 第一阶段不做复杂投顾合规流程；但架构上必须留出审计、免责声明和权限边界。
-- 不把 LLM 供应商 key 暴露给手机或 agent sandbox。
+- 不把 LLM 供应商 key 暴露给手机或 agent engine。
 
 ---
 
@@ -42,7 +42,7 @@ BFF / 交易控制面
    │
    │ 内部签名租户 token（userId + accountId + requestId）
    ▼
-jujin-agent（每租户 sandbox，MVP）
+jujin-agent（共享多租户 engine）
    ├─ 聊天 / 诊断 / 报告 / 文档分析
    ├─ 分析记忆 / 诊断历史 / 会话
    └─ LLM 调用（只出流量，不持有供应商 key）
@@ -59,7 +59,7 @@ jujin-agent（每租户 sandbox，MVP）
 - **jujin-agent 是内部内容引擎**，不直接对手机提供服务。
 - **Token Gateway 是 LLM 唯一出口**，用量以网关为准，不以 agent 进程内计数器为准。
 
-MVP 采用**每用户/每账户一个 jujin-agent sandbox**；长期再演进为请求级多租户 agent 服务。
+默认采用**共享多租户 jujin-agent engine + 共享 Postgres**；每租户 sandbox 只保留给高隔离/企业客户，不作为规模方案。
 
 ---
 
@@ -127,7 +127,8 @@ MVP 采用**每用户/每账户一个 jujin-agent sandbox**；长期再演进为
 
 - 公共行情/财务/新闻数据：只读共享，不按用户复制。
 - 对象存储：用户投喂文件、报告、导出物。
-- Postgres：BFF 用户/账户/计费/订单。
+- Postgres：BFF 用户/账户/计费/订单；agent 的会话、诊断、记忆、usage 也落共享 schema。
+  不按租户分库/分 schema —— 50k 活跃用户不是数据库规模问题，分库会把迁移、连接池、备份和跨租户统计变复杂。
 - Redis：配额、限流、短期会话、分布式锁。
 - 消息队列：usage event、长任务、账单聚合。
 - 监控/日志/追踪：按 tenant 打标并脱敏。
@@ -196,6 +197,44 @@ BFF 调用 jujin-agent / Token Gateway 时签发短期 JWT：
 - 会话 ID 由 BFF 或 agent 生成 UUID；
 - 所有运行态 key 使用 `(accountId, sessionId)`，或确保 sessionId 全局唯一且校验 owner；
 - 当前 `Sessions.main()`、`TurnRunner.running`、`AsyncTurns.running`、`ApprovalGrants`、`SessionStore.live` 等以 sessionId 为 key 的地方必须在多租户模式下修正。
+
+### 4.4 数据库拓扑：共享 schema 是默认，不是行级 RLS 强制
+
+**决策：一个 Postgres 集群 + 共享 schema + 每表 `account_id`。**
+
+不是每租户一个 schema/库，也不是默认启用 PostgreSQL RLS。
+
+| 方案 | 评价 |
+|---|---|
+| 共享 schema + `account_id` 列 | ✅ 默认。50k 活跃用户足够；迁移/备份/统计最简单 |
+| 每租户 schema/库 | ❌ 过渡设计。迁移次数 × N、连接池 × N、备份/恢复/跨租户统计都变复杂 |
+| PostgreSQL RLS | ⚪ 可选安全网，不作为性能/扩展手段；合规要求时再加 |
+| 分库分表 | ⏳ 只有单表/单集群达到真实瓶颈才做，不是 50k 用户阶段 |
+
+**为什么 50k 活跃用户不需要分库：**
+
+- “活跃客户”不是“并发事务”；50k 活跃、1–5% 同时在线的量级，Postgres 很轻松；
+- 交易服务器本身也常用 MySQL/Postgres 支撑同级客户量；
+- jujin 的主要成本是 LLM 延迟和 token，不是数据库 TPS；
+- 聊天/诊断的写入是低频、可批量、可分区的，不是高频订单流。
+
+**必须做的不是分库，而是应用级租户约束：**
+
+- 所有 repository 方法显式接收 `accountId`；
+- SQL 必须带 `account_id = :accountId`；禁止裸查询；
+- 组合索引以 `(account_id, created_at)` / `(account_id, id)` 开头；
+- 缓存 key、队列 key、锁 key、对象存储路径都带 accountId；
+- 用单测/架构测试禁止“没有 tenant 条件的查询”；
+- 可选：后期加 RLS 作为纵深防御，但不把它当第一道隔离。
+
+**表设计建议：**
+
+- `account_id` 必填、不可空；
+- 大表按月分区：`usage_event`、`session_event`、`message`、`audit_log`；
+- 大文本/报告/文档正文放对象存储，DB 只存元数据和索引；
+- 读多写少的公共行情数据独立库/缓存，不跟租户库混；
+- 连接池用 PgBouncer；读副本承接统计查询；
+- 50k 活跃用户先单主 + 读副本，不要提前上分片。
 
 ---
 
@@ -274,8 +313,8 @@ BFF
 ### 6.3 定时任务
 
 - 定时任务由 BFF 创建并归属 account；
-- MVP 可由每租户 sandbox 自己的调度器执行，BFF 只负责展示；
-- 若共享 agent 服务，BFF 调度器通过内部 API 触发，agent 不扫描全局账户；
+- 共享 engine 下由 BFF 调度器通过内部 API 触发，agent 不扫描全局账户；
+- 分布式调度用租约/认领，避免多副本重复触发；
 - 无人值守写工具仍按白名单（如只允许 `save_report`）。
 
 ### 6.4 文档/PDF
@@ -478,46 +517,49 @@ GET /v1/usage?from=&to=
 
 ## 9. 部署形态
 
-### 9.1 MVP：每租户 sandbox
+### 9.1 推荐：共享多租户 engine
 
 ```text
 BFF (N 副本)
   ├─ 用户/账户/计费/交易 DB
-  ├─ Redis 配额
-  └─ 按 accountId 路由
+  ├─ Redis 配额/限流
+  └─ 按 accountId 路由到 engine 实例
         ↓
-jujin-agent sandbox A (account A)
-  ├─ JJ_HOME=/tenants/A
-  ├─ 只读 /market
+jujin-agent engine (N 副本，无状态计算)
+  ├─ 请求级 AccountContext
+  ├─ 会话/诊断/记忆/报告落共享 Postgres/对象存储
+  ├─ 只读共享行情数据
   └─ 内部端口，仅 BFF 可访问
-jujin-agent sandbox B ...
         ↓
 Token Gateway (N 副本)
         ↓
 LLM Provider
 ```
 
-- 每个 sandbox 固定一个 accountId，避免当前 `AccountStore.current` 全局状态；
-- sandbox 按需启动、空闲驱逐、持久卷保留私有数据；
+- **不需要每用户一个进程**；engine 是无状态/少状态计算层，水平扩副本；
+- 每请求从内部 JWT 解析 accountId，所有运行态 key 带 accountId；
+- 会话/运行锁/审批/队列用 Redis/Postgres，SSE 用持久事件流/跨实例 pub-sub；
 - 公共行情数据共享只读，不按用户复制；
-- BFF 通过 service discovery/路由表找到 account 的 sandbox；
-- 如果用户有多个账户，一个账户一个 sandbox 或一个 sandbox 多账户但必须请求级隔离（推荐前者）。
+- 50k 活跃用户由 BFF/engine/gateway 副本 + 共享 Postgres 横向扩展；
+- 只有当单租户需要物理隔离（企业客户/合规）才单独部署 sandbox。
 
-### 9.2 长期：多租户 agent 服务
+### 9.2 可选：高隔离租户 sandbox
 
-当 sandbox 成本过高时：
+仅用于：
 
-- agent 改为请求级 `AccountContext`；
-- 所有运行态 key 加 accountId；
-- Postgres/Redis/对象存储替代本地文件；
-- 分布式调度器/队列；
-- SSE 走 pub/sub；
-- 需要完成当前 70+ 个 `currentId()` 调用点重构。
+- 企业客户要求独立实例/独立数据库；
+- 强合规/数据驻留；
+- 故障隔离的实验租户。
 
-### 9.3 共享数据
+不作为默认架构，因为每个用户一个 JVM/容器的资源成本高、运维复杂。
 
-- `market/` 公共数据只读挂载；
-- 账户私有库/会话/报告放独立卷或对象存储；
+### 9.3 数据存储
+
+- Postgres：用户/账户/计费/订单 + 会话/诊断/记忆/usage；
+- 共享 schema，`account_id` 列 + 组合索引；
+- 大对象/报告/文档正文放对象存储；
+- Redis：配额、限流、会话锁、短期运行态；
+- 公共行情数据共享只读；
 - 备份分开：公共数据可重建，账户数据不可丢。
 
 ---
@@ -555,7 +597,7 @@ LLM Provider
 
 ### Phase 0：决策（1 周）
 
-- 确定 MVP 是否 per-tenant sandbox；
+- 确认共享 engine + 共享 Postgres 为默认拓扑；企业独立 sandbox 只作为可选隔离；
 - 确定计费模式：预付费钱包/订阅/两者；
 - 确定 BYOK 还是平台 key（建议平台 key + 网关）；
 - 确定自选/画像的所有权（建议 BFF）。
@@ -568,13 +610,13 @@ LLM Provider
 - 账户 ownership 校验；
 - 验收：两个用户并发访问不能互读账户。
 
-### Phase 2：内部 agent API + sandbox（2–4 周）
+### Phase 2：内部 agent API + 请求级租户上下文（3–5 周）
 
 - jujin-agent 内部 API；
 - 内部 JWT 校验；
-- 每租户 sandbox/固定 accountId；
+- 请求级 `AccountContext`，移除服务端 `current` 依赖；
+- 会话/运行态 key 加 accountId；
 - 关闭公网 agent API；
-- 会话/运行态隔离；
 - 验收：A/B 租户同时聊天，事件流/会话/审批不串。
 
 ### Phase 3：Token Gateway + usage ledger（2–4 周）
@@ -602,8 +644,8 @@ LLM Provider
 
 ### Phase 6：扩展（持续）
 
-- 多租户 agent 服务；
-- Postgres/Redis/对象存储；
+- 多租户 agent 服务继续扩展；
+- Postgres 分区/读副本/连接池；
 - 分布式调度；
 - 多区域/容灾；
 - 合规与数据授权。
@@ -612,7 +654,7 @@ LLM Provider
 
 ## 13. 当前代码需要改的关键点
 
-1. `AccountStore.current`：MVP 每 sandbox 固定一个账户，避免全局切换；长期改请求级。
+1. `AccountStore.current`：共享 engine 必须改请求级；sandbox 仅作为企业隔离方案。
 2. `Sessions.main()`：不再作为全局固定会话；使用 UUID 或 `(accountId, sessionId)`。
 3. `TurnRunner.running`、`AsyncTurns.running`、`ApprovalGrants`、`SessionStore.live`、`TurnQueue`/`SteerMailbox`：key 加 accountId。
 4. `WatchlistStore`、`PortfolioService`、`ScheduleRunner`：改为显式 accountId；生产交易状态以 BFF 为准。
@@ -662,7 +704,7 @@ LLM Provider
 
 ## 15. 风险与开放问题
 
-- **sandbox 成本**：每用户进程/容器可能昂贵；需要空闲驱逐、池化或长期多租户。
+- **共享 engine 的隔离与公平**：不是数据库问题，而是请求级 AccountContext、会话/运行锁、每租户并发配额；企业独立 sandbox 只用于强隔离客户。
 - **数据删除**：BFF 删除用户后，必须清理 agent 私有数据、对象存储、缓存、日志。
 - **行情数据授权**：SaaS 分发需要商用授权，不能默认当前数据源可转售。
 - **投顾合规**：AI 个股建议可能涉及投顾资质、适当性、风险揭示与留痕。
@@ -678,12 +720,12 @@ LLM Provider
 第一版只做：
 
 - BFF 登录/账户；
-- 每账户 agent sandbox；
+- 共享多租户 jujin-agent engine；
 - 聊天 + light 诊断 + 报告；
 - Token Gateway 计量；
 - 预付费余额/套餐；
+- 共享 Postgres 单主 + 副本，不做分库；
 - 不做真实交易，只做分析；
-- 不做多租户共享 agent；
 - 不做 BYOK。
 
 这样可以在不重写 jujin-agent 的前提下，先验证用户、隔离、计费和内容价值；等规模起来后再做多租户 agent 服务与真实交易。
