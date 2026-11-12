@@ -123,6 +123,25 @@
 | `已读取文件`、`读取成功`、`文件内容如下` | `read_document` 对应结果 |
 | `存档失败`、`保存失败`、`文件写入失败` | `save_report` 对应结果 |
 | `刷新失败`、`重算失败` | `refresh_data` / `recompute_factors` 对应结果 |
+| `现价`、`涨跌幅`、`成交额`、`PE/PB` | `get_quote` / `get_daily_briefing` 对应结果 |
+| `匹配结果：`、`没有匹配…的股票` | `search_stock` |
+| `近期相关新闻`、`暂无相关新闻` | `search_news` |
+| `自选 N 只`、`自选是空的` | `list_watchlist` |
+| `投资画像（账户：`、`未设置投资画像` | `get_profile` |
+| `数据覆盖度：` | `data_coverage` |
+| `任务状态：`、`还没有任何任务运行记录` | `data_update_status` |
+| `可用策略 N 个`、`未发现任何策略插件` | `list_strategies` |
+| `回测能力边界：` | `get_backtest_capacity` |
+| `回测已提交`、`回测未提交：`、`未知策略：` | `run_backtest` |
+| `找不到回测`、`回测完成：`、`回测失败：` | `get_backtest_result` |
+| `组合风险（账户：`、`没有持仓，组合风险无从谈起` | `portfolio_risk` |
+| `持仓体检（账户：`、`没有持仓，无需体检`、`体检了 N 只` | `holding_review` |
+| `每日股票简报`、`收盘复盘`、`【大盘】`、`本节跳过` | `get_daily_briefing` |
+| `报告已生成（未存档）`、`reportId：` | `write_report` |
+| `最近一次诊断：`、`还没有节点归因记录` | `get_diagnosis_timing` |
+| `已结算决策：`、`还没有可复盘的数据` | `get_track_record` |
+| `run …（`、`没有这个 run` | `run_status` |
+| `投喂箱里有 N 个文件`、`投喂箱是空的` | `list_inbox` |
 
 > 仓库当前**没有** todo 管理或 shell/命令执行工具：`已创建待办/待办已完成`、
 > `命令执行成功/失败`、`命令输出`、`退出码` 这类声明没有可对应工具，直接提示

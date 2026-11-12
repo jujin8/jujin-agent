@@ -347,6 +347,60 @@ class ActionGroundingTest {
             .worthTelling(), "被拒绝不能给\"超时\"当证据");
     }
 
+    /** 其余只读/数据/回测/组合工具的结果签名也要有本轮工具证据。 */
+    @Test
+    void remainingToolResultClaimsNeedEvidence() {
+        var claims = List.of(
+            "现价：100",
+            "匹配结果：",
+            "近期相关新闻",
+            "自选 3 只",
+            "投资画像（账户：local）",
+            "数据覆盖度：",
+            "任务状态：",
+            "可用策略 3 个",
+            "回测能力边界：",
+            "回测已提交",
+            "回测完成：",
+            "组合风险（账户：local）",
+            "持仓体检（账户：local）",
+            "每日股票简报",
+            "报告已生成（未存档）",
+            "最近一次诊断：",
+            "已结算决策：",
+            "run bt-1（回测）：已完成",
+            "投喂箱里有 2 个文件");
+        for (String answer : claims) {
+            assertTrue(ActionGrounding.check(answer, NO_TOOLS, List.of()).worthTelling(),
+                "无工具应告警：" + answer);
+        }
+
+        var cases = List.of(
+            new String[]{"get_quote", "贵州茅台（600519）\n现价：1500\n涨跌幅：1.2%", "现价：1500"},
+            new String[]{"search_stock", "匹配结果：\n- 600519 贵州茅台", "匹配结果："},
+            new String[]{"search_news", "近期相关新闻（来源: 东方财富/雅虎财经）:", "近期相关新闻"},
+            new String[]{"list_watchlist", "当前账户（local）自选 3 只：600519、000858、601318", "自选 3 只"},
+            new String[]{"get_profile", "投资画像（账户：local）", "投资画像（账户：local）"},
+            new String[]{"data_coverage", "数据覆盖度：\n【quote 行情】...", "数据覆盖度："},
+            new String[]{"data_update_status", "任务状态：\n  collect（collect）：上次完成", "任务状态："},
+            new String[]{"list_strategies", "可用策略 3 个：", "可用策略 3 个"},
+            new String[]{"get_backtest_capacity", "回测能力边界：\n- 可用策略：3 个", "回测能力边界："},
+            new String[]{"run_backtest", "回测已提交：runId=bt-1｜策略 value｜区间 2026-01-01 ~ 2026-06-01", "回测已提交"},
+            new String[]{"get_backtest_result", "回测完成：价值策略（value）", "回测完成："},
+            new String[]{"portfolio_risk", "组合风险（账户：local）\n总资产 100000 元", "组合风险（账户：local）"},
+            new String[]{"holding_review", "持仓体检（账户：local）\n共 3 只持仓", "持仓体检（账户：local）"},
+            new String[]{"get_daily_briefing", "📈 **每日股票简报 · 收盘复盘**", "每日股票简报"},
+            new String[]{"write_report", "报告已生成（未存档）。\nreportId：rep-1", "报告已生成（未存档）"},
+            new String[]{"get_diagnosis_timing", "最近一次诊断：600519｜2026-11-12", "最近一次诊断："},
+            new String[]{"get_track_record", "已结算决策：3 条", "已结算决策："},
+            new String[]{"run_status", "run bt-1（回测）：**已完成**（耗时 3s）", "run bt-1（回测）：已完成"},
+            new String[]{"list_inbox", "投喂箱里有 2 个文件（账户：local）：", "投喂箱里有 2 个文件"});
+        for (var c : cases) {
+            var r = checkWith(c[2], ToolStatus.OK, tool(c[0], c[1]));
+            assertFalse(r.worthTelling(), c[0] + " 应有证据：" + r.issues());
+        }
+    }
+
     /** 仓库没有待办/命令工具：相关完成态或结果声明必须提示无工具。 */
     @Test
     void todoAndShellClaimsHaveNoTool() {
