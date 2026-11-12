@@ -162,8 +162,9 @@ Vue 3 + TS + Vite 8 + naive-ui + pinia。6 视图（Home/Chat/Backtest/Batch/Sec
   3. `mvn -o -pl jujin-agent-harness -am test -Dtest=ContextRecallEvalTest`
      （P1 跨轮摘要需真模型：`-Djj.eval.digest=true` + 导出 `LLM_API_KEY` / `LLM_BASE_URL` / `LLM_FAST_MODEL`）
   4. 记忆真实语料：≥20 条有机记忆 + ≥10 个真实提问后，再做记忆检索/rerank 复测
-- 背景与已跑结果：`docs/refactor-state.md`「上下文压缩评测：接上真实语料」；
-  当前真实会话 84 条 / 3932 字符，够导出但不够"长会话"触发线。
+- 背景与已跑结果：`docs/refactor-state.md`「上下文压缩评测：接上真实语料」。
+- **当前状态（2026-11-12）**：**0/12**；唯一会话 `local/main` 84 条 / 3932 字符，
+  距 5000 字单条线还差 **1068 字**（够导出，不够"长会话"触发线）；`check-real-corpus.sh` 退出码 `1`。
 
 ## 补充文档
 
