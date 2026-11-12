@@ -159,6 +159,8 @@
 
 `ActionGrounding.resultClaimLabels()` 是唯一清单；测试
 `allResultClaimsAreInventoried` 锁住标签集合，新增/删除声明必须同步本表与测试。
+`everyResultClaimWarnsWithoutEvidenceAndPassesWithIt` 参数化覆盖**每一条**声明：
+无工具时必须告警；有对应工具结果时不得告警（命令类无工具，只测告警）。
 
 | 组 | 声明 |
 |---|---|

@@ -4,8 +4,11 @@ import com.jujin.agent.runtime.core.AgentMessage;
 import com.jujin.agent.runtime.core.ToolStatus;
 import com.jujin.agent.runtime.tool.ToolRun;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.MethodSource;
 
 import java.util.List;
+import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -369,6 +372,102 @@ class ActionGroundingTest {
         var blankRun = new ToolRun("t-web_fetch", "web_fetch", ToolStatus.OK, 1, 0, null);
         assertTrue(ActionGrounding.check("工具返回原文：",
             List.of(blank), List.of(blankRun)).worthTelling(), "空结果不是工具原文");
+    }
+
+    /** 每条结果声明：无工具要告警；有对应工具结果时不告警。 */
+    private record ResultClaimCase(String label, String answer, String toolName, String toolText) { }
+
+    private static Stream<ResultClaimCase> resultClaimCases() {
+        return Stream.of(
+            new ResultClaimCase("股票代码查询结果", "未知的股票代码：abc",
+                "get_quote", "未取到 abc 的行情（代码可能不存在或行情源暂不可用）"),
+            new ResultClaimCase("网页抓取结果（被拒绝）", "抓取被拒绝：只允许公网 http/https",
+                "web_fetch", "抓取被拒绝：只允许公网 http/https；内网地址一律拒绝"),
+            new ResultClaimCase("网页抓取结果（失败）", "抓取失败（网络/超时）",
+                "web_fetch", "抓取失败（网络/超时）：connect timed out"),
+            new ResultClaimCase("网页抓取结果（成功）", "抓取成功，正文如下",
+                "web_fetch", "[E1] 页面标题\n字符数：1234\n\n正文"),
+            new ResultClaimCase("网页正文可疑", "正文可疑：疑似反爬页",
+                "web_fetch", "⚠️ 正文可疑：疑似反爬页\n[E1] ..."),
+            new ResultClaimCase("搜索结果", "检索失败：上游 503",
+                "web_search", "检索失败：上游 503（这不代表没有相关资料）"),
+            new ResultClaimCase("搜索结果（来源/条数）", "来源：外部搜索（deepseek），共 8 条",
+                "web_search", "来源：外部搜索（deepseek），共 8 条（引用时用 [E#]）"),
+            new ResultClaimCase("记忆查询结果", "未知的记忆 id：m-nope",
+                "memory_forget", "没有找到 id 为 m-nope 的记忆。先用 memory_search 确认 id。"),
+            new ResultClaimCase("记忆保存结果", "已保存这条记忆",
+                "memory_write", "已记住（id m-12345678，共 3 条）：用户不碰 ST"),
+            new ResultClaimCase("记忆检索结果", "匹配 3 条记忆",
+                "memory_search", "匹配 3 条记忆：\n- 用户不碰 ST"),
+            new ResultClaimCase("定时任务查询结果", "没有这个任务：sch-nope",
+                "schedule_cancel", "没有这个任务：sch-nope"),
+            new ResultClaimCase("定时任务创建结果", "已创建：晨报（id=sch-1）",
+                "schedule_create", "已创建：晨报（id=sch-1）\n下次触发：2026-11-13T09:00:00Z"),
+            new ResultClaimCase("文档读取结果", "无法读取 研报.pdf：格式不支持",
+                "read_document", "无法读取 研报.pdf：格式不支持（pdf 暂不可用）"),
+            new ResultClaimCase("文件写入成功", "文件已写入",
+                "save_report", "报告已存档：\nMarkdown：r.md\nHTML：r.html"),
+            new ResultClaimCase("文件写入失败", "存档失败",
+                "save_report", "存档失败：磁盘已满"),
+            new ResultClaimCase("文件读取成功", "已读取文件",
+                "read_document", "文件：研报.md\n字符数：42\n来源：UPLOAD:abc\n\n正文"),
+            new ResultClaimCase("本地语料检索结果", "在本地语料中找到 3 条",
+                "doc_search", "在本地语料中找到 3 条（引用时用 [E#]）：\n[E1] ..."),
+            new ResultClaimCase("行情结果", "现价：100",
+                "get_quote", "贵州茅台（600519）\n现价：1500\n涨跌幅：1.2%"),
+            new ResultClaimCase("股票检索结果", "匹配结果：",
+                "search_stock", "匹配结果：\n- 600519 贵州茅台"),
+            new ResultClaimCase("新闻检索结果", "近期相关新闻",
+                "search_news", "近期相关新闻（来源: 东方财富/雅虎财经）:"),
+            new ResultClaimCase("自选列表结果", "自选 3 只",
+                "list_watchlist", "当前账户（local）自选 3 只：600519、000858、601318"),
+            new ResultClaimCase("投资画像结果", "投资画像（账户：local）",
+                "get_profile", "投资画像（账户：local）\n- 风险承受：稳健型"),
+            new ResultClaimCase("数据覆盖度结果", "数据覆盖度：",
+                "data_coverage", "数据覆盖度：\n【quote 行情】..."),
+            new ResultClaimCase("数据更新状态结果", "任务状态：",
+                "data_update_status", "任务状态：\n  collect（collect）：上次完成"),
+            new ResultClaimCase("策略列表结果", "可用策略 3 个",
+                "list_strategies", "可用策略 3 个：\n- id: value"),
+            new ResultClaimCase("回测能力结果", "回测能力边界：",
+                "get_backtest_capacity", "回测能力边界：\n- 可用策略：3 个"),
+            new ResultClaimCase("回测提交结果", "回测已提交",
+                "run_backtest", "回测已提交：runId=bt-1｜策略 value｜区间 2026-01-01 ~ 2026-06-01"),
+            new ResultClaimCase("回测查询结果", "回测完成：",
+                "get_backtest_result", "回测完成：价值策略（value）"),
+            new ResultClaimCase("组合风险结果", "组合风险（账户：local）",
+                "portfolio_risk", "组合风险（账户：local）\n总资产 100000 元"),
+            new ResultClaimCase("持仓体检结果", "持仓体检（账户：local）",
+                "holding_review", "持仓体检（账户：local）\n共 3 只持仓"),
+            new ResultClaimCase("收盘简报结果", "每日股票简报",
+                "get_daily_briefing", "📈 **每日股票简报 · 收盘复盘**"),
+            new ResultClaimCase("报告生成结果", "报告已生成（未存档）",
+                "write_report", "报告已生成（未存档）。\nreportId：rep-1"),
+            new ResultClaimCase("诊断耗时结果", "最近一次诊断：",
+                "get_diagnosis_timing", "最近一次诊断：600519｜2026-11-12"),
+            new ResultClaimCase("决策复盘结果", "已结算决策：",
+                "get_track_record", "已结算决策：3 条"),
+            new ResultClaimCase("run 状态结果", "run bt-1（回测）：已完成",
+                "run_status", "run bt-1（回测）：**已完成**（耗时 3s）"),
+            new ResultClaimCase("投喂箱结果", "投喂箱里有 2 个文件",
+                "list_inbox", "投喂箱里有 2 个文件（账户：local）："),
+            new ResultClaimCase("数据刷新结果", "刷新失败（kind=quote）：连接超时",
+                "refresh_data", "刷新失败（kind=quote）：连接超时\n数据仍是刷新前的状态。"),
+            new ResultClaimCase("命令执行结果", "命令执行失败", null, null)
+        );
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("resultClaimCases")
+    void everyResultClaimWarnsWithoutEvidenceAndPassesWithIt(ResultClaimCase c) {
+        var noTool = ActionGrounding.check(c.answer(), NO_TOOLS, List.of());
+        assertTrue(noTool.issues().stream().anyMatch(i -> i.contains(c.label())),
+            "无工具应报告 " + c.label() + "：" + noTool.issues());
+
+        if (c.toolName() == null) return;
+        var withTool = checkWith(c.answer(), ToolStatus.OK, tool(c.toolName(), c.toolText()));
+        assertFalse(withTool.worthTelling(),
+            c.label() + " 有工具证据仍告警：" + withTool.issues());
     }
 
     /** 结果声明清单是覆盖基线：新增/删除声明必须同步测试与文档。 */

@@ -145,8 +145,9 @@ public final class ActionGrounding {
             Set.of("schedule_create"),
             Pattern.compile("已创建：|id=sch-|下次触发|没有创建任何任务|cron\\s*无法解析")),
         new ResultClaim("文档读取结果",
-            Pattern.compile("格式暂不支持|无法读取\\s*[：:]|读取失败\\s*[：:]"
-                + "|没有这个文件|文件\\s*[^\\s，。；:：]{1,16}\\s*不存在"),
+            Pattern.compile("格式暂不支持|无法读取[^，。；\\n]{0,40}[：:]"
+                + "|读取失败\\s*[：:]|没有这个文件"
+                + "|文件\\s*[^\\s，。；:：]{1,16}\\s*不存在"),
             Set.of("read_document", "list_inbox"),
             Pattern.compile("格式暂不支持|无法读取|读取失败|没有这个文件|不存在")),
         // 仓库没有 write_file/read_file：实际文件 I/O 是 save_report（写盘）与
