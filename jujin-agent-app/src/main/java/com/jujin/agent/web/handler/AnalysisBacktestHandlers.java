@@ -59,8 +59,10 @@ public final class AnalysisBacktestHandlers {
     public static final class BatchBacktest implements RouteHandler {
         private final DiagnosisReplayService bt;
         private final WatchlistStore wl;
-        public BatchBacktest(@Inject DiagnosisReplayService bt, @Inject WatchlistStore wl) {
-            this.bt = bt; this.wl = wl;
+        private final com.jujin.agent.web.support.RequestAccounts requestAccounts;
+        public BatchBacktest(@Inject DiagnosisReplayService bt, @Inject WatchlistStore wl,
+                             @Inject com.jujin.agent.web.support.RequestAccounts requestAccounts) {
+            this.bt = bt; this.wl = wl; this.requestAccounts = requestAccounts;
         }
         @Override public void handle(HttpContext ctx) throws Exception {
             Market m = marketParam(pathVar(ctx, "market"));
@@ -68,7 +70,7 @@ public final class AnalysisBacktestHandlers {
             String toStr = queryParam(ctx, "to");
             LocalDate from = dateParam(fromStr, LocalDate.now().minusMonths(1), "from");
             LocalDate to = dateParam(toStr, LocalDate.now(), "to");
-            var stocks = wl.load(m);
+            var stocks = wl.load(requestAccounts.id(), m);
             // 回测同样是"每只股票跑完整诊断"（DiagnosisReplayService 逐交易日调 diagnoseWithDate），
             // 与批量诊断同一量级的成本，共用同一条上限；否则 10 只 × 30 天 = 300 次 full 诊断。
             com.jujin.agent.web.AnalysisLimits.requireDiagnosisBatch(stocks.size(), "自选股批量回测");
@@ -113,8 +115,10 @@ public final class AnalysisBacktestHandlers {
     public static final class BatchBacktestCsv implements RouteHandler {
         private final DiagnosisReplayService bt;
         private final WatchlistStore wl;
-        public BatchBacktestCsv(@Inject DiagnosisReplayService bt, @Inject WatchlistStore wl) {
-            this.bt = bt; this.wl = wl;
+        private final com.jujin.agent.web.support.RequestAccounts requestAccounts;
+        public BatchBacktestCsv(@Inject DiagnosisReplayService bt, @Inject WatchlistStore wl,
+                                @Inject com.jujin.agent.web.support.RequestAccounts requestAccounts) {
+            this.bt = bt; this.wl = wl; this.requestAccounts = requestAccounts;
         }
         @Override public void handle(HttpContext ctx) throws Exception {
             Market m = marketParam(pathVar(ctx, "market"));
@@ -123,7 +127,7 @@ public final class AnalysisBacktestHandlers {
             LocalDate from = dateParam(fromStr, LocalDate.now().minusMonths(1), "from");
             LocalDate to = dateParam(toStr, LocalDate.now(), "to");
             var sb = new StringBuilder("code,decision,runs,wins,winRate,avgReturn\n");
-            for (String code : wl.load(m)) {
+            for (String code : wl.load(requestAccounts.id(), m)) {
                 try {
                     var stats = bt.run(code, m, from, to);
                     if (stats.totalRuns() == 0) continue;
@@ -137,7 +141,7 @@ public final class AnalysisBacktestHandlers {
                     sb.append(code).append(",error,,,,\n");
                 }
             }
-            ctx.sendJson(200, Map.of("csv", sb.toString(), "count", wl.load(m).size()));
+            ctx.sendJson(200, Map.of("csv", sb.toString(), "count", wl.load(requestAccounts.id(), m).size()));
         }
     }
 }

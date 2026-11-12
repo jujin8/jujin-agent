@@ -44,9 +44,9 @@ class WatchlistStoreTest {
     void firstAccess_seedsPerMarketDefaults(@TempDir Path homeDir) {
         var store = new WatchlistStore(homeDir);
 
-        var cn = store.load(Market.CN);
-        var us = store.load(Market.US);
-        var hk = store.load(Market.HK);
+        var cn = store.load(AccountContext.LOCAL_ID, Market.CN);
+        var us = store.load(AccountContext.LOCAL_ID, Market.US);
+        var hk = store.load(AccountContext.LOCAL_ID, Market.HK);
 
         assertFalse(cn.isEmpty(), "CN 首访要播种默认自选");
         assertFalse(us.isEmpty());
@@ -62,8 +62,8 @@ class WatchlistStoreTest {
     @Test
     void marketsArePersistedToSeparateFiles(@TempDir Path homeDir) {
         var store = new WatchlistStore(homeDir);
-        store.load(Market.CN);
-        store.load(Market.US);
+        store.load(AccountContext.LOCAL_ID, Market.CN);
+        store.load(AccountContext.LOCAL_ID, Market.US);
 
         Path dir = watchlistDir(homeDir);
         assertTrue(Files.exists(dir.resolve("cn.json")));
@@ -71,24 +71,45 @@ class WatchlistStoreTest {
         assertFalse(Files.exists(dir.resolve("hk.json")), "未访问的市场不落盘");
     }
 
+    /** 两个账户同名市场、同名股票都不能互相看见 —— 账户是显式参数，不靠全局切换。 */
+    @Test
+    void accountsAreIsolatedByExplicitId(@TempDir Path homeDir) {
+        var store = new WatchlistStore(homeDir);
+        store.update("local", Market.CN, s -> { s.clear(); s.add("999999"); return s; });
+
+        var family = store.load("family", Market.CN);
+        assertFalse(family.contains("999999"), "family 不得看到 local 的自选");
+        assertTrue(family.contains("600519"), "新账户首访播种默认自选");
+
+        store.update("family", Market.CN, s -> { s.clear(); s.add("000001"); return s; });
+        assertEquals(Set.of("999999"), store.load("local", Market.CN), "local 数据不受 family 修改影响");
+        assertEquals(Set.of("000001"), store.load("family", Market.CN));
+    }
+
+    @Test
+    void invalidAccountIdIsRejected(@TempDir Path homeDir) {
+        var store = new WatchlistStore(homeDir);
+        assertThrows(IllegalArgumentException.class, () -> store.load("../escape", Market.CN));
+    }
+
     // ── update 是唯一变更入口，且原子 ───────────────────────
 
     @Test
     void update_addAndRemoveRoundTrips(@TempDir Path homeDir) {
         var store = new WatchlistStore(homeDir);
-        store.load(Market.CN);
+        store.load(AccountContext.LOCAL_ID, Market.CN);
 
-        store.update(Market.CN, s -> { s.add("999999"); return s; });
-        assertTrue(store.load(Market.CN).contains("999999"));
+        store.update(AccountContext.LOCAL_ID, Market.CN, s -> { s.add("999999"); return s; });
+        assertTrue(store.load(AccountContext.LOCAL_ID, Market.CN).contains("999999"));
 
-        store.update(Market.CN, s -> { s.remove("999999"); return s; });
-        assertFalse(store.load(Market.CN).contains("999999"));
+        store.update(AccountContext.LOCAL_ID, Market.CN, s -> { s.remove("999999"); return s; });
+        assertFalse(store.load(AccountContext.LOCAL_ID, Market.CN).contains("999999"));
     }
 
     @Test
     void update_deduplicates(@TempDir Path homeDir) {
         var store = new WatchlistStore(homeDir);
-        var next = store.update(Market.CN, s -> {
+        var next = store.update(AccountContext.LOCAL_ID, Market.CN, s -> {
             var copy = new LinkedHashSet<>(s);
             copy.add("600519"); // 已存在
             copy.add("600519");
@@ -101,12 +122,12 @@ class WatchlistStoreTest {
     @Test
     void emptyList_isLegalState_notReseeded(@TempDir Path homeDir) {
         var store = new WatchlistStore(homeDir);
-        store.load(Market.CN);
+        store.load(AccountContext.LOCAL_ID, Market.CN);
 
-        store.update(Market.CN, s -> { s.clear(); return s; });
+        store.update(AccountContext.LOCAL_ID, Market.CN, s -> { s.clear(); return s; });
 
-        assertTrue(store.load(Market.CN).isEmpty(), "清空后必须保持为空");
-        assertTrue(new WatchlistStore(homeDir).load(Market.CN).isEmpty(), "重启后仍为空");
+        assertTrue(store.load(AccountContext.LOCAL_ID, Market.CN).isEmpty(), "清空后必须保持为空");
+        assertTrue(new WatchlistStore(homeDir).load(AccountContext.LOCAL_ID, Market.CN).isEmpty(), "重启后仍为空");
     }
 
     // ── 降级护栏 ───────────────────────────────────────────
@@ -120,7 +141,7 @@ class WatchlistStoreTest {
         String original = Files.readString(file);
 
         var store = new WatchlistStore(homeDir);
-        var loaded = store.load(Market.CN);
+        var loaded = store.load(AccountContext.LOCAL_ID, Market.CN);
         assertFalse(loaded.isEmpty(), "损坏时回落默认自选");
 
         try (var s = Files.list(dir)) {
@@ -137,14 +158,14 @@ class WatchlistStoreTest {
         Files.createDirectories(dir);
         Files.writeString(dir.resolve("cn.json"), "{\"stocks\":[\"000001\"]}");
 
-        assertEquals(Set.of("000001"), new WatchlistStore(homeDir).load(Market.CN),
+        assertEquals(Set.of("000001"), new WatchlistStore(homeDir).load(AccountContext.LOCAL_ID, Market.CN),
             "旧文件无 v 字段视为 v1，结构兼容");
     }
 
     @Test
     void persistedFile_hasVersionAndMarket(@TempDir Path homeDir) throws Exception {
         var store = new WatchlistStore(homeDir);
-        store.load(Market.CN);
+        store.load(AccountContext.LOCAL_ID, Market.CN);
 
         String json = Files.readString(watchlistDir(homeDir).resolve("cn.json"));
         assertTrue(json.contains("\"v\""), "必须写入格式版本");

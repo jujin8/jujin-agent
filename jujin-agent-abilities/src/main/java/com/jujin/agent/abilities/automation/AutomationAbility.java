@@ -15,9 +15,9 @@ public final class AutomationAbility implements Ability {
 
     /** 存储与执行由 app 侧提供（abilities 不依赖 app）。 */
     public interface Schedules {
-        String create(String name, String prompt, String cron);
-        List<String> list();
-        boolean cancel(String id);
+        String create(String accountId, String name, String prompt, String cron);
+        List<String> list(String accountId);
+        boolean cancel(String accountId, String id);
     }
 
     private final Schedules schedules;
@@ -37,10 +37,11 @@ public final class AutomationAbility implements Ability {
     }
 
     @Override public List<Tool> toolsFor(AbilityContext ctx) {
-        return List.of(createTool(), listTool(), cancelTool());
+        final String accountId = ctx.accountId();
+        return List.of(createTool(accountId), listTool(accountId), cancelTool(accountId));
     }
 
-    private Tool createTool() {
+    private Tool createTool(String accountId) {
         return new Tool() {
             @Override public String name() { return "schedule_create"; }
             @Override public String description() {
@@ -74,7 +75,7 @@ public final class AutomationAbility implements Ability {
                 if (name.isBlank() || prompt.isBlank() || cron.isBlank()) {
                     return ToolResult.failed("缺参数：name / prompt / cron 都要给。");
                 }
-                String created = schedules.create(name, prompt, cron);
+                String created = schedules.create(accountId, name, prompt, cron);
                 if (created.startsWith("cron 无法解析") || created.startsWith("创建失败")) {
                     return ToolResult.failed(created);
                 }
@@ -83,7 +84,7 @@ public final class AutomationAbility implements Ability {
         };
     }
 
-    private Tool listTool() {
+    private Tool listTool(String accountId) {
         return new Tool() {
             @Override public String name() { return "schedule_list"; }
             @Override public String description() {
@@ -95,13 +96,13 @@ public final class AutomationAbility implements Ability {
             }
             @Override public Sensitivity sensitivity() { return Sensitivity.READ; }
             @Override public String invoke(Map<String, Object> args) {
-                var list = schedules.list();
+                var list = schedules.list(accountId);
                 return list.isEmpty() ? "还没有任何定时任务。" : String.join("\n", list);
             }
         };
     }
 
-    private Tool cancelTool() {
+    private Tool cancelTool(String accountId) {
         return new Tool() {
             @Override public String name() { return "schedule_cancel"; }
             @Override public String description() {
@@ -121,7 +122,7 @@ public final class AutomationAbility implements Ability {
             @Override public ToolResult invokeResult(Map<String, Object> args) {
                 String id = str(args.get("id"));
                 if (id.isBlank()) return ToolResult.failed("要给 id（先用 schedule_list 查）。");
-                if (schedules.cancel(id)) return ToolResult.ok("已取消 " + id);
+                if (schedules.cancel(accountId, id)) return ToolResult.ok("已取消 " + id);
                 return ToolResult.failed("没有这个任务：" + id);
             }
         };

@@ -47,7 +47,7 @@ public final class AnalysisOpsHandlers {
         }
         @Override public void handle(HttpContext ctx) throws Exception {
             Market m = marketParam(pathVar(ctx, "market"));
-            var stocks = wl.load(m);
+            var stocks = wl.load(requestAccounts.id(), m);
             int bullish = 0, bearish = 0, total = 0;
             for (String code : stocks) {
                 var h = store.query(requestAccounts.id(), code, 1);
@@ -102,7 +102,7 @@ public final class AnalysisOpsHandlers {
         }
         @Override public void handle(HttpContext ctx) throws Exception {
             Market m = marketParam(pathVar(ctx, "market"));
-            var stocks = wl.load(m);
+            var stocks = wl.load(requestAccounts.id(), m);
             var overview = new ArrayList<Map<String, Object>>();
             for (String code : stocks) {
                 try {
@@ -136,9 +136,13 @@ public final class AnalysisOpsHandlers {
 
     public static final class PortfolioStateRoute implements RouteHandler {
         private final PortfolioService pf;
-        public PortfolioStateRoute(@Inject PortfolioService pf) { this.pf = pf; }
+        private final com.jujin.agent.web.support.RequestAccounts requestAccounts;
+        public PortfolioStateRoute(@Inject PortfolioService pf,
+                                   @Inject com.jujin.agent.web.support.RequestAccounts requestAccounts) {
+            this.pf = pf; this.requestAccounts = requestAccounts;
+        }
         @Override public void handle(HttpContext ctx) throws Exception {
-            var s = pf.state();
+            var s = pf.state(requestAccounts.id());
             ctx.sendJson(200, Map.of("cash", s.cash().toString(),
                 "holdings", s.holdings().stream().map(h -> Map.of(
                     "code", h.code(), "name", h.name(), "shares", h.shares(),
@@ -163,11 +167,12 @@ public final class AnalysisOpsHandlers {
             String code = queryParam(ctx, "code");
             if (code == null) { throw badRequest("缺少 code 参数"); }
             Market market = Market.detect(code);
-            var result = graph.diagnose(requestAccounts.id(), code, market, null, null);
+            String accountId = requestAccounts.id();
+            var result = graph.diagnose(accountId, code, market, null, null);
             var price = tc.fetchOne(StockIdentity.of(code, market));
-            var trade = pf.execute(result, price != null ? price.curPrice() : null, market);
+            var trade = pf.execute(accountId, result, price != null ? price.curPrice() : null, market);
             ctx.sendJson(200, Map.of("trade", trade != null ? trade.decision().name() : "HOLD",
-                "cash", pf.state().cash().toString()));
+                "cash", pf.state(accountId).cash().toString()));
         }
     }
 }

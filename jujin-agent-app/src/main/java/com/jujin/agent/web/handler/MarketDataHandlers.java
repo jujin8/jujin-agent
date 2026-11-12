@@ -44,11 +44,15 @@ public final class MarketDataHandlers {
         private final QuoteService svc;
         private final WatchlistStore wl;
         private final BaiduKLineClient bkline;
-        public Screen(@Inject QuoteService svc, @Inject WatchlistStore wl, @Inject BaiduKLineClient bkline) {
-            this.svc = svc; this.wl = wl; this.bkline = bkline;
+        private final com.jujin.agent.web.support.RequestAccounts requestAccounts;
+        public Screen(@Inject QuoteService svc, @Inject WatchlistStore wl,
+                      @Inject BaiduKLineClient bkline,
+                      @Inject com.jujin.agent.web.support.RequestAccounts requestAccounts) {
+            this.svc = svc; this.wl = wl; this.bkline = bkline; this.requestAccounts = requestAccounts;
         }
         @Override public void handle(HttpContext ctx) throws Exception {
-            var quotes = svc.snapshotBatch(new ArrayList<>(wl.load(Market.CN)));
+            var quotes = svc.snapshotBatch(new ArrayList<>(
+                wl.load(requestAccounts.id(), Market.CN)));
             var screener = new MaGoldenCrossScreener(bkline);
             ctx.sendJson(200, screener.screen(new ArrayList<>(quotes.values())));
         }
@@ -59,13 +63,16 @@ public final class MarketDataHandlers {
         private final SectorCollector secCol;
         private final SectorDerivedService derivedService;
         private final FundamentalsRefreshService fundamentalsService;
+        private final com.jujin.agent.web.support.RequestAccounts requestAccounts;
         public DataCollect(@Inject DataCollector col, @Inject SectorCollector secCol,
                            @Inject SectorDerivedService derivedService,
-                           @Inject FundamentalsRefreshService fundamentalsService) {
+                           @Inject FundamentalsRefreshService fundamentalsService,
+                           @Inject com.jujin.agent.web.support.RequestAccounts requestAccounts) {
             this.col = col; this.secCol = secCol; this.derivedService = derivedService;
-            this.fundamentalsService = fundamentalsService;
+            this.fundamentalsService = fundamentalsService; this.requestAccounts = requestAccounts;
         }
         @Override public void handle(HttpContext ctx) throws Exception {
+            String accountId = requestAccounts.id();
             String code = queryParam(ctx, "code");
             String scope = queryParam(ctx, "scope");
             if (code != null && !code.isBlank()) {
@@ -79,7 +86,7 @@ public final class MarketDataHandlers {
             } else if ("fundamentals".equals(scope)) {
                 // 全市场财报回填（名录里的所有票）。走 FundamentalsRefreshService 自带节流，
                 // 这一步慢（5,562 只 × 请求），但只在首次/大幅缺口时跑。
-                var all = new java.util.LinkedHashSet<>(col.watchlist());
+                var all = new java.util.LinkedHashSet<>(col.watchlist(accountId));
                 try {
                     var names = java.nio.file.Files.readAllLines(
                         com.jujin.agent.storage.StoragePaths.dataPath(
@@ -117,13 +124,13 @@ public final class MarketDataHandlers {
                 int n = col.collectIndexes();
                 ctx.sendJson(200, Map.of("collected", n, "scope", "index"));
             } else {
-                int count = col.collectWatchlist();
+                int count = col.collectWatchlist(accountId);
                 int sec = secCol.collectAll();
                 if (sec == 0) sec = derivedService.deriveAndStore();
                 // 异步触发基本面采集
-                var watchlist = col.watchlist();
+                var watchlist = col.watchlist(accountId);
                 fundamentalsService.refreshAll(watchlist);
-                ctx.sendJson(200, Map.of("collected", count, "watchlist", col.watchlist().size(),
+                ctx.sendJson(200, Map.of("collected", count, "watchlist", col.watchlist(accountId).size(),
                     "sectors", sec));
             }
         }

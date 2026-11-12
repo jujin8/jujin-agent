@@ -95,11 +95,11 @@ public final class DataCollector {
     // ── Watchlist tier ──────────────────────────────────────────────────────
 
     /** Collect K-line for all watched stocks (no staleness check). */
-    public int collectWatchlist() {
+    public int collectWatchlist(String accountId) {
         DiagnosticContext.put("task", "data-collection-watchlist");
         try {
             long startTime = System.currentTimeMillis();
-            Set<String> stocks = watchlist();
+            Set<String> stocks = watchlist(accountId);
             if (eventBus != null) eventBus.publish(new NotifyEvent.DataCollectStarted(stocks.size()));
             int total = collectAllCodes(stocks, false, 0);
             long durationMs = System.currentTimeMillis() - startTime;
@@ -118,11 +118,11 @@ public final class DataCollector {
      * Collect K-line for watched stocks whose latest stored bar is older than
      * {@code maxAgeDays}.
      */
-    public int collectWatchlistIfStale(int maxAgeDays) {
+    public int collectWatchlistIfStale(String accountId, int maxAgeDays) {
         DiagnosticContext.put("task", "data-collection-watchlist-stale");
         try {
             long startTime = System.currentTimeMillis();
-            Set<String> stocks = watchlist();
+            Set<String> stocks = watchlist(accountId);
             int total = collectIfStale(stocks, maxAgeDays);
             long durationMs = System.currentTimeMillis() - startTime;
             LOG.info("Watchlist stale collect: {} bars from {} stocks in {}ms", total, stocks.size(), durationMs);
@@ -383,13 +383,13 @@ public final class DataCollector {
         return ok;
     }
 
-    public void watch(String code) {
-        watchlistStore.update(Market.CN, set -> {
+    public void watch(String accountId, String code) {
+        watchlistStore.update(accountId, Market.CN, set -> {
             var next = new java.util.LinkedHashSet<>(set);
             next.add(code);
             return next;
         });
     }
 
-    public Set<String> watchlist() { return watchlistStore.load(Market.CN); }
+    public Set<String> watchlist(String accountId) { return watchlistStore.load(accountId, Market.CN); }
 }

@@ -90,7 +90,7 @@ public final class ScheduleLoop {
                     continue;   // 别的实例已认领
                 }
                 try {
-                    runner.fire(accountId, s);
+                    runner.fire(account, s);
                 } catch (RuntimeException e) {
                     LOG.warn("[schedule] 触发失败 {}: {}", s.id(), e.getMessage());
                     // 失败也要排下一次，否则这条任务永久停摆

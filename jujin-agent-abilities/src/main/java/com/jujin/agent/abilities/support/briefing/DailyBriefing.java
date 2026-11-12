@@ -86,8 +86,8 @@ public final class DailyBriefing {
 
         appendIndexes(sb, day);
 
-        // WatchlistStore 按市场存（账户即进程当前账户），返回已去重集合
-        List<String> codes = new ArrayList<>(watchlist.load(Market.CN));
+        // 自选按账户+市场存；accountId 由调用方显式传入，返回已去重集合
+        List<String> codes = new ArrayList<>(watchlist.load(accountId, Market.CN));
         if (maxCodes > 0 && codes.size() > maxCodes) codes = codes.subList(0, maxCodes);
         // 报价只取一次：个股行与公告行都用它取名称 —— 两次请求可能拿到不同快照，
         // 名称不一致比"没有名称"更让人困惑

@@ -34,22 +34,17 @@ public final class WatchlistStore {
     public static final int FORMAT_VERSION = 1;
 
     private final Path baseDir;
-    private final AccountStore accounts;
 
-    /** 无容器场景（CLI 工具/单测）便捷构造：内部自建 {@link AccountStore}。 */
-    public WatchlistStore(Path baseDir) {
-        this(baseDir, new AccountStore(baseDir));
-    }
-
-    public WatchlistStore(@Inject("homeDir") Path baseDir, @Inject AccountStore accounts) {
+    /** 账户由调用方显式传入；本类不再持有 AccountStore，也没有“当前账户”概念。 */
+    @Inject
+    public WatchlistStore(@Inject("homeDir") Path baseDir) {
         this.baseDir = baseDir;
-        this.accounts = accounts;
         migrateLegacyLayout();
     }
 
-    /** 当前账户的自选目录：{@code store/accounts/<id>/watchlist}。 */
-    private Path dir() {
-        return accountsDir(accounts.currentId());
+    /** 指定账户的自选目录：{@code accounts/<id>/watchlist}（id 由 StoragePaths 校验）。 */
+    private Path dir(String accountId) {
+        return accountsDir(accountId);
     }
 
     private Path accountsDir(String accountId) {
@@ -85,8 +80,8 @@ public final class WatchlistStore {
     /** 单锁串行化 load-modify-save，防并发读改写互相覆盖。 */
     private final Object ioLock = new Object();
 
-    public Set<String> load(Market market) {
-        synchronized (ioLock) { return loadLocked(market); }
+    public Set<String> load(String accountId, Market market) {
+        synchronized (ioLock) { return loadLocked(accountId, market); }
     }
 
     /**
@@ -94,23 +89,24 @@ public final class WatchlistStore {
      * 旧形态是调用方各自 load+save——两步之间无序列化，并发下互相覆盖；
      * 且"文件在而列表空"与"文件损坏"都被 reseed 成演示票。
      */
-    public Set<String> update(Market market, java.util.function.UnaryOperator<Set<String>> mutate) {
+    public Set<String> update(String accountId, Market market,
+                              java.util.function.UnaryOperator<Set<String>> mutate) {
         synchronized (ioLock) {
-            Set<String> next = mutate.apply(loadLocked(market));
-            saveLocked(market, next);
+            Set<String> next = mutate.apply(loadLocked(accountId, market));
+            saveLocked(accountId, market, next);
             return next;
         }
     }
 
-    private Set<String> loadLocked(Market market) {
-        Path dir = dir();
+    private Set<String> loadLocked(String accountId, Market market) {
+        Path dir = dir(accountId);
         try { Files.createDirectories(dir); } catch (IOException ignored) {}
         Path file = dir.resolve(market.name().toLowerCase() + ".json");
         if (!Files.exists(file)) {
             // 返回**可变**副本：播种默认值原是 Set.of（不可变），而 update() 的回调
             // 会直接在传入集合上 add/clear —— 首访即 update 会抛 UnsupportedOperationException。
             Set<String> defaults = new LinkedHashSet<>(defaultWatchlist(market));
-            saveLocked(market, defaults); // 仅首访播种
+            saveLocked(accountId, market, defaults); // 仅首访播种
             return defaults;
         }
         try {
@@ -138,11 +134,11 @@ public final class WatchlistStore {
         }
     }
 
-    public void save(Market market, Set<String> stocks) {
-        synchronized (ioLock) { saveLocked(market, stocks); }
+    public void save(String accountId, Market market, Set<String> stocks) {
+        synchronized (ioLock) { saveLocked(accountId, market, stocks); }
     }
 
-    private void saveLocked(Market market, Set<String> stocks) {
+    private void saveLocked(String accountId, Market market, Set<String> stocks) {
         try {
             var list = new ArrayList<>(new LinkedHashSet<>(stocks));
             var obj = new LinkedHashMap<String, Object>();
@@ -150,7 +146,7 @@ public final class WatchlistStore {
             obj.put("market", market.name());
             obj.put("stocks", list);
             AtomicFile.writeString(
-                dir().resolve(market.name().toLowerCase() + ".json"),
+                dir(accountId).resolve(market.name().toLowerCase() + ".json"),
                 JsonUtils.stringify(obj));
         } catch (IOException e) {
             LOG.warn("Failed to save watchlist for {}", market, e);

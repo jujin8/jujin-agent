@@ -138,24 +138,29 @@ public final class MarketQuoteHandlers {
     public abstract static class WatchlistBase implements RouteHandler {
         private final BatchFn fn;
         private final WatchlistStore wl;
+        private final com.jujin.agent.web.support.RequestAccounts requestAccounts;
         private final Market market;
-        WatchlistBase(BatchFn fn, WatchlistStore wl, Market market) {
-            this.fn = fn; this.wl = wl; this.market = market;
+        WatchlistBase(BatchFn fn, WatchlistStore wl,
+                      com.jujin.agent.web.support.RequestAccounts requestAccounts, Market market) {
+            this.fn = fn; this.wl = wl; this.requestAccounts = requestAccounts; this.market = market;
         }
         @Override public void handle(HttpContext ctx) throws Exception {
-            ctx.sendJson(200, toQuoteList(fn.get(new ArrayList<>(wl.load(market)))));
+            ctx.sendJson(200, toQuoteList(fn.get(new ArrayList<>(
+                wl.load(requestAccounts.id(), market)))));
         }
     }
 
     public static final class UsWatchlist extends WatchlistBase {
-        public UsWatchlist(@Inject UsQuoteClient client, @Inject WatchlistStore wl) {
-            super(client::fetchBatch, wl, Market.US);
+        public UsWatchlist(@Inject UsQuoteClient client, @Inject WatchlistStore wl,
+                           @Inject com.jujin.agent.web.support.RequestAccounts requestAccounts) {
+            super(client::fetchBatch, wl, requestAccounts, Market.US);
         }
     }
 
     public static final class HkWatchlist extends WatchlistBase {
-        public HkWatchlist(@Inject HkQuoteClient client, @Inject WatchlistStore wl) {
-            super(client::fetchBatch, wl, Market.HK);
+        public HkWatchlist(@Inject HkQuoteClient client, @Inject WatchlistStore wl,
+                           @Inject com.jujin.agent.web.support.RequestAccounts requestAccounts) {
+            super(client::fetchBatch, wl, requestAccounts, Market.HK);
         }
     }
 

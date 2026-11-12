@@ -259,6 +259,7 @@ public final class SystemHandlers {
         @Override public void handle(HttpContext ctx) throws Exception {
             String id = pathVar(ctx, "id");
             String method = ctx.method();
+            String accountId = requestAccounts.id();
             if ("POST".equalsIgnoreCase(method) && (id == null || id.isBlank())) {
                 @SuppressWarnings("unchecked")
                 Map<String, Object> body = ctx.bodyAsJson(Map.class);
@@ -271,17 +272,17 @@ public final class SystemHandlers {
                     return;
                 }
                 ctx.sendJson(200, Map.of("result",
-                    service.create(name, prompt, cron, condition == null ? "ALWAYS" : condition)));
+                    service.create(accountId, name, prompt, cron, condition == null ? "ALWAYS" : condition)));
                 return;
             }
             if ("DELETE".equalsIgnoreCase(method)) {
-                ctx.sendJson(service.cancel(id) ? 200 : 404,
-                    Map.of("cancelled", service.cancel(id)));
+                boolean cancelled = service.cancel(accountId, id);
+                ctx.sendJson(cancelled ? 200 : 404, Map.of("cancelled", cancelled));
                 return;
             }
             // GET：列表
             var list = new java.util.ArrayList<Map<String, Object>>();
-            for (var s : store.list(requestAccounts.id())) {
+            for (var s : store.list(accountId)) {
                 list.add(store.describe(s));
             }
             ctx.sendJson(200, Map.of("schedules", list));

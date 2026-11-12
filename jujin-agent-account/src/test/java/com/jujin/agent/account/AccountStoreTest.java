@@ -110,22 +110,21 @@ class AccountStoreTest {
     void watchlistsAreIsolatedPerAccount(@TempDir Path homeDir) {
         var accounts = new AccountStore(homeDir);
         accounts.create("family", "家人账户", Market.CN);
-        var wl = new WatchlistStore(homeDir, accounts);
+        var wl = new WatchlistStore(homeDir);
 
-        // local 账户：放一只**不在默认播种列表里**的票（默认含 600519，用它做探针会假阳性）
-        wl.update(Market.CN, s -> { s.clear(); s.add("999999"); return s; });
-        assertEquals(Set.of("999999"), wl.load(Market.CN));
+        // 账户由调用方显式传入；这里不再靠 switchTo 改全局当前账户。
+        wl.update(AccountContext.LOCAL_ID, Market.CN,
+            s -> { s.clear(); s.add("999999"); return s; });
+        assertEquals(Set.of("999999"), wl.load(AccountContext.LOCAL_ID, Market.CN));
 
-        // 切到 family：首访播种默认列表，但绝不能出现 local 放的 999999
-        accounts.switchTo("family");
-        var family = wl.load(Market.CN);
-        assertFalse(family.contains("999999"), "切账户后不得看到另一账户的自选");
+        var family = wl.load("family", Market.CN);
+        assertFalse(family.contains("999999"), "family 不得看到 local 的自选");
         assertTrue(family.contains("600519"), "新账户首访播种默认自选（既有行为）");
 
-        // 在 family 里改，回切 local 应保持原样
-        wl.update(Market.CN, s -> { s.clear(); s.add("000001"); return s; });
-        accounts.switchTo(AccountContext.LOCAL_ID);
-        assertEquals(Set.of("999999"), wl.load(Market.CN), "回切后原账户数据不变");
+        wl.update("family", Market.CN, s -> { s.clear(); s.add("000001"); return s; });
+        assertEquals(Set.of("999999"), wl.load(AccountContext.LOCAL_ID, Market.CN),
+            "family 修改不影响 local");
+        assertEquals(Set.of("000001"), wl.load("family", Market.CN));
     }
 
     @Test
@@ -138,7 +137,7 @@ class AccountStoreTest {
 
         var wl = new WatchlistStore(homeDir);  // 构造即迁移
 
-        assertEquals(Set.of("600519", "000858"), wl.load(Market.CN), "老用户自选必须还在");
+        assertEquals(Set.of("600519", "000858"), wl.load(AccountContext.LOCAL_ID, Market.CN), "老用户自选必须还在");
         assertTrue(Files.exists(homeDir.resolve(
                 StoragePaths.accountPath(AccountContext.LOCAL_ID, "watchlist"))
             .resolve("cn.json")), "迁移后应落在 local 账户分区");

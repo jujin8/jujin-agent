@@ -49,8 +49,7 @@ public final class PortfolioService {
         BacktestConfig.DEFAULT_MIN_COMMISSION, BacktestConfig.DEFAULT_TRANSFER_FEE);
 
     private final Path baseDir;
-    private final com.jujin.agent.account.AccountStore accounts;
-    /** 当前已加载的账户 id；与 {@code accounts.current()} 不一致时按需重载（账户切换即换数据域）。 */
+    /** 当前已加载的账户 id；每次操作都按显式 accountId 检查，不同则重载。 */
     private String loadedAccountId;
     private final List<Trade> trades = new ArrayList<>();
     private final Map<String, List<Holding>> holdings = new LinkedHashMap<>();
@@ -65,17 +64,10 @@ public final class PortfolioService {
     public record PortfolioState(BigDecimal cash, List<Trade> trades, List<Holding> holdings,
                                   BigDecimal totalValue, BigDecimal pnl, double pnlPct) {}
 
-    /** 无容器场景（CLI 工具/单测）便捷构造：内部自建 {@link com.jujin.agent.account.AccountStore}。 */
-    public PortfolioService(Path baseDir) {
-        this(baseDir, new com.jujin.agent.account.AccountStore(baseDir));
-    }
-
-    public PortfolioService(@Inject("homeDir") Path baseDir,
-                            @Inject com.jujin.agent.account.AccountStore accounts) {
+    /** 账户由调用方显式传入；构造期不绑定任何账户，首次 state/execute 才加载。 */
+    public PortfolioService(@Inject("homeDir") Path baseDir) {
         this.baseDir = baseDir;
-        this.accounts = accounts;
         migrateLegacyLayout();
-        reload();
     }
 
     /**
@@ -89,30 +81,32 @@ public final class PortfolioService {
         return baseDir.resolve(StoragePaths.accountPath(accountId, "portfolio.json"));
     }
 
-    /** 当前已加载账户的数据文件（切换前仍指向旧账户，直到显式重绑）。 */
-    Path currentDataFile() {
-        return fileFor(loadedAccountId);
+    /** 指定账户的数据文件（测试/持久化用；不读任何“当前账户”）。 */
+    Path dataFile(String accountId) {
+        return fileFor(accountId);
     }
 
     /**
-     * 账户切换即换数据域：每次对外操作前确认已加载的账户仍是当前账户，不同则重载。
+     * 账户切换即换数据域：每次对外操作前确认已加载的账户就是调用方传入的账户。
      * 不加这层的话，切账户后看到的仍是上一个账户的持仓（最坏会记到错的账户上）。
      */
-    private void ensureAccountBound() {
-        String wanted = accounts.currentId();
-        if (!wanted.equals(loadedAccountId)) {
-            LOG.info("持仓数据域切换: {} → {}", loadedAccountId, wanted);
-            reload();
+    private void bind(String accountId) {
+        if (accountId == null || accountId.isBlank()) {
+            throw new IllegalArgumentException("accountId 不得为空");
+        }
+        if (!accountId.equals(loadedAccountId)) {
+            LOG.info("持仓数据域切换: {} → {}", loadedAccountId, accountId);
+            reload(accountId);
         }
     }
 
-    /** 从当前账户文件重载内存态（先清空，避免两个账户的数据叠加）。 */
-    private void reload() {
+    /** 从指定账户文件重载内存态（先清空，避免两个账户的数据叠加）。 */
+    private void reload(String accountId) {
         trades.clear();
         holdings.clear();
         cash = INITIAL_CASH;
         // 先绑定账户再建目录/读盘：顺序反了会给**旧**账户建目录，然后到新账户路径读不到东西
-        loadedAccountId = accounts.currentId();
+        loadedAccountId = accountId;
         Path f = fileFor(loadedAccountId);
         try {
             Files.createDirectories(f.getParent());
@@ -154,9 +148,10 @@ public final class PortfolioService {
      * </ul>
      * 旧实现两侧都以现金为基数，导致满仓时「SELL 50%」只卖出极少股数（现金见底）。
      */
-    public synchronized Trade execute(DiagnosisResult result, BigDecimal currentPrice, Market market) {
+    public synchronized Trade execute(String accountId, DiagnosisResult result,
+                                       BigDecimal currentPrice, Market market) {
+        bind(accountId);
         if (result == null || currentPrice == null) return null;
-        ensureAccountBound();
 
         int positionPct = result.position() != null ? result.position().intValue() : 0;
         Decision dec = result.decision();
@@ -221,8 +216,8 @@ public final class PortfolioService {
         return trade;
     }
 
-    public synchronized PortfolioState state() {
-        ensureAccountBound();
+    public synchronized PortfolioState state(String accountId) {
+        bind(accountId);
         BigDecimal holdingsValue = BigDecimal.ZERO;
         for (var entry : holdings.entrySet()) {
             var lots = entry.getValue();
@@ -265,7 +260,7 @@ public final class PortfolioService {
     // ── Persistence ──────────────────────────────────────
 
     private void load() {
-        Path file = currentDataFile();
+        Path file = dataFile(loadedAccountId);
         if (!Files.exists(file)) return;
         try {
             String json = Files.readString(file);
@@ -318,9 +313,9 @@ public final class PortfolioService {
                 "costBasis", h.costBasis().toString())).toList());
             // store/ 是"不可丢"层：整文件原子写（临时文件 + ATOMIC_MOVE），
             // Files.writeString 的截断-重写会留半截 JSON，正是下一次 load 失败的来源。
-            AtomicFile.writeString(currentDataFile(), JsonUtils.stringify(m));
+            AtomicFile.writeString(dataFile(loadedAccountId), JsonUtils.stringify(m));
         } catch (IOException e) {
-            LOG.error("持仓保存失败 {} —— 本次交易未落盘", currentDataFile(), e);
+            LOG.error("持仓保存失败 {} —— 本次交易未落盘", dataFile(loadedAccountId), e);
         }
     }
 }

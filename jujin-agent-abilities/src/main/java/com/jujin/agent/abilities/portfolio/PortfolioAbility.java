@@ -109,7 +109,7 @@ public void registerInto(ToolRegistry reg, AccountContext account, Market market
             @Override public String invoke(Map<String, Object> args) {
                 int topN = args.get("topN") instanceof Number n ? n.intValue() : 10;
 
-                var state = portfolio.state();
+                var state = portfolio.state(account.accountId());
                 if (state.holdings().isEmpty()) {
                     return "当前账户（" + account.accountName() + "）没有持仓，组合风险无从谈起。"
                         + "现金 " + state.cash().setScale(0, java.math.RoundingMode.HALF_UP) + " 元。";
@@ -210,7 +210,7 @@ public void registerInto(ToolRegistry reg, AccountContext account, Market market
                 topN = Math.max(1, Math.min(topN, MAX_REVIEW));
                 String style = args.get("style") == null ? null : String.valueOf(args.get("style")).trim();
 
-                var state = portfolio.state();
+                var state = portfolio.state(account.accountId());
                 if (state.holdings().isEmpty()) {
                     return ToolResult.ok("当前账户（" + account.accountName() + "）没有持仓，无需体检。");
                 }

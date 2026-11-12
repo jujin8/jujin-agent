@@ -118,7 +118,7 @@ final class StorageWiring {
         b.bind(com.jujin.agent.storage.port.AdjFactorPort.class).to(c -> c.get(AdjFactorStore.class));
         // 会话事件流已切到独立模块 jujin-agent-session（SessionModule），data 不再认识它
         // 决策账本/归因（AttributionStore + 两个端口）已切到 jujin-agent-ledger：LedgerWiring
-        // 账户目录先于依赖它的 store 注册（WatchlistStore 注入 AccountStore 定数据分区）
+        // 账户元数据先注册；WatchlistStore 已改为显式 accountId，不再注入 AccountStore
         b.bind(AccountStore.class).to(AccountStore.class);
         b.bind(WatchlistStore.class).to(WatchlistStore.class);
         b.bind(StockInfoIndex.class).to(StockInfoIndex.class);

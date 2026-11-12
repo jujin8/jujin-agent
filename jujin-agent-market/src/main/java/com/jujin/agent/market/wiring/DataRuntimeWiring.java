@@ -60,10 +60,19 @@ final class DataRuntimeWiring {
                     return;
                 }
                 Thread.ofVirtual().name("data-warmup").start(() -> {
+                    // 自选是账户级数据，预热必须逐账户采集；K 线/板块缓存是全局的。
                     try {
-                        c.get(DataCollector.class).collectWatchlistIfStale(1);
+                        var collector = c.get(DataCollector.class);
+                        for (var account : c.get(com.jujin.agent.account.AccountStore.class).list()) {
+                            try {
+                                collector.collectWatchlistIfStale(account.accountId(), 1);
+                            } catch (Exception e) {
+                                LOG.warn("Warm-up collect failed for {}: {}",
+                                    account.accountId(), e.getMessage());
+                            }
+                        }
                     } catch (Exception e) {
-                        LOG.warn("Warm-up collect failed: {}", e.getMessage());
+                        LOG.warn("Warm-up account scan failed: {}", e.getMessage());
                     }
                     // Also try collecting sector snapshots (daily, best-effort)
                     int sectorCount = 0;

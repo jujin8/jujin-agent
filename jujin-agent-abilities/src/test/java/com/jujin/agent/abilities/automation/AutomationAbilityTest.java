@@ -18,17 +18,40 @@ class AutomationAbilityTest {
     private static final class Fake implements AutomationAbility.Schedules {
         String createResult = "已创建：晨报（id=sch-1）";
         boolean cancel = true;
+        String seenAccountId;
 
-        @Override public String create(String name, String prompt, String cron) {
+        @Override public String create(String accountId, String name, String prompt, String cron) {
+            seenAccountId = accountId;
             return createResult;
         }
-        @Override public List<String> list() { return List.of(); }
-        @Override public boolean cancel(String id) { return cancel; }
+        @Override public List<String> list(String accountId) {
+            seenAccountId = accountId;
+            return List.of();
+        }
+        @Override public boolean cancel(String accountId, String id) {
+            seenAccountId = accountId;
+            return cancel;
+        }
     }
 
     private static Map<String, Tool> tools(Fake fake) {
         return new AutomationAbility(fake).toolsFor(AbilityContext.local("CN")).stream()
             .collect(Collectors.toMap(Tool::name, Function.identity()));
+    }
+
+    @Test
+    void toolsPassRequestAccountToSchedules() throws Exception {
+        var fake = new Fake();
+        var tools = tools(fake);
+        tools.get("schedule_create").invokeResult(Map.of(
+            "name", "晨报", "prompt", "分析 600519", "cron", "0 9 * * 1-5"));
+        assertEquals("local", fake.seenAccountId, "创建必须用 AbilityContext 的账户");
+
+        tools.get("schedule_list").invoke(Map.of());
+        assertEquals("local", fake.seenAccountId, "列表必须用 AbilityContext 的账户");
+
+        tools.get("schedule_cancel").invokeResult(Map.of("id", "sch-1"));
+        assertEquals("local", fake.seenAccountId, "取消必须用 AbilityContext 的账户");
     }
 
     @Test

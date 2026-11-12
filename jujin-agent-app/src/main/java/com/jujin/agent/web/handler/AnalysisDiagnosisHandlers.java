@@ -49,7 +49,7 @@ public final class AnalysisDiagnosisHandlers {
             // {market} 无约束时 GET batch/status 落入本路由（market="status"）→ 400 而非 500
             String marketStr = pathVar(ctx, "market");
             Market m = marketParam(marketStr);
-            var stocks = wl.load(m);
+            var stocks = wl.load(requestAccounts.id(), m);
             // 上限统一在 AnalysisLimits（批量诊断与跨股对比共用一个真相）
             com.jujin.agent.web.AnalysisLimits.requireDiagnosisBatch(stocks.size(), "自选股批量诊断");
             String mode = queryParam(ctx, "mode");

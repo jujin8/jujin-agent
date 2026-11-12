@@ -99,9 +99,8 @@ class MarketAbilityTest {
     // ── 能离线测的行为：自选增删（只碰本地文件 + 账户分区）────
 
     @Test
-    void watchlistTools_mutateCurrentAccountOnly(@TempDir Path homeDir) {
-        var accounts = new com.jujin.agent.account.AccountStore(homeDir);
-        var store = new com.jujin.agent.account.WatchlistStore(homeDir, accounts);
+    void watchlistTools_mutateRequestedAccountOnly(@TempDir Path homeDir) {
+        var store = new com.jujin.agent.account.WatchlistStore(homeDir);
         var t = new MarketAbility(null, null, null, store);
 
         var local = t.registryFor(AccountContext.local(), Market.CN);
@@ -115,12 +114,11 @@ class MarketAbilityTest {
         assertFalse(after.contains("999999"), after);
         assertTrue(after.contains("888888"), "未指定的代码不受影响");
 
-        // 另一账户看不到
-        accounts.create("family", "家人账户", Market.CN);
-        accounts.switchTo("family");
-        var family = t.registryFor(accounts.current(), Market.CN);
+        // 另一账户：显式传 family，不能看到 local 的自选
+        var familyCtx = new AccountContext("family", "家人账户", null, Market.CN);
+        var family = t.registryFor(familyCtx, Market.CN);
         var familyList = family.invoke("list_watchlist", java.util.Map.of());
-        assertFalse(familyList.contains("888888"), "切账户后不得看到另一账户的自选: " + familyList);
+        assertFalse(familyList.contains("888888"), "family 不得看到 local 的自选: " + familyList);
     }
 
     @Test

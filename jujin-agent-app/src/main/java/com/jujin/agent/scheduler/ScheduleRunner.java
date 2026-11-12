@@ -1,6 +1,5 @@
 package com.jujin.agent.scheduler;
 
-import com.jujin.agent.account.AccountStore;
 import com.jujin.agent.scheduler.ScheduleStore;
 import com.jujin.agent.harness.loop.TurnExecution;
 import com.jujin.agent.harness.loop.TurnRunner;
@@ -50,7 +49,6 @@ public final class ScheduleRunner implements AutoCloseable {
     static final java.util.Set<String> UNATTENDED_WRITE_TOOLS = java.util.Set.of("save_report");
 
     private final ScheduleStore store;
-    private final AccountStore accounts;
     private final TurnExecution agentTurn;
     private final TurnRunner turns;
     private final PreCondition preCondition;
@@ -71,10 +69,9 @@ public final class ScheduleRunner implements AutoCloseable {
     }
 
     @Inject
-    public ScheduleRunner(ScheduleStore store, AccountStore accounts,
+    public ScheduleRunner(ScheduleStore store,
                           TurnExecution agentTurn, TurnRunner turns, PreCondition preCondition) {
         this.store = store;
-        this.accounts = accounts;
         // 派生一个**无人值守策略**的实例，而不是直接用注入的单例：
         // 那个单例是交互式对话在用的 permissive()，复用它会让人不在场时
         // 也能新建定时任务、改自选、改画像。
@@ -94,7 +91,8 @@ public final class ScheduleRunner implements AutoCloseable {
      *   <li><b>收口</b>：写结果、判定静默、排下一次</li>
      * </ol>
      */
-    public String fire(String accountId, ScheduleStore.Schedule s) {
+    public String fire(AccountContext account, ScheduleStore.Schedule s) {
+        String accountId = account.accountId();
         long firedAt = System.currentTimeMillis();
         String runId = "run-" + UUID.randomUUID().toString().substring(0, 8);
 
@@ -124,7 +122,6 @@ public final class ScheduleRunner implements AutoCloseable {
                 () -> safeHeartbeat(accountId, runId), HEARTBEAT_SECONDS, HEARTBEAT_SECONDS,
                 TimeUnit.SECONDS);
 
-            AccountContext account = accounts.current();
             String sessionId = "schedule-" + s.id();
             var ref = new java.util.concurrent.atomic.AtomicReference<TurnExecution.Result>();
             var body = new TurnRunner.Body<TurnExecution.Result>() {

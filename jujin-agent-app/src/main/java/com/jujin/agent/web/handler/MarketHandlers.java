@@ -75,23 +75,32 @@ public final class MarketHandlers {
 
     public static final class WatchlistGet implements RouteHandler {
         private final WatchlistStore wl;
-        public WatchlistGet(@Inject WatchlistStore wl) { this.wl = wl; }
+        private final com.jujin.agent.web.support.RequestAccounts requestAccounts;
+        public WatchlistGet(@Inject WatchlistStore wl,
+                            @Inject com.jujin.agent.web.support.RequestAccounts requestAccounts) {
+            this.wl = wl; this.requestAccounts = requestAccounts;
+        }
         @Override public void handle(HttpContext ctx) throws Exception {
             Market m = marketParam(pathVar(ctx, "market"));
-            ctx.sendJson(200, Map.of("market", m.name(), "stocks", wl.load(m)));
+            ctx.sendJson(200, Map.of("market", m.name(),
+                "stocks", wl.load(requestAccounts.id(), m)));
         }
     }
 
     public static final class WatchlistSave implements RouteHandler {
         private final WatchlistStore wl;
-        public WatchlistSave(@Inject WatchlistStore wl) { this.wl = wl; }
+        private final com.jujin.agent.web.support.RequestAccounts requestAccounts;
+        public WatchlistSave(@Inject WatchlistStore wl,
+                             @Inject com.jujin.agent.web.support.RequestAccounts requestAccounts) {
+            this.wl = wl; this.requestAccounts = requestAccounts;
+        }
         @Override public void handle(HttpContext ctx) throws Exception {
             Market m = marketParam(pathVar(ctx, "market"));
             String raw = queryParam(ctx, "stocks");
             if (raw == null || raw.isBlank()) {
                 throw badRequest("缺少 stocks 参数");
             }
-            wl.save(m, new LinkedHashSet<>(Arrays.asList(raw.split(","))));
+            wl.save(requestAccounts.id(), m, new LinkedHashSet<>(Arrays.asList(raw.split(","))));
             ctx.sendJson(200, Map.of("saved", raw.split(",").length));
         }
     }

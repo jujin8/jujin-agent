@@ -194,7 +194,7 @@ public ToolRegistry registryFor(AccountContext account, com.jujin.agent.storage.
             @Override public com.jujin.agent.runtime.core.Sensitivity sensitivity() { return com.jujin.agent.runtime.core.Sensitivity.READ; }
             @Override public Map<String, Object> parametersSchema() { return schema(Map.of(), List.of()); }
             @Override public String invoke(Map<String, Object> args) {
-                Set<String> codes = watchlist.load(market);
+                Set<String> codes = watchlist.load(account.accountId(), market);
                 if (codes == null || codes.isEmpty()) return "当前账户（" + account.accountName() + "）的自选是空的";
                 return "当前账户（" + account.accountName() + "）自选 " + codes.size() + " 只：\n"
                     + String.join("、", codes);
@@ -229,12 +229,12 @@ public ToolRegistry registryFor(AccountContext account, com.jujin.agent.storage.
                     return ToolResult.failed("没有可加入的代码"
                         + (invalid.isEmpty() ? "" : "（无效代码：" + String.join("、", invalid) + "）"));
                 }
-                var before = new LinkedHashSet<>(watchlist.load(market));
+                var before = new LinkedHashSet<>(watchlist.load(account.accountId(), market));
                 var added = new LinkedHashSet<>(valid);
                 added.removeAll(before);
                 var present = new LinkedHashSet<>(valid);
                 present.retainAll(before);
-                var after = watchlist.update(market, cur -> {
+                var after = watchlist.update(account.accountId(), market, cur -> {
                     cur.addAll(valid);
                     return cur;
                 });
@@ -281,12 +281,12 @@ public ToolRegistry registryFor(AccountContext account, com.jujin.agent.storage.
                     return ToolResult.failed("没有可移除的代码"
                         + (invalid.isEmpty() ? "" : "（无效代码：" + String.join("、", invalid) + "）"));
                 }
-                var before = new LinkedHashSet<>(watchlist.load(market));
+                var before = new LinkedHashSet<>(watchlist.load(account.accountId(), market));
                 var removed = new LinkedHashSet<>(valid);
                 removed.retainAll(before);
                 var absent = new LinkedHashSet<>(valid);
                 absent.removeAll(before);
-                var after = watchlist.update(market, cur -> {
+                var after = watchlist.update(account.accountId(), market, cur -> {
                     cur.removeAll(valid);
                     return cur;
                 });
