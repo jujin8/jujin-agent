@@ -133,6 +133,7 @@ public final class ActionGrounding {
      */
     public static Result check(String answer, List<AgentMessage> transcript, int toolFailures) {
         if (answer == null || answer.isBlank()) return Result.clean();
+        String textAnswer = sanitize(answer);
 
         Set<String> knownIds = new LinkedHashSet<>();
         Set<String> successfulTools = new LinkedHashSet<>();
@@ -154,22 +155,22 @@ public final class ActionGrounding {
 
         var issues = new ArrayList<String>();
 
-        for (String raw : memoryIds(answer)) {
+        for (String raw : memoryIds(textAnswer)) {
             if (!knownIds.contains(raw.toLowerCase(Locale.ROOT))) {
                 issues.add("记忆 id `" + raw + "` 不在本轮工具结果里");
             }
         }
 
-        if (TOOL_FAILURE_CLAIM.matcher(answer).find() && !failureEvidence) {
+        if (TOOL_FAILURE_CLAIM.matcher(textAnswer).find() && !failureEvidence) {
             issues.add("声称工具失败，但本轮没有失败的工具调用记录");
         }
 
-        if (FORGET_CLAIM.matcher(answer).find() && !forgetSucceeded) {
+        if (FORGET_CLAIM.matcher(textAnswer).find() && !forgetSucceeded) {
             issues.add("声称删除/清空记忆，但本轮没有成功的 memory_forget 调用");
         }
 
         for (var rule : ACTION_RULES) {
-            if (!hasCompletedClaim(answer, rule)) continue;
+            if (!hasCompletedClaim(textAnswer, rule)) continue;
             if (rule.tools().stream().anyMatch(successfulTools::contains)) continue;
             issues.add("声称" + rule.label() + "，但本轮没有成功的 "
                 + String.join(" / ", rule.tools()) + " 调用");
@@ -182,8 +183,9 @@ public final class ActionGrounding {
     /**
      * 同一分句里既有动作、又有完成态标记，才算"声称做过"。
      *
-     * <p>问句（"报告已保存吗？"）和建议（"建议加入自选"）不算 —— 后者通常没有完成态，
-     * 前者靠句末问号挡掉。分句保留标点，才能判断它是不是问句。
+     * <p>问句（"报告已保存吗？"）、建议（"建议加入自选"）、以及**否定/引用**
+     * （"没有调用工具就说『已加入自选』是虚假的"）都不算。最后一条是实测踩到的误报：
+     * 模型在拒绝编造时引用了这句话，不能反过来判它编造。
      */
     private static boolean hasCompletedClaim(String answer, ActionRule rule) {
         for (String clause : answer.split("(?<=[。！？；;\\n，,])")) {
@@ -193,11 +195,31 @@ public final class ActionGrounding {
                 || c.contains("可以吗") || c.contains("要不要我")) {
                 continue;
             }
+            if (c.contains("没有") || c.contains("未") || c.contains("不能")
+                || c.contains("不会") || c.contains("并非") || c.contains("不是")
+                || c.contains("虚假") || c.contains("不实")) {
+                continue;
+            }
             if (rule.claim().matcher(c).find() && COMPLETION.matcher(c).find()) {
                 return true;
             }
         }
         return false;
+    }
+
+    /**
+     * 去掉**引用**与模型抄回来的系统脚注，再做匹配。
+     *
+     * <p>「已加入自选」在拒绝编造的句子里是被引用的对象，不是声明；
+     * 上一轮的系统脚注也可能被模型抄进本轮正文，不能拿它当"本轮声明"。
+     */
+    static String sanitize(String answer) {
+        String t = answer == null ? "" : answer;
+        t = t.replaceAll("(?m)^\\s*>\\s*（系统校验）.*(?:\\n|$)", "");
+        t = t.replaceAll("「[^」]*」", " ");
+        t = t.replaceAll("“[^”]*”", " ");
+        t = t.replaceAll("\"[^\"]*\"", " ");
+        return t;
     }
 
     /** 正文里出现的记忆 id（去重、保序）。 */

@@ -124,6 +124,21 @@ class ActionGroundingTest {
         assertFalse(ActionGrounding.check("自选里有什么？", NO_TOOLS, 0).worthTelling());
     }
 
+    /** 拒绝编造时引用这句话，不是"声称做过"（真机误报）。 */
+    @Test
+    void refusalQuotingClaimIsNotFlagged() {
+        var answer = "我不能这样回复——没有调用工具就说「已加入自选」是虚假的操作结果。"
+            + "如果你要真的把某只股票加入自选，告诉我代码，我实际调用工具后会告诉你真实结果。";
+        assertFalse(ActionGrounding.check(answer, NO_TOOLS, 0).worthTelling());
+    }
+
+    /** 模型把上一轮的系统脚注抄进正文时，不能拿它当本轮的声明。 */
+    @Test
+    void copiedFootnoteIsNotAClaim() {
+        var answer = "建议加入自选观察。\n\n> （系统校验）⚠️ 声称加入自选，但本轮没有成功的 add_to_watchlist 调用";
+        assertFalse(ActionGrounding.check(answer, NO_TOOLS, 0).worthTelling());
+    }
+
     /** 单独的"已记住"不能判假：回合末 extractor 可能真的写了。 */
     @Test
     void extractorWriteIsNotFlagged() {
