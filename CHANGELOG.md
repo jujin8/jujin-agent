@@ -989,8 +989,14 @@ YG 的判断："即使发现和基准不一样也做不了什么，确保现在�
 
 全 reactor `mvn -o test` **BUILD SUCCESS**。
 
----
+## 账户/云改造 7：诊断/调度/账户/画像端口化（2026-11-12）
 
+新增 `UserProfilePort`、`ScheduleStorePort`、`DiagnosisStorePort`，并复用已有
+`AccountDirectoryPort`；本地 AccountStore/UserProfileStore/ScheduleStore/DiagnosisStore 实现端口，
+cloud 用 Postgres 实现（`cloud_account`/`cloud_user_profile`/`cloud_schedule*`/`cloud_diagnosis`）
+以 `.primary()` 覆盖。Handler 与调度/画像消费者改依赖端口。测试 1760 → 1763，`mvn verify` 全绿。
+
+---
 ## 退市/长停股清理 + 指数数据修正（2026-11-07）
 
 YG 决定："退市/长停的直接清理掉了，存储没有意义。"

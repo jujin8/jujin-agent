@@ -4334,3 +4334,32 @@ cloud 适配器与入口（5）下一步。
 **未完成/边界**：`DiagnosisStore`、`ScheduleStore`、`AccountStore`、`UserProfileStore` 仍本地；
 `cloud_session` 当前是单行 JSONL，多副本并发写需要行锁/事件表分片；`CloudApp` 的行情/调度
 仍复用本地实现，真实生产需按端口继续替换。
+
+
+### 账户/云改造 7：诊断/调度/账户/画像端口化（2026-11-12）
+
+补齐剩余四组账户私有数据端口，并在 cloud 用 Postgres 主绑定替换：
+
+| 端口 | 本地实现 | cloud 实现 |
+|---|---|---|
+| `AccountDirectoryPort` | `AccountStore` | `PostgresAccountDirectory`（`cloud_account`） |
+| `UserProfilePort` | `UserProfileStore` | `PostgresUserProfileStore`（`cloud_user_profile`） |
+| `ScheduleStorePort` | `ScheduleStore` | `PostgresScheduleStore`（`cloud_schedule` / `cloud_schedule_run`） |
+| `DiagnosisStorePort` | `DiagnosisStore` | `PostgresDiagnosisStore`（`cloud_diagnosis`） |
+
+配套：
+
+- `UserProfileStore` 暴露 `parseProfile` 给 cloud 复用字段解析；`ProfileFacts`/`ChatBackground`/
+  `AgentWiring`/`ProfileHandlers` 改依赖 `UserProfilePort`；
+- `DiagnosisStore` 实现 `DiagnosisStorePort`，序列化/解析规则改为可复用静态方法；诊断 handlers
+  改依赖端口；cloud 实现复用同一套账本/角色观点写入规则；
+- `ScheduleStore` 实现 `ScheduleStorePort`，`ScheduleService`/`ScheduleLoop`/`ScheduleRunner`/
+  `SystemHandlers` 改依赖端口；
+- `CloudModule` 对 four ports 使用 `.primary()` 覆盖，本地 profile 绑定不变；
+- `db/schema/cloud/V1__init.sql` 增加四张表。
+
+测试用 H2 PostgreSQL 模式覆盖画像/账户目录/调度/诊断端口；测试 1760 → 1763，`mvn verify` 全绿。
+
+**未完成/边界**：`DiagnosisStore` 的本地实现仍写文件；`ScheduleLoop` 仍从本地 `AccountStore`
+枚举账户（cloud 多租户调度应由 BFF/共享账户目录驱动）；账本/归因仍是本地 SQLite；
+`cloud_session` 仍是单行 JSONL，多副本并发写需要行锁/事件表分片。
