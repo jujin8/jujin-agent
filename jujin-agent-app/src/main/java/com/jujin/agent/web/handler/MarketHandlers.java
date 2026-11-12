@@ -2,7 +2,7 @@ package com.jujin.agent.web.handler;
 
 import com.jujin.agent.account.AlertService;
 import com.jujin.agent.storage.Market;
-import com.jujin.agent.account.WatchlistStore;
+import com.jujin.agent.account.WatchlistPort;
 import com.jujin.agent.web.support.ApiException;
 import com.jujin.agent.web.support.ApiSupport;
 import com.jujin.freeway.http.HttpContext;
@@ -74,9 +74,9 @@ public final class MarketHandlers {
     // ── Watchlist ───────────────────────────────────────────
 
     public static final class WatchlistGet implements RouteHandler {
-        private final WatchlistStore wl;
+        private final WatchlistPort wl;
         private final com.jujin.agent.web.support.RequestAccounts requestAccounts;
-        public WatchlistGet(@Inject WatchlistStore wl,
+        public WatchlistGet(@Inject WatchlistPort wl,
                             @Inject com.jujin.agent.web.support.RequestAccounts requestAccounts) {
             this.wl = wl; this.requestAccounts = requestAccounts;
         }
@@ -88,9 +88,9 @@ public final class MarketHandlers {
     }
 
     public static final class WatchlistSave implements RouteHandler {
-        private final WatchlistStore wl;
+        private final WatchlistPort wl;
         private final com.jujin.agent.web.support.RequestAccounts requestAccounts;
-        public WatchlistSave(@Inject WatchlistStore wl,
+        public WatchlistSave(@Inject WatchlistPort wl,
                              @Inject com.jujin.agent.web.support.RequestAccounts requestAccounts) {
             this.wl = wl; this.requestAccounts = requestAccounts;
         }

@@ -1,0 +1,59 @@
+package com.jujin.agent.session;
+
+import com.jujin.agent.runtime.event.EventProtocol;
+
+import java.util.List;
+
+/**
+ * 会话事件存储端口 —— 本地实现是 JSONL，云端实现可以是 Postgres/事件流。
+ *
+ * <p>值类型暂时复用 {@link SessionStore} 的嵌套 record：它们就是协议形状
+ * （事件信封 / 三态 / 队列），换存储实现不需要换形状。端口只负责持久化，
+ * seq 分配、三态派生、队列语义仍由本地实现保证并在端口测试中钉住。
+ *
+ * <p><b>没有“当前账户”重载</b>：accountId 必须由调用方显式传入。
+ */
+public interface SessionStorePort {
+
+    boolean exists(String accountId, String sessionId);
+
+    boolean visible(String accountId, String sessionId);
+
+    boolean live(String accountId, String sessionId, long staleAfterMs);
+
+    void heartbeat(String accountId, String sessionId);
+
+    void markDead(String accountId, String sessionId);
+
+    long idleMs(String accountId, String sessionId, long now);
+
+    long awaitingSinceMs(String accountId, String sessionId);
+
+    SessionStore.TurnState turnState(String accountId, String sessionId);
+
+    SessionStore.State state(String accountId, String sessionId, long staleAfterMs);
+
+    long currentSeq(String accountId, String sessionId);
+
+    long nextSeq(String accountId, String sessionId);
+
+    void append(String accountId, String sessionId, EventProtocol.Envelope envelope);
+
+    boolean compactIfNeeded(String accountId, String sessionId);
+
+    List<EventProtocol.Envelope> events(String accountId, String sessionId);
+
+    List<EventProtocol.Envelope> eventsAfter(String accountId, String sessionId, long after);
+
+    List<SessionStore.Meta> sessions(String accountId);
+
+    List<SessionStore.Message> messages(String accountId, String sessionId);
+
+    void setVisible(String accountId, String sessionId, boolean visible);
+
+    void saveQueue(String accountId, String sessionId, SessionStore.SavedQueue queue);
+
+    SessionStore.SavedQueue loadQueue(String accountId, String sessionId);
+
+    List<SessionStore.PendingQueue> pendingQueues();
+}

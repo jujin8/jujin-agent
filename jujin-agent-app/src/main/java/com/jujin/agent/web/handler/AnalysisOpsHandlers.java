@@ -4,7 +4,7 @@ import com.jujin.agent.assess.engine.DiagnosisEngine;
 
 import com.jujin.agent.assess.store.DiagnosisStore;
 
-import com.jujin.agent.abilities.portfolio.PortfolioService;
+import com.jujin.agent.abilities.portfolio.PortfolioPort;
 import com.jujin.agent.storage.*;
 import com.jujin.agent.storage.model.DataTopic;
 import com.jujin.freeway.http.HttpContext;
@@ -25,7 +25,7 @@ import com.jujin.agent.market.client.FundamentalsClient;
 import com.jujin.agent.storage.Market;
 import com.jujin.agent.storage.StockIdentity;
 import com.jujin.agent.market.client.TencentQuoteClient;
-import com.jujin.agent.account.WatchlistStore;
+import com.jujin.agent.account.WatchlistPort;
 
 /**
  * Operational routes for analysis-related monitoring and portfolio control.
@@ -38,10 +38,10 @@ public final class AnalysisOpsHandlers {
     private AnalysisOpsHandlers() {}
 
     public static final class Sentiment implements RouteHandler {
-        private final WatchlistStore wl;
+        private final WatchlistPort wl;
         private final DiagnosisStore store;
         private final com.jujin.agent.web.support.RequestAccounts requestAccounts;
-        public Sentiment(@Inject WatchlistStore wl, @Inject DiagnosisStore store,
+        public Sentiment(@Inject WatchlistPort wl, @Inject DiagnosisStore store,
                          @Inject com.jujin.agent.web.support.RequestAccounts requestAccounts) {
             this.wl = wl; this.store = store; this.requestAccounts = requestAccounts;
         }
@@ -88,12 +88,12 @@ public final class AnalysisOpsHandlers {
     }
 
     public static final class WatchlistOverview implements RouteHandler {
-        private final WatchlistStore wl;
+        private final WatchlistPort wl;
         private final TencentQuoteClient tc;
         private final DiagnosisStore store;
         private final FundamentalsClient fundamentals;
         private final com.jujin.agent.web.support.RequestAccounts requestAccounts;
-        public WatchlistOverview(@Inject WatchlistStore wl, @Inject TencentQuoteClient tc,
+        public WatchlistOverview(@Inject WatchlistPort wl, @Inject TencentQuoteClient tc,
                                  @Inject DiagnosisStore store,
                                  @Inject FundamentalsClient fundamentals,
                                  @Inject com.jujin.agent.web.support.RequestAccounts requestAccounts) {
@@ -135,9 +135,9 @@ public final class AnalysisOpsHandlers {
     }
 
     public static final class PortfolioStateRoute implements RouteHandler {
-        private final PortfolioService pf;
+        private final PortfolioPort pf;
         private final com.jujin.agent.web.support.RequestAccounts requestAccounts;
-        public PortfolioStateRoute(@Inject PortfolioService pf,
+        public PortfolioStateRoute(@Inject PortfolioPort pf,
                                    @Inject com.jujin.agent.web.support.RequestAccounts requestAccounts) {
             this.pf = pf; this.requestAccounts = requestAccounts;
         }
@@ -155,10 +155,10 @@ public final class AnalysisOpsHandlers {
 
     public static final class PortfolioExecute implements RouteHandler {
         private final DiagnosisEngine graph;
-        private final PortfolioService pf;
+        private final PortfolioPort pf;
         private final TencentQuoteClient tc;
         private final com.jujin.agent.web.support.RequestAccounts requestAccounts;
-        public PortfolioExecute(@Inject DiagnosisEngine graph, @Inject PortfolioService pf,
+        public PortfolioExecute(@Inject DiagnosisEngine graph, @Inject PortfolioPort pf,
                                  @Inject TencentQuoteClient tc,
                                  @Inject com.jujin.agent.web.support.RequestAccounts requestAccounts) {
             this.graph = graph; this.pf = pf; this.tc = tc; this.requestAccounts = requestAccounts;

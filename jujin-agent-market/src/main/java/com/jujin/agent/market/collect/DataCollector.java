@@ -15,7 +15,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import com.jujin.agent.storage.Market;
-import com.jujin.agent.account.WatchlistStore;
+import com.jujin.agent.account.WatchlistPort;
 
 import java.io.IOException;
 import java.time.LocalDate;
@@ -61,7 +61,7 @@ public final class DataCollector {
 
     private final DataFeed dataFeed;
     private final KlineStore repo;
-    private final WatchlistStore watchlistStore;
+    private final WatchlistPort watchlistStore;
     private final StockInfoIndex stockInfoIndex;
     private final EventBus eventBus;
     private final com.jujin.agent.market.client.TencentFqKLineClient fqClient;
@@ -79,7 +79,7 @@ public final class DataCollector {
 
     @com.jujin.freeway.ioc.annotation.Inject
     public DataCollector(DataFeed dataFeed, KlineStore repo,
-                         WatchlistStore watchlistStore, StockInfoIndex stockInfoIndex,
+                         WatchlistPort watchlistStore, StockInfoIndex stockInfoIndex,
                          EventBus eventBus,
                          com.jujin.agent.market.client.TencentFqKLineClient fqClient) {
         this.dataFeed = java.util.Objects.requireNonNull(dataFeed, "dataFeed");

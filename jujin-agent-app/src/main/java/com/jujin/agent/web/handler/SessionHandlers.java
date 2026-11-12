@@ -5,6 +5,7 @@ import static com.jujin.agent.web.support.ApiSupport.pathVar;
 import static com.jujin.agent.web.support.ApiSupport.queryParam;
 
 import com.jujin.agent.session.SessionStore;
+import com.jujin.agent.session.SessionStorePort;
 import com.jujin.agent.harness.session.SessionHub;
 import com.jujin.freeway.commons.json.JsonUtils;
 import com.jujin.freeway.http.HttpContext;
@@ -36,12 +37,12 @@ public final class SessionHandlers {
      * <p>先回放 {@code after} 之后的历史，再接直播；客户端拿到的每帧 {@code id} 都是 seq。
      */
     public static final class Events implements RouteHandler {
-        private final SessionStore store;
+        private final SessionStorePort store;
         private final SessionHub hub;
         private final com.jujin.agent.web.support.RequestAccounts requestAccounts;
 
         @Inject
-        public Events(SessionStore store, SessionHub hub,
+        public Events(SessionStorePort store, SessionHub hub,
                       com.jujin.agent.web.support.RequestAccounts requestAccounts) {
             this.store = store;
             this.hub = hub;
@@ -258,7 +259,7 @@ public final class SessionHandlers {
         private static final long STALE_MS = 60_000;
 
 
-        private final SessionStore store;
+        private final SessionStorePort store;
         private final com.jujin.agent.web.support.RequestAccounts requestAccounts;
         /**
          * 排队状态就活在这个对象里（{@code TurnFactory} 的计数只是转发）。
@@ -269,7 +270,7 @@ public final class SessionHandlers {
         private final long stallHintMs;
 
         @Inject
-        public ListSessions(SessionStore store, com.jujin.agent.web.support.RequestAccounts requestAccounts,
+        public ListSessions(SessionStorePort store, com.jujin.agent.web.support.RequestAccounts requestAccounts,
                             com.jujin.agent.harness.loop.TurnQueue queue,
                             @com.jujin.freeway.ioc.annotation.Symbol(
                                 "${agent.turn.stall-ms:300000}") long stallHintMs) {

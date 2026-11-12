@@ -8,7 +8,7 @@ import com.jujin.agent.harness.prompt.ChatContextSource;
 import com.jujin.agent.harness.memory.TurnMemoryHook;
 import com.jujin.agent.abilities.memory.MemoryExtractor;
 import com.jujin.agent.runtime.core.AgentMessage;
-import com.jujin.agent.storage.memory.AgentMemoryStore;
+import com.jujin.agent.storage.memory.AgentMemoryPort;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -39,7 +39,7 @@ public final class ChatBackground implements ChatContextSource {
 
     private final AccountStore accounts;
     private final UserProfileStore profiles;
-    private final AgentMemoryStore memories;
+    private final AgentMemoryPort memories;
     private final Clock clock;
     private final MemoryExtractor extractor;
     /** 每轮注入最近记忆（关掉不影响 memory_* 工具，只是不再自动带上）。 */
@@ -48,7 +48,7 @@ public final class ChatBackground implements ChatContextSource {
     private final boolean extract;
 
     public ChatBackground(AccountStore accounts, UserProfileStore profiles,
-                          AgentMemoryStore memories, Clock clock,
+                          AgentMemoryPort memories, Clock clock,
                           MemoryExtractor extractor, boolean inject, boolean extract) {
         this.accounts = accounts;
         this.profiles = profiles;

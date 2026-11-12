@@ -1,6 +1,7 @@
 package com.jujin.agent.harness.loop;
 
 import com.jujin.agent.session.SessionStore;
+import com.jujin.agent.session.SessionStorePort;
 import com.jujin.freeway.ioc.annotation.Inject;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -26,11 +27,11 @@ public final class QueueRecovery {
 
     private static final Logger LOG = LoggerFactory.getLogger(QueueRecovery.class);
 
-    private final SessionStore store;
+    private final SessionStorePort store;
     private final TurnQueue queue;
 
     @Inject
-    public QueueRecovery(SessionStore store, TurnQueue queue) {
+    public QueueRecovery(SessionStorePort store, TurnQueue queue) {
         this.store = store;
         this.queue = queue;
     }

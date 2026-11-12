@@ -23,7 +23,7 @@ import com.jujin.agent.storage.Market;
 import com.jujin.agent.market.service.QuoteService;
 import com.jujin.agent.market.client.UsKLineClient;
 import com.jujin.agent.market.client.UsQuoteClient;
-import com.jujin.agent.account.WatchlistStore;
+import com.jujin.agent.account.WatchlistPort;
 
 /**
  * 行情查询域 HTTP handlers — 行情/K线/指标/watchlist。
@@ -137,10 +137,10 @@ public final class MarketQuoteHandlers {
 
     public abstract static class WatchlistBase implements RouteHandler {
         private final BatchFn fn;
-        private final WatchlistStore wl;
+        private final WatchlistPort wl;
         private final com.jujin.agent.web.support.RequestAccounts requestAccounts;
         private final Market market;
-        WatchlistBase(BatchFn fn, WatchlistStore wl,
+        WatchlistBase(BatchFn fn, WatchlistPort wl,
                       com.jujin.agent.web.support.RequestAccounts requestAccounts, Market market) {
             this.fn = fn; this.wl = wl; this.requestAccounts = requestAccounts; this.market = market;
         }
@@ -151,14 +151,14 @@ public final class MarketQuoteHandlers {
     }
 
     public static final class UsWatchlist extends WatchlistBase {
-        public UsWatchlist(@Inject UsQuoteClient client, @Inject WatchlistStore wl,
+        public UsWatchlist(@Inject UsQuoteClient client, @Inject WatchlistPort wl,
                            @Inject com.jujin.agent.web.support.RequestAccounts requestAccounts) {
             super(client::fetchBatch, wl, requestAccounts, Market.US);
         }
     }
 
     public static final class HkWatchlist extends WatchlistBase {
-        public HkWatchlist(@Inject HkQuoteClient client, @Inject WatchlistStore wl,
+        public HkWatchlist(@Inject HkQuoteClient client, @Inject WatchlistPort wl,
                            @Inject com.jujin.agent.web.support.RequestAccounts requestAccounts) {
             super(client::fetchBatch, wl, requestAccounts, Market.HK);
         }

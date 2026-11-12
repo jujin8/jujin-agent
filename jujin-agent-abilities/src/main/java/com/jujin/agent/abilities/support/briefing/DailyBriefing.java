@@ -6,7 +6,7 @@ import com.jujin.agent.market.client.TencentQuoteClient;
 import com.jujin.agent.storage.port.AnnouncementPort;
 import com.jujin.agent.storage.port.DataCoveragePort;
 import com.jujin.agent.storage.port.KlineReadPort;
-import com.jujin.agent.account.WatchlistStore;
+import com.jujin.agent.account.WatchlistPort;
 import com.jujin.freeway.ioc.annotation.Inject;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -51,7 +51,7 @@ public final class DailyBriefing {
 
     private final KlineReadPort klines;
     private final TencentQuoteClient quotes;
-    private final WatchlistStore watchlist;
+    private final WatchlistPort watchlist;
     private final DataCoveragePort coverage;
     /** 本地公告库（在线取不到时的回退）—— 走端口，不认识表名与 JSON 形状。 */
     private final AnnouncementPort announcementStore;
@@ -60,7 +60,7 @@ public final class DailyBriefing {
 
     @Inject
     public DailyBriefing(KlineReadPort klines, TencentQuoteClient quotes,
-                         WatchlistStore watchlist, DataCoveragePort coverage,
+                         WatchlistPort watchlist, DataCoveragePort coverage,
                          AnnouncementPort announcementStore,
                          com.jujin.agent.market.client.CninfoClient announcements) {
         this.announcements = announcements;

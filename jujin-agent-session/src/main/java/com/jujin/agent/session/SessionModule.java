@@ -20,5 +20,6 @@ public final class SessionModule implements ModuleEx {
     public void bind(Binder b) {
         // 会话事件流 + 三态（exists / visible / live）—— 按账户分区落盘
         b.bind(SessionStore.class).to(SessionStore.class);
+        b.bind(SessionStorePort.class).to(SessionStore.class);
     }
 }

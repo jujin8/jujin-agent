@@ -35,7 +35,7 @@ import java.util.Map;
  * </ul>
  * US: commission $0 (most brokers)。HK 与 A 股共用同一成本模型（既有行为）。
  */
-public final class PortfolioService {
+public final class PortfolioService implements PortfolioPort {
 
     private static final Logger LOG = LoggerFactory.getLogger(PortfolioService.class);
     private static final BigDecimal INITIAL_CASH = new BigDecimal("1000000");
@@ -148,6 +148,7 @@ public final class PortfolioService {
      * </ul>
      * 旧实现两侧都以现金为基数，导致满仓时「SELL 50%」只卖出极少股数（现金见底）。
      */
+    @Override
     public synchronized Trade execute(String accountId, DiagnosisResult result,
                                        BigDecimal currentPrice, Market market) {
         bind(accountId);
@@ -216,6 +217,7 @@ public final class PortfolioService {
         return trade;
     }
 
+    @Override
     public synchronized PortfolioState state(String accountId) {
         bind(accountId);
         BigDecimal holdingsValue = BigDecimal.ZERO;

@@ -1,6 +1,7 @@
 package com.jujin.agent.harness.session;
 
 import com.jujin.agent.session.SessionStore;
+import com.jujin.agent.session.SessionStorePort;
 import com.jujin.agent.runtime.event.EventProtocol;
 import com.jujin.freeway.commons.json.JsonUtils;
 import com.jujin.freeway.http.sse.SseEvent;
@@ -35,12 +36,12 @@ public final class SessionHub {
     /** 单订阅者缓冲上限。 */
     public static final int BUFFER = 256;
 
-    private final SessionStore store;
+    private final SessionStorePort store;
     /** key = account|session → 订阅者集合。 */
     private final Map<String, Set<Sub>> subscribers = new ConcurrentHashMap<>();
 
     @Inject
-    public SessionHub(SessionStore store) {
+    public SessionHub(SessionStorePort store) {
         this.store = store;
     }
 

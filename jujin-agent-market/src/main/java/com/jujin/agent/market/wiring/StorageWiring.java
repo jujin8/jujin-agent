@@ -12,6 +12,7 @@ import com.jujin.agent.market.index.StockInfoEnricher;
 
 import com.jujin.agent.market.index.StockInfoIndex;
 
+import com.jujin.agent.account.WatchlistPort;
 import com.jujin.agent.account.WatchlistStore;
 
 import com.jujin.agent.account.AccountStore;
@@ -121,6 +122,7 @@ final class StorageWiring {
         // 账户元数据先注册；WatchlistStore 已改为显式 accountId，不再注入 AccountStore
         b.bind(AccountStore.class).to(AccountStore.class);
         b.bind(WatchlistStore.class).to(WatchlistStore.class);
+        b.bind(WatchlistPort.class).to(WatchlistStore.class);
         b.bind(StockInfoIndex.class).to(StockInfoIndex.class);
         b.bind(StockInfoEnricher.class).to(StockInfoEnricher.class);
         b.bind(AlertService.class).to(AlertService.class);

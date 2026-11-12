@@ -174,6 +174,8 @@ final class CapabilityWiring {
         // 自己不依赖任何人的那一层）；抽取器放 abilities（它要调模型）。
         b.bind(com.jujin.agent.storage.memory.AgentMemoryStore.class)
             .to(com.jujin.agent.storage.memory.AgentMemoryStore.class);
+        b.bind(com.jujin.agent.storage.memory.AgentMemoryPort.class)
+            .to(com.jujin.agent.storage.memory.AgentMemoryStore.class);
         b.bind(com.jujin.agent.abilities.memory.MemoryAbility.class)
             .to(com.jujin.agent.abilities.memory.MemoryAbility.class);
         b.contribute(com.jujin.agent.runtime.tool.Ability.class)

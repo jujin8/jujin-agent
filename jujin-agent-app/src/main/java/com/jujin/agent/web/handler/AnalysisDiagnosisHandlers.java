@@ -25,7 +25,7 @@ import static com.jujin.agent.web.support.ApiSupport.pathVar;
 import static com.jujin.agent.web.support.ApiSupport.queryParam;
 import static com.jujin.agent.web.support.AnalysisSerialization.Serialize.decode;
 import com.jujin.agent.storage.Market;
-import com.jujin.agent.account.WatchlistStore;
+import com.jujin.agent.account.WatchlistPort;
 
 /**
  * Batch diagnosis and rerun routes.
@@ -39,9 +39,9 @@ public final class AnalysisDiagnosisHandlers {
 
     public static final class BatchDiagnose implements RouteHandler {
         private final DiagnosisEngine graph;
-        private final WatchlistStore wl;
+        private final WatchlistPort wl;
         private final com.jujin.agent.web.support.RequestAccounts requestAccounts;
-        public BatchDiagnose(@Inject DiagnosisEngine graph, @Inject WatchlistStore wl,
+        public BatchDiagnose(@Inject DiagnosisEngine graph, @Inject WatchlistPort wl,
                              @Inject com.jujin.agent.web.support.RequestAccounts requestAccounts) {
             this.graph = graph; this.wl = wl; this.requestAccounts = requestAccounts;
         }

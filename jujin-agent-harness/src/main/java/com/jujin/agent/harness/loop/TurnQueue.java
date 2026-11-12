@@ -1,5 +1,7 @@
 package com.jujin.agent.harness.loop;
 
+import com.jujin.agent.session.SessionStore;
+import com.jujin.agent.session.SessionStorePort;
 import com.jujin.agent.runtime.session.SessionKey;
 
 import java.util.ArrayDeque;
@@ -43,7 +45,7 @@ public final class TurnQueue {
      * 队列的形状是 harness 的事，存储只该知道"一份可以整体替换的快照"。
      */
     @com.jujin.freeway.ioc.annotation.Inject
-    public TurnQueue(com.jujin.agent.session.SessionStore store) {
+    public TurnQueue(com.jujin.agent.session.SessionStorePort store) {
         this(store == null ? null : (accountId, sessionId, items, paused) ->
             store.saveQueue(accountId, sessionId, new com.jujin.agent.session.SessionStore
                 .SavedQueue(items.stream()

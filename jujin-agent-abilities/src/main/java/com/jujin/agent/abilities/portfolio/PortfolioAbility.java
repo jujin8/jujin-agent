@@ -1,6 +1,5 @@
 package com.jujin.agent.abilities.portfolio;
 
-import com.jujin.agent.abilities.portfolio.PortfolioService;
 import com.jujin.agent.storage.AccountContext;
 import com.jujin.agent.storage.KLineBar;
 import com.jujin.agent.storage.Market;
@@ -26,7 +25,7 @@ import java.util.Map;
 /**
  * 组合视角工具 —— 回答"我的钱现在什么风险"，而不是"这只票怎么看"。
  *
- * <p><b>为什么组合市值必须用行情、不能用成本价</b>：`PortfolioService.state()` 的持仓估值走
+ * <p><b>为什么组合市值必须用行情、不能用成本价</b>：`PortfolioPort.state()` 的持仓估值走
  * 成本价（历史原因，见其注释）。用它算权重，得到的是"买入时的权重"，不是"现在的权重" ——
  * 一只翻倍的票权重早已翻倍，而成本口径看不出来。所以这里按**现价**重算市值；
  * 取不到行情的持仓用成本价兜底，并**在输出里标明哪几只是估算**。
@@ -44,14 +43,14 @@ public final class PortfolioAbility implements com.jujin.agent.runtime.tool.Abil
     /** 体检最多看几只（每只一次 light 诊断 = 12 次 LLM 调用，5 只已是重操作）。 */
     public static final int MAX_REVIEW = 5;
 
-    private final PortfolioService portfolio;
+    private final PortfolioPort portfolio;
     private final TencentQuoteClient quotes;
     private final StockInfoIndex index;
     private final KlineReadPort klines;
     private final com.jujin.agent.assess.engine.DiagnosisPort diagnosis;
 
     @Inject
-    public PortfolioAbility(PortfolioService portfolio, TencentQuoteClient quotes,
+    public PortfolioAbility(PortfolioPort portfolio, TencentQuoteClient quotes,
                             StockInfoIndex index, KlineReadPort klines,
                             com.jujin.agent.assess.engine.DiagnosisPort diagnosis) {
         this.portfolio = portfolio;

@@ -3,6 +3,7 @@ package com.jujin.agent.harness.loop;
 import com.jujin.agent.session.SessionRecorder;
 import com.jujin.agent.runtime.session.SessionKey;
 import com.jujin.agent.session.SessionStore;
+import com.jujin.agent.session.SessionStorePort;
 import com.jujin.agent.harness.session.SessionHub;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -128,7 +129,7 @@ public final class TurnRunner implements AutoCloseable {
         java.util.List<com.jujin.agent.runtime.core.AgentMessage> history();
     }
 
-    private final SessionStore store;
+    private final SessionStorePort store;
     private final SessionHub hub;
     /** 取消标记：SessionKey → 是否已请求取消。 */
     private final Map<SessionKey, Boolean> cancelFlags = new ConcurrentHashMap<>();
@@ -166,7 +167,7 @@ public final class TurnRunner implements AutoCloseable {
             return t;
         });
 
-    public TurnRunner(SessionStore store, SessionHub hub) {
+    public TurnRunner(SessionStorePort store, SessionHub hub) {
         this(store, hub, true, DEFAULT_HISTORY_MAX_CHARS, null, DEFAULT_DIGEST_MIN_NEW_CHARS,
             STALL_MS);
     }
@@ -175,7 +176,7 @@ public final class TurnRunner implements AutoCloseable {
     public static final int DEFAULT_DIGEST_MIN_NEW_CHARS = 6_000;
 
     @com.jujin.freeway.ioc.annotation.Inject
-    public TurnRunner(SessionStore store, SessionHub hub,
+    public TurnRunner(SessionStorePort store, SessionHub hub,
                       @com.jujin.freeway.ioc.annotation.Symbol(
                           "${agent.history.enabled:true}") boolean historyEnabled,
                       @com.jujin.freeway.ioc.annotation.Symbol(

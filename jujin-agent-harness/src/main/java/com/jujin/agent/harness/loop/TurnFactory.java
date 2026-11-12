@@ -4,6 +4,7 @@ import com.jujin.agent.storage.AccountContext;
 import com.jujin.agent.runtime.session.SessionKey;
 import com.jujin.agent.session.SessionRecorder;
 import com.jujin.agent.session.SessionStore;
+import com.jujin.agent.session.SessionStorePort;
 import com.jujin.agent.harness.loop.TurnExecution;
 import com.jujin.agent.effects.ApprovalGrants;
 import com.jujin.agent.effects.ApprovalPolicy;
@@ -33,7 +34,7 @@ public final class TurnFactory {
     private final AsyncTurns asyncTurns;
     private final TurnExecution baseTurn;
     private final ApprovalGrants grants;
-    private final SessionStore sessions;
+    private final SessionStorePort sessions;
     private static final org.slf4j.Logger LOG =
         org.slf4j.LoggerFactory.getLogger(TurnFactory.class);
 
@@ -48,13 +49,13 @@ public final class TurnFactory {
     private final long approvalTtlMs;
 
     public TurnFactory(TurnRunner turns, AsyncTurns asyncTurns, TurnExecution baseTurn,
-                       ApprovalGrants grants, SessionStore sessions) {
+                       ApprovalGrants grants, SessionStorePort sessions) {
         this(turns, asyncTurns, baseTurn, grants, sessions, new TurnQueue(), 600_000);
     }
 
     @com.jujin.freeway.ioc.annotation.Inject
     public TurnFactory(TurnRunner turns, AsyncTurns asyncTurns, TurnExecution baseTurn,
-                       ApprovalGrants grants, SessionStore sessions, TurnQueue queue,
+                       ApprovalGrants grants, SessionStorePort sessions, TurnQueue queue,
                        @com.jujin.freeway.ioc.annotation.Symbol(
                            "${agent.turn.approval-ttl-ms:600000}") long approvalTtlMs) {
         this.turns = turns;

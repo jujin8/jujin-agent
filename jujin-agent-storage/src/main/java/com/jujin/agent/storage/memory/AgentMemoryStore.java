@@ -50,7 +50,7 @@ import java.util.regex.Pattern;
  * 已在 {@link MemoryCatalog} 登记（{@code agent-memory}），漏登记会被
  * {@code MemoryCatalogTest} 点名。
  */
-public final class AgentMemoryStore {
+public final class AgentMemoryStore implements AgentMemoryPort {
 
     private static final Logger LOG = LoggerFactory.getLogger(AgentMemoryStore.class);
 
@@ -216,10 +216,12 @@ public final class AgentMemoryStore {
         return List.copyOf(list);
     }
 
+    @Override
     public int count(String accountId) {
         return load(accountId).size();
     }
 
+    @Override
     public boolean isEmpty(String accountId) {
         return load(accountId).isEmpty();
     }
@@ -248,6 +250,7 @@ public final class AgentMemoryStore {
      * @param query 查询词（空 = 返回最近的）
      * @param limit 上限（≤0 用 8）
      */
+    @Override
     public List<Entry> search(String accountId, String query, int limit) {
         int cap = limit > 0 ? limit : 8;
         var entries = all(accountId);
@@ -279,6 +282,7 @@ public final class AgentMemoryStore {
      * <p>用途是**去重口径**（抽取器看"已经记过什么"），不是注入提示 ——
      * 注入走 {@link #injectForPrompt}：按最近截断会让最早交代的核心约束先消失。
      */
+    @Override
     public String digest(String accountId, int maxEntries, int maxChars) {
         int cap = maxEntries > 0 ? maxEntries : DIGEST_ENTRIES;
         int budget = maxChars > 0 ? maxChars : DIGEST_MAX_CHARS;
@@ -307,6 +311,7 @@ public final class AgentMemoryStore {
      * 多半是"话题相关"（"ST 股能买吗" → 「不接受保本稳赚」）；decision 是用户明确定过的规则，
      * 补错的空间最小。标注集上：核心候选 P@5 0.73 → 只补 decision 0.76。
      */
+    @Override
     public List<Entry> rerankCandidates(String accountId, String query, int cap) {
         int n = cap > 0 ? cap : 20;
         var entries = all(accountId);
@@ -360,6 +365,7 @@ public final class AgentMemoryStore {
      * <p>与 {@link #digest} 的分工：digest 是"最近 N 条"，给抽取器看"已经记过什么"；
      * 这里回答的是"这一轮该让模型记住什么"。
      */
+    @Override
     public String injectForPrompt(String accountId) {
         var entries = load(accountId);
         if (entries.isEmpty()) return "";
@@ -448,6 +454,7 @@ public final class AgentMemoryStore {
      * @return 新条目；正文为空、或与已有条目**去重后相同**时返回 {@code null}
      *         （重复写入不是错误，只是不需要第二次）
      */
+    @Override
     public Entry remember(String accountId, String kind, String text, String source) {
         String clean = clean(text);
         if (clean.isEmpty()) return null;
@@ -564,6 +571,7 @@ public final class AgentMemoryStore {
     }
 
     /** 删一条。返回是否真的删掉了。 */
+    @Override
     public boolean forget(String accountId, String id) {
         if (id == null || id.isBlank()) return false;
         synchronized (lock) {

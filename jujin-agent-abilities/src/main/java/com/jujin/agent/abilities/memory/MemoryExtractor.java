@@ -2,7 +2,7 @@ package com.jujin.agent.abilities.memory;
 
 import com.jujin.agent.assess.llm.LlmClient;
 import com.jujin.agent.runtime.core.AgentMessage;
-import com.jujin.agent.storage.memory.AgentMemoryStore;
+import com.jujin.agent.storage.memory.AgentMemoryPort;
 import com.jujin.freeway.commons.json.JsonArray;
 import com.jujin.freeway.commons.json.JsonObject;
 import com.jujin.freeway.ioc.annotation.Inject;
@@ -98,10 +98,10 @@ public final class MemoryExtractor {
         """;
 
     private final LlmClient llm;
-    private final AgentMemoryStore store;
+    private final AgentMemoryPort store;
 
     @Inject
-    public MemoryExtractor(LlmClient llm, AgentMemoryStore store) {
+    public MemoryExtractor(LlmClient llm, AgentMemoryPort store) {
         this.llm = llm;
         this.store = store;
     }

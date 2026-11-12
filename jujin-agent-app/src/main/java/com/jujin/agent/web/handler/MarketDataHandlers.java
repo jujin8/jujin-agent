@@ -24,7 +24,7 @@ import com.jujin.agent.market.client.BaiduKLineClient;
 import com.jujin.agent.storage.Market;
 import com.jujin.agent.market.service.QuoteService;
 import com.jujin.agent.storage.StoragePaths;
-import com.jujin.agent.account.WatchlistStore;
+import com.jujin.agent.account.WatchlistPort;
 
 /**
  * 行情域 HTTP handlers — 数据采集/统计/板块/回填/就绪等后台管理段
@@ -42,10 +42,10 @@ public final class MarketDataHandlers {
 
     public static final class Screen implements RouteHandler {
         private final QuoteService svc;
-        private final WatchlistStore wl;
+        private final WatchlistPort wl;
         private final BaiduKLineClient bkline;
         private final com.jujin.agent.web.support.RequestAccounts requestAccounts;
-        public Screen(@Inject QuoteService svc, @Inject WatchlistStore wl,
+        public Screen(@Inject QuoteService svc, @Inject WatchlistPort wl,
                       @Inject BaiduKLineClient bkline,
                       @Inject com.jujin.agent.web.support.RequestAccounts requestAccounts) {
             this.svc = svc; this.wl = wl; this.bkline = bkline; this.requestAccounts = requestAccounts;

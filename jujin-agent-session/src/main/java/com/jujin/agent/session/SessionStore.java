@@ -40,7 +40,7 @@ import java.util.Optional;
  * <p><b>`live` 不落盘</b>：它是"现在有没有实体占着"，落盘只会说谎（进程崩溃后文件里还写着 live）。
  * 所以由内存注册表 + 心跳决定，重启后自然全为 false。
  */
-public final class SessionStore {
+public final class SessionStore implements SessionStorePort {
 
     private static final Logger LOG = LoggerFactory.getLogger(SessionStore.class);
 
@@ -120,11 +120,13 @@ public final class SessionStore {
     // ═══════════════════════════════════════════════════════
 
     /** `exists` —— 存储里读得到（事件文件存在）。 */
+    @Override
     public boolean exists(String accountId, String sessionId) {
         return Files.isRegularFile(eventsFile(accountId, sessionId));
     }
 
     /** `visible` —— 列表里该看见（默认 true，归档后 false）。 */
+    @Override
     public boolean visible(String accountId, String sessionId) {
         var meta = readMeta(accountId, sessionId);
         return meta == null || meta.visible();
@@ -135,6 +137,7 @@ public final class SessionStore {
      *
      * @param staleAfterMs 心跳超过这个时长即视为不活跃（进程崩溃后自动转 false）
      */
+    @Override
     public boolean live(String accountId, String sessionId, long staleAfterMs) {
         var key = SessionKey.of(accountId, sessionId);
         Long beat = live.get(key);
@@ -150,6 +153,7 @@ public final class SessionStore {
     public static final long LIVE_STALE_MS = 45_000;
 
     /** 打一次心跳（循环在跑时周期性调用）。 */
+    @Override
     public void heartbeat(String accountId, String sessionId) {
         live.put(SessionKey.of(accountId, sessionId), System.currentTimeMillis());
     }
@@ -162,6 +166,7 @@ public final class SessionStore {
      * 否则返回 -1（说明那一轮已经被后来的状态取代）。这样"等了多久"不需要额外记字段，
      * 事件流本身就是唯一事实。
      */
+    @Override
     public long awaitingSinceMs(String accountId, String sessionId) {
         var all = events(accountId, sessionId);
         for (int i = all.size() - 1; i >= 0; i--) {
@@ -174,6 +179,7 @@ public final class SessionStore {
     }
 
     /** 最后一次实质进展距今多少毫秒（从未有过进展返回 -1）。 */
+    @Override
     public long idleMs(String accountId, String sessionId, long now) {
         var key = SessionKey.of(accountId, sessionId);
         Long at = progress.get(key);
@@ -191,6 +197,7 @@ public final class SessionStore {
         progress.put(SessionKey.of(accountId, sessionId), System.currentTimeMillis());
     }
 
+    @Override
     public void markDead(String accountId, String sessionId) {
         live.remove(SessionKey.of(accountId, sessionId));
     }
@@ -217,6 +224,7 @@ public final class SessionStore {
     /** 三态合并视图。 */
     public record State(boolean exists, boolean visible, boolean live) {}
 
+    @Override
     public State state(String accountId, String sessionId, long staleAfterMs) {
         return new State(exists(accountId, sessionId), visible(accountId, sessionId),
             live(accountId, sessionId, staleAfterMs));
@@ -232,6 +240,7 @@ public final class SessionStore {
      * <p>**按 seq 幂等**：同一 seq 重复追加会被忽略 —— 重放/重试时不会把事件写两遍
      * （这是"回放式挂起-恢复"能成立的前提）。
      */
+    @Override
     public synchronized void append(String accountId, String sessionId,
                                     EventProtocol.Envelope envelope) {
         String key = accountId + "|" + sessionId;
@@ -266,6 +275,7 @@ public final class SessionStore {
     }
 
     /** 读整条事件流（按 seq 升序；坏行跳过）。 */
+    @Override
     public List<EventProtocol.Envelope> events(String accountId, String sessionId) {
         Path file = eventsFile(accountId, sessionId);
         if (!Files.isRegularFile(file)) return List.of();
@@ -306,6 +316,7 @@ public final class SessionStore {
      *
      * @return 是否真的重写了文件
      */
+    @Override
     public synchronized boolean compactIfNeeded(String accountId, String sessionId) {
         Path file = eventsFile(accountId, sessionId);
         try {
@@ -343,6 +354,7 @@ public final class SessionStore {
     }
 
     /** 只返回某个 seq 之后的事件（断线重连用）。 */
+    @Override
     public List<EventProtocol.Envelope> eventsAfter(String accountId, String sessionId, long seq) {
         return events(accountId, sessionId).stream().filter(e -> e.seq() > seq).toList();
     }
@@ -358,6 +370,7 @@ public final class SessionStore {
     }
 
     /** 当前 turn 状态（取最后一条 turn_state；没有则 IDLE；RUNNING 但无心跳 ⇒ INTERRUPTED）。 */
+    @Override
     public TurnState turnState(String accountId, String sessionId) {
         return turnState(accountId, sessionId, LIVE_STALE_MS);
     }
@@ -414,6 +427,7 @@ public final class SessionStore {
     }
 
     /** 读该会话的全部消息（按 seq 升序）。 */
+    @Override
     public List<Message> messages(String accountId, String sessionId) {
         var out = new ArrayList<Message>();
         for (var e : events(accountId, sessionId)) {
@@ -431,6 +445,7 @@ public final class SessionStore {
     // ═══════════════════════════════════════════════════════
 
     /** 某账户的会话列表（只列 exists 的；按 updatedAt 倒序）。 */
+    @Override
     public List<Meta> sessions(String accountId) {
         Path dir = baseDir.resolve(StoragePaths.accountPath(accountId, "sessions"));
         if (!Files.isDirectory(dir)) return List.of();
@@ -450,6 +465,7 @@ public final class SessionStore {
     }
 
     /** 归档 = 置 visible=false（**不删除** —— 删了就没法恢复，而归档要能恢复）。 */
+    @Override
     public void setVisible(String accountId, String sessionId, boolean visible) {
         try {
             Path dir = sessionDir(accountId, sessionId);
@@ -493,11 +509,13 @@ public final class SessionStore {
 
     /** 最近一次事件（恢复用）。 */
     /** 取该会话的下一个 seq（线程安全；首次使用时从磁盘最大值续接）。 */
+    @Override
     public long nextSeq(String accountId, String sessionId) {
         return seqCounter(accountId, sessionId).incrementAndGet();
     }
 
     /** 该会话当前已分配到的 seq（观测/测试用）。 */
+    @Override
     public long currentSeq(String accountId, String sessionId) {
         return seqCounter(accountId, sessionId).get();
     }
@@ -554,6 +572,7 @@ public final class SessionStore {
      * <p>为什么空就删文件：留着 {@code {"items":[],"paused":false}} 会让启动扫描
      * 每次都要读一遍所有历史会话 —— 而它们全都不是待恢复的。
      */
+    @Override
     public synchronized void saveQueue(String accountId, String sessionId, SavedQueue q) {
         Path dir = sessionDir(accountId, sessionId);
         Path file = dir.resolve(QUEUE_FILE);
@@ -584,6 +603,7 @@ public final class SessionStore {
     }
 
     /** 读该会话落盘的队列（没有就是 {@link SavedQueue#EMPTY}）。 */
+    @Override
     public SavedQueue loadQueue(String accountId, String sessionId) {
         Path file = sessionDir(accountId, sessionId).resolve(QUEUE_FILE);
         if (!Files.isRegularFile(file)) return SavedQueue.EMPTY;
@@ -619,6 +639,7 @@ public final class SessionStore {
      * <p>按目录扫而不是按账户配置枚举：排队输入属于"用户已经说出口的话"，
      * 不能因为某个账户在当前配置里不存在就悄悄丢掉。
      */
+    @Override
     public List<PendingQueue> pendingQueues() {
         List<PendingQueue> out = new java.util.ArrayList<>();
         Path accounts = baseDir.resolve("accounts");

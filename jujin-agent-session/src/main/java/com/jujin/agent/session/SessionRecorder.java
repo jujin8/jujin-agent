@@ -1,5 +1,6 @@
 package com.jujin.agent.session;
 
+import com.jujin.agent.session.SessionStorePort;
 import com.jujin.agent.runtime.core.AgentEvent;
 import com.jujin.agent.runtime.event.EventProtocol;
 import org.slf4j.Logger;
@@ -29,13 +30,13 @@ public final class SessionRecorder {
 
     private static final Logger LOG = LoggerFactory.getLogger(SessionRecorder.class);
 
-    private final SessionStore store;
+    private final SessionStorePort store;
     private final String accountId;
     private final String sessionId;
     /** 写盘成功后旁路广播（推给 SSE）。默认 no-op。 */
     private final java.util.function.Consumer<EventProtocol.Envelope> onAppend;
 
-    public SessionRecorder(SessionStore store, String accountId, String sessionId) {
+    public SessionRecorder(SessionStorePort store, String accountId, String sessionId) {
         this(store, accountId, sessionId, null);
     }
 
@@ -43,7 +44,7 @@ public final class SessionRecorder {
      * @param onAppend 写盘后的旁路广播（可为 null）。**只在写成功后调用** ——
      *                 先推后写会出现"客户端看到了但文件里没有"，重连时就丢了。
      */
-    public SessionRecorder(SessionStore store, String accountId, String sessionId,
+    public SessionRecorder(SessionStorePort store, String accountId, String sessionId,
                            java.util.function.Consumer<EventProtocol.Envelope> onAppend) {
         this.store = store;
         this.accountId = accountId;

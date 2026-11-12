@@ -3,6 +3,7 @@ package com.jujin.agent.web.handler;
 import static com.jujin.agent.web.support.ApiSupport.badRequest;
 
 import com.jujin.agent.session.SessionStore;
+import com.jujin.agent.session.SessionStorePort;
 import com.jujin.freeway.commons.json.JsonUtils;
 import com.jujin.agent.web.support.ApiSupport;
 import com.jujin.freeway.http.HttpContext;
@@ -139,11 +140,11 @@ public final class ChatHandlers {
      * 「历史里有的、事件流里没有」是谁的问题。合并后只有一个真相。
      */
     public static final class GetHistory implements RouteHandler {
-        private final SessionStore sessions;
+        private final SessionStorePort sessions;
         private final com.jujin.agent.web.support.RequestAccounts requestAccounts;
 
         @Inject
-        public GetHistory(@Inject SessionStore sessions,
+        public GetHistory(@Inject SessionStorePort sessions,
                           @Inject com.jujin.agent.web.support.RequestAccounts requestAccounts) {
             this.sessions = sessions;
             this.requestAccounts = requestAccounts;
@@ -181,11 +182,11 @@ public final class ChatHandlers {
      * 效果等同删除；数据留着。
      */
     public static final class ClearSession implements RouteHandler {
-        private final SessionStore sessions;
+        private final SessionStorePort sessions;
         private final com.jujin.agent.web.support.RequestAccounts requestAccounts;
 
         @Inject
-        public ClearSession(@Inject SessionStore sessions,
+        public ClearSession(@Inject SessionStorePort sessions,
                             @Inject com.jujin.agent.web.support.RequestAccounts requestAccounts) {
             this.sessions = sessions;
             this.requestAccounts = requestAccounts;

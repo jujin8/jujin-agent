@@ -2,7 +2,7 @@ package com.jujin.agent.web.handler;
 
 import com.jujin.agent.assess.engine.DiagnosisReplayService;
 import com.jujin.agent.storage.Market;
-import com.jujin.agent.account.WatchlistStore;
+import com.jujin.agent.account.WatchlistPort;
 import com.jujin.freeway.http.HttpContext;
 import com.jujin.freeway.http.route.RouteHandler;
 import com.jujin.freeway.ioc.annotation.Inject;
@@ -58,9 +58,9 @@ public final class AnalysisBacktestHandlers {
 
     public static final class BatchBacktest implements RouteHandler {
         private final DiagnosisReplayService bt;
-        private final WatchlistStore wl;
+        private final WatchlistPort wl;
         private final com.jujin.agent.web.support.RequestAccounts requestAccounts;
-        public BatchBacktest(@Inject DiagnosisReplayService bt, @Inject WatchlistStore wl,
+        public BatchBacktest(@Inject DiagnosisReplayService bt, @Inject WatchlistPort wl,
                              @Inject com.jujin.agent.web.support.RequestAccounts requestAccounts) {
             this.bt = bt; this.wl = wl; this.requestAccounts = requestAccounts;
         }
@@ -114,9 +114,9 @@ public final class AnalysisBacktestHandlers {
 
     public static final class BatchBacktestCsv implements RouteHandler {
         private final DiagnosisReplayService bt;
-        private final WatchlistStore wl;
+        private final WatchlistPort wl;
         private final com.jujin.agent.web.support.RequestAccounts requestAccounts;
-        public BatchBacktestCsv(@Inject DiagnosisReplayService bt, @Inject WatchlistStore wl,
+        public BatchBacktestCsv(@Inject DiagnosisReplayService bt, @Inject WatchlistPort wl,
                                 @Inject com.jujin.agent.web.support.RequestAccounts requestAccounts) {
             this.bt = bt; this.wl = wl; this.requestAccounts = requestAccounts;
         }

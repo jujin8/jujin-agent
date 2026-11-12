@@ -26,7 +26,7 @@ import java.util.LinkedHashSet;
 import java.util.Set;
 
 /** Persistent watchlist store — reads/writes JSON files per market. */
-public final class WatchlistStore {
+public final class WatchlistStore implements WatchlistPort {
 
     private static final Logger LOG = LoggerFactory.getLogger(WatchlistStore.class);
 
@@ -80,6 +80,7 @@ public final class WatchlistStore {
     /** 单锁串行化 load-modify-save，防并发读改写互相覆盖。 */
     private final Object ioLock = new Object();
 
+    @Override
     public Set<String> load(String accountId, Market market) {
         synchronized (ioLock) { return loadLocked(accountId, market); }
     }
@@ -89,6 +90,7 @@ public final class WatchlistStore {
      * 旧形态是调用方各自 load+save——两步之间无序列化，并发下互相覆盖；
      * 且"文件在而列表空"与"文件损坏"都被 reseed 成演示票。
      */
+    @Override
     public Set<String> update(String accountId, Market market,
                               java.util.function.UnaryOperator<Set<String>> mutate) {
         synchronized (ioLock) {
@@ -134,6 +136,7 @@ public final class WatchlistStore {
         }
     }
 
+    @Override
     public void save(String accountId, Market market, Set<String> stocks) {
         synchronized (ioLock) { saveLocked(accountId, market, stocks); }
     }

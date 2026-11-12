@@ -4,7 +4,7 @@ import com.jujin.agent.storage.Market;
 
 import com.jujin.agent.market.index.StockInfoIndex;
 
-import com.jujin.agent.account.WatchlistStore;
+import com.jujin.agent.account.WatchlistPort;
 
 import com.jujin.agent.market.index.StockInfoEnricher;
 
@@ -34,12 +34,12 @@ public final class SectorDerivedService {
     private static final Logger LOG = LoggerFactory.getLogger(SectorDerivedService.class);
 
     private final StockInfoEnricher enricher;
-    private final WatchlistStore watchlistStore;
+    private final WatchlistPort watchlistStore;
     private final SectorCache sectorCache;
     private final StockInfoIndex stockInfoIndex;
     private final KlineStore klineStore;
 
-    public SectorDerivedService(StockInfoEnricher enricher, WatchlistStore watchlistStore,
+    public SectorDerivedService(StockInfoEnricher enricher, WatchlistPort watchlistStore,
                                 SectorCache sectorCache,
                                 StockInfoIndex stockInfoIndex, KlineStore klineStore) {
         this.enricher = enricher;

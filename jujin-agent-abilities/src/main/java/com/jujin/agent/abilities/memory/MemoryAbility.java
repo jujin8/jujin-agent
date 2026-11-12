@@ -6,6 +6,7 @@ import com.jujin.agent.runtime.tool.Ability;
 import com.jujin.agent.runtime.tool.AbilityContext;
 import com.jujin.agent.runtime.tool.Tool;
 import com.jujin.agent.runtime.tool.ToolResult;
+import com.jujin.agent.storage.memory.AgentMemoryPort;
 import com.jujin.agent.storage.memory.AgentMemoryStore;
 import com.jujin.freeway.ioc.annotation.Inject;
 
@@ -35,7 +36,7 @@ import java.util.Map;
  */
 public final class MemoryAbility implements Ability {
 
-    private final AgentMemoryStore store;
+    private final AgentMemoryPort store;
     /**
      * 行情目录（可空）：把"茅台"补成 600519，让用户怎么称呼都能对上记忆。
      *
@@ -53,17 +54,17 @@ public final class MemoryAbility implements Ability {
     static final int RERANK_CANDIDATES = 20;
 
     /** 测试/离线装配：只有种子表。 */
-    public MemoryAbility(AgentMemoryStore store) {
+    public MemoryAbility(AgentMemoryPort store) {
         this(store, (StockInfoIndex) null, null);
     }
 
     /** 测试/离线装配：种子表 + 可空补漏器。 */
-    public MemoryAbility(AgentMemoryStore store, StockInfoIndex index) {
+    public MemoryAbility(AgentMemoryPort store, StockInfoIndex index) {
         this(store, index, null);
     }
 
     @Inject
-    public MemoryAbility(AgentMemoryStore store, StockInfoIndex index, MemoryReranker reranker) {
+    public MemoryAbility(AgentMemoryPort store, StockInfoIndex index, MemoryReranker reranker) {
         this.store = store;
         this.index = index;
         this.linker = EntityLinker.from(index);
@@ -71,12 +72,12 @@ public final class MemoryAbility implements Ability {
     }
 
     /** 测试用：直接注入一份实体目录。 */
-    MemoryAbility(AgentMemoryStore store, EntityLinker linker) {
+    MemoryAbility(AgentMemoryPort store, EntityLinker linker) {
         this(store, linker, null);
     }
 
     /** 测试用：实体目录 + 补漏器。 */
-    MemoryAbility(AgentMemoryStore store, EntityLinker linker, MemoryReranker reranker) {
+    MemoryAbility(AgentMemoryPort store, EntityLinker linker, MemoryReranker reranker) {
         this.store = store;
         this.index = null;
         this.linker = linker == null ? EntityLinker.of(List.<EntityLinker.Stock>of()) : linker;

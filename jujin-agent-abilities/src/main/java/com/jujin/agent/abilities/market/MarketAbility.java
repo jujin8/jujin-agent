@@ -6,7 +6,7 @@ import com.jujin.agent.market.client.NewsClient;
 import com.jujin.agent.storage.StockIdentity;
 import com.jujin.agent.market.index.StockInfoIndex;
 import com.jujin.agent.market.client.TencentQuoteClient;
-import com.jujin.agent.account.WatchlistStore;
+import com.jujin.agent.account.WatchlistPort;
 import com.jujin.agent.runtime.tool.ToolRegistry;
 import com.jujin.agent.runtime.tool.Tool;
 import com.jujin.agent.runtime.tool.ToolResult;
@@ -35,11 +35,11 @@ public final class MarketAbility implements com.jujin.agent.runtime.tool.Ability
     private final TencentQuoteClient quotes;
     private final NewsClient news;
     private final StockInfoIndex index;
-    private final WatchlistStore watchlist;
+    private final WatchlistPort watchlist;
 
     @Inject
     public MarketAbility(TencentQuoteClient quotes, NewsClient news,
-                        StockInfoIndex index, WatchlistStore watchlist) {
+                        StockInfoIndex index, WatchlistPort watchlist) {
         this.quotes = quotes;
         this.news = news;
         this.index = index;
