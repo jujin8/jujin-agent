@@ -1,6 +1,5 @@
 package com.jujin.agent.effects;
 
-import com.jujin.agent.runtime.identity.RequestContext;
 import com.jujin.agent.runtime.session.SessionKey;
 
 import java.util.List;
@@ -32,11 +31,6 @@ public final class ApprovalGrants {
         grants.computeIfAbsent(key, k -> ConcurrentHashMap.newKeySet()).add(toolName);
     }
 
-    /** 兼容旧调用：账户从当前请求上下文取。 */
-    public void grant(String sessionId, String toolName) {
-        if (sessionId != null) grant(SessionKey.of(RequestContext.require().accountId(), sessionId), toolName);
-    }
-
     /** 撤销。 */
     public void revoke(SessionKey key, String toolName) {
         var set = grants.get(key);
@@ -45,19 +39,10 @@ public final class ApprovalGrants {
         if (set.isEmpty()) grants.remove(key);
     }
 
-    public void revoke(String sessionId, String toolName) {
-        if (sessionId != null) revoke(SessionKey.of(RequestContext.require().accountId(), sessionId), toolName);
-    }
-
     /** 是否已授权。 */
     public boolean isGranted(SessionKey key, String toolName) {
         var set = grants.get(key);
         return set != null && set.contains(toolName);
-    }
-
-    public boolean isGranted(String sessionId, String toolName) {
-        return sessionId != null
-            && isGranted(SessionKey.of(RequestContext.require().accountId(), sessionId), toolName);
     }
 
     /** 某会话已授权的工具（排序后返回，便于展示）。 */
@@ -66,18 +51,9 @@ public final class ApprovalGrants {
         return set == null ? List.of() : set.stream().sorted().toList();
     }
 
-    public List<String> granted(String sessionId) {
-        return sessionId == null ? List.of()
-            : granted(SessionKey.of(RequestContext.require().accountId(), sessionId));
-    }
-
     /** 会话结束/清理时调用。 */
     public void clear(SessionKey key) {
         if (key != null) grants.remove(key);
-    }
-
-    public void clear(String sessionId) {
-        if (sessionId != null) clear(SessionKey.of(RequestContext.require().accountId(), sessionId));
     }
 
     /** 当前被授权过的会话数（观测）。 */

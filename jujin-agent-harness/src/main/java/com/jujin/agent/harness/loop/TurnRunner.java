@@ -1,7 +1,6 @@
 package com.jujin.agent.harness.loop;
 
 import com.jujin.agent.session.SessionRecorder;
-import com.jujin.agent.runtime.identity.RequestContext;
 import com.jujin.agent.runtime.session.SessionKey;
 import com.jujin.agent.session.SessionStore;
 import com.jujin.agent.harness.session.SessionHub;
@@ -356,18 +355,9 @@ public final class TurnRunner implements AutoCloseable {
         }
     }
 
-    /** 兼容旧调用：账号从当前请求上下文取；后台任务必须用显式重载。 */
-    public void cancel(String sessionId) {
-        if (sessionId != null) cancel(RequestContext.require().accountId(), sessionId);
-    }
-
     public boolean isCancelled(String accountId, String sessionId) {
         return accountId != null && sessionId != null
             && cancelFlags.getOrDefault(SessionKey.of(accountId, sessionId), Boolean.FALSE);
-    }
-
-    public boolean isCancelled(String sessionId) {
-        return sessionId != null && isCancelled(RequestContext.require().accountId(), sessionId);
     }
 
     /** 该会话当前是否有一轮在跑（插话时机判定用）。 */
@@ -386,10 +376,6 @@ public final class TurnRunner implements AutoCloseable {
     public boolean isRunning(String accountId, String sessionId) {
         return accountId != null && sessionId != null
             && running.containsKey(SessionKey.of(accountId, sessionId));
-    }
-
-    public boolean isRunning(String sessionId) {
-        return sessionId != null && isRunning(RequestContext.require().accountId(), sessionId);
     }
 
     /** 正在跑的会话数（观测用）。 */

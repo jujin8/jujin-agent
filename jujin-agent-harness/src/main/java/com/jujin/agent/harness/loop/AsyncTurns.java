@@ -1,7 +1,6 @@
 package com.jujin.agent.harness.loop;
 
 import com.jujin.agent.session.SessionStore;
-import com.jujin.agent.runtime.identity.RequestContext;
 import com.jujin.agent.runtime.session.SessionKey;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -156,19 +155,10 @@ public final class AsyncTurns {
         return true;
     }
 
-    /** 兼容旧调用：账户从当前请求上下文取；后台任务必须用显式重载。 */
-    public boolean interrupt(String sessionId) {
-        return sessionId != null && interrupt(RequestContext.require().accountId(), sessionId);
-    }
-
     /** 某账户会话是否在跑。 */
     public boolean isRunning(String accountId, String sessionId) {
         return accountId != null && sessionId != null
             && running.contains(SessionKey.of(accountId, sessionId));
-    }
-
-    public boolean isRunning(String sessionId) {
-        return sessionId != null && isRunning(RequestContext.require().accountId(), sessionId);
     }
 
     /** 正在跑的会话数（观测）。 */

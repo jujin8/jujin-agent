@@ -1,7 +1,6 @@
 package com.jujin.agent.harness.loop;
 
 import com.jujin.agent.storage.AccountContext;
-import com.jujin.agent.runtime.identity.RequestContext;
 import com.jujin.agent.runtime.session.SessionKey;
 import com.jujin.agent.session.SessionRecorder;
 import com.jujin.agent.session.SessionStore;
@@ -245,10 +244,6 @@ public final class TurnFactory {
         return mailbox.size(SessionKey.of(accountId, sessionId));
     }
 
-    public int steeringCount(String sessionId) {
-        return steeringCount(RequestContext.require().accountId(), sessionId);
-    }
-
     /**
      * 本轮结束：邮箱里没被消费的补充**转进排队**，并逐条告知用户。
      *
@@ -305,11 +300,6 @@ public final class TurnFactory {
         return wasRunning;
     }
 
-    /** 兼容旧调用：账户从当前请求上下文取；后台任务必须用显式重载。 */
-    public boolean interrupt(String sessionId) {
-        return sessionId != null && interrupt(RequestContext.require().accountId(), sessionId);
-    }
-
     /**
      * 用户显式"继续发送"：解除暂停，并（若当前没有在跑的轮次）把队列跑起来。
      *
@@ -336,17 +326,9 @@ public final class TurnFactory {
         return queue.isPaused(SessionKey.of(accountId, sessionId));
     }
 
-    public boolean isQueuePaused(String sessionId) {
-        return sessionId != null && isQueuePaused(RequestContext.require().accountId(), sessionId);
-    }
-
     /** 排队条数（观测/测试用）。 */
     public int queuedCount(String accountId, String sessionId) {
         return queue.size(SessionKey.of(accountId, sessionId));
-    }
-
-    public int queuedCount(String sessionId) {
-        return sessionId != null ? queuedCount(RequestContext.require().accountId(), sessionId) : 0;
     }
 
     private void writeAssistant(SessionRecorder recorder, TurnExecution.Result r) {

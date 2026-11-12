@@ -254,6 +254,24 @@ if [ -n "$support_leaks" ]; then
     fail=1
 fi
 
+# ── 3D：账户上下文不得回退成“当前账户”（2026-11-12）────────────
+# Handler 只能经 RequestAccounts 从 RequestContext 取账户；存储/服务必须显式收 accountId。
+# Java 侧还有 AccountBoundaryGuardTest / AccountKeyGuardTest，这里再加一道源码 grep：
+# 两条断言都便宜，且能在“没跑测试”的 verify 阶段先拦住。
+handler_accounts=$(grep -rn --include='*.java' -E '\baccounts\s*\.\s*current(Id)?\s*\('     jujin-agent-app/src/main/java/com/jujin/agent/web/handler 2>/dev/null     | grep -vE ':[0-9]+: *(/\*|\*|//)' || true)
+if [ -n "$handler_accounts" ]; then
+    echo "❌ Handler 又出现隐式当前账户（必须用 RequestAccounts 从 RequestContext 取）:"
+    echo "$handler_accounts" | sed 's/^/   /'
+    fail=1
+fi
+
+account_store_leaks=$(grep -nE '\bAccountStore\b|\.currentId\s*\(|\.current\s*\('     jujin-agent-account/src/main/java/com/jujin/agent/account/WatchlistStore.java     jujin-agent-abilities/src/main/java/com/jujin/agent/abilities/portfolio/PortfolioService.java     jujin-agent-app/src/main/java/com/jujin/agent/scheduler/ScheduleService.java     jujin-agent-app/src/main/java/com/jujin/agent/scheduler/ScheduleRunner.java 2>/dev/null     | grep -vE ':[0-9]+: *(/\*|\*|//)' || true)
+if [ -n "$account_store_leaks" ]; then
+    echo "❌ 账户存储/服务又依赖当前账户（应显式接收 accountId）:"
+    echo "$account_store_leaks" | sed 's/^/   /'
+    fail=1
+fi
+
 if [ "$fail" -eq 0 ]; then
     echo "✅ 退场符号与依赖方向均合规"
 fi
