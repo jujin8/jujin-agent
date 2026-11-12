@@ -4188,3 +4188,25 @@ B 账户同 `sessionId` 仍能正常跑完；旧实现会误报 BUSY。测试 17
 
 **未完成**：Handler 仍大量使用 `accounts.currentId()`（3B）；`WatchlistStore`/`PortfolioService`/
 `ScheduleService` 仍隐式取当前账户（3C）；架构守卫与存储端口（3D/4）未开始。
+
+
+### 账户/云改造 3B：Handler 显式取请求账户（2026-11-12）
+
+新增 `web/support/RequestAccounts`：Handler 只从 `RequestContext` 取 accountId，再按 id
+查数据分区元数据；缺失上下文 fail-closed，账户不存在 403，不回退 `local`。
+`HttpModule` 注册该入口，16 个 Handler 文件的 **66 处 `accounts.currentId()` + 4 处
+`accounts.current()`** 全部迁移；Handler 不再注入按“当前账户”取数的 `AccountStore`
+（`MetricsInvalidationHandler` 的全局 `accounts.list()` 除外，它不做当前账户读取）。
+
+三处客户端可传账户的参数收口：`GET /api/ledger/stats?account=`、
+`POST /api/maintenance/ledger-backfill?account=`、`GET /api/pm/{style}?account=` 只允许传当前
+账户，传别的账户 400；`GET/PUT /api/profile` 的 `userId` 同样只允许当前账户，不能靠
+body/query 跨账户写。回测端点的账本回调在线程池执行，账户在 `jobs.submit` 前捕获，
+回调内不再读 `RequestContext`。
+
+测试新增 `RequestAccountsTest`（4 个）、会话/PM/Profile 的跨账户拒绝与隔离用例，
+测试 1730 → 1737；`mvn verify` 全绿。
+
+**未完成**：`WatchlistStore`/`PortfolioService`/`ScheduleService` 仍隐式取当前账户（3C）；
+`ScheduleService.create/cancel` 经 Handler 调用时仍走当前账户；`MetricsInvalidationHandler`
+仍跨账户聚合（cloud 管理员权限模型未定）；架构守卫（3D）未开始。

@@ -71,6 +71,11 @@ JJ_DATA=/Users/dzb/Projects/jujin-agent-data/data java -jar jujin-agent-app/targ
 
 **IoC 约定**: `@Inject` 构造器；`.to(Xxx.class)` 不用 lambda；路由/钩子用 `b.contribute(Route.class|RuntimeHook.class).add(...)`；插件用 `@Inject List<T>` 消费（不支持 `Extension<T>`，具名用 `Map<String,V>`）。
 
+**请求级账户**: HTTP 入口 filter 绑定 `RequestContext`；Handler 通过 `RequestAccounts` 取 accountId
+（`RequestContext.require()`），**不要用 `AccountStore.current()/currentId()` 隐式取账户**。
+客户端传的 `?account=` / `?userId=` 只允许等于当前请求账户，跨账户参数直接拒绝。
+异步/线程池任务在提交前捕获 accountId，不能在回调线程里读 `RequestContext`。
+
 **文档读取**: `read_document` 的 PDF 分支走 `PdfBoxTextExtractor`（PDFBox 2.0.37，
 32MB / 200 页 / 30s，只抽嵌入文字）；扫描件无文字走 `PdfOcrExtractor` 降级，
 当前绑定 `UNAVAILABLE` 占位（视觉模型未接入），未配置/识别为空/OCR 失败都显式说明，

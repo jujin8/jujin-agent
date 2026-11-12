@@ -2,8 +2,15 @@
 
 > 最后更新: 2026-11-12 | jujin-agent v0.1.12
 
----
+## 账户/云改造 3B：Handler 显式取请求账户（2026-11-12）
 
+Handler 不再用 `AccountStore.current()/currentId()` 隐式取账户。新增 `RequestAccounts`，
+只认 `RequestContext`；16 个 Handler 文件的 70 处调用全部迁移，缺失上下文/未知账户明确失败，
+不回退 `local`。`?account=` / `?userId=` 只允许当前账户，跨账户参数 400；回测账本回调
+在提交前捕获 accountId。测试 1730 → 1737，`mvn verify` 全绿。3C（存储/服务显式 accountId）
+仍未开始。
+
+---
 ## 聊天侧补上三件缺了很久的事（2026-11-11）
 
 诊断链路一直有提示词工程、有质量门、有记忆与反思；**聊天链路三样都没有**。
