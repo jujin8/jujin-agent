@@ -4210,3 +4210,26 @@ body/query 跨账户写。回测端点的账本回调在线程池执行，账户
 **未完成**：`WatchlistStore`/`PortfolioService`/`ScheduleService` 仍隐式取当前账户（3C）；
 `ScheduleService.create/cancel` 经 Handler 调用时仍走当前账户；`MetricsInvalidationHandler`
 仍跨账户聚合（cloud 管理员权限模型未定）；架构守卫（3D）未开始。
+
+
+### 账户/云改造 3C：存储与服务显式账户（2026-11-12）
+
+`WatchlistStore`/`PortfolioService`/`ScheduleService` 不再持有 `AccountStore`、不再读
+“当前账户”：
+
+- `WatchlistStore`：`load/update/save(accountId, market, ...)`；构造只收 `homeDir`；旧布局仍一次性迁入 `local`。
+- `PortfolioService`：`state(accountId)` / `execute(accountId, ...)`；内部按显式账户 `bind`，
+  不同账户自动重载，写路径永远是“算这笔交易时传入的那个账户”。
+- `ScheduleService`：`create/list/cancel(accountId, ...)`；`AutomationAbility.Schedules` 接口同步带账户，
+  `toolsFor(ctx)` 捕获 `ctx.accountId()`。
+- `ScheduleRunner.fire(AccountContext, schedule)` 不再读 `accounts.current()`；`ScheduleLoop` 传入账户对象。
+- 自选数据采集：`DataCollector.collectWatchlist(accountId)` / `watchlist(accountId)`；启动预热遍历
+  `AccountStore.list()` 逐账户采集，不再只采当前账户。
+- Handler 侧（`MarketHandlers`/`MarketQuoteHandlers`/`MarketDataHandlers`/`AnalysisBacktestHandlers` 等）
+  全部经 `RequestAccounts.id()` 传账户。
+
+测试新增自选两账户显式隔离/非法 id、自动化工具账户透传；`PortfolioServiceTest` 多账户用例改为显式账户。
+测试 1737 → 1740；`mvn verify` 全绿。
+
+**未完成**：`ScheduleLoop` 仍用 `accounts.list()` 扫描全部账户（这是全局调度，应保留）；
+`MetricsInvalidationHandler` 仍跨账户聚合；架构守卫（3D）与存储端口（4）未开始。

@@ -75,6 +75,8 @@ JJ_DATA=/Users/dzb/Projects/jujin-agent-data/data java -jar jujin-agent-app/targ
 （`RequestContext.require()`），**不要用 `AccountStore.current()/currentId()` 隐式取账户**。
 客户端传的 `?account=` / `?userId=` 只允许等于当前请求账户，跨账户参数直接拒绝。
 异步/线程池任务在提交前捕获 accountId，不能在回调线程里读 `RequestContext`。
+存储/服务层同样显式收 accountId：`WatchlistStore.load/update/save(accountId, ...)`、
+`PortfolioService.state/execute(accountId, ...)`、`ScheduleService.create/list/cancel(accountId, ...)`。
 
 **文档读取**: `read_document` 的 PDF 分支走 `PdfBoxTextExtractor`（PDFBox 2.0.37，
 32MB / 200 页 / 30s，只抽嵌入文字）；扫描件无文字走 `PdfOcrExtractor` 降级，

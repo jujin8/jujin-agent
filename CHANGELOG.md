@@ -657,8 +657,14 @@ PARTIAL 只支持部分失败）。
 "本轮可用工具里没有写入记忆的接口，所以这两条只在本次对话生效"（工具纪律生效）；
 回合末抽取沉淀 2 条：「用户单票仓位上限为账户总市值的 20%」「用户不碰 ST 股，包括 *ST、ST 及摘帽预期炒作标的」。
 
----
+## 账户/云改造 3C：存储与服务显式账户（2026-11-12）
 
+`WatchlistStore` / `PortfolioService` / `ScheduleService` 去掉 `AccountStore.current()` 依赖，
+读写 API 统一显式收 `accountId`。`AutomationAbility` 的工具闭包把 `AbilityContext.accountId()`
+传给定时任务接口；`ScheduleRunner` 接收 `AccountContext`；启动预热遍历所有账户采集自选，
+不再只采当前账户。测试 1737 → 1740，`mvn verify` 全绿。3D（架构守卫）仍未开始。
+
+---
 ## TUI 打通 + 人在环闭环（2026-11-09）
 
 Web 前端的审批界面暂缓，先把 TUI 做成完整的客户端 —— 它同时是 HITL 的界面。
