@@ -151,8 +151,10 @@ Vue 3 + TS + Vite 8 + naive-ui + pinia。6 视图（Home/Chat/Backtest/Batch/Sec
 
 ## 待办：真实语料复测（有触发条件）
 
+> **攒够 12 条长会话后，先运行 `scripts/check-real-corpus.sh` 再开始复测。**
+
 - **触发**：真实长会话（每条 ≥8 条消息、≥5000 字符）达到 **12 条**；现在不够，**不要伪造语料**。
-- **先跑检查**：`scripts/check-real-corpus.sh` —— 打印当前合格会话数与下一步命令，只看不改数据。
+- **检查脚本**：`scripts/check-real-corpus.sh` —— 打印当前合格会话数与下一步命令，只看不改数据。
 - **够格后按顺序**：
   1. `python3 scripts/export-session-fixture.py --out jujin-agent-harness/src/test/resources/eval/context-recall/real`
   2. 逐条人工确认 `facts`（自动挑的只是候选；结论依赖的数字才算）
