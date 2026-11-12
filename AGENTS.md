@@ -97,6 +97,8 @@ JJ_DATA=/Users/dzb/Projects/jujin-agent-data/data java -jar jujin-agent-app/targ
   （30 条 / 2000 字；超限保留最早 4 条 + 最新 26 条并显式提示），fact/note 只取最新 6 条。
   **近义合并**：`remember` 会并掉同一件事的两种说法（数字/否定词不同绝不并；保留长正文与旧 id）；
   存量清理用 `consolidate(accountId, dryRun)`。字面去重保留小数点（1.5% ≠ 15%）。
+  **数字修正**：同一句式不同数值（上限 20%→10%）覆盖旧值（只 preference/decision；数字抹成 `#`
+  后必须完全相等）；事实不覆盖（不同标的）。
   **语义补漏**（`MemoryReranker`）：词法命中 ≤4 条、且查询是约束类时追加 1 条 **decision**
   （候选只收 decision；默认关：关 0.96/0.83，开 0.98/0.81）；0 条不调用，失败退回词法。
   默认关的理由与再测门槛写在类注释里：真实语料复测通过、P@5≥0.80 且 R@5>0.96 才考虑默认开。

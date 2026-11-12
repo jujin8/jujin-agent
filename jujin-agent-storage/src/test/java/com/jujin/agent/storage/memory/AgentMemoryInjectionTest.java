@@ -3,6 +3,10 @@ package com.jujin.agent.storage.memory;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
+import com.jujin.agent.storage.StoreFormat;
+import com.jujin.freeway.commons.json.JsonUtils;
+
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 
@@ -79,11 +83,24 @@ class AgentMemoryInjectionTest {
      * <p>截断可以是能力边界，但不能是静默的 —— 模型至少知道"我可能没看到全部约束"。
      */
     @Test
-    void truncationIsExplicitAndKeepsFounding(@TempDir Path home) {
+    void truncationIsExplicitAndKeepsFounding(@TempDir Path home) throws Exception {
+        // 直接落一份 40 条的历史数据：这测的是"注入怎么选"，不经过写入侧的近义/数字合并
         var store = new AgentMemoryStore(home);
+        var f = store.file(ACC);
+        Files.createDirectories(f.getParent());
+        var root = JsonUtils.object();
+        StoreFormat.putVersion(root, AgentMemoryStore.FORMAT_VERSION);
+        var arr = root.newArray("entries");
         for (int i = 1; i <= 40; i++) {
-            store.remember(ACC, "preference", "约束编号 " + i + "：用户的一条长期约定", "tool");
+            var o = arr.addObject();
+            o.put("id", "m-seed" + i);
+            o.put("kind", "preference");
+            o.put("text", "约束编号 " + i + "：用户的一条长期约定");
+            o.put("createdAt", "2026-11-01 10:00:00");
+            o.put("updatedAt", "2026-11-01 10:00:00");
+            o.put("source", "tool");
         }
+        Files.writeString(f, JsonUtils.stringifyPretty(root));
 
         String digest = store.injectForPrompt(ACC);
 

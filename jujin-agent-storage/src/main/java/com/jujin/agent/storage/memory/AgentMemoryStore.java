@@ -463,6 +463,13 @@ public final class AgentMemoryStore {
                 }
             }
             String now = LocalDateTime.now().format(TS);
+            // 数字修正：同一句式、不同数值（"上限 20%" → "上限 10%"）是**改主意**，不是两条约束。
+            // 不覆盖的话，注入会同时带上 20% 和 10%，模型可能引用旧值。
+            var corrected = supersedeNumeric(list, norm, clean, k, src, now);
+            if (corrected != null) {
+                save(accountId, list);
+                return corrected;
+            }
             // 同一件事换个说法（"1–3 个月" vs "1 到 3 个月"）不该各占一条：
             // 并进已有条目，保留较长的那份正文（信息更全），id/createdAt 不变。
             for (int i = 0; i < list.size(); i++) {
@@ -514,6 +521,37 @@ public final class AgentMemoryStore {
                 kept.set(at, mergeEntries(kept.get(at), e));
                 mergedAway.add(e.text());
             }
+
+            // 第二遍：数字修正（同一句式、不同数值）只留最新一条
+            var byMask = new LinkedHashMap<String, List<Integer>>();
+            for (int i = 0; i < kept.size(); i++) {
+                var e = kept.get(i);
+                if (!isConstraintKind(e.kind())) continue;
+                String norm = normalizeForCompare(e.text());
+                if (numbers(norm).isEmpty()) continue;
+                byMask.computeIfAbsent(maskNumbers(norm), k -> new ArrayList<>()).add(i);
+            }
+            var superseded = new HashSet<Integer>();
+            for (var group : byMask.values()) {
+                if (group.size() < 2) continue;
+                var distinct = new HashSet<java.util.Set<String>>();
+                for (int i : group) distinct.add(numbers(normalizeForCompare(kept.get(i).text())));
+                if (distinct.size() < 2) continue;   // 同一数值的不同说法，交给上面的近义合并
+                int keep = group.get(group.size() - 1);   // 文件顺序 = 写入顺序，最后一条最新
+                for (int i : group) {
+                    if (i == keep) continue;
+                    superseded.add(i);
+                    mergedAway.add(kept.get(i).text());
+                }
+            }
+            if (!superseded.isEmpty()) {
+                var filtered = new ArrayList<Entry>(kept.size() - superseded.size());
+                for (int i = 0; i < kept.size(); i++) {
+                    if (!superseded.contains(i)) filtered.add(kept.get(i));
+                }
+                kept = filtered;
+            }
+
             if (!dryRun && !mergedAway.isEmpty()) save(accountId, kept);
             return new Consolidation(dryRun, list.size(), kept.size(), mergedAway.size(),
                 mergedAway);
@@ -677,6 +715,62 @@ public final class AgentMemoryStore {
         var m = NUMBER.matcher(text);
         while (m.find()) out.add(m.group());
         return out;
+    }
+
+    /** 把数字抹成 {@code #}，用来判断"是不是同一句约束、只改了数值"。 */
+    static String maskNumbers(String text) {
+        return text == null ? "" : NUMBER.matcher(text).replaceAll("#");
+    }
+
+    /** 只有约束类（偏好/决策）才允许"新值覆盖旧值"；事实里的数字可能是并列的标的。 */
+    private static boolean isConstraintKind(String kind) {
+        return KIND_PREFERENCE.equals(kind) || KIND_DECISION.equals(kind);
+    }
+
+    /**
+     * 数字修正：同一句式、不同数值 → **覆盖旧条目**（保留旧 id / createdAt，正文与 kind 用新的）。
+     *
+     * <p>例："单票仓位不超过 20%" → "单票仓位不超过 10%"、"持仓周期 1–3 个月" → "3–6 个月"。
+     * 这是"改主意"，不是两条并列的约束；不覆盖的话注入会同时带上新旧值。
+     *
+     * <p>只对 preference / decision 生效：fact 里的数字可能是不同标的（"持有 600519" / "持有 000858"），
+     * 不能因为句式相同就互相覆盖。句式不同（"单票 20%" vs "总仓位 60%"）也不会命中 ——
+     * 抹掉数字后必须完全相等。
+     *
+     * @return 覆盖后的条目；不是数字修正时返回 null（继续走近义合并/新增）
+     */
+    private static Entry supersedeNumeric(List<Entry> list, String norm, String clean,
+                                          String kind, String source, String now) {
+        if (!isConstraintKind(kind)) return null;
+        var newNumbers = numbers(norm);
+        if (newNumbers.isEmpty()) return null;
+        String mask = maskNumbers(norm);
+
+        var matches = new ArrayList<Integer>();
+        boolean anyDifferent = false;
+        for (int i = 0; i < list.size(); i++) {
+            var e = list.get(i);
+            if (!isConstraintKind(e.kind())) continue;
+            String existing = normalizeForCompare(e.text());
+            if (!maskNumbers(existing).equals(mask)) continue;
+            matches.add(i);
+            if (!numbers(existing).equals(newNumbers)) anyDifferent = true;
+        }
+        if (matches.isEmpty() || !anyDifferent) return null;
+
+        // 保留最新一条的 id/createdAt（文件顺序 = 写入顺序），其余历史修正一并清掉
+        var base = list.get(matches.get(matches.size() - 1));
+        var drop = new HashSet<>(matches);
+        var remaining = new ArrayList<Entry>(list.size() - drop.size() + 1);
+        for (int i = 0; i < list.size(); i++) {
+            if (!drop.contains(i)) remaining.add(list.get(i));
+        }
+        var updated = new Entry(base.id(), kind, clean, base.createdAt(), now, source);
+        remaining.add(updated);
+        list.clear();
+        list.addAll(remaining);
+        LOG.info("[memory] 数字修正覆盖旧约束：{} → {}", base.text(), clean);
+        return updated;
     }
 
     private static boolean hasNegation(String text) {

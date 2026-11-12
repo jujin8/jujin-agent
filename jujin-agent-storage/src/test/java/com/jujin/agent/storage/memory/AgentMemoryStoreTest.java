@@ -52,12 +52,43 @@ class AgentMemoryStoreTest {
         assertTrue(merged.text().contains("中线"), merged.text());
     }
 
-    /** 数字不同就是两条约束：20% 与 10% 绝不能合并。 */
+    /** 同一句式的数值变化是"改主意"：新值覆盖旧值，不能两条并存。 */
     @Test
-    void differentNumbersDoNotMerge(@TempDir Path home) {
+    void numericCorrectionSupersedes(@TempDir Path home) {
+        var store = new AgentMemoryStore(home);
+        var first = store.remember(ACC, "preference", "用户单票仓位不超过 20%", "tool");
+        var second = store.remember(ACC, "preference", "用户单票仓位不超过 10%", "tool");
+
+        assertNotNull(second);
+        assertEquals(first.id(), second.id(), "覆盖要沿用旧 id");
+        assertEquals(1, store.count(ACC));
+        assertTrue(store.all(ACC).get(0).text().contains("10%"));
+    }
+
+    @Test
+    void periodCorrectionSupersedes(@TempDir Path home) {
+        var store = new AgentMemoryStore(home);
+        store.remember(ACC, "preference", "用户只做中线，持仓周期 1–3 个月", "tool");
+        store.remember(ACC, "preference", "用户只做中线，持仓周期 3–6 个月", "tool");
+        assertEquals(1, store.count(ACC));
+        assertTrue(store.all(ACC).get(0).text().contains("3–6"));
+    }
+
+    /** 句式不同（单票 vs 总仓位）是两条约束，不能互相覆盖。 */
+    @Test
+    void differentSubjectsDoNotSupersede(@TempDir Path home) {
         var store = new AgentMemoryStore(home);
         store.remember(ACC, "preference", "用户单票仓位不超过 20%", "tool");
-        store.remember(ACC, "preference", "用户单票仓位不超过 10%", "tool");
+        store.remember(ACC, "preference", "用户总仓位不超过 60%", "tool");
+        assertEquals(2, store.count(ACC));
+    }
+
+    /** 事实里的数字可能是不同标的，不能被"数值修正"覆盖掉。 */
+    @Test
+    void factsAreNotSuperseded(@TempDir Path home) {
+        var store = new AgentMemoryStore(home);
+        store.remember(ACC, "fact", "用户持有 600519", "tool");
+        store.remember(ACC, "fact", "用户持有 000858", "tool");
         assertEquals(2, store.count(ACC));
     }
 
@@ -90,13 +121,21 @@ class AgentMemoryStoreTest {
         assertEquals(1, store.count(ACC));
     }
 
-    /** 小数点不能被当成标点剥掉：1.5% 与 15% 是两条不同约束。 */
+    /**
+     * 小数点不能被当成标点剥掉：1.5% 与 15% 是两个不同的数。
+     *
+     * <p>同一句式视为"改目标" → 15% 覆盖 1.5%；旧写法剥掉小数点时，
+     * 第二次会被当成字面重复直接丢弃（返回 null），这里就会失败。
+     */
     @Test
     void decimalPointsAreSignificant(@TempDir Path home) {
         var store = new AgentMemoryStore(home);
         store.remember(ACC, "preference", "用户目标年化 1.5%", "tool");
-        store.remember(ACC, "preference", "用户目标年化 15%", "tool");
-        assertEquals(2, store.count(ACC));
+        var second = store.remember(ACC, "preference", "用户目标年化 15%", "tool");
+        assertNotNull(second, "小数点不同不能被当成重复");
+        assertEquals(1, store.count(ACC));
+        assertTrue(store.all(ACC).get(0).text().contains("15%"),
+            store.all(ACC).get(0).text());
     }
 
     /**
@@ -124,6 +163,29 @@ class AgentMemoryStoreTest {
         assertTrue(new AgentMemoryStore(home).count(ACC) == 2, "合并结果要落盘");
     }
 
+    /** 存量数字修正：同一句式只留最新数值，dry-run 只报告。 */
+    @Test
+    void consolidateSupersedesNumericCorrections(@TempDir Path home) throws Exception {
+        var store = new AgentMemoryStore(home);
+        seed(store,
+            "用户单票仓位不超过 20%",
+            "用户单票仓位不超过 10%",
+            "用户总仓位不超过 60%");
+
+        var dry = store.consolidate(ACC, true);
+        assertEquals(3, dry.before());
+        assertEquals(2, dry.after());
+        assertEquals(1, dry.merged());
+        assertEquals(3, store.count(ACC), "dry-run 不能动数据");
+
+        store.consolidate(ACC, false);
+        assertEquals(2, store.count(ACC));
+        var texts = store.all(ACC).stream().map(AgentMemoryStore.Entry::text).toList();
+        assertTrue(texts.stream().anyMatch(t -> t.contains("10%")), texts.toString());
+        assertTrue(texts.stream().anyMatch(t -> t.contains("60%")), texts.toString());
+        assertTrue(texts.stream().noneMatch(t -> t.contains("20%")), texts.toString());
+    }
+
     private static void seed(AgentMemoryStore store, String... texts) throws Exception {
         Path f = store.file(ACC);
         Files.createDirectories(f.getParent());
@@ -149,23 +211,22 @@ class AgentMemoryStoreTest {
     void rerankCandidatesAreDecisionOnly(@TempDir Path home) {
         var store = new AgentMemoryStore(home);
         store.remember(ACC, "decision", "用户上次说 20 日线跌破就减半", "tool");
+        store.remember(ACC, "decision", "用户决定跌破 8% 就离场", "tool");
+        store.remember(ACC, "decision", "用户决定不加杠杆", "tool");
+        store.remember(ACC, "decision", "用户决定只做中线", "tool");
         store.remember(ACC, "preference", "用户止损纪律：亏损 8% 无条件离场", "tool");
         store.remember(ACC, "preference", "用户要求所有建议都给止损位", "tool");
-        for (int i = 0; i < 25; i++) {
-            store.remember(ACC, "decision", "用户决策编号 " + i + "：长期规则", "tool");
-        }
         for (int i = 0; i < 5; i++) {
             store.remember(ACC, "fact", "用户问过 6000" + (10 + i) + " 的财报", "tool");
         }
 
         var candidates = store.rerankCandidates(ACC, "止损怎么执行", 20);
 
-        assertEquals(20, candidates.size());
-        assertEquals(20, candidates.stream().map(AgentMemoryStore.Entry::id).distinct().count());
+        assertEquals(4, candidates.size());
         assertTrue(candidates.stream().allMatch(e ->
                 AgentMemoryStore.KIND_DECISION.equals(e.kind())),
             "候选池里只能是 decision：" + candidates);
-        assertTrue(candidates.stream().anyMatch(e -> e.text().contains("跌破")),
+        assertTrue(candidates.stream().anyMatch(e -> e.text().contains("跌破就减半")),
             "词法漏掉的决策要进候选池：" + candidates);
         assertTrue(candidates.stream().noneMatch(e -> e.text().contains("财报")));
     }
