@@ -34,16 +34,14 @@ public final class PostgresAccountDirectory implements AccountDirectoryPort {
         String userId = request.userId() == null || request.userId().isBlank()
             ? "local" : request.userId();
         String name = userId;
-        db.transaction(() -> {
-            int rows = db.execute("UPDATE cloud_account SET user_id = ?, account_name = ?, "
-                    + "default_market = ?, updated_at = ? WHERE account_id = ?",
-                userId, name, defaultMarket.name(), System.currentTimeMillis(), accountId).rows();
-            if (rows == 0) {
-                db.execute("INSERT INTO cloud_account(account_id, user_id, account_name, "
-                        + "default_market, updated_at) VALUES (?, ?, ?, ?, ?)",
-                    accountId, userId, name, defaultMarket.name(), System.currentTimeMillis());
-            }
-        });
+        int rows = db.execute("UPDATE cloud_account SET user_id = ?, account_name = ?, "
+                + "default_market = ?, updated_at = ? WHERE account_id = ?",
+            userId, name, defaultMarket.name(), System.currentTimeMillis(), accountId).rows();
+        if (rows == 0) {
+            db.execute("INSERT INTO cloud_account(account_id, user_id, account_name, "
+                    + "default_market, updated_at) VALUES (?, ?, ?, ?, ?)",
+                accountId, userId, name, defaultMarket.name(), System.currentTimeMillis());
+        }
         return Optional.of(new AccountContext(accountId, name, userId, defaultMarket));
     }
 

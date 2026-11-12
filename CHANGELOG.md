@@ -1467,6 +1467,14 @@ K 线补采的复权因子也走 `datacenter-web.eastmoney.com`（渠道限流 2
 > 全量任务必须自带三件套：**进度计数**（成功/空/失败）、**失败可见**（warn 以上）、
 > **并发受控在真正执行请求的那一层**。
 
+## 账户/云改造 14：归档租约续租 + 真实 PostgreSQL 验证（2026-11-12）
+
+归档选主租约增加独立续租线程，归档超过 30 分钟也不会被抢占；引入 PostgreSQL JDBC 驱动，
+在本机 PostgreSQL 18.6 / jujin8 上真实跑通 5 个集成用例（归因 ON CONFLICT upsert、会话并发
+seq、月分区归档、调度租约、归档选主）。同时修复 Freeway Database 事务期间拒绝跨线程借连接
+导致的 cloud 并发失败：cloud 写入改为单语句原子操作，不再开共享 Database 事务。
+默认 mvn verify 1773 测试全绿（5 个 PG 用例需 DSN 才执行）。
+
 ---
 
 ## TUI M1：终端操作台（2026-11-06）

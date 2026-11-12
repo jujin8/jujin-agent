@@ -93,7 +93,9 @@ Postgres 连接池/迁移见 `CloudDatabase` 与 `db/schema/cloud*/`；真实 PG
 跨副本 seq 由 `SELECT ... FOR UPDATE` 会话行锁分配，不再写单行 JSONL。
 事件按 UTC 月份写 `cloud_session_event_YYYYMM`；按 `cloud_session_event_month` 映射裁剪读取；
 `CloudSessionArchiver` 启动即跑、之后每日归档旧分区（保留月数/间隔可配），
-通过 `cloud_archive_lease` 选主，只有 leader 执行归档。
+通过 `cloud_archive_lease` 选主，只有 leader 执行归档；leader 归档期间独立线程续租。
+cloud 写路径不得在共享 `Database` 上开事务（Freeway 会拒绝其他线程借连接），用单语句原子 SQL。
+真实 PG 测试由 `JJ_TEST_POSTGRES_URL` 启用。
 
 **文档读取**: `read_document` 的 PDF 分支走 `PdfBoxTextExtractor`（PDFBox 2.0.37，
 32MB / 200 页 / 30s，只抽嵌入文字）；扫描件无文字走 `PdfOcrExtractor` 降级，

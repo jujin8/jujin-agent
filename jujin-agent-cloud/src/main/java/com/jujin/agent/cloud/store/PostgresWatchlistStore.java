@@ -54,16 +54,14 @@ public final class PostgresWatchlistStore implements WatchlistPort {
     public void save(String accountId, Market market, Set<String> stocks) {
         synchronized (lock) {
             String json = JsonUtils.stringify(new java.util.ArrayList<>(stocks));
-            db.transaction(() -> {
-                int rows = db.execute("UPDATE cloud_watchlist SET stocks = ?, updated_at = ? "
-                        + "WHERE account_id = ? AND market = ?",
-                    json, System.currentTimeMillis(), accountId, market.name()).rows();
-                if (rows == 0) {
-                    db.execute("INSERT INTO cloud_watchlist(account_id, market, stocks, updated_at) "
-                            + "VALUES (?, ?, ?, ?)",
-                        accountId, market.name(), json, System.currentTimeMillis());
-                }
-            });
+            int rows = db.execute("UPDATE cloud_watchlist SET stocks = ?, updated_at = ? "
+                    + "WHERE account_id = ? AND market = ?",
+                json, System.currentTimeMillis(), accountId, market.name()).rows();
+            if (rows == 0) {
+                db.execute("INSERT INTO cloud_watchlist(account_id, market, stocks, updated_at) "
+                        + "VALUES (?, ?, ?, ?)",
+                    accountId, market.name(), json, System.currentTimeMillis());
+            }
         }
     }
 

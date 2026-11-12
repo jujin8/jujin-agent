@@ -49,10 +49,8 @@ public final class PostgresDiagnosisStore implements DiagnosisStorePort {
         String full = JsonUtils.stringify(DiagnosisStore.serializeFull(result, style, fingerprint));
         String index = JsonUtils.stringify(DiagnosisStore.serializeIndex(result, style, fingerprint));
         long now = System.currentTimeMillis();
-        db.transaction(() -> {
-            insert(accountId, market, result, style, fingerprint, "history", full, now);
-            insert(accountId, market, result, style, fingerprint, "index", index, now);
-        });
+        insert(accountId, market, result, style, fingerprint, "history", full, now);
+        insert(accountId, market, result, style, fingerprint, "index", index, now);
     }
 
     @Override public void save(String accountId, DiagnosisResult result, Market market, String investStyle) {

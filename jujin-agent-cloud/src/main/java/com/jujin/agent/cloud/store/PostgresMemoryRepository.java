@@ -58,13 +58,11 @@ public final class PostgresMemoryRepository implements AgentMemoryRepository {
             o.put("source", e.source());
         }
         String json = JsonUtils.stringify(arr);
-        db.transaction(() -> {
-            int rows = db.execute("UPDATE cloud_memory SET entries = ?, updated_at = ? "
-                    + "WHERE account_id = ?", json, System.currentTimeMillis(), accountId).rows();
-            if (rows == 0) {
-                db.execute("INSERT INTO cloud_memory(account_id, entries, updated_at) VALUES (?, ?, ?)",
-                    accountId, json, System.currentTimeMillis());
-            }
-        });
+        int rows = db.execute("UPDATE cloud_memory SET entries = ?, updated_at = ? "
+                + "WHERE account_id = ?", json, System.currentTimeMillis(), accountId).rows();
+        if (rows == 0) {
+            db.execute("INSERT INTO cloud_memory(account_id, entries, updated_at) VALUES (?, ?, ?)",
+                accountId, json, System.currentTimeMillis());
+        }
     }
 }

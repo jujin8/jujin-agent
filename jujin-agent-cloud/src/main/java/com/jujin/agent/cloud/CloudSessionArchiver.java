@@ -30,6 +30,9 @@ public final class CloudSessionArchiver implements RuntimeHook {
     private final String ownerId = ownerId();
     private final ScheduledExecutorService executor = Executors.newSingleThreadScheduledExecutor(
         Thread.ofPlatform().daemon(true).name("cloud-session-archive").factory());
+    /** 归档本身可能超过 30 分钟；续租必须跑在独立线程，不能被归档任务堵住。 */
+    private final ScheduledExecutorService renewalExecutor = Executors.newSingleThreadScheduledExecutor(
+        Thread.ofPlatform().daemon(true).name("cloud-session-archive-lease").factory());
 
     @Inject
     public CloudSessionArchiver(PostgresSessionStore store,
@@ -66,6 +69,11 @@ public final class CloudSessionArchiver implements RuntimeHook {
             LOG.debug("[cloud] 本副本未取得归档租约，跳过本轮");
             return;
         }
+        var renewal = renewalExecutor.scheduleWithFixedDelay(() -> {
+            if (!store.renewArchiveLease(ownerId, LEASE_TTL_MS)) {
+                LOG.warn("[cloud] 归档租约续租失败，另一副本可能已接管（owner={}）", ownerId);
+            }
+        }, LEASE_TTL_MS / 3, LEASE_TTL_MS / 3, TimeUnit.MILLISECONDS);
         try {
             int archived = store.archiveOldPartitions(retentionMonths);
             if (archived > 0) {
@@ -75,6 +83,7 @@ public final class CloudSessionArchiver implements RuntimeHook {
         } catch (RuntimeException e) {
             LOG.warn("[cloud] 会话事件归档跳过: {}", e.getMessage());
         } finally {
+            renewal.cancel(false);
             store.releaseArchiveLease(ownerId);
         }
     }
@@ -82,5 +91,6 @@ public final class CloudSessionArchiver implements RuntimeHook {
     @Override
     public void stop(Container container) {
         executor.shutdownNow();
+        renewalExecutor.shutdownNow();
     }
 }

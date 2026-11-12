@@ -69,13 +69,11 @@ public final class PostgresPortfolioRepository implements PortfolioRepository {
             "code", h.code(), "name", h.name(), "shares", h.shares(),
             "costBasis", h.costBasis().toString())).toList());
         String json = JsonUtils.stringify(m);
-        db.transaction(() -> {
-            int rows = db.execute("UPDATE cloud_portfolio SET payload = ?, updated_at = ? "
-                    + "WHERE account_id = ?", json, System.currentTimeMillis(), accountId).rows();
-            if (rows == 0) {
-                db.execute("INSERT INTO cloud_portfolio(account_id, payload, updated_at) VALUES (?, ?, ?)",
-                    accountId, json, System.currentTimeMillis());
-            }
-        });
+        int rows = db.execute("UPDATE cloud_portfolio SET payload = ?, updated_at = ? "
+                + "WHERE account_id = ?", json, System.currentTimeMillis(), accountId).rows();
+        if (rows == 0) {
+            db.execute("INSERT INTO cloud_portfolio(account_id, payload, updated_at) VALUES (?, ?, ?)",
+                accountId, json, System.currentTimeMillis());
+        }
     }
 }

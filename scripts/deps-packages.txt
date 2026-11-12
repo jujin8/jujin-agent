@@ -31,3 +31,4 @@ jline              org.jline.
 # 一处 import 都不会有，删了会在**运行期**才炸 "No suitable driver"。
 sqlite-jdbc        runtime
 h2                 runtime
+postgresql         runtime

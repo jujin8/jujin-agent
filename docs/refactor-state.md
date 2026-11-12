@@ -4481,3 +4481,24 @@ seq 分配会串行（正确性优先）；旧 JSONL 迁移失败只告警，需
 
 **边界**：租约固定 30 分钟不续租，归档若超过 30 分钟可能被另一副本接管（当前归档预期远小于此）；
 选主只约束归档，不影响会话写入/调度租约；多副本仍需共享 Postgres。
+
+
+### 账户/云改造 14：归档租约续租 + 真实 PostgreSQL 验证（2026-11-12）
+
+- `PostgresSessionStore.renewArchiveLease(owner, ttl)`：只有当前 owner 且租约未过期才续；
+- `CloudSessionArchiver` 在 leader 归档期间用**独立续租线程**每 TTL/3 续租，
+  避免归档超过 30 分钟被其他副本抢占；归档结束/异常停止续租并释放；
+- 引入 `org.postgresql:postgresql:42.7.7`（runtime）；
+- 本机 PostgreSQL 18.6／`jujin8` 上真实跑 `PostgresIntegrationTest`：**5/5 通过**，覆盖
+  `ON CONFLICT` 归因 upsert、会话并发 seq、月分区归档、调度租约、归档选主。
+
+**实跑发现并修复的并发缺陷**：Freeway `Database` 在任意线程持有事务时会拒绝其他线程借连接；
+cloud adapter 原先的 `db.transaction(...)` 会让并发请求互相打断。已将 cloud 侧写入改为
+单语句原子 upsert / `UPDATE ... RETURNING` / H2 分支同步，不再在共享 Database 上开事务。
+
+**安全边界**：本机 PG 仍是 localhost + trust，仅用于本机集成测试；未修改 `listen_addresses`
+或 `pg_hba.conf`。云部署前必须建专用角色/密码并切 scram-sha-256，再按部署网络调整监听。
+
+默认 `mvn verify` 仍跳过环境门控的 5 个 PG 用例；带
+`JJ_TEST_POSTGRES_URL=jdbc:postgresql://127.0.0.1:5432/jujin8` 实跑 5/5 通过。
+测试总数 1773（默认 10 skip）。

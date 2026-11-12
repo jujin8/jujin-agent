@@ -56,15 +56,35 @@ public final class PostgresSessionStore implements SessionStorePort {
 
     private void ensurePartition(String month) {
         String t = table(month);
-        db.execute("CREATE TABLE IF NOT EXISTS " + t + " ("
-            + "account_id TEXT NOT NULL, session_id TEXT NOT NULL, seq BIGINT NOT NULL, "
-            + "type TEXT NOT NULL, at BIGINT NOT NULL, data TEXT NOT NULL, "
-            + "PRIMARY KEY (account_id, session_id, seq))");
+        try {
+            db.execute("CREATE TABLE IF NOT EXISTS " + t + " ("
+                + "account_id TEXT NOT NULL, session_id TEXT NOT NULL, seq BIGINT NOT NULL, "
+                + "type TEXT NOT NULL, at BIGINT NOT NULL, data TEXT NOT NULL, "
+                + "PRIMARY KEY (account_id, session_id, seq))");
+        } catch (RuntimeException e) {
+            // 多副本同时 CREATE TABLE IF NOT EXISTS 在 PG 上仍可能撞系统目录；
+            // 只要表可用就视为成功。
+            try {
+                db.query("SELECT COUNT(*) AS n FROM " + t).one(Long.class);
+            } catch (RuntimeException stillMissing) {
+                throw e;
+            }
+        }
         long n = db.query("SELECT COUNT(*) AS n FROM cloud_session_event_partition WHERE partition_month = ?",
             month).one(Long.class).orElse(0L);
         if (n == 0) {
-            db.execute("INSERT INTO cloud_session_event_partition(partition_month, created_at) VALUES (?, ?)",
-                month, System.currentTimeMillis());
+            String insert = "INSERT INTO cloud_session_event_partition(partition_month, created_at) "
+                + "VALUES (?, ?)";
+            if ("postgresql".equals(db.dialect().dialectId())) {
+                db.execute(insert + " ON CONFLICT (partition_month) DO NOTHING",
+                    month, System.currentTimeMillis());
+            } else {
+                try {
+                    db.execute(insert, month, System.currentTimeMillis());
+                } catch (RuntimeException ignored) {
+                    // H2 并发首写：另一个副本已登记
+                }
+            }
         }
     }
 
@@ -86,8 +106,18 @@ public final class PostgresSessionStore implements SessionStorePort {
                 + "WHERE account_id = ? AND session_id = ? AND partition_month = ?",
                 accountId, sessionId, month).one(Long.class).orElse(0L);
         if (n == 0) {
-            db.execute("INSERT INTO cloud_session_event_month(account_id, session_id, partition_month) "
-                + "VALUES (?, ?, ?)", accountId, sessionId, month);
+            String insert = "INSERT INTO cloud_session_event_month(account_id, session_id, partition_month) "
+                + "VALUES (?, ?, ?)";
+            if ("postgresql".equals(db.dialect().dialectId())) {
+                db.execute(insert + " ON CONFLICT (account_id, session_id, partition_month) DO NOTHING",
+                    accountId, sessionId, month);
+            } else {
+                try {
+                    db.execute(insert, accountId, sessionId, month);
+                } catch (RuntimeException ignored) {
+                    // H2 并发首写：映射已存在
+                }
+            }
         }
     }
 
@@ -107,9 +137,20 @@ public final class PostgresSessionStore implements SessionStorePort {
 
     private void ensureRow(String accountId, String sessionId) {
         if (row(accountId, sessionId) != null) return;
-        db.execute("INSERT INTO cloud_session(account_id, session_id, events, meta, queue, "
-                + "live_at, progress_at, seq, updated_at) VALUES (?, ?, '', NULL, NULL, 0, 0, 0, ?)",
-            accountId, sessionId, System.currentTimeMillis());
+        String insert = "INSERT INTO cloud_session(account_id, session_id, events, meta, queue, "
+            + "live_at, progress_at, seq, updated_at) VALUES (?, ?, '', NULL, NULL, 0, 0, 0, ?)";
+        if ("postgresql".equals(db.dialect().dialectId())) {
+            // 多副本同时首写：ON CONFLICT DO NOTHING，避免 abort 整个事务
+            db.execute(insert + " ON CONFLICT (account_id, session_id) DO NOTHING",
+                accountId, sessionId, System.currentTimeMillis());
+            return;
+        }
+        try {
+            db.execute(insert, accountId, sessionId, System.currentTimeMillis());
+        } catch (RuntimeException e) {
+            // H2/其他：并发首写可能撞主键；行存在即可
+            if (row(accountId, sessionId) == null) throw e;
+        }
     }
 
     @Override
@@ -212,19 +253,23 @@ public final class PostgresSessionStore implements SessionStorePort {
 
     @Override
     public long nextSeq(String accountId, String sessionId) {
-        var next = new AtomicLong();
-        db.transaction(() -> {
-            ensureRow(accountId, sessionId);
-            // 行锁：多副本同时分配时串行；不是进程内锁。
+        ensureRow(accountId, sessionId);
+        if ("postgresql".equals(db.dialect().dialectId())) {
+            // 单条 UPDATE ... RETURNING 即原子行锁；不显式开事务（Freeway 的 Database
+            // 在事务期间会拒绝其他线程借连接，cloud 的并发请求不能共用这种事务窗口）。
+            return db.query("UPDATE cloud_session SET seq = seq + 1, updated_at = ? "
+                    + "WHERE account_id = ? AND session_id = ? RETURNING seq",
+                System.currentTimeMillis(), accountId, sessionId).one(Long.class).orElse(0L);
+        }
+        synchronized (this) {
             long current = db.query("SELECT seq FROM cloud_session WHERE account_id = ? "
-                    + "AND session_id = ? FOR UPDATE", accountId, sessionId)
-                .one(Long.class).orElse(0L);
-            next.set(current + 1);
+                    + "AND session_id = ?", accountId, sessionId).one(Long.class).orElse(0L);
+            long next = current + 1;
             db.execute("UPDATE cloud_session SET seq = ?, updated_at = ? "
                     + "WHERE account_id = ? AND session_id = ?",
-                next.get(), System.currentTimeMillis(), accountId, sessionId);
-        });
-        return next.get();
+                next, System.currentTimeMillis(), accountId, sessionId);
+            return next;
+        }
     }
 
     @Override
@@ -235,24 +280,32 @@ public final class PostgresSessionStore implements SessionStorePort {
             indexMonth(accountId, sessionId, month);
         }
         String t = table(month);
-        db.transaction(() -> {
-            ensureRow(accountId, sessionId);
-            boolean exists = db.query("SELECT COUNT(*) AS n FROM " + t
-                    + " WHERE account_id = ? AND session_id = ? AND seq = ?",
-                    accountId, sessionId, envelope.seq()).one(Long.class).orElse(0L) > 0;
-            if (exists) return;
+        ensureRow(accountId, sessionId);
+        boolean exists = db.query("SELECT COUNT(*) AS n FROM " + t
+                + " WHERE account_id = ? AND session_id = ? AND seq = ?",
+                accountId, sessionId, envelope.seq()).one(Long.class).orElse(0L) > 0;
+        if (exists) return;
+        try {
             db.execute("INSERT INTO " + t + "(account_id, session_id, seq, type, at, data) "
                     + "VALUES (?, ?, ?, ?, ?, ?)",
                 accountId, sessionId, envelope.seq(), envelope.type(), envelope.at(),
                 JsonUtils.stringify(envelope.data()));
-            boolean progress = com.jujin.agent.runtime.event.SessionEventType
-                .isProgressSignal(envelope.type(), envelope.data());
-            db.execute("UPDATE cloud_session SET seq = CASE WHEN seq < ? THEN ? ELSE seq END, "
-                    + "progress_at = CASE WHEN ? THEN ? ELSE progress_at END, updated_at = ? "
-                    + "WHERE account_id = ? AND session_id = ?",
-                envelope.seq(), envelope.seq(), progress, System.currentTimeMillis(),
-                System.currentTimeMillis(), accountId, sessionId);
-        });
+        } catch (RuntimeException e) {
+            // 幂等重试/唯一键竞态：同 seq 已落表就视为成功
+            if (db.query("SELECT COUNT(*) AS n FROM " + t
+                    + " WHERE account_id = ? AND session_id = ? AND seq = ?",
+                    accountId, sessionId, envelope.seq()).one(Long.class).orElse(0L) == 0) {
+                throw e;
+            }
+            return;
+        }
+        boolean progress = com.jujin.agent.runtime.event.SessionEventType
+            .isProgressSignal(envelope.type(), envelope.data());
+        db.execute("UPDATE cloud_session SET seq = CASE WHEN seq < ? THEN ? ELSE seq END, "
+                + "progress_at = CASE WHEN ? THEN ? ELSE progress_at END, updated_at = ? "
+                + "WHERE account_id = ? AND session_id = ?",
+            envelope.seq(), envelope.seq(), progress, System.currentTimeMillis(),
+            System.currentTimeMillis(), accountId, sessionId);
     }
 
     @Override
@@ -384,28 +437,39 @@ public final class PostgresSessionStore implements SessionStorePort {
     public boolean acquireArchiveLease(String owner, long ttlMs) {
         long now = System.currentTimeMillis();
         long expires = now + Math.max(1, ttlMs);
-        var acquired = new boolean[1];
-        db.transaction(() -> {
+        if ("postgresql".equals(db.dialect().dialectId())) {
+            // 单条 upsert 的 WHERE 就是 CAS；不开事务，避免 Freeway 的跨线程事务守卫。
+            return db.query("INSERT INTO cloud_archive_lease(lease_id, owner, expires_at) "
+                    + "VALUES ('session-archive', ?, ?) "
+                    + "ON CONFLICT (lease_id) DO UPDATE SET owner = EXCLUDED.owner, "
+                    + "expires_at = EXCLUDED.expires_at "
+                    + "WHERE cloud_archive_lease.expires_at <= ? "
+                    + "OR cloud_archive_lease.owner = ? RETURNING owner",
+                owner, expires, now, owner).one(String.class).isPresent();
+        }
+        synchronized (this) {
             var current = db.query("SELECT owner, expires_at FROM cloud_archive_lease "
                     + "WHERE lease_id = 'session-archive'").one(Row.class).orElse(null);
             if (current == null) {
                 db.execute("INSERT INTO cloud_archive_lease(lease_id, owner, expires_at) "
                     + "VALUES ('session-archive', ?, ?)", owner, expires);
-                acquired[0] = true;
-                return;
+                return true;
             }
-            long currentExpires = current.longValue("expires_at");
-            String currentOwner = current.string("owner");
-            if (currentExpires > now && !owner.equals(currentOwner)) {
-                acquired[0] = false;
-                return;
+            if (current.longValue("expires_at") > now && !owner.equals(current.string("owner"))) {
+                return false;
             }
-            int rows = db.execute("UPDATE cloud_archive_lease SET owner = ?, expires_at = ? "
+            return db.execute("UPDATE cloud_archive_lease SET owner = ?, expires_at = ? "
                     + "WHERE lease_id = 'session-archive' AND (expires_at <= ? OR owner = ?)",
-                owner, expires, now, owner).rows();
-            acquired[0] = rows > 0;
-        });
-        return acquired[0];
+                owner, expires, now, owner).rows() > 0;
+        }
+    }
+
+    /** 续租；只有当前 owner 且租约尚未过期时成功（避免续回已被抢走的租约）。 */
+    public boolean renewArchiveLease(String owner, long ttlMs) {
+        long now = System.currentTimeMillis();
+        return db.execute("UPDATE cloud_archive_lease SET expires_at = ? "
+                + "WHERE lease_id = 'session-archive' AND owner = ? AND expires_at > ?",
+            now + Math.max(1, ttlMs), owner, now).rows() > 0;
     }
 
     /** 释放归档租约；不是当前 owner 时 no-op。 */

@@ -22,14 +22,12 @@ public final class PostgresUserProfileStore implements UserProfilePort {
     public void save(InvestorProfile profile) {
         if (profile == null || !profile.isValid()) return;
         String json = JsonUtils.stringify(profile);
-        db.transaction(() -> {
-            int rows = db.execute("UPDATE cloud_user_profile SET payload = ?, updated_at = ? "
-                    + "WHERE user_id = ?", json, System.currentTimeMillis(), profile.userId()).rows();
-            if (rows == 0) {
-                db.execute("INSERT INTO cloud_user_profile(user_id, payload, updated_at) VALUES (?, ?, ?)",
-                    profile.userId(), json, System.currentTimeMillis());
-            }
-        });
+        int rows = db.execute("UPDATE cloud_user_profile SET payload = ?, updated_at = ? "
+                + "WHERE user_id = ?", json, System.currentTimeMillis(), profile.userId()).rows();
+        if (rows == 0) {
+            db.execute("INSERT INTO cloud_user_profile(user_id, payload, updated_at) VALUES (?, ?, ?)",
+                profile.userId(), json, System.currentTimeMillis());
+        }
     }
 
     @Override

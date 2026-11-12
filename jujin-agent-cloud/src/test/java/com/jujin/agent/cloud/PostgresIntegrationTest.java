@@ -71,7 +71,10 @@ class PostgresIntegrationTest {
     void concurrentSessionWritesGetUniqueSeqOnPostgres() throws Exception {
         var database = db();
         var a = new PostgresSessionStore(database);
-        var b = new PostgresSessionStore(database);
+        // 真正的多副本 = 独立 Database/连接池；同一个 Database 实例禁止并发事务。
+        var secondary = new CloudDatabase(
+            SymbolSource.of(new CoercerDefault(), SymbolProvider.systemProperties()));
+        var b = new PostgresSessionStore(secondary);
         String account = "it-" + System.nanoTime();
         int n = 20;
         var seqs = java.util.concurrent.ConcurrentHashMap.<Long>newKeySet();
@@ -90,9 +93,11 @@ class PostgresIntegrationTest {
                     return null;
                 });
             }
-            pool.invokeAll(tasks);
+            var futures = pool.invokeAll(tasks);
+            for (var f : futures) f.get(); // 不吞掉并发 append 的异常
         } finally {
             pool.shutdownNow();
+            secondary.close();
         }
         assertEquals(n, seqs.size(), "跨副本分配的 seq 必须互不重复");
         assertEquals(n, a.events(account, "s-concurrent").size(), "每个事件都必须落表，不能互相覆盖");
@@ -116,6 +121,8 @@ class PostgresIntegrationTest {
         var store = new PostgresSessionStore(db());
         assertTrue(store.acquireArchiveLease("replica-A", 60_000L));
         assertFalse(store.acquireArchiveLease("replica-B", 60_000L));
+        assertTrue(store.renewArchiveLease("replica-A", 60_000L));
+        assertFalse(store.acquireArchiveLease("replica-B", 60_000L));
         store.releaseArchiveLease("replica-A");
         assertTrue(store.acquireArchiveLease("replica-B", 500L));
         assertFalse(store.acquireArchiveLease("replica-A", 60_000L));
@@ -129,16 +136,19 @@ class PostgresIntegrationTest {
         String account = "it-" + System.nanoTime();
         store.create(account, "s1", "集成测试", "分析 600519", "0 9 * * 1-5", 1000L);
 
-        assertTrue(store.claimDue(account, "s1", 1000L, "replica-A", 1L));
+        assertTrue(store.claimDue(account, "s1", 1000L, "replica-A", 60_000L));
         assertFalse(store.claimDue(account, "s1", 0L, "replica-B", 60_000L),
             "active lease 必须阻止第二个副本");
+        assertFalse(store.claimDue(account, "s1", 0L, "replica-A", 60_000L),
+            "同一副本也不能在 active lease 下重复认领");
 
-        assertTrue(store.claimDue(account, "s1", 0L, "replica-A", 1L) == false,
-            "下一副本不能绕过 active lease");
-        Thread.sleep(5);
+        // 另建一条短租约任务验证过期回收
+        store.create(account, "s2", "短租约", "分析 600519", "0 9 * * 1-5", 2000L);
+        assertTrue(store.claimDue(account, "s2", 2000L, "replica-A", 1L));
+        Thread.sleep(10);
         assertEquals(1, store.reclaimExpiredLeases(account, System.currentTimeMillis()));
-        var s = store.get(account, "s1");
-        assertTrue(s.nextFireAt() > 0);
-        assertTrue(store.claimDue(account, "s1", s.nextFireAt(), "replica-B", 60_000L));
+        var s2 = store.get(account, "s2");
+        assertTrue(s2.nextFireAt() > 0);
+        assertTrue(store.claimDue(account, "s2", s2.nextFireAt(), "replica-B", 60_000L));
     }
 }
