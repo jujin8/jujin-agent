@@ -20,7 +20,6 @@ import com.jujin.freeway.ioc.symbol.SymbolProvider;
 import com.jujin.freeway.ioc.symbol.SymbolSource;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 
 import java.time.LocalDate;
 import java.util.List;
@@ -28,12 +27,10 @@ import java.util.List;
 import static org.junit.jupiter.api.Assertions.*;
 
 /**
- * 真实 PostgreSQL 集成测试（需显式提供 JJ_TEST_POSTGRES_URL + JDBC 驱动）。
+ * 真实 PostgreSQL 集成测试：默认直连本机 jujin8；可用环境变量覆盖。
  *
- * <p>H2 的 PostgreSQL 方言不支持 `ON CONFLICT`，所以归因 upsert 与租约 CAS
- * 必须用真实 PG 验证。CI 默认没有 PG 会跳过；发布前应带 DSN 跑一次。
+ * <p>cloud/DB 相关验证不再使用 H2。
  */
-@EnabledIfEnvironmentVariable(named = "JJ_TEST_POSTGRES_URL", matches = ".+")
 class PostgresIntegrationTest {
 
     private CloudDatabase database;
@@ -47,11 +44,12 @@ class PostgresIntegrationTest {
     }
 
     private CloudDatabase db() {
-        System.setProperty("agent.cloud.postgres.url", System.getenv("JJ_TEST_POSTGRES_URL"));
+        System.setProperty("agent.cloud.postgres.url", System.getenv().getOrDefault(
+            "JJ_TEST_POSTGRES_URL", "jdbc:postgresql://127.0.0.1:5432/jujin8"));
         System.setProperty("agent.cloud.postgres.username",
-            System.getenv().getOrDefault("JJ_TEST_POSTGRES_USERNAME", "postgres"));
+            System.getenv().getOrDefault("JJ_TEST_POSTGRES_USERNAME", "dzb"));
         System.setProperty("agent.cloud.postgres.password",
-            System.getenv().getOrDefault("JJ_TEST_POSTGRES_PASSWORD", ""));
+            System.getenv().getOrDefault("JJ_TEST_POSTGRES_PASSWORD", "root"));
         database = new CloudDatabase(
             SymbolSource.of(new CoercerDefault(), SymbolProvider.systemProperties()));
         return database;

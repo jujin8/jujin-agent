@@ -4569,7 +4569,8 @@ cloud adapter 原先的 `db.transaction(...)` 会让并发请求互相打断。�
 - `AsyncRunningStore` 增加 `touch(key)`；`PostgresAsyncRunningStore` 只在登记仍存在且未过期时续期。
 - `AsyncTurns` 为每个已受理任务启动独立续期线程（每 3 分钟），任务结束/拒绝时取消；
   避免超过 10 分钟的长任务被另一副本误判为“已释放”而重复受理。
-- H2 与真实 PG 测试覆盖续期/删除后续期失败；真实 PG 8/8 通过。
-- 默认 `mvn verify` 测试保持 1779（PG 用例由 `JJ_TEST_POSTGRES_URL` 启用）。
+- cloud/DB 测试不再使用 H2：`CloudStorageAdaptersTest`、`CloudEntryWiringTest`、
+  `PostgresIntegrationTest` 默认直连本机 `jujin8`（可用 `JJ_TEST_POSTGRES_*` 覆盖）。
+- 测试 1779（默认 5 skip，均为非 cloud 的既有跳过）；真实 PG 8/8 通过。
 
 **边界**：续期线程随异步任务生命周期，不跨进程迁移；进程崩溃后登记最多 10 分钟过期。

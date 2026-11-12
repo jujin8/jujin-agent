@@ -44,7 +44,7 @@ public final class PostgresSessionStore implements SessionStorePort {
         ensurePartition(YearMonth.now(ZoneOffset.UTC).format(MONTH));
     }
 
-    /** 每月一个普通表，H2/Postgres 通用；Postgres 也可在后续改成原生分区。 */
+    /** 每月一个普通表；后续可改成 Postgres 原生分区。 */
     private static String table(String month) {
         return "cloud_session_event_" + month;
     }
@@ -82,7 +82,7 @@ public final class PostgresSessionStore implements SessionStorePort {
                 try {
                     db.execute(insert, month, System.currentTimeMillis());
                 } catch (RuntimeException ignored) {
-                    // H2 并发首写：另一个副本已登记
+                    // 并发首写：另一个副本已登记
                 }
             }
         }
@@ -115,7 +115,7 @@ public final class PostgresSessionStore implements SessionStorePort {
                 try {
                     db.execute(insert, accountId, sessionId, month);
                 } catch (RuntimeException ignored) {
-                    // H2 并发首写：映射已存在
+                    // 并发首写：映射已存在
                 }
             }
         }
@@ -148,7 +148,7 @@ public final class PostgresSessionStore implements SessionStorePort {
         try {
             db.execute(insert, accountId, sessionId, System.currentTimeMillis());
         } catch (RuntimeException e) {
-            // H2/其他：并发首写可能撞主键；行存在即可
+            // 并发首写可能撞主键；行存在即可
             if (row(accountId, sessionId) == null) throw e;
         }
     }

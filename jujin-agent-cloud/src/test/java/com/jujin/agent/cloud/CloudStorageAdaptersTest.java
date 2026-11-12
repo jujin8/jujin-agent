@@ -43,21 +43,26 @@ import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-/** Postgres 端口实现的契约测试：用 H2 PostgreSQL 模式验证 SQL/迁移，不依赖外部 PG。 */
+/** Postgres 端口实现的契约测试：直接连接本机 PostgreSQL（jujin8）。 */
 class CloudStorageAdaptersTest {
 
     private static final List<String> KEYS = List.of(
         "agent.cloud.postgres.url", "agent.cloud.postgres.username",
         "agent.cloud.postgres.password");
     private CloudDatabase database;
+    private String acct;
+    private String acctB;
 
     @BeforeEach
     void setUp() {
-        System.setProperty("agent.cloud.postgres.url",
-            "jdbc:h2:mem:cloud-adapters-" + System.nanoTime()
-                + ";DB_CLOSE_DELAY=-1");
-        System.setProperty("agent.cloud.postgres.username", "sa");
-        System.setProperty("agent.cloud.postgres.password", "");
+        System.setProperty("agent.cloud.postgres.url", System.getenv().getOrDefault(
+            "JJ_TEST_POSTGRES_URL", "jdbc:postgresql://127.0.0.1:5432/jujin8"));
+        System.setProperty("agent.cloud.postgres.username", System.getenv().getOrDefault(
+            "JJ_TEST_POSTGRES_USERNAME", "dzb"));
+        System.setProperty("agent.cloud.postgres.password", System.getenv().getOrDefault(
+            "JJ_TEST_POSTGRES_PASSWORD", "root"));
+        acct = "test-" + java.util.UUID.randomUUID();
+        acctB = acct + "-b";
         database = new CloudDatabase(
             SymbolSource.of(new CoercerDefault(), SymbolProvider.systemProperties()));
     }
@@ -71,12 +76,12 @@ class CloudStorageAdaptersTest {
     @Test
     void watchlistIsAccountScopedAndPersisted() {
         WatchlistPort port = new PostgresWatchlistStore(database);
-        port.save("local", Market.CN, Set.of("600519"));
-        port.save("family", Market.CN, Set.of("000001"));
+        port.save(acct, Market.CN, Set.of("600519"));
+        port.save(acctB, Market.CN, Set.of("000001"));
 
-        assertEquals(Set.of("600519"), port.load("local", Market.CN));
-        assertEquals(Set.of("000001"), port.load("family", Market.CN));
-        var updated = port.update("local", Market.CN, s -> {
+        assertEquals(Set.of("600519"), port.load(acct, Market.CN));
+        assertEquals(Set.of("000001"), port.load(acctB, Market.CN));
+        var updated = port.update(acct, Market.CN, s -> {
             s.add("000858");
             return s;
         });
@@ -90,32 +95,32 @@ class CloudStorageAdaptersTest {
             "600519", "贵州茅台", "2026-11-12", com.jujin.agent.assess.core.DiagnosisResult.Decision.BUY,
             BigDecimal.valueOf(0.8), "r", List.of(), "", "", "", "",
             BigDecimal.valueOf(50), "", "", "", null, "[]", false, "");
-        var trade = port.execute("local", result, new BigDecimal("100.00"), Market.CN);
+        var trade = port.execute(acct, result, new BigDecimal("100.00"), Market.CN);
         assertNotNull(trade);
-        var state = port.state("local");
+        var state = port.state(acct);
         assertEquals(1, state.holdings().size());
-        assertEquals(0, port.state("family").holdings().size());
+        assertEquals(0, port.state(acctB).holdings().size());
     }
 
     @Test
     void memorySnapshotRoundTrips() {
         AgentMemoryStore store = new AgentMemoryStore(new PostgresMemoryRepository(database));
-        var saved = store.remember("local", AgentMemoryStore.KIND_PREFERENCE, "只做中线", "test");
+        var saved = store.remember(acct, AgentMemoryStore.KIND_PREFERENCE, "只做中线", "test");
         assertNotNull(saved);
-        assertTrue(store.injectForPrompt("local").contains("只做中线"));
-        assertTrue(store.isEmpty("family"));
+        assertTrue(store.injectForPrompt(acct).contains("只做中线"));
+        assertTrue(store.isEmpty(acctB));
     }
 
     @Test
     void profileAndAccountDirectoryRoundTrip() {
         var profiles = new PostgresUserProfileStore(database);
-        var p = new InvestorProfile("local", InvestorProfile.RiskTolerance.BALANCED,
+        var p = new InvestorProfile(acct, InvestorProfile.RiskTolerance.BALANCED,
             InvestorProfile.InvestmentHorizon.LONG_TERM, InvestorProfile.InvestmentStyle.VALUE,
             BigDecimal.valueOf(100), BigDecimal.valueOf(20),
             java.time.LocalDateTime.now(), java.time.LocalDateTime.now());
         profiles.save(p);
-        assertEquals("BALANCED", profiles.load("local").orElseThrow().riskTolerance().name());
-        assertFalse(profiles.exists("family"));
+        assertEquals("BALANCED", profiles.load(acct).orElseThrow().riskTolerance().name());
+        assertFalse(profiles.exists(acctB));
 
         var dir = new PostgresAccountDirectory(database);
         var req = new RequestAccount("user_1", "acc_1", "req_1", Set.of());
@@ -127,18 +132,19 @@ class CloudStorageAdaptersTest {
     @Test
     void scheduleStoreRoundTripsAndClaims() {
         var store = new PostgresScheduleStore(database);
-        var s = store.create("local", "sch-1", "晨报", "分析 600519", "0 9 * * 1-5", 1000L);
+        var s = store.create(acct, "sch-1", "晨报", "分析 600519", "0 9 * * 1-5", 1000L);
         assertEquals("晨报", s.name());
-        assertTrue(store.claimDue("local", "sch-1", 1000L));
-        assertFalse(store.claimDue("local", "sch-1", 1000L));
-        store.finish("local", "sch-1", 2000L, true, null);
-        assertEquals(2000L, store.get("local", "sch-1").nextFireAt());
-        store.beginRun("local", "run-1", "sch-1", 3000L);
-        store.heartbeat("local", "run-1");
-        store.closeRun("local", "run-1", "ok", true, "done", null, false, null);
-        assertEquals(1, store.runs("local", "sch-1", 10).size());
-        assertTrue(store.list("local").size() == 1);
-        assertTrue(store.list("family").isEmpty());
+        assertTrue(store.claimDue(acct, "sch-1", 1000L));
+        assertFalse(store.claimDue(acct, "sch-1", 1000L));
+        store.finish(acct, "sch-1", 2000L, true, null);
+        assertEquals(2000L, store.get(acct, "sch-1").nextFireAt());
+        String runId = "run-" + java.util.UUID.randomUUID();
+        store.beginRun(acct, runId, "sch-1", 3000L);
+        store.heartbeat(acct, runId);
+        store.closeRun(acct, runId, "ok", true, "done", null, false, null);
+        assertEquals(1, store.runs(acct, "sch-1", 10).size());
+        assertTrue(store.list(acct).size() == 1);
+        assertTrue(store.list(acctB).isEmpty());
     }
 
     @Test
@@ -148,11 +154,11 @@ class CloudStorageAdaptersTest {
             "600519", "贵州茅台", java.time.LocalDate.now().toString(),
             DiagnosisResult.Decision.BUY, BigDecimal.valueOf(0.8), "r", List.of(), "", "", "", "",
             BigDecimal.valueOf(50), "", "", "", null, "[]", false, "");
-        store.save("local", result, Market.CN, "value", "fp-1");
-        assertTrue(store.loadLatest("local", "600519", Market.CN, "value").isPresent());
-        assertTrue(store.findCached("local", "600519", Market.CN, "value", "fp-1").isPresent());
-        assertEquals(1, store.query("local", "600519", 10).size());
-        assertTrue(store.loadLatest("family", "600519", Market.CN, "value").isEmpty());
+        store.save(acct, result, Market.CN, "value", "fp-1");
+        assertTrue(store.loadLatest(acct, "600519", Market.CN, "value").isPresent());
+        assertTrue(store.findCached(acct, "600519", Market.CN, "value", "fp-1").isPresent());
+        assertEquals(1, store.query(acct, "600519", 10).size());
+        assertTrue(store.loadLatest(acctB, "600519", Market.CN, "value").isEmpty());
     }
 
     @Test
@@ -160,16 +166,16 @@ class CloudStorageAdaptersTest {
         var store = new PostgresSessionStore(database);
         long oldAt = java.time.LocalDate.of(2020, 1, 15).atStartOfDay(java.time.ZoneOffset.UTC)
             .toInstant().toEpochMilli();
-        long oldSeq = store.nextSeq("local", "old");
-        store.append("local", "old", new EventProtocol.Envelope(
+        long oldSeq = store.nextSeq(acct, "old");
+        store.append(acct, "old", new EventProtocol.Envelope(
             EventProtocol.VERSION, oldSeq, "turn_started", oldAt, Map.of("turn", 1)));
-        long newSeq = store.nextSeq("local", "new");
-        store.append("local", "new", new EventProtocol.Envelope(
+        long newSeq = store.nextSeq(acct, "new");
+        store.append(acct, "new", new EventProtocol.Envelope(
             EventProtocol.VERSION, newSeq, "turn_started", System.currentTimeMillis(), Map.of("turn", 1)));
 
         assertTrue(store.archiveOldPartitions(1) >= 1);
-        assertTrue(store.events("local", "old").isEmpty(), "归档后旧分区不再出现在在线读取");
-        assertEquals(1, store.events("local", "new").size(), "当前分区不受影响");
+        assertTrue(store.events(acct, "old").isEmpty(), "归档后旧分区不再出现在在线读取");
+        assertEquals(1, store.events(acct, "new").size(), "当前分区不受影响");
     }
 
     @Test
@@ -189,11 +195,12 @@ class CloudStorageAdaptersTest {
             "active lease 不能被抢");
         Thread.sleep(600);
         assertTrue(store.acquireArchiveLease("replica-B", 60_000L));
+        store.releaseArchiveLease("replica-B");
     }
 
     @Test
     void turnLeaseAndApprovalsAreShared() {
-        var key = SessionKey.of("acc", "s");
+        var key = SessionKey.of(acct, "s");
         var leases = new PostgresTurnLeaseStore(database);
         assertTrue(leases.tryStart(key, 1L));
         assertFalse(leases.tryStart(key, 2L), "同一会话只能有一轮");
@@ -216,9 +223,9 @@ class CloudStorageAdaptersTest {
 
     @Test
     void turnQueueAndSteerMailboxAreShared() {
-        var key = SessionKey.of("acc", "q");
+        var key = SessionKey.of(acct, "s");
         var queue = new TurnQueue(new PostgresTurnQueueBackend(database));
-        var item = new TurnQueue.Item("acc", "q", "排队", false);
+        var item = new TurnQueue.Item(acct, "s", "排队", false);
         assertEquals(1, queue.offer(item));
         assertEquals(1, queue.size(key));
         queue.pause(key);
@@ -226,7 +233,7 @@ class CloudStorageAdaptersTest {
         queue.resume(key);
         assertEquals("排队", queue.poll(key).message());
         assertEquals(0, queue.size(key));
-        queue.restore("acc", "q", List.of(item), false);
+        queue.restore(acct, "s", List.of(item), false);
         assertTrue(queue.isPaused(key), "restore 后必须暂停");
         assertEquals(1, queue.peekAll(key).size());
 
@@ -240,7 +247,7 @@ class CloudStorageAdaptersTest {
 
     @Test
     void asyncRunningAndQueueLimitAreShared() {
-        var key = SessionKey.of("acc", "async");
+        var key = SessionKey.of(acct, "async");
         var running = new PostgresAsyncRunningStore(database);
         assertTrue(running.add(key));
         assertFalse(running.add(key));
@@ -251,39 +258,40 @@ class CloudStorageAdaptersTest {
 
         var queue = new TurnQueue(new PostgresTurnQueueBackend(database));
         for (int i = 0; i < TurnQueue.MAX_PER_SESSION; i++) {
-            assertTrue(queue.offer(new TurnQueue.Item("acc", "async", "m" + i, false)) > 0);
+            assertTrue(queue.offer(new TurnQueue.Item(acct, "async", "m" + i, false)) > 0);
         }
-        assertEquals(-1, queue.offer(new TurnQueue.Item("acc", "async", "overflow", false)),
+        assertEquals(-1, queue.offer(new TurnQueue.Item(acct, "async", "overflow", false)),
             "第 9 条必须被上限拒绝");
     }
 
     @Test
     void sessionEventsAndQueuesArePersisted() {
         var store = new PostgresSessionStore(database);
-        long seq = store.nextSeq("local", "s1");
-        store.append("local", "s1", new EventProtocol.Envelope(
+        long seq = store.nextSeq(acct, "s1");
+        store.append(acct, "s1", new EventProtocol.Envelope(
             EventProtocol.VERSION, seq, "turn_started", System.currentTimeMillis(),
             Map.of("turn", 1)));
-        store.heartbeat("local", "s1");
+        store.heartbeat(acct, "s1");
 
-        assertTrue(store.exists("local", "s1"));
-        assertTrue(store.live("local", "s1", 60_000));
-        assertEquals(1, store.events("local", "s1").size());
-        assertFalse(store.exists("family", "s1"), "同 sessionId 不同账户必须隔离");
+        assertTrue(store.exists(acct, "s1"));
+        assertTrue(store.live(acct, "s1", 60_000));
+        assertEquals(1, store.events(acct, "s1").size());
+        assertFalse(store.exists(acctB, "s1"), "同 sessionId 不同账户必须隔离");
 
         // 两个 store 实例模拟两个副本：seq 必须由数据库行锁串行分配
         var replica2 = new PostgresSessionStore(database);
-        long s2 = replica2.nextSeq("local", "s1");
+        long s2 = replica2.nextSeq(acct, "s1");
         assertEquals(seq + 1, s2);
-        replica2.append("local", "s1", new EventProtocol.Envelope(
+        replica2.append(acct, "s1", new EventProtocol.Envelope(
             EventProtocol.VERSION, s2, "turn_started", System.currentTimeMillis(), Map.of("turn", 2)));
-        assertEquals(2, store.events("local", "s1").size());
+        assertEquals(2, store.events(acct, "s1").size());
 
-        store.saveQueue("local", "s1", new SessionStore.SavedQueue(
+        store.saveQueue(acct, "s1", new SessionStore.SavedQueue(
             List.of(new SessionStore.QueuedItem("等待", false, 1L, true)), true));
-        var queue = store.loadQueue("local", "s1");
+        var queue = store.loadQueue(acct, "s1");
         assertTrue(queue.paused());
         assertEquals(1, queue.items().size());
-        assertEquals(1, store.pendingQueues().size());
+        assertTrue(store.pendingQueues().stream()
+            .anyMatch(q -> q.accountId().equals(acct) && q.sessionId().equals("s1")));
     }
 }

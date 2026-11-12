@@ -7391,7 +7391,8 @@ aigu +108.4%（超额+65.4pp）| momentum +34.5% | garp +18.5% | value +13.5%—
 ## 账户/云改造 18：异步运行登记续期（2026-11-12）
 
 `AsyncRunningStore` 增加 `touch`，`AsyncTurns` 为每个受理任务每 3 分钟续期，避免超过 10 分钟的
-长任务被其他副本重复受理。真实 PG 8/8 通过，默认 `mvn verify` 1779 测试。
+长任务被其他副本重复受理。cloud/DB 测试全部改为直连真实 PostgreSQL，删除 cloud 的 H2 依赖；
+真实 PG 8/8 通过，默认 `mvn verify` 1779 测试（5 skip）。
 
 ## 账户/云改造 17：AsyncTurns 运行登记与队列上限跨副本（2026-11-12）
 

@@ -77,10 +77,12 @@ class CloudEntryWiringTest {
         System.setProperty("agent.cloud.jwt-secret", SECRET);
         System.setProperty("agent.cloud.jwt-audience", "jujin-agent");
         System.setProperty("agent.profile", "cloud");
-        System.setProperty("agent.cloud.postgres.url",
-            "jdbc:h2:mem:cloud-entry-" + port + ";DB_CLOSE_DELAY=-1");
-        System.setProperty("agent.cloud.postgres.username", "sa");
-        System.setProperty("agent.cloud.postgres.password", "");
+        System.setProperty("agent.cloud.postgres.url", System.getenv().getOrDefault(
+            "JJ_TEST_POSTGRES_URL", "jdbc:postgresql://127.0.0.1:5432/jujin8"));
+        System.setProperty("agent.cloud.postgres.username", System.getenv().getOrDefault(
+            "JJ_TEST_POSTGRES_USERNAME", "dzb"));
+        System.setProperty("agent.cloud.postgres.password", System.getenv().getOrDefault(
+            "JJ_TEST_POSTGRES_PASSWORD", "root"));
 
         var app = FreewayApp.create(
                 new CloudModule(),
