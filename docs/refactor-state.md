@@ -4172,3 +4172,19 @@ OCR 成功时把识别质量提示带回 `read_document`。测试 1693 → 1700�
 新增英文/印尼语结果声明变体（复用 38 类标签）与 `Tool returned:`/`Hasil tool:` 框架；
 证据仍可按中文工具原文匹配。参数化新增 19 个多语言用例 + 1 个框架用例。
 测试 1700 → 1720。
+
+
+### 账户/云改造 3A：运行态 key 账户化（2026-11-12）
+
+所有"按会话"的运行态 map 从裸 `sessionId` 换成 `SessionKey(accountId, sessionId)`：
+`TurnRunner` 的 running/cancelFlags/stallNotified、`AsyncTurns.running`、`TurnQueue.queues/paused`
+（删掉 `accountOf` 补丁）、`SteerMailbox.boxes`、`ApprovalGrants.grants`、`SessionStore.live/progress`。
+`heartbeat/idleMs/stalled/markDead` 显式带 `accountId`；`SessionRecorder`、`TurnFactory`、
+`SessionHandlers` 跟随新签名。旧的单参方法保留为兼容入口，内部走
+`RequestContext.require()`，**后台任务必须用显式重载**。
+
+并发回归：`TurnRunnerTest.differentAccountsSameSessionDoNotShareTurnGate` —— A 账户卡住时，
+B 账户同 `sessionId` 仍能正常跑完；旧实现会误报 BUSY。测试 1729 → 1730，`mvn verify` 全绿。
+
+**未完成**：Handler 仍大量使用 `accounts.currentId()`（3B）；`WatchlistStore`/`PortfolioService`/
+`ScheduleService` 仍隐式取当前账户（3C）；架构守卫与存储端口（3D/4）未开始。
