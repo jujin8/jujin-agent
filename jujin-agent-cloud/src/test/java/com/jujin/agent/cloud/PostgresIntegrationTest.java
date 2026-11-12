@@ -3,6 +3,7 @@ package com.jujin.agent.cloud;
 import com.jujin.agent.cloud.store.CloudDatabase;
 import com.jujin.agent.cloud.store.PostgresAccountDatabases;
 import com.jujin.agent.cloud.store.PostgresScheduleStore;
+import com.jujin.agent.cloud.store.PostgresSessionStore;
 import com.jujin.agent.ledger.AttributionStore;
 import com.jujin.agent.scheduler.ScheduleStore;
 import com.jujin.agent.storage.port.Decision;
@@ -64,6 +65,37 @@ class PostgresIntegrationTest {
         assertEquals(1, ledger.decisionCount(account), "幂等 upsert 只能留一行");
         var recent = ledger.recentDecisions(account, "value", 10);
         assertEquals("HOLD", recent.get(0).decision(), "第二次写入必须覆盖");
+    }
+
+    @Test
+    void concurrentSessionWritesGetUniqueSeqOnPostgres() throws Exception {
+        var database = db();
+        var a = new PostgresSessionStore(database);
+        var b = new PostgresSessionStore(database);
+        String account = "it-" + System.nanoTime();
+        int n = 20;
+        var seqs = java.util.concurrent.ConcurrentHashMap.<Long>newKeySet();
+        var pool = java.util.concurrent.Executors.newFixedThreadPool(8);
+        try {
+            var tasks = new java.util.ArrayList<java.util.concurrent.Callable<Void>>();
+            for (int i = 0; i < n; i++) {
+                final int idx = i;
+                tasks.add(() -> {
+                    var store = idx % 2 == 0 ? a : b;
+                    long seq = store.nextSeq(account, "s-concurrent");
+                    seqs.add(seq);
+                    store.append(account, "s-concurrent", new com.jujin.agent.runtime.event.EventProtocol.Envelope(
+                        com.jujin.agent.runtime.event.EventProtocol.VERSION, seq,
+                        "turn_started", System.currentTimeMillis(), java.util.Map.of("turn", idx)));
+                    return null;
+                });
+            }
+            pool.invokeAll(tasks);
+        } finally {
+            pool.shutdownNow();
+        }
+        assertEquals(n, seqs.size(), "跨副本分配的 seq 必须互不重复");
+        assertEquals(n, a.events(account, "s-concurrent").size(), "每个事件都必须落表，不能互相覆盖");
     }
 
     @Test

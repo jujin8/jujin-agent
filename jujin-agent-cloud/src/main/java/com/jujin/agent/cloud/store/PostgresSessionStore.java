@@ -14,34 +14,38 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicLong;
 
 /**
- * 会话事件流的 Postgres 实现（共享表，行锁由单实例 synchronized 先兜住）。
+ * 会话事件流的 Postgres 实现 —— 多副本安全的逐事件表。
  *
- * <p>一行一个会话：事件按 JSONL 文本保存，元数据/队列/心跳是独立列。这样
- * `SessionStorePort` 的语义（seq 幂等、三态、队列）不依赖 SQLite 文件，换库不改
- * SessionRecorder/SessionHub。多副本并发写需要把 {@link #append} 改成
- * `SELECT ... FOR UPDATE` 或事件表逐行插入；当前先保证单副本正确。
+ * <p>旧版把整个会话 JSONL 放在 `cloud_session.events` 一行里：两个副本同时 append
+ * 会互相覆盖（最后写的赢），单行既是锁瓶颈也是丢事件点。现在：
+ * <ul>
+ *   <li>事件逐行写 `cloud_session_event`，主键 `(account_id, session_id, seq)`；</li>
+ *   <li>`nextSeq` 在事务里 `SELECT ... FOR UPDATE` 会话行，跨副本串行分配；</li>
+ *   <li>append 先查同 seq 是否已存在，重复写幂等；</li>
+ *   <li>启动时把旧 `cloud_session.events` JSONL 拆成事件行（升级兼容）。</li>
+ * </ul>
  */
 public final class PostgresSessionStore implements SessionStorePort {
 
     private final Database db;
-    private final Object lock = new Object();
 
     public PostgresSessionStore(CloudDatabase database) {
         this.db = database.db();
+        migrateLegacyJsonl();
     }
 
-    private record SessionRow(String events, String meta, String queue,
-                              long liveAt, long progressAt, long seq, long updatedAt) {
+    private record SessionRow(String meta, String queue, long liveAt, long progressAt,
+                              long seq, long updatedAt) {
     }
 
     private SessionRow row(String accountId, String sessionId) {
-        return db.query("SELECT events, meta, queue, live_at, progress_at, seq, updated_at "
+        return db.query("SELECT meta, queue, live_at, progress_at, seq, updated_at "
                 + "FROM cloud_session WHERE account_id = ? AND session_id = ?", accountId, sessionId)
             .one(Row.class)
-            .map(r -> new SessionRow(
-                nullTo(r.string("events"), ""), r.string("meta"), r.string("queue"),
+            .map(r -> new SessionRow(r.string("meta"), r.string("queue"),
                 r.longValue("live_at"), r.longValue("progress_at"),
                 r.longValue("seq"), r.longValue("updated_at")))
             .orElse(null);
@@ -50,14 +54,19 @@ public final class PostgresSessionStore implements SessionStorePort {
     private void ensureRow(String accountId, String sessionId) {
         if (row(accountId, sessionId) != null) return;
         db.execute("INSERT INTO cloud_session(account_id, session_id, events, meta, queue, "
-                + "live_at, progress_at, seq, updated_at) VALUES (?, ?, ?, NULL, NULL, 0, 0, 0, ?)",
-            accountId, sessionId, "", System.currentTimeMillis());
+                + "live_at, progress_at, seq, updated_at) VALUES (?, ?, '', NULL, NULL, 0, 0, 0, ?)",
+            accountId, sessionId, System.currentTimeMillis());
     }
 
     @Override
     public boolean exists(String accountId, String sessionId) {
-        var r = row(accountId, sessionId);
-        return r != null && !r.events().isEmpty();
+        return countEvents(accountId, sessionId) > 0;
+    }
+
+    private long countEvents(String accountId, String sessionId) {
+        return db.query("SELECT COUNT(*) AS n FROM cloud_session_event "
+                + "WHERE account_id = ? AND session_id = ?", accountId, sessionId)
+            .one(Long.class).orElse(0L);
     }
 
     @Override
@@ -80,12 +89,10 @@ public final class PostgresSessionStore implements SessionStorePort {
 
     @Override
     public void heartbeat(String accountId, String sessionId) {
-        synchronized (lock) {
-            ensureRow(accountId, sessionId);
-            db.execute("UPDATE cloud_session SET live_at = ?, updated_at = ? "
-                    + "WHERE account_id = ? AND session_id = ?",
-                System.currentTimeMillis(), System.currentTimeMillis(), accountId, sessionId);
-        }
+        synchronized (this) { ensureRow(accountId, sessionId); }
+        db.execute("UPDATE cloud_session SET live_at = ?, updated_at = ? "
+                + "WHERE account_id = ? AND session_id = ?",
+            System.currentTimeMillis(), System.currentTimeMillis(), accountId, sessionId);
     }
 
     @Override
@@ -147,68 +154,74 @@ public final class PostgresSessionStore implements SessionStorePort {
 
     @Override
     public long nextSeq(String accountId, String sessionId) {
-        synchronized (lock) {
+        var next = new AtomicLong();
+        db.transaction(() -> {
             ensureRow(accountId, sessionId);
-            var r = row(accountId, sessionId);
-            long seq = (r == null ? 0 : r.seq()) + 1;
+            // 行锁：多副本同时分配时串行；不是进程内锁。
+            long current = db.query("SELECT seq FROM cloud_session WHERE account_id = ? "
+                    + "AND session_id = ? FOR UPDATE", accountId, sessionId)
+                .one(Long.class).orElse(0L);
+            next.set(current + 1);
             db.execute("UPDATE cloud_session SET seq = ?, updated_at = ? "
                     + "WHERE account_id = ? AND session_id = ?",
-                seq, System.currentTimeMillis(), accountId, sessionId);
-            return seq;
-        }
+                next.get(), System.currentTimeMillis(), accountId, sessionId);
+        });
+        return next.get();
     }
 
     @Override
     public void append(String accountId, String sessionId, EventProtocol.Envelope envelope) {
-        synchronized (lock) {
+        db.transaction(() -> {
             ensureRow(accountId, sessionId);
-            var r = row(accountId, sessionId);
-            var existing = r == null ? List.<EventProtocol.Envelope>of() : parseEvents(r.events());
-            for (var e : existing) {
-                if (e.seq() == envelope.seq()) return; // 按 seq 幂等
-            }
-            var sb = new StringBuilder(r == null ? "" : r.events());
-            sb.append(JsonUtils.stringify(envelope.toMap())).append('\n');
-            long progress = r == null ? 0 : r.progressAt();
-            if (com.jujin.agent.runtime.event.SessionEventType
-                    .isProgressSignal(envelope.type(), envelope.data())) {
-                progress = System.currentTimeMillis();
-            }
-            long seq = Math.max(r == null ? 0 : r.seq(), envelope.seq());
-            db.execute("UPDATE cloud_session SET events = ?, seq = ?, progress_at = ?, updated_at = ? "
+            boolean exists = db.query("SELECT COUNT(*) AS n FROM cloud_session_event "
+                    + "WHERE account_id = ? AND session_id = ? AND seq = ?",
+                    accountId, sessionId, envelope.seq()).one(Long.class).orElse(0L) > 0;
+            if (exists) return;
+            db.execute("INSERT INTO cloud_session_event(account_id, session_id, seq, type, at, data) "
+                    + "VALUES (?, ?, ?, ?, ?, ?)",
+                accountId, sessionId, envelope.seq(), envelope.type(), envelope.at(),
+                JsonUtils.stringify(envelope.data()));
+            boolean progress = com.jujin.agent.runtime.event.SessionEventType
+                .isProgressSignal(envelope.type(), envelope.data());
+            db.execute("UPDATE cloud_session SET seq = CASE WHEN seq < ? THEN ? ELSE seq END, "
+                    + "progress_at = CASE WHEN ? THEN ? ELSE progress_at END, updated_at = ? "
                     + "WHERE account_id = ? AND session_id = ?",
-                sb.toString(), seq, progress, System.currentTimeMillis(), accountId, sessionId);
-        }
+                envelope.seq(), envelope.seq(), progress, System.currentTimeMillis(),
+                System.currentTimeMillis(), accountId, sessionId);
+        });
     }
 
     @Override
     public boolean compactIfNeeded(String accountId, String sessionId) {
-        return false; // 云端不按文件大小压缩；保留策略交给事件表归档任务
+        return false; // 事件表不需要文件式压缩；归档任务另行处理
     }
 
     @Override
     public List<EventProtocol.Envelope> events(String accountId, String sessionId) {
-        var r = row(accountId, sessionId);
-        return r == null ? List.of() : parseEvents(r.events());
+        return db.query("SELECT seq, type, at, data FROM cloud_session_event "
+                + "WHERE account_id = ? AND session_id = ? ORDER BY seq", accountId, sessionId)
+            .list(Row.class).stream().map(PostgresSessionStore::toEnvelope).toList();
     }
 
     @Override
     public List<EventProtocol.Envelope> eventsAfter(String accountId, String sessionId, long after) {
-        return events(accountId, sessionId).stream().filter(e -> e.seq() > after).toList();
+        return db.query("SELECT seq, type, at, data FROM cloud_session_event "
+                + "WHERE account_id = ? AND session_id = ? AND seq > ? ORDER BY seq",
+                accountId, sessionId, after)
+            .list(Row.class).stream().map(PostgresSessionStore::toEnvelope).toList();
     }
 
     @Override
     public List<SessionStore.Meta> sessions(String accountId) {
         var out = new ArrayList<SessionStore.Meta>();
-        for (var r : db.query("SELECT session_id, events, meta, updated_at FROM cloud_session "
-                + "WHERE account_id = ? ORDER BY updated_at DESC", accountId)
-            .list(Row.class)) {
+        for (Row r : db.query("SELECT session_id, updated_at FROM cloud_session "
+                + "WHERE account_id = ? ORDER BY updated_at DESC", accountId).list(Row.class)) {
             String sid = r.string("session_id");
-            var events = parseEvents(nullTo(r.string("events"), ""));
             out.add(new SessionStore.Meta(sid, null,
                 Instant.ofEpochMilli(r.longValue("updated_at")),
                 Instant.ofEpochMilli(r.longValue("updated_at")),
-                visible(accountId, sid), turnState(accountId, sid), events.size()));
+                visible(accountId, sid), turnState(accountId, sid),
+                (int) countEvents(accountId, sid)));
         }
         return out;
     }
@@ -228,39 +241,35 @@ public final class PostgresSessionStore implements SessionStorePort {
 
     @Override
     public void setVisible(String accountId, String sessionId, boolean visible) {
-        synchronized (lock) {
-            ensureRow(accountId, sessionId);
-            JsonObject meta = JsonUtils.object();
-            meta.put("visible", visible);
-            meta.put("updatedAt", Instant.now().toString());
-            db.execute("UPDATE cloud_session SET meta = ?, updated_at = ? "
-                    + "WHERE account_id = ? AND session_id = ?",
-                JsonUtils.stringify(meta), System.currentTimeMillis(), accountId, sessionId);
-        }
+        synchronized (this) { ensureRow(accountId, sessionId); }
+        JsonObject meta = JsonUtils.object();
+        meta.put("visible", visible);
+        meta.put("updatedAt", Instant.now().toString());
+        db.execute("UPDATE cloud_session SET meta = ?, updated_at = ? "
+                + "WHERE account_id = ? AND session_id = ?",
+            JsonUtils.stringify(meta), System.currentTimeMillis(), accountId, sessionId);
     }
 
     @Override
     public void saveQueue(String accountId, String sessionId, SessionStore.SavedQueue queue) {
-        synchronized (lock) {
-            ensureRow(accountId, sessionId);
-            String json = null;
-            if (queue != null && !queue.empty()) {
-                var root = JsonUtils.object();
-                root.put("paused", queue.paused());
-                JsonArray arr = root.newArray("items");
-                for (var it : queue.items()) {
-                    JsonObject o = arr.addObject();
-                    o.put("message", it.message());
-                    o.put("hitl", it.hitl());
-                    o.put("at", it.at());
-                    o.put("written", it.messageWritten());
-                }
-                json = JsonUtils.stringify(root);
+        synchronized (this) { ensureRow(accountId, sessionId); }
+        String json = null;
+        if (queue != null && !queue.empty()) {
+            var root = JsonUtils.object();
+            root.put("paused", queue.paused());
+            JsonArray arr = root.newArray("items");
+            for (var it : queue.items()) {
+                JsonObject o = arr.addObject();
+                o.put("message", it.message());
+                o.put("hitl", it.hitl());
+                o.put("at", it.at());
+                o.put("written", it.messageWritten());
             }
-            db.execute("UPDATE cloud_session SET queue = ?, updated_at = ? "
-                    + "WHERE account_id = ? AND session_id = ?",
-                json, System.currentTimeMillis(), accountId, sessionId);
+            json = JsonUtils.stringify(root);
         }
+        db.execute("UPDATE cloud_session SET queue = ?, updated_at = ? "
+                + "WHERE account_id = ? AND session_id = ?",
+            json, System.currentTimeMillis(), accountId, sessionId);
     }
 
     @Override
@@ -290,7 +299,7 @@ public final class PostgresSessionStore implements SessionStorePort {
     @Override
     public List<SessionStore.PendingQueue> pendingQueues() {
         var out = new ArrayList<SessionStore.PendingQueue>();
-        for (var r : db.query("SELECT account_id, session_id FROM cloud_session "
+        for (Row r : db.query("SELECT account_id, session_id FROM cloud_session "
                 + "WHERE queue IS NOT NULL").list(Row.class)) {
             String accountId = r.string("account_id");
             String sessionId = r.string("session_id");
@@ -300,28 +309,64 @@ public final class PostgresSessionStore implements SessionStorePort {
         return out;
     }
 
-    private static List<EventProtocol.Envelope> parseEvents(String jsonl) {
-        if (jsonl == null || jsonl.isBlank()) return List.of();
-        var out = new ArrayList<EventProtocol.Envelope>();
-        for (String line : jsonl.split("\\R")) {
-            if (line.isBlank()) continue;
-            try {
-                JsonObject o = JsonUtils.parseObject(line);
-                int v = o.getInt("v") == null ? EventProtocol.VERSION : o.getInt("v");
-                long seq = o.getLong("seq") == null ? 0 : o.getLong("seq");
-                String type = o.getString("type");
-                long at = o.getLong("at") == null ? 0 : o.getLong("at");
-                var dataObj = o.getObject("data");
-                Map<String, Object> data = dataObj == null ? Map.of() : dataObj.toMap();
-                out.add(new EventProtocol.Envelope(v, seq, type, at, data));
-            } catch (RuntimeException ignored) {
-                // 单行坏事件不阻断整条会话
+    /** 旧版升级：把 cloud_session.events 的 JSONL 拆成事件行，然后清空该列。 */
+    private void migrateLegacyJsonl() {
+        try {
+            for (Row r : db.query("SELECT account_id, session_id, events, seq FROM cloud_session "
+                    + "WHERE events IS NOT NULL AND events <> ''").list(Row.class)) {
+                String accountId = r.string("account_id");
+                String sessionId = r.string("session_id");
+                long maxSeq = r.longValue("seq");
+                for (String line : r.string("events").split("\\R")) {
+                    if (line.isBlank()) continue;
+                    try {
+                        var e = parse(line);
+                        if (e == null) continue;
+                        long n = db.query("SELECT COUNT(*) AS n FROM cloud_session_event "
+                                + "WHERE account_id = ? AND session_id = ? AND seq = ?",
+                                accountId, sessionId, e.seq()).one(Long.class).orElse(0L);
+                        if (n == 0) {
+                            db.execute("INSERT INTO cloud_session_event(account_id, session_id, "
+                                    + "seq, type, at, data) VALUES (?, ?, ?, ?, ?, ?)",
+                                accountId, sessionId, e.seq(), e.type(), e.at(),
+                                JsonUtils.stringify(e.data()));
+                        }
+                        maxSeq = Math.max(maxSeq, e.seq());
+                    } catch (RuntimeException ignored) {
+                        // 单行坏事件跳过
+                    }
+                }
+                db.execute("UPDATE cloud_session SET events = '', seq = ? "
+                        + "WHERE account_id = ? AND session_id = ?", maxSeq, accountId, sessionId);
             }
+        } catch (RuntimeException e) {
+            // 升级迁移失败不阻断启动；旧列仍可读（append 会开始写新表），但需告警
+            org.slf4j.LoggerFactory.getLogger(PostgresSessionStore.class)
+                .warn("[cloud] cloud_session JSONL 迁移跳过: {}", e.getMessage());
         }
-        return List.copyOf(out);
     }
 
-    private static String nullTo(String value, String fallback) {
-        return value == null ? fallback : value;
+    private static EventProtocol.Envelope toEnvelope(Row r) {
+        try {
+            JsonObject data = JsonUtils.parseObject(r.string("data"));
+            Map<String, Object> map = data == null ? Map.of() : data.toMap();
+            return new EventProtocol.Envelope(EventProtocol.VERSION, r.longValue("seq"),
+                r.string("type"), r.longValue("at"), map);
+        } catch (RuntimeException e) {
+            return new EventProtocol.Envelope(EventProtocol.VERSION, r.longValue("seq"),
+                r.string("type"), r.longValue("at"), Map.of());
+        }
+    }
+
+    private static EventProtocol.Envelope parse(String line) {
+        JsonObject o = JsonUtils.parseObject(line);
+        if (o == null) return null;
+        int v = o.getInt("v") == null ? EventProtocol.VERSION : o.getInt("v");
+        long seq = o.getLong("seq") == null ? 0 : o.getLong("seq");
+        String type = o.getString("type");
+        long at = o.getLong("at") == null ? 0 : o.getLong("at");
+        var dataObj = o.getObject("data");
+        return new EventProtocol.Envelope(v, seq, type, at,
+            dataObj == null ? Map.of() : dataObj.toMap());
     }
 }

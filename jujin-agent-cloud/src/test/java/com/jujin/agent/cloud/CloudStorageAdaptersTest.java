@@ -161,6 +161,14 @@ class CloudStorageAdaptersTest {
         assertEquals(1, store.events("local", "s1").size());
         assertFalse(store.exists("family", "s1"), "同 sessionId 不同账户必须隔离");
 
+        // 两个 store 实例模拟两个副本：seq 必须由数据库行锁串行分配
+        var replica2 = new PostgresSessionStore(database);
+        long s2 = replica2.nextSeq("local", "s1");
+        assertEquals(seq + 1, s2);
+        replica2.append("local", "s1", new EventProtocol.Envelope(
+            EventProtocol.VERSION, s2, "turn_started", System.currentTimeMillis(), Map.of("turn", 2)));
+        assertEquals(2, store.events("local", "s1").size());
+
         store.saveQueue("local", "s1", new SessionStore.SavedQueue(
             List.of(new SessionStore.QueuedItem("等待", false, 1L, true)), true));
         var queue = store.loadQueue("local", "s1");
