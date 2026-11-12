@@ -4544,3 +4544,21 @@ cloud adapter 原先的 `db.transaction(...)` 会让并发请求互相打断。�
 **边界**：队列的“上限 8 条”是读后写检查，极端跨副本并发下可能短暂超过上限；
 `AsyncTurns.running` 仍是本实例并发计数；队列/插话已可在任意副本读取，但聊天请求仍应
 按会话路由（同会话的事件流/执行位置需要额外亲和性）。
+
+
+### 账户/云改造 17：AsyncTurns 运行登记与队列上限跨副本（2026-11-12）
+
+- `AsyncTurns` 的 `running` 改为 `AsyncRunningStore`：
+  - 本地 `InMemoryAsyncRunningStore`；
+  - cloud `PostgresAsyncRunningStore`（`cloud_async_running`，10 分钟 TTL）；
+  - `submit` 的重复拒绝、`isRunning`、`runningCount` 都走共享登记；
+- `cloud_turn_queue_state` 增加 `queued`，offer/offerFront 用单条 CAS 原子检查上限，
+  poll/restore 同步维护，队列上限 8 不再存在“读后写”跨副本竞态；
+- `db/schema/cloud/V10__async_running.sql` / `V11__queue_limit.sql`。
+
+真实 PG 集成测试新增异步运行/队列上限用例，本机 **8/8 通过**。
+默认 `mvn verify` 测试 1777 → 1779（+1 H2，+1 PG 默认跳过）。
+
+**边界**：`AsyncRunningStore` 10 分钟 TTL 没有心跳续期；超过 10 分钟的异步任务可能被
+第二副本再次受理（TurnRunner 的 60s 租约仍会阻止同时执行）。队列上限已原子化，但
+`offerFront` 在极端并发下仍可能返回“已放入但随后被另一副本先 poll”。

@@ -7,6 +7,7 @@ import com.jujin.agent.cloud.store.CloudDatabase;
 import com.jujin.agent.cloud.store.PostgresApprovalGrantStore;
 import com.jujin.agent.cloud.store.PostgresDiagnosisStore;
 import com.jujin.agent.cloud.store.PostgresTurnLeaseStore;
+import com.jujin.agent.cloud.store.PostgresAsyncRunningStore;
 import com.jujin.agent.cloud.store.PostgresTurnQueueBackend;
 import com.jujin.agent.cloud.store.PostgresSteerMailboxBackend;
 import com.jujin.agent.cloud.store.PostgresMemoryRepository;
@@ -235,6 +236,23 @@ class CloudStorageAdaptersTest {
         assertEquals(1, steer.size(key));
         assertEquals(List.of(note.id()), steer.drain(key).stream().map(n -> n.id()).toList());
         assertEquals(0, steer.size(key));
+    }
+
+    @Test
+    void asyncRunningAndQueueLimitAreShared() {
+        var key = SessionKey.of("acc", "async");
+        var running = new PostgresAsyncRunningStore(database);
+        assertTrue(running.add(key));
+        assertFalse(running.add(key));
+        assertTrue(running.contains(key));
+        running.remove(key);
+
+        var queue = new TurnQueue(new PostgresTurnQueueBackend(database));
+        for (int i = 0; i < TurnQueue.MAX_PER_SESSION; i++) {
+            assertTrue(queue.offer(new TurnQueue.Item("acc", "async", "m" + i, false)) > 0);
+        }
+        assertEquals(-1, queue.offer(new TurnQueue.Item("acc", "async", "overflow", false)),
+            "第 9 条必须被上限拒绝");
     }
 
     @Test

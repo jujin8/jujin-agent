@@ -7,6 +7,7 @@ import com.jujin.agent.cloud.store.PostgresSessionStore;
 import com.jujin.agent.cloud.store.PostgresTurnLeaseStore;
 import com.jujin.agent.cloud.store.PostgresApprovalGrantStore;
 import com.jujin.agent.cloud.store.PostgresTurnQueueBackend;
+import com.jujin.agent.cloud.store.PostgresAsyncRunningStore;
 import com.jujin.agent.cloud.store.PostgresSteerMailboxBackend;
 import com.jujin.agent.harness.loop.TurnQueue;
 import com.jujin.agent.harness.loop.SteerMailbox;
@@ -175,6 +176,22 @@ class PostgresIntegrationTest {
         assertNotNull(note);
         assertEquals(1, steerB.size(key));
         assertEquals(note.id(), steerB.drain(key).get(0).id());
+    }
+
+    @Test
+    void asyncRunningAndQueueLimitAreSharedOnPostgres() {
+        var db = db();
+        var key = SessionKey.of("it-async", "s");
+        var running = new PostgresAsyncRunningStore(db);
+        assertTrue(running.add(key));
+        assertFalse(running.add(key));
+        running.remove(key);
+
+        var queue = new TurnQueue(new PostgresTurnQueueBackend(db));
+        for (int i = 0; i < TurnQueue.MAX_PER_SESSION; i++) {
+            assertTrue(queue.offer(new TurnQueue.Item("it-async", "s", "m" + i, false)) > 0);
+        }
+        assertEquals(-1, queue.offer(new TurnQueue.Item("it-async", "s", "overflow", false)));
     }
 
     @Test

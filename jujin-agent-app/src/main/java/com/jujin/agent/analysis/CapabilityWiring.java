@@ -121,6 +121,8 @@ final class CapabilityWiring {
         // 异步一轮（提交即返回；进度走事件流）与 会话级授权
         b.bind(com.jujin.agent.harness.loop.AsyncTurns.class)
             .to(com.jujin.agent.harness.loop.AsyncTurns.class);
+        b.bind(com.jujin.agent.harness.loop.AsyncRunningStore.class)
+            .to(com.jujin.agent.harness.loop.InMemoryAsyncRunningStore.class);
         b.bind(com.jujin.agent.effects.ApprovalGrants.class)
             .to(c -> new com.jujin.agent.effects.ApprovalGrants(
                 c.get(com.jujin.agent.effects.ApprovalGrantStore.class)));

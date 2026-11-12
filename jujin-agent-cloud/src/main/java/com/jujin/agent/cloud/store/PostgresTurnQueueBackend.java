@@ -23,8 +23,8 @@ public final class PostgresTurnQueueBackend implements TurnQueueBackend {
                 + "WHERE account_id = ? AND session_id = ?",
             key.accountId(), key.sessionId()).one(Long.class).orElse(0L);
         if (n > 0) return;
-        String sql = "INSERT INTO cloud_turn_queue_state(account_id, session_id, paused, next_pos, front_pos) "
-            + "VALUES (?, ?, 0, 1, 0)";
+        String sql = "INSERT INTO cloud_turn_queue_state(account_id, session_id, paused, next_pos, "
+            + "front_pos, queued) VALUES (?, ?, 0, 1, 0, 0)";
         if ("postgresql".equals(db.dialect().dialectId())) {
             db.execute(sql + " ON CONFLICT (account_id, session_id) DO NOTHING",
                 key.accountId(), key.sessionId());
@@ -42,18 +42,23 @@ public final class PostgresTurnQueueBackend implements TurnQueueBackend {
         var key = SessionKey.of(item.accountId(), item.sessionId());
         ensureState(key);
         synchronized (this) {
-            int size = size(key);
-            if (size >= TurnQueue.MAX_PER_SESSION) return -1;
             long pos;
             if ("postgresql".equals(db.dialect().dialectId())) {
-                pos = db.query("UPDATE cloud_turn_queue_state SET next_pos = next_pos + 1 "
-                        + "WHERE account_id = ? AND session_id = ? RETURNING next_pos - 1",
-                    key.accountId(), key.sessionId()).one(Long.class).orElse(1L);
+                pos = db.query("UPDATE cloud_turn_queue_state SET next_pos = next_pos + 1, "
+                        + "queued = queued + 1 WHERE account_id = ? AND session_id = ? "
+                        + "AND queued < ? RETURNING next_pos - 1",
+                    key.accountId(), key.sessionId(), TurnQueue.MAX_PER_SESSION)
+                    .one(Long.class).orElse(-1L);
+                if (pos < 0) return -1;
             } else {
+                int queued = db.query("SELECT queued FROM cloud_turn_queue_state "
+                        + "WHERE account_id = ? AND session_id = ?", key.accountId(), key.sessionId())
+                    .one(Integer.class).orElse(0);
+                if (queued >= TurnQueue.MAX_PER_SESSION) return -1;
                 pos = db.query("SELECT next_pos FROM cloud_turn_queue_state "
                         + "WHERE account_id = ? AND session_id = ?", key.accountId(), key.sessionId())
                     .one(Long.class).orElse(1L);
-                db.execute("UPDATE cloud_turn_queue_state SET next_pos = ? "
+                db.execute("UPDATE cloud_turn_queue_state SET next_pos = ?, queued = queued + 1 "
                         + "WHERE account_id = ? AND session_id = ?",
                     pos + 1, key.accountId(), key.sessionId());
             }
@@ -61,7 +66,7 @@ public final class PostgresTurnQueueBackend implements TurnQueueBackend {
                     + "VALUES (?, ?, ?, ?, ?, ?, ?)",
                 key.accountId(), key.sessionId(), pos, item.message(), item.hitl() ? 1 : 0,
                 item.at(), item.messageWritten() ? 1 : 0);
-            return size + 1;
+            return size(key);
         }
     }
 
@@ -72,14 +77,21 @@ public final class PostgresTurnQueueBackend implements TurnQueueBackend {
         synchronized (this) {
             long pos;
             if ("postgresql".equals(db.dialect().dialectId())) {
-                pos = db.query("UPDATE cloud_turn_queue_state SET front_pos = front_pos - 1 "
-                        + "WHERE account_id = ? AND session_id = ? RETURNING front_pos",
-                    key.accountId(), key.sessionId()).one(Long.class).orElse(-1L);
+                pos = db.query("UPDATE cloud_turn_queue_state SET front_pos = front_pos - 1, "
+                        + "queued = queued + 1 WHERE account_id = ? AND session_id = ? "
+                        + "AND queued < ? RETURNING front_pos",
+                    key.accountId(), key.sessionId(), TurnQueue.MAX_PER_SESSION)
+                    .one(Long.class).orElse(Long.MIN_VALUE);
+                if (pos == Long.MIN_VALUE) return;
             } else {
+                int queued = db.query("SELECT queued FROM cloud_turn_queue_state "
+                        + "WHERE account_id = ? AND session_id = ?", key.accountId(), key.sessionId())
+                    .one(Integer.class).orElse(0);
+                if (queued >= TurnQueue.MAX_PER_SESSION) return;
                 pos = db.query("SELECT front_pos FROM cloud_turn_queue_state "
                         + "WHERE account_id = ? AND session_id = ?", key.accountId(), key.sessionId())
                     .one(Long.class).orElse(0L) - 1;
-                db.execute("UPDATE cloud_turn_queue_state SET front_pos = ? "
+                db.execute("UPDATE cloud_turn_queue_state SET front_pos = ?, queued = queued + 1 "
                         + "WHERE account_id = ? AND session_id = ?",
                     pos, key.accountId(), key.sessionId());
             }
@@ -121,6 +133,9 @@ public final class PostgresTurnQueueBackend implements TurnQueueBackend {
             if (row == null) return null;
             db.execute("DELETE FROM cloud_turn_queue WHERE account_id = ? AND session_id = ? AND pos = ?",
                 key.accountId(), key.sessionId(), row.longValue("pos"));
+            db.execute("UPDATE cloud_turn_queue_state SET queued = CASE WHEN queued > 0 "
+                    + "THEN queued - 1 ELSE 0 END WHERE account_id = ? AND session_id = ?",
+                key.accountId(), key.sessionId());
             return new TurnQueue.Item(key.accountId(), key.sessionId(), row.string("message"),
                 row.integer("hitl") != null && row.integer("hitl") == 1, row.longValue("at"),
                 row.integer("written") != null && row.integer("written") == 1);
@@ -151,8 +166,9 @@ public final class PostgresTurnQueueBackend implements TurnQueueBackend {
                     accountId, sessionId, pos++, it.message(), it.hitl() ? 1 : 0,
                     it.at(), it.messageWritten() ? 1 : 0);
             }
-            db.execute("UPDATE cloud_turn_queue_state SET paused = 1, next_pos = ?, front_pos = 0 "
-                    + "WHERE account_id = ? AND session_id = ?", pos, accountId, sessionId);
+            db.execute("UPDATE cloud_turn_queue_state SET paused = 1, next_pos = ?, front_pos = 0, "
+                    + "queued = ? WHERE account_id = ? AND session_id = ?",
+                pos, Math.min(TurnQueue.MAX_PER_SESSION, items.size()), accountId, sessionId);
         }
     }
 

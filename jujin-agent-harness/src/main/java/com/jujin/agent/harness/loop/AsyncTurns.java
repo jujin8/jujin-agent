@@ -64,11 +64,16 @@ public final class AsyncTurns {
 
     private final TurnRunner turns;
     private final ThreadPoolExecutor pool;
-    /** 正在跑的会话（账户+会话；防同一账户会话重复提交把上下文搅乱）。 */
-    private final java.util.Set<SessionKey> running = ConcurrentHashMap.newKeySet();
+    private final AsyncRunningStore running;
 
     public AsyncTurns(TurnRunner turns) {
+        this(turns, new InMemoryAsyncRunningStore());
+    }
+
+    @com.jujin.freeway.ioc.annotation.Inject
+    public AsyncTurns(TurnRunner turns, AsyncRunningStore running) {
         this.turns = turns;
+        this.running = running == null ? new InMemoryAsyncRunningStore() : running;
         this.pool = new ThreadPoolExecutor(MAX_CONCURRENT, MAX_CONCURRENT,
             0L, TimeUnit.MILLISECONDS, new ArrayBlockingQueue<>(QUEUE),
             r -> {
@@ -163,7 +168,7 @@ public final class AsyncTurns {
 
     /** 正在跑的会话数（观测）。 */
     public int runningCount() {
-        return running.size();
+        return running.count();
     }
 
     /** 队列积压（观测）。 */
