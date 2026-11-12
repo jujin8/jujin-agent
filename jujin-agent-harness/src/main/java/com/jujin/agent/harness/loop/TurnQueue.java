@@ -33,34 +33,34 @@ public final class TurnQueue {
     /** 单会话排队上限。 */
     public static final int MAX_PER_SESSION = 8;
 
+    private final TurnQueueBackend backend;
+
     /** 纯内存队列（不落盘）—— 测试、以及没装配存储的场景。 */
     public TurnQueue() {
-        this((Sink) null);
+        this(new InMemoryTurnQueueBackend(null));
     }
 
     /**
      * 生产装配：队列落在会话目录里（{@code queue.json}）。
-     *
-     * <p>为什么由这里转一道而不是让 {@code SessionStore} 认识 {@link Item}：
-     * 队列的形状是 harness 的事，存储只该知道"一份可以整体替换的快照"。
      */
     @com.jujin.freeway.ioc.annotation.Inject
     public TurnQueue(com.jujin.agent.session.SessionStorePort store) {
-        this(store == null ? null : (accountId, sessionId, items, paused) ->
-            store.saveQueue(accountId, sessionId, new com.jujin.agent.session.SessionStore
-                .SavedQueue(items.stream()
+        this(new InMemoryTurnQueueBackend(store == null ? null
+            : (accountId, sessionId, items, paused) -> store.saveQueue(accountId, sessionId,
+                new com.jujin.agent.session.SessionStore.SavedQueue(items.stream()
                     .map(i -> new com.jujin.agent.session.SessionStore.QueuedItem(
                         i.message(), i.hitl(), i.at(), i.messageWritten()))
-                    .toList(), paused)));
+                    .toList(), paused))));
     }
 
     /** 直接给一个落盘出口（测试用）。 */
     public static TurnQueue withSink(Sink sink) {
-        return new TurnQueue(sink);
+        return new TurnQueue(new InMemoryTurnQueueBackend(sink));
     }
 
-    private TurnQueue(Sink sink) {
-        this.sink = sink;
+    /** 云/自定义后端。 */
+    public TurnQueue(TurnQueueBackend backend) {
+        this.backend = backend == null ? new InMemoryTurnQueueBackend(null) : backend;
     }
 
     /**
@@ -78,174 +78,52 @@ public final class TurnQueue {
             this(accountId, sessionId, message, hitl, at, false);
         }
 
-        /**
-         * 排队项是否**已经写过** user 消息事件。
-         *
-         * <p>普通排队消息是轮到时才写（提前写会与它真正发生的时间错位）。
-         * 但插话转来的条目在投递当时就写过了 —— 它确实发生在那一刻。
-         * 不标记就会写第二条：用户会看到自己说的话在时间线上出现两次，
-         * 历史里也会被模型当成说了两遍。
-         */
         public boolean alreadyWritten() {
             return messageWritten;
         }
     }
 
-    /**
-     * 落盘出口（可空 = 纯内存，测试与无存储装配时用）。
-     *
-     * <p>做成回调而不是直接依赖 {@code SessionStore}：队列是 harness 的概念，
-     * 存储长什么样由装配层决定，这里只负责"状态一变就说一声"。
-     */
+    /** 落盘出口（可空 = 纯内存）。 */
     public interface Sink {
-        /** 该会话的队列整体变了 —— 覆盖写这份快照。 */
         void save(String accountId, String sessionId, java.util.List<Item> items, boolean paused);
     }
 
-    private final Map<SessionKey, Deque<Item>> queues = new ConcurrentHashMap<>();
-    private final Sink sink;
-
-    /**
-     * 被暂停的会话 —— **Stop 之后队列不再自动续跑**。
-     *
-     * <p>为什么不能"停止即清空"：用户按停止常常只是"先看看/改个条件"，排队的那几条
-     * 还是想要的。也不能"停止后新消息自动放行旧队列"：那等于把用户明确按下的停止
-     * 悄悄撤销掉（cindy 的注释写得很直白：不许新输入静默释放旧队列）。
-     * 所以暂停只能由**显式的继续动作**解除。
-     */
-    private final java.util.Set<SessionKey> paused = ConcurrentHashMap.newKeySet();
-
-    /**
-     * 入队。
-     *
-     * @return 队列位置（1 = 下一个就跑）；{@code -1} 表示队列已满
-     */
+    /** @return 队列位置（1 = 下一个就跑）；{@code -1} 表示队列已满 */
     public int offer(Item item) {
-        var key = keyOf(item);
-        var q = queues.computeIfAbsent(key, k -> new ArrayDeque<>());
-        int pos;
-        synchronized (q) {
-            if (q.size() >= MAX_PER_SESSION) return -1;
-            q.addLast(item);
-            pos = q.size();
-        }
-        persist(key);
-        return pos;
+        return backend.offer(item);
     }
 
     /** 放回队首（抢闸失败时用，保持先进先出）。 */
     public void offerFront(Item item) {
-        var key = keyOf(item);
-        var q = queues.computeIfAbsent(key, k -> new ArrayDeque<>());
-        synchronized (q) {
-            q.addFirst(item);
-        }
-        persist(key);
+        backend.offerFront(item);
     }
 
-    /** 暂停该会话的队列（Stop 时调用）。幂等。 */
     public void pause(SessionKey key) {
-        if (key == null) return;
-        paused.add(key);
-        persist(key);
+        backend.pause(key);
     }
 
-    /** 恢复（用户显式"继续发送"时调用）。幂等。 */
     public void resume(SessionKey key) {
-        if (key == null) return;
-        paused.remove(key);
-        persist(key);
+        backend.resume(key);
     }
 
     public boolean isPaused(SessionKey key) {
-        return key != null && paused.contains(key);
+        return backend.isPaused(key);
     }
 
-    /** 取队头；空队列或**已暂停**时返回 null（暂停期间队列不动）。 */
     public Item poll(SessionKey key) {
-        if (key == null || isPaused(key)) return null;
-        var q = queues.get(key);
-        if (q == null) return null;
-        Item head;
-        synchronized (q) {
-            head = q.pollFirst();
-        }
-        if (head != null) persist(key);   // 取走也要落盘，否则重启会重跑一遍
-        return head;
+        return backend.poll(key);
     }
 
-    /** 当前排队条数（观测/测试用）。 */
     public int size(SessionKey key) {
-        if (key == null) return 0;
-        var q = queues.get(key);
-        if (q == null) return 0;
-        synchronized (q) {
-            return q.size();
-        }
+        return backend.size(key);
     }
 
-    /** Item → 运行态 key。 */
-    private static SessionKey keyOf(Item item) {
-        return SessionKey.of(item.accountId(), item.sessionId());
+    public void restore(String accountId, String sessionId,
+                        java.util.List<Item> items, boolean wasPaused) {
+        backend.restore(accountId, sessionId, items, wasPaused);
     }
 
-    /**
-     * 从磁盘恢复该会话的队列（启动时调用）。
-     *
-     * <p><b>恢复后一律置为暂停</b>，哪怕落盘时没暂停。理由：重启意味着中间隔了一段
-     * 未观察的时间，队列里的消息可能已经过时；而它们一旦跑起来是要花模型钱、可能产生
-     * 外部副作用的（存报告、建定时任务）。自动开跑等于替用户做决定，
-     * 所以恢复只负责"让它们还在、且能被看见"，跑不跑由用户 {@code /continue} 决定。
-     * 这也和 Stop 的语义是同一个概念，不引入第二套。
-     *
-     * <p>{@code wasPaused} 只用于日志判断（是不是"本来就停着"），恢复后的状态一律是暂停。
-     */
-    public void restore(String accountId, String sessionId, java.util.List<Item> items, boolean wasPaused) {
-        if (accountId == null || sessionId == null) return;
-        var key = SessionKey.of(accountId, sessionId);
-        var q = queues.computeIfAbsent(key, k -> new ArrayDeque<>());
-        synchronized (q) {
-            q.clear();
-            for (var it : items) {
-                if (q.size() >= MAX_PER_SESSION) break;
-                q.addLast(it);
-            }
-        }
-        paused.add(key);   // 恢复即暂停：见方法说明
-        // 把"已恢复且暂停"写回去：否则下次启动读到的是旧的 paused=false，
-        // 会以为是从没停过的队列（实际差别在人的预期上，不在代码里 —— 恢复永远暂停）
-        persist(key);
-    }
-
-    /** 把该会话的当前快照交给 {@link Sink}（没装配 Sink 就什么都不做）。 */
-    private void persist(SessionKey key) {
-        if (sink == null || key == null) return;
-        var q = queues.get(key);
-        java.util.List<Item> items;
-        if (q == null) {
-            items = java.util.List.of();
-        } else {
-            synchronized (q) {
-                items = java.util.List.copyOf(q);
-            }
-        }
-        try {
-            // 没有待跑的就不留文件：只剩一个暂停位会让会话列表永远显示"队列暂停"，
-            // 而它对应的是"当时按过停止"，重启后没有意义
-            sink.save(key.accountId(), key.sessionId(), items, !items.isEmpty() && isPaused(key));
-        } catch (RuntimeException e) {
-            // 落盘失败不能反过来把一轮对话搞死：内存里的队列还在，只是重启后会丢
-            org.slf4j.LoggerFactory.getLogger(TurnQueue.class)
-                .warn("队列落盘失败 session={}: {}", key.storageKey(), e.getMessage());
-        }
-    }
-
-    /** 队列里还有谁（观测用，按顺序）。 */
     public java.util.List<Item> peekAll(SessionKey key) {
-        var q = queues.get(key);
-        if (q == null) return java.util.List.of();
-        synchronized (q) {
-            return java.util.List.copyOf(q);
-        }
+        return backend.peekAll(key);
     }
 }

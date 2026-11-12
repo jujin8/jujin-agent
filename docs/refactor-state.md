@@ -4524,3 +4524,23 @@ cloud adapter 原先的 `db.transaction(...)` 会让并发请求互相打断。�
 **边界**：`TurnQueue` 与 `SteerMailbox` 仍是 harness 进程内状态（队列有 SessionStore 快照，
 但没有跨副本轮询）；多副本请求仍需会话粘性，或下一步把它们也端口化。取消/审批已跨副本，
 但 `AsyncTurns.running` 仍主要用于本实例并发计数。
+
+
+### 账户/云改造 16：TurnQueue / SteerMailbox 跨副本（2026-11-12）
+
+- `TurnQueue` 抽出 `TurnQueueBackend`：
+  - 本地 `InMemoryTurnQueueBackend`（保留 Sink 落盘语义）；
+  - cloud `PostgresTurnQueueBackend`：每项一行 `cloud_turn_queue`，位置由
+    `cloud_turn_queue_state.next_pos/front_pos` 分配，支持 pause/resume/restore/poll；
+- `SteerMailbox` 抽出 `SteerMailboxBackend`：
+  - 本地 `InMemorySteerMailboxBackend`；
+  - cloud `PostgresSteerMailboxBackend`：`cloud_steer_note` + `cloud_steer_state`；
+- `TurnFactory` 改为注入 `SteerMailbox`（本地/cloud wiring 分别绑定），`TurnQueue` 仍注入；
+- cloud schema 增加 `cloud_turn_queue*` / `cloud_steer*`。
+
+真实 PG 集成测试新增跨副本队列/插话用例，本机 **7/7 通过**（含此前的会话/租约/归档）。
+默认 `mvn verify` 测试 1775 → 1777（+1 H2，+1 PG 默认跳过）。
+
+**边界**：队列的“上限 8 条”是读后写检查，极端跨副本并发下可能短暂超过上限；
+`AsyncTurns.running` 仍是本实例并发计数；队列/插话已可在任意副本读取，但聊天请求仍应
+按会话路由（同会话的事件流/执行位置需要额外亲和性）。

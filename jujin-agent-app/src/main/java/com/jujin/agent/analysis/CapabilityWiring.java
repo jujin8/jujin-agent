@@ -110,6 +110,8 @@ final class CapabilityWiring {
             .to(com.jujin.agent.harness.loop.TurnFactory.class);
         b.bind(com.jujin.agent.harness.loop.TurnQueue.class)
             .to(com.jujin.agent.harness.loop.TurnQueue.class);
+        b.bind(com.jujin.agent.harness.loop.SteerMailbox.class)
+            .to(com.jujin.agent.harness.loop.SteerMailbox.class);
         // 回测决策落库（每日成交 → decision_ledger）
         b.bind(com.jujin.agent.analysis.event.BacktestLedgerWriter.class)
             .to(com.jujin.agent.analysis.event.BacktestLedgerWriter.class);

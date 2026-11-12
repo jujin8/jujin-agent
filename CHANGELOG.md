@@ -7388,6 +7388,12 @@ aigu +108.4%（超额+65.4pp）| momentum +34.5% | garp +18.5% | value +13.5%—
 | `DIAGNOSIS_DEBATE_ROUNDS` | `3` | 牛熊辩论轮次 |
 | `DIAGNOSIS_RISK_ROUNDS` | `2` | 风险辩论轮次 |
 | `MEMORY_MAX_ENTRIES` | `50` | 记忆日志最大条数 |
+## 账户/云改造 16：TurnQueue / SteerMailbox 跨副本（2026-11-12）
+
+`TurnQueue`/`SteerMailbox` 抽出存储后端，cloud 使用 Postgres 逐项队列表与共享状态，
+支持跨副本排队、暂停/恢复、插话投递；本地仍保留内存/Sink 实现。真实 PG 集成测试
+7/7 通过；默认 `mvn verify` 1777 测试（PG 用例需 DSN）。
+
 ## 账户/云改造 15：运行时租约与审批跨副本（2026-11-12）
 
 新增 `TurnLeaseStore`/`ApprovalGrantStore` 及其 Postgres 实现；`TurnRunner` 的会话闸、

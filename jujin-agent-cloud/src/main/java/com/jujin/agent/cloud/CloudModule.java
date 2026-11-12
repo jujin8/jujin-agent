@@ -11,6 +11,8 @@ import com.jujin.agent.session.SessionStorePort;
 import com.jujin.agent.scheduler.ScheduleStorePort;
 import com.jujin.agent.effects.ApprovalGrantStore;
 import com.jujin.agent.harness.loop.TurnLeaseStore;
+import com.jujin.agent.harness.loop.TurnQueue;
+import com.jujin.agent.harness.loop.SteerMailbox;
 import com.jujin.agent.assess.store.DiagnosisStorePort;
 import com.jujin.agent.ledger.AttributionStore;
 import com.jujin.agent.ledger.AttributionStorePort;
@@ -22,7 +24,9 @@ import com.jujin.agent.cloud.store.PostgresAccountDatabases;
 import com.jujin.agent.cloud.store.PostgresApprovalGrantStore;
 import com.jujin.agent.cloud.store.PostgresAccountDirectory;
 import com.jujin.agent.cloud.store.PostgresSessionStore;
+import com.jujin.agent.cloud.store.PostgresSteerMailboxBackend;
 import com.jujin.agent.cloud.store.PostgresTurnLeaseStore;
+import com.jujin.agent.cloud.store.PostgresTurnQueueBackend;
 import com.jujin.agent.cloud.store.PostgresDiagnosisStore;
 import com.jujin.agent.cloud.store.PostgresScheduleStore;
 import com.jujin.agent.cloud.store.PostgresUserProfileStore;
@@ -69,6 +73,12 @@ public final class CloudModule implements ModuleEx {
         binder.bind(CloudDatabase.class).to(CloudDatabase.class);
         binder.bind(WatchlistPort.class).id("postgres")
             .to(PostgresWatchlistStore.class).primary();
+        binder.bind(TurnQueue.class).id("postgres")
+            .to(c -> new TurnQueue(new PostgresTurnQueueBackend(c.get(CloudDatabase.class))))
+            .primary();
+        binder.bind(SteerMailbox.class).id("postgres")
+            .to(c -> new SteerMailbox(new PostgresSteerMailboxBackend(c.get(CloudDatabase.class))))
+            .primary();
         binder.bind(TurnLeaseStore.class).id("postgres")
             .to(PostgresTurnLeaseStore.class).primary();
         binder.bind(ApprovalGrantStore.class).id("postgres")

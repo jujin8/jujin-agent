@@ -96,8 +96,8 @@ Postgres 连接池/迁移见 `CloudDatabase` 与 `db/schema/cloud*/`；真实 PG
 通过 `cloud_archive_lease` 选主，只有 leader 执行归档；leader 归档期间独立线程续租。
 cloud 写路径不得在共享 `Database` 上开事务（Freeway 会拒绝其他线程借连接），用单语句原子 SQL。
 真实 PG 测试由 `JJ_TEST_POSTGRES_URL` 启用。多副本会话闸/取消/卡住通知走
-`TurnLeaseStore`（cloud Postgres），审批授权走 `ApprovalGrantStore`；TurnQueue/SteerMailbox
-仍是进程内状态。
+`TurnLeaseStore`（cloud Postgres），审批授权走 `ApprovalGrantStore`；`TurnQueue`/
+`SteerMailbox` 通过 backend 端口支持 cloud Postgres 跨副本读取。
 
 **文档读取**: `read_document` 的 PDF 分支走 `PdfBoxTextExtractor`（PDFBox 2.0.37，
 32MB / 200 页 / 30s，只抽嵌入文字）；扫描件无文字走 `PdfOcrExtractor` 降级，

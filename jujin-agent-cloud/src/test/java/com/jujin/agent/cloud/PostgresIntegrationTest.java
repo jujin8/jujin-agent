@@ -6,6 +6,10 @@ import com.jujin.agent.cloud.store.PostgresScheduleStore;
 import com.jujin.agent.cloud.store.PostgresSessionStore;
 import com.jujin.agent.cloud.store.PostgresTurnLeaseStore;
 import com.jujin.agent.cloud.store.PostgresApprovalGrantStore;
+import com.jujin.agent.cloud.store.PostgresTurnQueueBackend;
+import com.jujin.agent.cloud.store.PostgresSteerMailboxBackend;
+import com.jujin.agent.harness.loop.TurnQueue;
+import com.jujin.agent.harness.loop.SteerMailbox;
 import com.jujin.agent.runtime.session.SessionKey;
 import com.jujin.agent.ledger.AttributionStore;
 import com.jujin.agent.scheduler.ScheduleStore;
@@ -151,6 +155,26 @@ class PostgresIntegrationTest {
         assertTrue(grants.isGranted(key, "save_report"));
         grants.revoke(key, "save_report");
         assertFalse(grants.isGranted(key, "save_report"));
+    }
+
+    @Test
+    void turnQueueAndSteerMailboxCrossReplicaOnPostgres() {
+        var db = db();
+        var key = SessionKey.of("it-queue", "s");
+        var replicaA = new TurnQueue(new PostgresTurnQueueBackend(db));
+        var replicaB = new TurnQueue(new PostgresTurnQueueBackend(db));
+        var item = new TurnQueue.Item("it-queue", "s", "排队", false);
+        assertEquals(1, replicaA.offer(item));
+        assertEquals(1, replicaB.size(key), "另一个副本应看到队列");
+        assertEquals("排队", replicaB.poll(key).message());
+        assertEquals(0, replicaA.size(key));
+
+        var steerA = new SteerMailbox(new PostgresSteerMailboxBackend(db));
+        var steerB = new SteerMailbox(new PostgresSteerMailboxBackend(db));
+        var note = steerA.offer(key, "补充");
+        assertNotNull(note);
+        assertEquals(1, steerB.size(key));
+        assertEquals(note.id(), steerB.drain(key).get(0).id());
     }
 
     @Test

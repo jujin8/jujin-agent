@@ -40,7 +40,7 @@ public final class TurnFactory {
 
     private final TurnQueue queue;
     /** 本轮中途的补充（每会话一本）。不是队列：它是"这一轮的上下文"，不是"下一轮的输入"。 */
-    private final SteerMailbox mailbox = new SteerMailbox();
+    private final SteerMailbox mailbox;
     /**
      * 待确认多久算过期（默认 10 分钟）。
      *
@@ -50,14 +50,23 @@ public final class TurnFactory {
 
     public TurnFactory(TurnRunner turns, AsyncTurns asyncTurns, TurnExecution baseTurn,
                        ApprovalGrants grants, SessionStorePort sessions) {
-        this(turns, asyncTurns, baseTurn, grants, sessions, new TurnQueue(), 600_000);
+        this(turns, asyncTurns, baseTurn, grants, sessions, new TurnQueue(), 600_000,
+            new SteerMailbox());
+    }
+
+    public TurnFactory(TurnRunner turns, AsyncTurns asyncTurns, TurnExecution baseTurn,
+                       ApprovalGrants grants, SessionStorePort sessions, TurnQueue queue,
+                       long approvalTtlMs) {
+        this(turns, asyncTurns, baseTurn, grants, sessions, queue, approvalTtlMs,
+            new SteerMailbox());
     }
 
     @com.jujin.freeway.ioc.annotation.Inject
     public TurnFactory(TurnRunner turns, AsyncTurns asyncTurns, TurnExecution baseTurn,
                        ApprovalGrants grants, SessionStorePort sessions, TurnQueue queue,
                        @com.jujin.freeway.ioc.annotation.Symbol(
-                           "${agent.turn.approval-ttl-ms:600000}") long approvalTtlMs) {
+                           "${agent.turn.approval-ttl-ms:600000}") long approvalTtlMs,
+                       SteerMailbox mailbox) {
         this.turns = turns;
         this.asyncTurns = asyncTurns;
         this.baseTurn = baseTurn;
@@ -65,6 +74,7 @@ public final class TurnFactory {
         this.sessions = sessions;
         this.queue = queue == null ? new TurnQueue() : queue;
         this.approvalTtlMs = Math.max(0, approvalTtlMs);
+        this.mailbox = mailbox == null ? new SteerMailbox() : mailbox;
     }
 
     /**

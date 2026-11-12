@@ -7,6 +7,8 @@ import com.jujin.agent.cloud.store.CloudDatabase;
 import com.jujin.agent.cloud.store.PostgresApprovalGrantStore;
 import com.jujin.agent.cloud.store.PostgresDiagnosisStore;
 import com.jujin.agent.cloud.store.PostgresTurnLeaseStore;
+import com.jujin.agent.cloud.store.PostgresTurnQueueBackend;
+import com.jujin.agent.cloud.store.PostgresSteerMailboxBackend;
 import com.jujin.agent.cloud.store.PostgresMemoryRepository;
 import com.jujin.agent.cloud.store.PostgresAccountDirectory;
 import com.jujin.agent.cloud.store.PostgresScheduleStore;
@@ -17,6 +19,8 @@ import com.jujin.agent.cloud.store.PostgresWatchlistStore;
 import com.jujin.agent.runtime.event.EventProtocol;
 import com.jujin.agent.runtime.identity.RequestAccount;
 import com.jujin.agent.runtime.session.SessionKey;
+import com.jujin.agent.harness.loop.TurnQueue;
+import com.jujin.agent.harness.loop.SteerMailbox;
 import com.jujin.agent.runtime.identity.RequestContext;
 import com.jujin.agent.abilities.support.profile.InvestorProfile;
 import com.jujin.agent.assess.core.DiagnosisResult;
@@ -207,6 +211,30 @@ class CloudStorageAdaptersTest {
         assertEquals(List.of("save_report"), grants.granted(key));
         grants.revoke(key, "save_report");
         assertFalse(grants.isGranted(key, "save_report"));
+    }
+
+    @Test
+    void turnQueueAndSteerMailboxAreShared() {
+        var key = SessionKey.of("acc", "q");
+        var queue = new TurnQueue(new PostgresTurnQueueBackend(database));
+        var item = new TurnQueue.Item("acc", "q", "排队", false);
+        assertEquals(1, queue.offer(item));
+        assertEquals(1, queue.size(key));
+        queue.pause(key);
+        assertNull(queue.poll(key), "暂停时不能取队头");
+        queue.resume(key);
+        assertEquals("排队", queue.poll(key).message());
+        assertEquals(0, queue.size(key));
+        queue.restore("acc", "q", List.of(item), false);
+        assertTrue(queue.isPaused(key), "restore 后必须暂停");
+        assertEquals(1, queue.peekAll(key).size());
+
+        var steer = new SteerMailbox(new PostgresSteerMailboxBackend(database));
+        var note = steer.offer(key, "补充");
+        assertNotNull(note);
+        assertEquals(1, steer.size(key));
+        assertEquals(List.of(note.id()), steer.drain(key).stream().map(n -> n.id()).toList());
+        assertEquals(0, steer.size(key));
     }
 
     @Test
