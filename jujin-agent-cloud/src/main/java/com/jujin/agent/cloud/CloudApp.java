@@ -32,9 +32,9 @@ public final class CloudApp {
         bridgeEnv("JJ_CLOUD_JWT_SECRET", "agent.cloud.jwt-secret");
         bridgeEnv("JJ_CLOUD_JWT_AUDIENCE", "agent.cloud.jwt-audience");
         bridgeEnv("JJ_CLOUD_JWT_ISSUER", "agent.cloud.jwt-issuer");
-        bridgeEnv("JJ_CLOUD_POSTGRES_URL", "agent.cloud.postgres.url");
-        bridgeEnv("JJ_CLOUD_POSTGRES_USERNAME", "agent.cloud.postgres.username");
-        bridgeEnv("JJ_CLOUD_POSTGRES_PASSWORD", "agent.cloud.postgres.password");
+        bridgeEnv(CloudPostgresConfig.ENV_URL, CloudPostgresConfig.URL);
+        bridgeEnv(CloudPostgresConfig.ENV_USERNAME, CloudPostgresConfig.USERNAME);
+        bridgeEnv(CloudPostgresConfig.ENV_PASSWORD, CloudPostgresConfig.PASSWORD);
 
         FreewayApp.create(
                 new CloudModule(),

@@ -7388,6 +7388,12 @@ aigu +108.4%（超额+65.4pp）| momentum +34.5% | garp +18.5% | value +13.5%—
 | `DIAGNOSIS_DEBATE_ROUNDS` | `3` | 牛熊辩论轮次 |
 | `DIAGNOSIS_RISK_ROUNDS` | `2` | 风险辩论轮次 |
 | `MEMORY_MAX_ENTRIES` | `50` | 记忆日志最大条数 |
+## 账户/云改造 19：PostgreSQL 连接配置收口（2026-11-12）
+
+新增 `CloudPostgresConfig` 统一连接键；cloud 测试默认配置移到
+`postgres-test.properties`，由 `PostgresTestSupport` 按 `JJ_TEST_POSTGRES_*` /
+`JJ_CLOUD_POSTGRES_*` / 系统属性覆盖。默认 `mvn verify` 1775 测试。
+
 ## 账户/云改造 18：异步运行登记续期（2026-11-12）
 
 `AsyncRunningStore` 增加 `touch`，`AsyncTurns` 为每个受理任务每 3 分钟续期，避免超过 10 分钟的

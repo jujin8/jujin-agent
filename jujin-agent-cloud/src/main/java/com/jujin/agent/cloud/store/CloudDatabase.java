@@ -18,17 +18,17 @@ import java.time.Duration;
 public final class CloudDatabase implements AutoCloseable {
 
     private static final SymbolSpec<String> URL =
-        SymbolSpec.of("agent.cloud.postgres.url", String.class, "");
+        SymbolSpec.of(com.jujin.agent.cloud.CloudPostgresConfig.URL, String.class, "");
     private static final SymbolSpec<String> USER =
-        SymbolSpec.of("agent.cloud.postgres.username", String.class, "postgres");
+        SymbolSpec.of(com.jujin.agent.cloud.CloudPostgresConfig.USERNAME, String.class, "postgres");
     private static final SymbolSpec<String> PASSWORD =
-        SymbolSpec.of("agent.cloud.postgres.password", String.class, "");
+        SymbolSpec.of(com.jujin.agent.cloud.CloudPostgresConfig.PASSWORD, String.class, "");
     private static final SymbolSpec<Integer> MAX =
-        SymbolSpec.of("agent.cloud.postgres.pool.max-size", Integer.class, 20);
+        SymbolSpec.of(com.jujin.agent.cloud.CloudPostgresConfig.POOL_MAX, Integer.class, 20);
     private static final SymbolSpec<Integer> MIN =
-        SymbolSpec.of("agent.cloud.postgres.pool.min-idle", Integer.class, 2);
+        SymbolSpec.of(com.jujin.agent.cloud.CloudPostgresConfig.POOL_MIN, Integer.class, 2);
     private static final SymbolSpec<Duration> TIMEOUT =
-        SymbolSpec.of("agent.cloud.postgres.pool.connection-timeout", Duration.class,
+        SymbolSpec.of(com.jujin.agent.cloud.CloudPostgresConfig.POOL_TIMEOUT, Duration.class,
             Duration.ofSeconds(30), CloudDatabase::parseDuration);
 
     private final Database db;

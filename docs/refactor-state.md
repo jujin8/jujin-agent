@@ -4574,3 +4574,17 @@ cloud adapter 原先的 `db.transaction(...)` 会让并发请求互相打断。�
 - 测试 1775（默认 4 skip，均为非 cloud 的既有跳过）；真实 PG 8/8 通过。
 
 **边界**：续期线程随异步任务生命周期，不跨进程迁移；进程崩溃后登记最多 10 分钟过期。
+
+
+### 账户/云改造 19：PostgreSQL 连接配置收口（2026-11-12）
+
+- `CloudPostgresConfig` 统一声明连接键：
+  `agent.cloud.postgres.url/username/password` 与池参数；
+  `CloudDatabase`/`CloudApp` 只引用常量；
+- cloud 测试不再在三个测试类里硬编码地址/账号/密码：
+  - `jujin-agent-cloud/src/test/resources/postgres-test.properties` 是唯一测试默认配置；
+  - `PostgresTestSupport` 按 `JJ_TEST_POSTGRES_*` → `JJ_CLOUD_POSTGRES_*` → 系统属性 →
+    测试文件 的顺序解析；
+- 生产入口继续使用 `JJ_CLOUD_POSTGRES_*`；测试可用 `JJ_TEST_POSTGRES_*` 覆盖。
+
+默认 `mvn verify` 1775 测试通过，cloud/DB 用例直接使用 PG。

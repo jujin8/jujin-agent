@@ -46,21 +46,13 @@ import static org.junit.jupiter.api.Assertions.*;
 /** Postgres 端口实现的契约测试：直接连接本机 PostgreSQL（jujin8）。 */
 class CloudStorageAdaptersTest {
 
-    private static final List<String> KEYS = List.of(
-        "agent.cloud.postgres.url", "agent.cloud.postgres.username",
-        "agent.cloud.postgres.password");
     private CloudDatabase database;
     private String acct;
     private String acctB;
 
     @BeforeEach
     void setUp() {
-        System.setProperty("agent.cloud.postgres.url", System.getenv().getOrDefault(
-            "JJ_TEST_POSTGRES_URL", "jdbc:postgresql://127.0.0.1:5432/jujin8"));
-        System.setProperty("agent.cloud.postgres.username", System.getenv().getOrDefault(
-            "JJ_TEST_POSTGRES_USERNAME", "dzb"));
-        System.setProperty("agent.cloud.postgres.password", System.getenv().getOrDefault(
-            "JJ_TEST_POSTGRES_PASSWORD", "root"));
+        PostgresTestSupport.configure();
         acct = "test-" + java.util.UUID.randomUUID();
         acctB = acct + "-b";
         database = new CloudDatabase(
@@ -70,7 +62,7 @@ class CloudStorageAdaptersTest {
     @AfterEach
     void tearDown() {
         if (database != null) database.close();
-        KEYS.forEach(System::clearProperty);
+        PostgresTestSupport.clear();
     }
 
     @Test

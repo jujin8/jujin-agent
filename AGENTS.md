@@ -96,7 +96,8 @@ Postgres 连接池/迁移见 `CloudDatabase` 与 `db/schema/cloud*/`；真实 PG
 通过 `cloud_archive_lease` 选主，只有 leader 执行归档；leader 归档期间独立线程续租。
 cloud 写路径不得在共享 `Database` 上开事务（Freeway 会拒绝其他线程借连接），用单语句原子 SQL。
 cloud/DB 测试直连真实 PostgreSQL（默认本机 `jujin8`，`JJ_TEST_POSTGRES_*` 可覆盖），
-不再使用 H2。多副本会话闸/取消/卡住通知走
+连接键统一由 `CloudPostgresConfig` 定义，测试默认值只在
+`src/test/resources/postgres-test.properties`；不再使用 H2。多副本会话闸/取消/卡住通知走
 `TurnLeaseStore`（cloud Postgres），审批授权走 `ApprovalGrantStore`；`TurnQueue`/
 `SteerMailbox` 通过 backend 端口支持 cloud Postgres 跨副本读取；`AsyncTurns` 的运行登记
 走 `AsyncRunningStore`（每 3 分钟续期），队列上限由 `cloud_turn_queue_state.queued` CAS 保证。

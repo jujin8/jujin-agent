@@ -38,18 +38,11 @@ class PostgresIntegrationTest {
     @AfterEach
     void cleanup() {
         if (database != null) database.close();
-        System.clearProperty("agent.cloud.postgres.url");
-        System.clearProperty("agent.cloud.postgres.username");
-        System.clearProperty("agent.cloud.postgres.password");
+        PostgresTestSupport.clear();
     }
 
     private CloudDatabase db() {
-        System.setProperty("agent.cloud.postgres.url", System.getenv().getOrDefault(
-            "JJ_TEST_POSTGRES_URL", "jdbc:postgresql://127.0.0.1:5432/jujin8"));
-        System.setProperty("agent.cloud.postgres.username",
-            System.getenv().getOrDefault("JJ_TEST_POSTGRES_USERNAME", "dzb"));
-        System.setProperty("agent.cloud.postgres.password",
-            System.getenv().getOrDefault("JJ_TEST_POSTGRES_PASSWORD", "root"));
+        PostgresTestSupport.configure();
         database = new CloudDatabase(
             SymbolSource.of(new CoercerDefault(), SymbolProvider.systemProperties()));
         return database;

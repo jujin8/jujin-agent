@@ -41,3 +41,24 @@ bash deploy/postgres/rollback-jujin8-hba.sh \
 - 本机 `PostgresIntegrationTest` 现在需要显式设置 dzb 密码：
   `JJ_TEST_POSTGRES_PASSWORD=root`（或改用 app 角色）。
 - 当前仍是开发环境，`app`/`dzb` 都使用 `root`；上云时由运维统一改密码与密钥管理。
+
+## 应用配置
+
+生产 cloud 入口读取：
+
+```text
+agent.cloud.postgres.url
+agent.cloud.postgres.username
+agent.cloud.postgres.password
+```
+
+对应环境变量：
+
+```text
+JJ_CLOUD_POSTGRES_URL
+JJ_CLOUD_POSTGRES_USERNAME
+JJ_CLOUD_POSTGRES_PASSWORD
+```
+
+测试默认值在 `jujin-agent-cloud/src/test/resources/postgres-test.properties`；
+可用 `JJ_TEST_POSTGRES_*` 覆盖。
