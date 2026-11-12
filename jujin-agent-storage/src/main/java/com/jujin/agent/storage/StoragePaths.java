@@ -480,6 +480,11 @@ public final class StoragePaths {
         return accountPath(accountId, "diagnosis/node-cache");
     }
 
+    /** 账户内的报告存档：{@code accounts/<id>/reports}。 */
+    public static String accountReports(String accountId) {
+        return accountPath(accountId, "reports");
+    }
+
     /** 账户内的价格预警文件：{@code accounts/<id>/alerts.json}。 */
     public static String accountAlerts(String accountId) {
         return accountPath(accountId, "alerts.json");

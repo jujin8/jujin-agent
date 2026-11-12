@@ -54,7 +54,8 @@ public final class RetentionSweep {
         files += purgeAccountCaches(Duration.ofDays(14));
         // HTML 诊股报告：每次诊断一个新时间戳文件，无 TTL 会无限累积；
         // 历史结论已存 JSONL，HTML 保留 90 天供回看
-        files += purgeOlderThan(home.resolve(StoragePaths.OUTPUTS_REPORTS), Duration.ofDays(90), "report-html");
+        files += purgeOlderThan(home.resolve(StoragePaths.OUTPUTS_REPORTS), Duration.ofDays(90), "report-html-legacy");
+        files += purgeAccountReports(Duration.ofDays(90));
 
         int rows = purgePayloadTables();
         return new Summary(files, rows, bloatedDbs());
@@ -96,6 +97,23 @@ public final class RetentionSweep {
             }
         }
         return List.copyOf(out);
+    }
+
+    /** 报告存档已按账户分区；逐账户清理旧 HTML/Markdown。 */
+    private int purgeAccountReports(Duration ttl) {
+        Path root = home.resolve(StoragePaths.ACCOUNTS_DIR);
+        if (!Files.isDirectory(root)) return 0;
+        int purged = 0;
+        try (Stream<Path> accounts = Files.list(root)) {
+            for (Path dir : accounts.filter(Files::isDirectory).toList()) {
+                String id = dir.getFileName().toString();
+                if (!StoragePaths.isValidAccountId(id)) continue;
+                purged += purgeOlderThan(home.resolve(StoragePaths.accountReports(id)), ttl, "report");
+            }
+        } catch (IOException e) {
+            LOG.warn("[retention] 账户报告清理失败: {}", e.getMessage());
+        }
+        return purged;
     }
 
     /** 诊断缓存已按账户分区；逐账户清理，旧全局目录只服务迁移。 */

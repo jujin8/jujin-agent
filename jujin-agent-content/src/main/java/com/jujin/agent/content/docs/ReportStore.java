@@ -21,9 +21,9 @@ import java.util.Optional;
 /**
  * 报告草稿 + 存档 —— **生成与落盘是两件事，中间夹着一次用户决定**。
  *
- * <p><b>草稿只在内存</b>：{@code write_report} 产出的正文暂存在这里（按内容哈希作 {@code reportId}），
- * 最多保留 {@link #MAX_DRAFTS} 份，最旧的被挤掉。会话结束仍未存档的报告**自然丢弃** ——
- * 这正是"不落盘"该有的样子（不留残余文件、不需要清理任务）。
+ * <p><b>草稿按账户只在内存</b>：{@code write_report} 产出的正文暂存在这里
+ * （按内容哈希作 {@code reportId}），每个账户最多保留 {@link #MAX_DRAFTS} 份，
+ * 最旧的被挤掉。会话结束仍未存档的报告**自然丢弃** —— 这正是"不落盘"该有的样子。
  *
  * <p><b>为什么需要草稿而不是让模型重传</b>：用户可能在几轮之后才说"存一下"。
  * 如果存档要求模型把几万字报告重新放进参数，这条设计在工程上就不成立（token 与出错率都不可接受）。
@@ -32,12 +32,15 @@ import java.util.Optional;
  * <p><b>引用校验</b>：报告声明的 {@code sources[]} 会对照 {@link DocumentStore} 的锚点检查。
  * 引用了不存在的来源只**告警不阻断**（报告仍有价值），但会把不存在的 id 回给模型 ——
  * 让"结论哪来的"这件事可纠正。
+ *
+ * <p><b>账户维度</b>：草稿、存档目录（{@code accounts/<id>/reports/}）和 id 查找都带
+ * accountId；A 账户的 reportId 在 B 账户下不存在，不能靠猜 id 取到别人的报告。
  */
 public final class ReportStore {
 
     private static final Logger LOG = LoggerFactory.getLogger(ReportStore.class);
 
-    /** 内存中最多保留的草稿数。 */
+    /** 每个账户在内存中最多保留的草稿数。 */
     public static final int MAX_DRAFTS = 20;
 
     /** 生成好的报告草稿（**未落盘**）。 */
@@ -48,55 +51,51 @@ public final class ReportStore {
     public record Saved(String reportId, Path mdPath, Path htmlPath, boolean indexed,
                         List<String> unknownSources) {}
 
-    private final Path dir;
+    private final Path home;
     private final DocumentStore docs;
-    /** LRU：超过上限挤掉最旧的。 */
-    private final Map<String, Draft> drafts = new LinkedHashMap<>(16, 0.75f, true) {
-        @Override protected boolean removeEldestEntry(Map.Entry<String, Draft> eldest) {
-            return size() > MAX_DRAFTS;
-        }
-    };
+    /** 账户 → LRU 草稿；每个账户独立上限。 */
+    private final Map<String, LinkedHashMap<String, Draft>> drafts = new LinkedHashMap<>();
 
     @Inject
     public ReportStore(@Inject("homeDir") Path baseDir, DocumentStore docs) {
-        this.dir = baseDir.resolve(StoragePaths.OUTPUTS_REPORTS);
+        this.home = baseDir;
         this.docs = docs;
-        try {
-            Files.createDirectories(dir);
-        } catch (IOException e) {
-            LOG.error("无法创建报告目录 {}", dir, e);
-        }
     }
 
     /** 生成草稿（不落盘）。 */
-    public synchronized Draft draft(String title, String markdown, List<String> sources) {
+    public synchronized Draft draft(String accountId, String title, String markdown, List<String> sources) {
+        requireAccount(accountId);
         String md = markdown == null ? "" : markdown;
         String id = "report:" + DocumentStore.sha256((title == null ? "" : title) + "\n" + md);
         var d = new Draft(id, title, md, sources == null ? List.of() : List.copyOf(sources), Instant.now());
-        drafts.put(id, d);
+        draftsOf(accountId).put(id, d);
         return d;
     }
 
     /** 取草稿。 */
-    public synchronized Optional<Draft> find(String reportId) {
-        return Optional.ofNullable(drafts.get(reportId));
+    public synchronized Optional<Draft> find(String accountId, String reportId) {
+        requireAccount(accountId);
+        return Optional.ofNullable(draftsOf(accountId).get(reportId));
     }
 
-    /** 当前内存里的草稿数（观测/测试用）。 */
-    public synchronized int draftCount() {
-        return drafts.size();
+    /** 某账户当前内存里的草稿数（观测/测试用）。 */
+    public synchronized int draftCount(String accountId) {
+        requireAccount(accountId);
+        return draftsOf(accountId).size();
     }
 
     /**
      * 存档 —— **这一步是用户的决定**，不是 agent 的自作主张。
      *
-     * @param reportId 草稿 id
-     * @param index    是否登记进本地检索（索引是落盘的派生）
+     * @param accountId 账户（决定草稿命名空间与落盘目录）
+     * @param reportId  草稿 id
+     * @param index     是否登记进本地检索（索引是落盘的派生）
      */
-    public Saved save(String reportId, boolean index) throws IOException {
+    public Saved save(String accountId, String reportId, boolean index) throws IOException {
+        requireAccount(accountId);
         Draft d;
         synchronized (this) {
-            d = drafts.get(reportId);
+            d = draftsOf(accountId).get(reportId);
         }
         if (d == null) {
             throw new IOException("报告草稿不存在或已过期（" + reportId
@@ -109,6 +108,8 @@ public final class ReportStore {
             }
         }
 
+        Path dir = dir(accountId);
+        Files.createDirectories(dir);
         String slug = slugify(d.title());
         Path md = dir.resolve("agent-" + LocalDate.now() + "-" + slug + ".md");
         Path html = dir.resolve("agent-" + LocalDate.now() + "-" + slug + ".html");
@@ -126,8 +127,10 @@ public final class ReportStore {
         return new Saved(reportId, md, html, indexed, List.copyOf(unknown));
     }
 
-    /** 已存档的报告文件（按修改时间倒序）。 */
-    public List<Path> savedReports() {
+    /** 某账户已存档的报告文件（按修改时间倒序）。 */
+    public List<Path> savedReports(String accountId) {
+        requireAccount(accountId);
+        Path dir = dir(accountId);
         if (!Files.isDirectory(dir)) return List.of();
         try (var s = Files.list(dir)) {
             return s.filter(p -> p.getFileName().toString().startsWith("agent-"))
@@ -141,6 +144,24 @@ public final class ReportStore {
                 .toList();
         } catch (IOException e) {
             return List.of();
+        }
+    }
+
+    private Path dir(String accountId) {
+        return home.resolve(StoragePaths.accountReports(accountId));
+    }
+
+    private LinkedHashMap<String, Draft> draftsOf(String accountId) {
+        return drafts.computeIfAbsent(accountId, id -> new LinkedHashMap<>(16, 0.75f, true) {
+            @Override protected boolean removeEldestEntry(Map.Entry<String, Draft> eldest) {
+                return size() > MAX_DRAFTS;
+            }
+        });
+    }
+
+    private static void requireAccount(String accountId) {
+        if (accountId == null || accountId.isBlank()) {
+            throw new IllegalArgumentException("报告必须指定账户（没有 accountId 就无法回答这份报告属于谁）");
         }
     }
 

@@ -104,6 +104,8 @@ cloud/DB 测试直连真实 PostgreSQL（默认本机 `jujin8`，`JJ_TEST_POSTGR
 走 `AsyncRunningStore`（每 3 分钟续期），全局并发由 `AsyncSlotStore` 控制，队列上限由
 `cloud_turn_queue_state.queued` CAS 保证。诊断记忆/预警/节点明细也走端口；分析师缓存
 与节点明细缓存按 `accounts/<id>/diagnosis/...` 隔离，不能再跨账户复用。
+报告草稿/存档按 `accountId` 分区，文件落在 `accounts/<id>/reports/`；`DocumentStore`
+的抽取语料索引仍是共享的，报告 `index=true` 的跨账户检索尚未收口。
 
 **文档读取**: `read_document` 的 PDF 分支走 `PdfBoxTextExtractor`（PDFBox 2.0.37，
 32MB / 200 页 / 30s，只抽嵌入文字）；扫描件无文字走 `PdfOcrExtractor` 降级，

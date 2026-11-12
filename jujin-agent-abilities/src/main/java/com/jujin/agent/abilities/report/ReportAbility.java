@@ -44,12 +44,13 @@ public final class ReportAbility implements Ability {
     @Override public String whenToUse() { return "分析完成需要交付成文、或要一份收盘简报时"; }
 
     @Override public List<Tool> toolsFor(AbilityContext ctx) {
-        return List.of(dailyBriefing(ctx), writeReport(), saveReport());
+        return List.of(dailyBriefing(ctx), writeReport(ctx.accountId()), saveReport(ctx.accountId()));
     }
 
-    public void registerInto(ToolRegistry reg) {
-        reg.register(writeReport());
-        reg.register(saveReport());
+    /** 测试/无 AbilityContext 的旧注册入口；账户必须显式给，不能隐式回退。 */
+    public void registerInto(ToolRegistry reg, String accountId) {
+        reg.register(writeReport(accountId));
+        reg.register(saveReport(accountId));
     }
 
     // ── get_daily_briefing ──────────────────────────────────
@@ -89,7 +90,7 @@ public final class ReportAbility implements Ability {
 
     // ── write_report ────────────────────────────────────────
 
-    Tool writeReport() {
+    Tool writeReport(String accountId) {
         return new Tool() {
             @Override public String name() { return "write_report"; }
             @Override public String description() {
@@ -119,7 +120,7 @@ public final class ReportAbility implements Ability {
                 String markdown = String.valueOf(args.get("markdown"));
                 List<String> sources = asStringList(args.get("sources"));
 
-                var d = reports.draft(title, markdown, sources);
+                var d = reports.draft(accountId, title, markdown, sources);
 
                 var sb = new StringBuilder();
                 sb.append("报告已生成（未存档）。\n");
@@ -138,7 +139,7 @@ public final class ReportAbility implements Ability {
 
     // ── save_report ─────────────────────────────────────────
 
-    Tool saveReport() {
+    Tool saveReport(String accountId) {
         return new Tool() {
             @Override public String name() { return "save_report"; }
             @Override public String description() {
@@ -161,7 +162,7 @@ public final class ReportAbility implements Ability {
                 boolean index = Boolean.TRUE.equals(args.get("index"))
                     || "true".equalsIgnoreCase(String.valueOf(args.get("index")));
                 try {
-                    var saved = reports.save(id, index);
+                    var saved = reports.save(accountId, id, index);
                     var sb = new StringBuilder("报告已存档：\n");
                     sb.append("Markdown：").append(saved.mdPath().getFileName()).append("\n");
                     sb.append("HTML：").append(saved.htmlPath().getFileName()).append("\n");

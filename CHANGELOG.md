@@ -2,6 +2,21 @@
 
 > 最后更新: 2026-11-13 | jujin-agent v0.1.12
 
+## 账户化：ReportStore（2026-11-13）
+
+报告草稿与存档从全局内存/`outputs/reports` 迁到账户维度：
+
+- `draft/find/draftCount/save/savedReports` 全部显式接收 `accountId`；
+- 草稿按账户独立 LRU（每账户 `MAX_DRAFTS`），相同 `reportId` 不会跨账户串；
+- 存档目录改为 `accounts/<id>/reports/`，`ReportAbility` 从 `AbilityContext` 取账户；
+- `MemoryCatalog` 登记 `reports` 为 ACCOUNT scope，`RetentionSweep` 逐账户清理；
+- 测试 1782 → 1783（新增账户隔离用例）。
+
+**待确认**：仓库当前没有名为 `ExtractionJob` 的类或概念；只有
+`DocumentExtractor` / `DocumentStore` 的抽取链路。若指的是这条链路，需另开一轮
+将 `DocumentStore`/`DocSearchStore` 的语料索引也按账户化。
+
+---
 ## 账户/云改造 23：剩余账户私有状态端口化（2026-11-13）
 
 把文档里剩下的本地账户状态收口到端口：

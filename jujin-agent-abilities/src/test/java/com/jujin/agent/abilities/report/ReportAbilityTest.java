@@ -24,7 +24,7 @@ class ReportAbilityTest {
 
     private static ToolRegistry reg(Path homeDir, ReportStore store) {
         var r = new ToolRegistry();
-        new ReportAbility(store, null).registerInto(r);
+        new ReportAbility(store, null).registerInto(r, "local");
         return r;
     }
 
@@ -43,8 +43,8 @@ class ReportAbilityTest {
         assertTrue(out.contains("未存档"), out);
         assertTrue(out.contains("reportId"), out);
         assertTrue(out.contains("请询问用户"), "必须提示征询: " + out);
-        assertEquals(1, store.draftCount());
-        assertEquals(0, store.savedReports().size(), "生成阶段绝不能落盘");
+        assertEquals(1, store.draftCount("local"));
+        assertEquals(0, store.savedReports("local").size(), "生成阶段绝不能落盘");
     }
 
     @Test
@@ -62,15 +62,15 @@ class ReportAbilityTest {
         assertTrue(saveOut.contains(".md"), saveOut);
         assertTrue(saveOut.contains(".html"), saveOut);
         assertTrue(saveOut.contains("已进检索：否"), "默认不进检索: " + saveOut);
-        assertEquals(2, store.savedReports().size(), "md + html");
+        assertEquals(2, store.savedReports("local").size(), "md + html");
 
-        var md = store.savedReports().stream()
+        var md = store.savedReports("local").stream()
             .filter(p -> p.toString().endsWith(".md")).findFirst().orElseThrow();
         String content = Files.readString(md);
         assertTrue(content.startsWith("---"), "Markdown 带 YAML 头（来源可人工读）: " + content);
         assertTrue(content.contains("维持持有"));
 
-        var html = store.savedReports().stream()
+        var html = store.savedReports("local").stream()
             .filter(p -> p.toString().endsWith(".html")).findFirst().orElseThrow();
         String htmlContent = Files.readString(html);
         assertTrue(htmlContent.contains("<h1>"), "HTML 应渲染标题");
@@ -129,7 +129,7 @@ class ReportAbilityTest {
         for (int i = 0; i < ReportStore.MAX_DRAFTS + 5; i++) {
             r.invoke("write_report", Map.of("title", "报告" + i, "markdown", "内容" + i));
         }
-        assertEquals(ReportStore.MAX_DRAFTS, store.draftCount(), "内存草稿必须有界");
+        assertEquals(ReportStore.MAX_DRAFTS, store.draftCount("local"), "内存草稿必须有界");
     }
 
     @Test
@@ -147,4 +147,21 @@ class ReportAbilityTest {
         }
         throw new AssertionError("输出里没有 reportId: " + writeOut);
     }
+    /** 草稿/存档都按账户隔离，不能靠 reportId 猜别人的报告。 */
+    @Test
+    void reportsAreAccountScoped(@TempDir Path homeDir) throws Exception {
+        var store = store(homeDir);
+        var alice = store.draft("alice", "同名报告", "正文", List.of());
+        var bob = store.draft("bob", "另一份报告", "另一份正文", List.of());
+        store.save("alice", alice.reportId(), false);
+
+        assertEquals(2, store.savedReports("alice").size());
+        assertTrue(store.savedReports("bob").isEmpty());
+        assertTrue(store.find("bob", alice.reportId()).isEmpty());
+        assertTrue(store.savedReports("alice").get(0)
+            .startsWith(homeDir.resolve("accounts/alice/reports")),
+            "报告应写入账户目录，实际：" + store.savedReports("alice").get(0));
+        assertNotEquals(alice.reportId(), bob.reportId());
+    }
+
 }
