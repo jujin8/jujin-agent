@@ -152,6 +152,35 @@ class ActionGroundingTest {
             .worthTelling());
     }
 
+    /** update 的边界：只读工具、只做一半、失败结果都不算成功。 */
+    @Test
+    void updateBoundaryCases() {
+        assertTrue(ActionGrounding.check(
+            "已更新报告。", List.of(tool("get_daily_briefing", "今日简报")), 0).worthTelling());
+        assertTrue(ActionGrounding.check(
+            "已更新画像。", List.of(tool("get_profile", "画像：保守型")), 0).worthTelling());
+        assertTrue(ActionGrounding.check(
+            "已修改定时任务。", List.of(tool("schedule_list", "任务列表")), 0).worthTelling());
+        assertTrue(ActionGrounding.check(
+            "已修改定时任务。", List.of(tool("schedule_create", "已创建任务 s2")), 0)
+            .worthTelling(), "只创建不算修改");
+        assertTrue(ActionGrounding.check(
+            "已更新画像。", List.of(tool("setup_profile", "更新失败：磁盘只读")), 0)
+            .worthTelling(), "失败结果不算成功");
+        assertFalse(ActionGrounding.check(
+            "已调整画像。", List.of(tool("setup_profile", "画像已更新：保守型")), 0)
+            .worthTelling());
+    }
+
+    /** 删除/重置/撤单：没有对应工具，完成态声明要提示。 */
+    @Test
+    void deleteResetWithdrawNeedTools() {
+        assertTrue(ActionGrounding.check("已删除报告。", NO_TOOLS, 0).worthTelling());
+        assertTrue(ActionGrounding.check("已重置画像。", NO_TOOLS, 0).worthTelling());
+        assertTrue(ActionGrounding.check("已撤单。", NO_TOOLS, 0).worthTelling());
+        assertFalse(ActionGrounding.check("建议删除报告。", NO_TOOLS, 0).worthTelling());
+    }
+
     /** 只读动作不在动作接地里 —— "已查看/已查询"不需要本轮工具。 */
     @Test
     void readOnlyClaimsAreNotSideEffects() {
