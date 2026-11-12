@@ -1,6 +1,8 @@
 package com.jujin.agent.harness.guard;
 
 import com.jujin.agent.runtime.core.AgentMessage;
+import com.jujin.agent.runtime.core.ToolStatus;
+import com.jujin.agent.runtime.tool.ToolRun;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
@@ -241,5 +243,49 @@ class ActionGroundingTest {
     @Test
     void benignWordingIsNotFlagged() {
         assertFalse(ActionGrounding.check("已理解并整理为三点。", NO_TOOLS, 0).worthTelling());
+    }
+
+    /** 已迁工具信 status：幂等成功文本里带"没有写入"也不算失败。 */
+    @Test
+    void structuredOkKeepsIdempotentActionSuccessful() {
+        var transcript = List.of(tool("add_to_watchlist", "已在自选里，没有写入"));
+        var runs = List.of(new ToolRun("t-add_to_watchlist", "add_to_watchlist",
+            ToolStatus.OK, 1, 0, null));
+        assertFalse(ActionGrounding.check("已加入自选。", transcript, runs).worthTelling());
+    }
+
+    /** 已迁工具信 status：文本看着成功、status 是 FAILED，仍要报。 */
+    @Test
+    void structuredFailedIsNotMaskedBySuccessText() {
+        var transcript = List.of(tool("add_to_watchlist", "已加入自选。"));
+        var runs = List.of(new ToolRun("t-add_to_watchlist", "add_to_watchlist",
+            ToolStatus.FAILED, 0, 1, "写入失败"));
+        var r = ActionGrounding.check("已加入自选。", transcript, runs);
+        assertTrue(r.worthTelling(), r.issues().toString());
+    }
+
+    /** 等待审批不是失败：不能拿它给"工具失败"当证据；也不能算动作成功。 */
+    @Test
+    void approvalIsNeitherFailureNorSuccess() {
+        var transcript = List.of(tool("add_to_watchlist", "等待用户确认"));
+        var runs = List.of(new ToolRun("t-add_to_watchlist", "add_to_watchlist",
+            ToolStatus.NEEDS_APPROVAL, 0, 0, "等待确认"));
+
+        var failure = ActionGrounding.check("工具失败，没能加入自选。", transcript, runs);
+        assertTrue(failure.issues().stream().anyMatch(i -> i.contains("没有失败")), failure.issues().toString());
+
+        var success = ActionGrounding.check("已加入自选。", transcript, runs);
+        assertTrue(success.worthTelling(), "审批未执行不能算成功");
+    }
+
+    /** PARTIAL 有失败子操作：可以支持"部分失败"，但不能算整体成功。 */
+    @Test
+    void partialSupportsFailureClaimButNotSuccessClaim() {
+        var transcript = List.of(tool("add_to_watchlist", "已加入 1 只，1 只代码非法"));
+        var runs = List.of(new ToolRun("t-add_to_watchlist", "add_to_watchlist",
+            ToolStatus.PARTIAL, 1, 1, "部分代码非法"));
+
+        assertFalse(ActionGrounding.check("有 1 只加入失败。", transcript, runs).worthTelling());
+        assertTrue(ActionGrounding.check("已加入自选。", transcript, runs).worthTelling());
     }
 }

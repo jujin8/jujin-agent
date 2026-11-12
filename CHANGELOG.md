@@ -429,6 +429,26 @@ Phase 2a 只迁**副作用单操作**：
 顺带修掉一处输出回归：`doc_search` 的证据编号被改成全角 `[E1】`，测试当场抓到，
 恢复为 `[E1]`。测试 1623 → 1625（空结果 OK / provider 失败 FAILED）。
 
+### 21. Phase 3：动作接地改吃 toolRuns/status
+
+`TurnExecution` 不再把 `outcome.toolFailures()` 传给 `ActionGrounding`，改传
+`outcome.toolRuns()`；`ActionGrounding.check(answer, transcript, List<ToolRun>)`
+按逐次状态判断：
+
+| status | 动作成功证据 | 失败声明证据 |
+|---|---|---|
+| `OK` | ✅（已迁工具直接信；未迁工具仍看文本） | — |
+| `PARTIAL` | —（有失败子操作，不能算整体成功） | ✅（可支持“部分失败”） |
+| `FAILED` | — | ✅ |
+| `NEEDS_APPROVAL` / `DENIED` | — | —（审批/拒绝不是失败） |
+
+已迁工具（2a/2b/2c 共 18 个）不再用“没有/未/失败”等字面猜；`memory_write` 幂等、
+`add_to_watchlist` 重复添加这类文本不会再被误判。未迁工具保留原文本兜底，等迁移完成再删。
+旧入口 `check(..., int toolFailures)` 保留给历史调用/测试，新代码走 `toolRuns`。
+
+测试 1625 → 1629（幂等成功 / status FAILED 不被成功文案掩盖 / 审批既非失败也非成功 /
+PARTIAL 只支持部分失败）。
+
 ### 验收
 
 `agent.memory.inject` / `agent.memory.extract` 两个开关正交（默认都开）。

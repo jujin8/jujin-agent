@@ -4061,3 +4061,11 @@ schedule_cancel（缺 id/不存在 FAILED）、save_report（IOException FAILED�
 0 命中 OK、索引失败 FAILED；`read_document` 非法名/格式不支持/IO FAILED；`get_daily_briefing`
 缺节 PARTIAL。其余只读默认 OK、异常由循环 FAILED。顺带修掉 doc_search 证据编号变成全角
 `[E1】` 的输出回归。测试 1623 → 1625。
+
+
+### Phase 3：动作接地消费 toolRuns（2026-11-12）
+
+`TurnExecution` 改传 `Outcome.toolRuns`；已迁 18 个工具只看 status：OK 才算成功，
+PARTIAL 可支持“部分失败”但不算整体成功，FAILED 是失败，NEEDS_APPROVAL/DENIED 两者都不算。
+`memory_write` 幂等、`add_to_watchlist` 重复添加的文本不再误判。未迁工具保留文本兜底；
+旧 `check(..., int toolFailures)` 入口保留。测试 1625 → 1629。

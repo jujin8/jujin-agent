@@ -387,7 +387,7 @@ public final class TurnExecution {
             // 真实会话里抓到过 4 次：没有工具调用，却报出了 id / 工具失败 / 清掉记忆。
             try {
                 var action = ActionGrounding.check(finalText, outcome.transcript(),
-                    outcome.toolFailures());
+                    outcome.toolRuns());
                 if (action.worthTelling()) {
                     LOG.warn("[agent-turn] 动作/工具结果校验: {}", action.issues());
                     events.accept(

@@ -126,7 +126,10 @@ Phase 2b 已迁批量：`refresh_data`、`holding_review`、`recompute_factors`�
   判据正则复用 `KeyFacts`，不要另写一套。
 - **动作接地**：`harness/guard/ActionGrounding` 校验回答里的记忆 ID、工具失败声明、
   删除记忆声明 —— ID 必须在本轮工具结果里；失败声明必须有失败调用；删除记忆必须有成功的
-  `memory_forget`。第二版映射：加入/移除自选 → `add_to_watchlist`/`remove_from_watchlist`；
+  `memory_forget`。**Phase 3 起按 `Outcome.toolRuns` 的 status 判断**：已迁工具
+  （2a/2b/2c 共 18 个，`STRUCTURED_TOOLS`）只看 `OK`/`PARTIAL`/`FAILED`，
+  `NEEDS_APPROVAL`/`DENIED` 既不算成功也不算失败；未迁工具保留文本兜底。
+  动作映射：加入/移除自选 → `add_to_watchlist`/`remove_from_watchlist`；
   创建/取消定时任务 → `schedule_create`/`schedule_cancel`；保存报告 → `save_report`；
   生成报告 → `write_report`/`save_report`；设置/更新画像 → `setup_profile`。
   **update 类**：更新自选 → add/remove；修改定时任务需 `schedule_cancel` + `schedule_create`

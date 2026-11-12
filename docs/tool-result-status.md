@@ -79,3 +79,21 @@
 - [ ] 空结果 / 幂等 → `OK` + detail，不要标失败；
 - [ ] 不返回 `NEEDS_APPROVAL/DENIED`（由循环设置）；
 - [ ] 文本保持人类可读，状态不替代文本。
+
+
+## 消费方（Phase 3）
+
+`AgentLoop` 产出 `Outcome.toolRuns`（每次调用一条 `ToolRun`），`TurnExecution` 把它交给
+`ActionGrounding`。判断规则：
+
+| status | 算动作成功 | 算失败声明证据 |
+|---|---|---|
+| `OK` | ✅ | — |
+| `PARTIAL` | —（有失败子操作） | ✅（支持"部分失败"） |
+| `FAILED` | — | ✅ |
+| `NEEDS_APPROVAL` / `DENIED` | — | — |
+
+`STRUCTURED_TOOLS`（Phase 2a/2b/2c 已迁的 18 个工具）只看 status，不再从文本猜
+"没有/未/失败"；未迁工具仍用工具结果文本兜底。旧入口
+`ActionGrounding.check(answer, transcript, int toolFailures)` 保留给历史调用，
+`toolFailures` 仍只作 UI/旧计数，不用于新判断。
