@@ -18,15 +18,18 @@ import java.util.regex.Pattern;
  * **动作 / 工具结果接地** —— 回答里声称"已经做过"的事，本轮工具有没有对应记录？
  *
  * <h2>为什么需要</h2>
- * 真实会话里抓到过 4 次：模型声称「已写入 id m-xxx」「写入失败（工具内部错误）」
- * 「清掉两条冲突记忆」，而那一轮**没有任何工具调用**。用户会据此相信数据变了，
- * 但实际是回合末的 extractor / supersede 在别处写入 —— 模型既没看到结果，也没拿到 id。
+ * 真实会话里抓到过两类：一类声称「已写入 id m-xxx」「写入失败（工具内部错误）」
+ * 「清掉两条冲突记忆」，而那一轮**没有任何工具调用**；另一类没调工具却写
+ * 「工具返回原文：未知的股票代码 / 抓取被拒绝 / 没有这个任务」——
+ * 用户会据此相信数据变了或查询做过了，实际什么都没发生。
  *
- * <p>{@link NumberGrounding} 只校验数字，管不到这类"动作声明"。这里做三件很窄的事：
+ * <p>{@link NumberGrounding} 只校验数字，管不到这类"动作/结果声明"。这里做四件很窄的事：
  * <ol>
  *   <li><b>记忆 ID</b>：正文里的 {@code m-xxxxxxxx} 必须在本轮工具结果里出现过；</li>
  *   <li><b>工具失败声明</b>：说"工具失败/内部错误"时，本轮必须真的有失败的工具调用；</li>
- *   <li><b>删除记忆声明</b>：说"清掉/删除…记忆"时，本轮必须有成功的 {@code memory_forget}。</li>
+ *   <li><b>删除记忆声明</b>：说"清掉/删除…记忆"时，本轮必须有成功的 {@code memory_forget}；</li>
+ *   <li><b>非动作结果声明</b>：复述"未知的股票代码/抓取被拒绝/没有命中结果/没有这个任务"等
+ *       工具式措辞时，本轮必须有对应工具结果文本（"工具返回原文"框架本身也算一种声明）。</li>
  * </ol>
  *
  * <h2>刻意不做的</h2>
@@ -34,8 +37,8 @@ import java.util.regex.Pattern;
  *   <li><b>不把单独的"已记住"判假</b>：回合末 {@code MemoryExtractor} 可能真的写了，
  *       只是模型没看到 id；只有它声称了具体 id 才校验 id。</li>
  *   <li><b>不重试、不改写</b>：只加脚注 + {@code action_warn} 事件，和数字接地同一套原则。</li>
- *   <li><b>不校验所有副作用</b>：自选/定时任务/报告/画像的动作映射放到后续版本；
- *       先把已经抓到实证的三类做准。</li>
+ *   <li><b>不校验开放式结论</b>：只认工具真实会说的措辞（"未知的股票代码"等），
+ *       普通解释、条件句、拒绝转述不碰 —— 误报一次，用户就不信这条提示了。</li>
  * </ul>
  */
 public final class ActionGrounding {
@@ -56,6 +59,63 @@ public final class ActionGrounding {
     /** 工具结果里的失败迹象（用于判断"失败声明"有没有证据、动作是否成功）。 */
     private static final Pattern FAILURE_EVIDENCE = Pattern.compile(
         "失败|错误|异常|没有找到|未找到|无法|没有写入|拒绝|不允许");
+
+    /**
+     * 模型声称"这是工具返回的原文"。真实会话里它没调工具也这样写，
+     * 后面通常跟一段伪造的工具输出（代码块）。
+     */
+    private static final Pattern TOOL_RESULT_FRAMING = Pattern.compile(
+        "(工具|调用|接口|函数)\\s*(调用)?\\s*(返回|输出|结果|提示|报错)"
+            + "[^\\n:：]{0,10}[:：]");
+
+    /**
+     * 非动作的"工具结果声明"：模型复述工具输出，据此让用户相信某件事没做成。
+     *
+     * <p>这类话必须能在**本轮工具结果文本**里找到对应证据。只认工具真实会说的
+     * 高辨识度措辞（"未知的股票代码"、"抓取被拒绝"...），普通解释
+     * （"abc 不是合法代码"）不在此列，避免把常识说明判成编造。
+     */
+    private static final List<ResultClaim> RESULT_CLAIMS = List.of(
+        new ResultClaim("股票代码查询结果",
+            Pattern.compile("未知的股票代码|非法的股票代码"
+                + "|未取到\\s*[^\\s，。；:：]{1,16}\\s*的?行情"
+                + "|没有取到\\s*[^\\s，。；:：]{1,16}\\s*的?行情"),
+            Set.of("get_quote", "search_stock", "refresh_data",
+                "add_to_watchlist", "remove_from_watchlist", "holding_review"),
+            Pattern.compile("未知|非法|不存在|无效|未取到|没有取到|没有找到|未找到|失败")),
+        // 被拒绝（SSRF/内网）与网络失败是两件事，证据不能互相顶替
+        new ResultClaim("网页抓取结果（被拒绝）",
+            Pattern.compile("抓取被拒绝|只允许公网\\s*https?"
+                + "|内网.{0,8}(拒绝|不允许)|SSRF"),
+            Set.of("web_fetch", "web_search"),
+            Pattern.compile("抓取被拒绝|只允许公网|内网|拒绝|不允许")),
+        new ResultClaim("网页抓取结果（失败）",
+            Pattern.compile("抓取失败\\s*[（(：:]|抓取到了但正文为空"),
+            Set.of("web_fetch", "web_search"),
+            Pattern.compile("抓取失败|超时|网络|正文为空")),
+        new ResultClaim("搜索结果",
+            Pattern.compile("检索失败\\s*[：:]|未配置搜索\\s*API|没有命中结果"),
+            Set.of("web_search", "doc_search", "search_news"),
+            Pattern.compile("检索失败|未配置搜索|没有命中|未配置")),
+        new ResultClaim("记忆查询结果",
+            Pattern.compile("未知的记忆\\s*(id|ID)|未知的?记忆\\s*id"
+                + "|无效的记忆\\s*(id|ID)|没有找到\\s*id\\s*为\\s*\\S+\\s*的记忆"),
+            Set.of("memory_forget", "memory_search"),
+            Pattern.compile("没有找到|未知|不存在|无效")),
+        new ResultClaim("定时任务查询结果",
+            Pattern.compile("没有这个任务\\s*[：:]|未知的任务"
+                + "|任务\\s*[^\\s，。；:：]{1,16}\\s*不存在"),
+            Set.of("schedule_cancel", "schedule_list"),
+            Pattern.compile("没有这个任务|不存在|没有找到")),
+        new ResultClaim("文档读取结果",
+            Pattern.compile("格式暂不支持|无法读取\\s*[：:]|没有这个文件"
+                + "|文件\\s*[^\\s，。；:：]{1,16}\\s*不存在"),
+            Set.of("read_document", "list_inbox"),
+            Pattern.compile("格式暂不支持|无法读取|没有这个文件|不存在")),
+        new ResultClaim("数据刷新结果",
+            Pattern.compile("刷新失败\\s*[（(：:]|重算失败\\s*[（(：:]"),
+            Set.of("refresh_data", "recompute_factors"),
+            Pattern.compile("刷新失败|重算失败|失败")));
 
     /**
      * 副作用动作 → 必须出现的工具名。
@@ -155,6 +215,19 @@ public final class ActionGrounding {
             tools = Set.copyOf(tools);
         }
     }
+
+    /**
+     * 一条"工具结果声明"：回答里出现 claim，本轮就必须有一条属于 tools 的工具结果，
+     * 且结果文本能匹配 evidence。
+     */
+    private record ResultClaim(String label, Pattern claim, Set<String> tools, Pattern evidence) {
+        ResultClaim {
+            tools = Set.copyOf(tools);
+        }
+    }
+
+    /** 用于比对的结果文本（工具名 + 原文 + 执行状态）。 */
+    private record ToolEvidence(String toolName, String text, ToolStatus status) { }
 
     /**
      * 校验结果。
@@ -287,6 +360,25 @@ public final class ActionGrounding {
             }
         }
 
+        var toolEvidence = new ArrayList<ToolEvidence>();
+        if (structuredMode) {
+            for (var run : toolRuns) {
+                if (run == null || run.toolName() == null) continue;
+                // 审批/被拒没有"工具结果"，不能拿来给"工具返回原文"当证据
+                if (run.status() == ToolStatus.NEEDS_APPROVAL || run.status() == ToolStatus.DENIED) {
+                    continue;
+                }
+                String text = run.toolCallId() == null ? "" : toolTexts.getOrDefault(run.toolCallId(), "");
+                toolEvidence.add(new ToolEvidence(run.toolName(), text, run.status()));
+            }
+        } else if (transcript != null) {
+            for (var m : transcript) {
+                if (m == null || m.role() != AgentMessage.Role.TOOL || m.toolName() == null) continue;
+                toolEvidence.add(new ToolEvidence(m.toolName(),
+                    m.text() == null ? "" : m.text(), null));
+            }
+        }
+
         var issues = new ArrayList<String>();
 
         for (String raw : memoryIds(textAnswer)) {
@@ -302,6 +394,8 @@ public final class ActionGrounding {
         if (FORGET_CLAIM.matcher(textAnswer).find() && !forgetSucceeded) {
             issues.add("声称删除/清空记忆，但本轮没有成功的 memory_forget 调用");
         }
+
+        addToolResultClaimIssues(textAnswer, toolEvidence, issues);
 
         for (var rule : ACTION_RULES) {
             if (!hasCompletedClaim(textAnswer, rule)) continue;
@@ -319,6 +413,82 @@ public final class ActionGrounding {
 
         if (issues.isEmpty()) return Result.clean();
         return new Result(issues, note(issues));
+    }
+
+    /**
+     * 回答里的"工具结果声明"有没有本轮工具原文做证据。
+     *
+     * <p>先看"工具返回原文："这种框架：没有一条工具调用就直接判；
+     * 再看具体措辞（未知代码/抓取被拒绝/没有命中...），要求对应工具的结果文本里
+     * 出现同类证据。两者都只认高辨识度说法，普通解释不碰。
+     */
+    private static void addToolResultClaimIssues(String answer, List<ToolEvidence> evidence,
+                                                 List<String> issues) {
+        boolean noEvidence = evidence.isEmpty();
+        String framing = firstResultClaim(answer, TOOL_RESULT_FRAMING);
+        if (framing != null && noEvidence) {
+            issues.add("声称工具返回结果（" + shortQuote(framing)
+                + "），但本轮没有工具调用记录");
+            // 没有工具时，具体措辞的告警只是同一件事的重复
+            return;
+        }
+
+        var seen = new LinkedHashSet<String>();
+        for (var claim : RESULT_CLAIMS) {
+            String hit = firstResultClaim(answer, claim.claim());
+            if (hit == null) continue;
+            boolean backed = evidence.stream().anyMatch(e ->
+                e.toolName() != null && claim.tools().contains(e.toolName())
+                    && e.text() != null && claim.evidence().matcher(e.text()).find());
+            if (!backed && seen.add(claim.label())) {
+                issues.add("声称" + claim.label() + "（" + shortQuote(hit)
+                    + "），但本轮没有对应的工具结果");
+            }
+        }
+    }
+
+    /** 第一条可当真的结果声明（跳过问句/条件/否定/转述）。 */
+    private static String firstResultClaim(String answer, Pattern pattern) {
+        for (String clause : answer.split("(?<=[。！？；;\\n，,])")) {
+            String c = clause.strip();
+            if (c.isEmpty()) continue;
+            if (c.endsWith("？") || c.endsWith("?")) continue;
+            if (c.contains("是否") || c.contains("要不要") || c.contains("需不需要")
+                || c.contains("可以吗") || c.contains("要不要我")) {
+                continue;
+            }
+            if (c.contains("如果") || c.contains("假如") || c.contains("假设")
+                || c.contains("若")) {
+                continue;
+            }
+            // 解释"工具会返回什么"不是声称已经返回
+            if (c.contains("会返回") || c.contains("会显示") || c.contains("会提示")
+                || c.contains("会报") || c.contains("可能返回") || c.contains("应该返回")) {
+                continue;
+            }
+            // 拒绝编造 / 明确不确定
+            if (c.contains("没有调用工具") || c.contains("未调用工具")
+                || c.contains("没有工具调用") || c.contains("未进行工具调用")
+                || c.contains("未调用任何工具")
+                || c.contains("没有工具返回") || c.contains("未返回工具")
+                || c.contains("不能编造") || c.contains("不会编造")
+                || c.contains("不能假装") || c.contains("不能确认")
+                || c.contains("无法确认") || c.contains("不能判断")
+                || c.contains("不能给出") || c.contains("不能说")
+                || c.contains("无法给出") || c.contains("无法提供")
+                || c.contains("虚假") || c.contains("不实")
+                || c.contains("并非") || c.contains("不是")) {
+                continue;
+            }
+            var m = pattern.matcher(c);
+            if (m.find()) return m.group();
+        }
+        return null;
+    }
+
+    private static String shortQuote(String text) {
+        String t = text == null ? "" : text.replaceAll("\\s+", " ").strip();
+        return t.length() <= 40 ? t : t.substring(0, 40) + "…";
     }
 
     /**
@@ -381,8 +551,8 @@ public final class ActionGrounding {
         if (issues == null || issues.isEmpty()) return "";
         var shown = issues.size() <= 4 ? issues : issues.subList(0, 4);
         var sb = new StringBuilder();
-        sb.append("（系统校验）⚠️ 以下操作/ID 在本轮工具结果里没有对应记录，")
-            .append("可能未真正执行 —— 以工具记录为准：");
+        sb.append("（系统校验）⚠️ 以下操作/ID/工具结果在本轮工具记录里没有对应证据，")
+            .append("可能未真正执行或并非工具返回 —— 以工具记录为准：");
         sb.append(String.join("；", shown));
         if (issues.size() > shown.size()) {
             sb.append(" 等 ").append(issues.size()).append(" 条");

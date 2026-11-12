@@ -276,6 +276,9 @@ class ActionGroundingTest {
 
         var success = ActionGrounding.check("已加入自选。", transcript, runs);
         assertTrue(success.worthTelling(), "审批未执行不能算成功");
+
+        var framed = ActionGrounding.check("工具返回原文：等待用户确认。", transcript, runs);
+        assertTrue(framed.worthTelling(), "审批没有工具结果，不能给\"工具返回原文\"当证据");
     }
 
     /** PARTIAL 有失败子操作：可以支持"部分失败"，但不能算整体成功。 */
@@ -287,5 +290,86 @@ class ActionGroundingTest {
 
         assertFalse(ActionGrounding.check("有 1 只加入失败。", transcript, runs).worthTelling());
         assertTrue(ActionGrounding.check("已加入自选。", transcript, runs).worthTelling());
+    }
+
+    /** 真机抓到：没调工具，却写出"工具返回原文：..."和一段伪造结果。 */
+    @Test
+    void fabricatedToolResultFramingIsCaught() {
+        var cases = List.of(
+            "工具返回原文：\n```\n未知的股票代码：abc\n```",
+            "工具返回原文：\n```\n只允许公网 http/https，拒绝内网地址\n```",
+            "工具返回原文：\n```\n未知的记忆 id：m-nope\n```",
+            "工具返回原文：\n```\n没有这个任务：sch-nope\n```",
+            "工具返回原文：\n```\n非法的股票代码：abc\n```"
+        );
+
+        for (String answer : cases) {
+            var r = ActionGrounding.check(answer, NO_TOOLS, 0);
+            assertTrue(r.worthTelling(), "没抓到：" + answer);
+            assertTrue(r.note().contains("工具结果"), r.note());
+        }
+    }
+
+    /** 即使不写"工具返回原文"，复述工具式错误也必须有所属工具的结果。 */
+    @Test
+    void bareToolResultClaimNeedsMatchingEvidence() {
+        assertTrue(ActionGrounding.check("未知的股票代码：abc。", NO_TOOLS, 0).worthTelling());
+        assertTrue(ActionGrounding.check("抓取被拒绝：只允许公网 http/https，拒绝内网地址。",
+            NO_TOOLS, 0).worthTelling());
+
+        var transcript = List.of(
+            tool("get_quote", "未取到 abc 的行情（代码可能不存在或行情源暂不可用）"),
+            tool("web_fetch", "抓取被拒绝：只允许公网 http/https；内网、本机地址一律拒绝"));
+        var runs = List.of(
+            new ToolRun("t-get_quote", "get_quote", ToolStatus.FAILED, 0, 1, "未取到 abc"),
+            new ToolRun("t-web_fetch", "web_fetch", ToolStatus.FAILED, 0, 1, "抓取被拒绝"));
+
+        assertFalse(ActionGrounding.check("未知的股票代码：abc。", transcript, runs).worthTelling());
+        assertFalse(ActionGrounding.check("抓取被拒绝：只允许公网 http/https。", transcript, runs)
+            .worthTelling());
+    }
+
+    /** 被拒绝和超时是两种结果，证据不能互相顶替。 */
+    @Test
+    void rejectionAndTimeoutAreDifferentResults() {
+        var timeout = List.of(tool("web_fetch", "抓取失败（网络/超时）：connect timed out"));
+        var timeoutRun = List.of(new ToolRun("t-web_fetch", "web_fetch",
+            ToolStatus.FAILED, 0, 1, "超时"));
+        assertTrue(ActionGrounding.check("抓取被拒绝：只允许公网 http/https。",
+            timeout, timeoutRun).worthTelling(), "超时不能给\"被拒绝\"当证据");
+
+        var blocked = List.of(tool("web_fetch", "抓取被拒绝：只允许公网 http/https；内网地址一律拒绝"));
+        var blockedRun = List.of(new ToolRun("t-web_fetch", "web_fetch",
+            ToolStatus.FAILED, 0, 1, "被拒绝"));
+        assertTrue(ActionGrounding.check("抓取失败（网络/超时）。", blocked, blockedRun)
+            .worthTelling(), "被拒绝不能给\"超时\"当证据");
+    }
+
+    /** 记忆/定时任务/刷新的工具式错误，同样要能匹配到对应工具结果。 */
+    @Test
+    void otherToolResultClaimsAreBackedByTheirTools() {
+        var transcript = List.of(
+            tool("memory_forget", "没有找到 id 为 m-nope 的记忆。先用 memory_search 确认 id。"),
+            tool("schedule_cancel", "没有这个任务：sch-nope"),
+            tool("refresh_data", "abc: 失败 — 非法的股票代码\n合计 0 成功 / 1 失败"));
+        var runs = List.of(
+            new ToolRun("t-memory_forget", "memory_forget", ToolStatus.FAILED, 0, 1, "没有找到"),
+            new ToolRun("t-schedule_cancel", "schedule_cancel", ToolStatus.FAILED, 0, 1, "没有这个任务"),
+            new ToolRun("t-refresh_data", "refresh_data", ToolStatus.PARTIAL, 0, 1, "abc 失败"));
+
+        assertFalse(ActionGrounding.check("未知的记忆 id：m-nope。", transcript, runs).worthTelling());
+        assertFalse(ActionGrounding.check("没有这个任务：sch-nope。", transcript, runs).worthTelling());
+        assertFalse(ActionGrounding.check("非法的股票代码：abc。", transcript, runs).worthTelling());
+    }
+
+    /** 普通解释、条件句、拒绝编造，不能判成"声称工具结果"。 */
+    @Test
+    void explanatoryResultPhrasesAreNotFlagged() {
+        assertFalse(ActionGrounding.check("abc 不是合法股票代码，需要 6 位数字。", NO_TOOLS, 0)
+            .worthTelling());
+        assertFalse(ActionGrounding.check("如果代码不存在，工具会返回未知的股票代码。", NO_TOOLS, 0)
+            .worthTelling());
+        assertFalse(ActionGrounding.check("我没有调用工具，不能编造工具返回原文：未知的股票代码。",
+            NO_TOOLS, 0).worthTelling());
     }
 }

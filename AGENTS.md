@@ -129,6 +129,9 @@ Phase 2b 已迁批量：`refresh_data`、`holding_review`、`recompute_factors`�
   `memory_forget`。**Phase 3 起按 `Outcome.toolRuns` 的 status 判断**：已迁工具
   （2a/2b/2c 共 18 个，`STRUCTURED_TOOLS`）只看 `OK`/`PARTIAL`/`FAILED`，
   `NEEDS_APPROVAL`/`DENIED` 既不算成功也不算失败；未迁工具保留文本兜底。
+  **非动作结果声明**也校验：复述“未知的股票代码 / 抓取被拒绝 / 没有命中结果 /
+  没有这个任务”等工具式措辞，或写“工具返回原文：”，本轮必须有对应工具结果文本；
+  条件句、否定、拒绝转述跳过。抓取“被拒绝”与“超时”证据分开，不能互相顶替。
   动作映射：加入/移除自选 → `add_to_watchlist`/`remove_from_watchlist`；
   创建/取消定时任务 → `schedule_create`/`schedule_cancel`；保存报告 → `save_report`；
   生成报告 → `write_report`/`save_report`；设置/更新画像 → `setup_profile`。

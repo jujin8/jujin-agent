@@ -97,3 +97,23 @@
 "没有/未/失败"；未迁工具仍用工具结果文本兜底。旧入口
 `ActionGrounding.check(answer, transcript, int toolFailures)` 保留给历史调用，
 `toolFailures` 仍只作 UI/旧计数，不用于新判断。
+
+
+## 回答侧：非动作的工具结果声明
+
+`ActionGrounding` 不只校验“已加入自选”这类动作，也校验模型复述的工具输出：
+
+| 声明 | 需要的工具证据 |
+|---|---|
+| `未知/非法的股票代码`、`未取到 … 行情` | `get_quote` / `search_stock` / `refresh_data` 结果里有未知/非法/未取到/失败 |
+| `抓取被拒绝`、`只允许公网`、`内网拒绝` | `web_fetch` / `web_search` 结果里有拒绝/只允许公网/内网 |
+| `抓取失败（网络/超时）`、`正文为空` | 结果里有抓取失败/超时/网络/正文为空（不能拿拒绝顶替） |
+| `检索失败`、`未配置搜索 API`、`没有命中结果` | `web_search` / `doc_search` / `search_news` 对应结果 |
+| `未知的记忆 id`、`没有找到 id 为 …` | `memory_forget` / `memory_search` 对应结果 |
+| `没有这个任务`、`任务不存在` | `schedule_cancel` / `schedule_list` 对应结果 |
+| `格式暂不支持`、`无法读取`、`没有这个文件` | `read_document` / `list_inbox` 对应结果 |
+| `刷新失败`、`重算失败` | `refresh_data` / `recompute_factors` 对应结果 |
+| `工具返回原文：` / `调用结果：` | 本轮至少有一次工具调用；否则直接告警 |
+
+普通解释、条件句（“如果…会返回…”）、否定/拒绝转述不算声明；证据只取本轮
+`ToolRun` 对应的工具消息，旧入口走 transcript 文本兜底。

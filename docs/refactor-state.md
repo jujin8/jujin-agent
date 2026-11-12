@@ -4069,3 +4069,11 @@ schedule_cancel（缺 id/不存在 FAILED）、save_report（IOException FAILED�
 PARTIAL 可支持“部分失败”但不算整体成功，FAILED 是失败，NEEDS_APPROVAL/DENIED 两者都不算。
 `memory_write` 幂等、`add_to_watchlist` 重复添加的文本不再误判。未迁工具保留文本兜底；
 旧 `check(..., int toolFailures)` 入口保留。测试 1625 → 1629。
+
+
+### ActionGrounding：非动作工具结果声明（2026-11-12）
+
+真机 5 次无工具调用却复述伪结果（未知股票代码/抓取被拒绝/未知记忆 id/没有这个任务/非法股票代码）。
+新增“工具返回原文”框架识别 + 股票/抓取/搜索/记忆/定时任务/文档/刷新七类措辞；要求本轮
+`ToolRun` 对应工具结果文本有同类证据，拒绝与超时分开。普通解释、条件句、拒绝转述跳过。
+测试 1629 → 1634。
