@@ -465,7 +465,7 @@ public final class AgentMemoryStore {
             String now = LocalDateTime.now().format(TS);
             // 数字修正：同一句式、不同数值（"上限 20%" → "上限 10%"）是**改主意**，不是两条约束。
             // 不覆盖的话，注入会同时带上 20% 和 10%，模型可能引用旧值。
-            var corrected = supersedeNumeric(list, norm, clean, k, src, now);
+            var corrected = supersedeNumeric(list, clean, k, src, now);
             if (corrected != null) {
                 save(accountId, list);
                 return corrected;
@@ -527,15 +527,15 @@ public final class AgentMemoryStore {
             for (int i = 0; i < kept.size(); i++) {
                 var e = kept.get(i);
                 if (!isConstraintKind(e.kind())) continue;
-                String norm = normalizeForCompare(e.text());
-                if (numbers(norm).isEmpty()) continue;
-                byMask.computeIfAbsent(maskNumbers(norm), k -> new ArrayList<>()).add(i);
+                String canon = canonicalForSupersede(e.text());
+                if (numbers(canon).isEmpty()) continue;
+                byMask.computeIfAbsent(maskNumbers(canon), k -> new ArrayList<>()).add(i);
             }
             var superseded = new HashSet<Integer>();
             for (var group : byMask.values()) {
                 if (group.size() < 2) continue;
                 var distinct = new HashSet<java.util.Set<String>>();
-                for (int i : group) distinct.add(numbers(normalizeForCompare(kept.get(i).text())));
+                for (int i : group) distinct.add(numbers(canonicalForSupersede(kept.get(i).text())));
                 if (distinct.size() < 2) continue;   // 同一数值的不同说法，交给上面的近义合并
                 int keep = group.get(group.size() - 1);   // 文件顺序 = 写入顺序，最后一条最新
                 for (int i : group) {
@@ -722,6 +722,33 @@ public final class AgentMemoryStore {
         return text == null ? "" : NUMBER.matcher(text).replaceAll("#");
     }
 
+    /**
+     * 去掉括号/句末的**变更说明**（"（原 20% 已下调）"、"…，之前是 20%"）。
+     *
+     * <p>模型写修正时经常把旧值一起写进来："上限为 10%（原 20%）"。不剥掉的话，
+     * 新句子里同时有 10 和 20，任何模板/数值比较都会失败，旧约束反而留下来。
+     */
+    static String stripAnnotations(String text) {
+        if (text == null) return "";
+        String t = text.replaceAll("[（(][^）)]*[）)]", "");
+        t = t.replaceAll("[，,；;]\\s*(原|之前|此前|原本|过去)[^，,；;。]*$", "");
+        return t.strip();
+    }
+
+    /**
+     * 数字修正用的规范化视图：去变更说明 → 去标点空白 → 约束措辞归一。
+     *
+     * <p>"不超过 20%"、"上限为 20%"、"不高于 20%" 是同一件事的三种写法；
+     * 不归一就永远判不出"这是同一句约束"。
+     */
+    static String canonicalForSupersede(String text) {
+        String t = normalizeForCompare(stripAnnotations(text));
+        return t.replace("不超过", "上限")
+            .replace("不高于", "上限")
+            .replace("上限为", "上限")
+            .replace("上限是", "上限");
+    }
+
     /** 只有约束类（偏好/决策）才允许"新值覆盖旧值"；事实里的数字可能是并列的标的。 */
     private static boolean isConstraintKind(String kind) {
         return KIND_PREFERENCE.equals(kind) || KIND_DECISION.equals(kind);
@@ -739,19 +766,20 @@ public final class AgentMemoryStore {
      *
      * @return 覆盖后的条目；不是数字修正时返回 null（继续走近义合并/新增）
      */
-    private static Entry supersedeNumeric(List<Entry> list, String norm, String clean,
+    private static Entry supersedeNumeric(List<Entry> list, String clean,
                                           String kind, String source, String now) {
         if (!isConstraintKind(kind)) return null;
-        var newNumbers = numbers(norm);
+        String canonical = canonicalForSupersede(clean);
+        var newNumbers = numbers(canonical);
         if (newNumbers.isEmpty()) return null;
-        String mask = maskNumbers(norm);
+        String mask = maskNumbers(canonical);
 
         var matches = new ArrayList<Integer>();
         boolean anyDifferent = false;
         for (int i = 0; i < list.size(); i++) {
             var e = list.get(i);
             if (!isConstraintKind(e.kind())) continue;
-            String existing = normalizeForCompare(e.text());
+            String existing = canonicalForSupersede(e.text());
             if (!maskNumbers(existing).equals(mask)) continue;
             matches.add(i);
             if (!numbers(existing).equals(newNumbers)) anyDifferent = true;
@@ -765,7 +793,9 @@ public final class AgentMemoryStore {
         for (int i = 0; i < list.size(); i++) {
             if (!drop.contains(i)) remaining.add(list.get(i));
         }
-        var updated = new Entry(base.id(), kind, clean, base.createdAt(), now, source);
+        String stored = stripAnnotations(clean);
+        if (stored.isEmpty()) stored = clean;
+        var updated = new Entry(base.id(), kind, stored, base.createdAt(), now, source);
         remaining.add(updated);
         list.clear();
         list.addAll(remaining);

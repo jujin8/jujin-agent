@@ -65,6 +65,29 @@ class AgentMemoryStoreTest {
         assertTrue(store.all(ACC).get(0).text().contains("10%"));
     }
 
+    /** 模型常见的修正写法：把旧值写在括号里。旧值不能被当成新约束的一部分。 */
+    @Test
+    void annotatedCorrectionSupersedes(@TempDir Path home) {
+        var store = new AgentMemoryStore(home);
+        store.remember(ACC, "preference", "用户单票仓位不超过 20%", "tool");
+        store.remember(ACC, "preference", "用户单票仓位上限为 10%（原 20% 已下调）", "tool");
+
+        assertEquals(1, store.count(ACC));
+        var text = store.all(ACC).get(0).text();
+        assertTrue(text.contains("10%"), text);
+        assertFalse(text.contains("原 20%"), "变更说明不该进存储：" + text);
+    }
+
+    /** 措辞不同（不超过 / 上限为）但指向同一件事，也要能覆盖。 */
+    @Test
+    void wordingCorrectionSupersedes(@TempDir Path home) {
+        var store = new AgentMemoryStore(home);
+        store.remember(ACC, "preference", "用户单票仓位不超过 20%", "tool");
+        store.remember(ACC, "preference", "用户单票仓位上限为 10%", "tool");
+        assertEquals(1, store.count(ACC));
+        assertTrue(store.all(ACC).get(0).text().contains("10%"));
+    }
+
     @Test
     void periodCorrectionSupersedes(@TempDir Path home) {
         var store = new AgentMemoryStore(home);
