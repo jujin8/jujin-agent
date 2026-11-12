@@ -149,6 +149,19 @@ Vue 3 + TS + Vite 8 + naive-ui + pinia。6 视图（Home/Chat/Backtest/Batch/Sec
 
 全部路由注册于 `web/HttpModule.java`（~95 条），grep `Route.get/post/delete` 获取精确签名——**勿在本文件维护端点清单**。域分组：行情（`MarketHandlers`）、诊断/量化（`Analysis*Handlers`，CN/US/HK 均带 `/stream`）、画像/聊天/系统。基础设施 `GET /healthz`。
 
+## 待办：真实语料复测（有触发条件）
+
+- **触发**：真实长会话（每条 ≥8 条消息、≥5000 字符）达到 **12 条**；现在不够，**不要伪造语料**。
+- **先跑检查**：`scripts/check-real-corpus.sh` —— 打印当前合格会话数与下一步命令，只看不改数据。
+- **够格后按顺序**：
+  1. `python3 scripts/export-session-fixture.py --out jujin-agent-harness/src/test/resources/eval/context-recall/real`
+  2. 逐条人工确认 `facts`（自动挑的只是候选；结论依赖的数字才算）
+  3. `mvn -o -pl jujin-agent-harness -am test -Dtest=ContextRecallEvalTest`
+     （P1 跨轮摘要需真模型：`-Djj.eval.digest=true` + 导出 `LLM_API_KEY` / `LLM_BASE_URL` / `LLM_FAST_MODEL`）
+  4. 记忆真实语料：≥20 条有机记忆 + ≥10 个真实提问后，再做记忆检索/rerank 复测
+- 背景与已跑结果：`docs/refactor-state.md`「上下文压缩评测：接上真实语料」；
+  当前真实会话 84 条 / 3932 字符，够导出但不够"长会话"触发线。
+
 ## 补充文档
 
 - `STORAGE.md` — 数据模型全貌、目录布局、二进制/JSONL 格式

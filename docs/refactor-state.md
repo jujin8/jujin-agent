@@ -567,7 +567,8 @@ S1b 当时刻意只做了"取消 = 结果作废"：状态改成 CANCELLED，DAG 
    `606519` 与 `1444.99` 都还在。它的价值不是"投研内容"（那是冒烟对话），
    而是**真实形状**：短轮次密集中文、事实夹在闲聊里 —— 合成语料不会这么长。
 
-**仍然待办的部分（有触发条件）**：真实会话攒到十几条长会话后，跑一次
+**仍然待办的部分（有触发条件）**：真实会话攒到十几条长会话后，先跑 `scripts/check-real-corpus.sh`
+（只检查、不导出；到触发线会打印完整命令），再跑一次
 `python3 scripts/export-session-fixture.py --out jujin-agent-harness/src/test/resources/eval/context-recall/real`
 把结果入库，再逐条人工确认 facts。届时可以考虑把合成语料降为"确定性底座"、真实语料做主力。
 
