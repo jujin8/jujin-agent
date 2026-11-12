@@ -49,9 +49,25 @@ public final class PostgresAccountDirectory implements AccountDirectoryPort {
 
     @Override
     public List<AccountContext> list() {
-        return RequestContext.current()
-            .flatMap(r -> find(r.accountId()))
-            .map(List::of)
-            .orElseGet(List::of);
+        // 请求内只返回当前租户；后台调度（无 RequestContext）才枚举共享账户目录。
+        var request = RequestContext.current().orElse(null);
+        if (request != null) {
+            return find(request.accountId()).map(List::of).orElseGet(List::of);
+        }
+        var out = new java.util.ArrayList<AccountContext>();
+        for (Row r : db.query("SELECT account_id, user_id, account_name, default_market "
+                + "FROM cloud_account ORDER BY updated_at DESC").list(Row.class)) {
+            out.add(new AccountContext(r.string("account_id"), r.string("account_name"),
+                r.string("user_id"), marketOf(r.string("default_market"))));
+        }
+        return List.copyOf(out);
+    }
+
+    private static Market marketOf(String raw) {
+        try {
+            return raw == null ? Market.CN : Market.valueOf(raw);
+        } catch (RuntimeException e) {
+            return Market.CN;
+        }
     }
 }

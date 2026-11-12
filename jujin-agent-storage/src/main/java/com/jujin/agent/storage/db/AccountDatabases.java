@@ -32,7 +32,7 @@ import java.util.concurrent.ConcurrentHashMap;
  * <p>参考 cindy 的做法：accountId 贯穿每一层（`selectAccount(loginTicket, accountId)`），
  * 而不是靠"文件恰好放在哪个目录"来隐式表达归属。
  */
-public final class AccountDatabases {
+public final class AccountDatabases implements AccountDatabasePort {
 
     private static final Logger LOG = LoggerFactory.getLogger(AccountDatabases.class);
 
@@ -60,6 +60,7 @@ public final class AccountDatabases {
      * 2026-11-09 之前这块是反的：三个 Store 各自 {@code CREATE TABLE IF NOT EXISTS}
      * 加启动期 {@code ALTER} 补列，账户库没有任何账本能回答"这是哪一版 schema"。
      */
+    @Override
     public Database forAccount(String accountId) {
         if (!StoragePaths.isValidAccountId(accountId)) {
             throw new IllegalArgumentException("accountId 非法: " + accountId);
@@ -89,10 +90,12 @@ public final class AccountDatabases {
     }
 
     /** 已打开的账户（观测用）。 */
+    @Override
     public java.util.Set<String> openedAccounts() {
         return java.util.Set.copyOf(open.keySet());
     }
 
+    @Override
     public void close() {
         open.values().forEach(db -> {
             try {

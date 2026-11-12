@@ -1,4 +1,5 @@
 package com.jujin.agent.web.handler;
+import com.jujin.agent.ledger.AttributionStorePort;
 
 import com.jujin.agent.judgment.LedgerStats;
 import com.jujin.freeway.http.HttpContext;
@@ -47,11 +48,11 @@ public final class LedgerHandlers {
      * 所以把标记一起返回 —— 3 个样本的 100% 会被当真，是最容易骗人的数字。
      */
     public static final class RoleVerdicts implements RouteHandler {
-        private final com.jujin.agent.ledger.AttributionStore ledger;
+        private final com.jujin.agent.ledger.AttributionStorePort ledger;
         private final com.jujin.agent.web.support.RequestAccounts requestAccounts;
 
         @Inject
-        public RoleVerdicts(com.jujin.agent.ledger.AttributionStore ledger,
+        public RoleVerdicts(com.jujin.agent.ledger.AttributionStorePort ledger,
                             com.jujin.agent.web.support.RequestAccounts requestAccounts) {
             this.ledger = ledger;
             this.requestAccounts = requestAccounts;

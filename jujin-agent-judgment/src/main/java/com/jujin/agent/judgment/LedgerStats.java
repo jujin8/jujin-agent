@@ -1,6 +1,7 @@
 package com.jujin.agent.judgment;
 
 import com.jujin.agent.ledger.AttributionStore;
+import com.jujin.agent.ledger.AttributionStorePort;
 import com.jujin.freeway.ioc.annotation.Inject;
 
 import java.util.ArrayList;
@@ -61,10 +62,10 @@ public final class LedgerStats {
                           List<Bucket> byHorizon, List<Calibration> calibration,
                           List<String> notes) {}
 
-    private final AttributionStore ledger;
+    private final AttributionStorePort ledger;
 
     @Inject
-    public LedgerStats(AttributionStore ledger) {
+    public LedgerStats(AttributionStorePort ledger) {
         this.ledger = ledger;
     }
 

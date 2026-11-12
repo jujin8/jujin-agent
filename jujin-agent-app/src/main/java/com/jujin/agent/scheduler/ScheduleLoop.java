@@ -1,6 +1,6 @@
 package com.jujin.agent.scheduler;
 
-import com.jujin.agent.account.AccountStore;
+import com.jujin.agent.account.AccountDirectoryPort;
 import com.jujin.agent.scheduler.ScheduleStore;
 import com.jujin.freeway.ioc.annotation.Inject;
 import org.slf4j.Logger;
@@ -33,12 +33,12 @@ public final class ScheduleLoop {
 
     private final ScheduleStorePort store;
     private final ScheduleRunner runner;
-    private final AccountStore accounts;
+    private final AccountDirectoryPort accounts;
     private final ScheduledExecutorService executor = Executors.newSingleThreadScheduledExecutor(
         Thread.ofPlatform().daemon(true).name("user-schedule").factory());
 
     @Inject
-    public ScheduleLoop(ScheduleStorePort store, ScheduleRunner runner, AccountStore accounts) {
+    public ScheduleLoop(ScheduleStorePort store, ScheduleRunner runner, AccountDirectoryPort accounts) {
         this.store = store;
         this.runner = runner;
         this.accounts = accounts;

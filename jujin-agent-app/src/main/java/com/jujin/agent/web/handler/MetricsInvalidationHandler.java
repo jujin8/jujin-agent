@@ -2,6 +2,7 @@ package com.jujin.agent.web.handler;
 
 import com.jujin.agent.account.AccountStore;
 import com.jujin.agent.ledger.AttributionStore;
+import com.jujin.agent.ledger.AttributionStorePort;
 import com.jujin.freeway.http.HttpContext;
 import com.jujin.freeway.http.route.RouteHandler;
 import com.jujin.freeway.ioc.annotation.Inject;
@@ -29,11 +30,11 @@ public final class MetricsInvalidationHandler implements RouteHandler {
     /** 可自动判定的种类（带数值阈值）。`event` 不在其中。 */
     private static final Set<String> AUTOMATABLE = Set.of("price_below", "price_above", "metric");
 
-    private final AttributionStore ledger;
+    private final AttributionStorePort ledger;
     private final AccountStore accounts;
 
     @Inject
-    public MetricsInvalidationHandler(AttributionStore ledger, AccountStore accounts) {
+    public MetricsInvalidationHandler(AttributionStorePort ledger, AccountStore accounts) {
         this.ledger = ledger;
         this.accounts = accounts;
     }

@@ -3,6 +3,7 @@ package com.jujin.agent.judgment;
 import com.jujin.agent.storage.KLineBar;
 import com.jujin.agent.storage.Market;
 import com.jujin.agent.ledger.AttributionStore;
+import com.jujin.agent.ledger.AttributionStorePort;
 import com.jujin.agent.storage.port.KlineReadPort;
 import com.jujin.agent.quant.contract.StrategyPlugin;
 import com.jujin.freeway.ioc.annotation.Inject;
@@ -51,12 +52,12 @@ public final class LedgerBackfill {
     /** 单次回填上限（避免一次扫太多把启动拖慢）。 */
     public static final int BATCH = 200;
 
-    private final AttributionStore ledger;
+    private final AttributionStorePort ledger;
     private final KlineReadPort klines;
     private final Map<String, StrategyPlugin> byId;
 
     @Inject
-    public LedgerBackfill(AttributionStore ledger, KlineReadPort klines,
+    public LedgerBackfill(AttributionStorePort ledger, KlineReadPort klines,
                           List<StrategyPlugin> strategies) {
         this.ledger = ledger;
         this.klines = klines;

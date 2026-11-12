@@ -3,7 +3,7 @@ package com.jujin.agent.cloud.store;
 import com.jujin.agent.assess.core.DiagnosisResult;
 import com.jujin.agent.assess.store.DiagnosisStore;
 import com.jujin.agent.assess.store.DiagnosisStorePort;
-import com.jujin.agent.ledger.AttributionStore;
+import com.jujin.agent.ledger.AttributionStorePort;
 import com.jujin.agent.storage.Market;
 import com.jujin.agent.storage.StockIdentity;
 import com.jujin.freeway.commons.json.JsonUtils;
@@ -27,10 +27,10 @@ public final class PostgresDiagnosisStore implements DiagnosisStorePort {
     private static final DateTimeFormatter ISO = DateTimeFormatter.ISO_DATE;
 
     private final Database db;
-    private final AttributionStore attribution;
+    private final AttributionStorePort attribution;
     private final Clock clock;
 
-    public PostgresDiagnosisStore(CloudDatabase database, AttributionStore attribution, Clock clock) {
+    public PostgresDiagnosisStore(CloudDatabase database, AttributionStorePort attribution, Clock clock) {
         this.db = database.db();
         this.attribution = attribution;
         this.clock = clock == null ? Clock.systemDefaultZone() : clock;

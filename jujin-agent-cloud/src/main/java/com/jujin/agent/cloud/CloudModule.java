@@ -11,9 +11,12 @@ import com.jujin.agent.session.SessionStorePort;
 import com.jujin.agent.scheduler.ScheduleStorePort;
 import com.jujin.agent.assess.store.DiagnosisStorePort;
 import com.jujin.agent.ledger.AttributionStore;
+import com.jujin.agent.ledger.AttributionStorePort;
+import com.jujin.agent.storage.db.AccountDatabasePort;
 import com.jujin.agent.cloud.store.CloudDatabase;
 import com.jujin.agent.cloud.store.PostgresMemoryRepository;
 import com.jujin.agent.cloud.store.PostgresPortfolioRepository;
+import com.jujin.agent.cloud.store.PostgresAccountDatabases;
 import com.jujin.agent.cloud.store.PostgresAccountDirectory;
 import com.jujin.agent.cloud.store.PostgresSessionStore;
 import com.jujin.agent.cloud.store.PostgresDiagnosisStore;
@@ -52,6 +55,13 @@ public final class CloudModule implements ModuleEx {
     public void bind(Binder binder) {
         binder.bind(AccountDirectoryPort.class).id("postgres")
             .to(PostgresAccountDirectory.class).primary();
+        binder.bind(AccountDatabasePort.class).id("postgres")
+            .to(PostgresAccountDatabases.class).primary();
+        binder.bind(AttributionStore.class).id("postgres")
+            .to(c -> new AttributionStore(c.get(AccountDatabasePort.class)))
+            .primary();
+        binder.bind(AttributionStorePort.class).id("postgres")
+            .to(c -> c.get(AttributionStore.class)).primary();
         binder.bind(CloudDatabase.class).to(CloudDatabase.class);
         binder.bind(WatchlistPort.class).id("postgres")
             .to(PostgresWatchlistStore.class).primary();
@@ -69,7 +79,7 @@ public final class CloudModule implements ModuleEx {
             .to(PostgresScheduleStore.class).primary();
         binder.bind(DiagnosisStorePort.class).id("postgres")
             .to(c -> new PostgresDiagnosisStore(c.get(CloudDatabase.class),
-                c.get(AttributionStore.class), c.get(java.time.Clock.class)))
+                c.get(AttributionStorePort.class), c.get(java.time.Clock.class)))
             .primary();
         binder.contribute(HttpFilter.class).add(CloudAuthFilter.class);
         // 启动即验证 DSN/连接池/迁移：不能等第一条业务请求才发现 URL 缺失。

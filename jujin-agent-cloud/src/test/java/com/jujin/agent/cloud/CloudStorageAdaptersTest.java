@@ -47,7 +47,7 @@ class CloudStorageAdaptersTest {
     void setUp() {
         System.setProperty("agent.cloud.postgres.url",
             "jdbc:h2:mem:cloud-adapters-" + System.nanoTime()
-                + ";MODE=PostgreSQL;DB_CLOSE_DELAY=-1");
+                + ";DB_CLOSE_DELAY=-1");
         System.setProperty("agent.cloud.postgres.username", "sa");
         System.setProperty("agent.cloud.postgres.password", "");
         database = new CloudDatabase(

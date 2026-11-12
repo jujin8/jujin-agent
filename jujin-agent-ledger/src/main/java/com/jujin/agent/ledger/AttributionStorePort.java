@@ -1,0 +1,62 @@
+package com.jujin.agent.ledger;
+
+import com.jujin.agent.storage.port.AttributionPort;
+import com.jujin.agent.storage.port.Decision;
+import com.jujin.agent.storage.port.DecisionHistoryPort;
+import com.jujin.agent.storage.port.NodeRun;
+import com.jujin.agent.storage.port.RoleOpinion;
+
+import java.time.LocalDate;
+import java.util.List;
+
+/** 归因/决策账本的完整端口（写 + 回填 + 统计）；实现可换 SQLite/Postgres。 */
+public interface AttributionStorePort extends AttributionPort, DecisionHistoryPort {
+
+    void recordRoleOpinions(String accountId, String diagnosisId, RoleOpinion o);
+
+    List<AttributionStore.PendingRole> pendingRoleVerdicts(String accountId, LocalDate before, int limit);
+
+    void backfillRoleVerdict(String accountId, String diagnosisId, String role,
+                             int horizon, Double ret, Boolean directionHit,
+                             Double score, String verdict, AttributionStore.RoleContext ctx);
+
+    List<AttributionStore.RoleSample> roleSamples(String accountId, String role, String stance);
+
+    List<AttributionStore.RoleStats> roleStats(String accountId);
+
+    List<AttributionStore.RoleStats> roleStats(String accountId, String slice);
+
+    void recordNode(String accountId, NodeRun run);
+
+    List<NodeRun> slowestNodes(String accountId, LocalDate asOf, String market,
+                               String ticker, String style, int limit);
+
+    java.util.Optional<AttributionStore.RunKey> latestRun(String accountId, String ticker);
+
+    List<AttributionStore.NodeCost> avgNodeCost(String accountId, int limit);
+
+    int runCount(String accountId);
+
+    void recordDecision(String accountId, String diagnosisId, Decision d);
+
+    void recordDecisions(String accountId, String source, List<AttributionStore.RecordedDecision> batch);
+
+    void recordDecision(String accountId, String diagnosisId, Decision d, String source);
+
+    List<AttributionStore.PendingDecision> pendingBackfill(String accountId, LocalDate before, int limit);
+
+    void backfillDecision(String accountId, String diagnosisId, int horizonDays,
+                          Double ret, Double excess, Double mae);
+
+    List<AttributionStore.LedgerRow> backfilledDecisions(String accountId, int limit);
+
+    void recordInvalidationKinds(String accountId, String invalidationJson);
+
+    List<AttributionStore.KindCount> invalidationKinds(String accountId);
+
+    List<AttributionStore.KindCount> invalidationKindsAll(String[] accountIds);
+
+    int backfilledCount(String accountId);
+
+    int decisionCount(String accountId);
+}

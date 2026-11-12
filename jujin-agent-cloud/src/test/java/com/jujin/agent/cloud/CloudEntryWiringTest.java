@@ -78,7 +78,7 @@ class CloudEntryWiringTest {
         System.setProperty("agent.cloud.jwt-audience", "jujin-agent");
         System.setProperty("agent.profile", "cloud");
         System.setProperty("agent.cloud.postgres.url",
-            "jdbc:h2:mem:cloud-entry-" + port + ";MODE=PostgreSQL;DB_CLOSE_DELAY=-1");
+            "jdbc:h2:mem:cloud-entry-" + port + ";DB_CLOSE_DELAY=-1");
         System.setProperty("agent.cloud.postgres.username", "sa");
         System.setProperty("agent.cloud.postgres.password", "");
 

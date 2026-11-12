@@ -2,6 +2,7 @@ package com.jujin.agent.analysis.event;
 
 import com.jujin.agent.storage.port.Decision;
 import com.jujin.agent.ledger.AttributionStore;
+import com.jujin.agent.ledger.AttributionStorePort;
 import com.jujin.agent.quant.backtest.BacktestEvents;
 import com.jujin.agent.quant.backtest.trade.Order;
 import com.jujin.freeway.ioc.annotation.Inject;
@@ -40,7 +41,7 @@ public final class BacktestLedgerWriter {
     /** 单次回测最多写多少条 —— 防止超长回测把账户库写爆。 */
     public static final int MAX_ROWS_PER_RUN = 20_000;
 
-    private final AttributionStore ledger;
+    private final AttributionStorePort ledger;
     /** runId → 策略 id（{@code OrderExecuted} 里没有策略字段）。 */
     private final Map<String, String> strategyOfRun = new ConcurrentHashMap<>();
     /** runId → 已写条数（用于限额）。 */
@@ -48,7 +49,7 @@ public final class BacktestLedgerWriter {
     private final Map<String, List<String>> pendingIds = new ConcurrentHashMap<>();
 
     @Inject
-    public BacktestLedgerWriter(AttributionStore ledger) {
+    public BacktestLedgerWriter(AttributionStorePort ledger) {
         this.ledger = ledger;
     }
 

@@ -6,6 +6,7 @@ import com.jujin.agent.storage.port.Decision;
 
 import com.jujin.agent.judgment.LedgerBackfill;
 import com.jujin.agent.ledger.AttributionStore;
+import com.jujin.agent.ledger.AttributionStorePort;
 import com.jujin.freeway.commons.json.JsonUtils;
 import com.jujin.freeway.ioc.annotation.Inject;
 import org.slf4j.Logger;
@@ -38,10 +39,10 @@ public final class LedgerImport {
 
     private static final Logger LOG = LoggerFactory.getLogger(LedgerImport.class);
 
-    private final AttributionStore ledger;
+    private final AttributionStorePort ledger;
 
     @Inject
-    public LedgerImport(AttributionStore ledger) {
+    public LedgerImport(AttributionStorePort ledger) {
         this.ledger = ledger;
     }
 

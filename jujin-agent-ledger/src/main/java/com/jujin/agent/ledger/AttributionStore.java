@@ -1,6 +1,6 @@
 package com.jujin.agent.ledger;
 
-import com.jujin.agent.storage.db.AccountDatabases;
+import com.jujin.agent.storage.db.AccountDatabasePort;
 import com.jujin.agent.storage.db.WriteGate;
 import com.jujin.agent.storage.port.Decision;
 import com.jujin.agent.storage.port.NodeRun;
@@ -34,8 +34,7 @@ import java.util.Map;
  * <p><b>回填字段先留空是刻意的</b>：诊断当天不可能知道未来收益。表结构与写入
  * 在 Phase 1 就位，Phase 3 只补回填任务，避免那时再改表（0.x 不承诺回滚）。
  */
-public final class AttributionStore implements com.jujin.agent.storage.port.AttributionPort,
-    com.jujin.agent.storage.port.DecisionHistoryPort {
+public final class AttributionStore implements AttributionStorePort {
 
     private static final Logger LOG = LoggerFactory.getLogger(AttributionStore.class);
 
@@ -43,10 +42,10 @@ public final class AttributionStore implements com.jujin.agent.storage.port.Attr
     public static final int SCHEMA_VERSION = 1;
 
     /** 账户库解析器 —— 每个 accountId 一个独立 sqlite 文件。 */
-    private final AccountDatabases accounts;
+    private final AccountDatabasePort accounts;
 
     @Inject
-    public AttributionStore(AccountDatabases accounts) {
+    public AttributionStore(AccountDatabasePort accounts) {
         this.accounts = accounts;
         // 只做"默认账户"的建库+迁移；其余账户在首次访问时惰性建（不留空库）
         accounts.forAccount(DEFAULT_ACCOUNT);
@@ -485,10 +484,13 @@ public final class AttributionStore implements com.jujin.agent.storage.port.Attr
     private static void insertDecision(com.jujin.freeway.db.Database db, String accountId,
                                        String diagnosisId, Decision d, String source) {
         var dd = d;
-        db.query("INSERT OR REPLACE INTO decision_ledger (account_id, diagnosis_id, as_of, market,"
+        db.query("INSERT INTO decision_ledger (account_id, diagnosis_id, as_of, market,"
                 + " ticker, style, strategy, decision, position, confidence, source)"
                 + " VALUES (:a, :id, :as_of, :market, :ticker, :style, :strategy, :decision,"
-                + " :position, :confidence, :source)")
+                + " :position, :confidence, :source)"
+                + db.dialect().upsertClause(List.of("account_id", "diagnosis_id"),
+                    List.of("as_of", "market", "ticker", "style", "strategy", "decision",
+                        "position", "confidence", "source")))
             .param("a", accountId).param("id", diagnosisId).param("as_of", dd.asOf().toString())
             .param("market", dd.market()).param("ticker", dd.ticker()).param("style", dd.style())
             .param("strategy", dd.strategy()).param("decision", dd.decision())

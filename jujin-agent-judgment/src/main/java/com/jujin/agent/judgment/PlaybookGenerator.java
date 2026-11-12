@@ -1,6 +1,7 @@
 package com.jujin.agent.judgment;
 
 import com.jujin.agent.ledger.AttributionStore;
+import com.jujin.agent.ledger.AttributionStorePort;
 import com.jujin.agent.storage.port.PlaybookLifecyclePort;
 import com.jujin.freeway.ioc.annotation.Inject;
 import org.slf4j.Logger;
@@ -41,11 +42,11 @@ public final class PlaybookGenerator {
     /** 后段命中率也要低于这个值（略放宽，避免样本太小误杀）。 */
     static final double MAX_HOLDOUT_HIT_RATE = 0.45;
 
-    private final AttributionStore ledger;
+    private final AttributionStorePort ledger;
     private final PlaybookLifecyclePort playbook;
 
     @Inject
-    public PlaybookGenerator(AttributionStore ledger, PlaybookLifecyclePort playbook) {
+    public PlaybookGenerator(AttributionStorePort ledger, PlaybookLifecyclePort playbook) {
         this.ledger = ledger;
         this.playbook = playbook;
     }
