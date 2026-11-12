@@ -3,7 +3,7 @@
 当前状态（2026-11-12）：
 
 - 角色 `dzb`：超级用户，已设置密码（本机开发用；不要交给应用）。
-- 角色 `app`：应用角色，非超级用户，可登录；密码保存在
+- 角色 `app`：应用角色，非超级用户，可登录；开发环境密码为 `root`，同时保存在
   `~/.jujin-agent/secrets/postgres-app-password`（600）。
 - `app` 已有 `jujin8` 的 connect、public schema usage/create、现有表/序列/函数权限，
   并设置了默认权限。
@@ -40,4 +40,4 @@ bash deploy/postgres/rollback-jujin8-hba.sh \
   `jdbc:postgresql://127.0.0.1:5432/jujin8`，用户 `app`，密码读取上面的 secrets 文件。
 - 本机 `PostgresIntegrationTest` 现在需要显式设置 dzb 密码：
   `JJ_TEST_POSTGRES_PASSWORD=root`（或改用 app 角色）。
-- 生产应把 `app` 密码换成独立强密码，并纳入密钥管理；`root` 只是本机临时管理密码。
+- 当前仍是开发环境，`app`/`dzb` 都使用 `root`；上云时由运维统一改密码与密钥管理。
