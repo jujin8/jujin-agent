@@ -11,15 +11,24 @@
 
 ## 应用 / 回滚
 
+已应用。需要再次应用/回滚时：
+
 ```bash
-# 先审阅 staged 规则
+# 审阅 staged 规则
 cat deploy/postgres/pg_hba.conf.jujin8-app
 
-# 应用（自动备份当前 pg_hba.conf）
+# 重新应用（自动备份当前 pg_hba.conf）
 bash deploy/postgres/apply-jujin8-hba.sh
 
 # 回滚（使用 apply 打印的备份路径）
 bash deploy/postgres/rollback-jujin8-hba.sh /opt/homebrew/var/postgresql@18/pg_hba.conf.bak-YYYYmmdd-HHMMSS
+```
+
+本次回滚命令：
+
+```bash
+bash deploy/postgres/rollback-jujin8-hba.sh \
+  /opt/homebrew/var/postgresql@18/pg_hba.conf.bak-20261112-231256
 ```
 
 ## 注意
@@ -29,4 +38,6 @@ bash deploy/postgres/rollback-jujin8-hba.sh /opt/homebrew/var/postgresql@18/pg_h
 - `dzb` 只允许本机 TCP；不要远程暴露超级用户。
 - 应用连接串建议：
   `jdbc:postgresql://127.0.0.1:5432/jujin8`，用户 `app`，密码读取上面的 secrets 文件。
+- 本机 `PostgresIntegrationTest` 现在需要显式设置 dzb 密码：
+  `JJ_TEST_POSTGRES_PASSWORD=root`（或改用 app 角色）。
 - 生产应把 `app` 密码换成独立强密码，并纳入密钥管理；`root` 只是本机临时管理密码。
