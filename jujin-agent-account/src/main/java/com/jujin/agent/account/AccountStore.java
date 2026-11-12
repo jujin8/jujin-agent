@@ -41,7 +41,7 @@ import java.util.Optional;
  *   "accounts": [ {"id":"local","name":"本地账户","defaultMarket":"CN"} ] }
  * }</pre>
  */
-public final class AccountStore {
+public final class AccountStore implements AccountDirectoryPort {
 
     private static final Logger LOG = LoggerFactory.getLogger(AccountStore.class);
 
@@ -67,6 +67,7 @@ public final class AccountStore {
     }
 
     /** 全部账户（按创建顺序）。 */
+    @Override
     public List<AccountContext> list() {
         synchronized (ioLock) {
             return List.copyOf(accounts);
@@ -95,6 +96,7 @@ public final class AccountStore {
     }
 
     /** 按 id 查找。 */
+    @Override
     public Optional<AccountContext> find(String accountId) {
         if (!StoragePaths.isValidAccountId(accountId)) return Optional.empty();
         synchronized (ioLock) {

@@ -88,6 +88,7 @@
         <module>jujin-agent-abilities</module>
         <module>jujin-agent-harness</module>
         <module>jujin-agent-app</module>
+        <module>jujin-agent-cloud</module>
         <module>jujin-agent-cli</module>
     </modules>
 

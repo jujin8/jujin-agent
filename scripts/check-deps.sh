@@ -15,7 +15,7 @@
 set -u
 fail=0
 
-MODULES="runtime effects storage indicators session content ledger market account quant judgment assess abilities harness app cli"
+MODULES="runtime effects storage indicators session content ledger market account quant judgment assess abilities harness app cloud cli"
 
 # 从 pom 里取内部依赖：dependency 块 + artifactId + 是否 test scope
 declared() { # $1=pom  $2=0(compile) | 1(test)

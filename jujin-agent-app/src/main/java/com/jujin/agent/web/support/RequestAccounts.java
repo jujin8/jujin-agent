@@ -1,6 +1,6 @@
 package com.jujin.agent.web.support;
 
-import com.jujin.agent.account.AccountStore;
+import com.jujin.agent.account.AccountDirectoryPort;
 import com.jujin.agent.runtime.identity.RequestContext;
 import com.jujin.agent.storage.AccountContext;
 import com.jujin.freeway.ioc.annotation.Inject;
@@ -19,10 +19,10 @@ import com.jujin.freeway.ioc.annotation.Inject;
  */
 public final class RequestAccounts {
 
-    private final AccountStore accounts;
+    private final AccountDirectoryPort accounts;
 
     @Inject
-    public RequestAccounts(AccountStore accounts) {
+    public RequestAccounts(AccountDirectoryPort accounts) {
         this.accounts = accounts;
     }
 
