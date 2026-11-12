@@ -83,7 +83,24 @@ public final class ActionGrounding {
             "保存报告", Set.of("save_report")),
         new ActionRule(Pattern.compile(
             "(生成|写好|撰写|产出|写了).{0,8}报告|报告.{0,8}(生成|写好|撰写|产出)"),
-            "生成报告", Set.of("write_report", "save_report")));
+            "生成报告", Set.of("write_report", "save_report")),
+        new ActionRule(Pattern.compile(
+            "(已|已经|刚刚|成功|帮你|为你|给你).{0,8}(设置|更新|修改|保存|写入).{0,8}画像"
+                + "|画像.{0,8}(已|成功).{0,6}(设置|更新|修改|保存|写入)"),
+            "设置/更新画像", Set.of("setup_profile")),
+        // 预警没有对话工具（只有 HTTP 入口）；任何"已设置预警"的声明都没有工具可对应
+        new ActionRule(Pattern.compile(
+            "(已|已经|刚刚|成功|帮你|为你|给你).{0,8}(设置|添加|创建|取消|删除|移除)"
+                + ".{0,10}(预警|价格提醒|到价提醒)"
+                + "|(预警|价格提醒|到价提醒).{0,8}(已|成功).{0,6}(设置|添加|创建|取消|删除|移除)"),
+            "设置/取消预警", Set.of()),
+        // 下单/成交同理：这个仓库没有交易工具，任何"已下单/已买入"都不是它做的
+        new ActionRule(Pattern.compile(
+            "(^|[，,；;])\\s*已.{0,8}(下单|买入|卖出|加仓|减仓|清仓|挂单|委托|成交)(?!的)"
+                + "|(我|我们|帮你|为你|给你).{0,6}(已|已经|刚刚|成功).{0,8}"
+                + "(下单|买入|卖出|加仓|减仓|清仓|挂单|委托|成交)(?!的)"
+                + "|(下单|买入|卖出|加仓|减仓|清仓|挂单|委托)(成功|完成)(?!的)"),
+            "下单/成交", Set.of()));
 
     /**
      * 完成态标记：只在**同一分句**里同时出现"动作 + 完成态"才算声称做过。
@@ -172,8 +189,12 @@ public final class ActionGrounding {
         for (var rule : ACTION_RULES) {
             if (!hasCompletedClaim(textAnswer, rule)) continue;
             if (rule.tools().stream().anyMatch(successfulTools::contains)) continue;
-            issues.add("声称" + rule.label() + "，但本轮没有成功的 "
-                + String.join(" / ", rule.tools()) + " 调用");
+            if (rule.tools().isEmpty()) {
+                issues.add("声称" + rule.label() + "，但当前没有可执行该操作的工具");
+            } else {
+                issues.add("声称" + rule.label() + "，但本轮没有成功的 "
+                    + String.join(" / ", rule.tools()) + " 调用");
+            }
         }
 
         if (issues.isEmpty()) return Result.clean();
@@ -197,7 +218,9 @@ public final class ActionGrounding {
             }
             if (c.contains("没有") || c.contains("未") || c.contains("不能")
                 || c.contains("不会") || c.contains("并非") || c.contains("不是")
-                || c.contains("虚假") || c.contains("不实")) {
+                || c.contains("虚假") || c.contains("不实")
+                || c.contains("如果") || c.contains("假如") || c.contains("假设")
+                || c.contains("若")) {
                 continue;
             }
             if (rule.claim().matcher(c).find() && COMPLETION.matcher(c).find()) {

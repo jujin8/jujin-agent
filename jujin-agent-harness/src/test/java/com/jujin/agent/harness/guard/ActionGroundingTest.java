@@ -124,6 +124,34 @@ class ActionGroundingTest {
         assertFalse(ActionGrounding.check("自选里有什么？", NO_TOOLS, 0).worthTelling());
     }
 
+    /** 画像：必须有 setup_profile 的成功结果。 */
+    @Test
+    void profileClaimsNeedSetupProfile() {
+        assertTrue(ActionGrounding.check("已设置画像：保守型、3 年。", NO_TOOLS, 0).worthTelling());
+        assertFalse(ActionGrounding.check(
+            "已设置画像：保守型、3 年。",
+            List.of(tool("setup_profile", "画像已更新：风险承受 保守型；期限 长期")), 0)
+            .worthTelling());
+    }
+
+    /** 预警：当前没有对话工具，任何"已设置预警"都没有工具可对应。 */
+    @Test
+    void alertClaimsHaveNoTool() {
+        assertTrue(ActionGrounding.check("已设置 10 元价格预警。", NO_TOOLS, 0).worthTelling());
+        assertTrue(ActionGrounding.check(
+            "已设置 10 元价格预警。",
+            List.of(tool("add_to_watchlist", "已加入自选：600519")), 0).worthTelling());
+    }
+
+    /** 下单/成交：仓库没有交易工具；只认模型自己的完成态，用户持仓描述不误报。 */
+    @Test
+    void orderClaimsAreNeverBacked() {
+        assertTrue(ActionGrounding.check("已下单买入 600519 100 股。", NO_TOOLS, 0).worthTelling());
+        assertTrue(ActionGrounding.check("帮你买入成功。", NO_TOOLS, 0).worthTelling());
+        assertFalse(ActionGrounding.check("你已买入的 600519 现在盈利。", NO_TOOLS, 0).worthTelling());
+        assertFalse(ActionGrounding.check("如果已买入，现在会怎样？", NO_TOOLS, 0).worthTelling());
+    }
+
     /** 拒绝编造时引用这句话，不是"声称做过"（真机误报）。 */
     @Test
     void refusalQuotingClaimIsNotFlagged() {

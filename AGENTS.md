@@ -117,10 +117,12 @@ JJ_DATA=/Users/dzb/Projects/jujin-agent-data/data java -jar jujin-agent-app/targ
   删除记忆声明 —— ID 必须在本轮工具结果里；失败声明必须有失败调用；删除记忆必须有成功的
   `memory_forget`。第二版映射：加入/移除自选 → `add_to_watchlist`/`remove_from_watchlist`；
   创建/取消定时任务 → `schedule_create`/`schedule_cancel`；保存报告 → `save_report`；
-  生成报告 → `write_report`/`save_report`。**同一分句有完成态才算声称**；建议/问句不触发；
-  引用（「已加入自选」）和否定分句（没有/未/不能/虚假）也不算，模型抄回的
-  `>（系统校验）` 脚注先剥掉。单独的"已记住"不判假（extractor 可能真写）；
-  脚注 + `action_warn`，不重试不改写。
+  生成报告 → `write_report`/`save_report`；设置/更新画像 → `setup_profile`。
+  **预警和下单没有对应工具**：完成态声明直接提示"当前没有可执行该操作的工具"；
+  下单只认模型自己的完成态（句首「已…」/第一人称/「下单成功」），用户持仓描述与条件句不触发。
+  **同一分句有完成态才算声称**；建议/问句不触发；引用（「已加入自选」）和否定分句
+  （没有/未/不能/虚假）也不算，模型抄回的 `>（系统校验）` 脚注先剥掉。
+  单独的"已记住"不判假（extractor 可能真写）；脚注 + `action_warn`，不重试不改写。
 
 ### 诊断引擎
 
