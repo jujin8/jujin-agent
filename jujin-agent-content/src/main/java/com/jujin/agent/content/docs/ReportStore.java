@@ -1,13 +1,15 @@
 package com.jujin.agent.content.docs;
 
-import com.jujin.agent.storage.AtomicFile;
 import com.jujin.agent.storage.StoragePaths;
+import com.jujin.agent.storage.object.FileObjectStorage;
+import com.jujin.agent.storage.object.ObjectStoragePort;
 import com.jujin.agent.content.docs.DocumentStore.Kind;
 import com.jujin.freeway.ioc.annotation.Inject;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Instant;
@@ -33,12 +35,16 @@ import java.util.Optional;
  * 引用了不存在的来源只**告警不阻断**（报告仍有价值），但会把不存在的 id 回给模型 ——
  * 让"结论哪来的"这件事可纠正。
  *
- * <p><b>账户维度</b>：草稿、存档目录（{@code accounts/<id>/reports/}）和 id 查找都带
+ * <p><b>账户维度</b>：草稿、对象键（{@code <id>/reports/...}）和 id 查找都带
  * accountId；A 账户的 reportId 在 B 账户下不存在，不能靠猜 id 取到别人的报告。
+ * 正文落 {@link ObjectStoragePort}，本地/云端同一套路径语义。
  */
 public final class ReportStore {
 
     private static final Logger LOG = LoggerFactory.getLogger(ReportStore.class);
+
+    private static final String BUCKET = "accounts";
+    private static final String REPORTS = "reports";
 
     /** 每个账户在内存中最多保留的草稿数。 */
     public static final int MAX_DRAFTS = 20;
@@ -47,20 +53,27 @@ public final class ReportStore {
     public record Draft(String reportId, String title, String markdown,
                         List<String> sources, Instant createdAt) {}
 
-    /** 存档结果。 */
-    public record Saved(String reportId, Path mdPath, Path htmlPath, boolean indexed,
+    /** 存档结果（md/html 的对象键）。 */
+    public record Saved(String reportId, String mdKey, String htmlKey, boolean indexed,
                         List<String> unknownSources) {}
 
+    private final ObjectStoragePort objects;
     private final Path home;
     private final DocumentStore docs;
     /** 账户 → LRU 草稿；每个账户独立上限。 */
     private final Map<String, LinkedHashMap<String, Draft>> drafts = new LinkedHashMap<>();
 
     @Inject
-    public ReportStore(@Inject("homeDir") Path baseDir, DocumentStore docs) {
-        this.home = baseDir;
+    public ReportStore(ObjectStoragePort objects, @Inject("homeDir") Path home, DocumentStore docs) {
+        this.objects = objects;
+        this.home = home;
         this.docs = docs;
         migrateLegacyOnce();
+    }
+
+    /** 测试/旧调用便捷构造：文件系统对象存储。 */
+    public ReportStore(Path home, DocumentStore docs) {
+        this(new FileObjectStorage(home), home, docs);
     }
 
     /** 生成草稿（不落盘）。 */
@@ -88,7 +101,7 @@ public final class ReportStore {
     /**
      * 存档 —— **这一步是用户的决定**，不是 agent 的自作主张。
      *
-     * @param accountId 账户（决定草稿命名空间与落盘目录）
+     * @param accountId 账户（决定草稿命名空间与对象键前缀）
      * @param reportId  草稿 id
      * @param index     是否登记进本地检索（索引是落盘的派生）
      */
@@ -109,72 +122,51 @@ public final class ReportStore {
             }
         }
 
-        Path dir = dir(accountId);
-        Files.createDirectories(dir);
         String slug = slugify(d.title());
-        Path md = dir.resolve("agent-" + LocalDate.now() + "-" + slug + ".md");
-        Path html = dir.resolve("agent-" + LocalDate.now() + "-" + slug + ".html");
+        String mdKey = prefix(accountId) + "agent-" + LocalDate.now() + "-" + slug + ".md";
+        String htmlKey = prefix(accountId) + "agent-" + LocalDate.now() + "-" + slug + ".html";
 
-        AtomicFile.writeString(md, mdContent(d));
-        AtomicFile.writeString(html, MarkdownHtml.render(d.title(), d.markdown(), d.sources()));
+        objects.put(BUCKET, mdKey, mdContent(d).getBytes(StandardCharsets.UTF_8),
+            "text/markdown; charset=utf-8");
+        objects.put(BUCKET, htmlKey,
+            MarkdownHtml.render(d.title(), d.markdown(), d.sources())
+                .getBytes(StandardCharsets.UTF_8),
+            "text/html; charset=utf-8");
 
         boolean indexed = false;
         if (index && docs != null) {
-            docs.materialize(accountId, Kind.ARTIFACT, md.getFileName().toString(), d.title(),
+            docs.materialize(accountId, Kind.ARTIFACT, fileName(mdKey), d.title(),
                 d.markdown(), false, LocalDate.now().toString());
             indexed = true;
         }
-        LOG.info("报告已存档: {} ({} chars, indexed={})", md.getFileName(), d.markdown().length(), indexed);
-        return new Saved(reportId, md, html, indexed, List.copyOf(unknown));
+        LOG.info("报告已存档: {} ({} chars, indexed={})", mdKey, d.markdown().length(), indexed);
+        return new Saved(reportId, mdKey, htmlKey, indexed, List.copyOf(unknown));
     }
 
-    /** 某账户已存档的报告文件（按修改时间倒序）。 */
-    public List<Path> savedReports(String accountId) {
+    /** 某账户已存档的报告对象键（按修改时间倒序）。 */
+    public List<String> savedReports(String accountId) {
         requireAccount(accountId);
-        Path dir = dir(accountId);
-        if (!Files.isDirectory(dir)) return List.of();
-        try (var s = Files.list(dir)) {
-            return s.filter(p -> p.getFileName().toString().startsWith("agent-"))
-                .sorted((a, b) -> {
-                    try {
-                        return Files.getLastModifiedTime(b).compareTo(Files.getLastModifiedTime(a));
-                    } catch (IOException e) {
-                        return 0;
-                    }
-                })
+        try {
+            var sorted = new ArrayList<>(objects.list(BUCKET, prefix(accountId)));
+            sorted.sort((a, b) -> b.modifiedAt().compareTo(a.modifiedAt()));
+            return sorted.stream()
+                .map(ObjectStoragePort.ObjectInfo::key)
+                .filter(k -> fileName(k).startsWith("agent-"))
                 .toList();
         } catch (IOException e) {
             return List.of();
         }
     }
 
-    /** 旧全局 {@code outputs/reports} 归入 local（只做一次；目标有数据就不覆盖）。 */
-    private void migrateLegacyOnce() {
-        Path legacy = home.resolve(StoragePaths.OUTPUTS_REPORTS);
-        if (!Files.isDirectory(legacy)) return;
-        Path target = dir(com.jujin.agent.storage.AccountContext.LOCAL_ID);
-        try {
-            boolean hasData = false;
-            if (Files.isDirectory(target)) {
-                try (var existing = Files.list(target)) {
-                    hasData = existing.findAny().isPresent();
-                }
-            }
-            if (hasData) return;
-            Files.createDirectories(target);
-            try (var files = Files.list(legacy)) {
-                for (Path f : (Iterable<Path>) files::iterator) {
-                    Path dest = target.resolve(f.getFileName());
-                    if (!Files.exists(dest)) Files.move(f, dest);
-                }
-            }
-        } catch (IOException e) {
-            LOG.warn("旧报告迁移失败（不影响新位置使用）：{}", e.getMessage());
-        }
+    /** 对象键 → 展示用文件名。 */
+    public static String fileName(String key) {
+        if (key == null) return "";
+        int slash = key.lastIndexOf('/');
+        return slash < 0 ? key : key.substring(slash + 1);
     }
 
-    private Path dir(String accountId) {
-        return home.resolve(StoragePaths.accountReports(accountId));
+    private String prefix(String accountId) {
+        return requireAccount(accountId) + "/" + REPORTS + "/";
     }
 
     private LinkedHashMap<String, Draft> draftsOf(String accountId) {
@@ -185,10 +177,31 @@ public final class ReportStore {
         });
     }
 
-    private static void requireAccount(String accountId) {
-        if (accountId == null || accountId.isBlank()) {
-            throw new IllegalArgumentException("报告必须指定账户（没有 accountId 就无法回答这份报告属于谁）");
+    /** 旧全局 {@code outputs/reports} 归入 local（只做一次；目标有数据就不覆盖）。 */
+    private void migrateLegacyOnce() {
+        Path legacy = home.resolve(StoragePaths.OUTPUTS_REPORTS);
+        if (!Files.isDirectory(legacy)) return;
+        String targetPrefix = "local/" + REPORTS + "/";
+        try {
+            if (!objects.list(BUCKET, targetPrefix).isEmpty()) return;
+            try (var files = Files.list(legacy)) {
+                for (Path f : (Iterable<Path>) files::iterator) {
+                    if (!Files.isRegularFile(f)) continue;
+                    objects.put(BUCKET, targetPrefix + f.getFileName(),
+                        Files.readAllBytes(f), "application/octet-stream");
+                    Files.delete(f);
+                }
+            }
+        } catch (IOException e) {
+            LOG.warn("旧报告迁移失败（不影响新位置使用）：{}", e.getMessage());
         }
+    }
+
+    private static String requireAccount(String accountId) {
+        if (!StoragePaths.isValidAccountId(accountId)) {
+            throw new IllegalArgumentException("报告必须指定合法账户: " + accountId);
+        }
+        return accountId;
     }
 
     // ── helpers ─────────────────────────────────────────────

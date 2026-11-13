@@ -380,4 +380,25 @@ class CloudStorageAdaptersTest {
         assertThrows(IllegalArgumentException.class, () -> inbox.read(acctB, "研报.pdf"));
     }
 
+    @Test
+    void documentAndReportBodiesUseObjectStorage() throws Exception {
+        var objects = new PostgresObjectStorage(database);
+        var home = java.nio.file.Files.createTempDirectory("jj-object-body-");
+        var docs = new com.jujin.agent.content.docs.DocumentStore(objects, home);
+        var ref = docs.materialize(acct, com.jujin.agent.content.docs.DocumentStore.Kind.UPLOAD,
+            "研报.md", "研报", "对象正文", false, null);
+        assertEquals("对象正文", docs.textOf(acct, ref.sha256()).orElseThrow());
+        assertTrue(objects.list("accounts", acct + "/documents/").stream()
+            .anyMatch(o -> o.key().endsWith("/" + ref.sha256() + ".txt")));
+
+        var reports = new com.jujin.agent.content.docs.ReportStore(objects, home, docs);
+        var draft = reports.draft(acct, "对象报告", "报告正文", List.of());
+        var saved = reports.save(acct, draft.reportId(), false);
+        String md = new String(objects.get("accounts", saved.mdKey()).orElseThrow(),
+            java.nio.charset.StandardCharsets.UTF_8);
+        assertTrue(md.contains("报告正文"), md);
+        assertEquals(2, reports.savedReports(acct).size());
+        assertTrue(reports.savedReports(acctB).isEmpty());
+    }
+
 }

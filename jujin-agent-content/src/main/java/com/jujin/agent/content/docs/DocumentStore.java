@@ -1,7 +1,8 @@
 package com.jujin.agent.content.docs;
 
-import com.jujin.agent.storage.AtomicFile;
 import com.jujin.agent.storage.StoragePaths;
+import com.jujin.agent.storage.object.FileObjectStorage;
+import com.jujin.agent.storage.object.ObjectStoragePort;
 import com.jujin.freeway.commons.json.JsonObject;
 import com.jujin.freeway.commons.json.JsonUtils;
 import com.jujin.freeway.ioc.annotation.Inject;
@@ -30,12 +31,11 @@ import java.util.Optional;
  *   <li>同一页被反复抓（浪费往返）</li>
  * </ol>
  *
- * <p><b>落哪一层</b>：{@code accounts/<id>/documents/}（Layer 4，可重建）—— 不是
- * {@code store/}。抽取结果随时可由源重建，放"不可丢"层只会让备份变大。
+ * <p><b>落哪一层</b>：对象存储 bucket {@code accounts}、key {@code <id>/documents/}。
+ * 正文可重建，放"不可丢"层只会让备份变大。
  *
- * <p><b>账户维度</b>：抽取正文与索引都按 accountId 分区；`doc_search` 只能搜到
- * 本账户抓取/投喂/存档的内容。旧全局 {@code outputs/extract} 首次启动时归入
- * {@code local}。
+ * <p><b>账户维度</b>：正文与索引都按 accountId 分区；`doc_search` 只能搜到本账户
+ * 抓取/投喂/存档的内容。旧全局 {@code outputs/extract} 首次启动时归入 {@code local}。
  *
  * <p><b>去重靠内容哈希</b>：同一页抓两次 → 同一个 {@code <sha256>.txt}，天然幂等；
  * 索引里按 {@code ref.id} 也幂等（同 id 覆盖），所以索引不会因重抓而膨胀。
@@ -44,7 +44,8 @@ public final class DocumentStore {
 
     private static final Logger LOG = LoggerFactory.getLogger(DocumentStore.class);
 
-    /** 索引文件名（JSONL，追加式；同 id 覆盖由读取侧处理）。 */
+    private static final String BUCKET = "accounts";
+    private static final String DOCUMENTS = "documents";
     private static final String INDEX_FILE = "index.jsonl";
 
     /** 来源类型。 */
@@ -73,36 +74,35 @@ public final class DocumentStore {
     public record SourceRef(String id, Kind kind, String uri, String title, String sha256,
                             int chars, boolean truncated, String publishedAt, Instant fetchedAt) {}
 
+    private final ObjectStoragePort objects;
     private final Path home;
 
     @Inject
-    public DocumentStore(@Inject("homeDir") Path baseDir) {
-        this.home = baseDir;
+    public DocumentStore(ObjectStoragePort objects, @Inject("homeDir") Path home) {
+        this.objects = objects;
+        this.home = home;
         migrateLegacyOnce();
+    }
+
+    /** 测试/旧调用便捷构造：文件系统对象存储。 */
+    public DocumentStore(Path home) {
+        this(new FileObjectStorage(home), home);
     }
 
     /**
      * 物化一段正文到指定账户。
      *
-     * @return 来源锚点（含内容哈希与正文路径可推导的 id）
+     * @return 来源锚点（含内容哈希与对象键可推导的 id）
      */
     public SourceRef materialize(String accountId, Kind kind, String uri, String title, String text,
                                  boolean truncated, String publishedAt) {
-        Path dir = dir(accountId);
-        try {
-            Files.createDirectories(dir);
-        } catch (IOException e) {
-            LOG.warn("抽取目录创建失败 {}: {}", dir, e.getMessage());
-        }
         String content = text == null ? "" : text;
         String sha = sha256(content);
-        Path file = dir.resolve(sha + ".txt");
         try {
-            if (!Files.exists(file)) {
-                AtomicFile.writeString(file, content);
-            }
+            objects.put(BUCKET, bodyKey(accountId, sha), content.getBytes(StandardCharsets.UTF_8),
+                "text/plain; charset=utf-8");
         } catch (IOException e) {
-            LOG.warn("抽取物化写盘失败（不阻断本次调用）: {}", e.getMessage());
+            LOG.warn("抽取物化写对象存储失败（不阻断本次调用）: {}", e.getMessage());
         }
 
         String id = kind.name() + ":" + (kind == Kind.WEB ? uri : sha);
@@ -115,10 +115,9 @@ public final class DocumentStore {
     /** 按哈希取回正文（命中缓存时省一次往返）。 */
     public Optional<String> textOf(String accountId, String sha256) {
         if (sha256 == null || sha256.isBlank()) return Optional.empty();
-        Path file = dir(accountId).resolve(sha256 + ".txt");
-        if (!Files.exists(file)) return Optional.empty();
         try {
-            return Optional.of(Files.readString(file));
+            return objects.get(BUCKET, bodyKey(accountId, sha256))
+                .map(bytes -> new String(bytes, StandardCharsets.UTF_8));
         } catch (IOException e) {
             return Optional.empty();
         }
@@ -139,16 +138,12 @@ public final class DocumentStore {
         return readIndex(accountId).stream().filter(r -> r.id().equals(id)).findFirst();
     }
 
-    /** 正文文件所在路径（供 read_document / 诊断引用）。 */
-    public Path textPath(String accountId, String sha256) {
-        return dir(accountId).resolve(sha256 + ".txt");
+    private String bodyKey(String accountId, String sha256) {
+        return requireAccount(accountId) + "/" + DOCUMENTS + "/" + sha256 + ".txt";
     }
 
-    private Path dir(String accountId) {
-        if (accountId == null || accountId.isBlank()) {
-            throw new IllegalArgumentException("文档物化必须指定账户（不能落到共享命名空间）");
-        }
-        return home.resolve(StoragePaths.accountDocuments(accountId));
+    private String indexKey(String accountId) {
+        return requireAccount(accountId) + "/" + DOCUMENTS + "/" + INDEX_FILE;
     }
 
     // ── 索引读写 ────────────────────────────────────────────
@@ -165,44 +160,45 @@ public final class DocumentStore {
             m.put("truncated", ref.truncated());
             m.put("publishedAt", ref.publishedAt());
             m.put("fetchedAt", ref.fetchedAt().toString());
-            // 追加写（不做原子覆盖）：JSONL 的价值就是"只追加"，
-            // 撕裂行由 readIndex 的逐行容错兜住（派生数据不值得为一行崩整表）
-            Files.writeString(dir(accountId).resolve(INDEX_FILE),
-                JsonUtils.stringify(m) + "\n", StandardCharsets.UTF_8,
-                java.nio.file.StandardOpenOption.CREATE,
-                java.nio.file.StandardOpenOption.APPEND);
+            String key = indexKey(accountId);
+            var existing = objects.get(BUCKET, key).orElse(new byte[0]);
+            byte[] line = (JsonUtils.stringify(m) + "\n").getBytes(StandardCharsets.UTF_8);
+            byte[] merged = new byte[existing.length + line.length];
+            System.arraycopy(existing, 0, merged, 0, existing.length);
+            System.arraycopy(line, 0, merged, existing.length, line.length);
+            objects.put(BUCKET, key, merged, "application/x-ndjson");
         } catch (IOException e) {
             LOG.warn("索引追加失败（不影响物化）: {}", e.getMessage());
         }
     }
 
     private List<SourceRef> readIndex(String accountId) {
-        Path f = dir(accountId).resolve(INDEX_FILE);
-        if (!Files.exists(f)) return List.of();
-        var byId = new java.util.LinkedHashMap<String, SourceRef>();
+        byte[] bytes;
         try {
-            for (String line : Files.readAllLines(f, StandardCharsets.UTF_8)) {
-                if (line.isBlank()) continue;
-                try {
-                    var o = JsonUtils.parseObject(line);
-                    var ref = new SourceRef(
-                        o.getString("id"),
-                        Kind.valueOf(o.getString("kind")),
-                        o.getString("uri"),
-                        o.getString("title"),
-                        o.getString("sha256"),
-                        o.getInt("chars") == null ? 0 : o.getInt("chars"),
-                        Boolean.TRUE.equals(o.getBoolean("truncated")),
-                        o.getString("publishedAt"),
-                        Instant.parse(o.getString("fetchedAt")));
-                    byId.put(ref.id(), ref);   // 同 id 后者覆盖
-                } catch (RuntimeException ignored) {
-                    // 单行坏了跳过多 —— 索引是派生数据，不值得为一行崩掉整表
-                }
-            }
+            bytes = objects.get(BUCKET, indexKey(accountId)).orElse(new byte[0]);
         } catch (IOException e) {
             LOG.warn("索引读取失败: {}", e.getMessage());
             return List.of();
+        }
+        var byId = new java.util.LinkedHashMap<String, SourceRef>();
+        for (String line : new String(bytes, StandardCharsets.UTF_8).split("\\R")) {
+            if (line.isBlank()) continue;
+            try {
+                var o = JsonUtils.parseObject(line);
+                var ref = new SourceRef(
+                    o.getString("id"),
+                    Kind.valueOf(o.getString("kind")),
+                    o.getString("uri"),
+                    o.getString("title"),
+                    o.getString("sha256"),
+                    o.getInt("chars") == null ? 0 : o.getInt("chars"),
+                    Boolean.TRUE.equals(o.getBoolean("truncated")),
+                    o.getString("publishedAt"),
+                    Instant.parse(o.getString("fetchedAt")));
+                byId.put(ref.id(), ref);   // 同 id 后者覆盖
+            } catch (RuntimeException ignored) {
+                // 单行坏了跳过多 —— 索引是派生数据，不值得为一行崩掉整表
+            }
         }
         return new ArrayList<>(byId.values());
     }
@@ -211,20 +207,15 @@ public final class DocumentStore {
     private void migrateLegacyOnce() {
         Path legacy = home.resolve(StoragePaths.OUTPUTS_EXTRACT);
         if (!Files.isDirectory(legacy)) return;
-        Path target = dir(com.jujin.agent.storage.AccountContext.LOCAL_ID);
+        String prefix = "local/" + DOCUMENTS + "/";
         try {
-            boolean hasData = false;
-            if (Files.isDirectory(target)) {
-                try (var existing = Files.list(target)) {
-                    hasData = existing.findAny().isPresent();
-                }
-            }
-            if (hasData) return;
-            Files.createDirectories(target);
+            if (!objects.list(BUCKET, prefix).isEmpty()) return;
             try (var files = Files.list(legacy)) {
                 for (Path f : (Iterable<Path>) files::iterator) {
-                    Path dest = target.resolve(f.getFileName());
-                    if (!Files.exists(dest)) Files.move(f, dest);
+                    if (!Files.isRegularFile(f)) continue;
+                    objects.put(BUCKET, prefix + f.getFileName(),
+                        Files.readAllBytes(f), "application/octet-stream");
+                    Files.delete(f);
                 }
             }
             try (var rest = Files.list(legacy)) {
@@ -233,6 +224,13 @@ public final class DocumentStore {
         } catch (IOException e) {
             LOG.warn("旧抽取语料迁移失败（不影响新位置使用）：{}", e.getMessage());
         }
+    }
+
+    private static String requireAccount(String accountId) {
+        if (!StoragePaths.isValidAccountId(accountId)) {
+            throw new IllegalArgumentException("文档物化必须指定合法账户: " + accountId);
+        }
+        return accountId;
     }
 
     static String sha256(String text) {

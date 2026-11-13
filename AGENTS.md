@@ -104,10 +104,10 @@ cloud/DB 测试直连真实 PostgreSQL（默认本机 `jujin8`，`JJ_TEST_POSTGR
 走 `AsyncRunningStore`（每 3 分钟续期），全局并发由 `AsyncSlotStore` 控制，队列上限由
 `cloud_turn_queue_state.queued` CAS 保证。诊断记忆/预警/节点明细也走端口；分析师缓存
 与节点明细缓存按 `accounts/<id>/diagnosis/...` 隔离，不能再跨账户复用。
-报告草稿/存档按 `accountId` 分区，文件落在 `accounts/<id>/reports/`；文档抽取物化与索引
-落在 `accounts/<id>/documents/`，`doc_search` 只检索当前账户。投喂箱走 `ObjectStoragePort`
-（bucket `accounts`，key `<id>/inbox/<name>`）；本地是文件系统，cloud 当前落共享 PG
-`cloud_object`，后续可换 S3/OSS 适配器。
+报告草稿/存档、文档抽取正文与索引、投喂箱都走 `ObjectStoragePort`
+（bucket `accounts`，key `<id>/reports|documents|inbox/...`）；本地是文件系统，
+cloud 当前落共享 PG `cloud_object`，后续可换 S3/OSS 适配器。`DocumentStore` 的正文/索引
+不再直接写本地文件；`ReportStore` 的 `Saved` 返回对象键而不是 `Path`。
 
 **文档读取**: `read_document` 的 PDF 分支走 `PdfBoxTextExtractor`（PDFBox 2.0.37，
 32MB / 200 页 / 30s，只抽嵌入文字）；扫描件无文字走 `PdfOcrExtractor` 降级，

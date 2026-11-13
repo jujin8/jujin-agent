@@ -2,6 +2,18 @@
 
 > 最后更新: 2026-11-13 | jujin-agent v0.1.12
 
+## 正文迁对象存储：DocumentStore / ReportStore（2026-11-13）
+
+- `DocumentStore` 的正文与索引由 `accounts/<id>/documents/` 文件改为
+  `ObjectStoragePort`（bucket `accounts`，key `<id>/documents/...`）；`DocSearchStore`
+  通过对象存储读取正文；旧全局/账户目录文件首次启动迁入对象存储；
+- `ReportStore` 的 Markdown/HTML 正文由 `Path` 改为对象键，`Saved` 返回 `mdKey/htmlKey`，
+  `savedReports` 返回对象键；报告仍按账户前缀隔离；
+- 本地 `FileObjectStorage` 映射到原账户目录，旧文件无需调用方感知；cloud 走
+  `PostgresObjectStorage`；
+- 测试 1788 → 1789（新增云端文档/报告正文对象存储用例）。
+
+---
 ## 账户化：InboxStore + 云对象存储端口（2026-11-13）
 
 - 新增 `ObjectStoragePort`：`get/put/delete/list`，只认 bucket/key，不暴露本地 `Path`；

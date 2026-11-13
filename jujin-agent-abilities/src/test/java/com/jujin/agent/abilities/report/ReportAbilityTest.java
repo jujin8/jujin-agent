@@ -7,7 +7,6 @@ import com.jujin.agent.runtime.core.ToolStatus;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
-import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
@@ -65,14 +64,16 @@ class ReportAbilityTest {
         assertEquals(2, store.savedReports("local").size(), "md + html");
 
         var md = store.savedReports("local").stream()
-            .filter(p -> p.toString().endsWith(".md")).findFirst().orElseThrow();
-        String content = Files.readString(md);
+            .filter(p -> p.endsWith(".md")).findFirst().orElseThrow();
+        String content = new String(new com.jujin.agent.storage.object.FileObjectStorage(homeDir)
+            .get("accounts", md).orElseThrow(), java.nio.charset.StandardCharsets.UTF_8);
         assertTrue(content.startsWith("---"), "Markdown 带 YAML 头（来源可人工读）: " + content);
         assertTrue(content.contains("维持持有"));
 
         var html = store.savedReports("local").stream()
-            .filter(p -> p.toString().endsWith(".html")).findFirst().orElseThrow();
-        String htmlContent = Files.readString(html);
+            .filter(p -> p.endsWith(".html")).findFirst().orElseThrow();
+        String htmlContent = new String(new com.jujin.agent.storage.object.FileObjectStorage(homeDir)
+            .get("accounts", html).orElseThrow(), java.nio.charset.StandardCharsets.UTF_8);
         assertTrue(htmlContent.contains("<h1>"), "HTML 应渲染标题");
         assertTrue(htmlContent.contains("<li>"), "HTML 应渲染列表");
         assertTrue(htmlContent.contains("charset=\"utf-8\""), "必须声明编码，否则中文乱码");
@@ -159,8 +160,8 @@ class ReportAbilityTest {
         assertTrue(store.savedReports("bob").isEmpty());
         assertTrue(store.find("bob", alice.reportId()).isEmpty());
         assertTrue(store.savedReports("alice").get(0)
-            .startsWith(homeDir.resolve("accounts/alice/reports")),
-            "报告应写入账户目录，实际：" + store.savedReports("alice").get(0));
+            .startsWith("alice/reports/"),
+            "报告键应按账户分区，实际：" + store.savedReports("alice").get(0));
         assertNotEquals(alice.reportId(), bob.reportId());
     }
 

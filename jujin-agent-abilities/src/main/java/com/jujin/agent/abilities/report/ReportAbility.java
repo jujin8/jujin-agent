@@ -164,8 +164,8 @@ public final class ReportAbility implements Ability {
                 try {
                     var saved = reports.save(accountId, id, index);
                     var sb = new StringBuilder("报告已存档：\n");
-                    sb.append("Markdown：").append(saved.mdPath().getFileName()).append("\n");
-                    sb.append("HTML：").append(saved.htmlPath().getFileName()).append("\n");
+                    sb.append("Markdown：").append(ReportStore.fileName(saved.mdKey())).append("\n");
+                    sb.append("HTML：").append(ReportStore.fileName(saved.htmlKey())).append("\n");
                     sb.append("已进检索：").append(saved.indexed() ? "是（以后可用 doc_search 搜到）" : "否");
                     if (!saved.unknownSources().isEmpty()) {
                         // 引用不存在的来源：告警但不阻断 —— 报告本身仍有价值，但要能纠正
