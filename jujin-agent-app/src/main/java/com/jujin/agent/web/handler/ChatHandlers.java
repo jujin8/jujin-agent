@@ -104,7 +104,7 @@ public final class ChatHandlers {
                     "accepted", false, "reason", accepted.reason(), "sessionId", sessionId));
                 return;
             }
-            ctx.sendJson(202, acceptedBody(accepted.reason(), sessionId));
+            ctx.sendJson(202, acceptedBody(accepted.reason(), sessionId, eventsBase(ctx)));
         }
     }
 
@@ -116,6 +116,11 @@ public final class ChatHandlers {
      * （实测踩到：第一条消息 HTTP 500，日志里是 Map.of 的 NPE）。
      */
     static Map<String, Object> acceptedBody(String reason, String sessionId) {
+        return acceptedBody(reason, sessionId, "/api/sessions/");
+    }
+
+    /** 内部调用返回 internal 事件路径，BFF 不需要再把 /api 重写成 /internal。 */
+    static Map<String, Object> acceptedBody(String reason, String sessionId, String eventsBase) {
         // reason 形如 queued(2)：已排队，位置即"前面还有几条"。客户端据此显示"排队中"，
         // 并且**不要再发一遍** —— 这条消息已经受理了。
         boolean queued = reason != null && reason.startsWith("queued(");
@@ -125,8 +130,14 @@ public final class ChatHandlers {
         m.put("queued", queued);
         if (queued) m.put("queuePosition", reason);
         // 客户端据此订阅事件流（含断线重连的 after 语义）
-        m.put("eventsPath", "/api/sessions/" + sessionId + "/events");
+        m.put("eventsPath", eventsBase + sessionId + "/events");
         return m;
+    }
+
+    private static String eventsBase(HttpExchange ctx) {
+        String path = ctx.path();
+        return path != null && path.startsWith("/internal/")
+            ? "/internal/v1/sessions/" : "/api/sessions/";
     }
 
     /**

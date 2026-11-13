@@ -40,4 +40,11 @@ class ChatAcceptedBodyTest {
             body.forEach((k, v) -> assertNotNull(v, "字段 " + k + " 不能是 null"));
         }
     }
+
+    @Test
+    void internalEventsPathStaysInternal() {
+        var body = ChatHandlers.acceptedBody(null, "main", "/internal/v1/sessions/");
+        assertEquals("/internal/v1/sessions/main/events", body.get("eventsPath"));
+    }
+
 }
