@@ -394,7 +394,8 @@ class CloudStorageAdaptersTest {
         assertTrue(objects.list("accounts", acct + "/documents/").stream()
             .anyMatch(o -> o.key().endsWith("/" + ref.sha256() + ".txt")));
 
-        var reports = new com.jujin.agent.content.docs.ReportStore(objects, home, docs);
+        var reports = new com.jujin.agent.content.docs.ReportStore(objects,
+            new PostgresAccountDatabases(database), home, docs);
         var draft = reports.draft(acct, "对象报告", "报告正文", List.of());
         var saved = reports.save(acct, draft.reportId(), false);
         String md = new String(objects.get("accounts", saved.mdKey()).orElseThrow(),

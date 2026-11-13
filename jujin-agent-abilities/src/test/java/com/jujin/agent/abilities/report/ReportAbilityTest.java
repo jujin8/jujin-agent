@@ -180,4 +180,17 @@ class ReportAbilityTest {
             java.util.Set.of(DocumentStore.Kind.ARTIFACT)).hits().isEmpty());
     }
 
+    /** 旧对象正文没有索引时，首次访问补登记到账户库。 */
+    @Test
+    void legacyReportObjectsAreIndexed(@TempDir Path homeDir) throws Exception {
+        var objects = new com.jujin.agent.storage.object.FileObjectStorage(homeDir);
+        objects.put("accounts", "local/reports/agent-2026-01-01-legacy.md",
+            "旧正文".getBytes(java.nio.charset.StandardCharsets.UTF_8), "text/markdown");
+        objects.put("accounts", "local/reports/agent-2026-01-01-legacy.html",
+            "<html>旧正文</html>".getBytes(java.nio.charset.StandardCharsets.UTF_8), "text/html");
+
+        var store = new ReportStore(homeDir, new DocumentStore(homeDir));
+        assertEquals(2, store.savedReports("local").size());
+    }
+
 }

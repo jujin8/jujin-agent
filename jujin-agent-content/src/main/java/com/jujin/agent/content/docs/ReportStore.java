@@ -1,9 +1,12 @@
 package com.jujin.agent.content.docs;
 
 import com.jujin.agent.storage.StoragePaths;
+import com.jujin.agent.storage.db.AccountDatabasePort;
+import com.jujin.agent.storage.db.AccountDatabases;
 import com.jujin.agent.storage.object.FileObjectStorage;
 import com.jujin.agent.storage.object.ObjectStoragePort;
 import com.jujin.agent.content.docs.DocumentStore.Kind;
+import com.jujin.freeway.db.Row;
 import com.jujin.freeway.ioc.annotation.Inject;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -58,22 +61,25 @@ public final class ReportStore {
                         List<String> unknownSources) {}
 
     private final ObjectStoragePort objects;
+    private final AccountDatabasePort databases;
     private final Path home;
     private final DocumentStore docs;
     /** 账户 → LRU 草稿；每个账户独立上限。 */
     private final Map<String, LinkedHashMap<String, Draft>> drafts = new LinkedHashMap<>();
 
     @Inject
-    public ReportStore(ObjectStoragePort objects, @Inject("homeDir") Path home, DocumentStore docs) {
+    public ReportStore(ObjectStoragePort objects, AccountDatabasePort databases,
+                       @Inject("homeDir") Path home, DocumentStore docs) {
         this.objects = objects;
+        this.databases = databases;
         this.home = home;
         this.docs = docs;
         migrateLegacyOnce();
     }
 
-    /** 测试/旧调用便捷构造：文件系统对象存储。 */
+    /** 测试/旧调用便捷构造：文件系统对象存储 + 本地账户库。 */
     public ReportStore(Path home, DocumentStore docs) {
-        this(new FileObjectStorage(home), home, docs);
+        this(new FileObjectStorage(home), new AccountDatabases(home), home, docs);
     }
 
     /** 生成草稿（不落盘）。 */
@@ -139,21 +145,27 @@ public final class ReportStore {
                 d.markdown(), false, LocalDate.now().toString());
             indexed = true;
         }
+        upsertIndex(accountId, d, mdKey, htmlKey, indexed);
         LOG.info("报告已存档: {} ({} chars, indexed={})", mdKey, d.markdown().length(), indexed);
         return new Saved(reportId, mdKey, htmlKey, indexed, List.copyOf(unknown));
     }
 
-    /** 某账户已存档的报告对象键（按修改时间倒序）。 */
+    /** 某账户已存档的报告对象键（按 created_at 倒序）。 */
     public List<String> savedReports(String accountId) {
         requireAccount(accountId);
+        ensureIndexMigrated(accountId);
         try {
-            var sorted = new ArrayList<>(objects.list(BUCKET, prefix(accountId)));
-            sorted.sort((a, b) -> b.modifiedAt().compareTo(a.modifiedAt()));
-            return sorted.stream()
-                .map(ObjectStoragePort.ObjectInfo::key)
-                .filter(k -> fileName(k).startsWith("agent-"))
-                .toList();
-        } catch (IOException e) {
+            List<Row> rows = databases.forAccount(accountId).query(
+                    "SELECT md_key, html_key FROM report_index WHERE account_id = ? "
+                        + "ORDER BY created_at DESC", accountId).list(Row.class);
+            var out = new ArrayList<String>();
+            for (Row r : rows) {
+                if (r.string("md_key") != null) out.add(r.string("md_key"));
+                if (r.string("html_key") != null) out.add(r.string("html_key"));
+            }
+            return out;
+        } catch (RuntimeException e) {
+            LOG.warn("报告索引读取失败: {}", e.getMessage());
             return List.of();
         }
     }
@@ -175,6 +187,54 @@ public final class ReportStore {
                 return size() > MAX_DRAFTS;
             }
         });
+    }
+
+    private void upsertIndex(String accountId, Draft d, String mdKey, String htmlKey, boolean indexed) {
+        try {
+            var db = databases.forAccount(accountId);
+            String sql = "INSERT INTO report_index(account_id, report_id, title, md_key, html_key, "
+                + "indexed, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)"
+                + db.dialect().upsertClause(java.util.List.of("account_id", "report_id"),
+                    java.util.List.of("title", "md_key", "html_key", "indexed", "created_at"));
+            db.execute(sql, accountId, d.reportId(), d.title(), mdKey, htmlKey, indexed,
+                Instant.now().toEpochMilli());
+        } catch (RuntimeException e) {
+            LOG.warn("报告索引写入失败（正文已落对象存储）: {}", e.getMessage());
+        }
+    }
+
+    /** 旧对象目录里的报告（无索引）首次访问时补登记；不覆盖已有索引。 */
+    private void ensureIndexMigrated(String accountId) {
+        try {
+            var db = databases.forAccount(accountId);
+            long count = db.query("SELECT COUNT(*) FROM report_index WHERE account_id = ?", accountId)
+                .one(Long.class).orElse(0L);
+            if (count > 0) return;
+            var byBase = new LinkedHashMap<String, String[]>();
+            for (var info : objects.list(BUCKET, prefix(accountId))) {
+                String name = fileName(info.key());
+                if (!name.startsWith("agent-")) continue;
+                String base = name.endsWith(".md") ? name.substring(0, name.length() - 3)
+                    : name.endsWith(".html") ? name.substring(0, name.length() - 5) : null;
+                if (base == null) continue;
+                var pair = byBase.computeIfAbsent(base, b -> new String[2]);
+                if (name.endsWith(".md")) pair[0] = info.key();
+                else pair[1] = info.key();
+            }
+            for (var e : byBase.entrySet()) {
+                String md = e.getValue()[0] == null ? "" : e.getValue()[0];
+                String html = e.getValue()[1] == null ? "" : e.getValue()[1];
+                if (md.isBlank() && html.isBlank()) continue;
+                String id = "legacy:" + e.getKey();
+                String sql = "INSERT INTO report_index(account_id, report_id, title, md_key, html_key, "
+                    + "indexed, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)"
+                    + db.dialect().upsertClause(java.util.List.of("account_id", "report_id"),
+                        java.util.List.of("title", "md_key", "html_key", "indexed", "created_at"));
+                db.execute(sql, accountId, id, "", md, html, false, System.currentTimeMillis());
+            }
+        } catch (Exception e) {
+            LOG.warn("旧报告索引补登记失败: {}", e.getMessage());
+        }
     }
 
     /** 旧全局 {@code outputs/reports} 归入 local（只做一次；目标有数据就不覆盖）。 */

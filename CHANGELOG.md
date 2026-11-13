@@ -2,6 +2,17 @@
 
 > 最后更新: 2026-11-13 | jujin-agent v0.1.12
 
+## 报告索引落账户库（2026-11-13）
+
+报告正文仍在对象存储，索引元数据改为账户库 `report_index`：
+
+- 本地 `V604__report_index.sql`，cloud `cloud-account/V4__report_index.sql`；
+- `ReportStore.save` 单条 upsert 写 reportId/title/mdKey/htmlKey/indexed；
+- `savedReports` 从账户库查询，不再每次列对象存储；
+- 旧对象目录中的报告首次访问时补登记索引；报告正文对象仍是唯一正文真值；
+- 测试 1789 → 1790（新增旧报告对象补索引用例）。
+
+---
 ## 索引元数据落账户库（2026-11-13）
 
 文档索引从对象 JSONL（读-改-写会丢并发条目）改为账户库表：

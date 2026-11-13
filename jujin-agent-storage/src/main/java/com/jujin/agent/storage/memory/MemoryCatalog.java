@@ -78,7 +78,7 @@ public final class MemoryCatalog {
             "触发后自动移除", null),
         new MemoryDomain("reports", MemoryScope.ACCOUNT,
             "accounts/{id}/reports", "content",
-            "Markdown/HTML 报告存档；按账户隔离，保留期清理", null),
+            "Markdown/HTML 正文在对象存储；索引元数据在账户库 report_index", null),
         new MemoryDomain("documents", MemoryScope.ACCOUNT,
             "accounts/{id}/documents", "content",
             "抽取正文在对象存储；索引元数据落账户库 document_index", null),
