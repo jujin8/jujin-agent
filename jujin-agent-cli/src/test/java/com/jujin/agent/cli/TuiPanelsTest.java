@@ -193,4 +193,18 @@ class TuiPanelsTest {
         assertFalse(all.contains("/api/ledger/pending 不可用"), all);
     }
 
+    @Test
+    void auditTableShowsOriginStatusAndPagingHint() {
+        var lines = TuiPanels.audit("""
+            {"total":2,"limit":1,"offset":0,"count":1,"hasMore":true,
+             "audit":[{"command":"export_accuracy_report","origin":"TUI",
+               "status":"OK","message":"报告已生成","createdAt":"2026-11-13T11:00:00Z"}]}""");
+        String all = String.join("\n", lines);
+        assertTrue(all.contains("共 2 条"), all);
+        assertTrue(all.contains("TUI"), all);
+        assertTrue(all.contains("export_accuracy_report"), all);
+        assertTrue(all.contains("OK"), all);
+        assertTrue(all.contains("还有更多"), all);
+    }
+
 }

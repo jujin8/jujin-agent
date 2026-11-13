@@ -2,6 +2,15 @@
 
 > 最后更新: 2026-11-13 | jujin-agent v0.1.12
 
+## 命令审计按来源/状态筛选（2026-11-13）
+
+- `GET /api/commands/audit` 的 `origin` / `status` 过滤已验证（支持
+  `WEB/TUI/AGENT` 与 `RUNNING/OK/PARTIAL/FAILED/NEEDS_APPROVAL/DENIED`）；
+- TUI 新增 `/audit [origin] [status]`，直接查看命令审计并按来源/状态筛选；
+- 新增状态过滤与 TUI 审计渲染测试；
+- 路由保持 141；测试 1848 → 1849。
+
+---
 ## 命令审计过期清理与分页（2026-11-13）
 
 - `ScheduledTasks.cleanup` 增加命令审计清理：按 `agent.command.audit.retention-days`

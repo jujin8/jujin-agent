@@ -54,12 +54,14 @@ class CommandAuditStoreTest {
             store.record("local", new CommandInvocation(ctx, "cmd_a",
                 Map.of(), CommandOrigin.WEB, null), CommandResult.ok(Map.of(), "a"));
             store.record("local", new CommandInvocation(ctx, "cmd_b",
-                Map.of(), CommandOrigin.TUI, null), CommandResult.ok(Map.of(), "b"));
+                Map.of(), CommandOrigin.TUI, null), CommandResult.failed("b failed"));
 
             assertEquals(2, store.count("local", null, null, null));
             assertEquals(1, store.count("local", "TUI", null, null));
             assertEquals(1, store.count("local", null, "cmd_a", null));
-            var tui = store.recent("local", 10, 0, "TUI", null, null);
+            assertEquals(1, store.count("local", "TUI", null, "FAILED"));
+            assertEquals(0, store.count("local", "TUI", null, "OK"));
+            var tui = store.recent("local", 10, 0, "TUI", null, "FAILED");
             assertEquals(1, tui.size());
             assertEquals("cmd_b", tui.get(0).commandId());
             assertEquals(1, store.recent("local", 10, 1, null, null, null).size());

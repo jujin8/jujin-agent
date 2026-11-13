@@ -151,6 +151,7 @@ public final class TuiMain {
                       /backfill        回填到期决策（与 Web 报告页同一命令）
                       /calibrate [source] 刷新校准（只读重算）
                       /export [source] 导出准确率报告（Markdown 文件）
+                      /audit [origin] [status] 命令审计（来源/状态筛选）
                       /model           LLM 用量与缓存命中
                       /data            渠道限流与压力
                       /sched           定时任务列表
@@ -182,6 +183,7 @@ public final class TuiMain {
             case "/backfill" -> runBackfill(t);
             case "/calibrate" -> runCalibration(t, p.length > 1 ? p[1].strip() : null);
             case "/export" -> exportAccuracyReport(t, p.length > 1 ? p[1].strip() : null);
+            case "/audit" -> printAudit(t, p.length > 1 ? p[1].strip() : null);
             case "/model" -> printLlm(t);
             case "/data" -> printDataCoverage(t);
             case "/sched" -> printSchedules(t);
@@ -710,6 +712,24 @@ public final class TuiMain {
         String json = postJsonForAccount("/api/commands/ledger_backfill",
             "{\"confirm\":true}");
         for (String line : TuiPanels.commandResult(json)) {
+            t.writer().println(line);
+        }
+        t.writer().flush();
+    }
+
+    /** `/audit [WEB|TUI|AGENT] [status]`：命令审计，服务端做来源/状态过滤。 */
+    private void printAudit(Terminal t, String args) {
+        String origin = null, status = null;
+        if (args != null && !args.isBlank()) {
+            String[] a = args.strip().split("\\s+");
+            origin = a.length > 0 ? a[0].toUpperCase(java.util.Locale.ROOT) : null;
+            status = a.length > 1 ? a[1].toUpperCase(java.util.Locale.ROOT) : null;
+        }
+        String path = "/api/commands/audit?limit=20";
+        if (origin != null && !origin.isBlank()) path += "&origin=" + encode(origin);
+        if (status != null && !status.isBlank()) path += "&status=" + encode(status);
+        String json = getForAccount(path);
+        for (String line : TuiPanels.audit(json)) {
             t.writer().println(line);
         }
         t.writer().flush();

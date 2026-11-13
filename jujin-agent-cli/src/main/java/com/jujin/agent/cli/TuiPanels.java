@@ -190,6 +190,41 @@ public final class TuiPanels {
         }
     }
 
+    /** `/audit`：命令审计的定宽表格（来源/状态由服务端过滤）。 */
+    public static List<String> audit(String json) {
+        if (json == null || json.isBlank()) return List.of("（/api/commands/audit 不可用）");
+        try {
+            var r = JsonUtils.parseObject(json);
+            long total = num(r, "total");
+            int count = (int) num(r, "count");
+            var out = new ArrayList<String>();
+            out.add("命令审计 · 共 " + total + " 条" + (count == 0 ? "（当前筛选无记录）" : ""));
+            var arr = r.getArray("audit");
+            if (arr == null || arr.isEmpty()) return out;
+            out.add(String.format("  %-11s %-6s %-22s %-10s %s",
+                "时间", "来源", "命令", "状态", "消息"));
+            for (int i = 0; i < arr.size(); i++) {
+                var o = arr.getObject(i);
+                String at = str(o, "createdAt");
+                Instant time = null;
+                try { if (at != null) time = Instant.parse(at); }
+                catch (RuntimeException ignored) { }
+                out.add(String.format("  %-11s %-6s %-22s %-10s %s",
+                    time == null ? cut(at, 11) : TIME.format(time),
+                    cut(str(o, "origin"), 6),
+                    cut(str(o, "command"), 22),
+                    cut(str(o, "status"), 10),
+                    cut(str(o, "message"), 48)));
+            }
+            if (Boolean.TRUE.equals(r.getBoolean("hasMore"))) {
+                out.add("  …还有更多；用 /audit 的 offset 参数或 API 继续查询");
+            }
+            return out;
+        } catch (RuntimeException e) {
+            return List.of("（命令审计解析失败：" + e.getMessage() + "）");
+        }
+    }
+
     /** 质量档位的固定展示顺序：同一份数据在 Web 与 TUI 上顺序一致。 */
     private static final List<String> QUALITY_ORDER =
         List.of("OK", "PARTIAL", "DEGRADED", "FAILED", "UNKNOWN");
