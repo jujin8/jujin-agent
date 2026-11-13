@@ -25,7 +25,7 @@ import java.util.Optional;
  *
  * <p>Uses Freeway {@link Database} (from DbModule) for all persistence.
  * The {@code fin_data} table is auto-created on first use.
- * Queries use named parameters ({@code :param} + {@code .param()}) for readability.
+ * Queries use named parameters ({@code :param} + {@code .bind()}) for readability.
 
  * <h2>所有权：财务指标写入（key = code + report_date），属**公开库**（fundamentals.db）</h2>
  * 公开数据每天由采集/预计算链路补，所以它**不是只读**。真正的约束是三条：
@@ -149,24 +149,24 @@ public final class FinDataStore implements com.jujin.agent.storage.port.Fundamen
             for (var ind : indicators) {
                 if (ind.reportDate() == null) continue;
                 db.query(upsertSql(db))
-                    .param("code", code)
-                    .param("report_date", LocalDate.parse(ind.reportDate().substring(0, 10)))
-                    .param("announce_date", ind.noticeDate() != null && ind.noticeDate().length() >= 10
+                    .bind("code", code)
+                    .bind("report_date", LocalDate.parse(ind.reportDate().substring(0, 10)))
+                    .bind("announce_date", ind.noticeDate() != null && ind.noticeDate().length() >= 10
                         ? LocalDate.parse(ind.noticeDate().substring(0, 10)) : null)
-                    .param("revenue", ind.revenue())
-                    .param("net_profit", ind.netProfit())
-                    .param("roe", ind.roe())
-                    .param("eps", ind.eps())
-                    .param("bps", ind.bps())
-                    .param("gross_margin", ind.grossMargin())
-                    .param("net_margin", ind.netMargin())
-                    .param("debt_ratio", ind.debtRatio())
-                    .param("current_ratio", ind.currentRatio())
-                    .param("revenue_yoy", ind.revenueYoy())
-                    .param("profit_yoy", ind.netProfitYoy())
-                    .param("op_cf_ps", ind.opCashFlowPerShare())
-                    .param("total_assets", ind.totalAssets())
-                    .param("total_equity", ind.totalEquity())
+                    .bind("revenue", ind.revenue())
+                    .bind("net_profit", ind.netProfit())
+                    .bind("roe", ind.roe())
+                    .bind("eps", ind.eps())
+                    .bind("bps", ind.bps())
+                    .bind("gross_margin", ind.grossMargin())
+                    .bind("net_margin", ind.netMargin())
+                    .bind("debt_ratio", ind.debtRatio())
+                    .bind("current_ratio", ind.currentRatio())
+                    .bind("revenue_yoy", ind.revenueYoy())
+                    .bind("profit_yoy", ind.netProfitYoy())
+                    .bind("op_cf_ps", ind.opCashFlowPerShare())
+                    .bind("total_assets", ind.totalAssets())
+                    .bind("total_equity", ind.totalEquity())
                     .execute();
             }
         } catch (Exception e) {
@@ -196,9 +196,9 @@ public final class FinDataStore implements com.jujin.agent.storage.port.Fundamen
             + " (SELECT MAX(report_date) FROM fin_data WHERE code = :code2)";
         var q = db.query(sql);
         for (var e : fields.entrySet()) {
-            if (e.getValue() != null) q.param(e.getKey(), e.getValue());
+            if (e.getValue() != null) q.bind(e.getKey(), e.getValue());
         }
-        q.param("code", code).param("code2", code);
+        q.bind("code", code).bind("code2", code);
         try { q.execute(); }
         catch (Exception ex) { LOG.debug("FinDataStore patchLatest skipped: {}", ex.getMessage()); }
     }
@@ -210,10 +210,10 @@ public final class FinDataStore implements com.jujin.agent.storage.port.Fundamen
     public List<String> queryHistory(String code, LocalDate asOf, int publishLagDays, int maxQuarters) {
         try {
             return db.query(HISTORY_SQL)
-                .param("code", code)
-                .param("lag", publishLagDays)
-                .param("as_of", asOf.toString())
-                .param("limit", maxQuarters)
+                .bind("code", code)
+                .bind("lag", publishLagDays)
+                .bind("as_of", asOf.toString())
+                .bind("limit", maxQuarters)
                 .list(FinDataEntity.class).stream()
                 .map(FinDataStore::formatAsJsonl)
                 .toList();
@@ -230,14 +230,14 @@ public final class FinDataStore implements com.jujin.agent.storage.port.Fundamen
     public String query(String code, LocalDate asOf, int publishLagDays) {
         try {
             return db.query(QUERY_LATEST_SQL)
-                .param("code", code)
-                .param("lag", publishLagDays)
-                .param("as_of", asOf.toString())
+                .bind("code", code)
+                .bind("lag", publishLagDays)
+                .bind("as_of", asOf.toString())
                 .one(Row.class)
-                .map(r -> "营收:" + nd(r.decimal("revenue"))
-                    + "亿 净利:" + nd(r.decimal("net_profit"))
-                    + "亿 ROE:" + nd(r.decimal("roe"))
-                    + "% EPS:" + nd(r.decimal("eps")))
+                .map(r -> "营收:" + nd(r.asBigDecimal("revenue"))
+                    + "亿 净利:" + nd(r.asBigDecimal("net_profit"))
+                    + "亿 ROE:" + nd(r.asBigDecimal("roe"))
+                    + "% EPS:" + nd(r.asBigDecimal("eps")))
                 .orElse("");
         } catch (Exception e) {
             LOG.warn("FinDataStore query failed for {}: {}", code, e.getMessage());
@@ -248,9 +248,9 @@ public final class FinDataStore implements com.jujin.agent.storage.port.Fundamen
     public Optional<LocalDate> earliestDate(String code) {
         try {
             return db.query("SELECT MIN(report_date) AS d FROM fin_data WHERE code = :code")
-                .param("code", code)
+                .bind("code", code)
                 .one(Row.class)
-                .map(r -> r.date("d"));
+                .map(r -> r.asLocalDate("d"));
         } catch (Exception e) { return Optional.empty(); }
     }
 
@@ -259,18 +259,18 @@ public final class FinDataStore implements com.jujin.agent.storage.port.Fundamen
         try {
             return db.query("SELECT MAX(report_date) AS d FROM fin_data "
                     + "WHERE code = :code AND report_date <= :as_of")
-                .param("code", code)
-                .param("as_of", asOf.toString())
+                .bind("code", code)
+                .bind("as_of", asOf.toString())
                 .one(Row.class)
-                .map(r -> r.date("d"));
+                .map(r -> r.asLocalDate("d"));
         } catch (Exception e) { return Optional.empty(); }
     }
 
     public int count(String code) {
         try {
             return db.query("SELECT COUNT(*) AS c FROM fin_data WHERE code = :code")
-                .param("code", code)
-                .one(Row.class).map(r -> r.integer("c")).orElse(0);
+                .bind("code", code)
+                .one(Row.class).map(r -> r.asInt("c")).orElse(0);
         } catch (Exception e) { return 0; }
     }
 
@@ -281,7 +281,7 @@ public final class FinDataStore implements com.jujin.agent.storage.port.Fundamen
                 SELECT DISTINCT code FROM fin_data
                 WHERE (roe IS NULL OR roe = 0)
                 AND report_date = (SELECT MAX(report_date) FROM fin_data f2 WHERE f2.code = fin_data.code)
-                """).list(Row.class).stream().map(r -> r.string("code")).toList();
+                """).list(Row.class).stream().map(r -> r.asString("code")).toList();
         } catch (Exception e) { return List.of(); }
     }
 

@@ -228,7 +228,7 @@ public final class AccountStore implements AccountDirectoryPort {
                 e.put("defaultMarket", a.defaultMarket().name());
                 return e;
             }).toList());
-            AtomicFile.writeString(file, JsonUtils.stringify(m));
+            AtomicFile.writeString(file, JsonUtils.toJson(m));
         } catch (IOException e) {
             LOG.error("accounts.json 保存失败 {} —— 本次账户变更未落盘", file, e);
         }

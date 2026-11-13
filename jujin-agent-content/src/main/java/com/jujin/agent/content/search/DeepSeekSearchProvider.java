@@ -57,7 +57,7 @@ public final class DeepSeekSearchProvider implements SearchProvider {
 
         String body = """
             {"query":%s,"count":%d,"need_content":false}"""
-            .formatted(JsonUtils.stringify(query.effectiveTerm()),
+            .formatted(JsonUtils.toJson(query.effectiveTerm()),
                 Math.max(1, Math.min(query.count(), SearchQuery.MAX_COUNT)));
         var req = HttpRequest.newBuilder(URI.create(endpoint("/tools/search")))
             .timeout(timeout)

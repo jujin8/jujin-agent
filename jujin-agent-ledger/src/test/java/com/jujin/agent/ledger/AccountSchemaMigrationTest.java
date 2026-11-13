@@ -89,6 +89,6 @@ class AccountSchemaMigrationTest {
 
     private static boolean tableExists(com.jujin.freeway.db.Database db, String name) {
         return db.query("SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name = :n")
-            .param("n", name).one(Integer.class).orElse(0) > 0;
+            .bind("n", name).one(Integer.class).orElse(0) > 0;
     }
 }

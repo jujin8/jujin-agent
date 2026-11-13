@@ -134,7 +134,7 @@ public final class ModelVersion {
                 o.put("lastSeen", e.lastSeen());
                 root.put(k, o);
             });
-            com.jujin.agent.storage.AtomicFile.writeString(file(), JsonUtils.stringify(root));
+            com.jujin.agent.storage.AtomicFile.writeString(file(), JsonUtils.toJson(root));
         } catch (Exception e) {
             LOG.debug("model-version 写入失败：{}", e.getMessage());
         }

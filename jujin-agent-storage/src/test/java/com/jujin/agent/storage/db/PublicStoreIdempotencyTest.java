@@ -78,8 +78,8 @@ class PublicStoreIdempotencyTest {
             store.upsert("600519", List.of(fin("2024-03-31", 999.0)));
             assertEquals(afterFirst, count(db, "fin_data"), "覆盖也不得新增行");
             double revenue = db.query("SELECT revenue FROM fin_data WHERE code=:c AND report_date=:d")
-                .param("c", "600519")
-                .param("d", LocalDate.of(2024, 3, 31))
+                .bind("c", "600519")
+                .bind("d", LocalDate.of(2024, 3, 31))
                 .one(Double.class).orElse(-1.0);
             assertEquals(999.0, revenue, 1e-9,
                 "同键重写必须覆盖（新值生效）—— 只断行数会漏掉「第二次写被静默吞掉」这种退化");

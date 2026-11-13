@@ -3,7 +3,7 @@ package com.jujin.agent.web.handler;
 import com.jujin.agent.quant.score.BatchScoringService;
 import com.jujin.freeway.ioc.event.EventBus;
 import com.jujin.agent.web.support.ApiException;
-import com.jujin.freeway.http.HttpContext;
+import com.jujin.freeway.http.HttpExchange;
 import com.jujin.freeway.http.route.RouteHandler;
 import com.jujin.freeway.ioc.annotation.Inject;
 
@@ -25,7 +25,7 @@ public final class AnalysisBatchRunHandlers {
             this.service = service;
             this.eventBus = eventBus;
         }
-        @Override public void handle(HttpContext ctx) throws Exception {
+        @Override public void handle(HttpExchange ctx) throws Exception {
             if (service.isRunning()) {
                 throw new ApiException(409, "批量评分正在运行，请稍后再试");
             }
@@ -41,7 +41,7 @@ public final class AnalysisBatchRunHandlers {
     public static final class BatchStatus implements RouteHandler {
         private final BatchScoringService service;
         public BatchStatus(@Inject BatchScoringService service) { this.service = service; }
-        @Override public void handle(HttpContext ctx) throws Exception {
+        @Override public void handle(HttpExchange ctx) throws Exception {
             var status = service.getLastStatus();
             var m = status.toJson();
             m.put("running", service.isRunning());
@@ -53,7 +53,7 @@ public final class AnalysisBatchRunHandlers {
     public static final class BatchStop implements RouteHandler {
         private final BatchScoringService service;
         public BatchStop(@Inject BatchScoringService service) { this.service = service; }
-        @Override public void handle(HttpContext ctx) throws Exception {
+        @Override public void handle(HttpExchange ctx) throws Exception {
             service.cancel();
             ctx.sendJson(200, Map.of("status", "cancelling"));
         }

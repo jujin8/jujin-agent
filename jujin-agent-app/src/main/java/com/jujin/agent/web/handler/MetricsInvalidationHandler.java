@@ -2,7 +2,7 @@ package com.jujin.agent.web.handler;
 
 import com.jujin.agent.ledger.AttributionStore;
 import com.jujin.agent.ledger.AttributionStorePort;
-import com.jujin.freeway.http.HttpContext;
+import com.jujin.freeway.http.HttpExchange;
 import com.jujin.freeway.http.route.RouteHandler;
 import com.jujin.freeway.ioc.annotation.Inject;
 
@@ -40,7 +40,7 @@ public final class MetricsInvalidationHandler implements RouteHandler {
     }
 
     @Override
-    public void handle(HttpContext ctx) throws Exception {
+    public void handle(HttpExchange ctx) throws Exception {
         // 只统计当前请求账户；跨账户合计由运维/管理员接口另做。
         var kinds = ledger.invalidationKindsAll(new String[]{requestAccounts.id()});
 

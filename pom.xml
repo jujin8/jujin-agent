@@ -7,7 +7,7 @@
     <parent>
         <groupId>com.jujin8.freeway</groupId>
         <artifactId>freeway-parent</artifactId>
-        <version>1.5.7</version>
+        <version>2.0.0-SNAPSHOT</version>
     </parent>
 
     <artifactId>jujin-agent</artifactId>
@@ -27,7 +27,7 @@
     <properties>
         <!-- 前端构建开关：-DskipFrontend=true 跳过 npm/vite（后端-only 迭代用） -->
         <skipFrontend>false</skipFrontend>
-        <freeway.version>1.5.7</freeway.version>
+        <freeway.version>2.0.0-SNAPSHOT</freeway.version>
     </properties>
 
     <dependencyManagement>
@@ -132,7 +132,7 @@
             <!--
               关掉继承来的 GPG 签名。
 
-              来源：freeway-parent:1.5.7 把 maven-gpg-plugin 绑在 verify 相位的
+              来源：freeway-parent 把 maven-gpg-plugin 绑在 verify 相位的
               sign-artifacts 上，**无 profile 门控、无条件执行**。本工程是应用
               （打可执行 jar），不向 Maven Central 发布，签名没有意义；而它的代价是
               `mvn install` / `mvn verify` 必须带 -Dgpg.skip=true，否则因为没有 gpg

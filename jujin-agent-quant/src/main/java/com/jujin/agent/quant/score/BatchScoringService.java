@@ -158,7 +158,7 @@ public final class BatchScoringService {
             Files.createDirectories(batchDir(today));
             var sb = new StringBuilder(scores.size() * 120);
             for (var s : scores)
-                sb.append(JsonUtils.stringify(s.toJson())).append('\n');
+                sb.append(JsonUtils.toJson(s.toJson())).append('\n');
             Files.writeString(scoresFile(today), sb.toString());
 
             // 更新 latest 符号链接

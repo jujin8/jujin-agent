@@ -95,7 +95,7 @@ public final class PostgresSessionStore implements SessionStorePort {
         for (Row r : db.query("SELECT partition_month FROM cloud_session_event_month "
                 + "WHERE account_id = ? AND session_id = ? ORDER BY partition_month",
                 accountId, sessionId).list(Row.class)) {
-            out.add(table(r.string("partition_month")));
+            out.add(table(r.asString("partition_month")));
         }
         return out;
     }
@@ -129,9 +129,9 @@ public final class PostgresSessionStore implements SessionStorePort {
         return db.query("SELECT meta, queue, live_at, progress_at, seq, updated_at "
                 + "FROM cloud_session WHERE account_id = ? AND session_id = ?", accountId, sessionId)
             .one(Row.class)
-            .map(r -> new SessionRow(r.string("meta"), r.string("queue"),
-                r.longValue("live_at"), r.longValue("progress_at"),
-                r.longValue("seq"), r.longValue("updated_at")))
+            .map(r -> new SessionRow(r.asString("meta"), r.asString("queue"),
+                r.asLong("live_at"), r.asLong("progress_at"),
+                r.asLong("seq"), r.asLong("updated_at")))
             .orElse(null);
     }
 
@@ -289,7 +289,7 @@ public final class PostgresSessionStore implements SessionStorePort {
             db.execute("INSERT INTO " + t + "(account_id, session_id, seq, type, at, data) "
                     + "VALUES (?, ?, ?, ?, ?, ?)",
                 accountId, sessionId, envelope.seq(), envelope.type(), envelope.at(),
-                JsonUtils.stringify(envelope.data()));
+                JsonUtils.toJson(envelope.data()));
         } catch (RuntimeException e) {
             // 幂等重试/唯一键竞态：同 seq 已落表就视为成功
             if (db.query("SELECT COUNT(*) AS n FROM " + t
@@ -335,10 +335,10 @@ public final class PostgresSessionStore implements SessionStorePort {
         var out = new ArrayList<SessionStore.Meta>();
         for (Row r : db.query("SELECT session_id, updated_at FROM cloud_session "
                 + "WHERE account_id = ? ORDER BY updated_at DESC", accountId).list(Row.class)) {
-            String sid = r.string("session_id");
+            String sid = r.asString("session_id");
             out.add(new SessionStore.Meta(sid, null,
-                Instant.ofEpochMilli(r.longValue("updated_at")),
-                Instant.ofEpochMilli(r.longValue("updated_at")),
+                Instant.ofEpochMilli(r.asLong("updated_at")),
+                Instant.ofEpochMilli(r.asLong("updated_at")),
                 visible(accountId, sid), turnState(accountId, sid),
                 (int) countEvents(accountId, sid)));
         }
@@ -366,7 +366,7 @@ public final class PostgresSessionStore implements SessionStorePort {
         meta.put("updatedAt", Instant.now().toString());
         db.execute("UPDATE cloud_session SET meta = ?, updated_at = ? "
                 + "WHERE account_id = ? AND session_id = ?",
-            JsonUtils.stringify(meta), System.currentTimeMillis(), accountId, sessionId);
+            JsonUtils.toJson(meta), System.currentTimeMillis(), accountId, sessionId);
     }
 
     @Override
@@ -384,7 +384,7 @@ public final class PostgresSessionStore implements SessionStorePort {
                 o.put("at", it.at());
                 o.put("written", it.messageWritten());
             }
-            json = JsonUtils.stringify(root);
+            json = JsonUtils.toJson(root);
         }
         db.execute("UPDATE cloud_session SET queue = ?, updated_at = ? "
                 + "WHERE account_id = ? AND session_id = ?",
@@ -420,8 +420,8 @@ public final class PostgresSessionStore implements SessionStorePort {
         var out = new ArrayList<SessionStore.PendingQueue>();
         for (Row r : db.query("SELECT account_id, session_id FROM cloud_session "
                 + "WHERE queue IS NOT NULL").list(Row.class)) {
-            String accountId = r.string("account_id");
-            String sessionId = r.string("session_id");
+            String accountId = r.asString("account_id");
+            String sessionId = r.asString("session_id");
             var q = loadQueue(accountId, sessionId);
             if (!q.empty()) out.add(new SessionStore.PendingQueue(accountId, sessionId, q));
         }
@@ -455,7 +455,7 @@ public final class PostgresSessionStore implements SessionStorePort {
                     + "VALUES ('session-archive', ?, ?)", owner, expires);
                 return true;
             }
-            if (current.longValue("expires_at") > now && !owner.equals(current.string("owner"))) {
+            if (current.asLong("expires_at") > now && !owner.equals(current.asString("owner"))) {
                 return false;
             }
             return db.execute("UPDATE cloud_archive_lease SET owner = ?, expires_at = ? "
@@ -484,10 +484,10 @@ public final class PostgresSessionStore implements SessionStorePort {
             var rows = db.query("SELECT account_id, session_id, seq, type, at, data "
                     + "FROM cloud_session_event").list(Row.class);
             for (Row r : rows) {
-                String accountId = r.string("account_id");
-                String sessionId = r.string("session_id");
-                long seq = r.longValue("seq");
-                long at = r.longValue("at");
+                String accountId = r.asString("account_id");
+                String sessionId = r.asString("session_id");
+                long seq = r.asLong("seq");
+                long at = r.asLong("at");
                 String month = monthOf(at);
                 ensurePartition(month);
                 indexMonth(accountId, sessionId, month);
@@ -498,7 +498,7 @@ public final class PostgresSessionStore implements SessionStorePort {
                 if (n == 0) {
                     db.execute("INSERT INTO " + t + "(account_id, session_id, seq, type, at, data) "
                             + "VALUES (?, ?, ?, ?, ?, ?)",
-                        accountId, sessionId, seq, r.string("type"), at, r.string("data"));
+                        accountId, sessionId, seq, r.asString("type"), at, r.asString("data"));
                 }
             }
             if (!rows.isEmpty()) db.execute("DELETE FROM cloud_session_event");
@@ -519,7 +519,7 @@ public final class PostgresSessionStore implements SessionStorePort {
         int archived = 0;
         for (Row r : db.query("SELECT partition_month FROM cloud_session_event_partition "
                 + "WHERE partition_month < ? ORDER BY partition_month", cutoff).list(Row.class)) {
-            String month = r.string("partition_month");
+            String month = r.asString("partition_month");
             String t = table(month);
             long now = System.currentTimeMillis();
             int rows = db.execute("INSERT INTO cloud_session_event_archive"
@@ -541,10 +541,10 @@ public final class PostgresSessionStore implements SessionStorePort {
         try {
             for (Row r : db.query("SELECT account_id, session_id, events, seq FROM cloud_session "
                     + "WHERE events IS NOT NULL AND events <> ''").list(Row.class)) {
-                String accountId = r.string("account_id");
-                String sessionId = r.string("session_id");
-                long maxSeq = r.longValue("seq");
-                for (String line : r.string("events").split("\\R")) {
+                String accountId = r.asString("account_id");
+                String sessionId = r.asString("session_id");
+                long maxSeq = r.asLong("seq");
+                for (String line : r.asString("events").split("\\R")) {
                     if (line.isBlank()) continue;
                     try {
                         var e = parse(line);
@@ -556,7 +556,7 @@ public final class PostgresSessionStore implements SessionStorePort {
                             db.execute("INSERT INTO cloud_session_event(account_id, session_id, "
                                     + "seq, type, at, data) VALUES (?, ?, ?, ?, ?, ?)",
                                 accountId, sessionId, e.seq(), e.type(), e.at(),
-                                JsonUtils.stringify(e.data()));
+                                JsonUtils.toJson(e.data()));
                         }
                         maxSeq = Math.max(maxSeq, e.seq());
                     } catch (RuntimeException ignored) {
@@ -575,13 +575,13 @@ public final class PostgresSessionStore implements SessionStorePort {
 
     private static EventProtocol.Envelope toEnvelope(Row r) {
         try {
-            JsonObject data = JsonUtils.parseObject(r.string("data"));
+            JsonObject data = JsonUtils.parseObject(r.asString("data"));
             Map<String, Object> map = data == null ? Map.of() : data.toMap();
-            return new EventProtocol.Envelope(EventProtocol.VERSION, r.longValue("seq"),
-                r.string("type"), r.longValue("at"), map);
+            return new EventProtocol.Envelope(EventProtocol.VERSION, r.asLong("seq"),
+                r.asString("type"), r.asLong("at"), map);
         } catch (RuntimeException e) {
-            return new EventProtocol.Envelope(EventProtocol.VERSION, r.longValue("seq"),
-                r.string("type"), r.longValue("at"), Map.of());
+            return new EventProtocol.Envelope(EventProtocol.VERSION, r.asLong("seq"),
+                r.asString("type"), r.asLong("at"), Map.of());
         }
     }
 

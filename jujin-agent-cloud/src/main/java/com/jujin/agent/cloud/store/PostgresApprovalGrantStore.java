@@ -53,7 +53,7 @@ public final class PostgresApprovalGrantStore implements ApprovalGrantStore {
         if (key == null) return List.of();
         return db.query("SELECT tool FROM cloud_approval_grant WHERE account_id = ? AND session_id = ? "
                 + "ORDER BY tool", key.accountId(), key.sessionId())
-            .list(Row.class).stream().map(r -> r.string("tool")).toList();
+            .list(Row.class).stream().map(r -> r.asString("tool")).toList();
     }
 
     @Override

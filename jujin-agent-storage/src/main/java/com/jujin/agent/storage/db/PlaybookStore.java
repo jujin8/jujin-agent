@@ -84,11 +84,11 @@ public final class PlaybookStore implements com.jujin.agent.storage.port.Playboo
                 + " case_ids, status, version)"
                 + " VALUES (:a, :id, :role, :slice, :stance, :finding, :rule,"
                 + " :n, :hits, :avg, :cases, 'candidate', 1)")
-            .param("a", accountId).param("id", e.id()).param("role", e.role())
-            .param("slice", e.sliceKey()).param("stance", e.stance())
-            .param("finding", e.finding()).param("rule", e.rule())
-            .param("n", e.evidenceSamples()).param("hits", e.evidenceHits())
-            .param("avg", e.evidenceAvgRet()).param("cases", e.caseIds())
+            .bind("a", accountId).bind("id", e.id()).bind("role", e.role())
+            .bind("slice", e.sliceKey()).bind("stance", e.stance())
+            .bind("finding", e.finding()).bind("rule", e.rule())
+            .bind("n", e.evidenceSamples()).bind("hits", e.evidenceHits())
+            .bind("avg", e.evidenceAvgRet()).bind("cases", e.caseIds())
             .execute();
         return true;
     }
@@ -99,11 +99,11 @@ public final class PlaybookStore implements com.jujin.agent.storage.port.Playboo
         db(accountId).query("UPDATE playbook_entry SET status = :st, verify_note = :note,"
                 + " holdout_samples = :hs, holdout_hit_rate = :hr, verified_at = :now"
                 + " WHERE account_id = :a AND id = :id AND status = 'candidate'")
-            .param("st", pass ? "verified" : "rejected")
-            .param("note", note)
-            .param("hs", holdoutSamples).param("hr", holdoutHitRate)
-            .param("now", LocalDateTime.now())
-            .param("a", accountId).param("id", id)
+            .bind("st", pass ? "verified" : "rejected")
+            .bind("note", note)
+            .bind("hs", holdoutSamples).bind("hr", holdoutHitRate)
+            .bind("now", LocalDateTime.now())
+            .bind("a", accountId).bind("id", id)
             .execute();
     }
 
@@ -112,7 +112,7 @@ public final class PlaybookStore implements com.jujin.agent.storage.port.Playboo
         var r = db(accountId).query("UPDATE playbook_entry SET status = 'active',"
                 + " activated_at = :now, version = version + 1"
                 + " WHERE account_id = :a AND id = :id AND status = 'verified'")
-            .param("now", LocalDateTime.now()).param("a", accountId).param("id", id)
+            .bind("now", LocalDateTime.now()).bind("a", accountId).bind("id", id)
             .execute();
         return r != null && r.rows() > 0;
     }
@@ -122,7 +122,7 @@ public final class PlaybookStore implements com.jujin.agent.storage.port.Playboo
         var r = db(accountId).query("UPDATE playbook_entry SET status = 'retired',"
                 + " verify_note = COALESCE(:why, verify_note), version = version + 1"
                 + " WHERE account_id = :a AND id = :id AND status = 'active'")
-            .param("why", reason).param("a", accountId).param("id", id)
+            .bind("why", reason).bind("a", accountId).bind("id", id)
             .execute();
         return r != null && r.rows() > 0;
     }
@@ -131,7 +131,7 @@ public final class PlaybookStore implements com.jujin.agent.storage.port.Playboo
 
     public PlaybookEntry get(String accountId, String id) {
         return db(accountId).query("SELECT * FROM playbook_entry WHERE account_id = :a AND id = :id")
-            .param("a", accountId).param("id", id)
+            .bind("a", accountId).bind("id", id)
             .one(Row.class).map(PlaybookStore::toEntry).orElse(null);
     }
 
@@ -139,8 +139,8 @@ public final class PlaybookStore implements com.jujin.agent.storage.port.Playboo
         var sql = new StringBuilder("SELECT * FROM playbook_entry WHERE account_id = :a");
         if (status != null && !status.isBlank()) sql.append(" AND status = :st");
         sql.append(" ORDER BY created_at DESC");
-        var q = db(accountId).query(sql.toString()).param("a", accountId);
-        if (status != null && !status.isBlank()) q = q.param("st", status);
+        var q = db(accountId).query(sql.toString()).bind("a", accountId);
+        if (status != null && !status.isBlank()) q = q.bind("st", status);
         return q.list(Row.class).stream().map(PlaybookStore::toEntry).toList();
     }
 
@@ -184,15 +184,15 @@ public final class PlaybookStore implements com.jujin.agent.storage.port.Playboo
 
     private static PlaybookEntry toEntry(Row r) {
         return new PlaybookEntry(
-            r.string("id"), r.string("role"), r.string("slice_key"), r.string("stance"),
-            r.string("finding"), r.string("rule"),
-            r.integer("evidence_samples") == null ? 0 : r.integer("evidence_samples"),
-            r.integer("evidence_hits") == null ? 0 : r.integer("evidence_hits"),
+            r.asString("id"), r.asString("role"), r.asString("slice_key"), r.asString("stance"),
+            r.asString("finding"), r.asString("rule"),
+            r.asInt("evidence_samples") == null ? 0 : r.asInt("evidence_samples"),
+            r.asInt("evidence_hits") == null ? 0 : r.asInt("evidence_hits"),
             r.get("evidence_avg_ret", Double.class),
-            r.string("case_ids"), r.string("status"),
-            r.integer("version") == null ? 1 : r.integer("version"),
-            r.string("verify_note"),
-            r.integer("holdout_samples"),
+            r.asString("case_ids"), r.asString("status"),
+            r.asInt("version") == null ? 1 : r.asInt("version"),
+            r.asString("verify_note"),
+            r.asInt("holdout_samples"),
             r.get("holdout_hit_rate", Double.class),
             dateTime(r, "created_at"), dateTime(r, "verified_at"), dateTime(r, "activated_at"));
     }

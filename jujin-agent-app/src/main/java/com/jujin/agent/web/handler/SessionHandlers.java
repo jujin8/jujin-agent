@@ -8,7 +8,7 @@ import com.jujin.agent.session.SessionStore;
 import com.jujin.agent.session.SessionStorePort;
 import com.jujin.agent.harness.session.SessionHub;
 import com.jujin.freeway.commons.json.JsonUtils;
-import com.jujin.freeway.http.HttpContext;
+import com.jujin.freeway.http.HttpExchange;
 import com.jujin.freeway.http.route.RouteHandler;
 import com.jujin.freeway.http.sse.SseEmitter;
 import com.jujin.freeway.ioc.annotation.Inject;
@@ -50,7 +50,7 @@ public final class SessionHandlers {
         }
 
         @Override
-        public void handle(HttpContext ctx) throws Exception {
+        public void handle(HttpExchange ctx) throws Exception {
             String sessionId = pathVar(ctx, "id");
             if (sessionId == null || sessionId.isBlank()) throw badRequest("缺少会话 id");
 
@@ -71,7 +71,7 @@ public final class SessionHandlers {
             }
 
             try (SseEmitter emitter = ctx.sse()) {
-                emitter.from(hub.stream(accountId, sessionId, after));
+                emitter.pipe(hub.stream(accountId, sessionId, after));
             }
         }
     }
@@ -94,7 +94,7 @@ public final class SessionHandlers {
         }
 
         @Override
-        public void handle(HttpContext ctx) throws Exception {
+        public void handle(HttpExchange ctx) throws Exception {
             String sessionId = pathVar(ctx, "id");
             if (sessionId == null || sessionId.isBlank()) throw badRequest("缺少会话 id");
             // 停止 = 中止这一轮 + **暂停队列**（排队的消息不丢，但不自动续跑）
@@ -126,7 +126,7 @@ public final class SessionHandlers {
         }
 
         @Override
-        public void handle(HttpContext ctx) throws Exception {
+        public void handle(HttpExchange ctx) throws Exception {
             String sessionId = pathVar(ctx, "id");
             if (sessionId == null || sessionId.isBlank()) throw badRequest("缺少会话 id");
             int queued = turns.resumeQueue(requestAccounts.require(), sessionId, false);
@@ -163,7 +163,7 @@ public final class SessionHandlers {
 
         @Override
         @SuppressWarnings("unchecked")
-        public void handle(HttpContext ctx) throws Exception {
+        public void handle(HttpExchange ctx) throws Exception {
             String sessionId = pathVar(ctx, "id");
             if (sessionId == null || sessionId.isBlank()) throw badRequest("缺少会话 id");
             Map<String, Object> body = ctx.bodyAsJson(Map.class);
@@ -228,7 +228,7 @@ public final class SessionHandlers {
 
         @Override
         @SuppressWarnings("unchecked")
-        public void handle(HttpContext ctx) throws Exception {
+        public void handle(HttpExchange ctx) throws Exception {
             String sessionId = pathVar(ctx, "id");
             if (sessionId == null || sessionId.isBlank()) throw badRequest("缺少会话 id");
 
@@ -281,7 +281,7 @@ public final class SessionHandlers {
         }
 
         @Override
-        public void handle(HttpContext ctx) throws Exception {
+        public void handle(HttpExchange ctx) throws Exception {
             String accountId = requestAccounts.id();
             var out = new ArrayList<Map<String, Object>>();
             for (var meta : store.sessions(accountId)) {

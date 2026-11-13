@@ -1,6 +1,6 @@
 package com.jujin.agent.web.handler;
 
-import com.jujin.freeway.http.HttpContext;
+import com.jujin.freeway.http.HttpExchange;
 import org.junit.jupiter.api.Test;
 
 import java.util.HashMap;
@@ -17,16 +17,16 @@ class SpaFallbackHandlerTest {
         int status;
         String json;
 
-        HttpContext proxy() {
-            return (HttpContext) java.lang.reflect.Proxy.newProxyInstance(
-                HttpContext.class.getClassLoader(),
-                new Class<?>[]{HttpContext.class},
+        HttpExchange proxy() {
+            return (HttpExchange) java.lang.reflect.Proxy.newProxyInstance(
+                HttpExchange.class.getClassLoader(),
+                new Class<?>[]{HttpExchange.class},
                 (p, m, a) -> switch (m.getName()) {
                     case "path" -> path;
                     case "sendJson" -> { status = (int) a[0]; json = String.valueOf(a[1]); yield null; }
                     case "setStatus" -> { status = (int) a[0]; yield p; }
                     case "setHeader" -> p;
-                    case "output" -> null;
+                    case "body" -> null;
                     case "toString" -> "FakeCtx";
                     case "hashCode" -> System.identityHashCode(p);
                     case "equals" -> p == a[0];

@@ -132,13 +132,13 @@ public final class PostgresTurnQueueBackend implements TurnQueueBackend {
                     key.accountId(), key.sessionId()).one(Row.class).orElse(null);
             if (row == null) return null;
             db.execute("DELETE FROM cloud_turn_queue WHERE account_id = ? AND session_id = ? AND pos = ?",
-                key.accountId(), key.sessionId(), row.longValue("pos"));
+                key.accountId(), key.sessionId(), row.asLong("pos"));
             db.execute("UPDATE cloud_turn_queue_state SET queued = CASE WHEN queued > 0 "
                     + "THEN queued - 1 ELSE 0 END WHERE account_id = ? AND session_id = ?",
                 key.accountId(), key.sessionId());
-            return new TurnQueue.Item(key.accountId(), key.sessionId(), row.string("message"),
-                row.integer("hitl") != null && row.integer("hitl") == 1, row.longValue("at"),
-                row.integer("written") != null && row.integer("written") == 1);
+            return new TurnQueue.Item(key.accountId(), key.sessionId(), row.asString("message"),
+                row.asInt("hitl") != null && row.asInt("hitl") == 1, row.asLong("at"),
+                row.asInt("written") != null && row.asInt("written") == 1);
         }
     }
 
@@ -179,9 +179,9 @@ public final class PostgresTurnQueueBackend implements TurnQueueBackend {
         for (Row row : db.query("SELECT message, hitl, at, written FROM cloud_turn_queue "
                 + "WHERE account_id = ? AND session_id = ? ORDER BY pos", key.accountId(), key.sessionId())
             .list(Row.class)) {
-            out.add(new TurnQueue.Item(key.accountId(), key.sessionId(), row.string("message"),
-                row.integer("hitl") != null && row.integer("hitl") == 1, row.longValue("at"),
-                row.integer("written") != null && row.integer("written") == 1));
+            out.add(new TurnQueue.Item(key.accountId(), key.sessionId(), row.asString("message"),
+                row.asInt("hitl") != null && row.asInt("hitl") == 1, row.asLong("at"),
+                row.asInt("written") != null && row.asInt("written") == 1));
         }
         return List.copyOf(out);
     }

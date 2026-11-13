@@ -1,6 +1,6 @@
 package com.jujin.agent.web;
 
-import com.jujin.freeway.http.HttpContext;
+import com.jujin.freeway.http.HttpExchange;
 import com.jujin.freeway.http.filter.HttpFilter;
 import com.jujin.freeway.http.route.RouteHandler;
 import com.jujin.freeway.ioc.annotation.Inject;
@@ -27,7 +27,7 @@ public final class LlmGateFilter implements HttpFilter {
     }
 
     @Override
-    public void doFilter(HttpContext ctx, RouteHandler next) throws Exception {
+    public void doFilter(HttpExchange ctx, RouteHandler next) throws Exception {
         // 先判路径（26 个模板，纯内存匹配）：非 LLM 路径跳过级联解析，绝大多数请求零额外开销
         if (!LlmGate.isLlmPath(ctx.path()) || isReady()) {
             next.handle(ctx);

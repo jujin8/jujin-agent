@@ -81,7 +81,7 @@ public final class FileAgentMemoryRepository implements AgentMemoryRepository {
             o.put("source", e.source());
         }
         try {
-            AtomicFile.writeString(file(accountId), JsonUtils.stringifyPretty(root));
+            AtomicFile.writeString(file(accountId), JsonUtils.toPrettyJson(root));
         } catch (IOException e) {
             LOG.warn("长期记忆写入失败（本轮不落盘）{}: {}", file(accountId), e.getMessage());
         }

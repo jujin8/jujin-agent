@@ -21,7 +21,7 @@ public final class PostgresUserProfileStore implements UserProfilePort {
     @Override
     public void save(InvestorProfile profile) {
         if (profile == null || !profile.isValid()) return;
-        String json = JsonUtils.stringify(profile);
+        String json = JsonUtils.toJson(profile);
         int rows = db.execute("UPDATE cloud_user_profile SET payload = ?, updated_at = ? "
                 + "WHERE user_id = ?", json, System.currentTimeMillis(), profile.userId()).rows();
         if (rows == 0) {
@@ -33,7 +33,7 @@ public final class PostgresUserProfileStore implements UserProfilePort {
     @Override
     public Optional<InvestorProfile> load(String userId) {
         var json = db.query("SELECT payload FROM cloud_user_profile WHERE user_id = ?", userId)
-            .one(Row.class).map(r -> r.string("payload")).orElse(null);
+            .one(Row.class).map(r -> r.asString("payload")).orElse(null);
         if (json == null) return Optional.empty();
         try {
             return Optional.of(UserProfileStore.parseProfile(JsonUtils.parse(json)));

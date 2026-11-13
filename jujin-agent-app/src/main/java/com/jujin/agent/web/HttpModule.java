@@ -40,7 +40,7 @@ public final class HttpModule implements ModuleEx {
         b.bind(com.jujin.agent.web.support.RequestAccounts.class)
             .to(com.jujin.agent.web.support.RequestAccounts.class);
         // 过滤器由容器延迟实例化（@Inject SymbolSource），就绪态每次请求现算
-        b.contribute(HttpFilter.class).add(LlmGateFilter.class);
+        b.contribute(HttpFilter.class).addDeferred(LlmGateFilter.class);
 
         var r = b.contribute(Route.class);
 

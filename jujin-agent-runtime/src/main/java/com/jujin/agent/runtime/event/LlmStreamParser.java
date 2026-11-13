@@ -134,6 +134,6 @@ public final class LlmStreamParser {
 
     /** 从 Map 形式（测试便利）。 */
     static String frameOf(String contentDelta) {
-        return "data: {\"choices\":[{\"delta\":{\"content\":" + JsonUtils.stringify(contentDelta) + "}}]}";
+        return "data: {\"choices\":[{\"delta\":{\"content\":" + JsonUtils.toJson(contentDelta) + "}}]}";
     }
 }

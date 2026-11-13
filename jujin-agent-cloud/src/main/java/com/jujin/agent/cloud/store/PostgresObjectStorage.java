@@ -76,8 +76,8 @@ public final class PostgresObjectStorage implements ObjectStoragePort {
                 bucket, p + "%").list(Row.class);
             List<ObjectInfo> out = new ArrayList<>();
             for (Row r : rows) {
-                out.add(new ObjectInfo(r.string("object_key"), r.longValue("size_bytes"),
-                    r.instant("updated_at")));
+                out.add(new ObjectInfo(r.asString("object_key"), r.asLong("size_bytes"),
+                    r.asInstant("updated_at")));
             }
             return out;
         } catch (RuntimeException e) {

@@ -1,7 +1,7 @@
 package com.jujin.agent.web.handler;
 
 import com.jujin.agent.assess.core.LlmUsageTracker;
-import com.jujin.freeway.http.HttpContext;
+import com.jujin.freeway.http.HttpExchange;
 import com.jujin.freeway.http.route.RouteHandler;
 
 import java.util.LinkedHashMap;
@@ -25,7 +25,7 @@ import java.util.Map;
 public final class MetricsLlmHandler implements RouteHandler {
 
     @Override
-    public void handle(HttpContext ctx) throws Exception {
+    public void handle(HttpExchange ctx) throws Exception {
         var s = LlmUsageTracker.snapshot();
         var m = new LinkedHashMap<String, Object>();
         m.put("requests", s.requests());

@@ -11,7 +11,7 @@ import com.jujin.agent.assess.engine.DiagnosisEngine;
 import com.jujin.agent.assess.store.DiagnosisStorePort;
 
 import com.jujin.agent.storage.*;
-import com.jujin.freeway.http.HttpContext;
+import com.jujin.freeway.http.HttpExchange;
 import com.jujin.freeway.http.route.RouteHandler;
 import com.jujin.freeway.ioc.annotation.Inject;
 
@@ -45,7 +45,7 @@ public final class AnalysisDiagnosisHandlers {
                              @Inject com.jujin.agent.web.support.RequestAccounts requestAccounts) {
             this.graph = graph; this.wl = wl; this.requestAccounts = requestAccounts;
         }
-        @Override public void handle(HttpContext ctx) throws Exception {
+        @Override public void handle(HttpExchange ctx) throws Exception {
             // {market} 无约束时 GET batch/status 落入本路由（market="status"）→ 400 而非 500
             String marketStr = pathVar(ctx, "market");
             Market m = marketParam(marketStr);
@@ -83,7 +83,7 @@ public final class AnalysisDiagnosisHandlers {
             this.assembly = assembly; this.freshness = freshness;
             this.requestAccounts = requestAccounts;
         }
-        @Override public void handle(HttpContext ctx) throws Exception {
+        @Override public void handle(HttpExchange ctx) throws Exception {
             String code = decode(pathVar(ctx, "code"));
             String mode = queryParam(ctx, "mode");
             // 尊重画像：rerun 前按传入 investStyle 执行并按同 style + 指纹入库，

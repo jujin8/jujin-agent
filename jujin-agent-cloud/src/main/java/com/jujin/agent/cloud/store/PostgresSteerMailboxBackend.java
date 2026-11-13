@@ -78,7 +78,7 @@ public final class PostgresSteerMailboxBackend implements SteerMailboxBackend {
             for (Row row : db.query("SELECT id, text FROM cloud_steer_note "
                     + "WHERE account_id = ? AND session_id = ? ORDER BY pos",
                 key.accountId(), key.sessionId()).list(Row.class)) {
-                out.add(new SteerNote(row.string("id"), row.string("text")));
+                out.add(new SteerNote(row.asString("id"), row.asString("text")));
             }
             if (!out.isEmpty()) {
                 db.execute("DELETE FROM cloud_steer_note WHERE account_id = ? AND session_id = ?",

@@ -53,7 +53,7 @@ class CloudEntryWiringTest {
 
     private static String token() throws Exception {
         String header = b64("{\"alg\":\"HS256\",\"typ\":\"JWT\"}");
-        String payload = b64(JsonUtils.stringify(Map.of(
+        String payload = b64(JsonUtils.toJson(Map.of(
             "aud", "jujin-agent", "sub", "user_1", "account_id", "local",
             "exp", System.currentTimeMillis() / 1000 + 60, "request_id", "req-entry")));
         String input = header + "." + payload;

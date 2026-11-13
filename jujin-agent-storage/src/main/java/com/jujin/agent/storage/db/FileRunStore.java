@@ -197,7 +197,7 @@ public final class FileRunStore implements RunStore {
         if (h.summary() != null) o.put("summary", h.summary());
         if (h.error() != null) o.put("error", h.error());
         try {
-            AtomicFile.writeString(fileOf(h.id()), JsonUtils.stringify(o));
+            AtomicFile.writeString(fileOf(h.id()), JsonUtils.toJson(o));
         } catch (IOException e) {
             throw new IllegalStateException("写入 run " + h.id() + " 失败：" + e.getMessage(), e);
         }

@@ -64,7 +64,7 @@ public final class NodeDetailCache {
             nd.put("summary", e.getValue().summary());
             obj.put(e.getKey(), nd);
         }
-        return JsonUtils.stringify(obj);
+        return JsonUtils.toJson(obj);
     }
 
     /** 解析 JSON；格式版本高于代码、空内容或坏 JSON 都返回 null（缓存未命中）。 */

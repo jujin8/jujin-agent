@@ -33,7 +33,7 @@ public final class PostgresTurnLeaseStore implements TurnLeaseStore {
         }
         synchronized (this) {
             var row = row(key);
-            if (row != null && row.longValue("expires_at") > now) return false;
+            if (row != null && row.asLong("expires_at") > now) return false;
             if (row == null) {
                 db.execute("INSERT INTO cloud_turn_lease(account_id, session_id, generation, "
                         + "expires_at, cancel_requested, stall_notified, updated_at) "

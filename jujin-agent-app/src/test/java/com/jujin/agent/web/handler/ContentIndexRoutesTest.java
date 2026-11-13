@@ -9,7 +9,7 @@ import com.jujin.agent.runtime.identity.RequestContext;
 import com.jujin.agent.storage.db.AccountDatabases;
 import com.jujin.agent.storage.object.FileObjectStorage;
 import com.jujin.agent.web.support.RequestAccounts;
-import com.jujin.freeway.http.HttpContext;
+import com.jujin.freeway.http.HttpExchange;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -142,28 +142,29 @@ class ContentIndexRoutesTest {
         String body;
         byte[] binary;
 
-        HttpContext proxy() {
-            return (HttpContext) java.lang.reflect.Proxy.newProxyInstance(
-                HttpContext.class.getClassLoader(), new Class<?>[]{HttpContext.class},
+        HttpExchange proxy() {
+            return (HttpExchange) java.lang.reflect.Proxy.newProxyInstance(
+                HttpExchange.class.getClassLoader(), new Class<?>[]{HttpExchange.class},
                 (p, m, a) -> switch (m.getName()) {
                     case "queryParam" -> Optional.ofNullable(query.get((String) a[0]));
                     case "sendJson" -> {
-                        json = com.jujin.freeway.commons.json.JsonUtils.stringify(a[1]);
+                        json = com.jujin.freeway.commons.json.JsonUtils.toJson(a[1]);
                         yield null;
                     }
                     case "setHeader" -> {
                         headers.put((String) a[0], (String) a[1]);
                         yield null;
                     }
-                    case "send" -> {
+                    case "sendText" -> {
                         body = (String) a[1];
                         yield null;
                     }
-                    case "output" -> {
+                    case "body" -> {
                         if (a[0] instanceof byte[] bytes) binary = bytes;
                         else body = (String) a[0];
                         yield null;
                     }
+                    case "setStatus" -> p;
                     case "toString" -> "FakeCtx";
                     case "hashCode" -> System.identityHashCode(p);
                     case "equals" -> p == a[0];

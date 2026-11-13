@@ -2,7 +2,7 @@ package com.jujin.agent.web.handler;
 import com.jujin.agent.ledger.AttributionStorePort;
 
 import com.jujin.agent.judgment.LedgerStats;
-import com.jujin.freeway.http.HttpContext;
+import com.jujin.freeway.http.HttpExchange;
 import com.jujin.freeway.http.route.RouteHandler;
 import com.jujin.freeway.ioc.annotation.Inject;
 
@@ -31,7 +31,7 @@ public final class LedgerHandlers {
         }
 
         @Override
-        public void handle(HttpContext ctx) throws Exception {
+        public void handle(HttpExchange ctx) throws Exception {
             // 只认请求账户；?account= 只允许回显当前账户，不能用来读别人
             requestAccounts.requireSame(ctx.queryParam("account").orElse(null), "account");
             String accountId = requestAccounts.id();
@@ -61,7 +61,7 @@ public final class LedgerHandlers {
             this.requestAccounts = requestAccounts;
         }
 
-        @Override public void handle(HttpContext ctx) throws Exception {
+        @Override public void handle(HttpExchange ctx) throws Exception {
             String accountId = requestAccounts.id();
             var rows = new java.util.ArrayList<java.util.Map<String, Object>>();
             for (var p : backfill.pendingView(accountId, java.time.LocalDate.now(), 500)) {
@@ -105,7 +105,7 @@ public final class LedgerHandlers {
             this.requestAccounts = requestAccounts;
         }
 
-        @Override public void handle(HttpContext ctx) throws Exception {
+        @Override public void handle(HttpExchange ctx) throws Exception {
             String accountId = requestAccounts.id();
             // ?slice=none|pos|trend|vol|mkt —— 情境分片（分桶在查询时做，原始值不动）
             String slice = ctx.queryParam("slice").orElse("none");

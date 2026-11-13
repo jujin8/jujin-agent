@@ -42,6 +42,6 @@ final class FlowWiring {
         // 且它与 SSE 监听器无关（DiagnosisInterceptor 在 listener==null 时早退，
         // 批量/回测/定时这些最需要成本数据的路径恰恰没有 listener）
         b.contribute(FlowInterceptor.class)
-            .add(com.jujin.agent.assess.flow.NodeAttributionInterceptor.class);
+            .addDeferred(com.jujin.agent.assess.flow.NodeAttributionInterceptor.class);
     }
 }

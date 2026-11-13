@@ -84,7 +84,7 @@ public final class SessionHub {
 
     /** 事件信封 → SSE 帧（`id` 用 seq，天然支持 EventSource 的 Last-Event-ID 续传）。 */
     static SseEvent toSse(EventProtocol.Envelope e) {
-        return new SseEvent(JsonUtils.stringify(e.toMap()), String.valueOf(e.seq()), "agent", null);
+        return new SseEvent(JsonUtils.toJson(e.toMap()), String.valueOf(e.seq()), "agent", null);
     }
 
     /** 让客户端重连（缓冲溢出时用）。 */
@@ -95,7 +95,7 @@ public final class SessionHub {
         payload.put("type", "resync");
         payload.put("at", System.currentTimeMillis());
         payload.put("data", Map.of("reason", reason, "resumeAfter", lastSeq));
-        return new SseEvent(JsonUtils.stringify(payload), String.valueOf(lastSeq), "agent", null);
+        return new SseEvent(JsonUtils.toJson(payload), String.valueOf(lastSeq), "agent", null);
     }
 
     /** 单个订阅者 —— 尊重下游需求（request(n)），而不是无脑推送。 */

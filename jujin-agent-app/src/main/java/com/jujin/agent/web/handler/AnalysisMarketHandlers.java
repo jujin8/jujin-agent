@@ -10,7 +10,7 @@ import com.jujin.agent.assess.store.DiagnosisStorePort;
 
 import com.jujin.agent.storage.Market;
 import com.jujin.freeway.commons.json.JsonUtils;
-import com.jujin.freeway.http.HttpContext;
+import com.jujin.freeway.http.HttpExchange;
 import com.jujin.freeway.http.route.RouteHandler;
 import com.jujin.freeway.http.sse.SseEmitter;
 import com.jujin.freeway.ioc.annotation.Inject;
@@ -41,7 +41,7 @@ public final class AnalysisMarketHandlers {
             this.graph = graph; this.store = store;
             this.requestAccounts = requestAccounts;
         }
-        @Override public void handle(HttpContext ctx) throws Exception {
+        @Override public void handle(HttpExchange ctx) throws Exception {
             try (SseEmitter emitter = ctx.sse()) {
                 DiagnosisResult result;
                 try {
@@ -67,7 +67,7 @@ public final class AnalysisMarketHandlers {
             this.graph = graph; this.store = store;
             this.requestAccounts = requestAccounts;
         }
-        @Override public void handle(HttpContext ctx) throws Exception {
+        @Override public void handle(HttpExchange ctx) throws Exception {
             try (SseEmitter emitter = ctx.sse()) {
                 DiagnosisResult result;
                 try {
@@ -93,7 +93,7 @@ public final class AnalysisMarketHandlers {
             this.graph = graph; this.store = store;
             this.requestAccounts = requestAccounts;
         }
-        @Override public void handle(HttpContext ctx) throws Exception {
+        @Override public void handle(HttpExchange ctx) throws Exception {
             var result = runDiagnosis(graph, requestAccounts.id(), ctx, Market.US);
             store.save(requestAccounts.id(), result, Market.US);
             ctx.sendJson(200, result);
@@ -109,7 +109,7 @@ public final class AnalysisMarketHandlers {
             this.graph = graph; this.store = store;
             this.requestAccounts = requestAccounts;
         }
-        @Override public void handle(HttpContext ctx) throws Exception {
+        @Override public void handle(HttpExchange ctx) throws Exception {
             var result = runDiagnosis(graph, requestAccounts.id(), ctx, Market.HK);
             store.save(requestAccounts.id(), result, Market.HK);
             ctx.sendJson(200, result);
@@ -117,14 +117,14 @@ public final class AnalysisMarketHandlers {
     }
 
     private static DiagnosisResult streamDiagnosis(DiagnosisEngine graph,
-            String accountId, HttpContext ctx, Market market, SseEmitter emitter) {
+            String accountId, HttpExchange ctx, Market market, SseEmitter emitter) {
         String mode = queryParam(ctx, "mode");
         String investStyle = queryParam(ctx, "investStyle");
         // SseEmitter.send() 已有内置 synchronized(this)，外层锁会阻塞
         // 心跳线程（15s : ping），导致代理/CDN 空闲超时断开连接。
         // 断线感知见 ApiSupport.abortingListener（断管即中止整图，不再烧 LLM）。
         DiagnosisEvent.Listener listener = abortingListener(emitter,
-            event -> JsonUtils.stringify(eventMap(event)));
+            event -> JsonUtils.toJson(eventMap(event)));
         String codeVar = market == Market.US ? "ticker" : "code";
         String ticker = decode(pathVar(ctx, codeVar));
         // 请求"到没到服务端"必须可判：排查"整个请求没下文"时，这一行是第一条证据
@@ -139,7 +139,7 @@ public final class AnalysisMarketHandlers {
     }
 
     private static DiagnosisResult runDiagnosis(DiagnosisEngine graph,
-            String accountId, HttpContext ctx, Market market) {
+            String accountId, HttpExchange ctx, Market market) {
         String codeVar = market == Market.US ? "ticker" : "code";
         String ticker = decode(pathVar(ctx, codeVar));
         String mode = queryParam(ctx, "mode");

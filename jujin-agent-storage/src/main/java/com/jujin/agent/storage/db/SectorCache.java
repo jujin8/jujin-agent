@@ -74,9 +74,9 @@ public final class SectorCache extends JsonlCacheBase implements com.jujin.agent
                         + "ON CONFLICT (source, type, as_of, name) DO UPDATE SET "
                         + "change_pct = excluded.change_pct, stock_count = excluded.stock_count, "
                         + "leader = excluded.leader")
-                    .param("s", source).param("t", type).param("d", date.toString())
-                    .param("n", e.name()).param("c", e.changePct())
-                    .param("k", e.stockCount()).param("l", e.leader())
+                    .bind("s", source).bind("t", type).bind("d", date.toString())
+                    .bind("n", e.name()).bind("c", e.changePct())
+                    .bind("k", e.stockCount()).bind("l", e.leader())
                     .execute();
             }
             return;                       // 已入库，不再走文件追加
@@ -121,16 +121,16 @@ public final class SectorCache extends JsonlCacheBase implements com.jujin.agent
             var rows = dbs.db(StoragePaths.DB_SNAPSHOT)
                 .query("SELECT as_of, name, change_pct, stock_count, leader FROM sector_snapshot "
                     + "WHERE source = :s AND type = :t ORDER BY as_of DESC")
-                .param("s", source).param("t", type)
+                .bind("s", source).bind("t", type)
                 .list(com.jujin.freeway.db.Row.class);
             var byDay = new LinkedHashMap<LocalDate, List<SectorEntry>>();
             for (var r : rows) {
-                LocalDate d = LocalDate.parse(r.string("as_of"));
+                LocalDate d = LocalDate.parse(r.asString("as_of"));
                 byDay.computeIfAbsent(d, k -> new ArrayList<>()).add(new SectorEntry(
-                    r.string("name"),
-                    r.decimal("change_pct") == null ? 0 : r.decimal("change_pct").doubleValue(),
-                    r.integer("stock_count") == null ? 0 : r.integer("stock_count"),
-                    r.string("leader")));
+                    r.asString("name"),
+                    r.asBigDecimal("change_pct") == null ? 0 : r.asBigDecimal("change_pct").doubleValue(),
+                    r.asInt("stock_count") == null ? 0 : r.asInt("stock_count"),
+                    r.asString("leader")));
             }
             var out = new ArrayList<SectorDay>(byDay.size());
             byDay.forEach((d, list) -> out.add(new SectorDay(d, list)));
@@ -149,7 +149,7 @@ public final class SectorCache extends JsonlCacheBase implements com.jujin.agent
             return dbs.db(StoragePaths.DB_SNAPSHOT)
                 .query("SELECT DISTINCT source, type FROM sector_snapshot ORDER BY source, type")
                 .list(com.jujin.freeway.db.Row.class).stream()
-                .map(r -> new String[]{r.string("source"), r.string("type")})
+                .map(r -> new String[]{r.asString("source"), r.asString("type")})
                 .toList();
         } catch (RuntimeException e) {
             LOG.warn("SectorCache 读 source/type 组合失败: {}", e.getMessage());
@@ -163,7 +163,7 @@ public final class SectorCache extends JsonlCacheBase implements com.jujin.agent
             var r = dbs.db(StoragePaths.DB_SNAPSHOT)
                 .query("SELECT COUNT(*) AS n, MAX(as_of) AS d FROM sector_snapshot")
                 .one(com.jujin.freeway.db.Row.class).orElse(null);
-            return r == null ? "" : r.longValue("n") + "@" + r.string("d");
+            return r == null ? "" : r.asLong("n") + "@" + r.asString("d");
         } catch (RuntimeException e) {
             // 签名读不出来必须拒绝比较：返回 "" 等于宣称"数据没变"
             LOG.warn("SectorCache 读签名失败: {}", e.getMessage());
@@ -176,9 +176,9 @@ public final class SectorCache extends JsonlCacheBase implements com.jujin.agent
         try {
             return dbs.db(StoragePaths.DB_SNAPSHOT)
                 .query("SELECT MAX(as_of) AS d FROM sector_snapshot WHERE source = :s AND type = :t")
-                .param("s", source).param("t", type)
+                .bind("s", source).bind("t", type)
                 .one(com.jujin.freeway.db.Row.class)
-                .map(r -> r.string("d"))
+                .map(r -> r.asString("d"))
                 .filter(v -> v != null && !v.isBlank())
                 .map(LocalDate::parse);
         } catch (RuntimeException e) {

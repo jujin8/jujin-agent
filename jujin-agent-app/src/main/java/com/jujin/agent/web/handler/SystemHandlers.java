@@ -16,7 +16,7 @@ import com.jujin.agent.storage.*;
 import com.jujin.agent.scheduler.ScheduleManager;
 import com.jujin.agent.web.support.ApiSupport;
 import com.jujin.agent.web.support.SseBroadcaster;
-import com.jujin.freeway.http.HttpContext;
+import com.jujin.freeway.http.HttpExchange;
 import com.jujin.freeway.http.route.RouteHandler;
 import com.jujin.freeway.http.sse.SseEmitter;
 import com.jujin.freeway.ioc.annotation.Inject;
@@ -46,7 +46,7 @@ public final class SystemHandlers {
                       @Inject com.jujin.agent.web.support.RequestAccounts requestAccounts) {
             this.store = store; this.requestAccounts = requestAccounts;
         }
-        @Override public void handle(HttpContext ctx) throws Exception {
+        @Override public void handle(HttpExchange ctx) throws Exception {
             String date = queryParam(ctx, "date");
             LocalDate d = ApiSupport.dateParam(date, LocalDate.now(), "date");
             var results = store.queryRange(requestAccounts.id(), d.minusDays(1), d, 50);
@@ -66,7 +66,7 @@ public final class SystemHandlers {
         private final DiagnosisMemories memories;
         private final com.jujin.agent.web.support.RequestAccounts requestAccounts;
         public Stats(@Inject DiagnosisMemories memories, @Inject com.jujin.agent.web.support.RequestAccounts requestAccounts) { this.memories = memories; this.requestAccounts = requestAccounts; }
-        @Override public void handle(HttpContext ctx) throws Exception {
+        @Override public void handle(HttpExchange ctx) throws Exception {
             var m = new LinkedHashMap<String, Object>();
             m.put("memoryEntries", memories.forAccount(requestAccounts.id()).listEntries().size());
             m.put("markets", "CN,US,HK");
@@ -83,7 +83,7 @@ public final class SystemHandlers {
                           @Inject com.jujin.agent.web.support.RequestAccounts requestAccounts) {
             this.store = store; this.newsCache = newsCache; this.requestAccounts = requestAccounts;
         }
-        @Override public void handle(HttpContext ctx) throws Exception {
+        @Override public void handle(HttpExchange ctx) throws Exception {
             var h = new LinkedHashMap<String, Object>();
             h.put("server", "running");
             try { store.query(requestAccounts.id(), "600519", 1); h.put("kline_store", "ok"); }
@@ -100,18 +100,18 @@ public final class SystemHandlers {
     public static final class Dag implements RouteHandler {
         private final PipelineAssembly assembly;
         public Dag(@Inject PipelineAssembly assembly) { this.assembly = assembly; }
-        @Override public void handle(HttpContext ctx) throws Exception {
+        @Override public void handle(HttpExchange ctx) throws Exception {
             var g = assembly.getGraph();
             String puml = g.toPlantUml();
             ctx.setHeader("Content-Type", "text/plain;charset=utf-8");
-            ctx.send(200, puml);
+            ctx.sendText(200, puml);
         }
     }
 
     public static final class DataFeedInfo implements RouteHandler {
         private final DataFeed dataFeed;
         public DataFeedInfo(@Inject DataFeed dataFeed) { this.dataFeed = dataFeed; }
-        @Override public void handle(HttpContext ctx) throws Exception {
+        @Override public void handle(HttpExchange ctx) throws Exception {
             if ("adapters".equals(queryParam(ctx, "detail"))) {
                 ctx.sendJson(200, dataFeed.adapterHealth());
                 return;
@@ -131,7 +131,7 @@ public final class SystemHandlers {
         public Health(@Inject("fast") com.jujin.agent.assess.llm.LlmClient fast) {
             this.fast = fast;
         }
-        @Override public void handle(HttpContext ctx) throws Exception {
+        @Override public void handle(HttpExchange ctx) throws Exception {
             boolean ready = fast != null;
             ctx.sendJson(200, Map.of(
                 "analysis", ready ? "ready" : "disabled",
@@ -144,7 +144,7 @@ public final class SystemHandlers {
     public static final class Search implements RouteHandler {
         private final StockInfoIndex idx;
         public Search(@Inject StockInfoIndex idx) { this.idx = idx; }
-        @Override public void handle(HttpContext ctx) throws Exception {
+        @Override public void handle(HttpExchange ctx) throws Exception {
             String q = queryParam(ctx, "q");
             if (q == null || q.isBlank()) {
                 throw badRequest("缺少 q 参数");
@@ -174,7 +174,7 @@ public final class SystemHandlers {
     public static final class SseStream implements RouteHandler {
         private final SseBroadcaster sse;
         public SseStream(@Inject SseBroadcaster sse) { this.sse = sse; }
-        @Override public void handle(HttpContext ctx) throws Exception {
+        @Override public void handle(HttpExchange ctx) throws Exception {
             SseEmitter emitter = null;
             try {
                 emitter = ctx.sse();
@@ -199,7 +199,7 @@ public final class SystemHandlers {
     public static final class SchedulerStatus implements RouteHandler {
         private final ScheduleManager scheduler;
         public SchedulerStatus(@Inject ScheduleManager scheduler) { this.scheduler = scheduler; }
-        @Override public void handle(HttpContext ctx) throws Exception {
+        @Override public void handle(HttpExchange ctx) throws Exception {
             var m = new LinkedHashMap<String, Object>();
             m.put("running", scheduler.isRunning());
             m.put("tasks", scheduler.status());
@@ -211,7 +211,7 @@ public final class SystemHandlers {
     public static final class SchedulerRun implements RouteHandler {
         private final ScheduleManager scheduler;
         public SchedulerRun(@Inject ScheduleManager scheduler) { this.scheduler = scheduler; }
-        @Override public void handle(HttpContext ctx) throws Exception {
+        @Override public void handle(HttpExchange ctx) throws Exception {
             String id = pathVar(ctx, "id");
             var result = scheduler.runNow(id);
             ctx.sendJson(result.containsKey("error") && !result.containsKey("status") ? 400 : 200, result);
@@ -225,7 +225,7 @@ public final class SystemHandlers {
      * 用户问"跑到哪了"只能翻日志。现在这里是可查询的事实。
      */
     public static final class TaskProgressStatus implements RouteHandler {
-        @Override public void handle(HttpContext ctx) throws Exception {
+        @Override public void handle(HttpExchange ctx) throws Exception {
             String id = pathVar(ctx, "id");
             if (id == null || id.isBlank()) {
                 var all = new LinkedHashMap<String, Object>();
@@ -256,7 +256,7 @@ public final class SystemHandlers {
                                 @Inject com.jujin.agent.web.support.RequestAccounts requestAccounts) {
             this.service = service; this.store = store; this.requestAccounts = requestAccounts;
         }
-        @Override public void handle(HttpContext ctx) throws Exception {
+        @Override public void handle(HttpExchange ctx) throws Exception {
             String id = pathVar(ctx, "id");
             String method = ctx.method();
             String accountId = requestAccounts.id();
@@ -297,7 +297,7 @@ public final class SystemHandlers {
                                    @Inject com.jujin.agent.web.support.RequestAccounts requestAccounts) {
             this.store = store; this.requestAccounts = requestAccounts;
         }
-        @Override public void handle(HttpContext ctx) throws Exception {
+        @Override public void handle(HttpExchange ctx) throws Exception {
             String id = pathVar(ctx, "id");
             var runs = store.runs(requestAccounts.id(), id, 20);
             var out = new java.util.ArrayList<Map<String, Object>>();
@@ -324,7 +324,7 @@ public final class SystemHandlers {
         public StrategyHealth(@Inject com.jujin.agent.analysis.StrategyHealthService health) {
             this.health = health;
         }
-        @Override public void handle(HttpContext ctx) throws Exception {
+        @Override public void handle(HttpExchange ctx) throws Exception {
             boolean full = "full".equals(queryParam(ctx, "mode"));
             var results = full ? health.fullChecks() : health.quickChecks();
             var out = new LinkedHashMap<String, Object>();

@@ -65,7 +65,7 @@ class TaskGraphDriverCancelTest {
 
         var ctx = FlowContext.of();
         ctx.put(KEY.RUN_ID, runId.value());
-        FlowEngine.create(Map.of("default", driver)).eval(GraphSpec.fromText(GRAPH).create(), ctx);
+        FlowEngine.create(Map.of("default", driver)).run(GraphSpec.fromText(GRAPH).create(), ctx);
 
         assertEquals(List.of("a"), executed, "取消之后 b/c 一个都不许跑（省的是真金白银的 LLM 调用）");
         assertTrue(ctx.isStopped(), "ctx 必须被标记停止，否则引擎会继续调度后续节点");
@@ -86,7 +86,7 @@ class TaskGraphDriverCancelTest {
 
         var ctx = FlowContext.of();
         ctx.put(KEY.RUN_ID, runId.value());
-        FlowEngine.create(Map.of("default", driver)).eval(GraphSpec.fromText(GRAPH).create(), ctx);
+        FlowEngine.create(Map.of("default", driver)).run(GraphSpec.fromText(GRAPH).create(), ctx);
 
         assertEquals(List.of("a", "b", "c"), executed);
         assertFalse(ctx.isStopped());
@@ -105,7 +105,7 @@ class TaskGraphDriverCancelTest {
         driver.register("c", (ctx, node) -> executed.add("c"));
 
         var ctx = FlowContext.of();     // 不写 RUN_ID
-        FlowEngine.create(Map.of("default", driver)).eval(GraphSpec.fromText(GRAPH).create(), ctx);
+        FlowEngine.create(Map.of("default", driver)).run(GraphSpec.fromText(GRAPH).create(), ctx);
         assertEquals(List.of("a", "b", "c"), executed);
     }
 }

@@ -6,7 +6,7 @@ import com.jujin.agent.session.SessionStore;
 import com.jujin.agent.session.SessionStorePort;
 import com.jujin.freeway.commons.json.JsonUtils;
 import com.jujin.agent.web.support.ApiSupport;
-import com.jujin.freeway.http.HttpContext;
+import com.jujin.freeway.http.HttpExchange;
 import com.jujin.freeway.http.route.RouteHandler;
 import com.jujin.freeway.ioc.annotation.Inject;
 
@@ -34,7 +34,7 @@ public final class ChatHandlers {
 
         @Override
         @SuppressWarnings("unchecked")
-        public void handle(HttpContext ctx) throws Exception {
+        public void handle(HttpExchange ctx) throws Exception {
             Map<String, Object> body = ctx.bodyAsJson(Map.class);
             if (body == null) throw badRequest("需要 JSON 请求体");
             String message = ApiSupport.strField(body.get("message"), "message");
@@ -88,7 +88,7 @@ public final class ChatHandlers {
 
         @Override
         @SuppressWarnings("unchecked")
-        public void handle(HttpContext ctx) throws Exception {
+        public void handle(HttpExchange ctx) throws Exception {
             Map<String, Object> body = ctx.bodyAsJson(Map.class);
             if (body == null) throw badRequest("需要 JSON 请求体");
             String message = ApiSupport.strField(body.get("message"), "message");
@@ -151,7 +151,7 @@ public final class ChatHandlers {
         }
 
         @Override
-        public void handle(HttpContext ctx) throws Exception {
+        public void handle(HttpExchange ctx) throws Exception {
             String userId = requestAccounts.id();
             var out = new java.util.ArrayList<Map<String, Object>>();
             for (var meta : sessions.sessions(userId)) {
@@ -193,7 +193,7 @@ public final class ChatHandlers {
         }
 
         @Override
-        public void handle(HttpContext ctx) throws Exception {
+        public void handle(HttpExchange ctx) throws Exception {
             String userId = requestAccounts.id();
             String sessionId = ApiSupport.strField(ctx.queryParam("sessionId").orElse(null), "sessionId");
             if (sessionId == null || sessionId.isBlank()) {

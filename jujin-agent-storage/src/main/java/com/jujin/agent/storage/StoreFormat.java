@@ -164,15 +164,15 @@ public final class StoreFormat {
         try {
             db.execute(DDL_META);
             Integer existing = db.query("SELECT v FROM app_meta WHERE k = :k")
-                .param("k", key)
+                .bind("k", key)
                 .one(Row.class)
-                .map(r -> parseVersion(r.string("v")))
+                .map(r -> parseVersion(r.asString("v")))
                 .orElse(null);
             if (existing == null) {
                 // 方言无关的 upsert：H2(MODE=MySQL) 渲染 ON DUPLICATE KEY UPDATE，SQLite 渲染 ON CONFLICT … EXCLUDED
                 db.query("INSERT INTO app_meta (k, v) VALUES (:k, :v)"
                         + db.dialect().upsertClause(List.of("k"), List.of("v")))
-                    .param("k", key).param("v", String.valueOf(expected))
+                    .bind("k", key).bind("v", String.valueOf(expected))
                     .execute();
             } else if (existing != expected) {
                 LOG.warn("{}: 存储版本 {} != 代码期望版本 {} — 请按迭代要求迁移/重建该存储",
@@ -187,9 +187,9 @@ public final class StoreFormat {
     public static int dbVersion(Database db, String key) {
         try {
             Integer v = db.query("SELECT v FROM app_meta WHERE k = :k")
-                .param("k", key)
+                .bind("k", key)
                 .one(Row.class)
-                .map(r -> parseVersion(r.string("v")))
+                .map(r -> parseVersion(r.asString("v")))
                 .orElse(null);
             return v != null && v > 0 ? v : 1;
         } catch (Exception e) {

@@ -118,7 +118,7 @@ public final class PublicDatabases implements AutoCloseable {
         Database db = open.computeIfAbsent(dbName, name -> {
             // 先问框架注册表：命名的库由 DataModule 贡献，池也由它持有
             var shortName = shortName(name);
-            Database named = registry == null ? null : registry.get(shortName);
+            Database named = registry == null ? null : registry.find(shortName).orElse(null);
             if (named != null) {
                 LOG.info("[db] {} 来自 DatabaseRegistry（{}）", name, shortName);
                 return named;
@@ -194,16 +194,16 @@ public final class PublicDatabases implements AutoCloseable {
         db.query("CREATE TABLE IF NOT EXISTS app_meta (k TEXT PRIMARY KEY, v TEXT)").execute();
         db.query("INSERT INTO app_meta (k, v) VALUES (:k, :v) "
                 + "ON CONFLICT(k) DO UPDATE SET v = excluded.v")
-            .param("k", key).param("v", value).execute();
+            .bind("k", key).bind("v", value).execute();
     }
 
     /** 读业务口径版本（缺省返回 null；表未建也返回 null 而不是抛）。 */
     public String caliber(String dbName, String key) {
         try {
             return db(dbName).query("SELECT v FROM app_meta WHERE k = :k")
-                .param("k", key)
+                .bind("k", key)
                 .one(com.jujin.freeway.db.Row.class)
-                .map(r -> r.string("v"))
+                .map(r -> r.asString("v"))
                 .orElse(null);
         } catch (RuntimeException e) {
             return null;

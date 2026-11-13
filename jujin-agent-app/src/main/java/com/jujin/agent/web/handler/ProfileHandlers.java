@@ -2,7 +2,7 @@ package com.jujin.agent.web.handler;
 
 import com.jujin.agent.abilities.support.profile.*;
 import com.jujin.agent.web.support.ApiSupport;
-import com.jujin.freeway.http.HttpContext;
+import com.jujin.freeway.http.HttpExchange;
 import com.jujin.freeway.http.route.RouteHandler;
 import com.jujin.freeway.ioc.annotation.Inject;
 
@@ -31,7 +31,7 @@ public final class ProfileHandlers {
         }
 
         @Override
-        public void handle(HttpContext ctx) throws Exception {
+        public void handle(HttpExchange ctx) throws Exception {
             // 只认请求账户；?userId= 只允许回显当前账户。
             requestAccounts.requireSame(ctx.queryParam("userId").orElse(null), "userId");
             String userId = requestAccounts.id();
@@ -63,7 +63,7 @@ public final class ProfileHandlers {
 
         @Override
         @SuppressWarnings("unchecked")
-        public void handle(HttpContext ctx) throws Exception {
+        public void handle(HttpExchange ctx) throws Exception {
             Map<String, Object> body = ctx.bodyAsJson(Map.class);
             if (body == null) {
                 throw ApiSupport.badRequest("需要 JSON 请求体");

@@ -1,7 +1,7 @@
 package com.jujin.agent.cloud;
 
 import com.jujin.agent.runtime.identity.RequestContext;
-import com.jujin.freeway.http.HttpContext;
+import com.jujin.freeway.http.HttpExchange;
 import com.jujin.freeway.http.route.RouteHandler;
 import com.jujin.freeway.commons.json.JsonUtils;
 import org.junit.jupiter.api.Test;
@@ -27,15 +27,15 @@ class CloudAuthFilterTest {
         Integer status;
         String json;
 
-        HttpContext proxy() {
-            return (HttpContext) java.lang.reflect.Proxy.newProxyInstance(
-                HttpContext.class.getClassLoader(),
-                new Class<?>[]{HttpContext.class},
+        HttpExchange proxy() {
+            return (HttpExchange) java.lang.reflect.Proxy.newProxyInstance(
+                HttpExchange.class.getClassLoader(),
+                new Class<?>[]{HttpExchange.class},
                 (p, m, a) -> switch (m.getName()) {
                     case "header" -> Optional.ofNullable(headers.get((String) a[0]));
                     case "sendJson" -> {
                         status = ((Number) a[0]).intValue();
-                        json = JsonUtils.stringify(a[1]);
+                        json = JsonUtils.toJson(a[1]);
                         yield null;
                     }
                     case "toString" -> "FakeCtx";
@@ -48,7 +48,7 @@ class CloudAuthFilterTest {
 
     private static String token(String accountId, String userId, long exp) throws Exception {
         String header = b64("{\"alg\":\"HS256\",\"typ\":\"JWT\"}");
-        String payload = b64(JsonUtils.stringify(Map.of(
+        String payload = b64(JsonUtils.toJson(Map.of(
             "aud", "jujin-agent", "sub", userId, "account_id", accountId,
             "exp", exp, "request_id", "req-token")));
         String input = header + "." + payload;

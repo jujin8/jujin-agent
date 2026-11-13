@@ -10,7 +10,7 @@ import java.util.Map;
 /**
  * 策略插件契约 — 一个策略的全部知识自包含于此。
  *
- * <p>接入方式：装配层通过 {@code binder.contribute(StrategyPlugin.class).add(XxxPlugin.class)}
+ * <p>接入方式：装配层通过 {@code binder.contribute(StrategyPlugin.class).addDeferred(XxxPlugin.class)}
  * 注册（容器自动实例化 + 注入）。消费方 {@code @Inject List<StrategyPlugin>} 查询，
  * 按 {@link #id()} 匹配业务 id（CLI/API 参数即本方法的 id，含别名见 {@link #canonicalId}）。
  *

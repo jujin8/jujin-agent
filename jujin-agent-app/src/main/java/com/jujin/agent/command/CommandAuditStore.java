@@ -85,14 +85,14 @@ public final class CommandAuditStore {
             databases.forAccount(accountId).query("UPDATE command_audit SET status = :st, message = :msg,"
                     + " detail = :detail, data_json = :data, tool_text = :tool,"
                     + " succeeded = :ok, failed = :bad WHERE id = :id")
-                .param("st", result.status().name())
-                .param("msg", result.message())
-                .param("detail", result.detail())
-                .param("data", JsonUtils.stringify(result.data()))
-                .param("tool", result.toolText())
-                .param("ok", result.succeeded())
-                .param("bad", result.failed())
-                .param("id", id)
+                .bind("st", result.status().name())
+                .bind("msg", result.message())
+                .bind("detail", result.detail())
+                .bind("data", JsonUtils.toJson(result.data()))
+                .bind("tool", result.toolText())
+                .bind("ok", result.succeeded())
+                .bind("bad", result.failed())
+                .bind("id", id)
                 .execute();
         } catch (RuntimeException e) {
             LOG.warn("命令审计完成写入失败（不影响结果） {}: {}", id, e.getMessage());
@@ -117,8 +117,8 @@ public final class CommandAuditStore {
                     + " succeeded, failed FROM command_audit"
                     + " WHERE account_id = :a AND command_id = :c AND idempotency_key = :k"
                     + " AND status <> :running ORDER BY created_at DESC LIMIT 1")
-                .param("a", accountId).param("c", commandId).param("k", key)
-                .param("running", RUNNING).one(Row.class).orElse(null);
+                .bind("a", accountId).bind("c", commandId).bind("k", key)
+                .bind("running", RUNNING).one(Row.class).orElse(null);
             return row == null ? Optional.empty() : Optional.of(toResult(row));
         } catch (RuntimeException e) {
             return Optional.empty();
@@ -137,7 +137,7 @@ public final class CommandAuditStore {
         try {
             return databases.forAccount(accountId).query(
                     "DELETE FROM command_audit WHERE account_id = :a AND created_at < :cutoff")
-                .param("a", accountId).param("cutoff", cutoff.toString())
+                .bind("a", accountId).bind("cutoff", cutoff.toString())
                 .execute().rows();
         } catch (RuntimeException e) {
             LOG.warn("命令审计过期清理失败 {}: {}", accountId, e.getMessage());
@@ -164,8 +164,8 @@ public final class CommandAuditStore {
             appendFilters(sql, params, origin, commandId, status);
             sql.append(" ORDER BY created_at DESC LIMIT :n OFFSET :off");
             var q = databases.forAccount(accountId).query(sql.toString());
-            params.forEach(q::param);
-            return q.param("n", n).param("off", off).list(Row.class).stream()
+            params.forEach(q::bind);
+            return q.bind("n", n).bind("off", off).list(Row.class).stream()
                 .map(CommandAuditStore::entry).toList();
         } catch (RuntimeException e) {
             return List.of();
@@ -181,7 +181,7 @@ public final class CommandAuditStore {
             params.put("a", accountId);
             appendFilters(sql, params, origin, commandId, status);
             var q = databases.forAccount(accountId).query(sql.toString());
-            params.forEach(q::param);
+            params.forEach(q::bind);
             return q.one(Long.class).orElse(0L);
         } catch (RuntimeException e) {
             return 0;
@@ -194,9 +194,9 @@ public final class CommandAuditStore {
                 + "(id, account_id, command_id, origin, idempotency_key, status, message,"
                 + " detail, data_json, tool_text, succeeded, failed, created_at)"
                 + " VALUES (:id, :a, :c, :o, :k, :st, NULL, NULL, NULL, NULL, 0, 0, :at)")
-            .param("id", id).param("a", accountId).param("c", invocation.commandId())
-            .param("o", invocation.origin().name()).param("k", invocation.idempotencyKey())
-            .param("st", RUNNING).param("at", now).execute();
+            .bind("id", id).bind("a", accountId).bind("c", invocation.commandId())
+            .bind("o", invocation.origin().name()).bind("k", invocation.idempotencyKey())
+            .bind("st", RUNNING).bind("at", now).execute();
     }
 
     private void insertCompleted(String id, String accountId, CommandInvocation invocation,
@@ -206,14 +206,14 @@ public final class CommandAuditStore {
                 + " detail, data_json, tool_text, succeeded, failed, created_at)"
                 + " VALUES (:id, :a, :c, :o, :k, :st, :msg, :detail, :data, :tool,"
                 + " :ok, :bad, :at)")
-            .param("id", id).param("a", accountId).param("c", invocation.commandId())
-            .param("o", invocation.origin().name()).param("k", invocation.idempotencyKey())
-            .param("st", result.status().name()).param("msg", result.message())
-            .param("detail", result.detail())
-            .param("data", JsonUtils.stringify(result.data()))
-            .param("tool", result.toolText())
-            .param("ok", result.succeeded()).param("bad", result.failed())
-            .param("at", now).execute();
+            .bind("id", id).bind("a", accountId).bind("c", invocation.commandId())
+            .bind("o", invocation.origin().name()).bind("k", invocation.idempotencyKey())
+            .bind("st", result.status().name()).bind("msg", result.message())
+            .bind("detail", result.detail())
+            .bind("data", JsonUtils.toJson(result.data()))
+            .bind("tool", result.toolText())
+            .bind("ok", result.succeeded()).bind("bad", result.failed())
+            .bind("at", now).execute();
     }
 
     private boolean takeOver(String accountId, String id, String oldCreatedAt, String now) {
@@ -222,8 +222,8 @@ public final class CommandAuditStore {
                     + " created_at = :now, message = NULL, detail = NULL, data_json = NULL,"
                     + " tool_text = NULL, succeeded = 0, failed = 0"
                     + " WHERE id = :id AND status = :running AND created_at = :old")
-                .param("running", RUNNING).param("now", now).param("id", id)
-                .param("old", oldCreatedAt).execute().rows() > 0;
+                .bind("running", RUNNING).bind("now", now).bind("id", id)
+                .bind("old", oldCreatedAt).execute().rows() > 0;
         } catch (RuntimeException e) {
             return false;
         }
@@ -234,7 +234,7 @@ public final class CommandAuditStore {
                 + " succeeded, failed, created_at FROM command_audit"
                 + " WHERE account_id = :a AND command_id = :c AND idempotency_key = :k"
                 + " ORDER BY created_at DESC LIMIT 1")
-            .param("a", accountId).param("c", commandId).param("k", key)
+            .bind("a", accountId).bind("c", commandId).bind("k", key)
             .one(Row.class).orElse(null);
     }
 

@@ -5,7 +5,7 @@ import com.jujin.agent.storage.Market;
 import com.jujin.agent.account.WatchlistPort;
 import com.jujin.agent.web.support.ApiException;
 import com.jujin.agent.web.support.ApiSupport;
-import com.jujin.freeway.http.HttpContext;
+import com.jujin.freeway.http.HttpExchange;
 import com.jujin.freeway.http.route.RouteHandler;
 import com.jujin.freeway.ioc.annotation.Inject;
 
@@ -35,7 +35,7 @@ public final class MarketHandlers {
                           @Inject com.jujin.agent.web.support.RequestAccounts requestAccounts) {
             this.alerts = alerts; this.requestAccounts = requestAccounts;
         }
-        @Override public void handle(HttpContext ctx) throws Exception { ctx.sendJson(200, alerts.list(requestAccounts.id())); }
+        @Override public void handle(HttpExchange ctx) throws Exception { ctx.sendJson(200, alerts.list(requestAccounts.id())); }
     }
 
     public static final class AlertsAdd implements RouteHandler {
@@ -45,7 +45,7 @@ public final class MarketHandlers {
                          @Inject com.jujin.agent.web.support.RequestAccounts requestAccounts) {
             this.alerts = alerts; this.requestAccounts = requestAccounts;
         }
-        @Override public void handle(HttpContext ctx) throws Exception {
+        @Override public void handle(HttpExchange ctx) throws Exception {
             String code = queryParam(ctx, "code");
             String target = queryParam(ctx, "target");
             String dir = queryParam(ctx, "direction");
@@ -64,7 +64,7 @@ public final class MarketHandlers {
                             @Inject com.jujin.agent.web.support.RequestAccounts requestAccounts) {
             this.alerts = alerts; this.requestAccounts = requestAccounts;
         }
-        @Override public void handle(HttpContext ctx) throws Exception {
+        @Override public void handle(HttpExchange ctx) throws Exception {
             String code = queryParam(ctx, "code");
             if (code != null) alerts.remove(requestAccounts.id(), code);
             ctx.sendJson(200, Map.of("removed", code != null ? code : "all"));
@@ -80,7 +80,7 @@ public final class MarketHandlers {
                             @Inject com.jujin.agent.web.support.RequestAccounts requestAccounts) {
             this.wl = wl; this.requestAccounts = requestAccounts;
         }
-        @Override public void handle(HttpContext ctx) throws Exception {
+        @Override public void handle(HttpExchange ctx) throws Exception {
             Market m = marketParam(pathVar(ctx, "market"));
             ctx.sendJson(200, Map.of("market", m.name(),
                 "stocks", wl.load(requestAccounts.id(), m)));
@@ -94,7 +94,7 @@ public final class MarketHandlers {
                              @Inject com.jujin.agent.web.support.RequestAccounts requestAccounts) {
             this.wl = wl; this.requestAccounts = requestAccounts;
         }
-        @Override public void handle(HttpContext ctx) throws Exception {
+        @Override public void handle(HttpExchange ctx) throws Exception {
             Market m = marketParam(pathVar(ctx, "market"));
             String raw = queryParam(ctx, "stocks");
             if (raw == null || raw.isBlank()) {

@@ -6,7 +6,7 @@ import com.jujin.freeway.flow.ConditionDesc;
 import com.jujin.freeway.flow.ExprEvaluator;
 import com.jujin.freeway.flow.FlowDriver;
 import com.jujin.freeway.flow.FlowContext;
-import com.jujin.freeway.flow.FlowEvaluation;
+import com.jujin.freeway.flow.FlowExecution;
 import com.jujin.freeway.flow.TaskDesc;
 import com.jujin.freeway.flow.TaskHandler;
 
@@ -65,7 +65,7 @@ public final class TaskGraphDriver implements FlowDriver {
     }
 
     @Override
-    public boolean handleCondition(FlowEvaluation evaluation, ConditionDesc condition)
+    public boolean handleCondition(FlowExecution evaluation, ConditionDesc condition)
             throws Throwable {
         if (condition.handler() != null) {
             return condition.handler().test(evaluation.context());
@@ -81,7 +81,7 @@ public final class TaskGraphDriver implements FlowDriver {
     }
 
     @Override
-    public void handleTask(FlowEvaluation evaluation, TaskDesc task) throws Throwable {
+    public void handleTask(FlowExecution evaluation, TaskDesc task) throws Throwable {
         if (task.isEmpty()) {
             return;
         }
@@ -115,7 +115,7 @@ public final class TaskGraphDriver implements FlowDriver {
         return true;
     }
 
-    private void runTask(FlowEvaluation evaluation, TaskDesc task) throws Throwable {
+    private void runTask(FlowExecution evaluation, TaskDesc task) throws Throwable {
         if (task.handler() != null) {
             task.handler().run(evaluation.context(), task.node());
             return;
@@ -123,7 +123,7 @@ public final class TaskGraphDriver implements FlowDriver {
         String description = task.description();
         if (task.isGraphRef()) {
             evaluation.runGraph(
-                evaluation.engine().graphOrThrow(description.substring(1)));
+                evaluation.engine().require(description.substring(1)));
             return;
         }
         if (task.isHandlerRef()) {

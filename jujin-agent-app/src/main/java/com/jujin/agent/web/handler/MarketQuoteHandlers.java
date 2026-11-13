@@ -3,7 +3,7 @@ package com.jujin.agent.web.handler;
 import com.jujin.agent.storage.*;
 import com.jujin.agent.storage.port.KlineReadPort;
 import com.jujin.agent.indicators.IndicatorService;
-import com.jujin.freeway.http.HttpContext;
+import com.jujin.freeway.http.HttpExchange;
 import com.jujin.freeway.http.route.RouteHandler;
 import com.jujin.freeway.ioc.annotation.Inject;
 
@@ -39,20 +39,20 @@ import com.jujin.agent.account.WatchlistPort;
  * US 是取最近 N 根、HK 要把 bars 映射成 Yahoo range）—— 那是真实的业务差异，
  * 不该为了"看起来整齐"而抹平。
  *
- * <p>异常不在这里接：业务校验抛 {@code ApiException}，其余交给全局 ErrorHandler。
+ * <p>异常不在这里接：业务校验抛 {@code ApiException}，其余交给全局 ErrorMapper。
  */
 public final class MarketQuoteHandlers {
 
     private MarketQuoteHandlers() {}
 
     /** 路径参数名：CN/HK 是 {@code code}，US 是 {@code ticker} —— 两个都认。 */
-    private static String stockCode(HttpContext ctx) {
+    private static String stockCode(HttpExchange ctx) {
         String code = pathVar(ctx, "code");
         return code != null ? code : pathVar(ctx, "ticker");
     }
 
     /** 解析 int 查询参数；缺失/非法返回 null。 */
-    private static Integer intParamOrNull(HttpContext ctx, String name) {
+    private static Integer intParamOrNull(HttpExchange ctx, String name) {
         String v = queryParam(ctx, name);
         if (v == null || v.isBlank()) return null;
         try { return Integer.parseInt(v); } catch (NumberFormatException e) { return null; }
@@ -73,7 +73,7 @@ public final class MarketQuoteHandlers {
     /** K线取数 —— 参数语义逐市场不同，所以把 ctx 一并交出去，由 lambda 自己读参数。 */
     @FunctionalInterface
     interface BarsFn {
-        List<? extends KLineBar> get(HttpContext ctx, String code) throws Exception;
+        List<? extends KLineBar> get(HttpExchange ctx, String code) throws Exception;
     }
 
     // ── 单只行情 ────────────────────────────────────────────
@@ -81,7 +81,7 @@ public final class MarketQuoteHandlers {
     public abstract static class QuoteBase implements RouteHandler {
         private final QuoteFn fn;
         QuoteBase(QuoteFn fn) { this.fn = fn; }
-        @Override public void handle(HttpContext ctx) throws Exception {
+        @Override public void handle(HttpExchange ctx) throws Exception {
             ctx.sendJson(200, toMap(fn.get(stockCode(ctx))));
         }
     }
@@ -109,13 +109,13 @@ public final class MarketQuoteHandlers {
     public abstract static class BatchQuoteBase implements RouteHandler {
         private final BatchFn fn;
         BatchQuoteBase(BatchFn fn) { this.fn = fn; }
-        @Override public void handle(HttpContext ctx) throws Exception {
+        @Override public void handle(HttpExchange ctx) throws Exception {
             ctx.sendJson(200, toQuoteList(fn.get(codesParam(ctx))));
         }
     }
 
     /** {@code ?codes=a,b,c} → 列表；缺失或空白是 400（三家文案原本各一份）。 */
-    private static List<String> codesParam(HttpContext ctx) {
+    private static List<String> codesParam(HttpExchange ctx) {
         String raw = queryParam(ctx, "codes");
         if (raw == null || raw.isBlank()) throw badRequest("缺少 codes 参数");
         return Arrays.asList(raw.split(","));
@@ -144,7 +144,7 @@ public final class MarketQuoteHandlers {
                       com.jujin.agent.web.support.RequestAccounts requestAccounts, Market market) {
             this.fn = fn; this.wl = wl; this.requestAccounts = requestAccounts; this.market = market;
         }
-        @Override public void handle(HttpContext ctx) throws Exception {
+        @Override public void handle(HttpExchange ctx) throws Exception {
             ctx.sendJson(200, toQuoteList(fn.get(new ArrayList<>(
                 wl.load(requestAccounts.id(), market)))));
         }
@@ -169,7 +169,7 @@ public final class MarketQuoteHandlers {
     public abstract static class KLineBase implements RouteHandler {
         private final BarsFn fn;
         KLineBase(BarsFn fn) { this.fn = fn; }
-        @Override public void handle(HttpContext ctx) throws Exception {
+        @Override public void handle(HttpExchange ctx) throws Exception {
             ctx.sendJson(200, toBarList(fn.get(ctx, stockCode(ctx))));
         }
     }
@@ -201,7 +201,7 @@ public final class MarketQuoteHandlers {
      *
      * <p>修复过的问题：旧实现只认 range 忽略 bars ⇒ {@code fa kline -b} 对港股无效。
      */
-    private static String hkRange(HttpContext ctx) {
+    private static String hkRange(HttpExchange ctx) {
         Integer bars = intParamOrNull(ctx, "bars");
         if (bars == null) return queryParam(ctx, "range", "6mo");
         if (bars <= 60) return "1mo";
@@ -216,7 +216,7 @@ public final class MarketQuoteHandlers {
     public abstract static class IndicatorBase implements RouteHandler {
         private final BarsFn fn;
         IndicatorBase(BarsFn fn) { this.fn = fn; }
-        @Override public void handle(HttpContext ctx) throws Exception {
+        @Override public void handle(HttpExchange ctx) throws Exception {
             ctx.sendJson(200, IndicatorService.compute(pathVar(ctx, "name"), fn.get(ctx, stockCode(ctx))));
         }
     }

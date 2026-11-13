@@ -141,10 +141,10 @@ public final class PrecomputedFactorStore implements com.jujin.agent.storage.por
 
     private void upsertFactorsLocked(String code, LocalDate asOf, String json, int availableCount) {
         db.query(upsertFactorsSql(db))
-            .param("code", code)
-            .param("as_of", asOf)
-            .param("factors_json", json)
-            .param("available_count", availableCount)
+            .bind("code", code)
+            .bind("as_of", asOf)
+            .bind("factors_json", json)
+            .bind("available_count", availableCount)
             .execute();
     }
 
@@ -155,7 +155,7 @@ public final class PrecomputedFactorStore implements com.jujin.agent.storage.por
         WriteGate.shared().writeChunked(rows, WriteGate.DEFAULT_CHUNK, chunk -> {
             try {
                 db.batch(upsertFactorsSql(db))
-                    .named(chunk.stream().map(r -> {
+                    .rowsNamed(chunk.stream().map(r -> {
                         Map<String, Object> m = new java.util.LinkedHashMap<>();
                         m.put("code", r.code()); m.put("as_of", r.asOf());
                         m.put("factors_json", serializeFactorMap(r.factors()));
@@ -181,7 +181,7 @@ public final class PrecomputedFactorStore implements com.jujin.agent.storage.por
         WriteGate.shared().writeChunked(rows, WriteGate.DEFAULT_CHUNK, chunk -> {
             try {
                 db.batch(upsertTechSql(db))
-                    .named(chunk.stream().map(r -> {
+                    .rowsNamed(chunk.stream().map(r -> {
                         Map<String, Object> m = new java.util.LinkedHashMap<>();
                         m.put("code", r.code()); m.put("as_of", r.asOf());
                         m.put("indicators_json", r.indicatorsJson());
@@ -202,9 +202,9 @@ public final class PrecomputedFactorStore implements com.jujin.agent.storage.por
 
     private void upsertTechLocked(String code, LocalDate asOf, String indicatorsJson) {
         db.query(upsertTechSql(db))
-            .param("code", code)
-            .param("as_of", asOf)
-            .param("indicators_json", indicatorsJson)
+            .bind("code", code)
+            .bind("as_of", asOf)
+            .bind("indicators_json", indicatorsJson)
             .execute();
     }
 
@@ -213,7 +213,7 @@ public final class PrecomputedFactorStore implements com.jujin.agent.storage.por
         try {
             var rows = db.query("SELECT code, indicators_json AS indicatorsJson"
                 + " FROM tech_indicators WHERE as_of = :as_of")
-                .param("as_of", asOf)
+                .bind("as_of", asOf)
                 .list(TechRowEntity.class);
             var result = new HashMap<String, Map<String, Double>>(rows.size());
             for (var r : rows) {
@@ -255,8 +255,8 @@ public final class PrecomputedFactorStore implements com.jujin.agent.storage.por
     public Map<String, Double> getFactors(String code, LocalDate asOf) {
         try {
             return db.query(GET_FACTORS)
-                .param("code", code)
-                .param("as_of", asOf)
+                .bind("code", code)
+                .bind("as_of", asOf)
                 .one(String.class)
                 .map(PrecomputedFactorStore::deserializeFactorMap)
                 .orElse(Map.of());
@@ -273,7 +273,7 @@ public final class PrecomputedFactorStore implements com.jujin.agent.storage.por
         try {
             var rows = db.query(
                 "SELECT code, factors_json AS factorsJson FROM precomputed_factors WHERE as_of = :as_of")
-                .param("as_of", asOf)
+                .bind("as_of", asOf)
                 .list(FactorRowEntity.class);
             var result = new HashMap<String, Map<String, Double>>(rows.size());
             int emptyCount = 0;

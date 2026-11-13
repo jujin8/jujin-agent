@@ -7,7 +7,7 @@ import com.jujin.agent.assess.store.DiagnosisStorePort;
 import com.jujin.agent.abilities.portfolio.PortfolioPort;
 import com.jujin.agent.storage.*;
 import com.jujin.agent.storage.model.DataTopic;
-import com.jujin.freeway.http.HttpContext;
+import com.jujin.freeway.http.HttpExchange;
 import com.jujin.freeway.http.route.RouteHandler;
 import com.jujin.freeway.ioc.annotation.Inject;
 
@@ -45,7 +45,7 @@ public final class AnalysisOpsHandlers {
                          @Inject com.jujin.agent.web.support.RequestAccounts requestAccounts) {
             this.wl = wl; this.store = store; this.requestAccounts = requestAccounts;
         }
-        @Override public void handle(HttpContext ctx) throws Exception {
+        @Override public void handle(HttpExchange ctx) throws Exception {
             Market m = marketParam(pathVar(ctx, "market"));
             var stocks = wl.load(requestAccounts.id(), m);
             int bullish = 0, bearish = 0, total = 0;
@@ -72,7 +72,7 @@ public final class AnalysisOpsHandlers {
                      @Inject com.jujin.agent.web.support.RequestAccounts requestAccounts) {
             this.feed = feed; this.store = store; this.requestAccounts = requestAccounts;
         }
-        @Override public void handle(HttpContext ctx) throws Exception {
+        @Override public void handle(HttpExchange ctx) throws Exception {
             String code = decode(pathVar(ctx, "code"));
             Market market = Market.detect(code);
             var pulse = new LinkedHashMap<String, Object>();
@@ -100,7 +100,7 @@ public final class AnalysisOpsHandlers {
             this.wl = wl; this.tc = tc; this.store = store; this.fundamentals = fundamentals;
             this.requestAccounts = requestAccounts;
         }
-        @Override public void handle(HttpContext ctx) throws Exception {
+        @Override public void handle(HttpExchange ctx) throws Exception {
             Market m = marketParam(pathVar(ctx, "market"));
             var stocks = wl.load(requestAccounts.id(), m);
             var overview = new ArrayList<Map<String, Object>>();
@@ -141,7 +141,7 @@ public final class AnalysisOpsHandlers {
                                    @Inject com.jujin.agent.web.support.RequestAccounts requestAccounts) {
             this.pf = pf; this.requestAccounts = requestAccounts;
         }
-        @Override public void handle(HttpContext ctx) throws Exception {
+        @Override public void handle(HttpExchange ctx) throws Exception {
             var s = pf.state(requestAccounts.id());
             ctx.sendJson(200, Map.of("cash", s.cash().toString(),
                 "holdings", s.holdings().stream().map(h -> Map.of(
@@ -163,7 +163,7 @@ public final class AnalysisOpsHandlers {
                                  @Inject com.jujin.agent.web.support.RequestAccounts requestAccounts) {
             this.graph = graph; this.pf = pf; this.tc = tc; this.requestAccounts = requestAccounts;
         }
-        @Override public void handle(HttpContext ctx) throws Exception {
+        @Override public void handle(HttpExchange ctx) throws Exception {
             String code = queryParam(ctx, "code");
             if (code == null) { throw badRequest("缺少 code 参数"); }
             Market market = Market.detect(code);

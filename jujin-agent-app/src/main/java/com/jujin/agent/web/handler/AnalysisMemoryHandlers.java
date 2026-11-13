@@ -7,7 +7,7 @@ import com.jujin.agent.assess.store.DiagnosisMemories;
 
 import com.jujin.agent.storage.*;
 import com.jujin.agent.web.support.ApiSupport;
-import com.jujin.freeway.http.HttpContext;
+import com.jujin.freeway.http.HttpExchange;
 import com.jujin.freeway.http.route.RouteHandler;
 import com.jujin.freeway.ioc.annotation.Inject;
 
@@ -33,7 +33,7 @@ public final class AnalysisMemoryHandlers {
         private final DiagnosisMemories memories;
         private final com.jujin.agent.web.support.RequestAccounts requestAccounts;
         public MemoryList(@Inject DiagnosisMemories memories, @Inject com.jujin.agent.web.support.RequestAccounts requestAccounts) { this.memories = memories; this.requestAccounts = requestAccounts; }
-        @Override public void handle(HttpContext ctx) throws Exception {
+        @Override public void handle(HttpExchange ctx) throws Exception {
             var list = memories.forAccount(requestAccounts.id()).listEntries().stream().map(e -> {
                 var m = new LinkedHashMap<String, Object>();
                 m.put("ticker", e.ticker()); m.put("investStyle", e.investStyle());
@@ -55,7 +55,7 @@ public final class AnalysisMemoryHandlers {
         private final DiagnosisMemories memories;
         private final com.jujin.agent.web.support.RequestAccounts requestAccounts;
         public MemoryGet(@Inject DiagnosisMemories memories, @Inject com.jujin.agent.web.support.RequestAccounts requestAccounts) { this.memories = memories; this.requestAccounts = requestAccounts; }
-        @Override public void handle(HttpContext ctx) throws Exception {
+        @Override public void handle(HttpExchange ctx) throws Exception {
             String code = decode(pathVar(ctx, "code")).toUpperCase();
             String investStyle = queryParam(ctx, "investStyle");
             var entry = memories.forAccount(requestAccounts.id()).getEntry(code, investStyle);
@@ -87,7 +87,7 @@ public final class AnalysisMemoryHandlers {
             this.requestAccounts = requestAccounts;
             this.memories = memories; this.graph = graph;
         }
-        @Override public void handle(HttpContext ctx) throws Exception {
+        @Override public void handle(HttpExchange ctx) throws Exception {
             String code = decode(pathVar(ctx, "code")).toUpperCase();
             String marketStr = queryParam(ctx, "market");
             String investStyle = queryParam(ctx, "investStyle");
@@ -116,7 +116,7 @@ public final class AnalysisMemoryHandlers {
         private final DiagnosisMemories memories;
         private final com.jujin.agent.web.support.RequestAccounts requestAccounts;
         public MemoryDelete(@Inject DiagnosisMemories memories, @Inject com.jujin.agent.web.support.RequestAccounts requestAccounts) { this.memories = memories; this.requestAccounts = requestAccounts; }
-        @Override public void handle(HttpContext ctx) throws Exception {
+        @Override public void handle(HttpExchange ctx) throws Exception {
             String code = decode(pathVar(ctx, "code")).toUpperCase();
             String investStyle = queryParam(ctx, "investStyle");
             boolean existed = memories.forAccount(requestAccounts.id()).deleteEntry(code, investStyle);

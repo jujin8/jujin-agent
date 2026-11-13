@@ -81,18 +81,18 @@ public final class PayloadStore {
                 db(table).query("INSERT INTO " + table + " (code, as_of, id, payload) "
                         + "VALUES (:code, :as_of, :id, :payload) "
                         + "ON CONFLICT (code, as_of, id) DO UPDATE SET payload = excluded.payload")
-                    .param("code", code)
-                    .param("as_of", asOf.toString())
-                    .param("id", digest(payload))
-                    .param("payload", payload)
+                    .bind("code", code)
+                    .bind("as_of", asOf.toString())
+                    .bind("id", digest(payload))
+                    .bind("payload", payload)
                     .execute();
             } else {
                 db(table).query("INSERT INTO " + table + " (code, as_of, payload) "
                         + "VALUES (:code, :as_of, :payload) "
                         + "ON CONFLICT (code, as_of) DO UPDATE SET payload = excluded.payload")
-                    .param("code", code)
-                    .param("as_of", asOf.toString())
-                    .param("payload", payload)
+                    .bind("code", code)
+                    .bind("as_of", asOf.toString())
+                    .bind("payload", payload)
                     .execute();
             }
         } catch (RuntimeException e) {
@@ -129,9 +129,9 @@ public final class PayloadStore {
         try {
             return db(table).query("SELECT as_of, payload FROM " + table
                     + " WHERE code = :code AND as_of <= :as_of ORDER BY as_of")
-                .param("code", code).param("as_of", asOf.toString())
+                .bind("code", code).bind("as_of", asOf.toString())
                 .list(com.jujin.freeway.db.Row.class).stream()
-                .map(r -> new Row(LocalDate.parse(r.string("as_of")), r.string("payload")))
+                .map(r -> new Row(LocalDate.parse(r.asString("as_of")), r.asString("payload")))
                 .toList();
         } catch (RuntimeException e) {
             // 读失败 ≠ 这只票没有该类数据（后者会让下游把"没采到"当成"本来就没有"）
@@ -146,9 +146,9 @@ public final class PayloadStore {
         try {
             return db(table).query("SELECT as_of, payload FROM " + table
                     + " WHERE code = :code ORDER BY as_of")
-                .param("code", code)
+                .bind("code", code)
                 .list(com.jujin.freeway.db.Row.class).stream()
-                .map(r -> new Row(LocalDate.parse(r.string("as_of")), r.string("payload")))
+                .map(r -> new Row(LocalDate.parse(r.asString("as_of")), r.asString("payload")))
                 .toList();
         } catch (RuntimeException e) {
             LOG.warn("[payload] 读取 {} {}", table, code, e.getMessage());
@@ -168,9 +168,9 @@ public final class PayloadStore {
         try {
             return db(table).query("SELECT " + agg + "(as_of) AS d FROM " + table
                     + " WHERE code = :code")
-                .param("code", code)
+                .bind("code", code)
                 .one(com.jujin.freeway.db.Row.class)
-                .map(r -> r.string("d"))
+                .map(r -> r.asString("d"))
                 .filter(v -> v != null && !v.isBlank())
                 .map(LocalDate::parse);
         } catch (RuntimeException e) {
@@ -184,7 +184,7 @@ public final class PayloadStore {
         requireTable(table);
         try {
             var res = db(table).query("DELETE FROM " + table + " WHERE as_of < :cutoff")
-                .param("cutoff", cutoff.toString()).execute();
+                .bind("cutoff", cutoff.toString()).execute();
             int n = res == null ? 0 : res.rows();
             if (n > 0) LOG.info("[payload] {} 清理 {} 行（早于 {}）", table, n, cutoff);
             return n;

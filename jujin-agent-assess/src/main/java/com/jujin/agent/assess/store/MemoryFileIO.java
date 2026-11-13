@@ -152,7 +152,7 @@ final class MemoryFileIO implements DiagnosisMemoryStore.MemoryIO {
             if (entry.expiresAt() != null) m.put("expiresAt", entry.expiresAt());
             if (entry.caliber() != null && !entry.caliber().isBlank()) m.put("caliber", entry.caliber());
             com.jujin.agent.storage.AtomicFile.writeString(baseDir.resolve(filename(entry.ticker(), entry.investStyle())),
-                JsonUtils.stringify(m));
+                JsonUtils.toJson(m));
         } catch (IOException e) {
             LOG.warn("Failed to save memory for {}", entry.ticker(), e);
         }
@@ -204,7 +204,7 @@ final class MemoryFileIO implements DiagnosisMemoryStore.MemoryIO {
                     if (obj != null && (obj.getString("investStyle") == null || obj.getString("investStyle").isBlank())) {
                         obj.put("investStyle", "value");
                         String newName = name + "_value.json";
-                        com.jujin.agent.storage.AtomicFile.writeString(baseDir.resolve(newName), JsonUtils.stringify(obj));
+                        com.jujin.agent.storage.AtomicFile.writeString(baseDir.resolve(newName), JsonUtils.toJson(obj));
                         Files.delete(f);
                         LOG.info("Migrated legacy memory file: {} → {}", name + ".json", newName);
                     }
@@ -229,7 +229,7 @@ final class MemoryFileIO implements DiagnosisMemoryStore.MemoryIO {
             var copy = new LinkedHashMap<String, Object>();
             StoreFormat.putVersion(copy, DiagnosisMemory.MEMORY_FORMAT_VERSION);
             copy.putAll(reflections);
-            com.jujin.agent.storage.AtomicFile.writeString(lastReflectionsFile(), JsonUtils.stringify(copy));
+            com.jujin.agent.storage.AtomicFile.writeString(lastReflectionsFile(), JsonUtils.toJson(copy));
         } catch (IOException e) {
             LOG.warn("Failed to persist lastReflections: {}", e.getMessage());
         }

@@ -8,7 +8,7 @@ import com.jujin.agent.web.support.RequestAccounts;
 import com.jujin.agent.web.support.ApiException;
 import com.jujin.freeway.http.route.RouteHandler;
 import com.jujin.agent.storage.port.DecisionHistoryPort.DecisionRecord;
-import com.jujin.freeway.http.HttpContext;
+import com.jujin.freeway.http.HttpExchange;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -36,7 +36,7 @@ class PmRoutesTest {
         return new RequestAccounts(new AccountStore(dir));
     }
 
-    private static void handle(RouteHandler handler, HttpContext ctx) throws Exception {
+    private static void handle(RouteHandler handler, HttpExchange ctx) throws Exception {
         RequestContext.call(RequestAccount.local(ACC), () -> {
             handler.handle(ctx);
             return null;
@@ -49,15 +49,15 @@ class PmRoutesTest {
         final Map<String, String> query = new java.util.HashMap<>();
         String json;
 
-        HttpContext proxy() {
-            return (HttpContext) java.lang.reflect.Proxy.newProxyInstance(
-                HttpContext.class.getClassLoader(),
-                new Class<?>[]{HttpContext.class},
+        HttpExchange proxy() {
+            return (HttpExchange) java.lang.reflect.Proxy.newProxyInstance(
+                HttpExchange.class.getClassLoader(),
+                new Class<?>[]{HttpExchange.class},
                 (p, m, a) -> switch (m.getName()) {
                     case "pathVar" -> Optional.ofNullable(pathVars.get((String) a[0]));
                     case "queryParam" -> Optional.ofNullable(query.get((String) a[0]));
                     case "sendJson" -> {
-                        json = com.jujin.freeway.commons.json.JsonUtils.stringify(a[1]);
+                        json = com.jujin.freeway.commons.json.JsonUtils.toJson(a[1]);
                         yield null;
                     }
                     case "toString" -> "FakeCtx";

@@ -53,7 +53,7 @@ public final class TavilySearchProvider implements SearchProvider {
         var req = HttpRequest.newBuilder(URI.create(ENDPOINT))
             .timeout(timeout)
             .header("Content-Type", "application/json")
-            .POST(HttpRequest.BodyPublishers.ofString(JsonUtils.stringify(payload)))
+            .POST(HttpRequest.BodyPublishers.ofString(JsonUtils.toJson(payload)))
             .build();
         try {
             var resp = http.send(req, HttpResponse.BodyHandlers.ofString());

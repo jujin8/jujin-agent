@@ -23,7 +23,7 @@ public final class PostgresMemoryRepository implements AgentMemoryRepository {
     @Override
     public List<AgentMemoryStore.Entry> load(String accountId) {
         var json = db.query("SELECT entries FROM cloud_memory WHERE account_id = ?", accountId)
-            .one(Row.class).map(r -> r.string("entries")).orElse(null);
+            .one(Row.class).map(r -> r.asString("entries")).orElse(null);
         if (json == null) return List.of();
         try {
             var out = new ArrayList<AgentMemoryStore.Entry>();
@@ -57,7 +57,7 @@ public final class PostgresMemoryRepository implements AgentMemoryRepository {
             o.put("updatedAt", e.updatedAt());
             o.put("source", e.source());
         }
-        String json = JsonUtils.stringify(arr);
+        String json = JsonUtils.toJson(arr);
         int rows = db.execute("UPDATE cloud_memory SET entries = ?, updated_at = ? "
                 + "WHERE account_id = ?", json, System.currentTimeMillis(), accountId).rows();
         if (rows == 0) {

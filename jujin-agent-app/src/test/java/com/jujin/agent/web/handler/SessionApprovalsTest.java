@@ -5,7 +5,7 @@ import com.jujin.agent.runtime.identity.RequestAccount;
 import com.jujin.agent.runtime.identity.RequestContext;
 import com.jujin.agent.runtime.session.SessionKey;
 import com.jujin.agent.web.support.ApiException;
-import com.jujin.freeway.http.HttpContext;
+import com.jujin.freeway.http.HttpExchange;
 import org.junit.jupiter.api.Test;
 
 import java.util.HashMap;
@@ -30,7 +30,7 @@ class SessionApprovalsTest {
 
     private static SessionKey key(String sid) { return SessionKey.of(ACC, sid); }
 
-    private static void handle(SessionHandlers.Approvals handler, HttpContext ctx) throws Exception {
+    private static void handle(SessionHandlers.Approvals handler, HttpExchange ctx) throws Exception {
         RequestContext.call(RequestAccount.local(ACC), () -> { handler.handle(ctx); return null; });
     }
 
@@ -47,16 +47,16 @@ class SessionApprovalsTest {
             pathVars.put("id", sessionId);
         }
 
-        HttpContext proxy() {
-            return (HttpContext) java.lang.reflect.Proxy.newProxyInstance(
-                HttpContext.class.getClassLoader(),
-                new Class<?>[]{HttpContext.class},
+        HttpExchange proxy() {
+            return (HttpExchange) java.lang.reflect.Proxy.newProxyInstance(
+                HttpExchange.class.getClassLoader(),
+                new Class<?>[]{HttpExchange.class},
                 (p, m, a) -> switch (m.getName()) {
                     case "pathVar" -> Optional.ofNullable(pathVars.get((String) a[0]));
                     case "bodyAsJson" -> body;
                     case "sendJson" -> {
                         status = ((Number) a[0]).intValue();
-                        json = com.jujin.freeway.commons.json.JsonUtils.stringify(a[1]);
+                        json = com.jujin.freeway.commons.json.JsonUtils.toJson(a[1]);
                         yield null;
                     }
                     case "toString" -> "FakeCtx";

@@ -100,7 +100,7 @@ class AgentMemoryInjectionTest {
             o.put("updatedAt", "2026-11-01 10:00:00");
             o.put("source", "tool");
         }
-        Files.writeString(f, JsonUtils.stringifyPretty(root));
+        Files.writeString(f, JsonUtils.toPrettyJson(root));
 
         String digest = store.injectForPrompt(ACC);
 

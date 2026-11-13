@@ -9,7 +9,7 @@ import com.jujin.agent.runtime.core.Sensitivity;
 import com.jujin.agent.runtime.identity.RequestAccount;
 import com.jujin.agent.runtime.identity.RequestContext;
 import com.jujin.agent.web.support.RequestAccounts;
-import com.jujin.freeway.http.HttpContext;
+import com.jujin.freeway.http.HttpExchange;
 import com.jujin.freeway.http.route.RouteHandler;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -31,17 +31,17 @@ class CommandHandlersTest {
         int status;
         String json;
 
-        HttpContext proxy() {
-            return (HttpContext) java.lang.reflect.Proxy.newProxyInstance(
-                HttpContext.class.getClassLoader(),
-                new Class<?>[]{HttpContext.class},
+        HttpExchange proxy() {
+            return (HttpExchange) java.lang.reflect.Proxy.newProxyInstance(
+                HttpExchange.class.getClassLoader(),
+                new Class<?>[]{HttpExchange.class},
                 (p, m, a) -> switch (m.getName()) {
                     case "pathVar" -> Optional.ofNullable(pathVars.get((String) a[0]));
                     case "header" -> Optional.ofNullable(headers.get((String) a[0]));
                     case "bodyAsJson" -> body;
                     case "sendJson" -> {
                         status = (int) a[0];
-                        json = com.jujin.freeway.commons.json.JsonUtils.stringify(a[1]);
+                        json = com.jujin.freeway.commons.json.JsonUtils.toJson(a[1]);
                         yield null;
                     }
                     case "toString" -> "FakeCtx";

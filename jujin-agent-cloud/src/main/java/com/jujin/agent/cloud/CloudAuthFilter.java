@@ -2,7 +2,7 @@ package com.jujin.agent.cloud;
 
 import com.jujin.agent.runtime.identity.RequestAccount;
 import com.jujin.agent.runtime.identity.RequestContext;
-import com.jujin.freeway.http.HttpContext;
+import com.jujin.freeway.http.HttpExchange;
 import com.jujin.freeway.http.filter.HttpFilter;
 import com.jujin.freeway.http.route.RouteHandler;
 import com.jujin.freeway.ioc.annotation.Inject;
@@ -43,7 +43,7 @@ public final class CloudAuthFilter implements HttpFilter {
     }
 
     @Override
-    public void doFilter(HttpContext ctx, RouteHandler next) throws Exception {
+    public void doFilter(HttpExchange ctx, RouteHandler next) throws Exception {
         String authorization = ctx.header("Authorization").map(String::strip).orElse("");
         if (!authorization.regionMatches(true, 0, "Bearer ", 0, 7)) {
             unauthorized(ctx, "缺少内部 Bearer token");
@@ -73,7 +73,7 @@ public final class CloudAuthFilter implements HttpFilter {
         });
     }
 
-    private static void unauthorized(HttpContext ctx, String detail) throws Exception {
+    private static void unauthorized(HttpExchange ctx, String detail) throws Exception {
         ctx.sendJson(401, Map.of(
             "error", "内部认证失败",
             "code", "UNAUTHORIZED",

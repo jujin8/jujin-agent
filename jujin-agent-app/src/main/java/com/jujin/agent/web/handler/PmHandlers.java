@@ -1,7 +1,7 @@
 package com.jujin.agent.web.handler;
 
 import com.jujin.agent.assess.profile.PmProfile;
-import com.jujin.freeway.http.HttpContext;
+import com.jujin.freeway.http.HttpExchange;
 import com.jujin.freeway.http.route.RouteHandler;
 import com.jujin.freeway.ioc.annotation.Inject;
 
@@ -40,7 +40,7 @@ public final class PmHandlers {
         }
 
         @Override
-        public void handle(HttpContext ctx) throws Exception {
+        public void handle(HttpExchange ctx) throws Exception {
             String style = ctx.pathVar("style").orElse("");
             // limit 只约束**时间线展示**；校准/效果/样本外一律用全量。
             // 规则：非法/非正 → 默认条数；超出 → 封顶。展示上限是**本层**的概念，

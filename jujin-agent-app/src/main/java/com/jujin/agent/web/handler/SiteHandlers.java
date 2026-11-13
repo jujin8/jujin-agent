@@ -9,7 +9,7 @@ import com.jujin.agent.web.support.ApiException;
 import com.jujin.freeway.commons.json.JsonArray;
 import com.jujin.freeway.commons.json.JsonObject;
 import com.jujin.freeway.commons.json.JsonUtils;
-import com.jujin.freeway.http.HttpContext;
+import com.jujin.freeway.http.HttpExchange;
 import com.jujin.freeway.http.route.RouteHandler;
 import com.jujin.freeway.ioc.annotation.Inject;
 
@@ -45,7 +45,7 @@ public final class SiteHandlers {
 
         public ListSites(@Inject SiteRegistry sites) { this.sites = sites; }
 
-        @Override public void handle(HttpContext ctx) throws Exception {
+        @Override public void handle(HttpExchange ctx) throws Exception {
             var out = new ArrayList<Map<String, Object>>();
             for (var e : sites.entries()) {
                 var m = new LinkedHashMap<String, Object>();
@@ -67,7 +67,7 @@ public final class SiteHandlers {
 
         public SaveSite(@Inject SiteRegistry sites) { this.sites = sites; }
 
-        @Override public void handle(HttpContext ctx) throws Exception {
+        @Override public void handle(HttpExchange ctx) throws Exception {
             String id = pathVar(ctx, "id");
             JsonObject body = readBody(ctx);
             var spec = specOf(id, body);
@@ -89,7 +89,7 @@ public final class SiteHandlers {
 
         public DeleteSite(@Inject SiteRegistry sites) { this.sites = sites; }
 
-        @Override public void handle(HttpContext ctx) throws Exception {
+        @Override public void handle(HttpExchange ctx) throws Exception {
             String id = pathVar(ctx, "id");
             try {
                 sites.remove(id);
@@ -119,7 +119,7 @@ public final class SiteHandlers {
             this.sites = sites;
         }
 
-        @Override public void handle(HttpContext ctx) throws Exception {
+        @Override public void handle(HttpExchange ctx) throws Exception {
             JsonObject body = readBody(ctx);
             String id = body.getString("id");
 
@@ -180,7 +180,7 @@ public final class SiteHandlers {
 
     // ── helpers ─────────────────────────────────────────────
 
-    private static JsonObject readBody(HttpContext ctx) {
+    private static JsonObject readBody(HttpExchange ctx) {
         String raw;
         try {
             byte[] bytes = ctx.body();

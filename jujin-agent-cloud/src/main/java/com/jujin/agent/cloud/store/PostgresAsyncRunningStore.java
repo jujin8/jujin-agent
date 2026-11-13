@@ -29,7 +29,7 @@ public final class PostgresAsyncRunningStore implements AsyncRunningStore {
         }
         synchronized (this) {
             var row = row(key);
-            if (row != null && row.longValue("expires_at") > now) return false;
+            if (row != null && row.asLong("expires_at") > now) return false;
             if (row == null) {
                 db.execute("INSERT INTO cloud_async_running(account_id, session_id, expires_at) "
                     + "VALUES (?, ?, ?)", key.accountId(), key.sessionId(), expires);

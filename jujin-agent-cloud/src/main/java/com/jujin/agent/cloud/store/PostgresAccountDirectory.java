@@ -55,8 +55,8 @@ public final class PostgresAccountDirectory implements AccountDirectoryPort {
         var out = new java.util.ArrayList<AccountContext>();
         for (Row r : db.query("SELECT account_id, user_id, account_name, default_market "
                 + "FROM cloud_account ORDER BY updated_at DESC").list(Row.class)) {
-            out.add(new AccountContext(r.string("account_id"), r.string("account_name"),
-                r.string("user_id"), marketOf(r.string("default_market"))));
+            out.add(new AccountContext(r.asString("account_id"), r.asString("account_name"),
+                r.asString("user_id"), marketOf(r.asString("default_market"))));
         }
         return List.copyOf(out);
     }

@@ -259,7 +259,7 @@ public final class SessionStore implements SessionStorePort {
                 LOG.debug("忽略重复事件 session={} seq={}", sessionId, envelope.seq());
                 return;
             }
-            String line = JsonUtils.stringify(envelope.toMap()) + "\n";
+            String line = JsonUtils.toJson(envelope.toMap()) + "\n";
             Files.writeString(file, line, StandardCharsets.UTF_8,
                 StandardOpenOption.CREATE, StandardOpenOption.APPEND);
             // **唯一的进展刷新点**：所有事件都经过这里，规则集中在事件类型上，
@@ -336,7 +336,7 @@ public final class SessionStore implements SessionStorePort {
             }
             var sb = new StringBuilder();
             for (var e : kept) sb.append(com.jujin.freeway.commons.json.JsonUtils
-                .stringify(e.toMap())).append('\n');
+                .toJson(e.toMap())).append('\n');
             Path tmp = file.resolveSibling(EVENTS_FILE + ".compact");
             Files.writeString(tmp, sb.toString(), StandardCharsets.UTF_8);
             Files.move(tmp, file, StandardCopyOption.REPLACE_EXISTING,
@@ -473,7 +473,7 @@ public final class SessionStore implements SessionStorePort {
             var m = new LinkedHashMap<String, Object>();
             m.put("visible", visible);
             m.put("updatedAt", Instant.now().toString());
-            Files.writeString(dir.resolve(META_FILE), JsonUtils.stringify(m), StandardCharsets.UTF_8);
+            Files.writeString(dir.resolve(META_FILE), JsonUtils.toJson(m), StandardCharsets.UTF_8);
         } catch (IOException e) {
             LOG.warn("会话可见性写入失败 session={}: {}", sessionId, e.getMessage());
         }

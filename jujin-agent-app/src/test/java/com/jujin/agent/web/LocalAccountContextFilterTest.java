@@ -3,7 +3,7 @@ package com.jujin.agent.web;
 import com.jujin.agent.account.AccountStore;
 import com.jujin.agent.runtime.identity.RequestContext;
 import com.jujin.agent.storage.Market;
-import com.jujin.freeway.http.HttpContext;
+import com.jujin.freeway.http.HttpExchange;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -60,9 +60,9 @@ class LocalAccountContextFilterTest {
         assertEquals(400, status.get());
     }
 
-    private static HttpContext ctx(Map<String, String> headers, AtomicInteger status) {
-        return (HttpContext) Proxy.newProxyInstance(
-            HttpContext.class.getClassLoader(), new Class<?>[]{HttpContext.class},
+    private static HttpExchange ctx(Map<String, String> headers, AtomicInteger status) {
+        return (HttpExchange) Proxy.newProxyInstance(
+            HttpExchange.class.getClassLoader(), new Class<?>[]{HttpExchange.class},
             (proxy, method, args) -> switch (method.getName()) {
                 case "header" -> Optional.ofNullable(headers.get(String.valueOf(args[0])));
                 case "sendJson" -> {

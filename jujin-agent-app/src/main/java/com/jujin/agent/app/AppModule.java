@@ -25,7 +25,7 @@ public final class AppModule implements ModuleEx {
     @Override
     public void bind(Binder binder) {
         binder.bind(AccountDirectoryPort.class).to(AccountStore.class);
-        binder.contribute(HttpFilter.class).add(LocalAccountContextFilter.class);
+        binder.contribute(HttpFilter.class).addDeferred(LocalAccountContextFilter.class);
         shared.bind(binder);
     }
 }

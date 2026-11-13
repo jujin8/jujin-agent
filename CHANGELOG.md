@@ -2,6 +2,24 @@
 
 > 最后更新: 2026-11-13 | jujin-agent v0.1.12
 
+## 升级 Freeway 2.0.0-SNAPSHOT（2026-11-13）
+
+- 根 POM 与 `jujin-bff` 的 Freeway 版本从 1.5.7 切到 `2.0.0-SNAPSHOT`，父 POM 同步；
+  首次构建前需在 `freeway-core` 本地安装该快照。
+- HTTP：`HttpContext` → `HttpExchange`；响应写入统一为 `body/text/json/sendText/sendJson`；
+  `HealthCheck` 返回 `HealthResult`；全局异常改为纯 `ErrorMapper` → `ErrorResponse`；
+  SSE 改为 `SseEmitter.pipe(...)`。
+- DB：`Query.param` → `bind`，`DatabaseRegistry.get` → `find`，`BatchQuery.named` → `rowsNamed`，
+  `Row` 访问器统一为 `asString/asInt/asLong/asBoolean/asBigDecimal/asLocalDate/asInstant`。
+- Flow：`FlowEngine.eval` → `run`，`FlowEvaluation` → `FlowExecution`，
+  `graphOrThrow` → `require`，`Node.meta` → `metadata`。
+- IoC：`Contribution.add(Class)` → `addDeferred(Class)`。
+- 验证：`mvn -o -DskipFrontend=true clean verify` BUILD SUCCESS，1849 测试 / 0 失败 / 4 跳过；
+  BFF `mvn -o clean verify` 通过；两端重启后实测健康、命令、统计、审计、登录/账户隔离与
+  refresh token 轮换；测试数据已清理。前端重新构建并验证 `/reports` 深链。
+- 注意：2.0.0-SNAPSHOT 未发布到 Maven Central，CI 需先安装框架快照或提供 snapshot 仓库。
+
+---
 ## 命令审计按来源/状态筛选（2026-11-13）
 
 - `GET /api/commands/audit` 的 `origin` / `status` 过滤已验证（支持

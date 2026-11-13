@@ -97,10 +97,10 @@ public final class PurgeDelisted {
                 "SELECT code, MAX(d) AS md FROM bars WHERE is_index = 0 GROUP BY code")
             .list(com.jujin.freeway.db.Row.class);
         for (var r : rows) {
-            long d = r.longValue("md");
+            long d = r.asLong("md");
             if (d <= 0) continue;
             var last = LocalDate.ofEpochDay(d);
-            if (last.isBefore(cutoff)) out.put(r.string("code"), last);
+            if (last.isBefore(cutoff)) out.put(r.asString("code"), last);
         }
         return out;
     }
@@ -110,9 +110,9 @@ public final class PurgeDelisted {
         for (var batch : partition(codes, 500)) {
             var q = dbs.db(dbName).query("SELECT COUNT(*) AS n FROM " + table
                 + " WHERE code IN (" + placeholders(batch.size()) + ")");
-            for (int i = 0; i < batch.size(); i++) q.param("c" + i, batch.get(i));
+            for (int i = 0; i < batch.size(); i++) q.bind("c" + i, batch.get(i));
             total += q.one(com.jujin.freeway.db.Row.class)
-                .map(r -> r.longValue("n")).orElse(0L);
+                .map(r -> r.asLong("n")).orElse(0L);
         }
         return total;
     }
@@ -122,7 +122,7 @@ public final class PurgeDelisted {
         for (var batch : partition(codes, 500)) {
             var q = dbs.db(dbName).query("DELETE FROM " + table
                 + " WHERE code IN (" + placeholders(batch.size()) + ")");
-            for (int i = 0; i < batch.size(); i++) q.param("c" + i, batch.get(i));
+            for (int i = 0; i < batch.size(); i++) q.bind("c" + i, batch.get(i));
             var res = q.execute();
             if (res != null) total += res.rows();
         }

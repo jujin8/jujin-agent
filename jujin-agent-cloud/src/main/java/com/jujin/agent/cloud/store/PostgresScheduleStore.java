@@ -143,8 +143,8 @@ public final class PostgresScheduleStore implements ScheduleStorePort {
             int rows = db.execute("UPDATE cloud_schedule_run SET status = 'interrupted', "
                     + "finished_at = ?, error = COALESCE(error, '心跳超时，判定为中断') "
                     + "WHERE account_id = ? AND id = ? AND status = 'running'",
-                System.currentTimeMillis(), accountId, r.string("id")).rows();
-            if (rows > 0) ids.add(r.string("schedule_id"));
+                System.currentTimeMillis(), accountId, r.asString("id")).rows();
+            if (rows > 0) ids.add(r.asString("schedule_id"));
         }
         return ids.stream().distinct().toList();
     }
@@ -165,8 +165,8 @@ public final class PostgresScheduleStore implements ScheduleStorePort {
                 var lease = db.query("SELECT lease_owner, lease_expires_at FROM cloud_schedule "
                         + "WHERE account_id = ? AND id = ?", accountId, s.id())
                     .one(Row.class).orElse(null);
-                if (lease != null && lease.string("lease_owner") != null
-                        && lease.longValue("lease_expires_at") > now) {
+                if (lease != null && lease.asString("lease_owner") != null
+                        && lease.asLong("lease_expires_at") > now) {
                     continue;
                 }
                 long next = nextFromCron.applyAsLong(s.cron());
@@ -203,11 +203,11 @@ public final class PostgresScheduleStore implements ScheduleStorePort {
         return db.query("SELECT * FROM cloud_schedule_run WHERE account_id = ? AND schedule_id = ? "
                 + "ORDER BY fired_at DESC LIMIT ?", accountId, scheduleId, limit)
             .list(Row.class).stream().map(r -> new ScheduleStore.Run(
-                r.string("id"), r.string("schedule_id"), r.longValue("fired_at"),
-                r.longValue("finished_at"), r.integer("ok") != null && r.integer("ok") == 1,
-                r.string("result_text"), r.string("error"), r.string("status"),
-                r.longValue("heartbeat_at"), r.integer("silent") != null && r.integer("silent") == 1,
-                r.string("skipped_reason"))).toList();
+                r.asString("id"), r.asString("schedule_id"), r.asLong("fired_at"),
+                r.asLong("finished_at"), r.asInt("ok") != null && r.asInt("ok") == 1,
+                r.asString("result_text"), r.asString("error"), r.asString("status"),
+                r.asLong("heartbeat_at"), r.asInt("silent") != null && r.asInt("silent") == 1,
+                r.asString("skipped_reason"))).toList();
     }
 
     @Override
@@ -226,13 +226,13 @@ public final class PostgresScheduleStore implements ScheduleStorePort {
     }
 
     private static ScheduleStore.Schedule toSchedule(Row r) {
-        return new ScheduleStore.Schedule(r.string("id"), r.string("account_id"), r.string("name"),
-            r.string("prompt"), r.string("cron"), r.longValue("next_fire_at"),
-            r.integer("paused") != null && r.integer("paused") == 1,
-            r.longValue("created_at"), r.longValue("last_fired_at"),
-            r.string("last_status"), r.string("last_error"),
-            r.string("condition") == null ? "ALWAYS" : r.string("condition"),
-            r.integer("silent_when_unchanged") == null || r.integer("silent_when_unchanged") == 1,
-            r.string("last_result_hash"), r.string("last_data_signature"));
+        return new ScheduleStore.Schedule(r.asString("id"), r.asString("account_id"), r.asString("name"),
+            r.asString("prompt"), r.asString("cron"), r.asLong("next_fire_at"),
+            r.asInt("paused") != null && r.asInt("paused") == 1,
+            r.asLong("created_at"), r.asLong("last_fired_at"),
+            r.asString("last_status"), r.asString("last_error"),
+            r.asString("condition") == null ? "ALWAYS" : r.asString("condition"),
+            r.asInt("silent_when_unchanged") == null || r.asInt("silent_when_unchanged") == 1,
+            r.asString("last_result_hash"), r.asString("last_data_signature"));
     }
 }

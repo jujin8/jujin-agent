@@ -98,10 +98,10 @@ public final class IndexRepair {
             ? db.query(sql, accountId, n, o)
             : db.query(sql, accountId, filter, n, o);
         var entries = query.list(Row.class).stream()
-            .map(r -> new LogEntry(r.string("run_id"),
-                Instant.ofEpochMilli(r.longValue("created_at")),
-                r.string("action_code"), r.string("object_key"), r.string("detail"),
-                r.integer("remaining_issues") == null ? 0 : r.integer("remaining_issues")))
+            .map(r -> new LogEntry(r.asString("run_id"),
+                Instant.ofEpochMilli(r.asLong("created_at")),
+                r.asString("action_code"), r.asString("object_key"), r.asString("detail"),
+                r.asInt("remaining_issues") == null ? 0 : r.asInt("remaining_issues")))
             .toList();
         return new HistoryPage(total == null ? 0 : total.intValue(), entries);
     }

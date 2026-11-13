@@ -80,7 +80,7 @@ public record DiagnosisEvent(
             m.put("confidence", ar.confidence());
             list.add(m);
         }
-        return JsonUtils.stringify(list);
+        return JsonUtils.toJson(list);
     }
 
     /** Listener invoked as the diagnosis pipeline progresses. */

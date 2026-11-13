@@ -3,7 +3,7 @@ package com.jujin.agent.web.support;
 import com.jujin.agent.assess.core.ClientDisconnectedException;
 import com.jujin.agent.assess.core.DiagnosisEvent;
 import com.jujin.agent.storage.Market;
-import com.jujin.freeway.http.HttpContext;
+import com.jujin.freeway.http.HttpExchange;
 import com.jujin.freeway.http.sse.SseEmitter;
 
 import java.time.LocalDate;
@@ -15,9 +15,9 @@ import java.util.concurrent.atomic.AtomicBoolean;
  *
  * <p>原散落在 {@code DataUtils}（数据模块）与各 handler 中的 HTTP 参数解析
  * 收敛于此，数据模块不再依赖 freeway-http。业务校验失败用 {@link ApiException}
- * 抛出，由全局 ErrorHandler 统一映射，不在 handler 内手写错误体。
+ * 抛出，由全局 ErrorMapper 统一映射，不在 handler 内手写错误体。
  *
- * <p><b>handler 不接异常</b>：ErrorHandler 已经把 ApiException 映射成对应状态码、
+ * <p><b>handler 不接异常</b>：ErrorMapper 已经把 ApiException 映射成对应状态码、
  * 把其余异常记日志转 500，所以 {@code handle()} 里不需要 try/catch ——
  * 那些外壳只会重复一次同样的判断。
  */
@@ -26,29 +26,29 @@ public final class ApiSupport {
     private ApiSupport() {}
 
     /** Read a path variable as a nullable string. */
-    public static String pathVar(HttpContext ctx, String name) {
+    public static String pathVar(HttpExchange ctx, String name) {
         return ctx.pathVar(name).orElse(null);
     }
 
     /** Read a query parameter as a nullable string. */
-    public static String queryParam(HttpContext ctx, String name) {
+    public static String queryParam(HttpExchange ctx, String name) {
         return ctx.queryParam(name).orElse(null);
     }
 
     /** Read a query parameter with a default value. */
-    public static String queryParam(HttpContext ctx, String name, String def) {
+    public static String queryParam(HttpExchange ctx, String name, String def) {
         return ctx.queryParam(name).filter(v -> !v.isBlank()).orElse(def);
     }
 
     /** Parse int query parameter with default. */
-    public static int intParam(HttpContext ctx, String name, int def) {
+    public static int intParam(HttpExchange ctx, String name, int def) {
         String v = queryParam(ctx, name);
         if (v == null || v.isBlank()) return def;
         try { return Integer.parseInt(v); } catch (NumberFormatException e) { return def; }
     }
 
     /** Parse double query parameter with default. */
-    public static double dblParam(HttpContext ctx, String name, double def) {
+    public static double dblParam(HttpExchange ctx, String name, double def) {
         String v = queryParam(ctx, name);
         if (v == null || v.isBlank()) return def;
         try { return Double.parseDouble(v); } catch (NumberFormatException e) { return def; }
@@ -141,9 +141,9 @@ public final class ApiSupport {
     }
 
     // 这里曾有 fail(ctx, e)：业务异常原样抛回、其余记日志转 500。
-    // 它与 AppModule 里的全局 ErrorHandler（ApiException → 各自状态码，
+    // 它与 AppModule 里的全局 ErrorMapper（ApiException → 各自状态码，
     // 其余 LOG.error + 500）做的**是同一件事**，于是 32 个 handler 各自包了一层
-    // try/catch 去调它 —— 而异常本来就会一路抛到 ErrorHandler。
+    // try/catch 去调它 —— 而异常本来就会一路抛到 ErrorMapper。
     // handler 不再接异常后，这个方法没有调用点，随最后一批外壳一起删除
     // （check-retired.sh 盯着它别被写回来）。
 }

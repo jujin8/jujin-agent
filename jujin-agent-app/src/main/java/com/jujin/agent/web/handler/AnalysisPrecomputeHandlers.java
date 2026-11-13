@@ -6,7 +6,7 @@ import com.jujin.agent.quant.factor.PrecomputeGlobals;
 import com.jujin.agent.quant.factor.TechPrecomputeService;
 import com.jujin.agent.web.support.ApiException;
 import com.jujin.freeway.commons.logging.JULFileHandler;
-import com.jujin.freeway.http.HttpContext;
+import com.jujin.freeway.http.HttpExchange;
 import com.jujin.freeway.http.route.RouteHandler;
 import com.jujin.freeway.ioc.annotation.Inject;
 import com.jujin.freeway.ioc.event.EventBus;
@@ -26,9 +26,9 @@ import com.jujin.agent.quant.factor.Factor;
  * Batch 预计算 HTTP handlers — 因子/技术指标预计算与状态查询（原 AnalysisBatchHandlers
  * Precompute 段）。
  *
- * <p>异常不在这里接：业务校验抛 {@link ApiException}，其余交给全局 ErrorHandler
+ * <p>异常不在这里接：业务校验抛 {@link ApiException}，其余交给全局 ErrorMapper
  * （记日志 + 500）。此前每个 handle 都包一层 {@code catch (Exception e) { ApiSupport.fail(...) }}，
- * 那层与 ErrorHandler 做的事完全相同，纯冗余。
+ * 那层与 ErrorMapper 做的事完全相同，纯冗余。
  */
 public final class AnalysisPrecomputeHandlers {
 
@@ -40,7 +40,7 @@ public final class AnalysisPrecomputeHandlers {
     public static final class PrecomputeReadiness implements RouteHandler {
         private final FactorPrecomputeService service;
         public PrecomputeReadiness(@Inject FactorPrecomputeService service) { this.service = service; }
-        @Override public void handle(HttpContext ctx) throws Exception {
+        @Override public void handle(HttpExchange ctx) throws Exception {
             var today = LocalDate.now();
             String fromStr = queryParam(ctx, "from", today.minusYears(1).toString());
             String toStr = queryParam(ctx, "to", today.toString());
@@ -60,7 +60,7 @@ public final class AnalysisPrecomputeHandlers {
         public PrecomputeStatus(@Inject FactorPrecomputeService factorService) {
             this.factorService = factorService;
         }
-        @Override public void handle(HttpContext ctx) throws Exception {
+        @Override public void handle(HttpExchange ctx) throws Exception {
             var s = factorService.getStatus();
             var p = factorService.getProgress();
             var m = new LinkedHashMap<String, Object>();
@@ -81,7 +81,7 @@ public final class AnalysisPrecomputeHandlers {
     public static final class PrecomputeReset implements RouteHandler {
         private final com.jujin.agent.storage.port.FactorMaintenancePort store;
         public PrecomputeReset(@Inject com.jujin.agent.storage.port.FactorMaintenancePort store) { this.store = store; }
-        @Override public void handle(HttpContext ctx) throws Exception {
+        @Override public void handle(HttpExchange ctx) throws Exception {
             store.truncateAll();
             ctx.sendJson(200, Map.of("status", "truncated"));
         }
@@ -104,7 +104,7 @@ public final class AnalysisPrecomputeHandlers {
             this.precomputeService = precomputeService;
             this.eventBus = eventBus;
         }
-        @Override public void handle(HttpContext ctx) throws Exception {
+        @Override public void handle(HttpExchange ctx) throws Exception {
             String fromStr = queryParam(ctx, "from", LocalDate.now().minusYears(3).toString());
             String toStr = queryParam(ctx, "to", LocalDate.now().toString());
             var from = dateParam(fromStr, null, "from"); var to = dateParam(toStr, null, "to");
@@ -128,7 +128,7 @@ public final class AnalysisPrecomputeHandlers {
             this.techPrecomputeService = techPrecomputeService;
             this.eventBus = eventBus;
         }
-        @Override public void handle(HttpContext ctx) throws Exception {
+        @Override public void handle(HttpExchange ctx) throws Exception {
             String fromStr = queryParam(ctx, "from", LocalDate.now().minusYears(3).toString());
             String toStr = queryParam(ctx, "to", LocalDate.now().toString());
             var from = dateParam(fromStr, null, "from"); var to = dateParam(toStr, null, "to");
@@ -172,7 +172,7 @@ public final class AnalysisPrecomputeHandlers {
     public static final class PrecomputeResetTech implements RouteHandler {
         private final com.jujin.agent.storage.port.FactorMaintenancePort store;
         public PrecomputeResetTech(@Inject com.jujin.agent.storage.port.FactorMaintenancePort store) { this.store = store; }
-        @Override public void handle(HttpContext ctx) throws Exception {
+        @Override public void handle(HttpExchange ctx) throws Exception {
             store.truncateTech();
             ctx.sendJson(200, Map.of("status", "tech_truncated"));
         }
@@ -181,7 +181,7 @@ public final class AnalysisPrecomputeHandlers {
     /** GET /api/precompute/tech-status — 技术指标独立进度。 */
     public static final class PrecomputeTechStatus implements RouteHandler {
         @Inject public PrecomputeTechStatus() {}
-        @Override public void handle(HttpContext ctx) throws Exception {
+        @Override public void handle(HttpExchange ctx) throws Exception {
             var m = new LinkedHashMap<String, Object>();
             var tech = PrecomputeGlobals.step("tech");
             m.put("running", tech.running);

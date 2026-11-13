@@ -68,7 +68,7 @@ class PrecomputedFactorStoreResetTest {
         // caliber 是 V300 声明的列；按旧内联 DDL 重建就没了
         var columns = db.query("PRAGMA table_info(tech_indicators)")
             .list(com.jujin.freeway.db.Row.class).stream()
-            .map(r -> r.string("name")).toList();
+            .map(r -> r.asString("name")).toList();
         assertTrue(columns.contains("caliber"),
             "truncateTech 不得改变表结构（缺列: caliber，实际: " + columns + "）");
         assertDoesNotThrow(() -> store.upsertTech("600519", d, "{\"RSI\":51.0}"),

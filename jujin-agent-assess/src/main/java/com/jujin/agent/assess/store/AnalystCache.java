@@ -110,7 +110,7 @@ public final class AnalystCache {
             // 写进正文只为人读：键由文件名承担，这里让"这条缓存是哪个模型产出的"可查
             if (model != null && !model.isBlank()) obj.put("model", model);
             com.jujin.agent.storage.AtomicFile.writeString(
-                d.resolve(fileName(market, code, date, role, style, model)), JsonUtils.stringify(obj));
+                d.resolve(fileName(market, code, date, role, style, model)), JsonUtils.toJson(obj));
         } catch (IOException e) {
             LOG.warn("AnalystCache save failed {} {} {}: {}", code, role, date, e.getMessage());
         }

@@ -405,7 +405,7 @@ public class ScoringSignalProvider implements SignalProvider {
                 + scoreCacheVersion() + ".jsonl");
             var sb = new StringBuilder(scores.size() * 120);
             for (var s : scores)
-                sb.append(com.jujin.freeway.commons.json.JsonUtils.stringify(s.toJson())).append('\n');
+                sb.append(com.jujin.freeway.commons.json.JsonUtils.toJson(s.toJson())).append('\n');
             java.nio.file.Files.writeString(file, sb.toString(),
                 java.nio.file.StandardOpenOption.CREATE, java.nio.file.StandardOpenOption.TRUNCATE_EXISTING);
             LOG.info("磁盘缓存写入: {} 只股票 @{}", scores.size(), date);

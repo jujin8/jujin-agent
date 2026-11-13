@@ -150,7 +150,7 @@ public final class WatchlistStore implements WatchlistPort {
             obj.put("stocks", list);
             AtomicFile.writeString(
                 dir(accountId).resolve(market.name().toLowerCase() + ".json"),
-                JsonUtils.stringify(obj));
+                JsonUtils.toJson(obj));
         } catch (IOException e) {
             LOG.warn("Failed to save watchlist for {}", market, e);
         }

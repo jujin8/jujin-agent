@@ -4,7 +4,8 @@ import com.jujin.agent.market.event.NotifyEvent;
 import com.jujin.agent.web.support.ApiException;
 import com.jujin.agent.web.support.SseBroadcaster;
 import com.jujin.agent.market.client.WebhookClient;
-import com.jujin.freeway.http.filter.ErrorHandler;
+import com.jujin.freeway.http.ErrorResponse;
+import com.jujin.freeway.http.filter.ErrorMapper;
 import com.jujin.freeway.http.staticfile.StaticResourceMount;
 import com.jujin.freeway.ioc.*;
 import com.jujin.freeway.ioc.annotation.Inject;
@@ -256,27 +257,26 @@ public final class SharedAppModule implements ModuleEx {
                         }
                         default -> {}
                     }
-                    return com.jujin.freeway.commons.json.JsonUtils.stringify(m);
+                    return com.jujin.freeway.commons.json.JsonUtils.toJson(m);
                 }
             }
         );
 
-        // ── Unified error handling (freeway 1.3.8: ErrorHandler) ──
+        // ── Unified error handling (freeway 2.0: ErrorMapper → ErrorResponse) ──
         // 框架默认 handler 优先(413/415/400), 其余异常统一 500 JSON。
         // 注意：响应只回固定文案，不泄漏内部异常消息（路径/DB/上游细节），详情进日志。
-        binder.contribute(ErrorHandler.class)
-            .add(ErrorHandler.defaults())
-            .add((resp, ex) -> {
+        binder.contribute(ErrorMapper.class)
+            .add(ex -> {
                 if (ex instanceof ApiException ae) {
-                    resp.sendJson(ae.status(), Map.of("error", ae.getMessage()));
-                    return true;
+                    return java.util.Optional.of(ErrorResponse.of(
+                        ae.status(), "api_error", ae.getMessage()));
                 }
-                return false;
+                return java.util.Optional.empty();
             })
-            .add((resp, ex) -> {
+            .add(ex -> {
                 LOG.error("Unhandled error in HTTP handler", ex);
-                resp.sendJson(500, Map.of("error", "internal error"));
-                return true;
+                return java.util.Optional.of(ErrorResponse.of(
+                    500, "internal_error", "internal error"));
             });
 
         // ── Static frontend (SPA fallthrough) ───────────────

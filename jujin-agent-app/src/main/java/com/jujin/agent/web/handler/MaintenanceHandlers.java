@@ -2,7 +2,7 @@ package com.jujin.agent.web.handler;
 
 import com.jujin.agent.judgment.LedgerBackfill;
 import com.jujin.freeway.commons.json.JsonUtils;
-import com.jujin.freeway.http.HttpContext;
+import com.jujin.freeway.http.HttpExchange;
 import com.jujin.freeway.http.route.RouteHandler;
 import com.jujin.freeway.ioc.annotation.Inject;
 
@@ -38,7 +38,7 @@ public final class MaintenanceHandlers {
             this.importer = importer;
             this.requestAccounts = requestAccounts;
         }
-        @Override public void handle(HttpContext ctx) throws Exception {
+        @Override public void handle(HttpExchange ctx) throws Exception {
             String accountId = requestAccounts.id();
             // 走常量，不要写字面量：LayoutMigration 会把 diagnosis/memory 搬进 store/diagnosis/memory，
             // 写死旧路径的结果是"端点永远扫到 0 个文件"却返回 200 —— 静默失败。
@@ -67,7 +67,7 @@ public final class MaintenanceHandlers {
         }
 
         @Override
-        public void handle(HttpContext ctx) throws Exception {
+        public void handle(HttpExchange ctx) throws Exception {
             LocalDate today = LocalDate.now();
             String raw = com.jujin.agent.web.support.ApiSupport.queryParam(ctx, "today");
             if (raw != null && !raw.isBlank()) {
@@ -87,7 +87,7 @@ public final class MaintenanceHandlers {
             m.put("filled", s.filled());
             m.put("skippedNotMature", s.skippedNotMature());
             m.put("skippedNoData", s.skippedNoData());
-            ctx.sendJson(200, JsonUtils.stringify(m));
+            ctx.sendJson(200, JsonUtils.toJson(m));
         }
     }
 }

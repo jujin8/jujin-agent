@@ -49,11 +49,11 @@ final class CapabilityWiring {
         b.bind(com.jujin.agent.content.evidence.LocalCorpusSource.class)
             .to(com.jujin.agent.content.evidence.LocalCorpusSource.class);
         b.contribute(com.jujin.agent.storage.evidence.EvidenceSource.class)
-            .add(com.jujin.agent.content.evidence.WebSearchSource.class);
+            .addDeferred(com.jujin.agent.content.evidence.WebSearchSource.class);
         b.contribute(com.jujin.agent.storage.evidence.EvidenceSource.class)
-            .add(com.jujin.agent.content.evidence.WebFetchSource.class);
+            .addDeferred(com.jujin.agent.content.evidence.WebFetchSource.class);
         b.contribute(com.jujin.agent.storage.evidence.EvidenceSource.class)
-            .add(com.jujin.agent.content.evidence.LocalCorpusSource.class);
+            .addDeferred(com.jujin.agent.content.evidence.LocalCorpusSource.class);
         // 本地结构化数据（行情/财务/新闻）与历史记忆
         b.bind(com.jujin.agent.market.evidence.MarketDataSource.class)
             .to(com.jujin.agent.market.evidence.MarketDataSource.class);
@@ -62,11 +62,11 @@ final class CapabilityWiring {
         b.bind(com.jujin.agent.market.evidence.NewsSource.class)
             .to(com.jujin.agent.market.evidence.NewsSource.class);
         b.contribute(com.jujin.agent.storage.evidence.EvidenceSource.class)
-            .add(com.jujin.agent.market.evidence.MarketDataSource.class);
+            .addDeferred(com.jujin.agent.market.evidence.MarketDataSource.class);
         b.contribute(com.jujin.agent.storage.evidence.EvidenceSource.class)
-            .add(com.jujin.agent.assess.evidence.MemorySource.class);
+            .addDeferred(com.jujin.agent.assess.evidence.MemorySource.class);
         b.contribute(com.jujin.agent.storage.evidence.EvidenceSource.class)
-            .add(com.jujin.agent.market.evidence.NewsSource.class);
+            .addDeferred(com.jujin.agent.market.evidence.NewsSource.class);
         b.bind(com.jujin.agent.storage.evidence.EvidenceGateway.class)
             .to(com.jujin.agent.storage.evidence.EvidenceGateway.class);
         b.bind(com.jujin.agent.content.docs.DocumentStore.class)
@@ -146,17 +146,17 @@ final class CapabilityWiring {
         // 只 bind 不 contribute 是常见错误：类能构造，但能力池是空的，
         // 于是 agent 手里没有工具（而日志里一切正常）。启动后可用 GET /api/abilities 核对数量。
         b.contribute(com.jujin.agent.runtime.tool.Ability.class)
-            .add(com.jujin.agent.abilities.market.MarketAbility.class);
+            .addDeferred(com.jujin.agent.abilities.market.MarketAbility.class);
         b.contribute(com.jujin.agent.runtime.tool.Ability.class)
-            .add(com.jujin.agent.abilities.web.WebAbility.class);
+            .addDeferred(com.jujin.agent.abilities.web.WebAbility.class);
         b.contribute(com.jujin.agent.runtime.tool.Ability.class)
-            .add(com.jujin.agent.abilities.document.DocumentAbility.class);
+            .addDeferred(com.jujin.agent.abilities.document.DocumentAbility.class);
         b.contribute(com.jujin.agent.runtime.tool.Ability.class)
-            .add(com.jujin.agent.abilities.report.ReportAbility.class);
+            .addDeferred(com.jujin.agent.abilities.report.ReportAbility.class);
         b.contribute(com.jujin.agent.runtime.tool.Ability.class)
-            .add(com.jujin.agent.abilities.diagnosis.DiagnosisAbility.class);
+            .addDeferred(com.jujin.agent.abilities.diagnosis.DiagnosisAbility.class);
         b.contribute(com.jujin.agent.runtime.tool.Ability.class)
-            .add(com.jujin.agent.abilities.portfolio.PortfolioAbility.class);
+            .addDeferred(com.jujin.agent.abilities.portfolio.PortfolioAbility.class);
         // 决策账本回填：把"当时的判断"变成"可度量的结果"
         // 账户私有库解析器（每账户一个 account.db）—— 归因/账本都挂在它上面
         b.bind(com.jujin.agent.storage.db.AccountDatabases.class)
@@ -184,7 +184,7 @@ final class CapabilityWiring {
                 return bus;
             });
         b.contribute(com.jujin.agent.runtime.tool.Ability.class)
-            .add(com.jujin.agent.abilities.command.CommandAbility.class);
+            .addDeferred(com.jujin.agent.abilities.command.CommandAbility.class);
         b.bind(com.jujin.agent.judgment.LedgerStats.class)
             .to(com.jujin.agent.judgment.LedgerStats.class);
         b.bind(com.jujin.agent.abilities.trackrecord.TrackRecordAbility.class)
@@ -195,7 +195,7 @@ final class CapabilityWiring {
         b.bind(com.jujin.agent.quant.backtest.BacktestJobService.class)
             .to(com.jujin.agent.quant.backtest.BacktestJobService.class);
         b.contribute(com.jujin.agent.runtime.tool.Ability.class)
-            .add(com.jujin.agent.abilities.backtest.BacktestAbility.class);
+            .addDeferred(com.jujin.agent.abilities.backtest.BacktestAbility.class);
         // 画像能力：ProfileFacts 只是把旧状态机翻成"一句人话 + 明确状态"。
         // 画像相关 Bean **归本模块**（ProfileAbility 依赖它们；AppModule 只是使用方）。
         // 一处 owner：否则两个模块都绑会 "Multiple services match"，
@@ -207,10 +207,10 @@ final class CapabilityWiring {
         b.bind(com.jujin.agent.abilities.support.profile.ProfileFacts.class)
             .to(com.jujin.agent.abilities.support.profile.ProfileFacts.class);
         b.contribute(com.jujin.agent.runtime.tool.Ability.class)
-            .add(com.jujin.agent.abilities.profile.ProfileAbility.class);
+            .addDeferred(com.jujin.agent.abilities.profile.ProfileAbility.class);
         // 决策复盘：**我准不准**（与"你是谁"的画像不同主体，故独立成能力）
         b.contribute(com.jujin.agent.runtime.tool.Ability.class)
-            .add(com.jujin.agent.abilities.trackrecord.TrackRecordAbility.class);
+            .addDeferred(com.jujin.agent.abilities.trackrecord.TrackRecordAbility.class);
         // ── 长期记忆（跨会话）──────────────────────────────────────
         // 存储放 storage（harness 与 abilities 都要读它，只有 storage 是谁都依赖、
         // 自己不依赖任何人的那一层）；抽取器放 abilities（它要调模型）。
@@ -221,7 +221,7 @@ final class CapabilityWiring {
         b.bind(com.jujin.agent.abilities.memory.MemoryAbility.class)
             .to(com.jujin.agent.abilities.memory.MemoryAbility.class);
         b.contribute(com.jujin.agent.runtime.tool.Ability.class)
-            .add(com.jujin.agent.abilities.memory.MemoryAbility.class);
+            .addDeferred(com.jujin.agent.abilities.memory.MemoryAbility.class);
         b.bind(com.jujin.agent.abilities.memory.MemoryExtractor.class)
             .to(com.jujin.agent.abilities.memory.MemoryExtractor.class);
         // 语义补漏：默认关闭（agent.memory.rerank=false），实测召回+4%但精度-25%，见类注释
@@ -246,7 +246,7 @@ final class CapabilityWiring {
                     return m;
                 }));
         b.contribute(com.jujin.agent.runtime.tool.Ability.class)
-            .add(com.jujin.agent.abilities.dataops.DataOpsAbility.class);
+            .addDeferred(com.jujin.agent.abilities.dataops.DataOpsAbility.class);
         // 用户定时任务：存储/触发在 app 侧，能力只认接口（abilities 不依赖 app）
         b.bind(com.jujin.agent.scheduler.ScheduleStore.class)
             .to(com.jujin.agent.scheduler.ScheduleStore.class);
@@ -271,7 +271,7 @@ final class CapabilityWiring {
         b.bind(com.jujin.agent.scheduler.ScheduleLoop.class)
             .to(com.jujin.agent.scheduler.ScheduleLoop.class);
         b.contribute(com.jujin.agent.runtime.tool.Ability.class)
-            .add(com.jujin.agent.abilities.automation.AutomationAbility.class);
+            .addDeferred(com.jujin.agent.abilities.automation.AutomationAbility.class);
         // 至此能力池 = 11 个能力（market/web/document/report/diagnosis/portfolio/backtest/
         //                       profile/trackrecord/dataops/automation）
     }

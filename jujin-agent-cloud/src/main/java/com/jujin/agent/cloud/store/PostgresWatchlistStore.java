@@ -33,7 +33,7 @@ public final class PostgresWatchlistStore implements WatchlistPort {
         var existing = db.query("SELECT stocks FROM cloud_watchlist "
                 + "WHERE account_id = ? AND market = ?", accountId, market.name())
             .one(Row.class)
-            .map(r -> parse(r.string("stocks")))
+            .map(r -> parse(r.asString("stocks")))
             .orElse(null);
         if (existing != null) return existing;
         var defaults = new LinkedHashSet<>(WatchlistStore.defaultWatchlist(market));
@@ -53,7 +53,7 @@ public final class PostgresWatchlistStore implements WatchlistPort {
     @Override
     public void save(String accountId, Market market, Set<String> stocks) {
         synchronized (lock) {
-            String json = JsonUtils.stringify(new java.util.ArrayList<>(stocks));
+            String json = JsonUtils.toJson(new java.util.ArrayList<>(stocks));
             int rows = db.execute("UPDATE cloud_watchlist SET stocks = ?, updated_at = ? "
                     + "WHERE account_id = ? AND market = ?",
                 json, System.currentTimeMillis(), accountId, market.name()).rows();

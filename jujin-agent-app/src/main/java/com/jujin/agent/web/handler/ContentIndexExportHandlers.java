@@ -5,7 +5,7 @@ import com.jujin.agent.content.docs.ReportStore;
 import com.jujin.agent.web.support.ApiSupport;
 import com.jujin.agent.web.support.RequestAccounts;
 import com.jujin.freeway.commons.json.JsonUtils;
-import com.jujin.freeway.http.HttpContext;
+import com.jujin.freeway.http.HttpExchange;
 import com.jujin.freeway.http.route.RouteHandler;
 import com.jujin.freeway.ioc.annotation.Inject;
 
@@ -64,7 +64,7 @@ public final class ContentIndexExportHandlers {
         }
 
         @Override
-        public void handle(HttpContext ctx) throws Exception {
+        public void handle(HttpExchange ctx) throws Exception {
             String accountId = accounts.require().accountId();
             var options = options(ctx, DOCUMENT_FIELDS, Set.of("text"));
             Set<String> kinds = kinds(ApiSupport.queryParam(ctx, "kind", ""));
@@ -112,7 +112,7 @@ public final class ContentIndexExportHandlers {
         }
 
         @Override
-        public void handle(HttpContext ctx) throws Exception {
+        public void handle(HttpExchange ctx) throws Exception {
             String accountId = accounts.require().accountId();
             var options = options(ctx, REPORT_FIELDS, Set.of("markdown", "html"));
             Boolean indexedFilter = boolParam(ctx, "indexed");
@@ -157,7 +157,7 @@ public final class ContentIndexExportHandlers {
 
     private record Page<T>(int total, int limit, int offset, List<T> items) {}
 
-    private static <T> Page<T> page(List<T> all, HttpContext ctx) {
+    private static <T> Page<T> page(List<T> all, HttpExchange ctx) {
         int limit = Math.max(1, Math.min(ApiSupport.intParam(ctx, "limit", 1000), 5000));
         int offset = Math.max(0, ApiSupport.intParam(ctx, "offset", 0));
         int start = Math.min(offset, all.size());
@@ -165,7 +165,7 @@ public final class ContentIndexExportHandlers {
         return new Page<>(all.size(), limit, offset, all.subList(start, end));
     }
 
-    private static Instant instantParam(HttpContext ctx, String name, boolean endOfDate) {
+    private static Instant instantParam(HttpExchange ctx, String name, boolean endOfDate) {
         String raw = ApiSupport.queryParam(ctx, name);
         if (raw == null || raw.isBlank()) return null;
         try {
@@ -200,7 +200,7 @@ public final class ContentIndexExportHandlers {
         }
     }
 
-    private static Options options(HttpContext ctx, Set<String> allowed, Set<String> bodyFields) {
+    private static Options options(HttpExchange ctx, Set<String> allowed, Set<String> bodyFields) {
         boolean includeBody = Boolean.parseBoolean(ApiSupport.queryParam(ctx, "includeBody", "false"));
         boolean gzip = Boolean.parseBoolean(ApiSupport.queryParam(ctx, "gzip", "false"));
         String format = ApiSupport.queryParam(ctx, "format", "jsonl").toLowerCase(Locale.ROOT);
@@ -242,7 +242,7 @@ public final class ContentIndexExportHandlers {
         return out;
     }
 
-    private static Boolean boolParam(HttpContext ctx, String name) {
+    private static Boolean boolParam(HttpExchange ctx, String name) {
         String raw = ApiSupport.queryParam(ctx, name);
         if (raw == null || raw.isBlank()) return null;
         if ("true".equalsIgnoreCase(raw)) return true;
@@ -262,7 +262,7 @@ public final class ContentIndexExportHandlers {
         if (options.want(field)) target.put(field, value);
     }
 
-    private static void send(HttpContext ctx, String baseName, String schema,
+    private static void send(HttpExchange ctx, String baseName, String schema,
                              List<Map<String, Object>> items, Page<?> page,
                              Options options) throws Exception {
         boolean json = "json".equals(options.format());
@@ -277,13 +277,13 @@ public final class ContentIndexExportHandlers {
             root.put("offset", page.offset());
             root.put("count", items.size());
             root.put("items", items);
-            body = JsonUtils.stringify(root);
+            body = JsonUtils.toJson(root);
             contentType = "application/json; charset=utf-8";
             extension = ".json";
         } else {
             var sb = new StringBuilder();
             for (Map<String, Object> item : items) {
-                sb.append(JsonUtils.stringify(item)).append('\n');
+                sb.append(JsonUtils.toJson(item)).append('\n');
             }
             body = sb.toString();
             contentType = "application/x-ndjson; charset=utf-8";
@@ -301,10 +301,11 @@ public final class ContentIndexExportHandlers {
             ctx.setHeader("Content-Type", contentType);
             ctx.setHeader("Content-Encoding", "gzip");
             ctx.setHeader("Content-Disposition", "attachment; filename=\"" + filename + ".gz\"");
-            ctx.output(gzip(body));
+            ctx.setStatus(200);
+            ctx.body(gzip(body));
         } else {
             ctx.setHeader("Content-Type", contentType);
-            ctx.send(200, body);
+            ctx.sendText(200, body);
         }
     }
 

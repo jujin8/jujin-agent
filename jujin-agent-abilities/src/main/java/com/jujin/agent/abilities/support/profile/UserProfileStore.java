@@ -89,10 +89,10 @@ public final class UserProfileStore implements UserProfilePort {
             return;
         }
         try {
-            String json = JsonUtils.stringify(profile);
+            String json = JsonUtils.toJson(profile);
             var obj = JsonUtils.parseObject(json);
             StoreFormat.putVersion(obj, FORMAT_VERSION);
-            Files.writeString(file, JsonUtils.stringify(obj));
+            Files.writeString(file, JsonUtils.toJson(obj));
             LOG.info("Profile saved for user: {}", profile.userId());
         } catch (IOException e) {
             LOG.error("Failed to save profile for {}: {}", profile.userId(), e.getMessage(), e);

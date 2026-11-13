@@ -45,7 +45,7 @@ class NodeDetailStoreTest {
         nd.put("summary", "旧缓存");
         obj.put("pm", nd);
         Files.writeString(legacy.resolve("CN_600519_2026-01-05_full_value.json"),
-            JsonUtils.stringify(obj));
+            JsonUtils.toJson(obj));
 
         var store = new FileNodeDetailStore(home);
 

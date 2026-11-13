@@ -3,7 +3,7 @@ package com.jujin.agent.web.handler;
 import com.jujin.agent.assess.engine.DiagnosisReplayService;
 import com.jujin.agent.storage.Market;
 import com.jujin.agent.account.WatchlistPort;
-import com.jujin.freeway.http.HttpContext;
+import com.jujin.freeway.http.HttpExchange;
 import com.jujin.freeway.http.route.RouteHandler;
 import com.jujin.freeway.ioc.annotation.Inject;
 
@@ -33,7 +33,7 @@ public final class AnalysisBacktestHandlers {
     public static final class Backtest implements RouteHandler {
         private final DiagnosisReplayService bt;
         public Backtest(@Inject DiagnosisReplayService bt) { this.bt = bt; }
-        @Override public void handle(HttpContext ctx) throws Exception {
+        @Override public void handle(HttpExchange ctx) throws Exception {
             String code = decode(pathVar(ctx, "code"));
             String fromStr = queryParam(ctx, "from");
             String toStr = queryParam(ctx, "to");
@@ -64,7 +64,7 @@ public final class AnalysisBacktestHandlers {
                              @Inject com.jujin.agent.web.support.RequestAccounts requestAccounts) {
             this.bt = bt; this.wl = wl; this.requestAccounts = requestAccounts;
         }
-        @Override public void handle(HttpContext ctx) throws Exception {
+        @Override public void handle(HttpExchange ctx) throws Exception {
             Market m = marketParam(pathVar(ctx, "market"));
             String fromStr = queryParam(ctx, "from");
             String toStr = queryParam(ctx, "to");
@@ -120,7 +120,7 @@ public final class AnalysisBacktestHandlers {
                                 @Inject com.jujin.agent.web.support.RequestAccounts requestAccounts) {
             this.bt = bt; this.wl = wl; this.requestAccounts = requestAccounts;
         }
-        @Override public void handle(HttpContext ctx) throws Exception {
+        @Override public void handle(HttpExchange ctx) throws Exception {
             Market m = marketParam(pathVar(ctx, "market"));
             String fromStr = queryParam(ctx, "from");
             String toStr = queryParam(ctx, "to");

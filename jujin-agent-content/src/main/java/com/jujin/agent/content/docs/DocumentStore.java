@@ -292,15 +292,15 @@ public final class DocumentStore {
                         + "WHERE account_id = ? ORDER BY fetched_at", accountId)
                 .list(Row.class).stream()
                 .map(r -> new SourceRef(
-                    r.string("doc_id"),
-                    Kind.valueOf(r.string("doc_kind")),
-                    r.string("uri"),
-                    r.string("title"),
-                    r.string("sha256"),
-                    r.integer("chars") == null ? 0 : r.integer("chars"),
-                    Boolean.TRUE.equals(r.booleanValue("truncated")),
-                    r.string("published_at"),
-                    Instant.ofEpochMilli(r.longValue("fetched_at"))))
+                    r.asString("doc_id"),
+                    Kind.valueOf(r.asString("doc_kind")),
+                    r.asString("uri"),
+                    r.asString("title"),
+                    r.asString("sha256"),
+                    r.asInt("chars") == null ? 0 : r.asInt("chars"),
+                    Boolean.TRUE.equals(r.asBoolean("truncated")),
+                    r.asString("published_at"),
+                    Instant.ofEpochMilli(r.asLong("fetched_at"))))
                 .toList();
         } catch (RuntimeException e) {
             LOG.warn("索引读取失败: {}", e.getMessage());

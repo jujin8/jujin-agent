@@ -3,7 +3,7 @@ package com.jujin.agent.web.handler;
 import com.jujin.agent.content.docs.IndexRepair;
 import com.jujin.agent.web.support.ApiSupport;
 import com.jujin.agent.web.support.RequestAccounts;
-import com.jujin.freeway.http.HttpContext;
+import com.jujin.freeway.http.HttpExchange;
 import com.jujin.freeway.http.route.RouteHandler;
 import com.jujin.freeway.ioc.annotation.Inject;
 
@@ -28,7 +28,7 @@ public final class ContentIndexHandlers {
         }
 
         @Override
-        public void handle(HttpContext ctx) throws Exception {
+        public void handle(HttpExchange ctx) throws Exception {
             String accountId = accounts.require().accountId();
             int limit = Math.max(1, Math.min(ApiSupport.intParam(ctx, "limit", 20), 500));
             int offset = Math.max(0, ApiSupport.intParam(ctx, "offset", 0));

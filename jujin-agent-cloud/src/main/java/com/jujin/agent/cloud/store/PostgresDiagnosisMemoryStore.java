@@ -52,17 +52,17 @@ public final class PostgresDiagnosisMemoryStore implements DiagnosisMemoryStore 
                     + "FROM cloud_diagnosis_memory WHERE account_id = ?", accountId)
                 .list(Row.class);
             for (Row r : rows) {
-                String ticker = r.string("ticker");
-                String style = r.string("invest_style");
+                String ticker = r.asString("ticker");
+                String style = r.asString("invest_style");
                 if (style != null && style.isBlank()) style = null;
                 var entry = new DiagnosisMemory.PastEntry(
-                    ticker, style, r.string("market"), r.string("as_of"), r.string("decision"),
-                    intOr(r, "confidence", 0), intOr(r, "position", 0), r.string("reasoning"),
-                    Boolean.TRUE.equals(r.booleanValue("pending")),
-                    r.string("raw_return"), r.string("alpha_return"), r.string("holding_days"),
-                    r.string("reflection"), r.string("reports_json"),
+                    ticker, style, r.asString("market"), r.asString("as_of"), r.asString("decision"),
+                    intOr(r, "confidence", 0), intOr(r, "position", 0), r.asString("reasoning"),
+                    Boolean.TRUE.equals(r.asBoolean("pending")),
+                    r.asString("raw_return"), r.asString("alpha_return"), r.asString("holding_days"),
+                    r.asString("reflection"), r.asString("reports_json"),
                     intOr(r, "importance", DiagnosisMemory.DEFAULT_IMPORTANCE),
-                    r.string("expires_at"), r.string("caliber") == null ? "" : r.string("caliber"));
+                    r.asString("expires_at"), r.asString("caliber") == null ? "" : r.asString("caliber"));
                 out.put(DiagnosisMemoryStore.key(ticker, style), entry);
             }
             return out;
@@ -116,7 +116,7 @@ public final class PostgresDiagnosisMemoryStore implements DiagnosisMemoryStore 
                 VALUES (?, ?)
                 ON CONFLICT (account_id)
                 DO UPDATE SET payload = EXCLUDED.payload, updated_at = CURRENT_TIMESTAMP
-                """, accountId, JsonUtils.stringify(obj));
+                """, accountId, JsonUtils.toJson(obj));
         }
 
         private Map<String, String> parseReflections(String json) {
@@ -132,7 +132,7 @@ public final class PostgresDiagnosisMemoryStore implements DiagnosisMemoryStore 
     }
 
     private static int intOr(Row row, String column, int fallback) {
-        Integer value = row.integer(column);
+        Integer value = row.asInt(column);
         return value == null ? fallback : value;
     }
 

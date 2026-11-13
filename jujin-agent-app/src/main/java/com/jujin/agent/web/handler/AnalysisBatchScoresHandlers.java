@@ -11,7 +11,7 @@ import com.jujin.agent.quant.factor.StockFactors;
 import com.jujin.agent.quant.contract.StrategyPlugin;
 import com.jujin.agent.market.index.StockInfoIndex;
 import com.jujin.agent.web.support.ApiException;
-import com.jujin.freeway.http.HttpContext;
+import com.jujin.freeway.http.HttpExchange;
 import com.jujin.freeway.http.route.RouteHandler;
 import com.jujin.freeway.ioc.annotation.Inject;
 
@@ -48,7 +48,7 @@ public final class AnalysisBatchScoresHandlers {
             this.service = service;
             this.selection = selection;
         }
-        @Override public void handle(HttpContext ctx) throws Exception {
+        @Override public void handle(HttpExchange ctx) throws Exception {
             String dateStr = queryParam(ctx, "date", LocalDate.now().toString());
             int topN = intParam(ctx, "topN", 50);
             String strategy = queryParam(ctx, "strategy");
@@ -84,7 +84,7 @@ public final class AnalysisBatchScoresHandlers {
     public static final class AiguSelection implements RouteHandler {
         private final AiguSelectionService selection;
         public AiguSelection(@Inject AiguSelectionService selection) { this.selection = selection; }
-        @Override public void handle(HttpContext ctx) throws Exception {
+        @Override public void handle(HttpExchange ctx) throws Exception {
             String dateStr = queryParam(ctx, "date", LocalDate.now().toString());
             int limit = intParam(ctx, "limit", 10);
             String modeStr = queryParam(ctx, "mode", "current");
@@ -102,7 +102,7 @@ public final class AnalysisBatchScoresHandlers {
     public static final class BatchRecommendations implements RouteHandler {
         private final RecommendationService service;
         public BatchRecommendations(@Inject RecommendationService service) { this.service = service; }
-        @Override public void handle(HttpContext ctx) throws Exception {
+        @Override public void handle(HttpExchange ctx) throws Exception {
             var rec = service.getLatest();
             if (rec == null) {
                 throw new ApiException(404,
@@ -128,7 +128,7 @@ public final class AnalysisBatchScoresHandlers {
             this.strategyPlugins = strategyPlugins;
         }
 
-        @Override public void handle(HttpContext ctx) throws Exception {
+        @Override public void handle(HttpExchange ctx) throws Exception {
             String code = pathVar(ctx, "code");
             String strategy = queryParam(ctx, "strategy", "");
             var identity = stockInfoIndex.getIdentity(code);

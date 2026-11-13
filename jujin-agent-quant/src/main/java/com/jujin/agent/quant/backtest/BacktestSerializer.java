@@ -63,7 +63,7 @@ public final class BacktestSerializer {
             if (diagnostics != null && !diagnostics.isEmpty()) {
                 body.put("diagnostics", diagnostics);
             }
-            var json = JsonUtils.stringify(body);
+            var json = JsonUtils.toJson(body);
             var cfg = result.config();
             var now = LocalDateTime.now().format(TS_FMT);
             var metrics = result.metrics();

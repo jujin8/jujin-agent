@@ -235,7 +235,7 @@ public final class DiagnosisMemory {
                         return m;
                     })
                     .toList();
-                reportsJson = JsonUtils.stringify(list);
+                reportsJson = JsonUtils.toJson(list);
             } catch (Exception e) {
                 LOG.debug("Failed to serialize analyst reports: {}", e.getMessage());
             }

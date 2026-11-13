@@ -117,7 +117,7 @@ public final class AnalyseGraph implements DiagnosisEngine {
             ctx.put(KEY.BACKTEST_DATE, backtestDate);
             ctx.put(KEY.INVEST_STYLE_CTX, investStyle.toContext());
             ctx.put(KEY.INVEST_STYLE_ID, investStyle.id());
-            engine.eval(assembly.getGraph(), ctx);
+            engine.run(assembly.getGraph(), ctx);
             // 与实时路径一致的关键节点失败早退 — 否则 ResultAssembler 用默认值拼出
             // HOLD 半成品，被回测当有效信号计入胜率（调用方 catch 后跳过该日期）
             String nodeErr = firstNodeError(ctx, "pm", "plan", "trader");
@@ -189,7 +189,7 @@ public final class AnalyseGraph implements DiagnosisEngine {
             });
 
             try {
-                engine.eval(assembly.getGraph(), ctx);
+                engine.run(assembly.getGraph(), ctx);
             } catch (Exception e) {
                 // 客户端断线中止：静默上抛，不记失败事件（否则误发"诊股失败"通知）、
                 // 不调 listener（已断线，error 事件只会再次触发中止信号）

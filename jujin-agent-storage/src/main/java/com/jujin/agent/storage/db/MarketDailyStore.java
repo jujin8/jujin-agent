@@ -122,7 +122,7 @@ public final class MarketDailyStore implements com.jujin.agent.storage.port.Mark
     /** IoC 构造 — 从 DatabaseRegistry 取 "market" 命名库。 */
     @Inject
     public MarketDailyStore(DatabaseRegistry hub) {
-        this(Objects.requireNonNull(hub.get(DB_NAME), DB_NAME + " DB 未注册"));
+        this(hub.find(DB_NAME).orElseThrow(() -> new IllegalStateException(DB_NAME + " DB 未注册")));
     }
 
     /** 统一 JDBC URL — AppModule/迁移工具注册 NamedDatabase 时复用，避免两处漂移。 */
@@ -162,11 +162,11 @@ public final class MarketDailyStore implements com.jujin.agent.storage.port.Mark
                             + "ON CONFLICT (code, as_of) DO UPDATE SET "
                             + "is_st = excluded.is_st, tradeable = excluded.tradeable, "
                             + "liquid = excluded.liquid")
-                        .param("code", r.code())
-                        .param("as_of", asOf.toString())
-                        .param("st", r.isSt() ? 1 : 0)
-                        .param("tr", r.tradeable() ? 1 : 0)
-                        .param("lq", r.liquid() ? 1 : 0)
+                        .bind("code", r.code())
+                        .bind("as_of", asOf.toString())
+                        .bind("st", r.isSt() ? 1 : 0)
+                        .bind("tr", r.tradeable() ? 1 : 0)
+                        .bind("lq", r.liquid() ? 1 : 0)
                         .execute();
                 }
             });
@@ -224,12 +224,12 @@ public final class MarketDailyStore implements com.jujin.agent.storage.port.Mark
             if (bars.isEmpty()) return Map.of();
             var flags = new HashMap<String, byte[]>();
             for (var row : db.query("SELECT code, is_st, tradeable, liquid FROM daily_universe "
-                    + "WHERE as_of = :as_of").param("as_of", asOf.toString())
+                    + "WHERE as_of = :as_of").bind("as_of", asOf.toString())
                     .list(com.jujin.freeway.db.Row.class)) {
-                flags.put(row.string("code"), new byte[]{
-                    (byte) (row.integer("is_st") != null && row.integer("is_st") == 1 ? 1 : 0),
-                    (byte) (row.integer("tradeable") == null || row.integer("tradeable") == 1 ? 1 : 0),
-                    (byte) (row.integer("liquid") != null && row.integer("liquid") == 1 ? 1 : 0)});
+                flags.put(row.asString("code"), new byte[]{
+                    (byte) (row.asInt("is_st") != null && row.asInt("is_st") == 1 ? 1 : 0),
+                    (byte) (row.asInt("tradeable") == null || row.asInt("tradeable") == 1 ? 1 : 0),
+                    (byte) (row.asInt("liquid") != null && row.asInt("liquid") == 1 ? 1 : 0)});
             }
             var out = new LinkedHashMap<String, SnapshotRow>(bars.size());
             for (var b : bars.entrySet()) {
@@ -302,12 +302,12 @@ public final class MarketDailyStore implements com.jujin.agent.storage.port.Mark
             + db.dialect().upsertClause(List.of("as_of"),
                 List.of("timing_score", "drawdown_60d", "trend_regime",
                     "benchmark_change", "sector_heat_json")))
-            .param("as_of", ctx.asOf())
-            .param("timing_score", ctx.timingScore())
-            .param("drawdown_60d", ctx.drawdown60d())
-            .param("trend_regime", ctx.trendRegime())
-            .param("benchmark_change", ctx.benchmarkChange())
-            .param("sector_heat_json", sectorJson)
+            .bind("as_of", ctx.asOf())
+            .bind("timing_score", ctx.timingScore())
+            .bind("drawdown_60d", ctx.drawdown60d())
+            .bind("trend_regime", ctx.trendRegime())
+            .bind("benchmark_change", ctx.benchmarkChange())
+            .bind("sector_heat_json", sectorJson)
             .execute();
     }
 
@@ -319,7 +319,7 @@ public final class MarketDailyStore implements com.jujin.agent.storage.port.Mark
                 SELECT as_of, timing_score, drawdown_60d, trend_regime,
                     benchmark_change, sector_heat_json AS sectorHeatJson
                 FROM market_context WHERE as_of BETWEEN :from AND :to""")
-                .param("from", from).param("to", to)
+                .bind("from", from).bind("to", to)
                 .list(MarketContextEntity.class);
             var result = new HashMap<LocalDate, MarketContextRow>(rows.size());
             for (var e : rows) {
@@ -341,7 +341,7 @@ public final class MarketDailyStore implements com.jujin.agent.storage.port.Mark
                 SELECT as_of, timing_score, drawdown_60d, trend_regime,
                     benchmark_change, sector_heat_json AS sectorHeatJson
                 FROM market_context WHERE as_of = :as_of""")
-                .param("as_of", asOf)
+                .bind("as_of", asOf)
                 .one(MarketContextEntity.class)
                 .map(e -> new MarketContextRow(
                     e.asOf(), e.timingScore(), e.drawdown60d(),

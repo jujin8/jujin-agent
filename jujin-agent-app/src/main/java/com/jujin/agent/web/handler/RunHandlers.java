@@ -3,7 +3,7 @@ package com.jujin.agent.web.handler;
 import com.jujin.agent.runtime.run.RunId;
 import com.jujin.agent.runtime.run.RunStatus;
 import com.jujin.agent.runtime.run.RunStore;
-import com.jujin.freeway.http.HttpContext;
+import com.jujin.freeway.http.HttpExchange;
 import com.jujin.freeway.http.route.RouteHandler;
 import com.jujin.freeway.ioc.annotation.Inject;
 
@@ -32,7 +32,7 @@ public final class RunHandlers {
 
         public GetRun(@Inject RunStore runs) { this.runs = runs; }
 
-        @Override public void handle(HttpContext ctx) throws Exception {
+        @Override public void handle(HttpExchange ctx) throws Exception {
             var handle = runs.get(parse(pathVar(ctx, "id")))
                 .orElseThrow(() -> notFound("没有这个 run"));
             var out = new LinkedHashMap<String, Object>();
@@ -62,7 +62,7 @@ public final class RunHandlers {
 
         public CancelRun(@Inject RunStore runs) { this.runs = runs; }
 
-        @Override public void handle(HttpContext ctx) throws Exception {
+        @Override public void handle(HttpExchange ctx) throws Exception {
             var id = parse(pathVar(ctx, "id"));
             var before = runs.get(id).orElseThrow(() -> notFound("没有这个 run"));
             boolean cancelled = runs.cancel(id, "已取消：用户主动停止");

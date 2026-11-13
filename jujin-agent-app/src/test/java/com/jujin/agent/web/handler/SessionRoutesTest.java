@@ -9,7 +9,7 @@ import com.jujin.freeway.http.route.RouteHandler;
 import com.jujin.agent.session.SessionStore;
 import com.jujin.agent.harness.session.SessionHub;
 import com.jujin.agent.runtime.event.EventProtocol;
-import com.jujin.freeway.http.HttpContext;
+import com.jujin.freeway.http.HttpExchange;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -23,7 +23,7 @@ import static org.junit.jupiter.api.Assertions.*;
 /**
  * 会话路由的**契约**：不存在要说"不存在"，after 要能校验，三态要分开给。
  *
- * <p>用最小的假 HttpContext 驱动（不启真 HTTP）—— 这些判断不依赖网络。
+ * <p>用最小的假 HttpExchange 驱动（不启真 HTTP）—— 这些判断不依赖网络。
  */
 class SessionRoutesTest {
 
@@ -34,33 +34,33 @@ class SessionRoutesTest {
     }
 
     /** 直接调 Handler 的测试没有 HTTP filter，必须在测试里显式开账户作用域。 */
-    private static void handle(RouteHandler handler, HttpContext ctx) throws Exception {
+    private static void handle(RouteHandler handler, HttpExchange ctx) throws Exception {
         handleAs(ACC, handler, ctx);
     }
 
-    private static void handleAs(String accountId, RouteHandler handler, HttpContext ctx) throws Exception {
+    private static void handleAs(String accountId, RouteHandler handler, HttpExchange ctx) throws Exception {
         RequestContext.call(RequestAccount.local(accountId), () -> {
             handler.handle(ctx);
             return null;
         });
     }
 
-    /** 只拦路由用到的方法，其余走默认值 —— HttpContext 成员多，手写实现太脆。 */
+    /** 只拦路由用到的方法，其余走默认值 —— HttpExchange 成员多，手写实现太脆。 */
     private static final class FakeCtx {
         final Map<String, String> pathVars = new java.util.HashMap<>();
         final Map<String, String> query = new java.util.HashMap<>();
         String json;
 
-        HttpContext proxy() {
-            return (HttpContext) java.lang.reflect.Proxy.newProxyInstance(
-                HttpContext.class.getClassLoader(),
-                new Class<?>[]{HttpContext.class},
+        HttpExchange proxy() {
+            return (HttpExchange) java.lang.reflect.Proxy.newProxyInstance(
+                HttpExchange.class.getClassLoader(),
+                new Class<?>[]{HttpExchange.class},
                 (p, m, a) -> switch (m.getName()) {
                     case "pathVar" -> Optional.ofNullable(pathVars.get((String) a[0]));
                     case "queryParam" -> Optional.ofNullable(query.get((String) a[0]));
                     case "header" -> Optional.empty();
-                    case "sendJson" -> { json = com.jujin.freeway.commons.json.JsonUtils.stringify(a[1]); yield null; }
-                    case "send" -> null;
+                    case "sendJson" -> { json = com.jujin.freeway.commons.json.JsonUtils.toJson(a[1]); yield null; }
+                    case "sendText" -> null;
                     case "method" -> "GET";
                     case "path" -> "/api/sessions";
                     case "body" -> new byte[0];

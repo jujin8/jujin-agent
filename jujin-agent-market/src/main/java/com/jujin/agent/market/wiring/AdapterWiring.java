@@ -49,34 +49,34 @@ final class AdapterWiring {
         // ── Adapters — contribute order = fallback priority ──
         // add(Class) auto-instantiates via container, resolving @Inject constructors
         Contribution<SourceAdapter> a = b.contribute(SourceAdapter.class);
-        a.add(TencentQuoteAdapter.class);        a.add(SinaQuoteAdapter.class);
-        a.add(TencentFqKLineAdapter.class);      // CN K 线首选（前复权，唯一持久化源）
-        a.add(DbKLineAdapter.class);             // 本地读（回测/展示优先，live 采集回退）
-        a.add(TickFlowKLineAdapter.class);
-        a.add(SinaKLineAdapter.class);
-        a.add(YahooKLineAdapter.class);
-        a.add(MootdxKLineAdapter.class);
-        a.add(CailianPressNewsAdapter.class);
-        a.add(EastMoneyNewsAdapter.class);
-        a.add(GubaSentimentAdapter.class);
-        a.add(EastMoneyFundamentalsAdapter.class);
-        a.add(FundFlowAdapter.class);
-        a.add(VolumePriceFundFlowAdapter.class);  // 降级: K线价量推导（东财 push2 不可用时兜底）
-        a.add(SignalDataAdapter.class);
-        a.add(CninfoAnnouncementAdapter.class);
-        a.add(InfowayFundamentalsAdapter.class);
-        a.add(InfowayMarketSentimentAdapter.class);
-        a.add(FuyaoDataAdapter.class);
-        a.add(DabanAdapter.class);
-        a.add(MarginAdapter.class);
+        a.addDeferred(TencentQuoteAdapter.class);        a.addDeferred(SinaQuoteAdapter.class);
+        a.addDeferred(TencentFqKLineAdapter.class);      // CN K 线首选（前复权，唯一持久化源）
+        a.addDeferred(DbKLineAdapter.class);             // 本地读（回测/展示优先，live 采集回退）
+        a.addDeferred(TickFlowKLineAdapter.class);
+        a.addDeferred(SinaKLineAdapter.class);
+        a.addDeferred(YahooKLineAdapter.class);
+        a.addDeferred(MootdxKLineAdapter.class);
+        a.addDeferred(CailianPressNewsAdapter.class);
+        a.addDeferred(EastMoneyNewsAdapter.class);
+        a.addDeferred(GubaSentimentAdapter.class);
+        a.addDeferred(EastMoneyFundamentalsAdapter.class);
+        a.addDeferred(FundFlowAdapter.class);
+        a.addDeferred(VolumePriceFundFlowAdapter.class);  // 降级: K线价量推导（东财 push2 不可用时兜底）
+        a.addDeferred(SignalDataAdapter.class);
+        a.addDeferred(CninfoAnnouncementAdapter.class);
+        a.addDeferred(InfowayFundamentalsAdapter.class);
+        a.addDeferred(InfowayMarketSentimentAdapter.class);
+        a.addDeferred(FuyaoDataAdapter.class);
+        a.addDeferred(DabanAdapter.class);
+        a.addDeferred(MarginAdapter.class);
 
         // ── TopicCache — TopicDataResolver 的持久缓存读取侧（自动按 topic 分发） ──
         Contribution<TopicCache> tc = b.contribute(TopicCache.class);
-        tc.add(KlineTopicCache.class);
-        tc.add(NewsTopicCache.class);
-        tc.add(FundamentalsTopicCache.class);
-        tc.add(FundFlowTopicCache.class);
-        tc.add(AnnouncementsTopicCache.class);
-        tc.add(MarginTopicCache.class);
+        tc.addDeferred(KlineTopicCache.class);
+        tc.addDeferred(NewsTopicCache.class);
+        tc.addDeferred(FundamentalsTopicCache.class);
+        tc.addDeferred(FundFlowTopicCache.class);
+        tc.addDeferred(AnnouncementsTopicCache.class);
+        tc.addDeferred(MarginTopicCache.class);
     }
 }

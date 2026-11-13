@@ -10,7 +10,7 @@ import com.jujin.agent.runtime.core.ToolStatus;
 import com.jujin.agent.runtime.tool.AbilityContext;
 import com.jujin.agent.storage.AccountContext;
 import com.jujin.agent.web.support.RequestAccounts;
-import com.jujin.freeway.http.HttpContext;
+import com.jujin.freeway.http.HttpExchange;
 import com.jujin.freeway.http.route.RouteHandler;
 import com.jujin.freeway.ioc.annotation.Inject;
 
@@ -39,7 +39,7 @@ public final class CommandHandlers {
         }
 
         @Override
-        public void handle(HttpContext ctx) throws Exception {
+        public void handle(HttpExchange ctx) throws Exception {
             var list = new ArrayList<Map<String, Object>>();
             for (var d : commands.descriptors()) {
                 list.add(descriptor(d));
@@ -61,7 +61,7 @@ public final class CommandHandlers {
 
         @Override
         @SuppressWarnings("unchecked")
-        public void handle(HttpContext ctx) throws Exception {
+        public void handle(HttpExchange ctx) throws Exception {
             String id = ctx.pathVar("id").orElse("");
             if (id.isBlank()) {
                 ctx.sendJson(400, Map.of("error", "缺少命令 id"));
@@ -139,7 +139,7 @@ public final class CommandHandlers {
         }
 
         @Override
-        public void handle(HttpContext ctx) throws Exception {
+        public void handle(HttpExchange ctx) throws Exception {
             int limit = com.jujin.agent.web.support.ApiSupport.intParam(ctx, "limit", 50);
             int offset = com.jujin.agent.web.support.ApiSupport.intParam(ctx, "offset", 0);
             String origin = ctx.queryParam("origin").orElse("").strip();

@@ -28,7 +28,7 @@ public final class PostgresPortfolioRepository implements PortfolioRepository {
     @Override
     public Snapshot load(String accountId) {
         var payload = db.query("SELECT payload FROM cloud_portfolio WHERE account_id = ?", accountId)
-            .one(Row.class).map(r -> r.string("payload")).orElse(null);
+            .one(Row.class).map(r -> r.asString("payload")).orElse(null);
         if (payload == null) return new Snapshot(INITIAL_CASH, List.of(), List.of());
         try {
             JsonObject obj = JsonUtils.parseObject(payload);
@@ -68,7 +68,7 @@ public final class PostgresPortfolioRepository implements PortfolioRepository {
         m.put("holdings", snapshot.holdings().stream().map(h -> Map.of(
             "code", h.code(), "name", h.name(), "shares", h.shares(),
             "costBasis", h.costBasis().toString())).toList());
-        String json = JsonUtils.stringify(m);
+        String json = JsonUtils.toJson(m);
         int rows = db.execute("UPDATE cloud_portfolio SET payload = ?, updated_at = ? "
                 + "WHERE account_id = ?", json, System.currentTimeMillis(), accountId).rows();
         if (rows == 0) {

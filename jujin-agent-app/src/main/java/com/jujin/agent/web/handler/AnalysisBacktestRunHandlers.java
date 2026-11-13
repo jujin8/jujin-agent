@@ -10,7 +10,7 @@ import com.jujin.agent.quant.backtest.TimingGate;
 import com.jujin.agent.quant.contract.StrategyPlugin;
 import com.jujin.agent.web.support.ApiException;
 import com.jujin.freeway.commons.logging.JULFileHandler;
-import com.jujin.freeway.http.HttpContext;
+import com.jujin.freeway.http.HttpExchange;
 import com.jujin.freeway.http.route.RouteHandler;
 import com.jujin.freeway.ioc.annotation.Inject;
 import com.jujin.freeway.ioc.event.EventBus;
@@ -120,7 +120,7 @@ public final class AnalysisBacktestRunHandlers {
          * <p>为什么不用 {@code dblParam(ctx, key, 75)}：那样默认值就有两份来源
          * （这里一份、服务一份），而阈值直接决定回测结果是否可比 —— 只准有一个。
          */
-        private static Double optDbl(HttpContext ctx, String key) {
+        private static Double optDbl(HttpExchange ctx, String key) {
             String raw = queryParam(ctx, key, null);
             if (raw == null || raw.isBlank()) return null;
             try {
@@ -130,14 +130,14 @@ public final class AnalysisBacktestRunHandlers {
             }
         }
 
-        @Override public void handle(HttpContext ctx) throws Exception {
+        @Override public void handle(HttpExchange ctx) throws Exception {
             if (batchService.isRunning()) {
                 throw new ApiException(409, "批量评分正在运行，请稍后再试");
             }
             // 回调运行在回测线程：账户必须在提交前捕获，不能在线程里再读 RequestContext。
             final String accountId = requestAccounts.id();
             // 任务启动标志：异步任务接手信号量后由任务 finally 释放；
-            // 启动前抛异常（未知策略等）由全局 ErrorHandler 统一映射为错误响应。
+            // 启动前抛异常（未知策略等）由全局 ErrorMapper 统一映射为错误响应。
             String strategyId = queryParam(ctx, "strategy", "momentum");
             // 持仓上限（HTTP 参数名沿用历史的 topN，与 TradeParams.topN / 批量评分的 topN 不是一回事）。
             // 缺省 = 不指定（用策略默认）；**非法或非正数直接 400** —— 以前这里默认 30 但根本没用，
@@ -290,7 +290,7 @@ public final class AnalysisBacktestRunHandlers {
         public BacktestProgress(@Inject com.jujin.agent.quant.backtest.BacktestJobService jobs) {
             this.jobs = jobs;
         }
-        @Override public void handle(HttpContext ctx) throws Exception {
+        @Override public void handle(HttpExchange ctx) throws Exception {
             String runId = queryParam(ctx, "runId", "");
             var r = jobs.status(runId);
             var m = new java.util.LinkedHashMap<String, Object>();
@@ -326,7 +326,7 @@ public final class AnalysisBacktestRunHandlers {
      */
     public static final class BacktestResultsList implements RouteHandler {
         public BacktestResultsList() {}
-        @Override public void handle(HttpContext ctx) throws Exception {
+        @Override public void handle(HttpExchange ctx) throws Exception {
             int limit = com.jujin.agent.web.support.ApiSupport.intParam(ctx, "limit", 20);
             var logFile = StoragePaths.home().resolve(StoragePaths.OUTPUTS_BACKTEST).resolve("log.jsonl");
             if (!java.nio.file.Files.exists(logFile)) {
@@ -381,7 +381,7 @@ public final class AnalysisBacktestRunHandlers {
      */
     public static final class BacktestResultGet implements RouteHandler {
         public BacktestResultGet() {}
-        @Override public void handle(HttpContext ctx) throws Exception {
+        @Override public void handle(HttpExchange ctx) throws Exception {
             String runId = com.jujin.agent.web.support.ApiSupport.pathVar(ctx, "runId");
             var dir = StoragePaths.home().resolve(StoragePaths.OUTPUTS_BACKTEST);
             if (!java.nio.file.Files.exists(dir)) {
@@ -406,7 +406,7 @@ public final class AnalysisBacktestRunHandlers {
     /** GET /api/backtest/latest — 读取最近回测结果（按策略分文件，取 mtime 最新）。 */
     public static final class BacktestLatest implements RouteHandler {
         public BacktestLatest() {}
-        @Override public void handle(HttpContext ctx) throws Exception {
+        @Override public void handle(HttpExchange ctx) throws Exception {
             // 与 serializer 写入路径同源（StoragePaths.home()），自定义存储根下不再 404
             var dir = StoragePaths.home().resolve(StoragePaths.OUTPUTS_BACKTEST);
             var legacy = dir.resolve("latest_result.json");

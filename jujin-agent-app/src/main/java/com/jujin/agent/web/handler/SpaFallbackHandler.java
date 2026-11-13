@@ -1,6 +1,6 @@
 package com.jujin.agent.web.handler;
 
-import com.jujin.freeway.http.HttpContext;
+import com.jujin.freeway.http.HttpExchange;
 import com.jujin.freeway.http.route.RouteHandler;
 
 import java.io.InputStream;
@@ -27,7 +27,7 @@ public final class SpaFallbackHandler implements RouteHandler {
         "/chat", "/backtest", "/batch", "/sector", "/reports", "/content-index", "/settings");
 
     @Override
-    public void handle(HttpContext ctx) throws Exception {
+    public void handle(HttpExchange ctx) throws Exception {
         String path = ctx.path() == null ? "" : ctx.path();
         if (!navigation(path)) {
             ctx.sendJson(404, Map.of("error", "Not Found"));
@@ -44,7 +44,7 @@ public final class SpaFallbackHandler implements RouteHandler {
             ctx.setStatus(200)
                 .setHeader("Content-Type", "text/html; charset=utf-8")
                 .setHeader("Cache-Control", "no-cache")
-                .output(bytes);
+                .body(bytes);
         }
     }
 

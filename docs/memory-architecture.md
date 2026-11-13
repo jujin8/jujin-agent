@@ -164,7 +164,7 @@
 // 伪代码
 void markPending(ticker, market, result) {
     // 1. 序列化 7 份分析师报告 → reportsJson
-    reportsJson = JsonUtils.stringify(result.analystReports());
+    reportsJson = JsonUtils.toJson(result.analystReports());
 
     // 2. 快照前次反思（为自我评估做准备）
     if (旧条目存在 && 已结算 && 有反思) {

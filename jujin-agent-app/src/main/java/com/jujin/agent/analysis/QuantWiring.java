@@ -88,15 +88,15 @@ final class QuantWiring {
         // 内置四策略（momentum/value/garp/aigu）。移除策略 = 删除对应一行：
         // 回测/多策略/批量评分自动跟随（Extension 驱动），评分展示协议不变。
         var strategies = b.contribute(StrategyPlugin.class);
-        strategies.add(MomentumPlugin.class);
-        strategies.add(ValuePlugin.class);
-        strategies.add(GarpPlugin.class);
-        strategies.add(AiguPlugin.class);
+        strategies.addDeferred(MomentumPlugin.class);
+        strategies.addDeferred(ValuePlugin.class);
+        strategies.addDeferred(GarpPlugin.class);
+        strategies.addDeferred(AiguPlugin.class);
         // 形态还原实验通道（2026-10-20 量化方案）：与 aigu 同权重、只换买入门控。
         // 非生产策略，采纳与否由 12 起点网格结论决定。
-        strategies.add(AiguBasePlugin.class);
-        strategies.add(AiguNhbPlugin.class);
+        strategies.addDeferred(AiguBasePlugin.class);
+        strategies.addDeferred(AiguNhbPlugin.class);
         // 强势回调续涨（第一方正式策略，2026-10-21）：真实打法用自己的名字
-        strategies.add(PullbackPlugin.class);
+        strategies.addDeferred(PullbackPlugin.class);
     }
 }

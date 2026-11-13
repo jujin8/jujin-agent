@@ -109,7 +109,7 @@ public final class LegacyAccountMigration {
     private static boolean tableExists(Database db, String table) {
         try {
             return db.query("SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name=:t")
-                .param("t", table).one(Integer.class).orElse(0) > 0;
+                .bind("t", table).one(Integer.class).orElse(0) > 0;
         } catch (RuntimeException e) {
             return false;
         }

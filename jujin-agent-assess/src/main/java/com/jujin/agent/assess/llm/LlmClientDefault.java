@@ -434,7 +434,7 @@ public class LlmClientDefault implements LlmClient {
         try {
             JsonObject obj = JsonUtils.parseObject(body);
             obj.put("max_tokens", tokens);
-            return JsonUtils.stringify(obj);
+            return JsonUtils.toJson(obj);
         } catch (RuntimeException e) {
             LOG.warn("rebuild body with max_tokens={} failed: {}", tokens, e.getMessage());
             return body;   // 重建失败 → 退回原样重放（旧行为）
@@ -707,7 +707,7 @@ public class LlmClientDefault implements LlmClient {
         }
         body.put("max_tokens", maxTokens);
         try {
-            return JsonUtils.stringify(body);
+            return JsonUtils.toJson(body);
         } catch (RuntimeException e) {
             LOG.warn("buildBody stringify failed model={} msgCount={} msg0Len={} error={}",
                 model, messages.size(),

@@ -110,7 +110,7 @@ public final class FilePortfolioRepository implements PortfolioRepository {
             m.put("holdings", snapshot.holdings().stream().map(h -> Map.of(
                 "code", h.code(), "name", h.name(), "shares", h.shares(),
                 "costBasis", h.costBasis().toString())).toList());
-            AtomicFile.writeString(file, JsonUtils.stringify(m));
+            AtomicFile.writeString(file, JsonUtils.toJson(m));
         } catch (IOException e) {
             LOG.error("持仓保存失败 {} —— 本次交易未落盘", file, e);
         }

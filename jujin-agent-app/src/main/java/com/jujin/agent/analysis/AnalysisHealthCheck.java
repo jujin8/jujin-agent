@@ -1,9 +1,7 @@
 package com.jujin.agent.analysis;
 
+import com.jujin.freeway.http.HealthResult;
 import com.jujin.freeway.ioc.symbol.SymbolSource;
-
-import java.util.LinkedHashMap;
-import java.util.Map;
 
 /**
  * LLM 就绪度 + 市场覆盖的健康检查（{@code /health} 聚合）。
@@ -23,7 +21,7 @@ public final class AnalysisHealthCheck implements com.jujin.freeway.http.filter.
         this.symbols = symbols;
     }
 
-    @Override public Map<String, Object> check() {
+    @Override public HealthResult check() {
         boolean ready = false;
         try {
             String v = symbols.resolve("LLM_API_KEY", null);
@@ -31,9 +29,12 @@ public final class AnalysisHealthCheck implements com.jujin.freeway.http.filter.
         } catch (Exception e) {
             LOG.debug("health readiness resolve failed: {}", e.getMessage());
         }
-        var m = new LinkedHashMap<String, Object>();
-        m.put("ready", ready);
-        m.put("markets", "CN,US,HK");
-        return m;
+        // /healthz 是存活探针：没有 LLM key 时服务仍可启动（聊天/诊断禁用，
+        // 设置页照常可用），不能因此返回 503 让部署脚本判定进程没起来。
+        // “LLM 是否就绪”由 /api/analysis/health 的 ready 字段表达。
+        if (!ready) {
+            LOG.debug("[health] LLM_API_KEY 未配置：存活正常，诊断/聊天处于禁用状态");
+        }
+        return HealthResult.ok();
     }
 }

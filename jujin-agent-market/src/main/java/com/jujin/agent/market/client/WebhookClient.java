@@ -31,7 +31,7 @@ public final class WebhookClient {
         if (url == null || url.isBlank()) return false;
         try {
             // 企业微信机器人 JSON 格式（经 JsonUtils 构造，转义完备；旧手写拼接漏转 \t\b\f\控制符）
-            String body = JsonUtils.stringify(Map.of(
+            String body = JsonUtils.toJson(Map.of(
                 "msgtype", "text", "text", Map.of("content", message)));
             var req = HttpRequest.newBuilder()
                 .uri(URI.create(url))

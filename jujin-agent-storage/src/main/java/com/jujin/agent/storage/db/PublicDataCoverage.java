@@ -52,9 +52,9 @@ public final class PublicDataCoverage implements DataCoveragePort {
         try {
             Row row = dbs.db(dbName).query(sql).one(Row.class).orElse(null);
             if (row == null) return new Coverage(dataset, 0, 0, null);
-            long codes = row.longValue("codes");
-            long rows = row.longValue("n");
-            LocalDate latest = epochDay ? epochToDate(row.longValue("maxd")) : parseDate(row.string("d"));
+            long codes = row.asLong("codes");
+            long rows = row.asLong("n");
+            LocalDate latest = epochDay ? epochToDate(row.asLong("maxd")) : parseDate(row.asString("d"));
             return new Coverage(dataset, rows, codes, latest);
         } catch (RuntimeException e) {
             // 库还没建好 / 表缺失 → 按"没有数据"处理，让调用方决定要不要刷

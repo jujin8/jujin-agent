@@ -123,7 +123,7 @@ public final class DataL0Check {
     private long count(String dbName, String sql) {
         Database db = dbs.db(dbName);
         return db.query(sql).one(com.jujin.freeway.db.Row.class)
-            .map(r -> r.longValue(r.columns().iterator().next()))
+            .map(r -> r.asLong(r.columns().iterator().next()))
             .orElse(0L);
     }
 

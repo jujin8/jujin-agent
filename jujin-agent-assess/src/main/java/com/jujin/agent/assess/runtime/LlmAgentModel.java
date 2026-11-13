@@ -200,7 +200,7 @@ public final class LlmAgentModel implements AgentModel {
     String stringifyArgs(Map<String, Object> args) {
         if (args == null || args.isEmpty()) return "{}";
         try {
-            return com.jujin.freeway.commons.json.JsonUtils.stringify(args);
+            return com.jujin.freeway.commons.json.JsonUtils.toJson(args);
         } catch (RuntimeException e) {
             return "{}";
         }

@@ -161,8 +161,8 @@ public final class ReportStore {
                         + "ORDER BY created_at DESC", accountId).list(Row.class);
             var out = new ArrayList<String>();
             for (Row r : rows) {
-                if (r.string("md_key") != null) out.add(r.string("md_key"));
-                if (r.string("html_key") != null) out.add(r.string("html_key"));
+                if (r.asString("md_key") != null) out.add(r.asString("md_key"));
+                if (r.asString("html_key") != null) out.add(r.asString("html_key"));
             }
             return out;
         } catch (RuntimeException e) {
@@ -185,18 +185,18 @@ public final class ReportStore {
                     "SELECT report_id, md_key, html_key FROM report_index WHERE account_id = ?",
                     accountId).list(Row.class)) {
                 rows++;
-                String md = r.string("md_key");
-                String html = r.string("html_key");
+                String md = r.asString("md_key");
+                String html = r.asString("html_key");
                 if (md == null || md.isBlank()) {
                     issues.add(new IndexAudit.Issue("MISSING_MD_KEY",
-                        r.string("report_id"), "索引没有 Markdown 对象键"));
+                        r.asString("report_id"), "索引没有 Markdown 对象键"));
                 } else {
                     indexed.add(md);
                     checkBody(objects, md, issues);
                 }
                 if (html == null || html.isBlank()) {
                     issues.add(new IndexAudit.Issue("MISSING_HTML_KEY",
-                        r.string("report_id"), "索引没有 HTML 对象键"));
+                        r.asString("report_id"), "索引没有 HTML 对象键"));
                 } else {
                     indexed.add(html);
                     checkBody(objects, html, issues);
@@ -246,9 +246,9 @@ public final class ReportStore {
         try {
             for (Row r : db.query("SELECT report_id, md_key, html_key FROM report_index "
                     + "WHERE account_id = ?", accountId).list(Row.class)) {
-                String id = r.string("report_id");
-                String md = r.string("md_key");
-                String html = r.string("html_key");
+                String id = r.asString("report_id");
+                String md = r.asString("md_key");
+                String html = r.asString("html_key");
                 boolean missing = (md != null && !md.isBlank() && !exists(md))
                     || (html != null && !html.isBlank() && !exists(html));
                 if (missing && pruneDangling) {
@@ -324,10 +324,10 @@ public final class ReportStore {
                 "SELECT report_id, title, md_key, html_key, indexed, created_at "
                     + "FROM report_index WHERE account_id = ? ORDER BY created_at DESC",
                 accountId).list(Row.class).stream()
-            .map(r -> new ReportEntry(r.string("report_id"), r.string("title"),
-                r.string("md_key"), r.string("html_key"),
-                Boolean.TRUE.equals(r.booleanValue("indexed")),
-                Instant.ofEpochMilli(r.longValue("created_at"))))
+            .map(r -> new ReportEntry(r.asString("report_id"), r.asString("title"),
+                r.asString("md_key"), r.asString("html_key"),
+                Boolean.TRUE.equals(r.asBoolean("indexed")),
+                Instant.ofEpochMilli(r.asLong("created_at"))))
             .toList();
     }
 

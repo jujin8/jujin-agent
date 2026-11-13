@@ -62,13 +62,13 @@ final class AnalystWiring {
         b.bind(AnalystPolicy.class).to(AnalystPolicy.class);
         b.bind(AnalystLockup.class).to(AnalystLockup.class);
         b.bind(AnalystHotMoney.class).to(AnalystHotMoney.class);
-        b.contribute(Analyst.class).add(AnalystMarket.class);
-        b.contribute(Analyst.class).add(AnalystFundamentals.class);
-        b.contribute(Analyst.class).add(AnalystSentiment.class);
-        b.contribute(Analyst.class).add(AnalystNews.class);
-        b.contribute(Analyst.class).add(AnalystPolicy.class);
-        b.contribute(Analyst.class).add(AnalystLockup.class);
-        b.contribute(Analyst.class).add(AnalystHotMoney.class);
+        b.contribute(Analyst.class).addDeferred(AnalystMarket.class);
+        b.contribute(Analyst.class).addDeferred(AnalystFundamentals.class);
+        b.contribute(Analyst.class).addDeferred(AnalystSentiment.class);
+        b.contribute(Analyst.class).addDeferred(AnalystNews.class);
+        b.contribute(Analyst.class).addDeferred(AnalystPolicy.class);
+        b.contribute(Analyst.class).addDeferred(AnalystLockup.class);
+        b.contribute(Analyst.class).addDeferred(AnalystHotMoney.class);
         b.bind(ResearchManager.class).to(ResearchManager.class);
         // agent 模式的诊断入口（mode=agent）：PM 自己决定问哪个节点，DAG 原样保留
         b.bind(com.jujin.agent.assess.agent.AgentDiagnosis.class)
@@ -97,7 +97,7 @@ final class AnalystWiring {
         // 加节点 = 写一个 TaskProvider 并 contribute，装配器不用改。
         b.bind(GraphSource.class).to(GraphSource.class);
         b.bind(NodeTasks.class).to(NodeTasks.class);
-        b.contribute(TaskProvider.class).add(NodeTasks.class);
+        b.contribute(TaskProvider.class).addDeferred(NodeTasks.class);
         b.bind(SearchRouter.class).to(SearchRouter.class);
         b.bind(DiagnosisReplayService.class).to(DiagnosisReplayService.class);
         // LLM client bindings (fast / deep / thinking)

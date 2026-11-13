@@ -77,11 +77,11 @@ public final class ScheduleStore implements ScheduleStorePort {
                 + "(id, account_id, name, prompt, cron, next_fire_at, paused, created_at, "
                 + " condition, silent_when_unchanged) "
                 + "VALUES (:id, :acc, :name, :prompt, :cron, :next, 0, :now, :cond, :silent)")
-            .param("id", id).param("acc", accountId).param("name", name)
-            .param("prompt", prompt).param("cron", cron).param("next", nextFireAt)
-            .param("now", now)
-            .param("cond", condition == null ? "ALWAYS" : condition)
-            .param("silent", silentWhenUnchanged ? 1 : 0)
+            .bind("id", id).bind("acc", accountId).bind("name", name)
+            .bind("prompt", prompt).bind("cron", cron).bind("next", nextFireAt)
+            .bind("now", now)
+            .bind("cond", condition == null ? "ALWAYS" : condition)
+            .bind("silent", silentWhenUnchanged ? 1 : 0)
             .execute();
         return get(accountId, id);
     }
@@ -91,14 +91,14 @@ public final class ScheduleStore implements ScheduleStorePort {
     public boolean setPaused(String accountId, String id, boolean paused, long nextFireAt) {
         var r = db(accountId).query("UPDATE schedule SET paused = :p, next_fire_at = :next, lease_owner = NULL, lease_expires_at = 0 "
                 + "WHERE id = :id")
-            .param("p", paused ? 1 : 0).param("next", paused ? 0 : nextFireAt).param("id", id)
+            .bind("p", paused ? 1 : 0).bind("next", paused ? 0 : nextFireAt).bind("id", id)
             .execute();
         return r != null && r.rows() > 0;
     }
 
     @Override
     public boolean delete(String accountId, String id) {
-        var r = db(accountId).query("DELETE FROM schedule WHERE id = :id").param("id", id).execute();
+        var r = db(accountId).query("DELETE FROM schedule WHERE id = :id").bind("id", id).execute();
         return r != null && r.rows() > 0;
     }
 
@@ -121,9 +121,9 @@ public final class ScheduleStore implements ScheduleStorePort {
                 + "lease_owner = :owner, lease_expires_at = :expires "
                 + "WHERE id = :id AND paused = 0 AND next_fire_at = :expected "
                 + "AND (lease_owner IS NULL OR lease_expires_at <= :now)")
-            .param("owner", owner).param("expires", expires)
-            .param("now", System.currentTimeMillis())
-            .param("id", id).param("expected", expectedNextFireAt)
+            .bind("owner", owner).bind("expires", expires)
+            .bind("now", System.currentTimeMillis())
+            .bind("id", id).bind("expected", expectedNextFireAt)
             .execute();
         return r != null && r.rows() > 0;
     }
@@ -133,8 +133,8 @@ public final class ScheduleStore implements ScheduleStorePort {
         if (leaseTtlMs <= 0) return false;
         return db(accountId).query("UPDATE schedule SET lease_expires_at = :expires "
                 + "WHERE id = :id AND lease_owner = :owner AND next_fire_at = 0")
-            .param("expires", System.currentTimeMillis() + leaseTtlMs)
-            .param("id", id).param("owner", owner)
+            .bind("expires", System.currentTimeMillis() + leaseTtlMs)
+            .bind("id", id).bind("owner", owner)
             .execute().rows() > 0;
     }
 
@@ -150,7 +150,7 @@ public final class ScheduleStore implements ScheduleStorePort {
                     + "lease_owner = NULL, lease_expires_at = 0 "
                     + "WHERE id = :id AND next_fire_at = 0 AND lease_owner IS NOT NULL "
                     + "AND lease_expires_at <= :now")
-                .param("next", next).param("id", s.id()).param("now", now)
+                .bind("next", next).bind("id", s.id()).bind("now", now)
                 .execute();
             if (r != null && r.rows() > 0) n++;
         }
@@ -163,11 +163,11 @@ public final class ScheduleStore implements ScheduleStorePort {
         db(accountId).query("UPDATE schedule SET next_fire_at = :next, last_fired_at = :now, "
                 + "last_status = :status, last_error = :err, lease_owner = NULL, "
                 + "lease_expires_at = 0 WHERE id = :id")
-            .param("next", nextFireAt)
-            .param("now", System.currentTimeMillis())
-            .param("status", ok ? "ok" : "failed")
-            .param("err", error)
-            .param("id", id)
+            .bind("next", nextFireAt)
+            .bind("now", System.currentTimeMillis())
+            .bind("status", ok ? "ok" : "failed")
+            .bind("err", error)
+            .bind("id", id)
             .execute();
     }
 
@@ -177,12 +177,12 @@ public final class ScheduleStore implements ScheduleStorePort {
                 + "(id, schedule_id, fired_at, finished_at, ok, result_text, error, "
                 + " status, heartbeat_at, silent, skipped_reason) "
                 + "VALUES (:id, :sid, :fired, :fin, :ok, :text, :err, :status, :hb, :silent, :skip)")
-            .param("id", run.id()).param("sid", run.scheduleId())
-            .param("fired", run.firedAt()).param("fin", run.finishedAt())
-            .param("ok", run.ok() ? 1 : 0).param("text", run.resultText())
-            .param("err", run.error())
-            .param("status", run.status()).param("hb", run.heartbeatAt())
-            .param("silent", run.silent() ? 1 : 0).param("skip", run.skippedReason())
+            .bind("id", run.id()).bind("sid", run.scheduleId())
+            .bind("fired", run.firedAt()).bind("fin", run.finishedAt())
+            .bind("ok", run.ok() ? 1 : 0).bind("text", run.resultText())
+            .bind("err", run.error())
+            .bind("status", run.status()).bind("hb", run.heartbeatAt())
+            .bind("silent", run.silent() ? 1 : 0).bind("skip", run.skippedReason())
             .execute();
     }
 
@@ -197,8 +197,8 @@ public final class ScheduleStore implements ScheduleStorePort {
         db(accountId).query("INSERT INTO schedule_run "
                 + "(id, schedule_id, fired_at, finished_at, ok, status, heartbeat_at) "
                 + "VALUES (:id, :sid, :fired, 0, 0, 'running', :hb)")
-            .param("id", runId).param("sid", scheduleId)
-            .param("fired", firedAt).param("hb", firedAt)
+            .bind("id", runId).bind("sid", scheduleId)
+            .bind("fired", firedAt).bind("hb", firedAt)
             .execute();
     }
 
@@ -207,7 +207,7 @@ public final class ScheduleStore implements ScheduleStorePort {
     public void heartbeat(String accountId, String runId) {
         db(accountId).query("UPDATE schedule_run SET heartbeat_at = :hb "
                 + "WHERE id = :id AND status = 'running'")
-            .param("hb", System.currentTimeMillis()).param("id", runId)
+            .bind("hb", System.currentTimeMillis()).bind("id", runId)
             .execute();
     }
 
@@ -218,11 +218,11 @@ public final class ScheduleStore implements ScheduleStorePort {
         db(accountId).query("UPDATE schedule_run SET finished_at = :fin, status = :status, "
                 + "ok = :ok, result_text = :text, error = :err, silent = :silent, "
                 + "skipped_reason = :skip WHERE id = :id")
-            .param("fin", System.currentTimeMillis())
-            .param("status", status).param("ok", ok ? 1 : 0)
-            .param("text", text).param("err", error)
-            .param("silent", silent ? 1 : 0).param("skip", skippedReason)
-            .param("id", runId)
+            .bind("fin", System.currentTimeMillis())
+            .bind("status", status).bind("ok", ok ? 1 : 0)
+            .bind("text", text).bind("err", error)
+            .bind("silent", silent ? 1 : 0).bind("skip", skippedReason)
+            .bind("id", runId)
             .execute();
     }
 
@@ -239,14 +239,14 @@ public final class ScheduleStore implements ScheduleStorePort {
         var ids = new java.util.ArrayList<String>();
         for (var r : db(accountId).query("SELECT id, schedule_id FROM schedule_run "
                 + "WHERE status = 'running' AND COALESCE(heartbeat_at, fired_at) < :cut")
-                .param("cut", staleBefore)
+                .bind("cut", staleBefore)
                 .list(com.jujin.freeway.db.Row.class)) {
             var res = db(accountId).query("UPDATE schedule_run SET status = 'interrupted', "
                     + "finished_at = :now, error = COALESCE(error, '心跳超时，判定为中断') "
                     + "WHERE id = :id AND status = 'running'")
-                .param("now", System.currentTimeMillis()).param("id", r.string("id"))
+                .bind("now", System.currentTimeMillis()).bind("id", r.asString("id"))
                 .execute();
-            if (res != null && res.rows() > 0) ids.add(r.string("schedule_id"));
+            if (res != null && res.rows() > 0) ids.add(r.asString("schedule_id"));
         }
         return ids.stream().distinct().toList();
     }
@@ -257,7 +257,7 @@ public final class ScheduleStore implements ScheduleStorePort {
                                 String resultHash, String dataSignature) {
         db(accountId).query("UPDATE schedule SET last_result_hash = :h, "
                 + "last_data_signature = :sig WHERE id = :id")
-            .param("h", resultHash).param("sig", dataSignature).param("id", scheduleId)
+            .bind("h", resultHash).bind("sig", dataSignature).bind("id", scheduleId)
             .execute();
     }
 
@@ -270,8 +270,8 @@ public final class ScheduleStore implements ScheduleStorePort {
             if (!s.paused() && s.nextFireAt() == 0) {
                 var lease = db(accountId).query("SELECT lease_owner, lease_expires_at FROM schedule "
                         + "WHERE id = :id", s.id()).one(com.jujin.freeway.db.Row.class).orElse(null);
-                if (lease != null && lease.string("lease_owner") != null
-                        && lease.longValue("lease_expires_at") > now) {
+                if (lease != null && lease.asString("lease_owner") != null
+                        && lease.asLong("lease_expires_at") > now) {
                     continue; // 别的副本正在跑
                 }
                 long next = nextFromCron.applyAsLong(s.cron());
@@ -296,7 +296,7 @@ public final class ScheduleStore implements ScheduleStorePort {
     @Override
     public Schedule get(String accountId, String id) {
         return db(accountId).query("SELECT * FROM schedule WHERE id = :id")
-            .param("id", id)
+            .bind("id", id)
             .one(com.jujin.freeway.db.Row.class)
             .map(ScheduleStore::toSchedule).orElse(null);
     }
@@ -307,7 +307,7 @@ public final class ScheduleStore implements ScheduleStorePort {
         return db(accountId).query("SELECT * FROM schedule "
                 + "WHERE paused = 0 AND next_fire_at > 0 AND next_fire_at <= :now "
                 + "ORDER BY next_fire_at")
-            .param("now", now)
+            .bind("now", now)
             .list(com.jujin.freeway.db.Row.class).stream().map(ScheduleStore::toSchedule).toList();
     }
 
@@ -315,27 +315,27 @@ public final class ScheduleStore implements ScheduleStorePort {
     public List<Run> runs(String accountId, String scheduleId, int limit) {
         return db(accountId).query("SELECT * FROM schedule_run WHERE schedule_id = :sid "
                 + "ORDER BY fired_at DESC LIMIT :limit")
-            .param("sid", scheduleId).param("limit", limit)
+            .bind("sid", scheduleId).bind("limit", limit)
             .list(com.jujin.freeway.db.Row.class).stream()
-            .map(r -> new Run(r.string("id"), r.string("schedule_id"),
-                r.longValue("fired_at"), r.longValue("finished_at"),
-                r.integer("ok") != null && r.integer("ok") == 1,
-                r.string("result_text"), r.string("error"),
-                r.string("status"), r.longValue("heartbeat_at"),
-                r.integer("silent") != null && r.integer("silent") == 1,
-                r.string("skipped_reason")))
+            .map(r -> new Run(r.asString("id"), r.asString("schedule_id"),
+                r.asLong("fired_at"), r.asLong("finished_at"),
+                r.asInt("ok") != null && r.asInt("ok") == 1,
+                r.asString("result_text"), r.asString("error"),
+                r.asString("status"), r.asLong("heartbeat_at"),
+                r.asInt("silent") != null && r.asInt("silent") == 1,
+                r.asString("skipped_reason")))
             .toList();
     }
 
     private static Schedule toSchedule(com.jujin.freeway.db.Row r) {
-        return new Schedule(r.string("id"), r.string("account_id"), r.string("name"),
-            r.string("prompt"), r.string("cron"),
-            r.longValue("next_fire_at"), r.integer("paused") != null && r.integer("paused") == 1,
-            r.longValue("created_at"), r.longValue("last_fired_at"),
-            r.string("last_status"), r.string("last_error"),
-            r.string("condition") == null ? "ALWAYS" : r.string("condition"),
-            r.integer("silent_when_unchanged") == null || r.integer("silent_when_unchanged") == 1,
-            r.string("last_result_hash"), r.string("last_data_signature"));
+        return new Schedule(r.asString("id"), r.asString("account_id"), r.asString("name"),
+            r.asString("prompt"), r.asString("cron"),
+            r.asLong("next_fire_at"), r.asInt("paused") != null && r.asInt("paused") == 1,
+            r.asLong("created_at"), r.asLong("last_fired_at"),
+            r.asString("last_status"), r.asString("last_error"),
+            r.asString("condition") == null ? "ALWAYS" : r.asString("condition"),
+            r.asInt("silent_when_unchanged") == null || r.asInt("silent_when_unchanged") == 1,
+            r.asString("last_result_hash"), r.asString("last_data_signature"));
     }
 
     /** 供工具/接口用的人读视图。 */

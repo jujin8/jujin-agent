@@ -224,7 +224,7 @@ class AgentMemoryStoreTest {
             o.put("updatedAt", "2026-11-01 10:00:00");
             o.put("source", "tool");
         }
-        Files.writeString(f, com.jujin.freeway.commons.json.JsonUtils.stringifyPretty(root));
+        Files.writeString(f, com.jujin.freeway.commons.json.JsonUtils.toPrettyJson(root));
     }
 
     /**

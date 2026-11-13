@@ -63,7 +63,7 @@ public final class DeepSeekFetchProvider implements UrlFetcher {
         if (!verdict.allowed()) throw new IllegalArgumentException(verdict.reason());
 
         Duration t = timeoutOrNull == null ? timeout : timeoutOrNull;
-        String body = "{\"url\":" + JsonUtils.stringify(rawUrl) + "}";
+        String body = "{\"url\":" + JsonUtils.toJson(rawUrl) + "}";
         var req = HttpRequest.newBuilder(URI.create(endpoint("/tools/fetch")))
             .timeout(t)
             .header("Content-Type", "application/json")

@@ -5,7 +5,7 @@ import com.jujin.agent.runtime.tool.AbilityContext;
 import com.jujin.agent.runtime.core.Sensitivity;
 import com.jujin.agent.runtime.core.ToolSpec;
 import com.jujin.freeway.commons.json.JsonUtils;
-import com.jujin.freeway.http.HttpContext;
+import com.jujin.freeway.http.HttpExchange;
 import com.jujin.freeway.http.route.RouteHandler;
 import com.jujin.freeway.ioc.annotation.Inject;
 
@@ -37,7 +37,7 @@ public final class AbilityHandlers {
         }
 
         @Override
-        public void handle(HttpContext ctx) throws Exception {
+        public void handle(HttpExchange ctx) throws Exception {
             // 用本地上下文探测结构（工具数量与作用域无关，只是闭包参数不同）
             var probe = AbilityContext.local("CN");
             var abilities = new ArrayList<Map<String, Object>>();
@@ -87,7 +87,7 @@ public final class AbilityHandlers {
         }
 
         @Override
-        public void handle(HttpContext ctx) throws Exception {
+        public void handle(HttpExchange ctx) throws Exception {
             String id = com.jujin.agent.web.support.ApiSupport.pathVar(ctx, "id");
             if (id == null || id.isBlank()) throw com.jujin.agent.web.support.ApiSupport.badRequest("缺少能力 id");
 

@@ -257,11 +257,11 @@ public final class DiagnosisStore implements DiagnosisStorePort {
 
             // 1. Per-stock history entry (full)
             var full = serializeFull(result, style, fingerprint);
-            appendLine(histFile, HISTORY_KIND, HISTORY_FORMAT_VERSION, JsonUtils.stringify(full));
+            appendLine(histFile, HISTORY_KIND, HISTORY_FORMAT_VERSION, JsonUtils.toJson(full));
 
             // 2. Style index entry (minimal)
             var idx = serializeIndex(result, style, fingerprint);
-            appendLine(indexFile(accountId, market, style), INDEX_KIND, INDEX_FORMAT_VERSION, JsonUtils.stringify(idx));
+            appendLine(indexFile(accountId, market, style), INDEX_KIND, INDEX_FORMAT_VERSION, JsonUtils.toJson(idx));
         }
     }
 
@@ -352,7 +352,7 @@ public final class DiagnosisStore implements DiagnosisStorePort {
                     return rm;
                 })
                 .toList();
-            m.put("analystReports", JsonUtils.stringify(reports));
+            m.put("analystReports", JsonUtils.toJson(reports));
         }
         // 完整结果字段（缓存命中时前端展示需要）
         if (r.debateSummary() != null) m.put("debateSummary", r.debateSummary());

@@ -95,11 +95,11 @@ public final class AttributionStore implements AttributionStorePort {
                         + " VALUES (:a, :d, :r, :as_of, :m, :t, :s, :sum)"
                         + db.dialect().upsertClause(List.of("account_id", "diagnosis_id", "role"),
                             List.of("stance", "summary", "as_of")))
-                .param("a", accountId).param("d", diagnosisId)
-                .param("r", o.role())
-                .param("as_of", o.asOf()).param("m", nullToEmpty(o.market()))
-                .param("t", o.ticker()).param("s", nullToEmpty(o.stance()))
-                .param("sum", truncate(o.summary(), 500))
+                .bind("a", accountId).bind("d", diagnosisId)
+                .bind("r", o.role())
+                .bind("as_of", o.asOf()).bind("m", nullToEmpty(o.market()))
+                .bind("t", o.ticker()).bind("s", nullToEmpty(o.stance()))
+                .bind("sum", truncate(o.summary(), 500))
                 .execute());
         } catch (RuntimeException e) {
             LOG.debug("role_verdict 记录失败: {}", e.getMessage());
@@ -126,11 +126,11 @@ public final class AttributionStore implements AttributionStorePort {
             return db(accountId).query("SELECT diagnosis_id, role, as_of, market, ticker, stance"
                     + " FROM role_verdict WHERE account_id = :a AND backfilled_at IS NULL"
                     + " AND as_of <= :b ORDER BY as_of LIMIT :n")
-                .param("a", accountId).param("b", before).param("n", limit)
+                .bind("a", accountId).bind("b", before).bind("n", limit)
                 .list(com.jujin.freeway.db.Row.class)
                 .stream()
-                .map(r -> new PendingRole(r.string("diagnosis_id"), r.string("role"),
-                    r.date("as_of"), r.string("market"), r.string("ticker"), r.string("stance")))
+                .map(r -> new PendingRole(r.asString("diagnosis_id"), r.asString("role"),
+                    r.asLocalDate("as_of"), r.asString("market"), r.asString("ticker"), r.asString("stance")))
                 .toList();
         } catch (RuntimeException e) {
             LOG.debug("待判责查询失败: {}", e.getMessage());
@@ -156,15 +156,15 @@ public final class AttributionStore implements AttributionStorePort {
                     + " ctx_pos_pct = :pos, ctx_trend20 = :tr,"
                     + " ctx_mkt_trend20 = :mtr, ctx_vol20 = :vol"
                     + " WHERE account_id = :a AND diagnosis_id = :d AND role = :r")
-                .param("h", horizon).param("ret", ret)
-                .param("hit", directionHit == null ? null : (directionHit ? 1 : 0))
-                .param("sc", score).param("vd", verdict)
-                .param("pos", ctx == null ? null : ctx.posPct())
-                .param("tr", ctx == null ? null : ctx.trend20())
-                .param("mtr", ctx == null ? null : ctx.mktTrend20())
-                .param("vol", ctx == null ? null : ctx.vol20())
-                .param("now", java.time.LocalDateTime.now())
-                .param("a", accountId).param("d", diagnosisId).param("r", role)
+                .bind("h", horizon).bind("ret", ret)
+                .bind("hit", directionHit == null ? null : (directionHit ? 1 : 0))
+                .bind("sc", score).bind("vd", verdict)
+                .bind("pos", ctx == null ? null : ctx.posPct())
+                .bind("tr", ctx == null ? null : ctx.trend20())
+                .bind("mtr", ctx == null ? null : ctx.mktTrend20())
+                .bind("vol", ctx == null ? null : ctx.vol20())
+                .bind("now", java.time.LocalDateTime.now())
+                .bind("a", accountId).bind("d", diagnosisId).bind("r", role)
                 .execute());
         } catch (RuntimeException e) {
             LOG.debug("role_verdict 回填失败: {}", e.getMessage());
@@ -184,11 +184,11 @@ public final class AttributionStore implements AttributionStorePort {
                         + " FROM role_verdict WHERE account_id = :a AND role = :r"
                         + " AND stance = :s AND direction_hit IS NOT NULL"
                         + " ORDER BY as_of")
-                .param("a", accountId).param("r", role).param("s", stance)
+                .bind("a", accountId).bind("r", role).bind("s", stance)
                 .list(com.jujin.freeway.db.Row.class)) {
                 Double ret = r.get("ret_at_horizon", Double.class);
-                Integer hit = r.integer("direction_hit");
-                out.add(new RoleSample(r.string("diagnosis_id"), r.date("as_of"),
+                Integer hit = r.asInt("direction_hit");
+                out.add(new RoleSample(r.asString("diagnosis_id"), r.asLocalDate("as_of"),
                     ret == null ? 0 : ret, hit != null && hit == 1));
             }
         } catch (RuntimeException e) {
@@ -226,15 +226,15 @@ public final class AttributionStore implements AttributionStorePort {
                         + " AVG(ret_at_horizon) AS avg_ret"
                         + " FROM role_verdict WHERE account_id = :a AND direction_hit IS NOT NULL"
                         + " GROUP BY role, stance, ctx ORDER BY role, stance, ctx")
-                .param("a", accountId)
+                .bind("a", accountId)
                 .list(com.jujin.freeway.db.Row.class)) {
-                int n = r.integer("n") == null ? 0 : r.integer("n");
-                int hits = r.integer("hits") == null ? 0 : r.integer("hits");
+                int n = r.asInt("n") == null ? 0 : r.asInt("n");
+                int hits = r.asInt("hits") == null ? 0 : r.asInt("hits");
                 Double avg = r.get("avg_ret", Double.class);
-                String stance = r.string("stance");
-                String ctx = r.string("ctx");
+                String stance = r.asString("stance");
+                String ctx = r.asString("ctx");
                 String kind = "NEUTRAL".equals(stance) ? "neutral-band" : "directional";
-                String role = r.string("role");
+                String role = r.asString("role");
                 if (ctx != null && !ctx.isBlank()) role = role + "@" + ctx;
                 out.add(new RoleStats(role, stance, kind, n, hits,
                     n == 0 ? 0 : (double) hits / n, avg == null ? 0 : avg, n >= 8));
@@ -268,16 +268,16 @@ public final class AttributionStore implements AttributionStorePort {
                         + db.dialect().upsertClause(
                             List.of("account_id", "as_of", "market", "ticker", "style", "node"),
                             List.of("label", "elapsed_ms", "ok", "error")))
-                .param("account_id", accountId)
-                .param("as_of", run.asOf())
-                .param("market", run.market())
-                .param("ticker", nullToEmpty(run.ticker()))
-                .param("style", nullToEmpty(run.style()))
-                .param("node", run.node())
-                .param("label", run.label())
-                .param("elapsed_ms", run.elapsedMs())
-                .param("ok", run.ok() ? 1 : 0)
-                .param("error", truncate(run.error(), 512))
+                .bind("account_id", accountId)
+                .bind("as_of", run.asOf())
+                .bind("market", run.market())
+                .bind("ticker", nullToEmpty(run.ticker()))
+                .bind("style", nullToEmpty(run.style()))
+                .bind("node", run.node())
+                .bind("label", run.label())
+                .bind("elapsed_ms", run.elapsedMs())
+                .bind("ok", run.ok() ? 1 : 0)
+                .bind("error", truncate(run.error(), 512))
                 .execute());
         } catch (Exception e) {
             LOG.debug("node_attribution 写入失败（不影响诊断）: {}", e.getMessage());
@@ -291,10 +291,10 @@ public final class AttributionStore implements AttributionStorePort {
                 + " FROM node_attribution WHERE account_id = :account_id"
                 + " AND as_of = :as_of AND market = :market"
                 + " AND ticker = :ticker AND style = :style ORDER BY elapsed_ms DESC LIMIT :limit")
-            .param("account_id", accountId)
-            .param("as_of", asOf).param("market", market)
-            .param("ticker", nullToEmpty(ticker)).param("style", nullToEmpty(style))
-            .param("limit", limit)
+            .bind("account_id", accountId)
+            .bind("as_of", asOf).bind("market", market)
+            .bind("ticker", nullToEmpty(ticker)).bind("style", nullToEmpty(style))
+            .bind("limit", limit)
             // freeway 的 Query 只有 list(Class) —— 传 lambda 会编译不过（不是运行时才发现）
             .list(com.jujin.freeway.db.Row.class).stream()
             .map(AttributionStore::toNodeRun)
@@ -317,7 +317,7 @@ public final class AttributionStore implements AttributionStorePort {
         return db(accountId).query("SELECT as_of, market, ticker, style FROM node_attribution"
                 + " WHERE account_id = :account_id AND (:ticker = '' OR ticker = :ticker)"
                 + " ORDER BY as_of DESC, created_at DESC LIMIT 1")
-            .param("account_id", accountId).param("ticker", filter)
+            .bind("account_id", accountId).bind("ticker", filter)
             .one(com.jujin.freeway.db.Row.class)
             .map(row -> new RunKey(asDate(row.raw("as_of")),
                 str(row.raw("market")), str(row.raw("ticker")), str(row.raw("style"))));
@@ -337,7 +337,7 @@ public final class AttributionStore implements AttributionStorePort {
                 + " COUNT(*) AS runs, SUM(CASE WHEN ok = 0 THEN 1 ELSE 0 END) AS failures"
                 + " FROM node_attribution WHERE account_id = :account_id"
                 + " GROUP BY node ORDER BY avg_ms DESC LIMIT :limit")
-            .param("account_id", accountId).param("limit", limit)
+            .bind("account_id", accountId).bind("limit", limit)
             .list(com.jujin.freeway.db.Row.class).stream()
             .map(row -> new NodeCost(
                 str(row.raw("node")),
@@ -352,7 +352,7 @@ public final class AttributionStore implements AttributionStorePort {
     public int runCount(String accountId) {
         return db(accountId).query("SELECT COUNT(DISTINCT as_of || '|' || market || '|' || ticker || '|' || style)"
                 + " FROM node_attribution WHERE account_id = :account_id")
-            .param("account_id", accountId).one(Integer.class).orElse(0);
+            .bind("account_id", accountId).one(Integer.class).orElse(0);
     }
 
     // ═══════════════════════════════════════════════════════════
@@ -389,9 +389,9 @@ public final class AttributionStore implements AttributionStorePort {
                     + " AND (:s IS NULL OR style = :s)"
                     + " AND (:src IS NULL OR source = :src)"
                     + " ORDER BY as_of DESC, ticker ASC LIMIT " + (cap + 1))
-                .param("a", accountId)
-                .param("s", style == null || style.isBlank() ? null : style)
-                .param("src", source == null || source.isBlank() ? null : source);
+                .bind("a", accountId)
+                .bind("s", style == null || style.isBlank() ? null : style)
+                .bind("src", source == null || source.isBlank() ? null : source);
             rows = q.list(com.jujin.freeway.db.Row.class);
         } catch (RuntimeException e) {
             LOG.warn("读取决策账本失败 account={} style={}: {}", accountId, style, e.getMessage());
@@ -420,7 +420,7 @@ public final class AttributionStore implements AttributionStorePort {
                         : ((Number) r.raw("excess_at_horizon")).doubleValue(),
                     r.raw("mae") == null ? null : ((Number) r.raw("mae")).doubleValue(),
                     asInstant(r.raw("backfilled_at")),
-                    qualityOf(r.raw("quality")), r.integer("coverage")));
+                    qualityOf(r.raw("quality")), r.asInt("coverage")));
             } catch (RuntimeException e) {
                 LOG.warn("决策账本有一行读不出来，已跳过（as_of={} ticker={}）: {}",
                     r.raw("as_of"), r.raw("ticker"), e.getMessage());
@@ -515,12 +515,12 @@ public final class AttributionStore implements AttributionStorePort {
                     List.of("as_of", "market", "ticker", "style", "strategy", "decision",
                         "position", "confidence", "source", "quality", "coverage",
                         "quality_reason")))
-            .param("a", accountId).param("id", diagnosisId).param("as_of", dd.asOf().toString())
-            .param("market", dd.market()).param("ticker", dd.ticker()).param("style", dd.style())
-            .param("strategy", dd.strategy()).param("decision", dd.decision())
-            .param("position", dd.position()).param("confidence", dd.confidence())
-            .param("source", source).param("quality", quality)
-            .param("coverage", coverage).param("quality_reason", qualityReason).execute();
+            .bind("a", accountId).bind("id", diagnosisId).bind("as_of", dd.asOf().toString())
+            .bind("market", dd.market()).bind("ticker", dd.ticker()).bind("style", dd.style())
+            .bind("strategy", dd.strategy()).bind("decision", dd.decision())
+            .bind("position", dd.position()).bind("confidence", dd.confidence())
+            .bind("source", source).bind("quality", quality)
+            .bind("coverage", coverage).bind("quality_reason", qualityReason).execute();
     }
 
     public void recordDecision(String accountId, String diagnosisId, Decision d, String source) {
@@ -544,20 +544,20 @@ public final class AttributionStore implements AttributionStorePort {
                         + db.dialect().upsertClause(List.of("account_id", "diagnosis_id"),
                             List.of("decision", "position", "confidence", "source", "quality",
                                 "coverage", "quality_reason")))
-                .param("account_id", accountId)
-                .param("id", diagnosisId)
-                .param("as_of", d.asOf())
-                .param("market", d.market())
-                .param("ticker", d.ticker())
-                .param("style", nullToEmpty(d.style()))
-                .param("strategy", nullToEmpty(d.strategy()))
-                .param("decision", d.decision())
-                .param("position", d.position())
-                .param("confidence", d.confidence())
-                .param("source", source)
-                .param("quality", quality)
-                .param("coverage", coverage)
-                .param("quality_reason", qualityReason)
+                .bind("account_id", accountId)
+                .bind("id", diagnosisId)
+                .bind("as_of", d.asOf())
+                .bind("market", d.market())
+                .bind("ticker", d.ticker())
+                .bind("style", nullToEmpty(d.style()))
+                .bind("strategy", nullToEmpty(d.strategy()))
+                .bind("decision", d.decision())
+                .bind("position", d.position())
+                .bind("confidence", d.confidence())
+                .bind("source", source)
+                .bind("quality", quality)
+                .bind("coverage", coverage)
+                .bind("quality_reason", qualityReason)
                 .execute());
         } catch (Exception e) {
             LOG.debug("decision_ledger 写入失败（不影响诊断）: {}", e.getMessage());
@@ -603,7 +603,7 @@ public final class AttributionStore implements AttributionStorePort {
                 + " FROM decision_ledger WHERE account_id = :account_id"
                 + " AND backfilled_at IS NULL AND as_of <= :before"
                 + " ORDER BY as_of LIMIT :limit")
-            .param("account_id", accountId).param("before", before).param("limit", limit)
+            .bind("account_id", accountId).bind("before", before).bind("limit", limit)
             .list(com.jujin.freeway.db.Row.class).stream()
             .map(AttributionStore::toPending)
             .toList();
@@ -622,7 +622,7 @@ public final class AttributionStore implements AttributionStorePort {
             ((Number) row.raw("position")).intValue(),
             c == null ? null : ((Number) c).doubleValue(),
             h == null ? null : ((Number) h).intValue(),
-            qualityOf(row.raw("quality")), row.integer("coverage"));
+            qualityOf(row.raw("quality")), row.asInt("coverage"));
     }
 
     /**
@@ -643,13 +643,13 @@ public final class AttributionStore implements AttributionStorePort {
                     "UPDATE decision_ledger SET horizon_days = :h, ret_at_horizon = :ret,"
                         + " excess_at_horizon = :excess, mae = :mae, backfilled_at = :at"
                         + " WHERE account_id = :account_id AND diagnosis_id = :id")
-                .param("h", horizonDays)
-                .param("ret", ret)
-                .param("excess", excess)
-                .param("mae", mae)
-                .param("at", java.time.Instant.now().toString())
-                .param("account_id", accountId)
-                .param("id", diagnosisId)
+                .bind("h", horizonDays)
+                .bind("ret", ret)
+                .bind("excess", excess)
+                .bind("mae", mae)
+                .bind("at", java.time.Instant.now().toString())
+                .bind("account_id", accountId)
+                .bind("id", diagnosisId)
                 .execute());
         } catch (Exception e) {
             LOG.debug("decision_ledger 回填失败 {}: {}", diagnosisId, e.getMessage());
@@ -697,9 +697,9 @@ public final class AttributionStore implements AttributionStorePort {
                 + " AND backfilled_at IS NOT NULL"
                 + " AND (:src IS NULL OR source = :src)"
                 + " ORDER BY as_of LIMIT :limit")
-            .param("account_id", accountId)
-            .param("src", source == null || source.isBlank() ? null : source)
-            .param("limit", limit)
+            .bind("account_id", accountId)
+            .bind("src", source == null || source.isBlank() ? null : source)
+            .bind("limit", limit)
             .list(com.jujin.freeway.db.Row.class).stream()
             .map(AttributionStore::toLedgerRow)
             .toList();
@@ -718,7 +718,7 @@ public final class AttributionStore implements AttributionStorePort {
             row.raw("horizon_days") == null ? 0 : ((Number) row.raw("horizon_days")).intValue(),
             dbl(row.raw("ret_at_horizon")),
             dbl(row.raw("excess_at_horizon")),
-            dbl(row.raw("mae")), qualityOf(row.raw("quality")), row.integer("coverage"),
+            dbl(row.raw("mae")), qualityOf(row.raw("quality")), row.asInt("coverage"),
             str(row.raw("source")));
     }
 
@@ -747,17 +747,17 @@ public final class AttributionStore implements AttributionStorePort {
                 WriteGate.shared().write(() -> {
                     int cur = db.query("SELECT n FROM invalidation_kinds"
                             + " WHERE account_id = :account_id AND kind = :kind")
-                        .param("account_id", accountId).param("kind", kind)
+                        .bind("account_id", accountId).bind("kind", kind)
                         .one(Integer.class).orElse(0);
                     if (cur == 0) {
                         db.query("INSERT INTO invalidation_kinds (account_id, kind, n)"
                                 + " VALUES (:account_id, :kind, 1)")
-                            .param("account_id", accountId).param("kind", kind).execute();
+                            .bind("account_id", accountId).bind("kind", kind).execute();
                     } else {
                         db.query("UPDATE invalidation_kinds SET n = :n"
                                 + " WHERE account_id = :account_id AND kind = :kind")
-                            .param("n", cur + 1)
-                            .param("account_id", accountId).param("kind", kind).execute();
+                            .bind("n", cur + 1)
+                            .bind("account_id", accountId).bind("kind", kind).execute();
                     }
                 });
             }
@@ -793,7 +793,7 @@ public final class AttributionStore implements AttributionStorePort {
     public List<KindCount> invalidationKinds(String accountId) {
         return db(accountId).query("SELECT kind, n FROM invalidation_kinds"
                 + " WHERE account_id = :account_id ORDER BY n DESC")
-            .param("account_id", accountId)
+            .bind("account_id", accountId)
             .list(com.jujin.freeway.db.Row.class).stream()
             .map(r -> new KindCount(str(r.raw("kind")), ((Number) r.raw("n")).longValue()))
             .toList();
@@ -826,7 +826,7 @@ public final class AttributionStore implements AttributionStorePort {
     public int decisionCount(String accountId) {
         return db(accountId).query("SELECT COUNT(*) FROM decision_ledger"
                 + " WHERE account_id = :account_id")
-            .param("account_id", accountId).one(Integer.class).orElse(0);
+            .bind("account_id", accountId).one(Integer.class).orElse(0);
     }
 
     private static NodeRun toNodeRun(com.jujin.freeway.db.Row row) {

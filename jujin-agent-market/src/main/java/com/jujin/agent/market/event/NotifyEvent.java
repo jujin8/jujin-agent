@@ -97,6 +97,6 @@ public sealed interface NotifyEvent {
                 m.put("summary", a.summary());
             }
         }
-        return JsonUtils.stringify(m);
+        return JsonUtils.toJson(m);
     }
 }

@@ -28,7 +28,7 @@ public final class AlertJson {
         var obj = new LinkedHashMap<String, Object>();
         StoreFormat.putVersion(obj, FORMAT_VERSION);
         obj.put("alerts", list);
-        return JsonUtils.stringify(obj);
+        return JsonUtils.toJson(obj);
     }
 
     /** 解析 v1 对象或旧版裸数组；坏内容按空处理。 */

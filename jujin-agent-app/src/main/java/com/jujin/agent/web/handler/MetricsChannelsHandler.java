@@ -2,7 +2,7 @@ package com.jujin.agent.web.handler;
 
 import com.jujin.agent.market.client.ChannelPolicies;
 import com.jujin.agent.market.client.HttpExecutor;
-import com.jujin.freeway.http.HttpContext;
+import com.jujin.freeway.http.HttpExchange;
 import com.jujin.freeway.http.route.RouteHandler;
 
 import java.util.LinkedHashMap;
@@ -23,7 +23,7 @@ import java.util.Map;
  */
 public final class MetricsChannelsHandler implements RouteHandler {
 
-    @Override public void handle(HttpContext ctx) throws Exception {
+    @Override public void handle(HttpExchange ctx) throws Exception {
         var policies = new LinkedHashMap<String, Object>();
         ChannelPolicies.all().forEach((host, p) -> {
             var m = new LinkedHashMap<String, Object>();

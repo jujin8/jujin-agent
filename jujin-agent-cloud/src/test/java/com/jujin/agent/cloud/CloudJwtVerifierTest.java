@@ -19,9 +19,9 @@ class CloudJwtVerifierTest {
     private static final long NOW = 1_700_000_000L;
 
     private static String token(String secret, Map<String, Object> payload) throws Exception {
-        String header = base64(JsonUtils.stringify(Map.of("alg", "HS256", "typ", "JWT"))
+        String header = base64(JsonUtils.toJson(Map.of("alg", "HS256", "typ", "JWT"))
             .getBytes(StandardCharsets.UTF_8));
-        String body = base64(JsonUtils.stringify(payload).getBytes(StandardCharsets.UTF_8));
+        String body = base64(JsonUtils.toJson(payload).getBytes(StandardCharsets.UTF_8));
         String input = header + "." + body;
         Mac mac = Mac.getInstance("HmacSHA256");
         mac.init(new SecretKeySpec(secret.getBytes(StandardCharsets.UTF_8), "HmacSHA256"));
@@ -90,7 +90,7 @@ class CloudJwtVerifierTest {
             () -> verifier().verify(tampered, NOW));
 
         String header = base64("{\"alg\":\"none\"}".getBytes(StandardCharsets.UTF_8));
-        String body = base64(JsonUtils.stringify(claims(NOW + 60)).getBytes(StandardCharsets.UTF_8));
+        String body = base64(JsonUtils.toJson(claims(NOW + 60)).getBytes(StandardCharsets.UTF_8));
         assertThrows(CloudJwtVerifier.InvalidTokenException.class,
             () -> verifier().verify(header + "." + body + ".", NOW));
     }

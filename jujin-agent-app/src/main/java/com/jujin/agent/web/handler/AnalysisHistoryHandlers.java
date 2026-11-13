@@ -3,7 +3,7 @@ package com.jujin.agent.web.handler;
 import com.jujin.agent.assess.engine.DiagnosisEngine;
 import com.jujin.agent.assess.store.DiagnosisStorePort;
 import com.jujin.agent.storage.Market;
-import com.jujin.freeway.http.HttpContext;
+import com.jujin.freeway.http.HttpExchange;
 import com.jujin.freeway.http.route.RouteHandler;
 import com.jujin.freeway.ioc.annotation.Inject;
 
@@ -33,7 +33,7 @@ public final class AnalysisHistoryHandlers {
                             @Inject com.jujin.agent.web.support.RequestAccounts requestAccounts) {
             this.store = store; this.requestAccounts = requestAccounts;
         }
-        @Override public void handle(HttpContext ctx) throws Exception {
+        @Override public void handle(HttpExchange ctx) throws Exception {
             String from = queryParam(ctx, "from"); String to = queryParam(ctx, "to");
             LocalDate f = dateParam(from, LocalDate.now().minusDays(7), "from");
             LocalDate t = dateParam(to, LocalDate.now(), "to");
@@ -50,7 +50,7 @@ public final class AnalysisHistoryHandlers {
                        @Inject com.jujin.agent.web.support.RequestAccounts requestAccounts) {
             this.graph = graph; this.requestAccounts = requestAccounts;
         }
-        @Override public void handle(HttpContext ctx) throws Exception {
+        @Override public void handle(HttpExchange ctx) throws Exception {
             String raw = queryParam(ctx, "codes");
             if (raw == null || raw.isBlank()) {
                 throw badRequest("缺少 codes 参数");

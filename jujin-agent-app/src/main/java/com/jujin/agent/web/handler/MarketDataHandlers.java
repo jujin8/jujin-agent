@@ -10,7 +10,7 @@ import com.jujin.agent.market.service.FundamentalsRefreshService;
 import com.jujin.agent.market.derive.SectorAccelerationService;
 import com.jujin.agent.market.derive.SectorDerivedService;
 import com.jujin.agent.market.screener.MaGoldenCrossScreener;
-import com.jujin.freeway.http.HttpContext;
+import com.jujin.freeway.http.HttpExchange;
 import com.jujin.freeway.http.route.RouteHandler;
 import com.jujin.freeway.ioc.annotation.Inject;
 
@@ -50,7 +50,7 @@ public final class MarketDataHandlers {
                       @Inject com.jujin.agent.web.support.RequestAccounts requestAccounts) {
             this.svc = svc; this.wl = wl; this.bkline = bkline; this.requestAccounts = requestAccounts;
         }
-        @Override public void handle(HttpContext ctx) throws Exception {
+        @Override public void handle(HttpExchange ctx) throws Exception {
             var quotes = svc.snapshotBatch(new ArrayList<>(
                 wl.load(requestAccounts.id(), Market.CN)));
             var screener = new MaGoldenCrossScreener(bkline);
@@ -71,7 +71,7 @@ public final class MarketDataHandlers {
             this.col = col; this.secCol = secCol; this.derivedService = derivedService;
             this.fundamentalsService = fundamentalsService; this.requestAccounts = requestAccounts;
         }
-        @Override public void handle(HttpContext ctx) throws Exception {
+        @Override public void handle(HttpExchange ctx) throws Exception {
             String accountId = requestAccounts.id();
             String code = queryParam(ctx, "code");
             String scope = queryParam(ctx, "scope");
@@ -143,7 +143,7 @@ public final class MarketDataHandlers {
                          @Inject com.jujin.agent.storage.port.KlineMaintenancePort health) {
             this.repo = repo; this.health = health;
         }
-        @Override public void handle(HttpContext ctx) throws Exception {
+        @Override public void handle(HttpExchange ctx) throws Exception {
             String code = queryParam(ctx, "code", "600519");
             int gapTolerance = intParam(ctx, "gapTolerance", 5);
             var identity = com.jujin.agent.storage.StockIdentity.of(code, Market.detect(code));
@@ -168,7 +168,7 @@ public final class MarketDataHandlers {
     public static final class DataFreshness implements RouteHandler {
         private final com.jujin.agent.storage.port.KlineReadPort repo;
         public DataFreshness(@Inject com.jujin.agent.storage.port.KlineReadPort repo) { this.repo = repo; }
-        @Override public void handle(HttpContext ctx) throws Exception {
+        @Override public void handle(HttpExchange ctx) throws Exception {
             String code = queryParam(ctx, "code", "600519");
             var lastDate = repo.latestDate(code, Market.detect(code), com.jujin.agent.storage.model.KlinePeriod.DAILY);
             boolean fresh = lastDate.map(d ->
@@ -184,7 +184,7 @@ public final class MarketDataHandlers {
     public static final class SectorTrend implements RouteHandler {
         private final SectorPort cache;
         public SectorTrend(@Inject SectorPort cache) { this.cache = cache; }
-        @Override public void handle(HttpContext ctx) throws Exception {
+        @Override public void handle(HttpExchange ctx) throws Exception {
             String source = queryParam(ctx, "source", "eastmoney");
             String type = queryParam(ctx, "type", "concept");
             int topN = intParam(ctx, "topN", 10);
@@ -224,7 +224,7 @@ public final class MarketDataHandlers {
     public static final class SectorAcceleration implements RouteHandler {
         private final SectorAccelerationService service;
         public SectorAcceleration(@Inject SectorAccelerationService service) { this.service = service; }
-        @Override public void handle(HttpContext ctx) throws Exception {
+        @Override public void handle(HttpExchange ctx) throws Exception {
             String source = queryParam(ctx, "source", "eastmoney");
             String type = queryParam(ctx, "type", "concept");
             int days = intParam(ctx, "days", 7);
@@ -244,7 +244,7 @@ public final class MarketDataHandlers {
     public static final class BackfillStart implements RouteHandler {
         private final DataBackfillService backfill;
         public BackfillStart(@Inject DataBackfillService backfill) { this.backfill = backfill; }
-        @Override public void handle(HttpContext ctx) throws Exception {
+        @Override public void handle(HttpExchange ctx) throws Exception {
             String phasesRaw = queryParam(ctx, "phases");
             Set<String> phases = phasesRaw != null
                 ? new HashSet<>(Arrays.asList(phasesRaw.split(","))) : null;
@@ -261,7 +261,7 @@ public final class MarketDataHandlers {
     public static final class BackfillStatus implements RouteHandler {
         private final DataBackfillService backfill;
         public BackfillStatus(@Inject DataBackfillService backfill) { this.backfill = backfill; }
-        @Override public void handle(HttpContext ctx) throws Exception {
+        @Override public void handle(HttpExchange ctx) throws Exception {
             var progress = backfill.loadProgress();
             var m = progress.toJson();
             m.put("running", backfill.isRunning());
@@ -272,7 +272,7 @@ public final class MarketDataHandlers {
     public static final class BackfillStop implements RouteHandler {
         private final DataBackfillService backfill;
         public BackfillStop(@Inject DataBackfillService backfill) { this.backfill = backfill; }
-        @Override public void handle(HttpContext ctx) throws Exception {
+        @Override public void handle(HttpExchange ctx) throws Exception {
             backfill.cancel();
             ctx.sendJson(200, Map.of("status", "cancelling"));
         }
@@ -283,7 +283,7 @@ public final class MarketDataHandlers {
     public static final class ReadinessStatus implements RouteHandler {
         private final DataReadinessChecker checker;
         public ReadinessStatus(@Inject DataReadinessChecker checker) { this.checker = checker; }
-        @Override public void handle(HttpContext ctx) throws Exception {
+        @Override public void handle(HttpExchange ctx) throws Exception {
             var report = checker.check();
             ctx.sendJson(200, report.toJson());
         }

@@ -21,7 +21,7 @@ public final class NodeLabels {
 
     /** 进度优先取节点 meta.progress，缺失按 60 兜底。 */
     public static int resolveProgress(Node node) {
-        Object prog = node.meta("progress");
+        Object prog = node.metadata("progress");
         if (prog != null) {
             try { return Integer.parseInt(prog.toString().strip()); } catch (NumberFormatException ignored) { }
         }

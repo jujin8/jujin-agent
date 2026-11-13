@@ -35,6 +35,19 @@
 
 ## 1. 已完成
 
+### Freeway 2.0.0-SNAPSHOT 适配（2026-11-13）
+
+jujin-agent 与 jujin-bff 同步升级到 Freeway 2.0 快照。主要 API 迁移：
+HTTP 的 `HttpExchange` / `HttpResponse` 写入家族 / `HealthResult` / `ErrorMapper` / `SseEmitter.pipe`；
+DB 的 `bind`、`DatabaseRegistry.find`、`BatchQuery.rowsNamed`、`Row.as*`；
+Flow 的 `run` / `FlowExecution` / `require` / `Node.metadata`；
+IoC 的 `Contribution.addDeferred`。`mvn -o -DskipFrontend=true clean verify` 通过，
+测试仍为 1849 个；BFF `mvn -o clean verify` 通过。两端重启后完成真实 HTTP 冒烟：
+健康检查、命令列表/执行/审计、账本统计、SPA 深链、BFF 注册/登录/隔离/refresh 轮换。
+
+> 构建前提：2.0.0-SNAPSHOT 未发布到 Maven Central，需先在
+> `/Users/dzb/Projects/freeway-core` 执行 `mvn -o install -DskipTests -Dgpg.skip=true`。
+
 ### 工具接口收敛：Tool.invoke 返回 ToolResult（2026-11-13）
 
 `Tool.invokeResult` 与旧文本入口合并为 `ToolResult invoke(Map<String,Object>)`：

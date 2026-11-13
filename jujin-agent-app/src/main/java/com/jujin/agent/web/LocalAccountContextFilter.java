@@ -3,7 +3,7 @@ package com.jujin.agent.web;
 import com.jujin.agent.account.AccountStore;
 import com.jujin.agent.runtime.identity.RequestAccount;
 import com.jujin.agent.runtime.identity.RequestContext;
-import com.jujin.freeway.http.HttpContext;
+import com.jujin.freeway.http.HttpExchange;
 import com.jujin.freeway.http.filter.HttpFilter;
 import com.jujin.freeway.http.route.RouteHandler;
 import com.jujin.freeway.ioc.annotation.Inject;
@@ -38,7 +38,7 @@ public final class LocalAccountContextFilter implements HttpFilter {
     }
 
     @Override
-    public void doFilter(HttpContext ctx, RouteHandler next) throws Exception {
+    public void doFilter(HttpExchange ctx, RouteHandler next) throws Exception {
         String requested = ctx.header(ACCOUNT_HEADER).map(String::strip).orElse("");
         String accountId = requested.isEmpty() ? accounts.currentId() : requested;
 

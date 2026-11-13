@@ -25,7 +25,7 @@ import com.jujin.agent.storage.Market;
 import com.jujin.agent.storage.StoragePaths;
 import com.jujin.freeway.commons.json.JsonUtils;
 import com.jujin.agent.web.support.ApiSupport;
-import com.jujin.freeway.http.HttpContext;
+import com.jujin.freeway.http.HttpExchange;
 import com.jujin.freeway.http.route.RouteHandler;
 import com.jujin.freeway.http.sse.SseEmitter;
 import com.jujin.freeway.ioc.annotation.Inject;
@@ -162,7 +162,7 @@ public final class AnalysisCnDiagnosisHandlers {
             this.freshness = freshness;
             this.requestAccounts = requestAccounts;
         }
-        @Override public void handle(HttpContext ctx) throws Exception {
+        @Override public void handle(HttpExchange ctx) throws Exception {
             // mode 白名单收口：管线只有 light/full 两档；未知值归一为 full，
             // 防止自由文本流入缓存指纹/缓存文件名（旧实现 mode=medium 永远不命中缓存，每次全量重跑）。
             String mode = "light".equals(queryParam(ctx, "mode")) ? "light" : "full";
@@ -221,7 +221,7 @@ public final class AnalysisCnDiagnosisHandlers {
             this.webAbility = webAbility;
             this.nodeDetails = nodeDetails;
         }
-        @Override public void handle(HttpContext ctx) throws Exception {
+        @Override public void handle(HttpExchange ctx) throws Exception {
             // mode 白名单收口：管线有 light/full 两档，外加 agent（PM 自己找节点问）。
             // 未知值归一为 full，防止自由文本流入缓存指纹/缓存文件名
             // （旧实现 mode=medium 永远不命中缓存，每次全量重跑）。
@@ -244,7 +244,7 @@ public final class AnalysisCnDiagnosisHandlers {
             if ("agent".equals(mode)) {
                 try (SseEmitter emitter = ctx.sse()) {
                     DiagnosisEvent.Listener listener = abortingListener(emitter,
-                        event -> JsonUtils.stringify(AnalysisSerialization.Serialize.eventMap(event)));
+                        event -> JsonUtils.toJson(AnalysisSerialization.Serialize.eventMap(event)));
                     DiagnosisResult result;
                     try {
                         result = agentDiagnosis.diagnose(requestAccounts.id(), code, Market.CN,
@@ -258,7 +258,7 @@ public final class AnalysisCnDiagnosisHandlers {
                         }
                         throw e;
                     }
-                    emitter.send(JsonUtils.stringify(AnalysisSerialization.Serialize.eventMap(
+                    emitter.send(JsonUtils.toJson(AnalysisSerialization.Serialize.eventMap(
                         DiagnosisEvent.result(result))));
                 }
                 return;
@@ -283,16 +283,16 @@ public final class AnalysisCnDiagnosisHandlers {
                             if (nodes != null) {
                                 for (var e : nodes.entrySet()) {
                                     var d = e.getValue();
-                                    emitter.send(JsonUtils.stringify(Map.of(
+                                    emitter.send(JsonUtils.toJson(Map.of(
                                         "node", e.getKey(), "status", "start", "label", d.label(),
                                         "progress", d.progress(), "message", "")));
-                                    emitter.send(JsonUtils.stringify(Map.of(
+                                    emitter.send(JsonUtils.toJson(Map.of(
                                         "node", e.getKey(), "status", "done", "label", d.label(),
                                         "progress", d.progress(), "message", "",
                                         "extra", Map.of("sentiment", d.sentiment(), "summary", d.summary()))));
                                 }
                             }
-                            emitter.send(JsonUtils.stringify(cacheResultEvent(cached.get())));
+                            emitter.send(JsonUtils.toJson(cacheResultEvent(cached.get())));
                         }
                         return;
                     }
@@ -311,7 +311,7 @@ public final class AnalysisCnDiagnosisHandlers {
                 // 断线感知：客户端走后抛 ClientDisconnectedException 中止整图，不再烧 LLM；
                 // 非 IO 异常沿旧行为吞掉保整图（见 ApiSupport.abortingListener）
                 DiagnosisEvent.Listener listener = abortingListener(emitter,
-                    event -> JsonUtils.stringify(AnalysisSerialization.Serialize.eventMap(event)));
+                    event -> JsonUtils.toJson(AnalysisSerialization.Serialize.eventMap(event)));
                 DiagnosisResult result;
                 try {
                     if ("light".equals(mode)) {
@@ -348,7 +348,7 @@ public final class AnalysisCnDiagnosisHandlers {
         }
 
         @Override
-        public void handle(HttpContext ctx) throws Exception {
+        public void handle(HttpExchange ctx) throws Exception {
             String code = AnalysisSerialization.Serialize.decode(pathVar(ctx, "code"));
             String style = queryParam(ctx, "style", "value");
 
@@ -377,7 +377,7 @@ public final class AnalysisCnDiagnosisHandlers {
         }
 
         @Override
-        public void handle(HttpContext ctx) throws Exception {
+        public void handle(HttpExchange ctx) throws Exception {
             String code = AnalysisSerialization.Serialize.decode(pathVar(ctx, "code"));
             String style = queryParam(ctx, "style", "value");
             int limit = intParam(ctx, "limit", 10);
@@ -409,7 +409,7 @@ public final class AnalysisCnDiagnosisHandlers {
         }
 
         @Override
-        public void handle(HttpContext ctx) throws Exception {
+        public void handle(HttpExchange ctx) throws Exception {
             Map<String, Object> body = ctx.bodyAsJson(Map.class);
             if (body == null) {
                 throw badRequest("需要请求体: {\"codes\": [...]}");
@@ -447,7 +447,7 @@ public final class AnalysisCnDiagnosisHandlers {
                       @Inject com.jujin.agent.web.support.RequestAccounts requestAccounts) {
             this.graph = graph; this.requestAccounts = requestAccounts;
         }
-        @Override public void handle(HttpContext ctx) throws Exception {
+        @Override public void handle(HttpExchange ctx) throws Exception {
             String code = AnalysisSerialization.Serialize.decode(pathVar(ctx, "code"));
             var file = latestReport(code, Market.CN);
             if (file.isEmpty()) {
@@ -460,7 +460,7 @@ public final class AnalysisCnDiagnosisHandlers {
                 return;
             }
             ctx.setHeader("Content-Type", "text/html; charset=utf-8");
-            ctx.send(200, Files.readString(file.get()));
+            ctx.sendText(200, Files.readString(file.get()));
         }
     }
 
@@ -473,7 +473,7 @@ public final class AnalysisCnDiagnosisHandlers {
                      @Inject com.jujin.agent.web.support.RequestAccounts requestAccounts) {
             this.graph = graph; this.memories = memories; this.requestAccounts = requestAccounts;
         }
-        @Override public void handle(HttpContext ctx) throws Exception {
+        @Override public void handle(HttpExchange ctx) throws Exception {
             String code = AnalysisSerialization.Serialize.decode(pathVar(ctx, "code"));
             Market market = Market.detect(code);
             String investStyle = queryParam(ctx, "investStyle");

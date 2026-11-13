@@ -106,7 +106,7 @@ public final class CloudModule implements ModuleEx {
         binder.bind(PostgresSessionStore.class).to(PostgresSessionStore.class);
         binder.bind(SessionStorePort.class).id("postgres")
             .to(c -> c.get(PostgresSessionStore.class)).primary();
-        binder.contribute(RuntimeHook.class).add(CloudSessionArchiver.class);
+        binder.contribute(RuntimeHook.class).addDeferred(CloudSessionArchiver.class);
         binder.bind(UserProfilePort.class).id("postgres")
             .to(PostgresUserProfileStore.class).primary();
         binder.bind(ScheduleStorePort.class).id("postgres")
@@ -123,7 +123,7 @@ public final class CloudModule implements ModuleEx {
             .to(com.jujin.agent.cloud.store.PostgresAlertStore.class).primary();
         binder.bind(com.jujin.agent.storage.object.ObjectStoragePort.class).id("postgres")
             .to(com.jujin.agent.cloud.store.PostgresObjectStorage.class).primary();
-        binder.contribute(HttpFilter.class).add(CloudAuthFilter.class);
+        binder.contribute(HttpFilter.class).addDeferred(CloudAuthFilter.class);
         // 启动即验证 DSN/连接池/迁移：不能等第一条业务请求才发现 URL 缺失。
         binder.contribute(RuntimeHook.class).add("cloud.postgres", new RuntimeHook() {
             @Override public void start(com.jujin.freeway.ioc.Container c) {

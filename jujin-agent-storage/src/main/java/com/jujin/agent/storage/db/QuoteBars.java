@@ -84,28 +84,28 @@ public final class QuoteBars {
         if (to != null) sql.append(" AND d <= :to");
         sql.append(" ORDER BY d");
         var q = db().query(sql.toString())
-            .param("code", code)
-            .param("period", period)
-            .param("idx", index ? 1 : 0);
-        if (from != null) q = q.param("from", (int) from.toEpochDay());
-        if (to != null) q = q.param("to", (int) to.toEpochDay());
+            .bind("code", code)
+            .bind("period", period)
+            .bind("idx", index ? 1 : 0);
+        if (from != null) q = q.bind("from", (int) from.toEpochDay());
+        if (to != null) q = q.bind("to", (int) to.toEpochDay());
         return q.list(com.jujin.freeway.db.Row.class).stream().map(QuoteBars::toBar).toList();
     }
 
     /** Row → Bar（Row 没有 double 访问器，统一走 decimal）。 */
     private static KLineBar toBar(com.jujin.freeway.db.Row r) {
         return new KlineStore.Bar(
-            LocalDate.ofEpochDay(r.longValue("d")),
-            r.decimal("o"), r.decimal("h"), r.decimal("l"), r.decimal("c"),
-            r.longValue("v"), r.decimal("amt"));
+            LocalDate.ofEpochDay(r.asLong("d")),
+            r.asBigDecimal("o"), r.asBigDecimal("h"), r.asBigDecimal("l"), r.asBigDecimal("c"),
+            r.asLong("v"), r.asBigDecimal("amt"));
     }
 
     public Optional<LocalDate> latest(String code, Market market, String period, boolean index) {
         return db().query("SELECT MAX(d) AS d FROM bars WHERE code = :code "
                 + "AND period = :period AND is_index = :idx")
-            .param("code", code).param("period", period).param("idx", index ? 1 : 0)
+            .bind("code", code).bind("period", period).bind("idx", index ? 1 : 0)
             .one(com.jujin.freeway.db.Row.class)
-            .map(r -> r.longValue("d"))
+            .map(r -> r.asLong("d"))
             .filter(v -> v > 0)
             .map(LocalDate::ofEpochDay);
     }
@@ -113,9 +113,9 @@ public final class QuoteBars {
     public Optional<LocalDate> earliest(String code, Market market, String period, boolean index) {
         return db().query("SELECT MIN(d) AS d FROM bars WHERE code = :code "
                 + "AND period = :period AND is_index = :idx AND d > 0")
-            .param("code", code).param("period", period).param("idx", index ? 1 : 0)
+            .bind("code", code).bind("period", period).bind("idx", index ? 1 : 0)
             .one(com.jujin.freeway.db.Row.class)
-            .map(r -> r.longValue("d"))
+            .map(r -> r.asLong("d"))
             .filter(v -> v > 0)
             .map(LocalDate::ofEpochDay);
     }
@@ -127,9 +127,9 @@ public final class QuoteBars {
     public long count(String code, Market market, String period, boolean index) {
         return db().query("SELECT COUNT(*) AS n FROM bars WHERE code = :code "
                 + "AND period = :period AND is_index = :idx")
-            .param("code", code).param("period", period).param("idx", index ? 1 : 0)
+            .bind("code", code).bind("period", period).bind("idx", index ? 1 : 0)
             .one(com.jujin.freeway.db.Row.class)
-            .map(r -> r.longValue("n"))
+            .map(r -> r.asLong("n"))
             .orElse(0L);
     }
 
@@ -174,18 +174,18 @@ public final class QuoteBars {
                     + "o = excluded.o, h = excluded.h, l = excluded.l, c = excluded.c, "
                     + "v = excluded.v, amt = excluded.amt");
                 // 只绑 SQL 里真实存在的参数名：period/is_index 已按行展开成 :p{i}/:i{i}
-                var q = db.query(sql.toString()).param("code", code);
+                var q = db.query(sql.toString()).bind("code", code);
                 for (int i = 0; i < chunk.size(); i++) {
                     KLineBar b = chunk.get(i);
-                    q = q.param("p" + i, period)
-                         .param("i" + i, index ? 1 : 0)
-                         .param("d" + i, (int) b.date().toEpochDay())
-                         .param("o" + i, b.open().doubleValue())
-                         .param("h" + i, b.high().doubleValue())
-                         .param("l" + i, b.low().doubleValue())
-                         .param("c" + i, b.close().doubleValue())
-                         .param("v" + i, b.volume())
-                         .param("a" + i, b.amount() == null ? 0d : b.amount().doubleValue());
+                    q = q.bind("p" + i, period)
+                         .bind("i" + i, index ? 1 : 0)
+                         .bind("d" + i, (int) b.date().toEpochDay())
+                         .bind("o" + i, b.open().doubleValue())
+                         .bind("h" + i, b.high().doubleValue())
+                         .bind("l" + i, b.low().doubleValue())
+                         .bind("c" + i, b.close().doubleValue())
+                         .bind("v" + i, b.volume())
+                         .bind("a" + i, b.amount() == null ? 0d : b.amount().doubleValue());
                 }
                 q.execute();
                 written[0] += chunk.size();
@@ -202,10 +202,10 @@ public final class QuoteBars {
     public List<FactorPoint> adjFactors(String code) {
         try {
             return db().query("SELECT d, factor FROM adj_factor WHERE code = :code ORDER BY d")
-                .param("code", code)
+                .bind("code", code)
                 .list(com.jujin.freeway.db.Row.class).stream()
-                .map(r -> new FactorPoint(LocalDate.ofEpochDay(r.longValue("d")),
-                    r.decimal("factor").doubleValue()))
+                .map(r -> new FactorPoint(LocalDate.ofEpochDay(r.asLong("d")),
+                    r.asBigDecimal("factor").doubleValue()))
                 .toList();
         } catch (RuntimeException e) {
             // **不能当"没有因子"**：那会让 factorAt 兜底 1.0 → 静默按未复权价算
@@ -219,12 +219,12 @@ public final class QuoteBars {
     public void replaceAdjFactors(String code, List<FactorPoint> points) {
         synchronized (writeLock) {
             try {
-                db().query("DELETE FROM adj_factor WHERE code = :code").param("code", code).execute();
+                db().query("DELETE FROM adj_factor WHERE code = :code").bind("code", code).execute();
                 for (var p : points) {
                     db().query("INSERT INTO adj_factor (code, d, factor) VALUES (:c, :d, :f)")
-                        .param("c", code)
-                        .param("d", (int) p.date().toEpochDay())
-                        .param("f", p.factor())
+                        .bind("c", code)
+                        .bind("d", (int) p.date().toEpochDay())
+                        .bind("f", p.factor())
                         .execute();
                 }
             } catch (RuntimeException e) {
@@ -239,7 +239,7 @@ public final class QuoteBars {
     /** 清空某只股票的所有周期（重建用）。 */
     public int delete(String code, Market market) {
         try {
-            db().query("DELETE FROM bars WHERE code = :code").param("code", code).execute();
+            db().query("DELETE FROM bars WHERE code = :code").bind("code", code).execute();
             return 1;
         } catch (RuntimeException e) {
             LOG.warn("删除 bars 失败 {}: {}", code, e.getMessage());
@@ -257,9 +257,9 @@ public final class QuoteBars {
         try {
             for (var r : db().query("SELECT code, d, o, h, l, c, v, amt FROM bars "
                     + "WHERE is_index = 0 AND period = 'D' AND d = :d")
-                    .param("d", (int) day.toEpochDay())
+                    .bind("d", (int) day.toEpochDay())
                     .list(com.jujin.freeway.db.Row.class)) {
-                out.put(r.string("code"), toBar(r));
+                out.put(r.asString("code"), toBar(r));
             }
         } catch (RuntimeException e) {
             // **不能返回半张表**：回测会把"读失败"当成"该日无行情"，
@@ -274,10 +274,10 @@ public final class QuoteBars {
     public long countForDay(LocalDate day, String period, boolean index) {
         return db().query("SELECT COUNT(*) AS n FROM bars WHERE d = :d AND period = :period "
                 + "AND is_index = :idx")
-            .param("d", (int) day.toEpochDay()).param("period", period)
-            .param("idx", index ? 1 : 0)
+            .bind("d", (int) day.toEpochDay()).bind("period", period)
+            .bind("idx", index ? 1 : 0)
             .one(com.jujin.freeway.db.Row.class)
-            .map(r -> r.longValue("n"))
+            .map(r -> r.asLong("n"))
             .orElse(0L);
     }
 
@@ -285,11 +285,11 @@ public final class QuoteBars {
     public List<LocalDate> tradingDays(LocalDate from, LocalDate to, String period) {
         return db().query("SELECT DISTINCT d FROM bars WHERE period = :period AND is_index = 0 "
                 + "AND d BETWEEN :from AND :to ORDER BY d")
-            .param("period", period)
-            .param("from", (int) from.toEpochDay())
-            .param("to", (int) to.toEpochDay())
+            .bind("period", period)
+            .bind("from", (int) from.toEpochDay())
+            .bind("to", (int) to.toEpochDay())
             .list(com.jujin.freeway.db.Row.class).stream()
-            .map(r -> LocalDate.ofEpochDay(r.longValue("d")))
+            .map(r -> LocalDate.ofEpochDay(r.asLong("d")))
             .toList();
     }
 }
