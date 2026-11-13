@@ -98,4 +98,52 @@ class TuiPanelsTest {
         assertEquals(1, TuiPanels.channels(null).size());
         assertEquals(1, TuiPanels.schedules("not json").size());
     }
+    /** 没有可用样本：只说"暂无可统计"，不能出现 0% 胜率。 */
+    @Test
+    void accuracyReportEmptySaysNotZeroPercent() {
+        var lines = TuiPanels.accuracyReport("""
+            {"account":"local","totalRows":0,"excludedRows":35,"directionalTotal":0,
+             "unknownConfidenceRows":0,"qualityCounts":{"UNKNOWN":35},
+             "byStrategy":[],"byHorizon":[],"calibration":[],
+             "notes":["没有任何已回填的可用决策。"]}""",
+            """
+            {"count":35,"pending":[{"dueDate":"2027-05-02","ticker":"600519",
+             "strategy":"value","decision":"HOLD","quality":"UNKNOWN","daysUntilDue":169}]}""");
+        String all = String.join("\n", lines);
+        assertTrue(all.contains("暂无可统计样本"), all);
+        assertTrue(all.contains("UNKNOWN 35"), all);
+        assertTrue(all.contains("待回填：35 条"), all);
+        assertTrue(all.contains("2027-05-02"), all);
+        assertFalse(all.contains("0.0%"), "没有可用样本时不能打印 0%: " + all);
+    }
+
+    /** 有数据时：方向/超额/置信度分开，-1/null 显示 —，样本不足明确标注。 */
+    @Test
+    void accuracyReportFormatsRatesAndUnknownConfidence() {
+        var lines = TuiPanels.accuracyReport("""
+            {"account":"local","totalRows":2,"excludedRows":1,"directionalTotal":2,
+             "unknownConfidenceRows":1,"qualityCounts":{"OK":2,"FAILED":1},
+             "byStrategy":[{"key":"value","samples":2,"directionHitRate":0.5,
+               "excessHitRate":-1,"avgConfidence":null,"sufficient":false}],
+             "byHorizon":[],
+             "calibration":[{"band":"80-90","samples":2,"claimedAvgPercent":85.0,
+               "actualHitRate":0.0,"sufficient":true}],
+             "notes":[]}""", null);
+        String all = String.join("\n", lines);
+        assertTrue(all.contains("50.0%"), all);
+        assertTrue(all.contains("—"), "缺失比率要显示破折号: " + all);
+        assertTrue(all.contains("不足"), all);
+        assertTrue(all.contains("85.0%"), all);
+        assertTrue(all.contains("待回填：（/api/ledger/pending 不可用）"), all);
+    }
+
+    /** 坏 JSON 不能把 TUI 命令打崩。 */
+    @Test
+    void accuracyReportBadJsonIsReadable() {
+        var lines = TuiPanels.accuracyReport("not json", null);
+        assertEquals(1, lines.size());
+        assertTrue(lines.get(0).contains("解析失败"), lines.get(0));
+        assertEquals(1, TuiPanels.accuracyReport(null, null).size());
+    }
+
 }

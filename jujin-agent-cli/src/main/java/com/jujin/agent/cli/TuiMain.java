@@ -147,6 +147,7 @@ public final class TuiMain {
                       /bt [策略] [起] [止]  回测 + 进度
                       /stop            停止当前这一轮（并暂停队列）
                       /continue        继续发送（解除 /stop 造成的队列暂停）
+                      /report          准确率报告（质量/胜率/校准）
                       /model           LLM 用量与缓存命中
                       /data            渠道限流与压力
                       /sched           定时任务列表
@@ -173,6 +174,7 @@ public final class TuiMain {
                 }
                 t.writer().flush();
             }
+            case "/report", "/accuracy" -> printAccuracy(t);
             case "/model" -> printLlm(t);
             case "/data" -> printDataCoverage(t);
             case "/sched" -> printSchedules(t);
@@ -625,6 +627,17 @@ public final class TuiMain {
         return sb.length() > 7 ? sb.toString() : "─ 回测完成（结果字段未识别）";
     }
 
+    /** `/report`：准确率报告；与 Web `/reports` 共用同一份 API 与口径。 */
+    private void printAccuracy(Terminal t) {
+        // 用 TUI 的 --account 选择本地账户；不带 header 会回到当前 local 账户。
+        String stats = getForAccount("/api/ledger/stats");
+        String pending = getForAccount("/api/ledger/pending");
+        for (String line : TuiPanels.accuracyReport(stats, pending)) {
+            t.writer().println(line);
+        }
+        t.writer().flush();
+    }
+
     private void printLlm(Terminal t) {
         for (String line : com.jujin.agent.cli.TuiPanels.llm(get("/api/metrics/llm"))) {
             t.writer().println(line);
@@ -664,10 +677,22 @@ public final class TuiMain {
     }
 
     private String get(String path) {
+        return get(path, false);
+    }
+
+    /** 报告读的是 TUI 指定的本地账户；header 与 Web 本地账户切换一致。 */
+    private String getForAccount(String path) {
+        return get(path, true);
+    }
+
+    private String get(String path, boolean withAccount) {
         try {
-            var req = HttpRequest.newBuilder(URI.create(base + path))
-                .timeout(Duration.ofSeconds(5)).GET().build();
-            var resp = http.send(req, HttpResponse.BodyHandlers.ofString());
+            var b = HttpRequest.newBuilder(URI.create(base + path))
+                .timeout(Duration.ofSeconds(5)).GET();
+            if (withAccount && account != null && !account.isBlank()) {
+                b.header("X-JJ-Account", account);
+            }
+            var resp = http.send(b.build(), HttpResponse.BodyHandlers.ofString());
             return resp.statusCode() / 100 == 2 ? resp.body() : null;
         } catch (Exception e) {
             return null;

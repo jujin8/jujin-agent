@@ -152,6 +152,163 @@ public final class TuiPanels {
         }
     }
 
+    /** 质量档位的固定展示顺序：同一份数据在 Web 与 TUI 上顺序一致。 */
+    private static final List<String> QUALITY_ORDER =
+        List.of("OK", "PARTIAL", "DEGRADED", "FAILED", "UNKNOWN");
+
+    /**
+     * `/report`：准确率报告（账本统计 + 待回填摘要）。
+     *
+     * <p>与 Web `/reports` 共用同一份接口与口径；TUI 只做定宽文本，不另算数字。
+     * **没有可用样本时明确说"暂无可统计样本"**，不打印 0% —— 未回填不是失败。
+     *
+     * @param statsJson   `/api/ledger/stats`
+     * @param pendingJson `/api/ledger/pending`，可为 null（待回填接口不可用）
+     */
+    public static List<String> accuracyReport(String statsJson, String pendingJson) {
+        if (statsJson == null || statsJson.isBlank()) {
+            return List.of("（/api/ledger/stats 不可用）");
+        }
+        try {
+            var r = JsonUtils.parseObject(statsJson);
+            var out = new ArrayList<String>();
+            String account = str(r, "account");
+            out.add("准确率报告" + (account == null || account.isBlank() ? "" : " · " + account));
+            int total = (int) num(r, "totalRows");
+            int excluded = (int) num(r, "excludedRows");
+            int directional = (int) num(r, "directionalTotal");
+            int unknownConfidence = (int) num(r, "unknownConfidenceRows");
+            out.add(String.format("可用 %d · 排除 %d · 方向样本 %d · 未知置信度 %d",
+                total, excluded, directional, unknownConfidence));
+
+            var quality = r.getObject("qualityCounts");
+            if (quality != null && !quality.isEmpty()) {
+                out.add("质量：" + qualityText(quality));
+            }
+
+            if (total == 0) {
+                out.add("⚠ 暂无可统计样本（未回填不是 0% 胜率）");
+            } else {
+                appendBuckets(out, "策略统计", r.getArray("byStrategy"));
+                appendBuckets(out, "持有期统计", r.getArray("byHorizon"));
+                appendCalibration(out, r.getArray("calibration"));
+            }
+
+            appendPending(out, pendingJson);
+
+            var notes = r.getArray("notes");
+            if (notes != null && !notes.isEmpty()) {
+                out.add("口径：");
+                for (int i = 0; i < notes.size(); i++) {
+                    String note = notes.getString(i);
+                    if (note != null && !note.isBlank()) out.add("  · " + note);
+                }
+            }
+            return out;
+        } catch (RuntimeException e) {
+            return List.of("（准确率报告解析失败：" + e.getMessage() + "）");
+        }
+    }
+
+    private static String qualityText(com.jujin.freeway.commons.json.JsonObject q) {
+        var parts = new ArrayList<String>();
+        for (String key : QUALITY_ORDER) {
+            if (q.containsKey(key)) parts.add(key + " " + num(q, key));
+        }
+        for (String key : q.keySet()) {
+            if (!QUALITY_ORDER.contains(key)) parts.add(key + " " + num(q, key));
+        }
+        return String.join(" · ", parts);
+    }
+
+    private static void appendBuckets(List<String> out, String title,
+                                      com.jujin.freeway.commons.json.JsonArray arr) {
+        out.add(title + "：");
+        if (arr == null || arr.isEmpty()) {
+            out.add("  （暂无分组数据）");
+            return;
+        }
+        out.add(String.format("  %-12s %5s %9s %9s %10s %s",
+            "分组", "样本", "方向命中", "超额命中", "平均置信", "结论"));
+        for (int i = 0; i < arr.size(); i++) {
+            var o = arr.getObject(i);
+            out.add(String.format("  %-12s %5d %9s %9s %10s %s",
+                cut(str(o, "key"), 12), num(o, "samples"),
+                rate(o.getDouble("directionHitRate")), rate(o.getDouble("excessHitRate")),
+                rate(o.getDouble("avgConfidence")),
+                Boolean.TRUE.equals(o.getBoolean("sufficient")) ? "足够" : "不足"));
+        }
+    }
+
+    private static void appendCalibration(List<String> out,
+                                          com.jujin.freeway.commons.json.JsonArray arr) {
+        out.add("置信度校准：");
+        if (arr == null || arr.isEmpty()) {
+            out.add("  （暂无可校准样本）");
+            return;
+        }
+        out.add(String.format("  %-8s %5s %10s %10s %s",
+            "区间", "样本", "宣称", "实际命中", "结论"));
+        for (int i = 0; i < arr.size(); i++) {
+            var o = arr.getObject(i);
+            Double claimed = o.getDouble("claimedAvgPercent");
+            out.add(String.format("  %-8s %5d %10s %10s %s",
+                cut(str(o, "band"), 8), num(o, "samples"),
+                claimed == null ? "—" : String.format("%.1f%%", claimed),
+                rate(o.getDouble("actualHitRate")),
+                Boolean.TRUE.equals(o.getBoolean("sufficient")) ? "足够" : "不足"));
+        }
+    }
+
+    private static void appendPending(List<String> out, String pendingJson) {
+        if (pendingJson == null || pendingJson.isBlank()) {
+            out.add("待回填：（/api/ledger/pending 不可用）");
+            return;
+        }
+        try {
+            var r = JsonUtils.parseObject(pendingJson);
+            int count = (int) num(r, "count");
+            if (count == 0) {
+                out.add("待回填：0 条");
+                return;
+            }
+            var arr = r.getArray("pending");
+            String earliest = null;
+            int due = 0;
+            var preview = new ArrayList<com.jujin.freeway.commons.json.JsonObject>();
+            if (arr != null) {
+                for (int i = 0; i < arr.size(); i++) {
+                    var o = arr.getObject(i);
+                    String date = str(o, "dueDate");
+                    if (date != null && (earliest == null || date.compareTo(earliest) < 0)) {
+                        earliest = date;
+                    }
+                    if (num(o, "daysUntilDue") <= 0) due++;
+                    preview.add(o);
+                }
+            }
+            preview.sort(java.util.Comparator.comparing(
+                o -> str(o, "dueDate") == null ? "9999-12-31" : str(o, "dueDate")));
+            String line = "待回填：" + count + " 条";
+            if (earliest != null) line += " · 最早到期 " + earliest;
+            if (due > 0) line += " · 已到期 " + due;
+            out.add(line);
+            for (int i = 0; i < Math.min(3, preview.size()); i++) {
+                var o = preview.get(i);
+                out.add("  " + str(o, "dueDate") + "  " + str(o, "ticker") + " "
+                    + str(o, "strategy") + " " + str(o, "decision")
+                    + "  " + str(o, "quality"));
+            }
+        } catch (RuntimeException e) {
+            out.add("待回填：（解析失败：" + e.getMessage() + "）");
+        }
+    }
+
+    /** `-1/null` 是"没有可计算样本"，不能打印成 0%。 */
+    private static String rate(Double v) {
+        return v == null || v < 0 ? "—" : String.format("%.1f%%", v * 100);
+    }
+
     private static String cut(String s, int n) {
         if (s == null) return "";
         return s.length() <= n ? s : s.substring(0, Math.max(0, n - 1)) + "…";

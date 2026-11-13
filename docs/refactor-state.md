@@ -10,7 +10,7 @@
 | 项 | 值 |
 |---|---|
 | 模块数 | 17（`runtime / effects / storage / indicators / session / content / ledger / account / market / quant / judgment / assess / abilities / harness / app / cloud / cli`） |
-| 测试 | **1813 个，`mvn -o -DskipFrontend=true verify` BUILD SUCCESS**（六道构建护栏 + 上下文压缩离线评测 + 启动守卫） |
+| 测试 | **1816 个，`mvn -o -DskipFrontend=true verify` BUILD SUCCESS**（六道构建护栏 + 上下文压缩离线评测 + 启动守卫） |
 | 架构断言 | `scripts/check-retired.sh`（退场符号 + 模块依赖方向）、`scripts/check-deps.sh`（pom 声明 ↔ 实际引用）、`scripts/check-packages.sh`（quant 包依赖 DAG + 端口化债务**零容忍**）、`scripts/check-cycles.sh`（包级互相 import）、`scripts/check-unused-deps.sh`（外部依赖声明了却不用）、`check-packages` ⑦（长活的唯一落点：`full(` 只许在 RunService、abilities 不得裸建线程）、`check-packages` ⑨（提示词装配的唯一落点：`PromptRules` 与 `SystemPrompts` 调用都只许在 `assess/render`，且 render 里装配点 ≥8）、`check-packages` ⑩（图机 `flow` 不得 import 任何节点实现；装配器不得逐个认识分析师）、`check-packages` ⑪（提示词**正文**只许在 `assess/render`，节点包里一个 text block 都不许有）、`check-packages` ⑫（业务日期只来自注入的 `Clock`，`judgment` 与 `assess/store` 不得直接 `LocalDate.now()`）——都绑在 `verify`；**各自的误报边界见下文「五道守卫」** |
 | 端口化债务 | **0** —— `abilities` / `app` 主源码对 `storage.db` 表级实现的 import 为 0；基线文件 `scripts/port-debt.txt` 为空，守卫**零容忍**（不是"只减不增"）。里程碑见「M1」 |
 | 成品 jar | `jujin-agent-app/target/jujin-agent.jar` 16.0 MB；TUI `jujin-agent-cli-0.1.12.jar` 1.7 MB |
@@ -4797,6 +4797,17 @@ SSE + Webhook，无问题只记 INFO。审计仍只报告、不自动修复。
 - 修复 `AttributionStore.backfilledDecisions` 未读回 `quality/coverage` 的缺陷，
   防止失败样本以默认 `OK` 混入统计；
 - 测试 1809 → 1813。
+
+
+### 准确率报告页与 TUI `/report`（2026-11-13）
+
+- 前端新增 `/reports`：概览卡、质量分布、策略/持有期命中率、置信度校准、
+  待回填摘要与口径说明；空态明确“暂无可统计样本”，不显示 0%；
+- 缺失比率显示 `—`；方向命中与超额命中分列；样本不足打标签；
+- 顶部导航增加「报告」入口；前端构建通过；
+- TUI 增加 `/report`（别名 `/accuracy`），通过 `TuiPanels.accuracyReport`
+  复用同一组接口与口径，输出定宽文本；
+- 不改后端路由、表结构与前端依赖；测试 1813 → 1816。
 
 **边界**：正文缺失/哈希字符数不一致/孤儿文档正文不自动修复；安全修复不删除未知正文。
 
