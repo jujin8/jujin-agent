@@ -312,6 +312,35 @@ public final class ReportStore {
         return slash < 0 ? key : key.substring(slash + 1);
     }
 
+    /** 报告索引条目（导出/前端列表用）。 */
+    public record ReportEntry(String reportId, String title, String mdKey, String htmlKey,
+                              boolean indexed, Instant createdAt) {}
+
+    /** 当前账户的报告索引条目（按创建时间倒序）。 */
+    public List<ReportEntry> entries(String accountId) {
+        requireAccount(accountId);
+        ensureIndexMigrated(accountId);
+        return databases.forAccount(accountId).query(
+                "SELECT report_id, title, md_key, html_key, indexed, created_at "
+                    + "FROM report_index WHERE account_id = ? ORDER BY created_at DESC",
+                accountId).list(Row.class).stream()
+            .map(r -> new ReportEntry(r.string("report_id"), r.string("title"),
+                r.string("md_key"), r.string("html_key"),
+                Boolean.TRUE.equals(r.booleanValue("indexed")),
+                Instant.ofEpochMilli(r.longValue("created_at"))))
+            .toList();
+    }
+
+    /** 按对象键读取正文（导出时可选内联）。 */
+    public Optional<byte[]> bodyOf(String accountId, String key) {
+        requireAccount(accountId);
+        try {
+            return objects.get(BUCKET, key);
+        } catch (IOException e) {
+            return Optional.empty();
+        }
+    }
+
     private String prefix(String accountId) {
         return requireAccount(accountId) + "/" + REPORTS + "/";
     }

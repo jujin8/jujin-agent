@@ -66,7 +66,9 @@ class ContentIndexRoutesTest {
 
     private static final class FakeCtx {
         final Map<String, String> query = new HashMap<>();
+        final Map<String, String> headers = new HashMap<>();
         String json;
+        String body;
 
         HttpContext proxy() {
             return (HttpContext) java.lang.reflect.Proxy.newProxyInstance(
@@ -75,6 +77,14 @@ class ContentIndexRoutesTest {
                     case "queryParam" -> Optional.ofNullable(query.get((String) a[0]));
                     case "sendJson" -> {
                         json = com.jujin.freeway.commons.json.JsonUtils.stringify(a[1]);
+                        yield null;
+                    }
+                    case "setHeader" -> {
+                        headers.put((String) a[0], (String) a[1]);
+                        yield null;
+                    }
+                    case "send" -> {
+                        body = (String) a[1];
                         yield null;
                     }
                     case "toString" -> "FakeCtx";
@@ -92,4 +102,37 @@ class ContentIndexRoutesTest {
             return null;
         }
     }
+    @Test
+    void exportsDocumentAndReportIndexAsJsonl(@TempDir Path home) throws Exception {
+        var objects = new FileObjectStorage(home);
+        var databases = new AccountDatabases(home);
+        var docs = new DocumentStore(objects, databases, home);
+        var reports = new ReportStore(objects, databases, home, docs);
+        var accounts = new RequestAccounts(new AccountStore(home));
+
+        docs.materialize("local", DocumentStore.Kind.UPLOAD, "研报.md", "研报", "正文", false, null);
+        var d = reports.draft("local", "报告", "报告正文", java.util.List.of());
+        reports.save("local", d.reportId(), false);
+
+        var docCtx = new FakeCtx();
+        docCtx.query.put("includeBody", "true");
+        var docHandler = new ContentIndexExportHandlers.Documents(docs, accounts);
+        RequestContext.call(RequestAccount.local("local"), () -> {
+            docHandler.handle(docCtx.proxy());
+            return null;
+        });
+        assertTrue(docCtx.headers.get("Content-Type").startsWith("application/x-ndjson"));
+        assertTrue(docCtx.body.contains("\"type\":\"document\""), docCtx.body);
+        assertTrue(docCtx.body.contains("\"text\":\"正文\""), docCtx.body);
+
+        var reportCtx = new FakeCtx();
+        var reportHandler = new ContentIndexExportHandlers.Reports(reports, accounts);
+        RequestContext.call(RequestAccount.local("local"), () -> {
+            reportHandler.handle(reportCtx.proxy());
+            return null;
+        });
+        assertTrue(reportCtx.body.contains("\"type\":\"report\""), reportCtx.body);
+        assertTrue(reportCtx.body.contains("\"schema\":\"jujin-agent/report-index/v1\""), reportCtx.body);
+    }
+
 }

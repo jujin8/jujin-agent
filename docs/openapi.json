@@ -113,8 +113,14 @@
     "/api/compare": {
       "get": {"operationId": "Compare", "responses": {"200": {"description": "OK"}}, "x-handler": "Compare"}
     },
+    "/api/content-index/documents/export": {
+      "get": {"operationId": "Documents", "responses": {"200": {"description": "OK"}}, "x-handler": "Documents"}
+    },
     "/api/content-index/repairs": {
       "get": {"operationId": "Repairs", "responses": {"200": {"description": "OK"}}, "x-handler": "Repairs"}
+    },
+    "/api/content-index/reports/export": {
+      "get": {"operationId": "Reports", "responses": {"200": {"description": "OK"}}, "x-handler": "Reports"}
     },
     "/api/dag": {
       "get": {"operationId": "Dag", "responses": {"200": {"description": "OK"}}, "x-handler": "Dag"}

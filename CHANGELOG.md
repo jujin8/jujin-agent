@@ -2,6 +2,16 @@
 
 > 最后更新: 2026-11-13 | jujin-agent v0.1.12
 
+## 文档/报告索引 JSONL 导出接口（2026-11-13）
+
+- 新增 `GET /api/content-index/documents/export`；
+- 新增 `GET /api/content-index/reports/export`；
+- 输出 `application/x-ndjson`（一行一个对象），不是 CSV；默认只导元数据并带正文对象键，
+  `includeBody=true` 才内联正文/Markdown/HTML；
+- 只导出当前请求账户；前端 `/content-index` 增加两个导出按钮；
+- 路由数 128 → 130，OpenAPI 快照同步；测试 1799 → 1800。
+
+---
 ## 索引修复记录分页与动作筛选（2026-11-13）
 
 - `GET /api/content-index/repairs` 增加 `offset` 与 `code` 参数，返回

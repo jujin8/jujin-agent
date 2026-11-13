@@ -114,7 +114,9 @@ key `<id>/reports|documents|inbox/...`）；本地是文件系统，cloud 当前
 `agent.scheduler.content-audit.repair=false`），再审计并对剩余问题发
 `ContentIndexAlert`/Webhook；`IndexRepair` 默认 dry-run，显式 apply 才变更，
 apply 记录落账户库 `index_repair_log`；`GET /api/content-index/repairs`
-支持 `limit/offset/code` 查询当前账户记录，前端 `/content-index` 展示并筛选。
+支持 `limit/offset/code` 查询当前账户记录，前端 `/content-index` 展示并筛选；
+文档/报告索引可经 `/api/content-index/{documents,reports}/export` 导出 NDJSON
+（默认元数据，`includeBody=true` 内联正文）。
 
 **文档读取**: `read_document` 的 PDF 分支走 `PdfBoxTextExtractor`（PDFBox 2.0.37，
 32MB / 200 页 / 30s，只抽嵌入文字）；扫描件无文字走 `PdfOcrExtractor` 降级，

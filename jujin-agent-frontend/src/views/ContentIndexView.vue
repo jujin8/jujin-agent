@@ -14,6 +14,8 @@
             @update:value="onFilterChange"
           />
           <NButton size="small" secondary :loading="loading" @click="load">刷新</NButton>
+          <NButton size="small" secondary @click="exportIndex('documents')">导出文档索引</NButton>
+          <NButton size="small" secondary @click="exportIndex('reports')">导出报告索引</NButton>
         </NSpace>
       </template>
 
@@ -142,6 +144,11 @@ async function load() {
 function onPageChange(p: number) { page.value = p; load() }
 function onPageSizeChange(size: number) { pageSize.value = size; page.value = 1; load() }
 function onFilterChange() { page.value = 1; load() }
+
+function exportIndex(kind: 'documents' | 'reports') {
+  // JSONL 下载；需要正文时在 URL 后加 &includeBody=true
+  window.open(`/api/content-index/${kind}/export`, '_blank')
+}
 
 onMounted(load)
 </script>
