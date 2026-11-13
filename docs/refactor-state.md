@@ -4692,8 +4692,9 @@ cloud adapter 原先的 `db.transaction(...)` 会让并发请求互相打断。�
 - 旧全局/账户目录文件由两个 store 首次启动迁入对象存储；
 - 测试 1788 → 1789（新增云端文档/报告正文对象存储用例）。
 
-**边界**：文档索引的追加是对象读-改-写，多副本同时物化可能丢一条索引；需要强一致时
-应把索引元数据落 Postgres 或加锁。
+**索引收口（同日）**：`document_index` 落账户库（本地 SQLite V603 / cloud
+`cloud-account/V3`），`DocumentStore` 用单条 upsert；对象 JSONL 只作为旧数据迁移源。
+正文仍在 `ObjectStoragePort`，不再有对象索引读-改-写丢更新的问题。
 
 **边界**：cloud 当前用 PG 存字节作为对象存储兜底；接 S3/OSS 时只替换
 `ObjectStoragePort` 实现，不改 Inbox 调用方。

@@ -480,7 +480,7 @@ public final class StoragePaths {
         return accountPath(accountId, "diagnosis/node-cache");
     }
 
-    /** 账户内的抽取语料：{@code accounts/<id>/documents}（正文 + index.jsonl）。 */
+    /** 账户内的抽取正文目录：{@code accounts/<id>/documents}（索引在账户库）。 */
     public static String accountDocuments(String accountId) {
         return accountPath(accountId, "documents");
     }

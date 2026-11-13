@@ -384,10 +384,13 @@ class CloudStorageAdaptersTest {
     void documentAndReportBodiesUseObjectStorage() throws Exception {
         var objects = new PostgresObjectStorage(database);
         var home = java.nio.file.Files.createTempDirectory("jj-object-body-");
-        var docs = new com.jujin.agent.content.docs.DocumentStore(objects, home);
+        var docs = new com.jujin.agent.content.docs.DocumentStore(objects,
+            new PostgresAccountDatabases(database), home);
         var ref = docs.materialize(acct, com.jujin.agent.content.docs.DocumentStore.Kind.UPLOAD,
             "研报.md", "研报", "对象正文", false, null);
         assertEquals("对象正文", docs.textOf(acct, ref.sha256()).orElseThrow());
+        assertTrue(docs.find(acct, ref.id()).isPresent());
+        assertTrue(docs.find(acctB, ref.id()).isEmpty());
         assertTrue(objects.list("accounts", acct + "/documents/").stream()
             .anyMatch(o -> o.key().endsWith("/" + ref.sha256() + ".txt")));
 

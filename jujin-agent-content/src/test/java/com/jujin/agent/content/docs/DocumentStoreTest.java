@@ -78,20 +78,20 @@ class DocumentStoreTest {
         assertEquals(1, new DocumentStore(homeDir).indexSize("local"), "索引要能跨实例读到");
     }
 
-    /** 单行坏掉只跳过那一行 —— 派生数据不值得为一行崩整表。 */
+    /** 旧 JSONL 索引迁入账户库时，单行坏掉只跳过那一行。 */
     @Test
-    void corruptIndexLine_isSkipped(@TempDir Path homeDir) throws Exception {
+    void corruptLegacyIndexLine_isSkippedDuringMigration(@TempDir Path homeDir) throws Exception {
+        var objects = new com.jujin.agent.storage.object.FileObjectStorage(homeDir);
+        String good = "{\"id\":\"WEB:ok\",\"kind\":\"WEB\",\"uri\":\"https://ok.example/\","
+            + "\"title\":\"t\",\"sha256\":\"abc\",\"chars\":2,\"truncated\":false,"
+            + "\"publishedAt\":null,\"fetchedAt\":\"2026-01-01T00:00:00Z\"}\n";
+        objects.put("accounts", "local/documents/index.jsonl",
+            (good + "{ 这不是 JSON\n").getBytes(StandardCharsets.UTF_8), "application/x-ndjson");
+
         var store = new DocumentStore(homeDir);
-        store.materialize("local", DocumentStore.Kind.WEB, "https://ok.example/", "t", "好的", false, null);
-
-        Path idx = homeDir.resolve(StoragePaths.accountDocuments("local")).resolve("index.jsonl");
-        Files.writeString(idx, "{ 这不是 JSON\n", StandardCharsets.UTF_8,
-            java.nio.file.StandardOpenOption.APPEND);
-
-        var reopened = new DocumentStore(homeDir);
-        assertEquals(1, reopened.indexSize("local"), "坏行被跳过，好行还在");
+        assertEquals(1, store.indexSize("local"), "坏行被跳过，好行迁入账户库");
+        assertTrue(store.find("local", "WEB:ok").isPresent());
     }
-
 
     /** 未知 charset 回落 UTF-8（宁可乱码也不抛，且能看出是乱码）。 */
     @Test

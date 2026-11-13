@@ -1,10 +1,11 @@
 package com.jujin.agent.content.docs;
 
 import com.jujin.agent.storage.StoragePaths;
+import com.jujin.agent.storage.db.AccountDatabasePort;
+import com.jujin.agent.storage.db.AccountDatabases;
 import com.jujin.agent.storage.object.FileObjectStorage;
 import com.jujin.agent.storage.object.ObjectStoragePort;
-import com.jujin.freeway.commons.json.JsonObject;
-import com.jujin.freeway.commons.json.JsonUtils;
+import com.jujin.freeway.db.Row;
 import com.jujin.freeway.ioc.annotation.Inject;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -34,8 +35,10 @@ import java.util.Optional;
  * <p><b>落哪一层</b>：对象存储 bucket {@code accounts}、key {@code <id>/documents/}。
  * 正文可重建，放"不可丢"层只会让备份变大。
  *
- * <p><b>账户维度</b>：正文与索引都按 accountId 分区；`doc_search` 只能搜到本账户
- * 抓取/投喂/存档的内容。旧全局 {@code outputs/extract} 首次启动时归入 {@code local}。
+ * <p><b>账户维度</b>：正文按 accountId 落对象存储；索引元数据落账户库
+ * {@code document_index}（本地 SQLite / cloud Postgres），这样多副本追加不会丢条目。
+ * `doc_search` 只能搜到本账户抓取/投喂/存档的内容。旧全局 {@code outputs/extract}
+ * 首次启动时归入 {@code local}。
  *
  * <p><b>去重靠内容哈希</b>：同一页抓两次 → 同一个 {@code <sha256>.txt}，天然幂等；
  * 索引里按 {@code ref.id} 也幂等（同 id 覆盖），所以索引不会因重抓而膨胀。
@@ -75,18 +78,21 @@ public final class DocumentStore {
                             int chars, boolean truncated, String publishedAt, Instant fetchedAt) {}
 
     private final ObjectStoragePort objects;
+    private final AccountDatabasePort databases;
     private final Path home;
 
     @Inject
-    public DocumentStore(ObjectStoragePort objects, @Inject("homeDir") Path home) {
+    public DocumentStore(ObjectStoragePort objects, AccountDatabasePort databases,
+                         @Inject("homeDir") Path home) {
         this.objects = objects;
+        this.databases = databases;
         this.home = home;
         migrateLegacyOnce();
     }
 
-    /** 测试/旧调用便捷构造：文件系统对象存储。 */
+    /** 测试/旧调用便捷构造：文件系统对象存储 + 本地账户库。 */
     public DocumentStore(Path home) {
-        this(new FileObjectStorage(home), home);
+        this(new FileObjectStorage(home), new AccountDatabases(home), home);
     }
 
     /**
@@ -149,58 +155,90 @@ public final class DocumentStore {
     // ── 索引读写 ────────────────────────────────────────────
 
     private void appendIndex(String accountId, SourceRef ref) {
-        try {
-            var m = new java.util.LinkedHashMap<String, Object>();
-            m.put("id", ref.id());
-            m.put("kind", ref.kind().name());
-            m.put("uri", ref.uri());
-            m.put("title", ref.title());
-            m.put("sha256", ref.sha256());
-            m.put("chars", ref.chars());
-            m.put("truncated", ref.truncated());
-            m.put("publishedAt", ref.publishedAt());
-            m.put("fetchedAt", ref.fetchedAt().toString());
-            String key = indexKey(accountId);
-            var existing = objects.get(BUCKET, key).orElse(new byte[0]);
-            byte[] line = (JsonUtils.stringify(m) + "\n").getBytes(StandardCharsets.UTF_8);
-            byte[] merged = new byte[existing.length + line.length];
-            System.arraycopy(existing, 0, merged, 0, existing.length);
-            System.arraycopy(line, 0, merged, existing.length, line.length);
-            objects.put(BUCKET, key, merged, "application/x-ndjson");
-        } catch (IOException e) {
-            LOG.warn("索引追加失败（不影响物化）: {}", e.getMessage());
-        }
+        ensureIndexMigrated(accountId);
+        var db = databases.forAccount(accountId);
+        String sql = "INSERT INTO document_index(account_id, doc_id, doc_kind, uri, title, "
+            + "sha256, chars, truncated, published_at, fetched_at) "
+            + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+            + db.dialect().upsertClause(
+                java.util.List.of("account_id", "doc_id"),
+                java.util.List.of("doc_kind", "uri", "title", "sha256", "chars",
+                    "truncated", "published_at", "fetched_at"));
+        db.execute(sql, accountId, ref.id(), ref.kind().name(), ref.uri(), ref.title(),
+            ref.sha256(), ref.chars(), ref.truncated(), ref.publishedAt(),
+            ref.fetchedAt().toEpochMilli());
     }
 
     private List<SourceRef> readIndex(String accountId) {
-        byte[] bytes;
+        ensureIndexMigrated(accountId);
         try {
-            bytes = objects.get(BUCKET, indexKey(accountId)).orElse(new byte[0]);
-        } catch (IOException e) {
+            return databases.forAccount(accountId).query(
+                    "SELECT doc_id, doc_kind, uri, title, sha256, chars, truncated, "
+                        + "published_at, fetched_at FROM document_index "
+                        + "WHERE account_id = ? ORDER BY fetched_at", accountId)
+                .list(Row.class).stream()
+                .map(r -> new SourceRef(
+                    r.string("doc_id"),
+                    Kind.valueOf(r.string("doc_kind")),
+                    r.string("uri"),
+                    r.string("title"),
+                    r.string("sha256"),
+                    r.integer("chars") == null ? 0 : r.integer("chars"),
+                    Boolean.TRUE.equals(r.booleanValue("truncated")),
+                    r.string("published_at"),
+                    Instant.ofEpochMilli(r.longValue("fetched_at"))))
+                .toList();
+        } catch (RuntimeException e) {
             LOG.warn("索引读取失败: {}", e.getMessage());
             return List.of();
         }
-        var byId = new java.util.LinkedHashMap<String, SourceRef>();
-        for (String line : new String(bytes, StandardCharsets.UTF_8).split("\\R")) {
-            if (line.isBlank()) continue;
-            try {
-                var o = JsonUtils.parseObject(line);
-                var ref = new SourceRef(
-                    o.getString("id"),
-                    Kind.valueOf(o.getString("kind")),
-                    o.getString("uri"),
-                    o.getString("title"),
-                    o.getString("sha256"),
-                    o.getInt("chars") == null ? 0 : o.getInt("chars"),
-                    Boolean.TRUE.equals(o.getBoolean("truncated")),
-                    o.getString("publishedAt"),
-                    Instant.parse(o.getString("fetchedAt")));
-                byId.put(ref.id(), ref);   // 同 id 后者覆盖
-            } catch (RuntimeException ignored) {
-                // 单行坏了跳过多 —— 索引是派生数据，不值得为一行崩掉整表
+    }
+
+    /**
+     * 旧版本索引在对象存储的 {@code <id>/documents/index.jsonl}；首次访问时搬到
+     * 账户库的 {@code document_index}。只在表为空时搬，避免覆盖新数据。
+     */
+    private void ensureIndexMigrated(String accountId) {
+        var db = databases.forAccount(accountId);
+        Long count = db.query("SELECT COUNT(*) FROM document_index WHERE account_id = ?", accountId)
+            .one(Long.class).orElse(0L);
+        if (count != null && count > 0) return;
+        String legacyKey = requireAccount(accountId) + "/" + DOCUMENTS + "/" + INDEX_FILE;
+        try {
+            var legacy = objects.get(BUCKET, legacyKey);
+            if (legacy.isEmpty()) return;
+            for (String line : new String(legacy.get(), StandardCharsets.UTF_8).split("\\R")) {
+                if (line.isBlank()) continue;
+                try {
+                    var o = com.jujin.freeway.commons.json.JsonUtils.parseObject(line);
+                    var ref = new SourceRef(
+                        o.getString("id"), Kind.valueOf(o.getString("kind")),
+                        o.getString("uri"), o.getString("title"), o.getString("sha256"),
+                        o.getInt("chars") == null ? 0 : o.getInt("chars"),
+                        Boolean.TRUE.equals(o.getBoolean("truncated")),
+                        o.getString("publishedAt"), Instant.parse(o.getString("fetchedAt")));
+                    appendIndexRow(db, accountId, ref);
+                } catch (RuntimeException ignored) {
+                    // 坏行跳过；索引是派生数据
+                }
             }
+            objects.delete(BUCKET, legacyKey);
+        } catch (IOException e) {
+            LOG.warn("旧索引迁移失败: {}", e.getMessage());
         }
-        return new ArrayList<>(byId.values());
+    }
+
+    private void appendIndexRow(com.jujin.freeway.db.Database db, String accountId, SourceRef ref) {
+        String sql = "INSERT INTO document_index(account_id, doc_id, doc_kind, uri, title, "
+            + "sha256, chars, truncated, published_at, fetched_at) "
+            + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+            + db.dialect().upsertClause(
+                java.util.List.of("account_id", "doc_id"),
+                java.util.List.of("doc_kind", "uri", "title", "sha256", "chars",
+                    "truncated", "published_at", "fetched_at"));
+        db.execute(sql, accountId, ref.id(), ref.kind().name(), ref.uri(), ref.title(),
+            ref.sha256(), ref.chars(), ref.truncated(), ref.publishedAt(),
+            ref.fetchedAt().toEpochMilli());
     }
 
     /** 旧全局 {@code outputs/extract} 归入 local（只做一次；目标有数据就不覆盖）。 */

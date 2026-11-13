@@ -81,7 +81,7 @@ public final class MemoryCatalog {
             "Markdown/HTML 报告存档；按账户隔离，保留期清理", null),
         new MemoryDomain("documents", MemoryScope.ACCOUNT,
             "accounts/{id}/documents", "content",
-            "抽取正文 + index.jsonl；按账户隔离，doc_search 只查本账户", null),
+            "抽取正文在对象存储；索引元数据落账户库 document_index", null),
         new MemoryDomain("inbox", MemoryScope.ACCOUNT,
             "accounts/{id}/inbox", "content",
             "用户投喂文件；对象存储桶 accounts，键 <id>/inbox/<name>", null),

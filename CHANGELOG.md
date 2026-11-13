@@ -2,6 +2,17 @@
 
 > 最后更新: 2026-11-13 | jujin-agent v0.1.12
 
+## 索引元数据落账户库（2026-11-13）
+
+文档索引从对象 JSONL（读-改-写会丢并发条目）改为账户库表：
+
+- 新增 `document_index`（本地 `V603__document_index.sql`，cloud `cloud-account/V3__document_index.sql`）；
+- `DocumentStore` 的 `materialize/indexSize/list/find` 走 `AccountDatabasePort`，
+  单条 upsert 保证多副本追加幂等；正文仍走 `ObjectStoragePort`；
+- 旧对象 JSONL 索引首次访问迁移进账户库，坏行跳过；
+- 测试 1789（新增/调整迁移契约）。
+
+---
 ## 正文迁对象存储：DocumentStore / ReportStore（2026-11-13）
 
 - `DocumentStore` 的正文与索引由 `accounts/<id>/documents/` 文件改为
