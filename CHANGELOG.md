@@ -2,6 +2,16 @@
 
 > 最后更新: 2026-11-13 | jujin-agent v0.1.12
 
+## 索引修复记录分页与动作筛选（2026-11-13）
+
+- `GET /api/content-index/repairs` 增加 `offset` 与 `code` 参数，返回
+  `total/limit/offset/codes`；
+- `IndexRepair.historyPage` 用 account 库分页查询（`LIMIT/OFFSET`）并支持
+  `action_code` 过滤；保留旧 `history` 兼容调用；
+- 前端页面增加动作筛选、服务端分页、每页条数选择与总数；
+- 测试新增分页/筛选契约；前端构建通过。
+
+---
 ## 索引修复记录查询接口与前端展示（2026-11-13）
 
 - 新增 `GET /api/content-index/repairs?limit=100`，只返回当前请求账户的

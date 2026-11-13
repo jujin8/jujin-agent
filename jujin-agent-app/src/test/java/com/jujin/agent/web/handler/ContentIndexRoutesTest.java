@@ -40,6 +40,7 @@ class ContentIndexRoutesTest {
         var handler = new ContentIndexHandlers.Repairs(repair, accounts);
         var ctx = new FakeCtx();
         ctx.query.put("limit", "10");
+        ctx.query.put("code", "PRUNE_DANGLING_DOCUMENT");
         RequestContext.call(RequestAccount.local("local"), () -> {
             handler.handle(ctx.proxy());
             return null;
@@ -48,8 +49,19 @@ class ContentIndexRoutesTest {
         assertNotNull(ctx.json);
         assertTrue(ctx.json.contains("\"account\":\"local\""), ctx.json);
         assertTrue(ctx.json.contains("\"count\":1"), ctx.json);
+        assertTrue(ctx.json.contains("\"total\":1"), ctx.json);
+        assertTrue(ctx.json.contains("\"limit\":10"), ctx.json);
+        assertTrue(ctx.json.contains("\"offset\":0"), ctx.json);
         assertTrue(ctx.json.contains("PRUNE_DANGLING_DOCUMENT"), ctx.json);
         assertTrue(ctx.json.contains("\"remainingIssues\":0"), ctx.json);
+
+        ctx.query.put("offset", "1");
+        RequestContext.call(RequestAccount.local("local"), () -> {
+            handler.handle(ctx.proxy());
+            return null;
+        });
+        assertTrue(ctx.json.contains("\"count\":0"), ctx.json);
+        assertTrue(ctx.json.contains("\"total\":1"), ctx.json);
     }
 
     private static final class FakeCtx {

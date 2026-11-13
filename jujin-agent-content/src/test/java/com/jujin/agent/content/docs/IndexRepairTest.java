@@ -71,4 +71,29 @@ class IndexRepairTest {
         assertTrue(result.actions().stream().anyMatch(a -> a.code().equals("ADD_ORPHAN_REPORT_INDEX")));
         assertTrue(reports.audit("local").clean(), reports.audit("local").issues().toString());
     }
+    @Test
+    void historyPagesAndFiltersByAction(@TempDir Path home) throws Exception {
+        var objects = new FileObjectStorage(home);
+        var accounts = new com.jujin.agent.storage.db.AccountDatabases(home);
+        var docs = new DocumentStore(objects, accounts, home);
+        var reports = new ReportStore(objects, accounts, home, docs);
+        var repair = new IndexRepair(docs, reports, accounts);
+
+        for (int i = 0; i < 2; i++) {
+            var ref = docs.materialize("local", DocumentStore.Kind.UPLOAD,
+                "研报" + i + ".md", "研报", "正文" + i, false, null);
+            objects.delete("accounts", "local/documents/" + ref.sha256() + ".txt");
+            repair.repair("local", true, true);
+        }
+
+        var first = repair.historyPage("local", 1, 0, null);
+        assertEquals(2, first.total());
+        assertEquals(1, first.entries().size());
+        var second = repair.historyPage("local", 1, 1, "PRUNE_DANGLING_DOCUMENT");
+        assertEquals(2, second.total());
+        assertEquals(1, second.entries().size());
+        assertEquals("PRUNE_DANGLING_DOCUMENT", second.entries().get(0).code());
+        assertEquals(List.of("PRUNE_DANGLING_DOCUMENT"), repair.actionCodes("local"));
+    }
+
 }

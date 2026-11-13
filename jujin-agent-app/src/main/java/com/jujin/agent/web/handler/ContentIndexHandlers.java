@@ -30,8 +30,11 @@ public final class ContentIndexHandlers {
         @Override
         public void handle(HttpContext ctx) throws Exception {
             String accountId = accounts.require().accountId();
-            int limit = Math.max(1, Math.min(ApiSupport.intParam(ctx, "limit", 100), 500));
-            List<Map<String, Object>> rows = repairs.history(accountId, limit).stream()
+            int limit = Math.max(1, Math.min(ApiSupport.intParam(ctx, "limit", 20), 500));
+            int offset = Math.max(0, ApiSupport.intParam(ctx, "offset", 0));
+            String code = ApiSupport.queryParam(ctx, "code");
+            var page = repairs.historyPage(accountId, limit, offset, code);
+            List<Map<String, Object>> rows = page.entries().stream()
                 .map(e -> {
                     Map<String, Object> m = new LinkedHashMap<>();
                     m.put("runId", e.runId());
@@ -45,6 +48,10 @@ public final class ContentIndexHandlers {
                 .toList();
             var body = new LinkedHashMap<String, Object>();
             body.put("account", accountId);
+            body.put("total", page.total());
+            body.put("limit", limit);
+            body.put("offset", offset);
+            body.put("codes", repairs.actionCodes(accountId));
             body.put("count", rows.size());
             body.put("repairs", rows);
             ctx.sendJson(200, body);

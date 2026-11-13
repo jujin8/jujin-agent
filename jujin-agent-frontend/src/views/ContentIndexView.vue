@@ -4,6 +4,15 @@
       <template #header-extra>
         <NSpace align="center" :size="8">
           <span class="muted">当前账户：{{ account || '—' }}</span>
+          <NSelect
+            v-model:value="filterCode"
+            :options="codeOptions"
+            clearable
+            size="small"
+            placeholder="全部动作"
+            style="width:160px"
+            @update:value="onFilterChange"
+          />
           <NButton size="small" secondary :loading="loading" @click="load">刷新</NButton>
         </NSpace>
       </template>
@@ -16,7 +25,7 @@
         :columns="columns"
         :data="rows"
         :loading="loading"
-        :pagination="{ pageSize: 20 }"
+        :pagination="false"
         :bordered="false"
         size="small"
         :row-key="(row: Repair) => row.runId + ':' + row.code + ':' + row.key"
@@ -24,13 +33,26 @@
       <div v-if="!loading && !error && rows.length === 0" class="empty">
         暂无索引修复记录。定时任务执行安全修复后，这里会显示每次动作。
       </div>
+      <div class="footer">
+        <span class="muted">共 {{ total }} 条</span>
+        <NPagination
+          :page="page"
+          :page-size="pageSize"
+          :item-count="total"
+          :page-sizes="[10, 20, 50, 100]"
+          show-size-picker
+          size="small"
+          @update:page="onPageChange"
+          @update:page-size="onPageSizeChange"
+        />
+      </div>
     </NCard>
   </div>
 </template>
 
 <script setup lang="ts">
-import { h, onMounted, ref } from 'vue'
-import { NCard, NDataTable, NButton, NSpace, NAlert, NTag } from 'naive-ui'
+import { computed, h, onMounted, ref } from 'vue'
+import { NCard, NDataTable, NButton, NSpace, NAlert, NTag, NSelect, NPagination } from 'naive-ui'
 import type { DataTableColumns } from 'naive-ui'
 
 interface Repair {
@@ -46,6 +68,11 @@ const rows = ref<Repair[]>([])
 const account = ref('')
 const loading = ref(false)
 const error = ref('')
+const total = ref(0)
+const page = ref(1)
+const pageSize = ref(20)
+const filterCode = ref<string | null>(null)
+const codes = ref<string[]>([])
 
 const codeLabels: Record<string, string> = {
   DELETE_LEGACY_INDEX: '删除旧索引',
@@ -57,6 +84,8 @@ const codeLabels: Record<string, string> = {
 function codeLabel(code: string) {
   return codeLabels[code] || code
 }
+
+const codeOptions = computed(() => codes.value.map(c => ({ label: codeLabel(c), value: c })))
 
 function tagType(code: string) {
   if (code.startsWith('DELETE') || code.startsWith('PRUNE')) return 'warning'
@@ -91,10 +120,17 @@ async function load() {
   loading.value = true
   error.value = ''
   try {
-    const r = await fetch('/api/content-index/repairs?limit=100')
+    const params = new URLSearchParams({
+      limit: String(pageSize.value),
+      offset: String((page.value - 1) * pageSize.value),
+    })
+    if (filterCode.value) params.set('code', filterCode.value)
+    const r = await fetch('/api/content-index/repairs?' + params.toString())
     if (!r.ok) throw new Error(`HTTP ${r.status}`)
     const data = await r.json()
     account.value = data.account || ''
+    total.value = Number(data.total) || 0
+    codes.value = Array.isArray(data.codes) ? data.codes : []
     rows.value = Array.isArray(data.repairs) ? data.repairs : []
   } catch (e: any) {
     error.value = '读取索引修复记录失败：' + (e?.message || '网络错误')
@@ -102,6 +138,10 @@ async function load() {
     loading.value = false
   }
 }
+
+function onPageChange(p: number) { page.value = p; load() }
+function onPageSizeChange(size: number) { pageSize.value = size; page.value = 1; load() }
+function onFilterChange() { page.value = 1; load() }
 
 onMounted(load)
 </script>
@@ -113,4 +153,5 @@ onMounted(load)
 .remaining-warn { color: #e0a020; font-weight: 600; }
 .remaining-ok { color: #18a058; }
 .empty { color: #888; font-size: 13px; padding: 16px 4px; }
+.footer { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding-top: 12px; flex-wrap: wrap; }
 </style>

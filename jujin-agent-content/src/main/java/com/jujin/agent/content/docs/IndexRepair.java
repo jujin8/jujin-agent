@@ -41,6 +41,9 @@ public final class IndexRepair {
     public record LogEntry(String runId, Instant at, String code, String key, String detail,
                            int remainingIssues) {}
 
+    /** 一页修复记录 + 过滤后的总数。 */
+    public record HistoryPage(int total, List<LogEntry> entries) {}
+
     private final DocumentStore documents;
     private final ReportStore reports;
     private final AccountDatabasePort databases;
@@ -72,19 +75,43 @@ public final class IndexRepair {
         return new Result(accountId, runId, apply, List.copyOf(actions), docAudit, reportAudit);
     }
 
-    /** 某账户最近的修复执行记录（按时间倒序）。 */
+    /** 某账户最近的修复执行记录（按时间倒序；兼容旧调用）。 */
     public List<LogEntry> history(String accountId, int limit) {
+        return historyPage(accountId, limit, 0, null).entries();
+    }
+
+    /** 分页 + 按动作类型筛选。code 为空表示全部。 */
+    public HistoryPage historyPage(String accountId, int limit, int offset, String code) {
         int n = Math.max(1, Math.min(limit, 500));
-        return databases.forAccount(accountId).query(
-                "SELECT run_id, created_at, action_code, object_key, detail, remaining_issues "
-                    + "FROM index_repair_log WHERE account_id = ? ORDER BY created_at DESC, "
-                    + "action_no ASC LIMIT ?", accountId, n)
-            .list(Row.class).stream()
+        int o = Math.max(0, offset);
+        String filter = code == null || code.isBlank() ? null : code.strip();
+        var db = databases.forAccount(accountId);
+        String where = " WHERE account_id = ?" + (filter == null ? "" : " AND action_code = ?");
+        Long total = (filter == null
+            ? db.query("SELECT COUNT(*) FROM index_repair_log" + where, accountId)
+            : db.query("SELECT COUNT(*) FROM index_repair_log" + where, accountId, filter))
+            .one(Long.class).orElse(0L);
+        String sql = "SELECT run_id, created_at, action_code, object_key, detail, remaining_issues "
+            + "FROM index_repair_log" + where
+            + " ORDER BY created_at DESC, action_no ASC LIMIT ? OFFSET ?";
+        var query = filter == null
+            ? db.query(sql, accountId, n, o)
+            : db.query(sql, accountId, filter, n, o);
+        var entries = query.list(Row.class).stream()
             .map(r -> new LogEntry(r.string("run_id"),
                 Instant.ofEpochMilli(r.longValue("created_at")),
                 r.string("action_code"), r.string("object_key"), r.string("detail"),
                 r.integer("remaining_issues") == null ? 0 : r.integer("remaining_issues")))
             .toList();
+        return new HistoryPage(total == null ? 0 : total.intValue(), entries);
+    }
+
+    /** 当前账户出现过的动作类型（前端筛选下拉）。 */
+    public List<String> actionCodes(String accountId) {
+        return databases.forAccount(accountId).query(
+                "SELECT DISTINCT action_code FROM index_repair_log WHERE account_id = ? "
+                    + "ORDER BY action_code", accountId)
+            .list(String.class);
     }
 
     private void record(String accountId, String runId, List<Action> actions, int remaining) {
