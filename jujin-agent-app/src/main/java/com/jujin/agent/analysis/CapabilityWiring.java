@@ -163,6 +163,18 @@ final class CapabilityWiring {
             .to(com.jujin.agent.storage.db.AccountDatabases.class);
         b.bind(com.jujin.agent.judgment.LedgerBackfill.class)
             .to(com.jujin.agent.judgment.LedgerBackfill.class);
+        // 产品命令：Web/TUI 与 Agent Tool 共用的执行入口。
+        // 首个命令是账本回填；命令实现只在 app 组合根注册，能力层只认 CommandBus 接口。
+        b.bind(com.jujin.agent.runtime.command.CommandBus.class)
+            .to(c -> {
+                var bus = new com.jujin.agent.command.SimpleCommandBus();
+                bus.register(com.jujin.agent.command.LedgerBackfillCommand.DESCRIPTOR,
+                    new com.jujin.agent.command.LedgerBackfillCommand(
+                        c.get(com.jujin.agent.judgment.LedgerBackfill.class)));
+                return bus;
+            });
+        b.contribute(com.jujin.agent.runtime.tool.Ability.class)
+            .add(com.jujin.agent.abilities.command.CommandAbility.class);
         b.bind(com.jujin.agent.judgment.LedgerStats.class)
             .to(com.jujin.agent.judgment.LedgerStats.class);
         b.bind(com.jujin.agent.abilities.trackrecord.TrackRecordAbility.class)

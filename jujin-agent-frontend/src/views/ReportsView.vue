@@ -6,6 +6,14 @@
           <span style="font-weight:600">准确率报告</span>
           <NSpace align="center" :size="8">
             <span class="muted">当前账户：{{ account || '—' }}</span>
+            <NPopconfirm v-if="backfillCommand" @positive-click="runBackfill">
+              <template #trigger>
+                <NButton size="small" type="primary" secondary :loading="backfillLoading">
+                  {{ backfillCommand.label }}
+                </NButton>
+              </template>
+              {{ backfillCommand.description }} 确认执行？
+            </NPopconfirm>
             <NButton size="small" secondary :loading="loading" @click="load">刷新</NButton>
           </NSpace>
         </div>
@@ -16,6 +24,12 @@
       </NAlert>
       <NAlert v-if="pendingError" type="warning" :show-icon="false" style="margin-bottom:12px">
         {{ pendingError }}
+      </NAlert>
+      <NAlert v-if="commandError" type="error" :show-icon="false" style="margin-bottom:12px">
+        {{ commandError }}
+      </NAlert>
+      <NAlert v-if="commandMessage" type="success" :show-icon="false" style="margin-bottom:12px">
+        {{ commandMessage }}
       </NAlert>
 
       <template v-if="stats">
@@ -137,7 +151,7 @@
 
 <script setup lang="ts">
 import { computed, h, onMounted, ref } from 'vue'
-import { NCard, NDataTable, NButton, NSpace, NAlert, NTag } from 'naive-ui'
+import { NCard, NDataTable, NButton, NSpace, NAlert, NTag, NPopconfirm } from 'naive-ui'
 import type { DataTableColumns } from 'naive-ui'
 
 interface Bucket {
@@ -193,6 +207,24 @@ interface PendingResponse {
   pending?: PendingRow[]
 }
 
+interface CommandDescriptor {
+  id: string
+  label: string
+  description: string
+  mayNeedApproval?: boolean
+}
+
+interface CommandsResponse {
+  commands?: CommandDescriptor[]
+}
+
+interface CommandResponse {
+  status?: string
+  message?: string
+  error?: string
+  data?: Record<string, unknown>
+}
+
 type TagType = 'default' | 'error' | 'info' | 'success' | 'warning'
 
 const stats = ref<Stats | null>(null)
@@ -201,6 +233,10 @@ const account = ref('')
 const loading = ref(false)
 const error = ref('')
 const pendingError = ref('')
+const commands = ref<CommandDescriptor[]>([])
+const backfillLoading = ref(false)
+const commandMessage = ref('')
+const commandError = ref('')
 
 const QUALITY_ORDER = ['OK', 'PARTIAL', 'DEGRADED', 'FAILED', 'UNKNOWN']
 
@@ -213,6 +249,9 @@ function qualityType(quality: string): TagType {
     default: return 'default'
   }
 }
+
+const backfillCommand = computed(() =>
+  commands.value.find(c => c.id === 'ledger_backfill') || null)
 
 const qualityTags = computed(() => {
   const counts = stats.value?.qualityCounts || {}
@@ -340,7 +379,38 @@ async function load() {
     pendingError.value = '读取待回填数据失败：' + (e?.message || '网络错误')
       + '（不影响上方统计）'
   }
+  try {
+    const r = await fetch('/api/commands')
+    if (!r.ok) throw new Error(`HTTP ${r.status}`)
+    const data: CommandsResponse = await r.json()
+    commands.value = Array.isArray(data.commands) ? data.commands : []
+  } catch (e: any) {
+    commands.value = []
+    commandError.value = '读取命令目录失败：' + (e?.message || '网络错误')
+  }
   loading.value = false
+}
+
+async function runBackfill() {
+  if (!backfillCommand.value || backfillLoading.value) return
+  backfillLoading.value = true
+  commandMessage.value = ''
+  commandError.value = ''
+  try {
+    const r = await fetch('/api/commands/ledger_backfill', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ confirm: true }),
+    })
+    const data: CommandResponse = await r.json().catch(() => ({}))
+    if (!r.ok) throw new Error(data.error || data.message || `HTTP ${r.status}`)
+    commandMessage.value = data.message || '回填完成。'
+    await load()
+  } catch (e: any) {
+    commandError.value = '回填失败：' + (e?.message || '网络错误')
+  } finally {
+    backfillLoading.value = false
+  }
 }
 
 onMounted(load)

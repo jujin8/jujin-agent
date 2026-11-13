@@ -152,6 +152,31 @@ public final class TuiPanels {
         }
     }
 
+    /** 命令结果：结构化接口 → 人读的一行/几行，不打印整份 JSON。 */
+    public static List<String> commandResult(String json) {
+        if (json == null || json.isBlank()) return List.of("（命令响应不可用）");
+        try {
+            var r = JsonUtils.parseObject(json);
+            String status = str(r, "status");
+            String message = str(r, "message");
+            if (message == null || message.isBlank()) message = str(r, "error");
+            if (message == null || message.isBlank()) message = "命令未返回说明";
+            boolean ok = "OK".equals(status) || "PARTIAL".equals(status);
+            var out = new ArrayList<String>();
+            out.add((ok ? "✓ " : "✗ ") + message);
+            var data = r.getObject("data");
+            if (data != null && data.containsKey("scanned")) {
+                out.add("扫描 " + num(data, "scanned")
+                    + " · 回填 " + num(data, "filled")
+                    + " · 未到期 " + num(data, "skippedNotMature")
+                    + " · 无数据 " + num(data, "skippedNoData"));
+            }
+            return out;
+        } catch (RuntimeException e) {
+            return List.of("（命令响应解析失败：" + e.getMessage() + "）");
+        }
+    }
+
     /** 质量档位的固定展示顺序：同一份数据在 Web 与 TUI 上顺序一致。 */
     private static final List<String> QUALITY_ORDER =
         List.of("OK", "PARTIAL", "DEGRADED", "FAILED", "UNKNOWN");

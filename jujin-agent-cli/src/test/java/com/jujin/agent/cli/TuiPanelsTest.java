@@ -146,4 +146,26 @@ class TuiPanelsTest {
         assertEquals(1, TuiPanels.accuracyReport(null, null).size());
     }
 
+    /** 命令结果：成功摘要与失败原因都要是人话，不打印整份 JSON。 */
+    @Test
+    void commandResultSummarizesBackfill() {
+        var lines = TuiPanels.commandResult("""
+            {"command":"ledger_backfill","status":"OK",
+             "message":"回填完成：扫描 35 条，回填 0 条，未到期 35 条，无数据 0 条。",
+             "data":{"scanned":35,"filled":0,"skippedNotMature":35,"skippedNoData":0}}""");
+        String all = String.join("\n", lines);
+        assertTrue(all.contains("✓ 回填完成"), all);
+        assertTrue(all.contains("回填 0"), all);
+        assertTrue(all.contains("未到期 35"), all);
+    }
+
+    @Test
+    void commandResultShowsError() {
+        var lines = TuiPanels.commandResult(
+            "{\"status\":\"FAILED\",\"message\":\"命令执行失败：数据库忙\"}");
+        assertEquals(1, lines.size());
+        assertTrue(lines.get(0).startsWith("✗ "), lines.get(0));
+        assertTrue(lines.get(0).contains("数据库忙"), lines.get(0));
+    }
+
 }

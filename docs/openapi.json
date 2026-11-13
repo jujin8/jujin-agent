@@ -110,6 +110,12 @@
     "/api/cn/indicator/{code}/{name}": {
       "get": {"operationId": "CnIndicator", "responses": {"200": {"description": "OK"}}, "x-handler": "CnIndicator"}
     },
+    "/api/commands": {
+      "get": {"operationId": "ListCommands", "responses": {"200": {"description": "OK"}}, "x-handler": "ListCommands"}
+    },
+    "/api/commands/{id}": {
+      "post": {"operationId": "RunCommand", "responses": {"200": {"description": "OK"}}, "x-handler": "RunCommand"}
+    },
     "/api/compare": {
       "get": {"operationId": "Compare", "responses": {"200": {"description": "OK"}}, "x-handler": "Compare"}
     },

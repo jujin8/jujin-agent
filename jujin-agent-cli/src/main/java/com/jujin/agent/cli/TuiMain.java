@@ -36,7 +36,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
  * <pre>
  *   java -cp ... com.jujin.agent.cli.TuiMain [--base http://127.0.0.1:8080] [--account local]
  * </pre>
- * 命令：`/quit` `/help` `/clear`。其余内容作为对话提交。
+ * 命令：`/quit` `/help` `/clear` `/report` `/backfill` 等；其余内容作为对话提交。
  */
 public final class TuiMain {
 
@@ -148,6 +148,7 @@ public final class TuiMain {
                       /stop            停止当前这一轮（并暂停队列）
                       /continue        继续发送（解除 /stop 造成的队列暂停）
                       /report          准确率报告（质量/胜率/校准）
+                      /backfill        回填到期决策（与 Web 报告页同一命令）
                       /model           LLM 用量与缓存命中
                       /data            渠道限流与压力
                       /sched           定时任务列表
@@ -175,6 +176,7 @@ public final class TuiMain {
                 t.writer().flush();
             }
             case "/report", "/accuracy" -> printAccuracy(t);
+            case "/backfill" -> runBackfill(t);
             case "/model" -> printLlm(t);
             case "/data" -> printDataCoverage(t);
             case "/sched" -> printSchedules(t);
@@ -638,6 +640,16 @@ public final class TuiMain {
         t.writer().flush();
     }
 
+    /** `/backfill`：显式确认后调用与 Web 报告页相同的 `ledger_backfill` 命令。 */
+    private void runBackfill(Terminal t) {
+        String json = postJsonForAccount("/api/commands/ledger_backfill",
+            "{\"confirm\":true}");
+        for (String line : TuiPanels.commandResult(json)) {
+            t.writer().println(line);
+        }
+        t.writer().flush();
+    }
+
     private void printLlm(Terminal t) {
         for (String line : com.jujin.agent.cli.TuiPanels.llm(get("/api/metrics/llm"))) {
             t.writer().println(line);
@@ -683,6 +695,26 @@ public final class TuiMain {
     /** 报告读的是 TUI 指定的本地账户；header 与 Web 本地账户切换一致。 */
     private String getForAccount(String path) {
         return get(path, true);
+    }
+
+    /** 发送 JSON 命令并保留错误响应体，便于面板显示后端给出的原因。 */
+    private String postJsonForAccount(String path, String body) {
+        try {
+            var b = HttpRequest.newBuilder(URI.create(base + path))
+                .timeout(Duration.ofSeconds(30))
+                .header("Content-Type", "application/json")
+                .POST(HttpRequest.BodyPublishers.ofString(body));
+            if (account != null && !account.isBlank()) {
+                b.header("X-JJ-Account", account);
+            }
+            var resp = http.send(b.build(), HttpResponse.BodyHandlers.ofString());
+            String out = resp.body();
+            if (out != null && !out.isBlank()) return out;
+            return "{\"status\":\"FAILED\",\"message\":\"HTTP " + resp.statusCode() + "\"}";
+        } catch (Exception e) {
+            String why = e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage();
+            return "{\"status\":\"FAILED\",\"message\":\"" + esc(why) + "\"}";
+        }
     }
 
     private String get(String path, boolean withAccount) {
