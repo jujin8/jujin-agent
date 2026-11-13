@@ -91,6 +91,8 @@ class DocumentStoreTest {
         var store = new DocumentStore(homeDir);
         assertEquals(1, store.indexSize("local"), "坏行被跳过，好行迁入账户库");
         assertTrue(store.find("local", "WEB:ok").isPresent());
+        assertTrue(objects.get("accounts", "local/documents/index.jsonl").isEmpty(),
+            "迁移完成后旧索引对象必须删除");
     }
 
     /** 未知 charset 回落 UTF-8（宁可乱码也不抛，且能看出是乱码）。 */
@@ -139,6 +141,25 @@ class DocumentStoreTest {
         assertTrue(store.find("local", "UPLOAD:old").isPresent());
         assertTrue(store.find("alice", "UPLOAD:old").isEmpty());
         assertFalse(Files.exists(legacy.resolve("legacy.txt")));
+    }
+
+    /** 账户库已有索引时，旧对象仍要清理；旧行只补缺、不覆盖新行。 */
+    @Test
+    void legacyIndexObjectIsRemovedEvenWhenDbAlreadyHasRows(@TempDir Path homeDir) throws Exception {
+        var store = new DocumentStore(homeDir);
+        store.materialize("local", DocumentStore.Kind.WEB, "https://new/1", "new", "新正文", false, null);
+
+        var objects = new com.jujin.agent.storage.object.FileObjectStorage(homeDir);
+        String legacy = "{\"id\":\"WEB:old\",\"kind\":\"WEB\",\"uri\":\"https://old/1\","
+            + "\"title\":\"old\",\"sha256\":\"old\",\"chars\":2,\"truncated\":false,"
+            + "\"publishedAt\":null,\"fetchedAt\":\"2026-01-01T00:00:00Z\"}\n";
+        objects.put("accounts", "local/documents/index.jsonl",
+            legacy.getBytes(StandardCharsets.UTF_8), "application/x-ndjson");
+
+        var reopened = new DocumentStore(homeDir);
+        assertTrue(reopened.find("local", "WEB:old").isPresent());
+        assertTrue(reopened.find("local", "WEB:https://new/1").isPresent());
+        assertTrue(objects.get("accounts", "local/documents/index.jsonl").isEmpty());
     }
 
 }
