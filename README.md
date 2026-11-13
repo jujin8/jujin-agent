@@ -55,10 +55,10 @@ A 股 AI 量化 Agent 平台：行情数据采集 → 53 因子 × 5 策略评�
 ## 构建与运行
 
 ```bash
-# Freeway 2.0.0-SNAPSHOT 尚未发布到 Maven Central：首次构建前先在
-# /Users/dzb/Projects/freeway-core 执行 mvn -o install -DskipTests -Dgpg.skip=true
+# Freeway 2.0.0-SNAPSHOT 在 Maven Central snapshots 仓库（POM 已声明），
+# release 仓库只有正式版。首次构建需联网拉取快照；缓存齐全后可加 -o。
 # 后端-only 迭代（不构建前端）
-mvn -o -DskipFrontend=true verify        # 全量：编译 + 1849 个测试 + 六道架构断言
+mvn -DskipFrontend=true verify           # 全量：编译 + 1849 个测试 + 六道架构断言
 
 # 单端口部署：构建并嵌入前端，再由同一个 8080 提供页面 + API
 mvn -pl jujin-agent-app -am install -DskipTests

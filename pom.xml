@@ -92,10 +92,14 @@
         <module>jujin-agent-cli</module>
     </modules>
 
+    <!-- Freeway 2.0.0-SNAPSHOT 发布在 Maven Central 的 snapshots 仓库；
+         release 仓库（repo1）只有正式版。声明在这里后，干净本地仓库也能直接
+         构建，不要求开发者先在本机安装 freeway-core。 -->
     <repositories>
         <repository>
             <id>central-snapshots</id>
             <url>https://central.sonatype.com/repository/maven-snapshots/</url>
+            <releases><enabled>false</enabled></releases>
             <snapshots>
                 <enabled>true</enabled>
             </snapshots>

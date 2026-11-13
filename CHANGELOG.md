@@ -5,7 +5,8 @@
 ## 升级 Freeway 2.0.0-SNAPSHOT（2026-11-13）
 
 - 根 POM 与 `jujin-bff` 的 Freeway 版本从 1.5.7 切到 `2.0.0-SNAPSHOT`，父 POM 同步；
-  首次构建前需在 `freeway-core` 本地安装该快照。
+  快照位于 Maven Central snapshots 仓库（release 仓库只有正式版），两个 POM 均已声明，
+  干净本地仓库可直接构建。
 - HTTP：`HttpContext` → `HttpExchange`；响应写入统一为 `body/text/json/sendText/sendJson`；
   `HealthCheck` 返回 `HealthResult`；全局异常改为纯 `ErrorMapper` → `ErrorResponse`；
   SSE 改为 `SseEmitter.pipe(...)`。
@@ -17,7 +18,8 @@
 - 验证：`mvn -o -DskipFrontend=true clean verify` BUILD SUCCESS，1849 测试 / 0 失败 / 4 跳过；
   BFF `mvn -o clean verify` 通过；两端重启后实测健康、命令、统计、审计、登录/账户隔离与
   refresh token 轮换；测试数据已清理。前端重新构建并验证 `/reports` 深链。
-- 注意：2.0.0-SNAPSHOT 未发布到 Maven Central，CI 需先安装框架快照或提供 snapshot 仓库。
+- 注意：2.0.0-SNAPSHOT 只存在于 Maven Central 的 snapshots 仓库，不在 release 仓库；
+  POM 已声明 `central-snapshots`，CI 无需额外私有仓库。
 
 ---
 ## 命令审计按来源/状态筛选（2026-11-13）

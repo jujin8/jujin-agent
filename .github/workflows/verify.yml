@@ -7,9 +7,9 @@
 # PostgreSQL：cloud/DB 测试直接连真实 PG，不用 H2。service 的库/账号/密码
 # 与 jujin-agent-cloud/src/test/resources/postgres-test.properties 对齐。
 #
-# 注意：com.jujin8.freeway:* 当前是 2.0.0-SNAPSHOT，尚未发布到 Maven Central。
-# 本工作流要求运行器本地仓库已有该快照（先安装 freeway-core），
-# 或者由部署方提供可访问的 snapshot 仓库；否则依赖解析会失败。
+# 依赖说明：com.jujin8.freeway:* 当前是 2.0.0-SNAPSHOT，发布在 Maven Central
+# 的 snapshots 仓库（release 仓库只有正式版）；项目 POM 已声明
+# https://central.sonatype.com/repository/maven-snapshots/，无需私有凭据。
 name: verify
 
 on:

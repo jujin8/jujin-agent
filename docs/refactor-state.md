@@ -45,8 +45,9 @@ IoC 的 `Contribution.addDeferred`。`mvn -o -DskipFrontend=true clean verify` �
 测试仍为 1849 个；BFF `mvn -o clean verify` 通过。两端重启后完成真实 HTTP 冒烟：
 健康检查、命令列表/执行/审计、账本统计、SPA 深链、BFF 注册/登录/隔离/refresh 轮换。
 
-> 构建前提：2.0.0-SNAPSHOT 未发布到 Maven Central，需先在
-> `/Users/dzb/Projects/freeway-core` 执行 `mvn -o install -DskipTests -Dgpg.skip=true`。
+> 构建前提：2.0.0-SNAPSHOT 在 Maven Central 的 **snapshots** 仓库
+> （`https://central.sonatype.com/repository/maven-snapshots/`），release 仓库只有正式版；
+> 两个项目的 POM 都已声明该仓库，干净本地仓库可直接构建，无需先安装框架。
 
 ### 工具接口收敛：Tool.invoke 返回 ToolResult（2026-11-13）
 
