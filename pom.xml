@@ -247,6 +247,20 @@
                             <workingDirectory>${project.basedir}</workingDirectory>
                         </configuration>
                     </execution>
+                    <!-- 行为测试：fix 补缺、fix + prune 删除多余、prune 不可单独使用。
+                         全部在临时副本上运行，不改仓库文件。 -->
+                    <execution>
+                        <id>check-spa-routes-test</id>
+                        <phase>verify</phase>
+                        <goals><goal>exec</goal></goals>
+                        <configuration>
+                            <executable>bash</executable>
+                            <arguments>
+                                <argument>${project.basedir}/scripts/check-spa-routes.test.sh</argument>
+                            </arguments>
+                            <workingDirectory>${project.basedir}</workingDirectory>
+                        </configuration>
+                    </execution>
                     <execution>
                         <id>check-deps</id>
                         <phase>verify</phase>

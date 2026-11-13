@@ -4862,7 +4862,9 @@ SSE + Webhook，无问题只记 INFO。审计仍只报告、不自动修复。
 - 新增 `scripts/check-spa-routes.sh`：解析前端 `router/index.ts` 的顶层 history
   路由与 `SpaFallbackHandler.PATHS`，双向比对；
 - 漏改/多出路由均非零退出，并打印需要同步的两个文件；
-- `--fix` 只补前端漏掉的路由；后端多出的路由保持报错，不自动删除；
+- `--fix` 补前端漏掉的路由；`--fix --prune` 才删除后端多余路由，
+  `--prune` 单独使用返回 2；
+- 新增 `scripts/check-spa-routes.test.sh` 覆盖 6 条行为用例，并绑定 `mvn verify`；
 - 已绑定根 `pom.xml` 的 `verify` 阶段；测试 1839 保持，脚本自身可单独运行。
 
 **边界**：正文缺失/哈希字符数不一致/孤儿文档正文不自动修复；安全修复不删除未知正文。

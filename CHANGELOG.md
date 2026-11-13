@@ -6,9 +6,12 @@
 
 - 新增 `scripts/check-spa-routes.sh`：解析前端 `router/index.ts` 顶层路由并对比
   `SpaFallbackHandler.PATHS`；漏改或多出都会直接失败；
-- 支持 `--fix`：只把前端漏掉的路由补进 Java `PATHS`；后端多出的路由不会自动删除；
-- 脚本绑定到 `mvn verify`，并在 README 的单端口访问说明中给出用法与双向报错示例；
-- 测试 1839，不新增测试代码。
+- 支持 `--fix`：补齐前端漏掉的路由；`--fix --prune` 才删除后端多余路由，
+  `--prune` 单独使用返回 2（删除必须显式选择）；
+- 新增 `scripts/check-spa-routes.test.sh`：覆盖补缺、不自动删除、prune 删除、
+  补缺+删除、prune 单独使用等 6 条行为用例，并绑定 `mvn verify`；
+- 脚本绑定到 `mvn verify`，README 已补用法与双向报错示例；
+- 测试 1839，不新增 JUnit 测试代码。
 
 ---
 ## 单端口 SPA 深链 fallthrough（2026-11-13）

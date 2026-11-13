@@ -95,12 +95,14 @@ cd jujin-agent-frontend && npm install && npm run dev   # http://127.0.0.1:3000
 校验脚本：
 
 ```bash
-bash scripts/check-spa-routes.sh          # 只检查
-bash scripts/check-spa-routes.sh --fix    # 把前端漏掉的路由补进 Java PATHS
+bash scripts/check-spa-routes.sh                 # 只检查
+bash scripts/check-spa-routes.sh --fix           # 补前端漏掉的路由
+bash scripts/check-spa-routes.sh --fix --prune   # 同时删除后端多余路由
 ```
 
 默认只检查，漏改或多出路由都会非零退出；`--fix` 只补漏掉的路由，
-**不会自动删除**后端多出的路由（那需要人工确认）。检查已绑定在 `mvn verify`。
+`--prune` 必须与 `--fix` 一起使用，才会删除后端多出的路由（删除前请确认）。
+`--prune` 单独使用会直接返回 `2`。检查已绑定在 `mvn verify`。
 
 也可以显式传入两个文件，便于在临时副本上验证脚本本身：
 
@@ -132,10 +134,28 @@ bash scripts/check-spa-routes.sh [--fix] <router.ts> <SpaFallbackHandler.java>
 ```text
 ❌ SpaFallbackHandler.PATHS 有前端不存在的路由：
    /legacy
-   多出的路由不会由 --fix 自动删除；请人工确认后同步。
+   当前 --fix 不会删除多余路由；确认后加 --prune。
+   或运行：bash scripts/check-spa-routes.sh --fix --prune
    修法：同步 jujin-agent-frontend/src/router/index.ts 与
    jujin-agent-app/src/main/java/com/jujin/agent/web/handler/SpaFallbackHandler.java
 ```
+
+执行 `--fix --prune` 后：
+
+```text
+✅ 已补充 1 条 SPA 路由：/sector
+✅ 已删除 1 条多余 SPA 路由：/legacy
+✅ 前端顶层路由与 SPA fallthrough 一致（7 条）
+```
+
+也可单独运行行为测试：
+
+```bash
+bash scripts/check-spa-routes.test.sh
+```
+
+覆盖干净副本、漏路由补缺、多路由不删除、`--fix --prune` 删除、补缺+删除、
+`--prune` 单独使用应失败等 6 条用例；该测试也已绑定 `mvn verify`。
 
 默认检查时两种情况都会返回退出码 `1`；`--fix` 补齐缺失路由后返回 `0`。
 一致时输出：
@@ -161,7 +181,7 @@ LLM 配置（诊断必需）：`LLM_API_KEY`（或 `DEEPSEEK_API_KEY`）+ `LLM_B
 | `check-cycles.sh` | 包级不得互相 `import` |
 | `check-packages.sh` | quant 包依赖 DAG + 契约面方向 + 端口化债务零容忍 + 长活唯一落点 + 提示词唯一装配点 + 图机不认节点 + 业务日期只来自注入时钟 |
 | `check-unused-deps.sh` | 外部依赖声明了却不用（含未登记） |
-| `check-spa-routes.sh` | 前端顶层路由与 `SpaFallbackHandler.PATHS` 一致（单端口深链） |
+| `check-spa-routes.sh` | 前端顶层路由与 `SpaFallbackHandler.PATHS` 一致（单端口深链）；`--fix` / `--prune` 可自动同步 |
 
 **各自的误报/漏报边界见 `docs/refactor-state.md` 的「五道守卫」一节；静态断言共同的盲区
 （反射、JDBC 驱动、容器装配、配置里的类名）与运行期怎么兜底，见同一文档的
