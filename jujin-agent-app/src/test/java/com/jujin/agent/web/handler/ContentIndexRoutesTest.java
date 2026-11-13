@@ -13,6 +13,8 @@ import com.jujin.freeway.http.HttpContext;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
+import java.io.ByteArrayInputStream;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.util.HashMap;
 import java.util.Map;
@@ -64,11 +66,44 @@ class ContentIndexRoutesTest {
         assertTrue(ctx.json.contains("\"total\":1"), ctx.json);
     }
 
+    @Test
+    void exportSupportsFieldSelectionKindFormatAndGzip(@TempDir Path home) throws Exception {
+        var objects = new FileObjectStorage(home);
+        var databases = new AccountDatabases(home);
+        var docs = new DocumentStore(objects, databases, home);
+        var reports = new ReportStore(objects, databases, home, docs);
+        var accounts = new RequestAccounts(new AccountStore(home));
+        docs.materialize("local", DocumentStore.Kind.UPLOAD, "研报.md", "研报", "正文", false, null);
+        docs.materialize("local", DocumentStore.Kind.WEB, "https://x/1", "网页", "网页正文", false, null);
+
+        var ctx = new FakeCtx();
+        ctx.query.put("fields", "docId,title");
+        ctx.query.put("kind", "UPLOAD");
+        ctx.query.put("format", "json");
+        ctx.query.put("gzip", "true");
+        var handler = new ContentIndexExportHandlers.Documents(docs, accounts);
+        RequestContext.call(RequestAccount.local("local"), () -> {
+            handler.handle(ctx.proxy());
+            return null;
+        });
+
+        var gz = new java.util.zip.GZIPInputStream(new ByteArrayInputStream(ctx.binary)).readAllBytes();
+        String json = new String(gz, StandardCharsets.UTF_8);
+        assertTrue(json.contains("\"schema\":\"jujin-agent/document-export/v1\""), json);
+        assertTrue(json.contains("\"docId\""), json);
+        assertTrue(json.contains("\"title\""), json);
+        assertFalse(json.contains("\"sha256\""), "fields 裁剪后不应出现未请求字段");
+        assertFalse(json.contains("\"kind\""), "kind 只用于筛选，未请求时不输出");
+        assertEquals("gzip", ctx.headers.get("Content-Encoding"));
+        assertTrue(ctx.headers.get("Content-Disposition").endsWith(".json.gz\""));
+    }
+
     private static final class FakeCtx {
         final Map<String, String> query = new HashMap<>();
         final Map<String, String> headers = new HashMap<>();
         String json;
         String body;
+        byte[] binary;
 
         HttpContext proxy() {
             return (HttpContext) java.lang.reflect.Proxy.newProxyInstance(
@@ -85,6 +120,11 @@ class ContentIndexRoutesTest {
                     }
                     case "send" -> {
                         body = (String) a[1];
+                        yield null;
+                    }
+                    case "output" -> {
+                        if (a[0] instanceof byte[] bytes) binary = bytes;
+                        else body = (String) a[0];
                         yield null;
                     }
                     case "toString" -> "FakeCtx";

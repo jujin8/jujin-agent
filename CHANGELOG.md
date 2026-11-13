@@ -2,6 +2,16 @@
 
 > 最后更新: 2026-11-13 | jujin-agent v0.1.12
 
+## 索引导出字段裁剪、格式与 gzip（2026-11-13）
+
+- 文档导出支持 `fields` 裁剪、`kind=WEB|UPLOAD|ARTIFACT` 筛选、`format=jsonl|json`、
+  `gzip=true`；
+- 报告导出支持 `fields`、`indexed=true|false`、`format`、`gzip`；
+- `includeBody=true` 才内联正文；请求 body 字段但不开 includeBody 明确 400；
+- gzip 返回 `Content-Encoding: gzip` 与 `.gz` 文件名；前端导出按钮仍走默认全量元数据；
+- 测试 1800 → 1801。
+
+---
 ## 文档/报告索引 JSONL 导出接口（2026-11-13）
 
 - 新增 `GET /api/content-index/documents/export`；
