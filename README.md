@@ -170,6 +170,11 @@ cloud profile 入口（`CloudApp`）使用共享 Postgres 存储：需要 `JJ_CL
 `agent.cloud.postgres.url`）以及部署时提供的 PostgreSQL JDBC 驱动；迁移脚本在
 `jujin-agent-cloud/src/main/resources/db/schema/cloud/`，连接池参数见 `CloudDatabase`。
 
+BFF 调用 cloud profile 时使用短时内部 JWT：`JJ_CLOUD_JWT_SECRET` 必须与 BFF 的
+`BFF_AGENT_JWT_SECRET` 一致，`JJ_CLOUD_JWT_AUDIENCE` 默认为 `jujin-agent`，
+`JJ_CLOUD_JWT_ISSUER` 与 BFF 的 `BFF_AGENT_JWT_ISSUER` 对齐；账户只从 token 的
+`account_id` 解析，不读请求 body/header。
+
 LLM 配置（诊断必需）：`LLM_API_KEY`（或 `DEEPSEEK_API_KEY`）+ `LLM_BASE_URL`。完整配置见 `docs/configuration.md`。
 
 ## 架构断言（六道守卫）
