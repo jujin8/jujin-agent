@@ -4878,6 +4878,18 @@ SSE + Webhook，无问题只记 INFO。审计仍只报告、不自动修复。
   `retry exhausted` 仍需配置备份网关后复测；
 - 测试 1839 → 1841。
 
+
+### role_policy 备份网关 fallback 验证（2026-11-13）
+
+- 本地 LLM stub 临时双网关：主网关 policy 拒答、备份网关正常返回；
+- 实测主网关 `REFUSED:policy` → 备份网关 `OK:policy`，诊断结果
+  `role_policy.summary=桩输出`、`confidence=50`，节点归因 `role_policy ok=1`，
+  决策质量 `OK/coverage=7`；
+- 验证数据仅用于本地 stub；已清理 3 条测试诊断、节点/角色/缓存/历史/报告，
+  真实账户恢复 35 条决策、0 条回填；
+- 真实 `LLM_BACKUP_URL` 当前仍为空；生产启用前需配置实际备份网关并复测
+  `retry exhausted`；本次无生产代码变更。
+
 **边界**：正文缺失/哈希字符数不一致/孤儿文档正文不自动修复；安全修复不删除未知正文。
 
 **边界**：cloud 当前用 PG 存字节作为对象存储兜底；接 S3/OSS 时只替换

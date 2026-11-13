@@ -163,6 +163,7 @@ FROM decision_ledger;
   - 15/35 失败，12 次 retry exhausted，2 次内容策略拒答
   - 已补：拒答时切到 `LLM_BACKUP_URL`；缓存失败态不再复用；仍失败会进入
     `error_role_policy`/缺失维度
+  - 2026-11-13 本地 stub 双网关验证通过（主网关拒答 → 备份返回正常）
   - 未解决：12 次 retry exhausted；当前真实 `LLM_BACKUP_URL` 为空，需配置备份
     网关/供应商后再复测；不要只加盲重试
 

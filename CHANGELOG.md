@@ -2,6 +2,18 @@
 
 > 最后更新: 2026-11-13 | jujin-agent v0.1.12
 
+## role_policy 备份网关 fallback 验证（2026-11-13）
+
+- 用本地 LLM stub 临时配置 `LLM_BASE_URL` / `LLM_BACKUP_URL`（未写入 `config.json`）：
+  主网关对 policy 返回拒答，备份网关返回合法 JSON；
+- 实测 `role_policy` 请求主网关 `REFUSED` 后由备份网关返回 `OK`，诊断结果
+  `role_policy.summary=桩输出`、`confidence=50`，`node_attribution.role_policy.ok=1`，
+  决策质量 `OK/coverage=7`；
+- 验证后已清理 3 条 stub 测试诊断及其缓存/历史/报告，恢复真实后端；
+- 当前真实 `LLM_BACKUP_URL` 仍为空；生产启用前需配置实际备份网关并复测 retry exhausted；
+- 本次无生产代码变更，测试基线仍为 1841。
+
+---
 ## 分析师失败缓存隔离（2026-11-13）
 
 - `AnalystCache` 读写均拒绝失败态条目：空摘要、`confidence<=0`、
