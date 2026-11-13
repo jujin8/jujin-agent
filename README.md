@@ -100,6 +100,38 @@ bash scripts/check-spa-routes.sh
 
 它会对比两份清单，漏改或多出路由都会直接非零退出；该检查已绑定在 `mvn verify`。
 
+也可以显式传入两个文件，便于在临时副本上验证脚本本身：
+
+```bash
+bash scripts/check-spa-routes.sh <router.ts> <SpaFallbackHandler.java>
+```
+
+**双向报错示例**
+
+前端新增了路由，但后端漏注册：
+
+```text
+❌ 前端顶层路由未注册 SPA fallthrough：
+   /sector
+   修法：同步 jujin-agent-frontend/src/router/index.ts 与
+   jujin-agent-app/src/main/java/com/jujin/agent/web/handler/SpaFallbackHandler.java
+```
+
+后端 `PATHS` 多了一条前端已不存在的路由：
+
+```text
+❌ SpaFallbackHandler.PATHS 有前端不存在的路由：
+   /legacy
+   修法：同步 jujin-agent-frontend/src/router/index.ts 与
+   jujin-agent-app/src/main/java/com/jujin/agent/web/handler/SpaFallbackHandler.java
+```
+
+两种情况都会返回退出码 `1`；一致时输出：
+
+```text
+✅ 前端顶层路由与 SPA fallthrough 一致（7 条）
+```
+
 cloud profile 入口（`CloudApp`）使用共享 Postgres 存储：需要 `JJ_CLOUD_POSTGRES_URL`（或
 `agent.cloud.postgres.url`）以及部署时提供的 PostgreSQL JDBC 驱动；迁移脚本在
 `jujin-agent-cloud/src/main/resources/db/schema/cloud/`，连接池参数见 `CloudDatabase`。
