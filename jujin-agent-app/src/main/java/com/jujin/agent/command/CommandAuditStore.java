@@ -125,6 +125,26 @@ public final class CommandAuditStore {
         }
     }
 
+    /**
+     * 删除某账户早于 cutoff 的审计行。
+     *
+     * <p>只做按时间的过期清理；RUNNING 行也按时间清，避免崩溃遗留永久占位。
+     *
+     * @return 实际删除行数；存储异常返回 0（清理任务不应打断其它清理步骤）
+     */
+    public int purgeOlderThan(String accountId, Instant cutoff) {
+        if (blank(accountId) || cutoff == null) return 0;
+        try {
+            return databases.forAccount(accountId).query(
+                    "DELETE FROM command_audit WHERE account_id = :a AND created_at < :cutoff")
+                .param("a", accountId).param("cutoff", cutoff.toString())
+                .execute().rows();
+        } catch (RuntimeException e) {
+            LOG.warn("命令审计过期清理失败 {}: {}", accountId, e.getMessage());
+            return 0;
+        }
+    }
+
     /** 当前账户最近的命令审计（旧调用）。 */
     public List<Entry> recent(String accountId, int limit) {
         return recent(accountId, limit, 0, null, null, null);

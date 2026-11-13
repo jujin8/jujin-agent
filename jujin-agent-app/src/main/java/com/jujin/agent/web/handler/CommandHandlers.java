@@ -184,6 +184,8 @@ public final class CommandHandlers {
             out.put("limit", Math.max(1, Math.min(200, limit)));
             out.put("offset", Math.max(0, offset));
             out.put("count", rows.size());
+            out.put("hasMore", (long) Math.max(0, offset) + rows.size() < total);
+            out.put("nextOffset", Math.max(0, offset) + rows.size());
             out.put("audit", rows);
             ctx.sendJson(200, out);
         }

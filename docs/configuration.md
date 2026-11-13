@@ -52,6 +52,7 @@ mvn -pl jujin-agent-app exec:java -Dexec.mainClass=com.jujin.agent.app.AgentApp
 | `agent.context.output-reserve` | 模型输出预留 token（从窗口里先扣掉） | `16384` |
 | `agent.tool.timeout-ms` | 单次工具调用时限；`≤0` = 不限时 | `120000` |
 | `agent.turn.approval-ttl-ms` | 待确认多久算过期（下一轮开始时提示） | `600000` |
+| `agent.command.audit.retention-days` | 命令审计保留天数（`cleanup` 任务清理；`<=0` 关闭） | `90` |
 | `agent.memory.inject` | 每轮把**长期约束 + 最近事实**注入系统提示（约束常驻，不按时间截断） | `true` |
 | `agent.memory.extract` | 回合末用快档模型**自动抽取**新的长期记忆 | `true` |
 | `agent.memory.rerank` | `memory_search` 命中 ≤4 条、且是约束类查询时补 1 条**decision**（默认关：关闭 0.96/0.83，开启 0.98/0.81） | `false` |

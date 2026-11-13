@@ -10,6 +10,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 import java.nio.file.Path;
+import java.time.Instant;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -62,6 +63,27 @@ class CommandAuditStoreTest {
             assertEquals(1, tui.size());
             assertEquals("cmd_b", tui.get(0).commandId());
             assertEquals(1, store.recent("local", 10, 1, null, null, null).size());
+        } finally {
+            db.close();
+        }
+    }
+
+    @Test
+    void purgeRemovesOnlyExpiredRows(@TempDir Path dir) {
+        var db = new AccountDatabases(dir);
+        try {
+            var store = new CommandAuditStore(db);
+            var ctx = AbilityContext.local("CN");
+            store.record("local", new CommandInvocation(ctx, "old",
+                Map.of(), CommandOrigin.WEB, null), CommandResult.ok(Map.of(), "old"));
+            store.record("local", new CommandInvocation(ctx, "new",
+                Map.of(), CommandOrigin.WEB, null), CommandResult.ok(Map.of(), "new"));
+            db.forAccount("local").execute(
+                "UPDATE command_audit SET created_at = '2020-01-01T00:00:00Z' WHERE command_id = 'old'");
+
+            assertEquals(1, store.purgeOlderThan("local", Instant.parse("2021-01-01T00:00:00Z")));
+            assertEquals(1, store.count("local", null, null, null));
+            assertEquals(1, store.recent("local", 10).size());
         } finally {
             db.close();
         }

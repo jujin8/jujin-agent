@@ -2,6 +2,15 @@
 
 > 最后更新: 2026-11-13 | jujin-agent v0.1.12
 
+## 命令审计过期清理与分页（2026-11-13）
+
+- `ScheduledTasks.cleanup` 增加命令审计清理：按 `agent.command.audit.retention-days`
+  （默认 90 天）逐账户删除过期 `command_audit` 行；`<=0` 关闭清理；
+- `GET /api/commands/audit` 在 `limit/offset/origin/command/status` 基础上增加
+  `hasMore` / `nextOffset`，便于客户端分页；
+- 新增审计清理测试；路由保持 141；测试 1847 → 1848。
+
+---
 ## CommandBus：并发幂等与审计查询（2026-11-13）
 
 - 幂等从“先查再执行”改为数据库**原子占位**：`command_audit` 的

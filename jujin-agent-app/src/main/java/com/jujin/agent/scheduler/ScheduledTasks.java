@@ -209,6 +209,27 @@ public final class ScheduledTasks {
         if (!s.bloated().isEmpty()) {
             LOG.warn("[cleanup] 库已膨胀，建议执行 VACUUM 回收空间: {}", s.bloated());
         }
+        // 命令审计按保留期清理；与内容索引清理一样，失败不影响其它清理步骤。
+        step("cleanup", "command audit", () -> {
+            String raw = c.get(com.jujin.freeway.ioc.symbol.SymbolSource.class)
+                .resolve("agent.command.audit.retention-days", "90");
+            int days;
+            try { days = Integer.parseInt(raw == null ? "90" : raw.strip()); }
+            catch (NumberFormatException e) { days = 90; }
+            if (days <= 0) {
+                LOG.info("[cleanup] command audit retention disabled ({}d)", days);
+                return;
+            }
+            var cutoff = java.time.Instant.now().minus(java.time.Duration.ofDays(days));
+            var audit = c.get(com.jujin.agent.command.CommandAuditStore.class);
+            long deleted = 0;
+            for (var account : c.get(com.jujin.agent.account.AccountDirectoryPort.class).list()) {
+                deleted += audit.purgeOlderThan(account.accountId(), cutoff);
+            }
+            if (deleted > 0) {
+                LOG.info("[cleanup] command audit purged {} rows older than {}d", deleted, days);
+            }
+        });
     }
 
     /** 单步执行 — 失败记 WARN 不打断后续步骤；中断恢复中断位。 */
