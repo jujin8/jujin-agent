@@ -32,6 +32,9 @@
         <router-link to="/chat">
           <NButton size="small" secondary>对话</NButton>
         </router-link>
+        <router-link to="/content-index">
+          <NButton size="small" secondary>索引</NButton>
+        </router-link>
         <NButton @click="refresh" :loading="marketStore.loading" :disabled="diagStore.diagLoading" size="small">刷新</NButton>
         <NButton @click="collect" size="small" secondary :disabled="diagStore.diagLoading" v-if="marketStore.activeMarket==='CN'">采集</NButton>
         <router-link to="/batch">

@@ -9,7 +9,7 @@ import com.jujin.freeway.ioc.ModuleEx;
 import com.jujin.freeway.ioc.extension.Contribution;
 
 /**
- * 统一 HTTP 层 — 全仓唯一的 Route 注册点（127 条端点 / 123 个 handler 类）。
+ * 统一 HTTP 层 — 全仓唯一的 Route 注册点（128 条端点 / 124 个 handler 类）。
  *
  * <p>数字不再写"约"：这类注释一旦漂移就没人信，而不写准数又等于没写。
  * 改动路由时请同步这里（{@code Route.get/post/put/delete(} 的出现次数即条数）。
@@ -196,6 +196,8 @@ public final class HttpModule implements ModuleEx {
             MaintenanceHandlers.LedgerImportRun.class));
         r.add(Route.post("/api/maintenance/ledger-backfill",
             MaintenanceHandlers.LedgerBackfillRun.class));
+        // 内容索引修复记录（只读；修复由定时任务/运维触发）
+        r.add(Route.get("/api/content-index/repairs", ContentIndexHandlers.Repairs.class));
         // 决策账本的结论视图（回填只让数据可用，这里才把数据变成结论）
         r.add(Route.get("/api/ledger/stats", LedgerHandlers.Stats.class));
         r.add(Route.get("/api/ledger/roles", LedgerHandlers.RoleVerdicts.class));

@@ -2,6 +2,15 @@
 
 > 最后更新: 2026-11-13 | jujin-agent v0.1.12
 
+## 索引修复记录查询接口与前端展示（2026-11-13）
+
+- 新增 `GET /api/content-index/repairs?limit=100`，只返回当前请求账户的
+  `index_repair_log`；字段含 runId/时间/动作/对象/详情/剩余 issue；
+- 新增前端页面 `/content-index`（头部“索引”入口），表格展示修复记录并支持刷新；
+- OpenAPI 快照、路由数（128）同步更新；前端 `npm run build` 通过；
+- 测试 1797 → 1798。
+
+---
 ## 索引修复执行记录持久化（2026-11-13）
 
 - 新增账户库表 `index_repair_log`（本地 V605 / cloud `cloud-account/V5`）；

@@ -32,6 +32,11 @@ const routes: RouteRecordRaw[] = [
     meta: { title: '板块' },
   },
   {
+    path: '/content-index',
+    name: 'ContentIndex',
+    component: () => import('../views/ContentIndexView.vue'),
+    meta: { title: '索引修复记录' },
+  },  {
     path: '/settings',
     name: 'Settings',
     component: () => import('../views/SettingsView.vue'),
