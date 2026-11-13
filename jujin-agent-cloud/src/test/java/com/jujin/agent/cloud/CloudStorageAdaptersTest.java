@@ -21,6 +21,7 @@ import com.jujin.agent.cloud.store.PostgresSessionStore;
 import com.jujin.agent.cloud.store.PostgresAlertStore;
 import com.jujin.agent.cloud.store.PostgresNodeDetailStore;
 import com.jujin.agent.cloud.store.PostgresDiagnosisMemoryStore;
+import com.jujin.agent.cloud.store.PostgresObjectStorage;
 import com.jujin.agent.cloud.store.PostgresWatchlistStore;
 import com.jujin.agent.runtime.event.EventProtocol;
 import com.jujin.agent.runtime.identity.RequestAccount;
@@ -32,6 +33,7 @@ import com.jujin.agent.abilities.support.profile.InvestorProfile;
 import com.jujin.agent.assess.core.DiagnosisResult;
 import com.jujin.agent.assess.store.DiagnosisMemories;
 import com.jujin.agent.assess.store.NodeDetailStore;
+import com.jujin.agent.content.docs.InboxStore;
 import com.jujin.agent.scheduler.ScheduleStore;
 import com.jujin.agent.storage.db.PlaybookStore;
 import com.jujin.agent.storage.model.PlaybookEntry;
@@ -357,6 +359,25 @@ class CloudStorageAdaptersTest {
         assertTrue(memories.forAccount(acctB).listEntries().isEmpty());
         assertTrue(memories.accounts().contains(acct));
         assertFalse(memories.accounts().contains(acctB));
+    }
+
+    @Test
+    void objectStorageAndInboxAreSharedAndAccountScoped() throws Exception {
+        var objects = new PostgresObjectStorage(database);
+        byte[] raw = new byte[]{0x25, 0x50, 0x44, 0x46, (byte) 0xFF, 0x00, 0x10};
+        objects.put("accounts", acct + "/inbox/x.pdf", raw, "application/pdf");
+        assertArrayEquals(raw, objects.get("accounts", acct + "/inbox/x.pdf").orElseThrow());
+        assertEquals(1, objects.list("accounts", acct + "/inbox/").size());
+        assertTrue(objects.list("accounts", acctB + "/inbox/").isEmpty());
+        objects.delete("accounts", acct + "/inbox/x.pdf");
+        assertTrue(objects.get("accounts", acct + "/inbox/x.pdf").isEmpty());
+
+        var inbox = new InboxStore(objects);
+        inbox.put(acct, "研报.pdf", raw);
+        assertEquals(1, inbox.list(acct).size());
+        assertArrayEquals(raw, inbox.read(acct, "研报.pdf"));
+        assertTrue(inbox.list(acctB).isEmpty());
+        assertThrows(IllegalArgumentException.class, () -> inbox.read(acctB, "研报.pdf"));
     }
 
 }

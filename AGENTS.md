@@ -84,8 +84,8 @@ JJ_DATA=/Users/dzb/Projects/jujin-agent-data/data java -jar jujin-agent-app/targ
 
 **存储端口**: `WatchlistPort` / `PortfolioPort` / `SessionStorePort` / `AgentMemoryPort` /
 `AccountDirectoryPort` / `UserProfilePort` / `ScheduleStorePort` / `DiagnosisStorePort` /
-`DiagnosisMemoryStore` / `AlertStorePort` / `NodeDetailStore`
-由本地实现实现；cloud 用 `jujin-agent-cloud` 的 Postgres 实现以 `.primary()` 覆盖，
+`DiagnosisMemoryStore` / `AlertStorePort` / `NodeDetailStore` /
+`ObjectStoragePort` 由本地实现实现；cloud 用 `jujin-agent-cloud` 的 Postgres 实现以 `.primary()` 覆盖，
 业务逻辑不复制。`AccountDatabasePort`/`AttributionStorePort` 让归因账本同一份 SQL 跑
 SQLite 或共享 Postgres；`ScheduleLoop` 通过共享 `AccountDirectoryPort` 枚举账户，并使用 owner/TTL 租约认领
 （`ScheduleStorePort.claimDue(owner, ttl)`、`renewLease`、`reclaimExpiredLeases`）。
@@ -105,7 +105,9 @@ cloud/DB 测试直连真实 PostgreSQL（默认本机 `jujin8`，`JJ_TEST_POSTGR
 `cloud_turn_queue_state.queued` CAS 保证。诊断记忆/预警/节点明细也走端口；分析师缓存
 与节点明细缓存按 `accounts/<id>/diagnosis/...` 隔离，不能再跨账户复用。
 报告草稿/存档按 `accountId` 分区，文件落在 `accounts/<id>/reports/`；文档抽取物化与索引
-落在 `accounts/<id>/documents/`，`doc_search` 只检索当前账户。
+落在 `accounts/<id>/documents/`，`doc_search` 只检索当前账户。投喂箱走 `ObjectStoragePort`
+（bucket `accounts`，key `<id>/inbox/<name>`）；本地是文件系统，cloud 当前落共享 PG
+`cloud_object`，后续可换 S3/OSS 适配器。
 
 **文档读取**: `read_document` 的 PDF 分支走 `PdfBoxTextExtractor`（PDFBox 2.0.37，
 32MB / 200 页 / 30s，只抽嵌入文字）；扫描件无文字走 `PdfOcrExtractor` 降级，

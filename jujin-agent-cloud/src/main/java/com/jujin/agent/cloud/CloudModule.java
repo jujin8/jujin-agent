@@ -121,6 +121,8 @@ public final class CloudModule implements ModuleEx {
             .to(com.jujin.agent.cloud.store.PostgresDiagnosisMemoryStore.class).primary();
         binder.bind(com.jujin.agent.account.AlertStorePort.class).id("postgres")
             .to(com.jujin.agent.cloud.store.PostgresAlertStore.class).primary();
+        binder.bind(com.jujin.agent.storage.object.ObjectStoragePort.class).id("postgres")
+            .to(com.jujin.agent.cloud.store.PostgresObjectStorage.class).primary();
         binder.contribute(HttpFilter.class).add(CloudAuthFilter.class);
         // 启动即验证 DSN/连接池/迁移：不能等第一条业务请求才发现 URL 缺失。
         binder.contribute(RuntimeHook.class).add("cloud.postgres", new RuntimeHook() {

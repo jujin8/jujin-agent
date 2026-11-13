@@ -76,6 +76,8 @@ final class CapabilityWiring {
         b.bind(com.jujin.agent.abilities.web.WebAbility.class)
             .to(com.jujin.agent.abilities.web.WebAbility.class);
         // 投喂箱 + 文档工具（list_inbox / read_document）
+        b.bind(com.jujin.agent.storage.object.ObjectStoragePort.class)
+            .to(com.jujin.agent.storage.object.FileObjectStorage.class);
         b.bind(com.jujin.agent.content.docs.InboxStore.class)
             .to(com.jujin.agent.content.docs.InboxStore.class);
         // PDF 抽取：PDFBox 只读嵌入文字（不做 OCR；扫描件由 DocumentExtractor 显式降级）。

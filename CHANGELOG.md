@@ -2,6 +2,18 @@
 
 > 最后更新: 2026-11-13 | jujin-agent v0.1.12
 
+## 账户化：InboxStore + 云对象存储端口（2026-11-13）
+
+- 新增 `ObjectStoragePort`：`get/put/delete/list`，只认 bucket/key，不暴露本地 `Path`；
+  本地实现 `FileObjectStorage` 保持既有 `accounts/<id>/inbox/` 布局无需迁移；
+- cloud 实现 `PostgresObjectStorage`（`cloud_object`，base64 字节 + 原始大小），
+  多副本共享；接口与 S3/OSS 适配器一致；
+- `InboxStore` 改为走对象存储，`put/list/read` 全部按账户键隔离；
+  `DocumentAbility.read_document` 改为拿字节，不再接收本地路径；
+- `MemoryCatalog` 登记 `inbox` 为 ACCOUNT scope；
+- 测试 1787 → 1788（新增 Inbox 云端二进制/账户隔离用例）。
+
+---
 ## 账户化：文档抽取链路（2026-11-13）
 
 `DocumentStore` / `DocSearchStore` 从共享 `outputs/extract` 迁到账户维度：

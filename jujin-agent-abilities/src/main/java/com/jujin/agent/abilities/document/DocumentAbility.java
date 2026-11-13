@@ -9,7 +9,6 @@ import com.jujin.agent.runtime.tool.ToolResult;
 import com.jujin.agent.runtime.tool.ToolRegistry;
 import com.jujin.freeway.ioc.annotation.Inject;
 
-import java.nio.file.Files;
 import java.util.List;
 import java.util.Map;
 
@@ -137,37 +136,34 @@ public void registerInto(ToolRegistry reg, AccountContext account) {
 
             @Override public ToolResult invoke(Map<String, Object> args) {
                 String name = String.valueOf(args.get("name")).trim();
-                java.nio.file.Path file;
+                byte[] bytes;
                 try {
-                    file = inbox.resolve(account.accountId(), name);
+                    bytes = inbox.read(account.accountId(), name);
                 } catch (IllegalArgumentException e) {
                     // 名字非法/不存在 —— 原因回给模型，并提示先 list_inbox
                     return ToolResult.failed(e.getMessage() + "（可先用 list_inbox 查看有哪些文件）");
-                }
-                try {
-                    byte[] bytes = Files.readAllBytes(file);
-                    var ex = DocumentExtractor.extract(name, bytes, pdf, ocr);
-                    if (!ex.supported()) {
-                        // **明确告知不支持**，绝不返回空正文（否则模型会断言"文件里没内容"）
-                        return ToolResult.failed("无法读取 " + name + "：" + ex.note());
-                    }
-                    var ref = docs.materialize(account.accountId(), DocumentStore.Kind.UPLOAD, name,
-                        ex.title(), ex.text(), ex.truncated(), null);
-
-                    var sb = new StringBuilder();
-                    sb.append("文件：").append(name).append("\n");
-                    if (ex.title() != null && !ex.title().isBlank()) sb.append("标题：").append(ex.title()).append("\n");
-                    sb.append("字符数：").append(ref.chars());
-                    if (ex.truncated()) sb.append("（**已截断**，原文更长 —— 结论请只基于给出的部分**）");
-                    sb.append("\n来源：").append(ref.id()).append("\n");
-                    if (ex.note() != null && !ex.note().isBlank()) {
-                        sb.append("说明：").append(ex.note()).append("\n");
-                    }
-                    sb.append("\n").append(ex.text());
-                    return ToolResult.ok(sb.toString());
                 } catch (java.io.IOException e) {
-                    return ToolResult.failed("读取失败：" + e.getMessage() + "（" + name + "）");
+                    return ToolResult.failed("读取投喂箱失败：" + e.getMessage());
                 }
+                var ex = DocumentExtractor.extract(name, bytes, pdf, ocr);
+                if (!ex.supported()) {
+                    // **明确告知不支持**，绝不返回空正文（否则模型会断言"文件里没内容"）
+                    return ToolResult.failed("无法读取 " + name + "：" + ex.note());
+                }
+                var ref = docs.materialize(account.accountId(), DocumentStore.Kind.UPLOAD, name,
+                    ex.title(), ex.text(), ex.truncated(), null);
+
+                var sb = new StringBuilder();
+                sb.append("文件：").append(name).append("\n");
+                if (ex.title() != null && !ex.title().isBlank()) sb.append("标题：").append(ex.title()).append("\n");
+                sb.append("字符数：").append(ref.chars());
+                if (ex.truncated()) sb.append("（**已截断**，原文更长 —— 结论请只基于给出的部分**）");
+                sb.append("\n来源：").append(ref.id()).append("\n");
+                if (ex.note() != null && !ex.note().isBlank()) {
+                    sb.append("说明：").append(ex.note()).append("\n");
+                }
+                sb.append("\n").append(ex.text());
+                return ToolResult.ok(sb.toString());
             }
         };
     }

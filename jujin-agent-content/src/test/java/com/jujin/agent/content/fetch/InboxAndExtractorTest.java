@@ -76,9 +76,9 @@ class InboxAndExtractorTest {
     void resolve_rejectsMissingAndTraversal(@TempDir Path homeDir) {
         var inbox = new InboxStore(homeDir);
         assertThrows(IllegalArgumentException.class,
-            () -> inbox.resolve(AccountContext.LOCAL_ID, "nope.txt"));
+            () -> inbox.read(AccountContext.LOCAL_ID, "nope.txt"));
         assertThrows(IllegalArgumentException.class,
-            () -> inbox.resolve(AccountContext.LOCAL_ID, "../etc/passwd"));
+            () -> inbox.read(AccountContext.LOCAL_ID, "../etc/passwd"));
     }
 
     /** 二进制安全：字节原样落盘（PDF 不能经字符串往返）。 */
@@ -88,7 +88,7 @@ class InboxAndExtractorTest {
         byte[] raw = new byte[]{0x25, 0x50, 0x44, 0x46, (byte) 0xFF, 0x00, 0x10};  // %PDF + 高位字节
         inbox.put(AccountContext.LOCAL_ID, "x.pdf", raw);
 
-        byte[] back = Files.readAllBytes(inbox.resolve(AccountContext.LOCAL_ID, "x.pdf"));
+        byte[] back = inbox.read(AccountContext.LOCAL_ID, "x.pdf");
         assertArrayEquals(raw, back, "二进制必须逐字节保真");
     }
 

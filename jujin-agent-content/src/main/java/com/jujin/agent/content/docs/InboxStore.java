@@ -2,12 +2,13 @@ package com.jujin.agent.content.docs;
 
 import com.jujin.agent.storage.AccountContext;
 import com.jujin.agent.storage.StoragePaths;
+import com.jujin.agent.storage.object.FileObjectStorage;
+import com.jujin.agent.storage.object.ObjectStoragePort;
 import com.jujin.freeway.ioc.annotation.Inject;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.io.IOException;
-import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -26,9 +27,12 @@ import java.util.regex.Pattern;
  * <p><b>三条边界</b>：
  * <ol>
  *   <li><b>只认名字，不认路径</b> —— 名字里出现 {@code /}、{@code \}、{@code ..} 一律拒（含 URL 编码后的形态）</li>
- *   <li><b>按账户隔离</b> —— {@code store/accounts/<id>/inbox/}，切账户看不到别人的投喂</li>
+ *   <li><b>按账户隔离</b> —— 对象键 {@code <id>/inbox/<name>}，切账户看不到别人的投喂</li>
  *   <li><b>大小上限</b> —— 单文件 10MB；超了在写入前就拒（不是读完才拒，那已经把文件读进内存了）</li>
  * </ol>
+ *
+ * <p><b>不返回本地路径</b>：云端的对象没有 {@link Path}。调用方只拿字节，
+ * 本地/云端用同一个 {@link ObjectStoragePort}。
  */
 public final class InboxStore {
 
@@ -37,42 +41,42 @@ public final class InboxStore {
     /** 单文件上限。 */
     public static final long MAX_FILE_BYTES = 10L * 1024 * 1024;
 
+    /** 对象桶：accounts/<id>/inbox 沿用旧的文件布局。 */
+    private static final String BUCKET = "accounts";
+
     /** 不允许的字符：路径分隔、上跳、控制字符。 */
     private static final Pattern UNSAFE = Pattern.compile("[/\\\\\\x00-\\x1F]");
 
-    private final Path baseDir;
+    private final ObjectStoragePort objects;
 
     @Inject
-    public InboxStore(@Inject("homeDir") Path baseDir) {
-        this.baseDir = baseDir;
+    public InboxStore(ObjectStoragePort objects) {
+        this.objects = objects;
     }
 
-    /** 某个账户的投喂目录。 */
-    public Path dirOf(String accountId) {
-        return baseDir.resolve(StoragePaths.accountPath(accountId, "inbox"));
+    /** 测试/旧调用便捷构造：文件系统对象存储。 */
+    public InboxStore(Path baseDir) {
+        this(new FileObjectStorage(baseDir));
     }
 
     /**
      * 把一个文件放进投喂箱。
      *
-     * @param accountId 账户（决定目录）
+     * @param accountId 账户（决定对象键前缀）
      * @param fileName  用户给的文件名（会被消毒；非法则抛异常）
      * @param content   文件内容
-     * @return 落盘后的绝对路径
+     * @return 对象键（可用于日志/测试；业务方不应依赖它是本地路径）
      */
-    public Path put(String accountId, String fileName, byte[] content) throws IOException {
+    public String put(String accountId, String fileName, byte[] content) throws IOException {
         String safe = sanitize(fileName);
         if (content == null || content.length == 0) throw new IOException("文件为空");
         if (content.length > MAX_FILE_BYTES) {
             throw new IOException("文件过大：" + content.length + " 字节（上限 " + MAX_FILE_BYTES + "）");
         }
-        Path dir = dirOf(accountId);
-        Files.createDirectories(dir);
-        Path target = dir.resolve(safe);
-        // 二进制安全：直接写字节（PDF/docx 不能经字符串往返）
-        Files.write(target, content);
+        String key = key(accountId, safe);
+        objects.put(BUCKET, key, content, "application/octet-stream");
         LOG.info("投喂箱新增: {} -> {} ({} 字节)", accountId, safe, content.length);
-        return target;
+        return key;
     }
 
     /** 投喂箱条目。 */
@@ -80,42 +84,35 @@ public final class InboxStore {
 
     /** 列出某账户的投喂文件（按修改时间倒序，最新在前）。 */
     public List<Item> list(String accountId) {
-        Path dir = dirOf(accountId);
-        if (!Files.isDirectory(dir)) return List.of();
-        var out = new ArrayList<Item>();
-        try (var s = Files.list(dir)) {
-            for (Path p : s.toList()) {
-                if (!Files.isRegularFile(p)) continue;
-                String name = p.getFileName().toString();
-                out.add(new Item(name, Files.size(p),
-                    Files.getLastModifiedTime(p).toInstant(), extensionOf(name)));
+        String prefix = prefix(accountId);
+        try {
+            var out = new ArrayList<Item>();
+            for (var info : objects.list(BUCKET, prefix)) {
+                String name = info.key().substring(prefix.length());
+                if (name.isBlank() || name.contains("/")) continue;
+                out.add(new Item(name, info.size(), info.modifiedAt(), extensionOf(name)));
             }
+            out.sort(Comparator.comparing(Item::modifiedAt).reversed());
+            return out;
         } catch (IOException e) {
-            LOG.warn("投喂箱列举失败 {}: {}", dir, e.getMessage());
+            LOG.warn("投喂箱列举失败 {}: {}", prefix, e.getMessage());
             return List.of();
         }
-        out.sort(Comparator.comparing(Item::modifiedAt).reversed());
-        return out;
     }
 
     /**
-     * 按名字解析出文件路径。
+     * 按名字读取文件字节。
      *
      * @throws IllegalArgumentException 名字非法或文件不存在（消息可直接回给模型）
+     * @throws IOException 对象存储读取失败
      */
-    public Path resolve(String accountId, String fileName) {
+    public byte[] read(String accountId, String fileName) throws IOException {
         String safe = sanitize(fileName);
-        Path target = dirOf(accountId).resolve(safe);
-        // 双保险：规范化后仍必须落在 inbox 内（防符号链接/异常路径）
-        Path inbox = dirOf(accountId).toAbsolutePath().normalize();
-        Path normalized = target.toAbsolutePath().normalize();
-        if (!normalized.startsWith(inbox)) {
-            throw new IllegalArgumentException("拒绝越出投喂箱的路径: " + fileName);
-        }
-        if (!Files.isRegularFile(normalized)) {
+        Optional<byte[]> data = objects.get(BUCKET, key(accountId, safe));
+        if (data.isEmpty()) {
             throw new IllegalArgumentException("投喂箱里没有这个文件: " + safe);
         }
-        return normalized;
+        return data.get();
     }
 
     /** 文件名消毒：去路径、去上跳、限长；空则抛。 */
@@ -141,17 +138,23 @@ public final class InboxStore {
         return dot < 0 ? "" : fileName.substring(dot + 1).toLowerCase(Locale.ROOT);
     }
 
-    /** 便捷：是否存在。 */
-    public Optional<Path> find(String accountId, String fileName) {
-        try {
-            return Optional.of(resolve(accountId, fileName));
-        } catch (IllegalArgumentException e) {
-            return Optional.empty();
-        }
-    }
-
     /** 当前账户的便捷重载。 */
     public List<Item> listFor(AccountContext account) {
         return list(account.accountId());
+    }
+
+    private static String prefix(String accountId) {
+        requireAccount(accountId);
+        return accountId + "/inbox/";
+    }
+
+    private static String key(String accountId, String safeName) {
+        return prefix(accountId) + safeName;
+    }
+
+    private static void requireAccount(String accountId) {
+        if (!StoragePaths.isValidAccountId(accountId)) {
+            throw new IllegalArgumentException("accountId 非法: " + accountId);
+        }
     }
 }
