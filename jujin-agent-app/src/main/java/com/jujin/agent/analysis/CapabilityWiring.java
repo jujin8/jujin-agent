@@ -93,6 +93,8 @@ final class CapabilityWiring {
             .to(com.jujin.agent.content.docs.ReportStore.class);
         b.bind(com.jujin.agent.content.docs.ContentIndexAuditor.class)
             .to(com.jujin.agent.content.docs.ContentIndexAuditor.class);
+        b.bind(com.jujin.agent.content.docs.IndexRepair.class)
+            .to(com.jujin.agent.content.docs.IndexRepair.class);
         b.bind(com.jujin.agent.abilities.report.ReportAbility.class)
             .to(com.jujin.agent.abilities.report.ReportAbility.class);
         // 诊断工具化（deep_diagnosis）—— 把 39 节点 DAG 交到 agent 手里

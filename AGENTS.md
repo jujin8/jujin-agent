@@ -110,7 +110,9 @@ key `<id>/reports|documents|inbox/...`）；本地是文件系统，cloud 当前
 （本地 SQLite / cloud Postgres），不再用对象 JSONL 读改写或每次列对象；
 `ReportStore` 的 `Saved` 返回对象键而不是 `Path`。两个 store 提供
 `audit(accountId)` 只读一致性校验（缺失/孤儿/哈希/字符数），不自动修复；
-`content-audit` 每日 04:00 遍历账户，有问题发 `ContentIndexAlert`/Webhook。
+`content-audit` 每日 04:00 遍历账户，默认先做安全修复（可配
+`agent.scheduler.content-audit.repair=false`），再审计并对剩余问题发
+`ContentIndexAlert`/Webhook；`IndexRepair` 默认 dry-run，显式 apply 才变更。
 
 **文档读取**: `read_document` 的 PDF 分支走 `PdfBoxTextExtractor`（PDFBox 2.0.37，
 32MB / 200 页 / 30s，只抽嵌入文字）；扫描件无文字走 `PdfOcrExtractor` 降级，

@@ -158,6 +158,23 @@ public final class ScheduledTasks {
         step("content-audit", "accounts", () -> {
             var accountIds = c.get(com.jujin.agent.account.AccountDirectoryPort.class).list()
                 .stream().map(a -> a.accountId()).toList();
+            boolean repairSafe = Boolean.parseBoolean(c.get(
+                com.jujin.freeway.ioc.symbol.SymbolSource.class)
+                .resolve("agent.scheduler.content-audit.repair", "true"));
+            if (repairSafe) {
+                var repair = c.get(com.jujin.agent.content.docs.IndexRepair.class);
+                for (String accountId : accountIds) {
+                    try {
+                        var result = repair.repair(accountId, true, false);
+                        if (result.changed()) {
+                            LOG.info("[content-audit] {} 安全修复 {} 条", accountId,
+                                result.actions().size());
+                        }
+                    } catch (RuntimeException e) {
+                        LOG.warn("[content-audit] {} 修复失败: {}", accountId, e.getMessage());
+                    }
+                }
+            }
             var summary = c.get(com.jujin.agent.content.docs.ContentIndexAuditor.class)
                 .auditAll(accountIds);
             if (summary.clean()) {

@@ -234,6 +234,77 @@ public final class ReportStore {
         }
     }
 
+    /**
+     * 修复报告索引：补登记孤儿报告正文；可选删除缺正文的悬空索引行。
+     * 默认只计划，apply=true 才写入。
+     */
+    public List<IndexRepair.Action> repair(String accountId, boolean apply, boolean pruneDangling) {
+        ensureIndexMigrated(accountId);
+        var actions = new ArrayList<IndexRepair.Action>();
+        var indexed = new HashSet<String>();
+        var db = databases.forAccount(accountId);
+        try {
+            for (Row r : db.query("SELECT report_id, md_key, html_key FROM report_index "
+                    + "WHERE account_id = ?", accountId).list(Row.class)) {
+                String id = r.string("report_id");
+                String md = r.string("md_key");
+                String html = r.string("html_key");
+                boolean missing = (md != null && !md.isBlank() && !exists(md))
+                    || (html != null && !html.isBlank() && !exists(html));
+                if (missing && pruneDangling) {
+                    actions.add(new IndexRepair.Action("PRUNE_DANGLING_REPORT", id,
+                        "报告正文缺失，删除悬空索引行"));
+                    if (apply) {
+                        db.execute("DELETE FROM report_index WHERE account_id = ? AND report_id = ?",
+                            accountId, id);
+                    }
+                } else {
+                    if (md != null && !md.isBlank()) indexed.add(md);
+                    if (html != null && !html.isBlank()) indexed.add(html);
+                }
+            }
+
+            var byBase = new LinkedHashMap<String, String[]>();
+            for (var info : objects.list(BUCKET, prefix(accountId))) {
+                String name = fileName(info.key());
+                if (!name.startsWith("agent-")) continue;
+                String base = name.endsWith(".md") ? name.substring(0, name.length() - 3)
+                    : name.endsWith(".html") ? name.substring(0, name.length() - 5) : null;
+                if (base == null) continue;
+                var pair = byBase.computeIfAbsent(base, b -> new String[2]);
+                if (name.endsWith(".md")) pair[0] = info.key();
+                else pair[1] = info.key();
+            }
+            for (var e : byBase.entrySet()) {
+                String md = e.getValue()[0] == null ? "" : e.getValue()[0];
+                String html = e.getValue()[1] == null ? "" : e.getValue()[1];
+                if (indexed.contains(md) || indexed.contains(html)) continue;
+                actions.add(new IndexRepair.Action("ADD_ORPHAN_REPORT_INDEX",
+                    e.getKey(), "孤儿报告正文补登记为 legacy 索引"));
+                if (apply) insertLegacyReport(db, accountId, e.getKey(), md, html);
+            }
+        } catch (Exception e) {
+            LOG.warn("报告索引修复失败: {}", e.getMessage());
+        }
+        return List.copyOf(actions);
+    }
+
+    private boolean exists(String key) {
+        try {
+            return objects.get(BUCKET, key).isPresent();
+        } catch (IOException e) {
+            return false;
+        }
+    }
+
+    private static void insertLegacyReport(com.jujin.freeway.db.Database db, String accountId,
+                                           String base, String md, String html) {
+        db.execute("INSERT INTO report_index(account_id, report_id, title, md_key, html_key, "
+                + "indexed, created_at) VALUES (?, ?, ?, ?, ?, ?, ?) "
+                + "ON CONFLICT (account_id, report_id) DO NOTHING",
+            accountId, "legacy:" + base, "", md, html, false, System.currentTimeMillis());
+    }
+
     /** 对象键 → 展示用文件名。 */
     public static String fileName(String key) {
         if (key == null) return "";

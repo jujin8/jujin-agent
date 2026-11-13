@@ -1,0 +1,69 @@
+package com.jujin.agent.content.docs;
+
+import com.jujin.agent.storage.object.FileObjectStorage;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Path;
+import java.util.List;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+/** 修复必须是显式 apply；dry-run 不落变更，安全修复不删除未知正文。 */
+class IndexRepairTest {
+
+    @Test
+    void dryRunDoesNotChangeAnything(@TempDir Path home) throws Exception {
+        var objects = new FileObjectStorage(home);
+        var docs = new DocumentStore(objects, new com.jujin.agent.storage.db.AccountDatabases(home), home);
+        var reports = new ReportStore(objects, new com.jujin.agent.storage.db.AccountDatabases(home), home, docs);
+        var repair = new IndexRepair(docs, reports);
+
+        var ref = docs.materialize("local", DocumentStore.Kind.UPLOAD,
+            "研报.md", "研报", "正文", false, null);
+        objects.delete("accounts", "local/documents/" + ref.sha256() + ".txt");
+        var plan = repair.plan("local");
+
+        assertFalse(plan.changed(), "默认只做安全修复，不计划删除正文缺失的索引");
+        assertFalse(plan.applied());
+        assertEquals(1, docs.indexSize("local"), "dry-run 不得删索引");
+        assertFalse(docs.audit("local").clean());
+    }
+
+    @Test
+    void pruneDanglingDocumentIndexOnlyWhenExplicit(@TempDir Path home) throws Exception {
+        var objects = new FileObjectStorage(home);
+        var docs = new DocumentStore(objects, new com.jujin.agent.storage.db.AccountDatabases(home), home);
+        var reports = new ReportStore(objects, new com.jujin.agent.storage.db.AccountDatabases(home), home, docs);
+        var repair = new IndexRepair(docs, reports);
+
+        var ref = docs.materialize("local", DocumentStore.Kind.UPLOAD,
+            "研报.md", "研报", "正文", false, null);
+        objects.delete("accounts", "local/documents/" + ref.sha256() + ".txt");
+        var result = repair.repair("local", true, true);
+
+        assertTrue(result.applied());
+        assertTrue(result.actions().stream().anyMatch(a -> a.code().equals("PRUNE_DANGLING_DOCUMENT")));
+        assertTrue(docs.audit("local").clean());
+    }
+
+    @Test
+    void orphanReportBodyIsIndexedAdditively(@TempDir Path home) throws Exception {
+        var objects = new FileObjectStorage(home);
+        var docs = new DocumentStore(objects, new com.jujin.agent.storage.db.AccountDatabases(home), home);
+        var reports = new ReportStore(objects, new com.jujin.agent.storage.db.AccountDatabases(home), home, docs);
+        var repair = new IndexRepair(docs, reports);
+
+        var d = reports.draft("local", "已有报告", "正文", List.of());
+        reports.save("local", d.reportId(), false);
+        objects.put("accounts", "local/reports/agent-2026-01-01-orphan.md",
+            "孤儿正文".getBytes(StandardCharsets.UTF_8), "text/markdown");
+        objects.put("accounts", "local/reports/agent-2026-01-01-orphan.html",
+            "<html>孤儿</html>".getBytes(StandardCharsets.UTF_8), "text/html");
+
+        var result = repair.repair("local", true, false);
+        assertTrue(result.actions().stream().anyMatch(a -> a.code().equals("ADD_ORPHAN_REPORT_INDEX")));
+        assertTrue(reports.audit("local").clean(), reports.audit("local").issues().toString());
+    }
+}

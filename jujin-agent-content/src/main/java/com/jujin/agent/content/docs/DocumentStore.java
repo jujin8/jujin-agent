@@ -207,6 +207,52 @@ public final class DocumentStore {
         return new IndexAudit(accountId, refs.size(), bodies, List.copyOf(issues));
     }
 
+    /**
+     * 修复该账户可安全修复的索引问题。默认只计划；调用方必须显式 apply。
+     *
+     * @param pruneDangling true 时才删除“正文不存在”的索引行；正文缺失本身无法修复
+     */
+    public List<IndexRepair.Action> repair(String accountId, boolean apply, boolean pruneDangling) {
+        ensureIndexMigrated(accountId);
+        var actions = new ArrayList<IndexRepair.Action>();
+        var db = databases.forAccount(accountId);
+        for (SourceRef ref : readIndex(accountId)) {
+            String key = bodyKey(accountId, ref.sha256());
+            try {
+                if (objects.get(BUCKET, key).isEmpty()) {
+                    if (pruneDangling) {
+                        actions.add(new IndexRepair.Action("PRUNE_DANGLING_DOCUMENT",
+                            ref.id(), "正文不存在，删除悬空索引行"));
+                        if (apply) {
+                            db.execute("DELETE FROM document_index WHERE account_id = ? AND doc_id = ?",
+                                accountId, ref.id());
+                        }
+                    }
+                    continue;
+                }
+                String text = new String(objects.get(BUCKET, key).orElseThrow(), StandardCharsets.UTF_8);
+                if (!sha256(text).equals(ref.sha256()) || text.length() != ref.chars()) {
+                    // 正文存在但内容与元数据不符：不自动改写，留给人工判断
+                    continue;
+                }
+            } catch (IOException e) {
+                LOG.warn("索引修复跳过 {}: {}", key, e.getMessage());
+            }
+        }
+
+        String legacyKey = indexKey(accountId);
+        try {
+            if (objects.get(BUCKET, legacyKey).isPresent()) {
+                actions.add(new IndexRepair.Action("DELETE_LEGACY_INDEX", legacyKey,
+                    "旧对象索引已迁入账户库"));
+                if (apply) objects.delete(BUCKET, legacyKey);
+            }
+        } catch (IOException e) {
+            LOG.warn("旧索引对象修复失败 {}: {}", legacyKey, e.getMessage());
+        }
+        return List.copyOf(actions);
+    }
+
     private String bodyKey(String accountId, String sha256) {
         return requireAccount(accountId) + "/" + DOCUMENTS + "/" + sha256 + ".txt";
     }

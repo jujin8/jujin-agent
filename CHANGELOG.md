@@ -2,6 +2,18 @@
 
 > 最后更新: 2026-11-13 | jujin-agent v0.1.12
 
+## 索引修复能力（2026-11-13）
+
+- 新增 `IndexRepair`：默认 dry-run；`apply=true` 才落变更；
+- 安全修复：删除遗留 `documents/index.jsonl` 对象、把孤儿报告正文补登记为
+  `legacy:` 索引；
+- 可选 `pruneDangling=true` 才删除“正文不存在”的悬空索引行；正文缺失、哈希/字符数
+  不一致、孤儿文档正文仍只报告，不自动删除/改写；
+- `content-audit` 默认先做安全修复（`agent.scheduler.content-audit.repair=true` 可关），
+  再审计并只对剩余问题告警；
+- 测试 1794 → 1797。
+
+---
 ## 索引审计接入定时任务与告警（2026-11-13）
 
 - 新增 `ContentIndexAuditor`：按账户汇总 `DocumentStore.audit` / `ReportStore.audit`；
