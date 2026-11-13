@@ -202,8 +202,8 @@ public abstract class AnalystBase implements Analyst {
         }
 
         // ── 分析师缓存：同账户/股票/风格/模型当天已诊断过 → 直接复用 ──
-        // 命中后跳过 LLM 调用。注意：AnalystCache.load 只校验摘要非空 —
-        // 旧版本可能写入过"暂不可用"内容，历史脏缓存会被当日复用（新写入均在成功分支，不会再脏）。
+        // 命中后跳过 LLM 调用。AnalystCache 现在会拒绝“暂不可用/retry exhausted/
+        // confidence=0”等失败态（读和写都拒绝），历史脏缓存不会被当日复用。
         LocalDate asOfDate = ctx.getAs(KEY.BACKTEST_DATE);
         if (asOfDate == null) asOfDate = LocalDate.now();
         String accountId = ctx.getAs(KEY.ACCOUNT_ID);

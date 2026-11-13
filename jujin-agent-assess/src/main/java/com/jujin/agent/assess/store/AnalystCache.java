@@ -41,7 +41,22 @@ public final class AnalystCache {
     private AnalystCache() {}
 
     /** 缓存条目：summary + sentiment + confidence。 */
-    public record Entry(String summary, String sentiment, int confidence) {}
+    public record Entry(String summary, String sentiment, int confidence) {
+        /** 失败态不能作为“当天已有分析”复用；旧版本曾把降级文案写进缓存。 */
+        public boolean usable() {
+            if (summary == null || summary.isBlank() || confidence <= 0) return false;
+            String low = summary.toLowerCase(java.util.Locale.ROOT);
+            for (String marker : FAILURE_MARKERS) {
+                if (low.contains(marker)) return false;
+            }
+            return true;
+        }
+    }
+
+    /** 旧缓存/异常文本的失败标记；命中只代表“不要复用”，不是业务拒绝。 */
+    private static final java.util.List<String> FAILURE_MARKERS = java.util.List.of(
+        "分析失败", "分析暂不可用", "暂不可用", "无法获取", "retry exhausted",
+        "模型拒答", "llm 超时", "unparseable llm output");
 
     /** 命中返回 Entry，否则 null。任何异常按未命中处理（缓存是优化，不能影响主流程）。 */
     public static Entry load(String accountId, String code, Market market, String role, LocalDate date,
@@ -62,7 +77,12 @@ public final class AnalystCache {
             Object c = obj.get("confidence");
             int conf = 50;
             if (c != null) { try { conf = Integer.parseInt(c.toString()); } catch (NumberFormatException ignored) {} }
-            return new Entry(summary, sentiment != null ? sentiment : "neutral", conf);
+            var entry = new Entry(summary, sentiment != null ? sentiment : "neutral", conf);
+            if (!entry.usable()) {
+                LOG.info("AnalystCache {}: 命中失败态缓存，按未命中处理（会重新调用）", f.getFileName());
+                return null;
+            }
+            return entry;
         } catch (Exception e) {
             LOG.debug("AnalystCache load miss {} {} {}: {}", code, role, date, e.getMessage());
             return null;
@@ -72,6 +92,13 @@ public final class AnalystCache {
     /** 保存单角色缓存（每角色独立文件，7 位分析师并行写不冲突）。 */
     public static void save(String accountId, String code, Market market, String role, LocalDate date,
                      String summary, String sentiment, int confidence, String style, String model) {
+        var entry = new Entry(summary, sentiment, confidence);
+        if (!entry.usable()) {
+            // 失败态写入缓存会在同一天被复用，等于把“这次没分析出来”伪装成“已有结论”。
+            LOG.warn("AnalystCache 拒绝写入失败态缓存 {} {} {}（confidence={}）",
+                code, role, date, confidence);
+            return;
+        }
         try {
             Path d = dir(accountId);
             Files.createDirectories(d);

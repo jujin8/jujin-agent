@@ -1,8 +1,11 @@
 package com.jujin.agent.assess.store;
 
 import com.jujin.agent.storage.Market;
+import com.jujin.agent.storage.StoragePaths;
 import org.junit.jupiter.api.Test;
 
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.time.LocalDate;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -48,6 +51,40 @@ class AnalystCacheTest {
             "alice 的结论", "bullish", 70, "value", "model-a");
         assertNotNull(AnalystCache.load("alice", CODE, Market.CN, "role_market", DAY, "value", "model-a"));
         assertNull(AnalystCache.load("bob", CODE, Market.CN, "role_market", DAY, "value", "model-a"));
+    }
+
+    /** 失败态/空洞缓存不能被当成“今天已有分析”：否则 error_role_* 不会写，PM 看不到缺失维度。 */
+    @Test
+    void failureEntriesAreNotReusedOrWritten() {
+        assertFalse(new AnalystCache.Entry("政策分析暂不可用", "neutral", 50).usable());
+        assertFalse(new AnalystCache.Entry("retry exhausted", "neutral", 50).usable());
+        assertFalse(new AnalystCache.Entry("有效结论", "neutral", 0).usable());
+        assertTrue(new AnalystCache.Entry("政策面平稳", "neutral", 55).usable());
+
+        AnalystCache.save("local", CODE, Market.CN, "role_policy", DAY,
+            "政策分析暂不可用", "neutral", 50, "value", "model-a");
+        assertNull(AnalystCache.load("local", CODE, Market.CN, "role_policy", DAY,
+            "value", "model-a"), "失败态不能被写入并复用");
+    }
+
+    /** 旧版本已经把失败文案写进磁盘：读取时也必须拒绝，而不是当天继续复用。 */
+    @Test
+    void legacyFailureCacheIsIgnoredOnLoad() throws Exception {
+        AnalystCache.save("local", CODE, Market.CN, "role_policy", DAY,
+            "有效政策结论", "neutral", 55, "value", "legacy-model");
+        Path dir = StoragePaths.home().resolve(
+            StoragePaths.accountDiagnosisAnalystCache("local"));
+        Path file;
+        try (var files = Files.list(dir)) {
+            file = files.filter(p -> p.getFileName().toString().contains(CODE))
+                .filter(p -> p.getFileName().toString().contains("role_policy"))
+                .findFirst().orElseThrow();
+        }
+        Files.writeString(file, Files.readString(file)
+            .replace("有效政策结论", "政策分析暂不可用"));
+
+        assertNull(AnalystCache.load("local", CODE, Market.CN, "role_policy", DAY,
+            "value", "legacy-model"), "旧失败缓存必须在读取时被丢弃");
     }
 
 }

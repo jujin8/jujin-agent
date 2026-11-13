@@ -161,8 +161,10 @@ FROM decision_ledger;
   - 最早到期约 2027-05；在到期前输出必须标注 `insufficient`
 - [ ] **修复 `role_policy` 的高失败率**
   - 15/35 失败，12 次 retry exhausted，2 次内容策略拒答
-  - 已补：拒答时切到 `LLM_BACKUP_URL`；仍失败会进入 `error_role_policy`/缺失维度
-  - 未解决：12 次 retry exhausted 需要进一步查供应商/网络；不要只加盲重试
+  - 已补：拒答时切到 `LLM_BACKUP_URL`；缓存失败态不再复用；仍失败会进入
+    `error_role_policy`/缺失维度
+  - 未解决：12 次 retry exhausted；当前真实 `LLM_BACKUP_URL` 为空，需配置备份
+    网关/供应商后再复测；不要只加盲重试
 
 ### P1
 
