@@ -168,4 +168,17 @@ class TuiPanelsTest {
         assertTrue(lines.get(0).contains("数据库忙"), lines.get(0));
     }
 
+    @Test
+    void commandResultShowsCalibrationRows() {
+        var lines = TuiPanels.commandResult("""
+            {"command":"refresh_calibration","status":"OK",
+             "message":"校准已刷新：1 个区间，样本 3 条。",
+             "data":{"calibration":[{"band":"80-90","samples":3,
+               "claimedAvgPercent":85.0,"actualHitRate":0.3333}]}}""");
+        String all = String.join("\n", lines);
+        assertTrue(all.contains("80-90"), all);
+        assertTrue(all.contains("85.0%"), all);
+        assertTrue(all.contains("33.3%"), all);
+    }
+
 }

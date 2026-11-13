@@ -14,6 +14,14 @@
               </template>
               {{ backfillCommand.description }} 确认执行？
             </NPopconfirm>
+            <NButton v-if="refreshCalibrationCommand" size="small" secondary
+              :loading="refreshCalibrationLoading" @click="runRefreshCalibration">
+              {{ refreshCalibrationCommand.label }}
+            </NButton>
+            <NButton v-if="exportCommand" size="small" secondary
+              :loading="exportLoading" @click="exportReport">
+              {{ exportCommand.label }}
+            </NButton>
             <NButton size="small" secondary :loading="loading" @click="load">刷新</NButton>
           </NSpace>
         </div>
@@ -234,7 +242,10 @@ const loading = ref(false)
 const error = ref('')
 const pendingError = ref('')
 const commands = ref<CommandDescriptor[]>([])
-const backfillLoading = ref(false)
+const runningCommand = ref('')
+const backfillLoading = computed(() => runningCommand.value === 'ledger_backfill')
+const refreshCalibrationLoading = computed(() => runningCommand.value === 'refresh_calibration')
+const exportLoading = computed(() => runningCommand.value === 'export_accuracy_report')
 const commandMessage = ref('')
 const commandError = ref('')
 
@@ -252,6 +263,10 @@ function qualityType(quality: string): TagType {
 
 const backfillCommand = computed(() =>
   commands.value.find(c => c.id === 'ledger_backfill') || null)
+const refreshCalibrationCommand = computed(() =>
+  commands.value.find(c => c.id === 'refresh_calibration') || null)
+const exportCommand = computed(() =>
+  commands.value.find(c => c.id === 'export_accuracy_report') || null)
 
 const qualityTags = computed(() => {
   const counts = stats.value?.qualityCounts || {}
@@ -391,26 +406,62 @@ async function load() {
   loading.value = false
 }
 
-async function runBackfill() {
-  if (!backfillCommand.value || backfillLoading.value) return
-  backfillLoading.value = true
+async function postCommand(id: string): Promise<CommandResponse> {
+  const r = await fetch(`/api/commands/${encodeURIComponent(id)}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ confirm: true }),
+  })
+  const data: CommandResponse = await r.json().catch(() => ({}))
+  if (!r.ok) throw new Error(data.error || data.message || `HTTP ${r.status}`)
+  return data
+}
+
+async function runCommand(id: string, failurePrefix: string,
+                          after?: (data: CommandResponse) => Promise<void>) {
+  if (runningCommand.value) return
+  runningCommand.value = id
   commandMessage.value = ''
   commandError.value = ''
   try {
-    const r = await fetch('/api/commands/ledger_backfill', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ confirm: true }),
-    })
-    const data: CommandResponse = await r.json().catch(() => ({}))
-    if (!r.ok) throw new Error(data.error || data.message || `HTTP ${r.status}`)
-    commandMessage.value = data.message || '回填完成。'
-    await load()
+    const data = await postCommand(id)
+    commandMessage.value = data.message || '命令已完成。'
+    if (after) await after(data)
   } catch (e: any) {
-    commandError.value = '回填失败：' + (e?.message || '网络错误')
+    commandMessage.value = ''
+    commandError.value = failurePrefix + (e?.message || '网络错误')
   } finally {
-    backfillLoading.value = false
+    runningCommand.value = ''
   }
+}
+
+async function runBackfill() {
+  if (!backfillCommand.value) return
+  await runCommand('ledger_backfill', '回填失败：', load)
+}
+
+async function runRefreshCalibration() {
+  if (!refreshCalibrationCommand.value) return
+  await runCommand('refresh_calibration', '刷新校准失败：', load)
+}
+
+async function exportReport() {
+  if (!exportCommand.value) return
+  await runCommand('export_accuracy_report', '导出失败：', async (data) => {
+    const payload = data.data || {}
+    const content = typeof payload.content === 'string' ? payload.content : ''
+    const filename = typeof payload.filename === 'string'
+      ? payload.filename : 'accuracy-report.md'
+    const contentType = typeof payload.contentType === 'string'
+      ? payload.contentType : 'text/markdown;charset=utf-8'
+    if (!content) throw new Error('报告正文为空')
+    const url = URL.createObjectURL(new Blob([content], { type: contentType }))
+    const a = document.createElement('a')
+    a.href = url
+    a.download = filename
+    a.click()
+    URL.revokeObjectURL(url)
+  })
 }
 
 onMounted(load)

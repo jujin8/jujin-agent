@@ -171,6 +171,13 @@ final class CapabilityWiring {
                 bus.register(com.jujin.agent.command.LedgerBackfillCommand.DESCRIPTOR,
                     new com.jujin.agent.command.LedgerBackfillCommand(
                         c.get(com.jujin.agent.judgment.LedgerBackfill.class)));
+                bus.register(com.jujin.agent.command.RefreshCalibrationCommand.DESCRIPTOR,
+                    new com.jujin.agent.command.RefreshCalibrationCommand(
+                        c.get(com.jujin.agent.judgment.LedgerStats.class)));
+                bus.register(com.jujin.agent.command.ExportAccuracyReportCommand.DESCRIPTOR,
+                    new com.jujin.agent.command.ExportAccuracyReportCommand(
+                        c.get(com.jujin.agent.judgment.LedgerStats.class),
+                        c.get(com.jujin.agent.judgment.LedgerBackfill.class)));
                 return bus;
             });
         b.contribute(com.jujin.agent.runtime.tool.Ability.class)

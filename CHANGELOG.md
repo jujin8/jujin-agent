@@ -2,19 +2,22 @@
 
 > 最后更新: 2026-11-13 | jujin-agent v0.1.12
 
-## 产品命令总线：CommandDescriptor / CommandBus 与三端回填样板（2026-11-13）
+## 产品命令总线：CommandDescriptor / CommandBus 与三端样板（2026-11-13）
 
 - 新增 `CommandDescriptor` / `CommandBus` / `CommandHandler` / `CommandResult`：
   产品命令有稳定 id、参数 schema、副作用、成本、幂等标记；结果同时带结构化 data
   与给 agent 的文本；
 - 新增 `GET /api/commands`（命令目录）与 `POST /api/commands/{id}`（执行）；
   写命令要求显式 `confirm=true`，账户只来自请求上下文；
-- `/reports` 增加「回填到期决策」按钮，走 `ledger_backfill` 命令；TUI 新增
-  `/backfill`，Agent 侧通过 `CommandAbility` 暴露同名 Tool，三端共用同一个
-  `CommandBus` 执行体；
-- Agent Tool 继续使用既有 `Sensitivity.WRITE` 审批闸；命令 HTTP 适配器只做
-  confirm 闸，不另写权限；
-- 新增能力池 `commands`，路由 131 → 133；测试 1816 → 1826。
+- 注册三个命令：`ledger_backfill`（写）、`refresh_calibration`（只读重算）、
+  `export_accuracy_report`（只读生成 Markdown）；
+- `/reports` 增加「回填到期决策」「刷新校准」「导出报告」按钮；TUI 增加
+  `/backfill`、`/calibrate`、`/export`；Agent 侧通过 `CommandAbility` 暴露同名
+  Tool，三端共用同一个 `CommandBus` 执行体；
+- 导出命令把完整 Markdown 放在 `toolText` 给 Agent，`data.content` 给 Web/TUI；
+- Agent Tool 继续使用既有 `Sensitivity` 审批闸；命令 HTTP 适配器只做 confirm 闸，
+  不另写权限；
+- 新增能力池 `commands`，路由 131 → 133；测试 1816 → 1829。
 
 ---
 ## 准确率报告页与 TUI /report（2026-11-13）

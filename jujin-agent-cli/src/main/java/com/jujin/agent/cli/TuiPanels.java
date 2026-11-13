@@ -171,6 +171,19 @@ public final class TuiPanels {
                     + " · 未到期 " + num(data, "skippedNotMature")
                     + " · 无数据 " + num(data, "skippedNoData"));
             }
+            if (data != null && data.containsKey("calibration")) {
+                var cal = data.getArray("calibration");
+                if (cal != null) {
+                    for (int i = 0; i < cal.size(); i++) {
+                        var c = cal.getObject(i);
+                        Double claimed = c.getDouble("claimedAvgPercent");
+                        out.add("  " + str(c, "band") + "：宣称 "
+                            + (claimed == null ? "—" : String.format("%.1f%%", claimed))
+                            + " → 实际 " + rate(c.getDouble("actualHitRate"))
+                            + "（" + num(c, "samples") + " 条）");
+                    }
+                }
+            }
             return out;
         } catch (RuntimeException e) {
             return List.of("（命令响应解析失败：" + e.getMessage() + "）");

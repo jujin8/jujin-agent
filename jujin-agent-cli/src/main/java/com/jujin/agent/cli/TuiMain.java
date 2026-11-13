@@ -149,6 +149,8 @@ public final class TuiMain {
                       /continue        继续发送（解除 /stop 造成的队列暂停）
                       /report          准确率报告（质量/胜率/校准）
                       /backfill        回填到期决策（与 Web 报告页同一命令）
+                      /calibrate       刷新校准（只读重算）
+                      /export          导出准确率报告（Markdown 文件）
                       /model           LLM 用量与缓存命中
                       /data            渠道限流与压力
                       /sched           定时任务列表
@@ -177,6 +179,8 @@ public final class TuiMain {
             }
             case "/report", "/accuracy" -> printAccuracy(t);
             case "/backfill" -> runBackfill(t);
+            case "/calibrate" -> runCalibration(t);
+            case "/export" -> exportAccuracyReport(t);
             case "/model" -> printLlm(t);
             case "/data" -> printDataCoverage(t);
             case "/sched" -> printSchedules(t);
@@ -636,6 +640,45 @@ public final class TuiMain {
         String pending = getForAccount("/api/ledger/pending");
         for (String line : TuiPanels.accuracyReport(stats, pending)) {
             t.writer().println(line);
+        }
+        t.writer().flush();
+    }
+
+    /** `/calibrate`：重新计算校准快照（只读，不改账本）。 */
+    private void runCalibration(Terminal t) {
+        String json = postJsonForAccount("/api/commands/refresh_calibration", "{}");
+        for (String line : TuiPanels.commandResult(json)) {
+            t.writer().println(line);
+        }
+        t.writer().flush();
+    }
+
+    /** `/export`：生成与 Web 相同的报告并写到当前目录。 */
+    private void exportAccuracyReport(Terminal t) {
+        String json = postJsonForAccount("/api/commands/export_accuracy_report", "{}");
+        try {
+            var r = com.jujin.freeway.commons.json.JsonUtils.parseObject(json);
+            if (!"OK".equals(r.getString("status"))) {
+                for (String line : TuiPanels.commandResult(json)) t.writer().println(line);
+                t.writer().flush();
+                return;
+            }
+            var data = r.getObject("data");
+            String content = data == null ? null : data.getString("content");
+            String rawName = data == null ? null : data.getString("filename");
+            if (content == null || content.isBlank()) {
+                t.writer().println("✗ 报告正文为空，未写文件");
+                t.writer().flush();
+                return;
+            }
+            String name = rawName == null || rawName.isBlank()
+                ? "accuracy-report.md" : Path.of(rawName).getFileName().toString();
+            Path out = Path.of(name).toAbsolutePath();
+            Files.writeString(out, content, java.nio.charset.StandardCharsets.UTF_8);
+            t.writer().println("✓ 报告已导出：" + out + "（" + content.length() + " 字符）");
+        } catch (Exception e) {
+            t.writer().println("✗ 导出失败：" + (e.getMessage() == null
+                ? e.getClass().getSimpleName() : e.getMessage()));
         }
         t.writer().flush();
     }
