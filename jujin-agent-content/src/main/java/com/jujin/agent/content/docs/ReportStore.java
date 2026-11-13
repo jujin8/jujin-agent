@@ -18,6 +18,7 @@ import java.nio.file.Path;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -170,6 +171,69 @@ public final class ReportStore {
         }
     }
 
+    /**
+     * 校验某账户报告索引与对象正文是否一致。只读检查，不自动删/补。
+     */
+    public IndexAudit audit(String accountId) {
+        requireAccount(accountId);
+        ensureIndexMigrated(accountId);
+        var issues = new ArrayList<IndexAudit.Issue>();
+        var indexed = new HashSet<String>();
+        int rows = 0;
+        try {
+            for (Row r : databases.forAccount(accountId).query(
+                    "SELECT report_id, md_key, html_key FROM report_index WHERE account_id = ?",
+                    accountId).list(Row.class)) {
+                rows++;
+                String md = r.string("md_key");
+                String html = r.string("html_key");
+                if (md == null || md.isBlank()) {
+                    issues.add(new IndexAudit.Issue("MISSING_MD_KEY",
+                        r.string("report_id"), "索引没有 Markdown 对象键"));
+                } else {
+                    indexed.add(md);
+                    checkBody(objects, md, issues);
+                }
+                if (html == null || html.isBlank()) {
+                    issues.add(new IndexAudit.Issue("MISSING_HTML_KEY",
+                        r.string("report_id"), "索引没有 HTML 对象键"));
+                } else {
+                    indexed.add(html);
+                    checkBody(objects, html, issues);
+                }
+            }
+        } catch (RuntimeException e) {
+            issues.add(new IndexAudit.Issue("INDEX_ERROR", accountId, e.getMessage()));
+        }
+
+        int objectCount = 0;
+        try {
+            for (var info : objects.list(BUCKET, prefix(accountId))) {
+                if (!fileName(info.key()).startsWith("agent-")) continue;
+                objectCount++;
+                if (!indexed.contains(info.key())) {
+                    issues.add(new IndexAudit.Issue("ORPHAN_REPORT_BODY", info.key(),
+                        "报告正文没有被索引行引用"));
+                }
+            }
+        } catch (IOException e) {
+            issues.add(new IndexAudit.Issue("STORAGE_ERROR", prefix(accountId), e.getMessage()));
+        }
+        return new IndexAudit(accountId, rows, objectCount, List.copyOf(issues));
+    }
+
+    private static void checkBody(ObjectStoragePort objects, String key,
+                                  List<IndexAudit.Issue> issues) {
+        try {
+            if (objects.get(BUCKET, key).isEmpty()) {
+                issues.add(new IndexAudit.Issue("MISSING_REPORT_BODY", key,
+                    "报告索引指向的对象不存在"));
+            }
+        } catch (IOException e) {
+            issues.add(new IndexAudit.Issue("STORAGE_ERROR", key, e.getMessage()));
+        }
+    }
+
     /** 对象键 → 展示用文件名。 */
     public static String fileName(String key) {
         if (key == null) return "";
@@ -189,7 +253,8 @@ public final class ReportStore {
         });
     }
 
-    private void upsertIndex(String accountId, Draft d, String mdKey, String htmlKey, boolean indexed) {
+    private void upsertIndex(String accountId, Draft d, String mdKey, String htmlKey, boolean indexed)
+            throws IOException {
         try {
             var db = databases.forAccount(accountId);
             String sql = "INSERT INTO report_index(account_id, report_id, title, md_key, html_key, "
@@ -199,7 +264,7 @@ public final class ReportStore {
             db.execute(sql, accountId, d.reportId(), d.title(), mdKey, htmlKey, indexed,
                 Instant.now().toEpochMilli());
         } catch (RuntimeException e) {
-            LOG.warn("报告索引写入失败（正文已落对象存储）: {}", e.getMessage());
+            throw new IOException("报告索引写入失败（正文已落对象存储）", e);
         }
     }
 

@@ -108,7 +108,8 @@ cloud/DB 测试直连真实 PostgreSQL（默认本机 `jujin8`，`JJ_TEST_POSTGR
 key `<id>/reports|documents|inbox/...`）；本地是文件系统，cloud 当前落共享 PG
 `cloud_object`，后续可换 S3/OSS 适配器。文档索引元数据落账户库 `document_index`，报告索引落 `report_index`
 （本地 SQLite / cloud Postgres），不再用对象 JSONL 读改写或每次列对象；
-`ReportStore` 的 `Saved` 返回对象键而不是 `Path`。
+`ReportStore` 的 `Saved` 返回对象键而不是 `Path`。两个 store 提供
+`audit(accountId)` 只读一致性校验（缺失/孤儿/哈希/字符数），不自动修复。
 
 **文档读取**: `read_document` 的 PDF 分支走 `PdfBoxTextExtractor`（PDFBox 2.0.37，
 32MB / 200 页 / 30s，只抽嵌入文字）；扫描件无文字走 `PdfOcrExtractor` 降级，

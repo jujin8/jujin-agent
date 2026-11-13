@@ -18,6 +18,7 @@ import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Optional;
@@ -109,7 +110,8 @@ public final class DocumentStore {
             objects.put(BUCKET, bodyKey(accountId, sha), content.getBytes(StandardCharsets.UTF_8),
                 "text/plain; charset=utf-8");
         } catch (IOException e) {
-            LOG.warn("抽取物化写对象存储失败（不阻断本次调用）: {}", e.getMessage());
+            // 正文没写成功就不能写索引：否则会留下指向空正文的索引行
+            throw new IllegalStateException("抽取物化写对象存储失败: " + e.getMessage(), e);
         }
 
         String id = kind.name() + ":" + (kind == Kind.WEB ? uri : sha);
@@ -145,6 +147,66 @@ public final class DocumentStore {
         return readIndex(accountId).stream().filter(r -> r.id().equals(id)).findFirst();
     }
 
+    /**
+     * 校验某账户的文档索引与对象正文是否一致。只读检查，不删除/补写任何数据。
+     *
+     * <p>检查项：索引行正文存在、SHA-256 一致、字符数一致；对象正文是否有索引；
+     * 是否还残留旧的 {@code documents/index.jsonl} 对象。
+     */
+    public IndexAudit audit(String accountId) {
+        ensureIndexMigrated(accountId);
+        var refs = readIndex(accountId);
+        var issues = new ArrayList<IndexAudit.Issue>();
+        String prefix = requireAccount(accountId) + "/" + DOCUMENTS + "/";
+        var indexedSha = new HashSet<String>();
+        for (SourceRef ref : refs) {
+            indexedSha.add(ref.sha256());
+            String key = bodyKey(accountId, ref.sha256());
+            try {
+                var body = objects.get(BUCKET, key);
+                if (body.isEmpty()) {
+                    issues.add(new IndexAudit.Issue("MISSING_BODY", key,
+                        "索引 " + ref.id() + " 指向的正文不存在"));
+                    continue;
+                }
+                String text = new String(body.get(), StandardCharsets.UTF_8);
+                if (!sha256(text).equals(ref.sha256())) {
+                    issues.add(new IndexAudit.Issue("HASH_MISMATCH", key,
+                        "正文哈希与索引不一致"));
+                }
+                if (text.length() != ref.chars()) {
+                    issues.add(new IndexAudit.Issue("CHARS_MISMATCH", key,
+                        "正文字符数 " + text.length() + " != 索引 " + ref.chars()));
+                }
+            } catch (IOException e) {
+                issues.add(new IndexAudit.Issue("STORAGE_ERROR", key, e.getMessage()));
+            }
+        }
+
+        int bodies = 0;
+        try {
+            for (var info : objects.list(BUCKET, prefix)) {
+                String key = info.key();
+                if (key.endsWith("/" + INDEX_FILE)) {
+                    issues.add(new IndexAudit.Issue("LEGACY_INDEX_OBJECT", key,
+                        "旧索引对象仍存在，应在迁移后清理"));
+                    continue;
+                }
+                if (!key.endsWith(".txt")) continue;
+                bodies++;
+                String name = key.substring(key.lastIndexOf('/') + 1);
+                String sha = name.substring(0, name.length() - 4);
+                if (!indexedSha.contains(sha)) {
+                    issues.add(new IndexAudit.Issue("ORPHAN_BODY", key,
+                        "正文对象没有被任何索引行引用"));
+                }
+            }
+        } catch (IOException e) {
+            issues.add(new IndexAudit.Issue("STORAGE_ERROR", prefix, e.getMessage()));
+        }
+        return new IndexAudit(accountId, refs.size(), bodies, List.copyOf(issues));
+    }
+
     private String bodyKey(String accountId, String sha256) {
         return requireAccount(accountId) + "/" + DOCUMENTS + "/" + sha256 + ".txt";
     }
@@ -165,9 +227,14 @@ public final class DocumentStore {
                 java.util.List.of("account_id", "doc_id"),
                 java.util.List.of("doc_kind", "uri", "title", "sha256", "chars",
                     "truncated", "published_at", "fetched_at"));
-        db.execute(sql, accountId, ref.id(), ref.kind().name(), ref.uri(), ref.title(),
-            ref.sha256(), ref.chars(), ref.truncated(), ref.publishedAt(),
-            ref.fetchedAt().toEpochMilli());
+        try {
+            db.execute(sql, accountId, ref.id(), ref.kind().name(), ref.uri(), ref.title(),
+                ref.sha256(), ref.chars(), ref.truncated(), ref.publishedAt(),
+                ref.fetchedAt().toEpochMilli());
+        } catch (RuntimeException e) {
+            // 索引没写成功就不能对调用方宣称已物化；正文成为孤儿，由 audit 报出
+            throw new IllegalStateException("文档索引写入失败: " + e.getMessage(), e);
+        }
     }
 
     private List<SourceRef> readIndex(String accountId) {
