@@ -7,8 +7,12 @@ import com.jujin.agent.storage.db.AccountDatabases;
 import com.jujin.freeway.commons.json.JsonUtils;
 import com.jujin.freeway.db.Row;
 import com.jujin.freeway.ioc.annotation.Inject;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
+import java.time.Duration;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -16,17 +20,31 @@ import java.util.Optional;
 import java.util.UUID;
 
 /**
- * 命令审计 + 幂等重放存储。
+ * 命令审计 + 幂等执行占位。
  *
- * <p>审计不是日志：它要能回答“谁在何时从哪个入口执行了什么、结果如何”。
- * 幂等键只在 descriptor 声明 idempotent 时由 {@link SimpleCommandBus} 使用；
- * 同账户+同命令+同键返回第一次的结果，不重复执行写操作。
+ * <p>不是“先查再执行”：那样两个并发请求会同时 miss，然后都执行写操作。
+ * 这里用 `command_audit` 的
+ * {@code (account_id, command_id, idempotency_key)} 唯一索引做**原子占位**：
+ * 先插入 RUNNING 行，只有一个请求能拿到所有权；其余请求读到 RUNNING（或已完成结果）。
+ *
+ * <p>占位超过 {@value #STALE_MINUTES} 分钟视为进程崩溃遗留，允许下一次请求接管；
+ * 正常命令完成时把同一行改成最终结果，不重复插入。
  */
 public final class CommandAuditStore {
 
+    private static final Logger LOG = LoggerFactory.getLogger(CommandAuditStore.class);
+    private static final int STALE_MINUTES = 30;
+    private static final String RUNNING = "RUNNING";
+
+    /** claim 的结果：拿到执行权 / 已完成可重放 / 正在执行。 */
+    public sealed interface Claim permits Acquired, Replay, Busy { }
+    public record Acquired(String id) implements Claim { }
+    public record Replay(CommandResult result) implements Claim { }
+    public record Busy() implements Claim { }
+
     /** 审计列表的一行（给管理端/排障用）。 */
     public record Entry(String id, String commandId, String origin, String idempotencyKey,
-                        ToolStatus status, String message, String detail,
+                        String status, String message, String detail,
                         Map<String, Object> data, Instant createdAt) { }
 
     private final AccountDatabases databases;
@@ -36,47 +54,37 @@ public final class CommandAuditStore {
         this.databases = databases;
     }
 
-    /** 幂等命中：同一账户+命令+键返回首次结果。 */
-    public Optional<CommandResult> find(String accountId, String commandId, String key) {
-        if (accountId == null || accountId.isBlank() || commandId == null
-            || commandId.isBlank() || key == null || key.isBlank()) {
-            return Optional.empty();
-        }
+    /**
+     * 原子占位：同一账户+命令+键只有一个请求能拿到执行权。
+     * 已完成的键直接重放；仍在执行的键返回 Busy。
+     */
+    public Claim claim(String accountId, CommandInvocation invocation) {
+        String id = UUID.randomUUID().toString();
+        String now = Instant.now().toString();
         try {
-            var row = databases.forAccount(accountId).query(
-                    "SELECT status, message, detail, data_json, tool_text, succeeded, failed"
-                        + " FROM command_audit WHERE account_id = :a AND command_id = :c"
-                        + " AND idempotency_key = :k ORDER BY created_at DESC LIMIT 1")
-                .param("a", accountId).param("c", commandId).param("k", key)
-                .one(Row.class).orElse(null);
-            if (row == null) return Optional.empty();
-            return Optional.of(new CommandResult(
-                ToolStatus.valueOf(String.valueOf(row.raw("status"))),
-                parseData(row.raw("data_json")),
-                str(row.raw("message")),
-                row.raw("detail") == null ? null : String.valueOf(row.raw("detail")),
-                intOf(row.raw("succeeded")), intOf(row.raw("failed")),
-                row.raw("tool_text") == null ? str(row.raw("message"))
-                    : String.valueOf(row.raw("tool_text"))));
-        } catch (RuntimeException e) {
-            return Optional.empty();
+            insertRunning(id, accountId, invocation, now);
+            return new Acquired(id);
+        } catch (RuntimeException conflict) {
+            Row row = rowByKey(accountId, invocation.commandId(), invocation.idempotencyKey());
+            if (row == null) throw conflict;
+            String status = str(row.raw("status"));
+            if (!RUNNING.equals(status)) {
+                return new Replay(toResult(row));
+            }
+            String old = str(row.raw("created_at"));
+            if (stale(old) && takeOver(accountId, str(row.raw("id")), old, now)) {
+                return new Acquired(str(row.raw("id")));
+            }
+            return new Busy();
         }
     }
 
-    /** 记录一次执行；失败只 WARN，不改变命令结果。 */
-    public void record(String accountId, CommandInvocation invocation, CommandResult result) {
+    /** 完成占位：更新原行，不插入第二条。 */
+    public void complete(String accountId, String id, CommandResult result) {
         try {
-            String id = UUID.randomUUID().toString();
-            databases.forAccount(accountId).query("INSERT INTO command_audit "
-                    + "(id, account_id, command_id, origin, idempotency_key, status, message,"
-                    + " detail, data_json, tool_text, succeeded, failed, created_at)"
-                    + " VALUES (:id, :a, :c, :o, :k, :st, :msg, :detail, :data, :tool,"
-                    + " :ok, :bad, :at)")
-                .param("id", id)
-                .param("a", accountId)
-                .param("c", invocation.commandId())
-                .param("o", invocation.origin().name())
-                .param("k", invocation.idempotencyKey())
+            databases.forAccount(accountId).query("UPDATE command_audit SET status = :st, message = :msg,"
+                    + " detail = :detail, data_json = :data, tool_text = :tool,"
+                    + " succeeded = :ok, failed = :bad WHERE id = :id")
                 .param("st", result.status().name())
                 .param("msg", result.message())
                 .param("detail", result.detail())
@@ -84,27 +92,145 @@ public final class CommandAuditStore {
                 .param("tool", result.toolText())
                 .param("ok", result.succeeded())
                 .param("bad", result.failed())
-                .param("at", Instant.now().toString())
+                .param("id", id)
                 .execute();
         } catch (RuntimeException e) {
-            org.slf4j.LoggerFactory.getLogger(CommandAuditStore.class)
-                .warn("命令审计写入失败（不影响执行） {}: {}", invocation.commandId(), e.getMessage());
+            LOG.warn("命令审计完成写入失败（不影响结果） {}: {}", id, e.getMessage());
         }
     }
 
-    /** 当前账户最近的命令审计（按时间倒序）。 */
-    public List<Entry> recent(String accountId, int limit) {
-        int n = Math.max(1, Math.min(200, limit));
+    /** 非幂等/无键命令：直接写一条完成记录。 */
+    public void record(String accountId, CommandInvocation invocation, CommandResult result) {
         try {
-            return databases.forAccount(accountId).query(
-                    "SELECT id, command_id, origin, idempotency_key, status, message, detail,"
-                        + " data_json, created_at FROM command_audit"
-                        + " WHERE account_id = :a ORDER BY created_at DESC LIMIT :n")
-                .param("a", accountId).param("n", n).list(Row.class).stream()
-                .map(CommandAuditStore::entry)
-                .toList();
+            insertCompleted(UUID.randomUUID().toString(), accountId, invocation, result,
+                Instant.now().toString());
+        } catch (RuntimeException e) {
+            LOG.warn("命令审计写入失败（不影响执行） {}: {}", invocation.commandId(), e.getMessage());
+        }
+    }
+
+    /** 幂等命中：只看已完成行；RUNNING 由 {@link #claim} 处理。 */
+    public Optional<CommandResult> find(String accountId, String commandId, String key) {
+        if (blank(accountId) || blank(commandId) || blank(key)) return Optional.empty();
+        try {
+            Row row = databases.forAccount(accountId).query("SELECT status, message, detail, data_json, tool_text,"
+                    + " succeeded, failed FROM command_audit"
+                    + " WHERE account_id = :a AND command_id = :c AND idempotency_key = :k"
+                    + " AND status <> :running ORDER BY created_at DESC LIMIT 1")
+                .param("a", accountId).param("c", commandId).param("k", key)
+                .param("running", RUNNING).one(Row.class).orElse(null);
+            return row == null ? Optional.empty() : Optional.of(toResult(row));
+        } catch (RuntimeException e) {
+            return Optional.empty();
+        }
+    }
+
+    /** 当前账户最近的命令审计（旧调用）。 */
+    public List<Entry> recent(String accountId, int limit) {
+        return recent(accountId, limit, 0, null, null, null);
+    }
+
+    /** 当前账户审计，支持来源/命令/状态过滤和 offset。 */
+    public List<Entry> recent(String accountId, int limit, int offset,
+                              String origin, String commandId, String status) {
+        int n = Math.max(1, Math.min(200, limit));
+        int off = Math.max(0, offset);
+        try {
+            var sql = new StringBuilder(
+                "SELECT id, command_id, origin, idempotency_key, status, message, detail,"
+                    + " data_json, created_at FROM command_audit WHERE account_id = :a");
+            var params = new LinkedHashMap<String, Object>();
+            params.put("a", accountId);
+            appendFilters(sql, params, origin, commandId, status);
+            sql.append(" ORDER BY created_at DESC LIMIT :n OFFSET :off");
+            var q = databases.forAccount(accountId).query(sql.toString());
+            params.forEach(q::param);
+            return q.param("n", n).param("off", off).list(Row.class).stream()
+                .map(CommandAuditStore::entry).toList();
         } catch (RuntimeException e) {
             return List.of();
+        }
+    }
+
+    /** 与 {@link #recent} 同口径的总数。 */
+    public long count(String accountId, String origin, String commandId, String status) {
+        try {
+            var sql = new StringBuilder(
+                "SELECT COUNT(*) FROM command_audit WHERE account_id = :a");
+            var params = new LinkedHashMap<String, Object>();
+            params.put("a", accountId);
+            appendFilters(sql, params, origin, commandId, status);
+            var q = databases.forAccount(accountId).query(sql.toString());
+            params.forEach(q::param);
+            return q.one(Long.class).orElse(0L);
+        } catch (RuntimeException e) {
+            return 0;
+        }
+    }
+
+    private void insertRunning(String id, String accountId, CommandInvocation invocation,
+                               String now) {
+        databases.forAccount(accountId).query("INSERT INTO command_audit "
+                + "(id, account_id, command_id, origin, idempotency_key, status, message,"
+                + " detail, data_json, tool_text, succeeded, failed, created_at)"
+                + " VALUES (:id, :a, :c, :o, :k, :st, NULL, NULL, NULL, NULL, 0, 0, :at)")
+            .param("id", id).param("a", accountId).param("c", invocation.commandId())
+            .param("o", invocation.origin().name()).param("k", invocation.idempotencyKey())
+            .param("st", RUNNING).param("at", now).execute();
+    }
+
+    private void insertCompleted(String id, String accountId, CommandInvocation invocation,
+                                 CommandResult result, String now) {
+        databases.forAccount(accountId).query("INSERT INTO command_audit "
+                + "(id, account_id, command_id, origin, idempotency_key, status, message,"
+                + " detail, data_json, tool_text, succeeded, failed, created_at)"
+                + " VALUES (:id, :a, :c, :o, :k, :st, :msg, :detail, :data, :tool,"
+                + " :ok, :bad, :at)")
+            .param("id", id).param("a", accountId).param("c", invocation.commandId())
+            .param("o", invocation.origin().name()).param("k", invocation.idempotencyKey())
+            .param("st", result.status().name()).param("msg", result.message())
+            .param("detail", result.detail())
+            .param("data", JsonUtils.stringify(result.data()))
+            .param("tool", result.toolText())
+            .param("ok", result.succeeded()).param("bad", result.failed())
+            .param("at", now).execute();
+    }
+
+    private boolean takeOver(String accountId, String id, String oldCreatedAt, String now) {
+        try {
+            return databases.forAccount(accountId).query("UPDATE command_audit SET status = :running,"
+                    + " created_at = :now, message = NULL, detail = NULL, data_json = NULL,"
+                    + " tool_text = NULL, succeeded = 0, failed = 0"
+                    + " WHERE id = :id AND status = :running AND created_at = :old")
+                .param("running", RUNNING).param("now", now).param("id", id)
+                .param("old", oldCreatedAt).execute().rows() > 0;
+        } catch (RuntimeException e) {
+            return false;
+        }
+    }
+
+    private Row rowByKey(String accountId, String commandId, String key) {
+        return databases.forAccount(accountId).query("SELECT id, status, message, detail, data_json, tool_text,"
+                + " succeeded, failed, created_at FROM command_audit"
+                + " WHERE account_id = :a AND command_id = :c AND idempotency_key = :k"
+                + " ORDER BY created_at DESC LIMIT 1")
+            .param("a", accountId).param("c", commandId).param("k", key)
+            .one(Row.class).orElse(null);
+    }
+
+    private static void appendFilters(StringBuilder sql, Map<String, Object> params,
+                                      String origin, String commandId, String status) {
+        if (!blank(origin)) {
+            sql.append(" AND origin = :origin");
+            params.put("origin", origin);
+        }
+        if (!blank(commandId)) {
+            sql.append(" AND command_id = :command");
+            params.put("command", commandId);
+        }
+        if (!blank(status)) {
+            sql.append(" AND status = :status");
+            params.put("status", status);
         }
     }
 
@@ -112,9 +238,20 @@ public final class CommandAuditStore {
         return new Entry(str(row.raw("id")), str(row.raw("command_id")),
             str(row.raw("origin")), row.raw("idempotency_key") == null ? null
             : str(row.raw("idempotency_key")),
-            ToolStatus.valueOf(str(row.raw("status"))), str(row.raw("message")),
+            str(row.raw("status")), str(row.raw("message")),
             row.raw("detail") == null ? null : str(row.raw("detail")),
             parseData(row.raw("data_json")), instant(row.raw("created_at")));
+    }
+
+    private static CommandResult toResult(Row row) {
+        return new CommandResult(
+            ToolStatus.valueOf(str(row.raw("status"))),
+            parseData(row.raw("data_json")),
+            str(row.raw("message")),
+            row.raw("detail") == null ? null : str(row.raw("detail")),
+            intOf(row.raw("succeeded")), intOf(row.raw("failed")),
+            row.raw("tool_text") == null ? str(row.raw("message"))
+                : str(row.raw("tool_text")));
     }
 
     private static Map<String, Object> parseData(Object raw) {
@@ -124,6 +261,20 @@ public final class CommandAuditStore {
         } catch (RuntimeException e) {
             return Map.of();
         }
+    }
+
+    private static boolean stale(String createdAt) {
+        if (createdAt == null || createdAt.isBlank()) return true;
+        try {
+            return Instant.parse(createdAt).isBefore(
+                Instant.now().minus(Duration.ofMinutes(STALE_MINUTES)));
+        } catch (RuntimeException e) {
+            return true;
+        }
+    }
+
+    private static boolean blank(String s) {
+        return s == null || s.isBlank();
     }
 
     private static String str(Object raw) {

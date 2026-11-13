@@ -2,6 +2,18 @@
 
 > 最后更新: 2026-11-13 | jujin-agent v0.1.12
 
+## CommandBus：并发幂等与审计查询（2026-11-13）
+
+- 幂等从“先查再执行”改为数据库**原子占位**：`command_audit` 的
+  `account + command + idempotency_key` 唯一索引先插入 RUNNING；
+  并发同键只有一个请求执行，其余得到 Busy 或完成后重放；
+- RUNNING 超过 30 分钟视为进程遗留，允许下一次请求接管；
+- `GET /api/commands/audit` 支持 `limit/offset/origin/command/status`，
+  返回 `total/limit/offset/count/audit`；
+- 新增并发同键测试、审计过滤/计数测试；
+- 路由保持 141；测试 1845 → 1847。
+
+---
 ## CommandBus：来源、审计与幂等（2026-11-13）
 
 - `CommandInvocation` 增加 `origin`（WEB/TUI/AGENT）与 `idempotencyKey`；

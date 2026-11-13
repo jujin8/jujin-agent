@@ -141,22 +141,51 @@ public final class CommandHandlers {
         @Override
         public void handle(HttpContext ctx) throws Exception {
             int limit = com.jujin.agent.web.support.ApiSupport.intParam(ctx, "limit", 50);
+            int offset = com.jujin.agent.web.support.ApiSupport.intParam(ctx, "offset", 0);
+            String origin = ctx.queryParam("origin").orElse("").strip();
+            if (!origin.isBlank()) {
+                try {
+                    origin = CommandOrigin.parse(origin).name();
+                } catch (IllegalArgumentException e) {
+                    ctx.sendJson(400, Map.of("error", e.getMessage()));
+                    return;
+                }
+            } else {
+                origin = null;
+            }
+            String command = ctx.queryParam("command").orElse("").strip();
+            if (command.isBlank()) command = null;
+            String status = ctx.queryParam("status").orElse("").strip().toUpperCase(java.util.Locale.ROOT);
+            if (!status.isBlank() && !java.util.Set.of(
+                    "RUNNING", "OK", "PARTIAL", "FAILED", "NEEDS_APPROVAL", "DENIED").contains(status)) {
+                ctx.sendJson(400, Map.of("error", "status 只能是 RUNNING/OK/PARTIAL/FAILED/NEEDS_APPROVAL/DENIED"));
+                return;
+            }
+            if (status.isBlank()) status = null;
             String accountId = accounts.id();
             var rows = new ArrayList<Map<String, Object>>();
-            for (var e : audit.recent(accountId, limit)) {
+            for (var e : audit.recent(accountId, limit, offset, origin, command, status)) {
                 var m = new LinkedHashMap<String, Object>();
                 m.put("id", e.id());
                 m.put("command", e.commandId());
                 m.put("origin", e.origin());
                 m.put("idempotencyKey", e.idempotencyKey());
-                m.put("status", e.status().name());
+                m.put("status", e.status());
                 m.put("message", e.message());
                 m.put("detail", e.detail());
                 m.put("data", e.data());
                 m.put("createdAt", e.createdAt() == null ? null : e.createdAt().toString());
                 rows.add(m);
             }
-            ctx.sendJson(200, Map.of("account", accountId, "count", rows.size(), "audit", rows));
+            long total = audit.count(accountId, origin, command, status);
+            var out = new LinkedHashMap<String, Object>();
+            out.put("account", accountId);
+            out.put("total", total);
+            out.put("limit", Math.max(1, Math.min(200, limit)));
+            out.put("offset", Math.max(0, offset));
+            out.put("count", rows.size());
+            out.put("audit", rows);
+            ctx.sendJson(200, out);
         }
     }
 

@@ -30,7 +30,7 @@ class CommandAuditStoreTest {
             store.record("local", invocation, result);
 
             var found = store.find("local", "ledger_backfill", "key-1").orElseThrow();
-            assertEquals(ToolStatus.OK, found.status());
+            assertEquals(ToolStatus.OK.name(), found.status().name());
             assertEquals("回填完成", found.message());
             assertEquals(3, found.data().get("filled"));
             assertTrue(store.find("local", "ledger_backfill", "other").isEmpty());
@@ -44,4 +44,27 @@ class CommandAuditStoreTest {
             db.close();
         }
     }
+    @Test
+    void filtersAndCountsAudit(@TempDir Path dir) {
+        var db = new AccountDatabases(dir);
+        try {
+            var store = new CommandAuditStore(db);
+            var ctx = AbilityContext.local("CN");
+            store.record("local", new CommandInvocation(ctx, "cmd_a",
+                Map.of(), CommandOrigin.WEB, null), CommandResult.ok(Map.of(), "a"));
+            store.record("local", new CommandInvocation(ctx, "cmd_b",
+                Map.of(), CommandOrigin.TUI, null), CommandResult.ok(Map.of(), "b"));
+
+            assertEquals(2, store.count("local", null, null, null));
+            assertEquals(1, store.count("local", "TUI", null, null));
+            assertEquals(1, store.count("local", null, "cmd_a", null));
+            var tui = store.recent("local", 10, 0, "TUI", null, null);
+            assertEquals(1, tui.size());
+            assertEquals("cmd_b", tui.get(0).commandId());
+            assertEquals(1, store.recent("local", 10, 1, null, null, null).size());
+        } finally {
+            db.close();
+        }
+    }
+
 }

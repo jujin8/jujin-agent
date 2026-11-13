@@ -62,14 +62,24 @@ public final class SimpleCommandBus implements CommandBus {
         }
 
         // 幂等键只对声明 idempotent 的命令生效；同账户+命令+键返回首次结果。
+        String claimId = null;
         if (audit != null && entry.descriptor().idempotent()
             && invocation.idempotencyKey() != null) {
-            var prior = audit.find(invocation.context().accountId(),
-                invocation.commandId(), invocation.idempotencyKey());
-            if (prior.isPresent()) {
-                LOG.info("命令幂等重放 {} key={} origin={}", invocation.commandId(),
-                    invocation.idempotencyKey(), invocation.origin());
-                return prior.get();
+            try {
+                var claim = audit.claim(invocation.context().accountId(), invocation);
+                if (claim instanceof CommandAuditStore.Replay replay) {
+                    LOG.info("命令幂等重放 {} key={} origin={}", invocation.commandId(),
+                        invocation.idempotencyKey(), invocation.origin());
+                    return replay.result();
+                }
+                if (claim instanceof CommandAuditStore.Busy) {
+                    return CommandResult.failed("同一幂等键的命令正在执行，请稍后用同一键重试");
+                }
+                claimId = ((CommandAuditStore.Acquired) claim).id();
+            } catch (RuntimeException e) {
+                // 审计存储不可用时不能把命令整体打死；降级为无幂等执行。
+                LOG.warn("命令幂等占位失败，降级为无幂等执行 {}: {}",
+                    invocation.commandId(), e.getMessage());
             }
         }
 
@@ -85,7 +95,11 @@ public final class SimpleCommandBus implements CommandBus {
         }
         if (audit != null) {
             try {
-                audit.record(invocation.context().accountId(), invocation, result);
+                if (claimId != null) {
+                    audit.complete(invocation.context().accountId(), claimId, result);
+                } else {
+                    audit.record(invocation.context().accountId(), invocation, result);
+                }
             } catch (RuntimeException e) {
                 // 审计是旁路，失败不能改变命令结果。
                 LOG.warn("命令审计失败（不影响执行） {}: {}", invocation.commandId(), e.getMessage());
