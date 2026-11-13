@@ -60,6 +60,7 @@ public final class ReportStore {
     public ReportStore(@Inject("homeDir") Path baseDir, DocumentStore docs) {
         this.home = baseDir;
         this.docs = docs;
+        migrateLegacyOnce();
     }
 
     /** 生成草稿（不落盘）。 */
@@ -104,7 +105,7 @@ public final class ReportStore {
         var unknown = new ArrayList<String>();
         if (docs != null) {
             for (String s : d.sources()) {
-                if (docs.find(s).isEmpty()) unknown.add(s);
+                if (docs.find(accountId, s).isEmpty()) unknown.add(s);
             }
         }
 
@@ -119,7 +120,7 @@ public final class ReportStore {
 
         boolean indexed = false;
         if (index && docs != null) {
-            docs.materialize(Kind.ARTIFACT, md.getFileName().toString(), d.title(),
+            docs.materialize(accountId, Kind.ARTIFACT, md.getFileName().toString(), d.title(),
                 d.markdown(), false, LocalDate.now().toString());
             indexed = true;
         }
@@ -144,6 +145,31 @@ public final class ReportStore {
                 .toList();
         } catch (IOException e) {
             return List.of();
+        }
+    }
+
+    /** 旧全局 {@code outputs/reports} 归入 local（只做一次；目标有数据就不覆盖）。 */
+    private void migrateLegacyOnce() {
+        Path legacy = home.resolve(StoragePaths.OUTPUTS_REPORTS);
+        if (!Files.isDirectory(legacy)) return;
+        Path target = dir(com.jujin.agent.storage.AccountContext.LOCAL_ID);
+        try {
+            boolean hasData = false;
+            if (Files.isDirectory(target)) {
+                try (var existing = Files.list(target)) {
+                    hasData = existing.findAny().isPresent();
+                }
+            }
+            if (hasData) return;
+            Files.createDirectories(target);
+            try (var files = Files.list(legacy)) {
+                for (Path f : (Iterable<Path>) files::iterator) {
+                    Path dest = target.resolve(f.getFileName());
+                    if (!Files.exists(dest)) Files.move(f, dest);
+                }
+            }
+        } catch (IOException e) {
+            LOG.warn("旧报告迁移失败（不影响新位置使用）：{}", e.getMessage());
         }
     }
 

@@ -105,7 +105,7 @@ class DocumentAbilityTest {
         // 物化后能被本地检索找到（投喂变成资产）
         var docs = new DocumentStore(homeDir);
         var search = new com.jujin.agent.content.docs.DocSearchStore(docs);
-        var r = search.search("硅料", 5, null, null, null);
+        var r = search.search("local", "硅料", 5, null, null, null);
         assertEquals(1, r.hits().size(), "投喂内容应进入本地语料");
     }
 

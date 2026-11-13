@@ -46,7 +46,7 @@ class ToolDeclarationsTest {
             com.jujin.agent.content.fetch.FetchChannel.localOnly(new WebFetcher()),
             new DocSearchStore(docs),
             new com.jujin.agent.content.search.SiteRegistry(java.util.Map.of()), docs)
-            .registerInto(reg);
+            .registerInto(reg, AccountContext.local().accountId());
         new DocumentAbility(new InboxStore(homeDir), docs).registerInto(reg, AccountContext.local());
         new ReportAbility(new ReportStore(homeDir, docs), null).registerInto(reg, AccountContext.local().accountId());
         new DiagnosisAbility(fakePort()).registerInto(reg, AccountContext.local(), Market.CN);

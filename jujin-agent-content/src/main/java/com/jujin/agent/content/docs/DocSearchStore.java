@@ -15,7 +15,7 @@ import java.util.Set;
  *
  * <p><b>为什么需要它</b>：`web_search` 是看外部世界的窗口，但真正天天用的是
  * "翻自己的账本" —— "三个月前我怎么判断这只票""那份研报里怎么讲硅料价格"。
- * 这些内容已经落在 {@code outputs/extract}，不检索等于没用。
+ * 这些内容已经落在 {@code accounts/<id>/documents}，不检索等于没用。
  *
  * <p><b>为什么先不用 Lucene（如实记录的取舍）</b>：Lucene 需要三个 jar（core/queryparser/
  * analysis），当前环境离线取不到。而 jujin 的语料规模是"千级文档"，线性扫描完全够用。
@@ -61,14 +61,18 @@ public final class DocSearchStore {
      * @param to    只搜该日期之前（可空）
      * @param kinds 限定来源类型（空 = 全部）
      */
-    public Result search(String query, int limit, LocalDate from, LocalDate to,
+    public Result search(String accountId, String query, int limit, LocalDate from, LocalDate to,
                          Set<DocumentStore.Kind> kinds) {
+        if (accountId == null || accountId.isBlank()) {
+            return new Result(List.of(), true,
+                "本地检索缺少账户（不能跨账户检索语料）");
+        }
         if (query == null || query.isBlank()) {
             return new Result(List.of(), false, "查询为空");
         }
         List<DocumentStore.SourceRef> refs;
         try {
-            refs = docs.list();
+            refs = docs.list(accountId);
         } catch (RuntimeException e) {
             // 索引读不出来 ≠ 没命中 —— 必须区分，否则模型会以为"这事没发生过"
             LOG.warn("doc_search 读取索引失败: {}", e.getMessage());
@@ -84,7 +88,7 @@ public final class DocSearchStore {
             if (kinds != null && !kinds.isEmpty() && !kinds.contains(ref.kind())) continue;
             if (!inWindow(ref, from, to)) continue;
 
-            String text = docs.textOf(ref.sha256()).orElse("");
+            String text = docs.textOf(accountId, ref.sha256()).orElse("");
             if (text.isEmpty()) continue;
 
             int score = score(text, q);

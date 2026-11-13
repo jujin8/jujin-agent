@@ -36,11 +36,17 @@ public final class LocalCorpusSource implements EvidenceSource {
         String text = query == null ? "" : query.text();
         if (text == null || text.isBlank()) return EvidenceResult.empty("查询词为空");
         int limit = query.limit() <= 0 ? 8 : query.limit();
+        String accountId = query.structured() == null ? null
+            : query.structured().get("accountId");
+        if (accountId == null || accountId.isBlank()) {
+            return EvidenceResult.failed(EvidenceStatus.BAD_RESPONSE,
+                "本地检索缺少账户（不能跨账户检索语料）");
+        }
         // 工具层过滤（from/to）优先；没给才用 scope.asOf（回测/历史模式）
         LocalDate from = parseDate(query.structured().get("from"));
         LocalDate to = parseDate(query.structured().get("to"));
         if (to == null && scope != null) to = scope.asOf();
-        var r = search.search(text, limit, from, to, java.util.Set.of());
+        var r = search.search(accountId, text, limit, from, to, java.util.Set.of());
         if (r.failed()) return EvidenceResult.failed(EvidenceStatus.BAD_RESPONSE, r.note());
         if (r.hits().isEmpty()) return EvidenceResult.empty(r.note());
         Instant now = Instant.now();

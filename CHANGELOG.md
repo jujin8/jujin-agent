@@ -2,6 +2,20 @@
 
 > 最后更新: 2026-11-13 | jujin-agent v0.1.12
 
+## 账户化：文档抽取链路（2026-11-13）
+
+`DocumentStore` / `DocSearchStore` 从共享 `outputs/extract` 迁到账户维度：
+
+- `materialize/textOf/list/find/indexSize` 全部显式接收 `accountId`，物化到
+  `accounts/<id>/documents/`；
+- `doc_search` 通过 `LocalCorpusSource` 强制带账户，缺账户直接失败，不回落共享语料；
+- `web_fetch` / `web_search` 的网页物化、`DocumentAbility` 的投喂、`ReportStore`
+  的引用校验与 `index=true` 存档都带账户；
+- 旧全局 `outputs/extract` 首次启动归入 `local`；
+- `MemoryCatalog` 新增 `documents` ACCOUNT scope；
+- 测试 1783 → 1787。
+
+---
 ## 账户化：ReportStore（2026-11-13）
 
 报告草稿与存档从全局内存/`outputs/reports` 迁到账户维度：

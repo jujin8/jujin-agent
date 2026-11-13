@@ -85,22 +85,24 @@ public final class WebAbility implements com.jujin.agent.runtime.tool.Ability {
     /** 带 run 级账本的工具面：证据编号跨调用连续（PM agent 走这条）。 */
     public java.util.List<Tool> toolsFor(com.jujin.agent.runtime.tool.AbilityContext ctx,
                                          EvidenceLedger ledger) {
-        return java.util.List.of(webFetch(ledger), docSearch(ledger), webSearch(ledger));
+        String accountId = ctx.accountId();
+        return java.util.List.of(webFetch(accountId, ledger), docSearch(accountId, ledger),
+            webSearch(accountId, ledger));
     }
 
-    public void registerInto(ToolRegistry reg) {
-        registerInto(reg, null);
+    public void registerInto(ToolRegistry reg, String accountId) {
+        registerInto(reg, null, accountId);
     }
 
-    public void registerInto(ToolRegistry reg, EvidenceLedger ledger) {
-        reg.register(webFetch(ledger));
-        reg.register(docSearch(ledger));
-        reg.register(webSearch(ledger));
+    public void registerInto(ToolRegistry reg, EvidenceLedger ledger, String accountId) {
+        reg.register(webFetch(accountId, ledger));
+        reg.register(docSearch(accountId, ledger));
+        reg.register(webSearch(accountId, ledger));
     }
 
     // ── web_fetch ───────────────────────────────────────────
 
-    Tool webFetch(EvidenceLedger ledger) {
+    Tool webFetch(String accountId, EvidenceLedger ledger) {
         return new Tool() {
             @Override public String name() { return "web_fetch"; }
             @Override public String description() {
@@ -133,7 +135,7 @@ public final class WebAbility implements com.jujin.agent.runtime.tool.Ability {
                 }
                 var r = evidence.retrieve(SRC_FETCH, EvidenceQuery.structured(Map.of("url", url)), scope(), ledger);
                 return switch (r.status()) {
-                    case OK -> ToolResult.ok(formatFetched(r.items().get(0)));
+                    case OK -> ToolResult.ok(formatFetched(accountId, r.items().get(0)));
                     case BLOCKED -> ToolResult.failed("抓取被拒绝：" + r.note());
                     case EMPTY -> ToolResult.failed(
                         "抓取到了但正文为空（可能是脚本渲染页面或二进制内容）：" + url);
@@ -172,10 +174,11 @@ public final class WebAbility implements com.jujin.agent.runtime.tool.Ability {
         return "需要 url，或 site + params 其中之一。";
     }
 
-    private String formatFetched(Evidence e) {
+    private String formatFetched(String accountId, Evidence e) {
         // 物化：抓一次留一份，报告可复核、下次可检索
         var ref = docs == null ? null
-            : docs.materialize(DocumentStore.Kind.WEB, e.uri(), e.title(), e.text(), e.truncated(), null);
+            : docs.materialize(accountId, DocumentStore.Kind.WEB, e.uri(), e.title(),
+                e.text(), e.truncated(), null);
         var sb = new StringBuilder();
         String suspect = ContentQuality.boilerplateReason(e.text());
         if (suspect != null) {
@@ -198,7 +201,7 @@ public final class WebAbility implements com.jujin.agent.runtime.tool.Ability {
 
     // ── doc_search ──────────────────────────────────────────
 
-    Tool docSearch(EvidenceLedger ledger) {
+    Tool docSearch(String accountId, EvidenceLedger ledger) {
         return new Tool() {
             @Override public String name() { return "doc_search"; }
             @Override public String description() {
@@ -220,6 +223,7 @@ public final class WebAbility implements com.jujin.agent.runtime.tool.Ability {
                 String query = String.valueOf(args.get("query")).trim();
                 int limit = args.get("limit") instanceof Number n ? n.intValue() : 5;
                 var structured = new LinkedHashMap<String, String>();
+                structured.put("accountId", accountId);
                 putIfPresent(structured, "from", args.get("from"));
                 putIfPresent(structured, "to", args.get("to"));
 
@@ -253,7 +257,7 @@ public final class WebAbility implements com.jujin.agent.runtime.tool.Ability {
 
     // ── web_search ──────────────────────────────────────────
 
-    Tool webSearch(EvidenceLedger ledger) {
+    Tool webSearch(String accountId, EvidenceLedger ledger) {
         return new Tool() {
             @Override public String name() { return "web_search"; }
             @Override public String description() {
@@ -289,7 +293,7 @@ public final class WebAbility implements com.jujin.agent.runtime.tool.Ability {
                     var news = evidence.retrieve(SRC_NEWS,
                         new EvidenceQuery(term, Map.of(), limit), scope(), ledger);
                     if (news.usable()) return ToolResult.ok(formatNews(news));
-                    return siteSearchFallback(term, ledger);
+                    return siteSearchFallback(accountId, term, ledger);
                 }
                 if (!r.usable()) {
                     // 鉴权 / 限流 / 网络 / 解析 —— 都要说清，并给替代路径。
@@ -340,7 +344,7 @@ public final class WebAbility implements com.jujin.agent.runtime.tool.Ability {
      * <p>必须**标注来源与局限**：这是搜索结果页的正文，夹着导航与广告；把它当成"结构化结果"
      * 会让模型把页脚链接当资料。返回里同时给出"想要干净结果该怎么配"。
      */
-    ToolResult siteSearchFallback(String term, EvidenceLedger ledger) {
+    ToolResult siteSearchFallback(String accountId, String term, EvidenceLedger ledger) {
         var bing = sites.find("bing").orElse(null);
         if (bing == null) {
             return ToolResult.failed("外部搜索未配置（WEBSEARCH_PROVIDER=none），且内置搜索站点不可用。"
@@ -365,7 +369,8 @@ public final class WebAbility implements com.jujin.agent.runtime.tool.Ability {
         }
         var e = r.items().get(0);
         var ref = docs == null ? null
-            : docs.materialize(DocumentStore.Kind.WEB, e.uri(), e.title(), e.text(), e.truncated(), null);
+            : docs.materialize(accountId, DocumentStore.Kind.WEB, e.uri(), e.title(),
+                e.text(), e.truncated(), null);
         var sb = new StringBuilder();
         sb.append(head).append('\n')
           .append("注意：这是搜索结果页的正文，含导航/广告噪声；引用前核对标题、来源与日期。")

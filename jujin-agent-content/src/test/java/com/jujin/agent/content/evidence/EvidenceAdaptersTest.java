@@ -74,11 +74,11 @@ class EvidenceAdaptersTest {
     @Test
     void localCorpusReturnsMaterializedDocs(@TempDir Path home) {
         var docs = new DocumentStore(home);
-        docs.materialize(DocumentStore.Kind.WEB, "https://ex.example/a", "某公告",
+        docs.materialize("local", DocumentStore.Kind.WEB, "https://ex.example/a", "某公告",
             "公司公告：控股股东拟减持不超过百分之二", false, "2026-11-01");
         var src = new LocalCorpusSource(new DocSearchStore(docs));
 
-        var r = src.retrieve(com.jujin.agent.storage.evidence.EvidenceQuery.keywords("减持", 5),
+        var r = src.retrieve(new com.jujin.agent.storage.evidence.EvidenceQuery("减持", java.util.Map.of("accountId", "local"), 5),
             EvidenceScope.live(null, "test"));
 
         assertEquals(EvidenceStatus.OK, r.status());
@@ -92,7 +92,7 @@ class EvidenceAdaptersTest {
     void localCorpusEmptySaysWhy(@TempDir Path home) {
         var docs = new DocumentStore(home);
         var src = new LocalCorpusSource(new DocSearchStore(docs));
-        var r = src.retrieve(com.jujin.agent.storage.evidence.EvidenceQuery.keywords("减持", 5),
+        var r = src.retrieve(new com.jujin.agent.storage.evidence.EvidenceQuery("减持", java.util.Map.of("accountId", "local"), 5),
             EvidenceScope.live(null, "test"));
         assertEquals(EvidenceStatus.EMPTY, r.status());
         assertNotNull(r.note());

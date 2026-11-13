@@ -151,7 +151,7 @@ public void registerInto(ToolRegistry reg, AccountContext account) {
                         // **明确告知不支持**，绝不返回空正文（否则模型会断言"文件里没内容"）
                         return ToolResult.failed("无法读取 " + name + "：" + ex.note());
                     }
-                    var ref = docs.materialize(DocumentStore.Kind.UPLOAD, name,
+                    var ref = docs.materialize(account.accountId(), DocumentStore.Kind.UPLOAD, name,
                         ex.title(), ex.text(), ex.truncated(), null);
 
                     var sb = new StringBuilder();

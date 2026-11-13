@@ -91,7 +91,7 @@ class ReportAbilityTest {
         assertTrue(out.contains("已进检索：是"), out);
 
         var search = new com.jujin.agent.content.docs.DocSearchStore(docs);
-        var hits = search.search("硅料", 5, null, null,
+        var hits = search.search("local", "硅料", 5, null, null,
             java.util.Set.of(DocumentStore.Kind.ARTIFACT));
         assertEquals(1, hits.hits().size(), "存档的报告应能被 doc_search 搜到");
     }
@@ -162,6 +162,21 @@ class ReportAbilityTest {
             .startsWith(homeDir.resolve("accounts/alice/reports")),
             "报告应写入账户目录，实际：" + store.savedReports("alice").get(0));
         assertNotEquals(alice.reportId(), bob.reportId());
+    }
+
+    /** 存档进检索也必须按账户隔离。 */
+    @Test
+    void indexedReportIsAccountScoped(@TempDir Path homeDir) throws Exception {
+        var docs = new DocumentStore(homeDir);
+        var store = new ReportStore(homeDir, docs);
+        var d = store.draft("alice", "硅料分析", "硅料价格有望见底", List.of());
+        store.save("alice", d.reportId(), true);
+
+        var search = new com.jujin.agent.content.docs.DocSearchStore(docs);
+        assertEquals(1, search.search("alice", "硅料", 5, null, null,
+            java.util.Set.of(DocumentStore.Kind.ARTIFACT)).hits().size());
+        assertTrue(search.search("bob", "硅料", 5, null, null,
+            java.util.Set.of(DocumentStore.Kind.ARTIFACT)).hits().isEmpty());
     }
 
 }
