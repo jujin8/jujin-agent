@@ -232,6 +232,21 @@
                             <workingDirectory>${project.basedir}</workingDirectory>
                         </configuration>
                     </execution>
+                    <!-- 前端顶层路由 ↔ 后端 SPA fallthrough 白名单。
+                         新增前端 history 路由却漏改 SpaFallbackHandler.PATHS 时，
+                         本地 build/单测都不会红，线上表现为深链刷新 404。 -->
+                    <execution>
+                        <id>check-spa-routes</id>
+                        <phase>verify</phase>
+                        <goals><goal>exec</goal></goals>
+                        <configuration>
+                            <executable>bash</executable>
+                            <arguments>
+                                <argument>${project.basedir}/scripts/check-spa-routes.sh</argument>
+                            </arguments>
+                            <workingDirectory>${project.basedir}</workingDirectory>
+                        </configuration>
+                    </execution>
                     <execution>
                         <id>check-deps</id>
                         <phase>verify</phase>

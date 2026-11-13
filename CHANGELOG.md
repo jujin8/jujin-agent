@@ -2,6 +2,14 @@
 
 > 最后更新: 2026-11-13 | jujin-agent v0.1.12
 
+## SPA 顶层路由同步校验（2026-11-13）
+
+- 新增 `scripts/check-spa-routes.sh`：解析前端 `router/index.ts` 顶层路由并对比
+  `SpaFallbackHandler.PATHS`；漏改或多出都会直接失败；
+- 脚本绑定到 `mvn verify`，并在 README 的单端口访问说明中给出单独运行命令；
+- 测试 1839，不新增测试代码。
+
+---
 ## 单端口 SPA 深链 fallthrough（2026-11-13）
 
 - 后端新增 `SpaFallbackHandler` 与前端 history 路由的显式映射：

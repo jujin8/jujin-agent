@@ -56,7 +56,7 @@ A 股 AI 量化 Agent 平台：行情数据采集 → 53 因子 × 5 策略评�
 
 ```bash
 # 后端-only 迭代（不构建前端）
-mvn -o -DskipFrontend=true verify        # 全量：编译 + 1839 个测试 + 五道架构断言
+mvn -o -DskipFrontend=true verify        # 全量：编译 + 1839 个测试 + 六道架构断言
 
 # 单端口部署：构建并嵌入前端，再由同一个 8080 提供页面 + API
 mvn -pl jujin-agent-app -am install -DskipTests
@@ -92,13 +92,21 @@ cd jujin-agent-frontend && npm install && npm run dev   # http://127.0.0.1:3000
 `jujin-agent-frontend/src/router/index.ts` 与
 `jujin-agent-app/src/main/java/com/jujin/agent/web/handler/SpaFallbackHandler.java` 的 `PATHS`。
 
+校验脚本：
+
+```bash
+bash scripts/check-spa-routes.sh
+```
+
+它会对比两份清单，漏改或多出路由都会直接非零退出；该检查已绑定在 `mvn verify`。
+
 cloud profile 入口（`CloudApp`）使用共享 Postgres 存储：需要 `JJ_CLOUD_POSTGRES_URL`（或
 `agent.cloud.postgres.url`）以及部署时提供的 PostgreSQL JDBC 驱动；迁移脚本在
 `jujin-agent-cloud/src/main/resources/db/schema/cloud/`，连接池参数见 `CloudDatabase`。
 
 LLM 配置（诊断必需）：`LLM_API_KEY`（或 `DEEPSEEK_API_KEY`）+ `LLM_BASE_URL`。完整配置见 `docs/configuration.md`。
 
-## 架构断言（五道守卫）
+## 架构断言（六道守卫）
 
 全部绑在 `mvn verify`，命中即构建失败：
 
@@ -109,6 +117,7 @@ LLM 配置（诊断必需）：`LLM_API_KEY`（或 `DEEPSEEK_API_KEY`）+ `LLM_B
 | `check-cycles.sh` | 包级不得互相 `import` |
 | `check-packages.sh` | quant 包依赖 DAG + 契约面方向 + 端口化债务零容忍 + 长活唯一落点 + 提示词唯一装配点 + 图机不认节点 + 业务日期只来自注入时钟 |
 | `check-unused-deps.sh` | 外部依赖声明了却不用（含未登记） |
+| `check-spa-routes.sh` | 前端顶层路由与 `SpaFallbackHandler.PATHS` 一致（单端口深链） |
 
 **各自的误报/漏报边界见 `docs/refactor-state.md` 的「五道守卫」一节；静态断言共同的盲区
 （反射、JDBC 驱动、容器装配、配置里的类名）与运行期怎么兜底，见同一文档的
@@ -118,7 +127,7 @@ LLM 配置（诊断必需）：`LLM_API_KEY`（或 `DEEPSEEK_API_KEY`）+ `LLM_B
 
 - `AGENTS.md` — 项目工作指南（架构总览、API 端点速查、数据层、诊断引擎、IoC 约定）
 - `STORAGE.md` — 存储布局：三个根、五个公开库、私有根目录树
-- `scripts/*.sh` — 五道架构断言；查法与误报边界见 `docs/refactor-state.md` 的「五道守卫」
+- `scripts/*.sh` — 六道架构断言；查法与误报边界见 `docs/refactor-state.md` 的「五道守卫」
 - `scripts/export-session-fixture.py` — 把真实会话导出成上下文压缩评测的 fixture（脱敏 + 自动挑事实候选）
 - `tools/llm-stub/LlmStub.java` — **可预期的模型端桩**：按剧本让某个角色拒答 / 429 / 5xx / 超时 / 慢响应 / 半截 JSON / 空响应 / 传输中断 / 先要工具 / 流式 SSE（`--fail none|429|5xx|timeout|slow|trunc|empty|empty-content|drop|tool-calls|sse`），其余返回合法 JSON。
   用来验证"模型出错时应用怎么表现"（重试次数、错误措辞、质量门、完整性摘要、缓存行为）。
