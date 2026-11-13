@@ -22,6 +22,16 @@
 - 测试 1800 → 1801。
 
 ---
+## 决策账本质量语义与 pending 到期视图（2026-11-13）
+
+- `decision_ledger` 增加 `quality/coverage/quality_reason`（本地 V606 / cloud V6）；
+- 诊断落账时标记 `OK/PARTIAL/DEGRADED/FAILED`；失败/降级/未知质量不进胜率与校准；
+- `confidence=0` 视为未知，不参与平均置信度与校准；
+- 旧历史行默认 `UNKNOWN`，不静默当成正常判断；
+- 新增 `GET /api/ledger/pending`：待回填/到期日/maturity/quality；
+- 测试 1802 → 1809。
+
+---
 ## 文档/报告索引 JSONL 导出接口（2026-11-13）
 
 - 新增 `GET /api/content-index/documents/export`；

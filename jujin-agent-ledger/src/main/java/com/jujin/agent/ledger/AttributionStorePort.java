@@ -43,6 +43,10 @@ public interface AttributionStorePort extends AttributionPort, DecisionHistoryPo
 
     void recordDecision(String accountId, String diagnosisId, Decision d, String source);
 
+    /** 带质量/覆盖度标记的写入；失败诊断保留审计但不进胜率。 */
+    void recordDecision(String accountId, String diagnosisId, Decision d, String source,
+                        String quality, Integer coverage, String qualityReason);
+
     List<AttributionStore.PendingDecision> pendingBackfill(String accountId, LocalDate before, int limit);
 
     void backfillDecision(String accountId, String diagnosisId, int horizonDays,

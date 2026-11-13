@@ -199,4 +199,28 @@ class LedgerBackfillTest {
             db.close();
         }
     }
+    /** 待回填视图：到期日与 maturity 与回填同一口径。 */
+    @Test
+    void pendingViewShowsDueDateAndMaturity(@TempDir Path homeDir) throws Exception {
+        var db = sqlite(homeDir.resolve("attr.db"));
+        try {
+            var ledger = new AttributionStore(new com.jujin.agent.storage.db.AccountDatabases(homeDir));
+            var klines = new KlineStore(homeDir);
+            recordDecision(ledger, "600519", "momentum");
+            var bf = backfill(ledger, klines);
+
+            var waiting = bf.pendingView("local", AS_OF.plusDays(5), 10);
+            assertEquals(1, waiting.size());
+            assertEquals("WAITING", waiting.get(0).maturity());
+            assertEquals(40, waiting.get(0).horizonDays());
+            assertTrue(waiting.get(0).daysUntilDue() > 0);
+
+            var due = bf.pendingView("local", AS_OF.plusDays(60), 10);
+            assertEquals("DUE", due.get(0).maturity());
+            assertTrue(due.get(0).daysUntilDue() <= 0);
+        } finally {
+            db.close();
+        }
+    }
+
 }

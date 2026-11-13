@@ -96,7 +96,7 @@ public final class ConfidenceCalibrator {
                                            double threshold) {
         int rawN = 0, rawHits = 0, calN = 0, calHits = 0;
         for (var d : records) {
-            if (!d.backfilled() || d.confidence() == null) continue;
+            if (!d.backfilled() || !d.usableForStats()) continue;
             if (direction(d.decision()) == 0) continue;
             boolean hit = direction(d.decision()) > 0
                 ? d.retAtHorizon() > 0 : d.retAtHorizon() < 0;
@@ -164,9 +164,8 @@ public final class ConfidenceCalibrator {
         var samples = new ArrayList<DecisionRecord>();
         if (records != null) {
             for (var d : records) {
-                if (!d.backfilled()) continue;            // 未回填的没有"对不对"
+                if (!d.backfilled() || !d.usableForStats()) continue;
                 if (direction(d.decision()) == 0) continue; // HOLD 不参与
-                if (d.confidence() == null) continue;     // 没报置信度就无从校准
                 samples.add(d);
             }
         }

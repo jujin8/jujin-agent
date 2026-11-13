@@ -174,6 +174,9 @@
     "/api/hk/watchlist": {
       "get": {"operationId": "HkWatchlist", "responses": {"200": {"description": "OK"}}, "x-handler": "HkWatchlist"}
     },
+    "/api/ledger/pending": {
+      "get": {"operationId": "Pending", "responses": {"200": {"description": "OK"}}, "x-handler": "Pending"}
+    },
     "/api/ledger/roles": {
       "get": {"operationId": "RoleVerdicts", "responses": {"200": {"description": "OK"}}, "x-handler": "RoleVerdicts"}
     },

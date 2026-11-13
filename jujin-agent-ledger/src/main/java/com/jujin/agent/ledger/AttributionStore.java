@@ -419,7 +419,8 @@ public final class AttributionStore implements AttributionStorePort {
                     r.raw("excess_at_horizon") == null ? null
                         : ((Number) r.raw("excess_at_horizon")).doubleValue(),
                     r.raw("mae") == null ? null : ((Number) r.raw("mae")).doubleValue(),
-                    asInstant(r.raw("backfilled_at"))));
+                    asInstant(r.raw("backfilled_at")),
+                    qualityOf(r.raw("quality")), r.integer("coverage")));
             } catch (RuntimeException e) {
                 LOG.warn("决策账本有一行读不出来，已跳过（as_of={} ticker={}）: {}",
                     r.raw("as_of"), r.raw("ticker"), e.getMessage());
@@ -441,6 +442,19 @@ public final class AttributionStore implements AttributionStorePort {
      * <p>为什么不在写侧一次改干净：历史行两种口径并存，读侧归一才能同时兼容；
      * 写侧新数据统一写 0–100（与诊断一致），归一只会把它换算成 0–1。
      */
+    private static String qualityOf(Object raw) {
+        String q = raw == null ? "" : String.valueOf(raw).strip();
+        return q.isEmpty() ? "UNKNOWN" : q;
+    }
+
+    private static String defaultQuality(String source) {
+        return "backtest".equals(source) ? "OK" : "UNKNOWN";
+    }
+
+    private static Integer defaultCoverage(String source) {
+        return "backtest".equals(source) ? 7 : null;
+    }
+
     static Double normalizeConfidence(Object raw) {
         if (raw == null) return null;
         double v = ((Number) raw).doubleValue();
@@ -483,32 +497,52 @@ public final class AttributionStore implements AttributionStorePort {
 
     private static void insertDecision(com.jujin.freeway.db.Database db, String accountId,
                                        String diagnosisId, Decision d, String source) {
+        insertDecision(db, accountId, diagnosisId, d, source,
+            defaultQuality(source), defaultCoverage(source), "");
+    }
+
+    private static void insertDecision(com.jujin.freeway.db.Database db, String accountId,
+                                       String diagnosisId, Decision d, String source,
+                                       String quality, Integer coverage, String qualityReason) {
         var dd = d;
         db.query("INSERT INTO decision_ledger (account_id, diagnosis_id, as_of, market,"
-                + " ticker, style, strategy, decision, position, confidence, source)"
+                + " ticker, style, strategy, decision, position, confidence, source,"
+                + " quality, coverage, quality_reason)"
                 + " VALUES (:a, :id, :as_of, :market, :ticker, :style, :strategy, :decision,"
-                + " :position, :confidence, :source)"
+                + " :position, :confidence, :source, :quality, :coverage, :quality_reason)"
                 + db.dialect().upsertClause(List.of("account_id", "diagnosis_id"),
                     List.of("as_of", "market", "ticker", "style", "strategy", "decision",
-                        "position", "confidence", "source")))
+                        "position", "confidence", "source", "quality", "coverage",
+                        "quality_reason")))
             .param("a", accountId).param("id", diagnosisId).param("as_of", dd.asOf().toString())
             .param("market", dd.market()).param("ticker", dd.ticker()).param("style", dd.style())
             .param("strategy", dd.strategy()).param("decision", dd.decision())
             .param("position", dd.position()).param("confidence", dd.confidence())
-            .param("source", source).execute();
+            .param("source", source).param("quality", quality)
+            .param("coverage", coverage).param("quality_reason", qualityReason).execute();
     }
 
     public void recordDecision(String accountId, String diagnosisId, Decision d, String source) {
+        recordDecision(accountId, diagnosisId, d, source,
+            defaultQuality(source), defaultCoverage(source), "");
+    }
+
+    /** 带质量/覆盖度的写入（诊断路径用；失败诊断保留审计但不进胜率）。 */
+    public void recordDecision(String accountId, String diagnosisId, Decision d, String source,
+                               String quality, Integer coverage, String qualityReason) {
         requireAccount(accountId);
         try {
             var db = db(accountId);
             WriteGate.shared().write(() -> db.query(
                     "INSERT INTO decision_ledger (account_id, diagnosis_id, as_of, market, ticker,"
-                        + " style, strategy, decision, position, confidence, source)"
+                        + " style, strategy, decision, position, confidence, source, quality,"
+                        + " coverage, quality_reason)"
                         + " VALUES (:account_id, :id, :as_of, :market, :ticker, :style, :strategy,"
-                        + " :decision, :position, :confidence, :source)"
+                        + " :decision, :position, :confidence, :source, :quality, :coverage,"
+                        + " :quality_reason)"
                         + db.dialect().upsertClause(List.of("account_id", "diagnosis_id"),
-                            List.of("decision", "position", "confidence", "source")))
+                            List.of("decision", "position", "confidence", "source", "quality",
+                                "coverage", "quality_reason")))
                 .param("account_id", accountId)
                 .param("id", diagnosisId)
                 .param("as_of", d.asOf())
@@ -520,6 +554,9 @@ public final class AttributionStore implements AttributionStorePort {
                 .param("position", d.position())
                 .param("confidence", d.confidence())
                 .param("source", source)
+                .param("quality", quality)
+                .param("coverage", coverage)
+                .param("quality_reason", qualityReason)
                 .execute());
         } catch (Exception e) {
             LOG.debug("decision_ledger 写入失败（不影响诊断）: {}", e.getMessage());
@@ -543,7 +580,16 @@ public final class AttributionStore implements AttributionStorePort {
      */
     public record PendingDecision(String diagnosisId, LocalDate asOf, String market,
                                   String ticker, String strategy, String decision,
-                                  int position, Double confidence, Integer horizonDays) {}
+                                  int position, Double confidence, Integer horizonDays,
+                                  String quality, Integer coverage) {
+        /** 兼容旧构造。 */
+        public PendingDecision(String diagnosisId, LocalDate asOf, String market,
+                               String ticker, String strategy, String decision,
+                               int position, Double confidence, Integer horizonDays) {
+            this(diagnosisId, asOf, market, ticker, strategy, decision, position,
+                confidence, horizonDays, "UNKNOWN", null);
+        }
+    }
 
     /**
      * 待回填的决策。
@@ -552,7 +598,7 @@ public final class AttributionStore implements AttributionStorePort {
      */
     public List<PendingDecision> pendingBackfill(String accountId, LocalDate before, int limit) {
         return db(accountId).query("SELECT diagnosis_id, as_of, market, ticker, strategy, decision,"
-                + " position, confidence, horizon_days"
+                + " position, confidence, horizon_days, quality, coverage"
                 + " FROM decision_ledger WHERE account_id = :account_id"
                 + " AND backfilled_at IS NULL AND as_of <= :before"
                 + " ORDER BY as_of LIMIT :limit")
@@ -574,7 +620,8 @@ public final class AttributionStore implements AttributionStorePort {
             str(row.raw("decision")),
             ((Number) row.raw("position")).intValue(),
             c == null ? null : ((Number) c).doubleValue(),
-            h == null ? null : ((Number) h).intValue());
+            h == null ? null : ((Number) h).intValue(),
+            qualityOf(row.raw("quality")), row.integer("coverage"));
     }
 
     /**
@@ -616,13 +663,22 @@ public final class AttributionStore implements AttributionStorePort {
      */
     public record LedgerRow(String diagnosisId, LocalDate asOf, String market, String ticker,
                             String strategy, String decision, int position, Double confidence,
-                            int horizonDays, Double ret, Double excess, Double mae) {}
+                            int horizonDays, Double ret, Double excess, Double mae,
+                            String quality, Integer coverage) {
+        /** 兼容旧构造（测试/旧调用）：默认按可用样本。 */
+        public LedgerRow(String diagnosisId, LocalDate asOf, String market, String ticker,
+                         String strategy, String decision, int position, Double confidence,
+                         int horizonDays, Double ret, Double excess, Double mae) {
+            this(diagnosisId, asOf, market, ticker, strategy, decision, position, confidence,
+                horizonDays, ret, excess, mae, "OK", 7);
+        }
+    }
 
     /** 已回填的决策（按 asOf 升序，最多 {@code limit} 条）。 */
     public List<LedgerRow> backfilledDecisions(String accountId, int limit) {
         return db(accountId).query("SELECT diagnosis_id, as_of, market, ticker, strategy, decision,"
-                + " position, confidence, horizon_days, ret_at_horizon, excess_at_horizon, mae"
-                + " FROM decision_ledger WHERE account_id = :account_id"
+                + " position, confidence, horizon_days, ret_at_horizon, excess_at_horizon, mae,"
+                + " quality, coverage FROM decision_ledger WHERE account_id = :account_id"
                 + " AND backfilled_at IS NOT NULL"
                 + " ORDER BY as_of LIMIT :limit")
             .param("account_id", accountId).param("limit", limit)

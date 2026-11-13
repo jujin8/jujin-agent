@@ -71,6 +71,29 @@ public final class LedgerBackfill {
     /** 本次回填的结果统计。 */
     public record Summary(int scanned, int filled, int skippedNotMature, int skippedNoData) {}
 
+    /** 待回填的到期视图（只读；不触发回填）。 */
+    public record PendingView(String diagnosisId, LocalDate asOf, String market, String ticker,
+                              String strategy, String decision, int position, Double confidence,
+                              int horizonDays, LocalDate dueDate, long daysUntilDue,
+                              String maturity, String quality, Integer coverage) {}
+
+    /**
+     * 当前账户的待回填视图：多少条、各自何时到期、质量如何。
+     *
+     * <p>这里只展示 `asOf <= today` 的待回填决策；到期判定与回填用同一条
+     * `horizon × 1.45` 粗估规则，避免"视图说到了、回填说没到"。
+     */
+    public List<PendingView> pendingView(String accountId, LocalDate today, int limit) {
+        return ledger.pendingBackfill(accountId, today, limit).stream().map(d -> {
+            int horizon = horizonOf(d);
+            LocalDate due = d.asOf().plusDays((long) Math.ceil(horizon * 1.45));
+            long days = java.time.temporal.ChronoUnit.DAYS.between(today, due);
+            return new PendingView(d.diagnosisId(), d.asOf(), d.market(), d.ticker(),
+                d.strategy(), d.decision(), d.position(), d.confidence(), horizon, due, days,
+                today.isBefore(due) ? "WAITING" : "DUE", d.quality(), d.coverage());
+        }).toList();
+    }
+
     /**
      * 回填所有"已到期"的决策。
      *

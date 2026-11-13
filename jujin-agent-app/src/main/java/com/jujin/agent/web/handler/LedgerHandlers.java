@@ -41,6 +41,45 @@ public final class LedgerHandlers {
         }
     }
 
+    /** `GET /api/ledger/pending` —— 待回填决策的到期视图（只读）。 */
+    public static final class Pending implements RouteHandler {
+        private final com.jujin.agent.judgment.LedgerBackfill backfill;
+        private final com.jujin.agent.web.support.RequestAccounts requestAccounts;
+
+        @Inject
+        public Pending(com.jujin.agent.judgment.LedgerBackfill backfill,
+                       com.jujin.agent.web.support.RequestAccounts requestAccounts) {
+            this.backfill = backfill;
+            this.requestAccounts = requestAccounts;
+        }
+
+        @Override public void handle(HttpContext ctx) throws Exception {
+            String accountId = requestAccounts.id();
+            var rows = new java.util.ArrayList<java.util.Map<String, Object>>();
+            for (var p : backfill.pendingView(accountId, java.time.LocalDate.now(), 500)) {
+                var m = new java.util.LinkedHashMap<String, Object>();
+                m.put("diagnosisId", p.diagnosisId());
+                m.put("asOf", p.asOf().toString());
+                m.put("market", p.market());
+                m.put("ticker", p.ticker());
+                m.put("strategy", p.strategy());
+                m.put("decision", p.decision());
+                m.put("position", p.position());
+                m.put("confidence", p.confidence());
+                m.put("horizonDays", p.horizonDays());
+                m.put("dueDate", p.dueDate().toString());
+                m.put("daysUntilDue", p.daysUntilDue());
+                m.put("maturity", p.maturity());
+                m.put("quality", p.quality());
+                m.put("coverage", p.coverage());
+                rows.add(m);
+            }
+            ctx.sendJson(200, java.util.Map.of("account", accountId,
+                "today", java.time.LocalDate.now().toString(),
+                "count", rows.size(), "pending", rows));
+        }
+    }
+
     /**
      * `GET /api/ledger/roles` —— **各分析师的历史命中率**（按角色 × 立场）。
      *

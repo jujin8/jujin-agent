@@ -127,6 +127,7 @@ public final class PmProfile {
         int directionalHits = 0;
 
         for (var d : records) {
+            if (!d.usableForStats()) continue;
             byAction.merge(d.decision() == null ? "UNKNOWN"
                     : d.decision().toUpperCase(java.util.Locale.ROOT), 1, Integer::sum);
             if (!d.backfilled()) continue;

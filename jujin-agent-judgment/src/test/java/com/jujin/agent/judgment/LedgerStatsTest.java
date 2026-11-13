@@ -158,4 +158,23 @@ class LedgerStatsTest {
         assertEquals("h40", s.byHorizon().get(0).key());
         assertEquals("h120", s.byHorizon().get(1).key());
     }
+    /** 失败/降级/未知质量的决策不进胜率；confidence=0 不算已知置信度。 */
+    @Test
+    void failedQualityAndZeroConfidenceAreExcluded() {
+        var failed = new AttributionStore.LedgerRow("failed", LocalDate.of(2024, 1, 2), "CN",
+            "600519", "value", "HOLD", 0, 0.0, 40, 0.1, 0.05, -0.01, "FAILED", 0);
+        var zeroConf = new AttributionStore.LedgerRow("zero", LocalDate.of(2024, 1, 3), "CN",
+            "600519", "value", "BUY", 20, 0.0, 40, 0.1, 0.05, -0.01, "OK", 7);
+
+        var failedOnly = LedgerStats.computeOf(List.of(failed));
+        assertEquals(0, failedOnly.totalRows(), "失败诊断不进可用样本");
+        assertEquals(1, failedOnly.excludedRows());
+        assertTrue(failedOnly.notes().stream().anyMatch(n -> n.contains("排除")), failedOnly.notes().toString());
+
+        var zero = LedgerStats.computeOf(List.of(zeroConf));
+        assertEquals(1, zero.totalRows());
+        assertTrue(zero.calibration().isEmpty(), "confidence=0 不进校准");
+        assertNull(zero.byStrategy().get(0).avgConfidence(), "confidence=0 视为未知");
+    }
+
 }

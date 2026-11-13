@@ -43,7 +43,22 @@ public interface DecisionHistoryPort {
     record DecisionRecord(LocalDate asOf, String market, String ticker, String style,
                           String strategy, String decision, int position, Double confidence,
                           Integer horizonDays, Double retAtHorizon, Double excessAtHorizon,
-                          Double mae, Instant backfilledAt) {
+                          Double mae, Instant backfilledAt, String quality, Integer coverage) {
+
+        /** 兼容旧构造：没有质量信息的历史记录按可用处理（旧调用/测试）。 */
+        public DecisionRecord(LocalDate asOf, String market, String ticker, String style,
+                              String strategy, String decision, int position, Double confidence,
+                              Integer horizonDays, Double retAtHorizon, Double excessAtHorizon,
+                              Double mae, Instant backfilledAt) {
+            this(asOf, market, ticker, style, strategy, decision, position, confidence,
+                horizonDays, retAtHorizon, excessAtHorizon, mae, backfilledAt, "OK", 7);
+        }
+
+        /** 质量合格（OK/PARTIAL）且置信度可知。UNKNOWN 不参与统计。 */
+        public boolean usableForStats() {
+            return ("OK".equals(quality) || "PARTIAL".equals(quality))
+                && confidence != null && confidence > 0;
+        }
 
         public boolean backfilled() {
             return backfilledAt != null && retAtHorizon != null;

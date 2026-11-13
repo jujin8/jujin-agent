@@ -83,6 +83,6 @@ public record DiagnosisResult(
             java.time.LocalDate.now().toString(),
             Decision.HOLD, BigDecimal.ZERO,
             error != null ? "诊断失败: " + error : "诊断失败: 未知错误",
-            List.of(), "", "", "", "", BigDecimal.ZERO, "", "", "", null, "[]", false, "");
+            List.of(), "", "", "", "", BigDecimal.ZERO, "", "", "", null, "[]", true, "诊断执行失败");
     }
 }

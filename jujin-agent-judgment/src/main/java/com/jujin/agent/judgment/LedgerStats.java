@@ -58,9 +58,9 @@ public final class LedgerStats {
      * @param calibration      置信度校准
      * @param notes            必须读的说明（口径、样本不足、HOLD 被排除等）
      */
-    public record Summary(int totalRows, int directionalTotal, List<Bucket> byStrategy,
-                          List<Bucket> byHorizon, List<Calibration> calibration,
-                          List<String> notes) {}
+    public record Summary(int totalRows, int excludedRows, int directionalTotal,
+                          List<Bucket> byStrategy, List<Bucket> byHorizon,
+                          List<Calibration> calibration, List<String> notes) {}
 
     private final AttributionStorePort ledger;
 
@@ -76,13 +76,17 @@ public final class LedgerStats {
 
     static Summary computeOf(List<AttributionStore.LedgerRow> rows) {
         var notes = new ArrayList<String>();
+        var usable = rows.stream()
+            .filter(r -> qualityUsable(r.quality()))
+            .toList();
+        int excluded = rows.size() - usable.size();
         int directionTotal = 0;
 
         var byStrategy = new TreeMap<String, List<AttributionStore.LedgerRow>>();
         // 按**数值**分组：用 TreeMap<String> 会排成 h120 < h40（字典序），
         // 展示时"40 天"排在"120 天"后面，读起来像乱了
         var byHorizon = new TreeMap<Integer, List<AttributionStore.LedgerRow>>();
-        for (var r : rows) {
+        for (var r : usable) {
             byStrategy.computeIfAbsent(r.strategy() == null || r.strategy().isBlank()
                 ? "(unknown)" : r.strategy(), k -> new ArrayList<>()).add(r);
             byHorizon.computeIfAbsent(r.horizonDays(), k -> new ArrayList<>()).add(r);
@@ -94,14 +98,21 @@ public final class LedgerStats {
         var hBuckets = new ArrayList<Bucket>();
         byHorizon.forEach((k, v) -> hBuckets.add(bucket("h" + k, v)));
 
-        var calibration = calibrate(rows);
+        var calibration = calibrate(usable);
 
-        if (rows.isEmpty()) {
-            notes.add("没有任何已回填的决策 —— 回填需要等决策到期（按策略持仓周期）。");
+        if (usable.isEmpty()) {
+            notes.add("没有任何已回填的可用决策 —— 回填需要等决策到期（按策略持仓周期）。");
+            if (excluded > 0) {
+                notes.add("另有 " + excluded + " 条已回填但质量不可用（FAILED/DEGRADED/UNKNOWN），"
+                    + "已排除，未计入胜率。");
+            }
         } else {
-            int hold = rows.size() - directionTotal;
+            int hold = usable.size() - directionTotal;
             if (hold > 0) {
                 notes.add("HOLD 共 " + hold + " 条未计入方向胜率（它没有方向预期，计入会稀释/误读）。");
+            }
+            if (excluded > 0) {
+                notes.add("已排除 " + excluded + " 条质量不可用/未知的决策，不参与胜率与校准。");
             }
             if (directionTotal > 0 && directionTotal < MIN_SAMPLES) {
                 notes.add("有方向样本仅 " + directionTotal + " 条（<" + MIN_SAMPLES
@@ -111,7 +122,7 @@ public final class LedgerStats {
                 + "「超额正确」= 跑赢策略基准 —— 两者分开看，牛市里看多几乎必对，但那不是能力。");
         }
 
-        return new Summary(rows.size(), directionTotal, List.copyOf(sBuckets),
+        return new Summary(usable.size(), excluded, directionTotal, List.copyOf(sBuckets),
             List.copyOf(hBuckets), calibration, List.copyOf(notes));
     }
 
@@ -142,7 +153,7 @@ public final class LedgerStats {
                 maeSum += r.mae();
                 worstMae = Math.min(worstMae, r.mae());
             }
-            if (r.confidence() != null) {
+            if (r.confidence() != null && r.confidence() > 0) {
                 confSum += normalizeConfidence(r.confidence());
                 confN++;
             }
@@ -179,7 +190,7 @@ public final class LedgerStats {
     static List<Calibration> calibrate(List<AttributionStore.LedgerRow> rows) {
         var bands = new LinkedHashMap<String, List<AttributionStore.LedgerRow>>();
         for (var r : rows) {
-            if (r.confidence() == null) continue;
+            if (r.confidence() == null || r.confidence() <= 0) continue;
             if (expectation(r.decision()) == 0 || r.ret() == null) continue;   // 只用有方向预期的
             bands.computeIfAbsent(bandOf(normalizeConfidence(r.confidence())), k -> new ArrayList<>()).add(r);
         }
@@ -212,6 +223,11 @@ public final class LedgerStats {
      *
      * <p>返回 0 的（HOLD / 未知）**不参与方向胜率** —— 这是本类最容易搞错的一处。
      */
+    /** 质量可用口径与 assess 的 DecisionQuality 保持一致；本模块不反向依赖 assess。 */
+    static boolean qualityUsable(String quality) {
+        return "OK".equals(quality) || "PARTIAL".equals(quality);
+    }
+
     static int expectation(String decision) {
         // 单一实现：方向词汇（含 OVERWEIGHT/UNDERWEIGHT）只在这里定义一次
         return com.jujin.agent.storage.port.DecisionDirection.of(decision);
@@ -221,6 +237,7 @@ public final class LedgerStats {
     public static Map<String, Object> toMap(Summary s) {
         var m = new LinkedHashMap<String, Object>();
         m.put("totalRows", s.totalRows());
+        m.put("excludedRows", s.excludedRows());
         m.put("directionalTotal", s.directionalTotal());
         m.put("byStrategy", s.byStrategy().stream().map(LedgerStats::bucketToMap).toList());
         m.put("byHorizon", s.byHorizon().stream().map(LedgerStats::bucketToMap).toList());

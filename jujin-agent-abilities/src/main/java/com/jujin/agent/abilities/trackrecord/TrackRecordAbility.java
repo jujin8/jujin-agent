@@ -97,7 +97,12 @@ public final class TrackRecordAbility implements Ability {
 
                 sb.append("已结算决策：").append(summary.totalRows())
                     .append(" 条；其中有方向预期（非 HOLD）").append(summary.directionalTotal())
-                    .append(" 条。\n\n");
+                    .append(" 条。\n");
+                if (summary.excludedRows() > 0) {
+                    sb.append("另有 ").append(summary.excludedRows())
+                        .append(" 条质量不可用/未知的已回填决策已排除。\n");
+                }
+                sb.append("\n");
 
                 boolean printed = false;
                 for (var b : summary.byStrategy()) {

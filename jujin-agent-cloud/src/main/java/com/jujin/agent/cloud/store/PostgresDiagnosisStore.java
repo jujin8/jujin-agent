@@ -167,11 +167,13 @@ public final class PostgresDiagnosisStore implements DiagnosisStorePort {
             String asOf = result.date() != null ? result.date() : LocalDate.now(clock).toString();
             LocalDate date = LocalDate.parse(asOf.length() > 10 ? asOf.substring(0, 10) : asOf);
             String id = market.name() + ":" + result.ticker() + ":" + style + ":" + date;
+            var quality = com.jujin.agent.assess.core.DecisionQuality.of(result);
             attribution.recordDecision(accountId, id, new com.jujin.agent.storage.port.Decision(
                 date, market.name(), result.ticker(), style, style,
                 result.decision() != null ? result.decision().name() : "HOLD",
                 result.position() != null ? result.position().intValue() : 0,
-                result.confidence() != null ? result.confidence().doubleValue() : null));
+                result.confidence() != null ? result.confidence().doubleValue() : null),
+                "diagnosis", quality.quality(), quality.coverage(), quality.reason());
             if (result.analystReports() != null) {
                 for (var r : result.analystReports()) {
                     if (r == null || r.role() == null) continue;

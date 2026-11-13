@@ -182,6 +182,7 @@ public final class DiagnosisStore implements DiagnosisStorePort {
             java.time.LocalDate date = java.time.LocalDate.parse(
                 asOf.length() > 10 ? asOf.substring(0, 10) : asOf);
             String id = market.name() + ":" + result.ticker() + ":" + style + ":" + date;
+            var quality = com.jujin.agent.assess.core.DecisionQuality.of(result);
             attribution.recordDecision(accountId, id, new com.jujin.agent.storage.port.Decision(
                 date,
                 market.name(),
@@ -190,7 +191,8 @@ public final class DiagnosisStore implements DiagnosisStorePort {
                 style,                       // strategy 暂与 style 同源（策略由风格决定）
                 result.decision() != null ? result.decision().name() : "HOLD",
                 result.position() != null ? result.position().intValue() : 0,
-                result.confidence() != null ? result.confidence().doubleValue() : null));
+                result.confidence() != null ? result.confidence().doubleValue() : null),
+                "diagnosis", quality.quality(), quality.coverage(), quality.reason());
             recordRoleOpinions(accountId, id, result, market, date);
         } catch (RuntimeException e) {
             // 账本写入失败不得影响诊断落库

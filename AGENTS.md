@@ -82,6 +82,10 @@ JJ_DATA=/Users/dzb/Projects/jujin-agent-data/data java -jar jujin-agent-app/targ
 运行态不保留裸 sessionId 兼容重载；`AccountKeyGuardTest`/`AccountBoundaryGuardTest` 与
 `scripts/check-retired.sh` 会拦住回退。
 
+**决策账本质量**: `decision_ledger` 带 `quality/coverage/quality_reason`；失败/降级/
+未知质量不进胜率与校准，`confidence=0` 视为未知；`GET /api/ledger/pending` 提供待回填
+到期视图。
+
 **存储端口**: `WatchlistPort` / `PortfolioPort` / `SessionStorePort` / `AgentMemoryPort` /
 `AccountDirectoryPort` / `UserProfilePort` / `ScheduleStorePort` / `DiagnosisStorePort` /
 `DiagnosisMemoryStore` / `AlertStorePort` / `NodeDetailStore` /
