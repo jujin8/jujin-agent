@@ -286,7 +286,8 @@ public final class TurnRunner implements AutoCloseable {
         java.util.List<String> asked = java.util.List.of();
         try {
             var ctx = new Ctx(accountId, sessionId, recorder, historySnapshot);
-            T value = GatewayTokenRegistry.call(accountId, () -> body.run(ctx));
+            String source = kind == Kind.PROGRAM ? "schedule" : "chat";
+            T value = GatewayTokenRegistry.call(accountId, source, () -> body.run(ctx));
             String businessError = failureOf == null ? null : failureOf.apply(value);
             if (businessError != null) {
                 error = businessError;

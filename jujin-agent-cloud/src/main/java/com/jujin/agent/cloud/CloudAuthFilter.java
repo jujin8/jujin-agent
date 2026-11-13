@@ -79,11 +79,16 @@ public final class CloudAuthFilter implements HttpFilter {
         }
         RequestAccount bound = request;
         String gatewayToken = ctx.header(GATEWAY_TOKEN_HEADER).orElse("").strip();
+        String source = source(ctx.path());
+        if (gatewayToken.isEmpty()) {
+            gatewayToken = GatewayTokenRegistry.get(bound.accountId(), source);
+        }
         if (gatewayToken.isEmpty() && gatewayTokens != null && gatewayTokens.enabled()) {
-            var fetched = gatewayTokens.fetchToken(bound.accountId(), source(ctx.path()));
+            var fetched = gatewayTokens.fetchToken(bound.accountId(), source);
             gatewayToken = fetched.value();
             if (!gatewayToken.isEmpty()) {
-                GatewayTokenRegistry.put(bound.accountId(), gatewayToken, fetched.expiresInSeconds());
+                GatewayTokenRegistry.put(bound.accountId(), source, gatewayToken,
+                    fetched.expiresInSeconds());
             }
         }
         String gateway = gatewayToken;

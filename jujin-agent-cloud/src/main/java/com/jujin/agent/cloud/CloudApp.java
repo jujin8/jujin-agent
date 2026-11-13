@@ -38,7 +38,7 @@ public final class CloudApp {
         bridgeEnv(CloudPostgresConfig.ENV_USERNAME, CloudPostgresConfig.USERNAME);
         bridgeEnv(CloudPostgresConfig.ENV_PASSWORD, CloudPostgresConfig.PASSWORD);
 
-        FreewayApp.create(
+        var app = FreewayApp.create(
                 new CloudModule(),
                 new DbModule(),
                 new DataModule(),
@@ -49,6 +49,15 @@ public final class CloudApp {
                 new com.jujin.freeway.http.HttpModule())
             .config(AgentConfigLoader.load(CloudApp.class.getClassLoader(), args))
             .start();
+
+        // cloud 也需要跑用户定时任务；无请求上下文时 GatewayTokenRegistry
+        // 通过 CloudModule 安装的 BFF fetcher 换 token。
+        try {
+            app.get(com.jujin.agent.scheduler.ScheduleLoop.class).start();
+        } catch (RuntimeException e) {
+            org.slf4j.LoggerFactory.getLogger(CloudApp.class)
+                .warn("cloud 定时任务循环启动失败: {}", e.getMessage());
+        }
 
         org.slf4j.LoggerFactory.getLogger(CloudApp.class)
             .info("cloud profile 已启动（内部 JWT 鉴权；BFF 入口 /internal/v1/*）");

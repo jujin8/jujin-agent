@@ -12,8 +12,13 @@
 - `LlmClientDefault` 优先使用 gateway token 作为上游 Authorization；cloud 不再需要
   `LLM_API_KEY`，供应商 key 只配置在 Gateway 的 `TG_PROVIDER_API_KEY`；
 - `LlmGateFilter` 在 `LLM_API_KEY` 为空但 BFF/内部 key 就绪时放行 LLM 路径；
-- 实测 cloud chat：agent → BFF token → Gateway → LLM 桩成功，usage ledger 记录
-  `prompt=10/completion=10/total=20`，账户隔离成立。
+- `GatewayTokenRegistry` 支持账户级的 **按 source 隔离缓存**（chat / schedule），
+  不再让定时任务复用 chat token 导致 usage 来源错记；
+- `CloudApp` 启动 `ScheduleLoop`；无 HTTP 上下文的定时任务通过已安装的 BFF
+  fetcher 按需取 token，再由 `TurnRunner` 绑定到执行线程；
+- 实测 cloud chat 与定时任务：agent → BFF token → Gateway → LLM 桩均成功；
+  定时任务的 usage ledger 来源记为 `schedule`，账户隔离成立；
+- 测试 1852 → 1854。
 
 ---
 ## 清理不可用的行情源（2026-11-13）

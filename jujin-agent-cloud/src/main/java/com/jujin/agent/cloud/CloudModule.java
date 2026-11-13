@@ -78,6 +78,19 @@ public final class CloudModule implements ModuleEx {
             .to(c -> c.get(AttributionStore.class)).primary();
         binder.bind(CloudDatabase.class).to(CloudDatabase.class);
         binder.bind(CloudGatewayTokenClient.class).to(CloudGatewayTokenClient.class);
+        // 无 BFF 请求上下文的场景（定时任务等）由 TurnRunner 按账户调用此 fetcher；
+        // 有请求上下文时 CloudAuthFilter 仍会先写入同一 registry。
+        binder.contribute(RuntimeHook.class).add("cloud.gateway-token-fetcher", new RuntimeHook() {
+            @Override public void start(com.jujin.freeway.ioc.Container c) {
+                var client = c.get(CloudGatewayTokenClient.class);
+                com.jujin.agent.runtime.identity.GatewayTokenRegistry.installFetcher(
+                    (accountId, source) -> {
+                        var token = client.fetchToken(accountId, source);
+                        return new com.jujin.agent.runtime.identity.GatewayTokenRegistry.Token(
+                            token.value(), token.expiresInSeconds());
+                    });
+            }
+        });
         binder.bind(WatchlistPort.class).id("postgres")
             .to(PostgresWatchlistStore.class).primary();
         binder.bind(AsyncRunningStore.class).id("postgres")
