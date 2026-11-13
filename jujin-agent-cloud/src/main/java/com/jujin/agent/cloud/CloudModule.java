@@ -139,6 +139,7 @@ public final class CloudModule implements ModuleEx {
         routes.add(Route.post("/internal/v1/sessions/{id}/interrupt", SessionHandlers.Interrupt.class));
         routes.add(Route.post("/internal/v1/sessions/{id}/continue", SessionHandlers.ContinueQueue.class));
         routes.add(Route.post("/internal/v1/sessions/{id}/steer", SessionHandlers.Steer.class));
+        routes.add(Route.post("/internal/v1/sessions/{id}/approvals", SessionHandlers.Approvals.class));
         routes.add(Route.get("/internal/v1/diagnose/{code}",
             AnalysisCnDiagnosisHandlers.Diagnose.class));
         routes.add(Route.get("/internal/v1/diagnose/{code}/stream",
