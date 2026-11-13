@@ -2,6 +2,19 @@
 
 > 最后更新: 2026-11-13 | jujin-agent v0.1.12
 
+## 单端口 SPA 深链 fallthrough（2026-11-13）
+
+- 后端新增 `SpaFallbackHandler` 与前端 history 路由的显式映射：
+  `/chat` `/backtest` `/batch` `/sector` `/reports` `/content-index` `/settings`
+  直接返回 `frontend/index.html`，由 Vue Router 接管；
+- `/api/**` 未知路由仍返回 JSON 404，带扩展名的静态资源缺失也仍然 404，
+  不会被 SPA shell 吞掉；
+- 使用显式路径而不是根 wildcard：Freeway `RouteIndex` 不允许根节点同时存在
+  literal 子节点和 wildcard；
+- 路由 133 → 140；测试 1836 → 1839；单端口 8080 已实测 `/reports`、
+  `/content-index` 等深链返回 HTML，`/assets/*` 正常加载。
+
+---
 ## 诊断可靠性：拒答备份 fallback 与真实/回测分栏（2026-11-13）
 
 - `LlmClientDefault` 在**主网关内容拒答**时尝试 `LLM_BACKUP_URL` 备份网关；

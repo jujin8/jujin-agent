@@ -9,7 +9,7 @@ import com.jujin.freeway.ioc.ModuleEx;
 import com.jujin.freeway.ioc.extension.Contribution;
 
 /**
- * 统一 HTTP 层 — 全仓唯一的 Route 注册点（133 条端点 / 129 个 handler 类）。
+ * 统一 HTTP 层 — 全仓唯一的 Route 注册点（140 条端点 / 130 个 handler 类）。
  *
  * <p>数字不再写"约"：这类注释一旦漂移就没人信，而不写准数又等于没写。
  * 改动路由时请同步这里（{@code Route.get/post/put/delete(} 的出现次数即条数）。
@@ -238,6 +238,12 @@ public final class HttpModule implements ModuleEx {
         r.add(Route.get("/api/scheduler", SystemHandlers.SchedulerStatus.class));
         r.add(Route.post("/api/scheduler/{id}/run", SystemHandlers.SchedulerRun.class));
         r.add(Route.get("/api/metrics/channels", com.jujin.agent.web.handler.MetricsChannelsHandler.class));
+        // 单端口 SPA fallthrough：前端 history 路由（/reports 等）没有匹配 API 时
+        // 由该 handler 返回 index.html；/api/** 与带扩展名资源仍然 404。
+        // 不使用根 wildcard：Freeway RouteIndex 不允许根节点同时有 literal + wildcard。
+        for (String path : SpaFallbackHandler.PATHS) {
+            r.add(Route.get(path, SpaFallbackHandler.class));
+        }
         r.add(Route.get("/api/schedules", SystemHandlers.SchedulesHandler.class));
         r.add(Route.post("/api/schedules", SystemHandlers.SchedulesHandler.class));
         r.add(Route.delete("/api/schedules/{id}", SystemHandlers.SchedulesHandler.class));

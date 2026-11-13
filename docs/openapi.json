@@ -388,6 +388,27 @@
     "/api/watchlist/{market}": {
       "get": {"operationId": "WatchlistGet", "responses": {"200": {"description": "OK"}}, "x-handler": "WatchlistGet"},
       "post": {"operationId": "WatchlistSave", "responses": {"200": {"description": "OK"}}, "x-handler": "WatchlistSave"}
+    },
+    "/backtest": {
+      "get": {"operationId": "SpaFallbackHandler", "responses": {"200": {"description": "OK"}}, "x-handler": "SpaFallbackHandler"}
+    },
+    "/batch": {
+      "get": {"operationId": "SpaFallbackHandler", "responses": {"200": {"description": "OK"}}, "x-handler": "SpaFallbackHandler"}
+    },
+    "/chat": {
+      "get": {"operationId": "SpaFallbackHandler", "responses": {"200": {"description": "OK"}}, "x-handler": "SpaFallbackHandler"}
+    },
+    "/content-index": {
+      "get": {"operationId": "SpaFallbackHandler", "responses": {"200": {"description": "OK"}}, "x-handler": "SpaFallbackHandler"}
+    },
+    "/reports": {
+      "get": {"operationId": "SpaFallbackHandler", "responses": {"200": {"description": "OK"}}, "x-handler": "SpaFallbackHandler"}
+    },
+    "/sector": {
+      "get": {"operationId": "SpaFallbackHandler", "responses": {"200": {"description": "OK"}}, "x-handler": "SpaFallbackHandler"}
+    },
+    "/settings": {
+      "get": {"operationId": "SpaFallbackHandler", "responses": {"200": {"description": "OK"}}, "x-handler": "SpaFallbackHandler"}
     }
   }
 }

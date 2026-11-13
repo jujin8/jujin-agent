@@ -1,5 +1,6 @@
 package com.jujin.agent.web;
 
+import com.jujin.agent.web.handler.SpaFallbackHandler;
 import com.jujin.freeway.http.route.Route;
 import com.jujin.freeway.ioc.Freeway;
 import org.junit.jupiter.api.Test;
@@ -38,7 +39,7 @@ class RouteGuardTest {
      */
     @Test
     void routeCountIsPinned() {
-        assertEquals(133, routes().size(),
+        assertEquals(140, routes().size(),
             "路由条数变化 —— 若是有意新增/删除，请同步更新此断言与 HttpModule 类注释");
     }
 
@@ -83,7 +84,11 @@ class RouteGuardTest {
     @Test
     void routesAreWellFormed() {
         for (var r : routes()) {
-            assertTrue(r.path().startsWith("/api/"), "路由不在 /api 下: " + r.path());
+            // 例外：单端口 SPA 的导航 fallthrough（/reports 等 history 路由）。
+            // 它必须继续拒绝 /api/** 与带扩展名的资源，见 SpaFallbackHandlerTest。
+            boolean spaFallback = SpaFallbackHandler.PATHS.contains(r.path());
+            assertTrue(spaFallback || r.path().startsWith("/api/"),
+                "路由不在 /api 下: " + r.path());
             assertNotNull(r.method(), r.path());
             assertNotNull(r.handler(), "路由缺少 handler: " + r.path());
         }
