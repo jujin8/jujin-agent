@@ -41,8 +41,8 @@
         │
         ▼
 ┌─────────────────────────────────────────────────────────────┐
-│  SourceAdapter SPI (21 个实现)                               │  数据源层
-│  tencent, sina, yahoo, mootdx, eastmoney, cailian,          │
+│  SourceAdapter SPI (20 个实现)                               │  数据源层
+│  tencent, sina, yahoo, eastmoney, cailian,                  │
 │  tickflow, guba, cninfo, infoway, fuyao, daban              │
 └─────────────────────────────────────────────────────────────┘
         │
@@ -94,7 +94,7 @@
                            │                    │
                            ▼                    ▼
                     ┌──────────────┐     ┌──────────────┐
-                    │ fetchIndustry│     │ mootdx.kline  │
+                    │ fetchIndustry│     │ DataFeed.fetch│
                     │  Ranking()   │     │  (仅增量)     │
                     │ fetchHotCon- │     │ KlineStore    │
                     │  cepts()     │     │  .upsert()    │
@@ -290,7 +290,7 @@ Step 2: Collect 节点 (数据采集)
     └─ klineRepo.query("600519", CN, from, to)
           → KlineStore 本地 binary 读 250 天 K 线
           → 如不足: DataFeed.collect(KLINE, ...) 直播补全
-          → mootdx-kline / BaiduKLineClient / db-kline
+          → tencent-fq-kline / db-kline
 
 2c. 计算技术指标 (纯本地, 不调用外部 API)
     ├─ TechnicalSummary.compute(bars)  → 技术面摘要

@@ -35,7 +35,7 @@ import org.slf4j.LoggerFactory;
  * 必须排在 {@code data.warmup} 之后（补的是预热过程中才发现的缺失字段）。
  *
  * <h2>为什么采集放虚拟线程</h2>
- * 名称索引是同步的（搜索接口立刻要用），但行情采集会等 mootdx 的 TCP 连接，
+ * 名称索引是同步的（搜索接口立刻要用），但行情采集会等外部网络源响应，
  * 放同步路径上等于让 HTTP 服务起不来。所以采集丢到 {@code data-warmup} 线程。
  */
 final class DataRuntimeWiring {
@@ -45,7 +45,7 @@ final class DataRuntimeWiring {
     void bind(Binder b) {
         // Warm-up — stock name index is fast, keep synchronous (needed by search API immediately).
         // Data collection is deferred to a virtual thread so the HTTP server can start serving
-        // without waiting for mootdx TCP connections. Only checks stocks stale >1 day.
+        // without waiting for external market-source calls. Only checks stocks stale >1 day.
         b.contribute(RuntimeHook.class).add("data.warmup", new RuntimeHook() {
             @Override public void start(Container c) {
                 c.get(StockInfoIndex.class).ensureLoaded();

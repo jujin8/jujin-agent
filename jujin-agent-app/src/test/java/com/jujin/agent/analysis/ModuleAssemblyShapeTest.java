@@ -34,7 +34,6 @@ import com.jujin.agent.market.adapter.GubaSentimentAdapter;
 import com.jujin.agent.market.adapter.InfowayFundamentalsAdapter;
 import com.jujin.agent.market.adapter.InfowayMarketSentimentAdapter;
 import com.jujin.agent.market.collect.MarginAdapter;
-import com.jujin.agent.market.adapter.MootdxKLineAdapter;
 import com.jujin.agent.market.adapter.SignalDataAdapter;
 import com.jujin.agent.market.adapter.SinaKLineAdapter;
 import com.jujin.agent.market.adapter.SinaQuoteAdapter;
@@ -107,7 +106,7 @@ class ModuleAssemblyShapeTest {
                 "分析师数量变了 —— ResearchManager 靠 List<Analyst> 拿可追问对象");
             assertEquals(7, c.extension(com.jujin.agent.quant.contract.StrategyPlugin.class).asMap().size(),
                 "策略插件数量变了");
-            assertEquals(21, c.extension(SourceAdapter.class).all().size(),
+            assertEquals(20, c.extension(SourceAdapter.class).all().size(),
                 "数据源适配器数量变了");
             assertEquals(6, c.extension(com.jujin.agent.market.store.TopicCache.class).all().size(),
                 "topic 缓存数量变了");
@@ -130,7 +129,7 @@ class ModuleAssemblyShapeTest {
             assertEquals(List.of(
                 "TencentQuoteAdapter", "SinaQuoteAdapter",
                 "TencentFqKLineAdapter", "DbKLineAdapter",
-                "TickFlowKLineAdapter", "SinaKLineAdapter", "YahooKLineAdapter", "MootdxKLineAdapter",
+                "TickFlowKLineAdapter", "SinaKLineAdapter", "YahooKLineAdapter",
                 "CailianPressNewsAdapter", "EastMoneyNewsAdapter", "GubaSentimentAdapter",
                 "EastMoneyFundamentalsAdapter", "FundFlowAdapter", "VolumePriceFundFlowAdapter",
                 "SignalDataAdapter", "CninfoAnnouncementAdapter",

@@ -18,7 +18,6 @@ import com.jujin.agent.storage.StockIdentity;
 
 import com.jujin.agent.storage.Market;
 
-import com.jujin.agent.market.client.BaiduKLineClient;
 
 import com.jujin.agent.market.client.TencentQuoteClient;
 
@@ -60,20 +59,17 @@ public final class MarketDataGatewayImpl implements MarketDataGateway {
     private final KlineStore klineStore;
     private final DataFeed dataFeed;
     private final TencentQuoteClient quoteClient;
-    private final BaiduKLineClient baiduKLineClient;
     private final StockInfoIndex stockInfoIndex;
     private final StockInfoEnricher stockInfoEnricher;
 
     public MarketDataGatewayImpl(@Inject KlineStore klineStore,
                        @Inject DataFeed dataFeed,
                        @Inject TencentQuoteClient quoteClient,
-                       @Inject BaiduKLineClient baiduKLineClient,
                        @Inject StockInfoIndex stockInfoIndex,
                        @Inject StockInfoEnricher stockInfoEnricher) {
         this.klineStore = klineStore;
         this.dataFeed = dataFeed;
         this.quoteClient = quoteClient;
-        this.baiduKLineClient = baiduKLineClient;
         this.stockInfoIndex = stockInfoIndex;
         this.stockInfoEnricher = stockInfoEnricher;
     }
@@ -214,12 +210,12 @@ public final class MarketDataGatewayImpl implements MarketDataGateway {
      *
      * <p>统一走 DataFeed 适配器优先级链 + 健康感知路由（与 DataBackfillService 同一入口）：
      * <ul>
-     *   <li>CN: TickFlow → Mootdx（800 根原生日/周/月线）</li>
+     *   <li>CN: TickFlow / 腾讯前复权日 K</li>
      *   <li>US: TickFlow → Sina（250 根，周/月线聚合）</li>
      *   <li>HK: TickFlow → Yahoo（2y）</li>
      * </ul>
      * 排除 db-kline：否则本地有窗口内数据链就停在缓存，网络刷新永不执行。
-     * 全部适配器失败后 CN 兜底：Baidu HTTP（日线）/ 本地日线派生（周/月线）。
+     * 全部适配器失败后 CN 兜底：本地日线派生（周/月线）。
      * 适配器自身负责持久化到 KlineStore（upsert 按日期去重合并）。
      */
     private int fetchAndStoreKLine(String code, Market market, KlinePeriod period) {
@@ -231,35 +227,24 @@ public final class MarketDataGatewayImpl implements MarketDataGateway {
         var items = dataFeed.fetch(topic, code, market, Set.of(DbKLineAdapter.NAME));
         if (!items.isEmpty()) return items.size();
 
-        if (market == Market.CN) {
-            if (period == KlinePeriod.DAILY) {
-                // 全部适配器失败 → Baidu HTTP 兜底（与回填一致）
-                try {
-                    var bars = baiduKLineClient.fetch(code);
-                    if (bars != null && !bars.isEmpty())
-                        return klineStore.upsert(bars, code, market, period);
-                } catch (Exception e) {
-                    LOG.warn("Baidu K-line fallback failed for {}: {}", code, e.getMessage());
-                }
-            } else {
-                // 周/月线兜底：从本地日线派生聚合（读原始价——周/月线与日线同为不复权口径）
-                try {
-                    var daily = klineStore.queryRaw(code, market, KlinePeriod.DAILY,
-                        LocalDate.now().minusDays(1000), LocalDate.now());
-                    if (daily != null && daily.size() >= 20) {
-                        if (period == KlinePeriod.WEEKLY) {
-                            var w = TechnicalSummary.computeWeekly(daily);
-                            if (w != null && !w.bars().isEmpty())
-                                return klineStore.upsert(w.bars(), code, market, period);
-                        } else {
-                            var m = TechnicalSummary.computeMonthly(daily);
-                            if (m != null && !m.bars().isEmpty())
-                                return klineStore.upsert(m.bars(), code, market, period);
-                        }
+        if (market == Market.CN && period != KlinePeriod.DAILY) {
+            // 周/月线兜底：从本地日线派生聚合（读原始价——周/月线与日线同为不复权口径）
+            try {
+                var daily = klineStore.queryRaw(code, market, KlinePeriod.DAILY,
+                    LocalDate.now().minusDays(1000), LocalDate.now());
+                if (daily != null && daily.size() >= 20) {
+                    if (period == KlinePeriod.WEEKLY) {
+                        var w = TechnicalSummary.computeWeekly(daily);
+                        if (w != null && !w.bars().isEmpty())
+                            return klineStore.upsert(w.bars(), code, market, period);
+                    } else {
+                        var m = TechnicalSummary.computeMonthly(daily);
+                        if (m != null && !m.bars().isEmpty())
+                            return klineStore.upsert(m.bars(), code, market, period);
                     }
-                } catch (Exception e) {
-                    LOG.warn("Derive {} K-line failed for {}: {}", period, code, e.getMessage());
                 }
+            } catch (Exception e) {
+                LOG.warn("Derive {} K-line failed for {}: {}", period, code, e.getMessage());
             }
         }
         return 0;

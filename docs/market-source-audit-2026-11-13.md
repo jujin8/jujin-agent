@@ -38,8 +38,8 @@
 
 | 源 | 现象 | 处理 |
 |---|---|---|
-| 百度股市通 K 线 | `403 hit risk` / 风控页 | `BaiduKLineClientTest` 用 Assumptions 跳过；不要当代码缺陷 |
-| Mootdx TCP | 免费服务器全部不可达 | 测试类 `@Disabled`，网络恢复后移除 |
+| 百度股市通 K 线 | `403 hit risk` / 风控页 | **已移除** `BaiduKLineClient` 及其兜底/测试 |
+| Mootdx TCP | 免费服务器全部不可达 | **已移除** `MootdxClient`、`MootdxKLineAdapter` 及测试 |
 | 东财 `push2 clist/get` | 部分时段 `Empty reply from server`（CDN/风控） | 保留 URL；股票列表有本地 `stocks.jsonl` 缓存兜底，板块有 DataFeed/降级路径，不伪造数据 |
 | Infoway | 无 API key 返回 401 | 需要 `INFOWAY_API_KEY`，不是端点失效 |
 

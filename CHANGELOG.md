@@ -2,6 +2,19 @@
 
 > 最后更新: 2026-11-13 | jujin-agent v0.1.12
 
+## 清理不可用的行情源（2026-11-13）
+
+- 删除百度 K 线：`BaiduKLineClient`、`BaiduKLineClientTest`、网关/回填兜底与绑定；
+  百度接口长期 `403 hit risk`，不再保留“看似可用”的失败源；
+- 删除 mootdx TCP：`MootdxClient`、`MootdxKLineAdapter`、`MootdxClientTest`、
+  `QuoteService` 的 kline/closes 入口、`DataBackfillService` 未使用的字段与绑定；
+- `/api/screen` 的均线金叉改为用腾讯前复权日 K 本地计算，不再依赖百度预计算 MA；
+- SourceAdapter 从 21 个降为 20 个；`ModuleAssemblyShapeTest` 同步；
+- 保留 Infoway（有 API key 才启用，401 是鉴权不是端点失效）与东财 `push2 clist`
+  （间歇 CDN 风控，但股票列表/板块功能仍依赖它，不能当作“已下线”删除）；
+- 测试 1853 → 1851，跳过数 4 → 2（删掉了百度/mootdx 两条外部源测试）。
+
+---
 ## 行情源端点校验与修复（2026-11-13）
 
 - 腾讯实时报价、同花顺强势股归因改用 HTTPS；

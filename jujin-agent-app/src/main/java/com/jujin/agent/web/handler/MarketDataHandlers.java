@@ -20,7 +20,7 @@ import java.util.*;
 import static com.jujin.agent.web.support.ApiSupport.dateParam;
 import static com.jujin.agent.web.support.ApiSupport.intParam;
 import static com.jujin.agent.web.support.ApiSupport.queryParam;
-import com.jujin.agent.market.client.BaiduKLineClient;
+import com.jujin.agent.market.client.TencentFqKLineClient;
 import com.jujin.agent.storage.Market;
 import com.jujin.agent.market.service.QuoteService;
 import com.jujin.agent.storage.StoragePaths;
@@ -43,17 +43,17 @@ public final class MarketDataHandlers {
     public static final class Screen implements RouteHandler {
         private final QuoteService svc;
         private final WatchlistPort wl;
-        private final BaiduKLineClient bkline;
+        private final TencentFqKLineClient kline;
         private final com.jujin.agent.web.support.RequestAccounts requestAccounts;
         public Screen(@Inject QuoteService svc, @Inject WatchlistPort wl,
-                      @Inject BaiduKLineClient bkline,
+                      @Inject TencentFqKLineClient kline,
                       @Inject com.jujin.agent.web.support.RequestAccounts requestAccounts) {
-            this.svc = svc; this.wl = wl; this.bkline = bkline; this.requestAccounts = requestAccounts;
+            this.svc = svc; this.wl = wl; this.kline = kline; this.requestAccounts = requestAccounts;
         }
         @Override public void handle(HttpExchange ctx) throws Exception {
             var quotes = svc.snapshotBatch(new ArrayList<>(
                 wl.load(requestAccounts.id(), Market.CN)));
-            var screener = new MaGoldenCrossScreener(bkline);
+            var screener = new MaGoldenCrossScreener(kline);
             ctx.sendJson(200, screener.screen(new ArrayList<>(quotes.values())));
         }
     }

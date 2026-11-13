@@ -28,12 +28,10 @@ import java.time.LocalDate;
 import java.util.*;
 import java.util.concurrent.atomic.AtomicBoolean;
 import com.jujin.agent.market.derive.AdjFactorRebuildService;
-import com.jujin.agent.market.client.BaiduKLineClient;
 import com.jujin.agent.market.collect.ConsensusCollector;
 import com.jujin.agent.market.service.DataFeed;
 import com.jujin.agent.market.collect.MarginCollector;
 import com.jujin.agent.storage.Market;
-import com.jujin.agent.market.client.MootdxClient;
 import com.jujin.agent.market.index.StockInfoEnricher;
 import com.jujin.agent.market.index.StockInfoIndex;
 import com.jujin.agent.storage.StoragePaths;
@@ -74,8 +72,6 @@ public final class DataBackfillService {
     private final KlineStore klineStore;
     private final TencentFqKLineClient tencentFqKLineClient;
     private final com.jujin.agent.market.derive.KLineAmountEnricher amountEnricher;
-    private final MootdxClient mootdxClient;
-    private final BaiduKLineClient baiduKLineClient;
     private final DataFeed dataFeed;
     private final NewsCache newsCache;
     private final FinDataStore finDataStore;
@@ -101,8 +97,6 @@ public final class DataBackfillService {
             KlineStore klineStore,
             TencentFqKLineClient tencentFqKLineClient,
             com.jujin.agent.market.derive.KLineAmountEnricher amountEnricher,
-            MootdxClient mootdxClient,
-            BaiduKLineClient baiduKLineClient,
             DataFeed dataFeed,
             NewsCache newsCache,
             FinDataStore finDataStore,
@@ -118,8 +112,6 @@ public final class DataBackfillService {
         this.klineStore = klineStore;
         this.tencentFqKLineClient = tencentFqKLineClient;
         this.amountEnricher = amountEnricher;
-        this.mootdxClient = mootdxClient;
-        this.baiduKLineClient = baiduKLineClient;
         this.dataFeed = dataFeed;
         this.newsCache = newsCache;
         this.finDataStore = finDataStore;
@@ -355,13 +347,8 @@ public final class DataBackfillService {
         // 走 DataFeed 的适配器优先级链 + 健康感知路由（腾讯前复权为首位）。
         // 排除 db-kline（本地缓存适配器）：否则只要本地有窗口内数据链就停在缓存，
         // 网络刷新永不执行（历史缺陷：回填永不刷新陈旧数据）。
-        var items = dataFeed.fetch(DataTopic.KLINE_DAILY, code, Market.CN, Set.of(DbKLineAdapter.NAME));
-        if (items.isEmpty()) {
-            // 全部适配器失败，仅作展示兜底，不再以不复权源覆盖 KlineStore 前复权口径。
-            var bars = baiduKLineClient.fetch(code);
-            if (bars != null && !bars.isEmpty())
-                klineStore.upsert(bars, code, Market.CN, KlinePeriod.DAILY);
-        }
+        // 全部适配器失败则本轮不写：不以不复权源覆盖 KlineStore 前复权口径。
+        dataFeed.fetch(DataTopic.KLINE_DAILY, code, Market.CN, Set.of(DbKLineAdapter.NAME));
     }
 
     /**
@@ -407,7 +394,7 @@ public final class DataBackfillService {
         if (items.isEmpty()) derivePeriodFromDaily(code, KlinePeriod.MONTHLY);
     }
 
-    /** 从日线派生周线/月线（Baidu 只支持日线时的兜底）。
+    /** 从日线派生周线/月线（外部适配器无原生周期数据时的兜底）。
      *
      * <p>必须读<b>原始价</b>（{@code queryRaw}）：方案 A 约定周/月线与日线同为不复权口径，
      * 读取时再统一应用复权因子。旧实现用 {@code query}（前复权）写了 197 个周线 /

@@ -22,7 +22,7 @@
 - `DataItem.stockCode` — 跨股数据身份标识 + `AnalystBase.filterByCode()` 防御过滤
 - 风格感知搜索缓存（momentum 10min / quant 8min / garp 20min / value 30min）
 - `DataCollector` 三层采集体系（watchlist + 全市场，全量 + 陈旧增量），200ms 限流，ST 自动过滤
-- 多周期 K 线（WEEKLY_KLINE / MONTHLY_KLINE DataTopic + MootdxKLineAdapter + KlineStore Period 后缀 + MarketAnalyst 周线共振）
+- 多周期 K 线（WEEKLY_KLINE / MONTHLY_KLINE DataTopic + KlineStore Period 后缀 + MarketAnalyst 周线共振）
 
 ### 可靠性
 - Token 感知 (TokenCounter — 被动日志监控，主动截断待实现)
@@ -43,7 +43,6 @@ A股: 行情 + K线(KlineStore) + 新闻 + 情绪(股吧) + 资金流 + 龙虎�
 - 模块重构 9→5：数据域四合一、回测域合并（strategy+backtest→quant，包名统一 `com.jujin.agent.quant[.backtest]`）
 - 统一 HTTP 层：`web/HttpModule` 唯一路由注册点 + LlmGate 单源门控 + ApiException 统一错误
 - H2 三库→两库合并（业务库 + 回测快照库），连接池配置化，URL 参数对齐
-- MootdxClient 适配新版行情主站协议（单包握手 + 分页取数，旧登录包已被服务器拒绝）
 
 ### 代码质量
 - 投资风格 `PhilosophyProfile` → `InvestStyleProfile` 全链路标准化

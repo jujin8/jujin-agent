@@ -10,7 +10,7 @@
 
 | 数据域 | Category | 示例数据 | 主要来源 |
 |--------|----------|---------|---------|
-| 行情 | `MARKET` | 实时报价、K线、技术指标 | Tencent, Sina, Yahoo, Baidu |
+| 行情 | `MARKET` | 实时报价、K线、技术指标 | Tencent, Sina, Yahoo |
 | 基本面 | `FUNDAMENTALS` | 财报、估值指标、分析师预期 | East Money, Infoway |
 | 新闻 | `NEWS` | 财经新闻、快讯 | Cailian Press, East Money, Yahoo |
 | 情绪 | `SENTIMENT` | 社区讨论、市场温度 | Guba, Infoway |
@@ -37,7 +37,7 @@
 |---|---------|------|------|------|------|
 | 1 | db-kline | DAILY | CN | 8 | 本地存储优先 |
 | 2 | tickflow-kline | DAILY | CN | 8 | 分笔聚合，增量 |
-| 3 | mootdx-kline | DAILY/WEEKLY/MONTHLY | CN | 8 | CN fallback |
+| 3 | tencent-fq-kline | DAILY/WEEKLY/MONTHLY | CN | 9 | CN 主源（前复权） |
 | 4 | sina-kline | DAILY/WEEKLY/MONTHLY | US | 6 | US主源 |
 | 5 | yahoo-kline | DAILY | HK | 6 | HK主源 |
 

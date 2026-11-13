@@ -1,6 +1,5 @@
 package com.jujin.agent.market;
 
-import com.jujin.agent.market.client.BaiduKLineClient;
 
 import com.jujin.agent.market.client.TencentQuoteClient;
 
@@ -78,7 +77,6 @@ class StableStockInfoTest {
             new KlineStore(homeDir),
             new DataFeed(List.<SourceAdapter>of()),
             new TencentQuoteClient(),
-            new BaiduKLineClient(),
             index,
             enricher);
     }

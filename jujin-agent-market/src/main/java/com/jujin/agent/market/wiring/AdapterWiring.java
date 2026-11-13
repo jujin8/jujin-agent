@@ -23,7 +23,6 @@ import com.jujin.agent.market.adapter.GubaSentimentAdapter;
 import com.jujin.agent.market.adapter.InfowayFundamentalsAdapter;
 import com.jujin.agent.market.adapter.InfowayMarketSentimentAdapter;
 import com.jujin.agent.market.collect.MarginAdapter;
-import com.jujin.agent.market.adapter.MootdxKLineAdapter;
 import com.jujin.agent.market.adapter.SignalDataAdapter;
 import com.jujin.agent.market.adapter.SinaKLineAdapter;
 import com.jujin.agent.market.adapter.SinaQuoteAdapter;
@@ -55,7 +54,6 @@ final class AdapterWiring {
         a.addDeferred(TickFlowKLineAdapter.class);
         a.addDeferred(SinaKLineAdapter.class);
         a.addDeferred(YahooKLineAdapter.class);
-        a.addDeferred(MootdxKLineAdapter.class);
         a.addDeferred(CailianPressNewsAdapter.class);
         a.addDeferred(EastMoneyNewsAdapter.class);
         a.addDeferred(GubaSentimentAdapter.class);

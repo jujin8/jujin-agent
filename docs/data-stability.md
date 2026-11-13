@@ -25,7 +25,7 @@ L1 基本数据（原始，需采集/回填）         L2 派生数据（可快�
 | **财务数据** | H2 `fin_data`（按 code+report_date MERGE） | 采集（财报全历史一次拉全） | 低 |
 | **公告信息** | `market/announcements/*.jsonl` | 采集 | 低（当前无因子依赖，保留为基本数据） |
 
-**K 线深度约定（2026-08 起）**：所有 K 线适配器统一拉 **800 根**（mootdx 单页上限）——
+**K 线深度约定（2026-08 起）**：所有 K 线适配器统一拉 **800 根**——
 覆盖因子引擎最大回看窗口 **250 根**（ROADMAP/HORIZON_DIST/WAVE_POSITION）+ 余量。
 `DataReadinessChecker.MIN_BARS_MOMENTUM = 250` 与此对齐。
 
@@ -61,12 +61,12 @@ L1 基本数据（原始，需采集/回填）         L2 派生数据（可快�
 3. **回测与实时口径一致**：预计算（cacheOnly）与实时共用同一因子引擎，无数据源分叉
 4. **幂等重放**：`POST /api/precompute/factor?from=X&to=Y` 可任意区间重算；daily_chunk 由预计算自动重建
 
-## 六、数据源限流规则（mootdx 通达信主站）
+## 六、数据源限流规则
 
-- 单连接内页间 **50ms** 间隔（`MootdxClient.fetch`）
+- 统一由 `HttpExecutor` 按主机令牌桶限流；东财请求另经 `EastMoneyRateLimiter`（默认 1s 间隔）
 - 每股之间 **200ms** 间隔（`DataBackfillService.API_DELAY_MS`）
-- **服务器随机起点轮转**（`findServer`）——避免连续请求集中头部服务器触发 2003 拒绝
-- 失败自动降级：mootdx 深拉失败 → DataFeed 适配器链（Sina HTTP）→ Baidu 兜底
+- 失败自动降级：`DataFeed` 适配器链（腾讯前复权 → TickFlow → Sina/Yahoo）→ 本地日线派生周/月线
+- 不可用的百度 K 线、mootdx TCP 已从代码与适配器链移除，不再作为兜底源
 
 ## 七、已知限制
 

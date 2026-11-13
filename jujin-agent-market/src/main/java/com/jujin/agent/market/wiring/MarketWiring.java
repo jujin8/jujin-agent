@@ -50,7 +50,6 @@ import com.jujin.agent.market.client.NewsClient;
 
 import com.jujin.agent.market.client.TickFlowClient;
 
-import com.jujin.agent.market.client.BaiduKLineClient;
 
 import com.jujin.agent.market.client.HkKLineClient;
 
@@ -66,7 +65,6 @@ import com.jujin.agent.market.client.FundamentalsClient;
 
 import com.jujin.agent.market.client.TencentQuoteClient;
 
-import com.jujin.agent.market.client.MootdxClient;
 
 import com.jujin.agent.market.derive.KLineAmountEnricher;
 
@@ -101,7 +99,7 @@ import com.jujin.freeway.ioc.Binder;
  * 行情侧客户端、采集/回填服务与各类缓存。
  *
  * <p>这一块全是"跟外部渠道打交道"的东西：统一 HTTP 传输、东财限流、
- * 各源客户端（腾讯/mootdx/东财/新浪/百度/富途…）、采集与回填服务、
+ * 各源客户端（腾讯/东财/新浪/富途…）、采集与回填服务、
  * 以及解析结果的本地缓存。它们都无状态或有自管持久化，直绑即可。
  */
 final class MarketWiring {
@@ -112,7 +110,6 @@ final class MarketWiring {
         b.bind(EastMoneyDividendClient.class).to(EastMoneyDividendClient.class);
         b.bind(KLineAmountSource.class).to(EastMoneyKLineAmountClient.class);
         b.bind(KLineAmountEnricher.class).to(KLineAmountEnricher.class);
-        b.bind(MootdxClient.class).to(MootdxClient.class);
         b.bind(TencentQuoteClient.class).to(TencentQuoteClient.class);
         b.bind(FundamentalsClient.class).to(FundamentalsClient.class);
         b.bind(QuoteService.class).to(QuoteService.class);
@@ -120,7 +117,6 @@ final class MarketWiring {
         b.bind(HkQuoteClient.class).to(HkQuoteClient.class);
         b.bind(UsKLineClient.class).to(UsKLineClient.class);
         b.bind(HkKLineClient.class).to(HkKLineClient.class);
-        b.bind(BaiduKLineClient.class).to(BaiduKLineClient.class);
         b.bind(TickFlowClient.class).to(TickFlowClient.class);
 
         b.bind(NewsClient.class).to(NewsClient.class);
