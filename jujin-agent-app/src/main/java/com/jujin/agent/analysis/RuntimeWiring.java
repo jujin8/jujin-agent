@@ -95,6 +95,7 @@ final class RuntimeWiring {
         //   batch     0  17 * * 1-5  quantitative scoring + recommendations
         //   reflect   0  6  * * 1-5  resolve pending memory entries
         //   cleanup   0  3  * * *    purge old checkpoints + stale data
+        //   content-audit 0 4 * * *  document/report index consistency
         //   backtest  0  4  * * 1    run strategy backtest
         b.contribute(RuntimeHook.class).add("agent.scheduler", new RuntimeHook() {
 
@@ -125,6 +126,10 @@ final class RuntimeWiring {
                 // 分析师会话缓存 14 天。
                 mgr.register("cleanup", cfg.resolve("agent.scheduler.cleanup", "0 3 * * *"),
                     () -> ScheduledTasks.cleanup(c));
+
+                // ── content-audit: 账户内容索引与对象正文一致性（每日）──
+                mgr.register("content-audit", cfg.resolve("agent.scheduler.content-audit", "0 4 * * *"),
+                    () -> ScheduledTasks.auditContentIndex(c));
 
                 mgr.start();
             }

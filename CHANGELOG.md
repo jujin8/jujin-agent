@@ -2,6 +2,17 @@
 
 > 最后更新: 2026-11-13 | jujin-agent v0.1.12
 
+## 索引审计接入定时任务与告警（2026-11-13）
+
+- 新增 `ContentIndexAuditor`：按账户汇总 `DocumentStore.audit` / `ReportStore.audit`；
+- `ScheduledTasks.auditContentIndex` 每日 `04:00`（可配 `agent.scheduler.content-audit`）
+  遍历 `AccountDirectoryPort` 的账户；
+- 有 issue 时：WARN 日志汇总（最多列 5 个账户）、发布
+  `NotifyEvent.ContentIndexAlert`（SSE）、发送 `WebhookClient` 告警；
+- 无 issue 只记 INFO，不产生告警噪声；审计仍不自动修复；
+- 测试 1793 → 1794。
+
+---
 ## 账户库索引一致性校验（2026-11-13）
 
 - `DocumentStore.audit(accountId)` / `ReportStore.audit(accountId)`：只读检查，不自动修复；

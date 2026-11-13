@@ -30,6 +30,9 @@ public sealed interface NotifyEvent {
     record FreshnessAlert(String code, String latestDate) implements NotifyEvent {}
     record PriceAlert(String code, String name, String direction, java.math.BigDecimal targetPrice, String message) implements NotifyEvent {}
 
+    /** 内容索引一致性审计告警（账户库索引 vs 对象正文）。 */
+    record ContentIndexAlert(int accounts, int issues, String summary) implements NotifyEvent {}
+
     /**
      * Serialize to a JSON string for SSE output.
      */
@@ -86,6 +89,12 @@ public sealed interface NotifyEvent {
                 m.put("direction", a.direction());
                 m.put("targetPrice", a.targetPrice().toString());
                 m.put("message", a.message());
+            }
+            case ContentIndexAlert a -> {
+                m.put("type", "content:index:alert");
+                m.put("accounts", a.accounts());
+                m.put("issues", a.issues());
+                m.put("summary", a.summary());
             }
         }
         return JsonUtils.stringify(m);

@@ -153,6 +153,38 @@ public final class ScheduledTasks {
         }
     }
 
+    /** content-audit — 账户内容索引与对象正文的一致性检查；有 issue 才告警。 */
+    public static void auditContentIndex(Container c) {
+        step("content-audit", "accounts", () -> {
+            var accountIds = c.get(com.jujin.agent.account.AccountDirectoryPort.class).list()
+                .stream().map(a -> a.accountId()).toList();
+            var summary = c.get(com.jujin.agent.content.docs.ContentIndexAuditor.class)
+                .auditAll(accountIds);
+            if (summary.clean()) {
+                LOG.info("[content-audit] {} 个账户，文档/报告索引一致", summary.accounts());
+                return;
+            }
+
+            String top = summary.audits().stream()
+                .filter(a -> !a.clean())
+                .limit(5)
+                .map(a -> a.accountId() + "(" + a.issues().size() + ")")
+                .toList().toString();
+            for (var audit : summary.audits()) {
+                if (audit.clean()) continue;
+                LOG.warn("[content-audit] {} 索引问题 {} 条: {}", audit.accountId(),
+                    audit.issues().size(), audit.issues().stream().limit(3).toList());
+            }
+            String msg = "内容索引一致性告警：账户 " + summary.issueAccounts() + "/"
+                + summary.accounts() + "，问题 " + summary.issueCount() + " 条"
+                + "（" + top + "）；请检查账户库 document_index/report_index 与对象正文。";
+            LOG.warn("[content-audit] {}", msg);
+            c.get(EventBus.class).publish(new NotifyEvent.ContentIndexAlert(
+                summary.issueAccounts(), summary.issueCount(), msg));
+            c.get(WebhookClient.class).send(msg);
+        });
+    }
+
     /** cleanup — 过期文件与库表清理（口径在存储域，见 RetentionSweep）。 */
     public static void cleanup(Container c) {
         var s = c.get(com.jujin.agent.storage.maintenance.RetentionSweep.class).run();
