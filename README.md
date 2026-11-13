@@ -55,11 +55,42 @@ A 股 AI 量化 Agent 平台：行情数据采集 → 53 因子 × 5 策略评�
 ## 构建与运行
 
 ```bash
-mvn -o -DskipFrontend=true verify        # 全量：编译 + 1777 个测试 + 五道架构断言（retired/packages/cycles/deps/unused-deps）
-mvn -pl jujin-agent-app exec:java -Dexec.mainClass=com.jujin.agent.app.AgentApp  # 启动后端 :8080
-bin/backend.sh {start|stop|restart|status}                                       # 开发模式后台起停
-cd jujin-agent-frontend && npm install && npm run dev                           # 前端 :3000
+# 后端-only 迭代（不构建前端）
+mvn -o -DskipFrontend=true verify        # 全量：编译 + 1839 个测试 + 五道架构断言
+
+# 单端口部署：构建并嵌入前端，再由同一个 8080 提供页面 + API
+mvn -pl jujin-agent-app -am install -DskipTests
+bin/backend.sh start                     # 默认 http://127.0.0.1:8080
+
+# 前端热更新（可选，第二个端口；API 代理到 8080）
+cd jujin-agent-frontend && npm install && npm run dev   # http://127.0.0.1:3000
 ```
+
+### 单端口访问
+
+默认端口 **8080**（由 `freeway.http.server.port` / `PORT` 决定）。前端构建产物会被嵌入后端，
+后端同时提供 SPA 页面与 API；不需要再单独开前端端口。
+
+| 用途 | 地址 |
+|---|---|
+| 首页 | `http://127.0.0.1:8080/` |
+| 准确率报告 | `http://127.0.0.1:8080/reports` |
+| 索引修复记录 | `http://127.0.0.1:8080/content-index` |
+| 对话 | `http://127.0.0.1:8080/chat` |
+| 回测 | `http://127.0.0.1:8080/backtest` |
+| 批量评分 | `http://127.0.0.1:8080/batch` |
+| 板块 | `http://127.0.0.1:8080/sector` |
+| 设置 | `http://127.0.0.1:8080/settings` |
+| API | `http://127.0.0.1:8080/api/...` |
+| 健康检查 | `http://127.0.0.1:8080/healthz` |
+
+**深链刷新**：后端已为上述 history 路由提供 SPA fallthrough，直接打开或刷新
+`/reports` 等地址都会返回前端 `index.html`，由 Vue Router 接管。`/api/**` 未知路由
+仍返回 JSON 404，带扩展名的静态资源缺失也不会被 SPA shell 吞掉。
+
+新增前端顶层路由时，需要同步：
+`jujin-agent-frontend/src/router/index.ts` 与
+`jujin-agent-app/src/main/java/com/jujin/agent/web/handler/SpaFallbackHandler.java` 的 `PATHS`。
 
 cloud profile 入口（`CloudApp`）使用共享 Postgres 存储：需要 `JJ_CLOUD_POSTGRES_URL`（或
 `agent.cloud.postgres.url`）以及部署时提供的 PostgreSQL JDBC 驱动；迁移脚本在
