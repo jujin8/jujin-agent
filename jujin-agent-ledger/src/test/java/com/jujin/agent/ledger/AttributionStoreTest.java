@@ -119,6 +119,26 @@ class AttributionStoreTest {
         assertEquals(0, row.coverage());
     }
 
+    /** 真实诊断与回测必须能分开读；混在一起会把回测收益冒充实盘准确率。 */
+    @Test
+    void backfilledDecisionsCanFilterBySource(@TempDir Path dir) throws Exception {
+        var store = new AttributionStore(accounts(dir));
+        var d = new Decision(D, "CN", "600519", "value", "value", "BUY", 20, 0.8);
+        store.recordDecision(ACC, "diag", d, "diagnosis", "OK", 7, "");
+        store.recordDecision(ACC, "bt", d, "backtest", "OK", 7, "");
+        store.backfillDecision(ACC, "diag", 40, 0.05, 0.01, -0.01);
+        store.backfillDecision(ACC, "bt", 40, 0.10, 0.03, -0.02);
+
+        var diagnosis = store.backfilledDecisions(ACC, "diagnosis", 10);
+        var backtest = store.backfilledDecisions(ACC, "backtest", 10);
+
+        assertEquals(1, diagnosis.size());
+        assertEquals("diagnosis", diagnosis.get(0).source());
+        assertEquals(1, backtest.size());
+        assertEquals("backtest", backtest.get(0).source());
+        assertEquals(2, store.backfilledDecisions(ACC, 10).size(), "旧方法保留全部视图");
+    }
+
     /**
      * **置信度口径归一**：库里两种都存过（诊断 0–100、回测曾写 0–1），
      * 端口只认 0–1。不归一的表现是"校准桶永远为空但 applicable=true"——

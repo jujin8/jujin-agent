@@ -35,8 +35,16 @@ public final class LedgerHandlers {
             // 只认请求账户；?account= 只允许回显当前账户，不能用来读别人
             requestAccounts.requireSame(ctx.queryParam("account").orElse(null), "account");
             String accountId = requestAccounts.id();
-            var m = LedgerStats.toMap(stats.compute(accountId));
+            String source = ctx.queryParam("source").orElse(LedgerStats.SOURCE_DIAGNOSIS).strip();
+            if (source.isBlank()) source = LedgerStats.SOURCE_DIAGNOSIS;
+            try {
+                LedgerStats.normalizeSource(source);
+            } catch (IllegalArgumentException e) {
+                throw com.jujin.agent.web.support.ApiSupport.badRequest(e.getMessage());
+            }
+            var m = LedgerStats.toMap(stats.compute(accountId, source));
             m.put("account", accountId);
+            m.put("source", source);
             ctx.sendJson(200, m);
         }
     }

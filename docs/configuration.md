@@ -29,7 +29,7 @@ mvn -pl jujin-agent-app exec:java -Dexec.mainClass=com.jujin.agent.app.AgentApp
 | `LLM_BASE_URL` | LLM 网关地址 | `https://api.deepseek.com/v1` | 可选 |
 | `LLM_FAST_MODEL` | 分析师用快模型 | `deepseek-v4-flash` | 可选 |
 | `LLM_DEEP_MODEL` | manager/plan/PM 用深模型 | `deepseek-v4-pro` | 可选 |
-| `LLM_BACKUP_URL` | 故障转移网关 | 空 | 可选 |
+| `LLM_BACKUP_URL` | 故障转移网关（网络失败 + 主网关内容拒答） | 空 | 可选 |
 
 ### 2. 诊断行为(全可选,有默认)
 

@@ -28,7 +28,10 @@ public final class RefreshCalibrationCommand implements CommandHandler {
         "刷新校准",
         "按当前账本重新计算置信度校准快照（只读；不会修改账本或校准记录）。",
         "用户要求刷新报告里的校准数据、或想确认当前校准样本是否变化时",
-        Map.of("type", "object"),
+        Map.of("type", "object", "properties", Map.of(
+            "source", Map.of("type", "string", "enum", java.util.List.of("diagnosis", "backtest"),
+                "description", "样本来源；默认 diagnosis")
+        )),
         Sensitivity.READ,
         CostTier.FREE,
         true
@@ -42,7 +45,9 @@ public final class RefreshCalibrationCommand implements CommandHandler {
 
     @Override
     public CommandResult execute(AbilityContext context, Map<String, Object> args) {
-        var s = stats.compute(context.accountId());
+        String source = source(args);
+        if (source == null) return CommandResult.failed("source 只能是 diagnosis / backtest");
+        var s = stats.compute(context.accountId(), source);
         var calibration = new ArrayList<Map<String, Object>>();
         int samples = 0;
         for (var c : s.calibration()) {
@@ -57,6 +62,7 @@ public final class RefreshCalibrationCommand implements CommandHandler {
         }
         var data = new LinkedHashMap<String, Object>();
         data.put("account", context.accountId());
+        data.put("source", source);
         data.put("asOf", LocalDate.now().toString());
         data.put("usableRows", s.totalRows());
         data.put("samples", samples);
@@ -76,6 +82,17 @@ public final class RefreshCalibrationCommand implements CommandHandler {
                 .append(c.sufficient() ? "" : "，样本不足").append("）");
         }
         return CommandResult.ok(data, message, tool.toString());
+    }
+
+    private static String source(Map<String, Object> args) {
+        String raw = args.get("source") == null ? LedgerStats.SOURCE_DIAGNOSIS
+            : String.valueOf(args.get("source"));
+        try {
+            String normalized = LedgerStats.normalizeSource(raw);
+            return normalized == null ? LedgerStats.SOURCE_DIAGNOSIS : normalized;
+        } catch (IllegalArgumentException e) {
+            return null;
+        }
     }
 
     private static String pct(double v) {

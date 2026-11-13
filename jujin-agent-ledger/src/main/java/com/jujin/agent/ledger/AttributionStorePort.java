@@ -54,6 +54,9 @@ public interface AttributionStorePort extends AttributionPort, DecisionHistoryPo
 
     List<AttributionStore.LedgerRow> backfilledDecisions(String accountId, int limit);
 
+    /** 按来源读取已回填决策；source 为 null = 全部。 */
+    List<AttributionStore.LedgerRow> backfilledDecisions(String accountId, String source, int limit);
+
     void recordInvalidationKinds(String accountId, String invalidationJson);
 
     List<AttributionStore.KindCount> invalidationKinds(String accountId);

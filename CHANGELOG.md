@@ -2,6 +2,22 @@
 
 > 最后更新: 2026-11-13 | jujin-agent v0.1.12
 
+## 诊断可靠性：拒答备份 fallback 与真实/回测分栏（2026-11-13）
+
+- `LlmClientDefault` 在**主网关内容拒答**时尝试 `LLM_BACKUP_URL` 备份网关；
+  网络故障原本已走同一条备份 URL，这次补上 HTTP 200 拒答路径；
+- 备份也失败时仍由 `AnalystBase` 写 `error_role_*` / 降级文本，质量门与
+  `CompletenessGate` 会把它计入失败/缺失维度，不再静默当正常中性结论；
+- `LedgerRow` 增加 `source`；`LedgerStats.compute(account, source)` 支持
+  `diagnosis`（默认）/ `backtest`；`GET /api/ledger/stats?source=...` 显式返回来源；
+- `/reports` 增加「真实诊断 / 回测样本」切换；回测样本单独统计、单独导出，
+  不产生真实诊断的待回填视图；
+- `refresh_calibration` / `export_accuracy_report` 支持 `source`；Web/TUI/Agent
+  三端共用同一命令实现；TUI 支持 `/report backtest`、`/calibrate backtest`、
+  `/export backtest`；
+- 测试 1829 → 1836。
+
+---
 ## 产品命令总线：CommandDescriptor / CommandBus 与三端样板（2026-11-13）
 
 - 新增 `CommandDescriptor` / `CommandBus` / `CommandHandler` / `CommandResult`：

@@ -181,4 +181,16 @@ class TuiPanelsTest {
         assertTrue(all.contains("33.3%"), all);
     }
 
+    @Test
+    void accuracyReportLabelsBacktestAndSkipsPending() {
+        var lines = TuiPanels.accuracyReport("""
+            {"account":"local","source":"backtest","totalRows":0,"excludedRows":0,
+             "directionalTotal":0,"unknownConfidenceRows":0,"qualityCounts":{},
+             "byStrategy":[],"byHorizon":[],"calibration":[],"notes":[]}""", null);
+        String all = String.join("\n", lines);
+        assertTrue(all.contains("回测样本"), all);
+        assertTrue(all.contains("待回填：回测样本不适用"), all);
+        assertFalse(all.contains("/api/ledger/pending 不可用"), all);
+    }
+
 }

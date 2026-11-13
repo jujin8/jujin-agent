@@ -147,10 +147,10 @@ public final class TuiMain {
                       /bt [策略] [起] [止]  回测 + 进度
                       /stop            停止当前这一轮（并暂停队列）
                       /continue        继续发送（解除 /stop 造成的队列暂停）
-                      /report          准确率报告（质量/胜率/校准）
+                      /report [source] 准确率报告（diagnosis 默认 / backtest）
                       /backfill        回填到期决策（与 Web 报告页同一命令）
-                      /calibrate       刷新校准（只读重算）
-                      /export          导出准确率报告（Markdown 文件）
+                      /calibrate [source] 刷新校准（只读重算）
+                      /export [source] 导出准确率报告（Markdown 文件）
                       /model           LLM 用量与缓存命中
                       /data            渠道限流与压力
                       /sched           定时任务列表
@@ -177,10 +177,11 @@ public final class TuiMain {
                 }
                 t.writer().flush();
             }
-            case "/report", "/accuracy" -> printAccuracy(t);
+            case "/report", "/accuracy" -> printAccuracy(t,
+                p.length > 1 ? p[1].strip() : null);
             case "/backfill" -> runBackfill(t);
-            case "/calibrate" -> runCalibration(t);
-            case "/export" -> exportAccuracyReport(t);
+            case "/calibrate" -> runCalibration(t, p.length > 1 ? p[1].strip() : null);
+            case "/export" -> exportAccuracyReport(t, p.length > 1 ? p[1].strip() : null);
             case "/model" -> printLlm(t);
             case "/data" -> printDataCoverage(t);
             case "/sched" -> printSchedules(t);
@@ -634,10 +635,17 @@ public final class TuiMain {
     }
 
     /** `/report`：准确率报告；与 Web `/reports` 共用同一份 API 与口径。 */
-    private void printAccuracy(Terminal t) {
+    private void printAccuracy(Terminal t, String sourceArg) {
+        String source = sourceArg == null || sourceArg.isBlank() ? "diagnosis" : sourceArg;
+        if (!"diagnosis".equals(source) && !"backtest".equals(source)) {
+            t.writer().println("用法：/report [diagnosis|backtest]（默认 diagnosis）");
+            t.writer().flush();
+            return;
+        }
         // 用 TUI 的 --account 选择本地账户；不带 header 会回到当前 local 账户。
-        String stats = getForAccount("/api/ledger/stats");
-        String pending = getForAccount("/api/ledger/pending");
+        String stats = getForAccount("/api/ledger/stats?source=" + source);
+        String pending = "diagnosis".equals(source)
+            ? getForAccount("/api/ledger/pending") : null;
         for (String line : TuiPanels.accuracyReport(stats, pending)) {
             t.writer().println(line);
         }
@@ -645,8 +653,15 @@ public final class TuiMain {
     }
 
     /** `/calibrate`：重新计算校准快照（只读，不改账本）。 */
-    private void runCalibration(Terminal t) {
-        String json = postJsonForAccount("/api/commands/refresh_calibration", "{}");
+    private void runCalibration(Terminal t, String sourceArg) {
+        String source = sourceArg == null || sourceArg.isBlank() ? "diagnosis" : sourceArg;
+        if (!"diagnosis".equals(source) && !"backtest".equals(source)) {
+            t.writer().println("用法：/calibrate [diagnosis|backtest]（默认 diagnosis）");
+            t.writer().flush();
+            return;
+        }
+        String json = postJsonForAccount("/api/commands/refresh_calibration",
+            "{\"source\":\"" + source + "\"}");
         for (String line : TuiPanels.commandResult(json)) {
             t.writer().println(line);
         }
@@ -654,8 +669,15 @@ public final class TuiMain {
     }
 
     /** `/export`：生成与 Web 相同的报告并写到当前目录。 */
-    private void exportAccuracyReport(Terminal t) {
-        String json = postJsonForAccount("/api/commands/export_accuracy_report", "{}");
+    private void exportAccuracyReport(Terminal t, String sourceArg) {
+        String source = sourceArg == null || sourceArg.isBlank() ? "diagnosis" : sourceArg;
+        if (!"diagnosis".equals(source) && !"backtest".equals(source)) {
+            t.writer().println("用法：/export [diagnosis|backtest]（默认 diagnosis）");
+            t.writer().flush();
+            return;
+        }
+        String json = postJsonForAccount("/api/commands/export_accuracy_report",
+            "{\"source\":\"" + source + "\"}");
         try {
             var r = com.jujin.freeway.commons.json.JsonUtils.parseObject(json);
             if (!"OK".equals(r.getString("status"))) {

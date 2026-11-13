@@ -31,7 +31,10 @@ public final class ExportAccuracyReportCommand implements CommandHandler {
         "导出准确率报告",
         "生成当前账户的准确率报告（Markdown），包含样本、质量、命中率、校准和待回填摘要。",
         "用户要求导出准确率报告、发给自己、或让 agent 读完整报告时",
-        Map.of("type", "object"),
+        Map.of("type", "object", "properties", Map.of(
+            "source", Map.of("type", "string", "enum", java.util.List.of("diagnosis", "backtest"),
+                "description", "样本来源；默认 diagnosis")
+        )),
         Sensitivity.READ,
         CostTier.FREE,
         true
@@ -47,13 +50,18 @@ public final class ExportAccuracyReportCommand implements CommandHandler {
 
     @Override
     public CommandResult execute(AbilityContext context, Map<String, Object> args) {
+        String source = source(args);
+        if (source == null) return CommandResult.failed("source 只能是 diagnosis / backtest");
         LocalDate today = LocalDate.now();
-        var s = stats.compute(context.accountId());
-        var pending = backfill.pendingView(context.accountId(), today, 500);
-        String filename = "accuracy-report-" + today + ".md";
-        String content = render(context.accountId(), today, s, pending);
+        var s = stats.compute(context.accountId(), source);
+        var pending = LedgerStats.SOURCE_DIAGNOSIS.equals(source)
+            ? backfill.pendingView(context.accountId(), today, 500)
+            : java.util.List.<LedgerBackfill.PendingView>of();
+        String filename = "accuracy-report-" + source + "-" + today + ".md";
+        String content = render(context.accountId(), today, source, s, pending);
         var data = new LinkedHashMap<String, Object>();
         data.put("account", context.accountId());
+        data.put("source", source);
         data.put("filename", filename);
         data.put("contentType", "text/markdown; charset=utf-8");
         data.put("content", content);
@@ -63,11 +71,13 @@ public final class ExportAccuracyReportCommand implements CommandHandler {
         return CommandResult.ok(data, message, content);
     }
 
-    private static String render(String account, LocalDate today, LedgerStats.Summary s,
+    private static String render(String account, LocalDate today, String source,
+                                 LedgerStats.Summary s,
                                  java.util.List<LedgerBackfill.PendingView> pending) {
         var out = new StringBuilder();
-        out.append("# 准确率报告\n\n");
+        out.append("# 准确率报告（").append(sourceLabel(source)).append("）\n\n");
         out.append("- 账户：").append(account).append('\n');
+        out.append("- 来源：").append(sourceLabel(source)).append('\n');
         out.append("- 生成日期：").append(today).append('\n');
         out.append("- 可用已回填：").append(s.totalRows())
             .append(" 条｜质量不可用/未知：").append(s.excludedRows())
@@ -92,7 +102,9 @@ public final class ExportAccuracyReportCommand implements CommandHandler {
         appendCalibration(out, s);
 
         out.append("\n## 待回填\n\n");
-        if (pending.isEmpty()) {
+        if (LedgerStats.SOURCE_BACKTEST.equals(source)) {
+            out.append("回测样本不产生真实诊断的待回填视图。\n");
+        } else if (pending.isEmpty()) {
             out.append("暂无待回填决策。\n");
         } else {
             var earliest = pending.stream().map(LedgerBackfill.PendingView::dueDate)
@@ -163,5 +175,20 @@ public final class ExportAccuracyReportCommand implements CommandHandler {
     private static String rate(Double v) {
         return v == null || v < 0 ? "—"
             : String.format(java.util.Locale.ROOT, "%.1f%%", v * 100);
+    }
+
+    private static String sourceLabel(String source) {
+        return LedgerStats.SOURCE_BACKTEST.equals(source) ? "回测样本" : "真实诊断";
+    }
+
+    private static String source(Map<String, Object> args) {
+        String raw = args.get("source") == null ? LedgerStats.SOURCE_DIAGNOSIS
+            : String.valueOf(args.get("source"));
+        try {
+            String normalized = LedgerStats.normalizeSource(raw);
+            return normalized == null ? LedgerStats.SOURCE_DIAGNOSIS : normalized;
+        } catch (IllegalArgumentException e) {
+            return null;
+        }
     }
 }

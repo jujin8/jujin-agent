@@ -6,7 +6,10 @@
           <span style="font-weight:600">准确率报告</span>
           <NSpace align="center" :size="8">
             <span class="muted">当前账户：{{ account || '—' }}</span>
-            <NPopconfirm v-if="backfillCommand" @positive-click="runBackfill">
+            <NSelect v-model:value="source" :options="sourceOptions" size="small"
+              style="width:112px" @update:value="onSourceChange" />
+            <NPopconfirm v-if="backfillCommand && source === 'diagnosis'"
+              @positive-click="runBackfill">
               <template #trigger>
                 <NButton size="small" type="primary" secondary :loading="backfillLoading">
                   {{ backfillCommand.label }}
@@ -73,8 +76,8 @@
           :show-icon="false"
           style="margin:12px 0"
         >
-          <b>暂无可统计样本</b>：可用已回填 0 条，质量不可用/未知
-          {{ stats.excludedRows }} 条。
+          <b>暂无可统计样本</b>：{{ source === 'backtest' ? '回测样本' : '真实诊断' }}
+          可用已回填 0 条，质量不可用/未知 {{ stats.excludedRows }} 条。
           <template v-if="pending">
             另有 {{ pending.count }} 条待回填<template v-if="earliestDue">，最早到期 {{ earliestDue }}</template>。
           </template>
@@ -121,7 +124,7 @@
         </template>
 
         <div class="section-title">待回填</div>
-        <template v-if="pending">
+        <template v-if="source === 'diagnosis' && pending">
           <div class="pending-summary">
             共 {{ pending.count }} 条
             <template v-if="earliestDue"> · 最早到期 {{ earliestDue }}</template>
@@ -141,7 +144,10 @@
           </div>
           <div v-if="pending.count === 0" class="empty">暂无待回填决策。</div>
         </template>
-        <div v-else-if="!pendingError" class="empty">待回填数据未加载。</div>
+        <div v-else-if="source === 'diagnosis' && !pendingError" class="empty">待回填数据未加载。</div>
+        <div v-else-if="source === 'backtest'" class="empty">
+          回测样本不产生真实诊断的待回填视图。
+        </div>
 
         <div v-if="(stats.notes || []).length" class="notes">
           <div class="section-title">口径说明</div>
@@ -159,7 +165,7 @@
 
 <script setup lang="ts">
 import { computed, h, onMounted, ref } from 'vue'
-import { NCard, NDataTable, NButton, NSpace, NAlert, NTag, NPopconfirm } from 'naive-ui'
+import { NCard, NDataTable, NButton, NSpace, NAlert, NTag, NPopconfirm, NSelect } from 'naive-ui'
 import type { DataTableColumns } from 'naive-ui'
 
 interface Bucket {
@@ -238,6 +244,11 @@ type TagType = 'default' | 'error' | 'info' | 'success' | 'warning'
 const stats = ref<Stats | null>(null)
 const pending = ref<PendingResponse | null>(null)
 const account = ref('')
+const source = ref<'diagnosis' | 'backtest'>('diagnosis')
+const sourceOptions = [
+  { label: '真实诊断', value: 'diagnosis' },
+  { label: '回测样本', value: 'backtest' },
+]
 const loading = ref(false)
 const error = ref('')
 const pendingError = ref('')
@@ -377,7 +388,7 @@ async function load() {
   error.value = ''
   pendingError.value = ''
   try {
-    const r = await fetch('/api/ledger/stats')
+    const r = await fetch(`/api/ledger/stats?source=${source.value}`)
     if (!r.ok) throw new Error(`HTTP ${r.status}`)
     stats.value = await r.json()
     account.value = stats.value?.account || ''
@@ -385,14 +396,18 @@ async function load() {
     stats.value = null
     error.value = '读取准确率统计失败：' + (e?.message || '网络错误')
   }
-  try {
-    const r = await fetch('/api/ledger/pending')
-    if (!r.ok) throw new Error(`HTTP ${r.status}`)
-    pending.value = await r.json()
-  } catch (e: any) {
+  if (source.value === 'diagnosis') {
+    try {
+      const r = await fetch('/api/ledger/pending')
+      if (!r.ok) throw new Error(`HTTP ${r.status}`)
+      pending.value = await r.json()
+    } catch (e: any) {
+      pending.value = null
+      pendingError.value = '读取待回填数据失败：' + (e?.message || '网络错误')
+        + '（不影响上方统计）'
+    }
+  } else {
     pending.value = null
-    pendingError.value = '读取待回填数据失败：' + (e?.message || '网络错误')
-      + '（不影响上方统计）'
   }
   try {
     const r = await fetch('/api/commands')
@@ -406,11 +421,12 @@ async function load() {
   loading.value = false
 }
 
-async function postCommand(id: string): Promise<CommandResponse> {
+async function postCommand(id: string, args: Record<string, unknown> = {})
+  : Promise<CommandResponse> {
   const r = await fetch(`/api/commands/${encodeURIComponent(id)}`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ confirm: true }),
+    body: JSON.stringify({ ...args, confirm: true }),
   })
   const data: CommandResponse = await r.json().catch(() => ({}))
   if (!r.ok) throw new Error(data.error || data.message || `HTTP ${r.status}`)
@@ -418,13 +434,14 @@ async function postCommand(id: string): Promise<CommandResponse> {
 }
 
 async function runCommand(id: string, failurePrefix: string,
-                          after?: (data: CommandResponse) => Promise<void>) {
+                          after?: (data: CommandResponse) => Promise<void>,
+                          args: Record<string, unknown> = {}) {
   if (runningCommand.value) return
   runningCommand.value = id
   commandMessage.value = ''
   commandError.value = ''
   try {
-    const data = await postCommand(id)
+    const data = await postCommand(id, args)
     commandMessage.value = data.message || '命令已完成。'
     if (after) await after(data)
   } catch (e: any) {
@@ -442,7 +459,8 @@ async function runBackfill() {
 
 async function runRefreshCalibration() {
   if (!refreshCalibrationCommand.value) return
-  await runCommand('refresh_calibration', '刷新校准失败：', load)
+  await runCommand('refresh_calibration', '刷新校准失败：', load,
+    { source: source.value })
 }
 
 async function exportReport() {
@@ -461,7 +479,13 @@ async function exportReport() {
     a.download = filename
     a.click()
     URL.revokeObjectURL(url)
-  })
+  }, { source: source.value })
+}
+
+function onSourceChange() {
+  pending.value = null
+  pendingError.value = ''
+  load()
 }
 
 onMounted(load)

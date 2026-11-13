@@ -106,6 +106,14 @@ public class LlmClientDefault implements LlmClient {
     }
 
     private final String apiKey, baseUrl, backupUrl, model;
+    /**
+     * 备份网关客户端（同一 key/model，指向 {@link #backupUrl}）。
+     *
+     * <p>主客户端的 {@code callRaw} 已经会在连接级失败时切到备份 URL；这里额外处理
+     * **HTTP 200 + 内容拒答**：拒答不是 IOException，不会走那条故障转移，但对政策维度
+     * 来说它同样意味着“这一维没了”。备份客户端不设置自己的 backupUrl，最多再试一次。
+     */
+    private final LlmClientDefault backupClient;
     /** 上下文窗口（token，0 = 未声明 → 上层按保守值兜底）。 */
     private final int contextWindowTokens;
     private final int maxTokens;
@@ -178,6 +186,10 @@ public class LlmClientDefault implements LlmClient {
         this.apiKey = apiKey;
         this.baseUrl = baseUrl;
         this.backupUrl = backupUrl;
+        this.backupClient = backupUrl == null || backupUrl.isBlank()
+            ? null
+            : new LlmClientDefault(apiKey, backupUrl, null, model, maxTokens,
+                thinking, contextWindowTokens);
         this.model = model;
         this.maxTokens = maxTokens;
         this.thinking = thinking;
@@ -304,6 +316,12 @@ public class LlmClientDefault implements LlmClient {
 
     private JsonObject call(String body) throws IOException, InterruptedException {
         String content = callForContent(body);
+        if (looksLikeRefusal(content) && backupClient != null) {
+            // 供应商内容策略拒答不是网络故障，callRaw 的 URL failover 不会触发；
+            // 这里换到备份网关再试一次，避免“政策维度直接缺失”。
+            LOG.warn("LLM primary {} refused, trying backup client {}", baseUrl, backupUrl);
+            content = backupClient.callForContent(body);
+        }
         if (looksLikeRefusal(content)) throw new LlmRefusalException(trim(content));
         return parseJsonSafely(content);
     }

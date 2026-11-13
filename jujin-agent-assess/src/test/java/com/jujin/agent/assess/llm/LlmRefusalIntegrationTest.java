@@ -25,18 +25,52 @@ import static org.junit.jupiter.api.Assertions.*;
 class LlmRefusalIntegrationTest {
 
     private HttpServer server;
+    private HttpServer backupServer;
     private final AtomicInteger hits = new AtomicInteger();
+    private final AtomicInteger backupHits = new AtomicInteger();
 
     @AfterEach
     void stop() {
         if (server != null) server.stop(0);
+        if (backupServer != null) backupServer.stop(0);
     }
 
     /** 起一个只在 127.0.0.1 的 OpenAI 兼容桩；content 由调用方给定。 */
     private LlmClientDefault clientReturning(String content) throws Exception {
-        server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
-        server.createContext("/v1/chat/completions", exchange -> {
-            hits.incrementAndGet();
+        server = stub(content, hits);
+        server.start();
+        return new LlmClientDefault("test-key",
+            "http://127.0.0.1:" + server.getAddress().getPort() + "/v1", "stub-model", 512);
+    }
+
+    /** 主网关拒答 + 备份网关正常：必须走备份，而不是直接判本维度缺失。 */
+    @Test
+    void refusalFailsOverToBackupGateway() throws Exception {
+        server = stub("The request was rejected because it was considered high risk", hits);
+        backupServer = stub(
+            "{\"llm_sentiment\":\"neutral\",\"llm_confidence\":55,\"llm_summary\":\"备份网关返回政策面平稳\"}",
+            backupHits);
+        server.start();
+        backupServer.start();
+
+        var client = new LlmClientDefault("test-key",
+            "http://127.0.0.1:" + server.getAddress().getPort() + "/v1",
+            "http://127.0.0.1:" + backupServer.getAddress().getPort() + "/v1",
+            "stub-model", 512);
+
+        var r = client.chatStructured("You are an A-share policy analyst.", "600519");
+
+        assertEquals("neutral", r.getString("llm_sentiment"));
+        assertTrue(r.getString("llm_summary").contains("备份网关"), r.toString());
+        assertEquals(1, hits.get(), "主网关只应被调用一次（拒答后不再重打）");
+        assertEquals(1, backupHits.get(), "拒答必须触发一次备份网关调用");
+    }
+
+    /** 起一个 OpenAI 兼容桩，返回固定 content；不负责 start。 */
+    private static HttpServer stub(String content, AtomicInteger counter) throws Exception {
+        var s = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        s.createContext("/v1/chat/completions", exchange -> {
+            counter.incrementAndGet();
             String body = String.format("""
                 {"id":"stub","object":"chat.completion","created":0,"model":"stub",
                  "choices":[{"index":0,"finish_reason":"stop",
@@ -48,9 +82,7 @@ class LlmRefusalIntegrationTest {
             exchange.sendResponseHeaders(200, out.length);
             try (OutputStream os = exchange.getResponseBody()) { os.write(out); }
         });
-        server.start();
-        return new LlmClientDefault("test-key",
-            "http://127.0.0.1:" + server.getAddress().getPort() + "/v1", "stub-model", 512);
+        return s;
     }
 
     /** 供应商原话（HTTP 200）→ 必须抛 {@link LlmRefusalException}，而不是"解析失败"。 */

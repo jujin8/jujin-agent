@@ -65,6 +65,14 @@ public final class LedgerStats {
                           List<Calibration> calibration, List<String> notes,
                           Map<String, Integer> qualityCounts, int unknownConfidenceRows) {}
 
+    /** 来源：真实诊断（默认；有自评置信度，可做校准）。 */
+    public static final String SOURCE_DIAGNOSIS = "diagnosis";
+    /** 来源：历史回测（策略规则；不能与真实诊断混成一张准确率表）。 */
+    public static final String SOURCE_BACKTEST = "backtest";
+    /** 报告可选来源；`all` 仅内部/显式查询用，不作为默认。 */
+    public static final java.util.List<String> SOURCES =
+        java.util.List.of(SOURCE_DIAGNOSIS, SOURCE_BACKTEST);
+
     private final AttributionStorePort ledger;
 
     @Inject
@@ -72,9 +80,29 @@ public final class LedgerStats {
         this.ledger = ledger;
     }
 
-    /** 某账户的账本统计（**不跨账户聚合**：别人的准确率不是你的）。 */
+    /** 某账户的**真实诊断**账本统计（**不跨账户聚合**：别人的准确率不是你的）。 */
     public Summary compute(String accountId) {
-        return computeOf(ledger.backfilledDecisions(accountId, MAX_ROWS));
+        return compute(accountId, SOURCE_DIAGNOSIS);
+    }
+
+    /**
+     * 按来源统计。默认真实诊断；{@code backtest} 单独看，避免回测样本冒充实盘准确率。
+     *
+     * @param source diagnosis / backtest；null/空 = 全部（只给明确的“全部”视图用）
+     */
+    public Summary compute(String accountId, String source) {
+        String normalized = normalizeSource(source);
+        return computeOf(ledger.backfilledDecisions(accountId, normalized, MAX_ROWS));
+    }
+
+    /** 来源归一：空 = 全部；非法值直接失败，避免拼错词静默得到“没有数据”。 */
+    public static String normalizeSource(String source) {
+        if (source == null || source.isBlank() || "all".equalsIgnoreCase(source.strip())) {
+            return null;
+        }
+        String s = source.strip().toLowerCase(java.util.Locale.ROOT);
+        if (SOURCES.contains(s)) return s;
+        throw new IllegalArgumentException("source 只能是 " + SOURCES + " 或 all，收到: " + source);
     }
 
     static Summary computeOf(List<AttributionStore.LedgerRow> rows) {

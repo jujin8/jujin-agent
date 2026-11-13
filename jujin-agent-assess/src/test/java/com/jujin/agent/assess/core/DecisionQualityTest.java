@@ -65,4 +65,16 @@ class DecisionQualityTest {
         assertEquals(0, q.coverage());
         assertTrue(q.reason().contains("失败"));
     }
+    /** 7 份报告里政策维度失败：覆盖 6/7，必须标 PARTIAL 而不是当成完整诊断。 */
+    @Test
+    void oneMissingPolicyDimensionIsPartialNotOk() {
+        var mixed = reports(6, 60);
+        mixed.add(new DiagnosisResult.AnalystReport("role_policy",
+            "政策分析暂不可用", "neutral", 0));
+        var q = DecisionQuality.of(result(mixed, false, ""));
+        assertEquals(DecisionQuality.PARTIAL, q.quality());
+        assertEquals(6, q.coverage());
+        assertTrue(q.reason().contains("6/7"), q.reason());
+    }
+
 }

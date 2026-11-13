@@ -211,7 +211,10 @@ public final class TuiPanels {
             var r = JsonUtils.parseObject(statsJson);
             var out = new ArrayList<String>();
             String account = str(r, "account");
-            out.add("准确率报告" + (account == null || account.isBlank() ? "" : " · " + account));
+            String source = str(r, "source");
+            String label = "backtest".equals(source) ? "回测样本" : "真实诊断";
+            out.add("准确率报告 · " + label
+                + (account == null || account.isBlank() ? "" : " · " + account));
             int total = (int) num(r, "totalRows");
             int excluded = (int) num(r, "excludedRows");
             int directional = (int) num(r, "directionalTotal");
@@ -232,7 +235,11 @@ public final class TuiPanels {
                 appendCalibration(out, r.getArray("calibration"));
             }
 
-            appendPending(out, pendingJson);
+            if ("backtest".equals(source)) {
+                out.add("待回填：回测样本不适用");
+            } else {
+                appendPending(out, pendingJson);
+            }
 
             var notes = r.getArray("notes");
             if (notes != null && !notes.isEmpty()) {

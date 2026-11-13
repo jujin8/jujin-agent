@@ -665,24 +665,41 @@ public final class AttributionStore implements AttributionStorePort {
     public record LedgerRow(String diagnosisId, LocalDate asOf, String market, String ticker,
                             String strategy, String decision, int position, Double confidence,
                             int horizonDays, Double ret, Double excess, Double mae,
-                            String quality, Integer coverage) {
-        /** 兼容旧构造（测试/旧调用）：默认按可用样本。 */
+                            String quality, Integer coverage, String source) {
+        /** 兼容旧构造（测试/旧调用）：默认按诊断样本、可用质量。 */
         public LedgerRow(String diagnosisId, LocalDate asOf, String market, String ticker,
                          String strategy, String decision, int position, Double confidence,
                          int horizonDays, Double ret, Double excess, Double mae) {
             this(diagnosisId, asOf, market, ticker, strategy, decision, position, confidence,
-                horizonDays, ret, excess, mae, "OK", 7);
+                horizonDays, ret, excess, mae, "OK", 7, "diagnosis");
+        }
+
+        /** 兼容质量语义之前的 14 参数构造。 */
+        public LedgerRow(String diagnosisId, LocalDate asOf, String market, String ticker,
+                         String strategy, String decision, int position, Double confidence,
+                         int horizonDays, Double ret, Double excess, Double mae,
+                         String quality, Integer coverage) {
+            this(diagnosisId, asOf, market, ticker, strategy, decision, position, confidence,
+                horizonDays, ret, excess, mae, quality, coverage, "diagnosis");
         }
     }
 
     /** 已回填的决策（按 asOf 升序，最多 {@code limit} 条）。 */
     public List<LedgerRow> backfilledDecisions(String accountId, int limit) {
+        return backfilledDecisions(accountId, null, limit);
+    }
+
+    /** 按来源读取已回填决策；source 为 null = 全部（真实诊断 + 回测）。 */
+    public List<LedgerRow> backfilledDecisions(String accountId, String source, int limit) {
         return db(accountId).query("SELECT diagnosis_id, as_of, market, ticker, strategy, decision,"
                 + " position, confidence, horizon_days, ret_at_horizon, excess_at_horizon, mae,"
-                + " quality, coverage FROM decision_ledger WHERE account_id = :account_id"
+                + " quality, coverage, source FROM decision_ledger WHERE account_id = :account_id"
                 + " AND backfilled_at IS NOT NULL"
+                + " AND (:src IS NULL OR source = :src)"
                 + " ORDER BY as_of LIMIT :limit")
-            .param("account_id", accountId).param("limit", limit)
+            .param("account_id", accountId)
+            .param("src", source == null || source.isBlank() ? null : source)
+            .param("limit", limit)
             .list(com.jujin.freeway.db.Row.class).stream()
             .map(AttributionStore::toLedgerRow)
             .toList();
@@ -701,7 +718,8 @@ public final class AttributionStore implements AttributionStorePort {
             row.raw("horizon_days") == null ? 0 : ((Number) row.raw("horizon_days")).intValue(),
             dbl(row.raw("ret_at_horizon")),
             dbl(row.raw("excess_at_horizon")),
-            dbl(row.raw("mae")), qualityOf(row.raw("quality")), row.integer("coverage"));
+            dbl(row.raw("mae")), qualityOf(row.raw("quality")), row.integer("coverage"),
+            str(row.raw("source")));
     }
 
     private static Double dbl(Object v) {
