@@ -9,6 +9,7 @@ import org.junit.jupiter.api.Test;
 
 import java.util.List;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -74,4 +75,23 @@ class NewsClientTest {
         assertNotNull(text);
         assertTrue(text.contains("暂无"), "Should handle null gracefully");
     }
+
+    @Test
+    void parsesGubaArticlePayload() {
+        String json = """
+            {"code":0,"result":{"gubaArticle":[{
+              "id":"1794674115",
+              "title":"贵州茅台<em>600519</em> 讨论",
+              "content":"正文 <em>600519</em> 摘要",
+              "date":"2026-11-11 10:51:45"
+            }]}}
+            """;
+        var posts = NewsClient.parseGuba(json, "600519");
+        assertEquals(1, posts.size());
+        assertEquals("贵州茅台600519 讨论", posts.getFirst().title());
+        assertEquals("正文 600519 摘要", posts.getFirst().summary());
+        assertEquals("https://guba.eastmoney.com/news,600519,1794674115.html",
+            posts.getFirst().url());
+    }
+
 }

@@ -29,7 +29,7 @@ import java.util.List;
 public final class HotStocksClient {
 
     private static final String THS_HOT_REASON_URL =
-        "http://zx.10jqka.com.cn/event/api/getharden/";
+        "https://zx.10jqka.com.cn/event/api/getharden/";
 
     private final HttpGateway http;
 

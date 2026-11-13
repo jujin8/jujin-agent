@@ -108,7 +108,7 @@ public final class SectorCollector {
         }
     }
 
-    private List<SectorEntry> parseConceptList(JsonObject root) {
+    static List<SectorEntry> parseConceptList(JsonObject root) {
         if (root == null) return List.of();
         var data = root.getObject("data");
         if (data == null) return List.of();
@@ -122,7 +122,7 @@ public final class SectorCollector {
             if (item == null) continue;
             Double f3 = item.getDouble("f3");
             list.add(new SectorEntry(
-                item.getString("f14"), f3 != null ? f3 / 100.0 : 0.0,
+                item.getString("f14"), f3 != null ? f3 : 0.0,
                 item.getInt("f124") != null ? item.getInt("f124") : 0,
                 item.getString("f128")));
         }

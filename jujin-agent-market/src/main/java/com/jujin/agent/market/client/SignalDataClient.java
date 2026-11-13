@@ -46,12 +46,13 @@ public final class SignalDataClient {
      */
     public List<LhbEntry> fetchDragonTigerBoard(String code, int lookBackDays)
         throws IOException, InterruptedException {
-        String secid = code.startsWith("6") ? "1." + code : "0." + code;
-        String url = "https://push2.eastmoney.com/api/qt/stock/lhb/his/get"
-            + "?secid=" + secid
-            + "&fields1=f1,f2,f3,f4,f5,f6,f7,f8,f9,f10,f11,f12,f13"
-            + "&fields2=f51,f52,f53,f54,f55,f56,f57,f58,f59,f60,f61,f62,f63,f64,f65,f66,f67"
-            + "&page=1&pagesize=" + Math.min(lookBackDays, 60);
+        // 2026-11：旧 push2 lhb/his 已 404；改用 datacenter 的龙虎榜报表。
+        int pageSize = Math.max(1, Math.min(lookBackDays, 60));
+        String url = "https://datacenter-web.eastmoney.com/api/data/v1/get"
+            + "?reportName=RPT_DAILYBILLBOARD_DETAILSNEW&columns=ALL"
+            + "&filter=(SECURITY_CODE%3D%22" + code + "%22)"
+            + "&sortColumns=TRADE_DATE&sortTypes=-1"
+            + "&pageNumber=1&pageSize=" + pageSize;
         var req = HttpRequest.newBuilder().uri(URI.create(url))
             .timeout(Duration.ofSeconds(8))
                 .header("User-Agent", DataUtils.UA)
@@ -61,21 +62,36 @@ public final class SignalDataClient {
         return parseLhb(JsonUtils.parseObject(resp.body()));
     }
 
-    private List<LhbEntry> parseLhb(JsonObject root) {
-        JsonObject data = root != null ? root.getObject("data") : null;
-        if (data == null) return List.of();
-        JsonArray klines = data.getArray("klines");
-        if (klines == null || klines.size() == 0) return List.of();
+    static List<LhbEntry> parseLhb(JsonObject root) {
+        JsonObject result = root != null ? root.getObject("result") : null;
+        if (result == null) return List.of();
+        JsonArray data = result.getArray("data");
+        if (data == null || data.size() == 0) return List.of();
         List<LhbEntry> entries = new ArrayList<>();
-        for (int i = 0; i < Math.min(klines.size(), 20); i++) {
-            String line = klines.getString(i);
-            if (line == null) continue;
-            String[] f = line.split(",");
-            if (f.length < 8) continue;
-            entries.add(new LhbEntry(f[0], f[1], f[2], f[3],
-                DataUtils.bd(f[4]), DataUtils.bd(f[5]), DataUtils.bd(f[6])));
+        for (int i = 0; i < Math.min(data.size(), 20); i++) {
+            JsonObject item = data.getObject(i);
+            if (item == null) continue;
+            String date = str(item, "TRADE_DATE");
+            if (date.length() >= 10) date = date.substring(0, 10);
+            String reason = str(item, "EXPLANATION");
+            if (reason.isBlank()) reason = str(item, "EXPLAIN");
+            entries.add(new LhbEntry(date, reason,
+                str(item, "BUY_SEAT_NEW"), str(item, "SELL_SEAT_NEW"),
+                wan(item, "BILLBOARD_BUY_AMT"), wan(item, "BILLBOARD_SELL_AMT"),
+                wan(item, "BILLBOARD_NET_AMT")));
         }
         return entries;
+    }
+
+    /** 数据中心的金额单位是元，对外沿用“万”的口径。 */
+    private static BigDecimal wan(JsonObject item, String key) {
+        BigDecimal yuan = DataUtils.bd(item.getString(key));
+        return yuan == null ? null : yuan.divide(BigDecimal.valueOf(10_000));
+    }
+
+    private static String str(JsonObject item, String key) {
+        String v = item.getString(key);
+        return v == null ? "" : v.strip();
     }
 
     // ═══════════════════════════════════════════════════════════════
@@ -151,9 +167,10 @@ public final class SignalDataClient {
 
     public List<ConceptBlock> fetchConceptBlocks(String code) throws IOException, InterruptedException {
         String secid = code.startsWith("6") ? "1." + code : "0." + code;
+        // 2026-11：上游要求分页参数，缺 pi/pz 时返回 rc=102 空数据。
         String url = "https://push2.eastmoney.com/api/qt/slist/get"
             + "?secid=" + secid
-            + "&spt=1&fltt=2&invt=2"
+            + "&spt=3&fltt=2&invt=2&pi=0&pz=20&po=1&np=1"
             + "&fields=f12,f14,f3,f104,f128";
         var req = HttpRequest.newBuilder().uri(URI.create(url))
             .timeout(Duration.ofSeconds(8))
@@ -164,7 +181,7 @@ public final class SignalDataClient {
         return parseBlocks(JsonUtils.parseObject(resp.body()));
     }
 
-    private List<ConceptBlock> parseBlocks(JsonObject root) {
+    static List<ConceptBlock> parseBlocks(JsonObject root) {
         if (root == null) return List.of();
         JsonObject data = root.getObject("data");
         if (data == null) return List.of();
@@ -179,7 +196,7 @@ public final class SignalDataClient {
             blocks.add(new ConceptBlock(
                 item.getString("f14"),
                 BigDecimal.valueOf(
-                    (item.getDouble("f3") != null ? item.getDouble("f3") : 0) / 100),
+                    item.getDouble("f3") != null ? item.getDouble("f3") : 0),
                 item.getInt("f104") != null ? item.getInt("f104") : 0,
                 item.getString("f128")));
         }
@@ -256,7 +273,7 @@ public final class SignalDataClient {
             if (item == null) continue;
             Double f3 = item.getDouble("f3");
             ranks.add(new IndustryRank(item.getString("f14"),
-                f3 != null ? BigDecimal.valueOf(f3 / 100) : BigDecimal.ZERO,
+                f3 != null ? BigDecimal.valueOf(f3) : BigDecimal.ZERO,
                 item.getInt("f124") != null ? item.getInt("f124") : 0,
                 item.getString("f128")));
         }
@@ -304,7 +321,7 @@ public final class SignalDataClient {
             if (item == null) continue;
             Double f3 = item.getDouble("f3");
             stocks.add(new HotStock(item.getString("f12"), item.getString("f14"),
-                f3 != null ? BigDecimal.valueOf(f3 / 100) : BigDecimal.ZERO, ""));
+                f3 != null ? BigDecimal.valueOf(f3) : BigDecimal.ZERO, ""));
         }
         return stocks;
     }

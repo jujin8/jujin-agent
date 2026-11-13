@@ -289,8 +289,9 @@ public final class NewsClient {
     // East Money Guba (股吧) — retail sentiment
     // ═══════════════════════════════════════════════════════════════
 
+    /** 2026-11：旧 searchapi GetCMSSearchResult 已 404；改走搜索 API 的 gubaArticle 类型。 */
     private static final String GUBA_URL =
-        "https://searchapi.eastmoney.com/bussiness/Web/GetCMSSearchResult";
+        "https://search-api-web.eastmoney.com/search/jsonp";
 
     private List<NewsArticle> searchYahoo(String query)
             throws IOException, InterruptedException {
@@ -379,25 +380,29 @@ public final class NewsClient {
     public List<NewsArticle> fetchGuba(String code, String name) throws IOException, InterruptedException {
         String query = (name != null && !name.isBlank()) ? name : code;
         String param = String.format(
-            "{\"uid\":\"\",\"keyword\":\"%s\",\"type\":[\"guba\"],\"client\":\"web\"," +
+            "{\"uid\":\"\",\"keyword\":\"%s\",\"type\":[\"gubaArticle\"],\"client\":\"web\"," +
             "\"clientType\":\"web\",\"page\":1,\"pageSize\":10}", query);
         String url = GUBA_URL + "?cb=jQuery&param=" +
             URLEncoder.encode(param, StandardCharsets.UTF_8);
 
         var req = HttpRequest.newBuilder().uri(URI.create(url))
                 .header("User-Agent", DataUtils.UA)
-            .header("Referer", "https://guba.eastmoney.com/").GET().build();
+            .header("Referer", "https://so.eastmoney.com/").GET().build();
         var resp = HttpExecutor.send(req, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
         if (resp.statusCode() != 200) return List.of();
 
-        String body = resp.body();
-        java.util.regex.Matcher m = JSONP.matcher(body);
+        java.util.regex.Matcher m = JSONP.matcher(resp.body());
         if (!m.find()) return List.of();
-        JsonObject root = JsonUtils.parseObject(m.group(1));
+        return parseGuba(m.group(1), code);
+    }
+
+    /** 解析搜索 API 的 gubaArticle 载荷；独立成包级方法以便离线回归。 */
+    static List<NewsArticle> parseGuba(String json, String code) {
+        JsonObject root = JsonUtils.parseObject(json);
         if (root == null) return List.of();
         JsonObject result = root.getObject("result");
         if (result == null) return List.of();
-        JsonArray articles = result.getArray("guba");
+        JsonArray articles = result.getArray("gubaArticle");
         if (articles == null || articles.size() == 0) return List.of();
 
         List<NewsArticle> results = new ArrayList<>();
@@ -410,7 +415,9 @@ public final class NewsClient {
             if (summary.length() > 200) summary = summary.substring(0, 200) + "...";
             String source = "股吧";
             LocalDate date = parseDate(nvs(a, "date"));
-            if (!title.isBlank()) results.add(new NewsArticle(title, summary, source, date, ""));
+            String id = nvs(a, "id");
+            String url = id.isBlank() ? "" : "https://guba.eastmoney.com/news," + code + "," + id + ".html";
+            if (!title.isBlank()) results.add(new NewsArticle(title, summary, source, date, url));
         }
         return results;
     }

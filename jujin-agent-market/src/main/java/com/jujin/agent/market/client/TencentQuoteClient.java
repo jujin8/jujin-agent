@@ -27,12 +27,12 @@ import java.util.stream.Collectors;
  * Fetches real-time quotes from Tencent Finance HTTP API — multi-market (CN/US/HK).
  * Zero auth, batch-capable, GBK-encoded responses.
  *
- * <p>URL format: {@code http://qt.gtimg.cn/q=sh600519,usAAPL,r_hk00700}
+ * <p>URL format: {@code https://qt.gtimg.cn/q=sh600519,usAAPL,r_hk00700}
  * (comma-separated, cross-market batching supported).
  */
 public final class TencentQuoteClient {
 
-    private static final String URL_PREFIX = "http://qt.gtimg.cn/q=";
+    private static final String URL_PREFIX = "https://qt.gtimg.cn/q=";
     private static final Charset GBK = Charset.forName("GBK");
 
     private static final Logger LOG = LoggerFactory.getLogger(TencentQuoteClient.class);

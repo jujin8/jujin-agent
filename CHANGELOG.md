@@ -2,6 +2,20 @@
 
 > 最后更新: 2026-11-13 | jujin-agent v0.1.12
 
+## 行情源端点校验与修复（2026-11-13）
+
+- 腾讯实时报价、同花顺强势股归因改用 HTTPS；
+- 东财股吧旧 `GetCMSSearchResult` 已 404：切到搜索 API 的 `gubaArticle` 类型，
+  并保留帖子链接；
+- 东财龙虎榜旧 `push2 lhb/his` 已 404：切到 datacenter
+  `RPT_DAILYBILLBOARD_DETAILSNEW`，金额按“元 → 万”转换；
+- 东财个股板块 `slist/get` 补 `pi/pz/po/np` 分页参数，恢复 `spt=3` 数据；
+- 修正东财 `fltt=2` 下 `f3` 的单位：它已是百分比，去掉重复的 `/100`，
+  涉及板块、行业、强势股与概念快照；
+- 完整端点清单与实测结果见 `docs/market-source-audit-2026-11-13.md`；
+- 新增股吧/龙虎榜/板块解析回归测试；测试 1849 → 1853。
+
+---
 ## 依赖与前端工具链更新（2026-11-13）
 
 - 后端依赖：jsoup `1.24.1`、PDFBox `3.0.8`、sqlite-jdbc `3.54.1.0`、
@@ -15,7 +29,7 @@
   `@types/node` `26.6.6`；
 - 暂不升级：slf4j `2.1.0-alpha1`（预发布）、TypeScript `7.0.2`（当前 vue-tsc
   无法加载其 `lib/tsc`）、vue-tsc `3.3.14`（对现有模板产生假阳性，钉在 `3.3.5`）；
-- 验证：后端 `mvn -o -DskipFrontend=true clean verify` 通过，1849 测试 / 0 失败 / 4 跳过；
+- 验证：后端 `mvn -o -DskipFrontend=true clean verify` 通过，1853 测试 / 0 失败 / 4 跳过；
   前端 `npm run build` 通过。
 
 ---
