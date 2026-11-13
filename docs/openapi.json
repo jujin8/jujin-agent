@@ -113,6 +113,9 @@
     "/api/commands": {
       "get": {"operationId": "ListCommands", "responses": {"200": {"description": "OK"}}, "x-handler": "ListCommands"}
     },
+    "/api/commands/audit": {
+      "get": {"operationId": "Audit", "responses": {"200": {"description": "OK"}}, "x-handler": "Audit"}
+    },
     "/api/commands/{id}": {
       "post": {"operationId": "RunCommand", "responses": {"200": {"description": "OK"}}, "x-handler": "RunCommand"}
     },

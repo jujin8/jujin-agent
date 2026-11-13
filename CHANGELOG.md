@@ -2,6 +2,20 @@
 
 > 最后更新: 2026-11-13 | jujin-agent v0.1.12
 
+## CommandBus：来源、审计与幂等（2026-11-13）
+
+- `CommandInvocation` 增加 `origin`（WEB/TUI/AGENT）与 `idempotencyKey`；
+- `CommandBus.execute(CommandInvocation)` 成为统一入口，旧入口默认 AGENT 兼容；
+- 新增账户库 `command_audit`（本地 V607 / cloud V7）与 `CommandAuditStore`：
+  记录账户、命令、来源、幂等键、状态、消息、结构化 data、时间；
+- `SimpleCommandBus` 对 `idempotent=true` 的命令按
+  `account + command + key` 重放首次结果，不重复执行；审计写入失败不改变命令结果；
+- 新增 `GET /api/commands/audit`；Web/TUI 请求带
+  `X-JJ-Command-Origin` 与 `Idempotency-Key`，Agent Tool 记录为 `AGENT`；
+- 真实 HTTP 验证：TUI 来源导出命令重复同键只产生一条审计、第二次直接重放；
+- 路由 140 → 141；测试 1842 → 1845。
+
+---
 ## 回测样本接入与置信度单位修正（2026-11-13）
 
 - 跑一轮 `momentum` 历史回测（2024-01-01 → 2024-06-30，117 个交易日），

@@ -26,6 +26,7 @@ class CommandHandlersTest {
 
     private static final class FakeCtx {
         final Map<String, String> pathVars = new HashMap<>();
+        final Map<String, String> headers = new HashMap<>();
         Map<String, Object> body = Map.of();
         int status;
         String json;
@@ -36,6 +37,7 @@ class CommandHandlersTest {
                 new Class<?>[]{HttpContext.class},
                 (p, m, a) -> switch (m.getName()) {
                     case "pathVar" -> Optional.ofNullable(pathVars.get((String) a[0]));
+                    case "header" -> Optional.ofNullable(headers.get((String) a[0]));
                     case "bodyAsJson" -> body;
                     case "sendJson" -> {
                         status = (int) a[0];
@@ -111,6 +113,23 @@ class CommandHandlersTest {
         assertEquals("2026-11-13", argsSeen.get().get("today"));
         assertFalse(argsSeen.get().containsKey("confirm"), "confirm 是传输层字段，不能传给命令");
         assertTrue(ctx.json.contains("\"status\":\"OK\""), ctx.json);
+    }
+
+    @Test
+    void originAndIdempotencyKeyComeFromHeaders(@TempDir Path dir) throws Exception {
+        var bus = new SimpleCommandBus().register(descriptor(),
+            (ctx, args) -> CommandResult.ok(Map.of(), "ok"));
+        var handler = new CommandHandlers.RunCommand(bus, new RequestAccounts(new AccountStore(dir)));
+        var ctx = new FakeCtx();
+        ctx.pathVars.put("id", "ledger_backfill");
+        ctx.body = Map.of("confirm", true);
+        ctx.headers.put("X-JJ-Command-Origin", "tui");
+        ctx.headers.put("Idempotency-Key", "key-123");
+
+        handle(handler, ctx);
+
+        assertEquals(200, ctx.status, ctx.json);
+        assertTrue(ctx.json.contains("\"origin\":\"tui\""), ctx.json);
     }
 
     private static void handle(RouteHandler handler, FakeCtx ctx) throws Exception {

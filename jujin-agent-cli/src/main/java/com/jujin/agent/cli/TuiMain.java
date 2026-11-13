@@ -768,6 +768,8 @@ public final class TuiMain {
             var b = HttpRequest.newBuilder(URI.create(base + path))
                 .timeout(Duration.ofSeconds(30))
                 .header("Content-Type", "application/json")
+                .header("X-JJ-Command-Origin", "tui")
+                .header("Idempotency-Key", java.util.UUID.randomUUID().toString())
                 .POST(HttpRequest.BodyPublishers.ofString(body));
             if (account != null && !account.isBlank()) {
                 b.header("X-JJ-Account", account);

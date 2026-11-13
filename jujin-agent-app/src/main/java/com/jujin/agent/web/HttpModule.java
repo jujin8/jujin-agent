@@ -233,6 +233,7 @@ public final class HttpModule implements ModuleEx {
         // 产品命令目录与执行入口：Web/TUI/Agent Tool 共用同一 CommandBus
         r.add(Route.get("/api/commands", CommandHandlers.ListCommands.class));
         r.add(Route.post("/api/commands/{id}", CommandHandlers.RunCommand.class));
+        r.add(Route.get("/api/commands/audit", CommandHandlers.Audit.class));
 
         // Scheduler（不依赖 LLM — ScheduleManager 常驻绑定）
         r.add(Route.get("/api/scheduler", SystemHandlers.SchedulerStatus.class));

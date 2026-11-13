@@ -1,7 +1,10 @@
 package com.jujin.agent.web.handler;
 
+import com.jujin.agent.command.CommandAuditStore;
 import com.jujin.agent.runtime.command.CommandBus;
 import com.jujin.agent.runtime.command.CommandDescriptor;
+import com.jujin.agent.runtime.command.CommandInvocation;
+import com.jujin.agent.runtime.command.CommandOrigin;
 import com.jujin.agent.runtime.command.CommandResult;
 import com.jujin.agent.runtime.core.ToolStatus;
 import com.jujin.agent.runtime.tool.AbilityContext;
@@ -85,13 +88,30 @@ public final class CommandHandlers {
 
             var args = new LinkedHashMap<>(body);
             args.remove("confirm");
+            CommandOrigin origin;
+            try {
+                origin = CommandOrigin.parse(ctx.header("X-JJ-Command-Origin").orElse(null));
+            } catch (IllegalArgumentException e) {
+                ctx.sendJson(400, Map.of("error", e.getMessage()));
+                return;
+            }
+            String idempotencyKey = ctx.header("Idempotency-Key").orElse(null);
+            if (idempotencyKey != null) {
+                idempotencyKey = idempotencyKey.strip();
+                if (idempotencyKey.isEmpty()) idempotencyKey = null;
+                if (idempotencyKey != null && idempotencyKey.length() > 128) {
+                    ctx.sendJson(400, Map.of("error", "Idempotency-Key 不得超过 128 字符"));
+                    return;
+                }
+            }
             AccountContext account = accounts.require();
             var context = new AbilityContext(account.accountId(), account.accountName(),
                 account.defaultMarket().name(), AbilityContext.EventSink.NOOP);
-            var result = commands.execute(context, id, args);
+            var result = commands.execute(new CommandInvocation(context, id, args,
+                origin, idempotencyKey));
             var out = new LinkedHashMap<String, Object>();
             out.put("command", id);
-            out.put("origin", "web");
+            out.put("origin", origin.name().toLowerCase(java.util.Locale.ROOT));
             out.put("status", result.status().name());
             out.put("message", result.message());
             out.put("data", result.data());
@@ -104,6 +124,39 @@ public final class CommandHandlers {
                 default -> 200;
             };
             ctx.sendJson(status, out);
+        }
+    }
+
+    /** `GET /api/commands/audit` —— 当前账户最近的命令审计（Web/TUI/Agent 来源）。 */
+    public static final class Audit implements RouteHandler {
+        private final CommandAuditStore audit;
+        private final RequestAccounts accounts;
+
+        @Inject
+        public Audit(CommandAuditStore audit, RequestAccounts accounts) {
+            this.audit = audit;
+            this.accounts = accounts;
+        }
+
+        @Override
+        public void handle(HttpContext ctx) throws Exception {
+            int limit = com.jujin.agent.web.support.ApiSupport.intParam(ctx, "limit", 50);
+            String accountId = accounts.id();
+            var rows = new ArrayList<Map<String, Object>>();
+            for (var e : audit.recent(accountId, limit)) {
+                var m = new LinkedHashMap<String, Object>();
+                m.put("id", e.id());
+                m.put("command", e.commandId());
+                m.put("origin", e.origin());
+                m.put("idempotencyKey", e.idempotencyKey());
+                m.put("status", e.status().name());
+                m.put("message", e.message());
+                m.put("detail", e.detail());
+                m.put("data", e.data());
+                m.put("createdAt", e.createdAt() == null ? null : e.createdAt().toString());
+                rows.add(m);
+            }
+            ctx.sendJson(200, Map.of("account", accountId, "count", rows.size(), "audit", rows));
         }
     }
 

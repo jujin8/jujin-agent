@@ -16,12 +16,13 @@ public interface CommandBus {
     /** 当前可用命令（顺序稳定，便于 UI 与提示词复现）。 */
     List<CommandDescriptor> descriptors();
 
-    /**
-     * 执行命令。
-     *
-     * @param context 账户/事件上下文（绝不由客户端传 accountId）
-     * @param commandId 命令 id
-     * @param args 命令参数（不含 confirm 等传输层控制字段）
-     */
-    CommandResult execute(AbilityContext context, String commandId, Map<String, Object> args);
+    /** 执行一次带来源/幂等键的命令。 */
+    CommandResult execute(CommandInvocation invocation);
+
+    /** 兼容调用：默认按 Agent 来源执行，不带幂等键。 */
+    default CommandResult execute(AbilityContext context, String commandId,
+                                  Map<String, Object> args) {
+        return execute(new CommandInvocation(context, commandId, args,
+            CommandOrigin.AGENT, null));
+    }
 }

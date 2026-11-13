@@ -2,6 +2,7 @@ package com.jujin.agent.abilities.command;
 
 import com.jujin.agent.runtime.command.CommandBus;
 import com.jujin.agent.runtime.command.CommandDescriptor;
+import com.jujin.agent.runtime.command.CommandInvocation;
 import com.jujin.agent.runtime.command.CommandResult;
 import com.jujin.agent.runtime.core.CostTier;
 import com.jujin.agent.runtime.core.Sensitivity;
@@ -30,10 +31,9 @@ class CommandAbilityTest {
 
         @Override public List<CommandDescriptor> descriptors() { return List.of(DESC); }
 
-        @Override public CommandResult execute(AbilityContext context, String id,
-                                               Map<String, Object> args) {
-            this.seen = context;
-            this.args = args;
+        @Override public CommandResult execute(CommandInvocation invocation) {
+            this.seen = invocation.context();
+            this.args = invocation.args();
             return CommandResult.ok(Map.of("filled", 3), "回填完成");
         }
     }

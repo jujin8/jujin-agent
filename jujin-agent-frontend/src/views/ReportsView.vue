@@ -421,11 +421,20 @@ async function load() {
   loading.value = false
 }
 
+function idempotencyKey(): string {
+  const c = globalThis.crypto as Crypto | undefined
+  return c?.randomUUID?.() || `${Date.now()}-${Math.random().toString(16).slice(2)}`
+}
+
 async function postCommand(id: string, args: Record<string, unknown> = {})
   : Promise<CommandResponse> {
   const r = await fetch(`/api/commands/${encodeURIComponent(id)}`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: {
+      'Content-Type': 'application/json',
+      'X-JJ-Command-Origin': 'web',
+      'Idempotency-Key': idempotencyKey(),
+    },
     body: JSON.stringify({ ...args, confirm: true }),
   })
   const data: CommandResponse = await r.json().catch(() => ({}))
