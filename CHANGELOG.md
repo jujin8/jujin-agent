@@ -2,6 +2,20 @@
 
 > 最后更新: 2026-11-13 | jujin-agent v0.1.12
 
+## 准确率统计与报告接入质量语义（2026-11-13）
+
+- `LedgerStats.Summary` / `GET /api/ledger/stats` 增加 `qualityCounts` 与
+  `unknownConfidenceRows`；`excludedRows` 继续表示质量不可用条数；
+- PM 档案 `/api/pm/{style}` 的时间线补 `quality/coverage`，`summary` 补
+  `excluded/qualityCounts/unknownConfidence`；`verdict` 说明被排除的条数；
+- 统一口径：`FAILED/DEGRADED/UNKNOWN` 不参与胜率与校准；`confidence=0` 表示未知
+  置信度，仍参与方向胜率/收益，但不参与平均置信度与校准；`get_track_record`
+  输出质量分布和未知置信度条数；
+- 修复 `AttributionStore.backfilledDecisions` 未读回 `quality/coverage` 的缺陷，
+  避免失败样本被旧构造器默认成 `OK` 混入统计；
+- 不改表结构、不新增路由、不增加模型调用；测试 1809 → 1813。
+
+---
 ## 索引导出分页与时间范围（2026-11-13）
 
 - 文档/报告导出支持 `limit`（默认 1000，最大 5000）与 `offset`；

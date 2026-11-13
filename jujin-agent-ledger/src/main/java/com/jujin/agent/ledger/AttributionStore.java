@@ -448,6 +448,7 @@ public final class AttributionStore implements AttributionStorePort {
     }
 
     private static String defaultQuality(String source) {
+        // 旧 API 没有质量信息：只有回测规则可视为 OK；诊断历史/导入保持 UNKNOWN。
         return "backtest".equals(source) ? "OK" : "UNKNOWN";
     }
 
@@ -700,7 +701,7 @@ public final class AttributionStore implements AttributionStorePort {
             row.raw("horizon_days") == null ? 0 : ((Number) row.raw("horizon_days")).intValue(),
             dbl(row.raw("ret_at_horizon")),
             dbl(row.raw("excess_at_horizon")),
-            dbl(row.raw("mae")));
+            dbl(row.raw("mae")), qualityOf(row.raw("quality")), row.integer("coverage"));
     }
 
     private static Double dbl(Object v) {

@@ -170,9 +170,12 @@ class LedgerStatsTest {
         assertEquals(0, failedOnly.totalRows(), "失败诊断不进可用样本");
         assertEquals(1, failedOnly.excludedRows());
         assertTrue(failedOnly.notes().stream().anyMatch(n -> n.contains("排除")), failedOnly.notes().toString());
+        assertEquals(java.util.Map.of("FAILED", 1), failedOnly.qualityCounts());
 
         var zero = LedgerStats.computeOf(List.of(zeroConf));
-        assertEquals(1, zero.totalRows());
+        assertEquals(1, zero.totalRows(), "confidence=0 仍可参与方向胜率");
+        assertEquals(1, zero.unknownConfidenceRows(), "但要单独计数");
+        assertEquals(java.util.Map.of("OK", 1), zero.qualityCounts());
         assertTrue(zero.calibration().isEmpty(), "confidence=0 不进校准");
         assertNull(zero.byStrategy().get(0).avgConfidence(), "confidence=0 视为未知");
     }

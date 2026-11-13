@@ -144,4 +144,19 @@ class PmRoutesTest {
         assertNotNull(ctx.json, "应返回默认风格的档案");
         assertTrue(ctx.json.contains("\"profile\""), ctx.json);
     }
+    /** 报告要能看出失败样本被排除，而不是把总数直接当可用样本。 */
+    @Test
+    void timelineAndSummaryExposeQuality(@TempDir Path dir) throws Exception {
+        var failed = new DecisionRecord(LocalDate.of(2026, 11, 4), "CN", "600519", "value",
+            "value", "HOLD", 0, 0.0, null, null, null, null, null, "FAILED", 0);
+        var json = render(List.of(rec("BUY", 0.05), failed), dir);
+
+        assertTrue(json.contains("\"quality\":\"FAILED\""), json);
+        assertTrue(json.contains("\"coverage\":0"), json);
+        assertTrue(json.contains("\"calibratedConfidence\":null"), "0 置信度不能伪装成校准值: " + json);
+        assertTrue(json.contains("\"excluded\":1"), json);
+        assertTrue(json.contains("\"qualityCounts\""), json);
+        assertTrue(json.contains("质量不可用"), json);
+    }
+
 }

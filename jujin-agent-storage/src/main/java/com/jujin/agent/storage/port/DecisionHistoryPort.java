@@ -54,10 +54,24 @@ public interface DecisionHistoryPort {
                 horizonDays, retAtHorizon, excessAtHorizon, mae, backfilledAt, "OK", 7);
         }
 
-        /** 质量合格（OK/PARTIAL）且置信度可知。UNKNOWN 不参与统计。 */
+        /** 质量合格（OK/PARTIAL）；方向胜率/收益只需要这一层。 */
+        public boolean qualityUsable() {
+            return "OK".equals(quality) || "PARTIAL".equals(quality);
+        }
+
+        /** 置信度可知（>0）；校准/平均置信度需要这一层。 */
+        public boolean confidenceKnown() {
+            return confidence != null && confidence > 0;
+        }
+
+        /**
+         * 校准口径：质量合格且置信度可知。
+         *
+         * <p>方向胜率不要用它 —— {@code confidence=0} 表示"没有自评置信度"，
+         * 不代表"没有方向结果"；用它会把可验证样本一起排除。
+         */
         public boolean usableForStats() {
-            return ("OK".equals(quality) || "PARTIAL".equals(quality))
-                && confidence != null && confidence > 0;
+            return qualityUsable() && confidenceKnown();
         }
 
         public boolean backfilled() {

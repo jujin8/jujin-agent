@@ -106,6 +106,19 @@ class AttributionStoreTest {
         assertEquals(0, pending.get(0).position());
     }
 
+    /** 质量字段必须从库里读回来 —— 读回默认 OK 会让失败样本偷偷进胜率。 */
+    @Test
+    void decisionQualityRoundTrips(@TempDir Path dir) throws Exception {
+        var store = new AttributionStore(accounts(dir));
+        var d = new Decision(D, "CN", "600519", "value", "value", "HOLD", 0, 0.0);
+        store.recordDecision(ACC, "failed", d, "diagnosis", "FAILED", 0, "全部分析师失败");
+        store.backfillDecision(ACC, "failed", 120, -0.01, null, null);
+
+        var row = store.backfilledDecisions(ACC, 10).get(0);
+        assertEquals("FAILED", row.quality(), "质量不能被读成默认 OK");
+        assertEquals(0, row.coverage());
+    }
+
     /**
      * **置信度口径归一**：库里两种都存过（诊断 0–100、回测曾写 0–1），
      * 端口只认 0–1。不归一的表现是"校准桶永远为空但 applicable=true"——

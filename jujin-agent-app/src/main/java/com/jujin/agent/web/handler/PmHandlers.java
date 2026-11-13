@@ -91,9 +91,11 @@ public final class PmHandlers {
                 // 校准后的置信度：**账本里的原值不动**（那是"当时说了什么"的事实），
                 // 这里只是读取时的视图
                 // 没有自评置信度就没有"校准后"可言 —— 不能拿 0.5 冒充
-                m.put("calibratedConfidence", r.confidence() == null ? null
-                    : d.calibration().calibrate(r.confidence()));
+                m.put("calibratedConfidence", r.confidence() == null || r.confidence() <= 0
+                    ? null : d.calibration().calibrate(r.confidence()));
                 m.put("strategy", r.strategy());
+                m.put("quality", r.quality());
+                m.put("coverage", r.coverage());
                 // 未回填就明确写 null 而不是 0 —— 下游才不会把它当"零收益"算进平均
                 m.put("horizonDays", r.horizonDays());
                 m.put("retAtHorizon", r.retAtHorizon());
@@ -145,6 +147,9 @@ public final class PmHandlers {
             var sum = new LinkedHashMap<String, Object>();
             sum.put("total", s.total());
             sum.put("backfilled", s.backfilled());
+            sum.put("excluded", s.excluded());
+            sum.put("qualityCounts", s.qualityCounts());
+            sum.put("unknownConfidence", s.unknownConfidence());
             sum.put("byAction", s.byAction());
             sum.put("avgReturn", s.avgReturn());
             sum.put("hitRate", s.hitRate());
@@ -155,6 +160,8 @@ public final class PmHandlers {
             out.put("notes", java.util.List.of(
                 "未回填的判断不进胜率：诊断当天不可能知道未来收益，把空值当 0 会低估近期判断",
                 "胜率按方向算：看涨看正收益、看跌看负收益；HOLD 没有可证伪方向，不计入",
+                "质量不可用（FAILED/DEGRADED/UNKNOWN）的判断已排除，不参与胜率与校准",
+                "confidence=0 视为未知置信度：参与方向胜率，但不参与平均置信度与校准",
                 "方向样本少于 " + PmProfile.MIN_SAMPLES_FOR_HIT_RATE + " 条不给百分比",
                 "校准后的置信度是读取时的视图：账本里的原值不动（那是当时说了什么的事实）",
                 "整体平移不改变排序，所以「胜率变化」看的是按校准分筛出的那批准不准",

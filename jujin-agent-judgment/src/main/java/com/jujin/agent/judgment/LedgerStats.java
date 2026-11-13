@@ -57,10 +57,13 @@ public final class LedgerStats {
      * @param byHorizon        按持有期
      * @param calibration      置信度校准
      * @param notes            必须读的说明（口径、样本不足、HOLD 被排除等）
+     * @param qualityCounts    按质量档位的计数（含被排除的 FAILED/DEGRADED/UNKNOWN）
+     * @param unknownConfidenceRows 质量可用但 confidence=0 的条数（参与方向/收益，不参与校准）
      */
     public record Summary(int totalRows, int excludedRows, int directionalTotal,
                           List<Bucket> byStrategy, List<Bucket> byHorizon,
-                          List<Calibration> calibration, List<String> notes) {}
+                          List<Calibration> calibration, List<String> notes,
+                          Map<String, Integer> qualityCounts, int unknownConfidenceRows) {}
 
     private final AttributionStorePort ledger;
 
@@ -76,9 +79,17 @@ public final class LedgerStats {
 
     static Summary computeOf(List<AttributionStore.LedgerRow> rows) {
         var notes = new ArrayList<String>();
+        var qualityCounts = new TreeMap<String, Integer>();
+        for (var r : rows) {
+            qualityCounts.merge(r.quality() == null ? "UNKNOWN" : r.quality(), 1, Integer::sum);
+        }
         var usable = rows.stream()
             .filter(r -> qualityUsable(r.quality()))
             .toList();
+        int unknownConfidence = 0;
+        for (var r : usable) {
+            if (!confidenceKnown(r.confidence())) unknownConfidence++;
+        }
         int excluded = rows.size() - usable.size();
         int directionTotal = 0;
 
@@ -122,8 +133,14 @@ public final class LedgerStats {
                 + "「超额正确」= 跑赢策略基准 —— 两者分开看，牛市里看多几乎必对，但那不是能力。");
         }
 
+        if (unknownConfidence > 0) {
+            notes.add("另有 " + unknownConfidence + " 条质量可用但 confidence=0（未知），"
+                + "参与方向/收益，不参与平均置信度与校准。");
+        }
+
         return new Summary(usable.size(), excluded, directionTotal, List.copyOf(sBuckets),
-            List.copyOf(hBuckets), calibration, List.copyOf(notes));
+            List.copyOf(hBuckets), calibration, List.copyOf(notes),
+            Map.copyOf(qualityCounts), unknownConfidence);
     }
 
     // ── 单个分组 ────────────────────────────────────────────
@@ -228,6 +245,10 @@ public final class LedgerStats {
         return "OK".equals(quality) || "PARTIAL".equals(quality);
     }
 
+    static boolean confidenceKnown(Double confidence) {
+        return confidence != null && confidence > 0;
+    }
+
     static int expectation(String decision) {
         // 单一实现：方向词汇（含 OVERWEIGHT/UNDERWEIGHT）只在这里定义一次
         return com.jujin.agent.storage.port.DecisionDirection.of(decision);
@@ -238,6 +259,8 @@ public final class LedgerStats {
         var m = new LinkedHashMap<String, Object>();
         m.put("totalRows", s.totalRows());
         m.put("excludedRows", s.excludedRows());
+        m.put("qualityCounts", s.qualityCounts());
+        m.put("unknownConfidenceRows", s.unknownConfidenceRows());
         m.put("directionalTotal", s.directionalTotal());
         m.put("byStrategy", s.byStrategy().stream().map(LedgerStats::bucketToMap).toList());
         m.put("byHorizon", s.byHorizon().stream().map(LedgerStats::bucketToMap).toList());

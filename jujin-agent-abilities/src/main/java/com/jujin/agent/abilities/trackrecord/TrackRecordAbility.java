@@ -102,6 +102,13 @@ public final class TrackRecordAbility implements Ability {
                     sb.append("另有 ").append(summary.excludedRows())
                         .append(" 条质量不可用/未知的已回填决策已排除。\n");
                 }
+                if (summary.unknownConfidenceRows() > 0) {
+                    sb.append("另有 ").append(summary.unknownConfidenceRows())
+                        .append(" 条 confidence=0（未知）：参与方向/收益，不参与校准。\n");
+                }
+                if (!summary.qualityCounts().isEmpty()) {
+                    sb.append("质量分布：").append(summary.qualityCounts()).append("\n");
+                }
                 sb.append("\n");
 
                 boolean printed = false;

@@ -120,4 +120,33 @@ class PmProfileTest {
         assertEquals(30, dossier.summary().total(), "summary 用全量，不是展示窗口");
     }
 
+    /** 失败质量样本不进入统计，但质量分布要可见。 */
+    @Test
+    void failedQualityIsExcludedFromStats() {
+        var failed = new DecisionRecord(LocalDate.of(2026, 11, 2), "CN", "600519", "value",
+            "value", "HOLD", 0, 0.0, null, null, null, null, null, "FAILED", 0);
+        var s = PmProfile.summarize(List.of(failed));
+        assertEquals(1, s.total());
+        assertEquals(0, s.backfilled(), "失败诊断不是可用判断");
+        assertEquals(1, s.excluded());
+        assertEquals(java.util.Map.of("FAILED", 1), s.qualityCounts());
+        assertTrue(s.verdict().contains("质量不可用"), s.verdict());
+    }
+
+    /** confidence=0 只影响校准，不影响有结果的方向胜率。 */
+    @Test
+    void unknownConfidenceStillCountsForDirectionHitRate() {
+        var records = new java.util.ArrayList<DecisionRecord>();
+        for (int i = 0; i < 10; i++) {
+            records.add(new DecisionRecord(LocalDate.of(2026, 11, 1), "CN", "600519", "value",
+                "value", "BUY", 20, 0.0, 5, 0.02, null, null,
+                Instant.parse("2026-11-08T00:00:00Z"), "OK", 7));
+        }
+        var s = PmProfile.summarize(records);
+        assertEquals(10, s.backfilled());
+        assertEquals(1.0, s.hitRate(), 1e-9);
+        assertEquals(10, s.unknownConfidence());
+        assertEquals(0, s.excluded());
+    }
+
 }

@@ -45,7 +45,8 @@ class TrackRecordAbilityTest {
         LocalDate d = LocalDate.of(2024, 1, 2);
         String id = "CN:" + ticker + ":value:" + d;
         store.recordDecision("local", id, new Decision(
-            d, "CN", ticker, "value", "value", decision, 20, confidence));
+            d, "CN", ticker, "value", "value", decision, 20, confidence),
+            "diagnosis", "OK", 7, "test seed");
         store.backfillDecision("local", id, horizon, ret, excess, mae);
     }
 
@@ -108,6 +109,7 @@ class TrackRecordAbilityTest {
             assertTrue(out.contains("方向命中 100.0%"), out);
             assertTrue(out.contains("超额命中 0.0%"), out);
             assertTrue(out.contains("两者分开看"), "必须解释为什么要分开: " + out);
+            assertTrue(out.contains("质量分布"), "报告要能解释样本质量: " + out);
         } finally {
             db.close();
         }

@@ -7,9 +7,10 @@
 > 只读 SQLite 查询；`_replay` 账户账本为空。**没有修改任何数据，也没有调用模型。**
 
 > **后续修复（同日）**：本报告的 P0 质量语义已实现：`decision_ledger` 增加
-> `quality/coverage/quality_reason`；失败、降级、未知质量的诊断和 `confidence=0`
-> 不再进入胜率/校准；新增 `GET /api/ledger/pending`。本报告的数据快照仍保留为
-> **修复前基线**，现有 35 行迁移后 quality 会是 `UNKNOWN`，不会当作正常判断。
+> `quality/coverage/quality_reason`；失败、降级、未知质量的诊断不进入胜率/校准；
+> `confidence=0` 表示未知置信度，仍参与方向胜率/收益，但不进入平均置信度与校准；
+> 新增 `GET /api/ledger/pending`。本报告的数据快照仍保留为**修复前基线**，
+> 现有 35 行迁移后 quality 会是 `UNKNOWN`，不会当作正常判断。
 
 ---
 

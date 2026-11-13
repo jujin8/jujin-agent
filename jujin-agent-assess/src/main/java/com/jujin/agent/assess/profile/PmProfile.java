@@ -91,9 +91,14 @@ public final class PmProfile {
      * @param avgReturn  已回填决策的 T+N 平均收益（null = 一条都没回填）
      * @param hitRate    方向胜率（null = 样本不足或没有方向性决策）
      * @param verdict    一句话人话总结（"样本还太少" / "近 20 次方向判断 60% 正确"…）
+     * @param excluded   质量不可用/未知、未进入胜率的条数
+     * @param qualityCounts 按质量档位的计数（含被排除的）
+     * @param unknownConfidence 质量可用但 confidence=0 的条数（参与胜率，不参与校准）
      */
     public record Summary(int total, int backfilled, Map<String, Integer> byAction,
-                          Double avgReturn, Double hitRate, String verdict) { }
+                          Double avgReturn, Double hitRate, String verdict,
+                          int excluded, Map<String, Integer> qualityCounts,
+                          int unknownConfidence) { }
 
 
     /**
@@ -118,16 +123,22 @@ public final class PmProfile {
     /** 统计（纯函数，便于单测 —— 口径都在这里，别散到各个展示端）。 */
     public static Summary summarize(List<DecisionRecord> records) {
         if (records == null || records.isEmpty()) {
-            return new Summary(0, 0, Map.of(), null, null, "还没有判断记录");
+            return new Summary(0, 0, Map.of(), null, null, "还没有判断记录",
+                0, Map.of(), 0);
         }
         var byAction = new LinkedHashMap<String, Integer>();
+        var qualityCounts = new LinkedHashMap<String, Integer>();
         double sum = 0;
         int backfilled = 0;
         int directionalSamples = 0;
         int directionalHits = 0;
+        int excluded = 0;
+        int unknownConfidence = 0;
 
         for (var d : records) {
-            if (!d.usableForStats()) continue;
+            qualityCounts.merge(d.quality() == null ? "UNKNOWN" : d.quality(), 1, Integer::sum);
+            if (!d.qualityUsable()) { excluded++; continue; }
+            if (!d.confidenceKnown()) unknownConfidence++;
             byAction.merge(d.decision() == null ? "UNKNOWN"
                     : d.decision().toUpperCase(java.util.Locale.ROOT), 1, Integer::sum);
             if (!d.backfilled()) continue;
@@ -146,7 +157,8 @@ public final class PmProfile {
         // 用不可变 LinkedHashMap 保序：Map.copyOf 会让前端的 BUY/SELL/HOLD 顺序随机变
         return new Summary(records.size(), backfilled,
             java.util.Collections.unmodifiableMap(new LinkedHashMap<>(byAction)), avg, hitRate,
-            verdict(records.size(), backfilled, directionalSamples, directionalHits));
+            verdict(records.size(), backfilled, directionalSamples, directionalHits, excluded),
+            excluded, java.util.Collections.unmodifiableMap(qualityCounts), unknownConfidence);
     }
 
     /** 方向：+1 看涨、-1 看跌、0 无方向 —— 单一实现在 {@code DecisionDirection}。 */
@@ -155,9 +167,13 @@ public final class PmProfile {
     }
 
     /** 一句话人话总结 —— 比一串数字更能说明"这个 PM 靠不靠谱"。 */
-    private static String verdict(int total, int backfilled, int samples, int hits) {
+    private static String verdict(int total, int backfilled, int samples, int hits,
+                                  int excluded) {
         if (backfilled == 0) {
-            return total + " 次判断，还没有回填结果 —— 现在只能看它怎么想，看不出准不准";
+            String base = total + " 次判断，还没有可用的回填结果 —— 现在只能看它怎么想，看不出准不准";
+            return excluded > 0
+                ? base + "；另有 " + excluded + " 条质量不可用/未知，已排除"
+                : base;
         }
         if (samples < MIN_SAMPLES_FOR_HIT_RATE) {
             return total + " 次判断，已回填 " + backfilled + " 次；方向样本只有 " + samples
@@ -165,7 +181,9 @@ public final class PmProfile {
         }
         int pct = Math.round(hits * 100f / samples);
         String tone = pct >= 60 ? "方向感不错" : pct >= 45 ? "接近抛硬币" : "方向判断需要复核";
-        return total + " 次判断，已回填 " + backfilled + " 次；方向 " + samples + " 条里对 " + hits
+        return total + " 次判断，已回填 " + backfilled + " 次"
+            + (excluded > 0 ? "（另有 " + excluded + " 条质量不可用/未知已排除）" : "")
+            + "；方向 " + samples + " 条里对 " + hits
             + " 条（" + pct + "%）—— " + tone;
     }
 
