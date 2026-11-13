@@ -6,7 +6,8 @@
 
 - 新增 `scripts/check-spa-routes.sh`：解析前端 `router/index.ts` 顶层路由并对比
   `SpaFallbackHandler.PATHS`；漏改或多出都会直接失败；
-- 脚本绑定到 `mvn verify`，并在 README 的单端口访问说明中给出单独运行命令；
+- 支持 `--fix`：只把前端漏掉的路由补进 Java `PATHS`；后端多出的路由不会自动删除；
+- 脚本绑定到 `mvn verify`，并在 README 的单端口访问说明中给出用法与双向报错示例；
 - 测试 1839，不新增测试代码。
 
 ---

@@ -95,15 +95,17 @@ cd jujin-agent-frontend && npm install && npm run dev   # http://127.0.0.1:3000
 校验脚本：
 
 ```bash
-bash scripts/check-spa-routes.sh
+bash scripts/check-spa-routes.sh          # 只检查
+bash scripts/check-spa-routes.sh --fix    # 把前端漏掉的路由补进 Java PATHS
 ```
 
-它会对比两份清单，漏改或多出路由都会直接非零退出；该检查已绑定在 `mvn verify`。
+默认只检查，漏改或多出路由都会非零退出；`--fix` 只补漏掉的路由，
+**不会自动删除**后端多出的路由（那需要人工确认）。检查已绑定在 `mvn verify`。
 
 也可以显式传入两个文件，便于在临时副本上验证脚本本身：
 
 ```bash
-bash scripts/check-spa-routes.sh <router.ts> <SpaFallbackHandler.java>
+bash scripts/check-spa-routes.sh [--fix] <router.ts> <SpaFallbackHandler.java>
 ```
 
 **双向报错示例**
@@ -115,6 +117,14 @@ bash scripts/check-spa-routes.sh <router.ts> <SpaFallbackHandler.java>
    /sector
    修法：同步 jujin-agent-frontend/src/router/index.ts 与
    jujin-agent-app/src/main/java/com/jujin/agent/web/handler/SpaFallbackHandler.java
+   或运行：bash scripts/check-spa-routes.sh --fix
+```
+
+执行 `--fix` 后：
+
+```text
+✅ 已补充 1 条 SPA 路由：/sector
+✅ 前端顶层路由与 SPA fallthrough 一致（7 条）
 ```
 
 后端 `PATHS` 多了一条前端已不存在的路由：
@@ -122,11 +132,13 @@ bash scripts/check-spa-routes.sh <router.ts> <SpaFallbackHandler.java>
 ```text
 ❌ SpaFallbackHandler.PATHS 有前端不存在的路由：
    /legacy
+   多出的路由不会由 --fix 自动删除；请人工确认后同步。
    修法：同步 jujin-agent-frontend/src/router/index.ts 与
    jujin-agent-app/src/main/java/com/jujin/agent/web/handler/SpaFallbackHandler.java
 ```
 
-两种情况都会返回退出码 `1`；一致时输出：
+默认检查时两种情况都会返回退出码 `1`；`--fix` 补齐缺失路由后返回 `0`。
+一致时输出：
 
 ```text
 ✅ 前端顶层路由与 SPA fallthrough 一致（7 条）

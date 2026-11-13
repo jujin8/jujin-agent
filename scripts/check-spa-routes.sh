@@ -6,22 +6,43 @@
 #
 # 用法：
 #   bash scripts/check-spa-routes.sh
-#   bash scripts/check-spa-routes.sh <router.ts> <SpaFallbackHandler.java>   # 测试用
+#   bash scripts/check-spa-routes.sh --fix
+#   bash scripts/check-spa-routes.sh [--fix] <router.ts> <SpaFallbackHandler.java>   # 测试用
 #
+# --fix 只补漏掉的路由；后端多出的路由不会自动删除（那需要人工判断），仍会报错。
 # 绑在 mvn verify；不一致即非零退出。
 
 set -u
 
-ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-ROUTER="${1:-$ROOT/jujin-agent-frontend/src/router/index.ts}"
-JAVA="${2:-$ROOT/jujin-agent-app/src/main/java/com/jujin/agent/web/handler/SpaFallbackHandler.java}"
+FIX=0
+FILES=()
+for arg in "$@"; do
+    case "$arg" in
+        --fix) FIX=1 ;;
+        -h|--help)
+            sed -n '2,13p' "$0" | sed 's/^# \{0,1\}//'
+            exit 0
+            ;;
+        *) FILES+=("$arg") ;;
+    esac
+done
 
-python3 - "$ROUTER" "$JAVA" <<'PY'
+if [ "${#FILES[@]}" -gt 2 ]; then
+    echo "用法：bash scripts/check-spa-routes.sh [--fix] [router.ts] [SpaFallbackHandler.java]" >&2
+    exit 2
+fi
+
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+ROUTER="${FILES[0]:-$ROOT/jujin-agent-frontend/src/router/index.ts}"
+JAVA="${FILES[1]:-$ROOT/jujin-agent-app/src/main/java/com/jujin/agent/web/handler/SpaFallbackHandler.java}"
+
+python3 - "$ROUTER" "$JAVA" "$FIX" <<'PY'
 import re
 import sys
 from pathlib import Path
 
 router_path, java_path = (Path(p) for p in sys.argv[1:3])
+fix = sys.argv[3] == "1"
 
 
 def die(msg: str) -> None:
@@ -89,37 +110,59 @@ def top_level_router_paths(src: str):
 
 
 router_src = router_path.read_text(encoding="utf-8")
-router_paths = set()
+router_order = []
 for p in top_level_router_paths(router_src):
     # 根路径由静态 mount 服务；catch-all 由 Vue Router 兜底，不注册后端路由。
     if p == "/" or ":" in p or "*" in p:
         continue
     if not p.startswith("/"):
         die(f"前端路由路径必须以 / 开头：{p!r}")
-    router_paths.add(p)
+    if p not in router_order:
+        router_order.append(p)
+router_paths = set(router_order)
 
 java_src = java_path.read_text(encoding="utf-8")
-m = re.search(r"PATHS\s*=\s*(?:java\.util\.)?List\.of\s*\((.*?)\)\s*;",
-              java_src, re.S)
+pattern = re.compile(
+    r"(public\s+static\s+final\s+java\.util\.List<String>\s+PATHS\s*=\s*"
+    r"(?:java\.util\.)?List\.of\s*\()(.*?)(\)\s*;)",
+    re.S,
+)
+m = pattern.search(java_src)
 if not m:
     die("SpaFallbackHandler 里找不到 PATHS = List.of(...)")
-java_paths = set(re.findall(r'"([^"]+)"', m.group(1)))
+java_order = list(dict.fromkeys(re.findall(r'"([^"]+)"', m.group(2))))
+java_paths = set(java_order)
 
-missing = sorted(router_paths - java_paths)
-extra = sorted(java_paths - router_paths)
+missing = [p for p in router_order if p not in java_paths]
+extra = [p for p in java_order if p not in router_paths]
 
-if missing or extra:
-    if missing:
-        print("❌ 前端顶层路由未注册 SPA fallthrough：")
-        for p in missing:
-            print(f"   {p}")
-    if extra:
-        print("❌ SpaFallbackHandler.PATHS 有前端不存在的路由：")
-        for p in extra:
-            print(f"   {p}")
+if extra:
+    print("❌ SpaFallbackHandler.PATHS 有前端不存在的路由：")
+    for p in extra:
+        print(f"   {p}")
+    print("   多出的路由不会由 --fix 自动删除；请人工确认后同步。")
     print("   修法：同步 jujin-agent-frontend/src/router/index.ts 与")
     print("   jujin-agent-app/src/main/java/com/jujin/agent/web/handler/SpaFallbackHandler.java")
     sys.exit(1)
+
+if missing:
+    if not fix:
+        print("❌ 前端顶层路由未注册 SPA fallthrough：")
+        for p in missing:
+            print(f"   {p}")
+        print("   修法：同步 jujin-agent-frontend/src/router/index.ts 与")
+        print("   jujin-agent-app/src/main/java/com/jujin/agent/web/handler/SpaFallbackHandler.java")
+        print("   或运行：bash scripts/check-spa-routes.sh --fix")
+        sys.exit(1)
+
+    all_paths = java_order + missing
+    rendered = ",\n        ".join(f'"{p}"' for p in all_paths)
+    replacement = m.group(1) + "\n        " + rendered + m.group(3)
+    java_path.write_text(java_src[:m.start()] + replacement + java_src[m.end():],
+                         encoding="utf-8")
+    print(f"✅ 已补充 {len(missing)} 条 SPA 路由：{', '.join(missing)}")
+    print(f"✅ 前端顶层路由与 SPA fallthrough 一致（{len(all_paths)} 条）")
+    sys.exit(0)
 
 print(f"✅ 前端顶层路由与 SPA fallthrough 一致（{len(router_paths)} 条）")
 PY
