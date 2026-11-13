@@ -36,11 +36,14 @@ public final class LlmGateFilter implements HttpFilter {
         ctx.sendJson(503, LlmGate.HELP);
     }
 
-    /** AgentConfigLoader 已把 DEEPSEEK 回退烘焙进 LLM_API_KEY，查正统键即覆盖全来源。 */
+    /** 直连看 provider key；cloud 走 Gateway 时看 BFF token 通道。 */
     private boolean isReady() {
         try {
             String v = symbols.resolve("LLM_API_KEY", null);
-            return v != null && !v.isBlank();
+            if (v != null && !v.isBlank()) return true;
+            String bff = symbols.resolve("agent.cloud.bff.url", "");
+            String key = symbols.resolve("agent.cloud.bff.internal-key", "");
+            return bff != null && !bff.isBlank() && key != null && !key.isBlank();
         } catch (Exception e) {
             return false;
         }

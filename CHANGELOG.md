@@ -2,6 +2,20 @@
 
 > 最后更新: 2026-11-13 | jujin-agent v0.1.12
 
+## cloud LLM 接入 Token Gateway（2026-11-14）
+
+- `CloudAuthFilter` 在内部租户 JWT 校验后，通过 `JJ_BFF_URL` + `JJ_BFF_INTERNAL_KEY`
+  向 BFF 换取 `aud=token-gateway` token，并缓存到 `GatewayTokenRegistry`；
+- 支持 BFF 直接传 `X-Gateway-Token`（未来代理层可省一次内部调用）；
+- `TurnRunner` 在异步 turn 执行线程按 accountId 重新绑定 gateway token，
+  解决 ScopedValue 不跨线程池传播导致的 401；
+- `LlmClientDefault` 优先使用 gateway token 作为上游 Authorization；cloud 不再需要
+  `LLM_API_KEY`，供应商 key 只配置在 Gateway 的 `TG_PROVIDER_API_KEY`；
+- `LlmGateFilter` 在 `LLM_API_KEY` 为空但 BFF/内部 key 就绪时放行 LLM 路径；
+- 实测 cloud chat：agent → BFF token → Gateway → LLM 桩成功，usage ledger 记录
+  `prompt=10/completion=10/total=20`，账户隔离成立。
+
+---
 ## 清理不可用的行情源（2026-11-13）
 
 - 删除百度 K 线：`BaiduKLineClient`、`BaiduKLineClientTest`、网关/回填兜底与绑定；

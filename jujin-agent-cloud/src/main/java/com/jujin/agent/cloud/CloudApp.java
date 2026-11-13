@@ -32,6 +32,8 @@ public final class CloudApp {
         bridgeEnv("JJ_CLOUD_JWT_SECRET", "agent.cloud.jwt-secret");
         bridgeEnv("JJ_CLOUD_JWT_AUDIENCE", "agent.cloud.jwt-audience");
         bridgeEnv("JJ_CLOUD_JWT_ISSUER", "agent.cloud.jwt-issuer");
+        bridgeEnv("JJ_BFF_URL", "agent.cloud.bff.url");
+        bridgeEnv("JJ_BFF_INTERNAL_KEY", "agent.cloud.bff.internal-key");
         bridgeEnv(CloudPostgresConfig.ENV_URL, CloudPostgresConfig.URL);
         bridgeEnv(CloudPostgresConfig.ENV_USERNAME, CloudPostgresConfig.USERNAME);
         bridgeEnv(CloudPostgresConfig.ENV_PASSWORD, CloudPostgresConfig.PASSWORD);

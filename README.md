@@ -175,6 +175,11 @@ BFF 调用 cloud profile 时使用短时内部 JWT：`JJ_CLOUD_JWT_SECRET` 必�
 `JJ_CLOUD_JWT_ISSUER` 与 BFF 的 `BFF_AGENT_JWT_ISSUER` 对齐；账户只从 token 的
 `account_id` 解析，不读请求 body/header。
 
+cloud profile 的 LLM 出口可切到 Token Gateway：配置 `JJ_BFF_URL` 与
+`JJ_BFF_INTERNAL_KEY`（agent 向 BFF 取短时 gateway token），把 `LLM_BASE_URL`
+指向 Gateway；`LLM_API_KEY` 可留空，供应商 key 只放 Gateway。Gateway token
+按请求账户缓存并绑定到异步 turn，agent 不持有供应商 key。
+
 LLM 配置（诊断必需）：`LLM_API_KEY`（或 `DEEPSEEK_API_KEY`）+ `LLM_BASE_URL`。完整配置见 `docs/configuration.md`。
 
 ## 架构断言（六道守卫）

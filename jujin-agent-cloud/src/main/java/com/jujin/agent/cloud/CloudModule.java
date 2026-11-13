@@ -77,6 +77,7 @@ public final class CloudModule implements ModuleEx {
         binder.bind(AttributionStorePort.class).id("postgres")
             .to(c -> c.get(AttributionStore.class)).primary();
         binder.bind(CloudDatabase.class).to(CloudDatabase.class);
+        binder.bind(CloudGatewayTokenClient.class).to(CloudGatewayTokenClient.class);
         binder.bind(WatchlistPort.class).id("postgres")
             .to(PostgresWatchlistStore.class).primary();
         binder.bind(AsyncRunningStore.class).id("postgres")

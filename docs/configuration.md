@@ -31,6 +31,18 @@ mvn -pl jujin-agent-app exec:java -Dexec.mainClass=com.jujin.agent.app.AgentApp
 | `LLM_DEEP_MODEL` | manager/plan/PM 用深模型 | `deepseek-v4-pro` | 可选 |
 | `LLM_BACKUP_URL` | 故障转移网关（网络失败 + 主网关内容拒答） | 空 | 可选 |
 
+cloud profile 走 Token Gateway 时：
+
+| 配置项 | 作用 | 默认 |
+|---|---|---|
+| `JJ_BFF_URL` | BFF 内部地址，用于换取 gateway token | 空 |
+| `JJ_BFF_INTERNAL_KEY` | BFF 内部服务 key | 空 |
+| `LLM_BASE_URL` | 指向 Token Gateway 的 OpenAI 兼容地址 | `https://api.deepseek.com/v1` |
+
+此时 `LLM_API_KEY` 可以留空；供应商 key 只配置在 Gateway 的
+`TG_PROVIDER_API_KEY`。`JJ_BFF_URL`/`JJ_BFF_INTERNAL_KEY` 同时存在时，LLM 门控
+才会放行（不再要求 agent 持有供应商 key）。
+
 ### 2. 诊断行为(全可选,有默认)
 
 | 配置项 | 作用 | 默认 |

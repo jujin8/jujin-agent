@@ -1,6 +1,7 @@
 package com.jujin.agent.assess.llm;
 
 import com.jujin.agent.assess.core.LlmUsageTracker;
+import com.jujin.agent.runtime.identity.GatewayTokenContext;
 
 import com.jujin.agent.runtime.event.LlmStreamParser;
 
@@ -263,7 +264,7 @@ public class LlmClientDefault implements LlmClient {
             var req = HttpRequest.newBuilder()
                 .uri(URI.create(baseUrl + "/chat/completions"))
                 .header("Content-Type", "application/json")
-                .header("Authorization", "Bearer " + apiKey)
+                .header("Authorization", authorization())
                 .header("Accept", "text/event-stream")
                 .timeout(Duration.ofSeconds(deadlineSeconds))
                 .POST(HttpRequest.BodyPublishers.ofString(streamBody))
@@ -512,11 +513,20 @@ public class LlmClientDefault implements LlmClient {
     }
 
     /** 对指定网关执行一次 /chat/completions 调用。 */
+    /** cloud 请求优先使用 BFF 签发的 Gateway token；本地/直连回退到 provider key。 */
+    private String authorization() {
+        String gatewayToken = GatewayTokenContext.current();
+        if (gatewayToken != null && !gatewayToken.isBlank()) {
+            return "Bearer " + gatewayToken;
+        }
+        return "Bearer " + apiKey;
+    }
+
     private Message callRawAt(String gatewayUrl, String body) throws IOException, InterruptedException {
         var req = HttpRequest.newBuilder()
             .uri(URI.create(gatewayUrl + "/chat/completions"))
             .header("Content-Type", "application/json")
-            .header("Authorization", "Bearer " + apiKey)
+            .header("Authorization", authorization())
             .timeout(Duration.ofSeconds(Math.min(120, deadlineSeconds)))
             .POST(HttpRequest.BodyPublishers.ofString(body))
             .build();
