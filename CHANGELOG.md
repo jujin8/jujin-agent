@@ -2,6 +2,18 @@
 
 > 最后更新: 2026-11-13 | jujin-agent v0.1.12
 
+## 回测样本接入与置信度单位修正（2026-11-13）
+
+- 跑一轮 `momentum` 历史回测（2024-01-01 → 2024-06-30，117 个交易日），
+  `BacktestLedgerWriter` 写入 **35 条** `source=backtest`，全部完成回填；
+- `/api/ledger/stats?source=backtest`：35 条可用、方向命中 45.7%、超额命中 17.1%；
+  `/reports` 回测分栏和 TUI `/report backtest` 均能看到数据；
+- 修复 `LedgerStats.Bucket.avgConfidence` 的单位：后端已归一为 0–1，前端/TUI/导出
+  统一按比例显示；此前回测样本会显示成 `8417.7%`，现为 `84.2%`；
+- 回测触发诊断历史回填时产生的诊断 `backfilled_at` 已清理，真实诊断恢复 35 条待回填；
+- 测试 1841 → 1842；前端构建通过。
+
+---
 ## role_policy 备份网关 fallback 验证（2026-11-13）
 
 - 用本地 LLM stub 临时配置 `LLM_BASE_URL` / `LLM_BACKUP_URL`（未写入 `config.json`）：

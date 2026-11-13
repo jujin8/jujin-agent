@@ -180,4 +180,14 @@ class LedgerStatsTest {
         assertNull(zero.byStrategy().get(0).avgConfidence(), "confidence=0 视为未知");
     }
 
+    /** 平均置信度与命中率一样是 0–1；回测分数 0–100 不能直接漏成 8417%。 */
+    @Test
+    void avgConfidenceIsRatioNotPercent() {
+        var rows = List.of(
+            row("mod", "BUY", 80.0, 40, 0.05, 0.01, -0.01),
+            row("mod", "BUY", 0.8, 40, 0.05, 0.01, -0.01));
+        var b = LedgerStats.computeOf(rows).byStrategy().get(0);
+        assertEquals(0.8, b.avgConfidence(), 1e-9);
+    }
+
 }

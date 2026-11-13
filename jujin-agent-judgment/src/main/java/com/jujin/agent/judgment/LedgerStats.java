@@ -211,7 +211,9 @@ public final class LedgerStats {
             excN == 0 ? -1 : excSum / excN,
             maeN == 0 ? 0 : maeSum / maeN,
             worstMae,
-            confN == 0 ? null : confSum / confN,
+            // 与 directionHitRate 等比例字段统一为 0–1；前端/TUI/导出都按比例格式化。
+            // 历史行两种单位并存，normalizeConfidence 先归一到 0–100，再除以 100。
+            confN == 0 ? null : confSum / confN / 100.0,
             rows.size() >= MIN_SAMPLES);
     }
 
