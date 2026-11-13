@@ -11,6 +11,9 @@ import com.jujin.freeway.ioc.annotation.Inject;
 
 import java.io.ByteArrayOutputStream;
 import java.nio.charset.StandardCharsets;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -33,6 +36,9 @@ import java.util.zip.GZIPOutputStream;
  *   <li>{@code indexed=true|false}：报告是否已进检索（仅报告导出）</li>
  *   <li>{@code format=jsonl|json}：默认 jsonl；json 为带 items 的对象</li>
  *   <li>{@code gzip=true}：GZIP 压缩</li>
+ *   <li>{@code limit/offset}：分页；默认 limit=1000，最大 5000</li>
+ *   <li>{@code from/to}：时间范围；文档按 fetchedAt，报告按 createdAt；
+ *       `from` 含、`to` 不含；支持 ISO instant 或 YYYY-MM-DD（按 UTC 日界）</li>
  * </ul>
  */
 public final class ContentIndexExportHandlers {
@@ -62,9 +68,16 @@ public final class ContentIndexExportHandlers {
             String accountId = accounts.require().accountId();
             var options = options(ctx, DOCUMENT_FIELDS, Set.of("text"));
             Set<String> kinds = kinds(ApiSupport.queryParam(ctx, "kind", ""));
+            Instant from = instantParam(ctx, "from", false);
+            Instant to = instantParam(ctx, "to", true);
+            requireRange(from, to);
+            var matched = documents.list(accountId).stream()
+                .filter(ref -> kinds.isEmpty() || kinds.contains(ref.kind().name()))
+                .filter(ref -> inRange(ref.fetchedAt(), from, to))
+                .toList();
+            var page = page(matched, ctx);
             var items = new ArrayList<Map<String, Object>>();
-            for (var ref : documents.list(accountId)) {
-                if (!kinds.isEmpty() && !kinds.contains(ref.kind().name())) continue;
+            for (var ref : page.items()) {
                 Map<String, Object> m = envelope("jujin-agent/document-index/v1",
                     "document", accountId);
                 put(m, options, "docId", ref.id());
@@ -82,7 +95,8 @@ public final class ContentIndexExportHandlers {
                 }
                 items.add(m);
             }
-            send(ctx, "documents-" + accountId, "jujin-agent/document-export/v1", items, options);
+            send(ctx, "documents-" + accountId, "jujin-agent/document-export/v1",
+                items, page, options);
         }
     }
 
@@ -102,9 +116,16 @@ public final class ContentIndexExportHandlers {
             String accountId = accounts.require().accountId();
             var options = options(ctx, REPORT_FIELDS, Set.of("markdown", "html"));
             Boolean indexedFilter = boolParam(ctx, "indexed");
+            Instant from = instantParam(ctx, "from", false);
+            Instant to = instantParam(ctx, "to", true);
+            requireRange(from, to);
+            var matched = reports.entries(accountId).stream()
+                .filter(entry -> indexedFilter == null || entry.indexed() == indexedFilter)
+                .filter(entry -> inRange(entry.createdAt(), from, to))
+                .toList();
+            var page = page(matched, ctx);
             var items = new ArrayList<Map<String, Object>>();
-            for (var entry : reports.entries(accountId)) {
-                if (indexedFilter != null && entry.indexed() != indexedFilter) continue;
+            for (var entry : page.items()) {
                 Map<String, Object> m = envelope("jujin-agent/report-index/v1",
                     "report", accountId);
                 put(m, options, "reportId", entry.reportId());
@@ -123,7 +144,8 @@ public final class ContentIndexExportHandlers {
                 }
                 items.add(m);
             }
-            send(ctx, "reports-" + accountId, "jujin-agent/report-export/v1", items, options);
+            send(ctx, "reports-" + accountId, "jujin-agent/report-export/v1",
+                items, page, options);
         }
 
         private static void addBody(Map<String, Object> m, String field,
@@ -131,6 +153,44 @@ public final class ContentIndexExportHandlers {
             body.map(bytes -> new String(bytes, StandardCharsets.UTF_8))
                 .ifPresent(text -> m.put(field, text));
         }
+    }
+
+    private record Page<T>(int total, int limit, int offset, List<T> items) {}
+
+    private static <T> Page<T> page(List<T> all, HttpContext ctx) {
+        int limit = Math.max(1, Math.min(ApiSupport.intParam(ctx, "limit", 1000), 5000));
+        int offset = Math.max(0, ApiSupport.intParam(ctx, "offset", 0));
+        int start = Math.min(offset, all.size());
+        int end = Math.min(start + limit, all.size());
+        return new Page<>(all.size(), limit, offset, all.subList(start, end));
+    }
+
+    private static Instant instantParam(HttpContext ctx, String name, boolean endOfDate) {
+        String raw = ApiSupport.queryParam(ctx, name);
+        if (raw == null || raw.isBlank()) return null;
+        try {
+            return Instant.parse(raw);
+        } catch (RuntimeException ignored) {
+            // fall through to date parsing
+        }
+        try {
+            LocalDate date = LocalDate.parse(raw);
+            LocalDate effective = endOfDate ? date.plusDays(1) : date;
+            return effective.atStartOfDay(ZoneOffset.UTC).toInstant();
+        } catch (RuntimeException e) {
+            throw ApiSupport.badRequest(name + " 必须是 ISO-8601 时间或 YYYY-MM-DD: " + raw);
+        }
+    }
+
+    private static void requireRange(Instant from, Instant to) {
+        if (from != null && to != null && !from.isBefore(to)) {
+            throw ApiSupport.badRequest("from 必须早于 to");
+        }
+    }
+
+    private static boolean inRange(Instant value, Instant from, Instant to) {
+        if (from != null && value.isBefore(from)) return false;
+        return to == null || value.isBefore(to);
     }
 
     private record Options(boolean includeBody, boolean gzip, String format,
@@ -203,7 +263,8 @@ public final class ContentIndexExportHandlers {
     }
 
     private static void send(HttpContext ctx, String baseName, String schema,
-                             List<Map<String, Object>> items, Options options) throws Exception {
+                             List<Map<String, Object>> items, Page<?> page,
+                             Options options) throws Exception {
         boolean json = "json".equals(options.format());
         String body;
         String contentType;
@@ -211,6 +272,9 @@ public final class ContentIndexExportHandlers {
         if (json) {
             Map<String, Object> root = new LinkedHashMap<>();
             root.put("schema", schema);
+            root.put("total", page.total());
+            root.put("limit", page.limit());
+            root.put("offset", page.offset());
             root.put("count", items.size());
             root.put("items", items);
             body = JsonUtils.stringify(root);
@@ -226,6 +290,11 @@ public final class ContentIndexExportHandlers {
             extension = ".jsonl";
         }
 
+        ctx.setHeader("X-Total-Count", String.valueOf(page.total()));
+        ctx.setHeader("X-Limit", String.valueOf(page.limit()));
+        ctx.setHeader("X-Offset", String.valueOf(page.offset()));
+        ctx.setHeader("X-Has-More",
+            String.valueOf(page.offset() + items.size() < page.total()));
         String filename = baseName + extension;
         ctx.setHeader("Content-Disposition", "attachment; filename=\"" + filename + "\"");
         if (options.gzip()) {

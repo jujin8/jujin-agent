@@ -67,6 +67,43 @@ class ContentIndexRoutesTest {
     }
 
     @Test
+    void exportSupportsPagingAndTimeRange(@TempDir Path home) throws Exception {
+        var objects = new FileObjectStorage(home);
+        var databases = new AccountDatabases(home);
+        var docs = new DocumentStore(objects, databases, home);
+        var reports = new ReportStore(objects, databases, home, docs);
+        var accounts = new RequestAccounts(new AccountStore(home));
+        for (int i = 0; i < 3; i++) {
+            docs.materialize("local", DocumentStore.Kind.UPLOAD,
+                "研报" + i + ".md", "研报" + i, "正文" + i, false, null);
+        }
+
+        var ctx = new FakeCtx();
+        ctx.query.put("limit", "2");
+        ctx.query.put("offset", "1");
+        ctx.query.put("fields", "docId");
+        var handler = new ContentIndexExportHandlers.Documents(docs, accounts);
+        RequestContext.call(RequestAccount.local("local"), () -> {
+            handler.handle(ctx.proxy());
+            return null;
+        });
+        assertEquals("3", ctx.headers.get("X-Total-Count"));
+        assertEquals("2", ctx.headers.get("X-Limit"));
+        assertEquals("1", ctx.headers.get("X-Offset"));
+        assertEquals("false", ctx.headers.get("X-Has-More"));
+        assertEquals(2, ctx.body.lines().filter(l -> !l.isBlank()).count());
+
+        var empty = new FakeCtx();
+        empty.query.put("from", "2030-01-01");
+        RequestContext.call(RequestAccount.local("local"), () -> {
+            handler.handle(empty.proxy());
+            return null;
+        });
+        assertEquals("0", empty.headers.get("X-Total-Count"));
+        assertEquals(0, empty.body.lines().filter(l -> !l.isBlank()).count());
+    }
+
+    @Test
     void exportSupportsFieldSelectionKindFormatAndGzip(@TempDir Path home) throws Exception {
         var objects = new FileObjectStorage(home);
         var databases = new AccountDatabases(home);

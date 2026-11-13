@@ -2,6 +2,16 @@
 
 > 最后更新: 2026-11-13 | jujin-agent v0.1.12
 
+## 索引导出分页与时间范围（2026-11-13）
+
+- 文档/报告导出支持 `limit`（默认 1000，最大 5000）与 `offset`；
+- 支持 `from`/`to`：文档按 `fetchedAt`、报告按 `createdAt`，`from` 含、`to` 不含；
+  参数可为 ISO-8601 instant 或 `YYYY-MM-DD`（按 UTC 日界）；
+- JSONL 响应增加 `X-Total-Count/X-Limit/X-Offset/X-Has-More`；JSON 增加
+  `total/limit/offset`；
+- 便于 agent 按时间窗口 + 分页增量拉取；测试 1801 → 1802。
+
+---
 ## 索引导出字段裁剪、格式与 gzip（2026-11-13）
 
 - 文档导出支持 `fields` 裁剪、`kind=WEB|UPLOAD|ARTIFACT` 筛选、`format=jsonl|json`、
