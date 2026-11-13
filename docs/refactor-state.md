@@ -4734,6 +4734,10 @@ SSE + Webhook，无问题只记 INFO。审计仍只报告、不自动修复。
   可设 false），再审计并对剩余问题告警；
 - 测试 1794 → 1797。
 
+**执行记录（同日）**：新增账户库 `index_repair_log`（本地 V605 / cloud V5）；
+`IndexRepair.apply` 逐动作记录 runId/动作/剩余 issue，`history(accountId, limit)` 可查；
+记录失败只 WARN，不改变修复结果。
+
 **边界**：正文缺失/哈希字符数不一致/孤儿文档正文不自动修复；安全修复不删除未知正文。
 
 **边界**：cloud 当前用 PG 存字节作为对象存储兜底；接 S3/OSS 时只替换

@@ -1,9 +1,15 @@
 package com.jujin.agent.content.docs;
 
+import com.jujin.agent.storage.db.AccountDatabasePort;
+import com.jujin.freeway.db.Row;
 import com.jujin.freeway.ioc.annotation.Inject;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.UUID;
 
 /**
  * 索引修复 —— **显式动作**，不混进只读审计。
@@ -20,22 +26,30 @@ import java.util.List;
  */
 public final class IndexRepair {
 
+    private static final Logger LOG = LoggerFactory.getLogger(IndexRepair.class);
+
     public record Action(String code, String key, String detail) {}
 
-    public record Result(String accountId, boolean applied, List<Action> actions,
+    public record Result(String accountId, String runId, boolean applied, List<Action> actions,
                          IndexAudit documents, IndexAudit reports) {
         public boolean changed() {
             return !actions.isEmpty();
         }
     }
 
+    /** 已持久化的修复动作。 */
+    public record LogEntry(String runId, Instant at, String code, String key, String detail,
+                           int remainingIssues) {}
+
     private final DocumentStore documents;
     private final ReportStore reports;
+    private final AccountDatabasePort databases;
 
     @Inject
-    public IndexRepair(DocumentStore documents, ReportStore reports) {
+    public IndexRepair(DocumentStore documents, ReportStore reports, AccountDatabasePort databases) {
         this.documents = documents;
         this.reports = reports;
+        this.databases = databases;
     }
 
     /** dry-run：只列出计划动作。 */
@@ -48,7 +62,45 @@ public final class IndexRepair {
         var actions = new ArrayList<Action>();
         actions.addAll(documents.repair(accountId, apply, pruneDangling));
         actions.addAll(reports.repair(accountId, apply, pruneDangling));
-        return new Result(accountId, apply, List.copyOf(actions),
-            documents.audit(accountId), reports.audit(accountId));
+        var docAudit = documents.audit(accountId);
+        var reportAudit = reports.audit(accountId);
+        String runId = UUID.randomUUID().toString();
+        int remaining = docAudit.issues().size() + reportAudit.issues().size();
+        if (apply && !actions.isEmpty()) {
+            record(accountId, runId, actions, remaining);
+        }
+        return new Result(accountId, runId, apply, List.copyOf(actions), docAudit, reportAudit);
+    }
+
+    /** 某账户最近的修复执行记录（按时间倒序）。 */
+    public List<LogEntry> history(String accountId, int limit) {
+        int n = Math.max(1, Math.min(limit, 500));
+        return databases.forAccount(accountId).query(
+                "SELECT run_id, created_at, action_code, object_key, detail, remaining_issues "
+                    + "FROM index_repair_log WHERE account_id = ? ORDER BY created_at DESC, "
+                    + "action_no ASC LIMIT ?", accountId, n)
+            .list(Row.class).stream()
+            .map(r -> new LogEntry(r.string("run_id"),
+                Instant.ofEpochMilli(r.longValue("created_at")),
+                r.string("action_code"), r.string("object_key"), r.string("detail"),
+                r.integer("remaining_issues") == null ? 0 : r.integer("remaining_issues")))
+            .toList();
+    }
+
+    private void record(String accountId, String runId, List<Action> actions, int remaining) {
+        try {
+            var db = databases.forAccount(accountId);
+            long now = System.currentTimeMillis();
+            for (int i = 0; i < actions.size(); i++) {
+                Action a = actions.get(i);
+                db.execute("INSERT INTO index_repair_log(account_id, run_id, created_at, action_no, "
+                        + "applied, action_code, object_key, detail, remaining_issues) "
+                        + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    accountId, runId, now, i, true, a.code(), a.key(), a.detail(), remaining);
+            }
+        } catch (RuntimeException e) {
+            // 记录失败不改变修复结果；下一次审计仍能看到真实索引状态
+            LOG.warn("索引修复记录写入失败 {}: {}", accountId, e.getMessage());
+        }
     }
 }

@@ -16,9 +16,10 @@ class IndexRepairTest {
     @Test
     void dryRunDoesNotChangeAnything(@TempDir Path home) throws Exception {
         var objects = new FileObjectStorage(home);
-        var docs = new DocumentStore(objects, new com.jujin.agent.storage.db.AccountDatabases(home), home);
-        var reports = new ReportStore(objects, new com.jujin.agent.storage.db.AccountDatabases(home), home, docs);
-        var repair = new IndexRepair(docs, reports);
+        var accounts = new com.jujin.agent.storage.db.AccountDatabases(home);
+        var docs = new DocumentStore(objects, accounts, home);
+        var reports = new ReportStore(objects, accounts, home, docs);
+        var repair = new IndexRepair(docs, reports, accounts);
 
         var ref = docs.materialize("local", DocumentStore.Kind.UPLOAD,
             "研报.md", "研报", "正文", false, null);
@@ -34,9 +35,10 @@ class IndexRepairTest {
     @Test
     void pruneDanglingDocumentIndexOnlyWhenExplicit(@TempDir Path home) throws Exception {
         var objects = new FileObjectStorage(home);
-        var docs = new DocumentStore(objects, new com.jujin.agent.storage.db.AccountDatabases(home), home);
-        var reports = new ReportStore(objects, new com.jujin.agent.storage.db.AccountDatabases(home), home, docs);
-        var repair = new IndexRepair(docs, reports);
+        var accounts = new com.jujin.agent.storage.db.AccountDatabases(home);
+        var docs = new DocumentStore(objects, accounts, home);
+        var reports = new ReportStore(objects, accounts, home, docs);
+        var repair = new IndexRepair(docs, reports, accounts);
 
         var ref = docs.materialize("local", DocumentStore.Kind.UPLOAD,
             "研报.md", "研报", "正文", false, null);
@@ -46,14 +48,17 @@ class IndexRepairTest {
         assertTrue(result.applied());
         assertTrue(result.actions().stream().anyMatch(a -> a.code().equals("PRUNE_DANGLING_DOCUMENT")));
         assertTrue(docs.audit("local").clean());
+        assertEquals(1, repair.history("local", 10).size(), "apply 执行必须留下持久记录");
+        assertEquals(result.runId(), repair.history("local", 10).get(0).runId());
     }
 
     @Test
     void orphanReportBodyIsIndexedAdditively(@TempDir Path home) throws Exception {
         var objects = new FileObjectStorage(home);
-        var docs = new DocumentStore(objects, new com.jujin.agent.storage.db.AccountDatabases(home), home);
-        var reports = new ReportStore(objects, new com.jujin.agent.storage.db.AccountDatabases(home), home, docs);
-        var repair = new IndexRepair(docs, reports);
+        var accounts = new com.jujin.agent.storage.db.AccountDatabases(home);
+        var docs = new DocumentStore(objects, accounts, home);
+        var reports = new ReportStore(objects, accounts, home, docs);
+        var repair = new IndexRepair(docs, reports, accounts);
 
         var d = reports.draft("local", "已有报告", "正文", List.of());
         reports.save("local", d.reportId(), false);

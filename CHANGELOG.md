@@ -2,6 +2,15 @@
 
 > 最后更新: 2026-11-13 | jujin-agent v0.1.12
 
+## 索引修复执行记录持久化（2026-11-13）
+
+- 新增账户库表 `index_repair_log`（本地 V605 / cloud `cloud-account/V5`）；
+- `IndexRepair` 在 `apply=true` 且有动作时生成 `runId`，逐动作记录：
+  `action_code/object_key/detail/remaining_issues`；
+- `history(accountId, limit)` 可查最近执行记录；记录失败只 WARN，不改变修复结果；
+- 定时任务的安全修复因此可追溯；测试继续覆盖 apply 后记录可读。
+
+---
 ## 索引修复能力（2026-11-13）
 
 - 新增 `IndexRepair`：默认 dry-run；`apply=true` 才落变更；
