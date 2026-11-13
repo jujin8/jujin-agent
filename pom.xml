@@ -62,6 +62,13 @@
                 <artifactId>freeway-db</artifactId>
                 <version>${freeway.version}</version>
             </dependency>
+            <!-- 父 POM 用 ${project.version} 管理 freeway-cloud；被子工程继承时会
+                 插值成子工程版本（0.1.12），这里显式钉回 Freeway 版本。 -->
+            <dependency>
+                <groupId>com.jujin8.freeway</groupId>
+                <artifactId>freeway-cloud</artifactId>
+                <version>${freeway.version}</version>
+            </dependency>
             <dependency>
                 <groupId>com.belerweb</groupId>
                 <artifactId>pinyin4j</artifactId>
@@ -126,6 +133,7 @@
             <plugin>
                 <groupId>org.apache.maven.plugins</groupId>
                 <artifactId>maven-surefire-plugin</artifactId>
+                <version>3.6.1</version>
                 <configuration>
                     <environmentVariables>
                         <JJ_HOME>${project.build.directory}/test-home</JJ_HOME>
@@ -166,7 +174,7 @@
             <plugin>
                 <groupId>org.codehaus.mojo</groupId>
                 <artifactId>exec-maven-plugin</artifactId>
-                <version>3.6.3</version>
+                <version>3.7.0</version>
                 <!-- 只在根模块跑一次：这是**全仓**检查，
                      每个子模块跑一遍既慢又会在子模块 basedir 下找不到 scripts/（exit 127） -->
                 <inherited>false</inherited>

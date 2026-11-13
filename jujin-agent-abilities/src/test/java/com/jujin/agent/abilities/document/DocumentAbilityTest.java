@@ -61,7 +61,8 @@ class DocumentAbilityTest {
             doc.addPage(page);
             try (var cs = new org.apache.pdfbox.pdmodel.PDPageContentStream(doc, page)) {
                 cs.beginText();
-                cs.setFont(org.apache.pdfbox.pdmodel.font.PDType1Font.HELVETICA, 12);
+                cs.setFont(new org.apache.pdfbox.pdmodel.font.PDType1Font(
+                    org.apache.pdfbox.pdmodel.font.Standard14Fonts.FontName.HELVETICA), 12);
                 cs.newLineAtOffset(72, 700);
                 cs.showText(text);
                 cs.endText();

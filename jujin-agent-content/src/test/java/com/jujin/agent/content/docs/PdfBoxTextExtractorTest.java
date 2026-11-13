@@ -4,6 +4,7 @@ import org.apache.pdfbox.pdmodel.PDDocument;
 import org.apache.pdfbox.pdmodel.PDPage;
 import org.apache.pdfbox.pdmodel.PDPageContentStream;
 import org.apache.pdfbox.pdmodel.font.PDType1Font;
+import org.apache.pdfbox.pdmodel.font.Standard14Fonts;
 import org.junit.jupiter.api.Test;
 
 import java.io.ByteArrayOutputStream;
@@ -86,7 +87,7 @@ class PdfBoxTextExtractorTest {
                 doc.addPage(page);
                 try (var cs = new PDPageContentStream(doc, page)) {
                     cs.beginText();
-                    cs.setFont(PDType1Font.HELVETICA, 12);
+                    cs.setFont(new PDType1Font(Standard14Fonts.FontName.HELVETICA), 12);
                     cs.newLineAtOffset(72, 700);
                     cs.showText(text);
                     cs.endText();

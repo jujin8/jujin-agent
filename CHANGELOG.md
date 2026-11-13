@@ -2,6 +2,23 @@
 
 > 最后更新: 2026-11-13 | jujin-agent v0.1.12
 
+## 依赖与前端工具链更新（2026-11-13）
+
+- 后端依赖：jsoup `1.24.1`、PDFBox `3.0.8`、sqlite-jdbc `3.54.1.0`、
+  Caffeine `3.3.1`、PostgreSQL JDBC `42.7.14`、JLine `4.7.0`；
+- PDFBox 3 迁移：`PDDocument.load(...)` → `Loader.loadPDF(...)`，测试字体改用
+  `Standard14Fonts.FontName`；保留“只用临时文件”的内存策略；
+- Maven 插件：exec `3.7.0`、resources `3.5.0`、shade `3.6.2`、surefire `3.6.1`；
+  显式管理 `freeway-cloud`，避免父 POM 的 `${project.version}` 被子工程插值成 `0.1.12`；
+- 前端：Pinia `4.1.0`、Vue Router `5.5.0`、Vue `3.5.45`、Naive UI `2.45.3`、
+  lightweight-charts `5.3.0`、Vite `8.3.8`、`@vitejs/plugin-vue` `6.0.11`、
+  `@types/node` `26.6.6`；
+- 暂不升级：slf4j `2.1.0-alpha1`（预发布）、TypeScript `7.0.2`（当前 vue-tsc
+  无法加载其 `lib/tsc`）、vue-tsc `3.3.14`（对现有模板产生假阳性，钉在 `3.3.5`）；
+- 验证：后端 `mvn -o -DskipFrontend=true clean verify` 通过，1849 测试 / 0 失败 / 4 跳过；
+  前端 `npm run build` 通过。
+
+---
 ## 升级 Freeway 2.0.0-SNAPSHOT（2026-11-13）
 
 - 根 POM 与 `jujin-bff` 的 Freeway 版本从 1.5.7 切到 `2.0.0-SNAPSHOT`，父 POM 同步；

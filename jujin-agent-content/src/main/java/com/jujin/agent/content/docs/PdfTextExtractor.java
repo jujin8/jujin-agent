@@ -3,7 +3,7 @@ package com.jujin.agent.content.docs;
 /**
  * PDF 正文抽取的**接缝**。
  *
- * <p><b>现状</b>：{@link PdfBoxTextExtractor} 已实现生产路径（PDFBox 2.0.37，32MB / 200 页 /
+ * <p><b>现状</b>：{@link PdfBoxTextExtractor} 已实现生产路径（PDFBox 3.0.8，32MB / 200 页 /
  * 30s 超时；只抽嵌入文字，不 OCR）。扫描件由独立的 {@link PdfOcrExtractor} 降级接缝处理，
  * 当前绑占位实现；{@link #UNAVAILABLE} 保留给测试/离线装配。
  *

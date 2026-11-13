@@ -1,10 +1,10 @@
 package com.jujin.agent.content.docs;
 
-import org.apache.pdfbox.io.MemoryUsageSetting;
+import org.apache.pdfbox.Loader;
+import org.apache.pdfbox.io.IOUtils;
 import org.apache.pdfbox.pdmodel.PDDocument;
 import org.apache.pdfbox.text.PDFTextStripper;
 
-import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Executors;
@@ -78,8 +78,9 @@ public final class PdfBoxTextExtractor implements PdfTextExtractor {
     }
 
     private static String extractNow(byte[] bytes) throws IOException {
-        try (var doc = PDDocument.load(new ByteArrayInputStream(bytes),
-                MemoryUsageSetting.setupTempFileOnly())) {
+        // PDFBox 3 移除了 PDDocument.load(...)；显式保留“只用临时文件”的旧内存策略。
+        try (var doc = Loader.loadPDF(bytes, null, null, null,
+                IOUtils.createTempFileOnlyStreamCache())) {
             if (doc.isEncrypted()) {
                 throw new IOException("PDF 受密码保护，无法读取正文。请先解除密码后再投喂。");
             }

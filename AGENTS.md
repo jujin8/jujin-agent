@@ -123,7 +123,7 @@ apply 记录落账户库 `index_repair_log`；`GET /api/content-index/repairs`
 支持 `fields`、`kind`/`indexed` 筛选、`includeBody`、`gzip`、`from/to` 时间范围与
 `limit/offset` 分页（JSONL 用响应头给分页元数据）。
 
-**文档读取**: `read_document` 的 PDF 分支走 `PdfBoxTextExtractor`（PDFBox 2.0.37，
+**文档读取**: `read_document` 的 PDF 分支走 `PdfBoxTextExtractor`（PDFBox 3.0.8，
 32MB / 200 页 / 30s，只抽嵌入文字）；扫描件无文字走 `PdfOcrExtractor` 降级，
 当前绑定 `UNAVAILABLE` 占位（视觉模型未接入），未配置/识别为空/OCR 失败都显式说明，
 不返回空正文。office（docx/xlsx/ppt）仍需先转换。

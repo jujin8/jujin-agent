@@ -34,7 +34,7 @@
         <dependency><groupId>org.slf4j</groupId><artifactId>slf4j-api</artifactId></dependency>
         <!-- 运行期 JDBC 驱动；源码不 import，由 DriverManager 按 jdbc:postgresql 加载 -->
         <dependency><groupId>org.postgresql</groupId><artifactId>postgresql</artifactId>
-            <version>42.7.7</version><scope>runtime</scope></dependency>
+            <version>42.7.14</version><scope>runtime</scope></dependency>
 
         <dependency><groupId>com.jujin8.freeway</groupId><artifactId>jujin-agent-assess</artifactId><version>${project.version}</version></dependency>
         <dependency><groupId>org.junit.jupiter</groupId><artifactId>junit-jupiter</artifactId><scope>test</scope></dependency>
