@@ -85,7 +85,7 @@ public final class SectorDerivedService {
         // 2. Build sector → stocks mapping
         Map<String, List<String>> sectorToStocks = new LinkedHashMap<>();
         for (String code : allCodes) {
-            var info = enricher.peekCache(code);
+            var info = enricher.peekCacheAny(code);
             if (info == null) continue;
             List<String> tags;
             if ("industry".equals(mode)) {

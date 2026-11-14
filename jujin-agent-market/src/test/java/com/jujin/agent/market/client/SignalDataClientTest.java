@@ -37,6 +37,22 @@ class SignalDataClientTest {
     }
 
     @Test
+    void parsesBoardTagsAndKeepsTypeForIndustryConceptSplit() {
+        String json = """
+            {"data":{"diff":[
+              {"f12":"BK1277","f14":"白酒Ⅱ","f19":2},
+              {"f12":"BK0173","f14":"贵州板块","f19":1},
+              {"f12":"BK0477","f14":"酿酒概念","f19":3}
+            ]}}
+            """;
+        var tags = SignalDataClient.parseBoardTags(JsonUtils.parseObject(json));
+        assertEquals(3, tags.size());
+        assertEquals("白酒Ⅱ", tags.get(0).name());
+        assertEquals(2, tags.get(0).type());
+        assertEquals(3, tags.get(2).type());
+    }
+
+    @Test
     void parsesConceptBlocksWithPercentUnits() {
         String json = """
             {"data":{"diff":[

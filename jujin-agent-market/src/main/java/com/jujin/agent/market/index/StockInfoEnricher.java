@@ -13,6 +13,7 @@ import com.jujin.agent.storage.StoragePaths;
 import com.jujin.agent.storage.StockIdentity;
 
 import com.jujin.agent.market.client.FuyaoClient;
+import com.jujin.agent.market.client.SignalDataClient;
 
 import com.jujin.freeway.commons.json.JsonArray;
 import com.jujin.freeway.commons.json.JsonObject;
@@ -43,8 +44,9 @@ import java.util.concurrent.ConcurrentHashMap;
  * <pre>
  * enrich(code)
  *   ├─ 查内存缓存 (ConcurrentHashMap, TTL 5min)
- *   ├─ 查 stock_info.jsonl
- *   └─ 调用 FuyaoClient → 回写缓存 + 持久化
+ *   ├─ 调用 EastMoney slist → 行业(f19=2) + 概念(f19=3)
+ *   ├─ 概念为空时调用 FuyaoClient
+ *   └─ 回写缓存 + stock_info.jsonl
  * </pre>
  *
  * <h3>缓存共享</h3>
@@ -52,7 +54,8 @@ import java.util.concurrent.ConcurrentHashMap;
  * 共享 enrich 缓存，避免同一诊断中重复调用 Fuyao API。
  *
  * <h3>依赖</h3>
- * 仅依赖 FuyaoClient 和文件系统。不依赖 StockInfoIndex。
+ * 依赖 SignalDataClient（东财板块归属）、FuyaoClient（概念兜底）和文件系统；
+ * 不依赖 StockInfoIndex。
  */
 public final class StockInfoEnricher {
 
@@ -63,15 +66,23 @@ public final class StockInfoEnricher {
     static final int STOCK_INFO_FORMAT_VERSION = 1;
 
     private final FuyaoClient fuyaoClient;
+    private final SignalDataClient signalClient;
     private final Path infoFile;
 
     /** 富化缓存 — code → (industry, conceptTags, createdAt)。 */
     private final ConcurrentHashMap<String, CacheEntry> cache = new ConcurrentHashMap<>();
 
     @Inject
-    public StockInfoEnricher(@Inject("dataDir") Path baseDir, @Inject FuyaoClient fuyaoClient) {
+    public StockInfoEnricher(@Inject("dataDir") Path baseDir, @Inject FuyaoClient fuyaoClient,
+                             @Inject SignalDataClient signalClient) {
         this.fuyaoClient = fuyaoClient;
+        this.signalClient = signalClient;
         this.infoFile = baseDir.resolve(StoragePaths.MARKET_STOCK_INFO);
+    }
+
+    /** 测试/旧装配兼容：没有东财板块客户端时只走 Fuyao。 */
+    public StockInfoEnricher(Path baseDir, FuyaoClient fuyaoClient) {
+        this(baseDir, fuyaoClient, null);
     }
 
     // ═══════════════════════════════════════════════════════════════
@@ -91,7 +102,7 @@ public final class StockInfoEnricher {
     /**
      * 富化一只股票 — 懒加载行业和概念标签。
      *
-     * <p>查询顺序：内存缓存 → stock_info.jsonl → FuyaoClient API。
+     * <p>查询顺序：内存缓存 → 东财 slist（行业+概念）→ FuyaoClient（概念兜底）。
      * CN 市场之外的股票直接返回空结果。
      */
     public CacheEntry enrich(StockIdentity stock) {
@@ -100,19 +111,39 @@ public final class StockInfoEnricher {
         var cached = cache.get(code);
         if (cached != null && !cached.isExpired()) return cached;
 
-        // 2. FuyaoClient（仅 CN）
+        // 2. CN 富化：东财 slist 提供行业+概念，Fuyao 作为概念备用。
+        //    行业不能从 Fuyao 拿（旧 fetchIndustry 上游已 404），slist 的 f19=2
+        //    才是当前可用的行业层级。
         if (stock.market() == Market.CN) {
             try {
                 String industry = "";
                 List<String> conceptTags = List.of();
 
-                // 行业来自 FuyaoClient.fetchIndustry 的分支已删：那个方法自 2026-07 起返回 null
-                //（上游 404），保留 `if (ind != null)` 只会让"为什么行业永远为空"多一处干扰项。
+                if (signalClient != null) {
+                    try {
+                        var boards = signalClient.fetchBoardTags(code);
+                        industry = boards.stream()
+                            .filter(t -> t.type() == 2)
+                            .map(SignalDataClient.BoardTag::name)
+                            .filter(n -> n != null && !n.isBlank())
+                            .findFirst().orElse("");
+                        conceptTags = boards.stream()
+                            .filter(t -> t.type() == 3)
+                            .map(SignalDataClient.BoardTag::name)
+                            .filter(n -> n != null && !n.isBlank())
+                            .toList();
+                    } catch (Exception e) {
+                        LOG.debug("EastMoney board tags failed for {}: {}", code, e.getMessage());
+                    }
+                }
 
-                var concepts = fuyaoClient.fetchConcepts(code);
-                if (!concepts.isEmpty()) {
-                    conceptTags = concepts.stream()
-                        .map(FuyaoClient.ConceptTag::name).toList();
+                // slist 没有概念时再走 Fuyao；有东财概念时不重复请求。
+                if (conceptTags.isEmpty()) {
+                    var concepts = fuyaoClient.fetchConcepts(code);
+                    if (!concepts.isEmpty()) {
+                        conceptTags = concepts.stream()
+                            .map(FuyaoClient.ConceptTag::name).toList();
+                    }
                 }
 
                 var entry = new CacheEntry(industry, conceptTags, Instant.now());
@@ -140,6 +171,16 @@ public final class StockInfoEnricher {
     public CacheEntry peekCache(String code) {
         var e = cache.get(code);
         return (e != null && !e.isExpired()) ? e : null;
+    }
+
+    /**
+     * 读取已加载的富化条目，不受 5 分钟在线 TTL 限制。
+     *
+     * <p>行业/概念标签是相对稳定的分类数据：`stock_info.jsonl` 里已有的记录即使
+     * 超过 TTL 仍然可用于离线派生板块；TTL 只用于决定是否要重新请求上游。
+     */
+    public CacheEntry peekCacheAny(String code) {
+        return cache.get(code);
     }
 
     /**

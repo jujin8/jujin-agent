@@ -2,6 +2,19 @@
 
 > 最后更新: 2026-11-14 | jujin-agent v0.1.12
 
+## stock_info 行业/概念补全（2026-11-14）
+
+- `StockInfoEnricher` 改用东财 `slist/get` 的 `f19` 分层（2=行业、3=概念）
+  同时补全行业和概念；概念为空时保留 Fuyao 兜底；
+- 新增 `SignalDataClient.fetchBoardTags` 与解析测试；`stock_info.jsonl`
+  现在能写入非空的 `industry` 和 `conceptTags`；
+- `peekCacheAny` 让已持久化的分类标签不受 5 分钟在线 TTL 影响，
+  离线 `SectorDerivedService` 在重启后仍能使用这些标签；
+- 实测为 10 只自选补全后，derived 产出 56 个概念板块 + 1 个行业板块；
+  启动 warm-up 也会使用已持久化标签，不再因 TTL 过期退化为 0；
+- 测试 1865 → 1868，`mvn -o -DskipFrontend=true verify` 通过。
+
+---
 ## 板块采集降级、熔断与 stale 标记（2026-11-14）
 
 - 调查确认东财 `push2.eastmoney.com/api/qt/clist/get` 路径未变；当前失败为

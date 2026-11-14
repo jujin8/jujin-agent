@@ -165,6 +165,53 @@ public final class SignalDataClient {
 
     public record ConceptBlock(String name, BigDecimal changePct, int stockCount, String leadingStock) {}
 
+    /**
+     * 个股所属板块（slist/get）中的一个标签。
+     *
+     * <p>东财用 {@code f19} 区分板块层级：1=地域、2=行业、3=概念/指数。
+     * 行业和概念标签用于 StockInfoEnricher，不能把地域当行业。
+     */
+    public record BoardTag(String name, int type) {}
+
+    /**
+     * 拉取一只股票所属的全部行业/概念标签。
+     *
+     * <p>东财当前 {@code clist/get} 对非浏览器请求会直接断连接，但
+     * {@code slist/get} 仍正常；这是个股维度的可用替代，不用于全市场排行。
+     */
+    public List<BoardTag> fetchBoardTags(String code) throws IOException, InterruptedException {
+        String secid = code.startsWith("6") ? "1." + code : "0." + code;
+        String url = "https://push2.eastmoney.com/api/qt/slist/get"
+            + "?secid=" + secid
+            + "&spt=3&fltt=2&invt=2&pi=0&pz=100&po=1&np=1"
+            + "&fields=f12,f14,f19";
+        var req = HttpRequest.newBuilder().uri(URI.create(url))
+            .timeout(Duration.ofSeconds(8))
+            .header("User-Agent", DataUtils.UA)
+            .header("Referer", "https://quote.eastmoney.com/").GET().build();
+        var resp = emLimiter.send(req);
+        if (resp.statusCode() != 200) return List.of();
+        return parseBoardTags(JsonUtils.parseObject(resp.body()));
+    }
+
+    static List<BoardTag> parseBoardTags(JsonObject root) {
+        if (root == null) return List.of();
+        JsonObject data = root.getObject("data");
+        if (data == null) return List.of();
+        var diff = data.get("diff");
+        if (!(diff instanceof JsonArray arr)) return List.of();
+        List<BoardTag> tags = new ArrayList<>();
+        for (int i = 0; i < arr.size(); i++) {
+            var item = arr.getObject(i);
+            if (item == null) continue;
+            String name = item.getString("f14");
+            Integer type = item.getInt("f19");
+            if (name == null || name.isBlank() || type == null) continue;
+            tags.add(new BoardTag(name, type));
+        }
+        return tags;
+    }
+
     public List<ConceptBlock> fetchConceptBlocks(String code) throws IOException, InterruptedException {
         String secid = code.startsWith("6") ? "1." + code : "0." + code;
         // 2026-11：上游要求分页参数，缺 pi/pz 时返回 rc=102 空数据。
