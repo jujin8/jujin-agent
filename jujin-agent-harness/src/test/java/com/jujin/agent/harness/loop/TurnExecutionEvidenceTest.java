@@ -4,7 +4,10 @@ import com.jujin.agent.effects.ApprovalPolicy;
 import com.jujin.agent.harness.ability.AbilityCatalog;
 import com.jujin.agent.runtime.core.AgentMessage;
 import com.jujin.agent.runtime.core.AgentModel;
+import com.jujin.agent.runtime.core.AgentCitation;
+import com.jujin.agent.runtime.core.AgentContentBlock;
 import com.jujin.agent.runtime.core.AgentReply;
+import com.jujin.agent.runtime.core.ModelStopReason;
 import com.jujin.agent.runtime.core.Sensitivity;
 import com.jujin.agent.runtime.core.ToolSpec;
 import com.jujin.agent.runtime.tool.Ability;
@@ -93,9 +96,14 @@ class TurnExecutionEvidenceTest {
     void chatTurnUsesLedgerAndExposesEvidenceAsCitations() throws Exception {
         var ability = new LedgerAbility();
         var cat = new AbilityCatalog(List.of(ability));
+        var providerCitation = new AgentCitation("https://provider.example", "provider", "");
         var model = scripted(
             AgentReply.calls(AgentReply.call("c1", "web_fetch", Map.of())),
-            AgentReply.finalText("根据 [E1]，结论是……"));
+            new AgentReply(List.of(),
+                List.of(new AgentContentBlock.Text("根据 [E1]，结论是……",
+                    List.of(providerCitation))),
+                ModelStopReason.END_TURN,
+                com.jujin.agent.runtime.core.ModelUsage.empty()));
 
         var r = new TurnExecution(cat, model, ApprovalPolicy.permissive())
             .body(AccountContext.local(), Market.CN, "查网页")
@@ -112,9 +120,16 @@ class TurnExecutionEvidenceTest {
 
         assertNotNull(ability.seen, "证据型能力必须收到本轮账本");
         assertEquals(1, ability.seen.entries().size(), "工具写入的 [E1] 要留在同一账本");
-        assertEquals(1, r.citations().size(), "本地证据应进入最终引用");
-        assertEquals("https://a.example", r.citations().get(0).url());
-        assertEquals("标题", r.citations().get(0).title());
-        assertEquals("E1", r.citations().get(0).id(), "[E#] 编号要保留给前端/报告");
+        assertEquals(2, r.citations().size(), "provider 引用 + 本地 E1 都要进最终引用");
+        assertEquals(r.citations(), r.finalReply().citations(),
+            "Result.citations 与最终 AgentReply.citations 必须同一份");
+        assertEquals("根据 [E1]，结论是……", r.finalReply().text());
+
+        var local = r.finalReply().citations().stream()
+            .filter(c -> "E1".equals(c.id())).findFirst().orElseThrow();
+        assertEquals("https://a.example", local.url());
+        assertEquals("标题", local.title());
+        assertTrue(r.finalReply().citations().stream()
+            .anyMatch(c -> "https://provider.example".equals(c.url())));
     }
 }

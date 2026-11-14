@@ -21,6 +21,9 @@
 - 本地证据注册：chat 每轮创建 `EvidenceLedger`，经 `EvidenceAwareAbility`
   传给 web_search/web_fetch/doc_search，`[E#]` 跨工具调用连续；结束轮次把
   `E# + URL + 标题` 并入 citations（provider 原生引用仍按 URL 去重）；
+- 最终引用统一：`TurnExecution.Result` 同时给出 `finalReply`（`AgentReply`），
+  provider 引用与本地 `[E#]` 证据都落在它的 `citations()` 里；`Result.citations`
+  与该 AgentReply 保持一致，HTTP/Web 不再有第二套来源列表；
 - 自动续写：`agent.auto-continue` 默认开，chat 的 `LlmAgentModel` 在
   **有正文且无工具调用**的 `MAX_TOKENS` 响应上最多续写两次；续写请求带前半段
   assistant + 明确继续指令，按前缀重叠去重，usage 累加；续写失败保留半截正文，

@@ -5030,6 +5030,8 @@ SSE + Webhook，无问题只记 INFO。审计仍只报告、不自动修复。
 - `latest_reminder` 不单独建角色：`ChatPrompt.build` 每轮重建动态上下文；
 - chat 每轮建 `EvidenceLedger`，经 `EvidenceAwareAbility` 传给
   web_search/web_fetch/doc_search，`[E#]` 跨工具连续并进入 citations；
+- 最终引用统一：`TurnExecution.Result.finalReply` 是包含
+  provider 引用 + 本地 E# 的 `AgentReply`，`Result.citations` 与它同源；
 - chat 自动续写默认开（`agent.auto-continue`）：只续写有正文、无工具调用的
   `MAX_TOKENS`，最多两次；前缀重叠去重、usage 累加、失败保留半截；
 - 测试 1913 → 1934；`mvn -o -DskipFrontend=true verify` 通过。

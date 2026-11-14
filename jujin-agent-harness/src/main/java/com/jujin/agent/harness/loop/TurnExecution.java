@@ -14,8 +14,12 @@ import com.jujin.agent.runtime.tool.AbilityContext;
 import com.jujin.agent.runtime.loop.AgentLoop;
 import com.jujin.agent.runtime.core.AgentCitation;
 import com.jujin.agent.runtime.core.AgentCitationRegistry;
+import com.jujin.agent.runtime.core.AgentContentBlock;
+import com.jujin.agent.runtime.core.AgentReply;
 import com.jujin.agent.storage.evidence.EvidenceLedger;
 import com.jujin.agent.runtime.core.AgentModel;
+import com.jujin.agent.runtime.core.ModelStopReason;
+import com.jujin.agent.runtime.core.ModelUsage;
 import com.jujin.agent.effects.ApprovalPolicy;
 import com.jujin.agent.runtime.tool.ToolRegistry;
 import com.jujin.freeway.ioc.annotation.Inject;
@@ -179,19 +183,47 @@ public final class TurnExecution {
      */
     public record Result(String text, boolean awaitingApproval, String stop, int turns,
                          int toolCalls, int toolFailures, java.util.List<String> approvalsAsked,
-                         java.util.List<AgentCitation> citations) {
+                         java.util.List<AgentCitation> citations, AgentReply finalReply) {
 
         public Result {
             approvalsAsked = approvalsAsked == null ? java.util.List.of()
                 : java.util.List.copyOf(approvalsAsked);
             citations = citations == null ? java.util.List.of() : java.util.List.copyOf(citations);
+            if (finalReply == null) {
+                finalReply = replyOf(text, stop, citations);
+            }
+            // 最终 AgentReply 是引用的唯一落点；列表字段保留给既有调用方/测试。
+            citations = finalReply.citations();
+        }
+
+        /** 兼容只带 citations 的调用方。 */
+        public Result(String text, boolean awaitingApproval, String stop, int turns,
+                      int toolCalls, int toolFailures, java.util.List<String> approvalsAsked,
+                      java.util.List<AgentCitation> citations) {
+            this(text, awaitingApproval, stop, turns, toolCalls, toolFailures,
+                approvalsAsked, citations, null);
         }
 
         /** 兼容未携带引用的既有调用方。 */
         public Result(String text, boolean awaitingApproval, String stop, int turns,
                       int toolCalls, int toolFailures, java.util.List<String> approvalsAsked) {
             this(text, awaitingApproval, stop, turns, toolCalls, toolFailures,
-                approvalsAsked, java.util.List.of());
+                approvalsAsked, java.util.List.of(), null);
+        }
+
+        private static AgentReply replyOf(String text, String stop,
+                                          java.util.List<AgentCitation> citations) {
+            var blocks = new java.util.ArrayList<AgentContentBlock>();
+            if ((text != null && !text.isBlank()) || !citations.isEmpty()) {
+                blocks.add(new AgentContentBlock.Text(text == null ? "" : text, citations));
+            }
+            return new AgentReply(java.util.List.of(), blocks, modelStop(stop), ModelUsage.empty());
+        }
+
+        private static ModelStopReason modelStop(String stop) {
+            return "MAX_TOKENS".equals(stop) ? ModelStopReason.MAX_TOKENS
+                : "MODEL_DONE".equals(stop) ? ModelStopReason.END_TURN
+                : ModelStopReason.UNKNOWN;
         }
     }
 
