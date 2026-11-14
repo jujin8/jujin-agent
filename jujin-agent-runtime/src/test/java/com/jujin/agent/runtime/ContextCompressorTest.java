@@ -8,7 +8,8 @@ import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.*;
 import com.jujin.agent.runtime.context.ContextPolicy;
-import com.jujin.agent.runtime.core.AgentTurn;
+import com.jujin.agent.runtime.core.AgentReply;
+import com.jujin.agent.runtime.core.AgentToolCall;
 import com.jujin.agent.runtime.core.AgentMessage;
 import com.jujin.agent.runtime.context.ContextCompressor;
 
@@ -23,8 +24,8 @@ class ContextCompressorTest {
 
     private static final ContextPolicy POLICY = new ContextPolicy(2_000, 100, 2);
 
-    private static AgentTurn.ToolCall call(String id, String name) {
-        return AgentTurn.call(id, name, Map.of("code", "600519"));
+    private static AgentToolCall call(String id, String name) {
+        return AgentReply.call(id, name, Map.of("code", "600519"));
     }
 
     /** 造一组：[assistant(toolCalls) + 每个调用的 tool 结果]，结果正文长 len 字符。 */

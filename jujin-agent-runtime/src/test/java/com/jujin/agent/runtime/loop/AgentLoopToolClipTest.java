@@ -9,7 +9,7 @@ import static org.junit.jupiter.api.Assertions.*;
 import com.jujin.agent.runtime.tool.Tool;
 import com.jujin.agent.runtime.tool.ToolResult;
 import com.jujin.agent.runtime.core.AgentModel;
-import com.jujin.agent.runtime.core.AgentTurn;
+import com.jujin.agent.runtime.core.AgentReply;
 import com.jujin.agent.runtime.loop.AgentLoop;
 import com.jujin.agent.runtime.core.Sensitivity;
 import com.jujin.agent.runtime.core.AgentMessage;
@@ -51,11 +51,11 @@ class AgentLoopToolClipTest {
         return new AgentModel() {
             private int calls;
 
-            @Override public AgentTurn next(List<AgentMessage> history, List<ToolSpec> tools) {
+            @Override public AgentReply next(List<AgentMessage> history, List<ToolSpec> tools) {
                 if (calls++ == 0) {
-                    return AgentTurn.calls(AgentTurn.call("c1", "big", Map.of()));
+                    return AgentReply.calls(AgentReply.call("c1", "big", Map.of()));
                 }
-                return AgentTurn.finalText("收到");
+                return AgentReply.finalText("收到");
             }
         };
     }

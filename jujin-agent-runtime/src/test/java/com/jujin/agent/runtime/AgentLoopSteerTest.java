@@ -16,7 +16,7 @@ import com.jujin.agent.runtime.loop.AgentLoop;
 import com.jujin.agent.runtime.core.AgentModel;
 import com.jujin.agent.runtime.core.SteerNote;
 import com.jujin.agent.runtime.core.AgentMessage;
-import com.jujin.agent.runtime.core.AgentTurn;
+import com.jujin.agent.runtime.core.AgentReply;
 import com.jujin.agent.runtime.tool.Tool;
 import com.jujin.agent.runtime.tool.ToolResult;
 import com.jujin.agent.runtime.event.EventProtocol;
@@ -33,14 +33,14 @@ import com.jujin.agent.runtime.event.SessionEventNormalizer;
 class AgentLoopSteerTest {
 
     private static final class ScriptedModel implements AgentModel {
-        private final Deque<AgentTurn> script = new ArrayDeque<>();
+        private final Deque<AgentReply> script = new ArrayDeque<>();
         final List<List<AgentMessage>> seen = new ArrayList<>();
 
-        ScriptedModel then(AgentTurn t) { script.add(t); return this; }
+        ScriptedModel then(AgentReply t) { script.add(t); return this; }
 
-        @Override public AgentTurn next(List<AgentMessage> history, List<ToolSpec> tools) {
+        @Override public AgentReply next(List<AgentMessage> history, List<ToolSpec> tools) {
             seen.add(List.copyOf(history));
-            return script.isEmpty() ? AgentTurn.finalText("（剧本用尽）") : script.poll();
+            return script.isEmpty() ? AgentReply.finalText("（剧本用尽）") : script.poll();
         }
     }
 
@@ -90,8 +90,8 @@ class AgentLoopSteerTest {
         // 第一轮要工具 → 第二轮才能看到补充
         var reg = new ToolRegistry().register(tool("t"));
         var model = new ScriptedModel()
-            .then(AgentTurn.calls(AgentTurn.call("c1", "t", Map.of())))
-            .then(AgentTurn.finalText("综合结论"));
+            .then(AgentReply.calls(AgentReply.call("c1", "t", Map.of())))
+            .then(AgentReply.finalText("综合结论"));
 
         var events = collect(model, reg, 5,
             feed(List.of(new SteerNote("st-1", "另外把 2021 年也带上"))));
@@ -119,8 +119,8 @@ class AgentLoopSteerTest {
     void multipleSteersKeepOrder() {
         var reg = new ToolRegistry().register(tool("t"));
         var model = new ScriptedModel()
-            .then(AgentTurn.calls(AgentTurn.call("c1", "t", Map.of())))
-            .then(AgentTurn.finalText("好"));
+            .then(AgentReply.calls(AgentReply.call("c1", "t", Map.of())))
+            .then(AgentReply.finalText("好"));
 
         collect(model, reg, 5, feed(List.of(
             new SteerNote("st-1", "第一条补充"),
@@ -137,8 +137,8 @@ class AgentLoopSteerTest {
     void steerKeepsTheStreamConsistent() {
         var reg = new ToolRegistry().register(tool("t"));
         var model = new ScriptedModel()
-            .then(AgentTurn.calls(AgentTurn.call("c1", "t", Map.of())))
-            .then(AgentTurn.finalText("好"));
+            .then(AgentReply.calls(AgentReply.call("c1", "t", Map.of())))
+            .then(AgentReply.finalText("好"));
 
         var events = collect(model, reg, 5, feed(List.of(new SteerNote("st-1", "补充"))));
         var violations = SessionEventNormalizer.scan(envelopes(events));
@@ -149,7 +149,7 @@ class AgentLoopSteerTest {
     @Test
     void cancelledWinsOverSteer() {
         var reg = new ToolRegistry().register(tool("t"));
-        var model = new ScriptedModel().then(AgentTurn.calls(AgentTurn.call("c1", "t", Map.of())));
+        var model = new ScriptedModel().then(AgentReply.calls(AgentReply.call("c1", "t", Map.of())));
         var seen = new ArrayList<AgentEvent>();
         var notes = new ArrayDeque<>(List.of(new SteerNote("st-1", "补充")));
 
@@ -164,7 +164,7 @@ class AgentLoopSteerTest {
     /** 没有补充时行为一字不变。 */
     @Test
     void noSteerMeansNoChange() {
-        var model = new ScriptedModel().then(AgentTurn.finalText("答"));
+        var model = new ScriptedModel().then(AgentReply.finalText("答"));
         var events = collect(model, new ToolRegistry(), 5, AgentLoop.NO_STEER);
         assertTrue(events.stream().noneMatch(e -> e instanceof AgentEvent.SteerApplied));
     }

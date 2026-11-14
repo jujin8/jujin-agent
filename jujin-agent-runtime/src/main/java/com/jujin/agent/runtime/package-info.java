@@ -9,7 +9,7 @@
  * <table>
  *   <tr><th>包</th><th>装什么</th></tr>
  *   <tr><td>{@link com.jujin.agent.runtime.core}</td><td>值类型与最小契约：
- *       {@code AgentTurn}/{@code AgentMessage}/{@code AgentModel}（模型交互）、
+ *       {@code AgentReply}/{@code AgentMessage}/{@code AgentModel}（模型交互）、
  *       {@code ToolSpec}（工具的描述，模型看得见的那部分）、{@code StopReason}、
  *       {@code AgentEvent}、{@code CostTier}/{@code Sensitivity}（成本与敏感度）、
  *       {@code AgentBudget}、{@code SteerNote}</td></tr>

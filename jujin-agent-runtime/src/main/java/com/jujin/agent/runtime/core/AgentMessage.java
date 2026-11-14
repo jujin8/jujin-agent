@@ -10,7 +10,7 @@ import java.util.List;
  * 具体协议由 {@link AgentModel} 的实现去翻译。
  */
 public record AgentMessage(Role role, String text, String toolCallId, String toolName,
-                           List<AgentTurn.ToolCall> toolCalls) {
+                           List<AgentToolCall> toolCalls) {
 
     public enum Role {
         /** 用户输入。 */
@@ -42,7 +42,7 @@ public record AgentMessage(Role role, String text, String toolCallId, String too
      * 上层后最容易漏的一处 —— 客户端时代它由客户端自己维护 raw 消息，现在历史由
      * {@link AgentLoop} 维护，就必须在消息模型里表达出来。
      */
-    public static AgentMessage assistant(String text, List<AgentTurn.ToolCall> toolCalls) {
+    public static AgentMessage assistant(String text, List<AgentToolCall> toolCalls) {
         return new AgentMessage(Role.ASSISTANT, text, null, null,
             toolCalls == null ? List.of() : List.copyOf(toolCalls));
     }

@@ -12,7 +12,7 @@ import com.jujin.agent.harness.loop.TurnRunner;
 import com.jujin.agent.harness.prompt.ChatPrompt;
 import com.jujin.agent.runtime.core.AgentMessage;
 import com.jujin.agent.runtime.core.AgentModel;
-import com.jujin.agent.runtime.core.AgentTurn;
+import com.jujin.agent.runtime.core.AgentReply;
 import com.jujin.agent.runtime.core.ToolSpec;
 import com.jujin.agent.runtime.tool.Ability;
 import com.jujin.agent.runtime.tool.AbilityContext;
@@ -98,7 +98,7 @@ class LiveChatSmokeTest {
                 seenPrompt.set(p);
                 return real.withSystemPrompt(p);
             }
-            @Override public AgentTurn next(List<AgentMessage> h, List<ToolSpec> t) throws Exception {
+            @Override public AgentReply next(List<AgentMessage> h, List<ToolSpec> t) throws Exception {
                 return real.next(h, t);
             }
         };

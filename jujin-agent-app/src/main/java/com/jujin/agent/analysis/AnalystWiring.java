@@ -109,5 +109,7 @@ final class AnalystWiring {
         // 就绪态每次探测从容器级联现算（含运行时补 key，无需重启；旧实现 bind 期快照）
         b.bind(com.jujin.freeway.http.filter.HealthCheck.class).to(c ->
             new AnalysisHealthCheck(c.get(com.jujin.freeway.ioc.symbol.SymbolSource.class))).primary();
+        b.bind(com.jujin.agent.assess.llm.LlmHealthProbe.class).to(
+            com.jujin.agent.assess.llm.LlmHealthProbe.class);
     }
 }

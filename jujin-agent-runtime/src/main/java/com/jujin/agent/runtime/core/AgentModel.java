@@ -60,5 +60,5 @@ public interface AgentModel {
      * @return 模型的一次响应
      * @throws Exception 模型调用失败（循环会终止并报 {@link StopReason#MODEL_ERROR}，不吞）
      */
-    AgentTurn next(List<AgentMessage> history, List<ToolSpec> tools) throws Exception;
+    AgentReply next(List<AgentMessage> history, List<ToolSpec> tools) throws Exception;
 }

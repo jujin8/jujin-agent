@@ -6,7 +6,8 @@ import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.*;
 import com.jujin.agent.runtime.event.ToolCallAccumulator;
-import com.jujin.agent.runtime.core.AgentTurn;
+import com.jujin.agent.runtime.core.AgentReply;
+import com.jujin.agent.runtime.core.AgentToolCall;
 
 /**
  * 流式分片累积 —— 三条反直觉规则的逐条验证。
@@ -134,6 +135,6 @@ class ToolCallAccumulatorTest {
         acc.accept(frag(1, "c1", "second", "{}"));
 
         assertEquals(java.util.List.of("first", "second", "third"),
-            acc.finish().stream().map(AgentTurn.ToolCall::name).toList());
+            acc.finish().stream().map(AgentToolCall::name).toList());
     }
 }

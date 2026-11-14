@@ -9,7 +9,7 @@ import java.util.List;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.*;
-import com.jujin.agent.runtime.core.AgentTurn;
+import com.jujin.agent.runtime.core.AgentReply;
 import com.jujin.agent.runtime.core.AgentMessage;
 import com.jujin.agent.runtime.tool.Tool;
 import com.jujin.agent.runtime.tool.ToolResult;
@@ -32,14 +32,14 @@ class AgentLoopFinishedOnceTest {
     private static final class ScriptedModel implements AgentModel {
         private final Deque<Object> script = new ArrayDeque<>();
 
-        ScriptedModel then(AgentTurn t) { script.add(t); return this; }
+        ScriptedModel then(AgentReply t) { script.add(t); return this; }
 
         /** 下一轮直接抛（模拟上游异常/Error，看循环是否还能收尾）。 */
         ScriptedModel thenThrow(Throwable t) { script.add(t); return this; }
 
-        @Override public AgentTurn next(List<AgentMessage> history, List<ToolSpec> tools) {
+        @Override public AgentReply next(List<AgentMessage> history, List<ToolSpec> tools) {
             var next = script.poll();
-            if (next == null) return AgentTurn.finalText("（剧本用尽）");
+            if (next == null) return AgentReply.finalText("（剧本用尽）");
             if (next instanceof Throwable t) {
                 switch (t) {
                     case RuntimeException r -> throw r;
@@ -47,7 +47,7 @@ class AgentLoopFinishedOnceTest {
                     default -> throw new IllegalStateException(t);
                 }
             }
-            return (AgentTurn) next;
+            return (AgentReply) next;
         }
     }
 
@@ -83,7 +83,7 @@ class AgentLoopFinishedOnceTest {
 
     @Test
     void normalCompletionHasExactlyOneFinished() {
-        var seen = collect(new ScriptedModel().then(AgentTurn.finalText("答")),
+        var seen = collect(new ScriptedModel().then(AgentReply.finalText("答")),
             new ToolRegistry(), 5);
 
         var fin = finishedIn(seen);
@@ -131,7 +131,7 @@ class AgentLoopFinishedOnceTest {
             throw new StackOverflowError("递归炸了");
         }));
         var model = new ScriptedModel()
-            .then(AgentTurn.calls(AgentTurn.call("c1", "boom", Map.of())));
+            .then(AgentReply.calls(AgentReply.call("c1", "boom", Map.of())));
 
         var seen = new ArrayList<AgentEvent>();
         assertThrows(StackOverflowError.class,
@@ -151,7 +151,7 @@ class AgentLoopFinishedOnceTest {
         var reg = new ToolRegistry().register(tool("loop", () -> "ok"));
         var model = new ScriptedModel();
         for (int i = 0; i < 4; i++) {
-            model.then(AgentTurn.calls(AgentTurn.call("c" + i, "loop", Map.of())));
+            model.then(AgentReply.calls(AgentReply.call("c" + i, "loop", Map.of())));
         }
 
         var fin = finishedIn(collect(model, reg, 3));
@@ -162,7 +162,7 @@ class AgentLoopFinishedOnceTest {
     /** 观察者自身故障不能把一轮对话搞死。 */
     @Test
     void brokenObserverDoesNotBreakTheRun() {
-        var model = new ScriptedModel().then(AgentTurn.finalText("答"));
+        var model = new ScriptedModel().then(AgentReply.finalText("答"));
         var loop = new AgentLoop(5, 5, e -> { throw new IllegalStateException("订阅方挂了"); });
 
         var outcome = assertDoesNotThrow(() -> loop.run(model, new ToolRegistry(), "hi"));

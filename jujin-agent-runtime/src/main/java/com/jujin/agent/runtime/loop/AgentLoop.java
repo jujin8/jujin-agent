@@ -21,7 +21,8 @@ import com.jujin.agent.runtime.core.StopReason;
 import com.jujin.agent.runtime.core.AgentMessage;
 import com.jujin.agent.runtime.event.RunSink;
 import com.jujin.agent.runtime.core.SteerNote;
-import com.jujin.agent.runtime.core.AgentTurn;
+import com.jujin.agent.runtime.core.AgentReply;
+import com.jujin.agent.runtime.core.AgentToolCall;
 import com.jujin.agent.runtime.tool.UnknownToolException;
 import com.jujin.agent.runtime.tool.ToolTimeoutException;
 import com.jujin.agent.runtime.core.AgentBudget;
@@ -314,7 +315,7 @@ public final class AgentLoop {
             counts.turns = turn;
             run.emit(new AgentEvent.TurnStarted(turn));
 
-            AgentTurn response;
+            AgentReply response;
             try {
                 response = model.next(List.copyOf(transcript), specs);
             } catch (Exception e) {
@@ -510,7 +511,7 @@ public final class AgentLoop {
      * 阻塞 IO 未必响应中断，所以**只保证这一轮不等它**，不保证它停了 ——
      * 后面的进展看门狗负责把"长时间没动静"暴露出来。
      */
-    private ToolResult invokeToolResult(ToolRegistry registry, AgentTurn.ToolCall call) {
+    private ToolResult invokeToolResult(ToolRegistry registry, AgentToolCall call) {
         if (!toolPolicy.bounded() || toolExecutor == null) {
             return registry.invoke(call.name(), call.args());
         }

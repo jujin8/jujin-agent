@@ -61,16 +61,16 @@ class TurnExecutionCancelTest {
     /** 第一轮要工具，第二轮本该给结论。 */
     private static AgentModel model() {
         return new AgentModel() {
-            private final Deque<com.jujin.agent.runtime.core.AgentTurn> script =
+            private final Deque<com.jujin.agent.runtime.core.AgentReply> script =
                 new ArrayDeque<>(List.of(
-                    com.jujin.agent.runtime.core.AgentTurn.calls(
-                        com.jujin.agent.runtime.core.AgentTurn.call("c1", "slow_tool", Map.of())),
-                    com.jujin.agent.runtime.core.AgentTurn.finalText("不该跑到的结论")));
+                    com.jujin.agent.runtime.core.AgentReply.calls(
+                        com.jujin.agent.runtime.core.AgentReply.call("c1", "slow_tool", Map.of())),
+                    com.jujin.agent.runtime.core.AgentReply.finalText("不该跑到的结论")));
 
-            @Override public com.jujin.agent.runtime.core.AgentTurn next(
+            @Override public com.jujin.agent.runtime.core.AgentReply next(
                     List<AgentMessage> history, List<ToolSpec> tools) {
                 return script.isEmpty()
-                    ? com.jujin.agent.runtime.core.AgentTurn.finalText("（剧本用尽）")
+                    ? com.jujin.agent.runtime.core.AgentReply.finalText("（剧本用尽）")
                     : script.poll();
             }
         };

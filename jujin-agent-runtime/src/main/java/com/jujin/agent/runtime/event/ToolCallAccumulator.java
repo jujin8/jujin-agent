@@ -5,7 +5,8 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
-import com.jujin.agent.runtime.core.AgentTurn;
+import com.jujin.agent.runtime.core.AgentReply;
+import com.jujin.agent.runtime.core.AgentToolCall;
 
 /**
  * 流式 {@code tool_calls} 分片累积器。
@@ -79,14 +80,14 @@ public final class ToolCallAccumulator {
      * 但 name 保留 —— 让上层能把"参数坏了"作为工具错误回灌给模型，
      * 而不是静默少一个调用（静默少调用会让模型以为没调）。
      */
-    public List<AgentTurn.ToolCall> finish() {
-        var out = new ArrayList<AgentTurn.ToolCall>(slots.size());
+    public List<AgentToolCall> finish() {
+        var out = new ArrayList<AgentToolCall>(slots.size());
         for (var e : slots.entrySet()) {
             var slot = e.getValue();
             if (slot.name == null || slot.name.isBlank()) continue;   // 无名调用无法执行，丢弃
             Map<String, Object> args = parseArgs(slot.args.toString());
             String id = slot.id != null ? slot.id : slot.name + "#" + e.getKey();
-            out.add(new AgentTurn.ToolCall(id, slot.name, args));
+            out.add(new AgentToolCall(id, slot.name, args));
         }
         return List.copyOf(out);
     }

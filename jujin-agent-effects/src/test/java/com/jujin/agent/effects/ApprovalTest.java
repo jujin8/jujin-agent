@@ -11,7 +11,7 @@ import com.jujin.agent.runtime.core.Sensitivity;
 import com.jujin.agent.runtime.tool.Tool;
 import com.jujin.agent.runtime.tool.ToolResult;
 import com.jujin.agent.runtime.core.AgentModel;
-import com.jujin.agent.runtime.core.AgentTurn;
+import com.jujin.agent.runtime.core.AgentReply;
 import com.jujin.agent.runtime.loop.AgentLoop;
 import com.jujin.agent.runtime.core.AgentMessage;
 import com.jujin.agent.runtime.tool.ToolRegistry;
@@ -53,10 +53,10 @@ class ApprovalTest {
     private static AgentModel oneCallThenDone(String toolName) {
         return new AgentModel() {
             private int turn = 0;
-            @Override public AgentTurn next(List<AgentMessage> history, List<ToolSpec> tools) {
+            @Override public AgentReply next(List<AgentMessage> history, List<ToolSpec> tools) {
                 return turn++ == 0
-                    ? AgentTurn.calls(AgentTurn.call("c1", toolName, Map.of()))
-                    : AgentTurn.finalText("完成");
+                    ? AgentReply.calls(AgentReply.call("c1", toolName, Map.of()))
+                    : AgentReply.finalText("完成");
             }
         };
     }

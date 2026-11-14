@@ -25,7 +25,8 @@ public final class LlmUsageTracker {
 
     /** 累计快照。 */
     public record Snapshot(long requests, long promptTokens, long completionTokens,
-                           long cacheHitTokens, long cacheMissTokens,
+                           long cacheCreationTokens, long cacheHitTokens, long cacheMissTokens,
+                           long serverToolCalls,
                            long firstTokenSamples, long firstTokenMsTotal,
                            long firstTokenMsMax, Map<String, Long> byModel,
                            Map<String, RoleUsage> byRole) {
@@ -45,7 +46,9 @@ public final class LlmUsageTracker {
     private static final AtomicLong REQUESTS = new AtomicLong();
     private static final AtomicLong PROMPT = new AtomicLong();
     private static final AtomicLong COMPLETION = new AtomicLong();
+    private static final AtomicLong CACHE_CREATION = new AtomicLong();
     private static final AtomicLong HIT = new AtomicLong();
+    private static final AtomicLong SERVER_TOOL_CALLS = new AtomicLong();
     private static final AtomicLong MISS = new AtomicLong();
     private static final AtomicLong FT_SAMPLES = new AtomicLong();
     private static final AtomicLong FT_TOTAL = new AtomicLong();
@@ -90,10 +93,19 @@ public final class LlmUsageTracker {
      */
     public static void record(String model, long promptTokens, long completionTokens,
                               long cacheHit, long cacheMiss, long firstTokenMs) {
+        record(model, promptTokens, completionTokens, 0, cacheHit, cacheMiss, 0, firstTokenMs);
+    }
+
+    /** 带 cache creation 与 server tool 计数的完整入口。 */
+    public static void record(String model, long promptTokens, long completionTokens,
+                              long cacheCreation, long cacheHit, long cacheMiss,
+                              long serverToolCalls, long firstTokenMs) {
         REQUESTS.incrementAndGet();
         if (promptTokens > 0) PROMPT.addAndGet(promptTokens);
         if (completionTokens > 0) COMPLETION.addAndGet(completionTokens);
+        if (cacheCreation > 0) CACHE_CREATION.addAndGet(cacheCreation);
         if (cacheHit > 0) HIT.addAndGet(cacheHit);
+        if (serverToolCalls > 0) SERVER_TOOL_CALLS.addAndGet(serverToolCalls);
         if (cacheMiss > 0) MISS.addAndGet(cacheMiss);
         if (firstTokenMs >= 0) {
             FT_SAMPLES.incrementAndGet();
@@ -124,14 +136,15 @@ public final class LlmUsageTracker {
         var byRole = new java.util.TreeMap<String, RoleUsage>();
         byRole.putAll(BY_ROLE);
         return new Snapshot(REQUESTS.get(), PROMPT.get(), COMPLETION.get(),
-            HIT.get(), MISS.get(), FT_SAMPLES.get(), FT_TOTAL.get(), FT_MAX.get(),
+            CACHE_CREATION.get(), HIT.get(), MISS.get(), SERVER_TOOL_CALLS.get(),
+            FT_SAMPLES.get(), FT_TOTAL.get(), FT_MAX.get(),
             Map.copyOf(byModel), Map.copyOf(byRole));
     }
 
     /** 测试/重置用。 */
     public static void reset() {
         REQUESTS.set(0); PROMPT.set(0); COMPLETION.set(0);
-        HIT.set(0); MISS.set(0);
+        CACHE_CREATION.set(0); HIT.set(0); MISS.set(0); SERVER_TOOL_CALLS.set(0);
         FT_SAMPLES.set(0); FT_TOTAL.set(0); FT_MAX.set(0);
         BY_MODEL.clear();
         BY_ROLE.clear();
@@ -153,10 +166,18 @@ public final class LlmUsageTracker {
         }
         long prompt = num(usage, "prompt_tokens", num(usage, "input_tokens", 0));
         long completion = num(usage, "completion_tokens", num(usage, "output_tokens", 0));
+        long creation = num(usage, "cache_creation_input_tokens",
+            num(usage, "cache_creation_tokens", 0));
         long hit = num(usage, "prompt_cache_hit_tokens", num(usage, "cache_read_input_tokens", 0));
         long miss = num(usage, "prompt_cache_miss_tokens", 0);
         if (miss <= 0 && prompt > 0) miss = Math.max(0, prompt - hit);
-        record(model, prompt, completion, hit, miss, firstTokenMs);
+        long toolCalls = 0;
+        var toolUsage = usage.getObject("server_tool_use");
+        if (toolUsage != null) {
+            toolCalls = num(toolUsage, "web_search_requests", 0)
+                + num(toolUsage, "tool_search", 0);
+        }
+        record(model, prompt, completion, creation, hit, miss, toolCalls, firstTokenMs);
     }
 
     private static long num(com.jujin.freeway.commons.json.JsonObject o, String key, long dflt) {

@@ -10,7 +10,8 @@ import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.*;
 import com.jujin.agent.runtime.core.AgentMessage;
-import com.jujin.agent.runtime.core.AgentTurn;
+import com.jujin.agent.runtime.core.AgentReply;
+import com.jujin.agent.runtime.core.AgentToolCall;
 import com.jujin.agent.runtime.tool.Tool;
 import com.jujin.agent.runtime.core.ToolSpec;
 import com.jujin.agent.runtime.core.AgentModel;
@@ -32,16 +33,16 @@ class AgentLoopTest {
 
     /** 剧本模型：按预设顺序回放，并记录每次收到的历史长度（用于断言回灌）。 */
     private static final class ScriptedModel implements AgentModel {
-        private final Deque<AgentTurn> script = new ArrayDeque<>();
+        private final Deque<AgentReply> script = new ArrayDeque<>();
         private final List<List<AgentMessage>> seen = new ArrayList<>();
         private final List<List<ToolSpec>> seenTools = new ArrayList<>();
 
-        ScriptedModel then(AgentTurn t) { script.add(t); return this; }
+        ScriptedModel then(AgentReply t) { script.add(t); return this; }
 
-        @Override public AgentTurn next(List<AgentMessage> history, List<ToolSpec> tools) {
+        @Override public AgentReply next(List<AgentMessage> history, List<ToolSpec> tools) {
             seen.add(List.copyOf(history));
             seenTools.add(List.copyOf(tools));
-            if (script.isEmpty()) return AgentTurn.finalText("（剧本用尽）");
+            if (script.isEmpty()) return AgentReply.finalText("（剧本用尽）");
             return script.poll();
         }
     }
@@ -67,7 +68,7 @@ class AgentLoopTest {
 
     @Test
     void noToolCall_finishesInOneTurn() {
-        var model = new ScriptedModel().then(AgentTurn.finalText("直接回答"));
+        var model = new ScriptedModel().then(AgentReply.finalText("直接回答"));
         var outcome = new AgentLoop().run(model, new ToolRegistry(), "你好");
 
         assertTrue(outcome.normal());
@@ -82,9 +83,9 @@ class AgentLoopTest {
     void toolResultsAreFedBack_andModelChainsNextStep() {
         var reg = new ToolRegistry().register(echo("a")).register(echo("b"));
         var model = new ScriptedModel()
-            .then(AgentTurn.calls(AgentTurn.call("c1", "a", Map.of("q", "1"))))
-            .then(AgentTurn.calls(AgentTurn.call("c2", "b", Map.of("q", "2"))))
-            .then(AgentTurn.finalText("综合结果"));
+            .then(AgentReply.calls(AgentReply.call("c1", "a", Map.of("q", "1"))))
+            .then(AgentReply.calls(AgentReply.call("c2", "b", Map.of("q", "2"))))
+            .then(AgentReply.finalText("综合结果"));
 
         var outcome = new AgentLoop().run(model, reg, "任务");
 
@@ -108,7 +109,7 @@ class AgentLoopTest {
     @Test
     void toolSpecsArePassedToModel() {
         var reg = new ToolRegistry().register(echo("x")).register(echo("y"));
-        var model = new ScriptedModel().then(AgentTurn.finalText("ok"));
+        var model = new ScriptedModel().then(AgentReply.finalText("ok"));
         new AgentLoop().run(model, reg, "t");
 
         assertEquals(List.of("x", "y"),
@@ -121,8 +122,8 @@ class AgentLoopTest {
     void unknownTool_errorWithAvailableNamesIsFedBack() {
         var reg = new ToolRegistry().register(echo("searchNews"));
         var model = new ScriptedModel()
-            .then(AgentTurn.calls(AgentTurn.call("c1", "searchNwes", Map.of("q", "x"))))
-            .then(AgentTurn.finalText("改用正确的工具"));
+            .then(AgentReply.calls(AgentReply.call("c1", "searchNwes", Map.of("q", "x"))))
+            .then(AgentReply.finalText("改用正确的工具"));
 
         var outcome = new AgentLoop().run(model, reg, "t");
 
@@ -139,8 +140,8 @@ class AgentLoopTest {
     void missingArg_isFedBackNotThrown() {
         var reg = new ToolRegistry().register(echo("needsQ"));
         var model = new ScriptedModel()
-            .then(AgentTurn.calls(AgentTurn.call("c1", "needsQ", Map.of())))
-            .then(AgentTurn.finalText("补参数"));
+            .then(AgentReply.calls(AgentReply.call("c1", "needsQ", Map.of())))
+            .then(AgentReply.finalText("补参数"));
 
         var outcome = new AgentLoop().run(model, reg, "t");
 
@@ -164,8 +165,8 @@ class AgentLoopTest {
             private String invokeText(Map<String, Object> args) { throw new IllegalStateException("上游 503"); }
         });
         var model = new ScriptedModel()
-            .then(AgentTurn.calls(AgentTurn.call("c1", "boom", Map.of())))
-            .then(AgentTurn.finalText("换个办法"));
+            .then(AgentReply.calls(AgentReply.call("c1", "boom", Map.of())))
+            .then(AgentReply.finalText("换个办法"));
 
         var outcome = new AgentLoop().run(model, reg, "t");
 
@@ -191,8 +192,8 @@ class AgentLoopTest {
             }
         });
         var model = new ScriptedModel()
-            .then(AgentTurn.calls(AgentTurn.call("c1", "refresh", Map.of())))
-            .then(AgentTurn.finalText("ok"));
+            .then(AgentReply.calls(AgentReply.call("c1", "refresh", Map.of())))
+            .then(AgentReply.finalText("ok"));
         var events = new ArrayList<AgentEvent>();
         var outcome = new AgentLoop(AgentLoop.DEFAULT_MAX_TURNS,
             AgentLoop.DEFAULT_MAX_TOOL_CALLS_PER_TURN, events::add).run(model, reg, "t");
@@ -228,8 +229,8 @@ class AgentLoopTest {
             }
         });
         var model = new ScriptedModel()
-            .then(AgentTurn.calls(AgentTurn.call("c1", "refresh", Map.of())))
-            .then(AgentTurn.finalText("ok"));
+            .then(AgentReply.calls(AgentReply.call("c1", "refresh", Map.of())))
+            .then(AgentReply.finalText("ok"));
         var outcome = new AgentLoop().run(model, reg, "t");
 
         assertEquals(1, outcome.toolFailures());
@@ -244,8 +245,8 @@ class AgentLoopTest {
     void approvalIsNeedsApprovalNotFailed() {
         var reg = new ToolRegistry().register(echo("save"));
         var model = new ScriptedModel()
-            .then(AgentTurn.calls(AgentTurn.call("c1", "save", Map.of("q", "x"))))
-            .then(AgentTurn.finalText("等确认"));
+            .then(AgentReply.calls(AgentReply.call("c1", "save", Map.of("q", "x"))))
+            .then(AgentReply.finalText("等确认"));
         var outcome = new AgentLoop(spec -> ToolGate.Decision.ASK).run(model, reg, "t");
 
         assertEquals(1, outcome.toolFailures(), "旧语义：未完成");
@@ -262,7 +263,7 @@ class AgentLoopTest {
         var reg = new ToolRegistry().register(echo("loop"));
         var model = new ScriptedModel();
         for (int i = 0; i < 20; i++) {
-            model.then(AgentTurn.calls(AgentTurn.call("c" + i, "loop", Map.of("q", "x"))));
+            model.then(AgentReply.calls(AgentReply.call("c" + i, "loop", Map.of("q", "x"))));
         }
 
         var outcome = new AgentLoop(3, 8, null).run(model, reg, "t");
@@ -279,11 +280,11 @@ class AgentLoopTest {
     @Test
     void tooManyToolCallsInOneTurn_isRefusedWithHint() {
         var reg = new ToolRegistry().register(echo("t"));
-        var calls = new AgentTurn.ToolCall[5];
-        for (int i = 0; i < 5; i++) calls[i] = AgentTurn.call("c" + i, "t", Map.of("q", "x"));
+        var calls = new AgentToolCall[5];
+        for (int i = 0; i < 5; i++) calls[i] = AgentReply.call("c" + i, "t", Map.of("q", "x"));
         var model = new ScriptedModel()
-            .then(new AgentTurn(List.of(calls), null))
-            .then(AgentTurn.finalText("收敛了"));
+            .then(AgentReply.calls(calls))
+            .then(AgentReply.finalText("收敛了"));
 
         var outcome = new AgentLoop(5, 3, null).run(model, reg, "t");
 
@@ -298,7 +299,7 @@ class AgentLoopTest {
     @Test
     void modelError_terminatesExplicitly() {
         var model = new AgentModel() {
-            @Override public AgentTurn next(List<AgentMessage> h, List<ToolSpec> t) {
+            @Override public AgentReply next(List<AgentMessage> h, List<ToolSpec> t) {
                 throw new IllegalStateException("连接超时");
             }
         };
@@ -315,8 +316,8 @@ class AgentLoopTest {
     void eventsDescribeEveryStep() {
         var reg = new ToolRegistry().register(echo("a"));
         var model = new ScriptedModel()
-            .then(AgentTurn.calls(AgentTurn.call("c1", "a", Map.of("q", "1"))))
-            .then(AgentTurn.finalText("完成"));
+            .then(AgentReply.calls(AgentReply.call("c1", "a", Map.of("q", "1"))))
+            .then(AgentReply.finalText("完成"));
 
         var events = new ArrayList<AgentEvent>();
         new AgentLoop(5, 4, events::add).run(model, reg, "t");
@@ -337,7 +338,7 @@ class AgentLoopTest {
     @Test
     void faultyEventSink_doesNotBreakLoop() {
         var reg = new ToolRegistry().register(echo("a"));
-        var model = new ScriptedModel().then(AgentTurn.finalText("ok"));
+        var model = new ScriptedModel().then(AgentReply.finalText("ok"));
         var outcome = new AgentLoop(3, 3, e -> { throw new RuntimeException("sink 坏了"); })
             .run(model, reg, "t");
         assertTrue(outcome.normal());

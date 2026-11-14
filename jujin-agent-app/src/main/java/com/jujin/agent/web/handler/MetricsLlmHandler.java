@@ -31,7 +31,9 @@ public final class MetricsLlmHandler implements RouteHandler {
         m.put("requests", s.requests());
         m.put("promptTokens", s.promptTokens());
         m.put("completionTokens", s.completionTokens());
+        m.put("cacheCreationTokens", s.cacheCreationTokens());
         m.put("cacheHitTokens", s.cacheHitTokens());
+        m.put("serverToolCalls", s.serverToolCalls());
         m.put("cacheMissTokens", s.cacheMissTokens());
         // -1 = 无数据（provider 未上报），不以 0 冒充
         m.put("cacheHitRate", s.cacheHitRate());

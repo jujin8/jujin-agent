@@ -61,6 +61,14 @@ public interface LlmClient {
         return 0;
     }
 
+    /**
+     * 验证当前 provider/key 是否可用；默认 unsupported，不把“未实现”伪装成 ready。
+     * 实现应使用无 completion 的 /models 探测。
+     */
+    default LlmHealth health() {
+        return LlmHealth.unknown("health check not implemented");
+    }
+
     /** 纯文本 prompt, 返回结构化 JSON。 */
     JsonObject chatStructured(String systemPrompt, String userMessage)
         throws IOException, InterruptedException;
@@ -106,7 +114,7 @@ public interface LlmClient {
         return chatStructured(systemPrompt, userMessage);
     }
 
-    default com.jujin.agent.runtime.core.AgentTurn chatTurnStream(
+    default com.jujin.agent.runtime.core.AgentReply chatTurnStream(
             List<Map<String, Object>> messages, List<Tool> tools,
             java.util.function.Consumer<String> onContentDelta) throws IOException {
         throw new UnsupportedOperationException(

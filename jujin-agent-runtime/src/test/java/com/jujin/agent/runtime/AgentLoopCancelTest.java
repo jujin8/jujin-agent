@@ -15,7 +15,7 @@ import com.jujin.agent.runtime.core.ToolSpec;
 import com.jujin.agent.runtime.core.AgentEvent;
 import com.jujin.agent.runtime.core.AgentModel;
 import com.jujin.agent.runtime.core.AgentMessage;
-import com.jujin.agent.runtime.core.AgentTurn;
+import com.jujin.agent.runtime.core.AgentReply;
 import com.jujin.agent.runtime.event.EventProtocol;
 import com.jujin.agent.runtime.tool.Tool;
 import com.jujin.agent.runtime.tool.ToolResult;
@@ -40,7 +40,7 @@ class AgentLoopCancelTest {
         private final Deque<Object> script = new ArrayDeque<>();
         final AtomicInteger calls = new AtomicInteger();
 
-        ScriptedModel then(AgentTurn t) { script.add(t); return this; }
+        ScriptedModel then(AgentReply t) { script.add(t); return this; }
 
         /** 抛之前先跑一段（模拟"上游炸了的同时用户刚好按了停止"）。 */
         ScriptedModel thenThrow(Throwable t, Runnable pre) {
@@ -50,16 +50,16 @@ class AgentLoopCancelTest {
 
         private record Throwing(Throwable t, Runnable pre) { }
 
-        @Override public AgentTurn next(List<AgentMessage> history, List<ToolSpec> tools) {
+        @Override public AgentReply next(List<AgentMessage> history, List<ToolSpec> tools) {
             calls.incrementAndGet();
             var next = script.poll();
-            if (next == null) return AgentTurn.finalText("（剧本用尽）");
+            if (next == null) return AgentReply.finalText("（剧本用尽）");
             if (next instanceof Throwing th) {
                 if (th.pre() != null) th.pre().run();
                 if (th.t() instanceof RuntimeException r) throw r;
                 throw new IllegalStateException(th.t());
             }
-            return (AgentTurn) next;
+            return (AgentReply) next;
         }
     }
 
@@ -86,7 +86,7 @@ class AgentLoopCancelTest {
     /** 一开始就是停止状态：一条模型调用都不该发出。 */
     @Test
     void cancelledBeforeFirstTurnMakesNoModelCall() {
-        var model = new ScriptedModel().then(AgentTurn.finalText("不该跑到这里"));
+        var model = new ScriptedModel().then(AgentReply.finalText("不该跑到这里"));
         var seen = new ArrayList<AgentEvent>();
 
         var outcome = new AgentLoop(5, 5, seen::add)
@@ -110,8 +110,8 @@ class AgentLoopCancelTest {
             return "结果";
         }));
         var model = new ScriptedModel()
-            .then(AgentTurn.calls(AgentTurn.call("c1", "t", Map.of())))
-            .then(AgentTurn.finalText("最终答案"));
+            .then(AgentReply.calls(AgentReply.call("c1", "t", Map.of())))
+            .then(AgentReply.finalText("最终答案"));
         var seen = new ArrayList<AgentEvent>();
 
         var outcome = new AgentLoop(5, 5, seen::add)
@@ -133,9 +133,9 @@ class AgentLoopCancelTest {
             .register(tool("a", () -> { ran.add("a"); cancelled.set(true); return "A"; }))
             .register(tool("b", () -> { ran.add("b"); return "B"; }));
         var model = new ScriptedModel()
-            .then(AgentTurn.calls(
-                AgentTurn.call("c1", "a", Map.of()),
-                AgentTurn.call("c2", "b", Map.of())));
+            .then(AgentReply.calls(
+                AgentReply.call("c1", "a", Map.of()),
+                AgentReply.call("c2", "b", Map.of())));
         var seen = new ArrayList<AgentEvent>();
 
         var outcome = new AgentLoop(5, 5, seen::add)
@@ -169,7 +169,7 @@ class AgentLoopCancelTest {
     /** 没有取消探针时行为一字不变（默认路径）。 */
     @Test
     void noProbeMeansNoCancellation() {
-        var model = new ScriptedModel().then(AgentTurn.finalText("答"));
+        var model = new ScriptedModel().then(AgentReply.finalText("答"));
         var outcome = new AgentLoop().run(model, new ToolRegistry(), "hi");
         assertEquals(StopReason.MODEL_DONE, outcome.stop());
     }
@@ -179,7 +179,7 @@ class AgentLoopCancelTest {
     void abortedStreamIsSelfConsistent() {
         var reg = new ToolRegistry().register(tool("a", () -> "A"));
         var model = new ScriptedModel()
-            .then(AgentTurn.calls(AgentTurn.call("c1", "a", Map.of())));
+            .then(AgentReply.calls(AgentReply.call("c1", "a", Map.of())));
         var seen = new ArrayList<AgentEvent>();
 
         new AgentLoop(5, 5, seen::add).run(model, reg, List.of(), "hi", () -> true);

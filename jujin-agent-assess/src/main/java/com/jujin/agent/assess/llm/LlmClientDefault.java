@@ -106,6 +106,47 @@ public class LlmClientDefault implements LlmClient {
         return contextWindowTokens;
     }
 
+    @Override
+    public LlmHealth health() {
+        String auth = authorization();
+        if (auth == null || auth.isBlank() || auth.equals("Bearer ")) {
+            return new LlmHealth(LlmHealth.Status.MISSING_KEY, 0, 0, "LLM key/token missing");
+        }
+        long t0 = System.nanoTime();
+        try {
+            var req = HttpRequest.newBuilder()
+                .uri(URI.create(baseUrl + "/models"))
+                .header("Authorization", auth)
+                .header("Accept", "application/json")
+                .timeout(Duration.ofSeconds(3))
+                .GET().build();
+            var resp = http.sendAsync(req, HttpResponse.BodyHandlers.ofString())
+                .orTimeout(3, java.util.concurrent.TimeUnit.SECONDS)
+                .join();
+            long ms = (System.nanoTime() - t0) / 1_000_000;
+            int code = resp.statusCode();
+            var status = switch (code) {
+                case 200 -> LlmHealth.Status.READY;
+                case 401, 403 -> LlmHealth.Status.INVALID_KEY;
+                case 402 -> LlmHealth.Status.INSUFFICIENT_BALANCE;
+                case 429 -> LlmHealth.Status.RATE_LIMITED;
+                case 404, 405, 501 -> LlmHealth.Status.UNSUPPORTED;
+                default -> code >= 500 ? LlmHealth.Status.UNREACHABLE : LlmHealth.Status.UNKNOWN;
+            };
+            return new LlmHealth(status, code, ms,
+                code == 200 ? "models ok" : "HTTP " + code);
+        } catch (java.util.concurrent.CompletionException e) {
+            long ms = (System.nanoTime() - t0) / 1_000_000;
+            var cause = e.getCause() != null ? e.getCause() : e;
+            return new LlmHealth(LlmHealth.Status.UNREACHABLE, 0, ms,
+                "health request failed: " + cause);
+        } catch (RuntimeException e) {
+            long ms = (System.nanoTime() - t0) / 1_000_000;
+            return new LlmHealth(LlmHealth.Status.UNREACHABLE, 0, ms,
+                "health request failed: " + e.getMessage());
+        }
+    }
+
     private final String apiKey, baseUrl, backupUrl, model;
     /**
      * 备份网关客户端（同一 key/model，指向 {@link #backupUrl}）。
@@ -244,7 +285,7 @@ public class LlmClientDefault implements LlmClient {
     }
 
     @Override
-    public com.jujin.agent.runtime.core.AgentTurn chatTurnStream(
+    public com.jujin.agent.runtime.core.AgentReply chatTurnStream(
             List<Map<String, Object>> messages,
             List<Tool> tools,
             java.util.function.Consumer<String> onContentDelta) throws IOException {
@@ -272,7 +313,7 @@ public class LlmClientDefault implements LlmClient {
 
             var resp = http.send(req, HttpResponse.BodyHandlers.ofLines());
             if (resp.statusCode() / 100 != 2) {
-                throw new IOException("LLM 流式请求失败：HTTP " + resp.statusCode());
+                throw LlmApiException.http(resp.statusCode(), "stream request failed");
             }
 
             var parser = new LlmStreamParser();
@@ -302,10 +343,10 @@ public class LlmClientDefault implements LlmClient {
             } catch (RuntimeException ignored) {
                 // 计量绝不打断请求
             }
-            return parser.toTurn();
+            return parser.toReply();
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
-            throw new IOException("LLM 流式请求被中断", e);
+            throw LlmApiException.interrupted("LLM 流式请求被中断", e);
         } finally {
             GLOBAL_CONCURRENCY.release();
         }
@@ -398,6 +439,16 @@ public class LlmClientDefault implements LlmClient {
                 return content;
             } catch (IOException e) {
                 String msg = e.getMessage() != null ? e.getMessage() : "";
+                if (e instanceof LlmApiException api && !api.retryable()) {
+                    throw e;
+                }
+                if (e instanceof LlmApiException api && api.retryable() && attempt < 3) {
+                    long waitMs = api.retryAfterMs() != null ? api.retryAfterMs() : 1000L * attempt;
+                    LOG.warn("LLM {} (HTTP {}) attempt {}/3 — retrying in {}ms",
+                        api.kind(), api.status(), attempt, waitMs);
+                    Thread.sleep(waitMs);
+                    continue;
+                }
                 if (!msg.contains("empty content")) {
                     // 抬升预算后的请求可能不被网关接受（max_tokens 超上限 → 400）：
                     // 退回原始预算再试一次，别把"本可成功的调用"变成硬失败。
@@ -466,6 +517,7 @@ public class LlmClientDefault implements LlmClient {
             try {
                 return callRawAt(baseUrl, body);
             } catch (IOException primary) {
+                if (primary instanceof LlmApiException api && !api.retryable()) throw primary;
                 // 连接级失败（超时/半死连接/IO 中断）→ 先重建 client 丢掉连接池里的
                 // 坏连接，再走备份网关。不做这步，重试仍从同一坏池取连接，表现为
                 // "每次重试都挂满 deadline"（2026-10-15 实测）。
@@ -519,6 +571,7 @@ public class LlmClientDefault implements LlmClient {
         if (gatewayToken != null && !gatewayToken.isBlank()) {
             return "Bearer " + gatewayToken;
         }
+        if (apiKey == null || apiKey.isBlank()) return "";
         return "Bearer " + apiKey;
     }
 
@@ -542,25 +595,30 @@ public class LlmClientDefault implements LlmClient {
         } catch (java.util.concurrent.CompletionException ce) {
             Throwable cause = ce.getCause() != null ? ce.getCause() : ce;
             if (cause instanceof java.util.concurrent.TimeoutException) {
-                throw new IOException("LLM request deadline exceeded (" + deadlineSeconds + "s) — stale connection?", cause);
+                throw LlmApiException.network("LLM request deadline exceeded ("
+                    + deadlineSeconds + "s) — stale connection?", cause);
             }
-            if (cause instanceof IOException ioe) throw ioe;
-            throw new IOException("LLM request failed: " + cause, cause);
+            if (cause instanceof IOException ioe) {
+                throw LlmApiException.network("LLM request failed: " + cause, ioe);
+            }
+            throw LlmApiException.network("LLM request failed: " + cause, cause);
         }
-        if (resp.statusCode() != 200) throw new IOException(
-            "LLM API error " + resp.statusCode() + ": " + resp.body().substring(0, Math.min(500, resp.body().length())));
+        if (resp.statusCode() != 200) {
+            throw LlmApiException.http(resp.statusCode(), resp.body());
+        }
         if (resp.body() == null || resp.body().isBlank()) {
             // 200 但 0 字节：连 OpenAI 外壳都没有。原来这里直接抛 JsonUtils 的解析异常
             //（"Unexpected end of input at index 0"），排障时看不出是"响应是空的"还是"模型乱写"。
-            throw new IOException("LLM returned empty body (HTTP 200, 0 bytes) — "
+            throw LlmApiException.protocol("LLM returned empty body (HTTP 200, 0 bytes) — "
                 + "代理/网关截断或上游异常");
         }
         JsonObject json;
         try {
             json = JsonUtils.parseObject(resp.body());
         } catch (RuntimeException e) {
-            throw new IOException("LLM response body is not JSON (HTTP 200, "
-                + resp.body().length() + " bytes): " + e.getMessage(), e);
+            throw new LlmApiException(LlmApiException.Kind.PROTOCOL, 0,
+                "LLM response body is not JSON (HTTP 200, " + resp.body().length()
+                    + " bytes): " + e.getMessage(), false, null, e);
         }
         // 用量与缓存命中：非流式没有"首 token"概念，传 -1 表示无样本
         try {
@@ -580,10 +638,10 @@ public class LlmClientDefault implements LlmClient {
             }
         }
         JsonArray choices = json != null ? json.getArray("choices") : null;
-        if (choices == null || choices.isEmpty()) throw new IOException("LLM returned empty choices");
+        if (choices == null || choices.isEmpty()) throw LlmApiException.protocol("LLM returned empty choices");
         JsonObject choice0 = choices.getObject(0);
         JsonObject msg = choice0.getObject("message");
-        if (msg == null) throw new IOException("LLM response missing message");
+        if (msg == null) throw LlmApiException.protocol("LLM response missing message");
         String content = msg.getString("content");
         String finish = choice0.getString("finish_reason");
         if ((content == null || content.isBlank()) && !"tool_calls".equals(finish)) {

@@ -3,6 +3,8 @@ package com.jujin.agent.runtime.event;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.*;
+import com.jujin.agent.runtime.core.AgentContentBlock;
+import com.jujin.agent.runtime.core.ModelStopReason;
 import com.jujin.agent.runtime.event.LlmStreamParser;
 
 /**
@@ -25,8 +27,8 @@ class LlmStreamParserTest {
 
         assertTrue(p.done());
         assertEquals("贵州茅台估值", p.contentSoFar());
-        assertEquals("贵州茅台估值", p.toTurn().text());
-        assertFalse(p.toTurn().hasToolCalls());
+        assertEquals("贵州茅台估值", p.toReply().text());
+        assertFalse(p.toReply().hasToolCalls());
     }
 
     /** tool_calls 分片：id/name 只在首帧，arguments 逐帧拼接 —— 必须归并成一个调用。 */
@@ -39,7 +41,7 @@ class LlmStreamParserTest {
             + "\"index\":0,\"function\":{\"arguments\":\"s://a.example/\\\"}\"}}]}}]}");
         p.acceptLine(DONE);
 
-        var turn = p.toTurn();
+        var turn = p.toReply();
         assertTrue(turn.hasToolCalls());
         assertEquals(1, turn.toolCalls().size());
         assertEquals("c1", turn.toolCalls().get(0).id());
@@ -55,20 +57,57 @@ class LlmStreamParserTest {
         p.acceptLine("data: {\"choices\":[{\"delta\":{\"tool_calls\":[{"
             + "\"index\":0,\"id\":\"c1\",\"function\":{\"name\":\"get_quote\",\"arguments\":\"{}\"}}]}}]}");
 
-        var turn = p.toTurn();
+        var turn = p.toReply();
         assertEquals("我先查一下", turn.text());
         assertTrue(turn.hasToolCalls());
         assertEquals("get_quote", turn.toolCalls().get(0).name());
     }
 
     @Test
-    void finishReasonEndsStream() {
+    void finishReasonDoesNotDropFinalUsageFrame() {
         var p = new LlmStreamParser();
         p.acceptLine(LlmStreamParser.frameOf("答"));
-        assertTrue(p.acceptLine("data: {\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}]}"));
+        assertFalse(p.acceptLine("data: {\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}]}"),
+            "finish_reason 不是传输终止，后面还有 usage 帧");
 
-        assertTrue(p.done());
+        assertFalse(p.done());
         assertEquals("stop", p.finishReason());
+        assertFalse(p.acceptLine("data: {\"choices\":[],\"usage\":{\"prompt_tokens\":11,"
+            + "\"completion_tokens\":7,\"cache_read_input_tokens\":4}}"));
+        assertFalse(p.done(), "usage 帧之后可能仍有 [DONE]");
+        assertTrue(p.acceptLine(DONE));
+        var reply = p.toReply();
+        assertEquals(11, reply.usage().inputTokens());
+        assertEquals(7, reply.usage().outputTokens());
+        assertEquals(4, reply.usage().cacheReadTokens());
+    }
+
+    @Test
+    void thinkingDeltasBecomeThinkingBlock() {
+        var p = new LlmStreamParser();
+        p.acceptLine("data: {\"choices\":[{\"delta\":{\"reasoning_content\":\"先分析\"}}]}");
+        p.acceptLine("data: {\"choices\":[{\"delta\":{\"reasoning_content\":\"再判断\"}}]}");
+        p.acceptLine(LlmStreamParser.frameOf("结论"));
+        var reply = p.toReply();
+
+        assertEquals("结论", reply.text());
+        assertTrue(reply.blocks().stream().anyMatch(b -> b instanceof AgentContentBlock.Thinking));
+        var thinking = reply.blocks().stream()
+            .filter(b -> b instanceof AgentContentBlock.Thinking)
+            .map(b -> ((AgentContentBlock.Thinking) b).thinking())
+            .findFirst().orElse("");
+        assertEquals("先分析再判断", thinking);
+    }
+
+    @Test
+    void finishReasonMapsToModelStopReason() {
+        var p = new LlmStreamParser();
+        p.acceptLine("data: {\"choices\":[{\"delta\":{},\"finish_reason\":\"length\"}]}");
+        assertEquals(ModelStopReason.MAX_TOKENS, p.toReply().modelStopReason());
+
+        var q = new LlmStreamParser();
+        q.acceptLine("data: {\"choices\":[{\"delta\":{},\"finish_reason\":\"tool_calls\"}]}");
+        assertEquals(ModelStopReason.TOOL_USE, q.toReply().modelStopReason());
     }
 
     /** keep-alive 注释行与空行必须忽略（否则会被当坏帧计数）。 */
@@ -105,7 +144,7 @@ class LlmStreamParserTest {
         p.acceptLine(DONE);
         assertTrue(p.done());
         assertEquals("", p.contentSoFar());
-        assertEquals("", p.toTurn().text());
+        assertEquals("", p.toReply().text());
     }
 
     /** 并行多工具：两路分片交错，按 index 归并（复用累积器的语义）。 */
@@ -121,7 +160,7 @@ class LlmStreamParserTest {
         p.acceptLine("data: {\"choices\":[{\"delta\":{\"tool_calls\":[{"
             + "\"index\":1,\"function\":{\"arguments\":\"2}\"}}]}}]}");
 
-        var turn = p.toTurn();
+        var turn = p.toReply();
         assertEquals(2, turn.toolCalls().size());
         assertEquals("t1", turn.toolCalls().get(0).name());
         assertEquals(1, ((Number) turn.toolCalls().get(0).args().get("x")).intValue());

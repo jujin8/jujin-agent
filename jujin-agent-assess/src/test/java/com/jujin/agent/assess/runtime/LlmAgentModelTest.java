@@ -2,7 +2,8 @@ package com.jujin.agent.assess.runtime;
 
 import com.jujin.agent.assess.llm.LlmClient;
 import com.jujin.agent.runtime.core.AgentMessage;
-import com.jujin.agent.runtime.core.AgentTurn;
+import com.jujin.agent.runtime.core.AgentReply;
+import com.jujin.agent.runtime.core.AgentToolCall;
 import com.jujin.agent.runtime.core.ToolSpec;
 import com.jujin.freeway.commons.json.JsonObject;
 import com.jujin.freeway.commons.json.JsonUtils;
@@ -77,7 +78,7 @@ class LlmAgentModelTest {
         var client = new FakeClient().reply("{\"content\":\"done\"}");
         var model = new LlmAgentModel(client, "sys");
 
-        var call = new AgentTurn.ToolCall("call_1", "search_news", Map.of("q", "茅台"));
+        var call = new AgentToolCall("call_1", "search_news", Map.of("q", "茅台"));
         var history = List.of(
             AgentMessage.user("查一下"),
             AgentMessage.assistant(null, List.of(call)),
@@ -123,9 +124,9 @@ class LlmAgentModelTest {
         assertNotNull(tools.get(0).parameters().get("properties"));
     }
 
-    /** 有 tool_calls 时返回 AgentTurn.calls；文本与调用可以同时存在。 */
+    /** 有 tool_calls 时返回 AgentReply.calls；文本与调用可以同时存在。 */
     @Test
-    void responseWithToolCalls_becomesAgentTurnCalls() throws Exception {
+    void responseWithToolCalls_becomesAgentReplyCalls() throws Exception {
         var client = new FakeClient().reply("""
             {"content":"我先查一下",
              "tool_calls":[{"id":"c1","type":"function",
@@ -149,6 +150,21 @@ class LlmAgentModelTest {
         var turn = new LlmAgentModel(client, "s").next(List.of(AgentMessage.user("x")), List.of());
         assertFalse(turn.hasToolCalls());
         assertEquals("直接回答", turn.text());
+    }
+
+    @Test
+    void responseWithReasoning_becomesThinkingBlock() throws Exception {
+        var client = new FakeClient().reply("""
+            {"content":"结论","reasoning_content":"先看数据"}
+            """);
+        var turn = new LlmAgentModel(client, "s")
+            .next(List.of(AgentMessage.user("x")), List.of());
+
+        assertEquals("结论", turn.text());
+        assertTrue(turn.blocks().stream().anyMatch(
+            b -> b instanceof com.jujin.agent.runtime.core.AgentContentBlock.Thinking));
+        assertEquals(com.jujin.agent.runtime.core.ModelStopReason.END_TURN,
+            turn.modelStopReason());
     }
 
     /** 无名/无 function 的调用被跳过，不影响其它调用。 */
@@ -207,11 +223,11 @@ class LlmAgentModelTest {
             @Override public JsonObject chatTurn(List<Map<String, Object>> m, List<Tool> t) {
                 throw new AssertionError("派生实例丢了增量回调 —— 走了非流式");
             }
-            @Override public AgentTurn chatTurnStream(List<Map<String, Object>> m, List<Tool> t,
+            @Override public AgentReply chatTurnStream(List<Map<String, Object>> m, List<Tool> t,
                     java.util.function.Consumer<String> onDelta) {
                 streamCalls.incrementAndGet();
                 onDelta.accept("hi");
-                return AgentTurn.finalText("hi");
+                return AgentReply.finalText("hi");
             }
         };
 

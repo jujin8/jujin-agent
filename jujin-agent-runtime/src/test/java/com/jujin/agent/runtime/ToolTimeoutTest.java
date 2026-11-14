@@ -9,7 +9,7 @@ import java.util.List;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.*;
-import com.jujin.agent.runtime.core.AgentTurn;
+import com.jujin.agent.runtime.core.AgentReply;
 import com.jujin.agent.runtime.core.AgentMessage;
 import com.jujin.agent.runtime.tool.Tool;
 import com.jujin.agent.runtime.tool.ToolResult;
@@ -32,10 +32,10 @@ import com.jujin.agent.runtime.core.AgentEvent;
 class ToolTimeoutTest {
 
     private static final class ScriptedModel implements AgentModel {
-        private final Deque<AgentTurn> script = new ArrayDeque<>();
-        ScriptedModel then(AgentTurn t) { script.add(t); return this; }
-        @Override public AgentTurn next(List<AgentMessage> history, List<ToolSpec> tools) {
-            return script.isEmpty() ? AgentTurn.finalText("（用尽）") : script.poll();
+        private final Deque<AgentReply> script = new ArrayDeque<>();
+        ScriptedModel then(AgentReply t) { script.add(t); return this; }
+        @Override public AgentReply next(List<AgentMessage> history, List<ToolSpec> tools) {
+            return script.isEmpty() ? AgentReply.finalText("（用尽）") : script.poll();
         }
     }
 
@@ -70,8 +70,8 @@ class ToolTimeoutTest {
             return "never";
         }));
         var model = new ScriptedModel()
-            .then(AgentTurn.calls(AgentTurn.call("c1", "hang", Map.of())))
-            .then(AgentTurn.finalText("那我换个方式查"));
+            .then(AgentReply.calls(AgentReply.call("c1", "hang", Map.of())))
+            .then(AgentReply.finalText("那我换个方式查"));
         var seen = new ArrayList<AgentEvent>();
 
         long t0 = System.currentTimeMillis();
@@ -98,7 +98,7 @@ class ToolTimeoutTest {
             try { Thread.sleep(10_000); } catch (InterruptedException e) { Thread.currentThread().interrupt(); }
             return "x";
         }));
-        var model = new ScriptedModel().then(AgentTurn.calls(AgentTurn.call("c1", "hang", Map.of())));
+        var model = new ScriptedModel().then(AgentReply.calls(AgentReply.call("c1", "hang", Map.of())));
 
         var outcome = new AgentLoop(3, 3, e -> { }, ToolGate.permissive(),
             ContextPolicy.DEFAULT, new ToolPolicy(100)).run(model, reg, List.of(), "查");
@@ -117,8 +117,8 @@ class ToolTimeoutTest {
     void fastToolIsUnaffected() {
         var reg = new ToolRegistry().register(tool("ok", () -> "结果"));
         var model = new ScriptedModel()
-            .then(AgentTurn.calls(AgentTurn.call("c1", "ok", Map.of())))
-            .then(AgentTurn.finalText("好"));
+            .then(AgentReply.calls(AgentReply.call("c1", "ok", Map.of())))
+            .then(AgentReply.finalText("好"));
 
         var outcome = new AgentLoop(5, 5, e -> { }, ToolGate.permissive(),
             ContextPolicy.DEFAULT, new ToolPolicy(120_000)).run(model, reg, List.of(), "查");
@@ -132,8 +132,8 @@ class ToolTimeoutTest {
     void toolExceptionStillPropagatesAsResult() {
         var reg = new ToolRegistry().register(tool("boom", () -> { throw new IllegalStateException("炸了"); }));
         var model = new ScriptedModel()
-            .then(AgentTurn.calls(AgentTurn.call("c1", "boom", Map.of())))
-            .then(AgentTurn.finalText("换个办法"));
+            .then(AgentReply.calls(AgentReply.call("c1", "boom", Map.of())))
+            .then(AgentReply.finalText("换个办法"));
 
         var outcome = new AgentLoop(5, 5, e -> { }, ToolGate.permissive(),
             ContextPolicy.DEFAULT, new ToolPolicy(1_000)).run(model, reg, List.of(), "查");
@@ -147,8 +147,8 @@ class ToolTimeoutTest {
     void unboundedPolicyRunsInline() {
         var reg = new ToolRegistry().register(tool("ok", () -> "结果"));
         var model = new ScriptedModel()
-            .then(AgentTurn.calls(AgentTurn.call("c1", "ok", Map.of())))
-            .then(AgentTurn.finalText("好"));
+            .then(AgentReply.calls(AgentReply.call("c1", "ok", Map.of())))
+            .then(AgentReply.finalText("好"));
 
         var outcome = new AgentLoop(5, 5, e -> { }, ToolGate.permissive(),
             ContextPolicy.DEFAULT, ToolPolicy.UNBOUNDED).run(model, reg, List.of(), "查");

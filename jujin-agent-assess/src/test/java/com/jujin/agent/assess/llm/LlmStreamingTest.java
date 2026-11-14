@@ -20,7 +20,7 @@ import static org.junit.jupiter.api.Assertions.*;
  *
  * <p>为什么要这条：{@code LlmStreamParser} 有单测，但"客户端把 socket 上的帧读进来、
  * 增量交给回调、再把整段拼回一次响应"这条链此前只有**假 client** 覆盖
- * （{@code StreamingTurnTest} 用 stub 直接返回 AgentTurn，绕过了 HTTP 与解析器）。
+ * （{@code StreamingTurnTest} 用 stub 直接返回 AgentReply，绕过了 HTTP 与解析器）。
  *
  * <p>同时也钉住 {@link LlmAgentModel} 的分叉规则：**给了 onDelta 才走流式**，否则走非流式。
  * 这条例外容易被"顺手统一"掉 —— 统一成流式会让所有非交互调用多付一倍的收尾帧解析。
@@ -126,7 +126,7 @@ class LlmStreamingTest {
                 return com.jujin.freeway.commons.json.JsonUtils.parseObject(
                     "{\"content\":" + quote(FULL) + "}");
             }
-            @Override public com.jujin.agent.runtime.core.AgentTurn chatTurnStream(
+            @Override public com.jujin.agent.runtime.core.AgentReply chatTurnStream(
                     List<java.util.Map<String, Object>> m, List<Tool> t,
                     java.util.function.Consumer<String> onContentDelta) throws java.io.IOException {
                 throw new java.io.IOException("网关不支持流式");
@@ -153,10 +153,10 @@ class LlmStreamingTest {
                 return com.jujin.freeway.commons.json.JsonUtils.parseObject(
                     "{\"content\":" + quote(FULL) + "}");
             }
-            @Override public com.jujin.agent.runtime.core.AgentTurn chatTurnStream(
+            @Override public com.jujin.agent.runtime.core.AgentReply chatTurnStream(
                     List<java.util.Map<String, Object>> m, List<Tool> t,
                     java.util.function.Consumer<String> onContentDelta) {
-                return com.jujin.agent.runtime.core.AgentTurn.finalText("");
+                return com.jujin.agent.runtime.core.AgentReply.finalText("");
             }
         };
 

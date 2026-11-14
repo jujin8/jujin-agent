@@ -15,7 +15,7 @@ import com.jujin.agent.runtime.event.EventProtocol;
 import com.jujin.agent.runtime.tool.Tool;
 import com.jujin.agent.runtime.tool.ToolResult;
 import com.jujin.agent.runtime.tool.ToolRegistry;
-import com.jujin.agent.runtime.core.AgentTurn;
+import com.jujin.agent.runtime.core.AgentReply;
 import com.jujin.agent.runtime.core.ToolSpec;
 import com.jujin.agent.runtime.core.AgentMessage;
 import com.jujin.agent.runtime.core.AgentModel;
@@ -47,9 +47,9 @@ class EventProtocolTest {
         });
         var model = new AgentModel() {
             private int n = 0;
-            @Override public AgentTurn next(List<AgentMessage> h, List<ToolSpec> s) {
-                return n++ == 0 ? AgentTurn.calls(AgentTurn.call("c1", "t", Map.of()))
-                    : AgentTurn.finalText("完成");
+            @Override public AgentReply next(List<AgentMessage> h, List<ToolSpec> s) {
+                return n++ == 0 ? AgentReply.calls(AgentReply.call("c1", "t", Map.of()))
+                    : AgentReply.finalText("完成");
             }
         };
         var events = new ArrayList<AgentEvent>();

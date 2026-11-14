@@ -2,6 +2,27 @@
 
 > 最后更新: 2026-11-14 | jujin-agent v0.1.12
 
+## P0：模型回复协议、流式用量、错误分类与 /models 健康检查（2026-11-14）
+
+- 删除 `AgentTurn`，新增单一模型响应类型 `AgentReply`；工具调用提升为
+  `AgentToolCall`，`AgentModel`/`LlmAgentModel`/`LlmStreamParser`/`AgentLoop`
+  全部迁移；
+- `AgentReply` 增加 `AgentContentBlock`（text/thinking）、`AgentCitation`、
+  `ModelStopReason`、`ModelUsage`；OpenAI 兼容路径映射正文、`reasoning_content`、
+  tool_calls 和 finish_reason；
+- 流式解析不再在 `finish_reason` 立即结束，继续读取 usage 帧与 `[DONE]`；
+  `LlmUsageTracker` 增加 cache creation 与 server tool 计数；
+- 新增 `LlmApiException`（HTTP/STREAM/NETWORK/INTERRUPTED/PROTOCOL + status/
+  retryable），按 401/402/413/429/5xx/网络分类；已有正文后不自动重放；
+- 新增 `LlmHealthProbe`：GET `{LLM_BASE_URL}/models`，60 秒缓存，返回
+  `ready/invalid_key/insufficient_balance/rate_limited/unsupported/unreachable/
+  missing_key`；`/api/analysis/health` 增加 `llmStatus/checkedAt/latencyMs`；
+- `jujin-gateway` 增加鉴权的 `GET /v1/models`：用 provider key 探测上游、
+  按 `GATEWAY_MODELS` + token `models` 过滤，不写 usage、不计费；
+- 测试 1868 → 1880；gateway 集成测试 4 通过。实测 local
+  `/api/analysis/health` 返回 `llmStatus=ready`，`/api/chat` 正常返回。
+
+---
 ## stock_info 行业/概念补全（2026-11-14）
 
 - `StockInfoEnricher` 改用东财 `slist/get` 的 `f19` 分层（2=行业、3=概念）

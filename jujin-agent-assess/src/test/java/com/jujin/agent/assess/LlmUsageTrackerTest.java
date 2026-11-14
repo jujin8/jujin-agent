@@ -83,6 +83,20 @@ class LlmUsageTrackerTest {
         assertEquals(300, s.cacheMissTokens(), "miss 由 prompt-hit 推出来");
     }
 
+    @Test
+    void parsesCacheCreationAndServerToolUsage() {
+        var usage = JsonUtils.parseObject(
+            "{\"input_tokens\":1000,\"output_tokens\":50,"
+            + "\"cache_creation_input_tokens\":300,"
+            + "\"cache_read_input_tokens\":400,"
+            + "\"server_tool_use\":{\"web_search_requests\":2,\"tool_search\":1}}");
+        LlmUsageTracker.recordFromUsage("claude", usage, 90);
+
+        var s = LlmUsageTracker.snapshot();
+        assertEquals(300, s.cacheCreationTokens());
+        assertEquals(3, s.serverToolCalls());
+    }
+
     /** 只报 prompt_tokens、不报缓存字段 → 按全 miss 计（宁可低估，不虚报）。 */
     @Test
     void missingCacheFieldsCountAsMiss() {

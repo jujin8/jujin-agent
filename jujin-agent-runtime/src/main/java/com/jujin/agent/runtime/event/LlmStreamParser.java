@@ -3,9 +3,14 @@ package com.jujin.agent.runtime.event;
 import com.jujin.freeway.commons.json.JsonObject;
 import com.jujin.freeway.commons.json.JsonUtils;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
-import com.jujin.agent.runtime.core.AgentTurn;
+import com.jujin.agent.runtime.core.AgentContentBlock;
+import com.jujin.agent.runtime.core.AgentReply;
+import com.jujin.agent.runtime.core.AgentToolCall;
+import com.jujin.agent.runtime.core.ModelStopReason;
+import com.jujin.agent.runtime.core.ModelUsage;
 
 /**
  * SSE 流式响应解析器 —— 把 {@code data: {...}} 行还原成"一次完整响应"。
@@ -29,6 +34,7 @@ public final class LlmStreamParser {
 
     private final ToolCallAccumulator toolCalls = new ToolCallAccumulator();
     private final StringBuilder content = new StringBuilder();
+    private final StringBuilder thinking = new StringBuilder();
     private boolean done;
     private String finishReason;
     private int badFrames;
@@ -39,7 +45,8 @@ public final class LlmStreamParser {
     /**
      * 喂一行（不含换行符）。
      *
-     * @return 是否已结束（收到 {@code [DONE]} 或 {@code finish_reason} 非空）
+     * @return 是否已收到流终止帧（{@code [DONE]}）；{@code finish_reason} 只表示
+     *         模型已给出停因，后面的 usage 帧仍必须继续读
      */
     public boolean acceptLine(String line) {
         if (line == null) return done;
@@ -74,13 +81,19 @@ public final class LlmStreamParser {
         String fr = choice.getString("finish_reason");
         if (fr != null && !fr.isBlank()) {
             finishReason = fr;
-            done = true;
+            // finish_reason 不是传输终止：stream_options.include_usage 的 usage
+            // 通常还在下一帧，立即 done 会漏掉缓存/用量统计。
         }
         var delta = choice.getObject("delta");
         if (delta == null) return;
 
         String c = delta.getString("content");
         if (c != null && !c.isEmpty()) content.append(c);
+        // OpenAI 兼容推理模型（含 DeepSeek）把思考放在 reasoning_content；
+        // 兼容部分网关使用的 reasoning 别名。
+        String r = delta.getString("reasoning_content");
+        if (r == null || r.isEmpty()) r = delta.getString("reasoning");
+        if (r != null && !r.isEmpty()) thinking.append(r);
 
         var tcs = delta.getArray("tool_calls");
         if (tcs != null) {
@@ -119,12 +132,48 @@ public final class LlmStreamParser {
         return frames;
     }
 
-    /** 收敛成与非流式一致的结果。 */
-    public AgentTurn toTurn() {
-        List<AgentTurn.ToolCall> calls = toolCalls.finish();
-        String text = content.length() == 0 ? null : content.toString();
-        return calls.isEmpty() ? AgentTurn.finalText(text == null ? "" : text)
-            : new AgentTurn(calls, text);
+    /** 收敛成与非流式一致的模型响应。 */
+    public AgentReply toReply() {
+        List<AgentToolCall> calls = toolCalls.finish();
+        var blocks = new ArrayList<AgentContentBlock>();
+        if (thinking.length() > 0 && !thinking.toString().isBlank()) {
+            blocks.add(new AgentContentBlock.Thinking(thinking.toString()));
+        }
+        if (content.length() > 0) {
+            blocks.add(new AgentContentBlock.Text(content.toString()));
+        }
+        return new AgentReply(calls, blocks, modelStopReason(), modelUsage());
+    }
+
+    private ModelStopReason modelStopReason() {
+        if (finishReason == null) return ModelStopReason.UNKNOWN;
+        return switch (finishReason) {
+            case "stop", "end_turn" -> ModelStopReason.END_TURN;
+            case "length", "max_tokens" -> ModelStopReason.MAX_TOKENS;
+            case "tool_calls", "tool_use" -> ModelStopReason.TOOL_USE;
+            case "content_filter", "refusal" -> ModelStopReason.REFUSAL;
+            default -> ModelStopReason.UNKNOWN;
+        };
+    }
+
+    private ModelUsage modelUsage() {
+        if (usage == null) return ModelUsage.empty();
+        long input = longOf(usage, "input_tokens", longOf(usage, "prompt_tokens", 0));
+        long output = longOf(usage, "output_tokens", longOf(usage, "completion_tokens", 0));
+        long cacheCreation = longOf(usage, "cache_creation_input_tokens",
+            longOf(usage, "cache_creation_tokens", 0));
+        long cacheRead = longOf(usage, "cache_read_input_tokens",
+            longOf(usage, "prompt_cache_hit_tokens", 0));
+        return new ModelUsage(input, output, cacheCreation, cacheRead);
+    }
+
+    private static long longOf(JsonObject object, String key, long fallback) {
+        try {
+            Long value = object.getLong(key);
+            return value == null ? fallback : value;
+        } catch (RuntimeException e) {
+            return fallback;
+        }
     }
 
     /** 便捷：直接喂一行并忽略返回值。 */

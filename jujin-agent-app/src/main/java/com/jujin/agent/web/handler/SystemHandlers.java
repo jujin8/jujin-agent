@@ -127,16 +127,22 @@ public final class SystemHandlers {
 
     /** Health check — GET /api/analysis/health */
     public static final class Health implements RouteHandler {
-        private final com.jujin.agent.assess.llm.LlmClient fast;
-        public Health(@Inject("fast") com.jujin.agent.assess.llm.LlmClient fast) {
-            this.fast = fast;
+        private final com.jujin.agent.assess.llm.LlmHealthProbe probe;
+        public Health(@Inject com.jujin.agent.assess.llm.LlmHealthProbe probe) {
+            this.probe = probe;
         }
         @Override public void handle(HttpExchange ctx) throws Exception {
-            boolean ready = fast != null;
-            ctx.sendJson(200, Map.of(
-                "analysis", ready ? "ready" : "disabled",
-                "llm", ready ? "configured" : "missing",
-                "markets", "CN,US,HK"));
+            var health = probe.check();
+            boolean configured = health.status() != com.jujin.agent.assess.llm.LlmHealth.Status.MISSING_KEY;
+            var result = new java.util.LinkedHashMap<String, Object>();
+            result.put("analysis", configured ? "ready" : "disabled");
+            result.put("llm", configured ? "configured" : "missing");
+            result.put("llmStatus", health.status().name().toLowerCase(java.util.Locale.ROOT));
+            result.put("checkedAt", java.time.Instant.now().toString());
+            result.put("latencyMs", health.latencyMs());
+            result.put("httpStatus", health.httpStatus());
+            result.put("markets", "CN,US,HK");
+            ctx.sendJson(200, result);
         }
     }
 

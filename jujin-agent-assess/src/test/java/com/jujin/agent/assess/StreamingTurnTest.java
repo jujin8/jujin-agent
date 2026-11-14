@@ -3,7 +3,7 @@ package com.jujin.agent.assess;
 import com.jujin.agent.assess.llm.LlmClient;
 
 import com.jujin.agent.runtime.core.AgentMessage;
-import com.jujin.agent.runtime.core.AgentTurn;
+import com.jujin.agent.runtime.core.AgentReply;
 import com.jujin.agent.runtime.core.ToolSpec;
 import com.jujin.freeway.commons.json.JsonObject;
 import com.jujin.freeway.commons.json.JsonUtils;
@@ -56,12 +56,12 @@ class StreamingTurnTest {
                 nonStreamCalls.incrementAndGet();
                 return JsonUtils.parseObject("{\"choices\":[{\"message\":{\"content\":\"普通\"}}]}");
             }
-            @Override public AgentTurn chatTurnStream(List<Map<String, Object>> m, List<Tool> t,
+            @Override public AgentReply chatTurnStream(List<Map<String, Object>> m, List<Tool> t,
                                                      java.util.function.Consumer<String> onDelta) {
                 streamCalls.incrementAndGet();
                 onDelta.accept("流");
                 onDelta.accept("式");
-                return AgentTurn.finalText("流式");
+                return AgentReply.finalText("流式");
             }
         };
 
@@ -88,10 +88,10 @@ class StreamingTurnTest {
             @Override public JsonObject chatTurn(List<Map<String, Object>> m, List<Tool> t) {
                 return JsonUtils.parseObject("{}");
             }
-            @Override public AgentTurn chatTurnStream(List<Map<String, Object>> m, List<Tool> t,
+            @Override public AgentReply chatTurnStream(List<Map<String, Object>> m, List<Tool> t,
                                                      java.util.function.Consumer<String> onDelta) {
                 onDelta.accept("x");
-                return AgentTurn.finalText("x");
+                return AgentReply.finalText("x");
             }
         };
         var base = new com.jujin.agent.assess.runtime.LlmAgentModel(client, "SYS");

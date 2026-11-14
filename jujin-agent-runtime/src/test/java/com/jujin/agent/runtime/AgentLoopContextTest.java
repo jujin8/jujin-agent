@@ -15,7 +15,7 @@ import com.jujin.agent.runtime.core.ToolSpec;
 import com.jujin.agent.runtime.core.AgentEvent;
 import com.jujin.agent.runtime.core.AgentModel;
 import com.jujin.agent.runtime.core.AgentMessage;
-import com.jujin.agent.runtime.core.AgentTurn;
+import com.jujin.agent.runtime.core.AgentReply;
 import com.jujin.agent.runtime.context.ContextPolicy;
 import com.jujin.agent.runtime.loop.AgentLoop;
 import com.jujin.agent.runtime.event.EventProtocol;
@@ -30,7 +30,7 @@ import com.jujin.agent.runtime.core.StopReason;
 class AgentLoopContextTest {
 
     private static final class ScriptedModel implements AgentModel {
-        private final Deque<AgentTurn> script = new ArrayDeque<>();
+        private final Deque<AgentReply> script = new ArrayDeque<>();
         final List<Integer> seenSizes = new ArrayList<>();
         private final long window;
         private final int resultChars;
@@ -40,13 +40,13 @@ class AgentLoopContextTest {
             this.resultChars = resultChars;
         }
 
-        ScriptedModel then(AgentTurn t) { script.add(t); return this; }
+        ScriptedModel then(AgentReply t) { script.add(t); return this; }
 
         @Override public long contextWindowTokens() { return window; }
 
-        @Override public AgentTurn next(List<AgentMessage> history, List<ToolSpec> tools) {
+        @Override public AgentReply next(List<AgentMessage> history, List<ToolSpec> tools) {
             seenSizes.add(history.stream().mapToInt(m -> m.text() == null ? 0 : m.text().length()).sum());
-            return script.isEmpty() ? AgentTurn.finalText("（剧本用尽）") : script.poll();
+            return script.isEmpty() ? AgentReply.finalText("（剧本用尽）") : script.poll();
         }
     }
 
@@ -72,9 +72,9 @@ class AgentLoopContextTest {
         // 每轮调一个工具，共 tools 轮，最后收尾
         var model = new ScriptedModel(0, resultChars);
         for (int i = 0; i < tools; i++) {
-            model.then(AgentTurn.calls(AgentTurn.call("c" + i, "big", Map.of())));
+            model.then(AgentReply.calls(AgentReply.call("c" + i, "big", Map.of())));
         }
-        model.then(AgentTurn.finalText("结论"));
+        model.then(AgentReply.finalText("结论"));
         // 工具结果会被 8000 字符的上限截断，所以 resultChars 要够大才看得出效果
         new AgentLoop(tools + 2, 4, seen::add, ToolGate.permissive(), policy)
             .run(model, reg, List.of(), "查一下");
@@ -114,8 +114,11 @@ class AgentLoopContextTest {
         // **不可折叠的部分**：assistant 的正文（折叠只作用于工具结果）。
         // 每轮 2000 字 + 保持最近 2 组 ⇒ 保护段自己就超过 3000，压缩无从下手。
         for (int i = 0; i < 4; i++) {
-            model.then(new AgentTurn(List.of(AgentTurn.call("c" + i, "big", Map.of())),
-                "Z".repeat(2_000)));
+            model.then(new AgentReply(
+                List.of(AgentReply.call("c" + i, "big", Map.of())),
+                List.of(new com.jujin.agent.runtime.core.AgentContentBlock.Text("Z".repeat(2_000))),
+                com.jujin.agent.runtime.core.ModelStopReason.TOOL_USE,
+                com.jujin.agent.runtime.core.ModelUsage.empty()));
         }
         var outcome = new AgentLoop(10, 4, seen::add, ToolGate.permissive(),
             new ContextPolicy(3_000, 60, 2)).run(model, reg, List.of(), "查");

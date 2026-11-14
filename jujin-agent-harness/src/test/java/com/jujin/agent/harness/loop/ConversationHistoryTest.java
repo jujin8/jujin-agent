@@ -168,7 +168,7 @@ class ConversationHistoryTest {
         var seenByModel = new ArrayList<AgentMessage>();
         com.jujin.agent.runtime.core.AgentModel model = (history, tools) -> {
             seenByModel.addAll(history);
-            return com.jujin.agent.runtime.core.AgentTurn.finalText("答");
+            return com.jujin.agent.runtime.core.AgentReply.finalText("答");
         };
         var turn = new TurnExecution(new com.jujin.agent.harness.ability.AbilityCatalog(
             List.of(demoAbility())), model);

@@ -3,7 +3,11 @@ package com.jujin.agent.assess.runtime;
 import com.jujin.agent.assess.llm.LlmClient;
 import com.jujin.agent.runtime.core.AgentMessage;
 import com.jujin.agent.runtime.core.AgentModel;
-import com.jujin.agent.runtime.core.AgentTurn;
+import com.jujin.agent.runtime.core.AgentContentBlock;
+import com.jujin.agent.runtime.core.AgentReply;
+import com.jujin.agent.runtime.core.AgentToolCall;
+import com.jujin.agent.runtime.core.ModelStopReason;
+import com.jujin.agent.runtime.core.ModelUsage;
 import com.jujin.agent.runtime.core.ToolSpec;
 import com.jujin.freeway.commons.json.JsonArray;
 import com.jujin.freeway.commons.json.JsonObject;
@@ -21,7 +25,7 @@ import java.util.Map;
  * <ul>
  *   <li>{@link AgentMessage}（最小形态）→ OpenAI 兼容消息（system / user / assistant / tool）</li>
  *   <li>工具声明 {@link ToolSpec} → {@code tools[].function}</li>
- *   <li>原始响应 → {@link AgentTurn}（文本 + 工具调用）</li>
+ *   <li>原始响应 → {@link AgentReply}（文本 + 工具调用）</li>
  * </ul>
  *
  * <p><b>两处必须精确的地方</b>：
@@ -81,7 +85,7 @@ public final class LlmAgentModel implements AgentModel {
     }
 
     @Override
-    public AgentTurn next(List<AgentMessage> history, List<ToolSpec> tools) throws Exception {
+    public AgentReply next(List<AgentMessage> history, List<ToolSpec> tools) throws Exception {
         var messages = new ArrayList<Map<String, Object>>(history.size() + 1);
         if (!systemPrompt.isBlank()) {
             messages.add(Map.of("role", "system", "content", systemPrompt));
@@ -99,7 +103,7 @@ public final class LlmAgentModel implements AgentModel {
             // 两条退路都只在"**还没吐过字**"时走：一旦增量已经发给用户，再用非流式重来
             // 会把同一段正文发第二遍 —— 用户看到重复内容，比慢一点更糟。
             final boolean[] emitted = {false};
-            AgentTurn streamed = null;
+            AgentReply streamed = null;
             try {
                 streamed = client.chatTurnStream(messages, toolDefs, d -> {
                     emitted[0] = true;
@@ -120,12 +124,21 @@ public final class LlmAgentModel implements AgentModel {
         }
 
         JsonObject resp = client.chatTurn(messages, toolDefs);
-        if (resp == null) return AgentTurn.finalText("");
+        if (resp == null) return AgentReply.finalText("");
 
         String text = resp.getString("content");
         var calls = extractToolCalls(resp);
-        if (calls.isEmpty()) return AgentTurn.finalText(text == null ? "" : text);
-        return new AgentTurn(calls, text);
+        var blocks = new java.util.ArrayList<AgentContentBlock>();
+        String reasoning = resp.getString("reasoning_content");
+        if (reasoning != null && !reasoning.isBlank()) {
+            blocks.add(new AgentContentBlock.Thinking(reasoning));
+        }
+        if (text != null && !text.isBlank()) {
+            blocks.add(new AgentContentBlock.Text(text));
+        }
+        return new AgentReply(calls, blocks,
+            calls.isEmpty() ? ModelStopReason.END_TURN : ModelStopReason.TOOL_USE,
+            ModelUsage.empty());
     }
 
     // ── 协议翻译 ─────────────────────────────────────────────
@@ -166,8 +179,8 @@ public final class LlmAgentModel implements AgentModel {
     }
 
     /** 从原始响应里取 tool_calls（保留 id/name/args）。 */
-    List<AgentTurn.ToolCall> extractToolCalls(JsonObject resp) {
-        var out = new ArrayList<AgentTurn.ToolCall>();
+    List<AgentToolCall> extractToolCalls(JsonObject resp) {
+        var out = new ArrayList<AgentToolCall>();
         JsonArray arr = resp.getArray("tool_calls");
         if (arr == null) return out;
         for (int i = 0; i < arr.size(); i++) {
@@ -179,7 +192,7 @@ public final class LlmAgentModel implements AgentModel {
             if (name == null || name.isBlank()) continue;
             String id = tc.getString("id");
             if (id == null || id.isBlank()) id = name + "#" + i;
-            out.add(new AgentTurn.ToolCall(id, name, parseArgs(fn.getString("arguments"))));
+            out.add(new AgentToolCall(id, name, parseArgs(fn.getString("arguments"))));
         }
         return List.copyOf(out);
     }

@@ -61,13 +61,13 @@ class TurnExecutionTest {
         };
     }
 
-    private static AgentModel scripted(com.jujin.agent.runtime.core.AgentTurn... turns) {
+    private static AgentModel scripted(com.jujin.agent.runtime.core.AgentReply... turns) {
         var q = new java.util.ArrayDeque<>(List.of(turns));
         return new AgentModel() {
-            @Override public com.jujin.agent.runtime.core.AgentTurn next(
+            @Override public com.jujin.agent.runtime.core.AgentReply next(
                     List<AgentMessage> h, List<ToolSpec> t) {
                 return q.isEmpty()
-                    ? com.jujin.agent.runtime.core.AgentTurn.finalText("（剧本用尽）")
+                    ? com.jujin.agent.runtime.core.AgentReply.finalText("（剧本用尽）")
                     : q.poll();
             }
         };
@@ -96,9 +96,9 @@ class TurnExecutionTest {
             ability("web", tool("web_fetch", Sensitivity.NETWORK, calls))));
 
         var model = scripted(
-            com.jujin.agent.runtime.core.AgentTurn.calls(
-                com.jujin.agent.runtime.core.AgentTurn.call("c1", "get_quote", Map.of())),
-            com.jujin.agent.runtime.core.AgentTurn.finalText("查完了"));
+            com.jujin.agent.runtime.core.AgentReply.calls(
+                com.jujin.agent.runtime.core.AgentReply.call("c1", "get_quote", Map.of())),
+            com.jujin.agent.runtime.core.AgentReply.finalText("查完了"));
 
         var r = new TurnExecution(cat, model, ApprovalPolicy.permissive())
             .body(AccountContext.local(), Market.CN, "查一下").run(ctx());
@@ -134,9 +134,9 @@ class TurnExecutionTest {
         var cat = new AbilityCatalog(List.of(
             ability("report", tool("save_report", Sensitivity.WRITE, calls))));
         var model = scripted(
-            com.jujin.agent.runtime.core.AgentTurn.calls(
-                com.jujin.agent.runtime.core.AgentTurn.call("c1", "save_report", Map.of())),
-            com.jujin.agent.runtime.core.AgentTurn.finalText("要存档吗？"));
+            com.jujin.agent.runtime.core.AgentReply.calls(
+                com.jujin.agent.runtime.core.AgentReply.call("c1", "save_report", Map.of())),
+            com.jujin.agent.runtime.core.AgentReply.finalText("要存档吗？"));
 
         var r = new TurnExecution(cat, model, ApprovalPolicy.confirmWrites())
             .body(AccountContext.local(), Market.CN, "存一下").run(ctx());
@@ -164,11 +164,11 @@ class TurnExecutionTest {
             ability("automation", tool("schedule_create", Sensitivity.WRITE, scheduleCalls))));
 
         var permissive = new TurnExecution(cat, scripted(
-            com.jujin.agent.runtime.core.AgentTurn.calls(
-                com.jujin.agent.runtime.core.AgentTurn.call("c1", "save_report", Map.of())),
-            com.jujin.agent.runtime.core.AgentTurn.calls(
-                com.jujin.agent.runtime.core.AgentTurn.call("c2", "schedule_create", Map.of())),
-            com.jujin.agent.runtime.core.AgentTurn.finalText("完")),
+            com.jujin.agent.runtime.core.AgentReply.calls(
+                com.jujin.agent.runtime.core.AgentReply.call("c1", "save_report", Map.of())),
+            com.jujin.agent.runtime.core.AgentReply.calls(
+                com.jujin.agent.runtime.core.AgentReply.call("c2", "schedule_create", Map.of())),
+            com.jujin.agent.runtime.core.AgentReply.finalText("完")),
             ApprovalPolicy.permissive());
 
         var r = permissive
@@ -189,9 +189,9 @@ class TurnExecutionTest {
             ability("automation", tool("schedule_create", Sensitivity.WRITE, derivedCalls))));
 
         new TurnExecution(cat, scripted(
-            com.jujin.agent.runtime.core.AgentTurn.calls(
-                com.jujin.agent.runtime.core.AgentTurn.call("c1", "schedule_create", Map.of())),
-            com.jujin.agent.runtime.core.AgentTurn.finalText("好")), ApprovalPolicy.permissive())
+            com.jujin.agent.runtime.core.AgentReply.calls(
+                com.jujin.agent.runtime.core.AgentReply.call("c1", "schedule_create", Map.of())),
+            com.jujin.agent.runtime.core.AgentReply.finalText("好")), ApprovalPolicy.permissive())
             .withApprovals(ApprovalPolicy.unattended(java.util.Set.of()))
             .body(AccountContext.local(), Market.CN, "建个定时").run(ctx());
 
@@ -204,9 +204,9 @@ class TurnExecutionTest {
         var cat = new AbilityCatalog(List.of(
             ability("market", tool("get_quote", Sensitivity.READ, calls))));
         var model = scripted(
-            com.jujin.agent.runtime.core.AgentTurn.calls(
-                com.jujin.agent.runtime.core.AgentTurn.call("c1", "get_quote", Map.of())),
-            com.jujin.agent.runtime.core.AgentTurn.finalText("答"));
+            com.jujin.agent.runtime.core.AgentReply.calls(
+                com.jujin.agent.runtime.core.AgentReply.call("c1", "get_quote", Map.of())),
+            com.jujin.agent.runtime.core.AgentReply.finalText("答"));
 
         var r = new TurnExecution(cat, model, ApprovalPolicy.confirmWrites())
             .body(AccountContext.local(), Market.CN, "查").run(ctx());
@@ -223,9 +223,9 @@ class TurnExecutionTest {
         var cat = new AbilityCatalog(List.of(
             ability("market", tool("get_quote", Sensitivity.READ, calls))));
         var model = scripted(
-            com.jujin.agent.runtime.core.AgentTurn.calls(
-                com.jujin.agent.runtime.core.AgentTurn.call("c1", "get_quote", Map.of())),
-            com.jujin.agent.runtime.core.AgentTurn.finalText("答"));
+            com.jujin.agent.runtime.core.AgentReply.calls(
+                com.jujin.agent.runtime.core.AgentReply.call("c1", "get_quote", Map.of())),
+            com.jujin.agent.runtime.core.AgentReply.finalText("答"));
 
         var result = runner.run("local", "s1",
             new TurnExecution(cat, model, ApprovalPolicy.permissive())
@@ -246,9 +246,9 @@ class TurnExecutionTest {
         var cat = new AbilityCatalog(List.of(
             ability("report", tool("save_report", Sensitivity.WRITE, calls))));
         var model = scripted(
-            com.jujin.agent.runtime.core.AgentTurn.calls(
-                com.jujin.agent.runtime.core.AgentTurn.call("c1", "save_report", Map.of())),
-            com.jujin.agent.runtime.core.AgentTurn.finalText("要存档吗？"));
+            com.jujin.agent.runtime.core.AgentReply.calls(
+                com.jujin.agent.runtime.core.AgentReply.call("c1", "save_report", Map.of())),
+            com.jujin.agent.runtime.core.AgentReply.finalText("要存档吗？"));
 
         runner.run("local", "s1",
             new TurnExecution(cat, model, ApprovalPolicy.confirmWrites())
@@ -278,9 +278,9 @@ class TurnExecutionTest {
                 seenPrompt.set(p);
                 return this;
             }
-            @Override public com.jujin.agent.runtime.core.AgentTurn next(
+            @Override public com.jujin.agent.runtime.core.AgentReply next(
                     List<AgentMessage> h, List<ToolSpec> t) {
-                return com.jujin.agent.runtime.core.AgentTurn.finalText("好");
+                return com.jujin.agent.runtime.core.AgentReply.finalText("好");
             }
         };
 
@@ -311,7 +311,7 @@ class TurnExecutionTest {
     void contextSourceFailureDoesNotBreakTheTurn() throws Exception {
         var calls = new AtomicInteger();
         var cat = new AbilityCatalog(List.of(ability("m", tool("t", Sensitivity.READ, calls))));
-        var model = scripted(com.jujin.agent.runtime.core.AgentTurn.finalText("好"));
+        var model = scripted(com.jujin.agent.runtime.core.AgentReply.finalText("好"));
 
         var r = new TurnExecution(cat, model, ApprovalPolicy.permissive(), true,
             120_000, 16_384, 120_000,
@@ -343,9 +343,9 @@ class TurnExecutionTest {
             }
         })));
         var model = scripted(
-            com.jujin.agent.runtime.core.AgentTurn.calls(
-                com.jujin.agent.runtime.core.AgentTurn.call("c1", "get_quote", Map.of())),
-            com.jujin.agent.runtime.core.AgentTurn.finalText("600519 最新价 1588.00 元。"));
+            com.jujin.agent.runtime.core.AgentReply.calls(
+                com.jujin.agent.runtime.core.AgentReply.call("c1", "get_quote", Map.of())),
+            com.jujin.agent.runtime.core.AgentReply.finalText("600519 最新价 1588.00 元。"));
 
         var events = new java.util.ArrayList<String>();
         var r = new TurnExecution(cat, model, ApprovalPolicy.permissive())
@@ -363,7 +363,7 @@ class TurnExecutionTest {
     void fabricatedMemoryIdIsCalledOut() throws Exception {
         var cat = new AbilityCatalog(List.of(
             ability("m", tool("t", Sensitivity.READ, new AtomicInteger()))));
-        var model = scripted(com.jujin.agent.runtime.core.AgentTurn.finalText(
+        var model = scripted(com.jujin.agent.runtime.core.AgentReply.finalText(
             "已写入，id：`m-05950cb7`"));
 
         var events = new java.util.ArrayList<String>();
@@ -395,9 +395,9 @@ class TurnExecutionTest {
             }
         })));
         var model = scripted(
-            com.jujin.agent.runtime.core.AgentTurn.calls(
-                com.jujin.agent.runtime.core.AgentTurn.call("c1", "get_quote", Map.of())),
-            com.jujin.agent.runtime.core.AgentTurn.finalText("最新价 1444.99 元，涨 0.55%。"));
+            com.jujin.agent.runtime.core.AgentReply.calls(
+                com.jujin.agent.runtime.core.AgentReply.call("c1", "get_quote", Map.of())),
+            com.jujin.agent.runtime.core.AgentReply.finalText("最新价 1444.99 元，涨 0.55%。"));
 
         var r = new TurnExecution(cat, model, ApprovalPolicy.permissive())
             .body(AccountContext.local(), Market.CN, "茅台多少").run(ctx());
@@ -410,7 +410,7 @@ class TurnExecutionTest {
     void chatWithoutToolsIsNotFlagged() throws Exception {
         var calls = new AtomicInteger();
         var cat = new AbilityCatalog(List.of(ability("m", tool("t", Sensitivity.READ, calls))));
-        var model = scripted(com.jujin.agent.runtime.core.AgentTurn.finalText(
+        var model = scripted(com.jujin.agent.runtime.core.AgentReply.finalText(
             "10 年 8% 年化大约 2.16 倍。"));
 
         var r = new TurnExecution(cat, model, ApprovalPolicy.permissive())
@@ -428,9 +428,9 @@ class TurnExecutionTest {
         var cat = new AbilityCatalog(List.of(
             ability("m", tool("t", Sensitivity.READ, calls))));
         var model = scripted(
-            com.jujin.agent.runtime.core.AgentTurn.calls(
-                com.jujin.agent.runtime.core.AgentTurn.call("c1", "t", Map.of())),
-            com.jujin.agent.runtime.core.AgentTurn.finalText("好"));
+            com.jujin.agent.runtime.core.AgentReply.calls(
+                com.jujin.agent.runtime.core.AgentReply.call("c1", "t", Map.of())),
+            com.jujin.agent.runtime.core.AgentReply.finalText("好"));
 
         var latch = new java.util.concurrent.CountDownLatch(1);
         var got = new java.util.concurrent.atomic.AtomicReference<List<AgentMessage>>();
@@ -462,7 +462,7 @@ class TurnExecutionTest {
     void memoryHookSeesOnlyCurrentTurn() throws Exception {
         var cat = new AbilityCatalog(List.of(
             ability("m", tool("t", Sensitivity.READ, new AtomicInteger()))));
-        var model = scripted(com.jujin.agent.runtime.core.AgentTurn.finalText("好"));
+        var model = scripted(com.jujin.agent.runtime.core.AgentReply.finalText("好"));
 
         var latch = new java.util.concurrent.CountDownLatch(1);
         var got = new java.util.concurrent.atomic.AtomicReference<List<AgentMessage>>();
