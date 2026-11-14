@@ -45,8 +45,11 @@ final class AgentWiring {
                 cfg.resolve("agent.memory.inject", "true").trim());
             boolean memoryExtract = Boolean.parseBoolean(
                 cfg.resolve("agent.memory.extract", "true").trim());
+            boolean autoContinue = Boolean.parseBoolean(
+                cfg.resolve("agent.auto-continue", "true").trim());
             var model = llm == null ? null
-                : new com.jujin.agent.assess.runtime.LlmAgentModel(llm, sysPrompt);
+                : new com.jujin.agent.assess.runtime.LlmAgentModel(llm, sysPrompt)
+                    .withAutoContinue(autoContinue);
 
             var background = new com.jujin.agent.analysis.ChatBackground(
                 c.get(com.jujin.agent.account.AccountDirectoryPort.class),

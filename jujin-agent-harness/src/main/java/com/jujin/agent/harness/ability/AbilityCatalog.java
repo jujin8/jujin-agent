@@ -3,6 +3,8 @@ package com.jujin.agent.harness.ability;
 import com.jujin.agent.runtime.tool.Ability;
 import com.jujin.agent.runtime.tool.AbilityContext;
 import com.jujin.agent.runtime.tool.ToolRegistry;
+import com.jujin.agent.storage.evidence.EvidenceAwareAbility;
+import com.jujin.agent.storage.evidence.EvidenceLedger;
 import com.jujin.freeway.ioc.annotation.Inject;
 
 import java.util.List;
@@ -43,9 +45,23 @@ public final class AbilityCatalog {
 
     /** 某上下文下可用的注册表（工具平表 + 归属）。 */
     public ToolRegistry registryFor(AbilityContext ctx) {
+        return registryFor(ctx, null);
+    }
+
+    /**
+     * 带本轮证据账本的注册表。
+     *
+     * <p>证据型能力（web_search/web_fetch/doc_search）必须拿到同一个账本，
+     * 才能让 [E1]/[E2] 跨工具调用连续；没有账本时仍然可用，只是编号退化为单次 [E1]。
+     */
+    public ToolRegistry registryFor(AbilityContext ctx, EvidenceLedger ledger) {
         var reg = new ToolRegistry();
         for (Ability a : all()) {
-            reg.registerAbility(a, ctx);
+            if (ledger != null && a instanceof EvidenceAwareAbility aware) {
+                reg.registerAbility(a, aware.toolsFor(ctx, ledger));
+            } else {
+                reg.registerAbility(a, ctx);
+            }
         }
         return reg;
     }

@@ -13,6 +13,8 @@ import com.jujin.agent.harness.prompt.ChatPrompt;
 import com.jujin.agent.runtime.tool.AbilityContext;
 import com.jujin.agent.runtime.loop.AgentLoop;
 import com.jujin.agent.runtime.core.AgentCitation;
+import com.jujin.agent.runtime.core.AgentCitationRegistry;
+import com.jujin.agent.storage.evidence.EvidenceLedger;
 import com.jujin.agent.runtime.core.AgentModel;
 import com.jujin.agent.effects.ApprovalPolicy;
 import com.jujin.agent.runtime.tool.ToolRegistry;
@@ -303,13 +305,14 @@ public final class TurnExecution {
                                         AbilityContext.EventSink events,
                                         com.jujin.agent.runtime.loop.AgentLoop.SteerFeed steers) {
         return ctx -> {
+            var evidenceLedger = new EvidenceLedger();
             ToolRegistry tools = catalog.registryFor(new AbilityContext(
                 account == null ? AccountContext.LOCAL_ID : account.accountId(),
                 account == null ? AccountContext.LOCAL_ID : account.accountName(),
                 market == null ? "CN" : market.name(),
                 events,
                 // 长任务（回测/深挖诊断）靠它轮询"用户按了停止没有"
-                ctx::cancelled));
+                ctx::cancelled), evidenceLedger);
 
             if (tools.specs().isEmpty()) {
                 // 空工具集要明说：否则模型只能干聊，用户会以为"它不会用工具"
@@ -448,9 +451,14 @@ public final class TurnExecution {
             if (outcome.error() != null) {
                 LOG.warn("[agent-turn] 本轮失败: {}", outcome.error());
             }
+            var citations = new AgentCitationRegistry();
+            citations.addAll(outcome.citations());
+            for (var e : evidenceLedger.entries()) {
+                citations.add(new AgentCitation(e.id(), e.uri(), e.title(), ""));
+            }
             return new Result(finalText, awaiting, outcome.stop().name(),
                 outcome.turns(), outcome.toolCalls(), outcome.toolFailures(),
-                outcome.approvalsAsked(), outcome.citations());
+                outcome.approvalsAsked(), citations.citations());
         };
     }
 

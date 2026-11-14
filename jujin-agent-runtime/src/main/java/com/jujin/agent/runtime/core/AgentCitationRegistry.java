@@ -27,13 +27,15 @@ public final class AgentCitationRegistry {
         if (url.isEmpty()) return;
         var previous = byUrl.get(url);
         if (previous == null) {
-            byUrl.put(url, new AgentCitation(url, citation.title(), citation.citedText()));
+            byUrl.put(url, new AgentCitation(citation.id(), url, citation.title(),
+                citation.citedText()));
             return;
         }
-        // 同一 URL 只补空字段，不覆盖先到的标题/正文（先到的更接近模型当时的引用位置）。
+        // 同一 URL 只补空字段，不覆盖先到的标题/正文/编号。
+        String id = previous.id().isBlank() ? citation.id() : previous.id();
         String title = previous.title().isBlank() ? citation.title() : previous.title();
         String cited = previous.citedText().isBlank() ? citation.citedText() : previous.citedText();
-        byUrl.put(url, new AgentCitation(url, title, cited));
+        byUrl.put(url, new AgentCitation(id, url, title, cited));
     }
 
     public void addAll(List<AgentCitation> citations) {
@@ -112,6 +114,7 @@ public final class AgentCitationRegistry {
         var out = new ArrayList<Map<String, Object>>(citations.size());
         for (var c : citations) {
             var m = new LinkedHashMap<String, Object>();
+            if (!c.id().isBlank()) m.put("id", c.id());
             m.put("url", c.url());
             m.put("title", c.title());
             if (!c.citedText().isBlank()) m.put("citedText", c.citedText());

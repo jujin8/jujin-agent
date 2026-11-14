@@ -40,7 +40,9 @@
           <div v-if="m.citations?.length" class="chat-sources">
             <span class="sources-label">来源</span>
             <a v-for="(c, ci) in m.citations" :key="ci" :href="c.url" target="_blank"
-               rel="noreferrer" class="source-link">{{ c.title || c.url }}</a>
+               rel="noreferrer" class="source-link">
+              <span v-if="c.id" class="source-id">[{{ c.id }}]</span>{{ c.title || c.url }}
+            </a>
           </div>
         </div>
       </div>
@@ -118,6 +120,7 @@ import { ref, reactive, nextTick, onMounted, onUnmounted } from 'vue'
 import { NInput, NButton, NTag, useMessage } from 'naive-ui'
 
 interface ChatCitation {
+  id?: string
   url: string
   title?: string
 }
@@ -387,6 +390,7 @@ function renderMarkdown(text: string): string {
 .chat-sources { margin-top: 8px; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
 .sources-label { font-size: 12px; color: #888; }
 .source-link { font-size: 12px; color: #6ca8ff; text-decoration: none; max-width: 320px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.source-id { color: #aaa; margin-right: 2px; }
 .source-link:hover { text-decoration: underline; }
 .dot { animation: blink 1.4s infinite; margin: 0 2px; color: #888; font-size: 20px; }
 .dot:nth-child(2) { animation-delay: .2s; }

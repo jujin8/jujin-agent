@@ -18,7 +18,14 @@
   回答的 user 不送模型；连续补充的 user 与随后 assistant 成组保留；摘要前缀保留；
 - 不单独实现 `latest_reminder` 角色：本项目每轮用 `ChatPrompt.build` 重建
   今天/账户/画像/记忆，动态提醒已经在 system prompt 中，历史快照反而会冲突；
-- 测试 1913 → 1926；`mvn -o -DskipFrontend=true verify` 通过。
+- 本地证据注册：chat 每轮创建 `EvidenceLedger`，经 `EvidenceAwareAbility`
+  传给 web_search/web_fetch/doc_search，`[E#]` 跨工具调用连续；结束轮次把
+  `E# + URL + 标题` 并入 citations（provider 原生引用仍按 URL 去重）；
+- 自动续写：`agent.auto-continue` 默认开，chat 的 `LlmAgentModel` 在
+  **有正文且无工具调用**的 `MAX_TOKENS` 响应上最多续写两次；续写请求带前半段
+  assistant + 明确继续指令，按前缀重叠去重，usage 累加；续写失败保留半截正文，
+  截断的 tool_calls 绝不续写/执行；流式路径把续写新增部分继续推给 UI；
+- 测试 1913 → 1934；`mvn -o -DskipFrontend=true verify` 通过。
 
 ---
 ## P0：模型回复协议、流式用量、错误分类与 /models 健康检查（2026-11-14）

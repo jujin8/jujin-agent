@@ -1,6 +1,7 @@
 package com.jujin.agent.assess.runtime;
 
 import com.jujin.agent.assess.llm.LlmClient;
+import com.jujin.agent.assess.llm.LlmTurnResult;
 import com.jujin.agent.runtime.core.AgentMessage;
 import com.jujin.agent.runtime.core.AgentModel;
 import com.jujin.agent.runtime.core.AgentCitation;
@@ -46,14 +47,26 @@ public final class LlmAgentModel implements AgentModel {
     private static final org.slf4j.Logger LOG =
         org.slf4j.LoggerFactory.getLogger(LlmAgentModel.class);
 
+    /** max_tokens 续写最多追加几次（初次响应之外）。 */
+    static final int MAX_CONTINUATIONS = 2;
+
+    /**
+     * 续写提示。用一条 user 消息而不是只把 assistant 放在末尾：OpenAI 兼容网关
+     * 对"assistant 作最后一条"的支持不一致，带上明确的继续指令最稳。
+     */
+    static final String CONTINUE_PROMPT =
+        "继续写完上一条回答，从停下的地方接着写；不要重复已经写过的内容，不要重新开头。";
+
     /** 正文增量回调（流式）；null = 走非流式。 */
     private final java.util.function.Consumer<String> onDelta;
 
     private final LlmClient client;
     private final String systemPrompt;
+    /** 是否在 max_tokens 时自动续写（chat 默认开；结构化/analyst 路径默认关）。 */
+    private final boolean autoContinue;
 
     public LlmAgentModel(LlmClient client, String systemPrompt) {
-        this(client, systemPrompt, null);
+        this(client, systemPrompt, null, false);
     }
 
     /**
@@ -61,14 +74,28 @@ public final class LlmAgentModel implements AgentModel {
      */
     public LlmAgentModel(LlmClient client, String systemPrompt,
                          java.util.function.Consumer<String> onDelta) {
+        this(client, systemPrompt, onDelta, false);
+    }
+
+    /**
+     * @param autoContinue max_tokens 时是否自动再请求一次续写
+     */
+    public LlmAgentModel(LlmClient client, String systemPrompt,
+                         java.util.function.Consumer<String> onDelta, boolean autoContinue) {
         this.client = client;
         this.systemPrompt = systemPrompt == null ? "" : systemPrompt;
         this.onDelta = onDelta;
+        this.autoContinue = autoContinue;
     }
 
     /** 返回一个复用同一 client/prompt、但带增量回调的副本（流式开关）。 */
     public LlmAgentModel withDelta(java.util.function.Consumer<String> onDelta) {
-        return new LlmAgentModel(client, systemPrompt, onDelta);
+        return new LlmAgentModel(client, systemPrompt, onDelta, autoContinue);
+    }
+
+    /** 开关自动续写（chat 装配打开；PM/结构化路径保持关闭）。 */
+    public LlmAgentModel withAutoContinue(boolean enabled) {
+        return new LlmAgentModel(client, systemPrompt, onDelta, enabled);
     }
 
     /**
@@ -79,7 +106,7 @@ public final class LlmAgentModel implements AgentModel {
      */
     @Override
     public LlmAgentModel withSystemPrompt(String prompt) {
-        return new LlmAgentModel(client, prompt, onDelta);
+        return new LlmAgentModel(client, prompt, onDelta, autoContinue);
     }
 
     @Override
@@ -124,10 +151,15 @@ public final class LlmAgentModel implements AgentModel {
                 LOG.warn("流式返回空正文（可能网关不支持 SSE），退回非流式重问一次");
                 streamed = null;
             }
-            if (streamed != null) return streamed;
+            if (streamed != null) return maybeContinue(streamed, messages, toolDefs);
         }
 
         var result = client.chatTurnResult(messages, toolDefs);
+        return maybeContinue(toReply(result), messages, toolDefs);
+    }
+
+    /** 把非流式 envelope 映射成 AgentReply（流式回退与续写共用）。 */
+    private AgentReply toReply(LlmTurnResult result) throws java.io.IOException {
         JsonObject resp = result.message();
         if (resp == null) return AgentReply.finalText("");
 
@@ -153,6 +185,106 @@ public final class LlmAgentModel implements AgentModel {
         return new AgentReply(calls, blocks,
             modelStopReason(result.finishReason(), calls),
             modelUsage(result.usage()));
+    }
+
+    /**
+     * max_tokens 自动续写。
+     *
+     * <p>只在"有正文、没有工具调用、停因是 MAX_TOKENS"时尝试；工具调用被截断时
+     * 参数不可信，绝不能拿半截调用继续执行。续写请求带上前半段 assistant + 一条
+     * 明确的继续指令，返回文本用重叠合并去重。
+     */
+    private AgentReply maybeContinue(AgentReply first, List<Map<String, Object>> messages,
+                                     List<LlmClient.Tool> tools) throws java.io.IOException {
+        if (!autoContinue) return first;
+        var current = first;
+        for (int attempt = 0; attempt < MAX_CONTINUATIONS; attempt++) {
+            if (current.modelStopReason() != ModelStopReason.MAX_TOKENS
+                    || current.hasToolCalls()
+                    || current.text() == null || current.text().isBlank()) {
+                return current;
+            }
+            var continuedMessages = new ArrayList<Map<String, Object>>(messages);
+            continuedMessages.add(Map.of("role", "assistant", "content", current.text()));
+            continuedMessages.add(Map.of("role", "user", "content", CONTINUE_PROMPT));
+            LlmTurnResult result;
+            AgentReply next;
+            try {
+                result = client.chatTurnResult(continuedMessages, tools);
+                next = toReply(result);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                LOG.warn("自动续写被中断，保留已生成部分");
+                return current;
+            } catch (Exception e) {
+                // 续写是增值路径：失败不能把已经拿到的正文也丢掉
+                LOG.warn("自动续写失败（保留已生成部分）：{}", e.getMessage());
+                return current;
+            }
+            if (next.hasToolCalls()) {
+                LOG.warn("自动续写的响应要求工具调用，停止续写（不执行续写期工具）");
+                return current;
+            }
+            String merged = appendContinuation(current.text(), next.text());
+            if (merged.equals(current.text())) {
+                LOG.warn("自动续写没有产生新正文，停止");
+                return current;
+            }
+            String added = merged.substring(current.text().length());
+            current = merge(current, next, merged);
+            // 流式路径已经吐过前半段；续写部分也要继续推给 UI，否则界面只停在中途。
+            if (onDelta != null && !added.isBlank()) {
+                onDelta.accept(added);
+            }
+        }
+        return current;
+    }
+
+    /** 合并前半段与续写：保留思考块、合并引用与 usage，停因取续写响应。 */
+    private static AgentReply merge(AgentReply first, AgentReply next, String mergedText) {
+        var blocks = new java.util.ArrayList<AgentContentBlock>();
+        for (var block : first.blocks()) {
+            if (block instanceof AgentContentBlock.Thinking) blocks.add(block);
+        }
+        for (var block : next.blocks()) {
+            if (block instanceof AgentContentBlock.Thinking) blocks.add(block);
+        }
+        var citations = new AgentCitationRegistry();
+        citations.addAll(first.citations());
+        citations.addAll(next.citations());
+        if (!mergedText.isBlank() || !citations.isEmpty()) {
+            blocks.add(new AgentContentBlock.Text(mergedText, citations.citations()));
+        }
+        return new AgentReply(List.of(), blocks, next.modelStopReason(),
+            addUsage(first.usage(), next.usage()));
+    }
+
+    private static ModelUsage addUsage(ModelUsage a, ModelUsage b) {
+        return new ModelUsage(a.inputTokens() + b.inputTokens(),
+            a.outputTokens() + b.outputTokens(),
+            a.cacheCreationTokens() + b.cacheCreationTokens(),
+            a.cacheReadTokens() + b.cacheReadTokens());
+    }
+
+    /**
+     * 拼接续写正文，并去掉模型把前半段原样重复的前缀。
+     *
+     * <p>OpenAI 兼容网关有的把 assistant 当 prefill（只返回新增部分），有的会
+     * 从开头重写；两种都要落成同一段文本。
+     */
+    static String appendContinuation(String first, String next) {
+        String base = first == null ? "" : first;
+        String tail = next == null ? "" : next;
+        if (tail.isEmpty()) return base;
+        if (base.isEmpty()) return tail;
+        if (tail.startsWith(base)) return tail;
+        int max = Math.min(base.length(), tail.length());
+        for (int n = max; n > 0; n--) {
+            if (base.endsWith(tail.substring(0, n))) {
+                return base + tail.substring(n);
+            }
+        }
+        return base + tail;
     }
 
     /** 非流式 finish_reason → 模型停因；缺省时按是否有工具调用保守推断。 */

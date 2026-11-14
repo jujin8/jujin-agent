@@ -140,7 +140,14 @@ public final class ToolRegistry {
      */
     public ToolRegistry registerAbility(Ability ability, AbilityContext ctx) {
         if (ability == null) return this;
-        for (Tool t : ability.toolsFor(ctx)) {
+        return registerAbility(ability, ability.toolsFor(ctx));
+    }
+
+    /** 已生成好的工具列表登记（带证据账本的能力走这条）。 */
+    public ToolRegistry registerAbility(Ability ability, List<Tool> tools) {
+        if (ability == null) return this;
+        for (Tool t : tools == null ? List.<Tool>of() : tools) {
+            if (t == null) continue;
             register(t);
             toolOwner.put(t.name(), ability.id());
         }

@@ -37,7 +37,8 @@ import java.util.Map;
  * <p>共同纪律：**失败要说清是哪种失败**。URL 被安全闸拒绝 / 抓取超时 / 语料没命中 / 索引读不出来
  * 是四件事，回给模型的话必须不同 —— 否则它会把"抓不到"当成"这事没发生"。
  */
-public final class WebAbility implements com.jujin.agent.runtime.tool.Ability {
+public final class WebAbility implements com.jujin.agent.runtime.tool.Ability,
+        com.jujin.agent.storage.evidence.EvidenceAwareAbility {
 
     /** 三个证据源的 id（与 {@code content.evidence} 里的实现一致）。 */
     static final String SRC_SEARCH = "web:search";
@@ -82,7 +83,8 @@ public final class WebAbility implements com.jujin.agent.runtime.tool.Ability {
         return toolsFor(ctx, null);
     }
 
-    /** 带 run 级账本的工具面：证据编号跨调用连续（PM agent 走这条）。 */
+    /** 带 run 级账本的工具面：证据编号跨调用连续（PM/chat agent 走这条）。 */
+    @Override
     public java.util.List<Tool> toolsFor(com.jujin.agent.runtime.tool.AbilityContext ctx,
                                          EvidenceLedger ledger) {
         String accountId = ctx.accountId();
