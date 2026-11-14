@@ -48,7 +48,10 @@
   web_search/web_fetch/doc_search 结果正文不续写；流式路径把续写新增部分继续推给 UI；
   真实 `mimo-v2.6-flash` 冒烟已验证：低 max_tokens 长列表触发 3 次调用，
   首轮 111 字符合并为 210 字符，finish 均为 `length`；
-- 测试 1913 → 1960；`mvn -o -DskipFrontend=true verify` 通过。
+- 已存报告浏览：`GET /api/reports` / `/api/reports/{id}` + `/reports/saved` 页面，
+  详情从 Markdown 头恢复 sources 并返回来源卡片；ChatView 启动时加载历史
+  citations，正文 `[E#]` 变为可点击的行内引用；
+- 测试 1913 → 1961；`mvn -o -DskipFrontend=true verify` 通过。
 
 ---
 ## P0：模型回复协议、流式用量、错误分类与 /models 健康检查（2026-11-14）

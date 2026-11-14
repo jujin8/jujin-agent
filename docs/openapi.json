@@ -284,6 +284,12 @@
     "/api/quotes/batch": {
       "get": {"operationId": "CnBatchQuote", "responses": {"200": {"description": "OK"}}, "x-handler": "CnBatchQuote"}
     },
+    "/api/reports": {
+      "get": {"operationId": "ListReports", "responses": {"200": {"description": "OK"}}, "x-handler": "ListReports"}
+    },
+    "/api/reports/{id}": {
+      "get": {"operationId": "GetReport", "responses": {"200": {"description": "OK"}}, "x-handler": "GetReport"}
+    },
     "/api/runs/{id}": {
       "get": {"operationId": "GetRun", "responses": {"200": {"description": "OK"}}, "x-handler": "GetRun"}
     },
@@ -405,6 +411,9 @@
       "get": {"operationId": "SpaFallbackHandler", "responses": {"200": {"description": "OK"}}, "x-handler": "SpaFallbackHandler"}
     },
     "/reports": {
+      "get": {"operationId": "SpaFallbackHandler", "responses": {"200": {"description": "OK"}}, "x-handler": "SpaFallbackHandler"}
+    },
+    "/reports/saved": {
       "get": {"operationId": "SpaFallbackHandler", "responses": {"200": {"description": "OK"}}, "x-handler": "SpaFallbackHandler"}
     },
     "/sector": {

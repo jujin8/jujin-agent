@@ -35,6 +35,9 @@
         <router-link to="/reports">
           <NButton size="small" secondary>报告</NButton>
         </router-link>
+        <router-link to="/reports/saved">
+          <NButton size="small" secondary>已存</NButton>
+        </router-link>
         <router-link to="/content-index">
           <NButton size="small" secondary>索引</NButton>
         </router-link>

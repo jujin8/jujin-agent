@@ -33,7 +33,7 @@
           </div>
 
           <!-- 普通文本内容 -->
-          <div v-if="m.content" class="chat-content" v-html="renderMarkdown(m.content)" />
+          <div v-if="m.content" class="chat-content" v-html="renderCitationContent(m)" />
           <div v-if="m.incomplete" class="chat-incomplete">
             回答达到长度上限，可继续追问以补全。
           </div>
@@ -143,6 +143,9 @@ interface ChatMsg {
   recommendations?: { code: string; name: string; score: number; reason: string }[]
   citations?: ChatCitation[]
   incomplete?: boolean
+  stop?: string
+  kind?: string
+  usable?: boolean
 }
 
 interface DiagProgress {
@@ -181,12 +184,41 @@ onUnmounted(() => {
   if (diagEventSource) { diagEventSource.close(); diagEventSource = null }
 })
 
-onMounted(() => {
-  messages.value.push({
-    role: 'assistant',
-    content: '你好！我是智能选股助手 🤖\n\n可以帮你：\n• 📊 诊断股票（输入名称或代码）\n• 👤 设置投资画像（说"设置画像"）\n• 🎯 推荐股票（说"推荐股票"）\n\n试试问我「茅台怎么样」',
-    timestamp: Date.now()
-  })
+async function loadHistory() {
+  try {
+    const res = await fetch('/api/chat/history')
+    if (!res.ok) return
+    const data = await res.json()
+    const sessions = Array.isArray(data.sessions) ? data.sessions : []
+    const chosen = sessions.find((x: any) => x.sessionId === (sessionId.value || 'main'))
+      || sessions.find((x: any) => x.sessionId === 'main') || sessions[0]
+    if (!chosen) return
+    sessionId.value = chosen.sessionId
+    localStorage.setItem('chat_session', chosen.sessionId)
+    const loaded = (chosen.messages || []).map((m: any) => ({
+      role: m.role === 'user' ? 'user' : 'assistant',
+      content: m.content || '',
+      timestamp: Date.parse(m.at) || Date.now(),
+      citations: Array.isArray(m.citations) ? m.citations : [],
+      stop: m.stop,
+      kind: m.kind,
+      usable: m.usable,
+    }))
+    if (loaded.length) messages.value = loaded
+  } catch (e) {
+    console.warn('读取对话历史失败', e)
+  }
+}
+
+onMounted(async () => {
+  await loadHistory()
+  if (!messages.value.length) {
+    messages.value.push({
+      role: 'assistant',
+      content: '你好！我是智能选股助手 🤖\n\n可以帮你：\n• 📊 诊断股票（输入名称或代码）\n• 👤 设置投资画像（说"设置画像"）\n• 🎯 推荐股票（说"推荐股票"）\n\n试试问我「茅台怎么样」',
+      timestamp: Date.now()
+    })
+  }
 })
 
 function quickSend(text: string) {
@@ -356,6 +388,26 @@ function formatTime(ts: number): string {
   return new Date(ts).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' })
 }
 
+function renderCitationContent(m: ChatMsg): string {
+  let html = renderMarkdown(m.content)
+  for (const c of m.citations || []) {
+    if (!c.id) continue
+    const marker = `[${c.id}]`
+    const title = escapeHtml(c.title || c.id)
+    const url = escapeHtml(c.url || '')
+    const link = url
+      ? `<a class="inline-cite" href="${url}" target="_blank" rel="noreferrer" title="${title}">${escapeHtml(marker)}</a>`
+      : `<span class="inline-cite" title="${title}">${escapeHtml(marker)}</span>`
+    html = html.split(marker).join(link)
+  }
+  return html
+}
+
+function escapeHtml(text: string): string {
+  return String(text || '').replace(/&/g, '&amp;').replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;').replace(/"/g, '&quot;')
+}
+
 function renderMarkdown(text: string): string {
   if (!text) return ''
   // 先转义再上色 — LLM/用户文本经 v-html 直插，未转义即 XSS（DiagnosisPanel
@@ -394,6 +446,8 @@ function renderMarkdown(text: string): string {
 .chat-msg.user .chat-bubble { background: #2080f0; color: #fff; border-bottom-right-radius: 4px; }
 .chat-msg.assistant .chat-bubble { background: #2a2a3e; color: #ddd; border-bottom-left-radius: 4px; }
 .chat-timestamp { font-size: 11px; color: #888; margin-bottom: 4px; }
+.inline-cite { color: #6ca8ff; text-decoration: none; font-size: .85em; font-weight: 600; }
+.inline-cite:hover { text-decoration: underline; }
 .chat-bubble.thinking { padding: 16px 24px; display: flex; align-items: center; gap: 8px; }
 .thinking-text { font-size: 13px; color: #888; }
 .chat-incomplete { margin-top: 8px; font-size: 12px; color: #e0a020; }

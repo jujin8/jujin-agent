@@ -137,7 +137,7 @@ public final class ReportStore {
             "text/markdown; charset=utf-8");
         objects.put(BUCKET, htmlKey,
             MarkdownHtml.renderWithCards(d.title(), d.markdown(),
-                sourceCards(accountId, d.sources())).getBytes(StandardCharsets.UTF_8),
+                sourceCardsFor(accountId, d.sources())).getBytes(StandardCharsets.UTF_8),
             "text/html; charset=utf-8");
 
         boolean indexed = false;
@@ -151,9 +151,39 @@ public final class ReportStore {
         return new Saved(reportId, mdKey, htmlKey, indexed, List.copyOf(unknown));
     }
 
+    /** 从存档 Markdown 的 YAML 头取 sources[]（兼容手写/旧报告）。 */
+    public static List<String> sourcesOfMarkdown(String markdown) {
+        if (markdown == null || markdown.isBlank()) return List.of();
+        String[] lines = markdown.replace("\r\n", "\n").split("\n", -1);
+        if (lines.length == 0 || !"---".equals(lines[0].strip())) return List.of();
+        var out = new ArrayList<String>();
+        boolean inSources = false;
+        for (int i = 1; i < lines.length; i++) {
+            String line = lines[i];
+            if ("---".equals(line.strip())) break;
+            if ("sources:".equals(line.strip())) {
+                inSources = true;
+                continue;
+            }
+            if (inSources) {
+                if (line.startsWith("  - ")) {
+                    String id = line.substring(4).strip();
+                    if (id.length() >= 2 && ((id.startsWith("\"") && id.endsWith("\""))
+                            || (id.startsWith("'") && id.endsWith("'")))) {
+                        id = id.substring(1, id.length() - 1);
+                    }
+                    if (!id.isBlank()) out.add(id);
+                } else if (!line.startsWith(" ")) {
+                    break;
+                }
+            }
+        }
+        return List.copyOf(out);
+    }
+
     /** 来源 id → 可展示卡片；找不到的 id 明确标成未命中，不伪造标题。 */
-    private java.util.List<MarkdownHtml.SourceCard> sourceCards(String accountId,
-                                                                List<String> sources) {
+    public java.util.List<MarkdownHtml.SourceCard> sourceCardsFor(String accountId,
+                                                                  List<String> sources) {
         if (sources == null || sources.isEmpty()) return List.of();
         var cards = new ArrayList<MarkdownHtml.SourceCard>(sources.size());
         for (String id : sources) {

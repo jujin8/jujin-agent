@@ -24,7 +24,8 @@ public final class SpaFallbackHandler implements RouteHandler {
      * 同时存在 literal 子节点和 wildcard（启动即失败），显式列表也更容易审计。
      */
     public static final java.util.List<String> PATHS = java.util.List.of(
-        "/chat", "/backtest", "/batch", "/sector", "/reports", "/content-index", "/settings");
+        "/chat", "/backtest", "/batch", "/sector", "/reports", "/reports/saved",
+        "/content-index", "/settings");
 
     @Override
     public void handle(HttpExchange ctx) throws Exception {
