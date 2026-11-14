@@ -123,7 +123,8 @@ public final class LlmAgentModel implements AgentModel {
             if (streamed != null) return streamed;
         }
 
-        JsonObject resp = client.chatTurn(messages, toolDefs);
+        var result = client.chatTurnResult(messages, toolDefs);
+        JsonObject resp = result.message();
         if (resp == null) return AgentReply.finalText("");
 
         String text = resp.getString("content");
@@ -137,8 +138,41 @@ public final class LlmAgentModel implements AgentModel {
             blocks.add(new AgentContentBlock.Text(text));
         }
         return new AgentReply(calls, blocks,
-            calls.isEmpty() ? ModelStopReason.END_TURN : ModelStopReason.TOOL_USE,
-            ModelUsage.empty());
+            modelStopReason(result.finishReason(), calls),
+            modelUsage(result.usage()));
+    }
+
+    /** 非流式 finish_reason → 模型停因；缺省时按是否有工具调用保守推断。 */
+    static ModelStopReason modelStopReason(String finishReason, List<AgentToolCall> calls) {
+        if (finishReason == null || finishReason.isBlank()) {
+            return calls.isEmpty() ? ModelStopReason.END_TURN : ModelStopReason.TOOL_USE;
+        }
+        return switch (finishReason) {
+            case "stop", "end_turn" -> ModelStopReason.END_TURN;
+            case "length", "max_tokens" -> ModelStopReason.MAX_TOKENS;
+            case "tool_calls", "tool_use" -> ModelStopReason.TOOL_USE;
+            case "content_filter", "refusal" -> ModelStopReason.REFUSAL;
+            default -> ModelStopReason.UNKNOWN;
+        };
+    }
+
+    /** 非流式 usage → 内部用量；缺字段按 0，不用猜测值。 */
+    static ModelUsage modelUsage(JsonObject usage) {
+        if (usage == null) return ModelUsage.empty();
+        return new ModelUsage(
+            longOf(usage, "prompt_tokens", longOf(usage, "input_tokens", 0)),
+            longOf(usage, "completion_tokens", longOf(usage, "output_tokens", 0)),
+            longOf(usage, "cache_creation_input_tokens", longOf(usage, "cache_creation_tokens", 0)),
+            longOf(usage, "cache_read_input_tokens", longOf(usage, "prompt_cache_hit_tokens", 0)));
+    }
+
+    private static long longOf(JsonObject object, String key, long fallback) {
+        try {
+            Long value = object.getLong(key);
+            return value == null ? fallback : value;
+        } catch (RuntimeException e) {
+            return fallback;
+        }
     }
 
     // ── 协议翻译 ─────────────────────────────────────────────

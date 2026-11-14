@@ -107,6 +107,10 @@ class LlmStreamingTest {
         var plain = new LlmAgentModel(client, "sys")
             .next(List.of(AgentMessage.user("hi")), List.of());
         assertEquals(FULL, plain.text());
+        assertEquals(com.jujin.agent.runtime.core.ModelStopReason.END_TURN,
+            plain.modelStopReason(), "非流式也要从 finish_reason 得到精确停因");
+        assertEquals(5, plain.usage().inputTokens(), "非流式 usage 必须来自上游");
+        assertEquals(5, plain.usage().outputTokens());
         assertTrue(deltas.size() == 3, "非流式不该再产生增量回调");
 
         assertEquals(1, streamHits.get(), "只有给了回调的那次走流式");

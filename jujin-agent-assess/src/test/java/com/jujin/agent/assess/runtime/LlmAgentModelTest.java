@@ -145,6 +145,36 @@ class LlmAgentModelTest {
     }
 
     @Test
+    void nonStreamReplyKeepsFinishReasonAndPreciseUsage() throws Exception {
+        LlmClient client = new LlmClient() {
+            @Override public JsonObject chatStructured(String s, String u) { return JsonUtils.parseObject("{}"); }
+            @Override public JsonObject chatTurn(List<Map<String, Object>> m, List<Tool> t) {
+                return JsonUtils.parseObject("{\"content\":\"半截\",\"reasoning_content\":\"想过\"}");
+            }
+            @Override public com.jujin.agent.assess.llm.LlmTurnResult chatTurnResult(
+                    List<Map<String, Object>> m, List<Tool> t) {
+                return new com.jujin.agent.assess.llm.LlmTurnResult(
+                    JsonUtils.parseObject("{\"content\":\"半截\",\"reasoning_content\":\"想过\"}"),
+                    "length",
+                    JsonUtils.parseObject("{\"prompt_tokens\":100,\"completion_tokens\":20,"
+                        + "\"cache_creation_input_tokens\":30,\"cache_read_input_tokens\":40}"));
+            }
+        };
+        var turn = new LlmAgentModel(client, "s")
+            .next(List.of(AgentMessage.user("x")), List.of());
+
+        assertEquals("半截", turn.text());
+        assertEquals(com.jujin.agent.runtime.core.ModelStopReason.MAX_TOKENS,
+            turn.modelStopReason());
+        assertEquals(100, turn.usage().inputTokens());
+        assertEquals(20, turn.usage().outputTokens());
+        assertEquals(30, turn.usage().cacheCreationTokens());
+        assertEquals(40, turn.usage().cacheReadTokens());
+        assertTrue(turn.blocks().stream().anyMatch(
+            b -> b instanceof com.jujin.agent.runtime.core.AgentContentBlock.Thinking));
+    }
+
+    @Test
     void responseWithoutToolCalls_becomesFinalText() throws Exception {
         var client = new FakeClient().reply("{\"content\":\"直接回答\"}");
         var turn = new LlmAgentModel(client, "s").next(List.of(AgentMessage.user("x")), List.of());

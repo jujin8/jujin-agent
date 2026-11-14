@@ -261,6 +261,17 @@ public class LlmClientDefault implements LlmClient {
         return resp.raw() != null ? resp.raw() : JsonUtils.parseObject("{}");
     }
 
+    @Override
+    public LlmTurnResult chatTurnResult(
+            List<Map<String, Object>> messages,
+            List<Tool> tools) throws IOException, InterruptedException {
+        var resp = callRaw(buildBodyWithTools(messages, tools));
+        return new LlmTurnResult(
+            resp.raw() != null ? resp.raw() : JsonUtils.parseObject("{}"),
+            resp.finishReason(),
+            resp.usage());
+    }
+
     /**
      * **流式**单轮 —— POST `stream:true`，逐行读 SSE，正文增量即时回调。
      *
@@ -653,7 +664,7 @@ public class LlmClientDefault implements LlmClient {
                 usage != null ? usage.toString() : "?",
                 reasoning != null ? reasoning.length() : -1);
         }
-        return new Message(msg, finish);
+        return new Message(msg, finish, json.getObject("usage"));
     }
 
     private static JsonObject parseJsonSafely(String content) {
@@ -724,7 +735,7 @@ public class LlmClientDefault implements LlmClient {
         return out.toString();
     }
 
-    private record Message(JsonObject raw, String finishReason) {
+    private record Message(JsonObject raw, String finishReason, JsonObject usage) {
         String getString(String key) { return raw != null ? raw.getString(key) : null; }
     }
 

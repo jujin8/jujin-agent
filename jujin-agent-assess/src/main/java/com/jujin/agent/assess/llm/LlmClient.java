@@ -92,6 +92,16 @@ public interface LlmClient {
     ) throws IOException, InterruptedException;
 
     /**
+     * 非流式调用，保留 message 之外的 finish_reason/usage。默认只包装
+     * {@link #chatTurn}；真实客户端覆写以提供精确元数据。
+     */
+    default LlmTurnResult chatTurnResult(
+            List<java.util.Map<String, Object>> messages,
+            List<Tool> tools) throws IOException, InterruptedException {
+        return LlmTurnResult.messageOnly(chatTurn(messages, tools));
+    }
+
+    /**
      * **流式**单轮：边收边把正文增量交给 {@code onContentDelta}，返回收敛后的完整一轮。
      *
      * <p><b>为什么要它</b>：非流式下，"agent 在想什么"只能到**工具粒度**可见
