@@ -42,6 +42,14 @@ class AgentLoopCancelTest {
 
         ScriptedModel then(AgentReply t) { script.add(t); return this; }
 
+        /** 返回前先执行一段（模拟模型调用期间用户按了停止）。 */
+        ScriptedModel then(AgentReply t, Runnable after) {
+            script.add(new Returning(t, after));
+            return this;
+        }
+
+        private record Returning(AgentReply reply, Runnable after) { }
+
         /** 抛之前先跑一段（模拟"上游炸了的同时用户刚好按了停止"）。 */
         ScriptedModel thenThrow(Throwable t, Runnable pre) {
             script.add(new Throwing(t, pre));
@@ -58,6 +66,10 @@ class AgentLoopCancelTest {
                 if (th.pre() != null) th.pre().run();
                 if (th.t() instanceof RuntimeException r) throw r;
                 throw new IllegalStateException(th.t());
+            }
+            if (next instanceof Returning r) {
+                if (r.after() != null) r.after().run();
+                return r.reply();
             }
             return (AgentReply) next;
         }
@@ -164,6 +176,46 @@ class AgentLoopCancelTest {
 
         assertEquals(StopReason.ABORTED, outcome.stop(), "用户按了停止，就别把方向引到上游");
         assertEquals(StopReason.ABORTED, finishedIn(seen).get(0).reason());
+    }
+
+    /** 最后一批工具里停止，恰好触到轮数上限：不能被 MAX_TURNS 盖成"做完了"。 */
+    @Test
+    void cancelOnLastToolAtMaxTurnsIsAborted() {
+        var cancelled = new AtomicBoolean(false);
+        var reg = new ToolRegistry().register(tool("a", () -> {
+            cancelled.set(true);
+            return "A";
+        }));
+        var model = new ScriptedModel()
+            .then(AgentReply.calls(AgentReply.call("c1", "a", Map.of())));
+        var seen = new ArrayList<AgentEvent>();
+
+        var outcome = new AgentLoop(1, 5, seen::add)
+            .run(model, reg, List.of(), "hi", cancelled::get);
+
+        assertEquals(StopReason.ABORTED, outcome.stop());
+        assertEquals(1, model.calls.get());
+        assertEquals(StopReason.ABORTED, finishedIn(seen).get(0).reason());
+    }
+
+    /** 模型调用期间停止：完整响应也不能被记成 MODEL_DONE。 */
+    @Test
+    void cancelDuringModelCallIsAbortedNotModelDone() {
+        var cancelled = new AtomicBoolean(false);
+        var model = new ScriptedModel()
+            .then(AgentReply.finalText("这半句话不该被当成完成"), () -> cancelled.set(true));
+        var seen = new ArrayList<AgentEvent>();
+
+        var outcome = new AgentLoop(5, 5, seen::add)
+            .run(model, new ToolRegistry(), List.of(), "hi", cancelled::get);
+
+        assertEquals(StopReason.ABORTED, outcome.stop());
+        assertNull(outcome.error(), "用户主动停止不是故障");
+        assertEquals(1, model.calls.get());
+        assertEquals(1, finishedIn(seen).size());
+        assertEquals(StopReason.ABORTED, finishedIn(seen).get(0).reason());
+        assertTrue(seen.stream().noneMatch(e -> e instanceof AgentEvent.ModelResponded),
+            "停止后不能再把这次响应当成正常模型回复广播出去");
     }
 
     /** 没有取消探针时行为一字不变（默认路径）。 */

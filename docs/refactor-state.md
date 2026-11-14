@@ -10,7 +10,7 @@
 | 项 | 值 |
 |---|---|
 | 模块数 | 17（`runtime / effects / storage / indicators / session / content / ledger / account / market / quant / judgment / assess / abilities / harness / app / cloud / cli`） |
-| 测试 | **1899 个，`mvn -o -DskipFrontend=true verify` BUILD SUCCESS**（六道构建护栏 + 上下文压缩离线评测 + 启动守卫） |
+| 测试 | **1907 个，`mvn -o -DskipFrontend=true verify` BUILD SUCCESS**（六道构建护栏 + 上下文压缩离线评测 + 启动守卫） |
 | 架构断言 | `scripts/check-retired.sh`（退场符号 + 模块依赖方向）、`scripts/check-deps.sh`（pom 声明 ↔ 实际引用）、`scripts/check-packages.sh`（quant 包依赖 DAG + 端口化债务**零容忍**）、`scripts/check-cycles.sh`（包级互相 import）、`scripts/check-unused-deps.sh`（外部依赖声明了却不用）、`scripts/check-spa-routes.sh`（前端顶层路由 ↔ SPA fallback 白名单）、`check-packages` ⑦（长活的唯一落点：`full(` 只许在 RunService、abilities 不得裸建线程）、`check-packages` ⑨（提示词装配的唯一落点：`PromptRules` 与 `SystemPrompts` 调用都只许在 `assess/render`，且 render 里装配点 ≥8）、`check-packages` ⑩（图机 `flow` 不得 import 任何节点实现；装配器不得逐个认识分析师）、`check-packages` ⑪（提示词**正文**只许在 `assess/render`，节点包里一个 text block 都不许有）、`check-packages` ⑫（业务日期只来自注入的 `Clock`，`judgment` 与 `assess/store` 不得直接 `LocalDate.now()`）——都绑在 `verify`；**各自的误报边界见下文「五道守卫」** |
 | 端口化债务 | **0** —— `abilities` / `app` 主源码对 `storage.db` 表级实现的 import 为 0；基线文件 `scripts/port-debt.txt` 为空，守卫**零容忍**（不是"只减不增"）。里程碑见「M1」 |
 | 成品 jar | `jujin-agent-app/target/jujin-agent.jar` 16.0 MB；TUI `jujin-agent-cli-0.1.12.jar` 1.7 MB |
@@ -1793,6 +1793,8 @@ JUL 配置在**类初始化**（第一次取 logger）时就已读完，于是�
 | 每轮开头（`model.next` 之前） | 停止 → 不发 `turn_started`，直接 `finished(ABORTED)` |
 | 每批工具逐个之前 | 停止 → 正在跑的不打断，**后面的不再开**（连 `tool_started` 都不发） |
 | 模型调用抛异常时 | 若已停止 → 记 `ABORTED`，不记 `MODEL_ERROR`（排查方向完全不同） |
+| 模型调用返回后 | 停止 → 不消费这次响应，直接 `ABORTED`，不能变成 `MODEL_DONE` |
+| 最后一批工具之后 | 停止 → `ABORTED`，避免恰好触顶时被 `MAX_TURNS` 盖掉 |
 | 在飞的模型调用 | **打断不了**，只能等它返回/超时（受限于阻塞 IO，已记录） |
 
 配套语义：
@@ -1802,8 +1804,8 @@ JUL 配置在**类初始化**（第一次取 logger）时就已读完，于是�
 - 被停止的轮次**不写 assistant 消息**：半截文本进了历史，下一轮模型会当成已经说完的话往下接
 - 停止标记在 `finally` 里读、随后清掉，不会漏到下一轮
 
-验证：`AgentLoopCancelTest` 6 例（首轮前停 / 轮间停 / 工具批中停 / 停在报错时优先 /
-无探针不变 / 停止流仍自洽）、`AgentTurnCancelTest` 4 例（**接线**：工具里翻标记 → 循环
+验证：`AgentLoopCancelTest` 8 例（首轮前停 / 轮间停 / 工具批中停 / 停在报错时优先 /
+模型返回后停 / 最后工具触顶停 / 无探针不变 / 停止流仍自洽）、`AgentTurnCancelTest` 4 例（**接线**：工具里翻标记 → 循环
 下一轮不再问模型）、`TurnRunnerLifecycleTest` +3 例（IDLE 而非 FAILED / 不误标 / 标记不串轮）。
 反向验证：移除三处检查 → 4 红；断开 `AgentTurn` 接线 → 1 红。
 
@@ -5004,4 +5006,10 @@ SSE + Webhook，无问题只记 INFO。审计仍只报告、不自动修复。
   server tool 计数；新增结构化 `LlmApiException` 和状态码重试策略；
 - `LlmHealthProbe` 通过 `/models` 验证 provider/key；`/api/analysis/health` 返回
   `llmStatus`；`jujin-gateway` 增加鉴权 `GET /v1/models`；
-- 测试 1868 → 1880；gateway 集成测试 4 通过。
+- 非流式缺 finish 按 `PROTOCOL`；Agent 非流式回合重试空正文/可重试错误，最终
+  AgentReply 使用最后一次响应的 finish/usage；流式未吐字时 NETWORK/5xx/429 可
+  回退非流式，401/中断/协议错误不回退；
+- 取消/断连对齐：线程中断统一 `INTERRUPTED`；流式逐行检查中断、下游消费者失败
+  按中断处理；空流首帧前断开按 `NETWORK`，已吐字后断开按 `INTERRUPTED`；
+  finish 后尾部断开保留完整 AgentReply；模型返回后检查取消，停止回合记 ABORTED；
+- 测试 1868 → 1907；gateway 集成测试 4 通过。

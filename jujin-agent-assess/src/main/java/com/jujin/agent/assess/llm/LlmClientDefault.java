@@ -347,9 +347,9 @@ public class LlmClientDefault implements LlmClient {
                     .join();
             } catch (java.util.concurrent.CompletionException ce) {
                 var cause = ce.getCause() != null ? ce.getCause() : ce;
-                if (cause instanceof InterruptedException ie) {
+                if (cause instanceof InterruptedException || isInterruption(cause)) {
                     Thread.currentThread().interrupt();
-                    throw LlmApiException.interrupted("LLM 流式请求被中断", ie);
+                    throw LlmApiException.interrupted("LLM 流式请求被中断", cause);
                 }
                 if (cause instanceof java.util.concurrent.TimeoutException) {
                     throw LlmApiException.network("LLM stream response headers timed out ("
@@ -393,6 +393,11 @@ public class LlmClientDefault implements LlmClient {
                 try {
                     var it = lines.iterator();
                     while (it.hasNext()) {
+                        // 线程中断是取消，不是上游故障：不能落到下面的 NETWORK 分支，
+                        // 更不能再回退/重问一次。逐行检查让"边吐字边取消"有一个安全点。
+                        if (Thread.currentThread().isInterrupted()) {
+                            throw LlmApiException.interrupted("LLM stream cancelled", null);
+                        }
                         String before = parser.contentSoFar();
                         boolean done = parser.acceptLine(it.next());
                         String after = parser.contentSoFar();
@@ -400,7 +405,15 @@ public class LlmClientDefault implements LlmClient {
                         if (after.length() > before.length()) {
                             if (firstTokenMs < 0) firstTokenMs = System.currentTimeMillis() - t0;
                             if (onContentDelta != null) {
-                                onContentDelta.accept(after.substring(before.length()));
+                                try {
+                                    onContentDelta.accept(after.substring(before.length()));
+                                } catch (RuntimeException consumerFailure) {
+                                    // 下游写 SSE 失败（客户端断开）不能被当成"上游流断了"
+                                    // 而继续读；也不能在已吐字后回退重问。
+                                    throw LlmApiException.interrupted(
+                                        "LLM stream consumer failed after partial content",
+                                        consumerFailure);
+                                }
                             }
                         }
                         if (done) break;
@@ -408,13 +421,30 @@ public class LlmClientDefault implements LlmClient {
                 } catch (RuntimeException e) {
                     Throwable cause = e.getCause() instanceof IOException
                         ? e.getCause() : e;
-                    if (timedOut.get()) {
+                    if (isInterruption(cause)) {
+                        Thread.currentThread().interrupt();
+                        throw LlmApiException.interrupted(
+                            "LLM stream interrupted", cause);
+                    }
+                    // finish_reason 已经到达：正文/工具调用已经完整，尾部 usage/[DONE]
+                    // 读取失败只是传输尾巴断了。不能把一条完整回复改判成 INTERRUPTED，
+                    // 否则流式和非流式对同一个完整响应会给出不同结果。
+                    if (cause instanceof IOException
+                            && parser.finishReason() != null
+                            && !parser.finishReason().isBlank()) {
+                        LOG.warn("LLM stream tail failed after finish_reason={} — "
+                            + "returning complete reply: {}", parser.finishReason(),
+                            cause.toString());
+                    } else if (timedOut.get()) {
                         throw LlmApiException.network("LLM stream body timed out ("
                             + deadlineSeconds + "s)", cause);
+                    } else {
+                        throw parser.hasPayload()
+                            ? LlmApiException.interrupted(
+                                "LLM stream interrupted after partial content", cause)
+                            : LlmApiException.network(
+                                "LLM stream read failed: " + cause.getMessage(), cause);
                     }
-                    throw parser.hasPayload()
-                        ? LlmApiException.interrupted("LLM stream interrupted after partial content", cause)
-                        : LlmApiException.network("LLM stream read failed: " + cause.getMessage(), cause);
                 } finally {
                     timeoutTask.cancel(false);
                 }
@@ -422,11 +452,20 @@ public class LlmClientDefault implements LlmClient {
                 watchdog.shutdownNow();
             }
 
+            if (Thread.currentThread().isInterrupted()) {
+                throw LlmApiException.interrupted("LLM stream cancelled", null);
+            }
             // 没有 finish_reason 且没有 [DONE]：连接提前结束，不能伪装成正常回复。
             if ((parser.finishReason() == null || parser.finishReason().isBlank())) {
                 if (parser.done()) {
                     throw LlmApiException.protocol(
                         "LLM stream ended with [DONE] but no finish_reason");
+                }
+                if (!parser.hasPayload()) {
+                    // 200 + 空流 = 连接在首帧前就断了，没有可重放的内容。
+                    // 非流式同形态是可重试的传输失败，这里也不能记成"已吐字后中断"。
+                    throw LlmApiException.network(
+                        "LLM stream ended before any content/finish_reason", null);
                 }
                 throw LlmApiException.interrupted(
                     "LLM stream ended before finish_reason/[DONE]", null);
@@ -671,6 +710,26 @@ public class LlmClientDefault implements LlmClient {
         }
     }
 
+    /**
+     * 这个异常是不是"线程被中断"（取消）。
+     *
+     * <p>JDK HttpClient 在读 body 时可能抛 {@link java.io.InterruptedIOException} /
+     * {@link java.nio.channels.ClosedByInterruptException}，也可能只是留下中断位；
+     * 只看 {@link InterruptedException} 会把它误判成可重试的网络故障。
+     */
+    private static boolean isInterruption(Throwable failure) {
+        if (Thread.currentThread().isInterrupted()) return true;
+        Throwable t = failure;
+        for (int depth = 0; t != null && depth < 8; depth++, t = t.getCause()) {
+            if (t instanceof InterruptedException
+                    || t instanceof java.io.InterruptedIOException
+                    || t instanceof java.nio.channels.ClosedByInterruptException) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     /** 连接级失败（区别于 API 返回非 200）— 这类失败重建 client 才有意义。 */
     private static boolean isConnectionLevel(IOException e) {
         String m = String.valueOf(e.getMessage()).toLowerCase(java.util.Locale.ROOT);
@@ -726,9 +785,9 @@ public class LlmClientDefault implements LlmClient {
                 .join();
         } catch (java.util.concurrent.CompletionException ce) {
             Throwable cause = ce.getCause() != null ? ce.getCause() : ce;
-            if (cause instanceof InterruptedException ie) {
+            if (cause instanceof InterruptedException || isInterruption(cause)) {
                 Thread.currentThread().interrupt();
-                throw LlmApiException.interrupted("LLM request interrupted", ie);
+                throw LlmApiException.interrupted("LLM request interrupted", cause);
             }
             if (cause instanceof java.util.concurrent.TimeoutException) {
                 throw LlmApiException.network("LLM request deadline exceeded ("
@@ -738,6 +797,9 @@ public class LlmClientDefault implements LlmClient {
                 throw LlmApiException.network("LLM request failed: " + cause, ioe);
             }
             throw LlmApiException.network("LLM request failed: " + cause, cause);
+        }
+        if (Thread.currentThread().isInterrupted()) {
+            throw LlmApiException.interrupted("LLM request cancelled", null);
         }
         if (resp.statusCode() != 200) {
             throw LlmApiException.http(resp.statusCode(), resp.body());

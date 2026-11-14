@@ -334,6 +334,15 @@ public final class AgentLoop {
                     List.copyOf(approvalsAsked), List.copyOf(toolRuns));
             }
 
+            // 模型调用期间用户按了停止：响应即使完整也不能当成 MODEL_DONE。
+            // 这是取消与流式/非流式共同的最后一道安全点 —— 否则用户明明停了，
+            // 却收到一条"已完成"的答复（而且会被写进会话历史）。
+            if (cancelled.getAsBoolean()) {
+                LOG.info("[agent] 第 {} 轮模型返回后检测到停止请求，按 ABORTED 收尾", turn);
+                return aborted(run, counts, turn, transcript,
+                    approvalsRequested, approvalsAsked, finalText, toolRuns);
+            }
+
             var calls = response.toolCalls();
             boolean hasText = response.text() != null && !response.text().isBlank();
             run.emit(new AgentEvent.ModelResponded(turn, calls.size(), hasText));
@@ -439,6 +448,12 @@ public final class AgentLoop {
                 toolRuns.add(new ToolRun(call.id(), call.name(), result.status(),
                     result.succeeded(), result.failed(), runError));
                 transcript.add(AgentMessage.tool(call.id(), call.name(), clip(result.text())));
+            }
+            // 最后一批工具执行期间按了停止：这一轮同样要收成 ABORTED。
+            // 没有这一处，恰好触到轮数上限时会被 MAX_TURNS 盖掉。
+            if (cancelled.getAsBoolean()) {
+                return aborted(run, counts, turn, transcript,
+                    approvalsRequested, approvalsAsked, finalText, toolRuns);
             }
         }
 

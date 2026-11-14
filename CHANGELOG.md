@@ -32,7 +32,13 @@
   非流式，401/中断/协议错误不回退；
 - Agent 非流式回合对空正文和可重试错误重试，最终 `AgentReply` 使用最后一次响应的
   finish/usage；流式回退后同样使用非流式最终响应的停因与 usage；
-- 测试 1868 → 1899；gateway 集成测试 4 通过。实测 local
+- 取消/断连对齐：线程中断统一映射 `INTERRUPTED` 且不重试/不回退；流式逐行检查中断，
+  下游增量消费者失败也按 `INTERRUPTED`；空流在首帧前断开按可重试 `NETWORK`，
+  已吐字后断流才按 `INTERRUPTED`；`finish_reason` 已到、尾部 usage/[DONE] 断开时
+  保留完整 `AgentReply`；
+- 模型调用返回后立即检查取消标记：用户停止的回合必须以 `ABORTED` 收尾，不能被
+  完整响应改写成 `MODEL_DONE`；
+- 测试 1868 → 1907；gateway 集成测试 4 通过。实测 local
   `/api/analysis/health` 返回 `llmStatus=ready`，`/api/chat` 正常返回。
 
 ---

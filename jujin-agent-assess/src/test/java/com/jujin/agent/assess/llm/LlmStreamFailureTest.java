@@ -8,10 +8,15 @@ import org.junit.jupiter.api.Test;
 
 import java.io.OutputStream;
 import java.net.InetSocketAddress;
+import java.net.ServerSocket;
+import java.net.Socket;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -294,6 +299,210 @@ class LlmStreamFailureTest {
         assertInstanceOf(LlmApiException.class, error.get());
         assertEquals(LlmApiException.Kind.INTERRUPTED,
             ((LlmApiException) error.get()).kind());
+    }
+
+    @Test
+    void emptyStreamBeforePayloadIsNetworkAndFallsBack() throws Exception {
+        var streams = new AtomicInteger();
+        var plains = new AtomicInteger();
+        server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        server.setExecutor(java.util.concurrent.Executors.newCachedThreadPool());
+        server.createContext("/v1/chat/completions", exchange -> {
+            String body = new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
+            boolean stream = body.contains("\"stream\":true");
+            if (stream) {
+                streams.incrementAndGet();
+                exchange.getResponseHeaders().add("Content-Type", "text/event-stream; charset=utf-8");
+                exchange.sendResponseHeaders(200, 0);
+                exchange.getResponseBody().close();   // 200 + 空流：首帧前就断了
+            } else {
+                plains.incrementAndGet();
+                byte[] bytes = ("{\"choices\":[{\"finish_reason\":\"stop\","
+                    + "\"message\":{\"content\":\"回退成功\"}}]}")
+                    .getBytes(StandardCharsets.UTF_8);
+                exchange.getResponseHeaders().add("Content-Type", "application/json");
+                exchange.sendResponseHeaders(200, bytes.length);
+                try (OutputStream out = exchange.getResponseBody()) { out.write(bytes); }
+            }
+        });
+        server.start();
+        var client = new LlmClientDefault("k",
+            "http://127.0.0.1:" + server.getAddress().getPort() + "/v1", "stub", 512);
+
+        var direct = assertThrows(LlmApiException.class, () -> client.chatTurnStream(
+            List.of(Map.of("role", "user", "content", "hi")), List.of(), d -> { }));
+        assertEquals(LlmApiException.Kind.NETWORK, direct.kind(),
+            "空流没有可重放内容，应按连接级失败处理而不是已吐字后中断");
+
+        var reply = new LlmAgentModel(client, "s", d -> { })
+            .next(List.of(AgentMessage.user("hi")), List.of());
+        assertEquals("回退成功", reply.text());
+        assertEquals(1, plains.get());
+        assertEquals(2, streams.get(), "直接探测一次 + AgentModel 流式尝试一次");
+    }
+
+    @Test
+    void streamThreadInterruptionIsTypedInterrupted() throws Exception {
+        var deltaSeen = new CountDownLatch(1);
+        server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        server.setExecutor(java.util.concurrent.Executors.newCachedThreadPool());
+        server.createContext("/v1/chat/completions", exchange -> {
+            exchange.getResponseHeaders().add("Content-Type", "text/event-stream; charset=utf-8");
+            exchange.sendResponseHeaders(200, 0);
+            try (OutputStream out = exchange.getResponseBody()) {
+                out.write(("data: {\"choices\":[{\"delta\":{\"content\":\"开始\"}}]}\n\n")
+                    .getBytes(StandardCharsets.UTF_8));
+                out.flush();
+                // 持续发 keep-alive，让被中断的读循环有机会走到行间检查点
+                for (int i = 0; i < 100; i++) {
+                    out.write(": ping\n\n".getBytes(StandardCharsets.UTF_8));
+                    out.flush();
+                    Thread.sleep(30);
+                }
+            } catch (Exception ignored) { }
+        });
+        server.start();
+        var client = new LlmClientDefault("k",
+            "http://127.0.0.1:" + server.getAddress().getPort() + "/v1", "stub", 512);
+
+        var error = new AtomicReference<Throwable>();
+        var thread = new Thread(() -> {
+            try {
+                client.chatTurnStream(
+                    List.of(Map.of("role", "user", "content", "hi")), List.of(),
+                    d -> deltaSeen.countDown());
+            } catch (Throwable e) {
+                error.set(e);
+            }
+        });
+        thread.start();
+        assertTrue(deltaSeen.await(2, TimeUnit.SECONDS), "应收到首个增量");
+        thread.interrupt();
+        thread.join(5_000);
+        assertFalse(thread.isAlive(), "中断后流式调用必须在有限时间内返回");
+        assertInstanceOf(LlmApiException.class, error.get());
+        assertEquals(LlmApiException.Kind.INTERRUPTED,
+            ((LlmApiException) error.get()).kind());
+    }
+
+    @Test
+    void streamConsumerFailureAfterContentIsInterrupted() throws Exception {
+        server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        server.setExecutor(java.util.concurrent.Executors.newCachedThreadPool());
+        server.createContext("/v1/chat/completions", exchange -> {
+            exchange.getResponseHeaders().add("Content-Type", "text/event-stream; charset=utf-8");
+            exchange.sendResponseHeaders(200, 0);
+            try (OutputStream out = exchange.getResponseBody()) {
+                out.write(("data: {\"choices\":[{\"delta\":{\"content\":\"半截\"}}]}\n\n")
+                    .getBytes(StandardCharsets.UTF_8));
+                out.flush();
+                Thread.sleep(2_000);
+            } catch (Exception ignored) { }
+        });
+        server.start();
+        var client = new LlmClientDefault("k",
+            "http://127.0.0.1:" + server.getAddress().getPort() + "/v1", "stub", 512);
+
+        var e = assertThrows(LlmApiException.class, () -> client.chatTurnStream(
+            List.of(Map.of("role", "user", "content", "hi")), List.of(),
+            d -> { throw new IllegalStateException("客户端断开"); }));
+        assertEquals(LlmApiException.Kind.INTERRUPTED, e.kind());
+    }
+
+    @Test
+    void streamTailFailureAfterFinishKeepsCompleteReply() throws Exception {
+        var frameSeen = new CountDownLatch(1);
+        try (var socket = new ServerSocket(0)) {
+            var serverThread = Thread.ofVirtual().start(() -> {
+                try (Socket client = socket.accept()) {
+                    byte[] body = ("data: {\"choices\":[{\"delta\":{\"content\":\"完成\"},"
+                        + "\"finish_reason\":\"stop\"}]}\n\n").getBytes(StandardCharsets.UTF_8);
+                    // 故意声明比实际更长的 Content-Length：finish_reason 已到、尾部断了
+                    String head = "HTTP/1.1 200 OK\r\n"
+                        + "Content-Type: text/event-stream\r\n"
+                        + "Content-Length: " + (body.length + 1024) + "\r\n"
+                        + "Connection: close\r\n\r\n";
+                    client.getOutputStream().write(head.getBytes(StandardCharsets.US_ASCII));
+                    client.getOutputStream().write(body);
+                    client.getOutputStream().flush();
+                    // 等客户端真正读到并回调，确保 body 错误发生在读尾部时，
+                    // 而不是在 sendAsync 阶段就把请求判失败。
+                    frameSeen.await(2, TimeUnit.SECONDS);
+                } catch (Exception ignored) { }
+            });
+            var client = new LlmClientDefault("k",
+                "http://127.0.0.1:" + socket.getLocalPort() + "/v1", "stub", 512);
+
+            var reply = client.chatTurnStream(
+                List.of(Map.of("role", "user", "content", "hi")), List.of(),
+                d -> frameSeen.countDown());
+            assertEquals("完成", reply.text());
+            assertEquals(com.jujin.agent.runtime.core.ModelStopReason.END_TURN,
+                reply.modelStopReason(), "finish_reason 已到就不能把完整响应当成断流");
+            serverThread.join(1_000);
+        }
+    }
+
+    @Test
+    void nonStreamTurnThreadInterruptionIsTypedInterrupted() throws Exception {
+        var arrived = new CountDownLatch(1);
+        server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        server.setExecutor(java.util.concurrent.Executors.newCachedThreadPool());
+        server.createContext("/v1/chat/completions", exchange -> {
+            arrived.countDown();
+            try { Thread.sleep(5_000); } catch (InterruptedException ignored) { }
+            exchange.close();
+        });
+        server.start();
+        var client = LlmClientDefault.withDeadlineSeconds("k",
+            "http://127.0.0.1:" + server.getAddress().getPort() + "/v1", "stub", 512, 2);
+
+        var error = new AtomicReference<Throwable>();
+        var thread = new Thread(() -> {
+            try {
+                client.chatTurnResult(
+                    List.of(Map.of("role", "user", "content", "hi")), List.of());
+            } catch (Throwable e) {
+                error.set(e);
+            }
+        });
+        thread.start();
+        assertTrue(arrived.await(2, TimeUnit.SECONDS));
+        thread.interrupt();
+        thread.join(5_000);
+        assertFalse(thread.isAlive(), "中断后 Agent 回合必须在有限时间内返回");
+        assertInstanceOf(LlmApiException.class, error.get());
+        assertEquals(LlmApiException.Kind.INTERRUPTED,
+            ((LlmApiException) error.get()).kind());
+        assertFalse(((LlmApiException) error.get()).retryable(),
+            "取消不是可重试的网络故障");
+    }
+
+    @Test
+    void streamFailureAfterContentDoesNotFallbackOrReturnPartialReply() throws Exception {
+        var plainCalls = new AtomicInteger();
+        LlmClient client = new LlmClient() {
+            @Override public com.jujin.freeway.commons.json.JsonObject chatStructured(String s, String u) {
+                return com.jujin.freeway.commons.json.JsonUtils.parseObject("{}");
+            }
+            @Override public com.jujin.freeway.commons.json.JsonObject chatTurn(
+                    List<Map<String, Object>> m, List<Tool> t) {
+                plainCalls.incrementAndGet();
+                return com.jujin.freeway.commons.json.JsonUtils.parseObject("{\"content\":\"不该重来\"}");
+            }
+            @Override public com.jujin.agent.runtime.core.AgentReply chatTurnStream(
+                    List<Map<String, Object>> m, List<Tool> t,
+                    java.util.function.Consumer<String> onContentDelta) throws java.io.IOException {
+                onContentDelta.accept("半截");
+                throw LlmApiException.interrupted("吐字后断开", null);
+            }
+        };
+
+        var e = assertThrows(LlmApiException.class,
+            () -> new LlmAgentModel(client, "s", d -> { })
+                .next(List.of(AgentMessage.user("hi")), List.of()));
+        assertEquals(LlmApiException.Kind.INTERRUPTED, e.kind());
+        assertEquals(0, plainCalls.get(), "已吐字后失败不能回退重问，否则同一段正文会发两遍");
     }
 
     @Test
