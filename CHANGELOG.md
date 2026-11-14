@@ -53,7 +53,9 @@
 - 已存报告浏览：`GET /api/reports` / `/api/reports/{id}` + `/reports/saved` 页面，
   详情从 Markdown 头恢复 sources 并返回来源卡片；ChatView 启动时加载历史
   citations，正文 `[E#]` 变为可点击的行内引用；
-- 测试 1913 → 1961；`mvn -o -DskipFrontend=true verify` 通过。
+- `ChatPrompt` 同上下文产生同一提示，变化只污染动态尾部；模板消息
+  `kind=TEMPLATE` 不进入跨轮历史；
+- 测试 1913 → 1963；`mvn -o -DskipFrontend=true verify` 通过。
 
 ---
 ## P0：模型回复协议、流式用量、错误分类与 /models 健康检查（2026-11-14）

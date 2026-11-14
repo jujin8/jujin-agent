@@ -31,6 +31,22 @@ class ChatPromptTest {
             "公共前缀只有 " + common + "，正文 " + ChatPrompt.CORE.length());
     }
 
+    /** 同样的动态上下文产生同样提示；只有日期变化时，差异在动态尾部。 */
+    @Test
+    void identicalContextIsStableAndChangedContextOnlyChangesTail() {
+        var a = ChatPrompt.build(new ChatContext(LocalDate.of(2026, 11, 11), "本地账户", "", ""));
+        var b = ChatPrompt.build(new ChatContext(LocalDate.of(2026, 11, 11), "本地账户", "", ""));
+        var c = ChatPrompt.build(new ChatContext(LocalDate.of(2026, 11, 12), "本地账户", "", ""));
+
+        assertEquals(a, b, "没有变化时不应制造新的提醒内容");
+        assertTrue(c.startsWith(ChatPrompt.CORE), "变化仍只能落在动态尾部");
+        assertNotEquals(a, c);
+        int common = 0;
+        int max = Math.min(a.length(), c.length());
+        while (common < max && a.charAt(common) == c.charAt(common)) common++;
+        assertTrue(common >= ChatPrompt.CORE.length(), "静态正文前缀必须保持不变");
+    }
+
     @Test
     void carriesTodayAndWeekday() {
         var p = ChatPrompt.build(new ChatContext(LocalDate.of(2026, 11, 11), "", "", ""));

@@ -94,6 +94,24 @@ class ConversationHistoryTest {
         assertEquals("正常回答", history.get(1).text());
     }
 
+    /** 模板回复即使被持久化，也不能作为下一轮上下文。 */
+    @Test
+    void templateRoundIsDroppedFromContext(@TempDir Path dir) {
+        var store = new SessionStore(dir);
+        var rec = new SessionRecorder(store, ACC, "s-template", null);
+        rec.message("user", "触发模板");
+        rec.message("assistant", "这是一条模板回复", List.of(),
+            "MODEL_DONE", "TEMPLATE", true);
+        rec.message("user", "正常问题");
+        rec.message("assistant", "正常回答");
+
+        var history = runTurn(runner(store, true, 24_000), "s-template", "下一问");
+
+        assertEquals(2, history.size(), history.toString());
+        assertEquals("正常问题", history.get(0).text());
+        assertEquals("正常回答", history.get(1).text());
+    }
+
     /** 失败轮没有 assistant 正文时，assistant_status 要把待配对的 user 一起丢掉。 */
     @Test
     void failedTurnStatusDropsItsUnansweredUser(@TempDir Path dir) {
