@@ -46,7 +46,9 @@
   assistant + 明确继续指令，按前缀重叠去重，usage 累加；续写失败保留半截正文，
   截断的 tool_calls 绝不续写/执行；JSON 结构化输出（含代码围栏）与
   web_search/web_fetch/doc_search 结果正文不续写；流式路径把续写新增部分继续推给 UI；
-- 测试 1913 → 1959；`mvn -o -DskipFrontend=true verify` 通过。
+  真实 `mimo-v2.6-flash` 冒烟已验证：低 max_tokens 长列表触发 3 次调用，
+  首轮 111 字符合并为 210 字符，finish 均为 `length`；
+- 测试 1913 → 1960；`mvn -o -DskipFrontend=true verify` 通过。
 
 ---
 ## P0：模型回复协议、流式用量、错误分类与 /models 健康检查（2026-11-14）
