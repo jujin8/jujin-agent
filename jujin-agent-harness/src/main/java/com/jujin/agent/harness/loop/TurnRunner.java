@@ -107,6 +107,16 @@ public final class TurnRunner implements AutoCloseable {
         /** 用户是否已请求中止这一轮（长时间任务应轮询）。 */
         boolean cancelled();
 
+        /**
+         * 本会话上一轮已用到的最大证据编号（E3 → 3）。
+         *
+         * <p>chat 的 [E#] 是会话级递增：新轮从这里继续，不能从 E1 重数。
+         * 默认 0 保持测试/无会话调用方的行为。
+         */
+        default int evidenceStartSeq() {
+            return 0;
+        }
+
         /** 记一条调试日志到会话事件流（可选）。 */
         void log(String message);
 
@@ -571,6 +581,19 @@ public final class TurnRunner implements AutoCloseable {
         @Override public String sessionId() { return sessionId; }
 
         @Override public boolean cancelled() { return isCancelled(accountId, sessionId); }
+
+        @Override public int evidenceStartSeq() {
+            int max = 0;
+            for (var e : recorder.history()) {
+                if (!"message".equals(e.type())) continue;
+                for (var c : com.jujin.agent.runtime.core.AgentCitationRegistry
+                        .fromMaps(e.data().get("citations"))) {
+                    var m = java.util.regex.Pattern.compile("E(\\d+)").matcher(c.id());
+                    if (m.matches()) max = Math.max(max, Integer.parseInt(m.group(1)));
+                }
+            }
+            return max;
+        }
 
         @Override public void log(String message) {
             // 只记 debug：会话事件流是给前端看的，不该被调试文本污染

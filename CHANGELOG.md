@@ -18,20 +18,22 @@
   回答的 user 不送模型；连续补充的 user 与随后 assistant 成组保留；摘要前缀保留；
 - 不单独实现 `latest_reminder` 角色：本项目每轮用 `ChatPrompt.build` 重建
   今天/账户/画像/记忆，动态提醒已经在 system prompt 中，历史快照反而会冲突；
-- 本地证据注册：chat 每轮创建 `EvidenceLedger`，经 `EvidenceAwareAbility`
-  传给 web_search/web_fetch/doc_search，`[E#]` 跨工具调用连续；结束轮次把
-  `E# + URL + 标题` 并入 citations（provider 原生引用仍按 URL 去重）；
+- 本地证据注册：chat 每轮从上一轮最大 `E#` 继续创建 `EvidenceLedger`，经
+  `EvidenceAwareAbility` 传给 web_search/web_fetch/doc_search；`[E#]` 在会话内
+  跨工具调用、跨轮递增；结束轮次把 `E# + URL + 标题` 并入 citations
+  （provider 原生引用仍按 URL 去重）；
 - 最终引用统一：`TurnExecution.Result` 同时给出 `finalReply`（`AgentReply`），
   provider 引用与本地 `[E#]` 证据都落在它的 `citations()` 里；`Result.citations`
   与该 AgentReply 保持一致，HTTP/Web 不再有第二套来源列表；
 - 多轮稳定：assistant 的 citations 随 `message` 事件持久化，`GET /api/chat/history`
-  可回放每个回答自己的来源；`[E#]` 是轮内作用域，回放给模型时剥掉旧标记，避免
-  上一轮 E1 被当成本轮证据；同一 URI 在一个账本里复用同一编号；
+  可回放每个回答自己的来源；新轮从历史 citations 的最大 E# 继续，**会话全局递增**；
+  回放给模型时剥掉旧标记，避免上一轮 E1 被当成本轮证据；同一 URI 在当前账本里
+  复用同一编号；
 - 自动续写：`agent.auto-continue` 默认开，chat 的 `LlmAgentModel` 在
   **有正文且无工具调用**的 `MAX_TOKENS` 响应上最多续写两次；续写请求带前半段
   assistant + 明确继续指令，按前缀重叠去重，usage 累加；续写失败保留半截正文，
   截断的 tool_calls 绝不续写/执行；流式路径把续写新增部分继续推给 UI；
-- 测试 1913 → 1939；`mvn -o -DskipFrontend=true verify` 通过。
+- 测试 1913 → 1940；`mvn -o -DskipFrontend=true verify` 通过。
 
 ---
 ## P0：模型回复协议、流式用量、错误分类与 /models 健康检查（2026-11-14）

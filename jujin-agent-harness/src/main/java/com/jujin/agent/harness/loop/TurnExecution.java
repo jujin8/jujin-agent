@@ -337,7 +337,7 @@ public final class TurnExecution {
                                         AbilityContext.EventSink events,
                                         com.jujin.agent.runtime.loop.AgentLoop.SteerFeed steers) {
         return ctx -> {
-            var evidenceLedger = new EvidenceLedger();
+            var evidenceLedger = new EvidenceLedger(ctx == null ? 0 : ctx.evidenceStartSeq());
             ToolRegistry tools = catalog.registryFor(new AbilityContext(
                 account == null ? AccountContext.LOCAL_ID : account.accountId(),
                 account == null ? AccountContext.LOCAL_ID : account.accountName(),
