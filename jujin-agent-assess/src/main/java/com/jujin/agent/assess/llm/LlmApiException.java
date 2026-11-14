@@ -71,6 +71,11 @@ public class LlmApiException extends IOException {
         return new LlmApiException(Kind.PROTOCOL, 0, message, false, null, null);
     }
 
+    /** 流式端点返回了非 SSE 内容；上层可据此退回非流式一次。 */
+    public static LlmApiException stream(String message) {
+        return new LlmApiException(Kind.STREAM, 0, message, false, null, null);
+    }
+
     public static LlmApiException interrupted(String message, Throwable cause) {
         return new LlmApiException(Kind.INTERRUPTED, 0, message, false, null, cause);
     }

@@ -104,6 +104,99 @@ class LlmStreamFailureTest {
     }
 
     @Test
+    void jsonResponseToStreamIsUnsupportedAndFallsBackToPlain() throws Exception {
+        var streams = new AtomicInteger();
+        var plains = new AtomicInteger();
+        server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        server.createContext("/v1/chat/completions", exchange -> {
+            String body = new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
+            boolean stream = body.contains("\"stream\":true");
+            if (stream) streams.incrementAndGet(); else plains.incrementAndGet();
+            byte[] bytes = ("{\"choices\":[{\"finish_reason\":\"stop\","
+                + "\"message\":{\"content\":\"普通响应\"}}]}")
+                .getBytes(StandardCharsets.UTF_8);
+            exchange.getResponseHeaders().add("Content-Type", "application/json");
+            exchange.sendResponseHeaders(200, bytes.length);
+            try (OutputStream out = exchange.getResponseBody()) { out.write(bytes); }
+        });
+        server.start();
+        var client = new LlmClientDefault("k",
+            "http://127.0.0.1:" + server.getAddress().getPort() + "/v1", "stub", 512);
+
+        var direct = assertThrows(LlmApiException.class, () -> client.chatTurnStream(
+            List.of(Map.of("role", "user", "content", "hi")), List.of(), d -> { }));
+        assertEquals(LlmApiException.Kind.STREAM, direct.kind());
+
+        var reply = new LlmAgentModel(client, "s", d -> { })
+            .next(List.of(AgentMessage.user("hi")), List.of());
+        assertEquals("普通响应", reply.text());
+        assertEquals(2, streams.get(), "直接探测一次 + AgentModel 流式尝试一次");
+        assertEquals(1, plains.get(), "流式被识别为不支持后只重问一次非流式");
+    }
+
+    @Test
+    void nonStreamMissingFinishReasonIsProtocolError() throws Exception {
+        server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        server.createContext("/v1/chat/completions", exchange -> {
+            byte[] bytes = ("{\"choices\":[{\"message\":{\"content\":\"ok\"}}]}")
+                .getBytes(StandardCharsets.UTF_8);
+            exchange.getResponseHeaders().add("Content-Type", "application/json");
+            exchange.sendResponseHeaders(200, bytes.length);
+            try (OutputStream out = exchange.getResponseBody()) { out.write(bytes); }
+        });
+        server.start();
+        var client = new LlmClientDefault("k",
+            "http://127.0.0.1:" + server.getAddress().getPort() + "/v1", "stub", 512);
+        var e = assertThrows(LlmApiException.class, () -> client.chatTurnResult(
+            List.of(Map.of("role", "user", "content", "hi")), List.of()));
+        assertEquals(LlmApiException.Kind.PROTOCOL, e.kind());
+    }
+
+    @Test
+    void streamDoneWithoutFinishReasonIsProtocolError() throws Exception {
+        server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        server.createContext("/v1/chat/completions", exchange -> {
+            exchange.getResponseHeaders().add("Content-Type", "text/event-stream; charset=utf-8");
+            exchange.sendResponseHeaders(200, 0);
+            try (OutputStream out = exchange.getResponseBody()) {
+                out.write("data: [DONE]\n\n".getBytes(StandardCharsets.UTF_8));
+            } catch (Exception ignored) { }
+        });
+        server.start();
+        var client = new LlmClientDefault("k",
+            "http://127.0.0.1:" + server.getAddress().getPort() + "/v1", "stub", 512);
+        var e = assertThrows(LlmApiException.class, () -> client.chatTurnStream(
+            List.of(Map.of("role", "user", "content", "hi")), List.of(), d -> { }));
+        assertEquals(LlmApiException.Kind.PROTOCOL, e.kind());
+    }
+
+    @Test
+    void streamNetworkFailureDoesNotFallbackToNonStream() throws Exception {
+        var plainCalls = new AtomicInteger();
+        LlmClient client = new LlmClient() {
+            @Override public com.jujin.freeway.commons.json.JsonObject chatStructured(String s, String u) {
+                return com.jujin.freeway.commons.json.JsonUtils.parseObject("{}");
+            }
+            @Override public com.jujin.freeway.commons.json.JsonObject chatTurn(
+                    List<Map<String, Object>> m, List<Tool> t) {
+                plainCalls.incrementAndGet();
+                return com.jujin.freeway.commons.json.JsonUtils.parseObject("{\"content\":\"不该走这里\"}");
+            }
+            @Override public com.jujin.agent.runtime.core.AgentReply chatTurnStream(
+                    List<Map<String, Object>> m, List<Tool> t,
+                    java.util.function.Consumer<String> onContentDelta) throws java.io.IOException {
+                throw LlmApiException.network("网络断开", null);
+            }
+        };
+
+        var e = assertThrows(LlmApiException.class,
+            () -> new LlmAgentModel(client, "s", d -> { })
+                .next(List.of(AgentMessage.user("hi")), List.of()));
+        assertEquals(LlmApiException.Kind.NETWORK, e.kind());
+        assertEquals(0, plainCalls.get(), "网络错误不应被误判为 SSE 不支持");
+    }
+
+    @Test
     void nonStreamThreadInterruptionIsTypedInterrupted() throws Exception {
         var arrived = new java.util.concurrent.CountDownLatch(1);
         server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);

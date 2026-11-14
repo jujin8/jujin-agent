@@ -277,6 +277,9 @@ public class LlmClientDefault implements LlmClient {
             List<Tool> tools) throws IOException, InterruptedException {
         try {
             var resp = callRaw(buildBodyWithTools(messages, tools));
+            if (resp.finishReason() == null || resp.finishReason().isBlank()) {
+                throw LlmApiException.protocol("LLM response missing finish_reason");
+            }
             return new LlmTurnResult(
                 resp.raw() != null ? resp.raw() : JsonUtils.parseObject("{}"),
                 resp.finishReason(),
@@ -361,6 +364,13 @@ public class LlmClientDefault implements LlmClient {
                 try { resp.body().close(); } catch (RuntimeException ignored) { }
                 throw LlmApiException.http(resp.statusCode(), "stream request failed");
             }
+            String contentType = resp.headers().firstValue("Content-Type").orElse("")
+                .toLowerCase(java.util.Locale.ROOT);
+            if (contentType.contains("application/json")) {
+                try { resp.body().close(); } catch (RuntimeException ignored) { }
+                throw LlmApiException.stream(
+                    "stream endpoint returned JSON instead of text/event-stream");
+            }
 
             var parser = new LlmStreamParser();
             long t0 = System.currentTimeMillis();
@@ -413,9 +423,13 @@ public class LlmClientDefault implements LlmClient {
             }
 
             // 没有 finish_reason 且没有 [DONE]：连接提前结束，不能伪装成正常回复。
-            if (!parser.done() && (parser.finishReason() == null || parser.finishReason().isBlank())) {
-                throw LlmApiException.interrupted("LLM stream ended before finish_reason/[DONE]",
-                    null);
+            if ((parser.finishReason() == null || parser.finishReason().isBlank())) {
+                if (parser.done()) {
+                    throw LlmApiException.protocol(
+                        "LLM stream ended with [DONE] but no finish_reason");
+                }
+                throw LlmApiException.interrupted(
+                    "LLM stream ended before finish_reason/[DONE]", null);
             }
             // usage 通常在流的最后一帧（`stream_options.include_usage`）；解析器若拿到就记
             try {
