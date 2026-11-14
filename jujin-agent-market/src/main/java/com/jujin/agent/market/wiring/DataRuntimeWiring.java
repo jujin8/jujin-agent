@@ -81,8 +81,9 @@ final class DataRuntimeWiring {
                     } catch (Exception e) {
                         LOG.debug("Sector warm-up skipped: {}", e.getMessage());
                     }
-                    // Fallback: Derive sector data from component stock prices (no push2 dependency)
-                    if (sectorCount < 50) {
+                    // SectorCollector 已在东财失败/缺类型时自动降级；这里只兜底
+                    // “采集器连 derived 也没产出”的情况，避免重复跑一遍全量 K 线。
+                    if (sectorCount == 0) {
                         try {
                             int d = c.get(SectorDerivedService.class).deriveAndStore();
                             if (d > 0) LOG.info("Warm-up derived {} sector entries from stock prices", d);

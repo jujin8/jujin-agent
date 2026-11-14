@@ -2,6 +2,21 @@
 
 > 最后更新: 2026-11-14 | jujin-agent v0.1.12
 
+## 板块采集降级、熔断与 stale 标记（2026-11-14）
+
+- 调查确认东财 `push2.eastmoney.com/api/qt/clist/get` 路径未变；当前失败为
+  非浏览器请求上下文下连接被重置（Empty reply），同一 host 的 `stock/get`/
+  `slist/get` 正常，浏览器板块页上下文可返回；
+- `SectorCollector` 在东财行业/概念采集失败或返回空时调用
+  `SectorDerivedService` 写入本地派生快照；定时任务和启动 warm-up 都走同一降级；
+- 东财采集失败后开启 5 分钟短熔断，下一次运行跳过 `clist` 探测，避免重复请求；
+- `/api/sectors/trend` 与 `/api/sectors/acceleration` 增加 `asOf`、`stale`、
+  `staleDays`；读取端在东财为空时可降级到 `derived`，并返回实际来源；
+- 新增 `SectorCircuitBreakerTest`、`SectorFreshnessTest`；测试 1860 → 1865，
+  `mvn -o -DskipFrontend=true verify` 通过；
+- 实测当前东财快照停留 2026-11-12，接口返回 `stale=true, staleDays=2`。
+
+---
 ## local 可用性修复（2026-11-14）
 
 - 数据就绪：`allFiveReady` 改为按缺口并集计算，修复缺口重叠导致的负数；

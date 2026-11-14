@@ -7,6 +7,7 @@ import com.jujin.agent.market.health.DataReadinessChecker;
 import com.jujin.agent.storage.port.SectorPort;
 import com.jujin.agent.market.collect.SectorCollector;
 import com.jujin.agent.market.service.FundamentalsRefreshService;
+import com.jujin.agent.market.service.SectorFreshness;
 import com.jujin.agent.market.derive.SectorAccelerationService;
 import com.jujin.agent.market.derive.SectorDerivedService;
 import com.jujin.agent.market.screener.MaGoldenCrossScreener;
@@ -200,10 +201,25 @@ public final class MarketDataHandlers {
                 from = to.minusDays(intParam(ctx, "days", 30));
             }
             var data = cache.query(source, type, from, to);
+            String actualSource = source;
+            // 东财不可用时，读取端也降级到 derived；采集端已写入 derived 快照。
+            if (data.isEmpty() && !"derived".equals(source)) {
+                var fallback = cache.query("derived", type, from, to);
+                if (!fallback.isEmpty()) {
+                    data = fallback;
+                    actualSource = "derived";
+                }
+            }
+            var latest = cache.latestDate(actualSource, type).orElse(null);
+            var fresh = SectorFreshness.of(latest, LocalDate.now());
             var hot = com.jujin.agent.market.derive.SectorHeat.findHottest(data, topN);
             var result = new LinkedHashMap<String, Object>();
-            result.put("source", source);
+            result.put("source", actualSource);
+            result.put("requestedSource", source);
             result.put("type", type);
+            result.put("asOf", latest == null ? null : latest.toString());
+            result.put("stale", fresh.stale() || data.isEmpty());
+            result.put("staleDays", fresh.staleDays());
             result.put("days", data.stream().map(d -> Map.of(
                 "date", d.date().toString(),
                 "sectors", d.sectors().stream().limit(topN)
@@ -223,17 +239,36 @@ public final class MarketDataHandlers {
 
     public static final class SectorAcceleration implements RouteHandler {
         private final SectorAccelerationService service;
-        public SectorAcceleration(@Inject SectorAccelerationService service) { this.service = service; }
+        private final SectorPort cache;
+        public SectorAcceleration(@Inject SectorAccelerationService service,
+                                  @Inject SectorPort cache) {
+            this.service = service;
+            this.cache = cache;
+        }
         @Override public void handle(HttpExchange ctx) throws Exception {
             String source = queryParam(ctx, "source", "eastmoney");
             String type = queryParam(ctx, "type", "concept");
             int days = intParam(ctx, "days", 7);
             int topN = intParam(ctx, "topN", 20);
             var data = service.analyze(source, type, days, topN);
+            String actualSource = source;
+            if (data.isEmpty() && !"derived".equals(source)) {
+                var fallback = service.analyze("derived", type, days, topN);
+                if (!fallback.isEmpty()) {
+                    data = fallback;
+                    actualSource = "derived";
+                }
+            }
+            var latest = cache.latestDate(actualSource, type).orElse(null);
+            var fresh = SectorFreshness.of(latest, LocalDate.now());
             var result = new LinkedHashMap<String, Object>();
-            result.put("source", source);
+            result.put("source", actualSource);
+            result.put("requestedSource", source);
             result.put("type", type);
             result.put("days", days);
+            result.put("asOf", latest == null ? null : latest.toString());
+            result.put("stale", fresh.stale() || data.isEmpty());
+            result.put("staleDays", fresh.staleDays());
             result.put("entries", data);
             ctx.sendJson(200, result);
         }

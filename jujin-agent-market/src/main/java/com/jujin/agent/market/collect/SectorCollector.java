@@ -1,6 +1,7 @@
 package com.jujin.agent.market.collect;
 
 import com.jujin.agent.market.service.DataFeed;
+import com.jujin.agent.market.derive.SectorDerivedService;
 import com.jujin.agent.storage.DataUtils;
 import com.jujin.agent.market.client.SignalDataClient;
 import com.jujin.agent.storage.db.SectorCache;
@@ -32,23 +33,54 @@ public final class SectorCollector {
     private final DataFeed dataFeed;
     private final SignalDataClient signalClient;
     private final com.jujin.agent.market.client.EastMoneyRateLimiter eastmoney;
+    private final SectorDerivedService derivedService;
+    private final SectorCircuitBreaker circuit = new SectorCircuitBreaker();
 
     @com.jujin.freeway.ioc.annotation.Inject
     public SectorCollector(SectorCache cache, DataFeed dataFeed, SignalDataClient signalClient,
-                           com.jujin.agent.market.client.EastMoneyRateLimiter eastmoney) {
+                           com.jujin.agent.market.client.EastMoneyRateLimiter eastmoney,
+                           SectorDerivedService derivedService) {
         this.cache = Objects.requireNonNull(cache, "cache");
         this.dataFeed = Objects.requireNonNull(dataFeed, "dataFeed");
         this.signalClient = Objects.requireNonNull(signalClient, "signalClient");
         this.eastmoney = Objects.requireNonNull(eastmoney, "eastmoney");
+        this.derivedService = Objects.requireNonNull(derivedService, "derivedService");
     }
 
     /** Collect today's sector data from all available sources. */
     public int collectAll() {
         LocalDate today = LocalDate.now();
-        int total = 0;
-        total += collectIndustry(today);
-        total += collectConcepts(today);
-        LOG.info("SectorCollector: collected {} sector entries total", total);
+        // 熔断只阻止“下一次运行”继续探测；同一次运行仍把行业和概念各试一遍，
+        // 避免行业失败时误伤本来可能成功的概念接口。
+        boolean circuitOpen = circuit.isOpen();
+        if (circuitOpen) {
+            LOG.warn("SectorCollector: EastMoney circuit open ({}), skip clist probes",
+                circuit.lastFailure());
+        }
+
+        int industry = circuitOpen ? 0 : collectIndustry(today);
+        int concepts = circuitOpen ? 0 : collectConcepts(today);
+        int total = industry + concepts;
+
+        // 东财任一类型没有拿到数据时，用本地 K 线 + 板块映射派生一份。
+        // 不能只打日志返回 0：下游的板块加速/趋势会继续读旧快照，看起来像“有数据”。
+        if (industry == 0 || concepts == 0) {
+            try {
+                int derived = derivedService.deriveAndStore();
+                if (derived > 0) {
+                    LOG.warn("SectorCollector: EastMoney unavailable/partial, stored {} derived sector entries",
+                        derived);
+                    total += derived;
+                } else {
+                    LOG.warn("SectorCollector: derived sector fallback produced 0 entries");
+                }
+            } catch (RuntimeException e) {
+                LOG.warn("SectorCollector: derived sector fallback failed: {}", e.getMessage());
+            }
+        }
+
+        LOG.info("SectorCollector: collected {} sector entries total (industry={}, concepts={})",
+            total, industry, concepts);
         return total;
     }
 
@@ -57,6 +89,7 @@ public final class SectorCollector {
         try {
             var ranks = fetchWithRetry(() -> signalClient.fetchIndustryRanking(), "eastmoney industry");
             if (!ranks.isEmpty()) {
+                circuit.recordSuccess();
                 var entries = ranks.stream()
                     .map(r -> new SectorEntry(
                         r.name(), r.changePct() != null ? r.changePct().doubleValue() : 0.0,
@@ -66,8 +99,13 @@ public final class SectorCollector {
                 LOG.info("SectorCollector: {} eastmoney industry sectors", entries.size());
                 return entries.size();
             }
+            circuit.recordFailure("industry ranking returned empty");
+            LOG.warn("SectorCollector: eastmoney industry returned empty; circuit opens for {}",
+                SectorCircuitBreaker.DEFAULT_COOLDOWN);
         } catch (Exception e) {
-            LOG.warn("SectorCollector: eastmoney industry failed after retries: {}", e.getMessage());
+            circuit.recordFailure(e.getMessage());
+            LOG.warn("SectorCollector: eastmoney industry failed after retries: {}; circuit opens for {}",
+                e.getMessage(), SectorCircuitBreaker.DEFAULT_COOLDOWN);
         }
         return 0;
     }
@@ -77,12 +115,18 @@ public final class SectorCollector {
         try {
             var concepts = fetchWithRetry(() -> fetchHotConcepts(), "eastmoney concepts");
             if (!concepts.isEmpty()) {
+                circuit.recordSuccess();
                 cache.append("eastmoney", "concept", today, concepts);
                 LOG.info("SectorCollector: {} eastmoney concept sectors", concepts.size());
                 return concepts.size();
             }
+            circuit.recordFailure("concept ranking returned empty");
+            LOG.warn("SectorCollector: eastmoney concepts returned empty; circuit opens for {}",
+                SectorCircuitBreaker.DEFAULT_COOLDOWN);
         } catch (Exception e) {
-            LOG.warn("SectorCollector: eastmoney concepts failed after retries: {}", e.getMessage());
+            circuit.recordFailure(e.getMessage());
+            LOG.warn("SectorCollector: eastmoney concepts failed after retries: {}; circuit opens for {}",
+                e.getMessage(), SectorCircuitBreaker.DEFAULT_COOLDOWN);
         }
         return 0;
     }
