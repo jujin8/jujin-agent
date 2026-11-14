@@ -3,9 +3,12 @@ package com.jujin.agent.runtime.core;
 import com.jujin.freeway.commons.json.JsonArray;
 import com.jujin.freeway.commons.json.JsonObject;
 
+import java.net.URI;
+import java.net.URISyntaxException;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 
 /**
@@ -13,7 +16,11 @@ import java.util.Map;
  *
  * <p>不同兼容网关的引用形状并不统一：OpenAI 的 {@code message.annotations[]}
  * 把 URL 放在 {@code url_citation} 里；也有网关直接给 {@code citations:["url"]}。
- * 这里只认 URL，标题/被引正文有就带上；**按 URL 去重并保持首次出现顺序**。
+ * 这里只认 URL，标题/被引正文有就带上；**按规范化 URL 去重并保持首次出现顺序**。
+ *
+ * <p>规范化处理：scheme/host 小写、去掉 {@code www.}、默认端口、fragment，
+ * 去掉 {@code utm_*} 跟踪参数，其余 query 排序。同一个页面即使被 provider 加了
+ * 跟踪参数、换了大小写或 www，也只保留一条来源。
  *
  * <p>引用文本不参与模型协议回放（历史里不发 citations），它只用于展示与审计。
  */
@@ -23,7 +30,7 @@ public final class AgentCitationRegistry {
 
     public void add(AgentCitation citation) {
         if (citation == null) return;
-        String url = citation.url() == null ? "" : citation.url().strip();
+        String url = canonicalUrl(citation.url());
         if (url.isEmpty()) return;
         var previous = byUrl.get(url);
         if (previous == null) {
@@ -31,11 +38,67 @@ public final class AgentCitationRegistry {
                 citation.citedText()));
             return;
         }
-        // 同一 URL 只补空字段，不覆盖先到的标题/正文/编号。
+        // 同一规范化 URL 只补空字段，不覆盖先到的标题/正文/编号。
         String id = previous.id().isBlank() ? citation.id() : previous.id();
         String title = previous.title().isBlank() ? citation.title() : previous.title();
         String cited = previous.citedText().isBlank() ? citation.citedText() : previous.citedText();
         byUrl.put(url, new AgentCitation(id, url, title, cited));
+    }
+
+    /**
+     * 引用 URL 的规范化键/展示值。
+     *
+     * <p>只处理 http/https；文档 id、相对路径等原样保留（trim 后）。
+     * 非法 URL 不抛异常，退回原字符串 —— 引用展示不能因一个坏链接整条失败。
+     */
+    static String canonicalUrl(String raw) {
+        String value = raw == null ? "" : raw.strip();
+        if (value.isEmpty()) return "";
+        URI uri;
+        try {
+            uri = new URI(value);
+        } catch (URISyntaxException e) {
+            return value;
+        }
+        String scheme = uri.getScheme();
+        String host = uri.getHost();
+        if (scheme == null || host == null || host.isBlank()) return value;
+        scheme = scheme.toLowerCase(Locale.ROOT);
+        if (!scheme.equals("http") && !scheme.equals("https")) return value;
+
+        host = host.toLowerCase(Locale.ROOT);
+        if (host.startsWith("www.")) host = host.substring(4);
+        int port = uri.getPort();
+        if ((scheme.equals("http") && port == 80)
+                || (scheme.equals("https") && port == 443)) {
+            port = -1;
+        }
+        String query = canonicalQuery(uri.getRawQuery());
+
+        var out = new StringBuilder(value.length());
+        out.append(scheme).append("://");
+        if (uri.getRawUserInfo() != null && !uri.getRawUserInfo().isBlank()) {
+            out.append(uri.getRawUserInfo()).append('@');
+        }
+        out.append(host);
+        if (port >= 0) out.append(':').append(port);
+        if (uri.getRawPath() != null) out.append(uri.getRawPath());
+        if (!query.isEmpty()) out.append('?').append(query);
+        return out.toString();
+    }
+
+    private static String canonicalQuery(String raw) {
+        if (raw == null || raw.isBlank()) return "";
+        var kept = new ArrayList<String>();
+        for (String pair : raw.split("&", -1)) {
+            if (pair.isBlank()) continue;
+            int eq = pair.indexOf('=');
+            String name = (eq < 0 ? pair : pair.substring(0, eq)).toLowerCase(Locale.ROOT);
+            if (name.startsWith("utm_")) continue;
+            kept.add(pair);
+        }
+        kept.sort(String::compareTo);
+        return String.join("&", kept);
     }
 
     public void addAll(List<AgentCitation> citations) {

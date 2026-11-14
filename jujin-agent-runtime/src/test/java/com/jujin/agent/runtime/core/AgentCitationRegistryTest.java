@@ -50,6 +50,29 @@ class AgentCitationRegistryTest {
     }
 
     @Test
+    void canonicalizesWwwCaseUtmFragmentAndQueryOrder() {
+        var registry = new AgentCitationRegistry();
+        registry.add(new AgentCitation(
+            "https://WWW.Example.com/News/1?utm_source=x&b=2&a=1#top", "甲", ""));
+        registry.add(new AgentCitation(
+            "https://example.com/News/1?a=1&b=2", "乙", ""));
+
+        var citations = registry.citations();
+        assertEquals(1, citations.size(), "同一页面必须合并");
+        assertEquals("https://example.com/News/1?a=1&b=2", citations.get(0).url());
+        assertEquals("甲", citations.get(0).title(), "首次出现的标题保留");
+    }
+
+    @Test
+    void canonicalizationKeepsMeaningfulQueryAndPath() {
+        assertEquals("https://a.example/Path?q=Hello",
+            AgentCitationRegistry.canonicalUrl(
+                "HTTPS://WWW.A.Example:443/Path?utm_medium=x&q=Hello#frag"));
+        assertEquals("doc-1", AgentCitationRegistry.canonicalUrl(" doc-1 "));
+        assertEquals("not a url", AgentCitationRegistry.canonicalUrl("not a url"));
+    }
+
+    @Test
     void serializesStableFieldsForEventsAndHttp() {
         var maps = AgentCitationRegistry.toMaps(java.util.List.of(
             new AgentCitation("https://a.example", "标题", "正文")));

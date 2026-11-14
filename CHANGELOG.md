@@ -6,6 +6,8 @@
 
 - 新增 `AgentCitationRegistry`：统一解析 OpenAI 兼容的 `annotations[]`
   （含嵌套 `url_citation`）与 `citations[]`，按 URL 去重并保持首次出现顺序；
+  去重前先规范化 URL：scheme/host 小写、去 `www.`、默认端口、fragment 和
+  `utm_*` 跟踪参数，其余 query 排序；
 - 流式 `LlmStreamParser` 与非流式 `LlmAgentModel` 都把引用挂到
   `AgentContentBlock.Text.citations`；`AgentReply.citations()` 可直接取全量来源；
 - `/api/chat` 响应增加 `citations`，会话 `model_responded` 事件同步携带来源；
@@ -34,7 +36,7 @@
   **有正文且无工具调用**的 `MAX_TOKENS` 响应上最多续写两次；续写请求带前半段
   assistant + 明确继续指令，按前缀重叠去重，usage 累加；续写失败保留半截正文，
   截断的 tool_calls 绝不续写/执行；流式路径把续写新增部分继续推给 UI；
-- 测试 1913 → 1941；`mvn -o -DskipFrontend=true verify` 通过。
+- 测试 1913 → 1943；`mvn -o -DskipFrontend=true verify` 通过。
 
 ---
 ## P0：模型回复协议、流式用量、错误分类与 /models 健康检查（2026-11-14）
