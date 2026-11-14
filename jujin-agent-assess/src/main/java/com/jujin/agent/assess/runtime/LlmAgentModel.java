@@ -112,6 +112,7 @@ public final class LlmAgentModel implements AgentModel {
                 });
             } catch (java.io.IOException streamFailure) {
                 if (emitted[0]) throw streamFailure;
+                if (!streamFallbackAllowed(streamFailure)) throw streamFailure;
                 LOG.warn("流式调用失败（尚未吐字），退回非流式：{}", streamFailure.getMessage());
             }
             if (streamed != null && !streamed.hasToolCalls()
@@ -165,6 +166,18 @@ public final class LlmAgentModel implements AgentModel {
         } catch (RuntimeException e) {
             return fallback;
         }
+    }
+
+    /**
+     * 流式失败后退回非流式只适用于“网关不支持 SSE / 连接级失败”；
+     * 401/402/413/协议错误/中断不应该再发一遍相同请求。
+     */
+    private static boolean streamFallbackAllowed(java.io.IOException failure) {
+        if (!(failure instanceof com.jujin.agent.assess.llm.LlmApiException api)) return true;
+        return api.kind() == com.jujin.agent.assess.llm.LlmApiException.Kind.NETWORK
+            || api.kind() == com.jujin.agent.assess.llm.LlmApiException.Kind.STREAM
+            || (api.kind() == com.jujin.agent.assess.llm.LlmApiException.Kind.HTTP
+                && (api.status() == 404 || api.status() == 405 || api.status() == 501));
     }
 
     // ── 协议翻译 ─────────────────────────────────────────────

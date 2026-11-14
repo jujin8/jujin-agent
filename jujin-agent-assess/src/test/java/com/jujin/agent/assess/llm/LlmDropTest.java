@@ -61,7 +61,8 @@ class LlmDropTest {
         assertTimeoutPreemptively(java.time.Duration.ofSeconds(20), () -> {
             var e = assertThrows(IOException.class,
                 () -> client.chatStructured("You are an analyst.", "600519"));
-            assertNotNull(e.getMessage());
+            assertInstanceOf(LlmApiException.class, e);
+            assertEquals(LlmApiException.Kind.NETWORK, ((LlmApiException) e).kind());
         }, "响应中途断开时必须有限时间内失败 —— 挂住会把整次诊断永久卡住");
     }
 }

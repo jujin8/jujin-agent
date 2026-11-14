@@ -243,7 +243,12 @@ public class LlmClientDefault implements LlmClient {
     @Override
     public JsonObject chatStructured(String systemPrompt, String userMessage)
         throws IOException, InterruptedException {
-        return call(buildBody(systemPrompt, userMessage));
+        try {
+            return call(buildBody(systemPrompt, userMessage));
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw LlmApiException.interrupted("LLM request interrupted", e);
+        }
     }
 
     /**
@@ -257,19 +262,29 @@ public class LlmClientDefault implements LlmClient {
         List<Map<String, Object>> messages,
         List<Tool> tools
     ) throws IOException, InterruptedException {
-        var resp = callRaw(buildBodyWithTools(messages, tools));
-        return resp.raw() != null ? resp.raw() : JsonUtils.parseObject("{}");
+        try {
+            var resp = callRaw(buildBodyWithTools(messages, tools));
+            return resp.raw() != null ? resp.raw() : JsonUtils.parseObject("{}");
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw LlmApiException.interrupted("LLM request interrupted", e);
+        }
     }
 
     @Override
     public LlmTurnResult chatTurnResult(
             List<Map<String, Object>> messages,
             List<Tool> tools) throws IOException, InterruptedException {
-        var resp = callRaw(buildBodyWithTools(messages, tools));
-        return new LlmTurnResult(
-            resp.raw() != null ? resp.raw() : JsonUtils.parseObject("{}"),
-            resp.finishReason(),
-            resp.usage());
+        try {
+            var resp = callRaw(buildBodyWithTools(messages, tools));
+            return new LlmTurnResult(
+                resp.raw() != null ? resp.raw() : JsonUtils.parseObject("{}"),
+                resp.finishReason(),
+                resp.usage());
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw LlmApiException.interrupted("LLM request interrupted", e);
+        }
     }
 
     /**
@@ -322,8 +337,28 @@ public class LlmClientDefault implements LlmClient {
                 .POST(HttpRequest.BodyPublishers.ofString(streamBody))
                 .build();
 
-            var resp = http.send(req, HttpResponse.BodyHandlers.ofLines());
+            HttpResponse<java.util.stream.Stream<String>> resp;
+            try {
+                resp = http.sendAsync(req, HttpResponse.BodyHandlers.ofLines())
+                    .orTimeout(deadlineSeconds, java.util.concurrent.TimeUnit.SECONDS)
+                    .join();
+            } catch (java.util.concurrent.CompletionException ce) {
+                var cause = ce.getCause() != null ? ce.getCause() : ce;
+                if (cause instanceof InterruptedException ie) {
+                    Thread.currentThread().interrupt();
+                    throw LlmApiException.interrupted("LLM 流式请求被中断", ie);
+                }
+                if (cause instanceof java.util.concurrent.TimeoutException) {
+                    throw LlmApiException.network("LLM stream response headers timed out ("
+                        + deadlineSeconds + "s)", cause);
+                }
+                if (cause instanceof IOException ioe) {
+                    throw LlmApiException.network("LLM stream request failed: " + cause, ioe);
+                }
+                throw LlmApiException.network("LLM stream request failed: " + cause, cause);
+            }
             if (resp.statusCode() / 100 != 2) {
+                try { resp.body().close(); } catch (RuntimeException ignored) { }
                 throw LlmApiException.http(resp.statusCode(), "stream request failed");
             }
 
@@ -331,21 +366,56 @@ public class LlmClientDefault implements LlmClient {
             long t0 = System.currentTimeMillis();
             long firstTokenMs = -1;
             JsonObject usageObj = null;
+            var timedOut = new java.util.concurrent.atomic.AtomicBoolean(false);
+            var watchdog = java.util.concurrent.Executors.newSingleThreadScheduledExecutor(
+                r -> {
+                    var t = new Thread(r, "llm-stream-deadline");
+                    t.setDaemon(true);
+                    return t;
+                });
             try (var lines = resp.body()) {
-                var it = lines.iterator();
-                while (it.hasNext()) {
-                    String before = parser.contentSoFar();
-                    boolean done = parser.acceptLine(it.next());
-                    String after = parser.contentSoFar();
-                    // 只交**新增**部分：外部拿到的是增量，不是累积快照
-                    if (after.length() > before.length()) {
-                        if (firstTokenMs < 0) firstTokenMs = System.currentTimeMillis() - t0;
-                        if (onContentDelta != null) {
-                            onContentDelta.accept(after.substring(before.length()));
+                // HttpRequest.timeout 只管到响应头；流式 body 可能在中途永久卡住。
+                // 用 watchdog 关闭 body，让读取线程拿到 IOException，而不是无限等待。
+                var timeoutTask = watchdog.schedule(() -> {
+                    timedOut.set(true);
+                    try { lines.close(); } catch (RuntimeException ignored) { }
+                }, deadlineSeconds, java.util.concurrent.TimeUnit.SECONDS);
+                try {
+                    var it = lines.iterator();
+                    while (it.hasNext()) {
+                        String before = parser.contentSoFar();
+                        boolean done = parser.acceptLine(it.next());
+                        String after = parser.contentSoFar();
+                        // 只交**新增**部分：外部拿到的是增量，不是累积快照
+                        if (after.length() > before.length()) {
+                            if (firstTokenMs < 0) firstTokenMs = System.currentTimeMillis() - t0;
+                            if (onContentDelta != null) {
+                                onContentDelta.accept(after.substring(before.length()));
+                            }
                         }
+                        if (done) break;
                     }
-                    if (done) break;
+                } catch (RuntimeException e) {
+                    Throwable cause = e.getCause() instanceof IOException
+                        ? e.getCause() : e;
+                    if (timedOut.get()) {
+                        throw LlmApiException.network("LLM stream body timed out ("
+                            + deadlineSeconds + "s)", cause);
+                    }
+                    throw parser.hasPayload()
+                        ? LlmApiException.interrupted("LLM stream interrupted after partial content", cause)
+                        : LlmApiException.network("LLM stream read failed: " + cause.getMessage(), cause);
+                } finally {
+                    timeoutTask.cancel(false);
                 }
+            } finally {
+                watchdog.shutdownNow();
+            }
+
+            // 没有 finish_reason 且没有 [DONE]：连接提前结束，不能伪装成正常回复。
+            if (!parser.done() && (parser.finishReason() == null || parser.finishReason().isBlank())) {
+                throw LlmApiException.interrupted("LLM stream ended before finish_reason/[DONE]",
+                    null);
             }
             // usage 通常在流的最后一帧（`stream_options.include_usage`）；解析器若拿到就记
             try {
@@ -355,9 +425,6 @@ public class LlmClientDefault implements LlmClient {
                 // 计量绝不打断请求
             }
             return parser.toReply();
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-            throw LlmApiException.interrupted("LLM 流式请求被中断", e);
         } finally {
             GLOBAL_CONCURRENCY.release();
         }
@@ -515,7 +582,7 @@ public class LlmClientDefault implements LlmClient {
                 java.util.concurrent.TimeUnit.SECONDS);
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
-            throw new IOException("LLM 并发槽位等待被中断", e);
+            throw LlmApiException.interrupted("LLM 并发槽位等待被中断", e);
         }
     }
 
@@ -605,6 +672,10 @@ public class LlmClientDefault implements LlmClient {
                 .join();
         } catch (java.util.concurrent.CompletionException ce) {
             Throwable cause = ce.getCause() != null ? ce.getCause() : ce;
+            if (cause instanceof InterruptedException ie) {
+                Thread.currentThread().interrupt();
+                throw LlmApiException.interrupted("LLM request interrupted", ie);
+            }
             if (cause instanceof java.util.concurrent.TimeoutException) {
                 throw LlmApiException.network("LLM request deadline exceeded ("
                     + deadlineSeconds + "s) — stale connection?", cause);

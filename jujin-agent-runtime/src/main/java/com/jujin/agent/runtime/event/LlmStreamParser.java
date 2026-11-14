@@ -119,6 +119,11 @@ public final class LlmStreamParser {
         return done;
     }
 
+    /** 是否已经产生了任何可见/可执行内容（用于区分“没开始的网络失败”和“中途断流”）。 */
+    public boolean hasPayload() {
+        return content.length() > 0 || thinking.length() > 0 || !toolCalls.isEmpty();
+    }
+
     public String finishReason() {
         return finishReason;
     }

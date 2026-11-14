@@ -24,6 +24,9 @@
 - 流式/非流式统一使用 `ModelStopReason.from`：`length` 优先映射 `MAX_TOKENS`，
   `stop + tool_calls` 归一为 `TOOL_USE`，缺 finish_reason 时有工具调用为
   `TOOL_USE`、否则 `UNKNOWN`；非流式工具解析复用 `ToolCallAccumulator`；
+- 错误/超时/中断统一为 `LlmApiException`：流式无 finish_reason 且无 `[DONE]` 按
+  `INTERRUPTED`，流式 body 卡住有 watchdog 超时，非流式线程中断也映射
+  `INTERRUPTED`；流式中断不再误触发非流式重问；
 - 测试 1868 → 1880；gateway 集成测试 4 通过。实测 local
   `/api/analysis/health` 返回 `llmStatus=ready`，`/api/chat` 正常返回。
 
