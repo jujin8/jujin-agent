@@ -50,6 +50,44 @@ class AgentCitationRegistryTest {
     }
 
     @Test
+    void parsesSourceCardMetadataAndPositions() {
+        var source = JsonUtils.parseObject("""
+            {"annotations":[{"type":"url_citation","url_citation":{
+              "url":"https://a.example/x","title":"甲","cited_text":"原文",
+              "site_name":"示例站","published_at":"2026-11-10","snippet":"摘要",
+              "start_index":3,"end_index":9}}]}
+            """);
+
+        var citations = AgentCitationRegistry.parse(source);
+
+        assertEquals(1, citations.size());
+        var c = citations.get(0);
+        assertEquals("示例站", c.siteName());
+        assertEquals("2026-11-10", c.publishedAt());
+        assertEquals("摘要", c.summary());
+        assertEquals(3, c.startIndex());
+        assertEquals(9, c.endIndex());
+    }
+
+    @Test
+    void mapsRoundTripSourceCardFields() {
+        var original = new AgentCitation("E1", "https://a.example/x", "甲", "原文",
+            "示例站", "2026-11-10", "摘要", 3, 9);
+
+        var restored = AgentCitationRegistry.fromMaps(
+            AgentCitationRegistry.toMaps(java.util.List.of(original)));
+
+        assertEquals(1, restored.size());
+        var c = restored.get(0);
+        assertEquals("E1", c.id());
+        assertEquals("示例站", c.siteName());
+        assertEquals("2026-11-10", c.publishedAt());
+        assertEquals("摘要", c.summary());
+        assertEquals(3, c.startIndex());
+        assertEquals(9, c.endIndex());
+    }
+
+    @Test
     void canonicalizesWwwCaseUtmFragmentAndQueryOrder() {
         var registry = new AgentCitationRegistry();
         registry.add(new AgentCitation(

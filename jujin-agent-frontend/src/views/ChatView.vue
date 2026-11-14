@@ -40,8 +40,12 @@
           <div v-if="m.citations?.length" class="chat-sources">
             <span class="sources-label">来源</span>
             <a v-for="(c, ci) in m.citations" :key="ci" :href="c.url" target="_blank"
-               rel="noreferrer" class="source-link">
-              <span v-if="c.id" class="source-id">[{{ c.id }}]</span>{{ c.title || c.url }}
+               rel="noreferrer" class="source-link" :title="c.summary || c.title || c.url">
+              <span v-if="c.id" class="source-id">[{{ c.id }}]</span>
+              <span>{{ c.title || c.url }}</span>
+              <span v-if="c.siteName || c.publishedAt" class="source-meta">
+                {{ [c.siteName, c.publishedAt].filter(Boolean).join(' · ') }}
+              </span>
             </a>
           </div>
         </div>
@@ -123,6 +127,11 @@ interface ChatCitation {
   id?: string
   url: string
   title?: string
+  siteName?: string
+  publishedAt?: string
+  summary?: string
+  startIndex?: number
+  endIndex?: number
 }
 
 interface ChatMsg {
@@ -391,6 +400,7 @@ function renderMarkdown(text: string): string {
 .sources-label { font-size: 12px; color: #888; }
 .source-link { font-size: 12px; color: #6ca8ff; text-decoration: none; max-width: 320px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .source-id { color: #aaa; margin-right: 2px; }
+.source-meta { color: #888; margin-left: 4px; font-size: 11px; }
 .source-link:hover { text-decoration: underline; }
 .dot { animation: blink 1.4s infinite; margin: 0 2px; color: #888; font-size: 20px; }
 .dot:nth-child(2) { animation-delay: .2s; }

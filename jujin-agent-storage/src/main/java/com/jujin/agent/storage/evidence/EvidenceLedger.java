@@ -1,5 +1,6 @@
 package com.jujin.agent.storage.evidence;
 
+import java.net.URI;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -20,8 +21,23 @@ import java.util.Map;
  */
 public final class EvidenceLedger {
 
-    /** 一条证据的索引项（只留定位所需，不存正文）。 */
-    public record Entry(String id, String sourceId, String title, String uri, LocalDate dated) {}
+    /**
+     * 一条证据的索引项。
+     *
+     * <p>只留定位与来源卡片所需；summary 是截断后的摘要，不是全文。
+     */
+    public record Entry(String id, String sourceId, String title, String uri, LocalDate dated,
+                        String siteName, String summary) {
+        public Entry {
+            siteName = siteName == null ? "" : siteName;
+            summary = summary == null ? "" : summary;
+        }
+
+        /** 兼容旧账本测试/调用。 */
+        public Entry(String id, String sourceId, String title, String uri, LocalDate dated) {
+            this(id, sourceId, title, uri, dated, "", "");
+        }
+    }
 
     private final List<Entry> entries = new ArrayList<>();
     /** URI → 已分配编号：同一来源在一次工具批里重复出现时不再发第二个 E#。 */
@@ -50,7 +66,8 @@ public final class EvidenceLedger {
         String existing = uri.isEmpty() ? null : byUri.get(uri);
         if (existing != null) return e.withId(existing);
         String id = "E" + (++seq);
-        entries.add(new Entry(id, e.sourceId(), e.title(), e.uri(), e.dated()));
+        entries.add(new Entry(id, e.sourceId(), e.title(), e.uri(), e.dated(),
+            siteName(e), summary(e)));
         if (!uri.isEmpty()) byUri.put(uri, id);
         return e.withId(id);
     }
@@ -80,6 +97,32 @@ public final class EvidenceLedger {
             sb.append('）');
         }
         return sb.toString();
+    }
+
+    /** 文章来源站点：优先 URL host，其次 authority/sourceId。 */
+    private static String siteName(Evidence e) {
+        String uri = e.uri() == null ? "" : e.uri().strip();
+        try {
+            var parsed = new URI(uri);
+            String host = parsed.getHost();
+            if (host != null && !host.isBlank()) {
+                host = host.toLowerCase(java.util.Locale.ROOT);
+                return host.startsWith("www.") ? host.substring(4) : host;
+            }
+        } catch (Exception ignored) {
+            // 本地文档 id / 相对锚点：用 authority/sourceId 兜底
+        }
+        if (e.authority() != null && !e.authority().isBlank()) return e.authority();
+        return e.sourceId() == null ? "" : e.sourceId();
+    }
+
+    /** 来源卡片摘要：截断但保留可读性，绝不把整篇正文塞进事件。 */
+    private static String summary(Evidence e) {
+        String text = e.note();
+        if (text == null || text.isBlank()) text = e.text();
+        if (text == null || text.isBlank()) return "";
+        String compact = text.replaceAll("\\s+", " ").strip();
+        return compact.length() <= 300 ? compact : compact.substring(0, 300) + "…";
     }
 
     private static String shorten(String s, int n) {

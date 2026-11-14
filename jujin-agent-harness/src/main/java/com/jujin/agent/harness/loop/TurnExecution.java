@@ -488,7 +488,10 @@ public final class TurnExecution {
             var citations = new AgentCitationRegistry();
             citations.addAll(outcome.citations());
             for (var e : evidenceLedger.entries()) {
-                citations.add(new AgentCitation(e.id(), e.uri(), e.title(), ""));
+                int[] pos = citationPosition(finalText, e.id());
+                citations.add(new AgentCitation(e.id(), e.uri(), e.title(), "",
+                    e.siteName(), e.dated() == null ? "" : e.dated().toString(),
+                    e.summary(), pos[0], pos[1]));
             }
             // 证据编号要跨轮持久化：即使这一轮失败/被停止、没有 assistant 消息，
             // 下一轮也要从本次已分配的 E# 之后继续，不能复用。
@@ -499,6 +502,9 @@ public final class TurnExecution {
                     m.put("id", e.id());
                     m.put("uri", e.uri());
                     m.put("title", e.title());
+                    if (!e.siteName().isBlank()) m.put("siteName", e.siteName());
+                    if (e.dated() != null) m.put("publishedAt", e.dated().toString());
+                    if (!e.summary().isBlank()) m.put("summary", e.summary());
                     entries.add(m);
                 }
                 try {
@@ -512,6 +518,16 @@ public final class TurnExecution {
                 outcome.turns(), outcome.toolCalls(), outcome.toolFailures(),
                 outcome.approvalsAsked(), citations.citations());
         };
+    }
+
+    /** 本地证据 [E#] 在最终正文里的字符区间；未引用时返回 [-1,-1]。 */
+    static int[] citationPosition(String text, String evidenceId) {
+        if (text == null || evidenceId == null || evidenceId.isBlank()) {
+            return new int[]{-1, -1};
+        }
+        String marker = "[" + evidenceId + "]";
+        int start = text.indexOf(marker);
+        return start < 0 ? new int[]{-1, -1} : new int[]{start, start + marker.length()};
     }
 
     /**

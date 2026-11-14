@@ -22,6 +22,7 @@ import com.jujin.agent.storage.evidence.EvidenceLedger;
 import org.junit.jupiter.api.Test;
 
 import java.time.Instant;
+import java.time.LocalDate;
 import java.util.ArrayDeque;
 import java.util.List;
 import java.util.Map;
@@ -74,8 +75,8 @@ class TurnExecutionEvidenceTest {
                 }
                 @Override public ToolResult invoke(Map<String, Object> args) {
                     var e = ledger.assign(new Evidence("web:search", "标题",
-                        "https://a.example", "正文", null, Instant.now(), null,
-                        "test", false, null));
+                        "https://a.example", "正文", LocalDate.of(2026, 11, 10),
+                        Instant.now(), null, "test", false, "摘要"));
                     return ToolResult.ok("[" + e.id() + "] 标题\nhttps://a.example\n正文");
                 }
             };

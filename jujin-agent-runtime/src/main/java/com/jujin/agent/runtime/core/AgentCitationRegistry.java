@@ -35,14 +35,22 @@ public final class AgentCitationRegistry {
         var previous = byUrl.get(url);
         if (previous == null) {
             byUrl.put(url, new AgentCitation(citation.id(), url, citation.title(),
-                citation.citedText()));
+                citation.citedText(), citation.siteName(), citation.publishedAt(),
+                citation.summary(), citation.startIndex(), citation.endIndex()));
             return;
         }
         // 同一规范化 URL 只补空字段，不覆盖先到的标题/正文/编号。
         String id = previous.id().isBlank() ? citation.id() : previous.id();
         String title = previous.title().isBlank() ? citation.title() : previous.title();
         String cited = previous.citedText().isBlank() ? citation.citedText() : previous.citedText();
-        byUrl.put(url, new AgentCitation(id, url, title, cited));
+        String site = previous.siteName().isBlank() ? citation.siteName() : previous.siteName();
+        String published = previous.publishedAt().isBlank()
+            ? citation.publishedAt() : previous.publishedAt();
+        String summary = previous.summary().isBlank() ? citation.summary() : previous.summary();
+        int start = previous.startIndex() >= 0 ? previous.startIndex() : citation.startIndex();
+        int end = previous.endIndex() >= 0 ? previous.endIndex() : citation.endIndex();
+        byUrl.put(url, new AgentCitation(id, url, title, cited, site, published, summary,
+            start, end));
     }
 
     /**
@@ -153,7 +161,28 @@ public final class AgentCitationRegistry {
         if (url == null || url.isBlank()) return;
         String title = firstString(object, "title", "name");
         String cited = firstString(object, "cited_text", "text");
-        add(new AgentCitation(url, title == null ? "" : title, cited == null ? "" : cited));
+        String site = firstString(object, "site_name", "siteName", "site", "source");
+        String published = firstString(object,
+            "published_at", "publishedAt", "page_age", "date", "dated");
+        String summary = firstString(object, "summary", "snippet", "description");
+        int start = firstInt(object, "start_index", "startIndex");
+        int end = firstInt(object, "end_index", "endIndex");
+        add(new AgentCitation("", url, title == null ? "" : title,
+            cited == null ? "" : cited, site == null ? "" : site,
+            published == null ? "" : published, summary == null ? "" : summary,
+            start, end));
+    }
+
+    private static int firstInt(JsonObject object, String... keys) {
+        for (String key : keys) {
+            Object value = object.get(key);
+            if (value instanceof Number n) return n.intValue();
+            if (value instanceof String s) {
+                try { return Integer.parseInt(s.strip()); }
+                catch (NumberFormatException ignored) { }
+            }
+        }
+        return -1;
     }
 
     private static String firstString(JsonObject object, String... keys) {
@@ -176,13 +205,27 @@ public final class AgentCitationRegistry {
                 stringValue(map.get("id")),
                 url,
                 stringValue(map.get("title")),
-                stringValue(map.get("citedText"))));
+                stringValue(map.get("citedText")),
+                stringValue(map.get("siteName")),
+                stringValue(map.get("publishedAt")),
+                stringValue(map.get("summary")),
+                intValue(map.get("startIndex")),
+                intValue(map.get("endIndex"))));
         }
         return registry.citations();
     }
 
     private static String stringValue(Object value) {
         return value == null ? "" : String.valueOf(value);
+    }
+
+    private static int intValue(Object value) {
+        if (value instanceof Number n) return n.intValue();
+        if (value instanceof String s) {
+            try { return Integer.parseInt(s.strip()); }
+            catch (NumberFormatException ignored) { }
+        }
+        return -1;
     }
 
     /** 便捷入口：独立解析一个响应对象（不保留登记处）。 */
@@ -202,6 +245,11 @@ public final class AgentCitationRegistry {
             m.put("url", c.url());
             m.put("title", c.title());
             if (!c.citedText().isBlank()) m.put("citedText", c.citedText());
+            if (!c.siteName().isBlank()) m.put("siteName", c.siteName());
+            if (!c.publishedAt().isBlank()) m.put("publishedAt", c.publishedAt());
+            if (!c.summary().isBlank()) m.put("summary", c.summary());
+            if (c.startIndex() >= 0) m.put("startIndex", c.startIndex());
+            if (c.endIndex() >= 0) m.put("endIndex", c.endIndex());
             out.add(m);
         }
         return List.copyOf(out);

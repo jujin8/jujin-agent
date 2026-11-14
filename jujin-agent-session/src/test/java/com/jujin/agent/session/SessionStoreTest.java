@@ -64,7 +64,8 @@ class SessionStoreTest {
     @Test
     void messageCitationsSurviveReopen(@TempDir Path dir) {
         var store = new SessionStore(dir);
-        var citation = new AgentCitation("E1", "https://a.example", "标题", "原文");
+        var citation = new AgentCitation("E1", "https://a.example", "标题", "原文",
+            "example.com", "2026-11-10", "摘要", 2, 6);
         store.appendMessage(ACC, "s1", "assistant", "结论 [E1]", List.of(citation), 1, 1_700_000_000_000L);
 
         var reopened = new SessionStore(dir);
@@ -74,6 +75,11 @@ class SessionStoreTest {
         assertEquals(1, messages.get(0).citations().size());
         assertEquals("E1", messages.get(0).citations().get(0).id());
         assertEquals("https://a.example", messages.get(0).citations().get(0).url());
+        assertEquals("example.com", messages.get(0).citations().get(0).siteName());
+        assertEquals("2026-11-10", messages.get(0).citations().get(0).publishedAt());
+        assertEquals("摘要", messages.get(0).citations().get(0).summary());
+        assertEquals(2, messages.get(0).citations().get(0).startIndex());
+        assertEquals(6, messages.get(0).citations().get(0).endIndex());
     }
 
     // ── live ────────────────────────────────────────────────
