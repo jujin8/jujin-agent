@@ -225,7 +225,7 @@ BFF 调用 jujin-agent / Token Gateway 时签发短期 JWT：
 **token audience 分开**：
 
 - BFF → jujin-agent：`aud = jujin-agent`；
-- jujin-agent → Token Gateway：`aud = token-gateway`。
+- jujin-agent → Token Gateway：`aud = jujin-gateway`。
 
 两者不能混用；agent 不能拿自己的入站 token 去调网关，BFF 也不应把网关 token
 下发给手机。

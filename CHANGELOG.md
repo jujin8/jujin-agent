@@ -5,7 +5,7 @@
 ## cloud LLM 接入 Token Gateway（2026-11-14）
 
 - `CloudAuthFilter` 在内部租户 JWT 校验后，通过 `JJ_BFF_URL` + `JJ_BFF_INTERNAL_KEY`
-  向 BFF 换取 `aud=token-gateway` token，并缓存到 `GatewayTokenRegistry`；
+  向 BFF 换取 `aud=jujin-gateway` token，并缓存到 `GatewayTokenRegistry`；
 - 支持 BFF 直接传 `X-Gateway-Token`（未来代理层可省一次内部调用）；
 - `TurnRunner` 在异步 turn 执行线程按 accountId 重新绑定 gateway token，
   解决 ScopedValue 不跨线程池传播导致的 401；
