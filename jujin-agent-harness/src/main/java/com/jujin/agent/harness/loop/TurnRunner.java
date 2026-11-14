@@ -413,6 +413,19 @@ public final class TurnRunner implements AutoCloseable {
      * <p>超预算时**从旧到新丢**，但至少保留最后一条 —— 宁可上下文紧一点，
      * 也不要出现"历史为空、模型以为第一次对话"。
      */
+    /** message 事件是否可进入上下文；缺少新元数据的老消息按可用处理。 */
+    private static boolean messageUsable(java.util.Map<String, Object> data) {
+        Object usable = data == null ? null : data.get("usable");
+        if (usable instanceof Boolean b && !b) return false;
+        if ("false".equalsIgnoreCase(String.valueOf(usable))) return false;
+        String kind = data == null ? "" : String.valueOf(data.getOrDefault("kind", ""));
+        if ("REFUSAL".equals(kind) || "TEMPLATE".equals(kind)
+                || "ERROR".equals(kind) || "TOOL_ONLY".equals(kind)) {
+            return false;
+        }
+        return !"REFUSAL".equals(String.valueOf(data.getOrDefault("stop", "")));
+    }
+
     /** 历史回放给模型时去掉上一轮的 [E#] 标记（引用由消息事件保存，不丢给用户）。 */
     static String stripCitationMarkers(String text) {
         return text == null ? "" : text.replaceAll("\\s*\\[E\\d+\\]", "").strip();
@@ -466,11 +479,24 @@ public final class TurnRunner implements AutoCloseable {
         // 2) 摘要之后的消息才进历史（之前的内容已经被它代表）
         var msgs = new java.util.ArrayList<com.jujin.agent.runtime.core.AgentMessage>();
         var seqOf = new java.util.ArrayList<Long>();
+        int pendingStart = -1;
+        boolean pendingUser = false;
         for (var e : events) {
             if (e.seq() <= coversUpTo) continue;
-            if (!com.jujin.agent.runtime.event.SessionEventType.MESSAGE.type().equals(e.type())) continue;
             var data = e.data();
             if (data == null) continue;
+            // 失败/停止轮次没有 assistant 正文时，用状态事件把待配对 user 一起丢掉。
+            if ("assistant_status".equals(e.type())) {
+                if (!messageUsable(data) && pendingUser) {
+                    while (msgs.size() > pendingStart) {
+                        msgs.remove(msgs.size() - 1);
+                        seqOf.remove(seqOf.size() - 1);
+                    }
+                    pendingUser = false;
+                }
+                continue;
+            }
+            if (!com.jujin.agent.runtime.event.SessionEventType.MESSAGE.type().equals(e.type())) continue;
             String role = String.valueOf(data.getOrDefault("role", ""));
             String text = String.valueOf(data.getOrDefault("text", ""));
             if (text.isBlank()) continue;
@@ -479,10 +505,31 @@ public final class TurnRunner implements AutoCloseable {
                 // 引用本身由 message 事件持久化，UI/历史仍能显示来源。
                 text = stripCitationMarkers(text);
             }
-            msgs.add("user".equals(role)
-                ? com.jujin.agent.runtime.core.AgentMessage.user(text)
-                : com.jujin.agent.runtime.core.AgentMessage.assistant(text));
-            seqOf.add(e.seq());
+            boolean usable = !"assistant".equals(role) || messageUsable(data);
+            if ("user".equals(role)) {
+                if (!pendingUser) {
+                    pendingStart = msgs.size();
+                    pendingUser = true;
+                }
+                msgs.add(com.jujin.agent.runtime.core.AgentMessage.user(text));
+                seqOf.add(e.seq());
+                continue;
+            }
+            if ("assistant".equals(role)) {
+                if (!usable) {
+                    if (pendingUser) {
+                        while (msgs.size() > pendingStart) {
+                            msgs.remove(msgs.size() - 1);
+                            seqOf.remove(seqOf.size() - 1);
+                        }
+                        pendingUser = false;
+                    }
+                    continue;
+                }
+                msgs.add(com.jujin.agent.runtime.core.AgentMessage.assistant(text));
+                seqOf.add(e.seq());
+                pendingUser = false;
+            }
         }
 
         if (digestText != null) {

@@ -135,15 +135,21 @@ public final class TurnFactory {
         // 本轮结束：邮箱里没被消费的补充转排队（不转就是"已补充但什么都没发生"）
         settleSteers(account, sessionId, turn.stoppedByUser());
         if (!turn.ok()) {
+            if (turn.reason() == null) recorder.assistantStatus(false, null, "ERROR");
             return new TurnOutcome(null, turn.error(), false, turn.reason(), turn.stoppedByUser());
         }
         var r = ref.get();
         String text = r == null || r.text() == null ? "" : r.text();
         // 被停止的轮次不写 assistant 消息：半截文本进了历史，下一轮模型会把
         // "我刚才说到一半"当成已经说完的话往下接
-        if (!turn.stoppedByUser()) {
-            recorder.message("assistant", text,
-                r == null ? java.util.List.of() : r.citations());
+        if (turn.stoppedByUser()) {
+            recorder.assistantStatus(false, r == null ? "ABORTED" : r.stop(), "ABORTED");
+        } else if (r == null || text.isBlank()) {
+            recorder.assistantStatus(false, r == null ? null : r.stop(),
+                r == null ? "ERROR" : r.messageKind());
+        } else {
+            recorder.message("assistant", text, r.citations(), r.stop(),
+                r.messageKind(), r.usableForContext());
         }
         return new TurnOutcome(text, null, turn.awaitingUser(), null, turn.stoppedByUser(),
             r == null ? null : r.stop(),
@@ -368,7 +374,11 @@ public final class TurnFactory {
     private void writeAssistant(SessionRecorder recorder, TurnExecution.Result r) {
         var fail = TurnExecution.failureReason(r);
         if (fail == null && r != null && r.text() != null && !r.text().isBlank()) {
-            recorder.message("assistant", r.text(), r.citations());
+            recorder.message("assistant", r.text(), r.citations(), r.stop(),
+                r.messageKind(), r.usableForContext());
+        } else {
+            recorder.assistantStatus(false, r == null ? null : r.stop(),
+                r == null ? "ERROR" : r.messageKind());
         }
     }
 

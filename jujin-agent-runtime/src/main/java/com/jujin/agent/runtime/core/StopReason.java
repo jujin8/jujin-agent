@@ -8,6 +8,8 @@ public enum StopReason {
     MAX_TURNS,
     /** 模型调用失败。 */
     MODEL_ERROR,
+    /** 模型明确拒绝回答（content_filter/refusal），不是系统故障。 */
+    REFUSAL,
     /**
      * 模型输出达到 max_tokens 上限，回答可能被截断。
      *

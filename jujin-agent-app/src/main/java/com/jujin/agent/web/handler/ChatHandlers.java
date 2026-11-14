@@ -183,6 +183,9 @@ public final class ChatHandlers {
                         item.put("citations", com.jujin.agent.runtime.core.AgentCitationRegistry
                             .toMaps(m.citations()));
                     }
+                    if (m.stop() != null && !m.stop().isBlank()) item.put("stop", m.stop());
+                    if (m.kind() != null && !m.kind().isBlank()) item.put("kind", m.kind());
+                    if (!m.usable()) item.put("usable", false);
                     msgs.add(item);
                 }
                 out.add(Map.of(

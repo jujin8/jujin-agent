@@ -82,6 +82,20 @@ class SessionStoreTest {
         assertEquals(6, messages.get(0).citations().get(0).endIndex());
     }
 
+    /** message 的 stop/kind/usable 元数据随事件持久化，历史 API 能恢复。 */
+    @Test
+    void messageStatusMetadataSurvivesReopen(@TempDir Path dir) {
+        var store = new SessionStore(dir);
+        var rec = new SessionRecorder(store, ACC, "s-meta", null);
+        rec.message("assistant", "我不能协助", List.of(), "REFUSAL", "REFUSAL", false);
+
+        var reopened = new SessionStore(dir);
+        var message = reopened.messages(ACC, "s-meta").get(0);
+        assertEquals("REFUSAL", message.stop());
+        assertEquals("REFUSAL", message.kind());
+        assertFalse(message.usable());
+    }
+
     // ── live ────────────────────────────────────────────────
 
     /** `live` 不落盘：重开一个 store 后必须为 false（否则崩溃后会说谎）。 */

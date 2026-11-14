@@ -169,12 +169,25 @@ public final class SessionRecorder {
      * **共享一条时间线**，不会出现"历史里有一句、事件流里没有"。
      */
     public void message(String role, String text) {
-        message(role, text, java.util.List.of());
+        message(role, text, java.util.List.of(), "", "", true);
     }
 
     /** 带引用的消息 —— assistant 的 [E#]/provider 来源随事件一起持久化，历史可回放。 */
     public void message(String role, String text,
                         java.util.List<com.jujin.agent.runtime.core.AgentCitation> citations) {
+        message(role, text, citations, "", "", true);
+    }
+
+    /**
+     * 带状态的消息。
+     *
+     * @param stop  模型/循环停因（MODEL_DONE/MAX_TOKENS/REFUSAL/…）
+     * @param kind  消息分类（ANSWER/INCOMPLETE/REFUSAL/ERROR/…）
+     * @param usable 是否可作为下一轮上下文
+     */
+    public void message(String role, String text,
+                        java.util.List<com.jujin.agent.runtime.core.AgentCitation> citations,
+                        String stop, String kind, boolean usable) {
         try {
             long s = store.nextSeq(accountId, sessionId);
             var data = new java.util.LinkedHashMap<String, Object>();
@@ -184,6 +197,9 @@ public final class SessionRecorder {
                 data.put("citations",
                     com.jujin.agent.runtime.core.AgentCitationRegistry.toMaps(citations));
             }
+            if (stop != null && !stop.isBlank()) data.put("stop", stop);
+            if (kind != null && !kind.isBlank()) data.put("kind", kind);
+            if (!usable) data.put("usable", false);
             var envelope = new EventProtocol.Envelope(EventProtocol.VERSION, s, "message",
                 System.currentTimeMillis(), data);
             store.append(accountId, sessionId, envelope);
@@ -191,6 +207,16 @@ public final class SessionRecorder {
         } catch (RuntimeException e) {
             LOG.debug("消息写入失败: {}", e.getMessage());
         }
+    }
+
+    /** 没有 assistant 正文的失败/停止轮次：给历史过滤器一个明确的结束标记。 */
+    public void assistantStatus(boolean usable, String stop, String kind) {
+        var data = new java.util.LinkedHashMap<String, Object>();
+        data.put("role", "assistant");
+        data.put("usable", usable);
+        if (stop != null && !stop.isBlank()) data.put("stop", stop);
+        if (kind != null && !kind.isBlank()) data.put("kind", kind);
+        progress("assistant_status", data);
     }
 
     /** 当前 turn 状态。 */

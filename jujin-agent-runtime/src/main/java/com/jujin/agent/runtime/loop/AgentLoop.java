@@ -371,6 +371,17 @@ public final class AgentLoop {
                 finalCitations = response.citations();
             }
 
+            // refusal 是模型的选择，不是正常完成；保留文本给客户端展示，
+            // 但消息状态标为不可用于后续上下文（TurnExecution 负责分类）。
+            if (response.modelStopReason() == ModelStopReason.REFUSAL) {
+                run.emit(new AgentEvent.Finished(StopReason.REFUSAL, turn,
+                    counts.toolCalls, counts.toolFailures));
+                return new Outcome(finalText, StopReason.REFUSAL, turn,
+                    counts.toolCalls, counts.toolFailures, List.copyOf(transcript),
+                    null, approvalsRequested, List.copyOf(approvalsAsked),
+                    List.copyOf(toolRuns), finalCitations);
+            }
+
             // 输出被 max_tokens 截断：不能执行半截 tool_calls，也不能记成正常收尾。
             if (response.modelStopReason() == ModelStopReason.MAX_TOKENS) {
                 run.emit(new AgentEvent.Finished(StopReason.MAX_TOKENS, turn,

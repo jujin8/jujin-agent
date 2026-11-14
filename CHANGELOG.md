@@ -21,6 +21,10 @@
   用户追问“继续”即可续写；没有正文才按失败处理；
 - 跨轮历史只保留“用户提问 + 助手回答”的可用轮次：孤立 assistant、末尾没有
   回答的 user 不送模型；连续补充的 user 与随后 assistant 成组保留；摘要前缀保留；
+- assistant `message` 事件增加 `stop/kind/usable`；无正文的失败/停止轮写
+  `assistant_status` 事件，历史过滤器把其待配对 user 一并丢弃；`REFUSAL`、
+  模板/错误、`MAX_TURNS` 不进入上下文，`MAX_TOKENS` 标为 `INCOMPLETE` 但保留
+  以便用户继续；模型 refusal 现在以 `StopReason.REFUSAL` 显式收尾；
 - 不单独实现 `latest_reminder` 角色：本项目每轮用 `ChatPrompt.build` 重建
   今天/账户/画像/记忆，动态提醒已经在 system prompt 中，历史快照反而会冲突；
 - 本地证据注册：chat 每轮从上一轮最大 `E#` 继续创建 `EvidenceLedger`，经
@@ -39,7 +43,7 @@
   **有正文且无工具调用**的 `MAX_TOKENS` 响应上最多续写两次；续写请求带前半段
   assistant + 明确继续指令，按前缀重叠去重，usage 累加；续写失败保留半截正文，
   截断的 tool_calls 绝不续写/执行；流式路径把续写新增部分继续推给 UI；
-- 测试 1913 → 1945；`mvn -o -DskipFrontend=true verify` 通过。
+- 测试 1913 → 1953；`mvn -o -DskipFrontend=true verify` 通过。
 
 ---
 ## P0：模型回复协议、流式用量、错误分类与 /models 健康检查（2026-11-14）

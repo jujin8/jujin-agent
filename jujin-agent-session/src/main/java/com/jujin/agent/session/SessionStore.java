@@ -419,13 +419,20 @@ public final class SessionStore implements SessionStorePort {
      * @param role user / assistant
      */
     public record Message(String role, String text, long at,
-                          List<AgentCitation> citations) {
+                          List<AgentCitation> citations,
+                          String stop, String kind, boolean usable) {
         public Message {
             citations = citations == null ? List.of() : List.copyOf(citations);
+            stop = stop == null ? "" : stop;
+            kind = kind == null ? "" : kind;
+        }
+
+        public Message(String role, String text, long at, List<AgentCitation> citations) {
+            this(role, text, at, citations, "", "", true);
         }
 
         public Message(String role, String text, long at) {
-            this(role, text, at, List.of());
+            this(role, text, at, List.of(), "", "", true);
         }
     }
 
@@ -456,9 +463,14 @@ public final class SessionStore implements SessionStorePort {
             if (!"message".equals(e.type())) continue;
             Object role = e.data().get("role");
             Object text = e.data().get("text");
+            Object usable = e.data().get("usable");
+            boolean ok = !(usable instanceof Boolean b && !b)
+                && !"false".equalsIgnoreCase(String.valueOf(usable));
             out.add(new Message(role == null ? "" : String.valueOf(role),
                 text == null ? "" : String.valueOf(text), e.at(),
-                AgentCitationRegistry.fromMaps(e.data().get("citations"))));
+                AgentCitationRegistry.fromMaps(e.data().get("citations")),
+                String.valueOf(e.data().getOrDefault("stop", "")),
+                String.valueOf(e.data().getOrDefault("kind", "")), ok));
         }
         return out;
     }

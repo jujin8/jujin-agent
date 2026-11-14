@@ -77,6 +77,58 @@ class ConversationHistoryTest {
             "持久化的原文/引用标记不能被模型视图的裁剪改掉");
     }
 
+    /** refusal 消息保留给用户，但不能连同提问一起进入下一轮上下文。 */
+    @Test
+    void refusalRoundIsDroppedFromContext(@TempDir Path dir) {
+        var store = new SessionStore(dir);
+        var rec = new SessionRecorder(store, ACC, "s-refusal", null);
+        rec.message("user", "问敏感问题");
+        rec.message("assistant", "我不能协助这个请求", List.of(), "REFUSAL", "REFUSAL", false);
+        rec.message("user", "换一个问题");
+        rec.message("assistant", "正常回答");
+
+        var history = runTurn(runner(store, true, 24_000), "s-refusal", "下一问");
+
+        assertEquals(2, history.size(), history.toString());
+        assertEquals("换一个问题", history.get(0).text());
+        assertEquals("正常回答", history.get(1).text());
+    }
+
+    /** 失败轮没有 assistant 正文时，assistant_status 要把待配对的 user 一起丢掉。 */
+    @Test
+    void failedTurnStatusDropsItsUnansweredUser(@TempDir Path dir) {
+        var store = new SessionStore(dir);
+        var rec = new SessionRecorder(store, ACC, "s-failed", null);
+        rec.message("user", "第一次失败的问题");
+        rec.assistantStatus(false, null, "ERROR");
+        rec.message("user", "第二次成功的问题");
+        rec.message("assistant", "成功回答");
+
+        var history = runTurn(runner(store, true, 24_000), "s-failed", "下一问");
+
+        assertEquals(2, history.size(), history.toString());
+        assertEquals("第二次成功的问题", history.get(0).text());
+        assertEquals("成功回答", history.get(1).text());
+    }
+
+    /** 同一轮连续补充的 user 在失败状态下也要一起清掉，不能配到下一轮回答。 */
+    @Test
+    void failedStatusDropsAllPendingSteerUsers(@TempDir Path dir) {
+        var store = new SessionStore(dir);
+        var rec = new SessionRecorder(store, ACC, "s-failed-steer", null);
+        rec.message("user", "问题一");
+        rec.message("user", "补充一");
+        rec.assistantStatus(false, null, "ERROR");
+        rec.message("user", "问题二");
+        rec.message("assistant", "回答二");
+
+        var history = runTurn(runner(store, true, 24_000), "s-failed-steer", "下一问");
+
+        assertEquals(2, history.size(), history.toString());
+        assertEquals("问题二", history.get(0).text());
+        assertEquals("回答二", history.get(1).text());
+    }
+
     /** 关掉开关 = 回到旧行为（每轮全新对话），便于对比与回滚。 */
     @Test
     void disabledSwitchYieldsNoHistory(@TempDir Path dir) {

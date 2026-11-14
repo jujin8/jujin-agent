@@ -224,8 +224,32 @@ public final class TurnExecution {
 
         private static ModelStopReason modelStop(String stop) {
             return "MAX_TOKENS".equals(stop) ? ModelStopReason.MAX_TOKENS
+                : "REFUSAL".equals(stop) ? ModelStopReason.REFUSAL
                 : "MODEL_DONE".equals(stop) ? ModelStopReason.END_TURN
                 : ModelStopReason.UNKNOWN;
+        }
+
+        /** 消息状态机使用的稳定分类。 */
+        public String messageKind() {
+            return switch (stop == null ? "" : stop) {
+                case "MODEL_DONE" -> "ANSWER";
+                case "MAX_TOKENS" -> "INCOMPLETE";
+                case "REFUSAL" -> "REFUSAL";
+                case "MAX_TURNS" -> "INCOMPLETE";
+                case "ABORTED" -> "ABORTED";
+                default -> "ERROR";
+            };
+        }
+
+        /** 是否可以作为下一轮的对话历史（失败/refusal/空回答不进入）。 */
+        public boolean usableForContext() {
+            if (text == null || text.isBlank()) return false;
+            return switch (messageKind()) {
+                case "ANSWER" -> true;
+                // 截断回答保留，用户可继续；max_turns 已不完整，按失败上下文处理。
+                case "INCOMPLETE" -> "MAX_TOKENS".equals(stop);
+                default -> false;
+            };
         }
     }
 
@@ -252,6 +276,7 @@ public final class TurnExecution {
         String stop = r.stop() == null ? "" : r.stop();
         return switch (stop) {
             case "MODEL_ERROR" -> "模型调用失败";
+            case "REFUSAL" -> null;   // 模型拒绝回答：保留可见文本，但不进入后续上下文
             case "MAX_TOKENS" -> (r.text() == null || r.text().isBlank())
                 ? "模型输出达到上限且没有内容" : null;
             case "NO_MODEL" -> r.text() == null || r.text().isBlank() ? "未配置 LLM 客户端" : r.text();

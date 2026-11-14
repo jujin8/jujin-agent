@@ -10,6 +10,13 @@ import com.jujin.agent.harness.session.SessionHub;
 import com.jujin.agent.effects.ApprovalPolicy;
 import com.jujin.agent.runtime.core.Sensitivity;
 import com.jujin.agent.runtime.core.ToolSpec;
+import com.jujin.agent.runtime.core.AgentModel;
+import com.jujin.agent.runtime.core.AgentReply;
+import com.jujin.agent.runtime.core.Sensitivity;
+import com.jujin.agent.runtime.tool.Ability;
+import com.jujin.agent.runtime.tool.AbilityContext;
+import com.jujin.agent.runtime.tool.Tool;
+import com.jujin.agent.runtime.tool.ToolResult;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -67,6 +74,45 @@ class TurnFactoryTest {
         assertEquals(com.jujin.agent.runtime.tool.ToolGate.Decision.ASK,
             factory.policyFor(ACC, SID, true).decide(writeTool("add_to_watchlist")),
             "授权是按工具粒度的，不影响其它写工具");
+    }
+
+    /** 成功消息带 stop/kind/usable，历史 API 能据此判断是否可作为上下文。 */
+    @Test
+    void successfulAssistantMessageCarriesStatusMetadata(@TempDir Path dir) {
+        var store = new SessionStore(dir);
+        var turns = new TurnRunner(store, new SessionHub(store));
+        var async = new AsyncTurns(turns);
+        var ability = new Ability() {
+            @Override public String id() { return "demo"; }
+            @Override public String name() { return "demo"; }
+            @Override public String description() { return "demo"; }
+            @Override public List<Tool> toolsFor(AbilityContext ctx) {
+                return List.of(new Tool() {
+                    @Override public String name() { return "ping"; }
+                    @Override public String description() { return "ping"; }
+                    @Override public Sensitivity sensitivity() { return Sensitivity.READ; }
+                    @Override public java.util.Map<String, Object> parametersSchema() {
+                        return java.util.Map.of("type", "object", "properties", java.util.Map.of());
+                    }
+                    @Override public ToolResult invoke(java.util.Map<String, Object> args) {
+                        return ToolResult.ok("pong");
+                    }
+                });
+            }
+        };
+        AgentModel model = (history, tools) -> AgentReply.finalText("答");
+        var turn = new TurnExecution(new AbilityCatalog(List.of(ability)), model,
+            ApprovalPolicy.permissive());
+        var factory = new TurnFactory(turns, async, turn, new ApprovalGrants(), store);
+
+        var outcome = factory.runInteractive(AccountContext.local(), "meta", "你好", false);
+
+        assertTrue(outcome.ok(), outcome.error());
+        var assistant = store.messages(ACC, "meta").stream()
+            .filter(m -> "assistant".equals(m.role())).findFirst().orElseThrow();
+        assertEquals("MODEL_DONE", assistant.stop());
+        assertEquals("ANSWER", assistant.kind());
+        assertTrue(assistant.usable());
     }
 
     /**

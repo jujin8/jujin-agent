@@ -352,10 +352,15 @@ public final class PostgresSessionStore implements SessionStorePort {
             if (!"message".equals(e.type())) continue;
             Object role = e.data().get("role");
             Object text = e.data().get("text");
+            Object usable = e.data().get("usable");
+            boolean ok = !(usable instanceof Boolean b && !b)
+                && !"false".equalsIgnoreCase(String.valueOf(usable));
             out.add(new SessionStore.Message(role == null ? "" : String.valueOf(role),
                 text == null ? "" : String.valueOf(text), e.at(),
                 com.jujin.agent.runtime.core.AgentCitationRegistry
-                    .fromMaps(e.data().get("citations"))));
+                    .fromMaps(e.data().get("citations")),
+                String.valueOf(e.data().getOrDefault("stop", "")),
+                String.valueOf(e.data().getOrDefault("kind", "")), ok));
         }
         return out;
     }

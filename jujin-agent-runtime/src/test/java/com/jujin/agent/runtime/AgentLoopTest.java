@@ -281,6 +281,26 @@ class AgentLoopTest {
                 .map(AgentEvent.Finished.class::cast).findFirst().orElseThrow().reason());
     }
 
+    /** 模型明确 refusal：保留可见文本，但循环用 REFUSAL 收尾，不当正常完成。 */
+    @Test
+    void refusalIsExplicitStopNotModelDone() {
+        var reply = new AgentReply(List.of(),
+            List.of(new AgentContentBlock.Text("我不能协助这个请求")),
+            ModelStopReason.REFUSAL,
+            com.jujin.agent.runtime.core.ModelUsage.empty());
+        var model = new ScriptedModel().then(reply);
+        var events = new ArrayList<AgentEvent>();
+
+        var outcome = new AgentLoop(5, 5, events::add).run(model, new ToolRegistry(), "hi");
+
+        assertEquals(StopReason.REFUSAL, outcome.stop());
+        assertEquals("我不能协助这个请求", outcome.finalText());
+        assertNull(outcome.error(), "refusal 不是模型故障");
+        assertEquals(StopReason.REFUSAL,
+            events.stream().filter(AgentEvent.Finished.class::isInstance)
+                .map(AgentEvent.Finished.class::cast).findFirst().orElseThrow().reason());
+    }
+
     /** 引用随最终 AgentReply 进入 Outcome，供同步 HTTP/事件流展示。 */
     @Test
     void citationsFromFinalReplyAreKeptInOutcome() {
