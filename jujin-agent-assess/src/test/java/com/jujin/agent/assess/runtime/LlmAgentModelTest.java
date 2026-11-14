@@ -175,6 +175,26 @@ class LlmAgentModelTest {
     }
 
     @Test
+    void nonStreamCitationsAreAttachedAndDeduplicated() throws Exception {
+        var client = new FakeClient().reply("""
+            {"content":"结论",
+             "annotations":[
+               {"type":"url_citation","url_citation":{"url":"https://a.example","title":"来源"}},
+               {"type":"url_citation","url_citation":{"url":"https://a.example","title":""}}],
+             "citations":["https://b.example"]}
+            """);
+
+        var turn = new LlmAgentModel(client, "s")
+            .next(List.of(AgentMessage.user("x")), List.of());
+
+        assertEquals(2, turn.citations().size());
+        assertEquals("https://a.example", turn.citations().get(0).url());
+        assertEquals("来源", turn.citations().get(0).title());
+        assertEquals("https://b.example", turn.citations().get(1).url());
+        assertEquals("结论", turn.text());
+    }
+
+    @Test
     void responseWithoutToolCalls_becomesFinalText() throws Exception {
         var client = new FakeClient().reply("{\"content\":\"直接回答\"}");
         var turn = new LlmAgentModel(client, "s").next(List.of(AgentMessage.user("x")), List.of());

@@ -17,6 +17,11 @@ import java.util.List;
  * @param today       今天（由调用方注入时钟，不在这里 {@code LocalDate.now()}）
  * @param accountName 当前账户的显示名（可空）
  * @param profileLine 画像的一句话摘要（可空 = 未设置）
+ * <p><b>与 latest_reminder 的关系</b>：DeepSeek 的 chat-demo 在历史里插
+ * {@code latest_reminder} 快照，是因为它的 system prompt 不随轮变化；本项目的
+ * {@link ChatPrompt#build} 每轮都重新注入今天/账户/画像/记忆，所以不需要再复制
+ * 一份提醒进历史（复制反而会和当前 system prompt 冲突）。
+ *
  * @param memories    长期记忆的渲染块（可空/空串 = 没有记忆）
  */
 public record ChatContext(LocalDate today, String accountName,

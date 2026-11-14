@@ -12,6 +12,7 @@ import com.jujin.agent.harness.prompt.ChatContextSource;
 import com.jujin.agent.harness.prompt.ChatPrompt;
 import com.jujin.agent.runtime.tool.AbilityContext;
 import com.jujin.agent.runtime.loop.AgentLoop;
+import com.jujin.agent.runtime.core.AgentCitation;
 import com.jujin.agent.runtime.core.AgentModel;
 import com.jujin.agent.effects.ApprovalPolicy;
 import com.jujin.agent.runtime.tool.ToolRegistry;
@@ -175,7 +176,22 @@ public final class TurnExecution {
      *                       "在等你"，无从决定。
      */
     public record Result(String text, boolean awaitingApproval, String stop, int turns,
-                         int toolCalls, int toolFailures, java.util.List<String> approvalsAsked) {}
+                         int toolCalls, int toolFailures, java.util.List<String> approvalsAsked,
+                         java.util.List<AgentCitation> citations) {
+
+        public Result {
+            approvalsAsked = approvalsAsked == null ? java.util.List.of()
+                : java.util.List.copyOf(approvalsAsked);
+            citations = citations == null ? java.util.List.of() : java.util.List.copyOf(citations);
+        }
+
+        /** 兼容未携带引用的既有调用方。 */
+        public Result(String text, boolean awaitingApproval, String stop, int turns,
+                      int toolCalls, int toolFailures, java.util.List<String> approvalsAsked) {
+            this(text, awaitingApproval, stop, turns, toolCalls, toolFailures,
+                approvalsAsked, java.util.List.of());
+        }
+    }
 
     /** 当前审批策略（读用；交互式入口据此在"能问用户"时收紧为写操作确认）。 */
     public ApprovalPolicy approvals() {
@@ -200,6 +216,8 @@ public final class TurnExecution {
         String stop = r.stop() == null ? "" : r.stop();
         return switch (stop) {
             case "MODEL_ERROR" -> "模型调用失败";
+            case "MAX_TOKENS" -> (r.text() == null || r.text().isBlank())
+                ? "模型输出达到上限且没有内容" : null;
             case "NO_MODEL" -> r.text() == null || r.text().isBlank() ? "未配置 LLM 客户端" : r.text();
             case "NO_TOOLS" -> r.text() == null || r.text().isBlank() ? "能力池为空" : r.text();
             case "MAX_TURNS" -> (r.text() == null || r.text().isBlank())
@@ -432,7 +450,7 @@ public final class TurnExecution {
             }
             return new Result(finalText, awaiting, outcome.stop().name(),
                 outcome.turns(), outcome.toolCalls(), outcome.toolFailures(),
-                outcome.approvalsAsked());
+                outcome.approvalsAsked(), outcome.citations());
         };
     }
 
@@ -453,7 +471,47 @@ public final class TurnExecution {
         var last = history.get(history.size() - 1);
         boolean lastIsThisInput = last.role() == com.jujin.agent.runtime.core.AgentMessage.Role.USER
             && userMessage != null && userMessage.equals(last.text());
-        return lastIsThisInput ? history.subList(0, history.size() - 1) : history;
+        var beforeThisInput = lastIsThisInput ? history.subList(0, history.size() - 1) : history;
+        return usableRounds(beforeThisInput);
+    }
+
+    /**
+     * 只把"用户提问 + 助手回答"成对的轮次送进模型。
+     *
+     * <p>事件流里可能有失败的轮次（只有 user）、被停止的轮次（不写 assistant）、
+     * 或者历史摘要这类没有配对 user 的前缀。chat 的历史不能把它们当成正常对话：
+     * 孤立 user 会让模型以为"上一轮没回答"，孤立 assistant 会被当成用户没问过的结论。
+     *
+     * <p>连续多条 user（运行中补充）保留在同一组里，直到下一条 assistant 出现；
+     * 末尾没有回答的 user 丢弃。开头的摘要 assistant 保留为前缀。
+     */
+    static java.util.List<com.jujin.agent.runtime.core.AgentMessage> usableRounds(
+            java.util.List<com.jujin.agent.runtime.core.AgentMessage> history) {
+        if (history == null || history.isEmpty()) return java.util.List.of();
+        var out = new java.util.ArrayList<com.jujin.agent.runtime.core.AgentMessage>();
+        var pendingUsers = new java.util.ArrayList<com.jujin.agent.runtime.core.AgentMessage>();
+        boolean seenUser = false;
+        for (var m : history) {
+            if (m == null) continue;
+            switch (m.role()) {
+                case USER -> {
+                    seenUser = true;
+                    pendingUsers.add(m);
+                }
+                case ASSISTANT -> {
+                    if (pendingUsers.isEmpty()) {
+                        // 摘要前缀：没有 user 配对，但必须保留，否则压缩后的会话失忆
+                        if (!seenUser) out.add(m);
+                        continue;
+                    }
+                    out.addAll(pendingUsers);
+                    pendingUsers.clear();
+                    out.add(m);
+                }
+                default -> { /* TOOL 不进入跨轮历史 */ }
+            }
+        }
+        return java.util.List.copyOf(out);
     }
 
     /**

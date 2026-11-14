@@ -7,6 +7,7 @@ import com.jujin.freeway.commons.json.JsonUtils;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import com.jujin.agent.runtime.core.AgentCitationRegistry;
 import com.jujin.agent.runtime.core.AgentContentBlock;
 import com.jujin.agent.runtime.core.AgentReply;
 import com.jujin.agent.runtime.core.AgentToolCall;
@@ -34,6 +35,7 @@ import com.jujin.agent.runtime.core.ModelUsage;
 public final class LlmStreamParser {
 
     private final ToolCallAccumulator toolCalls = new ToolCallAccumulator();
+    private final AgentCitationRegistry citations = new AgentCitationRegistry();
     private final StringBuilder content = new StringBuilder();
     private final StringBuilder thinking = new StringBuilder();
     private boolean done;
@@ -81,6 +83,7 @@ public final class LlmStreamParser {
     }
 
     private void consume(JsonObject frame) {
+        citations.addFrom(frame);
         var u = frame.getObject("usage");
         if (u != null) usage = u;
         var choices = frame.getArray("choices");
@@ -96,6 +99,7 @@ public final class LlmStreamParser {
         }
         var delta = choice.getObject("delta");
         if (delta == null) return;
+        citations.addFrom(delta);
 
         String c = delta.getString("content");
         if (c != null && !c.isEmpty()) content.append(c);
@@ -138,7 +142,13 @@ public final class LlmStreamParser {
 
     /** 是否已经产生了任何可见/可执行内容（用于区分“没开始的网络失败”和“中途断流”）。 */
     public boolean hasPayload() {
-        return content.length() > 0 || thinking.length() > 0 || !toolCalls.isEmpty();
+        return content.length() > 0 || thinking.length() > 0
+            || !toolCalls.isEmpty() || !citations.isEmpty();
+    }
+
+    /** 流里收到的引用来源（按 URL 去重）。 */
+    public java.util.List<com.jujin.agent.runtime.core.AgentCitation> citations() {
+        return citations.citations();
     }
 
     public String finishReason() {
@@ -166,8 +176,8 @@ public final class LlmStreamParser {
         if (thinking.length() > 0 && !thinking.toString().isBlank()) {
             blocks.add(new AgentContentBlock.Thinking(thinking.toString()));
         }
-        if (content.length() > 0) {
-            blocks.add(new AgentContentBlock.Text(content.toString()));
+        if (content.length() > 0 || !citations.isEmpty()) {
+            blocks.add(new AgentContentBlock.Text(content.toString(), citations.citations()));
         }
         return new AgentReply(calls, blocks,
             ModelStopReason.from(finishReason, !calls.isEmpty()), modelUsage());

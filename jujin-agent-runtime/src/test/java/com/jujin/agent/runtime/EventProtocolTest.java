@@ -70,6 +70,19 @@ class EventProtocolTest {
     }
 
     @Test
+    void modelRespondedCarriesCitationsInPayload() {
+        var e = new AgentEvent.ModelResponded(1, 0, true,
+            List.of(new com.jujin.agent.runtime.core.AgentCitation(
+                "https://a.example", "来源", "")));
+        var data = EventProtocol.dataOf(e);
+        assertTrue(data.containsKey("citations"));
+        var list = (List<?>) data.get("citations");
+        assertEquals(1, list.size());
+        assertEquals("https://a.example",
+            ((Map<?, ?>) list.get(0)).get("url"));
+    }
+
+    @Test
     void allEventTypesMapToStableNames() {
         assertEquals("turn_started", EventProtocol.typeOf(new AgentEvent.TurnStarted(1)));
         assertEquals("model_responded", EventProtocol.typeOf(new AgentEvent.ModelResponded(1, 2, true)));

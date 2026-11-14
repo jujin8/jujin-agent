@@ -22,6 +22,9 @@ import com.jujin.agent.runtime.tool.ToolResult;
 import com.jujin.agent.runtime.tool.ToolGate;
 import com.jujin.agent.runtime.core.ToolStatus;
 import com.jujin.agent.runtime.core.StopReason;
+import com.jujin.agent.runtime.core.ModelStopReason;
+import com.jujin.agent.runtime.core.AgentCitation;
+import com.jujin.agent.runtime.core.AgentContentBlock;
 
 /**
  * 循环语义的离线验证 —— 不需要网络、不需要真模型。
@@ -253,6 +256,45 @@ class AgentLoopTest {
         var run = outcome.toolRuns().get(0);
         assertEquals(ToolStatus.NEEDS_APPROVAL, run.status());
         assertEquals(0, run.failed(), "审批不是工具失败");
+    }
+
+    /** 输出被 max_tokens 截断：不执行半截工具调用，也不记成 MODEL_DONE。 */
+    @Test
+    void maxTokensDoesNotExecuteTruncatedToolCalls() {
+        var ran = new ArrayList<String>();
+        var reg = new ToolRegistry().register(echo("a"));
+        var reply = new AgentReply(
+            List.of(AgentReply.call("c1", "a", Map.of("q", "x"))),
+            List.of(new AgentContentBlock.Text("半截回答")),
+            ModelStopReason.MAX_TOKENS,
+            com.jujin.agent.runtime.core.ModelUsage.empty());
+        var model = new ScriptedModel().then(reply);
+        var events = new ArrayList<AgentEvent>();
+
+        var outcome = new AgentLoop(5, 5, events::add).run(model, reg, "hi");
+
+        assertEquals(StopReason.MAX_TOKENS, outcome.stop());
+        assertEquals("半截回答", outcome.finalText());
+        assertEquals(0, outcome.toolCalls(), "截断的 tool_calls 不能执行");
+        assertEquals(StopReason.MAX_TOKENS,
+            events.stream().filter(AgentEvent.Finished.class::isInstance)
+                .map(AgentEvent.Finished.class::cast).findFirst().orElseThrow().reason());
+    }
+
+    /** 引用随最终 AgentReply 进入 Outcome，供同步 HTTP/事件流展示。 */
+    @Test
+    void citationsFromFinalReplyAreKeptInOutcome() {
+        var citation = new AgentCitation("https://a.example", "来源", "原文");
+        var reply = new AgentReply(List.of(),
+            List.of(new AgentContentBlock.Text("答", List.of(citation))),
+            ModelStopReason.END_TURN,
+            com.jujin.agent.runtime.core.ModelUsage.empty());
+        var model = new ScriptedModel().then(reply);
+
+        var outcome = new AgentLoop(5, 5, null).run(model, new ToolRegistry(), "hi");
+
+        assertEquals(1, outcome.citations().size());
+        assertEquals("https://a.example", outcome.citations().get(0).url());
     }
 
     // ── 上限与终止：显式，不静默 ────────────────────────────

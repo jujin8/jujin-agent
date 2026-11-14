@@ -117,6 +117,10 @@ public final class EventProtocol {
                     d.put("turn", m.turn());
                     d.put("toolCalls", m.toolCallCount());
                     d.put("hasText", m.hasText());
+                    if (m.citations() != null && !m.citations().isEmpty()) {
+                        d.put("citations", com.jujin.agent.runtime.core.AgentCitationRegistry
+                            .toMaps(m.citations()));
+                    }
                 }
                 case AgentEvent.ToolStarted s -> {
                     d.put("turn", s.turn());

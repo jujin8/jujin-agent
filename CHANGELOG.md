@@ -2,6 +2,25 @@
 
 > 最后更新: 2026-11-14 | jujin-agent v0.1.12
 
+## P1：引用来源、max_tokens 未完成语义、可用轮次（2026-11-14）
+
+- 新增 `AgentCitationRegistry`：统一解析 OpenAI 兼容的 `annotations[]`
+  （含嵌套 `url_citation`）与 `citations[]`，按 URL 去重并保持首次出现顺序；
+- 流式 `LlmStreamParser` 与非流式 `LlmAgentModel` 都把引用挂到
+  `AgentContentBlock.Text.citations`；`AgentReply.citations()` 可直接取全量来源；
+- `/api/chat` 响应增加 `citations`，会话 `model_responded` 事件同步携带来源；
+  Web 对话在答案下方展示来源链接；
+- `AgentLoop` 遇到 `finish_reason=length/max_tokens` 时以显式
+  `StopReason.MAX_TOKENS` 收尾：**不执行半截 tool_calls**，不把截断回答记成
+  `MODEL_DONE`；有正文时客户端收到 `incomplete=true`，半截正文仍进入历史，
+  用户追问“继续”即可续写；没有正文才按失败处理；
+- 跨轮历史只保留“用户提问 + 助手回答”的可用轮次：孤立 assistant、末尾没有
+  回答的 user 不送模型；连续补充的 user 与随后 assistant 成组保留；摘要前缀保留；
+- 不单独实现 `latest_reminder` 角色：本项目每轮用 `ChatPrompt.build` 重建
+  今天/账户/画像/记忆，动态提醒已经在 system prompt 中，历史快照反而会冲突；
+- 测试 1913 → 1926；`mvn -o -DskipFrontend=true verify` 通过。
+
+---
 ## P0：模型回复协议、流式用量、错误分类与 /models 健康检查（2026-11-14）
 
 - 删除 `AgentTurn`，新增单一模型响应类型 `AgentReply`；工具调用提升为

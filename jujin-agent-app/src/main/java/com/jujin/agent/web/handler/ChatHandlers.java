@@ -64,7 +64,11 @@ public final class ChatHandlers {
             ctx.sendJson(200, Map.of("type", "TEXT",
                 "text", outcome.text() == null ? "" : outcome.text(),
                 "awaitingUser", outcome.awaitingUser(),
-                "aborted", outcome.aborted()));
+                "aborted", outcome.aborted(),
+                "stop", outcome.stop() == null ? "" : outcome.stop(),
+                "incomplete", "MAX_TOKENS".equals(outcome.stop()),
+                "citations", com.jujin.agent.runtime.core.AgentCitationRegistry
+                    .toMaps(outcome.citations())));
         }
     }
 

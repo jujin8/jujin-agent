@@ -1,5 +1,7 @@
 package com.jujin.agent.runtime.core;
 
+import java.util.List;
+
 /**
  * 循环内的可观察事件 —— 供 trace / TUI 进度 / 事件流复用。
  *
@@ -10,8 +12,18 @@ public sealed interface AgentEvent {
     /** 一轮开始（{@code turn} 从 1 计）。 */
     record TurnStarted(int turn) implements AgentEvent {}
 
-    /** 模型给出响应：是否要求工具、要求几个。 */
-    record ModelResponded(int turn, int toolCallCount, boolean hasText) implements AgentEvent {}
+    /** 模型给出响应：是否要求工具、要求几个、带回了哪些引用。 */
+    record ModelResponded(int turn, int toolCallCount, boolean hasText,
+                          List<AgentCitation> citations) implements AgentEvent {
+        public ModelResponded {
+            citations = citations == null ? List.of() : List.copyOf(citations);
+        }
+
+        /** 兼容旧构造器：没有引用时默认空列表。 */
+        public ModelResponded(int turn, int toolCallCount, boolean hasText) {
+            this(turn, toolCallCount, hasText, List.of());
+        }
+    }
 
     /** 开始执行一个工具调用。 */
     record ToolStarted(int turn, String toolCallId, String toolName) implements AgentEvent {}

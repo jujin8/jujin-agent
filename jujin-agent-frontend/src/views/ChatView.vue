@@ -34,6 +34,14 @@
 
           <!-- 普通文本内容 -->
           <div v-if="m.content" class="chat-content" v-html="renderMarkdown(m.content)" />
+          <div v-if="m.incomplete" class="chat-incomplete">
+            回答达到长度上限，可继续追问以补全。
+          </div>
+          <div v-if="m.citations?.length" class="chat-sources">
+            <span class="sources-label">来源</span>
+            <a v-for="(c, ci) in m.citations" :key="ci" :href="c.url" target="_blank"
+               rel="noreferrer" class="source-link">{{ c.title || c.url }}</a>
+          </div>
         </div>
       </div>
 
@@ -109,12 +117,19 @@
 import { ref, reactive, nextTick, onMounted, onUnmounted } from 'vue'
 import { NInput, NButton, NTag, useMessage } from 'naive-ui'
 
+interface ChatCitation {
+  url: string
+  title?: string
+}
+
 interface ChatMsg {
   role: 'user' | 'assistant'
   content: string
   timestamp: number
   type?: 'text' | 'recommendations'
   recommendations?: { code: string; name: string; score: number; reason: string }[]
+  citations?: ChatCitation[]
+  incomplete?: boolean
 }
 
 interface DiagProgress {
@@ -207,6 +222,8 @@ async function sendMessage() {
     // 旧的 DIAGNOSIS_STREAMING / DIAGNOSIS / RECOMMENDATIONS / PROFILE_GUIDANCE 分支
     // 随 ChatResponse 一起退场 —— 诊断进度改由**会话事件流**提供（见 startSessionProgress）
     assistantMsg.content = data.text ?? data.result ?? JSON.stringify(data)
+    assistantMsg.citations = Array.isArray(data.citations) ? data.citations : []
+    assistantMsg.incomplete = data.incomplete === true
 
     // 这一轮已结束：关流并解锁输入（正文已在上面写入，不重复渲染）
     diagProgress.active = false
@@ -366,6 +383,11 @@ function renderMarkdown(text: string): string {
 .chat-timestamp { font-size: 11px; color: #888; margin-bottom: 4px; }
 .chat-bubble.thinking { padding: 16px 24px; display: flex; align-items: center; gap: 8px; }
 .thinking-text { font-size: 13px; color: #888; }
+.chat-incomplete { margin-top: 8px; font-size: 12px; color: #e0a020; }
+.chat-sources { margin-top: 8px; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.sources-label { font-size: 12px; color: #888; }
+.source-link { font-size: 12px; color: #6ca8ff; text-decoration: none; max-width: 320px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.source-link:hover { text-decoration: underline; }
 .dot { animation: blink 1.4s infinite; margin: 0 2px; color: #888; font-size: 20px; }
 .dot:nth-child(2) { animation-delay: .2s; }
 .dot:nth-child(3) { animation-delay: .4s; }

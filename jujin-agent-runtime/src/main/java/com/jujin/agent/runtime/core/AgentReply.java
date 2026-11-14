@@ -31,6 +31,15 @@ public record AgentReply(List<AgentToolCall> toolCalls,
         return out.toString();
     }
 
+    /** 所有文本块的引用（按 URL 去重、保持块顺序）。 */
+    public List<AgentCitation> citations() {
+        var registry = new AgentCitationRegistry();
+        for (var block : blocks) {
+            if (block instanceof AgentContentBlock.Text t) registry.addAll(t.citations());
+        }
+        return registry.citations();
+    }
+
     /** 是否要求执行工具。 */
     public boolean hasToolCalls() {
         return !toolCalls.isEmpty();

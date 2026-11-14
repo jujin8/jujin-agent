@@ -204,6 +204,26 @@ class LlmStreamParserTest {
         assertTrue(p.toReply().toolCalls().isEmpty());
     }
 
+    @Test
+    void citationsAreAttachedToTextBlockAndDeduplicated() {
+        var p = new LlmStreamParser();
+        p.acceptLine(LlmStreamParser.frameOf("结论"));
+        p.acceptLine("data: {\"choices\":[{\"delta\":{\"annotations\":[{"
+            + "\"type\":\"url_citation\",\"url_citation\":{\"url\":\"https://a.example\","
+            + "\"title\":\"来源\"}}]}}]}");
+        p.acceptLine("data: {\"choices\":[{\"delta\":{\"citations\":["
+            + "\"https://a.example\"]}}]}");
+        p.acceptLine(DONE);
+
+        var reply = p.toReply();
+        assertEquals(1, reply.citations().size());
+        assertEquals("https://a.example", reply.citations().get(0).url());
+        assertEquals("来源", reply.citations().get(0).title());
+        assertEquals(1, reply.blocks().stream()
+            .filter(b -> b instanceof AgentContentBlock.Text)
+            .count());
+    }
+
     /** 并行多工具：两路分片交错，按 index 归并（复用累积器的语义）。 */
     @Test
     void parallelToolCallsInterleaved() {

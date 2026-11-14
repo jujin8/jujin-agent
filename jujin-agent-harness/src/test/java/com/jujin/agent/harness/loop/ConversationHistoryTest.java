@@ -132,6 +132,35 @@ class ConversationHistoryTest {
         assertEquals(2, history.size(), history.toString());
     }
 
+    /** 只有 user 没有回答、或只有 assistant 没有提问的轮次，不能进模型上下文。 */
+    @Test
+    void usableRoundsDropOrphansButKeepSteerUsers() {
+        var history = List.of(
+            AgentMessage.user("Q1"), AgentMessage.assistant("A1"),
+            AgentMessage.assistant("孤立回答"),
+            AgentMessage.user("补充1"), AgentMessage.user("Q2"),
+            AgentMessage.assistant("A2"),
+            AgentMessage.user("没人回答的 Q3"));
+
+        var usable = TurnExecution.usableRounds(history);
+
+        assertEquals(List.of("Q1", "A1", "补充1", "Q2", "A2"),
+            usable.stream().map(AgentMessage::text).toList());
+    }
+
+    /** 摘要前缀没有配对 user，但必须保留。 */
+    @Test
+    void usableRoundsKeepLeadingDigest() {
+        var history = List.of(
+            AgentMessage.assistant("[历史摘要] 用户偏好中线"),
+            AgentMessage.user("Q1"), AgentMessage.assistant("A1"));
+
+        var usable = TurnExecution.usableRounds(history);
+
+        assertEquals(3, usable.size());
+        assertTrue(usable.get(0).text().startsWith("[历史摘要]"));
+    }
+
     // ── 端到端：模型真的收到了历史 ──────────────────────────
 
     /** 一个能产出工具的能力（TurnExecution 在空能力池时会直接拒绝执行）。 */

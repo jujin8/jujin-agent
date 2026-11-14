@@ -3,6 +3,8 @@ package com.jujin.agent.assess.runtime;
 import com.jujin.agent.assess.llm.LlmClient;
 import com.jujin.agent.runtime.core.AgentMessage;
 import com.jujin.agent.runtime.core.AgentModel;
+import com.jujin.agent.runtime.core.AgentCitation;
+import com.jujin.agent.runtime.core.AgentCitationRegistry;
 import com.jujin.agent.runtime.core.AgentContentBlock;
 import com.jujin.agent.runtime.core.AgentReply;
 import com.jujin.agent.runtime.core.AgentToolCall;
@@ -140,12 +142,13 @@ public final class LlmAgentModel implements AgentModel {
                 "LLM tool_calls malformed: " + e.getMessage());
         }
         var blocks = new java.util.ArrayList<AgentContentBlock>();
+        List<AgentCitation> citations = AgentCitationRegistry.parse(resp);
         String reasoning = resp.getString("reasoning_content");
         if (reasoning != null && !reasoning.isBlank()) {
             blocks.add(new AgentContentBlock.Thinking(reasoning));
         }
-        if (text != null && !text.isBlank()) {
-            blocks.add(new AgentContentBlock.Text(text));
+        if ((text != null && !text.isBlank()) || !citations.isEmpty()) {
+            blocks.add(new AgentContentBlock.Text(text == null ? "" : text, citations));
         }
         return new AgentReply(calls, blocks,
             modelStopReason(result.finishReason(), calls),
