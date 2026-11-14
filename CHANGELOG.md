@@ -28,8 +28,11 @@
   `INTERRUPTED`，流式 body 卡住有 watchdog 超时，非流式线程中断也映射
   `INTERRUPTED`；流式中断不再误触发非流式重问；
 - 非流式缺 `finish_reason` 按 `PROTOCOL`，流式 `[DONE]` 但缺 finish 也按 `PROTOCOL`；
-  流式返回 JSON 而不是 SSE 时标记 `STREAM` 并允许一次非流式回退，网络错误不再误触发回退；
-- 测试 1868 → 1880；gateway 集成测试 4 通过。实测 local
+  流式返回 JSON 而不是 SSE 时标记 `STREAM`；未吐字时 NETWORK/5xx/429 可回退一次
+  非流式，401/中断/协议错误不回退；
+- Agent 非流式回合对空正文和可重试错误重试，最终 `AgentReply` 使用最后一次响应的
+  finish/usage；流式回退后同样使用非流式最终响应的停因与 usage；
+- 测试 1868 → 1899；gateway 集成测试 4 通过。实测 local
   `/api/analysis/health` 返回 `llmStatus=ready`，`/api/chat` 正常返回。
 
 ---
