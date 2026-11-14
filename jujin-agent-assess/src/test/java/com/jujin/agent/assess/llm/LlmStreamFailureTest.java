@@ -171,7 +171,75 @@ class LlmStreamFailureTest {
     }
 
     @Test
-    void streamNetworkFailureDoesNotFallbackToNonStream() throws Exception {
+    void streamNetworkFailureFallsBackToRetryingNonStream() throws Exception {
+        var plainCalls = new AtomicInteger();
+        LlmClient client = new LlmClient() {
+            @Override public com.jujin.freeway.commons.json.JsonObject chatStructured(String s, String u) {
+                return com.jujin.freeway.commons.json.JsonUtils.parseObject("{}");
+            }
+            @Override public com.jujin.freeway.commons.json.JsonObject chatTurn(
+                    List<Map<String, Object>> m, List<Tool> t) {
+                return com.jujin.freeway.commons.json.JsonUtils.parseObject("{\"content\":\"回退成功\"}");
+            }
+            @Override public LlmTurnResult chatTurnResult(
+                    List<Map<String, Object>> m, List<Tool> t) {
+                plainCalls.incrementAndGet();
+                return new LlmTurnResult(
+                    com.jujin.freeway.commons.json.JsonUtils.parseObject("{\"content\":\"回退成功\"}"),
+                    "stop",
+                    com.jujin.freeway.commons.json.JsonUtils.parseObject(
+                        "{\"prompt_tokens\":7,\"completion_tokens\":2}"));
+            }
+            @Override public com.jujin.agent.runtime.core.AgentReply chatTurnStream(
+                    List<Map<String, Object>> m, List<Tool> t,
+                    java.util.function.Consumer<String> onContentDelta) throws java.io.IOException {
+                throw LlmApiException.network("网络断开", null);
+            }
+        };
+
+        var reply = new LlmAgentModel(client, "s", d -> { })
+            .next(List.of(AgentMessage.user("hi")), List.of());
+        assertEquals("回退成功", reply.text());
+        assertEquals(com.jujin.agent.runtime.core.ModelStopReason.END_TURN,
+            reply.modelStopReason(), "回退后的 AgentReply 必须使用非流式最终响应的停因");
+        assertEquals(7, reply.usage().inputTokens());
+        assertEquals(2, reply.usage().outputTokens());
+        assertEquals(1, plainCalls.get(), "流式网络失败应在未吐字时回退一次非流式");
+    }
+
+    @Test
+    void streamRetryableHttpErrorFallsBackToNonStream() throws Exception {
+        var plainCalls = new AtomicInteger();
+        LlmClient client = new LlmClient() {
+            @Override public com.jujin.freeway.commons.json.JsonObject chatStructured(String s, String u) {
+                return com.jujin.freeway.commons.json.JsonUtils.parseObject("{}");
+            }
+            @Override public com.jujin.freeway.commons.json.JsonObject chatTurn(
+                    List<Map<String, Object>> m, List<Tool> t) {
+                return com.jujin.freeway.commons.json.JsonUtils.parseObject("{\"content\":\"回退成功\"}");
+            }
+            @Override public LlmTurnResult chatTurnResult(
+                    List<Map<String, Object>> m, List<Tool> t) {
+                plainCalls.incrementAndGet();
+                return new LlmTurnResult(
+                    com.jujin.freeway.commons.json.JsonUtils.parseObject("{\"content\":\"回退成功\"}"),
+                    "stop", null);
+            }
+            @Override public com.jujin.agent.runtime.core.AgentReply chatTurnStream(
+                    List<Map<String, Object>> m, List<Tool> t,
+                    java.util.function.Consumer<String> onContentDelta) throws java.io.IOException {
+                throw LlmApiException.http(503, "busy");
+            }
+        };
+
+        var reply = new LlmAgentModel(client, "s", d -> { })
+            .next(List.of(AgentMessage.user("hi")), List.of());
+        assertEquals("回退成功", reply.text());
+        assertEquals(1, plainCalls.get());
+    }
+
+    @Test
+    void streamAuthErrorDoesNotFallbackToNonStream() throws Exception {
         var plainCalls = new AtomicInteger();
         LlmClient client = new LlmClient() {
             @Override public com.jujin.freeway.commons.json.JsonObject chatStructured(String s, String u) {
@@ -185,15 +253,15 @@ class LlmStreamFailureTest {
             @Override public com.jujin.agent.runtime.core.AgentReply chatTurnStream(
                     List<Map<String, Object>> m, List<Tool> t,
                     java.util.function.Consumer<String> onContentDelta) throws java.io.IOException {
-                throw LlmApiException.network("网络断开", null);
+                throw LlmApiException.http(401, "bad key");
             }
         };
 
         var e = assertThrows(LlmApiException.class,
             () -> new LlmAgentModel(client, "s", d -> { })
                 .next(List.of(AgentMessage.user("hi")), List.of()));
-        assertEquals(LlmApiException.Kind.NETWORK, e.kind());
-        assertEquals(0, plainCalls.get(), "网络错误不应被误判为 SSE 不支持");
+        assertEquals(401, e.status());
+        assertEquals(0, plainCalls.get(), "鉴权错误不能通过回退重问一次");
     }
 
     @Test

@@ -276,7 +276,7 @@ public class LlmClientDefault implements LlmClient {
             List<Map<String, Object>> messages,
             List<Tool> tools) throws IOException, InterruptedException {
         try {
-            var resp = callRaw(buildBodyWithTools(messages, tools));
+            var resp = callRawForTurn(buildBodyWithTools(messages, tools));
             if (resp.finishReason() == null || resp.finishReason().isBlank()) {
                 throw LlmApiException.protocol("LLM response missing finish_reason");
             }
@@ -571,6 +571,46 @@ public class LlmClientDefault implements LlmClient {
             }
         }
         throw last;
+    }
+
+    /**
+     * Agent 回合使用的非流式重试：空正文和可重试 HTTP/传输错误最多重试 3 次。
+     *
+     * <p>与 {@link #chatStructured} 的 {@code callForContent} 保持同一原则，但保留
+     * 最后一次响应的 finish_reason/usage，供 {@link LlmTurnResult} 精确映射。
+     * 一旦拿到正文或工具调用就返回；已开始向调用方吐内容的重试不在这里发生。
+     */
+    private Message callRawForTurn(String body) throws IOException, InterruptedException {
+        IOException last = null;
+        for (int attempt = 1; attempt <= 3; attempt++) {
+            try {
+                var message = callRaw(body);
+                if (usableTurn(message)) return message;
+                last = new IOException("LLM returned empty content (finish="
+                    + (message.finishReason() == null ? "?" : message.finishReason()) + ")");
+            } catch (IOException e) {
+                if (e instanceof LlmApiException api && !api.retryable()) throw e;
+                last = e;
+            }
+            if (attempt < 3) {
+                long waitMs = last instanceof LlmApiException api && api.retryAfterMs() != null
+                    ? api.retryAfterMs() : 500L * attempt;
+                LOG.warn("LLM turn retry (attempt {}/3) after {} — waiting {}ms",
+                    attempt, last.getMessage(), waitMs);
+                Thread.sleep(waitMs);
+            }
+        }
+        if (last instanceof LlmApiException api) throw api;
+        throw LlmApiException.protocol("LLM returned empty content after retries: "
+            + (last == null ? "unknown" : last.getMessage()));
+    }
+
+    private static boolean usableTurn(Message message) {
+        if (message == null || message.raw() == null) return false;
+        String content = message.raw().getString("content");
+        if (content != null && !content.isBlank()) return true;
+        var calls = message.raw().getArray("tool_calls");
+        return calls != null && !calls.isEmpty();
     }
 
     /** 按新的 max_tokens 重建请求体 — 截断重试抬升预算用，其余字段原样保留。 */

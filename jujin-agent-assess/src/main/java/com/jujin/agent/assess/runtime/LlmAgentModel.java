@@ -175,8 +175,10 @@ public final class LlmAgentModel implements AgentModel {
     private static boolean streamFallbackAllowed(java.io.IOException failure) {
         if (!(failure instanceof com.jujin.agent.assess.llm.LlmApiException api)) return true;
         return api.kind() == com.jujin.agent.assess.llm.LlmApiException.Kind.STREAM
+            || api.kind() == com.jujin.agent.assess.llm.LlmApiException.Kind.NETWORK
             || (api.kind() == com.jujin.agent.assess.llm.LlmApiException.Kind.HTTP
-                && (api.status() == 404 || api.status() == 405 || api.status() == 501));
+                && (api.retryable() || api.status() == 404
+                    || api.status() == 405 || api.status() == 501));
     }
 
     // ── 协议翻译 ─────────────────────────────────────────────
