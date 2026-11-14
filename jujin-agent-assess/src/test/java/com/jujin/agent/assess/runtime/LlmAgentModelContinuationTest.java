@@ -182,6 +182,45 @@ class LlmAgentModelContinuationTest {
     }
 
     @Test
+    void jsonOutputDoesNotContinue() throws Exception {
+        var client = new ScriptClient()
+            .then(text("{\"answer\":\"结构化输出\"}", "length", 1, 1));
+
+        var reply = model(client, true).next(List.of(AgentMessage.user("q")), List.of());
+
+        assertEquals(1, client.seen.size(), "JSON 结构化输出不能自动续写");
+        assertEquals(ModelStopReason.MAX_TOKENS, reply.modelStopReason());
+        assertTrue(reply.text().startsWith("{"));
+    }
+
+    @Test
+    void fencedJsonOutputDoesNotContinue() throws Exception {
+        var client = new ScriptClient()
+            .then(text("```json\n[1,2,3]\n```", "length", 1, 1));
+
+        var reply = model(client, true).next(List.of(AgentMessage.user("q")), List.of());
+
+        assertEquals(1, client.seen.size(), "围栏 JSON 也不能自动续写");
+        assertTrue(reply.text().contains("[1,2,3]"));
+    }
+
+    @Test
+    void searchResultOrToolTextDoesNotContinue() throws Exception {
+        for (String prefix : List.of(
+                "来源：外部搜索（deepseek），共 3 条（引用时用 [E#]）",
+                "【未配置搜索 API（WEBSEARCH_PROVIDER=none），改用内置 Bing 搜索页】",
+                "在本地语料中找到 2 条（引用时用 [E#]）",
+                "⚠️ 正文可疑：疑似反爬页")) {
+            var client = new ScriptClient()
+                .then(text(prefix + "\n内容", "length", 1, 1));
+            var reply = model(client, true).next(List.of(AgentMessage.user("q")), List.of());
+
+            assertEquals(1, client.seen.size(), "搜索结果/工具正文不能自动续写: " + prefix);
+            assertEquals(ModelStopReason.MAX_TOKENS, reply.modelStopReason());
+        }
+    }
+
+    @Test
     void disabledAutoContinueKeepsSingleCall() throws Exception {
         var client = new ScriptClient().then(text("前半", "length", 1, 1));
 

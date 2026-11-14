@@ -42,8 +42,9 @@
 - 自动续写：`agent.auto-continue` 默认开，chat 的 `LlmAgentModel` 在
   **有正文且无工具调用**的 `MAX_TOKENS` 响应上最多续写两次；续写请求带前半段
   assistant + 明确继续指令，按前缀重叠去重，usage 累加；续写失败保留半截正文，
-  截断的 tool_calls 绝不续写/执行；流式路径把续写新增部分继续推给 UI；
-- 测试 1913 → 1953；`mvn -o -DskipFrontend=true verify` 通过。
+  截断的 tool_calls 绝不续写/执行；JSON 结构化输出（含代码围栏）与
+  web_search/web_fetch/doc_search 结果正文不续写；流式路径把续写新增部分继续推给 UI；
+- 测试 1913 → 1956；`mvn -o -DskipFrontend=true verify` 通过。
 
 ---
 ## P0：模型回复协议、流式用量、错误分类与 /models 健康检查（2026-11-14）

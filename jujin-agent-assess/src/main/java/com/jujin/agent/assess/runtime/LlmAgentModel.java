@@ -15,6 +15,7 @@ import com.jujin.agent.runtime.core.ToolSpec;
 import com.jujin.agent.runtime.event.ToolCallAccumulator;
 import com.jujin.freeway.commons.json.JsonArray;
 import com.jujin.freeway.commons.json.JsonObject;
+import com.jujin.freeway.commons.json.JsonUtils;
 
 import java.io.IOException;
 import java.util.ArrayList;
@@ -204,6 +205,13 @@ public final class LlmAgentModel implements AgentModel {
                     || current.text() == null || current.text().isBlank()) {
                 return current;
             }
+            // JSON 结构化输出和搜索结果/网页正文不是“自然语言最终回答”，
+            // 续写会把协议/原文截断；它们应原样返回 incomplete，由调用方处理。
+            if (looksLikeStructuredJson(current.text())
+                    || looksLikeSearchResultText(current.text())) {
+                LOG.warn("自动续写跳过：响应看起来是 JSON 或搜索结果/工具正文");
+                return current;
+            }
             var continuedMessages = new ArrayList<Map<String, Object>>(messages);
             continuedMessages.add(Map.of("role", "assistant", "content", current.text()));
             continuedMessages.add(Map.of("role", "user", "content", CONTINUE_PROMPT));
@@ -272,6 +280,46 @@ public final class LlmAgentModel implements AgentModel {
      * <p>OpenAI 兼容网关有的把 assistant 当 prefill（只返回新增部分），有的会
      * 从开头重写；两种都要落成同一段文本。
      */
+    /**
+     * 最终自然语言回答是否其实是 JSON（含 ```json 代码围栏）。
+     *
+     * <p>只认整段 JSON，不把“正文里夹了一个对象”误判成结构化输出。
+     */
+    static boolean looksLikeStructuredJson(String text) {
+        if (text == null) return false;
+        String s = text.strip();
+        if (s.startsWith("```")) {
+            int nl = s.indexOf('\n');
+            int end = s.lastIndexOf("```");
+            if (nl > 0 && end > nl) s = s.substring(nl + 1, end).strip();
+        }
+        if (!((s.startsWith("{") && s.endsWith("}"))
+                || (s.startsWith("[") && s.endsWith("]")))) {
+            return false;
+        }
+        try {
+            Object parsed = JsonUtils.parse(s);
+            return parsed instanceof JsonObject || parsed instanceof JsonArray;
+        } catch (RuntimeException e) {
+            return false;
+        }
+    }
+
+    /**
+     * 工具/搜索结果正文的常见开头。
+     *
+     * <p>只匹配开头：自然语言回答末尾附“来源：…”不应被误伤。
+     */
+    static boolean looksLikeSearchResultText(String text) {
+        if (text == null) return false;
+        String s = text.stripLeading();
+        for (String prefix : new String[]{
+                "来源：外部搜索", "【未配置搜索 API", "在本地语料中找到", "⚠️ 正文可疑"}) {
+            if (s.startsWith(prefix)) return true;
+        }
+        return false;
+    }
+
     static String appendContinuation(String first, String next) {
         String base = first == null ? "" : first;
         String tail = next == null ? "" : next;
