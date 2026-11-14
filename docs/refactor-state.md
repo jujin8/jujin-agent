@@ -5046,7 +5046,8 @@ SSE + Webhook，无问题只记 INFO。审计仍只报告、不自动修复。
 - chat 自动续写默认开（`agent.auto-continue`）：只续写有正文、无工具调用的
   `MAX_TOKENS`，最多两次；JSON（含围栏）与搜索结果/工具正文不续写；前缀重叠
   去重、usage 累加、失败保留半截；真实 `mimo-v2.6-flash` 冒烟已跑通
-  （3 次调用、首轮 111 字符合并为 210 字符），默认构建跳过该 live 测试；
+  （3 次调用、首轮 111 字符合并为 210 字符）；经 BFF 签发 gateway token 的
+  gateway → provider 链路也跑通（108 → 296 字符）；默认构建跳过该 live 测试；
 - 已存报告列表/详情 API + `/reports/saved` 页面，详情返回来源卡片；ChatView
   加载历史 citations，并把正文 `[E#]` 渲染成可点击行内引用；
 - 测试 1913 → 1961；`mvn -o -DskipFrontend=true verify` 通过。

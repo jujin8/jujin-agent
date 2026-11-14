@@ -66,6 +66,15 @@ class LiveContinuationSmokeTest {
 
     private static Map<String, String> config() throws Exception {
         var out = new java.util.LinkedHashMap<String, String>();
+        // 可选：走生产 gateway（不读本机 provider key）
+        String gatewayBase = System.getProperty("live.gateway.base", "");
+        String gatewayToken = System.getProperty("live.gateway.token", "");
+        if (!gatewayBase.isBlank() && !gatewayToken.isBlank()) {
+            out.put("LLM_API_KEY", gatewayToken);
+            out.put("LLM_BASE_URL", gatewayBase);
+            out.put("LLM_FAST_MODEL", System.getProperty("live.gateway.model", "mimo-v2.6-flash"));
+            return out;
+        }
         Path p = Path.of(System.getProperty("user.home"), ".jujin-agent", "config.json");
         if (Files.exists(p)) {
             var o = JsonUtils.parseObject(Files.readString(p));
@@ -94,6 +103,7 @@ class LiveContinuationSmokeTest {
         String model = cfg.getOrDefault("LLM_FAST_MODEL", "");
         assertFalse(key.isBlank(), "未配置 LLM_API_KEY，无法做真实续写冒烟");
         assertFalse(base.isBlank());
+        String mode = System.getProperty("live.gateway.base", "").isBlank() ? "direct" : "gateway";
 
         // 128 token 强制首轮 length（推理模型会先占 reasoning_tokens）；模型被要求输出完整长列表，不能一次写完。
         var delegate = new LlmClientDefault(key, base, model, 128);
@@ -104,7 +114,7 @@ class LiveContinuationSmokeTest {
         var reply = new LlmAgentModel(client, "", null, true)
             .next(List.of(AgentMessage.user(prompt)), List.of());
 
-        System.out.println("[live-continuation] calls=" + client.contents.size()
+        System.out.println("[live-continuation] mode=" + mode + " calls=" + client.contents.size()
             + " finishes=" + client.finishes
             + " firstLen=" + (client.contents.isEmpty() ? 0 : client.contents.get(0).length())
             + " finalLen=" + reply.text().length()

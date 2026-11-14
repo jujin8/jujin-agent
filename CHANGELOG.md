@@ -47,7 +47,9 @@
   截断的 tool_calls 绝不续写/执行；JSON 结构化输出（含代码围栏）与
   web_search/web_fetch/doc_search 结果正文不续写；流式路径把续写新增部分继续推给 UI；
   真实 `mimo-v2.6-flash` 冒烟已验证：低 max_tokens 长列表触发 3 次调用，
-  首轮 111 字符合并为 210 字符，finish 均为 `length`；
+  首轮 111 字符合并为 210 字符，finish 均为 `length`；同一冒烟也在
+  BFF 签发的 gateway token → jujin-gateway → provider 链路跑通
+  （3 次调用，108 → 296 字符）；
 - 已存报告浏览：`GET /api/reports` / `/api/reports/{id}` + `/reports/saved` 页面，
   详情从 Markdown 头恢复 sources 并返回来源卡片；ChatView 启动时加载历史
   citations，正文 `[E#]` 变为可点击的行内引用；
