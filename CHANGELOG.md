@@ -26,14 +26,15 @@
   provider 引用与本地 `[E#]` 证据都落在它的 `citations()` 里；`Result.citations`
   与该 AgentReply 保持一致，HTTP/Web 不再有第二套来源列表；
 - 多轮稳定：assistant 的 citations 随 `message` 事件持久化，`GET /api/chat/history`
-  可回放每个回答自己的来源；新轮从历史 citations 的最大 E# 继续，**会话全局递增**；
-  回放给模型时剥掉旧标记，避免上一轮 E1 被当成本轮证据；同一 URI 在当前账本里
-  复用同一编号；
+  可回放每个回答自己的来源；新轮从历史 citations / `evidence` 事件的最大 E# 继续，
+  **会话全局递增**；失败或被停止的轮次即使没有 assistant 消息，也会写 `evidence`
+  事件保留已用编号；回放给模型时剥掉旧标记，避免上一轮 E1 被当成本轮证据；
+  同一 URI 在当前账本里复用同一编号；
 - 自动续写：`agent.auto-continue` 默认开，chat 的 `LlmAgentModel` 在
   **有正文且无工具调用**的 `MAX_TOKENS` 响应上最多续写两次；续写请求带前半段
   assistant + 明确继续指令，按前缀重叠去重，usage 累加；续写失败保留半截正文，
   截断的 tool_calls 绝不续写/执行；流式路径把续写新增部分继续推给 UI；
-- 测试 1913 → 1940；`mvn -o -DskipFrontend=true verify` 通过。
+- 测试 1913 → 1941；`mvn -o -DskipFrontend=true verify` 通过。
 
 ---
 ## P0：模型回复协议、流式用量、错误分类与 /models 健康检查（2026-11-14）

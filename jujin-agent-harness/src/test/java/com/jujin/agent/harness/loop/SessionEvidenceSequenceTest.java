@@ -72,13 +72,57 @@ class SessionEvidenceSequenceTest {
 
     private static TurnExecution.Result runTurn(TurnRunner runner, TurnExecution turn,
                                                AtomicReference<TurnExecution.Result> out) {
-        var result = runner.run("local", "s", ctx -> {
+        return runTurn(runner, "s", turn, out);
+    }
+
+    private static TurnExecution.Result runTurn(TurnRunner runner, String sessionId,
+                                               TurnExecution turn,
+                                               AtomicReference<TurnExecution.Result> out) {
+        var result = runner.run("local", sessionId, ctx -> {
             var r = turn.body(AccountContext.local(), Market.CN, "查").run(ctx);
             out.set(r);
             return r;
         }, null);
         assertTrue(result.ok(), result.error());
         return out.get();
+    }
+
+    /** 失败/被停止的轮次即使没有 assistant 消息，已分配 E# 也必须被下一轮看到。 */
+    @Test
+    void failedTurnStillAdvancesEvidenceSequence(@TempDir Path dir) throws Exception {
+        var store = new SessionStore(dir);
+        var runner = new TurnRunner(store, new SessionHub(store));
+        var source = new SourceAbility();
+        var catalog = new AbilityCatalog(List.of(source));
+        var first = new AtomicReference<TurnExecution.Result>();
+
+        var failingModel = new AgentModel() {
+            private int n;
+            @Override public AgentReply next(List<AgentMessage> h, List<ToolSpec> t) {
+                if (n++ == 0) return AgentReply.calls(AgentReply.call("c1", "web_fetch", Map.of()));
+                throw new IllegalStateException("模拟上游失败");
+            }
+        };
+        var failed = runner.run("local", "s2", ctx -> {
+            var r = new TurnExecution(catalog, failingModel, ApprovalPolicy.permissive())
+                .body(AccountContext.local(), Market.CN, "查").run(ctx);
+            first.set(r);
+            return r;
+        }, null, TurnExecution::failureReason);
+
+        assertFalse(failed.ok(), "这一轮应失败");
+        assertEquals(1, first.get().finalReply().citations().size(),
+            "失败前已经分配的证据仍要进入结果/账本事件");
+        assertEquals("E1", first.get().finalReply().citations().get(0).id());
+
+        var second = new AtomicReference<TurnExecution.Result>();
+        var turn2 = new TurnExecution(catalog, scripted(
+            AgentReply.calls(AgentReply.call("c2", "web_fetch", Map.of())),
+            AgentReply.finalText("第二轮")), ApprovalPolicy.permissive());
+        var r2 = runTurn(runner, "s2", turn2, second);
+
+        assertEquals("E2", r2.finalReply().citations().get(0).id(),
+            "失败轮次没有 assistant 消息，也不能让下一轮重新用 E1");
     }
 
     @Test

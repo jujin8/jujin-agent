@@ -585,6 +585,14 @@ public final class TurnRunner implements AutoCloseable {
         @Override public int evidenceStartSeq() {
             int max = 0;
             for (var e : recorder.history()) {
+                if ("evidence".equals(e.type())) {
+                    Object maxSeq = e.data().get("maxSeq");
+                    if (maxSeq != null) {
+                        try { max = Math.max(max, Integer.parseInt(String.valueOf(maxSeq))); }
+                        catch (NumberFormatException ignored) { }
+                    }
+                    continue;
+                }
                 if (!"message".equals(e.type())) continue;
                 for (var c : com.jujin.agent.runtime.core.AgentCitationRegistry
                         .fromMaps(e.data().get("citations"))) {

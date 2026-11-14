@@ -59,6 +59,11 @@ public final class EvidenceLedger {
         return List.copyOf(entries);
     }
 
+    /** 当前已用到的最大编号（没有证据时为 0）。 */
+    public synchronized int lastSeq() {
+        return seq;
+    }
+
     public synchronized int size() {
         return entries.size();
     }

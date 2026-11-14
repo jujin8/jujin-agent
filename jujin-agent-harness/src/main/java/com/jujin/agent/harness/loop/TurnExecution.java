@@ -26,6 +26,8 @@ import com.jujin.freeway.ioc.annotation.Inject;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import java.util.Map;
+
 /**
  * agent 路径的一轮 —— **工具的唯一来源是能力池**。
  *
@@ -487,6 +489,24 @@ public final class TurnExecution {
             citations.addAll(outcome.citations());
             for (var e : evidenceLedger.entries()) {
                 citations.add(new AgentCitation(e.id(), e.uri(), e.title(), ""));
+            }
+            // 证据编号要跨轮持久化：即使这一轮失败/被停止、没有 assistant 消息，
+            // 下一轮也要从本次已分配的 E# 之后继续，不能复用。
+            if (!evidenceLedger.entries().isEmpty() && ctx != null) {
+                var entries = new java.util.ArrayList<Map<String, Object>>();
+                for (var e : evidenceLedger.entries()) {
+                    var m = new java.util.LinkedHashMap<String, Object>();
+                    m.put("id", e.id());
+                    m.put("uri", e.uri());
+                    m.put("title", e.title());
+                    entries.add(m);
+                }
+                try {
+                    ctx.events().accept("evidence", java.util.Map.of(
+                        "maxSeq", evidenceLedger.lastSeq(), "entries", entries));
+                } catch (RuntimeException e) {
+                    LOG.debug("[agent-turn] 证据账本事件写入失败（不影响本轮）: {}", e.getMessage());
+                }
             }
             return new Result(finalText, awaiting, outcome.stop().name(),
                 outcome.turns(), outcome.toolCalls(), outcome.toolFailures(),
