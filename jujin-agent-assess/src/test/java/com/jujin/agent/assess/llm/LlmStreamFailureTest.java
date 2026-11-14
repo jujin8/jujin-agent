@@ -342,6 +342,58 @@ class LlmStreamFailureTest {
     }
 
     @Test
+    void malformedToolCallsShapeIsProtocolOnBothPaths() throws Exception {
+        var streams = new AtomicInteger();
+        var plains = new AtomicInteger();
+        server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        server.setExecutor(java.util.concurrent.Executors.newCachedThreadPool());
+        server.createContext("/v1/chat/completions", exchange -> {
+            String request = new String(exchange.getRequestBody().readAllBytes(),
+                StandardCharsets.UTF_8);
+            if (request.contains("\"stream\":true")) {
+                streams.incrementAndGet();
+                exchange.getResponseHeaders().add("Content-Type", "text/event-stream; charset=utf-8");
+                exchange.sendResponseHeaders(200, 0);
+                try (OutputStream out = exchange.getResponseBody()) {
+                    out.write(("data: {\"choices\":[{\"delta\":{\"tool_calls\":{}}}]}\n\n")
+                        .getBytes(StandardCharsets.UTF_8));
+                    out.write(("data: {\"choices\":[{\"delta\":{},\"finish_reason\":\"tool_calls\"}]}\n\n")
+                        .getBytes(StandardCharsets.UTF_8));
+                    out.write("data: [DONE]\n\n".getBytes(StandardCharsets.UTF_8));
+                }
+            } else {
+                plains.incrementAndGet();
+                byte[] bytes = ("{\"choices\":[{\"finish_reason\":\"tool_calls\","
+                    + "\"message\":{\"content\":\"\",\"tool_calls\":{}}}]}")
+                    .getBytes(StandardCharsets.UTF_8);
+                exchange.getResponseHeaders().add("Content-Type", "application/json");
+                exchange.sendResponseHeaders(200, bytes.length);
+                try (OutputStream out = exchange.getResponseBody()) { out.write(bytes); }
+            }
+        });
+        server.start();
+        var client = new LlmClientDefault("k",
+            "http://127.0.0.1:" + server.getAddress().getPort() + "/v1", "stub", 512);
+
+        var direct = assertThrows(LlmApiException.class, () -> client.chatTurnStream(
+            List.of(Map.of("role", "user", "content", "hi")), List.of(), d -> { }));
+        assertEquals(LlmApiException.Kind.PROTOCOL, direct.kind());
+
+        var streamed = assertThrows(LlmApiException.class,
+            () -> new LlmAgentModel(client, "s", d -> { })
+                .next(List.of(AgentMessage.user("hi")), List.of()));
+        assertEquals(LlmApiException.Kind.PROTOCOL, streamed.kind());
+        assertEquals(0, plains.get(), "协议错误不能通过回退非流式重问一次");
+
+        var plain = assertThrows(LlmApiException.class,
+            () -> new LlmAgentModel(client, "s")
+                .next(List.of(AgentMessage.user("hi")), List.of()));
+        assertEquals(LlmApiException.Kind.PROTOCOL, plain.kind());
+        assertEquals(1, plains.get());
+        assertEquals(2, streams.get());
+    }
+
+    @Test
     void streamThreadInterruptionIsTypedInterrupted() throws Exception {
         var deltaSeen = new CountDownLatch(1);
         server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);

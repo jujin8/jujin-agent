@@ -426,6 +426,10 @@ public class LlmClientDefault implements LlmClient {
                         throw LlmApiException.interrupted(
                             "LLM stream interrupted", cause);
                     }
+                    if (parser.malformedResponse()) {
+                        throw LlmApiException.protocol(
+                            "LLM stream contained malformed tool_calls/frame shape");
+                    }
                     // finish_reason 已经到达：正文/工具调用已经完整，尾部 usage/[DONE]
                     // 读取失败只是传输尾巴断了。不能把一条完整回复改判成 INTERRUPTED，
                     // 否则流式和非流式对同一个完整响应会给出不同结果。
@@ -454,6 +458,10 @@ public class LlmClientDefault implements LlmClient {
 
             if (Thread.currentThread().isInterrupted()) {
                 throw LlmApiException.interrupted("LLM stream cancelled", null);
+            }
+            if (parser.malformedResponse()) {
+                throw LlmApiException.protocol(
+                    "LLM stream contained malformed tool_calls/frame shape");
             }
             // 没有 finish_reason 且没有 [DONE]：连接提前结束，不能伪装成正常回复。
             if ((parser.finishReason() == null || parser.finishReason().isBlank())) {
@@ -648,8 +656,12 @@ public class LlmClientDefault implements LlmClient {
         if (message == null || message.raw() == null) return false;
         String content = message.raw().getString("content");
         if (content != null && !content.isBlank()) return true;
-        var calls = message.raw().getArray("tool_calls");
-        return calls != null && !calls.isEmpty();
+        // 不用 getArray：字段存在但类型不对时它会抛 IllegalArgumentException，
+        // 让重试层误以为调用没返回。形状错误交给协议映射层报 PROTOCOL。
+        Object rawCalls = message.raw().get("tool_calls");
+        if (rawCalls == null) return false;
+        if (rawCalls instanceof JsonArray calls) return !calls.isEmpty();
+        return true;
     }
 
     /** 按新的 max_tokens 重建请求体 — 截断重试抬升预算用，其余字段原样保留。 */

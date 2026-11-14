@@ -38,7 +38,11 @@
   保留完整 `AgentReply`；
 - 模型调用返回后立即检查取消标记：用户停止的回合必须以 `ABORTED` 收尾，不能被
   完整响应改写成 `MODEL_DONE`；
-- 测试 1868 → 1907；gateway 集成测试 4 通过。实测 local
+- 工具调用映射对齐：非流式完整数组按数组位置作为调用序号，重复 `index` 不再把
+  两个调用并成一个；`tool_calls` 不是数组/元素不是对象统一报 `PROTOCOL`，流式
+  不再误落成 `NETWORK`；空正文伴随畸形 `tool_calls` 不再重试空正文；坏参数调用
+  在流式与非流式都保留（交给工具层报缺参）；
+- 测试 1868 → 1913；gateway 集成测试 4 通过。实测 local
   `/api/analysis/health` 返回 `llmStatus=ready`，`/api/chat` 正常返回。
 
 ---

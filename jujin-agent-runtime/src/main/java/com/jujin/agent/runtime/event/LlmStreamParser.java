@@ -1,5 +1,6 @@
 package com.jujin.agent.runtime.event;
 
+import com.jujin.freeway.commons.json.JsonArray;
 import com.jujin.freeway.commons.json.JsonObject;
 import com.jujin.freeway.commons.json.JsonUtils;
 
@@ -38,6 +39,8 @@ public final class LlmStreamParser {
     private boolean done;
     private String finishReason;
     private int badFrames;
+    /** 帧能解析成 JSON，但形状不符合协议（tool_calls/delta/choices 类型错）。 */
+    private boolean malformedResponse;
     /** 流末尾可能带的 usage（`stream_options.include_usage`）；没有则 null。 */
     private com.jujin.freeway.commons.json.JsonObject usage;
     private int frames;
@@ -63,10 +66,17 @@ public final class LlmStreamParser {
         try {
             frame = JsonUtils.parseObject(payload);
         } catch (RuntimeException e) {
-            badFrames++;            // 一帧坏了不拖垮整条流
+            badFrames++;            // 单帧 JSON 坏了仍按原有容错：跳过该帧
             return done;
         }
-        consume(frame);
+        try {
+            consume(frame);
+        } catch (RuntimeException e) {
+            // 能解析成 JSON、形状却不符合协议（tool_calls 不是数组/元素不是对象等）
+            // 是协议错误，不能当成网络失败去重试或回退。
+            badFrames++;
+            malformedResponse = true;
+        }
         return done;
     }
 
@@ -95,12 +105,19 @@ public final class LlmStreamParser {
         if (r == null || r.isEmpty()) r = delta.getString("reasoning");
         if (r != null && !r.isEmpty()) thinking.append(r);
 
-        var tcs = delta.getArray("tool_calls");
-        if (tcs != null) {
-            for (int i = 0; i < tcs.size(); i++) {
-                var tc = tcs.getObject(i);
-                if (tc != null) toolCalls.accept(tc.toMap());
+        Object rawToolCalls = delta.get("tool_calls");
+        if (rawToolCalls == null) return;
+        if (!(rawToolCalls instanceof JsonArray tcs)) {
+            malformedResponse = true;
+            return;
+        }
+        for (int i = 0; i < tcs.size(); i++) {
+            Object rawCall = tcs.get(i);
+            if (!(rawCall instanceof JsonObject tc)) {
+                malformedResponse = true;
+                continue;
             }
+            toolCalls.accept(tc.toMap());
         }
     }
 
@@ -131,6 +148,11 @@ public final class LlmStreamParser {
     /** 坏帧数（观测：持续升高说明上游/网关在吐非标准帧）。 */
     public int badFrames() {
         return badFrames;
+    }
+
+    /** 是否收到过结构上非法的帧（例如 tool_calls 不是数组/元素不是对象）。 */
+    public boolean malformedResponse() {
+        return malformedResponse;
     }
 
     public int frames() {

@@ -164,6 +164,46 @@ class LlmStreamParserTest {
         assertEquals("", p.toReply().text());
     }
 
+    /** 参数 JSON 坏了：保留调用与 name，args 为空，和非流式映射一致。 */
+    @Test
+    void malformedToolCallArguments_keepCallWithEmptyArgs() {
+        var p = new LlmStreamParser();
+        p.acceptLine("data: {\"choices\":[{\"delta\":{\"tool_calls\":[{"
+            + "\"index\":0,\"id\":\"c1\",\"function\":{\"name\":\"lookup\","
+            + "\"arguments\":\"{bad\"}}]}}]}");
+        p.acceptLine(DONE);
+
+        var reply = p.toReply();
+        assertEquals(1, reply.toolCalls().size());
+        assertEquals("lookup", reply.toolCalls().get(0).name());
+        assertTrue(reply.toolCalls().get(0).args().isEmpty());
+    }
+
+    /** 无名调用无法执行：丢弃该调用，但其它调用保留（与非流式一致）。 */
+    @Test
+    void namelessToolCall_isSkipped() {
+        var p = new LlmStreamParser();
+        p.acceptLine("data: {\"choices\":[{\"delta\":{\"tool_calls\":[{"
+            + "\"index\":0,\"id\":\"bad\"},{\"index\":1,\"id\":\"ok\","
+            + "\"function\":{\"name\":\"a\",\"arguments\":\"{}\"}}]}}]}");
+        p.acceptLine(DONE);
+
+        var reply = p.toReply();
+        assertEquals(1, reply.toolCalls().size());
+        assertEquals("a", reply.toolCalls().get(0).name());
+    }
+
+    /** tool_calls 不是数组/元素不是对象：记协议错误，不能被当成网络断流重试。 */
+    @Test
+    void malformedToolCallsShapeIsMarked() {
+        var p = new LlmStreamParser();
+        p.acceptLine("data: {\"choices\":[{\"delta\":{\"tool_calls\":{}}}]}");
+        p.acceptLine(DONE);
+
+        assertTrue(p.malformedResponse());
+        assertTrue(p.toReply().toolCalls().isEmpty());
+    }
+
     /** 并行多工具：两路分片交错，按 index 归并（复用累积器的语义）。 */
     @Test
     void parallelToolCallsInterleaved() {

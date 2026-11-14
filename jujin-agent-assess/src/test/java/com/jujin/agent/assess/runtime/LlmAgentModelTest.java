@@ -223,6 +223,38 @@ class LlmAgentModelTest {
             turn.modelStopReason(), "测试替身没有 finish_reason 时必须诚实标为 unknown");
     }
 
+    /** 完整数组的数组位置必须决定调用序号；重复 index 不能把两个调用并成一个。 */
+    @Test
+    void duplicateIndexesInCompleteArrayDoNotMergeCalls() throws Exception {
+        var client = new FakeClient().reply("""
+            {"tool_calls":[
+              {"index":0,"id":"c1","function":{"name":"first","arguments":"{} "}},
+              {"index":0,"id":"c2","function":{"name":"second","arguments":"{} "}}]}
+            """);
+
+        var turn = new LlmAgentModel(client, "s")
+            .next(List.of(AgentMessage.user("x")), List.of());
+
+        assertEquals(2, turn.toolCalls().size(), "完整数组里的每一项都是独立调用");
+        assertEquals("first", turn.toolCalls().get(0).name());
+        assertEquals("second", turn.toolCalls().get(1).name());
+        assertEquals("c1", turn.toolCalls().get(0).id());
+        assertEquals("c2", turn.toolCalls().get(1).id());
+    }
+
+    /** tool_calls 字段形状非法：协议错误，不静默当成“没有工具调用”。 */
+    @Test
+    void malformedToolCallsShapeIsProtocolError() {
+        var client = new FakeClient().reply("""
+            {"tool_calls":{}}
+            """);
+
+        var e = assertThrows(com.jujin.agent.assess.llm.LlmApiException.class,
+            () -> new LlmAgentModel(client, "s")
+                .next(List.of(AgentMessage.user("x")), List.of()));
+        assertEquals(com.jujin.agent.assess.llm.LlmApiException.Kind.PROTOCOL, e.kind());
+    }
+
     /** 无名/无 function 的调用被跳过，不影响其它调用。 */
     @Test
     void namelessToolCall_isSkipped() throws Exception {

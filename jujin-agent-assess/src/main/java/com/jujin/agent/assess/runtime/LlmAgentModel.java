@@ -130,7 +130,15 @@ public final class LlmAgentModel implements AgentModel {
         if (resp == null) return AgentReply.finalText("");
 
         String text = resp.getString("content");
-        var calls = extractToolCalls(resp);
+        List<AgentToolCall> calls;
+        try {
+            calls = extractToolCalls(resp);
+        } catch (RuntimeException e) {
+            // tool_calls 字段形状非法（不是数组/元素不是对象）是协议错误，
+            // 不能静默当成“没有工具调用”，也不能伪装成网络故障重试。
+            throw com.jujin.agent.assess.llm.LlmApiException.protocol(
+                "LLM tool_calls malformed: " + e.getMessage());
+        }
         var blocks = new java.util.ArrayList<AgentContentBlock>();
         String reasoning = resp.getString("reasoning_content");
         if (reasoning != null && !reasoning.isBlank()) {
@@ -227,7 +235,14 @@ public final class LlmAgentModel implements AgentModel {
         var accumulator = new ToolCallAccumulator();
         for (int i = 0; i < arr.size(); i++) {
             JsonObject tc = arr.getObject(i);
-            if (tc != null) accumulator.accept(tc.toMap());
+            if (tc == null) {
+                throw new IllegalArgumentException("tool_calls[" + i + "] 不是对象");
+            }
+            // 完整数组的**数组位置**就是调用序号。部分供应商也会带 index；
+            // 若直接沿用，重复/乱序的 index 会把两个完整调用归并成一个。
+            var fragment = new LinkedHashMap<String, Object>(tc.toMap());
+            fragment.put("index", i);
+            accumulator.accept(fragment);
         }
         return accumulator.finish();
     }
