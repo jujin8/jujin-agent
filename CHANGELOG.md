@@ -21,6 +21,9 @@
   按 `GATEWAY_MODELS` + token `models` 过滤，不写 usage、不计费；
 - 非流式路径新增 `LlmTurnResult`（message + finish_reason + usage），`LlmClientDefault.chatTurnResult`
   保留完整 envelope；`LlmAgentModel` 现在能准确填充 `AgentReply.modelStopReason` 与 `usage`；
+- 流式/非流式统一使用 `ModelStopReason.from`：`length` 优先映射 `MAX_TOKENS`，
+  `stop + tool_calls` 归一为 `TOOL_USE`，缺 finish_reason 时有工具调用为
+  `TOOL_USE`、否则 `UNKNOWN`；非流式工具解析复用 `ToolCallAccumulator`；
 - 测试 1868 → 1880；gateway 集成测试 4 通过。实测 local
   `/api/analysis/health` 返回 `llmStatus=ready`，`/api/chat` 正常返回。
 

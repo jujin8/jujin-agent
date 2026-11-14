@@ -9,6 +9,7 @@ import com.jujin.agent.runtime.core.AgentToolCall;
 import com.jujin.agent.runtime.core.ModelStopReason;
 import com.jujin.agent.runtime.core.ModelUsage;
 import com.jujin.agent.runtime.core.ToolSpec;
+import com.jujin.agent.runtime.event.ToolCallAccumulator;
 import com.jujin.freeway.commons.json.JsonArray;
 import com.jujin.freeway.commons.json.JsonObject;
 
@@ -144,16 +145,7 @@ public final class LlmAgentModel implements AgentModel {
 
     /** 非流式 finish_reason → 模型停因；缺省时按是否有工具调用保守推断。 */
     static ModelStopReason modelStopReason(String finishReason, List<AgentToolCall> calls) {
-        if (finishReason == null || finishReason.isBlank()) {
-            return calls.isEmpty() ? ModelStopReason.END_TURN : ModelStopReason.TOOL_USE;
-        }
-        return switch (finishReason) {
-            case "stop", "end_turn" -> ModelStopReason.END_TURN;
-            case "length", "max_tokens" -> ModelStopReason.MAX_TOKENS;
-            case "tool_calls", "tool_use" -> ModelStopReason.TOOL_USE;
-            case "content_filter", "refusal" -> ModelStopReason.REFUSAL;
-            default -> ModelStopReason.UNKNOWN;
-        };
+        return ModelStopReason.from(finishReason, calls != null && !calls.isEmpty());
     }
 
     /** 非流式 usage → 内部用量；缺字段按 0，不用猜测值。 */
@@ -214,21 +206,16 @@ public final class LlmAgentModel implements AgentModel {
 
     /** 从原始响应里取 tool_calls（保留 id/name/args）。 */
     List<AgentToolCall> extractToolCalls(JsonObject resp) {
-        var out = new ArrayList<AgentToolCall>();
         JsonArray arr = resp.getArray("tool_calls");
-        if (arr == null) return out;
+        if (arr == null || arr.isEmpty()) return List.of();
+        // 复用流式累积器：非流式完整数组只是"每个调用只有一片"的同一协议形态，
+        // 这样 id/name 缺省、arguments 解析失败等边界不会两条路径各有一套答案。
+        var accumulator = new ToolCallAccumulator();
         for (int i = 0; i < arr.size(); i++) {
             JsonObject tc = arr.getObject(i);
-            if (tc == null) continue;
-            JsonObject fn = tc.getObject("function");
-            if (fn == null) continue;
-            String name = fn.getString("name");
-            if (name == null || name.isBlank()) continue;
-            String id = tc.getString("id");
-            if (id == null || id.isBlank()) id = name + "#" + i;
-            out.add(new AgentToolCall(id, name, parseArgs(fn.getString("arguments"))));
+            if (tc != null) accumulator.accept(tc.toMap());
         }
-        return List.copyOf(out);
+        return accumulator.finish();
     }
 
     @SuppressWarnings("unchecked")

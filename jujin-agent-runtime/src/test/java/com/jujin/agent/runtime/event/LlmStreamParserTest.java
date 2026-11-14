@@ -83,6 +83,23 @@ class LlmStreamParserTest {
     }
 
     @Test
+    void streamStopAndLengthWithToolCallsUseSharedMapping() {
+        for (var sample : java.util.Map.of(
+                "stop", ModelStopReason.TOOL_USE,
+                "length", ModelStopReason.MAX_TOKENS).entrySet()) {
+            var p = new LlmStreamParser();
+            p.acceptLine("data: {\"choices\":[{\"delta\":{\"tool_calls\":[{"
+                + "\"index\":0,\"id\":\"c1\",\"function\":{\"name\":\"lookup\",\"arguments\":\"{}\"}}]}}]}");
+            p.acceptLine("data: {\"choices\":[{\"delta\":{},\"finish_reason\":\""
+                + sample.getKey() + "\"}]}");
+            var reply = p.toReply();
+            assertEquals(1, reply.toolCalls().size());
+            assertEquals(sample.getValue(), reply.modelStopReason(),
+                "finish_reason=" + sample.getKey() + " 的映射必须与非流式一致");
+        }
+    }
+
+    @Test
     void thinkingDeltasBecomeThinkingBlock() {
         var p = new LlmStreamParser();
         p.acceptLine("data: {\"choices\":[{\"delta\":{\"reasoning_content\":\"先分析\"}}]}");

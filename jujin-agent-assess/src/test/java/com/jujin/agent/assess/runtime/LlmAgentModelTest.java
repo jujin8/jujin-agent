@@ -183,6 +183,32 @@ class LlmAgentModelTest {
     }
 
     @Test
+    void nonStreamFinishReasonAndToolCallsUseSharedMapping() throws Exception {
+        for (var sample : List.of(
+                Map.entry("stop", com.jujin.agent.runtime.core.ModelStopReason.TOOL_USE),
+                Map.entry("length", com.jujin.agent.runtime.core.ModelStopReason.MAX_TOKENS))) {
+            LlmClient client = new LlmClient() {
+                @Override public JsonObject chatStructured(String s, String u) { return JsonUtils.parseObject("{}"); }
+                @Override public JsonObject chatTurn(List<Map<String, Object>> m, List<Tool> t) {
+                    return JsonUtils.parseObject("{}");
+                }
+                @Override public com.jujin.agent.assess.llm.LlmTurnResult chatTurnResult(
+                        List<Map<String, Object>> m, List<Tool> t) {
+                    return new com.jujin.agent.assess.llm.LlmTurnResult(
+                        JsonUtils.parseObject("{\"tool_calls\":[{\"id\":\"c1\","
+                            + "\"function\":{\"name\":\"lookup\",\"arguments\":\"{}\"}}]}"),
+                        sample.getKey(), null);
+                }
+            };
+            var turn = new LlmAgentModel(client, "s")
+                .next(List.of(AgentMessage.user("x")), List.of());
+            assertEquals(1, turn.toolCalls().size());
+            assertEquals(sample.getValue(), turn.modelStopReason(),
+                "finish_reason=" + sample.getKey() + " 的映射必须与流式一致");
+        }
+    }
+
+    @Test
     void responseWithReasoning_becomesThinkingBlock() throws Exception {
         var client = new FakeClient().reply("""
             {"content":"结论","reasoning_content":"先看数据"}
@@ -193,8 +219,8 @@ class LlmAgentModelTest {
         assertEquals("结论", turn.text());
         assertTrue(turn.blocks().stream().anyMatch(
             b -> b instanceof com.jujin.agent.runtime.core.AgentContentBlock.Thinking));
-        assertEquals(com.jujin.agent.runtime.core.ModelStopReason.END_TURN,
-            turn.modelStopReason());
+        assertEquals(com.jujin.agent.runtime.core.ModelStopReason.UNKNOWN,
+            turn.modelStopReason(), "测试替身没有 finish_reason 时必须诚实标为 unknown");
     }
 
     /** 无名/无 function 的调用被跳过，不影响其它调用。 */

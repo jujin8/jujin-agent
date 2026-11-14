@@ -142,18 +142,8 @@ public final class LlmStreamParser {
         if (content.length() > 0) {
             blocks.add(new AgentContentBlock.Text(content.toString()));
         }
-        return new AgentReply(calls, blocks, modelStopReason(), modelUsage());
-    }
-
-    private ModelStopReason modelStopReason() {
-        if (finishReason == null) return ModelStopReason.UNKNOWN;
-        return switch (finishReason) {
-            case "stop", "end_turn" -> ModelStopReason.END_TURN;
-            case "length", "max_tokens" -> ModelStopReason.MAX_TOKENS;
-            case "tool_calls", "tool_use" -> ModelStopReason.TOOL_USE;
-            case "content_filter", "refusal" -> ModelStopReason.REFUSAL;
-            default -> ModelStopReason.UNKNOWN;
-        };
+        return new AgentReply(calls, blocks,
+            ModelStopReason.from(finishReason, !calls.isEmpty()), modelUsage());
     }
 
     private ModelUsage modelUsage() {
