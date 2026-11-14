@@ -44,7 +44,7 @@ JJ_DATA=/Users/dzb/Projects/jujin-agent-data/data java -jar jujin-agent-app/targ
 ## 配置
 
 - LLM key 必配其一：`LLM_API_KEY` / `DEEPSEEK_API_KEY`（未配置时 `LlmGateFilter` 对白名单路径返回 503）。
-- 唯一配置来源 = `app/AgentConfigLoader.java`（`AgentApp.main` 经 `.config(...)` 注入）：`~/.jujin-agent/config.json` + 框架级联 + API key 补齐（`DEEPSEEK→LLM` 回退）+ 内嵌默认值（SQLite/CORS，最低优先级）。实现 `AppConfig.keys()` 上报键宇宙（1.5.6 `UnknownKeysHook` 启动期未知键检查依赖它）。
+- 唯一配置来源 = `app/AgentConfigLoader.java`（`AgentApp.main` 经 `.config(...)` 注入）：`$JJ_HOME/config.json`（默认 `~/.jujin-agent/config.json`）+ 框架级联 + API key 补齐（`DEEPSEEK→LLM` 回退）+ 内嵌默认值（SQLite/CORS，最低优先级）。实现 `AppConfig.keys()` 上报键宇宙（1.5.6 `UnknownKeysHook` 启动期未知键检查依赖它）。
 - 各层经容器 `@Value`/注入消费配置，**不 import 配置类**；门控期（容器绑定前）才用 `app/ConfigBootstrap.java` 级联。
 
 ## 架构

@@ -32,6 +32,7 @@ class DataFeedTest {
         private final List<DataItem> items;
         private final Set<DataTopic> topics;
         private boolean fail;
+        int fetchCalls;
 
         FixedAdapter(String name, int cred, List<DataItem> items) {
             this(name, cred, items, Set.of(T));
@@ -50,6 +51,7 @@ class DataFeedTest {
 
         @Override
         public List<DataItem> fetch(DataTopic topic, String code, Market market) {
+            fetchCalls++;
             if (fail) throw new IllegalStateException(name + " down");
             return items;
         }
@@ -109,6 +111,22 @@ class DataFeedTest {
         // 禁用后不再被打扰，good 仍正常服务
         var items = feed.fetch(T, CODE, Market.CN);
         assertEquals(1, items.size());
+    }
+
+    @Test
+    void healthCheckCachesProbeWithinTtl() {
+        var adapter = new FixedAdapter("cached", 5,
+            List.of(item("cached", "缓存探测", 5)));
+        var feed = new DataFeed(List.of(adapter));
+
+        var first = feed.healthCheck();
+        assertEquals(1, adapter.fetchCalls,
+            "健康探测应按 topic 触发一次真实 fetch");
+        var second = feed.healthCheck();
+
+        assertEquals(1, adapter.fetchCalls,
+            "第二次健康检查应命中缓存，不能重复请求上游");
+        assertSame(first, second, "缓存命中应返回同一份快照");
     }
 
     @Test

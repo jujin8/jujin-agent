@@ -72,9 +72,29 @@ public final class AgentConfigLoader implements AppConfig {
     private static final int TIER_KEY_COMPLETION = 12;
     private static final int TIER_EMBEDDED = 30;
 
-    /** {@code ~/.jujin-agent/config.json} — resolved per call so tests can redirect user.home. */
+    /**
+     * 私有根下的 {@code config.json} — 必须跟随 {@code JJ_HOME}。
+     *
+     * <p>旧实现写死 {@code ~/.jujin-agent}，于是设置 {@code JJ_HOME=/portable/home}
+     * 后账户/日志搬走了、配置却仍读旧家目录；测试通过临时 {@code user.home} 重定向，
+     * 所以没有暴露这个分叉。这里显式优先读 {@code JJ_HOME}（sysprop/env/FREEWAY_），
+     * 没有配置时才回落到默认私有根。
+     */
     private static Path configFile() {
-        return Path.of(System.getProperty("user.home"), ".jujin-agent", StoragePaths.CONFIG);
+        String raw = EnvCascade.resolve(StoragePaths.ENV_HOME);
+        if (raw == null || raw.isBlank()) {
+            return Path.of(System.getProperty("user.home"), ".jujin-agent", StoragePaths.CONFIG);
+        }
+        return expandJjHome(raw).resolve(StoragePaths.CONFIG);
+    }
+
+    /** 与 {@code StoragePaths}/探针一致的 {@code ~} 展开；配置必须落在同一私有根。 */
+    private static Path expandJjHome(String raw) {
+        Path userHome = Path.of(System.getProperty("user.home"));
+        String v = raw.strip();
+        if ("~".equals(v)) return userHome.toAbsolutePath().normalize();
+        if (v.startsWith("~/")) return userHome.resolve(v.substring(2)).toAbsolutePath().normalize();
+        return Path.of(v).toAbsolutePath().normalize();
     }
 
     /**

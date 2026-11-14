@@ -1,7 +1,24 @@
 # Changelog — 架构演进轮次
 
-> 最后更新: 2026-11-13 | jujin-agent v0.1.12
+> 最后更新: 2026-11-14 | jujin-agent v0.1.12
 
+## local 可用性修复（2026-11-14）
+
+- 数据就绪：`allFiveReady` 改为按缺口并集计算，修复缺口重叠导致的负数；
+  资金流新鲜度改看 `latestDate`；`allFiveFresh` 不再硬编码 0，按 K 线/基本面/
+  新闻/资金流/概念标签逐只累计；
+- 批量评分：重启后从 `scores.jsonl` 统计真实 `totalScored`，软链存在但文件缺失时
+  返回 `idle`，不再显示 `completed + 0`；
+- 配置路径：`AgentConfigLoader` 读取 `$JJ_HOME/config.json`（默认
+  `~/.jujin-agent/config.json`），`bin/backend.sh` 探测端口时使用同一路径；
+- `bin/backend.sh start` 增加前端产物检查：`target/classes/frontend` 缺失时优先从
+  `jujin-agent-frontend/dist` 自动嵌入，两边都没有时明确警告；
+- `DataFeed.healthCheck()` 增加 30 秒缓存（含并发去重），避免每次页面挂载重复做
+  10 秒级上游探测；首次探测仍为真实请求；
+- 新增就绪统计、批量状态恢复、datafeed 缓存测试；`mvn -o -DskipFrontend=true verify`
+  通过，1860 测试 / 0 失败 / 2 跳过。
+
+---
 ## cloud LLM 接入 Token Gateway（2026-11-14）
 
 - `CloudAuthFilter` 在内部租户 JWT 校验后，通过 `JJ_BFF_URL` + `JJ_BFF_INTERNAL_KEY`

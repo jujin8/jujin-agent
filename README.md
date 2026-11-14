@@ -58,11 +58,15 @@ A 股 AI 量化 Agent 平台：行情数据采集 → 53 因子 × 5 策略评�
 # Freeway 2.0.0-SNAPSHOT 在 Maven Central snapshots 仓库（POM 已声明），
 # release 仓库只有正式版。首次构建需联网拉取快照；缓存齐全后可加 -o。
 # 后端-only 迭代（不构建前端）
-mvn -DskipFrontend=true verify           # 全量：编译 + 1854 个测试 + 六道架构断言
+mvn -DskipFrontend=true verify           # 全量：编译 + 1860 个测试 + 六道架构断言
 
 # 单端口部署：构建并嵌入前端，再由同一个 8080 提供页面 + API
 mvn -pl jujin-agent-app -am install -DskipTests
 bin/backend.sh start                     # 默认 http://127.0.0.1:8080
+
+# backend.sh 的开发构建固定跳过前端；若 target 里没有前端产物，会优先从
+# jujin-agent-frontend/dist 自动嵌入。两边都没有时启动仍成功，但页面会提示
+# "frontend not built"（不会静默白屏）。
 
 # 前端热更新（可选，第二个端口；API 代理到 8080）
 cd jujin-agent-frontend && npm install && npm run dev   # http://127.0.0.1:3000

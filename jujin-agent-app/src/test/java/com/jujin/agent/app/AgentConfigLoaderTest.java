@@ -27,16 +27,19 @@ import static org.junit.jupiter.api.Assertions.*;
  */
 class AgentConfigLoaderTest {
 
-    private String originalUserHome;
+    private String originalJjHome;
+    private boolean jjHomeCaptured;
 
     @AfterEach
     void cleanup() {
         System.clearProperty("LLM_API_KEY");
         System.clearProperty("DEEPSEEK_API_KEY");
         System.clearProperty("LLM_BASE_URL");
-        if (originalUserHome != null) {
-            System.setProperty("user.home", originalUserHome);
-            originalUserHome = null;
+        if (jjHomeCaptured) {
+            if (originalJjHome != null) System.setProperty("JJ_HOME", originalJjHome);
+            else System.clearProperty("JJ_HOME");
+            originalJjHome = null;
+            jjHomeCaptured = false;
         }
     }
 
@@ -150,10 +153,13 @@ class AgentConfigLoaderTest {
     }
 
     private void redirectHome(Path home, String configJson) throws Exception {
-        originalUserHome = System.getProperty("user.home");
-        Path dir = home.resolve(".jujin-agent");
-        Files.createDirectories(dir);
-        Files.writeString(dir.resolve("config.json"), configJson);
-        System.setProperty("user.home", home.toString());
+        if (!jjHomeCaptured) {
+            originalJjHome = System.getProperty("JJ_HOME");
+            jjHomeCaptured = true;
+        }
+        // 配置现在跟随 JJ_HOME（私有根），不再写死 user.home/.jujin-agent。
+        System.setProperty("JJ_HOME", home.toString());
+        Files.createDirectories(home);
+        Files.writeString(home.resolve("config.json"), configJson);
     }
 }

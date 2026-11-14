@@ -189,17 +189,25 @@ public final class BatchScoringService {
         var link = latestLink();
         if (!Files.exists(link)) {
             // 可能没有软链，直接查今天
-            var todayScores = queryScores(LocalDate.now(), 5, null);
-            if (!todayScores.isEmpty())
-                return new BatchRunStatus(LocalDate.now(), "completed",
-                    todayScores.size(), todayScores.size(), todayScores);
-            return new BatchRunStatus(LocalDate.now(), "idle", 0, 0, List.of());
+            var today = LocalDate.now();
+            var todayScores = queryScores(today, 5, null);
+            int total = countScores(today);
+            if (total > 0)
+                return new BatchRunStatus(today, "completed",
+                    total, todayScores.size(), todayScores);
+            return new BatchRunStatus(today, "idle", 0, 0, List.of());
         }
         try {
             var target = Files.readSymbolicLink(link);
             var date = LocalDate.parse(target.toString());
             var top = queryScores(date, 5, null);
-            return new BatchRunStatus(date, "completed", 0, top.size(), top);
+            int total = countScores(date);
+            if (total == 0) {
+                // 软链还在但评分文件缺失/为空：不要报告 completed + 0，
+                // 这会让 UI 显示“全量评分共 0 只”。
+                return new BatchRunStatus(date, "idle", 0, 0, List.of());
+            }
+            return new BatchRunStatus(date, "completed", total, top.size(), top);
         } catch (Exception e) {
             return new BatchRunStatus(LocalDate.now(), "idle", 0, 0, List.of());
         }
@@ -299,6 +307,19 @@ public final class BatchScoringService {
 
     private Path scoresFile(LocalDate date) {
         return batchDir(date).resolve("scores.jsonl");
+    }
+
+    /** 统计落盘的评分条数；用于重启后恢复真实的 totalScored，而不是硬编码 0。 */
+    private int countScores(LocalDate date) {
+        var file = scoresFile(date);
+        if (!Files.exists(file)) return 0;
+        try (var lines = Files.lines(file)) {
+            return (int) Math.min(Integer.MAX_VALUE,
+                lines.map(String::strip).filter(line -> !line.isBlank()).count());
+        } catch (IOException e) {
+            LOG.warn("Failed to count batch scores for {}: {}", date, e.getMessage());
+            return 0;
+        }
     }
 
     private Path latestLink() {

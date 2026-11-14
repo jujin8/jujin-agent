@@ -41,6 +41,9 @@ public final class DataFeed {
     /** 单次 collect 的总 deadline — 所有适配器并行等待，超过即取消未完成者。 */
     private static final Duration COLLECT_DEADLINE = Duration.ofSeconds(35);
 
+    /** 健康探测会真实请求上游；缓存短期结果，避免每个页面挂载都等十几秒。 */
+    private static final Duration HEALTH_CACHE_TTL = Duration.ofSeconds(30);
+
     /**
      * 健康探测用股票代码 — CN 龙头（贵州茅台），三市场适配器中仅 CN 适配器
      * 对其有数据；US/HK 适配器按 Market 过滤不会命中，故单代码可覆盖全部 topic。
@@ -52,6 +55,8 @@ public final class DataFeed {
     private final Set<String> disabled = ConcurrentHashMap.newKeySet();
     private final ConcurrentHashMap<String, FailureRecord> failures = new ConcurrentHashMap<>();
     private final ScheduledExecutorService recoveryScheduler;
+    private final Object healthCacheLock = new Object();
+    private volatile HealthCache healthCache;
 
     @com.jujin.freeway.ioc.annotation.Inject
     public DataFeed(List<SourceAdapter> adapters) {
@@ -262,8 +267,34 @@ public final class DataFeed {
      *   <li>Is at least one (enabled) adapter registered for this topic?</li>
      *   <li>Did the probe fetch return data?</li>
      * </ol>
+     *
+     * <p>探测会真正请求上游；结果短期缓存，避免前端每次挂载都等待十几秒。
+     * 缓存是有意的最终一致性：适配器刚恢复/刚失效时最多延迟 {@link #HEALTH_CACHE_TTL}。
      */
     public Map<String, Object> healthCheck() {
+        long now = System.nanoTime();
+        var cached = healthCache;
+        if (cached != null && now < cached.expiresAtNanos()) {
+            return cached.result();
+        }
+        synchronized (healthCacheLock) {
+            now = System.nanoTime();
+            cached = healthCache;
+            if (cached != null && now < cached.expiresAtNanos()) {
+                return cached.result();
+            }
+            var result = probeHealth();
+            var snapshot = Collections.unmodifiableMap(new LinkedHashMap<>(result));
+            // TTL 从探测完成时起算，否则一次 14 秒的探测会立刻吃掉半个缓存窗口。
+            healthCache = new HealthCache(snapshot, System.nanoTime() + HEALTH_CACHE_TTL.toNanos());
+            return snapshot;
+        }
+    }
+
+    private record HealthCache(Map<String, Object> result, long expiresAtNanos) {}
+
+    /** 实际探测；只在缓存未命中时执行。 */
+    private Map<String, Object> probeHealth() {
         var result = new LinkedHashMap<String, Object>();
         for (var topic : DataTopic.values()) {
             String t = topic.name();

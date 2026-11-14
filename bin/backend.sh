@@ -7,10 +7,14 @@ set -e
 APP_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 # 端口以应用配置为准（freeway.http.server.port），脚本只负责探活；
 # 显式 PORT 仍然优先。否则会出现"脚本探 8080、应用听 8081"的假超时。
-PORT_FROM_CONFIG="$(python3 -c 'import json,os;d=json.load(open(os.path.expanduser("~/.jujin-agent/config.json")));print(d.get("freeway",{}).get("http",{}).get("server",{}).get("port",""))' 2>/dev/null || true)"
+# 配置跟随私有根：设置 JJ_HOME 时读 $JJ_HOME/config.json，不能仍读旧家目录。
+JJ_CONFIG="${JJ_HOME:-$HOME/.jujin-agent}/config.json"
+PORT_FROM_CONFIG="$(JJ_CONFIG="$JJ_CONFIG" python3 -c 'import json,os;d=json.load(open(os.path.expanduser(os.environ["JJ_CONFIG"])));print(d.get("freeway",{}).get("http",{}).get("server",{}).get("port",""))' 2>/dev/null || true)"
 PORT="${PORT:-${PORT_FROM_CONFIG:-8080}}"
 LOG="$APP_DIR/logs/backend-dev.log"
 MAIN_CLASS=com.jujin.agent.app.AgentApp
+FRONTEND_DIST="$APP_DIR/jujin-agent-frontend/dist"
+FRONTEND_TARGET="$APP_DIR/jujin-agent-app/target/classes/frontend"
 
 # ── 公开数据根（开发环境）─────────────────────────────────────
 # exec:java 的程序根是仓库根；不设 JJ_DATA 时公开数据会落在 <repo>/data，
@@ -47,6 +51,25 @@ cmd_build() {
     (cd "$APP_DIR" && mvn -pl jujin-agent-app -am install -DskipTests -DskipFrontend=true -q)
 }
 
+ensure_frontend() {
+    # cmd_build 固定 -DskipFrontend=true（开发迭代快）；若 target 里没有前端，
+    # 单端口页面会静默变成 404 "frontend not built"。有 dist 就直接嵌入，
+    # 没有就明确提示，不再让启动看起来成功、页面却是空的。
+    if [ -f "$FRONTEND_TARGET/index.html" ]; then
+        return 0
+    fi
+    if [ -f "$FRONTEND_DIST/index.html" ]; then
+        mkdir -p "$FRONTEND_TARGET"
+        cp -R "$FRONTEND_DIST/." "$FRONTEND_TARGET/"
+        echo "==> 前端产物已从 dist 嵌入 target/classes/frontend"
+        return 0
+    fi
+    echo "WARN: 未找到前端产物 $FRONTEND_TARGET/index.html" >&2
+    echo "      当前启动后单端口页面会返回 404；需要页面请先运行：" >&2
+    echo "      (cd $APP_DIR && mvn -pl jujin-agent-app -am install -DskipTests)" >&2
+    return 0
+}
+
 cmd_start() {
     if health; then
         echo "backend already running on :$PORT"
@@ -54,6 +77,7 @@ cmd_start() {
     fi
     require_data_root || return 1
     cmd_build
+    ensure_frontend
     pkill -f "freeway.*exec:java\|com.jujin.agent" 2>/dev/null || true # 只杀本项目（旧写法杀全机任何 maven exec:java） 2>/dev/null || true
     sleep 2
     mkdir -p "$APP_DIR/logs"

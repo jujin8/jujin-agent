@@ -88,6 +88,12 @@ public final class DataReadinessChecker {
         var gaps = new GapListBuilder();
 
         LocalDate today = LocalDate.now();
+        // 概念标签是全局文件：存在即视为全市场覆盖（与旧口径一致），但只判断一次，
+        // 不再为 5300 多只股票重复 stat 同一个文件。
+        boolean sectorReady = Files.exists(dataDir.resolve(StoragePaths.MARKET_STOCK_INFO));
+        if (sectorReady) {
+            summary.sectorHeatReady = allCodes.size();
+        }
 
         for (String code : allCodes) {
             // ── K 线深度检查 ──
@@ -158,26 +164,33 @@ public final class DataReadinessChecker {
             }
 
             // ── 资金流检查 ──
-            var earliestFlow = fundFlowCache.earliestDate(code);
-            if (earliestFlow.isPresent()) {
+            // 新鲜度必须看最新一条，不能看最早一条：最早日期新只说明“有近期数据”，
+            // 不代表最近还在更新。
+            var latestFlow = fundFlowCache.latestDate(code);
+            boolean flowFresh = false;
+            if (latestFlow.isPresent()) {
                 summary.flowHasData++;
-                long staleDays = today.toEpochDay() - earliestFlow.get().toEpochDay();
+                long staleDays = today.toEpochDay() - latestFlow.get().toEpochDay();
                 if (staleDays <= NEWS_FRESH_DAYS) {
                     summary.flowFresh++;
+                    flowFresh = true;
                 }
             } else {
                 gaps.noFundFlow.add(code);
             }
 
-            // ── 板块/概念标签 ──
-            // 概念标签由 StockInfoEnricher 缓存到 stock_info.jsonl，
-            // 在 SectorHeatService 中懒加载。这里通过检查文件是否存在
-            // 及 sector JSONL 是否有数据来间接评估。
-            // 由于 stock_info.jsonl 已有 5534 条且有 conceptTags 字段，
-            // 此处假设概念标签全覆盖。
-            Path infoFile = dataDir.resolve(StoragePaths.MARKET_STOCK_INFO);
-            if (Files.exists(infoFile)) {
-                summary.sectorHeatReady = allCodes.size(); // 全部覆盖
+            // 全五类新鲜度：K 线、基本面（近 FUND_PUBLISH_LAG 天内有报告）、新闻、
+            // 资金流都新鲜，且概念标签文件可用。旧实现直接写 0，等于把“没算”伪装成
+            // “全部不新鲜”，这里改为逐只累计真实结果。
+            boolean klineFresh = dailyBars != null && !dailyBars.isEmpty()
+                && dailyBars.get(dailyBars.size() - 1).date() != null
+                && today.toEpochDay() - dailyBars.get(dailyBars.size() - 1).date().toEpochDay()
+                    <= KLINE_FRESH_DAYS;
+            boolean fundReady = !fundLines.isEmpty();
+            boolean newsFresh = latestNews.isPresent()
+                && today.toEpochDay() - latestNews.get().toEpochDay() <= NEWS_FRESH_DAYS;
+            if (sectorReady && klineFresh && fundReady && newsFresh && flowFresh) {
+                summary.allFiveFresh++;
             }
         }
 
@@ -200,19 +213,39 @@ public final class DataReadinessChecker {
             }
         }
 
-        summary.allFiveReady = allCodes.size()
-            - gaps.noFundamentals.size()
-            - gaps.noFundFlow.size()
-            - gaps.noNews.size()
-            - gaps.noKline.size();
-
-        summary.allFiveFresh = 0; // 全类型新鲜度需要逐只交叉统计，留待后续优化
+        // 缺口集合可能重叠（同一只股票既缺新闻又缺资金流），必须求并集后
+        // 一次性扣除；逐项相减会把重叠缺口重复扣掉，甚至产生负数。
+        summary.allFiveReady = sectorReady
+            ? allFiveReadyCount(allCodes, gaps.noKline, gaps.noFundamentals,
+                gaps.noNews, gaps.noFundFlow)
+            : 0;
 
         LOG.info("Readiness check done: {} stocks, fund={}, flow={}, news={}, kline≥120={}",
             allCodes.size(), summary.fundHasData, summary.flowHasData,
             summary.newsHasData, summary.klineEnough120);
 
         return new ReadinessReport(summary.build(), gaps.build(), today);
+    }
+
+    /**
+     * 全五类可用数量：总数减去所有缺口股票的并集。
+     *
+     * <p>包内可见是为了用纯函数测试重叠缺口；旧实现用四项缺口数量直接相减，
+     * 同一只股票可能被扣多次，真实数据上会得到负数。
+     */
+    static int allFiveReadyCount(java.util.Collection<String> allCodes,
+                                 java.util.Collection<String> noKline,
+                                 java.util.Collection<String> noFundamentals,
+                                 java.util.Collection<String> noNews,
+                                 java.util.Collection<String> noFundFlow) {
+        var missing = new HashSet<String>();
+        missing.addAll(noKline);
+        missing.addAll(noFundamentals);
+        missing.addAll(noNews);
+        missing.addAll(noFundFlow);
+        // 防御：缺口列表理论上都在 allCodes 内，但外部数据/测试可能传宽集合。
+        missing.retainAll(new HashSet<>(allCodes));
+        return Math.max(0, allCodes.size() - missing.size());
     }
 
     // ═══════════════════════════════════════════════════════════════

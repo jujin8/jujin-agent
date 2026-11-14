@@ -213,7 +213,9 @@ com.jujin.agent.quant.backtest.level = FINE
 提供渠道(优先级 **低 → 高**):
 
 ```
-~/.jujin-agent/config.json  →  application.*(classpath)  →  FREEWAY_* 环境变量  →  CLI 参数(--key=value)
+$JJ_HOME/config.json  →  application.*(classpath)  →  FREEWAY_* 环境变量  →  CLI 参数(--key=value)
+
+# 未设置 JJ_HOME 时默认：~/.jujin-agent/config.json
 ```
 
 此外:
@@ -225,6 +227,8 @@ com.jujin.agent.quant.backtest.level = FINE
   且 `LLM_API_KEY` 缺省时自动回退到 `DEEPSEEK_API_KEY`。
   完整级联:`sysprop → env → FREEWAY_env → config.json`（门控期；与框架容器级联一致，
   无 `FREEWAY_` sysprop 层——`-DFREEWAY_x` 在容器侧不可见，门控期同样忽略）。
+- **`config.json` 跟随 `JJ_HOME`**：设置私有根后读 `$JJ_HOME/config.json`，不再固定读
+  `~/.jujin-agent/config.json`；账户库、日志、配置始终落在同一个私有根。
 - **`config.json`** 支持嵌套对象:会被递归扁平化并生成 `UPPER_SNAKE` 别名
   (如 `{"diagnosis":{"debateCompress":true}}` → 键 `diagnosis.debateCompress` 与 `DIAGNOSIS_DEBATE_COMPRESS`)。
 
