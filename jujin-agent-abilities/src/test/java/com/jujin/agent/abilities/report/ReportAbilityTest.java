@@ -148,6 +148,31 @@ class ReportAbilityTest {
         }
         throw new AssertionError("输出里没有 reportId: " + writeOut);
     }
+    /** 存档 HTML 的来源卡片带标题、站点、发布时间和摘要，而不是裸 id。 */
+    @Test
+    void savedReportRendersSourceCardsFromDocumentIndex(@TempDir Path homeDir) throws Exception {
+        var docs = new DocumentStore(homeDir);
+        var ref = docs.materialize("local", DocumentStore.Kind.WEB,
+            "https://www.Example.com/a", "来源标题", "网页正文摘要", false, "2026-11-10");
+        var store = new ReportStore(homeDir, docs);
+        var r = reg(homeDir, store);
+
+        String id = extractId(r.invoke("write_report", Map.of(
+            "title", "带来源的报告", "markdown", "正文", "sources", List.of(ref.id()))).text());
+        r.invoke("save_report", Map.of("reportId", id));
+
+        var htmlKey = store.savedReports("local").stream()
+            .filter(p -> p.endsWith(".html")).findFirst().orElseThrow();
+        String html = new String(new com.jujin.agent.storage.object.FileObjectStorage(homeDir)
+            .get("accounts", htmlKey).orElseThrow(), java.nio.charset.StandardCharsets.UTF_8);
+
+        assertTrue(html.contains("source-card"), html);
+        assertTrue(html.contains("来源标题"), html);
+        assertTrue(html.contains("example.com"), html);
+        assertTrue(html.contains("2026-11-10"), html);
+        assertTrue(html.contains("网页正文摘要"), html);
+    }
+
     /** 草稿/存档都按账户隔离，不能靠 reportId 猜别人的报告。 */
     @Test
     void reportsAreAccountScoped(@TempDir Path homeDir) throws Exception {

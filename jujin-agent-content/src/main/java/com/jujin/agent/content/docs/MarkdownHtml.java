@@ -16,6 +16,19 @@ public final class MarkdownHtml {
 
     private MarkdownHtml() {}
 
+    /** 来源卡片的最小展示字段（报告 HTML 用；对话侧有自己的 JSON 结构）。 */
+    public record SourceCard(String id, String title, String url, String siteName,
+                             String publishedAt, String summary) {
+        public SourceCard {
+            id = id == null ? "" : id;
+            title = title == null || title.isBlank() ? id : title;
+            url = url == null ? "" : url;
+            siteName = siteName == null ? "" : siteName;
+            publishedAt = publishedAt == null ? "" : publishedAt;
+            summary = summary == null ? "" : summary;
+        }
+    }
+
     /** 渲染成自包含 HTML（无外部依赖，可直接保存/打印）。 */
     public static String render(String title, String markdown, java.util.List<String> sources) {
         var body = new StringBuilder();
@@ -72,10 +85,57 @@ public final class MarkdownHtml {
             + "code{background:#f2f2f2;padding:.1em .35em;border-radius:3px;font-size:.92em}"
             + "hr{border:none;border-top:1px solid #eee;margin:2em 0}"
             + ".sources{margin-top:2.5em;border-top:1px solid #eee;padding-top:1em;font-size:.9em;color:#555}"
+            + ".source-card{border:1px solid #eee;border-radius:8px;padding:.65em .8em;margin:.6em 0}"
+            + ".source-title{font-weight:600;color:#2457a8;text-decoration:none}"
+            + ".source-title:hover{text-decoration:underline}"
+            + ".source-meta{color:#888;font-size:.85em;margin-top:.2em}"
+            + ".source-summary{color:#444;margin-top:.3em}"
             + "</style></head><body>\n"
             + "<h1>" + escape(title == null ? "分析报告" : title) + "</h1>\n"
             + body + src
             + "</body></html>\n";
+    }
+
+    /** 渲染带元数据的来源卡片（报告存档用）。 */
+    public static String renderWithCards(String title, String markdown,
+                                         java.util.List<SourceCard> sources) {
+        String base = render(title, markdown, java.util.List.of());
+        if (sources == null || sources.isEmpty()) return base;
+        var cards = new StringBuilder("<section class=\"sources\"><h2>来源</h2>\n");
+        for (var s : sources) {
+            if (s == null) continue;
+            cards.append("<article class=\"source-card\">\n");
+            if (isHttp(s.url())) {
+                cards.append("<a class=\"source-title\" href=\"").append(escape(s.url()))
+                    .append("\" rel=\"noreferrer noopener\">").append(escape(s.title()))
+                    .append("</a>\n");
+            } else {
+                cards.append("<div class=\"source-title\">").append(escape(s.title()))
+                    .append("</div>\n");
+            }
+            var meta = new StringBuilder();
+            if (!s.siteName().isBlank()) meta.append(escape(s.siteName()));
+            if (!s.publishedAt().isBlank()) {
+                if (meta.length() > 0) meta.append(" · ");
+                meta.append(escape(s.publishedAt()));
+            }
+            if (meta.length() > 0) {
+                cards.append("<div class=\"source-meta\">").append(meta)
+                    .append("</div>\n");
+            }
+            if (!s.summary().isBlank()) {
+                cards.append("<div class=\"source-summary\">").append(escape(s.summary()))
+                    .append("</div>\n");
+            }
+            cards.append("</article>\n");
+        }
+        cards.append("</section>\n");
+        int at = base.lastIndexOf("</body>");
+        return at < 0 ? base + cards : base.substring(0, at) + cards + base.substring(at);
+    }
+
+    private static boolean isHttp(String url) {
+        return url != null && (url.startsWith("http://") || url.startsWith("https://"));
     }
 
     /** 行内：粗体 / 行内代码 / 链接。顺序重要：先处理代码，避免代码里的 `*` 被当粗体。 */

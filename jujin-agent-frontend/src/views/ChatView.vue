@@ -39,14 +39,15 @@
           </div>
           <div v-if="m.citations?.length" class="chat-sources">
             <span class="sources-label">来源</span>
-            <a v-for="(c, ci) in m.citations" :key="ci" :href="c.url" target="_blank"
-               rel="noreferrer" class="source-link" :title="c.summary || c.title || c.url">
-              <span v-if="c.id" class="source-id">[{{ c.id }}]</span>
-              <span>{{ c.title || c.url }}</span>
-              <span v-if="c.siteName || c.publishedAt" class="source-meta">
+            <div class="source-card" v-for="(c, ci) in m.citations" :key="ci">
+              <a class="source-title" :href="c.url" target="_blank" rel="noreferrer">
+                <span v-if="c.id" class="source-id">[{{ c.id }}]</span>{{ c.title || c.url }}
+              </a>
+              <div v-if="c.siteName || c.publishedAt" class="source-meta">
                 {{ [c.siteName, c.publishedAt].filter(Boolean).join(' · ') }}
-              </span>
-            </a>
+              </div>
+              <div v-if="c.summary" class="source-summary">{{ c.summary }}</div>
+            </div>
           </div>
         </div>
       </div>

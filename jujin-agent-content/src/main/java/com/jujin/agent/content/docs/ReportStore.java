@@ -136,8 +136,8 @@ public final class ReportStore {
         objects.put(BUCKET, mdKey, mdContent(d).getBytes(StandardCharsets.UTF_8),
             "text/markdown; charset=utf-8");
         objects.put(BUCKET, htmlKey,
-            MarkdownHtml.render(d.title(), d.markdown(), d.sources())
-                .getBytes(StandardCharsets.UTF_8),
+            MarkdownHtml.renderWithCards(d.title(), d.markdown(),
+                sourceCards(accountId, d.sources())).getBytes(StandardCharsets.UTF_8),
             "text/html; charset=utf-8");
 
         boolean indexed = false;
@@ -149,6 +149,47 @@ public final class ReportStore {
         upsertIndex(accountId, d, mdKey, htmlKey, indexed);
         LOG.info("报告已存档: {} ({} chars, indexed={})", mdKey, d.markdown().length(), indexed);
         return new Saved(reportId, mdKey, htmlKey, indexed, List.copyOf(unknown));
+    }
+
+    /** 来源 id → 可展示卡片；找不到的 id 明确标成未命中，不伪造标题。 */
+    private java.util.List<MarkdownHtml.SourceCard> sourceCards(String accountId,
+                                                                List<String> sources) {
+        if (sources == null || sources.isEmpty()) return List.of();
+        var cards = new ArrayList<MarkdownHtml.SourceCard>(sources.size());
+        for (String id : sources) {
+            Optional<DocumentStore.SourceRef> ref = docs == null
+                ? Optional.empty() : docs.find(accountId, id);
+            if (ref.isEmpty()) {
+                cards.add(new MarkdownHtml.SourceCard(id, id, "", "", "",
+                    "未在本地索引找到该来源"));
+                continue;
+            }
+            var r = ref.get();
+            String url = isHttp(r.uri()) ? r.uri() : "";
+            String summary = docs.textOf(accountId, r.sha256())
+                .map(t -> t.replaceAll("\\s+", " ").strip())
+                .map(t -> t.length() <= 300 ? t : t.substring(0, 300) + "…")
+                .orElse("");
+            cards.add(new MarkdownHtml.SourceCard(id, r.title(), url, siteOf(r.uri()),
+                r.publishedAt(), summary));
+        }
+        return List.copyOf(cards);
+    }
+
+    private static boolean isHttp(String url) {
+        return url != null && (url.startsWith("http://") || url.startsWith("https://"));
+    }
+
+    private static String siteOf(String url) {
+        if (!isHttp(url)) return "";
+        try {
+            var host = java.net.URI.create(url).getHost();
+            if (host == null) return "";
+            host = host.toLowerCase(java.util.Locale.ROOT);
+            return host.startsWith("www.") ? host.substring(4) : host;
+        } catch (RuntimeException e) {
+            return "";
+        }
     }
 
     /** 某账户已存档的报告对象键（按 created_at 倒序）。 */

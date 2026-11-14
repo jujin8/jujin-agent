@@ -12,7 +12,9 @@
   `AgentContentBlock.Text.citations`；`AgentReply.citations()` 可直接取全量来源；
 - `AgentCitation` 增加 `siteName`、`publishedAt`、`summary`、`startIndex`、`endIndex`：
   provider annotation 的站点/日期/摘要/位置，本地证据的 URI host/日期/摘要，
-  以及最终正文里 `[E#]` 的字符区间都进入来源卡片；前端展示站点与日期；
+  以及最终正文里 `[E#]` 的字符区间都进入来源卡片；ChatView 用卡片展示标题/
+  站点/日期/摘要；存档报告 HTML 通过 `MarkdownHtml.renderWithCards` 从
+  `DocumentStore` 解析 sources，渲染同样的来源卡片；
 - `/api/chat` 响应增加 `citations`，会话 `model_responded` 事件同步携带来源；
   Web 对话在答案下方展示来源链接；
 - `AgentLoop` 遇到 `finish_reason=length/max_tokens` 时以显式
@@ -44,7 +46,7 @@
   assistant + 明确继续指令，按前缀重叠去重，usage 累加；续写失败保留半截正文，
   截断的 tool_calls 绝不续写/执行；JSON 结构化输出（含代码围栏）与
   web_search/web_fetch/doc_search 结果正文不续写；流式路径把续写新增部分继续推给 UI；
-- 测试 1913 → 1956；`mvn -o -DskipFrontend=true verify` 通过。
+- 测试 1913 → 1959；`mvn -o -DskipFrontend=true verify` 通过。
 
 ---
 ## P0：模型回复协议、流式用量、错误分类与 /models 健康检查（2026-11-14）
