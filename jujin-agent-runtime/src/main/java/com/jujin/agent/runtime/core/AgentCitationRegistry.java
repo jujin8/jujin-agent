@@ -101,6 +101,27 @@ public final class AgentCitationRegistry {
         return null;
     }
 
+    /** 从事件/HTTP 的 map 列表读回引用（SessionStore 历史回放用）。 */
+    public static List<AgentCitation> fromMaps(Object raw) {
+        if (!(raw instanceof List<?> list)) return List.of();
+        var registry = new AgentCitationRegistry();
+        for (Object item : list) {
+            if (!(item instanceof Map<?, ?> map)) continue;
+            String url = stringValue(map.get("url"));
+            if (url.isBlank()) continue;
+            registry.add(new AgentCitation(
+                stringValue(map.get("id")),
+                url,
+                stringValue(map.get("title")),
+                stringValue(map.get("citedText"))));
+        }
+        return registry.citations();
+    }
+
+    private static String stringValue(Object value) {
+        return value == null ? "" : String.valueOf(value);
+    }
+
     /** 便捷入口：独立解析一个响应对象（不保留登记处）。 */
     public static List<AgentCitation> parse(JsonObject source) {
         var registry = new AgentCitationRegistry();

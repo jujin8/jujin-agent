@@ -93,6 +93,37 @@ class TurnExecutionEvidenceTest {
     }
 
     @Test
+    void providerAndLocalEvidenceWithSameUrlMergeToOneCitationAndKeepEId() throws Exception {
+        var localUrlCitation = new AgentCitation("https://a.example", "provider", "");
+        var cat = new AbilityCatalog(List.of(new LedgerAbility()));
+        var model = scripted(
+            AgentReply.calls(AgentReply.call("c1", "web_fetch", Map.of())),
+            new AgentReply(List.of(),
+                List.of(new AgentContentBlock.Text("看 [E1]",
+                    List.of(localUrlCitation))),
+                ModelStopReason.END_TURN,
+                com.jujin.agent.runtime.core.ModelUsage.empty()));
+
+        var r = new TurnExecution(cat, model, ApprovalPolicy.permissive())
+            .body(AccountContext.local(), Market.CN, "查网页")
+            .run(new TurnRunner.Context() {
+                @Override public String accountId() { return "local"; }
+                @Override public String sessionId() { return "e2"; }
+                @Override public boolean cancelled() { return false; }
+                @Override public void log(String message) { }
+                @Override public AbilityContext.EventSink events() {
+                    return AbilityContext.EventSink.NOOP;
+                }
+                @Override public List<AgentMessage> history() { return List.of(); }
+            });
+
+        assertEquals(1, r.finalReply().citations().size(), "同一 URL 只能保留一条");
+        assertEquals("E1", r.finalReply().citations().get(0).id(),
+            "provider 引用先到也不能丢掉本地 E# 编号");
+        assertEquals("https://a.example", r.finalReply().citations().get(0).url());
+    }
+
+    @Test
     void chatTurnUsesLedgerAndExposesEvidenceAsCitations() throws Exception {
         var ability = new LedgerAbility();
         var cat = new AbilityCatalog(List.of(ability));

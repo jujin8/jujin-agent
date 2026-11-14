@@ -175,8 +175,15 @@ public final class ChatHandlers {
                 // 只回最近 100 条：历史可能很长，分页不在这一版
                 int from = Math.max(0, all.size() - 100);
                 for (var m : all.subList(from, all.size())) {
-                    msgs.add(Map.of("role", m.role(), "content", m.text(),
-                        "at", java.time.Instant.ofEpochMilli(m.at()).toString()));
+                    var item = new java.util.LinkedHashMap<String, Object>();
+                    item.put("role", m.role());
+                    item.put("content", m.text());
+                    item.put("at", java.time.Instant.ofEpochMilli(m.at()).toString());
+                    if (m.citations() != null && !m.citations().isEmpty()) {
+                        item.put("citations", com.jujin.agent.runtime.core.AgentCitationRegistry
+                            .toMaps(m.citations()));
+                    }
+                    msgs.add(item);
                 }
                 out.add(Map.of(
                     "sessionId", meta.sessionId(),

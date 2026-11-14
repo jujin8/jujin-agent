@@ -65,6 +65,17 @@ class LlmAgentModelContinuationTest {
                 + ",\"completion_tokens\":" + output + "}"));
     }
 
+    private static LlmTurnResult cited(String content, String finish, String... urls) {
+        var annotations = new ArrayList<String>();
+        for (String url : urls) {
+            annotations.add("{\"type\":\"url_citation\",\"url_citation\":{"
+                + "\"url\":" + JsonUtils.toJson(url) + ",\"title\":\"来源\"}}");
+        }
+        return new LlmTurnResult(JsonUtils.parseObject("{\"content\":"
+            + JsonUtils.toJson(content) + ",\"annotations\":[" + String.join(",", annotations)
+            + "]}"), finish, null);
+    }
+
     private static LlmTurnResult calls(String finish) {
         return new LlmTurnResult(JsonUtils.parseObject("""
             {"content":"半截","tool_calls":[{"id":"c1","function":{"name":"lookup","arguments":"{}"}}]}
@@ -133,6 +144,29 @@ class LlmAgentModelContinuationTest {
         assertEquals("前半", reply.text());
         assertEquals(ModelStopReason.MAX_TOKENS, reply.modelStopReason());
         assertEquals(2, client.seen.size());
+    }
+
+    /** 续写时同一 URL 只保留一条，且前半段已有的 E# 编号不能被后半段覆盖。 */
+    @Test
+    void continuationMergesCitationsWithoutDuplicatingUrlOrLosingEvidenceId() throws Exception {
+        var client = new ScriptClient()
+            .then(cited("后半", "stop", "https://a.example", "https://b.example"));
+        var local = new com.jujin.agent.runtime.core.AgentCitation(
+            "E1", "https://a.example", "本地来源", "");
+        client.streamReply = new AgentReply(List.of(),
+            List.of(new AgentContentBlock.Text("前半", List.of(local))),
+            ModelStopReason.MAX_TOKENS,
+            com.jujin.agent.runtime.core.ModelUsage.empty());
+
+        var reply = new LlmAgentModel(client, "sys", d -> { }, true)
+            .next(List.of(AgentMessage.user("q")), List.of());
+
+        assertEquals(2, reply.citations().size(), "同一 URL 不能因续写重复");
+        var a = reply.citations().stream()
+            .filter(c -> "https://a.example".equals(c.url())).findFirst().orElseThrow();
+        assertEquals("E1", a.id(), "前半段的本地 E# 必须保留");
+        assertTrue(reply.citations().stream()
+            .anyMatch(c -> "https://b.example".equals(c.url())));
     }
 
     @Test

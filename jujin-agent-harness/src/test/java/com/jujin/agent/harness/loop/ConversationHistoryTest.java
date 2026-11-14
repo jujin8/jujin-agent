@@ -62,6 +62,21 @@ class ConversationHistoryTest {
         assertEquals(AgentMessage.Role.USER, history.get(2).role());
     }
 
+    /** 上一轮的 [E#] 不能作为本轮证据带进模型历史；来源由消息事件保留。 */
+    @Test
+    void oldCitationMarkersAreStrippedFromModelHistory(@TempDir Path dir) {
+        var store = new SessionStore(dir);
+        var rec = new SessionRecorder(store, ACC, "s-mark", null);
+        rec.message("user", "查一下");
+        rec.message("assistant", "结论 [E1] 来自公告 [E2]");
+
+        var history = runTurn(runner(store, true, 24_000), "s-mark", "继续");
+
+        assertEquals("结论 来自公告", history.get(1).text());
+        assertEquals("结论 [E1] 来自公告 [E2]", store.messages(ACC, "s-mark").get(1).text(),
+            "持久化的原文/引用标记不能被模型视图的裁剪改掉");
+    }
+
     /** 关掉开关 = 回到旧行为（每轮全新对话），便于对比与回滚。 */
     @Test
     void disabledSwitchYieldsNoHistory(@TempDir Path dir) {

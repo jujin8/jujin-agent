@@ -169,11 +169,23 @@ public final class SessionRecorder {
      * **共享一条时间线**，不会出现"历史里有一句、事件流里没有"。
      */
     public void message(String role, String text) {
+        message(role, text, java.util.List.of());
+    }
+
+    /** 带引用的消息 —— assistant 的 [E#]/provider 来源随事件一起持久化，历史可回放。 */
+    public void message(String role, String text,
+                        java.util.List<com.jujin.agent.runtime.core.AgentCitation> citations) {
         try {
             long s = store.nextSeq(accountId, sessionId);
+            var data = new java.util.LinkedHashMap<String, Object>();
+            data.put("role", role == null ? "" : role);
+            data.put("text", text == null ? "" : text);
+            if (citations != null && !citations.isEmpty()) {
+                data.put("citations",
+                    com.jujin.agent.runtime.core.AgentCitationRegistry.toMaps(citations));
+            }
             var envelope = new EventProtocol.Envelope(EventProtocol.VERSION, s, "message",
-                System.currentTimeMillis(),
-                java.util.Map.of("role", role == null ? "" : role, "text", text == null ? "" : text));
+                System.currentTimeMillis(), data);
             store.append(accountId, sessionId, envelope);
             if (store.exists(accountId, sessionId)) onAppend.accept(envelope);
         } catch (RuntimeException e) {

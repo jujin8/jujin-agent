@@ -1,6 +1,8 @@
 package com.jujin.agent.session;
 
 import com.jujin.agent.storage.StoragePaths;
+import com.jujin.agent.runtime.core.AgentCitation;
+import com.jujin.agent.runtime.core.AgentCitationRegistry;
 import com.jujin.agent.runtime.event.EventProtocol;
 import com.jujin.agent.runtime.session.SessionKey;
 import com.jujin.freeway.commons.json.JsonUtils;
@@ -416,14 +418,34 @@ public final class SessionStore implements SessionStorePort {
      *
      * @param role user / assistant
      */
-    public record Message(String role, String text, long at) {}
+    public record Message(String role, String text, long at,
+                          List<AgentCitation> citations) {
+        public Message {
+            citations = citations == null ? List.of() : List.copyOf(citations);
+        }
+
+        public Message(String role, String text, long at) {
+            this(role, text, at, List.of());
+        }
+    }
 
     /** 记一条消息（写盘 + 广播由 {@code SessionRecorder} 负责；这里只写盘）。 */
     public void appendMessage(String accountId, String sessionId, String role, String text,
                               long seq, long at) {
+        appendMessage(accountId, sessionId, role, text, List.of(), seq, at);
+    }
+
+    /** 带引用的消息（assistant 的 [E#]/provider 来源随消息一起回放）。 */
+    public void appendMessage(String accountId, String sessionId, String role, String text,
+                              List<AgentCitation> citations, long seq, long at) {
+        var data = new LinkedHashMap<String, Object>();
+        data.put("role", role);
+        data.put("text", text == null ? "" : text);
+        if (citations != null && !citations.isEmpty()) {
+            data.put("citations", AgentCitationRegistry.toMaps(citations));
+        }
         append(accountId, sessionId, new EventProtocol.Envelope(
-            EventProtocol.VERSION, seq, "message", at,
-            Map.of("role", role, "text", text == null ? "" : text)));
+            EventProtocol.VERSION, seq, "message", at, data));
     }
 
     /** 读该会话的全部消息（按 seq 升序）。 */
@@ -435,7 +457,8 @@ public final class SessionStore implements SessionStorePort {
             Object role = e.data().get("role");
             Object text = e.data().get("text");
             out.add(new Message(role == null ? "" : String.valueOf(role),
-                text == null ? "" : String.valueOf(text), e.at()));
+                text == null ? "" : String.valueOf(text), e.at(),
+                AgentCitationRegistry.fromMaps(e.data().get("citations"))));
         }
         return out;
     }

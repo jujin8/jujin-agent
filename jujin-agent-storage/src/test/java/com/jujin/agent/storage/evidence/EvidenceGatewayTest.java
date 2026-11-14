@@ -143,6 +143,18 @@ class EvidenceGatewayTest {
             ledger.summary());
     }
 
+    /** 同一 URI 在一次工具批里重复出现：不能发两个 E#，否则 [E2] 会指向同一来源。 */
+    @Test
+    void duplicateUriGetsSameEvidenceId() {
+        var ledger = new EvidenceLedger();
+        var first = ledger.assign(ev(LocalDate.of(2026, 11, 1), "https://a.example/x"));
+        var second = ledger.assign(ev(LocalDate.of(2026, 11, 2), " https://a.example/x "));
+
+        assertEquals("E1", first.id());
+        assertEquals("E1", second.id());
+        assertEquals(1, ledger.size());
+    }
+
     /** 同一个证据重复 assign 不能换号（幂等）。 */
     @Test
     void ledgerIsIdempotent() {

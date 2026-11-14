@@ -1,5 +1,6 @@
 package com.jujin.agent.session;
 
+import com.jujin.agent.runtime.core.AgentCitation;
 import com.jujin.agent.runtime.event.EventProtocol;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -57,6 +58,22 @@ class SessionStoreTest {
         assertFalse(store.visible(ACC, "s1"), "归档后不可见");
         assertTrue(store.exists(ACC, "s1"), "**归档 ≠ 删除** —— 必须还能恢复");
         assertFalse(store.events(ACC, "s1").isEmpty(), "事件仍在");
+    }
+
+    /** 引用随 message 事件持久化，重新打开会话仍能回放 [E#] 来源。 */
+    @Test
+    void messageCitationsSurviveReopen(@TempDir Path dir) {
+        var store = new SessionStore(dir);
+        var citation = new AgentCitation("E1", "https://a.example", "标题", "原文");
+        store.appendMessage(ACC, "s1", "assistant", "结论 [E1]", List.of(citation), 1, 1_700_000_000_000L);
+
+        var reopened = new SessionStore(dir);
+        var messages = reopened.messages(ACC, "s1");
+        assertEquals(1, messages.size());
+        assertEquals("结论 [E1]", messages.get(0).text());
+        assertEquals(1, messages.get(0).citations().size());
+        assertEquals("E1", messages.get(0).citations().get(0).id());
+        assertEquals("https://a.example", messages.get(0).citations().get(0).url());
     }
 
     // ── live ────────────────────────────────────────────────

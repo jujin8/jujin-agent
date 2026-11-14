@@ -24,11 +24,14 @@
 - 最终引用统一：`TurnExecution.Result` 同时给出 `finalReply`（`AgentReply`），
   provider 引用与本地 `[E#]` 证据都落在它的 `citations()` 里；`Result.citations`
   与该 AgentReply 保持一致，HTTP/Web 不再有第二套来源列表；
+- 多轮稳定：assistant 的 citations 随 `message` 事件持久化，`GET /api/chat/history`
+  可回放每个回答自己的来源；`[E#]` 是轮内作用域，回放给模型时剥掉旧标记，避免
+  上一轮 E1 被当成本轮证据；同一 URI 在一个账本里复用同一编号；
 - 自动续写：`agent.auto-continue` 默认开，chat 的 `LlmAgentModel` 在
   **有正文且无工具调用**的 `MAX_TOKENS` 响应上最多续写两次；续写请求带前半段
   assistant + 明确继续指令，按前缀重叠去重，usage 累加；续写失败保留半截正文，
   截断的 tool_calls 绝不续写/执行；流式路径把续写新增部分继续推给 UI；
-- 测试 1913 → 1934；`mvn -o -DskipFrontend=true verify` 通过。
+- 测试 1913 → 1939；`mvn -o -DskipFrontend=true verify` 通过。
 
 ---
 ## P0：模型回复协议、流式用量、错误分类与 /models 健康检查（2026-11-14）

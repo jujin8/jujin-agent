@@ -403,6 +403,11 @@ public final class TurnRunner implements AutoCloseable {
      * <p>超预算时**从旧到新丢**，但至少保留最后一条 —— 宁可上下文紧一点，
      * 也不要出现"历史为空、模型以为第一次对话"。
      */
+    /** 历史回放给模型时去掉上一轮的 [E#] 标记（引用由消息事件保存，不丢给用户）。 */
+    static String stripCitationMarkers(String text) {
+        return text == null ? "" : text.replaceAll("\\s*\\[E\\d+\\]", "").strip();
+    }
+
     static java.util.List<com.jujin.agent.runtime.core.AgentMessage> conversationHistory(
             SessionRecorder recorder, int maxChars) {
         return conversationHistory(recorder, maxChars, null, 0);
@@ -459,6 +464,11 @@ public final class TurnRunner implements AutoCloseable {
             String role = String.valueOf(data.getOrDefault("role", ""));
             String text = String.valueOf(data.getOrDefault("text", ""));
             if (text.isBlank()) continue;
+            if ("assistant".equals(role)) {
+                // 上一轮的 [E#] 属于上一轮账本；带进本轮会被模型当成当前证据。
+                // 引用本身由 message 事件持久化，UI/历史仍能显示来源。
+                text = stripCitationMarkers(text);
+            }
             msgs.add("user".equals(role)
                 ? com.jujin.agent.runtime.core.AgentMessage.user(text)
                 : com.jujin.agent.runtime.core.AgentMessage.assistant(text));

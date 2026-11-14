@@ -2,7 +2,9 @@ package com.jujin.agent.storage.evidence;
 
 import java.time.LocalDate;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 
 /**
  * **一次诊断内的证据账本** —— 给每条证据分配 `E1`、`E2`…，并记住它是什么。
@@ -21,14 +23,20 @@ public final class EvidenceLedger {
     public record Entry(String id, String sourceId, String title, String uri, LocalDate dated) {}
 
     private final List<Entry> entries = new ArrayList<>();
+    /** URI → 已分配编号：同一来源在一次工具批里重复出现时不再发第二个 E#。 */
+    private final Map<String, String> byUri = new LinkedHashMap<>();
     private int seq;
 
     /** 给证据分配编号；已编号的原样返回（幂等）。 */
     public synchronized Evidence assign(Evidence e) {
         if (e == null) return null;
         if (e.id() != null && !e.id().isBlank()) return e;
+        String uri = e.uri() == null ? "" : e.uri().strip();
+        String existing = uri.isEmpty() ? null : byUri.get(uri);
+        if (existing != null) return e.withId(existing);
         String id = "E" + (++seq);
         entries.add(new Entry(id, e.sourceId(), e.title(), e.uri(), e.dated()));
+        if (!uri.isEmpty()) byUri.put(uri, id);
         return e.withId(id);
     }
 

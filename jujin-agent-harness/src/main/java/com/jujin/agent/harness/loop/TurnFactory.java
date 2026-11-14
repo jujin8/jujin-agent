@@ -141,7 +141,10 @@ public final class TurnFactory {
         String text = r == null || r.text() == null ? "" : r.text();
         // 被停止的轮次不写 assistant 消息：半截文本进了历史，下一轮模型会把
         // "我刚才说到一半"当成已经说完的话往下接
-        if (!turn.stoppedByUser()) recorder.message("assistant", text);
+        if (!turn.stoppedByUser()) {
+            recorder.message("assistant", text,
+                r == null ? java.util.List.of() : r.citations());
+        }
         return new TurnOutcome(text, null, turn.awaitingUser(), null, turn.stoppedByUser(),
             r == null ? null : r.stop(),
             r == null ? java.util.List.of() : r.citations());
@@ -365,7 +368,7 @@ public final class TurnFactory {
     private void writeAssistant(SessionRecorder recorder, TurnExecution.Result r) {
         var fail = TurnExecution.failureReason(r);
         if (fail == null && r != null && r.text() != null && !r.text().isBlank()) {
-            recorder.message("assistant", r.text());
+            recorder.message("assistant", r.text(), r.citations());
         }
     }
 
