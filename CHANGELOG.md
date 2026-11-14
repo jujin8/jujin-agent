@@ -2,6 +2,17 @@
 
 > 最后更新: 2026-11-14 | jujin-agent v0.1.12
 
+## cloud 多副本注册接入（2026-11-14）
+
+- `jujin-agent-cloud` 增加 `freeway-cloud` 依赖；
+- 配置 `JJ_CLOUD_REGISTRY_NODES` 时加载 freeway `CloudModule` + `FleetRegistryModule`，
+  启动自动注册、心跳续约、停机摘除；未配置时保持单实例/进程内行为；
+- 原 jujin 云装配模块更名为 `AgentCloudModule`，避免与 freeway `CloudModule`
+  同名冲突；`CloudApp.modules()` 成为唯一组合根；
+- 支持 `JJ_CLOUD_REGISTRY_TOKEN` / `JJ_CLOUD_REGISTRY_SERVICE_ID`；
+- 新增 framework 注册桩测试与完整 cloud 入口注册测试；测试 1963 → 1965。
+
+---
 ## P1：引用来源、max_tokens 未完成语义、可用轮次（2026-11-14）
 
 - 新增 `AgentCitationRegistry`：统一解析 OpenAI 兼容的 `annotations[]`
@@ -55,7 +66,7 @@
   citations，正文 `[E#]` 变为可点击的行内引用；
 - `ChatPrompt` 同上下文产生同一提示，变化只污染动态尾部；模板消息
   `kind=TEMPLATE` 不进入跨轮历史；
-- 测试 1913 → 1963；`mvn -o -DskipFrontend=true verify` 通过。
+- 测试 1913 → 1965；`mvn -o -DskipFrontend=true verify` 通过。
 
 ---
 ## P0：模型回复协议、流式用量、错误分类与 /models 健康检查（2026-11-14）

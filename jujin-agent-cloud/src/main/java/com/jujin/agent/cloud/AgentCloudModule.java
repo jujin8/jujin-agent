@@ -61,7 +61,7 @@ import com.jujin.freeway.ioc.RuntimeHook;
  * DiagnosisStore/DiagnosisMemory/Alert/NodeDetail。
  * 其余仍走本地实现的端口/具体类，后续按同一方式替换。
  */
-public final class CloudModule implements ModuleEx {
+public final class AgentCloudModule implements ModuleEx {
 
     private final SharedAppModule shared = new SharedAppModule();
 

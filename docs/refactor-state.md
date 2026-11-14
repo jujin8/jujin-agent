@@ -10,7 +10,7 @@
 | 项 | 值 |
 |---|---|
 | 模块数 | 17（`runtime / effects / storage / indicators / session / content / ledger / account / market / quant / judgment / assess / abilities / harness / app / cloud / cli`） |
-| 测试 | **1963 个，`mvn -o -DskipFrontend=true verify` BUILD SUCCESS**（六道构建护栏 + 上下文压缩离线评测 + 启动守卫） |
+| 测试 | **1965 个，`mvn -o -DskipFrontend=true verify` BUILD SUCCESS**（六道构建护栏 + 上下文压缩离线评测 + 启动守卫） |
 | 架构断言 | `scripts/check-retired.sh`（退场符号 + 模块依赖方向）、`scripts/check-deps.sh`（pom 声明 ↔ 实际引用）、`scripts/check-packages.sh`（quant 包依赖 DAG + 端口化债务**零容忍**）、`scripts/check-cycles.sh`（包级互相 import）、`scripts/check-unused-deps.sh`（外部依赖声明了却不用）、`scripts/check-spa-routes.sh`（前端顶层路由 ↔ SPA fallback 白名单）、`check-packages` ⑦（长活的唯一落点：`full(` 只许在 RunService、abilities 不得裸建线程）、`check-packages` ⑨（提示词装配的唯一落点：`PromptRules` 与 `SystemPrompts` 调用都只许在 `assess/render`，且 render 里装配点 ≥8）、`check-packages` ⑩（图机 `flow` 不得 import 任何节点实现；装配器不得逐个认识分析师）、`check-packages` ⑪（提示词**正文**只许在 `assess/render`，节点包里一个 text block 都不许有）、`check-packages` ⑫（业务日期只来自注入的 `Clock`，`judgment` 与 `assess/store` 不得直接 `LocalDate.now()`）——都绑在 `verify`；**各自的误报边界见下文「五道守卫」** |
 | 端口化债务 | **0** —— `abilities` / `app` 主源码对 `storage.db` 表级实现的 import 为 0；基线文件 `scripts/port-debt.txt` 为空，守卫**零容忍**（不是"只减不增"）。里程碑见「M1」 |
 | 成品 jar | `jujin-agent-app/target/jujin-agent.jar` 16.0 MB；TUI `jujin-agent-cli-0.1.12.jar` 1.7 MB |
@@ -5017,6 +5017,15 @@ SSE + Webhook，无问题只记 INFO。审计仍只报告、不自动修复。
   `tool_calls` 不再重试空正文；坏参数调用两条路径都保留；
 - 测试 1868 → 1913；gateway 集成测试 4 通过。
 
+### cloud 多副本注册接入（2026-11-14）
+
+- `jujin-agent-cloud` 增加 `freeway-cloud` 依赖；配置 `JJ_CLOUD_REGISTRY_NODES`
+  时加载 freeway `CloudModule` + `FleetRegistryModule`，启动注册/心跳/摘除；
+  未配置时保持单实例/进程内行为；
+- 原 jujin 云装配模块更名 `AgentCloudModule`，避免与 freeway `CloudModule`
+  同名；`CloudApp.modules()` 为唯一组合根；
+- 新增 framework 注册桩测试与完整 cloud 入口注册测试；测试 1963 → 1965。
+
 ### P1 引用来源、max_tokens 未完成语义、可用轮次（2026-11-14）
 
 - `AgentCitationRegistry` 解析 `annotations[]`（嵌套 `url_citation`）与
@@ -5051,4 +5060,4 @@ SSE + Webhook，无问题只记 INFO。审计仍只报告、不自动修复。
 - 已存报告列表/详情 API + `/reports/saved` 页面，详情返回来源卡片；ChatView
   加载历史 citations，并把正文 `[E#]` 渲染成可点击行内引用；
 - 同上下文提示稳定、变化只污染动态尾部；模板消息不进入跨轮历史；
-- 测试 1913 → 1963；`mvn -o -DskipFrontend=true verify` 通过。
+- 测试 1913 → 1965；`mvn -o -DskipFrontend=true verify` 通过。

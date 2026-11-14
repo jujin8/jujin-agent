@@ -16,6 +16,7 @@ freeway-db         com.jujin.freeway.db
 freeway-http       com.jujin.freeway.http
 freeway-flow       com.jujin.freeway.flow
 freeway-boot       com.jujin.freeway.boot
+freeway-cloud      com.jujin.freeway.cloud
 
 # ── 第三方 ────────────────────────────────────────────────────────
 slf4j-api          org.slf4j.

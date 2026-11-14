@@ -58,7 +58,7 @@ A 股 AI 量化 Agent 平台：行情数据采集 → 53 因子 × 5 策略评�
 # Freeway 2.0.0-SNAPSHOT 在 Maven Central snapshots 仓库（POM 已声明），
 # release 仓库只有正式版。首次构建需联网拉取快照；缓存齐全后可加 -o。
 # 后端-only 迭代（不构建前端）
-mvn -DskipFrontend=true verify           # 全量：编译 + 1963 个测试 + 六道架构断言
+mvn -DskipFrontend=true verify           # 全量：编译 + 1965 个测试 + 六道架构断言
 
 # 单端口部署：构建并嵌入前端，再由同一个 8080 提供页面 + API
 mvn -pl jujin-agent-app -am install -DskipTests
@@ -132,7 +132,7 @@ bash scripts/check-spa-routes.sh [--fix] <router.ts> <SpaFallbackHandler.java>
 
 ```text
 ✅ 已补充 1 条 SPA 路由：/sector
-✅ 前端顶层路由与 SPA fallthrough 一致（7 条）
+✅ 前端顶层路由与 SPA fallthrough 一致（8 条）
 ```
 
 后端 `PATHS` 多了一条前端已不存在的路由：
@@ -151,7 +151,7 @@ bash scripts/check-spa-routes.sh [--fix] <router.ts> <SpaFallbackHandler.java>
 ```text
 ✅ 已补充 1 条 SPA 路由：/sector
 ✅ 已删除 1 条多余 SPA 路由：/legacy
-✅ 前端顶层路由与 SPA fallthrough 一致（7 条）
+✅ 前端顶层路由与 SPA fallthrough 一致（8 条）
 ```
 
 也可单独运行行为测试：
@@ -167,7 +167,7 @@ bash scripts/check-spa-routes.test.sh
 一致时输出：
 
 ```text
-✅ 前端顶层路由与 SPA fallthrough 一致（7 条）
+✅ 前端顶层路由与 SPA fallthrough 一致（8 条）
 ```
 
 cloud profile 入口（`CloudApp`）使用共享 Postgres 存储：需要 `JJ_CLOUD_POSTGRES_URL`（或
@@ -183,6 +183,14 @@ cloud profile 的 LLM 出口可切到 Token Gateway：配置 `JJ_BFF_URL` 与
 `JJ_BFF_INTERNAL_KEY`（agent 向 BFF 取短时 gateway token），把 `LLM_BASE_URL`
 指向 Gateway；`LLM_API_KEY` 可留空，供应商 key 只放 Gateway。Gateway token
 按请求账户缓存并绑定到异步 turn，agent 不持有供应商 key。
+
+cloud profile 多副本注册（可选，配置后启用 freeway-cloud）：
+```bash
+export JJ_CLOUD_REGISTRY_NODES='http://registry-1:8060,http://registry-2:8060'
+export JJ_CLOUD_REGISTRY_TOKEN='...'          # 与注册节点一致
+export JJ_CLOUD_REGISTRY_SERVICE_ID='jujin-agent-cloud'
+```
+未配置 nodes 时保持单实例/进程内行为，不加载 FleetRegistryModule。
 
 LLM 配置（诊断必需）：`LLM_API_KEY`（或 `DEEPSEEK_API_KEY`）+ `LLM_BASE_URL`。完整配置见 `docs/configuration.md`。
 
