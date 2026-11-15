@@ -26,7 +26,7 @@ import com.jujin.agent.storage.port.Snapshot;
  * <p>Files: {@code ~/.jujin-agent/market/consensus/{code}.jsonl}
  * <br>Each line: {"date":"2026-07-05","fiscalYear":"2026","analystCount":12,"eps":2.5,"pe":20.0,"peg":1.2}
  */
-public final class ConsensusCache extends JsonlCacheBase implements com.jujin.agent.storage.port.ConsensusPort {
+public final class ConsensusCache implements com.jujin.agent.storage.port.ConsensusPort {
 
     private static final org.slf4j.Logger LOG = org.slf4j.LoggerFactory.getLogger(ConsensusCache.class);
 

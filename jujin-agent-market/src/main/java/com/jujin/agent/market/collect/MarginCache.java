@@ -1,7 +1,7 @@
 package com.jujin.agent.market.collect;
 
+import com.jujin.agent.storage.db.JsonlCacheWriter;
 import com.jujin.agent.storage.db.FundFlowCache;
-import com.jujin.agent.storage.db.JsonlCacheBase;
 import com.jujin.agent.storage.db.PayloadStore;
 
 import com.jujin.agent.storage.DataUtils;
@@ -35,7 +35,7 @@ import com.jujin.agent.storage.port.MarginRecord;
  * <pre>{"date":"2026-10-13","financeBal":169.74,"financeNetBuy":-0.26,</pre>
  * <pre> "financeNetBuy5D":-3.44,"ratioPct":1.065,"secBal":2.61,"text":"..."}</pre>
  */
-public final class MarginCache extends JsonlCacheBase implements com.jujin.agent.storage.port.MarginPort {
+public final class MarginCache implements com.jujin.agent.storage.port.MarginPort {
 
     private static final Logger LOG = LoggerFactory.getLogger(MarginCache.class);
 
@@ -54,14 +54,14 @@ public final class MarginCache extends JsonlCacheBase implements com.jujin.agent
         String text = MarginClient.format(code, rows);
         for (var r : rows) {
             sb.append("{\"date\":\"").append(r.date()).append('"');
-            appendNum(sb, "financeBal", r.financeBal());
-            appendNum(sb, "financeBuy", r.financeBuy());
-            appendNum(sb, "financeNetBuy", r.financeNetBuy());
-            appendNum(sb, "financeNetBuy3D", r.financeNetBuy3D());
-            appendNum(sb, "financeNetBuy5D", r.financeNetBuy5D());
-            appendNum(sb, "financeNetBuy10D", r.financeNetBuy10D());
-            appendNum(sb, "ratioPct", r.ratioPct());
-            appendNum(sb, "secBal", r.secBal());
+            JsonlCacheWriter.appendNum(sb, "financeBal", r.financeBal());
+            JsonlCacheWriter.appendNum(sb, "financeBuy", r.financeBuy());
+            JsonlCacheWriter.appendNum(sb, "financeNetBuy", r.financeNetBuy());
+            JsonlCacheWriter.appendNum(sb, "financeNetBuy3D", r.financeNetBuy3D());
+            JsonlCacheWriter.appendNum(sb, "financeNetBuy5D", r.financeNetBuy5D());
+            JsonlCacheWriter.appendNum(sb, "financeNetBuy10D", r.financeNetBuy10D());
+            JsonlCacheWriter.appendNum(sb, "ratioPct", r.ratioPct());
+            JsonlCacheWriter.appendNum(sb, "secBal", r.secBal());
             if (!text.isEmpty()) {
                 sb.append(",\"text\":\"").append(DataUtils.escapeJson(text)).append('"');
             }

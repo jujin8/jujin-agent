@@ -26,12 +26,13 @@ import com.jujin.agent.storage.port.Snapshot;
  * <p>用于回测时还原历史打板情绪（asOfDate &lt; today），解决实时 API 不可回放的问题。
  * 与 {@link NewsCache} / {@link SectorCache} 采用相同的 JSONL 追加模式。
  */
-public final class LimitUpCache extends JsonlCacheBase {
+public final class LimitUpCache {
 
     private static final Logger LOG = LoggerFactory.getLogger(LimitUpCache.class);
     private static final String FILE_NAME = "limit_up_snapshot.jsonl";
 
     private final Path cachePath;
+    private final JsonlCacheWriter writer = new JsonlCacheWriter(LimitUpCache.class);
 
     @Inject
     public LimitUpCache(@Inject("dataDir") Path homeDir) {
@@ -61,7 +62,7 @@ public final class LimitUpCache extends JsonlCacheBase {
             return;
         }
         try {
-            appendAsync(cachePath, serialize(snap));
+            writer.appendAsync(cachePath, serialize(snap));
         } catch (RuntimeException e) {
             pendingDates.remove(snap.date());
             throw e;
@@ -187,4 +188,10 @@ public final class LimitUpCache extends JsonlCacheBase {
         }
         return result;
     }
+
+    /** 关闭异步写队列；DataRuntimeWiring 在停机时调用。 */
+    public void close() {
+        writer.close();
+    }
+
 }

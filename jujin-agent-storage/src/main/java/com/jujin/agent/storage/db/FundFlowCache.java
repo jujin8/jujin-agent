@@ -24,7 +24,7 @@ import java.util.Optional;
  *
  * <p>Writes are serialized via single-thread executor to prevent line interleaving.
  */
-public final class FundFlowCache extends JsonlCacheBase {
+public final class FundFlowCache {
 
     private static final Logger LOG = LoggerFactory.getLogger(FundFlowCache.class);
 

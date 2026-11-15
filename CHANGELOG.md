@@ -2,6 +2,15 @@
 
 > 最后更新: 2026-11-15 | jujin-agent v0.1.12
 
+## R3 行情/缓存组合化（2026-11-15）
+
+- 行情 handler 的 5 个抽象基类与 13 个继承类改为组合对象 + 各市场 delegate，
+  路由/参数/响应保持不变；
+- 删除 `JsonlCacheBase`，改用 `JsonlCacheWriter` 组合；仅 `LimitUpCache`
+  需要异步 writer/停机 close，其余缓存保持同步 `PayloadStore` 路径；
+- 测试：Agent 1989，`mvn -o clean -DskipFrontend=true verify` 通过。
+
+---
 ## R2 aigu 插件收敛与组合化（2026-11-15）
 
 - 查清 4 个 aigu 插件：`aigu`（现行基线）、`pullback`（收紧实验）、

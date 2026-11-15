@@ -37,7 +37,7 @@ import com.jujin.agent.storage.model.SectorEntry;
  *
  * <p>Each line: {"date":"2026-07-05","snapshot":[{"name":"...","changePct":2.5,...}]}
  */
-public final class SectorCache extends JsonlCacheBase implements com.jujin.agent.storage.port.SectorPort {
+public final class SectorCache implements com.jujin.agent.storage.port.SectorPort {
 
     private static final Logger LOG = LoggerFactory.getLogger(SectorCache.class);
 

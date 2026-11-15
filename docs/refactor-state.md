@@ -35,6 +35,16 @@
 
 ## 1. 已完成
 
+### R3 行情/缓存组合化（2026-11-15）
+
+- `MarketQuoteHandlers` 的 5 个抽象基类（Quote/Batch/Watchlist/KLine/Indicator）
+  删除，改为 `QuoteHandler`/`BatchHandler`/`WatchlistHandler`/`KLineHandler`/
+  `IndicatorHandler` 组合对象；各市场 handler 持有对应 delegate，不再继承；
+- `JsonlCacheBase` 删除，改为 `JsonlCacheWriter` 组合对象。只有 `LimitUpCache`
+  需要异步写队列并在停机时 close；其余 cache 走同步 `PayloadStore`，不再继承空骨架；
+- 行情路由路径与 JSON 响应不变；缓存文件元头/滚动行为不变；
+- 测试：Agent 保持 1989；`mvn -o clean -DskipFrontend=true verify` 通过。
+
 ### R2 aigu 插件收敛与组合化（2026-11-15）
 
 - 原因：`aigu` 系曾有 4 个 `StrategyPlugin`——`aigu`（现行基线）、`pullback`（第一方
@@ -59,7 +69,7 @@
 - HTTP 策略解析收敛到 `StrategyLookup`，准确率命令的 source 解析收敛到
   `LedgerCommandArgs`；
 - 文本/JSON 工具收敛：`Texts.first`、`DataUtils.truncate`/`nvs`/`dblOrNull`/
-  `isCjk`、`MarkdownHtml.isHttp`、`JsonlCacheBase.appendNum`、
+  `isCjk`、`MarkdownHtml.isHttp`、`JsonlCacheWriter.appendNum`、
   `SentimentStance.normalize`、`DecisionRecord.qualityUsable/confidenceKnown`、
   `AgentMemoryStore.Entry.writeJson`；
 - 删除纯转发的交易日计数包装（5 处）和未使用的 `StrategyDef.reasonTemplate`；

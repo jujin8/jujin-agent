@@ -1,6 +1,6 @@
 package com.jujin.agent.market.collect;
 
-import com.jujin.agent.storage.db.JsonlCacheBase;
+import com.jujin.agent.storage.db.JsonlCacheWriter;
 import com.jujin.agent.storage.db.PayloadStore;
 
 import com.jujin.agent.market.collect.MarginCache;
@@ -30,7 +30,7 @@ import com.jujin.agent.storage.port.ValuationRecord;
  * <p>与 {@link MarginCache} 同款：结构化数字一行一日，供因子引擎按
  * {@code asOf} 截断（分位因子只能看历史，不能看未来）。
  */
-public final class ValuationCache extends JsonlCacheBase implements com.jujin.agent.storage.port.ValuationPort {
+public final class ValuationCache implements com.jujin.agent.storage.port.ValuationPort {
 
     private static final Logger LOG = LoggerFactory.getLogger(ValuationCache.class);
 
@@ -48,11 +48,11 @@ public final class ValuationCache extends JsonlCacheBase implements com.jujin.ag
         var sb = new StringBuilder();
         for (var r : rows) {
             sb.append("{\"date\":\"").append(r.date()).append('"');
-            appendNum(sb, "peTtm", r.peTtm());
-            appendNum(sb, "pbMrq", r.pbMrq());
-            appendNum(sb, "psTtm", r.psTtm());
-            appendNum(sb, "pcfOcfTtm", r.pcfOcfTtm());
-            appendNum(sb, "totalMcap", r.totalMcap());
+            JsonlCacheWriter.appendNum(sb, "peTtm", r.peTtm());
+            JsonlCacheWriter.appendNum(sb, "pbMrq", r.pbMrq());
+            JsonlCacheWriter.appendNum(sb, "psTtm", r.psTtm());
+            JsonlCacheWriter.appendNum(sb, "pcfOcfTtm", r.pcfOcfTtm());
+            JsonlCacheWriter.appendNum(sb, "totalMcap", r.totalMcap());
             sb.append("}\n");
         }
         store.appendLines("valuation", code, sb.toString());

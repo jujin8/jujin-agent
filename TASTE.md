@@ -41,7 +41,8 @@ metadata/权重/工厂。基类已删除；确认只有 `AiguPlugin` 一个生�
 - 评分 JSON 解析只允许 `StockScoreJson`；
 - 策略查找只允许 `StrategyLookup`；
 - 质量/置信度口径只允许 `DecisionRecord.qualityUsable/confidenceKnown`；
-- 文本截断、JSON 数字读取、交易日计数等纯工具只保留一个落点。
+- 文本截断、JSON 数字读取、交易日计数等纯工具只保留一个落点；
+- 缓存写入骨架 → `JsonlCacheWriter`（组合，不是 `JsonlCacheBase` 基类）。
 
 重复代码最危险的不是行数，而是**漂移**：一处修了字段顺序，另一处继续按旧顺序跑，
 结果还是 200。
@@ -83,7 +84,6 @@ metadata/权重/工厂。基类已删除；确认只有 `AiguPlugin` 一个生�
 
 - `AnalystBase` / `AnalystPreSearch` 的节点模板；
 - `MarketQuoteHandlers` 的 `QuoteBase` / `KLineBase` 等市场差异；
-- `JsonlCacheBase` 的缓存写入骨架；
 - `LlmClientDefault` 的 Fast/Deep/Thinking 子类。
 
 它们各自有生命周期或框架约束，属于可评估的存量例外；触碰时优先尝试组合，

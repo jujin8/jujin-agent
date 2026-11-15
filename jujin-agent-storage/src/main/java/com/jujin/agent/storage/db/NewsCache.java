@@ -24,7 +24,7 @@ import java.util.Optional;
  *
  * <p>Writes are serialized via single-thread executor to prevent line interleaving.
  */
-public final class NewsCache extends JsonlCacheBase implements com.jujin.agent.storage.port.NewsPort {
+public final class NewsCache implements com.jujin.agent.storage.port.NewsPort {
 
     private static final Logger LOG = LoggerFactory.getLogger(NewsCache.class);
 

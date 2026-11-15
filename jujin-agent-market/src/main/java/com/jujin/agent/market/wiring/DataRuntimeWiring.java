@@ -16,7 +16,6 @@ import com.jujin.agent.storage.db.AnnouncementsCache;
 import com.jujin.agent.storage.db.ConsensusCache;
 import com.jujin.agent.market.collect.DataCollector;
 import com.jujin.agent.storage.db.FundFlowCache;
-import com.jujin.agent.storage.db.JsonlCacheBase;
 import com.jujin.agent.storage.db.LimitUpCache;
 import com.jujin.agent.storage.db.NewsCache;
 import com.jujin.agent.storage.db.SectorCache;
@@ -107,23 +106,18 @@ final class DataRuntimeWiring {
         b.contribute(RuntimeHook.class).add("data.cache.shutdown", new RuntimeHook() {
             @Override public void start(Container c) {}
             @Override public void stop(Container c) {
-                closeCache(c, NewsCache.class);
-                closeCache(c, FundFlowCache.class);
-                closeCache(c, SectorCache.class);
-                closeCache(c, AnnouncementsCache.class);
-                closeCache(c, ConsensusCache.class);
-                closeCache(c, LimitUpCache.class);
+                closeCache(c);
                 try {
                     c.get(DataFeed.class).close(); // 健康探测调度器 — 平台线程，热重启必关
                 } catch (Exception e) {
                     LOG.warn("Failed to close DataFeed: {}", e.getMessage());
                 }
             }
-            private void closeCache(Container c, Class<? extends JsonlCacheBase> type) {
+            private void closeCache(Container c) {
                 try {
-                    c.get(type).close();
+                    c.get(com.jujin.agent.storage.db.LimitUpCache.class).close();
                 } catch (Exception e) {
-                    LOG.warn("Failed to close {}: {}", type.getSimpleName(), e.getMessage());
+                    LOG.warn("Failed to close LimitUpCache: {}", e.getMessage());
                 }
             }
         }).after("data.warmup");
