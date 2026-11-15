@@ -2,6 +2,16 @@
 
 > 最后更新: 2026-11-15 | jujin-agent v0.1.12
 
+## BFF 钱包幂等入账（2026-11-15）
+
+- BFF 解析 `turn_end.billing`，按 `turnId` 唯一键幂等扣钱包，防止流重放重复扣款；
+- 新增 `bff_agent_bill` 流水（金额 8 位、实际扣款/欠款 6 位、usage JSON），
+  同时写 `bff_billing_usage` 供用户用量查询；
+- 余额不足时扣到信用额度，差额记录 `unpaid`，不伪装成已结清；
+- 真实 E2E：充值 1.00 CNY，10/8 tokens 账单 `0.00002600`，余额 `0.999974`；
+- BFF 测试保持 9 个，新增账单/幂等断言。
+
+---
 ## Agent 真实 pricing/billing（2026-11-15）
 
 - 新增 `AgentBilling`：按模型价格表计算非缓存输入/输出/缓存命中成本；

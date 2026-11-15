@@ -57,7 +57,9 @@
   content_block_delta/content_block_stop/turn_end；
 - Agent 价格表/计价/账单：`AGENT_BILLING_PRICES` + `AGENT_BILLING_MODEL`，
   `turn_end.usage/billing/usageByModel` 已是真实值；E2E 验证 10/8 tokens →
-  `0.00002600 CNY`；BFF 钱包入账尚未接。
+  `0.00002600 CNY`；
+- BFF `turn_end.billing` 按 `turnId` 幂等扣钱包并写 `bff_agent_bill` /
+  `bff_billing_usage`；E2E 验证 1.00 → 0.999974；BFF 测试 9。
 
 ### Freeway 2.0.0-SNAPSHOT 适配（2026-11-13）
 

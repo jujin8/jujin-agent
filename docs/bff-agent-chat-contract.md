@@ -2,7 +2,7 @@
 
 > 状态：契约已确认；Agent 侧 `POST /internal/v1/chat/stream` 已落地文本块生命周期、
 > 工具事件与断开取消；BFF `/v1/chat` SSE 代理已接入；Agent 价格表/计价/账单已接入；
-> BFF 钱包入账尚未接入
+> BFF 已按 `turnId` 幂等扣钱包并写账单流水
 > 范围：BFF 调用 Agent 的内部聊天接口
 > 目标：单请求 SSE，客户端断开即取消；V1 不提供断线恢复
 
