@@ -142,7 +142,9 @@ Authorization: Bearer <agent JWT>
 ```
 
 Agent 在 Turn 结束时无论 SSE 是否仍连接，都会写 `turn_bill` 会话事件；
-BFF 最多重试几次，仍未落盘则记录待对账，不伪造金额。
+BFF 会把 pending 写入 `bff_bill_pending`，后台 `BillingMaintenance` 每 60 秒按 turnId
+重拉；超过 `BFF_BILL_RECONCILE_TIMEOUT_MINUTES` 仍拿不到则标记 `TIMEOUT` 并 ERROR 告警。
+不伪造金额。
 
 ## 3. 请求体
 

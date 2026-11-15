@@ -169,8 +169,9 @@ Agent → BFF /billing/release
 ```text
 Agent 在 Turn 结束时独立写 turn_bill（不依赖 SSE 是否连接）
 BFF 按 turnId 调 GET /internal/v1/billing/turns/{sessionId}/{turnId}
-拿到账单 -> 幂等扣钱包
-404/尚未落盘 -> 短重试后记录待对账
+拿到账单 -> 幂等扣钱包并关闭 pending
+404/尚未落盘 -> BFF pending 表 + 后台定时对账
+超过 BFF_BILL_RECONCILE_TIMEOUT_MINUTES -> TIMEOUT + ERROR 告警
 ```
 
 这是 BFF → Agent 的对账拉取，不是 Agent → BFF 的计费回边。

@@ -7,10 +7,12 @@
 - Agent Turn 结束时独立写 `turn_bill` 会话事件，不依赖 SSE 连接是否还活着；
 - 新增 `GET /internal/v1/billing/turns/{sessionId}/{turnId}`：BFF 用 agent JWT 按
   turnId 拉取已落盘账单，404 表示尚未落盘；
-- BFF 在 SSE 提前结束/客户端断开时重试拉取并入账；没有 turnId/sessionId 或仍
-  未落盘则记录待对账，不伪造金额；
+- BFF 在 turn_start 写入 `bff_bill_pending`；SSE 提前结束/客户端断开时先即时补拉，
+  仍失败则由 `BillingMaintenance` 每 60 秒后台对账；
+- 超过 `BFF_BILL_RECONCILE_TIMEOUT_MINUTES`（默认 60）标记 TIMEOUT 并 ERROR 告警，
+  没有 turnId/sessionId 或仍不可得也不伪造金额；
 - BFF 账单写入先抢 `turn_id` 唯一键再扣钱包，覆盖并发重放；
-- 测试：Agent 1987（+1 对账端点），BFF 10（+1 断线补扣）。
+- 测试：Agent 1987（+1 对账端点），BFF 12（+3 pending/后台/超时）。
 
 ---
 ## BFF 钱包幂等入账（2026-11-15）

@@ -62,7 +62,9 @@
 - BFF `turn_end.billing` 按 `turnId` 幂等扣钱包并写 `bff_agent_bill` /
   `bff_billing_usage`；E2E 验证 1.00 → 0.999974；BFF 测试 10；
 - Agent 在 Turn 结束时无论 SSE 是否连接都写 `turn_bill` 会话事件；
-  BFF 断线后按 turnId 调 `/internal/v1/billing/turns/{sessionId}/{turnId}` 补拉并入账。
+  BFF 断线后按 turnId 调 `/internal/v1/billing/turns/{sessionId}/{turnId}` 补拉并入账；
+  BFF 新增 `bff_bill_pending` + `BillingMaintenance` 60 秒后台对账，超时标记 TIMEOUT
+  并 ERROR 告警；BFF 测试 12。
 
 ### Freeway 2.0.0-SNAPSHOT 适配（2026-11-13）
 
