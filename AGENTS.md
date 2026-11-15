@@ -136,8 +136,8 @@ cli 只经 HTTP 访问后端
 
 - JSON 系统提示词统一走 `SystemPrompts.system/user`：`PromptRules.JSON_OUT` 在前，
   角色正文居中，字段上限在尾；不要在 handler 里另拼纪律块。
-- 固定文本从 `resources/prompts/*.md` 经 `PromptMarkdown` 读取，片段由
-  `PromptSections` 按 name/order 装配；缺失资源直接失败。
+- 角色正文从 `resources/prompts/*.md` 经 `PromptMarkdown` 读取（`{{name}}` 动态变量），
+  片段由 `PromptSections` 按 name/order 装配；缺失资源/未替换占位符直接失败。
 - `ChatPrompt.CORE` 是逐字稳定的静态前缀；日期、周末状态、账户、画像、记忆只追加在尾部。
 - 修改提示词必须跑 `ChatPromptTest` / `SystemPromptsTest` / `AnalystPromptsTest` /
   `PromptBudgetTest`，并说明对缓存前缀和模型行为的影响；能用代码保证的确定性规则

@@ -2,6 +2,15 @@
 
 > 最后更新: 2026-11-15 | jujin-agent v0.1.12
 
+## R6 动态角色正文 Markdown 化（2026-11-16）
+
+- analyst / diagnosis / debate / manager / agent 的角色正文迁移到
+  `resources/prompts/*.md`，动态市场/流派/立场用 `{{name}}` 注入；
+- `PromptMarkdown` 增加占位符替换与未替换 fail-fast；
+- 所有 JSON 系统提示词继续由 `SystemPrompts.system/user` 统一装配；
+- 测试：Agent 1992 → 1994；`mvn -o clean -DskipFrontend=true verify` 通过。
+
+---
 ## R5 提示词组织吸收（2026-11-16）
 
 - 新增 `PromptSection`/`PromptSections`，`ChatPrompt` 与 `SystemPrompts` 改为

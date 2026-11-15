@@ -10,14 +10,15 @@
 | 对话静态正文 | `prompts/chat-core.md` → `ChatPrompt.CORE` | 最高 | 角色、回答/工具/记忆/边界纪律 |
 | 对话动态上下文 | `ChatPrompt.build` | 每轮变化 | 今天、周末休市、账户、画像、长期记忆 |
 | 评估输出纪律 | `prompts/output-rules.md` → `PromptRules.JSON_OUT` | 高 | 所有 JSON 回复的公共前缀 |
-| 评估角色正文 | `AnalystPrompts` / `DiagnosisPrompts` / `DebatePrompts` / `ManagerPrompt` / `AgentPrompts` | 角色级 | 岗位职责与字段契约 |
+| 评估角色正文 | `prompts/*.md` → `AnalystPrompts` / `DiagnosisPrompts` / `DebatePrompts` / `ManagerPrompt` / `AgentPrompts` | 角色级 | 岗位职责与字段契约 |
 | 片段装配 | `runtime.prompt.PromptSection/PromptSections` | — | 固定前缀 + 按 order 排序的片段 |
 | Markdown 读取 | `runtime.prompt.PromptMarkdown` | — | classpath 资源读取、换行归一化、缺失 fail-fast |
 
 `ChatPrompt.CORE` 从 `prompts/chat-core.md` 读取，静态正文必须逐字稳定；动态内容只能
 追加在尾部。`SystemPrompts.system` 把 `PromptRules.JSON_OUT` 作为第一个 section，
-`SystemPrompts.user` 把纪律块放在用户消息之后。这些顺序由 `PromptSections` 统一处理，
-不是排版偏好，而是 exact-prefix 缓存的前提。
+`SystemPrompts.user` 把纪律块放在用户消息之后。所有 JSON 系统提示词的角色正文也从
+`prompts/*.md` 读取；这些顺序由 `PromptSections` 统一处理，不是排版偏好，而是
+exact-prefix 缓存的前提。
 
 ## 2. 从 Cindy 吸收并落地的设计
 
@@ -38,26 +39,27 @@ Cindy 的 `SystemPromptSection {name, order, text}` + `assembleSystemPromptSecti
 
 ## 3. 迁移边界
 
-已迁移到运行时 Markdown 的是**固定文本**：
+已迁移到运行时 Markdown 的角色正文：
 
 ```text
-harness/src/main/resources/prompts/chat-core.md
-assess/src/main/resources/prompts/output-rules.md
-assess/src/main/resources/prompts/manager.md
+harness:  chat-core.md
+assess:   output-rules.md, manager.md
+assess:   analyst-*.md
+assess:   diagnosis-plan.md, diagnosis-trader-cn.md, diagnosis-trader-global.md, diagnosis-pm.md
+assess:   debate-*.md, agent-pm-system.md
 ```
 
-仍保留 Java text block 的是带大量动态字段/分支的角色正文（analyst、plan/trader/pm、
-debate）。原因是它们目前是编译期常量，格式化/条件分支与测试都直接依赖；
-先迁移固定文本验证资源读取、缓存前缀和装配顺序，不为了一次性“全 Markdown”引入
-模板引擎和运行时失败路径。
+动态变量通过 `{{name}}` 占位符传入 `PromptMarkdown.load(..., Map)`；未替换的占位符
+直接失败。仍留在 Java 的是**用户消息正文**（追问、复盘、简报）以及 `PmPrompt` 的
+上下文分段计量：它们主要做运行时数据拼装，不是固定系统角色正文。
 
 ## 4. 没有照搬的部分
 
 - **不做多引擎 prompt parity**：jujin 目前同一 harness，local/cloud 只差入口与存储。
 - **不做 host/engine 双层 prompt**：等出现第二个 harness 时再引入固定 host 段 +
   engine append。
-- **不引入模板引擎**：当前固定文本只做资源读取；动态角色正文继续用 Java 格式化，
-  等确有非工程编辑需求再评估。
+- **不引入模板引擎**：只做 `{{name}}` 级占位符替换，不引入通用模板语法；动态变量
+  由现有 Java 分支选择资源文件。
 - **不让 handler 拼 prompt**：所有 JSON 系统提示词仍只从 `SystemPrompts` 出。
 
 ## 5. 修改提示词的检查清单
@@ -76,4 +78,4 @@ debate）。原因是它们目前是编译期常量，格式化/条件分支与�
 ## 6. 一句话
 
 **学 Cindy 的“稳定层—上下文层—易变层”、有序 section 和唯一装配点；
-只迁移固定文本到 Markdown，保留动态角色的编译期契约。**
+固定正文与动态角色正文都走 Markdown，只保留用户消息/上下文拼装为 Java。**
