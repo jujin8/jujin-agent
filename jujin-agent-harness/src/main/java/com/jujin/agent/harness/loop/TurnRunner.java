@@ -257,6 +257,21 @@ public final class TurnRunner implements AutoCloseable {
     public <T> Result run(String accountId, String sessionId, Body<T> body,
                           java.util.function.Function<T, java.util.List<String>> awaitingTools,
                           java.util.function.Function<T, String> failureOf, Kind kind) {
+        return run(accountId, sessionId, body, awaitingTools, failureOf, kind, null);
+    }
+
+    /**
+     * 带事件旁路的版本。
+     *
+     * <p>单请求 SSE 不订阅 {@code SessionHub}，而是在本轮写盘/广播之后把同一个
+     * envelope 交给请求自己的 sink。这样事件流仍只有一条，SSE 也不需要二次回放。
+     *
+     * @param onEvent 可为 null；不得阻塞（通常只是入队）
+     */
+    public <T> Result run(String accountId, String sessionId, Body<T> body,
+                          java.util.function.Function<T, java.util.List<String>> awaitingTools,
+                          java.util.function.Function<T, String> failureOf, Kind kind,
+                          java.util.function.Consumer<com.jujin.agent.runtime.event.EventProtocol.Envelope> onEvent) {
         var key = SessionKey.of(accountId, sessionId);
         // **抢会话闸**：抢不到就直接返回，绝不碰会话状态（beginTurn 都不能写）
         long generation = runGeneration.incrementAndGet();
@@ -271,7 +286,7 @@ public final class TurnRunner implements AutoCloseable {
         }
 
         long t0 = System.currentTimeMillis();
-        var recorder = recorderFor(accountId, sessionId);
+        var recorder = recorderFor(accountId, sessionId, onEvent);
         int eventsBefore = recorder.history().size();
         var historySnapshot = historyEnabled
             ? conversationHistory(recorder, historyMaxChars, digests, digestMinNewChars)
@@ -390,8 +405,16 @@ public final class TurnRunner implements AutoCloseable {
      * 这种"少传一个可选参数"的分叉不会报错，只能靠把构造收成一处来消灭。
      */
     public SessionRecorder recorderFor(String accountId, String sessionId) {
-        return new SessionRecorder(store, accountId, sessionId,
-            e -> hub.publish(accountId, sessionId, e));
+        return recorderFor(accountId, sessionId, null);
+    }
+
+    /** 写盘后同时广播给会话订阅者与本轮请求的旁路 sink。 */
+    public SessionRecorder recorderFor(String accountId, String sessionId,
+            java.util.function.Consumer<com.jujin.agent.runtime.event.EventProtocol.Envelope> onEvent) {
+        return new SessionRecorder(store, accountId, sessionId, e -> {
+            hub.publish(accountId, sessionId, e);
+            if (onEvent != null) onEvent.accept(e);
+        });
     }
 
     public boolean isRunning(String accountId, String sessionId) {

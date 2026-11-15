@@ -1,7 +1,7 @@
 # BFF → Agent 流式聊天接口契约（V1）
 
-> 状态：契约已确认；`POST /internal/v1/chat/stream` 路由与 Agent 账单值对象已落地，
-> SSE 执行与真实计费尚未接入
+> 状态：契约已确认；Agent 侧 `POST /internal/v1/chat/stream` 已落地文本块生命周期、
+> 工具事件与断开取消；BFF 代理和真实计价/账单尚未接入
 > 范围：BFF 调用 Agent 的内部聊天接口
 > 目标：单请求 SSE，客户端断开即取消；V1 不提供断线恢复
 
@@ -795,9 +795,9 @@ V1 已经预留但不实现：
 
 ## 17. 实现注意（基于当前代码）
 
-1. 现有 `POST /internal/v1/chat` 是同步接口，不能直接复用为流式入口；需要新增 `chat/stream` handler。
-2. `TurnExecution` 已经会发 `model_delta`，但 `TurnFactory.runInteractive` 要等整轮结束才返回；流式入口要走 `TurnRunner` + `TurnExecution` 的 streaming 路径，同时复用 `TurnFactory` 的持久化语义。
-3. `SseEmitter` 已有 15 秒 `: ping` 心跳；但当前没有公开的 `isClosed`/`onClose` 回调。断开取消需要补一个关闭通知，或在写失败/心跳失败时触发取消。
+1. 现有同步 `POST /internal/v1/chat` 保持不动；流式入口是独立的 `chat/stream` handler。
+2. 流式入口通过 `TurnFactory.runInteractiveStreaming` 执行：持久化语义仍与同步路径同一套，`TurnRunner` 把已写盘的 envelope 旁路给 SSE，不订阅 `SessionHub`。
+3. `SseEmitter.pipe` 的订阅取消已经承担断开检测：客户端断开 → 队列 cancel → `TurnRunner.cancel`；不需要框架新增 `onClose` 回调。
 4. LLM 调用直接走 Agent 的 `LlmClientDefault`；不再需要 `CloudGatewayTokenClient`/BFF Gateway。计费由 Agent 计价、BFF 从 `turn_end.billing` 入账，不新增 Agent→BFF 计费回边。
 5. 不要把聊天流走 `GET /api/sessions/{id}/events`；V1 的契约是单请求流，不依赖 `SessionHub`。
 6. BFF 代理必须使用 streaming HTTP 客户端，不能用 `BodyHandlers.ofString()`。

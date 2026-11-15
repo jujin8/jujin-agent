@@ -125,13 +125,32 @@ public final class TurnFactory {
      */
     public TurnOutcome runInteractive(AccountContext account, String sessionId,
                                       String message, boolean hitl) {
+        return runInteractive(account, sessionId, message, hitl, null);
+    }
+
+    /**
+     * 同步跑一轮，并把本轮事件旁路给请求级 sink。
+     *
+     * <p>单请求 SSE 用这个入口：执行、写盘、失败判定仍全在 TurnFactory 一处；
+     * sink 只拿到已经写成功的 envelope，不另造一套事件。
+     */
+    public TurnOutcome runInteractiveStreaming(AccountContext account, String sessionId,
+                                               String message, boolean hitl,
+            java.util.function.Consumer<com.jujin.agent.runtime.event.EventProtocol.Envelope> onEvent) {
+        return runInteractive(account, sessionId, message, hitl, onEvent);
+    }
+
+    private TurnOutcome runInteractive(AccountContext account, String sessionId,
+                                       String message, boolean hitl,
+            java.util.function.Consumer<com.jujin.agent.runtime.event.EventProtocol.Envelope> onEvent) {
         var recorder = recorder(account.accountId(), sessionId);
         expireStaleApproval(account, recorder, sessionId);
         recorder.message("user", message);
         var ref = new AtomicReference<TurnExecution.Result>();
         var turn = turns.run(account.accountId(), sessionId,
             ctx -> { var r = runBody(account, message, hitl, ctx); ref.set(r); return r; },
-            TurnExecution::awaitingTools, TurnExecution::failureReason);
+            TurnExecution::awaitingTools, TurnExecution::failureReason,
+            TurnRunner.Kind.INTERACTIVE, onEvent);
         // 本轮结束：邮箱里没被消费的补充转排队（不转就是"已补充但什么都没发生"）
         settleSteers(account, sessionId, turn.stoppedByUser());
         if (!turn.ok()) {

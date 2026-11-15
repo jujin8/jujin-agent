@@ -10,14 +10,18 @@ import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-/** chat/stream 的协议占位：先明确协商，不把未实现伪装成 200。 */
+/** chat/stream 的入口校验：协议/媒体类型错误必须是非 SSE 的普通 JSON。 */
 class ChatStreamHandlersTest {
+
+    private static ChatStreamHandlers.Stream handler() {
+        return new ChatStreamHandlers.Stream(null, null, null);
+    }
 
     @Test
     void rejectsMissingProtocolVersion() throws Exception {
         var ctx = new Ctx(Map.of("Accept", "text/event-stream"));
 
-        new ChatStreamHandlers.Stream().handle(ctx.proxy());
+        handler().handle(ctx.proxy());
 
         assertEquals(426, ctx.status);
         assertEquals("PROTOCOL_VERSION_UNSUPPORTED",
@@ -28,26 +32,25 @@ class ChatStreamHandlersTest {
     void rejectsNonSseAccept() throws Exception {
         var ctx = new Ctx(Map.of(
             ChatStreamProtocol.VERSION_HEADER, "1",
+            "Content-Type", "application/json",
             "Accept", "application/json"));
 
-        new ChatStreamHandlers.Stream().handle(ctx.proxy());
+        handler().handle(ctx.proxy());
 
         assertEquals(406, ctx.status);
         assertEquals("NOT_ACCEPTABLE", JsonUtils.parseObject(ctx.body).getString("code"));
     }
 
     @Test
-    void validHandshakeReturnsExplicitNotImplemented() throws Exception {
+    void rejectsNonJsonBody() throws Exception {
         var ctx = new Ctx(Map.of(
             ChatStreamProtocol.VERSION_HEADER, "1",
             "Accept", "text/event-stream"));
 
-        new ChatStreamHandlers.Stream().handle(ctx.proxy());
+        handler().handle(ctx.proxy());
 
-        assertEquals(501, ctx.status);
-        var json = JsonUtils.parseObject(ctx.body);
-        assertEquals("NOT_IMPLEMENTED", json.getString("code"));
-        assertEquals(1, json.getInt("protocol"));
+        assertEquals(415, ctx.status);
+        assertEquals("UNSUPPORTED_MEDIA_TYPE", JsonUtils.parseObject(ctx.body).getString("code"));
     }
 
     private static final class Ctx {

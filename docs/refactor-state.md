@@ -41,12 +41,15 @@
   旧的 Gateway 设计稿已删除；
 - 契约落盘 `docs/bff-agent-chat-contract.md`：App → Nginx → BFF → Agent → Provider；
   provider key/LLM 调用/计价/账单在 Agent，BFF 只保留身份、钱包、支付；
-- 新增 `POST /internal/v1/chat/stream` 路由占位：校验 `X-Agent-Protocol: 1` 与
-  `Accept: text/event-stream`，未实现时返回 501，不伪造 SSE；
-- 新增 `ChatStreamProtocol`（协议版本/头/占位错误码）；
+- 新增 `POST /internal/v1/chat/stream`：文本块生命周期（start/delta/stop）、
+  工具 started/finished、turn_end/error；客户端断开经 `SseEmitter.pipe` 取消 →
+  `TurnRunner.cancel`；
+- 新增 `ChatStreamProtocol`（协议版本/头/错误码）、`ChatStreamEncoder`（事件翻译）、
+  `ChatStreamQueue`（SSE 背压与取消）；
+- `TurnRunner`/`TurnFactory` 增加请求级事件旁路，流式与同步共用同一套持久化/失败判定；
 - 新增 `AgentBill`（金额、币种、价格版本、聚合 usage、按模型明细），
   `TurnExecution.Result` 增加 `billing` 字段；真实计价/账本尚未接入；
-- 测试 1965 → 1973；`mvn -o -DskipFrontend=true verify` 通过。
+- 测试 1965 → 1981；`mvn -o -DskipFrontend=true verify` 通过。
 
 ### Freeway 2.0.0-SNAPSHOT 适配（2026-11-13）
 

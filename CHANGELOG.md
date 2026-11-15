@@ -2,6 +2,18 @@
 
 > 最后更新: 2026-11-15 | jujin-agent v0.1.12
 
+## BFF → Agent 流式执行：文本块、工具事件、断开取消（2026-11-15）
+
+- `POST /internal/v1/chat/stream` 从 501 占位接到真实 SSE：
+  `turn_start` → `content_block_start/delta/stop` → `tool_started/tool_finished`
+  → `citation` → `turn_end`，失败走流中 `error`；
+- `ChatStreamEncoder` 负责事件翻译与文本块生命周期；`ChatStreamQueue` 负责 SSE 背压；
+- `SseEmitter.pipe` 的订阅取消接 `TurnRunner.cancel`，客户端断开即取消本轮；
+- `TurnRunner`/`TurnFactory` 增加请求级事件旁路，流式与同步共用持久化/失败判定；
+- 非流式模型没有 `model_delta` 时，结束时补发完整正文，避免空 SSE；
+- 新增 8 个流式/取消测试；测试 1973 → 1981。
+
+---
 ## BFF → Agent 流式契约与 Agent 账单标记（2026-11-15）
 
 - 新增 `docs/bff-agent-chat-contract.md`：单请求 SSE、断开即取消、V1 不做恢复；
