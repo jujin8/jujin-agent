@@ -1,6 +1,6 @@
 # jujin-agent 演进路线
 
-> last updated: 2026-08-21 | v0.0.20
+> last updated: 2026-11-15 | v0.1.12
 
 ---
 
@@ -54,6 +54,17 @@ A股: 行情 + K线(KlineStore) + 新闻 + 情绪(股吧) + 资金流 + 龙虎�
 ---
 
 ## 后续方向
+
+### 计费与运营可靠性（2026-11-15）
+
+| # | 事项 | 当前状态 | 下一步 |
+|---|---|---|---|
+| A1 | **BFF 账单对账超时告警** | 已把超时记录为 `bff_bill_pending.status=TIMEOUT`、`alerted_at`，并打 `LOG.error`；**未接入外部告警系统** | 增加 `AlertPort` + Webhook 适配（企业微信/钉钉/飞书/自定义 HTTP）；推送 `turnId/accountId/等待分钟/lastError`；同一 `turnId` 只告警一次；失败重试并记录投递状态 |
+| A2 | 告警凭据与配置 | 当前无 | `BFF_ALERT_WEBHOOK_URL` / `BFF_ALERT_WEBHOOK_SECRET`（或复用部署 Secret），缺失时只保留 ERROR 日志，不阻塞 BFF |
+| A3 | 告警验收 | 当前由 `BffChatProxyTest` 覆盖 TIMEOUT 状态与 `alerted_at` | 增加 Webhook 桩测试：超时触发一次、重复扫描不重复推送、Webhook 失败可重试、日志/DB 与推送内容一致 |
+
+> 备注：A1 只做“告警外发”，不改变账单补扣与幂等入账语义；账单仍由
+> `bff_bill_pending` + Agent `turn_bill` 对账，不能因为告警失败而静默丢账。
 
 ### 高 ROI（推荐优先）
 
