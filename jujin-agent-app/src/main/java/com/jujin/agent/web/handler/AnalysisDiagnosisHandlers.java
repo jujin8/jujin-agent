@@ -20,6 +20,7 @@ import java.util.Map;
 import java.util.Optional;
 
 import static com.jujin.agent.web.support.ApiSupport.badRequest;
+import static com.jujin.agent.web.support.ApiSupport.investStyleParam;
 import static com.jujin.agent.web.support.ApiSupport.marketParam;
 import static com.jujin.agent.web.support.ApiSupport.pathVar;
 import static com.jujin.agent.web.support.ApiSupport.queryParam;
@@ -88,8 +89,7 @@ public final class AnalysisDiagnosisHandlers {
             String mode = queryParam(ctx, "mode");
             // 尊重画像：rerun 前按传入 investStyle 执行并按同 style + 指纹入库，
             // 使后续常规请求（同股同风格同日）可正常命中缓存
-            String investStyle = queryParam(ctx, "investStyle");
-            if (investStyle == null || investStyle.isBlank()) investStyle = "value";
+            String investStyle = investStyleParam(queryParam(ctx, "investStyle"));
             Market market = Market.detect(code);
             var result = "light".equals(mode) ? graph.diagnoseLight(requestAccounts.id(), code, market, null, investStyle)
                 : graph.diagnose(requestAccounts.id(), code, market, null, investStyle);

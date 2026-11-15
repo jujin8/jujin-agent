@@ -51,7 +51,13 @@ public final class AnalysisBatchScoresHandlers {
         @Override public void handle(HttpExchange ctx) throws Exception {
             String dateStr = queryParam(ctx, "date", LocalDate.now().toString());
             int topN = intParam(ctx, "topN", 50);
-            String strategy = queryParam(ctx, "strategy");
+            String rawStrategy = queryParam(ctx, "strategy");
+            String strategy = rawStrategy == null || rawStrategy.isBlank()
+                ? null : StrategyPlugin.canonicalId(rawStrategy);
+            if (!service.knowsStrategy(strategy)) {
+                throw new ApiException(400, "未知策略: " + rawStrategy + "（可选: "
+                    + String.join(", ", service.strategyIds()) + "）");
+            }
             var date = dateParam(dateStr, LocalDate.now(), "date");
             var scores = service.queryScores(date, topN, strategy);
             var gate = selection.gateFor(date);
@@ -156,18 +162,16 @@ public final class AnalysisBatchScoresHandlers {
             scores.put("garp", Math.round(score.garpScore() * 10) / 10.0);
             result.put("scores", scores);
 
-            // 因子明细 — 按 strategy 过滤或全量；未知策略回退 value（与旧 StrategyDef.fromId 兜底一致）
+            // 因子明细 — 按 canonical strategy 过滤或全量；未知 id 直接 400，不静默换策略。
             if (!strategy.isBlank()) {
                 var plugin = resolvePlugin(strategy);
-                if (plugin == null) plugin = resolvePlugin("value");
-                if (plugin != null) {
-                    result.put("strategy", plugin.id());
-                    result.put("strategyLabel", plugin.label());
-                    result.put("factors", factorsForStrategy(factors, plugin));
-                } else {
-                    result.put("strategy", StrategyPlugin.canonicalId(strategy));
-                    result.put("factors", factorsSummary(factors));
+                if (plugin == null) {
+                    throw new ApiException(400, "未知策略: " + strategy + "（可选: "
+                        + availableStrategies() + "）");
                 }
+                result.put("strategy", plugin.id());
+                result.put("strategyLabel", plugin.label());
+                result.put("factors", factorsForStrategy(factors, plugin));
             } else {
                 // 默认：返回所有 AIGU + 技术 + 动量核心因子
                 result.put("factors", factorsSummary(factors));
@@ -177,12 +181,17 @@ public final class AnalysisBatchScoresHandlers {
             ctx.sendJson(200, result);
         }
 
-        /** 按业务 id 解析策略插件（含 CLI/API 兼容别名）。null 表示未知策略。 */
+        /** 按 canonical 业务 id 解析策略插件。null 表示未知策略。 */
         private StrategyPlugin resolvePlugin(String strategyId) {
             String canonical = StrategyPlugin.canonicalId(strategyId);
             return strategyPlugins.stream()
                 .filter(p -> p.id().equals(canonical))
                 .findFirst().orElse(null);
+        }
+
+        private String availableStrategies() {
+            return strategyPlugins.stream().map(StrategyPlugin::id)
+                .collect(java.util.stream.Collectors.joining(", "));
         }
 
         /** 返回指定策略有权重的全部因子（包含权重和强度）。 */

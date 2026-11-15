@@ -1,4 +1,4 @@
-# 重构进度与上下文（截至 2026-11-14）
+# 重构进度与上下文（截至 2026-11-15）
 
 > 这份文件的目的：**新开会话时先读它**，不必重新翻代码与历史。
 > 每完成一项就更新对应行与"剩余"段；不确定时以代码与 `mvn verify` 为准。
@@ -10,7 +10,7 @@
 | 项 | 值 |
 |---|---|
 | 模块数 | 17（`runtime / effects / storage / indicators / session / content / ledger / account / market / quant / judgment / assess / abilities / harness / app / cloud / cli`） |
-| 测试 | **1981 个，`mvn -o clean -DskipFrontend=true verify` BUILD SUCCESS**（六道构建护栏 + 上下文压缩离线评测 + 启动守卫） |
+| 测试 | **1988 个，`mvn -o clean -DskipFrontend=true verify` BUILD SUCCESS**（六道构建护栏 + 上下文压缩离线评测 + 启动守卫） |
 | 架构断言 | `scripts/check-retired.sh`（退场符号 + 模块依赖方向）、`scripts/check-deps.sh`（pom 声明 ↔ 实际引用）、`scripts/check-packages.sh`（quant 包依赖 DAG + 端口化债务**零容忍**）、`scripts/check-cycles.sh`（包级互相 import）、`scripts/check-unused-deps.sh`（外部依赖声明了却不用）、`scripts/check-spa-routes.sh`（前端顶层路由 ↔ SPA fallback 白名单）、`check-packages` ⑦（长活的唯一落点：`full(` 只许在 RunService、abilities 不得裸建线程）、`check-packages` ⑨（提示词装配的唯一落点：`PromptRules` 与 `SystemPrompts` 调用都只许在 `assess/render`，且 render 里装配点 ≥8）、`check-packages` ⑩（图机 `flow` 不得 import 任何节点实现；装配器不得逐个认识分析师）、`check-packages` ⑪（提示词**正文**只许在 `assess/render`，节点包里一个 text block 都不许有）、`check-packages` ⑫（业务日期只来自注入的 `Clock`，`judgment` 与 `assess/store` 不得直接 `LocalDate.now()`）——都绑在 `verify`；**各自的误报边界见下文「五道守卫」** |
 | 端口化债务 | **0** —— `abilities` / `app` 主源码对 `storage.db` 表级实现的 import 为 0；基线文件 `scripts/port-debt.txt` 为空，守卫**零容忍**（不是"只减不增"）。里程碑见「M1」 |
 | 成品 jar | `jujin-agent-app/target/jujin-agent.jar` 16.0 MB；TUI `jujin-agent-cli-0.1.12.jar` 1.7 MB |
@@ -46,10 +46,15 @@
   `PortfolioManagerImpl`/`BacktestEvents`/`AgentEvent`/`AgentLoop`/`EvidenceLedger`/
   `DecisionHistoryPort` 的旧重载、`ChatPrompt.core()`、`DataBackfillService`/
   `AdjFactorBuilder` 旧入口、`AttributionStore` 旧重载；
+- `AgentEvent.ToolFinished` 的 6 参兼容构造一并删除，事件只保留结构化
+  `status/succeeded/failed`；
 - BFF `BFF_AGENT_JWT_ISSUER` 不再跟随 `BFF_JWT_ISSUER`，默认 `jujin-bff`；
-- 新增 `LegacyApiRetiredTest` 反射断言，删除的公开重载复活时测试失败；
+- HTTP 入口拒绝历史别名：`investStyle=trend` 返回 400；批量评分/单股评分的未知
+  `strategy` 也返回 400，不再静默回退 value；
+- 新增 `LegacyApiRetiredTest` 反射断言、`ApiSupportTest` 参数收口测试，以及
+  `BatchScoringService.knowsStrategy`/`ScoreSlot`/`InvestStyle` 的 canonical 覆盖；
 - `check-retired.sh` 增加 `valuecontrarian` 与迁移窗口/旧根/DEEPSEEK 断言；
-- 测试：Agent 1986 → 1981（删除别名测试，新增退场护栏）；
+- 测试：Agent 1986 → 1988（删除别名测试，新增退场护栏与 API 负例）；
   `mvn -o clean -DskipFrontend=true verify` 通过。
 
 ### P2 兼容项清理（2026-11-15）

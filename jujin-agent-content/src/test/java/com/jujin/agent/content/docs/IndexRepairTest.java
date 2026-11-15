@@ -48,8 +48,9 @@ class IndexRepairTest {
         assertTrue(result.applied());
         assertTrue(result.actions().stream().anyMatch(a -> a.code().equals("PRUNE_DANGLING_DOCUMENT")));
         assertTrue(docs.audit("local").clean());
-        assertEquals(1, repair.historyPage("local", 10, 0, null).entries().size(), "apply 执行必须留下持久记录");
-        assertEquals(result.runId(), repair.historyPage("local", 10, 0, null).entries().get(0).runId());
+        var history = repair.historyPage("local", 10, 0, null).entries();
+        assertEquals(1, history.size(), "apply 执行必须留下持久记录");
+        assertEquals(result.runId(), history.get(0).runId());
     }
 
     @Test

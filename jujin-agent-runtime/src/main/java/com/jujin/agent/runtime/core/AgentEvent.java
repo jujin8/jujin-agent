@@ -18,7 +18,6 @@ public sealed interface AgentEvent {
         public ModelResponded {
             citations = citations == null ? List.of() : List.copyOf(citations);
         }
-
     }
 
     /** 开始执行一个工具调用。 */
@@ -32,15 +31,7 @@ public sealed interface AgentEvent {
      */
     record ToolFinished(int turn, String toolCallId, String toolName, boolean ok,
                         long elapsedMs, String error, ToolStatus status,
-                        int succeeded, int failed) implements AgentEvent {
-
-        /** 旧构造器：没有结构化状态时按 ok 推断（兼容已有调用方/测试）。 */
-        public ToolFinished(int turn, String toolCallId, String toolName, boolean ok,
-                            long elapsedMs, String error) {
-            this(turn, toolCallId, toolName, ok, elapsedMs, error,
-                ok ? ToolStatus.OK : ToolStatus.FAILED, 0, 0);
-        }
-    }
+                        int succeeded, int failed) implements AgentEvent {}
 
     /**
      * 一条用户补充已注入本轮上下文（{@code turn} 为注入时所在的轮）。

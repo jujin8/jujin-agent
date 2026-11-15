@@ -1,11 +1,12 @@
 package com.jujin.agent.quant.score;
 
+import com.jujin.agent.quant.contract.StockScore;
+import com.jujin.agent.quant.strategy.MomentumPlugin;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.*;
-import com.jujin.agent.quant.contract.StockScore;
 
 /**
  * {@code filterByStrategy} —— 策略 → 候选池筛选口径。
@@ -61,13 +62,27 @@ class BatchScoringFilterTest {
             "基本面 10 分不应进入价值候选，即使 valueScore 很高");
     }
 
-    /** 别名（growth）走 garp 口径。 */
+    /** 历史别名已经退场：不能静默套用 garp，否则调用方会以为 growth 还有效。 */
     @Test
-    void aliasUsesSameRulesAsCanonical() {
-        var s = score("X", 90, 90, 90, 90, 90, 90);
+    void historicalAliasIsNotMappedToGarp() {
+        var weakGarp = score("WEAK", 90, 90, 10, 90, 90, 90);
 
-        assertEquals(service().filterByStrategy(List.of(s), "garp").size(),
-            service().filterByStrategy(List.of(s), "garp").size());
+        assertTrue(service().filterByStrategy(List.of(weakGarp), "garp").isEmpty());
+        assertEquals(List.of(weakGarp), service().filterByStrategy(List.of(weakGarp), "growth"),
+            "未知 id 保持原行为（不过滤），不能偷偷走 garp 口径");
+    }
+
+    /** HTTP 层用的策略解析：注册插件接受 canonical id，旧别名不认。 */
+    @Test
+    void knowsStrategyOnlyAcceptsRegisteredCanonicalIds() {
+        var service = new BatchScoringService(null, null, null, List.of(new MomentumPlugin()));
+
+        assertEquals(List.of("momentum"), service.strategyIds());
+        assertTrue(service.knowsStrategy("MOMENTUM"));
+        assertTrue(service.knowsStrategy("momentum"));
+        assertTrue(service.knowsStrategy(null));
+        assertFalse(service.knowsStrategy("trend"));
+        assertFalse(service.knowsStrategy("growth"));
     }
 
     /** 未知策略保持原行为：不过滤，而不是默默套 value 口径。 */

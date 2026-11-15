@@ -76,11 +76,12 @@ class RunBacktestTest {
         assertTrue(out.contains("回测引擎未就绪"), out);
     }
 
-    /** 策略别名规范化（trend → momentum）。 */
+    /** 历史别名已退场：trend 必须按未知策略拒绝，不能静默映射到 momentum。 */
     @Test
-    void strategyAliasIsCanonicalised() throws Exception {
-        String out = tool().invoke(Map.of("strategy", "momentum", "from", "2024-01-01", "to", "2024-06-01")).text();
-        assertTrue(out.contains("回测引擎未就绪"), "别名应被识别: " + out);
+    void legacyStrategyAliasIsRejected() throws Exception {
+        String out = tool().invoke(Map.of("strategy", "trend", "from", "2024-01-01", "to", "2024-06-01")).text();
+        assertTrue(out.contains("未知策略"), out);
+        assertTrue(out.contains("momentum"), "拒绝信息应列出 canonical 可选值: " + out);
     }
 
     /** 提交形态：run_backtest 与 get_backtest_result 成对出现。 */
@@ -106,9 +107,9 @@ class RunBacktestTest {
             0, 0, -0.1245, -0.025, 0, 0, 0, 0, 0, 0, 0, 0, 0, 64, 0);
         var cfg = new com.jujin.agent.quant.backtest.BacktestConfig(
             java.time.LocalDate.of(2024, 6, 3), java.time.LocalDate.of(2024, 8, 30),
-            100_000, 0.001, 0.0003, 0.0005, "399006", 5, 0.00001, java.util.Map.of());
+            100_000, 0.001, 0.0003, 0.0005, "399006", 5, 0.00001, Map.of());
         var result = new com.jujin.agent.quant.backtest.BacktestResult(
-            cfg, "momentum", java.util.List.of(), metrics);
+            cfg, "momentum", List.of(), metrics);
 
         String out = (String) fmt.invoke(null, momentum(), result, 108_000L, 64);
 

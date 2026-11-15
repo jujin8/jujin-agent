@@ -12,6 +12,7 @@ import org.junit.jupiter.api.io.TempDir;
 import java.nio.file.Path;
 import java.time.LocalDate;
 import java.util.List;
+import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -109,7 +110,7 @@ class BacktestLedgerWriterTest {
 
         writer.onStarted("run-1", "momentum");
         writer.onOrdersExecuted(ACC, "run-1", day, List.of(enter("600519")),
-            java.util.Map.of("600519", 78.5));
+            Map.of("600519", 78.5));
 
         var row = store.recentDecisions(ACC, null, "backtest", 50).get(0);
         assertEquals(0.785, row.confidence(), 1e-9, "78.5 分应落成 0.785 的置信度");
@@ -122,7 +123,7 @@ class BacktestLedgerWriterTest {
 
         writer.onStarted("run-1", "momentum");
         writer.onOrdersExecuted(ACC, "run-1", LocalDate.of(2026, 3, 2),
-            List.of(enter("600519")), java.util.Map.of());
+            List.of(enter("600519")), Map.of());
 
         assertNull(store.recentDecisions(ACC, null, "backtest", 50).get(0).confidence(),
             "没有分数就写 null —— 补 0.5 会让校准曲线凭空多出一档");

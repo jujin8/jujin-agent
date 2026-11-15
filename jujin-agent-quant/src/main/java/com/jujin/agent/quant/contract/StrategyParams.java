@@ -1,7 +1,5 @@
 package com.jujin.agent.quant.contract;
 
-
-
 /**
  * 统一策略参数 — 一套参数、两套执行(回测 + paper 实盘)、同一物理约束。
  *
@@ -25,7 +23,7 @@ public record StrategyParams(
     TimingPolicy  timing
 ) {
 
-    /** 按策略 id 构造默认参数 — 别名经 StrategyPlugin.canonicalId 统一规范化（单一来源）。 */
+    /** 按策略 id 构造默认参数 — 只做大小写/空白归一；未知 id 回落动量参数。 */
     public static StrategyParams defaultsFor(String strategyId) {
         return switch (com.jujin.agent.quant.contract.StrategyPlugin.canonicalId(strategyId)) {
             case "value"  -> value();

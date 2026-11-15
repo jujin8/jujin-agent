@@ -1,14 +1,14 @@
 package com.jujin.agent.quant.strategy;
 
+import com.jujin.agent.quant.contract.ScoreSlot;
 import com.jujin.agent.quant.contract.StockScore;
+import com.jujin.agent.quant.contract.StrategyPlugin;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
 import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.*;
-import com.jujin.agent.quant.contract.ScoreSlot;
-import com.jujin.agent.quant.contract.StrategyPlugin;
 
 /**
  * 策略 id → 评分槽位 的一致性。
@@ -40,6 +40,13 @@ class ScoreSlotConsistencyTest {
             assertEquals(Optional.of(p.slot()), ScoreSlot.ofId(p.id()),
                 "ScoreSlot.ofId 与插件 " + p.id() + " 声明的 slot() 不一致");
         }
+    }
+
+    @Test
+    void canonicalIdIsCaseInsensitive() {
+        assertEquals(Optional.of(ScoreSlot.MOMENTUM), ScoreSlot.ofId("MOMENTUM"));
+        assertEquals(Optional.of(ScoreSlot.GARP), ScoreSlot.ofId("Garp"));
+        assertEquals(Optional.of(ScoreSlot.AIGU), ScoreSlot.ofId("PULLBACK"));
     }
 
     @Test

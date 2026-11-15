@@ -49,8 +49,6 @@ public final class PortfolioManagerImpl implements PortfolioManager {
     /** 处理完退出/调仓后、买入前的可用现金 — 等额分配基数。 */
     private transient double availableForEnters;
 
-    /** 等额分配: 按 enterCount 等分现金，每只最高限额由 singleMaxPct 控制。 */
-
     /**
      * 全参数构造。
      *

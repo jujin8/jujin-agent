@@ -49,7 +49,7 @@ class GarpStrategyTest {
     }
 
     private DateContext ctx(MarketSnapshot snap, List<Position> pos, List<StockScore> r) {
-        return new DateContext(DATE, snap, pos, 1_000_000, r, java.util.Map.of());
+        return new DateContext(DATE, snap, pos, 1_000_000, r, Map.of());
     }
 
     @Test

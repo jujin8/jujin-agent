@@ -20,6 +20,7 @@ import com.jujin.agent.runtime.core.ToolSpec;
 import com.jujin.agent.runtime.core.AgentMessage;
 import com.jujin.agent.runtime.core.AgentModel;
 import com.jujin.agent.runtime.core.StopReason;
+import com.jujin.agent.runtime.core.ToolStatus;
 
 /** 事件协议 v1 —— 版本、序号、类型稳定性，以及"内部类改了协议不变"。 */
 class EventProtocolTest {
@@ -87,7 +88,8 @@ class EventProtocolTest {
         assertEquals("turn_started", EventProtocol.typeOf(new AgentEvent.TurnStarted(1)));
         assertEquals("model_responded", EventProtocol.typeOf(new AgentEvent.ModelResponded(1, 2, true, List.of())));
         assertEquals("tool_started", EventProtocol.typeOf(new AgentEvent.ToolStarted(1, "c", "t")));
-        assertEquals("tool_finished", EventProtocol.typeOf(new AgentEvent.ToolFinished(1, "c", "t", true, 5, null)));
+        assertEquals("tool_finished", EventProtocol.typeOf(
+            new AgentEvent.ToolFinished(1, "c", "t", true, 5, null, ToolStatus.OK, 0, 0)));
         assertEquals("finished", EventProtocol.typeOf(
             new AgentEvent.Finished(StopReason.MODEL_DONE, 1, 1, 0)));
     }
@@ -106,7 +108,7 @@ class EventProtocolTest {
     void toolFinishedCarriesStructuredStatus() {
         var f = new EventProtocol.EnvelopeFactory();
         var env = f.wrap(new AgentEvent.ToolFinished(1, "c", "refresh", true, 5, null,
-            com.jujin.agent.runtime.core.ToolStatus.PARTIAL, 2, 1));
+            ToolStatus.PARTIAL, 2, 1));
         assertEquals("PARTIAL", env.data().get("status"));
         assertEquals(2, env.data().get("succeeded"));
         assertEquals(1, env.data().get("failed"));
@@ -115,10 +117,11 @@ class EventProtocolTest {
     @Test
     void toolFinishedOmitsErrorWhenOk() {
         var f = new EventProtocol.EnvelopeFactory();
-        var ok = f.wrap(new AgentEvent.ToolFinished(1, "c", "t", true, 5, null));
+        var ok = f.wrap(new AgentEvent.ToolFinished(1, "c", "t", true, 5, null, ToolStatus.OK, 0, 0));
         assertFalse(ok.data().containsKey("error"), "成功时不带 error 字段");
 
-        var bad = f.wrap(new AgentEvent.ToolFinished(1, "c", "t", false, 5, "上游 503"));
+        var bad = f.wrap(new AgentEvent.ToolFinished(1, "c", "t", false, 5, "上游 503",
+            ToolStatus.FAILED, 0, 0));
         assertEquals("上游 503", bad.data().get("error"));
     }
 

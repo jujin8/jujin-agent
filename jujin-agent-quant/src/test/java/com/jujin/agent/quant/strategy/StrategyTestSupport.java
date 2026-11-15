@@ -38,13 +38,15 @@ final class StrategyTestSupport {
         return riskManager.execute(intent, ctx, tp);
     }
 
-    /** 16 字段 StockScore 便捷构造（默认 bear/counter/consol = 50，roadmap = 10）。 */
+    /** 20 字段 StockScore 便捷构造（默认 bear/counter/consol = 50，roadmap = 10，aigu 四件套 = 0）。 */
     static StockScore score(String code, String name, double momentum, double garp) {
-        return new StockScore(code, name, "", 50, 50, 50, 50, 50, momentum, garp, 50, 50, 10, 50, 50, 50, 0, 0, 0, 0);
+        return new StockScore(code, name, "", 50, 50, 50, 50, 50, momentum, garp,
+            50, 50, 10, 50, 50, 50, 0, 0, 0, 0);
     }
 
-    /** 16 字段 StockScore 便捷构造（value/fund/valuation 可指定）。 */
+    /** 20 字段 StockScore 便捷构造（value/fund/valuation 可指定）。 */
     static StockScore scoreValue(String code, String name, double value, double fund, double valuation) {
-        return new StockScore(code, name, "", 50, fund, 50, 50, value, 50, 50, 50, valuation, 10, 50, 50, 50, 0, 0, 0, 0);
+        return new StockScore(code, name, "", 50, fund, 50, 50, value, 50, 50, 50,
+            valuation, 10, 50, 50, 50, 0, 0, 0, 0);
     }
 }

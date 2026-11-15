@@ -7,6 +7,7 @@ import org.junit.jupiter.api.Test;
 
 import java.time.LocalDate;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -39,7 +40,7 @@ class BacktestJobCompletionTest {
 
     private static BacktestResult result() {
         var cfg = new BacktestConfig(FROM, TO, 100_000, 0.001, 0.0003, 0.002,
-            "000300", 5.0, 0.00001, java.util.Map.of());
+            "000300", 5.0, 0.00001, Map.of());
         var metrics = new BacktestMetrics(0.1, 0.2, 0.05, 0.05, 1.1, 1.0, -0.08,
             2.5, 0.5, 1.4, 12, 0.6, 0.1, 60, 8);
         return new BacktestResult(cfg, "momentum", List.of(), metrics);

@@ -61,6 +61,18 @@ public final class BatchScoringService {
     /** 是否正在运行。 */
     public boolean isRunning() { return running.get(); }
 
+    /** 已注册策略 id（供 HTTP 层生成"可选值"错误信息）。 */
+    public List<String> strategyIds() {
+        return plugins == null ? List.of() : plugins.stream().map(StrategyPlugin::id).toList();
+    }
+
+    /** 业务 id 是否对应已注册策略；只做 canonical 归一，不接受历史别名。 */
+    public boolean knowsStrategy(String strategyId) {
+        if (strategyId == null || strategyId.isBlank()) return true;
+        String canonical = StrategyPlugin.canonicalId(strategyId);
+        return plugins != null && plugins.stream().anyMatch(p -> p.id().equals(canonical));
+    }
+
     /** 取消运行中的批量评分。 */
     public void cancel() { cancelled = true; }
 

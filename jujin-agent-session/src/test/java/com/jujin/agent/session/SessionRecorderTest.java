@@ -2,6 +2,7 @@ package com.jujin.agent.session;
 
 import com.jujin.agent.runtime.core.AgentEvent;
 import com.jujin.agent.runtime.core.StopReason;
+import com.jujin.agent.runtime.core.ToolStatus;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -31,7 +32,8 @@ class SessionRecorderTest {
 
         sink.accept(new AgentEvent.TurnStarted(1));
         sink.accept(new AgentEvent.ToolStarted(1, "c1", "get_quote"));
-        sink.accept(new AgentEvent.ToolFinished(1, "c1", "get_quote", true, 12, null));
+        sink.accept(new AgentEvent.ToolFinished(1, "c1", "get_quote", true, 12, null,
+            ToolStatus.OK, 0, 0));
         sink.accept(new AgentEvent.Finished(StopReason.MODEL_DONE, 1, 1, 0));
 
         var events = store.events(ACC, SID);

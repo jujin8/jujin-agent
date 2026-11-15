@@ -2,6 +2,7 @@ package com.jujin.agent.web.support;
 
 import com.jujin.agent.assess.core.ClientDisconnectedException;
 import com.jujin.agent.assess.core.DiagnosisEvent;
+import com.jujin.agent.assess.core.InvestStyle;
 import com.jujin.agent.storage.Market;
 import com.jujin.freeway.http.HttpExchange;
 import com.jujin.freeway.http.sse.SseEmitter;
@@ -128,6 +129,20 @@ public final class ApiSupport {
     /** 业务校验失败 — 抛 400（统一错误响应，不泄漏内部信息）。 */
     public static ApiException badRequest(String message) {
         return new ApiException(400, message);
+    }
+
+    /**
+     * 投资风格参数收口：空值用默认 value；非 canonical id（含历史别名）直接 400。
+     * 不在这里静默回退，否则 trend 这类历史别名或拼错会看起来"跑成功了"，实际换了策略。
+     */
+    public static String investStyleParam(String raw) {
+        if (raw == null || raw.isBlank()) return "value";
+        String normalized = raw.toLowerCase().strip();
+        if (!InvestStyle.isCanonical(normalized)) {
+            throw badRequest("未知投资风格: " + raw + "（可选: "
+                + String.join(", ", InvestStyle.ALL.stream().map(InvestStyle::id).toList()) + "）");
+        }
+        return normalized;
     }
 
     /** 资源不存在 — 抛 404。 */

@@ -23,7 +23,7 @@ class BacktestSerializerDiagnosticsTest {
 
     private static BacktestResult result() {
         var cfg = new BacktestConfig(LocalDate.of(2024, 1, 2), LocalDate.of(2024, 3, 29),
-            100_000, 0.001, 0.0003, 0.002, "000300", 5.0, 0.00001, java.util.Map.of());
+            100_000, 0.001, 0.0003, 0.002, "000300", 5.0, 0.00001, Map.of());
         var metrics = new BacktestMetrics(
             0.1, 0.2, 0.05, 0.05, 1.1, 1.0, -0.08, 2.5,
             0.5, 1.4, 12, 0.6, 0.1, 60, 8);

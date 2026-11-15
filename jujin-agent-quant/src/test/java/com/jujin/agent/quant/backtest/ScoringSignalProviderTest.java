@@ -58,7 +58,8 @@ class ScoringSignalProviderTest {
 
         // 手动构造评分数据，写入磁盘
         var scores = List.of(
-            new StockScore("000001", "平安银行", "银行", 50, 60, 55, 50, 70, 65, 60, 50, 55, 50, 50, 50, 10, 0, 0, 0, 0)        );
+            new StockScore("000001", "平安银行", "银行", 50, 60, 55, 50, 70, 65, 60,
+                50, 55, 50, 50, 50, 10, 0, 0, 0, 0));
 
         // 通过 saveToDisk 写入（反射调不了，改为直接构造 provider 后 evaluate 会触发 computeScoresAsOf
         // 但 computeScoresAsOf 需要 PrecomputedFactorStore 所以会抛异常。

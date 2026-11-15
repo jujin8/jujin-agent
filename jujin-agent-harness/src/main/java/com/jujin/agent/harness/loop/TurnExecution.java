@@ -192,12 +192,10 @@ public final class TurnExecution {
     /** 系统提示的**静态正文**（不随轮变化的规则部分）。 */
     public static final String SYSTEM_PROMPT = ChatPrompt.CORE;
 
-    /** 本轮结果（给 TurnRunner 的返回值）。 */
-    
-/**
-     * 本轮结果。
+    /**
+     * 本轮结果（给 TurnRunner 的返回值）。
      *
-     *  approvalsAsked 被审批闸拦成"需确认"的工具名（去重保序）。界面要靠它说清
+     * @param approvalsAsked 被审批闸拦成"需确认"的工具名（去重保序）。界面要靠它说清
      *                       "要允许什么" —— 只有一个 awaiting 布尔值时，用户只能看到
      *                       "在等你"，无从决定。
      */

@@ -25,7 +25,7 @@ class PerformanceAnalyzerTest {
         return new BacktestConfig(D1, D1.plusDays(10), 1_000_000,
             BacktestConfig.DEFAULT_STAMP_TAX, BacktestConfig.DEFAULT_COMMISSION,
             BacktestConfig.DEFAULT_SLIPPAGE, BacktestConfig.DEFAULT_BENCHMARK,
-            BacktestConfig.DEFAULT_MIN_COMMISSION, BacktestConfig.DEFAULT_TRANSFER_FEE, java.util.Map.of());
+            BacktestConfig.DEFAULT_MIN_COMMISSION, BacktestConfig.DEFAULT_TRANSFER_FEE, Map.of());
     }
 
     private static DailyRecord day(LocalDate d, double nav, double bench, List<Position> pos,

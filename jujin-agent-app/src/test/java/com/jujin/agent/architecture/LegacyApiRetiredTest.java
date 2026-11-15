@@ -1,19 +1,22 @@
 package com.jujin.agent.architecture;
 
 import com.jujin.agent.assess.render.ReportGenerator;
+import com.jujin.agent.content.docs.IndexRepair;
 import com.jujin.agent.content.search.WebSearch;
 import com.jujin.agent.harness.loop.TurnExecution;
 import com.jujin.agent.harness.loop.TurnFactory;
 import com.jujin.agent.harness.loop.TurnRunner;
 import com.jujin.agent.harness.prompt.ChatPrompt;
+import com.jujin.agent.ledger.AttributionStore;
+import com.jujin.agent.market.collect.DataBackfillService;
+import com.jujin.agent.market.derive.AdjFactorBuilder;
+import com.jujin.agent.quant.backtest.BacktestConfig;
+import com.jujin.agent.quant.backtest.BacktestEvents;
+import com.jujin.agent.quant.backtest.PortfolioManagerImpl;
 import com.jujin.agent.quant.contract.DateContext;
 import com.jujin.agent.quant.contract.ScoreSlot;
 import com.jujin.agent.quant.contract.StockScore;
 import com.jujin.agent.quant.contract.StrategyPlugin;
-import com.jujin.agent.quant.backtest.BacktestConfig;
-import com.jujin.agent.quant.backtest.BacktestEvents;
-import com.jujin.agent.quant.backtest.PortfolioManagerImpl;
-import com.jujin.agent.ledger.AttributionStore;
 import com.jujin.agent.runtime.command.CommandBus;
 import com.jujin.agent.runtime.core.AgentEvent;
 import com.jujin.agent.runtime.loop.AgentLoop;
@@ -41,6 +44,7 @@ class LegacyApiRetiredTest {
         assertOnlyConstructorArity(TurnFactory.TurnOutcome.class, 8);
         assertOnlyConstructorArity(TurnExecution.Result.class, 10);
         assertOnlyConstructorArity(AgentEvent.ModelResponded.class, 4);
+        assertOnlyConstructorArity(AgentEvent.ToolFinished.class, 9);
         assertOnlyConstructorArity(EvidenceLedger.Entry.class, 7);
 
         assertNoConstructorArity(TurnRunner.class, 7);
@@ -54,25 +58,26 @@ class LegacyApiRetiredTest {
         assertNoConstructorArity(AttributionStore.PendingDecision.class, 9);
         assertNoConstructorArity(AttributionStore.LedgerRow.class, 12, 14);
         assertNoConstructorArity(BacktestEvents.OrderExecuted.class, 5);
-        assertNoMethodArity(com.jujin.agent.market.collect.DataBackfillService.class,
-            "backfill", 2);
-        assertNoMethodArity(com.jujin.agent.market.derive.AdjFactorBuilder.class,
-            "build", 3);
+        assertNoMethodArity(DataBackfillService.class, "backfill", 2);
+        assertNoMethodArity(AdjFactorBuilder.class, "build", 3);
         assertNoMethodArity(AttributionStore.class, "recentDecisions", 3);
 
-        assertTrue(Arrays.stream(ReportGenerator.class.getMethods())
-            .filter(m -> m.getName().equals("toHtml"))
-            .allMatch(m -> m.getParameterCount() == 3));
+        var toHtml = Arrays.stream(ReportGenerator.class.getMethods())
+            .filter(m -> m.getName().equals("toHtml")).toList();
+        assertFalse(toHtml.isEmpty(), "toHtml 入口不应整体消失");
+        assertTrue(toHtml.stream().allMatch(m -> m.getParameterCount() == 3));
         assertEquals(1, Arrays.stream(CommandBus.class.getMethods())
             .filter(m -> m.getName().equals("execute")).count());
         assertFalse(Arrays.stream(ChatPrompt.class.getMethods())
             .anyMatch(m -> m.getName().equals("core")));
-        assertFalse(Arrays.stream(com.jujin.agent.content.docs.IndexRepair.class.getMethods())
+        assertFalse(Arrays.stream(IndexRepair.class.getMethods())
             .anyMatch(m -> m.getName().equals("history")));
 
         // 历史策略别名不得复活：trend 只做大小写归一，不再映射到 momentum。
         assertEquals("trend", StrategyPlugin.canonicalId("trend"));
+        assertEquals("growth", StrategyPlugin.canonicalId("growth"));
         assertTrue(ScoreSlot.ofId("trend").isEmpty());
+        assertTrue(ScoreSlot.ofId("growth").isEmpty());
     }
 
     private static void assertOnlyConstructorArity(Class<?> type, int arity) {

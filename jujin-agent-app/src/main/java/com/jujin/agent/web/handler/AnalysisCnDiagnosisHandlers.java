@@ -42,6 +42,7 @@ import java.util.*;
 import static com.jujin.agent.web.support.ApiSupport.badRequest;
 import static com.jujin.agent.web.support.ApiSupport.abortingListener;
 import static com.jujin.agent.web.support.ApiSupport.intParam;
+import static com.jujin.agent.web.support.ApiSupport.investStyleParam;
 import static com.jujin.agent.web.support.ApiSupport.isClientGone;
 import static com.jujin.agent.web.support.ApiSupport.notFound;
 import static com.jujin.agent.web.support.ApiSupport.pathVar;
@@ -167,8 +168,7 @@ public final class AnalysisCnDiagnosisHandlers {
             // 防止自由文本流入缓存指纹/缓存文件名（旧实现 mode=medium 永远不命中缓存，每次全量重跑）。
             String mode = "light".equals(queryParam(ctx, "mode")) ? "light" : "full";
             String code = AnalysisSerialization.Serialize.decode(pathVar(ctx, "code"));
-            String investStyle = queryParam(ctx, "investStyle");
-            if (investStyle == null || investStyle.isBlank()) investStyle = "value";
+            String investStyle = investStyleParam(queryParam(ctx, "investStyle"));
             InvestStyle style = InvestStyle.of(investStyle);
 
             // Check cache
@@ -231,8 +231,7 @@ public final class AnalysisCnDiagnosisHandlers {
                 case "agent" -> "agent";
                 default -> "full";
             };
-            String investStyle = queryParam(ctx, "investStyle");
-            if (investStyle == null || investStyle.isBlank()) investStyle = "value";
+            String investStyle = investStyleParam(queryParam(ctx, "investStyle"));
             String code = AnalysisSerialization.Serialize.decode(pathVar(ctx, "code"));
             // 请求"到没到服务端"必须可判：排查"整个请求没下文"时，这一行是第一条证据
             // （2026-11-11 那次误判就卡在这里 —— 分不清是浏览器没发、还是服务端没接）。

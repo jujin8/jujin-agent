@@ -136,12 +136,22 @@ class BacktestJobServiceTest {
             "参数校验要排在就绪检查之前 —— 否则参数错会被部署问题盖住");
     }
 
-    /** 别名照样能过策略解析（trend → momentum），不会因为拼写被拒。 */
+    /** canonical id 能过策略解析，才会走到引擎就绪检查。 */
     @Test
-    void strategyAliasResolvesBeforeRejection() {
+    void canonicalStrategyResolvesBeforeRejection() {
         assertEquals(503,
             statusOf(service().submit(req("momentum", "2024-01-02", "2024-03-01"), null)),
-            "别名解析通过后才会走到引擎就绪检查");
+            "策略解析通过后才会走到引擎就绪检查");
+    }
+
+    /** 历史别名已退场：trend 不再映射 momentum，必须在提交期 400。 */
+    @Test
+    void historicalStrategyAliasIsRejected() {
+        var rejected = assertInstanceOf(BacktestJobService.Rejected.class,
+            service().submit(req("trend", "2024-01-02", "2024-03-01"), null));
+        assertEquals(400, rejected.status());
+        assertTrue(rejected.message().contains("未知策略"), rejected.message());
+        assertTrue(rejected.message().contains("momentum"), rejected.message());
     }
 
     /**

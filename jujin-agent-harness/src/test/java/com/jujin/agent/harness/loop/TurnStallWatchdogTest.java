@@ -24,7 +24,8 @@ class TurnStallWatchdogTest {
     private static final String SID = "s1";
 
     private static TurnRunner runner(SessionStore store, long stallMs) {
-        return new TurnRunner(store, new SessionHub(store), true, 48_000, null, 0, stallMs, new InMemoryTurnLeaseStore());
+        return new TurnRunner(store, new SessionHub(store), true, 48_000, null, 0, stallMs,
+            new InMemoryTurnLeaseStore());
     }
 
     /** 手工造一个"实质进展"事件；seq 要避开 recorder 自己分配的号，否则会被当重复丢弃。 */

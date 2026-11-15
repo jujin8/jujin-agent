@@ -100,7 +100,7 @@ public final class AnalysisBacktestRunHandlers {
             this.ledgerBackfill = ledgerBackfill;
         }
 
-        /** 按业务 id 解析策略插件（含 CLI/API 兼容别名）。null 表示未知策略。 */
+        /** 按 canonical 业务 id 解析策略插件。null 表示未知策略。 */
         private StrategyPlugin resolvePlugin(String strategyId) {
             String canonical = StrategyPlugin.canonicalId(strategyId);
             return strategyPlugins.stream()

@@ -5,13 +5,18 @@
 ## P3 内部兼容与旧别名清理（2026-11-15）
 
 - 策略历史别名退场：只接受 canonical id，`trend`/`growth`/`valuecontrarian`/
-  `mom`/`quantitative` 不再自动映射；
+  `mom`/`quantitative` 不再自动映射；旧前端/脚本传这些值会收到 400，
+  必须改用 `momentum`/`value`/`garp`/`quant`（非 HTTP 的 `InvestStyle.of` 仍按
+  既有契约回退 VALUE）；
 - 删除内部兼容构造器/入口：轮次结果、回测配置、组合管理器、日期上下文、
-  证据账本、决策历史、AgentLoop Outcome、ChatPrompt、WebSearch、CommandBus、
-  DataBackfill、AdjFactorBuilder、AttributionStore 的旧重载；
+  证据账本、决策历史、AgentLoop Outcome、AgentEvent、ChatPrompt、WebSearch、
+  CommandBus、DataBackfill、AdjFactorBuilder、AttributionStore 的旧重载；
 - BFF `BFF_AGENT_JWT_ISSUER` 不再跟随 `BFF_JWT_ISSUER`；
-- 新增 `LegacyApiRetiredTest` 反射护栏，并用 `check-retired.sh` 锁住别名；
-- 测试：Agent 1986 → 1981；`mvn -o clean -DskipFrontend=true verify` 通过。
+- HTTP 入口拒绝历史别名：`investStyle=trend` 返回 400；批量评分/单股评分的未知
+  `strategy` 也返回 400，不再静默回退 value；
+- 新增 `LegacyApiRetiredTest` 反射护栏、`ApiSupportTest` 参数收口测试，并用
+  `check-retired.sh` 锁住别名；
+- 测试：Agent 1986 → 1988；`mvn -o clean -DskipFrontend=true verify` 通过。
 
 ---
 ## P2 兼容项清理（2026-11-15）

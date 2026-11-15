@@ -12,7 +12,7 @@ import java.util.Map;
  *
  * <p>接入方式：装配层通过 {@code binder.contribute(StrategyPlugin.class).addDeferred(XxxPlugin.class)}
  * 注册（容器自动实例化 + 注入）。消费方 {@code @Inject List<StrategyPlugin>} 查询，
- * 按 {@link #id()} 匹配业务 id（CLI/API 参数即本方法的 id，含别名见 {@link #canonicalId}）。
+ * 按 {@link #id()} 匹配业务 id（CLI/API 参数即本方法的 id；{@link #canonicalId} 只做大小写/空白归一）。
  *
  * <p>移除策略 = 删除插件类 + 删除注册行，基座（评分管线/回测引擎/CLI）零改动。
  *

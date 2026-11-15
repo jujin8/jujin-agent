@@ -1,6 +1,5 @@
 package com.jujin.agent.quant.contract;
 
-
 import java.util.LinkedHashMap;
 import java.util.Map;
 

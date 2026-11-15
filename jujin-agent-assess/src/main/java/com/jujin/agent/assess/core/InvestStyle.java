@@ -111,12 +111,19 @@ public record InvestStyle(
         MOMENTUM, VALUE, GARP, QUANT
     );
 
-    /** Lookup by canonical id; no historical aliases. */
+    /** Lookup by canonical id; blank/unknown ids fall back to VALUE (no historical aliases). */
     public static InvestStyle of(String id) {
         if (id == null || id.isBlank()) return VALUE;
         String normalized = id.toLowerCase().strip();
         return ALL.stream().filter(p -> p.id().equalsIgnoreCase(normalized))
             .findFirst().orElse(VALUE);
+    }
+
+    /** 是否是 canonical 风格 id（大小写不敏感；别名/未知值返回 false）。 */
+    public static boolean isCanonical(String id) {
+        if (id == null || id.isBlank()) return false;
+        String normalized = id.toLowerCase().strip();
+        return ALL.stream().anyMatch(p -> p.id().equals(normalized));
     }
 
     /** Default (value). */
