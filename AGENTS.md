@@ -132,6 +132,16 @@ cli 只经 HTTP 访问后端
 - 择时门控只拦新仓、卖出不拦；value/aigu 豁免。回测结果按 runId 核验，
   `/latest` 会被并发污染。新增 Factor 必须登记 `DATA_DEPS` + `CATEGORY_MAP`。
 
+## 系统提示词
+
+- JSON 系统提示词统一走 `SystemPrompts.system/user`：`PromptRules.JSON_OUT` 在前，
+  角色正文居中，字段上限在尾；不要在 handler 里另拼纪律块。
+- `ChatPrompt.CORE` 是逐字稳定的静态前缀；日期、周末状态、账户、画像、记忆只追加在尾部。
+- 修改提示词必须跑 `ChatPromptTest` / `SystemPromptsTest` / `AnalystPromptsTest` /
+  `PromptBudgetTest`，并说明对缓存前缀和模型行为的影响；能用代码保证的确定性规则
+  不要写进 prompt。
+- 详细分层与从 Cindy 借鉴的取舍见 `docs/prompt-organization.md`。
+
 ## API 与前端
 
 路由全部在 `web/HttpModule.java`（约 95 条），用 `grep 'Route\.'` 查精确签名；
@@ -158,6 +168,7 @@ facts/跑 `ContextRecallEvalTest`；记忆复测另需 ≥20 条真实记忆 + �
 - `TASTE.md` — 组合优先、少继承、实验不冒充生产
 - `STORAGE.md` — 三根、五个公开库、私有根树、数据格式
 - `docs/architecture.md` — 目标架构
+- `docs/prompt-organization.md` — 系统提示词分层与装配规则
 - `docs/refactor-state.md` — 当前重构状态、基线与待办
 - `docs/tool-result-status.md` — ToolStatus 语义与逐工具迁移矩阵
 - `docs/strategy-design.md` — 策略/回测/因子/调优口径

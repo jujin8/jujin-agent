@@ -61,6 +61,31 @@ class SystemPromptsTest {
         }
     }
 
+    /** 所有进入模型的系统提示词都必须经过同一个纪律块，而不是各拼一份。 */
+    @Test
+    void everySystemPromptUsesTheSharedDisciplineBlock() {
+        for (Market m : Market.values()) {
+            for (var entry : java.util.Map.of(
+                    "analyst", AnalystPrompts.systemFor(com.jujin.agent.assess.core.AnalystRole.MARKET, m, "value"),
+                    "plan", DiagnosisPrompts.plan(m),
+                    "trader", DiagnosisPrompts.trader(m),
+                    "pm", DiagnosisPrompts.pm(m),
+                    "manager", ManagerPrompt.manager(m),
+                    "debate", DebatePrompts.bullBear("bullish", m),
+                    "risk", DebatePrompts.risk("neutral", m),
+                    "neutral", DebatePrompts.neutral(m),
+                    "observer", DebatePrompts.observer(m),
+                    "agent", AgentPrompts.pmAgentSystem(m)).entrySet()) {
+                String p = entry.getValue();
+                assertTrue(p.startsWith(PromptRules.JSON_OUT),
+                    entry.getKey() + "/" + m + " 绕过了共享纪律块");
+                int first = p.indexOf("## OUTPUT RULES (MANDATORY)");
+                assertEquals(-1, p.indexOf("## OUTPUT RULES (MANDATORY)", first + 1),
+                    entry.getKey() + "/" + m + " 重复了纪律块");
+            }
+        }
+    }
+
     /** 纪律块只能出现一次 —— 正文里再抄一遍等于又造了一个漂移点。 */
     @Test
     void disciplineAppearsExactlyOnce() {
