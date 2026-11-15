@@ -47,21 +47,17 @@ public final class AgentPrompts {
      */
     public static String briefing(String code, String name, Market market, String date,
                                   String style, String snapshot, List<String> analystLines) {
-        StringBuilder sb = new StringBuilder();
-        sb.append("标的：").append(name == null || name.isBlank() ? code : name)
-          .append("（").append(code).append("）· ").append(MarketLabels.marketLabel(market))
-          .append(" · 诊断日 ").append(date)
-          .append(" · 风格 ").append(style).append("\n\n");
-        if (snapshot != null && !snapshot.isBlank()) {
-            sb.append("已知事实（未经分析）：\n").append(snapshot).append("\n\n");
-        }
-        sb.append("可咨询的角色：\n");
-        for (String line : analystLines) sb.append("- ").append(line).append('\n');
-        sb.append("""
-
-            先决定需要哪些维度，再调工具取证据；不需要的维度可以不查，但要在 reasoning 里说明。
-            拿到足够证据后只输出最终 JSON。
-            """);
-        return SystemPrompts.user(sb.toString());
+        String displayName = name == null || name.isBlank() ? code : name;
+        String snapshotBlock = snapshot == null || snapshot.isBlank()
+            ? "" : "已知事实（未经分析）：\n" + snapshot + "\n\n";
+        String roles = analystLines == null ? "" : analystLines.stream()
+            .map(line -> "- " + line)
+            .collect(java.util.stream.Collectors.joining("\n"));
+        String body = PromptMarkdown.load(AgentPrompts.class, "prompts/agent-briefing.md",
+            Map.of("name", displayName, "code", code,
+                "market", MarketLabels.marketLabel(market), "date", date,
+                "style", style == null ? "" : style,
+                "snapshotBlock", snapshotBlock, "analystLines", roles));
+        return SystemPrompts.user(body);
     }
 }

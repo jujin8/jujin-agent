@@ -11,14 +11,20 @@
 | 对话动态上下文 | `ChatPrompt.build` | 每轮变化 | 今天、周末休市、账户、画像、长期记忆 |
 | 评估输出纪律 | `prompts/output-rules.md` → `PromptRules.JSON_OUT` | 高 | 所有 JSON 回复的公共前缀 |
 | 评估角色正文 | `prompts/*.md` → `AnalystPrompts` / `DiagnosisPrompts` / `DebatePrompts` / `ManagerPrompt` / `AgentPrompts` | 角色级 | 岗位职责与字段契约 |
+| 用户消息正文 | `prompts/followup.md` / `agent-briefing.md` / `diagnosis-reflection.md` | 调用级 | 追问、简报、复盘的固定措辞 |
+| PM 上下文 | `PmPrompt.build` + `PromptSections` | 每次诊断 | 行情、财务、论点、记忆、计划、交易、辩论摘要 |
+| 计划/交易上下文 | `PlanPrompt` / `TraderPrompt` + `PromptSections` | 每次诊断 | 行情、估值、辩论、计划参数、下游观察块 |
+| 经理上下文 | `ManagerPrompt.synthesisInput` + `PromptSections` | 每次诊断 | 财务、风格、权重表、七份报告 |
 | 片段装配 | `runtime.prompt.PromptSection/PromptSections` | — | 固定前缀 + 按 order 排序的片段 |
-| Markdown 读取 | `runtime.prompt.PromptMarkdown` | — | classpath 资源读取、换行归一化、缺失 fail-fast |
+| Markdown 读取 | `runtime.prompt.PromptMarkdown` | — | classpath 资源读取、占位符替换、缺失/fail-fast |
 
 `ChatPrompt.CORE` 从 `prompts/chat-core.md` 读取，静态正文必须逐字稳定；动态内容只能
 追加在尾部。`SystemPrompts.system` 把 `PromptRules.JSON_OUT` 作为第一个 section，
-`SystemPrompts.user` 把纪律块放在用户消息之后。所有 JSON 系统提示词的角色正文也从
-`prompts/*.md` 读取；这些顺序由 `PromptSections` 统一处理，不是排版偏好，而是
-exact-prefix 缓存的前提。
+`SystemPrompts.user` 把纪律块放在用户消息之后。所有 JSON 系统提示词的角色正文，以及
+追问/简报/复盘等用户消息正文，都从 `prompts/*.md` 读取；这些顺序由 `PromptSections`
+统一处理，不是排版偏好，而是 exact-prefix 缓存的前提。`PmPrompt`、`PlanPrompt`、
+`TraderPrompt` 和 `ManagerPrompt.synthesisInput` 的上下文数据也都先构造
+`PromptSection`，再由同一个 `PromptSections.assemble` 输出。
 
 ## 2. 从 Cindy 吸收并落地的设计
 
@@ -28,14 +34,17 @@ Cindy 的 `SystemPromptSection {name, order, text}` + `assembleSystemPromptSecti
 1. **固定前缀 + 有序片段**：jujin 新增 `PromptSection` / `PromptSections`，
    `ChatPrompt` 用 `CORE` + context/memories sections，`SystemPrompts` 用
    rules/body/caps sections；名字与 order 显式，动态段仍排在稳定段之后。
-2. **固定文本从代码中分离**：`PromptMarkdown` 从 classpath 读取
-   `prompts/chat-core.md`、`prompts/output-rules.md`、`prompts/manager.md`；
-   缺失资源直接失败，不静默变成空提示词。
-3. **唯一装配点**：`SystemPrompts.system/user` 仍负责所有 JSON 系统提示词的
-   rules/body/caps 顺序；角色正文不能各自拼纪律块。
+2. **固定文本从代码中分离**：`PromptMarkdown` 从 classpath 读取所有
+   `prompts/*.md`；缺失资源直接失败，不静默变成空提示词。
+3. **唯一装配点**：`SystemPrompts.system/user` 负责所有 JSON 系统提示词的
+   rules/body/caps 顺序；`PromptSections` 是 `SystemPrompts`、`ChatPrompt`、
+   `PmPrompt`、`PlanPrompt`、`TraderPrompt`、`ManagerPrompt.synthesisInput` 共用的
+   有序片段装配器；角色正文和用户消息正文不能各自拼纪律块。
 4. **形状/前缀测试**：`SystemPromptsTest` 覆盖全部系统提示词 builder，
    `ChatPromptTest` 锁静态前缀，`PromptSectionsTest` 锁排序/trim/空段，
-   `AnalystPromptsTest` 锁角色与纪律块。
+   `AnalystPromptsTest` 锁角色与纪律块，`PromptMessagesTest` 锁追问/简报/复盘，
+   `PmPromptTest` / `ContextPromptsTest` 锁 PM、计划、交易、经理 section 顺序，
+   `PromptMarkdownTest` 锁占位符/资源失败语义。
 
 ## 3. 迁移边界
 
@@ -47,11 +56,15 @@ assess:   output-rules.md, manager.md
 assess:   analyst-*.md
 assess:   diagnosis-plan.md, diagnosis-trader-cn.md, diagnosis-trader-global.md, diagnosis-pm.md
 assess:   debate-*.md, agent-pm-system.md
+assess:   followup.md, agent-briefing.md, diagnosis-reflection.md
 ```
 
-动态变量通过 `{{name}}` 占位符传入 `PromptMarkdown.load(..., Map)`；未替换的占位符
-直接失败。仍留在 Java 的是**用户消息正文**（追问、复盘、简报）以及 `PmPrompt` 的
-上下文分段计量：它们主要做运行时数据拼装，不是固定系统角色正文。
+动态变量通过 `{{name}}` 占位符传入 `PromptMarkdown.load(..., Map)`；模板里未替换的
+占位符直接失败。变量值允许包含 `{{...}}`（复盘/报告里可能出现），不会被误判成模板
+占位符。`PmPrompt`、`PlanPrompt`、`TraderPrompt`、`ManagerPrompt.synthesisInput`
+的段落由 `PromptSection` 描述、`PromptSections.assemble` 输出；PM 的段落字符数仍
+单独统计。它们的内容来自运行时数据，不是静态正文；分析师/辩论的原始数据视图仍由
+各自的 `buildContext` 产出，但不再承担输出纪律或最终排版。
 
 ## 4. 没有照搬的部分
 
@@ -70,7 +83,8 @@ assess:   debate-*.md, agent-pm-system.md
 [ ] JSON 纪律块只出现一次
 [ ] 字段名/上限未无意改变；与下游 parser 对齐
 [ ] 资源文件路径存在且能被打包
-[ ] 跑 ChatPromptTest、SystemPromptsTest、AnalystPromptsTest、PromptBudgetTest、PromptSectionsTest
+[ ] 跑 ChatPromptTest、SystemPromptsTest、AnalystPromptsTest、PromptMessagesTest、
+    ContextPromptsTest、PromptBudgetTest、PromptSectionsTest
 [ ] 说明是否影响缓存前缀与模型行为
 [ ] 能用代码/工具保证的事，不写成 prompt 规则
 ```
@@ -78,4 +92,5 @@ assess:   debate-*.md, agent-pm-system.md
 ## 6. 一句话
 
 **学 Cindy 的“稳定层—上下文层—易变层”、有序 section 和唯一装配点；
-固定正文与动态角色正文都走 Markdown，只保留用户消息/上下文拼装为 Java。**
+固定正文、动态角色正文与用户消息模板都走 Markdown；上下文数据用同一个
+`PromptSections` 拼装，只有变量/数据提取留在 Java。**

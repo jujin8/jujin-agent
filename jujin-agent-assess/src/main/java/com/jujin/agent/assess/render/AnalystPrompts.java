@@ -80,12 +80,10 @@ public final class AnalystPrompts {
      * 所以纪律块追加在末尾（{@link SystemPrompts#user}）。
      */
     public static String followup(String context, String question) {
-        return SystemPrompts.user(context
-            + "\n\n=== 定向追问（只回答这一个问题，不要重复整篇分析）===\n"
-            + question
-            + "\n\nOutput as JSON: {\"llm_followup_answer\":\"<中文，<=300 chars，结论先行>\","
-            + "\"llm_followup_confidence\":\"high|medium|low\"}",
-            "llm_followup_answer <=300 chars");
+        String body = PromptMarkdown.load(AnalystPrompts.class, "prompts/followup.md",
+            Map.of("context", context == null ? "" : context,
+                "question", question == null ? "" : question));
+        return SystemPrompts.user(body, "llm_followup_answer <=300 chars");
     }
 
     // ── 技术面 ──────────────────────────────────────────────

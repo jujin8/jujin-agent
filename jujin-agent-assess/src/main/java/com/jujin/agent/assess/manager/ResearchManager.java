@@ -3,7 +3,6 @@ package com.jujin.agent.assess.manager;
 import com.jujin.agent.assess.core.Texts;
 
 import com.jujin.agent.assess.render.ManagerPrompt;
-import com.jujin.agent.assess.core.AnalystRegistry;
 import com.jujin.agent.assess.core.DiagnosisEvent;
 import com.jujin.agent.assess.contract.ManagerInput;
 import com.jujin.agent.assess.contract.ManagerOutput;
@@ -11,7 +10,6 @@ import com.jujin.agent.storage.*;
 import com.jujin.agent.runtime.core.AgentEvent;
 import com.jujin.agent.assess.core.KEY;
 import com.jujin.agent.assess.core.StreamFieldPreview;
-import com.jujin.agent.assess.core.NodeOutput;
 import com.jujin.agent.assess.store.DiagnosisMemory;
 import com.jujin.agent.assess.store.DiagnosisMemories;
 import com.jujin.agent.assess.llm.LlmClient;
@@ -280,36 +278,6 @@ public final class ResearchManager {
         }
     }
 
-    private static String buildSynthesisInput(ManagerInput input, FlowContext ctx) {
-        int failures = input.qualityFailures();
-        var sb = new StringBuilder();
-        // 结构化财务全景 — 来自 FundamentalsAnalyst
-        String financials = input.structuredFinancials();
-        if (financials != null && !financials.isBlank())
-            sb.append(financials).append('\n');
-        if (failures > 0)
-            sb.append("⚠️ 数据质量: ").append(failures)
-              .append(" 份分析师报告未通过质量检查, 请降低对应报告的权重\n\n");
-        // Inject investment style as system-level guidance
-        String styleCtx = input.styleCtx();
-        if (styleCtx != null && !styleCtx.isBlank())
-            sb.append(styleCtx).append("\n\n");
-        // Analyst weighting table — translate role IDs to Chinese labels
-        sb.append("=== 分析师权重 (投资风格指定) ===\n");
-        sb.append("| 分析维度 | 权重 | 权重含义 |\n");
-        sb.append("|----------|------|----------|\n");
-        for (var a : AnalystRegistry.ALL) {
-            double w = AnalystRegistry.weightFor(a.role(), styleCtx);
-            String tier = w >= 1.3 ? "★★★ 核心参考" : w >= 0.9 ? "★★ 正常参考" : "★ 辅助参考";
-            sb.append("| ").append(a.label()).append(" | ").append(String.format("%.1f", w)).append(" | ").append(tier).append(" |\n");
-        }
-        sb.append("\n请严格按权重综合——高权重报告的意见优先采纳，低权重报告仅作为背景信息。\n\n");
-        for (var a : AnalystRegistry.ALL) {
-            sb.append(a.label()).append(" (权重 ").append(String.format("%.1f", AnalystRegistry.weightFor(a.role(), styleCtx))).append("):\n")
-              .append(NodeOutput.output(ctx, a.role())).append("\n\n");
-        }
-        return sb.toString();
-    }
 
     public void synthesize(FlowContext ctx) {
         var input = new ManagerInput(ctx);
@@ -323,7 +291,7 @@ public final class ResearchManager {
             if (!hist.isBlank()) memCtx = hist + "\n\n";
         }
         var session = ctx.<DataSession>getAs(KEY.DATA_SESSION);
-        String ctx2 = memCtx + buildSynthesisInput(input, ctx);
+        String ctx2 = memCtx + ManagerPrompt.synthesisInput(input, ctx);
 
         try {
             var registry = toolsFor(ctx, code, input.market(), session);

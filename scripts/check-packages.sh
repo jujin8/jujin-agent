@@ -309,6 +309,7 @@ fi
 # DiagnosisPrompts / ReportGenerator），节点包只剩"取数、调模型、写键"。
 # 判据：节点包里不得出现 text block 正文（装配调用由 ⑨ 单独管）。
 #
+# 提示词正文现在主要在 `resources/prompts/*.md`，少量仍在 render 的 Java（如复盘结果模板）。
 # 已知残留（不在本轮）：`store/DiagnosisMemory` 里有 3 段记忆/复盘模板文本 ——
 # 那是"历史数据的展示口径"，随 store 的职责一起定，不跟着提示词走。
 prompt_leaks=$(grep -rn --include='*.java' -E '"""' \
@@ -324,10 +325,9 @@ if [ -n "$prompt_leaks" ]; then
 fi
 
 # 扫不到东西 = 断言失效：render 里必须真的有提示词正文
-render_prompts=$(grep -rl --include='*.java' '"""' \
-    jujin-agent-assess/src/main/java/com/jujin/agent/assess/render 2>/dev/null | wc -l | tr -d ' ')
+render_prompts=$(find jujin-agent-assess/src/main/resources/prompts -maxdepth 1 -name '*.md' 2>/dev/null | wc -l | tr -d ' ')
 if [ "$render_prompts" -lt 3 ]; then
-    echo "❌ assess/render 里只有 $render_prompts 个文件含提示词正文（期望 ≥3）—— 这条断言可能扫空了"
+    echo "❌ 提示词正文资源只有 $render_prompts 个 Markdown 文件（期望 ≥3）—— 这条断言可能扫空了"
     fail=1
 fi
 

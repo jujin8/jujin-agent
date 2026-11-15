@@ -1,13 +1,26 @@
 # Changelog — 架构演进轮次
 
-> 最后更新: 2026-11-15 | jujin-agent v0.1.12
+> 最后更新: 2026-11-16 | jujin-agent v0.1.12
 
+## R7 用户消息与上下文装配收拢（2026-11-16）
+
+- 追问、诊断简报、复盘的用户消息正文迁移到 `resources/prompts/*.md`，
+  动态数据用 `{{name}}` 注入，仍由 `SystemPrompts.user` 追加纪律块；
+- `PmPrompt` 上下文改用 `PromptSection` + `PromptSections.assemble`，分段计量保留；
+- `PlanPrompt` / `TraderPrompt` / `ManagerPrompt.synthesisInput` 接管计划、交易、经理
+  的用户上下文，`PlanInput` / `TraderInput` 只保留读取器；
+- `PromptMarkdown` 允许替换值包含 `{{...}}`，只拒绝模板里未声明的占位符；
+- `check-packages.sh` 改查 Markdown 资源，避免提示词迁移后扫描失效；
+- 测试：Agent 1994 → 2001；`mvn -o clean -DskipFrontend=true verify` 通过。
+
+---
 ## R6 动态角色正文 Markdown 化（2026-11-16）
 
 - analyst / diagnosis / debate / manager / agent 的角色正文迁移到
   `resources/prompts/*.md`，动态市场/流派/立场用 `{{name}}` 注入；
 - `PromptMarkdown` 增加占位符替换与未替换 fail-fast；
 - 所有 JSON 系统提示词继续由 `SystemPrompts.system/user` 统一装配；
+- 用户消息正文与 PM 上下文在 R7 收拢到同一套 section/Markdown 装配；
 - 测试：Agent 1992 → 1994；`mvn -o clean -DskipFrontend=true verify` 通过。
 
 ---

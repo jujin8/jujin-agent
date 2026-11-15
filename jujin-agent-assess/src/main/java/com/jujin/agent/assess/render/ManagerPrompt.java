@@ -1,11 +1,23 @@
 package com.jujin.agent.assess.render;
 
+import com.jujin.agent.assess.contract.ManagerInput;
+import com.jujin.agent.assess.core.AnalystRegistry;
 import com.jujin.agent.assess.core.MarketLabels;
+import com.jujin.agent.assess.core.NodeOutput;
 import com.jujin.agent.runtime.prompt.PromptMarkdown;
+import com.jujin.agent.runtime.prompt.PromptSection;
+import com.jujin.agent.runtime.prompt.PromptSections;
 import com.jujin.agent.storage.Market;
+import com.jujin.freeway.flow.FlowContext;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
 
 /**
  * 研究经理的岗位说明 —— 从 {@code assess.manager.ResearchManager} 搬出来的提示词正文。
+ *
+ * <p>同时负责经理的第一轮用户消息（{@link #synthesisInput}）。
  *
  * <p>经理是唯一一个"会调工具再收敛"的角色（searchNews / getFundFlow / deepenData），
  * 因此正文里既有综合要求也有人工约定的工具使用顺序。这部分措辞属于"怎么说"，
@@ -18,9 +30,51 @@ public final class ManagerPrompt {
     /** 研究经理：把七份报告综合成一条带因果链的投资论点。 */
     public static String manager(Market m) {
         String label = MarketLabels.marketLabel(m);
-        String body = PromptMarkdown.load(ManagerPrompt.class, "prompts/manager.md")
-            .formatted(label);
+        String body = PromptMarkdown.load(ManagerPrompt.class, "prompts/manager.md",
+            Map.of("label", label));
         return SystemPrompts.system(body, "llm_thesis <=600 chars");
     }
 
+    /** 研究经理收到的用户消息：财务、风格、权重表与七份报告，统一按 section 装配。 */
+    public static String synthesisInput(ManagerInput input, FlowContext ctx) {
+        var parts = new ArrayList<PromptSection>();
+        add(parts, "结构化财务", input.structuredFinancials());
+
+        int failures = input.qualityFailures();
+        if (failures > 0) {
+            add(parts, "数据质量", "⚠️ 数据质量: " + failures
+                + " 份分析师报告未通过质量检查, 请降低对应报告的权重");
+        }
+
+        String styleCtx = input.styleCtx();
+        add(parts, "风格", styleCtx);
+
+        var weights = new StringBuilder("=== 分析师权重 (投资风格指定) ===\n");
+        weights.append("| 分析维度 | 权重 | 权重含义 |\n");
+        weights.append("|----------|------|----------|\n");
+        for (var a : AnalystRegistry.ALL) {
+            double w = AnalystRegistry.weightFor(a.role(), styleCtx);
+            String tier = w >= 1.3 ? "★★★ 核心参考" : w >= 0.9 ? "★★ 正常参考" : "★ 辅助参考";
+            weights.append("| ").append(a.label()).append(" | ")
+                .append(String.format("%.1f", w)).append(" | ").append(tier).append(" |\n");
+        }
+        weights.append("\n请严格按权重综合——高权重报告的意见优先采纳，低权重报告仅作为背景信息。");
+        add(parts, "权重表", weights.toString());
+
+        var reports = new StringBuilder();
+        for (var a : AnalystRegistry.ALL) {
+            reports.append(a.label()).append(" (权重 ")
+                .append(String.format("%.1f", AnalystRegistry.weightFor(a.role(), styleCtx))).append("):\n")
+                .append(NodeOutput.output(ctx, a.role())).append("\n\n");
+        }
+        add(parts, "分析师报告", reports.toString());
+
+        return PromptSections.assemble("", parts);
+    }
+
+    private static void add(List<PromptSection> parts, String name, String text) {
+        if (text != null && !text.isBlank()) {
+            parts.add(new PromptSection(name, parts.size(), text));
+        }
+    }
 }

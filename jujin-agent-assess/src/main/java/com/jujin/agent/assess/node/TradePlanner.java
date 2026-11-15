@@ -7,6 +7,7 @@ import com.jujin.agent.assess.core.KEY;
 import com.jujin.agent.assess.node.LlmNodeRunner;
 
 import com.jujin.agent.assess.render.DiagnosisPrompts;
+import com.jujin.agent.assess.render.TraderPrompt;
 
 import com.jujin.agent.assess.llm.LlmClient;
 
@@ -45,7 +46,7 @@ public final class TradePlanner {
         var input = new TraderInput(ctx);
         var result = LlmNodeRunner.call(ctx, "交易方案", fastLlm,
     DiagnosisPrompts.trader(input.market()),
-            () -> input.styleCtx() + "\n\n" + input.buildInput(),
+            () -> TraderPrompt.context(input),
             msg -> TraderOutput.commitError(ctx, msg),
             "trader",
             // 逐字输出：执行策略正文（llm_trader_strategy）。同上，只在 SSE 端点生效。

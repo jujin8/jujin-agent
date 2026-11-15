@@ -7,12 +7,12 @@ import com.jujin.agent.assess.node.LlmNodeRunner;
 import com.jujin.agent.assess.core.KEY;
 
 import com.jujin.agent.assess.render.DiagnosisPrompts;
+import com.jujin.agent.assess.render.PlanPrompt;
 
 import com.jujin.agent.assess.llm.LlmClient;
 
 import com.jujin.agent.assess.contract.PlanInput;
 import com.jujin.agent.assess.contract.PlanOutput;
-import com.jujin.agent.assess.render.ContextBlocks;
 import com.jujin.freeway.flow.FlowContext;
 import com.jujin.freeway.flow.Node;
 import com.jujin.freeway.ioc.annotation.Inject;
@@ -39,11 +39,7 @@ public final class PlanMaker {
     /** 执行投资计划生成。被 {@code FlowEngine} 调用。 */
     public void accept(FlowContext ctx, Node node) {
         var input = new PlanInput(ctx);
-        String context = input.styleCtx() + "\n\n"
-            + input.buildContext(debateRounds)
-            + "\n=== 中立方裁判 ===\n" + ContextBlocks.neutral(ctx)
-            + "\n=== 观察员 ===\n" + ContextBlocks.observer(ctx)
-            + "\n=== 催化事件 ===\n" + ContextBlocks.catalyst(ctx);
+        String context = PlanPrompt.context(ctx, input, debateRounds);
         var result = LlmNodeRunner.call(ctx, "投资计划", deepLlm,
     DiagnosisPrompts.plan(input.market()),
             () -> context,

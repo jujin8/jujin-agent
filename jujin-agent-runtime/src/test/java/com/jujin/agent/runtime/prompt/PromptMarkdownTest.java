@@ -20,4 +20,10 @@ class PromptMarkdownTest {
         assertThrows(IllegalStateException.class,
             () -> PromptMarkdown.load(PromptMarkdownTest.class, "prompts/prompt-test.md", Map.of()));
     }
+
+    @Test
+    void replacementMayContainBraces() {
+        assertEquals("Hello {{raw}}.", PromptMarkdown.load(
+            PromptMarkdownTest.class, "prompts/prompt-test.md", Map.of("name", "{{raw}}")));
+    }
 }
