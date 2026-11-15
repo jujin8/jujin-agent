@@ -4,12 +4,13 @@
 
 ## R5 提示词组织吸收（2026-11-16）
 
-- 吸收 Cindy 的 stable/context/volatile 分层、固定前缀 + 有序片段、唯一装配点与
-  提示词形状/一致性测试；新增 `docs/prompt-organization.md` 记录取舍；
-- 增加全系统提示词公共纪律块测试，覆盖 analyst / diagnosis / manager / debate /
-  agent / observer；
-- 不引入当前无消费者的 section 抽象、运行时 Markdown 读取或多引擎 parity；
-- 测试：Agent 1989 → 1990；`mvn -o clean -DskipFrontend=true verify` 通过。
+- 新增 `PromptSection`/`PromptSections`，`ChatPrompt` 与 `SystemPrompts` 改为
+  fixed prefix + ordered sections；
+- 新增 `PromptMarkdown`，固定 prompt 迁移到 `prompts/chat-core.md`、
+  `prompts/output-rules.md`、`prompts/manager.md`；
+- 吸收 Cindy 的 stable/context/volatile、唯一装配点、shape/prefix tests；
+  不引入多引擎 parity、host/engine 双层或模板引擎；
+- 测试：Agent 1989 → 1992；`mvn -o clean -DskipFrontend=true verify` 通过。
 
 ---
 ## R4 系统提示词审计（2026-11-16）

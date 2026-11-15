@@ -1,5 +1,7 @@
 package com.jujin.agent.assess.core;
 
+import com.jujin.agent.runtime.prompt.PromptMarkdown;
+
 /**
  * 输出纪律块 — 追加进每个要求 JSON 回复的提示词，全管线一处声明。
  *
@@ -18,14 +20,8 @@ public final class PromptRules {
     private PromptRules() {}
 
     /** 所有 JSON 回复共用的输出纪律。 */
-    public static final String JSON_OUT = """
-
-            ## OUTPUT RULES (MANDATORY)
-            - Return ONE strictly valid JSON object; no prose before/after, no markdown fences.
-            - JSON syntax uses double quotes; string VALUES must not contain raw ASCII quotes
-              — quote terms or speakers with 「」 or 『』 instead.
-            - Chinese text fields. Put the conclusion FIRST in every field.
-            """;
+    public static final String JSON_OUT = PromptMarkdown.load(
+        PromptRules.class, "prompts/output-rules.md");
 
     /** 追加每字段长度上限（单位：字符），拼在 {@link #JSON_OUT} 之后。 */
     public static String limits(String... fieldCaps) {

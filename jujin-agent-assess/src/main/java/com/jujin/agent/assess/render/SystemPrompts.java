@@ -1,6 +1,10 @@
 package com.jujin.agent.assess.render;
 
 import com.jujin.agent.assess.core.PromptRules;
+import com.jujin.agent.runtime.prompt.PromptSection;
+import com.jujin.agent.runtime.prompt.PromptSections;
+
+import java.util.List;
 
 /**
  * 提示词的**唯一装配点** —— 输出纪律块 + 角色正文 + 字段长度上限，全管线一处拼。
@@ -33,7 +37,10 @@ public final class SystemPrompts {
      * 纪律块只有几十 tokens，放最前就是每个节点都能命中的公共段。
      */
     public static String system(String body, String... fieldCaps) {
-        return PromptRules.JSON_OUT + nullToEmpty(body) + caps(fieldCaps);
+        return PromptSections.assemble("", List.of(
+            new PromptSection("rules", 0, PromptRules.JSON_OUT),
+            new PromptSection("body", 10, nullToEmpty(body)),
+            new PromptSection("caps", 20, caps(fieldCaps))));
     }
 
     /**
@@ -43,7 +50,10 @@ public final class SystemPrompts {
      * 就不一样，前缀共享无从谈起，纪律块跟在最后更贴近模型要输出的那一段。
      */
     public static String user(String body, String... fieldCaps) {
-        return nullToEmpty(body) + PromptRules.JSON_OUT + caps(fieldCaps);
+        return PromptSections.assemble("", List.of(
+            new PromptSection("body", 0, nullToEmpty(body)),
+            new PromptSection("rules", 10, PromptRules.JSON_OUT),
+            new PromptSection("caps", 20, caps(fieldCaps))));
     }
 
     private static String caps(String... fieldCaps) {

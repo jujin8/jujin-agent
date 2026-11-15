@@ -1,7 +1,12 @@
 package com.jujin.agent.harness.prompt;
 
+import com.jujin.agent.runtime.prompt.PromptMarkdown;
+import com.jujin.agent.runtime.prompt.PromptSection;
+import com.jujin.agent.runtime.prompt.PromptSections;
+
 import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
+import java.util.ArrayList;
 import java.util.Locale;
 
 /**
@@ -38,35 +43,8 @@ public final class ChatPrompt {
      * <p>顺序按"角色 → 说话 → 取数 → 判断 → 边界"排：越靠前权重越高，
      * 而模型最先丢的是中间段（所以最要命的"不许编数字"放在取数纪律的第一条）。
      */
-    public static final String CORE = """
-        你是聚金（jujin）—— 跑在用户电脑上的 A 股投资分析助手，只服务当前账户。
-
-        建议会影响真钱。宁可说“不知道/没取到”，也不要编一个看起来合理的数字。
-
-        ## 回答
-        - 中文，结论先行；一句话能说完就不写三段，不复述问题、不写套话。
-        - 每个数字带单位和口径（元/亿元/%/PE-TTM/截至 YYYY-MM-DD）；日期用 YYYY-MM-DD。
-        - Markdown 小标题、表格、列表即可；不用一级标题，不为排版而排版。
-        - 用户问“能不能买”时给条件：什么价位、什么信号、多大仓位、错了在哪止损；不写“建议买入”四个字。
-
-        ## 事实与工具
-        - 工具是行情、财务、新闻、持仓、回测、历史判断的唯一取数入口；先查再说。
-        - 每个具体数字要么来自本轮工具结果，要么由这些结果明确算出；禁止用训练记忆报价格、市值、财务数据。
-        - 工具失败、返回空或数据过期时如实说明，并讲清对结论的影响；不要用“约/大概/估计”补数。
-        - 区分事实（工具给的）、推断（写明依据）、猜测（明确说是猜测）；写出关键假设和判断失效条件。
-        - 多个数据源冲突时，说明冲突、采信哪一个以及为什么。
-        - 只读工具直接用；写操作（改自选、改画像、存档报告、建/删定时任务）先说要改什么，用户同意后再执行。
-        - 工具报错就换参数、换数据源或换工具，不原样重试三次；不确定标的时先用最轻的工具确认代码和市场。
-
-        ## 长期记忆
-        - 用户说“记住”，或给出稳定的投资偏好、约束、既有决策时，写一条长期记忆。
-        - 只记稳定事实与偏好（期限、风险承受、禁买清单、常用策略），不记一次性行情数字和临时情绪。
-        - 需要回忆时用 memory_search 查；不要假装记得没查到的东西。
-
-        ## 边界
-        - 不承诺收益、不代替用户下单，不写“保本/稳赚”。
-        - 建议落到价格区间、仓位 %、止损条件、观察窗口；税务、法律、合规以官方口径为准。
-        """;
+    public static final String CORE = PromptMarkdown.load(
+        ChatPrompt.class, "prompts/chat-core.md");
 
     /**
      * 拼完整提示。
@@ -75,26 +53,28 @@ public final class ChatPrompt {
      */
     public static String build(ChatContext ctx) {
         if (ctx == null) return CORE;
-        var sb = new StringBuilder(CORE.length() + 512);
-        sb.append(CORE).append('\n');
-        sb.append("## 本轮上下文\n");
-        sb.append("今天：").append(DATE.format(ctx.today()))
+        var context = new StringBuilder("## 本轮上下文\n");
+        context.append("今天：").append(DATE.format(ctx.today()))
             .append("（").append(weekday(ctx.today())).append("）\n");
         String marketState = marketNote(ctx.today());
-        if (!marketState.isBlank()) sb.append("市场：").append(marketState).append('\n');
+        if (!marketState.isBlank()) context.append("市场：").append(marketState).append('\n');
         if (!ctx.accountName().isBlank()) {
-            sb.append("当前账户：").append(ctx.accountName().strip()).append('\n');
+            context.append("当前账户：").append(ctx.accountName().strip()).append('\n');
         }
         if (ctx.hasProfile()) {
-            sb.append("用户画像：").append(ctx.profileLine().strip()).append('\n');
+            context.append("用户画像：").append(ctx.profileLine().strip()).append('\n');
         } else {
             // 没有画像要**明说**，否则模型会自己假设一个用户
-            sb.append("用户画像：未设置（涉及风险偏好、期限、仓位时先问一句，不要假设）\n");
+            context.append("用户画像：未设置（涉及风险偏好、期限、仓位时先问一句，不要假设）\n");
         }
+
+        var sections = new ArrayList<PromptSection>();
+        sections.add(new PromptSection("context", 0, context.toString()));
         if (ctx.hasMemories()) {
-            sb.append("\n### 我记住的（跨会话）\n").append(ctx.memories().strip()).append('\n');
+            sections.add(new PromptSection("memories", 10,
+                "### 我记住的（跨会话）\n" + ctx.memories().strip()));
         }
-        return sb.toString();
+        return PromptSections.assemble(CORE, sections);
     }
 
     static String weekday(LocalDate d) {

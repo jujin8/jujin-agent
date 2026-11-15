@@ -10,7 +10,7 @@
 | 项 | 值 |
 |---|---|
 | 模块数 | 17（`runtime / effects / storage / indicators / session / content / ledger / account / market / quant / judgment / assess / abilities / harness / app / cloud / cli`） |
-| 测试 | **1990 个，`mvn -o clean -DskipFrontend=true verify` BUILD SUCCESS**（六道构建护栏 + 上下文压缩离线评测 + 启动守卫） |
+| 测试 | **1992 个，`mvn -o clean -DskipFrontend=true verify` BUILD SUCCESS**（六道构建护栏 + 上下文压缩离线评测 + 启动守卫） |
 | 架构断言 | `scripts/check-retired.sh`（退场符号 + 模块依赖方向）、`scripts/check-deps.sh`（pom 声明 ↔ 实际引用）、`scripts/check-packages.sh`（quant 包依赖 DAG + 端口化债务**零容忍**）、`scripts/check-cycles.sh`（包级互相 import）、`scripts/check-unused-deps.sh`（外部依赖声明了却不用）、`scripts/check-spa-routes.sh`（前端顶层路由 ↔ SPA fallback 白名单）、`check-packages` ⑦（长活的唯一落点：`full(` 只许在 RunService、abilities 不得裸建线程）、`check-packages` ⑨（提示词装配的唯一落点：`PromptRules` 与 `SystemPrompts` 调用都只许在 `assess/render`，且 render 里装配点 ≥8）、`check-packages` ⑩（图机 `flow` 不得 import 任何节点实现；装配器不得逐个认识分析师）、`check-packages` ⑪（提示词**正文**只许在 `assess/render`，节点包里一个 text block 都不许有）、`check-packages` ⑫（业务日期只来自注入的 `Clock`，`judgment` 与 `assess/store` 不得直接 `LocalDate.now()`）——都绑在 `verify`；**各自的误报边界见下文「五道守卫」** |
 | 端口化债务 | **0** —— `abilities` / `app` 主源码对 `storage.db` 表级实现的 import 为 0；基线文件 `scripts/port-debt.txt` 为空，守卫**零容忍**（不是"只减不增"）。里程碑见「M1」 |
 | 成品 jar | `jujin-agent-app/target/jujin-agent.jar` 16.0 MB；TUI `jujin-agent-cli-0.1.12.jar` 1.7 MB |
@@ -37,13 +37,15 @@
 
 ### R5 提示词组织吸收（2026-11-16）
 
-- 新增 `docs/prompt-organization.md`：记录 Cindy 的 stable/context/volatile 分层、
-  固定前缀 + 有序片段、唯一装配点、prompt parity/shape tests 与变更门禁；
-- jujin 保留自己的 `ChatPrompt.CORE` + 动态尾部、`SystemPrompts` 唯一 JSON 装配点，
-  不引入当前没有消费者的 `SystemPromptSection` 抽象，也不拆成运行时 Markdown；
-- 新增 `SystemPromptsTest.everySystemPromptUsesTheSharedDisciplineBlock`，覆盖
-  analyst / diagnosis / manager / debate / agent / observer 全部系统提示词；
-- 测试：Agent 1989 → 1990；`mvn -o clean -DskipFrontend=true verify` 通过。
+- 新增 `runtime.prompt.PromptSection/PromptSections`：固定前缀 + name/order 片段装配；
+  `ChatPrompt`（CORE + context/memories）与 `SystemPrompts`（rules/body/caps）已接入；
+- 新增 `runtime.prompt.PromptMarkdown`，固定文本迁移到
+  `prompts/chat-core.md`、`prompts/output-rules.md`、`prompts/manager.md`；
+  缺失资源 fail-fast，换行归一化；
+- 吸收 Cindy 的 stable/context/volatile、固定前缀、唯一装配点与 shape/prefix 测试；
+  不引入多引擎 parity/host-engine 双层/模板引擎；
+- `SystemPromptsTest` 增加全 builder 纪律块检查；新增 `PromptSectionsTest`；
+- 测试：Agent 1989 → 1992；`mvn -o clean -DskipFrontend=true verify` 通过。
 
 ### R4 系统提示词审计（2026-11-16）
 

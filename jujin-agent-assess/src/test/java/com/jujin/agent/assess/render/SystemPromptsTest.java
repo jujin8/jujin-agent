@@ -20,14 +20,15 @@ class SystemPromptsTest {
     void systemPutsTheSharedBlockFirst() {
         String p = SystemPrompts.system(BODY, "llm_summary <=200 chars");
         assertTrue(p.startsWith(PromptRules.JSON_OUT), "纪律块必须在最前（公共前缀）");
-        assertEquals(PromptRules.JSON_OUT.length(), p.indexOf(BODY), "角色正文应紧接纪律块之后");
+        assertEquals(PromptRules.JSON_OUT.length() + 2, p.indexOf(BODY),
+            "角色正文应紧接纪律块之后（空行分隔）");
         assertTrue(p.endsWith("Length caps: llm_summary <=200 chars."), p);
     }
 
     @Test
     void systemWithoutCapsAddsNothing() {
         String p = SystemPrompts.system(BODY);
-        assertEquals(PromptRules.JSON_OUT + BODY, p);
+        assertEquals(PromptRules.JSON_OUT + "\n\n" + BODY, p);
         assertFalse(p.contains("Length caps"));
     }
 
@@ -37,7 +38,8 @@ class SystemPromptsTest {
         String p = SystemPrompts.user(BODY, "llm_followup_answer <=300 chars");
         assertTrue(p.startsWith(BODY), "用户消息的正文在前");
         assertTrue(p.endsWith("Length caps: llm_followup_answer <=300 chars."), p);
-        assertEquals(BODY.length(), p.indexOf(PromptRules.JSON_OUT), "纪律块紧跟在用户消息正文之后");
+        assertEquals(BODY.length() + 2, p.indexOf(PromptRules.JSON_OUT),
+            "纪律块紧跟在用户消息正文之后（空行分隔）");
     }
 
     @Test
