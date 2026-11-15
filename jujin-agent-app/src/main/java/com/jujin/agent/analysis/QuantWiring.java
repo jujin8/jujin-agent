@@ -21,12 +21,9 @@ import com.jujin.agent.quant.backtest.BacktestSerializer;
 import com.jujin.agent.quant.backtest.KlineMarketDataAccess;
 import com.jujin.agent.quant.backtest.KlineMarketDataAccessFactory;
 import com.jujin.agent.quant.backtest.ScoringSignalProviderFactory;
-import com.jujin.agent.quant.strategy.AiguBasePlugin;
-import com.jujin.agent.quant.strategy.AiguNhbPlugin;
 import com.jujin.agent.quant.strategy.AiguPlugin;
 import com.jujin.agent.quant.strategy.GarpPlugin;
 import com.jujin.agent.quant.strategy.MomentumPlugin;
-import com.jujin.agent.quant.strategy.PullbackPlugin;
 import com.jujin.agent.quant.strategy.ValuePlugin;
 import com.jujin.agent.abilities.portfolio.PortfolioPort;
 import com.jujin.agent.abilities.portfolio.PortfolioService;
@@ -92,11 +89,5 @@ final class QuantWiring {
         strategies.addDeferred(ValuePlugin.class);
         strategies.addDeferred(GarpPlugin.class);
         strategies.addDeferred(AiguPlugin.class);
-        // 形态还原实验通道（2026-10-20 量化方案）：与 aigu 同权重、只换买入门控。
-        // 非生产策略，采纳与否由 12 起点网格结论决定。
-        strategies.addDeferred(AiguBasePlugin.class);
-        strategies.addDeferred(AiguNhbPlugin.class);
-        // 强势回调续涨（第一方正式策略，2026-10-21）：真实打法用自己的名字
-        strategies.addDeferred(PullbackPlugin.class);
     }
 }

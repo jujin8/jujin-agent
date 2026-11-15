@@ -10,7 +10,7 @@
 | 项 | 值 |
 |---|---|
 | 模块数 | 17（`runtime / effects / storage / indicators / session / content / ledger / account / market / quant / judgment / assess / abilities / harness / app / cloud / cli`） |
-| 测试 | **1993 个，`mvn -o clean -DskipFrontend=true verify` BUILD SUCCESS**（六道构建护栏 + 上下文压缩离线评测 + 启动守卫） |
+| 测试 | **1989 个，`mvn -o clean -DskipFrontend=true verify` BUILD SUCCESS**（六道构建护栏 + 上下文压缩离线评测 + 启动守卫） |
 | 架构断言 | `scripts/check-retired.sh`（退场符号 + 模块依赖方向）、`scripts/check-deps.sh`（pom 声明 ↔ 实际引用）、`scripts/check-packages.sh`（quant 包依赖 DAG + 端口化债务**零容忍**）、`scripts/check-cycles.sh`（包级互相 import）、`scripts/check-unused-deps.sh`（外部依赖声明了却不用）、`scripts/check-spa-routes.sh`（前端顶层路由 ↔ SPA fallback 白名单）、`check-packages` ⑦（长活的唯一落点：`full(` 只许在 RunService、abilities 不得裸建线程）、`check-packages` ⑨（提示词装配的唯一落点：`PromptRules` 与 `SystemPrompts` 调用都只许在 `assess/render`，且 render 里装配点 ≥8）、`check-packages` ⑩（图机 `flow` 不得 import 任何节点实现；装配器不得逐个认识分析师）、`check-packages` ⑪（提示词**正文**只许在 `assess/render`，节点包里一个 text block 都不许有）、`check-packages` ⑫（业务日期只来自注入的 `Clock`，`judgment` 与 `assess/store` 不得直接 `LocalDate.now()`）——都绑在 `verify`；**各自的误报边界见下文「五道守卫」** |
 | 端口化债务 | **0** —— `abilities` / `app` 主源码对 `storage.db` 表级实现的 import 为 0；基线文件 `scripts/port-debt.txt` 为空，守卫**零容忍**（不是"只减不增"）。里程碑见「M1」 |
 | 成品 jar | `jujin-agent-app/target/jujin-agent.jar` 16.0 MB；TUI `jujin-agent-cli-0.1.12.jar` 1.7 MB |
@@ -35,13 +35,27 @@
 
 ## 1. 已完成
 
+### R2 aigu 插件收敛与组合化（2026-11-15）
+
+- 原因：`aigu` 系曾有 4 个 `StrategyPlugin`——`aigu`（现行基线）、`pullback`（第一方
+  命名的收紧实验）、`aigu-base` / `aigu-nhb`（为回测对比注册的基座反转/新高+横盘实验）。
+  它们分别 8/12 回退、全程 +11.59%、−23.17% / 7 笔，但都留在生产注册表，导致
+  `strategyIds` 暴露已否决策略、README 的“五策略”与 `docs/strategy-design` 的“四策略”矛盾；
+- 处理：删除 `AiguBasePlugin`、`AiguNhbPlugin`、`PullbackPlugin` 及其 `Mode`/API/
+  阈值覆盖分支；生产 aigu 系只保留 `aigu`；`QuantWiring` 回到四策略注册；
+- 设计：先删除 `AiguPluginBase` 继承（改为 `AiguPluginSpec` 组合），随后确认只有
+  一个生产插件，进一步把 spec 内联回 final `AiguPlugin`，不保留空壳组合层；
+- 历史研究保留在 `docs/aigu-theory-quant.md`，明确标注已否决；设计品味落盘
+  `TASTE.md`；
+- 测试：Agent 1993 → 1989（删除三个实验门控测试）；`mvn -o clean -DskipFrontend=true verify` 通过。
+
 ### R1 重复/冗余清理（2026-11-15）
 
 - 评分 JSON 解析三份（批量评分 / 回测缓存 / 荐股）合并为
   `StockScoreJson`：唯一处理旧 `compositeScore`/`growthScore`、`roadmapStage=0`
   与 aigu 四字段默认值；删除两份字段映射副本；
-- aigu 系四个插件（aigu / aigu-base / aigu-nhb / pullback）的 metadata、
-  因子权重、槽位、策略构造收敛到 `AiguPluginBase`，策略类只保留 id/描述/门控模式；
+- aigu 系插件（R1 当时四个）的 metadata/权重/槽位/策略构造先收敛到共享实现；
+  R2 确认其中三个实验均淘汰，最终只保留自包含的 `AiguPlugin`，共享基类/组合壳删除；
 - HTTP 策略解析收敛到 `StrategyLookup`，准确率命令的 source 解析收敛到
   `LedgerCommandArgs`；
 - 文本/JSON 工具收敛：`Texts.first`、`DataUtils.truncate`/`nvs`/`dblOrNull`/

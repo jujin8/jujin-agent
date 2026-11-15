@@ -189,7 +189,7 @@ public class ScoringSignalProvider implements SignalProvider {
     /** 市场择时门控（null = 不启用）。见 {@link TimingGate}。 */
     private volatile TimingGate timingGate;
 
-    /** 本次回测的参数覆盖（形态还原门控阈值等）— 逐次回测可传，无需重编译。 */
+    /** 本次回测的参数覆盖（策略参数等）— 逐次回测可传，无需重编译。 */
     private volatile java.util.Map<String, Double> overrides = java.util.Map.of();
 
     /**
@@ -268,7 +268,7 @@ public class ScoringSignalProvider implements SignalProvider {
     /** 本轮生效的交易参数（测试/诊断用）。 */
     public StrategyParams.TradeParams tradeParams() { return tradeParams; }
 
-    /** 设置本次回测的参数覆盖（形态还原门控阈值等）。 */
+    /** 设置本次回测的参数覆盖（策略参数等）。 */
     public ScoringSignalProvider withOverrides(java.util.Map<String, Double> m) {
         if (m != null && !m.isEmpty()) this.overrides = java.util.Map.copyOf(m);
         return this;

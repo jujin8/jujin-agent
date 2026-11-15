@@ -1,7 +1,9 @@
 # jujin-agent
 
-A 股 AI 量化 Agent 平台：行情数据采集 → 53 因子 × 5 策略评分 → 回测引擎 → LLM 诊断引擎 → 前端面板。
+A 股 AI 量化 Agent 平台：行情数据采集 → 53 因子 × 4 策略评分 → 回测引擎 → LLM 诊断引擎 → 前端面板。
 基于自研 [Freeway](https://github.com/dzb/freeway) 框架（IoC/HTTP/Boot）开发，JDK 25+。
+
+> 设计取舍：见 [TASTE.md](TASTE.md)（组合优先、少继承、实验不冒充生产）。
 
 ## 模块结构（15 个 Maven 模块）
 
@@ -15,7 +17,7 @@ A 股 AI 量化 Agent 平台：行情数据采集 → 53 因子 × 5 策略评�
 | `jujin-agent-ledger` | 决策账本与归因（`decision_ledger` / `node_attribution`，账户私有库）—— 回填口径与归因维度是业务规则 |
 | `jujin-agent-account` | 账户域：账户身份与切换、自选、告警（`QuoteLookup` 取最新价）。私有根 `accounts/` 下的用户偏好 |
 | `jujin-agent-market` | 行情域：数据源 SPI 与适配器、直连客户端、采集编排、衍生计算、缓存与服务（原名 `data`） |
-| `jujin-agent-quant` | 回测域：选股 / 评分（五策略 momentum·value·garp·aigu·pullback）、回测引擎 |
+| `jujin-agent-quant` | 回测域：选股 / 评分（四策略 momentum·value·garp·aigu）、回测引擎 |
 | `jujin-agent-judgment` | 判断的闭环：到期回填 → 履历统计 → 置信度校准 → 心法沉淀。只认存储端口与账本，不认识分析/工具面/界面 |
 | `jujin-agent-assess` | 诊断域：LLM 诊断引擎（40 节点 DAG、7 分析师、多轮辩论、提示词装配、记忆 / 反思） |
 | `jujin-agent-abilities` | Agent 能力 / 工具：选股、组合、回测、报告、账本回填、**长期记忆**（`memory_search`/`memory_write`/`memory_forget` + 回合末抽取） |
@@ -58,7 +60,7 @@ A 股 AI 量化 Agent 平台：行情数据采集 → 53 因子 × 5 策略评�
 # Freeway 2.0.0-SNAPSHOT 在 Maven Central snapshots 仓库（POM 已声明），
 # release 仓库只有正式版。首次构建需联网拉取快照；缓存齐全后可加 -o。
 # 后端-only 迭代（不构建前端）
-mvn -DskipFrontend=true verify           # 全量：编译 + 1993 个测试 + 六道架构断言
+mvn -DskipFrontend=true verify           # 全量：编译 + 1989 个测试 + 六道架构断言
 
 # 单端口部署：构建并嵌入前端，再由同一个 8080 提供页面 + API
 mvn -pl jujin-agent-app -am install -DskipTests

@@ -88,8 +88,7 @@ class StrategyParamsHoldingCapTest {
     @Test
     void everyPluginOverridesTheParameterisedFactory() throws Exception {
         var sig = StrategyPlugin.class.getMethod("createStrategy", TradeParams.class, TimingPolicy.class);
-        for (String id : new String[]{"momentum", "value", "garp", "aigu", "aigu-base",
-                "aigu-nhb", "pullback"}) {
+        for (String id : new String[]{"momentum", "value", "garp", "aigu"}) {
             var plugin = pluginFor(id);
             assertNotEquals(StrategyPlugin.class,
                 plugin.getClass().getMethod("createStrategy", TradeParams.class, TimingPolicy.class)
@@ -108,9 +107,6 @@ class StrategyParamsHoldingCapTest {
             case "value" -> new com.jujin.agent.quant.strategy.ValuePlugin(null);
             case "garp" -> new com.jujin.agent.quant.strategy.GarpPlugin();
             case "aigu" -> new com.jujin.agent.quant.strategy.AiguPlugin();
-            case "aigu-base" -> new com.jujin.agent.quant.strategy.AiguBasePlugin();
-            case "aigu-nhb" -> new com.jujin.agent.quant.strategy.AiguNhbPlugin();
-            case "pullback" -> new com.jujin.agent.quant.strategy.PullbackPlugin();
             default -> throw new IllegalArgumentException(id);
         };
     }

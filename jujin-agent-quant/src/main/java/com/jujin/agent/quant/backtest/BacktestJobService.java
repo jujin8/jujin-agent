@@ -65,7 +65,7 @@ public final class BacktestJobService {
      * 一次回测请求。
      *
      * @param timingFull/half/caution 择时阈值，{@code null} = 用服务里的默认值
-     * @param formOverrides 形态还原门控的逐次覆盖（baseMin 等），可为空
+     * @param formOverrides 策略参数覆盖（保留给后续可调策略），可为空
      * @param maxHoldings 最多持有几只（{@code null} = 用策略默认）。
      *        HTTP 上叫 {@code ?topN=}（历史名，与 {@code TradeParams.topN}/{@code /api/batch/scores?topN}
      *        不是一回事），内部一律用这个名字 —— 同一个 {@code topN} 指三样东西，读代码必乱。

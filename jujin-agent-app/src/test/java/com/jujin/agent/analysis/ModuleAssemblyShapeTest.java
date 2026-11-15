@@ -19,6 +19,7 @@ import org.junit.jupiter.api.io.TempDir;
 
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
@@ -104,8 +105,14 @@ class ModuleAssemblyShapeTest {
                 "能力池数量变了 —— 分析/数据域各 *Wiring 是否有 contribute 漏掉？");
             assertEquals(7, c.extension(com.jujin.agent.assess.analyst.Analyst.class).asMap().size(),
                 "分析师数量变了 —— ResearchManager 靠 List<Analyst> 拿可追问对象");
-            assertEquals(7, c.extension(com.jujin.agent.quant.contract.StrategyPlugin.class).asMap().size(),
-                "策略插件数量变了");
+            var strategies = c.extension(com.jujin.agent.quant.contract.StrategyPlugin.class);
+            assertEquals(4, strategies.asMap().size(),
+                "策略插件数量变了（生产注册表只放生产策略；实验不注册）");
+            assertEquals(Set.of("momentum", "value", "garp", "aigu"),
+                strategies.asMap().values().stream()
+                    .map(com.jujin.agent.quant.contract.StrategyPlugin::id)
+                    .collect(java.util.stream.Collectors.toSet()),
+                "生产策略 id 变了；实验策略不得注册");
             assertEquals(20, c.extension(SourceAdapter.class).all().size(),
                 "数据源适配器数量变了");
             assertEquals(6, c.extension(com.jujin.agent.market.store.TopicCache.class).all().size(),

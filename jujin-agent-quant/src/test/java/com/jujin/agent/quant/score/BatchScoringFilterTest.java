@@ -11,8 +11,8 @@ import static org.junit.jupiter.api.Assertions.*;
 /**
  * {@code filterByStrategy} —— 策略 → 候选池筛选口径。
  *
- * <p>历史缺陷：这里按字符串列 case，{@code pullback} / {@code aigu-base} /
- * {@code aigu-nhb} 落进 default 分支**完全不筛**（名单里所有股票原样返回），
+ * <p>历史缺陷：这里按字符串列 case，未知 aigu 变体落进 default 分支
+ * **完全不筛**（名单里所有股票原样返回），
  * 而排序那边又把它们当 valueScore —— 两头都错，但接口返回 200，看不出来。
  */
 class BatchScoringFilterTest {
@@ -35,7 +35,7 @@ class BatchScoringFilterTest {
         var low = score("LOW", 10, 10, 10, 40, 50, 50);
         var all = List.of(high, low);
 
-        for (String id : List.of("aigu", "aigu-base", "aigu-nhb", "pullback")) {
+        for (String id : List.of("aigu")) {
             var kept = service().filterByStrategy(all, id);
             assertEquals(List.of(high), kept, id + " 应按 aiguScore>=50 过滤（修复前一条不过滤）");
         }

@@ -17,7 +17,7 @@ public record BacktestConfig(
     String   benchmarkCode,      // 基准代码
     double   minCommission,      // 单笔最低佣金（A 股 5 元，0=无下限）
     double   transferFee,        // 过户费（沪深统一，双向）
-    /** 参数覆盖（形态还原门控阈值等）— 逐次回测可传，落在结果 JSON 里可复现。 */
+    /** 参数覆盖（策略参数等）— 逐次回测可传，落在结果 JSON 里可复现。 */
     Map<String, Double> overrides
 ) {
     /** 现行费率（2023-08-28 起）：印花税 0.05% 仅卖出。 */

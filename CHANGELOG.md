@@ -2,6 +2,17 @@
 
 > 最后更新: 2026-11-15 | jujin-agent v0.1.12
 
+## R2 aigu 插件收敛与组合化（2026-11-15）
+
+- 查清 4 个 aigu 插件：`aigu`（现行基线）、`pullback`（收紧实验）、
+  `aigu-base` / `aigu-nhb`（基座反转/新高+横盘实验）。三者均未通过验证，
+  却都注册在生产插件表，造成 `strategyIds` 与文档口径不一致；
+- 删除三个非生产插件及 `Mode`/API/阈值覆盖分支，生产注册表恢复为四策略；
+  `AiguPlugin` 保持 final、自包含，不保留 `AiguPluginBase` 继承或空壳组合层；
+- 实验结论保留在 `docs/aigu-theory-quant.md`；设计品味新增 `TASTE.md`；
+- 测试：Agent 1993 → 1989；`mvn -o clean -DskipFrontend=true verify` 通过。
+
+---
 ## R1 重复/冗余清理（2026-11-15）
 
 - 三份评分 JSON 解析合并为 `StockScoreJson`（批量评分/回测缓存/荐股共用旧格式兜底）；

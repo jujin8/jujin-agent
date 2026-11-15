@@ -85,8 +85,6 @@ public final class AnalysisBatchScoresHandlers {
      * <p>把策略的<b>实际买入条件</b>并入选股：
      * {@code selected} = 形态全过的候选（策略真会买的），
      * {@code rejected} = 分数最高但被闸门拦下的（附未满足条件名）。
-     *
-     * @param mode 门控模式：current（现行）/ base（基座反转·实验）/ nhb（新高+横盘·实验）
      */
     public static final class AiguSelection implements RouteHandler {
         private final AiguSelectionService selection;
@@ -94,14 +92,8 @@ public final class AnalysisBatchScoresHandlers {
         @Override public void handle(HttpExchange ctx) throws Exception {
             String dateStr = queryParam(ctx, "date", LocalDate.now().toString());
             int limit = intParam(ctx, "limit", 10);
-            String modeStr = queryParam(ctx, "mode", "current");
             var date = dateParam(dateStr, LocalDate.now(), "date");
-            var mode = switch (modeStr == null ? "" : modeStr.toLowerCase().strip()) {
-                case "base" -> com.jujin.agent.quant.strategy.AiguPattern.Mode.BASE_REVERSAL;
-                case "nhb" -> com.jujin.agent.quant.strategy.AiguPattern.Mode.NEW_HIGH_BASE;
-                default -> com.jujin.agent.quant.strategy.AiguPattern.Mode.CURRENT;
-            };
-            ctx.sendJson(200, selection.select(date, limit, mode).toJson());
+            ctx.sendJson(200, selection.select(date, limit).toJson());
         }
     }
 

@@ -29,7 +29,6 @@ import java.util.Map;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 import static com.jujin.agent.web.support.ApiSupport.badRequest;
-import static com.jujin.agent.web.support.ApiSupport.dblParam;
 import static com.jujin.agent.web.support.ApiSupport.intParam;
 import static com.jujin.agent.web.support.ApiSupport.pathVar;
 import static com.jujin.agent.web.support.ApiSupport.queryParam;
@@ -184,22 +183,13 @@ public final class AnalysisBacktestRunHandlers {
                     throw new IllegalArgumentException("回退策略 value 不可用");
                 }
             }
-            // 形态还原门控阈值 — 逐次回测可传（不重编译即可标定）：
-            // baseMin / bearMin / strikeMin / roadmapLowMax / roadmapHighMin
-            var overrides = new java.util.LinkedHashMap<String, Double>();
-            for (String key : new String[]{"baseMin", "bearMin", "strikeMin",
-                    "roadmapLowMax", "roadmapHighMin"}) {
-                double v = dblParam(ctx, key, -1);
-                if (v >= 0) overrides.put(key, v);
-            }
-
             // ── 编排交给 BacktestJobService（与 BacktestAbility 同一份实现）──
             // timing5/3/1 传 null = 用服务里的唯一默认值（此前这里另写了一份 75/60/45）
             final var bridges = new java.util.concurrent.ConcurrentHashMap<String,
                 BacktestEventBridge>();
             var submitted = jobs.submit(
                 new com.jujin.agent.quant.backtest.BacktestJobService.Request(
-                    plugin.id(), start, end, capital, timing5, timing3, timing1, overrides,
+                    plugin.id(), start, end, capital, timing5, timing3, timing1, java.util.Map.of(),
                     maxHoldings),
                 new com.jujin.agent.quant.backtest.BacktestJobService.Listener() {
                     @Override public void progress(String runId, LocalDate day,

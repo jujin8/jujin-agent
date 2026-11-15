@@ -28,10 +28,7 @@ class ScoreSlotConsistencyTest {
             new MomentumPlugin(),
             new ValuePlugin(null),
             new GarpPlugin(),
-            new AiguPlugin(),
-            new AiguBasePlugin(),
-            new AiguNhbPlugin(),
-            new PullbackPlugin());
+            new AiguPlugin());
     }
 
     @Test
@@ -46,7 +43,7 @@ class ScoreSlotConsistencyTest {
     void canonicalIdIsCaseInsensitive() {
         assertEquals(Optional.of(ScoreSlot.MOMENTUM), ScoreSlot.ofId("MOMENTUM"));
         assertEquals(Optional.of(ScoreSlot.GARP), ScoreSlot.ofId("Garp"));
-        assertEquals(Optional.of(ScoreSlot.AIGU), ScoreSlot.ofId("PULLBACK"));
+        assertEquals(Optional.of(ScoreSlot.AIGU), ScoreSlot.ofId("AIGU"));
     }
 
     @Test
@@ -62,9 +59,6 @@ class ScoreSlotConsistencyTest {
         var s = score(/* value */ 10, /* momentum */ 20, /* garp */ 30, /* aigu */ 40);
 
         assertEquals(40, s.compositeFor("aigu"));
-        assertEquals(40, s.compositeFor("aigu-base"));
-        assertEquals(40, s.compositeFor("aigu-nhb"));
-        assertEquals(40, s.compositeFor("pullback"));
     }
 
     @Test

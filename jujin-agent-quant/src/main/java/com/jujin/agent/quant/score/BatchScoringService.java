@@ -229,8 +229,8 @@ public final class BatchScoringService {
     /**
      * 按策略筛选候选池。
      *
-     * <p>历史缺陷：这里按字符串列 case，{@code pullback}/{@code aigu-base}/
-     * {@code aigu-nhb} 落到 default 分支 —— **完全不筛**，而排序那边又把它们当
+     * <p>历史缺陷：这里按字符串列 case，未知 aigu 变体落到 default 分支
+     * —— **完全不筛**，而排序那边又把它们当
      * valueScore，于是这三个策略既没筛也没按自己的分排，返回的是一份"看起来正常、
      * 实际口径错误"的榜单。现改为按插件声明的槽位（{@link ScoreSlot}）分流。
      *
@@ -238,7 +238,7 @@ public final class BatchScoringService {
      * 看得出"这个 id 没被识别"。
      */
     // 包内可见（而非 private）：这是"策略 → 筛选口径"的唯一落点，必须有测试盯着。
-    // 历史缺陷正是它把 pullback/aigu-base/aigu-nhb 落进 default 分支**完全不筛**。
+    // 历史缺陷正是它把未知 aigu 变体落进 default 分支**完全不筛**。
     List<StockScore> filterByStrategy(List<StockScore> scores, String strategy) {
         var slot = ScoreSlot.ofId(strategy);
         if (slot.isEmpty()) return scores;
@@ -256,8 +256,7 @@ public final class BatchScoringService {
                 .filter(s -> s.fundamentalScore() >= 40 && s.techScore() >= 40)
                 .filter(s -> s.garpScore() >= 50)
                 .collect(Collectors.toList());
-            // aigu 系（aigu / aigu-base / aigu-nhb / pullback）同一口径：
-            // 四者共用因子权重与槽位，只有买入门控不同 —— 门控在回测/选股里生效，
+            // aigu 系同一槽位口径：综合分不低于中性值。
             // 这里的批量评分只做"综合分不低于中性值"这一道。
             case AIGU -> scores.stream()
                 .filter(s -> s.aiguScore() >= 50)

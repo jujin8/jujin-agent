@@ -48,9 +48,8 @@ public record StockScore(
     /**
      * 按策略 id 取综合分。
      *
-     * <p>历史缺陷：这里只认 {@code momentum/garp/aigu}，{@code pullback}、
-     * {@code aigu-base}、{@code aigu-nhb} 落到 default 分支 → **按 valueScore 排序**，
-     * 于是 {@code /api/batch/scores?strategy=pullback} 返回的是按价值分排的队列。
+     * <p>历史缺陷：这里只认 {@code momentum/garp/aigu}，未知策略落到 default
+     * → **按 valueScore 排序**；现在未知 id 由 API 层拒绝。
      * 现改为经 {@link ScoreSlot#ofId} 解析，未知 id 仍退回 valueScore（保持旧行为）。
      */
     public double compositeFor(String strategy) {
