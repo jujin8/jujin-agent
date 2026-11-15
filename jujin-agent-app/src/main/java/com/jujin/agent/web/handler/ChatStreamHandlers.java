@@ -91,7 +91,7 @@ public final class ChatStreamHandlers {
                 Thread.ofVirtual().name("chat-stream-" + turnId).start(() -> {
                     try {
                         var outcome = turns.runInteractiveStreaming(
-                            account, sid, message, false, encoder::accept);
+                            account, sid, message, false, encoder::accept, queue::isCancelled);
                         encoder.finish(outcome);
                     } catch (Throwable error) {
                         encoder.fail(error);

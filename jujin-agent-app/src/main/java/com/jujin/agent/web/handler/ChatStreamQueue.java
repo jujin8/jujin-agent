@@ -36,6 +36,13 @@ final class ChatStreamQueue implements Flow.Publisher<SseEvent> {
         this.onCancel = onCancel == null ? () -> { } : onCancel;
     }
 
+    /** 是否已经因为客户端断开/队列取消而中止。 */
+    boolean isCancelled() {
+        synchronized (lock) {
+            return cancelled;
+        }
+    }
+
     /** 执行线程入队；不阻塞，也不改变 TurnRunner 的写盘顺序。 */
     void offer(SseEvent event) {
         if (event == null) return;

@@ -272,6 +272,20 @@ public final class TurnRunner implements AutoCloseable {
                           java.util.function.Function<T, java.util.List<String>> awaitingTools,
                           java.util.function.Function<T, String> failureOf, Kind kind,
                           java.util.function.Consumer<com.jujin.agent.runtime.event.EventProtocol.Envelope> onEvent) {
+        return run(accountId, sessionId, body, awaitingTools, failureOf, kind, onEvent, null);
+    }
+
+    /**
+     * 带请求级预取消探针的版本。
+     *
+     * <p>客户端可能在 Turn 真正开始前就断开。{@code leases.clearCancel} 会清掉上一轮
+     * 残留标记，因此这里在清掉之后立刻补一次检查，避免“连接已断，本轮还是跑了”。
+     */
+    public <T> Result run(String accountId, String sessionId, Body<T> body,
+                          java.util.function.Function<T, java.util.List<String>> awaitingTools,
+                          java.util.function.Function<T, String> failureOf, Kind kind,
+                          java.util.function.Consumer<com.jujin.agent.runtime.event.EventProtocol.Envelope> onEvent,
+                          java.util.function.BooleanSupplier preCancelled) {
         var key = SessionKey.of(accountId, sessionId);
         // **抢会话闸**：抢不到就直接返回，绝不碰会话状态（beginTurn 都不能写）
         long generation = runGeneration.incrementAndGet();
@@ -293,6 +307,9 @@ public final class TurnRunner implements AutoCloseable {
             : java.util.List.<com.jujin.agent.runtime.core.AgentMessage>of();
 
         leases.clearCancel(key);
+        if (preCancelled != null && preCancelled.getAsBoolean()) {
+            leases.cancel(key);
+        }
         recorder.beginTurn();
         leases.clearStall(key);
         ScheduledFuture<?> beat = heartbeat.scheduleAtFixedRate(() -> {

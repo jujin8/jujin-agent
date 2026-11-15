@@ -136,13 +136,21 @@ public final class TurnFactory {
      */
     public TurnOutcome runInteractiveStreaming(AccountContext account, String sessionId,
                                                String message, boolean hitl,
-            java.util.function.Consumer<com.jujin.agent.runtime.event.EventProtocol.Envelope> onEvent) {
-        return runInteractive(account, sessionId, message, hitl, onEvent);
+            java.util.function.Consumer<com.jujin.agent.runtime.event.EventProtocol.Envelope> onEvent,
+            java.util.function.BooleanSupplier preCancelled) {
+        return runInteractive(account, sessionId, message, hitl, onEvent, preCancelled);
     }
 
     private TurnOutcome runInteractive(AccountContext account, String sessionId,
                                        String message, boolean hitl,
             java.util.function.Consumer<com.jujin.agent.runtime.event.EventProtocol.Envelope> onEvent) {
+        return runInteractive(account, sessionId, message, hitl, onEvent, null);
+    }
+
+    private TurnOutcome runInteractive(AccountContext account, String sessionId,
+                                       String message, boolean hitl,
+            java.util.function.Consumer<com.jujin.agent.runtime.event.EventProtocol.Envelope> onEvent,
+            java.util.function.BooleanSupplier preCancelled) {
         var recorder = recorder(account.accountId(), sessionId);
         expireStaleApproval(account, recorder, sessionId);
         recorder.message("user", message);
@@ -150,7 +158,7 @@ public final class TurnFactory {
         var turn = turns.run(account.accountId(), sessionId,
             ctx -> { var r = runBody(account, message, hitl, ctx); ref.set(r); return r; },
             TurnExecution::awaitingTools, TurnExecution::failureReason,
-            TurnRunner.Kind.INTERACTIVE, onEvent);
+            TurnRunner.Kind.INTERACTIVE, onEvent, preCancelled);
         // 本轮结束：邮箱里没被消费的补充转排队（不转就是"已补充但什么都没发生"）
         settleSteers(account, sessionId, turn.stoppedByUser());
         if (!turn.ok()) {
