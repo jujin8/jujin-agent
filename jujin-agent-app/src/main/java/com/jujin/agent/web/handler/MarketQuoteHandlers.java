@@ -28,18 +28,9 @@ import com.jujin.agent.account.WatchlistPort;
 /**
  * 行情查询域 HTTP handlers — 行情/K线/指标/watchlist。
  *
- * <h2>市场维度只保留"怎么取数"的差异</h2>
- * CN/US/HK 三个市场、五类资源（单只行情、批量、自选、K线、指标）曾经是 13 个
- * 各自复制的 handler：参数解析、错误码、JSON 序列化一模一样，只有末尾那行
- * "找哪个客户端拿数"不同。复制出来的差异会漂移 —— 例如 US/HK 单只行情会判空回 404，
- * CN 那份没有；批量解析的 400 文案有 3 份，改漏 2 份也不会报错。
- *
- * <p>现在每类资源只有<b>一个基类</b>负责解析 + 响应，各市场用一个 lambda 说明
- * "怎么取数"。各市场的参数语义仍留在自己的 lambda 里（CN 的 bars 是天数窗口、
- * US 是取最近 N 根、HK 要把 bars 映射成 Yahoo range）—— 那是真实的业务差异，
- * 不该为了"看起来整齐"而抹平。
- *
- * <p>异常不在这里接：业务校验抛 {@code ApiException}，其余交给全局 ErrorMapper。
+ * <p>CN/US/HK 三个市场、五类资源只有"怎么取数"不同。这里用
+ * {@link QuoteHandler}/{@link BatchHandler}/{@link WatchlistHandler} 等组合对象承载
+ * 参数解析与响应；各市场只声明自己的取数 lambda，不再用抽象基类继承。
  */
 public final class MarketQuoteHandlers {
 
@@ -76,26 +67,88 @@ public final class MarketQuoteHandlers {
         List<? extends KLineBar> get(HttpExchange ctx, String code) throws Exception;
     }
 
-    // ── 单只行情 ────────────────────────────────────────────
+    /** 公共委托接口：只做一件事，把 handler 调用交给持有对象。 */
+    private interface DelegatedRoute extends RouteHandler {
+        RouteHandler delegate();
 
-    public abstract static class QuoteBase implements RouteHandler {
+        @Override default void handle(HttpExchange ctx) throws Exception {
+            delegate().handle(ctx);
+        }
+    }
+
+    private static final class QuoteHandler implements RouteHandler {
         private final QuoteFn fn;
-        QuoteBase(QuoteFn fn) { this.fn = fn; }
+        private QuoteHandler(QuoteFn fn) { this.fn = fn; }
         @Override public void handle(HttpExchange ctx) throws Exception {
             ctx.sendJson(200, toMap(fn.get(stockCode(ctx))));
         }
     }
 
-    public static final class CnQuote extends QuoteBase {
-        public CnQuote(@Inject QuoteService svc) { super(svc::snapshot); }
+    private static final class BatchHandler implements RouteHandler {
+        private final BatchFn fn;
+        private BatchHandler(BatchFn fn) { this.fn = fn; }
+        @Override public void handle(HttpExchange ctx) throws Exception {
+            ctx.sendJson(200, toQuoteList(fn.get(codesParam(ctx))));
+        }
     }
 
-    public static final class UsQuote extends QuoteBase {
-        public UsQuote(@Inject UsQuoteClient client) { super(code -> orNotFound(client.fetch(code))); }
+    private static final class WatchlistHandler implements RouteHandler {
+        private final BatchFn fn;
+        private final WatchlistPort wl;
+        private final com.jujin.agent.web.support.RequestAccounts requestAccounts;
+        private final Market market;
+
+        private WatchlistHandler(BatchFn fn, WatchlistPort wl,
+                                 com.jujin.agent.web.support.RequestAccounts requestAccounts,
+                                 Market market) {
+            this.fn = fn; this.wl = wl; this.requestAccounts = requestAccounts; this.market = market;
+        }
+
+        @Override public void handle(HttpExchange ctx) throws Exception {
+            ctx.sendJson(200, toQuoteList(fn.get(new ArrayList<>(
+                wl.load(requestAccounts.id(), market)))));
+        }
     }
 
-    public static final class HkQuote extends QuoteBase {
-        public HkQuote(@Inject HkQuoteClient client) { super(code -> orNotFound(client.fetch(code))); }
+    private static final class KLineHandler implements RouteHandler {
+        private final BarsFn fn;
+        private KLineHandler(BarsFn fn) { this.fn = fn; }
+        @Override public void handle(HttpExchange ctx) throws Exception {
+            ctx.sendJson(200, toBarList(fn.get(ctx, stockCode(ctx))));
+        }
+    }
+
+    private static final class IndicatorHandler implements RouteHandler {
+        private final BarsFn fn;
+        private IndicatorHandler(BarsFn fn) { this.fn = fn; }
+        @Override public void handle(HttpExchange ctx) throws Exception {
+            ctx.sendJson(200, IndicatorService.compute(
+                pathVar(ctx, "name"), fn.get(ctx, stockCode(ctx))));
+        }
+    }
+
+    // ── 单只行情 ────────────────────────────────────────────
+
+    public static final class CnQuote implements DelegatedRoute {
+        private final RouteHandler delegate;
+        @Inject public CnQuote(QuoteService svc) { this.delegate = new QuoteHandler(svc::snapshot); }
+        @Override public RouteHandler delegate() { return delegate; }
+    }
+
+    public static final class UsQuote implements DelegatedRoute {
+        private final RouteHandler delegate;
+        @Inject public UsQuote(UsQuoteClient client) {
+            this.delegate = new QuoteHandler(code -> orNotFound(client.fetch(code)));
+        }
+        @Override public RouteHandler delegate() { return delegate; }
+    }
+
+    public static final class HkQuote implements DelegatedRoute {
+        private final RouteHandler delegate;
+        @Inject public HkQuote(HkQuoteClient client) {
+            this.delegate = new QuoteHandler(code -> orNotFound(client.fetch(code)));
+        }
+        @Override public RouteHandler delegate() { return delegate; }
     }
 
     /** 取不到就给 404（US/HK 一直如此；CN 的契约是"取不到抛异常"，故不套用）。 */
@@ -106,100 +159,81 @@ public final class MarketQuoteHandlers {
 
     // ── 批量行情 ────────────────────────────────────────────
 
-    public abstract static class BatchQuoteBase implements RouteHandler {
-        private final BatchFn fn;
-        BatchQuoteBase(BatchFn fn) { this.fn = fn; }
-        @Override public void handle(HttpExchange ctx) throws Exception {
-            ctx.sendJson(200, toQuoteList(fn.get(codesParam(ctx))));
+    public static final class CnBatchQuote implements DelegatedRoute {
+        private final RouteHandler delegate;
+        @Inject public CnBatchQuote(QuoteService svc) {
+            this.delegate = new BatchHandler(svc::snapshotBatch);
         }
+        @Override public RouteHandler delegate() { return delegate; }
     }
 
-    /** {@code ?codes=a,b,c} → 列表；缺失或空白是 400（三家文案原本各一份）。 */
-    private static List<String> codesParam(HttpExchange ctx) {
-        String raw = queryParam(ctx, "codes");
-        if (raw == null || raw.isBlank()) throw badRequest("缺少 codes 参数");
-        return Arrays.asList(raw.split(","));
+    public static final class UsBatchQuote implements DelegatedRoute {
+        private final RouteHandler delegate;
+        @Inject public UsBatchQuote(UsQuoteClient client) {
+            this.delegate = new BatchHandler(client::fetchBatch);
+        }
+        @Override public RouteHandler delegate() { return delegate; }
     }
 
-    public static final class CnBatchQuote extends BatchQuoteBase {
-        public CnBatchQuote(@Inject QuoteService svc) { super(svc::snapshotBatch); }
-    }
-
-    public static final class UsBatchQuote extends BatchQuoteBase {
-        public UsBatchQuote(@Inject UsQuoteClient client) { super(client::fetchBatch); }
-    }
-
-    public static final class HkBatchQuote extends BatchQuoteBase {
-        public HkBatchQuote(@Inject HkQuoteClient client) { super(client::fetchBatch); }
+    public static final class HkBatchQuote implements DelegatedRoute {
+        private final RouteHandler delegate;
+        @Inject public HkBatchQuote(HkQuoteClient client) {
+            this.delegate = new BatchHandler(client::fetchBatch);
+        }
+        @Override public RouteHandler delegate() { return delegate; }
     }
 
     // ── 自选股行情 ──────────────────────────────────────────
 
-    public abstract static class WatchlistBase implements RouteHandler {
-        private final BatchFn fn;
-        private final WatchlistPort wl;
-        private final com.jujin.agent.web.support.RequestAccounts requestAccounts;
-        private final Market market;
-        WatchlistBase(BatchFn fn, WatchlistPort wl,
-                      com.jujin.agent.web.support.RequestAccounts requestAccounts, Market market) {
-            this.fn = fn; this.wl = wl; this.requestAccounts = requestAccounts; this.market = market;
+    public static final class UsWatchlist implements DelegatedRoute {
+        private final RouteHandler delegate;
+        @Inject public UsWatchlist(UsQuoteClient client, WatchlistPort wl,
+                                   com.jujin.agent.web.support.RequestAccounts requestAccounts) {
+            this.delegate = new WatchlistHandler(client::fetchBatch, wl, requestAccounts, Market.US);
         }
-        @Override public void handle(HttpExchange ctx) throws Exception {
-            ctx.sendJson(200, toQuoteList(fn.get(new ArrayList<>(
-                wl.load(requestAccounts.id(), market)))));
-        }
+        @Override public RouteHandler delegate() { return delegate; }
     }
 
-    public static final class UsWatchlist extends WatchlistBase {
-        public UsWatchlist(@Inject UsQuoteClient client, @Inject WatchlistPort wl,
-                           @Inject com.jujin.agent.web.support.RequestAccounts requestAccounts) {
-            super(client::fetchBatch, wl, requestAccounts, Market.US);
+    public static final class HkWatchlist implements DelegatedRoute {
+        private final RouteHandler delegate;
+        @Inject public HkWatchlist(HkQuoteClient client, WatchlistPort wl,
+                                   com.jujin.agent.web.support.RequestAccounts requestAccounts) {
+            this.delegate = new WatchlistHandler(client::fetchBatch, wl, requestAccounts, Market.HK);
         }
-    }
-
-    public static final class HkWatchlist extends WatchlistBase {
-        public HkWatchlist(@Inject HkQuoteClient client, @Inject WatchlistPort wl,
-                           @Inject com.jujin.agent.web.support.RequestAccounts requestAccounts) {
-            super(client::fetchBatch, wl, requestAccounts, Market.HK);
-        }
+        @Override public RouteHandler delegate() { return delegate; }
     }
 
     // ── K线 ─────────────────────────────────────────────────
 
-    public abstract static class KLineBase implements RouteHandler {
-        private final BarsFn fn;
-        KLineBase(BarsFn fn) { this.fn = fn; }
-        @Override public void handle(HttpExchange ctx) throws Exception {
-            ctx.sendJson(200, toBarList(fn.get(ctx, stockCode(ctx))));
-        }
-    }
-
-    public static final class CnKLine extends KLineBase {
-        public CnKLine(@Inject KlineReadPort repo) {
-            // 端口要求显式给市场与周期 —— KlineStore 那个 (code, from, to) 重载默认 CN/DAILY，
-            // 隐式默认在市场维度上是危险的，这里写明白
-            super((ctx, code) -> repo.query(code, Market.CN,
+    public static final class CnKLine implements DelegatedRoute {
+        private final RouteHandler delegate;
+        @Inject public CnKLine(KlineReadPort repo) {
+            // 端口要求显式给市场与周期 —— 隐式默认在市场维度上是危险的。
+            this.delegate = new KLineHandler((ctx, code) -> repo.query(code, Market.CN,
                 com.jujin.agent.storage.model.KlinePeriod.DAILY,
                 LocalDate.now().minusDays(intParam(ctx, "bars", 250)), LocalDate.now()));
         }
+        @Override public RouteHandler delegate() { return delegate; }
     }
 
-    public static final class UsKLine extends KLineBase {
-        public UsKLine(@Inject UsKLineClient client) {
-            super((ctx, code) -> client.fetch(code, intParam(ctx, "bars", 120)));
+    public static final class UsKLine implements DelegatedRoute {
+        private final RouteHandler delegate;
+        @Inject public UsKLine(UsKLineClient client) {
+            this.delegate = new KLineHandler((ctx, code) -> client.fetch(code, intParam(ctx, "bars", 120)));
         }
+        @Override public RouteHandler delegate() { return delegate; }
     }
 
-    public static final class HkKLine extends KLineBase {
-        public HkKLine(@Inject HkKLineClient client) {
-            super((ctx, code) -> client.fetchHk(code, hkRange(ctx)));
+    public static final class HkKLine implements DelegatedRoute {
+        private final RouteHandler delegate;
+        @Inject public HkKLine(HkKLineClient client) {
+            this.delegate = new KLineHandler((ctx, code) -> client.fetchHk(code, hkRange(ctx)));
         }
+        @Override public RouteHandler delegate() { return delegate; }
     }
 
     /**
      * 港股 range 档 —— bars 优先（映射到 Yahoo 档位）；未指定时用 range（默认 6mo）。
-     *
-     * <p>修复过的问题：旧实现只认 range 忽略 bars ⇒ {@code fa kline -b} 对港股无效。
      */
     private static String hkRange(HttpExchange ctx) {
         Integer bars = intParamOrNull(ctx, "bars");
@@ -213,36 +247,40 @@ public final class MarketQuoteHandlers {
 
     // ── 技术指标 ────────────────────────────────────────────
 
-    public abstract static class IndicatorBase implements RouteHandler {
-        private final BarsFn fn;
-        IndicatorBase(BarsFn fn) { this.fn = fn; }
-        @Override public void handle(HttpExchange ctx) throws Exception {
-            ctx.sendJson(200, IndicatorService.compute(pathVar(ctx, "name"), fn.get(ctx, stockCode(ctx))));
-        }
-    }
-
-    /** CN 指标的窗口参数叫 {@code days}（与 K 线的 {@code bars} 不是同一个名字，别合并）。 */
-    public static final class CnIndicator extends IndicatorBase {
-        public CnIndicator(@Inject KlineReadPort repo) {
-            super((ctx, code) -> repo.query(code, Market.CN,
+    public static final class CnIndicator implements DelegatedRoute {
+        private final RouteHandler delegate;
+        @Inject public CnIndicator(KlineReadPort repo) {
+            this.delegate = new IndicatorHandler((ctx, code) -> repo.query(code, Market.CN,
                 com.jujin.agent.storage.model.KlinePeriod.DAILY,
                 LocalDate.now().minusDays(intParam(ctx, "days", 120)), LocalDate.now()));
         }
+        @Override public RouteHandler delegate() { return delegate; }
     }
 
-    public static final class UsIndicator extends IndicatorBase {
-        public UsIndicator(@Inject UsKLineClient client) {
-            super((ctx, code) -> client.fetch(code, intParam(ctx, "bars", 120)));
+    public static final class UsIndicator implements DelegatedRoute {
+        private final RouteHandler delegate;
+        @Inject public UsIndicator(UsKLineClient client) {
+            this.delegate = new IndicatorHandler((ctx, code) -> client.fetch(code, intParam(ctx, "bars", 120)));
         }
+        @Override public RouteHandler delegate() { return delegate; }
     }
 
-    public static final class HkIndicator extends IndicatorBase {
-        public HkIndicator(@Inject HkKLineClient client) {
-            super((ctx, code) -> client.fetchHk(code, hkRange(ctx)));
+    public static final class HkIndicator implements DelegatedRoute {
+        private final RouteHandler delegate;
+        @Inject public HkIndicator(HkKLineClient client) {
+            this.delegate = new IndicatorHandler((ctx, code) -> client.fetchHk(code, hkRange(ctx)));
         }
+        @Override public RouteHandler delegate() { return delegate; }
     }
 
     // ── Shared serialization ────────────────────────────────
+
+    /** {@code ?codes=a,b,c} → 列表；缺失或空白是 400（三家文案原本各一份）。 */
+    private static List<String> codesParam(HttpExchange ctx) {
+        String raw = queryParam(ctx, "codes");
+        if (raw == null || raw.isBlank()) throw badRequest("缺少 codes 参数");
+        return Arrays.asList(raw.split(","));
+    }
 
     static List<Map<String, Object>> toQuoteList(Map<String, GlobalQuote> quotes) {
         return quotes.values().stream().<Map<String, Object>>map(MarketQuoteHandlers::toMap).toList();
