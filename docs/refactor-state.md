@@ -49,7 +49,12 @@
 - `TurnRunner`/`TurnFactory` 增加请求级事件旁路，流式与同步共用同一套持久化/失败判定；
 - 新增 `AgentBill`（金额、币种、价格版本、聚合 usage、按模型明细），
   `TurnExecution.Result` 增加 `billing` 字段；真实计价/账本尚未接入；
-- 测试 1965 → 1981；`mvn -o -DskipFrontend=true verify` 通过。
+- 测试 1965 → 1981；`mvn -o -DskipFrontend=true verify` 通过；
+- BFF 新增 `POST /v1/chat` SSE 代理（用户 JWT、账户选择、agent JWT、上游 SSE 逐帧转发）；
+  BFF 测试 6 → 9；
+- Nginx SSE 配置落盘 `deploy/nginx/jujin.conf`；
+- 真实进程 E2E 跑通：BFF + cloud Agent + SSE provider stub，输出 turn_start/
+  content_block_delta/content_block_stop/turn_end。
 
 ### Freeway 2.0.0-SNAPSHOT 适配（2026-11-13）
 

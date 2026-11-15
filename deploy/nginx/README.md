@@ -1,0 +1,75 @@
+# Nginx 入口配置
+
+目标拓扑：
+
+```text
+App
+ │ HTTPS
+ ▼
+Nginx
+ │ /v1/* → BFF
+ ▼
+BFF
+ │ agent JWT
+ ▼
+Agent
+```
+
+## 安装
+
+```bash
+sudo cp deploy/nginx/jujin.conf /etc/nginx/conf.d/jujin.conf
+sudo nginx -t
+sudo nginx -s reload
+```
+
+按环境替换：
+
+- `server_name` / 证书路径；
+- `upstream jujin_bff` 的地址（多副本时追加 `server`）；
+- 静态前端目录 `/srv/jujin/frontend`。
+
+## SSE 必须项
+
+`location = /v1/chat` 已经固定：
+
+```nginx
+proxy_http_version 1.1;
+proxy_set_header Connection "";
+proxy_buffering off;
+proxy_cache off;
+gzip off;
+proxy_read_timeout 3600s;
+proxy_send_timeout 3600s;
+proxy_request_buffering off;
+proxy_next_upstream off;
+```
+
+`proxy_next_upstream off` 是有意的：聊天 POST 非幂等，Nginx 自动换 BFF 重试可能产生两轮。
+
+## 验证
+
+```bash
+curl -N -X POST https://api.example.com/v1/chat \
+  -H "Authorization: Bearer <user access token>" \
+  -H "Accept: text/event-stream" \
+  -H "Content-Type: application/json" \
+  -d '{"message":"你好"}'
+```
+
+应看到逐帧输出：
+
+```text
+event: turn_start
+...
+event: content_block_delta
+...
+event: turn_end
+```
+
+若一次性出现完整结果，检查：
+
+- Nginx 是否 `proxy_buffering off`；
+- BFF 是否使用 `SseEmitter` 逐帧 flush；
+- 上游 Agent 是否每次 `emitter.send` 后 flush；
+- 是否有 CDN/WAF 在缓冲。

@@ -241,10 +241,10 @@ turn_end
 | 真实 SSE 执行 | Agent 侧已实现 |
 | 真实计价/账单账本 | 未实现 |
 | BFF 代理 | 已实现 `/v1/chat`，SSE 逐帧透传 |
+| Nginx SSE | 配置在 `deploy/nginx/jujin.conf` |
+| BFF→Agent 真实进程 E2E | 已跑通（BFF + cloud Agent + SSE provider stub） |
 | Gateway 迁移 | 未开始 |
 | `jujin-gateway` 服务 | 仍存在，尚未删除 |
-
-占位是刻意的：未实现时返回 501，不伪造 200 或空 SSE。
 
 ---
 
@@ -341,5 +341,6 @@ Agent → BFF 计费回边
 |---|---|
 | `docs/architecture.md` | 目标架构（本文） |
 | `docs/bff-agent-chat-contract.md` | BFF → Agent 聊天与账单接口 |
+| `deploy/nginx/README.md` | Nginx SSE 入口配置与验证 |
 
 旧的 `Token Gateway` 独立设计、`BFF 持有 provider key`、`BFF/Gateway 合并` 等过时文档已删除，不再保留在仓库中。

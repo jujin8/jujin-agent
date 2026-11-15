@@ -2,6 +2,17 @@
 
 > 最后更新: 2026-11-15 | jujin-agent v0.1.12
 
+## Nginx SSE 与 BFF+Agent 真实进程 E2E（2026-11-15）
+
+- 新增 `deploy/nginx/jujin.conf`：`/v1/chat` 关闭 `proxy_buffering`/`proxy_cache`/`gzip`，
+  放大读写超时，关闭 `proxy_next_upstream`，并封禁 `/internal/`；
+- BFF 新增 `POST /v1/chat` SSE 代理：用户 JWT → 账户选择 → agent JWT →
+  Agent `/internal/v1/chat/stream` → 逐帧转发；
+- 真实进程 E2E 跑通：BFF + cloud Agent + SSE provider stub，实际收到
+  `turn_start` → `content_block_delta` → `content_block_stop` → `turn_end`；
+- BFF 测试 6 → 9；Agent 测试保持 1981；测试 schema 已清理。
+
+---
 ## BFF → Agent 流式执行：文本块、工具事件、断开取消（2026-11-15）
 
 - `POST /internal/v1/chat/stream` 从 501 占位接到真实 SSE：
