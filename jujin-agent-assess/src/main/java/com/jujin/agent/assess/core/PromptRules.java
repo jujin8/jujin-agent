@@ -25,8 +25,6 @@ public final class PromptRules {
 
     /** 追加每字段长度上限（单位：字符），拼在 {@link #JSON_OUT} 之后。 */
     public static String limits(String... fieldCaps) {
-        StringBuilder sb = new StringBuilder("\n        Length caps: ");
-        sb.append(String.join("; ", fieldCaps)).append(".");
-        return sb.toString();
+        return "\n        Length caps: " + String.join("; ", fieldCaps) + ".";
     }
 }

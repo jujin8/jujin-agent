@@ -3,6 +3,8 @@ package com.jujin.agent.assess.render;
 import com.jujin.agent.assess.core.MarketLabels;
 import com.jujin.agent.storage.Market;
 import com.jujin.agent.runtime.prompt.PromptMarkdown;
+import com.jujin.agent.runtime.prompt.PromptSection;
+import com.jujin.agent.runtime.prompt.PromptSections;
 
 import java.util.Map;
 
@@ -59,5 +61,13 @@ public final class AgentPrompts {
                 "style", style == null ? "" : style,
                 "snapshotBlock", snapshotBlock, "analystLines", roles));
         return SystemPrompts.user(body);
+    }
+
+    /** 兜底请求：在 briefing 后追加"只输出最终 JSON"，由 section 统一拼接。 */
+    public static String strictJson(String briefing) {
+        return PromptSections.assemble("", java.util.List.of(
+            new PromptSection("briefing", 0, briefing),
+            new PromptSection("instruction", 10,
+                "现在只输出最终结论：严格 JSON，不要任何解释文字。")));
     }
 }

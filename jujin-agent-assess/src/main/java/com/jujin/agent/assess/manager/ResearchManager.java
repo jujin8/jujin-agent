@@ -291,7 +291,7 @@ public final class ResearchManager {
             if (!hist.isBlank()) memCtx = hist + "\n\n";
         }
         var session = ctx.<DataSession>getAs(KEY.DATA_SESSION);
-        String ctx2 = memCtx + ManagerPrompt.synthesisInput(input, ctx);
+        String ctx2 = ManagerPrompt.synthesisInput(input, ctx, memCtx);
 
         try {
             var registry = toolsFor(ctx, code, input.market(), session);
@@ -314,7 +314,7 @@ public final class ResearchManager {
                 LOG.warn("manager 循环未给出 JSON（stop={}，{} 轮 / {} 次工具）—— 改走结构化兜底",
                     outcome.stop(), outcome.turns(), outcome.toolCalls());
                 t = deepLlm.chatStructured(ManagerPrompt.manager(input.market()),
-                    ctx2 + "\n\n现在只输出最终结论：严格 JSON，不要任何解释文字。");
+                    ManagerPrompt.strictJson(ctx2));
             }
             ManagerOutput.commit(ctx, t);
             long elapsed = System.currentTimeMillis() - t0;

@@ -14,6 +14,21 @@ public final class PromptSections {
 
     private PromptSections() {}
 
+    /**
+     * 追加一段非空文本；order 取当前插入位置，保证调用方不必自己数序号。
+     * 空文本不产生 section，等价于"这一段不存在"。
+     */
+    public static void add(List<PromptSection> sections, String name, String text) {
+        if (sections == null || text == null || text.isBlank()) return;
+        sections.add(new PromptSection(name, sections.size(), text));
+    }
+
+    /** 追加一个带 {@code === title ===} 标题的段落。 */
+    public static void addHeading(List<PromptSection> sections, String title, String body) {
+        if (body == null || body.isBlank()) return;
+        add(sections, title, "=== " + title + " ===\n" + body);
+    }
+
     public static String assemble(String fixedPrefix, List<PromptSection> sections) {
         String prefix = fixedPrefix == null ? "" : fixedPrefix;
         String suffix = sections == null ? "" : sections.stream()

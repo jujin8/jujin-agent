@@ -5,7 +5,6 @@ import com.jujin.agent.runtime.prompt.PromptSection;
 import com.jujin.agent.runtime.prompt.PromptSections;
 
 import java.util.ArrayList;
-import java.util.List;
 
 /**
  * 交易方案节点的用户消息装配。
@@ -20,10 +19,10 @@ public final class TraderPrompt {
 
     public static String context(TraderInput in) {
         var parts = new ArrayList<PromptSection>();
-        add(parts, "风格", in.styleCtx());
+        PromptSections.add(parts, "风格", in.styleCtx());
 
         String plan = in.planOrThesis();
-        if (plan != null && !plan.isBlank()) add(parts, "投资计划", plan);
+        PromptSections.add(parts, "投资计划", plan);
 
         var params = new StringBuilder("=== 计划参数（结构化，优先使用） ===");
         boolean has = false;
@@ -43,14 +42,8 @@ public final class TraderPrompt {
             params.append("\n持仓周期: ").append(in.horizon());
             has = true;
         }
-        if (has) add(parts, "计划参数", params.toString());
+        if (has) PromptSections.add(parts, "计划参数", params.toString());
 
         return PromptSections.assemble("", parts);
-    }
-
-    private static void add(List<PromptSection> parts, String name, String text) {
-        if (text != null && !text.isBlank()) {
-            parts.add(new PromptSection(name, parts.size(), text));
-        }
     }
 }

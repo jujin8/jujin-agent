@@ -2,6 +2,8 @@ package com.jujin.agent.assess.analyst;
 
 import com.jujin.agent.assess.render.AnalystPrompts;
 import com.jujin.agent.assess.render.ContextBlocks;
+import com.jujin.agent.runtime.prompt.PromptSection;
+import com.jujin.agent.runtime.prompt.PromptSections;
 import com.jujin.agent.assess.llm.LlmClient;
 import com.jujin.agent.assess.contract.AssumptionsInput;
 import com.jujin.agent.assess.contract.AssumptionsOutput;
@@ -10,6 +12,8 @@ import com.jujin.freeway.flow.FlowContext;
 import com.jujin.freeway.ioc.annotation.Inject;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+
+import java.util.ArrayList;
 
 /**
  * Extracts and evaluates all implicit assumptions from analyst reports.
@@ -33,12 +37,11 @@ public final class AssumptionExtractor {
         var input = new AssumptionsInput(ctx);
         LOG.info("Assumption extraction starting for {}", input.code());
 
-        var builder = new StringBuilder();
-        builder.append(ContextBlocks.analystReports(ctx));
-        builder.append("\n=== 投资论点 ===\n")
-            .append(input.thesis() != null ? input.thesis() : "(未生成)");
-
-        String fullInput = builder.toString();
+        var sections = new ArrayList<PromptSection>();
+        PromptSections.add(sections, "reports", ContextBlocks.analystReports(ctx));
+        PromptSections.add(sections, "thesis",
+            "=== 投资论点 ===\n" + (input.thesis() != null ? input.thesis() : "(未生成)"));
+        String fullInput = PromptSections.assemble("", sections);
         JsonObject r = null;
         try {
             r = fastLlm.chatStructured(AnalystPrompts.assumptions(), fullInput);

@@ -43,7 +43,7 @@ public final class PmPrompt {
         String styleCtx = in.styleCtx();
         if (!styleCtx.isBlank()) {
             prompt.note("风格", styleCtx);
-            parts.add(new PromptSection("风格", 0, styleCtx));
+            PromptSections.add(parts, "风格", styleCtx);
         }
 
         // 行情
@@ -61,14 +61,12 @@ public final class PmPrompt {
                     .append(ttm != null && !ttm.isBlank() ? " | PE(TTM): " + ttm : "")
                     .append(pb != null && !pb.isBlank() ? " | PB: " + pb : "")
                     .append("\n");
-            parts.add(new PromptSection("行情", parts.size(), market.toString()));
+            PromptSections.add(parts, "行情", market.toString());
         }
 
         // 结构化财务
         String fin = in.structuredFinancials();
-        if (fin != null && !fin.isBlank()) {
-            parts.add(new PromptSection("财务", parts.size(), fin));
-        }
+        PromptSections.add(parts, "财务", fin);
 
         // 风险 + 论点
         prompt.appendSection(parts, "风险量化指标", in.volatilityMetrics());
@@ -110,9 +108,7 @@ public final class PmPrompt {
                 .append(" | 风格要求: ").append(investStyle.time().defaultHorizon()).append("]\n");
         String rr = in.planRiskReward();
         if (!rr.isBlank()) planParams.append("[风险收益比: ").append(rr).append("]\n");
-        if (!planParams.isEmpty()) {
-            parts.add(new PromptSection("计划参数", parts.size(), planParams.toString()));
-        }
+        PromptSections.add(parts, "计划参数", planParams.toString());
         prompt.appendSection(parts, "交易方案", in.traderPlan());
 
         // 辩论摘要
@@ -158,12 +154,12 @@ public final class PmPrompt {
     private void appendSection(List<PromptSection> parts, String title, String body) {
         if (body == null || body.isBlank()) return;
         note(title, body);
-        parts.add(new PromptSection(title, parts.size(), "=== " + title + " ===\n" + body));
+        PromptSections.addHeading(parts, title, body);
     }
 
     private void appendText(List<PromptSection> parts, String name, String text) {
         if (text == null || text.isBlank()) return;
         note("(raw)", text);
-        parts.add(new PromptSection(name, parts.size(), text));
+        PromptSections.add(parts, name, text);
     }
 }

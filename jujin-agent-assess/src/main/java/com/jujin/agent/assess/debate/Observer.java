@@ -2,6 +2,8 @@ package com.jujin.agent.assess.debate;
 
 import com.jujin.agent.assess.render.ContextBlocks;
 import com.jujin.agent.assess.render.DebatePrompts;
+import com.jujin.agent.runtime.prompt.PromptSection;
+import com.jujin.agent.runtime.prompt.PromptSections;
 import com.jujin.agent.assess.core.AiguFactorSnapshot;
 import com.jujin.agent.assess.core.AiguQuantFactorSource;
 import com.jujin.agent.assess.store.DiagnosisMemory;
@@ -15,6 +17,8 @@ import com.jujin.freeway.flow.FlowContext;
 import com.jujin.freeway.ioc.annotation.Inject;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+
+import java.util.ArrayList;
 
 /**
  * 艾古理论观察员 — 用量价背离、反趋势、庄影识别的框架审视全部诊断结果。
@@ -63,54 +67,58 @@ public final class Observer {
             if (!hist.isBlank()) memCtx = hist + "\n\n";
         }
 
-        var input = new StringBuilder(memCtx);
-        input.append(ContextBlocks.analystReports(ctx));
-        input.append("\n=== 投资论点 (Research Manager) ===\n")
-            .append(ctx.<String>getAs(KEY.THESIS)).append("\n\n");
-        input.append("=== 中性裁判评估 (Neutral Debate Referee) ===\n");
+        var sections = new ArrayList<PromptSection>();
+        PromptSections.add(sections, "memory", memCtx);
+        PromptSections.add(sections, "reports", ContextBlocks.analystReports(ctx));
+        PromptSections.add(sections, "thesis", "=== 投资论点 (Research Manager) ===\n"
+            + ctx.<String>getAs(KEY.THESIS));
         String neutralCtx = ContextBlocks.neutral(ctx);
-        input.append(neutralCtx.isBlank() ? "(无)" : neutralCtx).append("\n\n");
+        PromptSections.addHeading(sections, "中性裁判评估 (Neutral Debate Referee)",
+            neutralCtx.isBlank() ? "(无)" : neutralCtx);
 
-        input.append("=== 多空辩论全文 ===\n");
+        var debate = new StringBuilder("=== 多空辩论全文 ===\n");
         for (int r = 0; r < debateRounds; r++) {
             String bull = ctx.<String>getAs(KEY.debate_argument("bull", r));
             String bear = ctx.<String>getAs(KEY.debate_argument("bear", r));
             if (bull != null || bear != null) {
-                input.append("\n第").append(r + 1).append("轮:\n");
-                if (bull != null) input.append("多方: ").append(bull).append("\n");
-                if (bear != null) input.append("空方: ").append(bear).append("\n");
+                debate.append("\n第").append(r + 1).append("轮:\n");
+                if (bull != null) debate.append("多方: ").append(bull).append("\n");
+                if (bear != null) debate.append("空方: ").append(bear).append("\n");
             }
         }
+        PromptSections.add(sections, "debate", debate.toString());
 
         String planText = ctx.<String>getAs(KEY.INVESTMENT_PLAN);
-        if (planText != null && !planText.isBlank()) input.append("\n=== 投资计划 ===\n").append(planText).append("\n");
+        if (planText != null && !planText.isBlank()) {
+            PromptSections.add(sections, "plan", "=== 投资计划 ===\n" + planText);
+        }
         String tradeText = ctx.<String>getAs(KEY.TRADER_PLAN);
-        if (tradeText != null && !tradeText.isBlank()) input.append("\n=== 交易方案 ===\n").append(tradeText).append("\n");
+        if (tradeText != null && !tradeText.isBlank()) {
+            PromptSections.add(sections, "trader", "=== 交易方案 ===\n" + tradeText);
+        }
 
         // 注入量化因子数据 — collect 节点已确定性写入（AiguFactorSnapshot），图外调用兜底现算
         String factorData = ctx.getAs(KEY.AIGU_FACTOR_DATA);
         if (factorData == null || factorData.isBlank()) {
             factorData = AiguFactorSnapshot.computeFrom(ctx);
         }
-        if (factorData != null && !factorData.isBlank()) {
-            input.append("\n=== 艾古量化因子(数值) ===\n").append(factorData).append("\n");
-        }
+        PromptSections.addHeading(sections, "艾古量化因子(数值)", factorData);
 
         // 策略级理论因子（回测域 FactorEngine，经 SPI 桥接）— 与上方快照互补：
         // 快照=通用技术读数，此处=经过回测验证的艾古语义因子。不可用时静默降级。
         try {
             String quant = quantSource.compute(code, market);
             if (quant != null && !quant.isBlank()) {
-                input.append("\n=== 艾古策略级因子(回测验证) ===\n")
-                    .append("注意分值极性：标注[负向]的因子分值越高越是卖出信号。\n")
-                    .append(quant).append("\n");
+                PromptSections.addHeading(sections, "艾古策略级因子(回测验证)",
+                    "注意分值极性：标注[负向]的因子分值越高越是卖出信号。\n" + quant);
             }
         } catch (Exception e) {
             LOG.debug("Quant factor source failed for {}: {}", code, e.getMessage());
         }
 
         JsonObject r = null;
-        try { r = deepLlm.chatStructured(DebatePrompts.observer(market), input.toString()); }
+        try { r = deepLlm.chatStructured(DebatePrompts.observer(market),
+            PromptSections.assemble("", sections)); }
         catch (Exception e) { LOG.error("Observer failed for {}: {}", code, e.getMessage(), e); }
 
         if (r != null) {

@@ -149,7 +149,7 @@ public final class AgentDiagnosis {
                 LOG.warn("[agent] PM 未给出 JSON（stop={}，{} 轮 / {} 次工具）—— 改走结构化兜底",
                     outcome.stop(), outcome.turns(), outcome.toolCalls());
                 decision = thinkingLlm.chatStructured(AgentPrompts.pmAgentSystem(market),
-                    briefing + "\n\n现在只输出最终结论：严格 JSON，不要任何解释文字。");
+                    AgentPrompts.strictJson(briefing));
             }
             commit(ctx, decision);
             LOG.info("[agent] PM 决策完成 {}（{} ms，{} 轮 / {} 次工具，咨询 {} 次：{}）",

@@ -14,7 +14,9 @@
 | 用户消息正文 | `prompts/followup.md` / `agent-briefing.md` / `diagnosis-reflection.md` | 调用级 | 追问、简报、复盘的固定措辞 |
 | PM 上下文 | `PmPrompt.build` + `PromptSections` | 每次诊断 | 行情、财务、论点、记忆、计划、交易、辩论摘要 |
 | 计划/交易上下文 | `PlanPrompt` / `TraderPrompt` + `PromptSections` | 每次诊断 | 行情、估值、辩论、计划参数、下游观察块 |
-| 经理上下文 | `ManagerPrompt.synthesisInput` + `PromptSections` | 每次诊断 | 财务、风格、权重表、七份报告 |
+| 经理上下文 | `ManagerPrompt.synthesisInput` + `PromptSections` | 每次诊断 | 记忆、财务、风格、权重表、七份报告 |
+| 分析师/辩论上下文 | `AnalystBase.contextFor` / `Debate*` / `CatalystHunter` / `AssumptionExtractor` + `PromptSections` | 每次诊断 | 数据正文、记忆、心法、流派、辩论历史 |
+| 对话摘要上下文 | `ContextDigest.userPrompt` + `PromptSections` | 每次压缩 | 上一版摘要、待压缩片段、输出要求 |
 | 片段装配 | `runtime.prompt.PromptSection/PromptSections` | — | 固定前缀 + 按 order 排序的片段 |
 | Markdown 读取 | `runtime.prompt.PromptMarkdown` | — | classpath 资源读取、占位符替换、缺失/fail-fast |
 
@@ -23,8 +25,9 @@
 `SystemPrompts.user` 把纪律块放在用户消息之后。所有 JSON 系统提示词的角色正文，以及
 追问/简报/复盘等用户消息正文，都从 `prompts/*.md` 读取；这些顺序由 `PromptSections`
 统一处理，不是排版偏好，而是 exact-prefix 缓存的前提。`PmPrompt`、`PlanPrompt`、
-`TraderPrompt` 和 `ManagerPrompt.synthesisInput` 的上下文数据也都先构造
-`PromptSection`，再由同一个 `PromptSections.assemble` 输出。
+`TraderPrompt`、`ManagerPrompt.synthesisInput`、`AnalystBase.contextFor`、辩论/催化/
+假设节点和 `ContextDigest.userPrompt` 的上下文数据也都先构造 `PromptSection`，
+再由同一个 `PromptSections.assemble` 输出。
 
 ## 2. 从 Cindy 吸收并落地的设计
 
@@ -38,17 +41,20 @@ Cindy 的 `SystemPromptSection {name, order, text}` + `assembleSystemPromptSecti
    `prompts/*.md`；缺失资源直接失败，不静默变成空提示词。
 3. **唯一装配点**：`SystemPrompts.system/user` 负责所有 JSON 系统提示词的
    rules/body/caps 顺序；`PromptSections` 是 `SystemPrompts`、`ChatPrompt`、
-   `PmPrompt`、`PlanPrompt`、`TraderPrompt`、`ManagerPrompt.synthesisInput` 共用的
-   有序片段装配器；角色正文和用户消息正文不能各自拼纪律块。
+   `PmPrompt`、`PlanPrompt`、`TraderPrompt`、`ManagerPrompt.synthesisInput`、
+   `AnalystBase`、辩论/催化/假设节点和 `ContextDigest` 共用的有序片段装配器；
+   角色正文和用户消息正文不能各自拼纪律块。
 4. **形状/前缀测试**：`SystemPromptsTest` 覆盖全部系统提示词 builder，
    `ChatPromptTest` 锁静态前缀，`PromptSectionsTest` 锁排序/trim/空段，
    `AnalystPromptsTest` 锁角色与纪律块，`PromptMessagesTest` 锁追问/简报/复盘，
-   `PmPromptTest` / `ContextPromptsTest` 锁 PM、计划、交易、经理 section 顺序，
-   `PromptMarkdownTest` 锁占位符/资源失败语义。
+   `PmPromptTest` / `ContextPromptsTest` / `ContextDigestTest` 锁 PM、计划、交易、
+   经理、对话摘要 section 顺序，`PromptMarkdownTest` 锁占位符/资源失败语义。
+   这些目录外的 `ContextBlocks` / `DebateSummarizer` / `DiagnosisMemory` 只生产
+   单个数据块，不再自行拼接多个提示词 section。
 
 ## 3. 迁移边界
 
-已迁移到运行时 Markdown 的角色正文：
+已迁移到运行时 Markdown 的提示词正文：
 
 ```text
 harness:  chat-core.md
@@ -57,14 +63,18 @@ assess:   analyst-*.md
 assess:   diagnosis-plan.md, diagnosis-trader-cn.md, diagnosis-trader-global.md, diagnosis-pm.md
 assess:   debate-*.md, agent-pm-system.md
 assess:   followup.md, agent-briefing.md, diagnosis-reflection.md
+assess:   diagnosis-reflection-system.md, diagnosis-reflection-prev.md
+assess:   analyst-style.md, plan-market.md
+runtime:  context-digest-system.md
 ```
 
 动态变量通过 `{{name}}` 占位符传入 `PromptMarkdown.load(..., Map)`；模板里未替换的
 占位符直接失败。变量值允许包含 `{{...}}`（复盘/报告里可能出现），不会被误判成模板
-占位符。`PmPrompt`、`PlanPrompt`、`TraderPrompt`、`ManagerPrompt.synthesisInput`
-的段落由 `PromptSection` 描述、`PromptSections.assemble` 输出；PM 的段落字符数仍
-单独统计。它们的内容来自运行时数据，不是静态正文；分析师/辩论的原始数据视图仍由
-各自的 `buildContext` 产出，但不再承担输出纪律或最终排版。
+占位符。`PmPrompt`、`PlanPrompt`、`TraderPrompt`、`ManagerPrompt.synthesisInput`、
+`AnalystBase.contextFor`、辩论/催化/假设节点和 `ContextDigest.userPrompt` 的段落
+由 `PromptSection` 描述、`PromptSections.assemble` 输出；PM 的段落字符数仍单独统计。
+分析师的 `buildContext` 等仍返回原始数据视图，但只作为一个 `data` section 进入装配，
+不再在外层用字符串拼接；它们不承担输出纪律或最终排版。
 
 ## 4. 没有照搬的部分
 
@@ -84,7 +94,7 @@ assess:   followup.md, agent-briefing.md, diagnosis-reflection.md
 [ ] 字段名/上限未无意改变；与下游 parser 对齐
 [ ] 资源文件路径存在且能被打包
 [ ] 跑 ChatPromptTest、SystemPromptsTest、AnalystPromptsTest、PromptMessagesTest、
-    ContextPromptsTest、PromptBudgetTest、PromptSectionsTest
+    ContextPromptsTest、ContextDigestTest、PromptBudgetTest、PromptSectionsTest
 [ ] 说明是否影响缓存前缀与模型行为
 [ ] 能用代码/工具保证的事，不写成 prompt 规则
 ```

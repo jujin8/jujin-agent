@@ -2,6 +2,8 @@ package com.jujin.agent.assess.debate;
 
 import com.jujin.agent.assess.render.ContextBlocks;
 import com.jujin.agent.assess.render.DebatePrompts;
+import com.jujin.agent.runtime.prompt.PromptSection;
+import com.jujin.agent.runtime.prompt.PromptSections;
 import com.jujin.agent.assess.store.DiagnosisMemory;
 import com.jujin.agent.assess.store.DiagnosisMemories;
 import com.jujin.agent.assess.core.KEY;
@@ -13,6 +15,8 @@ import com.jujin.freeway.flow.FlowContext;
 import com.jujin.freeway.ioc.annotation.Inject;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+
+import java.util.ArrayList;
 
 /**
  * Neutral debate referee — runs once after all bull_bear rounds complete.
@@ -58,33 +62,31 @@ public final class DebateNeutral {
         }
 
         // Build context: analyst reports + thesis + FULL debate (all rounds, uncompressed)
-        var input = new StringBuilder();
-        String neutralStyle = ctx.<String>getOrDefault(KEY.INVEST_STYLE_CTX, "");
-        if (!neutralStyle.isBlank()) input.append(neutralStyle).append("\n\n");
-        input.append(memCtx);
-        input.append(ContextBlocks.analystReports(ctx));
-        input
-            .append("\n=== 投资论点 ===\n")
-            .append(ctx.<String>getAs(KEY.THESIS))
-            .append("\n\n");
-        input.append("=== 多空辩论全文 ===\n");
+        var sections = new ArrayList<PromptSection>();
+        PromptSections.add(sections, "style",
+            ctx.<String>getOrDefault(KEY.INVEST_STYLE_CTX, ""));
+        PromptSections.add(sections, "memory", memCtx);
+        PromptSections.add(sections, "reports", ContextBlocks.analystReports(ctx));
+        PromptSections.add(sections, "thesis", "=== 投资论点 ===\n"
+            + ctx.<String>getAs(KEY.THESIS));
+        var debate = new StringBuilder("=== 多空辩论全文 ===\n");
 
         for (int r = 0; r < debateRounds; r++) {
             String bullArg = ctx.<String>getAs(KEY.debate_argument("bull", r));
             String bearArg = ctx.<String>getAs(KEY.debate_argument("bear", r));
             String bullConv = ctx.<String>getAs(KEY.debate_conviction("bull", r));
             String bearConv = ctx.<String>getAs(KEY.debate_conviction("bear", r));
-            input
+            debate
                 .append("\n第")
                 .append(r + 1)
                 .append("轮:\n");
-            input
+            debate
                 .append("多方(conviction=")
                 .append(bullConv != null ? bullConv : "?")
                 .append("): ")
                 .append(bullArg != null ? bullArg : "(无)")
                 .append("\n");
-            input
+            debate
                 .append("空方(conviction=")
                 .append(bearConv != null ? bearConv : "?")
                 .append("): ")
@@ -92,9 +94,11 @@ public final class DebateNeutral {
                 .append("\n");
         }
 
+        PromptSections.add(sections, "debate", debate.toString());
         JsonObject r = null;
         try {
-            r = deepLlm.chatStructured(DebatePrompts.neutral(market), input.toString());
+            r = deepLlm.chatStructured(DebatePrompts.neutral(market),
+                PromptSections.assemble("", sections));
         } catch (Exception e) {
             LOG.error(
                 "Neutral debate failed for {}: {}",

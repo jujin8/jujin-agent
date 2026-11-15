@@ -1,5 +1,6 @@
 package com.jujin.agent.assess.render;
 
+import com.jujin.agent.assess.analyst.AnalystBase;
 import com.jujin.agent.assess.contract.ManagerInput;
 import com.jujin.agent.assess.contract.PlanInput;
 import com.jujin.agent.assess.contract.TraderInput;
@@ -11,6 +12,14 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /** 计划/交易/经理的用户消息也由 PromptSections 装配，而不是散落的 StringBuilder。 */
 class ContextPromptsTest {
+
+    @Test
+    void analystStyleTemplateIsARealSection() {
+        FlowContext ctx = FlowContext.of().put(KEY.INVEST_STYLE_CTX, "value-style");
+        String text = AnalystBase.stylePreface(ctx);
+        assertTrue(text.contains("当前投资流派"), text);
+        assertTrue(text.contains("value-style"), text);
+    }
 
     @Test
     void planContextUsesOrderedSections() {

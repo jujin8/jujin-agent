@@ -9,9 +9,12 @@
 - `PmPrompt` 上下文改用 `PromptSection` + `PromptSections.assemble`，分段计量保留；
 - `PlanPrompt` / `TraderPrompt` / `ManagerPrompt.synthesisInput` 接管计划、交易、经理
   的用户上下文，`PlanInput` / `TraderInput` 只保留读取器；
+- `AnalystBase.contextFor`、辩论/催化/假设节点、`ContextDigest.userPrompt` 也改为
+  有序 section 装配；风格导语、计划行情、复盘续接、摘要系统提示迁到 Markdown；
+- `PromptSections.add/addHeading` 收掉重复的追加/标题格式化；
 - `PromptMarkdown` 允许替换值包含 `{{...}}`，只拒绝模板里未声明的占位符；
 - `check-packages.sh` 改查 Markdown 资源，避免提示词迁移后扫描失效；
-- 测试：Agent 1994 → 2001；`mvn -o clean -DskipFrontend=true verify` 通过。
+- 测试：Agent 1994 → 2005；`mvn -o clean -DskipFrontend=true verify` 通过。
 
 ---
 ## R6 动态角色正文 Markdown 化（2026-11-16）

@@ -1,6 +1,8 @@
 package com.jujin.agent.assess.analyst;
 
 import com.jujin.agent.assess.render.AnalystPrompts;
+import com.jujin.agent.runtime.prompt.PromptSection;
+import com.jujin.agent.runtime.prompt.PromptSections;
 import com.jujin.agent.assess.render.ContextBlocks;
 import com.jujin.agent.assess.core.KEY;
 import com.jujin.agent.assess.llm.LlmClient;
@@ -16,6 +18,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.time.LocalDate;
+import java.util.ArrayList;
 
 /**
  * Catalysts hunter — scans all analyst reports for hidden catalysts and
@@ -51,37 +54,35 @@ public final class CatalystHunter {
         var identity = ci.identity();
         var info = ci.stockInfo();
 
-        var input = new StringBuilder(
-            identity != null ? AnalystBase.anchor(identity, info)
-                             : AnalystBase.anchor(name, code));
+        var sections = new ArrayList<PromptSection>();
         // Ground the LLM in the diagnosis date and latest known report dates.
         // asOf 前视防护：回测/历史模式注入诊断日，而不是今天。
         LocalDate asOf = ctx.getAs(KEY.BACKTEST_DATE);
         if (asOf == null) asOf = java.time.LocalDate.now();
-        input.append("当前日期: ").append(asOf)
-            .append("。请据此判断哪些财报已发布、哪些尚未发布。\n\n");
+        PromptSections.add(sections, "stock",
+            (identity != null ? AnalystBase.anchor(identity, info)
+                              : AnalystBase.anchor(name, code))
+            + "当前日期: " + asOf + "。请据此判断哪些财报已发布、哪些尚未发布。");
         // Pass latest fundamentals data so LLM can see actual report dates
         var session = ci.dataSession();
         var store = ci.dataStore();
         var fundItems = AnalystBase.filterByCode(AnalystBase.requireStore(session, store)
             .query(session, DataSpec.of(DataTopic.FINANCIALS, DataSpec.Freshness.FUNDAMENTAL)), code);
         if (!fundItems.isEmpty()) {
-            input.append("=== 最新财报数据 ===\n");
+            var fundamentals = new StringBuilder("=== 最新财报数据 ===\n");
             // 同样按预算：财报 item 是整篇报表正文，原样拼会爆（同 hot_money 那个 130k 的坑）
             for (var item : AnalystBase.budget(fundItems)) {
-                input.append(AnalystBase.formatItem(item)).append("\n");
+                fundamentals.append(AnalystBase.formatItem(item)).append('\n');
             }
-            input.append("\n");
+            PromptSections.add(sections, "fundamentals", fundamentals.toString());
         }
-        input.append("=== 7份分析师报告 ===\n");
-        input.append(ContextBlocks.analystReports(ctx));
-        input.append("\n=== 综合投资论点 ===\n");
-        input.append(ci.thesis());
+        PromptSections.add(sections, "reports", ContextBlocks.analystReports(ctx));
+        PromptSections.add(sections, "thesis", "=== 综合投资论点 ===\n" + ci.thesis());
 
         try {
             JsonObject r = deepLlm.chatStructured(
                 AnalystPrompts.catalyst(),
-                input.toString()
+                PromptSections.assemble("", sections)
             );
             CatalystOutput.commit(ctx, r);
             LOG.info("Catalyst hunter done for {}", code);

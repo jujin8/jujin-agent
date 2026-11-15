@@ -64,16 +64,11 @@ public final class DiagnosisPrompts {
                 : "";
             String selfCritique = "";
             if (prevReflection != null && !prevReflection.isBlank()) {
-                selfCritique = String.format("""
-
-                    === 上次反思回顾 (同投资风格) ===
-                    你对上一次诊断的反思如下:
-                    %s
-
-                    请评估: 上次反思中提到的教训在这次是否得到印证?
-                    哪些判断对了, 哪些错了? 这次的新教训和上次的有何关联?
-                    请在 lessons 中标注 "延续上次" 或 "新发现"。
-                    """, prevReflection.length() > 300 ? prevReflection.substring(0, 300) + "..." : prevReflection);
+                selfCritique = "\n\n" + PromptMarkdown.load(
+                    DiagnosisPrompts.class, "prompts/diagnosis-reflection-prev.md",
+                    java.util.Map.of("prevReflection",
+                        prevReflection.length() > 300
+                            ? prevReflection.substring(0, 300) + "..." : prevReflection));
             }
             // 用户消息（正文是这只股票的复盘材料），纪律块按用户消息的规矩追加在末尾
             String reasoningText = reasoning == null ? ""
@@ -90,7 +85,8 @@ public final class DiagnosisPrompts {
                     "reasoning", reasoningText,
                     "reports", reportsJson != null ? reportsJson : "(no analyst reports)",
                     "selfCritique", selfCritique)));
-            var r = llm.chatStructured("Output valid JSON with structured reflection.", prompt);
+            var r = llm.chatStructured(PromptMarkdown.load(
+                DiagnosisPrompts.class, "prompts/diagnosis-reflection-system.md"), prompt);
             if (r == null) return "反思生成失败";
             String verdict = NodeOutput.nv(r, KEY.LLM_REFLECTION_VERDICT, "unknown");
             String breakdown = NodeOutput.nv(r, KEY.LLM_REFLECTION_THESIS_BREAKDOWN, "");

@@ -1,5 +1,11 @@
 package com.jujin.agent.runtime.context;
 
+import com.jujin.agent.runtime.prompt.PromptMarkdown;
+import com.jujin.agent.runtime.prompt.PromptSection;
+import com.jujin.agent.runtime.prompt.PromptSections;
+
+import java.util.ArrayList;
+
 /**
  * 跨轮对话摘要的**契约**：提示词、前缀、解析与上限。
  *
@@ -34,33 +40,23 @@ public final class ContextDigest {
      *   <li>长度硬上限 —— 摘要不能自己变成一份新的长上下文。</li>
      * </ol>
      */
-    public static final String SYSTEM_PROMPT = """
-        你在为一次 A 股投资分析对话做**上下文压缩**。你收到的是较早的对话片段（可能含上一版摘要），
-        要把它们合并成一份新的摘要，供后续对话继续使用。
-
-        必须做到：
-        1. 保留所有数字与日期，逐字照抄（价格、涨跌幅、PE/PB、营收、净利润、同比、日期）。
-        2. 保留所有标的代码与名称（如 600519 贵州茅台）。
-        3. 保留用户最初的需求原文（用引号原样摘录一句）。
-        4. 保留已给出的结论、判断与风险提示；过程性的工具调用细节可以丢弃。
-        5. 总长度不超过 400 字。不要客套话、不要自我介绍、不要重复指令。
-
-        没有实质内容时，只回复：(无显著进度)
-        """;
+    public static final String SYSTEM_PROMPT = PromptMarkdown.load(
+        ContextDigest.class, "prompts/context-digest-system.md");
 
     /** 拼用户消息：旧摘要（可空）+ 本次要压掉的片段。 */
     public static String userPrompt(String previousDigest, java.util.List<String> droppedTexts) {
-        var sb = new StringBuilder();
+        var sections = new ArrayList<PromptSection>();
         if (previousDigest != null && !previousDigest.isBlank()) {
-            sb.append("### 上一版摘要（可能还有效，请合并而不是丢弃）\n")
-                .append(previousDigest.strip()).append("\n\n");
+            PromptSections.add(sections, "previous",
+                "### 上一版摘要（可能还有效，请合并而不是丢弃）\n" + previousDigest.strip());
         }
-        sb.append("### 需要压缩的较早对话片段\n");
+        var fragments = new StringBuilder("### 需要压缩的较早对话片段\n");
         for (String t : droppedTexts) {
-            sb.append("- ").append(t == null ? "" : oneLine(t)).append('\n');
+            fragments.append("- ").append(t == null ? "" : oneLine(t)).append('\n');
         }
-        sb.append("\n按系统要求输出合并后的摘要。");
-        return sb.toString();
+        PromptSections.add(sections, "fragments", fragments.toString());
+        PromptSections.add(sections, "instruction", "按系统要求输出合并后的摘要。");
+        return PromptSections.assemble("", sections);
     }
 
     /**

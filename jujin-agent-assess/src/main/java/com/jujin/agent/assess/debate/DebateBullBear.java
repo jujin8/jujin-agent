@@ -13,10 +13,13 @@ import com.jujin.agent.assess.llm.LlmClient;
 
 import com.jujin.agent.assess.render.ContextBlocks;
 import com.jujin.agent.assess.render.DebatePrompts;
+import com.jujin.agent.runtime.prompt.PromptSection;
+import com.jujin.agent.runtime.prompt.PromptSections;
 import com.jujin.agent.storage.Market;
 import com.jujin.freeway.commons.json.JsonObject;
 import com.jujin.freeway.flow.FlowContext;
 import com.jujin.freeway.ioc.annotation.Inject;
+import java.util.ArrayList;
 import java.util.List;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -77,17 +80,20 @@ public final class DebateBullBear {
         }
 
         String conflicts = ctx.<String>getAs(KEY.THESIS_CONFLICTS);
-        var ctx2 = new StringBuilder(
-            com.jujin.agent.assess.analyst.AnalystBase.stylePreface(ctx) + memCtx);
+        var sections = new ArrayList<PromptSection>();
+        PromptSections.add(sections, "style",
+            com.jujin.agent.assess.analyst.AnalystBase.stylePreface(ctx));
+        PromptSections.add(sections, "memory", memCtx);
         if (conflicts != null && !conflicts.isBlank() && !"[]".equals(conflicts.strip())) {
-            ctx2.append("=== 识别的矛盾 (辩论重点) ===\n")
-                .append("以下矛盾由研究总监在分析报告中识别。你的辩论必须针对这些矛盾展开。\n")
-                .append(conflicts).append("\n\n");
+            PromptSections.add(sections, "conflicts",
+                "=== 识别的矛盾 (辩论重点) ===\n"
+                    + "以下矛盾由研究总监在分析报告中识别。你的辩论必须针对这些矛盾展开。\n"
+                    + conflicts);
         }
-        ctx2.append(ContextBlocks.analystReports(ctx))
-            .append("\n=== 投资论点 ===\n")
-            .append(ctx.<String>getAs(KEY.THESIS))
-            .append("\n\n--- 辩论历史 ---\n");
+        PromptSections.add(sections, "reports", ContextBlocks.analystReports(ctx));
+        PromptSections.add(sections, "thesis", "=== 投资论点 ===\n"
+            + ctx.<String>getAs(KEY.THESIS));
+        var history = new StringBuilder("--- 辩论历史 ---\n");
 
         // **只带上一轮**，不再回灌全部历史。
         //
@@ -99,27 +105,26 @@ public final class DebateBullBear {
         if (last >= 0) {
             String pb = ctx.<String>getAs(KEY.debate_argument("bull", last));
             String pe = ctx.<String>getAs(KEY.debate_argument("bear", last));
-            if (pb != null) ctx2.append("\n第").append(last + 1).append("轮多方: ").append(pb).append("\n");
-            if (pe != null) ctx2.append("第").append(last + 1).append("轮空方: ").append(pe).append("\n");
+            if (pb != null) history.append("\n第").append(last + 1).append("轮多方: ").append(pb).append("\n");
+            if (pe != null) history.append("第").append(last + 1).append("轮空方: ").append(pe).append("\n");
         }
-        if (round > 0) ctx2.append("\n⚠️ 第")
+        if (round > 0) history.append("\n⚠️ 第")
             .append(round + 1)
-            .append(
-                "轮：深入挖掘新视角，不要重复之前观点。逐点回应对方上一轮论点。\n"
-            );
+            .append("轮：深入挖掘新视角，不要重复之前观点。逐点回应对方上一轮论点。\n");
 
         if (!isFirstSpeaker) {
             String thisBull = ctx.<String>getAs(KEY.debate_argument("bull", round));
-            ctx2.append("\n本轮多方观点: ")
+            history.append("\n本轮多方观点: ")
                 .append(thisBull != null ? thisBull : "暂无")
                 .append("\n");
         }
 
+        PromptSections.add(sections, "history", history.toString());
         JsonObject r = null;
         try {
             r = fastLlm.chatStructured(
                 DebatePrompts.bullBear(stance, market),
-                ctx2.toString()
+                PromptSections.assemble("", sections)
             );
         } catch (Exception e) {
             LOG.error(

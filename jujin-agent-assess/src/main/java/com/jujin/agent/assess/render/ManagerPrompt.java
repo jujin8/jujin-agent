@@ -37,17 +37,23 @@ public final class ManagerPrompt {
 
     /** 研究经理收到的用户消息：财务、风格、权重表与七份报告，统一按 section 装配。 */
     public static String synthesisInput(ManagerInput input, FlowContext ctx) {
+        return synthesisInput(input, ctx, "");
+    }
+
+    /** 同上，并把历史记忆作为第一个 section（由调用方从 store 取出）。 */
+    public static String synthesisInput(ManagerInput input, FlowContext ctx, String memory) {
         var parts = new ArrayList<PromptSection>();
-        add(parts, "结构化财务", input.structuredFinancials());
+        PromptSections.add(parts, "记忆", memory);
+        PromptSections.add(parts, "结构化财务", input.structuredFinancials());
 
         int failures = input.qualityFailures();
         if (failures > 0) {
-            add(parts, "数据质量", "⚠️ 数据质量: " + failures
+            PromptSections.add(parts, "数据质量", "⚠️ 数据质量: " + failures
                 + " 份分析师报告未通过质量检查, 请降低对应报告的权重");
         }
 
         String styleCtx = input.styleCtx();
-        add(parts, "风格", styleCtx);
+        PromptSections.add(parts, "风格", styleCtx);
 
         var weights = new StringBuilder("=== 分析师权重 (投资风格指定) ===\n");
         weights.append("| 分析维度 | 权重 | 权重含义 |\n");
@@ -59,7 +65,7 @@ public final class ManagerPrompt {
                 .append(String.format("%.1f", w)).append(" | ").append(tier).append(" |\n");
         }
         weights.append("\n请严格按权重综合——高权重报告的意见优先采纳，低权重报告仅作为背景信息。");
-        add(parts, "权重表", weights.toString());
+        PromptSections.add(parts, "权重表", weights.toString());
 
         var reports = new StringBuilder();
         for (var a : AnalystRegistry.ALL) {
@@ -67,14 +73,16 @@ public final class ManagerPrompt {
                 .append(String.format("%.1f", AnalystRegistry.weightFor(a.role(), styleCtx))).append("):\n")
                 .append(NodeOutput.output(ctx, a.role())).append("\n\n");
         }
-        add(parts, "分析师报告", reports.toString());
+        PromptSections.add(parts, "分析师报告", reports.toString());
 
         return PromptSections.assemble("", parts);
     }
 
-    private static void add(List<PromptSection> parts, String name, String text) {
-        if (text != null && !text.isBlank()) {
-            parts.add(new PromptSection(name, parts.size(), text));
-        }
+    /** 结构化兜底：在经理上下文后追加"只输出最终 JSON"，由 section 统一拼接。 */
+    public static String strictJson(String body) {
+        return PromptSections.assemble("", List.of(
+            new PromptSection("manager-input", 0, body),
+            new PromptSection("instruction", 10,
+                "现在只输出最终结论：严格 JSON，不要任何解释文字。")));
     }
 }

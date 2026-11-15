@@ -39,7 +39,7 @@ public final class LlmDigestWriter implements DigestSupport {
             // 用结构化调用而不是自由文本：解析失败能立刻发现，也不会把"好的，这是总结："
             // 这类开场白混进摘要（它会被当成事实带进后续每一轮）
             JsonObject resp = client.chatStructured(
-                ContextDigest.SYSTEM_PROMPT + "\n只输出 JSON：{\"summary\":\"...\"}",
+                ContextDigest.SYSTEM_PROMPT,
                 ContextDigest.userPrompt(previousDigest, droppedTexts));
             if (resp == null) return null;
             String summary = resp.getString("summary");

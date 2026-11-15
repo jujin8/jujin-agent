@@ -6,10 +6,13 @@ import com.jujin.agent.assess.core.InvestStyle;
 import com.jujin.agent.assess.llm.LlmClient;
 import com.jujin.agent.storage.Market;
 import com.jujin.agent.assess.core.SearchRouter;
+import com.jujin.agent.runtime.prompt.PromptSection;
+import com.jujin.agent.runtime.prompt.PromptSections;
 import com.jujin.agent.market.store.DataSession;
 import com.jujin.freeway.commons.json.JsonObject;
 
 import java.time.LocalDate;
+import java.util.ArrayList;
 
 /**
  * Base for analysts that enrich context via {@link Tools#preSearch}.
@@ -35,11 +38,12 @@ public abstract class AnalystPreSearch extends AnalystBase {
         String style = currentInvestStyle();
         LocalDate asOf = currentAsOf();  // 回测/历史模式非 null — 新鲜度与缓存键以 asOf 为基准
         int ttl = InvestStyle.of(style).searchCacheTtlMinutes();
-        String enriched = Tools.preSearch(currentStore(), code, style, ttl,
+        var sections = new ArrayList<PromptSection>();
+        PromptSections.add(sections, "search", Tools.preSearch(currentStore(), code, style, ttl,
             searchRouter, node(), name != null ? name : "",
-            preSearchQuery1(), preSearchQuery2(), market, asOf)
-            + "\n\n" + context;
-        return fastLlm.chatStructured(systemPrompt(market), enriched);
+            preSearchQuery1(), preSearchQuery2(), market, asOf));
+        PromptSections.add(sections, "context", context);
+        return fastLlm.chatStructured(systemPrompt(market), PromptSections.assemble("", sections));
     }
 
     /** Primary search query (role-specific). */

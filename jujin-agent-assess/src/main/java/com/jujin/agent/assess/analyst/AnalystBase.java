@@ -9,6 +9,9 @@ import com.jujin.agent.assess.store.AnalystCache;
 import com.jujin.agent.assess.store.DiagnosisMemory;
 import com.jujin.agent.assess.store.DiagnosisMemories;
 import com.jujin.agent.assess.llm.LlmClient;
+import com.jujin.agent.runtime.prompt.PromptMarkdown;
+import com.jujin.agent.runtime.prompt.PromptSection;
+import com.jujin.agent.runtime.prompt.PromptSections;
 import com.jujin.agent.storage.Market;
 import com.jujin.agent.storage.port.PlaybookPort;
 import com.jujin.agent.storage.model.DataItem;
@@ -16,7 +19,9 @@ import com.jujin.agent.market.spi.DataSpec;
 import com.jujin.agent.market.store.DataSession;
 import com.jujin.agent.market.store.TopicDataResolver;
 import java.time.LocalDate;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import com.jujin.freeway.commons.json.JsonObject;
 import com.jujin.freeway.flow.FlowContext;
 import org.slf4j.Logger;
@@ -219,18 +224,7 @@ public abstract class AnalystBase implements Analyst {
             return;
         }
 
-        String context = stylePreface(ctx) + buildContext(ctx, code, name, market);
-        // **心法**（active 的 playbook 条目）—— 进 context 而不是改 system prompt：
-        // system prompt 是角色的"岗位说明"，心法是"最近学到的经验"，混在一起会让岗位漂移。
-        String playbook = playbookLines(ctx);
-        if (!playbook.isBlank()) {
-            context = playbook + "\n\n---\n\n" + context;
-        }
-        if (memories != null) {
-            String hist = memories.of(ctx).getAnalystContextForPrompt(code, node());
-            if (!hist.isBlank())
-                context = hist + "\n\n---\n\n" + context;
-        }
+        String context = contextFor(ctx, code, name, market);
 
         // 留一份已构建的上下文给**定向追问**复用：追问只是加一个问题，
         // 若重建上下文要再付一次数据/搜索的 token（实测单次追问 = 全量 19%）。
@@ -325,7 +319,7 @@ public abstract class AnalystBase implements Analyst {
             String cached = ctx.getAs(contextKey(role()));
             String context = cached != null && !cached.isBlank()
                 ? cached
-                : stylePreface(ctx) + buildContext(ctx, code, name, market);
+                : contextFor(ctx, code, name, market);
             // 用户消息的拼法在 render（纪律块追加在末尾，理由见 AnalystPrompts#followup）
             String asked = AnalystPrompts.followup(context, question);
 
@@ -550,10 +544,28 @@ public abstract class AnalystBase implements Analyst {
         return id != null ? id : "";
     }
 
+    /**
+     * 分析师上下文的分段装配：记忆 → 心法 → 流派导语 → 本角色的数据正文。
+     *
+     * <p>顺序与原实现一致（后加的段落更靠近模型要回答的问题），但不再用
+     * {@code "\n\n---\n\n"} 手工拼接；所有段落由 {@link PromptSections} 统一分隔。
+     */
+    private String contextFor(FlowContext ctx, String code, String name, Market market) {
+        var sections = new ArrayList<PromptSection>();
+        if (memories != null) {
+            PromptSections.add(sections, "history",
+                memories.of(ctx).getAnalystContextForPrompt(code, node()));
+        }
+        PromptSections.add(sections, "playbook", playbookLines(ctx));
+        PromptSections.add(sections, "style", stylePreface(ctx));
+        PromptSections.add(sections, "data", buildContext(ctx, code, name, market));
+        return PromptSections.assemble("", sections);
+    }
+
     public static String stylePreface(FlowContext ctx) {
         String s = ctx.<String>getOrDefault(KEY.INVEST_STYLE_CTX, "");
-        return s.isBlank() ? "" : "\n\n=== 当前投资流派（你的报告将按此权重与视角进入下游决策；"
-            + "高权重维度给决定性证据，低权重简述即可） ===\n" + s + "\n";
+        return s.isBlank() ? "" : PromptMarkdown.load(
+            AnalystBase.class, "prompts/analyst-style.md", Map.of("style", s));
     }
 
     /**

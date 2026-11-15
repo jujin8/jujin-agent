@@ -2,6 +2,8 @@ package com.jujin.agent.assess.debate;
 
 import com.jujin.agent.assess.render.ContextBlocks;
 import com.jujin.agent.assess.render.DebatePrompts;
+import com.jujin.agent.runtime.prompt.PromptSection;
+import com.jujin.agent.runtime.prompt.PromptSections;
 import com.jujin.agent.assess.store.DiagnosisMemory;
 import com.jujin.agent.assess.store.DiagnosisMemories;
 import com.jujin.agent.assess.core.KEY;
@@ -14,6 +16,8 @@ import com.jujin.freeway.ioc.annotation.Inject;
 import com.jujin.freeway.ioc.annotation.Symbol;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+
+import java.util.ArrayList;
 
 /**
  * Three-way risk debate (aggressive / conservative / neutral) over the investment plan.
@@ -60,26 +64,18 @@ public final class DebateRisk {
 
         LOG.info("Risk debate {} R{} starting for {}", stance, round + 1, code);
 
-        var input = new StringBuilder();
-        input.append(com.jujin.agent.assess.analyst.AnalystBase.stylePreface(ctx));
-        String riskMetrics = ctx.<String>getOrDefault(
-            KEY.VOLATILITY_METRICS,
-            ""
-        );
-        if (!riskMetrics.isBlank()) input
-            .append("=== 风险量化指标 ===\n")
-            .append(riskMetrics)
-            .append("\n\n");
-        input
-            .append("投资计划:\n")
-            .append(ctx.<String>getOrDefault(KEY.INVESTMENT_PLAN, ""))
-            .append("\n\n");
-        input
-            .append("交易方案:\n")
-            .append(ctx.<String>getOrDefault(KEY.TRADER_PLAN, ""))
-            .append("\n\n");
-        input.append(ContextBlocks.analystReports(ctx));
-        input.append("\n--- 风险辩论历史 ---\n");
+        var sections = new ArrayList<PromptSection>();
+        PromptSections.add(sections, "style",
+            com.jujin.agent.assess.analyst.AnalystBase.stylePreface(ctx));
+        PromptSections.add(sections, "memory", memCtx);
+        String riskMetrics = ctx.<String>getOrDefault(KEY.VOLATILITY_METRICS, "");
+        PromptSections.addHeading(sections, "风险量化指标", riskMetrics);
+        PromptSections.add(sections, "plan", "投资计划:\n"
+            + ctx.<String>getOrDefault(KEY.INVESTMENT_PLAN, ""));
+        PromptSections.add(sections, "trader", "交易方案:\n"
+            + ctx.<String>getOrDefault(KEY.TRADER_PLAN, ""));
+        PromptSections.add(sections, "reports", ContextBlocks.analystReports(ctx));
+        var history = new StringBuilder("--- 风险辩论历史 ---\n");
         for (int r = 0; r < rounds; r++) {
             String prevAgg = ctx.<String>getAs(
                 KEY.risk_argument("aggressive", r)
@@ -91,19 +87,19 @@ public final class DebateRisk {
                 KEY.risk_argument("neutral", r)
             );
             if (r < round || (r == round && !stance.equals("aggressive"))) {
-                if (prevAgg != null) input
+                if (prevAgg != null) history
                     .append("激进 R")
                     .append(r + 1)
                     .append(": ")
                     .append(prevAgg)
                     .append("\n");
-                if (prevCon != null) input
+                if (prevCon != null) history
                     .append("保守 R")
                     .append(r + 1)
                     .append(": ")
                     .append(prevCon)
                     .append("\n");
-                if (prevNeu != null) input
+                if (prevNeu != null) history
                     .append("中性 R")
                     .append(r + 1)
                     .append(": ")
@@ -111,16 +107,17 @@ public final class DebateRisk {
                     .append("\n");
             }
         }
-        if (round > 0) input
+        if (round > 0) history
             .append("\n⚠️ 第")
             .append(round + 1)
             .append("轮风险辩论，请基于前几轮深化分析。");
 
+        PromptSections.add(sections, "history", history.toString());
         JsonObject r = null;
         try {
             r = fastLlm.chatStructured(
                 DebatePrompts.risk(stance, market),
-                input.toString()
+                PromptSections.assemble("", sections)
             );
         } catch (Exception e) {
             LOG.error(
