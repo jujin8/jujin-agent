@@ -219,7 +219,6 @@ LLM 配置（诊断必需）：`LLM_API_KEY`（或 `DEEPSEEK_API_KEY`）+ `LLM_B
 
 - `docs/architecture.md` — **目标架构**：App → Nginx → BFF → Agent → Provider；身份、LLM、计费边界
 - `docs/bff-agent-chat-contract.md` — BFF → Agent 流式聊天与账单契约（V1）
-- `docs/infra-assessment.md` — 2026-11-14 基础设施评估快照（含历史架构讨论）
 - `AGENTS.md` — 项目工作指南（架构总览、API 端点速查、数据层、诊断引擎、IoC 约定）
 - `STORAGE.md` — 存储布局：三个根、五个公开库、私有根目录树
 - `scripts/*.sh` — 六道架构断言；查法与误报边界见 `docs/refactor-state.md` 的「五道守卫」

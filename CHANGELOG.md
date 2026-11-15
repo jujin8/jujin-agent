@@ -13,8 +13,8 @@
 - 契约明确：provider key 与 LLM 调用在 Agent，BFF 只保留身份/钱包/支付；
   `turn_end.billing` 由 Agent 产出，BFF 入账，不做 Agent→BFF 计费回边；
 - 新增 8 个测试；测试 1965 → 1973；
-- 新增 `docs/architecture.md` 作为唯一目标架构；旧 `bff-jujin-gateway-design`
-  已删除；`docs/infra-assessment.md` 增加历史快照说明。
+- 新增 `docs/architecture.md` 作为唯一目标架构；旧 `bff-jujin-gateway-design` 与
+  `docs/infra-assessment.md` 历史快照已删除。
 
 ---
 ## cloud 多副本注册接入（2026-11-14）
