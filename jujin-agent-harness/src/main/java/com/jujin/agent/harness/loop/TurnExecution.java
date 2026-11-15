@@ -18,6 +18,7 @@ import com.jujin.agent.runtime.core.AgentContentBlock;
 import com.jujin.agent.runtime.core.AgentReply;
 import com.jujin.agent.storage.evidence.EvidenceLedger;
 import com.jujin.agent.runtime.core.AgentModel;
+import com.jujin.agent.runtime.billing.AgentBill;
 import com.jujin.agent.runtime.core.ModelStopReason;
 import com.jujin.agent.runtime.core.ModelUsage;
 import com.jujin.agent.effects.ApprovalPolicy;
@@ -185,7 +186,8 @@ public final class TurnExecution {
      */
     public record Result(String text, boolean awaitingApproval, String stop, int turns,
                          int toolCalls, int toolFailures, java.util.List<String> approvalsAsked,
-                         java.util.List<AgentCitation> citations, AgentReply finalReply) {
+                         java.util.List<AgentCitation> citations, AgentReply finalReply,
+                         AgentBill billing) {
 
         public Result {
             approvalsAsked = approvalsAsked == null ? java.util.List.of()
@@ -203,14 +205,14 @@ public final class TurnExecution {
                       int toolCalls, int toolFailures, java.util.List<String> approvalsAsked,
                       java.util.List<AgentCitation> citations) {
             this(text, awaitingApproval, stop, turns, toolCalls, toolFailures,
-                approvalsAsked, citations, null);
+                approvalsAsked, citations, null, null);
         }
 
         /** 兼容未携带引用的既有调用方。 */
         public Result(String text, boolean awaitingApproval, String stop, int turns,
                       int toolCalls, int toolFailures, java.util.List<String> approvalsAsked) {
             this(text, awaitingApproval, stop, turns, toolCalls, toolFailures,
-                approvalsAsked, java.util.List.of(), null);
+                approvalsAsked, java.util.List.of(), null, null);
         }
 
         private static AgentReply replyOf(String text, String stop,

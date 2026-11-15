@@ -1,7 +1,20 @@
 # Changelog — 架构演进轮次
 
-> 最后更新: 2026-11-14 | jujin-agent v0.1.12
+> 最后更新: 2026-11-15 | jujin-agent v0.1.12
 
+## BFF → Agent 流式契约与 Agent 账单标记（2026-11-15）
+
+- 新增 `docs/bff-agent-chat-contract.md`：单请求 SSE、断开即取消、V1 不做恢复；
+- 新增 `POST /internal/v1/chat/stream` 路由占位：协商 `X-Agent-Protocol: 1` 与
+  `Accept: text/event-stream`，未实现时明确返回 501，不产生空 SSE；
+- 新增 `ChatStreamProtocol` 稳定协议常量；
+- 新增 `AgentBill` 值对象：金额/币种/价格版本/聚合 usage/按模型明细；
+  `TurnExecution.Result` 增加 `billing` 字段，先作为 Agent 计费落点；
+- 契约明确：provider key 与 LLM 调用在 Agent，BFF 只保留身份/钱包/支付；
+  `turn_end.billing` 由 Agent 产出，BFF 入账，不做 Agent→BFF 计费回边；
+- 新增 8 个测试；测试 1965 → 1973。
+
+---
 ## cloud 多副本注册接入（2026-11-14）
 
 - `jujin-agent-cloud` 增加 `freeway-cloud` 依赖；

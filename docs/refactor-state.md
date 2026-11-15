@@ -10,7 +10,7 @@
 | 项 | 值 |
 |---|---|
 | 模块数 | 17（`runtime / effects / storage / indicators / session / content / ledger / account / market / quant / judgment / assess / abilities / harness / app / cloud / cli`） |
-| 测试 | **1965 个，`mvn -o -DskipFrontend=true verify` BUILD SUCCESS**（六道构建护栏 + 上下文压缩离线评测 + 启动守卫） |
+| 测试 | **1973 个，`mvn -o -DskipFrontend=true verify` BUILD SUCCESS**（六道构建护栏 + 上下文压缩离线评测 + 启动守卫） |
 | 架构断言 | `scripts/check-retired.sh`（退场符号 + 模块依赖方向）、`scripts/check-deps.sh`（pom 声明 ↔ 实际引用）、`scripts/check-packages.sh`（quant 包依赖 DAG + 端口化债务**零容忍**）、`scripts/check-cycles.sh`（包级互相 import）、`scripts/check-unused-deps.sh`（外部依赖声明了却不用）、`scripts/check-spa-routes.sh`（前端顶层路由 ↔ SPA fallback 白名单）、`check-packages` ⑦（长活的唯一落点：`full(` 只许在 RunService、abilities 不得裸建线程）、`check-packages` ⑨（提示词装配的唯一落点：`PromptRules` 与 `SystemPrompts` 调用都只许在 `assess/render`，且 render 里装配点 ≥8）、`check-packages` ⑩（图机 `flow` 不得 import 任何节点实现；装配器不得逐个认识分析师）、`check-packages` ⑪（提示词**正文**只许在 `assess/render`，节点包里一个 text block 都不许有）、`check-packages` ⑫（业务日期只来自注入的 `Clock`，`judgment` 与 `assess/store` 不得直接 `LocalDate.now()`）——都绑在 `verify`；**各自的误报边界见下文「五道守卫」** |
 | 端口化债务 | **0** —— `abilities` / `app` 主源码对 `storage.db` 表级实现的 import 为 0；基线文件 `scripts/port-debt.txt` 为空，守卫**零容忍**（不是"只减不增"）。里程碑见「M1」 |
 | 成品 jar | `jujin-agent-app/target/jujin-agent.jar` 16.0 MB；TUI `jujin-agent-cli-0.1.12.jar` 1.7 MB |
@@ -34,6 +34,17 @@
 ---
 
 ## 1. 已完成
+
+### BFF → Agent 流式契约与 Agent 账单标记（2026-11-15）
+
+- 契约落盘 `docs/bff-agent-chat-contract.md`：App → Nginx → BFF → Agent → Provider；
+  provider key/LLM 调用/计价/账单在 Agent，BFF 只保留身份、钱包、支付；
+- 新增 `POST /internal/v1/chat/stream` 路由占位：校验 `X-Agent-Protocol: 1` 与
+  `Accept: text/event-stream`，未实现时返回 501，不伪造 SSE；
+- 新增 `ChatStreamProtocol`（协议版本/头/占位错误码）；
+- 新增 `AgentBill`（金额、币种、价格版本、聚合 usage、按模型明细），
+  `TurnExecution.Result` 增加 `billing` 字段；真实计价/账本尚未接入；
+- 测试 1965 → 1973；`mvn -o -DskipFrontend=true verify` 通过。
 
 ### Freeway 2.0.0-SNAPSHOT 适配（2026-11-13）
 

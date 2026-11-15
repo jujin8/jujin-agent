@@ -39,6 +39,7 @@ import com.jujin.agent.cloud.store.PostgresWatchlistStore;
 import com.jujin.agent.app.SharedAppModule;
 import com.jujin.agent.web.handler.AnalysisCnDiagnosisHandlers;
 import com.jujin.agent.web.handler.ChatHandlers;
+import com.jujin.agent.web.handler.ChatStreamHandlers;
 import com.jujin.agent.web.handler.SessionHandlers;
 import com.jujin.freeway.http.filter.HttpFilter;
 import com.jujin.freeway.http.route.Route;
@@ -147,6 +148,7 @@ public final class AgentCloudModule implements ModuleEx {
 
         var routes = binder.contribute(Route.class);
         routes.add(Route.post("/internal/v1/chat", ChatHandlers.SendMessage.class));
+        routes.add(Route.post("/internal/v1/chat/stream", ChatStreamHandlers.Stream.class));
         routes.add(Route.post("/internal/v1/chat/async", ChatHandlers.SendMessageAsync.class));
         routes.add(Route.get("/internal/v1/sessions", SessionHandlers.ListSessions.class));
         routes.add(Route.get("/internal/v1/sessions/{id}/events", SessionHandlers.Events.class));
