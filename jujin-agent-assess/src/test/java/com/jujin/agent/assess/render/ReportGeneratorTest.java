@@ -41,14 +41,15 @@ class ReportGeneratorTest {
 
     @Test
     void noStrategyRendersNoStrategyCard() {
-        String html = ReportGenerator.toHtml(result("x", "计划"));
+        String html = ReportGenerator.toHtml(result("x", "计划"), null, com.jujin.agent.storage.Market.CN);
         assertFalse(html.contains("诊断策略"), "兼容入口不应凭空造策略卡");
     }
 
     @Test
     void failureSentinelRendersAsAlertBlock() {
         String html = ReportGenerator.toHtml(
-            result("交易方案生成失败: LLM 响应缺少 llm_trader_strategy", "正常计划"));
+            result("交易方案生成失败: LLM 响应缺少 llm_trader_strategy", "正常计划"),
+            null, com.jujin.agent.storage.Market.CN);
         assertTrue(html.contains("<div class=\"fail\">"),
             "哨兵文本必须以警示块呈现，不能混入正文");
         assertTrue(html.contains("交易方案生成失败"), html);
@@ -63,7 +64,7 @@ class ReportGeneratorTest {
             ①竞价只观察
             ②低开放弃买入
             - 关注量能""";
-        String html = ReportGenerator.toHtml(result(plan, ""));
+        String html = ReportGenerator.toHtml(result(plan, ""), null, com.jujin.agent.storage.Market.CN);
         assertTrue(html.contains("<b>执行策略</b>"), "标签行→定义块: " + html);
         assertTrue(html.contains("<ol>"), "圈号行→有序列表");
         assertTrue(html.contains("<li>竞价只观察</li>"));
@@ -75,12 +76,12 @@ class ReportGeneratorTest {
     @Test
     void userTextIsEscapedAndEmptySectionsDrop() {
         String html = ReportGenerator.toHtml(
-            result("<script>alert(1)</script>", ""));
+            result("<script>alert(1)</script>", ""), null, com.jujin.agent.storage.Market.CN);
         assertFalse(html.contains("<script>alert"), "注入文本必须转义");
         assertTrue(html.contains("&lt;script&gt;"));
         // 空的 risk/exit/... 段渲染为空串：核心风险标题在内容空时不出现
         String withAll = ReportGenerator.toHtml(
-            result("x", "计划文本"));
+            result("x", "计划文本"), null, com.jujin.agent.storage.Market.CN);
         assertTrue(withAll.contains("投资计划"));
     }
 }

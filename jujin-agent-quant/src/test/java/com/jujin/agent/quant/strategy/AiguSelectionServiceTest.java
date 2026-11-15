@@ -22,7 +22,7 @@ class AiguSelectionServiceTest {
     private static StockScore score(String code, double aigu, double counter, double bear,
                                     double roadmap, double fundamental) {
         return new StockScore(code, "名称" + code, "行业",
-            60, fundamental, 50, 50, 50, 50, 50, aigu, 50, roadmap, bear, counter, 20);
+            60, fundamental, 50, 50, 50, 50, 50, aigu, 50, roadmap, bear, counter, 20, 0, 0, 0, 0);
     }
 
     private static AiguSelectionService.GateContext gate(double g) {

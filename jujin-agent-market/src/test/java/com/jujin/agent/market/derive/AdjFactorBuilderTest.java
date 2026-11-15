@@ -69,7 +69,7 @@ class AdjFactorBuilderTest {
 
     @Test
     void tencentMagnitudeWinsWhenEventIsDetectable() {
-        var pts = AdjFactorBuilder.build(List.of(div10派20()), bars(), magnitudePts());
+        var pts = AdjFactorBuilder.buildDetailed(List.of(div10派20()), bars(), magnitudePts()).points();
         assertEquals(1, pts.size(), "只有一个事件");
         assertEquals(LocalDate.of(2024, 4, 30), pts.get(0).date());
         // 倍率取新浪的 1.024509（与新浪 1.0245 一致），而非东财自算的 1.009687
@@ -82,7 +82,7 @@ class AdjFactorBuilderTest {
         var divs = List.of(
             div10派20(),
             new DividendRecord(LocalDate.of(2024, 7, 1), 0, 0, 0.5));
-        var pts = AdjFactorBuilder.build(divs, bars(LocalDate.of(2024, 6, 28)), magnitudePts());
+        var pts = AdjFactorBuilder.buildDetailed(divs, bars(LocalDate.of(2024, 6, 28)), magnitudePts()).points();
         assertEquals(2, pts.size(), "两个事件都要保留");
         // 按日期升序：先 04-30（新浪倍率），后 07-01（东财公式，倍率累计在前者之上）
         assertEquals(LocalDate.of(2024, 4, 30), pts.get(0).date());
@@ -95,7 +95,7 @@ class AdjFactorBuilderTest {
     @Test
     void eastMoneyOnlyEventFallsBackToOwnFormula() {
         // 腾讯完全检测不到 → 退化为东财公式，与旧实现等价（回归兼容）
-        var pts = AdjFactorBuilder.build(List.of(div10派20()), bars(), List.of());
+        var pts = AdjFactorBuilder.buildDetailed(List.of(div10派20()), bars(), List.of()).points();
         assertEquals(1, pts.size());
         assertEquals(209.63 / (209.63 - 2.011), pts.get(0).factor(), 1e-9);
     }
@@ -106,7 +106,7 @@ class AdjFactorBuilderTest {
         var divs = List.of(
             div10派20(),
             new DividendRecord(LocalDate.of(2024, 5, 2), 0, 0, 1.0));
-        var pts = AdjFactorBuilder.build(divs, bars(), magnitudePts());
+        var pts = AdjFactorBuilder.buildDetailed(divs, bars(), magnitudePts()).points();
         assertEquals(1, pts.size(), "区间倍率覆盖两个事件");
         assertEquals(SI_EVENT_MULT, pts.get(0).factor(), 1e-6);
     }
@@ -114,7 +114,7 @@ class AdjFactorBuilderTest {
     @Test
     void tencentOnlyEventIsNotDropped() {
         // 东财漏记、腾讯检测到的事件必须保留，否则复权序列断裂
-        var pts = AdjFactorBuilder.build(new ArrayList<>(), bars(), magnitudePts());
+        var pts = AdjFactorBuilder.buildDetailed(new ArrayList<>(), bars(), magnitudePts()).points();
         assertEquals(1, pts.size());
         // 事件日 = 新因子生效的那个腾讯点（2024-04-30），倍率 = 区间倍率
         assertEquals(LocalDate.of(2024, 4, 30), pts.get(0).date());
@@ -123,9 +123,9 @@ class AdjFactorBuilderTest {
 
     @Test
     void noEventsNoPoints() {
-        assertTrue(AdjFactorBuilder.build(List.of(), List.of(), List.of()).isEmpty());
+        assertTrue(AdjFactorBuilder.buildDetailed(List.of(), List.of(), List.of()).points().isEmpty());
         // 只有腾讯源：产出其区间倍率（1 个可算区间）
-        assertEquals(1, AdjFactorBuilder.build(List.of(), List.of(), magnitudePts()).size());
+        assertEquals(1, AdjFactorBuilder.buildDetailed(List.of(), List.of(), magnitudePts()).points().size());
     }
 
     @Test
@@ -133,7 +133,7 @@ class AdjFactorBuilderTest {
         // 除权日前后都取不到收盘价（新上市/长期停牌）→ 该事件跳过，不产出错误倍率
         var divs = List.of(
             new DividendRecord(LocalDate.of(2024, 3, 1), 0, 0, 1.0));
-        var pts = AdjFactorBuilder.build(divs, List.<KLineBar>of(), List.of());
+        var pts = AdjFactorBuilder.buildDetailed(divs, List.<KLineBar>of(), List.of()).points();
         assertTrue(pts.isEmpty(), "取不到前收盘价时必须跳过而非瞎算");
     }
 

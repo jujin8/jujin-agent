@@ -43,15 +43,6 @@ class ScoreSlotConsistencyTest {
     }
 
     @Test
-    void aliasesResolveToTheSameSlotAsCanonicalId() {
-        assertEquals(ScoreSlot.MOMENTUM, ScoreSlot.ofId("trend").orElseThrow());
-        assertEquals(ScoreSlot.MOMENTUM, ScoreSlot.ofId("mom").orElseThrow());
-        assertEquals(ScoreSlot.GARP, ScoreSlot.ofId("growth").orElseThrow());
-        assertEquals(ScoreSlot.VALUE, ScoreSlot.ofId("valuecontrarian").orElseThrow());
-        assertEquals(ScoreSlot.AIGU, ScoreSlot.ofId("PULLBACK").orElseThrow(), "大小写不敏感");
-    }
-
-    @Test
     void unknownIdIsEmpty() {
         assertTrue(ScoreSlot.ofId("no-such-strategy").isEmpty());
         assertTrue(ScoreSlot.ofId(null).isEmpty());
@@ -92,6 +83,6 @@ class ScoreSlotConsistencyTest {
             /* tech */ 50, /* fundamental */ 50, /* sentiment */ 50, /* flow */ 50,
             value, momentum, garp, aigu,
             /* valuation */ 50, /* roadmap */ 50, /* bearStrike */ 50,
-            /* counterStrike */ 50, /* consolZone */ 50);
+            /* counterStrike */ 50, /* consolZone */ 50, 0, 0, 0, 0);
     }
 }

@@ -190,7 +190,7 @@ public final class TurnExecution {
     }
 
     /** 系统提示的**静态正文**（不随轮变化的规则部分）。 */
-    public static final String SYSTEM_PROMPT = ChatPrompt.core();
+    public static final String SYSTEM_PROMPT = ChatPrompt.CORE;
 
     /** 本轮结果（给 TurnRunner 的返回值）。 */
     
@@ -215,21 +215,6 @@ public final class TurnExecution {
             }
             // 最终 AgentReply 是引用的唯一落点；列表字段保留给既有调用方/测试。
             citations = finalReply.citations();
-        }
-
-        /** 兼容只带 citations 的调用方。 */
-        public Result(String text, boolean awaitingApproval, String stop, int turns,
-                      int toolCalls, int toolFailures, java.util.List<String> approvalsAsked,
-                      java.util.List<AgentCitation> citations) {
-            this(text, awaitingApproval, stop, turns, toolCalls, toolFailures,
-                approvalsAsked, citations, null, null);
-        }
-
-        /** 兼容未携带引用的既有调用方。 */
-        public Result(String text, boolean awaitingApproval, String stop, int turns,
-                      int toolCalls, int toolFailures, java.util.List<String> approvalsAsked) {
-            this(text, awaitingApproval, stop, turns, toolCalls, toolFailures,
-                approvalsAsked, java.util.List.of(), null, null);
         }
 
         private static AgentReply replyOf(String text, String stop,
@@ -404,11 +389,12 @@ public final class TurnExecution {
             if (tools.specs().isEmpty()) {
                 // 空工具集要明说：否则模型只能干聊，用户会以为"它不会用工具"
                 return new Result("当前没有可用能力（能力池为空）—— 这是部署问题，请检查能力注册。",
-                    false, "NO_TOOLS", 0, 0, 0, java.util.List.of());
+                    false, "NO_TOOLS", 0, 0, 0, java.util.List.of(),
+                    java.util.List.of(), null, null);
             }
             if (model == null) {
                 return new Result("agent 路径不可用：未配置 LLM 客户端。", false, "NO_MODEL", 0, 0, 0,
-                    java.util.List.of());
+                    java.util.List.of(), java.util.List.of(), null, null);
             }
 
             // ── 本轮系统提示：日期 / 账户 / 画像 / 长期记忆 ──────────────

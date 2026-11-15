@@ -20,13 +20,6 @@ public record BacktestConfig(
     /** 参数覆盖（形态还原门控阈值等）— 逐次回测可传，落在结果 JSON 里可复现。 */
     Map<String, Double> overrides
 ) {
-    /** 兼容构造（无覆盖）。 */
-    public BacktestConfig(LocalDate startDate, LocalDate endDate, double initialCapital,
-                          double stampTax, double commission, double slippage,
-                          String benchmarkCode, double minCommission, double transferFee) {
-        this(startDate, endDate, initialCapital, stampTax, commission, slippage,
-            benchmarkCode, minCommission, transferFee, Map.of());
-    }
     /** 现行费率（2023-08-28 起）：印花税 0.05% 仅卖出。 */
     public static final double DEFAULT_STAMP_TAX = 0.0005;
     public static final double DEFAULT_COMMISSION = 0.00025;
@@ -39,7 +32,7 @@ public record BacktestConfig(
     public static BacktestConfig standard(LocalDate startDate, LocalDate endDate) {
         return new BacktestConfig(startDate, endDate, 1.0,
             DEFAULT_STAMP_TAX, DEFAULT_COMMISSION, DEFAULT_SLIPPAGE,
-            DEFAULT_BENCHMARK, DEFAULT_MIN_COMMISSION, DEFAULT_TRANSFER_FEE);
+            DEFAULT_BENCHMARK, DEFAULT_MIN_COMMISSION, DEFAULT_TRANSFER_FEE, Map.of());
     }
 
     public BacktestConfig {

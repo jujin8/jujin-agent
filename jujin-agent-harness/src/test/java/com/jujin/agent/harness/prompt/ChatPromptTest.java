@@ -77,7 +77,6 @@ class ChatPromptTest {
     void emptyContextStillHasCore() {
         assertFalse(ChatPrompt.build(null).isBlank());
         assertFalse(ChatPrompt.build(ChatContext.empty()).isBlank());
-        assertEquals(ChatPrompt.CORE, ChatPrompt.core());
         assertTrue(ChatPrompt.coreChars() > 500);
     }
 

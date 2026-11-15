@@ -360,17 +360,12 @@ public final class AttributionStore implements AttributionStorePort {
     // ═══════════════════════════════════════════════════════════
 
     /**
-     * 最近的决策（含回填结果），按日期倒序；兼容旧调用，默认只看真实诊断
+     * 最近的决策（含回填结果），按日期倒序；默认只看真实诊断
      * （回测判断不该混进 PM 校准）。
      *
      * <p>回填字段**原样透出 null**：未回填 ≠ 收益 0。统计侧必须分开算，
      * 否则"刚下的判断"会被当成"零收益"拉低平均。
      */
-    public java.util.List<com.jujin.agent.storage.port.DecisionHistoryPort.DecisionRecord>
-            recentDecisions(String accountId, String style, int limit) {
-        return recentDecisions(accountId, style, "diagnosis", limit);
-    }
-
     @Override
     public java.util.List<com.jujin.agent.storage.port.DecisionHistoryPort.DecisionRecord>
             recentDecisions(String accountId, String style, String source, int limit) {
@@ -583,13 +578,6 @@ public final class AttributionStore implements AttributionStorePort {
                                   String ticker, String strategy, String decision,
                                   int position, Double confidence, Integer horizonDays,
                                   String quality, Integer coverage) {
-        /** 兼容旧构造。 */
-        public PendingDecision(String diagnosisId, LocalDate asOf, String market,
-                               String ticker, String strategy, String decision,
-                               int position, Double confidence, Integer horizonDays) {
-            this(diagnosisId, asOf, market, ticker, strategy, decision, position,
-                confidence, horizonDays, "UNKNOWN", null);
-        }
     }
 
     /**
@@ -666,22 +654,6 @@ public final class AttributionStore implements AttributionStorePort {
                             String strategy, String decision, int position, Double confidence,
                             int horizonDays, Double ret, Double excess, Double mae,
                             String quality, Integer coverage, String source) {
-        /** 兼容旧构造（测试/旧调用）：默认按诊断样本、可用质量。 */
-        public LedgerRow(String diagnosisId, LocalDate asOf, String market, String ticker,
-                         String strategy, String decision, int position, Double confidence,
-                         int horizonDays, Double ret, Double excess, Double mae) {
-            this(diagnosisId, asOf, market, ticker, strategy, decision, position, confidence,
-                horizonDays, ret, excess, mae, "OK", 7, "diagnosis");
-        }
-
-        /** 兼容质量语义之前的 14 参数构造。 */
-        public LedgerRow(String diagnosisId, LocalDate asOf, String market, String ticker,
-                         String strategy, String decision, int position, Double confidence,
-                         int horizonDays, Double ret, Double excess, Double mae,
-                         String quality, Integer coverage) {
-            this(diagnosisId, asOf, market, ticker, strategy, decision, position, confidence,
-                horizonDays, ret, excess, mae, quality, coverage, "diagnosis");
-        }
     }
 
     /** 已回填的决策（按 asOf 升序，最多 {@code limit} 条）。 */

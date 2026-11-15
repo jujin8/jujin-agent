@@ -26,14 +26,9 @@ import java.util.Map;
  */
 public interface StrategyPlugin {
 
-    /** 业务 id 别名规范化（CLI/API 兼容: trend→momentum、growth→garp、valuecontrarian→value 等）。 */
+    /** 业务 id 规范化：只做大小写/空白归一，不再接受历史别名。 */
     static String canonicalId(String strategyId) {
-        return switch (strategyId == null ? "" : strategyId.toLowerCase().strip()) {
-            case "value", "valuecontrarian" -> "value";
-            case "garp", "growth" -> "garp";
-            case "momentum", "mom", "trend" -> "momentum";
-            default -> strategyId.toLowerCase().strip();
-        };
+        return strategyId == null ? "" : strategyId.toLowerCase().strip();
     }
 
     // ── 元数据 ──────────────────────────────────────────────

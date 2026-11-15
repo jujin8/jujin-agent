@@ -1,9 +1,7 @@
 package com.jujin.agent.runtime.command;
 
-import com.jujin.agent.runtime.tool.AbilityContext;
 
 import java.util.List;
-import java.util.Map;
 
 /**
  * 产品命令总线 —— Web/TUI/Agent 的唯一执行入口。
@@ -19,10 +17,4 @@ public interface CommandBus {
     /** 执行一次带来源/幂等键的命令。 */
     CommandResult execute(CommandInvocation invocation);
 
-    /** 兼容调用：默认按 Agent 来源执行，不带幂等键。 */
-    default CommandResult execute(AbilityContext context, String commandId,
-                                  Map<String, Object> args) {
-        return execute(new CommandInvocation(context, commandId, args,
-            CommandOrigin.AGENT, null));
-    }
 }

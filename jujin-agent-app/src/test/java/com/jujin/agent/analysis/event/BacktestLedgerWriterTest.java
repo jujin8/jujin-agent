@@ -62,7 +62,7 @@ class BacktestLedgerWriterTest {
         writer.onStarted("run-1", "value");
         writer.onOrdersExecuted(ACC, "run-1", LocalDate.of(2026, 3, 2), List.of(enter("600519")));
 
-        assertTrue(store.recentDecisions(ACC, null, 50).isEmpty(), "默认视图不该看到回测行");
+        assertTrue(store.recentDecisions(ACC, null, "diagnosis", 50).isEmpty(), "默认视图不该看到回测行");
         assertEquals(1, store.recentDecisions(ACC, null, "backtest", 50).size());
     }
 

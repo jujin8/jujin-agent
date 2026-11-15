@@ -85,7 +85,7 @@ class EventProtocolTest {
     @Test
     void allEventTypesMapToStableNames() {
         assertEquals("turn_started", EventProtocol.typeOf(new AgentEvent.TurnStarted(1)));
-        assertEquals("model_responded", EventProtocol.typeOf(new AgentEvent.ModelResponded(1, 2, true)));
+        assertEquals("model_responded", EventProtocol.typeOf(new AgentEvent.ModelResponded(1, 2, true, List.of())));
         assertEquals("tool_started", EventProtocol.typeOf(new AgentEvent.ToolStarted(1, "c", "t")));
         assertEquals("tool_finished", EventProtocol.typeOf(new AgentEvent.ToolFinished(1, "c", "t", true, 5, null)));
         assertEquals("finished", EventProtocol.typeOf(

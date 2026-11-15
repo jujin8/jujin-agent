@@ -28,7 +28,7 @@ class WebAbilityTest {
 
     private static WebAbility tools(Path homeDir) {
         var docs = new DocumentStore(homeDir);
-        return new WebAbility(new com.jujin.agent.content.search.WebSearch("", ""),
+        return new WebAbility(new com.jujin.agent.content.search.WebSearch("", "", "https://api.deepseek.com"),
             com.jujin.agent.content.fetch.FetchChannel.localOnly(new WebFetcher()),
             new DocSearchStore(docs),
             new com.jujin.agent.content.search.SiteRegistry(java.util.Map.of()), docs);
@@ -92,7 +92,7 @@ class WebAbilityTest {
         docs.materialize("local", DocumentStore.Kind.WEB, "https://ex.example/news",
             "某页标题", "公司公告：控股股东拟减持不超过百分之二", false, "2024-06-01");
         var r = new ToolRegistry();
-        new WebAbility(new com.jujin.agent.content.search.WebSearch("", ""),
+        new WebAbility(new com.jujin.agent.content.search.WebSearch("", "", "https://api.deepseek.com"),
             com.jujin.agent.content.fetch.FetchChannel.localOnly(new WebFetcher()),
             new DocSearchStore(docs),
             new com.jujin.agent.content.search.SiteRegistry(java.util.Map.of()), docs).registerInto(r, "local");
@@ -127,7 +127,7 @@ class WebAbilityTest {
             new com.jujin.agent.content.search.SiteSpec("bing", "Bing",
                 "http://127.0.0.1:1/search?q={q}", Set.of("q"))));
         var r = new ToolRegistry();
-        new WebAbility(new com.jujin.agent.content.search.WebSearch("", ""),
+        new WebAbility(new com.jujin.agent.content.search.WebSearch("", "", "https://api.deepseek.com"),
             com.jujin.agent.content.fetch.FetchChannel.localOnly(new WebFetcher()),
             new DocSearchStore(docs), sites, docs).registerInto(r, "local");
 
@@ -284,7 +284,7 @@ class WebAbilityTest {
         };
         var gw = new com.jujin.agent.storage.evidence.EvidenceGateway(List.of(
             new com.jujin.agent.content.evidence.WebSearchSource(
-                new com.jujin.agent.content.search.WebSearch("", "")),
+                new com.jujin.agent.content.search.WebSearch("", "", "https://api.deepseek.com")),
             new com.jujin.agent.content.evidence.WebFetchSource(
                 com.jujin.agent.content.fetch.FetchChannel.localOnly(new WebFetcher())),
             new com.jujin.agent.content.evidence.LocalCorpusSource(new DocSearchStore(docs)),

@@ -32,31 +32,6 @@ public record StockScore(
         double aiguPullback   // 缩量回调质量（近20日回调腿：深度+缩量+不破位）
 ) {
     /**
-     * 兼容构造 — 未提供形态三件套时按 0 处理（现行 aigu 门控不读这几个因子，
-     * 0 表示"无基座"，对形态还原门控而言即不通过，安全方向）。
-     */
-    public StockScore(String code, String name, String industry,
-                      double techScore, double fundamentalScore, double sentimentScore, double flowScore,
-                      double valueScore, double momentumScore, double garpScore, double aiguScore,
-                      double valuationScore, double roadmapStage, double bearStrike,
-                      double counterStrike, double consolZone) {
-        this(code, name, industry, techScore, fundamentalScore, sentimentScore, flowScore,
-            valueScore, momentumScore, garpScore, aiguScore, valuationScore, roadmapStage,
-            bearStrike, counterStrike, consolZone, 0, 0, 0, 0);
-    }
-
-    /** 兼容构造 — 含三件套但无回调腿（旧数据文件）。 */
-    public StockScore(String code, String name, String industry,
-                      double techScore, double fundamentalScore, double sentimentScore, double flowScore,
-                      double valueScore, double momentumScore, double garpScore, double aiguScore,
-                      double valuationScore, double roadmapStage, double bearStrike,
-                      double counterStrike, double consolZone,
-                      double aiguBase, double aiguBear, double aiguStrike) {
-        this(code, name, industry, techScore, fundamentalScore, sentimentScore, flowScore,
-            valueScore, momentumScore, garpScore, aiguScore, valuationScore, roadmapStage,
-            bearStrike, counterStrike, consolZone, aiguBase, aiguBear, aiguStrike, 0);
-    }
-    /**
      * 按**槽位**取综合分 —— 排序的规范入口。
      *
      * <p>槽位由插件自己声明（{@code StrategyPlugin.slot()}），基座不再按字符串猜。

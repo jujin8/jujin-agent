@@ -140,7 +140,7 @@ class BacktestJobServiceTest {
     @Test
     void strategyAliasResolvesBeforeRejection() {
         assertEquals(503,
-            statusOf(service().submit(req("trend", "2024-01-02", "2024-03-01"), null)),
+            statusOf(service().submit(req("momentum", "2024-01-02", "2024-03-01"), null)),
             "别名解析通过后才会走到引擎就绪检查");
     }
 

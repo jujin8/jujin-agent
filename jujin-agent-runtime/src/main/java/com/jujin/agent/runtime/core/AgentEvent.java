@@ -19,10 +19,6 @@ public sealed interface AgentEvent {
             citations = citations == null ? List.of() : List.copyOf(citations);
         }
 
-        /** 兼容旧构造器：没有引用时默认空列表。 */
-        public ModelResponded(int turn, int toolCallCount, boolean hasText) {
-            this(turn, toolCallCount, hasText, List.of());
-        }
     }
 
     /** 开始执行一个工具调用。 */

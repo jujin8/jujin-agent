@@ -71,7 +71,7 @@ class PmRoutesTest {
     private static DecisionRecord rec(String action, Double ret) {
         return new DecisionRecord(LocalDate.of(2026, 11, 3), "CN", "600519", "value",
             "value", action, 25, 0.79, ret == null ? null : 5, ret, null, null,
-            ret == null ? null : Instant.parse("2026-11-10T00:00:00Z"));
+            ret == null ? null : Instant.parse("2026-11-10T00:00:00Z"), "OK", 7);
     }
 
     private static String render(List<DecisionRecord> records, @TempDir Path dir) throws Exception {

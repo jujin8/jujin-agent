@@ -111,17 +111,10 @@ public record InvestStyle(
         MOMENTUM, VALUE, GARP, QUANT
     );
 
-    /** Lookup by id. Supports aliases: "trend" → momentum, "valueContrarian"/"value" → value, "growth" → garp. */
+    /** Lookup by canonical id; no historical aliases. */
     public static InvestStyle of(String id) {
         if (id == null || id.isBlank()) return VALUE;
-        // 投资风格别名规范化（与 StrategyPlugin.canonicalId 对齐；aigu 无独立风格，归 value）
-        String normalized = switch (id.toLowerCase()) {
-            case "trend", "momentum", "mom" -> "momentum";
-            case "value", "valuecontrarian", "aigu" -> "value";
-            case "growth", "garp" -> "garp";
-            case "quant", "quantitative" -> "quant";
-            default -> id;
-        };
+        String normalized = id.toLowerCase().strip();
         return ALL.stream().filter(p -> p.id().equalsIgnoreCase(normalized))
             .findFirst().orElse(VALUE);
     }

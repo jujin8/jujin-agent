@@ -52,7 +52,7 @@ class ValueStrategyTest {
     }
 
     private DateContext ctx(MarketSnapshot snap, List<Position> pos, List<StockScore> r) {
-        return new DateContext(DATE, snap, pos, 1_000_000, r);
+        return new DateContext(DATE, snap, pos, 1_000_000, r, java.util.Map.of());
     }
 
     @Test
@@ -77,7 +77,7 @@ class ValueStrategyTest {
     void noEnter_whenAiguBearStrikeHigh() {
         // bearStrike=75 > 60 → 空头发力中, 暂缓入场
         var bearRanked = List.of(new StockScore("000001", "平安银行", "银行",
-            50, 60, 50, 50, 70, 50, 50, 50, 65, 10, 75, 50, 50));
+            50, 60, 50, 50, 70, 50, 50, 50, 65, 10, 75, 50, 50, 0, 0, 0, 0));
         var orders = run(strategy, ctx(snapshot, List.of(), bearRanked));
         var enters = orders.stream().filter(o -> o instanceof Order.Enter).toList();
         assertTrue(enters.isEmpty(), "AIGU 空头杀伤高不应入场");

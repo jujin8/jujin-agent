@@ -92,7 +92,7 @@ public final class BatchScoringService {
      *
      * @param date     日期
      * @param topN     返回前 N 名（0 = 全部）
-     * @param strategy 策略筛选: "value"|"momentum"|"growth"|"garp"|null
+     * @param strategy 策略筛选: "value"|"momentum"|"garp"|null
      */
     public List<StockScore> queryScores(LocalDate date, int topN, String strategy) {
         var file = scoresFile(date);

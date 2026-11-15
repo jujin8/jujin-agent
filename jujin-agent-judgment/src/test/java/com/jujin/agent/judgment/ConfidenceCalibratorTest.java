@@ -20,7 +20,7 @@ class ConfidenceCalibratorTest {
 
     private static DecisionRecord d(String action, double conf, double ret) {
         return new DecisionRecord(LocalDate.of(2026, 11, 1), "CN", "600519", "value",
-            "value", action, 25, conf, 5, ret, null, null, Instant.parse("2026-11-08T00:00:00Z"));
+            "value", action, 25, conf, 5, ret, null, null, Instant.parse("2026-11-08T00:00:00Z"), "OK", 7);
     }
 
     /** 样本不足时**原样返回** —— 拿 3 条数据校准比不校准更危险。 */
@@ -86,7 +86,7 @@ class ConfidenceCalibratorTest {
         var records = new ArrayList<DecisionRecord>();
         for (int i = 0; i < 12; i++) {
             records.add(new DecisionRecord(LocalDate.of(2026, 11, 1), "CN", "600519", "value",
-                "value", "BUY", 25, 0.9, 5, null, null, null, null));
+                "value", "BUY", 25, 0.9, 5, null, null, null, null, "OK", 7));
         }
         var cal = ConfidenceCalibrator.fit(records);
         assertEquals(0, cal.samples());

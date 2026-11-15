@@ -24,7 +24,7 @@ class BatchScoringFilterTest {
     private static StockScore score(String code, double value, double momentum,
                                     double garp, double aigu, double tech, double fund) {
         return new StockScore(code, code, "测试",
-            tech, fund, 50, 50, value, momentum, garp, aigu, 50, 50, 50, 50, 50);
+            tech, fund, 50, 50, value, momentum, garp, aigu, 50, 50, 50, 50, 50, 0, 0, 0, 0);
     }
 
     /** 三个 aigu 变体必须按 aiguScore 过滤 —— 这是本次修复的核心。 */
@@ -67,7 +67,7 @@ class BatchScoringFilterTest {
         var s = score("X", 90, 90, 90, 90, 90, 90);
 
         assertEquals(service().filterByStrategy(List.of(s), "garp").size(),
-            service().filterByStrategy(List.of(s), "growth").size());
+            service().filterByStrategy(List.of(s), "garp").size());
     }
 
     /** 未知策略保持原行为：不过滤，而不是默默套 value 口径。 */

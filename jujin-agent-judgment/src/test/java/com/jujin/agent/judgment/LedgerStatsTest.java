@@ -19,7 +19,7 @@ class LedgerStatsTest {
                                                   Double ret, Double excess, Double mae) {
         return new AttributionStore.LedgerRow("id-" + strategy + decision + confidence + horizon
             + ret, LocalDate.of(2024, 1, 2), "CN", "600519", strategy, decision, 20,
-            confidence, horizon, ret, excess, mae);
+            confidence, horizon, ret, excess, mae, "OK", 7, "diagnosis");
     }
 
     /** 方向口径：BUY 期望涨、SELL 期望跌 —— 不能一律"涨=对"。 */
@@ -162,9 +162,11 @@ class LedgerStatsTest {
     @Test
     void failedQualityAndZeroConfidenceAreExcluded() {
         var failed = new AttributionStore.LedgerRow("failed", LocalDate.of(2024, 1, 2), "CN",
-            "600519", "value", "HOLD", 0, 0.0, 40, 0.1, 0.05, -0.01, "FAILED", 0);
+            "600519", "value", "HOLD", 0, 0.0, 40, 0.1, 0.05, -0.01,
+            "FAILED", 0, "diagnosis");
         var zeroConf = new AttributionStore.LedgerRow("zero", LocalDate.of(2024, 1, 3), "CN",
-            "600519", "value", "BUY", 20, 0.0, 40, 0.1, 0.05, -0.01, "OK", 7);
+            "600519", "value", "BUY", 20, 0.0, 40, 0.1, 0.05, -0.01,
+            "OK", 7, "diagnosis");
 
         var failedOnly = LedgerStats.computeOf(List.of(failed));
         assertEquals(0, failedOnly.totalRows(), "失败诊断不进可用样本");

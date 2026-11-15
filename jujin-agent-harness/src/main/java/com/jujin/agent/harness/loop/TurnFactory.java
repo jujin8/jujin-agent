@@ -91,31 +91,6 @@ public final class TurnFactory {
             citations = citations == null ? java.util.List.of() : java.util.List.copyOf(citations);
         }
 
-        /** 兼容七参调用（没有账单时默认 null）。 */
-        public TurnOutcome(String text, String error, boolean awaitingUser, RejectReason reason,
-                           boolean aborted, String stop,
-                           java.util.List<com.jujin.agent.runtime.core.AgentCitation> citations) {
-            this(text, error, awaitingUser, reason, aborted, stop, citations, null);
-        }
-
-        /** 兼容四参调用（aborted 默认 false）。 */
-        public TurnOutcome(String text, String error, boolean awaitingUser, RejectReason reason) {
-            this(text, error, awaitingUser, reason, false, null, java.util.List.of(), null);
-        }
-
-        /** 兼容五参调用（没有 stop/引用时默认空）。 */
-        public TurnOutcome(String text, String error, boolean awaitingUser, RejectReason reason,
-                           boolean aborted) {
-            this(text, error, awaitingUser, reason, aborted, null, java.util.List.of(), null);
-        }
-
-        /** 兼容六参调用（只带引用）。 */
-        public TurnOutcome(String text, String error, boolean awaitingUser, RejectReason reason,
-                           boolean aborted,
-                           java.util.List<com.jujin.agent.runtime.core.AgentCitation> citations) {
-            this(text, error, awaitingUser, reason, aborted, null, citations, null);
-        }
-
         public boolean ok() {
             return error == null;
         }
@@ -171,7 +146,8 @@ public final class TurnFactory {
         settleSteers(account, sessionId, turn.stoppedByUser());
         if (!turn.ok()) {
             if (turn.reason() == null) recorder.assistantStatus(false, null, "ERROR");
-            return new TurnOutcome(null, turn.error(), false, turn.reason(), turn.stoppedByUser());
+            return new TurnOutcome(null, turn.error(), false, turn.reason(), turn.stoppedByUser(),
+                null, java.util.List.of(), null);
         }
         var r = ref.get();
         String text = r == null || r.text() == null ? "" : r.text();

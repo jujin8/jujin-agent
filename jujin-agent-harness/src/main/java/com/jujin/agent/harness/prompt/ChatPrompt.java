@@ -108,11 +108,6 @@ public final class ChatPrompt {
         return sb.toString();
     }
 
-    /** 没有上下文时的兼容入口（等价于 {@link #CORE}）。 */
-    public static String core() {
-        return CORE;
-    }
-
     static String weekday(LocalDate d) {
         if (d == null) return "";
         return switch (d.getDayOfWeek()) {

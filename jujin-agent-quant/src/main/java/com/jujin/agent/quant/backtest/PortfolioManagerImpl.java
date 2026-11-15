@@ -51,16 +51,6 @@ public final class PortfolioManagerImpl implements PortfolioManager {
 
     /** 等额分配: 按 enterCount 等分现金，每只最高限额由 singleMaxPct 控制。 */
 
-    /** 便捷构造 — 无仓位上限，兼容旧调用方和测试。初始资金 100 万，单票 100%，无缓冲。 */
-    public PortfolioManagerImpl(double initialCapital) {
-        this(initialCapital, 1.0, 0.0, false);
-    }
-
-    /** 便捷构造 — 带风控上限，无逆向模式。 */
-    public PortfolioManagerImpl(double initialCapital, double singleMaxPct, double cashBufferPct) {
-        this(initialCapital, singleMaxPct, cashBufferPct, false);
-    }
-
     /**
      * 全参数构造。
      *

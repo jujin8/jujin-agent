@@ -34,6 +34,7 @@ check() {
 
 # ── 2026-11-15：P2 兼容项退场 ───────────────────────────────
 check "DEEPSEEK_API_KEY" "LLM key 只认 LLM_API_KEY；厂商别名回退已删除"
+check "valuecontrarian" "策略别名已删除，只接受 canonical strategy id"
 
 legacy_root_links=$(grep -n 'createSymbolicLink'     jujin-agent-market/src/main/java/com/jujin/agent/market/wiring/StorageWiring.java 2>/dev/null || true)
 if [ -n "$legacy_root_links" ]; then

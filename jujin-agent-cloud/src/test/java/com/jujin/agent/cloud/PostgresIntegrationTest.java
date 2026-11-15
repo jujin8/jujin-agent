@@ -62,7 +62,7 @@ class PostgresIntegrationTest {
             "HOLD", 20, 0.6));
 
         assertEquals(1, ledger.decisionCount(account), "幂等 upsert 只能留一行");
-        var recent = ledger.recentDecisions(account, "value", 10);
+        var recent = ledger.recentDecisions(account, "value", "diagnosis", 10);
         assertEquals("HOLD", recent.get(0).decision(), "第二次写入必须覆盖");
     }
 

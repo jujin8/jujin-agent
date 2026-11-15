@@ -9,7 +9,7 @@ class WebSearchTest {
 
     @Test
     void noConfig_degradesExplicitly_notSilently() {
-        var ws = new WebSearch("", "");
+        var ws = new WebSearch("", "", "https://api.deepseek.com");
 
         var r = ws.search(SearchQuery.of("央行 降准"));
 

@@ -84,11 +84,6 @@ public final class ReportGenerator {
         """;
     }
 
-    /** 兼容入口：未指定策略/市场（旧调用与测试）。 */
-    public static String toHtml(DiagnosisResult r) {
-        return toHtml(r, null, com.jujin.agent.storage.Market.CN);
-    }
-
     public static String toHtml(DiagnosisResult r, InvestStyle style,
                                 com.jujin.agent.storage.Market market) {
         StringBuilder body = new StringBuilder();

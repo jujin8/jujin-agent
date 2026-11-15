@@ -2,6 +2,18 @@
 
 > 最后更新: 2026-11-15 | jujin-agent v0.1.12
 
+## P3 内部兼容与旧别名清理（2026-11-15）
+
+- 策略历史别名退场：只接受 canonical id，`trend`/`growth`/`valuecontrarian`/
+  `mom`/`quantitative` 不再自动映射；
+- 删除内部兼容构造器/入口：轮次结果、回测配置、组合管理器、日期上下文、
+  证据账本、决策历史、AgentLoop Outcome、ChatPrompt、WebSearch、CommandBus、
+  DataBackfill、AdjFactorBuilder、AttributionStore 的旧重载；
+- BFF `BFF_AGENT_JWT_ISSUER` 不再跟随 `BFF_JWT_ISSUER`；
+- 新增 `LegacyApiRetiredTest` 反射护栏，并用 `check-retired.sh` 锁住别名；
+- 测试：Agent 1986 → 1981；`mvn -o clean -DskipFrontend=true verify` 通过。
+
+---
 ## P2 兼容项清理（2026-11-15）
 
 - 删除 `DEEPSEEK_API_KEY` 别名，LLM key 只认 `LLM_API_KEY`；

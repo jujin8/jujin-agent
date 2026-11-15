@@ -6,7 +6,6 @@ import com.jujin.agent.runtime.command.CommandHandler;
 import com.jujin.agent.runtime.command.CommandInvocation;
 import com.jujin.agent.runtime.command.CommandOrigin;
 import com.jujin.agent.runtime.command.CommandResult;
-import com.jujin.agent.runtime.tool.AbilityContext;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -106,13 +105,5 @@ public final class SimpleCommandBus implements CommandBus {
             }
         }
         return result;
-    }
-
-    /** 兼容旧入口：Agent 来源、无幂等键。 */
-    @Override
-    public CommandResult execute(AbilityContext context, String commandId,
-                                 Map<String, Object> args) {
-        return execute(new CommandInvocation(context, commandId, args,
-            CommandOrigin.AGENT, null));
     }
 }

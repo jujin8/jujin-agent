@@ -39,7 +39,8 @@ class SimpleCommandBusTest {
                     "完成"));
 
         assertEquals(1, bus.descriptors().size());
-        var r = bus.execute(AbilityContext.local("CN"), "demo", Map.of("x", "1"));
+        var r = bus.execute(new CommandInvocation(AbilityContext.local("CN"), "demo",
+            Map.of("x", "1"), CommandOrigin.AGENT, null));
 
         assertEquals(ToolStatus.OK, r.status());
         assertEquals("local", r.data().get("account"));
@@ -57,7 +58,8 @@ class SimpleCommandBusTest {
 
     @Test
     void unknownCommandIsFailureWithReason() {
-        var r = new SimpleCommandBus().execute(AbilityContext.local("CN"), "nope", Map.of());
+        var r = new SimpleCommandBus().execute(new CommandInvocation(AbilityContext.local("CN"),
+            "nope", Map.of(), CommandOrigin.AGENT, null));
         assertEquals(ToolStatus.FAILED, r.status());
         assertTrue(r.message().contains("未知命令"), r.message());
     }
@@ -67,7 +69,8 @@ class SimpleCommandBusTest {
         var bus = new SimpleCommandBus().register(descriptor("boom"), (ctx, args) -> {
             throw new IllegalStateException("数据库忙");
         });
-        var r = bus.execute(AbilityContext.local("CN"), "boom", Map.of());
+        var r = bus.execute(new CommandInvocation(AbilityContext.local("CN"), "boom",
+            Map.of(), CommandOrigin.AGENT, null));
         assertEquals(ToolStatus.FAILED, r.status());
         assertTrue(r.message().contains("数据库忙"), r.message());
     }

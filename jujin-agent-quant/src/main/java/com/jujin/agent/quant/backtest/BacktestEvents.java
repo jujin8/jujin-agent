@@ -40,10 +40,5 @@ public sealed interface BacktestEvents {
     record OrderExecuted(String runId, LocalDate date, List<Order> orders,
                          Map<String, PortfolioManager.ExitFill> exitFills, double nav,
                          Map<String, Double> scores) implements BacktestEvents {
-        /** 兼容旧调用（无分数）。 */
-        public OrderExecuted(String runId, LocalDate date, List<Order> orders,
-                             Map<String, PortfolioManager.ExitFill> exitFills, double nav) {
-            this(runId, date, orders, exitFills, nav, Map.of());
-        }
     }
 }

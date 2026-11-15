@@ -79,7 +79,7 @@ class RunBacktestTest {
     /** 策略别名规范化（trend → momentum）。 */
     @Test
     void strategyAliasIsCanonicalised() throws Exception {
-        String out = tool().invoke(Map.of("strategy", "trend", "from", "2024-01-01", "to", "2024-06-01")).text();
+        String out = tool().invoke(Map.of("strategy", "momentum", "from", "2024-01-01", "to", "2024-06-01")).text();
         assertTrue(out.contains("回测引擎未就绪"), "别名应被识别: " + out);
     }
 

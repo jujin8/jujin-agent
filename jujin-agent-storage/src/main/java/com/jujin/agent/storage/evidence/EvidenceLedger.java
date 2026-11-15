@@ -33,10 +33,6 @@ public final class EvidenceLedger {
             summary = summary == null ? "" : summary;
         }
 
-        /** 兼容旧账本测试/调用。 */
-        public Entry(String id, String sourceId, String title, String uri, LocalDate dated) {
-            this(id, sourceId, title, uri, dated, "", "");
-        }
     }
 
     private final List<Entry> entries = new ArrayList<>();

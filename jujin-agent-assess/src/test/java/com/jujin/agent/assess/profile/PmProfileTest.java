@@ -18,7 +18,7 @@ class PmProfileTest {
     private static DecisionRecord d(String action, Double ret) {
         return new DecisionRecord(LocalDate.of(2026, 11, 1), "CN", "600519", "value",
             "value", action, 30, 0.8, ret == null ? null : 5, ret, null, null,
-            ret == null ? null : Instant.parse("2026-11-08T00:00:00Z"));
+            ret == null ? null : Instant.parse("2026-11-08T00:00:00Z"), "OK", 7);
     }
 
     /** 未回填的不进胜率 —— 把 null 当 0 会把刚下的判断算成"零收益"。 */

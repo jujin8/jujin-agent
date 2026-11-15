@@ -40,7 +40,7 @@ class BacktestEngineTest {
             BacktestConfig.DEFAULT_SLIPPAGE,
             "000905",
             BacktestConfig.DEFAULT_MIN_COMMISSION,
-            BacktestConfig.DEFAULT_TRANSFER_FEE);
+            BacktestConfig.DEFAULT_TRANSFER_FEE, java.util.Map.of());
         portfolio = new PortfolioManagerImpl(INITIAL_CAPITAL, 0.25, 0.0, false);
         market = new TestMarketDataAccess();
         provider = new TestSignalProvider();

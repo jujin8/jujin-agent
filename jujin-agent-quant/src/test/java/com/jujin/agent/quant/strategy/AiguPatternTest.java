@@ -25,7 +25,7 @@ class AiguPatternTest {
     private static StockScore score(double aigu, double counter, double bear,
                                     double roadmap, double fundamental) {
         return new StockScore("600519", "贵州茅台", "白酒",
-            60, fundamental, 50, 50, 50, 50, 50, aigu, 50, roadmap, bear, counter, 20);
+            60, fundamental, 50, 50, 50, 50, 50, aigu, 50, roadmap, bear, counter, 20, 0, 0, 0, 0);
     }
 
     @Test
@@ -91,7 +91,7 @@ class AiguPatternTest {
                                       double roadmap, double bearStrike, double fundamental) {
         return new StockScore("600519", "贵州茅台", "白酒",
             60, fundamental, 50, 50, 50, 50, 50, aigu, 50, roadmap, bearStrike, 50, 20,
-            base, bear, strike);
+            base, bear, strike, 0);
     }
 
     @Test

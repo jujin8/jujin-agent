@@ -116,14 +116,16 @@ class TurnExecutionCancelTest {
     /** ABORTED 不算失败 —— 上层据此收成 IDLE 而不是 FAILED。 */
     @Test
     void abortedIsNotAFailure() {
-        var result = new TurnExecution.Result(null, false, "ABORTED", 1, 1, 0, List.of());
+        var result = new TurnExecution.Result(null, false, "ABORTED", 1, 1, 0,
+            List.of(), List.of(), null, null);
         assertNull(TurnExecution.failureReason(result), "用户主动停止不能记成故障");
     }
 
     /** 上下文溢出算失败（静默回一个"成功但残缺"的回答最危险）。 */
     @Test
     void contextOverflowIsAFailure() {
-        var r = new TurnExecution.Result(null, false, "CONTEXT_OVERFLOW", 5, 3, 0, List.of());
+        var r = new TurnExecution.Result(null, false, "CONTEXT_OVERFLOW", 5, 3, 0,
+            List.of(), List.of(), null, null);
         var why = TurnExecution.failureReason(r);
         assertNotNull(why, "必须报失败，不能当成正常收尾");
         assertTrue(why.contains("上下文"));
@@ -132,9 +134,11 @@ class TurnExecutionCancelTest {
     @Test
     void modelDoneAndMaxTurnsSemanticsUnchanged() {
         assertNull(TurnExecution.failureReason(
-            new TurnExecution.Result("有结论", false, "MODEL_DONE", 1, 0, 0, List.of())));
+            new TurnExecution.Result("有结论", false, "MODEL_DONE", 1, 0, 0,
+                List.of(), List.of(), null, null)));
         assertNotNull(TurnExecution.failureReason(
-            new TurnExecution.Result(null, false, "MAX_TURNS", 8, 9, 0, List.of())),
+            new TurnExecution.Result(null, false, "MAX_TURNS", 8, 9, 0,
+                List.of(), List.of(), null, null)),
             "没产出文本却触顶仍是失败");
     }
 }

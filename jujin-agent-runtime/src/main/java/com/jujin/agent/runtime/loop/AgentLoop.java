@@ -142,23 +142,6 @@ public final class AgentLoop {
             citations = citations == null ? List.of() : List.copyOf(citations);
         }
 
-        /** 旧构造器：没有结构化工具记录（兼容已有调用方/测试）。 */
-        public Outcome(String finalText, StopReason stop, int turns, int toolCalls,
-                       int toolFailures, List<AgentMessage> transcript, String error,
-                       int approvalsRequested, List<String> approvalsAsked) {
-            this(finalText, stop, turns, toolCalls, toolFailures, transcript, error,
-                approvalsRequested, approvalsAsked, List.of(), List.of());
-        }
-
-        /** 兼容未携带引用的既有调用方。 */
-        public Outcome(String finalText, StopReason stop, int turns, int toolCalls,
-                       int toolFailures, List<AgentMessage> transcript, String error,
-                       int approvalsRequested, List<String> approvalsAsked,
-                       List<ToolRun> toolRuns) {
-            this(finalText, stop, turns, toolCalls, toolFailures, transcript, error,
-                approvalsRequested, approvalsAsked, toolRuns, List.of());
-        }
-
         /** 是否正常结束（模型主动收尾）。 */
         public boolean normal() {
             return stop == StopReason.MODEL_DONE;

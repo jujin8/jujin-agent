@@ -155,11 +155,6 @@ public final class DataBackfillService {
         }
     }
 
-    /** 向后兼容 — 不带 sinceDate。 */
-    public BackfillProgress backfill(Set<String> phases, List<String> codes) {
-        return backfill(phases, codes, null);
-    }
-
     /** 读取当前进度（不启动采集）。 */
     public BackfillProgress loadProgress() {
         if (!Files.exists(progressFile)) return new BackfillProgress();
@@ -356,8 +351,8 @@ public final class DataBackfillService {
      *
      * <p>此处原先直接调 {@code AdjFactorStore.buildFromDividends}（纯东财旧口径）
      * 覆盖写盘，与实时采集路径一起构成"重推后被静默回退"的第二个根因
-     * （2026-10-16 统一）。{@code dayBars} 参数保留仅为兼容调用点，因子推导
-     * 由重推服务自行从 KlineStore 取数，确保与全市场重推同源。
+     * （2026-10-16 统一）。因子推导由重推服务自行从 KlineStore 取数，
+     * 确保与全市场重推同源。
      */
     private void refreshFactors(String code) {
         if (adjFactorRebuild == null) return;

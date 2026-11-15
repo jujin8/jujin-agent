@@ -49,7 +49,7 @@ class GarpStrategyTest {
     }
 
     private DateContext ctx(MarketSnapshot snap, List<Position> pos, List<StockScore> r) {
-        return new DateContext(DATE, snap, pos, 1_000_000, r);
+        return new DateContext(DATE, snap, pos, 1_000_000, r, java.util.Map.of());
     }
 
     @Test
@@ -109,7 +109,7 @@ class GarpStrategyTest {
         var pos = List.of(new Position("000001", "成长A", "", 1000, 10.0,
             DATE.minusDays(100), DATE.minusDays(99), 11.0));
         var roadmapRanked = List.of(new StockScore("000001", "成长A", "",
-            50, 50, 50, 50, 50, 50, 65, 50, 50, 5, 50, 50, 50));
+            50, 50, 50, 50, 50, 50, 65, 50, 50, 5, 50, 50, 50, 0, 0, 0, 0));
 
         var orders = run(strategy, ctx(snapshot, pos, roadmapRanked));
         var exits = orders.stream().filter(o -> o instanceof Order.Exit).toList();

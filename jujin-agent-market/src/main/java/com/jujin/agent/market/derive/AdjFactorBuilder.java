@@ -65,21 +65,6 @@ public final class AdjFactorBuilder {
     public record Result(List<FactorPoint> points, boolean mergedTrusted, String note) {}
 
     /**
-     * 合并推导复权变化点（兼容入口，见 {@link #buildDetailed}）。
-     *
-     * @param dividends  东财分红送转记录（每股口径）
-     * @param bars       真实价日 K 线（用于取除权日前收盘价；东财倍率计算用）
-     * @param magnitudePts 幅度源的累计因子点（升序；新浪 qfq，最新点为 1.0）
-     * @return 累计复权因子变化点（升序）；无任何事件时返回空列表
-     */
-    public static List<FactorPoint> build(
-            List<DividendRecord> dividends,
-            List<? extends KLineBar> bars,
-            List<FactorPoint> magnitudePts) {
-        return buildDetailed(dividends, bars, magnitudePts).points();
-    }
-
-    /**
      * 合并推导复权变化点 + <b>是否可信</b>。
      *
      * <p>健全性闸门（累计因子单调不减、点数 ≤60）拦下时返回纯东财退路，

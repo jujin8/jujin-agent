@@ -22,35 +22,6 @@ class InvestStyleTest {
     }
 
     @Test
-    void of_aliasTrendToMomentum() {
-        assertEquals("momentum", InvestStyle.of("trend").id());
-    }
-
-    @Test
-    void of_aliasGrowthToGarp() {
-        assertEquals("garp", InvestStyle.of("growth").id());
-        assertEquals("garp", InvestStyle.of("garp").id());
-    }
-
-    @Test
-    void of_aliasValueContrarian() {
-        assertEquals("value", InvestStyle.of("valuecontrarian").id());
-    }
-
-    @Test
-    void of_aliasQuantitative() {
-        assertEquals("quant", InvestStyle.of("quantitative").id());
-    }
-
-    @Test
-    void of_caseInsensitive() {
-        assertEquals("momentum", InvestStyle.of("MOMENTUM").id());
-        assertEquals("value", InvestStyle.of("VALUE").id());
-        assertEquals("garp", InvestStyle.of("Garp").id());
-        assertEquals("momentum", InvestStyle.of("Trend").id());
-    }
-
-    @Test
     void of_nullAndBlankFallbackToValue() {
         assertEquals("value", InvestStyle.of(null).id());
         assertEquals("value", InvestStyle.of("").id());

@@ -53,11 +53,11 @@ class MomentumStrategyTest {
     }
 
     private DateContext ctx(MarketSnapshot snap, List<StockScore> r) {
-        return new DateContext(DATE, snap, List.of(), 1_000_000, r);
+        return new DateContext(DATE, snap, List.of(), 1_000_000, r, java.util.Map.of());
     }
 
     private DateContext ctx(MarketSnapshot snap, List<Position> pos, List<StockScore> r) {
-        return new DateContext(DATE, snap, pos, 1_000_000, r);
+        return new DateContext(DATE, snap, pos, 1_000_000, r, java.util.Map.of());
     }
 
     @Test

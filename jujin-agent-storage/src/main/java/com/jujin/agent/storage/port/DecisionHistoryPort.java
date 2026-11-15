@@ -45,15 +45,6 @@ public interface DecisionHistoryPort {
                           Integer horizonDays, Double retAtHorizon, Double excessAtHorizon,
                           Double mae, Instant backfilledAt, String quality, Integer coverage) {
 
-        /** 兼容旧构造：没有质量信息的历史记录按可用处理（旧调用/测试）。 */
-        public DecisionRecord(LocalDate asOf, String market, String ticker, String style,
-                              String strategy, String decision, int position, Double confidence,
-                              Integer horizonDays, Double retAtHorizon, Double excessAtHorizon,
-                              Double mae, Instant backfilledAt) {
-            this(asOf, market, ticker, style, strategy, decision, position, confidence,
-                horizonDays, retAtHorizon, excessAtHorizon, mae, backfilledAt, "OK", 7);
-        }
-
         /** 质量合格（OK/PARTIAL）；方向胜率/收益只需要这一层。 */
         public boolean qualityUsable() {
             return "OK".equals(quality) || "PARTIAL".equals(quality);

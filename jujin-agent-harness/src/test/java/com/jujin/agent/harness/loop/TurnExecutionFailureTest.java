@@ -15,7 +15,8 @@ import static org.junit.jupiter.api.Assertions.*;
 class TurnExecutionFailureTest {
 
     private static TurnExecution.Result r(String text, String stop) {
-        return new TurnExecution.Result(text, false, stop, 1, 0, 0, List.of());
+        return new TurnExecution.Result(text, false, stop, 1, 0, 0,
+            List.of(), List.of(), null, null);
     }
 
     @Test

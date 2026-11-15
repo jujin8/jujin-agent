@@ -42,11 +42,6 @@ public final class WebSearch {
         LOG.info("[websearch] provider={} ready={}", provider.id(), provider.ready());
     }
 
-    /** 兼容两参构造（测试/老调用点）：base 走默认。 */
-    public WebSearch(String providerName, String apiKey) {
-        this(providerName, apiKey, "https://api.deepseek.com");
-    }
-
     /** 供测试直接指定 provider。 */
     public WebSearch(SearchProvider provider) {
         this.provider = provider;

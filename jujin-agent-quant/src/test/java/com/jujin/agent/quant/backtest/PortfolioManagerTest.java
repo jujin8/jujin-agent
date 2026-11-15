@@ -41,7 +41,7 @@ class PortfolioManagerTest {
             BacktestConfig.DEFAULT_SLIPPAGE,
             BacktestConfig.DEFAULT_BENCHMARK,
             BacktestConfig.DEFAULT_MIN_COMMISSION,
-            BacktestConfig.DEFAULT_TRANSFER_FEE);
+            BacktestConfig.DEFAULT_TRANSFER_FEE, java.util.Map.of());
 
         snapshot = new MarketSnapshot(
             TRADE_DATE, Market.CN,
@@ -431,7 +431,7 @@ class PortfolioManagerTest {
             BacktestConfig.DEFAULT_SLIPPAGE,
             BacktestConfig.DEFAULT_BENCHMARK,
             BacktestConfig.DEFAULT_MIN_COMMISSION,
-            BacktestConfig.DEFAULT_TRANSFER_FEE);  // 5 元
+            BacktestConfig.DEFAULT_TRANSFER_FEE, java.util.Map.of());  // 5 元
 
         // 买 100 股 @5 元 = 500 元，佣金 = 500 * 0.00025 = 0.125 < 5
         var smallSnapshot = new MarketSnapshot(
@@ -439,7 +439,7 @@ class PortfolioManagerTest {
             Map.of("000001", 5.0), Map.of(), Map.of(),
             0, 0, 50, 0, 1, 0.0, null);
 
-        var pm2 = new PortfolioManagerImpl(10_000.0, 1.0, 0.0);
+        var pm2 = new PortfolioManagerImpl(10_000.0, 1.0, 0.0, false);
         pm2.apply(List.of(new Order.Enter("000001", "低价股", EntryMode.FULL, 0, 5.0, "")),
             smallSnapshot, tinyConfig);
 
@@ -583,13 +583,13 @@ class PortfolioManagerTest {
 
     @Test
     void noLimitConstructor_usesFullCash() {
-        var pm2 = new PortfolioManagerImpl(INITIAL_CASH);
+        var pm2 = new PortfolioManagerImpl(INITIAL_CASH, 1.0, 0.0, false);
         var orders = List.<Order>of(new Order.Enter("000001", "平安银行", EntryMode.FULL, 0, 10.0, ""));
         pm2.apply(orders, snapshot, new BacktestConfig(TRADE_DATE, TRADE_DATE.plusDays(30), INITIAL_CASH,
             BacktestConfig.DEFAULT_STAMP_TAX, BacktestConfig.DEFAULT_COMMISSION,
             BacktestConfig.DEFAULT_SLIPPAGE, BacktestConfig.DEFAULT_BENCHMARK,
             BacktestConfig.DEFAULT_MIN_COMMISSION,
-            BacktestConfig.DEFAULT_TRANSFER_FEE));
+            BacktestConfig.DEFAULT_TRANSFER_FEE, java.util.Map.of()));
 
         assertEquals(1, pm2.positionCount());
         // singleMaxPct=1.0 应允许全仓

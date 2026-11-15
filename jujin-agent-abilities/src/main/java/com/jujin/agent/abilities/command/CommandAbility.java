@@ -2,6 +2,8 @@ package com.jujin.agent.abilities.command;
 
 import com.jujin.agent.runtime.command.CommandBus;
 import com.jujin.agent.runtime.command.CommandDescriptor;
+import com.jujin.agent.runtime.command.CommandInvocation;
+import com.jujin.agent.runtime.command.CommandOrigin;
 import com.jujin.agent.runtime.core.CostTier;
 import com.jujin.agent.runtime.core.Sensitivity;
 import com.jujin.agent.runtime.tool.Ability;
@@ -55,7 +57,8 @@ public final class CommandAbility implements Ability {
             @Override public CostTier costTier() { return d.costTier(); }
 
             @Override public ToolResult invoke(Map<String, Object> args) {
-                return commands.execute(ctx, d.id(), args).toToolResult();
+                return commands.execute(new CommandInvocation(ctx, d.id(), args,
+                    CommandOrigin.AGENT, null)).toToolResult();
             }
         };
     }

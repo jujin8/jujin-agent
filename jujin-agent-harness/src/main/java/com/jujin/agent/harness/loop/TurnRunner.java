@@ -175,20 +175,11 @@ public final class TurnRunner implements AutoCloseable {
 
     public TurnRunner(SessionStorePort store, SessionHub hub) {
         this(store, hub, true, DEFAULT_HISTORY_MAX_CHARS, null, DEFAULT_DIGEST_MIN_NEW_CHARS,
-            STALL_MS);
+            STALL_MS, new InMemoryTurnLeaseStore());
     }
 
     /** 跨轮摘要值得再生成一次的最小新增量（字符）。 */
     public static final int DEFAULT_DIGEST_MIN_NEW_CHARS = 6_000;
-
-    /** 兼容测试/无容器：使用进程内租约。 */
-    public TurnRunner(SessionStorePort store, SessionHub hub,
-                      boolean historyEnabled, int historyMaxChars,
-                      com.jujin.agent.runtime.context.DigestSupport digests,
-                      int digestMinNewChars, long stallMs) {
-        this(store, hub, historyEnabled, historyMaxChars, digests, digestMinNewChars, stallMs,
-            new InMemoryTurnLeaseStore());
-    }
 
     @com.jujin.freeway.ioc.annotation.Inject
     public TurnRunner(SessionStorePort store, SessionHub hub,

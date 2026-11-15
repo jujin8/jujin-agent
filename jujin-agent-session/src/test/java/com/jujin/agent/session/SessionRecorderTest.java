@@ -57,8 +57,8 @@ class SessionRecorderTest {
 
         turnRecorder.sink().accept(new AgentEvent.TurnStarted(1));
         chatRecorder.sink().accept(new AgentEvent.TurnStarted(2));
-        turnRecorder.sink().accept(new AgentEvent.ModelResponded(1, 0, true));
-        chatRecorder.sink().accept(new AgentEvent.ModelResponded(2, 0, true));
+        turnRecorder.sink().accept(new AgentEvent.ModelResponded(1, 0, true, List.of()));
+        chatRecorder.sink().accept(new AgentEvent.ModelResponded(2, 0, true, List.of()));
 
         var seqs = store.events(ACC, SID).stream().map(e -> e.seq()).toList();
         assertEquals(List.of(1L, 2L, 3L, 4L), seqs, "两个 recorder 必须共用会话级 seq，不得重号");
@@ -72,7 +72,7 @@ class SessionRecorderTest {
         var store = new SessionStore(dir);
         var first = new SessionRecorder(store, ACC, SID);
         first.sink().accept(new AgentEvent.TurnStarted(1));
-        first.sink().accept(new AgentEvent.ModelResponded(1, 0, true));
+        first.sink().accept(new AgentEvent.ModelResponded(1, 0, true, List.of()));
         assertEquals(2, first.currentSeq());
 
         var resumed = new SessionRecorder(store, ACC, SID);

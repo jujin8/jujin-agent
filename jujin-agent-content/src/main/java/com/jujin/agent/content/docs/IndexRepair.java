@@ -75,11 +75,6 @@ public final class IndexRepair {
         return new Result(accountId, runId, apply, List.copyOf(actions), docAudit, reportAudit);
     }
 
-    /** 某账户最近的修复执行记录（按时间倒序；兼容旧调用）。 */
-    public List<LogEntry> history(String accountId, int limit) {
-        return historyPage(accountId, limit, 0, null).entries();
-    }
-
     /** 分页 + 按动作类型筛选。code 为空表示全部。 */
     public HistoryPage historyPage(String accountId, int limit, int offset, String code) {
         int n = Math.max(1, Math.min(limit, 500));
