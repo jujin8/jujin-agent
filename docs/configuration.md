@@ -34,6 +34,17 @@ mvn -pl jujin-agent-app exec:java -Dexec.mainClass=com.jujin.agent.app.AgentApp
 > 目标架构已改为 Agent 直连 provider（Gateway 不再独立）；当前代码仍支持下面的
 > Token Gateway 配置，迁移完成前有效。目标边界见 `architecture.md`。
 
+Agent 侧计费（价格表在 Agent，不在 BFF）：
+
+| 配置项 | 说明 | 默认 |
+|---|---|---|
+| `AGENT_BILLING_PRICES` | JSON：`{"<model>":{"currency":"CNY","inputPer1m":"<金额>","outputPer1m":"<金额>","cacheHitPer1m":"<金额>"}}` | 空 = 不出账单 |
+| `AGENT_BILLING_PRICE_VERSION` | 价格版本，写入 `turn_end.billing.priceVersion` | `default` |
+| `AGENT_BILLING_MODEL` | 计价模型名；空则回退 `LLM_FAST_MODEL` | 空 |
+
+没有配置价格时 `turn_end.billing` 为 `null`，不会猜价格。价格金额单位是
+“每 1M token”，输入按非缓存输入 + 缓存命中分别计价。
+
 cloud profile 走 Token Gateway 时：
 
 | 配置项 | 作用 | 默认 |

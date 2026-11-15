@@ -12,4 +12,14 @@ public record ModelUsage(long inputTokens, long outputTokens,
     public static ModelUsage empty() {
         return new ModelUsage(0, 0, 0, 0);
     }
+
+    /** 累加两次调用的用量；负数按 0 计（上游坏字段不能把账单减成负数）。 */
+    public ModelUsage plus(ModelUsage other) {
+        if (other == null) return this;
+        return new ModelUsage(
+            inputTokens + Math.max(0, other.inputTokens),
+            outputTokens + Math.max(0, other.outputTokens),
+            cacheCreationTokens + Math.max(0, other.cacheCreationTokens),
+            cacheReadTokens + Math.max(0, other.cacheReadTokens));
+    }
 }

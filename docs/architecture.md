@@ -239,7 +239,7 @@ turn_end
 | `POST /internal/v1/chat/stream` | 已实现文本块、工具事件、断开取消 |
 | Agent 账单值对象 | `AgentBill` + `TurnExecution.Result.billing` |
 | 真实 SSE 执行 | Agent 侧已实现 |
-| 真实计价/账单账本 | 未实现 |
+| 真实计价/账单账本 | Agent 侧价格表/计价/账单已实现；BFF 钱包入账未接 |
 | BFF 代理 | 已实现 `/v1/chat`，SSE 逐帧透传 |
 | Nginx SSE | 配置在 `deploy/nginx/jujin.conf` |
 | BFF→Agent 真实进程 E2E | 已跑通（BFF + cloud Agent + SSE provider stub） |

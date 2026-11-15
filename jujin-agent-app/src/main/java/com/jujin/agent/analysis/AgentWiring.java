@@ -47,6 +47,15 @@ final class AgentWiring {
                 cfg.resolve("agent.memory.extract", "true").trim());
             boolean autoContinue = Boolean.parseBoolean(
                 cfg.resolve("agent.auto-continue", "true").trim());
+            String billingJson = cfg.resolve("agent.billing.prices", "");
+            if (billingJson.isBlank()) billingJson = cfg.resolve("AGENT_BILLING_PRICES", "");
+            String priceVersion = cfg.resolve("agent.billing.price-version", "");
+            if (priceVersion.isBlank()) priceVersion = cfg.resolve("AGENT_BILLING_PRICE_VERSION", "default");
+            String billingModel = cfg.resolve("agent.billing.model", "");
+            if (billingModel.isBlank()) billingModel = cfg.resolve("AGENT_BILLING_MODEL", "");
+            if (billingModel.isBlank()) billingModel = cfg.resolve("LLM_FAST_MODEL", "deepseek-v4-flash");
+            var billing = com.jujin.agent.runtime.billing.AgentBilling.fromJson(
+                billingJson, priceVersion);
             var model = llm == null ? null
                 : new com.jujin.agent.assess.runtime.LlmAgentModel(llm, sysPrompt)
                     .withAutoContinue(autoContinue);
@@ -64,7 +73,8 @@ final class AgentWiring {
                 // 本地单用户默认全放行；接定时任务/脚本时改 readOnly() 或 confirmWrites()
                 com.jujin.agent.effects.ApprovalPolicy.permissive(),
                 true, budget, reserve, toolTimeout,
-                background, background.memoryHook());
+                background, background.memoryHook())
+                .withBilling(billing, billingModel);
         });
     }
 }

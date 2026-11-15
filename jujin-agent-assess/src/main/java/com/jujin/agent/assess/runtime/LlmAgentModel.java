@@ -60,6 +60,8 @@ public final class LlmAgentModel implements AgentModel {
 
     /** 正文增量回调（流式）；null = 走非流式。 */
     private final java.util.function.Consumer<String> onDelta;
+    /** 每次最终 AgentReply 的 usage 回调（账单聚合）；null = 不上报。 */
+    private final java.util.function.Consumer<ModelUsage> onUsage;
 
     private final LlmClient client;
     private final String systemPrompt;
@@ -67,7 +69,7 @@ public final class LlmAgentModel implements AgentModel {
     private final boolean autoContinue;
 
     public LlmAgentModel(LlmClient client, String systemPrompt) {
-        this(client, systemPrompt, null, false);
+        this(client, systemPrompt, null, false, null);
     }
 
     /**
@@ -75,7 +77,7 @@ public final class LlmAgentModel implements AgentModel {
      */
     public LlmAgentModel(LlmClient client, String systemPrompt,
                          java.util.function.Consumer<String> onDelta) {
-        this(client, systemPrompt, onDelta, false);
+        this(client, systemPrompt, onDelta, false, null);
     }
 
     /**
@@ -83,20 +85,28 @@ public final class LlmAgentModel implements AgentModel {
      */
     public LlmAgentModel(LlmClient client, String systemPrompt,
                          java.util.function.Consumer<String> onDelta, boolean autoContinue) {
+        this(client, systemPrompt, onDelta, autoContinue, null);
+    }
+
+    private LlmAgentModel(LlmClient client, String systemPrompt,
+                          java.util.function.Consumer<String> onDelta,
+                          boolean autoContinue,
+                          java.util.function.Consumer<ModelUsage> onUsage) {
         this.client = client;
         this.systemPrompt = systemPrompt == null ? "" : systemPrompt;
         this.onDelta = onDelta;
         this.autoContinue = autoContinue;
+        this.onUsage = onUsage;
     }
 
     /** 返回一个复用同一 client/prompt、但带增量回调的副本（流式开关）。 */
     public LlmAgentModel withDelta(java.util.function.Consumer<String> onDelta) {
-        return new LlmAgentModel(client, systemPrompt, onDelta, autoContinue);
+        return new LlmAgentModel(client, systemPrompt, onDelta, autoContinue, onUsage);
     }
 
     /** 开关自动续写（chat 装配打开；PM/结构化路径保持关闭）。 */
     public LlmAgentModel withAutoContinue(boolean enabled) {
-        return new LlmAgentModel(client, systemPrompt, onDelta, enabled);
+        return new LlmAgentModel(client, systemPrompt, onDelta, enabled, onUsage);
     }
 
     /**
@@ -107,7 +117,12 @@ public final class LlmAgentModel implements AgentModel {
      */
     @Override
     public LlmAgentModel withSystemPrompt(String prompt) {
-        return new LlmAgentModel(client, prompt, onDelta, autoContinue);
+        return new LlmAgentModel(client, prompt, onDelta, autoContinue, onUsage);
+    }
+
+    @Override
+    public LlmAgentModel withUsage(java.util.function.Consumer<ModelUsage> onUsage) {
+        return new LlmAgentModel(client, systemPrompt, onDelta, autoContinue, onUsage);
     }
 
     @Override
@@ -152,11 +167,16 @@ public final class LlmAgentModel implements AgentModel {
                 LOG.warn("流式返回空正文（可能网关不支持 SSE），退回非流式重问一次");
                 streamed = null;
             }
-            if (streamed != null) return maybeContinue(streamed, messages, toolDefs);
+            if (streamed != null) return report(maybeContinue(streamed, messages, toolDefs));
         }
 
         var result = client.chatTurnResult(messages, toolDefs);
-        return maybeContinue(toReply(result), messages, toolDefs);
+        return report(maybeContinue(toReply(result), messages, toolDefs));
+    }
+
+    private AgentReply report(AgentReply reply) {
+        if (onUsage != null) onUsage.accept(reply.usage());
+        return reply;
     }
 
     /** 把非流式 envelope 映射成 AgentReply（流式回退与续写共用）。 */

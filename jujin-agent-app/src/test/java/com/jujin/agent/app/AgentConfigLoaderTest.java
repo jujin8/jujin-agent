@@ -118,6 +118,8 @@ class AgentConfigLoaderTest {
         assertTrue(AgentConfigLoader.isEnvBacked("INFOWAY_API_KEY"));
         assertTrue(AgentConfigLoader.isEnvBacked("NOTIFY_WEBHOOK_URL"),
             "历史支持，按前缀收会丢，要显式保留");
+        assertTrue(AgentConfigLoader.isEnvBacked("AGENT_BILLING_PRICES"),
+            "Agent 价格表需要从环境变量注入 JSON");
 
         assertFalse(AgentConfigLoader.isEnvBacked("FA_TOP"));
         assertFalse(AgentConfigLoader.isEnvBacked("freeway.db.url"));

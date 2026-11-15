@@ -2,6 +2,19 @@
 
 > 最后更新: 2026-11-15 | jujin-agent v0.1.12
 
+## Agent 真实 pricing/billing（2026-11-15）
+
+- 新增 `AgentBilling`：按模型价格表计算非缓存输入/输出/缓存命中成本；
+  未配置价格或未知模型不出账单，不猜价格；
+- `LlmAgentModel.withUsage` 把每次响应的 usage 回传给 `TurnExecution`，
+  多轮/续写聚合成本轮用量；
+- `TurnExecution.Result` / `TurnFactory.TurnOutcome` / `turn_end` 现在携带真实
+  `usage`、`usageByModel` 和 `billing`（金额/币种/价格版本）；
+- 配置：`AGENT_BILLING_PRICES`、`AGENT_BILLING_PRICE_VERSION`、`AGENT_BILLING_MODEL`；
+- 真实进程 E2E 验证：10 input / 8 output tokens → `0.00002600 CNY`；
+- 新增 5 个测试；测试 1981 → 1986。
+
+---
 ## Nginx SSE 与 BFF+Agent 真实进程 E2E（2026-11-15）
 
 - 新增 `deploy/nginx/jujin.conf`：`/v1/chat` 关闭 `proxy_buffering`/`proxy_cache`/`gzip`，

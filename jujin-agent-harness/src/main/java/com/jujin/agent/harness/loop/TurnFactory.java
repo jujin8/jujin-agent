@@ -85,27 +85,35 @@ public final class TurnFactory {
      */
     public record TurnOutcome(String text, String error, boolean awaitingUser,
                               RejectReason reason, boolean aborted, String stop,
-                              java.util.List<com.jujin.agent.runtime.core.AgentCitation> citations) {
+                              java.util.List<com.jujin.agent.runtime.core.AgentCitation> citations,
+                              com.jujin.agent.runtime.billing.AgentBill billing) {
         public TurnOutcome {
             citations = citations == null ? java.util.List.of() : java.util.List.copyOf(citations);
         }
 
+        /** 兼容七参调用（没有账单时默认 null）。 */
+        public TurnOutcome(String text, String error, boolean awaitingUser, RejectReason reason,
+                           boolean aborted, String stop,
+                           java.util.List<com.jujin.agent.runtime.core.AgentCitation> citations) {
+            this(text, error, awaitingUser, reason, aborted, stop, citations, null);
+        }
+
         /** 兼容四参调用（aborted 默认 false）。 */
         public TurnOutcome(String text, String error, boolean awaitingUser, RejectReason reason) {
-            this(text, error, awaitingUser, reason, false, null, java.util.List.of());
+            this(text, error, awaitingUser, reason, false, null, java.util.List.of(), null);
         }
 
         /** 兼容五参调用（没有 stop/引用时默认空）。 */
         public TurnOutcome(String text, String error, boolean awaitingUser, RejectReason reason,
                            boolean aborted) {
-            this(text, error, awaitingUser, reason, aborted, null, java.util.List.of());
+            this(text, error, awaitingUser, reason, aborted, null, java.util.List.of(), null);
         }
 
         /** 兼容六参调用（只带引用）。 */
         public TurnOutcome(String text, String error, boolean awaitingUser, RejectReason reason,
                            boolean aborted,
                            java.util.List<com.jujin.agent.runtime.core.AgentCitation> citations) {
-            this(text, error, awaitingUser, reason, aborted, null, citations);
+            this(text, error, awaitingUser, reason, aborted, null, citations, null);
         }
 
         public boolean ok() {
@@ -180,7 +188,8 @@ public final class TurnFactory {
         }
         return new TurnOutcome(text, null, turn.awaitingUser(), null, turn.stoppedByUser(),
             r == null ? null : r.stop(),
-            r == null ? java.util.List.of() : r.citations());
+            r == null ? java.util.List.of() : r.citations(),
+            r == null ? null : r.billing());
     }
 
     /**

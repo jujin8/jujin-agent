@@ -187,7 +187,20 @@ final class ChatStreamEncoder {
         data.put("sessionId", sessionId);
         data.put("stopReason", stop);
         data.put("incomplete", incomplete(stop));
-        data.put("usage", null); // V1 尚未把 usage 聚合到这里；不伪造数字
+        if (outcome.billing() == null) {
+            data.put("usage", null);
+        } else {
+            data.put("usage", usageMap(outcome.billing().usage()));
+            data.put("billing", outcome.billing().toMap());
+            if (!outcome.billing().usageByModel().isEmpty()) {
+                data.put("usageByModel", outcome.billing().usageByModel().stream().map(line -> {
+                    var item = new LinkedHashMap<String, Object>();
+                    item.put("model", line.model());
+                    item.putAll(usageMap(line.usage()));
+                    return item;
+                }).toList());
+            }
+        }
         emit("turn_end", data);
     }
 
@@ -251,6 +264,16 @@ final class ChatStreamEncoder {
         payload.put("at", System.currentTimeMillis());
         if (data != null) payload.putAll(data);
         sink.accept(new SseEvent(JsonUtils.toJson(payload), Long.toString(s), type, null));
+    }
+
+    private static Map<String, Object> usageMap(com.jujin.agent.runtime.core.ModelUsage u) {
+        if (u == null) return Map.of();
+        var m = new LinkedHashMap<String, Object>();
+        m.put("inputTokens", u.inputTokens());
+        m.put("outputTokens", u.outputTokens());
+        m.put("cacheCreationTokens", u.cacheCreationTokens());
+        m.put("cacheReadTokens", u.cacheReadTokens());
+        return m;
     }
 
     private static String wireToolStatus(String status) {

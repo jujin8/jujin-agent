@@ -19,6 +19,7 @@ import com.jujin.agent.runtime.core.AgentReply;
 import com.jujin.agent.storage.evidence.EvidenceLedger;
 import com.jujin.agent.runtime.core.AgentModel;
 import com.jujin.agent.runtime.billing.AgentBill;
+import com.jujin.agent.runtime.billing.AgentBilling;
 import com.jujin.agent.runtime.core.ModelStopReason;
 import com.jujin.agent.runtime.core.ModelUsage;
 import com.jujin.agent.effects.ApprovalPolicy;
@@ -92,6 +93,11 @@ public final class TurnExecution {
      */
     private final com.jujin.agent.harness.memory.TurnMemoryHook memoryHook;
 
+    /** Agent 侧价格表；NONE = 未配置价格，不产出账单。 */
+    private final AgentBilling billing;
+    /** 当前 Agent 使用的模型名；价格表按它查价。 */
+    private final String billingModel;
+
     @Inject
     public TurnExecution(AbilityCatalog catalog, AgentModel model) {
         this(catalog, model, ApprovalPolicy.permissive());
@@ -151,8 +157,19 @@ public final class TurnExecution {
                      boolean streaming, int configuredMaxChars, int outputReserveTokens,
                      long toolTimeoutMs, ChatContextSource contextSource,
                      com.jujin.agent.harness.memory.TurnMemoryHook memoryHook) {
+        this(catalog, model, approvals, streaming, configuredMaxChars, outputReserveTokens,
+            toolTimeoutMs, contextSource, memoryHook, AgentBilling.none(), "");
+    }
+
+    private TurnExecution(AbilityCatalog catalog, AgentModel model, ApprovalPolicy approvals,
+                     boolean streaming, int configuredMaxChars, int outputReserveTokens,
+                     long toolTimeoutMs, ChatContextSource contextSource,
+                     com.jujin.agent.harness.memory.TurnMemoryHook memoryHook,
+                     AgentBilling billing, String billingModel) {
         this.memoryHook = memoryHook == null
             ? com.jujin.agent.harness.memory.TurnMemoryHook.NONE : memoryHook;
+        this.billing = billing == null ? AgentBilling.none() : billing;
+        this.billingModel = billingModel == null ? "" : billingModel.strip();
         this.toolTimeoutMs = toolTimeoutMs;
         this.catalog = catalog;
         this.model = model;
@@ -307,7 +324,8 @@ public final class TurnExecution {
      */
     public TurnExecution withApprovals(ApprovalPolicy policy) {
         return new TurnExecution(catalog, model, policy, streaming,
-            configuredMaxChars, outputReserveTokens, toolTimeoutMs, contextSource, memoryHook);
+            configuredMaxChars, outputReserveTokens, toolTimeoutMs, contextSource, memoryHook,
+            billing, billingModel);
     }
 
     /**
@@ -317,7 +335,15 @@ public final class TurnExecution {
      */
     public TurnExecution withContextSource(ChatContextSource source) {
         return new TurnExecution(catalog, model, approvals, streaming,
-            configuredMaxChars, outputReserveTokens, toolTimeoutMs, source, memoryHook);
+            configuredMaxChars, outputReserveTokens, toolTimeoutMs, source, memoryHook,
+            billing, billingModel);
+    }
+
+    /** 装配层挂价格表；NONE = 不出账单。 */
+    public TurnExecution withBilling(AgentBilling billing, String priceModel) {
+        return new TurnExecution(catalog, model, approvals, streaming,
+            configuredMaxChars, outputReserveTokens, toolTimeoutMs, contextSource, memoryHook,
+            billing, priceModel);
     }
 
     /** 这一轮"在等用户答复"吗。 */
@@ -413,6 +439,9 @@ public final class TurnExecution {
             // 注意解析与归并仍在 LlmStreamParser 里，这里只是转发。
             // 增量能力由模型实现自己决定（端口上的 withDelta，默认不支持 = 原样返回）
             AgentModel effectiveModel = model.withSystemPrompt(systemPrompt);
+            var turnUsage = new java.util.concurrent.atomic.AtomicReference<>(ModelUsage.empty());
+            effectiveModel = effectiveModel.withUsage(
+                u -> turnUsage.updateAndGet(prev -> prev.plus(u)));
             if (streaming) {
                 effectiveModel = effectiveModel.withDelta(
                     d -> events.accept("model_delta", java.util.Map.of("text", d)));
@@ -541,9 +570,12 @@ public final class TurnExecution {
                     LOG.debug("[agent-turn] 证据账本事件写入失败（不影响本轮）: {}", e.getMessage());
                 }
             }
+            AgentBill bill = billing.quote(billingModel, turnUsage.get());
+            LOG.info("[billing] model={} usage={} bill={}", billingModel, turnUsage.get(),
+                bill == null ? "none" : bill.amount());
             return new Result(finalText, awaiting, outcome.stop().name(),
                 outcome.turns(), outcome.toolCalls(), outcome.toolFailures(),
-                outcome.approvalsAsked(), citations.citations());
+                outcome.approvalsAsked(), citations.citations(), null, bill);
         };
     }
 

@@ -53,6 +53,16 @@ public interface AgentModel {
     }
 
     /**
+     * 包一层，把每次模型响应的 usage 转给调用方；默认返回自身（= 不上报）。
+     *
+     * <p>账单需要按轮聚合，由 TurnExecution 在创建 effectiveModel 时注册；
+     * 具体模型实现决定一次响应是否包含续写/重试的累计 usage。
+     */
+    default AgentModel withUsage(java.util.function.Consumer<ModelUsage> onUsage) {
+        return this;
+    }
+
+    /**
      * 基于完整历史与可用工具，给出下一步。
      *
      * @param history 到目前为止的完整对话（含工具结果）

@@ -97,6 +97,22 @@ class ChatStreamEncoderTest {
     }
 
     @Test
+    void turnEndCarriesRealBillingAndUsage() {
+        var bill = new com.jujin.agent.runtime.billing.AgentBill(
+            new java.math.BigDecimal("0.00002600"), "CNY", "2026-11-15",
+            new com.jujin.agent.runtime.core.ModelUsage(10, 8, 0, 0), java.util.List.of());
+        encoder.start();
+        encoder.finish(new TurnFactory.TurnOutcome("答", null, false, null,
+            false, "MODEL_DONE", List.of(), bill));
+
+        var end = json(out.size() - 1);
+        assertEquals("0.00002600", end.getObject("billing").getString("amount"));
+        assertEquals("2026-11-15", end.getObject("billing").getString("priceVersion"));
+        assertEquals(10, end.getObject("usage").getInt("inputTokens"));
+        assertEquals(8, end.getObject("usage").getInt("outputTokens"));
+    }
+
+    @Test
     void blankDeltaDoesNotOpenBlock() {
         encoder.start();
         encoder.accept(env(1, "model_delta", Map.of("text", "   ")));

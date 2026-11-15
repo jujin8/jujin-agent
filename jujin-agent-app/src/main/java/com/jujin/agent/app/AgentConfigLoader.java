@@ -105,7 +105,8 @@ public final class AgentConfigLoader implements AppConfig {
      * {@code LLM_BASE_URL} 的（同一次排查里 {@code LLM_API_KEY} 却正常，
      * 因为它在名单里）。按前缀收，同类键不会再漏。
      */
-    private static final List<String> ENV_BACKED_PREFIXES = List.of("LLM_", "INFOWAY_");
+    private static final List<String> ENV_BACKED_PREFIXES =
+        List.of("LLM_", "INFOWAY_", "AGENT_BILLING_");
 
     /**
      * 前缀规则之外的遗留键 —— {@code NOTIFY_WEBHOOK_URL} 历史上就支持从环境变量给，
