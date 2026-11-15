@@ -30,7 +30,7 @@ public final class SystemPrompts {
      * 系统提示词：纪律块在**前**，正文与长度上限在**后**。
      *
      * <p>顺序不是审美问题：它决定了 6 个分析师 + 3 个辩论席能否共享缓存前缀。
-     * 纪律块约 600 tokens，放最前就是每个节点都能命中的公共段。
+     * 纪律块只有几十 tokens，放最前就是每个节点都能命中的公共段。
      */
     public static String system(String body, String... fieldCaps) {
         return PromptRules.JSON_OUT + nullToEmpty(body) + caps(fieldCaps);

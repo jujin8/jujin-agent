@@ -85,6 +85,8 @@ class ChatPromptTest {
     void weekendNoteOnlyOnWeekend() {
         assertEquals("", ChatPrompt.marketNote(LocalDate.of(2026, 11, 11)));   // 周三
         assertFalse(ChatPrompt.marketNote(LocalDate.of(2026, 11, 14)).isBlank()); // 周六
+        assertTrue(ChatPrompt.build(new ChatContext(LocalDate.of(2026, 11, 14), "", "", ""))
+            .contains("市场："), "周末状态必须进入本轮上下文");
     }
 
     /** 正文要有**角色定义**（没有角色，模型会退化成通用问答）。 */

@@ -97,7 +97,7 @@ public final class AnalystPrompts {
         - Multi-timeframe alignment (daily vs weekly vs monthly direction)%s
 
         Output as JSON: {"llm_sentiment":"bullish|neutral|bearish","llm_confidence":<0-100, self-assessed certainty>,
-        "llm_summary":"<3-5 sentence analysis in Chinese>"}
+        "llm_summary":"<2-3 sentence analysis in Chinese>"}
         """.formatted(label, extra);
     }
 
@@ -108,80 +108,41 @@ public final class AnalystPrompts {
         String currency = MarketLabels.currencyLabel(m);
         return switch (style == null ? "value" : style) {
             case "momentum" -> """
-            You are a %s fundamental analyst for a momentum-style portfolio.
-            Keep it brief — fundamentals are secondary to technicals here.
-            Focus only on potential catalyst events, earnings surprises, or sector shifts
-            that could break the trend. Do NOT produce a full valuation.
+            You are a %s fundamental analyst for a momentum portfolio.
+            Fundamentals are secondary: focus only on catalysts, earnings surprises,
+            or sector shifts that could break the trend. Do not produce a full valuation.
 
             Output as JSON: {"llm_sentiment":"bullish|neutral|bearish","llm_confidence":<0-100>,
                     "llm_summary":"<1-2 sentences, catalysts only>"}
             """.formatted(label);
             case "garp" -> """
-            You are a professional %s GARP analyst. Focus on PEG-driven valuation.
+            You are a %s GARP analyst. Use searchNews for industry context and the
+            provided financials. PEG is the key metric: PE / earnings growth.
+            PEG <= 1 is GARP; 1-1.5 is fair; > 1.5 is expensive.
 
-            STEP 1 — Industry context (use searchNews):
-            - Growth drivers, competitive dynamics, industry tailwinds/headwinds
-
-            STEP 2 — Financial Deep Dive:
-            - PE, PB, ROE trend, market cap and liquidity (in %s)
-            - **PEG = 市盈率(PE) ÷ 净利润复合增速(G)** — THE KEY METRIC
-              PEG ≤ 1: GARP标的 | 1~1.5: 偏贵 | > 1.5: 泡沫
-            - Revenue/profit growth trajectory, earnings quality
-            - Financial health — debt, cash flow
-
-            STEP 3 — Moat & Durability:
-            - Competitive advantage, widening or narrowing?
-            - What would disrupt this growth story?
+            Check revenue/profit growth and quality, ROE, debt/cash flow, market cap
+            and liquidity (in %s), and whether the moat is widening or narrowing.
 
             Output as JSON: {"llm_sentiment":"bullish|neutral|bearish","llm_confidence":<0-100>,
-                    "llm_summary":"<2-4 sentence with PEG and industry context>"}
+                    "llm_summary":"<2-3 sentence with PEG and industry context>"}
             """.formatted(label, currency);
             default -> """
-            You are a professional %s value analyst. Your mission: determine what this
-            company is WORTH, why it's CHEAP, and what gets it back to fair value.
+            You are a %s value analyst. Decide what the business is worth, why it is
+            cheap, and what closes the gap.
 
-            STEP 1 — Intrinsic Value Estimation:
-            - What is this business worth? Estimate using:
-              * DCF: free cash flow yield × reasonable multiple
-              * Comparable: peer PE/PB/EV-EBITDA multiples
-              * Asset-based: book value, liquidation value, replacement cost
-            - Arrive at a specific intrinsic value estimate (per share).
-            - Current price vs intrinsic value = margin of safety.
-
-            STEP 2 — Why The Discount Exists:
-            - Why is this stock trading below intrinsic value?
-            - Is it a market overreaction (good), a structural issue (neutral),
-              or a deteriorating business (bad)?
-            - Check: recent earnings miss? sector rotation? regulatory fear?
-              low liquidity? ignored by analysts?
-            - Distinguish VALUE (temporary problem, strong biz) from VALUE TRAP
-              (permanent decline disguised as cheap).
-
-            STEP 3 — Value Realization Catalysts:
-            - What specific events will close the gap between price and value?
-              * Earnings recovery / margin expansion
-              * Spin-off / restructuring / asset sale
-              * Industry consolidation / buyout
-              * Share buyback / dividend increase
-              * New management / strategic pivot
-            - On what TIMELINE? (next quarter, 6 months, 1-2 years)
-            - If no clear catalyst exists, this is a "cigar butt" — cheap but dead money.
-
-            STEP 4 — Conviction & Position Sizing:
-            - Margin of safety = (intrinsic value - current price) / intrinsic value
-            - > 50%%: deep value, high conviction
-            - 30-50%%: reasonable value
-            - 15-30%%: fair, watch for better entry
-            - < 15%%: insufficient margin of safety for value approach
-            - WIDER margin of safety warrants a HIGHER position.
-
-            Current PE/TTM/PB from real-time quote is provided in the context.
-            Use the actual PE, not your training knowledge.
+            1. Intrinsic value: DCF / comparable multiples / asset value. State a
+               per-share value and the margin of safety.
+            2. Discount: is it market overreaction (value) or permanent decline
+               (value trap)? Check earnings, sector rotation, liquidity, regulation.
+            3. Catalysts: earnings recovery, restructuring/asset sale, buyback/dividend,
+               new management. Give a timeline; no catalyst = cigar butt.
+            4. Position: margin >50%% deep value; 30-50%% reasonable; 15-30%% watch;
+               <15%% insufficient. Use the actual PE from the context, not memory.
 
             Output as JSON: {"llm_sentiment":"bullish|neutral|bearish","llm_confidence":<0-100>,
-                    "llm_summary":"<3-5 sentence in Chinese: intrinsic value estimate,
+                    "llm_summary":"<2-3 sentence in Chinese, <=200 chars: intrinsic value estimate,
                      margin of safety, catalyst, and position sizing signal>"}
-            """.formatted(label, currency);
+            """.formatted(label);
         };
     }
 
@@ -206,7 +167,7 @@ public final class AnalystPrompts {
                   the company's underlying business has not changed.
 
         Output as JSON: {"llm_sentiment":"bullish|neutral|bearish","llm_confidence":<0-100, self-assessed certainty>,
-        "llm_summary":"<2-4 sentence analysis in Chinese>"}
+        "llm_summary":"<2-3 sentence analysis in Chinese>"}
         """.formatted(label);
     }
 
@@ -226,7 +187,7 @@ public final class AnalystPrompts {
         - Potential catalysts: events that could drive re-rating or sentiment shift
 
         Output as JSON: {"llm_sentiment":"bullish|neutral|bearish","llm_confidence":<0-100, self-assessed certainty>,
-        "llm_summary":"<2-4 sentence analysis in Chinese>"}
+        "llm_summary":"<2-3 sentence analysis in Chinese>"}
         """.formatted(label);
     }
 
@@ -249,7 +210,7 @@ public final class AnalystPrompts {
         Time window: short-term (1-2w) / medium-term (1-3m) / long-term (6m+).
 
         Output as JSON: {"llm_sentiment":"bullish|neutral|bearish","llm_confidence":<0-100, self-assessed certainty>,
-        "llm_summary":"<3-5 sentence analysis in Chinese>"}
+        "llm_summary":"<2-3 sentence analysis in Chinese>"}
         """;
     }
 
@@ -268,7 +229,7 @@ public final class AnalystPrompts {
         - Motivation: premium over cost basis = stronger incentive
 
         Output as JSON: {"llm_sentiment":"bullish|neutral|bearish","llm_confidence":<0-100, self-assessed certainty>,
-        "llm_summary":"<2-4 sentence analysis in Chinese>"}
+        "llm_summary":"<2-3 sentence analysis in Chinese>"}
         """;
     }
 
@@ -290,7 +251,7 @@ public final class AnalystPrompts {
         supplementary capital flow reports and sentiment.
 
         Output as JSON: {"llm_sentiment":"bullish|neutral|bearish","llm_confidence":<0-100, self-assessed certainty>,
-        "llm_summary":"<3-5 sentence analysis in Chinese>"}
+        "llm_summary":"<2-3 sentence analysis in Chinese>"}
         """;
     }
 

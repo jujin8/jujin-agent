@@ -35,6 +35,20 @@
 
 ## 1. 已完成
 
+### R4 系统提示词审计（2026-11-16）
+
+- 对话 `ChatPrompt.CORE` 从约 1.3k 字符压到 981 字符：保留角色、事实/工具纪律、
+  记忆、边界；删除重复表述，并把周末休市状态真正追加进本轮上下文；
+- 共享输出纪律 `PromptRules.JSON_OUT` 压缩并澄清：JSON 语法用双引号，字符串值
+  禁止裸 ASCII 双引号；
+- 分析师 summary 统一为 2-3 句/≤200 字符；value/GARP 基本面提示词压缩，保留
+  PEG、安全边际、价值陷阱、催化剂等关键判据；
+- `DiagnosisPrompts` 的 plan/trader/pm 不再重复展开用户消息里已有的流派细则，
+  改为“必须以用户消息中的哲学为硬约束”；US/HK trader 不再引用不存在的
+  “A-share trader above”；诊断提示词源码约减少 32%；
+- `ManagerPrompt` 压缩约 39%，保留因果链、矛盾识别、ask_analyst 预算和输出契约；
+- 提示词形状测试全部通过；Agent 1989 tests / 0 failed / 3 skipped。
+
 ### R3 行情/缓存组合化（2026-11-15）
 
 - `MarketQuoteHandlers` 的 5 个抽象基类（Quote/Batch/Watchlist/KLine/Indicator）

@@ -2,6 +2,16 @@
 
 > 最后更新: 2026-11-15 | jujin-agent v0.1.12
 
+## R4 系统提示词审计（2026-11-16）
+
+- `ChatPrompt.CORE` 压到 981 字符，补上周末休市状态；保留事实/工具/记忆/边界纪律；
+- `PromptRules.JSON_OUT` 精简并明确“JSON 语法双引号 vs 字符串值禁止裸双引号”；
+- 分析师 summary 统一 2-3 句/≤200 字符，value/GARP 提示词压缩；
+- `DiagnosisPrompts` 删除与用户消息重复的流派细则，修复 US/HK trader 的悬空引用，
+  源码约减少 32%；`ManagerPrompt` 约减少 39%；
+- 提示词形状测试通过；Agent 1989 tests / 0 failed / 3 skipped。
+
+---
 ## R3 行情/缓存组合化（2026-11-15）
 
 - 行情 handler 的 5 个抽象基类与 13 个继承类改为组合对象 + 各市场 delegate，
