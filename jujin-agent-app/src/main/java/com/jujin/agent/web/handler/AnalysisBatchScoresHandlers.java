@@ -92,6 +92,10 @@ public final class AnalysisBatchScoresHandlers {
         @Override public void handle(HttpExchange ctx) throws Exception {
             String dateStr = queryParam(ctx, "date", LocalDate.now().toString());
             int limit = intParam(ctx, "limit", 10);
+            String mode = queryParam(ctx, "mode");
+            if (mode != null && !mode.isBlank() && !"current".equalsIgnoreCase(mode.strip())) {
+                throw new ApiException(400, "门控模式已移除: " + mode + "（只保留现行门控）");
+            }
             var date = dateParam(dateStr, LocalDate.now(), "date");
             ctx.sendJson(200, selection.select(date, limit).toJson());
         }
