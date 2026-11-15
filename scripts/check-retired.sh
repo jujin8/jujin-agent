@@ -32,6 +32,17 @@ check() {
     fi
 }
 
+# ── 2026-11-15：独立 Token Gateway 退场 ─────────────────────
+# 目标边界是 App → Nginx → BFF → Agent → Provider；provider key/LLM 调用/计价/账单
+# 都在 Agent。架构确认时曾把 Gateway 留成“迁移完成前有效”的兼容路径，结果没有
+# 截止条件，代码和文档漂了很久；这里锁死，防止从历史分支/旧配置里再长回来。
+check "GatewayTokenRegistry"  "gateway token 缓存通道已删除；Agent 只用 LLM_API_KEY"
+check "GatewayTokenContext"   "请求级 gateway token 绑定已删除；LLM 客户端直连 provider"
+check "CloudGatewayTokenClient" "cloud 向 BFF 换 gateway token 的客户端已删除"
+check "GATEWAY_TOKEN_HEADER"  "Agent 不再接受/转发 X-Gateway-Token"
+check "BFF_GATEWAY"           "BFF Gateway token 配置已删除；不要再引入 gateway 密钥/模型白名单"
+check "gateway-token"         "BFF gateway-token 端点已删除；不要恢复为 LLM 出口"
+
 # ── 2026-11-05 cutover：规则路由整体退场 ─────────────────────
 check "routeIntent"           "ChatAgent 的 8 个 case 已由能力池工具取代（切到 agent 路径）"
 check "handleGeneralChat"      "循环本身就是 agent，旧的手写对话兜底不该存在"
