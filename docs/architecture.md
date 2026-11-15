@@ -241,7 +241,7 @@ turn_end
 | 真实 SSE 执行 | Agent 侧已实现 |
 | 真实计价/账单账本 | Agent 计价/账单 + BFF 钱包幂等入账已实现 |
 | BFF 代理 | 已实现 `/v1/chat`，SSE 逐帧透传 |
-| Nginx SSE | 配置在 `deploy/nginx/jujin.conf` |
+| Nginx SSE | `deploy/nginx/jujin.conf`；本机 `nginx -t` + HTTP/2 SSE E2E 已通过 |
 | BFF→Agent 真实进程 E2E | 已跑通（BFF + cloud Agent + SSE provider stub） |
 | Gateway 迁移 | 未开始 |
 | `jujin-gateway` 服务 | 仍存在，尚未删除 |

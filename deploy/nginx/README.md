@@ -47,6 +47,21 @@ proxy_next_upstream off;
 
 `proxy_next_upstream off` 是有意的：聊天 POST 非幂等，Nginx 自动换 BFF 重试可能产生两轮。
 
+## 本机验证记录
+
+本机 Nginx 1.31.8 已用临时自签证书验证：
+
+```text
+nginx -t                     syntax is ok / test is successful
+HTTP/2 200
+content-type: text/event-stream
+x-accel-buffering: no
+```
+
+并实际经过 Nginx 跑通 BFF + cloud Agent + SSE provider stub：
+`turn_start → content_block_delta → content_block_stop → turn_end`，
+BFF 钱包从 1.00 扣到 0.999974。
+
 ## 验证
 
 ```bash

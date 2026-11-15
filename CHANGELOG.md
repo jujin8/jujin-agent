@@ -33,6 +33,8 @@
   Agent `/internal/v1/chat/stream` → 逐帧转发；
 - 真实进程 E2E 跑通：BFF + cloud Agent + SSE provider stub，实际收到
   `turn_start` → `content_block_delta` → `content_block_stop` → `turn_end`；
+- 本机 Nginx 1.31.8 `nginx -t` 通过；自签 TLS + HTTP/2 代理 SSE 验证通过，
+  `X-Accel-Buffering: no`，BFF 钱包扣款 1.00 → 0.999974；
 - BFF 测试 6 → 9；Agent 测试保持 1981；测试 schema 已清理。
 
 ---

@@ -52,7 +52,8 @@
 - 测试 1965 → 1986；`mvn -o -DskipFrontend=true verify` 通过；
 - BFF 新增 `POST /v1/chat` SSE 代理（用户 JWT、账户选择、agent JWT、上游 SSE 逐帧转发）；
   BFF 测试 6 → 9；
-- Nginx SSE 配置落盘 `deploy/nginx/jujin.conf`；
+- Nginx SSE 配置落盘 `deploy/nginx/jujin.conf`；本机 Nginx 1.31.8 `nginx -t` 通过，
+  自签 TLS + HTTP/2 下实际代理 SSE 跑通；
 - 真实进程 E2E 跑通：BFF + cloud Agent + SSE provider stub，输出 turn_start/
   content_block_delta/content_block_stop/turn_end；
 - Agent 价格表/计价/账单：`AGENT_BILLING_PRICES` + `AGENT_BILLING_MODEL`，
