@@ -7,8 +7,7 @@ import com.jujin.freeway.ioc.symbol.SymbolSource;
  * LLM 就绪度 + 市场覆盖的健康检查（{@code /health} 聚合）。
  *
  * <p>每次探测现算，不在 bind 期快照 —— 运行时补 key 后立刻生效，不必重启。
- * {@code AgentConfigLoader} 已把 DEEPSEEK 回退烘焙进 {@code LLM_API_KEY}，
- * 这里只查正统键即可覆盖全部来源。
+ * 这里只查正统键 {@code LLM_API_KEY}，不再接受任何厂商别名回退。
  */
 public final class AnalysisHealthCheck implements com.jujin.freeway.http.filter.HealthCheck {
 

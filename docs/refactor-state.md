@@ -10,7 +10,7 @@
 | 项 | 值 |
 |---|---|
 | 模块数 | 17（`runtime / effects / storage / indicators / session / content / ledger / account / market / quant / judgment / assess / abilities / harness / app / cloud / cli`） |
-| 测试 | **1985 个，`mvn -o clean -DskipFrontend=true verify` BUILD SUCCESS**（六道构建护栏 + 上下文压缩离线评测 + 启动守卫） |
+| 测试 | **1986 个，`mvn -o clean -DskipFrontend=true verify` BUILD SUCCESS**（六道构建护栏 + 上下文压缩离线评测 + 启动守卫） |
 | 架构断言 | `scripts/check-retired.sh`（退场符号 + 模块依赖方向）、`scripts/check-deps.sh`（pom 声明 ↔ 实际引用）、`scripts/check-packages.sh`（quant 包依赖 DAG + 端口化债务**零容忍**）、`scripts/check-cycles.sh`（包级互相 import）、`scripts/check-unused-deps.sh`（外部依赖声明了却不用）、`scripts/check-spa-routes.sh`（前端顶层路由 ↔ SPA fallback 白名单）、`check-packages` ⑦（长活的唯一落点：`full(` 只许在 RunService、abilities 不得裸建线程）、`check-packages` ⑨（提示词装配的唯一落点：`PromptRules` 与 `SystemPrompts` 调用都只许在 `assess/render`，且 render 里装配点 ≥8）、`check-packages` ⑩（图机 `flow` 不得 import 任何节点实现；装配器不得逐个认识分析师）、`check-packages` ⑪（提示词**正文**只许在 `assess/render`，节点包里一个 text block 都不许有）、`check-packages` ⑫（业务日期只来自注入的 `Clock`，`judgment` 与 `assess/store` 不得直接 `LocalDate.now()`）——都绑在 `verify`；**各自的误报边界见下文「五道守卫」** |
 | 端口化债务 | **0** —— `abilities` / `app` 主源码对 `storage.db` 表级实现的 import 为 0；基线文件 `scripts/port-debt.txt` 为空，守卫**零容忍**（不是"只减不增"）。里程碑见「M1」 |
 | 成品 jar | `jujin-agent-app/target/jujin-agent.jar` 16.0 MB；TUI `jujin-agent-cli-0.1.12.jar` 1.7 MB |
@@ -35,6 +35,18 @@
 
 ## 1. 已完成
 
+### P2 兼容项清理（2026-11-15）
+
+- 删除 `DEEPSEEK_API_KEY` 别名：LLM key 只认 `LLM_API_KEY`，旧别名不再被补全层读取；
+- 旧私有根 `~/.freeway-agent` 不再自动建符号链接；检测到旧根直接拒绝启动，要求先
+  手动 `mv`，避免两个私有根并存；
+- 数据迁移窗口固定到 **2026-12-31**，规则和迁移点清单落盘
+  `docs/migration-window.md`；到期后 `scripts/check-retired.sh` 直接失败，强制删除
+  运行时迁移代码；
+- `scripts/check-retired.sh` 增加三项防线：`DEEPSEEK_API_KEY` 不得复活、
+  `StorageWiring` 不得恢复旧根自动链接、迁移窗口到期失败；
+- 测试：Agent 1985 → 1986；`mvn -o clean -DskipFrontend=true verify` 通过。
+
 ### 删除 jujin-gateway（2026-11-15）
 
 - 删除独立 `jujin-gateway` 服务、GitHub 仓库和本地仓库；
@@ -44,8 +56,8 @@
   删除 `CloudAuthFilter` 的 gateway token 绑定和 `TurnRunner` 的 token 包装；
 - `LlmClientDefault` 只用 Agent 自己的 `LLM_API_KEY`，`LlmGateFilter` 不再把
   `JJ_BFF_URL` + `JJ_BFF_INTERNAL_KEY` 当作 LLM 就绪条件；
-- cloud profile 必须直接配置 `LLM_API_KEY`（或 `DEEPSEEK_API_KEY`），provider key
-  不经过 BFF；删除 `JJ_BFF_URL`/`JJ_BFF_INTERNAL_KEY` 配置桥；
+- cloud profile 必须直接配置 `LLM_API_KEY`，provider key 不经过 BFF；
+  删除 `JJ_BFF_URL`/`JJ_BFF_INTERNAL_KEY` 配置桥；
 - 测试：Agent 1987 → 1985（删除 gateway token 测试），BFF 12 → 11；
 - `mvn -o clean -DskipFrontend=true verify` 通过；BFF `mvn -o clean verify` 通过。
 

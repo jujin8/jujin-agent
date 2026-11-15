@@ -85,12 +85,9 @@ class LiveContinuationSmokeTest {
                 }
             }
         }
-        for (String k : List.of("LLM_API_KEY", "LLM_BASE_URL", "LLM_FAST_MODEL",
-                "DEEPSEEK_API_KEY")) {
+        for (String k : List.of("LLM_API_KEY", "LLM_BASE_URL", "LLM_FAST_MODEL")) {
             String v = System.getenv(k);
-            if (v != null && !v.isBlank()) {
-                out.put("DEEPSEEK_API_KEY".equals(k) ? "LLM_API_KEY" : k, v);
-            }
+            if (v != null && !v.isBlank()) out.put(k, v);
         }
         return out;
     }

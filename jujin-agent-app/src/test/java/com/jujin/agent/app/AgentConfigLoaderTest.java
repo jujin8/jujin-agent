@@ -83,20 +83,19 @@ class AgentConfigLoaderTest {
 
     // ── 优先级（2026-11-10）──────────────────────────────────
 
-    /**
-     * **环境变量赢 config.json**。
-     *
-     * <p>用 {@code DEEPSEEK_API_KEY} 当环境变量的替身：它由补全层读，
-     * 而框架的 sysprop 层不会替 {@code LLM_API_KEY} 回答，所以这里测到的
-     * 确实是补全层与 config.json 的先后，不是被更高层顺手满足了。
-     *
-     * <p>旧行为下这条是红的（`if (json.containsKey(key)) continue` 让文件先赢），
-     * 那正是"改了环境变量不生效"的根因。
-     */
+    /** 旧厂商别名已退场：DEEPSEEK_API_KEY 不得再被当成 LLM_API_KEY。 */
     @Test
-    void envBeatsConfigJson(@TempDir Path home) throws Exception {
+    void deepSeekAliasIsNotAccepted(@TempDir Path home) throws Exception {
+        redirectHome(home, "{}");
+        System.setProperty("DEEPSEEK_API_KEY", "legacy-key");
+        assertNull(resolve(load(), "LLM_API_KEY"));
+    }
+
+    /** 显式 API key 来源赢过 config.json。 */
+    @Test
+    void explicitApiKeyBeatsConfigJson(@TempDir Path home) throws Exception {
         redirectHome(home, "{\"LLM_API_KEY\":\"from-file\"}");
-        System.setProperty("DEEPSEEK_API_KEY", "from-env");
+        System.setProperty("LLM_API_KEY", "from-env");
         assertEquals("from-env", resolve(load(), "LLM_API_KEY"),
             "命令行工具的通行顺序是 env > 文件，配置文件不该压过环境变量");
     }

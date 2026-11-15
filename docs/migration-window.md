@@ -1,0 +1,46 @@
+# 数据迁移窗口
+
+> 截止：**2026-12-31** | 负责人：dzb | 状态：窗口内
+
+## 规则
+
+旧数据迁移只允许作为**有截止日期的升级窗口**存在，不能变成永久启动路径。
+
+1. 2026-12-31 前，运行时只处理**当前 0.1.x 部署已经存在的旧数据**；
+2. 窗口内不得新增无截止日期的 `migrateLegacy*` / 旧布局回退；
+3. 2026-12-31 后，运行时迁移代码必须删除；更老的数据由离线迁移工具处理；
+4. 任何新的兼容路径都必须同时写：负责人、截止日期、验收命令、防复活断言；
+5. 旧私有根 `~/.freeway-agent` **不再自动建符号链接**，必须手动迁移：
+
+```bash
+mv ~/.freeway-agent ~/.jujin-agent
+# 确认账户/诊断/报告数据可见后再启动
+```
+
+## 当前窗口内的迁移点
+
+| 类别 | 位置 | 说明 |
+|---|---|---|
+| 旧私有根 | `StorageWiring` | 不再自动链接；检测到旧根直接拒绝启动 |
+| 账户布局 | `WatchlistStore` / `FilePortfolioRepository` / `FileAlertStore` | 旧账户目录迁到新账户根 |
+| 诊断存储 | `DiagnosisStore` / `FileDiagnosisMemoryStore` / `FileNodeDetailStore` | 全局旧目录迁到账户分区 |
+| 文档/报告 | `DocumentStore` / `ReportStore` / `MemoryFileIO` | 旧索引、正文、记忆文件迁移 |
+| 云端会话 | `PostgresSessionStore` | `cloud_session.events` JSONL 拆成事件行 |
+| 账户账本 | `LegacyAccountMigration` | 旧账户库迁移 |
+| 旧画像值 | `UserProfileStore` | 旧 `BALANCED` 归一为 `TREND` |
+| 旧数据格式 | `StockInfoIndex` / `MarketDailyStore` 等 | 旧格式读取兼容；按所属模块逐项清理 |
+
+## 防复活
+
+- `scripts/check-retired.sh` 在 `mvn verify` 中检查：
+  - `DEEPSEEK_API_KEY` 不得重新进入主代码；
+  - `StorageWiring` 不得恢复旧私有根自动链接；
+  - 当前日期超过 `2026-12-31` 时直接失败，提示删除迁移代码。
+- 新增迁移必须更新本文件，并在同一变更里写清截止日期。
+
+## 验收
+
+```bash
+bash scripts/check-retired.sh
+mvn -o clean -DskipFrontend=true verify
+```

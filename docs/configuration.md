@@ -10,7 +10,7 @@
 唯一「实质必需」项是一把 LLM key。最小可用启动:
 
 ```bash
-export DEEPSEEK_API_KEY=sk-xxxx      # 或 LLM_API_KEY，二选一
+export LLM_API_KEY=sk-xxxx
 mvn -pl jujin-agent-app exec:java -Dexec.mainClass=com.jujin.agent.app.AgentApp
 ```
 
@@ -25,7 +25,6 @@ mvn -pl jujin-agent-app exec:java -Dexec.mainClass=com.jujin.agent.app.AgentApp
 | 配置项 | 作用 | 默认 | 必需性 |
 |---|---|---|---|
 | `LLM_API_KEY` | LLM API key | 空 | **诊断/聊天必需**(否则 `LLM: disabled`,chat 返回 503) |
-| `DEEPSEEK_API_KEY` | `LLM_API_KEY` 的回退别名 | 空 | 与上者二选一 |
 | `LLM_BASE_URL` | LLM 网关地址 | `https://api.deepseek.com/v1` | 可选 |
 | `LLM_FAST_MODEL` | 分析师用快模型 | `deepseek-v4-flash` | 可选 |
 | `LLM_DEEP_MODEL` | manager/plan/PM 用深模型 | `deepseek-v4-pro` | 可选 |
@@ -42,7 +41,7 @@ Agent 侧计费（价格表在 Agent，不在 BFF）：
 没有配置价格时 `turn_end.billing` 为 `null`，不会猜价格。价格金额单位是
 “每 1M token”，输入按非缓存输入 + 缓存命中分别计价。
 
-cloud profile 同样要求 Agent 持有 `LLM_API_KEY`（或 `DEEPSEEK_API_KEY`）。
+cloud profile 同样要求 Agent 持有 `LLM_API_KEY`。
 provider key 不再经过 BFF/Gateway；`LLM_BASE_URL` 直接指向 provider 的
 OpenAI 兼容地址。
 
@@ -227,8 +226,7 @@ $JJ_HOME/config.json  →  application.*(classpath)  →  FREEWAY_* 环境变量
   (如 `export LLM_API_KEY=sk-xxx` 或 `-DLLM_API_KEY=sk-xxx`)。
   其余 `UPPER_SNAKE` 键需经 `config.json` 或 `FREEWAY_` 前缀 env（框架级联）或 `-D` sysprop 覆盖。
 - **API key 类**(`LLM_API_KEY` / `INFOWAY_API_KEY` / `NOTIFY_WEBHOOK_URL`)额外支持 `FREEWAY_` 前缀变体;
-  且 `LLM_API_KEY` 缺省时自动回退到 `DEEPSEEK_API_KEY`。
-  完整级联:`sysprop → env → FREEWAY_env → config.json`（门控期；与框架容器级联一致，
+    完整级联:`sysprop → env → FREEWAY_env → config.json`（门控期；与框架容器级联一致，
   无 `FREEWAY_` sysprop 层——`-DFREEWAY_x` 在容器侧不可见，门控期同样忽略）。
 - **`config.json` 跟随 `JJ_HOME`**：设置私有根后读 `$JJ_HOME/config.json`，不再固定读
   `~/.jujin-agent/config.json`；账户库、日志、配置始终落在同一个私有根。
@@ -290,7 +288,7 @@ jujin-agent 是建立在 Freeway 之上的单一应用,**应用入口即配置�
 
 - `app/AgentConfigLoader.java`(在 `AgentApp.main` 经 `.config(...)` 装配)是唯一 provider,产出**完整的** `AppConfig`:
   合并 `config.json`(嵌套扁平 + `UPPER_SNAKE` 别名)+ 框架级联(application.* → profiles → `FREEWAY_*` env → CLI)
-  + API key 补全(`FREEWAY_` 前缀 + `DEEPSEEK→LLM` 回退)。
+  + API key 补全（`FREEWAY_` 前缀）。
 - 各层通过 `@Value`/注入从容器消费配置,**不 import 任何配置类**。
 - 解析级联封装在 `app/ConfigBootstrap.java`,供 `AgentConfigLoader` 与少数「容器启动前」的门控使用
   (`AppModule` / `AnalysisModule` / `AgentApp` 判断 LLM key 是否就绪)。

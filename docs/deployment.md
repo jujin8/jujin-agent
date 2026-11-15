@@ -104,7 +104,6 @@ export LLM_BASE_URL=https://api.deepseek.com/v1
 | 变量 | 默认值 | 说明 |
 |---|---|---|
 | `LLM_API_KEY` | - | API 密钥（诊断/聊天必需） |
-| `DEEPSEEK_API_KEY` | - | 回退别名 |
 | `LLM_BASE_URL` | `https://api.deepseek.com/v1` | API 端点 |
 | `LLM_FAST_MODEL` | `deepseek-v4-flash` | 分析师模型 |
 | `LLM_DEEP_MODEL` | `deepseek-v4-pro` | 深度模型 |
@@ -140,6 +139,18 @@ curl -s -X POST http://localhost:8080/api/scheduler/collect/run
 # 批量评分（~10 秒）
 curl -s -X POST http://localhost:8080/api/batch/run
 ```
+
+## 旧数据迁移
+
+旧私有根 `~/.freeway-agent` 不再自动链接到 `~/.jujin-agent`。如果机器上只有旧根，
+启动会直接失败并提示；先手动迁移：
+
+```bash
+mv ~/.freeway-agent ~/.jujin-agent
+```
+
+数据迁移窗口截止 **2026-12-31**，迁移点和到期清理规则见
+[`docs/migration-window.md`](migration-window.md)。
 
 ## 健康检查
 

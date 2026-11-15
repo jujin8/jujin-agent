@@ -43,17 +43,12 @@ final class StorageWiring {
     void bind(Binder b) {
         var homeDir = StoragePaths.home();
         var legacyDir = Path.of(System.getProperty("user.home"), ".freeway-agent");
-        // 首次启动时：新目录不存在但旧目录有数据 → 建符号链接让旧数据可见。
-        // **失败就抛**：原实现会静默把注入的 homeDir 换成旧目录，而 StoragePaths.home() 的
-        // 二十多处直接调用仍指向新目录 —— 同一次启动里两个私有根并存，比启动失败难查得多。
+        // 旧私有根不再自动建符号链接：两个路径同时活着，会让 StoragePaths.home()
+        // 的直接调用与实际注入的 home 指向不同目录。发现旧根就直接失败，要求先手动迁移。
         if (Files.notExists(homeDir) && Files.isDirectory(legacyDir)) {
-            try {
-                Files.createSymbolicLink(homeDir, legacyDir);
-            } catch (Exception e) {
-                throw new IllegalStateException("发现旧私有根 " + legacyDir
-                    + "，但创建链接 " + homeDir + " 失败（" + e.getMessage()
-                    + "）。请手动 mv " + legacyDir + " " + homeDir + " 后重试", e);
-            }
+            throw new IllegalStateException("发现旧私有根 " + legacyDir
+                + "；已停止自动链接。请先手动迁移：mv " + legacyDir + " " + homeDir
+                + "，确认数据可见后再启动");
         }
 
         // DbModule 由 SPI 自动加载 (META-INF/services/...ModuleEx)

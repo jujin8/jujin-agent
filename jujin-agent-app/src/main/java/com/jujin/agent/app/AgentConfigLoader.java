@@ -38,8 +38,7 @@ import java.util.Set;
  * <ul>
  *   <li>{@code TIER_KEY_COMPLETION(12)} — {@code LLM_*}/{@code INFOWAY_*} 的**裸环境变量**
  *       （框架的 env 层只认 {@code FREEWAY_} 前缀且会归一化成小写点号，
- *       {@code LLM_BASE_URL} 这种 UPPER_SNAKE 名字永远到不了它），外加
- *       {@code DEEPSEEK_API_KEY} 回退；</li>
+ *       {@code LLM_BASE_URL} 这种 UPPER_SNAKE 名字永远到不了它）；</li>
  *   <li>{@code TIER_CONFIG_JSON(25)} — {@code ~/.jujin-agent/config.json},
  *       nested objects flattened with UPPER_SNAKE aliases (e.g.
  *       {@code {"diagnosis":{"debateCompress":true}}} →
@@ -163,14 +162,6 @@ public final class AgentConfigLoader implements AppConfig {
                     via = hit.layer().label();
                 }
             }
-            if ((v == null || v.isBlank()) && "LLM_API_KEY".equals(key)) {
-                // 老部署把 key 存在 DEEPSEEK_API_KEY 里，这是纯键名回退
-                var hit = EnvCascade.hit("DEEPSEEK_API_KEY");
-                if (hit != null) {
-                    v = hit.value();
-                    via = hit.layer().label() + "（DEEPSEEK_API_KEY 回退）";
-                }
-            }
             if (v != null && !v.isBlank()) {
                 completion.put(key, v);
                 origins.put(key, via);
@@ -233,7 +224,7 @@ public final class AgentConfigLoader implements AppConfig {
         for (String key : envBackedCandidates(declaredKeys, Set.of())) {
             var f = find(sorted, key);
             if (f == null) continue;
-            // 补全层说的是"环境变量的哪一种来源"（裸 env / FREEWAY_ / DEEPSEEK_），
+            // 补全层说的是"环境变量的哪一种来源"（裸 env / FREEWAY_），
             // 比笼统的层名有用；其余层用它自己的名字。
             String layer = f.order() == TIER_KEY_COMPLETION
                 ? completionOrigins.getOrDefault(key, "环境变量")

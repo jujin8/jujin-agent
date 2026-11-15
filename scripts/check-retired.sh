@@ -32,6 +32,24 @@ check() {
     fi
 }
 
+# ── 2026-11-15：P2 兼容项退场 ───────────────────────────────
+check "DEEPSEEK_API_KEY" "LLM key 只认 LLM_API_KEY；厂商别名回退已删除"
+
+legacy_root_links=$(grep -n 'createSymbolicLink'     jujin-agent-market/src/main/java/com/jujin/agent/market/wiring/StorageWiring.java 2>/dev/null || true)
+if [ -n "$legacy_root_links" ]; then
+    echo "❌ 旧私有根又恢复自动符号链接（必须先手动迁移，不能双根并存）:"
+    echo "$legacy_root_links" | sed 's/^/   /'
+    fail=1
+fi
+
+migration_window_end="2026-12-31"
+migration_today=$(date +%F)
+if [[ "$migration_today" > "$migration_window_end" ]]; then
+    echo "❌ 数据迁移窗口已于 $migration_window_end 到期"
+    echo "   请删除运行时 migrateLegacy* 代码，改用离线迁移；见 docs/migration-window.md"
+    fail=1
+fi
+
 # ── 2026-11-15：独立 Token Gateway 退场 ─────────────────────
 # 目标边界是 App → Nginx → BFF → Agent → Provider；provider key/LLM 调用/计价/账单
 # 都在 Agent。架构确认时曾把 Gateway 留成“迁移完成前有效”的兼容路径，结果没有

@@ -2,6 +2,16 @@
 
 > 最后更新: 2026-11-15 | jujin-agent v0.1.12
 
+## P2 兼容项清理（2026-11-15）
+
+- 删除 `DEEPSEEK_API_KEY` 别名，LLM key 只认 `LLM_API_KEY`；
+- 旧私有根 `~/.freeway-agent` 不再自动建符号链接；发现旧根时拒绝启动并提示手动迁移；
+- 数据迁移窗口固定为 **2026-12-31**，迁移点与规则见 `docs/migration-window.md`；
+  到期后 `scripts/check-retired.sh` 失败，强制删除运行时迁移代码；
+- `scripts/check-retired.sh` 增加 DEEPSEEK 别名、旧根自动链接、迁移窗口三项断言；
+- 测试：Agent 1985 → 1986，`mvn -o clean -DskipFrontend=true verify` 通过。
+
+---
 ## 删除 jujin-gateway（2026-11-15）
 
 - 目标架构收敛为 `App → Nginx → BFF → Agent → Provider`，不再保留独立 Token Gateway；
