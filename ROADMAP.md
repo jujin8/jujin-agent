@@ -40,6 +40,8 @@ A股: 行情 + K线(KlineStore) + 新闻 + 情绪(股吧) + 资金流 + 龙虎�
 ```
 
 ### 架构与数据层（2026-08 清理收敛）
+- 独立 `jujin-gateway` 服务、GitHub/本地仓库、BFF gateway-token 端点和 Agent
+  gateway token 通道已删除；provider key/LLM 调用/计价/账单统一在 Agent
 - 模块重构 9→5：数据域四合一、回测域合并（strategy+backtest→quant，包名统一 `com.jujin.agent.quant[.backtest]`）
 - 统一 HTTP 层：`web/HttpModule` 唯一路由注册点 + LlmGate 单源门控 + ApiException 统一错误
 - H2 三库→两库合并（业务库 + 回测快照库），连接池配置化，URL 参数对齐

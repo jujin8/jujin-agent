@@ -68,7 +68,7 @@ class CloudJwtVerifierTest {
     @Test
     void wrongAudienceIsRejected() throws Exception {
         var p = new java.util.LinkedHashMap<String, Object>(claims(NOW + 60));
-        p.put("aud", "jujin-gateway");
+        p.put("aud", "another-service");
         var ex = assertThrows(CloudJwtVerifier.InvalidTokenException.class,
             () -> verifier().verify(token(SECRET, p), NOW));
         assertTrue(ex.getMessage().contains("audience"), ex.getMessage());

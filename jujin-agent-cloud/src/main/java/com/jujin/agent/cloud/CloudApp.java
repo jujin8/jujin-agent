@@ -35,8 +35,6 @@ public final class CloudApp {
         bridgeEnv("JJ_CLOUD_JWT_SECRET", "agent.cloud.jwt-secret");
         bridgeEnv("JJ_CLOUD_JWT_AUDIENCE", "agent.cloud.jwt-audience");
         bridgeEnv("JJ_CLOUD_JWT_ISSUER", "agent.cloud.jwt-issuer");
-        bridgeEnv("JJ_BFF_URL", "agent.cloud.bff.url");
-        bridgeEnv("JJ_BFF_INTERNAL_KEY", "agent.cloud.bff.internal-key");
         bridgeEnv("JJ_CLOUD_REGISTRY_NODES", "freeway.cloud.registry.nodes");
         bridgeEnv("JJ_CLOUD_REGISTRY_TOKEN", "freeway.cloud.registry.token");
         bridgeEnv("JJ_CLOUD_REGISTRY_SERVICE_ID", "freeway.cloud.registry.service-id");
@@ -48,8 +46,7 @@ public final class CloudApp {
             .config(AgentConfigLoader.load(CloudApp.class.getClassLoader(), args))
             .start();
 
-        // cloud 也需要跑用户定时任务；无请求上下文时 GatewayTokenRegistry
-        // 通过 AgentCloudModule 安装的 BFF fetcher 换 token。
+        // cloud 也需要跑用户定时任务。
         try {
             app.get(com.jujin.agent.scheduler.ScheduleLoop.class).start();
         } catch (RuntimeException e) {

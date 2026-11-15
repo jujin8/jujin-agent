@@ -1,7 +1,6 @@
 package com.jujin.agent.harness.loop;
 
 import com.jujin.agent.session.SessionRecorder;
-import com.jujin.agent.runtime.identity.GatewayTokenRegistry;
 import com.jujin.agent.runtime.session.SessionKey;
 import com.jujin.agent.session.SessionStore;
 import com.jujin.agent.session.SessionStorePort;
@@ -328,8 +327,7 @@ public final class TurnRunner implements AutoCloseable {
         java.util.List<String> asked = java.util.List.of();
         try {
             var ctx = new Ctx(accountId, sessionId, recorder, historySnapshot);
-            String source = kind == Kind.PROGRAM ? "schedule" : "chat";
-            T value = GatewayTokenRegistry.call(accountId, source, () -> body.run(ctx));
+            T value = body.run(ctx);
             String businessError = failureOf == null ? null : failureOf.apply(value);
             if (businessError != null) {
                 error = businessError;

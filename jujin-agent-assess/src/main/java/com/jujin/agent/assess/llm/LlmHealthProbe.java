@@ -7,8 +7,8 @@ import java.time.Duration;
 /**
  * 带短 TTL 的 LLM 健康探测。
  *
- * <p>底层 {@link LlmClient#health()} 用 GET /models 验证 key/provider（或
- * cloud gateway 的 /v1/models）；这里只做缓存，避免页面每次加载都打上游。
+ * <p>底层 {@link LlmClient#health()} 用 GET /models 验证 key/provider；
+ * 这里只做缓存，避免页面每次加载都打上游。
  */
 public final class LlmHealthProbe {
 

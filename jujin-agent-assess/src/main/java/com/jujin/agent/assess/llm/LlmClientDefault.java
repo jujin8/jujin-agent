@@ -1,7 +1,6 @@
 package com.jujin.agent.assess.llm;
 
 import com.jujin.agent.assess.core.LlmUsageTracker;
-import com.jujin.agent.runtime.identity.GatewayTokenContext;
 
 import com.jujin.agent.runtime.event.LlmStreamParser;
 
@@ -768,12 +767,8 @@ public class LlmClientDefault implements LlmClient {
     }
 
     /** 对指定网关执行一次 /chat/completions 调用。 */
-    /** cloud 请求优先使用 BFF 签发的 Gateway token；本地/直连回退到 provider key。 */
+    /** 所有 profile 都使用 Agent 自己配置的 provider key。 */
     private String authorization() {
-        String gatewayToken = GatewayTokenContext.current();
-        if (gatewayToken != null && !gatewayToken.isBlank()) {
-            return "Bearer " + gatewayToken;
-        }
         if (apiKey == null || apiKey.isBlank()) return "";
         return "Bearer " + apiKey;
     }

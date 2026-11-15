@@ -58,7 +58,7 @@ A 股 AI 量化 Agent 平台：行情数据采集 → 53 因子 × 5 策略评�
 # Freeway 2.0.0-SNAPSHOT 在 Maven Central snapshots 仓库（POM 已声明），
 # release 仓库只有正式版。首次构建需联网拉取快照；缓存齐全后可加 -o。
 # 后端-only 迭代（不构建前端）
-mvn -DskipFrontend=true verify           # 全量：编译 + 1987 个测试 + 六道架构断言
+mvn -DskipFrontend=true verify           # 全量：编译 + 1985 个测试 + 六道架构断言
 
 # 单端口部署：构建并嵌入前端，再由同一个 8080 提供页面 + API
 mvn -pl jujin-agent-app -am install -DskipTests
@@ -179,14 +179,9 @@ BFF 调用 cloud profile 时使用短时内部 JWT：`JJ_CLOUD_JWT_SECRET` 必�
 `JJ_CLOUD_JWT_ISSUER` 与 BFF 的 `BFF_AGENT_JWT_ISSUER` 对齐；账户只从 token 的
 `account_id` 解析，不读请求 body/header。
 
-当前代码的 cloud profile LLM 出口可切到 Token Gateway：配置 `JJ_BFF_URL` 与
-`JJ_BFF_INTERNAL_KEY`（agent 向 BFF 取短时 gateway token），把 `LLM_BASE_URL`
-指向 Gateway；`LLM_API_KEY` 可留空，供应商 key 只放 Gateway。Gateway token
-按请求账户缓存并绑定到异步 turn，agent 不持有供应商 key。
-
-> 这是**当前代码**的兼容路径。目标架构已改为 Gateway 不独立、provider key/LLM
-> 调用/计价/账单在 Agent，BFF 只保留身份、钱包、支付；迁移完成前上述配置仍有效。
-> 见 `docs/architecture.md`。
+cloud profile 与其他 profile 一样，在 Agent 侧配置 `LLM_API_KEY`（或
+`DEEPSEEK_API_KEY`）与 `LLM_BASE_URL`。provider key 不再经过 BFF/Gateway；
+Agent 自己调用上游、采集 usage、计价并生成账单。
 
 cloud profile 多副本注册（可选，配置后启用 freeway-cloud）：
 ```bash

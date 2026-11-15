@@ -1,7 +1,5 @@
 package com.jujin.agent.cloud;
 
-import com.jujin.agent.runtime.identity.GatewayTokenContext;
-import com.jujin.agent.runtime.identity.GatewayTokenRegistry;
 import com.jujin.agent.runtime.identity.RequestAccount;
 import com.jujin.agent.runtime.identity.RequestContext;
 import com.jujin.freeway.http.HttpExchange;
@@ -23,34 +21,25 @@ import java.util.Map;
 public final class CloudAuthFilter implements HttpFilter {
 
     public static final String REQUEST_ID_HEADER = "X-Request-Id";
-    public static final String GATEWAY_TOKEN_HEADER = "X-Gateway-Token";
     public static final int ORDER = -30;
 
     private final CloudJwtVerifier verifier;
-    private final CloudGatewayTokenClient gatewayTokens;
 
     @Inject
     public CloudAuthFilter(
             @com.jujin.freeway.ioc.annotation.Symbol("${agent.cloud.jwt-secret:}") String secret,
             @com.jujin.freeway.ioc.annotation.Symbol("${agent.cloud.jwt-audience:jujin-agent}") String audience,
-            @com.jujin.freeway.ioc.annotation.Symbol("${agent.cloud.jwt-issuer:}") String issuer,
-            CloudGatewayTokenClient gatewayTokens) {
+            @com.jujin.freeway.ioc.annotation.Symbol("${agent.cloud.jwt-issuer:}") String issuer) {
         if (secret == null || secret.isBlank()) {
             throw new IllegalStateException(
                 "cloud profile 缺少 agent.cloud.jwt-secret（JJ_CLOUD_JWT_SECRET），拒绝启动");
         }
         this.verifier = new CloudJwtVerifier(secret.strip(), audience, issuer);
-        this.gatewayTokens = gatewayTokens;
     }
 
     /** 测试/嵌入用：直接注入已配置的 verifier。 */
     public CloudAuthFilter(CloudJwtVerifier verifier) {
-        this(verifier, null);
-    }
-
-    public CloudAuthFilter(CloudJwtVerifier verifier, CloudGatewayTokenClient gatewayTokens) {
         this.verifier = verifier;
-        this.gatewayTokens = gatewayTokens;
     }
 
     @Override
@@ -78,31 +67,10 @@ public final class CloudAuthFilter implements HttpFilter {
                 request.roles());
         }
         RequestAccount bound = request;
-        String gatewayToken = ctx.header(GATEWAY_TOKEN_HEADER).orElse("").strip();
-        String source = source(ctx.path());
-        if (gatewayToken.isEmpty()) {
-            gatewayToken = GatewayTokenRegistry.get(bound.accountId(), source);
-        }
-        if (gatewayToken.isEmpty() && gatewayTokens != null && gatewayTokens.enabled()) {
-            var fetched = gatewayTokens.fetchToken(bound.accountId(), source);
-            gatewayToken = fetched.value();
-            if (!gatewayToken.isEmpty()) {
-                GatewayTokenRegistry.put(bound.accountId(), source, gatewayToken,
-                    fetched.expiresInSeconds());
-            }
-        }
-        String gateway = gatewayToken;
-        GatewayTokenContext.call(gateway, () -> RequestContext.call(bound, () -> {
+        RequestContext.call(bound, () -> {
             next.handle(ctx);
             return null;
-        }));
-    }
-
-    private static String source(String path) {
-        if (path == null) return "agent";
-        if (path.contains("/diagnose")) return "diagnosis";
-        if (path.contains("/chat")) return "chat";
-        return "agent";
+        });
     }
 
     private static void unauthorized(HttpExchange ctx, String detail) throws Exception {

@@ -36,14 +36,11 @@ public final class LlmGateFilter implements HttpFilter {
         ctx.sendJson(503, LlmGate.HELP);
     }
 
-    /** 直连看 provider key；cloud 走 Gateway 时看 BFF token 通道。 */
+    /** 所有 profile 都要求 Agent 自己持有 provider key。 */
     private boolean isReady() {
         try {
             String v = symbols.resolve("LLM_API_KEY", null);
-            if (v != null && !v.isBlank()) return true;
-            String bff = symbols.resolve("agent.cloud.bff.url", "");
-            String key = symbols.resolve("agent.cloud.bff.internal-key", "");
-            return bff != null && !bff.isBlank() && key != null && !key.isBlank();
+            return v != null && !v.isBlank();
         } catch (Exception e) {
             return false;
         }

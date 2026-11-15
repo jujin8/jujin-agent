@@ -2,7 +2,7 @@
 
 > 状态：目标架构，2026-11-15 确认
 > 范围：App、Nginx、BFF、Agent、Provider 的边界与数据流
-> 当前代码：Gateway 与 BFF 仍是独立服务；本文描述的是迁移目标，不是已完成的部署
+> 当前代码：Gateway 已删除，BFF 是独立服务；provider key/LLM 调用在 Agent。
 
 ---
 
@@ -57,7 +57,8 @@ Agent → BFF 的整条 LLM SSE
 Agent → BFF 的逐次计费回调
 ```
 
-`jujin-gateway` 作为历史服务可以保留在仓库，直到迁移完成；它不是目标架构的一部分。
+`jujin-gateway` 服务、仓库、BFF Gateway 端点和 Agent gateway-token 通道均已删除；
+provider key、LLM 调用、计价和账单全部在 Agent。
 
 ---
 
@@ -245,8 +246,7 @@ turn_end
 | BFF 代理 | 已实现 `/v1/chat`，SSE 逐帧透传 |
 | Nginx SSE | `deploy/nginx/jujin.conf`；本机 `nginx -t` + HTTP/2 SSE E2E 已通过 |
 | BFF→Agent 真实进程 E2E | 已跑通（BFF + cloud Agent + SSE provider stub） |
-| Gateway 迁移 | 未开始 |
-| `jujin-gateway` 服务 | 仍存在，尚未删除 |
+| Gateway 清理 | 已完成：服务/仓库/BFF 端点/Agent token 通道已删除 |
 
 ---
 

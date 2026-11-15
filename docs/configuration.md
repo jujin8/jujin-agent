@@ -31,9 +31,6 @@ mvn -pl jujin-agent-app exec:java -Dexec.mainClass=com.jujin.agent.app.AgentApp
 | `LLM_DEEP_MODEL` | manager/plan/PM 用深模型 | `deepseek-v4-pro` | 可选 |
 | `LLM_BACKUP_URL` | 故障转移网关（网络失败 + 主网关内容拒答） | 空 | 可选 |
 
-> 目标架构已改为 Agent 直连 provider（Gateway 不再独立）；当前代码仍支持下面的
-> Token Gateway 配置，迁移完成前有效。目标边界见 `architecture.md`。
-
 Agent 侧计费（价格表在 Agent，不在 BFF）：
 
 | 配置项 | 说明 | 默认 |
@@ -45,17 +42,9 @@ Agent 侧计费（价格表在 Agent，不在 BFF）：
 没有配置价格时 `turn_end.billing` 为 `null`，不会猜价格。价格金额单位是
 “每 1M token”，输入按非缓存输入 + 缓存命中分别计价。
 
-cloud profile 走 Token Gateway 时：
-
-| 配置项 | 作用 | 默认 |
-|---|---|---|
-| `JJ_BFF_URL` | BFF 内部地址，用于换取 gateway token | 空 |
-| `JJ_BFF_INTERNAL_KEY` | BFF 内部服务 key | 空 |
-| `LLM_BASE_URL` | 指向 Token Gateway 的 OpenAI 兼容地址 | `https://api.deepseek.com/v1` |
-
-此时 `LLM_API_KEY` 可以留空；供应商 key 只配置在 Gateway 的
-`TG_PROVIDER_API_KEY`。`JJ_BFF_URL`/`JJ_BFF_INTERNAL_KEY` 同时存在时，LLM 门控
-才会放行（不再要求 agent 持有供应商 key）。
+cloud profile 同样要求 Agent 持有 `LLM_API_KEY`（或 `DEEPSEEK_API_KEY`）。
+provider key 不再经过 BFF/Gateway；`LLM_BASE_URL` 直接指向 provider 的
+OpenAI 兼容地址。
 
 ### 2. 诊断行为(全可选,有默认)
 

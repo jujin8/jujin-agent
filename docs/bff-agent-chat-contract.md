@@ -850,7 +850,7 @@ V1 已经预留但不实现：
 1. 现有同步 `POST /internal/v1/chat` 保持不动；流式入口是独立的 `chat/stream` handler。
 2. 流式入口通过 `TurnFactory.runInteractiveStreaming` 执行：持久化语义仍与同步路径同一套，`TurnRunner` 把已写盘的 envelope 旁路给 SSE，不订阅 `SessionHub`。
 3. `SseEmitter.pipe` 的订阅取消已经承担断开检测：客户端断开 → 队列 cancel → `TurnRunner.cancel`；不需要框架新增 `onClose` 回调。
-4. LLM 调用直接走 Agent 的 `LlmClientDefault`；不再需要 `CloudGatewayTokenClient`/BFF Gateway。计费由 Agent 计价、BFF 从 `turn_end.billing` 入账，不新增 Agent→BFF 计费回边。
+4. LLM 调用直接走 Agent 的 `LlmClientDefault`，使用 Agent 自己的 `LLM_API_KEY`；`CloudGatewayTokenClient`/BFF Gateway 端点已删除。计费由 Agent 计价、BFF 从 `turn_end.billing` 入账，不新增 Agent→BFF 计费回边。
 5. 不要把聊天流走 `GET /api/sessions/{id}/events`；V1 的契约是单请求流，不依赖 `SessionHub`。
 6. BFF 代理已使用 `HttpClient` + `BodyHandlers.ofInputStream()` + `SseEmitter` 逐帧转发，不能用 `BodyHandlers.ofString()`。
 7. Nginx 必须关闭 `proxy_buffering`、`proxy_cache`、`gzip`，并放大 `proxy_read_timeout`。

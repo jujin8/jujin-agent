@@ -2,6 +2,19 @@
 
 > 最后更新: 2026-11-15 | jujin-agent v0.1.12
 
+## 删除 jujin-gateway（2026-11-15）
+
+- 目标架构收敛为 `App → Nginx → BFF → Agent → Provider`，不再保留独立 Token Gateway；
+- 删除 GitHub 仓库 `jujin8/jujin-gateway`、本地仓库和残留进程；
+- BFF 删除 `gateway-token` 内部端点、`GatewayTokenService`/`GatewayTokenHandlers`
+  以及 `BFF_GATEWAY_JWT_*`/`BFF_GATEWAY_MODELS` 配置；
+- Agent 删除 `CloudGatewayTokenClient`、`GatewayTokenRegistry`、`GatewayTokenContext`，
+  `CloudAuthFilter` 不再读取/换取 gateway token，`TurnRunner` 不再包装 token；
+- `LlmClientDefault` 直接使用 Agent 自己的 `LLM_API_KEY`；`LlmGateFilter` 只按
+  `LLM_API_KEY` 判断就绪；cloud profile 不再需要 `JJ_BFF_URL`/`JJ_BFF_INTERNAL_KEY`；
+- 测试：Agent 1987 → 1985，BFF 12 → 11；双端 clean verify 通过。
+
+---
 ## 断线账单补扣与按 turnId 对账（2026-11-15）
 
 - Agent Turn 结束时独立写 `turn_bill` 会话事件，不依赖 SSE 连接是否还活着；
