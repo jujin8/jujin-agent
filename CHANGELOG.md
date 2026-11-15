@@ -14,7 +14,7 @@
   `turn_end.billing` 由 Agent 产出，BFF 入账，不做 Agent→BFF 计费回边；
 - 新增 8 个测试；测试 1965 → 1973；
 - 新增 `docs/architecture.md` 作为唯一目标架构；旧 `bff-jujin-gateway-design`
-  移入 `docs/archive/` 并标记废弃；`docs/infra-assessment.md` 增加历史快照说明。
+  已删除；`docs/infra-assessment.md` 增加历史快照说明。
 
 ---
 ## cloud 多副本注册接入（2026-11-14）

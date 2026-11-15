@@ -342,6 +342,5 @@ Agent → BFF 计费回边
 | `docs/architecture.md` | 目标架构（本文） |
 | `docs/bff-agent-chat-contract.md` | BFF → Agent 聊天与账单接口 |
 | `docs/infra-assessment.md` | 2026-11-14 基础设施评估快照；其中的 Gateway/全量单体讨论是历史 |
-| `docs/archive/bff-jujin-gateway-design-2026-11-12.md` | 已废弃的 v2 设计，仅作历史 |
 
-旧文档中的 `Token Gateway`、`BFF 持有 provider key`、`BFF/Gateway 合并` 等描述，都不再是目标架构。
+旧的 `Token Gateway` 独立设计、`BFF 持有 provider key`、`BFF/Gateway 合并` 等过时文档已删除，不再保留在仓库中。

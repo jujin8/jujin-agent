@@ -38,7 +38,7 @@
 ### BFF → Agent 流式契约与 Agent 账单标记（2026-11-15）
 
 - 目标架构落盘 `docs/architecture.md`：App → Nginx → BFF → Agent → Provider；
-  旧的 `bff-jujin-gateway-design` 已移入 `docs/archive/` 并标记废弃；
+  旧的 `bff-jujin-gateway-design` 已删除；
 - 契约落盘 `docs/bff-agent-chat-contract.md`：App → Nginx → BFF → Agent → Provider；
   provider key/LLM 调用/计价/账单在 Agent，BFF 只保留身份、钱包、支付；
 - 新增 `POST /internal/v1/chat/stream` 路由占位：校验 `X-Agent-Protocol: 1` 与
