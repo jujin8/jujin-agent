@@ -1,4 +1,15 @@
-# 基础设施全量评估
+# 基础设施全量评估（2026-11-14 快照）
+
+> **架构状态更新（2026-11-15）**
+> 本文是 2026-11-14 的评估快照，其中关于“BFF + Gateway + Agent 合并 / 全量单体”的讨论
+> 已不是最终方案。最终目标为 `App → Nginx → BFF → Agent → Provider`：Gateway 不独立、
+> 也不放进 BFF；provider key、LLM 调用、计价和账单归 Agent；BFF 只保留身份、钱包和支付。
+>
+> 当前架构：`architecture.md`
+> 当前聊天契约：`bff-agent-chat-contract.md`
+>
+> 本文中关于 Gateway 合并、双 `Database` 绑定、三服务拓扑的段落，保留为**当时**的风险分析，
+> 不再作为实施依据。
 
 > 评估时点：2026-11-14
 > 范围：`jujin-agent`、`jujin-agent-cloud`、`jujin-bff`、`jujin-gateway`
@@ -669,7 +680,7 @@ freeway-cloud 可提供 /metrics、/health/live、/health/ready
 
 ---
 
-## 15. 出整体方案前必须拍板的决策
+## 15. 当时的待拍板项（历史，已被 architecture.md 取代）
 
 1. **部署形态**
    - 单体 modular monolith；

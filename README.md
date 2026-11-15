@@ -179,10 +179,14 @@ BFF 调用 cloud profile 时使用短时内部 JWT：`JJ_CLOUD_JWT_SECRET` 必�
 `JJ_CLOUD_JWT_ISSUER` 与 BFF 的 `BFF_AGENT_JWT_ISSUER` 对齐；账户只从 token 的
 `account_id` 解析，不读请求 body/header。
 
-cloud profile 的 LLM 出口可切到 Token Gateway：配置 `JJ_BFF_URL` 与
+当前代码的 cloud profile LLM 出口可切到 Token Gateway：配置 `JJ_BFF_URL` 与
 `JJ_BFF_INTERNAL_KEY`（agent 向 BFF 取短时 gateway token），把 `LLM_BASE_URL`
 指向 Gateway；`LLM_API_KEY` 可留空，供应商 key 只放 Gateway。Gateway token
 按请求账户缓存并绑定到异步 turn，agent 不持有供应商 key。
+
+> 这是**当前代码**的兼容路径。目标架构已改为 Gateway 不独立、provider key/LLM
+> 调用/计价/账单在 Agent，BFF 只保留身份、钱包、支付；迁移完成前上述配置仍有效。
+> 见 `docs/architecture.md`。
 
 cloud profile 多副本注册（可选，配置后启用 freeway-cloud）：
 ```bash
@@ -213,6 +217,9 @@ LLM 配置（诊断必需）：`LLM_API_KEY`（或 `DEEPSEEK_API_KEY`）+ `LLM_B
 
 ## 文档索引
 
+- `docs/architecture.md` — **目标架构**：App → Nginx → BFF → Agent → Provider；身份、LLM、计费边界
+- `docs/bff-agent-chat-contract.md` — BFF → Agent 流式聊天与账单契约（V1）
+- `docs/infra-assessment.md` — 2026-11-14 基础设施评估快照（含历史架构讨论）
 - `AGENTS.md` — 项目工作指南（架构总览、API 端点速查、数据层、诊断引擎、IoC 约定）
 - `STORAGE.md` — 存储布局：三个根、五个公开库、私有根目录树
 - `scripts/*.sh` — 六道架构断言；查法与误报边界见 `docs/refactor-state.md` 的「五道守卫」

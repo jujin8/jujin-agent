@@ -31,6 +31,9 @@ mvn -pl jujin-agent-app exec:java -Dexec.mainClass=com.jujin.agent.app.AgentApp
 | `LLM_DEEP_MODEL` | manager/plan/PM 用深模型 | `deepseek-v4-pro` | 可选 |
 | `LLM_BACKUP_URL` | 故障转移网关（网络失败 + 主网关内容拒答） | 空 | 可选 |
 
+> 目标架构已改为 Agent 直连 provider（Gateway 不再独立）；当前代码仍支持下面的
+> Token Gateway 配置，迁移完成前有效。目标边界见 `architecture.md`。
+
 cloud profile 走 Token Gateway 时：
 
 | 配置项 | 作用 | 默认 |

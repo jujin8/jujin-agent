@@ -1,6 +1,15 @@
-# BFF + jujin-agent + Token Gateway 多用户交易 App 架构方案
+# BFF + jujin-agent + Token Gateway 多用户交易 App 架构方案（历史 v2）
 
-> 状态：可落地设计稿 v2（2026-11-12）
+> **已归档 / 已废弃（2026-11-15）**
+> 本文是 2026-11-12 的历史设计，建立在“Token Gateway 独立、BFF 持有 provider key”的假设上。
+> 该假设已被推翻：provider key、LLM 调用、计价和账单归 Agent；BFF 只保留身份、钱包和支付；
+> Token Gateway 不再是独立服务。
+>
+> 当前目标架构：`../architecture.md`
+> 当前聊天契约：`../bff-agent-chat-contract.md`
+> **不要按本文实施。**
+
+> 状态：历史设计稿 v2（2026-11-12，已废弃）
 > 范围：手机交易 App 作为前端，jujin-agent 作为内部 LLM 内容/分析引擎
 > 目标：多用户、账户隔离、按用户计量 Token、可计费、可逐步上线
 

@@ -1,0 +1,347 @@
+# jujin-agent 目标架构
+
+> 状态：目标架构，2026-11-15 确认
+> 范围：App、Nginx、BFF、Agent、Provider 的边界与数据流
+> 当前代码：Gateway 与 BFF 仍是独立服务；本文描述的是迁移目标，不是已完成的部署
+
+---
+
+## 1. 结论
+
+```text
+App
+ │ HTTPS
+ ▼
+Nginx
+ │
+ ▼
+BFF
+ │  agent JWT
+ ▼
+Agent ──────────────► Provider
+ │
+ │  turn_end.billing（SSE 响应的一部分）
+ ▼
+BFF 钱包/支付入账
+```
+
+固定边界：
+
+| 层 | 负责 |
+|---|---|
+| Nginx | TLS、入口 LB、静态资源、SSE 透传 |
+| BFF | 用户身份、账户、钱包、支付、App API、Agent SSE 代理 |
+| Agent | 会话、工具、量化执行、LLM 调用、provider key、usage、计价、账单 |
+| Provider | 只接受 Agent 的请求 |
+
+一句话：
+
+```text
+BFF：身份 + 钱
+Agent：执行 + 用量 + 计费
+```
+
+---
+
+## 2. 去掉的东西
+
+不再保留：
+
+```text
+独立 Token Gateway 服务
+BFF 里的 provider key
+BFF 的 /v1/chat/completions
+BFF 的模型价格表
+Agent → BFF 的 gateway token
+Agent → BFF 的整条 LLM SSE
+Agent → BFF 的逐次计费回调
+```
+
+`jujin-gateway` 作为历史服务可以保留在仓库，直到迁移完成；它不是目标架构的一部分。
+
+---
+
+## 3. 身份边界
+
+用户身份只在 BFF：
+
+```text
+注册、登录、密码、refresh token
+账户归属、支付身份
+钱包、信用额度、欠款
+```
+
+Agent 是资源服务器：
+
+- 只接受 BFF 签发的短时 agent JWT；
+- JWT 带 `user_id`、`account_id`、`request_id`；
+- Agent 只把它当**委托声明**，不做用户登录；
+- Agent 不签发用户 token；
+- Agent 拒绝 body/header 里的 `accountId`、`userId`、`X-JJ-Account`；
+- cloud profile 不启用 local account fallback。
+
+Agent 仍然有自己的服务身份：
+
+```text
+验证 agent JWT
+数据库凭证
+服务注册/健康检查
+内部调用身份
+```
+
+这不是第二套用户身份。
+
+---
+
+## 4. LLM 与 Provider
+
+Agent 直接调用 provider：
+
+```text
+LLM_BASE_URL   → provider
+LLM_API_KEY    → provider key
+```
+
+Agent 负责：
+
+- provider 重试/fallback；
+- 流式解析；
+- usage 提取；
+- 模型配置；
+- 错误分类；
+- 把正文增量、工具事件、引用、usage、账单写进 SSE 响应。
+
+BFF 不持有 provider key，也不代理 LLM 数据面。
+
+---
+
+## 5. 计费
+
+Agent 负责**计量、计价、账单**：
+
+```text
+每次 LLM 调用：
+  input/output/cache tokens
+  → 按 Agent 价格表计算
+  → 汇总成本轮账单
+```
+
+BFF 负责**资金**：
+
+```text
+钱包
+充值 / 支付 / 退款
+信用额度 / 欠款
+账单入账
+```
+
+正常路径：
+
+```text
+BFF 发起聊天
+  → Agent 执行并产生 turn_end.billing
+  → BFF 从 SSE 读取 billing
+  → 钱包入账
+```
+
+没有：
+
+```text
+Agent → BFF /billing/reserve
+Agent → BFF /billing/settle
+Agent → BFF /billing/release
+```
+
+`turn_end.billing`：
+
+```json
+{
+  "amount": "0.42",
+  "currency": "CNY",
+  "priceVersion": "2026-11-14"
+}
+```
+
+`usage` 单独放在 `turn_end.usage`，是本轮所有 LLM 调用的聚合。
+
+缺少 `turn_end`（断线/崩溃）时 BFF：
+
+```text
+不伪造账单
+记录 usage_unknown
+如有预授权则释放
+后续从 Agent bill ledger 对账
+```
+
+V1 接受“断线时可能漏单”，但不在运行时新增计费回边。
+
+---
+
+## 6. 聊天数据流
+
+V1 是**单请求 SSE**：
+
+```text
+App POST /v1/chat
+  → Nginx
+  → BFF 校验用户 JWT，签 agent JWT
+  → Agent POST /internal/v1/chat/stream
+  → Agent 调 provider / 工具
+  → SSE 逐帧返回
+  → BFF 逐帧转发
+  → App
+```
+
+关键约束：
+
+- 一个请求 = 一轮聊天；
+- 客户端断开 → BFF 关闭上游 → Agent 取消；
+- 不提供断线恢复；
+- 不排队、不 steer、不审批（V1）；
+- 同会话同一时间只允许一个活动流。
+
+接口契约见：
+
+```text
+docs/bff-agent-chat-contract.md
+```
+
+事件生命周期：
+
+```text
+turn_start
+content_block_start
+content_block_delta
+content_block_stop
+tool_started
+tool_finished
+citation
+turn_end
+```
+
+错误：
+
+```text
+流开始前：非 2xx JSON
+流开始后：SSE error，保留已输出正文
+```
+
+---
+
+## 7. 当前实现状态
+
+截至 2026-11-15：
+
+| 项 | 状态 |
+|---|---|
+| 目标架构 | 本文确认 |
+| BFF → Agent 契约 | `docs/bff-agent-chat-contract.md` |
+| `POST /internal/v1/chat/stream` | 路由占位，返回 501 |
+| Agent 账单值对象 | `AgentBill` + `TurnExecution.Result.billing` |
+| 真实 SSE 执行 | 未实现 |
+| 真实计价/账单账本 | 未实现 |
+| BFF 代理 | 未实现 |
+| Gateway 迁移 | 未开始 |
+| `jujin-gateway` 服务 | 仍存在，尚未删除 |
+
+占位是刻意的：未实现时返回 501，不伪造 200 或空 SSE。
+
+---
+
+## 8. 基础设施影响
+
+### 8.1 数据库
+
+```text
+BFF：身份、账户、钱包、支付、billing 入账
+Agent：会话、工具、usage、价格、账单
+```
+
+BFF 与 Agent 保持独立 schema/数据库，不再出现“BFF + Gateway 两个默认 `Database` 合并”的冲突。
+
+### 8.2 多副本
+
+V1 单请求 SSE + 无恢复：
+
+- BFF 可以无状态多副本；
+- Agent 可以多副本，但不再依赖 `SessionHub` 给客户端续流；
+- 流断就是中断，不跨副本恢复；
+- 同一会话仍由 Agent 的会话闸保证单活动流。
+
+这比“服务端持久化每个 token 并支持断线续流”简单得多。
+
+### 8.3 配置
+
+Agent 新增/接管：
+
+```text
+LLM_BASE_URL
+LLM_API_KEY
+LLM_FAST_MODEL / LLM_DEEP_MODEL
+模型价格表
+```
+
+BFF 保留：
+
+```text
+用户 JWT / refresh token
+账户 / 钱包 / 支付
+钱包入账
+```
+
+---
+
+## 9. V1 范围
+
+做：
+
+```text
+单请求 SSE
+文本流
+工具开始/结束
+引用（结束时发）
+turn_end.usage / turn_end.billing
+断开即取消
+```
+
+不做：
+
+```text
+断线恢复
+Last-Event-ID
+事件回放
+steer
+HITL / 审批
+附件
+thinking 流
+模型选择
+搜索开关
+异步任务
+幂等重放
+Agent → BFF 计费回边
+```
+
+---
+
+## 10. 下一步
+
+1. 把 `/internal/v1/chat/stream` 从 501 接到 `TurnRunner + TurnExecution` 的真实 SSE；
+2. 接 Agent 价格表/账单账本，产出真实 `turn_end.billing`；
+3. 处理 `SseEmitter` 关闭通知与取消传播；
+4. 实现 BFF 公共 `/v1/chat` 代理；
+5. Nginx SSE 配置；
+6. 删除 Gateway 进程与 `/v1/chat/completions`，迁移 provider 配置到 Agent；
+7. 补真实流式、断开、计费、多副本测试。
+
+---
+
+## 11. 文档关系
+
+| 文档 | 用途 |
+|---|---|
+| `docs/architecture.md` | 目标架构（本文） |
+| `docs/bff-agent-chat-contract.md` | BFF → Agent 聊天与账单接口 |
+| `docs/infra-assessment.md` | 2026-11-14 基础设施评估快照；其中的 Gateway/全量单体讨论是历史 |
+| `docs/archive/bff-jujin-gateway-design-2026-11-12.md` | 已废弃的 v2 设计，仅作历史 |
+
+旧文档中的 `Token Gateway`、`BFF 持有 provider key`、`BFF/Gateway 合并` 等描述，都不再是目标架构。
