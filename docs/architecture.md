@@ -238,9 +238,9 @@ turn_end
 | BFF → Agent 契约 | `docs/bff-agent-chat-contract.md` |
 | `POST /internal/v1/chat/stream` | 已实现文本块、工具事件、断开取消 |
 | Agent 账单值对象 | `AgentBill` + `TurnExecution.Result.billing` |
-| 真实 SSE 执行 | Agent 侧已实现；BFF 代理未接 |
+| 真实 SSE 执行 | Agent 侧已实现 |
 | 真实计价/账单账本 | 未实现 |
-| BFF 代理 | 未实现 |
+| BFF 代理 | 已实现 `/v1/chat`，SSE 逐帧透传 |
 | Gateway 迁移 | 未开始 |
 | `jujin-gateway` 服务 | 仍存在，尚未删除 |
 

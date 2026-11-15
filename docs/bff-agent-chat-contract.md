@@ -1,7 +1,7 @@
 # BFF → Agent 流式聊天接口契约（V1）
 
 > 状态：契约已确认；Agent 侧 `POST /internal/v1/chat/stream` 已落地文本块生命周期、
-> 工具事件与断开取消；BFF 代理和真实计价/账单尚未接入
+> 工具事件与断开取消；BFF `/v1/chat` SSE 代理已接入；真实计价/账单尚未接入
 > 范围：BFF 调用 Agent 的内部聊天接口
 > 目标：单请求 SSE，客户端断开即取消；V1 不提供断线恢复
 
@@ -800,6 +800,6 @@ V1 已经预留但不实现：
 3. `SseEmitter.pipe` 的订阅取消已经承担断开检测：客户端断开 → 队列 cancel → `TurnRunner.cancel`；不需要框架新增 `onClose` 回调。
 4. LLM 调用直接走 Agent 的 `LlmClientDefault`；不再需要 `CloudGatewayTokenClient`/BFF Gateway。计费由 Agent 计价、BFF 从 `turn_end.billing` 入账，不新增 Agent→BFF 计费回边。
 5. 不要把聊天流走 `GET /api/sessions/{id}/events`；V1 的契约是单请求流，不依赖 `SessionHub`。
-6. BFF 代理必须使用 streaming HTTP 客户端，不能用 `BodyHandlers.ofString()`。
+6. BFF 代理已使用 `HttpClient` + `BodyHandlers.ofInputStream()` + `SseEmitter` 逐帧转发，不能用 `BodyHandlers.ofString()`。
 7. Nginx 必须关闭 `proxy_buffering`、`proxy_cache`、`gzip`，并放大 `proxy_read_timeout`。
 8. `turn_end` 之后 Agent 必须关闭流；BFF 不能继续等待。
