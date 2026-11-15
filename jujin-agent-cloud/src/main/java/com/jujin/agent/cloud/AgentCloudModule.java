@@ -38,6 +38,7 @@ import com.jujin.agent.cloud.store.PostgresUserProfileStore;
 import com.jujin.agent.cloud.store.PostgresWatchlistStore;
 import com.jujin.agent.app.SharedAppModule;
 import com.jujin.agent.web.handler.AnalysisCnDiagnosisHandlers;
+import com.jujin.agent.web.handler.AgentBillingHandlers;
 import com.jujin.agent.web.handler.ChatHandlers;
 import com.jujin.agent.web.handler.ChatStreamHandlers;
 import com.jujin.agent.web.handler.SessionHandlers;
@@ -151,6 +152,8 @@ public final class AgentCloudModule implements ModuleEx {
         routes.add(Route.post("/internal/v1/chat/stream", ChatStreamHandlers.Stream.class));
         routes.add(Route.post("/internal/v1/chat/async", ChatHandlers.SendMessageAsync.class));
         routes.add(Route.get("/internal/v1/sessions", SessionHandlers.ListSessions.class));
+        routes.add(Route.get("/internal/v1/billing/turns/{sessionId}/{turnId}",
+            AgentBillingHandlers.TurnBill.class));
         routes.add(Route.get("/internal/v1/sessions/{id}/events", SessionHandlers.Events.class));
         routes.add(Route.post("/internal/v1/sessions/{id}/interrupt", SessionHandlers.Interrupt.class));
         routes.add(Route.post("/internal/v1/sessions/{id}/continue", SessionHandlers.ContinueQueue.class));

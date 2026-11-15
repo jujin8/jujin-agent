@@ -49,7 +49,7 @@
 - `TurnRunner`/`TurnFactory` 增加请求级事件旁路，流式与同步共用同一套持久化/失败判定；
 - 新增 `AgentBill`（金额、币种、价格版本、聚合 usage、按模型明细），
   `TurnExecution.Result` 增加 `billing` 字段；真实计价/账本尚未接入；
-- 测试 1965 → 1986；`mvn -o -DskipFrontend=true verify` 通过；
+- 测试 1965 → 1987；`mvn -o -DskipFrontend=true verify` 通过；
 - BFF 新增 `POST /v1/chat` SSE 代理（用户 JWT、账户选择、agent JWT、上游 SSE 逐帧转发）；
   BFF 测试 6 → 9；
 - Nginx SSE 配置落盘 `deploy/nginx/jujin.conf`；本机 Nginx 1.31.8 `nginx -t` 通过，
@@ -60,7 +60,9 @@
   `turn_end.usage/billing/usageByModel` 已是真实值；E2E 验证 10/8 tokens →
   `0.00002600 CNY`；
 - BFF `turn_end.billing` 按 `turnId` 幂等扣钱包并写 `bff_agent_bill` /
-  `bff_billing_usage`；E2E 验证 1.00 → 0.999974；BFF 测试 9。
+  `bff_billing_usage`；E2E 验证 1.00 → 0.999974；BFF 测试 10；
+- Agent 在 Turn 结束时无论 SSE 是否连接都写 `turn_bill` 会话事件；
+  BFF 断线后按 turnId 调 `/internal/v1/billing/turns/{sessionId}/{turnId}` 补拉并入账。
 
 ### Freeway 2.0.0-SNAPSHOT 适配（2026-11-13）
 

@@ -167,13 +167,13 @@ Agent → BFF /billing/release
 缺少 `turn_end`（断线/崩溃）时 BFF：
 
 ```text
-不伪造账单
-记录 usage_unknown
-如有预授权则释放
-后续从 Agent bill ledger 对账
+Agent 在 Turn 结束时独立写 turn_bill（不依赖 SSE 是否连接）
+BFF 按 turnId 调 GET /internal/v1/billing/turns/{sessionId}/{turnId}
+拿到账单 -> 幂等扣钱包
+404/尚未落盘 -> 短重试后记录待对账
 ```
 
-V1 接受“断线时可能漏单”，但不在运行时新增计费回边。
+这是 BFF → Agent 的对账拉取，不是 Agent → BFF 的计费回边。
 
 ---
 
@@ -240,6 +240,7 @@ turn_end
 | Agent 账单值对象 | `AgentBill` + `TurnExecution.Result.billing` |
 | 真实 SSE 执行 | Agent 侧已实现 |
 | 真实计价/账单账本 | Agent 计价/账单 + BFF 钱包幂等入账已实现 |
+| 断线补扣 | Agent `turn_bill` 落盘；BFF 按 turnId 拉取对账 |
 | BFF 代理 | 已实现 `/v1/chat`，SSE 逐帧透传 |
 | Nginx SSE | `deploy/nginx/jujin.conf`；本机 `nginx -t` + HTTP/2 SSE E2E 已通过 |
 | BFF→Agent 真实进程 E2E | 已跑通（BFF + cloud Agent + SSE provider stub） |

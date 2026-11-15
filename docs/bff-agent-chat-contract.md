@@ -98,6 +98,52 @@ X-Request-Id: <uuid>
 
 ---
 
+## 2.1 账单对账端点
+
+BFF 在 SSE 于 `turn_end` 之前断开时，按 `turnId` 从 Agent 拉取已落盘账单：
+
+```http
+GET /internal/v1/billing/turns/{sessionId}/{turnId}
+Authorization: Bearer <agent JWT>
+```
+
+成功（200）：
+
+```json
+{
+  "turnId": "t_01J...",
+  "billing": {
+    "amount": "0.00002600",
+    "currency": "CNY",
+    "priceVersion": "2026-11-15"
+  },
+  "usage": {
+    "inputTokens": 10,
+    "outputTokens": 8,
+    "cacheCreationTokens": 0,
+    "cacheReadTokens": 0
+  },
+  "usageByModel": [
+    {
+      "model": "stub-model",
+      "inputTokens": 10,
+      "outputTokens": 8,
+      "cacheCreationTokens": 0,
+      "cacheReadTokens": 0
+    }
+  ]
+}
+```
+
+未落盘（404）：
+
+```json
+{"error":"账单尚未落盘","code":"BILL_NOT_FOUND","turnId":"t_01J..."}
+```
+
+Agent 在 Turn 结束时无论 SSE 是否仍连接，都会写 `turn_bill` 会话事件；
+BFF 最多重试几次，仍未落盘则记录待对账，不伪造金额。
+
 ## 3. 请求体
 
 ### 最小请求
@@ -628,7 +674,7 @@ BFF 不负责：
 - Agent 保留 usage ledger 与 bill ledger，用于审计/对账；
 - BFF 负责**资金**：钱包、支付、退款、信用额度、欠款；
 - 正常路径：BFF 只从 `turn_end.billing` 读取本轮账单并入账；没有 Agent→BFF 的逐次计费回调；
-- 断开/缺少 `turn_end`：BFF 释放未使用预扣，记录 `usage_unknown`；后续可从 Agent bill ledger 对账，不伪造账单；
+- 断开/缺少 `turn_end`：BFF 按 turnId 从 Agent 拉取 `turn_bill` 补扣；仍未落盘则记录待对账，不伪造账单；
 - Agent 不直接改 BFF 钱包/欠款；BFF 不重新计价、不根据客户端传的 usage 计费；
 - 如果未来要让 BFF 负责计价，价格表必须整体迁回 BFF，不能两边各算一套。
 
@@ -643,7 +689,9 @@ BFF 不负责：
 5. 打开 Agent SSE，逐帧转发；
 6. 不缓冲、不聚合、不改写正文；
 7. 将内部事件映射为公开 `/v1/chat` 事件；
-8. 读取 `turn_end.billing`，按账单金额入账；缺少时不做入账，记录 `usage_unknown`，如有预授权则释放；
+8. 读取 `turn_end.billing`，按账单金额入账；SSE 提前断开时按 `turnId` 调
+   `GET /internal/v1/billing/turns/{sessionId}/{turnId}` 补拉账单；缺少时不做入账，
+   记录 `usage_unknown`，如有预授权则释放；
 9. App 断开时关闭上游；
 10. 上游 EOF 但没有 `turn_end`/`error` 时，向 App 发中断错误，保留已收到内容；
 11. 不自动重试已发出的聊天请求；
@@ -680,8 +728,9 @@ Nginx 读超时：3600s
 12. 断开时取消本轮并关闭在飞 LLM 请求；
 13. 正常结束后持久化 assistant 消息；
 14. 记录 usage ledger 与 bill ledger，把本轮聚合用量和账单放进 `turn_end`；
-15. 不向 App 暴露 provider key/model、工具参数/结果；
-16. 不把失败伪造成成功回答。
+15. Turn 结束时无论 SSE 是否连接，都写 `turn_bill` 会话事件，供 BFF 按 turnId 对账；
+16. 不向 App 暴露 provider key/model、工具参数/结果；
+17. 不把失败伪造成成功回答。
 
 ---
 

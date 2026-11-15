@@ -92,6 +92,7 @@ public final class ChatStreamHandlers {
                     try {
                         var outcome = turns.runInteractiveStreaming(
                             account, sid, message, false, encoder::accept, queue::isCancelled);
+                        persistBill(turnId, account.accountId(), sid, outcome);
                         encoder.finish(outcome);
                     } catch (Throwable error) {
                         encoder.fail(error);
@@ -116,6 +117,42 @@ public final class ChatStreamHandlers {
                     "code", reject.code,
                     "requestId", requestId(ctx)));
             }
+        }
+
+        /** 账单先落会话事件，SSE 是否还活着都不影响 BFF 事后按 turnId 对账。 */
+        private void persistBill(String turnId, String accountId, String sessionId,
+                                 TurnFactory.TurnOutcome outcome) {
+            if (outcome == null || outcome.billing() == null) return;
+            var data = new java.util.LinkedHashMap<String, Object>();
+            data.put("turnId", turnId);
+            data.put("billing", outcome.billing().toMap());
+            data.put("usage", usageMap(outcome.billing().usage()));
+            if (!outcome.billing().usageByModel().isEmpty()) {
+                data.put("usageByModel", outcome.billing().usageByModel().stream().map(line -> {
+                    var item = new java.util.LinkedHashMap<String, Object>();
+                    item.put("model", line.model());
+                    item.putAll(usageMap(line.usage()));
+                    return item;
+                }).toList());
+            }
+            try {
+                runner.recorderFor(accountId, sessionId).progress("turn_bill", data);
+            } catch (RuntimeException e) {
+                // 账单落盘失败不能把已经完成的回答改成失败；BFF 会记录为待对账。
+                org.slf4j.LoggerFactory.getLogger(ChatStreamHandlers.class)
+                    .warn("turn_bill 写入失败 turn={}: {}", turnId, e.getMessage());
+            }
+        }
+
+        private static java.util.Map<String, Object> usageMap(
+                com.jujin.agent.runtime.core.ModelUsage usage) {
+            if (usage == null) return java.util.Map.of();
+            var map = new java.util.LinkedHashMap<String, Object>();
+            map.put("inputTokens", usage.inputTokens());
+            map.put("outputTokens", usage.outputTokens());
+            map.put("cacheCreationTokens", usage.cacheCreationTokens());
+            map.put("cacheReadTokens", usage.cacheReadTokens());
+            return map;
         }
 
         private static void requireProtocol(HttpExchange ctx) throws Reject {
