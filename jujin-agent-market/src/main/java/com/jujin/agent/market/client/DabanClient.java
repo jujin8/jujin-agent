@@ -366,11 +366,11 @@ public final class DabanClient {
                     } catch (Exception ignored) {}
                 }
                 out.add(new ThsLimitUpEntry(
-                    nvs(it, "code"), nvs(it, "name"), nvs(it, "latest"),
-                    nvs(it, "change_rate"), nvs(it, "reason_type"),
-                    nvs(it, "limit_up_type"), nvs(it, "limit_up_suc_rate"),
-                    intv(it, "open_num"), nvs(it, "order_amount"),
-                    nvs(it, "high_days"), firstTime, nvs(it, "is_again_limit")));
+                    DataUtils.nvs(it, "code"), DataUtils.nvs(it, "name"), DataUtils.nvs(it, "latest"),
+                    DataUtils.nvs(it, "change_rate"), DataUtils.nvs(it, "reason_type"),
+                    DataUtils.nvs(it, "limit_up_type"), DataUtils.nvs(it, "limit_up_suc_rate"),
+                    intv(it, "open_num"), DataUtils.nvs(it, "order_amount"),
+                    DataUtils.nvs(it, "high_days"), firstTime, DataUtils.nvs(it, "is_again_limit")));
             }
         } catch (Exception ignored) {}
         return out;
@@ -528,9 +528,4 @@ public final class DabanClient {
         return Math.round(v * scale) / scale;
     }
 
-    private static String nvs(JsonObject obj, String key) {
-        if (obj == null) return "";
-        String v = obj.getString(key);
-        return v != null ? v : "";
-    }
 }

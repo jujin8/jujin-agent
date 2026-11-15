@@ -49,13 +49,7 @@ public final class PostgresMemoryRepository implements AgentMemoryRepository {
     public void save(String accountId, List<AgentMemoryStore.Entry> entries) {
         var arr = JsonUtils.array();
         for (var e : entries) {
-            JsonObject o = arr.addObject();
-            o.put("id", e.id());
-            o.put("kind", e.kind());
-            o.put("text", e.text());
-            o.put("createdAt", e.createdAt());
-            o.put("updatedAt", e.updatedAt());
-            o.put("source", e.source());
+            e.writeJson(arr.addObject());
         }
         String json = JsonUtils.toJson(arr);
         int rows = db.execute("UPDATE cloud_memory SET entries = ?, updated_at = ? "

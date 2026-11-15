@@ -153,8 +153,8 @@ public final class InfowayClient {
             String id = r.getString("itemId");
             if (id == null) continue;
             map.put(id, new StatEntry(
-                dbl(r, "itemValue"),
-                dbl(r, "ttmStr")
+                DataUtils.dblOrNull(r, "itemValue"),
+                DataUtils.dblOrNull(r, "ttmStr")
             ));
         }
         return map;
@@ -170,11 +170,11 @@ public final class InfowayClient {
             if (r == null) continue;
             list.add(new IncomeRecord(
                 r.getString("periodDate"),
-                dbl(r, "total_revenue"),
-                dbl(r, "cost_of_revenue"),
-                dbl(r, "gross_profit"),
-                dbl(r, "operating_income"),
-                dbl(r, "net_income")
+                DataUtils.dblOrNull(r, "total_revenue"),
+                DataUtils.dblOrNull(r, "cost_of_revenue"),
+                DataUtils.dblOrNull(r, "gross_profit"),
+                DataUtils.dblOrNull(r, "operating_income"),
+                DataUtils.dblOrNull(r, "net_income")
             ));
         }
         return list;
@@ -187,7 +187,7 @@ public final class InfowayClient {
         JsonObject r = data.getObject(0);
         if (r == null) return null;
         return new MarketTemperature(
-            dbl(r, "temperature"),
+            DataUtils.dblOrNull(r, "temperature"),
             r.getString("market"),
             r.getString("assessment")
         );
@@ -203,8 +203,8 @@ public final class InfowayClient {
             if (r == null) continue;
             list.add(new IndustryLeader(
                 r.getString("industryName"),
-                dbl(r, "changePercent"),
-                dbl(r, "leaderChangePercent"),
+                DataUtils.dblOrNull(r, "changePercent"),
+                DataUtils.dblOrNull(r, "leaderChangePercent"),
                 r.getString("leaderStock")
             ));
         }
@@ -297,12 +297,6 @@ public final class InfowayClient {
             case US -> "STOCK_US";
             case HK -> "STOCK_HK";
         };
-    }
-
-    private static Double dbl(JsonObject obj, String key) {
-        Object v = obj.get(key);
-        if (v == null) return null;
-        try { return Double.parseDouble(v.toString()); } catch (NumberFormatException e) { return null; }
     }
 
     private static String fmt(Double v) {

@@ -79,7 +79,7 @@ public final class GarpStrategy implements TradingStrategy {
         for (Position pos : holdings) {
             if (intent.sells.stream().anyMatch(sc -> sc.position().code().equals(pos.code())))
                 continue;
-            int tradeDays = countTradingDays(pos.entryDate(), ctx.date());
+            int tradeDays = TradingCalendar.tradingDaysBetween(pos.entryDate(), ctx.date());
             var score = Optional.ofNullable(scoreMap.get(pos.code()));
             if (pos.returnPct() >= tp.takeProfit()) {
                 intent.sell(pos, ExitReason.TAKE_PROFIT,
@@ -146,10 +146,5 @@ public final class GarpStrategy implements TradingStrategy {
         var s = new HashSet<String>();
         holdings.forEach(p -> s.add(p.code()));
         return s;
-    }
-
-    /** 交易日计数 —— 单一实现（曾经四个策略各抄一份）。 */
-    private static int countTradingDays(LocalDate from, LocalDate to) {
-        return TradingCalendar.tradingDaysBetween(from, to);
     }
 }

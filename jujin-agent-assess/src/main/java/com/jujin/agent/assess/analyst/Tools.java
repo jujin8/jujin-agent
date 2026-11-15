@@ -18,7 +18,7 @@ final class Tools {
      * @param store       TopicDataResolver for search cache access
      * @param code        stock code for cache key
      * @param investStyle investment style for cache partitioning
-     * @param ttlMinutes  cache TTL in minutes (use InvestStyle.searchCacheTtlMinutes())
+     * @param ttlMinutes  cache TTL in minutes (from InvestStyle)
      */
     static String preSearch(TopicDataResolver store, String code, String investStyle, int ttlMinutes,
                             SearchRouter router, String role, String stockName,
@@ -41,7 +41,7 @@ final class Tools {
                                         int ttlMinutes, SearchRouter router, String role,
                                         String stockName, String query, Market market, LocalDate asOf) {
         if (store != null && investStyle != null) {
-            var cached = store.querySearchCache(code, investStyle, role, query, market, asOf);
+            var cached = store.querySearchCache(code, investStyle, role, query, market, asOf, ttlMinutes);
             if (cached != null) return cached;
         }
         var r = router.search(stockName + " " + query, role, market, 7, asOf);

@@ -14,6 +14,7 @@ import java.time.LocalDate;
 import java.util.*;
 import java.util.stream.Collectors;
 import com.jujin.agent.quant.contract.StockScore;
+import com.jujin.agent.quant.contract.StockScoreJson;
 
 /**
  * 每日荐股服务 — 基于批量评分结果，按策略输出荐股。
@@ -203,43 +204,12 @@ public final class RecommendationService {
             return all.stream()
                 .map(String::strip)
                 .filter(l -> !l.isBlank())
-                .map(this::parseScoreLine)
+                .map(StockScoreJson::parse)
                 .filter(Objects::nonNull)
                 .collect(Collectors.toList());
         } catch (Exception e) {
             LOG.warn("Failed to load scores: {}", e.getMessage());
             return List.of();
-        }
-    }
-
-    private StockScore parseScoreLine(String json) {
-        try {
-            var obj = JsonUtils.parseObject(json);
-            return new StockScore(
-                nvl(obj.getString("code"), ""),
-                nvl(obj.getString("name"), ""),
-                nvl(obj.getString("industry"), ""),
-                ndv(obj.getDouble("techScore")),
-                ndv(obj.getDouble("fundamentalScore")),
-                ndv(obj.getDouble("sentimentScore")),
-                ndv(obj.getDouble("flowScore")),
-                ndv(obj.getDouble("valueScore")),
-                ndv(obj.getDouble("momentumScore")),
-                ndv(obj.getDouble("garpScore")),
-                ndv(obj.getDouble("aiguScore")),
-                ndv(obj.getDouble("valuationScore")),
-                // 字段顺序曾错位（bearStrike 传给了 roadmapStage、roadmapStage 传给了 consolZone），
-                // 导致荐股侧的路线图/空头字段读到别的值 —— 按 StockScore 声明顺序对齐。
-                obj.getDouble("roadmapStage") != null ? obj.getDouble("roadmapStage") : 10,
-                ndv(obj.getDouble("bearStrike")),
-                ndv(obj.getDouble("counterStrike")),
-                ndv(obj.getDouble("consolZone")),
-                ndv(obj.getDouble("aiguBase")),
-                ndv(obj.getDouble("aiguBear")),
-                ndv(obj.getDouble("aiguStrike")),
-                ndv(obj.getDouble("aiguPullback")));
-        } catch (Exception e) {
-            return null;
         }
     }
 

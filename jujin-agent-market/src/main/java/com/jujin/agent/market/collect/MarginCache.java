@@ -70,11 +70,6 @@ public final class MarginCache extends JsonlCacheBase implements com.jujin.agent
         store.appendLines("margin", code, sb.toString());
     }
 
-    private static void appendNum(StringBuilder sb, String key, BigDecimal v) {
-        if (v == null) return;
-        sb.append(',').append('"').append(key).append("\":").append(v.stripTrailingZeros().toPlainString());
-    }
-
     /** 截至 asOf 的全部明细，按日期升序。无 asOf 数据源的因子据此截断。 */
     public List<MarginRecord> query(String code, LocalDate asOf) {
         var out = new ArrayList<MarginRecord>();

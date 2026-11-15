@@ -3,6 +3,7 @@ package com.jujin.agent.quant.score;
 import com.jujin.agent.storage.StoragePaths;
 import com.jujin.agent.quant.contract.ScoreSlot;
 import com.jujin.agent.quant.contract.StrategyPlugin;
+import com.jujin.agent.quant.contract.StockScoreJson;
 import com.jujin.freeway.commons.json.JsonUtils;
 import com.jujin.freeway.ioc.annotation.Inject;
 import org.slf4j.Logger;
@@ -114,7 +115,7 @@ public final class BatchScoringService {
             var all = Files.readAllLines(file).stream()
                 .map(String::strip)
                 .filter(l -> !l.isBlank())
-                .map(this::parseScoreLine)
+                .map(StockScoreJson::parse)
                 .filter(Objects::nonNull)
                 .collect(Collectors.toList());
 
@@ -263,51 +264,6 @@ public final class BatchScoringService {
                 .collect(Collectors.toList());
         };
     }
-
-    private StockScore parseScoreLine(String json) {
-        try {
-            var obj = JsonUtils.parseObject(json);
-            var code = nvl(obj.getString("code"), "");
-            var name = nvl(obj.getString("name"), "");
-            var industry = nvl(obj.getString("industry"), "");
-            double ts = ndv(obj.getDouble("techScore"));
-            double fs = ndv(obj.getDouble("fundamentalScore"));
-            double ss = ndv(obj.getDouble("sentimentScore"));
-            double fls = ndv(obj.getDouble("flowScore"));
-            // 兼容新旧格式
-            double vs = ndv(obj.getDouble("valueScore"));
-            double ms = ndv(obj.getDouble("momentumScore"));
-            double grs = ndv(obj.getDouble("garpScore"));
-            // 旧格式没有风格分时，从旧 compositeScore 推算；旧 growthScore 合并到 garp
-            if (vs == 0 && ms == 0 && grs == 0) {
-                double old = ndv(obj.getDouble("compositeScore"));
-                vs = ms = grs = old > 0 ? old : 50;
-            }
-            // 旧 growthScore 也合并到 garp
-            if (grs == 0) grs = ndv(obj.getDouble("growthScore"));
-            double ags = ndv(obj.getDouble("aiguScore"));
-            double vals = ndv(obj.getDouble("valuationScore"));
-            // 艾古四字段与回测 parseScoreJson 同口径解析（旧实现写死 10/50/50/50，
-            // 下游读 bearStrike≥60 退出永不触发）；roadmapStage=0 是真实出货信号，
-            // 只有字段缺失才回退 10
-            double bs = ndv(obj.getDouble("bearStrike"));
-            double cs = ndv(obj.getDouble("counterStrike"));
-            double cz = ndv(obj.getDouble("consolZone"));
-            Double rs = obj.getDouble("roadmapStage");
-            // 形态三件套（旧文件无 → 0，即"无基座"，形态门控不通过）
-            double ab = ndv(obj.getDouble("aiguBase"));
-            double abr = ndv(obj.getDouble("aiguBear"));
-            double ast = ndv(obj.getDouble("aiguStrike"));
-            double apb = ndv(obj.getDouble("aiguPullback"));
-            return new StockScore(code, name, industry, ts, fs, ss, fls, vs, ms, grs, ags, vals,
-                rs != null ? rs : 10, bs, cs, cz, ab, abr, ast, apb);
-        } catch (Exception e) {
-            return null;
-        }
-    }
-
-    private static String nvl(String s, String def) { return s != null ? s : def; }
-    private static double ndv(Double d) { return d != null ? d : 0; }
 
     // ═══════════════════════════════════════════════════════════════
     // 文件路径

@@ -122,9 +122,9 @@ public final class ValuePlugin implements StrategyPlugin {
             if (ds == null) continue;
             quarters.add(new Q(
                 LocalDate.parse(ds.substring(0, 10)),
-                dbl(o, "netProfit"), dbl(o, "roe"),
-                dbl(o, "opCashFlowPerShare"), dbl(o, "eps"),
-                dbl(o, "totalAssets"), dbl(o, "totalEquity")
+                StrategyJson.dbl(o, "netProfit"), StrategyJson.dbl(o, "roe"),
+                StrategyJson.dbl(o, "opCashFlowPerShare"), StrategyJson.dbl(o, "eps"),
+                StrategyJson.dbl(o, "totalAssets"), StrategyJson.dbl(o, "totalEquity")
             ));
         }
         quarters.sort((a, b) -> a.d.compareTo(b.d));
@@ -184,7 +184,7 @@ public final class ValuePlugin implements StrategyPlugin {
                 String ds = o.getString("reportDate");
                 if (ds == null) continue;
                 if (!ds.substring(5, 10).equals("12-31")) continue;
-                Double rev = dbl(o, "revenue");
+                Double rev = StrategyJson.dbl(o, "revenue");
                 if (rev != null && rev > 0) annualRevs.add(rev);
             }
             if (annualRevs.isEmpty()) return true;
@@ -198,9 +198,4 @@ public final class ValuePlugin implements StrategyPlugin {
         } catch (Exception e) { return true; }
     }
 
-    private static double dbl(com.jujin.freeway.commons.json.JsonObject o, String k) {
-        Object v = o.get(k);
-        if (v == null) return 0;
-        try { return Double.parseDouble(v.toString()); } catch (NumberFormatException e) { return 0; }
-    }
 }

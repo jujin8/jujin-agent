@@ -1,5 +1,7 @@
 package com.jujin.agent.assess.manager;
 
+import com.jujin.agent.assess.core.Texts;
+
 import com.jujin.agent.assess.render.ManagerPrompt;
 import com.jujin.agent.assess.core.AnalystRegistry;
 import com.jujin.agent.assess.core.DiagnosisEvent;
@@ -137,17 +139,11 @@ public final class ResearchManager {
             String answer = analyst.ask(ctx, question);
             // 追问**不发 SSE**（避免破坏前端的节点进度语义），所以日志是唯一的现场痕迹。
             // 截断到 60 字：够定位"问了什么、答成什么样"，不刷日志。
-            LOG.info("[followup {}] Q: {} → A: {}", role, first(question, 60), first(answer, 60));
+            LOG.info("[followup {}] Q: {} → A: {}", role, Texts.first(question, 60), Texts.first(answer, 60));
             return answer;
         } finally {
             com.jujin.agent.assess.core.LlmUsageTracker.exitRole();
         }
-    }
-
-    private static String first(String s, int n) {
-        if (s == null) return "";
-        String t = s.replace('\n', ' ').strip();
-        return t.length() <= n ? t : t.substring(0, n) + "…";
     }
 
     /**

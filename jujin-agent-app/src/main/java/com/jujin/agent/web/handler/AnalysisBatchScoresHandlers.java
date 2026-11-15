@@ -11,6 +11,7 @@ import com.jujin.agent.quant.factor.StockFactors;
 import com.jujin.agent.quant.contract.StrategyPlugin;
 import com.jujin.agent.market.index.StockInfoIndex;
 import com.jujin.agent.web.support.ApiException;
+import com.jujin.agent.web.support.StrategyLookup;
 import com.jujin.freeway.http.HttpExchange;
 import com.jujin.freeway.http.route.RouteHandler;
 import com.jujin.freeway.ioc.annotation.Inject;
@@ -164,10 +165,10 @@ public final class AnalysisBatchScoresHandlers {
 
             // 因子明细 — 按 canonical strategy 过滤或全量；未知 id 直接 400，不静默换策略。
             if (!strategy.isBlank()) {
-                var plugin = resolvePlugin(strategy);
+                var plugin = StrategyLookup.resolve(strategyPlugins, strategy);
                 if (plugin == null) {
                     throw new ApiException(400, "未知策略: " + strategy + "（可选: "
-                        + availableStrategies() + "）");
+                        + StrategyLookup.ids(strategyPlugins) + "）");
                 }
                 result.put("strategy", plugin.id());
                 result.put("strategyLabel", plugin.label());
@@ -179,19 +180,6 @@ public final class AnalysisBatchScoresHandlers {
             result.put("roadmapStage", Math.round(score.roadmapStage()));
 
             ctx.sendJson(200, result);
-        }
-
-        /** 按 canonical 业务 id 解析策略插件。null 表示未知策略。 */
-        private StrategyPlugin resolvePlugin(String strategyId) {
-            String canonical = StrategyPlugin.canonicalId(strategyId);
-            return strategyPlugins.stream()
-                .filter(p -> p.id().equals(canonical))
-                .findFirst().orElse(null);
-        }
-
-        private String availableStrategies() {
-            return strategyPlugins.stream().map(StrategyPlugin::id)
-                .collect(java.util.stream.Collectors.joining(", "));
         }
 
         /** 返回指定策略有权重的全部因子（包含权重和强度）。 */

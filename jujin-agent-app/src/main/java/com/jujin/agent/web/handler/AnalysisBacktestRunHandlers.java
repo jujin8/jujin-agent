@@ -9,6 +9,7 @@ import com.jujin.agent.quant.factor.SectorHeatService;
 import com.jujin.agent.quant.backtest.TimingGate;
 import com.jujin.agent.quant.contract.StrategyPlugin;
 import com.jujin.agent.web.support.ApiException;
+import com.jujin.agent.web.support.StrategyLookup;
 import com.jujin.freeway.commons.logging.JULFileHandler;
 import com.jujin.freeway.http.HttpExchange;
 import com.jujin.freeway.http.route.RouteHandler;
@@ -100,20 +101,6 @@ public final class AnalysisBacktestRunHandlers {
             this.ledgerBackfill = ledgerBackfill;
         }
 
-        /** 按 canonical 业务 id 解析策略插件。null 表示未知策略。 */
-        private StrategyPlugin resolvePlugin(String strategyId) {
-            String canonical = StrategyPlugin.canonicalId(strategyId);
-            return strategyPlugins.stream()
-                .filter(p -> p.id().equals(canonical))
-                .findFirst().orElse(null);
-        }
-
-        private String availableStrategies() {
-            return strategyPlugins.stream()
-                .map(StrategyPlugin::id)
-                .collect(java.util.stream.Collectors.joining(", "));
-        }
-
         /**
          * 可选的 double 参数：**缺省或非法都返回 null**，交给服务用默认值。
          *
@@ -183,16 +170,16 @@ public final class AnalysisBacktestRunHandlers {
             if (!end.isAfter(start)) {
                 throw badRequest("end 必须晚于 start");
             }
-            var plugin = resolvePlugin(strategyId);
+            var plugin = StrategyLookup.resolve(strategyPlugins, strategyId);
             if (plugin == null) {
                 // 修复：参数错误返回 400（旧实现抛 IAE 被统一映射为 500）
                 throw badRequest(
-                    "未知策略: " + strategyId + " (可选: " + availableStrategies() + ")");
+                    "未知策略: " + strategyId + " (可选: " + StrategyLookup.ids(strategyPlugins) + ")");
             }
             // 自检处置: 静态错误 → 禁用 → 回退 VALUE（保证回测请求不中断）
             if (strategyHealth.isDisabled(plugin.id())) {
                 LOG.warn("[backtest] 策略 {} 自检未通过被禁用, 回退 value", plugin.id());
-                plugin = resolvePlugin("value");
+                plugin = StrategyLookup.resolve(strategyPlugins, "value");
                 if (plugin == null || strategyHealth.isDisabled(plugin.id())) {
                     throw new IllegalArgumentException("回退策略 value 不可用");
                 }

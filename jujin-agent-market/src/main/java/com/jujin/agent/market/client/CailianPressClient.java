@@ -122,9 +122,9 @@ public final class CailianPressClient {
             for (int i = 0; i < Math.min(arr.size(), limit); i++) {
                 JsonObject item = arr.getObject(i);
                 if (item == null) continue;
-                String title = nvs(item, "title");
-                String content = nvs(item, "content");
-                String brief = nvs(item, "brief");
+                String title = DataUtils.nvs(item, "title");
+                String content = DataUtils.nvs(item, "content");
+                String brief = DataUtils.nvs(item, "brief");
                 if (title.isBlank() && content.isBlank() && brief.isBlank()) continue;
                 // Use brief as fallback title
                 if (title.isBlank()) title = brief;
@@ -139,12 +139,6 @@ public final class CailianPressClient {
             }
         } catch (Exception ignored) {}
         return results;
-    }
-
-    private static String nvs(JsonObject obj, String key) {
-        if (obj == null) return "";
-        String v = obj.getString(key);
-        return v != null ? v : "";
     }
 
     public static String format(List<CailianArticle> articles) {

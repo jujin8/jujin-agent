@@ -77,6 +77,13 @@ public abstract class JsonlCacheBase {
         });
     }
 
+    /** 向手工拼的 JSONL 对象追加一个数值字段；null 跳过，避免写出 `"key":null` 污染因子读取。 */
+    protected static void appendNum(StringBuilder sb, String key, java.math.BigDecimal v) {
+        if (v == null) return;
+        sb.append(',').append('"').append(key).append("\":")
+            .append(v.stripTrailingZeros().toPlainString());
+    }
+
     /** 文件超限时滚动：当前文件 → {@code name.1.jsonl}（保留一份归档，防无限膨胀）。 */
     private static void rollIfNeeded(Path file) throws IOException {
         long size = Files.exists(file) ? Files.size(file) : 0;

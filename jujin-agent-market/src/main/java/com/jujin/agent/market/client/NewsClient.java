@@ -114,12 +114,12 @@ public final class NewsClient {
         for (int i = 0; i < n; i++) {
             JsonObject a = articles.getObject(i);
             if (a == null) continue;
-            String title = stripHtml(nvs(a, "title"));
-            String summary = stripHtml(nvs(a, "content"));
+            String title = stripHtml(DataUtils.nvs(a, "title").strip());
+            String summary = stripHtml(DataUtils.nvs(a, "content").strip());
             if (summary.length() > 300) summary = summary.substring(0, 300) + "...";
-            String source = nvs(a, "mediaName");
-            String dateStr = nvs(a, "date");
-            String url2 = nvs(a, "url");
+            String source = DataUtils.nvs(a, "mediaName").strip();
+            String dateStr = DataUtils.nvs(a, "date").strip();
+            String url2 = DataUtils.nvs(a, "url").strip();
             LocalDate date = parseDate(dateStr);
             if (!title.isBlank()) results.add(new NewsArticle(title, summary, source, date, url2));
         }
@@ -358,12 +358,6 @@ public final class NewsClient {
         return str(fallback);
     }
 
-    private static String nvs(JsonObject obj, String key) {
-        if (obj == null) return "";
-        String v = obj.getString(key);
-        return v != null ? v.strip() : "";
-    }
-
     /** Strip HTML tags and entities like &lt;em&gt; from text. */
     private static String stripHtml(String s) {
         if (s == null || s.isBlank()) return "";
@@ -410,12 +404,12 @@ public final class NewsClient {
         for (int i = 0; i < n; i++) {
             JsonObject a = articles.getObject(i);
             if (a == null) continue;
-            String title = stripHtml(nvs(a, "title"));
-            String summary = stripHtml(nvs(a, "content"));
+            String title = stripHtml(DataUtils.nvs(a, "title").strip());
+            String summary = stripHtml(DataUtils.nvs(a, "content").strip());
             if (summary.length() > 200) summary = summary.substring(0, 200) + "...";
             String source = "股吧";
-            LocalDate date = parseDate(nvs(a, "date"));
-            String id = nvs(a, "id");
+            LocalDate date = parseDate(DataUtils.nvs(a, "date").strip());
+            String id = DataUtils.nvs(a, "id").strip();
             String url = id.isBlank() ? "" : "https://guba.eastmoney.com/news," + code + "," + id + ".html";
             if (!title.isBlank()) results.add(new NewsArticle(title, summary, source, date, url));
         }

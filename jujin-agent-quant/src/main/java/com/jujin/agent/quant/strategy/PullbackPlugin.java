@@ -1,14 +1,5 @@
 package com.jujin.agent.quant.strategy;
 
-import com.jujin.agent.quant.factor.Factor;
-import com.jujin.agent.quant.contract.TradingStrategy;
-import com.jujin.agent.quant.contract.AiguStrategyDef;
-
-import java.util.Map;
-import com.jujin.agent.quant.contract.ScoreSlot;
-import com.jujin.agent.quant.contract.StrategyParams;
-import com.jujin.agent.quant.contract.StrategyPlugin;
-
 /**
  * pullback — <b>强势回调续涨</b>型策略（本仓实测有效的真实打法，第一方命名）。
  *
@@ -29,29 +20,13 @@ import com.jujin.agent.quant.contract.StrategyPlugin;
  *
  * <p>与 {@code aigu} 共用因子权重 → 综合分与缓存指纹一致，回测对比只隔离门控。
  */
-public final class PullbackPlugin implements StrategyPlugin {
+public final class PullbackPlugin extends AiguPluginBase {
 
     /** 业务 id — CLI/API 参数值。 */
     public static final String ID = "pullback";
 
-    @Override public String id() { return ID; }
-    @Override public String label() { return "强势回调续涨型"; }
-    @Override public String description() {
-        return "强势股缩量回调后放量续涨（高位阶段 + 回调腿必需）";
-    }
-    @Override public int suggestedDays() { return AiguStrategyDef.SUGGESTED_DAYS; }
-    @Override public String benchmarkCode() { return AiguStrategyDef.BENCHMARK; }
-    @Override public Map<Factor, Double> factorWeights() { return AiguStrategyDef.factorWeights(); }
-    @Override public ScoreSlot slot() { return ScoreSlot.AIGU; }
-
-    @Override
-    public TradingStrategy createStrategy() {
-        return new AiguStrategy(AiguPattern.Mode.PULLBACK_CONTINUATION);
-    }
-
-    @Override
-    public TradingStrategy createStrategy(StrategyParams.TradeParams trade,
-                                          StrategyParams.TimingPolicy timing) {
-        return new AiguStrategy(trade, timing, AiguPattern.Mode.PULLBACK_CONTINUATION);
+    public PullbackPlugin() {
+        super(ID, "强势回调续涨型", "强势股缩量回调后放量续涨（高位阶段 + 回调腿必需）",
+            AiguPattern.Mode.PULLBACK_CONTINUATION);
     }
 }

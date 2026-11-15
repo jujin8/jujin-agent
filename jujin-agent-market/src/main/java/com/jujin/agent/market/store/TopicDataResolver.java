@@ -63,11 +63,11 @@ public final class TopicDataResolver {
 
     private final Cache<String, String> searchCache = Caffeine.newBuilder()
         .maximumSize(10_000)
-        // 风格感知 TTL：key 格式 code|investStyle|role|query|market，按第 2 段风格定过期
+        // TTL 由写入方随 key 带入（InvestStyle 是策略；这里不复制风格→TTL 映射）。
         .expireAfter(new com.github.benmanes.caffeine.cache.Expiry<String, String>() {
             @Override
             public long expireAfterCreate(String key, String value, long currentTime) {
-                return TimeUnit.MINUTES.toNanos(searchStyleTtlMinutes(key));
+                return TimeUnit.MINUTES.toNanos(searchTtlMinutes(key));
             }
 
             @Override
@@ -83,21 +83,16 @@ public final class TopicDataResolver {
         .recordStats()
         .build();
 
-    /** 从缓存 key 解析风格 TTL（momentum 10 / quant 8 / garp 20 / value 30，默认 10）。 */
-    private static long searchStyleTtlMinutes(String key) {
+    /** 从缓存 key 末尾的 {@code |ttl=} 读 TTL；旧/损坏 key 回退 10 分钟。 */
+    private static long searchTtlMinutes(String key) {
         if (key == null) return 10;
-        int first = key.indexOf('|');
-        if (first < 0) return 10;
-        int second = key.indexOf('|', first + 1);
-        if (second < 0) return 10;
-        String style = key.substring(first + 1, second);
-        return switch (style) {
-            case "momentum" -> 10;
-            case "quant" -> 8;
-            case "garp" -> 20;
-            case "value" -> 30;
-            default -> 10;
-        };
+        int at = key.lastIndexOf("|ttl=");
+        if (at < 0) return 10;
+        try {
+            return Math.max(1, Long.parseLong(key.substring(at + 5)));
+        } catch (NumberFormatException e) {
+            return 10;
+        }
     }
 
     // ═══════════════════════════════════════════════════════════════
@@ -151,8 +146,8 @@ public final class TopicDataResolver {
      * asOf 非空（回测模式）时入键 — 防止实时搜索结果泄漏给历史日期。
      */
     public String querySearchCache(String code, String investStyle, String role,
-                                   String query, Market market, LocalDate asOf) {
-        var key = searchKey(code, investStyle, role, query, market, asOf);
+                                   String query, Market market, LocalDate asOf, int ttlMinutes) {
+        var key = searchKey(code, investStyle, role, query, market, asOf, ttlMinutes);
         var result = searchCache.getIfPresent(key);
         if (result != null) {
             eventBus.publish(new MetricEvent.CacheHit("search", key));
@@ -164,19 +159,19 @@ public final class TopicDataResolver {
 
     /**
      * Store a search result in cache with a style-specific TTL.
-     * @param ttlMinutes TTL hint in minutes — actual expiry is derived from the
-     *                   style segment of the key (momentum 10 / quant 8 / garp 20 / value 30).
+     * @param ttlMinutes TTL in minutes, carried in the cache key so read/write agree.
      */
     public void putSearchCache(String code, String investStyle, String role,
                                String query, Market market, LocalDate asOf,
                                String result, int ttlMinutes) {
-        searchCache.put(searchKey(code, investStyle, role, query, market, asOf), result);
+        searchCache.put(searchKey(code, investStyle, role, query, market, asOf, ttlMinutes), result);
     }
 
     private static String searchKey(String code, String investStyle, String role,
-                                    String query, Market market, LocalDate asOf) {
+                                    String query, Market market, LocalDate asOf, int ttlMinutes) {
         return code + "|" + investStyle + "|" + role + "|" + query + "|" + market
-            + (asOf != null ? "|" + asOf : "");
+            + (asOf != null ? "|" + asOf : "")
+            + "|ttl=" + Math.max(1, ttlMinutes);
     }
 
 

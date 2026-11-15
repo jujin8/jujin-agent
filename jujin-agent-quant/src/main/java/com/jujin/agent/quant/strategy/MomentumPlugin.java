@@ -36,8 +36,8 @@ public final class MomentumPlugin implements StrategyPlugin {
             for (String line : fundLines.subList(0, Math.min(2, fundLines.size()))) {
                 var o = com.jujin.freeway.commons.json.JsonUtils.parseObject(line);
                 if (o == null) continue;
-                Double roe = dbl(o, "roe");
-                Double debt = dbl(o, "debtRatio");
+                Double roe = StrategyJson.dbl(o, "roe");
+                Double debt = StrategyJson.dbl(o, "debtRatio");
                 // ROE < -30% → 巨亏股,排除（E2: -10→-30 放宽 — v6真实披露日下
                 // 更即时的ROE把更多股票排除, 候选池收缩导致选股重构, 放宽回归价格主导）
                 if (roe != null && roe < -30) return false;
@@ -61,9 +61,4 @@ public final class MomentumPlugin implements StrategyPlugin {
         return new MomentumStrategy(trade, timing);
     }
 
-    private static double dbl(com.jujin.freeway.commons.json.JsonObject o, String k) {
-        Object v = o.get(k);
-        if (v == null) return 0;
-        try { return Double.parseDouble(v.toString()); } catch (NumberFormatException e) { return 0; }
-    }
 }

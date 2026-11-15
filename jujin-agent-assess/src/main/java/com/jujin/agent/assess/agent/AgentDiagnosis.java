@@ -1,5 +1,7 @@
 package com.jujin.agent.assess.agent;
 
+import com.jujin.agent.assess.core.Texts;
+
 import com.jujin.agent.assess.analyst.Analyst;
 import com.jujin.agent.assess.contract.PmOutput;
 import com.jujin.agent.assess.core.DiagnosisEvent;
@@ -320,7 +322,7 @@ public final class AgentDiagnosis {
             }
             emit(ctx, DiagnosisEvent.done("consult:" + role,
                 "咨询·" + analyst.label(), PM_PROGRESS, sentiment(ctx, role),
-                "追问：" + first(question, 60)));
+                "追问：" + Texts.first(question, 60)));
         } else {
             ledger.entries.add(role);
             // 完整跑一遍：写进 ctx，最终报告里这一维就有内容（与 DAG 同一份缓存）
@@ -334,7 +336,7 @@ public final class AgentDiagnosis {
                 summary == null ? "" : summary));
         }
         LOG.info("[agent consult] {}（{} ms）：{} → {}", role, System.currentTimeMillis() - t0,
-            first(question, 40), first(answer, 80));
+            Texts.first(question, 40), Texts.first(answer, 80));
         return answer;
     }
 
@@ -436,12 +438,6 @@ public final class AgentDiagnosis {
         } catch (RuntimeException e) {
             return null;
         }
-    }
-
-    private static String first(String s, int n) {
-        if (s == null) return "";
-        String t = s.replace('\n', ' ').strip();
-        return t.length() <= n ? t : t.substring(0, n) + "…";
     }
 
     /** 本次诊断问了谁（含追问）。只为记录 —— 不参与任何判定。 */

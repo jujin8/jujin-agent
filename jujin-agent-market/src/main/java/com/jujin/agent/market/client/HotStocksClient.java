@@ -77,11 +77,11 @@ public final class HotStocksClient {
                 JsonObject item = data.getObject(i);
                 if (item == null) continue;
                 out.add(new HotStock(
-                    nvs(item, "code"), nvs(item, "name"), nvs(item, "reason"),
-                    nvs(item, "close"), nvs(item, "zhangdie"), nvs(item, "zhangfu"),
-                    nvs(item, "huanshou"), nvs(item, "chengjiaoe"),
-                    nvs(item, "chengjiaoliang"), nvs(item, "ddejingliang"),
-                    nvs(item, "market")));
+                    DataUtils.nvs(item, "code"), DataUtils.nvs(item, "name"), DataUtils.nvs(item, "reason"),
+                    DataUtils.nvs(item, "close"), DataUtils.nvs(item, "zhangdie"), DataUtils.nvs(item, "zhangfu"),
+                    DataUtils.nvs(item, "huanshou"), DataUtils.nvs(item, "chengjiaoe"),
+                    DataUtils.nvs(item, "chengjiaoliang"), DataUtils.nvs(item, "ddejingliang"),
+                    DataUtils.nvs(item, "market")));
             }
         } catch (Exception ignored) {}
         return out;
@@ -134,9 +134,4 @@ public final class HotStocksClient {
         return sb.toString();
     }
 
-    private static String nvs(JsonObject obj, String key) {
-        if (obj == null) return "";
-        String v = obj.getString(key);
-        return v != null ? v : "";
-    }
 }

@@ -1,6 +1,7 @@
 package com.jujin.agent.quant.backtest;
 
 import com.jujin.agent.quant.contract.StockScore;
+import com.jujin.agent.quant.contract.StockScoreJson;
 import com.jujin.agent.quant.factor.StockFactors;
 import com.jujin.agent.quant.factor.Factor;
 import com.jujin.agent.quant.factor.FactorEngine;
@@ -325,7 +326,7 @@ public class ScoringSignalProvider implements SignalProvider {
 
     /** 获取缓存评分（必要时刷新）。供回测信号提供者使用。 */
     public List<StockScore> getScores(LocalDate date) {
-        if (scoreCacheDate == null || tradingDaysBetween(scoreCacheDate, date) >= scoreRefreshInterval) {
+        if (scoreCacheDate == null || TradingCalendar.tradingDaysBetween(scoreCacheDate, date) >= scoreRefreshInterval) {
             var ranked = loadFromDisk(date);
             if (ranked == null) {
                 ranked = computeScoresAsOf(date);
@@ -335,10 +336,6 @@ public class ScoringSignalProvider implements SignalProvider {
             scoreCache = ranked;
         }
         return scoreCache;
-    }
-
-    private static int tradingDaysBetween(LocalDate from, LocalDate to) {
-        return TradingCalendar.tradingDaysBetween(from, to);   // 单一实现，别再抄循环
     }
 
     /** 元信息预筛：market 库 chunk 优先，缺失即无（stock_daily_meta 遗留回退已移除）。 */
@@ -380,7 +377,7 @@ public class ScoringSignalProvider implements SignalProvider {
                 if (line.isBlank()) continue;
                 try {
                     var obj = com.jujin.freeway.commons.json.JsonUtils.parseObject(line);
-                    scores.add(parseScoreJson(obj));
+                    scores.add(StockScoreJson.parse(obj));
                 } catch (Exception ignored) {}
             }
             if (!scores.isEmpty()) {
@@ -502,38 +499,6 @@ public class ScoringSignalProvider implements SignalProvider {
         var m = SCORE_FILE_PATTERN.matcher(fileName);
         return m.matches() ? m.group(1) : "";
     }
-
-    /** 从 JSON 对象反序列化 StockScore，兼容 BatchScoringService 格式。 */
-    private static StockScore parseScoreJson(com.jujin.freeway.commons.json.JsonObject obj) {
-        var code = nvl(obj.getString("code"), "");
-        var name = nvl(obj.getString("name"), "");
-        var industry = nvl(obj.getString("industry"), "");
-        double ts = ndv(obj.getDouble("techScore"));
-        double fs = ndv(obj.getDouble("fundamentalScore"));
-        double ss = ndv(obj.getDouble("sentimentScore"));
-        double fls = ndv(obj.getDouble("flowScore"));
-        double vs = ndv(obj.getDouble("valueScore"));
-        double ms = ndv(obj.getDouble("momentumScore"));
-        double grs = ndv(obj.getDouble("garpScore"));
-        double ags = ndv(obj.getDouble("aiguScore"));
-        double vals = ndv(obj.getDouble("valuationScore"));
-        double bs = ndv(obj.getDouble("bearStrike"));
-        double cs = ndv(obj.getDouble("counterStrike"));
-        double cz = ndv(obj.getDouble("consolZone"));
-        // roadmapStage=0 是真实信号（出货期，AIGU 路线图卖出门槛 <10），
-        // 不能被默认值 10 吞掉——只有字段缺失时才用 10
-        Double rs = obj.getDouble("roadmapStage");
-        // 形态三件套：旧文件无这三个字段 → 0（无基座，形态门控不通过）
-        double ab = ndv(obj.getDouble("aiguBase"));
-        double abr = ndv(obj.getDouble("aiguBear"));
-        double ast = ndv(obj.getDouble("aiguStrike"));
-        double apb = ndv(obj.getDouble("aiguPullback"));
-        return new StockScore(code, name, industry, ts, fs, ss, fls, vs, ms, grs, ags, vals,
-            rs != null ? rs : 10, bs, cs, cz, ab, abr, ast, apb);
-    }
-
-    private static String nvl(String s, String def) { return s != null ? s : def; }
-    private static double ndv(Double d) { return d != null ? d : 0; }
 
     // ═══════════════════════════════════════════════════════════════
     // 评分（多因子引擎统一入口）

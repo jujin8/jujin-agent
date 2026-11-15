@@ -2,6 +2,7 @@ package com.jujin.agent.judgment;
 
 import com.jujin.agent.ledger.AttributionStore;
 import com.jujin.agent.ledger.AttributionStorePort;
+import com.jujin.agent.storage.port.DecisionHistoryPort.DecisionRecord;
 import com.jujin.freeway.ioc.annotation.Inject;
 
 import java.util.ArrayList;
@@ -112,11 +113,11 @@ public final class LedgerStats {
             qualityCounts.merge(r.quality() == null ? "UNKNOWN" : r.quality(), 1, Integer::sum);
         }
         var usable = rows.stream()
-            .filter(r -> qualityUsable(r.quality()))
+            .filter(r -> DecisionRecord.qualityUsable(r.quality()))
             .toList();
         int unknownConfidence = 0;
         for (var r : usable) {
-            if (!confidenceKnown(r.confidence())) unknownConfidence++;
+            if (!DecisionRecord.confidenceKnown(r.confidence())) unknownConfidence++;
         }
         int excluded = rows.size() - usable.size();
         int directionTotal = 0;
@@ -270,14 +271,6 @@ public final class LedgerStats {
      *
      * <p>返回 0 的（HOLD / 未知）**不参与方向胜率** —— 这是本类最容易搞错的一处。
      */
-    /** 质量可用口径与 assess 的 DecisionQuality 保持一致；本模块不反向依赖 assess。 */
-    static boolean qualityUsable(String quality) {
-        return "OK".equals(quality) || "PARTIAL".equals(quality);
-    }
-
-    static boolean confidenceKnown(Double confidence) {
-        return confidence != null && confidence > 0;
-    }
 
     static int expectation(String decision) {
         // 单一实现：方向词汇（含 OVERWEIGHT/UNDERWEIGHT）只在这里定义一次

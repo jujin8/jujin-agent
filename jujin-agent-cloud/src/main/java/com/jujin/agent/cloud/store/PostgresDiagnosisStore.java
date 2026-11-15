@@ -1,5 +1,6 @@
 package com.jujin.agent.cloud.store;
 
+import com.jujin.agent.storage.port.SentimentStance;
 import com.jujin.agent.assess.core.DiagnosisResult;
 import com.jujin.agent.assess.store.DiagnosisStore;
 import com.jujin.agent.assess.store.DiagnosisStorePort;
@@ -179,7 +180,7 @@ public final class PostgresDiagnosisStore implements DiagnosisStorePort {
                     if (r == null || r.role() == null) continue;
                     attribution.recordRoleOpinions(accountId, id,
                         new com.jujin.agent.storage.port.RoleOpinion(date, market.name(),
-                            result.ticker(), r.role(), normalizeStance(r.sentiment()), r.summary()));
+                            result.ticker(), r.role(), SentimentStance.normalize(r.sentiment()), r.summary()));
                 }
             }
         } catch (RuntimeException e) {
@@ -187,11 +188,4 @@ public final class PostgresDiagnosisStore implements DiagnosisStorePort {
         }
     }
 
-    private static String normalizeStance(String sentiment) {
-        if (sentiment == null) return "NEUTRAL";
-        String s = sentiment.toLowerCase(java.util.Locale.ROOT);
-        if (s.contains("bull") || s.contains("看多") || s.contains("positive")) return "BULLISH";
-        if (s.contains("bear") || s.contains("看空") || s.contains("negative")) return "BEARISH";
-        return "NEUTRAL";
-    }
 }

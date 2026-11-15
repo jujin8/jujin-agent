@@ -1,5 +1,6 @@
 package com.jujin.agent.storage;
 
+import com.jujin.freeway.commons.json.JsonObject;
 
 import java.math.BigDecimal;
 import java.net.http.HttpClient;
@@ -54,7 +55,33 @@ public final class DataUtils {
         return v.isEmpty() ? 0L : Long.parseLong(v);
     }
 
+    /** JSON string field, null/blank object → ""; used by market clients for optional text. */
+    public static String nvs(JsonObject obj, String key) {
+        if (obj == null) return "";
+        String v = obj.getString(key);
+        return v != null ? v : "";
+    }
+
+    /** JSON numeric field, missing/non-numeric → null (callers decide default). */
+    public static Double dblOrNull(JsonObject obj, String key) {
+        Object v = obj == null ? null : obj.get(key);
+        if (v == null) return null;
+        try { return Double.parseDouble(v.toString()); }
+        catch (NumberFormatException e) { return null; }
+    }
+
+    /** CJK 汉字判断 — 实体链接与记忆切词共用。 */
+    public static boolean isCjk(char c) {
+        return Character.UnicodeScript.of(c) == Character.UnicodeScript.HAN;
+    }
+
     // ── Shared formatting ─────────────────────────────
+
+    /** 截断到 n 字符，超出补省略号；null 视为空串。 */
+    public static String truncate(String s, int n) {
+        if (s == null) return "";
+        return s.length() <= n ? s : s.substring(0, n) + "…";
+    }
 
     /** Format last N K-line bars as a text block for LLM prompt context. */
     public static String formatKlineBars(List<? extends KLineBar> bars,

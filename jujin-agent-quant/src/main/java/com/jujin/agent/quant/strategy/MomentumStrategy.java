@@ -81,7 +81,7 @@ public final class MomentumStrategy implements TradingStrategy {
     /** 距上次审视是否已满 21 个交易日。 */
     private boolean reviewDue(DateContext ctx) {
         if (lastReviewDate == null) return true;
-        return tradingDays(lastReviewDate, ctx.date()) >= REVIEW_INTERVAL_TRADING_DAYS;
+        return TradingCalendar.tradingDaysBetween(lastReviewDate, ctx.date()) >= REVIEW_INTERVAL_TRADING_DAYS;
     }
 
     /** 入场门槛 — 横盘(CHOP)/市场过热/市场转弱/熊市(BEAR)时提高门槛, 避免追高-止损循环。
@@ -163,7 +163,7 @@ public final class MomentumStrategy implements TradingStrategy {
             boolean surge = ctx.snapshot().fallback() != null
                 && ctx.snapshot().fallback().benchmarkChange1d(
                     definition().benchmarkCode(), ctx.date()) > CLEAR_SURGE_DAILY;
-            if (!surge && tradingDays(clearDate, ctx.date()) < CLEAR_COOLDOWN_DAYS) {
+            if (!surge && TradingCalendar.tradingDaysBetween(clearDate, ctx.date()) < CLEAR_COOLDOWN_DAYS) {
                 intent.target(0);
                 return intent;
             }
@@ -209,7 +209,7 @@ public final class MomentumStrategy implements TradingStrategy {
         // 去弱留强
         var mature = new ArrayList<Position>();
         for (var p : ctx.holdings()) {
-            if (tradingDays(p.entryDate(), ctx.date()) >= Math.max(tp.minHoldingDays(), tp.confirmDays()))
+            if (TradingCalendar.tradingDaysBetween(p.entryDate(), ctx.date()) >= Math.max(tp.minHoldingDays(), tp.confirmDays()))
                 mature.add(p);
         }
         if (mature.size() > tp.holdCount() / 2) {
@@ -238,12 +238,12 @@ public final class MomentumStrategy implements TradingStrategy {
             if (intent.sells.stream().anyMatch(sc -> sc.position().code().equals(p.code()))) continue;
             // 持仓到期: 理念"持股1-4周"硬约束 — maxHoldingDays(20) 交易日强制了结,
             // 让"每周可换股"有兜底(趋势已死的长持仓不再占用槽位)
-            if (tp.maxHoldingDays() > 0 && tradingDays(p.entryDate(), ctx.date()) >= tp.maxHoldingDays()) {
+            if (tp.maxHoldingDays() > 0 && TradingCalendar.tradingDaysBetween(p.entryDate(), ctx.date()) >= tp.maxHoldingDays()) {
                 intent.sell(p, ExitReason.TIME_STOP,
-                    "持仓到期 " + tradingDays(p.entryDate(), ctx.date()) + "天");
+                    "持仓到期 " + TradingCalendar.tradingDaysBetween(p.entryDate(), ctx.date()) + "天");
                 continue;
             }
-            if (tp.minHoldingDays() > 0 && tradingDays(p.entryDate(), ctx.date()) < tp.minHoldingDays()) continue;
+            if (tp.minHoldingDays() > 0 && TradingCalendar.tradingDaysBetween(p.entryDate(), ctx.date()) < tp.minHoldingDays()) continue;
             var s = scoreMap.get(p.code());
 
             if (s != null && s.momentumScore() < tp.signalFloor()) {
@@ -265,7 +265,7 @@ public final class MomentumStrategy implements TradingStrategy {
             var weak = ctx.holdings().stream()
                 .filter(p -> intent.sells.stream().noneMatch(sc -> sc.position().code().equals(p.code())))
                 .filter(p -> p.returnPct() < 0)                                // 只清亏损仓
-                .filter(p -> tradingDays(p.entryDate(), ctx.date()) >= tp.minHoldingDays())
+                .filter(p -> TradingCalendar.tradingDaysBetween(p.entryDate(), ctx.date()) >= tp.minHoldingDays())
                 .sorted(Comparator.comparingInt(
                     (Position p) -> rankMap.getOrDefault(p.code(), Integer.MAX_VALUE)).reversed())
                 .limit(REVIEW_REPLACE_COUNT)
@@ -285,11 +285,11 @@ public final class MomentumStrategy implements TradingStrategy {
         for (var p : ctx.holdings()) {
             if (intent.sells.stream().anyMatch(sc -> sc.position().code().equals(p.code()))) continue;
             if (p.addCount() > 0) continue;
-            if (tp.confirmDays() <= 0 || tradingDays(p.entryDate(), ctx.date()) < tp.confirmDays()) continue;
+            if (tp.confirmDays() <= 0 || TradingCalendar.tradingDaysBetween(p.entryDate(), ctx.date()) < tp.confirmDays()) continue;
             var s = scoreMap.get(p.code());
             if (s == null || s.momentumScore() < entryGate(ctx)) continue;
             intent.add(p, 1.0, String.format("确认期满仓 %d天",
-                tradingDays(p.entryDate(), ctx.date())));
+                TradingCalendar.tradingDaysBetween(p.entryDate(), ctx.date())));
         }
 
         // 买入候选（排名顺序 + 门控；SCALING 首仓）
@@ -374,10 +374,5 @@ public final class MomentumStrategy implements TradingStrategy {
     /** 有效得分 = 动量分 + 板块热度补正。 */
     private double effectiveScore(StockScore s, DateContext ctx) {
         return s.momentumScore() + sectorBoostOf(s.code(), ctx);
-    }
-
-    /** 交易日计数 —— 单一实现（曾经四个策略各抄一份）。 */
-    private static int tradingDays(LocalDate from, LocalDate to) {
-        return TradingCalendar.tradingDaysBetween(from, to);
     }
 }

@@ -1,14 +1,5 @@
 package com.jujin.agent.quant.strategy;
 
-import com.jujin.agent.quant.factor.Factor;
-import com.jujin.agent.quant.contract.TradingStrategy;
-import com.jujin.agent.quant.contract.AiguStrategyDef;
-
-import java.util.Map;
-import com.jujin.agent.quant.contract.ScoreSlot;
-import com.jujin.agent.quant.contract.StrategyParams;
-import com.jujin.agent.quant.contract.StrategyPlugin;
-
 /**
  * aigu-nhb — <b>实验通道</b>：艾古形态还原（新高+横盘门控）。
  *
@@ -19,29 +10,14 @@ import com.jujin.agent.quant.contract.StrategyPlugin;
  *
  * <p>与 {@link AiguPlugin} 共用因子权重，唯一差别是买入门控。**实验通道，非生产策略。**
  */
-public final class AiguNhbPlugin implements StrategyPlugin {
+public final class AiguNhbPlugin extends AiguPluginBase {
 
     /** 业务 id — CLI/API 参数值。 */
     public static final String ID = "aigu-nhb";
 
-    @Override public String id() { return ID; }
-    @Override public String label() { return "艾古型(新高+横盘·实验)"; }
-    @Override public String description() {
-        return "形态还原：新高后盘整(基座) → 洗盘 → 有效放量逆击；实验通道";
-    }
-    @Override public int suggestedDays() { return AiguStrategyDef.SUGGESTED_DAYS; }
-    @Override public String benchmarkCode() { return AiguStrategyDef.BENCHMARK; }
-    @Override public Map<Factor, Double> factorWeights() { return AiguStrategyDef.factorWeights(); }
-    @Override public ScoreSlot slot() { return ScoreSlot.AIGU; }
-
-    @Override
-    public TradingStrategy createStrategy() {
-        return new AiguStrategy(AiguPattern.Mode.NEW_HIGH_BASE);
-    }
-
-    @Override
-    public TradingStrategy createStrategy(StrategyParams.TradeParams trade,
-                                          StrategyParams.TimingPolicy timing) {
-        return new AiguStrategy(trade, timing, AiguPattern.Mode.NEW_HIGH_BASE);
+    public AiguNhbPlugin() {
+        super(ID, "艾古型(新高+横盘·实验)",
+            "形态还原：新高后盘整(基座) → 洗盘 → 有效放量逆击；实验通道",
+            AiguPattern.Mode.NEW_HIGH_BASE);
     }
 }

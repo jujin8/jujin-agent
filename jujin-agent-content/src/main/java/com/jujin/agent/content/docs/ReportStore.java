@@ -195,7 +195,7 @@ public final class ReportStore {
                 continue;
             }
             var r = ref.get();
-            String url = isHttp(r.uri()) ? r.uri() : "";
+            String url = MarkdownHtml.isHttp(r.uri()) ? r.uri() : "";
             String summary = docs.textOf(accountId, r.sha256())
                 .map(t -> t.replaceAll("\\s+", " ").strip())
                 .map(t -> t.length() <= 300 ? t : t.substring(0, 300) + "…")
@@ -206,12 +206,8 @@ public final class ReportStore {
         return List.copyOf(cards);
     }
 
-    private static boolean isHttp(String url) {
-        return url != null && (url.startsWith("http://") || url.startsWith("https://"));
-    }
-
     private static String siteOf(String url) {
-        if (!isHttp(url)) return "";
+        if (!MarkdownHtml.isHttp(url)) return "";
         try {
             var host = java.net.URI.create(url).getHost();
             if (host == null) return "";

@@ -2,6 +2,16 @@
 
 > 最后更新: 2026-11-15 | jujin-agent v0.1.12
 
+## R1 重复/冗余清理（2026-11-15）
+
+- 三份评分 JSON 解析合并为 `StockScoreJson`（批量评分/回测缓存/荐股共用旧格式兜底）；
+- aigu 四个插件共用 `AiguPluginBase`，删除重复的 metadata/权重/槽位/策略构造；
+- HTTP 策略查找、准确率 source 解析、文本截断/JSON 读取/交易日计数等重复实现收敛；
+- 删除 `StrategyDef.reasonTemplate` 与 5 处纯转发交易日包装；
+- 搜索缓存 TTL 由调用方随 key 带入，删除 market 侧重复的风格→TTL 映射；
+- 测试：Agent 1988 → 1993；`mvn -o clean -DskipFrontend=true verify` 通过。
+
+---
 ## P3 内部兼容与旧别名清理（2026-11-15）
 
 - 策略历史别名退场：只接受 canonical id，`trend`/`growth`/`valuecontrarian`/

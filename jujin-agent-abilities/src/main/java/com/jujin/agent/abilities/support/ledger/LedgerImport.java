@@ -1,5 +1,6 @@
 package com.jujin.agent.abilities.support.ledger;
 
+import com.jujin.agent.storage.port.SentimentStance;
 import com.jujin.agent.storage.port.RoleOpinion;
 
 import com.jujin.agent.storage.port.Decision;
@@ -144,7 +145,7 @@ public final class LedgerImport {
                 if (role.startsWith("role_")) role = role.substring(5);
                 ledger.recordRoleOpinions(accountId, diagnosisId,
                     new RoleOpinion(asOf, market == null ? "CN" : market, ticker,
-                        role, normalizeStance(str(rep, "sentiment")), str(rep, "summary")));
+                        role, SentimentStance.normalize(str(rep, "sentiment")), str(rep, "summary")));
             }
         } catch (RuntimeException e) {
             LOG.debug("[ledger-import] 角色观点导入跳过 {}: {}", diagnosisId, e.getMessage());
@@ -152,13 +153,6 @@ public final class LedgerImport {
     }
 
     /** 情绪词归一成三档（与诊断落库侧同一口径）。 */
-    static String normalizeStance(String sentiment) {
-        if (sentiment == null) return "NEUTRAL";
-        String s = sentiment.toLowerCase(java.util.Locale.ROOT);
-        if (s.contains("bull") || s.contains("看多") || s.contains("positive")) return "BULLISH";
-        if (s.contains("bear") || s.contains("看空") || s.contains("negative")) return "BEARISH";
-        return "NEUTRAL";
-    }
 
     private static String str(com.jujin.freeway.commons.json.JsonObject o, String k) {
         try {

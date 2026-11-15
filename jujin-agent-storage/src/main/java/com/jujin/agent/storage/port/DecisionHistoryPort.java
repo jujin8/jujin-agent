@@ -47,12 +47,12 @@ public interface DecisionHistoryPort {
 
         /** 质量合格（OK/PARTIAL）；方向胜率/收益只需要这一层。 */
         public boolean qualityUsable() {
-            return "OK".equals(quality) || "PARTIAL".equals(quality);
+            return qualityUsable(quality);
         }
 
         /** 置信度可知（>0）；校准/平均置信度需要这一层。 */
         public boolean confidenceKnown() {
-            return confidence != null && confidence > 0;
+            return confidenceKnown(confidence);
         }
 
         /**
@@ -67,6 +67,16 @@ public interface DecisionHistoryPort {
 
         public boolean backfilled() {
             return backfilledAt != null && retAtHorizon != null;
+        }
+
+        /** 质量口径的唯一实现：OK/PARTIAL 可用，其余（含 null）不可用。 */
+        public static boolean qualityUsable(String quality) {
+            return "OK".equals(quality) || "PARTIAL".equals(quality);
+        }
+
+        /** 置信度口径的唯一实现：>0 才算已知；0 表示没有自评。 */
+        public static boolean confidenceKnown(Double confidence) {
+            return confidence != null && confidence > 0;
         }
     }
 

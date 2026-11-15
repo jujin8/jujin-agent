@@ -1,5 +1,7 @@
 package com.jujin.agent.storage.evidence;
 
+import com.jujin.agent.storage.DataUtils;
+
 import java.net.URI;
 import java.time.LocalDate;
 import java.util.ArrayList;
@@ -87,7 +89,7 @@ public final class EvidenceLedger {
         StringBuilder sb = new StringBuilder();
         for (var e : entries) {
             if (sb.length() > 0) sb.append("；");
-            sb.append('[').append(e.id()).append("] ").append(shorten(e.title(), 40));
+            sb.append('[').append(e.id()).append("] ").append(DataUtils.truncate(e.title(), 40));
             sb.append("（").append(e.sourceId());
             if (e.dated() != null) sb.append('，').append(e.dated());
             sb.append('）');
@@ -121,8 +123,4 @@ public final class EvidenceLedger {
         return compact.length() <= 300 ? compact : compact.substring(0, 300) + "…";
     }
 
-    private static String shorten(String s, int n) {
-        if (s == null) return "";
-        return s.length() <= n ? s : s.substring(0, n) + "…";
-    }
 }

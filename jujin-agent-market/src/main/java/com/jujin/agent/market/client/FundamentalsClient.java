@@ -221,12 +221,12 @@ public final class FundamentalsClient {
             String date = r.getString("REPORT_DATE");
             if (date == null) continue;
             map.put(date, new BsEntry(
-                dbl(r, "DEBT_ASSET_RATIO"),
+                DataUtils.dblOrNull(r, "DEBT_ASSET_RATIO"),
                 // 东财 RPT_DMSK_FN_BALANCE 的 CURRENT_RATIO 是百分比（813.55 = 8.14 倍），
                 // 不 ÷100 会得到 96% 股票饱和在 100 的退化因子
-                dbl(r, "CURRENT_RATIO") != null ? dbl(r, "CURRENT_RATIO") / 100.0 : null,
-                dbl(r, "TOTAL_ASSETS"),
-                dbl(r, "TOTAL_EQUITY")
+                DataUtils.dblOrNull(r, "CURRENT_RATIO") != null ? DataUtils.dblOrNull(r, "CURRENT_RATIO") / 100.0 : null,
+                DataUtils.dblOrNull(r, "TOTAL_ASSETS"),
+                DataUtils.dblOrNull(r, "TOTAL_EQUITY")
             ));
         }
         return map;
@@ -286,20 +286,20 @@ public final class FundamentalsClient {
         for (int i = 0; i < data.size(); i++) {
             JsonObject r = data.getObject(i);
             if (r == null) continue;
-            Double rev = dbl(r, "TOTAL_OPERATE_INCOME");
-            Double np = dbl(r, "PARENT_NETPROFIT");
+            Double rev = DataUtils.dblOrNull(r, "TOTAL_OPERATE_INCOME");
+            Double np = DataUtils.dblOrNull(r, "PARENT_NETPROFIT");
             // RPT_LICO_FN_CPD 无 netMargin/debtRatio/currentRatio
             // netMargin 可从 netProfit/revenue 可靠推导（不含 noise 问题）
             Double netMargin = (rev != null && rev > 0 && np != null) ? np / rev * 100 : null;
             items.add(new FinIndicator(
                 r.getString("REPORTDATE"), r.getString("NOTICE_DATE"), "年报/季报",
-                rev, dbl(r, "YSTZ"),
-                np, dbl(r, "SJLTZ"),
-                dbl(r, "XSMLL"), netMargin,
-                dbl(r, "WEIGHTAVG_ROE"), null,
-                dbl(r, "BASIC_EPS"), dbl(r, "BPS"),
+                rev, DataUtils.dblOrNull(r, "YSTZ"),
+                np, DataUtils.dblOrNull(r, "SJLTZ"),
+                DataUtils.dblOrNull(r, "XSMLL"), netMargin,
+                DataUtils.dblOrNull(r, "WEIGHTAVG_ROE"), null,
+                DataUtils.dblOrNull(r, "BASIC_EPS"), DataUtils.dblOrNull(r, "BPS"),
                 null, null,
-                dbl(r, "MGJYXJJE"), // 每股经营现金流
+                DataUtils.dblOrNull(r, "MGJYXJJE"), // 每股经营现金流
                 null, null          // totalAssets/totalEquity 由 BS API 合并
             ));
         }
@@ -320,12 +320,12 @@ public final class FundamentalsClient {
             if (r == null) continue;
             items.add(new FinIndicator(
                 r.getString("REPORT_DATE"), r.getString("NOTICE_DATE"), r.getString("REPORT_TYPE"),
-                dbl(r, "OPERATE_INCOME"), dbl(r, "OPERATE_INCOME_YOY"),
-                dbl(r, "PARENT_HOLDER_NETPROFIT"), dbl(r, "PARENT_HOLDER_NETPROFIT_YOY"),
-                dbl(r, "GROSS_PROFIT_RATIO"), dbl(r, "NET_PROFIT_RATIO"),
-                dbl(r, "ROE_AVG"), dbl(r, "ROA"),
-                dbl(r, "BASIC_EPS"), dbl(r, "BPS"),
-                dbl(r, "DEBT_ASSET_RATIO"), dbl(r, "CURRENT_RATIO"),
+                DataUtils.dblOrNull(r, "OPERATE_INCOME"), DataUtils.dblOrNull(r, "OPERATE_INCOME_YOY"),
+                DataUtils.dblOrNull(r, "PARENT_HOLDER_NETPROFIT"), DataUtils.dblOrNull(r, "PARENT_HOLDER_NETPROFIT_YOY"),
+                DataUtils.dblOrNull(r, "GROSS_PROFIT_RATIO"), DataUtils.dblOrNull(r, "NET_PROFIT_RATIO"),
+                DataUtils.dblOrNull(r, "ROE_AVG"), DataUtils.dblOrNull(r, "ROA"),
+                DataUtils.dblOrNull(r, "BASIC_EPS"), DataUtils.dblOrNull(r, "BPS"),
+                DataUtils.dblOrNull(r, "DEBT_ASSET_RATIO"), DataUtils.dblOrNull(r, "CURRENT_RATIO"),
                 null,  // US/HK 无 MGJYXJJE
                 null, null  // totalAssets/totalEquity (US/HK API 另有 endpoint)
             ));
@@ -359,11 +359,6 @@ public final class FundamentalsClient {
         };
     }
 
-    private static Double dbl(JsonObject obj, String key) {
-        Object v = obj.get(key);
-        if (v == null) return null;
-        try { return Double.parseDouble(v.toString()); } catch (NumberFormatException e) { return null; }
-    }
     private static String fmt(Double v) { return v != null ? String.format("%.2f", v) : "-"; }
     private static String fmtPct(Double v) { return v != null ? String.format("%.1f%%", v) : "-"; }
 }

@@ -1,5 +1,6 @@
 package com.jujin.agent.assess.store;
 
+import com.jujin.agent.storage.port.SentimentStance;
 import com.jujin.agent.assess.core.DiagnosisResult;
 
 import com.jujin.agent.storage.Market;
@@ -216,7 +217,7 @@ public final class DiagnosisStore implements DiagnosisStorePort {
                 attribution.recordRoleOpinions(accountId, diagnosisId,
                     new com.jujin.agent.storage.port.RoleOpinion(
                         date, market.name(), result.ticker(), r.role(),
-                        normalizeStance(r.sentiment()), r.summary()));
+                        SentimentStance.normalize(r.sentiment()), r.summary()));
             } catch (RuntimeException e) {
                 LOG.debug("role_verdict 记录跳过 {}: {}", r.role(), e.getMessage());
             }
@@ -224,13 +225,6 @@ public final class DiagnosisStore implements DiagnosisStorePort {
     }
 
     /** 把各种情绪词归一成三档（判责只需要方向）。 */
-    static String normalizeStance(String sentiment) {
-        if (sentiment == null) return "NEUTRAL";
-        String s = sentiment.toLowerCase(java.util.Locale.ROOT);
-        if (s.contains("bull") || s.contains("看多") || s.contains("positive")) return "BULLISH";
-        if (s.contains("bear") || s.contains("看空") || s.contains("negative")) return "BEARISH";
-        return "NEUTRAL";
-    }
 
     /**
      * 落库诊断结果（含决策账本）。

@@ -1,6 +1,7 @@
 package com.jujin.agent.market.evidence;
 
 import com.jujin.agent.market.spi.DataSpec;
+import com.jujin.agent.storage.DataUtils;
 import com.jujin.agent.market.store.TopicDataResolver;
 import com.jujin.agent.runtime.core.CostTier;
 import com.jujin.agent.runtime.core.Sensitivity;
@@ -111,7 +112,7 @@ public final class MarketDataSource implements EvidenceSource {
                 id(),
                 code + " " + topic + "（" + it.source() + "）",
                 "market:" + topic + ":" + code + ":" + it.source(),
-                truncate(it.content(), 2000),
+                DataUtils.truncate(it.content(), 2000),
                 it.timestamp() == null ? null : LocalDate.ofInstant(it.timestamp(), ZoneOffset.UTC),
                 now, null, "cred:" + it.credibility(), false,
                 it.subCategory()))
@@ -132,8 +133,4 @@ public final class MarketDataSource implements EvidenceSource {
         }
     }
 
-    private static String truncate(String s, int n) {
-        if (s == null) return "";
-        return s.length() <= n ? s : s.substring(0, n) + "…";
-    }
 }

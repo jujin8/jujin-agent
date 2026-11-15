@@ -71,9 +71,9 @@ public final class ValueStrategy implements TradingStrategy {
                     String.format("止盈 +%.0f%%", p.returnPct() * 100));
                 continue;
             }
-            if (tp.maxHoldingDays() > 0 && tradingDays(p.entryDate(), ctx.date()) >= tp.maxHoldingDays()) {
+            if (tp.maxHoldingDays() > 0 && TradingCalendar.tradingDaysBetween(p.entryDate(), ctx.date()) >= tp.maxHoldingDays()) {
                 intent.sell(p, ExitReason.TIME_STOP,
-                    "价值持仓到期 " + tradingDays(p.entryDate(), ctx.date()) + "天");
+                    "价值持仓到期 " + TradingCalendar.tradingDaysBetween(p.entryDate(), ctx.date()) + "天");
                 continue;
             }
             var s = scoreMap.get(p.code());
@@ -99,12 +99,12 @@ public final class ValueStrategy implements TradingStrategy {
             if (intent.sells.stream().anyMatch(sc -> sc.position().code().equals(p.code()))) continue;
             if (p.addCount() > 0) continue;  // 已三档加仓过(说明深跌过) → 不补满
             if (tp.confirmDays() <= 0) continue;
-            if (tradingDays(p.entryDate(), ctx.date()) < tp.confirmDays()) continue;
+            if (TradingCalendar.tradingDaysBetween(p.entryDate(), ctx.date()) < tp.confirmDays()) continue;
             var s = scoreMap.get(p.code());
             if (s == null || s.valueScore() < tp.addScoreMin()) continue;  // 评分仍达加仓门槛65(补满=确认高质量, 低分股不翻倍下注)
             if (p.returnPct() < -0.05) continue;  // 浮亏超5% → 交给三档加仓(观察区不动作)
             intent.add(p, 1.0, String.format("确认期补满 %d天 现%.0f%%",
-                tradingDays(p.entryDate(), ctx.date()), p.returnPct() * 100));
+                TradingCalendar.tradingDaysBetween(p.entryDate(), ctx.date()), p.returnPct() * 100));
         }
 
         // ── 三档浮亏加仓（越跌越买）: 浮亏档位 × 底仓倍数 ──
@@ -160,10 +160,5 @@ public final class ValueStrategy implements TradingStrategy {
         }
 
         return intent;
-    }
-
-    /** 交易日计数 —— 单一实现（曾经四个策略各抄一份）。 */
-    private static int tradingDays(LocalDate from, LocalDate to) {
-        return TradingCalendar.tradingDaysBetween(from, to);
     }
 }

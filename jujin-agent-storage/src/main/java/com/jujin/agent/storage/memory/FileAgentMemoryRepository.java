@@ -72,13 +72,7 @@ public final class FileAgentMemoryRepository implements AgentMemoryRepository {
         StoreFormat.putVersion(root, AgentMemoryStore.FORMAT_VERSION);
         JsonArray arr = root.newArray("entries");
         for (var e : entries) {
-            JsonObject o = arr.addObject();
-            o.put("id", e.id());
-            o.put("kind", e.kind());
-            o.put("text", e.text());
-            o.put("createdAt", e.createdAt());
-            o.put("updatedAt", e.updatedAt());
-            o.put("source", e.source());
+            e.writeJson(arr.addObject());
         }
         try {
             AtomicFile.writeString(file(accountId), JsonUtils.toPrettyJson(root));

@@ -58,11 +58,6 @@ public final class ValuationCache extends JsonlCacheBase implements com.jujin.ag
         store.appendLines("valuation", code, sb.toString());
     }
 
-    private static void appendNum(StringBuilder sb, String key, BigDecimal v) {
-        if (v == null) return;
-        sb.append(',').append('"').append(key).append("\":").append(v.stripTrailingZeros().toPlainString());
-    }
-
     /** 截至 asOf 的估值序列（升序）。 */
     public List<ValuationRecord> query(String code, LocalDate asOf) {
         var out = new ArrayList<ValuationRecord>();

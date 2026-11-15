@@ -50,7 +50,7 @@ public final class ExportAccuracyReportCommand implements CommandHandler {
 
     @Override
     public CommandResult execute(AbilityContext context, Map<String, Object> args) {
-        String source = source(args);
+        String source = LedgerCommandArgs.source(args);
         if (source == null) return CommandResult.failed("source 只能是 diagnosis / backtest");
         LocalDate today = LocalDate.now();
         var s = stats.compute(context.accountId(), source);
@@ -181,14 +181,4 @@ public final class ExportAccuracyReportCommand implements CommandHandler {
         return LedgerStats.SOURCE_BACKTEST.equals(source) ? "回测样本" : "真实诊断";
     }
 
-    private static String source(Map<String, Object> args) {
-        String raw = args.get("source") == null ? LedgerStats.SOURCE_DIAGNOSIS
-            : String.valueOf(args.get("source"));
-        try {
-            String normalized = LedgerStats.normalizeSource(raw);
-            return normalized == null ? LedgerStats.SOURCE_DIAGNOSIS : normalized;
-        } catch (IllegalArgumentException e) {
-            return null;
-        }
-    }
 }

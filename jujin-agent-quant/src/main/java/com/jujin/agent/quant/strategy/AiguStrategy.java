@@ -151,7 +151,7 @@ public final class AiguStrategy implements TradingStrategy {
         // 不设时间止损 — 固定 200 天窗口与"跟着路线图走"哲学冲突，
         // 熊市横盘仓被 TIME_STOP 杀在低位（2023-08 陕西煤业 -20.7%/安克创新 -39.4% 实证）。
         for (var pos : ctx.holdings()) {
-            int days = tradingDays(pos.entryDate(), ctx.date());
+            int days = TradingCalendar.tradingDaysBetween(pos.entryDate(), ctx.date());
             var score = scoreMap.get(pos.code());
 
             // ── 即时退出: 空头逆击命中（优先级最高，不等评分刷新）──
@@ -258,10 +258,5 @@ public final class AiguStrategy implements TradingStrategy {
 
         double todayVolume = todayBar.volume();
         return todayVolume >= VOLUME_RATIO_THRESHOLD * avgVolume;
-    }
-
-    /** 交易日计数 —— 单一实现（曾经四个策略各抄一份）。 */
-    private static int tradingDays(LocalDate from, LocalDate to) {
-        return TradingCalendar.tradingDaysBetween(from, to);
     }
 }

@@ -1,6 +1,7 @@
 package com.jujin.agent.storage.memory;
 
 import com.jujin.agent.storage.AtomicFile;
+import com.jujin.agent.storage.DataUtils;
 import com.jujin.agent.storage.StoragePaths;
 import com.jujin.agent.storage.StoreFormat;
 import com.jujin.freeway.commons.json.JsonArray;
@@ -166,6 +167,16 @@ public final class AgentMemoryStore implements AgentMemoryPort {
         public Entry {
             if (kind == null || kind.isBlank()) kind = KIND_NOTE;
             if (source == null) source = "manual";
+        }
+
+        /** 序列化字段的唯一实现 — 文件/Postgres 两个仓储共用，避免 schema 漂移。 */
+        public void writeJson(JsonObject o) {
+            o.put("id", id);
+            o.put("kind", kind);
+            o.put("text", text);
+            o.put("createdAt", createdAt);
+            o.put("updatedAt", updatedAt);
+            o.put("source", source);
         }
     }
 
@@ -870,9 +881,9 @@ public final class AgentMemoryStore implements AgentMemoryPort {
         int i = 0;
         while (i < q.length()) {
             char c = q.charAt(i);
-            if (isCjk(c)) {
+            if (DataUtils.isCjk(c)) {
                 int j = i;
-                while (j < q.length() && isCjk(q.charAt(j))) j++;
+                while (j < q.length() && DataUtils.isCjk(q.charAt(j))) j++;
                 String run = q.substring(i, j);
                 if (run.length() == 1) {
                     addTerm(out, seen, new Term(run, TermKind.UNIGRAM));
@@ -887,7 +898,7 @@ public final class AgentMemoryStore implements AgentMemoryPort {
                 i = j;
             } else if (Character.isLetterOrDigit(c)) {
                 int j = i;
-                while (j < q.length() && Character.isLetterOrDigit(q.charAt(j)) && !isCjk(q.charAt(j))) j++;
+                while (j < q.length() && Character.isLetterOrDigit(q.charAt(j)) && !DataUtils.isCjk(q.charAt(j))) j++;
                 String tok = q.substring(i, j);
                 if (j < q.length() && q.charAt(j) == '%') {
                     tok += "%";
@@ -960,7 +971,7 @@ public final class AgentMemoryStore implements AgentMemoryPort {
      */
     static boolean containsTerm(String text, String term) {
         if (text == null || term == null || term.isEmpty()) return false;
-        if (isCjk(term.charAt(0))) return text.contains(term);
+        if (DataUtils.isCjk(term.charAt(0))) return text.contains(term);
         int from = 0;
         while ((from = text.indexOf(term, from)) >= 0) {
             int end = from + term.length();
@@ -974,10 +985,6 @@ public final class AgentMemoryStore implements AgentMemoryPort {
 
     private static boolean isAsciiWordPart(char c) {
         return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '.';
-    }
-
-    private static boolean isCjk(char c) {
-        return Character.UnicodeScript.of(c) == Character.UnicodeScript.HAN;
     }
 
     private static String orEmpty(String s) {

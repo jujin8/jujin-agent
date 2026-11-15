@@ -45,7 +45,7 @@ public final class RefreshCalibrationCommand implements CommandHandler {
 
     @Override
     public CommandResult execute(AbilityContext context, Map<String, Object> args) {
-        String source = source(args);
+        String source = LedgerCommandArgs.source(args);
         if (source == null) return CommandResult.failed("source 只能是 diagnosis / backtest");
         var s = stats.compute(context.accountId(), source);
         var calibration = new ArrayList<Map<String, Object>>();
@@ -82,17 +82,6 @@ public final class RefreshCalibrationCommand implements CommandHandler {
                 .append(c.sufficient() ? "" : "，样本不足").append("）");
         }
         return CommandResult.ok(data, message, tool.toString());
-    }
-
-    private static String source(Map<String, Object> args) {
-        String raw = args.get("source") == null ? LedgerStats.SOURCE_DIAGNOSIS
-            : String.valueOf(args.get("source"));
-        try {
-            String normalized = LedgerStats.normalizeSource(raw);
-            return normalized == null ? LedgerStats.SOURCE_DIAGNOSIS : normalized;
-        } catch (IllegalArgumentException e) {
-            return null;
-        }
     }
 
     private static String pct(double v) {

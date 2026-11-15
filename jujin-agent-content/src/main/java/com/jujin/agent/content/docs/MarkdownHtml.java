@@ -134,7 +134,7 @@ public final class MarkdownHtml {
         return at < 0 ? base + cards : base.substring(0, at) + cards + base.substring(at);
     }
 
-    private static boolean isHttp(String url) {
+    static boolean isHttp(String url) {
         return url != null && (url.startsWith("http://") || url.startsWith("https://"));
     }
 

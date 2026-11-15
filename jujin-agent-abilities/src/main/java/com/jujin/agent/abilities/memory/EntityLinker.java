@@ -4,6 +4,8 @@ import com.jujin.agent.market.client.TickerResolver;
 import com.jujin.agent.market.index.StockInfoIndex;
 import com.jujin.agent.storage.StockIdentity;
 
+import com.jujin.agent.storage.DataUtils;
+
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -153,12 +155,12 @@ final class EntityLinker {
         var out = new LinkedHashSet<String>();
         int i = 0;
         while (i < query.length()) {
-            if (!isCjk(query.charAt(i))) {
+            if (!DataUtils.isCjk(query.charAt(i))) {
                 i++;
                 continue;
             }
             int j = i;
-            while (j < query.length() && isCjk(query.charAt(j))) j++;
+            while (j < query.length() && DataUtils.isCjk(query.charAt(j))) j++;
             int max = Math.min(MAX_MENTION, j - i);
             for (int len = 2; len <= max; len++) {
                 for (int k = i; k + len <= j; k++) {
@@ -170,7 +172,4 @@ final class EntityLinker {
         return List.copyOf(out);
     }
 
-    private static boolean isCjk(char c) {
-        return Character.UnicodeScript.of(c) == Character.UnicodeScript.HAN;
-    }
 }
