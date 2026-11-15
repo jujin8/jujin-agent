@@ -236,5 +236,5 @@ LLM 配置（诊断必需）：`LLM_API_KEY`（或 `DEEPSEEK_API_KEY`）+ `LLM_B
 - `docs/architecture-review.md` — 2026-11 架构重构方案（历史：9→5 模块、统一 HTTP 层、H2 两库 —— 此后模块数又回到 9，现状见 `refactor-state.md`）
 - `docs/database-roi.md` — H2 三库→两库合并的 ROI 评估（历史文档，H2 已退役）
 - `docs/strategy-design.md` — 策略与回测架构
-- `DATA_ARCH.md` / `DATA_SPEC.md` — 数据层架构与契约
+- `docs/DATA_ARCH.md` / `docs/DATA_SPEC.md` — 数据层架构与契约
 - `docs/audit-2026-08-25.md` — 2026-08 代码审计快照（⚠️ 基于旧 9 模块架构，问题请对照当前代码核实）

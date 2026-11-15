@@ -13,8 +13,8 @@
 - 契约明确：provider key 与 LLM 调用在 Agent，BFF 只保留身份/钱包/支付；
   `turn_end.billing` 由 Agent 产出，BFF 入账，不做 Agent→BFF 计费回边；
 - 新增 8 个测试；测试 1965 → 1973；
-- 新增 `docs/architecture.md` 作为唯一目标架构；旧 `bff-jujin-gateway-design` 与
-  `docs/infra-assessment.md` 历史快照已删除。
+- 新增 `docs/architecture.md` 作为唯一目标架构；旧的 Gateway 设计稿与
+  基础设施历史快照已删除。
 
 ---
 ## cloud 多副本注册接入（2026-11-14）
@@ -7897,8 +7897,8 @@ aigu +108.4%（超额+65.4pp）| momentum +34.5% | garp +18.5% | value +13.5%—
 |------|---------|
 | `STORAGE.md` | K线 big-endian（非 little-endian）、heap buffer（非 mmap）、V1 透明兼容（非迁移）、investStyle 字段补充、全量重写（非增量 upsert）、加载机制表扩展 |
 | `ARCHITECTURE.md` | DAG 30→24 节点、QualityGate 位置（分析后非前）、新增 6 个 DAG 节点、adapter 15→19、endpoint 30+→60+ |
-| `DATA_ARCH.md` | K线格式三连修正、adapter 数量、DAG 节点数、SSE 事件格式、Manager 数据访问例外、checkpoint 状态 |
-| `DATA_SPEC.md` | credibility 值全量对齐、HotMoneyAnalyst SIGNALS（非 SENTIMENT）、MarketAnalyst 无 dataSpecs、fundamentals-cache 归位、K线格式 |
+| `docs/DATA_ARCH.md` | K线格式三连修正、adapter 数量、DAG 节点数、SSE 事件格式、Manager 数据访问例外、checkpoint 状态 |
+| `docs/DATA_SPEC.md` | credibility 值全量对齐、HotMoneyAnalyst SIGNALS（非 SENTIMENT）、MarketAnalyst 无 dataSpecs、fundamentals-cache 归位、K线格式 |
 | `ROADMAP.md` | 多周期 K 线移到已完成、DAG 30 节点、重试范围修正、fallback 状态降级、7 项重复清理 |
 | `PIPELINE_PATTERNS.md` | PM 双层约束描述、KEY.error() 方法补充、KEY 常量名更新 |
 | `TODO.md` | 清理 7 项已完成重复、虚假完成修正、建议顺序精简 |
