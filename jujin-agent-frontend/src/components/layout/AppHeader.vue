@@ -41,7 +41,7 @@
         <router-link to="/content-index">
           <NButton size="small" secondary>索引</NButton>
         </router-link>
-        <router-link to="/metrics">
+        <router-link to="/monitor">
           <NButton size="small" secondary>监控</NButton>
         </router-link>
         <NButton @click="refresh" :loading="marketStore.loading" :disabled="diagStore.diagLoading" size="small">刷新</NButton>

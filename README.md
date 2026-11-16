@@ -60,7 +60,7 @@ A 股 AI 量化 Agent 平台：行情数据采集 → 53 因子 × 4 策略评�
 # Freeway 2.0.0-SNAPSHOT 在 Maven Central snapshots 仓库（POM 已声明），
 # release 仓库只有正式版。首次构建需联网拉取快照；缓存齐全后可加 -o。
 # 后端-only 迭代（不构建前端）
-mvn -DskipFrontend=true verify           # 全量：编译 + 2016 个测试 + 六道架构断言
+mvn -DskipFrontend=true verify           # 全量：编译 + 2013 个测试 + 五道架构断言
 
 # 单端口部署：构建并嵌入前端，再由同一个 8080 提供页面 + API
 mvn -pl jujin-agent-app -am install -DskipTests
@@ -88,89 +88,15 @@ cd jujin-agent-frontend && npm install && npm run dev   # http://127.0.0.1:3000
 | 回测 | `http://127.0.0.1:8080/backtest` |
 | 批量评分 | `http://127.0.0.1:8080/batch` |
 | 板块 | `http://127.0.0.1:8080/sector` |
+| 监控 | `http://127.0.0.1:8080/monitor` |
 | 设置 | `http://127.0.0.1:8080/settings` |
 | API | `http://127.0.0.1:8080/api/...` |
 | 健康检查 | `http://127.0.0.1:8080/healthz` |
 
-**深链刷新**：后端已为上述 history 路由提供 SPA fallthrough，直接打开或刷新
-`/reports` 等地址都会返回前端 `index.html`，由 Vue Router 接管。`/api/**` 未知路由
-仍返回 JSON 404，带扩展名的静态资源缺失也不会被 SPA shell 吞掉。
-
-新增前端顶层路由时，需要同步：
-`jujin-agent-frontend/src/router/index.ts` 与
-`jujin-agent-app/src/main/java/com/jujin/agent/web/handler/SpaFallbackHandler.java` 的 `PATHS`。
-
-校验脚本：
-
-```bash
-bash scripts/check-spa-routes.sh                 # 只检查
-bash scripts/check-spa-routes.sh --fix           # 补前端漏掉的路由
-bash scripts/check-spa-routes.sh --fix --prune   # 同时删除后端多余路由
-```
-
-默认只检查，漏改或多出路由都会非零退出；`--fix` 只补漏掉的路由，
-`--prune` 必须与 `--fix` 一起使用，才会删除后端多出的路由（删除前请确认）。
-`--prune` 单独使用会直接返回 `2`。检查已绑定在 `mvn verify`。
-
-也可以显式传入两个文件，便于在临时副本上验证脚本本身：
-
-```bash
-bash scripts/check-spa-routes.sh [--fix] <router.ts> <SpaFallbackHandler.java>
-```
-
-**双向报错示例**
-
-前端新增了路由，但后端漏注册：
-
-```text
-❌ 前端顶层路由未注册 SPA fallthrough：
-   /sector
-   修法：同步 jujin-agent-frontend/src/router/index.ts 与
-   jujin-agent-app/src/main/java/com/jujin/agent/web/handler/SpaFallbackHandler.java
-   或运行：bash scripts/check-spa-routes.sh --fix
-```
-
-执行 `--fix` 后：
-
-```text
-✅ 已补充 1 条 SPA 路由：/sector
-✅ 前端顶层路由与 SPA fallthrough 一致（8 条）
-```
-
-后端 `PATHS` 多了一条前端已不存在的路由：
-
-```text
-❌ SpaFallbackHandler.PATHS 有前端不存在的路由：
-   /legacy
-   当前 --fix 不会删除多余路由；确认后加 --prune。
-   或运行：bash scripts/check-spa-routes.sh --fix --prune
-   修法：同步 jujin-agent-frontend/src/router/index.ts 与
-   jujin-agent-app/src/main/java/com/jujin/agent/web/handler/SpaFallbackHandler.java
-```
-
-执行 `--fix --prune` 后：
-
-```text
-✅ 已补充 1 条 SPA 路由：/sector
-✅ 已删除 1 条多余 SPA 路由：/legacy
-✅ 前端顶层路由与 SPA fallthrough 一致（8 条）
-```
-
-也可单独运行行为测试：
-
-```bash
-bash scripts/check-spa-routes.test.sh
-```
-
-覆盖干净副本、漏路由补缺、多路由不删除、`--fix --prune` 删除、补缺+删除、
-`--prune` 单独使用应失败等 6 条用例；该测试也已绑定 `mvn verify`。
-
-默认检查时两种情况都会返回退出码 `1`；`--fix` 补齐缺失路由后返回 `0`。
-一致时输出：
-
-```text
-✅ 前端顶层路由与 SPA fallthrough 一致（8 条）
-```
+**深链刷新**：最新 Freeway 2 的 `StaticResourceMount.withSpaFallback(true)` 直接承接 history 路由，
+直接打开或刷新 `/monitor`、`/reports` 等地址都会返回前端 `index.html`，由 Vue Router 接管。
+`/api/**` 通过一个最具体的无资源 mount 保留 JSON 404；带扩展名的静态资源缺失也不会被 SPA shell 吞掉。
+新增前端顶层路由不再需要同步后端白名单，也不需要运行路由同步脚本。
 
 cloud profile 入口（`CloudApp`）使用共享 Postgres 存储：需要 `JJ_CLOUD_POSTGRES_URL`（或
 `agent.cloud.postgres.url`）以及部署时提供的 PostgreSQL JDBC 驱动；迁移脚本在
@@ -195,7 +121,7 @@ export JJ_CLOUD_REGISTRY_SERVICE_ID='jujin-agent-cloud'
 
 LLM 配置（诊断必需）：`LLM_API_KEY` + `LLM_BASE_URL`。完整配置见 `docs/configuration.md`。
 
-## 架构断言（六道守卫）
+## 架构断言（五道守卫）
 
 全部绑在 `mvn verify`，命中即构建失败：
 
@@ -206,7 +132,6 @@ LLM 配置（诊断必需）：`LLM_API_KEY` + `LLM_BASE_URL`。完整配置见 
 | `check-cycles.sh` | 包级不得互相 `import` |
 | `check-packages.sh` | quant 包依赖 DAG + 契约面方向 + 端口化债务零容忍 + 长活唯一落点 + 提示词唯一装配点 + 图机不认节点 + 业务日期只来自注入时钟 |
 | `check-unused-deps.sh` | 外部依赖声明了却不用（含未登记） |
-| `check-spa-routes.sh` | 前端顶层路由与 `SpaFallbackHandler.PATHS` 一致（单端口深链）；`--fix` / `--prune` 可自动同步 |
 
 **各自的误报/漏报边界见 `docs/refactor-state.md` 的「五道守卫」一节；静态断言共同的盲区
 （反射、JDBC 驱动、容器装配、配置里的类名）与运行期怎么兜底，见同一文档的
@@ -219,7 +144,7 @@ LLM 配置（诊断必需）：`LLM_API_KEY` + `LLM_BASE_URL`。完整配置见 
 - `deploy/nginx/README.md` — Nginx SSE 入口配置与验证
 - `AGENTS.md` — 项目工作指南（架构总览、API 端点速查、数据层、诊断引擎、IoC 约定）
 - `STORAGE.md` — 存储布局：三个根、五个公开库、私有根目录树
-- `scripts/*.sh` — 六道架构断言；查法与误报边界见 `docs/refactor-state.md` 的「五道守卫」
+- `scripts/*.sh` — 五道架构断言；查法与误报边界见 `docs/refactor-state.md` 的「五道守卫」
 - `scripts/export-session-fixture.py` — 把真实会话导出成上下文压缩评测的 fixture（脱敏 + 自动挑事实候选）
 - `tools/llm-stub/LlmStub.java` — **可预期的模型端桩**：按剧本让某个角色拒答 / 429 / 5xx / 超时 / 慢响应 / 半截 JSON / 空响应 / 传输中断 / 先要工具 / 流式 SSE（`--fail none|429|5xx|timeout|slow|trunc|empty|empty-content|drop|tool-calls|sse`），其余返回合法 JSON。
   用来验证"模型出错时应用怎么表现"（重试次数、错误措辞、质量门、完整性摘要、缓存行为）。

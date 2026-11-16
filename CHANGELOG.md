@@ -2,9 +2,19 @@
 
 > 最后更新: 2026-11-16 | jujin-agent v0.1.12
 
+## R12 适配最新 Freeway 2（2026-11-16）
+
+- 使用最新 Freeway 2.0.0-SNAPSHOT 重新编译并跑全量测试，jujin-agent 与 jujin-bff 均通过；
+- SPA history fallback 改用 `StaticResourceMount.withSpaFallback(true)`；删除手写
+  `SpaFallbackHandler`、手工路由白名单与 `check-spa-routes` 脚本/测试；
+- `/api` 增加无资源 guard mount，未知 API 仍返回 JSON 404；
+- 前端监控页 `/metrics` 改为 `/monitor`，避开 Freeway Cloud 的 `/metrics` 指标端点；
+- 路由表 146 → 137 条；后端测试 2016 → 2013；前端 `npm run build` 通过。
+
+---
 ## R11 工具证据监控面板（2026-11-16）
 
-- 前端新增 `/metrics` 监控面板，接入 `GET /api/metrics/tool-freshness`；
+- 前端新增 `/monitor` 监控面板，接入 `GET /api/metrics/tool-freshness`；
 - 顶部展示会话健康汇总（critical/warning/healthy、过期证据、实时过期、历史告警）；
 - 会话表展示状态、过期数、最近告警、过期证据的 TTL/年龄/evidenceId；
 - 有 critical/warning 会话时显示界面告警条，每 15 秒自动刷新；

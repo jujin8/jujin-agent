@@ -1,6 +1,5 @@
 package com.jujin.agent.web;
 
-import com.jujin.agent.web.handler.SpaFallbackHandler;
 import com.jujin.freeway.http.route.Route;
 import com.jujin.freeway.ioc.Freeway;
 import org.junit.jupiter.api.Test;
@@ -14,7 +13,7 @@ import static org.junit.jupiter.api.Assertions.*;
 /**
  * 路由表守护 —— 把"全仓唯一的 Route 注册点"变成可断言的对象。
  *
- * <p>为什么需要：145 条路由全在 {@code HttpModule.bind()} 里，此前**没有任何测试**
+ * <p>为什么需要：137 条路由全在 {@code HttpModule.bind()} 里，此前**没有任何测试**
  * 看得见这张表。改路由的后果（重复注册、白名单陈条、handler 类型写错）只能在运行时
  * 或线上暴露。这里把表取出来做三条断言。
  *
@@ -39,7 +38,7 @@ class RouteGuardTest {
      */
     @Test
     void routeCountIsPinned() {
-        assertEquals(145, routes().size(),
+        assertEquals(137, routes().size(),
             "路由条数变化 —— 若是有意新增/删除，请同步更新此断言与 HttpModule 类注释");
     }
 
@@ -84,11 +83,7 @@ class RouteGuardTest {
     @Test
     void routesAreWellFormed() {
         for (var r : routes()) {
-            // 例外：单端口 SPA 的导航 fallthrough（/reports 等 history 路由）。
-            // 它必须继续拒绝 /api/** 与带扩展名的资源，见 SpaFallbackHandlerTest。
-            boolean spaFallback = SpaFallbackHandler.PATHS.contains(r.path());
-            assertTrue(spaFallback || r.path().startsWith("/api/"),
-                "路由不在 /api 下: " + r.path());
+            assertTrue(r.path().startsWith("/api/"), "路由不在 /api 下: " + r.path());
             assertNotNull(r.method(), r.path());
             assertNotNull(r.handler(), "路由缺少 handler: " + r.path());
         }

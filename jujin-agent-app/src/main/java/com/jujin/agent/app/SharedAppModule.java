@@ -281,12 +281,22 @@ public final class SharedAppModule implements ModuleEx {
                     500, "internal_error", "internal error"));
             });
 
-        // ── Static frontend (SPA fallthrough) ───────────────
-        binder
-            .contribute(StaticResourceMount.class)
-            .add(
-                StaticResourceMount.classpath("/", "/frontend").withFallthrough(true)
-            );
+        // ── Static frontend (Freeway SPA fallback) ───────────
+        // 最新 Freeway 把 history-mode fallback 收进 StaticResourceMount；
+        // 后端-only 构建没有 index.html 时保持普通 fallthrough，避免启动期探针失败。
+        var frontend = StaticResourceMount.classpath("/", "/frontend");
+        boolean hasFrontendIndex = SharedAppModule.class.getClassLoader()
+            .getResource("frontend/index.html") != null;
+        if (hasFrontendIndex) {
+            frontend = frontend.withSpaFallback(true);
+        } else {
+            frontend = frontend.withFallthrough(true);
+        }
+        binder.contribute(StaticResourceMount.class).add(frontend);
+        // /api/** 不是前端页面：用最具体的无资源 mount 挡住 SPA fallback，
+        // 未知 API 仍是 JSON 404（框架的 SPA fallback 本身不排除 /api）。
+        binder.contribute(StaticResourceMount.class)
+            .add(StaticResourceMount.classpath("/api", "/frontend/__api_is_not_static"));
     }
 
     /**
