@@ -2,6 +2,15 @@
 
 > 最后更新: 2026-11-16 | jujin-agent v0.1.12
 
+## R13 固定工具可见面（2026-11-16）
+
+- `TurnExecution` 在能力池非空时始终注册 `get_tool_evidence`，避免台账从空变有导致
+  会话中途工具表变化；
+- 空台账调用返回明确“还没有历史工具证据”，不是 unknown tool；
+- 新增工具表跨轮稳定和空台账调用测试；
+- 测试：Agent 2013 → 2015；`mvn -o clean -DskipFrontend=true verify` 通过。
+
+---
 ## R12 适配最新 Freeway 2（2026-11-16）
 
 - 使用最新 Freeway 2.0.0-SNAPSHOT 重新编译并跑全量测试，jujin-agent 与 jujin-bff 均通过；

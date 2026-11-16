@@ -2,6 +2,8 @@
 
 > 目标：把 Cindy 中与 LLM 对话机制相关的、适合 jujin 的设计落成可执行计划。
 > 不照搬 Cindy 的多 harness 适配层，只吸收会话边界、恢复语义和输入状态机。
+>
+> 状态：**P0 已完成（2026-11-16，R13）**；P1 待开始。
 
 ## 0. 结论先行
 
@@ -46,7 +48,7 @@ if (!toolLedger.isEmpty() && !tools.has(ToolEvidenceTool.NAME)) {
 
 ### 改法
 
-1. **始终注册** `get_tool_evidence`，台账为空时也能调用；
+1. **能力池非空时始终注册** `get_tool_evidence`，台账为空时也能调用；空能力池仍保留 NO_TOOLS 诊断。
 2. 空台账调用返回明确结果，例如：
 
 ```text

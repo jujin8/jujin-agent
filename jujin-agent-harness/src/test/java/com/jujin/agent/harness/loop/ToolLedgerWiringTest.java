@@ -140,4 +140,41 @@ class ToolLedgerWiringTest {
             "过期实时证据必须产生监控告警事件");
     }
 
+    @Test
+    void evidenceToolIsVisibleBeforeAnyLedgerAndStaysStable(@TempDir Path dir) throws Exception {
+        var store = new SessionStore(dir);
+        var runner = new TurnRunner(store, new SessionHub(store));
+        var catalog = new AbilityCatalog(List.of(ability(quoteTool())));
+        var seen = new java.util.ArrayList<List<String>>();
+        AgentModel capture = new AgentModel() {
+            @Override public AgentReply next(List<AgentMessage> h, List<ToolSpec> t) {
+                seen.add(t.stream().map(ToolSpec::name).toList());
+                return AgentReply.finalText("答");
+            }
+        };
+        var turn = new TurnExecution(catalog, capture, ApprovalPolicy.permissive());
+        for (int i = 0; i < 2; i++) {
+            final String input = "第" + i + "轮";
+            var result = runner.run("local", "s1",
+                ctx -> turn.body(AccountContext.local(), Market.CN, input, ctx.events()).run(ctx),
+                TurnExecution::awaitingTools);
+            assertTrue(result.ok(), result.error());
+        }
+
+        assertEquals(2, seen.size());
+        assertEquals(seen.get(0), seen.get(1), "同一会话两轮的工具表必须一致");
+        assertTrue(seen.get(0).contains(ToolEvidenceTool.NAME),
+            "没有台账时 get_tool_evidence 也应常驻可见");
+        assertTrue(store.events("local", "s1").stream()
+            .noneMatch(e -> e.type().equals("tool_ledger")),
+            "测试路径不应产生工具台账");
+    }
+
+    @Test
+    void emptyLedgerExplainsThereIsNoEvidenceYet() {
+        var result = new ToolEvidenceTool(ToolLedger.empty()).invoke(Map.of("evidenceId", "missing"));
+        assertTrue(result.executed(), result.text());
+        assertTrue(result.text().contains("还没有历史工具证据"), result.text());
+    }
+
 }

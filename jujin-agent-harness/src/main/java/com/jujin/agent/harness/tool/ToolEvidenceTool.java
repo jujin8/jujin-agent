@@ -52,6 +52,9 @@ public final class ToolEvidenceTool implements Tool {
     }
 
     @Override public ToolResult invoke(Map<String, Object> args) {
+        if (ledger.isEmpty()) {
+            return ToolResult.ok("当前会话还没有历史工具证据；先调用其他工具形成台账后再使用本工具。");
+        }
         String evidenceId = args == null ? "" : String.valueOf(args.get("evidenceId")).strip();
         if (evidenceId.isBlank() || "null".equals(evidenceId)) {
             return ToolResult.failed("缺少 evidenceId：请从历史工具台账复制。");
