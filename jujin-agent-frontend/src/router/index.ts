@@ -48,7 +48,14 @@ const routes: RouteRecordRaw[] = [
     name: 'ContentIndex',
     component: () => import('../views/ContentIndexView.vue'),
     meta: { title: '索引修复记录' },
-  },  {
+  },
+  {
+    path: '/metrics',
+    name: 'Metrics',
+    component: () => import('../views/MetricsView.vue'),
+    meta: { title: '监控面板' },
+  },
+  {
     path: '/settings',
     name: 'Settings',
     component: () => import('../views/SettingsView.vue'),

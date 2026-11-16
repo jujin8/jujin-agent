@@ -2,6 +2,15 @@
 
 > 最后更新: 2026-11-16 | jujin-agent v0.1.12
 
+## R11 工具证据监控面板（2026-11-16）
+
+- 前端新增 `/metrics` 监控面板，接入 `GET /api/metrics/tool-freshness`；
+- 顶部展示会话健康汇总（critical/warning/healthy、过期证据、实时过期、历史告警）；
+- 会话表展示状态、过期数、最近告警、过期证据的 TTL/年龄/evidenceId；
+- 有 critical/warning 会话时显示界面告警条，每 15 秒自动刷新；
+- 后端测试保持 2016；前端 `npm run build` 通过。
+
+---
 ## R10 会话级工具证据健康指标（2026-11-16）
 
 - 新增 `ToolFreshnessHealth`：从会话事件流聚合每个会话的当前过期证据、实时过期数、

@@ -35,7 +35,16 @@
 
 ## 1. 已完成
 
+### R11 工具证据监控面板（2026-11-16）
+
+- 前端新增 `/metrics` 监控面板，接入 `GET /api/metrics/tool-freshness`；
+- 展示会话级 healthy/warning/critical、过期证据、实时过期、历史告警与最近告警；
+- 过期证据显示 evidenceId、工具、TTL、年龄；critical/warning 在页面顶部告警；
+- 每 15 秒自动刷新，支持手动刷新；
+- 后端测试保持 2016；前端 `npm run build` 通过。
+
 ### R10 会话级工具证据健康指标（2026-11-16）
+
 
 - 新增 `ToolFreshnessHealth`：从会话事件流聚合当前过期证据、实时过期数、历史告警数和
   最近告警时间；状态分为 healthy / warning / critical；
