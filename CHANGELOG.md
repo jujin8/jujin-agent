@@ -2,6 +2,15 @@
 
 > 最后更新: 2026-11-16 | jujin-agent v0.1.12
 
+## R17 会话 fork/rewind 只读方案评估（2026-11-16）
+
+- 完成只读 fork/rewind 方案评估，结论是暂不做虚拟分支/可写 fork；
+- 若后续需要对照阅读，推荐独立 session 的只读快照（不复制工具副作用/台账/账单，
+  服务端 `SESSION_READ_ONLY` 写闸）；
+- 仅文档变更，无生产代码变更；测试基线 2038 / 3 skipped；
+- 详见 `docs/session-fork-rewind-evaluation.md`。
+
+---
 ## R16 独立用户问题 PendingQuestion（2026-11-16）
 
 - 新增 `question_requested/question_answered/question_withdrawn` 事件与事件流折叠的

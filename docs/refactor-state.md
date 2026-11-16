@@ -35,7 +35,17 @@
 
 ## 1. 已完成
 
+### R17 会话 fork/rewind 只读方案评估（2026-11-16）
+
+- 评估结论：不做虚拟分支、不做可写 fork；若产品需要对照阅读，先做独立 session 的
+  只读快照（复制 message/问题历史，不复制工具事件/台账/账单，服务端写闸返回
+  `409 SESSION_READ_ONLY`）；
+- 只读快照可复用现有 `SessionStore`/SSE/历史读路径，不需要 session tree；
+- 本次仅文档评估，**无生产代码变更**；测试基线保持 2038 / 3 skipped；
+- 详细方案见 `docs/session-fork-rewind-evaluation.md`。
+
 ### R16 独立用户问题 PendingQuestion（2026-11-16）
+
 
 - 新增事件 `question_requested` / `question_answered` / `question_withdrawn`，问题状态
   全部从会话事件流折叠，不新建元数据表；
